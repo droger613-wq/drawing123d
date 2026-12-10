@@ -28,7 +28,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxkbcommon-dev libssl-dev
+            libxkbcommon-dev libssl-dev \
+            mesa-vulkan-drivers libvulkan1
 
       - uses: dtolnay/rust-toolchain@master
         with:
