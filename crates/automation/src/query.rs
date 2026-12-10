@@ -1,0 +1,243 @@
+//! `query`：每個實體的尺寸、體積、面與邊（量測值），草圖的選區域。
+//! 面與邊的數值來自 `topology`（P2-04），網格來自幾何核心的 `mesh`。
+
+use crate::args::QueryArgs;
+use crate::project;
+use crate::topology::{self, round6};
+use crate::{Api, ApiError, ApiResult, Code};
+use doc::{FlatSketch, FlatSolid, SceneNode};
+use kernel_api::GeometryKernel;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+
+const DEFAULT_LIMIT: usize = 100;
+
+impl Api {
+    pub fn query(&mut self, a: &QueryArgs) -> ApiResult {
+        let limit = a.limit.unwrap_or(DEFAULT_LIMIT);
+        if limit == 0 {
+            return Err(ApiError::new(Code::Usage, "limit 必須大於 0"));
+        }
+        let loaded = project::load(&self.paths, &a.file)?;
+        let doc = &loaded.session.doc;
+
+        // 沒指定 id 就查全部最上層物件；指定的 id 要存在（任何深度都找）
+        let mut wanted: HashSet<String> = HashSet::new();
+        if a.ids.is_empty() {
+            for n in &doc.nodes {
+                collect_leaf_ids(n, &mut wanted);
+            }
+        } else {
+            for id in &a.ids {
+                let n = doc.find(id).ok_or_else(|| {
+                    ApiError::new(Code::NotFound, format!("找不到物件：{id}"))
+                        .with_hint("先用 info 查目前的 id")
+                })?;
+                collect_leaf_ids(n, &mut wanted);
+            }
+        }
+
+        let mut objects = Vec::new();
+        for flat in doc.flatten(true) {
+            if wanted.contains(&flat.node.id) {
+                objects.push(solid_entry(&mut self.kernel, &flat, a, limit));
+            }
+        }
+        for flat in doc.sketches(true) {
+            if wanted.contains(&flat.node.id) {
+                objects.push(sketch_entry(&mut self.kernel, &flat));
+            }
+        }
+
+        Ok(json!({ "file": loaded.path.display().to_string(), "objects": objects }))
+    }
+}
+
+/// 節點底下（含自己）所有實體（實體與草圖）的 id。群組本身不算。
+fn collect_leaf_ids(n: &SceneNode, out: &mut HashSet<String>) {
+    match n {
+        SceneNode::Group(g) => {
+            for c in &g.children {
+                collect_leaf_ids(c, out);
+            }
+        }
+        SceneNode::Solid(_) | SceneNode::Sketch(_) => {
+            out.insert(n.id().to_owned());
+        }
+    }
+}
+
+/// 一個實體的量測值。網格失敗時只把這一筆改成錯誤，其他物件照常回傳。
+fn solid_entry<K: GeometryKernel>(kernel: &mut K, f: &FlatSolid, a: &QueryArgs, limit: usize) -> Value {
+    match kernel.mesh(&f.node.geom) {
+        Err(msg) => json!({
+            "id": f.node.id,
+            "top_id": f.top_id,
+            "type": "solid",
+            "error": msg,
+        }),
+        Ok(out) => {
+            let mesh = &out.mesh;
+            let bbox = topology::world_bbox(mesh, &f.world);
+            let size = [
+                round6(bbox.max[0] - bbox.min[0]),
+                round6(bbox.max[1] - bbox.min[1]),
+                round6(bbox.max[2] - bbox.min[2]),
+            ];
+            let mut entry = json!({
+                "id": f.node.id,
+                "top_id": f.top_id,
+                "type": "solid",
+                "hidden": f.node.hidden,
+                "bbox": { "min": bbox.min, "max": bbox.max },
+                "size": size,
+                "volume": topology::world_volume(mesh, &f.world),
+                "face_count": mesh.faces.len(),
+                "edge_count": mesh.edge_ranges.len(),
+            });
+            // 只要有一份清單沒取完就標記 truncated
+            let mut truncated = false;
+            if a.faces {
+                let all = topology::faces(mesh, &f.world);
+                truncated |= all.len() > a.offset + limit;
+                let page: Vec<_> = all.into_iter().skip(a.offset).take(limit).collect();
+                entry["faces"] = json!(page);
+            }
+            if a.edges {
+                let all = topology::edges(mesh, &f.world);
+                truncated |= all.len() > a.offset + limit;
+                let page: Vec<_> = all.into_iter().skip(a.offset).take(limit).collect();
+                entry["edges"] = json!(page);
+            }
+            entry["truncated"] = json!(truncated);
+            entry
+        }
+    }
+}
+
+/// 草圖：`face` 為真表示整個面一起拉伸，不需要選區域，`regions` 給空陣列。
+fn sketch_entry<K: GeometryKernel>(kernel: &mut K, f: &FlatSketch) -> Value {
+    let face = f.node.face_contours.is_some();
+    let mut entry = json!({
+        "id": f.node.id,
+        "top_id": f.top_id,
+        "type": "sketch",
+        "face": face,
+        "entity_count": f.node.entities.len(),
+    });
+    if face {
+        entry["regions"] = json!([]);
+        return entry;
+    }
+    match kernel.sketch_regions(&f.node.entities) {
+        Ok(regions) => {
+            let list: Vec<Value> = regions
+                .iter()
+                .map(|r| json!({ "area": round6(r.area), "point": [round6(r.point[0]), round6(r.point[1])] }))
+                .collect();
+            entry["regions"] = json!(list);
+            entry
+        }
+        Err(msg) => json!({
+            "id": f.node.id,
+            "top_id": f.top_id,
+            "type": "sketch",
+            "error": msg,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_dir;
+    use geom::{PrimKind, Transform};
+    use session::{Command, Session};
+    use std::collections::BTreeMap;
+
+    /// 建立 w=10、d=20、h=30 的方塊專案 `box.d123`，回傳資料夾。
+    fn box_project(name: &str) -> std::path::PathBuf {
+        let dir = test_dir(name);
+        let mut s = Session::default();
+        let params = BTreeMap::from([("w".to_owned(), 10.0), ("d".to_owned(), 20.0), ("h".to_owned(), 30.0)]);
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params, t: Transform::default() }).unwrap();
+        project::save(&s, &dir.join("box.d123")).unwrap();
+        dir
+    }
+
+    fn query_box(dir: &std::path::Path, faces: bool, edges: bool, limit: Option<usize>, offset: usize) -> ApiResult {
+        let mut api = Api::new(crate::Paths::rooted(dir).unwrap());
+        api.query(&QueryArgs { file: "box.d123".into(), faces, edges, limit, offset, ..Default::default() })
+    }
+
+    fn near(a: f64, b: f64, tol: f64) -> bool {
+        (a - b).abs() < tol
+    }
+
+    #[test]
+    fn 方塊的尺寸_體積_面數與邊數() {
+        let dir = box_project("query-size");
+        let v = query_box(&dir, false, false, None, 0).unwrap();
+        let o = &v["objects"][0];
+        assert_eq!(o["type"], "solid");
+        assert!(near(o["size"][0].as_f64().unwrap(), 10.0, 1e-6));
+        assert!(near(o["size"][1].as_f64().unwrap(), 20.0, 1e-6));
+        assert!(near(o["size"][2].as_f64().unwrap(), 30.0, 1e-6));
+        assert!(near(o["volume"].as_f64().unwrap(), 6000.0, 1e-3));
+        assert_eq!(o["face_count"], 6);
+        assert_eq!(o["edge_count"], 12);
+    }
+
+    #[test]
+    fn 外框為置中_底面在_z_0() {
+        let dir = box_project("query-bbox");
+        let v = query_box(&dir, false, false, None, 0).unwrap();
+        let min = &v["objects"][0]["bbox"]["min"];
+        assert!(near(min[0].as_f64().unwrap(), -5.0, 1e-6));
+        assert!(near(min[1].as_f64().unwrap(), -10.0, 1e-6));
+        assert!(near(min[2].as_f64().unwrap(), 0.0, 1e-6));
+    }
+
+    #[test]
+    fn 頂面的法向為_z_且中心在_z_30() {
+        let dir = box_project("query-faces");
+        let v = query_box(&dir, true, false, None, 0).unwrap();
+        let faces = v["objects"][0]["faces"].as_array().unwrap();
+        assert_eq!(faces.len(), 6);
+        let top = faces
+            .iter()
+            .find(|f| near(f["normal"][2].as_f64().unwrap(), 1.0, 1e-6))
+            .expect("應有法向 (0,0,1) 的面");
+        assert!(near(top["center"][2].as_f64().unwrap(), 30.0, 1e-6));
+        assert_eq!(top["planar"], true);
+    }
+
+    #[test]
+    fn limit_與_offset_分頁與_truncated() {
+        let dir = box_project("query-page");
+        let v = query_box(&dir, true, false, Some(2), 4).unwrap();
+        let o = &v["objects"][0];
+        assert_eq!(o["faces"].as_array().unwrap().len(), 2);
+        assert_eq!(o["truncated"], false);
+
+        let v = query_box(&dir, true, false, Some(2), 0).unwrap();
+        assert_eq!(v["objects"][0]["truncated"], true);
+    }
+
+    #[test]
+    fn limit_為零回傳_usage() {
+        let dir = box_project("query-limit0");
+        let err = query_box(&dir, false, false, Some(0), 0).unwrap_err();
+        assert_eq!(err.code, Code::Usage);
+    }
+
+    #[test]
+    fn 不存在的_id_回傳_not_found() {
+        let dir = box_project("query-missing");
+        let mut api = Api::new(crate::Paths::rooted(&dir).unwrap());
+        let err = api
+            .query(&QueryArgs { file: "box.d123".into(), ids: vec!["沒有這個".into()], ..Default::default() })
+            .unwrap_err();
+        assert_eq!(err.code, Code::NotFound);
+    }
+}

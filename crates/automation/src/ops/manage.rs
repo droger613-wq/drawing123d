@@ -1,0 +1,142 @@
+//! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
+
+use super::{combine, create, check_param_keys, feature, import, require_any, require_top, run_checked, Op};
+use crate::{ApiError, Code, Kernel, Paths};
+use doc::{euler_deg_to_quat, SceneNode};
+use geom::{Geom, Transform};
+use session::{Command, Session};
+use std::collections::BTreeSet;
+
+pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
+        Op::AddPrim { kind, params, pos, rot_deg } => {
+            check_param_keys(*kind, params)?;
+            // 沒給的參數用預設值補齊
+            let mut full = kind.default_params();
+            full.extend(params.iter().map(|(k, v)| (k.clone(), *v)));
+            let t = Transform { p: *pos, q: euler_deg_to_quat(*rot_deg), s: [1.0; 3] };
+            run_checked(session, kernel, Command::AddPrim { kind: *kind, params: full, t })
+        }
+        Op::Translate { ids, delta } => {
+            require_top(&session.doc, ids)?;
+            run_checked(session, kernel, Command::Translate { ids: ids.clone(), delta: *delta })
+        }
+        Op::Rotate { ids, axis, angle_deg, pivot } => {
+            require_top(&session.doc, ids)?;
+            let axis = axis.vec();
+            if axis.iter().all(|c| *c == 0.0) {
+                return Err(ApiError::new(Code::Schema, "旋轉軸不能是零向量"));
+            }
+            run_checked(session, kernel, Command::Rotate { ids: ids.clone(), axis, angle_deg: *angle_deg, pivot: *pivot })
+        }
+        Op::Scale { ids, factor, pivot } => {
+            require_top(&session.doc, ids)?;
+            let f = factor.vec();
+            if f.iter().any(|c| *c <= 0.0) {
+                return Err(ApiError::new(Code::Schema, "倍率必須大於 0"));
+            }
+            run_checked(session, kernel, Command::Scale { ids: ids.clone(), factor: f, pivot: *pivot })
+        }
+        Op::SetTransform { id, pos, rot_deg, scale } => {
+            require_any(&session.doc, id)?;
+            // 只換掉有給的欄位，其餘沿用目前的值
+            let cur = session.doc.find(id).map(|n| n.transform().clone()).unwrap_or_default();
+            let t = Transform {
+                p: pos.unwrap_or(cur.p),
+                q: rot_deg.map(euler_deg_to_quat).unwrap_or(cur.q),
+                s: scale.unwrap_or(cur.s),
+            };
+            run_checked(session, kernel, Command::SetTransform { id: id.clone(), t })
+        }
+        Op::SetParams { id, params } => {
+            require_any(&session.doc, id)?;
+            let (kind, cur) = match session.doc.find(id) {
+                Some(SceneNode::Solid(s)) => match &s.geom {
+                    Geom::Prim { kind, params } => (*kind, params.clone()),
+                    _ => return Err(not_primitive(id)),
+                },
+                _ => return Err(not_primitive(id)),
+            };
+            check_param_keys(kind, params)?;
+            let mut merged = cur;
+            merged.extend(params.iter().map(|(k, v)| (k.clone(), *v)));
+            run_checked(session, kernel, Command::SetPrimParams { id: id.clone(), params: merged })
+        }
+        Op::SetColor { ids, color } => {
+            require_top(&session.doc, ids)?;
+            if !is_hex_color(color) {
+                return Err(ApiError::new(Code::Schema, format!("顏色格式不正確：{color}")).with_hint("請用 #rrggbb"));
+            }
+            run_checked(session, kernel, Command::SetColor { ids: ids.clone(), color: color.clone() })
+        }
+        Op::SetHidden { ids, hidden } => {
+            require_top(&session.doc, ids)?;
+            run_checked(session, kernel, Command::SetHidden { ids: ids.clone(), hidden: *hidden })
+        }
+        Op::Rename { id, name } => {
+            require_any(&session.doc, id)?;
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(ApiError::new(Code::Schema, "名稱不能是空的"));
+            }
+            run_checked(session, kernel, Command::Rename { id: id.clone(), name: name.to_owned() })
+        }
+        Op::Delete { ids } => {
+            require_top(&session.doc, ids)?;
+            run_checked(session, kernel, Command::Delete { ids: ids.clone() })
+        }
+        Op::Group { ids } => {
+            require_top(&session.doc, ids)?;
+            let unique: BTreeSet<&String> = ids.iter().collect();
+            if unique.len() < 2 {
+                return Err(ApiError::new(Code::Schema, "群組至少要兩個不同的物件"));
+            }
+            run_checked(session, kernel, Command::Group { ids: ids.clone() })
+        }
+        Op::Ungroup { id } => {
+            require_top(&session.doc, std::slice::from_ref(id))?;
+            if !matches!(session.doc.get(id), Some(SceneNode::Group(_))) {
+                return Err(ApiError::new(Code::Op, format!("物件 {id} 不是群組，不能解除")));
+            }
+            run_checked(session, kernel, Command::Ungroup { id: id.clone() })
+        }
+        Op::Duplicate { ids } => {
+            require_top(&session.doc, ids)?;
+            run_checked(session, kernel, Command::Duplicate { ids: ids.clone() })
+        }
+        Op::AddFace { kind, params, pos, rot_deg, host } => {
+            create::add_face(session, kernel, *kind, params, *pos, *rot_deg, host.as_deref())
+        }
+        Op::AddSketch { entities, pos, rot_deg, host, name } => {
+            create::add_sketch(session, kernel, entities, *pos, *rot_deg, host.as_deref(), name.as_deref())
+        }
+        Op::Extrude { sketch, dist, draft_deg, mode, point } => {
+            feature::extrude(session, kernel, sketch, *dist, *draft_deg, *mode, *point)
+        }
+        Op::Revolve { sketch, axis, angle_deg, mode, point } => {
+            feature::revolve(session, kernel, sketch, *axis, *angle_deg, *mode, *point)
+        }
+        Op::Import { path } => import::import(session, kernel, paths, path),
+        Op::ConvertMesh { ids, mode } => import::convert_mesh(session, kernel, ids, *mode),
+        Op::Boolean { kind, ids } => combine::boolean(session, kernel, *kind, ids),
+        Op::Pattern { ids, pattern } => combine::pattern(session, kernel, ids, pattern),
+        Op::Align { ids, axis, mode } => combine::align(session, kernel, ids, *axis, *mode),
+        Op::Fillet { id, edges, r } => feature::fillet(session, kernel, id, edges, *r),
+        Op::Chamfer { id, edges, d } => feature::chamfer(session, kernel, id, edges, *d),
+        Op::Shell { id, faces, thickness, dir } => feature::shell(session, kernel, id, faces, *thickness, *dir),
+        Op::FaceExtrude { id, face, dist, draft_deg, mode } => {
+            feature::face_extrude(session, kernel, id, *face, *dist, *draft_deg, *mode)
+        }
+        // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
+        Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),
+        Op::Redo {} => session.execute(Command::Redo).map_err(|e| ApiError::new(Code::Op, e)),
+    }
+}
+
+fn not_primitive(id: &str) -> ApiError {
+    ApiError::new(Code::Op, format!("物件 {id} 不是基本形體，不能設定參數"))
+}
+
+fn is_hex_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}

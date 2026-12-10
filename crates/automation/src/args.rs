@@ -1,0 +1,79 @@
+//! 各指令的參數。MCP 與 CLI 都用同一組型別反序列化，多出來的欄位直接報錯。
+
+use serde::Deserialize;
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewArgs {
+    pub file: String,
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InfoArgs {
+    pub file: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueryArgs {
+    pub file: String,
+    #[serde(default)]
+    pub ids: Vec<String>,
+    #[serde(default)]
+    pub faces: bool,
+    #[serde(default)]
+    pub edges: bool,
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: usize,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunArgs {
+    pub file: String,
+    pub ops: Vec<serde_json::Value>,
+    pub out: Option<String>,
+    #[serde(default)]
+    pub in_place: bool,
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportArgs {
+    pub file: String,
+    pub out: String,
+    #[serde(default)]
+    pub ids: Vec<String>,
+    pub view: Option<String>,
+    pub linear: Option<f64>,
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotArgs {
+    pub file: String,
+    pub out: Option<String>,
+    #[serde(default)]
+    pub ids: Vec<String>,
+    pub view: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpsArgs {
+    pub name: Option<String>,
+}

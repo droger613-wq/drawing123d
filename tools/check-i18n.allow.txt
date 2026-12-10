@@ -1,0 +1,51 @@
+# check-i18n 登記清單（T1.10）。每行一筆，四欄以 | 分隔：
+#   路徑 | 字面值 | 類別 | 原因
+#   路徑：相對專案根目錄，斜線用 /。
+#   字面值：程式碼中字串的原始寫法（不解碼跳脫字元），前後空白忽略；寫 * 表示該檔所有中文字面值都登記。
+#   類別：intentional＝刻意保留（語言自稱、剪貼簿標記、輸入解析、開發用預覽器等），不會遷移；
+#         pending＝已知待遷移（真正的產品介面文字，還沒有人處理），原因欄寫明應由哪張卡處理。
+#   登記是「以字面值比對」，不綁行號，改行號不用更新；但字面值改了就要更新或刪除，否則會顯示「已過期」警告。
+#   -Strict 模式下，pending 會讓腳本失敗，用來看真實殘留數。
+
+# ---- 刻意保留（intentional）----
+apps/drawing123d/src/chrome.rs | 繁體中文 | intentional | 語言自稱（lang_label）：各語系用自己的名字顯示，不隨介面語系翻譯（T1.4 決定）。
+apps/drawing123d/src/chrome.rs | Drawing123D 物件 | intentional | 複製時寫入剪貼簿的標記文字，不是 UI 文字（T1.4 決定刻意保留）。
+apps/drawing123d/src/input.rs | ０１２３４５６７８９.．-－ | intentional | 全形數字輸入的解析字元表，是輸入處理用的資料，不是顯示文字。
+apps/drawing123d/src/panels.rs | 長 (X) | intentional | 幾何參數標籤對照：geom 目前仍以中文標籤當識別字，這裡只對應到翻譯 key。T1.11 底層碼化後應刪除。
+apps/drawing123d/src/panels.rs | 寬 (Y) | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 高 (Z) | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 長 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 寬 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 半徑 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | X 半徑 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | Y 半徑 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 高度 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 底半徑 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 頂半徑 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 環半徑 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 管半徑 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 邊數 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 外徑 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 螺距 | intentional | 同上（參數標籤對照，見上一行）。
+apps/drawing123d/src/panels.rs | 間隙 | intentional | 同上（參數標籤對照，見上一行）。
+apps/ui-kit-gallery/src/main.rs | * | intentional | 開發用的 UI 元件預覽器，沒有語系切換（T1.9 決定），不隨產品翻譯；T1.9 回報也建議在 T1.10 登記為例外。
+
+# ---- 已知待遷移（pending）：真正的產品介面文字，尚未有人處理 ----
+apps/drawing123d/src/measure_ctrl.rs | 備註 | pending | T1.7 留下：量測註解的預設文字（AnnotationPrefs::default）。這是寫進文件的預設值，要先決定是否依語系寫入（T1.7 回報待決定）。
+apps/drawing123d/src/panels.rs | 、 | pending | T1.5 發現但未處理：狀態列串接多個物件名稱的分隔符，應改 key。
+apps/drawing123d/src/project_files.rs | 未命名 | pending | project_files.rs 未列入 T1.4–T1.9 任何一卡（不在白名單），需另開卡。
+apps/drawing123d/src/project_files.rs | 開新設計 | pending | 同上：未儲存提示對話框。
+apps/drawing123d/src/project_files.rs | 開啟其他檔案 | pending | 同上：未儲存提示對話框。
+apps/drawing123d/src/project_files.rs | 關閉 | pending | 同上：未儲存提示對話框。
+apps/drawing123d/src/project_files.rs | 「{file}」尚未儲存 | pending | 同上：未儲存提示對話框標題。
+apps/drawing123d/src/project_files.rs | 目前的設計有尚未儲存的變更，要在{action}之前儲存嗎？ | pending | 同上：未儲存提示對話框內文。
+apps/drawing123d/src/project_files.rs | 儲存 | pending | 同上：未儲存提示對話框按鈕。
+apps/drawing123d/src/project_files.rs | 另存新檔… | pending | 同上：未儲存提示對話框按鈕。
+apps/drawing123d/src/project_files.rs | 不儲存 | pending | 同上：未儲存提示對話框按鈕。
+apps/drawing123d/src/project_files.rs | 取消 | pending | 同上：未儲存提示對話框按鈕。
+apps/drawing123d/src/nurbs_msg.rs | * | intentional | P4-11：自由曲面底層訊息的中英對照表
+apps/drawing123d/src/mesh_msg.rs | * | intentional | P5-11：網格轉實體底層訊息的中英對照表
+apps/drawing123d-cli/src/cli.rs | * | pending | P2-03：指令列介面多語系尚未規劃
+apps/drawing123d-cli/src/main.rs | * | pending | P2-03：指令列介面多語系尚未規劃
+apps/drawing123d-cli/src/output.rs | * | pending | P2-03：指令列介面多語系尚未規劃
+apps/drawing123d/src/core_msg.rs | * | intentional | I18N-05：底層中文訊息的中英對照表（中文是比對用的原文）

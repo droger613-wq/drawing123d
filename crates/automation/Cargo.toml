@@ -1,0 +1,16 @@
+[package]
+name = "automation"
+version = "0.17.0"
+edition = "2024"
+
+# L5 程式介面層：CLI 與 MCP 共用。不得依賴 egui／wgpu／rfd。
+[dependencies]
+doc = { workspace = true }
+drawing123d-engine = { workspace = true }
+geom = { workspace = true }
+glam = { workspace = true }
+kernel-api = { workspace = true }
+png = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+session = { workspace = true }

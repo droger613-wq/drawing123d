@@ -1,0 +1,86 @@
+solid box_slant_cut
+  facet normal 0 0 0
+    outer loop
+      vertex -15 -10 10
+      vertex -15 10 0
+      vertex -15 -10 0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex -15 -10 10
+      vertex -15 10 10
+      vertex -15 10 0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1.339746 -10 -0.0000000000000004440892
+      vertex -15 -10 10
+      vertex -15 -10 0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 7.113249 -10 10
+      vertex -15 -10 10
+      vertex 1.339746 -10 -0.0000000000000004440892
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 7.113249 10 10
+      vertex -15 10 10
+      vertex -15 -10 10
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 7.113249 10 10
+      vertex -15 -10 10
+      vertex 7.113249 -10 10
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1.339746 10 -0.0000000000000004440892
+      vertex -15 10 0
+      vertex -15 10 10
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 7.113249 10 10
+      vertex 1.339746 10 -0.0000000000000004440892
+      vertex -15 10 10
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1.339746 10 -0.0000000000000004440892
+      vertex -15 -10 0
+      vertex -15 10 0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 1.339746 10 -0.0000000000000004440892
+      vertex 1.339746 -10 -0.0000000000000004440892
+      vertex -15 -10 0
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 7.113249 -10 10
+      vertex 1.339746 -10 -0.0000000000000004440892
+      vertex 1.339746 10 -0.0000000000000004440892
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 7.113249 -10 10
+      vertex 1.339746 10 -0.0000000000000004440892
+      vertex 7.113249 10 10
+    endloop
+  endfacet
+endsolid box_slant_cut

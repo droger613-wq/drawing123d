@@ -1,0 +1,1071 @@
+//! V16 樣式的下方介面：情境工具列、實體邊浮動列、尺寸輸入面板（放置形體／縮放）、
+//! 狀態列、訊息浮窗，以及取代原左側固定面板的「物件樹與屬性」浮動視窗。
+//! 版面與文字對齊 V16 `appBase.ts`、`appTools.ts`、`appScale.ts`。
+
+use i18n::I18n;
+use crate::chrome::{floating_frame, group_separator, Act, Menu};
+use crate::feature_ctrl::FeatureKind;
+use crate::inspector::SketchQuickAction;
+use crate::{App, SubSelection};
+use doc::SceneNode;
+use egui::{pos2, vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Ui};
+use geom::face_prim::FacePrimKind;
+use geom::sketch::sample_entity;
+use geom::{geom_key, Geom, PrimKind, Transform};
+use glam::{DMat3, DQuat, DVec3, Vec3};
+use session::Command;
+use std::collections::{BTreeMap, HashMap};
+use std::time::{Duration, Instant};
+use ui_kit::icons::{tool_tile, Icons, Tile};
+use ui_kit::{normalize_ime_digits, LIGHT_CAD};
+use viewport::gizmo::GizmoMode;
+use viewport_egui::{NavMode, PointMarker, SketchFillOverlay, ThickLineSegment};
+use viewport_gpu::RenderInstance;
+
+const TITLE: Color32 = Color32::from_rgb(29, 79, 148);
+
+/// 螺紋規格（名稱、外徑、螺距、牙型），同 V16 `threadSpecs.ts`。
+const THREAD_PRESETS: [(&str, f64, f64, f64); 23] = [
+    ("M3 × 0.5", 3.0, 0.5, 0.0),
+    ("M4 × 0.7", 4.0, 0.7, 0.0),
+    ("M5 × 0.8", 5.0, 0.8, 0.0),
+    ("M6 × 1.0", 6.0, 1.0, 0.0),
+    ("M8 × 1.25", 8.0, 1.25, 0.0),
+    ("M10 × 1.5", 10.0, 1.5, 0.0),
+    ("M12 × 1.75", 12.0, 1.75, 0.0),
+    ("M14 × 2.0", 14.0, 2.0, 0.0),
+    ("M16 × 2.0", 16.0, 2.0, 0.0),
+    ("M20 × 2.5", 20.0, 2.5, 0.0),
+    ("Tr8 × 2", 8.0, 2.0, 1.0),
+    ("Tr10 × 2", 10.0, 2.0, 1.0),
+    ("Tr12 × 3", 12.0, 3.0, 1.0),
+    ("Tr16 × 4", 16.0, 4.0, 1.0),
+    ("Tr20 × 4", 20.0, 4.0, 1.0),
+    ("#8-32 UNC (4.17mm)", 4.166, 0.794, 0.0),
+    ("#10-24 UNC (4.83mm)", 4.826, 1.058, 0.0),
+    ("1/4\"-20 UNC (6.35mm)", 6.35, 1.27, 0.0),
+    ("5/16\"-18 UNC (7.94mm)", 7.938, 1.411, 0.0),
+    ("3/8\"-16 UNC (9.53mm)", 9.525, 1.588, 0.0),
+    ("1/2\"-13 UNC (12.7mm)", 12.7, 1.954, 0.0),
+    ("1/4\"-28 UNF (6.35mm)", 6.35, 0.907, 0.0),
+    ("3/8\"-24 UNF (9.53mm)", 9.525, 1.058, 0.0),
+];
+
+/// 正在放置基本形體：下方面板的欄位與滑鼠下的預覽位置。
+pub struct PlaceState {
+    pub kind: PlaceKind,
+    params: BTreeMap<String, f64>,
+    bufs: Vec<(&'static str, &'static str, bool, String)>,
+    pose: Option<Transform>,
+    /// 滑鼠下方實體的最上層 id（基本平面以它為宿主）。
+    host: Option<String>,
+    focus: Option<usize>,
+}
+
+/// 幾何參數的標籤翻譯 key。geom 只提供中文標籤（`param_fields`），這裡對應到翻譯檔；
+/// 沒有對應的標籤回傳 None，由呼叫端照原樣顯示。測試會確認所有 geom 標籤都有對應。
+pub(crate) fn param_label_key(zh: &str) -> Option<&'static str> {
+    Some(match zh {
+        "長 (X)" => "panel.scale.len_x",
+        "寬 (Y)" => "panel.scale.len_y",
+        "高 (Z)" => "panel.scale.len_z",
+        "長" => "panel.param.rect_length",
+        "寬" => "panel.param.rect_width",
+        "半徑" => "panel.param.radius",
+        "X 半徑" => "panel.param.radius_x",
+        "Y 半徑" => "panel.param.radius_y",
+        "高度" => "panel.param.height",
+        "底半徑" => "panel.param.bottom_radius",
+        "頂半徑" => "panel.param.top_radius",
+        "環半徑" => "panel.param.torus_radius",
+        "管半徑" => "panel.param.tube_radius",
+        "邊數" => "panel.param.sides",
+        "外徑" => "panel.param.outer_diameter",
+        "螺距" => "panel.param.pitch",
+        "間隙" => "panel.param.clearance",
+        _ => return None,
+    })
+}
+
+/// 下方面板正在放置的東西：基本形體或基本平面。
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PlaceKind {
+    Prim(PrimKind),
+    Face(FacePrimKind),
+}
+
+impl PlaceKind {
+    /// 名稱的翻譯 key（與工具列同一組），顯示時由呼叫端查表。
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Prim(k) => crate::chrome::prim_key(k),
+            Self::Face(k) => crate::chrome::face_key(k),
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Prim(k) => prim_icon(k),
+            Self::Face(FacePrimKind::Rect) => "face-rect",
+            Self::Face(FacePrimKind::Circle) => "face-circle",
+            Self::Face(FacePrimKind::Ellipse) => "face-ellipse",
+            Self::Face(FacePrimKind::Polygon) => "face-polygon",
+        }
+    }
+
+    fn param_fields(self) -> Vec<(&'static str, &'static str, bool)> {
+        match self {
+            Self::Prim(k) => k.param_fields().to_vec(),
+            Self::Face(k) => k.param_fields().to_vec(),
+        }
+    }
+
+    fn default_params(self) -> BTreeMap<String, f64> {
+        match self {
+            Self::Prim(k) => k.default_params(),
+            Self::Face(k) => k.default_params(),
+        }
+    }
+
+    fn validate_params(self, p: &BTreeMap<String, f64>) -> Result<(), String> {
+        match self {
+            Self::Prim(k) => k.validate_params(p).map_err(|e| e.to_string()),
+            Self::Face(k) => k.validate_params(p),
+        }
+    }
+}
+
+struct ScaleState {
+    ids: Vec<String>,
+    rev: u64,
+    size: [f64; 3],
+    pivot: [f64; 3],
+    uniform: bool,
+    factor: [f64; 3],
+    factor_bufs: [String; 3],
+    size_bufs: [String; 3],
+    focus: bool,
+}
+
+#[derive(Default)]
+pub struct PanelState {
+    pub place: Option<PlaceState>,
+    dims: HashMap<PlaceKind, BTreeMap<String, f64>>,
+    scale: Option<ScaleState>,
+    scale_uniform_off: bool,
+    toast: Option<(String, bool, Instant)>,
+}
+
+impl PanelState {
+    pub fn toast(&mut self, msg: &str, error: bool) {
+        self.toast = Some((msg.to_owned(), error, Instant::now()));
+    }
+}
+
+fn fmt(v: f64) -> String {
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_owned() }
+}
+
+/// 放置姿態：物體的 +Z 對齊表面法向（同 V16 `placementTransform`）。
+fn placement_transform(point: DVec3, normal: DVec3, grid: f64) -> Transform {
+    let n = normal.normalize_or(DVec3::Z);
+    let q = if n.z > 0.9999 {
+        DQuat::IDENTITY
+    } else if n.z < -0.9999 {
+        DQuat::from_rotation_x(std::f64::consts::PI)
+    } else {
+        let x = DVec3::Z.cross(n).normalize();
+        DQuat::from_mat3(&DMat3::from_cols(x, n.cross(x).normalize(), n))
+    };
+    let mut p = point;
+    if grid > 0.0 && (n.z - 1.0).abs() < 1e-6 {
+        p.x = (p.x / grid).round() * grid;
+        p.y = (p.y / grid).round() * grid;
+    }
+    Transform { p: p.to_array(), q: q.to_array(), s: [1.0, 1.0, 1.0] }
+}
+
+/// 面板內的數值欄位：輸入當下即生效，中文輸入法的全形數字自動轉半形。
+fn live_field(ui: &mut Ui, buf: &mut String, width: f32, focus: bool) -> (Option<f64>, egui::Response) {
+    let mut out = egui::TextEdit::singleline(buf).desired_width(width).align(egui::Align2::RIGHT_CENTER).show(ui);
+    if focus {
+        out.response.request_focus();
+    }
+    // 取得焦點（含 Tab 換欄）時全選，可直接打數字覆蓋
+    if focus || out.response.gained_focus() {
+        let end = egui::text::CCursor::new(buf.chars().count());
+        out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+        out.state.clone().store(ui.ctx(), out.response.id);
+        ui.ctx().request_repaint();
+    }
+    ui_kit::disable_ime_while_focused(ui, &out.response);
+    let mut value = None;
+    if out.response.changed() {
+        let norm = normalize_ime_digits(buf);
+        if norm != *buf {
+            *buf = norm;
+        }
+        value = buf.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    }
+    (value, out.response.response)
+}
+
+pub(crate) fn panel_title(ui: &mut Ui, icons: &Icons, icon: &str, text: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
+    icons.paint(ui, r, icon, 1.0);
+    ui.label(RichText::new(text).strong().color(TITLE));
+}
+
+pub(crate) fn hint_text(ui: &mut Ui, text: impl Into<String>) {
+    ui.label(RichText::new(text.into()).size(12.0).color(LIGHT_CAD.muted));
+}
+
+pub(crate) fn bottom_area(ctx: &Context, id: &'static str, stage: Rect, add: impl FnOnce(&mut Ui)) {
+    egui::Area::new(Id::unique(id))
+        .order(Order::Middle)
+        .pivot(Align2::CENTER_BOTTOM)
+        .fixed_pos(pos2(stage.center().x, stage.bottom() - 14.0))
+        .constrain_to(stage)
+        .show(ctx, |ui| {
+            floating_frame().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(159, 176, 195));
+                ui.horizontal(add);
+            });
+        });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Ctx {
+    Run(Act),
+    ExportMenu,
+    Print,
+    EditSketch,
+    FaceSketch,
+    FaceToSketch,
+}
+
+struct Item {
+    icon: &'static str,
+    label: &'static str,
+    tip: &'static str,
+    act: Ctx,
+    enabled: bool,
+    active: bool,
+}
+
+fn item(icon: &'static str, label: &'static str, tip: &'static str, act: Ctx) -> Item {
+    Item { icon, label, tip, act, enabled: true, active: false }
+}
+
+impl Item {
+    fn when(mut self, ok: bool) -> Self {
+        self.enabled &= ok;
+        self
+    }
+    fn active(mut self, on: bool) -> Self {
+        self.active = on;
+        self
+    }
+}
+
+/// 物體名稱的顯示文字：自動產生的名稱依目前語系查翻譯，匯入或改過的名稱照原樣顯示。
+pub(crate) fn node_label(node: &SceneNode, i18n: &I18n) -> String {
+    match node.auto() {
+        Some(a) => format!("{} {}", i18n.t(&a.key), a.index),
+        None => node.name().to_owned(),
+    }
+}
+
+fn node_icon<'a>(node: &SceneNode, i18n: &'a I18n) -> (&'static str, &'a str) {
+    match node {
+        SceneNode::Group(_) => ("group", i18n.t("panel.node.group")),
+        SceneNode::Sketch(sk) if sk.face_contours.is_some() => ("face-rect", i18n.t("panel.node.face2d")),
+        SceneNode::Sketch(_) => ("sk-rect", i18n.t("panel.node.sketch")),
+        SceneNode::Solid(s) => match &s.geom {
+            // 基本形體名稱改由翻譯檔提供（與工具列同一組 key），不用 geom 寫死的中文
+            Geom::Prim { kind, .. } => (prim_icon(*kind), i18n.t(crate::chrome::prim_key(*kind))),
+            Geom::Bool { op, .. } => (
+                match op {
+                    geom::BoolOp::Union => "union",
+                    geom::BoolOp::Cut => "cut",
+                    geom::BoolOp::Common => "common",
+                },
+                i18n.t("panel.node.solid"),
+            ),
+            Geom::Extrude { .. } => ("extrude", i18n.t("panel.node.extrude")),
+            Geom::Revolve { .. } => ("revolve", i18n.t("panel.node.revolve")),
+            Geom::FaceExtrude { .. } => ("pushpull", i18n.t("panel.node.pushpull")),
+            Geom::Fillet { .. } => ("fillet", i18n.t("panel.node.fillet")),
+            Geom::Chamfer { .. } => ("chamfer", i18n.t("panel.node.chamfer")),
+            Geom::Shell { .. } => ("shell", i18n.t("panel.node.shell")),
+            Geom::EdgeTweak { .. } => ("edgetweak", i18n.t("panel.node.edgetweak")),
+            Geom::TextExtrude { .. } => ("extrude", i18n.t("panel.node.text_extrude")),
+            Geom::Nurbs { .. } => ("extrude", i18n.t("panel.node.nurbs")),
+            Geom::Imported { .. } => ("import", i18n.t("panel.node.imported")),
+            Geom::Mesh { .. } => ("stl", i18n.t("panel.node.mesh")),
+        },
+    }
+}
+
+fn prim_icon(kind: PrimKind) -> &'static str {
+    match kind {
+        PrimKind::Box => "box",
+        PrimKind::Sphere => "sphere",
+        PrimKind::Cylinder => "cylinder",
+        PrimKind::Cone => "cone",
+        PrimKind::Torus => "torus",
+        PrimKind::Wedge => "wedge",
+        PrimKind::Prism => "prism",
+        PrimKind::Pyramid => "pyramid",
+        PrimKind::Hemisphere => "hemisphere",
+        PrimKind::Thread => "thread",
+    }
+}
+
+impl App {
+    // ---------- 放置基本形體 ----------
+
+    pub(crate) fn start_place(&mut self, kind: PlaceKind) {
+        self.session.selection.clear();
+        self.sub_sel = None;
+        self.sketch_session = None;
+        self.feature_session = None;
+        self.feature_preview = None;
+        self.gizmo.cancel();
+        self.chrome.nav = None;
+        let params = self.panels.dims.get(&kind).cloned().unwrap_or_else(|| kind.default_params());
+        let bufs = kind
+            .param_fields()
+            .iter()
+            .map(|(k, label, int)| (*k, *label, *int, fmt(params.get(*k).copied().unwrap_or(0.0))))
+            .collect();
+        self.panels.place = Some(PlaceState { kind, params, bufs, pose: None, host: None, focus: Some(0) });
+    }
+
+    pub(crate) fn cancel_place(&mut self) {
+        self.panels.place = None;
+    }
+
+    /// 依滑鼠射線更新放置位置：優先貼在實體表面，否則落在 Z=0 格面。
+    pub(crate) fn place_hover(&mut self, orig: Vec3, dir: Vec3, no_snap: bool) {
+        let hit = self
+            .collect_solid_pick_targets()
+            .iter()
+            .filter_map(|t| viewport::pick_solid_mesh(orig, dir, t.model.as_dmat4(), t.top_id, t.solid_id, t.mesh))
+            .min_by(|a, b| a.distance.total_cmp(&b.distance));
+        let host = hit.as_ref().map(|h| h.top_id.to_string());
+        let pose = match hit {
+            Some(h) => {
+                let n = if h.normal.dot(dir) > 0.0 { -h.normal } else { h.normal };
+                Some(placement_transform(h.point.as_dvec3(), n.as_dvec3(), 0.0))
+            }
+            None => {
+                let t = if dir.z.abs() > 1e-6 { -orig.z / dir.z } else { -1.0 };
+                let grid = if self.snap_cfg.enabled && !no_snap { self.snap_cfg.grid_step_mm } else { 0.0 };
+                (t > 0.0 && t < 8000.0).then(|| placement_transform((orig + dir * t).as_dvec3(), DVec3::Z, grid))
+            }
+        };
+        if let Some(p) = &mut self.panels.place {
+            p.pose = pose;
+            p.host = host;
+        }
+    }
+
+    pub(crate) fn place_leave(&mut self) {
+        if let Some(p) = &mut self.panels.place {
+            p.pose = None;
+        }
+    }
+
+    pub(crate) fn place_commit(&mut self) {
+        let Some(p) = &self.panels.place else { return };
+        if let Err(e) = p.kind.validate_params(&p.params) {
+            self.set_err(e);
+            return;
+        }
+        let Some(t) = p.pose.clone() else { return };
+        let (kind, params, host_id) = (p.kind, p.params.clone(), p.host.clone());
+        self.panels.place = None;
+        match kind {
+            PlaceKind::Prim(kind) => self.exec(Command::AddPrim { kind, params, t }),
+            PlaceKind::Face(kind) => self.exec(Command::AddFacePrim { kind, params, t, host_id }),
+        }
+    }
+
+    /// 放置基本平面時跟著滑鼠的輪廓、填色與錨點。
+    pub(crate) fn place_face_overlays(
+        &self,
+        fills: &mut Vec<SketchFillOverlay>,
+        lines: &mut Vec<ThickLineSegment>,
+        points: &mut Vec<PointMarker>,
+    ) {
+        let Some(PlaceState { kind: PlaceKind::Face(kind), params, pose: Some(t), .. }) = &self.panels.place else { return };
+        let Ok(entities) = kind.entities(params) else { return };
+        let world = doc::t_to_mat(t);
+        let at = |p: [f64; 2]| world.transform_point3(DVec3::new(p[0], p[1], 0.08)).as_vec3();
+        let anchor = at([0.0; 2]);
+        let mut tris = Vec::new();
+        for e in &entities {
+            for w in sample_entity(e, 64).windows(2) {
+                let (a, b) = (at(w[0]), at(w[1]));
+                // 基本平面皆為包住原點的凸輪廓，可用扇形填色
+                tris.extend([anchor, a, b].map(|v| v.to_array()));
+                lines.push(ThickLineSegment { a, b, color: [0.11, 0.37, 0.68, 0.95], width_px: 2.0, depth_test: false });
+            }
+        }
+        fills.push(SketchFillOverlay { tris, color: [0.31, 0.59, 0.92, 0.40] });
+        points.push(PointMarker { pos: anchor, color: [0.11, 0.23, 0.36, 1.0], size_px: 8.0, depth_test: false });
+    }
+
+    /// 放置預覽（半透明）；需要時向核心要求預覽網格。
+    pub(crate) fn place_preview_instance(&mut self) -> Option<RenderInstance> {
+        let p = self.panels.place.as_ref()?;
+        let PlaceKind::Prim(kind) = p.kind else { return None };
+        kind.validate_params(&p.params).ok()?;
+        let t = p.pose.as_ref()?;
+        let model = doc::t_to_mat(t).as_mat4();
+        let geom = Geom::Prim { kind, params: p.params.clone() };
+        let key = geom_key(&geom);
+        if !self.meshes.contains_key(&key) {
+            if self.requested_meshes.insert(key.clone()) {
+                self.worker.submit(drawing123d_engine::direct::WorkerTask::Mesh { key, geom });
+            }
+            return None;
+        }
+        Some(RenderInstance {
+            geom_key: key,
+            model,
+            color: [0.18, 0.60, 0.96],
+            selected: false,
+            hovered: false,
+            metalness: 0.1,
+            roughness: 0.5,
+            opacity: 0.6,
+            clearcoat: 0.0,
+            texture_kind: 0,
+        })
+    }
+
+    fn place_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
+        let Some(mut p) = self.panels.place.take() else { return };
+        let mut cancel = false;
+        let focus = p.focus.take();
+        bottom_area(ctx, "place_panel", stage, |ui| {
+            panel_title(ui, icons, p.kind.icon(), self.i18n.t(p.kind.label_key()));
+            let mut preset_applied = false;
+            if p.kind == PlaceKind::Prim(PrimKind::Thread) {
+                preset_applied = thread_options(ui, &self.i18n, &mut p.params);
+            }
+            let count = p.bufs.len();
+            for (i, (key, label, is_int, buf)) in p.bufs.iter_mut().enumerate() {
+                if preset_applied && matches!(*key, "d" | "pitch") {
+                    *buf = fmt(p.params.get(*key).copied().unwrap_or(0.0));
+                }
+                ui.label(param_label_key(label).map_or(*label, |k| self.i18n.t(k)));
+                let (v, resp) = live_field(ui, buf, 52.0, focus == Some(i));
+                if let Some(v) = v {
+                    p.params.insert((*key).to_owned(), if *is_int { v.round() } else { v });
+                }
+                if resp.lost_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter)) {
+                    p.focus = Some((i + 1) % count);
+                }
+                if !*is_int {
+                    hint_text(ui, "mm");
+                }
+            }
+            hint_text(ui, match p.kind {
+                PlaceKind::Prim(_) => self.i18n.t("panel.place.hint_prim"),
+                PlaceKind::Face(_) => self.i18n.t("panel.place.hint_face"),
+            });
+            if let Err(e) = p.kind.validate_params(&p.params) {
+                let e = crate::core_msg::localize_all(&self.i18n, &e);
+                ui.label(RichText::new(e).size(12.0).color(LIGHT_CAD.err_red));
+            }
+            cancel = ui.button(self.i18n.t("panel.button.cancel")).clicked();
+        });
+        self.panels.dims.insert(p.kind, p.params.clone());
+        if !cancel && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.panels.place = Some(p);
+        }
+    }
+
+    // ---------- 縮放面板 ----------
+
+    pub(crate) fn scale_panel_open(&self) -> bool {
+        self.gizmo.enabled
+            && self.gizmo.mode == GizmoMode::Scale
+            && !self.session.selection.is_empty()
+            && self.sketch_session.is_none()
+            && self.feature_session.is_none()
+    }
+
+    fn scale_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
+        if !self.scale_panel_open() {
+            self.panels.scale = None;
+            return;
+        }
+        let ids = self.session.selection.clone();
+        let stale = self.panels.scale.as_ref().is_none_or(|s| s.ids != ids || s.rev != self.doc_rev);
+        if stale {
+            let Some(b) = self.bbox_for_ids(Some(&ids)) else { return };
+            let size = [0, 1, 2].map(|a| (b.max[a] - b.min[a]).max(0.0));
+            self.panels.scale = Some(ScaleState {
+                ids,
+                rev: self.doc_rev,
+                size,
+                pivot: [(b.min[0] + b.max[0]) * 0.5, (b.min[1] + b.max[1]) * 0.5, b.min[2]],
+                uniform: !self.panels.scale_uniform_off,
+                factor: [1.0; 3],
+                factor_bufs: ["1".into(), "1".into(), "1".into()],
+                size_bufs: size.map(fmt),
+                focus: true,
+            });
+        }
+        let Some(mut s) = self.panels.scale.take() else { return };
+        let (mut apply, mut cancel) = (false, false);
+        let focus = std::mem::take(&mut s.focus);
+        bottom_area(ctx, "scale_panel", stage, |ui| {
+            panel_title(ui, icons, "scale", self.i18n.t("tool.ctx_scale.label"));
+            let before = s.uniform;
+            egui::ComboBox::from_id_salt("scale_mode")
+                .selected_text(if s.uniform { self.i18n.t("panel.scale.uniform") } else { self.i18n.t("panel.scale.nonuniform") })
+                .width(70.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut s.uniform, true, self.i18n.t("panel.scale.uniform"));
+                    ui.selectable_value(&mut s.uniform, false, self.i18n.t("panel.scale.nonuniform"));
+                });
+            if before != s.uniform {
+                s.factor = [1.0; 3];
+                s.factor_bufs = ["1".into(), "1".into(), "1".into()];
+                s.size_bufs = s.size.map(fmt);
+                s.focus = true;
+            }
+            // 等比時只顯示一組（以高度代表）
+            let axes: &[usize] = if s.uniform { &[2] } else { &[0, 1, 2] };
+            for (n, &a) in axes.iter().enumerate() {
+                ui.vertical(|ui| {
+                    let mut changed = None;
+                    ui.horizontal(|ui| {
+                        ui.label(if s.uniform { self.i18n.t("panel.scale.factor").to_owned() } else { self.i18n.t_args("panel.scale.axis_factor", &[("axis", ["X", "Y", "Z"][a])]) });
+                        let (v, r) = live_field(ui, &mut s.factor_bufs[a], 52.0, focus && n == 0);
+                        if let Some(v) = v.filter(|v| *v > 0.0) {
+                            changed = Some((v, false));
+                        }
+                        apply |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(self.i18n.t(["panel.scale.len_x", "panel.scale.len_y", "panel.scale.len_z"][a]));
+                        let (v, r) = live_field(ui, &mut s.size_bufs[a], 52.0, false);
+                        if let Some(v) = v.filter(|v| *v > 0.0 && s.size[a] > 1e-6) {
+                            changed = Some((v / s.size[a], true));
+                        }
+                        apply |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                        hint_text(ui, "mm");
+                    });
+                    if let Some((k, from_size)) = changed {
+                        if s.uniform {
+                            s.factor = [k; 3];
+                        } else {
+                            s.factor[a] = k;
+                        }
+                        if from_size {
+                            s.factor_bufs[a] = fmt(k);
+                        } else {
+                            s.size_bufs[a] = fmt(s.size[a] * k);
+                        }
+                    }
+                });
+            }
+            hint_text(ui, self.i18n.t_args("panel.scale.orig_size", &[("x", &fmt(s.size[0])), ("y", &fmt(s.size[1])), ("z", &fmt(s.size[2]))]));
+            apply |= ui
+                .add(egui::Button::new(RichText::new(self.i18n.t("panel.button.apply")).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208)))
+                .clicked();
+            cancel = ui.button(self.i18n.t("panel.button.cancel")).clicked();
+        });
+        self.panels.scale_uniform_off = !s.uniform;
+        cancel |= ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if apply && s.factor.iter().any(|f| (f - 1.0).abs() > 1e-6) {
+            self.exec(Command::Scale { ids: s.ids.clone(), factor: s.factor, pivot: Some(s.pivot) });
+            self.gizmo.mode = GizmoMode::Combined;
+            self.gizmo.enabled = false;
+        } else if cancel {
+            self.gizmo.cancel();
+            self.gizmo.mode = GizmoMode::Combined;
+            self.gizmo.enabled = false;
+        } else {
+            self.panels.scale = Some(s);
+        }
+    }
+
+    // ---------- 情境工具列與實體邊浮動列 ----------
+
+    fn context_items(&self) -> Vec<Option<Item>> {
+        let sel = &self.session.selection;
+        let n = sel.len();
+        let single = if n == 1 { self.session.doc.get(&sel[0]) } else { None };
+        let moving = self.gizmo.enabled && self.gizmo.mode != GizmoMode::Scale;
+        let run = Ctx::Run;
+        let mut v: Vec<Option<Item>> = Vec::new();
+
+        if sel.iter().all(|id| matches!(self.session.doc.get(id), Some(SceneNode::Sketch(_)))) {
+            if matches!(single, Some(SceneNode::Sketch(sk)) if sk.face_contours.is_some()) {
+                v.push(Some(item("extrude", "tool.ctx_extrude_face.label", "tool.ctx_extrude_face.tip", run(Act::Extrude))));
+                v.push(Some(item("sk-rect", "tool.ctx_to_sketch.label", "tool.ctx_to_sketch.tip", Ctx::FaceToSketch)));
+            } else {
+                v.push(Some(item("extrude", "tool.ctx_extrude.label", "tool.ctx_extrude.tip", run(Act::Extrude))));
+                v.push(Some(item("revolve", "tool.ctx_revolve.label", "tool.ctx_revolve.tip", run(Act::Revolve))));
+                v.push(Some(item("sk-rect", "tool.ctx_edit_sketch.label", "tool.ctx_edit_sketch.tip", Ctx::EditSketch).when(n == 1)));
+            }
+            v.push(Some(item("move", "tool.ctx_move.label", "tool.ctx_move_sketch.tip", run(Act::ToggleGizmo)).active(moving)));
+            v.push(Some(item("visibility", "tool.ctx_hide.label", "tool.ctx_hide_sketch.tip", run(Act::Hide))));
+            v.push(None);
+            v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
+            v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_sketch.tip", run(Act::Delete))));
+            return v;
+        }
+
+        if let Some(SubSelection::Faces { faces, last_planar, .. }) = &self.sub_sel {
+            v.push(Some(item("sk-rect", "tool.ctx_face_sketch.label", "tool.ctx_face_sketch.tip", Ctx::FaceSketch).when(*last_planar)));
+            v.push(Some(item("pushpull", "tool.ctx_pushpull.label", "tool.ctx_pushpull.tip", run(Act::PushPull)).when(*last_planar && faces.len() == 1)));
+            v.push(Some(item("shell", "tool.ctx_shell.label", "tool.ctx_shell.tip", run(Act::Shell))));
+            v.push(None);
+        }
+        v.push(Some(item("move", "tool.ctx_move.label", "tool.ctx_move.tip", run(Act::ToggleGizmo)).active(moving)));
+        v.push(Some(item("smartscale", "tool.ctx_smartscale.label", "tool.ctx_smartscale.tip", run(Act::SmartScale)).when(n == 1)));
+        v.push(Some(item("scale", "tool.ctx_scale.label", "tool.ctx_scale.tip", run(Act::ScaleGizmo))));
+        if n >= 2 {
+            v.push(Some(item("align", "tool.ctx_align.label", "tool.ctx_align.tip", run(Act::Align))));
+        }
+        v.push(Some(item("visibility", "tool.ctx_hide.label", "tool.ctx_hide.tip", run(Act::Hide))));
+        v.push(Some(item("material", "tool.ctx_material.label", "tool.ctx_material.tip", run(Act::Material)).active(self.mat_picker.open)));
+        v.push(Some(item("export", "tool.ctx_export.label", "tool.ctx_export.tip", Ctx::ExportMenu)));
+        v.push(Some(item("print3d", "tool.ctx_print3d.label", "tool.ctx_print3d.tip", Ctx::Print)));
+        v.push(None);
+        v.push(Some(item("snap", "tool.ctx_snap.label", "tool.ctx_snap.tip", run(Act::Snap))));
+        if n >= 2 {
+            v.push(Some(item("union", "tool.ctx_union.label", "tool.ctx_union.tip", run(Act::Boolean(geom::BoolOp::Union)))));
+            v.push(Some(item("cut", "tool.ctx_cut.label", "tool.ctx_cut.tip", run(Act::Boolean(geom::BoolOp::Cut)))));
+            v.push(Some(item("common", "tool.ctx_common.label", "tool.ctx_common.tip", run(Act::Boolean(geom::BoolOp::Common)))));
+            v.push(Some(item("group", "tool.ctx_group.label", "tool.ctx_group.tip", run(Act::Group))));
+        }
+        if matches!(single, Some(SceneNode::Group(_))) {
+            v.push(Some(item("ungroup", "tool.ctx_ungroup.label", "tool.ctx_ungroup.tip", run(Act::Ungroup))));
+        }
+        v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
+        v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", run(Act::Delete))));
+        v
+    }
+
+    fn context_bar_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
+        if self.session.selection.is_empty()
+            || self.sketch_session.is_some()
+            || self.feature_session.is_some()
+            || self.panels.place.is_some()
+            || self.arrange.is_some()
+            || self.chrome.nav.is_some()
+            || self.scale_panel_open()
+        {
+            return;
+        }
+        if matches!(self.sub_sel, Some(SubSelection::Edges { .. } | SubSelection::Vertex { .. })) {
+            self.edge_bar_ui(ctx, icons, stage);
+            return;
+        }
+        let items = self.context_items();
+        let n = self.session.selection.len();
+        let (type_icon, type_label, name) = match self.session.doc.get(&self.session.selection[0]) {
+            Some(node) if n == 1 => {
+                let (i, l) = node_icon(node, &self.i18n);
+                (i, l.to_owned(), node_label(node, &self.i18n))
+            }
+            _ => (
+                "multi",
+                self.i18n.t_args("panel.sel.count", &[("count", &n.to_string())]),
+                self.i18n.t_args("panel.sel.count", &[("count", &n.to_string())]),
+            ),
+        };
+        let mut fired = None;
+        egui::Area::new(Id::unique("context_bar"))
+            .order(Order::Middle)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(pos2(stage.center().x, stage.bottom() - 16.0))
+            .constrain_to(stage)
+            .show(ctx, |ui| {
+                floating_frame().inner_margin(Margin::same(3)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 1.0;
+                        let type_tile = Tile {
+                            icon: type_icon,
+                            label: &type_label,
+                            caret: false,
+                            active: false,
+                            enabled: true,
+                            icon_size: 26.0,
+                            min_width: 52.0,
+                        };
+                        if tool_tile(ui, icons, type_tile)
+                            .on_hover_text(self.i18n.t_args("panel.sel.tip", &[("name", &name)]))
+                            .clicked()
+                        {
+                            fired = Some((Ctx::Run(Act::Tree), Rect::NOTHING));
+                        }
+                        group_separator(ui, 46.0);
+                        for it in &items {
+                            let Some(it) = it else {
+                                group_separator(ui, 46.0);
+                                continue;
+                            };
+                            let tile = Tile {
+                                icon: it.icon,
+                                label: self.i18n.t(it.label),
+                                caret: false,
+                                active: it.active,
+                                enabled: it.enabled,
+                                icon_size: 24.0,
+                                min_width: 44.0,
+                            };
+                            let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(it.tip));
+                            if r.clicked() {
+                                fired = Some((it.act, r.rect));
+                            }
+                        }
+                    });
+                });
+            });
+        let Some((act, rect)) = fired else { return };
+        match act {
+            // 顏色快選以外的指令沿用上方工具列的執行入口
+            Ctx::Run(a) => self.run_act(a, rect, ctx),
+            Ctx::ExportMenu => self.chrome.open_menu(Menu::Export, pos2(rect.left(), rect.top() - 76.0)),
+            Ctx::Print => self.print_3d(),
+            Ctx::EditSketch => {
+                if let Some(id) = self.session.selection.first().cloned() {
+                    self.enter_sketch_by_id(&id, ctx.input(|i| i.time));
+                }
+            }
+            Ctx::FaceSketch => self.start_new_sketch(ctx.input(|i| i.time)),
+            Ctx::FaceToSketch => self.face_to_sketch(),
+        }
+    }
+
+    fn edge_bar_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
+        let (anchor, tag, has_edges) = match &self.sub_sel {
+            Some(SubSelection::Edges { edges, points, .. }) => (
+                points.last().map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)),
+                self.i18n.t_args("panel.sel.edge_count", &[("count", &edges.len().to_string())]),
+                !edges.is_empty(),
+            ),
+            Some(SubSelection::Vertex { point }) => {
+                (Some(*point), self.i18n.t_args("panel.sel.point", &[("x", &format!("{:.2}", point.x)), ("y", &format!("{:.2}", point.y)), ("z", &format!("{:.2}", point.z))]), false)
+            }
+            _ => return,
+        };
+        let Some(screen) = anchor.and_then(|a| self.camera.world_to_screen(a, stage.width(), stage.height())) else { return };
+        let mut fired = None;
+        egui::Area::new(Id::unique("edge_bar"))
+            .order(Order::Middle)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(stage.min + vec2(screen[0], screen[1] - 22.0))
+            .constrain_to(stage)
+            .show(ctx, |ui| {
+                floating_frame().inner_margin(Margin::symmetric(4, 3)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.label(RichText::new(&tag).size(11.0).strong().color(TITLE));
+                        group_separator(ui, 44.0);
+                        for (icon, label, tip, act) in [
+                            ("edgetweak", "tool.ctx_edgetweak.label", "tool.ctx_edgetweak.tip", Act::EdgeTweak),
+                            ("fillet", "tool.ctx_fillet.label", "tool.ctx_fillet.tip", Act::Fillet),
+                            ("chamfer", "tool.ctx_chamfer.label", "tool.ctx_chamfer.tip", Act::Chamfer),
+                        ] {
+                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled: has_edges, icon_size: 22.0, min_width: 48.0 };
+                            let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(tip));
+                            if r.clicked() {
+                                fired = Some((act, r.rect));
+                            }
+                        }
+                    });
+                });
+            });
+        if let Some((act, rect)) = fired {
+            self.run_act(act, rect, ctx);
+        }
+    }
+
+    /// 3D 列印：把所選物件存成暫存 STL，匯出完成後交給系統預設程式開啟。
+    fn print_3d(&mut self) {
+        let items = self.export_items();
+        if items.is_empty() {
+            self.set_err(self.i18n.t("err.print.none").to_owned());
+            return;
+        }
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("Drawing123D-print-{stamp}.stl"));
+        self.pending_print = Some(path.clone());
+        self.worker.submit(drawing123d_engine::direct::WorkerTask::ExportStl { path, items, linear: 0.05 });
+        self.set_ok(self.i18n.t("msg.print.preparing").to_owned());
+    }
+
+    // ---------- 狀態列與訊息 ----------
+
+    fn status_hint(&self) -> String {
+        if let Some(a) = self.input.armed {
+            return self.i18n.t_args("panel.hint.cancel_suffix", &[("prompt", a.prompt(&self.i18n))]);
+        }
+        if let Some(h) = self.input.drag_status(&self.i18n) {
+            return h;
+        }
+        if let Some(h) = self.arrange_status_hint() {
+            return h.into();
+        }
+        if let Some(p) = &self.panels.place {
+            return self.i18n.t_args("panel.hint.place_size", &[("name", self.i18n.t(p.kind.label_key()))]);
+        }
+        if self.sketch_session.is_some() {
+            return self.i18n.t("panel.hint.sketch").into();
+        }
+        if let Some(fs) = &self.feature_session {
+            return match fs.kind {
+                FeatureKind::ExtrudeSketch { .. } | FeatureKind::FaceExtrude { .. } => self.i18n.t("panel.hint.extrude"),
+                FeatureKind::RevolveSketch { .. } => self.i18n.t("panel.hint.revolve"),
+                FeatureKind::Fillet { .. } => self.i18n.t("panel.hint.fillet"),
+                FeatureKind::Chamfer { .. } => self.i18n.t("panel.hint.chamfer"),
+                FeatureKind::Shell { .. } => self.i18n.t("panel.hint.shell"),
+                FeatureKind::EdgeTweak { .. } => self.i18n.t("panel.hint.edgetweak"),
+                FeatureKind::TextExtrude { .. } => self.i18n.t("panel.hint.text"),
+            }
+            .into();
+        }
+        if let Some(nav) = self.chrome.nav {
+            return match nav {
+                NavMode::Orbit => self.i18n.t("panel.hint.nav_orbit"),
+                NavMode::Pan => self.i18n.t("panel.hint.nav_pan"),
+                NavMode::Zoom => self.i18n.t("panel.hint.nav_zoom"),
+            }
+            .into();
+        }
+        if self.scale_panel_open() {
+            return self.i18n.t("panel.hint.scale").into();
+        }
+        match &self.sub_sel {
+            Some(SubSelection::Edges { .. }) => {
+                return self.i18n.t("panel.hint.edge_selected").into();
+            }
+            Some(SubSelection::Vertex { .. }) => return self.i18n.t("panel.hint.vertex_selected").into(),
+            _ => {}
+        }
+        if self.session.selection.is_empty() {
+            self.i18n.t("panel.hint.idle").into()
+        } else if self.gizmo.enabled {
+            self.i18n.t("panel.hint.gizmo").into()
+        } else {
+            self.i18n.t("panel.hint.context").into()
+        }
+    }
+
+    pub(crate) fn status_bar_ui(&mut self, ui: &mut Ui) {
+        let hint = self.status_hint();
+        let sel = &self.session.selection;
+        let sel_text = if sel.is_empty() {
+            self.i18n.t_args("panel.status.count", &[("count", &self.session.doc.nodes.len().to_string())])
+        } else {
+            let names: Vec<String> = sel.iter().filter_map(|id| self.session.doc.get(id)).map(|n| node_label(n, &self.i18n)).collect();
+            let name = if names.len() > 2 { self.i18n.t_args("panel.sel.count", &[("count", &names.len().to_string())]) } else { names.join(self.i18n.t("msg.sel.name_sep")) };
+            match self.bbox_for_ids(Some(sel)) {
+                Some(b) => self.i18n.t_args(
+                    "panel.status.selected_size",
+                    &[
+                        ("name", &name),
+                        ("x", &fmt(b.max[0] - b.min[0])),
+                        ("y", &fmt(b.max[1] - b.min[1])),
+                        ("z", &fmt(b.max[2] - b.min[2])),
+                    ],
+                ),
+                None => self.i18n.t_args("panel.status.selected", &[("name", &name)]),
+            }
+        };
+        let busy = self.worker.is_busy();
+        let units = self.i18n.t_args(
+            "panel.status.line",
+            &[
+                ("snap", if self.snap_cfg.enabled { self.i18n.t("panel.status.on") } else { self.i18n.t("panel.status.off") }),
+                ("busy", if busy { self.i18n.t("panel.status.busy") } else { self.i18n.t("panel.status.ready") }),
+            ],
+        );
+        let frame = egui::Frame::NONE.fill(Color32::from_rgb(228, 234, 241)).inner_margin(Margin::symmetric(10, 4));
+        egui::Panel::bottom("statusbar").frame(frame).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let muted = Color32::from_rgb(91, 107, 125);
+                    ui.label(RichText::new(units).size(12.0).color(muted));
+                    ui.label(RichText::new(sel_text).size(12.0).color(TITLE));
+                    if busy {
+                        ui.add(egui::Spinner::new().size(12.0));
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(hint).size(12.0).color(Color32::from_rgb(58, 74, 92))).truncate());
+                    });
+                });
+            });
+        });
+    }
+
+    fn toast_ui(&mut self, ctx: &Context, stage: Rect) {
+        let Some((msg, error, at)) = &self.panels.toast else { return };
+        let life = Duration::from_millis(if *error { 4500 } else { 2600 });
+        let Some(left) = life.checked_sub(at.elapsed()) else {
+            self.panels.toast = None;
+            return;
+        };
+        let fill = if *error {
+            Color32::from_rgba_unmultiplied(176, 46, 32, 242)
+        } else {
+            Color32::from_rgba_unmultiplied(33, 47, 62, 235)
+        };
+        egui::Area::new(Id::unique("toast"))
+            .order(Order::Tooltip)
+            .interactable(false)
+            .pivot(Align2::CENTER_TOP)
+            .fixed_pos(pos2(stage.center().x, stage.top() + 16.0))
+            .show(ctx, |ui| {
+                egui::Frame::NONE.fill(fill).corner_radius(6.0).inner_margin(Margin::symmetric(16, 8)).show(ui, |ui| {
+                    ui.add(egui::Label::new(RichText::new(msg).color(Color32::WHITE)).extend());
+                });
+            });
+        ctx.request_repaint_after(left);
+    }
+
+    // ---------- 物件樹與屬性（浮動視窗） ----------
+
+    pub(crate) fn tree_window_ui(&mut self, ctx: &Context, stage: Rect) {
+        if !self.show_tree {
+            return;
+        }
+        let sel_bbox = if self.session.selection.is_empty() { None } else { self.bbox_for_ids(Some(&self.session.selection)) };
+        let sel_vol = self.selection_volume(&self.session.selection);
+        self.inspector.sync_if_needed(&self.session.doc, &self.session.selection, sel_bbox, self.doc_rev);
+
+        let mut cmd = None;
+        let mut quick = SketchQuickAction::None;
+        let mut open = true;
+        egui::Window::new(self.i18n.t("panel.tree.title").to_owned())
+            .open(&mut open)
+            .default_pos(stage.left_top() + vec2(10.0, 10.0))
+            .default_width(264.0)
+            .resizable(false)
+            .constrain_to(stage)
+            .show(ctx, |ui| {
+                ui.set_width(264.0);
+                egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 90.0).max(160.0)).show(ui, |ui| {
+                    let nodes = self.session.doc.nodes.clone();
+                    if nodes.is_empty() {
+                        ui.weak(self.i18n.t("panel.tree.empty"));
+                    }
+                    for n in &nodes {
+                        self.draw_tree_node(ui, n, n.id(), true);
+                    }
+                    ui.separator();
+                    (cmd, quick) = self.inspector.ui(
+                        ui,
+                        &self.i18n,
+                        &self.session.doc,
+                        &self.session.selection,
+                        sel_bbox,
+                        sel_vol,
+                        &mut self.mat_picker.open,
+                        &self.sketch_regions,
+                    );
+                });
+            });
+        self.show_tree &= open;
+        if let Some(cmd) = cmd {
+            self.exec(cmd);
+        }
+        match quick {
+            SketchQuickAction::EditSketch => {
+                if let Some(sid) = self.session.selection.first().cloned() {
+                    self.enter_sketch_by_id(&sid, ctx.input(|i| i.time));
+                }
+            }
+            SketchQuickAction::ExtrudeSketch => self.start_extrude_action(),
+            SketchQuickAction::RevolveSketch => self.start_revolve_action(),
+            SketchQuickAction::FaceToSketch => self.face_to_sketch(),
+            SketchQuickAction::None => {}
+        }
+    }
+
+    /// 畫面下方的所有浮動控制項。
+    pub(crate) fn bottom_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
+        // 進入草圖或特徵編輯時結束放置
+        if self.sketch_session.is_some() || self.feature_session.is_some() || !self.session.selection.is_empty() {
+            self.cancel_place();
+        }
+        self.place_panel_ui(ctx, icons, stage);
+        self.scale_panel_ui(ctx, icons, stage);
+        self.context_bar_ui(ctx, icons, stage);
+        self.arrange_panel_ui(ctx, icons, stage);
+        self.toast_ui(ctx, stage);
+    }
+}
+
+/// 螺紋的規格、牙型、旋向與導角選項；套用規格時回傳 true。
+fn thread_options(ui: &mut Ui, i18n: &I18n, params: &mut BTreeMap<String, f64>) -> bool {
+    let get = |p: &BTreeMap<String, f64>, k: &str| p.get(k).copied().unwrap_or(0.0);
+    let (d, pitch, mut profile) = (get(params, "d"), get(params, "pitch"), get(params, "profile"));
+    let current = THREAD_PRESETS
+        .iter()
+        .find(|(_, pd, pp, pf)| (pd - d).abs() < 1e-3 && (pp - pitch).abs() < 1e-3 && *pf == profile)
+        .map_or(i18n.t("panel.thread.custom"), |p| p.0);
+    let mut picked = None;
+    egui::ComboBox::from_id_salt("thread_preset").selected_text(current).show_ui(ui, |ui| {
+        for p in THREAD_PRESETS {
+            if ui.selectable_label(current == p.0, p.0).clicked() {
+                picked = Some(p);
+            }
+        }
+    });
+    egui::ComboBox::from_id_salt("thread_profile")
+        .selected_text(if profile == 1.0 { i18n.t("panel.thread.trapezoid") } else { i18n.t("panel.thread.triangle") })
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut profile, 0.0, i18n.t("panel.thread.triangle"));
+            ui.selectable_value(&mut profile, 1.0, i18n.t("panel.thread.trapezoid"));
+        });
+    params.insert("profile".into(), profile);
+    let mut hand = if get(params, "hand") < 0.0 { -1.0 } else { 1.0 };
+    egui::ComboBox::from_id_salt("thread_hand")
+        .selected_text(if hand < 0.0 { i18n.t("panel.thread.left") } else { i18n.t("panel.thread.right") })
+        .width(52.0)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut hand, 1.0, i18n.t("panel.thread.right"));
+            ui.selectable_value(&mut hand, -1.0, i18n.t("panel.thread.left"));
+        });
+    params.insert("hand".into(), hand);
+    let mut lead = get(params, "leadIn") != 0.0;
+    ui.checkbox(&mut lead, i18n.t("panel.thread.lead"));
+    params.insert("leadIn".into(), if lead { 1.0 } else { 0.0 });
+    if let Some((_, d, pitch, profile)) = picked {
+        params.insert("d".into(), d);
+        params.insert("pitch".into(), pitch);
+        params.insert("profile".into(), profile);
+        return true;
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_aligns_up_axis_to_normal() {
+        for n in [DVec3::Z, -DVec3::Z, DVec3::X, DVec3::new(1.0, 1.0, 0.5).normalize()] {
+            let t = placement_transform(DVec3::new(1.2, 2.7, 3.0), n, 1.0);
+            let up = DQuat::from_array(t.q) * DVec3::Z;
+            assert!((up - n).length() < 1e-9, "{n:?} -> {up:?}");
+        }
+        assert_eq!(placement_transform(DVec3::new(1.2, 2.7, 0.0), DVec3::Z, 1.0).p, [1.0, 3.0, 0.0]);
+    }
+}

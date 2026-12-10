@@ -1,0 +1,11 @@
+[package]
+name = "doc"
+version = "0.17.0"
+edition = "2024"
+
+# L2 文件模型、.d123 v1/v2/v3 存讀檔、Undo/Redo 與場景平坦化（不依賴幾何核心或 GUI）。
+[dependencies]
+geom = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

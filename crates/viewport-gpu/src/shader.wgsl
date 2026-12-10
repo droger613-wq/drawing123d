@@ -1,0 +1,505 @@
+struct CameraUniform {
+    view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    cam_pos: vec4<f32>,
+    flags: vec4<f32>, // x = show_grid, y = target_w, z = target_h, w = has_selection
+};
+
+struct InstanceUniform {
+    model: mat4x4<f32>,
+    normal_mat: mat4x4<f32>,
+    color_sel: vec4<f32>,  // rgb = 底色 / Gizmo 顏色, a = 選取狀態或透明度
+    mat_params: vec4<f32>, // x = metalness, y = roughness, z = opacity, w = clearcoat
+    mat_extra: vec4<f32>,  // x = texture_kind (0..3), y = hover (0/1), z = 0, w = 0
+};
+
+@group(0) @binding(0) var<uniform> cam: CameraUniform;
+@group(1) @binding(0) var<uniform> inst: InstanceUniform;
+
+// ---------- 1. 背景漸層＋無限毫米格線＋工作區底板＋XY 軸 ----------
+struct SkyOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) ndc: vec2<f32>,
+};
+
+@vertex
+fn vs_sky(@builtin(vertex_index) vid: u32) -> SkyOut {
+    var pts = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>( 3.0, -1.0),
+        vec2<f32>(-1.0,  3.0),
+    );
+    let p = pts[vid];
+    var out: SkyOut;
+    out.pos = vec4<f32>(p, 0.9999, 1.0);
+    out.ndc = p;
+    return out;
+}
+
+struct SkyFragOut {
+    @location(0) color: vec4<f32>,
+    @builtin(frag_depth) depth: f32,
+};
+
+fn grid_line(coord: vec2<f32>, scale: f32) -> f32 {
+    let p = coord / scale;
+    let d = abs(fract(p - 0.5) - 0.5) / max(fwidth(p), vec2<f32>(1e-5));
+    let m = min(d.x, d.y);
+    return 1.0 - clamp(m, 0.0, 1.0);
+}
+
+@fragment
+fn fs_sky(in: SkyOut) -> SkyFragOut {
+    var out: SkyFragOut;
+    let t_bg = clamp((in.ndc.y + 1.0) * 0.5, 0.0, 1.0);
+    let bg_bot = vec3<f32>(0.875, 0.906, 0.937);
+    let bg_mid = vec3<f32>(0.933, 0.953, 0.973);
+    let bg_top = vec3<f32>(0.992, 0.996, 1.000);
+    var col = select(mix(bg_bot, bg_mid, t_bg / 0.45), mix(bg_mid, bg_top, (t_bg - 0.45) / 0.55), t_bg > 0.45);
+    out.depth = 0.9999;
+
+    if cam.flags.x > 0.5 {
+        let near_h = cam.inv_view_proj * vec4<f32>(in.ndc, 0.0, 1.0);
+        let far_h = cam.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
+        let near_p = near_h.xyz / near_h.w;
+        let far_p = far_h.xyz / far_h.w;
+        let dir = far_p - near_p;
+        if abs(dir.z) > 1e-6 {
+            let hit_t = -near_p.z / dir.z;
+            if hit_t > 0.0 && hit_t < 1.0 {
+                let p = near_p + dir * hit_t;
+                let dist = length(p - cam.cam_pos.xyz);
+                let clip = cam.view_proj * vec4<f32>(p, 1.0);
+                out.depth = clamp(clip.z / clip.w, 0.0, 0.9998);
+
+                let cam_d = length(cam.cam_pos.xyz - vec3<f32>(100.0, 100.0, 0.0));
+                if p.x >= 0.0 && p.x <= 200.0 && p.y >= 0.0 && p.y <= 200.0 {
+                    let plate_fade = 1.0 - smoothstep(cam_d * 1.5, cam_d * 4.0, dist);
+                    col = mix(col, vec3<f32>(0.957, 0.976, 1.0), 0.52 * plate_fade);
+                }
+
+                let minor_alpha = grid_line(p.xy, 1.0) * 0.28 * (1.0 - smoothstep(cam_d * 0.5, cam_d * 1.4, dist));
+                let major_alpha = grid_line(p.xy, 10.0) * 0.55 * (1.0 - smoothstep(cam_d * 1.2, cam_d * 3.5, dist));
+                let minor_col = vec3<f32>(0.68, 0.78, 0.88);
+                let major_col = vec3<f32>(0.53, 0.65, 0.78);
+                col = mix(col, minor_col, minor_alpha);
+                col = mix(col, major_col, major_alpha);
+
+                let px_x = abs(p.y) / max(fwidth(p.y), 1e-4);
+                let px_y = abs(p.x) / max(fwidth(p.x), 1e-4);
+                let axis_fade = 1.0 - smoothstep(cam_d * 1.8, cam_d * 5.0, dist);
+                if p.x >= -1.0 && px_x < 1.4 {
+                    col = mix(col, vec3<f32>(0.86, 0.24, 0.24), clamp(1.4 - px_x, 0.0, 1.0) * 0.85 * axis_fade);
+                }
+                if p.y >= -1.0 && px_y < 1.4 {
+                    col = mix(col, vec3<f32>(0.16, 0.72, 0.30), clamp(1.4 - px_y, 0.0, 1.0) * 0.85 * axis_fade);
+                }
+            }
+        }
+    }
+    out.color = vec4<f32>(col, 1.0);
+    return out;
+}
+
+// ---------- 2. 實體著色管線（支援金屬／粗糙度／清漆／玻璃透明度與程式紋理） ----------
+struct MeshIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) norm: vec3<f32>,
+};
+
+struct MeshOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_norm: vec3<f32>,
+    @location(2) local_pos: vec3<f32>,
+    @location(3) local_norm: vec3<f32>,
+};
+
+@vertex
+fn vs_mesh(in: MeshIn) -> MeshOut {
+    let wp = inst.model * vec4<f32>(in.pos, 1.0);
+    let wn = (inst.normal_mat * vec4<f32>(in.norm, 0.0)).xyz;
+    var out: MeshOut;
+    out.clip = cam.view_proj * wp;
+    out.world_pos = wp.xyz;
+    out.world_norm = wn;
+    out.local_pos = in.pos;
+    out.local_norm = in.norm;
+    return out;
+}
+
+fn hash21(p: vec2<f32>) -> f32 {
+    let h = dot(p, vec2<f32>(127.1, 311.7));
+    return fract(sin(h) * 43758.5453123);
+}
+
+fn triplanar_uv(pos: vec3<f32>, norm: vec3<f32>) -> vec2<f32> {
+    let an = abs(norm);
+    if an.z >= an.x && an.z >= an.y {
+        return pos.xy;
+    } else if an.x >= an.y {
+        return pos.yz;
+    }
+    return pos.xz;
+}
+
+@fragment
+fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    var n = normalize(in.world_norm);
+    if !front {
+        n = -n;
+    }
+    let v = normalize(cam.cam_pos.xyz - in.world_pos);
+    let key_dir = normalize(vec3<f32>(0.45, -0.55, 0.70));
+    let fill_dir = normalize(vec3<f32>(-0.6, 0.5, 0.3));
+    let rim_dir = normalize(vec3<f32>(-0.2, 0.7, 0.65));
+
+    var base = inst.color_sel.rgb;
+    let metalness = clamp(inst.mat_params.x, 0.0, 1.0);
+    var roughness = clamp(inst.mat_params.y, 0.03, 1.0);
+    let opacity = clamp(inst.mat_params.z, 0.05, 1.0);
+    let clearcoat = clamp(inst.mat_params.w, 0.0, 1.0);
+    let tex_kind = i32(inst.mat_extra.x + 0.5);
+
+    let uv = triplanar_uv(in.local_pos, normalize(in.local_norm));
+    if tex_kind == 1 {
+        // 拉絲金屬條紋
+        let streak = sin(uv.y * 5.2 + hash21(vec2<f32>(floor(uv.y * 4.0), floor(uv.x * 0.2))) * 1.4) * 0.5 + 0.5;
+        base *= 0.90 + 0.16 * streak;
+        roughness = clamp(roughness + (streak - 0.5) * 0.12, 0.08, 0.95);
+    } else if tex_kind == 2 {
+        // 天然木紋年輪
+        let ring = sin(uv.y * 0.55 + sin(uv.x * 0.12) * 3.0) * 0.5 + 0.5;
+        let grain = hash21(floor(uv * vec2<f32>(0.5, 3.0))) * 0.06;
+        base *= 0.80 + 0.25 * ring - grain;
+    } else if tex_kind == 3 {
+        // 磨砂玻璃微粒
+        let sparkle = hash21(floor(uv * 8.0)) * 0.08;
+        base = clamp(base + vec3<f32>(sparkle), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+
+    let ndotv = max(dot(n, v), 0.0);
+    let diff1 = max(dot(n, key_dir), 0.0);
+    let diff2 = max(dot(n, fill_dir), 0.0);
+    let hemi = 0.5 + 0.5 * n.z;
+
+    // 漫反射項（金屬物質漫反射極低，主要反映環境光與高光）
+    let kd = base * (1.0 - metalness * 0.86);
+    let diffuse = kd * (0.34 + 0.22 * hemi + 0.54 * diff1 + 0.20 * diff2);
+
+    // 環境反射模擬（讓金屬呈現立體天空／地面反射感）
+    let refl = reflect(-v, n);
+    let env_t = clamp(refl.z * 0.5 + 0.5, 0.0, 1.0);
+    let env_col = mix(vec3<f32>(0.36, 0.42, 0.50), vec3<f32>(0.96, 0.98, 1.0), pow(env_t, 0.7));
+    let f0 = mix(vec3<f32>(0.04), base, metalness);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndotv, 4.2);
+
+    let shininess = mix(140.0, 8.0, roughness * roughness);
+    let h1 = normalize(key_dir + v);
+    let h2 = normalize(rim_dir + v);
+    let spec1 = pow(max(dot(n, h1), 0.0), shininess) * mix(0.85, 0.16, roughness);
+    let spec2 = pow(max(dot(n, h2), 0.0), shininess * 0.6) * mix(0.35, 0.06, roughness);
+    let specular = fresnel * (env_col * (0.35 + 0.55 * metalness) * (1.0 - roughness * 0.65) + vec3<f32>(spec1 + spec2));
+
+    let coat_spec = clearcoat * pow(max(dot(n, h1), 0.0), 96.0) * 0.45;
+    var lit = diffuse + specular + vec3<f32>(coat_spec);
+
+    if inst.mat_extra.y > 0.5 && inst.color_sel.w < 0.5 {
+        lit = mix(lit, vec3<f32>(0.16, 0.45, 0.24), 0.14);
+    }
+    if inst.color_sel.w > 0.5 {
+        let rim = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.2);
+        let sel_green = vec3<f32>(0.13, 0.88, 0.23);
+        lit = mix(lit, sel_green, 0.08 + 0.28 * rim);
+    }
+    return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), opacity);
+}
+
+// ---------- 3. 銳邊線段管線 ----------
+struct EdgeOut {
+    @builtin(position) clip: vec4<f32>,
+};
+
+@vertex
+fn vs_edge(@location(0) pos: vec3<f32>) -> EdgeOut {
+    let wp = inst.model * vec4<f32>(pos, 1.0);
+    var clip = cam.view_proj * wp;
+    clip.z -= 0.00025 * clip.w;
+    var out: EdgeOut;
+    out.clip = clip;
+    return out;
+}
+
+@fragment
+fn fs_edge() -> @location(0) vec4<f32> {
+    if inst.color_sel.w > 0.5 {
+        return vec4<f32>(0.09, 0.706, 0.165, 1.0);
+    }
+    return vec4<f32>(0.169, 0.227, 0.298, 1.0);
+}
+
+// ---------- 4. 選取輪廓遮罩 Pass（R = 整體輪廓, G = 未被遮擋可見輪廓） ----------
+@vertex
+fn vs_mask(in: MeshIn) -> @builtin(position) vec4<f32> {
+    let wp = inst.model * vec4<f32>(in.pos, 1.0);
+    return cam.view_proj * wp;
+}
+
+@fragment
+fn fs_mask_occluded() -> @location(0) vec4<f32> {
+    return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_mask_visible() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 1.0, 0.0, 1.0);
+}
+
+// ---------- 5. 3D 操作把手（Gizmo）管線 ----------
+struct GizmoOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world_norm: vec3<f32>,
+    @location(1) world_pos: vec3<f32>,
+};
+
+@vertex
+fn vs_gizmo(in: MeshIn) -> GizmoOut {
+    let wp = inst.model * vec4<f32>(in.pos, 1.0);
+    let wn = (inst.normal_mat * vec4<f32>(in.norm, 0.0)).xyz;
+    var out: GizmoOut;
+    out.clip = cam.view_proj * wp;
+    out.world_norm = wn;
+    out.world_pos = wp.xyz;
+    return out;
+}
+
+@fragment
+fn fs_gizmo(in: GizmoOut) -> @location(0) vec4<f32> {
+    let n = normalize(in.world_norm);
+    let v = normalize(cam.cam_pos.xyz - in.world_pos);
+    let key_dir = normalize(vec3<f32>(0.45, -0.55, 0.70));
+    let shade = 0.62 + 0.26 * abs(dot(n, v)) + 0.16 * max(dot(n, key_dir), 0.0);
+    var base = inst.color_sel.rgb;
+    if inst.mat_extra.y > 0.5 {
+        base = vec3<f32>(1.0, 0.824, 0.122); // #ffd21f 高亮黃
+    }
+    return vec4<f32>(clamp(base * shade, vec3<f32>(0.0), vec3<f32>(1.0)), inst.color_sel.a);
+}
+
+// ---------- 6. 離屏解析貼圖＋選取高亮輪廓合成至 egui 畫面 ----------
+@group(1) @binding(0) var blit_tex: texture_2d<f32>;
+@group(1) @binding(1) var blit_samp: sampler;
+@group(1) @binding(2) var sel_tex: texture_2d<f32>;
+
+struct BlitOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_blit(@builtin(vertex_index) vid: u32) -> BlitOut {
+    var pts = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>( 3.0, -1.0),
+        vec2<f32>(-1.0,  3.0),
+    );
+    let p = pts[vid];
+    var out: BlitOut;
+    out.pos = vec4<f32>(p, 0.0, 1.0);
+    out.uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    return out;
+}
+
+@fragment
+fn fs_blit(in: BlitOut) -> @location(0) vec4<f32> {
+    var col = textureSampleLevel(blit_tex, blit_samp, in.uv, 0.0).rgb;
+    if cam.flags.w > 0.5 {
+        let dims = vec2<f32>(textureDimensions(sel_tex));
+        let texel = 1.0 / max(dims, vec2<f32>(1.0));
+        let center = textureSampleLevel(sel_tex, blit_samp, in.uv, 0.0);
+        if center.r < 0.45 {
+            var max_r = 0.0;
+            var max_g = 0.0;
+            let dirs = array<vec2<f32>, 8>(
+                vec2<f32>(1.0, 0.0),
+                vec2<f32>(-1.0, 0.0),
+                vec2<f32>(0.0, 1.0),
+                vec2<f32>(0.0, -1.0),
+                vec2<f32>(0.7071, 0.7071),
+                vec2<f32>(-0.7071, 0.7071),
+                vec2<f32>(0.7071, -0.7071),
+                vec2<f32>(-0.7071, -0.7071),
+            );
+            for (var i = 0; i < 8; i = i + 1) {
+                let s1 = textureSampleLevel(sel_tex, blit_samp, in.uv + dirs[i] * texel * 1.4, 0.0);
+                let s2 = textureSampleLevel(sel_tex, blit_samp, in.uv + dirs[i] * texel * 2.5, 0.0);
+                max_r = max(max_r, max(s1.r, s2.r * 0.82));
+                max_g = max(max_g, max(s1.g, s2.g * 0.82));
+            }
+            if max_r > 0.08 {
+                let vis_col = vec3<f32>(0.133, 0.878, 0.227);
+                let hid_col = vec3<f32>(0.110, 0.561, 0.173);
+                let edge_col = mix(hid_col, vis_col, clamp(max_g * 1.35, 0.0, 1.0));
+                let alpha = smoothstep(0.08, 0.60, max_r);
+                col = mix(col, edge_col, alpha);
+            }
+        }
+    }
+    return vec4<f32>(col, 1.0);
+}
+
+// ---------- 7. 面高亮／草圖封閉區域半透明疊加 ----------
+struct FlatIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) color: vec4<f32>,
+};
+
+struct FlatOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs_flat(in: FlatIn) -> FlatOut {
+    var out: FlatOut;
+    out.clip = cam.view_proj * vec4<f32>(in.pos, 1.0);
+    out.color = in.color;
+    return out;
+}
+
+@fragment
+fn fs_flat(in: FlatOut) -> @location(0) vec4<f32> {
+    return in.color;
+}
+
+// ---------- 8. 螢幕寬度粗線段（實例化展開 + 近平面裁剪） ----------
+struct ThickLineIn {
+    @location(0) a: vec3<f32>,
+    @location(1) b: vec3<f32>,
+    @location(2) width_px: f32,
+    @location(3) color: vec4<f32>,
+};
+
+struct ThickLineOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) edge_v: f32,
+    @location(2) half_w: f32,
+};
+
+@vertex
+fn vs_thick_line(@builtin(vertex_index) vid: u32, inst: ThickLineIn) -> ThickLineOut {
+    var quad = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, -1.0),
+        vec2<f32>(1.0, -1.0),
+        vec2<f32>(1.0,  1.0),
+        vec2<f32>(0.0, -1.0),
+        vec2<f32>(1.0,  1.0),
+        vec2<f32>(0.0,  1.0),
+    );
+    let q = quad[vid];
+    var out: ThickLineOut;
+    out.color = inst.color;
+    out.edge_v = q.y;
+    out.half_w = max(inst.width_px * 0.5, 0.5);
+
+    var ca = cam.view_proj * vec4<f32>(inst.a, 1.0);
+    var cb = cam.view_proj * vec4<f32>(inst.b, 1.0);
+    let near_w = 0.05;
+    if ca.w < near_w && cb.w < near_w {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return out;
+    }
+    if ca.w < near_w {
+        let t = (near_w - ca.w) / max(cb.w - ca.w, 1e-5);
+        ca = mix(ca, cb, t);
+    } else if cb.w < near_w {
+        let t = (near_w - cb.w) / max(ca.w - cb.w, 1e-5);
+        cb = mix(cb, ca, t);
+    }
+
+    let vp_size = max(cam.flags.yz, vec2<f32>(1.0, 1.0));
+    let sa = (ca.xy / ca.w) * vp_size * 0.5;
+    let sb = (cb.xy / cb.w) * vp_size * 0.5;
+    let delta = sb - sa;
+    let len_px = length(delta);
+    var dir = vec2<f32>(1.0, 0.0);
+    if len_px > 1e-4 {
+        dir = delta / len_px;
+    }
+    let perp = vec2<f32>(-dir.y, dir.x);
+    let pad_hw = out.half_w + 0.65;
+    let offset_px = perp * (q.y * pad_hw);
+    var c = mix(ca, cb, q.x);
+    let ndc_off = offset_px * (2.0 / vp_size);
+    c.x = c.x + ndc_off.x * c.w;
+    c.y = c.y + ndc_off.y * c.w;
+    c.z = max(c.z - 0.00025 * c.w, 0.0);
+    out.clip = c;
+    return out;
+}
+
+@fragment
+fn fs_thick_line(in: ThickLineOut) -> @location(0) vec4<f32> {
+    let pad_hw = in.half_w + 0.65;
+    let dist = abs(in.edge_v) * pad_hw;
+    let cov = 1.0 - smoothstep(in.half_w - 0.5, in.half_w + 0.65, dist);
+    if cov <= 0.01 {
+        discard;
+    }
+    return vec4<f32>(in.color.rgb, in.color.a * cov);
+}
+
+// ---------- 9. 螢幕尺寸圓形節點標記 ----------
+struct PointIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) size_px: f32,
+    @location(2) color: vec4<f32>,
+};
+
+struct PointOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) radius_px: f32,
+};
+
+@vertex
+fn vs_point(@builtin(vertex_index) vid: u32, inst: PointIn) -> PointOut {
+    var quad = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>( 1.0, -1.0),
+        vec2<f32>( 1.0,  1.0),
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>( 1.0,  1.0),
+        vec2<f32>(-1.0,  1.0),
+    );
+    let q = quad[vid];
+    var out: PointOut;
+    out.color = inst.color;
+    out.radius_px = max(inst.size_px * 0.5, 1.5);
+    out.uv = q * (out.radius_px + 0.8);
+
+    var c = cam.view_proj * vec4<f32>(inst.pos, 1.0);
+    if c.w < 0.05 {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        return out;
+    }
+    let vp_size = max(cam.flags.yz, vec2<f32>(1.0, 1.0));
+    let ndc_off = out.uv * (2.0 / vp_size);
+    c.x = c.x + ndc_off.x * c.w;
+    c.y = c.y + ndc_off.y * c.w;
+    c.z = max(c.z - 0.0003 * c.w, 0.0);
+    out.clip = c;
+    return out;
+}
+
+@fragment
+fn fs_point(in: PointOut) -> @location(0) vec4<f32> {
+    let r = length(in.uv);
+    let cov = 1.0 - smoothstep(in.radius_px - 0.5, in.radius_px + 0.75, r);
+    if cov <= 0.01 {
+        discard;
+    }
+    return vec4<f32>(in.color.rgb, in.color.a * cov);
+}

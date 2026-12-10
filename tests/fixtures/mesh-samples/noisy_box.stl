@@ -1,0 +1,86 @@
+solid noisy_box
+  facet normal 0 0 0
+    outer loop
+      vertex -15.010542 -10.005229 10.00017
+      vertex -14.991804 9.982021 -0.005219501
+      vertex -14.98901 -9.997752 -0.01934081
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex -15.010542 -10.005229 10.00017
+      vertex -14.994431 9.990018 9.996895
+      vertex -14.991804 9.982021 -0.005219501
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 15.003628 -9.986523 9.989403
+      vertex 15.019234 -9.985564 -0.0069248495
+      vertex 15.007304 10.001258 -0.011362784
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 15.003628 -9.986523 9.989403
+      vertex 15.007304 10.001258 -0.011362784
+      vertex 14.984181 9.982821 9.992755
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 15.003628 -9.986523 9.989403
+      vertex -14.98901 -9.997752 -0.01934081
+      vertex 15.019234 -9.985564 -0.0069248495
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 15.003628 -9.986523 9.989403
+      vertex -15.010542 -10.005229 10.00017
+      vertex -14.98901 -9.997752 -0.01934081
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 14.984181 9.982821 9.992755
+      vertex 15.007304 10.001258 -0.011362784
+      vertex -14.991804 9.982021 -0.005219501
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 14.984181 9.982821 9.992755
+      vertex -14.991804 9.982021 -0.005219501
+      vertex -14.994431 9.990018 9.996895
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 15.007304 10.001258 -0.011362784
+      vertex -14.98901 -9.997752 -0.01934081
+      vertex -14.991804 9.982021 -0.005219501
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 15.007304 10.001258 -0.011362784
+      vertex 15.019234 -9.985564 -0.0069248495
+      vertex -14.98901 -9.997752 -0.01934081
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 14.984181 9.982821 9.992755
+      vertex -14.994431 9.990018 9.996895
+      vertex -15.010542 -10.005229 10.00017
+    endloop
+  endfacet
+  facet normal 0 0 0
+    outer loop
+      vertex 14.984181 9.982821 9.992755
+      vertex -15.010542 -10.005229 10.00017
+      vertex 15.003628 -9.986523 9.989403
+    endloop
+  endfacet
+endsolid noisy_box

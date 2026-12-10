@@ -1,0 +1,147 @@
+//! V16 工具列圖示圖集與「上圖示、下文字」工具按鈕（配色比照 V16 `styles.css`）。
+
+use crate::icon_names::{CELL, COLS, NAMES};
+use egui::{
+    pos2, vec2, Align2, Color32, ColorImage, Context, CornerRadius, FontId, Rect, Response, Sense, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Ui,
+};
+
+const SHEET: &[u8] = include_bytes!("../assets/icons.png");
+
+pub const TEXT: Color32 = Color32::from_rgb(34, 49, 63);
+pub const HOVER_FILL: Color32 = Color32::from_rgb(234, 243, 253);
+pub const HOVER_STROKE: Color32 = Color32::from_rgb(143, 182, 226);
+pub const ACTIVE_FILL: Color32 = Color32::from_rgb(198, 224, 252);
+pub const ACTIVE_STROKE: Color32 = Color32::from_rgb(95, 151, 214);
+
+#[derive(Clone)]
+pub struct Icons {
+    tex: TextureHandle,
+    rows: u32,
+}
+
+impl Icons {
+    pub fn load(ctx: &Context) -> Self {
+        let (size, rgba) = decode_sheet();
+        let img = ColorImage::from_rgba_unmultiplied([size[0] as usize, size[1] as usize], &rgba);
+        Self { tex: ctx.load_texture("d123-icons", img, TextureOptions::LINEAR), rows: size[1] / CELL }
+    }
+
+    /// 在指定矩形繪製圖示；找不到名稱時不繪製。
+    pub fn paint(&self, ui: &Ui, rect: Rect, name: &str, alpha: f32) {
+        let Some(i) = NAMES.iter().position(|n| *n == name) else { return };
+        let (col, row) = ((i as u32 % COLS) as f32, (i as u32 / COLS) as f32);
+        let uv = Rect::from_min_max(
+            pos2(col / COLS as f32, row / self.rows as f32),
+            pos2((col + 1.0) / COLS as f32, (row + 1.0) / self.rows as f32),
+        );
+        ui.painter().image(self.tex.id(), rect, uv, Color32::WHITE.gamma_multiply(alpha));
+    }
+}
+
+fn decode_sheet() -> ([u32; 2], Vec<u8>) {
+    let decoder = png::Decoder::new(std::io::Cursor::new(SHEET));
+    let mut reader = decoder.read_info().expect("內建圖示圖集格式錯誤");
+    let mut buf = vec![0; reader.output_buffer_size().expect("內建圖示圖集過大")];
+    let info = reader.next_frame(&mut buf).expect("內建圖示圖集解碼失敗");
+    assert_eq!(info.color_type, png::ColorType::Rgba, "內建圖示圖集必須為 RGBA");
+    buf.truncate(info.buffer_size());
+    ([info.width, info.height], buf)
+}
+
+/// 工具按鈕外觀設定。
+pub struct Tile<'a> {
+    pub icon: &'a str,
+    pub label: &'a str,
+    pub caret: bool,
+    pub active: bool,
+    pub enabled: bool,
+    pub icon_size: f32,
+    pub min_width: f32,
+}
+
+/// 上方圖示、下方文字的工具按鈕。停用時仍可顯示提示文字。
+pub fn tool_tile(ui: &mut Ui, icons: &Icons, t: Tile<'_>) -> Response {
+    let font = FontId::proportional(12.0);
+    let color = if t.enabled { TEXT } else { TEXT.gamma_multiply(0.38) };
+    let galley = ui.painter().layout_no_wrap(t.label.to_owned(), font, color);
+    let caret_w = if t.caret { 9.0 } else { 0.0 };
+    let width = (galley.size().x + caret_w + 8.0).max(t.min_width);
+    let height = t.icon_size + 22.0;
+    let sense = if t.enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), sense);
+
+    let hovered = t.enabled && resp.hovered();
+    if t.active || hovered {
+        let (fill, stroke) = if t.active { (ACTIVE_FILL, ACTIVE_STROKE) } else { (HOVER_FILL, HOVER_STROKE) };
+        ui.painter().rect(rect, CornerRadius::same(5), fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    }
+    let icon_rect = Rect::from_min_size(
+        pos2(rect.center().x - t.icon_size * 0.5, rect.top() + 3.0),
+        vec2(t.icon_size, t.icon_size),
+    );
+    icons.paint(ui, icon_rect, t.icon, if t.enabled { 1.0 } else { 0.38 });
+
+    let text_pos = pos2(rect.center().x - (galley.size().x + caret_w) * 0.5, icon_rect.bottom() + 1.0);
+    let text_w = galley.size().x;
+    let text_h = galley.size().y;
+    ui.painter().galley(text_pos, galley, color);
+    if t.caret {
+        let c = pos2(text_pos.x + text_w + 5.5, text_pos.y + text_h * 0.55);
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![c + vec2(-3.0, -1.5), c + vec2(3.0, -1.5), c + vec2(0.0, 2.5)],
+            color.gamma_multiply(0.75),
+            Stroke::NONE,
+        ));
+    }
+    resp
+}
+
+/// 只有圖示的方形按鈕（右側視角控制列）。
+pub fn icon_button(ui: &mut Ui, icons: &Icons, icon: &str, active: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+    if active || resp.hovered() {
+        let (fill, stroke) = if active { (ACTIVE_FILL, ACTIVE_STROKE) } else { (HOVER_FILL, HOVER_STROKE) };
+        ui.painter().rect(rect, CornerRadius::same(6), fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    }
+    icons.paint(ui, Rect::from_center_size(rect.center(), vec2(26.0, 26.0)), icon, 1.0);
+    resp
+}
+
+/// 彈出選單的一列：圖示、文字、右側快速鍵或勾選記號。
+pub fn menu_row(ui: &mut Ui, icons: &Icons, icon: &str, label: &str, hint: &str, checked: bool, enabled: bool) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(208.0, 30.0), sense);
+    if enabled && resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), HOVER_FILL);
+    }
+    let color = if enabled { TEXT } else { TEXT.gamma_multiply(0.38) };
+    if !icon.is_empty() {
+        let r = Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(20.0, 20.0));
+        icons.paint(ui, r, icon, if enabled { 1.0 } else { 0.38 });
+    }
+    ui.painter().text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(13.0), color);
+    let right = pos2(rect.right() - 10.0, rect.center().y);
+    if checked {
+        let c = right + vec2(-6.0, 0.0);
+        let s = Stroke::new(2.0, Color32::from_rgb(29, 111, 208));
+        ui.painter().line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.5)], s);
+        ui.painter().line_segment([c + vec2(-1.0, 3.5), c + vec2(5.0, -4.0)], s);
+    } else if !hint.is_empty() {
+        ui.painter().text(right, Align2::RIGHT_CENTER, hint, FontId::proportional(11.0), Color32::from_rgb(128, 144, 163));
+    }
+    resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sheet_covers_every_icon_name() {
+        let (size, rgba) = decode_sheet();
+        assert_eq!(size[0], COLS * CELL);
+        assert!(NAMES.len() as u32 <= COLS * (size[1] / CELL));
+        assert_eq!(rgba.len(), (size[0] * size[1] * 4) as usize);
+    }
+}

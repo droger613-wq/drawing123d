@@ -1,0 +1,17 @@
+target/
+out/
+logs/
+linkedin.md
+.venv/
+*.brep
+*.log
+*.step
+*.stl
+*.svg
+*.png
+*.glb
+*.tar.gz
+*.tar.xz
+uv.lock
+*.dockerignore
+.DS_Store

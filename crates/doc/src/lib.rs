@@ -1,0 +1,1337 @@
+//! L2 文件模型：節點樹、.d123 v1/v2/v3 存讀檔、Undo/Redo、群組與實體運算建立（純 Rust，不依賴核心）。
+pub mod annot;
+pub mod pattern;
+
+use annot::{Annotation, AnnotationKind};
+use geom::{BoolOp, Geom, MaterialSpec, Operand, Quat, SketchEntity, Transform, Vec2, Vec3};
+use glam::{DMat4, DQuat, DVec3, EulerRot};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub const DEFAULT_COLOR: &str = "#8aa4c2";
+
+static ID_SEQ: AtomicU64 = AtomicU64::new(1);
+
+pub fn new_id(prefix: &str) -> String {
+    let n = ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}_{n}")
+}
+
+/// 把流水號推到檔內所有 `前綴_號碼` 之後，之後的 `new_id` 不會撞到已載入的物體。
+fn reserve_ids(nodes: &[SceneNode]) {
+    for n in nodes {
+        reserve_id(n.id());
+        if let SceneNode::Group(g) = n {
+            reserve_ids(&g.children);
+        }
+    }
+}
+
+fn reserve_id(id: &str) {
+    // 異常大的號碼流水號永遠走不到，忽略以免溢位
+    if let Some((_, num)) = id.rsplit_once('_')
+        && let Ok(v) = num.parse::<u64>()
+        && v < u64::MAX / 2
+    {
+        ID_SEQ.fetch_max(v + 1, Ordering::Relaxed);
+    }
+}
+
+/// 重複的 id 只保留第一個（依樹的先序，草圖宿主仍指向它），其餘換新號；回傳換號數量。
+fn dedupe_ids(nodes: &mut [SceneNode], seen: &mut HashSet<String>) -> usize {
+    let mut fixed = 0;
+    for n in nodes {
+        let (id, prefix) = match n {
+            SceneNode::Solid(s) => (&mut s.id, "s"),
+            SceneNode::Group(g) => (&mut g.id, "g"),
+            SceneNode::Sketch(k) => (&mut k.id, "k"),
+        };
+        if !seen.insert(id.clone()) {
+            *id = new_id(prefix);
+            seen.insert(id.clone());
+            fixed += 1;
+        }
+        if let SceneNode::Group(g) = n {
+            fixed += dedupe_ids(&mut g.children, seen);
+        }
+    }
+    fixed
+}
+
+pub fn t_to_mat(t: &Transform) -> DMat4 {
+    DMat4::from_scale_rotation_translation(
+        DVec3::from_array(t.s),
+        DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize(),
+        DVec3::from_array(t.p),
+    )
+}
+
+pub fn mat_to_t(m: DMat4) -> Transform {
+    let (s, q, p) = m.to_scale_rotation_translation();
+    let rnd = |v: f64| if (v - v.round()).abs() < 1e-9 { v.round() } else { v };
+    Transform {
+        p: [rnd(p.x), rnd(p.y), rnd(p.z)],
+        q: [q.x, q.y, q.z, q.w] as Quat,
+        s: [rnd(s.x), rnd(s.y), rnd(s.z)],
+    }
+}
+
+/// 面貼齊：旋轉使來源面外法向 `from_normal` 與目標面外法向 `to_normal` 相反，
+/// 再平移使來源點與目標點重合（行為對齊 V16 `snapFaceToFace`）。
+pub fn snap_face_to_face(t: &Transform, from_point: Vec3, from_normal: Vec3, to_point: Vec3, to_normal: Vec3) -> Transform {
+    let from = DVec3::from_array(from_normal).normalize_or(DVec3::Z);
+    let to = -DVec3::from_array(to_normal).normalize_or(DVec3::Z);
+    let w = from.dot(to) + 1.0;
+    let r = if w < 1e-9 {
+        // 兩向量恰好相反：繞固定的垂直軸轉 180°
+        let axis = if from.x.abs() > from.z.abs() {
+            DVec3::new(-from.y, from.x, 0.0)
+        } else {
+            DVec3::new(0.0, -from.z, from.y)
+        };
+        DQuat::from_axis_angle(axis.normalize(), std::f64::consts::PI)
+    } else {
+        let c = from.cross(to);
+        DQuat::from_xyzw(c.x, c.y, c.z, w).normalize()
+    };
+    let p = r * (DVec3::from_array(t.p) - DVec3::from_array(from_point)) + DVec3::from_array(to_point);
+    let q = (r * DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize()).normalize();
+    Transform { p: p.to_array(), q: [q.x, q.y, q.z, q.w], s: t.s }
+}
+
+pub fn euler_deg_to_quat(deg: Vec3) -> Quat {
+    let q = DQuat::from_euler(
+        EulerRot::XYZ,
+        deg[0].to_radians(),
+        deg[1].to_radians(),
+        deg[2].to_radians(),
+    )
+    .normalize();
+    [q.x, q.y, q.z, q.w]
+}
+
+pub fn quat_to_euler_deg(q: Quat) -> Vec3 {
+    let dq = DQuat::from_xyzw(q[0], q[1], q[2], q[3]).normalize();
+    let (rx, ry, rz) = dq.to_euler(EulerRot::XYZ);
+    let clean = |v: f64| {
+        let d = v.to_degrees();
+        if d.abs() < 1e-6 { 0.0 } else { (d * 1000.0).round() / 1000.0 }
+    };
+    [clean(rx), clean(ry), clean(rz)]
+}
+
+/// 自動產生的名稱：翻譯 key 與編號。`name` 欄位仍保留產生當下的文字（給舊版讀檔與匯出用），
+/// 顯示時改依目前語系查 `key`，所以切換語系後名稱會跟著變；改名後此欄位清除。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AutoName {
+    pub key: String,
+    pub index: u32,
+}
+
+/// 布林結果的翻譯 key（與 `BoolOp::display_name` 的中文對應）。
+fn bool_name_key(op: BoolOp) -> &'static str {
+    match op {
+        BoolOp::Union => "panel.node.union_solid",
+        BoolOp::Cut => "panel.node.cut_solid",
+        BoolOp::Common => "panel.node.common_solid",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SolidNode {
+    pub id: String,
+    pub name: String,
+    /// 自動名稱（有值時顯示依語系查表）；沒有值表示匯入的名稱或使用者改過的名稱。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoName>,
+    pub t: Transform,
+    pub geom: Geom,
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mat: Option<MaterialSpec>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GroupNode {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoName>,
+    pub t: Transform,
+    pub children: Vec<SceneNode>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SketchNode {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoName>,
+    pub t: Transform,
+    pub entities: Vec<SketchEntity>,
+    /// 匯入的「2D 面」封閉輪廓（可直接拉伸）；編輯圖元後即轉為一般草圖。
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "faceContours")]
+    pub face_contours: Option<Vec<Vec<Vec2>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "hostId")]
+    pub host_id: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum SceneNode {
+    Solid(SolidNode),
+    Group(GroupNode),
+    Sketch(SketchNode),
+}
+
+impl SceneNode {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Solid(s) => &s.id,
+            Self::Group(g) => &g.id,
+            Self::Sketch(sk) => &sk.id,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Solid(s) => &s.name,
+            Self::Group(g) => &g.name,
+            Self::Sketch(sk) => &sk.name,
+        }
+    }
+
+    pub fn transform(&self) -> &Transform {
+        match self {
+            Self::Solid(s) => &s.t,
+            Self::Group(g) => &g.t,
+            Self::Sketch(sk) => &sk.t,
+        }
+    }
+
+    pub fn transform_mut(&mut self) -> &mut Transform {
+        match self {
+            Self::Solid(s) => &mut s.t,
+            Self::Group(g) => &mut g.t,
+            Self::Sketch(sk) => &mut sk.t,
+        }
+    }
+
+    pub fn hidden(&self) -> bool {
+        match self {
+            Self::Solid(s) => s.hidden,
+            Self::Group(g) => g.hidden,
+            Self::Sketch(sk) => sk.hidden,
+        }
+    }
+
+    pub fn set_hidden(&mut self, hidden: bool) {
+        match self {
+            Self::Solid(s) => s.hidden = hidden,
+            Self::Group(g) => g.hidden = hidden,
+            Self::Sketch(sk) => sk.hidden = hidden,
+        }
+    }
+
+    pub fn auto(&self) -> Option<&AutoName> {
+        match self {
+            Self::Solid(s) => s.auto.as_ref(),
+            Self::Group(g) => g.auto.as_ref(),
+            Self::Sketch(sk) => sk.auto.as_ref(),
+        }
+    }
+
+    pub fn set_auto(&mut self, auto: Option<AutoName>) {
+        match self {
+            Self::Solid(s) => s.auto = auto,
+            Self::Group(g) => g.auto = auto,
+            Self::Sketch(sk) => sk.auto = auto,
+        }
+    }
+
+    pub fn set_name(&mut self, name: String) {
+        match self {
+            Self::Solid(s) => s.name = name,
+            Self::Group(g) => g.name = name,
+            Self::Sketch(sk) => sk.name = name,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct DocData {
+    #[serde(default)]
+    pub nodes: Vec<SceneNode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProjectFile {
+    pub format: String,
+    pub version: u32,
+    pub units: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    pub doc: DocData,
+}
+
+#[derive(Clone, Debug)]
+pub struct FlatSolid<'a> {
+    pub node: &'a SolidNode,
+    pub world: DMat4,
+    pub top_id: &'a str,
+}
+
+#[derive(Clone, Debug)]
+pub struct FlatSketch<'a> {
+    pub node: &'a SketchNode,
+    pub world: DMat4,
+    pub top_id: &'a str,
+}
+
+#[derive(Clone, Default)]
+pub struct Doc {
+    pub nodes: Vec<SceneNode>,
+    pub annotations: Vec<Annotation>,
+    counters: HashMap<String, u32>,
+}
+
+impl Doc {
+    pub fn next_name(&mut self, base: &str) -> String {
+        let n = self.counters.entry(base.to_owned()).or_insert(0);
+        *n += 1;
+        format!("{base} {n}")
+    }
+
+    /// 自動名稱的編號。同時參考 key 與文字基底的計數並同步寫回，
+    /// 讓舊檔裡已有的「方塊 5」之後產生的是「方塊 6」，不會重號。
+    pub fn next_auto(&mut self, key: &str, base: &str) -> (String, AutoName) {
+        let n = self.counters.get(key).copied().unwrap_or(0).max(self.counters.get(base).copied().unwrap_or(0)) + 1;
+        self.counters.insert(key.to_owned(), n);
+        self.counters.insert(base.to_owned(), n);
+        (format!("{base} {n}"), AutoName { key: key.to_owned(), index: n })
+    }
+
+    pub fn get(&self, id: &str) -> Option<&SceneNode> {
+        self.nodes.iter().find(|n| n.id() == id)
+    }
+
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut SceneNode> {
+        self.nodes.iter_mut().find(|n| n.id() == id)
+    }
+
+    pub fn find(&self, id: &str) -> Option<&SceneNode> {
+        fn walk<'a>(list: &'a [SceneNode], id: &str) -> Option<&'a SceneNode> {
+            for n in list {
+                if n.id() == id {
+                    return Some(n);
+                }
+                if let SceneNode::Group(g) = n
+                    && let Some(hit) = walk(&g.children, id)
+                {
+                    return Some(hit);
+                }
+            }
+            None
+        }
+        walk(&self.nodes, id)
+    }
+
+    pub fn find_mut(&mut self, id: &str) -> Option<&mut SceneNode> {
+        fn walk<'a>(list: &'a mut [SceneNode], id: &str) -> Option<&'a mut SceneNode> {
+            for n in list {
+                if n.id() == id {
+                    return Some(n);
+                }
+                if let SceneNode::Group(g) = n
+                    && let Some(hit) = walk(&mut g.children, id)
+                {
+                    return Some(hit);
+                }
+            }
+            None
+        }
+        walk(&mut self.nodes, id)
+    }
+
+    pub fn top_of(&self, id: &str) -> Option<&SceneNode> {
+        fn contains(n: &SceneNode, id: &str) -> bool {
+            n.id() == id
+                || match n {
+                    SceneNode::Group(g) => g.children.iter().any(|c| contains(c, id)),
+                    _ => false,
+                }
+        }
+        self.nodes.iter().find(|n| contains(n, id))
+    }
+
+    pub fn world_of(&self, id: &str) -> Option<DMat4> {
+        fn walk(list: &[SceneNode], parent: DMat4, id: &str) -> Option<DMat4> {
+            for n in list {
+                let w = parent * t_to_mat(n.transform());
+                if n.id() == id {
+                    return Some(w);
+                }
+                if let SceneNode::Group(g) = n
+                    && let Some(hit) = walk(&g.children, w, id)
+                {
+                    return Some(hit);
+                }
+            }
+            None
+        }
+        walk(&self.nodes, DMat4::IDENTITY, id)
+    }
+
+    /// 非自動名稱的物體（匯入的檔名等）。
+    pub fn add_solid(&mut self, geom: Geom, t: Transform, base_name: &str, color: Option<&str>) -> String {
+        let name = self.next_name(base_name);
+        self.push_solid(name, None, geom, t, color)
+    }
+
+    /// 自動名稱的物體（基本形體、草圖拉伸等）：`key` 是翻譯 key，`base_name` 是產生當下的文字。
+    pub fn add_auto_solid(&mut self, geom: Geom, t: Transform, key: &str, base_name: &str, color: Option<&str>) -> String {
+        let (name, auto) = self.next_auto(key, base_name);
+        self.push_solid(name, Some(auto), geom, t, color)
+    }
+
+    fn push_solid(&mut self, name: String, auto: Option<AutoName>, geom: Geom, t: Transform, color: Option<&str>) -> String {
+        let id = new_id("s");
+        self.nodes.push(SceneNode::Solid(SolidNode {
+            id: id.clone(),
+            name,
+            auto,
+            t,
+            geom,
+            color: color.unwrap_or(DEFAULT_COLOR).to_owned(),
+            mat: None,
+            hidden: false,
+        }));
+        id
+    }
+
+    /// `custom_name` 有值時用它（非自動）；沒有值時用自動的「草圖」名稱。
+    pub fn add_sketch(&mut self, t: Transform, host_id: Option<String>, custom_name: Option<&str>, entities: Vec<SketchEntity>) -> String {
+        match custom_name {
+            Some(name) => self.push_sketch(name.to_owned(), None, t, host_id, entities),
+            None => self.add_auto_sketch(t, host_id, "panel.node.sketch", "草圖", entities),
+        }
+    }
+
+    /// 自動名稱的草圖（平面基本形體等）。
+    pub fn add_auto_sketch(&mut self, t: Transform, host_id: Option<String>, key: &str, base_name: &str, entities: Vec<SketchEntity>) -> String {
+        let (name, auto) = self.next_auto(key, base_name);
+        self.push_sketch(name, Some(auto), t, host_id, entities)
+    }
+
+    fn push_sketch(&mut self, name: String, auto: Option<AutoName>, t: Transform, host_id: Option<String>, entities: Vec<SketchEntity>) -> String {
+        let id = new_id("k");
+        self.nodes.push(SceneNode::Sketch(SketchNode {
+            id: id.clone(),
+            name,
+            auto,
+            t,
+            entities,
+            face_contours: None,
+            host_id,
+            hidden: false,
+        }));
+        id
+    }
+
+    pub fn set_sketch_entities(&mut self, id: &str, entities: Vec<SketchEntity>) -> bool {
+        if let Some(SceneNode::Sketch(sk)) = self.find_mut(id) {
+            sk.entities = entities;
+            sk.face_contours = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn replace_geom(&mut self, id: &str, geom: Geom) -> bool {
+        if let Some(SceneNode::Solid(sol)) = self.find_mut(id) {
+            sol.geom = geom;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn remove(&mut self, ids: &[String]) {
+        self.nodes.retain(|n| !ids.iter().any(|id| id == n.id()));
+    }
+
+    pub fn translate(&mut self, ids: &[String], delta: Vec3) {
+        for id in ids {
+            if let Some(n) = self.get_mut(id) {
+                let p = &mut n.transform_mut().p;
+                p[0] += delta[0];
+                p[1] += delta[1];
+                p[2] += delta[2];
+            }
+        }
+    }
+
+    /// 以世界空間樞軸與軸線旋轉（角度單位為弧度）。
+    pub fn rotate(&mut self, ids: &[String], axis: Vec3, angle_rad: f64, pivot: Vec3) {
+        let ax = DVec3::from_array(axis).normalize_or(DVec3::Z);
+        let q = DQuat::from_axis_angle(ax, angle_rad);
+        let pv = DVec3::from_array(pivot);
+        for id in ids {
+            if let Some(n) = self.get_mut(id) {
+                let t = n.transform_mut();
+                let p = pv + q * (DVec3::from_array(t.p) - pv);
+                let nq = (q * DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize()).normalize();
+                t.p = [p.x, p.y, p.z];
+                t.q = [nq.x, nq.y, nq.z, nq.w];
+            }
+        }
+    }
+
+    /// 沿物體局部軸向縮放；若指定 pivot，縮放後該世界座標保持固定。
+    pub fn scale(&mut self, ids: &[String], factor: Vec3, pivot: Option<Vec3>) {
+        let f = DVec3::from_array(factor);
+        for id in ids {
+            if let Some(n) = self.get_mut(id) {
+                let t = n.transform_mut();
+                t.s = [t.s[0] * f.x, t.s[1] * f.y, t.s[2] * f.z];
+                if let Some(pv_arr) = pivot {
+                    let pv = DVec3::from_array(pv_arr);
+                    let q = DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize();
+                    let rel = q.inverse() * (DVec3::from_array(t.p) - pv);
+                    let scaled = DVec3::new(rel.x * f.x, rel.y * f.y, rel.z * f.z);
+                    let new_p = pv + q * scaled;
+                    t.p = [new_p.x, new_p.y, new_p.z];
+                }
+            }
+        }
+    }
+
+    /// 智慧縮放：在最上層物體自身座標（不含縮放）中套用 `x' = factor * x + offset`。
+    pub fn resize(&mut self, id: &str, factor: Vec3, offset: Vec3) -> bool {
+        let Some(n) = self.get_mut(id) else { return false };
+        let t = n.transform_mut();
+        let q = DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize();
+        t.p = (DVec3::from_array(t.p) + q * DVec3::from_array(offset)).to_array();
+        t.s = [t.s[0] * factor[0], t.s[1] * factor[1], t.s[2] * factor[2]];
+        true
+    }
+
+    pub fn set_transform(&mut self, id: &str, t: Transform) -> bool {
+        if let Some(n) = self.find_mut(id) {
+            *n.transform_mut() = t;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn set_color(&mut self, ids: &[String], color: &str) {
+        fn walk(n: &mut SceneNode, c: &str) {
+            match n {
+                SceneNode::Solid(s) => {
+                    s.color = c.to_owned();
+                    if let Some(m) = &mut s.mat
+                        && m.preset != "default"
+                    {
+                        m.overlay = true;
+                    }
+                }
+                SceneNode::Group(g) => g.children.iter_mut().for_each(|ch| walk(ch, c)),
+                SceneNode::Sketch(_) => {}
+            }
+        }
+        for id in ids {
+            if let Some(n) = self.get_mut(id) {
+                walk(n, color);
+            }
+        }
+    }
+
+    /// 設定材質（群組會套用到所有子實體）；若同時傳入 color 則一併更新顏色。
+    pub fn set_material(&mut self, ids: &[String], mat: MaterialSpec, color: Option<&str>) {
+        fn walk(n: &mut SceneNode, mat: &MaterialSpec, color: Option<&str>) {
+            match n {
+                SceneNode::Solid(s) => {
+                    s.mat = Some(mat.clone());
+                    if let Some(c) = color {
+                        s.color = c.to_owned();
+                    }
+                }
+                SceneNode::Group(g) => g.children.iter_mut().for_each(|ch| walk(ch, mat, color)),
+                SceneNode::Sketch(_) => {}
+            }
+        }
+        for id in ids {
+            if let Some(n) = self.get_mut(id) {
+                walk(n, &mat, color);
+            }
+        }
+    }
+
+    pub fn set_prim_params(&mut self, id: &str, params: BTreeMap<String, f64>) -> Result<(), String> {
+        let Some(SceneNode::Solid(s)) = self.find_mut(id) else {
+            return Err("找不到對應的基本形體實體".into());
+        };
+        let Geom::Prim { kind, params: cur } = &mut s.geom else {
+            return Err("此物體不是可調參數的基本形體".into());
+        };
+        let mut merged = cur.clone();
+        for (k, v) in params {
+            merged.insert(k, v);
+        }
+        kind.validate_params(&merged)?;
+        *cur = merged;
+        Ok(())
+    }
+
+    pub fn set_hidden(&mut self, ids: &[String], hidden: bool) {
+        for id in ids {
+            if let Some(n) = self.get_mut(id) {
+                n.set_hidden(hidden);
+            }
+        }
+    }
+
+    pub fn show_all(&mut self) -> Vec<String> {
+        let mut shown = Vec::new();
+        for n in &mut self.nodes {
+            if n.hidden() {
+                n.set_hidden(false);
+                shown.push(n.id().to_owned());
+            }
+        }
+        shown
+    }
+
+    pub fn rename(&mut self, id: &str, name: &str) -> bool {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        if let Some(n) = self.find_mut(id) {
+            n.set_name(trimmed.to_owned());
+            // 改名後就不再是自動名稱，切換語系時不會被蓋掉
+            n.set_auto(None);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn group(&mut self, ids: &[String], custom_name: Option<&str>) -> Option<String> {
+        let mut members = Vec::new();
+        let mut first_idx = self.nodes.len();
+        for (idx, n) in self.nodes.iter().enumerate() {
+            if ids.iter().any(|id| id == n.id()) {
+                members.push(n.clone());
+                first_idx = first_idx.min(idx);
+            }
+        }
+        if members.len() < 2 {
+            return None;
+        }
+        let mut sum = [0.0; 3];
+        for m in &members {
+            let p = match m {
+                SceneNode::Solid(s) => s.t.p,
+                SceneNode::Group(g) => g.t.p,
+                SceneNode::Sketch(sk) => sk.t.p,
+            };
+            sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2];
+        }
+        let k = members.len() as f64;
+        let c = [sum[0] / k, sum[1] / k, sum[2] / k];
+        for m in &mut members {
+            let t = m.transform_mut();
+            t.p[0] -= c[0];
+            t.p[1] -= c[1];
+            t.p[2] -= c[2];
+        }
+        self.remove(ids);
+        let gid = new_id("g");
+        let (name, auto) = match custom_name {
+            Some(n) => (n.to_owned(), None),
+            None => {
+                let (n, a) = self.next_auto("panel.node.group", "群組");
+                (n, Some(a))
+            }
+        };
+        let g = SceneNode::Group(GroupNode {
+            id: gid.clone(),
+            name,
+            auto,
+            t: Transform { p: c, q: [0.0, 0.0, 0.0, 1.0], s: [1.0, 1.0, 1.0] },
+            children: members,
+            hidden: false,
+        });
+        let pos = first_idx.min(self.nodes.len());
+        self.nodes.insert(pos, g);
+        Some(gid)
+    }
+
+    pub fn ungroup(&mut self, id: &str) -> Vec<String> {
+        let Some(idx) = self.nodes.iter().position(|n| n.id() == id) else {
+            return Vec::new();
+        };
+        // 先確認是群組再移除，否則非群組物件會被直接刪掉
+        if !matches!(self.nodes[idx], SceneNode::Group(_)) {
+            return Vec::new();
+        }
+        let SceneNode::Group(g) = self.nodes.remove(idx) else {
+            return Vec::new();
+        };
+        let gm = t_to_mat(&g.t);
+        let mut kids_ids = Vec::with_capacity(g.children.len());
+        for (off, mut ch) in g.children.into_iter().enumerate() {
+            let wm = gm * t_to_mat(ch.transform_mut());
+            *ch.transform_mut() = mat_to_t(wm);
+            kids_ids.push(ch.id().to_owned());
+            self.nodes.insert(idx + off, ch);
+        }
+        kids_ids
+    }
+
+    /// 取出最上層物體的副本（供剪貼簿使用），順序同 `ids`。
+    pub fn copy_nodes(&self, ids: &[String]) -> Vec<SceneNode> {
+        ids.iter().filter_map(|id| self.get(id).cloned()).collect()
+    }
+
+    /// 以新 id 與新名稱複製節點樹；一起複製的草圖改掛到複製出的宿主上。
+    fn clone_fresh(&mut self, src: &[SceneNode]) -> Vec<SceneNode> {
+        fn reid(n: &mut SceneNode, map: &mut HashMap<String, String>) {
+            let prefix = match n {
+                SceneNode::Solid(_) => "s",
+                SceneNode::Group(_) => "g",
+                SceneNode::Sketch(_) => "k",
+            };
+            let id = new_id(prefix);
+            map.insert(n.id().to_owned(), id.clone());
+            match n {
+                SceneNode::Solid(s) => s.id = id,
+                SceneNode::Sketch(k) => k.id = id,
+                SceneNode::Group(g) => {
+                    g.id = id;
+                    for c in &mut g.children {
+                        reid(c, map);
+                    }
+                }
+            }
+        }
+        fn rehost(n: &mut SceneNode, map: &HashMap<String, String>) {
+            match n {
+                SceneNode::Sketch(k) => {
+                    if let Some(new) = k.host_id.as_ref().and_then(|h| map.get(h)) {
+                        k.host_id = Some(new.clone());
+                    }
+                }
+                SceneNode::Group(g) => g.children.iter_mut().for_each(|c| rehost(c, map)),
+                SceneNode::Solid(_) => {}
+            }
+        }
+        let mut map = HashMap::new();
+        let mut out = src.to_vec();
+        for n in &mut out {
+            reid(n, &mut map);
+        }
+        for n in &mut out {
+            rehost(n, &map);
+            let trimmed = n.name().trim_end_matches(|c: char| c.is_ascii_digit()).trim_end().to_owned();
+            match n.auto().map(|a| a.key.clone()) {
+                // 自動名稱的副本沿用同一個 key，編號接在後面
+                Some(key) => {
+                    let (name, auto) = self.next_auto(&key, &trimmed);
+                    n.set_name(name);
+                    n.set_auto(Some(auto));
+                }
+                None => {
+                    let base = trimmed.strip_suffix(" 副本").unwrap_or(&trimmed).to_owned();
+                    let name = self.next_name(&base);
+                    n.set_name(name);
+                }
+            }
+            n.set_hidden(false);
+        }
+        out
+    }
+
+    /// 貼上剪貼簿內容並平移 `offset`，回傳新物體 id。
+    pub fn paste(&mut self, clip: &[SceneNode], offset: Vec3) -> Vec<String> {
+        let mut nodes = self.clone_fresh(clip);
+        let ids: Vec<String> = nodes.iter().map(|n| n.id().to_owned()).collect();
+        for n in &mut nodes {
+            for (v, d) in n.transform_mut().p.iter_mut().zip(offset) {
+                *v += d;
+            }
+        }
+        self.nodes.append(&mut nodes);
+        ids
+    }
+
+    /// 陣列／鏡射：每個世界變換各複製一份 `ids` 的最上層物體，回傳新物體 id（依「變換、物體」順序）。
+    pub fn add_copies(&mut self, ids: &[String], matrices: &[DMat4]) -> Vec<String> {
+        let src = self.copy_nodes(ids);
+        let mut out = Vec::with_capacity(src.len() * matrices.len());
+        for m in matrices {
+            for mut n in self.clone_fresh(&src) {
+                let t = mat_to_t(*m * t_to_mat(n.transform()));
+                *n.transform_mut() = t;
+                out.push(n.id().to_owned());
+                self.nodes.push(n);
+            }
+        }
+        out
+    }
+
+    pub fn flatten(&self, include_hidden: bool) -> Vec<FlatSolid<'_>> {
+        fn walk<'a>(n: &'a SceneNode, parent: DMat4, top_id: &'a str, hidden: bool, include_hidden: bool, out: &mut Vec<FlatSolid<'a>>) {
+            let h = hidden || n.hidden();
+            if h && !include_hidden {
+                return;
+            }
+            match n {
+                SceneNode::Solid(s) => out.push(FlatSolid { node: s, world: parent * t_to_mat(&s.t), top_id }),
+                SceneNode::Group(g) => {
+                    let w = parent * t_to_mat(&g.t);
+                    for c in &g.children {
+                        walk(c, w, top_id, h, include_hidden, out);
+                    }
+                }
+                SceneNode::Sketch(_) => {}
+            }
+        }
+        let mut out = Vec::new();
+        for n in &self.nodes {
+            walk(n, DMat4::IDENTITY, n.id(), false, include_hidden, &mut out);
+        }
+        out
+    }
+
+    pub fn sketches(&self, include_hidden: bool) -> Vec<FlatSketch<'_>> {
+        fn walk<'a>(n: &'a SceneNode, parent: DMat4, top_id: &'a str, hidden: bool, include_hidden: bool, out: &mut Vec<FlatSketch<'a>>) {
+            let h = hidden || n.hidden();
+            if h && !include_hidden {
+                return;
+            }
+            let w = parent * t_to_mat(n.transform());
+            match n {
+                SceneNode::Sketch(sk) => out.push(FlatSketch { node: sk, world: w, top_id }),
+                SceneNode::Group(g) => {
+                    for c in &g.children {
+                        walk(c, w, top_id, h, include_hidden, out);
+                    }
+                }
+                SceneNode::Solid(_) => {}
+            }
+        }
+        let mut out = Vec::new();
+        for n in &self.nodes {
+            walk(n, DMat4::IDENTITY, n.id(), false, include_hidden, &mut out);
+        }
+        out
+    }
+
+    pub fn make_boolean(&self, op: BoolOp, ids: &[String]) -> Result<(Geom, Transform, String, Option<MaterialSpec>), String> {
+        if ids.len() < 2 {
+            return Err("請至少選取兩個物體".into());
+        }
+        let target = self.get(&ids[0]).ok_or("找不到目標物體")?;
+        if matches!(target, SceneNode::Sketch(_)) {
+            return Err("草圖不能直接合併".into());
+        }
+        let tgt_t = match target {
+            SceneNode::Solid(s) => &s.t,
+            SceneNode::Group(g) => &g.t,
+            SceneNode::Sketch(_) => unreachable!(),
+        };
+        let frame = DMat4::from_rotation_translation(
+            DQuat::from_xyzw(tgt_t.q[0], tgt_t.q[1], tgt_t.q[2], tgt_t.q[3]).normalize(),
+            DVec3::from_array(tgt_t.p),
+        );
+        let inv = frame.inverse();
+
+        let flat_all = self.flatten(false);
+        let mut groups = Vec::with_capacity(ids.len());
+        let mut color = DEFAULT_COLOR.to_owned();
+        let mut mat = None;
+        for (gi, id) in ids.iter().enumerate() {
+            let n = self.get(id).ok_or("找不到選取的物體")?;
+            if matches!(n, SceneNode::Sketch(_)) {
+                return Err("草圖不能直接合併".into());
+            }
+            let grp: Vec<Operand> = flat_all
+                .iter()
+                .filter(|f| f.top_id == id)
+                .map(|f| {
+                    if gi == 0 && color == DEFAULT_COLOR {
+                        color = f.node.color.clone();
+                        mat = f.node.mat.clone();
+                    }
+                    let m = (inv * f.world).to_cols_array();
+                    Operand { geom: f.node.geom.clone(), m }
+                })
+                .collect();
+            if grp.is_empty() {
+                return Err("選取的物體中有隱藏或空的群組".into());
+            }
+            groups.push(grp);
+        }
+        Ok((
+            Geom::Bool { op, groups },
+            Transform { p: tgt_t.p, q: tgt_t.q, s: [1.0, 1.0, 1.0] },
+            color,
+            mat,
+        ))
+    }
+
+    pub fn commit_boolean(&mut self, op: BoolOp, ids: &[String], geom: Geom, t: Transform, color: String, mat: Option<MaterialSpec>) -> String {
+        let first_idx = self
+            .nodes
+            .iter()
+            .position(|n| ids.iter().any(|id| id == n.id()))
+            .unwrap_or(self.nodes.len());
+        self.remove(ids);
+        let sid = new_id("s");
+        let (name, auto) = self.next_auto(bool_name_key(op), &format!("{}實體", op.display_name()));
+        let pos = first_idx.min(self.nodes.len());
+        self.nodes.insert(
+            pos,
+            SceneNode::Solid(SolidNode { id: sid.clone(), name, auto: Some(auto), t, geom, color, mat, hidden: false }),
+        );
+        sid
+    }
+
+    pub fn add_annotation(&mut self, kind: AnnotationKind) -> String {
+        let id = new_id("a");
+        self.annotations.push(Annotation { id: id.clone(), kind });
+        id
+    }
+
+    pub fn remove_annotation(&mut self, id: &str) -> bool {
+        let before = self.annotations.len();
+        self.annotations.retain(|x| x.id != id);
+        self.annotations.len() != before
+    }
+
+    pub fn to_data(&self) -> DocData {
+        DocData { nodes: self.nodes.clone(), annotations: self.annotations.clone() }
+    }
+
+    /// 載入文件內容；回傳因 id 重複而換號的物體與標註數（舊版存出的檔可能有重複）。
+    pub fn load_data(&mut self, data: DocData) -> usize {
+        self.nodes = data.nodes;
+        // 先換成新的標註清單再整理編號；原本整理的是載入前的舊清單，重複的編號沒被修掉
+        self.annotations = data.annotations;
+        reserve_ids(&self.nodes);
+        for x in &self.annotations {
+            reserve_id(&x.id);
+        }
+        let mut fixed = dedupe_ids(&mut self.nodes, &mut HashSet::new());
+        let mut seen = HashSet::new();
+        for x in &mut self.annotations {
+            if x.id.is_empty() || !seen.insert(x.id.clone()) {
+                x.id = new_id("a");
+                seen.insert(x.id.clone());
+                fixed += 1;
+            }
+        }
+        self.counters.clear();
+        fn walk_names(n: &SceneNode, counters: &mut HashMap<String, u32>) {
+            if let Some(a) = n.auto() {
+                let e = counters.entry(a.key.clone()).or_insert(0);
+                *e = (*e).max(a.index);
+            }
+            if let Some((base, num)) = n.name().rsplit_once(' ')
+                && let Ok(v) = num.parse::<u32>()
+            {
+                let e = counters.entry(base.to_owned()).or_insert(0);
+                *e = (*e).max(v);
+            }
+            if let SceneNode::Group(g) = n {
+                for c in &g.children {
+                    walk_names(c, counters);
+                }
+            }
+        }
+        for n in &self.nodes {
+            walk_names(n, &mut self.counters);
+        }
+        fixed
+    }
+
+    pub fn to_project_json(&self) -> Result<String, String> {
+        let solids = self.flatten(true);
+        let nurbs = solids.iter().any(|f| f.node.geom.has_nurbs());
+        let native = solids.iter().any(|f| f.node.geom.has_native_ids());
+        // 版本 4 才認得自由曲面；只有方塊時仍寫 2 或 3，舊版程式照樣能開
+        let version = if nurbs { 4 } else if native { 3 } else { 2 };
+        let proj = ProjectFile {
+            format: "Drawing123D".into(),
+            version,
+            units: "mm".into(),
+            created: None,
+            doc: self.to_data(),
+        };
+        serde_json::to_string(&proj).map_err(|e| format!("專案檔序列化失敗：{e}"))
+    }
+
+    pub fn parse_project_json(text: &str) -> Result<DocData, String> {
+        let p: ProjectFile = serde_json::from_str(text).map_err(|_| "檔案格式不正確（不是 Drawing123D 專案檔）".to_owned())?;
+        if p.format != "Drawing123D" && p.format != "Design123" {
+            return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
+        }
+        if p.version > 4 {
+            return Err("這個專案檔是較新版本建立的，無法開啟".into());
+        }
+        Ok(p.doc)
+    }
+}
+
+pub struct History {
+    undo_stack: Vec<String>,
+    redo_stack: Vec<String>,
+    limit: usize,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self { undo_stack: Vec::new(), redo_stack: Vec::new(), limit: 200 }
+    }
+}
+
+impl History {
+    pub fn push(&mut self, doc: &DocData) {
+        if let Ok(s) = serde_json::to_string(doc) {
+            self.undo_stack.push(s);
+            if self.undo_stack.len() > self.limit {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+        }
+    }
+
+    pub fn undo(&mut self, current: &DocData) -> Option<DocData> {
+        let prev = self.undo_stack.pop()?;
+        if let Ok(cur) = serde_json::to_string(current) {
+            self.redo_stack.push(cur);
+        }
+        serde_json::from_str(&prev).ok()
+    }
+
+    pub fn redo(&mut self, current: &DocData) -> Option<DocData> {
+        let next = self.redo_stack.pop()?;
+        if let Ok(cur) = serde_json::to_string(current) {
+            self.undo_stack.push(cur);
+        }
+        serde_json::from_str(&next).ok()
+    }
+
+    pub fn clear(&mut self) {
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo_stack.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo_stack.is_empty()
+    }
+}
+
+pub fn vec2_zero() -> Vec2 { [0.0, 0.0] }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all_ids(nodes: &[SceneNode], out: &mut Vec<String>) {
+        for n in nodes {
+            out.push(n.id().to_owned());
+            if let SceneNode::Group(g) = n {
+                all_ids(&g.children, out);
+            }
+        }
+    }
+
+    fn solid(id: &str) -> SceneNode {
+        SceneNode::Solid(SolidNode {
+            id: id.into(),
+            name: "方塊 1".into(),
+            auto: None,
+            t: Transform::default(),
+            geom: Geom::Prim { kind: geom::PrimKind::Box, params: [("w".into(), 10.0)].into() },
+            color: DEFAULT_COLOR.into(),
+            mat: None,
+            hidden: false,
+        })
+    }
+
+    fn auto_solid(doc: &mut Doc, key: &str, base: &str) -> String {
+        doc.add_auto_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), key, base, None)
+    }
+
+    #[test]
+    fn auto_names_number_per_key_and_keep_fallback_text() {
+        let mut doc = Doc::default();
+        let a = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
+        let b = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
+        let na = doc.get(&a).unwrap();
+        assert_eq!(na.name(), "方塊 1");
+        assert_eq!(na.auto(), Some(&AutoName { key: "tool.prim_box.label".into(), index: 1 }));
+        assert_eq!(doc.get(&b).unwrap().name(), "方塊 2");
+        assert_eq!(doc.get(&b).unwrap().auto().map(|x| x.index), Some(2));
+    }
+
+    #[test]
+    fn rename_clears_auto_name() {
+        let mut doc = Doc::default();
+        let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
+        assert!(doc.rename(&id, "底座"));
+        let n = doc.get(&id).unwrap();
+        assert_eq!(n.name(), "底座");
+        assert!(n.auto().is_none());
+    }
+
+    #[test]
+    fn copied_auto_name_keeps_key_and_takes_next_index() {
+        let mut doc = Doc::default();
+        let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
+        let clip = vec![doc.get(&id).unwrap().clone()];
+        let copy = doc.clone_fresh(&clip);
+        assert_eq!(copy[0].name(), "方塊 2");
+        assert_eq!(copy[0].auto(), Some(&AutoName { key: "tool.prim_box.label".into(), index: 2 }));
+    }
+
+    #[test]
+    fn loaded_auto_names_advance_counters() {
+        let mut src = Doc::default();
+        auto_solid(&mut src, "tool.prim_box.label", "方塊");
+        auto_solid(&mut src, "tool.prim_box.label", "方塊");
+        let mut doc = Doc::default();
+        doc.load_data(src.to_data());
+        let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
+        assert_eq!(doc.get(&id).unwrap().name(), "方塊 3");
+    }
+
+    #[test]
+    fn old_file_names_keep_numbering_after_auto_names() {
+        // 舊版存的檔沒有 auto 欄位，只有中文名稱「方塊 1」
+        let mut doc = Doc::default();
+        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new() });
+        let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
+        assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
+    }
+
+    #[test]
+    fn auto_field_is_omitted_when_empty_and_optional_on_read() {
+        // 沒有自動名稱的物體存檔時不出現 auto 欄位，舊版存的檔也能讀入
+        let mut doc = Doc::default();
+        let id = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let mut v = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
+        assert!(v.get("auto").is_none(), "{v}");
+        v["auto"] = serde_json::json!({"key": "tool.prim_box.label", "index": 1});
+        let back: SceneNode = serde_json::from_value(v).unwrap();
+        assert_eq!(back.auto().map(|a| a.index), Some(1));
+        let mut old = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("auto");
+        let parsed: SceneNode = serde_json::from_value(old).unwrap();
+        assert!(parsed.auto().is_none());
+    }
+
+    #[test]
+    fn ungroup_leaves_non_group_untouched() {
+        let mut doc = Doc::default();
+        let id = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        assert!(doc.ungroup(&id).is_empty());
+        assert_eq!(doc.nodes.len(), 1);
+        assert_eq!(doc.nodes[0].id(), id);
+    }
+
+    #[test]
+    fn load_registers_annotation_ids_from_new_list() {
+        use crate::annot::{Annotation, AnnotationKind};
+        let mut doc = Doc::default();
+        let dim = AnnotationKind::Dim { a: [0.0; 3], b: [1.0, 0.0, 0.0], offset: None, label: None };
+        let annotations = vec![
+            Annotation { id: "a_900".into(), kind: dim.clone() },
+            Annotation { id: "a_900".into(), kind: dim.clone() },
+        ];
+        // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
+        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations }), 1);
+        let ids: Vec<String> = doc.annotations.iter().map(|a| a.id.clone()).collect();
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        let added = doc.add_annotation(dim);
+        assert!(!ids.contains(&added), "{added}");
+    }
+
+    #[test]
+    fn new_ids_never_collide_with_loaded_ids() {
+        // 模擬開啟另一次執行時存的檔：id 流水號比目前的大
+        let base = ID_SEQ.load(Ordering::Relaxed) + 1000;
+        let mut doc = Doc::default();
+        let loaded: Vec<SceneNode> = (base..base + 20).map(|n| solid(&format!("s_{n}"))).collect();
+        let mut nodes = vec![SceneNode::Group(GroupNode {
+            id: format!("g_{}", base + 500),
+            name: "群組 1".into(),
+            auto: None,
+            t: Transform::default(),
+            children: loaded,
+            hidden: false,
+        })];
+        // V16 格式與異常大的號碼都不可讓流水號出錯
+        nodes.push(solid("slx2k9a1b7q"));
+        nodes.push(solid(&format!("s_{}", u64::MAX)));
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new() }), 0);
+        let added = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let n: u64 = added.rsplit_once('_').unwrap().1.parse().unwrap();
+        assert!(n > base + 500 && n < u64::MAX / 2, "{added}");
+    }
+
+    #[test]
+    fn load_repairs_duplicate_ids() {
+        let mut doc = Doc::default();
+        let group = SceneNode::Group(GroupNode {
+            id: "g_7".into(),
+            name: "群組 1".into(),
+            auto: None,
+            t: Transform::default(),
+            children: vec![solid("s_5"), solid("s_6")],
+            hidden: false,
+        });
+        let sketch = SceneNode::Sketch(SketchNode {
+            id: "k_8".into(),
+            name: "草圖 1".into(),
+            auto: None,
+            t: Transform::default(),
+            host_id: Some("s_5".into()),
+            entities: Vec::new(),
+            face_contours: None,
+            hidden: false,
+        });
+        let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new() }), 3);
+        let mut ids = Vec::new();
+        all_ids(&doc.nodes, &mut ids);
+        // 第一個出現者保留原 id（草圖宿主仍指向它）
+        assert_eq!(&ids[..3], ["g_7", "s_5", "s_6"]);
+        assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "{ids:?}");
+        assert!(matches!(doc.find("k_8"), Some(SceneNode::Sketch(k)) if k.host_id.as_deref() == Some("s_5")));
+    }
+
+    #[test]
+    fn d123_roundtrip_and_undo_redo() {
+        let mut doc = Doc::default();
+        let mut hist = History::default();
+        let b = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: [("w".into(), 10.0), ("d".into(), 20.0), ("h".into(), 30.0)].into(),
+        };
+        hist.push(&doc.to_data());
+        let id = doc.add_solid(b, Transform::default(), "方塊", None);
+        assert_eq!(doc.nodes.len(), 1);
+        doc.translate(std::slice::from_ref(&id), [5.0, 0.0, 0.0]);
+        let json = doc.to_project_json().unwrap();
+        let parsed = Doc::parse_project_json(&json).unwrap();
+        assert_eq!(parsed.nodes.len(), 1);
+
+        let prev = hist.undo(&doc.to_data()).unwrap();
+        doc.load_data(prev);
+        assert_eq!(doc.nodes.len(), 0);
+        let next = hist.redo(&doc.to_data()).unwrap();
+        doc.load_data(next);
+        assert_eq!(doc.nodes.len(), 1);
+    }
+
+    #[test]
+    fn snap_face_makes_normals_opposite_and_points_coincide() {
+        let t = Transform { p: [5.0, 6.0, 7.0], ..Default::default() };
+        let local = t_to_mat(&t).inverse();
+        // 一般角度，以及兩法向相同（需翻轉 180°）
+        for to_normal in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.6, 0.0, 0.8]] {
+            let (ps, ns, pt) = (DVec3::new(5.0, 6.0, 17.0), DVec3::Z, DVec3::new(40.0, 2.0, 3.0));
+            let out = snap_face_to_face(&t, ps.to_array(), ns.to_array(), pt.to_array(), to_normal);
+            let m = t_to_mat(&out);
+            let moved = m.transform_point3(local.transform_point3(ps));
+            let n = m.transform_vector3(local.transform_vector3(ns));
+            assert!((moved - pt).length() < 1e-9, "{moved:?}");
+            assert!((n + DVec3::from_array(to_normal)).length() < 1e-9, "{n:?}");
+        }
+    }
+
+    #[test]
+    fn rotate_scale_material_and_prim_params() {
+        let mut doc = Doc::default();
+        let b = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: geom::PrimKind::Box.default_params(),
+        };
+        let id = doc.add_solid(b, Transform { p: [10.0, 0.0, 0.0], ..Default::default() }, "方塊", None);
+        doc.rotate(std::slice::from_ref(&id), [0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_2, [0.0, 0.0, 0.0]);
+        let t = doc.get(&id).unwrap().transform();
+        assert!(t.p[0].abs() < 1e-6 && (t.p[1] - 10.0).abs() < 1e-6);
+
+        doc.scale(std::slice::from_ref(&id), [2.0, 1.0, 0.5], Some([0.0, 0.0, 0.0]));
+        let t2 = doc.get(&id).unwrap().transform();
+        assert_eq!(t2.s, [2.0, 1.0, 0.5]);
+
+        doc.set_material(
+            std::slice::from_ref(&id),
+            MaterialSpec { preset: "brushed-aluminum".into(), overlay: false },
+            Some("#ff5500"),
+        );
+        if let SceneNode::Solid(s) = doc.get(&id).unwrap() {
+            assert_eq!(s.mat.as_ref().unwrap().preset, "brushed-aluminum");
+            assert_eq!(s.color, "#ff5500");
+        } else {
+            panic!("expected solid");
+        }
+
+        doc.set_prim_params(&id, [("w".into(), 35.0)].into()).unwrap();
+        assert!(doc.set_prim_params(&id, [("w".into(), -5.0)].into()).is_err());
+
+        let deg = quat_to_euler_deg(euler_deg_to_quat([15.0, -30.0, 45.0]));
+        assert!((deg[0] - 15.0).abs() < 1e-2);
+        assert!((deg[1] + 30.0).abs() < 1e-2);
+        assert!((deg[2] - 45.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn nurbs_project_roundtrip_uses_version_4() {
+        let surface = geom::nurbs::NurbsSurfaceData {
+            degree_u: 1,
+            degree_v: 1,
+            knots_u: vec![0.0, 0.0, 1.0, 1.0],
+            knots_v: vec![0.0, 0.0, 1.0, 1.0],
+            count_u: 2,
+            count_v: 2,
+            points: vec![[0.0, 0.0, 0.0], [0.0, 20.0, 0.0], [10.0, 0.0, 0.0], [10.0, 20.0, 0.0]],
+            weights: vec![1.0; 4],
+        };
+        let mut doc = Doc::default();
+        doc.add_solid(Geom::nurbs(surface, false), Transform::default(), "自由曲面", None);
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":4"));
+        let data = Doc::parse_project_json(&json).unwrap();
+        assert_eq!(data.nodes.len(), 1);
+
+        let mut plain = Doc::default();
+        plain.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        assert!(plain.to_project_json().unwrap().contains("\"version\":2"));
+    }
+}

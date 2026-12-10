@@ -1,0 +1,15 @@
+[package]
+name = "ui-kit"
+version = "0.17.0"
+edition = "2024"
+
+# L5 獨立介面元件與主題系統（完全不依賴幾何核心／OCCT，秒級編譯）。
+[dependencies]
+png = { workspace = true }
+egui = { workspace = true }
+geom = { workspace = true }
+viewport = { workspace = true }
+
+[dev-dependencies]
+egui = { workspace = true, features = ["default_fonts"] }
+egui_kittest = { version = "0.38.0", features = ["snapshot", "wgpu"] }

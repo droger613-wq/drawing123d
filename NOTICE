@@ -1,0 +1,8 @@
+Drawing123D
+Copyright 2026 Drawing123D contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party software under their own licenses,
+including Open CASCADE Technology (LGPL 2.1 with exception) and cadrum (MIT).
+See packaging/THIRD_PARTY_NOTICES.md.

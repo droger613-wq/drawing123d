@@ -1,0 +1,1773 @@
+# 繁體中文（預設語系）。key 規則見 docs/i18n-keys.md；新增 key 時 en.toml 必須同步補上。
+
+[dialog.confirm]
+cancel = "取消"
+ok = "確定"
+
+[dialog.shot]
+filter = "PNG 圖片"
+
+[err]
+no_selection = "請先選取物件"
+
+[err.copy]
+no_selection = "請先選取要複製的物體"
+
+[err.shot]
+empty = "畫面範圍是空的"
+failed = "截圖儲存失敗：{error}"
+
+[menu.display]
+geom_snap = "端點／中點／邊線吸附"
+pick_filter = "  拾取過濾"
+shaded = "只有實體"
+shaded_edges = "實體＋邊線"
+wire = "線框"
+pick_auto = "自動"
+pick_face = "面"
+pick_edge = "邊"
+pick_vertex = "端點"
+pick_solid = "實體"
+
+[menu.edit]
+redo = "重做"
+undo = "復原"
+
+[menu.file]
+export_2d_dxf = "匯出目前視圖為 2D DXF…"
+export_2d_svg = "匯出目前視圖為 2D SVG…"
+export_step = "匯出 STEP…"
+export_stl = "匯出 STL…"
+import_123dx = "匯入 .123dx…"
+import_2d = "匯入 2D（SVG／DXF）…"
+import_step = "匯入 STEP…"
+import_stl = "匯入 STL…"
+label = "檔案"
+new = "開新檔案"
+open = "開啟專案…"
+save = "儲存專案"
+save_as = "另存新檔…"
+tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF，匯出 STL／STEP／目前視圖 2D"
+
+[menu.lang]
+reload = "重新載入語系"
+reload_tip = "開發用：重讀執行檔旁 locales 資料夾的外部翻譯檔"
+
+[menu.visibility]
+hide_selected = "隱藏所選物件"
+show_all = "全部顯示"
+
+[msg]
+count = "共 {count} 個物件"
+list_sep = "；"
+
+[msg.lang]
+error_sep = "；"
+reloaded = "已重新載入外部語系檔 {count} 個"
+
+[msg.shot]
+saved = "已儲存截圖 {path}"
+
+[msg.snap]
+off = "已關閉吸附"
+on = "已開啟吸附"
+
+[panel.snap]
+angle = "角度吸附"
+grid = "格點吸附"
+target_vertex = "端點"
+target_mid = "中點"
+target_edge = "邊線"
+sketch_end = "端點"
+sketch_mid = "中點"
+sketch_center = "圓心"
+sketch_edge = "邊線"
+sketch_grid = "格點"
+
+[tool.align]
+label = "對齊"
+tip = "對齊所選物體的位置（A），需選兩個以上"
+
+[tool.angle]
+label = "角度標註"
+tip = "角度標註：點選角頂點與兩邊端點，拉出角度弧線"
+
+[tool.cat.combine]
+label = "合併"
+tip = "合併：聯集、差集、交集（先選目標，再按住 {mod} 加選來源）"
+
+[tool.cat.construct]
+label = "建構"
+tip = "建構：擠出、旋轉成形"
+
+[tool.cat.edit]
+label = "編輯"
+tip = "刪除、顯示／隱藏、材質、顏色、物件樹"
+
+[tool.cat.group]
+tip = "群組／解除群組"
+
+[tool.cat.measure]
+label = "測量/標註"
+tip = "測量與標註"
+
+[tool.cat.modify]
+label = "修改"
+tip = "修改：推拉面、微調邊緣、圓角、倒角、薄殼"
+
+[tool.cat.pattern]
+label = "陣列"
+tip = "陣列與鏡射"
+
+[tool.cat.prim]
+label = "基本形體"
+tip = "基本形體與基本平面"
+
+[tool.cat.sketch]
+label = "草圖"
+tip = "草圖繪製與修改"
+
+[tool.cat.snap]
+tip = "貼齊：把一個面貼到另一個面上（T）"
+
+[tool.cat.transform]
+label = "變換"
+tip = "變換：移動／旋轉、對齊、智慧縮放、縮放"
+
+[tool.chamfer]
+label = "倒角"
+tip = "先選邊，再設定距離"
+
+[tool.color]
+label = "顏色"
+tip = "快速變更顏色"
+
+[tool.common]
+label = "交集"
+tip = "只保留重疊的部分"
+
+[tool.copy]
+label = "複製"
+tip = "複製選取的物體（{mod}+C）"
+
+[tool.cut]
+label = "差集"
+tip = "從目標實體減去來源實體"
+
+[tool.delete]
+label = "刪除"
+tip = "刪除選取的物體（Delete）"
+
+[tool.dim]
+label = "距離標註"
+tip = "距離標註：在 3D 畫面建立永久尺寸標註線"
+
+[tool.display]
+tip = "顯示模式、拾取過濾與吸附選項"
+
+[tool.edgetweak]
+label = "微調邊緣"
+tip = "先選實體的邊或端點"
+
+[tool.extrude]
+label = "擠出"
+tip = "擠出草圖區域或實體平面"
+
+[tool.face]
+tip = "直接放置平面於格面或物體表面（可直接擠出或旋轉成形）"
+
+[tool.face_circle]
+label = "圓形面"
+
+[tool.face_ellipse]
+label = "橢圓面"
+
+[tool.face_polygon]
+label = "多邊形面"
+
+[tool.face_rect]
+label = "矩形面"
+
+[tool.fillet]
+label = "圓角"
+tip = "先選邊，再設定半徑"
+
+[tool.fit]
+tip = "全部置中（F）"
+
+[tool.grid]
+tip = "顯示／隱藏格線"
+
+[tool.group]
+label = "群組"
+tip = "把選取的物體組成群組（需選兩個以上）"
+
+[tool.help]
+label = "說明"
+tip = "操作說明"
+
+[tool.hide]
+label = "隱藏"
+tip = "隱藏選取的物體"
+
+[tool.import]
+label = "網格轉實體"
+tip = "網格轉實體：把匯入的 STL 網格轉成可布林運算與匯出 STEP 的實體"
+
+[tool.material]
+label = "材質"
+tip = "材質與顏色"
+
+[tool.measure]
+label = "測量"
+tip = "測量（I）：點兩點量距離與面夾角，圓與圓弧顯示半徑／直徑"
+
+[tool.mirror]
+label = "鏡射"
+tip = "鏡射：以平面為鏡面複製出相反的一份"
+
+[tool.move]
+label = "移動/旋轉"
+tip = "移動／旋轉（{mod}+T）：箭頭移動、圓鈕旋轉、小方塊在平面上拖曳"
+
+[tool.nav_orbit]
+tip = "環繞：用左鍵拖拉旋轉視角（右鍵拖拉隨時可用）"
+
+[tool.nav_pan]
+tip = "平移：用左鍵拖拉移動畫面（中鍵拖拉隨時可用）"
+
+[tool.nav_zoom]
+tip = "縮放：用左鍵上下拖拉縮放（滾輪隨時可用）"
+
+[tool.note]
+label = "文字註解"
+tip = "文字註解：在模型指定位置加上引線文字備註"
+
+[tool.paste]
+label = "貼上"
+tip = "貼上（{mod}+V）"
+
+[tool.pat_circ]
+label = "環狀陣列"
+tip = "環狀陣列：繞一條軸線旋轉複製"
+
+[tool.pat_path]
+label = "路徑陣列"
+tip = "路徑陣列：沿一條邊或草圖線排出複本"
+
+[tool.pat_rect]
+label = "矩形陣列"
+tip = "矩形陣列：沿一或兩條邊的方向排出多份複本"
+
+[tool.prim]
+tip = "預覽跟著滑鼠，點格面或物體表面放置；下方可先輸入尺寸"
+
+[tool.prim_box]
+label = "方塊"
+
+[tool.prim_cone]
+label = "圓錐"
+
+[tool.prim_cylinder]
+label = "圓柱"
+
+[tool.prim_hemisphere]
+label = "半球"
+
+[tool.prim_prism]
+label = "角柱"
+
+[tool.prim_pyramid]
+label = "角錐"
+
+[tool.prim_sphere]
+label = "球體"
+
+[tool.prim_thread]
+label = "螺紋"
+
+[tool.prim_torus]
+label = "圓環"
+
+[tool.prim_wedge]
+label = "楔形"
+
+[tool.pushpull]
+label = "推拉面"
+tip = "先點選實體平面，再推拉"
+
+[tool.radius]
+label = "半徑標註"
+tip = "半徑／直徑標註：點選圓或弧並向外拉出標註線"
+
+[tool.redo]
+tip = "重做（{mod}+Y）"
+
+[tool.revolve]
+label = "旋轉成形"
+tip = "選輪廓後繞軸旋轉成形"
+
+[tool.scale]
+label = "縮放"
+tip = "縮放（S）"
+
+[tool.screenshot]
+tip = "截圖：把目前 3D 畫面存成 PNG"
+
+[tool.select]
+label = "物件樹"
+tip = "顯示／隱藏物件樹與屬性視窗"
+
+[tool.shell]
+label = "薄殼"
+tip = "先選開口面或實體"
+
+[tool.show]
+tip = "顯示所有隱藏的物體（Shift+H）"
+
+[tool.sk_arc3]
+label = "三點圓弧"
+
+[tool.sk_arcc]
+label = "圓心圓弧"
+tip = "圓心圓弧"
+
+[tool.sk_circle]
+label = "圓"
+tip = "草圖圓：點圓心再點半徑"
+
+[tool.sk_ellipse]
+label = "橢圓"
+tip = "草圖橢圓"
+
+[tool.sk_extend]
+label = "延伸"
+tip = "延伸：把直線延長到最近的線"
+
+[tool.sk_fillet]
+label = "草圖圓角"
+
+[tool.sk_offset]
+label = "偏移"
+tip = "偏移輪廓"
+
+[tool.sk_polygon]
+label = "多邊形"
+tip = "草圖正多邊形"
+
+[tool.sk_polyline]
+label = "聚合線"
+tip = "聚合線：逐點點擊，Enter 結束"
+
+[tool.sk_project]
+label = "投影"
+tip = "投影實體面的輪廓到草圖平面"
+
+[tool.sk_rect]
+label = "矩形"
+tip = "草圖矩形：點兩個對角"
+
+[tool.sk_spline]
+label = "雲形線"
+tip = "雲形線：逐點點擊，Enter 結束"
+
+[tool.sk_trim]
+label = "修剪"
+tip = "修剪：點要剪掉的線段"
+
+[tool.smartscale]
+label = "智慧縮放"
+tip = "智慧縮放：在物體上直接修改長、寬、高（需只選一個物體）"
+
+[tool.snap]
+label = "貼齊"
+tip = "把一個面貼到另一個面上（T）"
+
+[tool.snapon]
+tip = "貼齊開關：格點與角度吸附（拖拉時按住 Alt 暫停）"
+
+[tool.text]
+label = "文字"
+tip = "文字：以系統字型建立 3D 拉伸文字"
+
+[tool.undo]
+tip = "復原（{mod}+Z）"
+
+[tool.ungroup]
+label = "解除群組"
+tip = "解除選取的群組"
+
+[tool.union]
+label = "聯集"
+tip = "把來源實體併入目標實體"
+
+[tool.visibility]
+tip = "顯示／隱藏"
+
+[tool.ctx_extrude_face]
+label = "拉伸面"
+tip = "拉伸面：將匯入的封閉面拉伸成立體"
+
+[tool.ctx_to_sketch]
+label = "轉為草圖"
+tip = "轉為可編輯草圖線段"
+
+[tool.ctx_extrude]
+label = "擠出"
+tip = "擠出：點草圖區域後拖拉箭頭或輸入距離"
+
+[tool.ctx_revolve]
+label = "旋轉成形"
+tip = "旋轉成形：選輪廓，再選旋轉軸"
+
+[tool.ctx_edit_sketch]
+label = "編輯草圖"
+tip = "進入 2D 草圖編輯模式"
+
+[tool.ctx_move]
+label = "移動/旋轉"
+tip = "移動／旋轉（{mod}+T）"
+
+[tool.ctx_move_sketch]
+tip = "移動／旋轉草圖（{mod}+T）"
+
+[tool.ctx_hide]
+label = "隱藏"
+tip = "隱藏所選物件；用右側「顯示／隱藏」或 Shift+H 顯示全部"
+
+[tool.ctx_hide_sketch]
+tip = "隱藏草圖"
+
+[tool.ctx_copy]
+label = "複製"
+tip = "複製一份（{mod}+D）"
+
+[tool.ctx_delete]
+label = "刪除"
+
+[tool.ctx_delete_sketch]
+tip = "刪除草圖（Delete）"
+
+[tool.ctx_delete_body]
+tip = "刪除物體（Delete）"
+
+[tool.ctx_face_sketch]
+label = "面上草圖"
+tip = "在此面建立草圖"
+
+[tool.ctx_pushpull]
+label = "推拉面"
+tip = "把選取的平面往內推或往外拉"
+
+[tool.ctx_shell]
+label = "薄殼"
+tip = "以選取的面為開口抽殼"
+
+[tool.ctx_smartscale]
+label = "智慧縮放"
+tip = "智慧縮放：在物體上直接修改長、寬、高"
+
+[tool.ctx_scale]
+label = "縮放"
+tip = "縮放：等比或非等比"
+
+[tool.ctx_align]
+label = "對齊"
+tip = "對齊所選物體的位置（A）"
+
+[tool.ctx_material]
+label = "材質"
+tip = "材質與顏色"
+
+[tool.ctx_export]
+label = "匯出"
+tip = "匯出所選物件（STL／STEP）"
+
+[tool.ctx_print3d]
+label = "3D 列印"
+tip = "把所選物件存成暫存 STL，用電腦預設的切片軟體開啟"
+
+[tool.ctx_snap]
+label = "貼齊"
+tip = "把一個面貼到另一個面上（T）"
+
+[tool.ctx_union]
+label = "聯集"
+tip = "聯集：第一個選的是目標實體"
+
+[tool.ctx_cut]
+label = "差集"
+tip = "差集：從第一個選取的物體減去其他物體"
+
+[tool.ctx_common]
+label = "交集"
+tip = "交集：保留重疊部分"
+
+[tool.ctx_group]
+label = "群組"
+tip = "組成群組"
+
+[tool.ctx_ungroup]
+label = "解除群組"
+tip = "解除群組"
+
+[tool.ctx_edgetweak]
+label = "微調拉伸"
+tip = "拖拉箭頭自由拉伸邊緣"
+
+[tool.ctx_fillet]
+label = "圓角"
+tip = "對選取的邊做圓角"
+
+[tool.ctx_chamfer]
+label = "倒角"
+tip = "對選取的邊做倒角"
+
+[panel.node]
+group = "群組"
+face2d = "2D 面"
+sketch = "草圖"
+solid = "實體"
+extrude = "擠出"
+revolve = "旋轉成形"
+pushpull = "推拉面"
+fillet = "圓角"
+chamfer = "倒角"
+shell = "薄殼"
+edgetweak = "微調邊緣"
+text_extrude = "輪廓拉伸"
+nurbs = "自由曲面"
+imported = "匯入實體"
+mesh = "網格"
+step_part = "STEP零件"
+union_solid = "聯集實體"
+cut_solid = "差集實體"
+common_solid = "交集實體"
+pushpull_solid = "推拉"
+text_solid = "拉伸文字"
+
+[panel.place]
+hint_prim = "Tab 換欄・點格面或物體表面放置"
+hint_face = "Tab 換欄・點格面或物體表面直接產生平面"
+
+[panel.button]
+done = "完成"
+cancel = "取消"
+apply = "套用"
+confirm = "確認"
+
+[panel.scale]
+axis_factor = "{axis} 倍率"
+factor = "倍率"
+uniform = "等比"
+nonuniform = "非等比"
+len_x = "長 (X)"
+len_y = "寬 (Y)"
+len_z = "高 (Z)"
+orig_size = "原尺寸 {x} × {y} × {z} mm\n底面中心保持不動"
+
+[panel.sel]
+count = "{count} 個物體"
+tip = "目前選取：{name}（點一下開關物件樹與屬性）"
+edge_count = "實體邊 × {count}"
+point = "端點 ({x}, {y}, {z})"
+
+[panel.hint]
+cancel_suffix = "{prompt}；Esc 取消。"
+place_size = "放置{name}：輸入尺寸（Tab 換欄），點格面或物體表面放置；Esc 取消。"
+sketch = "草圖：點擊放置點（可直接打數字、Tab 換欄、Enter 確定），端點／中點／圓心／格點會吸附；Enter 結束聚合線與雲形線，Esc 結束。"
+extrude = "擠出：拖拉箭頭或輸入距離，Enter 套用、Esc 取消。"
+revolve = "旋轉成形：點草圖直線或實體直線邊當軸（或選草圖 X／Y 軸），輸入角度按 Enter，Esc 取消。"
+fillet = "圓角：拖拉箭頭或輸入半徑後套用，Esc 取消。"
+chamfer = "倒角：拖拉箭頭或輸入距離後套用，Esc 取消。"
+shell = "薄殼：輸入厚度後套用，Esc 取消。"
+edgetweak = "微調邊緣：輸入 ΔX／ΔY／ΔZ 自由拉伸邊緣，套用或 Esc 取消。"
+text = "文字：輸入文字、字型與字高後套用，Esc 取消。"
+nav_orbit = "環繞模式：左鍵拖拉旋轉視角。"
+nav_pan = "平移模式：左鍵拖拉移動畫面。"
+nav_zoom = "縮放模式：左鍵上下拖拉縮放。"
+scale = "縮放：選擇等比或非等比、輸入倍率，或拖拉物體上的箭頭；Enter 套用、Esc 取消。"
+edge_selected = "已選取實體邊：可點擊浮動列的「微調拉伸」、「圓角」或「倒角」，按住 {mod} 可複選；Esc 取消。"
+vertex_selected = "已選取端點；Esc 取消。"
+idle = "從上方工具列選一個形體開始。左鍵選取、空白處拖拉框選、右鍵拖拉旋轉視角、中鍵平移、滾輪縮放、F1 說明。"
+gizmo = "拖拉箭頭移動、拖拉圓鈕旋轉、拖拉小方塊在平面上移動；點一下箭頭可直接輸入距離。"
+context = "用下方的情境工具列操作；{mod}+T 移動／旋轉；直接拖拉物體可沿格面移動。"
+place_cursor = "點格面或物體表面放置{name}"
+feature_extrude = "拖拉箭頭或輸入距離；Enter 確認、Esc 取消"
+feature_revolve = "點草圖直線或實體直線邊當軸；輸入角度，Enter 確認"
+feature_fillet = "拖拉箭頭或輸入半徑；可再加選邊，Enter 確認"
+feature_chamfer = "拖拉箭頭或輸入距離；可再加選邊，Enter 確認"
+feature_edgetweak = "拖拉箭頭或輸入 ΔX／ΔY／ΔZ，Enter 確認、Esc 取消"
+feature_shell = "拖拉箭頭或輸入厚度；可再點面加減開口，Enter 確認"
+feature_text = "輸入文字與拉伸深度，Enter 確定"
+scale_input = "輸入倍率或尺寸，Enter 套用、Esc 取消"
+armed_extrude = "擠出：點草圖的區域，或實體上的一個平面"
+armed_pushpull = "按壓／拉伸：點實體上的一個平面"
+armed_revolve = "旋轉成形：點草圖的區域（輪廓）"
+armed_edgetweak = "微調邊緣：點選要自由拉伸的實體邊"
+armed_fillet = "圓角：點選要圓角的實體邊"
+armed_chamfer = "倒角：點選要倒角的實體邊"
+armed_shell = "薄殼：點要開口的面"
+dragging = "移動中：X {x} mm、Y {y} mm（按住 Alt 不吸附格點）"
+box_crossing = "框選：由右往左——碰到的物體都會選取。"
+box_enclosing = "框選：由左往右——只選取完全框住的物體。"
+
+[panel.status]
+on = "開"
+off = "關"
+busy = "運算中"
+ready = "就緒"
+count = "物體數量：{count}"
+selected_size = "已選取：{name} ｜ 尺寸 {x} × {y} × {z} mm"
+selected = "已選取：{name}"
+line = "吸附：{snap} ｜ 單位：mm ｜ 幾何核心：{busy}"
+
+[err.print]
+none = "沒有可列印的實體"
+open_failed = "無法開啟 {path}：{e}"
+
+[msg.print]
+preparing = "正在準備 3D 列印檔…"
+opened = "已用預設程式開啟列印檔"
+
+[panel.tree]
+title = "物件樹與屬性"
+empty = "工作區目前為空"
+item_hidden = "{icon} {label} (隱藏)"
+show_item = "顯示此物件"
+hide_item = "隱藏此物件"
+edit = "編輯"
+edit_sketch_hover = "進入 2D 草圖編輯模式"
+
+[panel.thread]
+custom = "自訂"
+trapezoid = "梯形牙"
+triangle = "60° 三角牙"
+left = "左旋"
+right = "右旋"
+lead = "上下導角"
+
+[panel.inspector]
+title = "屬性與尺寸"
+none = "未選取物體"
+none_hint = "點選 3D 模型或場景物件樹中的物體，即可檢視與編輯精準尺寸、變換與材質。"
+name = "名稱"
+sketch_info = "圖元：{entities} 條 | 封閉區域：{regions} 個"
+selected_count = "已選取 {count} 個物件"
+extrude = "擠出成形"
+bbox = "外框尺寸 (mm)"
+volume = "體積：{mm3} mm³（{cm3} cm³）"
+geom_params = "{kind}幾何參數"
+edge_unit = "邊"
+transform = "精準變換座標"
+position = "位置 (mm)"
+rotation = "旋轉角度 (°)"
+scale_factor = "縮放倍率"
+color_material = "顏色與材質"
+overlay = "（疊加色）"
+hex = "色碼"
+material_panel = "材質面板…"
+
+[panel.kind]
+sketch_extrude = "草圖擠出"
+sketch_revolve = "草圖旋轉"
+pushpull = "推拉面"
+fillet = "邊圓角"
+chamfer = "邊倒角"
+shell = "抽殼"
+edgetweak = "微調邊緣"
+text_extrude = "輪廓拉伸"
+nurbs = "自由曲面"
+imported = "STEP 實體"
+mesh = "STL 網格"
+group = "群組"
+sketch2d = "2D 草圖"
+
+[panel.pattern]
+spacing = "間距"
+spacing2 = "間距 2"
+spacing_even = "間距（0＝均分）"
+count = "數量"
+count2 = "數量 2"
+total_angle = "總角度"
+copies = "複本 {count}"
+step1 = "步驟 1／2：點要陣列的實體"
+dir_first = "步驟 2／2：點一條邊指定方向（點兩條邊＝二維陣列）"
+dir_more = "可再點第二條邊做二維陣列；輸入間距與數量，Enter 確認"
+axis_pick = "步驟 2／2：點旋轉軸（直線邊，或圓形邊＝繞圓心軸）"
+circ_input = "輸入數量與角度，Enter 確認"
+path_pick = "步驟 2／2：點一條邊或草圖的線當路徑"
+path_input = "輸入數量；間距填 0＝均分整條路徑，Enter 確認"
+mirror_pick = "步驟 2／2：點要當鏡面的平面"
+mirror_input = "Enter 確認，或點另一個平面更換鏡面"
+missing_items = "請先點要陣列的實體"
+missing_mirror = "請先點要當鏡面的平面"
+missing_axis = "請先點旋轉軸"
+missing_path = "請先點一條邊當路徑"
+missing_dir = "請先點一條邊指定方向"
+
+[panel.arrange]
+stage_first = "步驟 1／2：點選「要移動的物體」上的一個面"
+stage_second = "步驟 2／2：點選「目標物體」上的一個面"
+align_cursor = "點黑點對齊（點空白處結束）"
+snap_cursor_source = "點「要移動的物體」上的一個面"
+snap_cursor_target = "點目標物體上的一個面"
+status_align = "對齊：點選物體旁的黑點沿 X／Y／Z 軸對齊（滑鼠移上可預覽）；點空白處或按 Esc 結束。"
+status_snap_source = "貼齊：點選要移動的物體上的一個面；Esc 取消。"
+status_snap_target = "貼齊：再點選目標物體上的一個面；Esc 取消。"
+click_dots = "點黑點或按鈕對齊"
+aligned_already = "在此方向已經對齊"
+done = "完成"
+hint_x_min = "X 軸：靠左對齊"
+hint_x_center = "X 軸：置中對齊"
+hint_x_max = "X 軸：靠右對齊"
+hint_y_min = "Y 軸：靠前對齊"
+hint_y_center = "Y 軸：置中對齊"
+hint_y_max = "Y 軸：靠後對齊"
+hint_z_min = "Z 軸：靠下對齊（底部）"
+hint_z_center = "Z 軸：置中對齊"
+hint_z_max = "Z 軸：靠上對齊（頂部）"
+btn_left = "左"
+btn_right = "右"
+btn_front = "前"
+btn_back = "後"
+btn_down = "下"
+btn_up = "上"
+btn_center = "中"
+
+[panel.resize]
+hint_release = "放開滑鼠完成這個方向（Alt 不吸附）"
+hint_drag = "拖拉箭頭改這個方向的尺寸"
+hint_idle = "點尺寸數值輸入，或拖拉箭頭；綠勾確認"
+hint = "點物體上的尺寸數值輸入新尺寸，或拖拉箭頭改單一方向"
+status = "智慧縮放：點尺寸數值輸入新尺寸，或拖拉箭頭改單一方向；按綠色打勾確認、Esc 取消。"
+edit_tip = "點一下輸入新的{name}"
+confirm_tip = "確認（Enter）"
+cancel_tip = "取消（Esc）"
+
+[err.pattern]
+need_items = "陣列需要至少一個實體"
+need_path = "請點草圖的線或實體的邊當路徑"
+need_plane = "請點一個平面當鏡面"
+need_axis = "請點一條直線邊或圓形邊"
+need_line = "請點一條直線邊"
+dir_same = "第二個方向要和第一個不同"
+path_short = "這條線太短，無法當路徑"
+count_min = "數量至少要 2 才會產生複本"
+
+[err.arrange]
+align_need_two = "對齊需要選取至少兩個實體或群組"
+snap_need_two = "貼齊需要至少兩個物體"
+snap_need_other = "請點選另一個物體的面"
+
+[err.resize]
+need_selection = "請先選取要修改尺寸的物體"
+only_one = "智慧縮放請只選取一個物體（多個物體可先群組）"
+only_solid = "智慧縮放只適用於實體或群組"
+not_ready = "物體尚未計算完成，請稍候"
+size_positive = "尺寸必須大於 0"
+
+[msg.arrange]
+snap_source_picked = "已選取來源面，請點目標物體上的面"
+
+[msg.resize]
+unchanged = "尺寸沒有改變"
+changed = "尺寸 {from} → {to} mm"
+
+[panel.feature]
+axis_sketch_y = "草圖 Y 軸"
+axis_sketch_x = "草圖 X 軸"
+axis_custom_edge = "點選的直線"
+title_revolve = "草圖旋轉成形"
+title_text = "3D 文字拉伸"
+depth_hint = "深度 {v} mm"
+thick_hint = "壁厚 {v} mm"
+radius_hint = "圓角 R{v} mm"
+chamfer_hint = "倒角 {v} mm"
+dist = "距離"
+draft = "拔模角"
+angle = "旋轉角度"
+axis = "軸向"
+axis_hint = "也可直接點草圖直線或實體的直線邊當軸"
+edges_selected = "已選 {count} 條邊"
+radius = "圓角半徑"
+chamfer_dist = "倒角距離"
+thickness = "壁厚"
+faces_removed = "移除 {count} 個開口面"
+direction = "方向"
+text = "文字"
+font = "字型"
+text_size = "字高"
+extrude_depth = "拉伸深"
+bool = "布林"
+apply_finish = "套用完成"
+bool_auto = "自動"
+bool_new = "新建實體"
+bool_union = "聯集"
+bool_cut = "差集"
+bool_common = "交集"
+shell_in = "向內"
+shell_out = "向外"
+shell_both = "兩側"
+
+[err.feature]
+revolve_no_axis = "尚未設定自訂旋轉軸線，請改選草圖 X 或 Y 軸"
+text_empty = "文字內容不可為空"
+text_height_min = "文字高度必須大於 0.5 mm"
+no_system_font = "找不到可用的系統字型"
+preview_failed = "無法產生特徵預覽幾何"
+verify_failed = "特徵驗證失敗：{e}"
+
+[panel.sketch]
+title = "2D 草圖"
+info = "({entities} 線 / {regions} 封閉區)"
+sides = "邊數"
+sides_unit = "邊"
+radius = "半徑"
+offset = "偏移"
+snap = "吸附"
+align_view = "正視平面"
+revolve = "旋轉"
+finish = "完成草圖"
+tool_select = "選取"
+tool_rect = "矩形"
+tool_circle = "圓形"
+tool_polyline = "聚合線"
+tool_arc3 = "三點弧"
+tool_arc_center = "圓心弧"
+tool_polygon = "多邊形"
+tool_ellipse = "橢圓"
+tool_spline = "雲形線"
+tool_trim = "修剪"
+tool_extend = "延伸"
+tool_fillet = "圓角"
+tool_project = "投影面邊"
+dim_polygon = "{n} 邊 R={r}mm"
+dim_semi_axes = "半軸 {rx} × {ry} mm"
+hint_select = "點擊草圖線段選取，雙擊可退出；點選封閉填色區域可直接擠出或旋轉。"
+hint_rect_first = "矩形：點擊第一個對角點"
+hint_rect_second = "矩形：點擊對角點完成矩形"
+hint_circle_center = "圓形：點擊圓心位置"
+hint_circle_radius = "圓形：點擊圓周決定半徑"
+hint_polyline_start = "聚合線：點擊起點（點回起點可封閉）"
+hint_polyline_next = "聚合線：點擊下一頂點（雙擊／Enter 結束）"
+hint_arc3_start = "三點弧：點擊起點"
+hint_arc3_mid = "三點弧：點擊圓弧上一點"
+hint_arc3_end = "三點弧：點擊終點完成"
+hint_arcc_center = "圓心弧：點擊圓心"
+hint_arcc_start = "圓心弧：點擊弧線起點（決定半徑）"
+hint_arcc_end = "圓心弧：點擊弧線終點角度"
+hint_polygon_center = "多邊形：點擊中心點"
+hint_polygon_vertex = "多邊形：點擊外頂點完成"
+hint_ellipse_center = "橢圓：點擊中心點"
+hint_ellipse_axis = "橢圓：點擊主軸端點（決定 X 半軸與方向）"
+hint_ellipse_minor = "橢圓：點擊另一點決定副軸半徑"
+hint_spline_start = "樣條線：點擊起點"
+hint_spline_next = "樣條線：點擊控制點（雙擊／Enter 完成；回起點封閉）"
+hint_trim = "修剪：點擊與其他圖元相交欲剪除的線段"
+hint_extend = "延伸：點擊欲向外延伸至交點的端點附近"
+hint_fillet = "草圖圓角：點擊兩直線交會角點附近"
+hint_offset_pick = "偏移：先點擊要偏移的直線／圓／圓弧"
+hint_offset_side = "偏移：點擊要往哪一側偏移"
+hint_project = "投影：點擊場上任意 3D 面，將其邊緣投影為草圖圖元"
+dim_width = "寬"
+dim_height = "高"
+dim_radius = "半徑"
+dim_major_radius = "長半徑"
+dim_minor_radius = "短半徑"
+dim_angle = "角度"
+dim_length = "長度"
+
+[err.sketch]
+rect_zero = "矩形寬高不可為零"
+circle_small = "圓形半徑過小"
+arc3_collinear = "三點幾乎共線，無法構成圓弧"
+arcc_small = "圓心弧半徑過小"
+polygon_small = "多邊形半徑過小"
+ellipse_small = "橢圓半軸過小"
+trim_pick = "請靠近要修剪的圖元點擊"
+extend_pick = "請靠近要延伸的線段端點點擊"
+offset_pick = "請先點擊要偏移的線條"
+region_failed = "草圖區域解析失敗：{e}"
+
+[msg.sketch]
+rect_done = "已繪製矩形"
+rect_corner = "請點擊矩形對角點"
+circle_done = "已繪製圓形 R={r}mm"
+circle_radius = "請移動游標點擊決定半徑"
+polyline_closed = "聚合線已封閉完成"
+polyline_added = "已新增聚合線段（雙擊或按 Enter 完成）"
+polyline_next = "聚合線：點擊下一頂點"
+polyline_finished = "已完成聚合線繪製"
+arc3_second = "三點弧：請點擊弧線經過的第二點"
+arc3_end = "三點弧：請點擊終點"
+arc3_done = "已繪製三點弧"
+arcc_start = "圓心弧：請點擊弧線起點"
+arcc_end = "圓心弧：請點擊終點角度"
+arcc_done = "已繪製圓心弧"
+polygon_vertex = "多邊形：請點擊外頂點"
+polygon_done = "已繪製正 {n} 邊形"
+ellipse_axis = "橢圓：請點擊長／主軸端點"
+ellipse_minor = "橢圓：請移動決定副軸半徑後點擊"
+ellipse_done = "已繪製橢圓 {rx}×{ry}mm"
+spline_closed = "已繪製封閉樣條曲線"
+spline_next = "樣條線：點擊下一控制點（雙擊或 Enter 完成）"
+spline_finished = "已完成樣條曲線"
+trim_done = "已修剪圖元"
+extend_done = "已延伸圖元"
+fillet_done = "已加入草圖圓角 R={r}mm"
+offset_done = "已偏移 {d}mm"
+offset_side = "偏移：請點擊決定偏移方向的一側"
+exited = "已退出 2D 草圖模式"
+entered = "已進入 2D 草圖模式（ESC 退出、右鍵環繞視角）"
+done = "已完成草圖編輯"
+region_selected = "已選取草圖封閉區域（面積 {area} mm²）"
+
+[dialog.filter]
+project = "Drawing123D 專案"
+stl = "STL 網格"
+step = "STEP 實體檔"
+dx123 = ".123dx 檔"
+vector_2d = "{kind} 2D 向量檔"
+
+[dialog.import2d]
+filter = "2D 向量檔 (SVG / DXF)"
+
+[dialog.svg_source]
+title = "選擇 SVG 檔案來源"
+prompt = "選擇建立「{file}」的應用程式（決定匯入縮放比例）："
+preview = "匯入後尺寸預覽：{w} × {h} mm（{closed} 封閉、{open} 開放）"
+note = "注意：請依原繪圖軟體的單位設定選擇，上方會即時顯示匯入後的實際毫米尺寸。"
+illustrator = "Adobe Illustrator, VectorCraft, Autodesk Graphic"
+illustrator_sub = "依 72 DPI（1 pt = 0.3528 mm）換算單位"
+inkscape = "Inkscape"
+inkscape_sub = "依 Inkscape 96 DPI（0.91 版前為 90 DPI）換算單位"
+actual = "檔案來自匯出實際尺寸的其他應用程式"
+actual_sub = "(CorelDRAW, Tinkercad, Drawing123D 等 — 1:1 mm)"
+
+[err.import2d]
+failed = "匯入 2D 失敗：{error}"
+
+[msg.import2d]
+cancelled = "已取消匯入"
+done = "已匯入「{file}」（{w}×{h} mm）— {reason}"
+
+[panel.measure]
+title_radius = "半徑／直徑標註"
+label = "標籤"
+label_hint = "選填，如 總長"
+kind_radius = "R 半徑"
+kind_diameter = "Ø 直徑"
+note = "註解"
+hide = "隱藏標註"
+show = "顯示標註"
+clear_all = "清除全部"
+delete_tip = "刪除此標註"
+result_dist = "距離 {dist} mm（ΔX {dx}、ΔY {dy}、ΔZ {dz}）"
+result_face_angle = "｜面夾角 {angle}°"
+result_radius = "半徑 R {radius} mm｜直徑 Ø {diameter} mm（可再點第二點量距）"
+pin = "釘選為標註"
+pin_angle = "釘選角度標註"
+pull_radius = "拉出半徑標註"
+pull_diameter = "拉出直徑標註"
+restart = "重新量測"
+hint_measure_start = "點選測量起點"
+hint_measure_end = "點選測量終點"
+hint_measure_new = "點任意位置開始新測量，或釘選為標註"
+hint_dim_start = "點選標註起點"
+hint_dim_end = "點選標註終點"
+hint_radius_pick = "點選圓、圓弧、圓柱或球面"
+hint_radius_pull = "向外移動滑鼠拉出引線，點擊放置標籤"
+hint_angle_1 = "步驟 1／4：點選角頂點"
+hint_angle_2 = "步驟 2／4：點選第一邊上的點"
+hint_angle_3 = "步驟 3／4：點選第二邊上的點"
+hint_angle_4 = "步驟 4／4：移動滑鼠拉出弧線位置，點擊放置"
+hint_note = "點選模型、草圖或格面放置註解"
+
+[err.measure]
+need_circle = "請點選圓、圓弧、圓柱或球面"
+arm_at_vertex = "第一邊端點不可與頂點重合"
+arms_collinear = "兩邊方向重疊，請選擇不同方向上的點"
+
+[panel.mesh]
+kind_revolve = "旋轉體"
+kind_helical = "螺旋扣件"
+kind_extrude = "平面輪廓擠出件"
+title = "網格轉實體"
+step_setup = "步驟 1／3：檢視網格並選擇轉換方式"
+step_running = "步驟 2／3：轉換中"
+step_review = "步驟 3／3：檢視結果（畫面顯示轉換後的形體），套用後可復原"
+method = "轉換方式"
+mode_smart = "智慧重建（建議）"
+mode_smart_tip = "先辨識旋轉體、螺紋扣件、擠出輪廓件並重建成乾淨的實體；重建結果與原網格誤差過大時，自動改用「還原平面與曲面」"
+mode_native = "還原平面與曲面"
+mode_native_tip = "合併共面三角形，並把孔、圓錐、球面、圓角等平滑曲面還原成解析幾何；驗證不過會自動退回前一種"
+mode_merge = "只合併共面"
+mode_merge_tip = "合併同一平面上的三角形，曲面維持小三角面"
+mode_keep = "保留三角面"
+mode_keep_tip = "每個三角形都成為一個面；大型網格會很慢、檔案很大"
+start = "開始轉換"
+running = "正在轉換第 {done}／{total} 個…（大型網格需要較久）"
+apply_count = "套用（{count} 個）"
+back = "改用其他方式"
+show_original = "顯示原網格比較"
+col_mesh = "網格物件"
+col_item = "物件"
+col_triangles = "三角形"
+col_vertices = "頂點"
+col_closed = "封閉狀況"
+col_size = "尺寸 (mm)"
+col_volume = "體積 (mm³)"
+col_recognized = "辨識類型"
+col_volume_error = "體積誤差"
+col_faces = "三角形 → 面"
+col_solids = "實體"
+col_planes = "平面"
+col_cylinders = "圓柱／圓角"
+col_curved = "其他曲面"
+col_view = "檢視"
+closed = "封閉"
+holes_fillable = "開放邊 {open}，可補 {holes} 個洞"
+holes_unfillable = "開放邊 {open}，仍有 {remaining} 條補不起來"
+passed_gate = "通過誤差檢查：表面 95% 距離 {d95} mm、外框差 {bbox}%"
+unrecognized = "未辨識，改用平面／圓柱"
+unrecognized_why = "沒有偵測到旋轉體、螺紋扣件或擠出輪廓"
+unused = "未使用"
+ok = "正常"
+not_converted = "未轉換"
+failed = "轉換失敗：{error}"
+note_not_solid = "未能封閉成實體，布林運算可能失敗"
+note_bad_faces = "{count} 個面無法網格化，畫面可能有破洞"
+note_volume = "體積差超過 1%，請比較原網格"
+note_no_cylinder = "未辨識出圓柱面，曲面仍由小面組成"
+note_many_faces = "仍有 {count} 個面，可能含未還原的曲面或圓角"
+track = "轉換方式"
+track_mechanical = "機械零件"
+track_mechanical_tip = "平面、圓柱、圓錐、球、圓環還原成精確的面；適合 CAD 匯出的零件"
+track_organic = "有機模型"
+track_organic_tip = "先減少面數，再把每個三角形變成平滑曲面；適合雕塑與 AI 產生的模型，銳利的稜線會稍微變圓"
+track_mesh_edit = "網格改模"
+track_mesh_edit_tip = "不轉換，直接用布林切平、打孔後匯出 STL"
+track_mesh_edit_hint = "網格物件可以直接和方塊、圓柱做聯集、差集、交集，結果仍是網格，可匯出 STL 拿去列印"
+suggested = "（建議）"
+target_faces = "目標面數"
+kind_smooth = "平滑曲面"
+organic_fallback = "曲面建立失敗，已改為多面體"
+close = "關閉"
+
+[err.mesh]
+not_mesh = "僅支援網格物件"
+item = "「{name}」：{error}"
+need_selection = "請先選取要轉換的網格物件（匯入 STL 得到的物件）"
+nothing_to_apply = "沒有可套用的轉換結果"
+job_lost = "轉換程序中斷"
+failed = "網格化失敗：{e}"
+op_failed = "網格{op}失敗：{e}"
+
+[msg.mesh]
+cancelled = "已取消網格轉實體"
+status_setup = "網格轉實體：確認網格狀況與轉換方式後按「開始轉換」（Enter）；Esc 取消。"
+status_running = "網格轉實體：正在背景轉換，仍可旋轉與縮放視角；Esc 取消。"
+status_review = "網格轉實體：檢視結果後按「套用」（Enter）取代原網格；Esc 取消。"
+running = "正在執行網格{op}…"
+holes_warning = "；注意：有 {count} 個面無法網格化，畫面可能有破洞"
+
+[msg.measure]
+status_measure = "測量：點兩點量距離與夾角（吸附端點、中點、邊線、圓心、面中心）；可釘選為標註；Esc 結束。"
+status_dim = "距離標註：點選起點與終點建立永久尺寸標註；Esc 結束。"
+status_radius = "半徑／直徑標註：點選圓、圓弧、圓柱或球面，再拉出引線點擊放置；Esc 結束。"
+status_angle = "角度標註：依序點頂點、兩邊上的點，再拉出弧線點擊放置；Esc 結束。"
+status_note = "文字註解：輸入文字後點選要標示的位置；Esc 結束。"
+snap_vertex = "吸附：端點"
+snap_mid = "吸附：邊中點"
+snap_center = "吸附：圓心"
+snap_face_center = "吸附：面中心"
+snap_edge = "吸附：邊線"
+snap_surface = "吸附：表面"
+snap_ground = "吸附：格面"
+
+[panel.gizmo]
+move_title = "沿 {axis} 移動"
+rotate_title = "繞 {axis} 旋轉"
+scale_title = "{axis} 軸縮放"
+uniform_title = "等比縮放"
+plane_title = "平面移動"
+rotate_overlay = "繞 {axis} 軸：{angle}°"
+scale_overlay = "{axis} 縮放：{factor}×"
+uniform_overlay = "等比縮放：{factor}×"
+
+[err.scale]
+need_selection = "請先選取要縮放的物體"
+
+[msg.feature]
+edit_cancelled = "已取消特徵編輯"
+setting_cancelled = "已取消特徵設定"
+applying = "正在驗證並套用特徵…"
+
+[msg.tool]
+cancelled = "已取消工具"
+
+[msg.select]
+all = "已全選 {count} 個物體"
+count = "已選取 {count} 個物體"
+edges = "已選取 {count} 條邊"
+edge = "已選取邊線 #{index}"
+faces = "已選取 {count} 個面"
+plane = "已選取平面 #{index}（可建立草圖或推拉面）"
+surface = "已選取曲面 #{index}"
+vertex = "已選取端點 ({x}, {y}, {z})"
+tangent_edges = "已選取相切邊鏈（{count} 條邊）"
+tangent_faces = "已選取相切面鏈（{count} 個面）"
+
+[msg.revolve]
+axis_set = "已選取旋轉軸，輸入角度後按 Enter"
+
+[msg.move]
+done = "已移動 X {x} mm、Y {y} mm"
+
+[err.revolve]
+need_line = "請選一條直線邊"
+bad_axis = "這條線與草圖平面垂直或長度為零，無法當旋轉軸"
+need_region = "請先選取草圖封閉區域再執行旋轉成形"
+
+[err.pushpull]
+plane_only = "僅平面可進行推拉面操作"
+
+[err.extrude]
+need_target = "請先點選草圖封閉區域或實體平面再執行擠出／推拉"
+
+[err.fillet]
+need_edges = "請先選取一條或多條邊再圓角"
+
+[err.chamfer]
+need_edges = "請先選取一條或多條邊再倒角"
+
+[err.edge_feature]
+need_solid_edges = "請先選取實體邊線"
+
+[err.edgetweak]
+need_edges = "請先選取一條或多條邊再進行微調"
+
+[err.shell]
+need_target = "請先選取實體或其開口面再執行抽殼"
+
+[err.project]
+no_edges = "此平面無可投影的外圍邊線"
+need_face = "請點擊要投影的 3D 實體面"
+failed = "投影失敗：{e}"
+
+[msg.project]
+done = "已投影 {count} 條面邊線至草圖"
+running = "正在投影選定面的外圍邊線…"
+
+[msg.status]
+ready_engine = "就緒"
+
+[err.op]
+failed = "{op}失敗：{e}"
+
+[msg.op]
+running = "正在執行{op}…"
+
+[msg.import]
+skipped = "；部分內容無法轉換：{items}"
+step_parsing = "正在解析 STEP 檔案…"
+dx123_running = "正在匯入 .123dx 檔…"
+
+[err.import]
+failed = "匯入失敗：{e}"
+read_failed = "匯入失敗：無法讀取檔案（{e}）"
+stl_failed = "讀取 STL 失敗：{e}"
+step_failed = "讀取 STEP 失敗：{e}"
+
+[msg.file]
+opened = "已開啟專案：{path}{note}"
+fixed_ids = "（已修正 {count} 個重複的 id，存檔後生效）"
+saved = "已儲存：{path}"
+
+[err.file]
+open_failed = "開檔失敗：{e}"
+save_failed = "儲存失敗：{e}"
+
+[msg.export]
+view_2d_running = "正在將目前視圖轉為 2D {kind}…"
+step_running = "正在匯出 STEP…"
+stl_running = "正在匯出 STL…"
+
+[err.export]
+no_2d = "沒有可匯出的 2D 幾何"
+no_solid = "沒有可匯出的實體"
+
+[help.toolbar]
+title = "工具列"
+body = "滑鼠停在上方分類上會展開一排子工具；灰色的工具目前還不能用。"
+
+[help.place]
+title = "放置形體"
+body = "選一個基本形體（含螺紋）或基本平面（矩形面、圓形面、橢圓面、多邊形面）後，預覽會跟著滑鼠。下方尺寸欄第一格已選取，可直接打數字、Tab 換欄；點格面或物體表面即放置（基本平面會成為可擠出、旋轉成形的草圖）。Esc 取消。"
+
+[help.select]
+title = "選取"
+body = "左鍵點面、邊、端點或物體；{mod}／Shift 加選；雙擊邊或曲面選相切鏈。空白處拖拉框選：由左往右只選完全框住的物體，由右往左碰到就選。點空白處取消選取。"
+
+[help.move]
+title = "移動／旋轉"
+body = "直接拖拉物體可沿格面移動（Alt 不吸附）。{mod}+T 或 M 顯示操作把手：箭頭沿軸移動、圓鈕旋轉、小方塊在平面上拖曳；點一下箭頭可輸入精確值，拖拉完直接打數字可修改剛才的值。"
+
+[help.scale]
+title = "縮放"
+body = "按 S 或情境工具列「縮放」，在下方面板選「等比／非等比」並輸入倍率或尺寸。"
+
+[help.align]
+title = "對齊／貼齊"
+body = "選兩個以上物體按 A：點物體旁的黑點或下方按鈕，沿 X／Y／Z 軸靠邊或置中（滑鼠移上可預覽），點空白處結束。按 T 貼齊：先點要移動物體的面，再點目標物體的面。"
+
+[help.merge]
+title = "合併"
+body = "先點目標實體，再按住 {mod} 加選來源實體，然後選「合併 → {union}／{cut}／{common}」。"
+
+[help.sketch]
+title = "草圖"
+body = "選草圖工具後點擊放置點；畫到一半可直接打數字（Tab 換欄、Enter 確定），端點／中點／圓心／格點會吸附。聚合線與雲形線按 Enter 或雙擊結束，Esc 取消。修改：草圖圓角、修剪、延伸、偏移、投影。"
+
+[help.extrude]
+title = "擠出／旋轉成形"
+body = "點草圖區域或實體平面後按 U（推拉面 P），拖拉箭頭或直接輸入距離，Enter 套用。旋轉成形（V）點輪廓後，點草圖直線或實體的直線邊當軸（或選草圖 X／Y 軸），輸入角度按 Enter。也可以先按工具再點目標。"
+
+[help.modify]
+title = "圓角／倒角／微調／薄殼"
+body = "圓角 E、倒角 C、微調邊緣 K、薄殼 J。可先選邊或面再按工具，或先按工具再點目標；編輯中可再點邊或面加減，直接打數字、Enter 套用；數值太大或產生自交時會提示並保持原狀。"
+
+[help.text]
+title = "文字"
+body = "點工具列「文字」，輸入文字、字型、字高與拉伸深度；先選實體平面可把文字放在該面上。"
+
+[help.file]
+title = "檔案與列印"
+body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx／2D（SVG、DXF）、匯出 STL／STEP／目前視圖為 2D SVG、DXF；「3D 列印」會把所選物件存成暫存 STL，用電腦預設的切片軟體開啟。"
+
+[help.view]
+title = "視角"
+body = "右鍵拖拉旋轉、中鍵拖拉平移、滾輪縮放；右上角視角方塊；右側直列：平移、環繞、縮放、全部置中、顯示模式、顯示／隱藏、格線、截圖、貼齊開關。"
+
+[help.snap]
+title = "吸附與輸入"
+body = "右下角可設定格點吸附（mm）與角度吸附（度）；數值欄位在中文輸入法開啟時也能直接打數字，全形數字自動轉半形。"
+
+[help.shortcuts]
+title = "快速鍵"
+body = "{mod}+Z 復原、{mod}+Y 重做、{mod}+N 開新檔、{mod}+O 開啟、{mod}+S 儲存（加 Shift 另存）、{mod}+E 匯出 STL、{mod}+A 全選、{mod}+G 群組、{mod}+Shift+G 解除群組、{mod}+T／M 移動／旋轉、Delete 刪除、H 隱藏、Shift+H 全部顯示、F 全部置中、S 縮放、A 對齊、I 測量、T 貼齊、U 擠出、V 旋轉成形、P 推拉面、E 圓角、C 倒角、K 微調邊緣、J 薄殼、F1 說明、Esc 取消。"
+
+[help.copy_pattern]
+title = "複製與陣列"
+body = "{mod}+C 複製、{mod}+V 貼上（每次位移 10 mm）、{mod}+D 再製。陣列／鏡射：先選物體 → 點邊（方向／旋轉軸／路徑）或平面（鏡面）→ 輸入數值，Enter 確認、Esc 取消。"
+
+[help.measure]
+title = "測量與標註"
+body = "按 I 或「測量/標註」：點兩點量距離與面夾角（吸附端點、中點、邊線、圓心、面中心與草圖線），圓與圓弧顯示半徑／直徑；結果可釘選為標註。距離、半徑／直徑、角度標註與文字註解會隨專案存檔，點標籤上的 × 刪除；標註固定在世界座標，不會跟著物體移動。"
+
+[help.smart_scale]
+title = "智慧縮放"
+body = "選一個實體或群組後按「智慧縮放」：物體上顯示長、寬、高尺寸線；點數值輸入新尺寸（長寬以中心、高以底面為固定點），或拖拉箭頭改單一方向（對面固定）；按綠色打勾或 Enter 確認、Esc 取消。"
+
+[help.import2d]
+title = "匯入 2D"
+body = "「檔案」→「匯入 2D（SVG／DXF）」。輪廓全部封閉時匯入為「2D 面」，可直接「拉伸面」或「轉為草圖」；含開放線段時匯入為一般草圖。SVG 會詢問來源軟體以決定尺寸比例。"
+
+[help.mesh]
+title = "網格轉實體"
+body = "選取匯入的 STL 網格，按「修改」→「網格轉實體」，檢視後套用。預設「智慧重建」會辨識旋轉體、螺紋扣件與擠出輪廓件，重建結果與原網格誤差過大時自動改用平面／曲面還原（含圓柱、圓錐、球面與圓角）。"
+
+[help]
+title = "Drawing123D 操作說明"
+
+[dialog.material]
+title = "材質與顏色"
+need_selection = "請先選取至少一個物體再調整材質或顏色。"
+
+[panel.material]
+overlay = "套用顏色疊加"
+overlay_hint = "勾選後以上面顏色覆蓋材質；預設材質一律使用此顏色。"
+palette = "常用色盤"
+current = "目前：{name}（金屬 {metal}% / 粗糙 {rough}%）"
+preset_hover = "{category}：{name}"
+
+[tool.view_home]
+tip = "主視圖（回到預設視角）"
+
+[panel.param]
+rect_length = "長"
+rect_width = "寬"
+radius = "半徑"
+radius_x = "X 半徑"
+radius_y = "Y 半徑"
+height = "高度"
+bottom_radius = "底半徑"
+top_radius = "頂半徑"
+torus_radius = "環半徑"
+tube_radius = "管半徑"
+sides = "邊數"
+outer_diameter = "外徑"
+pitch = "螺距"
+clearance = "間隙"
+
+[panel.viewcube]
+right = "右"
+left = "左"
+back = "後"
+front = "前"
+top = "上"
+bottom = "下"
+
+[tool.viewcube]
+tip = "點擊切換視角；拖拉可環繞"
+
+[panel.material.cat]
+default = "預設"
+brushed = "拉絲金屬"
+polished = "光澤金屬"
+wood = "天然木材"
+painted_wood = "塗漆木材"
+matte_plastic = "無光塑膠"
+gloss_plastic = "光澤塑膠"
+clear_glass = "透明玻璃"
+frosted_glass = "磨砂玻璃"
+other_metal = "其他金屬"
+
+[panel.material.preset]
+default = "預設"
+brushed_aluminum = "拉絲鋁"
+brushed_steel = "拉絲不鏽鋼"
+brushed_brass = "拉絲黃銅"
+polished_chrome = "鏡面鉻"
+polished_gold = "亮面金"
+polished_copper = "亮面銅"
+wood_oak = "橡木"
+wood_walnut = "胡桃木"
+wood_maple = "楓木"
+painted_white = "白色烤漆"
+painted_red = "紅色烤漆"
+painted_blue = "藍色烤漆"
+matte_white = "霧面白"
+matte_gray = "霧面灰"
+matte_black = "霧面黑"
+gloss_red = "亮面紅"
+gloss_yellow = "亮面黃"
+gloss_blue = "亮面藍"
+glass_clear = "透明"
+glass_blue = "淺藍"
+glass_green = "淺綠"
+frosted_white = "磨砂白"
+frosted_blue = "磨砂藍"
+cast_iron = "鑄鐵"
+titanium = "鈦"
+bronze = "青銅"
+
+[tool.nurbs_loft]
+label = "放樣曲面"
+tip = "依點選順序，把兩張以上的草圖放樣成自由曲面"
+
+[tool.nurbs_revolve]
+label = "旋轉曲面"
+tip = "把一張草圖繞軸旋轉成自由曲面"
+
+[tool.nurbs_sweep]
+label = "掃掠曲面"
+tip = "讓第一張草圖沿第二張草圖（路徑）移動，產生自由曲面"
+
+[tool.nurbs_edit]
+label = "編輯控制點"
+tip = "選一個自由曲面，拖曳或輸入座標修改控制點"
+
+[panel.nurbs]
+hint_loft = "依點選順序放樣；按 Enter 建立"
+hint_revolve = "選一張草圖，設定角度與軸向；按 Enter 建立"
+hint_sweep = "封閉的草圖是斷面、開放的是路徑（同樣開或閉時，第一張是斷面）；路徑一端要碰到斷面所在的面；按 Enter 建立"
+hint_edit = "拖曳控制點，放開即套用；也可在下方輸入座標"
+point = "控制點 ({i}, {j})"
+done = "完成"
+sections = "斷面數 {count}"
+angle = "角度"
+axis = "旋轉軸"
+capped = "封口成實體"
+create = "建立"
+cancel = "取消"
+
+[err.nurbs]
+need_two_sketches = "放樣需要至少選取兩張草圖"
+need_one_sketch = "旋轉曲面需要選取一張草圖"
+need_profile_path = "掃掠需要恰好兩張草圖：一張斷面、一張路徑"
+one_entity = "每張草圖只能有一個圖元（線、圓或弧）"
+path_one_entity = "掃掠的路徑草圖只能有一個圖元（線、圓或弧）"
+path_not_touching = "路徑的一端要碰到斷面所在的面（誤差 1 mm 以內）"
+not_sketch = "自由曲面只能使用草圖"
+angle = "旋轉角度必須大於 0 且不超過 360 度"
+need_surface = "請選取一個頂層的自由曲面（群組內的物件暫不支援）"
+locked_point = "封口端面的控制點不可移動"
+bad_coord = "座標必須是數字"
+
+[msg.nurbs_core]
+created = "已建立自由曲面"
+points_updated = "已更新控制點"
+
+[err.nurbs_core]
+cannot_cap = "這個曲面無法封口成實體"
+not_nurbs = "只有自由曲面可以編輯控制點"
+not_found = "找不到要修改的自由曲面"
+cap_broken = "修改後無法封口：端面必須保持封閉且在同一平面"
+open_surface = "開放曲面不是實體，無法做布林、特徵或匯出 STEP"
+not_solidable = "只有沿斷面封閉、且兩端為平面的曲面可以轉成實體"
+loft_need_two = "放樣需要至少兩個斷面"
+loft_mixed = "斷面必須全部封閉或全部開放"
+loft_failed = "放樣失敗："
+revolve_failed = "旋轉曲面失敗："
+revolve_angle = "旋轉角度必須大於 0 且不超過 360 度"
+revolve_axis = "旋轉軸長度必須大於零"
+tessellate_failed = "曲面網格化失敗"
+bad_curve = "曲線資料不正確："
+bad_surface = "曲面資料不正確："
+sweep_failed = "掃掠失敗："
+sweep_zero_length = "掃掠路徑長度必須大於零"
+sweep_no_frame = "無法計算路徑起點的框架"
+spline_too_short = "樣條線至少需要兩個點"
+no_entities = "草圖沒有圖元"
+not_loop = "多個圖元必須首尾相接成一個封閉輪廓"
+line_short = "直線長度太短，無法轉成曲線"
+circle_radius = "圓的半徑必須大於零"
+arc_radius = "圓弧的半徑必須大於零"
+arc_sweep = "圓弧的掃角必須大於零"
+arc_sweep_max = "圓弧的掃角不可超過一圈"
+ellipse_radius = "橢圓的半徑必須大於零"
+elevate_failed = "升次失敗：無法插入節點"
+cannot_lower = "不能把次數降低"
+elevate_count = "升次時段數與控制點數不符"
+degree_min = "次數至少為 1"
+count_le_degree = "控制點數必須大於次數"
+knot_count = "節點數量與控制點數、次數不符"
+knot_nonfinite = "節點含有非有限數值"
+knot_order = "節點必須不遞減"
+knot_clamp = "節點首尾未夾緊"
+weight_count = "權重數量與控制點數量不符"
+point_nonfinite = "控制點含有非有限數值"
+weight_positive = "權重必須為正的有限數值"
+grid_count = "控制點數量與 count_u × count_v 不符"
+
+[msg.mesh_core]
+prefix_revolve = "旋轉體："
+prefix_helical = "螺旋扣件："
+prefix_extrude = "平面輪廓擠出件："
+bad_faces = "重建結果有 {a} 個面無法網格化"
+volume_over = "體積誤差 {a}% 超過門檻"
+bbox_over = "外框誤差 {a}% 超過門檻"
+distance_over = "表面 95% 距離誤差 {a} mm 超過 {b} mm"
+converted = "已將 {a} 個網格轉成實體"
+not_single_solid = "重建結果不是單一有效實體"
+bad_volume = "原網格體積無效"
+no_check_mesh = "重建結果沒有可檢查的網格"
+internal = "辨識程序發生內部錯誤"
+mesh_only = "僅支援網格物件"
+no_faces = "轉換結果沒有任何面"
+nothing_to_apply = "沒有可套用的轉換結果"
+only_mesh_to_solid = "只有網格物件可以轉成實體"
+must_be_solid = "轉換結果必須是實體"
+not_closed = "網格不封閉，無法轉成實體（請先在其他軟體修補破洞）"
+bad_data = "網格資料不正確"
+data_short = "網格資料長度不足"
+data_truncated = "網格資料截斷"
+rebuild_short = "重建資料長度不足"
+wire_failed = "輪廓封閉線建立失敗"
+circle_failed = "圓形邊建立失敗"
+face_failed = "重建斷面建立失敗"
+helix_data = "螺旋路徑資料不正確"
+helix_spline = "螺旋路徑 B-Spline 建立失敗"
+helix_sweep = "螺旋牙紋掃掠失敗"
+helix_fuse = "螺旋牙紋布林合併失敗"
+unknown_kind = "未知的重建類型"
+b64_len = "Base64 長度不正確"
+b64_char = "Base64 字元無效"
+step_utf8 = "STEP 文字編碼無效"
+step_read_failed = "無法讀取這個 STEP 檔（格式不正確或已損壞）："
+
+[dialog.unsaved]
+untitled = "未命名"
+action_new = "開新設計"
+action_open = "開啟其他檔案"
+action_close = "關閉"
+title = "「{file}」尚未儲存"
+body = "目前的設計有尚未儲存的變更，要在{action}之前儲存嗎？"
+save = "儲存"
+discard = "不儲存"
+
+[msg.sel]
+name_sep = "、"
+
+[panel.font]
+jhenghei = "微軟正黑體"
+jhenghei_bold = "微軟正黑體 粗體"
+kai = "標楷體"
+builtin = "內建黑體"
+
+[panel.note_default]
+text = "備註"
+
+[msg.core_session]
+new_doc = "已開新空白工作區"
+placed = "已放置{a}"
+mesh_imported = "已匯入網格「{a}」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"
+step_imported = "已匯入 STEP「{a}」"
+assembly_imported = "已匯入裝配體「{a}」（{b} 個實例，共用 {c} 個原型）"
+parts_imported = "已匯入「{a}」（{b} 個零件{c}；面層級的顏色與擺放資訊尚未解析）"
+parts_colored = "，已套用 {a} 個零件的顏色"
+sketch_created = "已建立 2D 草圖"
+sketch_updated = "已更新草圖內容"
+to_sketch = "已轉為可編輯草圖"
+pasted = "已貼上 {a} 個物體"
+moved = "已移動選取物體"
+rotated = "已旋轉 {a}°"
+scaled = "已縮放選取物體"
+size_same = "尺寸沒有改變"
+resized = "已修改尺寸"
+transform_updated = "已更新變換屬性"
+aligned = "已對齊：{a}"
+snapped = "已貼齊"
+params_updated = "已更新形體尺寸參數"
+color_changed = "已變更顏色為 {a}"
+material_applied = "已套用材質設定"
+hidden = "已隱藏選取物體"
+shown = "已顯示選取物體"
+shown_count = "已顯示 {a} 個隱藏物體"
+renamed = "已重新命名"
+deleted = "已刪除選取物體"
+copied = "已複製 {a} 個物體"
+mirrored = "已建立鏡射複本"
+copies_made = "已建立 {a} 個複本"
+grouped = "已建立群組"
+ungrouped = "已解除群組"
+imported_name = "已匯入「{a}」"
+created = "已建立{a}"
+op_done = "{a}完成"
+
+[err.core_session]
+no_solid_in_file = "檔案中沒有可匯入的實體"
+sketch_missing = "找不到要更新的草圖"
+no_2d_in_file = "檔案中沒有可匯入的 2D 幾何"
+need_face2d = "請先選取 2D 面"
+need_copy = "請先選取要複製的物體"
+clipboard_empty = "剪貼簿是空的，請先複製"
+need_selection = "請先選取物體"
+angle_finite = "旋轉角度必須為有限數值"
+scale_positive = "縮放倍率必須大於 0"
+size_positive = "尺寸必須大於 0"
+resize_missing = "找不到要修改尺寸的物體"
+bad_transform = "變換參數不正確（縮放不可為 0）"
+transform_missing = "找不到要更新變換的物體"
+align_need_two = "對齊需要選取至少兩個實體或群組"
+align_missing = "找不到要對齊的物體"
+bad_bbox = "物體外框數值不正確"
+already_aligned = "在此方向已經對齊"
+snap_bad_face = "貼齊的面資料不正確"
+snap_missing = "找不到要貼齊的物體"
+bad_color = "色碼格式不正確（例如 #3fa34d）"
+bad_name = "名稱不可空白或找不到該物體"
+nothing_to_delete = "沒有選取可刪除的物體"
+need_pattern = "請先選取要陣列的物體"
+pattern_count = "數量至少要 2 才會產生複本"
+group_need_two = "請選取至少兩個物體再群組"
+not_group = "所選物件不是群組"
+
+[msg.core_feature]
+label_diameter = "直徑標註"
+label_annotation = "標註"
+label_direction = "方向"
+label_direction2 = "第二方向"
+label_axis = "旋轉軸"
+label_mirror_normal = "鏡面法向"
+extruded = "擠出完成（{a}）"
+revolved = "旋轉成形完成（{a}）"
+text_done = "拉伸文字完成（{a}）"
+pushpulled = "推拉面完成（{a}）"
+filleted = "圓角完成"
+chamfered = "倒角完成"
+shelled = "抽殼完成"
+tweaked = "微調邊緣完成"
+annot_added = "已新增{a}"
+annot_deleted = "已刪除標註"
+annot_cleared = "已清除全部標註"
+undone = "已復原"
+redone = "已重做"
+
+[err.core_feature]
+no_host = "沒有可以{a}的實體：請把草圖放在實體的面上，或改用「新建實體」"
+mesh_no_feature = "網格物件無法直接套用 B-rep 特徵，請先用「修改」→「網格轉實體」"
+no_editable = "找不到可編輯的實體物件"
+update_failed = "更新實體特徵失敗"
+extrude_zero = "擠出距離不可為 0"
+draft_range = "拔模角度必須介於 -89° 到 89° 之間"
+sketch_coords = "無法計算草圖座標"
+sketch_not_found = "找不到指定的草圖"
+nothing_to_extrude = "草圖內沒有可擠出的圖元"
+revolve_zero = "旋轉角度不可為 0"
+axis_zero = "旋轉軸方向向量不可為零"
+nothing_to_revolve = "草圖內沒有可旋轉的圖元"
+text_zero = "拉伸距離不可為 0"
+no_text_outline = "沒有可拉伸的文字輪廓"
+pushpull_zero = "推拉距離不可為 0"
+mesh_no_pushpull = "網格物件無法直接推拉面，請先用「修改」→「網格轉實體」"
+solid_coords = "無法計算實體座標"
+no_pushpull_solid = "找不到可推拉的實體物件"
+pushpull_grouped = "群組中的物體請先解除群組再進行推拉面"
+need_fillet_edges = "請先選取要圓角的邊"
+fillet_positive = "圓角半徑必須大於 0"
+need_chamfer_edges = "請先選取要倒角的邊"
+chamfer_positive = "倒角距離必須大於 0"
+shell_positive = "薄殼厚度必須大於 0"
+need_tweak = "請先選取要微調的邊或端點"
+tweak_finite = "微調位移必須為有限數值"
+annot_missing = "找不到這個標註"
+no_annot = "目前沒有標註"
+no_undo = "沒有可復原的操作"
+no_redo = "沒有可重做的操作"
+
+[err.core_doc]
+dim_same_point = "兩個標註點重合，無法標註距離"
+angle_same_dir = "兩邊方向重疊，無法標註角度"
+note_empty = "請先輸入註解文字"
+annot_bad_value = "標註數值不正確"
+prim_missing = "找不到對應的基本形體實體"
+not_parametric = "此物體不是可調參數的基本形體"
+bool_need_two = "請至少選取兩個物體"
+bool_no_target = "找不到目標物體"
+bool_sketch = "草圖不能直接合併"
+bool_missing = "找不到選取的物體"
+bool_hidden = "選取的物體中有隱藏或空的群組"
+serialize_failed = "專案檔序列化失敗：{a}"
+bad_project = "檔案格式不正確（不是 Drawing123D 專案檔）"
+newer_project = "這個專案檔是較新版本建立的，無法開啟"
+too_many_copies = "複本太多（上限 {a} 個）"
+zero_length = "{a}長度不可為零"
+rect_dirs = "矩形陣列需要一或兩個方向"
+bad_pattern = "陣列參數數值不正確"
+spacing_zero = "間距不可為 0"
+total_angle_zero = "總角度不可為 0"
+path_short = "路徑太短，無法排列"
+bad_mirror = "鏡射平面數值不正確"
+
+[err.core_geom]
+label_h = "高"
+label_depth = "深"
+param_finite = "參數「{a}」必須為有限數值"
+dim_positive = "尺寸「{a}」必須大於 0"
+cylinder = "圓柱的半徑與高度必須大於 0"
+cone = "圓錐半徑不可小於 0 且高度必須大於 0"
+cone_zero = "圓錐的底半徑與頂半徑不可同時為 0"
+torus = "圓環半徑必須大於 0"
+torus_tube = "圓環的管半徑必須小於環半徑"
+sides_range = "邊數必須介於 3 到 64"
+radius_height = "半徑與高度必須大於 0"
+thread = "螺紋參數不正確（請檢查外徑、螺距、高度與間隙）"
+face_positive = "「{a}」必須大於 0"
+face_sides = "「{a}」必須是 3 到 64 的整數"
+trim_missing = "找不到要修剪的線"
+trim_curve = "橢圓與雲形線只能在無交點時整條刪除；請改用直線、圓或圓弧"
+extend_line_only = "延伸目前只支援直線"
+extend_nothing = "延伸方向上沒有可以接到的線"
+fillet_corner = "請點在兩條直線相接的角上"
+fillet_straight = "這兩條線是直線相連，不需要圓角"
+fillet_too_big = "圓角半徑太大：需要每條邊至少 {a} mm 長"
+offset_positive = "偏移距離必須大於 0"
+offset_missing = "找不到要偏移的線"
+offset_radius = "偏移距離比半徑還大"
+offset_curve = "橢圓與雲形線目前無法偏移"
+text_height = "文字高度必須大於 0"
+font_parse = "無法解析字型檔"
+glyph_missing = "目前的字型沒有「{a}」這個字，請改選其他字型"
+text_no_loop = "文字沒有可擠出的封閉輪廓"
+stl_invalid = "不是有效的 STL 檔案（長度與格式都不符）"
+stl_ascii = "ASCII STL 的頂點數不是 3 的倍數"
+no_valid_2d = "檔案中沒有有效的 2D 座標"
+unsupported_2d = "不支援的 2D 檔案格式（僅支援 .svg 與 .dxf）"
+dx_no_solid = "這個 .123dx 裡沒有找到實體幾何（可能是只含網格或草圖的舊版檔案）"
+dx_part = "{a} 第 {b} 個零件：{c}"
+dx_convert = "無法轉換：{a}"
+dx_not_zip = "不是有效的 .123dx（找不到 ZIP 目錄）"
+dx_zip_broken = "ZIP 目錄損毀"
+dx_unzip = "ZIP 解壓失敗：{a}"
+dx_method = "不支援的壓縮方式 {a}"
+dx_too_big = "檔案解壓後過大"
+profile_normal = "斷面平面的法向量無效"
+path_no_touch = "路徑沒有接觸到斷面所在的面"
+
+[msg.core_geom]
+all_closed = "全部為封閉輪廓（共 {a} 個），自動匯入為「面」"
+mixed = "含 {a} 條開放線段與 {b} 個封閉輪廓，自動匯入為「草圖」"
+all_open = "含 {a} 條開放線段，自動匯入為「草圖」"
+
+[msg.core_engine]
+exported_2d = "已匯出目前視圖為 2D {a}（{b}×{c} mm）：{d}"
+exported_step = "已匯出 STEP：{a}"
+exported_stl = "已匯出 STL：{a}"
+
+[err.core_engine]
+write_2d = "寫入 {a} 失敗：{b}"
+no_projection = "目前視角沒有可投影的線段"
+nothing_to_export = "沒有可匯出的物體"
+height_small = "拉伸高度過小"
+no_operand = "沒有運算元"
+part_index = "裝配體零件編號超出範圍"
+no_bbox = "無法計算外框"
+bad_shape = "形體參數不正確"
+bad_thread = "螺紋參數不正確"
+mesh_bool_failed = "網格運算失敗（{a}）"
+mesh_bool_empty = "運算結果是空的（物體之間沒有重疊或已被完全減去）"
+mesh_no_tris = "運算結果沒有三角面"
+not_watertight = "輸入網格不是封閉水密體，無法進行快速網格運算（可先檢查破洞或轉成實體）"
+unknown_bool = "未知的布林運算"
+cannot_repair = "網格存在無法自動閉合的破洞或非流形邊界，無法完成水密修復"
+smooth_bad_faces = "平滑曲面有 {a} 個面無法網格化"
+smooth_solids = "平滑曲面讀回後有 {a} 個實體"
+smooth_volume = "平滑曲面的體積和原網格差 {a}%"
+smooth_internal = "建立平滑實體時發生內部錯誤"
+bezier_data = "平滑曲面的資料不正確"
+bezier_sew = "平滑曲面無法縫合成單一外殼"
+bezier_open = "平滑曲面縫合後仍有開口"
+bezier_invalid = "平滑曲面建出的實體不合法"
+bezier_failed = "建立平滑實體失敗：{a}"
+
+[err.core_bridge]
+thread_build = "螺紋建立失敗"
+section_build = "斷面建立失敗"
+thread_fuse = "螺紋合併失敗"
+thread_trim = "螺紋裁切失敗"
+curve_build = "草圖曲線建立失敗"
+sketch_short = "草圖資料長度不足"
+arc_build = "草圖圓弧建立失敗"
+unknown_curve = "未知的草圖曲線"
+no_loop = "草圖中沒有封閉的輪廓"
+region_missing = "找不到所選的草圖區域"
+draft_too_big = "拔模角度太大：輪廓縮到消失了，請減小角度或距離"
+draft_failed = "拔模擠出失敗"
+axis_data = "旋轉軸資料不正確"
+revolve_failed = "旋轉成形失敗：旋轉軸可能穿過輪廓"
+face_missing = "找不到所選的面"
+plane_only = "只能按壓／拉伸平面"
+edge_missing = "找不到所選的邊"
+too_big_wide = "{a} {b} mm 太大：比相鄰的邊或面還寬，無法建立。請改小一點（模型保持原狀）"
+too_big = "{a} {b} mm 太大，無法建立（模型保持原狀）"
+shell_too_thick = "薄殼厚度 {a} mm 無法建立：可能比物體最薄處還厚（模型保持原狀）"
+tweak_need = "請先選擇要微調的邊或端點"
+endpoint_missing = "找不到所選的端點"
+vertex_missing = "找不到所選的頂點"
+tweak_unsupported = "目前不支援直接微調此曲面相鄰的邊，請選取平面交線或圓柱端面圓邊"
+tweak_flip = "拉動距離過大導致實體反轉或自交，請縮短距離"
+tweak_cross = "拉動距離過大導致面自交，請縮短距離"
+tweak_plane = "無法重建微調後的平面，請調整拉動距離或方向"
+tweak_hole = "孔洞輪廓無法維持封閉，請調整拉動方向"
+tweak_twist = "無法扭曲帶有孔洞的面，請改沿平面方向拉動"
+tweak_few_faces = "微調後剩餘面數不足以構成實體，請縮短拉動距離"
+tweak_open = "微調結果無法封閉成實體，請減少拉動距離或更換方向"
+tweak_invalid = "微調結果無效，請調整拉動距離或方向"
+text_short = "文字輪廓資料長度不足"
+text_solid = "文字實體建立失敗"
+step_no_solid = "STEP 檔裡沒有可用的實體幾何"
+proto_range = "原型編號超出範圍"
+mesh_failed = "網格化失敗"

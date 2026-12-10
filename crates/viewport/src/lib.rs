@@ -1,0 +1,394 @@
+//! L5 純邏輯 3D 視口（相機數學、Z-up 環繞／平移／縮放、平滑視角動畫、射線拾取、Gizmo／ViewCube／吸附）。
+pub mod align;
+pub mod gizmo;
+pub mod measure;
+pub mod resize;
+pub mod snap;
+pub mod subpick;
+pub mod viewcube;
+
+use geom::{BBox, DisplayMesh};
+use glam::{DMat4, Mat4, Quat, Vec3};
+
+pub const GRID_SIZE: f32 = 200.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayMode {
+    ShadedEdges,
+    Shaded,
+    Wire,
+}
+
+#[derive(Clone, Debug)]
+pub struct PickHit {
+    pub solid_id: String,
+    pub top_id: String,
+    pub distance: f32,
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub face_index: u32,
+    pub planar: bool,
+    pub face_center: Vec3,
+}
+
+#[derive(Clone, Debug)]
+pub struct CameraAnim {
+    pub start_sec: f64,
+    pub duration_sec: f64,
+    pub from_pos: Vec3,
+    pub to_pos: Vec3,
+    pub from_target: Vec3,
+    pub to_target: Vec3,
+}
+
+#[derive(Clone, Debug)]
+pub struct Camera {
+    pub pos: Vec3,
+    pub target: Vec3,
+    pub fov_deg: f32,
+    pub near: f32,
+    pub far: f32,
+    pub anim: Option<CameraAnim>,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        let target = Vec3::new(GRID_SIZE * 0.5, GRID_SIZE * 0.5, 0.0);
+        Self {
+            pos: Vec3::new(target.x + 170.0, target.y - 230.0, 170.0),
+            target,
+            fov_deg: 35.0,
+            near: 0.5,
+            far: 20000.0,
+            anim: None,
+        }
+    }
+}
+
+impl Camera {
+    pub fn home(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn view_matrix(&self) -> Mat4 {
+        let f = (self.target - self.pos).normalize_or(Vec3::Y);
+        let r = if f.z.abs() > 0.9999 {
+            Vec3::X
+        } else {
+            f.cross(Vec3::Z).normalize_or(Vec3::X)
+        };
+        let u = r.cross(f);
+        Mat4::from_cols(
+            glam::Vec4::new(r.x, u.x, -f.x, 0.0),
+            glam::Vec4::new(r.y, u.y, -f.y, 0.0),
+            glam::Vec4::new(r.z, u.z, -f.z, 0.0),
+            glam::Vec4::new(-r.dot(self.pos), -u.dot(self.pos), f.dot(self.pos), 1.0),
+        )
+    }
+
+    pub fn proj_matrix(&self, aspect: f32) -> Mat4 {
+        let f = 1.0 / (self.fov_deg.to_radians() * 0.5).tan();
+        let nf = 1.0 / (self.near - self.far);
+        Mat4::from_cols(
+            glam::Vec4::new(f / aspect.max(0.01), 0.0, 0.0, 0.0),
+            glam::Vec4::new(0.0, f, 0.0, 0.0),
+            glam::Vec4::new(0.0, 0.0, self.far * nf, -1.0),
+            glam::Vec4::new(0.0, 0.0, self.far * self.near * nf, 0.0),
+        )
+    }
+
+    pub fn view_proj(&self, aspect: f32) -> Mat4 {
+        self.proj_matrix(aspect) * self.view_matrix()
+    }
+
+    pub fn orbit(&mut self, dx: f32, dy: f32) {
+        self.anim = None;
+        let pv = self.target;
+        let az = Quat::from_axis_angle(Vec3::Z, -dx * 0.007);
+        let mut cam_off = az * (self.pos - pv);
+        let view_dir = self.target - self.pos;
+        let view_az = (az * view_dir).normalize_or_zero();
+        let right = if view_az.z.abs() > 0.99999 {
+            Vec3::X
+        } else {
+            view_az.cross(Vec3::Z).normalize_or(Vec3::X)
+        };
+        let polar = (-view_az.z).clamp(-1.0, 1.0).acos();
+        let mut el = -dy * 0.007;
+        let min_p = 0.005f32;
+        let max_p = std::f32::consts::PI - 0.005;
+        if polar - el < min_p { el = polar - min_p; }
+        if polar - el > max_p { el = polar - max_p; }
+        let elq = Quat::from_axis_angle(right, el);
+        cam_off = elq * cam_off;
+        self.pos = pv + cam_off;
+    }
+
+    pub fn pan(&mut self, dx: f32, dy: f32, viewport_h: f32) {
+        self.anim = None;
+        let h = viewport_h.max(1.0);
+        let dist = (self.target - self.pos).length().max(1.0);
+        let unit = 2.0 * dist * (self.fov_deg.to_radians() * 0.5).tan() / h;
+        let fwd = (self.target - self.pos).normalize_or(Vec3::Y);
+        let right = if fwd.z.abs() > 0.9999 {
+            Vec3::X
+        } else {
+            fwd.cross(Vec3::Z).normalize_or(Vec3::X)
+        };
+        let up = right.cross(fwd).normalize_or(Vec3::Z);
+        let delta = -right * (dx * unit) + up * (dy * unit);
+        self.pos += delta;
+        self.target += delta;
+    }
+
+    pub fn zoom(&mut self, scroll_y: f32) {
+        self.anim = None;
+        let factor = 0.9982f32.powf(scroll_y.clamp(-400.0, 400.0));
+        let off = self.pos - self.target;
+        let next = off * factor;
+        let len = next.length();
+        if (2.0..=15000.0).contains(&len) {
+            self.pos = self.target + next;
+        }
+    }
+
+    pub fn fit_bbox(&mut self, bbox: &BBox, aspect: f32) {
+        self.anim = None;
+        let min = Vec3::new(bbox.min[0] as f32, bbox.min[1] as f32, bbox.min[2] as f32);
+        let max = Vec3::new(bbox.max[0] as f32, bbox.max[1] as f32, bbox.max[2] as f32);
+        let center = (min + max) * 0.5;
+        let r = ((max - min).length() * 0.5).max(10.0);
+        let fov = self.fov_deg.to_radians();
+        let fov_min = fov.min(2.0 * ((fov * 0.5).tan() * aspect.max(0.01)).atan());
+        let dist = (r / (fov_min * 0.5).sin()) * 1.15;
+        let dir = (self.pos - self.target).normalize_or(Vec3::new(0.6, -0.8, 0.62).normalize());
+        self.target = center;
+        self.pos = center + dir * dist;
+    }
+
+    /// 平滑轉到指定視角方向（dir 為由 target 指向相機的單位方向）。
+    pub fn animate_to_dir(&mut self, dir: Vec3, now_sec: f64, target_override: Option<(Vec3, f32)>) {
+        let mut d = dir.normalize_or(Vec3::new(0.6, -0.8, 0.62).normalize());
+        if d.z.abs() > 0.9999 {
+            d = Vec3::new(0.0, -0.0002 * d.z.signum(), d.z.signum()).normalize();
+        }
+        let (to_target, dist) = target_override.unwrap_or_else(|| {
+            (self.target, (self.pos - self.target).length().max(10.0))
+        });
+        self.anim = Some(CameraAnim {
+            start_sec: now_sec,
+            duration_sec: 0.36,
+            from_pos: self.pos,
+            to_pos: to_target + d * dist,
+            from_target: self.target,
+            to_target,
+        });
+    }
+
+    pub fn animate_home(&mut self, now_sec: f64) {
+        let def = Self::default();
+        let dir = (def.pos - def.target).normalize();
+        let dist = (def.pos - def.target).length();
+        self.animate_to_dir(dir, now_sec, Some((def.target, dist)));
+    }
+
+    pub fn animate_fit_bbox(&mut self, bbox: &BBox, aspect: f32, now_sec: f64) {
+        let min = Vec3::new(bbox.min[0] as f32, bbox.min[1] as f32, bbox.min[2] as f32);
+        let max = Vec3::new(bbox.max[0] as f32, bbox.max[1] as f32, bbox.max[2] as f32);
+        let center = (min + max) * 0.5;
+        let r = ((max - min).length() * 0.5).max(10.0);
+        let fov = self.fov_deg.to_radians();
+        let fov_min = fov.min(2.0 * ((fov * 0.5).tan() * aspect.max(0.01)).atan());
+        let dist = (r / (fov_min * 0.5).sin()) * 1.15;
+        let dir = (self.pos - self.target).normalize_or(Vec3::new(0.6, -0.8, 0.62).normalize());
+        self.animate_to_dir(dir, now_sec, Some((center, dist)));
+    }
+
+    /// 平滑對正到指定平面（進入 2D 草圖模式或正視平面）。
+    pub fn animate_to_plane(&mut self, origin: Vec3, normal: Vec3, span: f32, now_sec: f64) {
+        let dist = (span.max(40.0) * 1.9).clamp(60.0, 2500.0);
+        let dir = normal.normalize_or(Vec3::Z);
+        self.animate_to_dir(dir, now_sec, Some((origin, dist)));
+    }
+
+    /// 更新視角補間動畫，回傳是否仍在動畫中。
+    pub fn step_anim(&mut self, now_sec: f64) -> bool {
+        let Some(a) = self.anim.clone() else {
+            return false;
+        };
+        let k = ((now_sec - a.start_sec) / a.duration_sec).clamp(0.0, 1.0) as f32;
+        let e = if k < 0.5 { 2.0 * k * k } else { 1.0 - (-2.0 * k + 2.0).powi(2) * 0.5 };
+        let from_off = a.from_pos - a.from_target;
+        let to_off = a.to_pos - a.to_target;
+        let from_len = from_off.length().max(1.0);
+        let to_len = to_off.length().max(1.0);
+        let len = from_len + (to_len - from_len) * e;
+        let fd = from_off / from_len;
+        let td = to_off / to_len;
+        let q = if fd.dot(td) < -0.9995 {
+            let perp = if fd.z.abs() < 0.9 { fd.cross(Vec3::Z) } else { fd.cross(Vec3::X) }.normalize_or(Vec3::X);
+            Quat::from_axis_angle(perp, std::f32::consts::PI)
+        } else {
+            Quat::from_rotation_arc(fd, td)
+        };
+        let qi = Quat::IDENTITY.slerp(q, e);
+        let off = (qi * fd).normalize() * len;
+        self.target = a.from_target.lerp(a.to_target, e);
+        self.pos = self.target + off;
+        if k >= 1.0 {
+            self.pos = a.to_pos;
+            self.target = a.to_target;
+            self.anim = None;
+            false
+        } else {
+            true
+        }
+    }
+
+    pub fn world_per_px(&self, at: Vec3, viewport_h: f32) -> f32 {
+        let d = (self.pos - at).length().max(1.0);
+        (2.0 * d * (self.fov_deg.to_radians() * 0.5).tan()) / viewport_h.max(1.0)
+    }
+
+    pub fn world_to_screen(&self, p: Vec3, w: f32, h: f32) -> Option<[f32; 2]> {
+        let vp = self.view_proj(w / h.max(1.0));
+        let clip = vp * glam::Vec4::new(p.x, p.y, p.z, 1.0);
+        if clip.w <= 1e-5 {
+            return None;
+        }
+        let ndc = clip.truncate() / clip.w;
+        Some([(ndc.x * 0.5 + 0.5) * w, (0.5 - ndc.y * 0.5) * h])
+    }
+
+    /// 由畫面像素座標 `(x, y)`（相對於 viewport 左上角）射出一條世界座標射線 `(origin, dir)`。
+    pub fn ray_from_screen(&self, x: f32, y: f32, w: f32, h: f32) -> (Vec3, Vec3) {
+        let nx = (x / w.max(1.0)) * 2.0 - 1.0;
+        let ny = 1.0 - (y / h.max(1.0)) * 2.0;
+        let inv = self.view_proj(w / h.max(1.0)).inverse();
+        let p0 = inv.project_point3(Vec3::new(nx, ny, 0.0));
+        let p1 = inv.project_point3(Vec3::new(nx, ny, 1.0));
+        (p0, (p1 - p0).normalize_or(Vec3::NEG_Z))
+    }
+}
+
+pub fn ray_triangle(orig: Vec3, dir: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
+    let e1 = v1 - v0;
+    let e2 = v2 - v0;
+    let h = dir.cross(e2);
+    let a = e1.dot(h);
+    if a.abs() < 1e-7 {
+        return None;
+    }
+    let f = 1.0 / a;
+    let s = orig - v0;
+    let u = f * s.dot(h);
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = s.cross(e1);
+    let v = f * dir.dot(q);
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = f * e2.dot(q);
+    (t > 1e-4).then_some(t)
+}
+
+/// 在顯示網格中進行射線拾取，回傳距離、世界交點、外法向與 B-rep 面編號。
+pub fn pick_solid_mesh(
+    orig: Vec3,
+    dir: Vec3,
+    world: DMat4,
+    solid_id: &str,
+    top_id: &str,
+    mesh: &DisplayMesh,
+) -> Option<PickHit> {
+    let m = Mat4::from_cols_array_2d(&world.to_cols_array_2d().map(|col| col.map(|x| x as f32)));
+    let inv = m.inverse();
+    let lorig = inv.transform_point3(orig);
+    let ldir = inv.transform_vector3(dir).normalize_or_zero();
+
+    // 先做 AABB 快速剔除
+    let bmin = Vec3::new(mesh.bbox.min[0] as f32, mesh.bbox.min[1] as f32, mesh.bbox.min[2] as f32);
+    let bmax = Vec3::new(mesh.bbox.max[0] as f32, mesh.bbox.max[1] as f32, mesh.bbox.max[2] as f32);
+    let (mut tmin, mut tmax) = (0.0f32, f32::INFINITY);
+    for c in 0..3 {
+        let inv_d = if ldir[c].abs() < 1e-9 { 1e9 } else { 1.0 / ldir[c] };
+        let mut t0 = (bmin[c] - lorig[c]) * inv_d;
+        let mut t1 = (bmax[c] - lorig[c]) * inv_d;
+        if t0 > t1 {
+            std::mem::swap(&mut t0, &mut t1);
+        }
+        tmin = tmin.max(t0);
+        tmax = tmax.min(t1);
+        if tmax < tmin {
+            return None;
+        }
+    }
+
+    let pos = &mesh.positions;
+    let pt = |i: u32| -> Vec3 {
+        let k = i as usize * 3;
+        Vec3::new(pos[k], pos[k + 1], pos[k + 2])
+    };
+    let mut best: Option<(f32, u32, Vec3)> = None;
+    for (fi, fr) in mesh.faces.iter().enumerate() {
+        for ti in fr.start..(fr.start + fr.count) {
+            let k = ti as usize * 3;
+            let (a, b, c) = (pt(mesh.indices[k]), pt(mesh.indices[k + 1]), pt(mesh.indices[k + 2]));
+            if let Some(t) = ray_triangle(lorig, ldir, a, b, c) {
+                if best.is_none_or(|(bt, _, _)| t < bt) {
+                    let n = (b - a).cross(c - a).normalize_or(Vec3::Z);
+                    best = Some((t, fi as u32, n));
+                }
+            }
+        }
+    }
+    let (lt, face_index, ln) = best?;
+    let lhit = lorig + ldir * lt;
+    let whit = m.transform_point3(lhit);
+    let wnorm = m.transform_vector3(ln).normalize_or(Vec3::Z);
+    Some(PickHit {
+        solid_id: solid_id.to_owned(),
+        top_id: top_id.to_owned(),
+        distance: (whit - orig).length(),
+        point: whit,
+        normal: wnorm,
+        face_index,
+        planar: false,
+        face_center: whit,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geom::WeldedMesh;
+
+    #[test]
+    fn camera_ray_hits_box_face() {
+        let cam = Camera::default();
+        let (orig, dir) = cam.ray_from_screen(400.0, 300.0, 800.0, 600.0);
+        assert!((dir - (cam.target - cam.pos).normalize()).length() < 1e-4);
+        let mesh = geom::stl::mesh_display_data(
+            &WeldedMesh {
+                positions: vec![90.0, 90.0, 0.0, 110.0, 90.0, 0.0, 110.0, 110.0, 0.0, 90.0, 110.0, 0.0, 90.0, 90.0, 20.0, 110.0, 90.0, 20.0, 110.0, 110.0, 20.0, 90.0, 110.0, 20.0],
+                indices: vec![0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 1, 2, 6, 1, 6, 5],
+            },
+            35.0,
+        );
+        let hit = pick_solid_mesh(orig, dir, DMat4::IDENTITY, "s1", "s1", &mesh);
+        assert!(hit.is_some());
+    }
+
+    #[test]
+    fn camera_smooth_top_view_animation() {
+        let mut cam = Camera::default();
+        cam.animate_to_dir(Vec3::Z, 0.0, None);
+        assert!(cam.step_anim(0.18));
+        assert!(!cam.step_anim(0.50));
+        let vm = cam.view_matrix();
+        assert!(vm.determinant().is_finite());
+        assert!((cam.pos - cam.target).normalize().z > 0.99);
+    }
+}

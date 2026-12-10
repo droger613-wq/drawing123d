@@ -1,0 +1,30 @@
+# 多語系 key 命名規則（T1.2）
+
+翻譯檔：`assets/locales/zh-TW.toml`（預設）、`assets/locales/en.toml`（後備）。格式為 TOML，巢狀表會攤平成 `a.b.c`。
+
+## 結構
+
+| 前綴 | 用途 | 範例 |
+|---|---|---|
+| `menu.<選單>.<項目>` | 選單項目文字 | `menu.file.save_as` |
+| `tool.<工具>.label` / `.tip` | 工具列按鈕的文字與提示 | `tool.snap.label`、`tool.snap.tip` |
+| `panel.<面板>.<欄位>` | 面板欄位與標籤 | `panel.snap.grid` |
+| `msg.<模組>.<事件>` | 狀態列與訊息浮窗（範例，尚未建立） | `msg.file.saved` |
+| `err.<模組>.<原因>` | 錯誤訊息（範例，尚未建立） | `err.selection.none` |
+| `help.<段落>` | F1 說明（範例，尚未建立） | `help.navigation` |
+| `dialog.<名稱>.<欄位>` | 對話框文字 | `dialog.confirm.ok` |
+
+## 規則
+
+1. **key 只用小寫英文、數字與底線**，以 `.` 分層；不用中文、不用空白。
+2. **key 描述用途，不描述文字內容**：寫 `menu.file.save_as`，不寫 `menu.file.另存新檔`。改字不改 key。
+3. **佔位符用 `{name}`**，名稱小寫英文，例如 `"共 {count} 個物件"`。zh-TW 與 en 的佔位符名稱必須一致（測試會檢查）。
+4. **zh-TW 與 en 的 key 集合必須完全一致**（測試 `crates/i18n/tests/keys.rs` 守門）。新增 key 時兩個檔案一起加。
+5. 同一段文字在多處使用時，**共用一個 key**，不要複製成多個。
+6. 參考：`docs/reference/06-locales-zh-TW-sample.yml` 的結構，已改寫為 TOML。
+
+## 載入
+
+- 內建：`crates/i18n` 以 `include_str!` 直接內嵌 `assets/locales/zh-TW.toml` 與 `en.toml`（T1.3 起；`crates/i18n/src/builtin/` 已刪除）。
+- 工具列分類用 `tool.cat.<分類>.label` / `.tip`；基本形體與基本平面名稱用 `tool.prim_<名稱>.label`、`tool.face_<名稱>.label`（T1.4 起）。
+- 外部覆蓋：執行檔旁 `locales/` 內同名 `*.toml` 會合併覆蓋，新檔名即新語系（見 T1.1）。

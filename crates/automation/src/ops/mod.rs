@@ -1,0 +1,398 @@
+//! 操作的 JSON 形式與共用的檢查。每個操作最後都經 `Session`，先驗算幾何核心再提交。
+
+pub mod combine;
+pub mod create;
+pub mod feature;
+pub mod import;
+pub mod manage;
+
+use crate::{ApiError, Code};
+use doc::{Doc, SceneNode};
+use geom::{Axis3D, PrimKind, SketchEntity};
+use kernel_api::GeometryKernel;
+use serde::Deserialize;
+use session::{Command, Session};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Op {
+    AddPrim {
+        kind: PrimKind,
+        #[serde(default)]
+        params: BTreeMap<String, f64>,
+        #[serde(default)]
+        pos: [f64; 3],
+        #[serde(default)]
+        rot_deg: [f64; 3],
+    },
+    Translate { ids: Vec<String>, delta: [f64; 3] },
+    Rotate { ids: Vec<String>, axis: AxisSpec, angle_deg: f64, #[serde(default)] pivot: [f64; 3] },
+    Scale { ids: Vec<String>, factor: Factor, pivot: Option<[f64; 3]> },
+    SetTransform { id: String, pos: Option<[f64; 3]>, rot_deg: Option<[f64; 3]>, scale: Option<[f64; 3]> },
+    SetParams { id: String, params: BTreeMap<String, f64> },
+    SetColor { ids: Vec<String>, color: String },
+    SetHidden { ids: Vec<String>, hidden: bool },
+    Rename { id: String, name: String },
+    Delete { ids: Vec<String> },
+    Group { ids: Vec<String> },
+    Ungroup { id: String },
+    Duplicate { ids: Vec<String> },
+    AddFace {
+        kind: FaceKind,
+        #[serde(default)]
+        params: BTreeMap<String, f64>,
+        #[serde(default)]
+        pos: [f64; 3],
+        #[serde(default)]
+        rot_deg: [f64; 3],
+        host: Option<String>,
+    },
+    AddSketch {
+        entities: Vec<EntitySpec>,
+        #[serde(default)]
+        pos: [f64; 3],
+        #[serde(default)]
+        rot_deg: [f64; 3],
+        host: Option<String>,
+        name: Option<String>,
+    },
+    Extrude {
+        sketch: String,
+        dist: f64,
+        #[serde(default)]
+        draft_deg: f64,
+        #[serde(default)]
+        mode: Mode,
+        point: Option<[f64; 2]>,
+    },
+    Revolve {
+        sketch: String,
+        axis: RevolveAxis,
+        angle_deg: Option<f64>,
+        #[serde(default)]
+        mode: Mode,
+        point: Option<[f64; 2]>,
+    },
+    Boolean { kind: geom::BoolOp, ids: Vec<String> },
+    Pattern { ids: Vec<String>, pattern: combine::PatternSpec },
+    Align { ids: Vec<String>, axis: AxisName, mode: combine::AlignTo },
+    Import { path: String },
+    ConvertMesh { #[serde(default)] ids: Vec<String>, #[serde(default)] mode: import::ConvertMode },
+    Fillet { id: String, edges: Pick, r: f64 },
+    Chamfer { id: String, edges: Pick, d: f64 },
+    Shell {
+        id: String,
+        faces: Vec<u32>,
+        thickness: f64,
+        #[serde(default)]
+        dir: Dir,
+    },
+    FaceExtrude {
+        id: String,
+        face: u32,
+        dist: f64,
+        #[serde(default)]
+        draft_deg: f64,
+        #[serde(default)]
+        mode: Mode,
+    },
+    Undo {},
+    Redo {},
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FaceKind {
+    Rect,
+    Circle,
+    Ellipse,
+    Polygon,
+}
+
+impl FaceKind {
+    pub fn to_prim(self) -> geom::face_prim::FacePrimKind {
+        use geom::face_prim::FacePrimKind as F;
+        match self {
+            Self::Rect => F::Rect,
+            Self::Circle => F::Circle,
+            Self::Ellipse => F::Ellipse,
+            Self::Polygon => F::Polygon,
+        }
+    }
+}
+
+/// 布林模式。預設 `auto`：有宿主時依距離正負決定聯集或差集。
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Auto,
+    New,
+    Union,
+    Cut,
+    Common,
+}
+
+impl Mode {
+    pub fn to_session(self) -> session::FeatureBoolMode {
+        use session::FeatureBoolMode as M;
+        match self {
+            Self::Auto => M::Auto,
+            Self::New => M::New,
+            Self::Union => M::Union,
+            Self::Cut => M::Cut,
+            Self::Common => M::Common,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Dir {
+    #[default]
+    In,
+    Out,
+    Both,
+}
+
+impl Dir {
+    pub fn to_session(self) -> session::ShellDir {
+        use session::ShellDir as D;
+        match self {
+            Self::In => D::In,
+            Self::Out => D::Out,
+            Self::Both => D::Both,
+        }
+    }
+}
+
+/// 旋轉軸：草圖局部座標只有 x、y 有意義；`"z"` 不接受，請用 `line`。
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum RevolveAxis {
+    Name(AxisName),
+    Line { p: [f64; 3], d: [f64; 3] },
+}
+
+impl RevolveAxis {
+    pub fn to_axis(self) -> Result<Axis3D, ApiError> {
+        match self {
+            Self::Name(AxisName::X) => Ok(Axis3D { p: [0.0; 3], d: [1.0, 0.0, 0.0] }),
+            Self::Name(AxisName::Y) => Ok(Axis3D { p: [0.0; 3], d: [0.0, 1.0, 0.0] }),
+            Self::Name(AxisName::Z) => Err(ApiError::new(Code::Schema, "草圖只有 x、y 有意義，z 軸請用 line 指定")),
+            Self::Line { p, d } => {
+                if d.iter().all(|c| *c == 0.0) {
+                    return Err(ApiError::new(Code::Schema, "旋轉軸的方向不能是零向量"));
+                }
+                Ok(Axis3D { p, d })
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AllWord {
+    All,
+}
+
+/// 邊或面的選取：`"all"` 或編號清單。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Pick {
+    All(AllWord),
+    List(Vec<u32>),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
+pub enum EntitySpec {
+    Line { a: [f64; 2], b: [f64; 2] },
+    Circle { c: [f64; 2], r: f64 },
+    Arc { c: [f64; 2], r: f64, a0_deg: f64, a1_deg: f64 },
+    Ellipse {
+        c: [f64; 2],
+        rx: f64,
+        ry: f64,
+        #[serde(default)]
+        rot_deg: f64,
+    },
+    Spline {
+        pts: Vec<[f64; 2]>,
+        #[serde(default)]
+        closed: bool,
+    },
+}
+
+/// 草圖的圖元：id 依序產生，角度轉成弧度。
+pub fn to_entities(specs: &[EntitySpec]) -> Vec<SketchEntity> {
+    let mut seq = 0u64;
+    specs
+        .iter()
+        .map(|s| {
+            let id = geom::sketch::new_entity_id(&mut seq);
+            match *s {
+                EntitySpec::Line { a, b } => SketchEntity::Line { id, a, b },
+                EntitySpec::Circle { c, r } => SketchEntity::Circle { id, c, r },
+                EntitySpec::Arc { c, r, a0_deg, a1_deg } => SketchEntity::Arc {
+                    id,
+                    c,
+                    r,
+                    a0: a0_deg.to_radians(),
+                    a1: a1_deg.to_radians(),
+                },
+                EntitySpec::Ellipse { c, rx, ry, rot_deg } => SketchEntity::Ellipse {
+                    id,
+                    c,
+                    rx,
+                    ry,
+                    rot: rot_deg.to_radians(),
+                },
+                EntitySpec::Spline { ref pts, closed } => SketchEntity::Spline { id, pts: pts.clone(), closed },
+            }
+        })
+        .collect()
+}
+
+/// 參數鍵名必須在允許的清單內（給 2D 面用）。
+pub fn check_keys(allowed: &[&str], params: &BTreeMap<String, f64>, what: &str) -> Result<(), ApiError> {
+    for k in params.keys() {
+        if !allowed.contains(&k.as_str()) {
+            return Err(ApiError::new(Code::Schema, format!("參數 {k} 不屬於 {what}"))
+                .with_hint(format!("可用的參數：{}", allowed.join("、"))));
+        }
+    }
+    Ok(())
+}
+
+/// 把選取換成實際的編號清單：`"all"` 展開成全部，其他要在 `count` 之內。
+pub fn resolve_pick(pick: &Pick, count: usize, what: &str) -> Result<Vec<u32>, ApiError> {
+    let list: Vec<u32> = match pick {
+        Pick::All(_) => (0..count as u32).collect(),
+        Pick::List(v) => v.clone(),
+    };
+    check_index_list(&list, count, what)?;
+    Ok(list)
+}
+
+pub fn check_index_list(list: &[u32], count: usize, what: &str) -> Result<(), ApiError> {
+    if list.is_empty() {
+        return Err(ApiError::new(Code::Schema, format!("{what}清單不可空")));
+    }
+    for &n in list {
+        if n as usize >= count {
+            return Err(ApiError::new(
+                Code::NotFound,
+                format!("{what}編號超出範圍：{n}，共 {count} 個"),
+            )
+            .with_hint("做過特徵後編號會改變，請重新 query"));
+        }
+    }
+    Ok(())
+}
+
+/// 物件存在即可（任何深度）。
+pub fn require_node<'a>(doc: &'a doc::Doc, id: &str) -> Result<&'a SceneNode, ApiError> {
+    doc.find(id).ok_or_else(|| not_found(id))
+}
+
+pub fn not_found_pub(id: &str) -> ApiError {
+    not_found(id)
+}
+
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AxisName {
+    X,
+    Y,
+    Z,
+}
+
+/// 旋轉軸：`"x"`、`"y"`、`"z"` 或一個向量。
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum AxisSpec {
+    Name(AxisName),
+    Vector([f64; 3]),
+}
+
+impl AxisSpec {
+    pub fn vec(self) -> [f64; 3] {
+        match self {
+            Self::Name(AxisName::X) => [1.0, 0.0, 0.0],
+            Self::Name(AxisName::Y) => [0.0, 1.0, 0.0],
+            Self::Name(AxisName::Z) => [0.0, 0.0, 1.0],
+            Self::Vector(v) => v,
+        }
+    }
+}
+
+/// 倍率：一個數代表三軸等比，或逐軸倍率。
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Factor {
+    Uniform(f64),
+    Axis([f64; 3]),
+}
+
+impl Factor {
+    pub fn vec(self) -> [f64; 3] {
+        match self {
+            Self::Uniform(f) => [f, f, f],
+            Self::Axis(v) => v,
+        }
+    }
+}
+
+/// 物件必須是最上層物件（`Doc::get` 找得到）。找得到但在群組內，給專門的訊息。
+pub fn require_top(doc: &Doc, ids: &[String]) -> Result<(), ApiError> {
+    if ids.is_empty() {
+        return Err(ApiError::new(Code::Schema, "ids 不能是空的"));
+    }
+    for id in ids {
+        if doc.get(id).is_some() {
+            continue;
+        }
+        if doc.find(id).is_some() {
+            return Err(ApiError::new(
+                Code::NotFound,
+                format!("物件 {id} 在群組內，這個操作只能用在最上層物件"),
+            ));
+        }
+        return Err(not_found(id));
+    }
+    Ok(())
+}
+
+/// 任何深度的物件都可以，找不到就是 `NotFound`。
+pub fn require_any(doc: &Doc, id: &str) -> Result<(), ApiError> {
+    if doc.find(id).is_some() { Ok(()) } else { Err(not_found(id)) }
+}
+
+fn not_found(id: &str) -> ApiError {
+    ApiError::new(Code::NotFound, format!("找不到物件：{id}")).with_hint("先用 info 查目前的 id")
+}
+
+/// 參數名稱必須是該基本形體認得的；打錯的名字直接報錯，不要默默忽略。
+pub fn check_param_keys(kind: PrimKind, params: &BTreeMap<String, f64>) -> Result<(), ApiError> {
+    let names = kind.param_names();
+    for k in params.keys() {
+        if !names.contains(&k.as_str()) {
+            return Err(ApiError::new(Code::Schema, format!("參數 {k} 不屬於 {kind:?}"))
+                .with_hint(format!("可用的參數：{}", names.join("、"))));
+        }
+    }
+    Ok(())
+}
+
+/// 經幾何核心驗算後才提交；核心做不出來時文件完全不變。
+/// 預演失敗歸為 `Op`，核心失敗歸為 `Kernel`。
+pub fn run_checked<K: GeometryKernel>(session: &mut Session, kernel: &mut K, cmd: Command) -> Result<String, ApiError> {
+    let geoms = session.preview_geoms_for(&cmd).map_err(|e| ApiError::new(Code::Op, e))?;
+    for g in &geoms {
+        kernel.mesh(g).map_err(|e| ApiError::new(Code::Kernel, e))?;
+    }
+    session.execute(cmd).map_err(|e| ApiError::new(Code::Op, e))
+}

@@ -1,0 +1,2 @@
+# OCCT 8.0.1 預編譯目錄不放在倉庫裡。請設定環境變數 OCCT_ROOT 指向該目錄（例如 D:\occt\occt-8_0_1_rev4-x86_64_pc_windows_msvc_MD），
+# 沒設定時 cadrum 會下載預編譯版到 target/（需要網路）。見 docs/p3-cards/P3-06.md 步驟 0。

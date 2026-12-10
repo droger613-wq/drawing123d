@@ -1,0 +1,163 @@
+//! P5R-13A：網格與實體同時選取（框選、Shift／Ctrl 加選）的回歸測試。
+//!
+//! 不經過 3D 視口，直接呼叫 `scene_drag_*` 與點選實體的處理；顯示用網格在實機由背景工作緒產生，
+//! 測試改用核心直接產生再放進 `app.meshes`。
+
+use super::*;
+use drawing123d_engine::direct::OcctManifoldKernel;
+use geom::stl::{parse_stl_any, weld_mesh};
+use geom::{encode_mesh_b64, hash_text, PrimKind, Transform, WeldedMesh};
+use kernel_api::GeometryKernel;
+
+const W: f32 = 1000.0;
+const H: f32 = 600.0;
+
+/// 邊長 20、以原點為中心的立方體網格（12 個三角形，朝外）。
+fn cube_mesh() -> WeldedMesh {
+    let positions = vec![
+        -10.0, -10.0, -10.0, 10.0, -10.0, -10.0, 10.0, 10.0, -10.0, -10.0, 10.0, -10.0, //
+        -10.0, -10.0, 10.0, 10.0, -10.0, 10.0, 10.0, 10.0, 10.0, -10.0, 10.0, 10.0,
+    ];
+    let indices = vec![0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 1, 2, 6, 1, 6, 5];
+    WeldedMesh { positions, indices }
+}
+
+/// 實機由背景工作緒產生顯示網格；測試直接用核心產生。
+fn fill_display_meshes(app: &mut App) {
+    let mut kernel = OcctManifoldKernel::new();
+    for flat in app.session.doc.flatten(false) {
+        let dm = kernel.mesh(&flat.node.geom).expect("產生顯示網格").mesh;
+        app.meshes.insert(geom_key(&flat.node.geom), dm);
+    }
+}
+
+fn add_mesh(app: &mut App, mesh: &WeldedMesh, name: &str) -> String {
+    let data = encode_mesh_b64(mesh);
+    app.exec(Command::AddMesh { hash: hash_text(&data), data, name: name.into() });
+    app.session.selection.first().cloned().expect("匯入後應自動選取")
+}
+
+/// 文件裡放一個網格物件和一個重疊的方塊，並補上顯示用網格。回傳 (App, 網格 id, 方塊 id)。
+fn app_with_mesh_and_box() -> (App, String, String) {
+    let mut app = App::new();
+    let mesh_id = add_mesh(&mut app, &cube_mesh(), "網格");
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    let box_id = app.session.selection.first().cloned().expect("放置後應自動選取");
+    fill_display_meshes(&mut app);
+    app.session.selection.clear();
+    (app, mesh_id, box_id)
+}
+
+/// 模擬點到某個物體的某個面。
+fn hit(id: &str, face: u32) -> viewport::PickHit {
+    viewport::PickHit {
+        solid_id: id.to_owned(),
+        top_id: id.to_owned(),
+        distance: 1.0,
+        point: Vec3::ZERO,
+        normal: Vec3::Z,
+        face_index: face,
+        planar: true,
+        face_center: Vec3::ZERO,
+    }
+}
+
+fn selected(app: &App) -> Vec<String> {
+    let mut v = app.session.selection.clone();
+    v.sort();
+    v
+}
+
+fn sorted(ids: &[&String]) -> Vec<String> {
+    let mut v: Vec<String> = ids.iter().map(|s| (*s).clone()).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn box_select_picks_mesh_and_solid() {
+    let (mut app, mesh_id, box_id) = app_with_mesh_and_box();
+    // 從視口左上角的空白處往右下拖，整個場景都在框內
+    app.scene_drag_start(2.0, 2.0, W, H, false);
+    app.scene_drag_move(W - 2.0, H - 2.0, W, H, false);
+    app.scene_drag_end();
+    assert_eq!(selected(&app), sorted(&[&mesh_id, &box_id]));
+}
+
+/// 實機重現：有機網格的外框 8 個角投影比看得到的輪廓大很多，框住整個輪廓卻選不到。
+#[test]
+fn box_select_hugs_the_visible_outline() {
+    let path = format!("{}/../../tests/fixtures/mesh-samples/organic_blob.stl", env!("CARGO_MANIFEST_DIR"));
+    let blob = weld_mesh(&parse_stl_any(&std::fs::read(path).expect("讀取樣本")).expect("解析樣本"), 1e-4);
+    let mut app = App::new();
+    let id = add_mesh(&mut app, &blob, "blob");
+    fill_display_meshes(&mut app);
+    let bbox = app.bbox_for_ids(None).expect("外框");
+    app.camera.fit_bbox(&bbox, W / H);
+    app.session.selection.clear();
+
+    // 獨立算出實際輪廓：把每個顯示頂點投影到畫面
+    let mut outline = egui::Rect::NOTHING;
+    for flat in app.session.doc.flatten(false) {
+        for p in app.meshes[&geom_key(&flat.node.geom)].positions.chunks_exact(3) {
+            let world = flat.world.transform_point3(DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])));
+            if let Some(s) = app.camera.world_to_screen(world.as_vec3(), W, H) {
+                outline.extend_with(egui::pos2(s[0], s[1]));
+            }
+        }
+    }
+    let rect = app.screen_rect_of(&id, [W, H]).expect("畫面外框");
+    assert!((rect.min - outline.min).length() < 1.0 && (rect.max - outline.max).length() < 1.0, "{rect:?} 應等於輪廓 {outline:?}");
+
+    // 只比輪廓大 3 px 的框就該選到
+    let (from, to) = (outline.min - egui::vec2(3.0, 3.0), outline.max + egui::vec2(3.0, 3.0));
+    app.scene_drag_start(from.x, from.y, W, H, false);
+    app.scene_drag_move(to.x, to.y, W, H, false);
+    app.scene_drag_end();
+    assert_eq!(selected(&app), vec![id]);
+}
+
+#[test]
+fn plain_click_replaces_selection_and_picks_the_face() {
+    let (mut app, mesh_id, box_id) = app_with_mesh_and_box();
+    app.click_solid_hit(hit(&mesh_id, 0), PickFilter::Auto, false, false);
+    app.click_solid_hit(hit(&box_id, 2), PickFilter::Auto, false, false);
+    assert_eq!(selected(&app), vec![box_id.clone()]);
+    assert!(matches!(&app.sub_sel, Some(SubSelection::Faces { solid_id, faces, .. }) if *solid_id == box_id && faces == &[2]));
+}
+
+#[test]
+fn shift_click_adds_another_object() {
+    let (mut app, mesh_id, box_id) = app_with_mesh_and_box();
+    app.click_solid_hit(hit(&mesh_id, 0), PickFilter::Auto, false, false);
+    app.click_solid_hit(hit(&box_id, 2), PickFilter::Auto, true, false);
+    assert_eq!(selected(&app), sorted(&[&mesh_id, &box_id]));
+    assert!(app.sub_sel.is_none(), "加選物體後不該留著面選取");
+}
+
+#[test]
+fn ctrl_click_adds_then_removes() {
+    let (mut app, mesh_id, box_id) = app_with_mesh_and_box();
+    app.click_solid_hit(hit(&mesh_id, 0), PickFilter::Auto, false, false);
+    app.click_solid_hit(hit(&box_id, 2), PickFilter::Auto, false, true);
+    assert_eq!(selected(&app), sorted(&[&mesh_id, &box_id]));
+    app.click_solid_hit(hit(&box_id, 2), PickFilter::Auto, false, true);
+    assert_eq!(selected(&app), vec![mesh_id]);
+}
+
+#[test]
+fn shift_click_on_same_solid_still_toggles_faces() {
+    let (mut app, mesh_id, _) = app_with_mesh_and_box();
+    app.click_solid_hit(hit(&mesh_id, 0), PickFilter::Auto, false, false);
+    app.click_solid_hit(hit(&mesh_id, 1), PickFilter::Auto, true, false);
+    assert_eq!(selected(&app), vec![mesh_id.clone()]);
+    assert!(matches!(&app.sub_sel, Some(SubSelection::Faces { faces, .. }) if faces == &[0, 1]));
+}
+
+#[test]
+fn solid_filter_shift_click_adds_objects() {
+    let (mut app, mesh_id, box_id) = app_with_mesh_and_box();
+    app.click_solid_hit(hit(&mesh_id, 0), PickFilter::Solid, false, false);
+    app.click_solid_hit(hit(&box_id, 0), PickFilter::Solid, true, false);
+    assert_eq!(selected(&app), sorted(&[&mesh_id, &box_id]));
+}

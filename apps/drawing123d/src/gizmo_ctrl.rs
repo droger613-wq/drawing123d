@@ -1,0 +1,529 @@
+//! 3D Gizmo 拖拉狀態、幾何吸附整合、即時矩陣預覽與浮動精準數值輸入邏輯。
+use doc::{t_to_mat, SceneNode};
+use geom::{BBox, DisplayMesh, Transform};
+use glam::{DMat4, DQuat, DVec3, Vec3};
+use i18n::I18n;
+use session::Command;
+use std::collections::{HashMap, HashSet};
+use ui_kit::{num_field_unit, LIGHT_CAD};
+use viewport::gizmo::{
+    gizmo_angle_deg, gizmo_line_param, gizmo_plane_point, gizmo_tip_local, wrap_angle_delta_deg,
+    GizmoHandle, GizmoMode, AXIS_DIRS,
+};
+use viewport::snap::{find_geom_snap, snap_value, SnapConfig, SnapHit};
+use viewport::Camera;
+use viewport_egui::DimOverlay;
+
+#[derive(Clone, Debug)]
+pub struct GizmoDragState {
+    pub handle: GizmoHandle,
+    pub pivot: DVec3,
+    pub start_param: f64,
+    pub start_pt: DVec3,
+    pub start_x: f32,
+    pub start_y: f32,
+    pub moved: bool,
+    pub ids: Vec<String>,
+    pub base_transforms: HashMap<String, Transform>,
+    pub delta_vec: [f64; 3],
+    pub angle_deg: f64,
+    pub scale_factor: [f64; 3],
+    pub ref_scale_len: f64,
+    pub snap_hit: Option<SnapHit>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GizmoNumericPrompt {
+    pub handle: GizmoHandle,
+    pub pivot: DVec3,
+    pub ids: Vec<String>,
+    pub buf: String,
+    pub focus_requested: bool,
+    /// 取得焦點時全選（點把手開啟）或游標在結尾（直接打數字開啟）。
+    pub select_all: bool,
+    /// 修改上一步的數值：套用前先復原該步（記錄當時的文件版次）。
+    pub replace_rev: Option<u64>,
+}
+
+#[derive(Default)]
+pub struct GizmoController {
+    pub enabled: bool,
+    pub mode: GizmoMode,
+    pub hover: Option<GizmoHandle>,
+    pub drag: Option<GizmoDragState>,
+    pub prompt: Option<GizmoNumericPrompt>,
+}
+
+impl GizmoController {
+    pub fn new() -> Self {
+        Self {
+            enabled: false,
+            mode: GizmoMode::Combined,
+            hover: None,
+            drag: None,
+            prompt: None,
+        }
+    }
+
+    pub fn active_handle(&self) -> Option<GizmoHandle> {
+        self.drag
+            .as_ref()
+            .map(|d| d.handle)
+            .or_else(|| self.prompt.as_ref().map(|p| p.handle))
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    pub fn cancel(&mut self) {
+        self.drag = None;
+        self.prompt = None;
+    }
+
+    pub fn begin_drag(
+        &mut self,
+        handle: GizmoHandle,
+        camera: &Camera,
+        pivot: DVec3,
+        bbox: Option<BBox>,
+        local_x: f32,
+        local_y: f32,
+        width: f32,
+        height: f32,
+        ids: Vec<String>,
+        base_transforms: HashMap<String, Transform>,
+    ) -> bool {
+        self.prompt = None;
+        let (orig, dir) = camera.ray_from_screen(local_x, local_y, width, height);
+        let p3 = pivot.as_vec3();
+
+        let (start_param, start_pt) = match handle {
+            GizmoHandle::Move(axis) | GizmoHandle::Scale(axis) => {
+                let Some(t) = gizmo_line_param(orig, dir, p3, AXIS_DIRS[axis as usize]) else {
+                    return false;
+                };
+                (t as f64, DVec3::ZERO)
+            }
+            GizmoHandle::ScaleUniform => {
+                let Some(t) = gizmo_line_param(orig, dir, p3, Vec3::Z)
+                    .or_else(|| gizmo_line_param(orig, dir, p3, Vec3::X))
+                else {
+                    return false;
+                };
+                (t as f64, DVec3::ZERO)
+            }
+            GizmoHandle::Plane(axis) => {
+                let Some(pt) = gizmo_plane_point(orig, dir, p3, AXIS_DIRS[axis as usize]) else {
+                    return false;
+                };
+                (0.0, pt.as_dvec3())
+            }
+            GizmoHandle::Rotate(axis) => {
+                let Some(ang) = gizmo_angle_deg(orig, dir, p3, axis, camera.pos) else {
+                    return false;
+                };
+                (ang as f64, DVec3::ZERO)
+            }
+        };
+
+        let ref_scale_len = if let Some(b) = bbox {
+            let sz = [
+                (b.max[0] - b.min[0]).abs().max(2.0),
+                (b.max[1] - b.min[1]).abs().max(2.0),
+                (b.max[2] - b.min[2]).abs().max(2.0),
+            ];
+            match handle {
+                GizmoHandle::Scale(a) => (sz[a as usize] * 0.5).max(10.0),
+                _ => ((sz[0] + sz[1] + sz[2]) / 6.0).max(10.0),
+            }
+        } else {
+            20.0
+        };
+
+        self.drag = Some(GizmoDragState {
+            handle,
+            pivot,
+            start_param,
+            start_pt,
+            start_x: local_x,
+            start_y: local_y,
+            moved: false,
+            ids,
+            base_transforms,
+            delta_vec: [0.0, 0.0, 0.0],
+            angle_deg: 0.0,
+            scale_factor: [1.0, 1.0, 1.0],
+            ref_scale_len,
+            snap_hit: None,
+        });
+        true
+    }
+
+    pub fn update_drag(
+        &mut self,
+        camera: &Camera,
+        local_x: f32,
+        local_y: f32,
+        width: f32,
+        height: f32,
+        alt: bool,
+        snap_cfg: &SnapConfig,
+        snap_candidates: &[(DMat4, &DisplayMesh)],
+    ) {
+        let Some(d) = &mut self.drag else {
+            return;
+        };
+        if !d.moved {
+            if (local_x - d.start_x).hypot(local_y - d.start_y) < 3.0 {
+                return;
+            }
+            d.moved = true;
+        }
+
+        let (orig, dir) = camera.ray_from_screen(local_x, local_y, width, height);
+        let p3 = d.pivot.as_vec3();
+        let step = if !alt && snap_cfg.enabled { snap_cfg.grid_step_mm } else { 0.0 };
+        let astep = if !alt && snap_cfg.enabled { snap_cfg.angle_step_deg } else { 0.0 };
+        d.snap_hit = None;
+
+        match d.handle {
+            GizmoHandle::Move(axis) => {
+                if !alt && snap_cfg.enabled && snap_cfg.geom_snap
+                    && let Some(hit) = find_geom_snap(camera, local_x, local_y, width, height, 12.0, snap_candidates)
+                {
+                    let ax = AXIS_DIRS[axis as usize].as_dvec3();
+                    let val = (hit.point.as_dvec3() - d.pivot).dot(ax);
+                    d.delta_vec = [0.0, 0.0, 0.0];
+                    d.delta_vec[axis as usize] = val;
+                    d.snap_hit = Some(hit);
+                    return;
+                }
+                if let Some(t) = gizmo_line_param(orig, dir, p3, AXIS_DIRS[axis as usize]) {
+                    let val = snap_value(t as f64 - d.start_param, step);
+                    d.delta_vec = [0.0, 0.0, 0.0];
+                    d.delta_vec[axis as usize] = val;
+                }
+            }
+            GizmoHandle::Plane(axis) => {
+                if !alt && snap_cfg.enabled && snap_cfg.geom_snap
+                    && let Some(hit) = find_geom_snap(camera, local_x, local_y, width, height, 12.0, snap_candidates)
+                {
+                    let raw = hit.point.as_dvec3() - d.pivot;
+                    d.delta_vec = [raw.x, raw.y, raw.z];
+                    d.delta_vec[axis as usize] = 0.0;
+                    d.snap_hit = Some(hit);
+                    return;
+                }
+                if let Some(pt) = gizmo_plane_point(orig, dir, p3, AXIS_DIRS[axis as usize]) {
+                    let raw = pt.as_dvec3() - d.start_pt;
+                    d.delta_vec = [snap_value(raw.x, step), snap_value(raw.y, step), snap_value(raw.z, step)];
+                    d.delta_vec[axis as usize] = 0.0;
+                }
+            }
+            GizmoHandle::Rotate(axis) => {
+                if let Some(ang) = gizmo_angle_deg(orig, dir, p3, axis, camera.pos) {
+                    let delta = wrap_angle_delta_deg(ang as f64 - d.start_param);
+                    d.angle_deg = snap_value(delta, astep);
+                }
+            }
+            GizmoHandle::Scale(axis) => {
+                if let Some(t) = gizmo_line_param(orig, dir, p3, AXIS_DIRS[axis as usize]) {
+                    let raw_delta = t as f64 - d.start_param;
+                    let mut factor = (1.0 + raw_delta / d.ref_scale_len).max(0.05);
+                    if !alt && snap_cfg.enabled {
+                        factor = snap_value(factor, 0.05).max(0.05);
+                    }
+                    d.scale_factor = [1.0, 1.0, 1.0];
+                    d.scale_factor[axis as usize] = factor;
+                }
+            }
+            GizmoHandle::ScaleUniform => {
+                let t_opt = gizmo_line_param(orig, dir, p3, Vec3::Z)
+                    .or_else(|| gizmo_line_param(orig, dir, p3, Vec3::X));
+                if let Some(t) = t_opt {
+                    let raw_delta = t as f64 - d.start_param;
+                    let mut factor = (1.0 + raw_delta / d.ref_scale_len).max(0.05);
+                    if !alt && snap_cfg.enabled {
+                        factor = snap_value(factor, 0.05).max(0.05);
+                    }
+                    d.scale_factor = [factor, factor, factor];
+                }
+            }
+        }
+    }
+
+    pub fn end_drag(&mut self) -> Option<Command> {
+        let d = self.drag.take()?;
+        if !d.moved {
+            if d.handle.is_numeric_editable() {
+                let init_val = match d.handle {
+                    GizmoHandle::Move(_) | GizmoHandle::Rotate(_) => "0",
+                    GizmoHandle::Scale(_) | GizmoHandle::ScaleUniform => "1",
+                    GizmoHandle::Plane(_) => "0",
+                };
+                self.prompt = Some(GizmoNumericPrompt {
+                    handle: d.handle,
+                    pivot: d.pivot,
+                    ids: d.ids,
+                    buf: init_val.to_owned(),
+                    focus_requested: true,
+                    select_all: true,
+                    replace_rev: None,
+                });
+            }
+            return None;
+        }
+
+        match d.handle {
+            GizmoHandle::Move(_) | GizmoHandle::Plane(_) => {
+                if d.delta_vec.iter().all(|&v| v.abs() < 1e-9) {
+                    None
+                } else {
+                    Some(Command::Translate {
+                        ids: d.ids,
+                        delta: d.delta_vec,
+                    })
+                }
+            }
+            GizmoHandle::Rotate(axis) => {
+                if d.angle_deg.abs() < 1e-9 {
+                    None
+                } else {
+                    let ax = AXIS_DIRS[axis as usize].as_dvec3().to_array();
+                    Some(Command::Rotate {
+                        ids: d.ids,
+                        axis: ax,
+                        angle_deg: d.angle_deg,
+                        pivot: d.pivot.to_array(),
+                    })
+                }
+            }
+            GizmoHandle::Scale(_) | GizmoHandle::ScaleUniform => {
+                if d.scale_factor.iter().all(|&v| (v - 1.0).abs() < 1e-9) {
+                    None
+                } else {
+                    Some(Command::Scale {
+                        ids: d.ids,
+                        factor: d.scale_factor,
+                        pivot: Some(d.pivot.to_array()),
+                    })
+                }
+            }
+        }
+    }
+
+    /// 計算 Gizmo 拖拉預覽中的最上層節點變換矩陣覆蓋（不修改 Doc）。
+    pub fn preview_top_matrix(&self, top_node: &SceneNode) -> Option<DMat4> {
+        let d = self.drag.as_ref()?;
+        if !d.moved || !d.ids.iter().any(|id| id == top_node.id()) {
+            return None;
+        }
+        let base_t = d.base_transforms.get(top_node.id())?;
+        match d.handle {
+            GizmoHandle::Move(_) | GizmoHandle::Plane(_) => {
+                let mut t = base_t.clone();
+                t.p[0] += d.delta_vec[0];
+                t.p[1] += d.delta_vec[1];
+                t.p[2] += d.delta_vec[2];
+                Some(t_to_mat(&t))
+            }
+            GizmoHandle::Rotate(axis) => {
+                let ax = AXIS_DIRS[axis as usize].as_dvec3();
+                let q = DQuat::from_axis_angle(ax, d.angle_deg.to_radians());
+                let mut t = base_t.clone();
+                let p = d.pivot + q * (DVec3::from_array(t.p) - d.pivot);
+                let nq = (q * DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize()).normalize();
+                t.p = [p.x, p.y, p.z];
+                t.q = [nq.x, nq.y, nq.z, nq.w];
+                Some(t_to_mat(&t))
+            }
+            GizmoHandle::Scale(_) | GizmoHandle::ScaleUniform => {
+                let mut t = base_t.clone();
+                let f = DVec3::from_array(d.scale_factor);
+                t.s = [t.s[0] * f.x, t.s[1] * f.y, t.s[2] * f.z];
+                let q = DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize();
+                let rel = q.inverse() * (DVec3::from_array(t.p) - d.pivot);
+                let scaled = DVec3::new(rel.x * f.x, rel.y * f.y, rel.z * f.z);
+                let new_p = d.pivot + q * scaled;
+                t.p = [new_p.x, new_p.y, new_p.z];
+                Some(t_to_mat(&t))
+            }
+        }
+    }
+
+    pub fn gizmo_center_with_drag(&self, base_center: Vec3) -> Vec3 {
+        if let Some(d) = &self.drag
+            && d.moved
+        {
+            match d.handle {
+                GizmoHandle::Move(_) | GizmoHandle::Plane(_) => {
+                    return d.pivot.as_vec3() + Vec3::new(d.delta_vec[0] as f32, d.delta_vec[1] as f32, d.delta_vec[2] as f32);
+                }
+                _ => return d.pivot.as_vec3(),
+            }
+        }
+        base_center
+    }
+
+    pub fn dim_overlay(&self, gizmo_center: Vec3, gizmo_scale: f32, i18n: &I18n) -> Option<DimOverlay> {
+        let d = self.drag.as_ref()?;
+        if !d.moved {
+            return None;
+        }
+        let tip = gizmo_center + gizmo_tip_local(d.handle) * gizmo_scale;
+        match d.handle {
+            GizmoHandle::Move(a) => {
+                let ax_name = GizmoHandle::axis_label(a);
+                let val = d.delta_vec[a as usize];
+                Some(DimOverlay {
+                    from: d.pivot.as_vec3(),
+                    to: gizmo_center,
+                    anchor: tip,
+                    text: format!("Δ{ax_name}: {val:.2} mm"),
+                })
+            }
+            GizmoHandle::Plane(a) => {
+                let u = ((a + 1) % 3) as usize;
+                let v = ((a + 2) % 3) as usize;
+                Some(DimOverlay {
+                    from: d.pivot.as_vec3(),
+                    to: gizmo_center,
+                    anchor: tip,
+                    text: format!(
+                        "Δ{}: {:.2}, Δ{}: {:.2} mm",
+                        GizmoHandle::axis_label(u as u8),
+                        d.delta_vec[u],
+                        GizmoHandle::axis_label(v as u8),
+                        d.delta_vec[v]
+                    ),
+                })
+            }
+            GizmoHandle::Rotate(a) => Some(DimOverlay {
+                from: d.pivot.as_vec3(),
+                to: d.pivot.as_vec3(),
+                anchor: tip,
+                text: i18n.t_args("panel.gizmo.rotate_overlay", &[("axis", GizmoHandle::axis_label(a)), ("angle", &format!("{:.1}", d.angle_deg))]),
+            }),
+            GizmoHandle::Scale(a) => Some(DimOverlay {
+                from: d.pivot.as_vec3(),
+                to: d.pivot.as_vec3(),
+                anchor: tip,
+                text: i18n.t_args("panel.gizmo.scale_overlay", &[("axis", GizmoHandle::axis_label(a)), ("factor", &format!("{:.2}", d.scale_factor[a as usize]))]),
+            }),
+            GizmoHandle::ScaleUniform => Some(DimOverlay {
+                from: d.pivot.as_vec3(),
+                to: d.pivot.as_vec3(),
+                anchor: tip,
+                text: i18n.t_args("panel.gizmo.uniform_overlay", &[("factor", &format!("{:.2}", d.scale_factor[0]))]),
+            }),
+        }
+    }
+
+    pub fn dragging_top_ids(&self) -> HashSet<String> {
+        let mut s = HashSet::new();
+        if let Some(d) = &self.drag {
+            for id in &d.ids {
+                s.insert(id.clone());
+            }
+        }
+        s
+    }
+
+    /// 繪製點選把手後的浮動精準數值輸入窗，確認後回傳對應 Command。
+    pub fn show_numeric_prompt(
+        &mut self,
+        ctx: &egui::Context,
+        vp_rect: egui::Rect,
+        camera: &Camera,
+        gizmo_center: Vec3,
+        gizmo_scale: f32,
+        i18n: &I18n,
+    ) -> Option<Command> {
+        let p = self.prompt.as_mut()?;
+        let tip = gizmo_center + gizmo_tip_local(p.handle) * gizmo_scale;
+        let screen = camera
+            .world_to_screen(tip, vp_rect.width(), vp_rect.height())
+            .unwrap_or([vp_rect.width() * 0.5, vp_rect.height() * 0.5]);
+        let pos = egui::Pos2::new(
+            (vp_rect.left() + screen[0] + 12.0).clamp(vp_rect.left() + 8.0, vp_rect.right() - 210.0),
+            (vp_rect.top() + screen[1] - 18.0).clamp(vp_rect.top() + 8.0, vp_rect.bottom() - 60.0),
+        );
+
+        let title = match p.handle {
+            GizmoHandle::Move(a) => i18n.t_args("panel.gizmo.move_title", &[("axis", GizmoHandle::axis_label(a))]),
+            GizmoHandle::Rotate(a) => i18n.t_args("panel.gizmo.rotate_title", &[("axis", GizmoHandle::axis_label(a))]),
+            GizmoHandle::Scale(a) => i18n.t_args("panel.gizmo.scale_title", &[("axis", GizmoHandle::axis_label(a))]),
+            GizmoHandle::ScaleUniform => i18n.t("panel.gizmo.uniform_title").to_owned(),
+            GizmoHandle::Plane(_) => i18n.t("panel.gizmo.plane_title").to_owned(),
+        };
+        let unit = p.handle.unit_label();
+
+        let mut cmd = None;
+        let mut close = false;
+
+        egui::Area::new(egui::Id::unique("gizmo_numeric_prompt"))
+            .fixed_pos(pos)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style())
+                    .fill(egui::Color32::WHITE)
+                    .stroke(egui::Stroke::new(1.5, LIGHT_CAD.accent))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (val_opt, resp) = num_field_unit(ui, &title, &mut p.buf, 68.0, unit);
+                            if p.focus_requested {
+                                ui_kit::focus_field(ui.ctx(), &resp, p.buf.chars().count(), p.select_all);
+                                p.focus_requested = false;
+                            }
+                            let enter_or_apply = ui.button(i18n.t("panel.button.apply")).clicked()
+                                || (val_opt.is_some() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                close = true;
+                            } else if enter_or_apply
+                                && let Ok(v) = p.buf.trim().parse::<f64>()
+                                && v.is_finite()
+                            {
+                                cmd = match p.handle {
+                                    GizmoHandle::Move(a) if v.abs() > 1e-9 => {
+                                        let mut delta = [0.0; 3];
+                                        delta[a as usize] = v;
+                                        Some(Command::Translate { ids: p.ids.clone(), delta })
+                                    }
+                                    GizmoHandle::Rotate(a) if v.abs() > 1e-9 => Some(Command::Rotate {
+                                        ids: p.ids.clone(),
+                                        axis: AXIS_DIRS[a as usize].as_dvec3().to_array(),
+                                        angle_deg: v,
+                                        pivot: p.pivot.to_array(),
+                                    }),
+                                    GizmoHandle::Scale(a) if v > 0.0 && (v - 1.0).abs() > 1e-9 => {
+                                        let mut factor = [1.0; 3];
+                                        factor[a as usize] = v;
+                                        Some(Command::Scale {
+                                            ids: p.ids.clone(),
+                                            factor,
+                                            pivot: Some(p.pivot.to_array()),
+                                        })
+                                    }
+                                    GizmoHandle::ScaleUniform if v > 0.0 && (v - 1.0).abs() > 1e-9 => Some(Command::Scale {
+                                        ids: p.ids.clone(),
+                                        factor: [v, v, v],
+                                        pivot: Some(p.pivot.to_array()),
+                                    }),
+                                    _ => None,
+                                };
+                                close = true;
+                            }
+                            if ui.button("✕").clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+            });
+
+        if close {
+            self.prompt = None;
+        }
+        cmd
+    }
+}

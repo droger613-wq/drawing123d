@@ -1,0 +1,11 @@
+[package]
+name = "meshfit"
+version = "0.17.0"
+edition = "2024"
+
+# L1 純 Rust 網格演算法（曲面分區、擬合、減面、PN 曲面）。要能編成 WASM：
+# 不用 Instant、不開執行緒、不讀寫檔；nalgebra 只在本套件內部使用，公開介面只用 f64 與 geom 型別。
+[dependencies]
+geom = { workspace = true }
+nalgebra = { workspace = true }
+fastrand = { workspace = true }

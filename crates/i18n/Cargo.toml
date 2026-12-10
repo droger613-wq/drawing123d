@@ -1,0 +1,9 @@
+[package]
+name = "i18n"
+version = "0.17.0"
+edition = "2024"
+
+# 純 Rust 語系庫：key → 文字（TOML），支援外部覆蓋與新增語系，不依賴 egui。
+[dependencies]
+serde = { workspace = true }
+toml = { workspace = true }

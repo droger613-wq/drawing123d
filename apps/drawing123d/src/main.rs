@@ -1,0 +1,2609 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
+
+mod arrange_ctrl;
+mod chrome;
+mod core_msg;
+mod feature_ctrl;
+mod gizmo_ctrl;
+mod import2d_ctrl;
+mod input;
+mod inspector;
+mod measure_ctrl;
+mod mesh_ctrl;
+mod mesh_msg;
+mod nurbs_ctrl;
+mod nurbs_msg;
+mod panels;
+mod pattern_ctrl;
+mod platform;
+mod project_files;
+mod resize_ctrl;
+mod sketch_ctrl;
+
+use doc::{mat_to_t, t_to_mat, Doc, SceneNode};
+use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
+use eframe::egui;
+use feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
+use geom::sketch::{sample_entity, sorted_unique_u32, tangent_edge_chain, tangent_face_chain};
+use geom::import2d::in_face;
+use geom::stl::{parse_stl_any, weld_mesh};
+use geom::{
+    encode_mesh_b64, geom_key, hash_bytes, hash_text, sketch_entities_sig, BBox, BoolOp,
+    DisplayMesh, Geom, MaterialSpec, SketchEntity, SketchRegion, Transform, WeldedMesh,
+};
+use gizmo_ctrl::GizmoController;
+use glam::{DMat4, DVec3, Vec3};
+use i18n::I18n;
+use inspector::InspectorState;
+use project_files::UnsavedPrompt;
+use session::{Command, Session};
+use sketch_ctrl::{SketchClickAction, SketchSession, SketchTool, SketchUiAction};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use ui_kit::material_ui::{material_window_ui, MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts};
+use ui_kit::configure_style_and_fonts;
+use viewport::gizmo::gizmo_scale;
+use viewport::snap::SnapConfig;
+use viewport::subpick::{
+    edge_world_ends, edge_world_segments, face_triangle_positions, frame_from_face,
+    pick_edge, pick_scene_solid, pick_sketch, pick_vertex, selection_anchor, SketchPickKind,
+    SketchPickTarget, SolidPickTarget,
+};
+use viewport::{Camera, DisplayMode, GRID_SIZE};
+use viewport_egui::{
+    init_gpu_viewport, show_viewport, DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay,
+    ThickLineSegment, ViewportEvent, ViewportParams,
+};
+use viewport_gpu::{GizmoDrawState, RenderInstance};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PickFilter {
+    Auto,
+    Face,
+    Edge,
+    Vertex,
+    Solid,
+}
+
+impl PickFilter {
+    /// 拾取過濾的選單文字（已翻譯）。
+    fn label(self, i18n: &I18n) -> &str {
+        i18n.t(match self {
+            Self::Auto => "menu.display.pick_auto",
+            Self::Face => "menu.display.pick_face",
+            Self::Edge => "menu.display.pick_edge",
+            Self::Vertex => "menu.display.pick_vertex",
+            Self::Solid => "menu.display.pick_solid",
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+enum SubSelection {
+    Faces {
+        solid_id: String,
+        faces: Vec<u32>,
+        last_planar: bool,
+        last_point: Vec3,
+        last_normal: Vec3,
+    },
+    Edges {
+        solid_id: String,
+        top_id: String,
+        edges: Vec<u32>,
+        points: Vec<geom::Vec3>,
+    },
+    Vertex {
+        point: Vec3,
+    },
+    SketchRegion {
+        sketch_id: String,
+        point: [f64; 2],
+    },
+}
+
+#[derive(Clone, Debug)]
+enum HoverSub {
+    Face { solid_id: String, face: u32 },
+    Edge { solid_id: String, edge: u32 },
+    Vertex { point: Vec3 },
+    SketchRegion { sketch_id: String, point: [f64; 2] },
+    Sketch { sketch_id: String },
+}
+
+struct App {
+    session: Session,
+    worker: KernelWorker,
+    meshes: HashMap<String, DisplayMesh>,
+    requested_meshes: HashSet<String>,
+    uploaded_gpu: HashSet<String>,
+    camera: Camera,
+    display_mode: DisplayMode,
+    show_grid: bool,
+    status: String,
+    status_err: bool,
+    current_file: Option<PathBuf>,
+    unsaved_prompt: Option<UnsavedPrompt>,
+    close_confirmed: bool,
+    next_req_id: u64,
+    pending_bools: HashMap<u64, (Transform, String)>,
+    pending_fit: bool,
+    svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
+    fit_sketch_box: Option<geom::BBox>,
+    show_tree: bool,
+    last_vp_aspect: f32,
+    doc_rev: u64,
+    gizmo: GizmoController,
+    hovered_top_id: Option<String>,
+    snap_cfg: SnapConfig,
+    snap_grid_buf: String,
+    snap_angle_buf: String,
+    inspector: InspectorState,
+    mat_picker: MaterialPickerState,
+    mat_live_preview: Option<(Vec<String>, MaterialSpec, String)>,
+    mat_names: MaterialNames,
+    mat_names_lang: String,
+    pick_filter: PickFilter,
+    sub_sel: Option<SubSelection>,
+    hover_sub: Option<HoverSub>,
+    sketch_regions: HashMap<String, Vec<SketchRegion>>,
+    requested_regions: HashSet<String>,
+    sketch_session: Option<SketchSession>,
+    feature_session: Option<FeatureSession>,
+    feature_preview: Option<(String, DisplayMesh, DMat4)>,
+    pending_verify: Option<(u64, Command)>,
+    chrome: chrome::ChromeState,
+    panels: panels::PanelState,
+    pending_print: Option<PathBuf>,
+    input: input::InputState,
+    arrange: Option<arrange_ctrl::Arrange>,
+    annotation_prefs: measure_ctrl::AnnotationPrefs,
+    /// 介面語系。預設 zh-TW；啟動時 `main` 再套用使用者上次的選擇。
+    i18n: I18n,
+}
+
+impl App {
+    fn new() -> Self {
+        let snap_cfg = SnapConfig::default();
+        let i18n = I18n::new(DEFAULT_LANG);
+        Self {
+            session: Session::default(),
+            worker: KernelWorker::spawn(),
+            meshes: HashMap::new(),
+            requested_meshes: HashSet::new(),
+            uploaded_gpu: HashSet::new(),
+            camera: Camera::default(),
+            display_mode: DisplayMode::ShadedEdges,
+            show_grid: true,
+            status: i18n.t("msg.status.ready_engine").to_owned(),
+            status_err: false,
+            current_file: None,
+            unsaved_prompt: None,
+            close_confirmed: false,
+            next_req_id: 1,
+            pending_bools: HashMap::new(),
+            pending_fit: false,
+            svg_dialog: None,
+            fit_sketch_box: None,
+            show_tree: false,
+            last_vp_aspect: 16.0 / 9.0,
+            doc_rev: 0,
+            gizmo: GizmoController::new(),
+            hovered_top_id: None,
+            snap_grid_buf: format!("{}", snap_cfg.grid_step_mm),
+            snap_angle_buf: format!("{}", snap_cfg.angle_step_deg),
+            snap_cfg,
+            inspector: InspectorState::default(),
+            mat_picker: MaterialPickerState::default(),
+            mat_live_preview: None,
+            mat_names: MaterialNames::default(),
+            mat_names_lang: String::new(),
+            pick_filter: PickFilter::Auto,
+            sub_sel: None,
+            hover_sub: None,
+            sketch_regions: HashMap::new(),
+            requested_regions: HashSet::new(),
+            sketch_session: None,
+            feature_session: None,
+            feature_preview: None,
+            pending_verify: None,
+            chrome: Default::default(),
+            panels: Default::default(),
+            pending_print: None,
+            input: Default::default(),
+            arrange: None,
+            annotation_prefs: Default::default(),
+            i18n,
+        }
+    }
+
+    fn set_ok(&mut self, msg: impl Into<String>) {
+        let msg: String = msg.into();
+        self.status = core_msg::localize_all(&self.i18n, &msg);
+        self.status_err = false;
+        self.panels.toast(&self.status, false);
+    }
+
+    fn set_err(&mut self, msg: impl Into<String>) {
+        let msg: String = msg.into();
+        self.status = core_msg::localize_all(&self.i18n, &msg);
+        self.status_err = true;
+        self.panels.toast(&self.status, true);
+    }
+
+    /// 取字：找不到 key 時回傳 key 本身。
+    fn tr<'a>(&'a self, key: &'a str) -> &'a str {
+        self.i18n.t(key)
+    }
+
+    /// 取字並替換 `{name}` 佔位符。
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.i18n.t_args(key, args)
+    }
+
+    /// 切換語系並記住選擇。只有實際切換成功才寫設定檔，不進專案檔。
+    fn set_language(&mut self, lang: &str) {
+        self.i18n.set_lang(lang);
+        if self.i18n.current_lang() == lang {
+            save_lang(lang);
+        }
+    }
+
+    fn exec(&mut self, cmd: Command) {
+        match self.session.execute(cmd) {
+            Ok(msg) => {
+                self.doc_rev = self.doc_rev.wrapping_add(1);
+                self.gizmo.prompt = None;
+                self.set_ok(msg);
+            }
+            Err(err) => {
+                self.inspector.force_resync();
+                self.set_err(err);
+            }
+        }
+    }
+
+    fn ensure_sketch_regions(&mut self) {
+        let missing: Vec<(String, Vec<SketchEntity>)> = self
+            .session
+            .doc
+            .sketches(false)
+            .into_iter()
+            .filter(|sk| !sk.node.entities.is_empty())
+            .filter_map(|sk| {
+                let sig = sketch_entities_sig(&sk.node.entities);
+                if !self.sketch_regions.contains_key(&sig) && self.requested_regions.insert(sig.clone()) {
+                    Some((sig, sk.node.entities.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (sig, entities) in missing {
+            self.worker.submit(WorkerTask::SketchRegions { sig, entities });
+        }
+    }
+
+    fn sync_feature_preview(&mut self) {
+        let Some(fs) = self.feature_session.as_mut() else {
+            self.feature_preview = None;
+            return;
+        };
+        let sig = fs.preview_signature();
+        if fs.preview_sig == sig {
+            return;
+        }
+        fs.preview_sig = sig;
+        fs.err_msg = None;
+        match fs.preview_request_geom(&self.session, &self.i18n) {
+            Ok(geom) => {
+                let req_id = self.next_req_id;
+                self.next_req_id += 1;
+                fs.preview_req_id = Some(req_id);
+                self.worker.submit(WorkerTask::FeaturePreview { request_id: req_id, geom });
+            }
+            Err(e) => {
+                fs.err_msg = Some(e);
+                self.feature_preview = None;
+            }
+        }
+    }
+
+    fn ensure_meshes(&mut self) {
+        let missing: Vec<(String, Geom)> = self
+            .session
+            .doc
+            .flatten(false)
+            .into_iter()
+            .filter_map(|flat| {
+                let k = geom_key(&flat.node.geom);
+                if !self.meshes.contains_key(&k) && self.requested_meshes.insert(k.clone()) {
+                    Some((k, flat.node.geom.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (key, geom) in missing {
+            self.worker.submit(WorkerTask::Mesh { key, geom });
+        }
+    }
+
+    fn poll_worker(&mut self, ctx: &egui::Context) {
+        while let Some(done) = self.worker.try_recv() {
+            match done {
+                WorkerDone::Mesh { key, result } => {
+                    self.requested_meshes.remove(&key);
+                    match result {
+                        Ok(out) => {
+                            self.meshes.insert(key, out.mesh);
+                        }
+                        Err(e) => self.set_err(self.tr_args("err.mesh.failed", &[("e", &e.to_string())])),
+                    }
+                }
+                WorkerDone::OcctBoolean { request_id: _, op, ids, geom, t, color, result } => {
+                    match result {
+                        Ok(out) => {
+                            let k = geom_key(&geom);
+                            self.meshes.insert(k, out.mesh);
+                            self.exec(Command::CommitBooleanMesh { op, ids, t, geom, color });
+                        }
+                        Err(e) => self.set_err(self.tr_args("err.op.failed", &[("op", self.tr(bool_op_label(op))), ("e", &e.to_string())])),
+                    }
+                }
+                WorkerDone::MeshBoolean { request_id, op, ids, result } => {
+                    let meta = self.pending_bools.remove(&request_id);
+                    match result {
+                        Ok(res) => {
+                            let (t, color) = meta.unwrap_or((Transform::default(), "#5897d6".into()));
+                            let data = encode_mesh_b64(&WeldedMesh {
+                                positions: res.positions,
+                                indices: res.indices,
+                            });
+                            let hash = hash_text(&data);
+                            let geom = Geom::Mesh {
+                                data,
+                                hash,
+                                name: Some(op.display_name().into()),
+                            };
+                            self.exec(Command::CommitBooleanMesh { op, ids, t, geom, color });
+                        }
+                        Err(e) => self.set_err(self.tr_args("err.mesh.op_failed", &[("op", self.tr(bool_op_label(op))), ("e", &e.to_string())])),
+                    }
+                }
+                WorkerDone::ImportStep { name, text, hash, result } => match result {
+                    Ok(asm) => {
+                        if asm.instances.len() > 1 {
+                            self.exec(Command::ImportStepAssembly { data: text, hash, name, asm });
+                        } else {
+                            let color = asm.instances.first().and_then(|i| i.color.clone());
+                            self.exec(Command::ImportStepSingle { data: text, hash, name, color });
+                        }
+                        self.pending_fit = true;
+                    }
+                    Err(e) => self.set_err(e),
+                },
+                WorkerDone::Import123dx { file, result } => match result {
+                    Ok(imp) => {
+                        for (k, dm) in imp.meshes {
+                            self.meshes.insert(k, dm);
+                        }
+                        match self.session.execute(Command::Import123dx { file, parts: imp.parts }) {
+                            Ok(msg) => {
+                                // 先翻譯再接後面的提示：接完才翻的話整句對不到表
+                                let mut msg = core_msg::localize_all(&self.i18n, &msg);
+                                self.doc_rev = self.doc_rev.wrapping_add(1);
+                                self.gizmo.prompt = None;
+                                self.pending_fit = true;
+                                if imp.bad_faces > 0 {
+                                    msg.push_str(&self.tr_args("msg.mesh.holes_warning", &[("count", &imp.bad_faces.to_string())]));
+                                }
+                                if !imp.skipped.is_empty() {
+                                    let sep = self.tr("msg.list_sep");
+                                    let skipped: Vec<String> = imp.skipped.iter().map(|s| core_msg::localize_all(&self.i18n, s)).collect();
+                                    msg.push_str(&self.tr_args("msg.import.skipped", &[("items", &skipped.join(sep))]));
+                                }
+                                if imp.bad_faces > 0 || !imp.skipped.is_empty() {
+                                    self.set_err(msg);
+                                } else {
+                                    self.set_ok(msg);
+                                }
+                            }
+                            Err(e) => {
+                                self.inspector.force_resync();
+                                self.set_err(self.tr_args("err.import.failed", &[("e", &e.to_string())]));
+                            }
+                        }
+                    }
+                    Err(e) => self.set_err(self.tr_args("err.import.failed", &[("e", &e.to_string())])),
+                },
+                WorkerDone::ExportFinished { message } => match message {
+                    Ok(m) => match self.pending_print.take_if(|p| p.is_file()) {
+                        Some(path) => match open_with_default_app(&path) {
+                            Ok(()) => self.set_ok(self.tr("msg.print.opened").to_owned()),
+                            Err(e) => self.set_err(self.tr_args("err.print.open_failed", &[("path", &path.display().to_string()), ("e", &e.to_string())])),
+                        },
+                        None => self.set_ok(m),
+                    },
+                    Err(e) => {
+                        self.pending_print = None;
+                        self.set_err(e);
+                    }
+                },
+                WorkerDone::SketchRegions { sig, result } => {
+                    self.requested_regions.remove(&sig);
+                    match result {
+                        Ok(regs) => {
+                            self.sketch_regions.insert(sig, regs);
+                        }
+                        Err(e) => {
+                            self.sketch_regions.insert(sig, Vec::new());
+                            self.set_err(self.tr_args("err.sketch.region_failed", &[("e", &e.to_string())]));
+                        }
+                    }
+                }
+                WorkerDone::FeaturePreview { request_id, geom: _, result } => {
+                    if let Some(fs) = &mut self.feature_session
+                        && fs.preview_req_id == Some(request_id)
+                    {
+                        fs.preview_req_id = None;
+                        let world = fs.preview_world_matrix(&self.session.doc);
+                        match result {
+                            Ok(out) => {
+                                let pkey = format!("__preview_{request_id}");
+                                self.meshes.insert(pkey.clone(), out.mesh.clone());
+                                self.feature_preview = Some((pkey, out.mesh, world));
+                                fs.err_msg = None;
+                            }
+                            Err(e) => {
+                                fs.err_msg = Some(e);
+                                self.feature_preview = None;
+                            }
+                        }
+                    }
+                }
+                WorkerDone::VerifiedGeoms { request_id, result } => {
+                    if let Some((pid, cmd)) = self.pending_verify.take() {
+                        if pid == request_id {
+                            if let Some(fs) = &mut self.feature_session {
+                                fs.verify_req_id = None;
+                            }
+                            match result {
+                                Ok(pairs) => {
+                                    for (k, dm) in pairs {
+                                        self.meshes.insert(k, dm);
+                                    }
+                                    self.feature_session = None;
+                                    self.feature_preview = None;
+                                    self.sub_sel = None;
+                                    self.exec(cmd);
+                                    // 編輯控制點若套用失敗，畫面要回到文件裡的曲面
+                                    if self.status_err {
+                                        self.nurbs_edit_reload();
+                                    }
+                                }
+                                Err(e) => {
+                                    if let Some(fs) = &mut self.feature_session {
+                                        fs.err_msg = Some(e.clone());
+                                    }
+                                    self.set_err(self.tr_args("err.feature.verify_failed", &[("e", &e.to_string())]));
+                                    // 驗證失敗時，編輯中的曲面要回到文件裡的版本
+                                    self.nurbs_edit_reload();
+                                }
+                            }
+                        } else {
+                            self.pending_verify = Some((pid, cmd));
+                        }
+                    }
+                }
+                WorkerDone::ProjectFace { sketch_id, result } => match result {
+                    Ok(proj_ents) => {
+                        if proj_ents.is_empty() {
+                            self.set_err(self.tr("err.project.no_edges").to_owned());
+                        } else if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&sketch_id) {
+                            let mut next = sk.entities.clone();
+                            let existing: HashSet<String> = next
+                                .iter()
+                                .map(|e| geom::sketch::entity_id(e).to_owned())
+                                .collect();
+                            let mut seq = next.len() as u64 + 100;
+                            let mut added = 0usize;
+                            for mut pe in proj_ents {
+                                while existing.contains(geom::sketch::entity_id(&pe)) {
+                                    seq += 1;
+                                    let nid = format!("proj_{seq}");
+                                    match &mut pe {
+                                        SketchEntity::Line { id, .. }
+                                        | SketchEntity::Circle { id, .. }
+                                        | SketchEntity::Arc { id, .. }
+                                        | SketchEntity::Ellipse { id, .. }
+                                        | SketchEntity::Spline { id, .. } => *id = nid,
+                                    }
+                                }
+                                next.push(pe);
+                                added += 1;
+                            }
+                            self.exec(Command::SetSketchEntities { id: sketch_id, entities: next });
+                            self.set_ok(self.tr_args("msg.project.done", &[("count", &added.to_string())]));
+                        }
+                    }
+                    Err(e) => self.set_err(self.tr_args("err.project.failed", &[("e", &e.to_string())])),
+                },
+            }
+        }
+
+        if self.pending_fit {
+            let solids = self.session.doc.flatten(false);
+            let all_ready = !solids.is_empty()
+                && solids.iter().all(|s| self.meshes.contains_key(&geom_key(&s.node.geom)));
+            if all_ready {
+                self.pending_fit = false;
+                self.fit_all(ctx.input(|i| i.time));
+            }
+        }
+
+        if self.worker.is_busy() {
+            ctx.request_repaint();
+        }
+    }
+
+    fn bbox_for_ids(&self, only_ids: Option<&[String]>) -> Option<BBox> {
+        let mut has_any = false;
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for flat in self.session.doc.flatten(false) {
+            if let Some(filter) = only_ids
+                && !filter.iter().any(|id| id == flat.top_id || id == &flat.node.id)
+            {
+                continue;
+            }
+            let k = geom_key(&flat.node.geom);
+            if let Some(dm) = self.meshes.get(&k) {
+                has_any = true;
+                let cols = flat.world.to_cols_array_2d();
+                let mut axis_aligned = true;
+                for c in 0..3 {
+                    let mut nz = 0;
+                    for r in 0..3 {
+                        if cols[c][r].abs() > 1e-7 {
+                            nz += 1;
+                        }
+                    }
+                    if nz != 1 {
+                        axis_aligned = false;
+                        break;
+                    }
+                }
+                if axis_aligned {
+                    let pts = [
+                        glam::DVec3::new(dm.bbox.min[0], dm.bbox.min[1], dm.bbox.min[2]),
+                        glam::DVec3::new(dm.bbox.max[0], dm.bbox.min[1], dm.bbox.min[2]),
+                        glam::DVec3::new(dm.bbox.min[0], dm.bbox.max[1], dm.bbox.min[2]),
+                        glam::DVec3::new(dm.bbox.max[0], dm.bbox.max[1], dm.bbox.min[2]),
+                        glam::DVec3::new(dm.bbox.min[0], dm.bbox.min[1], dm.bbox.max[2]),
+                        glam::DVec3::new(dm.bbox.max[0], dm.bbox.min[1], dm.bbox.max[2]),
+                        glam::DVec3::new(dm.bbox.min[0], dm.bbox.max[1], dm.bbox.max[2]),
+                        glam::DVec3::new(dm.bbox.max[0], dm.bbox.max[1], dm.bbox.max[2]),
+                    ];
+                    for p in pts {
+                        let wp = flat.world.transform_point3(p);
+                        min[0] = min[0].min(wp.x);
+                        min[1] = min[1].min(wp.y);
+                        min[2] = min[2].min(wp.z);
+                        max[0] = max[0].max(wp.x);
+                        max[1] = max[1].max(wp.y);
+                        max[2] = max[2].max(wp.z);
+                    }
+                } else {
+                    for p in dm.positions.chunks_exact(3) {
+                        let wp = flat.world.transform_point3(DVec3::new(p[0] as f64, p[1] as f64, p[2] as f64));
+                        min[0] = min[0].min(wp.x);
+                        min[1] = min[1].min(wp.y);
+                        min[2] = min[2].min(wp.z);
+                        max[0] = max[0].max(wp.x);
+                        max[1] = max[1].max(wp.y);
+                        max[2] = max[2].max(wp.z);
+                    }
+                }
+            }
+        }
+        has_any.then_some(BBox { min, max })
+    }
+
+    fn selection_volume(&self, ids: &[String]) -> Option<f64> {
+        if ids.is_empty() {
+            return None;
+        }
+        let mut vol = 0.0;
+        let mut any = false;
+        for flat in self.session.doc.flatten(false) {
+            if !ids.iter().any(|id| id == flat.top_id || id == &flat.node.id) {
+                continue;
+            }
+            if let Some(dm) = self.meshes.get(&geom_key(&flat.node.geom)) {
+                let det = flat.world.determinant().abs();
+                vol += dm.volume * det;
+                any = true;
+            }
+        }
+        any.then_some(vol)
+    }
+
+    fn gizmo_base_center(&self) -> glam::Vec3 {
+        if let Some(b) = self.bbox_for_ids(Some(&self.session.selection)) {
+            glam::Vec3::new(
+                ((b.min[0] + b.max[0]) * 0.5) as f32,
+                ((b.min[1] + b.max[1]) * 0.5) as f32,
+                ((b.min[2] + b.max[2]) * 0.5) as f32,
+            )
+        } else if let Some(id) = self.session.selection.first()
+            && let Some(n) = self.session.doc.get(id)
+        {
+            let p = n.transform().p;
+            glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)
+        } else {
+            glam::Vec3::ZERO
+        }
+    }
+
+    fn fit_all(&mut self, now_sec: f64) {
+        let target_box = if !self.session.selection.is_empty() {
+            self.bbox_for_ids(Some(&self.session.selection))
+        } else {
+            None
+        }
+        .or_else(|| self.bbox_for_ids(None));
+
+        if let Some(bbox) = target_box {
+            self.camera.animate_fit_bbox(&bbox, self.last_vp_aspect, now_sec);
+        } else {
+            self.camera.animate_home(now_sec);
+        }
+    }
+
+    fn start_boolean(&mut self, op: BoolOp) {
+        let ids = self.session.selection.clone();
+        match self.session.doc.make_boolean(op, &ids) {
+            Ok((geom, t, color, _mat)) => {
+                let req_id = self.next_req_id;
+                self.next_req_id += 1;
+                if geom.has_mesh() {
+                    if let Geom::Bool { groups, .. } = geom {
+                        let wire_groups: Vec<Vec<([f64; 16], Geom)>> = groups
+                            .into_iter()
+                            .map(|g| g.into_iter().map(|o| (o.m, o.geom)).collect())
+                            .collect();
+                        self.pending_bools.insert(req_id, (t, color));
+                        self.worker.submit(WorkerTask::MeshBoolean {
+                            request_id: req_id,
+                            op,
+                            groups: wire_groups,
+                            ids,
+                        });
+                        self.set_ok(self.tr_args("msg.mesh.running", &[("op", self.tr(bool_op_label(op)))]));
+                    }
+                } else {
+                    self.worker.submit(WorkerTask::OcctBoolean {
+                        request_id: req_id,
+                        op,
+                        ids,
+                        geom,
+                        t,
+                        color,
+                    });
+                    self.set_ok(self.tr_args("msg.op.running", &[("op", self.tr(bool_op_label(op)))]));
+                }
+            }
+            Err(e) => self.set_err(e),
+        }
+    }
+
+    fn open_d123(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr("dialog.filter.project").to_owned(), &["d123", "json"])
+            .pick_file()
+        else {
+            return;
+        };
+        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| Doc::parse_project_json(&s)) {
+            Ok(data) => {
+                let fixed = self.session.doc.load_data(data);
+                self.session.history.clear();
+                self.session.selection.clear();
+                // 有換號就視為未存檔，讓使用者能把修正寫回去
+                self.session.dirty = fixed > 0;
+                self.current_file = Some(path.clone());
+                self.pending_fit = true;
+                self.doc_rev = self.doc_rev.wrapping_add(1);
+                self.gizmo.cancel();
+                let note = if fixed > 0 { self.tr_args("msg.file.fixed_ids", &[("count", &fixed.to_string())]) } else { String::new() };
+                self.set_ok(self.tr_args("msg.file.opened", &[("path", &path.display().to_string()), ("note", &note)]));
+            }
+            Err(e) => self.set_err(self.tr_args("err.file.open_failed", &[("e", &e.to_string())])),
+        }
+    }
+
+    fn save_d123(&mut self, save_as: bool) -> Result<bool, String> {
+        let path = if let Some(path) = self.current_file.as_ref().filter(|_| !save_as) {
+            path.clone()
+        } else {
+            let file_name = self.current_file.as_deref().and_then(|p| p.file_name())
+                .and_then(|name| name.to_str()).unwrap_or("untitled.d123");
+            let Some(p) = rfd::FileDialog::new()
+                .add_filter(self.tr("dialog.filter.project").to_owned(), &["d123"])
+                .set_file_name(file_name)
+                .save_file()
+            else {
+                return Ok(false);
+            };
+            p
+        };
+        self.session.doc.to_project_json()
+            .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()))
+            .map_err(|e| self.tr_args("err.file.save_failed", &[("e", &e.to_string())]))?;
+        self.session.dirty = false;
+        self.set_ok(self.tr_args("msg.file.saved", &[("path", &path.display().to_string())]));
+        self.current_file = Some(path);
+        Ok(true)
+    }
+
+    fn import_stl(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"]).pick_file() else {
+            return;
+        };
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.set_err(self.tr_args("err.import.stl_failed", &[("e", &e.to_string())]));
+                return;
+            }
+        };
+        let tris = match parse_stl_any(&bytes) {
+            Ok(t) => t,
+            Err(e) => {
+                self.set_err(e);
+                return;
+            }
+        };
+        let welded = weld_mesh(&tris, 1e-4);
+        let data = encode_mesh_b64(&welded);
+        let hash = hash_bytes(&bytes);
+        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or(self.tr("panel.node.mesh")).to_owned();
+        self.exec(Command::AddMesh { data, hash, name });
+        self.pending_fit = true;
+    }
+
+    fn import_step(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"]).pick_file() else {
+            return;
+        };
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.set_err(self.tr_args("err.import.step_failed", &[("e", &e.to_string())]));
+                return;
+            }
+        };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let hash = hash_text(&text);
+        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or(self.tr("panel.node.step_part")).to_owned();
+        self.worker.submit(WorkerTask::ImportStep { name, text, hash });
+        self.set_ok(self.tr("msg.import.step_parsing").to_owned());
+    }
+
+    fn import_123dx(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr("dialog.filter.dx123").to_owned(), &["123dx"])
+            .pick_file()
+        else {
+            return;
+        };
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.set_err(self.tr_args("err.import.read_failed", &[("e", &e.to_string())]));
+                return;
+            }
+        };
+        let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("123D.123dx").to_owned();
+        let base = path.file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
+        self.worker.submit(WorkerTask::Import123dx { file, base, bytes });
+        self.set_ok(self.tr("msg.import.dx123_running").to_owned());
+    }
+
+    fn export_items(&self) -> Vec<([f64; 16], Geom)> {
+        let all = self.session.doc.flatten(false);
+        if self.session.selection.is_empty() {
+            all.into_iter().map(|s| (s.world.to_cols_array(), s.node.geom.clone())).collect()
+        } else {
+            all.into_iter()
+                .filter(|s| self.session.selection.iter().any(|sel| sel == s.top_id || sel == &s.node.id))
+                .map(|s| (s.world.to_cols_array(), s.node.geom.clone()))
+                .collect()
+        }
+    }
+
+    /// 將目前視圖（選取物件，未選取時為整個專案的實體與草圖）匯出為 2D SVG／DXF。
+    fn export_2d_view(&mut self, dxf: bool) {
+        let kind = if dxf { "DXF" } else { "SVG" };
+        let sel = &self.session.selection;
+        let picked = |top: &str, id: &str| sel.is_empty() || sel.iter().any(|s| s == top || s == id);
+        let solids = self.export_items();
+        let sketches: Vec<geom::view2d::ViewSketch> = self
+            .session
+            .doc
+            .sketches(false)
+            .into_iter()
+            .filter(|s| picked(s.top_id, &s.node.id))
+            .filter_map(|s| {
+                let polylines: Vec<Vec<geom::Vec2>> = match &s.node.face_contours {
+                    Some(cs) => cs.iter().filter(|c| c.len() >= 2).map(|c| c.iter().copied().chain(std::iter::once(c[0])).collect()).collect(),
+                    None => s.node.entities.iter().map(|e| sample_entity(e, 64)).filter(|p| p.len() >= 2).collect(),
+                };
+                (!polylines.is_empty()).then(|| geom::view2d::ViewSketch { polylines, world: s.world.to_cols_array() })
+            })
+            .collect();
+        if solids.is_empty() && sketches.is_empty() {
+            self.set_err(self.tr("err.export.no_2d").to_owned());
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr_args("dialog.filter.vector_2d", &[("kind", &kind.to_string())]), &[if dxf { "dxf" } else { "svg" }])
+            .set_file_name(if dxf { "view.dxf" } else { "view.svg" })
+            .save_file()
+        else {
+            return;
+        };
+        // 與 view_matrix 相同的相機座標：前向、右、上
+        let (pos, target) = (self.camera.pos, self.camera.target);
+        let f = (target - pos).normalize_or(Vec3::Y);
+        let r = if f.z.abs() > 0.9999 { Vec3::X } else { f.cross(Vec3::Z).normalize_or(Vec3::X) };
+        let u = r.cross(f);
+        let v = |p: Vec3| [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
+        let cam = (v(pos), v(target), v(u));
+        self.worker.submit(WorkerTask::Export2dView { path, dxf, solids, sketches, cam });
+        self.set_ok(self.tr_args("msg.export.view_2d_running", &[("kind", &kind.to_string())]));
+    }
+
+    fn export_step(&mut self) {
+        let items = self.export_items();
+        if items.is_empty() {
+            self.set_err(self.tr("err.export.no_solid").to_owned());
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
+            .set_file_name("model.step")
+            .save_file()
+        else {
+            return;
+        };
+        self.worker.submit(WorkerTask::ExportStep { path, items });
+        self.set_ok(self.tr("msg.export.step_running").to_owned());
+    }
+
+    fn export_stl(&mut self) {
+        let items = self.export_items();
+        if items.is_empty() {
+            self.set_err(self.tr("err.export.no_solid").to_owned());
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"])
+            .set_file_name("model.stl")
+            .save_file()
+        else {
+            return;
+        };
+        self.worker.submit(WorkerTask::ExportStl { path, items, linear: 0.1 });
+        self.set_ok(self.tr("msg.export.stl_running").to_owned());
+    }
+
+    fn enter_sketch_by_id(&mut self, sketch_id: &str, now_sec: f64) {
+        let Some(world) = self.session.doc.world_of(sketch_id) else {
+            return;
+        };
+        self.feature_session = None;
+        self.feature_preview = None;
+        self.gizmo.cancel();
+        self.sub_sel = None;
+        self.session.selection = vec![sketch_id.to_owned()];
+        self.sketch_session = Some(SketchSession::enter(sketch_id.to_owned(), self.snap_cfg.grid_step_mm));
+        let origin = world.transform_point3(DVec3::ZERO).as_vec3();
+        let normal = world.transform_vector3(DVec3::Z).as_vec3().normalize_or(Vec3::Z);
+        self.camera.animate_to_plane(origin, normal, 110.0, now_sec);
+        self.set_ok(self.tr("msg.sketch.entered").to_owned());
+    }
+
+    fn start_new_sketch(&mut self, now_sec: f64) {
+        let (t, host_id) = match &self.sub_sel {
+            Some(SubSelection::Faces { solid_id, last_planar: true, last_point, last_normal, .. }) => {
+                let m = DMat4::from_cols_array(&frame_from_face(*last_point, *last_normal));
+                (mat_to_t(m), Some(solid_id.clone()))
+            }
+            _ => (
+                Transform {
+                    p: [GRID_SIZE as f64 * 0.5, GRID_SIZE as f64 * 0.5, 0.0],
+                    q: [0.0, 0.0, 0.0, 1.0],
+                    s: [1.0, 1.0, 1.0],
+                },
+                None,
+            ),
+        };
+        self.exec(Command::AddSketch {
+            t,
+            host_id,
+            name: None,
+            entities: Vec::new(),
+        });
+        if !self.status_err
+            && let Some(id) = self.session.selection.first().cloned()
+            && matches!(self.session.doc.find(&id), Some(SceneNode::Sketch(_)))
+        {
+            self.enter_sketch_by_id(&id, now_sec);
+        }
+    }
+
+    fn start_extrude_action(&mut self) {
+        if let Some(SubSelection::SketchRegion { sketch_id, point }) = self.sub_sel.clone() {
+            if let Some(world) = self.session.doc.world_of(&sketch_id) {
+                let anchor = world.transform_point3(DVec3::new(point[0], point[1], 0.0)).as_vec3();
+                let normal = world.transform_vector3(DVec3::Z).as_vec3().normalize_or(Vec3::Z);
+                self.sketch_session = None;
+                self.feature_session = Some(FeatureSession::new(FeatureKind::ExtrudeSketch {
+                    sketch_id,
+                    point,
+                    anchor_world: anchor,
+                    normal_world: normal,
+                }));
+                self.feature_preview = None;
+                return;
+            }
+        }
+        if let Some(SubSelection::Faces { solid_id, faces, last_planar, last_point, last_normal, .. }) = &self.sub_sel {
+            if let Some(&f) = faces.first() {
+                if !*last_planar {
+                    self.set_err(self.tr("err.pushpull.plane_only").to_owned());
+                    return;
+                }
+                self.sketch_session = None;
+                self.feature_session = Some(FeatureSession::new(FeatureKind::FaceExtrude {
+                    solid_id: solid_id.clone(),
+                    face: f,
+                    anchor_world: *last_point,
+                    normal_world: *last_normal,
+                }));
+                self.feature_preview = None;
+                return;
+            }
+        }
+        // 若目前選中的是草圖，自動抓取第一個封閉區域
+        let sel_sketch = self.session.selection.first().cloned().filter(|id| {
+            matches!(self.session.doc.find(id), Some(SceneNode::Sketch(_)))
+        });
+        if let Some(sk_id) = sel_sketch
+            && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&sk_id)
+            && let Some(point) = self
+                .sketch_regions
+                .get(&sketch_entities_sig(&sk.entities))
+                .and_then(|regs| regs.iter().find(|r| sk.face_contours.as_ref().is_none_or(|c| in_face(c, r.point))))
+                .map(|r| r.point)
+                // 「2D 面」整組拉伸，不需要挑區域
+                .or_else(|| sk.face_contours.as_ref().and_then(|c| c.first()?.first().copied()))
+            && let Some(world) = self.session.doc.world_of(&sk_id)
+        {
+            let anchor = world.transform_point3(DVec3::new(point[0], point[1], 0.0)).as_vec3();
+            let normal = world.transform_vector3(DVec3::Z).as_vec3().normalize_or(Vec3::Z);
+            self.sketch_session = None;
+            self.feature_session = Some(FeatureSession::new(FeatureKind::ExtrudeSketch {
+                sketch_id: sk_id,
+                point,
+                anchor_world: anchor,
+                normal_world: normal,
+            }));
+            self.feature_preview = None;
+            return;
+        }
+        self.set_err(self.tr("err.extrude.need_target").to_owned());
+    }
+
+    fn start_revolve_action(&mut self) {
+        let mut target: Option<(String, [f64; 2])> = None;
+        if let Some(SubSelection::SketchRegion { sketch_id, point }) = &self.sub_sel {
+            target = Some((sketch_id.clone(), *point));
+        } else if let Some(sk_id) = self.session.selection.first().cloned()
+            && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&sk_id)
+            && let Some(regs) = self.sketch_regions.get(&sketch_entities_sig(&sk.entities))
+            && let Some(r0) = regs.first()
+        {
+            target = Some((sk_id, r0.point));
+        }
+        let Some((sketch_id, point)) = target else {
+            self.set_err(self.tr("err.revolve.need_region").to_owned());
+            return;
+        };
+        let Some(sketch_world) = self.session.doc.world_of(&sketch_id) else {
+            return;
+        };
+        // 預設草圖 Y 軸；之後可在場景中點直線改用自訂軸
+        self.sketch_session = None;
+        self.feature_session = Some(FeatureSession::new(FeatureKind::RevolveSketch {
+            sketch_id,
+            point,
+            sketch_world,
+            custom_axis: None,
+        }));
+        self.feature_preview = None;
+    }
+
+    fn start_edge_feature(&mut self, is_chamfer: bool) {
+        let Some(SubSelection::Edges { solid_id, edges, .. }) = &self.sub_sel else {
+            self.set_err(self.tr(if is_chamfer { "err.chamfer.need_edges" } else { "err.fillet.need_edges" }).to_owned());
+            return;
+        };
+        if edges.is_empty() {
+            self.set_err(self.tr("err.edge_feature.need_solid_edges").to_owned());
+            return;
+        }
+        let anchor_world = self.sub_anchor_world(solid_id, &[], edges);
+        self.sketch_session = None;
+        self.feature_session = Some(FeatureSession::new(if is_chamfer {
+            FeatureKind::Chamfer { solid_id: solid_id.clone(), edges: edges.clone(), anchor_world }
+        } else {
+            FeatureKind::Fillet { solid_id: solid_id.clone(), edges: edges.clone(), anchor_world }
+        }));
+        self.feature_preview = None;
+    }
+
+    fn start_edge_tweak(&mut self) {
+        let Some(SubSelection::Edges { solid_id, edges, points, .. }) = &self.sub_sel else {
+            self.set_err(self.tr("err.edgetweak.need_edges").to_owned());
+            return;
+        };
+        if edges.is_empty() {
+            return;
+        }
+        let anchor_world = self.sub_anchor_world(solid_id, &[], edges);
+        self.sketch_session = None;
+        self.feature_session = Some(FeatureSession::new(FeatureKind::EdgeTweak {
+            solid_id: solid_id.clone(),
+            edges: edges.clone(),
+            points: points.clone(),
+            anchor_world,
+        }));
+        self.feature_preview = None;
+    }
+
+    fn start_shell(&mut self) {
+        if let Some(SubSelection::Faces { solid_id, faces, last_point, last_normal, .. }) = &self.sub_sel {
+            self.sketch_session = None;
+            self.feature_session = Some(FeatureSession::new(FeatureKind::Shell {
+                solid_id: solid_id.clone(),
+                faces: faces.clone(),
+                anchor_world: *last_point,
+                normal_world: *last_normal,
+            }));
+            self.feature_preview = None;
+            return;
+        }
+        if self.session.selection.len() == 1
+            && let Some(SceneNode::Solid(sol)) = self.session.doc.get(&self.session.selection[0])
+        {
+            let center = self.gizmo_base_center();
+            self.sketch_session = None;
+            self.feature_session = Some(FeatureSession::new(FeatureKind::Shell {
+                solid_id: sol.id.clone(),
+                faces: Vec::new(),
+                anchor_world: center,
+                normal_world: Vec3::Z,
+            }));
+            self.feature_preview = None;
+            return;
+        }
+        self.set_err(self.tr("err.shell.need_target").to_owned());
+    }
+
+    fn start_text_extrude(&mut self) {
+        let (t, host_id, anchor_world, normal_world) = match &self.sub_sel {
+            Some(SubSelection::Faces { solid_id, last_planar: true, last_point, last_normal, .. }) => {
+                let m = DMat4::from_cols_array(&frame_from_face(*last_point, *last_normal));
+                (mat_to_t(m), Some(solid_id.clone()), *last_point, *last_normal)
+            }
+            _ => (
+                Transform {
+                    p: [GRID_SIZE as f64 * 0.5, GRID_SIZE as f64 * 0.5, 0.0],
+                    q: [0.0, 0.0, 0.0, 1.0],
+                    s: [1.0, 1.0, 1.0],
+                },
+                None,
+                Vec3::new(GRID_SIZE * 0.5, GRID_SIZE * 0.5, 0.0),
+                Vec3::Z,
+            ),
+        };
+        self.sketch_session = None;
+        self.feature_session = Some(FeatureSession::new(FeatureKind::TextExtrude {
+            t,
+            host_id,
+            anchor_world,
+            normal_world,
+        }));
+        self.feature_preview = None;
+    }
+
+    fn sub_anchor_world(&self, solid_id: &str, faces: &[u32], edges: &[u32]) -> Vec3 {
+        if let Some(SceneNode::Solid(sol)) = self.session.doc.find(solid_id)
+            && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
+            && let Some(world) = self.session.doc.world_of(solid_id)
+            && let Some((p, _)) = selection_anchor(dm, world.as_mat4(), faces, edges)
+        {
+            return p;
+        }
+        self.gizmo_base_center()
+    }
+
+    fn commit_feature_session(&mut self) {
+        let Some(fs) = self.feature_session.as_mut() else {
+            return;
+        };
+        let cmd = match fs.build_command(&self.i18n) {
+            Ok(c) => c,
+            Err(e) => {
+                fs.err_msg = Some(e);
+                return;
+            }
+        };
+        let geoms = match self.session.preview_geoms_for(&cmd) {
+            Ok(g) => g,
+            Err(e) => {
+                fs.err_msg = Some(e);
+                return;
+            }
+        };
+        let req_id = self.next_req_id;
+        self.next_req_id += 1;
+        fs.verify_req_id = Some(req_id);
+        fs.err_msg = None;
+        self.pending_verify = Some((req_id, cmd));
+        self.worker.submit(WorkerTask::VerifyGeoms { request_id: req_id, geoms });
+        self.set_ok(self.tr("msg.feature.applying").to_owned());
+    }
+
+    fn build_overlays(&self, vp_h: f32) -> (
+        Vec<FaceHighlight>,
+        Vec<SketchFillOverlay>,
+        Vec<ThickLineSegment>,
+        Vec<PointMarker>,
+        Vec<DimOverlay>,
+    ) {
+        let mut face_highlights = Vec::new();
+        let mut sketch_fills = Vec::new();
+        let mut thick_lines = Vec::new();
+        let mut point_markers = Vec::new();
+        let mut dim_overlays = Vec::new();
+
+        // 1. 選中／懸停面的高亮三角面
+        let mut push_face_hi = |solid_id: &str, faces: &[u32], color: [f32; 4]| {
+            if let Some(SceneNode::Solid(sol)) = self.session.doc.find(solid_id)
+                && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
+                && let Some(world) = self.session.doc.world_of(solid_id)
+            {
+                let tris = face_triangle_positions(dm, faces, world.as_mat4());
+                if !tris.is_empty() {
+                    face_highlights.push(FaceHighlight { tris, color });
+                }
+            }
+        };
+        if let Some(HoverSub::Face { solid_id, face }) = &self.hover_sub {
+            push_face_hi(solid_id, &[*face], [0.22, 0.65, 1.0, 0.24]);
+        }
+        if let Some(SubSelection::Faces { solid_id, faces, .. }) = &self.sub_sel {
+            push_face_hi(solid_id, faces, [0.10, 0.50, 0.98, 0.36]);
+        }
+
+        // 2. 選中／懸停邊線與端點
+        let mut push_edge_hi = |solid_id: &str, edges: &[u32], color: [f32; 4], width_px: f32, depth_test: bool| {
+            if let Some(SceneNode::Solid(sol)) = self.session.doc.find(solid_id)
+                && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
+                && let Some(world) = self.session.doc.world_of(solid_id)
+            {
+                let m = world.as_mat4();
+                for &ei in edges {
+                    for (a, b) in edge_world_segments(dm, ei, m) {
+                        thick_lines.push(ThickLineSegment { a, b, color, width_px, depth_test });
+                    }
+                }
+            }
+        };
+        if let Some(HoverSub::Edge { solid_id, edge }) = &self.hover_sub {
+            push_edge_hi(solid_id, &[*edge], [1.0, 0.56, 0.08, 0.95], 3.4, true);
+        }
+        if let Some(SubSelection::Edges { solid_id, edges, .. }) = &self.sub_sel {
+            push_edge_hi(solid_id, edges, [0.05, 0.45, 0.98, 0.98], 4.0, false);
+        }
+        if let Some(HoverSub::Vertex { point }) = &self.hover_sub {
+            point_markers.push(PointMarker {
+                pos: *point,
+                color: [1.0, 0.56, 0.08, 1.0],
+                size_px: 10.0,
+                depth_test: false,
+            });
+        }
+        if let Some(SubSelection::Vertex { point, .. }) = &self.sub_sel {
+            point_markers.push(PointMarker {
+                pos: *point,
+                color: [0.08, 0.72, 0.34, 1.0],
+                size_px: 11.0,
+                depth_test: false,
+            });
+        }
+
+        // 3. 場景中所有可見草圖的封閉填色區與線條繪製
+        for mut sk in self.session.doc.sketches(false) {
+            if let Some(d) = self.input.drag_delta(sk.top_id) {
+                sk.world = DMat4::from_translation(d) * sk.world;
+            }
+            if let Some((id, m)) = self.resize_preview()
+                && id == sk.top_id
+            {
+                sk.world = m * sk.world;
+            }
+            let editing = self.sketch_session.as_ref().is_some_and(|s| s.sketch_id == sk.node.id);
+            let selected_sk = self.session.selection.iter().any(|s| s == sk.top_id || s == &sk.node.id);
+            let sig = sketch_entities_sig(&sk.node.entities);
+            if let Some(regs) = self.sketch_regions.get(&sig) {
+                let face = sk.node.face_contours.as_ref();
+                // 「2D 面」的內孔不填色
+                for reg in regs.iter().filter(|r| face.is_none_or(|c| in_face(c, r.point))) {
+                    let is_sel = matches!(
+                        &self.sub_sel,
+                        Some(SubSelection::SketchRegion { sketch_id, point })
+                            if sketch_id == &sk.node.id
+                                && (point[0] - reg.point[0]).abs() < 1e-4
+                                && (point[1] - reg.point[1]).abs() < 1e-4
+                    );
+                    let is_hov = matches!(
+                        &self.hover_sub,
+                        Some(HoverSub::SketchRegion { sketch_id, point })
+                            if sketch_id == &sk.node.id
+                                && (point[0] - reg.point[0]).abs() < 1e-4
+                                && (point[1] - reg.point[1]).abs() < 1e-4
+                    );
+                    let color = if is_sel {
+                        [0.08, 0.48, 0.98, 0.38]
+                    } else if is_hov {
+                        [0.18, 0.62, 0.98, 0.30]
+                    } else if face.is_some() {
+                        [0.14, 0.54, 0.92, 0.38]
+                    } else {
+                        [0.14, 0.54, 0.92, 0.16]
+                    };
+                    let mut tris = Vec::with_capacity(reg.tris.len() / 2);
+                    for xy in reg.tris.chunks_exact(2) {
+                        let wp = sk.world.transform_point3(DVec3::new(xy[0] as f64, xy[1] as f64, 0.0)).as_vec3();
+                        tris.push([wp.x, wp.y, wp.z]);
+                    }
+                    if !tris.is_empty() {
+                        sketch_fills.push(SketchFillOverlay { tris, color });
+                    }
+                }
+            }
+
+            let to_w = |p: [f64; 2]| -> Vec3 {
+                sk.world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
+            };
+            for ent in &sk.node.entities {
+                let eid = geom::sketch::entity_id(ent);
+                let ent_sel = self.sketch_session.as_ref().is_some_and(|s| s.selected_entity_id.as_deref() == Some(eid));
+                let ent_hov = self.sketch_session.as_ref().is_some_and(|s| s.hovered_entity_id.as_deref() == Some(eid));
+                let sk_hov = matches!(&self.hover_sub, Some(HoverSub::Sketch { sketch_id }) if sketch_id == &sk.node.id);
+                let (col, wpx) = if ent_sel {
+                    ([0.05, 0.52, 0.98, 1.0], 3.4)
+                } else if ent_hov || (sk_hov && !editing) {
+                    ([0.96, 0.52, 0.10, 0.96], 3.0)
+                } else if editing || selected_sk {
+                    ([0.08, 0.38, 0.86, 0.96], 2.4)
+                } else {
+                    ([0.16, 0.44, 0.78, 0.88], 1.8)
+                };
+                let pts = sample_entity(ent, 64);
+                for w in pts.windows(2) {
+                    thick_lines.push(ThickLineSegment {
+                        a: to_w(w[0]),
+                        b: to_w(w[1]),
+                        color: col,
+                        width_px: wpx,
+                        depth_test: !editing,
+                    });
+                }
+            }
+
+            if editing {
+                // 繪製草圖局部座標軸提示線（紅 X / 綠 Y）
+                let o = to_w([0.0, 0.0]);
+                thick_lines.push(ThickLineSegment {
+                    a: o,
+                    b: to_w([22.0, 0.0]),
+                    color: [0.90, 0.24, 0.18, 0.9],
+                    width_px: 2.0,
+                    depth_test: false,
+                });
+                thick_lines.push(ThickLineSegment {
+                    a: o,
+                    b: to_w([0.0, 22.0]),
+                    color: [0.18, 0.68, 0.25, 0.9],
+                    width_px: 2.0,
+                    depth_test: false,
+                });
+                point_markers.push(PointMarker {
+                    pos: o,
+                    color: [0.15, 0.25, 0.40, 0.9],
+                    size_px: 6.5,
+                    depth_test: false,
+                });
+            }
+        }
+
+        // 4. 草圖工具預覽橡皮筋 + 尺寸標籤
+        if let Some(ss) = &self.sketch_session
+            && let Some(world) = self.session.doc.world_of(&ss.sketch_id)
+        {
+            ss.build_preview(world, &mut thick_lines, &mut point_markers, &mut dim_overlays, &self.i18n);
+        }
+
+        // 5. 參數特徵操作箭頭尺寸標籤與旋轉軸提示
+        if let Some(fs) = &self.feature_session {
+            if let Some(d) = fs.arrow_dim_overlay(&self.camera, vp_h, &self.i18n) {
+                dim_overlays.push(d);
+            }
+            if let FeatureKind::RevolveSketch { sketch_world, .. } = &fs.kind {
+                let (p, d) = match (fs.axis_mode, &fs.kind) {
+                    (RevolveAxisMode::CustomEdge, FeatureKind::RevolveSketch { custom_axis: Some(ax), .. }) => {
+                        (DVec3::from_array(ax.p), DVec3::from_array(ax.d))
+                    }
+                    (RevolveAxisMode::SketchX, _) => (DVec3::ZERO, DVec3::X),
+                    _ => (DVec3::ZERO, DVec3::Y),
+                };
+                // 自訂軸以所選線段中點為中心延伸
+                let mid = if fs.axis_mode == RevolveAxisMode::CustomEdge { p + d * 0.5 } else { p };
+                let half = d.normalize_or(DVec3::Y) * 60.0_f64.max(d.length() * 0.75);
+                let a = sketch_world.transform_point3(mid - half).as_vec3();
+                let b = sketch_world.transform_point3(mid + half).as_vec3();
+                if let Some((a, b)) = fs.axis_hover {
+                    thick_lines.push(ThickLineSegment { a, b, color: [1.0, 0.56, 0.08, 0.95], width_px: 4.0, depth_test: false });
+                }
+                thick_lines.push(ThickLineSegment {
+                    a,
+                    b,
+                    color: [0.85, 0.22, 0.22, 0.92],
+                    width_px: 2.4,
+                    depth_test: false,
+                });
+            }
+        }
+
+        self.place_face_overlays(&mut sketch_fills, &mut thick_lines, &mut point_markers);
+        self.annotation_overlays(&mut thick_lines, &mut point_markers);
+        self.arrange_overlays(vp_h, &mut face_highlights, &mut sketch_fills, &mut thick_lines, &mut point_markers);
+
+        (face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays)
+    }
+
+    fn draw_tree_node(&mut self, ui: &mut egui::Ui, node: &SceneNode, top_id: &str, is_top: bool) {
+        let selected = self.session.selection.iter().any(|s| s == node.id() || s == top_id);
+        let (icon, hidden) = match node {
+            SceneNode::Solid(s) => ("◆", s.hidden),
+            SceneNode::Group(g) => ("▣", g.hidden),
+            SceneNode::Sketch(sk) => (if sk.face_contours.is_some() { "■" } else { "✎" }, sk.hidden),
+        };
+        let label = panels::node_label(node, &self.i18n);
+        let text = if hidden { self.tr_args("panel.tree.item_hidden", &[("icon", icon), ("label", label.as_str())]) } else { format!("{icon} {label}") };
+        ui.horizontal(|ui| {
+            if is_top {
+                let eye = if hidden { "◌" } else { "👁" };
+                if ui
+                    .small_button(eye)
+                    .on_hover_text(if hidden { self.tr("panel.tree.show_item") } else { self.tr("panel.tree.hide_item") })
+                    .clicked()
+                {
+                    self.exec(Command::SetHidden {
+                        ids: vec![node.id().to_owned()],
+                        hidden: !hidden,
+                    });
+                }
+            }
+            if ui.selectable_label(selected, text).clicked() {
+                let shift = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+                if matches!(node, SceneNode::Sketch(_)) && !shift && self.session.selection.first().map(String::as_str) == Some(node.id()) {
+                    // 再次點擊已選中草圖也可保留選取；雙擊進入編輯見下
+                }
+                self.sub_sel = None;
+                self.toggle_select(top_id, shift);
+            }
+            if let SceneNode::Sketch(sk) = node
+                && ui.small_button(self.tr("panel.tree.edit")).on_hover_text(self.tr("panel.tree.edit_sketch_hover")).clicked()
+            {
+                let sid = sk.id.clone();
+                let now = ui.input(|i| i.time);
+                self.enter_sketch_by_id(&sid, now);
+            }
+        });
+        if let SceneNode::Group(g) = node {
+            ui.indent(g.id.clone(), |ui| {
+                for ch in &g.children {
+                    self.draw_tree_node(ui, ch, top_id, false);
+                }
+            });
+        }
+    }
+
+    fn toggle_select(&mut self, top_id: &str, multi: bool) {
+        self.gizmo.prompt = None;
+        self.mat_live_preview = None;
+        if multi {
+            if let Some(pos) = self.session.selection.iter().position(|s| s == top_id) {
+                self.session.selection.remove(pos);
+            } else {
+                self.session.selection.push(top_id.to_owned());
+            }
+        } else {
+            self.session.selection = vec![top_id.to_owned()];
+        }
+    }
+
+    /// 點到實體（網格也算）時的選取。Shift 或 Ctrl 是加選／取消另一個物體，才能和方塊一起做布林；
+    /// 只有 Shift 點在「同一個實體已有的面選取」上時，才是加減面。
+    fn click_solid_hit(&mut self, so: viewport::PickHit, pick_filter: PickFilter, shift: bool, ctrl: bool) {
+        if pick_filter == PickFilter::Solid {
+            self.sub_sel = None;
+            self.toggle_select(&so.top_id, shift || ctrl);
+        } else if shift
+            && let Some(SubSelection::Faces { solid_id, faces, last_planar, last_point, last_normal, .. }) = &mut self.sub_sel
+            && *solid_id == so.solid_id
+        {
+            if let Some(pos) = faces.iter().position(|f| *f == so.face_index) {
+                faces.remove(pos);
+            } else {
+                faces.push(so.face_index);
+                *last_planar = so.planar;
+                *last_point = so.face_center;
+                *last_normal = so.normal;
+            }
+            let msg = self.i18n.t_args("msg.select.faces", &[("count", &faces.len().to_string())]);
+            self.set_ok(msg);
+        } else if shift || ctrl {
+            // 面選取只在單選時有意義，加選物體時清掉
+            self.sub_sel = None;
+            self.toggle_select(&so.top_id, true);
+            let n = self.session.selection.len();
+            if n > 0 {
+                self.set_ok(self.tr_args("msg.select.count", &[("count", &n.to_string())]));
+            }
+        } else {
+            self.toggle_select(&so.top_id, false);
+            self.sub_sel = Some(SubSelection::Faces {
+                solid_id: so.solid_id,
+                faces: vec![so.face_index],
+                last_planar: so.planar,
+                last_point: so.face_center,
+                last_normal: so.normal,
+            });
+            self.set_ok(if so.planar {
+                self.tr_args("msg.select.plane", &[("index", &so.face_index.to_string())])
+            } else {
+                self.tr_args("msg.select.surface", &[("index", &so.face_index.to_string())])
+            });
+        }
+    }
+
+    fn build_render_instances(&self) -> Vec<RenderInstance> {
+        let mut preview_top_deltas: HashMap<String, DMat4> = HashMap::new();
+        let dragging = self.gizmo.drag.as_ref().is_some_and(|d| d.moved);
+        if dragging {
+            for n in &self.session.doc.nodes {
+                if let Some(new_top) = self.gizmo.preview_top_matrix(n) {
+                    let old_top = t_to_mat(n.transform());
+                    preview_top_deltas.insert(n.id().to_owned(), new_top * old_top.inverse());
+                }
+            }
+        }
+
+        let hide_target_solid_id = self
+            .feature_session
+            .as_ref()
+            .filter(|fs| fs.is_in_place_solid_feature() && self.feature_preview.is_some())
+            .and_then(|fs| fs.target_solid_id())
+            .map(str::to_owned);
+
+        for n in &self.session.doc.nodes {
+            if let Some(d) = self.input.drag_delta(n.id()) {
+                preview_top_deltas.insert(n.id().to_owned(), DMat4::from_translation(d));
+            }
+        }
+        for (id, d) in self.arrange_preview() {
+            preview_top_deltas.insert(id, DMat4::from_translation(d));
+        }
+
+        let resize = self.resize_preview();
+        let pattern_copies = self.pattern_preview();
+        let mut instances = Vec::new();
+        for flat in self.session.doc.flatten(false) {
+            for m in pattern_copies.iter().filter(|(id, _)| id == flat.top_id).flat_map(|(_, m)| m) {
+                let mut copy = RenderInstance::from_material(
+                    geom_key(&flat.node.geom),
+                    (*m * flat.world).as_mat4(),
+                    &flat.node.color,
+                    flat.node.mat.as_ref(),
+                    false,
+                    false,
+                );
+                copy.opacity = 0.6;
+                instances.push(copy);
+            }
+            if hide_target_solid_id.as_deref() == Some(flat.node.id.as_str()) {
+                continue;
+            }
+            let selected = self
+                .session
+                .selection
+                .iter()
+                .any(|s| s == flat.top_id || s == &flat.node.id);
+            let hovered = !selected && self.hovered_top_id.as_deref() == Some(flat.top_id);
+            let preview_key = self.mesh_preview_key(&flat.node.id).or_else(|| self.nurbs_edit_preview_key(&flat.node.id));
+            // 檢視轉換結果時不套選取色，才看得清楚新的面與邊線
+            let selected = selected && preview_key.is_none();
+            let k = preview_key.unwrap_or_else(|| geom_key(&flat.node.geom));
+
+            let (eff_color, eff_mat) = if let Some((ids, mat, col)) = &self.mat_live_preview
+                && ids.iter().any(|id| id == flat.top_id || id == &flat.node.id)
+            {
+                (col.as_str(), Some(mat))
+            } else {
+                (flat.node.color.as_str(), flat.node.mat.as_ref())
+            };
+
+            if let Some(delta_m) = preview_top_deltas.get(flat.top_id) {
+                // 拖拉中：原位置繪製淡灰殘影，預覽位置繪製完整材質實體
+                instances.push(RenderInstance {
+                    geom_key: k.clone(),
+                    model: flat.world.as_mat4(),
+                    color: [0.55, 0.60, 0.66],
+                    selected: false,
+                    hovered: false,
+                    metalness: 0.0,
+                    roughness: 0.9,
+                    opacity: 0.24,
+                    clearcoat: 0.0,
+                    texture_kind: 0,
+                });
+                let moved_world = *delta_m * flat.world;
+                instances.push(RenderInstance::from_material(
+                    k,
+                    moved_world.as_mat4(),
+                    eff_color,
+                    eff_mat,
+                    selected,
+                    false,
+                ));
+            } else {
+                let world = match resize {
+                    Some((id, m)) if id == flat.top_id => m * flat.world,
+                    _ => flat.world,
+                };
+                instances.push(RenderInstance::from_material(
+                    k,
+                    world.as_mat4(),
+                    eff_color,
+                    eff_mat,
+                    selected,
+                    hovered,
+                ));
+            }
+        }
+        // 自由曲面工具的預覽網格已在座標系內，模型矩陣用單位矩陣
+        if let Some(arrange_ctrl::Arrange::Nurbs(t)) = &self.arrange
+            && t.kind != nurbs_ctrl::NurbsKind::Edit
+            && let Some(pkey) = &t.preview_key
+        {
+            instances.push(RenderInstance {
+                geom_key: pkey.clone(),
+                model: DMat4::IDENTITY.as_mat4(),
+                color: [0.18, 0.60, 0.96],
+                selected: true,
+                hovered: false,
+                metalness: 0.12,
+                roughness: 0.42,
+                opacity: 0.82,
+                clearcoat: 0.0,
+                texture_kind: 0,
+            });
+        }
+        if let Some((pkey, _, world)) = &self.feature_preview {
+            instances.push(RenderInstance {
+                geom_key: pkey.clone(),
+                model: world.as_mat4(),
+                color: [0.18, 0.60, 0.96],
+                selected: true,
+                hovered: false,
+                metalness: 0.12,
+                roughness: 0.42,
+                opacity: 0.82,
+                clearcoat: 0.0,
+                texture_kind: 0,
+            });
+        }
+        instances
+    }
+}
+
+impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.guard_window_close(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.poll_worker(&ctx);
+        self.ensure_meshes();
+        self.ensure_sketch_regions();
+        self.sync_feature_preview();
+        if self.unsaved_prompt.is_none() {
+            self.handle_shortcuts(&ctx);
+        }
+        self.sync_arrange();
+        self.poll_mesh_job(&ctx);
+        if self.unsaved_prompt.is_none() {
+            self.svg_dialog_ui(&ctx);
+        }
+
+        // 同步材質面板狀態
+        if !self.session.selection.is_empty()
+            && let Some(flat) = self
+                .session
+                .doc
+                .flatten(false)
+                .into_iter()
+                .find(|f| self.session.selection.iter().any(|s| s == f.top_id))
+        {
+            self.mat_picker.sync_from(flat.node.mat.as_ref(), &flat.node.color);
+        }
+
+        self.toolbar_ui(ui);
+
+        self.status_bar_ui(ui);
+
+        // 浮動材質與顏色視窗
+        // 語系改變時重建材質名稱表（與 inspector 各自一份，只在語系不同時重建）
+        if self.mat_names_lang != self.i18n.current_lang() {
+            self.mat_names = inspector::material_names(&self.i18n);
+            self.mat_names_lang = self.i18n.current_lang().to_owned();
+        }
+        // 材質視窗文字每幀由 i18n 借出（&str，不配置字串）
+        let mat_texts = MaterialTexts {
+            window_title: self.i18n.t("dialog.material.title"),
+            need_selection: self.i18n.t("dialog.material.need_selection"),
+            hex_label: self.i18n.t("panel.inspector.hex"),
+            overlay_label: self.i18n.t("panel.material.overlay"),
+            overlay_hint: self.i18n.t("panel.material.overlay_hint"),
+            palette_label: self.i18n.t("panel.material.palette"),
+            current_fmt: self.i18n.t("panel.material.current"),
+            preset_hover_fmt: self.i18n.t("panel.material.preset_hover"),
+        };
+        match material_window_ui(&ctx, &mut self.mat_picker, !self.session.selection.is_empty(), &mat_texts, &self.mat_names) {
+            MaterialPickerAction::Preview { mat, color } => {
+                if !self.session.selection.is_empty() {
+                    self.mat_live_preview = Some((self.session.selection.clone(), mat, color));
+                }
+            }
+            MaterialPickerAction::Commit { mat, color } => {
+                self.mat_live_preview = None;
+                if !self.session.selection.is_empty() {
+                    let ids = self.session.selection.clone();
+                    self.exec(Command::SetMaterial {
+                        ids,
+                        mat,
+                        color: Some(color),
+                    });
+                }
+            }
+            MaterialPickerAction::None => {}
+        }
+
+        let mut vp_rect_for_prompt = None;
+        let mut gizmo_draw_info = None;
+
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+            let rect = ui.available_rect_before_wrap();
+            vp_rect_for_prompt = Some(rect);
+            self.last_vp_aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
+
+            let gizmo_visible = self.gizmo.enabled
+                && self.arrange.is_none()
+                && !self.input.moving_objects()
+                && !self.session.selection.is_empty()
+                && self.sketch_session.is_none()
+                && self.feature_session.is_none();
+            let base_center = self.gizmo_base_center();
+            let gizmo_center = self.gizmo.gizmo_center_with_drag(base_center);
+            let g_scale = gizmo_scale(&self.camera, gizmo_center, rect.height());
+            let gizmo_draw = gizmo_visible.then_some(GizmoDrawState {
+                visible: true,
+                mode: self.gizmo.mode,
+                center: gizmo_center,
+                scale: g_scale,
+                hover: self.gizmo.hover,
+                active: self.gizmo.active_handle(),
+            });
+            if gizmo_visible {
+                gizmo_draw_info = Some((gizmo_center, g_scale));
+            }
+
+            let mut instances = self.build_render_instances();
+            instances.extend(self.place_preview_instance());
+            let snap_hit = self.gizmo.drag.as_ref().and_then(|d| d.snap_hit.clone());
+            let dim_overlay = self.gizmo.dim_overlay(gizmo_center, g_scale, &self.i18n);
+            let feature_arrow = self
+                .feature_session
+                .as_ref()
+                .and_then(|fs| fs.arrow_draw(&self.camera, rect.height()));
+            let feature_arrow_dragging = self.feature_session.as_ref().is_some_and(|fs| fs.arrow_dragging);
+            let (face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays) =
+                self.build_overlays(rect.height());
+            let sketch_snap_hit = self.sketch_session.as_ref().and_then(|s| s.hover_snap.clone());
+            let crosshair_cursor = self.panels.place.is_some() || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_))) || self.sketch_session.as_ref().is_some_and(|s| s.tool != SketchTool::Select);
+
+            let events = show_viewport(
+                ui,
+                &mut self.camera,
+                ViewportParams {
+                    rect,
+                    mode: self.display_mode,
+                    show_grid: self.show_grid,
+                    instances,
+                    meshes: &self.meshes,
+                    uploaded: &mut self.uploaded_gpu,
+                    gizmo: gizmo_draw,
+                    gizmo_dragging: self.gizmo.is_dragging(),
+                    face_highlights,
+                    sketch_fills,
+                    thick_lines,
+                    point_markers,
+                    feature_arrow,
+                    feature_arrow_dragging,
+                    snap_hit: snap_hit.as_ref(),
+                    sketch_snap_hit: sketch_snap_hit.as_ref(),
+                    dim_overlay,
+                    dim_overlays: &dim_overlays,
+                    crosshair_cursor,
+                    nav: self.chrome.nav,
+                    home_tip: self.i18n.t("tool.view_home.tip"),
+                    snap_labels: snap_labels(&self.i18n),
+                    cube_tip: self.i18n.t("tool.viewcube.tip"),
+                    // 順序與 viewport::VIEWCUBE_FACES 的 index 相同
+                    cube_labels: [
+                        self.i18n.t("panel.viewcube.right"),
+                        self.i18n.t("panel.viewcube.left"),
+                        self.i18n.t("panel.viewcube.back"),
+                        self.i18n.t("panel.viewcube.front"),
+                        self.i18n.t("panel.viewcube.top"),
+                        self.i18n.t("panel.viewcube.bottom"),
+                    ],
+                },
+            );
+
+            for ev in events {
+                match ev {
+                    ViewportEvent::FeatureArrowHover(hit) => {
+                        if let Some(fs) = &mut self.feature_session {
+                            fs.arrow_hovered = hit;
+                        }
+                    }
+                    ViewportEvent::FeatureArrowPress { local_x, local_y, width, height } => {
+                        if let Some(fs) = &mut self.feature_session {
+                            fs.begin_arrow_drag(&self.camera, local_x, local_y, width, height);
+                        }
+                    }
+                    ViewportEvent::FeatureArrowDragMove { local_x, local_y, width, height } => {
+                        let snap_step = if ctx.input(|i| i.modifiers.alt) { 0.0 } else { 1.0 };
+                        if let Some(fs) = &mut self.feature_session {
+                            fs.update_arrow_drag(&self.camera, local_x, local_y, width, height, snap_step);
+                        }
+                    }
+                    ViewportEvent::FeatureArrowDragEnd => {
+                        if let Some(fs) = &mut self.feature_session {
+                            fs.end_arrow_drag();
+                        }
+                    }
+                    ViewportEvent::GizmoHover(h) => {
+                        self.gizmo.hover = h;
+                        if h.is_some() {
+                            self.hovered_top_id = None;
+                        }
+                    }
+                    ViewportEvent::GizmoPress { handle, local_x, local_y, width, height } => {
+                        let ids = self.session.selection.clone();
+                        let bbox = self.bbox_for_ids(Some(&ids));
+                        let mut base_transforms = HashMap::new();
+                        for id in &ids {
+                            if let Some(n) = self.session.doc.get(id) {
+                                base_transforms.insert(id.clone(), n.transform().clone());
+                            }
+                        }
+                        self.gizmo.begin_drag(
+                            handle,
+                            &self.camera,
+                            DVec3::new(base_center.x as f64, base_center.y as f64, base_center.z as f64),
+                            bbox,
+                            local_x,
+                            local_y,
+                            width,
+                            height,
+                            ids,
+                            base_transforms,
+                        );
+                    }
+                    ViewportEvent::GizmoDragMove { local_x, local_y, width, height, alt } => {
+                        let drag_ids = self.gizmo.dragging_top_ids();
+                        let candidates: Vec<(DMat4, &DisplayMesh)> = self
+                            .session
+                            .doc
+                            .flatten(false)
+                            .into_iter()
+                            .filter(|f| !drag_ids.contains(f.top_id))
+                            .filter_map(|f| self.meshes.get(&geom_key(&f.node.geom)).map(|dm| (f.world, dm)))
+                            .collect();
+                        self.gizmo.update_drag(
+                            &self.camera,
+                            local_x,
+                            local_y,
+                            width,
+                            height,
+                            alt,
+                            &self.snap_cfg,
+                            &candidates,
+                        );
+                    }
+                    ViewportEvent::GizmoDragEnd => {
+                        if let Some(cmd) = self.gizmo.end_drag() {
+                            self.exec_gizmo(cmd);
+                        }
+                    }
+                    ViewportEvent::SceneDragStart { local_x, local_y, width, height, additive } => {
+                        self.scene_drag_start(local_x, local_y, width, height, additive);
+                    }
+                    ViewportEvent::SceneDragMove { local_x, local_y, width, height, alt } => {
+                        self.scene_drag_move(local_x, local_y, width, height, alt);
+                    }
+                    ViewportEvent::SceneDragEnd => self.scene_drag_end(),
+                    ViewportEvent::HoverMove { local_x, local_y, width, height } => {
+                        self.input.pointer_on_stage = true;
+                        let pick_filter = self.effective_pick_filter();
+                        let (orig, dir) = self.camera.ray_from_screen(local_x, local_y, width, height);
+                        let alt_no_snap = ctx.input(|i| i.modifiers.alt);
+                        if self.panels.place.is_some() {
+                            self.place_hover(orig, dir, alt_no_snap);
+                            self.hovered_top_id = None;
+                            self.hover_sub = None;
+                        } else if self.arrange.is_some() {
+                            self.arrange_hover(orig, dir, local_x, local_y, width, height);
+                        } else if self.picking_revolve_axis() {
+                            self.revolve_axis_hover(orig, dir, local_x, local_y, width, height);
+                        } else if let Some(ss) = &mut self.sketch_session {
+                            if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id).cloned()
+                                && let Some(world) = self.session.doc.world_of(&ss.sketch_id)
+                            {
+                                let origin_w = world.transform_point3(DVec3::ZERO).as_vec3();
+                                let wpp = self.camera.world_per_px(origin_w, height);
+                                ss.update_hover(orig, dir, world, &sk.entities, wpp, alt_no_snap);
+                                self.hovered_top_id = None;
+                                self.hover_sub = None;
+                            }
+                        } else {
+                            let (next_top, next_sub) = {
+                                let solids = self.collect_solid_pick_targets();
+                                let sketches = self.collect_sketch_pick_targets();
+                                let solid_hit = pick_scene_solid(orig, dir, &solids);
+                                let sketch_hit = pick_sketch(
+                                    orig,
+                                    dir,
+                                    |p| self.camera.world_per_px(p, height),
+                                    &sketches,
+                                );
+                                let prefer_sketch = sketch_hit.as_ref().is_some_and(|sh| {
+                                    solid_hit.as_ref().is_none_or(|so| sh.distance <= so.distance + 0.8)
+                                });
+
+                                if prefer_sketch && let Some(sh) = sketch_hit {
+                                    let sub = match sh.kind {
+                                        SketchPickKind::Region(_) => Some(HoverSub::SketchRegion {
+                                            sketch_id: sh.sketch_id,
+                                            point: [sh.local_point.x as f64, sh.local_point.y as f64],
+                                        }),
+                                        SketchPickKind::Entity(_) => Some(HoverSub::Sketch { sketch_id: sh.sketch_id }),
+                                    };
+                                    (Some(sh.top_id), sub)
+                                } else {
+                                    let v_hit = matches!(pick_filter, PickFilter::Auto | PickFilter::Vertex)
+                                        .then(|| pick_vertex(&self.camera, width, height, local_x, local_y, &solids, 7.0))
+                                        .flatten();
+                                    let e_hit = matches!(pick_filter, PickFilter::Auto | PickFilter::Edge)
+                                        .then(|| pick_edge(&self.camera, width, height, local_x, local_y, &solids, 7.5))
+                                        .flatten();
+
+                                    if let Some(vp) = v_hit
+                                        && (pick_filter == PickFilter::Vertex || solid_hit.as_ref().is_none_or(|so| (vp.point - orig).length() <= so.distance + 2.5))
+                                    {
+                                        (Some(vp.top_id), Some(HoverSub::Vertex { point: vp.point }))
+                                    } else if let Some(ep) = e_hit
+                                        && (pick_filter == PickFilter::Edge || solid_hit.as_ref().is_none_or(|so| (ep.point - orig).length() <= so.distance + 2.5))
+                                    {
+                                        (Some(ep.top_id), Some(HoverSub::Edge { solid_id: ep.solid_id, edge: ep.edge_index }))
+                                    } else if let Some(so) = solid_hit {
+                                        let sub = (pick_filter != PickFilter::Solid)
+                                            .then_some(HoverSub::Face { solid_id: so.solid_id, face: so.face_index });
+                                        (Some(so.top_id), sub)
+                                    } else {
+                                        (None, None)
+                                    }
+                                }
+                            };
+                            self.hovered_top_id = next_top;
+                            self.hover_sub = next_sub;
+                        }
+                    }
+                    ViewportEvent::HoverLeave => {
+                        self.input.pointer_on_stage = false;
+                        self.place_leave();
+                        self.arrange_leave();
+                        if let Some(fs) = &mut self.feature_session {
+                            fs.axis_hover = None;
+                        }
+                        self.hovered_top_id = None;
+                        self.hover_sub = None;
+                    }
+                    ViewportEvent::DoubleClicked { .. } if self.panels.place.is_some() || self.arrange.is_some() => {}
+                    ViewportEvent::DoubleClicked { local_x, local_y, width, height } => {
+                        let pick_filter = self.effective_pick_filter();
+                        let now_sec = ctx.input(|i| i.time);
+                        if let Some(ss) = &mut self.sketch_session {
+                            if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id).cloned() {
+                                match ss.finish_open_chain(&sk, &self.i18n) {
+                                    SketchClickAction::UpdateEntities(entities, msg) => {
+                                        let sid = ss.sketch_id.clone();
+                                        self.exec(Command::SetSketchEntities { id: sid, entities });
+                                        self.set_ok(msg);
+                                    }
+                                    SketchClickAction::Msg(m) => self.set_ok(m),
+                                    _ => {}
+                                }
+                            }
+                        } else {
+                            let (orig, dir) = self.camera.ray_from_screen(local_x, local_y, width, height);
+                            let solids = self.collect_solid_pick_targets();
+                            let sketches = self.collect_sketch_pick_targets();
+                            if let Some(ep) = matches!(pick_filter, PickFilter::Auto | PickFilter::Edge)
+                                .then(|| pick_edge(&self.camera, width, height, local_x, local_y, &solids, 7.5))
+                                .flatten()
+                                && let Some(SceneNode::Solid(sol)) = self.session.doc.find(&ep.solid_id)
+                                && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
+                                && let Some(world) = self.session.doc.world_of(&ep.solid_id)
+                            {
+                                // 雙擊邊線展開相切邊鏈
+                                let chain = tangent_edge_chain(dm, ep.edge_index, 0.05);
+                                let points: Vec<geom::Vec3> = chain
+                                    .iter()
+                                    .filter_map(|&ei| edge_world_ends(dm, ei, world.as_mat4()).map(|(_, _, m)| [m.x as f64, m.y as f64, m.z as f64]))
+                                    .collect();
+                                self.session.selection = vec![ep.top_id.clone()];
+                                self.sub_sel = Some(SubSelection::Edges {
+                                    solid_id: ep.solid_id,
+                                    top_id: ep.top_id,
+                                    edges: chain.clone(),
+                                    points,
+                                });
+                                self.set_ok(self.tr_args("msg.select.tangent_edges", &[("count", &chain.len().to_string())]));
+                            } else if let Some(sh) = pick_sketch(orig, dir, |p| self.camera.world_per_px(p, height), &sketches) {
+                                self.enter_sketch_by_id(&sh.sketch_id, now_sec);
+                            } else if let Some(so) = pick_scene_solid(orig, dir, &solids)
+                                && let Some(SceneNode::Solid(sol)) = self.session.doc.find(&so.solid_id)
+                                && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
+                            {
+                                // 雙擊曲面展開相切面鏈
+                                let chain = tangent_face_chain(dm, so.face_index, 0.05);
+                                self.session.selection = vec![so.top_id.clone()];
+                                self.sub_sel = Some(SubSelection::Faces {
+                                    solid_id: so.solid_id,
+                                    faces: chain.clone(),
+                                    last_planar: so.planar,
+                                    last_point: so.face_center,
+                                    last_normal: so.normal,
+                                });
+                                self.set_ok(self.tr_args("msg.select.tangent_faces", &[("count", &chain.len().to_string())]));
+                            }
+                        }
+                    }
+                    ViewportEvent::Clicked { local_x, local_y, width, height, shift } => {
+                        let pick_filter = self.effective_pick_filter();
+                        // 視口事件的 shift 已含 Shift 與 Ctrl；這裡再補 Mac 的 Cmd，一樣當成加選
+                        let ctrl = ctx.input(|i| i.modifiers.command);
+                        let (orig, dir) = self.camera.ray_from_screen(local_x, local_y, width, height);
+                        if self.panels.place.is_some() {
+                            self.place_hover(orig, dir, ctx.input(|i| i.modifiers.alt));
+                            self.place_commit();
+                        } else if self.arrange.is_some() {
+                            self.arrange_click(orig, dir, local_x, local_y, width, height);
+                        } else if self.feature_session.is_some() {
+                            self.feature_click(orig, dir, local_x, local_y, width, height);
+                        } else if let Some(ss) = &mut self.sketch_session {
+                            let sid = ss.sketch_id.clone();
+                            let wpp = self
+                                .session
+                                .doc
+                                .world_of(&sid)
+                                .map(|w| self.camera.world_per_px(w.transform_point3(DVec3::ZERO).as_vec3(), height))
+                                .unwrap_or(0.5);
+                            if ss.tool == SketchTool::Project {
+                                let solids = self.collect_solid_pick_targets();
+                                if let Some(hit) = pick_scene_solid(orig, dir, &solids)
+                                    && let Some(SceneNode::Solid(sol)) = self.session.doc.find(&hit.solid_id)
+                                    && let Some(solid_w) = self.session.doc.world_of(&hit.solid_id)
+                                    && let Some(sk_w) = self.session.doc.world_of(&sid)
+                                {
+                                    // matrix 將實體局部座標轉換至草圖局部平面
+                                    let rel = (sk_w.inverse() * solid_w).to_cols_array();
+                                    self.worker.submit(WorkerTask::ProjectFace {
+                                        sketch_id: sid,
+                                        geom: sol.geom.clone(),
+                                        face: hit.face_index,
+                                        matrix: rel,
+                                    });
+                                    self.set_ok(self.tr("msg.project.running").to_owned());
+                                } else {
+                                    self.set_err(self.tr("err.project.need_face").to_owned());
+                                }
+                            } else if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&sid).cloned() {
+                                match ss.on_click(&sk, wpp, &self.i18n) {
+                                    SketchClickAction::UpdateEntities(entities, msg) => {
+                                        self.exec(Command::SetSketchEntities { id: sid, entities });
+                                        self.set_ok(msg);
+                                    }
+                                    SketchClickAction::Msg(m) => self.set_ok(m),
+                                    SketchClickAction::Err(e) => self.set_err(e),
+                                    SketchClickAction::None | SketchClickAction::RequestProjectFace => {}
+                                }
+                            }
+                        } else {
+                            let solids = self.collect_solid_pick_targets();
+                            let sketches = self.collect_sketch_pick_targets();
+                            let solid_hit = pick_scene_solid(orig, dir, &solids);
+                            let sketch_hit = pick_sketch(
+                                orig,
+                                dir,
+                                |p| self.camera.world_per_px(p, height),
+                                &sketches,
+                            );
+                            let prefer_sketch = sketch_hit.as_ref().is_some_and(|sh| {
+                                solid_hit.as_ref().is_none_or(|so| sh.distance <= so.distance + 0.8)
+                            });
+
+                            if prefer_sketch && let Some(sh) = sketch_hit {
+                                self.toggle_select(&sh.top_id, shift);
+                                match sh.kind {
+                                    SketchPickKind::Region(ri) => {
+                                        if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&sh.sketch_id)
+                                            && let Some(reg) = self
+                                                .sketch_regions
+                                                .get(&sketch_entities_sig(&sk.entities))
+                                                .and_then(|rs| rs.get(ri))
+                                        {
+                                            self.sub_sel = Some(SubSelection::SketchRegion {
+                                                sketch_id: sh.sketch_id,
+                                                point: reg.point,
+                                            });
+                                            self.set_ok(self.tr_args("msg.sketch.region_selected", &[("area", &format!("{:.1}", reg.area))]));
+                                        }
+                                    }
+                                    SketchPickKind::Entity(_) => {
+                                        self.sub_sel = None;
+                                    }
+                                }
+                            } else {
+                                let v_hit = matches!(pick_filter, PickFilter::Auto | PickFilter::Vertex)
+                                    .then(|| pick_vertex(&self.camera, width, height, local_x, local_y, &solids, 7.0))
+                                    .flatten();
+                                let e_hit = matches!(pick_filter, PickFilter::Auto | PickFilter::Edge)
+                                    .then(|| pick_edge(&self.camera, width, height, local_x, local_y, &solids, 7.5))
+                                    .flatten();
+
+                                if let Some(vp) = v_hit
+                                    && (pick_filter == PickFilter::Vertex || solid_hit.as_ref().is_none_or(|so| (vp.point - orig).length() <= so.distance + 2.5))
+                                {
+                                    self.toggle_select(&vp.top_id, false);
+                                    self.sub_sel = Some(SubSelection::Vertex { point: vp.point });
+                                    self.set_ok(self.tr_args("msg.select.vertex", &[("x", &format!("{:.1}", vp.point.x)), ("y", &format!("{:.1}", vp.point.y)), ("z", &format!("{:.1}", vp.point.z))]));
+                                } else if let Some(ep) = e_hit
+                                    && (pick_filter == PickFilter::Edge || solid_hit.as_ref().is_none_or(|so| (ep.point - orig).length() <= so.distance + 2.5))
+                                {
+                                    let p3 = [ep.point.x as f64, ep.point.y as f64, ep.point.z as f64];
+                                    if shift
+                                        && let Some(SubSelection::Edges { solid_id, top_id, edges, points }) = &mut self.sub_sel
+                                        && *solid_id == ep.solid_id
+                                    {
+                                        if let Some(pos) = edges.iter().position(|x| *x == ep.edge_index) {
+                                            edges.remove(pos);
+                                            if pos < points.len() {
+                                                points.remove(pos);
+                                            }
+                                        } else {
+                                            edges.push(ep.edge_index);
+                                            points.push(p3);
+                                        }
+                                        let sorted = sorted_unique_u32(std::mem::take(edges));
+                                        let msg = self.i18n.t_args("msg.select.edges", &[("count", &sorted.len().to_string())]);
+                                        *edges = sorted;
+                                        let _ = top_id;
+                                        self.set_ok(msg);
+                                    } else {
+                                        self.toggle_select(&ep.top_id, false);
+                                        self.sub_sel = Some(SubSelection::Edges {
+                                            solid_id: ep.solid_id,
+                                            top_id: ep.top_id,
+                                            edges: vec![ep.edge_index],
+                                            points: vec![p3],
+                                        });
+                                        self.set_ok(self.tr_args("msg.select.edge", &[("index", &ep.edge_index.to_string())]));
+                                    }
+                                } else if let Some(so) = solid_hit {
+                                    self.click_solid_hit(so, pick_filter, shift, ctrl);
+                                } else if !shift && !ctrl {
+                                    self.session.selection.clear();
+                                    self.sub_sel = None;
+                                    self.gizmo.cancel();
+                                    self.mat_live_preview = None;
+                                }
+                            }
+                            self.fire_armed();
+                        }
+                    }
+                }
+            }
+        });
+
+        // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
+        if let Some(stage) = vp_rect_for_prompt {
+            self.overlays_ui(&ctx, stage);
+            self.tree_window_ui(&ctx, stage);
+            self.drive_screenshot(&ctx, stage);
+        }
+
+        if let Some(vp_rect) = vp_rect_for_prompt
+            && let Some(ss) = &mut self.sketch_session
+        {
+            let (ent_cnt, reg_cnt) = match self.session.doc.find(&ss.sketch_id) {
+                Some(SceneNode::Sketch(sk)) => {
+                    let sig = sketch_entities_sig(&sk.entities);
+                    (sk.entities.len(), self.sketch_regions.get(&sig).map(Vec::len).unwrap_or(0))
+                }
+                _ => (0, 0),
+            };
+            let mut ui_act = SketchUiAction::None;
+            egui::Area::new(egui::Id::unique("sketch_floating_toolbar"))
+                .fixed_pos(egui::pos2(vp_rect.left() + 12.0, vp_rect.top() + 10.0))
+                .show(&ctx, |ui| {
+                    ui.set_max_width((vp_rect.width() - 160.0).max(260.0));
+                    ui_act = ss.toolbar_ui(ui, ent_cnt, reg_cnt, &self.i18n);
+                });
+            match ui_act {
+                SketchUiAction::AlignView => {
+                    let sid = ss.sketch_id.clone();
+                    if let Some(w) = self.session.doc.world_of(&sid) {
+                        let o = w.transform_point3(DVec3::ZERO).as_vec3();
+                        let n = w.transform_vector3(DVec3::Z).as_vec3().normalize_or(Vec3::Z);
+                        self.camera.animate_to_plane(o, n, 110.0, ctx.input(|i| i.time));
+                    }
+                }
+                SketchUiAction::Finish => {
+                    self.sketch_session = None;
+                    self.set_ok(self.tr("msg.sketch.done").to_owned());
+                }
+                SketchUiAction::StartExtrude => {
+                    let sid = ss.sketch_id.clone();
+                    self.session.selection = vec![sid];
+                    self.start_extrude_action();
+                }
+                SketchUiAction::StartRevolve => {
+                    let sid = ss.sketch_id.clone();
+                    self.session.selection = vec![sid];
+                    self.start_revolve_action();
+                }
+                SketchUiAction::None => {}
+            }
+        }
+
+        // 若正在編輯參數化特徵，顯示右側參數浮動面板
+        if let Some(vp_rect) = vp_rect_for_prompt
+            && self.feature_session.is_some()
+        {
+            let mut act = FeaturePanelAction::None;
+            let busy = self.worker.is_busy();
+            egui::Area::new(egui::Id::unique("feature_floating_panel"))
+                .pivot(egui::Align2::LEFT_BOTTOM)
+                .fixed_pos(egui::pos2(vp_rect.left() + 12.0, vp_rect.bottom() - 14.0))
+                .constrain_to(vp_rect)
+                .show(&ctx, |ui| {
+                    if let Some(fs) = &mut self.feature_session {
+                        act = fs.panel_ui(ui, busy, &self.i18n);
+                    }
+                });
+            match act {
+                FeaturePanelAction::Apply => self.commit_feature_session(),
+                FeaturePanelAction::Cancel => {
+                    self.feature_session = None;
+                    self.feature_preview = None;
+                    self.pending_verify = None;
+                    self.set_ok(self.tr("msg.feature.setting_cancelled").to_owned());
+                }
+                FeaturePanelAction::Changed | FeaturePanelAction::None => {}
+            }
+        }
+
+        // 選取草圖封閉區域時的快捷動作由情境工具列的「擠出／旋轉成形」提供
+
+        // 若使用者剛點一下 Gizmo 把手，於把手旁顯示精準數值輸入框
+        let replace_rev = self.gizmo.prompt.as_ref().and_then(|p| p.replace_rev);
+        if let (Some(vp_rect), Some((g_center, g_scale))) = (vp_rect_for_prompt, gizmo_draw_info)
+            && let Some(cmd) = self.gizmo.show_numeric_prompt(&ctx, vp_rect, &self.camera, g_center, g_scale, &self.i18n)
+        {
+            if replace_rev == Some(self.doc_rev) {
+                self.exec(Command::Undo);
+            }
+            self.exec_gizmo(cmd);
+        }
+        self.remember_focus(&ctx);
+        self.unsaved_prompt_ui(&ctx);
+    }
+}
+
+impl App {
+    fn collect_solid_pick_targets(&self) -> Vec<SolidPickTarget<'_>> {
+        self.session
+            .doc
+            .flatten(false)
+            .into_iter()
+            .filter_map(|flat| {
+                self.meshes.get(&geom_key(&flat.node.geom)).map(|dm| SolidPickTarget {
+                    solid_id: flat.node.id.as_str(),
+                    top_id: flat.top_id,
+                    mesh: dm,
+                    model: flat.world.as_mat4(),
+                })
+            })
+            .collect()
+    }
+
+    fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {
+        self.session
+            .doc
+            .sketches(false)
+            .into_iter()
+            .map(|sk| {
+                let sig = sketch_entities_sig(&sk.node.entities);
+                let regs = self.sketch_regions.get(&sig).map(Vec::as_slice).unwrap_or(&[]);
+                SketchPickTarget {
+                    sketch_id: sk.node.id.as_str(),
+                    top_id: sk.top_id,
+                    world: sk.world,
+                    entities: &sk.node.entities,
+                    regions: regs,
+                }
+            })
+            .collect()
+    }
+}
+
+/// 介面語系的預設值；設定檔不存在或讀不到時使用。
+const DEFAULT_LANG: &str = "zh-TW";
+
+/// 布林運算的翻譯 key：與功能表的「聯集／差集／交集」共用，英文介面才會顯示英文。
+/// 吸附標示的翻譯文字；viewport-egui 只負責畫，不碰 i18n。
+fn snap_labels(i18n: &i18n::I18n) -> viewport_egui::SnapLabels<'_> {
+    viewport_egui::SnapLabels {
+        vertex: i18n.t("panel.snap.target_vertex"),
+        midpoint: i18n.t("panel.snap.target_mid"),
+        edge: i18n.t("panel.snap.target_edge"),
+        sketch_end: i18n.t("panel.snap.sketch_end"),
+        sketch_mid: i18n.t("panel.snap.sketch_mid"),
+        sketch_center: i18n.t("panel.snap.sketch_center"),
+        sketch_edge: i18n.t("panel.snap.sketch_edge"),
+        sketch_grid: i18n.t("panel.snap.sketch_grid"),
+    }
+}
+
+fn bool_op_label(op: BoolOp) -> &'static str {
+    match op {
+        BoolOp::Union => "tool.union.label",
+        BoolOp::Cut => "tool.cut.label",
+        BoolOp::Common => "tool.common.label",
+    }
+}
+
+/// 語系設定檔：`platform::config_dir` 給出的資料夾下的 `settings.ini`，目前只有 `lang=` 一行。
+/// 不放進專案檔，因為語系是每台電腦的偏好，不是文件內容。
+fn settings_file() -> Option<PathBuf> {
+    platform::config_dir(platform::current_os(), |k| std::env::var_os(k)).map(|d| d.join("settings.ini"))
+}
+
+/// 讀取 `lang=` 的值；任何錯誤（檔案不存在、讀不到、格式不對）都當作沒有設定。
+fn load_saved_lang() -> Option<String> {
+    let text = std::fs::read_to_string(settings_file()?).ok()?;
+    parse_lang_setting(&text)
+}
+
+fn parse_lang_setting(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        let value = value.trim();
+        (key.trim() == "lang" && !value.is_empty()).then(|| value.to_string())
+    })
+}
+
+/// 寫入語系設定。資料夾不存在就建立；寫入失敗時靜默略過，語系仍會套用到本次執行。
+fn save_lang(lang: &str) {
+    let Some(path) = settings_file() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, format!("lang={lang}\n"));
+}
+
+fn open_with_default_app(path: &std::path::Path) -> std::io::Result<()> {
+    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(program).arg(path).spawn().map(drop)
+}
+
+#[cfg(test)]
+mod flow_tests;
+#[cfg(test)]
+mod select_tests;
+
+fn main() -> eframe::Result<()> {
+    // 視窗抬頭只留產品名：版本與引擎名稱對使用者是雜訊
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Drawing123D")
+        .with_inner_size([1360.0, 840.0]);
+
+    // 圖示解析失敗時退回 eframe 預設圖示，不 panic：缺少或損毀的資產不該讓程式開不了。
+    if let Ok(icon) =
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/design123.png"))
+    {
+        viewport = viewport.with_icon(icon);
+    }
+
+    let options = eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Drawing123D V17",
+        options,
+        Box::new(|cc| {
+            configure_style_and_fonts(&cc.egui_ctx);
+            if let Some(rs) = cc.wgpu_render_state.as_ref() {
+                init_gpu_viewport(rs);
+            }
+            let mut app = App::new();
+            if let Some(lang) = load_saved_lang() {
+                app.i18n.set_lang(&lang);
+                app.status = app.i18n.t("msg.status.ready_engine").to_owned();
+            }
+            Ok(Box::new(app))
+        }),
+    )
+}
+
+#[cfg(test)]
+mod i18n_tests {
+    use super::*;
+
+    #[test]
+    fn chrome_keys_resolve_in_both_languages() {
+        // 工具列、選單、訊息用到的 key：每個語系都必須有值，否則會顯示 key 本身。
+        let keys = [
+            "menu.file.label",
+            "menu.lang.reload",
+            "tool.help.label",
+            "tool.move.label",
+            "tool.cat.edit.tip",
+            "tool.prim_box.label",
+            "tool.face_rect.label",
+            "menu.display.pick_filter",
+            "dialog.shot.filter",
+            "err.shot.empty",
+            "msg.shot.saved",
+            "msg.lang.reloaded",
+        ];
+        let mut app = App::new();
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            for key in keys {
+                assert_ne!(app.tr(key), key, "{lang} 缺少 {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn auto_node_names_follow_language_but_renamed_names_stay() {
+        let mut app = App::new();
+        // 自動名稱用到的 key：兩個語系都必須有值
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            for key in [
+                "panel.node.union_solid",
+                "panel.node.cut_solid",
+                "panel.node.common_solid",
+                "panel.node.pushpull_solid",
+                "panel.node.text_solid",
+                "panel.node.extrude",
+                "panel.node.revolve",
+                "panel.node.sketch",
+                "panel.node.group",
+            ] {
+                assert_ne!(app.i18n.t(key), key, "{lang} 缺少 {key}");
+            }
+        }
+        let mut doc = doc::Doc::default();
+        let id = doc.add_auto_solid(
+            geom::Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            geom::Transform::default(),
+            "tool.prim_box.label",
+            "方塊",
+            None,
+        );
+        for (lang, want) in [("zh-TW", "方塊 1"), ("en", "Box 1")] {
+            app.i18n.set_lang(lang);
+            assert_eq!(panels::node_label(doc.get(&id).unwrap(), &app.i18n), want, "{lang}");
+        }
+        assert!(doc.rename(&id, "底座"));
+        app.i18n.set_lang("en");
+        assert_eq!(panels::node_label(doc.get(&id).unwrap(), &app.i18n), "底座");
+    }
+
+    #[test]
+    fn viewcube_and_placement_names_resolve_in_both_languages() {
+        // 視角方塊六個面、放置面板與游標提示用到的名稱：兩個語系都必須有值
+        let mut app = App::new();
+        let prims = [
+            geom::PrimKind::Box,
+            geom::PrimKind::Sphere,
+            geom::PrimKind::Cylinder,
+            geom::PrimKind::Cone,
+            geom::PrimKind::Torus,
+            geom::PrimKind::Wedge,
+            geom::PrimKind::Prism,
+            geom::PrimKind::Pyramid,
+            geom::PrimKind::Hemisphere,
+            geom::PrimKind::Thread,
+        ];
+        let faces = [
+            geom::face_prim::FacePrimKind::Rect,
+            geom::face_prim::FacePrimKind::Circle,
+            geom::face_prim::FacePrimKind::Ellipse,
+            geom::face_prim::FacePrimKind::Polygon,
+        ];
+        let mut keys: Vec<&str> = vec![
+            "panel.viewcube.right",
+            "panel.viewcube.left",
+            "panel.viewcube.back",
+            "panel.viewcube.front",
+            "panel.viewcube.top",
+            "panel.viewcube.bottom",
+        ];
+        keys.extend(prims.iter().map(|k| chrome::prim_key(*k)));
+        keys.extend(faces.iter().map(|k| chrome::face_key(*k)));
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            for key in &keys {
+                assert_ne!(app.i18n.t(key), *key, "{lang} 缺少 {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_arrange_mesh_snap_label_has_a_translation() {
+        // 對齊提示、辨識種類、吸附標示原本直接用 geom／viewport 的中文 label()；改成翻譯 key 後，兩個語系都要有值
+        let mut app = App::new();
+        let mut keys: Vec<&str> = geom::align::AlignHandle::all().map(arrange_ctrl::hint_key).collect();
+        keys.extend(geom::recognize::RebuildKind::ALL.iter().map(|k| mesh_ctrl::kind_key(*k)));
+        keys.extend([
+            "panel.snap.target_vertex",
+            "panel.snap.target_mid",
+            "panel.snap.target_edge",
+            "panel.snap.sketch_end",
+            "panel.snap.sketch_mid",
+            "panel.snap.sketch_center",
+            "panel.snap.sketch_edge",
+            "panel.snap.sketch_grid",
+        ]);
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            for key in &keys {
+                assert_ne!(app.i18n.t(key), *key, "{lang} 缺少 {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_geom_param_label_has_a_translation() {
+        // geom 的參數標籤是中文；每一個都要對應到翻譯 key，兩個語系都有值
+        let mut app = App::new();
+        let mut labels: Vec<&str> = Vec::new();
+        for k in [
+            geom::PrimKind::Box,
+            geom::PrimKind::Sphere,
+            geom::PrimKind::Cylinder,
+            geom::PrimKind::Cone,
+            geom::PrimKind::Torus,
+            geom::PrimKind::Wedge,
+            geom::PrimKind::Prism,
+            geom::PrimKind::Pyramid,
+            geom::PrimKind::Hemisphere,
+            geom::PrimKind::Thread,
+        ] {
+            labels.extend(k.param_fields().iter().map(|(_, l, _)| *l));
+        }
+        for k in [
+            geom::face_prim::FacePrimKind::Rect,
+            geom::face_prim::FacePrimKind::Circle,
+            geom::face_prim::FacePrimKind::Ellipse,
+            geom::face_prim::FacePrimKind::Polygon,
+        ] {
+            labels.extend(k.param_fields().iter().map(|(_, l, _)| *l));
+        }
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            for zh in &labels {
+                let key = panels::param_label_key(zh).unwrap_or_else(|| panic!("沒有對應的翻譯 key：{zh}"));
+                assert_ne!(app.i18n.t(key), key, "{lang} 缺少 {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn tr_defaults_to_zh_tw_then_follows_switch() {
+        let mut app = App::new();
+        assert_eq!(app.i18n.current_lang(), DEFAULT_LANG);
+        assert_eq!(app.tr("menu.file.new"), "開新檔案");
+        app.i18n.set_lang("en");
+        assert_eq!(app.tr("menu.file.new"), "New Document");
+    }
+
+    #[test]
+    fn tr_missing_key_returns_key() {
+        let app = App::new();
+        assert_eq!(app.tr("no.such.key"), "no.such.key");
+    }
+
+    #[test]
+    fn tr_args_fills_placeholders() {
+        let app = App::new();
+        assert_eq!(app.tr_args("msg.count", &[("count", "3")]), "共 3 個物件");
+    }
+
+    #[test]
+    fn unknown_saved_lang_keeps_default() {
+        let mut app = App::new();
+        app.i18n.set_lang("xx-YY");
+        assert_eq!(app.i18n.current_lang(), DEFAULT_LANG);
+    }
+
+    #[test]
+    fn parse_lang_setting_reads_only_lang_line() {
+        assert_eq!(parse_lang_setting("lang=en\n").as_deref(), Some("en"));
+        assert_eq!(parse_lang_setting("  lang = zh-TW  \r\n").as_deref(), Some("zh-TW"));
+        assert_eq!(parse_lang_setting("other=1\nlang=en\n").as_deref(), Some("en"));
+        assert_eq!(parse_lang_setting("other=1\n"), None);
+        assert_eq!(parse_lang_setting("lang=\n"), None);
+        assert_eq!(parse_lang_setting(""), None);
+    }
+}

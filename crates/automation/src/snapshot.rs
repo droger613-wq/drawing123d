@@ -1,0 +1,174 @@
+//! `snapshot`：不需要顯示卡，把文件的目前視角畫成 PNG。
+
+use crate::args::SnapshotArgs;
+use crate::raster::{render, Scene};
+use crate::views::view;
+use crate::{project, Api, ApiError, Code};
+use geom::sketch::sample_entity;
+use kernel_api::GeometryKernel;
+use serde_json::{json, Value};
+
+const MIN_SIDE: u32 = 64;
+const MAX_SIDE: u32 = 4096;
+const SKETCH_COLOR: [u8; 3] = [20, 90, 200];
+const EDGE_COLOR: [u8; 3] = [40, 40, 40];
+const FALLBACK_COLOR: [u8; 3] = [160, 160, 160];
+
+impl Api {
+    /// 回傳 (結果 JSON, PNG 位元組)。給了 `out` 才寫檔。
+    pub fn snapshot(&mut self, a: &SnapshotArgs) -> Result<(Value, Vec<u8>), ApiError> {
+        let width = a.width.unwrap_or(800);
+        let height = a.height.unwrap_or(600);
+        let side_ok = |s: u32| (MIN_SIDE..=MAX_SIDE).contains(&s);
+        if !side_ok(width) || !side_ok(height) {
+            return Err(ApiError::new(Code::Usage, format!("圖片尺寸每邊必須在 {MIN_SIDE} 到 {MAX_SIDE} 之間")));
+        }
+        let name = a.view.as_deref().unwrap_or("iso");
+        let (dir, up) = view(name).ok_or_else(|| {
+            ApiError::new(Code::Usage, format!("不認得的視圖「{name}」"))
+        })?;
+        let out_path = match &a.out {
+            Some(o) => Some(self.paths.output(o, &["png"], a.force)?),
+            None => None,
+        };
+        let loaded = project::load(&self.paths, &a.file)?;
+        let session = &loaded.session;
+
+        let picked = |top: &str, id: &str| a.ids.is_empty() || a.ids.iter().any(|s| s.as_str() == top || s.as_str() == id);
+        let mut scene = Scene { triangles: Vec::new(), lines: Vec::new() };
+        let mut objects = 0usize;
+
+        for f in session.doc.flatten(false).iter().filter(|f| picked(f.top_id, f.node.id.as_str())) {
+            objects += 1;
+            let out = self.kernel.mesh(&f.node.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
+            let m = &out.mesh;
+            let world = f.world.to_cols_array();
+            let color = parse_color(&f.node.color);
+            let pos = |i: u32| {
+                let i = i as usize * 3;
+                xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])
+            };
+            for t in m.indices.chunks_exact(3) {
+                scene.triangles.push(([pos(t[0]), pos(t[1]), pos(t[2])], color));
+            }
+            for seg in m.edges.chunks_exact(6) {
+                let p = |k: usize| xform(&world, [seg[k] as f64, seg[k + 1] as f64, seg[k + 2] as f64]);
+                scene.lines.push(([p(0), p(3)], EDGE_COLOR));
+            }
+        }
+
+        for s in session.doc.sketches(false).iter().filter(|s| picked(s.top_id, s.node.id.as_str())) {
+            objects += 1;
+            let world = s.world.to_cols_array();
+            // 與 export 相同：2D 面取輪廓，一般草圖取樣每個實體
+            let polylines: Vec<Vec<[f64; 2]>> = match &s.node.face_contours {
+                Some(cs) => cs
+                    .iter()
+                    .filter(|c| c.len() >= 2)
+                    .map(|c| c.iter().copied().chain(std::iter::once(c[0])).collect())
+                    .collect(),
+                None => s.node.entities.iter().map(|e| sample_entity(e, 64)).filter(|p| p.len() >= 2).collect(),
+            };
+            for pl in polylines {
+                for pair in pl.windows(2) {
+                    let a = xform(&world, [pair[0][0], pair[0][1], 0.0]);
+                    let b = xform(&world, [pair[1][0], pair[1][1], 0.0]);
+                    scene.lines.push(([a, b], SKETCH_COLOR));
+                }
+            }
+        }
+
+        let rgba = render(&scene, dir, up, width, height);
+        let png = encode_png(&rgba, width, height)?;
+        if let Some(path) = &out_path {
+            project::write_atomic(path, &png)?;
+        }
+        let result = json!({
+            "out": out_path.as_ref().map(|p| p.display().to_string()),
+            "width": width,
+            "height": height,
+            "view": name,
+            "objects": objects,
+        });
+        Ok((result, png))
+    }
+}
+
+fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, ApiError> {
+    let mut data = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut data, width, height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()
+            .and_then(|mut w| w.write_image_data(rgba))
+            .map_err(|e| ApiError::new(Code::Internal, format!("PNG 編碼失敗：{e}")))?;
+    }
+    Ok(data)
+}
+
+/// 解析 `#rrggbb`；格式不對時用灰色，不讓單一實體的顏色擋住整張圖。
+fn parse_color(s: &str) -> [u8; 3] {
+    let hex = s.trim_start_matches('#');
+    if hex.len() != 6 || !hex.is_ascii() {
+        return FALLBACK_COLOR;
+    }
+    let part = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    match (part(0), part(2), part(4)) {
+        (Some(r), Some(g), Some(b)) => [r, g, b],
+        _ => FALLBACK_COLOR,
+    }
+}
+
+/// 世界矩陣（列主序的 glam 欄向量格式）套用到一點。
+fn xform(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
+    [
+        m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+        m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+        m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::args::{RunArgs, SnapshotArgs};
+    use crate::{project, test_dir, Api, Code, Paths};
+    use serde_json::json;
+    use std::path::Path;
+
+    fn box_project(dir: &Path) {
+        project::save(&session::Session::default(), &dir.join("p.d123")).unwrap();
+        let mut api = Api::new(Paths::rooted(dir).unwrap());
+        let ops = vec![json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 20, "h": 30}})];
+        api.run(&RunArgs { file: "p.d123".into(), ops, out: Some("box.d123".into()), ..Default::default() }).unwrap();
+    }
+
+    #[test]
+    fn snapshot_png_標頭與尺寸正確() {
+        let dir = test_dir("snapshot-png");
+        box_project(&dir);
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let (v, data) = api.snapshot(&SnapshotArgs { file: "box.d123".into(), ..Default::default() }).unwrap();
+        assert_eq!(&data[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+        let reader = png::Decoder::new(std::io::Cursor::new(&data)).read_info().unwrap();
+        assert_eq!((reader.info().width, reader.info().height), (800, 600));
+        assert_eq!(v["width"], 800);
+    }
+
+    #[test]
+    fn 尺寸超出範圍回傳_usage() {
+        let dir = test_dir("snapshot-size");
+        box_project(&dir);
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let err = api
+            .snapshot(&SnapshotArgs { file: "box.d123".into(), width: Some(10), height: Some(10), ..Default::default() })
+            .unwrap_err();
+        assert_eq!(err.code, Code::Usage);
+    }
+
+    #[test]
+    fn 顏色格式錯誤時用灰色() {
+        assert_eq!(super::parse_color("#ff0000"), [255, 0, 0]);
+        assert_eq!(super::parse_color("zz"), super::FALLBACK_COLOR);
+    }
+}

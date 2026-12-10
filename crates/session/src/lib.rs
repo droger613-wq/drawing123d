@@ -1,0 +1,1640 @@
+//! L4 中央指令註冊表與工作階段（Everything is a Command）。
+//! 所有建模修改一律經由 Command 執行並記錄 Undo/Redo，支援 GUI、CLI 與未來的無頭／AI 驅動。
+use doc::{mat_to_t, snap_face_to_face, Doc, History, SceneNode};
+use doc::annot::AnnotationKind;
+use doc::pattern::Pattern;
+use geom::face_prim::FacePrimKind;
+use geom::align::{align_deltas, AlignHandle};
+use geom::material::normalize_hex;
+use geom::sketch::sorted_unique_u32;
+use geom::{
+    geom_key, hash_text, Axis3D, BBox, BoolOp, Geom, MaterialSpec, PrimKind, ProfileRef, SketchEntity,
+    StepAssembly, StepImport, Transform, Vec2, Vec3,
+};
+use glam::DMat4;
+use kernel_api::GeometryKernel;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FeatureBoolMode {
+    Auto,
+    New,
+    Union,
+    Cut,
+    Common,
+}
+
+impl FeatureBoolMode {
+    pub fn resolve(self, dist: f64, has_host: bool) -> Option<BoolOp> {
+        match self {
+            Self::Auto => {
+                if !has_host {
+                    None
+                } else if dist < 0.0 {
+                    Some(BoolOp::Cut)
+                } else {
+                    Some(BoolOp::Union)
+                }
+            }
+            Self::New => None,
+            Self::Union => Some(BoolOp::Union),
+            Self::Cut => Some(BoolOp::Cut),
+            Self::Common => Some(BoolOp::Common),
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Auto => "自動",
+            Self::New => "新建實體",
+            Self::Union => "聯集",
+            Self::Cut => "差集",
+            Self::Common => "交集",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ShellDir {
+    In,
+    Out,
+    Both,
+}
+
+impl ShellDir {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::In => "in",
+            Self::Out => "out",
+            Self::Both => "both",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::In => "向內",
+            Self::Out => "向外",
+            Self::Both => "兩側",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Command {
+    NewDoc,
+    AddPrim { kind: PrimKind, params: BTreeMap<String, f64>, t: Transform },
+    AddMesh { data: String, hash: String, name: String },
+    ImportStepSingle { data: String, hash: String, name: String, color: Option<String> },
+    ImportStepAssembly { data: String, hash: String, name: String, asm: StepAssembly },
+    /// 匯入舊版 123D Design 檔的所有零件，整批為單筆 Undo。
+    Import123dx { file: String, parts: Vec<StepImport> },
+    Translate { ids: Vec<String>, delta: Vec3 },
+    Rotate { ids: Vec<String>, axis: Vec3, angle_deg: f64, pivot: Vec3 },
+    Scale { ids: Vec<String>, factor: Vec3, pivot: Option<Vec3> },
+    SetTransform { id: String, t: Transform },
+    /// 網格轉實體：以轉換好的 STEP 實體取代網格物件，整批為單筆 Undo。
+    ConvertMeshes { items: Vec<(String, Geom)> },
+    /// 智慧縮放：最上層物體在自身座標（不含縮放）中套用逐軸倍率與位移。
+    SmartScale { id: String, factor: Vec3, offset: Vec3 },
+    /// 依各最上層物體的世界外框沿單一軸對齊。
+    Align { items: Vec<(String, BBox)>, handle: AlignHandle },
+    /// 面貼齊：移動最上層物體 `id`，讓來源面貼到目標面上（點與外法向皆為世界座標）。
+    SnapFace { id: String, from_point: Vec3, from_normal: Vec3, to_point: Vec3, to_normal: Vec3 },
+    SetPrimParams { id: String, params: BTreeMap<String, f64> },
+    SetColor { ids: Vec<String>, color: String },
+    SetMaterial { ids: Vec<String>, mat: MaterialSpec, color: Option<String> },
+    SetHidden { ids: Vec<String>, hidden: bool },
+    ShowAll,
+    Rename { id: String, name: String },
+    Delete { ids: Vec<String> },
+    Group { ids: Vec<String> },
+    /// 複製到剪貼簿（不改模型、不記歷程）。
+    Copy { ids: Vec<String> },
+    /// 貼上剪貼簿；第 n 次貼上沿 X、Y 位移 10n mm。
+    Paste,
+    /// 再製＝複製後立即貼上，單筆 Undo。
+    Duplicate { ids: Vec<String> },
+    /// 陣列／鏡射選取的最上層物體，單筆 Undo。
+    Pattern { ids: Vec<String>, pattern: Pattern },
+    Ungroup { id: String },
+    CommitBooleanMesh { op: BoolOp, ids: Vec<String>, t: Transform, geom: Geom, color: String },
+    AddSketch { t: Transform, host_id: Option<String>, name: Option<String>, entities: Vec<SketchEntity> },
+    /// 放置基本平面：以尺寸產生封閉輪廓的草圖。
+    AddFacePrim { kind: FacePrimKind, params: BTreeMap<String, f64>, t: Transform, host_id: Option<String> },
+    SetSketchEntities { id: String, entities: Vec<SketchEntity> },
+    /// 匯入 2D 向量檔成草圖；`contours` 有值時為可直接拉伸的「2D 面」。單筆 Undo。
+    Import2d { name: String, entities: Vec<SketchEntity>, contours: Option<Vec<Vec<Vec2>>> },
+    /// 「2D 面」轉為一般可編輯草圖。
+    FaceToSketch { id: String },
+    ExtrudeSketch { sketch_id: String, point: Vec2, dist: f64, draft: f64, mode: FeatureBoolMode },
+    RevolveSketch { sketch_id: String, point: Vec2, axis: Axis3D, angle_deg: f64, mode: FeatureBoolMode },
+    TextExtrude { contours: Vec<Vec<Vec2>>, t: Transform, dist: f64, embed: Option<f64>, host_id: Option<String>, mode: FeatureBoolMode },
+    FaceExtrude { id: String, face: u32, dist: f64, draft: f64, mode: FeatureBoolMode },
+    Fillet { id: String, edges: Vec<u32>, r: f64 },
+    Chamfer { id: String, edges: Vec<u32>, d: f64 },
+    Shell { id: String, faces: Vec<u32>, t: f64, dir: ShellDir },
+    EdgeTweak { id: String, edges: Vec<u32>, points: Vec<Vec3>, delta: Vec3 },
+    /// 新增 3D 永久標註（世界座標）。
+    AddAnnotation { kind: AnnotationKind },
+    RemoveAnnotation { id: String },
+    ClearAnnotations,
+    /// 建立自由曲面（控制點為世界座標）；`capped` 為真時必須能封口成實體。單筆 Undo。
+    AddNurbs { surface: geom::nurbs::NurbsSurfaceData, capped: bool },
+    /// 修改自由曲面的控制點，單筆 Undo。
+    SetNurbs { id: String, surface: geom::nurbs::NurbsSurfaceData },
+    Undo,
+    Redo,
+}
+
+/// 基本形體的自動名稱翻譯 key（與工具列文字同一組 key，切換語系時名稱跟著變）。
+fn prim_name_key(kind: PrimKind) -> &'static str {
+    match kind {
+        PrimKind::Box => "tool.prim_box.label",
+        PrimKind::Sphere => "tool.prim_sphere.label",
+        PrimKind::Cylinder => "tool.prim_cylinder.label",
+        PrimKind::Cone => "tool.prim_cone.label",
+        PrimKind::Torus => "tool.prim_torus.label",
+        PrimKind::Wedge => "tool.prim_wedge.label",
+        PrimKind::Prism => "tool.prim_prism.label",
+        PrimKind::Pyramid => "tool.prim_pyramid.label",
+        PrimKind::Hemisphere => "tool.prim_hemisphere.label",
+        PrimKind::Thread => "tool.prim_thread.label",
+    }
+}
+
+/// 平面基本形體的自動名稱翻譯 key。
+fn face_name_key(kind: FacePrimKind) -> &'static str {
+    match kind {
+        FacePrimKind::Rect => "tool.face_rect.label",
+        FacePrimKind::Circle => "tool.face_circle.label",
+        FacePrimKind::Ellipse => "tool.face_ellipse.label",
+        FacePrimKind::Polygon => "tool.face_polygon.label",
+    }
+}
+
+fn commit_sketch_feature_solid(
+    doc: &mut Doc,
+    geom: Geom,
+    world_t: Transform,
+    host_id: Option<&str>,
+    mode: FeatureBoolMode,
+    dist_for_auto: f64,
+    base_name: &str,
+    name_key: &str,
+) -> Result<(String, Option<BoolOp>), String> {
+    let valid_host = host_id.filter(|hid| matches!(doc.get(hid), Some(SceneNode::Solid(_))));
+    let eff = mode.resolve(dist_for_auto, valid_host.is_some());
+    if let Some(op) = eff {
+        let Some(hid) = valid_host else {
+            return Err(format!("沒有可以{}的實體：請把草圖放在實體的面上，或改用「新建實體」", op.display_name()));
+        };
+        let mut tmp = doc.clone();
+        let target_color = match tmp.get(hid) {
+            Some(SceneNode::Solid(s)) => s.color.clone(),
+            _ => doc::DEFAULT_COLOR.to_owned(),
+        };
+        let nid = tmp.add_solid(geom, world_t, base_name, Some(&target_color));
+        let (bool_geom, bool_t, color, mat) = tmp.make_boolean(op, &[hid.to_owned(), nid])?;
+        let res_id = doc.commit_boolean(op, &[hid.to_owned()], bool_geom, bool_t, color, mat);
+        Ok((res_id, Some(op)))
+    } else {
+        Ok((doc.add_auto_solid(geom, world_t, name_key, base_name, None), None))
+    }
+}
+
+fn apply_solid_feature(doc: &mut Doc, id: &str, build: impl FnOnce(Geom) -> Result<Geom, String>) -> Result<String, String> {
+    let base = match doc.find(id) {
+        Some(SceneNode::Solid(sol)) => {
+            if matches!(sol.geom, Geom::Mesh { .. }) {
+                return Err("網格物件無法直接套用 B-rep 特徵，請先用「修改」→「網格轉實體」".into());
+            }
+            sol.geom.clone()
+        }
+        _ => return Err("找不到可編輯的實體物件".into()),
+    };
+    let next_geom = build(base)?;
+    if !doc.replace_geom(id, next_geom) {
+        return Err("更新實體特徵失敗".into());
+    }
+    Ok(id.to_owned())
+}
+
+#[derive(Default)]
+pub struct Session {
+    pub doc: Doc,
+    pub history: History,
+    pub selection: Vec<String>,
+    pub dirty: bool,
+    pub clipboard: Vec<SceneNode>,
+    /// 目前剪貼簿內容已貼上幾次（決定位移量）。
+    paste_count: u32,
+}
+
+impl Session {
+    fn copy_to_clipboard(&mut self, ids: &[String]) -> Result<usize, String> {
+        let nodes = self.doc.copy_nodes(ids);
+        if nodes.is_empty() {
+            return Err("請先選取要複製的物體".into());
+        }
+        self.clipboard = nodes;
+        self.paste_count = 0;
+        Ok(self.clipboard.len())
+    }
+
+    fn paste_clipboard(&mut self) -> Result<String, String> {
+        if self.clipboard.is_empty() {
+            return Err("剪貼簿是空的，請先複製".into());
+        }
+        self.history.push(&self.doc.to_data());
+        self.paste_count += 1;
+        let off = 10.0 * f64::from(self.paste_count);
+        self.selection = self.doc.paste(&self.clipboard, [off, off, 0.0]);
+        self.dirty = true;
+        Ok(format!("已貼上 {} 個物體", self.selection.len()))
+    }
+
+    fn add_step_solid(&mut self, data: String, hash: String, name: &str, color: Option<&str>) -> String {
+        let geom = Geom::Imported { format: "step".into(), data, hash, name: Some(name.to_owned()), part: None };
+        self.doc.add_solid(geom, Transform::default(), name, color)
+    }
+
+    /// 裝配體的每個實例各成一個物體並組成群組，回傳群組 id。
+    fn add_step_assembly(&mut self, data: &str, hash: &str, name: &str, color: Option<&str>, asm: &StepAssembly) -> String {
+        let mut child_ids = Vec::with_capacity(asm.instances.len());
+        for inst in &asm.instances {
+            let part_geom = Geom::Imported {
+                format: "step".into(),
+                data: data.to_owned(),
+                hash: hash.to_owned(),
+                name: Some(name.to_owned()),
+                part: Some(inst.proto_id),
+            };
+            let t = mat_to_t(DMat4::from_cols_array(&inst.matrix));
+            let color = color.or(inst.color.as_deref());
+            child_ids.push(self.doc.add_solid(part_geom, t, &format!("{name}_{}", inst.proto_id + 1), color));
+        }
+        self.doc.group(&child_ids, Some(name)).unwrap_or_else(|| child_ids.first().cloned().unwrap_or_default())
+    }
+
+    pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
+            Command::NewDoc => {
+                self.doc = Doc::default();
+                self.history.clear();
+                self.selection.clear();
+                self.dirty = false;
+                Ok("已開新空白工作區".into())
+            }
+            Command::AddPrim { kind, params, t } => {
+                self.history.push(&self.doc.to_data());
+                let full_params = if params.is_empty() { kind.default_params() } else { params };
+                let id = self.doc.add_auto_solid(Geom::Prim { kind, params: full_params }, t, prim_name_key(kind), kind.display_name(), None);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已放置{}", kind.display_name()))
+            }
+            Command::AddMesh { data, hash, name } => {
+                self.history.push(&self.doc.to_data());
+                let geom = Geom::Mesh { data, hash, name: Some(name.clone()) };
+                let id = self.doc.add_solid(geom, Transform::default(), &name, None);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已匯入網格「{name}」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"))
+            }
+            Command::ConvertMeshes { items } => {
+                if items.is_empty() {
+                    return Err("沒有可套用的轉換結果".into());
+                }
+                for (id, geom) in &items {
+                    if !matches!(self.doc.find(id), Some(SceneNode::Solid(s)) if matches!(s.geom, Geom::Mesh { .. })) {
+                        return Err("只有網格物件可以轉成實體".into());
+                    }
+                    if !matches!(geom, Geom::Imported { .. }) {
+                        return Err("轉換結果必須是實體".into());
+                    }
+                }
+                self.history.push(&self.doc.to_data());
+                let count = items.len();
+                for (id, geom) in items {
+                    self.doc.replace_geom(&id, geom);
+                }
+                self.dirty = true;
+                Ok(format!("已將 {count} 個網格轉成實體"))
+            }
+            Command::ImportStepSingle { data, hash, name, color } => {
+                self.history.push(&self.doc.to_data());
+                let id = self.add_step_solid(data, hash, &name, color.as_deref());
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已匯入 STEP「{name}」"))
+            }
+            Command::ImportStepAssembly { data, hash, name, asm } => {
+                self.history.push(&self.doc.to_data());
+                let gid = self.add_step_assembly(&data, &hash, &name, None, &asm);
+                if !gid.is_empty() {
+                    self.selection = vec![gid];
+                }
+                self.dirty = true;
+                Ok(format!("已匯入裝配體「{name}」（{} 個實例，共用 {} 個原型）", asm.instances.len(), asm.proto_count))
+            }
+            Command::Import123dx { file, parts } => {
+                if parts.is_empty() {
+                    return Err("檔案中沒有可匯入的實體".into());
+                }
+                self.history.push(&self.doc.to_data());
+                let count = parts.len();
+                let colored = parts.iter().filter(|p| p.color.is_some()).count();
+                let mut ids = Vec::with_capacity(count);
+                for p in parts {
+                    let id = if p.asm.instances.len() > 1 {
+                        self.add_step_assembly(&p.data, &p.hash, &p.name, p.color.as_deref(), &p.asm)
+                    } else {
+                        let color = p.color.or_else(|| p.asm.instances.first().and_then(|i| i.color.clone()));
+                        self.add_step_solid(p.data, p.hash, &p.name, color.as_deref())
+                    };
+                    ids.push(id);
+                }
+                self.selection = ids;
+                self.dirty = true;
+                let colored = if colored > 0 { format!("，已套用 {colored} 個零件的顏色") } else { String::new() };
+                Ok(format!("已匯入「{file}」（{count} 個零件{colored}；面層級的顏色與擺放資訊尚未解析）"))
+            }
+            Command::Translate { ids, delta } => {
+                if ids.is_empty() {
+                    return Err("請先選取物體".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.doc.translate(&ids, delta);
+                self.dirty = true;
+                Ok("已移動選取物體".into())
+            }
+            Command::Rotate { ids, axis, angle_deg, pivot } => {
+                if ids.is_empty() {
+                    return Err("請先選取物體".into());
+                }
+                if !angle_deg.is_finite() {
+                    return Err("旋轉角度必須為有限數值".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.doc.rotate(&ids, axis, angle_deg.to_radians(), pivot);
+                self.dirty = true;
+                Ok(format!("已旋轉 {angle_deg:.1}°"))
+            }
+            Command::Scale { ids, factor, pivot } => {
+                if ids.is_empty() {
+                    return Err("請先選取物體".into());
+                }
+                if factor.iter().any(|&v| !v.is_finite() || v <= 0.0) {
+                    return Err("縮放倍率必須大於 0".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.doc.scale(&ids, factor, pivot);
+                self.dirty = true;
+                Ok("已縮放選取物體".into())
+            }
+            Command::SmartScale { id, factor, offset } => {
+                if factor.iter().any(|&v| !v.is_finite() || v <= 0.0) || offset.iter().any(|v| !v.is_finite()) {
+                    return Err("尺寸必須大於 0".into());
+                }
+                if factor.iter().all(|f| (f - 1.0).abs() < 1e-9) && offset.iter().all(|o| o.abs() < 1e-9) {
+                    return Err("尺寸沒有改變".into());
+                }
+                let prev = self.doc.to_data();
+                if !self.doc.resize(&id, factor, offset) {
+                    return Err("找不到要修改尺寸的物體".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已修改尺寸".into())
+            }
+            Command::SetTransform { id, t } => {
+                // 鏡射產生的物體帶負縮放，只禁止 0
+                if t.s.iter().any(|&v| !v.is_finite() || v.abs() <= 1e-9)
+                    || t.p.iter().any(|&v| !v.is_finite())
+                    || t.q.iter().any(|&v| !v.is_finite())
+                {
+                    return Err("變換參數不正確（縮放不可為 0）".into());
+                }
+                self.history.push(&self.doc.to_data());
+                if !self.doc.set_transform(&id, t) {
+                    return Err("找不到要更新變換的物體".into());
+                }
+                self.dirty = true;
+                Ok("已更新變換屬性".into())
+            }
+            Command::Align { items, handle } => {
+                if items.len() < 2 {
+                    return Err("對齊需要選取至少兩個實體或群組".into());
+                }
+                if handle.axis > 2 || items.iter().any(|(id, _)| self.doc.get(id).is_none()) {
+                    return Err("找不到要對齊的物體".into());
+                }
+                let boxes: Vec<BBox> = items.iter().map(|(_, b)| *b).collect();
+                if boxes.iter().any(|b| b.min.iter().chain(&b.max).any(|v| !v.is_finite())) {
+                    return Err("物體外框數值不正確".into());
+                }
+                let deltas = align_deltas(&boxes, handle);
+                if deltas.iter().all(|d| *d == [0.0; 3]) {
+                    return Err("在此方向已經對齊".into());
+                }
+                self.history.push(&self.doc.to_data());
+                for ((id, _), d) in items.iter().zip(deltas) {
+                    if d != [0.0; 3] {
+                        self.doc.translate(std::slice::from_ref(id), d);
+                    }
+                }
+                self.dirty = true;
+                Ok(format!("已對齊：{}", handle.label()))
+            }
+            Command::SnapFace { id, from_point, from_normal, to_point, to_normal } => {
+                let all = [from_point, from_normal, to_point, to_normal];
+                if all.iter().flatten().any(|v| !v.is_finite()) || from_normal == [0.0; 3] || to_normal == [0.0; 3] {
+                    return Err("貼齊的面資料不正確".into());
+                }
+                let Some(node) = self.doc.get(&id) else {
+                    return Err("找不到要貼齊的物體".into());
+                };
+                let t = snap_face_to_face(node.transform(), from_point, from_normal, to_point, to_normal);
+                self.history.push(&self.doc.to_data());
+                self.doc.set_transform(&id, t);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("已貼齊".into())
+            }
+            Command::SetPrimParams { id, params } => {
+                let prev = self.doc.to_data();
+                self.doc.set_prim_params(&id, params)?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已更新形體尺寸參數".into())
+            }
+            Command::SetColor { ids, color } => {
+                if ids.is_empty() {
+                    return Err("請先選取物體".into());
+                }
+                let norm = normalize_hex(&color).ok_or_else(|| "色碼格式不正確（例如 #3fa34d）".to_owned())?;
+                self.history.push(&self.doc.to_data());
+                self.doc.set_color(&ids, &norm);
+                self.dirty = true;
+                Ok(format!("已變更顏色為 {norm}"))
+            }
+            Command::SetMaterial { ids, mat, color } => {
+                if ids.is_empty() {
+                    return Err("請先選取物體".into());
+                }
+                let norm_color = match color {
+                    Some(c) => Some(normalize_hex(&c).ok_or_else(|| "色碼格式不正確（例如 #3fa34d）".to_owned())?),
+                    None => None,
+                };
+                self.history.push(&self.doc.to_data());
+                self.doc.set_material(&ids, mat, norm_color.as_deref());
+                self.dirty = true;
+                Ok("已套用材質設定".into())
+            }
+            Command::SetHidden { ids, hidden } => {
+                if ids.is_empty() {
+                    return Err("請先選取物體".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.doc.set_hidden(&ids, hidden);
+                if hidden {
+                    self.selection.retain(|s| !ids.contains(s));
+                }
+                self.dirty = true;
+                Ok(if hidden { "已隱藏選取物體" } else { "已顯示選取物體" }.into())
+            }
+            Command::ShowAll => {
+                self.history.push(&self.doc.to_data());
+                let shown = self.doc.show_all();
+                self.dirty = true;
+                Ok(format!("已顯示 {} 個隱藏物體", shown.len()))
+            }
+            Command::Rename { id, name } => {
+                self.history.push(&self.doc.to_data());
+                if !self.doc.rename(&id, &name) {
+                    return Err("名稱不可空白或找不到該物體".into());
+                }
+                self.dirty = true;
+                Ok("已重新命名".into())
+            }
+            Command::Delete { ids } => {
+                if ids.is_empty() {
+                    return Err("沒有選取可刪除的物體".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.doc.remove(&ids);
+                self.selection.retain(|s| !ids.contains(s));
+                self.dirty = true;
+                Ok("已刪除選取物體".into())
+            }
+            Command::Copy { ids } => {
+                let n = self.copy_to_clipboard(&ids)?;
+                Ok(format!("已複製 {n} 個物體"))
+            }
+            Command::Paste => self.paste_clipboard(),
+            Command::Duplicate { ids } => {
+                self.copy_to_clipboard(&ids)?;
+                self.paste_clipboard()
+            }
+            Command::Pattern { ids, pattern } => {
+                if ids.is_empty() || ids.iter().any(|id| self.doc.get(id).is_none()) {
+                    return Err("請先選取要陣列的物體".into());
+                }
+                let matrices = pattern.matrices()?;
+                if matrices.is_empty() {
+                    return Err("數量至少要 2 才會產生複本".into());
+                }
+                self.history.push(&self.doc.to_data());
+                let created = self.doc.add_copies(&ids, &matrices);
+                let n = created.len();
+                self.selection = ids.into_iter().chain(created).collect();
+                self.dirty = true;
+                Ok(if pattern.is_mirror() { "已建立鏡射複本".into() } else { format!("已建立 {n} 個複本") })
+            }
+            Command::Group { ids } => {
+                if ids.len() < 2 {
+                    return Err("請選取至少兩個物體再群組".into());
+                }
+                self.history.push(&self.doc.to_data());
+                if let Some(gid) = self.doc.group(&ids, None) {
+                    self.selection = vec![gid];
+                    self.dirty = true;
+                }
+                Ok("已建立群組".into())
+            }
+            Command::Ungroup { id } => {
+                // 先確認是群組才記歷程：失敗時不該多出一筆復原紀錄
+                if !matches!(self.doc.get(&id), Some(SceneNode::Group(_))) {
+                    return Err("所選物件不是群組".into());
+                }
+                self.history.push(&self.doc.to_data());
+                // 空群組解除後沒有子物件，但群組本身已移除；這時仍算成功，不能回錯誤（否則歷程與畫面對不上）
+                let kids = self.doc.ungroup(&id);
+                self.selection = kids;
+                self.dirty = true;
+                Ok("已解除群組".into())
+            }
+            Command::CommitBooleanMesh { op, ids, t, geom, color } => {
+                self.history.push(&self.doc.to_data());
+                let new_id = self.doc.commit_boolean(op, &ids, geom, t, color, None);
+                self.selection = vec![new_id];
+                self.dirty = true;
+                Ok(format!("{}完成", op.display_name()))
+            }
+            Command::AddSketch { t, host_id, name, entities } => {
+                self.history.push(&self.doc.to_data());
+                let id = self.doc.add_sketch(t, host_id, name.as_deref(), entities);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("已建立 2D 草圖".into())
+            }
+            Command::AddFacePrim { kind, params, t, host_id } => {
+                let entities = kind.entities(&params)?;
+                self.history.push(&self.doc.to_data());
+                let id = self.doc.add_auto_sketch(t, host_id, face_name_key(kind), kind.display_name(), entities);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已建立{}", kind.display_name()))
+            }
+            Command::SetSketchEntities { id, entities } => {
+                let prev = self.doc.to_data();
+                if !self.doc.set_sketch_entities(&id, entities) {
+                    return Err("找不到要更新的草圖".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已更新草圖內容".into())
+            }
+            Command::Import2d { name, entities, contours } => {
+                if entities.is_empty() {
+                    return Err("檔案中沒有可匯入的 2D 幾何".into());
+                }
+                let contours = contours.filter(|c| !c.is_empty());
+                let prev = self.doc.to_data();
+                let id = self.doc.add_sketch(Transform::default(), None, Some(&name), entities);
+                if let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&id) {
+                    sk.face_contours = contours;
+                }
+                self.history.push(&prev);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已匯入「{name}」"))
+            }
+            Command::FaceToSketch { id } => {
+                if !matches!(self.doc.find(&id), Some(SceneNode::Sketch(sk)) if sk.face_contours.is_some()) {
+                    return Err("請先選取 2D 面".into());
+                }
+                let prev = self.doc.to_data();
+                if let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&id) {
+                    sk.face_contours = None;
+                }
+                self.history.push(&prev);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("已轉為可編輯草圖".into())
+            }
+            Command::ExtrudeSketch { sketch_id, point, dist, draft, mode } => {
+                if !dist.is_finite() || dist.abs() < 1e-6 {
+                    return Err("擠出距離不可為 0".into());
+                }
+                if !draft.is_finite() || draft.abs() >= 89.0 {
+                    return Err("拔模角度必須介於 -89° 到 89° 之間".into());
+                }
+                let (entities, face, host_id, world_t) = match self.doc.find(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => {
+                        let w = self.doc.world_of(&sketch_id).ok_or("無法計算草圖座標")?;
+                        (sk.entities.clone(), sk.face_contours.clone(), sk.host_id.clone(), mat_to_t(w))
+                    }
+                    _ => return Err("找不到指定的草圖".into()),
+                };
+                if entities.is_empty() {
+                    return Err("草圖內沒有可擠出的圖元".into());
+                }
+                let geom = match face {
+                    // 2D 面：整組輪廓一起拉伸（不套用拔模角，比照 V16）
+                    Some(contours) => {
+                        let on_host = host_id.as_deref().is_some_and(|h| matches!(self.doc.get(h), Some(SceneNode::Solid(_))));
+                        let joins = matches!(mode.resolve(dist, on_host), Some(BoolOp::Union | BoolOp::Cut));
+                        let embed = joins.then(|| (dist.abs() * 0.1).clamp(0.05, 0.25));
+                        let sig = serde_json::to_string(&contours).unwrap_or_default();
+                        Geom::TextExtrude { contours, dist, embed, hash: hash_text(&sig) }
+                    }
+                    None => Geom::Extrude { profile: ProfileRef { entities, point }, dist, draft },
+                };
+                let prev = self.doc.to_data();
+                let mut next_doc = self.doc.clone();
+                let (res_id, eff_op) = commit_sketch_feature_solid(
+                    &mut next_doc,
+                    geom,
+                    world_t,
+                    host_id.as_deref(),
+                    mode,
+                    dist,
+                    "擠出",
+                    "panel.node.extrude",
+                )?;
+                self.history.push(&prev);
+                self.doc = next_doc;
+                self.selection = vec![res_id];
+                self.dirty = true;
+                Ok(match eff_op {
+                    Some(op) => format!("擠出完成（{}）", op.display_name()),
+                    None => "擠出完成（新建實體）".into(),
+                })
+            }
+            Command::RevolveSketch { sketch_id, point, axis, angle_deg, mode } => {
+                if !angle_deg.is_finite() || angle_deg.abs() < 1e-6 {
+                    return Err("旋轉角度不可為 0".into());
+                }
+                let dlen = (axis.d[0] * axis.d[0] + axis.d[1] * axis.d[1] + axis.d[2] * axis.d[2]).sqrt();
+                if !dlen.is_finite() || dlen < 1e-9 {
+                    return Err("旋轉軸方向向量不可為零".into());
+                }
+                let (entities, host_id, world_t) = match self.doc.find(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => {
+                        let w = self.doc.world_of(&sketch_id).ok_or("無法計算草圖座標")?;
+                        (sk.entities.clone(), sk.host_id.clone(), mat_to_t(w))
+                    }
+                    _ => return Err("找不到指定的草圖".into()),
+                };
+                if entities.is_empty() {
+                    return Err("草圖內沒有可旋轉的圖元".into());
+                }
+                let geom = Geom::Revolve { profile: ProfileRef { entities, point }, axis, angle: angle_deg };
+                let prev = self.doc.to_data();
+                let mut next_doc = self.doc.clone();
+                let (res_id, eff_op) = commit_sketch_feature_solid(
+                    &mut next_doc,
+                    geom,
+                    world_t,
+                    host_id.as_deref(),
+                    mode,
+                    1.0,
+                    "旋轉成形",
+                    "panel.node.revolve",
+                )?;
+                self.history.push(&prev);
+                self.doc = next_doc;
+                self.selection = vec![res_id];
+                self.dirty = true;
+                Ok(match eff_op {
+                    Some(op) => format!("旋轉成形完成（{}）", op.display_name()),
+                    None => "旋轉成形完成（新建實體）".into(),
+                })
+            }
+            Command::TextExtrude { contours, t, dist, embed, host_id, mode } => {
+                if !dist.is_finite() || dist.abs() < 1e-6 {
+                    return Err("拉伸距離不可為 0".into());
+                }
+                if contours.is_empty() {
+                    return Err("沒有可拉伸的文字輪廓".into());
+                }
+                let sig = serde_json::to_string(&contours).unwrap_or_default();
+                let geom = Geom::TextExtrude { contours, dist, embed, hash: hash_text(&sig) };
+                let prev = self.doc.to_data();
+                let mut next_doc = self.doc.clone();
+                let (res_id, eff_op) = commit_sketch_feature_solid(
+                    &mut next_doc,
+                    geom,
+                    t,
+                    host_id.as_deref(),
+                    mode,
+                    dist,
+                    "拉伸文字",
+                    "panel.node.text_solid",
+                )?;
+                self.history.push(&prev);
+                self.doc = next_doc;
+                self.selection = vec![res_id];
+                self.dirty = true;
+                Ok(match eff_op {
+                    Some(op) => format!("拉伸文字完成（{}）", op.display_name()),
+                    None => "拉伸文字完成（新建實體）".into(),
+                })
+            }
+            Command::FaceExtrude { id, face, dist, draft, mode } => {
+                if !dist.is_finite() || dist.abs() < 1e-6 {
+                    return Err("推拉距離不可為 0".into());
+                }
+                if !draft.is_finite() || draft.abs() >= 89.0 {
+                    return Err("拔模角度必須介於 -89° 到 89° 之間".into());
+                }
+                let (base, world_t, is_top) = match self.doc.find(&id) {
+                    Some(SceneNode::Solid(sol)) => {
+                        if matches!(sol.geom, Geom::Mesh { .. }) {
+                            return Err("網格物件無法直接推拉面，請先用「修改」→「網格轉實體」".into());
+                        }
+                        let w = self.doc.world_of(&id).ok_or("無法計算實體座標")?;
+                        (sol.geom.clone(), mat_to_t(w), self.doc.get(&id).is_some())
+                    }
+                    _ => return Err("找不到可推拉的實體物件".into()),
+                };
+                if !is_top && mode != FeatureBoolMode::New {
+                    return Err("群組中的物體請先解除群組再進行推拉面".into());
+                }
+                let feat_geom = Geom::FaceExtrude {
+                    native_ids: base.is_reordered(),
+                    base: Box::new(base),
+                    face,
+                    dist,
+                    draft,
+                };
+                let prev = self.doc.to_data();
+                let mut next_doc = self.doc.clone();
+                let host = is_top.then_some(id.as_str());
+                let (res_id, eff_op) = commit_sketch_feature_solid(
+                    &mut next_doc,
+                    feat_geom,
+                    world_t,
+                    host,
+                    mode,
+                    dist,
+                    "推拉",
+                    "panel.node.pushpull_solid",
+                )?;
+                self.history.push(&prev);
+                self.doc = next_doc;
+                self.selection = vec![res_id];
+                self.dirty = true;
+                Ok(match eff_op {
+                    Some(op) => format!("推拉面完成（{}）", op.display_name()),
+                    None => "推拉面完成（新建實體）".into(),
+                })
+            }
+            Command::Fillet { id, edges, r } => {
+                let edges = sorted_unique_u32(edges);
+                if edges.is_empty() {
+                    return Err("請先選取要圓角的邊".into());
+                }
+                if !r.is_finite() || r <= 0.0 {
+                    return Err("圓角半徑必須大於 0".into());
+                }
+                let prev = self.doc.to_data();
+                let mut next_doc = self.doc.clone();
+                apply_solid_feature(&mut next_doc, &id, |base| {
+                    let native_ids = base.is_reordered();
+                    Ok(Geom::Fillet { native_ids, base: Box::new(base), edges, r })
+                })?;
+                self.history.push(&prev);
+                self.doc = next_doc;
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("圓角完成".into())
+            }
+            Command::Chamfer { id, edges, d } => {
+                let edges = sorted_unique_u32(edges);
+                if edges.is_empty() {
+                    return Err("請先選取要倒角的邊".into());
+                }
+                if !d.is_finite() || d <= 0.0 {
+                    return Err("倒角距離必須大於 0".into());
+                }
+                let prev = self.doc.to_data();
+                let mut next_doc = self.doc.clone();
+                apply_solid_feature(&mut next_doc, &id, |base| {
+                    let native_ids = base.is_reordered();
+                    Ok(Geom::Chamfer { native_ids, base: Box::new(base), edges, d })
+                })?;
+                self.history.push(&prev);
+                self.doc = next_doc;
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("倒角完成".into())
+            }
+            Command::Shell { id, faces, t, dir } => {
+                if !t.is_finite() || t <= 0.0 {
+                    return Err("薄殼厚度必須大於 0".into());
+                }
+                let faces = sorted_unique_u32(faces);
+                let prev = self.doc.to_data();
+                let mut next_doc = self.doc.clone();
+                apply_solid_feature(&mut next_doc, &id, |base| {
+                    let native_ids = base.is_reordered();
+                    Ok(Geom::Shell {
+                        native_ids,
+                        base: Box::new(base),
+                        faces,
+                        t,
+                        dir: Some(dir.as_str().to_owned()),
+                    })
+                })?;
+                self.history.push(&prev);
+                self.doc = next_doc;
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("抽殼完成".into())
+            }
+            Command::EdgeTweak { id, edges, points, delta } => {
+                let edges = sorted_unique_u32(edges);
+                if edges.is_empty() && points.is_empty() {
+                    return Err("請先選取要微調的邊或端點".into());
+                }
+                if delta.iter().any(|v| !v.is_finite()) {
+                    return Err("微調位移必須為有限數值".into());
+                }
+                let prev = self.doc.to_data();
+                let mut next_doc = self.doc.clone();
+                apply_solid_feature(&mut next_doc, &id, |base| {
+                    let native_ids = base.is_reordered();
+                    Ok(Geom::EdgeTweak { native_ids, base: Box::new(base), edges, points, delta })
+                })?;
+                self.history.push(&prev);
+                self.doc = next_doc;
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("微調邊緣完成".into())
+            }
+            Command::AddAnnotation { kind } => {
+                kind.validate()?;
+                let name = kind.display_name();
+                self.history.push(&self.doc.to_data());
+                self.doc.add_annotation(kind);
+                self.dirty = true;
+                Ok(format!("已新增{name}"))
+            }
+            Command::RemoveAnnotation { id } => {
+                let prev = self.doc.to_data();
+                if !self.doc.remove_annotation(&id) {
+                    return Err("找不到這個標註".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已刪除標註".into())
+            }
+            Command::ClearAnnotations => {
+                if self.doc.annotations.is_empty() {
+                    return Err("目前沒有標註".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.doc.annotations.clear();
+                self.dirty = true;
+                Ok("已清除全部標註".into())
+            }
+            Command::AddNurbs { surface, capped } => {
+                surface.validate()?;
+                if capped && !surface.can_cap() {
+                    return Err("這個曲面無法封口成實體".into());
+                }
+                self.history.push(&self.doc.to_data());
+                // 名稱存翻譯 key，介面依語系顯示；第四個參數是寫進檔案的後備名稱
+                let id = self.doc.add_auto_solid(Geom::nurbs(surface, capped), Transform::default(), "panel.node.nurbs", "自由曲面", None);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("已建立自由曲面".into())
+            }
+            Command::SetNurbs { id, surface } => {
+                surface.validate()?;
+                let capped = match self.doc.find(&id) {
+                    Some(SceneNode::Solid(s)) => match &s.geom {
+                        Geom::Nurbs { capped, .. } => *capped,
+                        _ => return Err("只有自由曲面可以編輯控制點".into()),
+                    },
+                    _ => return Err("找不到要修改的自由曲面".into()),
+                };
+                if capped && !surface.can_cap() {
+                    return Err("修改後無法封口：端面必須保持封閉且在同一平面".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.doc.replace_geom(&id, Geom::nurbs(surface, capped));
+                self.dirty = true;
+                Ok("已更新控制點".into())
+            }
+            Command::Undo => {                let prev = self.history.undo(&self.doc.to_data()).ok_or("沒有可復原的操作")?;
+                self.doc.load_data(prev);
+                self.selection.retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
+                self.dirty = true;
+                Ok("已復原".into())
+            }
+            Command::Redo => {
+                let next = self.history.redo(&self.doc.to_data()).ok_or("沒有可重做的操作")?;
+                self.doc.load_data(next);
+                self.selection.retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
+                self.dirty = true;
+                Ok("已重做".into())
+            }
+        }
+    }
+
+    /// 預先演練指令會產生的新增或修改幾何（不修改當前工作階段狀態）。
+    pub fn preview_geoms_for(&self, cmd: &Command) -> Result<Vec<Geom>, String> {
+        let existing: HashSet<String> = self
+            .doc
+            .flatten(true)
+            .into_iter()
+            .map(|f| geom_key(&f.node.geom))
+            .collect();
+        let mut staging = Session {
+            doc: self.doc.clone(),
+            history: History::default(),
+            selection: self.selection.clone(),
+            dirty: self.dirty,
+            clipboard: self.clipboard.clone(),
+            paste_count: self.paste_count,
+        };
+        staging.execute(cmd.clone())?;
+        Ok(staging
+            .doc
+            .flatten(false)
+            .into_iter()
+            .map(|f| f.node.geom.clone())
+            .filter(|g| !existing.contains(&geom_key(g)))
+            .collect())
+    }
+
+    /// 經由幾何核心驗證成功後再提交指令與 Undo 歷程（失敗時完全保持原狀）。
+    pub fn execute_checked(&mut self, kernel: &mut dyn GeometryKernel, cmd: Command) -> Result<String, String> {
+        let geoms = self.preview_geoms_for(&cmd)?;
+        for g in &geoms {
+            let _ = kernel.mesh(g)?;
+        }
+        self.execute(cmd)
+    }
+
+    /// 同步執行的布林輔助（供無頭測試／CLI 使用；桌面端 UI 也可交給 KernelWorker 非同步算完再呼叫 Commit）。
+    pub fn boolean_sync(&mut self, kernel: &mut dyn GeometryKernel, op: BoolOp, ids: Vec<String>) -> Result<String, String> {
+        let (geom, t, color, mat) = self.doc.make_boolean(op, &ids)?;
+        if geom.has_mesh() {
+            return Err("含網格物件請走 mesh_boolean 路徑".into());
+        }
+        let _ = kernel.mesh(&geom)?;
+        self.history.push(&self.doc.to_data());
+        let nid = self.doc.commit_boolean(op, &ids, geom, t, color, mat);
+        self.selection = vec![nid];
+        self.dirty = true;
+        Ok(format!("{}完成", op.display_name()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drawing123d_engine::direct::OcctManifoldKernel;
+
+    #[test]
+    fn prim_and_face_prim_get_auto_names_and_undo_restores() {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let id = s.selection[0].clone();
+        let node = s.doc.get(&id).unwrap();
+        assert_eq!(node.name(), "方塊 1");
+        assert_eq!(node.auto(), Some(&doc::AutoName { key: "tool.prim_box.label".into(), index: 1 }));
+        s.execute(Command::AddFacePrim { kind: FacePrimKind::Rect, params: FacePrimKind::Rect.default_params(), t: Transform::default(), host_id: None }).unwrap();
+        let sk = s.doc.get(&s.selection[0]).unwrap();
+        assert_eq!(sk.name(), "矩形面 1");
+        assert_eq!(sk.auto().map(|a| a.key.as_str()), Some("tool.face_rect.label"));
+        s.execute(Command::Undo).unwrap();
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.nodes.is_empty());
+    }
+
+    #[test]
+    fn command_convert_meshes_replaces_geometry_in_one_undo_step() {
+        let mut s = Session::default();
+        let data = geom::encode_mesh_b64(&geom::WeldedMesh {
+            positions: vec![0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0],
+            indices: vec![0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
+        });
+        for name in ["a", "b"] {
+            s.execute(Command::AddMesh { data: data.clone(), hash: name.into(), name: name.into() }).unwrap();
+        }
+        let ids: Vec<String> = s.doc.nodes.iter().map(|n| n.id().to_owned()).collect();
+        let solid = Geom::Imported { format: "step".into(), data: "x".into(), hash: "x".into(), name: None, part: None };
+        let items: Vec<_> = ids.iter().map(|id| (id.clone(), solid.clone())).collect();
+        s.execute(Command::ConvertMeshes { items: items.clone() }).unwrap();
+        let meshes = |s: &Session| s.doc.flatten(false).iter().filter(|f| matches!(f.node.geom, Geom::Mesh { .. })).count();
+        assert_eq!(meshes(&s), 0);
+        assert!(s.execute(Command::ConvertMeshes { items }).is_err(), "已是實體就不能再轉");
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(meshes(&s), 2);
+    }
+
+    #[test]
+    fn command_add_boolean_and_undo() {
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let b_id = s.selection[0].clone();
+        s.execute(Command::AddPrim { kind: PrimKind::Cylinder, params: Default::default(), t: Transform::default() }).unwrap();
+        let c_id = s.selection[0].clone();
+        s.boolean_sync(&mut k, BoolOp::Cut, vec![b_id, c_id]).unwrap();
+        assert_eq!(s.doc.nodes.len(), 1);
+        let out = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        assert!((out.mesh.volume - (8000.0 - std::f64::consts::PI * 100.0 * 20.0)).abs() < 1e-2);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 2);
+    }
+
+    #[test]
+    fn mirrored_copy_works_with_the_kernel() {
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        let t = Transform { p: [30.0, 0.0, 0.0], ..Default::default() };
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t }).unwrap();
+        let a = s.selection[0].clone();
+        let mirror = doc::pattern::Pattern::Mirror { point: [0.0; 3], normal: [1.0, 0.0, 0.0] };
+        s.execute(Command::Pattern { ids: vec![a], pattern: mirror }).unwrap();
+        // 原件與鏡射件分離，聯集體積應為兩倍且為正
+        let ids = s.selection.clone();
+        s.boolean_sync(&mut k, BoolOp::Union, ids).unwrap();
+        let out = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        assert!((out.mesh.volume - 16000.0).abs() < 1e-2, "{}", out.mesh.volume);
+    }
+
+    #[test]
+    fn command_align_and_snap_face_are_single_undo_steps() {
+        use geom::align::AlignMode;
+        let mut s = Session::default();
+        let add = |s: &mut Session, p: [f64; 3]| {
+            let t = Transform { p, ..Default::default() };
+            s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t }).unwrap();
+            s.selection[0].clone()
+        };
+        let a = add(&mut s, [0.0, 0.0, 0.0]);
+        let b = add(&mut s, [50.0, 10.0, 5.0]);
+        let boxed = |x: f64, z: f64| BBox { min: [x - 10.0, -10.0, z], max: [x + 10.0, 10.0, z + 20.0] };
+        let items = vec![(a.clone(), boxed(0.0, 0.0)), (b.clone(), boxed(50.0, 5.0))];
+        let handle = AlignHandle { axis: 2, mode: AlignMode::Min };
+        s.execute(Command::Align { items: items.clone(), handle }).unwrap();
+        assert_eq!(s.doc.get(&b).unwrap().transform().p, [50.0, 10.0, 0.0]);
+        assert_eq!(s.doc.get(&a).unwrap().transform().p, [0.0; 3]);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.get(&b).unwrap().transform().p, [50.0, 10.0, 5.0]);
+        let level = vec![(a.clone(), boxed(0.0, 0.0)), (b.clone(), boxed(50.0, 0.0))];
+        assert!(s.execute(Command::Align { items: level, handle }).is_err());
+        assert!(s.execute(Command::Align { items: items[..1].to_vec(), handle }).is_err());
+
+        // b 的左面貼到 a 的頂面
+        s.execute(Command::SnapFace {
+            id: b.clone(),
+            from_point: [40.0, 10.0, 15.0],
+            from_normal: [-1.0, 0.0, 0.0],
+            to_point: [0.0, 0.0, 20.0],
+            to_normal: [0.0, 0.0, 1.0],
+        })
+        .unwrap();
+        let p = s.doc.get(&b).unwrap().transform().p;
+        assert!((p[2] - 30.0).abs() < 1e-9 && p[1].abs() < 1e-9, "{p:?}");
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.get(&b).unwrap().transform().p, [50.0, 10.0, 5.0]);
+    }
+
+    #[test]
+    fn ungroup_plain_solid_fails_without_extra_undo_step() {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let id = s.selection[0].clone();
+        // 非群組：回錯誤、物件還在；只有 AddPrim 一筆歷程，Undo 一次就回到空文件
+        assert!(s.execute(Command::Ungroup { id: id.clone() }).is_err());
+        assert_eq!(s.doc.nodes.len(), 1);
+        assert!(s.doc.get(&id).is_some());
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.nodes.is_empty());
+        assert!(!s.history.can_undo());
+    }
+
+    #[test]
+    fn command_annotations_undo_and_save() {
+        let mut s = Session::default();
+        let dim = AnnotationKind::Dim { a: [0.0; 3], b: [10.0, 0.0, 0.0], offset: None, label: None };
+        let note = AnnotationKind::Note { p: [0.0; 3], offset: [0.0, 0.0, 10.0], text: "備註".into() };
+        assert!(s.execute(Command::AddAnnotation { kind: AnnotationKind::Note { p: [0.0; 3], offset: [0.0; 3], text: " ".into() } }).is_err());
+        assert!(!s.history.can_undo());
+        s.execute(Command::AddAnnotation { kind: dim.clone() }).unwrap();
+        s.execute(Command::AddAnnotation { kind: note }).unwrap();
+        let json = s.doc.to_project_json().unwrap();
+        let first = s.doc.annotations[0].id.clone();
+        s.execute(Command::RemoveAnnotation { id: first.clone() }).unwrap();
+        assert!(s.execute(Command::RemoveAnnotation { id: first }).is_err());
+        assert_eq!(s.doc.annotations.len(), 1);
+        s.execute(Command::ClearAnnotations).unwrap();
+        assert!(s.doc.annotations.is_empty());
+        s.execute(Command::Undo).unwrap();
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.annotations.len(), 2);
+
+        let mut loaded = Doc::default();
+        assert_eq!(loaded.load_data(Doc::parse_project_json(&json).unwrap()), 0);
+        assert_eq!(loaded.annotations[0].kind, dim);
+        let added = loaded.add_annotation(dim);
+        assert!(loaded.annotations[..2].iter().all(|x| x.id != added));
+    }
+
+    #[test]
+    fn command_copy_paste_and_pattern() {
+        use doc::pattern::PatternDir;
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let a = s.selection[0].clone();
+        assert!(s.execute(Command::Paste).is_err());
+        s.execute(Command::Copy { ids: vec![a.clone()] }).unwrap();
+        s.execute(Command::Paste).unwrap();
+        s.execute(Command::Paste).unwrap();
+        assert_eq!(s.doc.nodes.len(), 3);
+        let b = s.selection[0].clone();
+        assert!(b != a && s.doc.get(&b).unwrap().transform().p[..2] == [20.0, 20.0]);
+        assert_ne!(s.doc.get(&b).unwrap().name(), s.doc.get(&a).unwrap().name());
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 2);
+        s.execute(Command::Duplicate { ids: vec![a.clone()] }).unwrap();
+        assert_eq!(s.doc.get(&s.selection[0]).unwrap().transform().p[..2], [10.0, 10.0]);
+
+        // 群組再製後子節點也要換新 id
+        let ids: Vec<String> = s.doc.nodes.iter().map(|n| n.id().to_owned()).collect();
+        s.execute(Command::Group { ids }).unwrap();
+        let g = s.selection[0].clone();
+        s.execute(Command::Duplicate { ids: vec![g] }).unwrap();
+        let all: Vec<String> = s.doc.flatten(true).iter().map(|f| f.node.id.clone()).collect();
+        let mut unique = all.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(all.len(), unique.len());
+
+        s.execute(Command::NewDoc).unwrap();
+        let t = Transform { p: [30.0, 0.0, 0.0], ..Default::default() };
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t }).unwrap();
+        let a = s.selection[0].clone();
+        let mirror = Pattern::Mirror { point: [0.0; 3], normal: [1.0, 0.0, 0.0] };
+        s.execute(Command::Pattern { ids: vec![a.clone()], pattern: mirror }).unwrap();
+        assert_eq!(s.selection.len(), 2);
+        let m = s.selection[1].clone();
+        let t = s.doc.get(&m).unwrap().transform().clone();
+        assert!((t.p[0] + 30.0).abs() < 1e-9 && t.s.iter().product::<f64>() < 0.0, "{t:?}");
+        // 鏡射後的物體仍可改位置
+        s.execute(Command::SetTransform { id: m, t }).unwrap();
+        s.execute(Command::Undo).unwrap();
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 1);
+        let dirs = vec![PatternDir { dir: [1.0, 0.0, 0.0], spacing: 30.0, count: 4 }];
+        s.execute(Command::Pattern { ids: vec![a.clone()], pattern: Pattern::Rect { dirs } }).unwrap();
+        assert_eq!(s.doc.nodes.len(), 4);
+        let one = Pattern::Circular { point: [0.0; 3], axis: [0.0, 0.0, 1.0], count: 1, angle_deg: 360.0 };
+        assert!(s.execute(Command::Pattern { ids: vec![a], pattern: one }).is_err());
+    }
+
+    #[test]
+    fn command_transform_prim_params_and_material() {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let id = s.selection[0].clone();
+
+        s.execute(Command::Rotate {
+            ids: vec![id.clone()],
+            axis: [0.0, 0.0, 1.0],
+            angle_deg: 90.0,
+            pivot: [0.0, 0.0, 0.0],
+        })
+        .unwrap();
+        s.execute(Command::Scale {
+            ids: vec![id.clone()],
+            factor: [2.0, 1.0, 1.0],
+            pivot: Some([0.0, 0.0, 0.0]),
+        })
+        .unwrap();
+        s.execute(Command::SetPrimParams {
+            id: id.clone(),
+            params: [("w".into(), 42.0)].into(),
+        })
+        .unwrap();
+        s.execute(Command::SetMaterial {
+            ids: vec![id.clone()],
+            mat: MaterialSpec { preset: "polished-gold".into(), overlay: false },
+            color: Some("#112233".into()),
+        })
+        .unwrap();
+        s.execute(Command::SetColor {
+            ids: vec![id.clone()],
+            color: "#3fa34d".into(),
+        })
+        .unwrap();
+
+        if let doc::SceneNode::Solid(sol) = s.doc.get(&id).unwrap() {
+            assert_eq!(sol.color, "#3fa34d");
+            assert!(sol.mat.as_ref().unwrap().overlay);
+            if let Geom::Prim { params, .. } = &sol.geom {
+                assert_eq!(params.get("w"), Some(&42.0));
+            } else {
+                panic!("expected prim");
+            }
+        }
+        // 復原一次應回到 SetColor 前的顏色
+        s.execute(Command::Undo).unwrap();
+        if let doc::SceneNode::Solid(sol) = s.doc.get(&id).unwrap() {
+            assert_eq!(sol.color, "#112233");
+        }
+    }
+
+    #[test]
+    fn command_smart_scale_and_face_prims() {
+        let mut s = Session::default();
+        // 繞 Z 轉 90° 的方塊：局部 X 的修改要落在世界 Y
+        let q = [0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
+        s.execute(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: PrimKind::Box.default_params(),
+            t: Transform { p: [10.0, 20.0, 0.0], q, s: [1.0; 3] },
+        })
+        .unwrap();
+        let id = s.selection[0].clone();
+        s.execute(Command::SmartScale { id: id.clone(), factor: [2.0, 1.0, 1.0], offset: [5.0, 0.0, 0.0] }).unwrap();
+        let t = s.doc.get(&id).unwrap().transform().clone();
+        assert_eq!(t.s, [2.0, 1.0, 1.0]);
+        assert!((t.p[0] - 10.0).abs() < 1e-9 && (t.p[1] - 25.0).abs() < 1e-9, "{:?}", t.p);
+        assert!(s.execute(Command::SmartScale { id: id.clone(), factor: [1.0; 3], offset: [0.0; 3] }).is_err());
+        assert!(s.execute(Command::SmartScale { id: id.clone(), factor: [0.0, 1.0, 1.0], offset: [0.0; 3] }).is_err());
+        assert!(s.execute(Command::SmartScale { id: "none".into(), factor: [2.0; 3], offset: [0.0; 3] }).is_err());
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.get(&id).unwrap().transform().p, [10.0, 20.0, 0.0]);
+
+        let kind = FacePrimKind::Polygon;
+        let place = || Command::AddFacePrim { kind, params: kind.default_params(), t: Transform::default(), host_id: Some(id.clone()) };
+        s.execute(place()).unwrap();
+        let first = s.selection[0].clone();
+        s.execute(place()).unwrap();
+        let (Some(doc::SceneNode::Sketch(a)), Some(doc::SceneNode::Sketch(b))) = (s.doc.get(&first), s.doc.get(&s.selection[0])) else {
+            panic!("expected sketches")
+        };
+        assert!(a.name.starts_with("多邊形面") && a.name != b.name, "{} / {}", a.name, b.name);
+        assert_eq!((a.entities.len(), a.host_id.as_deref()), (6, Some(id.as_str())));
+        assert!(s.execute(Command::AddFacePrim { kind, params: Default::default(), t: Transform::default(), host_id: None }).is_err());
+        s.execute(Command::Undo).unwrap();
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 1);
+    }
+
+    #[test]
+    fn command_import_2d_face_extrudes_all_contours_and_converts_to_sketch() {
+        let svg = r#"<svg width="40mm" height="20mm" viewBox="0 0 40 20"><path d="M0 0H40V20H0Z M5 5H15V15H5Z"/></svg>"#;
+        let r = geom::import2d::parse_2d(svg, "plate.svg", None).unwrap();
+        assert!(r.face);
+        let mut k = OcctManifoldKernel::new();
+        let mut s = Session::default();
+        s.execute(Command::Import2d { name: "plate".into(), entities: r.entities, contours: Some(r.contours) }).unwrap();
+        let id = s.selection[0].clone();
+        let saved = serde_json::to_string(&s.doc.to_data()).unwrap();
+        assert!(saved.contains("\"faceContours\""));
+        s.execute_checked(&mut k, Command::ExtrudeSketch { sketch_id: id.clone(), point: [0.0, 0.0], dist: 5.0, draft: 0.0, mode: FeatureBoolMode::New }).unwrap();
+        let volume = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap().mesh.volume;
+        assert!((volume - (800.0 - 100.0) * 5.0).abs() < 1e-2, "{volume}");
+        s.execute(Command::Undo).unwrap();
+        s.execute(Command::FaceToSketch { id: id.clone() }).unwrap();
+        assert!(matches!(s.doc.find(&id), Some(SceneNode::Sketch(sk)) if sk.face_contours.is_none() && sk.entities.len() == 8));
+        assert!(s.execute(Command::FaceToSketch { id: id.clone() }).is_err());
+        s.execute(Command::Undo).unwrap();
+        assert!(matches!(s.doc.find(&id), Some(SceneNode::Sketch(sk)) if sk.face_contours.is_some()));
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.find(&id).is_none(), "匯入為單一復原步驟");
+    }
+
+    #[test]
+    fn command_text_extrude_with_system_font() {
+        // 讀不到微軟正黑體時改用內建字型（與其他平台一致），不跳過測試
+        let font = std::fs::read(r"C:\Windows\Fonts\msjh.ttc")
+            .unwrap_or_else(|_| include_bytes!("../../ui-kit/assets/fonts/SourceHanSansTC-Regular-subset.otf").to_vec());
+        let mut k = OcctManifoldKernel::new();
+        for text in ["Drawing123D", "測試文字", "ABOQ&8@%"] {
+            let contours = geom::text::text_contours(&[&font], text, 20.0, 0.0).unwrap();
+            let mut s = Session::default();
+            s.execute_checked(
+                &mut k,
+                Command::TextExtrude { contours, t: Transform::default(), dist: 5.0, embed: None, host_id: None, mode: FeatureBoolMode::New },
+            )
+            .unwrap_or_else(|e| panic!("{text}: {e}"));
+            let volume = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap().mesh.volume;
+            assert!(volume > 100.0, "{text}: volume {volume}");
+        }
+    }
+
+    #[test]
+    fn command_sketch_extrude_revolve_and_brep_features() {
+        use geom::sketch::{new_entity_id, rect_entities};
+
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        let mut seq = 0u64;
+        let mut mk_id = || new_entity_id(&mut seq);
+
+        // 1. 建立草圖並擠出為實體
+        let rect = rect_entities([-10.0, -10.0], [10.0, 10.0], &mut mk_id);
+        s.execute(Command::AddSketch {
+            t: Transform::default(),
+            host_id: None,
+            name: None,
+            entities: rect,
+        })
+        .unwrap();
+        let sk_id = s.selection[0].clone();
+
+        s.execute_checked(
+            &mut k,
+            Command::ExtrudeSketch {
+                sketch_id: sk_id.clone(),
+                point: [0.0, 0.0],
+                dist: 20.0,
+                draft: 0.0,
+                mode: FeatureBoolMode::Auto,
+            },
+        )
+        .unwrap();
+        let solid_id = s.selection[0].clone();
+
+        let mesh = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        assert!((mesh.mesh.volume - 8000.0).abs() < 1e-2);
+
+        // 2. 圓角（有效與過大半徑測試）
+        s.execute_checked(
+            &mut k,
+            Command::Fillet { id: solid_id.clone(), edges: vec![0, 1], r: 2.0 },
+        )
+        .unwrap();
+        assert!(s.execute_checked(
+            &mut k,
+            Command::Fillet { id: solid_id.clone(), edges: vec![0], r: 500.0 },
+        ).is_err());
+
+        // 3. 復原回擠出後的方塊，再測試推拉面、倒角、抽殼、微調邊緣
+        s.execute(Command::Undo).unwrap();
+        let base_mesh = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        let top_face = base_mesh
+            .mesh
+            .faces
+            .iter()
+            .enumerate()
+            .find_map(|(fi, fr)| {
+                let idx = base_mesh.mesh.indices[fr.start as usize * 3] as usize * 3;
+                (base_mesh.mesh.normals[idx + 2] > 0.99).then_some(fi as u32)
+            })
+            .unwrap();
+
+        s.execute_checked(
+            &mut k,
+            Command::FaceExtrude { id: solid_id.clone(), face: top_face, dist: 5.0, draft: 0.0, mode: FeatureBoolMode::Auto },
+        )
+        .unwrap();
+        let solid_id = s.selection[0].clone();
+        let pushed_vol = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap().mesh.volume;
+        assert!((pushed_vol - 10000.0).abs() < 1e-2);
+
+        s.execute_checked(
+            &mut k,
+            Command::Chamfer { id: solid_id.clone(), edges: vec![0], d: 1.5 },
+        )
+        .unwrap();
+        let chamfer_mesh = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        assert!(chamfer_mesh.mesh.volume < 10000.0);
+
+        s.execute_checked(
+            &mut k,
+            Command::Shell { id: solid_id.clone(), faces: vec![top_face], t: 1.0, dir: ShellDir::In },
+        )
+        .unwrap();
+        let shell_mesh = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        assert!(shell_mesh.mesh.volume < chamfer_mesh.mesh.volume);
+
+        s.execute(Command::Undo).unwrap(); // 回到倒角
+        s.execute(Command::Undo).unwrap(); // 回到推拉面
+        s.execute_checked(
+            &mut k,
+            Command::EdgeTweak {
+                id: solid_id.clone(),
+                edges: Vec::new(),
+                points: vec![[10.0, 10.0, 25.0]],
+                delta: [0.0, 0.0, 5.0],
+            },
+        )
+        .unwrap();
+        let tweaked_vol = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap().mesh.volume;
+        assert!(tweaked_vol > 10000.0);
+
+        // 4. 旋轉成形草圖
+        let rev_rect = rect_entities([5.0, 0.0], [15.0, 10.0], &mut mk_id);
+        s.execute(Command::AddSketch {
+            t: Transform::default(),
+            host_id: None,
+            name: Some("旋轉草圖".into()),
+            entities: rev_rect,
+        })
+        .unwrap();
+        let rsk_id = s.selection[0].clone();
+        s.execute_checked(
+            &mut k,
+            Command::RevolveSketch {
+                sketch_id: rsk_id,
+                point: [10.0, 5.0],
+                axis: Axis3D { p: [0.0, 0.0, 0.0], d: [0.0, 1.0, 0.0] },
+                angle_deg: 180.0,
+                mode: FeatureBoolMode::New,
+            },
+        )
+        .unwrap();
+        let rev_sol_id = s.selection[0].clone();
+        let rev_sol = match s.doc.get(&rev_sol_id).unwrap() {
+            SceneNode::Solid(sol) => sol,
+            _ => panic!("expected solid"),
+        };
+        let rev_vol = k.mesh(&rev_sol.geom).unwrap().mesh.volume;
+        assert!((rev_vol - 1000.0 * std::f64::consts::PI).abs() < 15.0);
+    }
+
+    #[test]
+    fn command_import_123dx_single_undo() {
+        let mut s = Session::default();
+        let empty_asm = StepAssembly { proto_count: 1, instances: Vec::new() };
+        let parts = vec![
+            StepImport {
+                name: "part-1".into(),
+                data: "ISO-10303-21;".into(),
+                hash: "h1".into(),
+                color: Some("#ff8000".into()),
+                asm: empty_asm.clone(),
+            },
+            StepImport {
+                name: "part-2".into(),
+                data: "ISO-10303-21;".into(),
+                hash: "h2".into(),
+                color: None,
+                asm: empty_asm,
+            },
+        ];
+        let msg = s
+            .execute(Command::Import123dx { file: "demo.123dx".into(), parts })
+            .unwrap();
+        assert!(msg.contains("demo.123dx") && msg.contains("2 個零件") && msg.contains("已套用 1 個零件的顏色"));
+        assert_eq!(s.doc.nodes.len(), 2);
+        assert_eq!(s.selection.len(), 2);
+        if let SceneNode::Solid(sol) = &s.doc.nodes[0] {
+            assert_eq!(sol.color, "#ff8000");
+        } else {
+            panic!("expected solid");
+        }
+
+        // 單筆 Undo 一次清除全部匯入零件
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.nodes.is_empty());
+
+        // Redo 一次還原全部匯入零件
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 2);
+    }
+
+    /// 圓柱曲面：底圓在 z=0、頂圓在 z=20，半徑 10，用 `from_entity` 產生的有理圓（u 沿斷面、v 沿高度）。
+    fn nurbs_cylinder() -> geom::nurbs::NurbsSurfaceData {
+        let circle = geom::nurbs::NurbsCurveData::from_entity(&SketchEntity::Circle { id: "c".into(), c: [0.0, 0.0], r: 10.0 }).unwrap();
+        let n = circle.points.len();
+        let (mut points, mut weights) = (Vec::with_capacity(2 * n), Vec::with_capacity(2 * n));
+        for (p, &w) in circle.points.iter().zip(&circle.weights) {
+            points.push([p[0], p[1], 0.0]);
+            points.push([p[0], p[1], 20.0]);
+            weights.extend([w, w]);
+        }
+        geom::nurbs::NurbsSurfaceData {
+            degree_u: circle.degree,
+            degree_v: 1,
+            knots_u: circle.knots.clone(),
+            knots_v: vec![0.0, 0.0, 1.0, 1.0],
+            count_u: n as u32,
+            count_v: 2,
+            points,
+            weights,
+        }
+    }
+
+    /// 2×2 平面（u 方向不封閉，無法封口）。
+    fn nurbs_plane() -> geom::nurbs::NurbsSurfaceData {
+        geom::nurbs::NurbsSurfaceData {
+            degree_u: 1,
+            degree_v: 1,
+            knots_u: vec![0.0, 0.0, 1.0, 1.0],
+            knots_v: vec![0.0, 0.0, 1.0, 1.0],
+            count_u: 2,
+            count_v: 2,
+            points: vec![[0.0, 0.0, 0.0], [0.0, 20.0, 0.0], [10.0, 0.0, 0.0], [10.0, 20.0, 0.0]],
+            weights: vec![1.0; 4],
+        }
+    }
+
+    fn geom_key_of(s: &Session, id: &str) -> String {
+        match s.doc.find(id) {
+            Some(SceneNode::Solid(sol)) => geom::geom_key(&sol.geom),
+            _ => panic!("找不到實體 {id}"),
+        }
+    }
+
+    #[test]
+    fn command_add_nurbs_is_one_undo_step() {
+        let mut s = Session::default();
+        s.execute(Command::AddNurbs { surface: nurbs_cylinder(), capped: true }).unwrap();
+        assert_eq!(s.doc.nodes.len(), 1);
+        assert_eq!(s.selection.len(), 1);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 0);
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 1);
+    }
+
+    #[test]
+    fn command_add_nurbs_rejects_bad_data() {
+        let mut s = Session::default();
+        let mut bad = nurbs_cylinder();
+        bad.points.pop();
+        bad.weights.pop();
+        assert!(s.execute(Command::AddNurbs { surface: bad, capped: false }).is_err());
+        assert!(s.doc.nodes.is_empty());
+        assert!(!s.history.can_undo());
+    }
+
+    #[test]
+    fn command_add_nurbs_rejects_uncappable() {
+        let mut s = Session::default();
+        let err = s.execute(Command::AddNurbs { surface: nurbs_plane(), capped: true }).unwrap_err();
+        assert!(err.contains("無法封口"), "{err}");
+        assert!(s.doc.nodes.is_empty());
+    }
+
+    #[test]
+    fn command_set_nurbs_updates_and_undoes() {
+        let mut s = Session::default();
+        // 封口的圓柱：頂圈第 2 個控制點抬到 z=25，端圈不再平面，應拒絕且不留下歷程
+        s.execute(Command::AddNurbs { surface: nurbs_cylinder(), capped: true }).unwrap();
+        let capped_id = s.selection[0].clone();
+        let mut lifted = nurbs_cylinder();
+        let p = lifted.point(2, 1);
+        lifted.set_point(2, 1, [p[0], p[1], 25.0]);
+        assert!(s.execute(Command::SetNurbs { id: capped_id.clone(), surface: lifted.clone() }).is_err());
+
+        // 開放的同一曲面可以改，改後幾何鍵改變；一次 Undo 還原
+        s.execute(Command::AddNurbs { surface: nurbs_cylinder(), capped: false }).unwrap();
+        let id = s.selection[0].clone();
+        let before = geom_key_of(&s, &id);
+        s.execute(Command::SetNurbs { id: id.clone(), surface: lifted }).unwrap();
+        assert_ne!(geom_key_of(&s, &id), before);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(geom_key_of(&s, &id), before);
+    }
+
+    #[test]
+    fn command_set_nurbs_rejects_box() {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let id = s.selection[0].clone();
+        let err = s.execute(Command::SetNurbs { id, surface: nurbs_plane() }).unwrap_err();
+        assert!(err.contains("自由曲面"), "{err}");
+    }
+
+    #[test]
+    fn nurbs_solid_passes_execute_checked() {
+        // 封口圓柱的哪些邊能圓角：每條邊各開一個新工作階段試，成功的邊列在下方
+        let mut ok_edges = Vec::new();
+        for edge in 0..3u32 {
+            let mut s = Session::default();
+            let mut k = OcctManifoldKernel::new();
+            s.execute_checked(&mut k, Command::AddNurbs { surface: nurbs_cylinder(), capped: true }).unwrap();
+            let id = s.selection[0].clone();
+            if s.execute_checked(&mut k, Command::Fillet { id, edges: vec![edge], r: 1.0 }).is_ok() {
+                ok_edges.push(edge);
+            }
+        }
+        // 實測（P4-07）：邊 0、2 可圓角，邊 1 失敗
+        assert!(!ok_edges.is_empty(), "沒有任何邊可以圓角");
+    }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "viewport-egui"
+version = "0.17.0"
+edition = "2024"
+
+# L5 視口整合層（以 egui_wgpu::CallbackTrait 將 viewport-gpu 嵌入 egui 視窗）。
+[dependencies]
+egui = { workspace = true }
+egui-wgpu = { workspace = true }
+geom = { workspace = true }
+glam = { workspace = true }
+viewport = { workspace = true }
+viewport-gpu = { workspace = true }

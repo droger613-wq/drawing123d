@@ -1,0 +1,112 @@
+//! 命令列的參數定義（clap builder 寫法；離線快取沒有 derive 巨集，不用 `#[derive(Parser)]`）。
+
+use clap::{Arg, ArgAction, Command};
+
+pub fn command() -> Command {
+    Command::new("drawing123d-cli")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about("Drawing123D 指令列工具")
+        .subcommand_required(true)
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .global(true)
+                .action(ArgAction::SetTrue)
+                .help("以 JSON 輸出結果"),
+        )
+        .subcommand(Command::new("new").about("建立空白專案檔").arg(file_arg()).arg(force_arg()))
+        .subcommand(Command::new("info").about("列出物件").arg(file_arg()))
+        .subcommand(
+            Command::new("run")
+                .about("依序執行一串操作（JSON 陣列），全部成功才存檔")
+                .after_help("操作清單：drawing123d-cli ops")
+                .arg(file_arg())
+                .arg(
+                    Arg::new("ops")
+                        .long("ops")
+                        .required(true)
+                        .value_name("路徑或 -")
+                        .help("操作清單 JSON 檔；- 表示從標準輸入讀"),
+                )
+                .arg(Arg::new("out").long("out").value_name("檔案").help("另存到此檔"))
+                .arg(
+                    Arg::new("in_place")
+                        .long("in-place")
+                        .action(ArgAction::SetTrue)
+                        .help("直接覆蓋原檔（會先留 .bak）"),
+                )
+                .arg(Arg::new("dry_run").long("dry-run").action(ArgAction::SetTrue).help("只試跑，不存檔"))
+                .arg(force_arg()),
+        )
+        .subcommand(
+            Command::new("query")
+                .about("量測實體的尺寸、體積，可選列出面與邊")
+                .arg(file_arg())
+                .arg(Arg::new("id").long("id").action(ArgAction::Append).value_name("ID").help("只查指定物件（可重複）"))
+                .arg(Arg::new("faces").long("faces").action(ArgAction::SetTrue).help("列出每個面"))
+                .arg(Arg::new("edges").long("edges").action(ArgAction::SetTrue).help("列出每條邊"))
+                .arg(
+                    Arg::new("limit")
+                        .long("limit")
+                        .value_parser(clap::value_parser!(usize))
+                        .value_name("N")
+                        .help("每份清單最多幾筆，預設 100"),
+                )
+                .arg(
+                    Arg::new("offset")
+                        .long("offset")
+                        .value_parser(clap::value_parser!(usize))
+                        .value_name("N")
+                        .help("從第幾筆開始，預設 0"),
+                ),
+        )
+        .subcommand(
+            Command::new("export")
+                .about("把實體輸出成 STEP／STL，或把視角投影成 SVG／DXF")
+                .arg(file_arg())
+                .arg(Arg::new("out").long("out").required(true).value_name("檔案").help("輸出檔，副檔名決定格式（step、stp、stl、svg、dxf）"))
+                .arg(Arg::new("id").long("id").action(ArgAction::Append).value_name("ID").help("只輸出指定物件（可重複）"))
+                .arg(
+                    Arg::new("view")
+                        .long("view")
+                        .value_name("視圖")
+                        .help("SVG／DXF 的視角：front、back、left、right、top、bottom、iso，預設 front"),
+                )
+                .arg(
+                    Arg::new("linear")
+                        .long("linear")
+                        .value_parser(clap::value_parser!(f64))
+                        .value_name("MM")
+                        .help("STL 的弦差，預設 0.1"),
+                )
+                .arg(force_arg()),
+        )
+        .subcommand(
+            Command::new("ops")
+                .about("列出所有操作，或查某個操作的參數與範例")
+                .arg(Arg::new("name").value_name("操作名稱").required(false).help("要查的操作，省略則列出全部")),
+        )
+        .subcommand(
+            Command::new("snapshot")
+                .about("不需要顯示卡，把目前視角畫成 PNG")
+                .arg(file_arg())
+                .arg(Arg::new("out").long("out").required(true).value_name("檔案").help("輸出的 PNG 檔"))
+                .arg(Arg::new("id").long("id").action(ArgAction::Append).value_name("ID").help("只畫指定物件（可重複）"))
+                .arg(
+                    Arg::new("view")
+                        .long("view")
+                        .value_name("視圖")
+                        .help("視角：front、back、left、right、top、bottom、iso，預設 iso"),
+                )
+                .arg(Arg::new("size").long("size").value_name("寬x高").help("圖片尺寸，預設 800x600；每邊 64 到 4096"))
+                .arg(force_arg()),
+        )
+}
+
+fn file_arg() -> Arg {
+    Arg::new("file").required(true).value_name("檔案")
+}
+
+fn force_arg() -> Arg {
+    Arg::new("force").long("force").action(ArgAction::SetTrue).help("覆蓋既有檔案")
+}

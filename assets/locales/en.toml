@@ -1,0 +1,1773 @@
+# English (fallback language). Keep the key set identical to zh-TW.toml.
+
+[dialog.confirm]
+cancel = "Cancel"
+ok = "OK"
+
+[dialog.shot]
+filter = "PNG image"
+
+[err]
+no_selection = "Select an object first"
+
+[err.copy]
+no_selection = "Select the objects to copy first"
+
+[err.shot]
+empty = "The capture area is empty"
+failed = "Screenshot failed: {error}"
+
+[menu.display]
+geom_snap = "Object Snap"
+pick_filter = "  Pick Filter"
+shaded = "Shaded Only"
+shaded_edges = "Shaded with Edges"
+wire = "Wireframe"
+pick_auto = "Auto"
+pick_face = "Face"
+pick_edge = "Edge"
+pick_vertex = "Vertex"
+pick_solid = "Solid"
+
+[menu.edit]
+redo = "Redo"
+undo = "Undo"
+
+[menu.file]
+export_2d_dxf = "Export 2D DXF…"
+export_2d_svg = "Export 2D SVG…"
+export_step = "Export STEP…"
+export_stl = "Export STL…"
+import_123dx = "Import .123dx…"
+import_2d = "Import 2D (SVG / DXF)…"
+import_step = "Import STEP…"
+import_stl = "Import STL…"
+label = "File"
+new = "New Document"
+open = "Open Project…"
+save = "Save Project"
+save_as = "Save As…"
+tip = "New, open and save projects; import STL, STEP, .123dx, SVG or DXF; export STL, STEP or the current view as 2D"
+
+[menu.lang]
+reload = "Reload languages"
+reload_tip = "Development only: reload the external translation files in the locales folder next to the program"
+
+[menu.visibility]
+hide_selected = "Hide Selected Objects"
+show_all = "Show all"
+
+[msg]
+count = "{count} objects"
+list_sep = "; "
+
+[msg.lang]
+error_sep = "; "
+reloaded = "Reloaded {count} external language file(s)"
+
+[msg.shot]
+saved = "Screenshot saved: {path}"
+
+[msg.snap]
+off = "Snapping off"
+on = "Snapping on"
+
+[panel.snap]
+angle = "Angle snap"
+grid = "Grid snap"
+target_vertex = "Endpoint"
+target_mid = "Edge midpoint"
+target_edge = "Edge"
+sketch_end = "Endpoint"
+sketch_mid = "Midpoint"
+sketch_center = "Center"
+sketch_edge = "Edge"
+sketch_grid = "Grid"
+
+[tool.align]
+label = "Align"
+tip = "Align the selected objects' positions (A); select two or more"
+
+[tool.angle]
+label = "Angle dimension"
+tip = "Angle dimension: click the vertex and both endpoints, then drag out the angle arc"
+
+[tool.cat.combine]
+label = "Combine"
+tip = "Combine: union, cut, intersect (select the target first, then {mod}-select the sources)"
+
+[tool.cat.construct]
+label = "Build"
+tip = "Build: extrude, revolve"
+
+[tool.cat.edit]
+label = "Edit"
+tip = "Delete, show / hide, material, color, object tree"
+
+[tool.cat.group]
+tip = "Group / ungroup"
+
+[tool.cat.measure]
+label = "Measure/Annotate"
+tip = "Measure and annotate"
+
+[tool.cat.modify]
+label = "Modify"
+tip = "Modify: push/pull faces, tweak edges, fillet, chamfer, shell"
+
+[tool.cat.pattern]
+label = "Pattern"
+tip = "Patterns and mirror"
+
+[tool.cat.prim]
+label = "Basic shapes"
+tip = "Basic shapes and planes"
+
+[tool.cat.sketch]
+label = "Sketch"
+tip = "Sketch drawing and editing"
+
+[tool.cat.snap]
+tip = "Snap: fit one face onto another (T)"
+
+[tool.cat.transform]
+label = "Transform"
+tip = "Transform: move/rotate, align, smart scale, scale"
+
+[tool.chamfer]
+label = "Chamfer"
+tip = "Select edges, then set the distance"
+
+[tool.color]
+label = "Color"
+tip = "Change color quickly"
+
+[tool.common]
+label = "Intersect"
+tip = "Keep only the overlapping part"
+
+[tool.copy]
+label = "Copy"
+tip = "Copy the selected objects ({mod}+C)"
+
+[tool.cut]
+label = "Cut"
+tip = "Subtract the source solids from the target solid"
+
+[tool.delete]
+label = "Delete"
+tip = "Delete the selected objects (Delete)"
+
+[tool.dim]
+label = "Distance dimension"
+tip = "Distance dimension: create a permanent dimension line in the 3D view"
+
+[tool.display]
+tip = "Display mode, pick filter and snap options"
+
+[tool.edgetweak]
+label = "Edge tweak"
+tip = "Select a solid edge or vertex first"
+
+[tool.extrude]
+label = "Extrude"
+tip = "Extrude a sketch region or a solid face"
+
+[tool.face]
+tip = "Place a plane directly on a grid face or object surface (it can be extruded or revolved right away)"
+
+[tool.face_circle]
+label = "Circle face"
+
+[tool.face_ellipse]
+label = "Ellipse face"
+
+[tool.face_polygon]
+label = "Polygon face"
+
+[tool.face_rect]
+label = "Rectangle face"
+
+[tool.fillet]
+label = "Fillet"
+tip = "Select edges, then set the radius"
+
+[tool.fit]
+tip = "Fit all (F)"
+
+[tool.grid]
+tip = "Show / hide grid"
+
+[tool.group]
+label = "Group"
+tip = "Group the selected objects (select two or more)"
+
+[tool.help]
+label = "Help"
+tip = "Keyboard and mouse help"
+
+[tool.hide]
+label = "Hide"
+tip = "Hide the selected objects"
+
+[tool.import]
+label = "Mesh to solid"
+tip = "Mesh to solid: convert an imported STL mesh into a solid that supports boolean operations and STEP export"
+
+[tool.material]
+label = "Material"
+tip = "Material and color"
+
+[tool.measure]
+label = "Measure"
+tip = "Measure (I): click two points for a distance or a face angle; circles and arcs show radius / diameter"
+
+[tool.mirror]
+label = "Mirror"
+tip = "Mirror: copy to the opposite side of a plane"
+
+[tool.move]
+label = "Move/Rotate"
+tip = "Move/Rotate ({mod}+T): arrows move, the round handle rotates, the small square drags on the plane"
+
+[tool.nav_orbit]
+tip = "Orbit: drag with the left button to rotate the view (right-drag always works)"
+
+[tool.nav_pan]
+tip = "Pan: drag with the left button to move the view (middle-drag always works)"
+
+[tool.nav_zoom]
+tip = "Zoom: drag up and down with the left button (the wheel always works)"
+
+[tool.note]
+label = "Text note"
+tip = "Text note: add a leader-line note at a chosen spot on the model"
+
+[tool.paste]
+label = "Paste"
+tip = "Paste ({mod}+V)"
+
+[tool.pat_circ]
+label = "Circular pattern"
+tip = "Circular pattern: copies rotated around an axis"
+
+[tool.pat_path]
+label = "Path pattern"
+tip = "Path pattern: copies along an edge or a sketch line"
+
+[tool.pat_rect]
+label = "Rectangular pattern"
+tip = "Rectangular pattern: copies along one or two edge directions"
+
+[tool.prim]
+tip = "The preview follows the mouse; click a grid face or object surface to place it; enter the size below first"
+
+[tool.prim_box]
+label = "Box"
+
+[tool.prim_cone]
+label = "Cone"
+
+[tool.prim_cylinder]
+label = "Cylinder"
+
+[tool.prim_hemisphere]
+label = "Hemisphere"
+
+[tool.prim_prism]
+label = "Prism"
+
+[tool.prim_pyramid]
+label = "Pyramid"
+
+[tool.prim_sphere]
+label = "Sphere"
+
+[tool.prim_thread]
+label = "Thread"
+
+[tool.prim_torus]
+label = "Torus"
+
+[tool.prim_wedge]
+label = "Wedge"
+
+[tool.pushpull]
+label = "Push/Pull"
+tip = "Click a solid face first, then push or pull"
+
+[tool.radius]
+label = "Radius dimension"
+tip = "Radius / diameter dimension: click a circle or arc and drag out the dimension line"
+
+[tool.redo]
+tip = "Redo ({mod}+Y)"
+
+[tool.revolve]
+label = "Revolve"
+tip = "Select a profile, then revolve it around an axis"
+
+[tool.scale]
+label = "Scale"
+tip = "Scale (S)"
+
+[tool.screenshot]
+tip = "Screenshot: save the current 3D view as PNG"
+
+[tool.select]
+label = "Object tree"
+tip = "Show / hide the object tree and properties window"
+
+[tool.shell]
+label = "Shell"
+tip = "Select an open face or a solid first"
+
+[tool.show]
+tip = "Show all hidden objects (Shift+H)"
+
+[tool.sk_arc3]
+label = "Three-point arc"
+
+[tool.sk_arcc]
+label = "Center arc"
+tip = "Arc from the center"
+
+[tool.sk_circle]
+label = "Circle"
+tip = "Sketch circle: click the center, then the radius"
+
+[tool.sk_ellipse]
+label = "Ellipse"
+tip = "Sketch ellipse"
+
+[tool.sk_extend]
+label = "Extend"
+tip = "Extend: lengthen a line to the nearest line"
+
+[tool.sk_fillet]
+label = "Sketch fillet"
+
+[tool.sk_offset]
+label = "Offset"
+tip = "Offset the outline"
+
+[tool.sk_polygon]
+label = "Polygon"
+tip = "Sketch regular polygon"
+
+[tool.sk_polyline]
+label = "Polyline"
+tip = "Polyline: click points one by one; Enter to finish"
+
+[tool.sk_project]
+label = "Project"
+tip = "Project the outline of a solid face onto the sketch plane"
+
+[tool.sk_rect]
+label = "Rectangle"
+tip = "Sketch rectangle: click two opposite corners"
+
+[tool.sk_spline]
+label = "Spline"
+tip = "Spline: click points one by one; Enter to finish"
+
+[tool.sk_trim]
+label = "Trim"
+tip = "Trim: click the segment to remove"
+
+[tool.smartscale]
+label = "Smart scale"
+tip = "Smart scale: edit length, width and height directly on the object (select one object only)"
+
+[tool.snap]
+label = "Snap faces"
+tip = "Snap one face onto another (T)"
+
+[tool.snapon]
+tip = "Snap toggle: grid and angle snapping (hold Alt while dragging to pause)"
+
+[tool.text]
+label = "Text"
+tip = "Text: create extruded 3D text with a system font"
+
+[tool.undo]
+tip = "Undo ({mod}+Z)"
+
+[tool.ungroup]
+label = "Ungroup"
+tip = "Ungroup the selected group"
+
+[tool.union]
+label = "Union"
+tip = "Merge the source solids into the target solid"
+
+[tool.visibility]
+tip = "Show / hide"
+
+[tool.ctx_extrude_face]
+label = "Extrude face"
+tip = "Extrude the imported closed face into a solid"
+
+[tool.ctx_to_sketch]
+label = "Convert to sketch"
+tip = "Convert to editable sketch segments"
+
+[tool.ctx_extrude]
+label = "Extrude"
+tip = "Extrude: click a sketch region, then drag the arrow or enter a distance"
+
+[tool.ctx_revolve]
+label = "Revolve"
+tip = "Revolve: select a profile, then a rotation axis"
+
+[tool.ctx_edit_sketch]
+label = "Edit sketch"
+tip = "Enter 2D sketch edit mode"
+
+[tool.ctx_move]
+label = "Move/Rotate"
+tip = "Move/Rotate ({mod}+T)"
+
+[tool.ctx_move_sketch]
+tip = "Move/Rotate sketch ({mod}+T)"
+
+[tool.ctx_hide]
+label = "Hide"
+tip = "Hide the selected objects; use Show/Hide on the right or Shift+H to show all"
+
+[tool.ctx_hide_sketch]
+tip = "Hide sketch"
+
+[tool.ctx_copy]
+label = "Copy"
+tip = "Make a copy ({mod}+D)"
+
+[tool.ctx_delete]
+label = "Delete"
+
+[tool.ctx_delete_sketch]
+tip = "Delete sketch (Delete)"
+
+[tool.ctx_delete_body]
+tip = "Delete object (Delete)"
+
+[tool.ctx_face_sketch]
+label = "Sketch on face"
+tip = "Create a sketch on this face"
+
+[tool.ctx_pushpull]
+label = "Push/Pull"
+tip = "Push or pull the selected face in or out"
+
+[tool.ctx_shell]
+label = "Shell"
+tip = "Shell with the selected face as the opening"
+
+[tool.ctx_smartscale]
+label = "Smart scale"
+tip = "Smart scale: edit length, width and height directly on the object"
+
+[tool.ctx_scale]
+label = "Scale"
+tip = "Scale: uniform or non-uniform"
+
+[tool.ctx_align]
+label = "Align"
+tip = "Align the position of the selected objects (A)"
+
+[tool.ctx_material]
+label = "Material"
+tip = "Material and color"
+
+[tool.ctx_export]
+label = "Export"
+tip = "Export the selected objects (STL / STEP)"
+
+[tool.ctx_print3d]
+label = "3D print"
+tip = "Save the selected objects as a temporary STL and open it in the default slicer"
+
+[tool.ctx_snap]
+label = "Snap"
+tip = "Snap one face onto another (T)"
+
+[tool.ctx_union]
+label = "Union"
+tip = "Union: the first selected object is the target"
+
+[tool.ctx_cut]
+label = "Cut"
+tip = "Cut: subtract the other objects from the first selected"
+
+[tool.ctx_common]
+label = "Intersect"
+tip = "Intersect: keep only the overlapping part"
+
+[tool.ctx_group]
+label = "Group"
+tip = "Group the selected objects"
+
+[tool.ctx_ungroup]
+label = "Ungroup"
+tip = "Ungroup"
+
+[tool.ctx_edgetweak]
+label = "Tweak stretch"
+tip = "Drag the arrow to stretch the edge freely"
+
+[tool.ctx_fillet]
+label = "Fillet"
+tip = "Fillet the selected edges"
+
+[tool.ctx_chamfer]
+label = "Chamfer"
+tip = "Chamfer the selected edges"
+
+[panel.node]
+group = "Group"
+face2d = "2D face"
+sketch = "Sketch"
+solid = "Solid"
+extrude = "Extrude"
+revolve = "Revolve"
+pushpull = "Push/Pull"
+fillet = "Fillet"
+chamfer = "Chamfer"
+shell = "Shell"
+edgetweak = "Edge tweak"
+text_extrude = "Profile extrude"
+nurbs = "Freeform surface"
+imported = "Imported solid"
+mesh = "Mesh"
+step_part = "STEP part"
+union_solid = "Union solid"
+cut_solid = "Cut solid"
+common_solid = "Intersect solid"
+pushpull_solid = "Push/Pull"
+text_solid = "Text extrude"
+
+[panel.place]
+hint_prim = "Tab: next field · click a grid face or object surface to place"
+hint_face = "Tab: next field · click a grid face or object surface to create a plane"
+
+[panel.button]
+done = "Done"
+cancel = "Cancel"
+apply = "Apply"
+confirm = "Confirm"
+
+[panel.scale]
+axis_factor = "{axis} factor"
+factor = "Factor"
+uniform = "Uniform"
+nonuniform = "Non-uniform"
+len_x = "Length (X)"
+len_y = "Width (Y)"
+len_z = "Height (Z)"
+orig_size = "Original size {x} × {y} × {z} mm\nBottom center stays fixed"
+
+[panel.sel]
+count = "{count} objects"
+tip = "Selected: {name} (click to toggle the object tree and properties)"
+edge_count = "Solid edges × {count}"
+point = "Point ({x}, {y}, {z})"
+
+[panel.hint]
+cancel_suffix = "{prompt}. Esc to cancel."
+place_size = "Place {name}: enter size (Tab: next field), click a grid face or object surface to place; Esc to cancel."
+sketch = "Sketch: click to place points (type numbers directly, Tab for the next field, Enter to confirm); endpoints, midpoints, centers and grid points snap; Enter ends polylines and splines, Esc exits."
+extrude = "Extrude: drag the arrow or enter a distance; Enter to apply, Esc to cancel."
+revolve = "Revolve: click a sketch line or a solid straight edge as the axis (or pick the sketch X/Y axis), enter an angle and press Enter; Esc to cancel."
+fillet = "Fillet: drag the arrow or enter a radius, then apply; Esc to cancel."
+chamfer = "Chamfer: drag the arrow or enter a distance, then apply; Esc to cancel."
+shell = "Shell: enter a thickness, then apply; Esc to cancel."
+edgetweak = "Edge tweak: enter ΔX / ΔY / ΔZ to stretch the edge freely; apply or Esc to cancel."
+text = "Text: enter the text, font and height, then apply; Esc to cancel."
+nav_orbit = "Orbit mode: drag with the left button to rotate the view."
+nav_pan = "Pan mode: drag with the left button to move the view."
+nav_zoom = "Zoom mode: drag up and down with the left button to zoom."
+scale = "Scale: choose uniform or non-uniform, enter a factor, or drag an arrow on the object; Enter to apply, Esc to cancel."
+edge_selected = "Solid edges selected: click Tweak stretch, Fillet or Chamfer on the floating bar; hold {mod} to select more; Esc to cancel."
+vertex_selected = "Vertex selected; Esc to cancel."
+idle = "Pick a shape from the toolbar to start. Left-click to select, drag on empty space for a box selection, right-drag to orbit, middle-drag to pan, wheel to zoom, F1 for help."
+gizmo = "Drag the arrows to move, the round handle to rotate, the small square to move on the plane; click an arrow to type a distance directly."
+context = "Use the context bar below; {mod}+T to move/rotate; drag an object directly to move it along the grid."
+place_cursor = "Click a grid face or object surface to place {name}"
+feature_extrude = "Drag the arrow or type a distance; Enter to confirm, Esc to cancel"
+feature_revolve = "Click a sketch line or a solid's straight edge as the axis; type an angle, Enter to confirm"
+feature_fillet = "Drag the arrow or type a radius; more edges can be added; Enter to confirm"
+feature_chamfer = "Drag the arrow or type a distance; more edges can be added; Enter to confirm"
+feature_edgetweak = "Drag the arrow or type ΔX / ΔY / ΔZ; Enter to confirm, Esc to cancel"
+feature_shell = "Drag the arrow or type a thickness; click faces to add or remove openings; Enter to confirm"
+feature_text = "Type the text and extrusion depth; Enter to confirm"
+scale_input = "Type a factor or size; Enter to apply, Esc to cancel"
+armed_extrude = "Extrude: click a sketch region or a solid face"
+armed_pushpull = "Push/Pull: click a face on the solid"
+armed_revolve = "Revolve: click a sketch region (the profile)"
+armed_edgetweak = "Edge tweak: click the solid edge to stretch freely"
+armed_fillet = "Fillet: click the solid edge to round"
+armed_chamfer = "Chamfer: click the solid edge to chamfer"
+armed_shell = "Shell: click the face to open"
+dragging = "Moving: X {x} mm, Y {y} mm (hold Alt to skip grid snapping)"
+box_crossing = "Box select: right to left, every object touched is selected."
+box_enclosing = "Box select: left to right, only fully enclosed objects are selected."
+
+[panel.status]
+on = "On"
+off = "Off"
+busy = "Busy"
+ready = "Ready"
+count = "Objects: {count}"
+selected_size = "Selected: {name} | Size {x} × {y} × {z} mm"
+selected = "Selected: {name}"
+line = "Snap: {snap} | Unit: mm | Modeling kernel: {busy}"
+
+[err.print]
+none = "No solid to print"
+open_failed = "Could not open {path}: {e}"
+
+[msg.print]
+preparing = "Preparing the 3D print file…"
+opened = "Opened the print file in the default app"
+
+[panel.tree]
+title = "Object tree and properties"
+empty = "The workspace is empty"
+item_hidden = "{icon} {label} (hidden)"
+show_item = "Show this object"
+hide_item = "Hide this object"
+edit = "Edit"
+edit_sketch_hover = "Enter 2D sketch edit mode"
+
+[panel.thread]
+custom = "Custom"
+trapezoid = "Trapezoid"
+triangle = "60° triangle"
+left = "Left-hand"
+right = "Right-hand"
+lead = "Top/bottom chamfer"
+
+[panel.inspector]
+title = "Properties and size"
+none = "No object selected"
+none_hint = "Select a 3D model or an object in the scene tree to view and edit precise size, transform and material."
+name = "Name"
+sketch_info = "Entities: {entities} | closed regions: {regions}"
+selected_count = "{count} objects selected"
+extrude = "Extrude"
+bbox = "Bounding box (mm)"
+volume = "Volume: {mm3} mm³ ({cm3} cm³)"
+geom_params = "{kind} parameters"
+edge_unit = "sides"
+transform = "Precise transform"
+position = "Position (mm)"
+rotation = "Rotation (°)"
+scale_factor = "Scale factor"
+color_material = "Color and material"
+overlay = "(overlay)"
+hex = "Hex code"
+material_panel = "Material panel…"
+
+[panel.kind]
+sketch_extrude = "Sketch extrude"
+sketch_revolve = "Sketch revolve"
+pushpull = "Push/Pull"
+fillet = "Edge fillet"
+chamfer = "Edge chamfer"
+shell = "Shell"
+edgetweak = "Edge tweak"
+text_extrude = "Profile extrude"
+nurbs = "Freeform surface"
+imported = "STEP solid"
+mesh = "STL mesh"
+group = "Group"
+sketch2d = "2D sketch"
+
+[panel.pattern]
+spacing = "Spacing"
+spacing2 = "Spacing 2"
+spacing_even = "Spacing (0 = even)"
+count = "Count"
+count2 = "Count 2"
+total_angle = "Total angle"
+copies = "{count} copies"
+step1 = "Step 1/2: click the items to pattern"
+dir_first = "Step 2/2: click an edge for the direction (two edges = 2D pattern)"
+dir_more = "Click a second edge for a 2D pattern; enter spacing and count, then Enter"
+axis_pick = "Step 2/2: click the rotation axis (a straight edge, or a circular edge = around its center)"
+circ_input = "Enter count and angle, then Enter"
+path_pick = "Step 2/2: click an edge or sketch line as the path"
+path_input = "Enter count; spacing 0 = evenly spaced along the whole path, then Enter"
+mirror_pick = "Step 2/2: click the plane to use as the mirror"
+mirror_input = "Enter to confirm, or click another plane to change the mirror"
+missing_items = "Click the items to pattern first"
+missing_mirror = "Click the mirror plane first"
+missing_axis = "Click the rotation axis first"
+missing_path = "Click an edge as the path first"
+missing_dir = "Click an edge for the direction first"
+
+[panel.arrange]
+stage_first = "Step 1/2: click a face on the object to move"
+stage_second = "Step 2/2: click a face on the target object"
+align_cursor = "Click a dot to align (click empty space to finish)"
+snap_cursor_source = "Click a face on the object to move"
+snap_cursor_target = "Click a face on the target object"
+status_align = "Align: click a dot beside an object to align along X/Y/Z (hover to preview); click empty space or press Esc to finish."
+status_snap_source = "Snap: click a face on the object to move; Esc to cancel."
+status_snap_target = "Snap: now click a face on the target object; Esc to cancel."
+click_dots = "Click a dot or button to align"
+aligned_already = "Already aligned in this direction"
+done = "Done"
+hint_x_min = "X axis: align left"
+hint_x_center = "X axis: align center"
+hint_x_max = "X axis: align right"
+hint_y_min = "Y axis: align front"
+hint_y_center = "Y axis: align center"
+hint_y_max = "Y axis: align back"
+hint_z_min = "Z axis: align bottom"
+hint_z_center = "Z axis: align center"
+hint_z_max = "Z axis: align top"
+btn_left = "Left"
+btn_right = "Right"
+btn_front = "Front"
+btn_back = "Back"
+btn_down = "Bottom"
+btn_up = "Top"
+btn_center = "Center"
+
+[panel.resize]
+hint_release = "Release the mouse to finish this direction (hold Alt to skip snapping)"
+hint_drag = "Drag the arrow to change the size in this direction"
+hint_idle = "Click a dimension to type, or drag an arrow; green check to confirm"
+hint = "Click a dimension on the object to type a new size, or drag an arrow to change one direction"
+status = "Smart scale: click a dimension to type a new size, or drag an arrow to change one direction; green check to confirm, Esc to cancel."
+edit_tip = "Click to enter a new {name}"
+confirm_tip = "Confirm (Enter)"
+cancel_tip = "Cancel (Esc)"
+
+[err.pattern]
+need_items = "Pattern needs at least one item"
+need_path = "Click a sketch line or solid edge as the path"
+need_plane = "Click a plane to use as the mirror"
+need_axis = "Click a straight edge or circular edge"
+need_line = "Click a straight edge"
+dir_same = "The second direction must differ from the first"
+path_short = "This line is too short to be a path"
+count_min = "Count must be at least 2 to create copies"
+
+[err.arrange]
+align_need_two = "Align needs at least two solids or groups selected"
+snap_need_two = "Snap needs at least two objects"
+snap_need_other = "Click a face on another object"
+
+[err.resize]
+need_selection = "Select the object to resize first"
+only_one = "Smart scale needs exactly one object (group multiple objects first)"
+only_solid = "Smart scale only applies to solids or groups"
+not_ready = "The object is still being computed, please wait"
+size_positive = "Size must be greater than 0"
+
+[msg.arrange]
+snap_source_picked = "Source face selected; now click a face on the target object"
+
+[msg.resize]
+unchanged = "Size unchanged"
+changed = "Size {from} → {to} mm"
+
+[panel.feature]
+axis_sketch_y = "Sketch Y axis"
+axis_sketch_x = "Sketch X axis"
+axis_custom_edge = "Picked line"
+title_revolve = "Sketch revolve"
+title_text = "3D text extrude"
+depth_hint = "Depth {v} mm"
+thick_hint = "Thickness {v} mm"
+radius_hint = "Fillet R{v} mm"
+chamfer_hint = "Chamfer {v} mm"
+dist = "Distance"
+draft = "Draft angle"
+angle = "Angle"
+axis = "Axis"
+axis_hint = "You can also click a sketch line or solid straight edge as the axis"
+edges_selected = "{count} edges selected"
+radius = "Fillet radius"
+chamfer_dist = "Chamfer distance"
+thickness = "Thickness"
+faces_removed = "Remove {count} open faces"
+direction = "Direction"
+text = "Text"
+font = "Font"
+text_size = "Text height"
+extrude_depth = "Extrude depth"
+bool = "Boolean"
+apply_finish = "Apply"
+bool_auto = "Auto"
+bool_new = "New solid"
+bool_union = "Union"
+bool_cut = "Cut"
+bool_common = "Intersect"
+shell_in = "Inward"
+shell_out = "Outward"
+shell_both = "Both sides"
+
+[err.feature]
+revolve_no_axis = "No custom axis set yet; choose the sketch X or Y axis"
+text_empty = "Text cannot be empty"
+text_height_min = "Text height must be greater than 0.5 mm"
+no_system_font = "No usable system font found"
+preview_failed = "Could not generate the feature preview"
+verify_failed = "Feature verification failed: {e}"
+
+[panel.sketch]
+title = "2D sketch"
+info = "({entities} lines / {regions} closed regions)"
+sides = "Sides"
+sides_unit = "sides"
+radius = "Radius"
+offset = "Offset"
+snap = "Snap"
+align_view = "Face view"
+revolve = "Revolve"
+finish = "Finish sketch"
+tool_select = "Select"
+tool_rect = "Rectangle"
+tool_circle = "Circle"
+tool_polyline = "Polyline"
+tool_arc3 = "3-point arc"
+tool_arc_center = "Center arc"
+tool_polygon = "Polygon"
+tool_ellipse = "Ellipse"
+tool_spline = "Spline"
+tool_trim = "Trim"
+tool_extend = "Extend"
+tool_fillet = "Fillet"
+tool_project = "Project edges"
+dim_polygon = "{n} sides R={r}mm"
+dim_semi_axes = "Semi-axes {rx} × {ry} mm"
+hint_select = "Click a sketch line to select; double-click to exit. Click a closed filled region to extrude or revolve it."
+hint_rect_first = "Rectangle: click the first corner"
+hint_rect_second = "Rectangle: click the opposite corner to finish"
+hint_circle_center = "Circle: click the center"
+hint_circle_radius = "Circle: click on the circumference to set the radius"
+hint_polyline_start = "Polyline: click the start (click the start again to close)"
+hint_polyline_next = "Polyline: click the next vertex (double-click or Enter to finish)"
+hint_arc3_start = "3-point arc: click the start"
+hint_arc3_mid = "3-point arc: click a point on the arc"
+hint_arc3_end = "3-point arc: click the end to finish"
+hint_arcc_center = "Center arc: click the center"
+hint_arcc_start = "Center arc: click the arc start (sets the radius)"
+hint_arcc_end = "Center arc: click the arc end angle"
+hint_polygon_center = "Polygon: click the center"
+hint_polygon_vertex = "Polygon: click an outer vertex to finish"
+hint_ellipse_center = "Ellipse: click the center"
+hint_ellipse_axis = "Ellipse: click the major axis end (sets the X semi-axis and direction)"
+hint_ellipse_minor = "Ellipse: click another point to set the minor radius"
+hint_spline_start = "Spline: click the start"
+hint_spline_next = "Spline: click control points (double-click or Enter to finish; click the start to close)"
+hint_trim = "Trim: click the segment to remove where it crosses another element"
+hint_extend = "Extend: click near the endpoint to extend to an intersection"
+hint_fillet = "Sketch fillet: click near the corner where two lines meet"
+hint_offset_pick = "Offset: click the line, circle or arc to offset first"
+hint_offset_side = "Offset: click the side to offset toward"
+hint_project = "Project: click any 3D face to project its edges as sketch elements"
+dim_width = "Width"
+dim_height = "Height"
+dim_radius = "Radius"
+dim_major_radius = "Major radius"
+dim_minor_radius = "Minor radius"
+dim_angle = "Angle"
+dim_length = "Length"
+
+[err.sketch]
+rect_zero = "Rectangle width and height cannot be zero"
+circle_small = "Circle radius is too small"
+arc3_collinear = "The three points are nearly collinear and cannot form an arc"
+arcc_small = "Center arc radius is too small"
+polygon_small = "Polygon radius is too small"
+ellipse_small = "Ellipse semi-axis is too small"
+trim_pick = "Click close to the element to trim"
+extend_pick = "Click close to the end of the line to extend"
+offset_pick = "Click the line to offset first"
+region_failed = "Failed to analyze sketch regions: {e}"
+
+[msg.sketch]
+rect_done = "Rectangle drawn"
+rect_corner = "Click the opposite corner of the rectangle"
+circle_done = "Circle drawn R={r}mm"
+circle_radius = "Move the cursor and click to set the radius"
+polyline_closed = "Polyline closed"
+polyline_added = "Polyline segment added (double-click or Enter to finish)"
+polyline_next = "Polyline: click the next vertex"
+polyline_finished = "Polyline finished"
+arc3_second = "3-point arc: click the second point on the arc"
+arc3_end = "3-point arc: click the end point"
+arc3_done = "3-point arc drawn"
+arcc_start = "Center arc: click the arc start"
+arcc_end = "Center arc: click the end angle"
+arcc_done = "Center arc drawn"
+polygon_vertex = "Polygon: click an outer vertex"
+polygon_done = "Regular {n}-sided polygon drawn"
+ellipse_axis = "Ellipse: click the major axis end"
+ellipse_minor = "Ellipse: move to set the minor radius, then click"
+ellipse_done = "Ellipse drawn {rx}×{ry}mm"
+spline_closed = "Closed spline drawn"
+spline_next = "Spline: click the next control point (double-click or Enter to finish)"
+spline_finished = "Spline finished"
+trim_done = "Element trimmed"
+extend_done = "Element extended"
+fillet_done = "Sketch fillet added R={r}mm"
+offset_done = "Offset {d}mm"
+offset_side = "Offset: click the side to offset toward"
+exited = "Exited 2D sketch mode"
+entered = "Entered 2D sketch mode (Esc to exit, right-drag to orbit)"
+done = "Sketch editing finished"
+region_selected = "Selected closed sketch region (area {area} mm²)"
+
+[dialog.filter]
+project = "Drawing123D Project"
+stl = "STL mesh"
+step = "STEP solid file"
+dx123 = ".123dx file"
+vector_2d = "{kind} 2D vector file"
+
+[dialog.import2d]
+filter = "2D vector file (SVG / DXF)"
+
+[dialog.svg_source]
+title = "Choose SVG source"
+prompt = "Choose the application that created \"{file}\" (this sets the import scale):"
+preview = "Size after import: {w} × {h} mm ({closed} closed, {open} open)"
+note = "Note: choose according to the unit settings of the drawing software. The actual size in mm is shown above."
+illustrator = "Adobe Illustrator, VectorCraft, Autodesk Graphic"
+illustrator_sub = "Units converted at 72 DPI (1 pt = 0.3528 mm)"
+inkscape = "Inkscape"
+inkscape_sub = "Units converted at Inkscape 96 DPI (90 DPI before v0.91)"
+actual = "File exported at actual size by another application"
+actual_sub = "(CorelDRAW, Tinkercad, Drawing123D, etc. — 1:1 mm)"
+
+[err.import2d]
+failed = "Import 2D failed: {error}"
+
+[msg.import2d]
+cancelled = "Import cancelled"
+done = "Imported \"{file}\" ({w}×{h} mm) — {reason}"
+
+[panel.measure]
+title_radius = "Radius / Diameter Dimension"
+label = "Label"
+label_hint = "Optional, e.g. Total length"
+kind_radius = "Radius (R)"
+kind_diameter = "Diameter (Ø)"
+note = "Note"
+hide = "Hide annotations"
+show = "Show annotations"
+clear_all = "Clear all"
+delete_tip = "Delete this annotation"
+result_dist = "Distance {dist} mm (ΔX {dx}, ΔY {dy}, ΔZ {dz})"
+result_face_angle = " | Face angle {angle}°"
+result_radius = "Radius R {radius} mm | Diameter Ø {diameter} mm (click a second point to measure a distance)"
+pin = "Pin as dimension"
+pin_angle = "Pin angle dimension"
+pull_radius = "Pull radius dimension"
+pull_diameter = "Pull diameter dimension"
+restart = "Measure again"
+hint_measure_start = "Click the measurement start point"
+hint_measure_end = "Click the measurement end point"
+hint_measure_new = "Click anywhere to start a new measurement, or pin it as a dimension"
+hint_dim_start = "Click the dimension start point"
+hint_dim_end = "Click the dimension end point"
+hint_radius_pick = "Click a circle, arc, cylinder or sphere"
+hint_radius_pull = "Move the mouse outward to pull the leader, then click to place the label"
+hint_angle_1 = "Step 1/4: click the angle vertex"
+hint_angle_2 = "Step 2/4: click a point on the first arm"
+hint_angle_3 = "Step 3/4: click a point on the second arm"
+hint_angle_4 = "Step 4/4: move the mouse to pull the arc, then click to place it"
+hint_note = "Click a model, sketch or grid face to place the note"
+
+[err.measure]
+need_circle = "Click a circle, arc, cylinder or sphere"
+arm_at_vertex = "The first arm end cannot coincide with the vertex"
+arms_collinear = "The two arms point the same way; pick points in different directions"
+
+[panel.mesh]
+kind_revolve = "Revolved body"
+kind_helical = "Helical fastener"
+kind_extrude = "Planar profile extrusion"
+title = "Mesh to Solid"
+step_setup = "Step 1/3: review the mesh and choose a conversion method"
+step_running = "Step 2/3: converting"
+step_review = "Step 3/3: review the result (the converted shape is shown); undo is available after applying"
+method = "Method"
+mode_smart = "Smart rebuild (recommended)"
+mode_smart_tip = "Detect revolved bodies, threaded fasteners and extruded profiles and rebuild them as clean solids; if the rebuild deviates too much from the original mesh, switch to \"Restore planes and curved surfaces\" automatically"
+mode_native = "Restore planes and curved surfaces"
+mode_native_tip = "Merge coplanar triangles and restore holes, cones, spheres, fillets and other smooth surfaces to analytic geometry; falls back to the previous method if validation fails"
+mode_merge = "Merge coplanar only"
+mode_merge_tip = "Merge triangles on the same plane; curved surfaces stay as small triangles"
+mode_keep = "Keep triangles"
+mode_keep_tip = "Every triangle becomes a face; large meshes are very slow and produce large files"
+start = "Start conversion"
+running = "Converting item {done} of {total}… (large meshes take longer)"
+apply_count = "Apply ({count})"
+back = "Use another method"
+show_original = "Compare with original mesh"
+col_mesh = "Mesh object"
+col_item = "Item"
+col_triangles = "Triangles"
+col_vertices = "Vertices"
+col_closed = "Closed"
+col_size = "Size (mm)"
+col_volume = "Volume (mm³)"
+col_recognized = "Recognized as"
+col_volume_error = "Volume error"
+col_faces = "Triangles → faces"
+col_solids = "Solids"
+col_planes = "Planes"
+col_cylinders = "Cylinders / fillets"
+col_curved = "Other curved"
+col_view = "View"
+closed = "Closed"
+holes_fillable = "{open} open edges, {holes} holes can be filled"
+holes_unfillable = "{open} open edges, {remaining} still cannot be filled"
+passed_gate = "Passed accuracy check: 95% surface distance {d95} mm, bounding box difference {bbox}%"
+unrecognized = "Not recognized; using planes / cylinders"
+unrecognized_why = "No revolved body, threaded fastener or extruded profile detected"
+unused = "Not used"
+ok = "OK"
+not_converted = "Not converted"
+failed = "Conversion failed: {error}"
+note_not_solid = "Could not close into a solid; boolean operations may fail"
+note_bad_faces = "{count} faces could not be meshed; the view may show holes"
+note_volume = "Volume difference exceeds 1%; compare with the original mesh"
+note_no_cylinder = "No cylindrical faces recognized; curved surfaces are still made of small faces"
+note_many_faces = "{count} faces remain; some curved surfaces or fillets may be unrecovered"
+track = "Conversion"
+track_mechanical = "Mechanical part"
+track_mechanical_tip = "Restores planes, cylinders, cones, spheres and tori as exact faces; for parts exported from CAD"
+track_organic = "Organic model"
+track_organic_tip = "Reduces the face count, then turns each triangle into a smooth surface; for sculpts and AI-generated models. Sharp edges become slightly rounded"
+track_mesh_edit = "Edit as mesh"
+track_mesh_edit_tip = "No conversion: cut, drill and export STL with mesh booleans"
+track_mesh_edit_hint = "Mesh objects can be combined with boxes and cylinders by union, subtract and intersect. The result stays a mesh and can be exported as STL for printing"
+suggested = " (suggested)"
+target_faces = "Target faces"
+kind_smooth = "Smooth surface"
+organic_fallback = "Smooth surfaces failed; converted as a polyhedron"
+close = "Close"
+
+[err.mesh]
+not_mesh = "Only mesh objects are supported"
+item = "\"{name}\": {error}"
+need_selection = "Select the mesh objects to convert first (objects imported from STL)"
+nothing_to_apply = "No conversion result to apply"
+job_lost = "Conversion process was interrupted"
+failed = "Meshing failed: {e}"
+op_failed = "Mesh {op} failed: {e}"
+
+[msg.mesh]
+cancelled = "Mesh to solid cancelled"
+status_setup = "Mesh to solid: check the mesh and conversion method, then press \"Start conversion\" (Enter); Esc to cancel."
+status_running = "Mesh to solid: converting in the background; you can still orbit and zoom the view; Esc to cancel."
+status_review = "Mesh to solid: review the result, then press \"Apply\" (Enter) to replace the original mesh; Esc to cancel."
+running = "Running mesh {op}…"
+holes_warning = "; note: {count} faces could not be meshed, the view may have holes"
+
+[msg.measure]
+status_measure = "Measure: click two points for distance and angle (snaps to endpoints, midpoints, edges, centers, face centers); pin as dimension; Esc to finish."
+status_dim = "Dimension: click a start and end point to create a permanent dimension; Esc to finish."
+status_radius = "Radius / diameter: click a circle, arc, cylinder or sphere, then pull the leader and click to place; Esc to finish."
+status_angle = "Angle: click the vertex, then points on the two arms, then pull the arc and click to place; Esc to finish."
+status_note = "Note: type the text, then click the position to label; Esc to finish."
+snap_vertex = "Snap: endpoint"
+snap_mid = "Snap: edge midpoint"
+snap_center = "Snap: circle center"
+snap_face_center = "Snap: face center"
+snap_edge = "Snap: edge"
+snap_surface = "Snap: surface"
+snap_ground = "Snap: grid plane"
+
+[panel.gizmo]
+move_title = "Move along {axis}"
+rotate_title = "Rotate about {axis}"
+scale_title = "Scale {axis}"
+uniform_title = "Uniform scale"
+plane_title = "Plane move"
+rotate_overlay = "Rotate about {axis}: {angle}°"
+scale_overlay = "Scale {axis}: {factor}×"
+uniform_overlay = "Uniform scale: {factor}×"
+
+[err.scale]
+need_selection = "Select the objects to scale first"
+
+[msg.feature]
+edit_cancelled = "Feature edit cancelled"
+setting_cancelled = "Feature settings cancelled"
+applying = "Verifying and applying the feature…"
+
+[msg.tool]
+cancelled = "Tool cancelled"
+
+[msg.select]
+all = "Selected all {count} objects"
+count = "Selected {count} objects"
+edges = "Selected {count} edges"
+edge = "Selected edge #{index}"
+faces = "Selected {count} faces"
+plane = "Selected plane #{index} (can create a sketch or push/pull)"
+surface = "Selected surface #{index}"
+vertex = "Selected vertex ({x}, {y}, {z})"
+tangent_edges = "Selected tangent edge chain ({count} edges)"
+tangent_faces = "Selected tangent face chain ({count} faces)"
+
+[msg.revolve]
+axis_set = "Axis selected. Type an angle and press Enter"
+
+[msg.move]
+done = "Moved X {x} mm, Y {y} mm"
+
+[err.revolve]
+need_line = "Select a straight edge"
+bad_axis = "This line is perpendicular to the sketch plane or has zero length, so it cannot be the revolve axis"
+need_region = "Select a closed sketch region before revolving"
+
+[err.pushpull]
+plane_only = "Push/Pull works on planar faces only"
+
+[err.extrude]
+need_target = "Click a closed sketch region or a solid face before extruding or push/pull"
+
+[err.fillet]
+need_edges = "Select one or more edges before filleting"
+
+[err.chamfer]
+need_edges = "Select one or more edges before chamfering"
+
+[err.edge_feature]
+need_solid_edges = "Select solid edges first"
+
+[err.edgetweak]
+need_edges = "Select one or more edges before edge tweak"
+
+[err.shell]
+need_target = "Select a solid or its open face before shelling"
+
+[err.project]
+no_edges = "This plane has no outer edges to project"
+need_face = "Click the 3D solid face to project"
+failed = "Projection failed: {e}"
+
+[msg.project]
+done = "Projected {count} face edges onto the sketch"
+running = "Projecting the outer edges of the selected face…"
+
+[msg.status]
+ready_engine = "Ready"
+
+[err.op]
+failed = "{op} failed: {e}"
+
+[msg.op]
+running = "Running {op}…"
+
+[msg.import]
+skipped = "; some content could not be converted: {items}"
+step_parsing = "Parsing STEP file…"
+dx123_running = "Importing .123dx file…"
+
+[err.import]
+failed = "Import failed: {e}"
+read_failed = "Import failed: cannot read the file ({e})"
+stl_failed = "Failed to read STL: {e}"
+step_failed = "Failed to read STEP: {e}"
+
+[msg.file]
+opened = "Opened project: {path}{note}"
+fixed_ids = "(fixed {count} duplicate ids; takes effect after saving)"
+saved = "Saved: {path}"
+
+[err.file]
+open_failed = "Failed to open file: {e}"
+save_failed = "Save failed: {e}"
+
+[msg.export]
+view_2d_running = "Converting the current view to 2D {kind}…"
+step_running = "Exporting STEP…"
+stl_running = "Exporting STL…"
+
+[err.export]
+no_2d = "No 2D geometry to export"
+no_solid = "No solids to export"
+
+[help.toolbar]
+title = "Toolbar"
+body = "Hover over a category above to open its row of sub-tools. Gray tools are not available yet."
+
+[help.place]
+title = "Place shapes"
+body = "Pick a basic shape (including threads) or a basic plane (rectangle, circle, ellipse or polygon face); a preview follows the mouse. The first field of the size bar below is selected: type numbers directly and press Tab to move between fields. Click a grid face or an object surface to place it (a basic plane becomes a sketch that can be extruded or revolved). Esc cancels."
+
+[help.select]
+title = "Select"
+body = "Left-click a face, edge, vertex or object; hold {mod} or Shift to add to the selection; double-click an edge or surface to select its tangent chain. Drag on empty space to box-select: left to right picks only fully enclosed objects, right to left picks anything touched. Click empty space to clear the selection."
+
+[help.move]
+title = "Move / Rotate"
+body = "Drag an object to move it along the grid faces (hold Alt to turn off snapping). {mod}+T or M shows the handles: arrows move along an axis, round knobs rotate, small squares drag within a plane. Click an arrow once to type an exact value; after a drag, type a number directly to change the value you just set."
+
+[help.scale]
+title = "Scale"
+body = "Press S or use “Scale” on the context toolbar, choose “Uniform / Non-uniform” in the panel below, then enter a factor or size."
+
+[help.align]
+title = "Align / Snap"
+body = "Select two or more objects and press A: click the black dots beside an object or the buttons below to align edges or centers along the X / Y / Z axis (hover to preview). Click empty space to finish. Press T to snap faces: first click the face to move, then the target face."
+
+[help.merge]
+title = "Combine"
+body = "Click the target solid first, hold {mod} to add the source solids, then choose “Combine → {union} / {cut} / {common}”."
+
+[help.sketch]
+title = "Sketch"
+body = "Choose a sketch tool and click to place points. You can type numbers while drawing (Tab to change field, Enter to confirm); endpoints, midpoints, centers and grid points snap. Press Enter or double-click to finish polylines and splines; Esc cancels. Editing: sketch fillet, trim, extend, offset, project."
+
+[help.extrude]
+title = "Extrude / Revolve"
+body = "Click a sketch region or a solid face, then press U (Push/Pull: P), drag the arrow or type a distance, and press Enter to apply. For revolve (V), click the profile, then click a sketch line or a straight solid edge as the axis (or the sketch X / Y axis), type an angle and press Enter. You can also choose the tool first and then click the target."
+
+[help.modify]
+title = "Fillet / Chamfer / Edge tweak / Shell"
+body = "Fillet E, Chamfer C, Edge tweak K, Shell J. Select edges or faces first and then press the tool, or press the tool first and then click the target. While editing, click more edges or faces to add or remove them, type numbers directly and press Enter to apply. If the value is too large or the result self-intersects, a message appears and the shape is left unchanged."
+
+[help.text]
+title = "Text"
+body = "Click “Text” on the toolbar, then enter the text, font, text height and extrusion depth. Select a solid face first to place the text on that face."
+
+[help.file]
+title = "File and print"
+body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF), and export STL / STEP / the current view as 2D SVG or DXF. “3D print” saves the selected objects as a temporary STL and opens it in the computer's default slicer."
+
+[help.view]
+title = "View"
+body = "Right-drag to orbit, middle-drag to pan, scroll to zoom. View cube in the top-right corner. Right-hand column: pan, orbit, zoom, fit all, display mode, show / hide, grid, screenshot, snap toggle."
+
+[help.snap]
+title = "Snap and input"
+body = "Set grid snap (mm) and angle snap (degrees) in the bottom-right corner. Number fields accept typed digits even when an IME is on, and full-width digits are converted to half-width automatically."
+
+[help.shortcuts]
+title = "Shortcuts"
+body = "{mod}+Z undo, {mod}+Y redo, {mod}+N new, {mod}+O open, {mod}+S save (add Shift for Save As), {mod}+E export STL, {mod}+A select all, {mod}+G group, {mod}+Shift+G ungroup, {mod}+T / M move / rotate, Delete delete, H hide, Shift+H show all, F fit all, S scale, A align, I measure, T snap to face, U extrude, V revolve, P push/pull, E fillet, C chamfer, K edge tweak, J shell, F1 help, Esc cancel."
+
+[help.copy_pattern]
+title = "Copy and pattern"
+body = "{mod}+C copy, {mod}+V paste (each paste shifts 10 mm), {mod}+D duplicate. Pattern / mirror: select objects → click an edge (direction / rotation axis / path) or a plane (mirror plane) → type values, Enter to confirm, Esc to cancel."
+
+[help.measure]
+title = "Measure and annotate"
+body = "Press I or “Measure/Annotate”: click two points to measure a distance or the angle between faces (snapping to endpoints, midpoints, edges, centers, face centers and sketch lines). Circles and arcs show radius / diameter. Results can be pinned as annotations. Distance, radius / diameter and angle annotations and text notes are saved with the project; click the × on a label to delete it. Annotations stay fixed in world coordinates and do not follow objects."
+
+[help.smart_scale]
+title = "Smart scale"
+body = "Select one solid or group and press “Smart scale”: length, width and height lines appear on the object. Click a value to type a new size (length and width keep the center fixed, height keeps the bottom face fixed), or drag an arrow to change one direction (the opposite face stays fixed). Click the green tick or press Enter to confirm; Esc cancels."
+
+[help.import2d]
+title = "Import 2D"
+body = "File → “Import 2D (SVG / DXF)”. If all outlines are closed, the file is imported as a “2D face” that can be directly extruded or converted to a sketch; if it contains open segments, it is imported as a normal sketch. For SVG you will be asked which program created it, to decide the size scale."
+
+[help.mesh]
+title = "Mesh to solid"
+body = "Select an imported STL mesh, then choose “Modify” → “Mesh to solid”, review and apply. The default “Smart rebuild” recognizes revolved bodies, threaded fasteners and extruded profile parts. If the rebuilt result deviates too much from the original mesh, it automatically falls back to planar / curved surface restoration (cylinders, cones, spheres and fillets)."
+
+[help]
+title = "Drawing123D Help"
+
+[dialog.material]
+title = "Material & Color"
+need_selection = "Select at least one object before changing its material or color."
+
+[panel.material]
+overlay = "Apply color overlay"
+overlay_hint = "When checked, the color above overrides the material. The default material always uses this color."
+palette = "Quick palette"
+current = "Current: {name} (metal {metal}% / roughness {rough}%)"
+preset_hover = "{category}: {name}"
+
+[tool.view_home]
+tip = "Home view (back to default view)"
+
+[panel.param]
+rect_length = "Length"
+rect_width = "Width"
+radius = "Radius"
+radius_x = "X radius"
+radius_y = "Y radius"
+height = "Height"
+bottom_radius = "Bottom radius"
+top_radius = "Top radius"
+torus_radius = "Torus radius"
+tube_radius = "Tube radius"
+sides = "Sides"
+outer_diameter = "Outer diameter"
+pitch = "Pitch"
+clearance = "Clearance"
+
+[panel.viewcube]
+right = "Right"
+left = "Left"
+back = "Back"
+front = "Front"
+top = "Top"
+bottom = "Bottom"
+
+[tool.viewcube]
+tip = "Click to switch view; drag to orbit"
+
+[panel.material.cat]
+default = "Default"
+brushed = "Brushed Metal"
+polished = "Polished Metal"
+wood = "Natural Wood"
+painted_wood = "Painted Wood"
+matte_plastic = "Matte Plastic"
+gloss_plastic = "Gloss Plastic"
+clear_glass = "Clear Glass"
+frosted_glass = "Frosted Glass"
+other_metal = "Other Metal"
+
+[panel.material.preset]
+default = "Default"
+brushed_aluminum = "Brushed Aluminum"
+brushed_steel = "Brushed Stainless Steel"
+brushed_brass = "Brushed Brass"
+polished_chrome = "Mirror Chrome"
+polished_gold = "Polished Gold"
+polished_copper = "Polished Copper"
+wood_oak = "Oak"
+wood_walnut = "Walnut"
+wood_maple = "Maple"
+painted_white = "White Lacquer"
+painted_red = "Red Lacquer"
+painted_blue = "Blue Lacquer"
+matte_white = "Matte White"
+matte_gray = "Matte Gray"
+matte_black = "Matte Black"
+gloss_red = "Gloss Red"
+gloss_yellow = "Gloss Yellow"
+gloss_blue = "Gloss Blue"
+glass_clear = "Clear"
+glass_blue = "Light Blue"
+glass_green = "Light Green"
+frosted_white = "Frosted White"
+frosted_blue = "Frosted Blue"
+cast_iron = "Cast Iron"
+titanium = "Titanium"
+bronze = "Bronze"
+
+[tool.nurbs_loft]
+label = "Loft Surface"
+tip = "Loft two or more sketches into a freeform surface, in the order you picked them"
+
+[tool.nurbs_revolve]
+label = "Revolve Surface"
+tip = "Revolve one sketch around an axis into a freeform surface"
+
+[tool.nurbs_sweep]
+label = "Sweep Surface"
+tip = "Move the first sketch along the second sketch (the path) to make a freeform surface"
+
+[tool.nurbs_edit]
+label = "Edit Control Points"
+tip = "Pick one freeform surface, then drag or type coordinates to edit its control points"
+
+[panel.nurbs]
+hint_loft = "Loft in the order picked; press Enter to create"
+hint_revolve = "Pick one sketch, set the angle and axis; press Enter to create"
+hint_sweep = "The closed sketch is the profile and the open one the path (if both are alike, the first is the profile); an end of the path must touch the profile's face; press Enter to create"
+hint_edit = "Drag a control point; release to apply, or type coordinates below"
+point = "Control point ({i}, {j})"
+done = "Done"
+sections = "Sections {count}"
+angle = "Angle"
+axis = "Axis"
+capped = "Cap into solid"
+create = "Create"
+cancel = "Cancel"
+
+[err.nurbs]
+need_two_sketches = "Lofting needs at least two sketches"
+need_one_sketch = "Revolving needs one sketch selected"
+need_profile_path = "Sweeping needs exactly two sketches: one profile and one path"
+one_entity = "Each sketch must contain exactly one entity (line, circle or arc)"
+path_one_entity = "The sweep path sketch must contain exactly one entity (line, circle or arc)"
+path_not_touching = "One end of the path must touch the face the profile sits on (within 1 mm)"
+not_sketch = "Freeform surfaces can only use sketches"
+angle = "The angle must be greater than 0 and at most 360 degrees"
+need_surface = "Select one top-level freeform surface (objects inside groups are not supported yet)"
+locked_point = "Control points on a capped end face cannot move"
+bad_coord = "Coordinates must be numbers"
+
+[msg.nurbs_core]
+created = "Freeform surface created"
+points_updated = "Control points updated"
+
+[err.nurbs_core]
+cannot_cap = "This surface cannot be capped into a solid"
+not_nurbs = "Only freeform surfaces have editable control points"
+not_found = "The freeform surface to modify was not found"
+cap_broken = "Cannot cap after this change: end loops must stay closed and planar"
+open_surface = "An open surface is not a solid: booleans, features and STEP export are unavailable"
+not_solidable = "Only surfaces with closed sections and planar ends can become solids"
+loft_need_two = "Loft needs at least two sections"
+loft_mixed = "Sections must be all closed or all open"
+loft_failed = "Loft failed: "
+revolve_failed = "Revolve failed: "
+revolve_angle = "The revolve angle must be greater than 0 and at most 360 degrees"
+revolve_axis = "The revolve axis must have a length greater than zero"
+tessellate_failed = "Surface tessellation failed"
+bad_curve = "Invalid curve data: "
+bad_surface = "Invalid surface data: "
+sweep_failed = "Sweep failed: "
+sweep_zero_length = "The sweep path must have a length greater than zero"
+sweep_no_frame = "Cannot compute the path start frame"
+spline_too_short = "A spline needs at least two points"
+no_entities = "The sketch has no entities"
+not_loop = "Multiple entities must join end to end into one closed profile"
+line_short = "The line is too short to become a curve"
+circle_radius = "The circle radius must be greater than zero"
+arc_radius = "The arc radius must be greater than zero"
+arc_sweep = "The arc sweep must be greater than zero"
+arc_sweep_max = "The arc sweep cannot exceed one full turn"
+ellipse_radius = "The ellipse radius must be greater than zero"
+elevate_failed = "Degree elevation failed: cannot insert knot"
+cannot_lower = "Cannot lower the degree"
+elevate_count = "Segment count does not match control point count"
+degree_min = "Degree must be at least 1"
+count_le_degree = "Control point count must exceed the degree"
+knot_count = "Knot count does not match control points and degree"
+knot_nonfinite = "Knots contain a non-finite value"
+knot_order = "Knots must not decrease"
+knot_clamp = "End knots are not clamped"
+weight_count = "Weight count does not match point count"
+point_nonfinite = "Control points contain a non-finite value"
+weight_positive = "Weights must be positive finite values"
+grid_count = "Control point count does not match count_u × count_v"
+
+[msg.mesh_core]
+prefix_revolve = "Revolved: "
+prefix_helical = "Fastener: "
+prefix_extrude = "Extrusion: "
+bad_faces = "{a} faces of the result could not be meshed"
+volume_over = "Volume error {a}% exceeds the limit"
+bbox_over = "Bounding box error {a}% exceeds the limit"
+distance_over = "95% surface distance {a} mm exceeds {b} mm"
+converted = "Converted {a} mesh(es) to solids"
+not_single_solid = "Rebuilt result is not a single valid solid"
+bad_volume = "Source mesh volume is invalid"
+no_check_mesh = "Rebuilt result has no mesh to check"
+internal = "Recognition hit an internal error"
+mesh_only = "Only mesh objects are supported"
+no_faces = "Conversion produced no faces"
+nothing_to_apply = "No conversion result to apply"
+only_mesh_to_solid = "Only mesh objects can be converted to solids"
+must_be_solid = "The conversion result must be a solid"
+not_closed = "Mesh is not closed and cannot become a solid (repair the holes first)"
+bad_data = "Invalid mesh data"
+data_short = "Mesh data is too short"
+data_truncated = "Mesh data is truncated"
+rebuild_short = "Rebuild data is too short"
+wire_failed = "Failed to build the profile loop"
+circle_failed = "Failed to build a circular edge"
+face_failed = "Failed to build the rebuild section"
+helix_data = "Invalid helix path data"
+helix_spline = "Failed to build the helix spline"
+helix_sweep = "Thread sweep failed"
+helix_fuse = "Thread boolean union failed"
+unknown_kind = "Unknown rebuild type"
+b64_len = "Invalid Base64 length"
+b64_char = "Invalid Base64 character"
+step_utf8 = "Invalid STEP text encoding"
+step_read_failed = "Could not read this STEP file (invalid or corrupted): "
+
+[dialog.unsaved]
+untitled = "Untitled"
+action_new = "creating a new design"
+action_open = "opening another file"
+action_close = "closing"
+title = "\"{file}\" has unsaved changes"
+body = "Save the changes to the current design before {action}?"
+save = "Save"
+discard = "Don't save"
+
+[msg.sel]
+name_sep = ", "
+
+[panel.font]
+jhenghei = "JhengHei"
+jhenghei_bold = "JhengHei Bold"
+kai = "DFKai (Kaiti)"
+builtin = "Built-in Sans"
+
+[panel.note_default]
+text = "Note"
+
+[msg.core_session]
+new_doc = "New empty workspace"
+placed = "{a} placed"
+mesh_imported = "Imported mesh \"{a}\". It is a mesh, not a solid: for booleans or STEP export, use Modify → Mesh to solid"
+step_imported = "Imported STEP \"{a}\""
+assembly_imported = "Imported assembly \"{a}\" ({b} instances, {c} shared prototypes)"
+parts_imported = "Imported \"{a}\" (parts: {b}{c}; per-face colors and placement are not read yet)"
+parts_colored = ", colors applied to {a}"
+sketch_created = "2D sketch created"
+sketch_updated = "Sketch updated"
+to_sketch = "Converted to an editable sketch"
+pasted = "Objects pasted: {a}"
+moved = "Selection moved"
+rotated = "Rotated {a}°"
+scaled = "Selection scaled"
+size_same = "Size unchanged"
+resized = "Size changed"
+transform_updated = "Transform updated"
+aligned = "Aligned: {a}"
+snapped = "Snapped"
+params_updated = "Shape parameters updated"
+color_changed = "Color changed to {a}"
+material_applied = "Material applied"
+hidden = "Selection hidden"
+shown = "Selection shown"
+shown_count = "Hidden objects shown: {a}"
+renamed = "Renamed"
+deleted = "Selection deleted"
+copied = "Objects copied: {a}"
+mirrored = "Mirrored copy created"
+copies_made = "Copies created: {a}"
+grouped = "Group created"
+ungrouped = "Ungrouped"
+imported_name = "Imported \"{a}\""
+created = "{a} created"
+op_done = "{a} done"
+
+[err.core_session]
+no_solid_in_file = "The file has no solid to import"
+sketch_missing = "The sketch to update was not found"
+no_2d_in_file = "The file has no 2D geometry to import"
+need_face2d = "Select a 2D face first"
+need_copy = "Select the objects to copy first"
+clipboard_empty = "The clipboard is empty; copy something first"
+need_selection = "Select an object first"
+angle_finite = "The rotation angle must be a finite number"
+scale_positive = "The scale factor must be greater than 0"
+size_positive = "Size must be greater than 0"
+resize_missing = "The object to resize was not found"
+bad_transform = "Invalid transform (scale cannot be 0)"
+transform_missing = "The object to transform was not found"
+align_need_two = "Align needs at least two solids or groups selected"
+align_missing = "The objects to align were not found"
+bad_bbox = "The object bounds are invalid"
+already_aligned = "Already aligned in this direction"
+snap_bad_face = "Invalid face data for snapping"
+snap_missing = "The object to snap was not found"
+bad_color = "Invalid color code (for example #3fa34d)"
+bad_name = "The name is empty or the object was not found"
+nothing_to_delete = "Nothing selected to delete"
+need_pattern = "Select the objects to pattern first"
+pattern_count = "Count must be at least 2 to create copies"
+group_need_two = "Select at least two objects to group"
+not_group = "The selected object is not a group"
+
+[msg.core_feature]
+label_diameter = "Diameter dimension"
+label_annotation = "Annotation"
+label_direction = "Direction"
+label_direction2 = "Second direction"
+label_axis = "Rotation axis"
+label_mirror_normal = "Mirror normal"
+extruded = "Extrude done ({a})"
+revolved = "Revolve done ({a})"
+text_done = "Text extrude done ({a})"
+pushpulled = "Push/Pull done ({a})"
+filleted = "Fillet done"
+chamfered = "Chamfer done"
+shelled = "Shell done"
+tweaked = "Edge tweak done"
+annot_added = "{a} added"
+annot_deleted = "Annotation deleted"
+annot_cleared = "All annotations cleared"
+undone = "Undone"
+redone = "Redone"
+
+[err.core_feature]
+no_host = "No solid for {a}: put the sketch on a solid face, or choose \"New solid\""
+mesh_no_feature = "Features cannot be applied to a mesh; use Modify → Mesh to solid first"
+no_editable = "No editable solid was found"
+update_failed = "Failed to update the solid feature"
+extrude_zero = "Extrude distance cannot be 0"
+draft_range = "The draft angle must be between -89° and 89°"
+sketch_coords = "Cannot compute the sketch coordinates"
+sketch_not_found = "The sketch was not found"
+nothing_to_extrude = "The sketch has nothing to extrude"
+revolve_zero = "Revolve angle cannot be 0"
+axis_zero = "The axis direction cannot be zero"
+nothing_to_revolve = "The sketch has nothing to revolve"
+text_zero = "Extrude depth cannot be 0"
+no_text_outline = "No text outline to extrude"
+pushpull_zero = "Push/Pull distance cannot be 0"
+mesh_no_pushpull = "Push/Pull does not work on a mesh; use Modify → Mesh to solid first"
+solid_coords = "Cannot compute the solid coordinates"
+no_pushpull_solid = "No solid to push or pull was found"
+pushpull_grouped = "Ungroup the object before using Push/Pull"
+need_fillet_edges = "Select the edges to fillet first"
+fillet_positive = "Fillet radius must be greater than 0"
+need_chamfer_edges = "Select the edges to chamfer first"
+chamfer_positive = "Chamfer distance must be greater than 0"
+shell_positive = "Shell thickness must be greater than 0"
+need_tweak = "Select the edges or vertices to tweak first"
+tweak_finite = "The tweak offset must be a finite number"
+annot_missing = "This annotation was not found"
+no_annot = "There are no annotations"
+no_undo = "Nothing to undo"
+no_redo = "Nothing to redo"
+
+[err.core_doc]
+dim_same_point = "The two points coincide; cannot dimension the distance"
+angle_same_dir = "The two arms overlap; cannot dimension the angle"
+note_empty = "Type the note text first"
+annot_bad_value = "Invalid annotation value"
+prim_missing = "The basic shape was not found"
+not_parametric = "This object has no editable shape parameters"
+bool_need_two = "Select at least two objects"
+bool_no_target = "The target object was not found"
+bool_sketch = "Sketches cannot be combined directly"
+bool_missing = "The selected objects were not found"
+bool_hidden = "The selection contains a hidden or empty group"
+serialize_failed = "Failed to serialize the project: {a}"
+bad_project = "Invalid file format (not a Drawing123D project)"
+newer_project = "This project was made by a newer version and cannot be opened"
+too_many_copies = "Too many copies (limit: {a})"
+zero_length = "{a} cannot have zero length"
+rect_dirs = "A rectangular pattern needs one or two directions"
+bad_pattern = "Invalid pattern values"
+spacing_zero = "Spacing cannot be 0"
+total_angle_zero = "Total angle cannot be 0"
+path_short = "The path is too short"
+bad_mirror = "Invalid mirror plane"
+
+[err.core_geom]
+label_h = "Height"
+label_depth = "Depth"
+param_finite = "Parameter \"{a}\" must be a finite number"
+dim_positive = "\"{a}\" must be greater than 0"
+cylinder = "Cylinder radius and height must be greater than 0"
+cone = "Cone radii cannot be negative and the height must be greater than 0"
+cone_zero = "Cone bottom and top radius cannot both be 0"
+torus = "Torus radii must be greater than 0"
+torus_tube = "The tube radius must be smaller than the torus radius"
+sides_range = "Sides must be between 3 and 64"
+radius_height = "Radius and height must be greater than 0"
+thread = "Invalid thread parameters (check outer diameter, pitch, height and clearance)"
+face_positive = "\"{a}\" must be greater than 0"
+face_sides = "\"{a}\" must be a whole number from 3 to 64"
+trim_missing = "No line to trim was found"
+trim_curve = "Ellipses and splines can only be deleted whole when nothing crosses them; use lines, circles or arcs instead"
+extend_line_only = "Extend only works on straight lines"
+extend_nothing = "There is no line to extend to in that direction"
+fillet_corner = "Click the corner where two lines meet"
+fillet_straight = "These two lines are collinear; no fillet is needed"
+fillet_too_big = "Fillet radius is too large: each edge must be at least {a} mm long"
+offset_positive = "Offset distance must be greater than 0"
+offset_missing = "No line to offset was found"
+offset_radius = "The offset is larger than the radius"
+offset_curve = "Ellipses and splines cannot be offset yet"
+text_height = "Text height must be greater than 0"
+font_parse = "Cannot read the font file"
+glyph_missing = "The current font has no character \"{a}\"; choose another font"
+text_no_loop = "The text has no closed outline to extrude"
+stl_invalid = "Not a valid STL file (neither length nor format matches)"
+stl_ascii = "The ASCII STL vertex count is not a multiple of 3"
+no_valid_2d = "The file has no valid 2D coordinates"
+unsupported_2d = "Unsupported 2D file format (only .svg and .dxf)"
+dx_no_solid = "No solid geometry in this .123dx (it may be an old file with only meshes or sketches)"
+dx_part = "{a}, part {b}: {c}"
+dx_convert = "Could not convert: {a}"
+dx_not_zip = "Not a valid .123dx (ZIP directory not found)"
+dx_zip_broken = "The ZIP directory is damaged"
+dx_unzip = "Failed to unzip: {a}"
+dx_method = "Unsupported compression method {a}"
+dx_too_big = "The file is too large after unzipping"
+profile_normal = "The profile plane normal is invalid"
+path_no_touch = "The path does not touch the plane of the profile"
+
+[msg.core_geom]
+all_closed = "all outlines are closed ({a}), imported as a face"
+mixed = "open segments: {a}, closed outlines: {b}, imported as a sketch"
+all_open = "open segments: {a}, imported as a sketch"
+
+[msg.core_engine]
+exported_2d = "Exported the current view as 2D {a} ({b}×{c} mm): {d}"
+exported_step = "Exported STEP: {a}"
+exported_stl = "Exported STL: {a}"
+
+[err.core_engine]
+write_2d = "Failed to write {a}: {b}"
+no_projection = "Nothing to project from the current view"
+nothing_to_export = "Nothing to export"
+height_small = "The extrude height is too small"
+no_operand = "No operands"
+part_index = "Assembly part number is out of range"
+no_bbox = "Cannot compute the bounding box"
+bad_shape = "Invalid shape parameters"
+bad_thread = "Invalid thread parameters"
+mesh_bool_failed = "Mesh operation failed ({a})"
+mesh_bool_empty = "The result is empty (the objects do not overlap, or everything was cut away)"
+mesh_no_tris = "The result has no triangles"
+not_watertight = "The input mesh is not watertight (check for holes or convert it to a solid)"
+unknown_bool = "Unknown boolean operation"
+cannot_repair = "The mesh has holes or non-manifold edges that cannot be repaired automatically"
+smooth_bad_faces = "{a} smooth faces could not be meshed"
+smooth_solids = "The smooth surface reads back as {a} solids"
+smooth_volume = "The smooth surface volume differs from the mesh by {a}%"
+smooth_internal = "Internal error while building the smooth solid"
+bezier_data = "Invalid smooth surface data"
+bezier_sew = "The smooth surface cannot be sewn into one shell"
+bezier_open = "The smooth surface still has gaps after sewing"
+bezier_invalid = "The solid built from the smooth surface is invalid"
+bezier_failed = "Failed to build the smooth solid: {a}"
+
+[err.core_bridge]
+thread_build = "Failed to build the thread"
+section_build = "Failed to build the section"
+thread_fuse = "Failed to merge the thread"
+thread_trim = "Failed to trim the thread"
+curve_build = "Failed to build a sketch curve"
+sketch_short = "Sketch data is too short"
+arc_build = "Failed to build a sketch arc"
+unknown_curve = "Unknown sketch curve"
+no_loop = "The sketch has no closed outline"
+region_missing = "The selected sketch region was not found"
+draft_too_big = "The draft angle is too large and the outline vanishes; reduce the angle or distance"
+draft_failed = "Draft extrude failed"
+axis_data = "Invalid rotation axis data"
+revolve_failed = "Revolve failed: the axis may pass through the profile"
+face_missing = "The selected face was not found"
+plane_only = "Only flat faces can be pushed or pulled"
+edge_missing = "The selected edge was not found"
+too_big_wide = "{a} {b} mm is too large: it is wider than a neighboring edge or face. Try a smaller value (the model is unchanged)"
+too_big = "{a} {b} mm is too large and cannot be built (the model is unchanged)"
+shell_too_thick = "A shell thickness of {a} mm cannot be built: it may be thicker than the thinnest part (the model is unchanged)"
+tweak_need = "Choose the edges or vertices to tweak first"
+endpoint_missing = "The selected endpoint was not found"
+vertex_missing = "The selected vertex was not found"
+tweak_unsupported = "Edges next to this surface cannot be tweaked yet; pick an edge between flat faces or a cylinder end circle"
+tweak_flip = "The distance is too large and flips or self-intersects the solid; use a shorter distance"
+tweak_cross = "The distance is too large and a face self-intersects; use a shorter distance"
+tweak_plane = "Cannot rebuild the face; change the distance or direction"
+tweak_hole = "A hole outline cannot stay closed; change the direction"
+tweak_twist = "A face with holes cannot be twisted; drag along the plane instead"
+tweak_few_faces = "Too few faces remain to form a solid; use a shorter distance"
+tweak_open = "The result cannot close into a solid; use a shorter distance or another direction"
+tweak_invalid = "The result is invalid; change the distance or direction"
+text_short = "Text outline data is too short"
+text_solid = "Failed to build the text solid"
+step_no_solid = "The STEP file has no usable solid geometry"
+proto_range = "Prototype number is out of range"
+mesh_failed = "Meshing failed"

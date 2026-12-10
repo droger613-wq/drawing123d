@@ -1,0 +1,16 @@
+[package]
+name = "session"
+version = "0.17.0"
+edition = "2024"
+
+# L4 中央指令註冊表與文件工作階段（Everything is a Command）。
+[dependencies]
+doc = { workspace = true }
+geom = { workspace = true }
+glam = { workspace = true }
+kernel-api = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+drawing123d-engine = { workspace = true }

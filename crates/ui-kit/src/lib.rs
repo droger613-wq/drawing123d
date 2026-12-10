@@ -1,0 +1,186 @@
+//! V17 獨立 UI 元件庫與主題系統（參考 SolidCraft ui-kit／theme 分離設計，零 OCCT 依賴）。
+mod icon_names;
+pub mod icons;
+pub mod material_ui;
+
+use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Vec2};
+use std::sync::Arc;
+
+pub struct ThemeTokens {
+    pub panel_bg: Color32,
+    pub panel_stroke: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub accent: Color32,
+    pub accent_bg: Color32,
+    pub ok_green: Color32,
+    pub err_red: Color32,
+}
+
+pub const LIGHT_CAD: ThemeTokens = ThemeTokens {
+    panel_bg: Color32::from_rgba_premultiplied(248, 250, 253, 244),
+    panel_stroke: Color32::from_rgb(208, 218, 230),
+    text: Color32::from_rgb(30, 41, 59),
+    muted: Color32::from_rgb(100, 116, 139),
+    accent: Color32::from_rgb(37, 99, 235),
+    accent_bg: Color32::from_rgb(219, 234, 254),
+    ok_green: Color32::from_rgb(23, 180, 42),
+    err_red: Color32::from_rgb(220, 38, 38),
+};
+
+/// 內嵌精簡版思源黑體 TC（Regular，子集化至繁體中文常用字；SIL OFL，授權見 assets/fonts/SourceHanSansTC-LICENSE.txt）。
+pub const CJK_EMBEDDED_TC: &[u8] = include_bytes!("../assets/fonts/SourceHanSansTC-Regular-subset.otf");
+
+/// 載入跨平台繁體中文字型與淺色 CAD 介面樣式。
+pub fn configure_style_and_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    // 內嵌字型優先於系統字型，三平台外觀一致；系統字型僅作為子集外字元的後備。
+    fonts.font_data.insert("cjk_embedded".into(), Arc::new(FontData::from_static(CJK_EMBEDDED_TC)));
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        if let Some(list) = fonts.families.get_mut(&family) {
+            list.push("cjk_embedded".into());
+        }
+    }
+    let candidates: &[&str] = &[
+        r"C:\Windows\Fonts\msjh.ttc",
+        r"C:\Windows\Fonts\msjhl.ttc",
+        r"C:\Windows\Fonts\mingliu.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/STHeiti Light.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansTC-Regular.otf",
+    ];
+    for path in candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts.font_data.insert("cjk".into(), Arc::new(FontData::from_owned(bytes)));
+            if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
+                list.push("cjk".into());
+            }
+            if let Some(list) = fonts.families.get_mut(&FontFamily::Monospace) {
+                list.push("cjk".into());
+            }
+            break;
+        }
+    }
+    ctx.set_fonts(fonts);
+    ctx.set_theme(egui::Theme::Light);
+
+    let mut style = (*ctx.style_of(egui::Theme::Light)).clone();
+    style.visuals = egui::Visuals::light();
+    style.visuals.window_fill = LIGHT_CAD.panel_bg;
+    style.visuals.panel_fill = LIGHT_CAD.panel_bg;
+    style.visuals.window_stroke = Stroke::new(1.0, LIGHT_CAD.panel_stroke);
+    style.visuals.window_corner_radius = CornerRadius::same(8);
+    style.visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+    style.visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+    style.visuals.widgets.active.corner_radius = CornerRadius::same(6);
+    style.visuals.selection.bg_fill = LIGHT_CAD.accent_bg;
+    style.visuals.selection.stroke = Stroke::new(1.0, LIGHT_CAD.accent);
+    style.spacing.item_spacing = Vec2::new(6.0, 4.0);
+    ctx.set_style_of(egui::Theme::Light, style);
+}
+
+/// 將中文輸入法的全形數字與符號轉為標準半形數值字串（比照 V16 fieldLogic.ts）。
+pub fn normalize_ime_digits(s: &str) -> String {
+    s.chars()
+        .filter_map(|ch| match ch {
+            '０'..='９' => char::from_u32(('0' as u32) + (ch as u32 - '０' as u32)),
+            '．' | '。' => Some('.'),
+            '－' | '−' => Some('-'),
+            '＋' => Some('+'),
+            '0'..='9' | '.' | '-' | '+' => Some(ch),
+            _ => None,
+        })
+        .collect()
+}
+
+/// IME 友善數值輸入欄：支援全形轉半形，按 Enter 送出確認。
+pub fn num_field(ui: &mut egui::Ui, label: &str, buf: &mut String, width: f32) -> Option<f64> {
+    num_field_unit(ui, label, buf, width, "").0
+}
+
+/// 數值欄位取得焦點時關閉輸入法（比照 V16「不受輸入法影響的數值欄位」），
+/// 否則中文輸入法的組字事件會清掉欄位內容。需在該欄位繪製之後呼叫。
+pub fn disable_ime_while_focused(ui: &egui::Ui, resp: &egui::Response) {
+    if resp.has_focus() {
+        ui.ctx().output_mut(|o| o.ime = None);
+    }
+}
+
+/// 讓文字欄位取得焦點；`select_all` 為真時全選既有內容，否則游標移到結尾（接續打字用）。
+pub fn focus_field(ctx: &egui::Context, resp: &egui::Response, len: usize, select_all: bool) {
+    use egui::text::{CCursor, CCursorRange};
+    resp.request_focus();
+    let mut state = egui::TextEdit::load_state(ctx, resp.id).unwrap_or_default();
+    let end = CCursor::new(len);
+    let range = if select_all { CCursorRange::two(CCursor::default(), end) } else { CCursorRange::one(end) };
+    state.cursor.set_char_range(Some(range));
+    state.store(ctx, resp.id);
+}
+
+/// 帶單位顯示的 IME 友善數值輸入欄（按 Enter 或失焦且非 Esc 時可回傳確認數值）。
+pub fn num_field_unit(
+    ui: &mut egui::Ui,
+    label: &str,
+    buf: &mut String,
+    width: f32,
+    unit: &str,
+) -> (Option<f64>, egui::Response) {
+    let mut committed = None;
+    let mut edit_resp = None;
+    ui.horizontal(|ui| {
+        let label_id = (!label.is_empty()).then(|| {
+            ui.label(egui::RichText::new(label).color(LIGHT_CAD.muted).size(12.0)).id
+        });
+        let mut resp = ui.add_sized([width, 22.0], egui::TextEdit::singleline(buf));
+        if let Some(id) = label_id {
+            resp = resp.labelled_by(id);
+        }
+        disable_ime_while_focused(ui, &resp);
+        if resp.changed() {
+            let norm = normalize_ime_digits(buf);
+            if norm != *buf {
+                *buf = norm;
+            }
+        }
+        // egui 可能連續兩幀回報 lost_focus，這裡只處理第一次離開焦點。
+        let focus_id = resp.id.with("num_field_focus");
+        let focused = resp.has_focus();
+        let was_focused = ui.data_mut(|data| {
+            let previous = data.get_temp::<bool>(focus_id).unwrap_or(false);
+            data.insert_temp(focus_id, focused);
+            previous
+        });
+        if was_focused && !focused && !ui.input(|i| i.key_pressed(egui::Key::Escape))
+            && let Ok(v) = buf.trim().parse::<f64>()
+            && v.is_finite()
+        {
+            committed = Some(v);
+        }
+        if !unit.is_empty() {
+            ui.label(egui::RichText::new(unit).color(LIGHT_CAD.muted).size(11.5));
+        }
+        edit_resp = Some(resp);
+    });
+    (committed, edit_resp.unwrap())
+}
+
+pub fn toolbar_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
+    let text = egui::RichText::new(label).size(13.0).color(if active { LIGHT_CAD.accent } else { LIGHT_CAD.text });
+    let btn = egui::Button::new(text)
+        .fill(if active { LIGHT_CAD.accent_bg } else { Color32::WHITE })
+        .stroke(Stroke::new(1.0, if active { LIGHT_CAD.accent } else { LIGHT_CAD.panel_stroke }));
+    ui.add(btn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ime_fullwidth_normalization() {
+        assert_eq!(normalize_ime_digits("－３５．５"), "-35.5");
+        assert_eq!(normalize_ime_digits("abc１２．０"), "12.0");
+    }
+}
