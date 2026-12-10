@@ -11,7 +11,7 @@ mod wire;
 
 use cadrum::d123::Shape;
 use std::collections::HashMap;
-use std::time::Instant;
+use web_time::Instant;
 use wire::{Kind, Node, Reader};
 
 pub const CMD_MESH: u32 = 2;

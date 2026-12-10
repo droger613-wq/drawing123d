@@ -56,3 +56,4 @@ viewport = { path = "crates/viewport" }
 viewport-gpu = { path = "crates/viewport-gpu" }
 viewport-egui = { path = "crates/viewport-egui" }
 ui-kit = { path = "crates/ui-kit" }
+web-time = "1"

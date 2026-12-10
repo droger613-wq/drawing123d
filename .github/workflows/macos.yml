@@ -42,7 +42,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: 建置
-        run: cargo build --release --locked -p drawing123d -p drawing123d-cli
+        run: cargo build --release -p drawing123d -p drawing123d-cli
 
       - name: 組裝 .app 與打包 .dmg
         run: |
@@ -135,7 +135,7 @@ jobs:
           path: dist/*.dmg
 
       - name: 測試
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --no-fail-fast
 
       - name: 上傳 .dmg 至 GitHub Release
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
@@ -181,7 +181,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: 建置 (x86_64)
-        run: cargo build --release --locked --target x86_64-apple-darwin -p drawing123d -p drawing123d-cli
+        run: cargo build --release --target x86_64-apple-darwin -p drawing123d -p drawing123d-cli
 
       - name: 組裝 .app 與打包 .app.zip
         run: |

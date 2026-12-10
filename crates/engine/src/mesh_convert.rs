@@ -318,6 +318,7 @@ impl ConvertJob {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&cancel);
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::spawn(move || {
             let mut kernel = OcctManifoldKernel::new();
             for (i, source) in sources.iter().enumerate() {
@@ -326,6 +327,15 @@ impl ConvertJob {
                 }
             }
         });
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut kernel = OcctManifoldKernel::new();
+            for (i, source) in sources.iter().enumerate() {
+                if stop.load(Ordering::Relaxed) || tx.send((i, convert_mesh_with(&mut kernel, source, &opts))).is_err() {
+                    break;
+                }
+            }
+        }
         Self { rx, cancel }
     }
 

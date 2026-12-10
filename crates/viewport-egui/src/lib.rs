@@ -163,7 +163,8 @@ pub enum ViewportEvent {
 }
 
 pub fn init_gpu_viewport(render_state: &egui_wgpu::RenderState) {
-    let gpu = GpuViewport::new(&render_state.device, render_state.target_format);
+    let samples = viewport_gpu::supported_sample_count(&render_state.adapter);
+    let gpu = GpuViewport::new_with_samples(&render_state.device, render_state.target_format, samples);
     render_state.renderer.write().callback_resources.insert(gpu);
 }
 

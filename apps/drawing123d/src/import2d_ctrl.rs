@@ -24,29 +24,46 @@ pub(crate) struct Svg2dDialog {
 
 impl App {
     pub(crate) fn import_2d(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter(self.i18n.t("dialog.import2d.filter"), &["svg", "dxf"]).pick_file() else {
-            return;
-        };
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.import_failed(e);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new().add_filter(self.i18n.t("dialog.import2d.filter"), &["svg", "dxf"]).pick_file() else {
                 return;
+            };
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.import_failed(e);
+                    return;
+                }
+            };
+            let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("2D").to_owned();
+            self.apply_import_2d_bytes(&file, &bytes);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let filter = self.i18n.t("dialog.import2d.filter").to_owned();
+            let ctx = self.last_ctx.clone();
+            if let Some(ctx) = ctx {
+                crate::web::pick_file(ctx, filter, vec!["svg", "dxf"], |name, bytes| {
+                    crate::web::WebAction::Import2d { name, bytes }
+                });
             }
-        };
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("2D").to_owned();
-        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("2D").to_owned();
-        if is_svg(&file, &text) {
+        }
+    }
+
+    pub(crate) fn apply_import_2d_bytes(&mut self, file: &str, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes).into_owned();
+        let name = std::path::Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or("2D").to_owned();
+        if is_svg(file, &text) {
             let source = detect_svg_source(&text);
-            let parsed = parse_2d(&text, &file, Some(source));
+            let parsed = parse_2d(&text, file, Some(source));
             match parsed {
                 Err(e) => self.import_failed(e),
-                ok => self.svg_dialog = Some(Svg2dDialog { file, name, text, source, parsed: ok }),
+                ok => self.svg_dialog = Some(Svg2dDialog { file: file.to_owned(), name, text, source, parsed: ok }),
             }
         } else {
-            match parse_2d(&text, &file, None) {
-                Ok(r) => self.apply_import_2d(&file, name, r),
+            match parse_2d(&text, file, None) {
+                Ok(r) => self.apply_import_2d(file, name, r),
                 Err(e) => self.import_failed(e),
             }
         }

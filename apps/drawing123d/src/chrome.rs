@@ -1003,20 +1003,37 @@ impl App {
                     return;
                 };
                 self.chrome.shot = Shot::Idle;
-                let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.shot.filter"), &["png"]).set_file_name("Drawing123D.png").save_file()
-                else {
-                    return;
-                };
                 let empty = self.tr("err.shot.empty");
-                match save_png(&path, &image, stage, ctx.pixels_per_point(), empty) {
-                    Ok(()) => {
-                        let shown = path.display().to_string();
-                        let msg = self.tr_args("msg.shot.saved", &[("path", &shown)]);
-                        self.set_ok(msg);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.shot.filter"), &["png"]).set_file_name("Drawing123D.png").save_file()
+                    else {
+                        return;
+                    };
+                    match save_png(&path, &image, stage, ctx.pixels_per_point(), empty) {
+                        Ok(()) => {
+                            let shown = path.display().to_string();
+                            let msg = self.tr_args("msg.shot.saved", &[("path", &shown)]);
+                            self.set_ok(msg);
+                        }
+                        Err(e) => {
+                            let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
+                            self.set_err(msg);
+                        }
                     }
-                    Err(e) => {
-                        let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
-                        self.set_err(msg);
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    match encode_png_bytes(&image, stage, ctx.pixels_per_point(), empty) {
+                        Ok(bytes) => {
+                            crate::web::download_bytes("Drawing123D.png", &bytes);
+                            let msg = self.tr_args("msg.shot.saved", &[("path", "Drawing123D.png")]);
+                            self.set_ok(msg);
+                        }
+                        Err(e) => {
+                            let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
+                            self.set_err(msg);
+                        }
                     }
                 }
             }
@@ -1024,7 +1041,7 @@ impl App {
     }
 }
 
-fn save_png(path: &std::path::Path, image: &egui::ColorImage, stage: Rect, ppp: f32, empty_msg: &str) -> Result<(), String> {
+fn encode_png_bytes(image: &egui::ColorImage, stage: Rect, ppp: f32, empty_msg: &str) -> Result<Vec<u8>, String> {
     let [iw, ih] = image.resolution();
     let x0 = ((stage.left() * ppp).round().max(0.0) as usize).min(iw);
     let y0 = ((stage.top() * ppp).round().max(0.0) as usize).min(ih);
@@ -1039,9 +1056,18 @@ fn save_png(path: &std::path::Path, image: &egui::ColorImage, stage: Rect, ppp: 
             data.extend_from_slice(&[px.r(), px.g(), px.b(), 255]);
         }
     }
-    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), (x1 - x0) as u32, (y1 - y0) as u32);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().and_then(|mut w| w.write_image_data(&data)).map_err(|e| e.to_string())
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, (x1 - x0) as u32, (y1 - y0) as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().and_then(|mut w| w.write_image_data(&data)).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn save_png(path: &std::path::Path, image: &egui::ColorImage, stage: Rect, ppp: f32, empty_msg: &str) -> Result<(), String> {
+    let out = encode_png_bytes(image, stage, ppp, empty_msg)?;
+    std::fs::write(path, out).map_err(|e| e.to_string())
 }

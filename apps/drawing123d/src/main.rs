@@ -20,6 +20,8 @@ mod platform;
 mod project_files;
 mod resize_ctrl;
 mod sketch_ctrl;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use doc::{mat_to_t, t_to_mat, Doc, SceneNode};
 use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
@@ -113,6 +115,8 @@ enum HoverSub {
 }
 
 struct App {
+    #[cfg(target_arch = "wasm32")]
+    last_ctx: Option<egui::Context>,
     session: Session,
     worker: KernelWorker,
     meshes: HashMap<String, DisplayMesh>,
@@ -168,6 +172,8 @@ impl App {
         let snap_cfg = SnapConfig::default();
         let i18n = I18n::new(DEFAULT_LANG);
         Self {
+            #[cfg(target_arch = "wasm32")]
+            last_ctx: None,
             session: Session::default(),
             worker: KernelWorker::spawn(),
             meshes: HashMap::new(),
@@ -431,6 +437,11 @@ impl App {
                         self.set_err(e);
                     }
                 },
+                #[cfg(target_arch = "wasm32")]
+                WorkerDone::ExportBytes { filename, bytes, message } => {
+                    web::download_bytes(&filename, &bytes);
+                    self.set_ok(message);
+                }
                 WorkerDone::SketchRegions { sig, result } => {
                     self.requested_regions.remove(&sig);
                     match result {
@@ -700,66 +711,112 @@ impl App {
     }
 
     fn open_d123(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.tr("dialog.filter.project").to_owned(), &["d123", "json"])
-            .pick_file()
-        else {
-            return;
-        };
-        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| Doc::parse_project_json(&s)) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(self.tr("dialog.filter.project").to_owned(), &["d123", "json"])
+                .pick_file()
+            else {
+                return;
+            };
+            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string());
+            let shown = path.display().to_string();
+            self.apply_open_d123_text(text, Some(path), &shown);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            let filter = self.tr("dialog.filter.project").to_owned();
+            web::pick_file(ctx, filter, vec!["d123", "json"], |name, bytes| {
+                web::WebAction::OpenD123 { name, bytes }
+            });
+        }
+    }
+
+    fn apply_open_d123_text(&mut self, text: Result<String, String>, path: Option<PathBuf>, shown: &str) {
+        match text.and_then(|s| Doc::parse_project_json(&s)) {
             Ok(data) => {
                 let fixed = self.session.doc.load_data(data);
                 self.session.history.clear();
                 self.session.selection.clear();
                 // 有換號就視為未存檔，讓使用者能把修正寫回去
                 self.session.dirty = fixed > 0;
-                self.current_file = Some(path.clone());
+                self.current_file = path;
                 self.pending_fit = true;
                 self.doc_rev = self.doc_rev.wrapping_add(1);
                 self.gizmo.cancel();
                 let note = if fixed > 0 { self.tr_args("msg.file.fixed_ids", &[("count", &fixed.to_string())]) } else { String::new() };
-                self.set_ok(self.tr_args("msg.file.opened", &[("path", &path.display().to_string()), ("note", &note)]));
+                self.set_ok(self.tr_args("msg.file.opened", &[("path", shown), ("note", &note)]));
             }
             Err(e) => self.set_err(self.tr_args("err.file.open_failed", &[("e", &e.to_string())])),
         }
     }
 
     fn save_d123(&mut self, save_as: bool) -> Result<bool, String> {
-        let path = if let Some(path) = self.current_file.as_ref().filter(|_| !save_as) {
-            path.clone()
-        } else {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = save_as;
             let file_name = self.current_file.as_deref().and_then(|p| p.file_name())
-                .and_then(|name| name.to_str()).unwrap_or("untitled.d123");
-            let Some(p) = rfd::FileDialog::new()
-                .add_filter(self.tr("dialog.filter.project").to_owned(), &["d123"])
-                .set_file_name(file_name)
-                .save_file()
-            else {
-                return Ok(false);
+                .and_then(|name| name.to_str()).unwrap_or("untitled.d123").to_owned();
+            let json = self.session.doc.to_project_json()
+                .map_err(|e| self.tr_args("err.file.save_failed", &[("e", &e.to_string())]))?;
+            web::download_bytes(&file_name, json.as_bytes());
+            self.session.dirty = false;
+            self.set_ok(self.tr_args("msg.file.saved", &[("path", &file_name)]));
+            return Ok(true);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let path = if let Some(path) = self.current_file.as_ref().filter(|_| !save_as) {
+                path.clone()
+            } else {
+                let file_name = self.current_file.as_deref().and_then(|p| p.file_name())
+                    .and_then(|name| name.to_str()).unwrap_or("untitled.d123");
+                let Some(p) = rfd::FileDialog::new()
+                    .add_filter(self.tr("dialog.filter.project").to_owned(), &["d123"])
+                    .set_file_name(file_name)
+                    .save_file()
+                else {
+                    return Ok(false);
+                };
+                p
             };
-            p
-        };
-        self.session.doc.to_project_json()
-            .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()))
-            .map_err(|e| self.tr_args("err.file.save_failed", &[("e", &e.to_string())]))?;
-        self.session.dirty = false;
-        self.set_ok(self.tr_args("msg.file.saved", &[("path", &path.display().to_string())]));
-        self.current_file = Some(path);
-        Ok(true)
+            self.session.doc.to_project_json()
+                .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()))
+                .map_err(|e| self.tr_args("err.file.save_failed", &[("e", &e.to_string())]))?;
+            self.session.dirty = false;
+            self.set_ok(self.tr_args("msg.file.saved", &[("path", &path.display().to_string())]));
+            self.current_file = Some(path);
+            Ok(true)
+        }
     }
 
     fn import_stl(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"]).pick_file() else {
-            return;
-        };
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.set_err(self.tr_args("err.import.stl_failed", &[("e", &e.to_string())]));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"]).pick_file() else {
                 return;
-            }
-        };
-        let tris = match parse_stl_any(&bytes) {
+            };
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.set_err(self.tr_args("err.import.stl_failed", &[("e", &e.to_string())]));
+                    return;
+                }
+            };
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(self.tr("panel.node.mesh")).to_owned();
+            self.apply_import_stl_bytes(&stem, &bytes);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            let filter = self.tr("dialog.filter.stl").to_owned();
+            web::pick_file(ctx, filter, vec!["stl"], |name, bytes| {
+                web::WebAction::ImportStl { name, bytes }
+            });
+        }
+    }
+
+    fn apply_import_stl_bytes(&mut self, name: &str, bytes: &[u8]) {
+        let tris = match parse_stl_any(bytes) {
             Ok(t) => t,
             Err(e) => {
                 self.set_err(e);
@@ -768,48 +825,71 @@ impl App {
         };
         let welded = weld_mesh(&tris, 1e-4);
         let data = encode_mesh_b64(&welded);
-        let hash = hash_bytes(&bytes);
-        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or(self.tr("panel.node.mesh")).to_owned();
-        self.exec(Command::AddMesh { data, hash, name });
+        let hash = hash_bytes(bytes);
+        self.exec(Command::AddMesh { data, hash, name: name.to_owned() });
         self.pending_fit = true;
     }
 
     fn import_step(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"]).pick_file() else {
-            return;
-        };
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.set_err(self.tr_args("err.import.step_failed", &[("e", &e.to_string())]));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"]).pick_file() else {
                 return;
-            }
-        };
-        let text = String::from_utf8_lossy(&bytes).into_owned();
+            };
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.set_err(self.tr_args("err.import.step_failed", &[("e", &e.to_string())]));
+                    return;
+                }
+            };
+            let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or(self.tr("panel.node.step_part")).to_owned();
+            self.apply_import_step_bytes(&name, &bytes);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            let filter = self.tr("dialog.filter.step").to_owned();
+            web::pick_file(ctx, filter, vec!["step", "stp"], |name, bytes| {
+                web::WebAction::ImportStep { name, bytes }
+            });
+        }
+    }
+
+    fn apply_import_step_bytes(&mut self, name: &str, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes).into_owned();
         let hash = hash_text(&text);
-        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or(self.tr("panel.node.step_part")).to_owned();
-        self.worker.submit(WorkerTask::ImportStep { name, text, hash });
+        self.worker.submit(WorkerTask::ImportStep { name: name.to_owned(), text, hash });
         self.set_ok(self.tr("msg.import.step_parsing").to_owned());
     }
 
     fn import_123dx(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.tr("dialog.filter.dx123").to_owned(), &["123dx"])
-            .pick_file()
-        else {
-            return;
-        };
-        let bytes = match std::fs::read(&path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.set_err(self.tr_args("err.import.read_failed", &[("e", &e.to_string())]));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(self.tr("dialog.filter.dx123").to_owned(), &["123dx"])
+                .pick_file()
+            else {
                 return;
-            }
-        };
-        let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("123D.123dx").to_owned();
-        let base = path.file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
-        self.worker.submit(WorkerTask::Import123dx { file, base, bytes });
-        self.set_ok(self.tr("msg.import.dx123_running").to_owned());
+            };
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.set_err(self.tr_args("err.import.read_failed", &[("e", &e.to_string())]));
+                    return;
+                }
+            };
+            let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("123D.123dx").to_owned();
+            let base = path.file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
+            self.worker.submit(WorkerTask::Import123dx { file, base, bytes });
+            self.set_ok(self.tr("msg.import.dx123_running").to_owned());
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            let filter = self.tr("dialog.filter.dx123").to_owned();
+            web::pick_file(ctx, filter, vec!["123dx"], |name, bytes| {
+                web::WebAction::Import123dx { name, bytes }
+            });
+        }
     }
 
     fn export_items(&self) -> Vec<([f64; 16], Geom)> {
@@ -848,6 +928,7 @@ impl App {
             self.set_err(self.tr("err.export.no_2d").to_owned());
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         let Some(path) = rfd::FileDialog::new()
             .add_filter(self.tr_args("dialog.filter.vector_2d", &[("kind", &kind.to_string())]), &[if dxf { "dxf" } else { "svg" }])
             .set_file_name(if dxf { "view.dxf" } else { "view.svg" })
@@ -855,6 +936,8 @@ impl App {
         else {
             return;
         };
+        #[cfg(target_arch = "wasm32")]
+        let path = PathBuf::from(if dxf { "view.dxf" } else { "view.svg" });
         // 與 view_matrix 相同的相機座標：前向、右、上
         let (pos, target) = (self.camera.pos, self.camera.target);
         let f = (target - pos).normalize_or(Vec3::Y);
@@ -872,6 +955,7 @@ impl App {
             self.set_err(self.tr("err.export.no_solid").to_owned());
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         let Some(path) = rfd::FileDialog::new()
             .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
             .set_file_name("model.step")
@@ -879,6 +963,8 @@ impl App {
         else {
             return;
         };
+        #[cfg(target_arch = "wasm32")]
+        let path = PathBuf::from("model.step");
         self.worker.submit(WorkerTask::ExportStep { path, items });
         self.set_ok(self.tr("msg.export.step_running").to_owned());
     }
@@ -889,6 +975,7 @@ impl App {
             self.set_err(self.tr("err.export.no_solid").to_owned());
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         let Some(path) = rfd::FileDialog::new()
             .add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"])
             .set_file_name("model.stl")
@@ -896,6 +983,8 @@ impl App {
         else {
             return;
         };
+        #[cfg(target_arch = "wasm32")]
+        let path = PathBuf::from("model.stl");
         self.worker.submit(WorkerTask::ExportStl { path, items, linear: 0.1 });
         self.set_ok(self.tr("msg.export.stl_running").to_owned());
     }
@@ -1643,6 +1732,32 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.last_ctx = Some(ctx.clone());
+            for action in web::drain_actions() {
+                match action {
+                    web::WebAction::OpenD123 { name, bytes } => {
+                        let text = String::from_utf8(bytes).map_err(|e| e.to_string());
+                        self.apply_open_d123_text(text, Some(PathBuf::from(&name)), &name);
+                    }
+                    web::WebAction::Import2d { name, bytes } => self.apply_import_2d_bytes(&name, &bytes),
+                    web::WebAction::ImportStl { name, bytes } => {
+                        let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_owned();
+                        self.apply_import_stl_bytes(&stem, &bytes);
+                    }
+                    web::WebAction::ImportStep { name, bytes } => {
+                        let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_owned();
+                        self.apply_import_step_bytes(&stem, &bytes);
+                    }
+                    web::WebAction::Import123dx { name, bytes } => {
+                        let base = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
+                        self.worker.submit(WorkerTask::Import123dx { file: name, base, bytes });
+                        self.set_ok(self.tr("msg.import.dx123_running").to_owned());
+                    }
+                }
+            }
+        }
         self.poll_worker(&ctx);
         self.ensure_meshes();
         self.ensure_sketch_regions();
@@ -2357,8 +2472,16 @@ fn save_lang(lang: &str) {
 }
 
 fn open_with_default_app(path: &std::path::Path) -> std::io::Result<()> {
-    let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    std::process::Command::new(program).arg(path).spawn().map(drop)
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        std::process::Command::new(program).arg(path).spawn().map(drop)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "not supported on wasm"))
+    }
 }
 
 #[cfg(test)]
@@ -2366,6 +2489,7 @@ mod flow_tests;
 #[cfg(test)]
 mod select_tests;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
     // 視窗抬頭只留產品名：版本與引擎名稱對使用者是雜訊
     let mut viewport = egui::ViewportBuilder::default()
@@ -2400,6 +2524,46 @@ fn main() -> eframe::Result<()> {
             Ok(Box::new(app))
         }),
     )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    use wasm_bindgen::JsCast;
+
+    console_error_panic_hook::set_once();
+    web::init_cadrum_wasm();
+
+    wasm_bindgen_futures::spawn_local(async {
+        let backends = web::detect_supported_backends().await;
+        let web_options = web::build_web_options(backends);
+
+        let document = web_sys::window()
+            .and_then(|w| w.document())
+            .expect("找不到 browser document");
+        let canvas = document
+            .get_element_by_id("drawing123d_canvas")
+            .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+            .expect("找不到 #drawing123d_canvas");
+
+        let _ = eframe::WebRunner::new()
+            .start(
+                canvas,
+                web_options,
+                Box::new(|cc| {
+                    configure_style_and_fonts(&cc.egui_ctx);
+                    if let Some(rs) = cc.wgpu_render_state.as_ref() {
+                        init_gpu_viewport(rs);
+                    }
+                    let mut app = App::new();
+                    if let Some(lang) = load_saved_lang() {
+                        app.i18n.set_lang(&lang);
+                        app.status = app.i18n.t("msg.status.ready_engine").to_owned();
+                    }
+                    Ok(Box::new(app))
+                }),
+            )
+            .await;
+    });
 }
 
 #[cfg(test)]
