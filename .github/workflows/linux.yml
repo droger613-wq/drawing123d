@@ -1,0 +1,58 @@
+name: Linux
+
+# 第一階段只確認 Linux（x86_64）能不能編譯與通過測試；打包之後再加。
+# 不設 OCCT_ROOT：cadrum 會自動下載對應平台的預編譯 OCCT 到 target/。
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安裝系統套件（eframe、winit 需要）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libssl-dev
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.96.1"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: linux-x86_64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: linux-x86_64-
+
+      - name: 建置
+        run: cargo build --release --locked -p drawing123d -p drawing123d-cli
+
+      - name: 保存執行檔
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawing123d-linux-x86_64
+          path: |
+            target/release/drawing123d
+            target/release/drawing123d-cli
+
+      - name: 測試
+        run: cargo test --workspace --locked --no-fail-fast
