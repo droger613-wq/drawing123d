@@ -1,0 +1,49 @@
+name: macOS
+
+# 第一階段只確認 macOS（Apple Silicon）能不能編譯與通過測試；打包 .dmg 之後再加。
+# 不設 OCCT_ROOT：cadrum 會自動下載對應平台的預編譯 OCCT 到 target/。
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.96.1"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-arm64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: macos-arm64-
+
+      - name: 建置
+        run: cargo build --release --locked -p drawing123d -p drawing123d-cli
+
+      - name: 保存執行檔
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawing123d-macos-arm64
+          path: |
+            target/release/drawing123d
+            target/release/drawing123d-cli
+
+      - name: 測試
+        run: cargo test --workspace --locked --no-fail-fast
