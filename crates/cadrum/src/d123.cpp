@@ -31,6 +31,7 @@
 #include <GeomAPI_PointsToBSpline.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom_BSplineCurve.hxx>
+#include <Geom_TrimmedCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Precision.hxx>
 #include <TColgp_Array2OfPnt.hxx>
@@ -3051,7 +3052,7 @@ void arc_or_line(std::vector<TopoDS_Edge>& out, const gp_Pnt& a, const gp_Pnt& m
     try {
         GC_MakeArcOfCircle mk(a, mid, b);
         if (mk.IsDone()) {
-            const occ::handle<Geom_Curve> curve = mk.Value();
+            const occ::handle<Geom_Curve> curve(mk.Value().get());
             BRepBuilderAPI_MakeEdge ed(curve);
             if (ed.IsDone()) { out.push_back(ed.Edge()); return; }
         }
@@ -3249,7 +3250,7 @@ TopoDS_Shape rebuild_helical(Recipe& r) {
     GeomAPI_PointsToBSpline spline(poles, 3, 8, GeomAbs_C2, 1e-3);
     if (!spline.IsDone()) throw std::runtime_error("螺旋路徑 B-Spline 建立失敗");
     const occ::handle<Geom_BSplineCurve> curve = spline.Curve();
-    const occ::handle<Geom_Curve> spine_curve = curve;
+    const occ::handle<Geom_Curve> spine_curve(curve.get());
     const TopoDS_Wire spine = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(spine_curve).Edge()).Wire();
 
     const gp_Pnt p0 = curve->Value(curve->FirstParameter());
