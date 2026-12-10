@@ -24,6 +24,16 @@ pub const CMD_STEP_ASSEMBLY: u32 = 8;
 pub const CMD_MESH_BOOL: u32 = 9;
 pub const CMD_MESH_REPAIR: u32 = 10;
 
+/// WASM 啟動時必須在首次呼叫 OCCT 前執行一次，初始化 cadrum 的 C++ 靜態建構子。
+#[cfg(target_arch = "wasm32")]
+pub fn init_wasm() {
+    cadrum::__anchor_wasi_stub();
+    unsafe extern "C" {
+        fn __wasm_call_ctors();
+    }
+    unsafe { __wasm_call_ctors() };
+}
+
 /// 和 V15 kernel.ts 相同：面數超過這個值就用粗略外框、由網格算體積
 pub(crate) const HEAVY_FACES: u32 = 300;
 pub(crate) const CACHE_LIMIT: usize = 400;

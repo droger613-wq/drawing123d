@@ -110,12 +110,9 @@ pub async fn detect_supported_backends() -> wgpu::Backends {
 
 pub fn build_web_options(backends: wgpu::Backends) -> eframe::WebOptions {
     let mut opts = eframe::WebOptions::default();
-    opts.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(eframe::egui_wgpu::WgpuSetupCreateNew {
-        instance_descriptor: wgpu::InstanceDescriptor {
-            backends,
-            ..Default::default()
-        },
-        device_descriptor: std::sync::Arc::new(|adapter| {
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(mut setup) = opts.wgpu_options.wgpu_setup {
+        setup.instance_descriptor.backends = backends;
+        setup.device_descriptor = std::sync::Arc::new(|adapter| {
             let base_limits = if adapter.get_info().backend == wgpu::Backend::Gl {
                 wgpu::Limits::downlevel_webgl2_defaults()
             } else {
@@ -129,16 +126,12 @@ pub fn build_web_options(backends: wgpu::Backends) -> eframe::WebOptions {
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
             }
-        }),
-        ..Default::default()
-    });
+        });
+        opts.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetup::CreateNew(setup);
+    }
     opts
 }
 
 pub fn init_cadrum_wasm() {
-    cadrum::__anchor_wasi_stub();
-    unsafe extern "C" {
-        fn __wasm_call_ctors();
-    }
-    unsafe { __wasm_call_ctors() };
+    drawing123d_engine::init_wasm();
 }

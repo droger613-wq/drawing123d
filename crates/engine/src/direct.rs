@@ -12,7 +12,9 @@ use kernel_api::{GeometryKernel, MeshOutput, MeshToStepResult};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Mutex, MutexGuard};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::mpsc;
+use std::sync::{Mutex, MutexGuard};
 use web_time::Instant;
 
 static PROJ_ID_SEQ: AtomicU64 = AtomicU64::new(1);
