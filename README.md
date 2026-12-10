@@ -2,7 +2,15 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.17.0）。尚未發佈安裝檔，目前只能從原始碼建置。
+**狀態**：開發中（版本 0.17.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+
+## 線上試用（WebAssembly）
+
+可直接於瀏覽器開啟（優先使用 WebGPU，舊設備自動降級為 WebGL2）：
+
+👉 **https://droger613-wq.github.io/drawing123d/**
+
+![Drawing123D WebAssembly 畫面展示](assets/wasm-preview.png)
 
 ## 關於這個專案
 
@@ -30,10 +38,11 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 
 | 平台 | 狀態 |
 |---|---|
-| Windows 10／11（x86_64） | 可建置、可執行 |
-| macOS（Apple Silicon） | 建置驗證中 |
-| macOS（Intel） | 尚未驗證 |
-| Linux（x86_64） | 規劃中，尚未驗證 |
+| WebAssembly（瀏覽器） | 已上線（[線上開啟](https://droger613-wq.github.io/drawing123d/)，支援 WebGPU／WebGL2 自動降級） |
+| Windows 10／11（x86_64） | 可建置、可執行（需安裝 `vc_redist.x64.exe`） |
+| macOS（Apple Silicon） | 已提供 `.dmg`（Release） |
+| macOS（Intel x86_64） | 已提供 `.app.zip`（Release） |
+| Linux（x86_64） | 已通過建置與測試，提供 `.tar.gz`（Release） |
 
 ## 從原始碼建置
 
