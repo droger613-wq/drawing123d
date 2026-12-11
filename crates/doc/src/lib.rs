@@ -2154,7 +2154,7 @@ mod tests {
             Annotation { id: "a_900".into(), kind: dim.clone() },
         ];
         // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
-        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default() }), 1);
+        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), explode_percent: 0.0 }), 1);
         let ids: Vec<String> = doc.annotations.iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids.len(), 2);
         assert_ne!(ids[0], ids[1]);
@@ -2179,7 +2179,7 @@ mod tests {
         // V16 格式與異常大的號碼都不可讓流水號出錯
         nodes.push(solid("slx2k9a1b7q"));
         nodes.push(solid(&format!("s_{}", u64::MAX)));
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default() }), 0);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), explode_percent: 0.0 }), 0);
         let added = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
         let n: u64 = added.rsplit_once('_').unwrap().1.parse().unwrap();
         assert!(n > base + 500 && n < u64::MAX / 2, "{added}");
@@ -2208,7 +2208,7 @@ mod tests {
             hidden: false,
         });
         let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default() }), 3);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), explode_percent: 0.0 }), 3);
         let mut ids = Vec::new();
         all_ids(&doc.nodes, &mut ids);
         // 第一個出現者保留原 id（草圖宿主仍指向它）
