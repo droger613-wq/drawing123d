@@ -1021,7 +1021,8 @@ mod direct_tests {
         assert!(tweaked_mesh.mesh.volume > 8000.0);
 
         // 邊選取微調：只給邊編號、points 留空，頂邊整條上移 5mm
-        // （舊 UI 誤把世界座標點擊點塞進 points，核心比對不到頂點而失敗）
+        // （舊 UI 誤把世界座標點擊點塞進 points，核心比對不到頂點而失敗）。
+        // 只移動一條頂邊，增加三角柱 0.5×20×5×20=1000，體積 8000+1000=9000。
         let top_edge = base_mesh
             .mesh
             .edge_ranges
@@ -1043,7 +1044,7 @@ mod direct_tests {
             delta: [0.0, 0.0, 5.0],
         };
         let edge_tweaked_mesh = k.mesh(&edge_tweaked).unwrap();
-        assert!((edge_tweaked_mesh.mesh.volume - 10000.0).abs() < 1e-2, "vol={}", edge_tweaked_mesh.mesh.volume);
+        assert!((edge_tweaked_mesh.mesh.volume - 9000.0).abs() < 1e-2, "vol={}", edge_tweaked_mesh.mesh.volume);
 
         // 5. 面邊界投影
         let id_mat = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];

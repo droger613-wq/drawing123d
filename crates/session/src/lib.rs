@@ -2683,14 +2683,16 @@ fn step_asm() -> StepAssembly {
             .unwrap_err();
         assert!(err.contains("找不到所選的端點"), "{err}");
 
-        // 邊選取（修復後）：只傳邊編號、points 留空 → 頂邊整條上移 5mm
+        // 邊選取（修復後）：只傳邊編號、points 留空 → 頂邊整條上移 5mm。
+        // 只移動一條頂邊，增加的是三角柱 0.5×20×5×20=1000，體積 8000+1000=9000
+        // （10000 是整個頂面上移 5mm 的結果）。
         s.execute_checked(
             &mut k,
             Command::EdgeTweak { id: solid_id.clone(), edges: vec![top_edge], points: Vec::new(), delta: [0.0, 0.0, 5.0] },
         )
         .unwrap();
         let vol = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
-        assert!((vol - 10000.0).abs() < 1e-2, "vol={vol}");
+        assert!((vol - 9000.0).abs() < 1e-2, "vol={vol}");
         s.execute(Command::Undo).unwrap();
 
         // 端點選取（修復後）：points 是換算回局部座標的頂點 (10, 10, 20)
