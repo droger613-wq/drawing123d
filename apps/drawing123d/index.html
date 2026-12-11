@@ -10,7 +10,7 @@
     改版時把 v= 後面的數字改成根目錄 Cargo.toml [workspace.package] 的 version；
     之後也可以改由 wasm.yml 在打包時自動把 v= 換成 git commit hash，就不用人手改。
   -->
-  <link rel="icon" href="./favicon.png?v=0.18.0" />
+  <link rel="icon" href="./favicon.png?v=0.18.1" />
   <style>
     html, body {
       margin: 0;
@@ -46,8 +46,8 @@
   <canvas id="drawing123d_canvas"></canvas>
   <div id="loading">正在載入 Drawing123D（WebAssembly）…</div>
   <script type="module">
-    import init from "./drawing123d.js?v=0.18.0";
-    init("./drawing123d_bg.wasm?v=0.18.0").then(() => {
+    import init from "./drawing123d.js?v=0.18.1";
+    init("./drawing123d_bg.wasm?v=0.18.1").then(() => {
       const el = document.getElementById("loading");
       if (el) el.remove();
     }).catch((err) => {
