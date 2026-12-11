@@ -74,3 +74,7 @@ drawing123d-cli export result.d123 --out result.stl
 ## 致謝
 
 [Open CASCADE Technology](https://dev.opencascade.org/)、[cadrum](https://github.com/lzpel/cadrum)、[manifold-rust](https://github.com/larsbrubaker/manifold-rust)、[egui](https://github.com/emilk/egui)、[wgpu](https://github.com/gfx-rs/wgpu)、[curvo](https://github.com/mattatz/curvo)、artcraft。
+
+## 協助者
+
+本專案由 Droger 主導開發，Claude、Gemini 與 Muse 協助實作。

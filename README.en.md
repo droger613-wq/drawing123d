@@ -74,3 +74,7 @@ Run `drawing123d-cli ops` to list all operations, or `drawing123d-cli --help` fo
 ## Acknowledgements
 
 [Open CASCADE Technology](https://dev.opencascade.org/), [cadrum](https://github.com/lzpel/cadrum), [manifold-rust](https://github.com/larsbrubaker/manifold-rust), [egui](https://github.com/emilk/egui), [wgpu](https://github.com/gfx-rs/wgpu), [curvo](https://github.com/mattatz/curvo), artcraft.
+
+## Contributors
+
+Drawing123D is led by Droger, with implementation assistance from Claude, Gemini, and Muse.
