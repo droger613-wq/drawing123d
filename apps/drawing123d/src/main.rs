@@ -582,7 +582,7 @@ impl App {
         let mut has_any = false;
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
-        for flat in self.session.doc.flatten(false) {
+        for flat in self.session.doc.flatten_display_at(false, self.explode_percent()) {
             if let Some(filter) = only_ids
                 && !filter.iter().any(|id| id == flat.top_id || id == flat.id)
             {
@@ -1706,7 +1706,7 @@ impl App {
         let resize = self.resize_preview();
         let pattern_copies = self.pattern_preview();
         let mut instances = Vec::new();
-        for flat in self.session.doc.flatten(false) {
+        for flat in self.session.doc.flatten_display_at(false, self.explode_percent()) {
             for m in pattern_copies.iter().filter(|(id, _)| id == flat.top_id).flat_map(|(_, m)| m) {
                 let mut copy = RenderInstance::from_material(
                     geom_key(&flat.geom),
@@ -2063,7 +2063,7 @@ impl eframe::App for App {
                         let candidates: Vec<(DMat4, &DisplayMesh)> = self
                             .session
                             .doc
-                            .flatten(false)
+                            .flatten_display_at(false, self.explode_percent())
                             .into_iter()
                             .filter(|f| !drag_ids.contains(f.top_id))
                             .filter_map(|f| self.meshes.get(&geom_key(&f.geom)).map(|dm| (f.world, dm)))
@@ -2540,7 +2540,7 @@ impl App {
     fn collect_solid_pick_targets(&self) -> Vec<SolidPickTarget<'_>> {
         self.session
             .doc
-            .flatten(false)
+            .flatten_display_at(false, self.explode_percent())
             .into_iter()
             .filter_map(|flat| {
                 self.meshes.get(&geom_key(&flat.geom)).map(|dm| SolidPickTarget {

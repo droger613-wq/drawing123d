@@ -12,7 +12,7 @@
 //! `session.selection` 保持組裝的 top_id，維持既有選取語義。
 
 use crate::App;
-use doc::AssemblyNode;
+use doc::{AssemblyNode, SceneNode};
 use drawing123d_engine::direct::WorkerTask;
 use eframe::egui::{self, Color32, Context, CornerRadius, Key, RichText, Sense, Stroke, Vec2};
 use geom::{hash_text, StepAssembly};
@@ -76,6 +76,20 @@ pub(crate) struct AssemblyState {
     collapsed: HashSet<String>,
     /// 選取的實例 `(assembly_id, instance_id)`；`session.selection` 同步為該組裝 top_id。
     pub(crate) selected_instance: Option<(String, String)>,
+    /// 爆炸滑桿拖動中的預覽百分比（階段 3）；放開才 exec 寫入文件，
+    /// 整段拖動只記一筆 Undo。`None` 表示用文件裡的百分比。
+    pub(crate) explode_preview: Option<f64>,
+    /// 選取實例的爆炸方向／距離編輯欄位（套用按鈕才 exec）。
+    explode_edit: Option<ExplodeEdit>,
+}
+
+/// 爆炸方向／距離編輯欄位：目標實例與欄位值，目標改變時重新填入生效值。
+struct ExplodeEdit {
+    /// `Some` 是組裝內實例，`None` 是 Instance 節點（值同 `instance_id` 的節點）。
+    assembly_id: Option<String>,
+    instance_id: String,
+    dir: [f64; 3],
+    dist: f64,
 }
 
 /// 副檔名是否為 STEP（.step/.stp，大小寫不敏感）。
@@ -625,6 +639,141 @@ impl App {
                 });
             }
         });
+    }
+
+    // ---------- 爆炸圖（階段 3） ----------
+
+    /// 目前顯示用的爆炸百分比：拖動中用預覽值，否則用文件值。
+    pub(crate) fn explode_percent(&self) -> f64 {
+        self.assembly.explode_preview.unwrap_or(self.session.doc.explode_percent)
+    }
+
+    /// 爆炸控制區（物件樹視窗頂部，零件庫按鈕下方）：滑桿 0~100%、
+    /// 歸位按鈕；選取了實例／Instance 時多方向與距離編輯欄位。
+    /// 沒有組裝／Instance 時整區不顯示。
+    pub(crate) fn explode_controls_ui(&mut self, ui: &mut egui::Ui) {
+        if !self.session.doc.has_explodable() {
+            self.assembly.explode_preview = None;
+            return;
+        }
+        let mut percent = self.explode_percent();
+        let label = self.tr("panel.assembly.explode").to_owned();
+        let resp = ui.add(
+            egui::Slider::new(&mut percent, 0.0..=100.0)
+                .suffix("%")
+                .text(label.as_str()),
+        );
+        if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
+            // 放開（或鍵盤／點按調整）才寫入：整段拖動一筆 Undo
+            self.assembly.explode_preview = None;
+            if (percent - self.session.doc.explode_percent).abs() > 1e-9 {
+                self.exec(Command::SetExplode { percent });
+            }
+        } else if resp.changed() {
+            self.assembly.explode_preview = Some(percent);
+        }
+        ui.horizontal(|ui| {
+            let reset_label = self.tr("panel.assembly.explode_reset").to_owned();
+            let reset_hover = self.tr("panel.assembly.explode_reset_hover").to_owned();
+            if ui
+                .add_enabled(percent > 0.0, egui::Button::new(reset_label.as_str()))
+                .on_hover_text(reset_hover.as_str())
+                .clicked()
+            {
+                self.assembly.explode_preview = None;
+                self.exec(Command::SetExplode { percent: 0.0 });
+            }
+            ui.label(
+                RichText::new(self.tr("panel.assembly.explode_hint"))
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
+        });
+        self.explode_edit_ui(ui);
+    }
+
+    /// 爆炸編輯的目標：選取的組裝實例優先，否則選取的 Instance 節點。
+    fn explode_edit_target(&self) -> Option<(Option<String>, String)> {
+        if let Some((aid, iid)) = &self.assembly.selected_instance {
+            return Some((Some(aid.clone()), iid.clone()));
+        }
+        match self.session.selection.as_slice() {
+            [id] if matches!(self.session.doc.get(id), Some(SceneNode::Instance(_))) => {
+                Some((None, id.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// 選取實例的爆炸方向（XYZ）與最大距離（mm）編輯：欄位先填生效值
+    /// （含預設），按「套用」才 exec 覆寫、「恢復預設」清除覆寫。
+    fn explode_edit_ui(&mut self, ui: &mut egui::Ui) {
+        let Some((assembly_id, instance_id)) = self.explode_edit_target() else {
+            self.assembly.explode_edit = None;
+            return;
+        };
+        let stale = self.assembly.explode_edit.as_ref().is_none_or(|e| {
+            e.assembly_id != assembly_id || e.instance_id != instance_id
+        });
+        if stale {
+            let Some((dir, dist, _)) =
+                self.session.doc.explode_effective(assembly_id.as_deref(), &instance_id)
+            else {
+                self.assembly.explode_edit = None;
+                return;
+            };
+            self.assembly.explode_edit = Some(ExplodeEdit {
+                assembly_id: assembly_id.clone(),
+                instance_id: instance_id.clone(),
+                dir,
+                dist,
+            });
+        }
+        let title = self.tr("panel.assembly.explode_edit_title").to_owned();
+        let dir_label = self.tr("panel.assembly.explode_dir").to_owned();
+        let dist_label = self.tr("panel.assembly.explode_dist").to_owned();
+        let apply_label = self.tr("panel.assembly.explode_apply").to_owned();
+        let default_label = self.tr("panel.assembly.explode_default").to_owned();
+        let mut apply = false;
+        let mut restore = false;
+        if let Some(edit) = &mut self.assembly.explode_edit {
+            ui.label(RichText::new(title.as_str()).size(11.5).color(LIGHT_CAD.muted));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(dir_label.as_str()).size(11.5));
+                for v in &mut edit.dir {
+                    ui.add(egui::DragValue::new(v).speed(0.01).range(-1.0..=1.0));
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(dist_label.as_str()).size(11.5));
+                ui.add(egui::DragValue::new(&mut edit.dist).speed(0.5).range(0.0..=10000.0));
+                ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
+            });
+            ui.horizontal(|ui| {
+                apply = ui.small_button(apply_label.as_str()).clicked();
+                restore = ui.small_button(default_label.as_str()).clicked();
+            });
+        }
+        if apply && let Some(edit) = &self.assembly.explode_edit {
+            let (aid, iid, dir, dist) =
+                (edit.assembly_id.clone(), edit.instance_id.clone(), edit.dir, edit.dist);
+            self.exec(Command::SetExplodeOverride {
+                assembly_id: aid,
+                instance_id: iid,
+                dir: Some(dir),
+                dist: Some(dist),
+            });
+            // 欄位重填正規化後的生效值
+            self.assembly.explode_edit = None;
+        } else if restore {
+            self.exec(Command::SetExplodeOverride {
+                assembly_id,
+                instance_id,
+                dir: None,
+                dist: None,
+            });
+            self.assembly.explode_edit = None;
+        }
     }
 
     // ---------- 實例選取 ----------

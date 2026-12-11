@@ -1,6 +1,6 @@
 [package]
 name = "kernel-api"
-version = "0.19.0"
+version = "0.19.1"
 edition = "2024"
 
 # L0 幾何核心抽象介面（使上層 doc / session / viewport 完全解耦具體實作，日後可抽換 OCCT / solidcore）。

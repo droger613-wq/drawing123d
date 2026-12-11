@@ -967,7 +967,7 @@ impl App {
                 rect.extend_with(pos2((ndc.x * 0.5 + 0.5) * size[0], (0.5 - ndc.y * 0.5) * size[1]));
             }
         };
-        for flat in self.session.doc.flatten(false).into_iter().filter(|f| f.top_id == top_id) {
+        for flat in self.session.doc.flatten_display_at(false, self.explode_percent()).into_iter().filter(|f| f.top_id == top_id) {
             if let Some(dm) = self.meshes.get(&geom::geom_key(&flat.geom)) {
                 for p in dm.positions.chunks_exact(3) {
                     add(flat.world.transform_point3(DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]))).as_vec3());

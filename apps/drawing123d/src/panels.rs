@@ -983,6 +983,9 @@ impl App {
                 if ui.button(parts_label.as_str()).clicked() {
                     self.parts.open = !self.parts.open;
                 }
+                // 爆炸圖滑桿（階段 3）：組裝樹就在這個視窗，滑桿放頂部；
+                // 沒有組裝／Instance 時不顯示（explode_controls_ui 內判斷）
+                self.explode_controls_ui(ui);
                 ui.separator();
                 egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 90.0).max(160.0)).show(ui, |ui| {
                     let nodes = self.session.doc.nodes.clone();

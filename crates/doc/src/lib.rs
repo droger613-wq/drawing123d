@@ -233,6 +233,10 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 /// STEP 組裝的原型（共用幾何定義）：實例以 `proto_id` 引用，STEP 資料只在節點存一份。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssemblyProto {
@@ -267,6 +271,13 @@ pub struct AssemblyInstance {
     /// 孔特徵（階段 4 預留）：instance-local，只影響這個實例。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<HoleFeature>,
+    /// 爆炸方向覆寫（V0.19 階段 3，世界座標，不必是單位向量，顯示時正規化）；
+    /// `None` 用預設方向（組裝中心 → 自己位置）。舊檔沒有此欄位時為 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explode_dir: Option<Vec3>,
+    /// 爆炸最大距離覆寫（mm，100% 時的位移量）；`None` 用預設距離。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explode_dist: Option<f64>,
 }
 
 /// STEP 組裝節點（V0.19）：STEP blob 只存一份，實例共用原型，
@@ -356,6 +367,12 @@ pub struct InstanceNode {
     /// 孔特徵（階段 4 預留）：instance-local，只影響這個 Instance。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<HoleFeature>,
+    /// 爆炸方向覆寫（V0.19 階段 3，世界座標）；`None` 用預設方向。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explode_dir: Option<Vec3>,
+    /// 爆炸最大距離覆寫（mm）；`None` 用預設距離。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explode_dist: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -469,6 +486,11 @@ pub struct DocData {
     /// 零件庫（V0.19 階段 2）。舊檔沒有此欄位時為空；空零件庫不寫入檔案。
     #[serde(default, skip_serializing_if = "PartLibrary::is_empty")]
     pub part_library: PartLibrary,
+    /// 爆炸百分比（V0.19 階段 3）：0 = 組裝位置，100 = 最大爆炸距離。
+    /// 全文件共用一條滑桿，組裝實例與零件庫 Instance 一起爆炸；
+    /// 舊檔沒有此欄位時為 0（不突然炸開），0 時不寫入檔案。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub explode_percent: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -512,6 +534,8 @@ pub struct Doc {
     pub nodes: Vec<SceneNode>,
     pub annotations: Vec<Annotation>,
     pub part_library: PartLibrary,
+    /// 爆炸百分比 0..=100（V0.19 階段 3），存 `.d123`，見 `DocData::explode_percent`。
+    pub explode_percent: f64,
     counters: HashMap<String, u32>,
 }
 
@@ -742,6 +766,9 @@ impl Doc {
                 // 零件庫連結與孔特徵也保留（規劃 2.3：重新匯入保留零件庫連結）
                 inst.part_id = prev.part_id.clone();
                 inst.holes = prev.holes.clone();
+                // 爆炸方向／距離覆寫也保留（重新匯入不重置爆炸設定）
+                inst.explode_dir = prev.explode_dir;
+                inst.explode_dist = prev.explode_dist;
                 id_map.insert(inst.id.clone(), prev.id.clone());
                 inst.id = prev.id.clone();
             } else {
@@ -944,6 +971,8 @@ impl Doc {
             color: None,
             hidden: false,
             holes: Vec::new(),
+            explode_dir: None,
+            explode_dist: None,
         }));
         Some(id)
     }
@@ -1466,6 +1495,184 @@ impl Doc {
         out
     }
 
+    // ---------- 爆炸圖（V0.19 階段 3） ----------
+
+    /// 是否有可爆炸的對象（組裝實例或零件庫 Instance，遞迴群組）。
+    /// UI 用來決定要不要顯示爆炸滑桿。
+    pub fn has_explodable(&self) -> bool {
+        fn walk(nodes: &[SceneNode]) -> bool {
+            nodes.iter().any(|n| match n {
+                SceneNode::Assembly(a) => !a.instances.is_empty(),
+                SceneNode::Instance(_) => true,
+                SceneNode::Group(g) => walk(&g.children),
+                _ => false,
+            })
+        }
+        walk(&self.nodes)
+    }
+
+    /// 設定爆炸百分比（夾在 0..=100；非有限值不接受回 `false`）。
+    /// 只改顯示狀態，不動任何實例的原始矩陣／Transform。
+    pub fn set_explode_percent(&mut self, percent: f64) -> bool {
+        if !percent.is_finite() {
+            return false;
+        }
+        self.explode_percent = percent.clamp(0.0, 100.0);
+        true
+    }
+
+    /// 設定單一實例的爆炸方向／距離覆寫（兩者皆 `None` = 恢復預設）。
+    /// `assembly_id` 有值時指組裝內的實例，`None` 時 `instance_id` 是
+    /// Instance 節點 id。方向會正規化後存入；零向量／非有限值、距離為
+    /// 負或非有限值時回 `false` 且不改文件。找不到實例也回 `false`。
+    pub fn set_explode_override(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: &str,
+        dir: Option<Vec3>,
+        dist: Option<f64>,
+    ) -> bool {
+        let dir = match dir {
+            Some(d) => {
+                let v = DVec3::from_array(d);
+                if v.to_array().iter().any(|c| !c.is_finite()) || v.length_squared() <= 1e-18 {
+                    return false;
+                }
+                Some(v.normalize().to_array())
+            }
+            None => None,
+        };
+        if dist.is_some_and(|d| !d.is_finite() || d < 0.0) {
+            return false;
+        }
+        match assembly_id {
+            Some(aid) => {
+                let Some(SceneNode::Assembly(a)) = self.find_mut(aid) else {
+                    return false;
+                };
+                let Some(inst) = a.instances.iter_mut().find(|i| i.id == instance_id) else {
+                    return false;
+                };
+                inst.explode_dir = dir;
+                inst.explode_dist = dist;
+                true
+            }
+            None => {
+                let Some(SceneNode::Instance(i)) = self.find_mut(instance_id) else {
+                    return false;
+                };
+                i.explode_dir = dir;
+                i.explode_dist = dist;
+                true
+            }
+        }
+    }
+
+    /// 某實例目前生效的爆炸方向（單位向量）與最大距離（mm），含預設值；
+    /// 第三個值表示是否用了覆寫。找不到實例回 `None`。UI 編輯欄位用。
+    pub fn explode_effective(
+        &self,
+        assembly_id: Option<&str>,
+        instance_id: &str,
+    ) -> Option<(Vec3, f64, bool)> {
+        let items = self.explode_items();
+        let (center, default_dist) = explode_center(&items);
+        items
+            .iter()
+            .enumerate()
+            .find(|(_, it)| it.id == instance_id && it.assembly_id.as_deref() == assembly_id)
+            .map(|(idx, it)| {
+                let (dir, dist) = it.effective(center, default_dist, idx, items.len());
+                (dir.to_array(), dist, it.dir.is_some() || it.dist.is_some())
+            })
+    }
+
+    /// 收集全部可爆炸實例（組裝實例＋零件庫 Instance，遞迴群組）與其
+    /// 世界位置。隱藏中的也收集，讓爆炸中心不因隱藏／顯示而跳動；
+    /// 孤兒 Instance（零件庫條目遺失、flatten 不輸出）不收集。
+    fn explode_items(&self) -> Vec<ExplodeItem> {
+        fn walk(
+            nodes: &[SceneNode],
+            lib: &PartLibrary,
+            parent: DMat4,
+            out: &mut Vec<ExplodeItem>,
+        ) {
+            for n in nodes {
+                let w = parent * t_to_mat(n.transform());
+                match n {
+                    SceneNode::Group(g) => walk(&g.children, lib, w, out),
+                    SceneNode::Assembly(a) => {
+                        for inst in &a.instances {
+                            let iw = w * DMat4::from_cols_array(&inst.matrix);
+                            out.push(ExplodeItem {
+                                id: inst.id.clone(),
+                                assembly_id: Some(a.id.clone()),
+                                pos: iw.transform_point3(DVec3::ZERO),
+                                dir: inst.explode_dir,
+                                dist: inst.explode_dist,
+                            });
+                        }
+                    }
+                    SceneNode::Instance(i) => {
+                        if lib.get(&i.part_id).is_some() {
+                            out.push(ExplodeItem {
+                                id: i.id.clone(),
+                                assembly_id: None,
+                                pos: w.transform_point3(DVec3::ZERO),
+                                dir: i.explode_dir,
+                                dist: i.explode_dist,
+                            });
+                        }
+                    }
+                    SceneNode::Solid(_) | SceneNode::Sketch(_) => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.nodes, &self.part_library, DMat4::IDENTITY, &mut out);
+        out
+    }
+
+    /// 顯示用攤平：同 `flatten`，但組裝實例與零件庫 Instance 的世界矩陣
+    /// 再套上爆炸位移（方向 × 最大距離 × 百分比）。原始矩陣／Transform
+    /// 不改；匯出、布林、automation 等模型用途仍用 `flatten`（未爆炸）。
+    pub fn flatten_display(&self, include_hidden: bool) -> Vec<FlatSolid<'_>> {
+        self.flatten_display_at(include_hidden, self.explode_percent)
+    }
+
+    /// 同 `flatten_display`，但百分比用傳入值（滑桿拖動中的即時預覽，
+    /// 放開才寫入文件並記一筆 Undo）。
+    pub fn flatten_display_at(&self, include_hidden: bool, percent: f64) -> Vec<FlatSolid<'_>> {
+        let mut out = self.flatten(include_hidden);
+        if !percent.is_finite() || percent <= 0.0 {
+            return out;
+        }
+        let percent = percent.min(100.0);
+        let items = self.explode_items();
+        if items.is_empty() {
+            return out;
+        }
+        let (center, default_dist) = explode_center(&items);
+        let offsets: HashMap<&str, DVec3> = items
+            .iter()
+            .enumerate()
+            .map(|(idx, it)| {
+                let (dir, dist) = it.effective(center, default_dist, idx, items.len());
+                (it.id.as_str(), dir * dist * percent / 100.0)
+            })
+            .collect();
+        for flat in &mut out {
+            // 組裝實例 flat.id 是實例 id；Instance 節點 flat.id 是節點 id，
+            // 兩者都在 offsets 裡。一般 Solid 不在裡面，不受影響。
+            if let Some(off) = offsets.get(flat.id)
+                && off.length_squared() > 0.0
+            {
+                flat.world = DMat4::from_translation(*off) * flat.world;
+            }
+        }
+        out
+    }
+
     pub fn sketches(&self, include_hidden: bool) -> Vec<FlatSketch<'_>> {
         fn walk<'a>(n: &'a SceneNode, parent: DMat4, top_id: &'a str, hidden: bool, include_hidden: bool, out: &mut Vec<FlatSketch<'a>>) {
             let h = hidden || n.hidden();
@@ -1580,6 +1787,7 @@ impl Doc {
             nodes: self.nodes.clone(),
             annotations: self.annotations.clone(),
             part_library: self.part_library.clone(),
+            explode_percent: self.explode_percent,
         }
     }
 
@@ -1589,6 +1797,12 @@ impl Doc {
         // 先換成新的標註清單再整理編號；原本整理的是載入前的舊清單，重複的編號沒被修掉
         self.annotations = data.annotations;
         self.part_library = data.part_library;
+        // 爆炸百分比夾在 0..=100；非有限值（壞檔）視為未爆炸
+        self.explode_percent = if data.explode_percent.is_finite() {
+            data.explode_percent.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
         reserve_ids(&self.nodes);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -1671,6 +1885,73 @@ impl Doc {
         }
         Ok(p.doc)
     }
+}
+
+/// 一個可爆炸實例的計算輸入（`Doc::explode_items` 收集，僅供顯示計算）。
+struct ExplodeItem {
+    id: String,
+    assembly_id: Option<String>,
+    /// 世界位置（組裝實例矩陣／Instance Transform 的原點）。
+    pos: DVec3,
+    dir: Option<Vec3>,
+    dist: Option<f64>,
+}
+
+impl ExplodeItem {
+    /// 生效的爆炸方向（單位向量）與最大距離（mm）。
+    ///
+    /// 預設方向（規劃 5.2 選項二「質心連線方向」）：組裝中心 → 自己位置。
+    /// 自己就在中心（或全部重合）時方向無定義，改用依序號散開的
+    /// Fibonacci 球面方向，讓重合的實例也能分開；只有一個實例時不移動
+    /// （預設距離 0，除非使用者自己設了覆寫）。
+    /// 預設距離：全部實例到中心的最大距離（100% 時每顆往外移這麼多）；
+    /// 全部重合時最大距離為 0，改用 50mm，否則滑桿拉了也不動。
+    fn effective(&self, center: DVec3, default_dist: f64, idx: usize, count: usize) -> (DVec3, f64) {
+        let dir = match self.dir {
+            Some(d) => {
+                let v = DVec3::from_array(d);
+                if v.to_array().iter().all(|c| c.is_finite()) && v.length_squared() > 1e-18 {
+                    v.normalize()
+                } else {
+                    default_explode_dir(self.pos, center, idx, count)
+                }
+            }
+            None => default_explode_dir(self.pos, center, idx, count),
+        };
+        let dist = match self.dist {
+            Some(d) if d.is_finite() && d >= 0.0 => d,
+            _ if count <= 1 => 0.0,
+            _ => default_dist,
+        };
+        (dir, dist)
+    }
+}
+
+fn default_explode_dir(pos: DVec3, center: DVec3, idx: usize, count: usize) -> DVec3 {
+    let v = pos - center;
+    if v.length_squared() > 1e-12 {
+        return v.normalize();
+    }
+    if count <= 1 {
+        return DVec3::Z;
+    }
+    // Fibonacci 球面：第 idx 個方向，全部重合時均勻散開
+    let golden = std::f64::consts::PI * (3.0 - 5.0_f64.sqrt());
+    let y = 1.0 - 2.0 * (idx as f64 + 0.5) / count as f64;
+    let r = (1.0 - y * y).max(0.0).sqrt();
+    let theta = golden * idx as f64;
+    DVec3::new(theta.cos() * r, y, theta.sin() * r).normalize_or(DVec3::Z)
+}
+
+/// 爆炸中心（全部可爆炸實例位置的平均）與預設最大距離。
+fn explode_center(items: &[ExplodeItem]) -> (DVec3, f64) {
+    if items.is_empty() {
+        return (DVec3::ZERO, 0.0);
+    }
+    let center = items.iter().fold(DVec3::ZERO, |acc, it| acc + it.pos) / items.len() as f64;
+    let max_r = items.iter().map(|it| (it.pos - center).length()).fold(0.0_f64, f64::max);
+    let default_dist = if max_r > 1e-9 { max_r } else { 50.0 };
+    (center, default_dist)
 }
 
 pub struct History {
@@ -1805,7 +2086,7 @@ mod tests {
     fn old_file_names_keep_numbering_after_auto_names() {
         // 舊版存的檔沒有 auto 欄位，只有中文名稱「方塊 1」
         let mut doc = Doc::default();
-        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default() });
+        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), explode_percent: 0.0 });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
     }
@@ -2030,6 +2311,8 @@ mod tests {
             hidden: false,
             part_id: None,
             holes: Vec::new(),
+            explode_dir: None,
+            explode_dist: None,
         }
     }
 
@@ -2419,5 +2702,164 @@ mod tests {
         assert_eq!(asm.instances[0].holes[0].id, "hole_1");
         assert_eq!(asm.instances[2].part_id.as_deref(), Some(part_id.as_str()));
         assert_eq!(doc.part_ref_count(&part_id), 2);
+    }
+
+    fn flat_x(doc: &Doc, id: &str) -> f64 {
+        doc.flatten_display(false)
+            .iter()
+            .find(|f| f.id == id)
+            .unwrap()
+            .world
+            .transform_point3(DVec3::ZERO)
+            .x
+    }
+
+    #[test]
+    fn explode_moves_instances_outward_and_back() {
+        // 三顆實例在 x = 0 / 20 / 40，中心 x=20，預設距離 = 最大半徑 20
+        let (mut doc, id) = doc_with_assembly();
+        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        assert!(doc.has_explodable());
+        assert_eq!(doc.explode_percent, 0.0);
+
+        // 0%：顯示位置 = 組裝位置
+        assert!((flat_x(&doc, &ids[0]) - 0.0).abs() < 1e-9);
+        assert!((flat_x(&doc, &ids[2]) - 40.0).abs() < 1e-9);
+
+        // 100%：兩端各往外移 20；正中央那顆方向無定義，用散開方向，
+        // 但位移量同樣是 20（不留在原地被兩端包住）
+        assert!(doc.set_explode_percent(100.0));
+        assert!((flat_x(&doc, &ids[0]) + 20.0).abs() < 1e-9);
+        assert!((flat_x(&doc, &ids[2]) - 60.0).abs() < 1e-9);
+        let mid = doc
+            .flatten_display(false)
+            .into_iter()
+            .find(|f| f.id == ids[1])
+            .unwrap()
+            .world
+            .transform_point3(DVec3::ZERO);
+        assert!(((mid - DVec3::new(20.0, 0.0, 0.0)).length() - 20.0).abs() < 1e-9);
+
+        // 50%：位移減半；flatten（模型真值）永遠未爆炸
+        assert!(doc.set_explode_percent(50.0));
+        assert!((flat_x(&doc, &ids[0]) + 10.0).abs() < 1e-9);
+        let model = doc.flatten(false);
+        assert!((model[0].world.transform_point3(DVec3::ZERO).x - 0.0).abs() < 1e-9);
+        // 原始矩陣不被爆炸改動
+        assert_eq!(doc.assembly(&id).unwrap().instances[0].matrix[12], 0.0);
+
+        // 歸位回 0%，並夾範圍／拒絕非有限值
+        assert!(doc.set_explode_percent(0.0));
+        assert!((flat_x(&doc, &ids[0]) - 0.0).abs() < 1e-9);
+        assert!(doc.set_explode_percent(150.0));
+        assert_eq!(doc.explode_percent, 100.0);
+        assert!(!doc.set_explode_percent(f64::NAN));
+        assert_eq!(doc.explode_percent, 100.0);
+    }
+
+    #[test]
+    fn explode_override_changes_only_that_instance() {
+        let (mut doc, id) = doc_with_assembly();
+        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        doc.set_explode_percent(100.0);
+        // 改第一顆距離為 5：只它變，其他不動
+        assert!(doc.set_explode_override(Some(&id), &ids[0], None, Some(5.0)));
+        assert!((flat_x(&doc, &ids[0]) + 5.0).abs() < 1e-9);
+        assert!((flat_x(&doc, &ids[2]) - 60.0).abs() < 1e-9);
+        // 改方向為 +Z（非單位向量也會正規化）：x 回到原位、z 移距離
+        assert!(doc.set_explode_override(Some(&id), &ids[0], Some([0.0, 0.0, 2.0]), Some(5.0)));
+        let p = doc
+            .flatten_display(false)
+            .into_iter()
+            .find(|f| f.id == ids[0])
+            .unwrap()
+            .world
+            .transform_point3(DVec3::ZERO);
+        assert!((p.x - 0.0).abs() < 1e-9 && (p.z - 5.0).abs() < 1e-9);
+        let (dir, dist, is_override) = doc.explode_effective(Some(&id), &ids[0]).unwrap();
+        assert_eq!(dir, [0.0, 0.0, 1.0]);
+        assert_eq!(dist, 5.0);
+        assert!(is_override);
+        // 恢復預設
+        assert!(doc.set_explode_override(Some(&id), &ids[0], None, None));
+        assert!((flat_x(&doc, &ids[0]) + 20.0).abs() < 1e-9);
+        assert!(!doc.explode_effective(Some(&id), &ids[0]).unwrap().2);
+        // 不正確的值與不存在的實例被擋下
+        assert!(!doc.set_explode_override(Some(&id), &ids[0], Some([0.0, 0.0, 0.0]), None));
+        assert!(!doc.set_explode_override(Some(&id), &ids[0], None, Some(-1.0)));
+        assert!(!doc.set_explode_override(Some(&id), "i_nope", None, Some(1.0)));
+        assert!(!doc.set_explode_override(None, &ids[0], None, Some(1.0)));
+    }
+
+    #[test]
+    fn explode_includes_instance_nodes_and_hidden_keeps_center() {
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        // Instance 節點放在 x=80：四顆位置 0/20/40/80，中心 35，最大半徑 45
+        let mut t = Transform::default();
+        t.p = [80.0, 0.0, 0.0];
+        let node_id = doc.add_instance(&part_id, t).unwrap();
+        doc.set_explode_percent(100.0);
+        assert!((flat_x(&doc, &node_id) - 125.0).abs() < 1e-9);
+        // Instance 節點也能設覆寫
+        assert!(doc.set_explode_override(None, &node_id, None, Some(10.0)));
+        assert!((flat_x(&doc, &node_id) - 90.0).abs() < 1e-9);
+        assert!(doc.set_explode_override(None, &node_id, None, None));
+
+        // 隱藏一顆不改變中心：其他顆位置不跳，隱藏顆不輸出
+        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        let before = flat_x(&doc, &ids[0]);
+        assert!(doc.set_instance_hidden(&id, &ids[2], true));
+        assert!((flat_x(&doc, &ids[0]) - before).abs() < 1e-9);
+        assert!(doc.flatten_display(false).iter().all(|f| f.id != ids[2]));
+        assert_eq!(doc.flatten_display(true).len(), 4);
+    }
+
+    #[test]
+    fn explode_coincident_and_single_instance() {
+        // 全部重合（例如零件庫 Instance 都加在原點）：用散開方向＋50mm 分開
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        let a = doc.add_instance(&part_id, Transform::default()).unwrap();
+        let b = doc.add_instance(&part_id, Transform::default()).unwrap();
+        // 只留這兩顆 Instance（刪組裝）：兩顆都在原點
+        doc.remove(&[id]);
+        doc.set_explode_percent(100.0);
+        let pa = doc.flatten_display(false).into_iter().find(|f| f.id == a).unwrap().world.transform_point3(DVec3::ZERO);
+        let pb = doc.flatten_display(false).into_iter().find(|f| f.id == b).unwrap().world.transform_point3(DVec3::ZERO);
+        assert!((pa.length() - 50.0).abs() < 1e-9);
+        assert!((pb.length() - 50.0).abs() < 1e-9);
+        assert!((pa - pb).length() > 1.0);
+
+        // 只有一顆：預設不移動（中心就是自己）
+        doc.remove(&[b]);
+        let pa = doc.flatten_display(false).into_iter().find(|f| f.id == a).unwrap().world.transform_point3(DVec3::ZERO);
+        assert!(pa.length() < 1e-9);
+    }
+
+    #[test]
+    fn explode_state_roundtrip_and_old_file_defaults_zero() {
+        let (mut doc, id) = doc_with_assembly();
+        let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
+        doc.set_explode_percent(50.0);
+        assert!(doc.set_explode_override(Some(&id), &inst_id, Some([1.0, 0.0, 0.0]), Some(30.0)));
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":5"), "{json}");
+        assert!(json.contains("\"explode_percent\":50.0"), "{json}");
+        let mut back = Doc::default();
+        back.load_data(Doc::parse_project_json(&json).unwrap());
+        assert_eq!(back.explode_percent, 50.0);
+        let inst = &back.assembly(&id).unwrap().instances[0];
+        assert_eq!(inst.explode_dir, Some([1.0, 0.0, 0.0]));
+        assert_eq!(inst.explode_dist, Some(30.0));
+        // 存檔重開後爆炸位置一致
+        assert!((flat_x(&back, &inst_id) - flat_x(&doc, &inst_id)).abs() < 1e-9);
+
+        // 舊檔沒有 explode 欄位：百分比 0、不炸開；0% 也不寫欄位
+        let (plain, _) = doc_with_assembly();
+        let json = plain.to_project_json().unwrap();
+        assert!(!json.contains("explode"), "{json}");
+        let data = Doc::parse_project_json(&json).unwrap();
+        assert_eq!(data.explode_percent, 0.0);
     }
 }

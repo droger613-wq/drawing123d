@@ -93,6 +93,12 @@ pub enum Command {
     ReimportAssembly { id: String, data: String, hash: String, name: String, path: Option<String>, asm: StepAssembly },
     /// 隱藏／顯示單一組裝實例，單筆 Undo。
     SetInstanceHidden { assembly_id: String, instance_id: String, hidden: bool },
+    /// 設定爆炸百分比（V0.19 階段 3）：0 = 歸位。滑桿拖動中只預覽，
+    /// 放開才送這個指令，所以整段拖動只記一筆 Undo。
+    SetExplode { percent: f64 },
+    /// 設定單一實例的爆炸方向／距離覆寫（皆 `None` = 恢復預設），單筆 Undo。
+    /// `assembly_id` 為 `None` 時 `instance_id` 指 Instance 節點。
+    SetExplodeOverride { assembly_id: Option<String>, instance_id: String, dir: Option<Vec3>, dist: Option<f64> },
     /// 把組裝的一個原型納入零件庫（V0.19 階段 2）：同來源同原型的實例全部連結，單筆 Undo。
     AddPartToLibrary { assembly_id: String, proto_id: u32, name: String },
     /// 改零件庫零件的顯示名稱，單筆 Undo。
@@ -245,6 +251,27 @@ fn apply_solid_feature(doc: &mut Doc, id: &str, build: impl FnOnce(Geom) -> Resu
     Ok(id.to_owned())
 }
 
+/// 爆炸百分比的狀態訊息（0% 講「歸位」，其餘講百分比）。
+fn explode_msg(percent: f64) -> String {
+    if percent <= 0.0 {
+        "已歸位（爆炸 0%）".into()
+    } else {
+        format!("爆炸圖 {percent:.0}%")
+    }
+}
+
+/// 節點本身或其群組子孫是否含組裝／Instance（爆炸時擋對齊／面貼附用）。
+fn node_has_explodable(doc: &Doc, id: &str) -> bool {
+    fn walk(n: &SceneNode) -> bool {
+        match n {
+            SceneNode::Assembly(_) | SceneNode::Instance(_) => true,
+            SceneNode::Group(g) => g.children.iter().any(walk),
+            _ => false,
+        }
+    }
+    doc.find(id).is_some_and(walk)
+}
+
 #[derive(Default)]
 pub struct Session {
     pub doc: Doc,
@@ -345,6 +372,8 @@ impl Session {
                 hidden: false,
                 part_id: None,
                 holes: Vec::new(),
+                explode_dir: None,
+                explode_dist: None,
             })
             .collect();
         (protos, instances)
@@ -455,6 +484,42 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(if hidden { "已隱藏組裝實例" } else { "已顯示組裝實例" }.into())
+            }
+            Command::SetExplode { percent } => {
+                if !percent.is_finite() {
+                    return Err("爆炸百分比必須為有限數值".into());
+                }
+                let percent = percent.clamp(0.0, 100.0);
+                if (percent - self.doc.explode_percent).abs() < 1e-9 {
+                    // 沒改變就不記歷程（滑桿點一下又放回原值）
+                    return Ok(explode_msg(percent));
+                }
+                let prev = self.doc.to_data();
+                self.doc.set_explode_percent(percent);
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(explode_msg(percent))
+            }
+            Command::SetExplodeOverride { assembly_id, instance_id, dir, dist } => {
+                if dir.is_some_and(|d| d.iter().any(|v| !v.is_finite()) || d == [0.0; 3])
+                    || dist.is_some_and(|d| !d.is_finite() || d < 0.0)
+                {
+                    return Err("爆炸方向或距離不正確".into());
+                }
+                if self.doc.explode_effective(assembly_id.as_deref(), &instance_id).is_none() {
+                    return Err("找不到要設定爆炸方向的實例".into());
+                }
+                let prev = self.doc.to_data();
+                if !self.doc.set_explode_override(assembly_id.as_deref(), &instance_id, dir, dist) {
+                    return Err("找不到要設定爆炸方向的實例".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(if dir.is_none() && dist.is_none() {
+                    "已恢復預設爆炸方向與距離".into()
+                } else {
+                    "已更新爆炸方向與距離".into()
+                })
             }
             Command::AddPartToLibrary { assembly_id, proto_id, name } => {
                 if name.trim().is_empty() {
@@ -658,6 +723,13 @@ impl Session {
                 Ok("已更新變換屬性".into())
             }
             Command::Align { items, handle } => {
+                // 爆炸只是顯示位移：爆炸狀態下不准對齊組裝／Instance，
+                // 先歸位再擺放（規劃 5.4）。一般實體對齊不受影響。
+                if self.doc.explode_percent > 0.0
+                    && items.iter().any(|(id, _)| node_has_explodable(&self.doc, id))
+                {
+                    return Err("爆炸狀態下不能對齊或面貼附，請先歸位（爆炸 0%）再擺放".into());
+                }
                 if items.len() < 2 {
                     return Err("對齊需要選取至少兩個實體或群組".into());
                 }
@@ -682,6 +754,9 @@ impl Session {
                 Ok(format!("已對齊：{}", handle.label()))
             }
             Command::SnapFace { id, from_point, from_normal, to_point, to_normal } => {
+                if self.doc.explode_percent > 0.0 && node_has_explodable(&self.doc, &id) {
+                    return Err("爆炸狀態下不能對齊或面貼附，請先歸位（爆炸 0%）再擺放".into());
+                }
                 let all = [from_point, from_normal, to_point, to_normal];
                 if all.iter().flatten().any(|v| !v.is_finite()) || from_normal == [0.0; 3] || to_normal == [0.0; 3] {
                     return Err("貼齊的面資料不正確".into());
@@ -2250,5 +2325,100 @@ fn step_asm() -> StepAssembly {
             })
             .is_err());
         assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn command_set_explode_undo_redo_and_override() {
+        let mut s = Session::default();
+        let id = import_assembly(&mut s, "h1");
+        let inst_id = s.doc.assembly(&id).unwrap().instances[0].id.clone();
+
+        let msg = s.execute(Command::SetExplode { percent: 50.0 }).unwrap();
+        assert_eq!(msg, "爆炸圖 50%");
+        assert_eq!(s.doc.explode_percent, 50.0);
+        // 同值不記歷程：Undo 一次直接回到 0%
+        s.execute(Command::SetExplode { percent: 50.0 }).unwrap();
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.explode_percent, 0.0);
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.explode_percent, 50.0);
+        // 夾範圍與非有限值
+        s.execute(Command::SetExplode { percent: 120.0 }).unwrap();
+        assert_eq!(s.doc.explode_percent, 100.0);
+        assert!(s.execute(Command::SetExplode { percent: f64::INFINITY }).is_err());
+
+        // 覆寫單顆距離，Undo 回預設
+        s.execute(Command::SetExplodeOverride {
+            assembly_id: Some(id.clone()),
+            instance_id: inst_id.clone(),
+            dir: None,
+            dist: Some(5.0),
+        })
+        .unwrap();
+        assert_eq!(s.doc.assembly(&id).unwrap().instances[0].explode_dist, Some(5.0));
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.assembly(&id).unwrap().instances[0].explode_dist, None);
+        // 不正確的值／不存在的實例擋下
+        assert!(s
+            .execute(Command::SetExplodeOverride {
+                assembly_id: Some(id.clone()),
+                instance_id: inst_id.clone(),
+                dir: Some([0.0; 3]),
+                dist: None,
+            })
+            .is_err());
+        assert!(s
+            .execute(Command::SetExplodeOverride {
+                assembly_id: None,
+                instance_id: inst_id,
+                dir: None,
+                dist: Some(1.0),
+            })
+            .is_err());
+
+        // 歸位
+        let msg = s.execute(Command::SetExplode { percent: 0.0 }).unwrap();
+        assert_eq!(msg, "已歸位（爆炸 0%）");
+        assert_eq!(s.doc.explode_percent, 0.0);
+    }
+
+    #[test]
+    fn exploded_assembly_blocks_align_and_snap_until_reset() {
+        use geom::align::AlignMode;
+        let mut s = Session::default();
+        let asm_id = import_assembly(&mut s, "h1");
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let box_id = s.selection[0].clone();
+        let boxed = BBox { min: [-10.0; 3], max: [10.0; 3] };
+        let handle = AlignHandle { axis: 2, mode: AlignMode::Min };
+        let align_items = vec![(asm_id.clone(), boxed), (box_id.clone(), BBox { min: [-10.0, -10.0, 5.0], max: [10.0, 10.0, 25.0] })];
+
+        s.execute(Command::SetExplode { percent: 50.0 }).unwrap();
+        // 爆炸中對齊組裝、面貼附組裝都被擋下並提示先歸位
+        let err = s.execute(Command::Align { items: align_items.clone(), handle }).unwrap_err();
+        assert!(err.contains("請先歸位"), "{err}");
+        let err = s
+            .execute(Command::SnapFace {
+                id: asm_id.clone(),
+                from_point: [0.0; 3],
+                from_normal: [0.0, 0.0, -1.0],
+                to_point: [0.0, 0.0, 20.0],
+                to_normal: [0.0, 0.0, 1.0],
+            })
+            .unwrap_err();
+        assert!(err.contains("請先歸位"), "{err}");
+        // 一般實體面貼附不受爆炸影響
+        s.execute(Command::SnapFace {
+            id: box_id.clone(),
+            from_point: [0.0, 0.0, -10.0],
+            from_normal: [0.0, 0.0, -1.0],
+            to_point: [0.0, 0.0, 20.0],
+            to_normal: [0.0, 0.0, 1.0],
+        })
+        .unwrap();
+
+        // 歸位後對齊恢復正常
+        s.execute(Command::SetExplode { percent: 0.0 }).unwrap();
+        s.execute(Command::Align { items: align_items, handle }).unwrap();
     }
 }
