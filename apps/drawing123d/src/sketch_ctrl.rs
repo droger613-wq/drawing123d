@@ -879,7 +879,7 @@ impl SketchSession {
                     self.dim_bufs.retain(|k, _| constraints.iter().any(|c| c.id() == k));
                     for c in constraints {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(constraint_summary(c, i18n)).size(11.5).color(LIGHT_CAD.muted));
+                            ui.label(egui::RichText::new(constraint_summary(c, i18n)).size(11.5).color(LIGHT_CAD.muted));
                             if ui.small_button("✕").clicked() {
                                 act = SketchUiAction::RemoveConstraint(c.id().to_owned());
                             }
@@ -1312,7 +1312,7 @@ fn collect_auto_constraints(
 // Stage 4 手動約束（v0.18）：工具列只顯示當前選取能用的約束
 // ---------------------------------------------------------------------------
 
-fn constraint_label(kind: &str, i18n: &I18n) -> &str {
+fn constraint_label<'a>(kind: &str, i18n: &'a I18n) -> &'a str {
     i18n.t(match kind {
         "coincident" => "panel.sketch.constraint_coincident",
         "horizontal" => "panel.sketch.constraint_horizontal",
