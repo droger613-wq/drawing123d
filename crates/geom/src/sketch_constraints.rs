@@ -240,19 +240,29 @@ pub fn solve(ents: &mut [SketchEntity], constraints: &[SketchConstraint]) -> Sol
         }
     }
     // 驗證 pass：`max_err` 是每條約束投影「當下」量到的，後面投影可能又破壞
-    // 前面約束，最後一輪量到 < TOL 不代表終態真的收斂。複製一份再跑一輪，
-    // 只量誤差不動本體，用終態殘差決定 converged。
+    // 前面約束，最後一輪量到 < TOL 不代表終態真的收斂。複製一份再跑兩輪，
+    // 用終態殘差決定 converged。跑兩輪的原因：單輪只量到投影前的殘差，
+    // 最後一條約束投影後對前面約束的擾動量不到；第二輪的量測值才是貼近
+    // 終態的殘差（完全不動圖元的純量測函式以後再補；兩輪已能擋住絕大多數誤判）。
     let mut probe = ents.to_vec();
     let mut verify_failed = Vec::new();
     let mut verify_err: f64 = 0.0;
-    for c in constraints {
-        verify_err = verify_err.max(project(&mut probe, c, &mut verify_failed));
+    for _ in 0..2 {
+        for c in constraints {
+            verify_err = verify_err.max(project(&mut probe, c, &mut verify_failed));
+        }
     }
     result.max_error = verify_err;
     result.failed = verify_failed;
+    // 退化檢查：求解過程不能把非零長的線壓成一點（例如同一條線又 Horizontal
+    // 又 Vertical 時，兩條約束在零長點上都「滿足」，線卻被壓扁了）。
+    let degenerate = ents.iter().zip(backup.iter()).any(|(e, b)| match (line_of(e), line_of(b)) {
+        (Some((p, q)), Some((p0, q0))) => dist2(p, q) < 1e-12 && dist2(p0, q0) >= 1e-12,
+        _ => false,
+    });
     // 殘差夠小還不夠：有任何一條約束進 failed（參照遺失、不支援的圖元），
-    // 也不能算收斂，否則呼叫端會以為全解出來了。
-    result.converged = verify_err < TOL && result.failed.is_empty();
+    // 或求解壓扁了圖元，也不能算收斂，否則呼叫端會以為全解出來了。
+    result.converged = verify_err < TOL && result.failed.is_empty() && !degenerate;
     if !result.converged {
         *ents = backup; // 跑不收斂就整個還原
     }
@@ -376,11 +386,17 @@ fn project(ents: &mut [SketchEntity], c: &SketchConstraint, failed: &mut Vec<Str
             };
             match (line_of(&ea), line_of(&eb)) {
                 (Some((p, q)), Some((_, _))) => {
+                    // 只動 b 線：a 是使用者剛畫好的錨點，b 跟著 a 的長度走（設計取捨，見檔頭）。
                     let target = dist2(p, q);
+                    // a 線零長時 target = 0，b 會先被縮成一點才進 failed；先擋掉。
+                    if target < 1e-12 {
+                        return fail(failed);
+                    }
                     scale_line_to(ents, b, target, failed, c)
                 }
                 _ => match (circle_of(&ea), circle_of(&eb)) {
                     (Some((_, r1)), Some(_)) => {
+                        // 只動 b 圓：a 是錨點，b 的半徑跟著 a 走（設計取捨，見檔頭）。
                         let Some(e) = find_mut(ents, b) else { return fail(failed) };
                         let err = match e {
                             SketchEntity::Circle { r, .. } => (*r - r1).abs(),
@@ -414,6 +430,9 @@ fn project(ents: &mut [SketchEntity], c: &SketchConstraint, failed: &mut Vec<Str
             err
         }
         SketchConstraint::Distance { a, b, value, .. } => {
+            if *value <= 0.0 {
+                return fail(failed); // 距離 <= 0 沒有意義，直接擋掉，不要反向推 b 點
+            }
             let (Some(pa), Some(pb)) = (get_point(ents, a), get_point(ents, b)) else {
                 return fail(failed);
             };
@@ -430,6 +449,10 @@ fn project(ents: &mut [SketchEntity], c: &SketchConstraint, failed: &mut Vec<Str
             err
         }
         SketchConstraint::Angle { a, b, value, .. } => {
+            // 角度內部是弧度 0..PI；超出範圍永遠對不上，直接擋掉，不要白跑 20 次。
+            if *value < 0.0 || *value > std::f64::consts::PI {
+                return fail(failed);
+            }
             rotate_line_to(ents, a, b, *value, failed, c)
         }
         SketchConstraint::Radius { circle, value, .. } => {
@@ -534,6 +557,8 @@ fn rotate_line_to(
 }
 
 /// b 線以中點為準縮放到 `target` 長。
+/// 只動 b 線：a 是使用者剛畫好的錨點，b 跟著 a 的長度走（設計取捨，不是 bug，
+/// 見檔頭說明）；缺點是 a 錯了全部由 b 吸收。
 fn scale_line_to(
     ents: &mut [SketchEntity],
     b: &str,
@@ -863,12 +888,16 @@ mod tests {
 
     #[test]
     fn missing_reference_fails_softly() {
-        // 參照遺失（圖元被刪）時：該條約束進 failed，其他約束照常解，
-        // 不靜悄悄算錯、不把半成品寫檔。
+        // 參照遺失（圖元被刪）時：該條約束進 failed，其他約束照常試解，
+        // 整體不收斂就整個 rollback，不靜悄悄算錯、不把半成品寫檔。
         let (mut ents, cons) = rect_with_coincidents();
+        let mut expected = ents.clone();
+        expected.retain(|e| entity_id(e) != "e_2");
         ents.retain(|e| entity_id(e) != "e_2");
         let r = solve(&mut ents, &cons);
         assert!(r.failed.contains(&"c_1".to_string()));
+        assert!(!r.converged);
+        assert_eq!(ents, expected);
     }
 }
 
@@ -916,3 +945,14 @@ mod tests {
 //     自動重合改用 `find_point_near` 位置反查，`auto_coincident` 的 id 改帶
 //     目標圖元與端點防撞；衝突檢查用 `would_conflict` 在副本上先解一次。
 //   - `SketchSession` 在 `apps/drawing123d/src/sketch_ctrl.rs`，不在 geom。
+//
+// Stage 5 補修（2026-12-11，審查員對分支版的再審查；見 v0.18 規劃 §5）
+//   1. Distance 補 `value <= 0` 防呆（§5(g) 漏了 Distance，只擋了 Radius）。
+//   2. Equal 兩處補現場註解（§5(i)：`scale_line_to`、圓等半徑分支）。
+//   3. Angle 補 value 範圍檢查（0..PI 弧度，超出直接進 failed）。
+//   4. Equal 線分支補 a 零長檢查（target = 0 時不要先把 b 縮成一點）。
+//   5. `solve()` 驗證 pass 改跑兩輪再量殘差；另加退化檢查：求解不能把
+//      非零長的線壓成一點（同一條線又 Horizontal 又 Vertical 時，兩條約束
+//      在零長點上都「滿足」，線卻被壓扁了——要算不收斂、rollback）。
+//   6. `missing_reference_fails_softly` 補強：斷言不收斂、斷言圖元整個
+//      rollback 回求解前狀態。
