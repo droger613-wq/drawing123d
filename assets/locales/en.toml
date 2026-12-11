@@ -937,6 +937,10 @@ exited = "Exited 2D sketch mode"
 entered = "Entered 2D sketch mode (Esc to exit, right-drag to orbit)"
 done = "Sketch editing finished"
 region_selected = "Selected closed sketch region (area {area} mm²)"
+drag_done = "Element dragged"
+drag_solve_failed = "Drag solve did not converge; kept the last good state"
+drag_body_solve_failed = "Solve on release did not converge; restored the pre-drag state"
+drag_cancelled = "Drag cancelled"
 
 [dialog.filter]
 project = "Drawing123D Project"

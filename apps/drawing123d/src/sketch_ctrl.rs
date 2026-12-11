@@ -8,7 +8,7 @@ use geom::sketch::{
     sample_entity, sub2, trim_entity, SketchSnapKind,
 };
 use geom::sketch_constraints::{
-    auto_coincident, auto_orientation, find_point_near, would_conflict, EndPoint, PointRef,
+    auto_coincident, auto_orientation, find_point_near, solve, would_conflict, EndPoint, PointRef,
     SketchConstraint,
 };
 use geom::SketchEntity;
@@ -150,6 +150,9 @@ pub struct SketchSession {
     pub offset_pending_id: Option<String>,
     pub snap_enabled: bool,
     pub grid_step_mm: f64,
+    /// v0.18 Stage 5：進行中的草圖拖曳（端點／本體）。拖曳中間態只存在這裡
+    /// （`last_good` 當預覽），不寫 doc、不進 Session，undo 歷史不受影響。
+    pub drag: Option<SketchDrag>,
     id_seq: u64,
 }
 
@@ -173,6 +176,7 @@ impl SketchSession {
             offset_pending_id: None,
             snap_enabled: true,
             grid_step_mm: grid_step_mm.max(0.5),
+            drag: None,
             id_seq: 1,
         }
     }
@@ -904,6 +908,215 @@ impl SketchSession {
             });
         act
     }
+}
+
+// ---------------------------------------------------------------------------
+// Stage 5 拖動求解（v0.18）：拖端點即時求解（選 2）＋拖本體放開時求解（選 3）
+// ---------------------------------------------------------------------------
+
+/// 拖曳的兩種手勢：抓端點（即時求解）或抓圖元本體（整顆平移預覽）。
+#[derive(Clone, Debug)]
+pub enum SketchDragKind {
+    /// 拖某個可參照點（Line 端點、Circle／Arc 圓心、Arc 端點）。
+    Endpoint(PointRef),
+    /// 拖某個圖元本體（非端點），整顆平移。
+    Body { entity_id: String },
+}
+
+/// 一次草圖拖曳的狀態。`backup` 是拖動前的圖元（undo 一次回到這裡）；
+/// `last_good` 是目前預覽／上一個求解收斂的狀態（端點拖曳每步都解過，
+/// 本體拖曳放開前只是平移後的預覽、還沒解過）。
+#[derive(Clone, Debug)]
+pub struct SketchDrag {
+    pub kind: SketchDragKind,
+    pub backup: Vec<SketchEntity>,
+    pub last_good: Vec<SketchEntity>,
+    pub start_local: [f64; 2],
+    /// 同一次拖曳內求解失敗的 toast 只跳一次（成功一步後重置，可再跳）。
+    pub failed_toast_shown: bool,
+}
+
+/// 拖曳放開時的結果：只有 `Commit` 需要寫一個 Command。
+#[derive(Clone, Debug)]
+pub enum SketchDragEnd {
+    /// 沒動（或拖回原位），什麼都不寫。
+    NoChange,
+    /// 寫這一組圖元（一個 `Command::SetSketchEntities`，undo 一次回到拖動前）。
+    Commit(Vec<SketchEntity>),
+    /// 放開時求解失敗：已還原拖動前狀態，附 toast 文字。
+    Failed(String),
+}
+
+impl SketchSession {
+    /// 拖曳中有沒有正在顯示的預覽圖元（`build_overlays` 用它取代 doc 圖元顯示）。
+    pub fn drag_preview(&self) -> Option<&[SketchEntity]> {
+        self.drag.as_ref().map(|d| d.last_good.as_slice())
+    }
+
+    /// 是否正在拖曳草圖圖元。
+    pub fn drag_active(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    /// 拖曳開始：端點優先於本體（`find_point_near` 位置反查，容差與
+    /// `on_click` 的 Select 判定一致）。命中才回傳 true；沒命中、或已有
+    /// 拖曳進行中，回傳 false（呼叫端照常走點擊流程）。
+    /// 命中時把被拖圖元設為選取，拖曳高亮才跟得上。
+    pub fn drag_start(&mut self, entities: &[SketchEntity], local: [f64; 2], tol: f64) -> bool {
+        if self.drag.is_some() {
+            return false;
+        }
+        if let Some(pr) = find_point_near(entities, local, tol) {
+            let id = pr.entity.clone();
+            self.selected_entity_id = Some(id.clone());
+            self.selected_entity_ids = vec![id];
+            self.drag = Some(SketchDrag {
+                kind: SketchDragKind::Endpoint(pr),
+                backup: entities.to_vec(),
+                last_good: entities.to_vec(),
+                start_local: local,
+                failed_toast_shown: false,
+            });
+            return true;
+        }
+        if let Some(e) = nearest_entity(entities, local, tol) {
+            let id = entity_id(e).to_owned();
+            self.selected_entity_id = Some(id.clone());
+            self.selected_entity_ids = vec![id.clone()];
+            self.drag = Some(SketchDrag {
+                kind: SketchDragKind::Body { entity_id: id },
+                backup: entities.to_vec(),
+                last_good: entities.to_vec(),
+                start_local: local,
+                failed_toast_shown: false,
+            });
+            return true;
+        }
+        false
+    }
+
+    /// 拖曳中的 pointer move。回傳 `Some` 時呼叫端 toast 一次（已節流）。
+    /// 端點：改點後在工作副本上跑一次 `solve()`，收斂才接受為新的 `last_good`，
+    /// 不收斂就留在 `last_good`（rollback 到上一個好的狀態），不寫 Command。
+    /// 本體：整顆圖元按總位移平移預覽，不跑 solve（放開時才解一次）。
+    pub fn drag_move(&mut self, constraints: &[SketchConstraint], local: [f64; 2], i18n: &I18n) -> Option<String> {
+        let Some(drag) = &mut self.drag else {
+            return None;
+        };
+        match &drag.kind {
+            SketchDragKind::Endpoint(pr) => {
+                let mut cand = drag.last_good.clone();
+                if !move_point(&mut cand, pr, local) {
+                    return None;
+                }
+                let r = solve(&mut cand, constraints);
+                if r.converged && r.failed.is_empty() {
+                    drag.last_good = cand;
+                    drag.failed_toast_shown = false;
+                    None
+                } else if drag.failed_toast_shown {
+                    None
+                } else {
+                    drag.failed_toast_shown = true;
+                    Some(i18n.t("msg.sketch.drag_solve_failed").to_owned())
+                }
+            }
+            SketchDragKind::Body { entity_id } => {
+                let d = sub2(local, drag.start_local);
+                let mut preview = drag.backup.clone();
+                if !translate_entity(&mut preview, entity_id, d) {
+                    return None;
+                }
+                drag.last_good = preview;
+                drag.failed_toast_shown = false;
+                None
+            }
+        }
+    }
+
+    /// 拖曳放開：端點拖曳的 `last_good` 已逐歩解過，直接 commit；
+    /// 本體拖曳在這裡跑一次 `solve()`，收斂才 commit，失敗還原＋toast。
+    /// 沒變化（或拖回原位）回傳 `NoChange`，不寫 Command。
+    pub fn drag_end(&mut self, constraints: &[SketchConstraint], i18n: &I18n) -> SketchDragEnd {
+        let Some(drag) = self.drag.take() else {
+            return SketchDragEnd::NoChange;
+        };
+        match drag.kind {
+            SketchDragKind::Endpoint(_) => {
+                if drag.last_good == drag.backup {
+                    SketchDragEnd::NoChange
+                } else {
+                    SketchDragEnd::Commit(drag.last_good)
+                }
+            }
+            SketchDragKind::Body { .. } => {
+                if drag.last_good == drag.backup {
+                    return SketchDragEnd::NoChange;
+                }
+                let mut ents = drag.last_good;
+                let r = solve(&mut ents, constraints);
+                if r.converged && r.failed.is_empty() {
+                    SketchDragEnd::Commit(ents)
+                } else {
+                    SketchDragEnd::Failed(i18n.t("msg.sketch.drag_body_solve_failed").to_owned())
+                }
+            }
+        }
+    }
+
+    /// Esc 取消拖曳：丟掉預覽、回到拖動前（doc 本來就沒動過，不用還原寫入）。
+    pub fn drag_cancel(&mut self) -> bool {
+        self.drag.take().is_some()
+    }
+}
+
+/// 移動一個可參照點（拖端點用）。與 `sketch_constraints` 內部的 `set_point`
+/// 同語意：Line 端點直接改；Circle／Arc 圓心是整顆平移；Arc 端點是整顆平移
+/// （圓心跟著端點走，角度、半徑不變——§5(d)，繞圓心轉永遠到不了目標點）。
+/// Ellipse／Spline 沒有可參照點，回傳 false。
+fn move_point(ents: &mut [SketchEntity], r: &PointRef, v: [f64; 2]) -> bool {
+    let Some(e) = ents.iter_mut().find(|e| entity_id(e) == r.entity) else {
+        return false;
+    };
+    match (e, r.point) {
+        (SketchEntity::Line { a, .. }, EndPoint::Start) => *a = v,
+        (SketchEntity::Line { b, .. }, EndPoint::End) => *b = v,
+        (SketchEntity::Circle { c, .. }, EndPoint::Center) => *c = v,
+        (SketchEntity::Arc { c, .. }, EndPoint::Center) => *c = v,
+        (SketchEntity::Arc { c, r, a0, .. }, EndPoint::Start) => {
+            let cur = polar2(*c, *r, *a0);
+            *c = add2(*c, sub2(v, cur));
+        }
+        (SketchEntity::Arc { c, r, a1, .. }, EndPoint::End) => {
+            let cur = polar2(*c, *r, *a1);
+            *c = add2(*c, sub2(v, cur));
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// 整顆平移一個圖元（拖本體用；Ellipse／Spline 也允許平移預覽，
+/// 但它們不參與求解，放開時的 `solve()` 會跳過它們）。
+fn translate_entity(ents: &mut [SketchEntity], id: &str, d: [f64; 2]) -> bool {
+    let Some(e) = ents.iter_mut().find(|e| entity_id(e) == id) else {
+        return false;
+    };
+    match e {
+        SketchEntity::Line { a, b, .. } => {
+            *a = add2(*a, d);
+            *b = add2(*b, d);
+        }
+        SketchEntity::Circle { c, .. } => *c = add2(*c, d),
+        SketchEntity::Arc { c, .. } => *c = add2(*c, d),
+        SketchEntity::Ellipse { c, .. } => *c = add2(*c, d),
+        SketchEntity::Spline { pts, .. } => {
+            for p in pts.iter_mut() {
+                *p = add2(*p, d);
+            }
+        }
+    }
+    true
 }
 
 fn mul_half(v: [f64; 2]) -> [f64; 2] {

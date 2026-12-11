@@ -1381,7 +1381,16 @@ impl App {
             let to_w = |p: [f64; 2]| -> Vec3 {
                 sk.world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
             };
-            for ent in &sk.node.entities {
+            // v0.18 Stage 5：拖曳預覽中的圖元（只存在 SketchSession.drag 裡，
+            // 不進 doc、不進 undo），在這裡取代 doc 圖元顯示；封閉填色仍用
+            // doc 的區域（拖曳中不重算，填色落後一步是可接受的）。
+            let preview = self
+                .sketch_session
+                .as_ref()
+                .filter(|s| s.sketch_id == sk.node.id)
+                .and_then(|s| s.drag_preview());
+            let shown = preview.unwrap_or(&sk.node.entities);
+            for ent in shown {
                 let eid = geom::sketch::entity_id(ent);
                 let ent_sel = self.sketch_session.as_ref().is_some_and(|s| s.selected_entity_ids.iter().any(|id| id == eid));
                 let ent_hov = self.sketch_session.as_ref().is_some_and(|s| s.hovered_entity_id.as_deref() == Some(eid));
@@ -2004,7 +2013,9 @@ impl eframe::App for App {
                         } else if self.picking_revolve_axis() {
                             self.revolve_axis_hover(orig, dir, local_x, local_y, width, height);
                         } else if let Some(ss) = &mut self.sketch_session {
-                            if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id).cloned()
+                            // v0.18 Stage 5：拖曳中不更新 hover，免得 hover_snap 蓋掉拖曳位置。
+                            if !ss.drag_active()
+                                && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id).cloned()
                                 && let Some(world) = self.session.doc.world_of(&ss.sketch_id)
                             {
                                 let origin_w = world.transform_point3(DVec3::ZERO).as_vec3();

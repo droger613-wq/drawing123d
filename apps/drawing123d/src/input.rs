@@ -8,7 +8,7 @@ use crate::arrange_ctrl::Arrange;
 use crate::chrome::Act;
 use crate::feature_ctrl::{FeatureKind, RevolveAxisMode};
 use crate::gizmo_ctrl::GizmoNumericPrompt;
-use crate::sketch_ctrl::{SketchClickAction, SketchTool};
+use crate::sketch_ctrl::{SketchClickAction, SketchDragEnd, SketchTool};
 use crate::{App, PickFilter, SubSelection};
 use doc::SceneNode;
 use egui::{pos2, vec2, Align2, Color32, Context, Event, Id, Key, LayerId, Margin, Order, Rect, RichText, Stroke};
@@ -331,6 +331,12 @@ impl App {
 
     /// Esc 由內而外逐層取消（順序同 V16）。
     fn escape(&mut self) {
+        // v0.18 Stage 5：草圖拖曳中的 Esc 先取消拖曳（丟掉預覽，doc 沒動過）。
+        let sketch_drag_cancelled = self.sketch_session.as_mut().is_some_and(|ss| ss.drag_cancel());
+        if sketch_drag_cancelled {
+            self.set_ok(self.tr("msg.sketch.drag_cancelled").to_owned());
+            return;
+        }
         // 放置與縮放面板自行處理 Esc
         if self.panels.place.is_some() || self.scale_panel_open() {
             return;
@@ -719,6 +725,10 @@ impl App {
             self.resize_drag_start(x, y, w, h);
             return;
         }
+        // v0.18 Stage 5：草圖模式 Select 工具下的拖曳（端點／本體），命中就接管。
+        if self.try_sketch_drag_start(x, y, w, h) {
+            return;
+        }
         if self.panels.place.is_some()
             || self.sketch_session.is_some()
             || self.feature_session.is_some()
@@ -775,6 +785,11 @@ impl App {
             self.resize_drag_move(x, y, w, h, alt);
             return;
         }
+        // v0.18 Stage 5：草圖拖曳中的 pointer move（端點即時求解／本體平移預覽）。
+        if self.sketch_session.as_ref().is_some_and(|ss| ss.drag_active()) {
+            self.sketch_drag_move(x, y, w, h);
+            return;
+        }
         let step = if self.snap_cfg.enabled && !alt { self.snap_cfg.grid_step_mm } else { 0.0 };
         match &mut self.input.drag {
             Some(SceneDrag::Box { to, size, .. }) => {
@@ -801,6 +816,11 @@ impl App {
     pub(crate) fn scene_drag_end(&mut self) {
         if self.nurbs_edit_active() {
             self.nurbs_drag_end();
+            return;
+        }
+        // v0.18 Stage 5：草圖拖曳放開——只有這裡寫一個 Command。
+        if self.sketch_session.as_ref().is_some_and(|ss| ss.drag_active()) {
+            self.sketch_drag_end();
             return;
         }
         self.resize_drag_end();
@@ -846,6 +866,87 @@ impl App {
                 }
             }
             None => {}
+        }
+    }
+
+    // ---------- v0.18 Stage 5：草圖拖動求解 ----------
+
+    /// 草圖模式 Select 工具下的拖曳開始（端點優先於本體）。
+    /// 回傳 true 表示已開始草圖拖曳，呼叫端不要再走場景拖曳。
+    /// 畫圖工具（Rect／Circle／Polyline 等）的點擊流程完全不動。
+    fn try_sketch_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        let Some(ss) = &self.sketch_session else { return false };
+        if ss.tool != SketchTool::Select
+            || self.panels.place.is_some()
+            || self.feature_session.is_some()
+            || self.input.armed.is_some()
+            || self.arrange.is_some()
+            || self.scale_panel_open()
+        {
+            return false;
+        }
+        let sid = ss.sketch_id.clone();
+        let (Some(world), Some(SceneNode::Sketch(sk))) =
+            (self.session.doc.world_of(&sid), self.session.doc.find(&sid).cloned())
+        else {
+            return false;
+        };
+        let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
+        let Some(lp) = ray_to_sketch_local(orig, dir, world) else { return false };
+        let local = [lp.x as f64, lp.y as f64];
+        // 命中容差與 `on_click` 的 Select 判定一致（10px，下限 1mm）。
+        let wpp = self.camera.world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
+        let tol = (f64::from(wpp) * 10.0).max(1.0);
+        let Some(ss) = &mut self.sketch_session else { return false };
+        ss.drag_start(&sk.entities, local, tol)
+    }
+
+    /// 草圖拖曳中的 pointer move：端點改點＋即時 `solve()`，
+    /// 本體只平移預覽；中間態不寫 Command（見 `SketchSession::drag_move`）。
+    fn sketch_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        let Some(ss) = &self.sketch_session else { return };
+        let sid = ss.sketch_id.clone();
+        let (Some(world), Some(SceneNode::Sketch(sk))) =
+            (self.session.doc.world_of(&sid), self.session.doc.find(&sid).cloned())
+        else {
+            return;
+        };
+        let cons = sk.constraints.clone();
+        let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
+        let Some(lp) = ray_to_sketch_local(orig, dir, world) else { return };
+        let local = [lp.x as f64, lp.y as f64];
+        let toast = {
+            let Some(ss) = &mut self.sketch_session else { return };
+            ss.drag_move(&cons, local, &self.i18n)
+        };
+        if let Some(msg) = toast {
+            self.set_err(msg);
+        }
+    }
+
+    /// 草圖拖曳放開：只有這裡寫一個 `Command::SetSketchEntities`
+    /// （undo 一次回到拖動前）；端點拖曳寫 `last_good`，本體拖曳先 `solve()`
+    /// 一次，失敗還原＋toast，不寫半成品。
+    fn sketch_drag_end(&mut self) {
+        let Some(ss) = &self.sketch_session else { return };
+        let sid = ss.sketch_id.clone();
+        let cons = match self.session.doc.find(&sid).cloned() {
+            Some(SceneNode::Sketch(sk)) => sk.constraints,
+            _ => return,
+        };
+        let end = {
+            let Some(ss) = &mut self.sketch_session else { return };
+            ss.drag_end(&cons, &self.i18n)
+        };
+        match end {
+            SketchDragEnd::NoChange => {}
+            SketchDragEnd::Commit(entities) => {
+                self.exec(Command::SetSketchEntities { id: sid, entities });
+                if !self.status_err {
+                    self.set_ok(self.tr("msg.sketch.drag_done").to_owned());
+                }
+            }
+            SketchDragEnd::Failed(msg) => self.set_err(msg),
         }
     }
 

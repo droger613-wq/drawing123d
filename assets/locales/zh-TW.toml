@@ -937,6 +937,10 @@ exited = "已退出 2D 草圖模式"
 entered = "已進入 2D 草圖模式（ESC 退出、右鍵環繞視角）"
 done = "已完成草圖編輯"
 region_selected = "已選取草圖封閉區域（面積 {area} mm²）"
+drag_done = "已拖曳圖元"
+drag_solve_failed = "拖曳求解不收斂，已回到上一個好的狀態"
+drag_body_solve_failed = "放開時求解不收斂，已還原拖曳前狀態"
+drag_cancelled = "已取消拖曳"
 
 [dialog.filter]
 project = "Drawing123D 專案"
