@@ -3,9 +3,13 @@
 use doc::SketchNode;
 use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Ui};
 use geom::sketch::{
-    add2, ang_of, arc_center, arc_from_3, dist2, entity_id, extend_entity, fillet_corner,
-    nearest_entity, new_entity_id, offset_entity, polygon_entities, rect_entities,
-    sample_entity, sub2, trim_entity, SketchSnapKind,
+    add2, ang_of, arc_center, arc_from_3, dist2, dot2, entity_id, extend_entity, fillet_corner,
+    nearest_entity, new_entity_id, norm2, offset_entity, polar2, polygon_entities, rect_entities,
+    sample_entity, snap_drag_point, snap_points, sub2, trim_entity, SketchSnapKind,
+};
+use geom::sketch_constraints::{
+    auto_coincident, auto_orientation, find_point_near, solve, would_conflict, EndPoint, PointRef,
+    SketchConstraint,
 };
 use geom::SketchEntity;
 use i18n::I18n;
@@ -101,6 +105,9 @@ impl SketchTool {
 pub enum SketchClickAction {
     None,
     UpdateEntities(Vec<SketchEntity>, String),
+    /// 圖元已更新，並附上自動產生的約束（v0.18 Stage 3）：呼叫端先寫圖元，
+    /// 再逐條發 `Command::AddConstraint`（失敗的那條 toast 後跳過）。
+    UpdateEntitiesWithConstraints(Vec<SketchEntity>, Vec<SketchConstraint>, String),
     RequestProjectFace,
     Msg(String),
     Err(String),
@@ -113,6 +120,12 @@ pub enum SketchUiAction {
     Finish,
     StartExtrude,
     StartRevolve,
+    /// 手動加一條約束（工具列依選取組合產生，見 `SketchConstraint::applicable`）。
+    AddConstraint(SketchConstraint),
+    /// 刪除一條約束（點約束清單旁的 ✕）。
+    RemoveConstraint(String),
+    /// 改驅動尺寸的值（工具列的尺寸欄位；Angle 傳弧度，UI 顯示度）。
+    UpdateDimension { constraint_id: String, value: f64 },
 }
 
 /// 單次進入 2D 草圖編輯的狀態。
@@ -122,6 +135,11 @@ pub struct SketchSession {
     pub draft_pts: Vec<[f64; 2]>,
     pub hovered_entity_id: Option<String>,
     pub selected_entity_id: Option<String>,
+    /// 多選的圖元 id（v0.18 Stage 4 手動約束用；單選時只有一個元素）。
+    /// `selected_entity_id` 保留為最後一次選到的圖元（渲染著色沿用它）。
+    pub selected_entity_ids: Vec<String>,
+    /// 各尺寸約束的輸入框文字（key 是約束 id；Angle 存度，寫入時再轉弧度）。
+    pub dim_bufs: std::collections::HashMap<String, String>,
     pub hover_snap: Option<SketchSnapHit>,
     pub polygon_sides: usize,
     pub poly_buf: String,
@@ -132,6 +150,9 @@ pub struct SketchSession {
     pub offset_pending_id: Option<String>,
     pub snap_enabled: bool,
     pub grid_step_mm: f64,
+    /// v0.18 Stage 5：進行中的草圖拖曳（端點／本體）。拖曳中間態只存在這裡
+    /// （`last_good` 當預覽），不寫 doc、不進 Session，undo 歷史不受影響。
+    pub drag: Option<SketchDrag>,
     id_seq: u64,
 }
 
@@ -143,6 +164,8 @@ impl SketchSession {
             draft_pts: Vec::new(),
             hovered_entity_id: None,
             selected_entity_id: None,
+            selected_entity_ids: Vec::new(),
+            dim_bufs: std::collections::HashMap::new(),
             hover_snap: None,
             polygon_sides: 6,
             poly_buf: "6".into(),
@@ -153,6 +176,7 @@ impl SketchSession {
             offset_pending_id: None,
             snap_enabled: true,
             grid_step_mm: grid_step_mm.max(0.5),
+            drag: None,
             id_seq: 1,
         }
     }
@@ -161,6 +185,9 @@ impl SketchSession {
         self.tool = t;
         self.draft_pts.clear();
         self.offset_pending_id = None;
+        // 換工具就清掉圖元選取，免得對舊選取誤加約束。
+        self.selected_entity_id = None;
+        self.selected_entity_ids.clear();
     }
 
     pub fn cancel_step(&mut self) -> bool {
@@ -215,6 +242,7 @@ impl SketchSession {
         sketch: &SketchNode,
         world_per_px: f32,
         i18n: &I18n,
+        add_select: bool,
     ) -> SketchClickAction {
         if self.tool == SketchTool::Project {
             return SketchClickAction::RequestProjectFace;
@@ -228,7 +256,21 @@ impl SketchSession {
 
         match self.tool {
             SketchTool::Select => {
-                self.selected_entity_id = nearest_entity(ents, p, tol).map(|e| entity_id(e).to_owned());
+                let hit = nearest_entity(ents, p, tol).map(|e| entity_id(e).to_owned());
+                if add_select {
+                    // Shift / Ctrl / Cmd 加選：點已選的就取消選取，否則加入。
+                    if let Some(id) = hit {
+                        if self.selected_entity_ids.contains(&id) {
+                            self.selected_entity_ids.retain(|x| *x != id);
+                        } else {
+                            self.selected_entity_ids.push(id);
+                        }
+                        self.selected_entity_id = self.selected_entity_ids.last().cloned();
+                    }
+                } else {
+                    self.selected_entity_id = hit.clone();
+                    self.selected_entity_ids = hit.into_iter().collect();
+                }
                 SketchClickAction::None
             }
             SketchTool::Rect => {
@@ -245,9 +287,10 @@ impl SketchSession {
                     if rect.is_empty() {
                         return SketchClickAction::Err(i18n.t("err.sketch.rect_zero").into());
                     }
+                    let new_ids: Vec<String> = rect.iter().map(|e| entity_id(e).to_owned()).collect();
                     out.extend(rect);
                     self.draft_pts.clear();
-                    SketchClickAction::UpdateEntities(out, i18n.t("msg.sketch.rect_done").into())
+                    self.finish_with_auto_constraints(ents, out, &new_ids, sketch, tol, i18n.t("msg.sketch.rect_done").into())
                 } else {
                     self.draft_pts.push(p);
                     SketchClickAction::Msg(i18n.t("msg.sketch.rect_corner").into())
@@ -261,9 +304,9 @@ impl SketchSession {
                     }
                     let id = self.alloc_id(ents);
                     let mut out = ents.to_vec();
-                    out.push(SketchEntity::Circle { id, c, r });
+                    out.push(SketchEntity::Circle { id: id.clone(), c, r });
                     self.draft_pts.clear();
-                    SketchClickAction::UpdateEntities(out, i18n.t_args("msg.sketch.circle_done", &[("r", &format!("{r:.2}"))]))
+                    self.finish_with_auto_constraints(ents, out, &[id], sketch, tol, i18n.t_args("msg.sketch.circle_done", &[("r", &format!("{r:.2}"))]))
                 } else {
                     self.draft_pts.push(p);
                     SketchClickAction::Msg(i18n.t("msg.sketch.circle_radius").into())
@@ -283,13 +326,13 @@ impl SketchSession {
                     }
                     let id = self.alloc_id(ents);
                     let mut out = ents.to_vec();
-                    out.push(SketchEntity::Line { id, a: prev, b: end_p });
+                    out.push(SketchEntity::Line { id: id.clone(), a: prev, b: end_p });
                     if close_hit {
                         self.draft_pts.clear();
-                        SketchClickAction::UpdateEntities(out, i18n.t("msg.sketch.polyline_closed").into())
+                        self.finish_with_auto_constraints(ents, out, &[id], sketch, tol, i18n.t("msg.sketch.polyline_closed").into())
                     } else {
                         self.draft_pts.push(end_p);
-                        SketchClickAction::UpdateEntities(out, i18n.t("msg.sketch.polyline_added").into())
+                        self.finish_with_auto_constraints(ents, out, &[id], sketch, tol, i18n.t("msg.sketch.polyline_added").into())
                     }
                 } else {
                     self.draft_pts.push(p);
@@ -309,6 +352,7 @@ impl SketchSession {
                     let p0 = self.draft_pts[0];
                     let p1 = self.draft_pts[1];
                     let id = self.alloc_id(ents);
+                    let new_ids = vec![id.clone()];
                     let Some(arc) = arc_from_3(p0, p, p1, id) else {
                         self.draft_pts.clear();
                         return SketchClickAction::Err(i18n.t("err.sketch.arc3_collinear").into());
@@ -316,7 +360,7 @@ impl SketchSession {
                     let mut out = ents.to_vec();
                     out.push(arc);
                     self.draft_pts.clear();
-                    SketchClickAction::UpdateEntities(out, i18n.t("msg.sketch.arc3_done").into())
+                    self.finish_with_auto_constraints(ents, out, &new_ids, sketch, tol, i18n.t("msg.sketch.arc3_done").into())
                 }
             }
             SketchTool::ArcCenter => {
@@ -332,6 +376,7 @@ impl SketchSession {
                     let c = self.draft_pts[0];
                     let s = self.draft_pts[1];
                     let id = self.alloc_id(ents);
+                    let new_ids = vec![id.clone()];
                     let Some(arc) = arc_center(c, s, p, id) else {
                         self.draft_pts.clear();
                         return SketchClickAction::Err(i18n.t("err.sketch.arcc_small").into());
@@ -339,7 +384,7 @@ impl SketchSession {
                     let mut out = ents.to_vec();
                     out.push(arc);
                     self.draft_pts.clear();
-                    SketchClickAction::UpdateEntities(out, i18n.t("msg.sketch.arcc_done").into())
+                    self.finish_with_auto_constraints(ents, out, &new_ids, sketch, tol, i18n.t("msg.sketch.arcc_done").into())
                 }
             }
             SketchTool::Polygon => {
@@ -357,9 +402,10 @@ impl SketchSession {
                     if poly.is_empty() {
                         return SketchClickAction::Err(i18n.t("err.sketch.polygon_small").into());
                     }
+                    let new_ids: Vec<String> = poly.iter().map(|e| entity_id(e).to_owned()).collect();
                     out.extend(poly);
                     self.draft_pts.clear();
-                    SketchClickAction::UpdateEntities(out, i18n.t_args("msg.sketch.polygon_done", &[("n", &n.to_string())]))
+                    self.finish_with_auto_constraints(ents, out, &new_ids, sketch, tol, i18n.t_args("msg.sketch.polygon_done", &[("n", &n.to_string())]))
                 } else {
                     self.draft_pts.push(p);
                     SketchClickAction::Msg(i18n.t("msg.sketch.polygon_vertex").into())
@@ -468,6 +514,25 @@ impl SketchSession {
                 }
             }
             SketchTool::Project => SketchClickAction::RequestProjectFace,
+        }
+    }
+
+    /// Stage 3：剛畫好的圖元 commit 前，先對新圖元提議自動約束（見 `collect_auto_constraints`）。
+    /// 有提議就回 `UpdateEntitiesWithConstraints`，沒有就回一般的 `UpdateEntities`。
+    fn finish_with_auto_constraints(
+        &self,
+        before: &[SketchEntity],
+        after: Vec<SketchEntity>,
+        new_ids: &[String],
+        sketch: &SketchNode,
+        tol: f64,
+        msg: String,
+    ) -> SketchClickAction {
+        let cons = collect_auto_constraints(before, &after, new_ids, &sketch.constraints, tol);
+        if cons.is_empty() {
+            SketchClickAction::UpdateEntities(after, msg)
+        } else {
+            SketchClickAction::UpdateEntitiesWithConstraints(after, cons, msg)
         }
     }
 
@@ -704,7 +769,16 @@ impl SketchSession {
     }
 
     /// 繪製 2D 草圖模式浮動工具條。
-    pub fn toolbar_ui(&mut self, ui: &mut Ui, entity_count: usize, region_count: usize, i18n: &I18n) -> SketchUiAction {
+    /// `selected` 是目前選中的圖元（帶型別，供約束按鈕過濾用），`constraints` 是草圖已有的約束。
+    pub fn toolbar_ui(
+        &mut self,
+        ui: &mut Ui,
+        entity_count: usize,
+        region_count: usize,
+        selected: &[SketchEntity],
+        constraints: &[SketchConstraint],
+        i18n: &I18n,
+    ) -> SketchUiAction {
         let mut act = SketchUiAction::None;
         Frame::new()
             .fill(Color32::from_rgba_unmultiplied(248, 250, 253, 245))
@@ -785,6 +859,47 @@ impl SketchSession {
                         act = SketchUiAction::Finish;
                     }
                 });
+                // ---- v0.18 約束區：只顯示當前選取能用的約束 ----
+                if !selected.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(i18n.t("panel.sketch.constraints"));
+                        for kind in applicable_for(selected, constraints) {
+                            if toolbar_button(ui, constraint_label(kind, i18n), false).clicked()
+                                && let Some(c) = build_manual_constraint(kind, selected)
+                            {
+                                act = SketchUiAction::AddConstraint(c);
+                            }
+                        }
+                    });
+                }
+                // ---- 已有約束清單：✕ 刪除、尺寸欄位改數字 ----
+                if !constraints.is_empty() {
+                    ui.strong(i18n.t("panel.sketch.constraints_list"));
+                    // 清掉已經不存在的約束的輸入框文字
+                    self.dim_bufs.retain(|k, _| constraints.iter().any(|c| c.id() == k));
+                    for c in constraints {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(constraint_summary(c, i18n)).size(11.5).color(LIGHT_CAD.muted));
+                            if ui.small_button("✕").clicked() {
+                                act = SketchUiAction::RemoveConstraint(c.id().to_owned());
+                            }
+                            // 尺寸約束：數字欄位改值（Angle 顯示度，寫入時轉弧度）。
+                            if let Some((display, unit)) = dim_display(c) {
+                                let buf = self.dim_bufs.entry(c.id().to_owned()).or_insert_with(|| format!("{display:.2}"));
+                                let (v, resp) = num_field_unit(ui, "", buf, 44.0, unit);
+                                if let Some(v) = v {
+                                    let value = if matches!(c, SketchConstraint::Angle { .. }) { v.to_radians() } else { v };
+                                    act = SketchUiAction::UpdateDimension { constraint_id: c.id().to_owned(), value };
+                                } else if !resp.has_focus()
+                                    && let Ok(cur) = buf.trim().parse::<f64>()
+                                    && (cur - display).abs() > 1e-9
+                                {
+                                    *buf = format!("{display:.2}");
+                                }
+                            }
+                        });
+                    }
+                }
                 ui.label(
                     egui::RichText::new(self.tool.hint(self.draft_pts.len(), i18n))
                         .size(11.5)
@@ -795,6 +910,652 @@ impl SketchSession {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Stage 5 拖動求解（v0.18）：拖端點即時求解（選 2）＋拖本體放開時求解（選 3）
+// ---------------------------------------------------------------------------
+
+/// 拖曳的兩種手勢：抓端點（即時求解）或抓圖元本體（整顆平移預覽）。
+#[derive(Clone, Debug)]
+pub enum SketchDragKind {
+    /// 拖某個可參照點（Line 端點、Circle／Arc 圓心、Arc 端點）。
+    Endpoint(PointRef),
+    /// 拖某個圖元本體（非端點），整顆平移。
+    Body { entity_id: String },
+}
+
+/// 一次草圖拖曳的狀態。`backup` 是拖動前的圖元（undo 一次回到這裡）；
+/// `last_good` 是目前預覽／上一個求解收斂的狀態（端點拖曳每步都解過，
+/// 本體拖曳放開前只是平移後的預覽、還沒解過）。
+#[derive(Clone, Debug)]
+pub struct SketchDrag {
+    pub kind: SketchDragKind,
+    pub backup: Vec<SketchEntity>,
+    pub last_good: Vec<SketchEntity>,
+    pub start_local: [f64; 2],
+    /// 本體拖曳的吸附錨點（拖動起點對應的參考點）：抓到被拖圖元的端點／
+    /// 圓心／中點就用那個點，否則就是抓取點本身（`start_local`）。拖曳中錨點
+    /// 的當前位置（`body_anchor + 總位移`）過吸附，位移量以吸附後的差值為準。
+    /// 端點拖曳不用這個欄位（填 `start_local` 佔位）。
+    pub body_anchor: [f64; 2],
+    /// 同一次拖曳內求解失敗的 toast 只跳一次（成功一步後重置，可再跳）。
+    pub failed_toast_shown: bool,
+}
+
+/// 拖曳放開時的結果：只有 `Commit` 需要寫一個 Command。
+#[derive(Clone, Debug)]
+pub enum SketchDragEnd {
+    /// 沒動（或拖回原位），什麼都不寫。
+    NoChange,
+    /// 寫這一組圖元（一個 `Command::SetSketchEntities`，undo 一次回到拖動前）。
+    Commit(Vec<SketchEntity>),
+    /// 放開時求解失敗：已還原拖動前狀態，附 toast 文字。
+    Failed(String),
+}
+
+impl SketchSession {
+    /// 拖曳中有沒有正在顯示的預覽圖元（`build_overlays` 用它取代 doc 圖元顯示）。
+    pub fn drag_preview(&self) -> Option<&[SketchEntity]> {
+        self.drag.as_ref().map(|d| d.last_good.as_slice())
+    }
+
+    /// 是否正在拖曳草圖圖元。
+    pub fn drag_active(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    /// 拖曳開始：端點優先於本體（`find_point_near` 位置反查，容差與
+    /// `on_click` 的 Select 判定一致）。命中才回傳 true；沒命中、或已有
+    /// 拖曳進行中，回傳 false（呼叫端照常走點擊流程）。
+    /// 命中時把被拖圖元設為選取，拖曳高亮才跟得上。
+    pub fn drag_start(&mut self, entities: &[SketchEntity], local: [f64; 2], tol: f64) -> bool {
+        if self.drag.is_some() {
+            return false;
+        }
+        if let Some(pr) = find_point_near(entities, local, tol) {
+            let id = pr.entity.clone();
+            self.selected_entity_id = Some(id.clone());
+            self.selected_entity_ids = vec![id];
+            self.drag = Some(SketchDrag {
+                kind: SketchDragKind::Endpoint(pr),
+                backup: entities.to_vec(),
+                last_good: entities.to_vec(),
+                start_local: local,
+                body_anchor: local,
+                failed_toast_shown: false,
+            });
+            return true;
+        }
+        if let Some(e) = nearest_entity(entities, local, tol) {
+            let id = entity_id(e).to_owned();
+            self.selected_entity_id = Some(id.clone());
+            self.selected_entity_ids = vec![id.clone()];
+            // 本體拖曳的吸附錨點：抓取點附近（tol 內）的端點／圓心／中點，
+            // 抓不到就用抓取點本身（見 `SketchDrag::body_anchor`）。
+            let mut body_anchor = local;
+            let mut best_d = tol;
+            for sp in snap_points(std::slice::from_ref(e)) {
+                let d = dist2(local, sp.p);
+                if d <= best_d {
+                    best_d = d;
+                    body_anchor = sp.p;
+                }
+            }
+            self.drag = Some(SketchDrag {
+                kind: SketchDragKind::Body { entity_id: id },
+                backup: entities.to_vec(),
+                last_good: entities.to_vec(),
+                start_local: local,
+                body_anchor,
+                failed_toast_shown: false,
+            });
+            return true;
+        }
+        false
+    }
+
+    /// 拖曳中的 pointer move。回傳 `Some` 時呼叫端 toast 一次（已節流）。
+    /// 端點：目標點先過吸附（`snap_drag_point`，與畫圖 `sketch_snap` 同一
+    /// 優先順序：端點／圓心／中點 → 格點，不吸原點、不吸邊線），再改點後在
+    /// 工作副本上跑一次 `solve()`，收斂才接受為新的 `last_good`，不收斂就
+    /// 留在 `last_good`（rollback 到上一個好的狀態），不寫 Command。
+    /// 本體：錨點（`body_anchor`）的當前位置過吸附，整顆圖元按吸附後的總
+    /// 位移平移預覽，不跑 solve（放開時才解一次）。
+    /// 吸附開關沿用 `snap_enabled`；Alt 按住時暫停吸附（與畫圖 `update_hover`
+    /// 的 `alt_no_snap` 一致）。吸附到的點寫進 `hover_snap`，走畫圖同一套
+    /// 顯示（viewport 讀它畫 marker 與標籤）；求解失敗時 marker 仍顯示
+    /// 瞄準的吸附點，預覽圖元則留在 `last_good`。
+    pub fn drag_move(
+        &mut self,
+        constraints: &[SketchConstraint],
+        local: [f64; 2],
+        world: DMat4,
+        world_per_px: f32,
+        alt_no_snap: bool,
+        i18n: &I18n,
+    ) -> Option<String> {
+        let Some(drag) = self.drag.as_ref() else {
+            return None;
+        };
+        // 1. 先吸附（只讀）：吸附來源是目前的 `last_good`（解過的最新位置），
+        //    被拖圖元自己排除。回傳吸附後餵給移動邏輯的座標 `eff_local`，
+        //    以及要顯示的吸附點 `hit_local`／種類。
+        let snap_on = self.snap_enabled && !alt_no_snap;
+        let pt_tol = (world_per_px as f64 * 12.0).max(1.0);
+        let (eff_local, hit_local, hit_kind) = match &drag.kind {
+            SketchDragKind::Endpoint(pr) => {
+                let (t, k) = if snap_on {
+                    snap_drag_point(&drag.last_good, &pr.entity, local, pt_tol, self.grid_step_mm)
+                } else {
+                    (local, SketchSnapKind::Free)
+                };
+                (t, t, k)
+            }
+            SketchDragKind::Body { entity_id } => {
+                if snap_on {
+                    let cur_anchor = add2(drag.body_anchor, sub2(local, drag.start_local));
+                    let (snapped, k) =
+                        snap_drag_point(&drag.last_good, entity_id, cur_anchor, pt_tol, self.grid_step_mm);
+                    (
+                        add2(drag.start_local, sub2(snapped, drag.body_anchor)),
+                        snapped,
+                        k,
+                    )
+                } else {
+                    (local, local, SketchSnapKind::Free)
+                }
+            }
+        };
+        // 2. 顯示：拖曳中 main.rs 不呼叫 `update_hover`，這裡是 `hover_snap`
+        //    的唯一寫入者。
+        let hit_world =
+            world.transform_point3(DVec3::new(hit_local[0], hit_local[1], 0.0)).as_vec3();
+        self.hover_snap = Some(SketchSnapHit { local: hit_local, world: hit_world, kind: hit_kind });
+        // 3. 沿用既有的移動＋求解邏輯，只是餵吸附後的座標。
+        let Some(drag) = self.drag.as_mut() else {
+            return None;
+        };
+        match &drag.kind {
+            SketchDragKind::Endpoint(pr) => {
+                let mut cand = drag.last_good.clone();
+                if !move_point(&mut cand, pr, eff_local) {
+                    return None;
+                }
+                let r = solve(&mut cand, constraints);
+                if r.converged && r.failed.is_empty() {
+                    drag.last_good = cand;
+                    drag.failed_toast_shown = false;
+                    None
+                } else if drag.failed_toast_shown {
+                    None
+                } else {
+                    drag.failed_toast_shown = true;
+                    Some(i18n.t("msg.sketch.drag_solve_failed").to_owned())
+                }
+            }
+            SketchDragKind::Body { entity_id } => {
+                let d = sub2(eff_local, drag.start_local);
+                let mut preview = drag.backup.clone();
+                if !translate_entity(&mut preview, entity_id, d) {
+                    return None;
+                }
+                drag.last_good = preview;
+                drag.failed_toast_shown = false;
+                None
+            }
+        }
+    }
+
+    /// 拖曳放開：端點拖曳的 `last_good` 已逐歩解過，直接 commit；
+    /// 本體拖曳在這裡跑一次 `solve()`，收斂才 commit，失敗還原＋toast。
+    /// 沒變化（或拖回原位）回傳 `NoChange`，不寫 Command。
+    pub fn drag_end(&mut self, constraints: &[SketchConstraint], i18n: &I18n) -> SketchDragEnd {
+        let Some(drag) = self.drag.take() else {
+            return SketchDragEnd::NoChange;
+        };
+        // 拖曳結束：拖曳中的吸附 marker 清掉，交還給 `update_hover`
+        // （下次 hover 移動時重算）；commit／undo 語意不變。
+        self.hover_snap = None;
+        match drag.kind {
+            SketchDragKind::Endpoint(_) => {
+                if drag.last_good == drag.backup {
+                    SketchDragEnd::NoChange
+                } else {
+                    SketchDragEnd::Commit(drag.last_good)
+                }
+            }
+            SketchDragKind::Body { .. } => {
+                if drag.last_good == drag.backup {
+                    return SketchDragEnd::NoChange;
+                }
+                let mut ents = drag.last_good;
+                let r = solve(&mut ents, constraints);
+                if r.converged && r.failed.is_empty() {
+                    SketchDragEnd::Commit(ents)
+                } else {
+                    SketchDragEnd::Failed(i18n.t("msg.sketch.drag_body_solve_failed").to_owned())
+                }
+            }
+        }
+    }
+
+    /// Esc 取消拖曳：丟掉預覽、回到拖動前（doc 本來就沒動過，不用還原寫入），
+    /// 拖曳中的吸附 marker 一併清掉。
+    pub fn drag_cancel(&mut self) -> bool {
+        if self.drag.take().is_some() {
+            self.hover_snap = None;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// 移動一個可參照點（拖端點用）。與 `sketch_constraints` 內部的 `set_point`
+/// 同語意：Line 端點直接改；Circle／Arc 圓心是整顆平移；Arc 端點是整顆平移
+/// （圓心跟著端點走，角度、半徑不變——§5(d)，繞圓心轉永遠到不了目標點）。
+/// Ellipse／Spline 沒有可參照點，回傳 false。
+fn move_point(ents: &mut [SketchEntity], r: &PointRef, v: [f64; 2]) -> bool {
+    let Some(e) = ents.iter_mut().find(|e| entity_id(e) == r.entity) else {
+        return false;
+    };
+    match (e, r.point) {
+        (SketchEntity::Line { a, .. }, EndPoint::Start) => *a = v,
+        (SketchEntity::Line { b, .. }, EndPoint::End) => *b = v,
+        (SketchEntity::Circle { c, .. }, EndPoint::Center) => *c = v,
+        (SketchEntity::Arc { c, .. }, EndPoint::Center) => *c = v,
+        (SketchEntity::Arc { c, r, a0, .. }, EndPoint::Start) => {
+            let cur = polar2(*c, *r, *a0);
+            *c = add2(*c, sub2(v, cur));
+        }
+        (SketchEntity::Arc { c, r, a1, .. }, EndPoint::End) => {
+            let cur = polar2(*c, *r, *a1);
+            *c = add2(*c, sub2(v, cur));
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// 整顆平移一個圖元（拖本體用；Ellipse／Spline 也允許平移預覽，
+/// 但它們不參與求解，放開時的 `solve()` 會跳過它們）。
+fn translate_entity(ents: &mut [SketchEntity], id: &str, d: [f64; 2]) -> bool {
+    let Some(e) = ents.iter_mut().find(|e| entity_id(e) == id) else {
+        return false;
+    };
+    match e {
+        SketchEntity::Line { a, b, .. } => {
+            *a = add2(*a, d);
+            *b = add2(*b, d);
+        }
+        SketchEntity::Circle { c, .. } => *c = add2(*c, d),
+        SketchEntity::Arc { c, .. } => *c = add2(*c, d),
+        SketchEntity::Ellipse { c, .. } => *c = add2(*c, d),
+        SketchEntity::Spline { pts, .. } => {
+            for p in pts.iter_mut() {
+                *p = add2(*p, d);
+            }
+        }
+    }
+    true
+}
+
 fn mul_half(v: [f64; 2]) -> [f64; 2] {
     [v[0] * 0.5, v[1] * 0.5]
+}
+
+// ---------------------------------------------------------------------------
+// Stage 3 自動約束（v0.18）：畫圖時吸附到什麼，就自動生什麼約束
+// ---------------------------------------------------------------------------
+
+/// 某個圖元上能被約束參照的點（Line 起／終點、Circle 圓心、Arc 圓心／起／終點）。
+/// Ellipse／Spline 不參與求解，回傳空。
+fn entity_points(e: &SketchEntity) -> Vec<(EndPoint, [f64; 2])> {
+    match e {
+        SketchEntity::Line { a, b, .. } => vec![(EndPoint::Start, *a), (EndPoint::End, *b)],
+        SketchEntity::Circle { c, .. } => vec![(EndPoint::Center, *c)],
+        SketchEntity::Arc { c, r, a0, a1, .. } => vec![
+            (EndPoint::Center, *c),
+            (EndPoint::Start, polar2(*c, *r, *a0)),
+            (EndPoint::End, polar2(*c, *r, *a1)),
+        ],
+        _ => vec![],
+    }
+}
+
+fn point_str(p: EndPoint) -> &'static str {
+    match p {
+        EndPoint::Start => "start",
+        EndPoint::End => "end",
+        EndPoint::Center => "center",
+    }
+}
+
+/// 對剛畫好的圖元提議自動約束（呼叫端再走 `Command::AddConstraint` 寫入）。
+/// `before` 是畫之前的圖元（找吸附來源用，排除新圖元自己），`after` 是含新圖元的
+/// 完整清單，`new_ids` 是剛畫好的圖元 id，`existing` 是草圖已有的約束。
+/// 規則：
+/// - 新端點吸到舊端點／圓心 → Coincident（`find_point_near` 位置反查，查不到不生；
+///   原點假 End 沒有對應圖元，自然不生——§5(l)）。
+/// - 新圖元之間端點重合 → Coincident（矩形封閉、聚合線接頭用）。
+/// - 新線接近水平／垂直（角度容差 2°，§5(j)）→ Horizontal／Vertical。
+/// 每條候選先在副本上 `would_conflict` 過一遍，打架的不要；id 重複的也不要。
+fn collect_auto_constraints(
+    before: &[SketchEntity],
+    after: &[SketchEntity],
+    new_ids: &[String],
+    existing: &[SketchConstraint],
+    tol: f64,
+) -> Vec<SketchConstraint> {
+    let mut accepted: Vec<SketchConstraint> = Vec::new();
+    // 1. 新端點吸到舊圖元 → Coincident；新圓心吸到舊端點／圓心 → Coincident。
+    for id in new_ids {
+        let Some(e) = after.iter().find(|e| entity_id(e) == id) else { continue };
+        for (end, p) in entity_points(e) {
+            if let Some(snapped) = find_point_near(before, p, tol)
+                && snapped.entity != *id
+            {
+                let c = auto_coincident(id, end, snapped);
+                if !accepted.iter().any(|x| x.id() == c.id()) {
+                    let mut cons = existing.to_vec();
+                    cons.extend(accepted.iter().cloned());
+                    if !would_conflict(after, &cons, &c) {
+                        accepted.push(c);
+                    }
+                }
+            }
+        }
+    }
+    // 2. 新圖元之間端點重合 → Coincident（矩形四角、聚合線接頭）。
+    for (i, a) in new_ids.iter().enumerate() {
+        for b in new_ids.iter().skip(i + 1) {
+            let (Some(ea), Some(eb)) = (
+                after.iter().find(|e| entity_id(e) == a),
+                after.iter().find(|e| entity_id(e) == b),
+            ) else { continue };
+            for (pa, qa) in entity_points(ea) {
+                for (pb, qb) in entity_points(eb) {
+                    if dist2(qa, qb) <= tol {
+                        let c = SketchConstraint::Coincident {
+                            id: format!("c_auto_{a}_{}_{b}_{}", point_str(pa), point_str(pb)),
+                            a: PointRef { entity: a.clone(), point: pa },
+                            b: PointRef { entity: b.clone(), point: pb },
+                        };
+                        if !accepted.iter().any(|x| x.id() == c.id()) {
+                            let mut cons = existing.to_vec();
+                            cons.extend(accepted.iter().cloned());
+                            if !would_conflict(after, &cons, &c) {
+                                accepted.push(c);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // 3. 新線接近水平／垂直 → Horizontal／Vertical（角度容差 2°）。
+    for id in new_ids {
+        if let Some(SketchEntity::Line { a, b, .. }) = after.iter().find(|e| entity_id(e) == id)
+            && let Some(c) = auto_orientation(id, *a, *b, 2f64.to_radians())
+            && !accepted.iter().any(|x| x.id() == c.id())
+        {
+            let mut cons = existing.to_vec();
+            cons.extend(accepted.iter().cloned());
+            if !would_conflict(after, &cons, &c) {
+                accepted.push(c);
+            }
+        }
+    }
+    accepted
+}
+
+// ---------------------------------------------------------------------------
+// Stage 4 手動約束（v0.18）：工具列只顯示當前選取能用的約束
+// ---------------------------------------------------------------------------
+
+fn constraint_label<'a>(kind: &str, i18n: &'a I18n) -> &'a str {
+    i18n.t(match kind {
+        "coincident" => "panel.sketch.constraint_coincident",
+        "horizontal" => "panel.sketch.constraint_horizontal",
+        "vertical" => "panel.sketch.constraint_vertical",
+        "parallel" => "panel.sketch.constraint_parallel",
+        "perpendicular" => "panel.sketch.constraint_perpendicular",
+        "tangent" => "panel.sketch.constraint_tangent",
+        "equal" => "panel.sketch.constraint_equal",
+        "point_on_line" => "panel.sketch.constraint_point_on_line",
+        "distance" => "panel.sketch.constraint_distance",
+        "angle" => "panel.sketch.constraint_angle",
+        "radius" => "panel.sketch.constraint_radius",
+        _ => "panel.sketch.constraints",
+    })
+}
+
+/// 約束清單上的一行摘要（種類＋參照＋尺寸值；Angle 顯示度）。
+fn constraint_summary(c: &SketchConstraint, i18n: &I18n) -> String {
+    match c {
+        SketchConstraint::Coincident { a, b, .. } => format!(
+            "{} {}.{} ↔ {}.{}",
+            i18n.t("panel.sketch.constraint_coincident"),
+            a.entity,
+            point_str(a.point),
+            b.entity,
+            point_str(b.point)
+        ),
+        SketchConstraint::Horizontal { line, .. } => {
+            format!("{} {line}", i18n.t("panel.sketch.constraint_horizontal"))
+        }
+        SketchConstraint::Vertical { line, .. } => {
+            format!("{} {line}", i18n.t("panel.sketch.constraint_vertical"))
+        }
+        SketchConstraint::Parallel { a, b, .. } => {
+            format!("{} {a} ∥ {b}", i18n.t("panel.sketch.constraint_parallel"))
+        }
+        SketchConstraint::Perpendicular { a, b, .. } => {
+            format!("{} {a} ⊥ {b}", i18n.t("panel.sketch.constraint_perpendicular"))
+        }
+        SketchConstraint::Tangent { a, b, .. } => {
+            format!("{} {a}–{b}", i18n.t("panel.sketch.constraint_tangent"))
+        }
+        SketchConstraint::Equal { a, b, .. } => {
+            format!("{} {a}＝{b}", i18n.t("panel.sketch.constraint_equal"))
+        }
+        SketchConstraint::PointOnLine { point, line, .. } => format!(
+            "{} {}.{} ∈ {line}",
+            i18n.t("panel.sketch.constraint_point_on_line"),
+            point.entity,
+            point_str(point.point)
+        ),
+        SketchConstraint::Distance { a, b, value, .. } => format!(
+            "{} {}.{}–{}.{} = {value:.2} mm",
+            i18n.t("panel.sketch.constraint_distance"),
+            a.entity,
+            point_str(a.point),
+            b.entity,
+            point_str(b.point)
+        ),
+        SketchConstraint::Angle { a, b, value, .. } => format!(
+            "{} {a}–{b} = {:.1}°",
+            i18n.t("panel.sketch.constraint_angle"),
+            value.to_degrees()
+        ),
+        SketchConstraint::Radius { circle, value, .. } => format!(
+            "{} {circle} = {value:.2} mm",
+            i18n.t("panel.sketch.constraint_radius")
+        ),
+    }
+}
+
+/// 尺寸約束在工具列顯示的值（Angle 顯示度，其餘顯示 mm）與單位。
+fn dim_display(c: &SketchConstraint) -> Option<(f64, &'static str)> {
+    match c {
+        SketchConstraint::Distance { value, .. } => Some((*value, "mm")),
+        SketchConstraint::Angle { value, .. } => Some((value.to_degrees(), "°")),
+        SketchConstraint::Radius { value, .. } => Some((*value, "mm")),
+        _ => None,
+    }
+}
+
+/// 這個選取組合能加哪些約束（依圖元型別過濾，且同一組圖元已有的不重複顯示）。
+fn applicable_for(selected: &[SketchEntity], existing: &[SketchConstraint]) -> Vec<&'static str> {
+    let ids: Vec<String> = selected.iter().map(|e| entity_id(e).to_owned()).collect();
+    SketchConstraint::applicable(&ids)
+        .into_iter()
+        .filter(|kind| kind_applies(kind, selected) && !has_same_constraint(kind, selected, existing))
+        .collect()
+}
+
+fn kind_applies(kind: &str, selected: &[SketchEntity]) -> bool {
+    let is_line = |e: &SketchEntity| matches!(e, SketchEntity::Line { .. });
+    let is_circle = |e: &SketchEntity| matches!(e, SketchEntity::Circle { .. } | SketchEntity::Arc { .. });
+    let has_point =
+        |e: &SketchEntity| matches!(e, SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. });
+    match (kind, selected) {
+        ("horizontal", [e]) | ("vertical", [e]) => is_line(e),
+        ("radius", [e]) => is_circle(e),
+        ("coincident", [a, b]) => has_point(a) && has_point(b),
+        ("parallel", [a, b]) | ("perpendicular", [a, b]) | ("angle", [a, b]) => is_line(a) && is_line(b),
+        ("tangent", [a, b]) => {
+            (is_line(a) && is_circle(b)) || (is_circle(a) && is_line(b)) || (is_circle(a) && is_circle(b))
+        }
+        ("equal", [a, b]) => (is_line(a) && is_line(b)) || (is_circle(a) && is_circle(b)),
+        ("point_on_line", [a, b]) => (is_line(a) && has_point(b)) || (is_line(b) && has_point(a)),
+        ("distance", [a, b]) => has_point(a) && has_point(b),
+        _ => false,
+    }
+}
+
+/// 同一組圖元、同一種約束已經有了，就不要在工具列重複顯示。
+fn has_same_constraint(kind: &str, selected: &[SketchEntity], existing: &[SketchConstraint]) -> bool {
+    let ids: Vec<&str> = selected.iter().map(|e| entity_id(e)).collect();
+    existing.iter().any(|c| match (kind, c) {
+        ("coincident", SketchConstraint::Coincident { a, b, .. }) => {
+            ids.contains(&a.entity.as_str()) && ids.contains(&b.entity.as_str())
+        }
+        ("horizontal", SketchConstraint::Horizontal { line, .. }) => ids.contains(&line.as_str()),
+        ("vertical", SketchConstraint::Vertical { line, .. }) => ids.contains(&line.as_str()),
+        ("parallel", SketchConstraint::Parallel { a, b, .. })
+        | ("perpendicular", SketchConstraint::Perpendicular { a, b, .. })
+        | ("tangent", SketchConstraint::Tangent { a, b, .. })
+        | ("equal", SketchConstraint::Equal { a, b, .. }) => {
+            ids.contains(&a.as_str()) && ids.contains(&b.as_str())
+        }
+        ("point_on_line", SketchConstraint::PointOnLine { point, line, .. }) => {
+            ids.contains(&point.entity.as_str()) && ids.contains(&line.as_str())
+        }
+        ("distance", SketchConstraint::Distance { a, b, .. }) => {
+            ids.contains(&a.entity.as_str()) && ids.contains(&b.entity.as_str())
+        }
+        ("angle", SketchConstraint::Angle { a, b, .. }) => {
+            ids.contains(&a.as_str()) && ids.contains(&b.as_str())
+        }
+        ("radius", SketchConstraint::Radius { circle, .. }) => ids.contains(&circle.as_str()),
+        _ => false,
+    })
+}
+
+/// 兩圖元之間最近的一對可參照點（Coincident／Distance 用），附距離。
+fn nearest_points(a: &SketchEntity, b: &SketchEntity) -> Option<(PointRef, PointRef, f64)> {
+    let mut best: Option<(f64, PointRef, PointRef)> = None;
+    for (pa, qa) in entity_points(a) {
+        for (pb, qb) in entity_points(b) {
+            let d = dist2(qa, qb);
+            if best.as_ref().map_or(true, |(bd, _, _)| d < *bd) {
+                best = Some((
+                    d,
+                    PointRef { entity: entity_id(a).to_owned(), point: pa },
+                    PointRef { entity: entity_id(b).to_owned(), point: pb },
+                ));
+            }
+        }
+    }
+    best.map(|(d, x, y)| (x, y, d))
+}
+
+/// 依工具列按下的約束種類與目前選取，造出一條約束（id 帶圖元，不會撞）。
+/// 距離／角度／半徑的初值取目前幾何值，之後在尺寸欄位改。
+fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<SketchConstraint> {
+    match (kind, selected) {
+        ("horizontal", [e]) => {
+            let id = entity_id(e).to_owned();
+            Some(SketchConstraint::Horizontal { id: format!("c_manual_{id}_h"), line: id })
+        }
+        ("vertical", [e]) => {
+            let id = entity_id(e).to_owned();
+            Some(SketchConstraint::Vertical { id: format!("c_manual_{id}_v"), line: id })
+        }
+        ("radius", [e]) => {
+            let id = entity_id(e).to_owned();
+            let r = match e {
+                SketchEntity::Circle { r, .. } | SketchEntity::Arc { r, .. } => *r,
+                _ => return None,
+            };
+            Some(SketchConstraint::Radius { id: format!("c_manual_{id}_r"), circle: id, value: r })
+        }
+        ("coincident", [a, b]) => {
+            let (pa, pb, _) = nearest_points(a, b)?;
+            Some(SketchConstraint::Coincident {
+                id: format!("c_manual_{}_{}_{}_{}", pa.entity, point_str(pa.point), pb.entity, point_str(pb.point)),
+                a: pa,
+                b: pb,
+            })
+        }
+        ("parallel", [a, b]) => {
+            let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
+            Some(SketchConstraint::Parallel { id: format!("c_manual_{ia}_{ib}_par"), a: ia, b: ib })
+        }
+        ("perpendicular", [a, b]) => {
+            let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
+            Some(SketchConstraint::Perpendicular { id: format!("c_manual_{ia}_{ib}_perp"), a: ia, b: ib })
+        }
+        ("tangent", [a, b]) => {
+            let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
+            Some(SketchConstraint::Tangent { id: format!("c_manual_{ia}_{ib}_tan"), a: ia, b: ib })
+        }
+        ("equal", [a, b]) => {
+            let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
+            Some(SketchConstraint::Equal { id: format!("c_manual_{ia}_{ib}_eq"), a: ia, b: ib })
+        }
+        ("point_on_line", [a, b]) => {
+            let (point_ent, line_id) = if matches!(a, SketchEntity::Line { .. }) {
+                (b, entity_id(a).to_owned())
+            } else {
+                (a, entity_id(b).to_owned())
+            };
+            let point = match point_ent {
+                SketchEntity::Circle { .. } | SketchEntity::Arc { .. } => PointRef {
+                    entity: entity_id(point_ent).to_owned(),
+                    point: EndPoint::Center,
+                },
+                SketchEntity::Line { .. } => PointRef {
+                    entity: entity_id(point_ent).to_owned(),
+                    point: EndPoint::Start,
+                },
+                _ => return None,
+            };
+            Some(SketchConstraint::PointOnLine {
+                id: format!("c_manual_{}_{}_pol", point.entity, line_id),
+                point,
+                line: line_id,
+            })
+        }
+        ("distance", [a, b]) => {
+            let (pa, pb, d) = nearest_points(a, b)?;
+            Some(SketchConstraint::Distance {
+                id: format!("c_manual_{}_{}_{}_{}_dist", pa.entity, point_str(pa.point), pb.entity, point_str(pb.point)),
+                a: pa,
+                b: pb,
+                value: d,
+            })
+        }
+        ("angle", [a, b]) => {
+            let (SketchEntity::Line { a: a1, b: b1, .. }, SketchEntity::Line { a: a2, b: b2, .. }) = (a, b) else {
+                return None;
+            };
+            let d1 = norm2(sub2(*b1, *a1));
+            let d2 = norm2(sub2(*b2, *a2));
+            let ang = dot2(d1, d2).clamp(-1.0, 1.0).acos();
+            let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
+            Some(SketchConstraint::Angle { id: format!("c_manual_{ia}_{ib}_ang"), a: ia, b: ib, value: ang })
+        }
+        _ => None,
+    }
 }

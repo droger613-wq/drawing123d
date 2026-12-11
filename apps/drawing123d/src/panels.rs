@@ -824,8 +824,19 @@ impl App {
         if let Some(p) = &self.panels.place {
             return self.i18n.t_args("panel.hint.place_size", &[("name", self.i18n.t(p.kind.label_key()))]);
         }
-        if self.sketch_session.is_some() {
-            return self.i18n.t("panel.hint.sketch").into();
+        if let Some(ss) = &self.sketch_session {
+            // v0.18：草圖模式的狀態列加約束狀態（簡化判斷，非自由度計算）。
+            let mut hint = self.i18n.t("panel.hint.sketch").to_string();
+            if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id) {
+                let key = if geom::sketch_constraints::is_fully_constrained(&sk.entities, &sk.constraints) {
+                    "panel.sketch.constrained"
+                } else {
+                    "panel.sketch.unconstrained"
+                };
+                hint.push_str(" | ");
+                hint.push_str(self.i18n.t(key));
+            }
+            return hint;
         }
         if let Some(fs) = &self.feature_session {
             return match fs.kind {

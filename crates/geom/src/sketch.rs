@@ -235,6 +235,53 @@ pub fn snap_points(ents: &[SketchEntity]) -> Vec<SketchSnapPoint> {
     out
 }
 
+/// 拖曳用的吸附（v0.18 Stage 5 補吸附）：與 `viewport::subpick::sketch_snap`
+/// 同一優先順序——端點／圓心／中點（取 `snap_points` 裡最近的，`pt_tol` 內才算；
+/// 容差與 `sketch_snap` 一致，呼叫端傳 `(world_per_px * 12.0).max(1.0)`）→
+/// 格點（`grid_step_mm` 四捨五入，`dist <= pt_tol * 0.75` 才接受，與
+/// `sketch_snap` 同一門檻）→ 自由座標。
+/// 與畫圖吸附不同的三點（刻意）：
+/// - 被拖的圖元自己排除（`exclude_id`）：它的點會跟著拖動走，不是穩定的
+///   目標；排除也能避免線段端點吸到自己另一端而縮成一點。
+/// - 不吸附原點 `[0, 0]`：`sketch_snap` 的原點是假 End，背後沒有圖元，
+///   拖曳吸附到它既無意義也生不出約束。
+/// - 不吸附邊線（Edge）：端點／本體拖到邊上沒有明確的落點語意，先不做。
+/// 只回傳吸附後的局部座標與種類，不生約束、不改圖元；呼叫端再把座標餵給
+/// `move_point`／平移與 `solve()`。
+pub fn snap_drag_point(
+    ents: &[SketchEntity],
+    exclude_id: &str,
+    raw: Vec2,
+    pt_tol: f64,
+    grid_step_mm: f64,
+) -> (Vec2, SketchSnapKind) {
+    let mut best: Option<(f64, Vec2, SketchSnapKind)> = None;
+    for e in ents {
+        if entity_id(e) == exclude_id {
+            continue;
+        }
+        for sp in snap_points(std::slice::from_ref(e)) {
+            let d = dist2(raw, sp.p);
+            if d <= pt_tol && best.as_ref().is_none_or(|(bd, _, _)| d < *bd) {
+                best = Some((d, sp.p, sp.kind));
+            }
+        }
+    }
+    if let Some((_, p, kind)) = best {
+        return (p, kind);
+    }
+    if grid_step_mm > 0.0 {
+        let gp = [
+            (raw[0] / grid_step_mm).round() * grid_step_mm,
+            (raw[1] / grid_step_mm).round() * grid_step_mm,
+        ];
+        if dist2(raw, gp) <= pt_tol * 0.75 {
+            return (gp, SketchSnapKind::Grid);
+        }
+    }
+    (raw, SketchSnapKind::Free)
+}
+
 pub fn new_entity_id(seq: &mut u64) -> String {
     *seq += 1;
     format!("e_{}", *seq)
@@ -1214,6 +1261,70 @@ mod tests {
         } else {
             panic!("expected arc");
         }
+    }
+
+    #[test]
+    fn drag_snap_point_prefers_nearest_endpoint_over_grid() {
+        let line = |id: &str, a, b| SketchEntity::Line { id: id.into(), a, b };
+        let ents = vec![
+            line("dragged", [0.0, 0.0], [10.0, 0.0]),
+            line("other", [20.0, 0.0], [20.0, 10.0]),
+        ];
+        // 拖 dragged 的端點往 other 的 a 端 [20, 0] 靠：吸到對方端點
+        // （該點同時也是格點，點優先於格點）。
+        let (p, kind) = snap_drag_point(&ents, "dragged", [19.6, 0.3], 1.0, 5.0);
+        assert_eq!(kind, SketchSnapKind::End);
+        assert_eq!(p, [20.0, 0.0]);
+        // 往 other 的中點 [20, 5] 靠：吸到中點。
+        let (p, kind) = snap_drag_point(&ents, "dragged", [20.3, 5.2], 1.0, 5.0);
+        assert_eq!(kind, SketchSnapKind::Mid);
+        assert_eq!(p, [20.0, 5.0]);
+        // 往圓心靠：吸到圓心。
+        let ents = vec![
+            line("dragged", [0.0, 0.0], [10.0, 0.0]),
+            SketchEntity::Circle { id: "c1".into(), c: [30.0, 0.0], r: 5.0 },
+        ];
+        let (p, kind) = snap_drag_point(&ents, "dragged", [30.4, 0.2], 1.0, 5.0);
+        assert_eq!(kind, SketchSnapKind::Center);
+        assert_eq!(p, [30.0, 0.0]);
+    }
+
+    #[test]
+    fn drag_snap_point_falls_back_to_grid_and_ignores_own_entity() {
+        let line = |id: &str, a, b| SketchEntity::Line { id: id.into(), a, b };
+        let ents = vec![line("dragged", [0.0, 0.0], [10.0, 0.0])];
+        // 最近格點 [10, 0]，距離約 0.22 <= pt_tol * 0.75：吸到格點。
+        // [10, 0] 同時是被拖線段自己的端點，但自己已排除，所以種類是 Grid 不是 End。
+        let (p, kind) = snap_drag_point(&ents, "dragged", [9.8, 0.1], 1.0, 5.0);
+        assert_eq!(kind, SketchSnapKind::Grid);
+        assert_eq!(p, [10.0, 0.0]);
+        // 離格點太遠（約 2.41 > 0.75）：不吸，自由座標。
+        let (p, kind) = snap_drag_point(&ents, "dragged", [12.4, 0.2], 1.0, 5.0);
+        assert_eq!(kind, SketchSnapKind::Free);
+        assert_eq!(p, [12.4, 0.2]);
+        // 拖端點往自己另一端靠、格點關掉：自己排除後無目標，自由座標
+        // （不會把線段縮成一點）。
+        let (p, kind) = snap_drag_point(&ents, "dragged", [9.6, 0.2], 1.0, 0.0);
+        assert_eq!(kind, SketchSnapKind::Free);
+        assert_eq!(p, [9.6, 0.2]);
+    }
+
+    #[test]
+    fn drag_snap_point_skips_origin_and_edge() {
+        let line = |id: &str, a, b| SketchEntity::Line { id: id.into(), a, b };
+        // 貼近原點、格點關掉：原點假 End 不吸附，自由座標。
+        let ents = vec![line("dragged", [5.0, 5.0], [15.0, 5.0])];
+        let (p, kind) = snap_drag_point(&ents, "dragged", [0.3, 0.2], 1.0, 0.0);
+        assert_eq!(kind, SketchSnapKind::Free);
+        assert_eq!(p, [0.3, 0.2]);
+        // 貼在別條線的邊上、離端點／中點都遠：不吸附邊線，自由座標。
+        let ents = vec![
+            line("dragged", [0.0, 0.0], [1.0, 0.0]),
+            line("other", [0.0, 20.0], [100.0, 20.0]),
+        ];
+        let (p, kind) = snap_drag_point(&ents, "dragged", [20.0, 20.4], 1.0, 0.0);
+        assert_eq!(kind, SketchSnapKind::Free);
+        assert_eq!(p, [20.0, 20.4]);
     }
 }
 

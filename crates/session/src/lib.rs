@@ -8,8 +8,8 @@ use geom::align::{align_deltas, AlignHandle};
 use geom::material::normalize_hex;
 use geom::sketch::sorted_unique_u32;
 use geom::{
-    geom_key, hash_text, Axis3D, BBox, BoolOp, Geom, MaterialSpec, PrimKind, ProfileRef, SketchEntity,
-    StepAssembly, StepImport, Transform, Vec2, Vec3,
+    geom_key, hash_text, Axis3D, BBox, BoolOp, Geom, MaterialSpec, PrimKind, ProfileRef, SketchConstraint,
+    SketchEntity, StepAssembly, StepImport, Transform, Vec2, Vec3,
 };
 use glam::DMat4;
 use kernel_api::GeometryKernel;
@@ -123,6 +123,12 @@ pub enum Command {
     /// 放置基本平面：以尺寸產生封閉輪廓的草圖。
     AddFacePrim { kind: FacePrimKind, params: BTreeMap<String, f64>, t: Transform, host_id: Option<String> },
     SetSketchEntities { id: String, entities: Vec<SketchEntity> },
+    /// 2D 草圖約束（v0.18）：新增一條約束。寫入前先在副本上試解，衝突就不寫入。
+    AddConstraint { sketch_id: String, constraint: SketchConstraint },
+    /// 2D 草圖約束（v0.18）：刪除一條約束（手動刪，或點自動約束旁的小圖示）。
+    RemoveConstraint { sketch_id: String, constraint_id: String },
+    /// 2D 草圖約束（v0.18）：改驅動尺寸的值（Distance／Angle／Radius；Angle 用弧度）。
+    UpdateDimension { sketch_id: String, constraint_id: String, value: f64 },
     /// 匯入 2D 向量檔成草圖；`contours` 有值時為可直接拉伸的「2D 面」。單筆 Undo。
     Import2d { name: String, entities: Vec<SketchEntity>, contours: Option<Vec<Vec<Vec2>>> },
     /// 「2D 面」轉為一般可編輯草圖。
@@ -605,6 +611,85 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok("已更新草圖內容".into())
+            }
+            Command::AddConstraint { sketch_id, constraint } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要加約束的草圖".into()),
+                };
+                if constraints.iter().any(|c| c.id() == constraint.id()) {
+                    return Err(format!("約束 {} 已存在", constraint.id()));
+                }
+                if geom::sketch_constraints::would_conflict(&entities, &constraints, &constraint) {
+                    return Err("這個約束跟現有的約束打架，已跳過".into());
+                }
+                constraints.push(constraint);
+                let r = geom::sketch_constraints::solve(&mut entities, &constraints);
+                if !r.converged {
+                    return Err("加了這個約束後求解不收斂，已跳過".into());
+                }
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要加約束的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已新增約束".into())
+            }
+            Command::RemoveConstraint { sketch_id, constraint_id } => {
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要刪約束的草圖".into());
+                };
+                let before = sk.constraints.len();
+                sk.constraints.retain(|c| c.id() != constraint_id);
+                if sk.constraints.len() == before {
+                    return Err(format!("找不到約束 {constraint_id}"));
+                }
+                // 刪約束不動圖元、不重解，只把約束拿掉。
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已刪除約束".into())
+            }
+            Command::UpdateDimension { sketch_id, constraint_id, value } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要改尺寸的草圖".into()),
+                };
+                let Some(c) = constraints.iter_mut().find(|c| c.id() == constraint_id) else {
+                    return Err(format!("找不到約束 {constraint_id}"));
+                };
+                // 先擋無意義的值（求解器端也會擋一次，雙層防呆）。
+                match c {
+                    SketchConstraint::Distance { value: v, .. } | SketchConstraint::Radius { value: v, .. } => {
+                        if value <= 0.0 {
+                            return Err("尺寸必須大於 0".into());
+                        }
+                        *v = value;
+                    }
+                    SketchConstraint::Angle { value: v, .. } => {
+                        if !(0.0..=std::f64::consts::PI).contains(&value) {
+                            return Err("角度要在 0~180 度之間".into());
+                        }
+                        *v = value;
+                    }
+                    _ => return Err("這個約束不是尺寸約束".into()),
+                }
+                let r = geom::sketch_constraints::solve(&mut entities, &constraints);
+                if !r.converged {
+                    return Err("改了這個尺寸後求解不收斂，已還原".into());
+                }
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要改尺寸的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已更新尺寸".into())
             }
             Command::Import2d { name, entities, contours } => {
                 if entities.is_empty() {
@@ -1636,5 +1721,57 @@ mod tests {
         }
         // 實測（P4-07）：邊 0、2 可圓角，邊 1 失敗
         assert!(!ok_edges.is_empty(), "沒有任何邊可以圓角");
+    }
+
+    #[test]
+    fn sketch_constraints_add_remove_update_dimension_and_undo() {
+        let mut s = Session::default();
+        let sketch_id = s.doc.add_sketch(
+            Transform::default(),
+            None,
+            Some("草圖 1"),
+            vec![
+                SketchEntity::Line { id: "e_1".into(), a: [0.0, 0.0], b: [10.0, 0.0] },
+                SketchEntity::Circle { id: "e_2".into(), c: [20.0, 0.0], r: 3.0 },
+            ],
+        );
+        // 加 Horizontal（線本來就水平），再加 Radius 驅動尺寸。
+        s.execute(Command::AddConstraint {
+            sketch_id: sketch_id.clone(),
+            constraint: SketchConstraint::Horizontal { id: "c_1".into(), line: "e_1".into() },
+        })
+        .unwrap();
+        assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 1);
+        s.execute(Command::AddConstraint {
+            sketch_id: sketch_id.clone(),
+            constraint: SketchConstraint::Radius { id: "c_2".into(), circle: "e_2".into(), value: 4.0 },
+        })
+        .unwrap();
+        assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
+        // 改尺寸 4 -> 5，圓跟著變；尺寸 <= 0 擋掉。
+        s.execute(Command::UpdateDimension { sketch_id: sketch_id.clone(), constraint_id: "c_2".into(), value: 5.0 }).unwrap();
+        assert!(matches!(
+            s.doc.get(&sketch_id).unwrap(),
+            SceneNode::Sketch(sk) if matches!(&sk.entities[1], SketchEntity::Circle { r, .. } if (*r - 5.0).abs() < 1e-6)
+        ));
+        assert!(s.execute(Command::UpdateDimension { sketch_id: sketch_id.clone(), constraint_id: "c_2".into(), value: 0.0 }).is_err());
+        // 刪約束、undo 回來；再 undo 一次，尺寸回到 4。
+        s.execute(Command::RemoveConstraint { sketch_id: sketch_id.clone(), constraint_id: "c_1".into() }).unwrap();
+        assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 1);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
+        s.execute(Command::Undo).unwrap();
+        assert!(matches!(
+            s.doc.get(&sketch_id).unwrap(),
+            SceneNode::Sketch(sk) if matches!(&sk.entities[1], SketchEntity::Circle { r, .. } if (*r - 4.0).abs() < 1e-6)
+        ));
+        // 衝突的約束加不進去：同一圓已有 Radius 4，又加 Radius 5，兩條永遠打架。
+        assert!(s
+            .execute(Command::AddConstraint {
+                sketch_id: sketch_id.clone(),
+                constraint: SketchConstraint::Radius { id: "c_3".into(), circle: "e_2".into(), value: 5.0 },
+            })
+            .is_err());
+        assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
     }
 }
