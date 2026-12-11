@@ -1020,6 +1020,31 @@ mod direct_tests {
         let tweaked_mesh = k.mesh(&tweaked).unwrap();
         assert!(tweaked_mesh.mesh.volume > 8000.0);
 
+        // 邊選取微調：只給邊編號、points 留空，頂邊整條上移 5mm
+        // （舊 UI 誤把世界座標點擊點塞進 points，核心比對不到頂點而失敗）
+        let top_edge = base_mesh
+            .mesh
+            .edge_ranges
+            .iter()
+            .enumerate()
+            .find_map(|(ei, er)| {
+                let a = er.start as usize * 6;
+                let b = (er.start + er.count - 1) as usize * 6 + 3;
+                ((base_mesh.mesh.edges[a + 2] - 20.0).abs() < 1e-4
+                    && (base_mesh.mesh.edges[b + 2] - 20.0).abs() < 1e-4)
+                    .then_some(ei as u32)
+            })
+            .unwrap();
+        let edge_tweaked = Geom::EdgeTweak {
+            native_ids: false,
+            base: Box::new(base.clone()),
+            edges: vec![top_edge],
+            points: Vec::new(),
+            delta: [0.0, 0.0, 5.0],
+        };
+        let edge_tweaked_mesh = k.mesh(&edge_tweaked).unwrap();
+        assert!((edge_tweaked_mesh.mesh.volume - 10000.0).abs() < 1e-2, "vol={}", edge_tweaked_mesh.mesh.volume);
+
         // 5. 面邊界投影
         let id_mat = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         let proj = k.project_face(&base, top_face, &id_mat).unwrap();

@@ -97,9 +97,15 @@ enum SubSelection {
         solid_id: String,
         top_id: String,
         edges: Vec<u32>,
+        /// 每條邊的點擊位置（世界座標），只供浮動工具列定位；
+        /// 不是要移動的端點，絕不可傳給 EdgeTweak 的 points
+        /// （那是實體局部座標的頂點，點擊點通常不在頂點上）。
         points: Vec<geom::Vec3>,
     },
     Vertex {
+        solid_id: String,
+        top_id: String,
+        /// 端點的世界座標（顯示／錨點用；套用時換算回實體局部座標）。
         point: Vec3,
     },
     SketchRegion {
@@ -1164,7 +1170,7 @@ impl App {
     }
 
     fn start_edge_feature(&mut self, is_chamfer: bool) {
-        let Some(SubSelection::Edges { solid_id, edges, .. }) = &self.sub_sel else {
+        let Some(SubSelection::Edges { solid_id, edges, .. }) = self.sub_sel.clone() else {
             self.set_err(self.tr(if is_chamfer { "err.chamfer.need_edges" } else { "err.fillet.need_edges" }).to_owned());
             return;
         };
@@ -1172,31 +1178,63 @@ impl App {
             self.set_err(self.tr("err.edge_feature.need_solid_edges").to_owned());
             return;
         }
-        let anchor_world = self.sub_anchor_world(solid_id, &[], edges);
+        if !self.check_feature_target(&solid_id) {
+            return;
+        }
+        let anchor_world = self.sub_anchor_world(&solid_id, &[], &edges);
         self.sketch_session = None;
         self.feature_session = Some(FeatureSession::new(if is_chamfer {
-            FeatureKind::Chamfer { solid_id: solid_id.clone(), edges: edges.clone(), anchor_world }
+            FeatureKind::Chamfer { solid_id, edges, anchor_world }
         } else {
-            FeatureKind::Fillet { solid_id: solid_id.clone(), edges: edges.clone(), anchor_world }
+            FeatureKind::Fillet { solid_id, edges, anchor_world }
         }));
         self.feature_preview = None;
     }
 
+    /// 目標是否為可直接套用 B-rep 特徵的一般實體；組裝／零件庫 Instance
+    /// 的幾何是共用定義，不能在單一 Instance 上直接改，明確提示走零件庫編輯。
+    fn check_feature_target(&mut self, solid_id: &str) -> bool {
+        if matches!(self.session.doc.find(solid_id), Some(SceneNode::Solid(_))) {
+            return true;
+        }
+        self.set_err(self.tr("err.edgetweak.instance").to_owned());
+        false
+    }
+
     fn start_edge_tweak(&mut self) {
-        let Some(SubSelection::Edges { solid_id, edges, points, .. }) = &self.sub_sel else {
-            self.set_err(self.tr("err.edgetweak.need_edges").to_owned());
-            return;
+        // 邊選取：只傳邊編號，核心會移動這些邊的全部端點；
+        // 端點選取：傳該頂點（換算回實體局部座標，核心以局部座標比對頂點）。
+        // ΔX/ΔY/ΔZ 是世界座標位移，FeatureKind 帶 world 矩陣供換算回局部。
+        let sub_sel = self.sub_sel.clone();
+        let (solid_id, edges, points, anchor_world) = match &sub_sel {
+            Some(SubSelection::Edges { solid_id, edges, .. }) if !edges.is_empty() => {
+                let anchor_world = self.sub_anchor_world(solid_id, &[], edges);
+                (solid_id.clone(), edges.clone(), Vec::new(), anchor_world)
+            }
+            Some(SubSelection::Vertex { solid_id, point, .. }) => {
+                let Some(world) = self.session.doc.world_of(solid_id) else {
+                    self.set_err(self.tr("err.edgetweak.need_edges").to_owned());
+                    return;
+                };
+                let local = world.inverse().transform_point3(DVec3::new(point.x as f64, point.y as f64, point.z as f64));
+                (solid_id.clone(), Vec::new(), vec![local.to_array()], *point)
+            }
+            _ => {
+                self.set_err(self.tr("err.edgetweak.need_edges").to_owned());
+                return;
+            }
         };
-        if edges.is_empty() {
+        if !self.check_feature_target(&solid_id) {
             return;
         }
-        let anchor_world = self.sub_anchor_world(solid_id, &[], edges);
+        let world = self.session.doc.world_of(&solid_id).unwrap_or(DMat4::IDENTITY);
         self.sketch_session = None;
         self.feature_session = Some(FeatureSession::new(FeatureKind::EdgeTweak {
-            solid_id: solid_id.clone(),
-            edges: edges.clone(),
-            points: points.clone(),
+            solid_id,
+            edges,
+            points,
             anchor_world,
+            world,
         }));
         self.feature_preview = None;
     }
@@ -2402,7 +2440,11 @@ impl eframe::App for App {
                                     && (pick_filter == PickFilter::Vertex || solid_hit.as_ref().is_none_or(|so| (vp.point - orig).length() <= so.distance + 2.5))
                                 {
                                     self.toggle_select(&vp.top_id, false);
-                                    self.sub_sel = Some(SubSelection::Vertex { point: vp.point });
+                                    self.sub_sel = Some(SubSelection::Vertex {
+                                        solid_id: vp.solid_id,
+                                        top_id: vp.top_id,
+                                        point: vp.point,
+                                    });
                                     self.set_ok(self.tr_args("msg.select.vertex", &[("x", &format!("{:.1}", vp.point.x)), ("y", &format!("{:.1}", vp.point.y)), ("z", &format!("{:.1}", vp.point.z))]));
                                 } else if let Some(ep) = e_hit
                                     && (pick_filter == PickFilter::Edge || solid_hit.as_ref().is_none_or(|so| (ep.point - orig).length() <= so.distance + 2.5))

@@ -6,7 +6,7 @@ use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Ui};
 use crate::platform;
 use geom::text::text_contours;
 use geom::{Axis3D, Transform, Vec2, Vec3};
-use glam::{DMat4, Vec3 as GVec3};
+use glam::{DMat4, DVec3, Vec3 as GVec3};
 use session::{Command, FeatureBoolMode, Session, ShellDir};
 use std::sync::Arc;
 use ui_kit::{num_field_unit, toolbar_button, LIGHT_CAD};
@@ -85,8 +85,13 @@ pub enum FeatureKind {
     EdgeTweak {
         solid_id: String,
         edges: Vec<u32>,
+        /// 要移動的頂點（實體局部座標）；邊選取時為空，
+        /// 核心會移動所選邊的全部端點。
         points: Vec<Vec3>,
         anchor_world: GVec3,
+        /// 實體的世界矩陣：面板 ΔX/ΔY/ΔZ 與拖拉箭頭是世界座標位移，
+        /// 送交 Command 前換算回實體局部座標。
+        world: DMat4,
     },
     TextExtrude {
         t: Transform,
@@ -313,11 +318,11 @@ impl FeatureSession {
                 t: self.thickness,
                 dir: self.shell_dir,
             }),
-            FeatureKind::EdgeTweak { solid_id, edges, points, .. } => Ok(Command::EdgeTweak {
+            FeatureKind::EdgeTweak { solid_id, edges, points, world, .. } => Ok(Command::EdgeTweak {
                 id: solid_id.clone(),
                 edges: edges.clone(),
                 points: points.clone(),
-                delta: self.tweak_delta,
+                delta: world.inverse().transform_vector3(DVec3::from_array(self.tweak_delta)).to_array(),
             }),
             FeatureKind::TextExtrude { t, host_id, .. } => {
                 let txt = self.text_buf.trim();
@@ -367,8 +372,8 @@ impl FeatureSession {
             FeatureKind::Shell { solid_id, faces, .. } => {
                 format!("sh:{solid_id}:{faces:?}:{:.3}:{:?}", self.thickness, self.shell_dir)
             }
-            FeatureKind::EdgeTweak { solid_id, edges, .. } => {
-                format!("et:{solid_id}:{edges:?}:{:.3},{:.3},{:.3}", self.tweak_delta[0], self.tweak_delta[1], self.tweak_delta[2])
+            FeatureKind::EdgeTweak { solid_id, edges, points, .. } => {
+                format!("et:{solid_id}:{edges:?}:{points:?}:{:.3},{:.3},{:.3}", self.tweak_delta[0], self.tweak_delta[1], self.tweak_delta[2])
             }
             FeatureKind::TextExtrude { .. } => {
                 format!("txt:{}:{}:{}:{:.3}:{:?}", self.text_buf, self.text_font, self.text_size_buf, self.dist, self.bool_mode)
@@ -622,8 +627,15 @@ impl FeatureSession {
                             }
                         });
                     }
-                    FeatureKind::EdgeTweak { edges, .. } => {
-                        ui.label(egui::RichText::new(i18n.t_args("panel.feature.edges_selected", &[("count", &edges.len().to_string())])).size(11.5).color(LIGHT_CAD.muted));
+                    FeatureKind::EdgeTweak { edges, points, .. } => {
+                        let label = if edges.is_empty() {
+                            i18n.t_args("panel.feature.points_selected", &[("count", &points.len().to_string())])
+                        } else if points.is_empty() {
+                            i18n.t_args("panel.feature.edges_selected", &[("count", &edges.len().to_string())])
+                        } else {
+                            i18n.t_args("panel.feature.edges_points_selected", &[("edges", &edges.len().to_string()), ("points", &points.len().to_string())])
+                        };
+                        ui.label(egui::RichText::new(label).size(11.5).color(LIGHT_CAD.muted));
                         for (ax, lbl) in [(0, "ΔX"), (1, "ΔY"), (2, "ΔZ")] {
                             let (v_opt, r) = num_field_unit(ui, lbl, &mut self.tweak_bufs[ax], 66.0, "mm");
                             if ax == 0 {

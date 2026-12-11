@@ -234,6 +234,9 @@ pub enum Command {
     Fillet { id: String, edges: Vec<u32>, r: f64 },
     Chamfer { id: String, edges: Vec<u32>, d: f64 },
     Shell { id: String, faces: Vec<u32>, t: f64, dir: ShellDir },
+    /// 微調邊緣／端點：`edges` 是實體局部拓撲邊編號（移動其全部端點），
+    /// `points` 是要移動的頂點（實體局部座標，須與幾何頂點重合），
+    /// `delta` 是實體局部座標位移。世界座標的選取／輸入須由呼叫端先換算。
     EdgeTweak { id: String, edges: Vec<u32>, points: Vec<Vec3>, delta: Vec3 },
     /// 新增 3D 永久標註（世界座標）。
     AddAnnotation { kind: AnnotationKind },
@@ -311,7 +314,17 @@ fn apply_solid_feature(doc: &mut Doc, id: &str, build: impl FnOnce(Geom) -> Resu
             }
             sol.geom.clone()
         }
-        _ => return Err("找不到可編輯的實體物件".into()),
+        Some(SceneNode::Instance(_)) | Some(SceneNode::Assembly(_)) => {
+            return Err("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）".into());
+        }
+        _ => {
+            // 組裝內實例 id 不在節點樹上（flatten 才展開），也要給同樣明確的提示，
+            // 不要誤報找不到端點／實體。
+            if doc.flatten(true).iter().any(|f| f.id == id && f.instance_id.is_some()) {
+                return Err("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）".into());
+            }
+            return Err("找不到可編輯的實體物件".into());
+        }
     };
     let next_geom = build(base)?;
     if !doc.replace_geom(id, next_geom) {
@@ -2623,6 +2636,119 @@ fn step_asm() -> StepAssembly {
         match s.doc.get(&solid_id) {
             Some(SceneNode::Solid(sol)) => assert_ne!(sol.color, "#123456"),
             other => panic!("expected solid node, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn edge_tweak_offset_solid_edge_and_vertex_local_coords() {
+        // 回歸：20mm 方塊擺在 (91, 89, 0)，頂點世界座標 (101, 99, 20)。
+        // 舊 UI 把邊的點擊點（世界座標、通常不在頂點上）塞進 points，
+        // 核心以實體局部座標比對頂點，永遠「找不到所選的端點」。
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        s.execute(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: Default::default(),
+            t: Transform { p: [91.0, 89.0, 0.0], ..Default::default() },
+        })
+        .unwrap();
+        let solid_id = s.selection[0].clone();
+        let mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
+        // 找一條頂面邊（兩端 z=20，局部座標）
+        let top_edge = mesh
+            .mesh
+            .edge_ranges
+            .iter()
+            .enumerate()
+            .find_map(|(ei, er)| {
+                let a = er.start as usize * 6;
+                let b = (er.start + er.count - 1) as usize * 6 + 3;
+                ((mesh.mesh.edges[a + 2] - 20.0).abs() < 1e-4 && (mesh.mesh.edges[b + 2] - 20.0).abs() < 1e-4)
+                    .then_some(ei as u32)
+            })
+            .unwrap();
+
+        // 舊行為重現：points 放世界座標點擊點 → 核心找不到端點
+        let err = s
+            .execute_checked(
+                &mut k,
+                Command::EdgeTweak {
+                    id: solid_id.clone(),
+                    edges: vec![top_edge],
+                    points: vec![[101.0, 99.0, 20.0]],
+                    delta: [0.0, 0.0, 5.0],
+                },
+            )
+            .unwrap_err();
+        assert!(err.contains("找不到所選的端點"), "{err}");
+
+        // 邊選取（修復後）：只傳邊編號、points 留空 → 頂邊整條上移 5mm
+        s.execute_checked(
+            &mut k,
+            Command::EdgeTweak { id: solid_id.clone(), edges: vec![top_edge], points: Vec::new(), delta: [0.0, 0.0, 5.0] },
+        )
+        .unwrap();
+        let vol = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
+        assert!((vol - 10000.0).abs() < 1e-2, "vol={vol}");
+        s.execute(Command::Undo).unwrap();
+
+        // 端點選取（修復後）：points 是換算回局部座標的頂點 (10, 10, 20)
+        s.execute_checked(
+            &mut k,
+            Command::EdgeTweak {
+                id: solid_id.clone(),
+                edges: Vec::new(),
+                points: vec![[10.0, 10.0, 20.0]],
+                delta: [0.0, 0.0, 5.0],
+            },
+        )
+        .unwrap();
+        let vol = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
+        assert!(vol > 8000.0 && vol < 10000.0, "vol={vol}");
+    }
+
+    #[test]
+    fn edge_tweak_instance_rejected_with_guidance_part_edit_scene_ok() {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let solid_id = s.selection[0].clone();
+        s.execute(Command::AddSolidToLibrary {
+            solid_id: solid_id.clone(),
+            name: "底座".into(),
+            data: "ISO-10303-21;base".into(),
+            hash: "hash-base".into(),
+            source_name: "底座.step".into(),
+            asm: single_step_asm(),
+        })
+        .unwrap();
+        // Instance 不能直接微調：明確提示走零件庫編輯，不是「找不到所選的端點」
+        let err = s
+            .execute(Command::EdgeTweak {
+                id: solid_id.clone(),
+                edges: vec![0],
+                points: Vec::new(),
+                delta: [0.0, 0.0, 5.0],
+            })
+            .unwrap_err();
+        assert!(err.contains("Instance"), "{err}");
+        assert!(!err.contains("找不到所選的端點"), "{err}");
+
+        // 零件編輯場景內的實體（Geom::Imported）可以微調
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        s.execute(Command::BeginPartEdit { part_id }).unwrap();
+        let edit_id = s.selection[0].clone();
+        s.execute(Command::EdgeTweak {
+            id: edit_id.clone(),
+            edges: Vec::new(),
+            points: vec![[10.0, 10.0, 20.0]],
+            delta: [0.0, 0.0, 5.0],
+        })
+        .unwrap();
+        match s.doc.get(&edit_id) {
+            Some(SceneNode::Solid(sol)) => {
+                assert!(matches!(&sol.geom, Geom::EdgeTweak { base, .. } if matches!(&**base, Geom::Imported { .. })));
+            }
+            other => panic!("expected edit solid, got {other:?}"),
         }
     }
 

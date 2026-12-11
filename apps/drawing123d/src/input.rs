@@ -538,8 +538,12 @@ impl App {
             Armed::Extrude => planar || region,
             Armed::PushPull => planar,
             Armed::Revolve => region,
-            Armed::Fillet | Armed::Chamfer | Armed::EdgeTweak => {
+            Armed::Fillet | Armed::Chamfer => {
                 matches!(&self.sub_sel, Some(SubSelection::Edges { edges, .. }) if !edges.is_empty())
+            }
+            Armed::EdgeTweak => {
+                matches!(&self.sub_sel, Some(SubSelection::Edges { edges, .. }) if !edges.is_empty())
+                    || matches!(&self.sub_sel, Some(SubSelection::Vertex { .. }))
             }
             Armed::Shell => {
                 faces || (self.session.selection.len() == 1
@@ -608,13 +612,16 @@ impl App {
         }
         let targets = self.collect_solid_pick_targets();
         let edge = pick_edge(&self.camera, w, h, x, y, &targets, 7.5)
-            .map(|e| (e.solid_id, e.top_id, e.edge_index, [e.point.x as f64, e.point.y as f64, e.point.z as f64]));
+            .map(|e| (e.solid_id, e.top_id, e.edge_index, [e.point.x as f64, e.point.y as f64, e.point.z as f64], e.px_dist));
+        let vertex = pick_vertex(&self.camera, w, h, x, y, &targets, 7.0)
+            .map(|v| (v.solid_id, v.top_id, v.point, v.px_dist));
+        let edge_px = edge.as_ref().map(|e| e.4);
         let face = pick_scene_solid(orig, dir, &targets);
         drop(targets);
         let Some(fs) = &mut self.feature_session else { return };
         match &mut fs.kind {
             FeatureKind::Fillet { solid_id, edges, .. } | FeatureKind::Chamfer { solid_id, edges, .. } => {
-                let Some((sid, top_id, edge, point)) = edge.filter(|e| e.0 == *solid_id) else { return };
+                let Some((sid, top_id, edge, point, _)) = edge.filter(|e| e.0 == *solid_id) else { return };
                 match edges.iter().position(|e| *e == edge) {
                     Some(i) if edges.len() > 1 => {
                         edges.remove(i);
@@ -625,22 +632,35 @@ impl App {
                 *edges = sorted_unique_u32(std::mem::take(edges));
                 self.sub_sel = Some(SubSelection::Edges { solid_id: sid, top_id, edges: edges.clone(), points: vec![point] });
             }
-            FeatureKind::EdgeTweak { solid_id, edges, points, .. } => {
-                let Some((sid, top_id, edge, point)) = edge.filter(|e| e.0 == *solid_id) else { return };
-                match edges.iter().position(|e| *e == edge) {
-                    Some(i) if edges.len() > 1 => {
-                        edges.remove(i);
-                        if i < points.len() {
+            FeatureKind::EdgeTweak { solid_id, edges, points, world, .. } => {
+                // 點端點：加選／取消該頂點（points 存實體局部座標）；
+                // 點邊：加選／取消整條邊（點擊點只作浮動列錨點，不進 points）。
+                // 點擊位置明顯靠近端點才算選端點，否則走選邊
+                let vertex = vertex.filter(|v| v.0 == *solid_id && edge_px.is_none_or(|ep| v.3 <= ep + 1.0));
+                if let Some((sid, top_id, vp, _)) = vertex {
+                    let local = world
+                        .inverse()
+                        .transform_point3(DVec3::new(vp.x as f64, vp.y as f64, vp.z as f64))
+                        .to_array();
+                    match points.iter().position(|p| (0..3).all(|i| (p[i] - local[i]).abs() < 1e-6)) {
+                        Some(i) if !(edges.is_empty() && points.len() == 1) => {
                             points.remove(i);
                         }
+                        Some(_) => return,
+                        None => points.push(local),
+                    }
+                    self.sub_sel = Some(SubSelection::Vertex { solid_id: sid, top_id, point: vp });
+                    return;
+                }
+                let Some((sid, top_id, edge, point, _)) = edge.filter(|e| e.0 == *solid_id) else { return };
+                match edges.iter().position(|e| *e == edge) {
+                    Some(i) if !(points.is_empty() && edges.len() == 1) => {
+                        edges.remove(i);
                     }
                     Some(_) => return,
-                    None => {
-                        edges.push(edge);
-                        points.push(point);
-                    }
+                    None => edges.push(edge),
                 }
-                self.sub_sel = Some(SubSelection::Edges { solid_id: sid, top_id, edges: edges.clone(), points: points.clone() });
+                self.sub_sel = Some(SubSelection::Edges { solid_id: sid, top_id, edges: edges.clone(), points: vec![point] });
             }
             FeatureKind::Shell { solid_id, faces, .. } => {
                 let Some(hit) = face.filter(|f| f.solid_id == *solid_id) else { return };

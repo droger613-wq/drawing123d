@@ -294,6 +294,9 @@ pub enum Geom {
         edges: Vec<u32>,
         d: f64,
     },
+    /// 微調邊緣／端點。`points` 與 `delta` 都是 `base` 的局部座標：
+    /// points 須是 base 的頂點（核心以 0.01mm 容差比對），
+    /// 邊選取時 points 留空、由 edges 的端點決定移動集合。
     EdgeTweak {
         #[serde(default, rename = "nativeIds", skip_serializing_if = "is_false")]
         native_ids: bool,
