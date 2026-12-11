@@ -1,7 +1,9 @@
 //! 操作說明表：每個 `Op` 變體一筆，給代理與使用者查用法，不用看原始碼。
 //!
 //! 通用規則：長度單位 mm、角度單位度、Z 朝上；沒有特別說明時，旋轉中心是世界原點。
-//! 物件引用可以寫 id、`$別名`，或 `$last`（上一個新建的物件）。
+//! 物件引用可以寫 id、`$別名`，或 `$last`（上一個新建的物件）；
+//! `sketch_id`、`constraint_id` 等以 `_id` 結尾的欄位同樣可以用別名，
+//! 新建的約束／零件／孔規格／孔 id 也會出現在 created，可用 `as` 綁定。
 
 use crate::args::OpsArgs;
 use crate::{Api, ApiError, ApiResult, Code};
@@ -217,7 +219,7 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "import",
-        summary: "匯入 STL、STEP（.step／.stp）、123dx、SVG、DXF 檔案。路徑相對於工作資料夾。",
+        summary: "匯入 STL、STEP（.step／.stp）、123dx、SVG、DXF 檔案。路徑相對於工作資料夾。STEP 多實例走舊群組路徑；要保留組裝結構（實例共用原型、可納入零件庫、打孔、爆炸）請用 import_assembly。",
         params: &[p("path", "string", true, "檔案路徑，副檔名決定格式")],
         example: r#"{"op":"import","path":"零件.step","as":"零件"}"#,
     },
@@ -274,6 +276,216 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"face_extrude","id":"$底座","face":5,"dist":5}"#,
     },
     OpDoc {
+        name: "add_constraint",
+        summary: "在草圖加一條 2D 約束並求解（圖元可能被移動）。草圖必須是最上層物件；新約束 id 出現在 created，可用 as 綁定。跟現有約束打架或不收斂時整批失敗、不寫檔。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("constraint", "object", true, "type 決定欄位：coincident（a、b 為 {entity, point}，point 是 start／end／center）、horizontal／vertical（line）、parallel／perpendicular／tangent／equal（a、b 圖元 id）、point_on_line（point 為 {entity, point}、line）、distance（a、b 為 {entity, point}、value mm）、angle（a、b 圖元 id、value_deg 度 0..=180）、radius（circle、value mm）。圖元 id 用 info 查草圖的 entities；id 可省略（自動產生 c_1、c_2…），enabled 可省略（預設 true）"),
+        ],
+        example: r#"{"op":"add_constraint","sketch_id":"$草圖","constraint":{"type":"horizontal","line":"e_1"},"as":"約束"}"#,
+    },
+    OpDoc {
+        name: "remove_constraint",
+        summary: "刪除草圖的一條約束。不動圖元、不重解；草圖必須是最上層物件。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("constraint_id", "string", true, "約束 id，用 info 查草圖的 constraints，或 add_constraint 時用 as 綁定的別名"),
+        ],
+        example: r#"{"op":"remove_constraint","sketch_id":"$草圖","constraint_id":"$約束"}"#,
+    },
+    OpDoc {
+        name: "update_dimension",
+        summary: "改尺寸約束的值並求解（圖元跟著變）。距離／半徑用 value（mm），角度用 value_deg（度），兩個只能給一個。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("constraint_id", "string", true, "distance／angle／radius 約束的 id"),
+            p("value", "f64", false, "距離／半徑的新值（mm，須大於 0）；與 value_deg 只能給一個"),
+            p("value_deg", "f64", false, "角度的新值（度，0..=180）；與 value 只能給一個"),
+        ],
+        example: r#"{"op":"update_dimension","sketch_id":"$草圖","constraint_id":"$約束","value":6}"#,
+    },
+    OpDoc {
+        name: "set_constraint_enabled",
+        summary: "啟用或停用單一約束。停用保留定義但不參與求解；重新啟用會求解，圖元可能被拉回約束狀態。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("constraint_id", "string", true, "約束 id"),
+            p("enabled", "bool", true, "true 啟用、false 停用"),
+        ],
+        example: r#"{"op":"set_constraint_enabled","sketch_id":"$草圖","constraint_id":"$約束","enabled":false}"#,
+    },
+OpDoc {
+        name: "import_assembly",
+        summary: "匯入 STEP（.step／.stp）成組裝節點：STEP 資料只存一份，實例共用原型（單一零件也一樣）。新節點 id 出現在 created，可用 as 綁定；實例與原型清單用 info 查組裝節點的 instances／protos。其他副檔名回 E_USAGE。",
+        params: &[p("path", "string", true, "STEP 檔案路徑，相對於工作資料夾；節點名稱取檔名去副檔名")],
+        example: r#"{"op":"import_assembly","path":"組裝.step","as":"組裝"}"#,
+    },
+    OpDoc {
+        name: "reimport_assembly",
+        summary: "以新 STEP 內容重新匯入既有組裝節點。同 index＋proto_id 的實例保留 hidden／顏色／名稱／零件庫連結／孔／爆炸覆寫與實例 id。",
+        params: &[
+            p("id", "string", true, "組裝節點"),
+            p("path", "string", true, "新的 STEP 檔案路徑（.step／.stp）"),
+        ],
+        example: r#"{"op":"reimport_assembly","id":"$組裝","path":"組裝-v2.step"}"#,
+    },
+    OpDoc {
+        name: "set_instance_hidden",
+        summary: "隱藏或顯示組裝內的單一實例。實例 id 用 info 查組裝節點的 instances。",
+        params: &[
+            p("assembly_id", "string", true, "組裝節點"),
+            p("instance_id", "string", true, "組裝內的實例 id"),
+            p("hidden", "bool", true, "true 隱藏、false 顯示"),
+        ],
+        example: r#"{"op":"set_instance_hidden","assembly_id":"$組裝","instance_id":"i_1","hidden":true}"#,
+    },
+    OpDoc {
+        name: "add_part_to_library",
+        summary: "把組裝的一個原型納入零件庫；同來源同原型的實例全部連結，之後到零件庫編輯一次全部一起變。新 part_id 出現在 created，可用 as 綁定。已在零件庫中會失敗。",
+        params: &[
+            p("assembly_id", "string", true, "組裝節點"),
+            p("proto_id", "u32", true, "原型編號，用 info 查組裝節點的 protos"),
+            p("name", "string", true, "零件顯示名稱"),
+        ],
+        example: r#"{"op":"add_part_to_library","assembly_id":"$組裝","proto_id":0,"name":"螺絲","as":"零件"}"#,
+    },
+    OpDoc {
+        name: "rename_part",
+        summary: "改零件庫零件的顯示名稱。part_id 用 info 查 part_library，或 add_part_to_library 時用 as 綁定的別名。",
+        params: &[
+            p("part_id", "string", true, "零件庫零件"),
+            p("name", "string", true, "新名稱"),
+        ],
+        example: r#"{"op":"rename_part","part_id":"$零件","name":"螺絲 M6"}"#,
+    },
+    OpDoc {
+        name: "set_part_color",
+        summary: "設定零件預設顏色（未覆寫顏色的 Instance 跟著變）；省略 color 清除預設顏色、沿用原型色。",
+        params: &[
+            p("part_id", "string", true, "零件庫零件"),
+            p("color", "string", false, "#rrggbb，例如 #00ff00；省略表示清除"),
+        ],
+        example: r##"{"op":"set_part_color","part_id":"$零件","color":"#00ff00"}"##,
+    },
+    OpDoc {
+        name: "delete_part",
+        summary: "刪除零件庫零件。仍被 Instance 引用時失敗並回報引用數（info 的 part_library ref_count 可先查）。",
+        params: &[p("part_id", "string", true, "零件庫零件")],
+        example: r#"{"op":"delete_part","part_id":"$零件"}"#,
+    },
+    OpDoc {
+        name: "add_instance",
+        summary: "從零件庫加入一個 Instance 節點（共用零件幾何）。新節點 id 出現在 created，可用 as 綁定。",
+        params: &[
+            p("part_id", "string", true, "零件庫零件"),
+            p("pos", "[f64;3]", false, "位置（mm），預設原點 [0,0,0]"),
+            p("rot_deg", "[f64;3]", false, "繞 X、Y、Z 旋轉的角度（度），預設 [0,0,0]"),
+            p("scale", "[f64;3]", false, "各軸縮放（不可為 0），預設 [1,1,1]"),
+        ],
+        example: r#"{"op":"add_instance","part_id":"$零件","pos":[30,0,0],"as":"實例"}"#,
+    },
+    OpDoc {
+        name: "reimport_part",
+        summary: "以新 STEP 重新匯入零件庫零件的幾何，全部連結的 Instance 一起更新。proto_id 是新檔中要用的原型編號（從 0 起算）。",
+        params: &[
+            p("part_id", "string", true, "零件庫零件"),
+            p("path", "string", true, "新的 STEP 檔案路徑（.step／.stp）"),
+            p("proto_id", "u32", true, "新檔中的原型編號"),
+        ],
+        example: r#"{"op":"reimport_part","part_id":"$零件","path":"螺絲-v2.step","proto_id":0}"#,
+    },
+    OpDoc {
+        name: "set_explode",
+        summary: "設定爆炸圖百分比：0 歸位、100 最大位移，超出範圍會 clamp 到 0..=100；與目前值相同不記歷程。只影響 snapshot 顯示，不改模型座標（query／export 維持未爆炸）；目前值用 info 的 explode_percent 查。",
+        params: &[p("percent", "f64", true, "爆炸百分比（有限數值，超出 0..=100 自動 clamp）")],
+        example: r#"{"op":"set_explode","percent":50}"#,
+    },
+    OpDoc {
+        name: "set_explode_override",
+        summary: "設定單一實例的爆炸方向／距離覆寫；dir 與 dist 都省略＝恢復預設（組裝中心往外）。assembly_id 省略時 instance_id 指 Instance 節點，有值時指該組裝內的實例。",
+        params: &[
+            p("assembly_id", "string", false, "組裝節點；省略表示 instance_id 是 Instance 節點"),
+            p("instance_id", "string", true, "實例 id（組裝實例用 info 查 instances）"),
+            p("dir", "[f64;3]", false, "爆炸方向（世界座標，不必是單位向量，不可為零向量）"),
+            p("dist", "f64", false, "爆炸最大距離（mm，100% 時的位移量，須大於等於 0）"),
+        ],
+        example: r#"{"op":"set_explode_override","assembly_id":"$組裝","instance_id":"i_1","dir":[1,0,0],"dist":25}"#,
+    },
+    OpDoc {
+        name: "add_hole_spec",
+        summary: "新增共用孔規格（一份規格可被多顆孔引用，改規格全部一起變）。新 spec id 出現在 created，可用 as 綁定；規格清單用 info 查 hole_specs。",
+        params: &[
+            p("name", "string", true, "規格名稱"),
+            p("diameter", "f64", true, "孔徑（mm，須大於 0）；實際切削直徑以此為準"),
+            p("thread", "string", false, "螺紋標示，例如 M6 × 1.0；只是標示，不切螺旋牙型"),
+            p("depth", "f64", false, "盲孔深（mm，自打孔面起算）；省略表示貫穿"),
+            p("countersink", "object", false, "沉孔／埋頭：diameter（表面開口直徑，須大於孔徑）、depth（深度）、conical（省略／false 平底沉孔、true 錐形埋頭）"),
+        ],
+        example: r#"{"op":"add_hole_spec","name":"M6 沉孔","diameter":6,"thread":"M6 × 1.0","countersink":{"diameter":10,"depth":3,"conical":true},"as":"規格"}"#,
+    },
+    OpDoc {
+        name: "update_hole_spec",
+        summary: "編輯共用孔規格內容（整份取代：省略的 thread／depth／countersink 變成沒有）；全部引用它的孔一起變。",
+        params: &[
+            p("spec_id", "string", true, "孔規格（info 查 hole_specs，或 add_hole_spec 時 as 綁定的別名）"),
+            p("name", "string", true, "規格名稱"),
+            p("diameter", "f64", true, "孔徑（mm，須大於 0）"),
+            p("thread", "string", false, "螺紋標示；省略表示清除"),
+            p("depth", "f64", false, "盲孔深（mm）；省略表示貫穿"),
+            p("countersink", "object", false, "沉孔／埋頭：diameter、depth、conical；省略表示清除"),
+        ],
+        example: r#"{"op":"update_hole_spec","spec_id":"$規格","name":"M6","diameter":6}"#,
+    },
+    OpDoc {
+        name: "delete_hole_spec",
+        summary: "刪除共用孔規格。仍被孔引用時失敗並回報引用數（info 的 hole_specs ref_count 可先查）；請先用 replace_hole_spec 批次改指到其他規格。",
+        params: &[p("spec_id", "string", true, "孔規格")],
+        example: r#"{"op":"delete_hole_spec","spec_id":"$規格"}"#,
+    },
+    OpDoc {
+        name: "add_hole",
+        summary: "在單一 Instance 上打孔（instance-local，只影響這個 Instance）。position／direction 是原型局部座標，direction 是打孔面外法線；不驗證位置是否打在實體上。新 hole id 出現在 created，可用 as 綁定。assembly_id 省略時 instance_id 指 Instance 節點，有值時指該組裝內的實例。",
+        params: &[
+            p("assembly_id", "string", false, "組裝節點；省略表示 instance_id 是 Instance 節點"),
+            p("instance_id", "string", true, "要打孔的實例 id"),
+            p("position", "[f64;3]", true, "打孔面上的點（原型局部座標，mm）"),
+            p("direction", "[f64;3]", true, "打孔面外法線（原型局部座標，不可為零向量，會正規化）"),
+            p("spec_id", "string", true, "孔規格"),
+        ],
+        example: r#"{"op":"add_hole","instance_id":"$實例","position":[0,0,10],"direction":[0,0,1],"spec_id":"$規格","as":"孔"}"#,
+    },
+    OpDoc {
+        name: "delete_hole",
+        summary: "刪除單一 Instance 上的一顆孔。hole id 用 info 查該 Instance 的 holes，或 add_hole 時 as 綁定的別名。assembly_id 省略時 instance_id 指 Instance 節點。",
+        params: &[
+            p("assembly_id", "string", false, "組裝節點；省略表示 instance_id 是 Instance 節點"),
+            p("instance_id", "string", true, "實例 id"),
+            p("hole_id", "string", true, "孔 id"),
+        ],
+        example: r#"{"op":"delete_hole","instance_id":"$實例","hole_id":"$孔"}"#,
+    },
+    OpDoc {
+        name: "set_hole_spec",
+        summary: "只改一顆孔引用的規格，其他孔不受影響。assembly_id 省略時 instance_id 指 Instance 節點。",
+        params: &[
+            p("assembly_id", "string", false, "組裝節點；省略表示 instance_id 是 Instance 節點"),
+            p("instance_id", "string", true, "實例 id"),
+            p("hole_id", "string", true, "孔 id"),
+            p("spec_id", "string", true, "新的孔規格"),
+        ],
+        example: r#"{"op":"set_hole_spec","instance_id":"$實例","hole_id":"$孔","spec_id":"$新規格"}"#,
+    },
+    OpDoc {
+        name: "replace_hole_spec",
+        summary: "批次把引用 from_spec_id 的孔改指 to_spec_id。scope 省略＝全檔案；給 scope 物件＝只改該 Instance 內的孔（scope.assembly_id 省略時 scope.instance_id 指 Instance 節點，巢狀 id 一樣可用 $別名）。沒有可更換的孔會失敗。",
+        params: &[
+            p("from_spec_id", "string", true, "原孔規格"),
+            p("to_spec_id", "string", true, "新孔規格（不可與 from_spec_id 相同）"),
+            p("scope", "object", false, "省略＝全檔案；{assembly_id?, instance_id}＝只改單一 Instance 內的孔"),
+        ],
+        example: r#"{"op":"replace_hole_spec","from_spec_id":"$規格","to_spec_id":"$新規格","scope":{"instance_id":"$實例"}}"#,
+    },
+    OpDoc {
         name: "undo",
         summary: "復原上一步（一個操作一個步驟）。",
         params: &[],
@@ -327,7 +539,12 @@ mod tests {
     const VARIANTS: &[&str] = &[
         "add_prim", "translate", "rotate", "scale", "set_transform", "set_params", "set_color", "set_hidden", "rename", "delete",
         "group", "ungroup", "duplicate", "add_face", "add_sketch", "extrude", "revolve", "boolean", "pattern", "align", "import",
-        "convert_mesh", "fillet", "chamfer", "shell", "face_extrude", "undo", "redo",
+        "convert_mesh", "fillet", "chamfer", "shell", "face_extrude", "add_constraint", "remove_constraint",
+        "update_dimension", "set_constraint_enabled", "import_assembly", "reimport_assembly",
+        "set_instance_hidden", "add_part_to_library", "rename_part", "set_part_color", "delete_part",
+        "add_instance", "reimport_part", "set_explode", "set_explode_override", "add_hole_spec",
+        "update_hole_spec", "delete_hole_spec", "add_hole", "delete_hole", "set_hole_spec",
+        "replace_hole_spec", "undo", "redo",
     ];
 
     #[test]

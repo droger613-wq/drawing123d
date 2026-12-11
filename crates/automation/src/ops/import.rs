@@ -5,7 +5,7 @@
 
 use crate::{ApiError, Code, Kernel, Paths};
 use drawing123d_engine::mesh_convert::{convert_mesh as convert_one, NATIVE_MODE, SMART_MODE};
-use geom::{encode_mesh_b64, hash_bytes, hash_text, Geom};
+use geom::{encode_mesh_b64, hash_bytes, hash_text, Geom, StepAssembly};
 use kernel_api::GeometryKernel;
 use serde::Deserialize;
 use session::{Command, Session};
@@ -25,6 +25,24 @@ pub fn import(session: &mut Session, kernel: &mut Kernel, paths: &Paths, path: &
         "svg" | "dxf" => import_2d(session, &bytes, &file, name),
         _ => Err(ApiError::new(Code::Usage, "不支援的匯入格式")),
     }
+}
+
+/// 讀 STEP 檔並解析組裝結構，給 `import_assembly`／`reimport_assembly`／
+/// `reimport_part` 共用。只收 `.step`／`.stp`（其他副檔名回 `Usage`，同
+/// `import` 的副檔名檢查）；路徑經 `paths.input` 限制在工作資料夾內。
+/// 回傳（STEP 原文、雜湊、檔名去副檔名、組裝結構）。
+pub fn read_step_assembly(
+    paths: &Paths,
+    kernel: &mut Kernel,
+    path: &str,
+) -> Result<(String, String, String, StepAssembly), ApiError> {
+    let full = paths.input(path, &["step", "stp"])?;
+    let bytes = std::fs::read(&full).map_err(|e| ApiError::new(Code::Io, format!("讀取檔案失敗：{e}")))?;
+    let name = full.file_stem().and_then(|s| s.to_str()).unwrap_or("import").to_owned();
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let hash = hash_text(&text);
+    let asm = kernel.step_assembly(text.as_bytes(), &hash).map_err(|e| ApiError::new(Code::Kernel, e))?;
+    Ok((text, hash, name, asm))
 }
 
 fn import_stl(session: &mut Session, bytes: &[u8], name: String) -> Result<String, ApiError> {

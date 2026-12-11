@@ -3,8 +3,8 @@
 use crate::args::{InfoArgs, NewArgs};
 use crate::project::{self, PROJECT_EXTS};
 use crate::{Api, ApiResult};
-use doc::SceneNode;
-use geom::Geom;
+use doc::{Doc, HoleCountersink, HoleFeature, SceneNode};
+use geom::{EndPoint, Geom, PointRef, SketchConstraint, SketchEntity};
 use serde::Serialize;
 use serde_json::{json, Value};
 use session::Session;
@@ -29,6 +29,9 @@ impl Api {
             "units": "mm",
             "objects": doc.nodes.iter().map(node_json).collect::<Vec<Value>>(),
             "counts": counts,
+            "explode_percent": doc.explode_percent,
+            "part_library": part_library_json(doc),
+            "hole_specs": hole_specs_json(doc),
         }))
     }
 }
@@ -76,7 +79,7 @@ pub fn node_json(n: &SceneNode) -> Value {
         // kind 給 part_id（指向零件庫哪個零件），color 給顏色覆寫（沒有覆寫為 null）
         SceneNode::Instance(i) => ("instance", json!(i.part_id), json!(i.color), Vec::<Value>::new()),
     };
-    json!({
+    let mut v = json!({
         "id": n.id(),
         "name": n.name(),
         "type": ty,
@@ -87,7 +90,194 @@ pub fn node_json(n: &SceneNode) -> Value {
         "rot_deg": doc::quat_to_euler_deg(t.q),
         "scale": t.s,
         "children": children,
-    })
+    });
+    // 草圖另外揭露圖元與約束（既有欄位不變、只加欄位），欄位名與 add_sketch／
+    // add_constraint 的輸入一致，查到的 id 與值可直接拿去下操作。
+    if let SceneNode::Sketch(sk) = n {
+        v["entities"] = Value::Array(sk.entities.iter().map(entity_json).collect());
+        v["constraints"] = Value::Array(sk.constraints.iter().map(constraint_json).collect());
+    }
+    // 組裝揭露來源、原型與實例清單（不吐 STEP data blob）；實例 id 可直接
+    // 拿去下 set_instance_hidden／add_hole 等操作，children 維持空陣列。
+    if let SceneNode::Assembly(a) = n {
+        v["source_name"] = json!(a.source_name);
+        v["source_path"] = json!(a.source_path);
+        v["protos"] = Value::Array(
+            a.protos
+                .iter()
+                .map(|p| json!({"proto_id": p.proto_id, "name": p.name, "color": p.color}))
+                .collect(),
+        );
+        v["instances"] = Value::Array(
+            a.instances
+                .iter()
+                .map(|i| {
+                    json!({
+                        "id": i.id,
+                        "proto_id": i.proto_id,
+                        "name": i.name,
+                        "parent": i.parent,
+                        "color": i.color,
+                        "hidden": i.hidden,
+                        "part_id": i.part_id,
+                        "holes": holes_json(&i.holes),
+                        "explode_dir": i.explode_dir,
+                        "explode_dist": i.explode_dist,
+                    })
+                })
+                .collect(),
+        );
+    }
+    // Instance 揭露正式的 part_id 欄位（kind 借用保留相容）、孔與爆炸覆寫。
+    if let SceneNode::Instance(i) = n {
+        v["part_id"] = json!(i.part_id);
+        v["holes"] = holes_json(&i.holes);
+        v["explode_dir"] = json!(i.explode_dir);
+        v["explode_dist"] = json!(i.explode_dist);
+    }
+    v
+}
+
+/// 零件庫揭露（不吐 STEP data blob）：`ref_count` 是引用它的
+/// Instance 數（組裝實例＋Instance 節點），大於 0 時 delete_part 會被擋。
+fn part_library_json(doc: &Doc) -> Value {
+    Value::Array(
+        doc.part_library
+            .parts
+            .iter()
+            .map(|p| {
+                json!({
+                    "part_id": p.part_id,
+                    "name": p.name,
+                    "source_name": p.source_name,
+                    "proto_id": p.proto_id,
+                    "color": p.color,
+                    "ref_count": doc.part_ref_count(&p.part_id),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// 孔規格庫揭露：欄位與 add_hole_spec 輸入一致（`depth` 為 null＝貫穿），
+/// `ref_count` 是引用它的孔數，大於 0 時 delete_hole_spec 會被擋。
+fn hole_specs_json(doc: &Doc) -> Value {
+    Value::Array(
+        doc.hole_specs
+            .iter()
+            .map(|s| {
+                json!({
+                    "id": s.id,
+                    "name": s.name,
+                    "diameter": s.diameter,
+                    "thread": s.thread,
+                    "depth": s.depth,
+                    "countersink": countersink_json(s.countersink),
+                    "ref_count": doc.hole_spec_ref_count(&s.id),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn countersink_json(cs: Option<HoleCountersink>) -> Value {
+    match cs {
+        Some(cs) => json!({"diameter": cs.diameter, "depth": cs.depth, "conical": cs.conical}),
+        None => Value::Null,
+    }
+}
+
+/// 孔清單揭露：位置／方向是原型局部座標，與 add_hole 輸入一致。
+fn holes_json(holes: &[HoleFeature]) -> Value {
+    Value::Array(
+        holes
+            .iter()
+            .map(|h| {
+                json!({
+                    "id": h.id,
+                    "position": h.position,
+                    "direction": h.direction,
+                    "spec_id": h.spec_id,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// 圖元的揭露格式：`id`、`type` 加幾何參數；角度用度（`a0_deg`／`a1_deg`／
+/// `rot_deg`），與 `add_sketch` 的 entities 輸入同名同單位。
+fn entity_json(e: &SketchEntity) -> Value {
+    match e {
+        SketchEntity::Line { id, a, b } => json!({"id": id, "type": "line", "a": a, "b": b}),
+        SketchEntity::Circle { id, c, r } => json!({"id": id, "type": "circle", "c": c, "r": r}),
+        SketchEntity::Arc { id, c, r, a0, a1 } => {
+            json!({"id": id, "type": "arc", "c": c, "r": r,
+                   "a0_deg": a0.to_degrees(), "a1_deg": a1.to_degrees()})
+        }
+        SketchEntity::Ellipse { id, c, rx, ry, rot } => {
+            json!({"id": id, "type": "ellipse", "c": c, "rx": rx, "ry": ry,
+                   "rot_deg": rot.to_degrees()})
+        }
+        SketchEntity::Spline { id, pts, closed } => {
+            json!({"id": id, "type": "spline", "pts": pts, "closed": closed})
+        }
+    }
+}
+
+fn point_ref_json(p: &PointRef) -> Value {
+    let point = match p.point {
+        EndPoint::Start => "start",
+        EndPoint::End => "end",
+        EndPoint::Center => "center",
+    };
+    json!({"entity": p.entity, "point": point})
+}
+
+/// 約束的揭露格式：`id`、`type`（snake_case，同 add_constraint 輸入）、參數、
+/// `enabled`。距離／半徑給 `value`（mm），角度只給 `value_deg`（度），
+/// 與 update_dimension 的欄位對應，不揭露內部弧度。
+fn constraint_json(c: &SketchConstraint) -> Value {
+    match c {
+        SketchConstraint::Coincident { id, a, b, enabled } => json!({
+            "id": id, "type": "coincident",
+            "a": point_ref_json(a), "b": point_ref_json(b), "enabled": enabled,
+        }),
+        SketchConstraint::Horizontal { id, line, enabled } => {
+            json!({"id": id, "type": "horizontal", "line": line, "enabled": enabled})
+        }
+        SketchConstraint::Vertical { id, line, enabled } => {
+            json!({"id": id, "type": "vertical", "line": line, "enabled": enabled})
+        }
+        SketchConstraint::Parallel { id, a, b, enabled } => {
+            json!({"id": id, "type": "parallel", "a": a, "b": b, "enabled": enabled})
+        }
+        SketchConstraint::Perpendicular { id, a, b, enabled } => {
+            json!({"id": id, "type": "perpendicular", "a": a, "b": b, "enabled": enabled})
+        }
+        SketchConstraint::Tangent { id, a, b, enabled } => {
+            json!({"id": id, "type": "tangent", "a": a, "b": b, "enabled": enabled})
+        }
+        SketchConstraint::Equal { id, a, b, enabled } => {
+            json!({"id": id, "type": "equal", "a": a, "b": b, "enabled": enabled})
+        }
+        SketchConstraint::PointOnLine { id, point, line, enabled } => json!({
+            "id": id, "type": "point_on_line",
+            "point": point_ref_json(point), "line": line, "enabled": enabled,
+        }),
+        SketchConstraint::Distance { id, a, b, value, enabled } => json!({
+            "id": id, "type": "distance",
+            "a": point_ref_json(a), "b": point_ref_json(b),
+            "value": value, "enabled": enabled,
+        }),
+        SketchConstraint::Angle { id, a, b, value, enabled } => json!({
+            "id": id, "type": "angle", "a": a, "b": b,
+            "value_deg": value.to_degrees(), "enabled": enabled,
+        }),
+        SketchConstraint::Radius { id, circle, value, enabled } => json!({
+            "id": id, "type": "radius", "circle": circle,
+            "value": value, "enabled": enabled,
+        }),
+    }
 }
 
 /// 幾何的種類名稱。不把整個 `Geom` 序列化，因為裡面可能有很大的網格或曲面資料。
@@ -191,5 +381,197 @@ mod tests {
         let mut api = Api::new(Paths::rooted(&dir).unwrap());
         let err: ApiError = api.info(&InfoArgs { file: "none.d123".into() }).unwrap_err();
         assert_eq!(err.code, Code::Io);
+    }
+    #[test]
+    fn 草圖揭露_entities_與_constraints() {
+        use doc::SketchNode;
+        use geom::{EndPoint, PointRef, SketchConstraint, SketchEntity, Transform};
+
+        let dir = test_dir("info-sketch");
+        let mut session = Session::default();
+        session.doc.nodes = vec![SceneNode::Sketch(SketchNode {
+            id: "sketch_1".into(),
+            name: "草圖 1".into(),
+            auto: None,
+            t: Transform::default(),
+            entities: vec![
+                SketchEntity::Line { id: "e_1".into(), a: [0.0, 0.0], b: [10.0, 0.0] },
+                SketchEntity::Circle { id: "e_2".into(), c: [20.0, 0.0], r: 3.0 },
+                SketchEntity::Arc { id: "e_3".into(), c: [0.0, 10.0], r: 5.0, a0: 0.0, a1: std::f64::consts::FRAC_PI_2 },
+                SketchEntity::Ellipse { id: "e_4".into(), c: [30.0, 0.0], rx: 4.0, ry: 2.0, rot: 0.0 },
+                SketchEntity::Spline { id: "e_5".into(), pts: vec![[0.0, 0.0], [1.0, 1.0]], closed: false },
+            ],
+            constraints: vec![
+                SketchConstraint::Horizontal { id: "c_1".into(), line: "e_1".into(), enabled: false },
+                SketchConstraint::Angle {
+                    id: "c_2".into(),
+                    a: "e_1".into(),
+                    b: "e_1".into(),
+                    value: std::f64::consts::FRAC_PI_2,
+                    enabled: true,
+                },
+                SketchConstraint::Distance {
+                    id: "c_3".into(),
+                    a: PointRef { entity: "e_1".into(), point: EndPoint::Start },
+                    b: PointRef { entity: "e_2".into(), point: EndPoint::Center },
+                    value: 20.0,
+                    enabled: true,
+                },
+            ],
+            face_contours: None,
+            host_id: None,
+            hidden: false,
+        })];
+        project::save(&session, &dir.join("sketch.d123")).unwrap();
+
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let info = api.info(&InfoArgs { file: "sketch.d123".into() }).unwrap();
+        assert_eq!(info["counts"]["sketch"], 1);
+        let sketch = &info["objects"][0];
+        // 既有欄位不變
+        assert_eq!(sketch["type"], "sketch");
+        assert_eq!(sketch["children"], json!([]));
+
+        let entities = sketch["entities"].as_array().unwrap();
+        assert_eq!(entities.len(), 5);
+        assert_eq!(entities[0], json!({"id": "e_1", "type": "line", "a": [0.0, 0.0], "b": [10.0, 0.0]}));
+        assert_eq!(entities[1]["type"], "circle");
+        assert_eq!(entities[1]["r"], 3.0);
+        assert_eq!(entities[2]["type"], "arc");
+        assert!((entities[2]["a1_deg"].as_f64().unwrap() - 90.0).abs() < 1e-9);
+        assert_eq!(entities[3]["type"], "ellipse");
+        assert_eq!(entities[3]["rx"], 4.0);
+        assert_eq!(entities[4]["type"], "spline");
+        assert_eq!(entities[4]["closed"], false);
+
+        let constraints = sketch["constraints"].as_array().unwrap();
+        assert_eq!(constraints.len(), 3);
+        assert_eq!(
+            constraints[0],
+            json!({"id": "c_1", "type": "horizontal", "line": "e_1", "enabled": false})
+        );
+        assert_eq!(constraints[1]["type"], "angle");
+        assert!((constraints[1]["value_deg"].as_f64().unwrap() - 90.0).abs() < 1e-9);
+        assert!(constraints[1].get("value").is_none(), "角度只給 value_deg");
+        assert_eq!(constraints[2]["type"], "distance");
+        assert_eq!(constraints[2]["a"], json!({"entity": "e_1", "point": "start"}));
+        assert_eq!(constraints[2]["b"], json!({"entity": "e_2", "point": "center"}));
+        assert_eq!(constraints[2]["value"], 20.0);
+    }
+
+    #[test]
+    fn 組裝_零件庫_孔規格揭露與_ref_count() {
+        use doc::{
+            AssemblyInstance, AssemblyNode, AssemblyProto, HoleCountersink, HoleFeature, HoleSpec,
+            InstanceNode, PartLibraryEntry,
+        };
+        use geom::Transform;
+
+        let dir = test_dir("info-assembly");
+        let hole = |id: &str| HoleFeature {
+            id: id.into(),
+            position: [0.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: "spec_1".into(),
+        };
+        let mut session = Session::default();
+        session.doc.explode_percent = 25.0;
+        session.doc.part_library.parts.push(PartLibraryEntry {
+            part_id: "part_1".into(),
+            name: "螺絲".into(),
+            source_name: "asm.step".into(),
+            source_step_hash: "h".into(),
+            source_step_path: Some("asm.step".into()),
+            proto_id: 0,
+            data: "STEP-BLOB".into(),
+            color: Some("#00ff00".into()),
+        });
+        session.doc.hole_specs.push(HoleSpec {
+            id: "spec_1".into(),
+            name: "M6".into(),
+            diameter: 6.0,
+            thread: Some("M6".into()),
+            depth: None,
+            countersink: Some(HoleCountersink { diameter: 10.0, depth: 3.0, conical: true }),
+        });
+        session.doc.nodes = vec![
+            SceneNode::Assembly(AssemblyNode {
+                id: "asm_1".into(),
+                name: "組裝".into(),
+                auto: None,
+                t: Transform::default(),
+                source_name: "asm".into(),
+                source_hash: "h".into(),
+                source_path: Some("asm.step".into()),
+                data: "STEP-BLOB".into(),
+                protos: vec![AssemblyProto { proto_id: 0, name: None, color: None }],
+                instances: vec![AssemblyInstance {
+                    id: "ai_1".into(),
+                    proto_id: 0,
+                    matrix: [0.0; 16],
+                    name: None,
+                    parent: None,
+                    color: None,
+                    hidden: true,
+                    part_id: Some("part_1".into()),
+                    holes: vec![hole("hole_1")],
+                    explode_dir: Some([1.0, 0.0, 0.0]),
+                    explode_dist: Some(20.0),
+                }],
+                hidden: false,
+            }),
+            SceneNode::Instance(InstanceNode {
+                id: "inst_1".into(),
+                name: "實例".into(),
+                auto: None,
+                t: Transform::default(),
+                part_id: "part_1".into(),
+                color: None,
+                hidden: false,
+                holes: vec![hole("hole_2")],
+                explode_dir: None,
+                explode_dist: None,
+            }),
+        ];
+        project::save(&session, &dir.join("a.d123")).unwrap();
+
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let info = api.info(&InfoArgs { file: "a.d123".into() }).unwrap();
+        assert_eq!(info["explode_percent"], 25.0);
+        assert_eq!(info["counts"]["assembly"], 1);
+        assert_eq!(info["counts"]["instance"], 1);
+        // 不吐 data blob
+        assert!(!info.to_string().contains("STEP-BLOB"));
+
+        let part = &info["part_library"][0];
+        assert_eq!(part["part_id"], "part_1");
+        assert_eq!(part["source_name"], "asm.step");
+        assert_eq!(part["ref_count"], 2, "組裝實例＋Instance 節點");
+        let spec = &info["hole_specs"][0];
+        assert_eq!(spec["id"], "spec_1");
+        assert_eq!(spec["depth"], Value::Null);
+        assert_eq!(spec["countersink"], json!({"diameter": 10.0, "depth": 3.0, "conical": true}));
+        assert_eq!(spec["ref_count"], 2);
+
+        let asm = &info["objects"][0];
+        assert_eq!(asm["type"], "assembly");
+        assert_eq!(asm["children"], json!([]), "既有欄位不變");
+        assert_eq!(asm["source_name"], "asm");
+        assert_eq!(asm["source_path"], "asm.step");
+        assert_eq!(asm["protos"][0]["proto_id"], 0);
+        let inst = &asm["instances"][0];
+        assert_eq!(inst["id"], "ai_1");
+        assert_eq!(inst["hidden"], true);
+        assert_eq!(inst["part_id"], "part_1");
+        assert_eq!(inst["holes"][0]["id"], "hole_1");
+        assert_eq!(inst["explode_dir"], json!([1.0, 0.0, 0.0]));
+        assert_eq!(inst["explode_dist"], 20.0);
+
+        let node = &info["objects"][1];
+        assert_eq!(node["type"], "instance");
+        assert_eq!(node["part_id"], "part_1");
+        assert_eq!(node["kind"], "part_1", "kind 借用保留相容");
+        assert_eq!(node["holes"][0]["spec_id"], "spec_1");
+        assert_eq!(node["explode_dir"], Value::Null);
     }
 }

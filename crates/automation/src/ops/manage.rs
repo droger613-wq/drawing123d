@@ -1,6 +1,9 @@
 //! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
 
-use super::{combine, create, check_param_keys, feature, import, require_any, require_top, run_checked, Op};
+use super::{
+    assembly, combine, create, check_param_keys, feature, holes, import, is_hex_color, require_any,
+    require_top, run_checked, sketch, Op,
+};
 use crate::{ApiError, Code, Kernel, Paths};
 use doc::{euler_deg_to_quat, SceneNode};
 use geom::{Geom, Transform};
@@ -127,6 +130,82 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::FaceExtrude { id, face, dist, draft_deg, mode } => {
             feature::face_extrude(session, kernel, id, *face, *dist, *draft_deg, *mode)
         }
+        Op::AddConstraint { sketch_id, constraint } => {
+            sketch::add_constraint(session, kernel, sketch_id, constraint)
+        }
+        Op::RemoveConstraint { sketch_id, constraint_id } => {
+            sketch::remove_constraint(session, sketch_id, constraint_id)
+        }
+        Op::UpdateDimension { sketch_id, constraint_id, value, value_deg } => {
+            sketch::update_dimension(session, kernel, sketch_id, constraint_id, *value, *value_deg)
+        }
+        Op::SetConstraintEnabled { sketch_id, constraint_id, enabled } => {
+            sketch::set_constraint_enabled(session, kernel, sketch_id, constraint_id, *enabled)
+        }
+        Op::ImportAssembly { path } => assembly::import_assembly(session, kernel, paths, path),
+        Op::ReimportAssembly { id, path } => {
+            assembly::reimport_assembly(session, kernel, paths, id, path)
+        }
+        Op::SetInstanceHidden { assembly_id, instance_id, hidden } => {
+            assembly::set_instance_hidden(session, assembly_id, instance_id, *hidden)
+        }
+        Op::AddPartToLibrary { assembly_id, proto_id, name } => {
+            assembly::add_part_to_library(session, assembly_id, *proto_id, name)
+        }
+        Op::RenamePart { part_id, name } => assembly::rename_part(session, part_id, name),
+        Op::SetPartColor { part_id, color } => {
+            assembly::set_part_color(session, part_id, color.as_deref())
+        }
+        Op::DeletePart { part_id } => assembly::delete_part(session, part_id),
+        Op::AddInstance { part_id, pos, rot_deg, scale } => {
+            assembly::add_instance(session, kernel, part_id, *pos, *rot_deg, *scale)
+        }
+        Op::ReimportPart { part_id, path, proto_id } => {
+            assembly::reimport_part(session, kernel, paths, part_id, path, *proto_id)
+        }
+        Op::SetExplode { percent } => assembly::set_explode(session, *percent),
+        Op::SetExplodeOverride { assembly_id, instance_id, dir, dist } => {
+            assembly::set_explode_override(session, assembly_id.as_deref(), instance_id, *dir, *dist)
+        }
+        Op::AddHoleSpec { name, diameter, thread, depth, countersink } => {
+            holes::add_hole_spec(session, name, *diameter, thread.as_deref(), *depth, *countersink)
+        }
+        Op::UpdateHoleSpec { spec_id, name, diameter, thread, depth, countersink } => {
+            holes::update_hole_spec(
+                session,
+                kernel,
+                spec_id,
+                name,
+                *diameter,
+                thread.as_deref(),
+                *depth,
+                *countersink,
+            )
+        }
+        Op::DeleteHoleSpec { spec_id } => holes::delete_hole_spec(session, spec_id),
+        Op::AddHole { assembly_id, instance_id, position, direction, spec_id } => holes::add_hole(
+            session,
+            kernel,
+            assembly_id.as_deref(),
+            instance_id,
+            *position,
+            *direction,
+            spec_id,
+        ),
+        Op::DeleteHole { assembly_id, instance_id, hole_id } => {
+            holes::delete_hole(session, kernel, assembly_id.as_deref(), instance_id, hole_id)
+        }
+        Op::SetHoleSpec { assembly_id, instance_id, hole_id, spec_id } => holes::set_hole_spec(
+            session,
+            kernel,
+            assembly_id.as_deref(),
+            instance_id,
+            hole_id,
+            spec_id,
+        ),
+        Op::ReplaceHoleSpec { from_spec_id, to_spec_id, scope } => {
+            holes::replace_hole_spec(session, kernel, from_spec_id, to_spec_id, scope.as_ref())
+        }
         // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
         Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),
         Op::Redo {} => session.execute(Command::Redo).map_err(|e| ApiError::new(Code::Op, e)),
@@ -137,6 +216,3 @@ fn not_primitive(id: &str) -> ApiError {
     ApiError::new(Code::Op, format!("物件 {id} 不是基本形體，不能設定參數"))
 }
 
-fn is_hex_color(s: &str) -> bool {
-    s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
-}
