@@ -410,6 +410,35 @@ impl App {
                 self.exec(Command::SetSketchEntities { id: sketch_id, entities });
                 self.set_ok(msg);
             }
+            SketchClickAction::UpdateEntitiesWithConstraints(entities, constraints, msg) => {
+                // 先寫圖元，再逐條發 AddConstraint（走 session.execute 才能逐條收錯誤，
+                // 其餘記帳比照 exec：成功加 doc_rev、失敗 force_resync）。
+                match self.session.execute(Command::SetSketchEntities { id: sketch_id.clone(), entities }) {
+                    Ok(_) => {
+                        self.doc_rev = self.doc_rev.wrapping_add(1);
+                        self.gizmo.prompt = None;
+                        let mut failed: Option<String> = None;
+                        for c in constraints {
+                            match self.session.execute(Command::AddConstraint { sketch_id: sketch_id.clone(), constraint: c }) {
+                                Ok(_) => self.doc_rev = self.doc_rev.wrapping_add(1),
+                                Err(e) => {
+                                    if failed.is_none() {
+                                        failed = Some(e);
+                                    }
+                                }
+                            }
+                        }
+                        match failed {
+                            None => self.set_ok(msg),
+                            Some(e) => self.set_err(e),
+                        }
+                    }
+                    Err(e) => {
+                        self.inspector.force_resync();
+                        self.set_err(e);
+                    }
+                }
+            }
             SketchClickAction::Msg(m) => self.set_ok(m),
             SketchClickAction::Err(e) => self.set_err(e),
             SketchClickAction::None | SketchClickAction::RequestProjectFace => {}
@@ -962,7 +991,7 @@ impl App {
                 ss.hover_snap = Some(SketchSnapHit { local: point, world: at, kind: SketchSnapKind::Free });
                 let sid = ss.sketch_id.clone();
                 // 輸入值是精確座標：容差給 0，避免被吸到起點
-                let action = ss.on_click(&sk, 0.0, &self.i18n);
+                let action = ss.on_click(&sk, 0.0, &self.i18n, false);
                 self.apply_sketch_action(sid, action);
             }
         } else {

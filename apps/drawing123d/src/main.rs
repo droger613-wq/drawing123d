@@ -1383,7 +1383,7 @@ impl App {
             };
             for ent in &sk.node.entities {
                 let eid = geom::sketch::entity_id(ent);
-                let ent_sel = self.sketch_session.as_ref().is_some_and(|s| s.selected_entity_id.as_deref() == Some(eid));
+                let ent_sel = self.sketch_session.as_ref().is_some_and(|s| s.selected_entity_ids.iter().any(|id| id == eid));
                 let ent_hov = self.sketch_session.as_ref().is_some_and(|s| s.hovered_entity_id.as_deref() == Some(eid));
                 let sk_hov = matches!(&self.hover_sub, Some(HoverSub::Sketch { sketch_id }) if sketch_id == &sk.node.id);
                 let (col, wpx) = if ent_sel {
@@ -2177,10 +2177,39 @@ impl eframe::App for App {
                                     self.set_err(self.tr("err.project.need_face").to_owned());
                                 }
                             } else if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&sid).cloned() {
-                                match ss.on_click(&sk, wpp, &self.i18n) {
+                                match ss.on_click(&sk, wpp, &self.i18n, shift || ctrl) {
                                     SketchClickAction::UpdateEntities(entities, msg) => {
                                         self.exec(Command::SetSketchEntities { id: sid, entities });
                                         self.set_ok(msg);
+                                    }
+                                    SketchClickAction::UpdateEntitiesWithConstraints(entities, constraints, msg) => {
+                                        // 先寫圖元，再逐條發 AddConstraint（走 session.execute 才能逐條收錯誤，
+                                        // 其餘記帳比照 exec：成功加 doc_rev、失敗 force_resync）。
+                                        match self.session.execute(Command::SetSketchEntities { id: sid.clone(), entities }) {
+                                            Ok(_) => {
+                                                self.doc_rev = self.doc_rev.wrapping_add(1);
+                                                self.gizmo.prompt = None;
+                                                let mut failed: Option<String> = None;
+                                                for c in constraints {
+                                                    match self.session.execute(Command::AddConstraint { sketch_id: sid.clone(), constraint: c }) {
+                                                        Ok(_) => self.doc_rev = self.doc_rev.wrapping_add(1),
+                                                        Err(e) => {
+                                                            if failed.is_none() {
+                                                                failed = Some(e);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                match failed {
+                                                    None => self.set_ok(msg),
+                                                    Some(e) => self.set_err(e),
+                                                }
+                                            }
+                                            Err(e) => {
+                                                self.inspector.force_resync();
+                                                self.set_err(e);
+                                            }
+                                        }
                                     }
                                     SketchClickAction::Msg(m) => self.set_ok(m),
                                     SketchClickAction::Err(e) => self.set_err(e),
@@ -2294,19 +2323,30 @@ impl eframe::App for App {
         if let Some(vp_rect) = vp_rect_for_prompt
             && let Some(ss) = &mut self.sketch_session
         {
-            let (ent_cnt, reg_cnt) = match self.session.doc.find(&ss.sketch_id) {
+            let (ent_cnt, reg_cnt, sel_ents, cons) = match self.session.doc.find(&ss.sketch_id) {
                 Some(SceneNode::Sketch(sk)) => {
                     let sig = sketch_entities_sig(&sk.entities);
-                    (sk.entities.len(), self.sketch_regions.get(&sig).map(Vec::len).unwrap_or(0))
+                    let sel: Vec<geom::SketchEntity> = ss
+                        .selected_entity_ids
+                        .iter()
+                        .filter_map(|id| sk.entities.iter().find(|e| geom::sketch::entity_id(e) == id))
+                        .cloned()
+                        .collect();
+                    (
+                        sk.entities.len(),
+                        self.sketch_regions.get(&sig).map(Vec::len).unwrap_or(0),
+                        sel,
+                        sk.constraints.clone(),
+                    )
                 }
-                _ => (0, 0),
+                _ => (0, 0, Vec::new(), Vec::new()),
             };
             let mut ui_act = SketchUiAction::None;
             egui::Area::new(egui::Id::unique("sketch_floating_toolbar"))
                 .fixed_pos(egui::pos2(vp_rect.left() + 12.0, vp_rect.top() + 10.0))
                 .show(&ctx, |ui| {
                     ui.set_max_width((vp_rect.width() - 160.0).max(260.0));
-                    ui_act = ss.toolbar_ui(ui, ent_cnt, reg_cnt, &self.i18n);
+                    ui_act = ss.toolbar_ui(ui, ent_cnt, reg_cnt, &sel_ents, &cons, &self.i18n);
                 });
             match ui_act {
                 SketchUiAction::AlignView => {
@@ -2330,6 +2370,18 @@ impl eframe::App for App {
                     let sid = ss.sketch_id.clone();
                     self.session.selection = vec![sid];
                     self.start_revolve_action();
+                }
+                SketchUiAction::AddConstraint(c) => {
+                    let sid = ss.sketch_id.clone();
+                    self.exec(Command::AddConstraint { sketch_id: sid, constraint: c });
+                }
+                SketchUiAction::RemoveConstraint(id) => {
+                    let sid = ss.sketch_id.clone();
+                    self.exec(Command::RemoveConstraint { sketch_id: sid, constraint_id: id });
+                }
+                SketchUiAction::UpdateDimension { constraint_id, value } => {
+                    let sid = ss.sketch_id.clone();
+                    self.exec(Command::UpdateDimension { sketch_id: sid, constraint_id, value });
                 }
                 SketchUiAction::None => {}
             }

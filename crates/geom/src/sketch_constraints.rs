@@ -729,6 +729,41 @@ pub fn auto_orientation(line: &str, a: Vec2, b: Vec2, tol_rad: f64) -> Option<Sk
     }
 }
 
+/// 狀態列用（簡化判斷，不是自由度計算）：每個 Line／Circle／Arc 至少被一條約束
+/// 參照到、且約束不為空、求解收斂，才算「已約束」；否則「未完全約束」。
+/// Ellipse／Spline 不參與求解，不計入。
+pub fn is_fully_constrained(entities: &[SketchEntity], constraints: &[SketchConstraint]) -> bool {
+    if constraints.is_empty() {
+        return false;
+    }
+    for e in entities.iter().filter(|e| {
+        matches!(e, SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. })
+    }) {
+        let id = entity_id(e);
+        if !constraints.iter().any(|c| constraint_refers_to(c, id)) {
+            return false;
+        }
+    }
+    let mut ents = entities.to_vec();
+    solve(&mut ents, constraints).converged
+}
+
+/// 某條約束是否參照到 `entity`（直接 id 或經 PointRef）。
+fn constraint_refers_to(c: &SketchConstraint, entity: &str) -> bool {
+    match c {
+        SketchConstraint::Coincident { a, b, .. } => a.entity == entity || b.entity == entity,
+        SketchConstraint::Horizontal { line, .. } | SketchConstraint::Vertical { line, .. } => line == entity,
+        SketchConstraint::Parallel { a, b, .. }
+        | SketchConstraint::Perpendicular { a, b, .. }
+        | SketchConstraint::Tangent { a, b, .. }
+        | SketchConstraint::Equal { a, b, .. } => a == entity || b == entity,
+        SketchConstraint::PointOnLine { point, line, .. } => point.entity == entity || line == entity,
+        SketchConstraint::Distance { a, b, .. } => a.entity == entity || b.entity == entity,
+        SketchConstraint::Angle { a, b, .. } => a == entity || b == entity,
+        SketchConstraint::Radius { circle, .. } => circle == entity,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 檔案格式：.d123 加一個欄位，舊檔自動相容
 // ---------------------------------------------------------------------------
@@ -884,6 +919,15 @@ mod tests {
                 assert!((*r - 4.0).abs() < 1e-6);
             }
         }
+    }
+
+    #[test]
+    fn fully_constrained_needs_every_entity_referenced() {
+        // 矩形 4 條線全被約束參照到 → 已約束；沒約束、或只有一條 → 未完全約束。
+        let (ents, cons) = rect_with_coincidents();
+        assert!(is_fully_constrained(&ents, &cons));
+        assert!(!is_fully_constrained(&ents, &[]));
+        assert!(!is_fully_constrained(&ents, &cons[..1]));
     }
 
     #[test]
