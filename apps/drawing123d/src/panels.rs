@@ -980,12 +980,23 @@ impl App {
                     "panel.parts.open_button",
                     &[("count", &self.session.doc.part_library.parts.len().to_string())],
                 );
-                if ui.button(parts_label.as_str()).clicked() {
-                    self.parts.open = !self.parts.open;
-                }
+                let holes_label = self.tr_args(
+                    "panel.holes.open_button",
+                    &[("count", &self.session.doc.hole_specs.len().to_string())],
+                );
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(parts_label.as_str()).clicked() {
+                        self.parts.open = !self.parts.open;
+                    }
+                    if ui.button(holes_label.as_str()).clicked() {
+                        self.holes.open = !self.holes.open;
+                    }
+                });
                 // 爆炸圖滑桿（階段 3）：組裝樹就在這個視窗，滑桿放頂部；
                 // 沒有組裝／Instance 時不顯示（explode_controls_ui 內判斷）
                 self.explode_controls_ui(ui);
+                // 挖孔控制區（階段 4）：選規格、打孔、孔清單；與爆炸滑桿同區
+                self.hole_controls_ui(ui);
                 ui.separator();
                 egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 90.0).max(160.0)).show(ui, |ui| {
                     let nodes = self.session.doc.nodes.clone();

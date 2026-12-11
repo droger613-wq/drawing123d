@@ -680,6 +680,39 @@ add_to_library_hover = "將此零件納入零件庫，之後可重複加入 Inst
 in_library = "零件庫：{name}"
 no_color = "未設定預設顏色"
 
+[panel.holes]
+title = "孔規格"
+open_button = "孔規格（{count}）"
+empty = "尚未建立孔規格"
+empty_hint = "先新增一條孔規格（例如孔 A：配 M6 螺絲），選取 Instance 後即可打孔。"
+add_spec = "新增規格"
+manage = "管理"
+select_spec = "規格"
+need_target = "先選取組裝實例或零件庫 Instance，才能打孔與管理它的孔。"
+drill = "打孔"
+stop_drill = "停止打孔"
+drill_hint = "按打孔後點 Instance 的面"
+drilling_hint = "點 Instance 的面打孔，可連打多顆"
+hole_list = "這個 Instance 的孔（{count}）"
+hole_empty = "尚無孔"
+hole_row = "孔 {n}"
+delete_hole = "刪除"
+batch_instance = "此 Instance 內批次換規格"
+batch_from = "把"
+batch_to = "改為"
+batch_apply = "批次更換"
+replace_to = "全部改為"
+use_spec = "使用"
+detail_through = "Ø{diameter} 貫穿"
+detail_blind = "Ø{diameter} 深 {depth} mm"
+detail_thread = "螺紋 {thread}"
+detail_counterbore = "沉孔 Ø{diameter} 深 {depth} mm"
+detail_countersink = "埋頭 Ø{diameter} 深 {depth} mm"
+refs = "{count} 顆孔使用中"
+missing_spec = "規格不存在"
+default_name = "孔 {n}"
+count = " · 孔 {count}"
+
 [panel.thread]
 custom = "自訂"
 trapezoid = "梯形牙"
@@ -1033,6 +1066,20 @@ reimport_hover = "選新的 STEP 檔取代此零件幾何，全部連結的 Inst
 reimport_title = "重新匯入零件「{name}」"
 reimport_body = "從「{file}」重新匯入，選擇要用的零件原型；確認後全部連結的 Instance 一起更新。"
 
+[dialog.holes]
+add_title = "新增孔規格"
+edit_title = "編輯孔規格"
+name = "名稱"
+diameter = "孔徑"
+thread_enabled = "螺紋"
+through = "貫穿"
+depth = "孔深"
+countersink_enabled = "沉孔／埋頭"
+countersink_diameter = "沉孔徑"
+countersink_depth = "沉孔深"
+countersink_conical = "錐形埋頭（不勾選為平底沉孔）"
+save = "儲存規格"
+
 [err.import2d]
 failed = "匯入 2D 失敗：{error}"
 
@@ -1285,6 +1332,15 @@ reimport_cancelled = "已取消重新匯入零件，保留原零件"
 [err.parts]
 bad_ext = "「{file}」不是 STEP 檔，重新匯入零件只接受 .step 或 .stp 檔案"
 no_instances = "這個 STEP 檔裡沒有可用的零件實例，請確認檔案內容或重新選擇檔案"
+
+[msg.holes]
+armed = "打孔工具已啟用：點 Instance 的面打孔"
+cancelled = "已停止打孔"
+
+[err.holes]
+need_face = "請點在 Instance 的面上打孔"
+need_instance = "只能在組裝實例或零件庫 Instance 上打孔"
+need_spec = "請先新增並選定孔規格"
 
 [msg.file]
 opened = "已開啟專案：{path}{note}"
@@ -1670,6 +1726,15 @@ imported_name = "已匯入「{a}」"
 created = "已建立{a}"
 op_done = "{a}完成"
 
+hole_spec_added = "已新增孔規格「{a}」"
+hole_spec_updated = "已更新孔規格「{a}」（{b} 顆孔一起更新）"
+hole_spec_deleted = "已刪除孔規格「{a}」"
+hole_drilled = "已打孔（{a}）"
+hole_already_spec = "這顆孔已是「{a}」"
+hole_spec_changed = "已將這顆孔改為「{a}」"
+hole_spec_replaced = "已將 {a} 顆孔由「{b}」改為「{c}」"
+hole_deleted = "已刪除孔"
+
 [err.core_session]
 no_solid_in_file = "檔案中沒有可匯入的實體"
 sketch_missing = "找不到要更新的草圖"
@@ -1717,6 +1782,22 @@ explode_bad_percent = "爆炸百分比必須為有限數值"
 explode_bad_override = "爆炸方向或距離不正確"
 explode_missing = "找不到要設定爆炸方向的實例"
 explode_blocked = "爆炸狀態下不能對齊或面貼附，請先歸位（爆炸 0%）再擺放"
+
+hole_spec_name_blank = "孔規格名稱不可空白"
+hole_diameter_positive = "孔徑必須大於 0"
+hole_thread_blank = "螺紋規格不可空白"
+hole_thread_too_long = "螺紋規格太長"
+hole_depth_positive = "孔深必須大於 0"
+hole_countersink_diameter = "沉孔直徑必須大於孔徑"
+hole_countersink_depth_positive = "沉孔深度必須大於 0"
+hole_countersink_depth_lt = "沉孔深度必須小於孔深"
+hole_spec_missing = "找不到孔規格"
+hole_instance_missing = "找不到要打孔的 Instance"
+hole_bad_position = "孔的位置或方向不正確"
+hole_missing = "找不到這顆孔"
+hole_replace_same = "批次更換前後規格相同"
+hole_replace_none = "沒有可批次更換的孔"
+hole_spec_in_use = "仍有 {a} 顆孔使用這個規格，無法刪除；請先批次改指到其他規格"
 
 [msg.core_feature]
 label_diameter = "直徑標註"

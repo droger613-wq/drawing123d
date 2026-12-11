@@ -680,6 +680,39 @@ add_to_library_hover = "Add this part to the part library so instances can be ad
 in_library = "Library: {name}"
 no_color = "No default color set"
 
+[panel.holes]
+title = "Hole Specs"
+open_button = "Hole Specs ({count})"
+empty = "No hole specs yet"
+empty_hint = "Add a hole spec first (for example Hole A for an M6 screw), then select an instance to drill."
+add_spec = "Add Spec"
+manage = "Manage"
+select_spec = "Spec"
+need_target = "Select an assembly instance or a part-library instance to drill and manage its holes."
+drill = "Drill"
+stop_drill = "Stop Drilling"
+drill_hint = "Press Drill, then click a face of the instance"
+drilling_hint = "Click faces to drill; multiple holes allowed"
+hole_list = "Holes on this instance ({count})"
+hole_empty = "No holes yet"
+hole_row = "Hole {n}"
+delete_hole = "Delete"
+batch_instance = "Batch replace on this instance"
+batch_from = "Replace"
+batch_to = "with"
+batch_apply = "Replace All"
+replace_to = "Replace all with"
+use_spec = "Use"
+detail_through = "Ø{diameter} through"
+detail_blind = "Ø{diameter} depth {depth} mm"
+detail_thread = "thread {thread}"
+detail_counterbore = "counterbore Ø{diameter} depth {depth} mm"
+detail_countersink = "countersink Ø{diameter} depth {depth} mm"
+refs = "used by {count} holes"
+missing_spec = "Missing spec"
+default_name = "Hole {n}"
+count = " · {count} holes"
+
 [panel.thread]
 custom = "Custom"
 trapezoid = "Trapezoid"
@@ -1033,6 +1066,20 @@ reimport_hover = "Replace this part's geometry from a new STEP file; every linke
 reimport_title = "Reimport Part \"{name}\""
 reimport_body = "Reimport from \"{file}\" and choose the part prototype to use; confirming updates every linked instance."
 
+[dialog.holes]
+add_title = "Add Hole Spec"
+edit_title = "Edit Hole Spec"
+name = "Name"
+diameter = "Diameter"
+thread_enabled = "Thread"
+through = "Through"
+depth = "Depth"
+countersink_enabled = "Counterbore / countersink"
+countersink_diameter = "CBore dia."
+countersink_depth = "CBore depth"
+countersink_conical = "Conical countersink (unchecked = flat counterbore)"
+save = "Save Spec"
+
 [err.import2d]
 failed = "Import 2D failed: {error}"
 
@@ -1285,6 +1332,15 @@ reimport_cancelled = "Part reimport cancelled; the original part was kept"
 [err.parts]
 bad_ext = "\"{file}\" is not a STEP file; part reimport only accepts .step or .stp files"
 no_instances = "This STEP file contains no usable part instances; please check the file or choose another one"
+
+[msg.holes]
+armed = "Drill tool on: click a face of the instance"
+cancelled = "Drilling stopped"
+
+[err.holes]
+need_face = "Click on a face of the instance to drill"
+need_instance = "Holes can only be drilled on assembly instances or part-library instances"
+need_spec = "Add and select a hole spec first"
 
 [msg.file]
 opened = "Opened project: {path}{note}"
@@ -1670,6 +1726,15 @@ imported_name = "Imported \"{a}\""
 created = "{a} created"
 op_done = "{a} done"
 
+hole_spec_added = "Hole spec \"{a}\" added"
+hole_spec_updated = "Hole spec \"{a}\" updated ({b} holes updated together)"
+hole_spec_deleted = "Hole spec \"{a}\" deleted"
+hole_drilled = "Hole drilled ({a})"
+hole_already_spec = "This hole already uses \"{a}\""
+hole_spec_changed = "This hole now uses \"{a}\""
+hole_spec_replaced = "Changed {a} holes from \"{b}\" to \"{c}\""
+hole_deleted = "Hole deleted"
+
 [err.core_session]
 no_solid_in_file = "The file has no solid to import"
 sketch_missing = "The sketch to update was not found"
@@ -1717,6 +1782,22 @@ explode_bad_percent = "Explode percent must be a finite number"
 explode_bad_override = "Explode direction or distance is not valid"
 explode_missing = "The instance to set explode direction for was not found"
 explode_blocked = "Align and face snap are unavailable while exploded; reset to 0% first"
+
+hole_spec_name_blank = "Hole spec name must not be blank"
+hole_diameter_positive = "Hole diameter must be greater than 0"
+hole_thread_blank = "Thread spec must not be blank"
+hole_thread_too_long = "Thread spec is too long"
+hole_depth_positive = "Hole depth must be greater than 0"
+hole_countersink_diameter = "Counterbore diameter must be greater than the hole diameter"
+hole_countersink_depth_positive = "Counterbore depth must be greater than 0"
+hole_countersink_depth_lt = "Counterbore depth must be less than the hole depth"
+hole_spec_missing = "Hole spec not found"
+hole_instance_missing = "The instance to drill was not found"
+hole_bad_position = "Hole position or direction is not valid"
+hole_missing = "This hole was not found"
+hole_replace_same = "Batch replacement source and target specs are the same"
+hole_replace_none = "No holes to batch replace"
+hole_spec_in_use = "{a} holes still use this spec, so it cannot be deleted; batch reassign them first"
 
 [msg.core_feature]
 label_diameter = "Diameter dimension"

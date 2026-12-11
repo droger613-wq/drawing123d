@@ -3,7 +3,10 @@ pub mod annot;
 pub mod pattern;
 
 use annot::{Annotation, AnnotationKind};
-use geom::{sketch_constraints::SketchConstraint, BoolOp, Geom, MaterialSpec, Operand, Quat, SketchEntity, Transform, Vec2, Vec3};
+use geom::{
+    sketch_constraints::SketchConstraint, BoolOp, Geom, MaterialSpec, Operand, PrimKind, Quat,
+    SketchEntity, Transform, Vec2, Vec3,
+};
 use glam::{DMat4, DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -301,14 +304,87 @@ pub struct AssemblyNode {
     pub hidden: bool,
 }
 
-/// 孔特徵（階段 4 預留，本階段只定義型別、不做 UI／布林）：
-/// 位置／方向是 instance-local，規格引用共用 HoleSpec（階段 4）。
+/// 孔特徵（V0.20 階段 4）：位置／方向是 instance-local（零件原型座標），
+/// `direction` 是打孔面的外法線；規格只引用共用 HoleSpec，不存孔徑等參數。
+/// 因此孔只影響這一個 Instance，改規格或批次換規格才會一次影響多顆孔。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HoleFeature {
     pub id: String,
     pub position: Vec3,
     pub direction: Vec3,
     pub spec_id: String,
+}
+
+/// 沉孔／埋頭：`conical=false` 是平底沉孔（counterbore），
+/// `true` 是錐形埋頭（countersink）；直徑是表面開口直徑。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoleCountersink {
+    pub diameter: f64,
+    pub depth: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub conical: bool,
+}
+
+/// 共用孔規格（規劃 4.5）：一份規格可被全檔案多顆孔引用。
+/// `depth=None` 是貫穿孔，`Some(mm)` 是盲孔深（自打孔面起算）。
+/// `thread` 是螺紋標示（例如 `M6 × 1.0`）；實際切削直徑以 `diameter`
+/// 為準（攻牙前鑽孔徑），不產生螺旋牙型，避免通孔螺紋刀具的長度與
+/// 布林穩定性問題。改這裡的內容，全部引用它的孔一起變。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoleSpec {
+    pub id: String,
+    pub name: String,
+    pub diameter: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub countersink: Option<HoleCountersink>,
+}
+
+impl HoleSpec {
+    /// 檢查規格內容；錯誤訊息是中文，session 直接回傳給使用者。
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("孔規格名稱不可空白".into());
+        }
+        if !self.diameter.is_finite() || self.diameter <= 0.0 {
+            return Err("孔徑必須大於 0".into());
+        }
+        if let Some(thread) = &self.thread {
+            if thread.trim().is_empty() {
+                return Err("螺紋規格不可空白".into());
+            }
+            if thread.chars().count() > 80 {
+                return Err("螺紋規格太長".into());
+            }
+        }
+        if self.depth.is_some_and(|d| !d.is_finite() || d <= 0.0) {
+            return Err("孔深必須大於 0".into());
+        }
+        if let Some(cs) = self.countersink {
+            if !cs.diameter.is_finite() || cs.diameter <= self.diameter {
+                return Err("沉孔直徑必須大於孔徑".into());
+            }
+            if !cs.depth.is_finite() || cs.depth <= 0.0 {
+                return Err("沉孔深度必須大於 0".into());
+            }
+            if self.depth.is_some_and(|d| cs.depth >= d) {
+                return Err("沉孔深度必須小於孔深".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn normalized(mut self) -> Self {
+        self.name = self.name.trim().to_owned();
+        self.thread = self
+            .thread
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty());
+        self
+    }
 }
 
 /// 零件庫的一個零件：單一實體定義，所有引用它的 Instance 共用這一份幾何。
@@ -486,6 +562,9 @@ pub struct DocData {
     /// 零件庫（V0.19 階段 2）。舊檔沒有此欄位時為空；空零件庫不寫入檔案。
     #[serde(default, skip_serializing_if = "PartLibrary::is_empty")]
     pub part_library: PartLibrary,
+    /// 共用孔規格庫（V0.20 階段 4）。舊檔沒有此欄位時為空；空庫不寫入檔案。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hole_specs: Vec<HoleSpec>,
     /// 爆炸百分比（V0.19 階段 3）：0 = 組裝位置，100 = 最大爆炸距離。
     /// 全文件共用一條滑桿，組裝實例與零件庫 Instance 一起爆炸；
     /// 舊檔沒有此欄位時為 0（不突然炸開），0 時不寫入檔案。
@@ -534,6 +613,8 @@ pub struct Doc {
     pub nodes: Vec<SceneNode>,
     pub annotations: Vec<Annotation>,
     pub part_library: PartLibrary,
+    /// 共用孔規格庫（V0.20 階段 4），存 `.d123`，見 `DocData::hole_specs`。
+    pub hole_specs: Vec<HoleSpec>,
     /// 爆炸百分比 0..=100（V0.19 階段 3），存 `.d123`，見 `DocData::explode_percent`。
     pub explode_percent: f64,
     counters: HashMap<String, u32>,
@@ -977,6 +1058,300 @@ impl Doc {
         Some(id)
     }
 
+    // ---------- 挖孔與共用孔規格（V0.20 階段 4） ----------
+
+    /// 查詢共用孔規格；不存在回 `None`。
+    pub fn hole_spec(&self, spec_id: &str) -> Option<&HoleSpec> {
+        self.hole_specs.iter().find(|s| s.id == spec_id)
+    }
+
+    /// 引用這個規格的孔數（組裝實例＋Instance 節點，遞迴群組）。
+    pub fn hole_spec_ref_count(&self, spec_id: &str) -> usize {
+        fn walk(nodes: &[SceneNode], spec_id: &str) -> usize {
+            nodes
+                .iter()
+                .map(|n| match n {
+                    SceneNode::Assembly(a) => a
+                        .instances
+                        .iter()
+                        .flat_map(|i| &i.holes)
+                        .filter(|h| h.spec_id == spec_id)
+                        .count(),
+                    SceneNode::Instance(i) => {
+                        i.holes.iter().filter(|h| h.spec_id == spec_id).count()
+                    }
+                    SceneNode::Group(g) => walk(&g.children, spec_id),
+                    _ => 0,
+                })
+                .sum()
+        }
+        walk(&self.nodes, spec_id)
+    }
+
+    /// 新增共用孔規格；內容不正確時回 `Err` 且不改文件。回傳新 `spec_id`。
+    pub fn add_hole_spec(
+        &mut self,
+        name: String,
+        diameter: f64,
+        thread: Option<String>,
+        depth: Option<f64>,
+        countersink: Option<HoleCountersink>,
+    ) -> Result<String, String> {
+        let spec = HoleSpec {
+            id: new_id("spec"),
+            name,
+            diameter,
+            thread,
+            depth,
+            countersink,
+        }
+        .normalized();
+        spec.validate()?;
+        let id = spec.id.clone();
+        self.hole_specs.push(spec);
+        Ok(id)
+    }
+
+    /// 編輯共用孔規格內容；全部引用它的孔在下一次 flatten 一起變。
+    /// 規格不存在或內容不正確時回 `Err` 且不改文件。
+    pub fn update_hole_spec(
+        &mut self,
+        spec_id: &str,
+        name: String,
+        diameter: f64,
+        thread: Option<String>,
+        depth: Option<f64>,
+        countersink: Option<HoleCountersink>,
+    ) -> Result<(), String> {
+        if self.hole_spec(spec_id).is_none() {
+            return Err("找不到孔規格".into());
+        }
+        let next = HoleSpec {
+            id: spec_id.to_owned(),
+            name,
+            diameter,
+            thread,
+            depth,
+            countersink,
+        }
+        .normalized();
+        next.validate()?;
+        let Some(spec) = self.hole_specs.iter_mut().find(|s| s.id == spec_id) else {
+            return Err("找不到孔規格".into());
+        };
+        *spec = next;
+        Ok(())
+    }
+
+    /// 刪除共用孔規格。仍被引用時回 `Err(引用數)`，不無聲刪掉使用中的規格；
+    /// 規格不存在回 `Err(0)`，呼叫端先查存在性以給不同訊息。
+    pub fn delete_hole_spec(&mut self, spec_id: &str) -> Result<(), usize> {
+        if self.hole_spec(spec_id).is_none() {
+            return Err(0);
+        }
+        let count = self.hole_spec_ref_count(spec_id);
+        if count > 0 {
+            return Err(count);
+        }
+        self.hole_specs.retain(|s| s.id != spec_id);
+        Ok(())
+    }
+
+    fn hole_list(
+        &self,
+        assembly_id: Option<&str>,
+        instance_id: &str,
+    ) -> Option<&[HoleFeature]> {
+        match assembly_id {
+            Some(aid) => self
+                .assembly(aid)?
+                .instances
+                .iter()
+                .find(|i| i.id == instance_id)
+                .map(|i| i.holes.as_slice()),
+            None => match self.find(instance_id) {
+                Some(SceneNode::Instance(i)) => Some(i.holes.as_slice()),
+                _ => None,
+            },
+        }
+    }
+
+    fn hole_list_mut(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: &str,
+    ) -> Option<&mut Vec<HoleFeature>> {
+        match assembly_id {
+            Some(aid) => match self.find_mut(aid) {
+                Some(SceneNode::Assembly(a)) => a
+                    .instances
+                    .iter_mut()
+                    .find(|i| i.id == instance_id)
+                    .map(|i| &mut i.holes),
+                _ => None,
+            },
+            None => match self.find_mut(instance_id) {
+                Some(SceneNode::Instance(i)) => Some(&mut i.holes),
+                _ => None,
+            },
+        }
+    }
+
+    /// 某個 Instance 的孔清單（複本，UI 顯示用）；目標不存在回 `None`。
+    /// `assembly_id` 有值時指組裝內實例，`None` 時 `instance_id` 是 Instance 節點。
+    pub fn holes_for(
+        &self,
+        assembly_id: Option<&str>,
+        instance_id: &str,
+    ) -> Option<Vec<HoleFeature>> {
+        self.hole_list(assembly_id, instance_id).map(<[HoleFeature]>::to_vec)
+    }
+
+    /// 在單一 Instance 上打一顆孔（instance-local，不改零件庫定義，
+    /// 其他共用零件的 Instance 不受影響）。位置／方向是原型局部座標，
+    /// 方向是打孔面外法線，會正規化後存入。回傳新孔 id。
+    pub fn add_hole(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: &str,
+        position: Vec3,
+        direction: Vec3,
+        spec_id: &str,
+    ) -> Result<String, String> {
+        if self.hole_spec(spec_id).is_none() {
+            return Err("找不到孔規格".into());
+        }
+        let dir = DVec3::from_array(direction);
+        if position.iter().any(|v| !v.is_finite())
+            || dir.to_array().iter().any(|v| !v.is_finite())
+            || dir.length_squared() <= 1e-18
+        {
+            return Err("孔的位置或方向不正確".into());
+        }
+        let Some(holes) = self.hole_list_mut(assembly_id, instance_id) else {
+            return Err("找不到要打孔的 Instance".into());
+        };
+        let id = new_id("hole");
+        holes.push(HoleFeature {
+            id: id.clone(),
+            position,
+            direction: dir.normalize().to_array(),
+            spec_id: spec_id.to_owned(),
+        });
+        Ok(id)
+    }
+
+    /// 刪除單一 Instance 上的一顆孔；目標或孔不存在回 `false`。
+    pub fn delete_hole(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: &str,
+        hole_id: &str,
+    ) -> bool {
+        let Some(holes) = self.hole_list_mut(assembly_id, instance_id) else {
+            return false;
+        };
+        let before = holes.len();
+        holes.retain(|h| h.id != hole_id);
+        holes.len() != before
+    }
+
+    /// 只改一顆孔引用的規格；其他孔與其他 Instance 不受影響。
+    pub fn set_hole_spec(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: &str,
+        hole_id: &str,
+        spec_id: &str,
+    ) -> Result<(), String> {
+        if self.hole_spec(spec_id).is_none() {
+            return Err("找不到孔規格".into());
+        }
+        let Some(holes) = self.hole_list_mut(assembly_id, instance_id) else {
+            return Err("找不到要打孔的 Instance".into());
+        };
+        let Some(hole) = holes.iter_mut().find(|h| h.id == hole_id) else {
+            return Err("找不到這顆孔".into());
+        };
+        hole.spec_id = spec_id.to_owned();
+        Ok(())
+    }
+
+    /// 批次把引用 `from_spec_id` 的孔改指 `to_spec_id`。
+    /// `scope=None` 是全檔案；`Some((assembly_id, instance_id))` 只改
+    /// 單一 Instance 內的孔。回傳實際改指的孔數；驗證失敗不改文件。
+    pub fn replace_hole_spec(
+        &mut self,
+        from_spec_id: &str,
+        to_spec_id: &str,
+        scope: Option<(Option<&str>, &str)>,
+    ) -> Result<usize, String> {
+        if self.hole_spec(from_spec_id).is_none() || self.hole_spec(to_spec_id).is_none() {
+            return Err("找不到孔規格".into());
+        }
+        if from_spec_id == to_spec_id {
+            return Err("批次更換前後規格相同".into());
+        }
+        if let Some((assembly_id, instance_id)) = scope {
+            let Some(holes) = self.hole_list_mut(assembly_id, instance_id) else {
+                return Err("找不到要打孔的 Instance".into());
+            };
+            let mut count = 0;
+            for hole in holes {
+                if hole.spec_id == from_spec_id {
+                    hole.spec_id = to_spec_id.to_owned();
+                    count += 1;
+                }
+            }
+            return Ok(count);
+        }
+        fn walk(nodes: &mut [SceneNode], from: &str, to: &str) -> usize {
+            let mut count = 0;
+            for n in nodes {
+                match n {
+                    SceneNode::Assembly(a) => {
+                        for inst in &mut a.instances {
+                            for hole in &mut inst.holes {
+                                if hole.spec_id == from {
+                                    hole.spec_id = to.to_owned();
+                                    count += 1;
+                                }
+                            }
+                        }
+                    }
+                    SceneNode::Instance(i) => {
+                        for hole in &mut i.holes {
+                            if hole.spec_id == from {
+                                hole.spec_id = to.to_owned();
+                                count += 1;
+                            }
+                        }
+                    }
+                    SceneNode::Group(g) => count += walk(&mut g.children, from, to),
+                    _ => {}
+                }
+            }
+            count
+        }
+        Ok(walk(&mut self.nodes, from_spec_id, to_spec_id))
+    }
+
+    /// 是否有孔規格或任何孔（決定 `.d123` 是否需要寫版本 6）。
+    pub fn has_hole_data(&self) -> bool {
+        if !self.hole_specs.is_empty() {
+            return true;
+        }
+        fn walk(nodes: &[SceneNode]) -> bool {
+            nodes.iter().any(|n| match n {
+                SceneNode::Assembly(a) => a.instances.iter().any(|i| !i.holes.is_empty()),
+                SceneNode::Instance(i) => !i.holes.is_empty(),
+                SceneNode::Group(g) => walk(&g.children),
+                _ => false,
+            })
+        }
+        walk(&self.nodes)
+    }
+
     pub fn set_sketch_entities(&mut self, id: &str, entities: Vec<SketchEntity>) -> bool {
         if let Some(SceneNode::Sketch(sk)) = self.find_mut(id) {
             sk.entities = entities;
@@ -1380,6 +1755,7 @@ impl Doc {
         fn walk<'a>(
             n: &'a SceneNode,
             lib: &'a PartLibrary,
+            specs: &'a [HoleSpec],
             parent: DMat4,
             top_id: &'a str,
             hidden: bool,
@@ -1404,7 +1780,7 @@ impl Doc {
                 SceneNode::Group(g) => {
                     let w = parent * t_to_mat(&g.t);
                     for c in &g.children {
-                        walk(c, lib, w, top_id, h, include_hidden, out);
+                        walk(c, lib, specs, w, top_id, h, include_hidden, out);
                     }
                 }
                 SceneNode::Assembly(a) => {
@@ -1435,6 +1811,7 @@ impl Doc {
                                 part: Some(inst.proto_id),
                             },
                         };
+                        let geom = apply_holes(geom, &inst.holes, specs);
                         let proto_color = a
                             .protos
                             .iter()
@@ -1471,6 +1848,7 @@ impl Doc {
                             part: Some(e.proto_id),
                         };
                         // 顏色優先序：Instance 覆寫 → 零件預設色 → 預設色
+                        let geom = apply_holes(geom, &i.holes, specs);
                         let color: &str = i.color.as_deref().or(e.color.as_deref()).unwrap_or(DEFAULT_COLOR);
                         out.push(FlatSolid {
                             id: &i.id,
@@ -1490,7 +1868,7 @@ impl Doc {
         }
         let mut out = Vec::new();
         for n in &self.nodes {
-            walk(n, &self.part_library, DMat4::IDENTITY, n.id(), false, include_hidden, &mut out);
+            walk(n, &self.part_library, &self.hole_specs, DMat4::IDENTITY, n.id(), false, include_hidden, &mut out);
         }
         out
     }
@@ -1787,6 +2165,7 @@ impl Doc {
             nodes: self.nodes.clone(),
             annotations: self.annotations.clone(),
             part_library: self.part_library.clone(),
+            hole_specs: self.hole_specs.clone(),
             explode_percent: self.explode_percent,
         }
     }
@@ -1797,6 +2176,7 @@ impl Doc {
         // 先換成新的標註清單再整理編號；原本整理的是載入前的舊清單，重複的編號沒被修掉
         self.annotations = data.annotations;
         self.part_library = data.part_library;
+        self.hole_specs = data.hole_specs;
         // 爆炸百分比夾在 0..=100；非有限值（壞檔）視為未爆炸
         self.explode_percent = if data.explode_percent.is_finite() {
             data.explode_percent.clamp(0.0, 100.0)
@@ -1807,10 +2187,22 @@ impl Doc {
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
         }
+        for spec in &self.hole_specs {
+            reserve_id(&spec.id);
+        }
         for x in &self.annotations {
             reserve_id(&x.id);
         }
         let mut fixed = dedupe_ids(&mut self.nodes, &mut HashSet::new());
+        // 孔規格 id 重複或空白時換新號（孔引用仍指向第一個保留原 id 的規格）
+        let mut seen_specs = HashSet::new();
+        for spec in &mut self.hole_specs {
+            if spec.id.is_empty() || !seen_specs.insert(spec.id.clone()) {
+                spec.id = new_id("spec");
+                seen_specs.insert(spec.id.clone());
+                fixed += 1;
+            }
+        }
         let mut seen = HashSet::new();
         for x in &mut self.annotations {
             if x.id.is_empty() || !seen.insert(x.id.clone()) {
@@ -1854,9 +2246,13 @@ impl Doc {
                 _ => false,
             })
         }
-        // 版本 5 才認得組裝／Instance 節點與零件庫、4 才認得自由曲面；
-        // 都沒有時仍寫 2 或 3，舊版程式照樣能開
-        let version = if needs_v5(&self.nodes) || !self.part_library.is_empty() {
+        // 版本 6 才認得孔與共用孔規格：0.19.1 讀到會忽略 hole_specs、
+        // flatten 也不切孔，存回就遺失，所以含孔資料必須升 6 讓舊版明確拒絕。
+        // 版本 5 認得組裝／Instance 節點與零件庫、4 認得自由曲面；
+        // 都沒有時仍寫 2 或 3，舊版程式照樣能開。
+        let version = if self.has_hole_data() {
+            6
+        } else if needs_v5(&self.nodes) || !self.part_library.is_empty() {
             5
         } else if nurbs {
             4
@@ -1880,10 +2276,114 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 5 {
+        if p.version > 6 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         Ok(p.doc)
+    }
+}
+
+/// 孔刀具的擺放矩陣：圓柱／圓錐的局部 +Z 沿打孔方向（外法線的反向），
+/// 原點在表面外側 `margin` 處，避免刀具端面與零件表面共面造成布林不穩。
+fn hole_cutter_matrix(position: Vec3, outward: DVec3, margin: f64) -> [f64; 16] {
+    let z = -outward;
+    let helper = if z.x.abs() <= z.y.abs() && z.x.abs() <= z.z.abs() {
+        DVec3::X
+    } else if z.y.abs() <= z.z.abs() {
+        DVec3::Y
+    } else {
+        DVec3::Z
+    };
+    let x = helper.cross(z).normalize();
+    let y = z.cross(x);
+    let origin = DVec3::from_array(position) + outward * margin;
+    DMat4::from_cols(
+        x.extend(0.0),
+        y.extend(0.0),
+        z.extend(0.0),
+        origin.extend(1.0),
+    )
+    .to_cols_array()
+}
+
+/// 把一個 Instance 的孔套到基礎幾何上：`Geom::Bool(Cut, [[base], [刀具…]])`。
+/// 刀具參數與矩陣都進 `geom_key`，所以改規格、換規格、移動孔都會讓
+/// 網格快取正確失效；沒有孔的 Instance 維持原本共用 proto 的 Imported 幾何。
+/// 引用不存在或內容不正確的規格（壞檔）略過該孔，不讓實例消失。
+fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
+    if holes.is_empty() {
+        return base;
+    }
+    let mut cutters = Vec::new();
+    for hole in holes {
+        let Some(spec) = specs.iter().find(|s| s.id == hole.spec_id) else {
+            continue;
+        };
+        if spec.validate().is_err() || hole.position.iter().any(|v| !v.is_finite()) {
+            continue;
+        }
+        let outward = DVec3::from_array(hole.direction);
+        if outward.to_array().iter().any(|v| !v.is_finite())
+            || outward.length_squared() <= 1e-18
+        {
+            continue;
+        }
+        let outward = outward.normalize();
+        let margin = (spec.diameter * 0.1).clamp(0.1, 2.0);
+        let m = hole_cutter_matrix(hole.position, outward, margin);
+        // 貫穿孔用足夠長的刀具；盲孔深自打孔面起算（再加表面外 margin）
+        let length = margin + spec.depth.unwrap_or(10_000.0);
+        cutters.push(Operand {
+            geom: Geom::Prim {
+                kind: PrimKind::Cylinder,
+                params: [
+                    ("r".into(), spec.diameter / 2.0),
+                    ("h".into(), length),
+                ]
+                .into(),
+            },
+            m,
+        });
+        if let Some(cs) = spec.countersink {
+            let cs_length = margin + cs.depth;
+            let geom = if cs.conical {
+                // 錐形埋頭：表面處半徑 = cs.diameter/2、深處收斂到孔半徑；
+                // 刀具起點在表面外 margin，底半徑依斜率外推。
+                let slope = (cs.diameter - spec.diameter) / (2.0 * cs.depth);
+                Geom::Prim {
+                    kind: PrimKind::Cone,
+                    params: [
+                        ("r1".into(), cs.diameter / 2.0 + slope * margin),
+                        ("r2".into(), spec.diameter / 2.0),
+                        ("h".into(), cs_length),
+                    ]
+                    .into(),
+                }
+            } else {
+                Geom::Prim {
+                    kind: PrimKind::Cylinder,
+                    params: [
+                        ("r".into(), cs.diameter / 2.0),
+                        ("h".into(), cs_length),
+                    ]
+                    .into(),
+                }
+            };
+            cutters.push(Operand { geom, m });
+        }
+    }
+    if cutters.is_empty() {
+        return base;
+    }
+    Geom::Bool {
+        op: BoolOp::Cut,
+        groups: vec![
+            vec![Operand {
+                geom: base,
+                m: DMat4::IDENTITY.to_cols_array(),
+            }],
+            cutters,
+        ],
     }
 }
 
@@ -2086,7 +2586,7 @@ mod tests {
     fn old_file_names_keep_numbering_after_auto_names() {
         // 舊版存的檔沒有 auto 欄位，只有中文名稱「方塊 1」
         let mut doc = Doc::default();
-        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), explode_percent: 0.0 });
+        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
     }
@@ -2154,7 +2654,7 @@ mod tests {
             Annotation { id: "a_900".into(), kind: dim.clone() },
         ];
         // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
-        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), explode_percent: 0.0 }), 1);
+        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 }), 1);
         let ids: Vec<String> = doc.annotations.iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids.len(), 2);
         assert_ne!(ids[0], ids[1]);
@@ -2179,7 +2679,7 @@ mod tests {
         // V16 格式與異常大的號碼都不可讓流水號出錯
         nodes.push(solid("slx2k9a1b7q"));
         nodes.push(solid(&format!("s_{}", u64::MAX)));
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), explode_percent: 0.0 }), 0);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 }), 0);
         let added = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
         let n: u64 = added.rsplit_once('_').unwrap().1.parse().unwrap();
         assert!(n > base + 500 && n < u64::MAX / 2, "{added}");
@@ -2208,7 +2708,7 @@ mod tests {
             hidden: false,
         });
         let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), explode_percent: 0.0 }), 3);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 }), 3);
         let mut ids = Vec::new();
         all_ids(&doc.nodes, &mut ids);
         // 第一個出現者保留原 id（草圖宿主仍指向它）
@@ -2365,8 +2865,8 @@ mod tests {
         let json = plain.to_project_json().unwrap();
         assert!(json.contains("\"version\":2"), "{json}");
         assert_eq!(Doc::parse_project_json(&json).unwrap().nodes.len(), 1);
-        // 比 5 更新的版本拒絕開啟
-        let newer = json.replace("\"version\":2", "\"version\":6");
+        // 比 6 更新的版本拒絕開啟
+        let newer = json.replace("\"version\":2", "\"version\":7");
         assert!(Doc::parse_project_json(&newer).is_err());
     }
 
@@ -2702,6 +3202,213 @@ mod tests {
         assert_eq!(asm.instances[0].holes[0].id, "hole_1");
         assert_eq!(asm.instances[2].part_id.as_deref(), Some(part_id.as_str()));
         assert_eq!(doc.part_ref_count(&part_id), 2);
+    }
+
+    fn hole_cutter_radius(f: &FlatSolid) -> f64 {
+        match &*f.geom {
+            Geom::Bool { op: BoolOp::Cut, groups } => match &groups[1][0].geom {
+                Geom::Prim { kind: geom::PrimKind::Cylinder, params } => params["r"],
+                other => panic!("expected cylinder cutter, got {other:?}"),
+            },
+            other => panic!("expected hole boolean, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn hole_is_instance_local_and_spec_edit_updates_all_referencing_holes() {
+        let (mut doc, id) = doc_with_assembly();
+        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        let spec_a = doc
+            .add_hole_spec("孔 A：配 M6 螺絲".into(), 6.0, Some("M6 × 1.0".into()), None, None)
+            .unwrap();
+        // 只在 proto 0 的兩顆實例打孔；proto 1 那顆不打
+        doc.add_hole(Some(&id), &ids[0], [1.0, 2.0, 10.0], [0.0, 0.0, 2.0], &spec_a).unwrap();
+        doc.add_hole(Some(&id), &ids[2], [1.0, 2.0, 10.0], [0.0, 0.0, 1.0], &spec_a).unwrap();
+        // 方向正規化存入
+        assert_eq!(doc.holes_for(Some(&id), &ids[0]).unwrap()[0].direction, [0.0, 0.0, 1.0]);
+        let flat = doc.flatten(false);
+        assert_eq!(hole_cutter_radius(&flat[0]), 3.0);
+        // 沒打孔的實例維持共用 Imported 幾何，不受影響
+        assert!(matches!(&*flat[1].geom, Geom::Imported { part: Some(1), .. }));
+        assert_eq!(hole_cutter_radius(&flat[2]), 3.0);
+        let before = flat[0].geom.clone().into_owned();
+
+        // 改規格內容：全部引用孔 A 的孔一起變徑，幾何（與 geom_key 輸入）跟著變
+        doc.update_hole_spec(&spec_a, "孔 A：配 M6 螺絲".into(), 10.0, Some("M6 × 1.0".into()), None, None)
+            .unwrap();
+        let flat = doc.flatten(false);
+        assert_eq!(hole_cutter_radius(&flat[0]), 5.0);
+        assert_eq!(hole_cutter_radius(&flat[2]), 5.0);
+        assert_ne!(before, flat[0].geom.clone().into_owned());
+        assert!(matches!(&*flat[1].geom, Geom::Imported { part: Some(1), .. }));
+        assert_eq!(doc.hole_spec_ref_count(&spec_a), 2);
+    }
+
+    #[test]
+    fn hole_batch_and_single_spec_replace_and_delete_referenced_spec() {
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
+        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        let spec_a = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None).unwrap();
+        let spec_b = doc.add_hole_spec("孔 B".into(), 8.0, None, None, None).unwrap();
+        let hole0 = doc.add_hole(Some(&id), &ids[0], [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
+        doc.add_hole(Some(&id), &ids[2], [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
+        doc.add_hole(None, &node_id, [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
+
+        // 單顆改規格只影響那一顆
+        doc.set_hole_spec(Some(&id), &ids[0], &hole0, &spec_b).unwrap();
+        assert_eq!(doc.holes_for(Some(&id), &ids[0]).unwrap()[0].spec_id, spec_b);
+        assert_eq!(doc.holes_for(Some(&id), &ids[2]).unwrap()[0].spec_id, spec_a);
+        assert_eq!(doc.holes_for(None, &node_id).unwrap()[0].spec_id, spec_a);
+
+        // 單一 Instance 內批次換規格：只改該 Instance
+        assert_eq!(
+            doc.replace_hole_spec(&spec_a, &spec_b, Some((Some(&id), &ids[2]))).unwrap(),
+            1
+        );
+        assert_eq!(doc.holes_for(Some(&id), &ids[2]).unwrap()[0].spec_id, spec_b);
+        assert_eq!(doc.holes_for(None, &node_id).unwrap()[0].spec_id, spec_a);
+
+        // 全檔案批次換規格：剩下的孔 A 一次改完
+        assert_eq!(doc.replace_hole_spec(&spec_a, &spec_b, None).unwrap(), 1);
+        assert_eq!(doc.hole_spec_ref_count(&spec_a), 0);
+        assert_eq!(doc.hole_spec_ref_count(&spec_b), 3);
+
+        // 被引用的規格刪不掉並回報引用數；沒被引用的可以刪；不存在回 Err(0)
+        assert_eq!(doc.delete_hole_spec(&spec_b), Err(3));
+        assert_eq!(doc.delete_hole_spec("spec_nope"), Err(0));
+        assert_eq!(doc.delete_hole_spec(&spec_a), Ok(()));
+        // 同規格批次更換與不存在的規格被擋
+        assert!(doc.replace_hole_spec(&spec_b, &spec_b, None).is_err());
+        assert!(doc.replace_hole_spec(&spec_b, "spec_nope", None).is_err());
+
+        // 刪單顆孔
+        assert!(doc.delete_hole(Some(&id), &ids[0], &hole0));
+        assert!(doc.holes_for(Some(&id), &ids[0]).unwrap().is_empty());
+        assert!(!doc.delete_hole(Some(&id), &ids[0], &hole0));
+    }
+
+    #[test]
+    fn hole_blind_depth_and_countersink_cutters() {
+        let (mut doc, id) = doc_with_assembly();
+        let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
+        let spec = doc
+            .add_hole_spec(
+                "沉孔 A".into(),
+                6.0,
+                Some("M6 × 1.0".into()),
+                Some(12.0),
+                Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: true }),
+            )
+            .unwrap();
+        doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
+        let flat = doc.flatten(false);
+        let Geom::Bool { groups, .. } = &*flat[0].geom else {
+            panic!("expected hole boolean");
+        };
+        assert_eq!(groups[1].len(), 2, "主孔刀具＋沉孔刀具");
+        // margin = clamp(6*0.1, 0.1, 2) = 0.6；盲孔刀具長 = margin + 孔深
+        let Geom::Prim { params, .. } = &groups[1][0].geom else { panic!("cylinder") };
+        assert!((params["h"] - 12.6).abs() < 1e-9);
+        // 錐形埋頭收斂到孔半徑，底半徑大於表面開口半徑（外推 margin）
+        let Geom::Prim { kind: geom::PrimKind::Cone, params } = &groups[1][1].geom else {
+            panic!("cone countersink");
+        };
+        assert_eq!(params["r2"], 3.0);
+        assert!(params["r1"] > 5.5);
+        assert!((params["h"] - 4.6).abs() < 1e-9);
+
+        // 改成平底沉孔：第二支刀具變圓柱
+        doc.update_hole_spec(
+            &spec,
+            "沉孔 A".into(),
+            6.0,
+            None,
+            Some(12.0),
+            Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }),
+        )
+        .unwrap();
+        let flat = doc.flatten(false);
+        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let Geom::Prim { kind: geom::PrimKind::Cylinder, params } = &groups[1][1].geom else {
+            panic!("counterbore cylinder");
+        };
+        assert_eq!(params["r"], 5.5);
+    }
+
+    #[test]
+    fn hole_spec_validation_and_bad_hole_leave_no_residue() {
+        let (mut doc, id) = doc_with_assembly();
+        let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
+        assert!(doc.add_hole_spec("  ".into(), 6.0, None, None, None).is_err());
+        assert!(doc.add_hole_spec("孔".into(), 0.0, None, None, None).is_err());
+        assert!(doc.add_hole_spec("孔".into(), 6.0, None, Some(-1.0), None).is_err());
+        assert!(doc
+            .add_hole_spec(
+                "孔".into(),
+                6.0,
+                None,
+                Some(5.0),
+                Some(HoleCountersink { diameter: 6.0, depth: 2.0, conical: false }),
+            )
+            .is_err());
+        assert!(doc
+            .add_hole_spec(
+                "孔".into(),
+                6.0,
+                None,
+                Some(5.0),
+                Some(HoleCountersink { diameter: 10.0, depth: 5.0, conical: false }),
+            )
+            .is_err());
+        assert!(doc.hole_specs.is_empty());
+
+        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None).unwrap();
+        assert!(doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0; 3], &spec).is_err());
+        assert!(doc.add_hole(Some(&id), "i_nope", [0.0; 3], [0.0, 0.0, 1.0], &spec).is_err());
+        assert!(doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0, 0.0, 1.0], "spec_nope").is_err());
+        assert!(doc.holes_for(Some(&id), &inst_id).unwrap().is_empty());
+        // 更新成不正確內容不改原規格
+        assert!(doc.update_hole_spec(&spec, "孔 A".into(), -1.0, None, None, None).is_err());
+        assert_eq!(doc.hole_spec(&spec).unwrap().diameter, 6.0);
+    }
+
+    #[test]
+    fn hole_roundtrip_uses_version_6_and_old_file_defaults_empty() {
+        let (mut doc, id) = doc_with_assembly();
+        let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
+        // 只有規格、還沒打孔也要寫版本 6（舊版會把規格庫丟掉）
+        let spec = doc
+            .add_hole_spec(
+                "孔 A：配 M6 螺絲".into(),
+                6.0,
+                Some("M6 × 1.0".into()),
+                Some(15.0),
+                Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }),
+            )
+            .unwrap();
+        assert!(doc.to_project_json().unwrap().contains("\"version\":6"));
+        doc.add_hole(Some(&id), &inst_id, [1.0, 2.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":6"), "{json}");
+        assert!(json.contains("\"hole_specs\""), "{json}");
+        assert!(json.contains("\"holes\""), "{json}");
+        let mut back = Doc::default();
+        back.load_data(Doc::parse_project_json(&json).unwrap());
+        assert_eq!(back.hole_specs.len(), 1);
+        assert_eq!(back.hole_spec(&spec).unwrap().name, "孔 A：配 M6 螺絲");
+        assert_eq!(back.hole_spec(&spec).unwrap().depth, Some(15.0));
+        assert_eq!(back.holes_for(Some(&id), &inst_id).unwrap().len(), 1);
+        assert_eq!(hole_cutter_radius(&back.flatten(false)[0]), 3.0);
+
+        // 舊檔（版本 5、沒有 hole_specs 欄位）照常開啟，規格庫為空
+        let (plain, _) = doc_with_assembly();
+        let json = plain.to_project_json().unwrap();
+        assert!(json.contains("\"version\":5"), "{json}");
+        assert!(!json.contains("hole_specs"), "{json}");
+        let data = Doc::parse_project_json(&json).unwrap();
+        assert!(data.hole_specs.is_empty());
     }
 
     fn flat_x(doc: &Doc, id: &str) -> f64 {

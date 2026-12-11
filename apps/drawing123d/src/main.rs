@@ -7,6 +7,7 @@ mod chrome;
 mod core_msg;
 mod feature_ctrl;
 mod gizmo_ctrl;
+mod holes;
 mod import2d_ctrl;
 mod input;
 mod inspector;
@@ -139,6 +140,8 @@ struct App {
     assembly: assembly_ctrl::AssemblyState,
     /// V0.19 零件庫 UI 狀態（面板開關、納入/編輯/重新匯入對話框）
     parts: parts_library::PartsLibraryState,
+    /// V0.20 挖孔 UI 狀態（孔規格面板、打孔工具、規格對話框）
+    holes: holes::HoleState,
     /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
     step_parsing: bool,
     svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
@@ -200,6 +203,7 @@ impl App {
             pending_fit: false,
             assembly: Default::default(),
             parts: Default::default(),
+            holes: Default::default(),
             step_parsing: false,
             svg_dialog: None,
             fit_sketch_box: None,
@@ -1520,7 +1524,12 @@ impl App {
             SceneNode::Assembly(a) => ("▦", a.hidden),
             SceneNode::Instance(i) => ("◇", i.hidden),
         };
-        let label = panels::node_label(node, &self.i18n);
+        let mut label = panels::node_label(node, &self.i18n);
+        if let SceneNode::Instance(i) = node
+            && !i.holes.is_empty()
+        {
+            label.push_str(&self.tr_args("panel.holes.count", &[("count", &i.holes.len().to_string())]));
+        }
         let text = if hidden { self.tr_args("panel.tree.item_hidden", &[("icon", icon), ("label", label.as_str())]) } else { format!("{icon} {label}") };
         ui.horizontal(|ui| {
             if let SceneNode::Assembly(a) = node {
@@ -1858,10 +1867,11 @@ impl eframe::App for App {
         }
         self.poll_worker(&ctx);
         self.validate_selected_instance();
+        self.validate_hole_state();
         self.ensure_meshes();
         self.ensure_sketch_regions();
         self.sync_feature_preview();
-        if self.unsaved_prompt.is_none() && self.assembly.dialog.is_none() && !self.parts_dialog_open() {
+        if self.unsaved_prompt.is_none() && self.assembly.dialog.is_none() && !self.parts_dialog_open() && !self.holes_dialog_open() {
             self.handle_shortcuts(&ctx);
         }
         self.sync_arrange();
@@ -1870,6 +1880,7 @@ impl eframe::App for App {
             self.svg_dialog_ui(&ctx);
             self.assembly_dialog_ui(&ctx);
             self.parts_dialogs_ui(&ctx);
+            self.hole_spec_dialog_ui(&ctx);
         }
 
         // 同步材質面板狀態
@@ -1966,7 +1977,7 @@ impl eframe::App for App {
             let (face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays) =
                 self.build_overlays(rect.height());
             let sketch_snap_hit = self.sketch_session.as_ref().and_then(|s| s.hover_snap.clone());
-            let crosshair_cursor = self.panels.place.is_some() || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_))) || self.sketch_session.as_ref().is_some_and(|s| s.tool != SketchTool::Select);
+            let crosshair_cursor = self.holes.armed || self.panels.place.is_some() || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_))) || self.sketch_session.as_ref().is_some_and(|s| s.tool != SketchTool::Select);
 
             let events = show_viewport(
                 ui,
@@ -2319,6 +2330,13 @@ impl eframe::App for App {
                                     SketchClickAction::None | SketchClickAction::RequestProjectFace => {}
                                 }
                             }
+                        } else if self.holes.armed {
+                            // 打孔工具：點 Instance 的面就打孔，不走一般選取
+                            let solids = self.collect_solid_pick_targets();
+                            match pick_scene_solid(orig, dir, &solids) {
+                                Some(hit) => self.hole_click(hit),
+                                None => self.set_err(self.tr("err.holes.need_face").to_owned()),
+                            }
                         } else {
                             let solids = self.collect_solid_pick_targets();
                             let sketches = self.collect_sketch_pick_targets();
@@ -2422,6 +2440,7 @@ impl eframe::App for App {
             self.overlays_ui(&ctx, stage);
             self.tree_window_ui(&ctx, stage);
             self.parts_panel_ui(&ctx, stage);
+            self.holes_panel_ui(&ctx, stage);
             self.drive_screenshot(&ctx, stage);
         }
 

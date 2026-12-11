@@ -1,6 +1,9 @@
 //! L4 中央指令註冊表與工作階段（Everything is a Command）。
 //! 所有建模修改一律經由 Command 執行並記錄 Undo/Redo，支援 GUI、CLI 與未來的無頭／AI 驅動。
-use doc::{mat_to_t, snap_face_to_face, AssemblyInstance, AssemblyProto, Doc, History, SceneNode};
+use doc::{
+    mat_to_t, snap_face_to_face, AssemblyInstance, AssemblyProto, Doc, History, HoleCountersink,
+    SceneNode,
+};
 use doc::annot::AnnotationKind;
 use doc::pattern::Pattern;
 use geom::face_prim::FacePrimKind;
@@ -80,6 +83,13 @@ impl ShellDir {
     }
 }
 
+/// 批次換孔規格的範圍：全檔案，或只改單一 Instance 內的孔。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HoleSpecScope {
+    All,
+    Instance { assembly_id: Option<String>, instance_id: String },
+}
+
 #[derive(Clone, Debug)]
 pub enum Command {
     NewDoc,
@@ -112,6 +122,46 @@ pub enum Command {
     /// 以新 STEP 內容重新匯入零件庫零件的幾何：全部連結 Instance 一起更新，單筆 Undo。
     /// `name`／`path` 是來源 STEP 檔名與路徑，`proto_id` 是新檔中要用的原型編號。
     ReimportPart { part_id: String, data: String, hash: String, name: String, path: Option<String>, proto_id: u32, asm: StepAssembly },
+    /// 新增共用孔規格（V0.20 階段 4），單筆 Undo。
+    AddHoleSpec {
+        name: String,
+        diameter: f64,
+        thread: Option<String>,
+        depth: Option<f64>,
+        countersink: Option<HoleCountersink>,
+    },
+    /// 編輯共用孔規格內容：全部引用它的孔一起變，單筆 Undo。
+    UpdateHoleSpec {
+        spec_id: String,
+        name: String,
+        diameter: f64,
+        thread: Option<String>,
+        depth: Option<f64>,
+        countersink: Option<HoleCountersink>,
+    },
+    /// 刪除共用孔規格；仍被孔引用時擋下並提示引用數，單筆 Undo。
+    DeleteHoleSpec { spec_id: String },
+    /// 在單一 Instance 上打孔（instance-local）。位置／方向是原型局部座標，
+    /// 方向是打孔面外法線。`assembly_id` 為 `None` 時指 Instance 節點。單筆 Undo。
+    AddHole {
+        assembly_id: Option<String>,
+        instance_id: String,
+        position: Vec3,
+        direction: Vec3,
+        spec_id: String,
+    },
+    /// 刪除單一 Instance 上的一顆孔，單筆 Undo。
+    DeleteHole { assembly_id: Option<String>, instance_id: String, hole_id: String },
+    /// 只改一顆孔引用的規格，單筆 Undo。
+    SetHoleSpec {
+        assembly_id: Option<String>,
+        instance_id: String,
+        hole_id: String,
+        spec_id: String,
+    },
+    /// 批次把引用 `from_spec_id` 的孔改指 `to_spec_id`（全檔案或單一
+    /// Instance），整批單筆 Undo。
+    ReplaceHoleSpec { from_spec_id: String, to_spec_id: String, scope: HoleSpecScope },
     /// 匯入舊版 123D Design 檔的所有零件，整批為單筆 Undo。
     Import123dx { file: String, parts: Vec<StepImport> },
     Translate { ids: Vec<String>, delta: Vec3 },
@@ -639,6 +689,158 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已重新匯入零件「{part_name}」（全部連結的 Instance 已更新）"))
+            }
+            Command::AddHoleSpec { name, diameter, thread, depth, countersink } => {
+                // 先用暫時規格驗證，失敗不壓歷程、不留殘留
+                let probe = doc::HoleSpec {
+                    id: String::new(),
+                    name: name.clone(),
+                    diameter,
+                    thread: thread.clone(),
+                    depth,
+                    countersink,
+                };
+                probe.validate()?;
+                let prev = self.doc.to_data();
+                self.doc.add_hole_spec(name.clone(), diameter, thread, depth, countersink)?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已新增孔規格「{}」", name.trim()))
+            }
+            Command::UpdateHoleSpec { spec_id, name, diameter, thread, depth, countersink } => {
+                if self.doc.hole_spec(&spec_id).is_none() {
+                    return Err("找不到孔規格".into());
+                }
+                let probe = doc::HoleSpec {
+                    id: spec_id.clone(),
+                    name: name.clone(),
+                    diameter,
+                    thread: thread.clone(),
+                    depth,
+                    countersink,
+                };
+                probe.validate()?;
+                let count = self.doc.hole_spec_ref_count(&spec_id);
+                let prev = self.doc.to_data();
+                self.doc.update_hole_spec(&spec_id, name.clone(), diameter, thread, depth, countersink)?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已更新孔規格「{}」（{count} 顆孔一起更新）", name.trim()))
+            }
+            Command::DeleteHoleSpec { spec_id } => {
+                let Some(spec_name) = self.doc.hole_spec(&spec_id).map(|s| s.name.clone()) else {
+                    return Err("找不到孔規格".into());
+                };
+                let count = self.doc.hole_spec_ref_count(&spec_id);
+                if count > 0 {
+                    return Err(format!(
+                        "仍有 {count} 顆孔使用這個規格，無法刪除；請先批次改指到其他規格"
+                    ));
+                }
+                let prev = self.doc.to_data();
+                self.doc
+                    .delete_hole_spec(&spec_id)
+                    .map_err(|n| format!("仍有 {n} 顆孔使用這個規格，無法刪除；請先批次改指到其他規格"))?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已刪除孔規格「{spec_name}」"))
+            }
+            Command::AddHole { assembly_id, instance_id, position, direction, spec_id } => {
+                let Some(spec_name) = self.doc.hole_spec(&spec_id).map(|s| s.name.clone()) else {
+                    return Err("找不到孔規格".into());
+                };
+                if self.doc.holes_for(assembly_id.as_deref(), &instance_id).is_none() {
+                    return Err("找不到要打孔的 Instance".into());
+                }
+                if position.iter().any(|v| !v.is_finite())
+                    || direction.iter().any(|v| !v.is_finite())
+                    || direction == [0.0; 3]
+                {
+                    return Err("孔的位置或方向不正確".into());
+                }
+                let prev = self.doc.to_data();
+                self.doc.add_hole(
+                    assembly_id.as_deref(),
+                    &instance_id,
+                    position,
+                    direction,
+                    &spec_id,
+                )?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已打孔（{spec_name}）"))
+            }
+            Command::DeleteHole { assembly_id, instance_id, hole_id } => {
+                let Some(holes) = self.doc.holes_for(assembly_id.as_deref(), &instance_id) else {
+                    return Err("找不到要打孔的 Instance".into());
+                };
+                if !holes.iter().any(|h| h.id == hole_id) {
+                    return Err("找不到這顆孔".into());
+                }
+                let prev = self.doc.to_data();
+                if !self.doc.delete_hole(assembly_id.as_deref(), &instance_id, &hole_id) {
+                    return Err("找不到這顆孔".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已刪除孔".into())
+            }
+            Command::SetHoleSpec { assembly_id, instance_id, hole_id, spec_id } => {
+                let Some(spec_name) = self.doc.hole_spec(&spec_id).map(|s| s.name.clone()) else {
+                    return Err("找不到孔規格".into());
+                };
+                let Some(holes) = self.doc.holes_for(assembly_id.as_deref(), &instance_id) else {
+                    return Err("找不到要打孔的 Instance".into());
+                };
+                let Some(hole) = holes.iter().find(|h| h.id == hole_id) else {
+                    return Err("找不到這顆孔".into());
+                };
+                if hole.spec_id == spec_id {
+                    // 沒改變就不記歷程
+                    return Ok(format!("這顆孔已是「{spec_name}」"));
+                }
+                let prev = self.doc.to_data();
+                self.doc.set_hole_spec(assembly_id.as_deref(), &instance_id, &hole_id, &spec_id)?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已將這顆孔改為「{spec_name}」"))
+            }
+            Command::ReplaceHoleSpec { from_spec_id, to_spec_id, scope } => {
+                let Some(from_name) = self.doc.hole_spec(&from_spec_id).map(|s| s.name.clone()) else {
+                    return Err("找不到孔規格".into());
+                };
+                let Some(to_name) = self.doc.hole_spec(&to_spec_id).map(|s| s.name.clone()) else {
+                    return Err("找不到孔規格".into());
+                };
+                if from_spec_id == to_spec_id {
+                    return Err("批次更換前後規格相同".into());
+                }
+                let doc_scope = match &scope {
+                    HoleSpecScope::All => None,
+                    HoleSpecScope::Instance { assembly_id, instance_id } => {
+                        if self.doc.holes_for(assembly_id.as_deref(), instance_id).is_none() {
+                            return Err("找不到要打孔的 Instance".into());
+                        }
+                        Some((assembly_id.as_deref(), instance_id.as_str()))
+                    }
+                };
+                // 先算會改幾顆，0 顆時不壓歷程
+                let count = match &scope {
+                    HoleSpecScope::All => self.doc.hole_spec_ref_count(&from_spec_id),
+                    HoleSpecScope::Instance { assembly_id, instance_id } => self
+                        .doc
+                        .holes_for(assembly_id.as_deref(), instance_id)
+                        .map(|holes| holes.iter().filter(|h| h.spec_id == from_spec_id).count())
+                        .unwrap_or(0),
+                };
+                if count == 0 {
+                    return Err("沒有可批次更換的孔".into());
+                }
+                let prev = self.doc.to_data();
+                let changed = self.doc.replace_hole_spec(&from_spec_id, &to_spec_id, doc_scope)?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已將 {changed} 顆孔由「{from_name}」改為「{to_name}」"))
             }
             Command::Import123dx { file, parts } => {
                 if parts.is_empty() {
@@ -2400,6 +2602,213 @@ fn step_asm() -> StepAssembly {
             s.doc.get(&sketch_id).unwrap(),
             SceneNode::Sketch(sk) if matches!(&sk.entities[0], SketchEntity::Circle { r, .. } if (*r - 4.0).abs() < 1e-6)
         ));
+    }
+
+    fn add_hole_spec(s: &mut Session, name: &str, diameter: f64) -> String {
+        s.execute(Command::AddHoleSpec {
+            name: name.into(),
+            diameter,
+            thread: None,
+            depth: None,
+            countersink: None,
+        })
+        .unwrap();
+        s.doc.hole_specs.last().unwrap().id.clone()
+    }
+
+    #[test]
+    fn command_holes_flow_batch_and_undo() {
+        let mut s = Session::default();
+        let asm_id = import_assembly(&mut s, "h1");
+        let ids: Vec<String> = s.doc.assembly(&asm_id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        let spec_a = add_hole_spec(&mut s, "孔 A：配 M6 螺絲", 6.0);
+        let spec_b = add_hole_spec(&mut s, "孔 B：配 M8 螺絲", 8.0);
+
+        // 在 proto 0 的兩顆實例打孔 A；proto 1 那顆不打、幾何不變
+        for iid in [&ids[0], &ids[2]] {
+            let msg = s
+                .execute(Command::AddHole {
+                    assembly_id: Some(asm_id.clone()),
+                    instance_id: iid.clone(),
+                    position: [0.0, 0.0, 10.0],
+                    direction: [0.0, 0.0, 1.0],
+                    spec_id: spec_a.clone(),
+                })
+                .unwrap();
+            assert_eq!(msg, "已打孔（孔 A：配 M6 螺絲）");
+        }
+        let flat = s.doc.flatten(false);
+        assert!(matches!(&*flat[0].geom, Geom::Bool { .. }));
+        assert!(matches!(&*flat[1].geom, Geom::Imported { .. }));
+        assert!(matches!(&*flat[2].geom, Geom::Bool { .. }));
+
+        // 改規格內容：兩顆孔一起變；單筆 Undo 回原徑
+        let msg = s
+            .execute(Command::UpdateHoleSpec {
+                spec_id: spec_a.clone(),
+                name: "孔 A：配 M6 螺絲".into(),
+                diameter: 6.5,
+                thread: Some("M6 × 1.0".into()),
+                depth: None,
+                countersink: None,
+            })
+            .unwrap();
+        assert_eq!(msg, "已更新孔規格「孔 A：配 M6 螺絲」（2 顆孔一起更新）");
+        assert_eq!(s.doc.hole_spec(&spec_a).unwrap().diameter, 6.5);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.hole_spec(&spec_a).unwrap().diameter, 6.0);
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.hole_spec(&spec_a).unwrap().diameter, 6.5);
+
+        // 單顆改規格只影響那一顆
+        let hole0 = s.doc.holes_for(Some(&asm_id), &ids[0]).unwrap()[0].id.clone();
+        s.execute(Command::SetHoleSpec {
+            assembly_id: Some(asm_id.clone()),
+            instance_id: ids[0].clone(),
+            hole_id: hole0.clone(),
+            spec_id: spec_b.clone(),
+        })
+        .unwrap();
+        assert_eq!(s.doc.hole_spec_ref_count(&spec_a), 1);
+        assert_eq!(s.doc.hole_spec_ref_count(&spec_b), 1);
+
+        // 被引用的規格刪不掉，訊息提示引用數
+        assert_eq!(
+            s.execute(Command::DeleteHoleSpec { spec_id: spec_b.clone() }).unwrap_err(),
+            "仍有 1 顆孔使用這個規格，無法刪除；請先批次改指到其他規格"
+        );
+
+        // 全檔案批次 A→B：整批單筆 Undo
+        let msg = s
+            .execute(Command::ReplaceHoleSpec {
+                from_spec_id: spec_a.clone(),
+                to_spec_id: spec_b.clone(),
+                scope: HoleSpecScope::All,
+            })
+            .unwrap();
+        assert_eq!(msg, "已將 1 顆孔由「孔 A：配 M6 螺絲」改為「孔 B：配 M8 螺絲」");
+        assert_eq!(s.doc.hole_spec_ref_count(&spec_a), 0);
+        assert_eq!(s.doc.hole_spec_ref_count(&spec_b), 2);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.hole_spec_ref_count(&spec_a), 1);
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.hole_spec_ref_count(&spec_a), 0);
+
+        // 現在孔 A 沒被引用，可以刪；刪單顆孔也是單筆 Undo
+        s.execute(Command::DeleteHoleSpec { spec_id: spec_a.clone() }).unwrap();
+        assert!(s.doc.hole_spec(&spec_a).is_none());
+        s.execute(Command::DeleteHole {
+            assembly_id: Some(asm_id.clone()),
+            instance_id: ids[0].clone(),
+            hole_id: hole0,
+        })
+        .unwrap();
+        assert!(s.doc.holes_for(Some(&asm_id), &ids[0]).unwrap().is_empty());
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.holes_for(Some(&asm_id), &ids[0]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn command_hole_failures_leave_no_history_or_residue() {
+        let mut s = Session::default();
+        let asm_id = import_assembly(&mut s, "h1");
+        let inst_id = s.doc.assembly(&asm_id).unwrap().instances[0].id.clone();
+        let spec_a = add_hole_spec(&mut s, "孔 A", 6.0);
+        let spec_b = add_hole_spec(&mut s, "孔 B", 8.0);
+
+        // 不正確的規格／目標／方向全部失敗
+        assert!(s
+            .execute(Command::AddHoleSpec {
+                name: "壞規格".into(),
+                diameter: 0.0,
+                thread: None,
+                depth: None,
+                countersink: None,
+            })
+            .is_err());
+        assert!(s
+            .execute(Command::AddHole {
+                assembly_id: Some(asm_id.clone()),
+                instance_id: "i_nope".into(),
+                position: [0.0; 3],
+                direction: [0.0, 0.0, 1.0],
+                spec_id: spec_a.clone(),
+            })
+            .is_err());
+        assert!(s
+            .execute(Command::AddHole {
+                assembly_id: Some(asm_id.clone()),
+                instance_id: inst_id.clone(),
+                position: [0.0; 3],
+                direction: [0.0; 3],
+                spec_id: spec_a.clone(),
+            })
+            .is_err());
+        assert!(s
+            .execute(Command::ReplaceHoleSpec {
+                from_spec_id: spec_a.clone(),
+                to_spec_id: spec_b.clone(),
+                scope: HoleSpecScope::All,
+            })
+            .is_err());
+        assert_eq!(s.doc.hole_specs.len(), 2);
+        assert!(s.doc.holes_for(Some(&asm_id), &inst_id).unwrap().is_empty());
+
+        // Undo 次數只對應成功指令：刪規格 B、刪規格 A、匯入組裝
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.hole_specs.len(), 1);
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.hole_specs.is_empty());
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.nodes.is_empty(), "失敗的指令不該多出歷程");
+    }
+
+    #[test]
+    fn command_hole_on_instance_node_and_scoped_replace() {
+        let mut s = Session::default();
+        let asm_id = import_assembly(&mut s, "h1");
+        s.execute(Command::AddPartToLibrary { assembly_id: asm_id.clone(), proto_id: 0, name: "螺絲".into() })
+            .unwrap();
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        s.execute(Command::AddInstance { part_id, t: Transform::default() }).unwrap();
+        let node_id = s.selection[0].clone();
+        let spec_a = add_hole_spec(&mut s, "孔 A", 6.0);
+        let spec_b = add_hole_spec(&mut s, "孔 B", 8.0);
+        // Instance 節點打兩顆 A，組裝實例打一顆 A
+        for x in [0.0, 5.0] {
+            s.execute(Command::AddHole {
+                assembly_id: None,
+                instance_id: node_id.clone(),
+                position: [x, 0.0, 10.0],
+                direction: [0.0, 0.0, 1.0],
+                spec_id: spec_a.clone(),
+            })
+            .unwrap();
+        }
+        let inst_id = s.doc.assembly(&asm_id).unwrap().instances[0].id.clone();
+        s.execute(Command::AddHole {
+            assembly_id: Some(asm_id.clone()),
+            instance_id: inst_id.clone(),
+            position: [0.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: spec_a.clone(),
+        })
+        .unwrap();
+        // 只批次改 Instance 節點內的孔，組裝實例那顆不動
+        let msg = s
+            .execute(Command::ReplaceHoleSpec {
+                from_spec_id: spec_a.clone(),
+                to_spec_id: spec_b.clone(),
+                scope: HoleSpecScope::Instance { assembly_id: None, instance_id: node_id.clone() },
+            })
+            .unwrap();
+        assert!(msg.starts_with("已將 2 顆孔"), "{msg}");
+        assert!(s.doc.holes_for(None, &node_id).unwrap().iter().all(|h| h.spec_id == spec_b));
+        assert_eq!(s.doc.holes_for(Some(&asm_id), &inst_id).unwrap()[0].spec_id, spec_a);
+        // 有孔的 Instance 節點 flatten 是布林切削，匯出走同一條 flatten
+        let flat = s.doc.flatten(false);
+        let node_flat = flat.iter().find(|f| f.id == node_id).unwrap();
+        assert!(matches!(&*node_flat.geom, Geom::Bool { .. }));
     }
 
     #[test]
