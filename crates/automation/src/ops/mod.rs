@@ -113,6 +113,7 @@ pub enum Op {
     ReimportAssembly { id: String, path: String },
     SetInstanceHidden { assembly_id: String, instance_id: String, hidden: bool },
     AddPartToLibrary { assembly_id: String, proto_id: u32, name: String },
+    AddSolidToLibrary { id: String, name: String },
     RenamePart { part_id: String, name: String },
     SetPartColor { part_id: String, color: Option<String> },
     DeletePart { part_id: String },

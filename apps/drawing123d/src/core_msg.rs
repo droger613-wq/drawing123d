@@ -282,6 +282,11 @@ const EXACT: &[(&str, &str)] = &[
     ("找不到要納入零件庫的零件原型", "err.core_session.part_proto_missing"),
     ("找不到要重新匯入的零件原型", "err.core_session.part_reimport_proto_missing"),
     ("零件名稱不可空白", "err.core_session.part_name_blank"),
+    ("只能把單一實體納入零件庫，群組請先解除群組或選取群組內的實體", "err.core_session.part_solid_group"),
+    ("只能把單一實體納入零件庫", "err.core_session.part_solid_only"),
+    ("找不到要納入零件庫的實體", "err.core_session.part_solid_missing"),
+    ("實體幾何轉換失敗，無法納入零件庫", "err.core_session.part_solid_convert_failed"),
+    ("這個實體包含多個分離的實體，無法納入零件庫；請先分開成單一實體", "err.core_session.part_solid_multi"),
     // V0.19 階段 3：爆炸圖（session 新增訊息；帶百分比的在 PATTERNS）
     ("已歸位（爆炸 0%）", "msg.core_session.explode_reset_done"),
     ("已更新爆炸方向與距離", "msg.core_session.explode_override_set"),

@@ -111,6 +111,11 @@ pub enum Command {
     SetExplodeOverride { assembly_id: Option<String>, instance_id: String, dir: Option<Vec3>, dist: Option<f64> },
     /// 把組裝的一個原型納入零件庫（V0.19 階段 2）：同來源同原型的實例全部連結，單筆 Undo。
     AddPartToLibrary { assembly_id: String, proto_id: u32, name: String },
+    /// 把自己畫的一般實體納入零件庫：幾何已由呼叫端（UI 背景 worker／CLI）
+    /// 匯出成 STEP 並解析回 `asm` 驗證（必須是單一實體、單一原型、擺放為
+    /// 單位矩陣，否則轉換會遺失幾何或位置）；原 Solid 節點就地轉成
+    /// Instance（id／擺放／隱藏保留），整批單筆 Undo。參數化定義不保留。
+    AddSolidToLibrary { solid_id: String, name: String, data: String, hash: String, source_name: String, asm: StepAssembly },
     /// 改零件庫零件的顯示名稱，單筆 Undo。
     RenamePart { part_id: String, name: String },
     /// 設定零件預設顏色（`None` 清除）；未覆寫顏色的 Instance 跟著變，單筆 Undo。
@@ -597,6 +602,38 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已將「{}」納入零件庫（連結 {count} 個 Instance）", name.trim()))
+            }
+            Command::AddSolidToLibrary { solid_id, name, data, hash, source_name, asm } => {
+                if name.trim().is_empty() {
+                    return Err("零件名稱不可空白".into());
+                }
+                // 匯出的 STEP 必須恰好是一個實體：多個分離實體只取 proto 0
+                // 會遺失其餘幾何，擋下且不留殘留
+                if asm.proto_count != 1 || asm.instances.len() != 1 || asm.instances[0].proto_id != 0 {
+                    return Err("這個實體包含多個分離的實體，無法納入零件庫；請先分開成單一實體".into());
+                }
+                // 幾何以實體局部座標匯出，解析回來的擺放必須是單位矩陣，
+                // 否則 Instance 的擺放會和幾何位置對不起來
+                let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+                if asm.instances[0].matrix.iter().zip(identity).any(|(v, e)| !v.is_finite() || (v - e).abs() > 1e-9) {
+                    return Err("實體幾何轉換失敗，無法納入零件庫".into());
+                }
+                match self.doc.find(&solid_id) {
+                    Some(SceneNode::Solid(_)) => {}
+                    Some(SceneNode::Group(_)) => {
+                        return Err("只能把單一實體納入零件庫，群組請先解除群組或選取群組內的實體".into());
+                    }
+                    Some(_) => return Err("只能把單一實體納入零件庫".into()),
+                    None => return Err("找不到要納入零件庫的實體".into()),
+                }
+                let prev = self.doc.to_data();
+                let (part_id, _created) = self.doc.add_part_from_solid(&solid_id, &name, data, hash, source_name)?;
+                let part_name = self.doc.part(&part_id).map(|p| p.name.clone()).unwrap_or_else(|| name.trim().to_owned());
+                let count = self.doc.part_ref_count(&part_id);
+                self.history.push(&prev);
+                self.selection = vec![solid_id];
+                self.dirty = true;
+                Ok(format!("已將「{part_name}」納入零件庫（連結 {count} 個 Instance）"))
             }
             Command::RenamePart { part_id, name } => {
                 if self.doc.part(&part_id).is_none() {
@@ -2320,6 +2357,127 @@ fn step_asm() -> StepAssembly {
         s.execute(Command::Undo).unwrap();
         assert_eq!(s.doc.nodes.len(), 2);
         assert_eq!(s.doc.part_ref_count(&part_id), 3);
+    }
+
+    /// 一般實體匯出 STEP 再解析回來的形狀：單一原型、單一實例、單位矩陣。
+    fn single_step_asm() -> StepAssembly {
+        let mut matrix = [0.0; 16];
+        matrix[0] = 1.0;
+        matrix[5] = 1.0;
+        matrix[10] = 1.0;
+        matrix[15] = 1.0;
+        StepAssembly {
+            proto_count: 1,
+            instances: vec![geom::StepAssemblyInstance {
+                proto_id: 0,
+                matrix,
+                color: None,
+                name: None,
+                parent: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn command_add_solid_to_library_converts_and_single_undo() {
+        let mut s = Session::default();
+        let t = Transform { p: [10.0, 0.0, 0.0], ..Default::default() };
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t }).unwrap();
+        let solid_id = s.selection[0].clone();
+        s.execute(Command::SetColor { ids: vec![solid_id.clone()], color: "#123456".into() }).unwrap();
+
+        // 失敗不留殘留也不壓歷程：名稱空白、多個分離實體、非單位矩陣、找不到實體
+        let cmd = |name: &str, asm: StepAssembly| Command::AddSolidToLibrary {
+            solid_id: solid_id.clone(),
+            name: name.into(),
+            data: "ISO-10303-21;base".into(),
+            hash: "hash-base".into(),
+            source_name: "底座.step".into(),
+            asm,
+        };
+        assert!(s.execute(cmd("  ", single_step_asm())).is_err());
+        assert!(s.execute(cmd("底座", step_asm())).is_err(), "多個實例應擋下");
+        let mut shifted = single_step_asm();
+        shifted.instances[0].matrix[12] = 5.0;
+        assert!(s.execute(cmd("底座", shifted)).is_err(), "非單位矩陣應擋下");
+        assert!(s
+            .execute(Command::AddSolidToLibrary {
+                solid_id: "s_nope".into(),
+                name: "底座".into(),
+                data: "ISO-10303-21;base".into(),
+                hash: "hash-base".into(),
+                source_name: "底座.step".into(),
+                asm: single_step_asm(),
+            })
+            .is_err());
+        assert!(s.doc.part_library.is_empty());
+        assert!(matches!(s.doc.get(&solid_id), Some(SceneNode::Solid(_))));
+
+        let msg = s.execute(cmd("底座", single_step_asm())).unwrap();
+        assert_eq!(msg, "已將「底座」納入零件庫（連結 1 個 Instance）");
+        assert_eq!(s.selection, vec![solid_id.clone()], "選取保留在轉換後的節點");
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        match s.doc.get(&solid_id) {
+            Some(SceneNode::Instance(i)) => {
+                assert_eq!(i.part_id, part_id);
+                assert_eq!(i.t.p, [10.0, 0.0, 0.0]);
+            }
+            other => panic!("expected instance node, got {other:?}"),
+        }
+        assert_eq!(s.doc.part(&part_id).unwrap().color.as_deref(), Some("#123456"));
+
+        // 加第二個 Instance 共用幾何，編輯條目全部一起變
+        s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform { p: [50.0, 0.0, 0.0], ..Default::default() } }).unwrap();
+        assert_eq!(s.doc.part_ref_count(&part_id), 2);
+        s.execute(Command::SetPartColor { part_id: part_id.clone(), color: Some("#00ff00".into()) }).unwrap();
+        assert!(s.doc.flatten(false).iter().all(|f| &*f.color == "#00ff00"));
+        s.execute(Command::RenamePart { part_id: part_id.clone(), name: "底座 v2".into() }).unwrap();
+        assert_eq!(s.doc.part(&part_id).unwrap().name, "底座 v2");
+
+        // 挖孔走既有 Instance 路徑：打在轉換後的 Instance 上
+        s.execute(Command::AddHoleSpec {
+            name: "孔 A".into(),
+            diameter: 6.0,
+            thread: None,
+            depth: None,
+            countersink: None,
+        })
+        .unwrap();
+        let spec_id = s.doc.hole_specs[0].id.clone();
+        s.execute(Command::AddHole {
+            assembly_id: None,
+            instance_id: solid_id.clone(),
+            position: [0.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id,
+        })
+        .unwrap();
+        let flat = s.doc.flatten(false);
+        assert!(matches!(&*flat.iter().find(|f| f.id == solid_id).unwrap().geom, Geom::Bool { .. }), "打孔後幾何應是布林切削");
+        assert!(matches!(&*flat.iter().find(|f| f.id != solid_id).unwrap().geom, Geom::Imported { .. }), "另一顆 Instance 不受孔影響");
+
+        // 爆炸走既有 Instance 路徑
+        s.execute(Command::SetExplode { percent: 100.0 }).unwrap();
+        assert_ne!(
+            s.doc.flatten_display(false)[0].world,
+            s.doc.flatten(false)[0].world,
+            "爆炸時顯示位置應與模型位置不同"
+        );
+        s.execute(Command::SetExplode { percent: 0.0 }).unwrap();
+
+        // 整批單筆 Undo：依序退回爆炸、打孔、規格、改名、改色、加 Instance，
+        // 再一筆就回到納入前的一般實體（失敗指令沒有多壓歷程）
+        for _ in 0..7 {
+            s.execute(Command::Undo).unwrap();
+        }
+        assert!(s.doc.part_library.is_empty());
+        assert!(matches!(s.doc.get(&solid_id), Some(SceneNode::Solid(_))));
+        // 再 Undo 是改色前，證明納入只占一筆
+        s.execute(Command::Undo).unwrap();
+        match s.doc.get(&solid_id) {
+            Some(SceneNode::Solid(sol)) => assert_ne!(sol.color, "#123456"),
+            other => panic!("expected solid node, got {other:?}"),
+        }
     }
 
     #[test]

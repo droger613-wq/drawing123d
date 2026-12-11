@@ -465,6 +465,9 @@ impl App {
                     web::download_bytes(&filename, &bytes);
                     self.set_ok(message);
                 }
+                WorkerDone::SolidPartStep { request_id, result } => {
+                    self.solid_part_step_done(request_id, result);
+                }
                 WorkerDone::SketchRegions { sig, result } => {
                     self.requested_regions.remove(&sig);
                     match result {
@@ -1531,7 +1534,7 @@ impl App {
             label.push_str(&self.tr_args("panel.holes.count", &[("count", &i.holes.len().to_string())]));
         }
         let text = if hidden { self.tr_args("panel.tree.item_hidden", &[("icon", icon), ("label", label.as_str())]) } else { format!("{icon} {label}") };
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if let SceneNode::Assembly(a) = node {
                 let expanded = self.assembly_is_expanded(&a.id);
                 if ui
@@ -1584,6 +1587,15 @@ impl App {
             {
                 let aid = a.id.clone();
                 self.reimport_assembly(aid);
+            }
+            if let SceneNode::Solid(s) = node
+                && ui
+                    .small_button(self.tr("panel.parts.add_to_library"))
+                    .on_hover_text(self.tr("panel.parts.add_solid_hover"))
+                    .clicked()
+            {
+                let sid = s.id.clone();
+                self.open_add_solid_part_dialog(sid);
             }
         });
         if let SceneNode::Assembly(a) = node
@@ -2835,10 +2847,12 @@ mod i18n_tests {
             "panel.parts.delete_hover",
             "panel.parts.add_to_library",
             "panel.parts.add_to_library_hover",
+            "panel.parts.add_solid_hover",
             "panel.parts.in_library",
             "panel.parts.no_color",
             "dialog.parts.add_title",
             "dialog.parts.add_body",
+            "dialog.parts.add_solid_body",
             "dialog.parts.name_label",
             "dialog.parts.edit_title",
             "dialog.parts.rename_apply",
@@ -2851,8 +2865,14 @@ mod i18n_tests {
             "dialog.parts.reimport_body",
             "msg.parts.add_cancelled",
             "msg.parts.reimport_cancelled",
+            "msg.parts.solid_converting",
             "err.parts.bad_ext",
             "err.parts.no_instances",
+            "err.parts.name_blank",
+            "err.parts.solid_busy",
+            "err.parts.solid_missing",
+            "err.parts.solid_changed",
+            "err.parts.solid_failed",
         ];
         let mut app = App::new();
         for lang in ["zh-TW", "en"] {

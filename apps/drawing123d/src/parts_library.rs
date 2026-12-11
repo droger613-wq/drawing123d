@@ -5,7 +5,11 @@
 //! 不必再動 chrome 工具列，手機上也是同一顆大按鈕好點。
 //!
 //! 流程：組裝樹 proto 列「納入零件庫」→ 確認對話框（名稱可改）→
-//! `exec(Command::AddPartToLibrary)`；零件庫面板列表每零件可
+//! `exec(Command::AddPartToLibrary)`；一般實體在物件樹列按「納入零件庫」
+//! → 同一個確認對話框 → 背景 worker 把幾何匯出 STEP 並解析驗證
+//! （`WorkerTask::SolidPartStep`）→ `exec(Command::AddSolidToLibrary)`
+//! 把原節點轉成 Instance。轉換期間文件被改過（doc_rev 變了）就放棄，
+//! 不把舊幾何套到新狀態上。零件庫面板列表每零件可
 //! 「加入 Instance」（原點）、「編輯」（改名／預設顏色／重新匯入幾何／
 //! 刪除）、「刪除」。編輯走 session Command，全部連結的 Instance
 //! 一起變（核心層語義），UI 不做額外同步。
@@ -17,6 +21,8 @@
 //! 開 proto 選擇對話框，確認才 `exec(Command::ReimportPart)`。
 
 use crate::App;
+use doc::SceneNode;
+use drawing123d_engine::direct::WorkerTask;
 use eframe::egui::{self, Color32, Context, CornerRadius, Key, Rect, RichText, Sense, Stroke, Vec2};
 use geom::{StepAssembly, Transform};
 use session::Command;
@@ -34,15 +40,30 @@ pub(crate) struct PartsLibraryState {
     edit_dialog: Option<EditPartDialog>,
     /// 重新匯入零件：解析完成後的 proto 選擇／錯誤對話框。
     reimport_dialog: Option<ReimportPartDialog>,
+    /// 一般實體納入零件庫：STEP 匯出解析中（worker 回來才 exec）。
+    pending_solid: Option<PendingSolidPart>,
 }
 
-/// 納入確認對話框：名稱可編輯，來源檔名與連結實例數唯讀顯示。
-struct AddPartDialog {
-    assembly_id: String,
-    proto_id: u32,
+/// 一般實體轉零件庫的背景作業：記下送出當下的 doc_rev，
+/// 回來時文件已變就放棄，避免把舊幾何套到改過的實體上。
+struct PendingSolidPart {
+    request_id: u64,
+    solid_id: String,
     name: String,
-    source_name: String,
-    link_count: usize,
+    doc_rev: u64,
+}
+
+/// 納入確認對話框：名稱可編輯，來源說明唯讀顯示。
+struct AddPartDialog {
+    kind: AddPartKind,
+    name: String,
+}
+
+enum AddPartKind {
+    /// 組裝原型：來源 STEP 檔名與會連結的實例數。
+    Assembly { assembly_id: String, proto_id: u32, source_name: String, link_count: usize },
+    /// 自己畫的一般實體：確認後轉成 Instance，參數化定義不保留。
+    Solid { solid_id: String, solid_name: String },
 }
 
 /// 編輯對話框的編輯欄位（開啟時由零件庫條目填入）。
@@ -161,11 +182,21 @@ impl App {
         let source_name = a.source_name.clone();
         let link_count = a.instances.iter().filter(|i| i.proto_id == proto_id).count();
         self.parts.add_dialog = Some(AddPartDialog {
-            assembly_id,
-            proto_id,
+            kind: AddPartKind::Assembly { assembly_id, proto_id, source_name, link_count },
             name,
-            source_name,
-            link_count,
+        });
+    }
+
+    /// 物件樹一般實體列「納入零件庫」入口：開確認對話框（還不轉換）。
+    /// 名稱預設用實體目前的顯示名稱。
+    pub(crate) fn open_add_solid_part_dialog(&mut self, solid_id: String) {
+        let Some(node @ SceneNode::Solid(_)) = self.session.doc.find(&solid_id) else {
+            return;
+        };
+        let solid_name = crate::panels::node_label(node, &self.i18n);
+        self.parts.add_dialog = Some(AddPartDialog {
+            kind: AddPartKind::Solid { solid_id, solid_name: solid_name.clone() },
+            name: solid_name,
         });
     }
 
@@ -175,13 +206,19 @@ impl App {
         };
         // 先算好顯示文字，對話框 closure 只用區域變數與 d 的欄位
         let title = self.tr("dialog.parts.add_title").to_owned();
-        let body = self.tr_args(
-            "dialog.parts.add_body",
-            &[
-                ("source", d.source_name.as_str()),
-                ("count", &d.link_count.to_string()),
-            ],
-        );
+        let body = match &d.kind {
+            AddPartKind::Assembly { source_name, link_count, .. } => self.tr_args(
+                "dialog.parts.add_body",
+                &[
+                    ("source", source_name.as_str()),
+                    ("count", &link_count.to_string()),
+                ],
+            ),
+            AddPartKind::Solid { solid_name, .. } => self.tr_args(
+                "dialog.parts.add_solid_body",
+                &[("name", solid_name.as_str())],
+            ),
+        };
         let name_label = self.tr("dialog.parts.name_label").to_owned();
         let ok_label = self.tr("dialog.confirm.ok").to_owned();
         let cancel_label = self.tr("dialog.confirm.cancel").to_owned();
@@ -216,19 +253,99 @@ impl App {
                 self.set_ok(self.tr("msg.parts.add_cancelled").to_owned());
             }
             AddAction::Confirm => {
+                // 先把 kind 裡要用的值複製出來，之後才能把 d 放回對話框
+                let confirm = match &d.kind {
+                    AddPartKind::Assembly { assembly_id, proto_id, .. } => {
+                        (Some((assembly_id.clone(), *proto_id)), None)
+                    }
+                    AddPartKind::Solid { solid_id, .. } => (None, Some(solid_id.clone())),
+                };
+                match confirm {
+                (Some((assembly_id, proto_id)), _) => {
+                    let rev = self.doc_rev;
+                    self.exec(Command::AddPartToLibrary {
+                        assembly_id,
+                        proto_id,
+                        name: d.name.clone(),
+                    });
+                    if rev != self.doc_rev {
+                        // 成功就打開零件庫面板，讓使用者看到剛納入的零件
+                        self.parts.open = true;
+                    } else {
+                        // 失敗（例如名稱空白、已在庫中）保留對話框，錯誤訊息已由 exec 顯示
+                        self.parts.add_dialog = Some(d);
+                    }
+                }
+                (_, Some(solid_id)) => {
+                    if d.name.trim().is_empty() {
+                        self.set_err(self.tr("err.parts.name_blank").to_owned());
+                        self.parts.add_dialog = Some(d);
+                    } else if self.parts.pending_solid.is_some() {
+                        self.set_err(self.tr("err.parts.solid_busy").to_owned());
+                        self.parts.add_dialog = Some(d);
+                    } else {
+                        // 幾何先送背景 worker 匯出 STEP＋解析驗證，
+                        // 回來才 exec；失敗不留殘留、原實體不動
+                        let geom = match self.session.doc.find(&solid_id) {
+                            Some(SceneNode::Solid(s)) => s.geom.clone(),
+                            _ => {
+                                self.set_err(self.tr("err.parts.solid_missing").to_owned());
+                                return;
+                            }
+                        };
+                        let request_id = self.next_req_id;
+                        self.next_req_id += 1;
+                        self.parts.pending_solid = Some(PendingSolidPart {
+                            request_id,
+                            solid_id,
+                            name: d.name.trim().to_owned(),
+                            doc_rev: self.doc_rev,
+                        });
+                        self.worker.submit(WorkerTask::SolidPartStep { request_id, geom });
+                        self.set_ok(self.tr("msg.parts.solid_converting").to_owned());
+                    }
+                }
+                (None, None) => {}
+                }
+            }
+        }
+    }
+
+    /// 一般實體 STEP 匯出解析完成（main poll_worker 分流過來）：
+    /// 文件沒被改過才 exec 轉換；失敗或文件已變都不留殘留。
+    pub(crate) fn solid_part_step_done(
+        &mut self,
+        request_id: u64,
+        result: Result<(String, String, StepAssembly), String>,
+    ) {
+        let Some(pending) = self.parts.pending_solid.take_if(|p| p.request_id == request_id) else {
+            return;
+        };
+        if pending.doc_rev != self.doc_rev {
+            self.set_err(self.tr("err.parts.solid_changed").to_owned());
+            return;
+        }
+        match result {
+            Ok((data, hash, asm)) => {
                 let rev = self.doc_rev;
-                self.exec(Command::AddPartToLibrary {
-                    assembly_id: d.assembly_id.clone(),
-                    proto_id: d.proto_id,
-                    name: d.name.clone(),
+                self.exec(Command::AddSolidToLibrary {
+                    solid_id: pending.solid_id.clone(),
+                    name: pending.name.clone(),
+                    data,
+                    hash,
+                    source_name: format!("{}.step", pending.name),
+                    asm,
                 });
                 if rev != self.doc_rev {
-                    // 成功就打開零件庫面板，讓使用者看到剛納入的零件
+                    // 成功：打開零件庫面板；面選取的面編號已失效，清掉
                     self.parts.open = true;
-                } else {
-                    // 失敗（例如名稱空白、已在庫中）保留對話框，錯誤訊息已由 exec 顯示
-                    self.parts.add_dialog = Some(d);
+                    self.sub_sel = None;
+                    self.clear_selected_instance();
                 }
+            }
+            Err(e) => {
+                let detail = crate::core_msg::localize_all(&self.i18n, &e);
+                self.set_err(self.tr_args("err.parts.solid_failed", &[("e", detail.as_str())]));
             }
         }
     }

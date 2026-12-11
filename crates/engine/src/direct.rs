@@ -634,6 +634,9 @@ pub enum WorkerTask {
         cam: ([f64; 3], [f64; 3], [f64; 3]),
     },
     ExportStep { path: PathBuf, items: Vec<([f64; 16], Geom)> },
+    /// 一般實體納入零件庫：以局部座標匯出 STEP 並解析回來驗證是單一實體，
+    /// 回傳 (STEP 文字, 雜湊, 解析結果) 給 session 建零件庫條目。
+    SolidPartStep { request_id: u64, geom: Geom },
     ExportStl { path: PathBuf, items: Vec<([f64; 16], Geom)>, linear: f64 },
 }
 
@@ -648,6 +651,7 @@ pub enum WorkerDone {
     ImportStep { name: String, text: String, hash: String, result: Result<StepAssembly, String> },
     Import123dx { file: String, result: Result<Imported123dx, String> },
     ExportFinished { message: Result<String, String> },
+    SolidPartStep { request_id: u64, result: Result<(String, String, StepAssembly), String> },
     #[cfg(target_arch = "wasm32")]
     ExportBytes { filename: String, bytes: Vec<u8>, message: String },
 }
@@ -764,6 +768,23 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                     Err(e) => WorkerDone::ExportFinished { message: Err(e) },
                 }
             }
+        }
+        WorkerTask::SolidPartStep { request_id, geom } => {
+            // 局部座標匯出（單位矩陣）：擺放留在 Instance 的 Transform，
+            // 之後加入的 Instance 從原點開始、尺寸是原始尺寸
+            const ID: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+            let result = kernel
+                .export_step(&[(ID, geom)])
+                .and_then(|bytes| String::from_utf8(bytes).map_err(|_| "STEP 文字編碼無效".to_owned()))
+                .and_then(|text| {
+                    let hash = hash_text(&text);
+                    let asm = kernel.step_assembly(text.as_bytes(), &hash)?;
+                    if asm.proto_count != 1 || asm.instances.len() != 1 {
+                        return Err("這個實體包含多個分離的實體，無法納入零件庫；請先分開成單一實體".to_owned());
+                    }
+                    Ok((text, hash, asm))
+                });
+            WorkerDone::SolidPartStep { request_id, result }
         }
         WorkerTask::ExportStl { path, items, linear } => {
             #[cfg(not(target_arch = "wasm32"))]
@@ -1201,6 +1222,53 @@ mod direct_tests {
         // 圓台體積 π·h/3·(R²+Rr+r²)
         let want = std::f64::consts::PI * 20.0 / 3.0 * (100.0 + 50.0 + 25.0);
         assert!((out.mesh.volume - want).abs() < 10.0, "volume={}", out.mesh.volume);
+    }
+
+    #[test]
+    fn solid_part_step_roundtrip_is_single_identity_instance() {
+        // 一般實體納入零件庫的幾何路徑：局部座標匯出 STEP 再解析，
+        // 必須是單一原型、單一實例、單位矩陣，session 才會接受
+        let mut k = OcctManifoldKernel::new();
+        let boxed = Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let bytes = k.export_step(&[(ID, boxed)]).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
+        assert_eq!(asm.proto_count, 1);
+        assert_eq!(asm.instances.len(), 1);
+        assert_eq!(asm.instances[0].proto_id, 0);
+        assert!(asm.instances[0].matrix.iter().zip(ID).all(|(v, e)| (v - e).abs() < 1e-9), "{:?}", asm.instances[0].matrix);
+        // 解析回來的原型幾何可網格化且體積與原方塊一致
+        let proto = Geom::Imported {
+            format: "step".into(),
+            data: text.clone(),
+            hash: hash_text(&text),
+            name: None,
+            part: Some(0),
+        };
+        let out = k.mesh(&proto).unwrap();
+        assert_eq!(out.solids, 1);
+        assert!(out.mesh.volume > 0.0);
+    }
+
+    #[test]
+    fn disjoint_union_exports_multiple_solids() {
+        // 兩個不相交方塊聯集是複合體：匯出解析後多於一個實例，
+        // 納入零件庫時會被擋下（只取 proto 0 會遺失另一顆）
+        let mut k = OcctManifoldKernel::new();
+        let boxed = || Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let mut shifted = ID;
+        shifted[12] = 500.0;
+        let union = Geom::Bool {
+            op: BoolOp::Union,
+            groups: vec![
+                vec![geom::Operand { geom: boxed(), m: ID }],
+                vec![geom::Operand { geom: boxed(), m: shifted }],
+            ],
+        };
+        let bytes = k.export_step(&[(ID, union)]).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
+        assert!(asm.instances.len() > 1, "instances={}", asm.instances.len());
     }
 
     #[test]

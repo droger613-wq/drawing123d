@@ -350,6 +350,15 @@ OpDoc {
         example: r#"{"op":"add_part_to_library","assembly_id":"$組裝","proto_id":0,"name":"螺絲","as":"零件"}"#,
     },
     OpDoc {
+        name: "add_solid_to_library",
+        summary: "把自己畫的一般實體納入零件庫：幾何匯出成 STEP 存進條目，原實體就地轉成 Instance（id／擺放／顏色／隱藏保留），之後可用 add_instance 重複加入共用同一幾何，編輯零件一次全部一起變。新 part_id 出現在 created，可用 as 綁定。參數化定義與材質不保留；多個分離實體、群組本身不能納入（群組內的實體可以）。",
+        params: &[
+            p("id", "string", true, "一般實體（Solid）節點"),
+            p("name", "string", true, "零件顯示名稱"),
+        ],
+        example: r#"{"op":"add_solid_to_library","id":"$底座","name":"底座零件","as":"零件"}"#,
+    },
+    OpDoc {
         name: "rename_part",
         summary: "改零件庫零件的顯示名稱。part_id 用 info 查 part_library，或 add_part_to_library 時用 as 綁定的別名。",
         params: &[
@@ -541,7 +550,7 @@ mod tests {
         "group", "ungroup", "duplicate", "add_face", "add_sketch", "extrude", "revolve", "boolean", "pattern", "align", "import",
         "convert_mesh", "fillet", "chamfer", "shell", "face_extrude", "add_constraint", "remove_constraint",
         "update_dimension", "set_constraint_enabled", "import_assembly", "reimport_assembly",
-        "set_instance_hidden", "add_part_to_library", "rename_part", "set_part_color", "delete_part",
+        "set_instance_hidden", "add_part_to_library", "add_solid_to_library", "rename_part", "set_part_color", "delete_part",
         "add_instance", "reimport_part", "set_explode", "set_explode_override", "add_hole_spec",
         "update_hole_spec", "delete_hole_spec", "add_hole", "delete_hole", "set_hole_spec",
         "replace_hole_spec", "undo", "redo",
