@@ -1,0 +1,34 @@
+name: Check
+
+# 每次推分支 / 開 PR 都跑：純 Rust crate 的測試與檢查，不用等 WASM 完整編譯。
+# geom、doc 是純 Rust，可直接測；session 只要 cargo check（它的測試要引擎，不在這跑）。
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: check-${{ runner.os }}-
+
+      - name: 測試 2D 約束求解器與文件模型
+        run: cargo test -p geom -p doc
+
+      - name: 檢查 Session（不跑需引擎的測試）
+        run: cargo check -p session
