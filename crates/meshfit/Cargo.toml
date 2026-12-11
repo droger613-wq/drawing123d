@@ -1,6 +1,6 @@
 [package]
 name = "meshfit"
-version = "0.17.0"
+version = "0.18.1"
 edition = "2024"
 
 # L1 純 Rust 網格演算法（曲面分區、擬合、減面、PN 曲面）。要能編成 WASM：
