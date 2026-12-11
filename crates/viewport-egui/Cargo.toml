@@ -1,6 +1,6 @@
 [package]
 name = "viewport-egui"
-version = "0.18.1"
+version = "0.18.2"
 edition = "2024"
 
 # L5 視口整合層（以 egui_wgpu::CallbackTrait 將 viewport-gpu 嵌入 egui 視窗）。
