@@ -1,6 +1,6 @@
 [package]
 name = "nurbs"
-version = "0.20.0"
+version = "0.20.1"
 edition = "2024"
 
 # L1 NURBS 曲面運算。curvo 與 nalgebra 只能出現在本套件內，公開介面只用 geom 的型別。
