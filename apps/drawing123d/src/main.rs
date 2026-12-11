@@ -2488,6 +2488,10 @@ impl eframe::App for App {
                     let sid = ss.sketch_id.clone();
                     self.exec(Command::UpdateDimension { sketch_id: sid, constraint_id, value });
                 }
+                SketchUiAction::SetConstraintEnabled { constraint_id, enabled } => {
+                    let sid = ss.sketch_id.clone();
+                    self.exec(Command::SetConstraintEnabled { sketch_id: sid, constraint_id, enabled });
+                }
                 SketchUiAction::None => {}
             }
         }

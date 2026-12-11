@@ -154,6 +154,9 @@ pub enum Command {
     RemoveConstraint { sketch_id: String, constraint_id: String },
     /// 2D 草圖約束（v0.18）：改驅動尺寸的值（Distance／Angle／Radius；Angle 用弧度）。
     UpdateDimension { sketch_id: String, constraint_id: String, value: f64 },
+    /// 2D 草圖約束：啟用／停用單一約束。停用不刪定義、不動圖元；
+    /// 重新啟用時先在副本上試解，收斂才寫入（圖元可能被拉回約束狀態）。
+    SetConstraintEnabled { sketch_id: String, constraint_id: String, enabled: bool },
     /// 匯入 2D 向量檔成草圖；`contours` 有值時為可直接拉伸的「2D 面」。單筆 Undo。
     Import2d { name: String, entities: Vec<SketchEntity>, contours: Option<Vec<Vec<Vec2>>> },
     /// 「2D 面」轉為一般可編輯草圖。
@@ -993,6 +996,37 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok("已更新尺寸".into())
+            }
+            Command::SetConstraintEnabled { sketch_id, constraint_id, enabled } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要設定約束的草圖".into()),
+                };
+                let Some(c) = constraints.iter_mut().find(|c| c.id() == constraint_id) else {
+                    return Err(format!("找不到約束 {constraint_id}"));
+                };
+                if c.is_enabled() == enabled {
+                    // 已經是這個狀態：不寫入、不記歷程。
+                    return Ok(if enabled { "已啟用約束".into() } else { "已停用約束".into() });
+                }
+                c.set_enabled(enabled);
+                if enabled {
+                    // 重新啟用：先在副本上試解，收斂才寫入，失敗不留殘留。
+                    let r = geom::sketch_constraints::solve(&mut entities, &constraints);
+                    if !r.converged {
+                        return Err("啟用這個約束後求解不收斂，已還原".into());
+                    }
+                }
+                // 停用不動圖元、不重解，只把開關關掉。
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要設定約束的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(if enabled { "已啟用約束".into() } else { "已停用約束".into() })
             }
             Command::Import2d { name, entities, contours } => {
                 if entities.is_empty() {
@@ -2290,13 +2324,13 @@ fn step_asm() -> StepAssembly {
         // 加 Horizontal（線本來就水平），再加 Radius 驅動尺寸。
         s.execute(Command::AddConstraint {
             sketch_id: sketch_id.clone(),
-            constraint: SketchConstraint::Horizontal { id: "c_1".into(), line: "e_1".into() },
+            constraint: SketchConstraint::Horizontal { enabled: true, id: "c_1".into(), line: "e_1".into() },
         })
         .unwrap();
         assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 1);
         s.execute(Command::AddConstraint {
             sketch_id: sketch_id.clone(),
-            constraint: SketchConstraint::Radius { id: "c_2".into(), circle: "e_2".into(), value: 4.0 },
+            constraint: SketchConstraint::Radius { enabled: true, id: "c_2".into(), circle: "e_2".into(), value: 4.0 },
         })
         .unwrap();
         assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
@@ -2321,10 +2355,51 @@ fn step_asm() -> StepAssembly {
         assert!(s
             .execute(Command::AddConstraint {
                 sketch_id: sketch_id.clone(),
-                constraint: SketchConstraint::Radius { id: "c_3".into(), circle: "e_2".into(), value: 5.0 },
+                constraint: SketchConstraint::Radius { enabled: true, id: "c_3".into(), circle: "e_2".into(), value: 5.0 },
             })
             .is_err());
         assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn sketch_constraint_disable_enable_and_undo() {
+        let mut s = Session::default();
+        let sketch_id = s.doc.add_sketch(
+            Transform::default(),
+            None,
+            Some("草圖 1"),
+            vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 3.0 }],
+        );
+        s.execute(Command::AddConstraint {
+            sketch_id: sketch_id.clone(),
+            constraint: SketchConstraint::Radius { enabled: true, id: "c_1".into(), circle: "e_1".into(), value: 4.0 },
+        })
+        .unwrap();
+        // 停用：定義還在、圖元不動；同狀態再停用一次不記歷程。
+        s.execute(Command::SetConstraintEnabled { sketch_id: sketch_id.clone(), constraint_id: "c_1".into(), enabled: false })
+            .unwrap();
+        let cons = s.doc.sketch_constraints(&sketch_id).unwrap();
+        assert_eq!(cons.len(), 1);
+        assert!(!cons[0].is_enabled());
+        s.execute(Command::SetConstraintEnabled { sketch_id: sketch_id.clone(), constraint_id: "c_1".into(), enabled: false })
+            .unwrap();
+        // 找不到的約束 id 要報錯、不留殘留。
+        assert!(s
+            .execute(Command::SetConstraintEnabled { sketch_id: sketch_id.clone(), constraint_id: "c_nope".into(), enabled: true })
+            .is_err());
+        // Undo 一次就回到啟用（同狀態那次沒記歷程）。
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.sketch_constraints(&sketch_id).unwrap()[0].is_enabled());
+        s.execute(Command::Redo).unwrap();
+        assert!(!s.doc.sketch_constraints(&sketch_id).unwrap()[0].is_enabled());
+        // 重新啟用：求解把半徑拉回尺寸值 4。
+        s.execute(Command::SetConstraintEnabled { sketch_id: sketch_id.clone(), constraint_id: "c_1".into(), enabled: true })
+            .unwrap();
+        assert!(s.doc.sketch_constraints(&sketch_id).unwrap()[0].is_enabled());
+        assert!(matches!(
+            s.doc.get(&sketch_id).unwrap(),
+            SceneNode::Sketch(sk) if matches!(&sk.entities[0], SketchEntity::Circle { r, .. } if (*r - 4.0).abs() < 1e-6)
+        ));
     }
 
     #[test]

@@ -2123,7 +2123,7 @@ mod tests {
         assert!(v.get("constraints").is_none(), "{v}");
         let old: SceneNode = serde_json::from_value(v).unwrap();
         assert!(matches!(&old, SceneNode::Sketch(sk) if sk.constraints.is_empty()));
-        let c = SketchConstraint::Horizontal { id: "c_1".into(), line: "e_1".into() };
+        let c = SketchConstraint::Horizontal { enabled: true, id: "c_1".into(), line: "e_1".into() };
         assert!(doc.set_sketch_constraints(&id, vec![c.clone()]));
         let v = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
         assert_eq!(v["constraints"].as_array().unwrap().len(), 1);
