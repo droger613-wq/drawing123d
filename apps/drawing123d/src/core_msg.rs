@@ -39,6 +39,10 @@ const EXACT: &[(&str, &str)] = &[
     ("已建立 2D 草圖", "msg.core_session.sketch_created"),
     ("找不到要更新的草圖", "err.core_session.sketch_missing"),
     ("已更新草圖內容", "msg.core_session.sketch_updated"),
+    ("已啟用約束", "msg.core_session.constraint_enabled"),
+    ("已停用約束", "msg.core_session.constraint_disabled"),
+    ("找不到要設定約束的草圖", "err.core_session.constraint_sketch_missing"),
+    ("啟用這個約束後求解不收斂，已還原", "err.core_session.constraint_enable_no_converge"),
     ("檔案中沒有可匯入的 2D 幾何", "err.core_session.no_2d_in_file"),
     ("請先選取 2D 面", "err.core_session.need_face2d"),
     ("已轉為可編輯草圖", "msg.core_session.to_sketch"),
@@ -286,6 +290,22 @@ const EXACT: &[(&str, &str)] = &[
     ("爆炸方向或距離不正確", "err.core_session.explode_bad_override"),
     ("找不到要設定爆炸方向的實例", "err.core_session.explode_missing"),
     ("爆炸狀態下不能對齊或面貼附，請先歸位（爆炸 0%）再擺放", "err.core_session.explode_blocked"),
+    // V0.20 階段 4：挖孔與共用孔規格（session/doc 新增訊息；帶變數的在 PATTERNS）
+    ("已刪除孔", "msg.core_session.hole_deleted"),
+    ("孔規格名稱不可空白", "err.core_session.hole_spec_name_blank"),
+    ("孔徑必須大於 0", "err.core_session.hole_diameter_positive"),
+    ("螺紋規格不可空白", "err.core_session.hole_thread_blank"),
+    ("螺紋規格太長", "err.core_session.hole_thread_too_long"),
+    ("孔深必須大於 0", "err.core_session.hole_depth_positive"),
+    ("沉孔直徑必須大於孔徑", "err.core_session.hole_countersink_diameter"),
+    ("沉孔深度必須大於 0", "err.core_session.hole_countersink_depth_positive"),
+    ("沉孔深度必須小於孔深", "err.core_session.hole_countersink_depth_lt"),
+    ("找不到孔規格", "err.core_session.hole_spec_missing"),
+    ("找不到要打孔的 Instance", "err.core_session.hole_instance_missing"),
+    ("孔的位置或方向不正確", "err.core_session.hole_bad_position"),
+    ("找不到這顆孔", "err.core_session.hole_missing"),
+    ("批次更換前後規格相同", "err.core_session.hole_replace_same"),
+    ("沒有可批次更換的孔", "err.core_session.hole_replace_none"),
     // [EXACT 結尾]
 ];
 
@@ -370,6 +390,15 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["仍有 ", " 個 Instance 使用這個零件，無法刪除"], "err.core_session.part_in_use"),
     // V0.19 階段 3：爆炸圖
     (&["爆炸圖 ", "%"], "msg.core_session.explode_set"),
+    // V0.20 階段 4：挖孔與共用孔規格
+    (&["已新增孔規格「", "」"], "msg.core_session.hole_spec_added"),
+    (&["已更新孔規格「", "」（", " 顆孔一起更新）"], "msg.core_session.hole_spec_updated"),
+    (&["已刪除孔規格「", "」"], "msg.core_session.hole_spec_deleted"),
+    (&["已打孔（", "）"], "msg.core_session.hole_drilled"),
+    (&["這顆孔已是「", "」"], "msg.core_session.hole_already_spec"),
+    (&["已將這顆孔改為「", "」"], "msg.core_session.hole_spec_changed"),
+    (&["已將 ", " 顆孔由「", "」改為「", "」"], "msg.core_session.hole_spec_replaced"),
+    (&["仍有 ", " 顆孔使用這個規格，無法刪除；請先批次改指到其他規格"], "err.core_session.hole_spec_in_use"),
     // [PATTERNS 結尾]
 ];
 

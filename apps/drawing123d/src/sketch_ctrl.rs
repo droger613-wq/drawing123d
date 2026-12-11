@@ -8,8 +8,8 @@ use geom::sketch::{
     sample_entity, snap_drag_point, snap_points, sub2, trim_entity, SketchSnapKind,
 };
 use geom::sketch_constraints::{
-    auto_coincident, auto_orientation, find_point_near, solve, would_conflict, EndPoint, PointRef,
-    SketchConstraint,
+    auto_coincident, auto_orientation, find_point_near, solve, solve_pinned, would_conflict,
+    EndPoint, PointRef, SketchConstraint,
 };
 use geom::SketchEntity;
 use i18n::I18n;
@@ -126,6 +126,8 @@ pub enum SketchUiAction {
     RemoveConstraint(String),
     /// 改驅動尺寸的值（工具列的尺寸欄位；Angle 傳弧度，UI 顯示度）。
     UpdateDimension { constraint_id: String, value: f64 },
+    /// 啟用／停用單一約束（約束清單每列的 checkbox）。
+    SetConstraintEnabled { constraint_id: String, enabled: bool },
 }
 
 /// 單次進入 2D 草圖編輯的狀態。
@@ -872,21 +874,44 @@ impl SketchSession {
                         }
                     });
                 }
-                // ---- 已有約束清單：✕ 刪除、尺寸欄位改數字 ----
+                // ---- 已有約束清單：checkbox 啟用/停用、✕ 刪除、尺寸欄位改數字 ----
                 if !constraints.is_empty() {
                     ui.strong(i18n.t("panel.sketch.constraints_list"));
                     // 清掉已經不存在的約束的輸入框文字
                     self.dim_bufs.retain(|k, _| constraints.iter().any(|c| c.id() == k));
                     for c in constraints {
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(constraint_summary(c, i18n)).size(11.5).color(LIGHT_CAD.muted));
+                            // 停用的約束不參與求解但保留定義，勾回來就恢復。
+                            let mut enabled = c.is_enabled();
+                            if ui
+                                .checkbox(&mut enabled, "")
+                                .on_hover_text(i18n.t("panel.sketch.constraint_enabled"))
+                                .changed()
+                            {
+                                act = SketchUiAction::SetConstraintEnabled {
+                                    constraint_id: c.id().to_owned(),
+                                    enabled,
+                                };
+                            }
+                            // 停用時整列灰字＋刪除線，一眼分得出來；尺寸欄位也停用。
+                            let mut summary = egui::RichText::new(constraint_summary(c, i18n))
+                                .size(11.5)
+                                .color(LIGHT_CAD.muted);
+                            if !c.is_enabled() {
+                                summary = summary.strikethrough().weak();
+                            }
+                            ui.label(summary);
                             if ui.small_button("✕").clicked() {
                                 act = SketchUiAction::RemoveConstraint(c.id().to_owned());
                             }
                             // 尺寸約束：數字欄位改值（Angle 顯示度，寫入時轉弧度）。
                             if let Some((display, unit)) = dim_display(c) {
                                 let buf = self.dim_bufs.entry(c.id().to_owned()).or_insert_with(|| format!("{display:.2}"));
-                                let (v, resp) = num_field_unit(ui, "", buf, 44.0, unit);
+                                let (v, resp) = ui
+                                    .add_enabled_ui(c.is_enabled(), |ui| {
+                                        num_field_unit(ui, "", buf, 44.0, unit)
+                                    })
+                                    .inner;
                                 if let Some(v) = v {
                                     let value = if matches!(c, SketchConstraint::Angle { .. }) { v.to_radians() } else { v };
                                     act = SketchUiAction::UpdateDimension { constraint_id: c.id().to_owned(), value };
@@ -1080,7 +1105,8 @@ impl SketchSession {
                 if !move_point(&mut cand, pr, eff_local) {
                     return None;
                 }
-                let r = solve(&mut cand, constraints);
+                // pin 被拖點：角落要真的跟到游標位置，不要 lag 在目標後面。
+                let r = solve_pinned(&mut cand, constraints, Some(pr));
                 if r.converged && r.failed.is_empty() {
                     drag.last_good = cand;
                     drag.failed_toast_shown = false;
@@ -1276,6 +1302,7 @@ fn collect_auto_constraints(
                 for (pb, qb) in entity_points(eb) {
                     if dist2(qa, qb) <= tol {
                         let c = SketchConstraint::Coincident {
+                            enabled: true,
                             id: format!("c_auto_{a}_{}_{b}_{}", point_str(pa), point_str(pb)),
                             a: PointRef { entity: a.clone(), point: pa },
                             b: PointRef { entity: b.clone(), point: pb },
@@ -1476,11 +1503,11 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
     match (kind, selected) {
         ("horizontal", [e]) => {
             let id = entity_id(e).to_owned();
-            Some(SketchConstraint::Horizontal { id: format!("c_manual_{id}_h"), line: id })
+            Some(SketchConstraint::Horizontal { enabled: true, id: format!("c_manual_{id}_h"), line: id })
         }
         ("vertical", [e]) => {
             let id = entity_id(e).to_owned();
-            Some(SketchConstraint::Vertical { id: format!("c_manual_{id}_v"), line: id })
+            Some(SketchConstraint::Vertical { enabled: true, id: format!("c_manual_{id}_v"), line: id })
         }
         ("radius", [e]) => {
             let id = entity_id(e).to_owned();
@@ -1488,11 +1515,12 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
                 SketchEntity::Circle { r, .. } | SketchEntity::Arc { r, .. } => *r,
                 _ => return None,
             };
-            Some(SketchConstraint::Radius { id: format!("c_manual_{id}_r"), circle: id, value: r })
+            Some(SketchConstraint::Radius { enabled: true, id: format!("c_manual_{id}_r"), circle: id, value: r })
         }
         ("coincident", [a, b]) => {
             let (pa, pb, _) = nearest_points(a, b)?;
             Some(SketchConstraint::Coincident {
+                enabled: true,
                 id: format!("c_manual_{}_{}_{}_{}", pa.entity, point_str(pa.point), pb.entity, point_str(pb.point)),
                 a: pa,
                 b: pb,
@@ -1500,19 +1528,19 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
         }
         ("parallel", [a, b]) => {
             let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
-            Some(SketchConstraint::Parallel { id: format!("c_manual_{ia}_{ib}_par"), a: ia, b: ib })
+            Some(SketchConstraint::Parallel { enabled: true, id: format!("c_manual_{ia}_{ib}_par"), a: ia, b: ib })
         }
         ("perpendicular", [a, b]) => {
             let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
-            Some(SketchConstraint::Perpendicular { id: format!("c_manual_{ia}_{ib}_perp"), a: ia, b: ib })
+            Some(SketchConstraint::Perpendicular { enabled: true, id: format!("c_manual_{ia}_{ib}_perp"), a: ia, b: ib })
         }
         ("tangent", [a, b]) => {
             let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
-            Some(SketchConstraint::Tangent { id: format!("c_manual_{ia}_{ib}_tan"), a: ia, b: ib })
+            Some(SketchConstraint::Tangent { enabled: true, id: format!("c_manual_{ia}_{ib}_tan"), a: ia, b: ib })
         }
         ("equal", [a, b]) => {
             let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
-            Some(SketchConstraint::Equal { id: format!("c_manual_{ia}_{ib}_eq"), a: ia, b: ib })
+            Some(SketchConstraint::Equal { enabled: true, id: format!("c_manual_{ia}_{ib}_eq"), a: ia, b: ib })
         }
         ("point_on_line", [a, b]) => {
             let (point_ent, line_id) = if matches!(a, SketchEntity::Line { .. }) {
@@ -1532,6 +1560,7 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
                 _ => return None,
             };
             Some(SketchConstraint::PointOnLine {
+                enabled: true,
                 id: format!("c_manual_{}_{}_pol", point.entity, line_id),
                 point,
                 line: line_id,
@@ -1540,6 +1569,7 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
         ("distance", [a, b]) => {
             let (pa, pb, d) = nearest_points(a, b)?;
             Some(SketchConstraint::Distance {
+                enabled: true,
                 id: format!("c_manual_{}_{}_{}_{}_dist", pa.entity, point_str(pa.point), pb.entity, point_str(pb.point)),
                 a: pa,
                 b: pb,
@@ -1554,7 +1584,7 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
             let d2 = norm2(sub2(*b2, *a2));
             let ang = dot2(d1, d2).clamp(-1.0, 1.0).acos();
             let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
-            Some(SketchConstraint::Angle { id: format!("c_manual_{ia}_{ib}_ang"), a: ia, b: ib, value: ang })
+            Some(SketchConstraint::Angle { enabled: true, id: format!("c_manual_{ia}_{ib}_ang"), a: ia, b: ib, value: ang })
         }
         _ => None,
     }

@@ -38,7 +38,8 @@ impl Api {
         let mut scene = Scene { triangles: Vec::new(), lines: Vec::new() };
         let mut objects = 0usize;
 
-        for f in session.doc.flatten(false).iter().filter(|f| picked(f.top_id, f.id)) {
+        // 顯示用攤平：套爆炸位移（set_explode 的百分比）；query／export 維持模型座標
+        for f in session.doc.flatten_display(false).iter().filter(|f| picked(f.top_id, f.id)) {
             objects += 1;
             let out = self.kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
             let m = &out.mesh;
@@ -89,6 +90,7 @@ impl Api {
             "height": height,
             "view": name,
             "objects": objects,
+            "explode_percent": session.doc.explode_percent,
         });
         Ok((result, png))
     }
@@ -153,6 +155,7 @@ mod tests {
         let reader = png::Decoder::new(std::io::Cursor::new(&data)).read_info().unwrap();
         assert_eq!((reader.info().width, reader.info().height), (800, 600));
         assert_eq!(v["width"], 800);
+        assert_eq!(v["explode_percent"], 0.0);
     }
 
     #[test]

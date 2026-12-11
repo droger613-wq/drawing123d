@@ -337,6 +337,10 @@ impl App {
             self.set_ok(self.tr("msg.sketch.drag_cancelled").to_owned());
             return;
         }
+        // 打孔工具啟用中先取消打孔
+        if self.cancel_hole_tool() {
+            return;
+        }
         // 放置與縮放面板自行處理 Esc
         if self.panels.place.is_some() || self.scale_panel_open() {
             return;

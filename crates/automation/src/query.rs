@@ -5,10 +5,10 @@ use crate::args::QueryArgs;
 use crate::project;
 use crate::topology::{self, round6};
 use crate::{Api, ApiError, ApiResult, Code};
-use doc::{FlatSketch, FlatSolid, SceneNode};
+use doc::{Doc, FlatSketch, FlatSolid, SceneNode};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const DEFAULT_LIMIT: usize = 100;
 
@@ -37,10 +37,11 @@ impl Api {
             }
         }
 
+        let sources = source_map(doc);
         let mut objects = Vec::new();
         for flat in doc.flatten(true) {
             if wanted.contains(flat.id) {
-                objects.push(solid_entry(&mut self.kernel, &flat, a, limit));
+                objects.push(solid_entry(&mut self.kernel, &flat, a, limit, sources.get(flat.id)));
             }
         }
         for flat in doc.sketches(true) {
@@ -74,9 +75,59 @@ fn collect_leaf_ids(n: &SceneNode, out: &mut HashSet<String>) {
     }
 }
 
+/// 葉實體的來源標示（既有欄位不變、只加欄位）：組裝實例給
+/// `assembly_id`／`proto_id`／`name`／`part_id`（未連結零件庫為 null）／
+/// `hole_count`；Instance 節點給 `part_id`／`hole_count`；一般 Solid
+/// 不在表裡、不加欄位。`top_id` 在群組內只是最上層節點，組裝實例的
+/// 所屬組裝要看 `assembly_id`。
+fn source_map(doc: &Doc) -> HashMap<String, Value> {
+    fn walk(n: &SceneNode, out: &mut HashMap<String, Value>) {
+        match n {
+            SceneNode::Group(g) => {
+                for c in &g.children {
+                    walk(c, out);
+                }
+            }
+            SceneNode::Assembly(a) => {
+                for inst in &a.instances {
+                    out.insert(
+                        inst.id.clone(),
+                        json!({
+                            "assembly_id": a.id,
+                            "proto_id": inst.proto_id,
+                            "name": inst.name,
+                            "part_id": inst.part_id,
+                            "hole_count": inst.holes.len(),
+                        }),
+                    );
+                }
+            }
+            SceneNode::Instance(i) => {
+                out.insert(
+                    i.id.clone(),
+                    json!({"part_id": i.part_id, "hole_count": i.holes.len()}),
+                );
+            }
+            SceneNode::Solid(_) | SceneNode::Sketch(_) => {}
+        }
+    }
+    let mut out = HashMap::new();
+    for n in &doc.nodes {
+        walk(n, &mut out);
+    }
+    out
+}
+
 /// 一個實體的量測值。網格失敗時只把這一筆改成錯誤，其他物件照常回傳。
-fn solid_entry<K: GeometryKernel>(kernel: &mut K, f: &FlatSolid, a: &QueryArgs, limit: usize) -> Value {
-    match kernel.mesh(&f.geom) {
+/// `source` 是來源標示欄位（見 `source_map`），成功與錯誤都附上。
+fn solid_entry<K: GeometryKernel>(
+    kernel: &mut K,
+    f: &FlatSolid,
+    a: &QueryArgs,
+    limit: usize,
+    source: Option<&Value>,
+) -> Value {
+    let mut entry = match kernel.mesh(&f.geom) {
         Err(msg) => json!({
             "id": f.id,
             "top_id": f.top_id,
@@ -119,7 +170,15 @@ fn solid_entry<K: GeometryKernel>(kernel: &mut K, f: &FlatSolid, a: &QueryArgs, 
             entry["truncated"] = json!(truncated);
             entry
         }
+    };
+    if let (Some(source), Some(obj)) = (source, entry.as_object_mut())
+        && let Some(fields) = source.as_object()
+    {
+        for (k, v) in fields {
+            obj.insert(k.clone(), v.clone());
+        }
     }
+    entry
 }
 
 /// 草圖：`face` 為真表示整個面一起拉伸，不需要選區域，`regions` 給空陣列。

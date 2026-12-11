@@ -7,7 +7,7 @@ use crate::{Api, ApiError, ApiResult, Code};
 use doc::{Doc, SceneNode};
 use serde_json::{json, Value};
 use session::Session;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAX_OPS: usize = 1000;
 
@@ -124,41 +124,41 @@ fn run_one(
     let before = snapshot(&session.doc);
     let message = manage::apply(session, kernel, paths, &op)?;
     let after = snapshot(&session.doc);
-
-    let created: Vec<String> = after.order.iter().filter(|id| !before.map.contains_key(*id)).cloned().collect();
-    let removed: Vec<String> = before.order.iter().filter(|id| !after.map.contains_key(*id)).cloned().collect();
-    let modified: Vec<String> = after
-        .order
-        .iter()
-        .filter(|id| match (before.map.get(*id), after.map.get(*id)) {
-            (Some(b), Some(a)) => b != a,
-            _ => false,
-        })
-        .cloned()
-        .collect();
+    let (created, removed, modified) = diff(&before, &after);
 
     Ok(Step { op: op_name, message, alias, created, removed, modified })
 }
 
-/// 把 `id`、`sketch`、`host` 的 `$名稱`，以及 `ids` 陣列裡的 `$名稱`，換成實際的 id。
-/// `$last` 指最近一個有新增物件的操作。
+/// 把 id 引用欄位的 `$名稱` 換成實際的 id：單值欄位是 `id`、`sketch`、`host`
+/// 與所有以 `_id` 結尾的鍵名（`sketch_id`、`constraint_id`、`part_id`、
+/// `spec_id`、`hole_id`、`assembly_id`、`instance_id`、`from_spec_id`…），
+/// 陣列欄位是 `ids` 與所有以 `_ids` 結尾的鍵名。巢狀物件／陣列裡的同名鍵
+/// 一併處理。`$last` 指最近一個有新增物件的操作。
+///
+/// 目前沒有「以 `_id` 結尾但不是 id 引用」的欄位；值不是 `$` 開頭的字串
+/// 一律不動，所以一般 id、名稱等欄位不會被誤傷。
 fn resolve_aliases(v: &mut Value, aliases: &BTreeMap<String, Vec<String>>, last: &[String]) -> Result<(), ApiError> {
-    let Some(map) = v.as_object_mut() else { return Ok(()) };
-    for (key, val) in map.iter_mut() {
-        match key.as_str() {
-            "id" | "sketch" | "host" => {
-                if let Value::String(s) = val
+    match v {
+        Value::Object(map) => {
+            for (key, val) in map.iter_mut() {
+                let single = matches!(key.as_str(), "id" | "sketch" | "host") || key.ends_with("_id");
+                if single
+                    && let Value::String(s) = val
                     && let Some(name) = s.strip_prefix('$')
                 {
                     let ids = lookup(name, aliases, last)?;
                     if ids.len() != 1 {
-                        return Err(ApiError::new(Code::Ambiguous, format!("別名 ${name} 對應到 {} 個物件，這裡只能用一個", ids.len())));
+                        return Err(ApiError::new(
+                            Code::Ambiguous,
+                            format!("別名 ${name} 對應到 {} 個物件，這裡只能用一個", ids.len()),
+                        ));
                     }
                     *s = ids[0].clone();
+                    continue;
                 }
-            }
-            "ids" => {
-                if let Value::Array(arr) = val {
+                if (key == "ids" || key.ends_with("_ids"))
+                    && let Value::Array(arr) = val
+                {
                     let mut out = Vec::new();
                     for item in arr.drain(..) {
                         match item {
@@ -169,12 +169,20 @@ fn resolve_aliases(v: &mut Value, aliases: &BTreeMap<String, Vec<String>>, last:
                         }
                     }
                     *arr = out;
+                    continue;
                 }
+                resolve_aliases(val, aliases, last)?;
             }
-            _ => {}
+            Ok(())
         }
+        Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                resolve_aliases(item, aliases, last)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn lookup(name: &str, aliases: &BTreeMap<String, Vec<String>>, last: &[String]) -> Result<Vec<String>, ApiError> {
@@ -190,27 +198,107 @@ fn lookup(name: &str, aliases: &BTreeMap<String, Vec<String>>, last: &[String]) 
         .ok_or_else(|| ApiError::new(Code::NotFound, format!("找不到別名：${name}")))
 }
 
-/// 文件的快照：節點的文件順序（遞迴，含群組內的物件）與各 id 的內容。
+/// 文件的快照：節點的文件順序（遞迴，含群組內的物件）與各 id 的內容，
+/// 外加非節點的新增 id（零件庫 part_id、孔規格 id、孔 id、約束 id）。
+///
+/// 非節點 id 只進 `created`（讓 `as` 別名能綁、後續操作能用 `$別名` 引用），
+/// 不進 `removed`／`modified`，那兩個維持「場景節點」的語義不變。
+/// 內部鍵帶 owner（孔帶所屬 instance、約束帶所屬草圖）：約束 id 是每張草圖
+/// 各自的命名空間，兩張草圖都有 `c_1` 時，新加的那條仍要能被 diff 抓到。
 struct Snapshot {
     order: Vec<String>,
     map: HashMap<String, SceneNode>,
+    /// (內部鍵, 對外 id)，依文件順序：零件庫、孔規格、再走節點樹的孔／約束。
+    extra_order: Vec<(String, String)>,
+    extra: HashSet<String>,
+}
+
+impl Snapshot {
+    fn push_extra(&mut self, key: String, id: &str) {
+        if self.extra.insert(key.clone()) {
+            self.extra_order.push((key, id.to_owned()));
+        }
+    }
 }
 
 fn snapshot(doc: &Doc) -> Snapshot {
     fn walk(n: &SceneNode, snap: &mut Snapshot) {
         snap.order.push(n.id().to_owned());
         snap.map.insert(n.id().to_owned(), n.clone());
-        if let SceneNode::Group(g) = n {
-            for c in &g.children {
-                walk(c, snap);
+        match n {
+            SceneNode::Group(g) => {
+                for c in &g.children {
+                    walk(c, snap);
+                }
             }
+            SceneNode::Sketch(sk) => {
+                for c in &sk.constraints {
+                    snap.push_extra(format!("constraint\0{}\0{}", sk.id, c.id()), c.id());
+                }
+            }
+            SceneNode::Assembly(a) => {
+                for inst in &a.instances {
+                    for h in &inst.holes {
+                        snap.push_extra(format!("hole\0{}\0{}", inst.id, h.id), &h.id);
+                    }
+                }
+            }
+            SceneNode::Instance(i) => {
+                for h in &i.holes {
+                    snap.push_extra(format!("hole\0{}\0{}", i.id, h.id), &h.id);
+                }
+            }
+            SceneNode::Solid(_) => {}
         }
     }
-    let mut snap = Snapshot { order: Vec::new(), map: HashMap::new() };
+    let mut snap = Snapshot {
+        order: Vec::new(),
+        map: HashMap::new(),
+        extra_order: Vec::new(),
+        extra: HashSet::new(),
+    };
+    for p in &doc.part_library.parts {
+        snap.push_extra(format!("part\0{}", p.part_id), &p.part_id);
+    }
+    for s in &doc.hole_specs {
+        snap.push_extra(format!("spec\0{}", s.id), &s.id);
+    }
     for n in &doc.nodes {
         walk(n, &mut snap);
     }
     snap
+}
+
+/// 執行前後快照的差異：`created` 是新節點加上新產生的 part／spec／hole／
+/// constraint id（同一個 id 字串只出現一次）；`removed`／`modified` 只看節點。
+fn diff(before: &Snapshot, after: &Snapshot) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let mut seen: HashSet<String> = HashSet::new();
+    let created: Vec<String> = after
+        .order
+        .iter()
+        .filter(|id| !before.map.contains_key(*id))
+        .chain(
+            after
+                .extra_order
+                .iter()
+                .filter(|(key, _)| !before.extra.contains(key))
+                .map(|(_, id)| id),
+        )
+        .filter(|id| seen.insert((*id).clone()))
+        .cloned()
+        .collect();
+    let removed: Vec<String> =
+        before.order.iter().filter(|id| !after.map.contains_key(*id)).cloned().collect();
+    let modified: Vec<String> = after
+        .order
+        .iter()
+        .filter(|id| match (before.map.get(*id), after.map.get(*id)) {
+            (Some(b), Some(a)) => b != a,
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    (created, removed, modified)
 }
 
 #[cfg(test)]
@@ -337,4 +425,169 @@ mod tests {
         let err = api(&dir).run(&a).unwrap_err();
         assert_eq!(err.code, Code::Schema);
     }
+    #[test]
+    fn 別名替換涵蓋所有_id_結尾欄位與巢狀物件() {
+        let mut aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        aliases.insert("s".into(), vec!["sketch_1".into()]);
+        aliases.insert("c".into(), vec!["c_1".into()]);
+        aliases.insert("spec".into(), vec!["spec_1".into()]);
+        aliases.insert("many".into(), vec!["a_1".into(), "a_2".into()]);
+        let mut v = json!({
+            "op": "set_constraint_enabled",
+            "sketch_id": "$s",
+            "constraint_id": "$c",
+            "from_spec_id": "$spec",
+            "ids": ["$many", "keep"],
+            "instance_ids": ["$s"],
+            "nested": {"spec_id": "$spec", "name": "$s"},
+            "name": "$s",
+            "plain_id": "not-an-alias"
+        });
+        resolve_aliases(&mut v, &aliases, &["last_1".to_owned()]).unwrap();
+        assert_eq!(v["sketch_id"], "sketch_1");
+        assert_eq!(v["constraint_id"], "c_1");
+        assert_eq!(v["from_spec_id"], "spec_1");
+        assert_eq!(v["ids"], json!(["a_1", "a_2", "keep"]));
+        assert_eq!(v["instance_ids"], json!(["sketch_1"]));
+        assert_eq!(v["nested"]["spec_id"], "spec_1");
+        // 非 id 欄位與非 $ 開頭的值不動
+        assert_eq!(v["nested"]["name"], "$s");
+        assert_eq!(v["name"], "$s");
+        assert_eq!(v["plain_id"], "not-an-alias");
+        // $last 在 *_id 欄位也可用
+        let mut v = json!({"hole_id": "$last"});
+        resolve_aliases(&mut v, &aliases, &["hole_9".to_owned()]).unwrap();
+        assert_eq!(v["hole_id"], "hole_9");
+        // 別名對應多個物件時單值欄位回 Ambiguous
+        let mut v = json!({"part_id": "$many"});
+        assert_eq!(resolve_aliases(&mut v, &aliases, &[]).unwrap_err().code, Code::Ambiguous);
+    }
+
+    #[test]
+    fn 快照_diff_新_part_spec_hole_constraint_進_created_不進_removed() {
+        use doc::{
+            AssemblyInstance, AssemblyNode, HoleFeature, HoleSpec, InstanceNode, PartLibraryEntry,
+            SketchNode,
+        };
+        use geom::{SketchConstraint, SketchEntity, Transform};
+
+        let hole = |id: &str| HoleFeature {
+            id: id.into(),
+            position: [0.0; 3],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: "spec_1".into(),
+        };
+        let mut doc = Doc::default();
+        doc.part_library.parts.push(PartLibraryEntry {
+            part_id: "part_1".into(),
+            name: "零件".into(),
+            source_name: "a.step".into(),
+            source_step_hash: "h".into(),
+            source_step_path: None,
+            proto_id: 0,
+            data: String::new(),
+            color: None,
+        });
+        doc.hole_specs.push(HoleSpec {
+            id: "spec_1".into(),
+            name: "M6".into(),
+            diameter: 6.0,
+            thread: None,
+            depth: None,
+            countersink: None,
+        });
+        doc.nodes = vec![
+            SceneNode::Instance(InstanceNode {
+                id: "inst_1".into(),
+                name: "實例".into(),
+                auto: None,
+                t: Transform::default(),
+                part_id: "part_1".into(),
+                color: None,
+                hidden: false,
+                holes: vec![hole("hole_1")],
+                explode_dir: None,
+                explode_dist: None,
+            }),
+            SceneNode::Assembly(AssemblyNode {
+                id: "asm_1".into(),
+                name: "組裝".into(),
+                auto: None,
+                t: Transform::default(),
+                source_name: "a.step".into(),
+                source_hash: "h".into(),
+                source_path: None,
+                data: String::new(),
+                protos: Vec::new(),
+                instances: vec![AssemblyInstance {
+                    id: "ai_1".into(),
+                    proto_id: 0,
+                    matrix: [0.0; 16],
+                    name: None,
+                    parent: None,
+                    color: None,
+                    hidden: false,
+                    part_id: None,
+                    holes: vec![hole("hole_2")],
+                    explode_dir: None,
+                    explode_dist: None,
+                }],
+                hidden: false,
+            }),
+            SceneNode::Sketch(SketchNode {
+                id: "sketch_1".into(),
+                name: "草圖".into(),
+                auto: None,
+                t: Transform::default(),
+                entities: vec![SketchEntity::Line { id: "e_1".into(), a: [0.0, 0.0], b: [1.0, 0.0] }],
+                constraints: vec![SketchConstraint::Horizontal {
+                    id: "c_1".into(),
+                    line: "e_1".into(),
+                    enabled: true,
+                }],
+                face_contours: None,
+                host_id: None,
+                hidden: false,
+            }),
+        ];
+
+        let empty = snapshot(&Doc::default());
+        let full = snapshot(&doc);
+        let (created, removed, modified) = diff(&empty, &full);
+        assert_eq!(
+            created,
+            vec!["inst_1", "asm_1", "sketch_1", "part_1", "spec_1", "hole_1", "hole_2", "c_1"]
+        );
+        assert!(removed.is_empty() && modified.is_empty());
+
+        // 反向：removed 只含節點，part/spec/hole/constraint 不污染 removed/modified
+        let (created, removed, modified) = diff(&full, &empty);
+        assert!(created.is_empty());
+        assert_eq!(removed, vec!["inst_1", "asm_1", "sketch_1"]);
+        assert!(modified.is_empty());
+    }
+
+    #[test]
+    fn add_constraint_的_created_可用_last_引用() {
+        let dir = test_dir("run-constraint-last");
+        new_project(&dir, "p.d123");
+        let ops = vec![
+            json!({"op": "add_sketch", "entities": [{"type": "line", "a": [0, 0], "b": [10, 0]}], "as": "s"}),
+            json!({"op": "add_constraint", "sketch_id": "$s",
+                   "constraint": {"type": "horizontal", "line": "e_1"}}),
+            json!({"op": "set_constraint_enabled", "sketch_id": "$s", "constraint_id": "$last", "enabled": false}),
+            json!({"op": "remove_constraint", "sketch_id": "$s", "constraint_id": "$last"}),
+        ];
+        let mut a = run_args("p.d123", ops);
+        a.out = Some("out.d123".into());
+        let v = api(&dir).run(&a).unwrap();
+        assert_eq!(v["results"][1]["created"], json!(["c_1"]));
+        let loaded = project::load(&Paths::rooted(&dir).unwrap(), "out.d123").unwrap();
+        let sk = match &loaded.session.doc.nodes[0] {
+            SceneNode::Sketch(sk) => sk,
+            other => panic!("應是草圖，實際 {other:?}"),
+        };
+        assert!(sk.constraints.is_empty());
+    }
+
 }

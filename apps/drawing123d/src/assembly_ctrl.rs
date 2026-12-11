@@ -544,6 +544,7 @@ impl App {
                         ],
                     ),
                     hidden: inst.hidden,
+                    holes: inst.holes.len(),
                 }
             })
             .collect();
@@ -631,6 +632,12 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add_space(28.0);
                     let mut detail = format!("{} · {}", row.proto_label, row.pos);
+                    if row.holes > 0 {
+                        detail.push_str(&self.tr_args(
+                            "panel.holes.count",
+                            &[("count", &row.holes.to_string())],
+                        ));
+                    }
                     if row.color.is_none() {
                         detail.push_str(" · ");
                         detail.push_str(self.tr("panel.assembly.inherit_color"));
@@ -693,7 +700,7 @@ impl App {
     }
 
     /// 爆炸編輯的目標：選取的組裝實例優先，否則選取的 Instance 節點。
-    fn explode_edit_target(&self) -> Option<(Option<String>, String)> {
+    pub(crate) fn explode_edit_target(&self) -> Option<(Option<String>, String)> {
         if let Some((aid, iid)) = &self.assembly.selected_instance {
             return Some((Some(aid.clone()), iid.clone()));
         }
@@ -857,6 +864,7 @@ struct AssemblyInstanceRow {
     color: Option<String>,
     pos: String,
     hidden: bool,
+    holes: usize,
 }
 
 /// WASM 選檔：新匯入與重新匯入共用同一個 WebAction，`target` 帶目標組裝 id。

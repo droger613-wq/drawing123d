@@ -1,13 +1,16 @@
 //! 操作的 JSON 形式與共用的檢查。每個操作最後都經 `Session`，先驗算幾何核心再提交。
 
+pub mod assembly;
 pub mod combine;
 pub mod create;
 pub mod feature;
+pub mod holes;
 pub mod import;
 pub mod manage;
+pub mod sketch;
 
 use crate::{ApiError, Code};
-use doc::{Doc, SceneNode};
+use doc::{AssemblyNode, Doc, HoleSpec, PartLibraryEntry, SceneNode};
 use geom::{Axis3D, PrimKind, SketchEntity};
 use kernel_api::GeometryKernel;
 use serde::Deserialize;
@@ -96,6 +99,71 @@ pub enum Op {
         draft_deg: f64,
         #[serde(default)]
         mode: Mode,
+    },
+    AddConstraint { sketch_id: String, constraint: sketch::ConstraintSpec },
+    RemoveConstraint { sketch_id: String, constraint_id: String },
+    UpdateDimension {
+        sketch_id: String,
+        constraint_id: String,
+        value: Option<f64>,
+        value_deg: Option<f64>,
+    },
+    SetConstraintEnabled { sketch_id: String, constraint_id: String, enabled: bool },
+    ImportAssembly { path: String },
+    ReimportAssembly { id: String, path: String },
+    SetInstanceHidden { assembly_id: String, instance_id: String, hidden: bool },
+    AddPartToLibrary { assembly_id: String, proto_id: u32, name: String },
+    RenamePart { part_id: String, name: String },
+    SetPartColor { part_id: String, color: Option<String> },
+    DeletePart { part_id: String },
+    AddInstance {
+        part_id: String,
+        pos: Option<[f64; 3]>,
+        rot_deg: Option<[f64; 3]>,
+        scale: Option<[f64; 3]>,
+    },
+    ReimportPart { part_id: String, path: String, proto_id: u32 },
+    SetExplode { percent: f64 },
+    SetExplodeOverride {
+        assembly_id: Option<String>,
+        instance_id: String,
+        dir: Option<[f64; 3]>,
+        dist: Option<f64>,
+    },
+    AddHoleSpec {
+        name: String,
+        diameter: f64,
+        thread: Option<String>,
+        depth: Option<f64>,
+        countersink: Option<holes::CountersinkSpec>,
+    },
+    UpdateHoleSpec {
+        spec_id: String,
+        name: String,
+        diameter: f64,
+        thread: Option<String>,
+        depth: Option<f64>,
+        countersink: Option<holes::CountersinkSpec>,
+    },
+    DeleteHoleSpec { spec_id: String },
+    AddHole {
+        assembly_id: Option<String>,
+        instance_id: String,
+        position: [f64; 3],
+        direction: [f64; 3],
+        spec_id: String,
+    },
+    DeleteHole { assembly_id: Option<String>, instance_id: String, hole_id: String },
+    SetHoleSpec {
+        assembly_id: Option<String>,
+        instance_id: String,
+        hole_id: String,
+        spec_id: String,
+    },
+    ReplaceHoleSpec {
+        from_spec_id: String,
+        to_spec_id: String,
+        scope: Option<holes::ScopeSpec>,
     },
     Undo {},
     Redo {},
@@ -395,4 +463,91 @@ pub fn run_checked<K: GeometryKernel>(session: &mut Session, kernel: &mut K, cmd
         kernel.mesh(g).map_err(|e| ApiError::new(Code::Kernel, e))?;
     }
     session.execute(cmd).map_err(|e| ApiError::new(Code::Op, e))
+}
+
+/// 顏色格式 `#rrggbb`（與 `set_color` 相同）。
+pub fn is_hex_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// 名稱不可空白；回傳去除頭尾空白的名稱。
+pub fn check_name(name: &str, what: &str) -> Result<String, ApiError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ApiError::new(Code::Schema, format!("{what}名稱不能是空的")));
+    }
+    Ok(name.to_owned())
+}
+
+/// 組裝節點必須存在（任何深度，含群組內）。
+pub fn require_assembly<'a>(doc: &'a Doc, id: &str) -> Result<&'a AssemblyNode, ApiError> {
+    doc.assembly(id).ok_or_else(|| {
+        ApiError::new(Code::NotFound, format!("找不到組裝：{id}"))
+            .with_hint("先用 info 查組裝節點的 id（type 為 assembly）")
+    })
+}
+
+/// 零件庫零件必須存在。
+pub fn require_part<'a>(doc: &'a Doc, part_id: &str) -> Result<&'a PartLibraryEntry, ApiError> {
+    doc.part(part_id).ok_or_else(|| {
+        ApiError::new(Code::NotFound, format!("找不到零件庫零件：{part_id}"))
+            .with_hint("先用 info 查 part_library 的 part_id")
+    })
+}
+
+/// 孔規格必須存在。
+pub fn require_spec<'a>(doc: &'a Doc, spec_id: &str) -> Result<&'a HoleSpec, ApiError> {
+    doc.hole_spec(spec_id).ok_or_else(|| {
+        ApiError::new(Code::NotFound, format!("找不到孔規格：{spec_id}"))
+            .with_hint("先用 info 查 hole_specs 的 id")
+    })
+}
+
+/// 孔／爆炸覆寫的目標 Instance 必須存在：`assembly_id` 有值時指該組裝內的
+/// 實例，沒給時 `instance_id` 是 Instance 節點（任何深度）。
+pub fn require_instance_target(
+    doc: &Doc,
+    assembly_id: Option<&str>,
+    instance_id: &str,
+) -> Result<(), ApiError> {
+    match assembly_id {
+        Some(aid) => {
+            let asm = require_assembly(doc, aid)?;
+            if asm.instances.iter().any(|i| i.id == instance_id) {
+                Ok(())
+            } else {
+                Err(ApiError::new(
+                    Code::NotFound,
+                    format!("組裝 {aid} 裡找不到實例：{instance_id}"),
+                )
+                .with_hint("先用 info 查組裝節點的 instances id"))
+            }
+        }
+        None => match doc.find(instance_id) {
+            Some(SceneNode::Instance(_)) => Ok(()),
+            Some(_) => Err(ApiError::new(
+                Code::NotFound,
+                format!("物件 {instance_id} 不是 Instance 節點"),
+            )
+            .with_hint("組裝內的實例要同時給 assembly_id；Instance 節點的 id 用 info 查")),
+            None => Err(not_found(instance_id)),
+        },
+    }
+}
+
+/// 目標 Instance 上的這顆孔必須存在（先驗目標，再驗孔）。
+pub fn require_hole(
+    doc: &Doc,
+    assembly_id: Option<&str>,
+    instance_id: &str,
+    hole_id: &str,
+) -> Result<(), ApiError> {
+    require_instance_target(doc, assembly_id, instance_id)?;
+    let holes = doc.holes_for(assembly_id, instance_id).unwrap_or_default();
+    if holes.iter().any(|h| h.id == hole_id) {
+        Ok(())
+    } else {
+        Err(ApiError::new(Code::NotFound, format!("找不到這顆孔：{hole_id}"))
+            .with_hint("先用 info 查該 Instance 的 holes id"))
+    }
 }
