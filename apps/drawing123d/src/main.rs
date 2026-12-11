@@ -2749,7 +2749,13 @@ fn main() {
         // JS/WASM 載入本身的失敗與舊裝置能力偵測。
         if let Some(loading) = document.get_element_by_id("loading") {
             match result {
-                Ok(()) => loading.remove(),
+                Ok(()) => {
+                    // web-sys 0.3.104 沒有 ChildNode feature（Element::remove
+                    // 用不了），改用 Node 的 parent_node + remove_child。
+                    if let Some(parent) = loading.parent_node() {
+                        let _ = parent.remove_child(&loading);
+                    }
+                }
                 Err(err) => {
                     loading.set_class_name("error");
                     loading.set_inner_html(
