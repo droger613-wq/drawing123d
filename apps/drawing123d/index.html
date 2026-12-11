@@ -11,6 +11,12 @@
     之後也可以改由 wasm.yml 在打包時自動把 v= 換成 git commit hash，就不用人手改。
   -->
   <link rel="icon" href="./favicon.png?v=0.18.1" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./favicon.png" />
+  <meta name="theme-color" content="#edf2f7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Drawing123D" />
   <style>
     html, body {
       margin: 0;
@@ -45,6 +51,16 @@
 <body>
   <canvas id="drawing123d_canvas"></canvas>
   <div id="loading">正在載入 Drawing123D（WebAssembly）…</div>
+  <script>
+    // PWA：註冊 service worker（離線可用）。註冊失敗只警告，不擋 App 載入。
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+          console.warn('Service worker 註冊失敗：', err);
+        });
+      });
+    }
+  </script>
   <script type="module">
     import init from "./drawing123d.js?v=0.18.1";
     init("./drawing123d_bg.wasm?v=0.18.1").then(() => {

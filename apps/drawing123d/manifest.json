@@ -1,0 +1,1 @@
+{"background_color":"#edf2f7","description":"Drawing123D — 輕量 3D CAD（WebAssembly 版），可安裝、離線使用。","display":"standalone","icons":[{"purpose":"any","sizes":"1024x1024","src":"./favicon.png","type":"image/png"}],"name":"Drawing123D","scope":"./","short_name":"Drawing123D","start_url":"./index.html","theme_color":"#edf2f7"}
