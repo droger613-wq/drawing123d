@@ -1195,7 +1195,7 @@ mod tests {
         let c = SketchConstraint::Horizontal { id: "c_1".into(), line: "e_1".into() };
         assert!(doc.set_sketch_constraints(&id, vec![c.clone()]));
         let v = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
-        assert_eq!(v["constraints"].len(), 1);
+        assert_eq!(v["constraints"].as_array().unwrap().len(), 1);
         let back: SceneNode = serde_json::from_value(v).unwrap();
         assert!(matches!(&back, SceneNode::Sketch(sk) if sk.constraints == vec![c]));
         let mut old = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
