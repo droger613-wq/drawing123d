@@ -31,11 +31,13 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
   "Blob",
   "BlobPropertyBag",
+  "ChildNode",
   "Document",
   "Element",
   "HtmlAnchorElement",
   "HtmlCanvasElement",
   "Navigator",
+  "Node",
   "Url",
   "Window",
 ] }
