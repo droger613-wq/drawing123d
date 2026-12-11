@@ -1,6 +1,6 @@
 [package]
 name = "drawing123d-engine"
-version = "0.17.0"
+version = "0.18.1"
 edition = "2024"
 
 # L1 幾何引擎實作（整合 OCCT cadrum 與 manifold-rust），直接提供 Rust API 並保留 wire 協定相容性。
