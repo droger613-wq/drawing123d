@@ -69,7 +69,7 @@ jobs:
       - name: 讀取版本號
         id: meta
         run: |
-          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "\(.*\)"/\1/')
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
 
