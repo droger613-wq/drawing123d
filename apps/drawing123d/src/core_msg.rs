@@ -278,6 +278,14 @@ const EXACT: &[(&str, &str)] = &[
     ("找不到要納入零件庫的零件原型", "err.core_session.part_proto_missing"),
     ("找不到要重新匯入的零件原型", "err.core_session.part_reimport_proto_missing"),
     ("零件名稱不可空白", "err.core_session.part_name_blank"),
+    // V0.19 階段 3：爆炸圖（session 新增訊息；帶百分比的在 PATTERNS）
+    ("已歸位（爆炸 0%）", "msg.core_session.explode_reset_done"),
+    ("已更新爆炸方向與距離", "msg.core_session.explode_override_set"),
+    ("已恢復預設爆炸方向與距離", "msg.core_session.explode_override_cleared"),
+    ("爆炸百分比必須為有限數值", "err.core_session.explode_bad_percent"),
+    ("爆炸方向或距離不正確", "err.core_session.explode_bad_override"),
+    ("找不到要設定爆炸方向的實例", "err.core_session.explode_missing"),
+    ("爆炸狀態下不能對齊或面貼附，請先歸位（爆炸 0%）再擺放", "err.core_session.explode_blocked"),
     // [EXACT 結尾]
 ];
 
@@ -360,6 +368,8 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已加入「", "」的 Instance"], "msg.core_session.instance_added"),
     (&["已重新匯入零件「", "」（全部連結的 Instance 已更新）"], "msg.core_session.part_reimported"),
     (&["仍有 ", " 個 Instance 使用這個零件，無法刪除"], "err.core_session.part_in_use"),
+    // V0.19 階段 3：爆炸圖
+    (&["爆炸圖 ", "%"], "msg.core_session.explode_set"),
     // [PATTERNS 結尾]
 ];
 
