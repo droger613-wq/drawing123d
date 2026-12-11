@@ -264,7 +264,10 @@ pub fn solve(ents: &mut [SketchEntity], constraints: &[SketchConstraint]) -> Sol
     // 或求解壓扁了圖元，也不能算收斂，否則呼叫端會以為全解出來了。
     result.converged = verify_err < TOL && result.failed.is_empty() && !degenerate;
     if !result.converged {
-        *ents = backup; // 跑不收斂就整個還原
+        // `ents` 是 `&mut [SketchEntity]` 切片，不能用 `*ents = backup` 指派
+        // 整個 Vec（E0308/E0277）。backup 是開頭從同一份 ents 複製的，
+        // 求解過程只改座標、不增減圖元，長度一定一致，用 copy_from_slice 還原。
+        ents.copy_from_slice(&backup); // 跑不收斂就整個還原
     }
     result
 }
@@ -690,7 +693,7 @@ pub fn would_conflict(
 /// id 要帶目標圖元與端點：同一端點先吸 A 再吸 B 時，舊寫法
 /// `c_auto_{new}_{a/b/c}` 會撞 id。
 pub fn auto_coincident(new_entity: &str, end: EndPoint, snapped: PointRef) -> SketchConstraint {
-    let (end_str, point_str) = match end {
+    let (end_str, _point_str) = match end {
         EndPoint::Start => ("a", "start"),
         EndPoint::End => ("b", "end"),
         EndPoint::Center => ("c", "center"),
