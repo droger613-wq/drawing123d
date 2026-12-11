@@ -38,12 +38,12 @@ impl Api {
         let mut scene = Scene { triangles: Vec::new(), lines: Vec::new() };
         let mut objects = 0usize;
 
-        for f in session.doc.flatten(false).iter().filter(|f| picked(f.top_id, f.node.id.as_str())) {
+        for f in session.doc.flatten(false).iter().filter(|f| picked(f.top_id, f.id)) {
             objects += 1;
-            let out = self.kernel.mesh(&f.node.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
+            let out = self.kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
             let m = &out.mesh;
             let world = f.world.to_cols_array();
-            let color = parse_color(&f.node.color);
+            let color = parse_color(&f.color);
             let pos = |i: u32| {
                 let i = i as usize * 3;
                 xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])

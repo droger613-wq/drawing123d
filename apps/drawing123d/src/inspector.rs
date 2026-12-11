@@ -142,7 +142,7 @@ impl InspectorState {
                 self.hex_buf = sol.color.clone();
             }
         } else if let Some(flat) = doc.flatten(false).into_iter().find(|f| selection.iter().any(|s| s == f.top_id)) {
-            self.hex_buf = flat.node.color.clone();
+            self.hex_buf = flat.color.clone().into_owned();
         }
     }
 
@@ -198,6 +198,7 @@ impl InspectorState {
                 },
                 SceneNode::Group(_) => i18n.t("panel.kind.group"),
                 SceneNode::Sketch(_) => i18n.t("panel.kind.sketch2d"),
+                SceneNode::Assembly(_) => i18n.t("panel.assembly.kind"),
             };
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(i18n.t("panel.inspector.name")).size(12.0).color(LIGHT_CAD.muted));
@@ -391,10 +392,10 @@ impl InspectorState {
         ui.strong(i18n.t("panel.inspector.color_material"));
         let first_solid = doc.flatten(false).into_iter().find(|f| selection.iter().any(|s| s == f.top_id));
         if let Some(flat) = first_solid {
-            let preset_id = flat.node.mat.as_ref().map(|m| m.preset.as_str()).unwrap_or("default");
-            let overlay = flat.node.mat.as_ref().is_some_and(|m| m.overlay);
+            let preset_id = flat.mat.map(|m| m.preset.as_str()).unwrap_or("default");
+            let overlay = flat.mat.is_some_and(|m| m.overlay);
             let preset = material_preset(preset_id);
-            let eff = effective_color(Some(preset_id), overlay, &flat.node.color);
+            let eff = effective_color(Some(preset_id), overlay, &flat.color);
             let eff_rgb = parse_hex_color(&eff);
             let eff_col32 = Color32::from_rgb(
                 (eff_rgb[0] * 255.0) as u8,
@@ -421,7 +422,7 @@ impl InspectorState {
                 );
             });
 
-            if let Some(hex) = palette_swatches(ui, &flat.node.color) {
+            if let Some(hex) = palette_swatches(ui, &flat.color) {
                 out_cmd = Some(Command::SetColor {
                     ids: selection.to_vec(),
                     color: hex,

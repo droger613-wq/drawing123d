@@ -1,6 +1,6 @@
 //! L4 中央指令註冊表與工作階段（Everything is a Command）。
 //! 所有建模修改一律經由 Command 執行並記錄 Undo/Redo，支援 GUI、CLI 與未來的無頭／AI 驅動。
-use doc::{mat_to_t, snap_face_to_face, Doc, History, SceneNode};
+use doc::{mat_to_t, snap_face_to_face, AssemblyInstance, AssemblyProto, Doc, History, SceneNode};
 use doc::annot::AnnotationKind;
 use doc::pattern::Pattern;
 use geom::face_prim::FacePrimKind;
@@ -87,6 +87,12 @@ pub enum Command {
     AddMesh { data: String, hash: String, name: String },
     ImportStepSingle { data: String, hash: String, name: String, color: Option<String> },
     ImportStepAssembly { data: String, hash: String, name: String, asm: StepAssembly },
+    /// 匯入 STEP 組裝成 Assembly 節點（V0.19）：STEP 資料只存一份、實例共用原型，單筆 Undo。
+    ImportAssembly { data: String, hash: String, name: String, path: Option<String>, asm: StepAssembly },
+    /// 以新 STEP 內容重新匯入既有組裝節點（保留節點與同 index+proto 實例的狀態），單筆 Undo。
+    ReimportAssembly { id: String, data: String, hash: String, name: String, path: Option<String>, asm: StepAssembly },
+    /// 隱藏／顯示單一組裝實例，單筆 Undo。
+    SetInstanceHidden { assembly_id: String, instance_id: String, hidden: bool },
     /// 匯入舊版 123D Design 檔的所有零件，整批為單筆 Undo。
     Import123dx { file: String, parts: Vec<StepImport> },
     Translate { ids: Vec<String>, delta: Vec3 },
@@ -283,6 +289,52 @@ impl Session {
         self.doc.group(&child_ids, Some(name)).unwrap_or_else(|| child_ids.first().cloned().unwrap_or_default())
     }
 
+    /// 驗證組裝內容可匯入；失敗時呼叫端不改文件、不壓歷程。
+    fn validate_assembly(asm: &StepAssembly) -> Result<(), String> {
+        if asm.instances.is_empty() || asm.proto_count == 0 {
+            return Err("STEP 檔中沒有可匯入的組裝實例".into());
+        }
+        if asm.instances.iter().any(|i| i.proto_id >= asm.proto_count) {
+            return Err("STEP 組裝的原型編號不正確，無法匯入".into());
+        }
+        if asm.instances.iter().any(|i| i.matrix.iter().any(|v| !v.is_finite())) {
+            return Err("STEP 組裝的實例擺放矩陣不正確，無法匯入".into());
+        }
+        Ok(())
+    }
+
+    /// `StepAssembly` → doc 的原型／實例清單。原型顏色取該原型第一個有色實例的顏色；
+    /// 實例 id 在這裡以 `doc::new_id("i")` 產生，才能把 parent 索引換成實例 id。
+    fn assembly_parts(asm: &StepAssembly) -> (Vec<AssemblyProto>, Vec<AssemblyInstance>) {
+        let protos = (0..asm.proto_count)
+            .map(|proto_id| AssemblyProto {
+                proto_id,
+                name: None,
+                color: asm
+                    .instances
+                    .iter()
+                    .find(|i| i.proto_id == proto_id && i.color.is_some())
+                    .and_then(|i| i.color.clone()),
+            })
+            .collect();
+        let ids: Vec<String> = asm.instances.iter().map(|_| doc::new_id("i")).collect();
+        let instances = asm
+            .instances
+            .iter()
+            .zip(&ids)
+            .map(|(inst, id)| AssemblyInstance {
+                id: id.clone(),
+                proto_id: inst.proto_id,
+                matrix: inst.matrix,
+                name: inst.name.clone(),
+                parent: inst.parent.and_then(|p| ids.get(p as usize).cloned()),
+                color: inst.color.clone(),
+                hidden: false,
+            })
+            .collect();
+        (protos, instances)
+    }
+
     pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
             Command::NewDoc => {
@@ -343,6 +395,51 @@ impl Session {
                 }
                 self.dirty = true;
                 Ok(format!("已匯入裝配體「{name}」（{} 個實例，共用 {} 個原型）", asm.instances.len(), asm.proto_count))
+            }
+            Command::ImportAssembly { data, hash, name, path, asm } => {
+                Self::validate_assembly(&asm)?;
+                let (protos, instances) = Self::assembly_parts(&asm);
+                let count = instances.len();
+                let proto_count = protos.len();
+                let prev = self.doc.to_data();
+                let id = self.doc.add_assembly(&name, name.clone(), hash, path, data, protos, instances);
+                self.history.push(&prev);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已匯入組裝「{name}」（{count} 個實例，共用 {proto_count} 個原型）"))
+            }
+            Command::ReimportAssembly { id, data, hash, name, path, asm } => {
+                Self::validate_assembly(&asm)?;
+                if self.doc.assembly(&id).is_none() {
+                    return Err("找不到要重新匯入的組裝".into());
+                }
+                let (protos, instances) = Self::assembly_parts(&asm);
+                let count = instances.len();
+                let proto_count = protos.len();
+                let prev = self.doc.to_data();
+                if !self.doc.reimport_assembly(&id, name.clone(), hash, path, data, protos, instances) {
+                    return Err("找不到要重新匯入的組裝".into());
+                }
+                self.history.push(&prev);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已重新匯入組裝「{name}」（{count} 個實例，共用 {proto_count} 個原型）"))
+            }
+            Command::SetInstanceHidden { assembly_id, instance_id, hidden } => {
+                let exists = self
+                    .doc
+                    .assembly(&assembly_id)
+                    .is_some_and(|a| a.instances.iter().any(|i| i.id == instance_id));
+                if !exists {
+                    return Err("找不到要隱藏或顯示的組裝實例".into());
+                }
+                let prev = self.doc.to_data();
+                if !self.doc.set_instance_hidden(&assembly_id, &instance_id, hidden) {
+                    return Err("找不到要隱藏或顯示的組裝實例".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(if hidden { "已隱藏組裝實例" } else { "已顯示組裝實例" }.into())
             }
             Command::Import123dx { file, parts } => {
                 if parts.is_empty() {
@@ -1047,7 +1144,7 @@ impl Session {
             .doc
             .flatten(true)
             .into_iter()
-            .map(|f| geom_key(&f.node.geom))
+            .map(|f| geom_key(&f.geom))
             .collect();
         let mut staging = Session {
             doc: self.doc.clone(),
@@ -1062,7 +1159,7 @@ impl Session {
             .doc
             .flatten(false)
             .into_iter()
-            .map(|f| f.node.geom.clone())
+            .map(|f| f.geom.clone().into_owned())
             .filter(|g| !existing.contains(&geom_key(g)))
             .collect())
     }
@@ -1127,7 +1224,7 @@ mod tests {
         let solid = Geom::Imported { format: "step".into(), data: "x".into(), hash: "x".into(), name: None, part: None };
         let items: Vec<_> = ids.iter().map(|id| (id.clone(), solid.clone())).collect();
         s.execute(Command::ConvertMeshes { items: items.clone() }).unwrap();
-        let meshes = |s: &Session| s.doc.flatten(false).iter().filter(|f| matches!(f.node.geom, Geom::Mesh { .. })).count();
+        let meshes = |s: &Session| s.doc.flatten(false).iter().filter(|f| matches!(&*f.geom, Geom::Mesh { .. })).count();
         assert_eq!(meshes(&s), 0);
         assert!(s.execute(Command::ConvertMeshes { items }).is_err(), "已是實體就不能再轉");
         s.execute(Command::Undo).unwrap();
@@ -1144,7 +1241,7 @@ mod tests {
         let c_id = s.selection[0].clone();
         s.boolean_sync(&mut k, BoolOp::Cut, vec![b_id, c_id]).unwrap();
         assert_eq!(s.doc.nodes.len(), 1);
-        let out = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        let out = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
         assert!((out.mesh.volume - (8000.0 - std::f64::consts::PI * 100.0 * 20.0)).abs() < 1e-2);
         s.execute(Command::Undo).unwrap();
         assert_eq!(s.doc.nodes.len(), 2);
@@ -1162,7 +1259,7 @@ mod tests {
         // 原件與鏡射件分離，聯集體積應為兩倍且為正
         let ids = s.selection.clone();
         s.boolean_sync(&mut k, BoolOp::Union, ids).unwrap();
-        let out = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        let out = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
         assert!((out.mesh.volume - 16000.0).abs() < 1e-2, "{}", out.mesh.volume);
     }
 
@@ -1269,7 +1366,7 @@ mod tests {
         s.execute(Command::Group { ids }).unwrap();
         let g = s.selection[0].clone();
         s.execute(Command::Duplicate { ids: vec![g] }).unwrap();
-        let all: Vec<String> = s.doc.flatten(true).iter().map(|f| f.node.id.clone()).collect();
+        let all: Vec<String> = s.doc.flatten(true).iter().map(|f| f.id.to_owned()).collect();
         let mut unique = all.clone();
         unique.sort();
         unique.dedup();
@@ -1399,7 +1496,7 @@ mod tests {
         let saved = serde_json::to_string(&s.doc.to_data()).unwrap();
         assert!(saved.contains("\"faceContours\""));
         s.execute_checked(&mut k, Command::ExtrudeSketch { sketch_id: id.clone(), point: [0.0, 0.0], dist: 5.0, draft: 0.0, mode: FeatureBoolMode::New }).unwrap();
-        let volume = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap().mesh.volume;
+        let volume = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
         assert!((volume - (800.0 - 100.0) * 5.0).abs() < 1e-2, "{volume}");
         s.execute(Command::Undo).unwrap();
         s.execute(Command::FaceToSketch { id: id.clone() }).unwrap();
@@ -1425,7 +1522,7 @@ mod tests {
                 Command::TextExtrude { contours, t: Transform::default(), dist: 5.0, embed: None, host_id: None, mode: FeatureBoolMode::New },
             )
             .unwrap_or_else(|e| panic!("{text}: {e}"));
-            let volume = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap().mesh.volume;
+            let volume = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
             assert!(volume > 100.0, "{text}: volume {volume}");
         }
     }
@@ -1463,7 +1560,7 @@ mod tests {
         .unwrap();
         let solid_id = s.selection[0].clone();
 
-        let mesh = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        let mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
         assert!((mesh.mesh.volume - 8000.0).abs() < 1e-2);
 
         // 2. 圓角（有效與過大半徑測試）
@@ -1479,7 +1576,7 @@ mod tests {
 
         // 3. 復原回擠出後的方塊，再測試推拉面、倒角、抽殼、微調邊緣
         s.execute(Command::Undo).unwrap();
-        let base_mesh = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        let base_mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
         let top_face = base_mesh
             .mesh
             .faces
@@ -1497,7 +1594,7 @@ mod tests {
         )
         .unwrap();
         let solid_id = s.selection[0].clone();
-        let pushed_vol = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap().mesh.volume;
+        let pushed_vol = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
         assert!((pushed_vol - 10000.0).abs() < 1e-2);
 
         s.execute_checked(
@@ -1505,7 +1602,7 @@ mod tests {
             Command::Chamfer { id: solid_id.clone(), edges: vec![0], d: 1.5 },
         )
         .unwrap();
-        let chamfer_mesh = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        let chamfer_mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
         assert!(chamfer_mesh.mesh.volume < 10000.0);
 
         s.execute_checked(
@@ -1513,7 +1610,7 @@ mod tests {
             Command::Shell { id: solid_id.clone(), faces: vec![top_face], t: 1.0, dir: ShellDir::In },
         )
         .unwrap();
-        let shell_mesh = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap();
+        let shell_mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
         assert!(shell_mesh.mesh.volume < chamfer_mesh.mesh.volume);
 
         s.execute(Command::Undo).unwrap(); // 回到倒角
@@ -1528,7 +1625,7 @@ mod tests {
             },
         )
         .unwrap();
-        let tweaked_vol = k.mesh(&s.doc.flatten(false)[0].node.geom).unwrap().mesh.volume;
+        let tweaked_vol = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
         assert!(tweaked_vol > 10000.0);
 
         // 4. 旋轉成形草圖
@@ -1600,6 +1697,114 @@ mod tests {
         // Redo 一次還原全部匯入零件
         s.execute(Command::Redo).unwrap();
         assert_eq!(s.doc.nodes.len(), 2);
+    }
+
+fn step_asm() -> StepAssembly {
+        let inst = |proto_id: u32, tx: f64, color: Option<&str>| {
+            let mut matrix = [0.0; 16];
+            matrix[0] = 1.0;
+            matrix[5] = 1.0;
+            matrix[10] = 1.0;
+            matrix[12] = tx;
+            matrix[15] = 1.0;
+            geom::StepAssemblyInstance {
+                proto_id,
+                matrix,
+                color: color.map(str::to_owned),
+                name: None,
+                parent: None,
+            }
+        };
+        StepAssembly {
+            proto_count: 2,
+            instances: vec![inst(0, 0.0, Some("#ff0000")), inst(1, 20.0, None), inst(0, 40.0, None)],
+        }
+    }
+
+    fn import_assembly(s: &mut Session, hash: &str) -> String {
+        s.execute(Command::ImportAssembly {
+            data: "ISO-10303-21;".into(),
+            hash: hash.into(),
+            name: "motor.step".into(),
+            path: Some("/tmp/motor.step".into()),
+            asm: step_asm(),
+        })
+        .unwrap();
+        s.selection[0].clone()
+    }
+
+    #[test]
+    fn command_import_assembly_single_undo() {
+        let mut s = Session::default();
+        let id = import_assembly(&mut s, "h1");
+        assert_eq!(s.doc.nodes.len(), 1);
+        let asm = s.doc.assembly(&id).unwrap();
+        assert_eq!(asm.instances.len(), 3);
+        assert_eq!(asm.protos.len(), 2);
+        // 原型顏色取該原型第一個有色實例
+        assert_eq!(asm.protos[0].color.as_deref(), Some("#ff0000"));
+        assert_eq!(asm.protos[1].color, None);
+        assert_eq!(s.doc.flatten(false).len(), 3);
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.nodes.is_empty());
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 1);
+    }
+
+    #[test]
+    fn command_reimport_assembly_keeps_hidden_and_single_undo() {
+        let mut s = Session::default();
+        let id = import_assembly(&mut s, "h1");
+        let inst_id = s.doc.assembly(&id).unwrap().instances[0].id.clone();
+        s.execute(Command::SetInstanceHidden { assembly_id: id.clone(), instance_id: inst_id.clone(), hidden: true }).unwrap();
+        s.execute(Command::ReimportAssembly {
+            id: id.clone(),
+            data: "ISO-10303-21;v2".into(),
+            hash: "h2".into(),
+            name: "motor.step".into(),
+            path: Some("/tmp/motor.step".into()),
+            asm: step_asm(),
+        })
+        .unwrap();
+        let asm = s.doc.assembly(&id).unwrap();
+        assert_eq!(asm.source_hash, "h2");
+        assert_eq!(asm.instances[0].id, inst_id);
+        assert!(asm.instances[0].hidden);
+        assert_eq!(s.doc.flatten(false).len(), 2);
+        // 單筆 Undo 回到重新匯入前（舊來源、隱藏狀態還在）
+        s.execute(Command::Undo).unwrap();
+        let asm = s.doc.assembly(&id).unwrap();
+        assert_eq!(asm.source_hash, "h1");
+        assert!(asm.instances[0].hidden);
+    }
+
+    #[test]
+    fn command_set_instance_hidden_single_undo() {
+        let mut s = Session::default();
+        let id = import_assembly(&mut s, "h1");
+        let inst_id = s.doc.assembly(&id).unwrap().instances[1].id.clone();
+        s.execute(Command::SetInstanceHidden { assembly_id: id.clone(), instance_id: inst_id, hidden: true }).unwrap();
+        assert_eq!(s.doc.flatten(false).len(), 2);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.flatten(false).len(), 3);
+        // 目標不存在時失敗且不壓歷程
+        assert!(s
+            .execute(Command::SetInstanceHidden { assembly_id: id, instance_id: "i_nope".into(), hidden: true })
+            .is_err());
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.nodes.is_empty(), "失敗的指令不該多出一筆歷程");
+    }
+
+    #[test]
+    fn command_import_empty_assembly_fails_without_residue() {
+        let mut s = Session::default();
+        let empty = StepAssembly { proto_count: 0, instances: Vec::new() };
+        assert!(s
+            .execute(Command::ImportAssembly { data: "x".into(), hash: "h".into(), name: "empty.step".into(), path: None, asm: empty })
+            .is_err());
+        assert!(s.doc.nodes.is_empty());
+        assert!(!s.history.can_undo());
+        assert!(!s.dirty);
     }
 
     /// 圓柱曲面：底圓在 z=0、頂圓在 z=20，半徑 10，用 `from_entity` 產生的有理圓（u 沿斷面、v 沿高度）。

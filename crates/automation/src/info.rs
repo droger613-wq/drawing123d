@@ -39,6 +39,7 @@ struct Counts {
     solid: usize,
     group: usize,
     sketch: usize,
+    assembly: usize,
     annotation: usize,
 }
 
@@ -53,6 +54,7 @@ impl Counts {
                 }
             }
             SceneNode::Sketch(_) => self.sketch += 1,
+            SceneNode::Assembly(_) => self.assembly += 1,
         }
     }
 }
@@ -68,6 +70,7 @@ pub fn node_json(n: &SceneNode) -> Value {
             g.children.iter().map(node_json).collect::<Vec<Value>>(),
         ),
         SceneNode::Sketch(_) => ("sketch", Value::Null, Value::Null, Vec::<Value>::new()),
+        SceneNode::Assembly(_) => ("assembly", json!("step"), Value::Null, Vec::<Value>::new()),
     };
     json!({
         "id": n.id(),

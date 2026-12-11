@@ -282,6 +282,7 @@ pub(crate) fn node_label(node: &SceneNode, i18n: &I18n) -> String {
 fn node_icon<'a>(node: &SceneNode, i18n: &'a I18n) -> (&'static str, &'a str) {
     match node {
         SceneNode::Group(_) => ("group", i18n.t("panel.node.group")),
+        SceneNode::Assembly(_) => ("import", i18n.t("panel.assembly.kind")),
         SceneNode::Sketch(sk) if sk.face_contours.is_some() => ("face-rect", i18n.t("panel.node.face2d")),
         SceneNode::Sketch(_) => ("sk-rect", i18n.t("panel.node.sketch")),
         SceneNode::Solid(s) => match &s.geom {

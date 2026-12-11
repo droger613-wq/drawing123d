@@ -105,7 +105,7 @@ fn flow_05_fillet_then_single_undo_restores_volume() {
 
     let volume_of = |app: &App, kernel: &mut OcctManifoldKernel| {
         let flat = app.session.doc.flatten(false);
-        let geom = &flat[0].node.geom;
+        let geom = &flat[0].geom;
         kernel.mesh(geom).expect("網格化").mesh.volume
     };
 
@@ -172,7 +172,7 @@ fn flow_nurbs_loft_two_circles() {
     }
     assert_eq!(object_count(&app), 1, "驗證通過後應新增一個自由曲面");
     let solid = app.session.doc.flatten(true);
-    assert!(matches!(solid[0].node.geom, geom::Geom::Nurbs { capped: true, .. }), "兩個圓是封閉的，應封口成實體");
+    assert!(matches!(&*solid[0].geom, geom::Geom::Nurbs { capped: true, .. }), "兩個圓是封閉的，應封口成實體");
 
     app.exec(Command::Undo);
     assert_eq!(object_count(&app), 0, "一次復原應移除自由曲面");
@@ -208,7 +208,7 @@ fn flow_nurbs_edit_point() {
 
     let mut app = App::new();
     app.exec(Command::AddNurbs { surface, capped: false });
-    let key_of = |app: &App| geom::geom_key(&app.session.doc.flatten(true)[0].node.geom);
+    let key_of = |app: &App| geom::geom_key(&app.session.doc.flatten(true)[0].geom);
     let before = key_of(&app);
 
     app.toggle_nurbs(NurbsKind::Edit);

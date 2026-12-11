@@ -455,6 +455,10 @@ pub struct StepAssemblyInstance {
     pub proto_id: u32,
     pub matrix: [f64; 16],
     pub color: Option<String>,
+    /// 預留：STEP 階層／名稱讀取鏈尚未擴充（見 V0.19 規劃 2.4 備案），目前一律為 `None`。
+    pub name: Option<String>,
+    /// 預留：父實例在 `StepAssembly::instances` 中的索引，目前一律為 `None`。
+    pub parent: Option<u32>,
 }
 
 #[derive(Clone, Debug)]

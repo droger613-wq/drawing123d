@@ -2,6 +2,7 @@
 //! Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
 
 mod arrange_ctrl;
+mod assembly_ctrl;
 mod chrome;
 mod core_msg;
 mod feature_ctrl;
@@ -133,6 +134,10 @@ struct App {
     next_req_id: u64,
     pending_bools: HashMap<u64, (Transform, String)>,
     pending_fit: bool,
+    /// V0.19 組裝匯入 UI 狀態（pending 模式、對話框、展開/收合、實例選取）
+    assembly: assembly_ctrl::AssemblyState,
+    /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
+    step_parsing: bool,
     svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
     fit_sketch_box: Option<geom::BBox>,
     show_tree: bool,
@@ -190,6 +195,8 @@ impl App {
             next_req_id: 1,
             pending_bools: HashMap::new(),
             pending_fit: false,
+            assembly: Default::default(),
+            step_parsing: false,
             svg_dialog: None,
             fit_sketch_box: None,
             show_tree: false,
@@ -323,9 +330,9 @@ impl App {
             .flatten(false)
             .into_iter()
             .filter_map(|flat| {
-                let k = geom_key(&flat.node.geom);
+                let k = geom_key(&flat.geom);
                 if !self.meshes.contains_key(&k) && self.requested_meshes.insert(k.clone()) {
-                    Some((k, flat.node.geom.clone()))
+                    Some((k, flat.geom.clone().into_owned()))
                 } else {
                     None
                 }
@@ -378,8 +385,15 @@ impl App {
                         Err(e) => self.set_err(self.tr_args("err.mesh.op_failed", &[("op", self.tr(bool_op_label(op))), ("e", &e.to_string())])),
                     }
                 }
-                WorkerDone::ImportStep { name, text, hash, result } => match result {
-                    Ok(asm) => {
+                WorkerDone::ImportStep { name, text, hash, result } => {
+                    self.step_parsing = false;
+                    // 組裝匯入（pending 有值）先預覽/比對，不直接 exec；一般匯入維持舊行為
+                    if self.assembly.pending.is_some() {
+                        self.assembly_import_done(name, text, hash, result);
+                        continue;
+                    }
+                    match result {
+                        Ok(asm) => {
                         if asm.instances.len() > 1 {
                             self.exec(Command::ImportStepAssembly { data: text, hash, name, asm });
                         } else {
@@ -389,7 +403,8 @@ impl App {
                         self.pending_fit = true;
                     }
                     Err(e) => self.set_err(e),
-                },
+                    }
+                }
                 WorkerDone::Import123dx { file, result } => match result {
                     Ok(imp) => {
                         for (k, dm) in imp.meshes {
@@ -547,7 +562,7 @@ impl App {
         if self.pending_fit {
             let solids = self.session.doc.flatten(false);
             let all_ready = !solids.is_empty()
-                && solids.iter().all(|s| self.meshes.contains_key(&geom_key(&s.node.geom)));
+                && solids.iter().all(|s| self.meshes.contains_key(&geom_key(&s.geom)));
             if all_ready {
                 self.pending_fit = false;
                 self.fit_all(ctx.input(|i| i.time));
@@ -565,11 +580,11 @@ impl App {
         let mut max = [f64::NEG_INFINITY; 3];
         for flat in self.session.doc.flatten(false) {
             if let Some(filter) = only_ids
-                && !filter.iter().any(|id| id == flat.top_id || id == &flat.node.id)
+                && !filter.iter().any(|id| id == flat.top_id || id == flat.id)
             {
                 continue;
             }
-            let k = geom_key(&flat.node.geom);
+            let k = geom_key(&flat.geom);
             if let Some(dm) = self.meshes.get(&k) {
                 has_any = true;
                 let cols = flat.world.to_cols_array_2d();
@@ -629,10 +644,10 @@ impl App {
         let mut vol = 0.0;
         let mut any = false;
         for flat in self.session.doc.flatten(false) {
-            if !ids.iter().any(|id| id == flat.top_id || id == &flat.node.id) {
+            if !ids.iter().any(|id| id == flat.top_id || id == flat.id) {
                 continue;
             }
-            if let Some(dm) = self.meshes.get(&geom_key(&flat.node.geom)) {
+            if let Some(dm) = self.meshes.get(&geom_key(&flat.geom)) {
                 let det = flat.world.determinant().abs();
                 vol += dm.volume * det;
                 any = true;
@@ -856,6 +871,11 @@ impl App {
     }
 
     fn apply_import_step_bytes(&mut self, name: &str, bytes: &[u8]) {
+        if self.assembly.pending.is_some() || self.step_parsing {
+            self.set_ok(self.tr("msg.import.step_parsing").to_owned());
+            return;
+        }
+        self.step_parsing = true;
         let text = String::from_utf8_lossy(bytes).into_owned();
         let hash = hash_text(&text);
         self.worker.submit(WorkerTask::ImportStep { name: name.to_owned(), text, hash });
@@ -895,11 +915,11 @@ impl App {
     fn export_items(&self) -> Vec<([f64; 16], Geom)> {
         let all = self.session.doc.flatten(false);
         if self.session.selection.is_empty() {
-            all.into_iter().map(|s| (s.world.to_cols_array(), s.node.geom.clone())).collect()
+            all.into_iter().map(|s| (s.world.to_cols_array(), s.geom.clone().into_owned())).collect()
         } else {
             all.into_iter()
-                .filter(|s| self.session.selection.iter().any(|sel| sel == s.top_id || sel == &s.node.id))
-                .map(|s| (s.world.to_cols_array(), s.node.geom.clone()))
+                .filter(|s| self.session.selection.iter().any(|sel| sel == s.top_id || sel == s.id))
+                .map(|s| (s.world.to_cols_array(), s.geom.clone().into_owned()))
                 .collect()
         }
     }
@@ -1493,10 +1513,25 @@ impl App {
             SceneNode::Solid(s) => ("◆", s.hidden),
             SceneNode::Group(g) => ("▣", g.hidden),
             SceneNode::Sketch(sk) => (if sk.face_contours.is_some() { "■" } else { "✎" }, sk.hidden),
+            SceneNode::Assembly(a) => ("▦", a.hidden),
         };
         let label = panels::node_label(node, &self.i18n);
         let text = if hidden { self.tr_args("panel.tree.item_hidden", &[("icon", icon), ("label", label.as_str())]) } else { format!("{icon} {label}") };
         ui.horizontal(|ui| {
+            if let SceneNode::Assembly(a) = node {
+                let expanded = self.assembly_is_expanded(&a.id);
+                if ui
+                    .small_button(if expanded { "▾" } else { "▸" })
+                    .on_hover_text(if expanded {
+                        self.tr("panel.assembly.collapse")
+                    } else {
+                        self.tr("panel.assembly.expand")
+                    })
+                    .clicked()
+                {
+                    self.toggle_assembly_expanded(&a.id);
+                }
+            }
             if is_top {
                 let eye = if hidden { "◌" } else { "👁" };
                 if ui
@@ -1516,6 +1551,8 @@ impl App {
                     // 再次點擊已選中草圖也可保留選取；雙擊進入編輯見下
                 }
                 self.sub_sel = None;
+                // 點節點列是整組選取，清掉實例選取（實例列點擊才設實例選取）
+                self.clear_selected_instance();
                 self.toggle_select(top_id, shift);
             }
             if let SceneNode::Sketch(sk) = node
@@ -1525,7 +1562,21 @@ impl App {
                 let now = ui.input(|i| i.time);
                 self.enter_sketch_by_id(&sid, now);
             }
+            if let SceneNode::Assembly(a) = node
+                && ui
+                    .small_button(self.tr("panel.assembly.reimport"))
+                    .on_hover_text(self.tr("panel.assembly.reimport_hover"))
+                    .clicked()
+            {
+                let aid = a.id.clone();
+                self.reimport_assembly(aid);
+            }
         });
+        if let SceneNode::Assembly(a) = node
+            && self.assembly_is_expanded(&a.id)
+        {
+            self.draw_assembly_tree(ui, a);
+        }
         if let SceneNode::Group(g) = node {
             ui.indent(g.id.clone(), |ui| {
                 for ch in &g.children {
@@ -1552,9 +1603,16 @@ impl App {
     /// 點到實體（網格也算）時的選取。Shift 或 Ctrl 是加選／取消另一個物體，才能和方塊一起做布林；
     /// 只有 Shift 點在「同一個實體已有的面選取」上時，才是加減面。
     fn click_solid_hit(&mut self, so: viewport::PickHit, pick_filter: PickFilter, shift: bool, ctrl: bool) {
+        // 組裝實例的 solid_id 就是 instance id（flat.id），top_id 是組裝 id
+        let instance_id = self.assembly_instance_for_pick(&so.top_id, &so.solid_id);
         if pick_filter == PickFilter::Solid {
             self.sub_sel = None;
-            self.toggle_select(&so.top_id, shift || ctrl);
+            if let Some(iid) = instance_id.filter(|_| !shift && !ctrl) {
+                self.select_assembly_instance(so.top_id.clone(), iid);
+            } else {
+                self.clear_selected_instance();
+                self.toggle_select(&so.top_id, shift || ctrl);
+            }
         } else if shift
             && let Some(SubSelection::Faces { solid_id, faces, last_planar, last_point, last_normal, .. }) = &mut self.sub_sel
             && *solid_id == so.solid_id
@@ -1567,11 +1625,14 @@ impl App {
                 *last_point = so.face_center;
                 *last_normal = so.normal;
             }
+            self.assembly.selected_instance =
+                instance_id.map(|iid| (so.top_id.clone(), iid));
             let msg = self.i18n.t_args("msg.select.faces", &[("count", &faces.len().to_string())]);
             self.set_ok(msg);
         } else if shift || ctrl {
-            // 面選取只在單選時有意義，加選物體時清掉
+            // 面選取只在單選時有意義，加選物體時清掉；多選也不保留單一實例選取
             self.sub_sel = None;
+            self.clear_selected_instance();
             self.toggle_select(&so.top_id, true);
             let n = self.session.selection.len();
             if n > 0 {
@@ -1579,6 +1640,17 @@ impl App {
             }
         } else {
             self.toggle_select(&so.top_id, false);
+            // 點中組裝實例：記下實例選取並確保組裝樹展開；一般實體則清除
+            let instance_label = instance_id.as_ref().and_then(|iid| {
+                self.assembly_instance_label(&so.top_id, iid)
+            });
+            match instance_id {
+                Some(iid) => {
+                    self.expand_assembly(&so.top_id);
+                    self.assembly.selected_instance = Some((so.top_id.clone(), iid));
+                }
+                None => self.clear_selected_instance(),
+            }
             self.sub_sel = Some(SubSelection::Faces {
                 solid_id: so.solid_id,
                 faces: vec![so.face_index],
@@ -1586,11 +1658,15 @@ impl App {
                 last_point: so.face_center,
                 last_normal: so.normal,
             });
+            if let Some(label) = instance_label {
+                self.set_ok(self.tr_args("msg.assembly.instance_selected", &[("name", &label)]));
+            } else {
             self.set_ok(if so.planar {
                 self.tr_args("msg.select.plane", &[("index", &so.face_index.to_string())])
             } else {
                 self.tr_args("msg.select.surface", &[("index", &so.face_index.to_string())])
             });
+            }
         }
     }
 
@@ -1628,36 +1704,41 @@ impl App {
         for flat in self.session.doc.flatten(false) {
             for m in pattern_copies.iter().filter(|(id, _)| id == flat.top_id).flat_map(|(_, m)| m) {
                 let mut copy = RenderInstance::from_material(
-                    geom_key(&flat.node.geom),
+                    geom_key(&flat.geom),
                     (*m * flat.world).as_mat4(),
-                    &flat.node.color,
-                    flat.node.mat.as_ref(),
+                    &flat.color,
+                    flat.mat,
                     false,
                     false,
                 );
                 copy.opacity = 0.6;
                 instances.push(copy);
             }
-            if hide_target_solid_id.as_deref() == Some(flat.node.id.as_str()) {
+            if hide_target_solid_id.as_deref() == Some(flat.id) {
                 continue;
             }
-            let selected = self
+            let top_selected = self
                 .session
                 .selection
                 .iter()
-                .any(|s| s == flat.top_id || s == &flat.node.id);
+                .any(|s| s == flat.top_id || s == flat.id);
+            // 有實例選取時只有該實例反白；否則整組（top_id）反白維持既有行為
+            let selected = match &self.assembly.selected_instance {
+                Some((aid, iid)) if aid == flat.top_id => flat.instance_id == Some(iid.as_str()),
+                _ => top_selected,
+            };
             let hovered = !selected && self.hovered_top_id.as_deref() == Some(flat.top_id);
-            let preview_key = self.mesh_preview_key(&flat.node.id).or_else(|| self.nurbs_edit_preview_key(&flat.node.id));
+            let preview_key = self.mesh_preview_key(flat.id).or_else(|| self.nurbs_edit_preview_key(flat.id));
             // 檢視轉換結果時不套選取色，才看得清楚新的面與邊線
             let selected = selected && preview_key.is_none();
-            let k = preview_key.unwrap_or_else(|| geom_key(&flat.node.geom));
+            let k = preview_key.unwrap_or_else(|| geom_key(&flat.geom));
 
             let (eff_color, eff_mat) = if let Some((ids, mat, col)) = &self.mat_live_preview
-                && ids.iter().any(|id| id == flat.top_id || id == &flat.node.id)
+                && ids.iter().any(|id| id == flat.top_id || id == flat.id)
             {
                 (col.as_str(), Some(mat))
             } else {
-                (flat.node.color.as_str(), flat.node.mat.as_ref())
+                (&*flat.color, flat.mat)
             };
 
             if let Some(delta_m) = preview_top_deltas.get(flat.top_id) {
@@ -1759,6 +1840,9 @@ impl eframe::App for App {
                         let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_owned();
                         self.apply_import_step_bytes(&stem, &bytes);
                     }
+                    web::WebAction::ImportStepAssembly { name, bytes, target } => {
+                        self.apply_assembly_step_bytes(&name, &bytes, None, target);
+                    }
                     web::WebAction::Import123dx { name, bytes } => {
                         let base = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
                         self.worker.submit(WorkerTask::Import123dx { file: name, base, bytes });
@@ -1768,16 +1852,18 @@ impl eframe::App for App {
             }
         }
         self.poll_worker(&ctx);
+        self.validate_selected_instance();
         self.ensure_meshes();
         self.ensure_sketch_regions();
         self.sync_feature_preview();
-        if self.unsaved_prompt.is_none() {
+        if self.unsaved_prompt.is_none() && self.assembly.dialog.is_none() {
             self.handle_shortcuts(&ctx);
         }
         self.sync_arrange();
         self.poll_mesh_job(&ctx);
         if self.unsaved_prompt.is_none() {
             self.svg_dialog_ui(&ctx);
+            self.assembly_dialog_ui(&ctx);
         }
 
         // 同步材質面板狀態
@@ -1789,7 +1875,7 @@ impl eframe::App for App {
                 .into_iter()
                 .find(|f| self.session.selection.iter().any(|s| s == f.top_id))
         {
-            self.mat_picker.sync_from(flat.node.mat.as_ref(), &flat.node.color);
+            self.mat_picker.sync_from(flat.mat, &flat.color);
         }
 
         self.toolbar_ui(ui);
@@ -1974,7 +2060,7 @@ impl eframe::App for App {
                             .flatten(false)
                             .into_iter()
                             .filter(|f| !drag_ids.contains(f.top_id))
-                            .filter_map(|f| self.meshes.get(&geom_key(&f.node.geom)).map(|dm| (f.world, dm)))
+                            .filter_map(|f| self.meshes.get(&geom_key(&f.geom)).map(|dm| (f.world, dm)))
                             .collect();
                         self.gizmo.update_drag(
                             &self.camera,
@@ -2312,6 +2398,7 @@ impl eframe::App for App {
                                     self.click_solid_hit(so, pick_filter, shift, ctrl);
                                 } else if !shift && !ctrl {
                                     self.session.selection.clear();
+                                    self.clear_selected_instance();
                                     self.sub_sel = None;
                                     self.gizmo.cancel();
                                     self.mat_live_preview = None;
@@ -2449,8 +2536,8 @@ impl App {
             .flatten(false)
             .into_iter()
             .filter_map(|flat| {
-                self.meshes.get(&geom_key(&flat.node.geom)).map(|dm| SolidPickTarget {
-                    solid_id: flat.node.id.as_str(),
+                self.meshes.get(&geom_key(&flat.geom)).map(|dm| SolidPickTarget {
+                    solid_id: flat.id,
                     top_id: flat.top_id,
                     mesh: dm,
                     model: flat.world.as_mat4(),
@@ -2649,6 +2736,48 @@ mod i18n_tests {
             "err.shot.empty",
             "msg.shot.saved",
             "msg.lang.reloaded",
+        ];
+        let mut app = App::new();
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            for key in keys {
+                assert_ne!(app.tr(key), key, "{lang} 缺少 {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn assembly_keys_resolve_in_both_languages() {
+        // V0.19 組裝匯入 UI 用到的 key：每個語系都必須有值
+        let keys = [
+            "menu.file.import_step_assembly",
+            "dialog.assembly_import.title",
+            "dialog.assembly_import.prompt",
+            "dialog.assembly_import.preview",
+            "dialog.assembly_import.proto_line",
+            "dialog.assembly_import.note",
+            "dialog.assembly_import.reselect",
+            "dialog.assembly_reimport.title",
+            "dialog.assembly_reimport.body",
+            "panel.assembly.kind",
+            "panel.assembly.proto_count",
+            "panel.assembly.instance_count",
+            "panel.assembly.proto_line",
+            "panel.assembly.proto_line_named",
+            "panel.assembly.part",
+            "panel.assembly.instance",
+            "panel.assembly.position",
+            "panel.assembly.inherit_color",
+            "panel.assembly.reimport",
+            "panel.assembly.reimport_hover",
+            "panel.assembly.expand",
+            "panel.assembly.collapse",
+            "msg.assembly.cancelled",
+            "msg.assembly.reimport_cancelled",
+            "msg.assembly.instance_selected",
+            "err.assembly.bad_ext",
+            "err.assembly.parse_failed",
+            "err.assembly.no_instances",
         ];
         let mut app = App::new();
         for lang in ["zh-TW", "en"] {

@@ -968,7 +968,7 @@ impl App {
             }
         };
         for flat in self.session.doc.flatten(false).into_iter().filter(|f| f.top_id == top_id) {
-            if let Some(dm) = self.meshes.get(&geom::geom_key(&flat.node.geom)) {
+            if let Some(dm) = self.meshes.get(&geom::geom_key(&flat.geom)) {
                 for p in dm.positions.chunks_exact(3) {
                     add(flat.world.transform_point3(DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]))).as_vec3());
                 }

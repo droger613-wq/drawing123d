@@ -128,7 +128,7 @@ fn world_bbox_of<K: GeometryKernel>(session: &Session, kernel: &mut K, id: &str)
         if f.top_id != id {
             continue;
         }
-        let out = kernel.mesh(&f.node.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
+        let out = kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
         let b = topology::world_bbox(&out.mesh, &f.world);
         union = Some(match union {
             None => b,

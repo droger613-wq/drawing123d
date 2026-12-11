@@ -41,6 +41,7 @@ export_stl = "Export STL…"
 import_123dx = "Import .123dx…"
 import_2d = "Import 2D (SVG / DXF)…"
 import_step = "Import STEP…"
+import_step_assembly = "Import STEP Assembly…"
 import_stl = "Import STL…"
 label = "File"
 new = "New Document"
@@ -639,6 +640,21 @@ hide_item = "Hide this object"
 edit = "Edit"
 edit_sketch_hover = "Enter 2D sketch edit mode"
 
+[panel.assembly]
+kind = "Assembly"
+proto_count = "{count} prototypes"
+instance_count = "{count} instances"
+proto_line = "Part #{n} × {count}"
+proto_line_named = "{name} × {count}"
+part = "Part #{n}"
+instance = "Part #{n} · {index}"
+position = "Position ({x}, {y}, {z}) mm"
+inherit_color = "Part color"
+reimport = "Reimport"
+reimport_hover = "Replace this assembly with a new STEP file"
+expand = "Expand assembly"
+collapse = "Collapse assembly"
+
 [panel.thread]
 custom = "Custom"
 trapezoid = "Trapezoid"
@@ -964,6 +980,18 @@ inkscape_sub = "Units converted at Inkscape 96 DPI (90 DPI before v0.91)"
 actual = "File exported at actual size by another application"
 actual_sub = "(CorelDRAW, Tinkercad, Drawing123D, etc. — 1:1 mm)"
 
+[dialog.assembly_import]
+title = "Import STEP Assembly"
+prompt = "Import \"{file}\" as an assembly node; instances share part prototypes:"
+preview = "File: {file} ({size}) · {protos} prototypes · {instances} instances"
+proto_line = "Part #{n} × {count}"
+note = "Confirming creates one assembly node; expand it in the object tree to see each instance. Cancelling leaves nothing behind."
+reselect = "Choose Another File"
+
+[dialog.assembly_reimport]
+title = "Reimport Assembly"
+body = "The structure of \"{file}\" differs from the current assembly: prototypes {old_protos} → {new_protos}, instances {old_instances} → {new_instances}. Confirm to replace the current assembly with the new file, or cancel to keep it."
+
 [err.import2d]
 failed = "Import 2D failed: {error}"
 
@@ -1198,6 +1226,16 @@ failed = "Import failed: {e}"
 read_failed = "Import failed: cannot read the file ({e})"
 stl_failed = "Failed to read STL: {e}"
 step_failed = "Failed to read STEP: {e}"
+
+[msg.assembly]
+cancelled = "Assembly import cancelled"
+reimport_cancelled = "Reimport cancelled; the current assembly was kept"
+instance_selected = "Instance \"{name}\" selected"
+
+[err.assembly]
+bad_ext = "\"{file}\" is not a STEP file; assembly import only accepts .step or .stp files"
+parse_failed = "This STEP file could not be read; it may be damaged. Please check that the file is complete"
+no_instances = "This STEP file contains no assembly instances to import; please check the file or choose another one"
 
 [msg.file]
 opened = "Opened project: {path}{note}"
@@ -1535,6 +1573,10 @@ placed = "{a} placed"
 mesh_imported = "Imported mesh \"{a}\". It is a mesh, not a solid: for booleans or STEP export, use Modify → Mesh to solid"
 step_imported = "Imported STEP \"{a}\""
 assembly_imported = "Imported assembly \"{a}\" ({b} instances, {c} shared prototypes)"
+assembly_node_imported = "Imported assembly \"{a}\" ({b} instances, {c} shared prototypes)"
+assembly_reimported = "Reimported assembly \"{a}\" ({b} instances, {c} shared prototypes)"
+assembly_instance_hidden = "Assembly instance hidden"
+assembly_instance_shown = "Assembly instance shown"
 parts_imported = "Imported \"{a}\" (parts: {b}{c}; per-face colors and placement are not read yet)"
 parts_colored = ", colors applied to {a}"
 sketch_created = "2D sketch created"
@@ -1593,6 +1635,12 @@ need_pattern = "Select the objects to pattern first"
 pattern_count = "Count must be at least 2 to create copies"
 group_need_two = "Select at least two objects to group"
 not_group = "The selected object is not a group"
+
+assembly_no_instances = "The STEP file contains no assembly instances to import"
+assembly_bad_proto = "The STEP assembly has invalid prototype numbers and cannot be imported"
+assembly_bad_matrix = "The STEP assembly has invalid instance placement matrices and cannot be imported"
+assembly_reimport_missing = "The assembly to reimport was not found"
+assembly_instance_missing = "The assembly instance to hide or show was not found"
 
 [msg.core_feature]
 label_diameter = "Diameter dimension"

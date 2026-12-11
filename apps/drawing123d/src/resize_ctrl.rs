@@ -76,7 +76,7 @@ impl App {
         let mut min = DVec3::splat(f64::INFINITY);
         let mut max = DVec3::splat(f64::NEG_INFINITY);
         for flat in self.session.doc.flatten(false).into_iter().filter(|f| f.top_id == top_id) {
-            let dm = self.meshes.get(&geom_key(&flat.node.geom))?;
+            let dm = self.meshes.get(&geom_key(&flat.geom))?;
             let m = inv * flat.world;
             for p in dm.positions.chunks_exact(3) {
                 let q = m.transform_point3(DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])));

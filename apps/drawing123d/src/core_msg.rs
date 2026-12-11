@@ -262,6 +262,14 @@ const EXACT: &[(&str, &str)] = &[
     ("STEP 檔裡沒有可用的實體幾何", "err.core_bridge.step_no_solid"),
     ("原型編號超出範圍", "err.core_bridge.proto_range"),
     ("網格化失敗", "err.core_bridge.mesh_failed"),
+    // V0.19：組裝匯入／重新匯入／實例隱藏（session 新增訊息）
+    ("已隱藏組裝實例", "msg.core_session.assembly_instance_hidden"),
+    ("已顯示組裝實例", "msg.core_session.assembly_instance_shown"),
+    ("STEP 檔中沒有可匯入的組裝實例", "err.core_session.assembly_no_instances"),
+    ("STEP 組裝的原型編號不正確，無法匯入", "err.core_session.assembly_bad_proto"),
+    ("STEP 組裝的實例擺放矩陣不正確，無法匯入", "err.core_session.assembly_bad_matrix"),
+    ("找不到要重新匯入的組裝", "err.core_session.assembly_reimport_missing"),
+    ("找不到要隱藏或顯示的組裝實例", "err.core_session.assembly_instance_missing"),
     // [EXACT 結尾]
 ];
 
@@ -273,6 +281,8 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已匯入網格「", "」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"], "msg.core_session.mesh_imported"),
     (&["已匯入 STEP「", "」"], "msg.core_session.step_imported"),
     (&["已匯入裝配體「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_imported"),
+    (&["已匯入組裝「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_node_imported"),
+    (&["已重新匯入組裝「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_reimported"),
     (&["已匯入「", "」（", " 個零件", "；面層級的顏色與擺放資訊尚未解析）"], "msg.core_session.parts_imported"),
     (&["，已套用 ", " 個零件的顏色"], "msg.core_session.parts_colored"),
     // I18N-05：複製貼上、移動、旋轉、縮放、改尺寸

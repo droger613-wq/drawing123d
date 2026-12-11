@@ -26,8 +26,8 @@ fn cube_mesh() -> WeldedMesh {
 fn fill_display_meshes(app: &mut App) {
     let mut kernel = OcctManifoldKernel::new();
     for flat in app.session.doc.flatten(false) {
-        let dm = kernel.mesh(&flat.node.geom).expect("產生顯示網格").mesh;
-        app.meshes.insert(geom_key(&flat.node.geom), dm);
+        let dm = kernel.mesh(&flat.geom).expect("產生顯示網格").mesh;
+        app.meshes.insert(geom_key(&flat.geom), dm);
     }
 }
 
@@ -99,7 +99,7 @@ fn box_select_hugs_the_visible_outline() {
     // 獨立算出實際輪廓：把每個顯示頂點投影到畫面
     let mut outline = egui::Rect::NOTHING;
     for flat in app.session.doc.flatten(false) {
-        for p in app.meshes[&geom_key(&flat.node.geom)].positions.chunks_exact(3) {
+        for p in app.meshes[&geom_key(&flat.geom)].positions.chunks_exact(3) {
             let world = flat.world.transform_point3(DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])));
             if let Some(s) = app.camera.world_to_screen(world.as_vec3(), W, H) {
                 outline.extend_with(egui::pos2(s[0], s[1]));
@@ -160,4 +160,37 @@ fn solid_filter_shift_click_adds_objects() {
     app.click_solid_hit(hit(&mesh_id, 0), PickFilter::Solid, false, false);
     app.click_solid_hit(hit(&box_id, 0), PickFilter::Solid, true, false);
     assert_eq!(selected(&app), sorted(&[&mesh_id, &box_id]));
+}
+
+#[test]
+fn click_assembly_instance_selects_instance_only() {
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    let box_id = app.session.selection.first().cloned().expect("放置後應自動選取");
+    let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    let mut moved = identity;
+    moved[12] = 40.0;
+    let inst = |matrix| geom::StepAssemblyInstance { proto_id: 0, matrix, color: None, name: None, parent: None };
+    app.exec(Command::ImportAssembly {
+        data: "step".into(),
+        hash: "h".into(),
+        name: "asm".into(),
+        path: None,
+        asm: geom::StepAssembly { proto_count: 1, instances: vec![inst(identity), inst(moved)] },
+    });
+    let asm_id = app.session.selection.first().cloned().expect("匯入後應自動選取組裝");
+    let inst_id = app.session.doc.assembly(&asm_id).expect("組裝節點").instances[1].id.clone();
+    // 組裝實例的 PickHit：solid_id 是 instance id、top_id 是組裝 id
+    let mut h = hit(&inst_id, 0);
+    h.top_id = asm_id.clone();
+    app.click_solid_hit(h, PickFilter::Auto, false, false);
+    assert_eq!(app.assembly.selected_instance, Some((asm_id.clone(), inst_id)));
+    assert_eq!(selected(&app), vec![asm_id]);
+    // 只有被選的實例反白（方塊＋兩個實例共 3 個 render instance）
+    let renders = app.build_render_instances();
+    assert_eq!(renders.iter().filter(|r| r.selected).count(), 1);
+    // 點一般實體清掉實例選取
+    app.click_solid_hit(hit(&box_id, 0), PickFilter::Auto, false, false);
+    assert!(app.assembly.selected_instance.is_none());
+    assert_eq!(selected(&app), vec![box_id]);
 }

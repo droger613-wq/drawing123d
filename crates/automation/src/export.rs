@@ -24,15 +24,15 @@ impl Api {
 
         let flat = session.doc.flatten(false);
         for id in &a.ids {
-            if !flat.iter().any(|f| f.top_id == id.as_str() || f.node.id.as_str() == id.as_str()) {
+            if !flat.iter().any(|f| f.top_id == id.as_str() || f.id == id.as_str()) {
                 return Err(ApiError::new(Code::NotFound, format!("找不到物件：{id}")));
             }
         }
         let picked = |top: &str, id: &str| a.ids.is_empty() || a.ids.iter().any(|s| s.as_str() == top || s.as_str() == id);
         let items: Vec<([f64; 16], Geom)> = flat
             .iter()
-            .filter(|f| picked(f.top_id, f.node.id.as_str()))
-            .map(|f| (f.world.to_cols_array(), f.node.geom.clone()))
+            .filter(|f| picked(f.top_id, f.id))
+            .map(|f| (f.world.to_cols_array(), f.geom.clone().into_owned()))
             .collect();
 
         let mut extra = Map::new();

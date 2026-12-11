@@ -111,20 +111,20 @@ pub fn convert_mesh(session: &mut Session, kernel: &mut Kernel, ids: &[String], 
         if ids.is_empty() {
             leaves
                 .iter()
-                .filter(|f| matches!(f.node.geom, Geom::Mesh { .. }))
-                .map(|f| (f.node.id.clone(), f.node.geom.clone()))
+                .filter(|f| matches!(&*f.geom, Geom::Mesh { .. }))
+                .map(|f| (f.id.to_owned(), f.geom.clone().into_owned()))
                 .collect()
         } else {
             let mut v = Vec::with_capacity(ids.len());
             for id in ids {
                 let hit = leaves
                     .iter()
-                    .find(|f| &f.node.id == id)
+                    .find(|f| f.id == id.as_str())
                     .ok_or_else(|| ApiError::new(Code::NotFound, format!("找不到實體：{id}")))?;
-                if !matches!(hit.node.geom, Geom::Mesh { .. }) {
+                if !matches!(&*hit.geom, Geom::Mesh { .. }) {
                     return Err(ApiError::new(Code::Op, format!("物件 {id} 不是網格，不能轉換")));
                 }
-                v.push((id.clone(), hit.node.geom.clone()));
+                v.push((id.clone(), hit.geom.clone().into_owned()));
             }
             v
         }
@@ -218,7 +218,7 @@ mod tests {
             .doc
             .flatten(true)
             .into_iter()
-            .map(|f| (f.world.to_cols_array(), f.node.geom.clone()))
+            .map(|f| (f.world.to_cols_array(), f.geom.clone().into_owned()))
             .collect();
         let mut api = Api::new(Paths::rooted(&dir).unwrap());
         let bytes = api.kernel.export_step(&items).unwrap();
