@@ -5,10 +5,21 @@
 //! 不必再動 chrome 工具列，手機上也是同一顆大按鈕好點。
 //!
 //! 流程：組裝樹 proto 列「納入零件庫」→ 確認對話框（名稱可改）→
-//! `exec(Command::AddPartToLibrary)`；零件庫面板列表每零件可
+//! `exec(Command::AddPartToLibrary)`；一般實體在物件樹列按「納入零件庫」
+//! → 同一個確認對話框 → 背景 worker 把幾何匯出 STEP 並解析驗證
+//! （`WorkerTask::SolidPartStep`）→ `exec(Command::AddSolidToLibrary)`
+//! 把原節點轉成 Instance。轉換期間文件被改過（doc_rev 變了）就放棄，
+//! 不把舊幾何套到新狀態上。零件庫面板列表每零件可
 //! 「加入 Instance」（原點）、「編輯」（改名／預設顏色／重新匯入幾何／
 //! 刪除）、「刪除」。編輯走 session Command，全部連結的 Instance
 //! 一起變（核心層語義），UI 不做額外同步。
+//!
+//! 「編輯幾何」把零件打開成獨立編輯場景（session 的 BeginPartEdit）：
+//! 原文件收起來，場景只剩一顆一般實體，智慧縮放／布林／特徵等工具
+//! 照常可用；上方橫幅「完成編輯」把世界擺放烘進幾何、背景匯出 STEP
+//! 驗證後存回條目（SavePartEdit，全部 Instance 一起更新、單筆 Undo），
+//! 「取消」丟掉編輯場景、原文件原樣還原。編輯期間零件庫面板不顯示，
+//! 存檔／開檔／匯出由 chrome 與 project_files 擋下。
 //!
 //! 重新匯入幾何的選檔與背景解析沿用組裝匯入的 pending 機制：
 //! `AssemblyImportMode::ReimportPart(part_id)`（WASM 的 target 以
@@ -17,6 +28,8 @@
 //! 開 proto 選擇對話框，確認才 `exec(Command::ReimportPart)`。
 
 use crate::App;
+use doc::SceneNode;
+use drawing123d_engine::direct::WorkerTask;
 use eframe::egui::{self, Color32, Context, CornerRadius, Key, Rect, RichText, Sense, Stroke, Vec2};
 use geom::{StepAssembly, Transform};
 use session::Command;
@@ -34,15 +47,39 @@ pub(crate) struct PartsLibraryState {
     edit_dialog: Option<EditPartDialog>,
     /// 重新匯入零件：解析完成後的 proto 選擇／錯誤對話框。
     reimport_dialog: Option<ReimportPartDialog>,
+    /// 一般實體納入零件庫：STEP 匯出解析中（worker 回來才 exec）。
+    pending_solid: Option<PendingSolidPart>,
+    /// 零件編輯存回：STEP 匯出解析中（worker 回來才 exec SavePartEdit）。
+    pending_edit_save: Option<PendingPartEditSave>,
 }
 
-/// 納入確認對話框：名稱可編輯，來源檔名與連結實例數唯讀顯示。
-struct AddPartDialog {
-    assembly_id: String,
-    proto_id: u32,
+/// 零件編輯存回的背景作業：記下送出當下的 doc_rev，
+/// 回來時編輯場景已被改過就放棄存回、留在編輯中重新完成。
+struct PendingPartEditSave {
+    request_id: u64,
+    doc_rev: u64,
+}
+
+/// 一般實體轉零件庫的背景作業：記下送出當下的 doc_rev，
+/// 回來時文件已變就放棄，避免把舊幾何套到改過的實體上。
+struct PendingSolidPart {
+    request_id: u64,
+    solid_id: String,
     name: String,
-    source_name: String,
-    link_count: usize,
+    doc_rev: u64,
+}
+
+/// 納入確認對話框：名稱可編輯，來源說明唯讀顯示。
+struct AddPartDialog {
+    kind: AddPartKind,
+    name: String,
+}
+
+enum AddPartKind {
+    /// 組裝原型：來源 STEP 檔名與會連結的實例數。
+    Assembly { assembly_id: String, proto_id: u32, source_name: String, link_count: usize },
+    /// 自己畫的一般實體：確認後轉成 Instance，參數化定義不保留。
+    Solid { solid_id: String, solid_name: String },
 }
 
 /// 編輯對話框的編輯欄位（開啟時由零件庫條目填入）。
@@ -83,6 +120,7 @@ struct PartRow {
 
 enum PanelAction {
     AddInstance(String),
+    EditGeometry(String),
     Edit(String),
     Delete(String),
 }
@@ -161,11 +199,25 @@ impl App {
         let source_name = a.source_name.clone();
         let link_count = a.instances.iter().filter(|i| i.proto_id == proto_id).count();
         self.parts.add_dialog = Some(AddPartDialog {
-            assembly_id,
-            proto_id,
+            kind: AddPartKind::Assembly { assembly_id, proto_id, source_name, link_count },
             name,
-            source_name,
-            link_count,
+        });
+    }
+
+    /// 物件樹一般實體列「納入零件庫」入口：開確認對話框（還不轉換）。
+    /// 名稱預設用實體目前的顯示名稱。
+    pub(crate) fn open_add_solid_part_dialog(&mut self, solid_id: String) {
+        if self.session.part_editing().is_some() {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
+        let Some(node @ SceneNode::Solid(_)) = self.session.doc.find(&solid_id) else {
+            return;
+        };
+        let solid_name = crate::panels::node_label(node, &self.i18n);
+        self.parts.add_dialog = Some(AddPartDialog {
+            kind: AddPartKind::Solid { solid_id, solid_name: solid_name.clone() },
+            name: solid_name,
         });
     }
 
@@ -175,13 +227,19 @@ impl App {
         };
         // 先算好顯示文字，對話框 closure 只用區域變數與 d 的欄位
         let title = self.tr("dialog.parts.add_title").to_owned();
-        let body = self.tr_args(
-            "dialog.parts.add_body",
-            &[
-                ("source", d.source_name.as_str()),
-                ("count", &d.link_count.to_string()),
-            ],
-        );
+        let body = match &d.kind {
+            AddPartKind::Assembly { source_name, link_count, .. } => self.tr_args(
+                "dialog.parts.add_body",
+                &[
+                    ("source", source_name.as_str()),
+                    ("count", &link_count.to_string()),
+                ],
+            ),
+            AddPartKind::Solid { solid_name, .. } => self.tr_args(
+                "dialog.parts.add_solid_body",
+                &[("name", solid_name.as_str())],
+            ),
+        };
         let name_label = self.tr("dialog.parts.name_label").to_owned();
         let ok_label = self.tr("dialog.confirm.ok").to_owned();
         let cancel_label = self.tr("dialog.confirm.cancel").to_owned();
@@ -216,19 +274,128 @@ impl App {
                 self.set_ok(self.tr("msg.parts.add_cancelled").to_owned());
             }
             AddAction::Confirm => {
+                // 先把 kind 裡要用的值複製出來，之後才能把 d 放回對話框
+                let confirm = match &d.kind {
+                    AddPartKind::Assembly { assembly_id, proto_id, .. } => {
+                        (Some((assembly_id.clone(), *proto_id)), None)
+                    }
+                    AddPartKind::Solid { solid_id, .. } => (None, Some(solid_id.clone())),
+                };
+                match confirm {
+                (Some((assembly_id, proto_id)), _) => {
+                    let rev = self.doc_rev;
+                    self.exec(Command::AddPartToLibrary {
+                        assembly_id,
+                        proto_id,
+                        name: d.name.clone(),
+                    });
+                    if rev != self.doc_rev {
+                        // 成功就打開零件庫面板，讓使用者看到剛納入的零件
+                        self.parts.open = true;
+                    } else {
+                        // 失敗（例如名稱空白、已在庫中）保留對話框，錯誤訊息已由 exec 顯示
+                        self.parts.add_dialog = Some(d);
+                    }
+                }
+                (_, Some(solid_id)) => {
+                    if d.name.trim().is_empty() {
+                        self.set_err(self.tr("err.parts.name_blank").to_owned());
+                        self.parts.add_dialog = Some(d);
+                    } else if self.parts.pending_solid.is_some() {
+                        self.set_err(self.tr("err.parts.solid_busy").to_owned());
+                        self.parts.add_dialog = Some(d);
+                    } else {
+                        // 幾何先送背景 worker 匯出 STEP＋解析驗證，
+                        // 回來才 exec；失敗不留殘留、原實體不動
+                        let geom = match self.session.doc.find(&solid_id) {
+                            Some(SceneNode::Solid(s)) => s.geom.clone(),
+                            _ => {
+                                self.set_err(self.tr("err.parts.solid_missing").to_owned());
+                                return;
+                            }
+                        };
+                        let request_id = self.next_req_id;
+                        self.next_req_id += 1;
+                        self.parts.pending_solid = Some(PendingSolidPart {
+                            request_id,
+                            solid_id,
+                            name: d.name.trim().to_owned(),
+                            doc_rev: self.doc_rev,
+                        });
+                        self.worker.submit(WorkerTask::SolidPartStep {
+                            request_id,
+                            geom,
+                            matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                        });
+                        self.set_ok(self.tr("msg.parts.solid_converting").to_owned());
+                    }
+                }
+                (None, None) => {}
+                }
+            }
+        }
+    }
+
+    /// 一般實體 STEP 匯出解析完成（main poll_worker 分流過來）：
+    /// 文件沒被改過才 exec 轉換；失敗或文件已變都不留殘留。
+    pub(crate) fn solid_part_step_done(
+        &mut self,
+        request_id: u64,
+        result: Result<(String, String, StepAssembly), String>,
+    ) {
+        // 零件編輯存回的結果（與納入零件庫共用 worker 任務，以 request_id 分流）
+        if let Some(pending) = self.parts.pending_edit_save.take_if(|p| p.request_id == request_id) {
+            if pending.doc_rev != self.doc_rev {
+                self.set_err(self.tr("err.parts.edit_changed").to_owned());
+                return;
+            }
+            match result {
+                Ok((data, hash, asm)) => {
+                    let rev = self.doc_rev;
+                    self.exec(Command::SavePartEdit { data, hash, asm });
+                    if rev != self.doc_rev {
+                        // 存回成功、已回到原文件：清掉編輯場景的暫態選取，
+                        // 打開零件庫面板讓使用者看到更新後的零件
+                        self.clear_part_edit_transients();
+                        self.parts.open = true;
+                    }
+                    // exec 失敗時留在編輯場景，錯誤訊息已由 exec 顯示
+                }
+                Err(e) => {
+                    let detail = crate::core_msg::localize_all(&self.i18n, &e);
+                    self.set_err(self.tr_args("err.parts.edit_failed", &[("e", detail.as_str())]));
+                }
+            }
+            return;
+        }
+        let Some(pending) = self.parts.pending_solid.take_if(|p| p.request_id == request_id) else {
+            return;
+        };
+        if pending.doc_rev != self.doc_rev {
+            self.set_err(self.tr("err.parts.solid_changed").to_owned());
+            return;
+        }
+        match result {
+            Ok((data, hash, asm)) => {
                 let rev = self.doc_rev;
-                self.exec(Command::AddPartToLibrary {
-                    assembly_id: d.assembly_id.clone(),
-                    proto_id: d.proto_id,
-                    name: d.name.clone(),
+                self.exec(Command::AddSolidToLibrary {
+                    solid_id: pending.solid_id.clone(),
+                    name: pending.name.clone(),
+                    data,
+                    hash,
+                    source_name: format!("{}.step", pending.name),
+                    asm,
                 });
                 if rev != self.doc_rev {
-                    // 成功就打開零件庫面板，讓使用者看到剛納入的零件
+                    // 成功：打開零件庫面板；面選取的面編號已失效，清掉
                     self.parts.open = true;
-                } else {
-                    // 失敗（例如名稱空白、已在庫中）保留對話框，錯誤訊息已由 exec 顯示
-                    self.parts.add_dialog = Some(d);
+                    self.sub_sel = None;
+                    self.clear_selected_instance();
                 }
+            }
+            Err(e) => {
+                let detail = crate::core_msg::localize_all(&self.i18n, &e);
+                self.set_err(self.tr_args("err.parts.solid_failed", &[("e", detail.as_str())]));
             }
         }
     }
@@ -238,7 +405,8 @@ impl App {
     /// 零件庫浮動視窗（比照 panels.rs tree_window_ui 的 egui::Window 寫法，
     /// 預設位置在物件樹右側；stage 太窄時 constrain_to 會把視窗收進畫面內）。
     pub(crate) fn parts_panel_ui(&mut self, ctx: &Context, stage: Rect) {
-        if !self.parts.open {
+        // 編輯零件期間原零件庫收起來了，面板不顯示（上方橫幅負責完成／取消）
+        if !self.parts.open || self.session.part_editing().is_some() {
             return;
         }
         // 先算好每列的顯示資料（owned），closure 內只收集點擊，之後才 exec
@@ -268,6 +436,8 @@ impl App {
         let add_label = self.tr("panel.parts.add_instance").to_owned();
         let add_hover = self.tr("panel.parts.add_instance_hover").to_owned();
         let edit_label = self.tr("panel.parts.edit").to_owned();
+        let edit_geom_label = self.tr("panel.parts.edit_geometry").to_owned();
+        let edit_geom_hover = self.tr("panel.parts.edit_geometry_hover").to_owned();
         let delete_label = self.tr("panel.parts.delete").to_owned();
         let delete_hover = self.tr("panel.parts.delete_hover").to_owned();
         let no_color = self.tr("panel.parts.no_color").to_owned();
@@ -305,6 +475,13 @@ impl App {
                                 {
                                     action = Some(PanelAction::AddInstance(row.part_id.clone()));
                                 }
+                                if ui
+                                    .small_button(edit_geom_label.as_str())
+                                    .on_hover_text(edit_geom_hover.as_str())
+                                    .clicked()
+                                {
+                                    action = Some(PanelAction::EditGeometry(row.part_id.clone()));
+                                }
                                 if ui.small_button(edit_label.as_str()).clicked() {
                                     action = Some(PanelAction::Edit(row.part_id.clone()));
                                 }
@@ -334,6 +511,7 @@ impl App {
                     self.clear_selected_instance();
                 }
             }
+            Some(PanelAction::EditGeometry(part_id)) => self.begin_part_edit(part_id),
             Some(PanelAction::Edit(part_id)) => self.open_edit_part_dialog(part_id),
             Some(PanelAction::Delete(part_id)) => {
                 self.delete_part(part_id);
@@ -670,6 +848,183 @@ impl App {
                     });
                 }
             }
+        }
+    }
+
+    // ---------- 編輯零件幾何 ----------
+
+    /// 進入／離開編輯場景時清掉綁在舊文件上的暫態工具狀態，
+    /// 避免選取／草圖／特徵預覽指向不存在的節點。
+    fn clear_part_edit_transients(&mut self) {
+        self.sketch_session = None;
+        self.feature_session = None;
+        self.feature_preview = None;
+        self.arrange = None;
+        self.sub_sel = None;
+        self.hover_sub = None;
+        self.mat_live_preview = None;
+        self.gizmo.cancel();
+        self.clear_selected_instance();
+        self.holes.armed = false;
+        self.inspector.force_resync();
+    }
+
+    /// 是否有非同步作業或工具狀態會和編輯場景切換打架。
+    fn part_edit_busy(&self) -> bool {
+        !self.pending_bools.is_empty()
+            || self.pending_verify.is_some()
+            || self.step_parsing
+            || self.assembly.pending.is_some()
+            || self.assembly.dialog.is_some()
+            || self.parts.pending_solid.is_some()
+            || self.parts.pending_edit_save.is_some()
+            || self.parts_dialog_open()
+            || self.holes_dialog_open()
+            || self.sketch_session.is_some()
+            || self.feature_session.is_some()
+            || self.arrange.is_some()
+    }
+
+    /// 零件庫面板「編輯幾何」入口：切到獨立編輯場景（原文件收起來）。
+    fn begin_part_edit(&mut self, part_id: String) {
+        if self.session.part_editing().is_some() || self.part_edit_busy() {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
+        let rev = self.doc_rev;
+        self.exec(Command::BeginPartEdit { part_id });
+        if rev != self.doc_rev {
+            self.clear_part_edit_transients();
+            self.parts.open = false;
+            self.holes.open = false;
+            self.show_tree = true;
+            // 零件在原點，網格算好後自動框住它
+            self.pending_fit = true;
+        }
+    }
+
+    /// 編輯中橫幅：顯示正在編輯哪個零件＋完成／取消（手機也好點的大按鈕）。
+    pub(crate) fn part_edit_banner_ui(&mut self, ctx: &Context, stage: Rect) {
+        let Some((_, part_name)) = self.session.part_editing() else {
+            return;
+        };
+        let part_name = part_name.to_owned();
+        let saving = self.parts.pending_edit_save.is_some();
+        let title = self.tr_args("panel.parts.editing_title", &[("name", part_name.as_str())]);
+        let hint = self.tr(if saving {
+            "panel.parts.editing_saving"
+        } else {
+            "panel.parts.editing_hint"
+        })
+        .to_owned();
+        let finish_label = self.tr("panel.parts.edit_finish").to_owned();
+        let cancel_label = self.tr("panel.parts.edit_cancel").to_owned();
+        let mut action = 0u8; // 1=完成 2=取消
+        egui::Window::new(title)
+            .default_pos(egui::pos2(stage.center().x - 170.0, stage.top() + 10.0))
+            .default_width(340.0)
+            .resizable(false)
+            .collapsible(false)
+            .constrain_to(stage)
+            .show(ctx, |ui| {
+                ui.set_width(340.0);
+                ui.label(RichText::new(hint.as_str()).size(12.0).color(LIGHT_CAD.muted));
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!saving, egui::Button::new(finish_label.as_str()))
+                        .clicked()
+                    {
+                        action = 1;
+                    }
+                    if ui
+                        .add_enabled(!saving, egui::Button::new(cancel_label.as_str()))
+                        .clicked()
+                    {
+                        action = 2;
+                    }
+                });
+            });
+        match action {
+            1 => self.finish_part_edit(),
+            2 => self.cancel_part_edit(),
+            _ => {}
+        }
+    }
+
+    /// 完成編輯：編輯場景必須恰好一顆實體（草圖不算），世界擺放烘進
+    /// 幾何送背景 worker 匯出 STEP 驗證，回來才 exec 存回。
+    fn finish_part_edit(&mut self) {
+        if self.session.part_editing().is_none() || self.parts.pending_edit_save.is_some() {
+            return;
+        }
+        if !self.pending_bools.is_empty() || self.pending_verify.is_some() {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
+        // 收集編輯場景的實體；組裝／Instance 幾何存回時會遺失，直接擋下
+        fn collect(nodes: &[SceneNode], solids: &mut Vec<String>, has_assembly: &mut bool) {
+            for n in nodes {
+                match n {
+                    SceneNode::Solid(s) => solids.push(s.id.clone()),
+                    SceneNode::Group(g) => collect(&g.children, solids, has_assembly),
+                    SceneNode::Assembly(_) | SceneNode::Instance(_) => *has_assembly = true,
+                    SceneNode::Sketch(_) => {}
+                }
+            }
+        }
+        let mut solids = Vec::new();
+        let mut has_assembly = false;
+        collect(&self.session.doc.nodes, &mut solids, &mut has_assembly);
+        if has_assembly {
+            self.set_err(self.tr("err.parts.edit_has_assembly").to_owned());
+            return;
+        }
+        let [solid_id] = solids.as_slice() else {
+            let key = if solids.is_empty() {
+                "err.parts.edit_no_solid"
+            } else {
+                "err.parts.edit_multi_solid"
+            };
+            self.set_err(self.tr(key).to_owned());
+            return;
+        };
+        let solid_id = solid_id.clone();
+        let Some(SceneNode::Solid(sol)) = self.session.doc.find(&solid_id) else {
+            self.set_err(self.tr("err.parts.edit_no_solid").to_owned());
+            return;
+        };
+        let geom = sol.geom.clone();
+        let matrix = self
+            .session
+            .doc
+            .world_of(&solid_id)
+            .map(|m| m.to_cols_array())
+            .unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+        let request_id = self.next_req_id;
+        self.next_req_id += 1;
+        self.parts.pending_edit_save = Some(PendingPartEditSave {
+            request_id,
+            doc_rev: self.doc_rev,
+        });
+        self.worker.submit(WorkerTask::SolidPartStep { request_id, geom, matrix });
+        self.set_ok(self.tr("msg.parts.edit_saving").to_owned());
+    }
+
+    /// 取消編輯：丟掉編輯場景，原文件原樣還原。
+    fn cancel_part_edit(&mut self) {
+        if self.session.part_editing().is_none() || self.parts.pending_edit_save.is_some() {
+            return;
+        }
+        if !self.pending_bools.is_empty() || self.pending_verify.is_some() {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
+        let rev = self.doc_rev;
+        self.exec(Command::CancelPartEdit);
+        if rev != self.doc_rev {
+            self.clear_part_edit_transients();
+            self.parts.open = true;
         }
     }
 

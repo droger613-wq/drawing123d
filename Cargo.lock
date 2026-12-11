@@ -469,7 +469,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automation"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "doc",
  "drawing123d-engine",
@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "doc"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "geom",
  "glam 0.34.3",
@@ -1137,7 +1137,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "drawing123d"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "doc",
  "drawing123d-engine",
@@ -1160,7 +1160,7 @@ dependencies = [
 
 [[package]]
 name = "drawing123d-cli"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "automation",
  "clap",
@@ -1169,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "drawing123d-engine"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "cadrum",
  "geom",
@@ -1742,7 +1742,7 @@ dependencies = [
 
 [[package]]
 name = "geom"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "miniz_oxide 0.8.9",
  "serde",
@@ -2076,7 +2076,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "serde",
  "toml",
@@ -2367,7 +2367,7 @@ dependencies = [
 
 [[package]]
 name = "kernel-api"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "geom",
 ]
@@ -2563,7 +2563,7 @@ dependencies = [
 
 [[package]]
 name = "meshfit"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "fastrand",
  "geom",
@@ -2806,7 +2806,7 @@ dependencies = [
 
 [[package]]
 name = "nurbs"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "curvo",
  "geom",
@@ -3990,7 +3990,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "doc",
  "drawing123d-engine",
@@ -4525,7 +4525,7 @@ dependencies = [
 
 [[package]]
 name = "ui-kit"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -4536,7 +4536,7 @@ dependencies = [
 
 [[package]]
 name = "ui-kit-gallery"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "eframe",
  "egui",
@@ -4665,7 +4665,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "viewport"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "geom",
  "glam 0.34.3",
@@ -4673,7 +4673,7 @@ dependencies = [
 
 [[package]]
 name = "viewport-egui"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -4685,7 +4685,7 @@ dependencies = [
 
 [[package]]
 name = "viewport-gpu"
-version = "0.20.1"
+version = "0.20.3"
 dependencies = [
  "bytemuck",
  "egui-wgpu",

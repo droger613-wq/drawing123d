@@ -403,7 +403,8 @@ impl App {
     /// 孔規格浮動視窗：規格列表（明細＋引用數）、新增／編輯／刪除、
     /// 每列可把全部引用該規格的孔批次改指到另一規格。
     pub(crate) fn holes_panel_ui(&mut self, ctx: &Context, stage: Rect) {
-        if !self.holes.open {
+        // 零件編輯中孔規格庫收起來了（孔是 instance-local，不屬於零件幾何）
+        if !self.holes.open || self.session.part_editing().is_some() {
             return;
         }
         self.validate_hole_state();
@@ -538,6 +539,9 @@ impl App {
     /// 打孔控制區：選規格、打孔開關、選取 Instance 的孔清單
     /// （單顆改規格／刪除）、單一 Instance 內批次換規格。
     pub(crate) fn hole_controls_ui(&mut self, ui: &mut egui::Ui) {
+        if self.session.part_editing().is_some() {
+            return;
+        }
         self.validate_hole_state();
         ui.separator();
         let title = self.tr("panel.holes.title").to_owned();

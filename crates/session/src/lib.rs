@@ -111,6 +111,11 @@ pub enum Command {
     SetExplodeOverride { assembly_id: Option<String>, instance_id: String, dir: Option<Vec3>, dist: Option<f64> },
     /// 把組裝的一個原型納入零件庫（V0.19 階段 2）：同來源同原型的實例全部連結，單筆 Undo。
     AddPartToLibrary { assembly_id: String, proto_id: u32, name: String },
+    /// 把自己畫的一般實體納入零件庫：幾何已由呼叫端（UI 背景 worker／CLI）
+    /// 匯出成 STEP 並解析回 `asm` 驗證（必須是單一實體、單一原型、擺放為
+    /// 單位矩陣，否則轉換會遺失幾何或位置）；原 Solid 節點就地轉成
+    /// Instance（id／擺放／隱藏保留），整批單筆 Undo。參數化定義不保留。
+    AddSolidToLibrary { solid_id: String, name: String, data: String, hash: String, source_name: String, asm: StepAssembly },
     /// 改零件庫零件的顯示名稱，單筆 Undo。
     RenamePart { part_id: String, name: String },
     /// 設定零件預設顏色（`None` 清除）；未覆寫顏色的 Instance 跟著變，單筆 Undo。
@@ -122,6 +127,17 @@ pub enum Command {
     /// 以新 STEP 內容重新匯入零件庫零件的幾何：全部連結 Instance 一起更新，單筆 Undo。
     /// `name`／`path` 是來源 STEP 檔名與路徑，`proto_id` 是新檔中要用的原型編號。
     ReimportPart { part_id: String, data: String, hash: String, name: String, path: Option<String>, proto_id: u32, asm: StepAssembly },
+    /// 進入零件編輯：把零件幾何打開成一般實體的獨立編輯場景（原文件、
+    /// 歷程、選取先收起來），智慧縮放／布林／特徵等一般實體工具都能用。
+    /// 本身不改原文件、不記 Undo；完成走 `SavePartEdit`、放棄走 `CancelPartEdit`。
+    BeginPartEdit { part_id: String },
+    /// 完成零件編輯：編輯後幾何已由呼叫端（UI 背景 worker）匯出成 STEP
+    /// 並解析回 `asm` 驗證（必須是單一實體、單一原型、擺放為單位矩陣，
+    /// 擺放已烘進幾何）；存回零件庫條目，全部連結的 Instance 一起更新，
+    /// 整批單筆 Undo。驗證失敗時留在編輯場景、原文件不動。
+    SavePartEdit { data: String, hash: String, asm: StepAssembly },
+    /// 取消零件編輯：丟掉編輯場景，回到進入編輯前的文件狀態，不記 Undo。
+    CancelPartEdit,
     /// 新增共用孔規格（V0.20 階段 4），單筆 Undo。
     AddHoleSpec {
         name: String,
@@ -218,6 +234,9 @@ pub enum Command {
     Fillet { id: String, edges: Vec<u32>, r: f64 },
     Chamfer { id: String, edges: Vec<u32>, d: f64 },
     Shell { id: String, faces: Vec<u32>, t: f64, dir: ShellDir },
+    /// 微調邊緣／端點：`edges` 是實體局部拓撲邊編號（移動其全部端點），
+    /// `points` 是要移動的頂點（實體局部座標，須與幾何頂點重合），
+    /// `delta` 是實體局部座標位移。世界座標的選取／輸入須由呼叫端先換算。
     EdgeTweak { id: String, edges: Vec<u32>, points: Vec<Vec3>, delta: Vec3 },
     /// 新增 3D 永久標註（世界座標）。
     AddAnnotation { kind: AnnotationKind },
@@ -295,7 +314,17 @@ fn apply_solid_feature(doc: &mut Doc, id: &str, build: impl FnOnce(Geom) -> Resu
             }
             sol.geom.clone()
         }
-        _ => return Err("找不到可編輯的實體物件".into()),
+        Some(SceneNode::Instance(_)) | Some(SceneNode::Assembly(_)) => {
+            return Err("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）".into());
+        }
+        _ => {
+            // 組裝內實例 id 不在節點樹上（flatten 才展開），也要給同樣明確的提示，
+            // 不要誤報找不到端點／實體。
+            if doc.flatten(true).iter().any(|f| f.id == id && f.instance_id.is_some()) {
+                return Err("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）".into());
+            }
+            return Err("找不到可編輯的實體物件".into());
+        }
     };
     let next_geom = build(base)?;
     if !doc.replace_geom(id, next_geom) {
@@ -325,6 +354,21 @@ fn node_has_explodable(doc: &Doc, id: &str) -> bool {
     doc.find(id).is_some_and(walk)
 }
 
+/// 零件編輯進行中的狀態：編輯場景是 `Session::doc` 本身（只有一顆
+/// 一般實體），原文件與其歷程／選取／剪貼簿收在這裡，完成或取消時
+/// 原樣還原。所以編輯期間原文件的 Instance、孔、零件庫都不會被動到，
+/// 取消不留殘留；存回時才對原文件做一筆可 Undo 的幾何更新。
+pub struct PartEditState {
+    pub part_id: String,
+    pub part_name: String,
+    saved_doc: Doc,
+    saved_history: History,
+    saved_selection: Vec<String>,
+    saved_dirty: bool,
+    saved_clipboard: Vec<SceneNode>,
+    saved_paste_count: u32,
+}
+
 #[derive(Default)]
 pub struct Session {
     pub doc: Doc,
@@ -334,9 +378,29 @@ pub struct Session {
     pub clipboard: Vec<SceneNode>,
     /// 目前剪貼簿內容已貼上幾次（決定位移量）。
     paste_count: u32,
+    /// 零件編輯進行中時為 `Some`（見 `PartEditState`）。
+    pub part_edit: Option<PartEditState>,
 }
 
 impl Session {
+    /// 零件編輯進行中時回傳 `(part_id, 零件名稱)`，否則 `None`。UI 橫幅用。
+    pub fn part_editing(&self) -> Option<(&str, &str)> {
+        self.part_edit.as_ref().map(|e| (e.part_id.as_str(), e.part_name.as_str()))
+    }
+
+    /// 結束零件編輯並還原原文件狀態，回傳收起來的編輯狀態。
+    /// 呼叫端負責在還原後決定要不要對原文件做更新（存回）或直接丟棄（取消）。
+    fn end_part_edit(&mut self) -> Option<PartEditState> {
+        let mut state = self.part_edit.take()?;
+        self.doc = std::mem::replace(&mut state.saved_doc, Doc::default());
+        self.history = std::mem::replace(&mut state.saved_history, History::default());
+        self.selection = std::mem::take(&mut state.saved_selection);
+        self.dirty = state.saved_dirty;
+        self.clipboard = std::mem::take(&mut state.saved_clipboard);
+        self.paste_count = state.saved_paste_count;
+        Some(state)
+    }
+
     fn copy_to_clipboard(&mut self, ids: &[String]) -> Result<usize, String> {
         let nodes = self.doc.copy_nodes(ids);
         if nodes.is_empty() {
@@ -433,6 +497,37 @@ impl Session {
     }
 
     pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
+        // 零件編輯期間：原文件收起來了，零件庫／孔規格／組裝管理與開新文件
+        // 都不能在編輯場景裡做（做了會被丟掉或對不上原文件），先擋下。
+        // 一般建模指令（基本形體、草圖、布林、特徵、智慧縮放、Undo…）照常可用。
+        if self.part_edit.is_some()
+            && matches!(
+                cmd,
+                Command::NewDoc
+                    | Command::ImportAssembly { .. }
+                    | Command::ReimportAssembly { .. }
+                    | Command::SetInstanceHidden { .. }
+                    | Command::SetExplode { .. }
+                    | Command::SetExplodeOverride { .. }
+                    | Command::AddPartToLibrary { .. }
+                    | Command::AddSolidToLibrary { .. }
+                    | Command::RenamePart { .. }
+                    | Command::SetPartColor { .. }
+                    | Command::DeletePart { .. }
+                    | Command::AddInstance { .. }
+                    | Command::ReimportPart { .. }
+                    | Command::BeginPartEdit { .. }
+                    | Command::AddHoleSpec { .. }
+                    | Command::UpdateHoleSpec { .. }
+                    | Command::DeleteHoleSpec { .. }
+                    | Command::AddHole { .. }
+                    | Command::DeleteHole { .. }
+                    | Command::SetHoleSpec { .. }
+                    | Command::ReplaceHoleSpec { .. }
+            )
+        {
+            return Err("正在編輯零件，請先完成或取消零件編輯".into());
+        }
         match cmd {
             Command::NewDoc => {
                 self.doc = Doc::default();
@@ -598,6 +693,38 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已將「{}」納入零件庫（連結 {count} 個 Instance）", name.trim()))
             }
+            Command::AddSolidToLibrary { solid_id, name, data, hash, source_name, asm } => {
+                if name.trim().is_empty() {
+                    return Err("零件名稱不可空白".into());
+                }
+                // 匯出的 STEP 必須恰好是一個實體：多個分離實體只取 proto 0
+                // 會遺失其餘幾何，擋下且不留殘留
+                if asm.proto_count != 1 || asm.instances.len() != 1 || asm.instances[0].proto_id != 0 {
+                    return Err("這個實體包含多個分離的實體，無法納入零件庫；請先分開成單一實體".into());
+                }
+                // 幾何以實體局部座標匯出，解析回來的擺放必須是單位矩陣，
+                // 否則 Instance 的擺放會和幾何位置對不起來
+                let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+                if asm.instances[0].matrix.iter().zip(identity).any(|(v, e)| !v.is_finite() || (v - e).abs() > 1e-9) {
+                    return Err("實體幾何轉換失敗，無法納入零件庫".into());
+                }
+                match self.doc.find(&solid_id) {
+                    Some(SceneNode::Solid(_)) => {}
+                    Some(SceneNode::Group(_)) => {
+                        return Err("只能把單一實體納入零件庫，群組請先解除群組或選取群組內的實體".into());
+                    }
+                    Some(_) => return Err("只能把單一實體納入零件庫".into()),
+                    None => return Err("找不到要納入零件庫的實體".into()),
+                }
+                let prev = self.doc.to_data();
+                let (part_id, _created) = self.doc.add_part_from_solid(&solid_id, &name, data, hash, source_name)?;
+                let part_name = self.doc.part(&part_id).map(|p| p.name.clone()).unwrap_or_else(|| name.trim().to_owned());
+                let count = self.doc.part_ref_count(&part_id);
+                self.history.push(&prev);
+                self.selection = vec![solid_id];
+                self.dirty = true;
+                Ok(format!("已將「{part_name}」納入零件庫（連結 {count} 個 Instance）"))
+            }
             Command::RenamePart { part_id, name } => {
                 if self.doc.part(&part_id).is_none() {
                     return Err("找不到零件庫中的這個零件".into());
@@ -689,6 +816,74 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已重新匯入零件「{part_name}」（全部連結的 Instance 已更新）"))
+            }
+            Command::BeginPartEdit { part_id } => {
+                let Some(entry) = self.doc.part(&part_id).cloned() else {
+                    return Err("找不到零件庫中的這個零件".into());
+                };
+                // 編輯場景：零件幾何以一般實體打開（原點、單位擺放），
+                // 之後智慧縮放／布林／特徵等工具都作用在這顆實體上；
+                // 完成時把世界擺放烘進幾何存回，所以移動／縮放都算數。
+                let mut edit_doc = Doc::default();
+                let geom = Geom::Imported {
+                    format: "step".into(),
+                    data: entry.data.clone(),
+                    hash: entry.source_step_hash.clone(),
+                    name: Some(entry.source_name.clone()),
+                    part: Some(entry.proto_id),
+                };
+                let solid_id = edit_doc.add_solid(geom, Transform::default(), &entry.name, entry.color.as_deref());
+                let state = PartEditState {
+                    part_id: entry.part_id.clone(),
+                    part_name: entry.name.clone(),
+                    saved_doc: std::mem::replace(&mut self.doc, edit_doc),
+                    saved_history: std::mem::replace(&mut self.history, History::default()),
+                    saved_selection: std::mem::replace(&mut self.selection, vec![solid_id]),
+                    saved_dirty: std::mem::replace(&mut self.dirty, false),
+                    saved_clipboard: std::mem::take(&mut self.clipboard),
+                    saved_paste_count: std::mem::replace(&mut self.paste_count, 0),
+                };
+                let part_name = state.part_name.clone();
+                self.part_edit = Some(state);
+                Ok(format!("正在編輯零件「{part_name}」：改完按「完成編輯」存回零件庫，全部 Instance 一起更新"))
+            }
+            Command::SavePartEdit { data, hash, asm } => {
+                let Some(state) = &self.part_edit else {
+                    return Err("目前不在零件編輯中".into());
+                };
+                // 先驗證再還原原文件：失敗留在編輯場景，原文件與條目都不動
+                if data.trim().is_empty() || hash.trim().is_empty() {
+                    return Err("零件幾何轉換失敗，無法存回零件庫".into());
+                }
+                if asm.proto_count != 1 || asm.instances.len() != 1 || asm.instances[0].proto_id != 0 {
+                    return Err("編輯結果包含多個分離的實體，無法存回零件庫；請先合併成單一實體".into());
+                }
+                let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+                if asm.instances[0].matrix.iter().zip(identity).any(|(v, e)| !v.is_finite() || (v - e).abs() > 1e-9) {
+                    return Err("零件幾何轉換失敗，無法存回零件庫".into());
+                }
+                if state.saved_doc.part(&state.part_id).is_none() {
+                    return Err("找不到零件庫中的這個零件".into());
+                }
+                let state = self.end_part_edit().expect("part_edit 已確認存在");
+                let prev = self.doc.to_data();
+                let source_name = format!("{}.step", state.part_name);
+                if !self.doc.reimport_part(&state.part_id, data, hash, source_name, None, 0, None) {
+                    return Err("找不到零件庫中的這個零件".into());
+                }
+                let count = self.doc.part_ref_count(&state.part_id);
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!(
+                    "已更新零件「{}」（{count} 個 Instance 一起更新）",
+                    state.part_name
+                ))
+            }
+            Command::CancelPartEdit => {
+                let Some(state) = self.end_part_edit() else {
+                    return Err("目前不在零件編輯中".into());
+                };
+                Ok(format!("已取消編輯零件「{}」，保留原零件", state.part_name))
             }
             Command::AddHoleSpec { name, diameter, thread, depth, countersink } => {
                 // 先用暫時規格驗證，失敗不壓歷程、不留殘留
@@ -1595,6 +1790,7 @@ impl Session {
             dirty: self.dirty,
             clipboard: self.clipboard.clone(),
             paste_count: self.paste_count,
+            part_edit: None,
         };
         staging.execute(cmd.clone())?;
         Ok(staging
@@ -2320,6 +2516,365 @@ fn step_asm() -> StepAssembly {
         s.execute(Command::Undo).unwrap();
         assert_eq!(s.doc.nodes.len(), 2);
         assert_eq!(s.doc.part_ref_count(&part_id), 3);
+    }
+
+    /// 一般實體匯出 STEP 再解析回來的形狀：單一原型、單一實例、單位矩陣。
+    fn single_step_asm() -> StepAssembly {
+        let mut matrix = [0.0; 16];
+        matrix[0] = 1.0;
+        matrix[5] = 1.0;
+        matrix[10] = 1.0;
+        matrix[15] = 1.0;
+        StepAssembly {
+            proto_count: 1,
+            instances: vec![geom::StepAssemblyInstance {
+                proto_id: 0,
+                matrix,
+                color: None,
+                name: None,
+                parent: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn command_add_solid_to_library_converts_and_single_undo() {
+        let mut s = Session::default();
+        let t = Transform { p: [10.0, 0.0, 0.0], ..Default::default() };
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t }).unwrap();
+        let solid_id = s.selection[0].clone();
+        s.execute(Command::SetColor { ids: vec![solid_id.clone()], color: "#123456".into() }).unwrap();
+
+        // 失敗不留殘留也不壓歷程：名稱空白、多個分離實體、非單位矩陣、找不到實體
+        let cmd = |name: &str, asm: StepAssembly| Command::AddSolidToLibrary {
+            solid_id: solid_id.clone(),
+            name: name.into(),
+            data: "ISO-10303-21;base".into(),
+            hash: "hash-base".into(),
+            source_name: "底座.step".into(),
+            asm,
+        };
+        assert!(s.execute(cmd("  ", single_step_asm())).is_err());
+        assert!(s.execute(cmd("底座", step_asm())).is_err(), "多個實例應擋下");
+        let mut shifted = single_step_asm();
+        shifted.instances[0].matrix[12] = 5.0;
+        assert!(s.execute(cmd("底座", shifted)).is_err(), "非單位矩陣應擋下");
+        assert!(s
+            .execute(Command::AddSolidToLibrary {
+                solid_id: "s_nope".into(),
+                name: "底座".into(),
+                data: "ISO-10303-21;base".into(),
+                hash: "hash-base".into(),
+                source_name: "底座.step".into(),
+                asm: single_step_asm(),
+            })
+            .is_err());
+        assert!(s.doc.part_library.is_empty());
+        assert!(matches!(s.doc.get(&solid_id), Some(SceneNode::Solid(_))));
+
+        let msg = s.execute(cmd("底座", single_step_asm())).unwrap();
+        assert_eq!(msg, "已將「底座」納入零件庫（連結 1 個 Instance）");
+        assert_eq!(s.selection, vec![solid_id.clone()], "選取保留在轉換後的節點");
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        match s.doc.get(&solid_id) {
+            Some(SceneNode::Instance(i)) => {
+                assert_eq!(i.part_id, part_id);
+                assert_eq!(i.t.p, [10.0, 0.0, 0.0]);
+            }
+            other => panic!("expected instance node, got {other:?}"),
+        }
+        assert_eq!(s.doc.part(&part_id).unwrap().color.as_deref(), Some("#123456"));
+
+        // 加第二個 Instance 共用幾何，編輯條目全部一起變
+        s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform { p: [50.0, 0.0, 0.0], ..Default::default() } }).unwrap();
+        assert_eq!(s.doc.part_ref_count(&part_id), 2);
+        s.execute(Command::SetPartColor { part_id: part_id.clone(), color: Some("#00ff00".into()) }).unwrap();
+        assert!(s.doc.flatten(false).iter().all(|f| &*f.color == "#00ff00"));
+        s.execute(Command::RenamePart { part_id: part_id.clone(), name: "底座 v2".into() }).unwrap();
+        assert_eq!(s.doc.part(&part_id).unwrap().name, "底座 v2");
+
+        // 挖孔走既有 Instance 路徑：打在轉換後的 Instance 上
+        s.execute(Command::AddHoleSpec {
+            name: "孔 A".into(),
+            diameter: 6.0,
+            thread: None,
+            depth: None,
+            countersink: None,
+        })
+        .unwrap();
+        let spec_id = s.doc.hole_specs[0].id.clone();
+        s.execute(Command::AddHole {
+            assembly_id: None,
+            instance_id: solid_id.clone(),
+            position: [0.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id,
+        })
+        .unwrap();
+        let flat = s.doc.flatten(false);
+        assert!(matches!(&*flat.iter().find(|f| f.id == solid_id).unwrap().geom, Geom::Bool { .. }), "打孔後幾何應是布林切削");
+        assert!(matches!(&*flat.iter().find(|f| f.id != solid_id).unwrap().geom, Geom::Imported { .. }), "另一顆 Instance 不受孔影響");
+
+        // 爆炸走既有 Instance 路徑
+        s.execute(Command::SetExplode { percent: 100.0 }).unwrap();
+        assert_ne!(
+            s.doc.flatten_display(false)[0].world,
+            s.doc.flatten(false)[0].world,
+            "爆炸時顯示位置應與模型位置不同"
+        );
+        s.execute(Command::SetExplode { percent: 0.0 }).unwrap();
+
+        // 整批單筆 Undo：依序退回爆炸歸零、爆炸、打孔、規格、改名、改色、
+        // 加 Instance（爆炸開／關各占一筆歷程），再一筆就回到納入前的
+        // 一般實體（失敗指令沒有多壓歷程）
+        for _ in 0..8 {
+            s.execute(Command::Undo).unwrap();
+        }
+        assert!(s.doc.part_library.is_empty());
+        assert!(matches!(s.doc.get(&solid_id), Some(SceneNode::Solid(_))));
+        // 再 Undo 是改色前，證明納入只占一筆
+        s.execute(Command::Undo).unwrap();
+        match s.doc.get(&solid_id) {
+            Some(SceneNode::Solid(sol)) => assert_ne!(sol.color, "#123456"),
+            other => panic!("expected solid node, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn edge_tweak_offset_solid_edge_and_vertex_local_coords() {
+        // 回歸：20mm 方塊擺在 (91, 89, 0)，頂點世界座標 (101, 99, 20)。
+        // 舊 UI 把邊的點擊點（世界座標、通常不在頂點上）塞進 points，
+        // 核心以實體局部座標比對頂點，永遠「找不到所選的端點」。
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        s.execute(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: Default::default(),
+            t: Transform { p: [91.0, 89.0, 0.0], ..Default::default() },
+        })
+        .unwrap();
+        let solid_id = s.selection[0].clone();
+        let mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
+        // 找一條頂面邊（兩端 z=20，局部座標）
+        let top_edge = mesh
+            .mesh
+            .edge_ranges
+            .iter()
+            .enumerate()
+            .find_map(|(ei, er)| {
+                let a = er.start as usize * 6;
+                let b = (er.start + er.count - 1) as usize * 6 + 3;
+                ((mesh.mesh.edges[a + 2] - 20.0).abs() < 1e-4 && (mesh.mesh.edges[b + 2] - 20.0).abs() < 1e-4)
+                    .then_some(ei as u32)
+            })
+            .unwrap();
+
+        // 舊行為重現：points 放世界座標點擊點 → 核心找不到端點
+        let err = s
+            .execute_checked(
+                &mut k,
+                Command::EdgeTweak {
+                    id: solid_id.clone(),
+                    edges: vec![top_edge],
+                    points: vec![[101.0, 99.0, 20.0]],
+                    delta: [0.0, 0.0, 5.0],
+                },
+            )
+            .unwrap_err();
+        assert!(err.contains("找不到所選的端點"), "{err}");
+
+        // 邊選取（修復後）：只傳邊編號、points 留空 → 頂邊整條上移 5mm。
+        // 只移動一條頂邊，增加的是三角柱 0.5×20×5×20=1000，體積 8000+1000=9000
+        // （10000 是整個頂面上移 5mm 的結果）。
+        s.execute_checked(
+            &mut k,
+            Command::EdgeTweak { id: solid_id.clone(), edges: vec![top_edge], points: Vec::new(), delta: [0.0, 0.0, 5.0] },
+        )
+        .unwrap();
+        let vol = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
+        assert!((vol - 9000.0).abs() < 1e-2, "vol={vol}");
+        s.execute(Command::Undo).unwrap();
+
+        // 端點選取（修復後）：points 是換算回局部座標的頂點 (10, 10, 20)
+        s.execute_checked(
+            &mut k,
+            Command::EdgeTweak {
+                id: solid_id.clone(),
+                edges: Vec::new(),
+                points: vec![[10.0, 10.0, 20.0]],
+                delta: [0.0, 0.0, 5.0],
+            },
+        )
+        .unwrap();
+        let vol = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
+        assert!(vol > 8000.0 && vol < 10000.0, "vol={vol}");
+    }
+
+    #[test]
+    fn edge_tweak_instance_rejected_with_guidance_part_edit_scene_ok() {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let solid_id = s.selection[0].clone();
+        s.execute(Command::AddSolidToLibrary {
+            solid_id: solid_id.clone(),
+            name: "底座".into(),
+            data: "ISO-10303-21;base".into(),
+            hash: "hash-base".into(),
+            source_name: "底座.step".into(),
+            asm: single_step_asm(),
+        })
+        .unwrap();
+        // Instance 不能直接微調：明確提示走零件庫編輯，不是「找不到所選的端點」
+        let err = s
+            .execute(Command::EdgeTweak {
+                id: solid_id.clone(),
+                edges: vec![0],
+                points: Vec::new(),
+                delta: [0.0, 0.0, 5.0],
+            })
+            .unwrap_err();
+        assert!(err.contains("Instance"), "{err}");
+        assert!(!err.contains("找不到所選的端點"), "{err}");
+
+        // 零件編輯場景內的實體（Geom::Imported）可以微調
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        s.execute(Command::BeginPartEdit { part_id }).unwrap();
+        let edit_id = s.selection[0].clone();
+        s.execute(Command::EdgeTweak {
+            id: edit_id.clone(),
+            edges: Vec::new(),
+            points: vec![[10.0, 10.0, 20.0]],
+            delta: [0.0, 0.0, 5.0],
+        })
+        .unwrap();
+        match s.doc.get(&edit_id) {
+            Some(SceneNode::Solid(sol)) => {
+                assert!(matches!(&sol.geom, Geom::EdgeTweak { base, .. } if matches!(&**base, Geom::Imported { .. })));
+            }
+            other => panic!("expected edit solid, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn command_part_edit_save_cancel_and_undo() {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let solid_id = s.selection[0].clone();
+        s.execute(Command::AddSolidToLibrary {
+            solid_id: solid_id.clone(),
+            name: "底座".into(),
+            data: "ISO-10303-21;base".into(),
+            hash: "hash-base".into(),
+            source_name: "底座.step".into(),
+            asm: single_step_asm(),
+        })
+        .unwrap();
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform { p: [50.0, 0.0, 0.0], ..Default::default() } }).unwrap();
+        // 第一顆 Instance 打孔：編輯零件幾何後孔要保留（instance-local）
+        s.execute(Command::AddHoleSpec { name: "孔 A".into(), diameter: 6.0, thread: None, depth: None, countersink: None }).unwrap();
+        let spec_id = s.doc.hole_specs[0].id.clone();
+        s.execute(Command::AddHole {
+            assembly_id: None,
+            instance_id: solid_id.clone(),
+            position: [0.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id,
+        })
+        .unwrap();
+        s.selection = vec![solid_id.clone()];
+
+        // 不在編輯中時存回／取消都失敗；零件不存在進不了編輯
+        assert!(s.execute(Command::SavePartEdit { data: "x".into(), hash: "h".into(), asm: single_step_asm() }).is_err());
+        assert!(s.execute(Command::CancelPartEdit).is_err());
+        assert!(s.execute(Command::BeginPartEdit { part_id: "part_nope".into() }).is_err());
+        assert!(s.part_editing().is_none());
+
+        // 進入編輯：場景只剩一顆一般實體（零件幾何），原文件收起來
+        let msg = s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).unwrap();
+        assert!(msg.contains("正在編輯零件「底座」"), "{msg}");
+        assert_eq!(s.part_editing(), Some((part_id.as_str(), "底座")));
+        assert_eq!(s.doc.nodes.len(), 1);
+        assert!(s.doc.part_library.is_empty(), "編輯場景不帶原零件庫");
+        let edit_id = s.selection[0].clone();
+        match s.doc.get(&edit_id) {
+            Some(SceneNode::Solid(sol)) => {
+                assert!(matches!(&sol.geom, Geom::Imported { part: Some(0), hash, .. } if hash == "hash-base"));
+            }
+            other => panic!("expected edit solid, got {other:?}"),
+        }
+
+        // 編輯期間零件庫／孔規格／開新文件被擋下，一般建模照常
+        assert!(s.execute(Command::DeletePart { part_id: part_id.clone() }).is_err());
+        assert!(s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).is_err());
+        assert!(s
+            .execute(Command::AddHoleSpec { name: "孔 B".into(), diameter: 4.0, thread: None, depth: None, countersink: None })
+            .is_err());
+        assert!(s.execute(Command::NewDoc).is_err());
+        assert!(s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).is_err(), "不能重複進入編輯");
+        s.execute(Command::SmartScale { id: edit_id.clone(), factor: [2.0, 1.0, 1.0], offset: [0.0; 3] }).unwrap();
+        s.execute(Command::AddPrim { kind: PrimKind::Cylinder, params: Default::default(), t: Transform::default() }).unwrap();
+        assert_eq!(s.doc.nodes.len(), 2);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 1, "編輯場景自己的 Undo 只退編輯操作");
+
+        // 存回驗證失敗留在編輯場景：多個分離實體、非單位矩陣
+        assert!(s
+            .execute(Command::SavePartEdit { data: "ISO-10303-21;v2".into(), hash: "hash-v2".into(), asm: step_asm() })
+            .is_err());
+        let mut shifted = single_step_asm();
+        shifted.instances[0].matrix[12] = 5.0;
+        assert!(s
+            .execute(Command::SavePartEdit { data: "ISO-10303-21;v2".into(), hash: "hash-v2".into(), asm: shifted })
+            .is_err());
+        assert!(s.part_editing().is_some(), "驗證失敗應留在編輯場景");
+
+        // 存回成功：回到原文件，條目更新、全部 Instance 一起變、孔保留、選取還原
+        let msg = s
+            .execute(Command::SavePartEdit { data: "ISO-10303-21;v2".into(), hash: "hash-v2".into(), asm: single_step_asm() })
+            .unwrap();
+        assert_eq!(msg, "已更新零件「底座」（2 個 Instance 一起更新）");
+        assert!(s.part_editing().is_none());
+        assert_eq!(s.selection, vec![solid_id.clone()]);
+        let entry = s.doc.part(&part_id).unwrap();
+        assert_eq!(entry.source_step_hash, "hash-v2");
+        assert_eq!(entry.proto_id, 0);
+        assert_eq!(entry.source_name, "底座.step");
+        assert_eq!(s.doc.part_ref_count(&part_id), 2);
+        match s.doc.get(&solid_id) {
+            Some(SceneNode::Instance(i)) => assert_eq!(i.holes.len(), 1, "孔保留"),
+            other => panic!("expected instance node, got {other:?}"),
+        }
+        let flat = s.doc.flatten(false);
+        assert_eq!(flat.len(), 2);
+        // 沒打孔的那顆直接是新幾何；打孔的那顆是新幾何的布林切削
+        assert!(flat.iter().any(|f| matches!(&*f.geom, Geom::Imported { hash, .. } if hash == "hash-v2")));
+        assert!(flat.iter().any(|f| matches!(&*f.geom, Geom::Bool { .. })));
+
+        // 存回是原文件的一筆 Undo：退回舊幾何、Redo 再套用
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.part(&part_id).unwrap().source_step_hash, "hash-base");
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.part(&part_id).unwrap().source_step_hash, "hash-v2");
+
+        // roundtrip：存檔重開後新幾何與孔都在
+        let json = s.doc.to_project_json().unwrap();
+        let mut loaded = Doc::default();
+        assert_eq!(loaded.load_data(Doc::parse_project_json(&json).unwrap()), 0);
+        assert_eq!(loaded.part(&part_id).unwrap().source_step_hash, "hash-v2");
+        assert_eq!(loaded.part_ref_count(&part_id), 2);
+
+        // 取消編輯：改了也不存回，原文件原樣還原
+        s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).unwrap();
+        let edit_id = s.selection[0].clone();
+        s.execute(Command::Delete { ids: vec![edit_id] }).unwrap();
+        assert!(s.doc.nodes.is_empty());
+        let msg = s.execute(Command::CancelPartEdit).unwrap();
+        assert_eq!(msg, "已取消編輯零件「底座」，保留原零件");
+        assert!(s.part_editing().is_none());
+        assert_eq!(s.doc.part(&part_id).unwrap().source_step_hash, "hash-v2");
+        assert_eq!(s.doc.part_ref_count(&part_id), 2);
+        assert_eq!(s.selection, vec![solid_id]);
     }
 
     #[test]

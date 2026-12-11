@@ -634,6 +634,12 @@ pub enum WorkerTask {
         cam: ([f64; 3], [f64; 3], [f64; 3]),
     },
     ExportStep { path: PathBuf, items: Vec<([f64; 16], Geom)> },
+    /// 實體存成零件庫幾何：以 `matrix` 把擺放烘進幾何後匯出 STEP，
+    /// 並解析回來驗證是單一實體，回傳 (STEP 文字, 雜湊, 解析結果)。
+    /// 納入零件庫時 matrix 是單位矩陣（擺放留在 Instance 的 Transform，
+    /// 之後加入的 Instance 從原點開始）；零件編輯存回時 matrix 是編輯
+    /// 實體的世界擺放（移動／智慧縮放都烘進零件幾何）。
+    SolidPartStep { request_id: u64, geom: Geom, matrix: [f64; 16] },
     ExportStl { path: PathBuf, items: Vec<([f64; 16], Geom)>, linear: f64 },
 }
 
@@ -648,6 +654,7 @@ pub enum WorkerDone {
     ImportStep { name: String, text: String, hash: String, result: Result<StepAssembly, String> },
     Import123dx { file: String, result: Result<Imported123dx, String> },
     ExportFinished { message: Result<String, String> },
+    SolidPartStep { request_id: u64, result: Result<(String, String, StepAssembly), String> },
     #[cfg(target_arch = "wasm32")]
     ExportBytes { filename: String, bytes: Vec<u8>, message: String },
 }
@@ -764,6 +771,22 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                     Err(e) => WorkerDone::ExportFinished { message: Err(e) },
                 }
             }
+        }
+        WorkerTask::SolidPartStep { request_id, geom, matrix } => {
+            // matrix 烘進幾何（export_step 內 BRepBuilderAPI_Transform copy），
+            // 解析回來的實例擺放應為單位矩陣，session 才會接受
+            let result = kernel
+                .export_step(&[(matrix, geom)])
+                .and_then(|bytes| String::from_utf8(bytes).map_err(|_| "STEP 文字編碼無效".to_owned()))
+                .and_then(|text| {
+                    let hash = hash_text(&text);
+                    let asm = kernel.step_assembly(text.as_bytes(), &hash)?;
+                    if asm.proto_count != 1 || asm.instances.len() != 1 {
+                        return Err("這個實體包含多個分離的實體，無法存成單一零件；請先合併成單一實體".to_owned());
+                    }
+                    Ok((text, hash, asm))
+                });
+            WorkerDone::SolidPartStep { request_id, result }
         }
         WorkerTask::ExportStl { path, items, linear } => {
             #[cfg(not(target_arch = "wasm32"))]
@@ -997,6 +1020,32 @@ mod direct_tests {
         let tweaked_mesh = k.mesh(&tweaked).unwrap();
         assert!(tweaked_mesh.mesh.volume > 8000.0);
 
+        // 邊選取微調：只給邊編號、points 留空，頂邊整條上移 5mm
+        // （舊 UI 誤把世界座標點擊點塞進 points，核心比對不到頂點而失敗）。
+        // 只移動一條頂邊，增加三角柱 0.5×20×5×20=1000，體積 8000+1000=9000。
+        let top_edge = base_mesh
+            .mesh
+            .edge_ranges
+            .iter()
+            .enumerate()
+            .find_map(|(ei, er)| {
+                let a = er.start as usize * 6;
+                let b = (er.start + er.count - 1) as usize * 6 + 3;
+                ((base_mesh.mesh.edges[a + 2] - 20.0).abs() < 1e-4
+                    && (base_mesh.mesh.edges[b + 2] - 20.0).abs() < 1e-4)
+                    .then_some(ei as u32)
+            })
+            .unwrap();
+        let edge_tweaked = Geom::EdgeTweak {
+            native_ids: false,
+            base: Box::new(base.clone()),
+            edges: vec![top_edge],
+            points: Vec::new(),
+            delta: [0.0, 0.0, 5.0],
+        };
+        let edge_tweaked_mesh = k.mesh(&edge_tweaked).unwrap();
+        assert!((edge_tweaked_mesh.mesh.volume - 9000.0).abs() < 1e-2, "vol={}", edge_tweaked_mesh.mesh.volume);
+
         // 5. 面邊界投影
         let id_mat = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         let proj = k.project_face(&base, top_face, &id_mat).unwrap();
@@ -1201,6 +1250,88 @@ mod direct_tests {
         // 圓台體積 π·h/3·(R²+Rr+r²)
         let want = std::f64::consts::PI * 20.0 / 3.0 * (100.0 + 50.0 + 25.0);
         assert!((out.mesh.volume - want).abs() < 10.0, "volume={}", out.mesh.volume);
+    }
+
+    #[test]
+    fn solid_part_step_roundtrip_is_single_identity_instance() {
+        // 一般實體納入零件庫的幾何路徑：局部座標匯出 STEP 再解析，
+        // 必須是單一原型、單一實例、單位矩陣，session 才會接受
+        let mut k = OcctManifoldKernel::new();
+        let boxed = Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let bytes = k.export_step(&[(ID, boxed)]).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
+        assert_eq!(asm.proto_count, 1);
+        assert_eq!(asm.instances.len(), 1);
+        assert_eq!(asm.instances[0].proto_id, 0);
+        assert!(asm.instances[0].matrix.iter().zip(ID).all(|(v, e)| (v - e).abs() < 1e-9), "{:?}", asm.instances[0].matrix);
+        // 解析回來的原型幾何可網格化且體積與原方塊一致
+        let proto = Geom::Imported {
+            format: "step".into(),
+            data: text.clone(),
+            hash: hash_text(&text),
+            name: None,
+            part: Some(0),
+        };
+        let out = k.mesh(&proto).unwrap();
+        assert_eq!(out.solids, 1);
+        assert!(out.mesh.volume > 0.0);
+    }
+
+    #[test]
+    fn solid_part_step_bakes_world_transform_into_geometry() {
+        // 零件編輯存回：編輯實體的世界擺放（移動＋智慧縮放）烘進幾何，
+        // 解析回來仍是單一實例、單位矩陣，形狀已在新位置／新尺寸
+        let mut k = OcctManifoldKernel::new();
+        let boxed = Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let base = k.mesh(&boxed).unwrap();
+        // X 平移 100、X 放大 2 倍（column-major）
+        let mut m = ID;
+        m[0] = 2.0;
+        m[12] = 100.0;
+        let bytes = k.export_step(&[(m, boxed)]).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
+        assert_eq!(asm.proto_count, 1);
+        assert_eq!(asm.instances.len(), 1);
+        assert!(
+            asm.instances[0].matrix.iter().zip(ID).all(|(v, e)| (v - e).abs() < 1e-9),
+            "擺放應已烘進幾何，實例矩陣為單位矩陣: {:?}",
+            asm.instances[0].matrix
+        );
+        let proto = Geom::Imported {
+            format: "step".into(),
+            data: text.clone(),
+            hash: hash_text(&text),
+            name: None,
+            part: Some(0),
+        };
+        let out = k.mesh(&proto).unwrap();
+        assert_eq!(out.solids, 1);
+        assert!((out.mesh.volume - base.mesh.volume * 2.0).abs() < 1.0, "volume={}", out.mesh.volume);
+        let min_x = out.mesh.positions.chunks_exact(3).map(|p| p[0]).fold(f32::INFINITY, f32::min);
+        assert!(min_x > 50.0, "形狀應已平移到 x≈100 附近，min_x={min_x}");
+    }
+
+    #[test]
+    fn disjoint_union_exports_multiple_solids() {
+        // 兩個不相交方塊聯集是複合體：匯出解析後多於一個實例，
+        // 納入零件庫時會被擋下（只取 proto 0 會遺失另一顆）
+        let mut k = OcctManifoldKernel::new();
+        let boxed = || Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let mut shifted = ID;
+        shifted[12] = 500.0;
+        let union = Geom::Bool {
+            op: BoolOp::Union,
+            groups: vec![
+                vec![geom::Operand { geom: boxed(), m: ID }],
+                vec![geom::Operand { geom: boxed(), m: shifted }],
+            ],
+        };
+        let bytes = k.export_step(&[(ID, union)]).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
+        assert!(asm.instances.len() > 1, "instances={}", asm.instances.len());
     }
 
     #[test]

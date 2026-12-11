@@ -152,6 +152,9 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::AddPartToLibrary { assembly_id, proto_id, name } => {
             assembly::add_part_to_library(session, assembly_id, *proto_id, name)
         }
+        Op::AddSolidToLibrary { id, name } => {
+            assembly::add_solid_to_library(session, kernel, id, name)
+        }
         Op::RenamePart { part_id, name } => assembly::rename_part(session, part_id, name),
         Op::SetPartColor { part_id, color } => {
             assembly::set_part_color(session, part_id, color.as_deref())

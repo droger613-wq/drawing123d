@@ -760,7 +760,7 @@ impl App {
                 self.i18n.t_args("panel.sel.edge_count", &[("count", &edges.len().to_string())]),
                 !edges.is_empty(),
             ),
-            Some(SubSelection::Vertex { point }) => {
+            Some(SubSelection::Vertex { point, .. }) => {
                 (Some(*point), self.i18n.t_args("panel.sel.point", &[("x", &format!("{:.2}", point.x)), ("y", &format!("{:.2}", point.y)), ("z", &format!("{:.2}", point.z))]), false)
             }
             _ => return,
@@ -783,7 +783,9 @@ impl App {
                             ("fillet", "tool.ctx_fillet.label", "tool.ctx_fillet.tip", Act::Fillet),
                             ("chamfer", "tool.ctx_chamfer.label", "tool.ctx_chamfer.tip", Act::Chamfer),
                         ] {
-                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled: has_edges, icon_size: 22.0, min_width: 48.0 };
+                            // 端點選取只能微調拉伸；圓角／倒角需要選邊
+                            let enabled = has_edges || act == Act::EdgeTweak;
+                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled, icon_size: 22.0, min_width: 48.0 };
                             let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(tip));
                             if r.clicked() {
                                 fired = Some((act, r.rect));

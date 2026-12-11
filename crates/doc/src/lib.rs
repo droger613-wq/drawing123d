@@ -972,6 +972,80 @@ impl Doc {
         Ok(part_id)
     }
 
+    /// 把自己畫的一般實體納入零件庫：幾何已由呼叫端匯出成 STEP blob
+    /// （與組裝零件同一種存法，`proto_id` 一律 0），原 Solid 節點就地
+    /// 轉成 Instance 節點（遞迴群組也找得到），id／名稱／擺放／隱藏
+    /// 保留，顏色存成零件預設色、Instance 不覆寫，之後改預設色它會跟著
+    /// 變。參數化定義（基本形體參數、擠出輪廓等）與材質不保留，編輯
+    /// 幾何走零件庫的重新匯入。回傳 `(part_id, 是否新建條目)`；同
+    /// STEP 雜湊的條目已存在時直接連結既有條目、不重複建。名稱空白、
+    /// blob 空白、節點不存在或不是一般實體時回 `Err` 且不改文件。
+    pub fn add_part_from_solid(
+        &mut self,
+        solid_id: &str,
+        name: &str,
+        data: String,
+        hash: String,
+        source_name: String,
+    ) -> Result<(String, bool), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("零件名稱不可空白".into());
+        }
+        if data.trim().is_empty() || hash.trim().is_empty() {
+            return Err("實體幾何轉換失敗，無法納入零件庫".into());
+        }
+        let (node_name, auto, t, color, hidden) = match self.find(solid_id) {
+            Some(SceneNode::Solid(s)) => (
+                s.name.clone(),
+                s.auto.clone(),
+                s.t.clone(),
+                s.color.clone(),
+                s.hidden,
+            ),
+            Some(SceneNode::Group(_)) => {
+                return Err("只能把單一實體納入零件庫，群組請先解除群組或選取群組內的實體".into());
+            }
+            Some(_) => return Err("只能把單一實體納入零件庫".into()),
+            None => return Err("找不到要納入零件庫的實體".into()),
+        };
+        let (part_id, created) = match self.part_for_proto(&hash, 0) {
+            Some(entry) => (entry.part_id.clone(), false),
+            None => {
+                let entry = PartLibraryEntry {
+                    part_id: new_id("part"),
+                    name: name.to_owned(),
+                    source_name,
+                    source_step_hash: hash,
+                    source_step_path: None,
+                    proto_id: 0,
+                    data,
+                    color: Some(color),
+                };
+                let part_id = entry.part_id.clone();
+                self.part_library.parts.push(entry);
+                (part_id, true)
+            }
+        };
+        // 前面已驗證節點存在且是 Solid，這裡就地換成 Instance（id 不變，
+        // 選取與群組位置都不受影響）
+        if let Some(node) = self.find_mut(solid_id) {
+            *node = SceneNode::Instance(InstanceNode {
+                id: solid_id.to_owned(),
+                name: node_name,
+                auto,
+                t,
+                part_id: part_id.clone(),
+                color: None,
+                hidden,
+                holes: Vec::new(),
+                explode_dir: None,
+                explode_dist: None,
+            });
+        }
+        Ok((part_id, created))
+    }
+
     /// 改零件顯示名稱；名稱空白或零件不存在回 `false`。
     pub fn rename_part(&mut self, part_id: &str, name: &str) -> bool {
         let name = name.trim();
@@ -3122,6 +3196,108 @@ mod tests {
             other => panic!("expected instance node, got {other:?}"),
         }
         assert_eq!(doc.part_ref_count(&part_id), 4);
+    }
+
+    #[test]
+    fn solid_to_part_library_converts_node_and_shares_geometry() {
+        let mut doc = Doc::default();
+        let t = Transform { p: [10.0, 20.0, 0.0], s: [2.0, 1.0, 1.0], ..Default::default() };
+        let solid_id = doc.add_solid(
+            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            t.clone(),
+            "底座",
+            Some("#123456"),
+        );
+        // 失敗不留殘留：名稱空白、節點不存在、blob 空白
+        assert!(doc.add_part_from_solid(&solid_id, "  ", "STEP".into(), "h".into(), "x.step".into()).is_err());
+        assert!(doc.add_part_from_solid("s_nope", "底座", "STEP".into(), "h".into(), "x.step".into()).is_err());
+        assert!(doc.add_part_from_solid(&solid_id, "底座", " ".into(), "h".into(), "x.step".into()).is_err());
+        assert!(doc.part_library.is_empty());
+        assert!(matches!(doc.get(&solid_id), Some(SceneNode::Solid(_))));
+
+        let (part_id, created) = doc
+            .add_part_from_solid(&solid_id, "底座零件", "ISO-10303-21;base".into(), "hash-base".into(), "底座零件.step".into())
+            .unwrap();
+        assert!(created);
+        // 原節點就地轉 Instance：id／名稱／擺放保留，顏色進零件預設色
+        match doc.get(&solid_id) {
+            Some(SceneNode::Instance(i)) => {
+                assert_eq!(i.part_id, part_id);
+                assert_eq!(i.name, "底座 1");
+                assert_eq!(i.t, t);
+                assert_eq!(i.color, None);
+                assert!(!i.hidden);
+            }
+            other => panic!("expected instance node, got {other:?}"),
+        }
+        let entry = doc.part(&part_id).unwrap();
+        assert_eq!(entry.name, "底座零件");
+        assert_eq!(entry.proto_id, 0);
+        assert_eq!(entry.color.as_deref(), Some("#123456"));
+        assert_eq!(doc.part_ref_count(&part_id), 1);
+        let flat = doc.flatten(false);
+        assert_eq!(flat.len(), 1);
+        assert_eq!(flat_imported(&flat[0]), ("hash-base".into(), Some(0)));
+        assert_eq!(&*flat[0].color, "#123456");
+
+        // 第二個 Instance 共用同一幾何；改預設色／重新匯入全部一起變
+        let second = doc.add_instance(&part_id, Transform { p: [50.0, 0.0, 0.0], ..Default::default() }).unwrap();
+        assert_eq!(doc.part_ref_count(&part_id), 2);
+        assert!(doc.set_part_color(&part_id, Some("#00ff00".into())));
+        assert!(doc.flatten(false).iter().all(|f| &*f.color == "#00ff00"));
+        assert!(doc.reimport_part(&part_id, "ISO-10303-21;base-v2".into(), "hash-base-v2".into(), "base-v2.step".into(), None, 0, None));
+        assert!(doc.flatten(false).iter().all(|f| flat_imported(f) == ("hash-base-v2".into(), Some(0))));
+
+        // 隱藏保留：藏起轉換後的 Instance，flatten 排除、含隱藏時仍在
+        doc.set_hidden(std::slice::from_ref(&solid_id), true);
+        assert_eq!(doc.flatten(false).len(), 1);
+        assert_eq!(doc.flatten(true).len(), 2);
+
+        // roundtrip：一般實體納入的條目與 STEP 零件同格式，寫版本 5
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":5"), "{json}");
+        let mut back = Doc::default();
+        back.load_data(Doc::parse_project_json(&json).unwrap());
+        assert_eq!(back.part(&part_id).unwrap().name, "底座零件");
+        assert_eq!(back.part_ref_count(&part_id), 2);
+        assert!(matches!(back.get(&second), Some(SceneNode::Instance(i)) if i.part_id == part_id));
+
+        // 同 STEP 雜湊的第二顆實體直接連結既有條目，不重複建
+        let other = doc.add_solid(
+            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Transform::default(),
+            "底座",
+            None,
+        );
+        let (again, created) = doc
+            .add_part_from_solid(&other, "別的名字", "ISO-10303-21;base-v2".into(), "hash-base-v2".into(), "x.step".into())
+            .unwrap();
+        assert_eq!(again, part_id);
+        assert!(!created);
+        assert_eq!(doc.part_library.parts.len(), 1);
+        assert_eq!(doc.part_ref_count(&part_id), 3);
+    }
+
+    #[test]
+    fn solid_in_group_converts_in_place_and_group_itself_is_rejected() {
+        let mut doc = Doc::default();
+        let a = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "甲", None);
+        let b = doc.add_solid(
+            Geom::Prim { kind: geom::PrimKind::Cylinder, params: Default::default() },
+            Transform { p: [30.0, 0.0, 0.0], ..Default::default() },
+            "乙",
+            None,
+        );
+        let group_id = doc.group(&[a.clone(), b.clone()], Some("組")).unwrap();
+        // 群組本身不能整組納入，失敗不留殘留
+        assert!(doc.add_part_from_solid(&group_id, "組零件", "STEP".into(), "h".into(), "g.step".into()).is_err());
+        assert!(doc.part_library.is_empty());
+        // 群組內的實體可以，就地轉 Instance、群組結構不變
+        let (part_id, _) = doc.add_part_from_solid(&a, "甲零件", "ISO-10303-21;a".into(), "hash-a".into(), "甲零件.step".into()).unwrap();
+        assert!(matches!(doc.find(&a), Some(SceneNode::Instance(i)) if i.part_id == part_id));
+        assert!(matches!(doc.get(&group_id), Some(SceneNode::Group(g)) if g.children.len() == 2));
+        assert_eq!(doc.flatten(false).len(), 2);
+        assert_eq!(doc.part_ref_count(&part_id), 1);
     }
 
     #[test]

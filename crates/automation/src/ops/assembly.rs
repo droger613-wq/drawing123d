@@ -1,5 +1,5 @@
 //! STEP 組裝、零件庫與爆炸圖操作：`import_assembly`、`reimport_assembly`、
-//! `set_instance_hidden`、`add_part_to_library`、`rename_part`、
+//! `set_instance_hidden`、`add_part_to_library`、`add_solid_to_library`、`rename_part`、
 //! `set_part_color`、`delete_part`、`add_instance`、`reimport_part`、
 //! `set_explode`、`set_explode_override`。
 //!
@@ -17,8 +17,9 @@
 use super::import::read_step_assembly;
 use super::{check_name, is_hex_color, require_assembly, require_instance_target, require_part, run_checked};
 use crate::{ApiError, Code, Kernel, Paths};
-use doc::euler_deg_to_quat;
-use geom::Transform;
+use doc::{euler_deg_to_quat, SceneNode};
+use geom::{hash_text, Transform};
+use kernel_api::GeometryKernel;
 use session::{Command, Session};
 
 /// 匯入 STEP 成 Assembly 節點（單一零件也一樣，不走舊 `import` 的
@@ -100,6 +101,56 @@ pub fn add_part_to_library(
             name,
         })
         .map_err(|e| ApiError::new(Code::Op, e))
+}
+
+/// 把自己畫的一般實體納入零件庫：幾何以局部座標匯出 STEP 並解析驗證
+/// （單一實體才行），原 Solid 節點就地轉成 Instance（id／擺放／隱藏
+/// 保留），新 `part_id` 出現在 created（可用 `as` 綁定）。參數化定義
+/// 與材質不保留，改幾何走 `reimport_part`。走 `run_checked` 先驗算
+/// 轉換後的幾何，失敗不留殘留。
+pub fn add_solid_to_library(
+    session: &mut Session,
+    kernel: &mut Kernel,
+    id: &str,
+    name: &str,
+) -> Result<String, ApiError> {
+    let name = check_name(name, "零件")?;
+    let geom = match session.doc.find(id) {
+        Some(SceneNode::Solid(s)) => s.geom.clone(),
+        Some(SceneNode::Group(_)) => {
+            return Err(ApiError::new(
+                Code::Op,
+                "只能把單一實體納入零件庫，群組請先解除群組或選取群組內的實體",
+            )
+            .with_hint("用 info 查群組 children 裡的實體 id"));
+        }
+        Some(_) => {
+            return Err(ApiError::new(Code::Op, "只能把單一實體納入零件庫")
+                .with_hint("id 必須是一般實體（Solid）節點"));
+        }
+        None => {
+            return Err(ApiError::new(Code::NotFound, format!("找不到實體：{id}"))
+                .with_hint("先用 info 查節點 id"));
+        }
+    };
+    const ID: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    let bytes = kernel.export_step(&[(ID, geom)]).map_err(|e| ApiError::new(Code::Kernel, e))?;
+    let data = String::from_utf8(bytes)
+        .map_err(|_| ApiError::new(Code::Kernel, "STEP 文字編碼無效"))?;
+    let hash = hash_text(&data);
+    let asm = kernel.step_assembly(data.as_bytes(), &hash).map_err(|e| ApiError::new(Code::Kernel, e))?;
+    run_checked(
+        session,
+        kernel,
+        Command::AddSolidToLibrary {
+            solid_id: id.to_owned(),
+            name: name.clone(),
+            data,
+            hash,
+            source_name: format!("{name}.step"),
+            asm,
+        },
+    )
 }
 
 pub fn rename_part(session: &mut Session, part_id: &str, name: &str) -> Result<String, ApiError> {
@@ -381,6 +432,70 @@ mod tests {
         assert_eq!(err.code, Code::Op);
         assert!(err.message.contains("無法刪除"), "{}", err.message);
         assert!(!dir.join("out4.d123").exists());
+    }
+
+    #[test]
+    fn 一般實體納入零件庫_轉_instance_共用幾何() {
+        let dir = test_dir("solid-to-library");
+        new_project(&dir);
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 10, "h": 10},
+                   "pos": [5, 0, 0], "as": "base"}),
+            json!({"op": "add_solid_to_library", "id": "$base", "name": "底座零件", "as": "part"}),
+            json!({"op": "add_instance", "part_id": "$part", "pos": [60, 0, 0], "as": "inst"}),
+        ];
+        let v = run_on(&dir, "p.d123", ops, "out.d123").unwrap();
+        let base_id = v["aliases"]["base"][0].as_str().unwrap().to_owned();
+        let part_id = v["aliases"]["part"][0].as_str().unwrap().to_owned();
+        let inst_id = v["aliases"]["inst"][0].as_str().unwrap().to_owned();
+        assert_eq!(v["results"][1]["created"], json!([part_id]), "part_id 進 created");
+        assert_eq!(v["results"][1]["modified"], json!([base_id]), "原節點就地轉 Instance");
+
+        let info = info_of(&dir, "out.d123");
+        let parts = info["part_library"].as_array().unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0]["name"], "底座零件");
+        assert_eq!(parts[0]["source_name"], "底座零件.step");
+        assert_eq!(parts[0]["proto_id"], 0);
+        assert_eq!(parts[0]["ref_count"], 2);
+        let objects = info["objects"].as_array().unwrap();
+        let base = objects.iter().find(|o| o["id"] == base_id.as_str()).unwrap();
+        assert_eq!(base["type"], "instance", "原實體轉成 Instance");
+        assert_eq!(base["part_id"], part_id.as_str());
+        assert_eq!(base["pos"], json!([5.0, 0.0, 0.0]), "擺放保留");
+        // 兩顆 Instance 體積相同（共用同一幾何）
+        assert!((volume_of(&dir, "out.d123", &base_id) - 1000.0).abs() < 1.0);
+        assert!((volume_of(&dir, "out.d123", &inst_id) - 1000.0).abs() < 1.0);
+
+        // 改零件預設色後兩顆一起變（info 查 part_library）
+        run_on(
+            &dir,
+            "out.d123",
+            vec![json!({"op": "set_part_color", "part_id": part_id, "color": "#00ff00"})],
+            "out2.d123",
+        )
+        .unwrap();
+        assert_eq!(info_of(&dir, "out2.d123")["part_library"][0]["color"], "#00ff00");
+
+        // 找不到實體／已轉成 Instance 再納入都失敗且不寫檔
+        let err = run_on(
+            &dir,
+            "out2.d123",
+            vec![json!({"op": "add_solid_to_library", "id": "s_nope", "name": "x"})],
+            "bad.d123",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, Code::NotFound);
+        assert!(!dir.join("bad.d123").exists());
+        let err = run_on(
+            &dir,
+            "out2.d123",
+            vec![json!({"op": "add_solid_to_library", "id": base_id, "name": "x"})],
+            "bad2.d123",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, Code::Op);
+        assert!(!dir.join("bad2.d123").exists());
     }
 
     #[test]
