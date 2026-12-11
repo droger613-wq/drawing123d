@@ -3,7 +3,7 @@ pub mod annot;
 pub mod pattern;
 
 use annot::{Annotation, AnnotationKind};
-use geom::{BoolOp, Geom, MaterialSpec, Operand, Quat, SketchEntity, Transform, Vec2, Vec3};
+use geom::{sketch_constraints::SketchConstraint, BoolOp, Geom, MaterialSpec, Operand, Quat, SketchEntity, Transform, Vec2, Vec3};
 use glam::{DMat4, DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -174,6 +174,9 @@ pub struct SketchNode {
     pub auto: Option<AutoName>,
     pub t: Transform,
     pub entities: Vec<SketchEntity>,
+    /// 2D 草圖約束（v0.18）。舊檔沒有此欄位時以空陣列補齊；空陣列不寫入檔案。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraints: Vec<SketchConstraint>,
     /// 匯入的「2D 面」封閉輪廓（可直接拉伸）；編輯圖元後即轉為一般草圖。
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "faceContours")]
     pub face_contours: Option<Vec<Vec<Vec2>>>,
@@ -444,6 +447,7 @@ impl Doc {
             auto,
             t,
             entities,
+            constraints: Vec::new(),
             face_contours: None,
             host_id,
             hidden: false,
@@ -455,6 +459,25 @@ impl Doc {
         if let Some(SceneNode::Sketch(sk)) = self.find_mut(id) {
             sk.entities = entities;
             sk.face_contours = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// 讀取草圖的 2D 約束清單（v0.18）。草圖不存在時回傳 `None`。
+    pub fn sketch_constraints(&self, id: &str) -> Option<&[SketchConstraint]> {
+        match self.find(id) {
+            Some(SceneNode::Sketch(sk)) => Some(&sk.constraints),
+            _ => None,
+        }
+    }
+
+    /// 整份置換草圖的 2D 約束清單（v0.18）。Session 的 AddConstraint／RemoveConstraint／
+    /// UpdateDimension 應走單條增刪（才能正確記歷程），不要直接調這個覆寫整份。
+    pub fn set_sketch_constraints(&mut self, id: &str, constraints: Vec<SketchConstraint>) -> bool {
+        if let Some(SceneNode::Sketch(sk)) = self.find_mut(id) {
+            sk.constraints = constraints;
             true
         } else {
             false
@@ -1154,6 +1177,34 @@ mod tests {
     }
 
     #[test]
+    fn constraints_field_defaults_to_empty_for_old_files() {
+        // v0.18 之前存的檔沒有 constraints 欄位，讀入後視為空陣列；空陣列不寫入檔案。
+        // 寫入一條約束後重讀，內容一致；刪掉欄位的舊檔讀入不壞檔。
+        use geom::sketch_constraints::SketchConstraint;
+        let mut doc = Doc::default();
+        let id = doc.add_sketch(
+            Transform::default(),
+            None,
+            Some("草圖 1"),
+            vec![geom::SketchEntity::Line { id: "e_1".into(), a: [0.0, 0.0], b: [10.0, 0.0] }],
+        );
+        let v = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
+        assert!(v.get("constraints").is_none(), "{v}");
+        let old: SceneNode = serde_json::from_value(v).unwrap();
+        assert!(matches!(&old, SceneNode::Sketch(sk) if sk.constraints.is_empty()));
+        let c = SketchConstraint::Horizontal { id: "c_1".into(), line: "e_1".into() };
+        assert!(doc.set_sketch_constraints(&id, vec![c.clone()]));
+        let v = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
+        assert_eq!(v["constraints"].len(), 1);
+        let back: SceneNode = serde_json::from_value(v).unwrap();
+        assert!(matches!(&back, SceneNode::Sketch(sk) if sk.constraints == vec![c]));
+        let mut old = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("constraints");
+        let parsed: SceneNode = serde_json::from_value(old).unwrap();
+        assert!(matches!(&parsed, SceneNode::Sketch(sk) if sk.constraints.is_empty()));
+    }
+
+    #[test]
     fn ungroup_leaves_non_group_untouched() {
         let mut doc = Doc::default();
         let id = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
@@ -1221,6 +1272,7 @@ mod tests {
             t: Transform::default(),
             host_id: Some("s_5".into()),
             entities: Vec::new(),
+            constraints: Vec::new(),
             face_contours: None,
             hidden: false,
         });
