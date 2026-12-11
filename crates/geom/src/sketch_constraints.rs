@@ -922,6 +922,119 @@ mod tests {
     }
 
     #[test]
+    fn radius_dimension_change_drives_equal_circles() {
+        // Stage 5：改 Radius 值（模擬 `UpdateDimension`）後 solve 收斂到新半徑，
+        // Equal 的另一顆圓跟著變。
+        let mut ents = vec![
+            SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 3.0 },
+            SketchEntity::Circle { id: "e_2".into(), c: [20.0, 0.0], r: 3.0 },
+        ];
+        let mut cons = vec![
+            SketchConstraint::Equal { id: "c_1".into(), a: "e_1".into(), b: "e_2".into() },
+            SketchConstraint::Radius { id: "c_2".into(), circle: "e_1".into(), value: 4.0 },
+        ];
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged);
+        for e in &ents {
+            if let SketchEntity::Circle { r, .. } = e {
+                assert!((*r - 4.0).abs() < 1e-6);
+            }
+        }
+        // 使用者把尺寸從 4 改成 6：兩顆圓都要跟到 6。
+        if let SketchConstraint::Radius { value, .. } = &mut cons[1] {
+            *value = 6.0;
+        }
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged, "max_error={}", r.max_error);
+        assert!(r.failed.is_empty());
+        for e in &ents {
+            if let SketchEntity::Circle { r, .. } = e {
+                assert!((*r - 6.0).abs() < 1e-6, "半徑沒跟到 6：{r}");
+            }
+        }
+    }
+
+    #[test]
+    fn angle_dimension_change_rotates_line() {
+        // Stage 5：改 Angle 值（弧度，UI 顯示度）後方向正確、長度不變。
+        let deg30 = 30f64.to_radians();
+        let mut ents = vec![
+            line("e_1", [0.0, 0.0], [10.0, 0.0]),
+            line("e_2", [0.0, 0.0], [10.0 * deg30.cos(), 10.0 * deg30.sin()]),
+        ];
+        let mut cons = vec![SketchConstraint::Angle {
+            id: "c_1".into(),
+            a: "e_1".into(),
+            b: "e_2".into(),
+            value: deg30,
+        }];
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged);
+        // 角度從 30° 改成 90°：e_2 轉到與 e_1 垂直，長度仍是 10。
+        if let SketchConstraint::Angle { value, .. } = &mut cons[0] {
+            *value = std::f64::consts::FRAC_PI_2;
+        }
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged, "max_error={}", r.max_error);
+        assert!(r.failed.is_empty());
+        let (p1, q1) = line_of(&ents[0]).unwrap();
+        let (p2, q2) = line_of(&ents[1]).unwrap();
+        let d1 = norm2(sub2(q1, p1));
+        let d2 = norm2(sub2(q2, p2));
+        assert!(dot2(d1, d2).abs() < 1e-6, "兩線夾角不是 90°：dot={}", dot2(d1, d2));
+        assert!((dist2(p2, q2) - 10.0).abs() < 1e-6, "e_2 長度變了");
+    }
+
+    #[test]
+    fn distance_dimension_change_moves_b_only() {
+        // Stage 5：改 Distance 值後 b 點跟著走、a 點不動（§5(i) 只動 b 的取捨）。
+        let mut ents = vec![line("e_1", [0.0, 0.0], [10.0, 0.0]), line("e_2", [20.0, 0.0], [30.0, 0.0])];
+        let mut cons = vec![SketchConstraint::Distance {
+            id: "c_1".into(),
+            a: PointRef { entity: "e_1".into(), point: EndPoint::End },
+            b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
+            value: 10.0,
+        }];
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged);
+        if let SketchConstraint::Distance { value, .. } = &mut cons[0] {
+            *value = 15.0;
+        }
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged, "max_error={}", r.max_error);
+        let p1 = point_of(&ents[0], EndPoint::End).unwrap();
+        let p2 = point_of(&ents[1], EndPoint::Start).unwrap();
+        assert!((p1[0] - 10.0).abs() < 1e-6, "a 點不該動：{p1:?}");
+        assert!((dist2(p1, p2) - 15.0).abs() < 1e-6, "b 點沒拉到 15：{p2:?}");
+    }
+
+    #[test]
+    fn dimension_bad_value_fails_softly() {
+        // Stage 5：Radius／Distance ≤ 0、Angle 超出 0..PI 時進 failed、不收斂、
+        // 圖元整個 rollback（求解器端防呆，`UpdateDimension` 那邊還會再擋一次）。
+        let bad = vec![
+            (vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 3.0 }],
+             vec![SketchConstraint::Radius { id: "c_1".into(), circle: "e_1".into(), value: 0.0 }]),
+            (vec![line("e_1", [0.0, 0.0], [10.0, 0.0]), line("e_2", [20.0, 0.0], [30.0, 0.0])],
+             vec![SketchConstraint::Distance {
+                id: "c_1".into(),
+                a: PointRef { entity: "e_1".into(), point: EndPoint::End },
+                b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
+                value: -5.0,
+            }]),
+            (vec![line("e_1", [0.0, 0.0], [10.0, 0.0]), line("e_2", [0.0, 0.0], [0.0, 10.0])],
+             vec![SketchConstraint::Angle { id: "c_1".into(), a: "e_1".into(), b: "e_2".into(), value: 4.0 }]),
+        ];
+        for (mut ents, cons) in bad {
+            let before = ents.clone();
+            let r = solve(&mut ents, &cons);
+            assert!(r.failed.contains(&"c_1".to_string()), "壞尺寸沒進 failed：{r:?}");
+            assert!(!r.converged);
+            assert_eq!(ents, before, "壞尺寸求解後圖元被改了");
+        }
+    }
+
+    #[test]
     fn fully_constrained_needs_every_entity_referenced() {
         // 矩形 4 條線全被約束參照到 → 已約束；沒約束、或只有一條 → 未完全約束。
         let (ents, cons) = rect_with_coincidents();
