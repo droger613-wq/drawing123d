@@ -1,0 +1,76 @@
+# Drawing123D
+
+[繁體中文](README.md) | [English](README.en.md)
+
+Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
+
+**Status**: In development (v0.17.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+
+## Try Online (WebAssembly)
+
+Run directly in your browser (uses WebGPU by default, with automatic fallback to WebGL2 on older devices; supports multi-touch pinch-zoom and pan on phones and tablets):
+
+👉 **https://droger613-wq.github.io/drawing123d/**
+
+![Drawing123D WebAssembly Showcase](assets/wasm-preview.png)
+
+## Features
+
+- Primitives: box, cylinder, sphere, cone, torus, etc.
+- Sketching and extrude, revolve, shell, fillet, chamfer, push/pull faces
+- Boolean operations, rectangular/circular/path patterns, mirror, align
+- STL mesh import and mesh-to-solid conversion
+- SVG and DXF import; STEP, STL, SVG, and DXF export
+- Legacy `.123dx` file import
+- Measurement and dimensioning
+- Traditional Chinese and English UI
+- Command-line tool `drawing123d-cli`
+
+## Platforms
+
+| Platform | Status |
+|---|---|
+| WebAssembly (Browser) | Live ([Open Online](https://droger613-wq.github.io/drawing123d/), WebGPU with automatic WebGL2 fallback) |
+| Windows 10 / 11 (x86_64) | Buildable and runnable (requires `vc_redist.x64.exe`) |
+| macOS (Apple Silicon) | `.dmg` available (Release) |
+| macOS (Intel x86_64) | `.app.zip` available (Release) |
+| Linux (x86_64) | Built and tested, `.tar.gz` available (Release) |
+
+## Build from Source
+
+Requires stable Rust and a C++ compiler (Visual Studio 2022 C++ tools on Windows, Xcode Command Line Tools on macOS).
+
+Prebuilt OCCT binaries are downloaded automatically on the first build. If you already have an OCCT 8.0.1 directory, set the `OCCT_ROOT` environment variable to point to it.
+
+```sh
+cargo build --release -p drawing123d
+```
+
+Run tests:
+
+```sh
+cargo test --workspace
+```
+
+## CLI
+
+```sh
+drawing123d-cli new sample.d123
+drawing123d-cli run sample.d123 --ops ops.json --out result.d123
+drawing123d-cli info result.d123
+drawing123d-cli export result.d123 --out result.stl
+```
+
+Run `drawing123d-cli ops` to list all operations, or `drawing123d-cli --help` for full usage.
+
+## License
+
+- This project: [Apache License 2.0](LICENSE)
+- Open CASCADE Technology: LGPL 2.1 with OCCT exception
+- cadrum (Rust bindings for OCCT, with local modifications): MIT
+- Source Han Sans TC subset: SIL Open Font License 1.1
+- All third-party notices: [packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md)
+
+## Acknowledgements
+
+[Open CASCADE Technology](https://dev.opencascade.org/), [cadrum](https://github.com/lzpel/cadrum), [manifold-rust](https://github.com/larsbrubaker/manifold-rust), [egui](https://github.com/emilk/egui), [wgpu](https://github.com/gfx-rs/wgpu), [curvo](https://github.com/mattatz/curvo), artcraft.
