@@ -282,6 +282,8 @@ pub(crate) fn node_label(node: &SceneNode, i18n: &I18n) -> String {
 fn node_icon<'a>(node: &SceneNode, i18n: &'a I18n) -> (&'static str, &'a str) {
     match node {
         SceneNode::Group(_) => ("group", i18n.t("panel.node.group")),
+        SceneNode::Assembly(_) => ("import", i18n.t("panel.assembly.kind")),
+        SceneNode::Instance(_) => ("import", i18n.t("panel.kind.instance")),
         SceneNode::Sketch(sk) if sk.face_contours.is_some() => ("face-rect", i18n.t("panel.node.face2d")),
         SceneNode::Sketch(_) => ("sk-rect", i18n.t("panel.node.sketch")),
         SceneNode::Solid(s) => match &s.geom {
@@ -971,6 +973,17 @@ impl App {
             .constrain_to(stage)
             .show(ctx, |ui| {
                 ui.set_width(264.0);
+                // 零件庫入口：物件樹頂部一顆按鈕切換零件庫面板。組裝樹與
+                // 「納入零件庫」都在這個視窗裡，入口放一起最順手，手機也好點，
+                // 不必再動 chrome 工具列。
+                let parts_label = self.tr_args(
+                    "panel.parts.open_button",
+                    &[("count", &self.session.doc.part_library.parts.len().to_string())],
+                );
+                if ui.button(parts_label.as_str()).clicked() {
+                    self.parts.open = !self.parts.open;
+                }
+                ui.separator();
                 egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 90.0).max(160.0)).show(ui, |ui| {
                     let nodes = self.session.doc.nodes.clone();
                     if nodes.is_empty() {

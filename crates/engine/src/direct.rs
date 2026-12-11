@@ -145,6 +145,9 @@ impl OcctManifoldKernel {
                 proto_id: it.proto_id,
                 matrix: it.matrix,
                 color: it.color.map(rgb_to_hex),
+                // 名稱／階層讀取鏈不擴充（規劃 2.4 備案）：預留欄位先填 None
+                name: None,
+                parent: None,
             })
             .collect();
         Ok((protos, instances))

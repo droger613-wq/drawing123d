@@ -41,6 +41,7 @@ export_stl = "匯出 STL…"
 import_123dx = "匯入 .123dx…"
 import_2d = "匯入 2D（SVG／DXF）…"
 import_step = "匯入 STEP…"
+import_step_assembly = "匯入 STEP 組裝…"
 import_stl = "匯入 STL…"
 label = "檔案"
 new = "開新檔案"
@@ -639,6 +640,37 @@ hide_item = "隱藏此物件"
 edit = "編輯"
 edit_sketch_hover = "進入 2D 草圖編輯模式"
 
+[panel.assembly]
+kind = "組裝"
+proto_count = "原型 {count} 個"
+instance_count = "實例 {count} 個"
+proto_line = "零件 #{n} × {count}"
+proto_line_named = "{name} × {count}"
+part = "零件 #{n}"
+instance = "零件 #{n} · {index}"
+position = "位置 ({x}, {y}, {z}) mm"
+inherit_color = "沿用零件顏色"
+reimport = "重新匯入"
+reimport_hover = "以新的 STEP 檔取代這個組裝的內容"
+expand = "展開組裝"
+collapse = "收合組裝"
+
+[panel.parts]
+title = "零件庫"
+open_button = "零件庫（{count}）"
+empty = "零件庫目前是空的"
+empty_hint = "在組裝樹的零件列按「納入零件庫」，常用零件就會出現在這裡。"
+row_detail = "來源：{source}・零件 #{proto}・{refs} 個 Instance 使用中"
+add_instance = "加入 Instance"
+add_instance_hover = "在原點加入一個共用此零件的 Instance"
+edit = "編輯"
+delete = "刪除"
+delete_hover = "刪除此零件（仍被 Instance 使用時無法刪除）"
+add_to_library = "納入零件庫"
+add_to_library_hover = "將此零件納入零件庫，之後可重複加入 Instance"
+in_library = "零件庫：{name}"
+no_color = "未設定預設顏色"
+
 [panel.thread]
 custom = "自訂"
 trapezoid = "梯形牙"
@@ -681,6 +713,7 @@ nurbs = "自由曲面"
 imported = "STEP 實體"
 mesh = "STL 網格"
 group = "群組"
+instance = "零件實例"
 sketch2d = "2D 草圖"
 
 [panel.pattern]
@@ -964,6 +997,32 @@ inkscape_sub = "依 Inkscape 96 DPI（0.91 版前為 90 DPI）換算單位"
 actual = "檔案來自匯出實際尺寸的其他應用程式"
 actual_sub = "(CorelDRAW, Tinkercad, Drawing123D 等 — 1:1 mm)"
 
+[dialog.assembly_import]
+title = "匯入 STEP 組裝"
+prompt = "將「{file}」匯入為組裝節點，實例共用零件原型："
+preview = "檔案：{file}（{size}）・原型 {protos} 個・實例 {instances} 個"
+proto_line = "零件 #{n} × {count}"
+note = "確認後會建立一個組裝節點，可在物件樹展開查看每個實例；取消不會留下任何內容。"
+reselect = "重新選擇檔案"
+
+[dialog.assembly_reimport]
+title = "重新匯入組裝"
+body = "「{file}」的結構與目前組裝不同：原型 {old_protos} → {new_protos} 個、實例 {old_instances} → {new_instances} 個。確認後以新檔案取代目前組裝，取消保留舊組裝。"
+
+[dialog.parts]
+add_title = "納入零件庫"
+add_body = "來源 STEP：{source}，目前有 {count} 個 Instance 會連結到這個零件。之後到零件庫編輯一次，全部連結的 Instance 一起變。"
+name_label = "零件名稱"
+edit_title = "編輯零件「{name}」"
+rename_apply = "套用名稱"
+default_color = "預設顏色"
+color_apply = "套用顏色"
+color_clear = "清除顏色"
+reimport_geometry = "重新匯入幾何…"
+reimport_hover = "選新的 STEP 檔取代此零件幾何，全部連結的 Instance 一起更新"
+reimport_title = "重新匯入零件「{name}」"
+reimport_body = "從「{file}」重新匯入，選擇要用的零件原型；確認後全部連結的 Instance 一起更新。"
+
 [err.import2d]
 failed = "匯入 2D 失敗：{error}"
 
@@ -1198,6 +1257,24 @@ failed = "匯入失敗：{e}"
 read_failed = "匯入失敗：無法讀取檔案（{e}）"
 stl_failed = "讀取 STL 失敗：{e}"
 step_failed = "讀取 STEP 失敗：{e}"
+
+[msg.assembly]
+cancelled = "已取消匯入組裝"
+reimport_cancelled = "已取消重新匯入，保留舊組裝"
+instance_selected = "已選取實例「{name}」"
+
+[err.assembly]
+bad_ext = "「{file}」不是 STEP 檔，組裝匯入只接受 .step 或 .stp 檔案"
+parse_failed = "這個 STEP 檔無法讀取，可能是格式損壞，請確認檔案是否完整"
+no_instances = "這個 STEP 檔裡沒有可匯入的組裝實例，請確認檔案內容或重新選擇檔案"
+
+[msg.parts]
+add_cancelled = "已取消納入零件庫"
+reimport_cancelled = "已取消重新匯入零件，保留原零件"
+
+[err.parts]
+bad_ext = "「{file}」不是 STEP 檔，重新匯入零件只接受 .step 或 .stp 檔案"
+no_instances = "這個 STEP 檔裡沒有可用的零件實例，請確認檔案內容或重新選擇檔案"
 
 [msg.file]
 opened = "已開啟專案：{path}{note}"
@@ -1535,6 +1612,17 @@ placed = "已放置{a}"
 mesh_imported = "已匯入網格「{a}」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"
 step_imported = "已匯入 STEP「{a}」"
 assembly_imported = "已匯入裝配體「{a}」（{b} 個實例，共用 {c} 個原型）"
+assembly_node_imported = "已匯入組裝「{a}」（{b} 個實例，共用 {c} 個原型）"
+assembly_reimported = "已重新匯入組裝「{a}」（{b} 個實例，共用 {c} 個原型）"
+assembly_instance_hidden = "已隱藏組裝實例"
+assembly_instance_shown = "已顯示組裝實例"
+part_added = "已將「{a}」納入零件庫（連結 {b} 個 Instance）"
+part_renamed = "已將零件改名為「{a}」"
+part_color_set = "已設定零件「{a}」的預設顏色為 {b}"
+part_color_cleared = "已清除零件「{a}」的預設顏色"
+part_deleted = "已刪除零件「{a}」"
+instance_added = "已加入「{a}」的 Instance"
+part_reimported = "已重新匯入零件「{a}」（全部連結的 Instance 已更新）"
 parts_imported = "已匯入「{a}」（{b} 個零件{c}；面層級的顏色與擺放資訊尚未解析）"
 parts_colored = "，已套用 {a} 個零件的顏色"
 sketch_created = "已建立 2D 草圖"
@@ -1593,6 +1681,20 @@ need_pattern = "請先選取要陣列的物體"
 pattern_count = "數量至少要 2 才會產生複本"
 group_need_two = "請選取至少兩個物體再群組"
 not_group = "所選物件不是群組"
+
+assembly_no_instances = "STEP 檔中沒有可匯入的組裝實例"
+assembly_bad_proto = "STEP 組裝的原型編號不正確，無法匯入"
+assembly_bad_matrix = "STEP 組裝的實例擺放矩陣不正確，無法匯入"
+assembly_reimport_missing = "找不到要重新匯入的組裝"
+assembly_instance_missing = "找不到要隱藏或顯示的組裝實例"
+part_already = "這個零件已在零件庫中"
+part_already_short = "已在零件庫中"
+part_in_use = "仍有 {a} 個 Instance 使用這個零件，無法刪除"
+part_missing = "找不到零件庫中的這個零件"
+part_assembly_missing = "找不到要納入零件庫的組裝"
+part_proto_missing = "找不到要納入零件庫的零件原型"
+part_reimport_proto_missing = "找不到要重新匯入的零件原型"
+part_name_blank = "零件名稱不可空白"
 
 [msg.core_feature]
 label_diameter = "直徑標註"

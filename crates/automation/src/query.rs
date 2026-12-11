@@ -39,7 +39,7 @@ impl Api {
 
         let mut objects = Vec::new();
         for flat in doc.flatten(true) {
-            if wanted.contains(&flat.node.id) {
+            if wanted.contains(flat.id) {
                 objects.push(solid_entry(&mut self.kernel, &flat, a, limit));
             }
         }
@@ -61,17 +61,24 @@ fn collect_leaf_ids(n: &SceneNode, out: &mut HashSet<String>) {
                 collect_leaf_ids(c, out);
             }
         }
-        SceneNode::Solid(_) | SceneNode::Sketch(_) => {
+        // Instance 節點本身就是葉：flatten 的 id 是節點 id
+        SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Instance(_) => {
             out.insert(n.id().to_owned());
+        }
+        // 組裝的葉是實例：flatten 的 id 是實例 id
+        SceneNode::Assembly(a) => {
+            for inst in &a.instances {
+                out.insert(inst.id.clone());
+            }
         }
     }
 }
 
 /// 一個實體的量測值。網格失敗時只把這一筆改成錯誤，其他物件照常回傳。
 fn solid_entry<K: GeometryKernel>(kernel: &mut K, f: &FlatSolid, a: &QueryArgs, limit: usize) -> Value {
-    match kernel.mesh(&f.node.geom) {
+    match kernel.mesh(&f.geom) {
         Err(msg) => json!({
-            "id": f.node.id,
+            "id": f.id,
             "top_id": f.top_id,
             "type": "solid",
             "error": msg,
@@ -85,10 +92,10 @@ fn solid_entry<K: GeometryKernel>(kernel: &mut K, f: &FlatSolid, a: &QueryArgs, 
                 round6(bbox.max[2] - bbox.min[2]),
             ];
             let mut entry = json!({
-                "id": f.node.id,
+                "id": f.id,
                 "top_id": f.top_id,
                 "type": "solid",
-                "hidden": f.node.hidden,
+                "hidden": f.hidden,
                 "bbox": { "min": bbox.min, "max": bbox.max },
                 "size": size,
                 "volume": topology::world_volume(mesh, &f.world),

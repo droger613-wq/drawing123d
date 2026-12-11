@@ -8,6 +8,8 @@ pub enum WebAction {
     Import2d { name: String, bytes: Vec<u8> },
     ImportStl { name: String, bytes: Vec<u8> },
     ImportStep { name: String, bytes: Vec<u8> },
+    /// 組裝匯入；target 為 None 是新匯入，Some(id) 是重新匯入該組裝節點
+    ImportStepAssembly { name: String, bytes: Vec<u8>, target: Option<String> },
     Import123dx { name: String, bytes: Vec<u8> },
 }
 

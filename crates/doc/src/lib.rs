@@ -22,8 +22,22 @@ pub fn new_id(prefix: &str) -> String {
 fn reserve_ids(nodes: &[SceneNode]) {
     for n in nodes {
         reserve_id(n.id());
-        if let SceneNode::Group(g) = n {
-            reserve_ids(&g.children);
+        match n {
+            SceneNode::Group(g) => reserve_ids(&g.children),
+            SceneNode::Assembly(a) => {
+                for inst in &a.instances {
+                    reserve_id(&inst.id);
+                    for hole in &inst.holes {
+                        reserve_id(&hole.id);
+                    }
+                }
+            }
+            SceneNode::Instance(i) => {
+                for hole in &i.holes {
+                    reserve_id(&hole.id);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -38,6 +52,19 @@ fn reserve_id(id: &str) {
     }
 }
 
+/// 孔 id 與節點 id 共用同一命名空間：重複或空白的孔換新號；回傳換號數量。
+fn dedupe_hole_ids(holes: &mut [HoleFeature], seen: &mut HashSet<String>) -> usize {
+    let mut fixed = 0;
+    for hole in holes {
+        if hole.id.is_empty() || !seen.insert(hole.id.clone()) {
+            hole.id = new_id("hole");
+            seen.insert(hole.id.clone());
+            fixed += 1;
+        }
+    }
+    fixed
+}
+
 /// 重複的 id 只保留第一個（依樹的先序，草圖宿主仍指向它），其餘換新號；回傳換號數量。
 fn dedupe_ids(nodes: &mut [SceneNode], seen: &mut HashSet<String>) -> usize {
     let mut fixed = 0;
@@ -46,14 +73,30 @@ fn dedupe_ids(nodes: &mut [SceneNode], seen: &mut HashSet<String>) -> usize {
             SceneNode::Solid(s) => (&mut s.id, "s"),
             SceneNode::Group(g) => (&mut g.id, "g"),
             SceneNode::Sketch(k) => (&mut k.id, "k"),
+            SceneNode::Assembly(a) => (&mut a.id, "asm"),
+            SceneNode::Instance(i) => (&mut i.id, "i"),
         };
         if !seen.insert(id.clone()) {
             *id = new_id(prefix);
             seen.insert(id.clone());
             fixed += 1;
         }
-        if let SceneNode::Group(g) = n {
-            fixed += dedupe_ids(&mut g.children, seen);
+        match n {
+            SceneNode::Group(g) => fixed += dedupe_ids(&mut g.children, seen),
+            SceneNode::Assembly(a) => {
+                // 實例 id 與節點 id 共用同一命名空間：重複或空白的實例換新號。
+                // parent 指向舊 id 時仍指向第一個保留原 id 的實例，不需改寫。
+                for inst in &mut a.instances {
+                    if inst.id.is_empty() || !seen.insert(inst.id.clone()) {
+                        inst.id = new_id("i");
+                        seen.insert(inst.id.clone());
+                        fixed += 1;
+                    }
+                    fixed += dedupe_hole_ids(&mut inst.holes, seen);
+                }
+            }
+            SceneNode::Instance(i) => fixed += dedupe_hole_ids(&mut i.holes, seen),
+            _ => {}
         }
     }
     fixed
@@ -190,12 +233,139 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+/// STEP 組裝的原型（共用幾何定義）：實例以 `proto_id` 引用，STEP 資料只在節點存一份。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AssemblyProto {
+    pub proto_id: u32,
+    /// 預留：名稱讀取鏈尚未擴充，目前為 `None`，顯示時用 proto_id。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// STEP 組裝的一個實例：引用原型並帶自己的擺放矩陣（column-major，同 `StepAssemblyInstance`）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AssemblyInstance {
+    pub id: String,
+    pub proto_id: u32,
+    pub matrix: [f64; 16],
+    /// 預留：名稱讀取鏈尚未擴充，目前為 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// 預留：父實例的 id（階層讀取鏈尚未擴充，目前為 `None`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    /// 納入零件庫後連結到 `PartLibraryEntry`；flatten 時幾何／預設色改讀零件庫條目，
+    /// 所以到零件庫編輯一次，全部連結的實例一起變。`None` 表示只用組裝自己的原型。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part_id: Option<String>,
+    /// 孔特徵（階段 4 預留）：instance-local，只影響這個實例。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<HoleFeature>,
+}
+
+/// STEP 組裝節點（V0.19）：STEP blob 只存一份，實例共用原型，
+/// 不像舊路徑每個實例各複製一份 STEP 資料成獨立 Solid。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AssemblyNode {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoName>,
+    pub t: Transform,
+    pub source_name: String,
+    pub source_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
+    /// STEP 原始內容（整份組裝只存這一份）。
+    pub data: String,
+    pub protos: Vec<AssemblyProto>,
+    pub instances: Vec<AssemblyInstance>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+}
+
+/// 孔特徵（階段 4 預留，本階段只定義型別、不做 UI／布林）：
+/// 位置／方向是 instance-local，規格引用共用 HoleSpec（階段 4）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoleFeature {
+    pub id: String,
+    pub position: Vec3,
+    pub direction: Vec3,
+    pub spec_id: String,
+}
+
+/// 零件庫的一個零件：單一實體定義，所有引用它的 Instance 共用這一份幾何。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PartLibraryEntry {
+    pub part_id: String,
+    /// 顯示名稱（使用者可改）。
+    pub name: String,
+    /// 來源 STEP 檔名。
+    pub source_name: String,
+    pub source_step_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_step_path: Option<String>,
+    pub proto_id: u32,
+    /// STEP 原始內容。與規劃 3.1「幾何不複製進 .d123」的出入：階段 1 已把 blob 存進
+    /// Assembly 節點，engine 快取是執行期暫存、不存檔就重開遺失；零件庫條目自帶一份
+    /// blob 才能在來源組裝被刪後仍可用。每個零件只存一份，所有 Instance 共用引用，
+    /// 不逐 Instance 複製。
+    pub data: String,
+    /// 預設顏色（hex）；`None` 沿用原型／預設色。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// 零件庫：一個 .d123 檔一份。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PartLibrary {
+    pub parts: Vec<PartLibraryEntry>,
+}
+
+impl PartLibrary {
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty()
+    }
+
+    pub fn get(&self, part_id: &str) -> Option<&PartLibraryEntry> {
+        self.parts.iter().find(|p| p.part_id == part_id)
+    }
+}
+
+/// 零件庫實例節點：指向零件庫零件，只存自己的擺放（Transform，與其他場景節點一致，
+/// 可用既有移動／旋轉工具；規劃寫 matrix，改用 Transform 是與場景節點一致的最小做法）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InstanceNode {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoName>,
+    pub t: Transform,
+    pub part_id: String,
+    /// 顏色覆寫；`None` 沿用零件預設色。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    /// 孔特徵（階段 4 預留）：instance-local，只影響這個 Instance。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<HoleFeature>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SceneNode {
     Solid(SolidNode),
     Group(GroupNode),
     Sketch(SketchNode),
+    Assembly(AssemblyNode),
+    Instance(InstanceNode),
 }
 
 impl SceneNode {
@@ -204,6 +374,8 @@ impl SceneNode {
             Self::Solid(s) => &s.id,
             Self::Group(g) => &g.id,
             Self::Sketch(sk) => &sk.id,
+            Self::Assembly(a) => &a.id,
+            Self::Instance(i) => &i.id,
         }
     }
 
@@ -212,6 +384,8 @@ impl SceneNode {
             Self::Solid(s) => &s.name,
             Self::Group(g) => &g.name,
             Self::Sketch(sk) => &sk.name,
+            Self::Assembly(a) => &a.name,
+            Self::Instance(i) => &i.name,
         }
     }
 
@@ -220,6 +394,8 @@ impl SceneNode {
             Self::Solid(s) => &s.t,
             Self::Group(g) => &g.t,
             Self::Sketch(sk) => &sk.t,
+            Self::Assembly(a) => &a.t,
+            Self::Instance(i) => &i.t,
         }
     }
 
@@ -228,6 +404,8 @@ impl SceneNode {
             Self::Solid(s) => &mut s.t,
             Self::Group(g) => &mut g.t,
             Self::Sketch(sk) => &mut sk.t,
+            Self::Assembly(a) => &mut a.t,
+            Self::Instance(i) => &mut i.t,
         }
     }
 
@@ -236,6 +414,8 @@ impl SceneNode {
             Self::Solid(s) => s.hidden,
             Self::Group(g) => g.hidden,
             Self::Sketch(sk) => sk.hidden,
+            Self::Assembly(a) => a.hidden,
+            Self::Instance(i) => i.hidden,
         }
     }
 
@@ -244,6 +424,8 @@ impl SceneNode {
             Self::Solid(s) => s.hidden = hidden,
             Self::Group(g) => g.hidden = hidden,
             Self::Sketch(sk) => sk.hidden = hidden,
+            Self::Assembly(a) => a.hidden = hidden,
+            Self::Instance(i) => i.hidden = hidden,
         }
     }
 
@@ -252,6 +434,8 @@ impl SceneNode {
             Self::Solid(s) => s.auto.as_ref(),
             Self::Group(g) => g.auto.as_ref(),
             Self::Sketch(sk) => sk.auto.as_ref(),
+            Self::Assembly(a) => a.auto.as_ref(),
+            Self::Instance(i) => i.auto.as_ref(),
         }
     }
 
@@ -260,6 +444,8 @@ impl SceneNode {
             Self::Solid(s) => s.auto = auto,
             Self::Group(g) => g.auto = auto,
             Self::Sketch(sk) => sk.auto = auto,
+            Self::Assembly(a) => a.auto = auto,
+            Self::Instance(i) => i.auto = auto,
         }
     }
 
@@ -268,6 +454,8 @@ impl SceneNode {
             Self::Solid(s) => s.name = name,
             Self::Group(g) => g.name = name,
             Self::Sketch(sk) => sk.name = name,
+            Self::Assembly(a) => a.name = name,
+            Self::Instance(i) => i.name = name,
         }
     }
 }
@@ -278,6 +466,9 @@ pub struct DocData {
     pub nodes: Vec<SceneNode>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<Annotation>,
+    /// 零件庫（V0.19 階段 2）。舊檔沒有此欄位時為空；空零件庫不寫入檔案。
+    #[serde(default, skip_serializing_if = "PartLibrary::is_empty")]
+    pub part_library: PartLibrary,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -290,11 +481,23 @@ pub struct ProjectFile {
     pub doc: DocData,
 }
 
+/// 攤平後的一個可繪製／可運算實體：一般 Solid 或組裝實例。
+/// 組裝實例的 `geom` 是現組的 `Geom::Imported { part: Some(proto_id), .. }`（Owned），
+/// 一般 Solid 則借用節點本身的 geom（Borrowed）。
 #[derive(Clone, Debug)]
 pub struct FlatSolid<'a> {
-    pub node: &'a SolidNode,
+    /// Solid 節點 id，或組裝實例 id。
+    pub id: &'a str,
+    pub geom: std::borrow::Cow<'a, Geom>,
+    pub color: std::borrow::Cow<'a, str>,
+    pub mat: Option<&'a MaterialSpec>,
     pub world: DMat4,
     pub top_id: &'a str,
+    /// `Some` 表示這是組裝實例（值同 `id`）；`None` 表示一般 Solid。
+    pub instance_id: Option<&'a str>,
+    /// 葉節點自身的隱藏狀態（Solid 的 hidden，或組裝節點／實例任一隱藏）；
+    /// 不含祖先群組的隱藏（與舊 `node.hidden` 語義一致，供 automation query 回報）。
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -308,6 +511,7 @@ pub struct FlatSketch<'a> {
 pub struct Doc {
     pub nodes: Vec<SceneNode>,
     pub annotations: Vec<Annotation>,
+    pub part_library: PartLibrary,
     counters: HashMap<String, u32>,
 }
 
@@ -374,6 +578,8 @@ impl Doc {
             n.id() == id
                 || match n {
                     SceneNode::Group(g) => g.children.iter().any(|c| contains(c, id)),
+                    // 組裝實例 id 也算在該組裝（或其祖先群組）底下
+                    SceneNode::Assembly(a) => a.instances.iter().any(|i| i.id == id),
                     _ => false,
                 }
         }
@@ -387,10 +593,18 @@ impl Doc {
                 if n.id() == id {
                     return Some(w);
                 }
-                if let SceneNode::Group(g) = n
-                    && let Some(hit) = walk(&g.children, w, id)
-                {
-                    return Some(hit);
+                match n {
+                    SceneNode::Group(g) => {
+                        if let Some(hit) = walk(&g.children, w, id) {
+                            return Some(hit);
+                        }
+                    }
+                    SceneNode::Assembly(a) => {
+                        if let Some(inst) = a.instances.iter().find(|i| i.id == id) {
+                            return Some(w * DMat4::from_cols_array(&inst.matrix));
+                        }
+                    }
+                    _ => {}
                 }
             }
             None
@@ -453,6 +667,285 @@ impl Doc {
             hidden: false,
         }));
         id
+    }
+
+    /// 新增 STEP 組裝節點（V0.19）。`name` 是名稱基底，走 `next_name` 編號
+    /// （同 `add_solid` 的非自動名稱慣例）；回傳節點 id（`asm_…`）。
+    /// 實例 id：呼叫端已填的保留（session 產生，才能同時把 parent 索引換成 id），
+    /// 空字串的在這裡補 `new_id("i")`；parent 指向不存在的實例時清為 `None`。
+    /// UI 之後從 `assembly(id).instances` 讀實例 id 清單。
+    pub fn add_assembly(
+        &mut self,
+        name: &str,
+        source_name: String,
+        source_hash: String,
+        source_path: Option<String>,
+        data: String,
+        protos: Vec<AssemblyProto>,
+        mut instances: Vec<AssemblyInstance>,
+    ) -> String {
+        for inst in &mut instances {
+            if inst.id.is_empty() {
+                inst.id = new_id("i");
+            }
+        }
+        let known: HashSet<String> = instances.iter().map(|i| i.id.clone()).collect();
+        for inst in &mut instances {
+            if inst.parent.as_deref().is_some_and(|p| !known.contains(p)) {
+                inst.parent = None;
+            }
+        }
+        let id = new_id("asm");
+        let name = self.next_name(name);
+        self.nodes.push(SceneNode::Assembly(AssemblyNode {
+            id: id.clone(),
+            name,
+            auto: None,
+            t: Transform::default(),
+            source_name,
+            source_hash,
+            source_path,
+            data,
+            protos,
+            instances,
+            hidden: false,
+        }));
+        id
+    }
+
+    /// 重新匯入組裝：保留節點 id／t／hidden／name／auto，換掉來源與原型／實例清單。
+    /// 同 index 且同 proto_id 的實例保留舊的 hidden／color／name（與 id，讓選取與
+    /// parent 引用不斷）；其餘實例用新資料（id 空白時補新號）。找不到組裝回 `false`。
+    pub fn reimport_assembly(
+        &mut self,
+        id: &str,
+        source_name: String,
+        source_hash: String,
+        source_path: Option<String>,
+        data: String,
+        protos: Vec<AssemblyProto>,
+        mut instances: Vec<AssemblyInstance>,
+    ) -> bool {
+        let Some(old) = self.assembly(id).map(|a| a.instances.clone()) else {
+            return false;
+        };
+        // 先決定每個新實例的最終 id（同 index+proto 沿用舊 id），parent 再依此 remap
+        let mut id_map: HashMap<String, String> = HashMap::new();
+        for (idx, inst) in instances.iter_mut().enumerate() {
+            if inst.id.is_empty() {
+                inst.id = new_id("i");
+            }
+            if let Some(prev) = old.get(idx).filter(|p| p.proto_id == inst.proto_id) {
+                inst.hidden = prev.hidden;
+                inst.color = prev.color.clone();
+                inst.name = prev.name.clone();
+                // 零件庫連結與孔特徵也保留（規劃 2.3：重新匯入保留零件庫連結）
+                inst.part_id = prev.part_id.clone();
+                inst.holes = prev.holes.clone();
+                id_map.insert(inst.id.clone(), prev.id.clone());
+                inst.id = prev.id.clone();
+            } else {
+                id_map.insert(inst.id.clone(), inst.id.clone());
+            }
+        }
+        for inst in &mut instances {
+            inst.parent = inst.parent.as_ref().and_then(|p| id_map.get(p).cloned());
+        }
+        let Some(SceneNode::Assembly(a)) = self.find_mut(id) else {
+            return false;
+        };
+        a.source_name = source_name;
+        a.source_hash = source_hash;
+        a.source_path = source_path;
+        a.data = data;
+        a.protos = protos;
+        a.instances = instances;
+        true
+    }
+
+    /// 設定單一組裝實例的隱藏狀態；組裝或實例不存在回 `false`。
+    pub fn set_instance_hidden(&mut self, assembly_id: &str, instance_id: &str, hidden: bool) -> bool {
+        let Some(SceneNode::Assembly(a)) = self.find_mut(assembly_id) else {
+            return false;
+        };
+        let Some(inst) = a.instances.iter_mut().find(|i| i.id == instance_id) else {
+            return false;
+        };
+        inst.hidden = hidden;
+        true
+    }
+
+    /// 查詢組裝節點（遞迴進群組）；id 不是組裝時回 `None`。
+    pub fn assembly(&self, id: &str) -> Option<&AssemblyNode> {
+        match self.find(id) {
+            Some(SceneNode::Assembly(a)) => Some(a),
+            _ => None,
+        }
+    }
+
+    /// 查詢零件庫條目；不存在回 `None`。
+    pub fn part(&self, part_id: &str) -> Option<&PartLibraryEntry> {
+        self.part_library.get(part_id)
+    }
+
+    /// 以來源 STEP 雜湊＋原型編號查零件庫（判斷這個原型是否已納入零件庫）。
+    pub fn part_for_proto(&self, source_step_hash: &str, proto_id: u32) -> Option<&PartLibraryEntry> {
+        self.part_library
+            .parts
+            .iter()
+            .find(|p| p.source_step_hash == source_step_hash && p.proto_id == proto_id)
+    }
+
+    /// 引用這個零件的 Instance 數：Instance 節點＋所有組裝（遞迴群組）中
+    /// `part_id` 指向它的組裝實例。
+    pub fn part_ref_count(&self, part_id: &str) -> usize {
+        fn walk(nodes: &[SceneNode], part_id: &str) -> usize {
+            nodes
+                .iter()
+                .map(|n| match n {
+                    SceneNode::Instance(i) => usize::from(i.part_id == part_id),
+                    SceneNode::Assembly(a) => {
+                        a.instances.iter().filter(|i| i.part_id.as_deref() == Some(part_id)).count()
+                    }
+                    SceneNode::Group(g) => walk(&g.children, part_id),
+                    _ => 0,
+                })
+                .sum()
+        }
+        walk(&self.nodes, part_id)
+    }
+
+    /// 把組裝的一個原型納入零件庫，並把所有組裝（遞迴群組）中同來源雜湊、
+    /// 同原型的實例連結到新條目（一改全變的關鍵）；回傳新 `part_id`。
+    /// 名稱空白、組裝／原型不存在、或已在零件庫中時回 `Err`（不改文件）。
+    pub fn add_part_from_assembly(&mut self, assembly_id: &str, proto_id: u32, name: &str) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("零件名稱不可空白".into());
+        }
+        let Some(asm) = self.assembly(assembly_id) else {
+            return Err("找不到要納入零件庫的組裝".into());
+        };
+        let Some(proto) = asm.protos.iter().find(|p| p.proto_id == proto_id) else {
+            return Err("找不到要納入零件庫的零件原型".into());
+        };
+        if self.part_for_proto(&asm.source_hash, proto_id).is_some() {
+            return Err("已在零件庫中".into());
+        }
+        let entry = PartLibraryEntry {
+            part_id: new_id("part"),
+            name: name.to_owned(),
+            source_name: asm.source_name.clone(),
+            source_step_hash: asm.source_hash.clone(),
+            source_step_path: asm.source_path.clone(),
+            proto_id,
+            data: asm.data.clone(),
+            color: proto.color.clone(),
+        };
+        let part_id = entry.part_id.clone();
+        let source_hash = entry.source_step_hash.clone();
+        self.part_library.parts.push(entry);
+        fn link(nodes: &mut [SceneNode], source_hash: &str, proto_id: u32, part_id: &str) {
+            for n in nodes {
+                match n {
+                    SceneNode::Assembly(a) if a.source_hash == source_hash => {
+                        for inst in &mut a.instances {
+                            if inst.proto_id == proto_id {
+                                inst.part_id = Some(part_id.to_owned());
+                            }
+                        }
+                    }
+                    SceneNode::Group(g) => link(&mut g.children, source_hash, proto_id, part_id),
+                    _ => {}
+                }
+            }
+        }
+        link(&mut self.nodes, &source_hash, proto_id, &part_id);
+        Ok(part_id)
+    }
+
+    /// 改零件顯示名稱；名稱空白或零件不存在回 `false`。
+    pub fn rename_part(&mut self, part_id: &str, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        let Some(entry) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) else {
+            return false;
+        };
+        entry.name = name.to_owned();
+        true
+    }
+
+    /// 設定零件預設顏色（`None` 清除，沿用原型／預設色）；
+    /// 未設顏色覆寫的 Instance 跟著變，已覆寫的不受影響。零件不存在回 `false`。
+    pub fn set_part_color(&mut self, part_id: &str, color: Option<String>) -> bool {
+        let Some(entry) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) else {
+            return false;
+        };
+        entry.color = color;
+        true
+    }
+
+    /// 重新匯入零件幾何：更新條目的來源與原型，連結的 Instance 不動、
+    /// 幾何跟著條目一起變。`color` 有值才覆寫預設色，`None` 保留舊預設色。
+    /// 零件不存在回 `false`。
+    #[allow(clippy::too_many_arguments)]
+    pub fn reimport_part(
+        &mut self,
+        part_id: &str,
+        data: String,
+        hash: String,
+        source_name: String,
+        source_path: Option<String>,
+        proto_id: u32,
+        color: Option<String>,
+    ) -> bool {
+        let Some(entry) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) else {
+            return false;
+        };
+        entry.data = data;
+        entry.source_step_hash = hash;
+        entry.source_name = source_name;
+        entry.source_step_path = source_path;
+        entry.proto_id = proto_id;
+        if color.is_some() {
+            entry.color = color;
+        }
+        true
+    }
+
+    /// 刪除零件庫條目。仍被引用時回 `Err(引用數)`（不允許孤兒引用）；
+    /// 零件不存在回 `Err(0)`，呼叫端先查存在性以給不同訊息。
+    pub fn delete_part(&mut self, part_id: &str) -> Result<(), usize> {
+        if self.part(part_id).is_none() {
+            return Err(0);
+        }
+        let count = self.part_ref_count(part_id);
+        if count > 0 {
+            return Err(count);
+        }
+        self.part_library.parts.retain(|p| p.part_id != part_id);
+        Ok(())
+    }
+
+    /// 從零件庫加入一個 Instance 節點（名稱以零件名編號）；零件不存在回 `None`。
+    /// 回傳新節點 id。
+    pub fn add_instance(&mut self, part_id: &str, t: Transform) -> Option<String> {
+        let base = self.part(part_id)?.name.clone();
+        let name = self.next_name(&base);
+        let id = new_id("i");
+        self.nodes.push(SceneNode::Instance(InstanceNode {
+            id: id.clone(),
+            name,
+            auto: None,
+            t,
+            part_id: part_id.to_owned(),
+            color: None,
+            hidden: false,
+            holes: Vec::new(),
+        }));
+        Some(id)
     }
 
     pub fn set_sketch_entities(&mut self, id: &str, entities: Vec<SketchEntity>) -> bool {
@@ -574,6 +1067,14 @@ impl Doc {
                     }
                 }
                 SceneNode::Group(g) => g.children.iter_mut().for_each(|ch| walk(ch, c)),
+                // 組裝：所有實例一併改色（與群組遞迴語義一致）
+                SceneNode::Assembly(a) => {
+                    for inst in &mut a.instances {
+                        inst.color = Some(c.to_owned());
+                    }
+                }
+                // Instance：顏色覆寫（不改零件庫預設色，其他 Instance 不受影響）
+                SceneNode::Instance(i) => i.color = Some(c.to_owned()),
                 SceneNode::Sketch(_) => {}
             }
         }
@@ -595,6 +1096,8 @@ impl Doc {
                     }
                 }
                 SceneNode::Group(g) => g.children.iter_mut().for_each(|ch| walk(ch, mat, color)),
+                // 組裝實例與 Instance 沒有材質欄位，比照草圖不作用
+                SceneNode::Assembly(_) | SceneNode::Instance(_) => {}
                 SceneNode::Sketch(_) => {}
             }
         }
@@ -669,11 +1172,7 @@ impl Doc {
         }
         let mut sum = [0.0; 3];
         for m in &members {
-            let p = match m {
-                SceneNode::Solid(s) => s.t.p,
-                SceneNode::Group(g) => g.t.p,
-                SceneNode::Sketch(sk) => sk.t.p,
-            };
+            let p = m.transform().p;
             sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2];
         }
         let k = members.len() as f64;
@@ -740,6 +1239,8 @@ impl Doc {
                 SceneNode::Solid(_) => "s",
                 SceneNode::Group(_) => "g",
                 SceneNode::Sketch(_) => "k",
+                SceneNode::Assembly(_) => "asm",
+                SceneNode::Instance(_) => "i",
             };
             let id = new_id(prefix);
             map.insert(n.id().to_owned(), id.clone());
@@ -752,6 +1253,31 @@ impl Doc {
                         reid(c, map);
                     }
                 }
+                SceneNode::Assembly(a) => {
+                    a.id = id;
+                    // 實例全部換新 id，parent 指向舊實例 id 的 remap 到新 id，找不到清為 None
+                    let mut inst_map: HashMap<String, String> = HashMap::new();
+                    for inst in &mut a.instances {
+                        let new = new_id("i");
+                        inst_map.insert(inst.id.clone(), new.clone());
+                        map.insert(inst.id.clone(), new.clone());
+                        inst.id = new;
+                    }
+                    for inst in &mut a.instances {
+                        inst.parent = inst.parent.as_ref().and_then(|p| inst_map.get(p).cloned());
+                        // 孔換新 id（part_id 保留共用，副本仍指向同一零件庫條目）
+                        for hole in &mut inst.holes {
+                            hole.id = new_id("hole");
+                        }
+                    }
+                }
+                SceneNode::Instance(i) => {
+                    i.id = id;
+                    // part_id 保留共用（副本仍指向同一零件庫條目），孔換新 id
+                    for hole in &mut i.holes {
+                        hole.id = new_id("hole");
+                    }
+                }
             }
         }
         fn rehost(n: &mut SceneNode, map: &HashMap<String, String>) {
@@ -762,7 +1288,9 @@ impl Doc {
                     }
                 }
                 SceneNode::Group(g) => g.children.iter_mut().for_each(|c| rehost(c, map)),
-                SceneNode::Solid(_) => {}
+                // 組裝的 parent 已在 reid 時 remap
+                SceneNode::Assembly(_) => {}
+                SceneNode::Solid(_) | SceneNode::Instance(_) => {}
             }
         }
         let mut map = HashMap::new();
@@ -820,17 +1348,112 @@ impl Doc {
     }
 
     pub fn flatten(&self, include_hidden: bool) -> Vec<FlatSolid<'_>> {
-        fn walk<'a>(n: &'a SceneNode, parent: DMat4, top_id: &'a str, hidden: bool, include_hidden: bool, out: &mut Vec<FlatSolid<'a>>) {
+        fn walk<'a>(
+            n: &'a SceneNode,
+            lib: &'a PartLibrary,
+            parent: DMat4,
+            top_id: &'a str,
+            hidden: bool,
+            include_hidden: bool,
+            out: &mut Vec<FlatSolid<'a>>,
+        ) {
             let h = hidden || n.hidden();
             if h && !include_hidden {
                 return;
             }
             match n {
-                SceneNode::Solid(s) => out.push(FlatSolid { node: s, world: parent * t_to_mat(&s.t), top_id }),
+                SceneNode::Solid(s) => out.push(FlatSolid {
+                    id: &s.id,
+                    geom: std::borrow::Cow::Borrowed(&s.geom),
+                    color: std::borrow::Cow::Borrowed(&s.color),
+                    mat: s.mat.as_ref(),
+                    world: parent * t_to_mat(&s.t),
+                    top_id,
+                    instance_id: None,
+                    hidden: s.hidden,
+                }),
                 SceneNode::Group(g) => {
                     let w = parent * t_to_mat(&g.t);
                     for c in &g.children {
-                        walk(c, w, top_id, h, include_hidden, out);
+                        walk(c, lib, w, top_id, h, include_hidden, out);
+                    }
+                }
+                SceneNode::Assembly(a) => {
+                    let w = parent * t_to_mat(&a.t);
+                    for inst in &a.instances {
+                        if inst.hidden && !include_hidden {
+                            continue;
+                        }
+                        // 連結零件庫的實例：幾何與預設色改讀零件庫條目（到零件庫編輯
+                        // 一次，全部連結實例一起變）；找不到條目（孤兒引用）退回組裝
+                        // 自己的原型幾何，不要讓實例消失。
+                        let entry = inst.part_id.as_deref().and_then(|pid| lib.get(pid));
+                        // data.clone() 是每個實例一份的執行期暫時複製：文件裡只存一份，
+                        // geom_key 只看 hash+part、ensure_meshes 以 key 去重，不會重複算網格。
+                        let geom = match entry {
+                            Some(e) => Geom::Imported {
+                                format: "step".into(),
+                                data: e.data.clone(),
+                                hash: e.source_step_hash.clone(),
+                                name: Some(e.source_name.clone()),
+                                part: Some(e.proto_id),
+                            },
+                            None => Geom::Imported {
+                                format: "step".into(),
+                                data: a.data.clone(),
+                                hash: a.source_hash.clone(),
+                                name: Some(a.source_name.clone()),
+                                part: Some(inst.proto_id),
+                            },
+                        };
+                        let proto_color = a
+                            .protos
+                            .iter()
+                            .find(|p| p.proto_id == inst.proto_id)
+                            .and_then(|p| p.color.as_deref());
+                        let entry_color = entry.and_then(|e| e.color.as_deref());
+                        // 顏色優先序：實例覆寫 → 零件預設色 → 原型色 → 預設色
+                        let color: &str = inst
+                            .color
+                            .as_deref()
+                            .or(entry_color)
+                            .or(proto_color)
+                            .unwrap_or(DEFAULT_COLOR);
+                        out.push(FlatSolid {
+                            id: &inst.id,
+                            geom: std::borrow::Cow::Owned(geom),
+                            color: std::borrow::Cow::Borrowed(color),
+                            mat: None,
+                            world: w * DMat4::from_cols_array(&inst.matrix),
+                            top_id,
+                            instance_id: Some(&inst.id),
+                            hidden: a.hidden || inst.hidden,
+                        });
+                    }
+                }
+                SceneNode::Instance(i) => {
+                    // 找不到零件庫條目（孤兒引用）就跳過不輸出
+                    if let Some(e) = lib.get(&i.part_id) {
+                        let geom = Geom::Imported {
+                            format: "step".into(),
+                            data: e.data.clone(),
+                            hash: e.source_step_hash.clone(),
+                            name: Some(e.source_name.clone()),
+                            part: Some(e.proto_id),
+                        };
+                        // 顏色優先序：Instance 覆寫 → 零件預設色 → 預設色
+                        let color: &str = i.color.as_deref().or(e.color.as_deref()).unwrap_or(DEFAULT_COLOR);
+                        out.push(FlatSolid {
+                            id: &i.id,
+                            geom: std::borrow::Cow::Owned(geom),
+                            color: std::borrow::Cow::Borrowed(color),
+                            mat: None,
+                            world: parent * t_to_mat(&i.t),
+                            top_id,
+                            // 它本身就是頂層節點，3D 點選走一般節點選取
+                            instance_id: None,
+                            hidden: i.hidden,
+                        });
                     }
                 }
                 SceneNode::Sketch(_) => {}
@@ -838,7 +1461,7 @@ impl Doc {
         }
         let mut out = Vec::new();
         for n in &self.nodes {
-            walk(n, DMat4::IDENTITY, n.id(), false, include_hidden, &mut out);
+            walk(n, &self.part_library, DMat4::IDENTITY, n.id(), false, include_hidden, &mut out);
         }
         out
     }
@@ -857,7 +1480,7 @@ impl Doc {
                         walk(c, w, top_id, h, include_hidden, out);
                     }
                 }
-                SceneNode::Solid(_) => {}
+                SceneNode::Solid(_) | SceneNode::Assembly(_) | SceneNode::Instance(_) => {}
             }
         }
         let mut out = Vec::new();
@@ -878,6 +1501,9 @@ impl Doc {
         let tgt_t = match target {
             SceneNode::Solid(s) => &s.t,
             SceneNode::Group(g) => &g.t,
+            // 組裝以節點自身的 t 為布林座標系，實例由 flatten 展開成運算元
+            SceneNode::Assembly(a) => &a.t,
+            SceneNode::Instance(i) => &i.t,
             SceneNode::Sketch(_) => unreachable!(),
         };
         let frame = DMat4::from_rotation_translation(
@@ -900,11 +1526,11 @@ impl Doc {
                 .filter(|f| f.top_id == id)
                 .map(|f| {
                     if gi == 0 && color == DEFAULT_COLOR {
-                        color = f.node.color.clone();
-                        mat = f.node.mat.clone();
+                        color = f.color.clone().into_owned();
+                        mat = f.mat.cloned();
                     }
                     let m = (inv * f.world).to_cols_array();
-                    Operand { geom: f.node.geom.clone(), m }
+                    Operand { geom: f.geom.clone().into_owned(), m }
                 })
                 .collect();
             if grp.is_empty() {
@@ -950,7 +1576,11 @@ impl Doc {
     }
 
     pub fn to_data(&self) -> DocData {
-        DocData { nodes: self.nodes.clone(), annotations: self.annotations.clone() }
+        DocData {
+            nodes: self.nodes.clone(),
+            annotations: self.annotations.clone(),
+            part_library: self.part_library.clone(),
+        }
     }
 
     /// 載入文件內容；回傳因 id 重複而換號的物體與標註數（舊版存出的檔可能有重複）。
@@ -958,7 +1588,11 @@ impl Doc {
         self.nodes = data.nodes;
         // 先換成新的標註清單再整理編號；原本整理的是載入前的舊清單，重複的編號沒被修掉
         self.annotations = data.annotations;
+        self.part_library = data.part_library;
         reserve_ids(&self.nodes);
+        for part in &self.part_library.parts {
+            reserve_id(&part.part_id);
+        }
         for x in &self.annotations {
             reserve_id(&x.id);
         }
@@ -997,10 +1631,26 @@ impl Doc {
 
     pub fn to_project_json(&self) -> Result<String, String> {
         let solids = self.flatten(true);
-        let nurbs = solids.iter().any(|f| f.node.geom.has_nurbs());
-        let native = solids.iter().any(|f| f.node.geom.has_native_ids());
-        // 版本 4 才認得自由曲面；只有方塊時仍寫 2 或 3，舊版程式照樣能開
-        let version = if nurbs { 4 } else if native { 3 } else { 2 };
+        let nurbs = solids.iter().any(|f| f.geom.has_nurbs());
+        let native = solids.iter().any(|f| f.geom.has_native_ids());
+        fn needs_v5(nodes: &[SceneNode]) -> bool {
+            nodes.iter().any(|n| match n {
+                SceneNode::Assembly(_) | SceneNode::Instance(_) => true,
+                SceneNode::Group(g) => needs_v5(&g.children),
+                _ => false,
+            })
+        }
+        // 版本 5 才認得組裝／Instance 節點與零件庫、4 才認得自由曲面；
+        // 都沒有時仍寫 2 或 3，舊版程式照樣能開
+        let version = if needs_v5(&self.nodes) || !self.part_library.is_empty() {
+            5
+        } else if nurbs {
+            4
+        } else if native {
+            3
+        } else {
+            2
+        };
         let proj = ProjectFile {
             format: "Drawing123D".into(),
             version,
@@ -1016,7 +1666,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 4 {
+        if p.version > 5 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         Ok(p.doc)
@@ -1155,7 +1805,7 @@ mod tests {
     fn old_file_names_keep_numbering_after_auto_names() {
         // 舊版存的檔沒有 auto 欄位，只有中文名稱「方塊 1」
         let mut doc = Doc::default();
-        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new() });
+        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default() });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
     }
@@ -1223,7 +1873,7 @@ mod tests {
             Annotation { id: "a_900".into(), kind: dim.clone() },
         ];
         // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
-        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations }), 1);
+        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default() }), 1);
         let ids: Vec<String> = doc.annotations.iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids.len(), 2);
         assert_ne!(ids[0], ids[1]);
@@ -1248,7 +1898,7 @@ mod tests {
         // V16 格式與異常大的號碼都不可讓流水號出錯
         nodes.push(solid("slx2k9a1b7q"));
         nodes.push(solid(&format!("s_{}", u64::MAX)));
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new() }), 0);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default() }), 0);
         let added = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
         let n: u64 = added.rsplit_once('_').unwrap().1.parse().unwrap();
         assert!(n > base + 500 && n < u64::MAX / 2, "{added}");
@@ -1277,7 +1927,7 @@ mod tests {
             hidden: false,
         });
         let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new() }), 3);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default() }), 3);
         let mut ids = Vec::new();
         all_ids(&doc.nodes, &mut ids);
         // 第一個出現者保留原 id（草圖宿主仍指向它）
@@ -1363,6 +2013,188 @@ mod tests {
         assert!((deg[2] - 45.0).abs() < 1e-2);
     }
 
+    fn assembly_instance(id: &str, proto_id: u32, tx: f64) -> AssemblyInstance {
+        let mut matrix = [0.0; 16];
+        matrix[0] = 1.0;
+        matrix[5] = 1.0;
+        matrix[10] = 1.0;
+        matrix[12] = tx;
+        matrix[15] = 1.0;
+        AssemblyInstance {
+            id: id.into(),
+            proto_id,
+            matrix,
+            name: None,
+            parent: None,
+            color: None,
+            hidden: false,
+            part_id: None,
+            holes: Vec::new(),
+        }
+    }
+
+    fn doc_with_assembly() -> (Doc, String) {
+        let mut doc = Doc::default();
+        let mut second = assembly_instance("", 1, 20.0);
+        second.color = Some("#ff0000".into());
+        let id = doc.add_assembly(
+            "motor.step",
+            "motor.step".into(),
+            "hash1".into(),
+            Some("/tmp/motor.step".into()),
+            "ISO-10303-21;".into(),
+            vec![
+                AssemblyProto { proto_id: 0, name: None, color: Some("#00ff00".into()) },
+                AssemblyProto { proto_id: 1, name: None, color: None },
+            ],
+            vec![assembly_instance("", 0, 0.0), second, assembly_instance("", 0, 40.0)],
+        );
+        (doc, id)
+    }
+
+    #[test]
+    fn assembly_roundtrip_uses_version_5_and_keeps_fields() {
+        let (doc, id) = doc_with_assembly();
+        let asm = doc.assembly(&id).unwrap();
+        assert_eq!(asm.name, "motor.step 1");
+        assert_eq!(asm.instances.len(), 3);
+        // 空白的實例 id 由 add_assembly 補上且不重複
+        assert!(asm.instances.iter().all(|i| i.id.starts_with("i_")));
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":5"), "{json}");
+        assert!(json.contains("\"kind\":\"assembly\""), "{json}");
+        let data = Doc::parse_project_json(&json).unwrap();
+        let mut back = Doc::default();
+        back.load_data(data);
+        let asm = back.assembly(&id).unwrap();
+        assert_eq!(asm.source_name, "motor.step");
+        assert_eq!(asm.source_hash, "hash1");
+        assert_eq!(asm.source_path.as_deref(), Some("/tmp/motor.step"));
+        assert_eq!(asm.data, "ISO-10303-21;");
+        assert_eq!(asm.protos.len(), 2);
+        assert_eq!(asm.protos[0].color.as_deref(), Some("#00ff00"));
+        assert_eq!(asm.instances[1].color.as_deref(), Some("#ff0000"));
+        assert_eq!(asm.instances[2].matrix[12], 40.0);
+
+        // 沒有組裝時仍寫版本 2，舊檔（無組裝節點）照常可讀
+        let mut plain = Doc::default();
+        plain.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let json = plain.to_project_json().unwrap();
+        assert!(json.contains("\"version\":2"), "{json}");
+        assert_eq!(Doc::parse_project_json(&json).unwrap().nodes.len(), 1);
+        // 比 5 更新的版本拒絕開啟
+        let newer = json.replace("\"version\":2", "\"version\":6");
+        assert!(Doc::parse_project_json(&newer).is_err());
+    }
+
+    #[test]
+    fn assembly_flatten_expands_instances_and_skips_hidden() {
+        let (mut doc, id) = doc_with_assembly();
+        let flat = doc.flatten(false);
+        assert_eq!(flat.len(), 3);
+        assert!(flat.iter().all(|f| f.top_id == id && f.instance_id == Some(f.id)));
+        assert!(matches!(&*flat[0].geom, Geom::Imported { part: Some(0), hash, .. } if hash == "hash1"));
+        // 顏色：實例色優先，其次原型色
+        assert_eq!(&*flat[0].color, "#00ff00");
+        assert_eq!(&*flat[1].color, "#ff0000");
+        assert!((flat[1].world.transform_point3(DVec3::ZERO).x - 20.0).abs() < 1e-9);
+
+        let inst_id = doc.assembly(&id).unwrap().instances[1].id.clone();
+        assert!(doc.set_instance_hidden(&id, &inst_id, true));
+        assert!(!doc.set_instance_hidden(&id, "i_nope", true));
+        assert!(!doc.set_instance_hidden("asm_nope", &inst_id, true));
+        assert_eq!(doc.flatten(false).len(), 2);
+        let all = doc.flatten(true);
+        assert_eq!(all.len(), 3);
+        assert!(all.iter().find(|f| f.id == inst_id).unwrap().hidden);
+
+        // 組裝本身隱藏時整棵跳過；ungroup 不會把組裝拆掉
+        doc.set_hidden(std::slice::from_ref(&id), true);
+        assert!(doc.flatten(false).is_empty());
+        assert!(doc.ungroup(&id).is_empty());
+        assert_eq!(doc.nodes.len(), 1);
+    }
+
+    #[test]
+    fn reimport_assembly_keeps_hidden_color_name_and_id_by_index_and_proto() {
+        let (mut doc, id) = doc_with_assembly();
+        let first_id = doc.assembly(&id).unwrap().instances[0].id.clone();
+        assert!(doc.set_instance_hidden(&id, &first_id, true));
+        doc.set_color(std::slice::from_ref(&id), "#123456");
+        // 第二顆改名（直接寫欄位，模擬之後 UI 的實例改名）
+        if let Some(SceneNode::Assembly(a)) = doc.find_mut(&id) {
+            a.instances[1].name = Some("轉子".into());
+        }
+        let ok = doc.reimport_assembly(
+            &id,
+            "motor-v2.step".into(),
+            "hash2".into(),
+            None,
+            "ISO-10303-21;v2".into(),
+            vec![AssemblyProto { proto_id: 0, name: None, color: None }],
+            // index 0/1 同 proto；index 2 換了 proto，不保留舊狀態
+            vec![assembly_instance("", 0, 1.0), assembly_instance("", 1, 2.0), assembly_instance("", 1, 3.0)],
+        );
+        assert!(ok);
+        let asm = doc.assembly(&id).unwrap();
+        assert_eq!(asm.source_hash, "hash2");
+        assert_eq!(asm.name, "motor.step 1");
+        assert_eq!(asm.instances[0].id, first_id);
+        assert!(asm.instances[0].hidden);
+        assert_eq!(asm.instances[0].color.as_deref(), Some("#123456"));
+        assert_eq!(asm.instances[1].name.as_deref(), Some("轉子"));
+        assert_eq!(asm.instances[1].color.as_deref(), Some("#123456"));
+        assert!(!asm.instances[2].hidden);
+        assert_eq!(asm.instances[2].color, None);
+        assert!(!doc.reimport_assembly("asm_nope", "x".into(), "h".into(), None, "d".into(), Vec::new(), Vec::new()));
+    }
+
+    #[test]
+    fn assembly_clone_fresh_reids_instances_and_remaps_parent() {
+        let mut doc = Doc::default();
+        let mut child = assembly_instance("i_child", 0, 10.0);
+        child.parent = Some("i_root".into());
+        let mut orphan = assembly_instance("i_orphan", 0, 20.0);
+        orphan.parent = Some("i_missing".into());
+        let id = doc.add_assembly(
+            "asm.step",
+            "asm.step".into(),
+            "h".into(),
+            None,
+            "data".into(),
+            vec![AssemblyProto { proto_id: 0, name: None, color: None }],
+            vec![assembly_instance("i_root", 0, 0.0), child, orphan],
+        );
+        // parent 指向不存在實例的在 add_assembly 時已清掉
+        assert_eq!(doc.assembly(&id).unwrap().instances[2].parent, None);
+        let clip = doc.copy_nodes(std::slice::from_ref(&id));
+        let pasted = doc.paste(&clip, [0.0, 0.0, 0.0]);
+        let copy = doc.assembly(&pasted[0]).unwrap();
+        let old_ids: Vec<&str> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.as_str()).collect();
+        assert!(copy.instances.iter().all(|i| !old_ids.contains(&i.id.as_str())));
+        assert_eq!(copy.instances[1].parent.as_deref(), Some(copy.instances[0].id.as_str()));
+        assert_eq!(copy.instances[2].parent, None);
+    }
+
+    #[test]
+    fn load_repairs_duplicate_instance_ids() {
+        let (doc, _id) = doc_with_assembly();
+        let mut data = doc.to_data();
+        if let SceneNode::Assembly(a) = &mut data.nodes[0] {
+            a.instances[1].id = a.instances[0].id.clone();
+            a.instances[2].id = a.id.clone();
+        }
+        let mut back = Doc::default();
+        assert_eq!(back.load_data(data), 2);
+        let asm = match &back.nodes[0] {
+            SceneNode::Assembly(a) => a,
+            _ => panic!("expected assembly"),
+        };
+        let mut ids: Vec<&str> = vec![asm.id.as_str()];
+        ids.extend(asm.instances.iter().map(|i| i.id.as_str()));
+        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len(), "{ids:?}");
+    }
+
     #[test]
     fn nurbs_project_roundtrip_uses_version_4() {
         let surface = geom::nurbs::NurbsSurfaceData {
@@ -1385,5 +2217,207 @@ mod tests {
         let mut plain = Doc::default();
         plain.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
         assert!(plain.to_project_json().unwrap().contains("\"version\":2"));
+    }
+
+    fn flat_imported(f: &FlatSolid) -> (String, Option<u32>) {
+        match &*f.geom {
+            Geom::Imported { hash, part, .. } => (hash.clone(), *part),
+            other => panic!("expected imported geom, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn part_library_links_instances_and_edits_apply_to_all() {
+        let (mut doc, id) = doc_with_assembly();
+        // 名稱空白、組裝／原型不存在都失敗且不留殘留
+        assert!(doc.add_part_from_assembly(&id, 0, "  ").is_err());
+        assert!(doc.add_part_from_assembly("asm_nope", 0, "螺絲").is_err());
+        assert!(doc.add_part_from_assembly(&id, 9, "螺絲").is_err());
+        assert!(doc.part_library.is_empty());
+
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        assert!(part_id.starts_with("part_"));
+        // 重複納入被擋
+        assert_eq!(doc.add_part_from_assembly(&id, 0, "螺絲").unwrap_err(), "已在零件庫中");
+        assert_eq!(doc.part_library.parts.len(), 1);
+        assert_eq!(doc.part_for_proto("hash1", 0).map(|p| p.part_id.as_str()), Some(part_id.as_str()));
+        // proto 0 的兩顆實例被連結，proto 1 的沒有
+        let asm = doc.assembly(&id).unwrap();
+        assert_eq!(asm.instances[0].part_id.as_deref(), Some(part_id.as_str()));
+        assert_eq!(asm.instances[1].part_id, None);
+        assert_eq!(asm.instances[2].part_id.as_deref(), Some(part_id.as_str()));
+        assert_eq!(doc.part_ref_count(&part_id), 2);
+        // 條目預設色取原型色
+        assert_eq!(doc.part(&part_id).unwrap().color.as_deref(), Some("#00ff00"));
+
+        // 改零件預設色：未覆寫的連結實例跟著變；先給第一顆覆寫色，它就不跟著變
+        if let Some(SceneNode::Assembly(a)) = doc.find_mut(&id) {
+            a.instances[0].color = Some("#111111".into());
+        }
+        assert!(doc.set_part_color(&part_id, Some("#0000ff".into())));
+        let flat = doc.flatten(false);
+        assert_eq!(&*flat[0].color, "#111111");
+        assert_eq!(&*flat[1].color, "#ff0000");
+        assert_eq!(&*flat[2].color, "#0000ff");
+
+        // 重新匯入零件換幾何：全部連結實例的 hash 一起變，未連結的維持組裝 hash；
+        // color 給 None 時保留舊預設色
+        assert!(doc.reimport_part(
+            &part_id,
+            "ISO-10303-21;screw-v2".into(),
+            "hash-screw-v2".into(),
+            "screw-v2.step".into(),
+            None,
+            0,
+            None,
+        ));
+        assert_eq!(doc.part(&part_id).unwrap().color.as_deref(), Some("#0000ff"));
+        let flat = doc.flatten(false);
+        assert_eq!(flat_imported(&flat[0]), ("hash-screw-v2".into(), Some(0)));
+        assert_eq!(flat_imported(&flat[1]), ("hash1".into(), Some(1)));
+        assert_eq!(flat_imported(&flat[2]), ("hash-screw-v2".into(), Some(0)));
+        assert_eq!(&*flat[2].color, "#0000ff");
+        assert!(!doc.reimport_part("part_nope", "d".into(), "h".into(), "n".into(), None, 0, None));
+    }
+
+    #[test]
+    fn add_instance_shares_part_and_delete_part_is_blocked_while_referenced() {
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        assert!(doc.add_instance("part_nope", Transform::default()).is_none());
+
+        let t = Transform { p: [100.0, 0.0, 0.0], ..Default::default() };
+        let node_id = doc.add_instance(&part_id, t).unwrap();
+        assert_eq!(doc.get(&node_id).unwrap().name(), "螺絲 1");
+        assert_eq!(doc.part_ref_count(&part_id), 3);
+        // flatten 多一個共用同一 hash+part 的實例，本身是頂層節點
+        let flat = doc.flatten(false);
+        assert_eq!(flat.len(), 4);
+        let added = flat.iter().find(|f| f.id == node_id).unwrap();
+        assert_eq!(flat_imported(added), ("hash1".into(), Some(0)));
+        assert_eq!(added.top_id, node_id);
+        assert_eq!(added.instance_id, None);
+        assert!((added.world.transform_point3(DVec3::ZERO).x - 100.0).abs() < 1e-9);
+
+        // 被引用時刪不掉，回報引用數；不存在回 Err(0)
+        assert_eq!(doc.delete_part(&part_id), Err(3));
+        assert_eq!(doc.delete_part("part_nope"), Err(0));
+        // 刪掉 Instance 節點與組裝後引用歸零，可以刪
+        doc.remove(&[node_id, id]);
+        assert_eq!(doc.part_ref_count(&part_id), 0);
+        // 來源組裝已刪，零件庫條目自帶 blob 仍可加入 Instance
+        let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
+        assert_eq!(doc.flatten(false).len(), 1);
+        doc.remove(std::slice::from_ref(&node_id));
+        assert_eq!(doc.delete_part(&part_id), Ok(()));
+        assert!(doc.part_library.is_empty());
+    }
+
+    #[test]
+    fn instance_clone_fresh_reids_node_and_holes_but_keeps_part() {
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
+        if let Some(SceneNode::Instance(i)) = doc.find_mut(&node_id) {
+            i.holes.push(HoleFeature {
+                id: "hole_1".into(),
+                position: [1.0, 2.0, 3.0],
+                direction: [0.0, 0.0, -1.0],
+                spec_id: "spec_1".into(),
+            });
+        }
+        let clip = doc.copy_nodes(std::slice::from_ref(&node_id));
+        let pasted = doc.paste(&clip, [10.0, 0.0, 0.0]);
+        assert_ne!(pasted[0], node_id);
+        match doc.get(&pasted[0]) {
+            Some(SceneNode::Instance(i)) => {
+                assert_eq!(i.part_id, part_id);
+                assert_eq!(i.holes.len(), 1);
+                assert_ne!(i.holes[0].id, "hole_1");
+                assert_eq!(i.t.p[0], 10.0);
+            }
+            other => panic!("expected instance node, got {other:?}"),
+        }
+        assert_eq!(doc.part_ref_count(&part_id), 4);
+    }
+
+    #[test]
+    fn part_library_roundtrip_version_5_and_old_file_without_field() {
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":5"), "{json}");
+        assert!(json.contains("\"part_library\""), "{json}");
+        assert!(json.contains("\"kind\":\"instance\""), "{json}");
+        let data = Doc::parse_project_json(&json).unwrap();
+        let mut back = Doc::default();
+        back.load_data(data);
+        assert_eq!(back.part_library.parts.len(), 1);
+        assert_eq!(back.part(&part_id).unwrap().name, "螺絲");
+        assert_eq!(back.part_ref_count(&part_id), 3);
+        assert!(matches!(back.get(&node_id), Some(SceneNode::Instance(i)) if i.part_id == part_id));
+        assert_eq!(back.flatten(false).len(), 4);
+
+        // 只有零件庫、沒有組裝／Instance 節點時也寫版本 5
+        back.remove(&[node_id, id]);
+        let json = back.to_project_json().unwrap();
+        assert!(json.contains("\"version\":5"), "{json}");
+
+        // 舊檔 JSON 沒有 part_library 欄位：可讀且零件庫為空
+        let mut plain = Doc::default();
+        plain.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let json = plain.to_project_json().unwrap();
+        assert!(!json.contains("part_library"), "{json}");
+        let data = Doc::parse_project_json(&json).unwrap();
+        assert!(data.part_library.is_empty());
+    }
+
+    #[test]
+    fn orphan_part_reference_falls_back_to_assembly_proto() {
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        // 模擬零件庫條目遺失（孤兒引用）：組裝實例退回原型幾何、不消失；
+        // Instance 節點則跳過不輸出
+        let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
+        doc.part_library.parts.clear();
+        let flat = doc.flatten(false);
+        assert_eq!(flat.len(), 3);
+        assert!(flat.iter().all(|f| f.id != node_id));
+        assert_eq!(flat_imported(&flat[0]), ("hash1".into(), Some(0)));
+        assert_eq!(&*flat[0].color, "#00ff00");
+    }
+
+    #[test]
+    fn reimport_assembly_keeps_part_id_and_holes() {
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        if let Some(SceneNode::Assembly(a)) = doc.find_mut(&id) {
+            a.instances[0].holes.push(HoleFeature {
+                id: "hole_1".into(),
+                position: [0.0, 0.0, 0.0],
+                direction: [0.0, 0.0, -1.0],
+                spec_id: "spec_1".into(),
+            });
+        }
+        let ok = doc.reimport_assembly(
+            &id,
+            "motor-v2.step".into(),
+            "hash2".into(),
+            None,
+            "ISO-10303-21;v2".into(),
+            vec![
+                AssemblyProto { proto_id: 0, name: None, color: None },
+                AssemblyProto { proto_id: 1, name: None, color: None },
+            ],
+            vec![assembly_instance("", 0, 0.0), assembly_instance("", 1, 20.0), assembly_instance("", 0, 40.0)],
+        );
+        assert!(ok);
+        let asm = doc.assembly(&id).unwrap();
+        assert_eq!(asm.instances[0].part_id.as_deref(), Some(part_id.as_str()));
+        assert_eq!(asm.instances[0].holes.len(), 1);
+        assert_eq!(asm.instances[0].holes[0].id, "hole_1");
+        assert_eq!(asm.instances[2].part_id.as_deref(), Some(part_id.as_str()));
+        assert_eq!(doc.part_ref_count(&part_id), 2);
     }
 }

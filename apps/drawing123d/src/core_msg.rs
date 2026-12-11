@@ -262,6 +262,22 @@ const EXACT: &[(&str, &str)] = &[
     ("STEP 檔裡沒有可用的實體幾何", "err.core_bridge.step_no_solid"),
     ("原型編號超出範圍", "err.core_bridge.proto_range"),
     ("網格化失敗", "err.core_bridge.mesh_failed"),
+    // V0.19：組裝匯入／重新匯入／實例隱藏（session 新增訊息）
+    ("已隱藏組裝實例", "msg.core_session.assembly_instance_hidden"),
+    ("已顯示組裝實例", "msg.core_session.assembly_instance_shown"),
+    ("STEP 檔中沒有可匯入的組裝實例", "err.core_session.assembly_no_instances"),
+    ("STEP 組裝的原型編號不正確，無法匯入", "err.core_session.assembly_bad_proto"),
+    ("STEP 組裝的實例擺放矩陣不正確，無法匯入", "err.core_session.assembly_bad_matrix"),
+    ("找不到要重新匯入的組裝", "err.core_session.assembly_reimport_missing"),
+    ("找不到要隱藏或顯示的組裝實例", "err.core_session.assembly_instance_missing"),
+    // V0.19 階段 2：零件庫（session 新增訊息；帶變數的在 PATTERNS）
+    ("這個零件已在零件庫中", "err.core_session.part_already"),
+    ("已在零件庫中", "err.core_session.part_already_short"),
+    ("找不到零件庫中的這個零件", "err.core_session.part_missing"),
+    ("找不到要納入零件庫的組裝", "err.core_session.part_assembly_missing"),
+    ("找不到要納入零件庫的零件原型", "err.core_session.part_proto_missing"),
+    ("找不到要重新匯入的零件原型", "err.core_session.part_reimport_proto_missing"),
+    ("零件名稱不可空白", "err.core_session.part_name_blank"),
     // [EXACT 結尾]
 ];
 
@@ -273,6 +289,8 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已匯入網格「", "」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"], "msg.core_session.mesh_imported"),
     (&["已匯入 STEP「", "」"], "msg.core_session.step_imported"),
     (&["已匯入裝配體「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_imported"),
+    (&["已匯入組裝「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_node_imported"),
+    (&["已重新匯入組裝「", "」（", " 個實例，共用 ", " 個原型）"], "msg.core_session.assembly_reimported"),
     (&["已匯入「", "」（", " 個零件", "；面層級的顏色與擺放資訊尚未解析）"], "msg.core_session.parts_imported"),
     (&["，已套用 ", " 個零件的顏色"], "msg.core_session.parts_colored"),
     // I18N-05：複製貼上、移動、旋轉、縮放、改尺寸
@@ -333,6 +351,15 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["", " ", " mm 太大：比相鄰的邊或面還寬，無法建立。請改小一點（模型保持原狀）"], "err.core_bridge.too_big_wide"),
     (&["", " ", " mm 太大，無法建立（模型保持原狀）"], "err.core_bridge.too_big"),
     (&["薄殼厚度 ", " mm 無法建立：可能比物體最薄處還厚（模型保持原狀）"], "err.core_bridge.shell_too_thick"),
+    // V0.19 階段 2：零件庫（session 新增訊息）
+    (&["已將「", "」納入零件庫（連結 ", " 個 Instance）"], "msg.core_session.part_added"),
+    (&["已將零件改名為「", "」"], "msg.core_session.part_renamed"),
+    (&["已設定零件「", "」的預設顏色為 ", ""], "msg.core_session.part_color_set"),
+    (&["已清除零件「", "」的預設顏色"], "msg.core_session.part_color_cleared"),
+    (&["已刪除零件「", "」"], "msg.core_session.part_deleted"),
+    (&["已加入「", "」的 Instance"], "msg.core_session.instance_added"),
+    (&["已重新匯入零件「", "」（全部連結的 Instance 已更新）"], "msg.core_session.part_reimported"),
+    (&["仍有 ", " 個 Instance 使用這個零件，無法刪除"], "err.core_session.part_in_use"),
     // [PATTERNS 結尾]
 ];
 

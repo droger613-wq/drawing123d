@@ -53,6 +53,7 @@ pub(crate) enum Act {
     SaveAs,
     ImportStl,
     ImportStep,
+    ImportStepAssembly,
     Import123dx,
     Import2d,
     ExportStl,
@@ -492,6 +493,7 @@ impl App {
             }
             Act::ImportStl => self.import_stl(),
             Act::ImportStep => self.import_step(),
+            Act::ImportStepAssembly => self.import_step_assembly(),
             Act::Import123dx => self.import_123dx(),
             Act::Import2d => self.import_2d(),
             Act::ExportStl => self.export_stl(),
@@ -944,6 +946,7 @@ impl App {
                                 ("saveas", "menu.file.save_as", "", Act::SaveAs),
                                 ("import", "menu.file.import_stl", "", Act::ImportStl),
                                 ("import", "menu.file.import_step", "", Act::ImportStep),
+                                ("import", "menu.file.import_step_assembly", "", Act::ImportStepAssembly),
                                 ("import", "menu.file.import_123dx", "", Act::Import123dx),
                                 ("import", "menu.file.import_2d", "", Act::Import2d),
                                 ("stl", "menu.file.export_stl", "", Act::ExportStl),

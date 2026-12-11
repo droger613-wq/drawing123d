@@ -357,15 +357,19 @@ impl App {
             .doc
             .flatten(false)
             .into_iter()
-            .filter(|f| matches!(f.node.geom, Geom::Mesh { .. }))
-            .filter(|f| sel.iter().any(|s| s == f.top_id || s == &f.node.id))
+            .filter(|f| matches!(&*f.geom, Geom::Mesh { .. }))
+            .filter(|f| sel.iter().any(|s| s == f.top_id || s == f.id))
             .map(|f| {
-                // 自動產生的名稱要依目前語系顯示（做法同 panels::node_label）
-                let name = match &f.node.auto {
-                    Some(a) => format!("{} {}", self.i18n.t(&a.key), a.index),
-                    None => f.node.name.clone(),
+                // 自動產生的名稱要依目前語系顯示（做法同 panels::node_label）；
+                // 網格只會是一般 Solid，名稱回 doc 查節點
+                let name = match self.session.doc.find(f.id) {
+                    Some(doc::SceneNode::Solid(sol)) => match &sol.auto {
+                        Some(a) => format!("{} {}", self.i18n.t(&a.key), a.index),
+                        None => sol.name.clone(),
+                    },
+                    _ => f.id.to_owned(),
                 };
-                (f.node.id.clone(), name, f.node.geom.clone())
+                (f.id.to_owned(), name, f.geom.clone().into_owned())
             })
             .collect()
     }
