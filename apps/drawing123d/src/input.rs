@@ -787,7 +787,7 @@ impl App {
         }
         // v0.18 Stage 5：草圖拖曳中的 pointer move（端點即時求解／本體平移預覽）。
         if self.sketch_session.as_ref().is_some_and(|ss| ss.drag_active()) {
-            self.sketch_drag_move(x, y, w, h);
+            self.sketch_drag_move(x, y, w, h, alt);
             return;
         }
         let step = if self.snap_cfg.enabled && !alt { self.snap_cfg.grid_step_mm } else { 0.0 };
@@ -903,7 +903,10 @@ impl App {
 
     /// 草圖拖曳中的 pointer move：端點改點＋即時 `solve()`，
     /// 本體只平移預覽；中間態不寫 Command（見 `SketchSession::drag_move`）。
-    fn sketch_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32) {
+    /// 拖曳座標先過吸附（`snap_enabled`／Alt 暫停／`grid_step_mm` 都在
+    /// `drag_move` 內處理，這裡只把 ray 轉出的局部座標、草圖世界矩陣、
+    /// world_per_px 與 Alt 傳進去）。
+    fn sketch_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
         let Some(ss) = &self.sketch_session else { return };
         let sid = ss.sketch_id.clone();
         let (Some(world), Some(SceneNode::Sketch(sk))) =
@@ -915,9 +918,10 @@ impl App {
         let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
         let Some(lp) = ray_to_sketch_local(orig, dir, world) else { return };
         let local = [lp.x as f64, lp.y as f64];
+        let wpp = self.camera.world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
         let toast = {
             let Some(ss) = &mut self.sketch_session else { return };
-            ss.drag_move(&cons, local, &self.i18n)
+            ss.drag_move(&cons, local, world, wpp, alt, &self.i18n)
         };
         if let Some(msg) = toast {
             self.set_err(msg);

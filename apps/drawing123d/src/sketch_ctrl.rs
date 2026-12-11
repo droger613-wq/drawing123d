@@ -5,7 +5,7 @@ use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Ui};
 use geom::sketch::{
     add2, ang_of, arc_center, arc_from_3, dist2, dot2, entity_id, extend_entity, fillet_corner,
     nearest_entity, new_entity_id, norm2, offset_entity, polar2, polygon_entities, rect_entities,
-    sample_entity, sub2, trim_entity, SketchSnapKind,
+    sample_entity, snap_drag_point, snap_points, sub2, trim_entity, SketchSnapKind,
 };
 use geom::sketch_constraints::{
     auto_coincident, auto_orientation, find_point_near, solve, would_conflict, EndPoint, PointRef,
@@ -932,6 +932,11 @@ pub struct SketchDrag {
     pub backup: Vec<SketchEntity>,
     pub last_good: Vec<SketchEntity>,
     pub start_local: [f64; 2],
+    /// 本體拖曳的吸附錨點（拖動起點對應的參考點）：抓到被拖圖元的端點／
+    /// 圓心／中點就用那個點，否則就是抓取點本身（`start_local`）。拖曳中錨點
+    /// 的當前位置（`body_anchor + 總位移`）過吸附，位移量以吸附後的差值為準。
+    /// 端點拖曳不用這個欄位（填 `start_local` 佔位）。
+    pub body_anchor: [f64; 2],
     /// 同一次拖曳內求解失敗的 toast 只跳一次（成功一步後重置，可再跳）。
     pub failed_toast_shown: bool,
 }
@@ -975,6 +980,7 @@ impl SketchSession {
                 backup: entities.to_vec(),
                 last_good: entities.to_vec(),
                 start_local: local,
+                body_anchor: local,
                 failed_toast_shown: false,
             });
             return true;
@@ -983,11 +989,23 @@ impl SketchSession {
             let id = entity_id(e).to_owned();
             self.selected_entity_id = Some(id.clone());
             self.selected_entity_ids = vec![id.clone()];
+            // 本體拖曳的吸附錨點：抓取點附近（tol 內）的端點／圓心／中點，
+            // 抓不到就用抓取點本身（見 `SketchDrag::body_anchor`）。
+            let mut body_anchor = local;
+            let mut best_d = tol;
+            for sp in snap_points(std::slice::from_ref(e)) {
+                let d = dist2(local, sp.p);
+                if d <= best_d {
+                    best_d = d;
+                    body_anchor = sp.p;
+                }
+            }
             self.drag = Some(SketchDrag {
                 kind: SketchDragKind::Body { entity_id: id },
                 backup: entities.to_vec(),
                 last_good: entities.to_vec(),
                 start_local: local,
+                body_anchor,
                 failed_toast_shown: false,
             });
             return true;
@@ -996,17 +1014,70 @@ impl SketchSession {
     }
 
     /// 拖曳中的 pointer move。回傳 `Some` 時呼叫端 toast 一次（已節流）。
-    /// 端點：改點後在工作副本上跑一次 `solve()`，收斂才接受為新的 `last_good`，
-    /// 不收斂就留在 `last_good`（rollback 到上一個好的狀態），不寫 Command。
-    /// 本體：整顆圖元按總位移平移預覽，不跑 solve（放開時才解一次）。
-    pub fn drag_move(&mut self, constraints: &[SketchConstraint], local: [f64; 2], i18n: &I18n) -> Option<String> {
-        let Some(drag) = &mut self.drag else {
+    /// 端點：目標點先過吸附（`snap_drag_point`，與畫圖 `sketch_snap` 同一
+    /// 優先順序：端點／圓心／中點 → 格點，不吸原點、不吸邊線），再改點後在
+    /// 工作副本上跑一次 `solve()`，收斂才接受為新的 `last_good`，不收斂就
+    /// 留在 `last_good`（rollback 到上一個好的狀態），不寫 Command。
+    /// 本體：錨點（`body_anchor`）的當前位置過吸附，整顆圖元按吸附後的總
+    /// 位移平移預覽，不跑 solve（放開時才解一次）。
+    /// 吸附開關沿用 `snap_enabled`；Alt 按住時暫停吸附（與畫圖 `update_hover`
+    /// 的 `alt_no_snap` 一致）。吸附到的點寫進 `hover_snap`，走畫圖同一套
+    /// 顯示（viewport 讀它畫 marker 與標籤）；求解失敗時 marker 仍顯示
+    /// 瞄準的吸附點，預覽圖元則留在 `last_good`。
+    pub fn drag_move(
+        &mut self,
+        constraints: &[SketchConstraint],
+        local: [f64; 2],
+        world: DMat4,
+        world_per_px: f32,
+        alt_no_snap: bool,
+        i18n: &I18n,
+    ) -> Option<String> {
+        let Some(drag) = self.drag.as_ref() else {
+            return None;
+        };
+        // 1. 先吸附（只讀）：吸附來源是目前的 `last_good`（解過的最新位置），
+        //    被拖圖元自己排除。回傳吸附後餵給移動邏輯的座標 `eff_local`，
+        //    以及要顯示的吸附點 `hit_local`／種類。
+        let snap_on = self.snap_enabled && !alt_no_snap;
+        let pt_tol = (world_per_px as f64 * 12.0).max(1.0);
+        let (eff_local, hit_local, hit_kind) = match &drag.kind {
+            SketchDragKind::Endpoint(pr) => {
+                let (t, k) = if snap_on {
+                    snap_drag_point(&drag.last_good, &pr.entity, local, pt_tol, self.grid_step_mm)
+                } else {
+                    (local, SketchSnapKind::Free)
+                };
+                (t, t, k)
+            }
+            SketchDragKind::Body { entity_id } => {
+                if snap_on {
+                    let cur_anchor = add2(drag.body_anchor, sub2(local, drag.start_local));
+                    let (snapped, k) =
+                        snap_drag_point(&drag.last_good, entity_id, cur_anchor, pt_tol, self.grid_step_mm);
+                    (
+                        add2(drag.start_local, sub2(snapped, drag.body_anchor)),
+                        snapped,
+                        k,
+                    )
+                } else {
+                    (local, local, SketchSnapKind::Free)
+                }
+            }
+        };
+        // 2. 顯示：拖曳中 main.rs 不呼叫 `update_hover`，這裡是 `hover_snap`
+        //    的唯一寫入者。
+        let hit_world =
+            world.transform_point3(DVec3::new(hit_local[0], hit_local[1], 0.0)).as_vec3();
+        self.hover_snap = Some(SketchSnapHit { local: hit_local, world: hit_world, kind: hit_kind });
+        // 3. 沿用既有的移動＋求解邏輯，只是餵吸附後的座標。
+        let Some(drag) = self.drag.as_mut() else {
             return None;
         };
         match &drag.kind {
             SketchDragKind::Endpoint(pr) => {
                 let mut cand = drag.last_good.clone();
-                if !move_point(&mut cand, pr, local) {
+                if !move_point(&mut cand, pr, eff_local) {
                     return None;
                 }
                 let r = solve(&mut cand, constraints);
@@ -1022,7 +1093,7 @@ impl SketchSession {
                 }
             }
             SketchDragKind::Body { entity_id } => {
-                let d = sub2(local, drag.start_local);
+                let d = sub2(eff_local, drag.start_local);
                 let mut preview = drag.backup.clone();
                 if !translate_entity(&mut preview, entity_id, d) {
                     return None;
@@ -1041,6 +1112,9 @@ impl SketchSession {
         let Some(drag) = self.drag.take() else {
             return SketchDragEnd::NoChange;
         };
+        // 拖曳結束：拖曳中的吸附 marker 清掉，交還給 `update_hover`
+        // （下次 hover 移動時重算）；commit／undo 語意不變。
+        self.hover_snap = None;
         match drag.kind {
             SketchDragKind::Endpoint(_) => {
                 if drag.last_good == drag.backup {
@@ -1064,9 +1138,15 @@ impl SketchSession {
         }
     }
 
-    /// Esc 取消拖曳：丟掉預覽、回到拖動前（doc 本來就沒動過，不用還原寫入）。
+    /// Esc 取消拖曳：丟掉預覽、回到拖動前（doc 本來就沒動過，不用還原寫入），
+    /// 拖曳中的吸附 marker 一併清掉。
     pub fn drag_cancel(&mut self) -> bool {
-        self.drag.take().is_some()
+        if self.drag.take().is_some() {
+            self.hover_snap = None;
+            true
+        } else {
+            false
+        }
     }
 }
 
