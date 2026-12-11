@@ -908,8 +908,7 @@ impl SketchSession {
                             if let Some((display, unit)) = dim_display(c) {
                                 let buf = self.dim_bufs.entry(c.id().to_owned()).or_insert_with(|| format!("{display:.2}"));
                                 let (v, resp) = ui
-                                    .scope(|ui| {
-                                        ui.set_enabled(c.is_enabled());
+                                    .add_enabled_ui(c.is_enabled(), |ui| {
                                         num_field_unit(ui, "", buf, 44.0, unit)
                                     })
                                     .inner;
