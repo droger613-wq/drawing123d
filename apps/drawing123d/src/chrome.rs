@@ -185,6 +185,10 @@ pub struct ChromeState {
     flyout: Option<(&'static str, Rect)>,
     flyout_rect: Option<Rect>,
     flyout_close_at: Option<f64>,
+    /// 以點按釘住的子選單：釘住時不因 hover 移出而收起（觸控點一下停住）。
+    flyout_pinned: bool,
+    /// 點按收起後，在指標離開該分類按鈕前不再因 hover 重新展開。
+    flyout_hover_blocked: Option<(&'static str, Rect)>,
     menu: Option<(Menu, Pos2, bool)>,
     pub nav: Option<NavMode>,
     pub(crate) help_open: bool,
@@ -621,6 +625,7 @@ impl App {
         let pointer = ctx.input(|i| i.pointer.hover_pos());
         let mut fired: Option<(Act, Rect)> = None;
         let mut hovered_cat: Option<(&'static str, Rect)> = None;
+        let mut cat_clicked: Option<(&'static str, Rect)> = None;
         let mut file_clicked: Option<Rect> = None;
 
         let frame = Frame::NONE.inner_margin(Margin::symmetric(8, 3));
@@ -675,6 +680,9 @@ impl App {
                             if r.clicked() {
                                 fired = Some((c.tools[0].act, r.rect));
                             }
+                        } else if r.clicked() {
+                            // 點按分類：釘住子選單（觸控點一下停住、再點收起）
+                            cat_clicked = Some((c.id, r.rect));
                         } else if r.hovered() {
                             hovered_cat = Some((c.id, r.rect));
                         }
@@ -689,15 +697,65 @@ impl App {
             });
         });
 
-        // 停留展開子工具列；移出按鈕與子工具列 0.28 秒後收起
-        if let Some(h) = hovered_cat {
-            if self.chrome.flyout.is_none_or(|(id, _)| id != h.0) {
+        // 點按分類：釘住子選單（觸控點一下停住、再點一次收起；已釘住時點同一分類收起，
+        // 點另一分類改釘那一個；只處理點按，不動 hover 的行為）
+        if let Some((id, rect)) = cat_clicked {
+            if self.chrome.flyout.is_some_and(|(fid, _)| fid == id) && self.chrome.flyout_pinned {
+                self.chrome.flyout = None;
+                self.chrome.flyout_pinned = false;
+                self.chrome.flyout_close_at = None;
+                self.chrome.flyout_hover_blocked = Some((id, rect));
+            } else {
+                self.chrome.flyout = Some((id, rect));
+                self.chrome.flyout_pinned = true;
+                self.chrome.flyout_close_at = None;
                 self.chrome.flyout_rect = None;
+                self.chrome.flyout_hover_blocked = None;
                 self.chrome.menu = None;
             }
-            self.chrome.flyout = Some(h);
-            self.chrome.flyout_close_at = None;
+        }
+
+        // 點按收起後，指標還停在該按鈕上時不再因 hover 重新展開；移出按鈕（或觸控放開）後解除
+        if let Some((_, r)) = self.chrome.flyout_hover_blocked {
+            if pointer.is_none_or(|p| !r.expand(3.0).contains(p)) {
+                self.chrome.flyout_hover_blocked = None;
+            }
+        }
+
+        if self.chrome.flyout_pinned {
+            // 釘住的子選單：hover 移出不收起；點選單外面或按 Esc 才關
+            if let Some((_, cat_rect)) = self.chrome.flyout {
+                let clicked_outside = ctx.input(|i| {
+                    i.pointer.any_click()
+                        && i.pointer.interact_pos().is_some_and(|p| {
+                            !cat_rect.expand(3.0).contains(p)
+                                && !self.chrome.flyout_rect.is_some_and(|r| r.expand(4.0).contains(p))
+                        })
+                });
+                let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                if clicked_outside || escaped {
+                    self.chrome.flyout = None;
+                    self.chrome.flyout_pinned = false;
+                    self.chrome.flyout_close_at = None;
+                }
+            } else {
+                self.chrome.flyout_pinned = false;
+            }
+        } else if let Some(h) = hovered_cat {
+            // 停留展開子工具列；點按收起後還停在按鈕上時，不立刻因 hover 重新展開
+            let blocked = self.chrome.flyout_hover_blocked.is_some_and(|(id, r)| {
+                id == h.0 && pointer.is_some_and(|p| r.expand(3.0).contains(p))
+            });
+            if !blocked {
+                if self.chrome.flyout.is_none_or(|(id, _)| id != h.0) {
+                    self.chrome.flyout_rect = None;
+                    self.chrome.menu = None;
+                }
+                self.chrome.flyout = Some(h);
+                self.chrome.flyout_close_at = None;
+            }
         } else if let Some((_, cat_rect)) = self.chrome.flyout {
+            // 沒釘住時：移出按鈕與子工具列 0.28 秒後收起
             let inside = pointer.is_some_and(|p| {
                 cat_rect.expand(3.0).contains(p) || self.chrome.flyout_rect.is_some_and(|r| r.expand(4.0).contains(p))
             });
@@ -756,10 +814,12 @@ impl App {
 
         if let Some(r) = file_clicked {
             self.chrome.flyout = None;
+            self.chrome.flyout_pinned = false;
             self.toggle_menu(Menu::File, r.left_bottom() + vec2(0.0, 4.0));
         }
         if let Some((act, rect)) = fired {
             self.chrome.flyout = None;
+            self.chrome.flyout_pinned = false;
             self.run_act(act, rect, &ctx);
         }
     }
