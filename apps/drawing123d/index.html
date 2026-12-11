@@ -4,7 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Drawing123D</title>
-  <link rel="icon" href="./favicon.png" />
+  <!--
+    快取破解：favicon / JS / WASM 的 URL 後面都帶 ?v=<版號>。
+    更版部署後版號改變，瀏覽器會把這些當成新資源重新下載，不會吃舊快取。
+    改版時把 v= 後面的數字改成根目錄 Cargo.toml [workspace.package] 的 version；
+    之後也可以改由 wasm.yml 在打包時自動把 v= 換成 git commit hash，就不用人手改。
+  -->
+  <link rel="icon" href="./favicon.png?v=0.18.1" />
   <style>
     html, body {
       margin: 0;
@@ -40,8 +46,8 @@
   <canvas id="drawing123d_canvas"></canvas>
   <div id="loading">正在載入 Drawing123D（WebAssembly）…</div>
   <script type="module">
-    import init from "./drawing123d.js";
-    init().then(() => {
+    import init from "./drawing123d.js?v=0.18.1";
+    init("./drawing123d_bg.wasm?v=0.18.1").then(() => {
       const el = document.getElementById("loading");
       if (el) el.remove();
     }).catch((err) => {
