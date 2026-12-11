@@ -102,10 +102,20 @@ pub fn num_field(ui: &mut egui::Ui, label: &str, buf: &mut String, width: f32) -
 
 /// 數值欄位取得焦點時關閉輸入法（比照 V16「不受輸入法影響的數值欄位」），
 /// 否則中文輸入法的組字事件會清掉欄位內容。需在該欄位繪製之後呼叫。
+///
+/// WASM（網頁版）除外：手機虛擬鍵盤只有在 egui 回報 IME 輸出時才會開啟
+/// （eframe 會把隱藏的 input 元素 focus）；這裡若把 `o.ime` 清掉，eframe
+/// 會把隱藏 input blur 掉、焦點回到 canvas，鍵盤永遠不跳出來。WASM 上
+/// 欄位內容改由 `normalize_ime_digits` 過濾（全形轉半形、非數字剔除），
+/// 桌面版行為不變。
 pub fn disable_ime_while_focused(ui: &egui::Ui, resp: &egui::Response) {
+    // WASM 上必須保留 IME 輸出，否則手機點數字欄位不會跳出虛擬鍵盤。
+    #[cfg(not(target_arch = "wasm32"))]
     if resp.has_focus() {
         ui.ctx().output_mut(|o| o.ime = None);
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (ui, resp);
 }
 
 /// 讓文字欄位取得焦點；`select_all` 為真時全選既有內容，否則游標移到結尾（接續打字用）。
