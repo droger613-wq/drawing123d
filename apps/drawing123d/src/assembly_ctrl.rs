@@ -193,10 +193,10 @@ impl App {
             _ => false,
         };
         if direct
-            && let AssemblyImportMode::Reimport(id) = pending.mode
+            && let AssemblyImportMode::Reimport(id) = &pending.mode
             && let AssemblyDialogPayload::Parsed(asm) = payload
         {
-            self.exec_reimport_assembly(id, name, text, hash, pending.path, asm);
+            self.exec_reimport_assembly(id.clone(), name, text, hash, pending.path, asm);
             return;
         }
         self.assembly.dialog = Some(AssemblyDialog {
