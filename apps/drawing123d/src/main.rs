@@ -759,6 +759,12 @@ impl App {
     }
 
     fn apply_open_d123_text(&mut self, text: Result<String, String>, path: Option<PathBuf>, shown: &str) {
+        // 零件編輯中原文件收起來了，開檔會把新文件載進編輯場景，先擋下
+        // （選檔是非同步的，可能在進入編輯後才回來）
+        if self.session.part_editing().is_some() {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
         match text.and_then(|s| Doc::parse_project_json(&s)) {
             Ok(data) => {
                 let fixed = self.session.doc.load_data(data);
@@ -2452,6 +2458,7 @@ impl eframe::App for App {
             self.overlays_ui(&ctx, stage);
             self.tree_window_ui(&ctx, stage);
             self.parts_panel_ui(&ctx, stage);
+            self.part_edit_banner_ui(&ctx, stage);
             self.holes_panel_ui(&ctx, stage);
             self.drive_screenshot(&ctx, stage);
         }
@@ -2843,6 +2850,13 @@ mod i18n_tests {
             "panel.parts.add_instance",
             "panel.parts.add_instance_hover",
             "panel.parts.edit",
+            "panel.parts.edit_geometry",
+            "panel.parts.edit_geometry_hover",
+            "panel.parts.editing_title",
+            "panel.parts.editing_hint",
+            "panel.parts.editing_saving",
+            "panel.parts.edit_finish",
+            "panel.parts.edit_cancel",
             "panel.parts.delete",
             "panel.parts.delete_hover",
             "panel.parts.add_to_library",
@@ -2866,6 +2880,7 @@ mod i18n_tests {
             "msg.parts.add_cancelled",
             "msg.parts.reimport_cancelled",
             "msg.parts.solid_converting",
+            "msg.parts.edit_saving",
             "err.parts.bad_ext",
             "err.parts.no_instances",
             "err.parts.name_blank",
@@ -2873,6 +2888,12 @@ mod i18n_tests {
             "err.parts.solid_missing",
             "err.parts.solid_changed",
             "err.parts.solid_failed",
+            "err.parts.edit_busy",
+            "err.parts.edit_changed",
+            "err.parts.edit_failed",
+            "err.parts.edit_no_solid",
+            "err.parts.edit_multi_solid",
+            "err.parts.edit_has_assembly",
         ];
         let mut app = App::new();
         for lang in ["zh-TW", "en"] {

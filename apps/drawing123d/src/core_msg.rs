@@ -287,6 +287,11 @@ const EXACT: &[(&str, &str)] = &[
     ("找不到要納入零件庫的實體", "err.core_session.part_solid_missing"),
     ("實體幾何轉換失敗，無法納入零件庫", "err.core_session.part_solid_convert_failed"),
     ("這個實體包含多個分離的實體，無法納入零件庫；請先分開成單一實體", "err.core_session.part_solid_multi"),
+    ("這個實體包含多個分離的實體，無法存成單一零件；請先合併成單一實體", "err.core_session.part_solid_multi_save"),
+    ("正在編輯零件，請先完成或取消零件編輯", "err.core_session.part_edit_busy"),
+    ("目前不在零件編輯中", "err.core_session.part_edit_none"),
+    ("編輯結果包含多個分離的實體，無法存回零件庫；請先合併成單一實體", "err.core_session.part_edit_multi"),
+    ("零件幾何轉換失敗，無法存回零件庫", "err.core_session.part_edit_convert_failed"),
     // V0.19 階段 3：爆炸圖（session 新增訊息；帶百分比的在 PATTERNS）
     ("已歸位（爆炸 0%）", "msg.core_session.explode_reset_done"),
     ("已更新爆炸方向與距離", "msg.core_session.explode_override_set"),
@@ -392,6 +397,9 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已刪除零件「", "」"], "msg.core_session.part_deleted"),
     (&["已加入「", "」的 Instance"], "msg.core_session.instance_added"),
     (&["已重新匯入零件「", "」（全部連結的 Instance 已更新）"], "msg.core_session.part_reimported"),
+    (&["正在編輯零件「", "」：改完按「完成編輯」存回零件庫，全部 Instance 一起更新"], "msg.core_session.part_edit_begin"),
+    (&["已更新零件「", "」（", " 個 Instance 一起更新）"], "msg.core_session.part_edit_saved"),
+    (&["已取消編輯零件「", "」，保留原零件"], "msg.core_session.part_edit_cancelled"),
     (&["仍有 ", " 個 Instance 使用這個零件，無法刪除"], "err.core_session.part_in_use"),
     // V0.19 階段 3：爆炸圖
     (&["爆炸圖 ", "%"], "msg.core_session.explode_set"),

@@ -466,6 +466,30 @@ impl App {
         if self.unsaved_prompt.is_some() {
             return;
         }
+        // 零件編輯中原文件收起來了：存檔／開檔／匯入／匯出作用在編輯場景
+        // 都會出錯（存到編輯中的單一實體、或把原文件換掉），先擋下。
+        // 選單與快捷鍵都走這裡，一處擋全部。
+        if self.session.part_editing().is_some()
+            && matches!(
+                act,
+                Act::NewDoc
+                    | Act::Open
+                    | Act::Save
+                    | Act::SaveAs
+                    | Act::ImportStl
+                    | Act::ImportStep
+                    | Act::ImportStepAssembly
+                    | Act::Import123dx
+                    | Act::Import2d
+                    | Act::ExportStl
+                    | Act::ExportStep
+                    | Act::Export2dSvg
+                    | Act::Export2dDxf
+            )
+        {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
         let now = ctx.input(|i| i.time);
         if !matches!(act, Act::Prim(_) | Act::Face(_) | Act::Help | Act::Tree) {
             self.cancel_place();

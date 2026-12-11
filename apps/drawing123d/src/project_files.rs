@@ -30,6 +30,12 @@ impl App {
         if self.unsaved_prompt.is_some() {
             return;
         }
+        // 零件編輯中原文件收起來了，未儲存提示的存檔會存到編輯場景，
+        // 先請使用者完成或取消編輯再切換文件／關閉
+        if self.session.part_editing().is_some() {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
         if self.session.dirty {
             self.unsaved_prompt = Some(UnsavedPrompt {
                 action,
@@ -44,6 +50,11 @@ impl App {
 
     pub(crate) fn guard_window_close(&mut self, ctx: &Context) {
         if self.close_confirmed || !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if self.session.part_editing().is_some() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
         if self.session.dirty || self.unsaved_prompt.is_some() {
