@@ -61,7 +61,8 @@ fn collect_leaf_ids(n: &SceneNode, out: &mut HashSet<String>) {
                 collect_leaf_ids(c, out);
             }
         }
-        SceneNode::Solid(_) | SceneNode::Sketch(_) => {
+        // Instance 節點本身就是葉：flatten 的 id 是節點 id
+        SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Instance(_) => {
             out.insert(n.id().to_owned());
         }
         // 組裝的葉是實例：flatten 的 id 是實例 id

@@ -40,6 +40,7 @@ struct Counts {
     group: usize,
     sketch: usize,
     assembly: usize,
+    instance: usize,
     annotation: usize,
 }
 
@@ -55,6 +56,7 @@ impl Counts {
             }
             SceneNode::Sketch(_) => self.sketch += 1,
             SceneNode::Assembly(_) => self.assembly += 1,
+            SceneNode::Instance(_) => self.instance += 1,
         }
     }
 }
@@ -71,6 +73,8 @@ pub fn node_json(n: &SceneNode) -> Value {
         ),
         SceneNode::Sketch(_) => ("sketch", Value::Null, Value::Null, Vec::<Value>::new()),
         SceneNode::Assembly(_) => ("assembly", json!("step"), Value::Null, Vec::<Value>::new()),
+        // kind 給 part_id（指向零件庫哪個零件），color 給顏色覆寫（沒有覆寫為 null）
+        SceneNode::Instance(i) => ("instance", json!(i.part_id), json!(i.color), Vec::<Value>::new()),
     };
     json!({
         "id": n.id(),

@@ -93,6 +93,19 @@ pub enum Command {
     ReimportAssembly { id: String, data: String, hash: String, name: String, path: Option<String>, asm: StepAssembly },
     /// 隱藏／顯示單一組裝實例，單筆 Undo。
     SetInstanceHidden { assembly_id: String, instance_id: String, hidden: bool },
+    /// 把組裝的一個原型納入零件庫（V0.19 階段 2）：同來源同原型的實例全部連結，單筆 Undo。
+    AddPartToLibrary { assembly_id: String, proto_id: u32, name: String },
+    /// 改零件庫零件的顯示名稱，單筆 Undo。
+    RenamePart { part_id: String, name: String },
+    /// 設定零件預設顏色（`None` 清除）；未覆寫顏色的 Instance 跟著變，單筆 Undo。
+    SetPartColor { part_id: String, color: Option<String> },
+    /// 刪除零件庫零件；仍被 Instance 引用時擋下，單筆 Undo。
+    DeletePart { part_id: String },
+    /// 從零件庫加入一個 Instance 節點，單筆 Undo。
+    AddInstance { part_id: String, t: Transform },
+    /// 以新 STEP 內容重新匯入零件庫零件的幾何：全部連結 Instance 一起更新，單筆 Undo。
+    /// `name`／`path` 是來源 STEP 檔名與路徑，`proto_id` 是新檔中要用的原型編號。
+    ReimportPart { part_id: String, data: String, hash: String, name: String, path: Option<String>, proto_id: u32, asm: StepAssembly },
     /// 匯入舊版 123D Design 檔的所有零件，整批為單筆 Undo。
     Import123dx { file: String, parts: Vec<StepImport> },
     Translate { ids: Vec<String>, delta: Vec3 },
@@ -330,6 +343,8 @@ impl Session {
                 parent: inst.parent.and_then(|p| ids.get(p as usize).cloned()),
                 color: inst.color.clone(),
                 hidden: false,
+                part_id: None,
+                holes: Vec::new(),
             })
             .collect();
         (protos, instances)
@@ -440,6 +455,122 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(if hidden { "已隱藏組裝實例" } else { "已顯示組裝實例" }.into())
+            }
+            Command::AddPartToLibrary { assembly_id, proto_id, name } => {
+                if name.trim().is_empty() {
+                    return Err("零件名稱不可空白".into());
+                }
+                let (has_proto, already) = match self.doc.assembly(&assembly_id) {
+                    Some(asm) => (
+                        asm.protos.iter().any(|p| p.proto_id == proto_id),
+                        self.doc.part_for_proto(&asm.source_hash, proto_id).is_some(),
+                    ),
+                    None => return Err("找不到要納入零件庫的組裝".into()),
+                };
+                if !has_proto {
+                    return Err("找不到要納入零件庫的零件原型".into());
+                }
+                if already {
+                    return Err("這個零件已在零件庫中".into());
+                }
+                let prev = self.doc.to_data();
+                let part_id = self.doc.add_part_from_assembly(&assembly_id, proto_id, &name)?;
+                let count = self.doc.part_ref_count(&part_id);
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已將「{}」納入零件庫（連結 {count} 個 Instance）", name.trim()))
+            }
+            Command::RenamePart { part_id, name } => {
+                if self.doc.part(&part_id).is_none() {
+                    return Err("找不到零件庫中的這個零件".into());
+                }
+                if name.trim().is_empty() {
+                    return Err("零件名稱不可空白".into());
+                }
+                let prev = self.doc.to_data();
+                if !self.doc.rename_part(&part_id, &name) {
+                    return Err("找不到零件庫中的這個零件".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已將零件改名為「{}」", name.trim()))
+            }
+            Command::SetPartColor { part_id, color } => {
+                let norm = match color {
+                    Some(c) => Some(normalize_hex(&c).ok_or_else(|| "色碼格式不正確（例如 #3fa34d）".to_owned())?),
+                    None => None,
+                };
+                let Some(part_name) = self.doc.part(&part_id).map(|p| p.name.clone()) else {
+                    return Err("找不到零件庫中的這個零件".into());
+                };
+                let prev = self.doc.to_data();
+                if !self.doc.set_part_color(&part_id, norm.clone()) {
+                    return Err("找不到零件庫中的這個零件".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(match norm {
+                    Some(c) => format!("已設定零件「{part_name}」的預設顏色為 {c}"),
+                    None => format!("已清除零件「{part_name}」的預設顏色"),
+                })
+            }
+            Command::DeletePart { part_id } => {
+                let Some(part_name) = self.doc.part(&part_id).map(|p| p.name.clone()) else {
+                    return Err("找不到零件庫中的這個零件".into());
+                };
+                let count = self.doc.part_ref_count(&part_id);
+                if count > 0 {
+                    return Err(format!("仍有 {count} 個 Instance 使用這個零件，無法刪除"));
+                }
+                let prev = self.doc.to_data();
+                self.doc
+                    .delete_part(&part_id)
+                    .map_err(|n| format!("仍有 {n} 個 Instance 使用這個零件，無法刪除"))?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已刪除零件「{part_name}」"))
+            }
+            Command::AddInstance { part_id, t } => {
+                // 鏡射產生的物體帶負縮放，只禁止 0（比照 SetTransform）
+                if t.s.iter().any(|&v| !v.is_finite() || v.abs() <= 1e-9)
+                    || t.p.iter().any(|&v| !v.is_finite())
+                    || t.q.iter().any(|&v| !v.is_finite())
+                {
+                    return Err("變換參數不正確（縮放不可為 0）".into());
+                }
+                let Some(part_name) = self.doc.part(&part_id).map(|p| p.name.clone()) else {
+                    return Err("找不到零件庫中的這個零件".into());
+                };
+                let prev = self.doc.to_data();
+                let Some(id) = self.doc.add_instance(&part_id, t) else {
+                    return Err("找不到零件庫中的這個零件".into());
+                };
+                self.history.push(&prev);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已加入「{part_name}」的 Instance"))
+            }
+            Command::ReimportPart { part_id, data, hash, name, path, proto_id, asm } => {
+                Self::validate_assembly(&asm)?;
+                if proto_id >= asm.proto_count {
+                    return Err("找不到要重新匯入的零件原型".into());
+                }
+                let Some(part_name) = self.doc.part(&part_id).map(|p| p.name.clone()) else {
+                    return Err("找不到零件庫中的這個零件".into());
+                };
+                // 原型顏色取該原型第一個有色實例（比照 assembly_parts）；拿不到給 None 保留舊預設色
+                let color = asm
+                    .instances
+                    .iter()
+                    .find(|i| i.proto_id == proto_id && i.color.is_some())
+                    .and_then(|i| i.color.clone());
+                let prev = self.doc.to_data();
+                if !self.doc.reimport_part(&part_id, data, hash, name, path, proto_id, color) {
+                    return Err("找不到零件庫中的這個零件".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已重新匯入零件「{part_name}」（全部連結的 Instance 已更新）"))
             }
             Command::Import123dx { file, parts } => {
                 if parts.is_empty() {
@@ -1805,6 +1936,147 @@ fn step_asm() -> StepAssembly {
         assert!(s.doc.nodes.is_empty());
         assert!(!s.history.can_undo());
         assert!(!s.dirty);
+    }
+
+    #[test]
+    fn command_part_library_flow_and_undo() {
+        let mut s = Session::default();
+        let asm_id = import_assembly(&mut s, "h1");
+
+        // 納入零件庫：proto 0 的兩顆實例被連結
+        let msg = s
+            .execute(Command::AddPartToLibrary { assembly_id: asm_id.clone(), proto_id: 0, name: "螺絲".into() })
+            .unwrap();
+        assert_eq!(msg, "已將「螺絲」納入零件庫（連結 2 個 Instance）");
+        assert_eq!(s.doc.part_library.parts.len(), 1);
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        assert_eq!(s.doc.part_ref_count(&part_id), 2);
+        // 重複納入被擋，且不壓歷程（下面 undo 次數會驗證）
+        assert_eq!(
+            s.execute(Command::AddPartToLibrary { assembly_id: asm_id.clone(), proto_id: 0, name: "螺絲".into() })
+                .unwrap_err(),
+            "這個零件已在零件庫中"
+        );
+        assert!(s
+            .execute(Command::AddPartToLibrary { assembly_id: asm_id.clone(), proto_id: 9, name: "x".into() })
+            .is_err());
+        assert!(s
+            .execute(Command::AddPartToLibrary { assembly_id: "asm_nope".into(), proto_id: 0, name: "x".into() })
+            .is_err());
+
+        // 加入 Instance：選取新節點，flatten 多一顆共用同一零件
+        let msg = s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).unwrap();
+        assert_eq!(msg, "已加入「螺絲」的 Instance");
+        let node_id = s.selection[0].clone();
+        assert!(matches!(s.doc.get(&node_id), Some(SceneNode::Instance(i)) if i.part_id == part_id));
+        assert_eq!(s.doc.flatten(false).len(), 4);
+        assert_eq!(s.doc.part_ref_count(&part_id), 3);
+        assert!(s.execute(Command::AddInstance { part_id: "part_nope".into(), t: Transform::default() }).is_err());
+
+        // 改名／改色
+        s.execute(Command::RenamePart { part_id: part_id.clone(), name: "螺絲 M6".into() }).unwrap();
+        assert_eq!(s.doc.part(&part_id).unwrap().name, "螺絲 M6");
+        assert!(s.execute(Command::RenamePart { part_id: part_id.clone(), name: "  ".into() }).is_err());
+        s.execute(Command::SetPartColor { part_id: part_id.clone(), color: Some("#00ff00".into()) }).unwrap();
+        assert_eq!(s.doc.part(&part_id).unwrap().color.as_deref(), Some("#00ff00"));
+        // 未覆寫的連結實例與 Instance 節點跟著變
+        let flat = s.doc.flatten(false);
+        assert_eq!(&*flat.iter().find(|f| f.id == node_id).unwrap().color, "#00ff00");
+        assert!(s
+            .execute(Command::SetPartColor { part_id: part_id.clone(), color: Some("不是色碼".into()) })
+            .is_err());
+        s.execute(Command::SetPartColor { part_id: part_id.clone(), color: None }).unwrap();
+        assert_eq!(s.doc.part(&part_id).unwrap().color, None);
+
+        // 被引用時刪除被擋
+        assert_eq!(
+            s.execute(Command::DeletePart { part_id: part_id.clone() }).unwrap_err(),
+            "仍有 3 個 Instance 使用這個零件，無法刪除"
+        );
+        assert!(s.execute(Command::DeletePart { part_id: "part_nope".into() }).is_err());
+
+        // 刪掉 Instance 節點與組裝後引用歸零，可以刪零件
+        s.execute(Command::Delete { ids: vec![node_id, asm_id] }).unwrap();
+        assert_eq!(s.doc.part_ref_count(&part_id), 0);
+        let msg = s.execute(Command::DeletePart { part_id: part_id.clone() }).unwrap();
+        assert_eq!(msg, "已刪除零件「螺絲 M6」");
+        assert!(s.doc.part_library.is_empty());
+
+        // Undo 還原：先還原零件，再還原被刪的節點
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.part_library.parts.len(), 1);
+        assert!(s.doc.nodes.is_empty());
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 2);
+        assert_eq!(s.doc.part_ref_count(&part_id), 3);
+    }
+
+    #[test]
+    fn command_reimport_part_updates_all_linked_instances() {
+        let mut s = Session::default();
+        let asm_id = import_assembly(&mut s, "h1");
+        s.execute(Command::AddPartToLibrary { assembly_id: asm_id, proto_id: 0, name: "螺絲".into() }).unwrap();
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).unwrap();
+
+        // 原型編號超出範圍／零件不存在都失敗且不壓歷程
+        assert!(s
+            .execute(Command::ReimportPart {
+                part_id: part_id.clone(),
+                data: "x".into(),
+                hash: "h9".into(),
+                name: "screw.step".into(),
+                path: None,
+                proto_id: 9,
+                asm: step_asm(),
+            })
+            .is_err());
+        assert!(s
+            .execute(Command::ReimportPart {
+                part_id: "part_nope".into(),
+                data: "x".into(),
+                hash: "h9".into(),
+                name: "screw.step".into(),
+                path: None,
+                proto_id: 0,
+                asm: step_asm(),
+            })
+            .is_err());
+        assert_eq!(s.doc.part(&part_id).unwrap().source_step_hash, "h1");
+
+        let msg = s
+            .execute(Command::ReimportPart {
+                part_id: part_id.clone(),
+                data: "ISO-10303-21;screw-v2".into(),
+                hash: "h9".into(),
+                name: "screw-v2.step".into(),
+                path: Some("/tmp/screw-v2.step".into()),
+                proto_id: 0,
+                asm: step_asm(),
+            })
+            .unwrap();
+        assert_eq!(msg, "已重新匯入零件「螺絲」（全部連結的 Instance 已更新）");
+        let entry = s.doc.part(&part_id).unwrap();
+        assert_eq!(entry.source_step_hash, "h9");
+        assert_eq!(entry.source_name, "screw-v2.step");
+        // 原型色取新檔 proto 0 第一個有色實例
+        assert_eq!(entry.color.as_deref(), Some("#ff0000"));
+        // 兩顆組裝實例＋一顆 Instance 節點的幾何 hash 一起變，未連結的維持 h1
+        let hashes: Vec<String> = s
+            .doc
+            .flatten(false)
+            .iter()
+            .map(|f| match &*f.geom {
+                Geom::Imported { hash, .. } => hash.clone(),
+                other => panic!("expected imported geom, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(hashes.iter().filter(|h| *h == "h9").count(), 3);
+        assert_eq!(hashes.iter().filter(|h| *h == "h1").count(), 1);
+
+        // 單筆 Undo 回到重新匯入前
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.part(&part_id).unwrap().source_step_hash, "h1");
     }
 
     /// 圓柱曲面：底圓在 z=0、頂圓在 z=20，半徑 10，用 `from_entity` 產生的有理圓（u 沿斷面、v 沿高度）。

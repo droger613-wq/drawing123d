@@ -16,6 +16,7 @@ mod mesh_msg;
 mod nurbs_ctrl;
 mod nurbs_msg;
 mod panels;
+mod parts_library;
 mod pattern_ctrl;
 mod platform;
 mod project_files;
@@ -136,6 +137,8 @@ struct App {
     pending_fit: bool,
     /// V0.19 組裝匯入 UI 狀態（pending 模式、對話框、展開/收合、實例選取）
     assembly: assembly_ctrl::AssemblyState,
+    /// V0.19 零件庫 UI 狀態（面板開關、納入/編輯/重新匯入對話框）
+    parts: parts_library::PartsLibraryState,
     /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
     step_parsing: bool,
     svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
@@ -196,6 +199,7 @@ impl App {
             pending_bools: HashMap::new(),
             pending_fit: false,
             assembly: Default::default(),
+            parts: Default::default(),
             step_parsing: false,
             svg_dialog: None,
             fit_sketch_box: None,
@@ -1514,6 +1518,7 @@ impl App {
             SceneNode::Group(g) => ("▣", g.hidden),
             SceneNode::Sketch(sk) => (if sk.face_contours.is_some() { "■" } else { "✎" }, sk.hidden),
             SceneNode::Assembly(a) => ("▦", a.hidden),
+            SceneNode::Instance(i) => ("◇", i.hidden),
         };
         let label = panels::node_label(node, &self.i18n);
         let text = if hidden { self.tr_args("panel.tree.item_hidden", &[("icon", icon), ("label", label.as_str())]) } else { format!("{icon} {label}") };
@@ -1856,7 +1861,7 @@ impl eframe::App for App {
         self.ensure_meshes();
         self.ensure_sketch_regions();
         self.sync_feature_preview();
-        if self.unsaved_prompt.is_none() && self.assembly.dialog.is_none() {
+        if self.unsaved_prompt.is_none() && self.assembly.dialog.is_none() && !self.parts_dialog_open() {
             self.handle_shortcuts(&ctx);
         }
         self.sync_arrange();
@@ -1864,6 +1869,7 @@ impl eframe::App for App {
         if self.unsaved_prompt.is_none() {
             self.svg_dialog_ui(&ctx);
             self.assembly_dialog_ui(&ctx);
+            self.parts_dialogs_ui(&ctx);
         }
 
         // 同步材質面板狀態
@@ -2415,6 +2421,7 @@ impl eframe::App for App {
         if let Some(stage) = vp_rect_for_prompt {
             self.overlays_ui(&ctx, stage);
             self.tree_window_ui(&ctx, stage);
+            self.parts_panel_ui(&ctx, stage);
             self.drive_screenshot(&ctx, stage);
         }
 
@@ -2778,6 +2785,51 @@ mod i18n_tests {
             "err.assembly.bad_ext",
             "err.assembly.parse_failed",
             "err.assembly.no_instances",
+        ];
+        let mut app = App::new();
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            for key in keys {
+                assert_ne!(app.tr(key), key, "{lang} 缺少 {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn parts_library_keys_resolve_in_both_languages() {
+        // V0.19 零件庫 UI 用到的 key：每個語系都必須有值
+        let keys = [
+            "panel.kind.instance",
+            "panel.parts.title",
+            "panel.parts.open_button",
+            "panel.parts.empty",
+            "panel.parts.empty_hint",
+            "panel.parts.row_detail",
+            "panel.parts.add_instance",
+            "panel.parts.add_instance_hover",
+            "panel.parts.edit",
+            "panel.parts.delete",
+            "panel.parts.delete_hover",
+            "panel.parts.add_to_library",
+            "panel.parts.add_to_library_hover",
+            "panel.parts.in_library",
+            "panel.parts.no_color",
+            "dialog.parts.add_title",
+            "dialog.parts.add_body",
+            "dialog.parts.name_label",
+            "dialog.parts.edit_title",
+            "dialog.parts.rename_apply",
+            "dialog.parts.default_color",
+            "dialog.parts.color_apply",
+            "dialog.parts.color_clear",
+            "dialog.parts.reimport_geometry",
+            "dialog.parts.reimport_hover",
+            "dialog.parts.reimport_title",
+            "dialog.parts.reimport_body",
+            "msg.parts.add_cancelled",
+            "msg.parts.reimport_cancelled",
+            "err.parts.bad_ext",
+            "err.parts.no_instances",
         ];
         let mut app = App::new();
         for lang in ["zh-TW", "en"] {

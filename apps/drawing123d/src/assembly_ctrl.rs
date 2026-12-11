@@ -27,6 +27,9 @@ pub(crate) enum AssemblyImportMode {
     Import,
     /// 重新匯入既有組裝節點（值為 assembly id）。
     Reimport(String),
+    /// 重新匯入零件庫零件的幾何（值為 part_id，階段 2）：解析完分流到
+    /// parts_library 的 proto 選擇對話框，不開組裝對話框。
+    ReimportPart(String),
 }
 
 /// 已選檔、等 `WorkerDone::ImportStep` 回來的組裝匯入。
@@ -98,7 +101,9 @@ impl App {
 
     /// 選 STEP 檔：桌面 rfd、WASM `web::pick_file`，比照既有 `import_step`。
     /// `target` 為 `None` 是新匯入，`Some(id)` 是重新匯入該組裝。
-    fn pick_assembly_file(&mut self, target: Option<String>) {
+    /// `target` 編碼：`None` 新匯入、`Some(assembly_id)` 重新匯入組裝、
+    /// `Some("part:<part_id>")` 重新匯入零件庫零件（組裝 id 不會以 `part:` 開頭）。
+    pub(crate) fn pick_assembly_file(&mut self, target: Option<String>) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Some(path) = rfd::FileDialog::new()
@@ -139,8 +144,10 @@ impl App {
             self.set_ok(self.tr("msg.import.step_parsing").to_owned());
             return;
         }
+        let is_part = target.as_deref().is_some_and(|t| t.starts_with("part:"));
         if !is_step_file(file) {
-            self.set_err(self.tr_args("err.assembly.bad_ext", &[("file", file)]));
+            let key = if is_part { "err.parts.bad_ext" } else { "err.assembly.bad_ext" };
+            self.set_err(self.tr_args(key, &[("file", file)]));
             return;
         }
         let name = std::path::Path::new(file)
@@ -150,6 +157,9 @@ impl App {
             .to_owned();
         self.assembly.pending = Some(PendingAssemblyImport {
             mode: match target {
+                Some(id) if id.starts_with("part:") => {
+                    AssemblyImportMode::ReimportPart(id["part:".len()..].to_owned())
+                }
                 Some(id) => AssemblyImportMode::Reimport(id),
                 None => AssemblyImportMode::Import,
             },
@@ -177,6 +187,11 @@ impl App {
         let Some(pending) = self.assembly.pending.take() else {
             return;
         };
+        // 零件重新匯入：交給零件庫開 proto 選擇對話框，不走組裝對話框
+        if let AssemblyImportMode::ReimportPart(part_id) = pending.mode {
+            self.part_reimport_parsed(part_id, pending.file, pending.path, text, hash, result);
+            return;
+        }
         let payload = match result {
             Ok(asm) if asm.instances.is_empty() || asm.proto_count == 0 => {
                 AssemblyDialogPayload::NoInstances
@@ -329,6 +344,11 @@ impl App {
                 AssemblyImportMode::Reimport(id) => {
                     self.exec_reimport_assembly(id, d.name, d.text, d.hash, d.path, asm)
                 }
+                // 零件重新匯入在 assembly_import_done 已分流，不會進這個對話框；
+                // 留著是為了 exhaustive，萬一走到也正確轉交零件庫
+                AssemblyImportMode::ReimportPart(part_id) => {
+                    self.part_reimport_parsed(part_id, d.file, d.path, d.text, d.hash, Ok(asm))
+                }
             }
         }
     }
@@ -431,17 +451,19 @@ impl App {
     /// 由 main 的 `draw_tree_node` 在組裝節點列之後呼叫（節點來自 clone，與 self 無借用衝突）。
     pub(crate) fn draw_assembly_tree(&mut self, ui: &mut egui::Ui, a: &AssemblyNode) {
         // 先算好每列的顯示資料（owned），UI closure 內只處理點擊
-        let mut proto_lines: Vec<String> = vec![format!(
+        let proto_header = format!(
             "{} · {}",
             self.tr_args("panel.assembly.proto_count", &[("count", &a.protos.len().to_string())]),
             self.tr_args("panel.assembly.instance_count", &[("count", &a.instances.len().to_string())]),
-        )];
-        proto_lines.extend(a
+        );
+        // 每 proto 一列：標籤＋右側操作。已納入零件庫（同來源同原型命中，
+        // 或該 proto 的實例已有 part_id 連結）顯示零件庫標籤，未納入顯示按鈕。
+        let proto_rows: Vec<AssemblyProtoRow> = a
             .protos
             .iter()
             .map(|p| {
                 let count = a.instances.iter().filter(|i| i.proto_id == p.proto_id).count();
-                match &p.name {
+                let label = match &p.name {
                     Some(name) => self.tr_args(
                         "panel.assembly.proto_line_named",
                         &[("name", name), ("count", &count.to_string())],
@@ -450,8 +472,25 @@ impl App {
                         "panel.assembly.proto_line",
                         &[("n", &(p.proto_id + 1).to_string()), ("count", &count.to_string())],
                     ),
-                }
-            }));
+                };
+                let linked_name = self
+                    .session
+                    .doc
+                    .part_for_proto(&a.source_hash, p.proto_id)
+                    .map(|part| part.name.clone())
+                    .or_else(|| {
+                        a.instances
+                            .iter()
+                            .filter(|i| i.proto_id == p.proto_id)
+                            .find_map(|i| i.part_id.as_deref())
+                            .and_then(|part_id| self.session.doc.part(part_id))
+                            .map(|part| part.name.clone())
+                    });
+                AssemblyProtoRow { proto_id: p.proto_id, label, linked_name }
+            })
+            .collect();
+        let add_to_library_label = self.tr("panel.parts.add_to_library").to_owned();
+        let add_to_library_hover = self.tr("panel.parts.add_to_library_hover").to_owned();
         let mut seen: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
         let rows: Vec<AssemblyInstanceRow> = a
             .instances
@@ -496,8 +535,29 @@ impl App {
             .collect();
         let assembly_id = a.id.clone();
         ui.indent(assembly_id.clone(), |ui| {
-            for line in &proto_lines {
-                ui.label(RichText::new(line.as_str()).size(11.5).color(LIGHT_CAD.muted));
+            ui.label(RichText::new(proto_header.as_str()).size(11.5).color(LIGHT_CAD.muted));
+            for row in &proto_rows {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(row.label.as_str()).size(11.5).color(LIGHT_CAD.muted));
+                    match &row.linked_name {
+                        Some(part_name) => {
+                            let tag = self.tr_args(
+                                "panel.parts.in_library",
+                                &[("name", part_name.as_str())],
+                            );
+                            ui.label(RichText::new(tag.as_str()).size(11.0).color(LIGHT_CAD.accent));
+                        }
+                        None => {
+                            if ui
+                                .small_button(add_to_library_label.as_str())
+                                .on_hover_text(add_to_library_hover.as_str())
+                                .clicked()
+                            {
+                                self.open_add_part_dialog(assembly_id.clone(), row.proto_id);
+                            }
+                        }
+                    }
+                });
             }
             for row in &rows {
                 let selected = self.assembly.selected_instance.as_ref().is_some_and(|(aid, iid)| {
@@ -630,6 +690,14 @@ impl App {
         }
         None
     }
+}
+
+/// 組裝樹 proto 列的顯示資料（先算好，UI 只處理點擊）。
+struct AssemblyProtoRow {
+    proto_id: u32,
+    label: String,
+    /// 已納入零件庫時的零件名稱；`None` 表示尚未納入。
+    linked_name: Option<String>,
 }
 
 /// 組裝樹 instance 列的顯示資料（先算好，UI 只處理點擊）。

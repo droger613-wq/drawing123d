@@ -655,6 +655,22 @@ reimport_hover = "Replace this assembly with a new STEP file"
 expand = "Expand assembly"
 collapse = "Collapse assembly"
 
+[panel.parts]
+title = "Part Library"
+open_button = "Part Library ({count})"
+empty = "The part library is empty"
+empty_hint = "Use \"Add to Library\" on a part row in the assembly tree; frequently used parts will appear here."
+row_detail = "Source: {source} · Part #{proto} · used by {refs} instances"
+add_instance = "Add Instance"
+add_instance_hover = "Add an instance sharing this part at the origin"
+edit = "Edit"
+delete = "Delete"
+delete_hover = "Delete this part (blocked while instances still use it)"
+add_to_library = "Add to Library"
+add_to_library_hover = "Add this part to the part library so instances can be added repeatedly"
+in_library = "Library: {name}"
+no_color = "No default color set"
+
 [panel.thread]
 custom = "Custom"
 trapezoid = "Trapezoid"
@@ -697,6 +713,7 @@ nurbs = "Freeform surface"
 imported = "STEP solid"
 mesh = "STL mesh"
 group = "Group"
+instance = "Part instance"
 sketch2d = "2D sketch"
 
 [panel.pattern]
@@ -992,6 +1009,20 @@ reselect = "Choose Another File"
 title = "Reimport Assembly"
 body = "The structure of \"{file}\" differs from the current assembly: prototypes {old_protos} → {new_protos}, instances {old_instances} → {new_instances}. Confirm to replace the current assembly with the new file, or cancel to keep it."
 
+[dialog.parts]
+add_title = "Add to Part Library"
+add_body = "Source STEP: {source}. {count} instances will link to this part; editing it once in the library updates every linked instance."
+name_label = "Part name"
+edit_title = "Edit Part \"{name}\""
+rename_apply = "Apply Name"
+default_color = "Default color"
+color_apply = "Apply Color"
+color_clear = "Clear Color"
+reimport_geometry = "Reimport Geometry…"
+reimport_hover = "Replace this part's geometry from a new STEP file; every linked instance updates"
+reimport_title = "Reimport Part \"{name}\""
+reimport_body = "Reimport from \"{file}\" and choose the part prototype to use; confirming updates every linked instance."
+
 [err.import2d]
 failed = "Import 2D failed: {error}"
 
@@ -1236,6 +1267,14 @@ instance_selected = "Instance \"{name}\" selected"
 bad_ext = "\"{file}\" is not a STEP file; assembly import only accepts .step or .stp files"
 parse_failed = "This STEP file could not be read; it may be damaged. Please check that the file is complete"
 no_instances = "This STEP file contains no assembly instances to import; please check the file or choose another one"
+
+[msg.parts]
+add_cancelled = "Adding to the part library cancelled"
+reimport_cancelled = "Part reimport cancelled; the original part was kept"
+
+[err.parts]
+bad_ext = "\"{file}\" is not a STEP file; part reimport only accepts .step or .stp files"
+no_instances = "This STEP file contains no usable part instances; please check the file or choose another one"
 
 [msg.file]
 opened = "Opened project: {path}{note}"
@@ -1577,6 +1616,13 @@ assembly_node_imported = "Imported assembly \"{a}\" ({b} instances, {c} shared p
 assembly_reimported = "Reimported assembly \"{a}\" ({b} instances, {c} shared prototypes)"
 assembly_instance_hidden = "Assembly instance hidden"
 assembly_instance_shown = "Assembly instance shown"
+part_added = "Added \"{a}\" to the part library ({b} instances linked)"
+part_renamed = "Part renamed to \"{a}\""
+part_color_set = "Default color of part \"{a}\" set to {b}"
+part_color_cleared = "Default color of part \"{a}\" cleared"
+part_deleted = "Deleted part \"{a}\""
+instance_added = "Added an instance of \"{a}\""
+part_reimported = "Reimported part \"{a}\" (all linked instances updated)"
 parts_imported = "Imported \"{a}\" (parts: {b}{c}; per-face colors and placement are not read yet)"
 parts_colored = ", colors applied to {a}"
 sketch_created = "2D sketch created"
@@ -1641,6 +1687,14 @@ assembly_bad_proto = "The STEP assembly has invalid prototype numbers and cannot
 assembly_bad_matrix = "The STEP assembly has invalid instance placement matrices and cannot be imported"
 assembly_reimport_missing = "The assembly to reimport was not found"
 assembly_instance_missing = "The assembly instance to hide or show was not found"
+part_already = "This part is already in the part library"
+part_already_short = "Already in the part library"
+part_in_use = "{a} instances still use this part, so it cannot be deleted"
+part_missing = "This part was not found in the part library"
+part_assembly_missing = "The assembly to add to the part library was not found"
+part_proto_missing = "The part prototype to add to the part library was not found"
+part_reimport_proto_missing = "The part prototype to reimport was not found"
+part_name_blank = "Part name must not be blank"
 
 [msg.core_feature]
 label_diameter = "Diameter dimension"

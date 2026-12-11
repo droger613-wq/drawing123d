@@ -199,6 +199,7 @@ impl InspectorState {
                 SceneNode::Group(_) => i18n.t("panel.kind.group"),
                 SceneNode::Sketch(_) => i18n.t("panel.kind.sketch2d"),
                 SceneNode::Assembly(_) => i18n.t("panel.assembly.kind"),
+                SceneNode::Instance(_) => i18n.t("panel.kind.instance"),
             };
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(i18n.t("panel.inspector.name")).size(12.0).color(LIGHT_CAD.muted));
