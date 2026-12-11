@@ -2624,9 +2624,10 @@ fn step_asm() -> StepAssembly {
         );
         s.execute(Command::SetExplode { percent: 0.0 }).unwrap();
 
-        // 整批單筆 Undo：依序退回爆炸、打孔、規格、改名、改色、加 Instance，
-        // 再一筆就回到納入前的一般實體（失敗指令沒有多壓歷程）
-        for _ in 0..7 {
+        // 整批單筆 Undo：依序退回爆炸歸零、爆炸、打孔、規格、改名、改色、
+        // 加 Instance（爆炸開／關各占一筆歷程），再一筆就回到納入前的
+        // 一般實體（失敗指令沒有多壓歷程）
+        for _ in 0..8 {
             s.execute(Command::Undo).unwrap();
         }
         assert!(s.doc.part_library.is_empty());
