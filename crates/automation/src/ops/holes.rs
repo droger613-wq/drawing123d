@@ -267,7 +267,7 @@ mod tests {
         api.run(&RunArgs { file: file.into(), ops, out: Some(out.into()), ..Default::default() })
     }
 
-    fn info(dir: &Path, file: &str) -> Value {
+    fn info_of(dir: &Path, file: &str) -> Value {
         let mut api = Api::new(Paths::rooted(dir).unwrap());
         api.info(&InfoArgs { file: file.into() }).unwrap()
     }
@@ -313,7 +313,7 @@ mod tests {
 
         run_on(dir, "p.d123", vec![json!({"op": "import_assembly", "path": "cube.step"})], "asm.d123")
             .unwrap();
-        let info = info(dir, "asm.d123");
+        let info = info_of(dir, "asm.d123");
         let asm_id = info["objects"][0]["id"].as_str().unwrap().to_owned();
         let inst_id = info["objects"][0]["instances"][0]["id"].as_str().unwrap().to_owned();
         let proto_id = info["objects"][0]["instances"][0]["proto_id"].as_u64().unwrap();
@@ -354,7 +354,7 @@ mod tests {
         let after = volume_of(&dir, "holed.d123", &node_id);
         assert!(after < before - 50.0, "打孔後體積應明顯變小：{before} -> {after}");
 
-        let info = info(&dir, "holed.d123");
+        let info = info_of(&dir, "holed.d123");
         let specs = info["hole_specs"].as_array().unwrap();
         assert_eq!(specs.len(), 1);
         assert_eq!(specs[0]["id"], spec_id.as_str());
@@ -378,7 +378,7 @@ mod tests {
         .unwrap();
         let bigger = volume_of(&dir, "holed2.d123", &node_id);
         assert!(bigger < after, "孔徑變大體積應再變小：{after} -> {bigger}");
-        assert_eq!(info(&dir, "holed2.d123")["hole_specs"][0]["countersink"], Value::Null);
+        assert_eq!(info_of(&dir, "holed2.d123")["hole_specs"][0]["countersink"], Value::Null);
 
         // 被引用時 delete_hole_spec 被擋下（Op），不寫檔
         let err = run_on(
@@ -405,7 +405,7 @@ mod tests {
         .unwrap();
         let restored = volume_of(&dir, "clean.d123", &node_id);
         assert!((restored - before).abs() / before < 0.01, "刪孔後體積應回來：{before} vs {restored}");
-        assert!(info(&dir, "clean.d123")["hole_specs"].as_array().unwrap().is_empty());
+        assert!(info_of(&dir, "clean.d123")["hole_specs"].as_array().unwrap().is_empty());
     }
 
     #[test]
@@ -429,7 +429,7 @@ mod tests {
         let b_id = v["aliases"]["b"][0].as_str().unwrap().to_owned();
         let h2_id = v["aliases"]["h2"][0].as_str().unwrap().to_owned();
         let ref_counts = |file: &str| {
-            let info = info(&dir, file);
+            let info = info_of(&dir, file);
             let get = |id: &str| {
                 info["hole_specs"]
                     .as_array()

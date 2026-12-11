@@ -265,7 +265,7 @@ mod tests {
         api.run(&RunArgs { file: file.into(), ops, out: Some(out.into()), ..Default::default() })
     }
 
-    fn info(dir: &Path, file: &str) -> Value {
+    fn info_of(dir: &Path, file: &str) -> Value {
         let mut api = Api::new(Paths::rooted(dir).unwrap());
         api.info(&InfoArgs { file: file.into() }).unwrap()
     }
@@ -317,7 +317,7 @@ mod tests {
         )
         .unwrap();
         let asm_id = v["aliases"]["asm"][0].as_str().unwrap().to_owned();
-        let info = info(dir, "out.d123");
+        let info = info_of(dir, "out.d123");
         let node = &info["objects"][0];
         assert_eq!(node["type"], "assembly");
         assert_eq!(node["source_name"], "asm");
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(v["results"][0]["created"], json!([part_id]), "part_id 進 created");
         let node_id = v["aliases"]["inst"][0].as_str().unwrap().to_owned();
 
-        let info = info(&dir, "out2.d123");
+        let info = info_of(&dir, "out2.d123");
         assert_eq!(info["explode_percent"], 0.0);
         let parts = info["part_library"].as_array().unwrap();
         assert_eq!(parts.len(), 1);
@@ -373,7 +373,7 @@ mod tests {
         // 清除預設顏色（省略 color）
         run_on(&dir, "out2.d123", vec![json!({"op": "set_part_color", "part_id": part_id})], "out3.d123")
             .unwrap();
-        assert_eq!(info(&dir, "out3.d123")["part_library"][0]["color"], Value::Null);
+        assert_eq!(info_of(&dir, "out3.d123")["part_library"][0]["color"], Value::Null);
 
         // 被引用時 delete_part 被擋下（Op），整批不寫檔
         let err = run_on(&dir, "out3.d123", vec![json!({"op": "delete_part", "part_id": part_id})], "out4.d123")
@@ -404,7 +404,7 @@ mod tests {
             "out2.d123",
         )
         .unwrap();
-        let info = info(&dir, "out2.d123");
+        let info = info_of(&dir, "out2.d123");
         let node = &info["objects"][0];
         assert_eq!(node["source_name"], "asm2");
         assert_eq!(node["source_path"], "asm2.step");
@@ -423,7 +423,7 @@ mod tests {
                    "dir": [1, 0, 0], "dist": 25}),
         ];
         run_on(&dir, "out.d123", ops, "boom.d123").unwrap();
-        let info = info(&dir, "boom.d123");
+        let info = info_of(&dir, "boom.d123");
         assert_eq!(info["explode_percent"], 50.0);
         let inst = &info["objects"][0]["instances"][0];
         assert_eq!(inst["explode_dir"], json!([1.0, 0.0, 0.0]));
@@ -440,7 +440,7 @@ mod tests {
             json!({"op": "set_explode", "percent": 150}),
         ];
         run_on(&dir, "boom.d123", ops, "boom2.d123").unwrap();
-        let info = info(&dir, "boom2.d123");
+        let info = info_of(&dir, "boom2.d123");
         assert_eq!(info["explode_percent"], 100.0, "超出範圍 clamp");
         assert_eq!(info["objects"][0]["instances"][0]["explode_dir"], Value::Null);
         assert_eq!(info["objects"][0]["instances"][0]["explode_dist"], Value::Null);
@@ -497,7 +497,7 @@ mod tests {
         .unwrap();
         let after = volume_of(&dir, "lib2.d123", &node_id);
         assert!(after > before * 1.5, "重新匯入後體積應變大：{before} -> {after}");
-        assert_eq!(info(&dir, "lib2.d123")["part_library"][0]["source_name"], "big.step");
+        assert_eq!(info_of(&dir, "lib2.d123")["part_library"][0]["source_name"], "big.step");
 
         // proto_id 超出範圍 NotFound，不寫檔
         let err = run_on(

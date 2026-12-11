@@ -485,7 +485,7 @@ mod tests {
         api.run(&RunArgs { file: "p.d123".into(), ops, out: Some(out.into()), ..Default::default() })
     }
 
-    fn info(dir: &Path, file: &str) -> Value {
+    fn info_of(dir: &Path, file: &str) -> Value {
         let mut api = Api::new(Paths::rooted(dir).unwrap());
         api.info(&InfoArgs { file: file.into() }).unwrap()
     }
@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(results[6]["modified"].as_array().unwrap().len(), 1);
 
         // info 揭露：只剩半徑約束，圓半徑被驅動到 6，線已被水平約束拉平
-        let info = info(&dir, "out.d123");
+        let info = info_of(&dir, "out.d123");
         let sketch = &info["objects"][0];
         assert_eq!(sketch["type"], "sketch");
         let entities = sketch["entities"].as_array().unwrap();
@@ -576,7 +576,7 @@ mod tests {
         ];
         let v = run_on(&dir, ops, "out.d123").unwrap();
         assert_eq!(v["aliases"]["ang_alias"][0], "ang");
-        let info = info(&dir, "out.d123");
+        let info = info_of(&dir, "out.d123");
         let c = &info["objects"][0]["constraints"][0];
         assert_eq!(c["type"], "angle");
         assert!((c["value_deg"].as_f64().unwrap() - 90.0).abs() < 1e-9, "info 角度用度：{c}");
@@ -697,7 +697,7 @@ mod tests {
         let results = v["results"].as_array().unwrap();
         assert_eq!(results[1]["created"], json!(["c_1"]));
         assert_eq!(results[2]["created"], json!(["c_2"]));
-        let info = info(&dir, "out.d123");
+        let info = info_of(&dir, "out.d123");
         let constraints = info["objects"][0]["constraints"].as_array().unwrap();
         assert_eq!(constraints[0]["type"], "coincident");
         assert_eq!(constraints[0]["a"], json!({"entity": "e_1", "point": "end"}));
