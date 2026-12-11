@@ -58,43 +58,45 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
     var col = select(mix(bg_bot, bg_mid, t_bg / 0.45), mix(bg_mid, bg_top, (t_bg - 0.45) / 0.55), t_bg > 0.45);
     out.depth = 0.9999;
 
-    if cam.flags.x > 0.5 {
-        let near_h = cam.inv_view_proj * vec4<f32>(in.ndc, 0.0, 1.0);
-        let far_h = cam.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
-        let near_p = near_h.xyz / near_h.w;
-        let far_p = far_h.xyz / far_h.w;
-        let dir = far_p - near_p;
-        if abs(dir.z) > 1e-6 {
-            let hit_t = -near_p.z / dir.z;
-            if hit_t > 0.0 && hit_t < 1.0 {
-                let p = near_p + dir * hit_t;
-                let dist = length(p - cam.cam_pos.xyz);
-                let clip = cam.view_proj * vec4<f32>(p, 1.0);
-                out.depth = clamp(clip.z / clip.w, 0.0, 0.9998);
+    // fwidth 只能在 uniform control flow 呼叫（Tint 嚴格驗證，部分 Chrome
+    // 會讓整個 ShaderModule invalid → 畫面全黑）。所以交點、格線、軸線
+    // 全部無條件先算好（分母給安全值避免除以零），分支只決定套不套用。
+    let near_h = cam.inv_view_proj * vec4<f32>(in.ndc, 0.0, 1.0);
+    let far_h = cam.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
+    let near_p = near_h.xyz / near_h.w;
+    let far_p = far_h.xyz / far_h.w;
+    let dir = far_p - near_p;
+    let dir_z_safe = select(dir.z, 1.0, abs(dir.z) <= 1e-6);
+    let hit_t = -near_p.z / dir_z_safe;
+    let p = near_p + dir * hit_t;
+    let dist = length(p - cam.cam_pos.xyz);
+    let clip = cam.view_proj * vec4<f32>(p, 1.0);
+    let cam_d = length(cam.cam_pos.xyz - vec3<f32>(100.0, 100.0, 0.0));
 
-                let cam_d = length(cam.cam_pos.xyz - vec3<f32>(100.0, 100.0, 0.0));
-                if p.x >= 0.0 && p.x <= 200.0 && p.y >= 0.0 && p.y <= 200.0 {
-                    let plate_fade = 1.0 - smoothstep(cam_d * 1.5, cam_d * 4.0, dist);
-                    col = mix(col, vec3<f32>(0.957, 0.976, 1.0), 0.52 * plate_fade);
-                }
+    let plate_fade = 1.0 - smoothstep(cam_d * 1.5, cam_d * 4.0, dist);
+    let minor_alpha = grid_line(p.xy, 1.0) * 0.28 * (1.0 - smoothstep(cam_d * 0.5, cam_d * 1.4, dist));
+    let major_alpha = grid_line(p.xy, 10.0) * 0.55 * (1.0 - smoothstep(cam_d * 1.2, cam_d * 3.5, dist));
+    let px_x = abs(p.y) / max(fwidth(p.y), 1e-4);
+    let px_y = abs(p.x) / max(fwidth(p.x), 1e-4);
+    let axis_fade = 1.0 - smoothstep(cam_d * 1.8, cam_d * 5.0, dist);
 
-                let minor_alpha = grid_line(p.xy, 1.0) * 0.28 * (1.0 - smoothstep(cam_d * 0.5, cam_d * 1.4, dist));
-                let major_alpha = grid_line(p.xy, 10.0) * 0.55 * (1.0 - smoothstep(cam_d * 1.2, cam_d * 3.5, dist));
-                let minor_col = vec3<f32>(0.68, 0.78, 0.88);
-                let major_col = vec3<f32>(0.53, 0.65, 0.78);
-                col = mix(col, minor_col, minor_alpha);
-                col = mix(col, major_col, major_alpha);
+    if cam.flags.x > 0.5 && abs(dir.z) > 1e-6 && hit_t > 0.0 && hit_t < 1.0 {
+        out.depth = clamp(clip.z / clip.w, 0.0, 0.9998);
 
-                let px_x = abs(p.y) / max(fwidth(p.y), 1e-4);
-                let px_y = abs(p.x) / max(fwidth(p.x), 1e-4);
-                let axis_fade = 1.0 - smoothstep(cam_d * 1.8, cam_d * 5.0, dist);
-                if p.x >= -1.0 && px_x < 1.4 {
-                    col = mix(col, vec3<f32>(0.86, 0.24, 0.24), clamp(1.4 - px_x, 0.0, 1.0) * 0.85 * axis_fade);
-                }
-                if p.y >= -1.0 && px_y < 1.4 {
-                    col = mix(col, vec3<f32>(0.16, 0.72, 0.30), clamp(1.4 - px_y, 0.0, 1.0) * 0.85 * axis_fade);
-                }
-            }
+        if p.x >= 0.0 && p.x <= 200.0 && p.y >= 0.0 && p.y <= 200.0 {
+            col = mix(col, vec3<f32>(0.957, 0.976, 1.0), 0.52 * plate_fade);
+        }
+
+        let minor_col = vec3<f32>(0.68, 0.78, 0.88);
+        let major_col = vec3<f32>(0.53, 0.65, 0.78);
+        col = mix(col, minor_col, minor_alpha);
+        col = mix(col, major_col, major_alpha);
+
+        if p.x >= -1.0 && px_x < 1.4 {
+            col = mix(col, vec3<f32>(0.86, 0.24, 0.24), clamp(1.4 - px_x, 0.0, 1.0) * 0.85 * axis_fade);
+        }
+        if p.y >= -1.0 && px_y < 1.4 {
+            col = mix(col, vec3<f32>(0.16, 0.72, 0.30), clamp(1.4 - px_y, 0.0, 1.0) * 0.85 * axis_fade);
         }
     }
     out.color = vec4<f32>(col, 1.0);
