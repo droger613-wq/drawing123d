@@ -12,6 +12,7 @@ pub mod msg;
 pub mod recognize;
 pub mod resize;
 pub mod sketch;
+pub mod sketch_constraints;
 pub mod stl;
 pub mod text;
 pub mod nurbs;

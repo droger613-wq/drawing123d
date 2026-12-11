@@ -1,0 +1,918 @@
+// sketch_constraints.rs — 2D 草圖約束（v0.18 修正版）
+// ============================================================
+// 來源：Drawing123D（droger613-wq/drawing123d，v0.18.0，分支
+// feature/v0.18-2d-constraints，基於 main 374579a）
+// 位置：crates/geom/src/sketch_constraints.rs，lib.rs 已加
+// `pub mod sketch_constraints;`
+//
+// v0.18 修正版：已納入 2026-12-11 審查的全部必修修正（見文末「修正紀錄」）。
+// 仍未編譯驗證——合併進 main 之前請先跑 `cargo test -p geom`。
+// 沿用的現有型別與函式：
+//   - `geom::SketchEntity`（lib.rs）：Line { id, a, b }、Circle { id, c, r }、
+//     Arc { id, c, r, a0, a1 }、Ellipse、Spline，serde tag = "type"
+//   - `geom::Vec2 = [f64; 2]`（lib.rs）
+//   - `geom::sketch::{add2, sub2, mul2, dot2, len2, dist2, norm2, polar2,
+//     ang_of, entity_id, snap_points, SketchSnapKind}`（sketch.rs）
+//   - `SketchEntity` 的 id 由 `sketch::new_entity_id` 產生，格式為 `e_{seq}`
+//
+// 2026-12-11 對 repo 實測驗證後的修正（已寫回本檔，見文末「修正紀錄」）：
+//   - `norm2([0,0])` 不出 NaN，回傳 `[1.0, 0.0]`：零長線會被靜悄悄判錯，
+//     不是炸掉，所以 `rotate_line_to` / `line_normal` 的呼叫端要先擋零長。
+//   - 沒有 `SnapConfig` 這個型別；`grid_step_mm` 是 `SketchSession`（位於
+//     `apps/drawing123d/src/sketch_ctrl.rs`）上的一個 `f64` 欄位；
+//     `angle_step_deg` 與角度吸附在 repo 裡根本不存在，Horizontal /
+//     Vertical 只能從畫好的線的角度自己算（見 `auto_orientation`）。
+//   - `SketchSnapKind` 有 6 種：End / Mid / Center / Edge / Grid / Free，
+//     沒有 AngleSnap；`snap_points` 回傳的 `SketchSnapPoint` 只有 `{ p, kind }`，
+//     沒有來源圖元，自動重合要靠位置反查（見 `find_point_near`）。
+//   - `sketch_snap` 會把局部原點 `[0,0]` 當成 End 回傳，那個 End 背後沒有圖元；
+//     `on_click` 的 `draft_pts` 只存點座標，畫線起點當時吸到什麼，畫完第二點
+//     時已經丟了——起點的 Coincident 要在點下去當下記住 snap，或 commit 時
+//     再用位置反查，不要直接拿 snap 當來源。
+//
+// 範圍（依 2026-12-11 的決定）：
+//   - 只做 2D 草圖約束；組裝不動，維持現有吸附。
+//   - 只支援 Line / Circle / Arc；Ellipse、Spline 遇到約束時跳過、不報錯，
+//     也不參與求解（見 `solve` 的說明）。
+//   - 求解器用迭代投影法，不引 GCS 套件；20 次迭代、誤差 < 1e-6 即停。
+//   - 不做自由度紅藍燈、不用算還差幾個自由度；狀態列只顯示
+//     「未完全約束」或「已約束」。
+//   - Equal / Distance 只動 b 不動 a（設計取捨，不是 bug）：a 是使用者剛畫好
+//     的錨點，b 跟著走，行為好預測、不會兩邊一起漂；缺點是 a 錯了全部由 b 吸收。
+//     md 草稿舊版寫「Equal 取平均」是錯的，已改成只動 b，見文末「修正紀錄」。
+//   - Angle 內部統一用弧度（0..PI），UI 顯示才換成度；md 草稿舊版寫「單位度」
+//     是錯的，已改。
+
+use crate::sketch::{add2, dist2, dot2, entity_id, len2, mul2, norm2, polar2, sub2};
+use crate::{SketchEntity, Vec2};
+use serde::{Deserialize, Serialize};
+
+/// 草圖上的一個點參照：某個圖元的某個點。
+/// 2D 沒有 3D 那種拓樸命名問題，`entity_id` 夠穩；圖元被刪時參照失效，
+/// 求解時直接把該條約束列入 `failed`，不靜悄悄算錯。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PointRef {
+    pub entity: String,
+    pub point: EndPoint,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EndPoint {
+    /// Line 的 a、Arc 的起點（a0 那端）。
+    Start,
+    /// Line 的 b、Arc 的終點（a1 那端）。
+    End,
+    /// Circle / Arc / Ellipse 的圓心 c。
+    Center,
+}
+
+/// 7 組約束（水平/垂直算一組、平行/垂直算一組，尺寸算一組）。
+/// 用 enum 帶參數，不用 `kind + entities + value` 三欄式：
+/// 參數錯配（例如 Horizontal 卻帶了兩個圖元）在編譯期就擋掉，
+/// 而且 serde 序列化後 `.d123` 裡的形狀一目了然。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum SketchConstraint {
+    /// 兩點重合。畫矩形、封閉輪廓最常用；也是自動約束的主力。
+    /// 例：`rect_entities` 產生的 4 條線，相鄰端點兩兩重合。
+    Coincident { id: String, a: PointRef, b: PointRef },
+    /// 線鎖死水平：a.y == b.y。
+    Horizontal { id: String, line: String },
+    /// 線鎖死垂直：a.x == b.x。
+    Vertical { id: String, line: String },
+    /// 兩線平行。
+    Parallel { id: String, a: String, b: String },
+    /// 兩線垂直。
+    Perpendicular { id: String, a: String, b: String },
+    /// 相切：直線切圓、圓切圓。只做外切；內切以後再加 `flip`。
+    Tangent { id: String, a: String, b: String },
+    /// 等長（兩線）或等半徑（兩圓/兩弧）。
+    Equal { id: String, a: String, b: String },
+    /// 點落在線上，例如圓心落在中心線上。
+    PointOnLine { id: String, point: PointRef, line: String },
+    /// 驅動尺寸：兩點距離。改數字，圖跟著變。
+    Distance { id: String, a: PointRef, b: PointRef, value: f64 },
+    /// 驅動尺寸：兩線夾角（弧度，取 0..PI 的銳角/鈍角，不分方向）。
+    Angle { id: String, a: String, b: String, value: f64 },
+    /// 驅動尺寸：圓/弧半徑。改數字，圖跟著變。
+    Radius { id: String, circle: String, value: f64 },
+}
+
+impl SketchConstraint {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Coincident { id, .. }
+            | Self::Horizontal { id, .. }
+            | Self::Vertical { id, .. }
+            | Self::Parallel { id, .. }
+            | Self::Perpendicular { id, .. }
+            | Self::Tangent { id, .. }
+            | Self::Equal { id, .. }
+            | Self::PointOnLine { id, .. }
+            | Self::Distance { id, .. }
+            | Self::Angle { id, .. }
+            | Self::Radius { id, .. } => id,
+        }
+    }
+
+    /// 工具列用：這個選取組合能加哪些約束。只回傳「能用的」，
+    /// 不能用的不要顯示，而不是顯示出來再報錯。
+    /// `selection` 是被選到的圖元 id（1 或 2 個）。
+    pub fn applicable(selection: &[String]) -> Vec<&'static str> {
+        match selection.len() {
+            1 => vec!["horizontal", "vertical", "radius"],
+            2 => vec![
+                "coincident",
+                "parallel",
+                "perpendicular",
+                "tangent",
+                "equal",
+                "point_on_line",
+                "distance",
+                "angle",
+            ],
+            _ => vec![],
+        }
+    }
+}
+
+/// 求解結果。`failed` 是參照遺失或不支援的圖元（例如約束到 Spline），
+// 呼叫端用它顯示 toast、保留上一個好的狀態，不要把半成品寫進檔案。
+#[derive(Clone, Debug, Default)]
+pub struct SolveResult {
+    pub iterations: usize,
+    pub max_error: f64,
+    pub converged: bool,
+    pub failed: Vec<String>,
+}
+
+const MAX_ITER: usize = 20;
+const TOL: f64 = 1e-6;
+
+// ---------------------------------------------------------------------------
+// 取點 / 放點：求解器只透過這兩個函式碰圖元
+// ---------------------------------------------------------------------------
+
+fn point_of(e: &SketchEntity, p: EndPoint) -> Option<Vec2> {
+    match (e, p) {
+        (SketchEntity::Line { a, .. }, EndPoint::Start) => Some(*a),
+        (SketchEntity::Line { b, .. }, EndPoint::End) => Some(*b),
+        (SketchEntity::Circle { c, .. }, EndPoint::Center) => Some(*c),
+        (SketchEntity::Arc { c, .. }, EndPoint::Center) => Some(*c),
+        (SketchEntity::Arc { c, r, a0, .. }, EndPoint::Start) => Some(polar2(*c, *r, *a0)),
+        (SketchEntity::Arc { c, r, a1, .. }, EndPoint::End) => Some(polar2(*c, *r, *a1)),
+        _ => None,
+    }
+}
+
+/// 移動一個點。Line 端點直接改；Circle / Arc 圓心移動是整顆平移；
+/// Arc 端點移動是整顆平移（圓心跟著端點走，角度、半徑不變），不是繞圓心轉：
+/// `Coincident` / `Distance` / `PointOnLine` 的目標點通常不在圓上，繞圓心轉
+/// 只能把端點轉到同方向的圓周點，永遠到不了目標點，求解器會白跑 20 次。
+/// 回傳 false 表示這個組合不支援（例如 Ellipse、Spline）。
+fn set_point(e: &mut SketchEntity, p: EndPoint, v: Vec2) -> bool {
+    match (e, p) {
+        (SketchEntity::Line { a, .. }, EndPoint::Start) => *a = v,
+        (SketchEntity::Line { b, .. }, EndPoint::End) => *b = v,
+        (SketchEntity::Circle { c, .. }, EndPoint::Center) => *c = v,
+        (SketchEntity::Arc { c, .. }, EndPoint::Center) => *c = v,
+        (SketchEntity::Arc { c, r, a0, .. }, EndPoint::Start) => {
+            let cur = polar2(*c, *r, *a0);
+            *c = add2(*c, sub2(v, cur)); // 圓心跟著端點平移，端點才能真的到 v
+        }
+        (SketchEntity::Arc { c, r, a1, .. }, EndPoint::End) => {
+            let cur = polar2(*c, *r, *a1);
+            *c = add2(*c, sub2(v, cur));
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn find_mut<'a>(ents: &'a mut [SketchEntity], id: &str) -> Option<&'a mut SketchEntity> {
+    ents.iter_mut().find(|e| entity_id(e) == id)
+}
+
+fn find<'a>(ents: &'a [SketchEntity], id: &str) -> Option<&'a SketchEntity> {
+    ents.iter().find(|e| entity_id(e) == id)
+}
+
+fn line_of(e: &SketchEntity) -> Option<(Vec2, Vec2)> {
+    match e {
+        SketchEntity::Line { a, b, .. } => Some((*a, *b)),
+        _ => None,
+    }
+}
+
+fn circle_of(e: &SketchEntity) -> Option<(Vec2, f64)> {
+    match e {
+        SketchEntity::Circle { c, r, .. } => Some((*c, *r)),
+        SketchEntity::Arc { c, r, .. } => Some((*c, *r)),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 求解器：迭代投影法
+// ---------------------------------------------------------------------------
+//
+// 每條約束是一個「把圖元拉回滿足條件」的小投影；全部輪流跑、
+// 跑 MAX_ITER 次、最大誤差 < TOL 就停。夠用就好：對一般草圖
+// （矩形、圓孔、長圓槽）完全夠，複雜連動會慢一點，但穩定、好除錯。
+// 拖動時即時求解：每次 pointer move 跑一次 `solve`，預覽不要卡；
+// 跑不收斂時保留上一個好的狀態，不要把中間態寫進 Session 的 Command。
+
+pub fn solve(ents: &mut [SketchEntity], constraints: &[SketchConstraint]) -> SolveResult {
+    // 先備份：跑不收斂就整個還原，不要留半成品。
+    let backup = ents.to_vec();
+    let mut result = SolveResult::default();
+    for iter in 0..MAX_ITER {
+        result.failed.clear(); // 只留最後一輪的失敗，免得早輪的失敗殘留
+        let mut max_err: f64 = 0.0;
+        for c in constraints {
+            let err = project(ents, c, &mut result.failed);
+            max_err = max_err.max(err);
+        }
+        result.iterations = iter + 1;
+        if max_err < TOL {
+            break;
+        }
+    }
+    // 驗證 pass：`max_err` 是每條約束投影「當下」量到的，後面投影可能又破壞
+    // 前面約束，最後一輪量到 < TOL 不代表終態真的收斂。複製一份再跑一輪，
+    // 只量誤差不動本體，用終態殘差決定 converged。
+    let mut probe = ents.to_vec();
+    let mut verify_failed = Vec::new();
+    let mut verify_err: f64 = 0.0;
+    for c in constraints {
+        verify_err = verify_err.max(project(&mut probe, c, &mut verify_failed));
+    }
+    result.max_error = verify_err;
+    result.failed = verify_failed;
+    // 殘差夠小還不夠：有任何一條約束進 failed（參照遺失、不支援的圖元），
+    // 也不能算收斂，否則呼叫端會以為全解出來了。
+    result.converged = verify_err < TOL && result.failed.is_empty();
+    if !result.converged {
+        *ents = backup; // 跑不收斂就整個還原
+    }
+    result
+}
+
+/// 投一條約束，回傳這條約束投影前後的殘差（0 表示已滿足或不適用）。
+/// 參照遺失 / 型別不合時把約束 id 記進 `failed`，回傳 0，不中斷其他約束。
+fn project(ents: &mut [SketchEntity], c: &SketchConstraint, failed: &mut Vec<String>) -> f64 {
+    let fail = |failed: &mut Vec<String>| {
+        let id = c.id().to_string();
+        if !failed.contains(&id) {
+            failed.push(id);
+        }
+        0.0
+    };
+    match c {
+        SketchConstraint::Coincident { a, b, .. } => {
+            let (Some(pa), Some(pb)) = (get_point(ents, a), get_point(ents, b)) else {
+                return fail(failed);
+            };
+            let err = dist2(pa, pb);
+            if err < TOL {
+                return 0.0;
+            }
+            // 兩點拉到中點，各讓一半，避免一邊被釘死、另一邊亂跑。
+            let mid = mul2(add2(pa, pb), 0.5);
+            let ok_a = set_point_by_ref(ents, a, mid);
+            let ok_b = set_point_by_ref(ents, b, mid);
+            if !(ok_a && ok_b) {
+                return fail(failed);
+            }
+            err
+        }
+        SketchConstraint::Horizontal { line, .. } => {
+            let Some(e) = find_mut(ents, line) else { return fail(failed) };
+            let Some((a, b)) = line_of(e) else { return fail(failed) };
+            let err = (b[1] - a[1]).abs();
+            if err < TOL {
+                return 0.0;
+            }
+            let y = 0.5 * (a[1] + b[1]);
+            if let SketchEntity::Line { a, b, .. } = e {
+                a[1] = y;
+                b[1] = y;
+            }
+            err
+        }
+        SketchConstraint::Vertical { line, .. } => {
+            let Some(e) = find_mut(ents, line) else { return fail(failed) };
+            let Some((a, b)) = line_of(e) else { return fail(failed) };
+            let err = (b[0] - a[0]).abs();
+            if err < TOL {
+                return 0.0;
+            }
+            let x = 0.5 * (a[0] + b[0]);
+            if let SketchEntity::Line { a, b, .. } = e {
+                a[0] = x;
+                b[0] = x;
+            }
+            err
+        }
+        SketchConstraint::Parallel { a, b, .. } => rotate_line_to(ents, a, b, 0.0, failed, c),
+        SketchConstraint::Perpendicular { a, b, .. } => {
+            rotate_line_to(ents, a, b, std::f64::consts::FRAC_PI_2, failed, c)
+        }
+        SketchConstraint::Tangent { a, b, .. } => {
+            // 直線切圓：把圓心移到「到直線距離 = r」的位置（沿法線推）。
+            // 圓切圓：把第二圓圓心移到「兩圓心距 = r1 + r2」（外切）。
+            // a / b 誰是線誰是圓都行，先正規化順序再算；Arc 也算 circle_of，
+            // 所以弧切線反過來寫一樣要能解。
+            let (Some(ea), Some(eb)) = (find(ents, a).cloned(), find(ents, b).cloned()) else {
+                return fail(failed);
+            };
+            // (線, 圓, 圓的 id)：兩種順序都支援。
+            let line_circle: Option<((Vec2, Vec2), (Vec2, f64), &str)> =
+                match (line_of(&ea), circle_of(&eb)) {
+                    (Some(l), Some(c)) => Some((l, c, b.as_str())),
+                    _ => match (line_of(&eb), circle_of(&ea)) {
+                        (Some(l), Some(c)) => Some((l, c, a.as_str())),
+                        _ => None,
+                    },
+                };
+            if let Some(((p, q), (cc, r), circle_id)) = line_circle {
+                if len2(sub2(q, p)) < 1e-12 {
+                    return fail(failed); // 零長線沒有法線方向，先擋掉
+                }
+                let n = line_normal(p, q);
+                // 有號距離：`dist_point_to_line` 回傳 abs() 無號距離，直接拿它
+                // 乘法線方向會在圓心位於法線反側時越推越近（一半機率錯）。
+                let s = dot2(sub2(cc, p), n); // +n 側為正
+                let err = (s.abs() - r).abs();
+                if err < TOL {
+                    return 0.0;
+                }
+                // s == 0（圓心正好在線上）時 signum() 是 0，推不動、永遠不收斂，
+                // 所以方向用 s >= 0 判，不要用 signum()。
+                let dir = if s >= 0.0 { 1.0 } else { -1.0 };
+                let delta = dir * (r - s.abs()); // 往正確那側推到 |s| = r
+                let target = add2(cc, mul2(n, delta));
+                move_center(ents, circle_id, target);
+                return err;
+            }
+            match (circle_of(&ea), circle_of(&eb)) {
+                (Some((c1, r1)), Some((c2, r2))) => {
+                    let d = dist2(c1, c2);
+                    let err = (d - (r1 + r2)).abs();
+                    if err < TOL || d < 1e-12 {
+                        return if d < 1e-12 { fail(failed) } else { 0.0 };
+                    }
+                    let dir = mul2(sub2(c2, c1), 1.0 / d);
+                    move_center(ents, b, add2(c1, mul2(dir, r1 + r2)));
+                    err
+                }
+                _ => fail(failed),
+            }
+        }
+        SketchConstraint::Equal { a, b, .. } => {
+            let (Some(ea), Some(eb)) = (find(ents, a).cloned(), find(ents, b).cloned()) else {
+                return fail(failed);
+            };
+            match (line_of(&ea), line_of(&eb)) {
+                (Some((p, q)), Some((_, _))) => {
+                    let target = dist2(p, q);
+                    scale_line_to(ents, b, target, failed, c)
+                }
+                _ => match (circle_of(&ea), circle_of(&eb)) {
+                    (Some((_, r1)), Some(_)) => {
+                        let Some(e) = find_mut(ents, b) else { return fail(failed) };
+                        let err = match e {
+                            SketchEntity::Circle { r, .. } => (*r - r1).abs(),
+                            SketchEntity::Arc { r, .. } => (*r - r1).abs(),
+                            _ => return fail(failed),
+                        };
+                        match e {
+                            SketchEntity::Circle { r, .. } => *r = r1,
+                            SketchEntity::Arc { r, .. } => *r = r1,
+                            _ => {}
+                        }
+                        err
+                    }
+                    _ => fail(failed),
+                },
+            }
+        }
+        SketchConstraint::PointOnLine { point, line, .. } => {
+            let (Some(p), Some(e)) = (get_point(ents, point), find(ents, line).cloned()) else {
+                return fail(failed);
+            };
+            let Some((a, b)) = line_of(&e) else { return fail(failed) };
+            let q = closest_on_seg(p, a, b);
+            let err = dist2(p, q);
+            if err < TOL {
+                return 0.0;
+            }
+            if !set_point_by_ref(ents, point, q) {
+                return fail(failed);
+            }
+            err
+        }
+        SketchConstraint::Distance { a, b, value, .. } => {
+            let (Some(pa), Some(pb)) = (get_point(ents, a), get_point(ents, b)) else {
+                return fail(failed);
+            };
+            let d = dist2(pa, pb);
+            let err = (d - *value).abs();
+            if err < TOL || d < 1e-12 {
+                return if d < 1e-12 { fail(failed) } else { 0.0 };
+            }
+            // 只動 b 點：a 是使用者剛畫好的錨點，b 跟著尺寸走。
+            let dir = mul2(sub2(pb, pa), 1.0 / d);
+            if !set_point_by_ref(ents, b, add2(pa, mul2(dir, *value))) {
+                return fail(failed);
+            }
+            err
+        }
+        SketchConstraint::Angle { a, b, value, .. } => {
+            rotate_line_to(ents, a, b, *value, failed, c)
+        }
+        SketchConstraint::Radius { circle, value, .. } => {
+            if *value <= 0.0 {
+                return fail(failed); // 負半徑 / 零半徑直接擋掉，`UpdateDimension` 那邊也要擋一次
+            }
+            let Some(e) = find_mut(ents, circle) else { return fail(failed) };
+            let err = match e {
+                SketchEntity::Circle { r, .. } => (*r - *value).abs(),
+                SketchEntity::Arc { r, .. } => (*r - *value).abs(),
+                _ => return fail(failed),
+            };
+            if err < TOL {
+                return 0.0;
+            }
+            match e {
+                SketchEntity::Circle { r, .. } => *r = *value,
+                SketchEntity::Arc { r, .. } => *r = *value,
+                _ => {}
+            }
+            err
+        }
+    }
+}
+
+// --- 投影用的小工具（都用 sketch.rs 現成的 2D 函式）---
+
+fn get_point(ents: &[SketchEntity], r: &PointRef) -> Option<Vec2> {
+    find(ents, &r.entity).and_then(|e| point_of(e, r.point))
+}
+
+fn set_point_by_ref(ents: &mut [SketchEntity], r: &PointRef, v: Vec2) -> bool {
+    match find_mut(ents, &r.entity) {
+        Some(e) => set_point(e, r.point, v),
+        None => false,
+    }
+}
+
+fn move_center(ents: &mut [SketchEntity], id: &str, v: Vec2) {
+    if let Some(e) = find_mut(ents, id) {
+        match e {
+            SketchEntity::Circle { c, .. } => *c = v,
+            SketchEntity::Arc { c, .. } => *c = v,
+            _ => {}
+        }
+    }
+}
+
+/// 把 b 線繞自己的中點轉到「與 a 線夾 `delta` 角」。平行 delta=0，
+/// 垂直 delta=PI/2，Angle 約束直接帶使用者輸入的角度。
+/// 繞中點轉、長度不變，是刻意選的簡化：Angle 不處理兩線交點，
+/// 夠用、好預測；要交點旋轉以後再換。
+fn rotate_line_to(
+    ents: &mut [SketchEntity],
+    a: &str,
+    b: &str,
+    delta: f64,
+    failed: &mut Vec<String>,
+    c: &SketchConstraint,
+) -> f64 {
+    let fail = |failed: &mut Vec<String>| {
+        let id = c.id().to_string();
+        if !failed.contains(&id) {
+            failed.push(id);
+        }
+        0.0
+    };
+    let (Some(ea), Some(eb)) = (find(ents, a).cloned(), find(ents, b).cloned()) else {
+        return fail(failed);
+    };
+    let (Some((p1, q1)), Some((p2, q2))) = (line_of(&ea), line_of(&eb)) else {
+        return fail(failed);
+    };
+    // 零長保護：repo 的 `norm2([0,0])` 回傳 `[1.0, 0.0]` 而不是 NaN，
+    // 零長線在這裡會被靜悄悄當成朝東的線：平行誤判成已收斂、垂直永遠解不收斂。
+    // 所以先擋掉，不要依賴 `norm2` 的 fallback。
+    let v1 = sub2(q1, p1);
+    let v2 = sub2(q2, p2);
+    if len2(v1) < 1e-12 || len2(v2) < 1e-12 {
+        return fail(failed);
+    }
+    let d1 = norm2(v1);
+    let d2 = norm2(v2);
+    // 目前夾角（0..PI），與目標 delta 比。
+    let cos = dot2(d1, d2).clamp(-1.0, 1.0);
+    let cur = cos.acos();
+    let err = (cur - delta).abs();
+    if err < TOL {
+        return 0.0;
+    }
+    let target_ang = (q1[1] - p1[1]).atan2(q1[0] - p1[0]) + delta;
+    let mid = mul2(add2(p2, q2), 0.5);
+    let half = mul2(sub2(q2, p2), 0.5);
+    let len = len2(half);
+    let dir = [target_ang.cos(), target_ang.sin()];
+    let Some(e) = find_mut(ents, b) else { return fail(failed) };
+    if let SketchEntity::Line { a, b, .. } = e {
+        *a = sub2(mid, mul2(dir, len));
+        *b = add2(mid, mul2(dir, len));
+    }
+    err
+}
+
+/// b 線以中點為準縮放到 `target` 長。
+fn scale_line_to(
+    ents: &mut [SketchEntity],
+    b: &str,
+    target: f64,
+    failed: &mut Vec<String>,
+    c: &SketchConstraint,
+) -> f64 {
+    let fail = |failed: &mut Vec<String>| {
+        let id = c.id().to_string();
+        if !failed.contains(&id) {
+            failed.push(id);
+        }
+        0.0
+    };
+    let Some(e) = find(ents, b).cloned() else { return fail(failed) };
+    let Some((p, q)) = line_of(&e) else { return fail(failed) };
+    let cur = dist2(p, q);
+    let err = (cur - target).abs();
+    if err < TOL || cur < 1e-12 {
+        return if cur < 1e-12 { fail(failed) } else { 0.0 };
+    }
+    let mid = mul2(add2(p, q), 0.5);
+    let half = mul2(sub2(q, p), target / (2.0 * cur));
+    let Some(e) = find_mut(ents, b) else { return fail(failed) };
+    if let SketchEntity::Line { a, b, .. } = e {
+        *a = sub2(mid, half);
+        *b = add2(mid, half);
+    }
+    err
+}
+
+fn line_normal(p: Vec2, q: Vec2) -> Vec2 {
+    // 注意：呼叫端要先擋零長線。`norm2([0,0])` 回傳 `[1.0, 0.0]`，
+    // 零長線在這裡會拿到一個假的法線方向，不會炸、只會靜悄悄算錯。
+    let d = norm2(sub2(q, p));
+    [-d[1], d[0]]
+}
+
+fn closest_on_seg(p: Vec2, a: Vec2, b: Vec2) -> Vec2 {
+    let ab = sub2(b, a);
+    let l2 = dot2(ab, ab);
+    if l2 < 1e-18 {
+        return a;
+    }
+    let t = (dot2(sub2(p, a), ab) / l2).clamp(0.0, 1.0);
+    add2(a, mul2(ab, t))
+}
+
+// ---------------------------------------------------------------------------
+// 自動約束：把「畫的時候吸一下」變成「吸完留下來」
+// ---------------------------------------------------------------------------
+//
+// 接在現有 `SketchSession`（`apps/drawing123d/src/sketch_ctrl.rs`）後面就好，
+// 不用改吸附本身：畫線完成處，`snap_points` 回傳後、commit 前，先把線放進
+// 工作副本，再試約束，成功才走 `Command::AddConstraint`。
+//
+// ⚠️ 對 repo 驗證後的接法（2026-12-11，v0.17.0，commit 374579a）：
+//   - 沒有 `SnapConfig` 這個型別：`grid_step_mm` 是 `SketchSession` 上的一個
+//     `f64` 欄位；`angle_step_deg` 與角度吸附在 repo 裡根本不存在。
+//     Horizontal / Vertical 不能吃吸附的角度，只能從畫好的線的角度自己算
+//     （見 `auto_orientation`，用角度容差，不用絕對 mm 容差）。
+//   - `SketchSnapKind` 有 6 種：End / Mid / Center / Edge / Grid / Free，
+//     沒有 AngleSnap。End 吸到端點、Center 吸到圓心可以生 Coincident；
+//     Grid / Mid / Edge 只吸附，不生約束。
+//   - `snap_points` 回傳的 `SketchSnapPoint` 只有 `{ p, kind }`，沒有來源圖元，
+//     `sketch_snap` 回傳的 `SketchSnapHit` 也只有 `{ local, world, kind }`。
+//     自動重合的 `snapped: PointRef` 要靠位置反查補（見 `find_point_near`），
+//     找不到就不要生約束；`sketch_snap` 會把局部原點 `[0,0]` 當成 End 回傳，
+//     那個 End 背後沒有圖元，不要拿它生 Coincident。
+//   - `on_click` 的 `draft_pts` 只存點座標，畫線起點當時吸到什麼，畫完第二點
+//     時已經丟了：起點的 Coincident 要嘛在點下去當下就記住 snap，要嘛 commit
+//     時再用位置反查。
+//
+// 自動生的約束旁邊顯示一個小圖示，點圖示就能刪；使用者沒刪，
+// 拖動時求解器就會守住它。自動約束就是一般的 `Command::AddConstraint` /
+// `RemoveConstraint`，不要直接改 `ProfileRef.constraints`，undo / redo 才會正常。
+
+/// 在既有圖元裡找離 `p` 最近的端點 / 圓心（容差 `tol` 內），轉成 `PointRef`。
+/// `snap_points` 沒有來源圖元時，commit 時用這個反查補來源；找不到回傳 `None`，
+/// 呼叫端就不要生約束。`[0,0]` 原點那個假 End 沒有對應圖元，自然查不到。
+pub fn find_point_near(ents: &[SketchEntity], p: Vec2, tol: f64) -> Option<PointRef> {
+    let mut best: Option<(f64, PointRef)> = None;
+    for e in ents {
+        let id = entity_id(e).to_string();
+        let candidates: Vec<(EndPoint, Vec2)> = match e {
+            SketchEntity::Line { a, b, .. } => {
+                vec![(EndPoint::Start, *a), (EndPoint::End, *b)]
+            }
+            SketchEntity::Circle { c, .. } => vec![(EndPoint::Center, *c)],
+            SketchEntity::Arc { c, r, a0, a1, .. } => vec![
+                (EndPoint::Center, *c),
+                (EndPoint::Start, polar2(*c, *r, *a0)),
+                (EndPoint::End, polar2(*c, *r, *a1)),
+            ],
+            _ => vec![],
+        };
+        for (point, q) in &candidates {
+            let d = dist2(p, *q);
+            if d <= tol && best.as_ref().map_or(true, |(bd, _)| d < *bd) {
+                best = Some((d, PointRef { entity: id.clone(), point: *point }));
+            }
+        }
+    }
+    best.map(|(_, r)| r)
+}
+
+/// 這條自動約束加進去會不會跟現有的打架：複製一份、在副本上解一次，
+/// 收斂且沒有 failed 才回傳 false（可以加）。呼叫端在 `sketch_ctrl.rs`
+/// 拿到 false 才發 `Command::AddConstraint`，true 就 toast「這個自動約束
+/// 跟現有的打架，已跳過」，不要寫入。
+pub fn would_conflict(
+    ents: &[SketchEntity],
+    cons: &[SketchConstraint],
+    c: &SketchConstraint,
+) -> bool {
+    if cons.iter().any(|x| x.id() == c.id()) {
+        return true; // id 重複就跳過
+    }
+    let mut test_ents = ents.to_vec();
+    let mut test_cons = cons.to_vec();
+    test_cons.push(c.clone());
+    let r = solve(&mut test_ents, &test_cons);
+    !r.converged || !r.failed.is_empty()
+}
+
+/// 畫線起點/終點吸到既有端點時，自動產生 Coincident。
+/// `new_entity` 是剛畫好的線的 id，`snapped` 是被吸到的端點參照
+/// （用 `find_point_near` 從位置反查來，不要直接拿 snap 當來源）。
+/// id 要帶目標圖元與端點：同一端點先吸 A 再吸 B 時，舊寫法
+/// `c_auto_{new}_{a/b/c}` 會撞 id。
+pub fn auto_coincident(new_entity: &str, end: EndPoint, snapped: PointRef) -> SketchConstraint {
+    let (end_str, point_str) = match end {
+        EndPoint::Start => ("a", "start"),
+        EndPoint::End => ("b", "end"),
+        EndPoint::Center => ("c", "center"),
+    };
+    let snapped_str = match snapped.point {
+        EndPoint::Start => "start",
+        EndPoint::End => "end",
+        EndPoint::Center => "center",
+    };
+    SketchConstraint::Coincident {
+        id: format!("c_auto_{new_entity}_{end_str}_{}_{snapped_str}", snapped.entity),
+        a: PointRef { entity: new_entity.to_string(), point: end },
+        b: snapped,
+    }
+}
+
+/// 剛畫好的線接近水平或垂直時自動鎖方向；差太多就不鎖。
+/// `tol_rad` 是角度容差（弧度），建議取吸附步距的一半、上限 5 度，例如
+/// `tol_rad = (angle_step_deg.to_radians() / 2.0).min(5f64.to_radians())`
+/// （等角度吸附真的有了再接它的步距，現在先直接傳數字）。
+/// 不要用絕對 mm 容差（舊寫法 `dy <= tol`）：100mm 的線 dy 0.9mm 只有 0.5 度，
+/// 2mm 的線 dy 0.9mm 是 27 度，兩個都會被判水平。
+pub fn auto_orientation(line: &str, a: Vec2, b: Vec2, tol_rad: f64) -> Option<SketchConstraint> {
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    if len2([dx, dy]) < 1e-12 {
+        return None; // 零長線不判
+    }
+    let ang = dy.atan2(dx).abs(); // 0..PI
+    if ang < tol_rad || (std::f64::consts::PI - ang) < tol_rad {
+        Some(SketchConstraint::Horizontal { id: format!("c_auto_{line}_h"), line: line.to_string() })
+    } else if (ang - std::f64::consts::FRAC_PI_2).abs() < tol_rad {
+        Some(SketchConstraint::Vertical { id: format!("c_auto_{line}_v"), line: line.to_string() })
+    } else {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 檔案格式：.d123 加一個欄位，舊檔自動相容
+// ---------------------------------------------------------------------------
+//
+// 草圖圖元現在放在 `geom::ProfileRef { entities, point }`（lib.rs）。
+// 建議在 ProfileRef 旁邊加（不要動 SketchEntity 本身）：
+//
+//   #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+//   pub struct ProfileRef {
+//       pub entities: Vec<SketchEntity>,
+//       #[serde(default)]                       // <- 舊檔沒有這個欄位時當成空清單
+//       pub constraints: Vec<SketchConstraint>,
+//       pub point: Vec2,
+//   }
+//
+// `#[serde(default)]` 是專案裡已有的寫法（lib.rs 的 Geom::FaceExtrude 等
+// 欄位就是這樣標的），舊 .d123 讀進來不會壞檔，新檔才開始存約束。
+// 約束 id 沿用 `new_entity_id` 的 `e_{seq}` 規則、或 `c_{seq}`，
+// 不要用亂數：同一個檔案重開、重算，求解結果要是一樣的。
+
+// ---------------------------------------------------------------------------
+// 測試：三個案例，拖一個點看其他點會不會跟著守住約束
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(id: &str, a: Vec2, b: Vec2) -> SketchEntity {
+        SketchEntity::Line { id: id.to_string(), a, b }
+    }
+
+    fn rect_with_coincidents() -> (Vec<SketchEntity>, Vec<SketchConstraint>) {
+        // rect_entities（sketch.rs）產生的 4 條線，再補 4 個 Coincident。
+        let ents = vec![
+            line("e_1", [0.0, 0.0], [10.0, 0.0]),
+            line("e_2", [10.0, 0.0], [10.0, 5.0]),
+            line("e_3", [10.0, 5.0], [0.0, 5.0]),
+            line("e_4", [0.0, 5.0], [0.0, 0.0]),
+        ];
+        let pt = |e: &str, p: EndPoint| PointRef { entity: e.to_string(), point: p };
+        let cons = vec![
+            SketchConstraint::Coincident {
+                id: "c_1".into(),
+                a: pt("e_1", EndPoint::End),
+                b: pt("e_2", EndPoint::Start),
+            },
+            SketchConstraint::Coincident {
+                id: "c_2".into(),
+                a: pt("e_2", EndPoint::End),
+                b: pt("e_3", EndPoint::Start),
+            },
+            SketchConstraint::Coincident {
+                id: "c_3".into(),
+                a: pt("e_3", EndPoint::End),
+                b: pt("e_4", EndPoint::Start),
+            },
+            SketchConstraint::Coincident {
+                id: "c_4".into(),
+                a: pt("e_4", EndPoint::End),
+                b: pt("e_1", EndPoint::Start),
+            },
+            SketchConstraint::Horizontal { id: "c_5".into(), line: "e_1".into() },
+            SketchConstraint::Horizontal { id: "c_6".into(), line: "e_3".into() },
+            SketchConstraint::Vertical { id: "c_7".into(), line: "e_2".into() },
+            SketchConstraint::Vertical { id: "c_8".into(), line: "e_4".into() },
+        ];
+        (ents, cons)
+    }
+
+    #[test]
+    fn rect_stays_closed_when_a_corner_moves() {
+        // 案例 1：矩形加圓角孔的前半——先測矩形封閉。
+        // 拖 e_1 的尾端，Coincident 要把 e_2 的起點一起帶走，矩形不斷開。
+        let (mut ents, cons) = rect_with_coincidents();
+        if let SketchEntity::Line { b, .. } = &mut ents[0] {
+            *b = [12.0, 0.5];
+        }
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged, "max_error={}", r.max_error);
+        assert!(r.failed.is_empty());
+        // e_1 尾端 == e_2 起點（重合守住了）。
+        let p1 = point_of(&ents[0], EndPoint::End).unwrap();
+        let p2 = point_of(&ents[1], EndPoint::Start).unwrap();
+        assert!(dist2(p1, p2) < 1e-6);
+    }
+
+    #[test]
+    fn slot_two_arcs_and_two_lines() {
+        // 案例 2：長圓槽——兩條平行線 + 兩端半圓弧，弧與線相切、等半徑。
+        let mut ents = vec![
+            line("e_1", [0.0, 5.0], [20.0, 5.0]),
+            line("e_2", [0.0, -5.0], [20.0, -5.0]),
+            SketchEntity::Arc { id: "e_3".into(), c: [0.0, 0.0], r: 5.0, a0: std::f64::consts::FRAC_PI_2, a1: 3.0 * std::f64::consts::FRAC_PI_2 },
+            SketchEntity::Arc { id: "e_4".into(), c: [20.0, 0.0], r: 5.0, a0: -std::f64::consts::FRAC_PI_2, a1: std::f64::consts::FRAC_PI_2 },
+        ];
+        let cons = vec![
+            SketchConstraint::Parallel { id: "c_1".into(), a: "e_1".into(), b: "e_2".into() },
+            SketchConstraint::Equal { id: "c_2".into(), a: "e_3".into(), b: "e_4".into() },
+            SketchConstraint::Radius { id: "c_3".into(), circle: "e_3".into(), value: 5.0 },
+            SketchConstraint::Distance {
+                id: "c_4".into(),
+                a: PointRef { entity: "e_1".into(), point: EndPoint::Start },
+                b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
+                value: 10.0,
+            },
+        ];
+        // 先擾動：測試前兩線本來就平行、等半徑 5、距離 10，全部已滿足，
+        // `solve` 什麼都不做也會過，solver 壞了也測不出來。先把 e_2 歪掉、
+        // e_4 半徑改掉，再看求解器能不能拉回來。擾動量要小（dy 誤差 0.2）：
+        // Parallel / Distance 來回拉的誤差每輪只縮一半，擾動 1.0 的話
+        // 20 輪後殘差約 1e-6，剛好壓在收斂門檻上，測起來不穩。
+        if let SketchEntity::Line { b, .. } = &mut ents[1] {
+            *b = [20.0, -4.8];
+        }
+        if let SketchEntity::Arc { r, .. } = &mut ents[3] {
+            *r = 4.8;
+        }
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged, "max_error={}", r.max_error);
+        // 還要驗終態：兩線平行、兩弧等半徑 5、兩線距離 10，缺一不可。
+        let (p1, q1) = line_of(&ents[0]).unwrap();
+        let (p2, q2) = line_of(&ents[1]).unwrap();
+        let d1 = norm2(sub2(q1, p1));
+        let d2 = norm2(sub2(q2, p2));
+        assert!(dot2(d1, d2).abs() > 1.0 - 1e-6, "兩線不平行");
+        let (_, r3) = circle_of(&ents[2]).unwrap();
+        let (_, r4) = circle_of(&ents[3]).unwrap();
+        assert!((r3 - 5.0).abs() < 1e-6 && (r4 - 5.0).abs() < 1e-6, "兩弧半徑不等於 5");
+        assert!((dist2(p1, p2) - 10.0).abs() < 1e-6, "兩線距離不等於 10");
+    }
+
+    #[test]
+    fn bolt_circle_equal_radii() {
+        // 案例 3：等分圓孔——4 個圓等半徑，改一個半徑其他跟著變。
+        let mut ents: Vec<SketchEntity> = (0..4)
+            .map(|i| SketchEntity::Circle {
+                id: format!("e_{}", i + 1),
+                c: [10.0 * (i as f64), 0.0],
+                r: 3.0,
+            })
+            .collect();
+        let cons = vec![
+            SketchConstraint::Equal { id: "c_1".into(), a: "e_1".into(), b: "e_2".into() },
+            SketchConstraint::Equal { id: "c_2".into(), a: "e_1".into(), b: "e_3".into() },
+            SketchConstraint::Equal { id: "c_3".into(), a: "e_1".into(), b: "e_4".into() },
+            SketchConstraint::Radius { id: "c_4".into(), circle: "e_1".into(), value: 4.0 },
+        ];
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged);
+        for e in &ents {
+            if let SketchEntity::Circle { r, .. } = e {
+                assert!((*r - 4.0).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn missing_reference_fails_softly() {
+        // 參照遺失（圖元被刪）時：該條約束進 failed，其他約束照常解，
+        // 不靜悄悄算錯、不把半成品寫檔。
+        let (mut ents, cons) = rect_with_coincidents();
+        ents.retain(|e| entity_id(e) != "e_2");
+        let r = solve(&mut ents, &cons);
+        assert!(r.failed.contains(&"c_1".to_string()));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 修正紀錄（2026-12-11，任務 1 + 任務 3 審查，對 repo v0.17.0 commit 374579a
+// 實測驗證後寫回；組裝、STEP 匯入完全沒動，全部是 2D 約束的修正）
+// ---------------------------------------------------------------------------
+//
+// 任務 1（自動約束接進 SketchSession / SnapConfig）——1 個真 bug：
+//   1. `auto_orientation` 用絕對 mm 容差（`dy <= tol`）判水平/垂直：
+//      改用角度容差 `tol_rad`（弧度），簽名改成
+//      `auto_orientation(line, a, b, tol_rad)`，零長線回傳 None。
+//
+// 任務 3（投影邏輯逐項驗證）——8 個要改、1 個設計取捨：
+//   1. Tangent 直線切圓正負號 bug：`dist_point_to_line` 回傳 abs() 無號距離，
+//      圓心在法線反側時越推越近。改用有號距離 `s = dot(cc - p, n)`，
+//      `delta = dir * (r - |s|)` 往正確那側推；方向用 `s >= 0` 判，
+//      不用 `signum()`（s == 0 時 signum 是 0，推不動）。
+//   2. Tangent 順序敏感 bug：`a` 是圓、`b` 是線時直接 fail。先正規化順序，
+//      兩種寫法都支援，Arc 切線反過來也一起 cover。
+//   3. `solve()` 收斂判斷過樂觀、沒 rollback：`max_err` 是投影當下量到的，
+//      後面投影可能破壞前面約束。改成備份 + 驗證 pass（複製一份再跑一輪，
+//      只量終態殘差），不收斂就整個還原。
+//   4. Arc 端點問題：`set_point` 舊寫法繞圓心轉角度、半徑不變，目標點不在圓上
+//      時永遠到不了。改成整顆平移（圓心跟著端點走，角度、半徑不變）。
+//   5. `rotate_line_to` 沒零長保護：`norm2([0,0])` 回傳 `[1.0, 0.0]` 不是 NaN，
+//      零長線會被靜悄悄判錯（平行誤判已收斂、垂直白跑 20 次）。呼叫端先擋
+//      零長；`line_normal` 也一樣，註解已標明。
+//   6. Angle 單位不一致：內部統一弧度、UI 才顯示度；md 草稿的「單位度」已改。
+//   7. Radius 沒防呆：`value <= 0` 直接設出負半徑。求解器先擋進 failed，
+//      `UpdateDimension` 改尺寸那邊也要擋一次。
+//   8. slot 測試無效：測試前全部已滿足，solver 壞了也測不出來。先擾動
+//      （e_2 尾端改 -4.8、e_4 半徑改 4.8；擾動量要小，否則 20 輪收斂不到
+//      1e-6），再驗終態平行、等半徑 5、距離 10。
+//   9. Equal / Distance 只動 b 不動 a：設計取捨，不是 bug。a 是錨點、b 跟著走；
+//      md 草稿舊版「Equal 取平均」已改成只動 b。
+//
+// 對 repo 驗證後修正的前提（任務 1 接法要照這個修）：
+//   - `SketchEntity`、`Vec2`、`new_entity_id`、`entity_id`、`rect_entities`
+//     全部跟草稿一致，可直接用。
+//   - `SnapConfig` 不存在，`grid_step_mm` 在 `SketchSession` 上，`angle_step_deg`
+//     與角度吸附不存在：Horizontal / Vertical 改從幾何角度算。
+//   - `SketchSnapKind` 有 6 種（End / Mid / Center / Edge / Grid / Free），
+//     無 AngleSnap；`snap_points` 只回傳 `{ p, kind }` 無來源圖元：
+//     自動重合改用 `find_point_near` 位置反查，`auto_coincident` 的 id 改帶
+//     目標圖元與端點防撞；衝突檢查用 `would_conflict` 在副本上先解一次。
+//   - `SketchSession` 在 `apps/drawing123d/src/sketch_ctrl.rs`，不在 geom。
