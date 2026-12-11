@@ -335,7 +335,9 @@ impl App {
                 }
             }
             Some(PanelAction::Edit(part_id)) => self.open_edit_part_dialog(part_id),
-            Some(PanelAction::Delete(part_id)) => self.delete_part(part_id),
+            Some(PanelAction::Delete(part_id)) => {
+                self.delete_part(part_id);
+            }
             None => {}
         }
     }
