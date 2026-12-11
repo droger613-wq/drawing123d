@@ -266,8 +266,11 @@ pub fn solve(ents: &mut [SketchEntity], constraints: &[SketchConstraint]) -> Sol
     if !result.converged {
         // `ents` 是 `&mut [SketchEntity]` 切片，不能用 `*ents = backup` 指派
         // 整個 Vec（E0308/E0277）。backup 是開頭從同一份 ents 複製的，
-        // 求解過程只改座標、不增減圖元，長度一定一致，用 copy_from_slice 還原。
-        ents.copy_from_slice(&backup); // 跑不收斂就整個還原
+        // 求解過程只改座標、不增減圖元，長度一定一致。
+        // 注意：`copy_from_slice` 要求 `T: Copy`，但 `SketchEntity` 含
+        // `String` / `Vec`，只有 `Clone` 沒有 `Copy`，所以要用
+        // `clone_from_slice`（只要求 `T: Clone`）還原。
+        ents.clone_from_slice(&backup); // 跑不收斂就整個還原
     }
     result
 }
