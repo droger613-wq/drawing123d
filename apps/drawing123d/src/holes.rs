@@ -11,7 +11,8 @@
 //! （一般實體不必先變零件；方向沿面法線）→ session 指令
 //! `AddHole` 立即布林切削顯示。打孔工具保持啟用可連打多顆，
 //! 按「停止打孔」或 Esc 結束。
-//! 螺紋只是標示，切削用底孔徑、不切牙型。孔只影響被點的那個
+//! 切削切真螺旋牙型（底孔為小徑、牙溝切到公稱徑，最多 48 圈；
+//! 螺距未知或參數不合退回底孔並提示）。孔只影響被點的那個
 //! 宿主；改規格內容、批次換規格才一次影響多顆（核心層語義）。
 //! 規格視窗內每條規格可展開已打螺孔管理樹（宿主＋位置＋深度），
 //! 點一列選取宿主並定位，每列可刪除；零件模板孔分開標示。
@@ -350,6 +351,15 @@ impl App {
                 "panel.holes.detail_pitch",
                 &[("pitch", &trim_num(pitch))],
             ));
+        }
+        // 真牙型狀態：切到公稱徑，或退回僅底孔（原因打孔時提示）
+        detail.push_str(" · ");
+        match spec.thread_profile() {
+            Some((nominal, _)) => detail.push_str(&self.tr_args(
+                "panel.holes.detail_thread_modeled",
+                &[("nominal", &trim_num(nominal))],
+            )),
+            None => detail.push_str(self.tr("panel.holes.detail_tap_only")),
         }
         if let Some(cs) = spec.countersink {
             detail.push_str(" · ");

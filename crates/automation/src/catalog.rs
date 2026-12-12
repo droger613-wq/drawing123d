@@ -426,9 +426,9 @@ OpDoc {
         params: &[
             p("name", "string", false, "規格名稱（命名孔）；省略時用螺紋標示，客製規格且沒給 thread 時必須給"),
             p("preset", "string", false, "內建螺紋規格代號 M3/M4/M5/M6/M8/M10/M12，自動帶底孔徑（2.5/3.3/4.2/5.0/6.8/8.5/10.2）與螺距（0.5/0.7/0.8/1.0/1.25/1.5/1.75）"),
-            p("diameter", "f64", false, "攻牙底孔徑（mm，須大於 0），實際切削直徑；給 preset 時省略用建議值，客製規格必須給"),
-            p("thread", "string", false, "螺紋標示，例如 M6 × 1.0；只是標示，不切螺旋牙型。給 preset 時省略自動產生"),
-            p("pitch", "f64", false, "螺距（mm，須大於 0）；給 preset 時省略用粗牙螺距"),
+            p("diameter", "f64", false, "攻牙底孔徑（mm，須大於 0），內螺紋小徑；給 preset 時省略用建議值，客製規格必須給"),
+            p("thread", "string", false, "螺紋標示，例如 M6 × 1.0；標示開頭的 M<數字> 是公稱徑，牙溝切到該直徑。給 preset 時省略自動產生"),
+            p("pitch", "f64", false, "螺距（mm，須大於 0）；給 preset 時省略用粗牙螺距。真牙型最多切 48 圈，螺距未知或底孔徑與公稱徑不合時僅切底孔"),
             p("depth", "f64", false, "盲孔深（mm，自打孔面起算）；省略表示貫穿"),
             p("countersink", "object", false, "沉孔／埋頭：diameter（表面開口直徑，須大於底孔徑）、depth（深度）、conical（省略／false 平底沉孔、true 錐形埋頭）"),
         ],

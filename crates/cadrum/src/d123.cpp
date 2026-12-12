@@ -161,8 +161,56 @@ TopoDS_Shape moved_z(const TopoDS_Shape& s, double z) {
     return BRepBuilderAPI_Transform(s, t, true).Shape();
 }
 
-/** 3D 螺紋（比照 V15 kernel.ts 的 'thread'）。p＝d, pitch, h, clearance, profile, hand, leadIn */
+/** 內螺紋牙溝刀具（profile=2，螺紋孔真牙型切削用）：底孔圓柱（小徑）
+ *  聯集螺旋三角牙溝，差集切進宿主後留下內螺紋。p＝d, pitch, h, clearance,
+ *  profile, hand, leadIn；d 是公稱徑（大徑），clearance 是牙高
+ *  （(公稱徑−底孔徑)/2），小徑半徑 = d/2 − clearance。
+ *  牙溝截面是梯形：大徑處牙根平坦寬 pitch/8（ISO 內螺紋牙根），
+ *  牙側 60°（半角 30°），往小徑方向張開；截面內側伸進底孔圓柱
+ *  一小段確保聯集重疊。做法比照下面的外螺紋 thread_solid。 */
+TopoDS_Shape internal_thread_cutter(rust::Slice<const double> p) {
+    const double d = p[0], pitch = p[1], h = p[2], clearance = p[3];
+    const double hand = p[5] == -1 ? -1 : 1;
+    const double R = d / 2;
+    const double minor_r = R - clearance;
+    const double in_r = std::max(0.05, minor_r - std::min(0.25, minor_r * 0.2));
+    const double turns = h / pitch + 1.2;
+    const double z0 = -0.6 * pitch;
+
+    occ::handle<Geom_CylindricalSurface> cyl = new Geom_CylindricalSurface(gp_Ax3(), minor_r);
+    occ::handle<Geom2d_Line> line = new Geom2d_Line(gp_Pnt2d(0, z0), gp_Dir2d(hand * 2 * M_PI, pitch));
+    const double len = std::hypot(2 * M_PI * turns, pitch * turns);
+    const TopoDS_Edge edge = BRepBuilderAPI_MakeEdge(line, cyl, 0.0, len).Edge();
+    const TopoDS_Wire spine = BRepBuilderAPI_MakeWire(edge).Wire();
+    BRepLib::BuildCurves3d(spine);
+
+    const double root = pitch / 16; // 牙根平坦半寬（全寬 pitch/8）
+    const double tan30 = 0.5773502691896258;
+    const double w_in = std::min(pitch * 0.49, root + (R - in_r) * tan30);
+    const TopoDS_Wire prof = poly_wire({gp_Pnt(in_r, 0, z0 - w_in), gp_Pnt(R, 0, z0 - root), gp_Pnt(R, 0, z0 + root), gp_Pnt(in_r, 0, z0 + w_in)});
+
+    BRepOffsetAPI_MakePipeShell pipe(spine);
+    const TopoDS_Wire aux = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Pnt(0, 0, z0), gp_Pnt(0, 0, z0 + turns * pitch)).Edge()).Wire();
+    pipe.SetMode(aux, true, BRepFill_NoContact);
+    pipe.Add(prof, false, false);
+    pipe.Build();
+    if (!pipe.IsDone()) throw std::runtime_error("螺紋建立失敗");
+    pipe.MakeSolid();
+    const TopoDS_Shape groove = pipe.Shape();
+
+    const TopoDS_Shape core = moved_z(BRepPrimAPI_MakeCylinder(minor_r, h + 2 * pitch).Shape(), -pitch);
+    BRepAlgoAPI_Fuse fuse(core, groove);
+    if (!fuse.IsDone()) throw std::runtime_error("螺紋合併失敗");
+    const TopoDS_Shape clip = BRepPrimAPI_MakeCylinder(R + 0.5, h).Shape();
+    BRepAlgoAPI_Common common(fuse.Shape(), clip);
+    if (!common.IsDone()) throw std::runtime_error("螺紋裁切失敗");
+    return common.Shape();
+}
+
+/** 3D 螺紋（比照 V15 kernel.ts 的 'thread'）。p＝d, pitch, h, clearance, profile, hand, leadIn；
+ *  profile=2 是內螺紋牙溝刀具（見 internal_thread_cutter）。 */
 TopoDS_Shape thread_solid(rust::Slice<const double> p) {
+    if (p[4] == 2) return internal_thread_cutter(p);
     const double d = p[0], pitch = p[1], h = p[2], clearance = p[3];
     const bool trapezoid = p[4] == 1;
     const double hand = p[5] == -1 ? -1 : 1;

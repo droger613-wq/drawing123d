@@ -180,7 +180,10 @@ fn part_library_json(doc: &Doc) -> Value {
 /// 命名螺紋孔規格庫揭露：欄位與 add_hole_spec 輸入一致
 /// （`diameter` 是攻牙底孔徑、`depth` 為 null＝貫穿、`pitch` 為
 /// null＝舊檔遷移的客製規格螺距未知），`ref_count` 是引用它的孔數，
-/// 大於 0 時 delete_hole_spec 會被擋。
+/// 大於 0 時 delete_hole_spec 會被擋。真牙型揭露：`nominal_diameter`
+/// 是推導的公稱徑（標示 M<數字> 優先，否則底孔徑＋螺距；推不出來
+/// 為 null），`thread_profile` 是 "modeled"（切真螺旋牙型，最多
+/// 48 圈）或 "tap_drill_only"（螺距未知或參數不合，僅切底孔）。
 fn hole_specs_json(doc: &Doc) -> Value {
     Value::Array(
         doc.hole_specs
@@ -192,6 +195,8 @@ fn hole_specs_json(doc: &Doc) -> Value {
                     "diameter": s.diameter,
                     "thread": s.thread,
                     "pitch": s.pitch,
+                    "nominal_diameter": s.nominal_diameter(),
+                    "thread_profile": if s.thread_profile().is_some() { "modeled" } else { "tap_drill_only" },
                     "depth": s.depth,
                     "countersink": countersink_json(s.countersink),
                     "ref_count": doc.hole_spec_ref_count(&s.id),

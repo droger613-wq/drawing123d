@@ -321,6 +321,14 @@ pub enum Command {
 }
 
 /// 基本形體的自動名稱翻譯 key（與工具列文字同一組 key，切換語系時名稱跟著變）。
+/// 真牙型退回底孔／只切前段的提示後綴（以全形分號串在操作訊息後，
+/// core_msg 逐句翻譯）；完整切真牙時為空字串。
+fn thread_notice_suffix(spec: &doc::HoleSpec, depth: Option<f64>) -> String {
+    spec.thread_notice(depth)
+        .map(|n| format!("；{n}"))
+        .unwrap_or_default()
+}
+
 fn prim_name_key(kind: PrimKind) -> &'static str {
     match kind {
         PrimKind::Box => "tool.prim_box.label",
@@ -1056,11 +1064,12 @@ impl Session {
                     countersink,
                 };
                 probe.validate()?;
+                let notice = thread_notice_suffix(&probe, depth);
                 let prev = self.doc.to_data();
                 self.doc.add_hole_spec(name.clone(), diameter, thread, pitch, depth, countersink)?;
                 self.history.push(&prev);
                 self.dirty = true;
-                Ok(format!("已新增孔規格「{}」", name.trim()))
+                Ok(format!("已新增孔規格「{}」{notice}", name.trim()))
             }
             Command::UpdateHoleSpec { spec_id, name, diameter, thread, pitch, depth, countersink } => {
                 if self.doc.hole_spec(&spec_id).is_none() {
@@ -1076,12 +1085,13 @@ impl Session {
                     countersink,
                 };
                 probe.validate()?;
+                let notice = thread_notice_suffix(&probe, depth);
                 let count = self.doc.hole_spec_ref_count(&spec_id);
                 let prev = self.doc.to_data();
                 self.doc.update_hole_spec(&spec_id, name.clone(), diameter, thread, pitch, depth, countersink)?;
                 self.history.push(&prev);
                 self.dirty = true;
-                Ok(format!("已更新孔規格「{}」（{count} 顆孔一起更新）", name.trim()))
+                Ok(format!("已更新孔規格「{}」（{count} 顆孔一起更新）{notice}", name.trim()))
             }
             Command::DeleteHoleSpec { spec_id } => {
                 let Some(spec_name) = self.doc.hole_spec(&spec_id).map(|s| s.name.clone()) else {
@@ -1102,9 +1112,15 @@ impl Session {
                 Ok(format!("已刪除孔規格「{spec_name}」"))
             }
             Command::AddHole { target, position, direction, spec_id, depth_override } => {
-                let Some(spec_name) = self.doc.hole_spec(&spec_id).map(|s| s.name.clone()) else {
+                let Some(spec) = self.doc.hole_spec(&spec_id).cloned() else {
                     return Err("找不到孔規格".into());
                 };
+                let spec_name = spec.name.clone();
+                let effective_depth = match depth_override {
+                    Some(d) => d.to_option(),
+                    None => spec.depth,
+                };
+                let notice = thread_notice_suffix(&spec, effective_depth);
                 if self.doc.holes_for_target(&target).is_none() {
                     return Err("找不到要打孔的實體或零件".into());
                 }
@@ -1125,7 +1141,7 @@ impl Session {
                 )?;
                 self.history.push(&prev);
                 self.dirty = true;
-                Ok(format!("已打孔（{spec_name}）"))
+                Ok(format!("已打孔（{spec_name}）{notice}"))
             }
             Command::DeleteHole { target, hole_id } => {
                 let Some(holes) = self.doc.holes_for_target(&target) else {
@@ -3790,7 +3806,7 @@ fn step_asm() -> StepAssembly {
                     depth_override: None,
                 })
                 .unwrap();
-            assert_eq!(msg, "已打孔（孔 A：配 M6 螺絲）");
+            assert_eq!(msg, "已打孔（孔 A：配 M6 螺絲）；螺距未知，牙型未切削，僅切底孔（編輯規格補上螺距即可切真牙型）");
         }
         let flat = s.doc.flatten(false);
         assert!(matches!(&*flat[0].geom, Geom::Bool { .. }));
@@ -3809,7 +3825,7 @@ fn step_asm() -> StepAssembly {
                 countersink: None,
             })
             .unwrap();
-        assert_eq!(msg, "已更新孔規格「孔 A：配 M6 螺絲」（2 顆孔一起更新）");
+        assert_eq!(msg, "已更新孔規格「孔 A：配 M6 螺絲」（2 顆孔一起更新）；底孔徑與公稱徑／螺距不合，牙型未切削，僅切底孔");
         assert_eq!(s.doc.hole_spec(&spec_a).unwrap().diameter, 6.5);
         s.execute(Command::Undo).unwrap();
         assert_eq!(s.doc.hole_spec(&spec_a).unwrap().diameter, 6.0);
@@ -4046,7 +4062,7 @@ fn step_asm() -> StepAssembly {
                     depth_override,
                 })
                 .unwrap();
-            assert_eq!(msg, "已打孔（孔 A）");
+            assert_eq!(msg, "已打孔（孔 A）；螺距未知，牙型未切削，僅切底孔（編輯規格補上螺距即可切真牙型）");
         }
         let holes = s.doc.holes_for_target(&target).unwrap();
         assert_eq!(holes.len(), 2);

@@ -203,13 +203,27 @@ impl Engine {
     }
 
     fn build(&mut self, node: &Node) -> Result<Shape, String> {
-        if let Some((s, used)) = self.shapes.get_mut(&node.key) {
+        self.build_degrade(node, false)
+    }
+
+    /// `degrade`：內螺紋牙溝刀具（Thread profile=2）退回底孔圓柱。
+    /// 差集切削失敗且刀具含牙溝時自動以 degrade 重試一次（見 Bool 分支），
+    /// 牙型切不動至少留下底孔，不讓宿主整顆消失。快取鍵加後綴區分。
+    fn build_degrade(&mut self, node: &Node, degrade: bool) -> Result<Shape, String> {
+        let key = if degrade { format!("{}#tap", node.key) } else { node.key.clone() };
+        if let Some((s, used)) = self.shapes.get_mut(&key) {
             self.tick += 1;
             *used = self.tick;
             return Ok(s.clone());
         }
         let s = match &node.kind {
-            Kind::Prim { kind, params } => prim(*kind, params)?,
+            Kind::Prim { kind, params } => {
+                if degrade && *kind == 9 && params.get(4) == Some(&2.0) {
+                    prim(2, &[params[0] / 2.0 - params[3], params[2]])?
+                } else {
+                    prim(*kind, params)?
+                }
+            }
             Kind::Step { hash } => {
                 let data = self.blobs.get(hash).ok_or_else(|| format!("NEED_BLOB {hash}"))?;
                 let s = Shape::read_step(data).map_err(|e| format!("無法讀取這個 STEP 檔（格式不正確或已損壞）：{e}"))?;
@@ -217,30 +231,23 @@ impl Engine {
                 s
             }
             Kind::Bool { op, groups } => {
-                let mut built = Vec::new();
-                for g in groups {
-                    let mut acc: Option<Shape> = None;
-                    for (m, child) in g {
-                        let s = self.build(child)?.transform(m)?;
-                        acc = Some(match acc {
-                            Some(a) => a.boolean(0, &s)?,
-                            None => s,
-                        });
+                match self.build_bool(*op, groups, degrade) {
+                    Ok(s) => s,
+                    // 牙型切削失敗退回底孔重試（只退這棵子樹的牙溝刀具）
+                    Err(e) if *op == 1 && !degrade
+                        && groups.iter().flatten().any(|(_, n)| node_has_internal_thread(n)) =>
+                    {
+                        let _ = e;
+                        self.build_bool(*op, groups, true)?
                     }
-                    built.push(acc.ok_or("沒有運算元")?);
+                    Err(e) => return Err(e),
                 }
-                let mut it = built.into_iter();
-                let mut acc = it.next().ok_or("沒有運算元")?;
-                for s in it {
-                    acc = acc.boolean(u32::from(*op), &s)?;
-                }
-                acc
             }
             Kind::Extrude { profile, dist, draft } => Shape::extrude(&profile.loops, profile.point, *dist, *draft)?,
             Kind::Revolve { profile, axis, angle } => Shape::revolve(&profile.loops, profile.point, axis, *angle)?,
-            Kind::FaceExtrude { base, face, dist, draft } => self.build(base)?.face_extrude(*face, *dist, *draft)?,
-            Kind::Blend { base, edges, value, chamfer } => self.build(base)?.blend(edges, *value, *chamfer)?,
-            Kind::Shell { base, faces, t, dir } => self.build(base)?.shell(faces, *t, u32::from(*dir))?,
+            Kind::FaceExtrude { base, face, dist, draft } => self.build_degrade(base, degrade)?.face_extrude(*face, *dist, *draft)?,
+            Kind::Blend { base, edges, value, chamfer } => self.build_degrade(base, degrade)?.blend(edges, *value, *chamfer)?,
+            Kind::Shell { base, faces, t, dir } => self.build_degrade(base, degrade)?.shell(faces, *t, u32::from(*dir))?,
             Kind::Mesh { hash, merge } => {
                 let data = self.blobs.get(hash).ok_or_else(|| format!("NEED_BLOB {hash}"))?;
                 let s = mesh_solid(data, u32::from(*merge))?.0;
@@ -248,15 +255,36 @@ impl Engine {
                 s
             }
             Kind::Text { z, height, data } => Shape::text(data, *z, *height)?,
-            Kind::EdgeTweak { base, edges, points, delta } => self.build(base)?.edge_tweak(edges, points, *delta)?,
+            Kind::EdgeTweak { base, edges, points, delta } => self.build_degrade(base, degrade)?.edge_tweak(edges, points, *delta)?,
             Kind::Rebuild { m, kind, data } => Shape::rebuild(u32::from(*kind), data)?.transform(m)?,
             Kind::StepPart { hash, part } => {
                 let (protos, _) = self.load_assembly_protos(hash)?;
                 protos.get(*part as usize).cloned().ok_or_else(|| "裝配體零件編號超出範圍".to_owned())?
             }
         };
-        self.cache_shape(node.key.clone(), s.clone());
+        self.cache_shape(key, s.clone());
         Ok(s)
+    }
+
+    fn build_bool(&mut self, op: u8, groups: &[Vec<([f64; 16], Node)>], degrade: bool) -> Result<Shape, String> {
+        let mut built = Vec::new();
+        for g in groups {
+            let mut acc: Option<Shape> = None;
+            for (m, child) in g {
+                let s = self.build_degrade(child, degrade)?.transform(m)?;
+                acc = Some(match acc {
+                    Some(a) => a.boolean(0, &s)?,
+                    None => s,
+                });
+            }
+            built.push(acc.ok_or("沒有運算元")?);
+        }
+        let mut it = built.into_iter();
+        let mut acc = it.next().ok_or("沒有運算元")?;
+        for s in it {
+            acc = acc.boolean(u32::from(op), &s)?;
+        }
+        Ok(acc)
     }
 
     /// 回應：u32×8（頂點數、索引數、面數、邊線浮點數、邊數、實體數、壞面數、補好的面數）、
@@ -331,6 +359,19 @@ fn positive(values: &[f64], names: &[&str]) -> Result<(), String> {
     }
 }
 
+/// 子樹裡有沒有內螺紋牙溝刀具（Thread prim profile=2）。
+fn node_has_internal_thread(node: &Node) -> bool {
+    match &node.kind {
+        Kind::Prim { kind, params } => *kind == 9 && params.get(4) == Some(&2.0),
+        Kind::Bool { groups, .. } => groups.iter().flatten().any(|(_, n)| node_has_internal_thread(n)),
+        Kind::FaceExtrude { base, .. }
+        | Kind::Blend { base, .. }
+        | Kind::Shell { base, .. }
+        | Kind::EdgeTweak { base, .. } => node_has_internal_thread(base),
+        _ => false,
+    }
+}
+
 /// kind 與參數順序見 cadrum/src/d123.cpp；檢查條件和 V15 makePrim 相同
 pub(crate) fn prim(kind: u8, p: &[f64]) -> Result<Shape, String> {
     let need = [3, 1, 2, 3, 2, 3, 3, 3, 1, 7];
@@ -355,6 +396,22 @@ pub(crate) fn prim(kind: u8, p: &[f64]) -> Result<Shape, String> {
             positive(&p[1..3], &["半徑", "高"])?;
         }
         // 螺紋 d, pitch, h, clearance, profile, hand, leadIn：完整檢查（含訊息）在畫面端 validateThreadParams
+        // profile=2 是內螺紋牙溝刀具（螺紋孔真牙型）：d=公稱徑、clearance=牙高，
+        // 小徑半徑 = d/2 − clearance；參數不合或掃掠失敗時退回底孔圓柱，
+        // 不讓整顆宿主消失（退回條件與提示在 doc/session 層先擋一輪）。
+        9 if p[4] == 2.0 => {
+            let minor_r = p[0] / 2.0 - p[3];
+            let valid = p[0] > 0.0 && p[1] > 0.0 && p[2] > 0.0 && p[3] > 0.01
+                && p[3] <= 0.7 * p[1] && p[2] / p[1] <= 60.0 && minor_r > 0.1
+                && p[1] <= minor_r * 2.0;
+            if valid {
+                return Shape::prim(9, &p).or_else(|_| Shape::prim(2, &[minor_r, p[2]]));
+            }
+            if minor_r > 0.0 && p[2] > 0.0 {
+                return Shape::prim(2, &[minor_r, p[2]]);
+            }
+            return Err("螺紋參數不正確".into());
+        }
         9 => {
             let depth = if p[4] == 1.0 { 0.5 } else { 0.6134 } * p[1];
             if p[0] <= 0.0 || p[1] <= 0.0 || p[2] <= 0.0 || p[2] / p[1] > 60.0 || p[0] / 2.0 - p[3] - depth <= 0.1 {

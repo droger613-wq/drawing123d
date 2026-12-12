@@ -154,7 +154,13 @@ impl OcctManifoldKernel {
     }
 
     fn build_geom(&mut self, geom: &Geom) -> Result<Shape, String> {
-        let key = geom_key(geom);
+        self.build_geom_degrade(geom, false)
+    }
+
+    /// `degrade`：內螺紋牙溝刀具（Thread profile=2）退回底孔圓柱；
+    /// 差集切削失敗時自動重試（比照 engine lib.rs 的 wire 路徑）。
+    fn build_geom_degrade(&mut self, geom: &Geom, degrade: bool) -> Result<Shape, String> {
+        let key = if degrade { format!("{}#tap", geom_key(geom)) } else { geom_key(geom) };
         if let Some((s, used)) = self.shapes.get_mut(&key) {
             self.tick += 1;
             *used = self.tick;
@@ -162,33 +168,35 @@ impl OcctManifoldKernel {
         }
         let s = match geom {
             Geom::Prim { kind, params } => {
-                let defaults = kind.default_params();
-                let vals: Vec<f64> = kind
-                    .param_names()
-                    .iter()
-                    .map(|name| params.get(*name).or_else(|| defaults.get(*name)).copied().unwrap_or(0.0))
-                    .collect();
-                prim(kind.id(), &vals)?
+                if degrade
+                    && *kind == geom::PrimKind::Thread
+                    && params.get("profile") == Some(&2.0)
+                {
+                    let d = params.get("d").copied().unwrap_or(0.0);
+                    let clr = params.get("clearance").copied().unwrap_or(0.0);
+                    let h = params.get("h").copied().unwrap_or(0.0);
+                    prim(2, &[d / 2.0 - clr, h])?
+                } else {
+                    let defaults = kind.default_params();
+                    let vals: Vec<f64> = kind
+                        .param_names()
+                        .iter()
+                        .map(|name| params.get(*name).or_else(|| defaults.get(*name)).copied().unwrap_or(0.0))
+                        .collect();
+                    prim(kind.id(), &vals)?
+                }
             }
             Geom::Bool { op, groups } => {
-                let mut built = Vec::new();
-                for g in groups {
-                    let mut acc: Option<Shape> = None;
-                    for operand in g {
-                        let part = self.build_geom(&operand.geom)?.transform(&operand.m)?;
-                        acc = Some(match acc {
-                            Some(a) => a.boolean(0, &part)?,
-                            None => part,
-                        });
+                match self.build_bool_geom(*op, groups, degrade) {
+                    Ok(s) => s,
+                    Err(e) if *op == BoolOp::Cut && !degrade
+                        && groups.iter().flatten().any(|o| geom_has_internal_thread(&o.geom)) =>
+                    {
+                        let _ = e;
+                        self.build_bool_geom(*op, groups, true)?
                     }
-                    built.push(acc.ok_or("沒有運算元")?);
+                    Err(e) => return Err(e),
                 }
-                let mut it = built.into_iter();
-                let mut acc = it.next().ok_or("沒有運算元")?;
-                for part in it {
-                    acc = acc.boolean(u32::from(op.id()), &part)?;
-                }
-                acc
             }
             Geom::Imported { data, hash, part, .. } => {
                 if let Some(pid) = part {
@@ -202,20 +210,20 @@ impl OcctManifoldKernel {
                 let m = decode_mesh_b64(data)?;
                 solid_from_mesh(&m, 2)?.0
             }
-            Geom::FaceExtrude { base, face, dist, draft, .. } => self.build_geom(base)?.face_extrude(*face, *dist, *draft)?,
-            Geom::Fillet { base, edges, r, .. } => self.build_geom(base)?.blend(edges, *r, false)?,
-            Geom::Chamfer { base, edges, d, .. } => self.build_geom(base)?.blend(edges, *d, true)?,
+            Geom::FaceExtrude { base, face, dist, draft, .. } => self.build_geom_degrade(base, degrade)?.face_extrude(*face, *dist, *draft)?,
+            Geom::Fillet { base, edges, r, .. } => self.build_geom_degrade(base, degrade)?.blend(edges, *r, false)?,
+            Geom::Chamfer { base, edges, d, .. } => self.build_geom_degrade(base, degrade)?.blend(edges, *d, true)?,
             Geom::Shell { base, faces, t, dir, .. } => {
                 let dir_code = match dir.as_deref() {
                     Some("out") => 1,
                     Some("both") => 2,
                     _ => 0,
                 };
-                self.build_geom(base)?.shell(faces, *t, dir_code)?
+                self.build_geom_degrade(base, degrade)?.shell(faces, *t, dir_code)?
             }
             Geom::EdgeTweak { base, edges, points, delta, .. } => {
                 let pts: Vec<f64> = points.iter().flat_map(|p| p.iter().copied()).collect();
-                self.build_geom(base)?.edge_tweak(edges, &pts, *delta)?
+                self.build_geom_degrade(base, degrade)?.edge_tweak(edges, &pts, *delta)?
             }
             Geom::Extrude { profile, dist, draft } => {
                 let loops = encode_loops(&profile.entities);
@@ -240,6 +248,32 @@ impl OcctManifoldKernel {
         };
         self.cache_shape(key, s.clone());
         Ok(s)
+    }
+
+    fn build_bool_geom(
+        &mut self,
+        op: BoolOp,
+        groups: &[Vec<geom::Operand>],
+        degrade: bool,
+    ) -> Result<Shape, String> {
+        let mut built = Vec::new();
+        for g in groups {
+            let mut acc: Option<Shape> = None;
+            for operand in g {
+                let part = self.build_geom_degrade(&operand.geom, degrade)?.transform(&operand.m)?;
+                acc = Some(match acc {
+                    Some(a) => a.boolean(0, &part)?,
+                    None => part,
+                });
+            }
+            built.push(acc.ok_or("沒有運算元")?);
+        }
+        let mut it = built.into_iter();
+        let mut acc = it.next().ok_or("沒有運算元")?;
+        for part in it {
+            acc = acc.boolean(u32::from(op.id()), &part)?;
+        }
+        Ok(acc)
     }
 
     /// 讀取舊版 123D Design（`.123dx`）：轉換為 STEP、解析裝配與預先網格化（累計無法網格化的面數）。
@@ -325,6 +359,24 @@ pub struct Imported123dx {
     pub meshes: Vec<(String, DisplayMesh)>,
     pub skipped: Vec<String>,
     pub bad_faces: u32,
+}
+
+/// 子樹裡有沒有內螺紋牙溝刀具（Thread prim profile=2）。
+fn geom_has_internal_thread(g: &Geom) -> bool {
+    match g {
+        Geom::Prim { kind, params } => {
+            *kind == geom::PrimKind::Thread && params.get("profile") == Some(&2.0)
+        }
+        Geom::Bool { groups, .. } => {
+            groups.iter().flatten().any(|o| geom_has_internal_thread(&o.geom))
+        }
+        Geom::FaceExtrude { base, .. }
+        | Geom::Fillet { base, .. }
+        | Geom::Chamfer { base, .. }
+        | Geom::EdgeTweak { base, .. }
+        | Geom::Shell { base, .. } => geom_has_internal_thread(base),
+        _ => false,
+    }
 }
 
 fn counts_to_ranges(counts: &[u32]) -> Vec<FaceRange> {
@@ -927,6 +979,96 @@ mod direct_tests {
             tris.extend_from_slice(&res.positions[i as usize * 3..i as usize * 3 + 3]);
         }
         assert!(check_watertight(&tris, 1e-4).watertight);
+    }
+
+    #[test]
+    fn internal_thread_cutter_cuts_more_than_tap_drill() {
+        // 內螺紋真牙型：M6×1.0、底孔 Ø5、盲孔深 6（刀具長 6.5 含 margin），
+        // 從 20×20×10 方塊頂面往下切。真牙體積小於僅底孔、面數增加，
+        // 且切削量符合牙溝量級（多切約 21mm³，盲孔底在深 6 處）。
+        let mut k = OcctManifoldKernel::new();
+        let host = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: [("w".into(), 20.0), ("d".into(), 20.0), ("h".into(), 10.0)].into(),
+        };
+        // 刀具局部 +Z 朝下（繞 X 轉 180°）、原點在頂面上方 0.5
+        let m: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 10.5, 1.0];
+        let cut = |cutter: Geom| Geom::Bool {
+            op: BoolOp::Cut,
+            groups: vec![
+                vec![geom::Operand { geom: host.clone(), m: ID }],
+                vec![geom::Operand { geom: cutter, m }],
+            ],
+        };
+        let tap = Geom::Prim {
+            kind: geom::PrimKind::Cylinder,
+            params: [("r".into(), 2.5), ("h".into(), 6.5)].into(),
+        };
+        let thread = Geom::Prim {
+            kind: geom::PrimKind::Thread,
+            params: [
+                ("d".into(), 6.0),
+                ("pitch".into(), 1.0),
+                ("h".into(), 6.5),
+                ("clearance".into(), 0.5),
+                ("profile".into(), 2.0),
+                ("hand".into(), 1.0),
+                ("leadIn".into(), 0.0),
+            ]
+            .into(),
+        };
+        let tap_mesh = k.mesh(&cut(tap)).unwrap();
+        let thread_mesh = k.mesh(&cut(thread)).unwrap();
+        let tap_expected = 4000.0 - std::f64::consts::PI * 2.5 * 2.5 * 6.0;
+        assert!((tap_mesh.mesh.volume - tap_expected).abs() < 1.0, "底孔體積 {}", tap_mesh.mesh.volume);
+        let extra = tap_mesh.mesh.volume - thread_mesh.mesh.volume;
+        assert!(extra > 5.0 && extra < 40.0, "牙溝多切量 {extra}（預期約 21）");
+        assert!(
+            thread_mesh.mesh.faces.len() > tap_mesh.mesh.faces.len() + 2,
+            "真牙面數 {} 應多於底孔 {}",
+            thread_mesh.mesh.faces.len(),
+            tap_mesh.mesh.faces.len()
+        );
+        // 盲孔深度正確：牙型刀具本身體積 ≈ 底孔圓柱（Ø5×6.5）＋牙溝（約 6.5 圈）
+        let cutter_only = Geom::Prim {
+            kind: geom::PrimKind::Thread,
+            params: [
+                ("d".into(), 6.0),
+                ("pitch".into(), 1.0),
+                ("h".into(), 6.5),
+                ("clearance".into(), 0.5),
+                ("profile".into(), 2.0),
+                ("hand".into(), 1.0),
+                ("leadIn".into(), 0.0),
+            ]
+            .into(),
+        };
+        let cm = k.mesh(&cutter_only).unwrap();
+        let cyl_vol = std::f64::consts::PI * 2.5 * 2.5 * 6.5;
+        assert!(cm.mesh.volume > cyl_vol + 5.0, "刀具體積 {} vs 底孔圓柱 {cyl_vol}", cm.mesh.volume);
+        assert!((cm.mesh.bbox.max[2] - 6.5).abs() < 0.01, "刀具長即盲孔深＋margin：{:?}", cm.mesh.bbox);
+    }
+
+    #[test]
+    fn internal_thread_invalid_params_fall_back_to_tap_drill() {
+        // 牙高超過 0.7 螺距（參數不合）：退回底孔圓柱，不報錯、不消失
+        let mut k = OcctManifoldKernel::new();
+        let bad = Geom::Prim {
+            kind: geom::PrimKind::Thread,
+            params: [
+                ("d".into(), 6.0),
+                ("pitch".into(), 1.0),
+                ("h".into(), 6.0),
+                ("clearance".into(), 2.0),
+                ("profile".into(), 2.0),
+                ("hand".into(), 1.0),
+                ("leadIn".into(), 0.0),
+            ]
+            .into(),
+        };
+        let m = k.mesh(&bad).unwrap();
+        // 退回小徑圓柱 r = 3 − 2 = 1、h = 6
+        assert!((m.mesh.volume - std::f64::consts::PI * 6.0).abs() < 0.1, "{}", m.mesh.volume);
     }
 
     #[test]

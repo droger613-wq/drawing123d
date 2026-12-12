@@ -321,6 +321,10 @@ const EXACT: &[(&str, &str)] = &[
     ("爆炸狀態下不能對齊或面貼附，請先歸位（爆炸 0%）再擺放", "err.core_session.explode_blocked"),
     // V0.20 階段 4：挖孔與共用孔規格（session/doc 新增訊息；帶變數的在 PATTERNS）
     ("已刪除孔", "msg.core_session.hole_deleted"),
+    // 真螺紋牙型：退回底孔／牙數上限提示（doc thread_notice，session 串接）
+    ("螺距未知，牙型未切削，僅切底孔（編輯規格補上螺距即可切真牙型）", "msg.core_session.thread_no_pitch"),
+    ("底孔徑與公稱徑／螺距不合，牙型未切削，僅切底孔", "msg.core_session.thread_bad_params"),
+    ("牙數超過上限，牙型只切前段，其餘為底孔", "msg.core_session.thread_turn_cap"),
     ("孔規格名稱不可空白", "err.core_session.hole_spec_name_blank"),
     ("孔徑必須大於 0", "err.core_session.hole_diameter_positive"),
     ("螺紋規格不可空白", "err.core_session.hole_thread_blank"),

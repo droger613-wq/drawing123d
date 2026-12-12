@@ -726,6 +726,8 @@ detail_thread = "螺紋 {thread}"
 custom_thread_pitch = "客製螺紋 × {value}"
 custom_thread_diameter = "客製螺紋 Ø{value}"
 detail_pitch = "螺距 {pitch} mm"
+detail_thread_modeled = "真牙型 Ø{nominal}"
+detail_tap_only = "僅底孔（牙型未切）"
 detail_counterbore = "沉孔 Ø{diameter} 深 {depth} mm"
 detail_countersink = "埋頭 Ø{diameter} 深 {depth} mm"
 refs = "{count} 顆孔使用中"
@@ -1482,7 +1484,7 @@ body = "想法是「先挖好一個孔，把這個孔的外型存起來，之後
 
 [help.thread_holes]
 title = "螺紋孔"
-body = "螺紋孔是先定規格、命名，之後點面自動鑽：\n1. 建規格：內建 M3–M12 粗牙（螺距＋底孔徑自動帶入），也可以客製孔徑／標示。\n2. 命名後，選這個命名孔，點面連打，不必先選零件；一般實體也能打。\n3. 每次選貫穿或盲孔。\n4. 注意：螺紋目前是規格標示（例如 M6 × 1.0），實際切削用底孔徑，不切螺旋牙型。"
+body = "螺紋孔是先定規格、命名，之後點面自動鑽：\n1. 建規格：內建 M3–M12 粗牙（螺距＋底孔徑自動帶入），也可以客製孔徑／標示。\n2. 命名後，選這個命名孔，點面連打，不必先選零件；一般實體也能打。\n3. 每次選貫穿或盲孔。\n4. 切削切真螺旋牙型：底孔是小徑，60° 三角牙溝往外切到公稱徑（例如 M6 切到 Ø6）；公稱徑由標示（M6）推導，客製規格用底孔徑＋螺距推導。\n5. 限制：牙型最多切 48 圈，貫穿孔或超深盲孔超過的部分是底孔；螺距未知（舊檔客製規格）或底孔徑與公稱徑／螺距不合時只切底孔，打孔時會提示。切削失敗也會自動退回底孔。舊檔有螺距的孔載入後自動變真牙型。"
 
 [help.exploded]
 title = "爆炸圖"
@@ -1832,6 +1834,9 @@ hole_already_spec = "這顆孔已是「{a}」"
 hole_spec_changed = "已將這顆孔改為「{a}」"
 hole_spec_replaced = "已將 {a} 顆孔由「{b}」改為「{c}」"
 hole_deleted = "已刪除孔"
+thread_no_pitch = "螺距未知，牙型未切削，僅切底孔（編輯規格補上螺距即可切真牙型）"
+thread_bad_params = "底孔徑與公稱徑／螺距不合，牙型未切削，僅切底孔"
+thread_turn_cap = "牙數超過上限，牙型只切前段，其餘為底孔"
 shared_captured = "已將「{a}」納入零件庫共用孔{b}"
 shared_renamed = "已將共用孔改名為「{a}」"
 shared_deleted = "已刪除共用孔「{a}」"

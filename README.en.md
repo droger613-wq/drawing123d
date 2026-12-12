@@ -20,7 +20,7 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - Sketching and extrude, revolve, shell, fillet, chamfer, push/pull faces
 - 2D sketch constraints: coincident, horizontal/vertical, parallel/perpendicular, tangent, equal, point-on-entity, dimensions (distance/angle/radius), individually disableable
 - STEP assembly import and part library: instance reuse, exploded view; solids can be made into library parts ("Make Part") with geometry editing
-- Holes: shared holes (capture an existing hole's sketch profile, click a face to cut, editing the sketch updates every hole); named threaded holes (built-in M3–M12 and custom specs; thread is a label, cutting uses the tap-drill diameter, no helical thread profile)
+- Holes: shared holes (capture an existing hole's sketch profile, click a face to cut, editing the sketch updates every hole); named threaded holes (built-in M3–M12 and custom specs; real helical thread profile cut from the tap-drill minor diameter out to the nominal diameter, up to 48 turns, falling back to the tap drill when parameters do not fit or cutting fails)
 - 3D text: place at any point on a face, load custom font files (TTF/OTF/TTC, including on the web)
 - Boolean operations, rectangular/circular/path patterns, mirror, align
 - STL mesh import and mesh-to-solid conversion

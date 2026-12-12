@@ -166,9 +166,21 @@ impl PrimKind {
             }
             Self::Thread => {
                 let (d, pitch, h, clr, prof) = (get("d"), get("pitch"), get("h"), get("clearance"), get("profile"));
-                let depth = if (prof - 1.0).abs() < 1e-6 { 0.5 } else { 0.6134 } * pitch;
-                if d <= 0.0 || pitch <= 0.0 || h <= 0.0 || clr < 0.0 || h / pitch > 60.0 || d / 2.0 - clr - depth <= 0.1 {
-                    return Err("螺紋參數不正確（請檢查外徑、螺距、高度與間隙）".into());
+                if (prof - 2.0).abs() < 1e-6 {
+                    // profile=2：內螺紋牙溝刀具（螺紋孔真牙型切削，doc 組裝、
+                    // 非使用者基本形體）。d=公稱徑（大徑）、clearance=牙高
+                    // （(公稱徑−底孔徑)/2），小徑半徑 = d/2 − clearance。
+                    let minor_r = d / 2.0 - clr;
+                    if d <= 0.0 || pitch <= 0.0 || h <= 0.0 || clr <= 0.01 || clr > 0.7 * pitch
+                        || h / pitch > 60.0 || minor_r <= 0.1 || pitch > minor_r * 2.0
+                    {
+                        return Err("螺紋參數不正確（請檢查外徑、螺距、高度與間隙）".into());
+                    }
+                } else {
+                    let depth = if (prof - 1.0).abs() < 1e-6 { 0.5 } else { 0.6134 } * pitch;
+                    if d <= 0.0 || pitch <= 0.0 || h <= 0.0 || clr < 0.0 || h / pitch > 60.0 || d / 2.0 - clr - depth <= 0.1 {
+                        return Err("螺紋參數不正確（請檢查外徑、螺距、高度與間隙）".into());
+                    }
                 }
             }
         }

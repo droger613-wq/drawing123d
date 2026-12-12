@@ -708,23 +708,23 @@ pub fn thread_preset(designation: &str) -> Option<&'static ThreadPreset> {
 
 /// 螺紋孔規格（V0.21 起 HoleSpec 改為螺紋專用；V0.20 是一般圓孔規格）：
 /// 一份命名規格可被全檔案多顆孔引用，先設定好存起來，之後按命名孔
-/// 點實體或 Instance 的面就照規格鑽。`diameter` 是攻牙底孔徑（實際切削直徑），
-/// `thread` 是螺紋標示（例如 `M6 × 1.0`），`pitch` 是螺距（mm）；
-/// 螺紋只是標示，不產生螺旋牙型。`depth=None` 是貫穿，`Some(mm)` 是
-/// 盲孔深（自打孔面起算）。沉孔／埋頭保留（螺孔也可加沉孔）。
-/// 改這裡的內容，全部引用它的孔一起變。
+/// 點實體或 Instance 的面就照規格鑽。`diameter` 是攻牙底孔徑（內螺紋
+/// 小徑），`thread` 是螺紋標示（例如 `M6 × 1.0`），`pitch` 是螺距（mm）。
+/// 切削切真螺旋牙型（60° 三角牙）：底孔為小徑，牙溝往外切到公稱徑
+/// （大徑）附近；公稱徑推導與退回底孔的條件見 `thread_profile`。
+/// `depth=None` 是貫穿，`Some(mm)` 是盲孔深（自打孔面起算）。
+/// 沉孔／埋頭保留（螺孔也可加沉孔）。改這裡的內容，全部引用它的孔一起變。
 ///
-/// 相容：舊 `.d123`（版本 6、沒有 `pitch` 欄位、`thread` 可能為空的
-/// 一般孔規格）讀入時由 `load_data` 遷移為客製螺紋規格——補上客製
-/// 標示、`pitch=None`（螺距未知，編輯規格時可補），孔徑／深度／沉孔
-/// 與既有孔實例原樣保留，切削結果不變。新檔仍寫版本 6：`pitch` 是
-/// 新增的可選欄位，舊版 app 讀新檔會忽略它，標示與底孔徑照常切削，
-/// 只有用舊版存回才會遺失螺距。
+/// 相容：不新增欄位、不升 `.d123` 版本。舊檔規格只要有 `pitch`，
+/// 載入後既有孔自動變真牙型（幾何會變，這是本版的預期行為）；
+/// `pitch=None` 的舊檔遷移客製規格（螺距未知）維持只切底孔，
+/// 編輯規格補上螺距後即切真牙。舊版 app 讀新檔：欄位不變，
+/// 照舊只切底孔，不會拒絕檔案。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HoleSpec {
     pub id: String,
     pub name: String,
-    /// 攻牙底孔徑（mm），實際切削直徑。
+    /// 攻牙底孔徑（mm），內螺紋小徑。
     pub diameter: f64,
     /// 螺紋標示（例如 `M6 × 1.0`）；舊檔遷移後為客製標示，不再為空。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -738,7 +738,74 @@ pub struct HoleSpec {
     pub countersink: Option<HoleCountersink>,
 }
 
+/// 真牙型切削的牙數（圈數）上限：效能保護。貫穿孔不知道宿主厚度，
+/// 牙型刀具只切前 `MAX_THREAD_TURNS` 圈，之後的孔壁是底孔徑；
+/// 盲孔深超過上限時同樣只切前段（打孔時提示，見 `thread_notice`）。
+pub const MAX_THREAD_TURNS: f64 = 48.0;
+
 impl HoleSpec {
+    /// 公稱徑（大徑，mm）推導：優先解析螺紋標示開頭的 `M<數字>`
+    /// （`M6 × 1.0`、`M10x1.5`、`m8` 都可）；標示沒有公稱徑
+    /// （客製標示）時用「底孔徑＋螺距」——標準攻牙底孔約為公稱徑
+    /// 減一個螺距（M6：5.0＋1.0＝6.0、M12：10.2＋1.75≈12）。
+    /// 螺距未知且標示也沒有公稱徑時回 `None`。
+    pub fn nominal_diameter(&self) -> Option<f64> {
+        if let Some(thread) = &self.thread {
+            let t = thread.trim();
+            if let Some(rest) = t.strip_prefix(['M', 'm']) {
+                let num: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .collect();
+                if let Ok(v) = num.parse::<f64>()
+                    && v.is_finite()
+                    && v > 0.0
+                {
+                    return Some(v);
+                }
+            }
+        }
+        self.pitch
+            .filter(|p| p.is_finite() && *p > 0.0)
+            .map(|p| self.diameter + p)
+    }
+
+    /// 真牙型切削參數 `(公稱徑, 螺距)`；`None` 表示退回只切底孔。
+    /// 退回條件：螺距未知、公稱徑推不出來、底孔徑不小於公稱徑
+    /// （牙高 ≤ 0）、牙高（(公稱徑−底孔徑)/2）超過 0.7 個螺距
+    /// （底孔太小，牙溝截面會自交）、或螺距大於底孔徑（螺旋升角
+    /// 過大，掃掠不穩）。ISO 粗牙的牙高約 0.5 個螺距，都在範圍內。
+    pub fn thread_profile(&self) -> Option<(f64, f64)> {
+        let pitch = self.pitch.filter(|p| p.is_finite() && *p > 0.0)?;
+        let nominal = self.nominal_diameter()?;
+        let height = (nominal - self.diameter) / 2.0;
+        if height <= 0.01
+            || height > 0.7 * pitch
+            || pitch > self.diameter
+            || self.diameter <= 0.4
+        {
+            return None;
+        }
+        Some((nominal, pitch))
+    }
+
+    /// 牙型未切／只切前段時的中文提示（session 串在操作訊息後，
+    /// core_msg 同步翻譯）；真牙型完整切削時回 `None`。
+    /// `depth` 是這顆孔的實際深度（`None` 貫穿：宿主厚度未知，
+    /// 不因牙數上限提示，限制寫在 help）。
+    pub fn thread_notice(&self, depth: Option<f64>) -> Option<&'static str> {
+        match self.thread_profile() {
+            None => Some(if self.pitch.is_none() {
+                "螺距未知，牙型未切削，僅切底孔（編輯規格補上螺距即可切真牙型）"
+            } else {
+                "底孔徑與公稱徑／螺距不合，牙型未切削，僅切底孔"
+            }),
+            Some((_, pitch)) => depth
+                .filter(|d| *d > MAX_THREAD_TURNS * pitch)
+                .map(|_| "牙數超過上限，牙型只切前段，其餘為底孔"),
+        }
+    }
+
     /// 檢查規格內容；錯誤訊息是中文，session 直接回傳給使用者。
     /// 不強制 `thread`／`pitch` 有值：舊檔遷移的客製規格螺距未知，
     /// 仍須能切削；新建／編輯走 `normalized` 會補上標示。
@@ -819,7 +886,7 @@ impl HoleSpec {
     }
 
     /// 舊檔遷移：一般孔規格（無螺紋標示）轉客製螺紋規格，
-    /// 孔徑／深度／沉孔不動，既有孔切削結果不變。
+    /// 孔徑／深度／沉孔不動；螺距未知，牙型不切、僅切底孔。
     pub(crate) fn migrate_legacy(&mut self) {
         if self.thread.as_deref().is_none_or(|t| t.trim().is_empty()) {
             self.thread = Some(self.custom_label());
@@ -3544,18 +3611,47 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
         let m = hole_cutter_matrix(hole.position, outward, margin);
         // 貫穿孔用足夠長的刀具；盲孔深自打孔面起算（再加表面外 margin）。
         // 深度以這顆孔的覆寫優先，沒有覆寫用規格深度（舊檔的孔）
-        let length = margin + hole.effective_depth(spec).unwrap_or(10_000.0);
-        cutters.push(Operand {
+        let depth = hole.effective_depth(spec);
+        let length = margin + depth.unwrap_or(10_000.0);
+        let tap_cylinder = |h: f64| Operand {
             geom: Geom::Prim {
                 kind: PrimKind::Cylinder,
-                params: [
-                    ("r".into(), spec.diameter / 2.0),
-                    ("h".into(), length),
-                ]
-                .into(),
+                params: [("r".into(), spec.diameter / 2.0), ("h".into(), h)].into(),
             },
             m,
-        });
+        };
+        match spec.thread_profile() {
+            // 真牙型刀具：Thread prim 的 profile=2 是內螺紋牙溝刀具
+            // （底孔圓柱＋螺旋三角牙溝，見 cadrum d123.cpp），
+            // d=公稱徑、clearance=(公稱徑−底孔徑)/2 即牙高。
+            // 牙數上限保護效能：牙型只切前 MAX_THREAD_TURNS 圈，
+            // 貫穿／超深盲孔的其餘孔壁由底孔圓柱刀具補切。
+            Some((nominal, pitch)) => {
+                let cap = MAX_THREAD_TURNS * pitch;
+                let thread_len = margin + depth.unwrap_or(cap).min(cap);
+                cutters.push(Operand {
+                    geom: Geom::Prim {
+                        kind: PrimKind::Thread,
+                        params: [
+                            ("d".into(), nominal),
+                            ("pitch".into(), pitch),
+                            ("h".into(), thread_len),
+                            ("clearance".into(), (nominal - spec.diameter) / 2.0),
+                            ("profile".into(), 2.0),
+                            ("hand".into(), 1.0),
+                            ("leadIn".into(), 0.0),
+                        ]
+                        .into(),
+                    },
+                    m,
+                });
+                if depth.is_none_or(|d| d > cap) {
+                    cutters.push(tap_cylinder(length));
+                }
+            }
+            // 退回底孔：螺距未知（舊檔遷移）或參數不合，見 thread_profile
+            None => cutters.push(tap_cylinder(length)),
+        }
         if let Some(cs) = spec.countersink {
             let cs_length = margin + cs.depth;
             let geom = if cs.conical {
@@ -5544,6 +5640,128 @@ mod tests {
         assert!(doc.add_hole_target(&target, [0.0; 3], [0.0, 0.0, 1.0], &spec_b, Some(HoleDepth::Blind(0.0))).is_err());
         assert!(doc.add_hole_target(&HoleTarget::Solid("s_nope".into()), [0.0; 3], [0.0, 0.0, 1.0], &spec_b, None).is_err());
         assert_eq!(doc.holes_for_target(&target).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn thread_profile_derivation_and_fallback() {
+        let spec = |diameter: f64, thread: Option<&str>, pitch: Option<f64>| HoleSpec {
+            id: "s".into(),
+            name: "規格".into(),
+            diameter,
+            thread: thread.map(str::to_owned),
+            pitch,
+            depth: None,
+            countersink: None,
+        };
+        // 內建粗牙：標示解析公稱徑，牙高約半個螺距，全部可切真牙
+        for p in THREAD_PRESETS {
+            let s = spec(p.tap_drill_diameter, Some(&p.label()), Some(p.pitch));
+            assert_eq!(s.nominal_diameter(), Some(p.nominal_diameter), "{}", p.designation);
+            assert_eq!(s.thread_profile(), Some((p.nominal_diameter, p.pitch)), "{}", p.designation);
+            assert_eq!(s.thread_notice(None), None);
+        }
+        // 客製標示沒有公稱徑：底孔徑＋螺距推導（M5×0.75 底孔 4.25 → 5.0）
+        let custom = spec(4.25, Some("custom × 0.75"), Some(0.75));
+        assert_eq!(custom.nominal_diameter(), Some(5.0));
+        assert_eq!(custom.thread_profile(), Some((5.0, 0.75)));
+        // 舊檔遷移客製規格（螺距未知）：退回底孔並提示補螺距
+        let legacy = spec(5.0, Some("custom Ø5"), None);
+        assert_eq!(legacy.thread_profile(), None);
+        assert!(legacy.thread_notice(None).unwrap().contains("螺距未知"));
+        // 底孔徑等於公稱徑（牙高 0）或底孔太小（牙高 > 0.7 螺距）：退回底孔
+        assert_eq!(spec(6.0, Some("M6 × 1.0"), Some(1.0)).thread_profile(), None);
+        assert_eq!(spec(3.0, Some("M6 × 1.0"), Some(1.0)).thread_profile(), None);
+        assert!(spec(6.0, Some("M6 × 1.0"), Some(1.0))
+            .thread_notice(None)
+            .unwrap()
+            .contains("僅切底孔"));
+        // 盲孔深超過牙數上限：提示牙型只切前段；上限內不提示
+        let m6 = spec(5.0, Some("M6 × 1.0"), Some(1.0));
+        assert_eq!(m6.thread_notice(Some(MAX_THREAD_TURNS)), None);
+        assert!(m6.thread_notice(Some(MAX_THREAD_TURNS + 1.0)).unwrap().contains("牙數超過上限"));
+    }
+
+    #[test]
+    fn thread_cutters_blind_through_and_cap() {
+        let mut doc = Doc::default();
+        let solid_id = doc.add_solid(
+            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Transform::default(),
+            "方塊",
+            None,
+        );
+        let target = HoleTarget::Solid(solid_id);
+        let spec = doc
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .unwrap();
+        // 盲孔 6（上限內）：一支真牙型刀具，長 = margin 0.5 + 6
+        doc.add_hole_target(&target, [-5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(6.0))).unwrap();
+        // 貫穿：牙型刀具切前 48 圈＋底孔圓柱補其餘孔壁
+        doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Through)).unwrap();
+        // 盲孔 100（超過上限）：牙型切前 48mm＋底孔圓柱切到孔底
+        doc.add_hole_target(&target, [5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(100.0))).unwrap();
+        let flat = doc.flatten(false);
+        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let kinds: Vec<(geom::PrimKind, f64)> = groups[1]
+            .iter()
+            .map(|op| match &op.geom {
+                Geom::Prim { kind, params } => (*kind, params["h"]),
+                other => panic!("prim cutter: {other:?}"),
+            })
+            .collect();
+        assert_eq!(kinds.len(), 5, "{kinds:?}");
+        assert_eq!(kinds[0], (geom::PrimKind::Thread, 6.5), "盲孔真牙型刀具");
+        assert_eq!(kinds[1], (geom::PrimKind::Thread, 48.5), "貫穿牙型切前 48 圈");
+        assert!(kinds[2].0 == geom::PrimKind::Cylinder && kinds[2].1 > 10_000.0, "貫穿底孔補切");
+        assert_eq!(kinds[3], (geom::PrimKind::Thread, 48.5), "超深盲孔牙型切前段");
+        assert_eq!(kinds[4], (geom::PrimKind::Cylinder, 100.5), "超深盲孔底孔切到孔底");
+        // 牙型刀具參數：d=公稱徑、clearance=牙高、profile=2 內螺紋
+        let Geom::Prim { params, .. } = &groups[1][0].geom else { panic!("thread prim") };
+        assert_eq!(params["d"], 6.0);
+        assert_eq!(params["pitch"], 1.0);
+        assert_eq!(params["clearance"], 0.5);
+        assert_eq!(params["profile"], 2.0);
+    }
+
+    #[test]
+    fn old_file_holes_become_threaded_or_stay_tap_drill() {
+        // 相容策略：不新增欄位、不升版。舊檔規格有 pitch → 既有孔
+        // 載入後自動切真牙型；pitch 未知（舊檔遷移客製）→ 僅底孔。
+        let build = |pitch: Option<f64>| {
+            let mut doc = Doc::default();
+            let solid_id = doc.add_solid(
+                Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+                Transform::default(),
+                "方塊",
+                None,
+            );
+            let spec = doc
+                .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), pitch, Some(6.0), None)
+                .unwrap();
+            doc.add_hole_target(
+                &HoleTarget::Solid(solid_id),
+                [0.0, 0.0, 10.0],
+                [0.0, 0.0, 1.0],
+                &spec,
+                None,
+            )
+            .unwrap();
+            let json = doc.to_project_json().unwrap();
+            assert!(json.contains("\"version\":8"), "不升版：{json}");
+            let mut back = Doc::default();
+            back.load_data(Doc::parse_project_json(&json).unwrap());
+            let flat = back.flatten(false);
+            let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+            groups[1]
+                .iter()
+                .map(|op| match &op.geom {
+                    Geom::Prim { kind, .. } => *kind,
+                    other => panic!("prim cutter: {other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(build(Some(1.0)), vec![geom::PrimKind::Thread], "有螺距的舊孔變真牙");
+        assert_eq!(build(None), vec![geom::PrimKind::Cylinder], "螺距未知的舊孔僅底孔");
     }
 
     #[test]

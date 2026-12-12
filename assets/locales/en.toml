@@ -726,6 +726,8 @@ detail_thread = "thread {thread}"
 custom_thread_pitch = "Custom thread × {value}"
 custom_thread_diameter = "Custom thread Ø{value}"
 detail_pitch = "pitch {pitch} mm"
+detail_thread_modeled = "modeled thread Ø{nominal}"
+detail_tap_only = "tap drill only (no thread profile)"
 detail_counterbore = "counterbore Ø{diameter} depth {depth} mm"
 detail_countersink = "countersink Ø{diameter} depth {depth} mm"
 refs = "used by {count} holes"
@@ -1482,7 +1484,7 @@ body = "The idea: drill one hole, save its profile, then click faces elsewhere t
 
 [help.thread_holes]
 title = "Thread holes"
-body = "Define the spec once, name it, then click faces to drill automatically:\n1. Create a spec: built-in M3–M12 coarse thread (pitch and tap-drill diameter filled in), or a custom diameter/label.\n2. Select the named hole and click faces to drill repeatedly; no need to select a part first, and ordinary solids work too.\n3. Choose through or blind each time.\n4. Note: the thread is a spec label (e.g. M6 × 1.0); cutting uses the tap-drill diameter and does not model a helical thread."
+body = "Define the spec once, name it, then click faces to drill automatically:\n1. Create a spec: built-in M3–M12 coarse thread (pitch and tap-drill diameter filled in), or a custom diameter/label.\n2. Select the named hole and click faces to drill repeatedly; no need to select a part first, and ordinary solids work too.\n3. Choose through or blind each time.\n4. Cutting models a real helical thread: the tap drill is the minor diameter and a 60° triangular groove is cut out to the nominal diameter (e.g. M6 cuts to Ø6). The nominal diameter comes from the label (M6), or tap drill + pitch for custom specs.\n5. Limits: at most 48 thread turns are modeled; beyond that (through holes, very deep blind holes) the bore stays at tap-drill diameter. If the pitch is unknown (legacy custom specs) or the tap drill does not fit the nominal diameter/pitch, only the tap drill is cut and drilling shows a notice. Cutting failures also fall back to the tap drill automatically. Holes from older files with a pitch become real threads on load."
 
 [help.exploded]
 title = "Exploded view"
@@ -1832,6 +1834,9 @@ hole_already_spec = "This hole already uses \"{a}\""
 hole_spec_changed = "This hole now uses \"{a}\""
 hole_spec_replaced = "Changed {a} holes from \"{b}\" to \"{c}\""
 hole_deleted = "Hole deleted"
+thread_no_pitch = "Pitch unknown: thread profile not cut, tap drill only (add the pitch in the spec to cut a real thread)"
+thread_bad_params = "Tap-drill diameter does not fit the nominal diameter/pitch: thread profile not cut, tap drill only"
+thread_turn_cap = "Thread turn limit reached: profile cut for the first part only, tap drill beyond that"
 shared_captured = "Added \"{a}\" to the part library as a shared hole{b}"
 shared_renamed = "Renamed the shared hole to \"{a}\""
 shared_deleted = "Deleted shared hole \"{a}\""
