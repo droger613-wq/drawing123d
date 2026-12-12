@@ -170,17 +170,28 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::SetExplodeOverride { assembly_id, instance_id, dir, dist } => {
             assembly::set_explode_override(session, assembly_id.as_deref(), instance_id, *dir, *dist)
         }
-        Op::AddHoleSpec { name, diameter, thread, depth, countersink } => {
-            holes::add_hole_spec(session, name, *diameter, thread.as_deref(), *depth, *countersink)
+        Op::AddHoleSpec { name, preset, diameter, thread, pitch, depth, countersink } => {
+            holes::add_hole_spec(
+                session,
+                name.as_deref(),
+                preset.as_deref(),
+                *diameter,
+                thread.as_deref(),
+                *pitch,
+                *depth,
+                *countersink,
+            )
         }
-        Op::UpdateHoleSpec { spec_id, name, diameter, thread, depth, countersink } => {
+        Op::UpdateHoleSpec { spec_id, name, preset, diameter, thread, pitch, depth, countersink } => {
             holes::update_hole_spec(
                 session,
                 kernel,
                 spec_id,
                 name,
+                preset.as_deref(),
                 *diameter,
                 thread.as_deref(),
+                *pitch,
                 *depth,
                 *countersink,
             )

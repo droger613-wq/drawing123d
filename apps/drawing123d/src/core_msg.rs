@@ -308,6 +308,7 @@ const EXACT: &[(&str, &str)] = &[
     ("孔徑必須大於 0", "err.core_session.hole_diameter_positive"),
     ("螺紋規格不可空白", "err.core_session.hole_thread_blank"),
     ("螺紋規格太長", "err.core_session.hole_thread_too_long"),
+    ("螺距必須大於 0", "err.core_session.hole_pitch_positive"),
     ("孔深必須大於 0", "err.core_session.hole_depth_positive"),
     ("沉孔直徑必須大於孔徑", "err.core_session.hole_countersink_diameter"),
     ("沉孔深度必須大於 0", "err.core_session.hole_countersink_depth_positive"),

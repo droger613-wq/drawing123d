@@ -493,6 +493,7 @@ mod tests {
             name: "M6".into(),
             diameter: 6.0,
             thread: None,
+            pitch: None,
             depth: None,
             countersink: None,
         });

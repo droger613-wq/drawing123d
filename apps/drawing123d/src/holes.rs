@@ -1,16 +1,19 @@
-//! V0.20 階段 4：挖孔 UI（instance-local 孔＋共用孔規格 HoleSpec）。
+//! 螺紋孔 UI（V0.21：HoleSpec 改螺紋專用，instance-local 孔＋命名規格）。
 //!
-//! 入口在物件樹視窗頂部（「孔規格」按鈕＋選取 Instance 時的打孔控制區），
-//! 與組裝樹、零件庫、爆炸滑桿放在一起，手機上也是同一區大按鈕好點。
+//! 入口在物件樹視窗頂部（「螺紋孔」按鈕＋打孔控制區），與組裝樹、
+//! 零件庫、爆炸滑桿放在一起，手機上也是同一區大按鈕好點。
 //!
-//! 流程：選取組裝實例或零件庫 Instance → 選／建孔規格 → 按「打孔」
-//! → 在 3D 視圖點該 Instance 的面（方向沿面法線）→ session 指令
-//! `AddHole` 立即布林切削顯示。打孔工具保持啟用可連打多顆，
-//! 按「停止打孔」或 Esc 結束。孔只影響被點的那個 Instance；
-//! 改規格內容、批次換規格才一次影響多顆（核心層語義，UI 不做同步）。
+//! 流程：先設定螺紋規格命名存起來（內建 M3–M12 粗牙自動帶攻牙
+//! 底孔徑與螺距，或客製孔徑／螺距／名稱；深度選貫穿或盲孔）→
+//! 按命名孔（規格清單的「打這個螺孔」或控制區的命名按鈕）進入
+//! 待鑽狀態 → 在 3D 視圖點組裝實例／零件庫 Instance 的面
+//! （方向沿面法線）→ session 指令 `AddHole` 立即布林切削顯示。
+//! 打孔工具保持啟用可連打多顆，按「停止打孔」或 Esc 結束。
+//! 螺紋只是標示，切削用底孔徑、不切牙型。孔只影響被點的那個
+//! Instance；改規格內容、批次換規格才一次影響多顆（核心層語義）。
 
 use crate::App;
-use doc::{HoleCountersink, HoleSpec, SceneNode};
+use doc::{HoleCountersink, HoleSpec, SceneNode, THREAD_PRESETS};
 use eframe::egui::{self, Context, Key, Rect, RichText};
 use glam::DVec3;
 use session::{Command, HoleSpecScope};
@@ -22,11 +25,11 @@ use ui_kit::LIGHT_CAD;
 pub(crate) struct HoleState {
     /// 孔規格管理面板（浮動視窗）是否開著。
     pub(crate) open: bool,
-    /// 目前選定的孔規格（打孔用）。
+    /// 目前選定的命名螺孔規格（打孔用）。
     selected_spec_id: Option<String>,
     /// 打孔工具是否啟用（啟用時點 Instance 的面就打孔）。
     pub(crate) armed: bool,
-    /// 新增／編輯孔規格對話框。
+    /// 新增／編輯螺紋孔規格對話框。
     dialog: Option<HoleSpecDialog>,
     /// 單一 Instance 批次換規格的來源／目標規格。
     batch_from: Option<String>,
@@ -35,13 +38,23 @@ pub(crate) struct HoleState {
     replace_targets: HashMap<String, String>,
 }
 
-/// 新增／編輯孔規格對話框的欄位（`spec_id=None` 是新增）。
+/// 新增／編輯螺紋孔規格對話框的欄位（`spec_id=None` 是新增）。
+/// `preset` 是 `THREAD_PRESETS` 的索引，`None` 是客製規格；
+/// 選內建規格自動帶底孔徑／螺距／標示，之後仍可改孔徑與螺距。
 struct HoleSpecDialog {
     spec_id: Option<String>,
+    preset: Option<usize>,
     name: String,
+    /// 名稱還是自動產生的（換規格時跟著換）；使用者改過就不再覆寫。
+    name_auto: bool,
+    /// 攻牙底孔徑（切削徑）。
     diameter: f64,
-    thread_enabled: bool,
+    /// 螺紋標示（例如 `M6 × 1.0`）。
     thread: String,
+    /// 標示還是自動產生的（改螺距時跟著換）；使用者改過就不再覆寫。
+    thread_auto: bool,
+    pitch_enabled: bool,
+    pitch: f64,
     through: bool,
     depth: f64,
     countersink_enabled: bool,
@@ -67,6 +80,7 @@ enum PanelAction {
 
 enum ControlAction {
     AddSpec,
+    UseSpec(String),
     TogglePanel,
     ToggleDrill,
     SetHoleSpec { hole_id: String, spec_id: String },
@@ -121,7 +135,7 @@ impl App {
         self.holes.dialog.is_some()
     }
 
-    /// 孔規格顯示明細：孔徑、貫穿／盲孔深、螺紋、沉孔、引用數。
+    /// 螺孔規格顯示明細：底孔徑、貫穿／盲孔深、螺紋標示、螺距、沉孔、引用數。
     fn hole_spec_detail(&self, spec: &HoleSpec) -> String {
         let mut detail = match spec.depth {
             None => self.tr_args(
@@ -139,6 +153,13 @@ impl App {
         if let Some(thread) = &spec.thread {
             detail.push_str(" · ");
             detail.push_str(&self.tr_args("panel.holes.detail_thread", &[("thread", thread.as_str())]));
+        }
+        if let Some(pitch) = spec.pitch {
+            detail.push_str(" · ");
+            detail.push_str(&self.tr_args(
+                "panel.holes.detail_pitch",
+                &[("pitch", &trim_num(pitch))],
+            ));
         }
         if let Some(cs) = spec.countersink {
             detail.push_str(" · ");
@@ -210,13 +231,28 @@ impl App {
     // ---------- 新增／編輯孔規格 ----------
 
     fn open_add_hole_spec_dialog(&mut self) {
-        let n = self.session.doc.hole_specs.len() + 1;
+        // 預設先選最常用的 M6：底孔徑／螺距／標示／名稱自動帶好，
+        // 使用者改名稱或換規格即可存成命名螺孔
+        let preset = THREAD_PRESETS.iter().position(|p| p.designation == "M6");
+        let m6 = preset.map(|i| THREAD_PRESETS[i]);
+        let default_name = m6
+            .map(|p| {
+                self.tr_args(
+                    "panel.holes.default_thread_name",
+                    &[("designation", p.designation)],
+                )
+            })
+            .unwrap_or_default();
         self.holes.dialog = Some(HoleSpecDialog {
             spec_id: None,
-            name: self.tr_args("panel.holes.default_name", &[("n", &n.to_string())]),
-            diameter: 6.0,
-            thread_enabled: false,
-            thread: String::new(),
+            preset,
+            name: default_name,
+            name_auto: true,
+            diameter: m6.map(|p| p.tap_drill_diameter).unwrap_or(5.0),
+            thread: m6.map(|p| p.label()).unwrap_or_default(),
+            thread_auto: true,
+            pitch_enabled: true,
+            pitch: m6.map(|p| p.pitch).unwrap_or(1.0),
             through: true,
             depth: 10.0,
             countersink_enabled: false,
@@ -230,12 +266,26 @@ impl App {
         let Some(spec) = self.session.doc.hole_spec(&spec_id).cloned() else {
             return;
         };
+        // 標示以內建代號開頭（例如 M6 × 0.75）就認回該內建規格，
+        // 底孔徑／螺距維持規格存的值（可能已被使用者改過）
+        let preset = spec.thread.as_deref().and_then(|thread| {
+            THREAD_PRESETS.iter().position(|p| {
+                thread == p.designation
+                    || thread
+                        .strip_prefix(p.designation)
+                        .is_some_and(|rest| rest.trim_start().starts_with('×'))
+            })
+        });
         self.holes.dialog = Some(HoleSpecDialog {
             spec_id: Some(spec.id),
+            preset,
             name: spec.name,
+            name_auto: false,
             diameter: spec.diameter,
-            thread_enabled: spec.thread.is_some(),
             thread: spec.thread.unwrap_or_default(),
+            thread_auto: preset.is_some(),
+            pitch_enabled: spec.pitch.is_some(),
+            pitch: spec.pitch.unwrap_or(1.0),
             through: spec.depth.is_none(),
             depth: spec.depth.unwrap_or(10.0),
             countersink_enabled: spec.countersink.is_some(),
@@ -266,9 +316,33 @@ impl App {
                 "dialog.holes.add_title"
             })
             .to_owned();
+        let preset_label = self.tr("dialog.holes.preset").to_owned();
+        let custom_label = self.tr("dialog.holes.custom").to_owned();
+        let preset_options: Vec<String> = THREAD_PRESETS
+            .iter()
+            .map(|p| {
+                self.tr_args(
+                    "dialog.holes.preset_option",
+                    &[
+                        ("label", &p.label()),
+                        ("diameter", &trim_num(p.tap_drill_diameter)),
+                    ],
+                )
+            })
+            .collect();
+        let preset_names: Vec<String> = THREAD_PRESETS
+            .iter()
+            .map(|p| {
+                self.tr_args(
+                    "panel.holes.default_thread_name",
+                    &[("designation", p.designation)],
+                )
+            })
+            .collect();
         let name_label = self.tr("dialog.holes.name").to_owned();
         let diameter_label = self.tr("dialog.holes.diameter").to_owned();
-        let thread_label = self.tr("dialog.holes.thread_enabled").to_owned();
+        let thread_label = self.tr("dialog.holes.thread").to_owned();
+        let pitch_label = self.tr("dialog.holes.pitch").to_owned();
         let through_label = self.tr("dialog.holes.through").to_owned();
         let depth_label = self.tr("dialog.holes.depth").to_owned();
         let cs_label = self.tr("dialog.holes.countersink_enabled").to_owned();
@@ -286,21 +360,75 @@ impl App {
             ui.set_width(420.0);
             ui.label(RichText::new(title.as_str()).strong().size(15.0));
             ui.add_space(4.0);
+            // 內建規格下拉：選了自動帶底孔徑／螺距／標示（名稱未改過也跟著換），
+            // 之後仍可改孔徑；選「客製」則孔徑／螺距／標示全部自填
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(preset_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
+                let selected_text = d
+                    .preset
+                    .and_then(|i| preset_options.get(i).cloned())
+                    .unwrap_or_else(|| custom_label.clone());
+                egui::ComboBox::from_id_salt("hole_thread_preset")
+                    .selected_text(selected_text)
+                    .width(240.0)
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(d.preset.is_none(), custom_label.as_str()).clicked() {
+                            d.preset = None;
+                        }
+                        for (i, option) in preset_options.iter().enumerate() {
+                            if ui.selectable_label(d.preset == Some(i), option.as_str()).clicked()
+                                && d.preset != Some(i)
+                            {
+                                d.preset = Some(i);
+                                let preset = THREAD_PRESETS[i];
+                                d.diameter = preset.tap_drill_diameter;
+                                d.pitch = preset.pitch;
+                                d.pitch_enabled = true;
+                                d.thread = preset.label();
+                                d.thread_auto = true;
+                                if d.name_auto {
+                                    d.name = preset_names[i].clone();
+                                }
+                            }
+                        }
+                    });
+            });
             ui.horizontal(|ui| {
                 ui.label(RichText::new(name_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
-                ui.add_sized([260.0, 24.0], egui::TextEdit::singleline(&mut d.name));
+                if ui
+                    .add_sized([260.0, 24.0], egui::TextEdit::singleline(&mut d.name))
+                    .changed()
+                {
+                    d.name_auto = false;
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(thread_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
+                if ui
+                    .add(egui::TextEdit::singleline(&mut d.thread).desired_width(160.0))
+                    .changed()
+                {
+                    d.thread_auto = false;
+                }
             });
             ui.horizontal(|ui| {
                 ui.label(RichText::new(diameter_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
                 ui.add(egui::DragValue::new(&mut d.diameter).speed(0.1).range(0.01..=1000.0));
                 ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
-            });
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut d.thread_enabled, thread_label.as_str());
-                ui.add_enabled(
-                    d.thread_enabled,
-                    egui::TextEdit::singleline(&mut d.thread).desired_width(160.0),
-                );
+                ui.checkbox(&mut d.pitch_enabled, pitch_label.as_str());
+                if ui
+                    .add_enabled(
+                        d.pitch_enabled,
+                        egui::DragValue::new(&mut d.pitch).speed(0.05).range(0.01..=100.0),
+                    )
+                    .changed()
+                    && d.thread_auto
+                    && let Some(preset) = d.preset.map(|i| THREAD_PRESETS[i])
+                {
+                    // 改螺距時自動標示跟著改（M6 × 1.0 → M6 × 0.75）
+                    d.thread = preset.label_with_pitch(d.pitch);
+                }
+                ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
             });
             ui.horizontal(|ui| {
                 ui.checkbox(&mut d.through, through_label.as_str());
@@ -355,10 +483,9 @@ impl App {
             DialogAction::None => self.holes.dialog = Some(d),
             DialogAction::Cancel => {}
             DialogAction::Save => {
-                let thread = d
-                    .thread_enabled
-                    .then(|| d.thread.trim().to_owned())
-                    .filter(|t| !t.is_empty());
+                // 標示留空時 doc 補客製標示；螺距未勾選（舊檔遷移）存 None
+                let thread = Some(d.thread.trim().to_owned()).filter(|t| !t.is_empty());
+                let pitch = d.pitch_enabled.then_some(d.pitch);
                 let depth = (!d.through).then_some(d.depth);
                 let countersink = d.countersink_enabled.then_some(HoleCountersink {
                     diameter: d.countersink_diameter,
@@ -372,6 +499,7 @@ impl App {
                         name: d.name.clone(),
                         diameter: d.diameter,
                         thread,
+                        pitch,
                         depth,
                         countersink,
                     }),
@@ -379,6 +507,7 @@ impl App {
                         name: d.name.clone(),
                         diameter: d.diameter,
                         thread,
+                        pitch,
                         depth,
                         countersink,
                     }),
@@ -400,7 +529,8 @@ impl App {
 
     // ---------- 孔規格管理面板 ----------
 
-    /// 孔規格浮動視窗：規格列表（明細＋引用數）、新增／編輯／刪除、
+    /// 螺紋孔規格浮動視窗：命名規格列表（明細＋引用數）、
+    /// 「打這個螺孔」直接進入待鑽狀態、新增／編輯／刪除、
     /// 每列可把全部引用該規格的孔批次改指到另一規格。
     pub(crate) fn holes_panel_ui(&mut self, ctx: &Context, stage: Rect) {
         // 零件編輯中孔規格庫收起來了（孔是 instance-local，不屬於零件幾何）
@@ -517,7 +647,10 @@ impl App {
         match action {
             Some(PanelAction::Add) => self.open_add_hole_spec_dialog(),
             Some(PanelAction::Use(spec_id)) => {
+                // 按命名孔直接待鑽：點 Instance 的面就照這條規格鑽，可連打
                 self.holes.selected_spec_id = Some(spec_id);
+                self.holes.armed = true;
+                self.set_ok(self.tr("msg.holes.armed").to_owned());
             }
             Some(PanelAction::Edit(spec_id)) => self.open_edit_hole_spec_dialog(spec_id),
             Some(PanelAction::Delete(spec_id)) => {
@@ -578,12 +711,30 @@ impl App {
             }
         });
 
+        // 命名螺孔按鈕列：按下去直接待鑽，點 Instance 的面就鑽
+        // （不必先選取 Instance；被點的 Instance 就是目標）
+        ui.horizontal_wrapped(|ui| {
+            for (id, name) in &options {
+                let selected = self.holes.armed
+                    && self.holes.selected_spec_id.as_deref() == Some(id.as_str());
+                if ui.selectable_label(selected, name.as_str()).clicked() {
+                    action = Some(ControlAction::UseSpec(id.clone()));
+                }
+            }
+        });
+
         // 打孔目標：選取的組裝實例優先，否則選取的 Instance 節點
-        // （與爆炸編輯同一套目標判斷）
+        // （與爆炸編輯同一套目標判斷）。沒選目標不解除待鑽狀態，
+        // 因為按命名孔後是靠點面決定目標；只提示孔清單需要選取。
         let target = self.explode_edit_target();
         let Some((assembly_id, instance_id)) = target else {
-            self.holes.armed = false;
-            let hint = self.tr("panel.holes.need_target").to_owned();
+            let hint = self
+                .tr(if self.holes.armed {
+                    "panel.holes.drilling_hint"
+                } else {
+                    "panel.holes.need_target"
+                })
+                .to_owned();
             ui.label(RichText::new(hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
             self.apply_hole_control_action(action, None);
             return;
@@ -701,6 +852,19 @@ impl App {
     ) {
         match action {
             Some(ControlAction::AddSpec) => self.open_add_hole_spec_dialog(),
+            Some(ControlAction::UseSpec(spec_id)) => {
+                // 再按一次同一條命名孔就停止待鑽（切換）
+                if self.holes.armed
+                    && self.holes.selected_spec_id.as_deref() == Some(spec_id.as_str())
+                {
+                    self.holes.armed = false;
+                    self.set_ok(self.tr("msg.holes.cancelled").to_owned());
+                } else {
+                    self.holes.selected_spec_id = Some(spec_id);
+                    self.holes.armed = true;
+                    self.set_ok(self.tr("msg.holes.armed").to_owned());
+                }
+            }
             Some(ControlAction::TogglePanel) => self.holes.open = !self.holes.open,
             Some(ControlAction::ToggleDrill) => {
                 self.holes.armed = !self.holes.armed;

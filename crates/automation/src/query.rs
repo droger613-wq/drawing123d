@@ -5,7 +5,7 @@ use crate::args::QueryArgs;
 use crate::project;
 use crate::topology::{self, round6};
 use crate::{Api, ApiError, ApiResult, Code};
-use doc::{Doc, FlatSketch, FlatSolid, SceneNode};
+use doc::{Doc, FlatSketch, FlatSolid, HoleFeature, SceneNode};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -75,17 +75,40 @@ fn collect_leaf_ids(n: &SceneNode, out: &mut HashSet<String>) {
     }
 }
 
+/// 孔的 query 揭露：孔 id／規格 id 加上規格的螺紋標示、螺距、
+/// 底孔徑與深度（`depth` null＝貫穿；規格不存在時後四欄為 null），
+/// 量測時看得出這顆孔是哪條命名螺孔規格鑽的。
+fn holes_source_json(doc: &Doc, holes: &[HoleFeature]) -> Value {
+    Value::Array(
+        holes
+            .iter()
+            .map(|h| {
+                let spec = doc.hole_spec(&h.spec_id);
+                json!({
+                    "id": h.id,
+                    "spec_id": h.spec_id,
+                    "spec_name": spec.map(|s| s.name.clone()),
+                    "thread": spec.and_then(|s| s.thread.clone()),
+                    "pitch": spec.and_then(|s| s.pitch),
+                    "diameter": spec.map(|s| s.diameter),
+                    "depth": spec.and_then(|s| s.depth),
+                })
+            })
+            .collect(),
+    )
+}
+
 /// 葉實體的來源標示（既有欄位不變、只加欄位）：組裝實例給
 /// `assembly_id`／`proto_id`／`name`／`part_id`（未連結零件庫為 null）／
-/// `hole_count`；Instance 節點給 `part_id`／`hole_count`；一般 Solid
-/// 不在表裡、不加欄位。`top_id` 在群組內只是最上層節點，組裝實例的
-/// 所屬組裝要看 `assembly_id`。
+/// `hole_count`／`holes`；Instance 節點給 `part_id`／`hole_count`／
+/// `holes`；一般 Solid 不在表裡、不加欄位。`top_id` 在群組內只是
+/// 最上層節點，組裝實例的所屬組裝要看 `assembly_id`。
 fn source_map(doc: &Doc) -> HashMap<String, Value> {
-    fn walk(n: &SceneNode, out: &mut HashMap<String, Value>) {
+    fn walk(doc: &Doc, n: &SceneNode, out: &mut HashMap<String, Value>) {
         match n {
             SceneNode::Group(g) => {
                 for c in &g.children {
-                    walk(c, out);
+                    walk(doc, c, out);
                 }
             }
             SceneNode::Assembly(a) => {
@@ -98,6 +121,7 @@ fn source_map(doc: &Doc) -> HashMap<String, Value> {
                             "name": inst.name,
                             "part_id": inst.part_id,
                             "hole_count": inst.holes.len(),
+                            "holes": holes_source_json(doc, &inst.holes),
                         }),
                     );
                 }
@@ -105,7 +129,11 @@ fn source_map(doc: &Doc) -> HashMap<String, Value> {
             SceneNode::Instance(i) => {
                 out.insert(
                     i.id.clone(),
-                    json!({"part_id": i.part_id, "hole_count": i.holes.len()}),
+                    json!({
+                        "part_id": i.part_id,
+                        "hole_count": i.holes.len(),
+                        "holes": holes_source_json(doc, &i.holes),
+                    }),
                 );
             }
             SceneNode::Solid(_) | SceneNode::Sketch(_) => {}
@@ -113,7 +141,7 @@ fn source_map(doc: &Doc) -> HashMap<String, Value> {
     }
     let mut out = HashMap::new();
     for n in &doc.nodes {
-        walk(n, &mut out);
+        walk(doc, n, &mut out);
     }
     out
 }

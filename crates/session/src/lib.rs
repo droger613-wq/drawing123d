@@ -138,20 +138,24 @@ pub enum Command {
     SavePartEdit { data: String, hash: String, asm: StepAssembly },
     /// 取消零件編輯：丟掉編輯場景，回到進入編輯前的文件狀態，不記 Undo。
     CancelPartEdit,
-    /// 新增共用孔規格（V0.20 階段 4），單筆 Undo。
+    /// 新增命名螺紋孔規格（V0.21 螺紋專用）：`diameter` 是攻牙底孔徑，
+    /// `thread` 是螺紋標示、`pitch` 是螺距（客製規格自填，內建規格
+    /// 由 UI／CLI 帶入預設值）。單筆 Undo。
     AddHoleSpec {
         name: String,
         diameter: f64,
         thread: Option<String>,
+        pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
     },
-    /// 編輯共用孔規格內容：全部引用它的孔一起變，單筆 Undo。
+    /// 編輯命名螺紋孔規格內容：全部引用它的孔一起變，單筆 Undo。
     UpdateHoleSpec {
         spec_id: String,
         name: String,
         diameter: f64,
         thread: Option<String>,
+        pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
     },
@@ -893,24 +897,25 @@ impl Session {
                 };
                 Ok(format!("已取消編輯零件「{}」，保留原零件", state.part_name))
             }
-            Command::AddHoleSpec { name, diameter, thread, depth, countersink } => {
+            Command::AddHoleSpec { name, diameter, thread, pitch, depth, countersink } => {
                 // 先用暫時規格驗證，失敗不壓歷程、不留殘留
                 let probe = doc::HoleSpec {
                     id: String::new(),
                     name: name.clone(),
                     diameter,
                     thread: thread.clone(),
+                    pitch,
                     depth,
                     countersink,
                 };
                 probe.validate()?;
                 let prev = self.doc.to_data();
-                self.doc.add_hole_spec(name.clone(), diameter, thread, depth, countersink)?;
+                self.doc.add_hole_spec(name.clone(), diameter, thread, pitch, depth, countersink)?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已新增孔規格「{}」", name.trim()))
             }
-            Command::UpdateHoleSpec { spec_id, name, diameter, thread, depth, countersink } => {
+            Command::UpdateHoleSpec { spec_id, name, diameter, thread, pitch, depth, countersink } => {
                 if self.doc.hole_spec(&spec_id).is_none() {
                     return Err("找不到孔規格".into());
                 }
@@ -919,13 +924,14 @@ impl Session {
                     name: name.clone(),
                     diameter,
                     thread: thread.clone(),
+                    pitch,
                     depth,
                     countersink,
                 };
                 probe.validate()?;
                 let count = self.doc.hole_spec_ref_count(&spec_id);
                 let prev = self.doc.to_data();
-                self.doc.update_hole_spec(&spec_id, name.clone(), diameter, thread, depth, countersink)?;
+                self.doc.update_hole_spec(&spec_id, name.clone(), diameter, thread, pitch, depth, countersink)?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已更新孔規格「{}」（{count} 顆孔一起更新）", name.trim()))
@@ -2631,6 +2637,7 @@ fn step_asm() -> StepAssembly {
             name: "孔 A".into(),
             diameter: 6.0,
             thread: None,
+            pitch: None,
             depth: None,
             countersink: None,
         })
@@ -2805,7 +2812,7 @@ fn step_asm() -> StepAssembly {
         let part_id = s.doc.part_library.parts[0].part_id.clone();
         s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform { p: [50.0, 0.0, 0.0], ..Default::default() } }).unwrap();
         // 第一顆 Instance 打孔：編輯零件幾何後孔要保留（instance-local）
-        s.execute(Command::AddHoleSpec { name: "孔 A".into(), diameter: 6.0, thread: None, depth: None, countersink: None }).unwrap();
+        s.execute(Command::AddHoleSpec { name: "孔 A".into(), diameter: 6.0, thread: None, pitch: None, depth: None, countersink: None }).unwrap();
         let spec_id = s.doc.hole_specs[0].id.clone();
         s.execute(Command::AddHole {
             assembly_id: None,
@@ -2841,7 +2848,7 @@ fn step_asm() -> StepAssembly {
         assert!(s.execute(Command::DeletePart { part_id: part_id.clone() }).is_err());
         assert!(s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).is_err());
         assert!(s
-            .execute(Command::AddHoleSpec { name: "孔 B".into(), diameter: 4.0, thread: None, depth: None, countersink: None })
+            .execute(Command::AddHoleSpec { name: "孔 B".into(), diameter: 4.0, thread: None, pitch: None, depth: None, countersink: None })
             .is_err());
         assert!(s.execute(Command::NewDoc).is_err());
         assert!(s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).is_err(), "不能重複進入編輯");
@@ -3197,6 +3204,7 @@ fn step_asm() -> StepAssembly {
             name: name.into(),
             diameter,
             thread: None,
+            pitch: None,
             depth: None,
             countersink: None,
         })
@@ -3237,6 +3245,7 @@ fn step_asm() -> StepAssembly {
                 name: "孔 A：配 M6 螺絲".into(),
                 diameter: 6.5,
                 thread: Some("M6 × 1.0".into()),
+                pitch: Some(1.0),
                 depth: None,
                 countersink: None,
             })
@@ -3297,6 +3306,66 @@ fn step_asm() -> StepAssembly {
     }
 
     #[test]
+    fn command_named_thread_spec_preset_custom_and_drill() {
+        // 命名螺孔流程：先設定規格命名存起來，之後照規格在 Instance 面上鑽
+        let mut s = Session::default();
+        let asm_id = import_assembly(&mut s, "h1");
+        let inst_id = s.doc.assembly(&asm_id).unwrap().instances[0].id.clone();
+        let preset = doc::thread_preset("M8").unwrap();
+        s.execute(Command::AddHoleSpec {
+            name: "M8 螺孔".into(),
+            diameter: preset.tap_drill_diameter,
+            thread: Some(preset.label()),
+            pitch: Some(preset.pitch),
+            depth: Some(12.0),
+            countersink: None,
+        })
+        .unwrap();
+        let spec_id = s.doc.hole_specs[0].id.clone();
+        let spec = s.doc.hole_spec(&spec_id).unwrap();
+        assert_eq!(spec.diameter, 6.8);
+        assert_eq!(spec.pitch, Some(1.25));
+        assert_eq!(spec.thread.as_deref(), Some("M8 × 1.25"));
+        // 按命名孔鑽：深度用規格設定，連打兩顆
+        for x in [0.0, 5.0] {
+            s.execute(Command::AddHole {
+                assembly_id: Some(asm_id.clone()),
+                instance_id: inst_id.clone(),
+                position: [x, 0.0, 10.0],
+                direction: [0.0, 0.0, 1.0],
+                spec_id: spec_id.clone(),
+            })
+            .unwrap();
+        }
+        assert_eq!(s.doc.holes_for(Some(&asm_id), &inst_id).unwrap().len(), 2);
+        assert!(matches!(&*s.doc.flatten(false)[0].geom, Geom::Bool { .. }));
+        // 客製規格：孔徑／螺距／名稱自填
+        s.execute(Command::AddHoleSpec {
+            name: "客製 M7 細牙".into(),
+            diameter: 6.25,
+            thread: Some("M7 × 0.75".into()),
+            pitch: Some(0.75),
+            depth: None,
+            countersink: None,
+        })
+        .unwrap();
+        assert_eq!(s.doc.hole_specs[1].pitch, Some(0.75));
+        // 螺距不合法：失敗且不留規格、不壓歷程
+        let err = s
+            .execute(Command::AddHoleSpec {
+                name: "壞螺距".into(),
+                diameter: 5.0,
+                thread: None,
+                pitch: Some(0.0),
+                depth: None,
+                countersink: None,
+            })
+            .unwrap_err();
+        assert_eq!(err, "螺距必須大於 0");
+        assert_eq!(s.doc.hole_specs.len(), 2);
+    }
+
+    #[test]
     fn command_hole_failures_leave_no_history_or_residue() {
         let mut s = Session::default();
         let asm_id = import_assembly(&mut s, "h1");
@@ -3310,6 +3379,7 @@ fn step_asm() -> StepAssembly {
                 name: "壞規格".into(),
                 diameter: 0.0,
                 thread: None,
+                pitch: None,
                 depth: None,
                 countersink: None,
             })

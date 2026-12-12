@@ -325,18 +325,83 @@ pub struct HoleCountersink {
     pub conical: bool,
 }
 
-/// 共用孔規格（規劃 4.5）：一份規格可被全檔案多顆孔引用。
-/// `depth=None` 是貫穿孔，`Some(mm)` 是盲孔深（自打孔面起算）。
-/// `thread` 是螺紋標示（例如 `M6 × 1.0`）；實際切削直徑以 `diameter`
-/// 為準（攻牙前鑽孔徑），不產生螺旋牙型，避免通孔螺紋刀具的長度與
-/// 布林穩定性問題。改這裡的內容，全部引用它的孔一起變。
+/// 內建螺紋規格（粗牙，V0.21）：`tap_drill_diameter` 是攻牙前底孔徑
+/// （標準建議值），選規格時自動帶入孔徑與螺距，使用者可再改孔徑。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThreadPreset {
+    /// 規格代號，例如 `M6`。
+    pub designation: &'static str,
+    /// 螺紋公稱直徑（mm）。
+    pub nominal_diameter: f64,
+    /// 螺距（mm）。
+    pub pitch: f64,
+    /// 攻牙底孔徑建議值（mm），即切削孔徑的預設值。
+    pub tap_drill_diameter: f64,
+}
+
+impl ThreadPreset {
+    /// 完整標示，例如 `M6 × 1.0`、`M8 × 1.25`。
+    pub fn label(&self) -> String {
+        self.label_with_pitch(self.pitch)
+    }
+
+    /// 指定螺距的標示（選內建規格後改螺距時用），例如 `M6 × 0.75`。
+    pub fn label_with_pitch(&self, pitch: f64) -> String {
+        format!("{} × {}", self.designation, trim_pitch(pitch))
+    }
+}
+
+/// 螺距顯示：至少一位小數（1.0 不寫成 1），尾隨 0 去掉（1.25 保留）。
+fn trim_pitch(v: f64) -> String {
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0');
+    let s = if s.ends_with('.') { format!("{s}0") } else { s.to_owned() };
+    s
+}
+
+/// 內建常用粗牙螺紋規格表（M3–M12）。
+pub const THREAD_PRESETS: [ThreadPreset; 7] = [
+    ThreadPreset { designation: "M3", nominal_diameter: 3.0, pitch: 0.5, tap_drill_diameter: 2.5 },
+    ThreadPreset { designation: "M4", nominal_diameter: 4.0, pitch: 0.7, tap_drill_diameter: 3.3 },
+    ThreadPreset { designation: "M5", nominal_diameter: 5.0, pitch: 0.8, tap_drill_diameter: 4.2 },
+    ThreadPreset { designation: "M6", nominal_diameter: 6.0, pitch: 1.0, tap_drill_diameter: 5.0 },
+    ThreadPreset { designation: "M8", nominal_diameter: 8.0, pitch: 1.25, tap_drill_diameter: 6.8 },
+    ThreadPreset { designation: "M10", nominal_diameter: 10.0, pitch: 1.5, tap_drill_diameter: 8.5 },
+    ThreadPreset { designation: "M12", nominal_diameter: 12.0, pitch: 1.75, tap_drill_diameter: 10.2 },
+];
+
+/// 以代號查內建規格（大小寫不敏感，`m6` 也可）；查不到回 `None`。
+pub fn thread_preset(designation: &str) -> Option<&'static ThreadPreset> {
+    let d = designation.trim();
+    THREAD_PRESETS.iter().find(|p| p.designation.eq_ignore_ascii_case(d))
+}
+
+/// 螺紋孔規格（V0.21 起 HoleSpec 改為螺紋專用；V0.20 是一般圓孔規格）：
+/// 一份命名規格可被全檔案多顆孔引用，先設定好存起來，之後按命名孔
+/// 點 Instance 的面就照規格鑽。`diameter` 是攻牙底孔徑（實際切削直徑），
+/// `thread` 是螺紋標示（例如 `M6 × 1.0`），`pitch` 是螺距（mm）；
+/// 螺紋只是標示，不產生螺旋牙型。`depth=None` 是貫穿，`Some(mm)` 是
+/// 盲孔深（自打孔面起算）。沉孔／埋頭保留（螺孔也可加沉孔）。
+/// 改這裡的內容，全部引用它的孔一起變。
+///
+/// 相容：舊 `.d123`（版本 6、沒有 `pitch` 欄位、`thread` 可能為空的
+/// 一般孔規格）讀入時由 `load_data` 遷移為客製螺紋規格——補上客製
+/// 標示、`pitch=None`（螺距未知，編輯規格時可補），孔徑／深度／沉孔
+/// 與既有孔實例原樣保留，切削結果不變。新檔仍寫版本 6：`pitch` 是
+/// 新增的可選欄位，舊版 app 讀新檔會忽略它，標示與底孔徑照常切削，
+/// 只有用舊版存回才會遺失螺距。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HoleSpec {
     pub id: String,
     pub name: String,
+    /// 攻牙底孔徑（mm），實際切削直徑。
     pub diameter: f64,
+    /// 螺紋標示（例如 `M6 × 1.0`）；舊檔遷移後為客製標示，不再為空。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
+    /// 螺距（mm）；`None` 是舊檔遷移的客製規格（螺距未知）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -345,6 +410,8 @@ pub struct HoleSpec {
 
 impl HoleSpec {
     /// 檢查規格內容；錯誤訊息是中文，session 直接回傳給使用者。
+    /// 不強制 `thread`／`pitch` 有值：舊檔遷移的客製規格螺距未知，
+    /// 仍須能切削；新建／編輯走 `normalized` 會補上標示。
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
             return Err("孔規格名稱不可空白".into());
@@ -359,6 +426,9 @@ impl HoleSpec {
             if thread.chars().count() > 80 {
                 return Err("螺紋規格太長".into());
             }
+        }
+        if self.pitch.is_some_and(|p| !p.is_finite() || p <= 0.0) {
+            return Err("螺距必須大於 0".into());
         }
         if self.depth.is_some_and(|d| !d.is_finite() || d <= 0.0) {
             return Err("孔深必須大於 0".into());
@@ -377,13 +447,38 @@ impl HoleSpec {
         Ok(())
     }
 
+    /// 客製螺紋標示：有螺距寫 `客製螺紋 × {螺距}`，沒有（舊檔遷移）
+    /// 寫 `客製螺紋 Ø{底孔徑}`，讓規格清單看得出這是螺孔、切削徑多少。
+    fn custom_label(&self) -> String {
+        match self.pitch {
+            Some(pitch) => format!("客製螺紋 × {}", trim_pitch(pitch)),
+            None => {
+                let d = format!("{:.3}", self.diameter);
+                let d = d.trim_end_matches('0').trim_end_matches('.');
+                format!("客製螺紋 Ø{d}")
+            }
+        }
+    }
+
     fn normalized(mut self) -> Self {
         self.name = self.name.trim().to_owned();
         self.thread = self
             .thread
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty());
+        if self.thread.is_none() {
+            // 螺紋專用：沒有標示就補客製標示（舊檔遷移也走這裡）
+            self.thread = Some(self.custom_label());
+        }
         self
+    }
+
+    /// 舊檔遷移：一般孔規格（無螺紋標示）轉客製螺紋規格，
+    /// 孔徑／深度／沉孔不動，既有孔切削結果不變。
+    pub(crate) fn migrate_legacy(&mut self) {
+        if self.thread.as_deref().is_none_or(|t| t.trim().is_empty()) {
+            self.thread = Some(self.custom_label());
+        }
     }
 }
 
@@ -1168,6 +1263,7 @@ impl Doc {
         name: String,
         diameter: f64,
         thread: Option<String>,
+        pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
     ) -> Result<String, String> {
@@ -1176,6 +1272,7 @@ impl Doc {
             name,
             diameter,
             thread,
+            pitch,
             depth,
             countersink,
         }
@@ -1194,6 +1291,7 @@ impl Doc {
         name: String,
         diameter: f64,
         thread: Option<String>,
+        pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
     ) -> Result<(), String> {
@@ -1205,6 +1303,7 @@ impl Doc {
             name,
             diameter,
             thread,
+            pitch,
             depth,
             countersink,
         }
@@ -2251,6 +2350,10 @@ impl Doc {
         self.annotations = data.annotations;
         self.part_library = data.part_library;
         self.hole_specs = data.hole_specs;
+        // 舊檔一般孔規格遷移為客製螺紋規格（補標示，幾何不變，見 HoleSpec）
+        for spec in &mut self.hole_specs {
+            spec.migrate_legacy();
+        }
         // 爆炸百分比夾在 0..=100；非有限值（壞檔）視為未爆炸
         self.explode_percent = if data.explode_percent.is_finite() {
             data.explode_percent.clamp(0.0, 100.0)
@@ -2322,6 +2425,8 @@ impl Doc {
         }
         // 版本 6 才認得孔與共用孔規格：0.19.1 讀到會忽略 hole_specs、
         // flatten 也不切孔，存回就遺失，所以含孔資料必須升 6 讓舊版明確拒絕。
+        // V0.21 螺紋規格只多 pitch 可選欄位，舊版（0.20）讀新檔忽略 pitch、
+        // 標示與底孔徑照常切削，不必升版讓舊版拒絕整個檔案。
         // 版本 5 認得組裝／Instance 節點與零件庫、4 認得自由曲面；
         // 都沒有時仍寫 2 或 3，舊版程式照樣能開。
         let version = if self.has_hole_data() {
@@ -3395,7 +3500,7 @@ mod tests {
         let (mut doc, id) = doc_with_assembly();
         let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
         let spec_a = doc
-            .add_hole_spec("孔 A：配 M6 螺絲".into(), 6.0, Some("M6 × 1.0".into()), None, None)
+            .add_hole_spec("孔 A：配 M6 螺絲".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
             .unwrap();
         // 只在 proto 0 的兩顆實例打孔；proto 1 那顆不打
         doc.add_hole(Some(&id), &ids[0], [1.0, 2.0, 10.0], [0.0, 0.0, 2.0], &spec_a).unwrap();
@@ -3410,7 +3515,7 @@ mod tests {
         let before = flat[0].geom.clone().into_owned();
 
         // 改規格內容：全部引用孔 A 的孔一起變徑，幾何（與 geom_key 輸入）跟著變
-        doc.update_hole_spec(&spec_a, "孔 A：配 M6 螺絲".into(), 10.0, Some("M6 × 1.0".into()), None, None)
+        doc.update_hole_spec(&spec_a, "孔 A：配 M6 螺絲".into(), 10.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
             .unwrap();
         let flat = doc.flatten(false);
         assert_eq!(hole_cutter_radius(&flat[0]), 5.0);
@@ -3426,8 +3531,8 @@ mod tests {
         let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
         let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
         let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
-        let spec_a = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None).unwrap();
-        let spec_b = doc.add_hole_spec("孔 B".into(), 8.0, None, None, None).unwrap();
+        let spec_a = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None).unwrap();
+        let spec_b = doc.add_hole_spec("孔 B".into(), 8.0, None, None, None, None).unwrap();
         let hole0 = doc.add_hole(Some(&id), &ids[0], [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
         doc.add_hole(Some(&id), &ids[2], [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
         doc.add_hole(None, &node_id, [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
@@ -3474,6 +3579,7 @@ mod tests {
                 "沉孔 A".into(),
                 6.0,
                 Some("M6 × 1.0".into()),
+                Some(1.0),
                 Some(12.0),
                 Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: true }),
             )
@@ -3501,6 +3607,7 @@ mod tests {
             "沉孔 A".into(),
             6.0,
             None,
+            None,
             Some(12.0),
             Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }),
         )
@@ -3517,13 +3624,14 @@ mod tests {
     fn hole_spec_validation_and_bad_hole_leave_no_residue() {
         let (mut doc, id) = doc_with_assembly();
         let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
-        assert!(doc.add_hole_spec("  ".into(), 6.0, None, None, None).is_err());
-        assert!(doc.add_hole_spec("孔".into(), 0.0, None, None, None).is_err());
-        assert!(doc.add_hole_spec("孔".into(), 6.0, None, Some(-1.0), None).is_err());
+        assert!(doc.add_hole_spec("  ".into(), 6.0, None, None, None, None).is_err());
+        assert!(doc.add_hole_spec("孔".into(), 0.0, None, None, None, None).is_err());
+        assert!(doc.add_hole_spec("孔".into(), 6.0, None, None, Some(-1.0), None).is_err());
         assert!(doc
             .add_hole_spec(
                 "孔".into(),
                 6.0,
+                None,
                 None,
                 Some(5.0),
                 Some(HoleCountersink { diameter: 6.0, depth: 2.0, conical: false }),
@@ -3534,19 +3642,20 @@ mod tests {
                 "孔".into(),
                 6.0,
                 None,
+                None,
                 Some(5.0),
                 Some(HoleCountersink { diameter: 10.0, depth: 5.0, conical: false }),
             )
             .is_err());
         assert!(doc.hole_specs.is_empty());
 
-        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None).unwrap();
+        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None).unwrap();
         assert!(doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0; 3], &spec).is_err());
         assert!(doc.add_hole(Some(&id), "i_nope", [0.0; 3], [0.0, 0.0, 1.0], &spec).is_err());
         assert!(doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0, 0.0, 1.0], "spec_nope").is_err());
         assert!(doc.holes_for(Some(&id), &inst_id).unwrap().is_empty());
         // 更新成不正確內容不改原規格
-        assert!(doc.update_hole_spec(&spec, "孔 A".into(), -1.0, None, None, None).is_err());
+        assert!(doc.update_hole_spec(&spec, "孔 A".into(), -1.0, None, None, None, None).is_err());
         assert_eq!(doc.hole_spec(&spec).unwrap().diameter, 6.0);
     }
 
@@ -3560,6 +3669,7 @@ mod tests {
                 "孔 A：配 M6 螺絲".into(),
                 6.0,
                 Some("M6 × 1.0".into()),
+                Some(1.0),
                 Some(15.0),
                 Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }),
             )
@@ -3575,6 +3685,8 @@ mod tests {
         assert_eq!(back.hole_specs.len(), 1);
         assert_eq!(back.hole_spec(&spec).unwrap().name, "孔 A：配 M6 螺絲");
         assert_eq!(back.hole_spec(&spec).unwrap().depth, Some(15.0));
+        assert_eq!(back.hole_spec(&spec).unwrap().pitch, Some(1.0));
+        assert!(json.contains("\"pitch\":1.0"), "{json}");
         assert_eq!(back.holes_for(Some(&id), &inst_id).unwrap().len(), 1);
         assert_eq!(hole_cutter_radius(&back.flatten(false)[0]), 3.0);
 
@@ -3585,6 +3697,114 @@ mod tests {
         assert!(!json.contains("hole_specs"), "{json}");
         let data = Doc::parse_project_json(&json).unwrap();
         assert!(data.hole_specs.is_empty());
+    }
+
+    #[test]
+    fn thread_presets_table_values() {
+        // 內建粗牙規格表：代號、公稱徑、螺距、攻牙底孔徑（標準建議值）
+        let table: Vec<(&str, f64, f64, f64)> = THREAD_PRESETS
+            .iter()
+            .map(|p| (p.designation, p.nominal_diameter, p.pitch, p.tap_drill_diameter))
+            .collect();
+        assert_eq!(
+            table,
+            vec![
+                ("M3", 3.0, 0.5, 2.5),
+                ("M4", 4.0, 0.7, 3.3),
+                ("M5", 5.0, 0.8, 4.2),
+                ("M6", 6.0, 1.0, 5.0),
+                ("M8", 8.0, 1.25, 6.8),
+                ("M10", 10.0, 1.5, 8.5),
+                ("M12", 12.0, 1.75, 10.2),
+            ]
+        );
+        assert_eq!(thread_preset("M6").unwrap().label(), "M6 × 1.0");
+        assert_eq!(thread_preset("m8").unwrap().label(), "M8 × 1.25");
+        assert!(thread_preset("M7").is_none());
+        assert!(thread_preset("").is_none());
+    }
+
+    #[test]
+    fn preset_and_custom_thread_spec_drill_with_tap_drill_diameter() {
+        let (mut doc, id) = doc_with_assembly();
+        let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
+        // 內建 M6：底孔徑 5.0、螺距 1.0，命名存起來後照規格鑽
+        let preset = thread_preset("M6").unwrap();
+        let spec = doc
+            .add_hole_spec(
+                "M6 螺孔".into(),
+                preset.tap_drill_diameter,
+                Some(preset.label()),
+                Some(preset.pitch),
+                None,
+                None,
+            )
+            .unwrap();
+        doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
+        assert_eq!(hole_cutter_radius(&doc.flatten(false)[0]), 2.5);
+        // 客製規格：孔徑／螺距自填，沒給標示自動補客製標示
+        let custom = doc
+            .add_hole_spec("客製細牙".into(), 4.5, None, Some(0.75), Some(8.0), None)
+            .unwrap();
+        let custom = doc.hole_spec(&custom).unwrap();
+        assert_eq!(custom.thread.as_deref(), Some("客製螺紋 × 0.75"));
+        assert_eq!(custom.pitch, Some(0.75));
+        assert_eq!(custom.depth, Some(8.0));
+        // 螺距不合法擋下且不留殘留
+        let before = doc.hole_specs.len();
+        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(0.0), None, None).is_err());
+        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(-0.5), None, None).is_err());
+        assert_eq!(doc.hole_specs.len(), before);
+    }
+
+    #[test]
+    fn legacy_hole_spec_migrates_to_custom_thread_spec() {
+        // 舊檔（V0.20 一般孔規格：無 thread、無 pitch）開啟後遷移為
+        // 客製螺紋規格，孔徑與既有孔實例不變，切削半徑相同
+        let (mut doc, id) = doc_with_assembly();
+        let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
+        doc.hole_specs.push(HoleSpec {
+            id: "spec_legacy".into(),
+            name: "舊孔 A".into(),
+            diameter: 6.0,
+            thread: None,
+            pitch: None,
+            depth: Some(9.0),
+            countersink: None,
+        });
+        doc.hole_specs.push(HoleSpec {
+            id: "spec_legacy2".into(),
+            name: "舊孔 B".into(),
+            diameter: 5.0,
+            thread: Some("M6 × 1.0".into()),
+            pitch: None,
+            depth: None,
+            countersink: None,
+        });
+        doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], "spec_legacy")
+            .unwrap();
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":6"), "{json}");
+        assert!(!json.contains("\"pitch\""), "舊規格沒有 pitch 欄位：{json}");
+        let mut back = Doc::default();
+        back.load_data(Doc::parse_project_json(&json).unwrap());
+        let migrated = back.hole_spec("spec_legacy").unwrap();
+        assert_eq!(migrated.thread.as_deref(), Some("客製螺紋 Ø6"));
+        assert_eq!(migrated.pitch, None, "螺距未知不捏造");
+        assert_eq!(migrated.diameter, 6.0);
+        assert_eq!(migrated.depth, Some(9.0));
+        // 舊檔已有螺紋標示者原樣保留
+        assert_eq!(
+            back.hole_spec("spec_legacy2").unwrap().thread.as_deref(),
+            Some("M6 × 1.0")
+        );
+        // 舊孔實例保留、切削不變
+        assert_eq!(back.holes_for(Some(&id), &inst_id).unwrap().len(), 1);
+        assert_eq!(hole_cutter_radius(&back.flatten(false)[0]), 3.0);
+        // 遷移後存回仍是版本 6，標示寫入檔案
+        let json2 = back.to_project_json().unwrap();
+        assert!(json2.contains("\"version\":6"), "{json2}");
+        assert!(json2.contains("客製螺紋"), "{json2}");
     }
 
     fn flat_x(doc: &Doc, id: &str) -> f64 {

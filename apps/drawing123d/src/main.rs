@@ -146,7 +146,7 @@ struct App {
     assembly: assembly_ctrl::AssemblyState,
     /// V0.19 零件庫 UI 狀態（面板開關、納入/編輯/重新匯入對話框）
     parts: parts_library::PartsLibraryState,
-    /// V0.20 挖孔 UI 狀態（孔規格面板、打孔工具、規格對話框）
+    /// 螺紋孔 UI 狀態（命名規格面板、待鑽工具、規格對話框）
     holes: holes::HoleState,
     /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
     step_parsing: bool,
