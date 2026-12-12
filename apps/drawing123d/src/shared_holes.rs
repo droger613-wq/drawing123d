@@ -9,8 +9,8 @@
 //! 盲孔。可連打，Esc 結束。在共用孔視窗按「編輯草圖」打開獨立草圖
 //! 編輯場景（沿用草圖編輯器），存回後全部已挖洞一起重挖。
 //!
-//! 呈現：獨立共用孔視窗（`shared_holes_window_ui`，入口在物件樹
-//! 視窗底部「共用孔」按鈕），與零件庫、螺紋孔三個功能各自開關。
+//! 呈現：獨立共用孔視窗（`shared_holes_window_ui`，入口在上方工具列
+//! 「物件樹」下拉），與零件庫、螺紋孔、爆炸圖四個功能各自開關。
 //! 視窗內上半是待挖控制區（擷取／待挖／深度／選取宿主的已挖洞），
 //! 下半是定義管理區（改名／刪除定義＋每顆共用孔展開已挖洞管理樹：
 //! 點選選取宿主並定位、每列可刪除，見 `collect_shared_hole_uses`）。
@@ -24,7 +24,7 @@ use ui_kit::LIGHT_CAD;
 
 /// App 內的共用孔 UI 狀態（掛在 `App::shared`，作法比照 `HoleState`）。
 pub(crate) struct SharedHoleState {
-    /// 共用孔獨立視窗是否開著（物件樹底部「共用孔」按鈕開關）。
+    /// 共用孔獨立視窗是否開著（工具列「物件樹」下拉開關）。
     pub(crate) open: bool,
     /// 目前選定的共用孔（待挖用）。
     selected_id: Option<String>,
@@ -604,7 +604,7 @@ impl App {
 
     // ---------- 共用孔獨立視窗 ----------
 
-    /// 共用孔浮動視窗（入口在物件樹底部「共用孔」按鈕）：上半待挖
+    /// 共用孔浮動視窗（入口在工具列「物件樹」下拉）：上半待挖
     /// 控制區、下半定義管理區（含已挖洞管理樹），同一捲動區。
     /// 預設位置與物件樹（左上）、零件庫（其右）、螺紋孔規格窗
     /// （holes.rs 預設 636,10）錯開：寬畫面放右側偏下，窄畫面縮寬
@@ -907,7 +907,7 @@ impl App {
             self.parts.open = false;
             self.holes.open = false;
             self.shared.open = false;
-            self.show_tree = true;
+            self.show_exploded = true;
             if let Some(sketch_id) = self.session.selection.first().cloned() {
                 self.enter_sketch_by_id(&sketch_id, now_sec);
             }

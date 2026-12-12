@@ -84,7 +84,11 @@ pub(crate) enum Act {
     ShowAll,
     Material,
     ColorMenu,
-    Tree,
+    /// 物件樹下拉四功能：各自開關自己的視窗
+    PartsLibrary,
+    SharedHoles,
+    ThreadHoles,
+    Exploded,
     Help,
 }
 
@@ -444,7 +448,29 @@ impl App {
                     tool("show", "menu.visibility.show_all", "tool.show.tip", Act::ShowAll).when(has_hidden),
                     tool("material", "tool.material.label", "tool.material.tip", Act::Material).active(self.mat_picker.open),
                     tool("color", "tool.color.label", "tool.color.tip", Act::ColorMenu).when(sel > 0),
-                    // 物件樹不在這裡：0.20.5 拉上一層到上方工具列一級（見 toolbar_ui）
+                ],
+            },
+            // 物件樹：比照基本形體的下拉分類，四個功能各自獨立視窗
+            // （零件庫／共用孔／螺紋孔／爆炸圖）。不再有物件樹共用視窗
+            // 與其底部三按鈕；節點樹＋屬性併入爆炸圖視窗（見 panels.rs）。
+            // 編輯零件／共用孔草圖期間前三個視窗隱藏，下拉項一併停用。
+            Category {
+                id: "tree",
+                icon: "select",
+                label: "tool.select.label",
+                tip: "tool.select.tip",
+                tools: vec![
+                    tool("box", "tool.parts_library.label", "tool.parts_library.tip", Act::PartsLibrary)
+                        .active(self.parts.open)
+                        .when(self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none()),
+                    tool("face-circle", "tool.shared_holes.label", "tool.shared_holes.tip", Act::SharedHoles)
+                        .active(self.shared.open)
+                        .when(self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none()),
+                    tool("thread", "tool.thread_holes.label", "tool.thread_holes.tip", Act::ThreadHoles)
+                        .active(self.holes.open)
+                        .when(self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none()),
+                    tool("move", "tool.exploded.label", "tool.exploded.tip", Act::Exploded)
+                        .active(self.show_exploded),
                 ],
             },
         ]
@@ -491,13 +517,13 @@ impl App {
             return;
         }
         let now = ctx.input(|i| i.time);
-        if !matches!(act, Act::Prim(_) | Act::Face(_) | Act::Help | Act::Tree) {
+        if !matches!(act, Act::Prim(_) | Act::Face(_) | Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded) {
             self.cancel_place();
         }
-        if !matches!(act, Act::Help | Act::Tree | Act::Material | Act::ColorMenu) {
+        if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::Material | Act::ColorMenu) {
             self.input.armed = None;
         }
-        if !matches!(act, Act::Help | Act::Tree | Act::Material | Act::ColorMenu | Act::Undo | Act::Redo | Act::Align | Act::Snap | Act::Pattern(_) | Act::Measure(_) | Act::SmartScale | Act::MeshToSolid | Act::Nurbs(_)) {
+        if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::Material | Act::ColorMenu | Act::Undo | Act::Redo | Act::Align | Act::Snap | Act::Pattern(_) | Act::Measure(_) | Act::SmartScale | Act::MeshToSolid | Act::Nurbs(_)) {
             self.arrange = None;
         }
         match act {
@@ -597,7 +623,10 @@ impl App {
             Act::ShowAll => self.exec(Command::ShowAll),
             Act::Material => self.mat_picker.open = !self.mat_picker.open,
             Act::ColorMenu => self.chrome.menu = Some((Menu::Color, anchor.left_bottom() + vec2(0.0, 4.0), true)),
-            Act::Tree => self.show_tree = !self.show_tree,
+            Act::PartsLibrary => self.parts.open = !self.parts.open,
+            Act::SharedHoles => self.shared.open = !self.shared.open,
+            Act::ThreadHoles => self.holes.open = !self.holes.open,
+            Act::Exploded => self.show_exploded = !self.show_exploded,
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
         }
     }
@@ -698,7 +727,7 @@ impl App {
 
                     for c in &cats {
                         let single = c.tools.len() == 1;
-                        let active = c.tools.iter().any(|t| t.active && matches!(c.id, "construct" | "modify" | "text" | "sketch"));
+                        let active = c.tools.iter().any(|t| t.active && matches!(c.id, "construct" | "modify" | "text" | "sketch" | "tree"));
                         let open = self.chrome.flyout.is_some_and(|(id, _)| id == c.id);
                         let enabled = !single || c.tools[0].enabled;
                         let mut r = tool_tile(ui, &icons, tile(c.icon, self.tr(c.label), !single, active || open, enabled));
@@ -715,14 +744,6 @@ impl App {
                         }
                     }
                     group_separator(ui, h);
-                    // 物件樹拉上一層：原在「編輯」分類下拉最末，0.20.5 起直接
-                    // 放在上方工具列（編輯分類之後、說明之前），一鍵開關、
-                    // 開著時呈 active，不必先展開編輯選單才找得到。
-                    let r = tool_tile(ui, &icons, tile("select", self.tr("tool.select.label"), false, self.show_tree, true))
-                        .on_hover_text(self.tr("tool.select.tip"));
-                    if r.clicked() {
-                        fired = Some((Act::Tree, r.rect));
-                    }
                     let r = tool_tile(ui, &icons, tile("help", self.tr("tool.help.label"), false, self.chrome.help_open, true)).on_hover_text(self.tr("tool.help.tip"));
                     if r.clicked() {
                         fired = Some((Act::Help, r.rect));

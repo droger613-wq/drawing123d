@@ -5,7 +5,9 @@
 //! HoleSpec 是螺紋專用（V0.21）：`preset` 給內建規格代號
 //! （M3/M4/M5/M6/M8/M10/M12 粗牙）自動帶攻牙底孔徑與螺距，
 //! `diameter`／`pitch`／`thread` 可覆寫；不用 preset 就是客製規格
-//! （孔徑／螺距／名稱自填）。螺紋只是標示，切削用底孔徑、不切牙型。
+//! （孔徑／螺距／名稱自填）。切削切真螺旋牙型（底孔為小徑、牙溝
+//! 切到公稱徑，最多 48 圈；螺距未知或參數不合退回底孔，info 的
+//! hole_specs.thread_profile 揭露 modeled／tap_drill_only）。
 //! 孔是 host-local：只影響打孔的那個宿主——一般實體（`solid_id`，
 //! 不必先變零件）、Instance 節點（`instance_id`）、或組裝實例
 //! （再加 `assembly_id`），二選一；位置／方向是宿主局部座標
@@ -140,7 +142,8 @@ fn resolve_thread(
 /// 新增命名螺紋孔規格；新 spec id 出現在 created（可用 `as` 綁定）。
 /// `preset` 給內建規格代號自動帶底孔徑／螺距，`name` 省略時用螺紋
 /// 標示當名稱；客製規格給 `name`／`diameter`／`pitch`。`depth`
-/// 省略＝貫穿。螺紋只是標示，實際切削直徑以底孔徑為準。
+/// 省略＝貫穿。切真螺旋牙型：底孔徑是小徑，牙溝切到公稱徑
+/// （標示 M<數字> 推導，客製規格用底孔徑＋螺距）。
 #[allow(clippy::too_many_arguments)]
 pub fn add_hole_spec(
     session: &mut Session,
@@ -466,6 +469,8 @@ mod tests {
         assert_eq!(specs[0]["thread"], "M4");
         assert_eq!(specs[0]["pitch"], Value::Null, "沒給 pitch／preset 時為 null（客製未填）");
         assert_eq!(specs[0]["depth"], Value::Null, "省略 depth＝貫穿");
+        assert_eq!(specs[0]["nominal_diameter"], 4.0, "標示 M4 推導公稱徑");
+        assert_eq!(specs[0]["thread_profile"], "tap_drill_only", "螺距未知僅切底孔");
         assert_eq!(specs[0]["countersink"], json!({"diameter": 7.0, "depth": 2.0, "conical": false}));
         assert_eq!(specs[0]["ref_count"], 1);
         let node = info["objects"].as_array().unwrap().iter().find(|o| o["id"] == node_id.as_str()).unwrap();
@@ -628,6 +633,8 @@ mod tests {
         assert_eq!(specs[0]["pitch"], 1.0);
         assert_eq!(specs[0]["thread"], "M6 × 1.0");
         assert_eq!(specs[0]["depth"], Value::Null, "省略 depth＝貫穿");
+        assert_eq!(specs[0]["nominal_diameter"], 6.0, "標示推導公稱徑");
+        assert_eq!(specs[0]["thread_profile"], "modeled", "M6 切真牙型");
         assert_eq!(specs[0]["ref_count"], 1);
         // query 揭露孔的規格螺紋／螺距／底孔徑
         let q = query(&dir, "threaded.d123");
@@ -638,12 +645,16 @@ mod tests {
         assert_eq!(qnode["holes"][0]["pitch"], 1.0);
         assert_eq!(qnode["holes"][0]["diameter"], 5.0);
         assert_eq!(qnode["holes"][0]["depth"], Value::Null);
+        assert_eq!(qnode["holes"][0]["nominal_diameter"], 6.0);
+        assert_eq!(qnode["holes"][0]["thread_profile"], "modeled");
         assert_eq!(specs[1]["diameter"], 7.0, "明確 diameter 覆寫 preset 底孔徑 6.8");
         assert_eq!(specs[1]["pitch"], 1.25);
         assert_eq!(specs[1]["thread"], "M8 × 1.25");
         assert_eq!(specs[1]["depth"], 12.0);
         assert_eq!(specs[2]["diameter"], 4.5);
         assert_eq!(specs[2]["pitch"], 0.75);
+        assert_eq!(specs[2]["nominal_diameter"], 5.0, "客製標示 M5 推導公稱徑");
+        assert_eq!(specs[2]["thread_profile"], "modeled");
         // info 揭露內建規格表，CLI 使用者查得到可用 preset
         let presets = info["thread_presets"].as_array().unwrap();
         assert_eq!(presets.len(), 7);

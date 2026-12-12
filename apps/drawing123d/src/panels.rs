@@ -1,5 +1,5 @@
 //! V16 樣式的下方介面：情境工具列、實體邊浮動列、尺寸輸入面板（放置形體／縮放）、
-//! 狀態列、訊息浮窗，以及取代原左側固定面板的「物件樹與屬性」浮動視窗。
+//! 狀態列、訊息浮窗，以及爆炸圖浮動視窗（滑桿＋場景物件樹與屬性）。
 //! 版面與文字對齊 V16 `appBase.ts`、`appTools.ts`、`appScale.ts`。
 
 use i18n::I18n;
@@ -741,7 +741,7 @@ impl App {
                             .on_hover_text(self.i18n.t_args("panel.sel.tip", &[("name", &name)]))
                             .clicked()
                         {
-                            fired = Some((Ctx::Run(Act::Tree), Rect::NOTHING));
+                            fired = Some((Ctx::Run(Act::Exploded), Rect::NOTHING));
                         }
                         group_separator(ui, 46.0);
                         for it in &items {
@@ -993,10 +993,10 @@ impl App {
         ctx.request_repaint_after(left);
     }
 
-    // ---------- 物件樹與屬性（浮動視窗） ----------
+    // ---------- 爆炸圖（浮動視窗，含場景物件與屬性） ----------
 
-    pub(crate) fn tree_window_ui(&mut self, ctx: &Context, stage: Rect) {
-        if !self.show_tree {
+    pub(crate) fn exploded_window_ui(&mut self, ctx: &Context, stage: Rect) {
+        if !self.show_exploded {
             return;
         }
         let sel_bbox = if self.session.selection.is_empty() { None } else { self.bbox_for_ids(Some(&self.session.selection)) };
@@ -1006,7 +1006,7 @@ impl App {
         let mut cmd = None;
         let mut quick = SketchQuickAction::None;
         let mut open = true;
-        egui::Window::new(self.i18n.t("panel.tree.title").to_owned())
+        egui::Window::new(self.i18n.t("panel.assembly.explode").to_owned())
             .open(&mut open)
             .default_pos(stage.left_top() + vec2(10.0, 10.0))
             .default_width(264.0)
@@ -1014,18 +1014,18 @@ impl App {
             .constrain_to(stage)
             .show(ctx, |ui| {
                 ui.set_width(264.0);
-                // 視窗拆分後物件樹只留節點樹＋屬性＋爆炸滑桿＋底部三顆
-                // 功能按鈕：零件庫、螺紋孔、共用孔各有獨立視窗，不再擠
-                // 同一面板，入口放在本視窗底部（使用者定：不放上方工具列；
-                // 物件樹是管理中樞，三個功能的對象都在這棵樹裡，從這裡
-                // 開關最順手，底部固定不隨樹捲動、手機也好點）。
-                // 爆炸圖滑桿留物件樹頂部的理由：爆炸是組裝／零件在場景中的
-                // 展開方式，操作對象就是這棵樹裡的組裝與零件節點（選取實例
-                // 後的方向／距離編輯也在同一區），與零件定義、孔規格無關；
-                // 沒有組裝／零件時不顯示（explode_controls_ui 內判斷）。
+                // 物件樹下拉四功能各自獨立視窗（上方工具列「物件樹」
+                // 分類）：零件庫／共用孔／螺紋孔／爆炸圖，不再有共用
+                // 物件樹視窗與底部三按鈕。節點樹＋屬性面板併入本視窗
+                // 下半：爆炸的操作對象就是這棵樹裡的組裝／零件節點
+                // （選取實例後的方向／距離編輯也在滑桿區），且本視窗
+                // 不像零件庫在編輯零件期間隱藏，編輯場景也能選物件、
+                // 改屬性。沒有組裝／零件時滑桿區顯示提示（見
+                // explode_controls_ui），樹與屬性照常可用。
                 self.explode_controls_ui(ui);
                 ui.separator();
-                egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 150.0).max(140.0)).show(ui, |ui| {
+                ui.label(RichText::new(self.i18n.t("panel.tree.title")).strong().size(12.5));
+                egui::ScrollArea::vertical().id_salt("exploded_window_scroll").max_height((stage.height() - 150.0).max(140.0)).show(ui, |ui| {
                     let nodes = self.session.doc.nodes.clone();
                     if nodes.is_empty() {
                         ui.weak(self.i18n.t("panel.tree.empty"));
@@ -1045,41 +1045,8 @@ impl App {
                         &self.sketch_regions,
                     );
                 });
-                // 底部三顆功能按鈕：各自開關獨立視窗，開著時呈選取色。
-                // 螺紋孔開 holes.rs 的規格視窗（holes_panel_ui，內容由
-                // 螺孔線維護）；共用孔開 shared_holes 的獨立視窗。
-                ui.separator();
-                let parts_label = self.tr_args(
-                    "panel.parts.open_button",
-                    &[("count", &self.session.doc.part_library.parts.len().to_string())],
-                );
-                let holes_label = self.tr_args(
-                    "panel.holes.open_button",
-                    &[("count", &self.session.doc.hole_specs.len().to_string())],
-                );
-                let shared_label = self.tr_args(
-                    "panel.shared.open_button",
-                    &[("count", &self.session.doc.part_library.shared_holes.len().to_string())],
-                );
-                // 編輯零件／共用孔草圖期間三個視窗都隱藏，按鈕一併停用，
-                // 避免開關狀態與實際顯示不一致
-                let editing = self.session.part_editing().is_some()
-                    || self.session.shared_hole_editing().is_some();
-                ui.add_enabled_ui(!editing, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.selectable_label(self.parts.open, parts_label.as_str()).clicked() {
-                            self.parts.open = !self.parts.open;
-                        }
-                        if ui.selectable_label(self.holes.open, holes_label.as_str()).clicked() {
-                            self.holes.open = !self.holes.open;
-                        }
-                        if ui.selectable_label(self.shared.open, shared_label.as_str()).clicked() {
-                            self.shared.open = !self.shared.open;
-                        }
-                    });
-                });
             });
-        self.show_tree &= open;
+        self.show_exploded &= open;
         if let Some(cmd) = cmd {
             self.exec(cmd);
         }

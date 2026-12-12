@@ -76,8 +76,8 @@ fn collect_leaf_ids(n: &SceneNode, out: &mut HashSet<String>) {
 }
 
 /// 孔的 query 揭露：孔 id／規格 id 加上規格的螺紋標示、螺距、
-/// 底孔徑與深度（`depth` null＝貫穿；規格不存在時後四欄為 null），
-/// 量測時看得出這顆孔是哪條命名螺孔規格鑽的。
+/// 底孔徑、深度與真牙型狀態（`depth` null＝貫穿；規格不存在時
+/// 規格欄位為 null），量測時看得出這顆孔是哪條命名螺孔規格鑽的。
 fn holes_source_json(doc: &Doc, holes: &[HoleFeature]) -> Value {
     Value::Array(
         holes
@@ -92,6 +92,8 @@ fn holes_source_json(doc: &Doc, holes: &[HoleFeature]) -> Value {
                     "pitch": spec.and_then(|s| s.pitch),
                     "diameter": spec.map(|s| s.diameter),
                     "depth": spec.and_then(|s| s.depth),
+                    "nominal_diameter": spec.and_then(|s| s.nominal_diameter()),
+                    "thread_profile": spec.map(|s| if s.thread_profile().is_some() { "modeled" } else { "tap_drill_only" }),
                 })
             })
             .collect(),

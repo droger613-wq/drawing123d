@@ -159,7 +159,8 @@ struct App {
     step_parsing: bool,
     svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
     fit_sketch_box: Option<geom::BBox>,
-    show_tree: bool,
+    /// 爆炸圖視窗（滑桿＋場景物件樹與屬性）是否開著
+    show_exploded: bool,
     last_vp_aspect: f32,
     doc_rev: u64,
     gizmo: GizmoController,
@@ -225,7 +226,7 @@ impl App {
             step_parsing: false,
             svg_dialog: None,
             fit_sketch_box: None,
-            show_tree: false,
+            show_exploded: false,
             last_vp_aspect: 16.0 / 9.0,
             doc_rev: 0,
             gizmo: GizmoController::new(),
@@ -2580,13 +2581,14 @@ impl eframe::App for App {
         // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
         if let Some(stage) = vp_rect_for_prompt {
             self.overlays_ui(&ctx, stage);
-            self.tree_window_ui(&ctx, stage);
+            // 物件樹下拉四功能各自獨立視窗，入口在上方工具列
+            // 「物件樹」分類：零件庫（parts_panel_ui）、共用孔
+            // （shared_holes_window_ui）、螺紋孔規格（holes_panel_ui）、
+            // 爆炸圖（exploded_window_ui，含場景物件樹與屬性）。
+            self.exploded_window_ui(&ctx, stage);
             self.parts_panel_ui(&ctx, stage);
             self.part_edit_banner_ui(&ctx, stage);
             self.shared_hole_edit_banner_ui(&ctx, stage);
-            // 三個功能各自獨立視窗，入口在物件樹底部三顆按鈕：
-            // 零件庫（parts_panel_ui）、螺紋孔規格（holes.rs 的
-            // holes_panel_ui）、共用孔（shared_holes_window_ui）。
             self.shared_holes_window_ui(&ctx, stage);
             self.holes_panel_ui(&ctx, stage);
             self.drive_screenshot(&ctx, stage);
