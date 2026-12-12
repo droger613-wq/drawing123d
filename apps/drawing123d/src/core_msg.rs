@@ -555,6 +555,7 @@ mod tests {
         include_str!("../../../crates/geom/src/lib.rs"),
         include_str!("../../../crates/geom/src/align.rs"),
         include_str!("../../../crates/geom/src/sketch.rs"),
+        include_str!("../../../crates/geom/src/sketch_constraints.rs"),
         include_str!("../../../crates/geom/src/face_prim.rs"),
         include_str!("../../../crates/geom/src/text.rs"),
         include_str!("../../../crates/geom/src/stl.rs"),
