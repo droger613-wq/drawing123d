@@ -663,16 +663,28 @@ impl HoleSpec {
         Ok(())
     }
 
-    /// 客製螺紋標示：有螺距寫 `客製螺紋 × {螺距}`，沒有（舊檔遷移）
-    /// 寫 `客製螺紋 Ø{底孔徑}`，讓規格清單看得出這是螺孔、切削徑多少。
+    /// 客製螺紋標示存語言中立 token：有螺距寫 `custom × {螺距}`，
+    /// 沒有（舊檔遷移）寫 `custom Ø{底孔徑}`；顯示時由 UI 依語系組字，
+    /// 不把中文寫進檔案（英文介面才不會顯示中文標示）。
     fn custom_label(&self) -> String {
         match self.pitch {
-            Some(pitch) => format!("客製螺紋 × {}", trim_pitch(pitch)),
+            Some(pitch) => format!("custom × {}", trim_pitch(pitch)),
             None => {
                 let d = format!("{:.3}", self.diameter);
                 let d = d.trim_end_matches('0').trim_end_matches('.');
-                format!("客製螺紋 Ø{d}")
+                format!("custom Ø{d}")
             }
+        }
+    }
+
+    /// 舊檔已存的中文客製標示（`客製螺紋 × …`／`客製螺紋 Ø…`）
+    /// 轉成語言中立 token；不是客製標示回 `None`（使用者自填標示不動）。
+    fn canonical_custom_label(thread: &str) -> Option<String> {
+        let rest = thread.strip_prefix("客製螺紋")?.trim_start();
+        if rest.starts_with('×') || rest.starts_with('Ø') {
+            Some(format!("custom {rest}"))
+        } else {
+            None
         }
     }
 
@@ -682,6 +694,9 @@ impl HoleSpec {
             .thread
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty());
+        if let Some(canonical) = self.thread.as_deref().and_then(Self::canonical_custom_label) {
+            self.thread = Some(canonical);
+        }
         if self.thread.is_none() {
             // 螺紋專用：沒有標示就補客製標示（舊檔遷移也走這裡）
             self.thread = Some(self.custom_label());
@@ -694,6 +709,11 @@ impl HoleSpec {
     pub(crate) fn migrate_legacy(&mut self) {
         if self.thread.as_deref().is_none_or(|t| t.trim().is_empty()) {
             self.thread = Some(self.custom_label());
+        } else if let Some(canonical) =
+            self.thread.as_deref().and_then(Self::canonical_custom_label)
+        {
+            // 舊檔存的中文客製標示轉語言中立 token，顯示時依語系組字
+            self.thread = Some(canonical);
         }
     }
 }
@@ -4441,7 +4461,7 @@ mod tests {
             .add_hole_spec("客製細牙".into(), 4.5, None, Some(0.75), Some(8.0), None)
             .unwrap();
         let custom = doc.hole_spec(&custom).unwrap();
-        assert_eq!(custom.thread.as_deref(), Some("客製螺紋 × 0.75"));
+        assert_eq!(custom.thread.as_deref(), Some("custom × 0.75"));
         assert_eq!(custom.pitch, Some(0.75));
         assert_eq!(custom.depth, Some(8.0));
         // 螺距不合法擋下且不留殘留
@@ -4475,6 +4495,15 @@ mod tests {
             depth: None,
             countersink: None,
         });
+        doc.hole_specs.push(HoleSpec {
+            id: "spec_legacy3".into(),
+            name: "舊孔 C".into(),
+            diameter: 4.5,
+            thread: Some("客製螺紋 × 0.75".into()),
+            pitch: Some(0.75),
+            depth: None,
+            countersink: None,
+        });
         doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], "spec_legacy")
             .unwrap();
         let json = doc.to_project_json().unwrap();
@@ -4483,7 +4512,7 @@ mod tests {
         let mut back = Doc::default();
         back.load_data(Doc::parse_project_json(&json).unwrap());
         let migrated = back.hole_spec("spec_legacy").unwrap();
-        assert_eq!(migrated.thread.as_deref(), Some("客製螺紋 Ø6"));
+        assert_eq!(migrated.thread.as_deref(), Some("custom Ø6"));
         assert_eq!(migrated.pitch, None, "螺距未知不捏造");
         assert_eq!(migrated.diameter, 6.0);
         assert_eq!(migrated.depth, Some(9.0));
@@ -4492,13 +4521,19 @@ mod tests {
             back.hole_spec("spec_legacy2").unwrap().thread.as_deref(),
             Some("M6 × 1.0")
         );
+        // 舊檔已存中文客製標示者轉語言中立 token，顯示時依語系組字
+        assert_eq!(
+            back.hole_spec("spec_legacy3").unwrap().thread.as_deref(),
+            Some("custom × 0.75")
+        );
         // 舊孔實例保留、切削不變
         assert_eq!(back.holes_for(Some(&id), &inst_id).unwrap().len(), 1);
         assert_eq!(hole_cutter_radius(&back.flatten(false)[0]), 3.0);
         // 遷移後存回仍是版本 6，標示寫入檔案
         let json2 = back.to_project_json().unwrap();
         assert!(json2.contains("\"version\":6"), "{json2}");
-        assert!(json2.contains("客製螺紋"), "{json2}");
+        assert!(json2.contains("custom Ø6"), "{json2}");
+        assert!(!json2.contains("客製螺紋"), "標示不存中文：{json2}");
     }
 
     fn flat_x(doc: &Doc, id: &str) -> f64 {

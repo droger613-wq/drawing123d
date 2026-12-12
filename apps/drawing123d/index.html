@@ -75,7 +75,7 @@
 </head>
 <body>
   <canvas id="drawing123d_canvas"></canvas>
-  <div id="loading">正在載入 Drawing123D（WebAssembly）…</div>
+  <div id="loading">正在載入 Drawing123D（WebAssembly）…<br />Loading Drawing123D (WebAssembly)…</div>
   <script>
     // 舊裝置能力偵測（例如 iPad mini 3 / iOS 12）：這段刻意只用 ES5 語法，
     // 確保舊瀏覽器也跑得動。Drawing123D 網頁版需要 WebGPU 或 WebGL2，
@@ -96,7 +96,12 @@
           'iPad / iPhone 請更新到 iPadOS / iOS 15 以上（建議更新到最新版）；' +
           '如果這台裝置已經無法更新，請改用電腦版 Drawing123D，' +
           '或用較新的裝置 / 瀏覽器開啟。</div>' +
-          '<div class="detail">缺少的支援：' + missing.join('、') + '</div>' +
+          '<div class="title" style="margin-top:16px">This device\'s browser is too old to run Drawing123D on the web</div>' +
+          '<div>Drawing123D needs WebGL2 (or WebGPU) and a recent browser. ' +
+          'On iPad / iPhone, update to iPadOS / iOS 15 or later (latest recommended); ' +
+          'if this device can no longer be updated, use the desktop version of Drawing123D ' +
+          'or open it on a newer device / browser.</div>' +
+          '<div class="detail">缺少的支援 / Missing support: ' + missing.join('、') + '</div>' +
           '</div>';
       }
 
@@ -140,7 +145,7 @@
         try {
           new Function(syntaxTests[j]);
         } catch (e) {
-          if (e && e.name === 'SyntaxError') { missing.push('新版 JavaScript 語法'); break; }
+          if (e && e.name === 'SyntaxError') { missing.push('新版 JavaScript 語法 / modern JavaScript syntax'); break; }
         }
       }
 
@@ -174,6 +179,9 @@
               '<div class="title">Drawing123D 載入失敗</div>' +
               '<div>請重新整理頁面再試一次；如果一直失敗，' +
               '請更新瀏覽器到最新版，或改用電腦版 Drawing123D。</div>' +
+              '<div class="title" style="margin-top:16px">Drawing123D failed to load</div>' +
+              '<div>Please reload the page and try again; if it keeps failing, ' +
+              'update your browser to the latest version or use the desktop version of Drawing123D.</div>' +
               '<div class="detail"></div>' +
               '</div>';
             const detail = el.querySelector(".detail");

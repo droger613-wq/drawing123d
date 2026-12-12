@@ -135,6 +135,30 @@ impl App {
         self.holes.dialog.is_some()
     }
 
+    /// 客製螺紋標示顯示組字：檔案存語言中立 token（`custom × 螺距`／
+    /// `custom Ø底孔徑`，舊檔中文標示亦同），顯示時依語系換字；
+    /// 使用者自填標示原樣顯示。
+    fn localized_thread_label(&self, thread: &str) -> String {
+        let rest = thread
+            .strip_prefix("custom ")
+            .or_else(|| thread.strip_prefix("客製螺紋 "));
+        if let Some(rest) = rest {
+            if let Some(value) = rest.strip_prefix('×') {
+                return self.tr_args(
+                    "panel.holes.custom_thread_pitch",
+                    &[("value", value.trim())],
+                );
+            }
+            if let Some(value) = rest.strip_prefix('Ø') {
+                return self.tr_args(
+                    "panel.holes.custom_thread_diameter",
+                    &[("value", value.trim())],
+                );
+            }
+        }
+        thread.to_owned()
+    }
+
     /// 螺孔規格顯示明細：底孔徑、貫穿／盲孔深、螺紋標示、螺距、沉孔、引用數。
     fn hole_spec_detail(&self, spec: &HoleSpec) -> String {
         let mut detail = match spec.depth {
@@ -152,7 +176,8 @@ impl App {
         };
         if let Some(thread) = &spec.thread {
             detail.push_str(" · ");
-            detail.push_str(&self.tr_args("panel.holes.detail_thread", &[("thread", thread.as_str())]));
+            let label = self.localized_thread_label(thread);
+            detail.push_str(&self.tr_args("panel.holes.detail_thread", &[("thread", label.as_str())]));
         }
         if let Some(pitch) = spec.pitch {
             detail.push_str(" · ");
@@ -282,7 +307,13 @@ impl App {
             name: spec.name,
             name_auto: false,
             diameter: spec.diameter,
-            thread: spec.thread.unwrap_or_default(),
+            // 客製標示 token 不塞回編輯欄位（存檔時自動補回），
+            // 避免把顯示語言的文字存進檔案
+            thread: match spec.thread.as_deref() {
+                Some(t) if t.starts_with("custom ") || t.starts_with("客製螺紋 ") => String::new(),
+                Some(t) => t.to_owned(),
+                None => String::new(),
+            },
             thread_auto: preset.is_some(),
             pitch_enabled: spec.pitch.is_some(),
             pitch: spec.pitch.unwrap_or(1.0),
