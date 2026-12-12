@@ -4103,10 +4103,12 @@ fn step_asm() -> StepAssembly {
             entities: vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }],
         }).unwrap();
         let sketch_id = s.selection[0].clone();
-        for (dist, mode, want_faces) in [
-            (-54.0, FeatureBoolMode::Auto, 7usize),
-            (-5.0, FeatureBoolMode::Cut, 8usize),
-            (5.0, FeatureBoolMode::Auto, 7usize),
+        // 面數：貫穿孔 7（4 側＋上下環面＋圓柱壁）；盲孔 8（再加孔底圓盤）；
+        // 聯集凸柱 8（4 側＋底面＋頂環面＋圓柱壁＋柱頂圓盤）。
+        for (dist, mode, want_faces, want_volume) in [
+            (-54.0, FeatureBoolMode::Auto, 7usize, 8000.0 - 80.0 * std::f64::consts::PI),
+            (-5.0, FeatureBoolMode::Cut, 8usize, 8000.0 - 20.0 * std::f64::consts::PI),
+            (5.0, FeatureBoolMode::Auto, 8usize, 8000.0 + 20.0 * std::f64::consts::PI),
         ] {
             let solids = s.preview_solids_for(&Command::ExtrudeSketch {
                 sketch_id: sketch_id.clone(), point: [0.0, 0.0], dist, draft: 0.0, mode,
@@ -4114,11 +4116,11 @@ fn step_asm() -> StepAssembly {
             assert_eq!(solids.len(), 1);
             let mesh = k.mesh(&solids[0].0).unwrap().mesh;
             assert_eq!(mesh.faces.len(), want_faces, "dist={dist} mode={mode:?}");
-            if dist < 0.0 {
-                assert!(mesh.volume < 8000.0, "差集預覽體積應小於原方塊：{}", mesh.volume);
-            } else {
-                assert!(mesh.volume > 8000.0, "聯集預覽體積應大於原方塊：{}", mesh.volume);
-            }
+            assert!(
+                (mesh.volume - want_volume).abs() < 0.05,
+                "dist={dist} mode={mode:?} 預覽體積應為切削／聯集後結果 {want_volume}：{}",
+                mesh.volume
+            );
         }
         // 預覽不改文件：原方塊還在、沒有新實體
         assert_eq!(s.doc.flatten(false).len(), 1);
