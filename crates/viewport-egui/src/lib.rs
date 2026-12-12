@@ -547,6 +547,10 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
     let ppp = ui.ctx().pixels_per_point();
     let w_px = (rect.width() * ppp).round().max(1.0) as u32;
     let h_px = (rect.height() * ppp).round().max(1.0) as u32;
+    // 箭頭清單 move 進 callback 前先算好拾取用資料（origin/dir/scale 與軸編號），
+    // 後面按下/懸停拾取還要用，不能 move 後再借用 params.feature_arrow。
+    let arrow_tuples: Vec<_> = params.feature_arrow.iter().map(|fa| (fa.origin, fa.dir, fa.scale)).collect();
+    let arrow_axes: Vec<_> = params.feature_arrow.iter().map(|fa| fa.axis).collect();
     let cb = Callback::new_paint_callback(
         rect,
         ViewportCallback {
@@ -726,11 +730,10 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         {
             let lx = pos.x - rect.left();
             let ly = pos.y - rect.top();
-            let arrow_tuples: Vec<_> = params.feature_arrow.iter().map(|fa| (fa.origin, fa.dir, fa.scale)).collect();
             if let Some(idx) = pick_feature_arrows(camera, rect.width(), rect.height(), lx, ly, &arrow_tuples) {
                 suppress_scene_click = true;
                 events.push(ViewportEvent::FeatureArrowPress {
-                    axis: params.feature_arrow[idx].axis,
+                    axis: arrow_axes[idx],
                     local_x: lx,
                     local_y: ly,
                     width: rect.width(),
@@ -759,7 +762,6 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         {
             let lx = pos.x - rect.left();
             let ly = pos.y - rect.top();
-            let arrow_tuples: Vec<_> = params.feature_arrow.iter().map(|fa| (fa.origin, fa.dir, fa.scale)).collect();
             let hover_arrow = pick_feature_arrows(camera, rect.width(), rect.height(), lx, ly, &arrow_tuples);
             let hit_arrow = hover_arrow.is_some();
             events.push(ViewportEvent::FeatureArrowHover(hover_arrow));
