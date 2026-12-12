@@ -3617,7 +3617,7 @@ mod tests {
         // 0.21.1 存的檔：零件／共用孔／孔規格帶 auto、Instance 帶
         // instance_of token（含 arg）。載入不壞檔，名稱取 name 裡
         // 建立當下的文字；存檔後 token 消失、回到原格式。
-        let json = r#"{
+        let json = r##"{
             "format": "Drawing123D", "version": 7, "units": "mm",
             "doc": {
                 "nodes": [{
@@ -3652,7 +3652,7 @@ mod tests {
                     "diameter": 5.0, "thread": "M6 × 1.0", "pitch": 1.0
                 }]
             }
-        }"#;
+        }"##;
         let mut doc = Doc::default();
         doc.load_data(Doc::parse_project_json(json).unwrap());
         assert_eq!(doc.part("part_1").unwrap().name, "差集實體 1");
