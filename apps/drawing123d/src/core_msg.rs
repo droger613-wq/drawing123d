@@ -265,7 +265,7 @@ const EXACT: &[(&str, &str)] = &[
     ("拉動距離過大導致面自交，請縮短距離", "err.core_bridge.tweak_cross"),
     ("無法重建微調後的平面，請調整拉動距離或方向", "err.core_bridge.tweak_plane"),
     ("孔洞輪廓無法維持封閉，請調整拉動方向", "err.core_bridge.tweak_hole"),
-    ("無法扭曲帶有孔洞的面，請改沿平面方向拉動", "err.core_bridge.tweak_twist"),
+    ("帶孔面扭曲後無法重建，請縮短拉動距離或分段微調", "err.core_bridge.tweak_twist"),
     ("微調後剩餘面數不足以構成實體，請縮短拉動距離", "err.core_bridge.tweak_few_faces"),
     ("微調結果無法封閉成實體，請減少拉動距離或更換方向", "err.core_bridge.tweak_open"),
     ("微調結果無效，請調整拉動距離或方向", "err.core_bridge.tweak_invalid"),

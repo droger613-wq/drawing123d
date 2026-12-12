@@ -3054,6 +3054,118 @@ fn step_asm() -> StepAssembly {
     }
 
     #[test]
+    fn edge_tweak_twisted_face_with_hole_lifts_corner_and_keeps_hole_open() {
+        // 使用者實測：20mm 方塊頂面有圓孔，選角落端點 ΔZ 5 被擋
+        // 「無法扭曲帶有孔洞的面」。放寬後：頂面扭曲重建、孔環維持
+        // 原位（孔壁不變、仍貫通），體積增加但小於無孔時的上限。
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let b_id = s.selection[0].clone();
+        let mut cyl = PrimKind::Cylinder.default_params();
+        cyl.insert("r".into(), 3.0);
+        cyl.insert("h".into(), 30.0);
+        s.execute(Command::AddPrim {
+            kind: PrimKind::Cylinder,
+            params: cyl,
+            t: Transform { p: [0.0, 0.0, -5.0], ..Default::default() },
+        })
+        .unwrap();
+        let c_id = s.selection[0].clone();
+        s.boolean_sync(&mut k, BoolOp::Cut, vec![b_id, c_id]).unwrap();
+        let solid_id = s.selection[0].clone();
+        let base = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh;
+        let base_vol = 8000.0 - std::f64::consts::PI * 9.0 * 20.0;
+        assert!((base.volume - base_vol).abs() < 1e-2, "{}", base.volume);
+        assert_eq!(base.faces.len(), 7);
+
+        // 角落端點出平面：頂面扭曲＋圓孔
+        s.execute_checked(
+            &mut k,
+            Command::EdgeTweak {
+                id: solid_id.clone(),
+                edges: Vec::new(),
+                points: vec![[10.0, 10.0, 20.0]],
+                delta: [0.0, 0.0, 5.0],
+            },
+        )
+        .unwrap();
+        let mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh;
+        assert!(mesh.volume > base_vol + 100.0, "vol={}", mesh.volume);
+        // 孔仍貫通：體積小於同尺寸無孔方塊，且增加量小於無孔扭曲上限
+        assert!(mesh.volume < 8000.0, "vol={}", mesh.volume);
+        assert!(mesh.volume < base_vol + 700.0, "vol={}", mesh.volume);
+        assert!((mesh.bbox.max[2] - 25.0).abs() < 1e-3, "{:?}", mesh.bbox.max);
+        // 頂面三角化後面數增加但有上限（孔環細取樣，不是無限細分）
+        assert!(mesh.faces.len() > 7 && mesh.faces.len() < 200, "faces={}", mesh.faces.len());
+        s.execute(Command::Undo).unwrap();
+
+        // 整條頂邊上移：頂面傾斜成平面、孔環多邊形重建，體積近解析值
+        // （三角柱 1000 減孔口抬升約 2.5×π×9≈71）
+        let base_mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap();
+        let top_edge = base_mesh
+            .mesh
+            .edge_ranges
+            .iter()
+            .enumerate()
+            .find_map(|(ei, er)| {
+                let a = er.start as usize * 6;
+                let b = (er.start + er.count - 1) as usize * 6 + 3;
+                let e = &base_mesh.mesh.edges;
+                ((e[a + 2] - 20.0).abs() < 1e-4
+                    && (e[b + 2] - 20.0).abs() < 1e-4
+                    && (e[a] - 10.0).abs() < 1e-4
+                    && (e[b] - 10.0).abs() < 1e-4)
+                    .then_some(ei as u32)
+            })
+            .unwrap();
+        s.execute_checked(
+            &mut k,
+            Command::EdgeTweak { id: solid_id.clone(), edges: vec![top_edge], points: Vec::new(), delta: [0.0, 0.0, 5.0] },
+        )
+        .unwrap();
+        let vol = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh.volume;
+        assert!((vol - (base_vol + 929.0)).abs() < 40.0, "vol={vol}");
+    }
+
+    #[test]
+    fn edge_tweak_twisted_face_with_two_holes() {
+        // 雙圓孔頂面扭曲也要能重建（投影三角化含多個孔環）
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let mut ids = vec![s.selection[0].clone()];
+        for x in [-5.0, 5.0] {
+            let mut cyl = PrimKind::Cylinder.default_params();
+            cyl.insert("r".into(), 2.0);
+            cyl.insert("h".into(), 30.0);
+            s.execute(Command::AddPrim {
+                kind: PrimKind::Cylinder,
+                params: cyl,
+                t: Transform { p: [x, 0.0, -5.0], ..Default::default() },
+            })
+            .unwrap();
+            ids.push(s.selection[0].clone());
+        }
+        s.boolean_sync(&mut k, BoolOp::Cut, ids).unwrap();
+        let solid_id = s.selection[0].clone();
+        let base_vol = 8000.0 - 2.0 * std::f64::consts::PI * 4.0 * 20.0;
+        s.execute_checked(
+            &mut k,
+            Command::EdgeTweak {
+                id: solid_id,
+                edges: Vec::new(),
+                points: vec![[-10.0, -10.0, 20.0]],
+                delta: [0.0, 0.0, 5.0],
+            },
+        )
+        .unwrap();
+        let mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh;
+        assert!(mesh.volume > base_vol + 50.0 && mesh.volume < 8000.0, "vol={}", mesh.volume);
+        assert!(mesh.faces.len() > 9 && mesh.faces.len() < 260, "faces={}", mesh.faces.len());
+    }
+
+    #[test]
     fn edge_tweak_instance_rejected_with_guidance_part_edit_scene_ok() {
         let mut s = Session::default();
         s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
