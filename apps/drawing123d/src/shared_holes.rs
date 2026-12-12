@@ -3,27 +3,32 @@
 //! 流程（使用者定）：零件庫不預先有孔數據——先在實體上以草圖擠出
 //! 差集挖好孔（圓／矩形／異形皆可），選該實體（或挖孔用的草圖）按
 //! 「共用孔」擷取外型進零件庫，原孔改記為連結的已挖洞。之後在物件
-//! 樹或零件庫選共用孔進入待挖狀態，點別的實體／Instance 的面就用
+//! 共用孔視窗選共用孔進入待挖狀態，點別的實體／零件的面就用
 //! 草圖外型挖洞：草圖原點對到點擊點、法向沿面法向、面內基準取
 //! 世界 X 軸投影到打孔面（退化時取 Y 軸）；深度每次挖時選貫穿或
-//! 盲孔。可連打，Esc 結束。在零件庫按「編輯草圖」打開獨立草圖
+//! 盲孔。可連打，Esc 結束。在共用孔視窗按「編輯草圖」打開獨立草圖
 //! 編輯場景（沿用草圖編輯器），存回後全部已挖洞一起重挖。
 //!
-//! 呈現：零件庫面板下方獨立區段（標籤「共用孔」與零件條目區分），
-//! 物件樹頂部有待挖控制區（比照螺紋孔控制區）。
+//! 呈現：獨立共用孔視窗（`shared_holes_window_ui`，入口在物件樹
+//! 視窗底部「共用孔」按鈕），與零件庫、螺紋孔三個功能各自開關。
+//! 視窗內上半是待挖控制區（擷取／待挖／深度／選取宿主的已挖洞），
+//! 下半是定義管理區（改名／刪除定義＋每顆共用孔展開已挖洞管理樹：
+//! 點選選取宿主並定位、每列可刪除，見 `collect_shared_hole_uses`）。
 
 use crate::App;
-use doc::{SceneNode, SharedHoleTarget};
+use doc::{PartLibraryEntry, SceneNode, SharedHoleTarget};
 use eframe::egui::{self, Context, Key, Rect, RichText};
-use glam::DVec3;
+use glam::{DMat4, DVec3};
 use session::Command;
 use ui_kit::LIGHT_CAD;
 
 /// App 內的共用孔 UI 狀態（掛在 `App::shared`，作法比照 `HoleState`）。
 pub(crate) struct SharedHoleState {
+    /// 共用孔獨立視窗是否開著（物件樹底部「共用孔」按鈕開關）。
+    pub(crate) open: bool,
     /// 目前選定的共用孔（待挖用）。
     selected_id: Option<String>,
-    /// 待挖工具是否啟用（啟用時點實體／Instance 的面就挖）。
+    /// 待挖工具是否啟用（啟用時點實體／零件的面就挖）。
     pub(crate) armed: bool,
     /// 深度模式：true 貫穿、false 盲孔（每次挖時選，不存進定義）。
     through: bool,
@@ -35,7 +40,7 @@ pub(crate) struct SharedHoleState {
 
 impl Default for SharedHoleState {
     fn default() -> Self {
-        Self { selected_id: None, armed: false, through: true, depth: 10.0, dialog: None }
+        Self { open: false, selected_id: None, armed: false, through: true, depth: 10.0, dialog: None }
     }
 }
 
@@ -44,11 +49,145 @@ enum SharedDialog {
     Rename { shared_id: String, name: String },
 }
 
-/// 零件庫共用孔區段一列的顯示資料（先算好 owned，UI closure 只收集點擊）。
+/// 共用孔視窗定義管理區一列的顯示資料（先算好 owned，UI 只收集點擊）。
 pub(crate) struct SharedRow {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) detail: String,
+    /// 管理樹展開標題（場景已挖洞數，不含零件模板）。
+    pub(crate) uses_header: String,
+    /// 管理樹：全部已挖洞（場景宿主在前、零件模板在後）。
+    pub(crate) uses: Vec<SharedUseRow>,
+}
+
+/// 管理樹一列的顯示資料。
+pub(crate) struct SharedUseRow {
+    pub(crate) reference: SharedHoleUseRef,
+    pub(crate) label: String,
+    pub(crate) detail: String,
+    pub(crate) selected: bool,
+}
+
+/// 一個共用孔已挖洞的引用。場景宿主（一般實體／零件節點／組裝實例）
+/// 有 `target`（刪除用）、`top_id`（選取用，群組內選頂層、比照物件樹）
+/// 與 `focus_id`（flatten 的 FlatSolid::id，定位框選用），`position`
+/// 是世界座標。零件模板（`template_part` 有值）是變零件當下存進零件
+/// 定義的已挖洞藍圖，新增零件時複製繼承——它本身不在場景中、不是
+/// 一個已挖的洞，所以不計入已挖洞數、不可點選定位、也沒有刪除
+/// 指令（刪場景零件上的繼承洞不會改模板）；呈現時分開標示，
+/// 避免與繼承它的零件上的洞重複計數。
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SharedHoleUseRef {
+    pub(crate) host_name: String,
+    pub(crate) top_id: Option<String>,
+    pub(crate) focus_id: Option<String>,
+    pub(crate) assembly_id: Option<String>,
+    pub(crate) target: Option<SharedHoleTarget>,
+    pub(crate) hole_id: String,
+    /// 場景宿主為世界座標；模板為原型局部座標（無場景位置）。
+    pub(crate) position: [f64; 3],
+    /// `None` 貫穿、`Some(mm)` 盲孔深。
+    pub(crate) depth: Option<f64>,
+    pub(crate) template_part: Option<String>,
+}
+
+/// 彙整某共用孔的全部已挖洞：場景節點（一般實體／零件節點／組裝
+/// 實例，遞迴群組）在前，零件定義模板在後。純函式，順序與場景樹一致。
+pub(crate) fn collect_shared_hole_uses(
+    nodes: &[SceneNode],
+    templates: &[PartLibraryEntry],
+    shared_id: &str,
+) -> Vec<SharedHoleUseRef> {
+    fn walk(
+        nodes: &[SceneNode],
+        shared_id: &str,
+        top_id: Option<&str>,
+        parent: DMat4,
+        out: &mut Vec<SharedHoleUseRef>,
+    ) {
+        for node in nodes {
+            let top = top_id.unwrap_or_else(|| node.id());
+            let world = parent * doc::t_to_mat(node.transform());
+            // 一般實體與零件節點：宿主就是節點本身
+            let own: Option<(&str, &str, &[doc::SharedHoleFeature], SharedHoleTarget)> = match node {
+                SceneNode::Solid(s) => Some((
+                    s.id.as_str(),
+                    s.name.as_str(),
+                    &s.shared_holes,
+                    SharedHoleTarget::Solid(s.id.clone()),
+                )),
+                SceneNode::Instance(i) => Some((
+                    i.id.as_str(),
+                    i.name.as_str(),
+                    &i.shared_holes,
+                    SharedHoleTarget::Instance { assembly_id: None, instance_id: i.id.clone() },
+                )),
+                _ => None,
+            };
+            if let Some((host_id, host_name, holes, target)) = own {
+                for hole in holes.iter().filter(|h| h.shared_id == shared_id) {
+                    out.push(SharedHoleUseRef {
+                        host_name: host_name.to_owned(),
+                        top_id: Some(top.to_owned()),
+                        focus_id: Some(host_id.to_owned()),
+                        assembly_id: None,
+                        target: Some(target.clone()),
+                        hole_id: hole.id.clone(),
+                        position: world
+                            .transform_point3(DVec3::from_array(hole.position))
+                            .to_array(),
+                        depth: hole.depth,
+                        template_part: None,
+                    });
+                }
+            }
+            match node {
+                SceneNode::Assembly(a) => {
+                    for inst in &a.instances {
+                        let inst_world = world * DMat4::from_cols_array(&inst.matrix);
+                        for hole in inst.shared_holes.iter().filter(|h| h.shared_id == shared_id) {
+                            out.push(SharedHoleUseRef {
+                                host_name: inst.name.clone().unwrap_or_else(|| a.name.clone()),
+                                top_id: Some(top.to_owned()),
+                                focus_id: Some(inst.id.clone()),
+                                assembly_id: Some(a.id.clone()),
+                                target: Some(SharedHoleTarget::Instance {
+                                    assembly_id: Some(a.id.clone()),
+                                    instance_id: inst.id.clone(),
+                                }),
+                                hole_id: hole.id.clone(),
+                                position: inst_world
+                                    .transform_point3(DVec3::from_array(hole.position))
+                                    .to_array(),
+                                depth: hole.depth,
+                                template_part: None,
+                            });
+                        }
+                    }
+                }
+                SceneNode::Group(g) => walk(&g.children, shared_id, Some(top), world, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(nodes, shared_id, None, DMat4::IDENTITY, &mut out);
+    for part in templates {
+        for hole in part.shared_holes.iter().filter(|h| h.shared_id == shared_id) {
+            out.push(SharedHoleUseRef {
+                host_name: part.name.clone(),
+                top_id: None,
+                focus_id: None,
+                assembly_id: None,
+                target: None,
+                hole_id: hole.id.clone(),
+                position: hole.position,
+                depth: hole.depth,
+                template_part: Some(part.name.clone()),
+            });
+        }
+    }
+    out
 }
 
 pub(crate) enum SharedPanelAction {
@@ -57,6 +196,10 @@ pub(crate) enum SharedPanelAction {
     EditSketch(String),
     Rename(String),
     Delete(String),
+    /// 管理樹點選一個已挖洞：選取宿主並定位（label 是宿主顯示名）。
+    SelectUse(SharedHoleUseRef, String),
+    /// 管理樹刪除一個已挖洞。
+    DeleteUse { target: SharedHoleTarget, hole_id: String },
 }
 
 enum ControlAction {
@@ -106,16 +249,79 @@ impl App {
             .part_library
             .shared_holes
             .iter()
-            .map(|h| SharedRow {
-                id: h.id.clone(),
-                name: crate::panels::name_label(&h.name, h.auto.as_ref(), &self.i18n),
-                detail: self.tr_args(
-                    "panel.shared.row_detail",
-                    &[
-                        ("entities", &h.entities.len().to_string()),
-                        ("refs", &self.session.doc.shared_hole_ref_count(&h.id).to_string()),
-                    ],
-                ),
+            .map(|h| {
+                // 管理樹：場景已挖洞＋零件模板（模板不計入已挖洞數）
+                let uses: Vec<SharedUseRow> = collect_shared_hole_uses(
+                    &self.session.doc.nodes,
+                    &self.session.doc.part_library.parts,
+                    &h.id,
+                )
+                .into_iter()
+                .map(|reference| {
+                    let label = match (&reference.template_part, &reference.assembly_id) {
+                        (Some(part), _) => self.tr_args(
+                            "panel.shared.template_row",
+                            &[("part", part.as_str())],
+                        ),
+                        (None, Some(aid)) => reference
+                            .focus_id
+                            .as_deref()
+                            .and_then(|iid| self.assembly_instance_label(aid, iid))
+                            .unwrap_or_else(|| reference.host_name.clone()),
+                        (None, None) => reference
+                            .focus_id
+                            .as_deref()
+                            .and_then(|id| self.session.doc.find(id))
+                            .map(|n| crate::panels::node_label(n, &self.i18n))
+                            .unwrap_or_else(|| reference.host_name.clone()),
+                    };
+                    let depth_text = match reference.depth {
+                        None => self.tr("panel.shared.through").to_owned(),
+                        Some(d) => self.tr_args(
+                            "panel.shared.blind_depth",
+                            &[("depth", &format!("{d:.1}"))],
+                        ),
+                    };
+                    let detail = self.tr_args(
+                        "panel.shared.use_detail",
+                        &[
+                            ("x", &format!("{:.1}", reference.position[0])),
+                            ("y", &format!("{:.1}", reference.position[1])),
+                            ("z", &format!("{:.1}", reference.position[2])),
+                            ("depth", depth_text.as_str()),
+                        ],
+                    );
+                    let selected = match (&reference.assembly_id, &reference.focus_id) {
+                        (Some(aid), Some(iid)) => self
+                            .assembly
+                            .selected_instance
+                            .as_ref()
+                            .is_some_and(|(a, i)| a == aid && i == iid),
+                        _ => reference
+                            .top_id
+                            .as_deref()
+                            .is_some_and(|top| self.session.selection.iter().any(|s| s == top)),
+                    };
+                    SharedUseRow { reference, label, detail, selected }
+                })
+                .collect();
+                let scene_count = uses.iter().filter(|u| u.reference.template_part.is_none()).count();
+                SharedRow {
+                    id: h.id.clone(),
+                    name: h.name.clone(),
+                    detail: self.tr_args(
+                        "panel.shared.row_detail",
+                        &[
+                            ("entities", &h.entities.len().to_string()),
+                            ("refs", &self.session.doc.shared_hole_ref_count(&h.id).to_string()),
+                        ],
+                    ),
+                    uses_header: self.tr_args(
+                        "panel.shared.uses_header",
+                        &[("count", &scene_count.to_string())],
+                    ),
+                    uses,
+                }
             })
             .collect()
     }
@@ -211,12 +417,12 @@ impl App {
                     // 失敗（名稱空白、來源不是草圖擠出差集等）保留對話框
                     self.shared.dialog = Some(d);
                 } else {
-                    self.parts.open = true;
+                    self.shared.open = true;
                     // 擷取成功直接進入待挖：使用者擷取完通常就是要接著在
                     // 同一個面（或別的面）挖下一個，不必再去按「使用」。
                     if matches!(d, SharedDialog::Capture { .. }) {
                         if let Some(def) = self.session.doc.part_library.shared_holes.last() {
-                            let (id, name) = (def.id.clone(), crate::panels::name_label(&def.name, def.auto.as_ref(), &self.i18n));
+                            let (id, name) = (def.id.clone(), def.name.clone());
                             self.shared.selected_id = Some(id);
                             self.shared.armed = true;
                             self.holes.armed = false;
@@ -231,24 +437,24 @@ impl App {
         }
     }
 
-    /// 零件庫面板內的共用孔區段（parts_panel_ui 呼叫）：標籤與零件
-    /// 條目區分，每列可待挖／編輯草圖／改名／刪除，頂部有擷取按鈕
-    /// 與深度模式。回傳點擊動作給呼叫端在視窗外處理。
+    /// 共用孔視窗下半的定義管理區（shared_holes_window_ui 呼叫）：
+    /// 每列定義可待挖／編輯草圖／改名／刪除，並可展開已挖洞管理樹
+    /// （宿主＋位置＋貫穿/盲孔，點選定位、每列刪除；零件模板分開
+    /// 標示且不計入已挖洞數，見 SharedHoleUseRef）。擷取與深度模式
+    /// 在視窗上半的控制區，這裡不重複。回傳點擊動作給呼叫端處理。
     pub(crate) fn shared_section_ui(&mut self, ui: &mut egui::Ui) -> Option<SharedPanelAction> {
         self.validate_shared_hole_state();
         let rows = self.shared_rows();
-        let title = self.tr("panel.shared.title").to_owned();
+        let title = self.tr("panel.shared.defs_title").to_owned();
         let tag = self.tr("panel.shared.tag").to_owned();
         let empty = self.tr("panel.shared.empty").to_owned();
         let empty_hint = self.tr("panel.shared.empty_hint").to_owned();
-        let capture_label = self.tr("panel.shared.capture").to_owned();
         let use_label = self.tr("panel.shared.use").to_owned();
         let edit_label = self.tr("panel.shared.edit_sketch").to_owned();
         let rename_label = self.tr("panel.shared.rename").to_owned();
         let delete_label = self.tr("panel.parts.delete").to_owned();
-        let through_label = self.tr("panel.shared.through").to_owned();
-        let blind_label = self.tr("panel.shared.blind").to_owned();
-        let depth_label = self.tr("panel.shared.depth").to_owned();
+        let delete_use_label = self.tr("panel.holes.delete_hole").to_owned();
+        let no_uses = self.tr("panel.shared.no_uses").to_owned();
         let armed = self.shared.armed;
         let selected = self.shared.selected_id.clone();
         let mut action: Option<SharedPanelAction> = None;
@@ -257,24 +463,6 @@ impl App {
         if rows.is_empty() {
             ui.weak(empty.as_str());
             ui.label(RichText::new(empty_hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
-        }
-        if ui.button(capture_label.as_str()).clicked() {
-            action = Some(SharedPanelAction::Capture);
-        }
-        if !rows.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.radio_value(&mut self.shared.through, true, through_label.as_str());
-                ui.radio_value(&mut self.shared.through, false, blind_label.as_str());
-                if !self.shared.through {
-                    ui.label(RichText::new(depth_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
-                    ui.add(
-                        egui::DragValue::new(&mut self.shared.depth)
-                            .speed(0.5)
-                            .range(0.1..=10000.0)
-                            .suffix(" mm"),
-                    );
-                }
-            });
         }
         for row in &rows {
             ui.horizontal_wrapped(|ui| {
@@ -300,12 +488,64 @@ impl App {
                 }
             });
             ui.label(RichText::new(row.detail.as_str()).size(11.0).color(LIGHT_CAD.muted));
+            // 管理樹：展開列出全部已挖洞，點一列選取宿主並定位
+            ui.push_id(row.id.as_str(), |ui| {
+                egui::CollapsingHeader::new(RichText::new(row.uses_header.as_str()).size(11.5))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        if row.uses.is_empty() {
+                            ui.label(
+                                RichText::new(no_uses.as_str())
+                                    .size(11.5)
+                                    .color(LIGHT_CAD.muted),
+                            );
+                        }
+                        for use_row in &row.uses {
+                            ui.horizontal_wrapped(|ui| {
+                                if use_row.reference.template_part.is_some() {
+                                    // 模板不在場景中：只標示，不可點選/刪除
+                                    ui.label(
+                                        RichText::new(use_row.label.as_str())
+                                            .size(11.5)
+                                            .color(LIGHT_CAD.muted),
+                                    );
+                                } else {
+                                    if ui
+                                        .selectable_label(use_row.selected, use_row.label.as_str())
+                                        .clicked()
+                                    {
+                                        action = Some(SharedPanelAction::SelectUse(
+                                            use_row.reference.clone(),
+                                            use_row.label.clone(),
+                                        ));
+                                    }
+                                    if let Some(target) = &use_row.reference.target
+                                        && ui.small_button(delete_use_label.as_str()).clicked()
+                                    {
+                                        action = Some(SharedPanelAction::DeleteUse {
+                                            target: target.clone(),
+                                            hole_id: use_row.reference.hole_id.clone(),
+                                        });
+                                    }
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.add_space(18.0);
+                                ui.label(
+                                    RichText::new(use_row.detail.as_str())
+                                        .size(11.0)
+                                        .color(LIGHT_CAD.muted),
+                                );
+                            });
+                        }
+                    });
+            });
             ui.separator();
         }
         action
     }
 
-    /// 處理零件庫共用孔區段的點擊（parts_panel_ui 在視窗外呼叫）。
+    /// 處理共用孔定義管理區的點擊（shared_holes_window_ui 在視窗外呼叫）。
     pub(crate) fn apply_shared_panel_action(&mut self, action: SharedPanelAction, now_sec: f64) {
         match action {
             SharedPanelAction::Capture => self.open_capture_dialog(),
@@ -315,12 +555,36 @@ impl App {
             }
             SharedPanelAction::Rename(shared_id) => {
                 if let Some(def) = self.session.doc.shared_hole(&shared_id) {
-                    let name = crate::panels::name_label(&def.name, def.auto.as_ref(), &self.i18n);
+                    let name = def.name.clone();
                     self.shared.dialog = Some(SharedDialog::Rename { shared_id, name });
                 }
             }
             SharedPanelAction::Delete(shared_id) => {
                 self.exec(Command::DeleteSharedHole { shared_id });
+            }
+            SharedPanelAction::SelectUse(reference, label) => {
+                match (&reference.assembly_id, &reference.focus_id) {
+                    (Some(aid), Some(iid)) => {
+                        self.select_assembly_instance(aid.clone(), iid.clone())
+                    }
+                    _ => {
+                        if let Some(top) = &reference.top_id {
+                            self.session.selection = vec![top.clone()];
+                            self.clear_selected_instance();
+                            self.sub_sel = None;
+                        }
+                    }
+                }
+                // 定位宿主（只框住宿主實體）；網格未就緒時維持選取、
+                // 狀態列提示，不亂動視角
+                if let Some(focus_id) = &reference.focus_id {
+                    self.focus_on_flat(focus_id, now_sec);
+                }
+                let msg = self.tr_args("msg.shared.located", &[("name", label.as_str())]);
+                self.set_ok(msg);
+            }
+            SharedPanelAction::DeleteUse { target, hole_id } => {
+                self.exec(Command::DeleteSharedHoleUse { target, hole_id });
             }
         }
     }
@@ -338,19 +602,60 @@ impl App {
         }
     }
 
-    // ---------- 物件樹控制區 ----------
+    // ---------- 共用孔獨立視窗 ----------
 
-    /// 共用孔控制區（物件樹頂部，比照螺紋孔控制區）：擷取按鈕、
-    /// 共用孔按鈕列（按下去待挖，旁邊直接放「編輯草圖」——原本只有
-    /// 零件庫面板有入口，物件樹這區找不到）、深度模式、已挖洞清單。
+    /// 共用孔浮動視窗（入口在物件樹底部「共用孔」按鈕）：上半待挖
+    /// 控制區、下半定義管理區（含已挖洞管理樹），同一捲動區。
+    /// 預設位置與物件樹（左上）、零件庫（其右）、螺紋孔規格窗
+    /// （holes.rs 預設 636,10）錯開：寬畫面放右側偏下，窄畫面縮寬
+    /// 並改放左上偏下，constrain_to 保證收進畫面內。
+    pub(crate) fn shared_holes_window_ui(&mut self, ctx: &Context, stage: Rect) {
+        if !self.shared.open
+            || self.session.part_editing().is_some()
+            || self.session.shared_hole_editing().is_some()
+        {
+            return;
+        }
+        let width = 340.0_f32.min((stage.width() - 20.0).max(240.0));
+        let default_pos = if stage.width() >= 1000.0 {
+            stage.left_top() + egui::vec2(638.0, 64.0)
+        } else {
+            stage.left_top() + egui::vec2(10.0, 104.0)
+        };
+        let title = self.tr("panel.shared.title").to_owned();
+        let now_sec = ctx.input(|i| i.time);
+        let mut open = true;
+        let mut shared_action: Option<SharedPanelAction> = None;
+        egui::Window::new(title)
+            .open(&mut open)
+            .default_pos(default_pos)
+            .default_width(width)
+            .resizable(false)
+            .constrain_to(stage)
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                egui::ScrollArea::vertical()
+                    .id_salt("shared_holes_window_scroll")
+                    .max_height((stage.height() - 90.0).max(160.0))
+                    .show(ui, |ui| {
+                        self.shared_hole_controls_ui(ui, now_sec);
+                        shared_action = self.shared_section_ui(ui);
+                    });
+            });
+        self.shared.open &= open;
+        if let Some(shared_action) = shared_action {
+            self.apply_shared_panel_action(shared_action, now_sec);
+        }
+    }
+
+    /// 共用孔控制區（共用孔視窗上半）：擷取按鈕、共用孔按鈕列
+    /// （按下去待挖，旁邊直接放「編輯草圖」）、深度模式、
+    /// 選取宿主的已挖洞清單。
     pub(crate) fn shared_hole_controls_ui(&mut self, ui: &mut egui::Ui, now_sec: f64) {
         if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
             return;
         }
         self.validate_shared_hole_state();
-        ui.separator();
-        let title = self.tr("panel.shared.title").to_owned();
-        ui.label(RichText::new(title.as_str()).strong().size(12.5));
         let capture_label = self.tr("panel.shared.capture").to_owned();
         let mut action: Option<ControlAction> = None;
         if ui.button(capture_label.as_str()).clicked() {
@@ -363,7 +668,7 @@ impl App {
             self.apply_shared_control_action(action, now_sec);
             return;
         }
-        // 共用孔按鈕列：按名字直接待挖，點實體／Instance 的面就挖；
+        // 共用孔按鈕列：按名字直接待挖，點實體／零件的面就挖；
         // 每列旁邊放「編輯草圖」，開獨立編輯場景、存回連結重挖
         // （與零件庫面板同一入口，使用者在物件樹這區也找得到）。
         let edit_label = self.tr("panel.shared.edit_sketch").to_owned();
@@ -404,7 +709,7 @@ impl App {
             .to_owned();
         ui.label(RichText::new(hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
 
-        // 選取宿主的已挖洞清單（一般實體優先，否則 Instance 目標）
+        // 選取宿主的已挖洞清單（一般實體優先，否則零件目標）
         let target = self.shared_hole_host_target();
         if let Some(target) = target {
             let holes = self.session.doc.shared_holes_for(&target).unwrap_or_default();
@@ -422,7 +727,7 @@ impl App {
                         .session
                         .doc
                         .shared_hole(&hole.shared_id)
-                        .map(|d| crate::panels::name_label(&d.name, d.auto.as_ref(), &self.i18n))
+                        .map(|d| d.name.clone())
                         .unwrap_or_else(|| missing_label.clone());
                     let depth_text = match hole.depth {
                         None => through_word.clone(),
@@ -460,7 +765,7 @@ impl App {
         }
     }
 
-    /// 目前選取的共用孔宿主：單選一般實體，或 Instance 目標
+    /// 目前選取的共用孔宿主：單選一般實體，或零件目標
     /// （與爆炸／螺孔同一套判斷）。
     fn shared_hole_host_target(&self) -> Option<SharedHoleTarget> {
         if let [id] = self.session.selection.as_slice()
@@ -477,7 +782,7 @@ impl App {
 
     /// 待挖工具啟用時點到實體面：草圖原點對到點擊點、法向沿面法向、
     /// 面內基準取世界 X 軸投影（退化取 Y 軸），換算回宿主局部座標後
-    /// exec `ApplySharedHole`。一般實體與 Instance 都能挖；工具保持
+    /// exec `ApplySharedHole`。一般實體與零件都能挖；工具保持
     /// 啟用可連打，Esc 結束。
     pub(crate) fn shared_hole_click(&mut self, hit: viewport::PickHit) {
         if !self.shared.armed {
@@ -565,7 +870,7 @@ impl App {
             .session
             .doc
             .shared_hole(&shared_id)
-            .map(|h| crate::panels::name_label(&h.name, h.auto.as_ref(), &self.i18n))
+            .map(|h| h.name.clone())
             .unwrap_or_default();
         self.exec(Command::ApplySharedHole {
             target,
@@ -584,7 +889,7 @@ impl App {
 
     // ---------- 編輯共用孔草圖 ----------
 
-    /// 零件庫「編輯草圖」入口：切到獨立草圖編輯場景並進入草圖編輯器。
+    /// 共用孔視窗「編輯草圖」入口：切到獨立草圖編輯場景並進入草圖編輯器。
     fn begin_shared_hole_edit(&mut self, shared_id: String, now_sec: f64) {
         if self.session.part_editing().is_some()
             || self.session.shared_hole_editing().is_some()
@@ -601,6 +906,7 @@ impl App {
             self.holes.armed = false;
             self.parts.open = false;
             self.holes.open = false;
+            self.shared.open = false;
             self.show_tree = true;
             if let Some(sketch_id) = self.session.selection.first().cloned() {
                 self.enter_sketch_by_id(&sketch_id, now_sec);
@@ -613,11 +919,7 @@ impl App {
         let Some((_, shared_name)) = self.session.shared_hole_editing() else {
             return;
         };
-        let shared_name = crate::panels::name_label(
-            shared_name,
-            self.session.shared_hole_editing_auto(),
-            &self.i18n,
-        );
+        let shared_name = shared_name.to_owned();
         let title = self.tr_args("panel.shared.editing_title", &[("name", shared_name.as_str())]);
         let hint = self.tr("panel.shared.editing_hint").to_owned();
         let finish_label = self.tr("panel.parts.edit_finish").to_owned();
@@ -661,7 +963,7 @@ impl App {
             self.sub_sel = None;
             self.clear_selected_instance();
             self.inspector.force_resync();
-            self.parts.open = true;
+            self.shared.open = true;
         } else {
             // 存回失敗（外型不正確）：留在編輯場景，重新進入草圖編輯器
             let now_sec = ctx.input(|i| i.time);
@@ -682,7 +984,123 @@ impl App {
             self.sub_sel = None;
             self.clear_selected_instance();
             self.inspector.force_resync();
-            self.parts.open = true;
+            self.shared.open = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doc::{AssemblyInstance, AssemblyNode, InstanceNode, SharedHoleFeature, SolidNode};
+    use geom::{Geom, PrimKind, Transform};
+
+    fn at(p: [f64; 3]) -> Transform {
+        Transform { p, ..Transform::default() }
+    }
+
+    fn hole(id: &str, shared_id: &str, position: [f64; 3], depth: Option<f64>) -> SharedHoleFeature {
+        SharedHoleFeature {
+            id: id.into(),
+            shared_id: shared_id.into(),
+            position,
+            direction: [0.0, 0.0, 1.0],
+            x_dir: [1.0, 0.0, 0.0],
+            depth,
+        }
+    }
+
+    #[test]
+    fn collect_shared_hole_uses_separates_scene_hosts_from_template() {
+        let nodes = vec![
+            SceneNode::Solid(SolidNode {
+                id: "s1".into(),
+                name: "底座".into(),
+                auto: None,
+                t: at([10.0, 0.0, 0.0]),
+                geom: Geom::Prim { kind: PrimKind::Box, params: Default::default() },
+                color: "#8aa4c2".into(),
+                mat: None,
+                hidden: false,
+                holes: vec![],
+                shared_holes: vec![
+                    hole("h1", "sh1", [1.0, 0.0, 0.0], None),
+                    hole("h2", "other", [2.0, 0.0, 0.0], None),
+                ],
+            }),
+            SceneNode::Instance(InstanceNode {
+                id: "i1".into(),
+                name: "零件甲".into(),
+                auto: None,
+                t: at([0.0, 5.0, 0.0]),
+                part_id: "p1".into(),
+                color: None,
+                hidden: false,
+                holes: vec![],
+                shared_holes: vec![hole("h3", "sh1", [0.0, 0.0, 2.0], Some(3.0))],
+                explode_dir: None,
+                explode_dist: None,
+            }),
+            SceneNode::Assembly(AssemblyNode {
+                id: "a1".into(),
+                name: "組裝".into(),
+                auto: None,
+                t: at([0.0, 0.0, 100.0]),
+                source_name: "x.step".into(),
+                source_hash: "h".into(),
+                source_path: None,
+                data: String::new(),
+                protos: vec![],
+                instances: vec![AssemblyInstance {
+                    id: "inst1".into(),
+                    proto_id: 0,
+                    matrix: [
+                        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 7.0, 0.0,
+                        0.0, 1.0,
+                    ],
+                    name: None,
+                    parent: None,
+                    color: None,
+                    hidden: false,
+                    part_id: None,
+                    holes: vec![],
+                    shared_holes: vec![hole("h4", "sh1", [0.0, 1.0, 0.0], None)],
+                    explode_dir: None,
+                    explode_dist: None,
+                }],
+                hidden: false,
+            }),
+        ];
+        let templates = vec![PartLibraryEntry {
+            part_id: "p1".into(),
+            name: "零件定義".into(),
+            source_name: "x.step".into(),
+            source_step_hash: "h".into(),
+            source_step_path: None,
+            proto_id: 0,
+            data: String::new(),
+            color: None,
+            holes: vec![],
+            shared_holes: vec![hole("ht", "sh1", [9.0, 9.0, 9.0], Some(1.0))],
+        }];
+        let got = collect_shared_hole_uses(&nodes, &templates, "sh1");
+        // 場景 3 個已挖洞（實體/零件/組裝實例）＋模板 1 個分開列
+        assert_eq!(got.len(), 4, "{got:?}");
+        assert_eq!(got.iter().filter(|u| u.template_part.is_none()).count(), 3);
+        assert_eq!(got[0].host_name, "底座");
+        assert_eq!(got[0].position, [11.0, 0.0, 0.0]);
+        assert_eq!(got[0].depth, None);
+        assert_eq!(got[0].target, Some(SharedHoleTarget::Solid("s1".into())));
+        assert_eq!(got[1].position, [0.0, 5.0, 2.0]);
+        assert_eq!(got[1].depth, Some(3.0));
+        assert_eq!(got[2].assembly_id.as_deref(), Some("a1"));
+        assert_eq!(got[2].position, [7.0, 1.0, 100.0]);
+        // 模板最後：無場景宿主、不可刪除、位置是原型局部座標
+        let template = &got[3];
+        assert_eq!(template.template_part.as_deref(), Some("零件定義"));
+        assert_eq!(template.target, None);
+        assert_eq!(template.focus_id, None);
+        assert_eq!(template.position, [9.0, 9.0, 9.0]);
+        assert!(collect_shared_hole_uses(&nodes, &templates, "missing").is_empty());
     }
 }

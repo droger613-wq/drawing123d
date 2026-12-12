@@ -1,6 +1,6 @@
 [package]
 name = "i18n"
-version = "0.21.1"
+version = "0.22.0"
 edition = "2024"
 
 # 純 Rust 語系庫：key → 文字（TOML），支援外部覆蓋與新增語系，不依賴 egui。

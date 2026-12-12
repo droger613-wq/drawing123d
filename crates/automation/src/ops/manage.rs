@@ -142,6 +142,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::SetConstraintEnabled { sketch_id, constraint_id, enabled } => {
             sketch::set_constraint_enabled(session, kernel, sketch_id, constraint_id, *enabled)
         }
+        Op::StretchSketchEdge { sketch_id, entity_id, length, moving } => {
+            sketch::stretch_sketch_edge(session, kernel, sketch_id, entity_id, *length, *moving)
+        }
+        Op::MoveSketchPoint { sketch_id, point, to } => {
+            sketch::move_sketch_point(session, kernel, sketch_id, point, *to)
+        }
         Op::SketchSmartScale { sketch_id, factor, offset } => {
             require_any(&session.doc, sketch_id)?;
             if !matches!(session.doc.find(sketch_id), Some(SceneNode::Sketch(_))) {
@@ -208,26 +214,39 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             )
         }
         Op::DeleteHoleSpec { spec_id } => holes::delete_hole_spec(session, spec_id),
-        Op::AddHole { assembly_id, instance_id, position, direction, spec_id } => holes::add_hole(
-            session,
-            kernel,
-            assembly_id.as_deref(),
-            instance_id,
-            *position,
-            *direction,
-            spec_id,
-        ),
-        Op::DeleteHole { assembly_id, instance_id, hole_id } => {
-            holes::delete_hole(session, kernel, assembly_id.as_deref(), instance_id, hole_id)
+        Op::AddHole { solid_id, assembly_id, instance_id, position, direction, spec_id, through, depth } => {
+            holes::add_hole(
+                session,
+                kernel,
+                solid_id.as_deref(),
+                assembly_id.as_deref(),
+                instance_id.as_deref(),
+                *position,
+                *direction,
+                spec_id,
+                *through,
+                *depth,
+            )
         }
-        Op::SetHoleSpec { assembly_id, instance_id, hole_id, spec_id } => holes::set_hole_spec(
+        Op::DeleteHole { solid_id, assembly_id, instance_id, hole_id } => holes::delete_hole(
             session,
             kernel,
+            solid_id.as_deref(),
             assembly_id.as_deref(),
-            instance_id,
+            instance_id.as_deref(),
             hole_id,
-            spec_id,
         ),
+        Op::SetHoleSpec { solid_id, assembly_id, instance_id, hole_id, spec_id } => {
+            holes::set_hole_spec(
+                session,
+                kernel,
+                solid_id.as_deref(),
+                assembly_id.as_deref(),
+                instance_id.as_deref(),
+                hole_id,
+                spec_id,
+            )
+        }
         Op::ReplaceHoleSpec { from_spec_id, to_spec_id, scope } => {
             holes::replace_hole_spec(session, kernel, from_spec_id, to_spec_id, scope.as_ref())
         }

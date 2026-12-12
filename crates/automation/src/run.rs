@@ -255,6 +255,9 @@ fn snapshot(doc: &Doc) -> Snapshot {
                 }
             }
             SceneNode::Solid(sol) => {
+                for h in &sol.holes {
+                    snap.push_extra(format!("hole\0{}\0{}", sol.id, h.id), &h.id);
+                }
                 for h in &sol.shared_holes {
                     snap.push_extra(format!("shole\0{}\0{}", sol.id, h.id), &h.id);
                 }
@@ -489,23 +492,24 @@ mod tests {
             position: [0.0; 3],
             direction: [0.0, 0.0, 1.0],
             spec_id: "spec_1".into(),
+            depth_override: None,
         };
         let mut doc = Doc::default();
         doc.part_library.parts.push(PartLibraryEntry {
             part_id: "part_1".into(),
             name: "零件".into(),
-            auto: None,
             source_name: "a.step".into(),
             source_step_hash: "h".into(),
             source_step_path: None,
             proto_id: 0,
             data: String::new(),
             color: None,
+            holes: Vec::new(),
+            shared_holes: Vec::new(),
         });
         doc.hole_specs.push(HoleSpec {
             id: "spec_1".into(),
             name: "M6".into(),
-            auto: None,
             diameter: 6.0,
             thread: None,
             pitch: None,

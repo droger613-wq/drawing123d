@@ -6,10 +6,12 @@
 //! （M3/M4/M5/M6/M8/M10/M12 粗牙）自動帶攻牙底孔徑與螺距，
 //! `diameter`／`pitch`／`thread` 可覆寫；不用 preset 就是客製規格
 //! （孔徑／螺距／名稱自填）。螺紋只是標示，切削用底孔徑、不切牙型。
-//! 孔是 instance-local：只影響打孔的那個 Instance，位置／方向是原型
-//! 局部座標（`direction` 是打孔面外法線）。規格共用：改規格內容或
-//! 批次換規格，一次影響全部引用它的孔。`assembly_id` 省略時
-//! `instance_id` 指 Instance 節點，有值時指該組裝內的實例。
+//! 孔是 host-local：只影響打孔的那個宿主——一般實體（`solid_id`，
+//! 不必先變零件）、Instance 節點（`instance_id`）、或組裝實例
+//! （再加 `assembly_id`），二選一；位置／方向是宿主局部座標
+//! （`direction` 是打孔面外法線）。深度逐顆選：`through: true`
+//! 貫穿、`depth` 盲孔深，兩者都省略用規格深度（舊腳本行為）。
+//! 規格共用：改規格內容或批次換規格，一次影響全部引用它的孔。
 //!
 //! 執行路徑：孔切削在 flatten 時包成 `Geom::Bool` Cut（刀具圓柱的
 //! 半徑／長度與擺放矩陣都進 `geom_key`），所以孔／規格變更不會被
@@ -23,9 +25,9 @@
 //! 規格內容的細部規則（沉孔直徑須大於孔徑等）與被引用不能刪，
 //! 透傳 session／doc 的中文訊息（`Op`）。
 
-use super::{check_name, require_hole, require_instance_target, require_spec, run_checked};
+use super::{check_name, require_hole, require_hole_target, require_spec, run_checked};
 use crate::{ApiError, Code, Kernel};
-use doc::HoleCountersink;
+use doc::{HoleCountersink, HoleDepth};
 use serde::Deserialize;
 use session::{Command, HoleSpecScope, Session};
 
@@ -45,16 +47,19 @@ impl CountersinkSpec {
     }
 }
 
-/// `replace_hole_spec` 的範圍：省略＝全檔案；給物件＝只改該 Instance
-/// 內的孔（`assembly_id` 省略時 `instance_id` 是 Instance 節點，
-/// 與其他孔操作的慣例一致）。巢狀的 `assembly_id`／`instance_id`
-/// 一樣可以用 `$別名`。
+/// `replace_hole_spec` 的範圍：省略＝全檔案；給物件＝只改該宿主
+/// 內的孔（`solid_id` 一般實體，或 `instance_id` Instance 節點、
+/// 組裝實例再加 `assembly_id`，與其他孔操作的慣例一致）。
+/// 巢狀的 id 一樣可以用 `$別名`。
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScopeSpec {
     #[serde(default)]
+    pub solid_id: Option<String>,
+    #[serde(default)]
     pub assembly_id: Option<String>,
-    pub instance_id: String,
+    #[serde(default)]
+    pub instance_id: Option<String>,
 }
 
 /// 規格欄位的 automation 層檢查：名稱非空、底孔徑／螺距／孔深／沉孔
@@ -210,37 +215,68 @@ pub fn delete_hole_spec(session: &mut Session, spec_id: &str) -> Result<String, 
         .map_err(|e| ApiError::new(Code::Op, e))
 }
 
-/// 在單一 Instance 上打孔；新 hole id 出現在 created（可用 `as` 綁定）。
-/// 不驗證位置是否打在實體上（同 session 語義），但切削幾何會先驗算。
+/// 在宿主（一般實體／Instance／組裝實例）上打螺孔；新 hole id
+/// 出現在 created（可用 `as` 綁定）。`through`／`depth` 是這顆孔
+/// 的深度選擇（貫穿／盲孔），都省略用規格深度。不驗證位置是否打
+/// 在實體上（同 session 語義），但切削幾何會先驗算。
+#[allow(clippy::too_many_arguments)]
 pub fn add_hole(
     session: &mut Session,
     kernel: &mut Kernel,
+    solid_id: Option<&str>,
     assembly_id: Option<&str>,
-    instance_id: &str,
+    instance_id: Option<&str>,
     position: [f64; 3],
     direction: [f64; 3],
     spec_id: &str,
+    through: Option<bool>,
+    depth: Option<f64>,
 ) -> Result<String, ApiError> {
-    require_instance_target(&session.doc, assembly_id, instance_id)?;
+    let target = require_hole_target(&session.doc, solid_id, assembly_id, instance_id)?;
     require_spec(&session.doc, spec_id)?;
     if position.iter().any(|v| !v.is_finite()) {
-        return Err(ApiError::new(Code::Schema, "孔位置 position 必須是有限數值（原型局部座標，mm）"));
+        return Err(ApiError::new(Code::Schema, "孔位置 position 必須是有限數值（宿主局部座標，mm）"));
     }
     if direction.iter().any(|v| !v.is_finite()) || direction == [0.0; 3] {
         return Err(ApiError::new(
             Code::Schema,
-            "孔方向 direction 必須是非零的有限向量（打孔面外法線，原型局部座標）",
+            "孔方向 direction 必須是非零的有限向量（打孔面外法線，宿主局部座標）",
         ));
     }
+    let depth_override = match (through, depth) {
+        (None, None) => None,
+        (Some(true), None) => Some(HoleDepth::Through),
+        (Some(true), Some(_)) => {
+            return Err(ApiError::new(
+                Code::Schema,
+                "through 與 depth 不能同時給：through: true 是貫穿，depth 是盲孔深",
+            ));
+        }
+        (_, Some(d)) => {
+            if !d.is_finite() || d <= 0.0 {
+                return Err(ApiError::new(
+                    Code::Schema,
+                    "孔深 depth 必須是大於 0 的有限數值（mm）；貫穿請給 through: true",
+                ));
+            }
+            Some(HoleDepth::Blind(d))
+        }
+        (Some(false), None) => {
+            return Err(ApiError::new(
+                Code::Schema,
+                "through: false 是盲孔，必須同時給 depth 孔深（mm）",
+            ));
+        }
+    };
     run_checked(
         session,
         kernel,
         Command::AddHole {
-            assembly_id: assembly_id.map(str::to_owned),
-            instance_id: instance_id.to_owned(),
+            target,
             position,
             direction,
             spec_id: spec_id.to_owned(),
+            depth_override,
         },
     )
 }
@@ -248,39 +284,36 @@ pub fn add_hole(
 pub fn delete_hole(
     session: &mut Session,
     kernel: &mut Kernel,
+    solid_id: Option<&str>,
     assembly_id: Option<&str>,
-    instance_id: &str,
+    instance_id: Option<&str>,
     hole_id: &str,
 ) -> Result<String, ApiError> {
-    require_hole(&session.doc, assembly_id, instance_id, hole_id)?;
+    let target = require_hole(&session.doc, solid_id, assembly_id, instance_id, hole_id)?;
     run_checked(
         session,
         kernel,
-        Command::DeleteHole {
-            assembly_id: assembly_id.map(str::to_owned),
-            instance_id: instance_id.to_owned(),
-            hole_id: hole_id.to_owned(),
-        },
+        Command::DeleteHole { target, hole_id: hole_id.to_owned() },
     )
 }
 
-/// 只改一顆孔引用的規格，其他孔不受影響。
+/// 只改一顆孔引用的規格（深度覆寫保留），其他孔不受影響。
 pub fn set_hole_spec(
     session: &mut Session,
     kernel: &mut Kernel,
+    solid_id: Option<&str>,
     assembly_id: Option<&str>,
-    instance_id: &str,
+    instance_id: Option<&str>,
     hole_id: &str,
     spec_id: &str,
 ) -> Result<String, ApiError> {
-    require_hole(&session.doc, assembly_id, instance_id, hole_id)?;
+    let target = require_hole(&session.doc, solid_id, assembly_id, instance_id, hole_id)?;
     require_spec(&session.doc, spec_id)?;
     run_checked(
         session,
         kernel,
         Command::SetHoleSpec {
-            assembly_id: assembly_id.map(str::to_owned),
-            instance_id: instance_id.to_owned(),
+            target,
             hole_id: hole_id.to_owned(),
             spec_id: spec_id.to_owned(),
         },
@@ -288,7 +321,7 @@ pub fn set_hole_spec(
 }
 
 /// 批次把引用 `from_spec_id` 的孔改指 `to_spec_id`；`scope` 省略＝
-/// 全檔案，給物件＝只改該 Instance 內的孔。
+/// 全檔案（含一般實體與零件模板），給物件＝只改該宿主內的孔。
 pub fn replace_hole_spec(
     session: &mut Session,
     kernel: &mut Kernel,
@@ -303,13 +336,12 @@ pub fn replace_hole_spec(
     }
     let scope = match scope {
         None => HoleSpecScope::All,
-        Some(s) => {
-            require_instance_target(&session.doc, s.assembly_id.as_deref(), &s.instance_id)?;
-            HoleSpecScope::Instance {
-                assembly_id: s.assembly_id.clone(),
-                instance_id: s.instance_id.clone(),
-            }
-        }
+        Some(s) => HoleSpecScope::Target(require_hole_target(
+            &session.doc,
+            s.solid_id.as_deref(),
+            s.assembly_id.as_deref(),
+            s.instance_id.as_deref(),
+        )?),
     };
     run_checked(
         session,
@@ -710,4 +742,113 @@ mod tests {
             assert!(!dir.join(&out).exists());
         }
     }
+    #[test]
+    fn 一般實體打螺孔_貫穿盲孔深度_體積與_info() {
+        // 一般實體直接打螺孔（不必先變零件）：深度逐顆選
+        // through／depth，都省略用規格深度（舊腳本行為）
+        let dir = test_dir("holes-solid");
+        new_project(&dir);
+        let v = run_on(
+            &dir,
+            "p.d123",
+            vec![
+                json!({"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 20, "h": 10}, "as": "box"}),
+                json!({"op": "add_hole_spec", "name": "A", "diameter": 6, "depth": 8, "as": "a"}),
+                json!({"op": "add_hole_spec", "name": "B", "diameter": 4, "as": "b"}),
+            ],
+            "box.d123",
+        )
+        .unwrap();
+        let box_id = v["aliases"]["box"][0].as_str().unwrap().to_owned();
+        let a_id = v["aliases"]["a"][0].as_str().unwrap().to_owned();
+        let b_id = v["aliases"]["b"][0].as_str().unwrap().to_owned();
+        assert!((volume_of(&dir, "box.d123", &box_id) - 4000.0).abs() < 1.0);
+
+        // 貫穿（深 10）＋盲孔覆寫 5＋規格深 8：r=3，體積扣 π·9·(10+5+8)
+        let v = run_on(
+            &dir,
+            "box.d123",
+            vec![
+                json!({"op": "add_hole", "solid_id": box_id, "position": [-5, 0, 10],
+                       "direction": [0, 0, 1], "spec_id": a_id, "through": true, "as": "h1"}),
+                json!({"op": "add_hole", "solid_id": box_id, "position": [5, 0, 10],
+                       "direction": [0, 0, 1], "spec_id": a_id, "depth": 5, "as": "h2"}),
+                json!({"op": "add_hole", "solid_id": box_id, "position": [0, 5, 10],
+                       "direction": [0, 0, 1], "spec_id": a_id}),
+            ],
+            "holed.d123",
+        )
+        .unwrap();
+        let h1_id = v["aliases"]["h1"][0].as_str().unwrap().to_owned();
+        let h2_id = v["aliases"]["h2"][0].as_str().unwrap().to_owned();
+        assert_eq!(v["results"][0]["created"], json!([h1_id]), "實體螺孔 id 進 created");
+        let expect = 4000.0 - std::f64::consts::PI * 9.0 * 23.0;
+        let vol = volume_of(&dir, "holed.d123", &box_id);
+        assert!((vol - expect).abs() < 2.0, "實體螺孔體積 {vol} vs {expect}");
+
+        // info 揭露實體螺孔與逐顆深度覆寫；引用數含實體孔
+        let info = info_of(&dir, "holed.d123");
+        let node = info["objects"].as_array().unwrap().iter().find(|o| o["id"] == box_id.as_str()).unwrap();
+        assert_eq!(node["type"], "solid");
+        assert_eq!(node["holes"].as_array().unwrap().len(), 3);
+        assert_eq!(node["holes"][0]["depth_override"], "through");
+        assert_eq!(node["holes"][1]["depth_override"], 5.0);
+        assert_eq!(node["holes"][2]["depth_override"], Value::Null, "省略深度選擇＝用規格深");
+        let spec_a = info["hole_specs"].as_array().unwrap().iter().find(|s| s["id"] == a_id.as_str()).unwrap();
+        assert_eq!(spec_a["ref_count"], 3);
+
+        // 此實體批次換規格（scope 給 solid_id）：孔徑變小、體積回升。
+        // 深度：h1 貫穿覆寫（10）、h2 盲孔覆寫 5 都保留；第三顆沒有
+        // 覆寫，跟隨新規格 B 的深度（省略＝貫穿 10），總深 10+5+10=25
+        run_on(
+            &dir,
+            "holed.d123",
+            vec![json!({"op": "replace_hole_spec", "from_spec_id": a_id, "to_spec_id": b_id,
+                        "scope": {"solid_id": box_id}})],
+            "replaced.d123",
+        )
+        .unwrap();
+        let expect_b = 4000.0 - std::f64::consts::PI * 4.0 * 25.0;
+        let vol_b = volume_of(&dir, "replaced.d123", &box_id);
+        assert!((vol_b - expect_b).abs() < 2.0, "換規格後體積 {vol_b} vs {expect_b}");
+
+        // 單顆改回 A（深度覆寫保留）、刪一顆
+        run_on(
+            &dir,
+            "replaced.d123",
+            vec![
+                json!({"op": "set_hole_spec", "solid_id": box_id, "hole_id": h2_id, "spec_id": a_id}),
+                json!({"op": "delete_hole", "solid_id": box_id, "hole_id": h1_id}),
+            ],
+            "clean.d123",
+        )
+        .unwrap();
+        let info = info_of(&dir, "clean.d123");
+        let node = info["objects"].as_array().unwrap().iter().find(|o| o["id"] == box_id.as_str()).unwrap();
+        assert_eq!(node["holes"].as_array().unwrap().len(), 2);
+        assert_eq!(node["holes"][0]["spec_id"], a_id.as_str());
+        assert_eq!(node["holes"][0]["depth_override"], 5.0, "換規格保留深度覆寫");
+
+        // 錯誤路徑：宿主二選一、through 與 depth 同給、盲孔沒給 depth
+        for (i, op) in [
+            json!({"op": "add_hole", "solid_id": box_id, "instance_id": box_id,
+                   "position": [0, 0, 10], "direction": [0, 0, 1], "spec_id": a_id}),
+            json!({"op": "add_hole", "position": [0, 0, 10], "direction": [0, 0, 1], "spec_id": a_id}),
+            json!({"op": "add_hole", "solid_id": box_id, "position": [0, 0, 10],
+                   "direction": [0, 0, 1], "spec_id": a_id, "through": true, "depth": 5}),
+            json!({"op": "add_hole", "solid_id": box_id, "position": [0, 0, 10],
+                   "direction": [0, 0, 1], "spec_id": a_id, "through": false}),
+            json!({"op": "add_hole", "solid_id": box_id, "position": [0, 0, 10],
+                   "direction": [0, 0, 1], "spec_id": a_id, "depth": 0}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let out = format!("bad-solid{i}.d123");
+            let err = run_on(&dir, "clean.d123", vec![op], &out).unwrap_err();
+            assert_eq!(err.code, Code::Schema, "第 {i} 個：{}", err.message);
+            assert!(!dir.join(&out).exists());
+        }
+    }
+
 }

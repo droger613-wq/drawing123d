@@ -1,6 +1,6 @@
 [package]
 name = "session"
-version = "0.21.1"
+version = "0.22.0"
 edition = "2024"
 
 # L4 中央指令註冊表與文件工作階段（Everything is a Command）。

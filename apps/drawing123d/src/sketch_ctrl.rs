@@ -8,8 +8,8 @@ use geom::sketch::{
     sample_entity, snap_drag_point, snap_points, sub2, trim_entity, SketchSnapKind,
 };
 use geom::sketch_constraints::{
-    auto_coincident, auto_orientation, find_point_near, solve, solve_pinned, would_conflict,
-    EndPoint, PointRef, SketchConstraint,
+    auto_coincident, auto_orientation, find_point_near, solve, solve_pinned, stretch_line,
+    would_conflict, EndPoint, PointRef, SketchConstraint,
 };
 use geom::SketchEntity;
 use i18n::I18n;
@@ -130,6 +130,8 @@ pub enum SketchUiAction {
     SetConstraintEnabled { constraint_id: String, enabled: bool },
     /// 草圖智慧縮放（v0.21.1）：結束編輯、選取這張草圖、開智慧縮放。
     SmartScale,
+    /// 邊長輸入（選取線段後工具列的邊長欄位）：起點固定、終點沿邊移動。
+    StretchEdge { entity_id: String, length: f64 },
 }
 
 /// 單次進入 2D 草圖編輯的狀態。
@@ -162,6 +164,10 @@ pub struct SketchSession {
     pub show_constraint_list: bool,
     /// 點草圖上的約束符號後開啟的小窗對應的約束 id（停用／啟用／刪除／改尺寸）。
     pub constraint_popup: Option<String>,
+    /// 邊長輸入框文字與它對應的線段 id（選取換線段或邊長被拖曳改掉時，
+    /// 未聚焦就同步成目前邊長，見工具列邊長列）。
+    pub edge_len_buf: String,
+    pub edge_len_id: Option<String>,
     id_seq: u64,
 }
 
@@ -188,6 +194,8 @@ impl SketchSession {
             drag: None,
             show_constraint_list: false,
             constraint_popup: None,
+            edge_len_buf: String::new(),
+            edge_len_id: None,
             id_seq: 1,
         }
     }
@@ -914,6 +922,46 @@ impl SketchSession {
                         }
                     }
                 });
+                // ---- 邊長拉伸列（單選一條線段時）：輸入邊長套用
+                // （起點固定、終點沿邊移動；有尺寸約束同步改值），
+                // 或直接拖端點／拖邊拉伸（見 hint）。 ----
+                if let [SketchEntity::Line { id, a, b }] = selected {
+                    let cur_len = dist2(*a, *b);
+                    if self.edge_len_id.as_deref() != Some(id.as_str()) {
+                        self.edge_len_id = Some(id.clone());
+                        self.edge_len_buf = format!("{cur_len:.2}");
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        let (v, resp) = num_field_unit(
+                            ui,
+                            i18n.t("panel.sketch.edge_length"),
+                            &mut self.edge_len_buf,
+                            56.0,
+                            "mm",
+                        );
+                        if let Some(length) = v {
+                            if length > 0.0 {
+                                act = SketchUiAction::StretchEdge {
+                                    entity_id: id.clone(),
+                                    length,
+                                };
+                            }
+                        } else if !resp.has_focus()
+                            && self
+                                .edge_len_buf
+                                .trim()
+                                .parse::<f64>()
+                                .is_ok_and(|cur| (cur - cur_len).abs() > 1e-9)
+                        {
+                            self.edge_len_buf = format!("{cur_len:.2}");
+                        }
+                        ui.label(
+                            egui::RichText::new(i18n.t("panel.sketch.edge_stretch_hint"))
+                                .size(11.5)
+                                .color(LIGHT_CAD.muted),
+                        );
+                    });
+                }
                 if selected.is_empty() {
                     ui.label(
                         egui::RichText::new(i18n.t("panel.sketch.constraint_pick_hint"))
@@ -1034,12 +1082,15 @@ impl SketchSession {
 // Stage 5 拖動求解（v0.18）：拖端點即時求解（選 2）＋拖本體放開時求解（選 3）
 // ---------------------------------------------------------------------------
 
-/// 拖曳的兩種手勢：抓端點（即時求解）或抓圖元本體（整顆平移預覽）。
+/// 拖曳的三種手勢：抓端點（即時求解）、抓線段邊拉伸、抓其他圖元本體平移。
 #[derive(Clone, Debug)]
 pub enum SketchDragKind {
     /// 拖某個可參照點（Line 端點、Circle／Arc 圓心、Arc 端點）。
     Endpoint(PointRef),
-    /// 拖某個圖元本體（非端點），整顆平移。
+    /// 拖線段本體沿邊方向拉伸：抓取點較近的那端移動、另一端固定，
+    /// 邊長隨拖曳的沿邊位移增減（垂直位移不移動線段）。
+    Edge { entity_id: String, moving: EndPoint },
+    /// 拖某個圖元本體（非端點、非線段），整顆平移。
     Body { entity_id: String },
 }
 
@@ -1068,6 +1119,9 @@ pub enum SketchDragEnd {
     NoChange,
     /// 寫這一組圖元（一個 `Command::SetSketchEntities`，undo 一次回到拖動前）。
     Commit(Vec<SketchEntity>),
+    /// 邊拉伸放開：寫一個 `Command::StretchSketchEdge`（圖元＋尺寸約束
+    /// 同步一起寫、undo 一次回到拖動前），邊長以預覽的最終長度為準。
+    CommitEdge { entity_id: String, length: f64, moving: EndPoint },
     /// 放開時求解失敗：已還原拖動前狀態，附 toast 文字。
     Failed(String),
 }
@@ -1109,6 +1163,23 @@ impl SketchSession {
             let id = entity_id(e).to_owned();
             self.selected_entity_id = Some(id.clone());
             self.selected_entity_ids = vec![id.clone()];
+            // 線段本體：邊拉伸（抓取點較近的那端移動、另一端固定）。
+            if let SketchEntity::Line { a, b, .. } = e {
+                let moving = if dist2(local, *a) <= dist2(local, *b) {
+                    EndPoint::Start
+                } else {
+                    EndPoint::End
+                };
+                self.drag = Some(SketchDrag {
+                    kind: SketchDragKind::Edge { entity_id: id, moving },
+                    backup: entities.to_vec(),
+                    last_good: entities.to_vec(),
+                    start_local: local,
+                    body_anchor: local,
+                    failed_toast_shown: false,
+                });
+                return true;
+            }
             // 本體拖曳的吸附錨點：抓取點附近（tol 內）的端點／圓心／中點，
             // 抓不到就用抓取點本身（見 `SketchDrag::body_anchor`）。
             let mut body_anchor = local;
@@ -1170,6 +1241,25 @@ impl SketchSession {
                 };
                 (t, t, k)
             }
+            SketchDragKind::Edge { entity_id, moving } => {
+                // 先算未吸附的目標端點（固定端 + 沿邊方向 × 新邊長），
+                // 再用同一套吸附（端點／圓心／中點 → 格點，排除自己）
+                // 吸目標端點，吸附後在移動邏輯裡投影回邊方向算邊長。
+                match edge_drag_target(&drag.backup, entity_id, *moving, drag.start_local, local) {
+                    Some(target) if snap_on => {
+                        let (t, k) = snap_drag_point(
+                            &drag.last_good,
+                            entity_id,
+                            target,
+                            pt_tol,
+                            self.grid_step_mm,
+                        );
+                        (t, t, k)
+                    }
+                    Some(target) => (target, target, SketchSnapKind::Free),
+                    None => (local, local, SketchSnapKind::Free),
+                }
+            }
             SketchDragKind::Body { entity_id } => {
                 if snap_on {
                     let cur_anchor = add2(drag.body_anchor, sub2(local, drag.start_local));
@@ -1213,6 +1303,31 @@ impl SketchSession {
                     Some(i18n.t("msg.sketch.drag_solve_failed").to_owned())
                 }
             }
+            SketchDragKind::Edge { entity_id, moving } => {
+                // 吸附後的目標端點投影回邊方向，得到新邊長；太短就不動。
+                let Some(length) =
+                    edge_drag_length(&drag.backup, entity_id, *moving, eff_local)
+                else {
+                    return None;
+                };
+                if length < 0.1 {
+                    return None;
+                }
+                let mut cand = drag.last_good.clone();
+                let mut cons = constraints.to_vec();
+                match stretch_line(&mut cand, &mut cons, entity_id, length, *moving) {
+                    Ok(()) => {
+                        drag.last_good = cand;
+                        drag.failed_toast_shown = false;
+                        None
+                    }
+                    Err(_) if drag.failed_toast_shown => None,
+                    Err(_) => {
+                        drag.failed_toast_shown = true;
+                        Some(i18n.t("msg.sketch.drag_solve_failed").to_owned())
+                    }
+                }
+            }
             SketchDragKind::Body { entity_id } => {
                 let d = sub2(eff_local, drag.start_local);
                 let mut preview = drag.backup.clone();
@@ -1244,6 +1359,28 @@ impl SketchSession {
                     SketchDragEnd::Commit(drag.last_good)
                 }
             }
+            SketchDragKind::Edge { entity_id: edge_id, moving } => {
+                if drag.last_good == drag.backup {
+                    return SketchDragEnd::NoChange;
+                }
+                // 以預覽最終邊長 commit（session 會同步尺寸約束一起寫）。
+                let length = drag
+                    .last_good
+                    .iter()
+                    .find(|e| entity_id(e) == edge_id)
+                    .and_then(|e| match e {
+                        SketchEntity::Line { a, b, .. } => Some(dist2(*a, *b)),
+                        _ => None,
+                    });
+                match length {
+                    Some(length) if length > 0.0 => SketchDragEnd::CommitEdge {
+                        entity_id: edge_id,
+                        length,
+                        moving,
+                    },
+                    _ => SketchDragEnd::NoChange,
+                }
+            }
             SketchDragKind::Body { .. } => {
                 if drag.last_good == drag.backup {
                     return SketchDragEnd::NoChange;
@@ -1269,6 +1406,58 @@ impl SketchSession {
             false
         }
     }
+}
+
+/// 邊拉伸的幾何：從 `backup` 讀線段，固定端與沿邊方向（固定端→移動端）。
+fn edge_drag_frame(
+    backup: &[SketchEntity],
+    entity_id: &str,
+    moving: EndPoint,
+) -> Option<([f64; 2], [f64; 2], f64)> {
+    let (a, b) = backup.iter().find(|e| entity_id_of(e) == entity_id).and_then(|e| match e {
+        SketchEntity::Line { a, b, .. } => Some((*a, *b)),
+        _ => None,
+    })?;
+    let (fixed, cur) = match moving {
+        EndPoint::Start => (b, a),
+        _ => (a, b),
+    };
+    let dir = sub2(cur, fixed);
+    let len = dist2(fixed, cur);
+    if len < 1e-12 {
+        return None;
+    }
+    Some((fixed, [dir[0] / len, dir[1] / len], len))
+}
+
+/// 邊拉伸未吸附的目標端點：邊長 = 原邊長 + 拖曳位移的沿邊分量。
+fn edge_drag_target(
+    backup: &[SketchEntity],
+    entity_id: &str,
+    moving: EndPoint,
+    start_local: [f64; 2],
+    local: [f64; 2],
+) -> Option<[f64; 2]> {
+    let (fixed, dir, len) = edge_drag_frame(backup, entity_id, moving)?;
+    let delta = sub2(local, start_local);
+    let new_len = len + dot2(delta, dir);
+    Some(add2(fixed, [dir[0] * new_len, dir[1] * new_len]))
+}
+
+/// 吸附後的目標端點投影回邊方向，得到新邊長。
+fn edge_drag_length(
+    backup: &[SketchEntity],
+    entity_id: &str,
+    moving: EndPoint,
+    snapped_target: [f64; 2],
+) -> Option<f64> {
+    let (fixed, dir, _) = edge_drag_frame(backup, entity_id, moving)?;
+    Some(dot2(sub2(snapped_target, fixed), dir))
+}
+
+/// 圖元 id（`entity_id` 名稱已被參數遮蔽時用這個）。
+fn entity_id_of(e: &SketchEntity) -> &str {
+    entity_id(e)
 }
 
 /// 移動一個可參照點（拖端點用）。與 `sketch_constraints` 內部的 `set_point`
@@ -1945,6 +2134,64 @@ mod constraint_ui_tests {
         assert_eq!(badges[0].text, "↔20.00");
         assert_eq!(badges[0].local, [10.0, 0.0]);
         assert_eq!(badges[1].text, "R5.00");
+    }
+
+    #[test]
+    fn drag_edge_stretches_nearer_end_and_drag_endpoint_moves_it() {
+        // 兩條相連線段（重合角落）：拖第一條邊的右半段往右 6mm，
+        // 終點（較近端）移動、起點固定，邊長 10 -> 16，相鄰邊起點跟著。
+        let ents = vec![
+            line("e_1", [0.0, 0.0], [10.0, 0.0]),
+            line("e_2", [10.0, 0.0], [10.0, 5.0]),
+        ];
+        let cons = vec![SketchConstraint::Coincident {
+            id: "c_1".into(),
+            a: PointRef { entity: "e_1".into(), point: EndPoint::End },
+            b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
+            enabled: true,
+        }];
+        let mut ss = SketchSession::enter("sk1".into(), 1.0);
+        ss.snap_enabled = false;
+        assert!(ss.drag_start(&ents, [8.0, 0.0], 1.0));
+        assert!(matches!(
+            ss.drag.as_ref().map(|d| &d.kind),
+            Some(SketchDragKind::Edge { moving: EndPoint::End, .. })
+        ));
+        let toast = ss.drag_move(&cons, [14.0, 3.0], DMat4::IDENTITY, 0.1, false, &i18n());
+        assert!(toast.is_none(), "{toast:?}");
+        // 預覽：垂直位移不移動線段，邊長只看沿邊分量。
+        let preview = ss.drag_preview().unwrap();
+        assert!(matches!(&preview[0], SketchEntity::Line { a, b, .. }
+            if *a == [0.0, 0.0] && (b[0] - 16.0).abs() < 1e-6 && b[1].abs() < 1e-6));
+        assert!(matches!(&preview[1], SketchEntity::Line { a, .. }
+            if (a[0] - 16.0).abs() < 1e-6 && a[1].abs() < 1e-6));
+        match ss.drag_end(&cons, &i18n()) {
+            SketchDragEnd::CommitEdge { entity_id, length, moving } => {
+                assert_eq!(entity_id, "e_1");
+                assert!((length - 16.0).abs() < 1e-6, "{length}");
+                assert_eq!(moving, EndPoint::End);
+            }
+            other => panic!("應是 CommitEdge，實際 {other:?}"),
+        }
+
+        // 拖端點本身：端點到目標、重合夥伴跟著（既有行為回歸）。
+        let mut ss = SketchSession::enter("sk1".into(), 1.0);
+        ss.snap_enabled = false;
+        assert!(ss.drag_start(&ents, [10.0, 0.0], 1.0));
+        assert!(matches!(
+            ss.drag.as_ref().map(|d| &d.kind),
+            Some(SketchDragKind::Endpoint(_))
+        ));
+        assert!(ss.drag_move(&cons, [13.0, 2.0], DMat4::IDENTITY, 0.1, false, &i18n()).is_none());
+        match ss.drag_end(&cons, &i18n()) {
+            SketchDragEnd::Commit(out) => {
+                assert!(matches!(&out[0], SketchEntity::Line { b, .. }
+                    if (b[0] - 13.0).abs() < 1e-6 && (b[1] - 2.0).abs() < 1e-6));
+                assert!(matches!(&out[1], SketchEntity::Line { a, .. }
+                    if (a[0] - 13.0).abs() < 1e-6 && (a[1] - 2.0).abs() < 1e-6));
+            }
+            other => panic!("應是 Commit，實際 {other:?}"),
+        }
     }
 
     #[test]

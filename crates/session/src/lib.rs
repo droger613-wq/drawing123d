@@ -2,7 +2,7 @@
 //! 所有建模修改一律經由 Command 執行並記錄 Undo/Redo，支援 GUI、CLI 與未來的無頭／AI 驅動。
 use doc::{
     mat_to_t, snap_face_to_face, AssemblyInstance, AssemblyProto, Doc, History, HoleCountersink,
-    SceneNode, SharedHoleTarget,
+    HoleDepth, HoleTarget, SceneNode, SharedHoleTarget,
 };
 use doc::annot::AnnotationKind;
 use doc::pattern::Pattern;
@@ -11,7 +11,8 @@ use geom::align::{align_deltas, AlignHandle};
 use geom::material::normalize_hex;
 use geom::sketch::sorted_unique_u32;
 use geom::{
-    geom_key, hash_text, Axis3D, BBox, BoolOp, Geom, MaterialSpec, PrimKind, ProfileRef, SketchConstraint,
+    geom_key, hash_text, Axis3D, BBox, BoolOp, EndPoint, Geom, MaterialSpec, PointRef, PrimKind, ProfileRef,
+    SketchConstraint,
     SketchEntity, StepAssembly, StepImport, Transform, Vec2, Vec3,
 };
 use glam::{DMat4, DQuat, DVec3};
@@ -83,11 +84,27 @@ impl ShellDir {
     }
 }
 
-/// 批次換孔規格的範圍：全檔案，或只改單一 Instance 內的孔。
+/// 批次換孔規格的範圍：全檔案，或只改單一宿主（一般實體／
+/// Instance／組裝實例）內的孔。`Instance` 是舊寫法，保留相容。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HoleSpecScope {
     All,
+    Target(HoleTarget),
     Instance { assembly_id: Option<String>, instance_id: String },
+}
+
+impl HoleSpecScope {
+    /// 範圍換成宿主（`All` 回 `None`）。
+    fn target(&self) -> Option<HoleTarget> {
+        match self {
+            Self::All => None,
+            Self::Target(target) => Some(target.clone()),
+            Self::Instance { assembly_id, instance_id } => Some(HoleTarget::Instance {
+                assembly_id: assembly_id.clone(),
+                instance_id: instance_id.clone(),
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -161,26 +178,28 @@ pub enum Command {
     },
     /// 刪除共用孔規格；仍被孔引用時擋下並提示引用數，單筆 Undo。
     DeleteHoleSpec { spec_id: String },
-    /// 在單一 Instance 上打孔（instance-local）。位置／方向是原型局部座標，
-    /// 方向是打孔面外法線。`assembly_id` 為 `None` 時指 Instance 節點。單筆 Undo。
+    /// 在宿主（一般實體／Instance／組裝實例）上打螺孔（host-local，
+    /// 一般實體不必先變零件）。位置／方向是宿主局部座標，方向是
+    /// 打孔面外法線。`depth_override` 是這顆孔自己的深度選擇
+    /// （打孔當下選貫穿／盲孔，預設帶規格值）；`None` 用規格深度。
+    /// 單筆 Undo。
     AddHole {
-        assembly_id: Option<String>,
-        instance_id: String,
+        target: HoleTarget,
         position: Vec3,
         direction: Vec3,
         spec_id: String,
+        depth_override: Option<HoleDepth>,
     },
-    /// 刪除單一 Instance 上的一顆孔，單筆 Undo。
-    DeleteHole { assembly_id: Option<String>, instance_id: String, hole_id: String },
-    /// 只改一顆孔引用的規格，單筆 Undo。
+    /// 刪除宿主上的一顆螺孔，單筆 Undo。
+    DeleteHole { target: HoleTarget, hole_id: String },
+    /// 只改一顆孔引用的規格（深度覆寫保留），單筆 Undo。
     SetHoleSpec {
-        assembly_id: Option<String>,
-        instance_id: String,
+        target: HoleTarget,
         hole_id: String,
         spec_id: String,
     },
     /// 批次把引用 `from_spec_id` 的孔改指 `to_spec_id`（全檔案或單一
-    /// Instance），整批單筆 Undo。
+    /// 宿主），整批單筆 Undo。
     ReplaceHoleSpec { from_spec_id: String, to_spec_id: String, scope: HoleSpecScope },
     /// 擷取共用孔（V0.21 草圖外型）：`node_id` 是已用草圖擠出差集挖孔的
     /// 一般實體（擷取最近一次差集擠出的 profile，原孔改記為連結的已挖洞）
@@ -264,6 +283,13 @@ pub enum Command {
     RemoveConstraint { sketch_id: String, constraint_id: String },
     /// 2D 草圖約束（v0.18）：改驅動尺寸的值（Distance／Angle／Radius；Angle 用弧度）。
     UpdateDimension { sketch_id: String, constraint_id: String, value: f64 },
+    /// 2D 草圖邊長拉伸：沿邊方向把 `moving` 那端移到新邊長、另一端固定，
+    /// 連接圖元與約束即時求解；邊上有啟用的 Distance 尺寸約束時同步改值。
+    /// 單筆 Undo（圖元＋約束一起還原）。
+    StretchSketchEdge { sketch_id: String, entity_id: String, length: f64, moving: EndPoint },
+    /// 2D 草圖端點移動：把端點移到指定位置並即時求解（連接圖元跟著）。
+    /// 單筆 Undo。
+    MoveSketchPoint { sketch_id: String, point: PointRef, to: Vec2 },
     /// 2D 草圖約束：啟用／停用單一約束。停用不刪定義、不動圖元；
     /// 重新啟用時先在副本上試解，收斂才寫入（圖元可能被拉回約束狀態）。
     SetConstraintEnabled { sketch_id: String, constraint_id: String, enabled: bool },
@@ -340,7 +366,7 @@ fn commit_sketch_feature_solid(
                     || doc.flatten(true).iter().any(|f| f.id == hid && f.instance_id.is_some())
             });
             if host_is_instance {
-                return Err("草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打螺孔請改用命名螺紋孔規格，改形狀請到零件庫編輯零件幾何".into());
+                return Err("草圖的主體是組裝實例／零件，不能直接套用布林特徵：打螺孔請改用命名螺紋孔規格，改形狀請到零件庫編輯零件幾何".into());
             }
             return Err(format!("沒有可以{}的實體：請把草圖放在實體的面上，或改用「新建實體」", op.display_name()));
         };
@@ -367,13 +393,13 @@ fn apply_solid_feature(doc: &mut Doc, id: &str, build: impl FnOnce(Geom) -> Resu
             sol.geom.clone()
         }
         Some(SceneNode::Instance(_)) | Some(SceneNode::Assembly(_)) => {
-            return Err("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）".into());
+            return Err("組裝實例／零件不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部零件一起更新）".into());
         }
         _ => {
             // 組裝內實例 id 不在節點樹上（flatten 才展開），也要給同樣明確的提示，
             // 不要誤報找不到端點／實體。
             if doc.flatten(true).iter().any(|f| f.id == id && f.instance_id.is_some()) {
-                return Err("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）".into());
+                return Err("組裝實例／零件不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部零件一起更新）".into());
             }
             return Err("找不到可編輯的實體物件".into());
         }
@@ -413,8 +439,6 @@ fn node_has_explodable(doc: &Doc, id: &str) -> bool {
 pub struct PartEditState {
     pub part_id: String,
     pub part_name: String,
-    /// 零件預設名的 auto token（標題顯示依語系組字）。
-    pub part_auto: Option<doc::AutoName>,
     saved_doc: Doc,
     saved_history: History,
     saved_selection: Vec<String>,
@@ -429,8 +453,6 @@ pub struct PartEditState {
 pub struct SharedHoleEditState {
     pub shared_id: String,
     pub shared_name: String,
-    /// 共用孔預設名的 auto token（標題顯示依語系組字）。
-    pub shared_auto: Option<doc::AutoName>,
     pub sketch_id: String,
     saved_doc: Doc,
     saved_history: History,
@@ -461,11 +483,6 @@ impl Session {
         self.part_edit.as_ref().map(|e| (e.part_id.as_str(), e.part_name.as_str()))
     }
 
-    /// 編輯中零件的預設名 auto token（有值時標題依語系組字）。
-    pub fn part_editing_auto(&self) -> Option<&doc::AutoName> {
-        self.part_edit.as_ref().and_then(|e| e.part_auto.as_ref())
-    }
-
     /// 結束零件編輯並還原原文件狀態，回傳收起來的編輯狀態。
     /// 呼叫端負責在還原後決定要不要對原文件做更新（存回）或直接丟棄（取消）。
     fn end_part_edit(&mut self) -> Option<PartEditState> {
@@ -484,11 +501,6 @@ impl Session {
         self.shared_hole_edit
             .as_ref()
             .map(|e| (e.shared_id.as_str(), e.shared_name.as_str()))
-    }
-
-    /// 編輯中共用孔的預設名 auto token（有值時標題依語系組字）。
-    pub fn shared_hole_editing_auto(&self) -> Option<&doc::AutoName> {
-        self.shared_hole_edit.as_ref().and_then(|e| e.shared_auto.as_ref())
     }
 
     /// 結束共用孔草圖編輯並還原原文件狀態，回傳收起來的編輯狀態。
@@ -838,7 +850,7 @@ impl Session {
                 let count = self.doc.part_ref_count(&part_id);
                 self.history.push(&prev);
                 self.dirty = true;
-                Ok(format!("已將「{}」納入零件庫（連結 {count} 個 Instance）", name.trim()))
+                Ok(format!("已將「{}」納入零件庫（連結 {count} 個零件）", name.trim()))
             }
             Command::AddSolidToLibrary { solid_id, name, data, hash, source_name, asm } => {
                 if name.trim().is_empty() {
@@ -870,7 +882,7 @@ impl Session {
                 self.history.push(&prev);
                 self.selection = vec![solid_id];
                 self.dirty = true;
-                Ok(format!("已將「{part_name}」納入零件庫（連結 {count} 個 Instance）"))
+                Ok(format!("已將「{part_name}」納入零件庫（連結 {count} 個零件）"))
             }
             Command::RenamePart { part_id, name } => {
                 if self.doc.part(&part_id).is_none() {
@@ -912,12 +924,12 @@ impl Session {
                 };
                 let count = self.doc.part_ref_count(&part_id);
                 if count > 0 {
-                    return Err(format!("仍有 {count} 個 Instance 使用這個零件，無法刪除"));
+                    return Err(format!("仍有 {count} 個零件使用這個零件，無法刪除"));
                 }
                 let prev = self.doc.to_data();
                 self.doc
                     .delete_part(&part_id)
-                    .map_err(|n| format!("仍有 {n} 個 Instance 使用這個零件，無法刪除"))?;
+                    .map_err(|n| format!("仍有 {n} 個零件使用這個零件，無法刪除"))?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已刪除零件「{part_name}」"))
@@ -940,7 +952,7 @@ impl Session {
                 self.history.push(&prev);
                 self.selection = vec![id];
                 self.dirty = true;
-                Ok(format!("已加入「{part_name}」的 Instance"))
+                Ok(format!("已加入「{part_name}」零件"))
             }
             Command::ReimportPart { part_id, data, hash, name, path, proto_id, asm } => {
                 Self::validate_assembly(&asm)?;
@@ -962,7 +974,7 @@ impl Session {
                 }
                 self.history.push(&prev);
                 self.dirty = true;
-                Ok(format!("已重新匯入零件「{part_name}」（全部連結的 Instance 已更新）"))
+                Ok(format!("已重新匯入零件「{part_name}」（全部連結的零件已更新）"))
             }
             Command::BeginPartEdit { part_id } => {
                 let Some(entry) = self.doc.part(&part_id).cloned() else {
@@ -979,17 +991,10 @@ impl Session {
                     name: Some(entry.source_name.clone()),
                     part: Some(entry.proto_id),
                 };
-                let solid_id = edit_doc.add_named_solid(
-                    geom,
-                    Transform::default(),
-                    &entry.name,
-                    entry.auto.clone(),
-                    entry.color.as_deref(),
-                );
+                let solid_id = edit_doc.add_solid(geom, Transform::default(), &entry.name, entry.color.as_deref());
                 let state = PartEditState {
                     part_id: entry.part_id.clone(),
                     part_name: entry.name.clone(),
-                    part_auto: entry.auto.clone(),
                     saved_doc: std::mem::replace(&mut self.doc, edit_doc),
                     saved_history: std::mem::replace(&mut self.history, History::default()),
                     saved_selection: std::mem::replace(&mut self.selection, vec![solid_id]),
@@ -999,7 +1004,7 @@ impl Session {
                 };
                 let part_name = state.part_name.clone();
                 self.part_edit = Some(state);
-                Ok(format!("正在編輯零件「{part_name}」：改完按「完成編輯」存回零件庫，全部 Instance 一起更新"))
+                Ok(format!("正在編輯零件「{part_name}」：改完按「完成編輯」存回零件庫，全部零件一起更新"))
             }
             Command::SavePartEdit { data, hash, asm } => {
                 let Some(state) = &self.part_edit else {
@@ -1029,7 +1034,7 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!(
-                    "已更新零件「{}」（{count} 個 Instance 一起更新）",
+                    "已更新零件「{}」（{count} 個零件一起更新）",
                     state.part_name
                 ))
             }
@@ -1044,7 +1049,6 @@ impl Session {
                 let probe = doc::HoleSpec {
                     id: String::new(),
                     name: name.clone(),
-                    auto: None,
                     diameter,
                     thread: thread.clone(),
                     pitch,
@@ -1065,7 +1069,6 @@ impl Session {
                 let probe = doc::HoleSpec {
                     id: spec_id.clone(),
                     name: name.clone(),
-                    auto: None,
                     diameter,
                     thread: thread.clone(),
                     pitch,
@@ -1098,52 +1101,53 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已刪除孔規格「{spec_name}」"))
             }
-            Command::AddHole { assembly_id, instance_id, position, direction, spec_id } => {
+            Command::AddHole { target, position, direction, spec_id, depth_override } => {
                 let Some(spec_name) = self.doc.hole_spec(&spec_id).map(|s| s.name.clone()) else {
                     return Err("找不到孔規格".into());
                 };
-                if self.doc.holes_for(assembly_id.as_deref(), &instance_id).is_none() {
-                    return Err("找不到要打孔的 Instance".into());
+                if self.doc.holes_for_target(&target).is_none() {
+                    return Err("找不到要打孔的實體或零件".into());
                 }
                 if position.iter().any(|v| !v.is_finite())
                     || direction.iter().any(|v| !v.is_finite())
                     || direction == [0.0; 3]
+                    || depth_override.is_some_and(|d| matches!(d, HoleDepth::Blind(v) if !v.is_finite() || v <= 0.0))
                 {
-                    return Err("孔的位置或方向不正確".into());
+                    return Err("孔的位置、方向或深度不正確".into());
                 }
                 let prev = self.doc.to_data();
-                self.doc.add_hole(
-                    assembly_id.as_deref(),
-                    &instance_id,
+                self.doc.add_hole_target(
+                    &target,
                     position,
                     direction,
                     &spec_id,
+                    depth_override,
                 )?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已打孔（{spec_name}）"))
             }
-            Command::DeleteHole { assembly_id, instance_id, hole_id } => {
-                let Some(holes) = self.doc.holes_for(assembly_id.as_deref(), &instance_id) else {
-                    return Err("找不到要打孔的 Instance".into());
+            Command::DeleteHole { target, hole_id } => {
+                let Some(holes) = self.doc.holes_for_target(&target) else {
+                    return Err("找不到要打孔的實體或零件".into());
                 };
                 if !holes.iter().any(|h| h.id == hole_id) {
                     return Err("找不到這顆孔".into());
                 }
                 let prev = self.doc.to_data();
-                if !self.doc.delete_hole(assembly_id.as_deref(), &instance_id, &hole_id) {
+                if !self.doc.delete_hole_target(&target, &hole_id) {
                     return Err("找不到這顆孔".into());
                 }
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok("已刪除孔".into())
             }
-            Command::SetHoleSpec { assembly_id, instance_id, hole_id, spec_id } => {
+            Command::SetHoleSpec { target, hole_id, spec_id } => {
                 let Some(spec_name) = self.doc.hole_spec(&spec_id).map(|s| s.name.clone()) else {
                     return Err("找不到孔規格".into());
                 };
-                let Some(holes) = self.doc.holes_for(assembly_id.as_deref(), &instance_id) else {
-                    return Err("找不到要打孔的 Instance".into());
+                let Some(holes) = self.doc.holes_for_target(&target) else {
+                    return Err("找不到要打孔的實體或零件".into());
                 };
                 let Some(hole) = holes.iter().find(|h| h.id == hole_id) else {
                     return Err("找不到這顆孔".into());
@@ -1153,7 +1157,7 @@ impl Session {
                     return Ok(format!("這顆孔已是「{spec_name}」"));
                 }
                 let prev = self.doc.to_data();
-                self.doc.set_hole_spec(assembly_id.as_deref(), &instance_id, &hole_id, &spec_id)?;
+                self.doc.set_hole_spec_target(&target, &hole_id, &spec_id)?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已將這顆孔改為「{spec_name}」"))
@@ -1168,21 +1172,18 @@ impl Session {
                 if from_spec_id == to_spec_id {
                     return Err("批次更換前後規格相同".into());
                 }
-                let doc_scope = match &scope {
-                    HoleSpecScope::All => None,
-                    HoleSpecScope::Instance { assembly_id, instance_id } => {
-                        if self.doc.holes_for(assembly_id.as_deref(), instance_id).is_none() {
-                            return Err("找不到要打孔的 Instance".into());
-                        }
-                        Some((assembly_id.as_deref(), instance_id.as_str()))
-                    }
-                };
+                let target = scope.target();
+                if let Some(target) = &target
+                    && self.doc.holes_for_target(target).is_none()
+                {
+                    return Err("找不到要打孔的實體或零件".into());
+                }
                 // 先算會改幾顆，0 顆時不壓歷程
-                let count = match &scope {
-                    HoleSpecScope::All => self.doc.hole_spec_ref_count(&from_spec_id),
-                    HoleSpecScope::Instance { assembly_id, instance_id } => self
+                let count = match &target {
+                    None => self.doc.hole_spec_ref_count(&from_spec_id),
+                    Some(target) => self
                         .doc
-                        .holes_for(assembly_id.as_deref(), instance_id)
+                        .holes_for_target(target)
                         .map(|holes| holes.iter().filter(|h| h.spec_id == from_spec_id).count())
                         .unwrap_or(0),
                 };
@@ -1190,7 +1191,8 @@ impl Session {
                     return Err("沒有可批次更換的孔".into());
                 }
                 let prev = self.doc.to_data();
-                let changed = self.doc.replace_hole_spec(&from_spec_id, &to_spec_id, doc_scope)?;
+                let changed =
+                    self.doc.replace_hole_spec_target(&from_spec_id, &to_spec_id, target.as_ref())?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已將 {changed} 顆孔由「{from_name}」改為「{to_name}」"))
@@ -1256,7 +1258,7 @@ impl Session {
                     return Err("找不到共用孔".into());
                 };
                 if self.doc.shared_holes_for(&target).is_none() {
-                    return Err("找不到要挖共用孔的實體或 Instance".into());
+                    return Err("找不到要挖共用孔的實體或零件".into());
                 }
                 if position.iter().any(|v| !v.is_finite())
                     || direction.iter().any(|v| !v.is_finite())
@@ -1274,7 +1276,7 @@ impl Session {
             }
             Command::DeleteSharedHoleUse { target, hole_id } => {
                 let Some(holes) = self.doc.shared_holes_for(&target) else {
-                    return Err("找不到要挖共用孔的實體或 Instance".into());
+                    return Err("找不到要挖共用孔的實體或零件".into());
                 };
                 if !holes.iter().any(|h| h.id == hole_id) {
                     return Err("找不到這個共用孔已挖洞".into());
@@ -1314,12 +1316,10 @@ impl Session {
                 );
                 if let Some(SceneNode::Sketch(sk)) = edit_doc.find_mut(&sketch_id) {
                     sk.constraints = def.constraints.clone();
-                    sk.auto = def.auto.clone();
                 }
                 let state = SharedHoleEditState {
                     shared_id: def.id.clone(),
                     shared_name: def.name.clone(),
-                    shared_auto: def.auto.clone(),
                     sketch_id: sketch_id.clone(),
                     saved_doc: std::mem::replace(&mut self.doc, edit_doc),
                     saved_history: std::mem::replace(&mut self.history, History::default()),
@@ -1734,6 +1734,43 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok("已更新尺寸".into())
+            }
+            Command::StretchSketchEdge { sketch_id, entity_id, length, moving } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要拉伸邊長的草圖".into()),
+                };
+                geom::sketch_constraints::stretch_line(
+                    &mut entities,
+                    &mut constraints,
+                    &entity_id,
+                    length,
+                    moving,
+                )?;
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要拉伸邊長的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已拉伸邊長".into())
+            }
+            Command::MoveSketchPoint { sketch_id, point, to } => {
+                let (mut entities, constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要移動端點的草圖".into()),
+                };
+                geom::sketch_constraints::move_point_solved(&mut entities, &constraints, &point, to)?;
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要移動端點的草圖".into());
+                };
+                sk.entities = entities;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已移動草圖端點".into())
             }
             Command::SetConstraintEnabled { sketch_id, constraint_id, enabled } => {
                 let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
@@ -2821,7 +2858,7 @@ fn step_asm() -> StepAssembly {
         let msg = s
             .execute(Command::AddPartToLibrary { assembly_id: asm_id.clone(), proto_id: 0, name: "螺絲".into() })
             .unwrap();
-        assert_eq!(msg, "已將「螺絲」納入零件庫（連結 2 個 Instance）");
+        assert_eq!(msg, "已將「螺絲」納入零件庫（連結 2 個零件）");
         assert_eq!(s.doc.part_library.parts.len(), 1);
         let part_id = s.doc.part_library.parts[0].part_id.clone();
         assert_eq!(s.doc.part_ref_count(&part_id), 2);
@@ -2840,7 +2877,7 @@ fn step_asm() -> StepAssembly {
 
         // 加入 Instance：選取新節點，flatten 多一顆共用同一零件
         let msg = s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).unwrap();
-        assert_eq!(msg, "已加入「螺絲」的 Instance");
+        assert_eq!(msg, "已加入「螺絲」零件");
         let node_id = s.selection[0].clone();
         assert!(matches!(s.doc.get(&node_id), Some(SceneNode::Instance(i)) if i.part_id == part_id));
         assert_eq!(s.doc.flatten(false).len(), 4);
@@ -2865,7 +2902,7 @@ fn step_asm() -> StepAssembly {
         // 被引用時刪除被擋
         assert_eq!(
             s.execute(Command::DeletePart { part_id: part_id.clone() }).unwrap_err(),
-            "仍有 3 個 Instance 使用這個零件，無法刪除"
+            "仍有 3 個零件使用這個零件，無法刪除"
         );
         assert!(s.execute(Command::DeletePart { part_id: "part_nope".into() }).is_err());
 
@@ -2940,7 +2977,7 @@ fn step_asm() -> StepAssembly {
         assert!(matches!(s.doc.get(&solid_id), Some(SceneNode::Solid(_))));
 
         let msg = s.execute(cmd("底座", single_step_asm())).unwrap();
-        assert_eq!(msg, "已將「底座」納入零件庫（連結 1 個 Instance）");
+        assert_eq!(msg, "已將「底座」納入零件庫（連結 1 個零件）");
         assert_eq!(s.selection, vec![solid_id.clone()], "選取保留在轉換後的節點");
         let part_id = s.doc.part_library.parts[0].part_id.clone();
         match s.doc.get(&solid_id) {
@@ -2972,11 +3009,11 @@ fn step_asm() -> StepAssembly {
         .unwrap();
         let spec_id = s.doc.hole_specs[0].id.clone();
         s.execute(Command::AddHole {
-            assembly_id: None,
-            instance_id: solid_id.clone(),
+            target: HoleTarget::Instance { assembly_id: None, instance_id: solid_id.clone() },
             position: [0.0, 0.0, 10.0],
             direction: [0.0, 0.0, 1.0],
             spec_id,
+            depth_override: None,
         })
         .unwrap();
         let flat = s.doc.flatten(false);
@@ -3213,7 +3250,7 @@ fn step_asm() -> StepAssembly {
                 delta: [0.0, 0.0, 5.0],
             })
             .unwrap_err();
-        assert!(err.contains("Instance"), "{err}");
+        assert!(err.contains("組裝實例／零件不能直接套用此特徵"), "{err}");
         assert!(!err.contains("找不到所選的端點"), "{err}");
 
         // 零件編輯場景內的實體（Geom::Imported）可以微調
@@ -3255,11 +3292,11 @@ fn step_asm() -> StepAssembly {
         s.execute(Command::AddHoleSpec { name: "孔 A".into(), diameter: 6.0, thread: None, pitch: None, depth: None, countersink: None }).unwrap();
         let spec_id = s.doc.hole_specs[0].id.clone();
         s.execute(Command::AddHole {
-            assembly_id: None,
-            instance_id: solid_id.clone(),
+            target: HoleTarget::Instance { assembly_id: None, instance_id: solid_id.clone() },
             position: [0.0, 0.0, 10.0],
             direction: [0.0, 0.0, 1.0],
             spec_id,
+            depth_override: None,
         })
         .unwrap();
         s.selection = vec![solid_id.clone()];
@@ -3313,7 +3350,7 @@ fn step_asm() -> StepAssembly {
         let msg = s
             .execute(Command::SavePartEdit { data: "ISO-10303-21;v2".into(), hash: "hash-v2".into(), asm: single_step_asm() })
             .unwrap();
-        assert_eq!(msg, "已更新零件「底座」（2 個 Instance 一起更新）");
+        assert_eq!(msg, "已更新零件「底座」（2 個零件一起更新）");
         assert!(s.part_editing().is_none());
         assert_eq!(s.selection, vec![solid_id.clone()]);
         let entry = s.doc.part(&part_id).unwrap();
@@ -3401,7 +3438,7 @@ fn step_asm() -> StepAssembly {
                 asm: step_asm(),
             })
             .unwrap();
-        assert_eq!(msg, "已重新匯入零件「螺絲」（全部連結的 Instance 已更新）");
+        assert_eq!(msg, "已重新匯入零件「螺絲」（全部連結的零件已更新）");
         let entry = s.doc.part(&part_id).unwrap();
         assert_eq!(entry.source_step_hash, "h9");
         assert_eq!(entry.source_name, "screw-v2.step");
@@ -3599,6 +3636,88 @@ fn step_asm() -> StepAssembly {
     }
 
     #[test]
+    fn sketch_edge_stretch_and_point_move_with_undo() {
+        let mut s = Session::default();
+        let sketch_id = s.doc.add_sketch(
+            Transform::default(),
+            None,
+            Some("草圖 1"),
+            vec![
+                SketchEntity::Line { id: "e_1".into(), a: [0.0, 0.0], b: [10.0, 0.0] },
+                SketchEntity::Line { id: "e_2".into(), a: [10.0, 0.0], b: [10.0, 5.0] },
+            ],
+        );
+        s.execute(Command::AddConstraint {
+            sketch_id: sketch_id.clone(),
+            constraint: SketchConstraint::Coincident {
+                enabled: true,
+                id: "c_1".into(),
+                a: PointRef { entity: "e_1".into(), point: EndPoint::End },
+                b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
+            },
+        })
+        .unwrap();
+        s.execute(Command::AddConstraint {
+            sketch_id: sketch_id.clone(),
+            constraint: SketchConstraint::Distance {
+                enabled: true,
+                id: "c_2".into(),
+                a: PointRef { entity: "e_1".into(), point: EndPoint::Start },
+                b: PointRef { entity: "e_1".into(), point: EndPoint::End },
+                value: 10.0,
+            },
+        })
+        .unwrap();
+        // 輸入邊長 16：起點固定、終點與相鄰邊起點一起到 (16,0)，
+        // Distance 約束值同步成 16。
+        s.execute(Command::StretchSketchEdge {
+            sketch_id: sketch_id.clone(),
+            entity_id: "e_1".into(),
+            length: 16.0,
+            moving: EndPoint::End,
+        })
+        .unwrap();
+        let sk = match s.doc.get(&sketch_id).unwrap() {
+            SceneNode::Sketch(sk) => sk,
+            _ => panic!("應是草圖"),
+        };
+        assert!(matches!(&sk.entities[0], SketchEntity::Line { a, b, .. } if *a == [0.0, 0.0] && (b[0] - 16.0).abs() < 1e-6 && b[1].abs() < 1e-6));
+        assert!(matches!(&sk.entities[1], SketchEntity::Line { a, .. } if (a[0] - 16.0).abs() < 1e-6));
+        assert!(matches!(&sk.constraints[1], SketchConstraint::Distance { value, .. } if *value == 16.0));
+        // 無效邊長擋下、不記歷程。
+        assert!(s
+            .execute(Command::StretchSketchEdge {
+                sketch_id: sketch_id.clone(),
+                entity_id: "e_1".into(),
+                length: 0.0,
+                moving: EndPoint::End,
+            })
+            .is_err());
+        // 拖端點到 (16,3)：重合夥伴跟著（Distance 約束會把起點拉到距離 16 處）。
+        s.execute(Command::MoveSketchPoint {
+            sketch_id: sketch_id.clone(),
+            point: PointRef { entity: "e_1".into(), point: EndPoint::End },
+            to: [16.0, 3.0],
+        })
+        .unwrap();
+        let sk = match s.doc.get(&sketch_id).unwrap() {
+            SceneNode::Sketch(sk) => sk,
+            _ => panic!("應是草圖"),
+        };
+        assert!(matches!(&sk.entities[0], SketchEntity::Line { b, .. } if (b[0] - 16.0).abs() < 1e-6 && (b[1] - 3.0).abs() < 1e-6));
+        assert!(matches!(&sk.entities[1], SketchEntity::Line { a, .. } if (a[0] - 16.0).abs() < 1e-6 && (a[1] - 3.0).abs() < 1e-6));
+        // Undo 兩次：先還原端點移動，再還原邊長拉伸（含約束值）。
+        s.execute(Command::Undo).unwrap();
+        s.execute(Command::Undo).unwrap();
+        let sk = match s.doc.get(&sketch_id).unwrap() {
+            SceneNode::Sketch(sk) => sk,
+            _ => panic!("應是草圖"),
+        };
+        assert!(matches!(&sk.entities[0], SketchEntity::Line { a, b, .. } if *a == [0.0, 0.0] && *b == [10.0, 0.0]));
+        assert!(matches!(&sk.constraints[1], SketchConstraint::Distance { value, .. } if *value == 10.0));
+    }
+
+    #[test]
     fn sketch_constraint_disable_enable_and_undo() {
         let mut s = Session::default();
         let sketch_id = s.doc.add_sketch(
@@ -3664,11 +3783,11 @@ fn step_asm() -> StepAssembly {
         for iid in [&ids[0], &ids[2]] {
             let msg = s
                 .execute(Command::AddHole {
-                    assembly_id: Some(asm_id.clone()),
-                    instance_id: iid.clone(),
+                    target: HoleTarget::Instance { assembly_id: Some(asm_id.clone()), instance_id: iid.clone() },
                     position: [0.0, 0.0, 10.0],
                     direction: [0.0, 0.0, 1.0],
                     spec_id: spec_a.clone(),
+                    depth_override: None,
                 })
                 .unwrap();
             assert_eq!(msg, "已打孔（孔 A：配 M6 螺絲）");
@@ -3700,8 +3819,7 @@ fn step_asm() -> StepAssembly {
         // 單顆改規格只影響那一顆
         let hole0 = s.doc.holes_for(Some(&asm_id), &ids[0]).unwrap()[0].id.clone();
         s.execute(Command::SetHoleSpec {
-            assembly_id: Some(asm_id.clone()),
-            instance_id: ids[0].clone(),
+            target: HoleTarget::Instance { assembly_id: Some(asm_id.clone()), instance_id: ids[0].clone() },
             hole_id: hole0.clone(),
             spec_id: spec_b.clone(),
         })
@@ -3735,8 +3853,7 @@ fn step_asm() -> StepAssembly {
         s.execute(Command::DeleteHoleSpec { spec_id: spec_a.clone() }).unwrap();
         assert!(s.doc.hole_spec(&spec_a).is_none());
         s.execute(Command::DeleteHole {
-            assembly_id: Some(asm_id.clone()),
-            instance_id: ids[0].clone(),
+            target: HoleTarget::Instance { assembly_id: Some(asm_id.clone()), instance_id: ids[0].clone() },
             hole_id: hole0,
         })
         .unwrap();
@@ -3769,11 +3886,11 @@ fn step_asm() -> StepAssembly {
         // 按命名孔鑽：深度用規格設定，連打兩顆
         for x in [0.0, 5.0] {
             s.execute(Command::AddHole {
-                assembly_id: Some(asm_id.clone()),
-                instance_id: inst_id.clone(),
+                target: HoleTarget::Instance { assembly_id: Some(asm_id.clone()), instance_id: inst_id.clone() },
                 position: [x, 0.0, 10.0],
                 direction: [0.0, 0.0, 1.0],
                 spec_id: spec_id.clone(),
+                depth_override: None,
             })
             .unwrap();
         }
@@ -3826,20 +3943,20 @@ fn step_asm() -> StepAssembly {
             .is_err());
         assert!(s
             .execute(Command::AddHole {
-                assembly_id: Some(asm_id.clone()),
-                instance_id: "i_nope".into(),
+                target: HoleTarget::Instance { assembly_id: Some(asm_id.clone()), instance_id: "i_nope".into() },
                 position: [0.0; 3],
                 direction: [0.0, 0.0, 1.0],
                 spec_id: spec_a.clone(),
+                depth_override: None,
             })
             .is_err());
         assert!(s
             .execute(Command::AddHole {
-                assembly_id: Some(asm_id.clone()),
-                instance_id: inst_id.clone(),
+                target: HoleTarget::Instance { assembly_id: Some(asm_id.clone()), instance_id: inst_id.clone() },
                 position: [0.0; 3],
                 direction: [0.0; 3],
                 spec_id: spec_a.clone(),
+                depth_override: None,
             })
             .is_err());
         assert!(s
@@ -3875,21 +3992,21 @@ fn step_asm() -> StepAssembly {
         // Instance 節點打兩顆 A，組裝實例打一顆 A
         for x in [0.0, 5.0] {
             s.execute(Command::AddHole {
-                assembly_id: None,
-                instance_id: node_id.clone(),
+                target: HoleTarget::Instance { assembly_id: None, instance_id: node_id.clone() },
                 position: [x, 0.0, 10.0],
                 direction: [0.0, 0.0, 1.0],
                 spec_id: spec_a.clone(),
+                depth_override: None,
             })
             .unwrap();
         }
         let inst_id = s.doc.assembly(&asm_id).unwrap().instances[0].id.clone();
         s.execute(Command::AddHole {
-            assembly_id: Some(asm_id.clone()),
-            instance_id: inst_id.clone(),
+            target: HoleTarget::Instance { assembly_id: Some(asm_id.clone()), instance_id: inst_id.clone() },
             position: [0.0, 0.0, 10.0],
             direction: [0.0, 0.0, 1.0],
             spec_id: spec_a.clone(),
+            depth_override: None,
         })
         .unwrap();
         // 只批次改 Instance 節點內的孔，組裝實例那顆不動
@@ -3907,6 +4024,76 @@ fn step_asm() -> StepAssembly {
         let flat = s.doc.flatten(false);
         let node_flat = flat.iter().find(|f| f.id == node_id).unwrap();
         assert!(matches!(&*node_flat.geom, Geom::Bool { .. }));
+    }
+
+    #[test]
+    fn command_hole_on_solid_blind_through_and_scoped_replace() {
+        // 一般實體直接打螺孔（不必先變零件）：深度逐顆選，貫穿／盲孔
+        // 存成這顆孔的覆寫；選取宿主批次換規格、刪孔、Undo 都走指令
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let solid_id = s.selection[0].clone();
+        let target = HoleTarget::Solid(solid_id.clone());
+        let spec_a = add_hole_spec(&mut s, "孔 A", 6.0);
+        let spec_b = add_hole_spec(&mut s, "孔 B", 4.0);
+        for (x, depth_override) in [(-5.0, Some(HoleDepth::Through)), (5.0, Some(HoleDepth::Blind(4.0)))] {
+            let msg = s
+                .execute(Command::AddHole {
+                    target: target.clone(),
+                    position: [x, 0.0, 10.0],
+                    direction: [0.0, 0.0, 1.0],
+                    spec_id: spec_a.clone(),
+                    depth_override,
+                })
+                .unwrap();
+            assert_eq!(msg, "已打孔（孔 A）");
+        }
+        let holes = s.doc.holes_for_target(&target).unwrap();
+        assert_eq!(holes.len(), 2);
+        assert_eq!(holes[0].depth_override, Some(HoleDepth::Through));
+        assert_eq!(holes[1].depth_override, Some(HoleDepth::Blind(4.0)));
+        assert!(matches!(&*s.doc.flatten(false)[0].geom, Geom::Bool { .. }), "實體打孔後 flatten 是布林切削");
+        assert_eq!(s.doc.hole_spec_ref_count(&spec_a), 2);
+
+        // 不正確的深度覆寫／宿主失敗且不留殘留、不壓歷程
+        assert!(s
+            .execute(Command::AddHole {
+                target: target.clone(),
+                position: [0.0, 0.0, 10.0],
+                direction: [0.0, 0.0, 1.0],
+                spec_id: spec_a.clone(),
+                depth_override: Some(HoleDepth::Blind(-1.0)),
+            })
+            .is_err());
+        assert!(s
+            .execute(Command::AddHole {
+                target: HoleTarget::Solid("s_nope".into()),
+                position: [0.0, 0.0, 10.0],
+                direction: [0.0, 0.0, 1.0],
+                spec_id: spec_a.clone(),
+                depth_override: None,
+            })
+            .is_err());
+        assert_eq!(s.doc.holes_for_target(&target).unwrap().len(), 2);
+
+        // 此宿主批次換規格（Target 範圍）：兩顆一起換，深度覆寫保留
+        let msg = s
+            .execute(Command::ReplaceHoleSpec {
+                from_spec_id: spec_a.clone(),
+                to_spec_id: spec_b.clone(),
+                scope: HoleSpecScope::Target(target.clone()),
+            })
+            .unwrap();
+        assert!(msg.starts_with("已將 2 顆孔"), "{msg}");
+        let holes = s.doc.holes_for_target(&target).unwrap();
+        assert!(holes.iter().all(|h| h.spec_id == spec_b));
+        assert_eq!(holes[1].depth_override, Some(HoleDepth::Blind(4.0)));
+
+        // 刪一顆，Undo 回來
+        s.execute(Command::DeleteHole { target: target.clone(), hole_id: holes[0].id.clone() }).unwrap();
+        assert_eq!(s.doc.holes_for_target(&target).unwrap().len(), 1);
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.holes_for_target(&target).unwrap().len(), 2);
     }
 
     #[test]

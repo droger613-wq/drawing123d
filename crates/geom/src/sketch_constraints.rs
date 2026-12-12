@@ -378,6 +378,89 @@ pub fn solve_pinned(
     result
 }
 
+/// 移動一個草圖端點並即時求解（拖端點／CLI `move_sketch_point` 共用）：
+/// 被移點 pin 在目標位置，Coincident 夥伴與其他約束跟著解；不收斂
+/// 回 `Err` 且圖元不變（呼叫端不要寫入）。Ellipse／Spline 沒有可
+/// 參照點，回 `Err`。
+pub fn move_point_solved(
+    ents: &mut [SketchEntity],
+    constraints: &[SketchConstraint],
+    point: &PointRef,
+    to: Vec2,
+) -> Result<(), String> {
+    if !to.iter().all(|v| v.is_finite()) {
+        return Err("端點座標必須為有限數值".into());
+    }
+    let mut cand = ents.to_vec();
+    if !set_point_by_ref(&mut cand, point, to) {
+        return Err("找不到要移動的草圖端點".into());
+    }
+    let r = solve_pinned(&mut cand, constraints, Some(point));
+    if !r.converged || !r.failed.is_empty() {
+        return Err("移動端點後求解不收斂，已還原".into());
+    }
+    ents.clone_from_slice(&cand);
+    Ok(())
+}
+
+/// 沿邊方向拉伸一條線段到指定邊長（拖邊／輸入邊長／CLI
+/// `stretch_sketch_edge` 共用）：`moving` 那端沿邊方向移動、另一端
+/// 固定，被移端 pin 住求解，Coincident 夥伴（相鄰邊角落）跟著走。
+/// 這條邊若有啟用的 Distance 尺寸約束（兩端之間），約束值同步改成
+/// 新邊長再求解，不會跟拉伸打架；停用的尺寸約束不動。其他約束
+/// （水平／垂直／平行／相等…）照常參與求解，不收斂回 `Err` 且
+/// 圖元與約束都不變。
+pub fn stretch_line(
+    ents: &mut [SketchEntity],
+    constraints: &mut [SketchConstraint],
+    entity_id: &str,
+    length: f64,
+    moving: EndPoint,
+) -> Result<(), String> {
+    if !length.is_finite() || length <= 0.0 {
+        return Err("邊長必須大於 0".into());
+    }
+    if moving == EndPoint::Center {
+        return Err("找不到要拉伸的線段".into());
+    }
+    let Some((a, b)) = find(ents, entity_id).and_then(line_of) else {
+        return Err("找不到要拉伸的線段".into());
+    };
+    let (fixed, cur) = match moving {
+        EndPoint::Start => (b, a),
+        _ => (a, b),
+    };
+    let dir = sub2(cur, fixed);
+    let cur_len = len2(dir);
+    if cur_len < 1e-12 {
+        return Err("找不到要拉伸的線段".into());
+    }
+    let target = add2(fixed, mul2(dir, length / cur_len));
+    let mut cand = ents.to_vec();
+    let mut cons = constraints.to_vec();
+    // 同步這條邊的啟用中 Distance 尺寸約束（兩端之間，順序不限）。
+    let start_ref = PointRef { entity: entity_id.to_owned(), point: EndPoint::Start };
+    let end_ref = PointRef { entity: entity_id.to_owned(), point: EndPoint::End };
+    for c in cons.iter_mut() {
+        if let SketchConstraint::Distance { a, b, value, enabled: true, .. } = c
+            && ((a == &start_ref && b == &end_ref) || (a == &end_ref && b == &start_ref))
+        {
+            *value = length;
+        }
+    }
+    let moving_ref = PointRef { entity: entity_id.to_owned(), point: moving };
+    if !set_point_by_ref(&mut cand, &moving_ref, target) {
+        return Err("找不到要拉伸的線段".into());
+    }
+    let r = solve_pinned(&mut cand, &cons, Some(&moving_ref));
+    if !r.converged || !r.failed.is_empty() {
+        return Err("邊長拉伸後求解不收斂，已還原".into());
+    }
+    ents.clone_from_slice(&cand);
+    constraints.clone_from_slice(&cons);
+    Ok(())
+}
+
 /// 投一條約束，回傳這條約束投影前後的殘差（0 表示已滿足或不適用）。
 /// 參照遺失 / 型別不合時把約束 id 記進 `failed`，回傳 0，不中斷其他約束。
 fn project(
@@ -1552,6 +1635,66 @@ mod tests {
         assert!(scale_sketch(&diag, &perp, [2.0, 1.0], [0.0, 0.0]).is_err());
         assert!(scale_sketch(&diag, &perp, [2.0, 2.0], [0.0, 0.0]).is_ok());
         assert!(scale_sketch(&ents, &[], [0.0, 1.0], [0.0, 0.0]).is_err());
+    }
+
+    #[test]
+    fn stretch_line_moves_moving_end_and_partner_follows() {
+        // 矩形底邊拉長到 16：起點固定、終點沿邊移動，重合的右邊起點跟著走。
+        let (mut ents, mut cons) = rect_with_coincidents();
+        stretch_line(&mut ents, &mut cons, "e_1", 16.0, EndPoint::End).unwrap();
+        let (a, b) = line_of(&ents[0]).unwrap();
+        assert!(dist2(a, [0.0, 0.0]) < 1e-6, "固定端不該動：{a:?}");
+        assert!(dist2(b, [16.0, 0.0]) < 1e-6, "移動端應到 (16,0)：{b:?}");
+        let partner = point_of(&ents[1], EndPoint::Start).unwrap();
+        assert!(dist2(partner, b) < 1e-6, "Coincident 夥伴沒跟到：{partner:?}");
+        // 往起點方向拉伸：終點固定、起點沿邊移動到 -4。
+        stretch_line(&mut ents, &mut cons, "e_1", 20.0, EndPoint::Start).unwrap();
+        let (a, b) = line_of(&ents[0]).unwrap();
+        assert!(dist2(b, [16.0, 0.0]) < 1e-6, "固定端不該動：{b:?}");
+        assert!(dist2(a, [-4.0, 0.0]) < 1e-6, "移動端應到 (-4,0)：{a:?}");
+    }
+
+    #[test]
+    fn stretch_line_syncs_distance_constraint() {
+        // 邊上有啟用的 Distance 尺寸約束：拉伸同步改約束值，不打架。
+        let pt = |e: &str, p: EndPoint| PointRef { entity: e.to_string(), point: p };
+        let mut ents = vec![line("e_1", [0.0, 0.0], [10.0, 0.0])];
+        let mut cons = vec![
+            SketchConstraint::Horizontal { enabled: true, id: "c_h".into(), line: "e_1".into() },
+            SketchConstraint::Distance {
+                enabled: true,
+                id: "c_d".into(),
+                a: pt("e_1", EndPoint::End),
+                b: pt("e_1", EndPoint::Start),
+                value: 10.0,
+            },
+        ];
+        stretch_line(&mut ents, &mut cons, "e_1", 14.0, EndPoint::End).unwrap();
+        let (a, b) = line_of(&ents[0]).unwrap();
+        assert!((dist2(a, b) - 14.0).abs() < 1e-6);
+        assert!(matches!(&cons[1], SketchConstraint::Distance { value, .. } if *value == 14.0));
+        // 停用的尺寸約束不跟著改值（定義保留），拉伸照常。
+        cons[1].set_enabled(false);
+        stretch_line(&mut ents, &mut cons, "e_1", 8.0, EndPoint::End).unwrap();
+        assert!(matches!(&cons[1], SketchConstraint::Distance { value, .. } if *value == 14.0));
+        // 無效邊長／找不到線段：錯誤且不動圖元。
+        let before = ents.clone();
+        assert!(stretch_line(&mut ents, &mut cons, "e_1", 0.0, EndPoint::End).is_err());
+        assert!(stretch_line(&mut ents, &mut cons, "nope", 5.0, EndPoint::End).is_err());
+        assert_eq!(ents, before);
+    }
+
+    #[test]
+    fn move_point_solved_drags_endpoint_with_partner() {
+        let pt = |e: &str, p: EndPoint| PointRef { entity: e.to_string(), point: p };
+        let (mut ents, cons) = rect_with_coincidents();
+        let p = pt("e_1", EndPoint::End);
+        move_point_solved(&mut ents, &cons, &p, [20.0, 10.0]).unwrap();
+        let corner = point_of(&ents[0], EndPoint::End).unwrap();
+        assert!(dist2(corner, [20.0, 10.0]) < 1e-6, "{corner:?}");
+        let partner = point_of(&ents[1], EndPoint::Start).unwrap();
+        assert!(dist2(partner, [20.0, 10.0]) < 1e-6, "{partner:?}");
+        assert!(move_point_solved(&mut ents, &cons, &pt("nope", EndPoint::End), [0.0, 0.0]).is_err());
     }
 
     #[test]

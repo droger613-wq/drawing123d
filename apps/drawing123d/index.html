@@ -10,7 +10,7 @@
     改版時把 v= 後面的數字改成根目錄 Cargo.toml [workspace.package] 的 version；
     之後也可以改由 wasm.yml 在打包時自動把 v= 換成 git commit hash，就不用人手改。
   -->
-  <link rel="icon" href="./favicon.png?v=0.21.1" />
+  <link rel="icon" href="./favicon.png?v=0.22.0" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./favicon.png" />
   <meta name="theme-color" content="#edf2f7" />
@@ -168,8 +168,8 @@
     // #loading 由 Rust 端在 WebRunner 真的啟動成功後移除；啟動失敗時
     // Rust 端會把錯誤寫進 #loading，這裡只處理 JS/WASM 載入本身的失敗。
     if (!window.__d123Unsupported) {
-      import("./drawing123d.js?v=0.21.1")
-        .then((mod) => mod.default("./drawing123d_bg.wasm?v=0.21.1"))
+      import("./drawing123d.js?v=0.22.0")
+        .then((mod) => mod.default("./drawing123d_bg.wasm?v=0.22.0"))
         .catch((err) => {
           const el = document.getElementById("loading");
           if (el) {

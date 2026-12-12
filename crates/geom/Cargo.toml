@@ -1,6 +1,6 @@
 [package]
 name = "geom"
-version = "0.21.1"
+version = "0.22.0"
 edition = "2024"
 
 # L0 基礎幾何型別、雜湊鍵、STL 解析焊接與水密檢查（零 GUI／核心依賴）。

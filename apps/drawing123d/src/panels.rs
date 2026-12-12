@@ -274,7 +274,7 @@ impl Item {
 }
 
 /// 「變零件」的目標：單選的一般實體才可納入零件庫，回傳其實體 id。
-/// 多選（`single` 為 None）、群組／組裝／Instance／草圖、零件編輯中都回 None，
+/// 多選（`single` 為 None）、群組／組裝／零件／草圖、零件編輯中都回 None，
 /// 情境工具列據此決定是否顯示「變零件」。
 fn make_part_target(single: Option<&SceneNode>, part_editing: bool) -> Option<&str> {
     if part_editing {
@@ -286,47 +286,13 @@ fn make_part_target(single: Option<&SceneNode>, part_editing: bool) -> Option<&s
     }
 }
 
-/// 自動名稱的顯示文字：依目前語系查翻譯組字。基底型 key 是
-/// 「{基底} {編號}」，樣板型 key（零件 #n／共用孔 n／螺孔代號）
-/// 以 {n}／{designation} 帶入；instance_of 的 arg 內嵌零件的
-/// auto token（key|index|arg），遞迴組出零件顯示名再加編號。
-pub(crate) fn auto_label(auto: &doc::AutoName, i18n: &I18n) -> String {
-    if auto.key == "panel.node.instance_of" {
-        if let Some(arg) = &auto.arg {
-            let mut parts = arg.splitn(3, '|');
-            if let (Some(key), Some(index)) = (parts.next(), parts.next()) {
-                let inner = doc::AutoName {
-                    key: key.to_owned(),
-                    index: index.parse().unwrap_or(0),
-                    arg: parts.next().filter(|a| !a.is_empty()).map(str::to_owned),
-                };
-                let name = auto_label(&inner, i18n);
-                return i18n.t_args(&auto.key, &[("name", name.as_str()), ("n", &auto.index.to_string())]);
-            }
-        }
-    }
-    let template = i18n.t(&auto.key);
-    if template.contains("{designation}") || template.contains("{n}") {
-        let designation = auto.arg.as_deref().unwrap_or_default();
-        return i18n.t_args(
-            &auto.key,
-            &[("designation", designation), ("n", &auto.index.to_string())],
-        );
-    }
-    format!("{} {}", template, auto.index)
-}
-
-/// 名稱欄位（name＋auto）的顯示文字：預設名依語系組字，自訂名原樣。
-pub(crate) fn name_label(name: &str, auto: Option<&doc::AutoName>, i18n: &I18n) -> String {
-    match auto {
-        Some(a) => auto_label(a, i18n),
-        None => name.to_owned(),
-    }
-}
-
 /// 物體名稱的顯示文字：自動產生的名稱依目前語系查翻譯，匯入或改過的名稱照原樣顯示。
+/// （零件庫／共用孔／孔規格名稱是建立當下語言的純文字，不走這裡。）
 pub(crate) fn node_label(node: &SceneNode, i18n: &I18n) -> String {
-    name_label(node.name(), node.auto(), i18n)
+    match node.auto() {
+        Some(a) => format!("{} {}", i18n.t(&a.key), a.index),
+        None => node.name().to_owned(),
+    }
 }
 
 fn node_icon<'a>(node: &SceneNode, i18n: &'a I18n) -> (&'static str, &'a str) {
@@ -714,7 +680,7 @@ impl App {
         // 變零件（原物件樹實體列「納入零件庫」，0.20.5 移到下方情境工具列）：
         // 只在單選一般實體時出現。組裝 proto 不是可選取節點（一個組裝可有多個
         // proto，情境列無法指明哪一個），proto 列的納入入口保留在組裝樹；
-        // Instance 已是零件、群組不能整組納入，都不顯示。零件編輯中也不顯示
+        // 已是零件、群組不能整組納入，都不顯示。零件編輯中也不顯示
         // （編輯場景的實體存回走上方橫幅，不能再納入一次）。
         if make_part_target(single, self.session.part_editing().is_some()).is_some() {
             v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip", Ctx::MakePart)));
@@ -1048,34 +1014,18 @@ impl App {
             .constrain_to(stage)
             .show(ctx, |ui| {
                 ui.set_width(264.0);
-                // 零件庫入口：物件樹頂部一顆按鈕切換零件庫面板。組裝樹與
-                // 「納入零件庫」都在這個視窗裡，入口放一起最順手，手機也好點，
-                // 不必再動 chrome 工具列。
-                let parts_label = self.tr_args(
-                    "panel.parts.open_button",
-                    &[("count", &self.session.doc.part_library.parts.len().to_string())],
-                );
-                let holes_label = self.tr_args(
-                    "panel.holes.open_button",
-                    &[("count", &self.session.doc.hole_specs.len().to_string())],
-                );
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button(parts_label.as_str()).clicked() {
-                        self.parts.open = !self.parts.open;
-                    }
-                    if ui.button(holes_label.as_str()).clicked() {
-                        self.holes.open = !self.holes.open;
-                    }
-                });
-                // 爆炸圖滑桿（階段 3）：組裝樹就在這個視窗，滑桿放頂部；
-                // 沒有組裝／Instance 時不顯示（explode_controls_ui 內判斷）
+                // 視窗拆分後物件樹只留節點樹＋屬性＋爆炸滑桿＋底部三顆
+                // 功能按鈕：零件庫、螺紋孔、共用孔各有獨立視窗，不再擠
+                // 同一面板，入口放在本視窗底部（使用者定：不放上方工具列；
+                // 物件樹是管理中樞，三個功能的對象都在這棵樹裡，從這裡
+                // 開關最順手，底部固定不隨樹捲動、手機也好點）。
+                // 爆炸圖滑桿留物件樹頂部的理由：爆炸是組裝／零件在場景中的
+                // 展開方式，操作對象就是這棵樹裡的組裝與零件節點（選取實例
+                // 後的方向／距離編輯也在同一區），與零件定義、孔規格無關；
+                // 沒有組裝／零件時不顯示（explode_controls_ui 內判斷）。
                 self.explode_controls_ui(ui);
-                // 挖孔控制區（階段 4）：選規格、打孔、孔清單；與爆炸滑桿同區
-                self.hole_controls_ui(ui);
-                // 共用孔控制區（草圖外型）：擷取、待挖、深度、已挖洞清單
-                self.shared_hole_controls_ui(ui, ctx.input(|i| i.time));
                 ui.separator();
-                egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 90.0).max(160.0)).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 150.0).max(140.0)).show(ui, |ui| {
                     let nodes = self.session.doc.nodes.clone();
                     if nodes.is_empty() {
                         ui.weak(self.i18n.t("panel.tree.empty"));
@@ -1094,6 +1044,39 @@ impl App {
                         &mut self.mat_picker.open,
                         &self.sketch_regions,
                     );
+                });
+                // 底部三顆功能按鈕：各自開關獨立視窗，開著時呈選取色。
+                // 螺紋孔開 holes.rs 的規格視窗（holes_panel_ui，內容由
+                // 螺孔線維護）；共用孔開 shared_holes 的獨立視窗。
+                ui.separator();
+                let parts_label = self.tr_args(
+                    "panel.parts.open_button",
+                    &[("count", &self.session.doc.part_library.parts.len().to_string())],
+                );
+                let holes_label = self.tr_args(
+                    "panel.holes.open_button",
+                    &[("count", &self.session.doc.hole_specs.len().to_string())],
+                );
+                let shared_label = self.tr_args(
+                    "panel.shared.open_button",
+                    &[("count", &self.session.doc.part_library.shared_holes.len().to_string())],
+                );
+                // 編輯零件／共用孔草圖期間三個視窗都隱藏，按鈕一併停用，
+                // 避免開關狀態與實際顯示不一致
+                let editing = self.session.part_editing().is_some()
+                    || self.session.shared_hole_editing().is_some();
+                ui.add_enabled_ui(!editing, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.selectable_label(self.parts.open, parts_label.as_str()).clicked() {
+                            self.parts.open = !self.parts.open;
+                        }
+                        if ui.selectable_label(self.holes.open, holes_label.as_str()).clicked() {
+                            self.holes.open = !self.holes.open;
+                        }
+                        if ui.selectable_label(self.shared.open, shared_label.as_str()).clicked() {
+                            self.shared.open = !self.shared.open;
+                        }
+                    });
                 });
             });
         self.show_tree &= open;
@@ -1196,6 +1179,7 @@ mod tests {
             color: "#8aa4c2".into(),
             mat: None,
             hidden: false,
+            holes: vec![],
             shared_holes: vec![],
         });
         assert_eq!(make_part_target(Some(&solid), false), Some("s1"));
@@ -1225,6 +1209,6 @@ mod tests {
             explode_dir: None,
             explode_dist: None,
         });
-        assert_eq!(make_part_target(Some(&instance), false), None, "Instance 已是零件");
+        assert_eq!(make_part_target(Some(&instance), false), None, "已是零件不能再變零件");
     }
 }

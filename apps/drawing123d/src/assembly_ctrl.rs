@@ -491,14 +491,14 @@ impl App {
                     .session
                     .doc
                     .part_for_proto(&a.source_hash, p.proto_id)
-                    .map(|part| crate::panels::name_label(&part.name, part.auto.as_ref(), &self.i18n))
+                    .map(|part| part.name.clone())
                     .or_else(|| {
                         a.instances
                             .iter()
                             .filter(|i| i.proto_id == p.proto_id)
                             .find_map(|i| i.part_id.as_deref())
                             .and_then(|part_id| self.session.doc.part(part_id))
-                            .map(|part| crate::panels::name_label(&part.name, part.auto.as_ref(), &self.i18n))
+                            .map(|part| part.name.clone())
                     });
                 AssemblyProtoRow { proto_id: p.proto_id, label, linked_name }
             })
@@ -655,9 +655,9 @@ impl App {
         self.assembly.explode_preview.unwrap_or(self.session.doc.explode_percent)
     }
 
-    /// 爆炸控制區（物件樹視窗頂部，零件庫按鈕下方）：滑桿 0~100%、
-    /// 歸位按鈕；選取了實例／Instance 時多方向與距離編輯欄位。
-    /// 沒有組裝／Instance 時整區不顯示。
+    /// 爆炸控制區（物件樹視窗頂部）：滑桿 0~100%、
+    /// 歸位按鈕；選取了組裝實例／零件時多方向與距離編輯欄位。
+    /// 沒有組裝／零件時整區不顯示。
     pub(crate) fn explode_controls_ui(&mut self, ui: &mut egui::Ui) {
         if !self.session.doc.has_explodable() {
             self.assembly.explode_preview = None;
@@ -699,7 +699,7 @@ impl App {
         self.explode_edit_ui(ui);
     }
 
-    /// 爆炸編輯的目標：選取的組裝實例優先，否則選取的 Instance 節點。
+    /// 爆炸編輯的目標：選取的組裝實例優先，否則選取的零件節點。
     pub(crate) fn explode_edit_target(&self) -> Option<(Option<String>, String)> {
         if let Some((aid, iid)) = &self.assembly.selected_instance {
             return Some((Some(aid.clone()), iid.clone()));

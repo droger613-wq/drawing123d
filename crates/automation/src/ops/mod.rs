@@ -11,7 +11,7 @@ pub mod shared_holes;
  pub mod sketch;
 
 use crate::{ApiError, Code};
-use doc::{AssemblyNode, Doc, HoleSpec, PartLibraryEntry, SceneNode};
+use doc::{AssemblyNode, Doc, HoleSpec, HoleTarget, PartLibraryEntry, SceneNode};
 use geom::{Axis3D, PrimKind, SketchEntity};
 use kernel_api::GeometryKernel;
 use serde::Deserialize;
@@ -110,6 +110,17 @@ pub enum Op {
         value_deg: Option<f64>,
     },
     SetConstraintEnabled { sketch_id: String, constraint_id: String, enabled: bool },
+    /// 草圖邊長拉伸：沿邊方向改邊長，`moving` 省略＝終點移動、起點固定；
+    /// 邊上有啟用的距離尺寸約束時同步改值。
+    StretchSketchEdge {
+        sketch_id: String,
+        entity_id: String,
+        length: f64,
+        #[serde(default)]
+        moving: Option<sketch::EndPointSpec>,
+    },
+    /// 草圖端點移動：把端點移到 `to`（草圖局部座標）並即時求解。
+    MoveSketchPoint { sketch_id: String, point: sketch::PointRefSpec, to: [f64; 2] },
     /// 草圖智慧縮放（v0.21.1）：factor 一個數等比或 [fx, fy] 非等比，
     /// offset 是草圖局部座標位移（省略 = 繞草圖原點縮放）。
     SketchSmartScale {
@@ -161,16 +172,35 @@ pub enum Op {
     },
     DeleteHoleSpec { spec_id: String },
     AddHole {
+        #[serde(default)]
+        solid_id: Option<String>,
         assembly_id: Option<String>,
-        instance_id: String,
+        #[serde(default)]
+        instance_id: Option<String>,
         position: [f64; 3],
         direction: [f64; 3],
         spec_id: String,
+        /// 這顆孔的深度選擇：`through: true` 貫穿、`depth` 盲孔深；
+        /// 兩者都省略用規格深度（舊腳本行為）。
+        #[serde(default)]
+        through: Option<bool>,
+        #[serde(default)]
+        depth: Option<f64>,
     },
-    DeleteHole { assembly_id: Option<String>, instance_id: String, hole_id: String },
-    SetHoleSpec {
+    DeleteHole {
+        #[serde(default)]
+        solid_id: Option<String>,
         assembly_id: Option<String>,
-        instance_id: String,
+        #[serde(default)]
+        instance_id: Option<String>,
+        hole_id: String,
+    },
+    SetHoleSpec {
+        #[serde(default)]
+        solid_id: Option<String>,
+        assembly_id: Option<String>,
+        #[serde(default)]
+        instance_id: Option<String>,
         hole_id: String,
         spec_id: String,
     },
@@ -586,19 +616,52 @@ pub fn require_instance_target(
     }
 }
 
-/// 目標 Instance 上的這顆孔必須存在（先驗目標，再驗孔）。
+/// 解析螺孔宿主：`solid_id`（一般實體）與 `instance_id`（Instance
+/// 節點，組裝實例再加 `assembly_id`）恰好給一個（比照共用孔）。
+pub fn require_hole_target(
+    doc: &Doc,
+    solid_id: Option<&str>,
+    assembly_id: Option<&str>,
+    instance_id: Option<&str>,
+) -> Result<HoleTarget, ApiError> {
+    match (solid_id, instance_id) {
+        (Some(id), None) => match doc.find(id) {
+            Some(SceneNode::Solid(_)) => Ok(HoleTarget::Solid(id.to_owned())),
+            Some(_) => Err(ApiError::new(
+                Code::NotFound,
+                format!("物件 {id} 不是一般實體，無法打螺孔"),
+            )
+            .with_hint("Instance 請改給 instance_id（組裝實例再加 assembly_id）")),
+            None => Err(not_found(id)),
+        },
+        (None, Some(id)) => {
+            require_instance_target(doc, assembly_id, id)?;
+            Ok(HoleTarget::Instance {
+                assembly_id: assembly_id.map(str::to_owned),
+                instance_id: id.to_owned(),
+            })
+        }
+        _ => Err(ApiError::new(
+            Code::Schema,
+            "宿主必須恰好給 solid_id（一般實體）或 instance_id（Instance）其中一個",
+        )),
+    }
+}
+
+/// 目標宿主上的這顆孔必須存在（先驗目標，再驗孔）。
 pub fn require_hole(
     doc: &Doc,
+    solid_id: Option<&str>,
     assembly_id: Option<&str>,
-    instance_id: &str,
+    instance_id: Option<&str>,
     hole_id: &str,
-) -> Result<(), ApiError> {
-    require_instance_target(doc, assembly_id, instance_id)?;
-    let holes = doc.holes_for(assembly_id, instance_id).unwrap_or_default();
+) -> Result<HoleTarget, ApiError> {
+    let target = require_hole_target(doc, solid_id, assembly_id, instance_id)?;
+    let holes = doc.holes_for_target(&target).unwrap_or_default();
     if holes.iter().any(|h| h.id == hole_id) {
-        Ok(())
+        Ok(target)
     } else {
         Err(ApiError::new(Code::NotFound, format!("找不到這顆孔：{hole_id}"))
-            .with_hint("先用 info 查該 Instance 的 holes id"))
+            .with_hint("先用 info 查該宿主的 holes id"))
     }
 }
