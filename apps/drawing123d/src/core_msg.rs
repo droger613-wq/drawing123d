@@ -449,11 +449,34 @@ const PATTERNS: &[(&[&str], &str)] = &[
     // [PATTERNS 結尾]
 ];
 
-/// 顯示底層訊息前呼叫這個：依序套用三張對照表。
+fn has_cjk(s: &str) -> bool {
+    s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+}
+
+fn cjk_count(s: &str) -> usize {
+    s.chars().filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c)).count()
+}
+
+/// 顯示底層訊息前呼叫這個：套用三張對照表。
+/// 先試本表的整句對照：nurbs/mesh 是子字串替換，先跑會把整句切碎
+/// （例如「共用孔草圖沒有圖元，無法挖洞」裡的「草圖沒有圖元」被先換掉，
+/// EXACT 就對不上）。本表翻不乾淨時才走 nurbs/mesh 後備路徑，
+/// 兩邊取殘留中文較少的那個（變數是使用者自填中文名時兩邊相同，保留本表結果）。
 pub(crate) fn localize_all(i18n: &I18n, text: &str) -> String {
-    let text = crate::nurbs_msg::localize(i18n, text);
-    let text = crate::mesh_msg::localize(i18n, &text);
-    localize(i18n, &text)
+    if i18n.current_lang() == "zh-TW" {
+        return text.to_owned();
+    }
+    text.split('\n')
+        .map(|line| {
+            let core = localize_line(i18n, line);
+            if !has_cjk(&core) {
+                return core;
+            }
+            let fallback = localize(i18n, &crate::mesh_msg::localize(i18n, &crate::nurbs_msg::localize(i18n, line)));
+            if cjk_count(&fallback) < cjk_count(&core) { fallback } else { core }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn localize(i18n: &I18n, text: &str) -> String {
@@ -541,10 +564,6 @@ mod tests {
         include_str!("../../../crates/cadrum/src/occt/d123.rs"),
     ];
 
-    fn has_cjk(s: &str) -> bool {
-        s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
-    }
-
     /// 把固定片段接回完整句子；`values` 依序填在片段之間。
     fn join(parts: &[&str], values: [&str; 4]) -> String {
         let mut s = parts[0].to_owned();
@@ -601,7 +620,9 @@ mod tests {
     #[test]
     fn wrapped_joined_and_nested_messages_are_translated() {
         let en = I18n::new("en");
-        for text in ["Import failed: 檔案中沒有可匯入的實體", "已建立群組；已解除群組", "已放置方塊", "已建立群組\n已解除群組"] {
+        // 共用孔兩句含 nurbs 表的片段「草圖沒有圖元」，整句對照必須優先於子字串替換；
+        // 「放樣失敗：…」則是 nurbs 片段串接，走後備路徑。
+        for text in ["Import failed: 檔案中沒有可匯入的實體", "已建立群組；已解除群組", "已放置方塊", "已建立群組\n已解除群組", "共用孔草圖沒有圖元，無法挖洞", "這張草圖沒有圖元，無法擷取共用孔外型", "放樣失敗：草圖沒有圖元", "已建立自由曲面"] {
             let out = localize_all(&en, text);
             assert!(!has_cjk(&out), "{text} -> {out}");
         }
