@@ -366,7 +366,7 @@ fn commit_sketch_feature_solid(
                     || doc.flatten(true).iter().any(|f| f.id == hid && f.instance_id.is_some())
             });
             if host_is_instance {
-                return Err("草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打螺孔請改用命名螺紋孔規格，改形狀請到零件庫編輯零件幾何".into());
+                return Err("草圖的主體是組裝實例／零件，不能直接套用布林特徵：打螺孔請改用命名螺紋孔規格，改形狀請到零件庫編輯零件幾何".into());
             }
             return Err(format!("沒有可以{}的實體：請把草圖放在實體的面上，或改用「新建實體」", op.display_name()));
         };
@@ -393,13 +393,13 @@ fn apply_solid_feature(doc: &mut Doc, id: &str, build: impl FnOnce(Geom) -> Resu
             sol.geom.clone()
         }
         Some(SceneNode::Instance(_)) | Some(SceneNode::Assembly(_)) => {
-            return Err("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）".into());
+            return Err("組裝實例／零件不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部零件一起更新）".into());
         }
         _ => {
             // 組裝內實例 id 不在節點樹上（flatten 才展開），也要給同樣明確的提示，
             // 不要誤報找不到端點／實體。
             if doc.flatten(true).iter().any(|f| f.id == id && f.instance_id.is_some()) {
-                return Err("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）".into());
+                return Err("組裝實例／零件不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部零件一起更新）".into());
             }
             return Err("找不到可編輯的實體物件".into());
         }
@@ -850,7 +850,7 @@ impl Session {
                 let count = self.doc.part_ref_count(&part_id);
                 self.history.push(&prev);
                 self.dirty = true;
-                Ok(format!("已將「{}」納入零件庫（連結 {count} 個 Instance）", name.trim()))
+                Ok(format!("已將「{}」納入零件庫（連結 {count} 個零件）", name.trim()))
             }
             Command::AddSolidToLibrary { solid_id, name, data, hash, source_name, asm } => {
                 if name.trim().is_empty() {
@@ -882,7 +882,7 @@ impl Session {
                 self.history.push(&prev);
                 self.selection = vec![solid_id];
                 self.dirty = true;
-                Ok(format!("已將「{part_name}」納入零件庫（連結 {count} 個 Instance）"))
+                Ok(format!("已將「{part_name}」納入零件庫（連結 {count} 個零件）"))
             }
             Command::RenamePart { part_id, name } => {
                 if self.doc.part(&part_id).is_none() {
@@ -924,12 +924,12 @@ impl Session {
                 };
                 let count = self.doc.part_ref_count(&part_id);
                 if count > 0 {
-                    return Err(format!("仍有 {count} 個 Instance 使用這個零件，無法刪除"));
+                    return Err(format!("仍有 {count} 個零件使用這個零件，無法刪除"));
                 }
                 let prev = self.doc.to_data();
                 self.doc
                     .delete_part(&part_id)
-                    .map_err(|n| format!("仍有 {n} 個 Instance 使用這個零件，無法刪除"))?;
+                    .map_err(|n| format!("仍有 {n} 個零件使用這個零件，無法刪除"))?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已刪除零件「{part_name}」"))
@@ -952,7 +952,7 @@ impl Session {
                 self.history.push(&prev);
                 self.selection = vec![id];
                 self.dirty = true;
-                Ok(format!("已加入「{part_name}」的 Instance"))
+                Ok(format!("已加入「{part_name}」零件"))
             }
             Command::ReimportPart { part_id, data, hash, name, path, proto_id, asm } => {
                 Self::validate_assembly(&asm)?;
@@ -974,7 +974,7 @@ impl Session {
                 }
                 self.history.push(&prev);
                 self.dirty = true;
-                Ok(format!("已重新匯入零件「{part_name}」（全部連結的 Instance 已更新）"))
+                Ok(format!("已重新匯入零件「{part_name}」（全部連結的零件已更新）"))
             }
             Command::BeginPartEdit { part_id } => {
                 let Some(entry) = self.doc.part(&part_id).cloned() else {
@@ -1004,7 +1004,7 @@ impl Session {
                 };
                 let part_name = state.part_name.clone();
                 self.part_edit = Some(state);
-                Ok(format!("正在編輯零件「{part_name}」：改完按「完成編輯」存回零件庫，全部 Instance 一起更新"))
+                Ok(format!("正在編輯零件「{part_name}」：改完按「完成編輯」存回零件庫，全部零件一起更新"))
             }
             Command::SavePartEdit { data, hash, asm } => {
                 let Some(state) = &self.part_edit else {
@@ -1034,7 +1034,7 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!(
-                    "已更新零件「{}」（{count} 個 Instance 一起更新）",
+                    "已更新零件「{}」（{count} 個零件一起更新）",
                     state.part_name
                 ))
             }
@@ -1106,7 +1106,7 @@ impl Session {
                     return Err("找不到孔規格".into());
                 };
                 if self.doc.holes_for_target(&target).is_none() {
-                    return Err("找不到要打孔的實體或 Instance".into());
+                    return Err("找不到要打孔的實體或零件".into());
                 }
                 if position.iter().any(|v| !v.is_finite())
                     || direction.iter().any(|v| !v.is_finite())
@@ -1129,7 +1129,7 @@ impl Session {
             }
             Command::DeleteHole { target, hole_id } => {
                 let Some(holes) = self.doc.holes_for_target(&target) else {
-                    return Err("找不到要打孔的實體或 Instance".into());
+                    return Err("找不到要打孔的實體或零件".into());
                 };
                 if !holes.iter().any(|h| h.id == hole_id) {
                     return Err("找不到這顆孔".into());
@@ -1147,7 +1147,7 @@ impl Session {
                     return Err("找不到孔規格".into());
                 };
                 let Some(holes) = self.doc.holes_for_target(&target) else {
-                    return Err("找不到要打孔的實體或 Instance".into());
+                    return Err("找不到要打孔的實體或零件".into());
                 };
                 let Some(hole) = holes.iter().find(|h| h.id == hole_id) else {
                     return Err("找不到這顆孔".into());
@@ -1176,7 +1176,7 @@ impl Session {
                 if let Some(target) = &target
                     && self.doc.holes_for_target(target).is_none()
                 {
-                    return Err("找不到要打孔的實體或 Instance".into());
+                    return Err("找不到要打孔的實體或零件".into());
                 }
                 // 先算會改幾顆，0 顆時不壓歷程
                 let count = match &target {
@@ -1258,7 +1258,7 @@ impl Session {
                     return Err("找不到共用孔".into());
                 };
                 if self.doc.shared_holes_for(&target).is_none() {
-                    return Err("找不到要挖共用孔的實體或 Instance".into());
+                    return Err("找不到要挖共用孔的實體或零件".into());
                 }
                 if position.iter().any(|v| !v.is_finite())
                     || direction.iter().any(|v| !v.is_finite())
@@ -1276,7 +1276,7 @@ impl Session {
             }
             Command::DeleteSharedHoleUse { target, hole_id } => {
                 let Some(holes) = self.doc.shared_holes_for(&target) else {
-                    return Err("找不到要挖共用孔的實體或 Instance".into());
+                    return Err("找不到要挖共用孔的實體或零件".into());
                 };
                 if !holes.iter().any(|h| h.id == hole_id) {
                     return Err("找不到這個共用孔已挖洞".into());
@@ -2858,7 +2858,7 @@ fn step_asm() -> StepAssembly {
         let msg = s
             .execute(Command::AddPartToLibrary { assembly_id: asm_id.clone(), proto_id: 0, name: "螺絲".into() })
             .unwrap();
-        assert_eq!(msg, "已將「螺絲」納入零件庫（連結 2 個 Instance）");
+        assert_eq!(msg, "已將「螺絲」納入零件庫（連結 2 個零件）");
         assert_eq!(s.doc.part_library.parts.len(), 1);
         let part_id = s.doc.part_library.parts[0].part_id.clone();
         assert_eq!(s.doc.part_ref_count(&part_id), 2);
@@ -2877,7 +2877,7 @@ fn step_asm() -> StepAssembly {
 
         // 加入 Instance：選取新節點，flatten 多一顆共用同一零件
         let msg = s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).unwrap();
-        assert_eq!(msg, "已加入「螺絲」的 Instance");
+        assert_eq!(msg, "已加入「螺絲」零件");
         let node_id = s.selection[0].clone();
         assert!(matches!(s.doc.get(&node_id), Some(SceneNode::Instance(i)) if i.part_id == part_id));
         assert_eq!(s.doc.flatten(false).len(), 4);
@@ -2902,7 +2902,7 @@ fn step_asm() -> StepAssembly {
         // 被引用時刪除被擋
         assert_eq!(
             s.execute(Command::DeletePart { part_id: part_id.clone() }).unwrap_err(),
-            "仍有 3 個 Instance 使用這個零件，無法刪除"
+            "仍有 3 個零件使用這個零件，無法刪除"
         );
         assert!(s.execute(Command::DeletePart { part_id: "part_nope".into() }).is_err());
 
@@ -2977,7 +2977,7 @@ fn step_asm() -> StepAssembly {
         assert!(matches!(s.doc.get(&solid_id), Some(SceneNode::Solid(_))));
 
         let msg = s.execute(cmd("底座", single_step_asm())).unwrap();
-        assert_eq!(msg, "已將「底座」納入零件庫（連結 1 個 Instance）");
+        assert_eq!(msg, "已將「底座」納入零件庫（連結 1 個零件）");
         assert_eq!(s.selection, vec![solid_id.clone()], "選取保留在轉換後的節點");
         let part_id = s.doc.part_library.parts[0].part_id.clone();
         match s.doc.get(&solid_id) {
@@ -3250,7 +3250,7 @@ fn step_asm() -> StepAssembly {
                 delta: [0.0, 0.0, 5.0],
             })
             .unwrap_err();
-        assert!(err.contains("Instance"), "{err}");
+        assert!(err.contains("組裝實例／零件不能直接套用此特徵"), "{err}");
         assert!(!err.contains("找不到所選的端點"), "{err}");
 
         // 零件編輯場景內的實體（Geom::Imported）可以微調
@@ -3350,7 +3350,7 @@ fn step_asm() -> StepAssembly {
         let msg = s
             .execute(Command::SavePartEdit { data: "ISO-10303-21;v2".into(), hash: "hash-v2".into(), asm: single_step_asm() })
             .unwrap();
-        assert_eq!(msg, "已更新零件「底座」（2 個 Instance 一起更新）");
+        assert_eq!(msg, "已更新零件「底座」（2 個零件一起更新）");
         assert!(s.part_editing().is_none());
         assert_eq!(s.selection, vec![solid_id.clone()]);
         let entry = s.doc.part(&part_id).unwrap();
@@ -3438,7 +3438,7 @@ fn step_asm() -> StepAssembly {
                 asm: step_asm(),
             })
             .unwrap();
-        assert_eq!(msg, "已重新匯入零件「螺絲」（全部連結的 Instance 已更新）");
+        assert_eq!(msg, "已重新匯入零件「螺絲」（全部連結的零件已更新）");
         let entry = s.doc.part(&part_id).unwrap();
         assert_eq!(entry.source_step_hash, "h9");
         assert_eq!(entry.source_name, "screw-v2.step");

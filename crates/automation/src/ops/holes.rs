@@ -797,7 +797,9 @@ mod tests {
         let spec_a = info["hole_specs"].as_array().unwrap().iter().find(|s| s["id"] == a_id.as_str()).unwrap();
         assert_eq!(spec_a["ref_count"], 3);
 
-        // 此實體批次換規格（scope 給 solid_id）：孔徑變小、體積回升
+        // 此實體批次換規格（scope 給 solid_id）：孔徑變小、體積回升。
+        // 深度：h1 貫穿覆寫（10）、h2 盲孔覆寫 5 都保留；第三顆沒有
+        // 覆寫，跟隨新規格 B 的深度（省略＝貫穿 10），總深 10+5+10=25
         run_on(
             &dir,
             "holed.d123",
@@ -806,7 +808,7 @@ mod tests {
             "replaced.d123",
         )
         .unwrap();
-        let expect_b = 4000.0 - std::f64::consts::PI * 4.0 * 23.0;
+        let expect_b = 4000.0 - std::f64::consts::PI * 4.0 * 25.0;
         let vol_b = volume_of(&dir, "replaced.d123", &box_id);
         assert!((vol_b - expect_b).abs() < 2.0, "換規格後體積 {vol_b} vs {expect_b}");
 

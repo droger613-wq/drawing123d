@@ -1889,7 +1889,7 @@ impl Doc {
             return Err("沉孔深度必須小於孔深".into());
         }
         let Some(holes) = self.hole_list_mut(target) else {
-            return Err("找不到要打孔的實體或 Instance".into());
+            return Err("找不到要打孔的實體或零件".into());
         };
         let id = new_id("hole");
         holes.push(HoleFeature {
@@ -1952,7 +1952,7 @@ impl Doc {
             return Err("找不到孔規格".into());
         }
         let Some(holes) = self.hole_list_mut(target) else {
-            return Err("找不到要打孔的實體或 Instance".into());
+            return Err("找不到要打孔的實體或零件".into());
         };
         let Some(hole) = holes.iter_mut().find(|h| h.id == hole_id) else {
             return Err("找不到這顆孔".into());
@@ -2004,7 +2004,7 @@ impl Doc {
         }
         if let Some(target) = scope {
             let Some(holes) = self.hole_list_mut(target) else {
-                return Err("找不到要打孔的實體或 Instance".into());
+                return Err("找不到要打孔的實體或零件".into());
             };
             return Ok(replace_in(holes, from_spec_id, to_spec_id));
         }
@@ -2364,7 +2364,7 @@ impl Doc {
             x_dir = helper.cross(direction).normalize();
         }
         let Some(holes) = self.shared_hole_list_mut(target) else {
-            return Err("找不到要挖共用孔的實體或 Instance".into());
+            return Err("找不到要挖共用孔的實體或零件".into());
         };
         let id = new_id("shole");
         holes.push(SharedHoleFeature {
