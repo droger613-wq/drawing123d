@@ -1,6 +1,6 @@
 [package]
 name = "drawing123d"
-version = "0.20.3"
+version = "0.20.4"
 edition = "2024"
 
 # Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
@@ -36,6 +36,7 @@ web-sys = { version = "0.3", features = [
   "HtmlAnchorElement",
   "HtmlCanvasElement",
   "Navigator",
+  "Node",
   "Url",
   "Window",
 ] }
