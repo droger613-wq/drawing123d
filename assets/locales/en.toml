@@ -1466,7 +1466,7 @@ title = "Mesh to solid"
 body = "Select an imported STL mesh, then choose “Modify” → “Mesh to solid”, review and apply. The default “Smart rebuild” recognizes revolved bodies, threaded fasteners and extruded profile parts. If the rebuilt result deviates too much from the original mesh, it automatically falls back to planar / curved surface restoration (cylinders, cones, spheres and fillets)."
 
 [help]
-title = "Drawing123D Help"
+title = "Drawing123D Help ({version})"
 
 [dialog.material]
 title = "Material & Color"

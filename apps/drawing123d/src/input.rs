@@ -1216,7 +1216,7 @@ impl App {
         ];
         let mut open = true;
         let width = (stage.width() - 80.0).clamp(320.0, 760.0);
-        egui::Window::new(self.tr("help.title"))
+        egui::Window::new(self.tr_args("help.title", &[("version", env!("CARGO_PKG_VERSION"))]))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
