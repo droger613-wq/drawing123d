@@ -4808,7 +4808,11 @@ mod tests {
         match &*f.geom {
             Geom::Bool { op: BoolOp::Cut, groups } => match &groups[1][0].geom {
                 Geom::Prim { kind: geom::PrimKind::Cylinder, params } => params["r"],
-                other => panic!("expected cylinder cutter, got {other:?}"),
+                // 真牙型刀具：小徑半徑 = 公稱徑/2 − 牙高（clearance）
+                Geom::Prim { kind: geom::PrimKind::Thread, params } => {
+                    params["d"] / 2.0 - params["clearance"]
+                }
+                other => panic!("expected hole cutter, got {other:?}"),
             },
             other => panic!("expected hole boolean, got {other:?}"),
         }
