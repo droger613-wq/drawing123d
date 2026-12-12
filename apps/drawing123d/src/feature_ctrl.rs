@@ -895,7 +895,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut sizes = Vec::new();
         for _ in 0..5 {
-            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 let resp = egui::Area::new(egui::Id::unique("feature_panel_test"))
                     .fixed_pos(egui::pos2(12.0, 12.0))
                     .show(ui.ctx(), |ui| {
@@ -903,6 +903,8 @@ mod tests {
                     });
                 sizes.push(resp.response.rect.size());
             });
+            // 測試不渲染，TexturesDelta 必須 clear 才能 drop（同 project_files 測試跑法）
+            output.textures_delta.clear();
         }
         assert!(sizes.iter().all(|s| *s == sizes[0]), "面板尺寸應逐幀不變：{sizes:?}");
         assert!(sizes[0].x >= 280.0, "面板寬應至少 280：{:?}", sizes[0]);
