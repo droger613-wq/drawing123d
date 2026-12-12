@@ -884,7 +884,10 @@ mod tests {
 
     #[test]
     fn feature_panel_width_is_stable_across_frames() {
-        // 固定寬面板：多幀 auto-size 尺寸不變（布林按鈕列不再換行震盪）
+        // 固定寬面板：寬度逐幀不變（布林按鈕列不再換行震盪）。
+        // 高度首幀是 egui auto-size 的一次性 layout settle（macOS 實測
+        // 173→182 後連續穩定），不是來回震盪；故高度自第二幀起斷言不變，
+        // 寬度則含首幀全部斷言，仍抓得到寬度回饋震盪與高度持續變化。
         let i18n = I18n::with_external_dir("en", None);
         let mut fs = FeatureSession::new(FeatureKind::ExtrudeSketch {
             sketch_id: "k_1".into(),
@@ -894,7 +897,7 @@ mod tests {
         });
         let ctx = egui::Context::default();
         let mut sizes = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..8 {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 let resp = egui::Area::new(egui::Id::unique("feature_panel_test"))
                     .fixed_pos(egui::pos2(12.0, 12.0))
@@ -906,7 +909,14 @@ mod tests {
             // 測試不渲染，TexturesDelta 必須 clear 才能 drop（同 project_files 測試跑法）
             output.textures_delta.clear();
         }
-        assert!(sizes.iter().all(|s| *s == sizes[0]), "面板尺寸應逐幀不變：{sizes:?}");
+        assert!(
+            sizes.iter().all(|s| s.x == sizes[0].x),
+            "面板寬應逐幀不變（含首幀）：{sizes:?}"
+        );
+        assert!(
+            sizes[1..].iter().all(|s| s.y == sizes[1].y),
+            "面板高 settle 後應逐幀不變：{sizes:?}"
+        );
         assert!(sizes[0].x >= 280.0, "面板寬應至少 280：{:?}", sizes[0]);
     }
 }
