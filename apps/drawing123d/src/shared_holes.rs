@@ -62,6 +62,7 @@ pub(crate) enum SharedPanelAction {
 enum ControlAction {
     Capture,
     Use(String),
+    EditSketch(String),
     DeleteUse { target: SharedHoleTarget, hole_id: String },
 }
 
@@ -340,8 +341,9 @@ impl App {
     // ---------- 物件樹控制區 ----------
 
     /// 共用孔控制區（物件樹頂部，比照螺紋孔控制區）：擷取按鈕、
-    /// 共用孔按鈕列（按下去待挖）、深度模式、選取宿主的已挖洞清單。
-    pub(crate) fn shared_hole_controls_ui(&mut self, ui: &mut egui::Ui) {
+    /// 共用孔按鈕列（按下去待挖，旁邊直接放「編輯草圖」——原本只有
+    /// 零件庫面板有入口，物件樹這區找不到）、深度模式、已挖洞清單。
+    pub(crate) fn shared_hole_controls_ui(&mut self, ui: &mut egui::Ui, now_sec: f64) {
         if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
             return;
         }
@@ -358,19 +360,25 @@ impl App {
         if rows.is_empty() {
             let hint = self.tr("panel.shared.empty_hint").to_owned();
             ui.label(RichText::new(hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
-            self.apply_shared_control_action(action);
+            self.apply_shared_control_action(action, now_sec);
             return;
         }
-        // 共用孔按鈕列：按下去直接待挖，點實體／Instance 的面就挖
-        ui.horizontal_wrapped(|ui| {
-            for row in &rows {
+        // 共用孔按鈕列：按名字直接待挖，點實體／Instance 的面就挖；
+        // 每列旁邊放「編輯草圖」，開獨立編輯場景、存回連結重挖
+        // （與零件庫面板同一入口，使用者在物件樹這區也找得到）。
+        let edit_label = self.tr("panel.shared.edit_sketch").to_owned();
+        for row in &rows {
+            ui.horizontal_wrapped(|ui| {
                 let is_armed =
                     self.shared.armed && self.shared.selected_id.as_deref() == Some(row.id.as_str());
                 if ui.selectable_label(is_armed, row.name.as_str()).clicked() {
                     action = Some(ControlAction::Use(row.id.clone()));
                 }
-            }
-        });
+                if ui.small_button(edit_label.as_str()).clicked() {
+                    action = Some(ControlAction::EditSketch(row.id.clone()));
+                }
+            });
+        }
         let through_label = self.tr("panel.shared.through").to_owned();
         let blind_label = self.tr("panel.shared.blind").to_owned();
         let depth_label = self.tr("panel.shared.depth").to_owned();
@@ -435,13 +443,16 @@ impl App {
                 }
             }
         }
-        self.apply_shared_control_action(action);
+        self.apply_shared_control_action(action, now_sec);
     }
 
-    fn apply_shared_control_action(&mut self, action: Option<ControlAction>) {
+    fn apply_shared_control_action(&mut self, action: Option<ControlAction>, now_sec: f64) {
         match action {
             Some(ControlAction::Capture) => self.open_capture_dialog(),
             Some(ControlAction::Use(shared_id)) => self.arm_shared_hole(shared_id),
+            Some(ControlAction::EditSketch(shared_id)) => {
+                self.begin_shared_hole_edit(shared_id, now_sec)
+            }
             Some(ControlAction::DeleteUse { target, hole_id }) => {
                 self.exec(Command::DeleteSharedHoleUse { target, hole_id });
             }
