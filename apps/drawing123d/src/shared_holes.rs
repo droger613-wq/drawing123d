@@ -211,6 +211,18 @@ impl App {
                     self.shared.dialog = Some(d);
                 } else {
                     self.parts.open = true;
+                    // 擷取成功直接進入待挖：使用者擷取完通常就是要接著在
+                    // 同一個面（或別的面）挖下一個，不必再去按「使用」。
+                    if matches!(d, SharedDialog::Capture { .. }) {
+                        if let Some(def) = self.session.doc.part_library.shared_holes.last() {
+                            let (id, name) = (def.id.clone(), def.name.clone());
+                            self.shared.selected_id = Some(id);
+                            self.shared.armed = true;
+                            self.holes.armed = false;
+                            let msg = self.tr_args("msg.shared.captured_armed", &[("name", name.as_str())]);
+                            self.set_ok(msg);
+                        }
+                    }
                 }
             }
             2 => self.set_ok(self.tr("msg.shared.dialog_cancelled").to_owned()),
@@ -538,6 +550,12 @@ impl App {
             }
         }
         let depth = if self.shared.through { None } else { Some(self.shared.depth) };
+        let shared_name = self
+            .session
+            .doc
+            .shared_hole(&shared_id)
+            .map(|h| h.name.clone())
+            .unwrap_or_default();
         self.exec(Command::ApplySharedHole {
             target,
             shared_id,
@@ -546,6 +564,11 @@ impl App {
             x_dir: local_x.to_array(),
             depth,
         });
+        // 工具保持待挖：同一個面可連續挖多個，Esc 才結束
+        if !self.status_err {
+            let msg = self.tr_args("msg.shared.drilled_again", &[("name", shared_name.as_str())]);
+            self.set_ok(msg);
+        }
     }
 
     // ---------- 編輯共用孔草圖 ----------

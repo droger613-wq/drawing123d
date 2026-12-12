@@ -433,6 +433,35 @@ impl FeatureSession {
         }
     }
 
+    /// 布林預覽要取代（隱藏）的原實體 id。差集／交集的預覽是 host 的
+    /// 子集、聯集與 host 共面：原實體不隱藏的話預覽會被完全遮住，
+    /// 看起來像沒有預覽（v0.21.1 修復；圓角等 in-place 特徵本來就有隱藏）。
+    /// 新建實體模式回 `None`（預覽是新實體，原實體照常顯示）。
+    pub fn preview_host_id(&self, session: &Session) -> Option<String> {
+        let host_solid = |id: &str| {
+            matches!(session.doc.get(id), Some(doc::SceneNode::Solid(_))).then(|| id.to_owned())
+        };
+        match &self.kind {
+            FeatureKind::ExtrudeSketch { sketch_id, .. } | FeatureKind::RevolveSketch { sketch_id, .. } => {
+                let dist = if matches!(self.kind, FeatureKind::RevolveSketch { .. }) { 1.0 } else { self.dist };
+                let host = match session.doc.find(sketch_id) {
+                    Some(doc::SceneNode::Sketch(sk)) => sk.host_id.as_deref().and_then(host_solid),
+                    _ => None,
+                };
+                self.bool_mode.resolve(dist, host.is_some()).and(host)
+            }
+            FeatureKind::FaceExtrude { solid_id, .. } => {
+                let host = host_solid(solid_id);
+                self.bool_mode.resolve(self.dist, host.is_some()).and(host)
+            }
+            FeatureKind::TextExtrude { host_id, .. } => {
+                let host = host_id.as_deref().and_then(host_solid);
+                self.bool_mode.resolve(self.dist, host.is_some()).and(host)
+            }
+            _ => None,
+        }
+    }
+
     /// 預覽幾何與它的世界矩陣：布林結果在 host 座標系，必須用 session 回的
     /// world 渲染，不能再套草圖矩陣（否則預覽會連同實體跑位）。
     pub fn preview_request_geom(&self, session: &Session, i18n: &I18n) -> Result<(geom::Geom, DMat4), String> {
@@ -1048,6 +1077,45 @@ mod tests {
         fs.text_size_buf = "12".into();
         fs.apply_auto_text_height(Some((30.0, 30.0)));
         assert_eq!(fs.text_size_buf, "12");
+    }
+
+    #[test]
+    fn extrude_boolean_preview_hides_host() {
+        // 差集（自動負距離）／聯集預覽都要隱藏 host，否則預覽被原實體
+        // 遮住；新建實體模式不隱藏。
+        let mut session = Session::default();
+        session
+            .execute(Command::AddPrim {
+                kind: geom::PrimKind::Box,
+                params: geom::PrimKind::Box.default_params(),
+                t: Transform::default(),
+            })
+            .unwrap();
+        let host_id = session.selection[0].clone();
+        session
+            .execute(Command::AddSketch {
+                t: Transform { p: [0.0, 0.0, 20.0], ..Transform::default() },
+                host_id: Some(host_id.clone()),
+                name: None,
+                entities: vec![geom::SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }],
+            })
+            .unwrap();
+        let sketch_id = session.selection[0].clone();
+        let mut fs = FeatureSession::new(FeatureKind::ExtrudeSketch {
+            sketch_id,
+            point: [0.0, 0.0],
+            anchor_world: GVec3::ZERO,
+            normal_world: GVec3::Z,
+        });
+        fs.dist = -54.0;
+        assert_eq!(fs.preview_host_id(&session).as_deref(), Some(host_id.as_str()), "差集預覽要隱藏 host");
+        fs.dist = 10.0;
+        assert_eq!(fs.preview_host_id(&session).as_deref(), Some(host_id.as_str()), "聯集預覽要隱藏 host");
+        fs.bool_mode = FeatureBoolMode::New;
+        assert_eq!(fs.preview_host_id(&session), None, "新建實體不隱藏");
+        fs.bool_mode = FeatureBoolMode::Cut;
+        fs.dist = 10.0;
+        assert_eq!(fs.preview_host_id(&session).as_deref(), Some(host_id.as_str()), "手選差集要隱藏 host");
     }
 
     #[test]

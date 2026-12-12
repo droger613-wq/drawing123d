@@ -229,6 +229,9 @@ pub enum Command {
     ConvertMeshes { items: Vec<(String, Geom)> },
     /// 智慧縮放：最上層物體在自身座標（不含縮放）中套用逐軸倍率與位移。
     SmartScale { id: String, factor: Vec3, offset: Vec3 },
+    /// 草圖智慧縮放（v0.21.1）：倍率＋位移烘進圖元與約束尺寸，
+    /// 草圖平面位置／方向不變，單筆 Undo。
+    SketchSmartScale { id: String, factor: Vec2, offset: Vec2 },
     /// 依各最上層物體的世界外框沿單一軸對齊。
     Align { items: Vec<(String, BBox)>, handle: AlignHandle },
     /// 面貼齊：移動最上層物體 `id`，讓來源面貼到目標面上（點與外法向皆為世界座標）。
@@ -1406,6 +1409,19 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok("已修改尺寸".into())
+            }
+            Command::SketchSmartScale { id, factor, offset } => {
+                if factor.iter().any(|&v| !v.is_finite() || v <= 0.0) || offset.iter().any(|v| !v.is_finite()) {
+                    return Err("尺寸必須大於 0".into());
+                }
+                if factor.iter().all(|f| (f - 1.0).abs() < 1e-9) && offset.iter().all(|o| o.abs() < 1e-9) {
+                    return Err("尺寸沒有改變".into());
+                }
+                let prev = self.doc.to_data();
+                self.doc.scale_sketch(&id, factor, offset)?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已修改草圖尺寸".into())
             }
             Command::SetTransform { id, t } => {
                 // 鏡射產生的物體帶負縮放，只禁止 0
@@ -3895,6 +3911,82 @@ fn step_asm() -> StepAssembly {
         assert!((p - DVec3::new(75.6, 38.0, 13.0)).length() < 1e-9, "{p:?}");
     }
 
+
+    #[test]
+    fn command_sketch_smart_scale_undo_and_roundtrip() {
+        use geom::sketch::{new_entity_id, rect_entities};
+        let mut s = Session::default();
+        let mut seq = 0u64;
+        let rect = rect_entities([0.0, 0.0], [20.0, 10.0], &mut || new_entity_id(&mut seq));
+        // 草圖平面在 z=5、繞 X 轉 90°：縮放只改圖元，平面不動
+        let q = [std::f64::consts::FRAC_1_SQRT_2, 0.0, 0.0, std::f64::consts::FRAC_1_SQRT_2];
+        let t = Transform { p: [1.0, 2.0, 5.0], q, s: [1.0; 3] };
+        s.execute(Command::AddSketch { t: t.clone(), host_id: None, name: None, entities: rect }).unwrap();
+        let id = s.selection[0].clone();
+        s.execute(Command::SketchSmartScale { id: id.clone(), factor: [2.0, 0.5], offset: [-20.0, 2.5] }).unwrap();
+        let Some(doc::SceneNode::Sketch(sk)) = s.doc.get(&id) else { panic!("expected sketch") };
+        assert_eq!(sk.t, t, "草圖平面位置／方向不可被縮放改動");
+        let bbox = geom::sketch::entities_bbox(&sk.entities).unwrap();
+        assert_eq!(bbox, [-20.0, 2.5, 20.0, 7.5], "寬 20→40（中心固定）、高 10→5");
+        // 存檔往返：沒有新欄位，版本不升（純草圖仍寫 version 2）
+        let json = s.doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":2"), "{json}");
+        let mut back = doc::Doc::default();
+        back.load_data(doc::Doc::parse_project_json(&json).unwrap());
+        let Some(doc::SceneNode::Sketch(sk2)) = back.get(&id) else { panic!("expected sketch") };
+        assert_eq!(geom::sketch::entities_bbox(&sk2.entities).unwrap(), bbox);
+        // Undo 回到原尺寸；錯誤輸入不進歷程
+        s.execute(Command::Undo).unwrap();
+        let Some(doc::SceneNode::Sketch(sk)) = s.doc.get(&id) else { panic!("expected sketch") };
+        assert_eq!(geom::sketch::entities_bbox(&sk.entities).unwrap(), [0.0, 0.0, 20.0, 10.0]);
+        assert!(s.execute(Command::SketchSmartScale { id: id.clone(), factor: [1.0, 1.0], offset: [0.0, 0.0] }).is_err());
+        assert!(s.execute(Command::SketchSmartScale { id: "none".into(), factor: [2.0, 2.0], offset: [0.0, 0.0] }).is_err());
+    }
+
+    #[test]
+    fn preview_extrude_cut_geometry_is_cut_not_tool() {
+        // 差集預覽幾何必須是切削後結果（體積變小、面數增加），
+        // 不是未切削的刀具或原方塊（v0.21.1 預覽被原實體遮住的迴歸）。
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        let mut seq = 0u64;
+        let rect = geom::sketch::rect_entities([-10.0, -10.0], [10.0, 10.0], &mut || {
+            geom::sketch::new_entity_id(&mut seq)
+        });
+        s.execute(Command::AddSketch { t: Transform::default(), host_id: None, name: None, entities: rect }).unwrap();
+        let base_sketch = s.selection[0].clone();
+        s.execute_checked(&mut k, Command::ExtrudeSketch {
+            sketch_id: base_sketch, point: [0.0, 0.0], dist: 20.0, draft: 0.0, mode: FeatureBoolMode::Auto,
+        }).unwrap();
+        let host_id = s.selection[0].clone();
+        s.execute(Command::AddSketch {
+            t: Transform { p: [0.0, 0.0, 20.0], ..Default::default() },
+            host_id: Some(host_id),
+            name: None,
+            entities: vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }],
+        }).unwrap();
+        let sketch_id = s.selection[0].clone();
+        for (dist, mode, want_faces) in [
+            (-54.0, FeatureBoolMode::Auto, 7usize),
+            (-5.0, FeatureBoolMode::Cut, 8usize),
+            (5.0, FeatureBoolMode::Auto, 7usize),
+        ] {
+            let solids = s.preview_solids_for(&Command::ExtrudeSketch {
+                sketch_id: sketch_id.clone(), point: [0.0, 0.0], dist, draft: 0.0, mode,
+            }).unwrap();
+            assert_eq!(solids.len(), 1);
+            let mesh = k.mesh(&solids[0].0).unwrap().mesh;
+            assert_eq!(mesh.faces.len(), want_faces, "dist={dist} mode={mode:?}");
+            if dist < 0.0 {
+                assert!(mesh.volume < 8000.0, "差集預覽體積應小於原方塊：{}", mesh.volume);
+            } else {
+                assert!(mesh.volume > 8000.0, "聯集預覽體積應大於原方塊：{}", mesh.volume);
+            }
+        }
+        // 預覽不改文件：原方塊還在、沒有新實體
+        assert_eq!(s.doc.flatten(false).len(), 1);
+    }
+
     #[test]
     fn sketch_extrude_embed_opens_hole_entrance() {
         use geom::sketch::{new_entity_id, rect_entities};
@@ -3954,6 +4046,64 @@ fn step_asm() -> StepAssembly {
         let (_, mesh) = run(5.0);
         assert!((mesh.volume - (8000.0 + 20.0 * std::f64::consts::PI)).abs() < 0.05, "{}", mesh.volume);
         assert!((mesh.bbox.max[2] - 25.0).abs() < 1e-3, "{:?}", mesh.bbox.max);
+    }
+
+
+    #[test]
+    fn shared_hole_same_face_multiple_uses_and_relink() {
+        // 同一個面連打多個共用孔（v0.21.1）：擷取原孔後在同一頂面
+        // 再挖兩個，孔數／體積正確；改定義半徑全部一起重挖。
+        let mut s = Session::default();
+        let mut k = OcctManifoldKernel::new();
+        s.execute(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: PrimKind::Box.default_params(),
+            t: Transform::default(),
+        }).unwrap();
+        let host_id = s.selection[0].clone();
+        s.execute(Command::AddSketch {
+            t: Transform { p: [-5.0, 0.0, 20.0], ..Default::default() },
+            host_id: Some(host_id.clone()),
+            name: None,
+            entities: vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }],
+        }).unwrap();
+        let sketch_id = s.selection[0].clone();
+        s.execute_checked(&mut k, Command::ExtrudeSketch {
+            sketch_id, point: [0.0, 0.0], dist: -20.0, draft: 0.0, mode: FeatureBoolMode::Auto,
+        }).unwrap();
+        let solid_id = s.selection[0].clone();
+        s.execute(Command::CaptureSharedHole { node_id: solid_id.clone(), name: "圓孔".into() }).unwrap();
+        let shared_id = s.doc.part_library.shared_holes[0].id.clone();
+        assert_eq!(s.doc.shared_hole_ref_count(&shared_id), 1);
+        // 同一頂面不同位置連打兩個（待挖連打的 session 語義）
+        for pos in [[5.0, 0.0, 20.0], [0.0, 5.0, 20.0]] {
+            s.execute(Command::ApplySharedHole {
+                target: SharedHoleTarget::Solid(solid_id.clone()),
+                shared_id: shared_id.clone(),
+                position: pos,
+                direction: [0.0, 0.0, 1.0],
+                x_dir: [1.0, 0.0, 0.0],
+                depth: None,
+            }).unwrap();
+        }
+        assert_eq!(s.doc.shared_hole_ref_count(&shared_id), 3);
+        let flat = s.doc.flatten(false);
+        assert_eq!(flat.len(), 1);
+        let mesh = k.mesh(&flat[0].geom).unwrap().mesh;
+        assert_eq!(mesh.faces.len(), 9, "4 側面＋上下環面＋3 圓柱面");
+        assert!((mesh.volume - (8000.0 - 240.0 * std::f64::consts::PI)).abs() < 0.1, "{}", mesh.volume);
+        // 連結重挖：半徑 2→3，三個洞一起變大
+        s.execute(Command::UpdateSharedHole {
+            shared_id: shared_id.clone(),
+            entities: vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 3.0 }],
+            constraints: Vec::new(),
+        }).unwrap();
+        let mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh;
+        assert!((mesh.volume - (8000.0 - 540.0 * std::f64::consts::PI)).abs() < 0.1, "{}", mesh.volume);
+        // Undo 回到 r2 的三孔
+        s.execute(Command::Undo).unwrap();
+        let mesh = k.mesh(&s.doc.flatten(false)[0].geom).unwrap().mesh;
+        assert!((mesh.volume - (8000.0 - 240.0 * std::f64::consts::PI)).abs() < 0.1, "{}", mesh.volume);
     }
 
     #[test]

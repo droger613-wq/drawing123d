@@ -1196,6 +1196,55 @@ pub(crate) fn entity_stable_sig(e: &SketchEntity, fmt: &dyn Fn(f64) -> String) -
     }
 }
 
+/// 圖元外框 `[min_x, min_y, max_x, max_y]`（草圖智慧縮放的寬／高與
+/// CLI info 揭露用）。圓／橢圓用解析外框，弧含跨過的四個正方向點，
+/// Spline 以取樣近似。沒有圖元回 `None`。
+pub fn entities_bbox(entities: &[SketchEntity]) -> Option<[f64; 4]> {
+    let mut out: Option<[f64; 4]> = None;
+    let mut eat = |p: Vec2| {
+        out = Some(match out {
+            None => [p[0], p[1], p[0], p[1]],
+            Some(b) => [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
+        });
+    };
+    for e in entities {
+        match e {
+            SketchEntity::Line { a, b, .. } => {
+                eat(*a);
+                eat(*b);
+            }
+            SketchEntity::Circle { c, r, .. } => {
+                eat([c[0] - r, c[1] - r]);
+                eat([c[0] + r, c[1] + r]);
+            }
+            SketchEntity::Arc { c, r, a0, a1, .. } => {
+                eat(polar2(*c, *r, *a0));
+                eat(polar2(*c, *r, *a1));
+                let span = (a1 - a0).rem_euclid(TAU);
+                for k in 0..4 {
+                    let card = k as f64 * PI * 0.5;
+                    if (card - a0).rem_euclid(TAU) <= span + 1e-12 {
+                        eat(polar2(*c, *r, card));
+                    }
+                }
+            }
+            SketchEntity::Ellipse { c, rx, ry, rot, .. } => {
+                let (sn, cs) = rot.sin_cos();
+                let ex = ((rx * cs).powi(2) + (ry * sn).powi(2)).sqrt();
+                let ey = ((rx * sn).powi(2) + (ry * cs).powi(2)).sqrt();
+                eat([c[0] - ex, c[1] - ey]);
+                eat([c[0] + ex, c[1] + ey]);
+            }
+            SketchEntity::Spline { .. } => {
+                for p in sample_entity(e, 64) {
+                    eat(p);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn round_sig_map(params: &BTreeMap<String, f64>, fmt: &dyn Fn(f64) -> String) -> String {
     params.iter().map(|(k, v)| format!("{k}={}", fmt(*v))).collect::<Vec<_>>().join(",")
 }

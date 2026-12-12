@@ -39,6 +39,11 @@ struct LabelEdit {
 pub(crate) struct ResizeTool {
     pub(crate) id: String,
     pub(crate) rev: u64,
+    /// 草圖模式（v0.21.1）：值是草圖平面 transform 的 X/Y scale。
+    /// 尺寸線顯示的是平面上的實際寬／高，確認時倍率原樣、位移要除以
+    /// scale 換回圖元局部座標，烘進圖元（平面本身不動）。
+    /// `None` 是實體／群組（乘 transform scale 的既有行為）。
+    sketch_scale: Option<[f64; 2]>,
     /// 物體局部到世界（不含縮放），取開始時的姿態。
     frame: DMat4,
     state: Resize,
@@ -48,6 +53,10 @@ pub(crate) struct ResizeTool {
 }
 
 impl ResizeTool {
+    pub(crate) fn is_sketch(&self) -> bool {
+        self.sketch_scale.is_some()
+    }
+
     pub(crate) fn leave(&mut self) {
         self.hover = None;
     }
@@ -59,6 +68,14 @@ impl ResizeTool {
             * DMat4::from_scale(DVec3::from_array(self.state.factor()))
             * self.frame.inverse()
     }
+}
+
+fn dims_text_sketch(b: &BBox) -> String {
+    let n = |a: usize| {
+        let s = format!("{:.2}", b.max[a] - b.min[a]);
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    format!("{}×{}", n(0), n(1))
 }
 
 fn dims_text(b: &BBox) -> String {
@@ -101,18 +118,60 @@ impl App {
         };
         let id = id.clone();
         let Some(node) = self.session.doc.get(&id) else { return };
-        if matches!(node, SceneNode::Sketch(_)) {
-            self.set_err(self.i18n.t("err.resize.only_solid").to_owned());
-            return;
-        }
-        let t = node.transform();
+        let t = node.transform().clone();
         let q = DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize();
         let frame = DMat4::from_rotation_translation(q, DVec3::from_array(t.p));
-        let Some(base) = self.box_in_frame(&id, frame) else {
-            self.set_err(self.i18n.t("err.resize.not_ready").to_owned());
-            return;
+        // 草圖：外框取圖元（＋2D 面輪廓）的局部外框乘平面 scale，Z 厚度 0
+        // 所以只有寬／高兩組尺寸線與箭頭（viewport 對零厚度軸不給把手）。
+        // 先把草圖外框算成 owned 值再放掉 node 借用，下面才能 set_err
+        let sketch_bbox = match node {
+            SceneNode::Sketch(sk) => {
+                let mut bbox = geom::sketch::entities_bbox(&sk.entities);
+                if let Some(contours) = &sk.face_contours {
+                    for p in contours.iter().flatten() {
+                        bbox = Some(match bbox {
+                            None => [p[0], p[1], p[0], p[1]],
+                            Some(b) => [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
+                        });
+                    }
+                }
+                Some(bbox)
+            }
+            _ => None,
         };
-        let tool = ResizeTool { id, rev: self.doc_rev, frame, state: Resize::new(base), hover: None, drag: None, edit: None };
+        let (base, sketch_scale) = if let Some(bbox) = sketch_bbox {
+            let Some(b) = bbox else {
+                self.set_err(self.i18n.t("err.resize.sketch_empty").to_owned());
+                return;
+            };
+            if t.s[0].abs() <= 1e-12 || t.s[1].abs() <= 1e-12 {
+                self.set_err(self.i18n.t("err.resize.sketch_empty").to_owned());
+                return;
+            }
+            let lo = [(b[0] * t.s[0]).min(b[2] * t.s[0]), (b[1] * t.s[1]).min(b[3] * t.s[1])];
+            let hi = [(b[0] * t.s[0]).max(b[2] * t.s[0]), (b[1] * t.s[1]).max(b[3] * t.s[1])];
+            if hi[0] - lo[0] <= 1e-6 && hi[1] - lo[1] <= 1e-6 {
+                self.set_err(self.i18n.t("err.resize.sketch_empty").to_owned());
+                return;
+            }
+            (BBox { min: [lo[0], lo[1], 0.0], max: [hi[0], hi[1], 0.0] }, Some([t.s[0], t.s[1]]))
+        } else {
+            let Some(base) = self.box_in_frame(&id, frame) else {
+                self.set_err(self.i18n.t("err.resize.not_ready").to_owned());
+                return;
+            };
+            (base, None)
+        };
+        let tool = ResizeTool {
+            id,
+            rev: self.doc_rev,
+            sketch_scale,
+            frame,
+            state: Resize::new(base),
+            hover: None,
+            drag: None,
+            edit: None,
+        };
         self.enter_arrange(Arrange::Resize(Box::new(tool)));
     }
 
@@ -168,15 +227,33 @@ impl App {
 
     pub(crate) fn resize_confirm(&mut self) {
         let Some(Arrange::Resize(t)) = &self.arrange else { return };
-        let (id, state) = (t.id.clone(), t.state);
+        let (id, state, sketch_scale) = (t.id.clone(), t.state, t.sketch_scale);
         self.arrange = None;
         if state.is_identity() {
             self.set_ok(self.i18n.t("msg.resize.unchanged").to_owned());
             return;
         }
-        self.exec(Command::SmartScale { id, factor: state.factor(), offset: state.offset() });
+        // 草圖：倍率烘進圖元，位移從平面座標換回圖元局部座標；
+        // 非等比撞到圓弧／半徑約束時 session 會擋下並說明（不改文件）。
+        match sketch_scale {
+            Some(s) => {
+                let f = state.factor();
+                let o = state.offset();
+                self.exec(Command::SketchSmartScale {
+                    id,
+                    factor: [f[0], f[1]],
+                    offset: [o[0] / s[0], o[1] / s[1]],
+                });
+            }
+            None => self.exec(Command::SmartScale { id, factor: state.factor(), offset: state.offset() }),
+        }
         if !self.status_err {
-            let msg = self.i18n.t_args("msg.resize.changed", &[("from", &dims_text(&state.base())), ("to", &dims_text(&state.current()))]);
+            let (from, to) = if sketch_scale.is_some() {
+                (dims_text_sketch(&state.base()), dims_text_sketch(&state.current()))
+            } else {
+                (dims_text(&state.base()), dims_text(&state.current()))
+            };
+            let msg = self.i18n.t_args("msg.resize.changed", &[("from", &from), ("to", &to)]);
             self.set_ok(msg);
         }
     }
@@ -323,9 +400,10 @@ impl App {
                     });
                 });
         }
+        let sketch = t.is_sketch();
         bottom_area(ctx, "resize_panel", stage, |ui| {
             panel_title(ui, icons, "smartscale", self.i18n.t("tool.smartscale.label"));
-            hint_text(ui, self.i18n.t("panel.resize.hint"));
+            hint_text(ui, self.i18n.t(if sketch { "panel.resize.sketch_hint" } else { "panel.resize.hint" }));
             confirm |= ui
                 .add(egui::Button::new(RichText::new(self.i18n.t("panel.button.confirm")).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208)))
                 .clicked();

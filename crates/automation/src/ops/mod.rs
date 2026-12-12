@@ -110,6 +110,14 @@ pub enum Op {
         value_deg: Option<f64>,
     },
     SetConstraintEnabled { sketch_id: String, constraint_id: String, enabled: bool },
+    /// 草圖智慧縮放（v0.21.1）：factor 一個數等比或 [fx, fy] 非等比，
+    /// offset 是草圖局部座標位移（省略 = 繞草圖原點縮放）。
+    SketchSmartScale {
+        sketch_id: String,
+        factor: SketchFactor,
+        #[serde(default)]
+        offset: [f64; 2],
+    },
     ImportAssembly { path: String },
     ReimportAssembly { id: String, path: String },
     SetInstanceHidden { assembly_id: String, instance_id: String, hidden: bool },
@@ -435,6 +443,23 @@ impl Factor {
     pub fn vec(self) -> [f64; 3] {
         match self {
             Self::Uniform(f) => [f, f, f],
+            Self::Axis(v) => v,
+        }
+    }
+}
+
+/// 草圖縮放倍率：一個數代表等比，或 [fx, fy] 非等比。
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum SketchFactor {
+    Uniform(f64),
+    Axis([f64; 2]),
+}
+
+impl SketchFactor {
+    pub fn vec(self) -> [f64; 2] {
+        match self {
+            Self::Uniform(f) => [f, f],
             Self::Axis(v) => v,
         }
     }

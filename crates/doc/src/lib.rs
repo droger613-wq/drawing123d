@@ -2156,6 +2156,26 @@ impl Doc {
         }
     }
 
+    /// 草圖智慧縮放（v0.21.1）：倍率＋位移烘進圖元、約束尺寸與 2D 面
+    /// 輪廓，草圖平面（`t` 的位置／方向／scale）不動。失敗不改文件。
+    pub fn scale_sketch(&mut self, id: &str, factor: Vec2, offset: Vec2) -> Result<(), String> {
+        let Some(SceneNode::Sketch(sk)) = self.find_mut(id) else {
+            return Err("找不到要修改尺寸的草圖".into());
+        };
+        let (entities, constraints) =
+            geom::sketch_constraints::scale_sketch(&sk.entities, &sk.constraints, factor, offset)?;
+        if let Some(contours) = &mut sk.face_contours {
+            for contour in contours.iter_mut() {
+                for p in contour.iter_mut() {
+                    *p = [factor[0] * p[0] + offset[0], factor[1] * p[1] + offset[1]];
+                }
+            }
+        }
+        sk.entities = entities;
+        sk.constraints = constraints;
+        Ok(())
+    }
+
     pub fn replace_geom(&mut self, id: &str, geom: Geom) -> bool {
         if let Some(SceneNode::Solid(sol)) = self.find_mut(id) {
             sol.geom = geom;
@@ -4871,7 +4891,18 @@ mod tests {
             &SharedHoleTarget::Instance { assembly_id: None, instance_id: node_id },
             &shared_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], Some(4.0),
         ).unwrap();
-        assert_eq!(doc.shared_hole_ref_count(&shared_id), 2);
+        // 同一個 Instance 同一面再挖第二個（連打）：引用數 3，
+        // flatten 的刀具組有兩支刀具
+        doc.add_shared_hole_use(
+            &SharedHoleTarget::Instance { assembly_id: None, instance_id: node_id.clone() },
+            &shared_id, [5.0, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], Some(4.0),
+        ).unwrap();
+        assert_eq!(doc.shared_hole_ref_count(&shared_id), 3);
+        let cutters = doc.flatten(false).iter().filter_map(|f| match &*f.geom {
+            Geom::Bool { groups, .. } if groups.len() > 1 => Some(groups[1].len()),
+            _ => None,
+        }).max().unwrap_or(0);
+        assert_eq!(cutters, 2, "同一 Instance 兩洞要有兩支刀具");
         // flatten：組裝實例與 Instance 都切了外型刀具
         let flat = doc.flatten(false);
         assert!(flat.iter().filter(|f| matches!(&*f.geom, Geom::Bool { .. })).count() >= 2);
@@ -4883,7 +4914,7 @@ mod tests {
         let mut back = Doc::default();
         back.load_data(Doc::parse_project_json(&json).unwrap());
         assert_eq!(back.part_library.shared_holes.len(), 1);
-        assert_eq!(back.shared_hole_ref_count(&shared_id), 2);
+        assert_eq!(back.shared_hole_ref_count(&shared_id), 3);
         // 版本 8（未來版）明確拒絕；舊檔（無 shared_holes）照常開啟
         let future = json.replace("\"version\":7", "\"version\":8");
         assert!(Doc::parse_project_json(&future).is_err());

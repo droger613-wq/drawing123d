@@ -1,6 +1,6 @@
 [package]
 name = "viewport-gpu"
-version = "0.21.0"
+version = "0.21.1"
 edition = "2024"
 
 # L5 純 wgpu 3D 渲染引擎（WGSL Shader、GPU 幾何共用池、格線、邊線）。

@@ -142,6 +142,17 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::SetConstraintEnabled { sketch_id, constraint_id, enabled } => {
             sketch::set_constraint_enabled(session, kernel, sketch_id, constraint_id, *enabled)
         }
+        Op::SketchSmartScale { sketch_id, factor, offset } => {
+            require_any(&session.doc, sketch_id)?;
+            if !matches!(session.doc.find(sketch_id), Some(SceneNode::Sketch(_))) {
+                return Err(ApiError::new(Code::Op, format!("物件 {sketch_id} 不是草圖，不能草圖智慧縮放")));
+            }
+            let f = factor.vec();
+            if f.iter().any(|c| !c.is_finite() || *c <= 0.0) || offset.iter().any(|c| !c.is_finite()) {
+                return Err(ApiError::new(Code::Schema, "倍率必須大於 0"));
+            }
+            run_checked(session, kernel, Command::SketchSmartScale { id: sketch_id.clone(), factor: f, offset: *offset })
+        }
         Op::ImportAssembly { path } => assembly::import_assembly(session, kernel, paths, path),
         Op::ReimportAssembly { id, path } => {
             assembly::reimport_assembly(session, kernel, paths, id, path)

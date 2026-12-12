@@ -98,6 +98,11 @@ pub fn node_json(n: &SceneNode) -> Value {
     if let SceneNode::Sketch(sk) = n {
         v["entities"] = Value::Array(sk.entities.iter().map(entity_json).collect());
         v["constraints"] = Value::Array(sk.constraints.iter().map(constraint_json).collect());
+        // 草圖局部寬／高（sketch_smart_scale 算倍率用）；空草圖為 null
+        v["size"] = match geom::sketch::entities_bbox(&sk.entities) {
+            Some(b) => json!([b[2] - b[0], b[3] - b[1]]),
+            None => Value::Null,
+        };
     }
     // 一般實體揭露共用孔已挖洞（欄位與 apply_shared_hole 輸入一致）。
     if let SceneNode::Solid(sol) = n {

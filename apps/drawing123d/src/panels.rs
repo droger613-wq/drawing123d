@@ -637,6 +637,11 @@ impl App {
                 v.push(Some(item("sk-rect", "tool.ctx_edit_sketch.label", "tool.ctx_edit_sketch.tip", Ctx::EditSketch).when(n == 1)));
             }
             v.push(Some(item("move", "tool.ctx_move.label", "tool.ctx_move_sketch.tip", run(Act::ToggleGizmo)).active(moving)));
+            v.push(Some(
+                item("smartscale", "tool.ctx_smartscale.label", "tool.ctx_smartscale_sketch.tip", run(Act::SmartScale))
+                    .when(n == 1)
+                    .active(matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Resize(_)))),
+            ));
             v.push(Some(item("visibility", "tool.ctx_hide.label", "tool.ctx_hide_sketch.tip", run(Act::Hide))));
             v.push(None);
             v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
