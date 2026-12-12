@@ -1081,6 +1081,17 @@ impl App {
                     self.set_ok(self.tr("msg.sketch.drag_done").to_owned());
                 }
             }
+            SketchDragEnd::CommitEdge { entity_id, length, moving } => {
+                self.exec(Command::StretchSketchEdge {
+                    sketch_id: sid,
+                    entity_id,
+                    length,
+                    moving,
+                });
+                if !self.status_err {
+                    self.set_ok(self.tr("msg.sketch.edge_stretched").to_owned());
+                }
+            }
             SketchDragEnd::Failed(msg) => self.set_err(msg),
         }
     }

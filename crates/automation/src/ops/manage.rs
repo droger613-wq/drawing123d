@@ -142,6 +142,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::SetConstraintEnabled { sketch_id, constraint_id, enabled } => {
             sketch::set_constraint_enabled(session, kernel, sketch_id, constraint_id, *enabled)
         }
+        Op::StretchSketchEdge { sketch_id, entity_id, length, moving } => {
+            sketch::stretch_sketch_edge(session, kernel, sketch_id, entity_id, *length, *moving)
+        }
+        Op::MoveSketchPoint { sketch_id, point, to } => {
+            sketch::move_sketch_point(session, kernel, sketch_id, point, *to)
+        }
         Op::SketchSmartScale { sketch_id, factor, offset } => {
             require_any(&session.doc, sketch_id)?;
             if !matches!(session.doc.find(sketch_id), Some(SceneNode::Sketch(_))) {

@@ -2690,6 +2690,15 @@ impl eframe::App for App {
                     let sid = ss.sketch_id.clone();
                     self.exec(Command::SetConstraintEnabled { sketch_id: sid, constraint_id, enabled });
                 }
+                SketchUiAction::StretchEdge { entity_id, length } => {
+                    let sid = ss.sketch_id.clone();
+                    self.exec(Command::StretchSketchEdge {
+                        sketch_id: sid,
+                        entity_id,
+                        length,
+                        moving: geom::EndPoint::End,
+                    });
+                }
                 SketchUiAction::SmartScale => {
                     // 結束草圖編輯後對整張草圖開智慧縮放（寬／高尺寸線）。
                     // 共用孔編輯場景也適用：縮放的是編輯中的定義草圖，
@@ -3152,58 +3161,36 @@ mod i18n_tests {
         app.i18n.set_lang("en");
         assert_eq!(panels::node_label(doc.get(&id).unwrap(), &app.i18n), "底座");
 
-        // 零件庫／共用孔／孔規格的預設名同樣跟著語系變（使用者實測：
-        // 英文介面編輯零件，標題出現中文「差集實體 1」）
-        let cases: [(&str, Option<doc::AutoName>, &str, &str); 5] = [
-            (
-                "差集實體 1",
-                Some(doc::AutoName::new("panel.node.cut_solid", 1)),
-                "差集實體 1",
-                "Cut solid 1",
-            ),
-            (
-                "零件 #2",
-                Some(doc::AutoName::new("panel.assembly.part", 2)),
-                "零件 #2",
-                "Part #2",
-            ),
-            (
-                "共用孔 1",
-                Some(doc::AutoName::new("panel.shared.default_name", 1)),
-                "共用孔 1",
-                "Shared hole 1",
-            ),
-            (
-                "M6 螺孔",
-                Some(doc::AutoName::with_arg(
-                    "panel.holes.default_thread_name",
-                    0,
-                    "M6".into(),
-                )),
-                "M6 螺孔",
-                "M6 threaded hole",
-            ),
-            (
-                "差集實體 1 1",
-                Some(doc::AutoName::with_arg(
-                    "panel.node.instance_of",
-                    1,
-                    "panel.node.cut_solid|1|".into(),
-                )),
-                "差集實體 1 1",
-                "Cut solid 1 1",
-            ),
-        ];
-        for (name, auto, zh, en) in &cases {
-            app.i18n.set_lang("zh-TW");
-            assert_eq!(panels::name_label(name, auto.as_ref(), &app.i18n), *zh, "{name}");
-            app.i18n.set_lang("en");
-            assert_eq!(panels::name_label(name, auto.as_ref(), &app.i18n), *en, "{name}");
-        }
-        // 自訂名（無 auto）兩種語言都原樣
+        // 零件庫／共用孔／孔規格的預設名維持建立時的語言（0.21.2 還原
+        // 語言中立 token）：名稱是純文字，切語系顯示不變。
+        let mut doc2 = doc::Doc::default();
+        let solid_id = doc2.add_auto_solid(
+            geom::Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            geom::Transform::default(),
+            "panel.node.cut_solid",
+            "差集實體",
+            None,
+        );
+        let (part_id, _) = doc2
+            .add_part_from_solid(&solid_id, "差集實體 1", "ISO-10303-21;".into(), "h".into(), "x.step".into())
+            .unwrap();
+        let shared_id = doc2
+            .add_shared_hole(
+                "共用孔 1".into(),
+                vec![geom::SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }],
+                Vec::new(),
+                [0.0, 0.0],
+                0.0,
+            )
+            .unwrap();
+        let spec_id = doc2
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .unwrap();
         for lang in ["zh-TW", "en"] {
             app.i18n.set_lang(lang);
-            assert_eq!(panels::name_label("底座", None, &app.i18n), "底座");
+            assert_eq!(doc2.part(&part_id).unwrap().name, "差集實體 1", "{lang}");
+            assert_eq!(doc2.shared_hole(&shared_id).unwrap().name, "共用孔 1", "{lang}");
+            assert_eq!(doc2.hole_spec(&spec_id).unwrap().name, "M6 螺孔", "{lang}");
         }
     }
 

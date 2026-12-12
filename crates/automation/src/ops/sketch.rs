@@ -449,6 +449,74 @@ pub fn update_dimension(
     )
 }
 
+pub fn stretch_sketch_edge(
+    session: &mut Session,
+    kernel: &mut Kernel,
+    sketch_id: &str,
+    entity_id: &str,
+    length: f64,
+    moving: Option<EndPointSpec>,
+) -> Result<String, ApiError> {
+    check_mm(length)?;
+    let sk = top_sketch(&session.doc, sketch_id)?;
+    if !sk.entities.iter().any(|e| entity_id(e) == entity_id) {
+        return Err(ApiError::new(
+            Code::NotFound,
+            format!("草圖 {sketch_id} 裡找不到圖元 {entity_id}"),
+        )
+        .with_hint("先用 info 查草圖的 entities id"));
+    }
+    let moving = match moving {
+        Some(EndPointSpec::Start) => EndPoint::Start,
+        Some(EndPointSpec::Center) => {
+            return Err(ApiError::new(
+                Code::Schema,
+                "moving 只能是 start 或 end（省略＝end，起點固定）",
+            ));
+        }
+        _ => EndPoint::End,
+    };
+    run_checked(
+        session,
+        kernel,
+        Command::StretchSketchEdge {
+            sketch_id: sketch_id.to_owned(),
+            entity_id: entity_id.to_owned(),
+            length,
+            moving,
+        },
+    )
+}
+
+pub fn move_sketch_point(
+    session: &mut Session,
+    kernel: &mut Kernel,
+    sketch_id: &str,
+    point: &PointRefSpec,
+    to: [f64; 2],
+) -> Result<String, ApiError> {
+    if !to.iter().all(|v| v.is_finite()) {
+        return Err(ApiError::new(Code::Schema, "to 必須是有限的 [x, y] 座標"));
+    }
+    let sk = top_sketch(&session.doc, sketch_id)?;
+    if !sk.entities.iter().any(|e| entity_id(e) == point.entity) {
+        return Err(ApiError::new(
+            Code::NotFound,
+            format!("草圖 {sketch_id} 裡找不到圖元 {}", point.entity),
+        )
+        .with_hint("先用 info 查草圖的 entities id"));
+    }
+    run_checked(
+        session,
+        kernel,
+        Command::MoveSketchPoint {
+            sketch_id: sketch_id.to_owned(),
+            point: point.to_point_ref(),
+            to,
+        },
+    )
+}
+
 pub fn set_constraint_enabled(
     session: &mut Session,
     kernel: &mut Kernel,
@@ -611,6 +679,59 @@ mod tests {
         ops.push(json!({"op": "update_dimension", "sketch_id": "$s", "constraint_id": "rad", "value": 0}));
         assert_eq!(run_on(&dir, ops, "d.d123").unwrap_err().code, Code::Schema);
         assert!(!dir.join("a.d123").exists());
+    }
+
+    #[test]
+    fn 邊長拉伸與端點移動_op() {
+        let dir = test_dir("sketch-stretch");
+        new_project(&dir);
+        let ops = vec![
+            json!({
+                "op": "add_sketch",
+                "entities": [
+                    {"type": "line", "a": [0, 0], "b": [10, 0]},
+                    {"type": "line", "a": [10, 0], "b": [10, 5]}
+                ],
+                "as": "s"
+            }),
+            json!({"op": "add_constraint", "sketch_id": "$s",
+                   "constraint": {"type": "coincident",
+                                  "a": {"entity": "e_1", "point": "end"},
+                                  "b": {"entity": "e_2", "point": "start"}}}),
+            json!({"op": "add_constraint", "sketch_id": "$s",
+                   "constraint": {"type": "distance", "id": "len",
+                                  "a": {"entity": "e_1", "point": "start"},
+                                  "b": {"entity": "e_1", "point": "end"},
+                                  "value": 10}}),
+            // 輸入邊長 16：尺寸約束同步改值、相鄰邊跟著
+            json!({"op": "stretch_sketch_edge", "sketch_id": "$s",
+                   "entity_id": "e_1", "length": 16}),
+            // 拖端點到 (16,3)
+            json!({"op": "move_sketch_point", "sketch_id": "$s",
+                   "point": {"entity": "e_1", "point": "end"}, "to": [16, 3]}),
+        ];
+        run_on(&dir, ops, "out.d123").unwrap();
+        let info = info_of(&dir, "out.d123");
+        let sketch = &info["objects"][0];
+        let entities = sketch["entities"].as_array().unwrap();
+        assert_eq!(entities[0]["b"], json!([16.0, 3.0]));
+        assert_eq!(entities[1]["a"], json!([16.0, 3.0]));
+        assert!((entities[0]["length"].as_f64().unwrap() - 16.0).abs() < 1e-6);
+        let constraints = sketch["constraints"].as_array().unwrap();
+        let len_c = constraints.iter().find(|c| c["id"] == "len").unwrap();
+        assert_eq!(len_c["value"], 16.0, "尺寸約束同步新邊長");
+        // 無效邊長回 schema
+        let err = run_on(
+            &dir,
+            vec![
+                sketch_op(),
+                json!({"op": "stretch_sketch_edge", "sketch_id": "$s",
+                       "entity_id": "e_1", "length": 0}),
+            ],
+            "bad.d123",
+        )
+        .unwrap_err();
+        assert_eq!(err.code, Code::Schema);
     }
 
     #[test]

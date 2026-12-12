@@ -11,7 +11,8 @@ use geom::align::{align_deltas, AlignHandle};
 use geom::material::normalize_hex;
 use geom::sketch::sorted_unique_u32;
 use geom::{
-    geom_key, hash_text, Axis3D, BBox, BoolOp, Geom, MaterialSpec, PrimKind, ProfileRef, SketchConstraint,
+    geom_key, hash_text, Axis3D, BBox, BoolOp, EndPoint, Geom, MaterialSpec, PointRef, PrimKind, ProfileRef,
+    SketchConstraint,
     SketchEntity, StepAssembly, StepImport, Transform, Vec2, Vec3,
 };
 use glam::{DMat4, DQuat, DVec3};
@@ -264,6 +265,13 @@ pub enum Command {
     RemoveConstraint { sketch_id: String, constraint_id: String },
     /// 2D 草圖約束（v0.18）：改驅動尺寸的值（Distance／Angle／Radius；Angle 用弧度）。
     UpdateDimension { sketch_id: String, constraint_id: String, value: f64 },
+    /// 2D 草圖邊長拉伸：沿邊方向把 `moving` 那端移到新邊長、另一端固定，
+    /// 連接圖元與約束即時求解；邊上有啟用的 Distance 尺寸約束時同步改值。
+    /// 單筆 Undo（圖元＋約束一起還原）。
+    StretchSketchEdge { sketch_id: String, entity_id: String, length: f64, moving: EndPoint },
+    /// 2D 草圖端點移動：把端點移到指定位置並即時求解（連接圖元跟著）。
+    /// 單筆 Undo。
+    MoveSketchPoint { sketch_id: String, point: PointRef, to: Vec2 },
     /// 2D 草圖約束：啟用／停用單一約束。停用不刪定義、不動圖元；
     /// 重新啟用時先在副本上試解，收斂才寫入（圖元可能被拉回約束狀態）。
     SetConstraintEnabled { sketch_id: String, constraint_id: String, enabled: bool },
@@ -413,8 +421,6 @@ fn node_has_explodable(doc: &Doc, id: &str) -> bool {
 pub struct PartEditState {
     pub part_id: String,
     pub part_name: String,
-    /// 零件預設名的 auto token（標題顯示依語系組字）。
-    pub part_auto: Option<doc::AutoName>,
     saved_doc: Doc,
     saved_history: History,
     saved_selection: Vec<String>,
@@ -429,8 +435,6 @@ pub struct PartEditState {
 pub struct SharedHoleEditState {
     pub shared_id: String,
     pub shared_name: String,
-    /// 共用孔預設名的 auto token（標題顯示依語系組字）。
-    pub shared_auto: Option<doc::AutoName>,
     pub sketch_id: String,
     saved_doc: Doc,
     saved_history: History,
@@ -461,11 +465,6 @@ impl Session {
         self.part_edit.as_ref().map(|e| (e.part_id.as_str(), e.part_name.as_str()))
     }
 
-    /// 編輯中零件的預設名 auto token（有值時標題依語系組字）。
-    pub fn part_editing_auto(&self) -> Option<&doc::AutoName> {
-        self.part_edit.as_ref().and_then(|e| e.part_auto.as_ref())
-    }
-
     /// 結束零件編輯並還原原文件狀態，回傳收起來的編輯狀態。
     /// 呼叫端負責在還原後決定要不要對原文件做更新（存回）或直接丟棄（取消）。
     fn end_part_edit(&mut self) -> Option<PartEditState> {
@@ -484,11 +483,6 @@ impl Session {
         self.shared_hole_edit
             .as_ref()
             .map(|e| (e.shared_id.as_str(), e.shared_name.as_str()))
-    }
-
-    /// 編輯中共用孔的預設名 auto token（有值時標題依語系組字）。
-    pub fn shared_hole_editing_auto(&self) -> Option<&doc::AutoName> {
-        self.shared_hole_edit.as_ref().and_then(|e| e.shared_auto.as_ref())
     }
 
     /// 結束共用孔草圖編輯並還原原文件狀態，回傳收起來的編輯狀態。
@@ -979,17 +973,10 @@ impl Session {
                     name: Some(entry.source_name.clone()),
                     part: Some(entry.proto_id),
                 };
-                let solid_id = edit_doc.add_named_solid(
-                    geom,
-                    Transform::default(),
-                    &entry.name,
-                    entry.auto.clone(),
-                    entry.color.as_deref(),
-                );
+                let solid_id = edit_doc.add_solid(geom, Transform::default(), &entry.name, entry.color.as_deref());
                 let state = PartEditState {
                     part_id: entry.part_id.clone(),
                     part_name: entry.name.clone(),
-                    part_auto: entry.auto.clone(),
                     saved_doc: std::mem::replace(&mut self.doc, edit_doc),
                     saved_history: std::mem::replace(&mut self.history, History::default()),
                     saved_selection: std::mem::replace(&mut self.selection, vec![solid_id]),
@@ -1044,7 +1031,6 @@ impl Session {
                 let probe = doc::HoleSpec {
                     id: String::new(),
                     name: name.clone(),
-                    auto: None,
                     diameter,
                     thread: thread.clone(),
                     pitch,
@@ -1065,7 +1051,6 @@ impl Session {
                 let probe = doc::HoleSpec {
                     id: spec_id.clone(),
                     name: name.clone(),
-                    auto: None,
                     diameter,
                     thread: thread.clone(),
                     pitch,
@@ -1314,12 +1299,10 @@ impl Session {
                 );
                 if let Some(SceneNode::Sketch(sk)) = edit_doc.find_mut(&sketch_id) {
                     sk.constraints = def.constraints.clone();
-                    sk.auto = def.auto.clone();
                 }
                 let state = SharedHoleEditState {
                     shared_id: def.id.clone(),
                     shared_name: def.name.clone(),
-                    shared_auto: def.auto.clone(),
                     sketch_id: sketch_id.clone(),
                     saved_doc: std::mem::replace(&mut self.doc, edit_doc),
                     saved_history: std::mem::replace(&mut self.history, History::default()),
@@ -1734,6 +1717,43 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok("已更新尺寸".into())
+            }
+            Command::StretchSketchEdge { sketch_id, entity_id, length, moving } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要拉伸邊長的草圖".into()),
+                };
+                geom::sketch_constraints::stretch_line(
+                    &mut entities,
+                    &mut constraints,
+                    &entity_id,
+                    length,
+                    moving,
+                )?;
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要拉伸邊長的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已拉伸邊長".into())
+            }
+            Command::MoveSketchPoint { sketch_id, point, to } => {
+                let (mut entities, constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要移動端點的草圖".into()),
+                };
+                geom::sketch_constraints::move_point_solved(&mut entities, &constraints, &point, to)?;
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要移動端點的草圖".into());
+                };
+                sk.entities = entities;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已移動草圖端點".into())
             }
             Command::SetConstraintEnabled { sketch_id, constraint_id, enabled } => {
                 let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
@@ -3596,6 +3616,88 @@ fn step_asm() -> StepAssembly {
             })
             .is_err());
         assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn sketch_edge_stretch_and_point_move_with_undo() {
+        let mut s = Session::default();
+        let sketch_id = s.doc.add_sketch(
+            Transform::default(),
+            None,
+            Some("草圖 1"),
+            vec![
+                SketchEntity::Line { id: "e_1".into(), a: [0.0, 0.0], b: [10.0, 0.0] },
+                SketchEntity::Line { id: "e_2".into(), a: [10.0, 0.0], b: [10.0, 5.0] },
+            ],
+        );
+        s.execute(Command::AddConstraint {
+            sketch_id: sketch_id.clone(),
+            constraint: SketchConstraint::Coincident {
+                enabled: true,
+                id: "c_1".into(),
+                a: PointRef { entity: "e_1".into(), point: EndPoint::End },
+                b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
+            },
+        })
+        .unwrap();
+        s.execute(Command::AddConstraint {
+            sketch_id: sketch_id.clone(),
+            constraint: SketchConstraint::Distance {
+                enabled: true,
+                id: "c_2".into(),
+                a: PointRef { entity: "e_1".into(), point: EndPoint::Start },
+                b: PointRef { entity: "e_1".into(), point: EndPoint::End },
+                value: 10.0,
+            },
+        })
+        .unwrap();
+        // 輸入邊長 16：起點固定、終點與相鄰邊起點一起到 (16,0)，
+        // Distance 約束值同步成 16。
+        s.execute(Command::StretchSketchEdge {
+            sketch_id: sketch_id.clone(),
+            entity_id: "e_1".into(),
+            length: 16.0,
+            moving: EndPoint::End,
+        })
+        .unwrap();
+        let sk = match s.doc.get(&sketch_id).unwrap() {
+            SceneNode::Sketch(sk) => sk,
+            _ => panic!("應是草圖"),
+        };
+        assert!(matches!(&sk.entities[0], SketchEntity::Line { a, b, .. } if *a == [0.0, 0.0] && (b[0] - 16.0).abs() < 1e-6 && b[1].abs() < 1e-6));
+        assert!(matches!(&sk.entities[1], SketchEntity::Line { a, .. } if (a[0] - 16.0).abs() < 1e-6));
+        assert!(matches!(&sk.constraints[1], SketchConstraint::Distance { value, .. } if *value == 16.0));
+        // 無效邊長擋下、不記歷程。
+        assert!(s
+            .execute(Command::StretchSketchEdge {
+                sketch_id: sketch_id.clone(),
+                entity_id: "e_1".into(),
+                length: 0.0,
+                moving: EndPoint::End,
+            })
+            .is_err());
+        // 拖端點到 (16,3)：重合夥伴跟著（Distance 約束會把起點拉到距離 16 處）。
+        s.execute(Command::MoveSketchPoint {
+            sketch_id: sketch_id.clone(),
+            point: PointRef { entity: "e_1".into(), point: EndPoint::End },
+            to: [16.0, 3.0],
+        })
+        .unwrap();
+        let sk = match s.doc.get(&sketch_id).unwrap() {
+            SceneNode::Sketch(sk) => sk,
+            _ => panic!("應是草圖"),
+        };
+        assert!(matches!(&sk.entities[0], SketchEntity::Line { b, .. } if (b[0] - 16.0).abs() < 1e-6 && (b[1] - 3.0).abs() < 1e-6));
+        assert!(matches!(&sk.entities[1], SketchEntity::Line { a, .. } if (a[0] - 16.0).abs() < 1e-6 && (a[1] - 3.0).abs() < 1e-6));
+        // Undo 兩次：先還原端點移動，再還原邊長拉伸（含約束值）。
+        s.execute(Command::Undo).unwrap();
+        s.execute(Command::Undo).unwrap();
+        let sk = match s.doc.get(&sketch_id).unwrap() {
+            SceneNode::Sketch(sk) => sk,
+            _ => panic!("應是草圖"),
+        };
+        assert!(matches!(&sk.entities[0], SketchEntity::Line { a, b, .. } if *a == [0.0, 0.0] && *b == [10.0, 0.0]));
+        assert!(matches!(&sk.constraints[1], SketchConstraint::Distance { value, .. } if *value == 10.0));
     }
 
     #[test]

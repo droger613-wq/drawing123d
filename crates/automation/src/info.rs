@@ -287,7 +287,10 @@ fn shared_hole_uses_json(holes: &[SharedHoleFeature]) -> Value {
 /// `rot_deg`），與 `add_sketch` 的 entities 輸入同名同單位。
 fn entity_json(e: &SketchEntity) -> Value {
     match e {
-        SketchEntity::Line { id, a, b } => json!({"id": id, "type": "line", "a": a, "b": b}),
+        SketchEntity::Line { id, a, b } => {
+            let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            json!({"id": id, "type": "line", "a": a, "b": b, "length": length})
+        }
         SketchEntity::Circle { id, c, r } => json!({"id": id, "type": "circle", "c": c, "r": r}),
         SketchEntity::Arc { id, c, r, a0, a1 } => {
             json!({"id": id, "type": "arc", "c": c, "r": r,
@@ -559,7 +562,6 @@ mod tests {
         session.doc.part_library.parts.push(PartLibraryEntry {
             part_id: "part_1".into(),
             name: "螺絲".into(),
-            auto: None,
             source_name: "asm.step".into(),
             source_step_hash: "h".into(),
             source_step_path: Some("asm.step".into()),
@@ -570,7 +572,6 @@ mod tests {
         session.doc.hole_specs.push(HoleSpec {
             id: "spec_1".into(),
             name: "M6".into(),
-            auto: None,
             diameter: 6.0,
             thread: Some("M6 × 1.0".into()),
             pitch: Some(1.0),

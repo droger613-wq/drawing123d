@@ -1,6 +1,6 @@
 [package]
 name = "ui-kit"
-version = "0.21.1"
+version = "0.21.2"
 edition = "2024"
 
 # L5 獨立介面元件與主題系統（完全不依賴幾何核心／OCCT，秒級編譯）。

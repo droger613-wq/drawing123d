@@ -108,7 +108,7 @@ impl App {
             .iter()
             .map(|h| SharedRow {
                 id: h.id.clone(),
-                name: crate::panels::name_label(&h.name, h.auto.as_ref(), &self.i18n),
+                name: h.name.clone(),
                 detail: self.tr_args(
                     "panel.shared.row_detail",
                     &[
@@ -216,7 +216,7 @@ impl App {
                     // 同一個面（或別的面）挖下一個，不必再去按「使用」。
                     if matches!(d, SharedDialog::Capture { .. }) {
                         if let Some(def) = self.session.doc.part_library.shared_holes.last() {
-                            let (id, name) = (def.id.clone(), crate::panels::name_label(&def.name, def.auto.as_ref(), &self.i18n));
+                            let (id, name) = (def.id.clone(), def.name.clone());
                             self.shared.selected_id = Some(id);
                             self.shared.armed = true;
                             self.holes.armed = false;
@@ -315,7 +315,7 @@ impl App {
             }
             SharedPanelAction::Rename(shared_id) => {
                 if let Some(def) = self.session.doc.shared_hole(&shared_id) {
-                    let name = crate::panels::name_label(&def.name, def.auto.as_ref(), &self.i18n);
+                    let name = def.name.clone();
                     self.shared.dialog = Some(SharedDialog::Rename { shared_id, name });
                 }
             }
@@ -422,7 +422,7 @@ impl App {
                         .session
                         .doc
                         .shared_hole(&hole.shared_id)
-                        .map(|d| crate::panels::name_label(&d.name, d.auto.as_ref(), &self.i18n))
+                        .map(|d| d.name.clone())
                         .unwrap_or_else(|| missing_label.clone());
                     let depth_text = match hole.depth {
                         None => through_word.clone(),
@@ -565,7 +565,7 @@ impl App {
             .session
             .doc
             .shared_hole(&shared_id)
-            .map(|h| crate::panels::name_label(&h.name, h.auto.as_ref(), &self.i18n))
+            .map(|h| h.name.clone())
             .unwrap_or_default();
         self.exec(Command::ApplySharedHole {
             target,
@@ -613,11 +613,7 @@ impl App {
         let Some((_, shared_name)) = self.session.shared_hole_editing() else {
             return;
         };
-        let shared_name = crate::panels::name_label(
-            shared_name,
-            self.session.shared_hole_editing_auto(),
-            &self.i18n,
-        );
+        let shared_name = shared_name.to_owned();
         let title = self.tr_args("panel.shared.editing_title", &[("name", shared_name.as_str())]);
         let hint = self.tr("panel.shared.editing_hint").to_owned();
         let finish_label = self.tr("panel.parts.edit_finish").to_owned();

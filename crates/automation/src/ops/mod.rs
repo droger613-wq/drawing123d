@@ -110,6 +110,17 @@ pub enum Op {
         value_deg: Option<f64>,
     },
     SetConstraintEnabled { sketch_id: String, constraint_id: String, enabled: bool },
+    /// 草圖邊長拉伸：沿邊方向改邊長，`moving` 省略＝終點移動、起點固定；
+    /// 邊上有啟用的距離尺寸約束時同步改值。
+    StretchSketchEdge {
+        sketch_id: String,
+        entity_id: String,
+        length: f64,
+        #[serde(default)]
+        moving: Option<sketch::EndPointSpec>,
+    },
+    /// 草圖端點移動：把端點移到 `to`（草圖局部座標）並即時求解。
+    MoveSketchPoint { sketch_id: String, point: sketch::PointRefSpec, to: [f64; 2] },
     /// 草圖智慧縮放（v0.21.1）：factor 一個數等比或 [fx, fy] 非等比，
     /// offset 是草圖局部座標位移（省略 = 繞草圖原點縮放）。
     SketchSmartScale {
