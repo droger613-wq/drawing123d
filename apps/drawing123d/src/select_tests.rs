@@ -200,35 +200,40 @@ fn click_assembly_instance_selects_instance_only() {
 #[test]
 fn text_tool_arms_then_click_places_anchor_at_hit_point() {
     let mut app = App::new();
-    let mesh_id = add_mesh(&mut app, &cube_mesh(), "方塊");
+    // 用一般實體方塊：文字定位認的是 B-rep 平面，網格物件的顯示面
+    // 不分面、inspect_face 判非平面，點了只會提示改點平面
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    let mesh_id = app.session.selection.first().cloned().expect("放置後應自動選取");
     fill_display_meshes(&mut app);
     app.session.selection.clear();
+    let bbox = app.bbox_for_ids(None).expect("方塊外框");
+    let (cx, cy, top) = ((bbox.min[0] + bbox.max[0]) / 2.0, (bbox.min[1] + bbox.max[1]) / 2.0, bbox.max[2]);
 
     // 按文字工具先進入待定位，不直接開面板
     app.arm_or_start(crate::input::Armed::Text);
     assert_eq!(app.input.armed, Some(crate::input::Armed::Text));
     assert!(app.feature_session.is_none());
 
-    // 點頂面偏心位置：錨點是射線命中點，不是面中心 (0,0,10)
-    app.text_place_click(Vec3::new(3.0, -4.0, 50.0), Vec3::NEG_Z);
+    // 點頂面偏心位置：錨點是射線命中點，不是面中心
+    app.text_place_click(Vec3::new((cx + 3.0) as f32, (cy - 4.0) as f32, 50.0), Vec3::NEG_Z);
     assert_eq!(app.input.armed, None);
     let fs = app.feature_session.as_ref().expect("點面後應開文字面板");
     let FeatureKind::TextExtrude { t, host_id, anchor_world, normal_world } = &fs.kind else {
         panic!("應為文字特徵");
     };
-    assert!((*anchor_world - Vec3::new(3.0, -4.0, 10.0)).length() < 1e-4, "{anchor_world:?}");
+    assert!((*anchor_world - Vec3::new((cx + 3.0) as f32, (cy - 4.0) as f32, top as f32)).length() < 1e-4, "{anchor_world:?}");
     assert!((*normal_world - Vec3::Z).length() < 1e-4);
     assert_eq!(host_id.as_deref(), Some(mesh_id.as_str()));
-    assert!((t.p[0] - 3.0).abs() < 1e-6 && (t.p[1] + 4.0).abs() < 1e-6 && (t.p[2] - 10.0).abs() < 1e-6);
+    assert!((t.p[0] - (cx + 3.0)).abs() < 1e-6 && (t.p[1] - (cy - 4.0)).abs() < 1e-6 && (t.p[2] - top).abs() < 1e-6);
     // 20mm 小面：預設字高依面尺寸縮小，不再是 20
     let size: f64 = fs.text_size_buf.parse().unwrap();
     assert!(size < 5.0, "小面自動字高 {size}");
 
     // 面板開啟中再點面：錨點移位
-    app.feature_click(Vec3::new(-5.0, 5.0, 50.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
+    app.feature_click(Vec3::new((cx - 5.0) as f32, (cy + 5.0) as f32, 50.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
     let fs = app.feature_session.as_ref().unwrap();
     let FeatureKind::TextExtrude { anchor_world, .. } = &fs.kind else { panic!("應為文字特徵") };
-    assert!((*anchor_world - Vec3::new(-5.0, 5.0, 10.0)).length() < 1e-4, "{anchor_world:?}");
+    assert!((*anchor_world - Vec3::new((cx - 5.0) as f32, (cy + 5.0) as f32, top as f32)).length() < 1e-4, "{anchor_world:?}");
 
     // 手改字高後點空地：落地面、無 host、字高不被自動值覆寫
     let fs = app.feature_session.as_mut().unwrap();

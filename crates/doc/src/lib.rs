@@ -4508,7 +4508,8 @@ mod tests {
             .unwrap();
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"version\":6"), "{json}");
-        assert!(!json.contains("\"pitch\""), "舊規格沒有 pitch 欄位：{json}");
+        // 只有本來就有螺距的 spec_legacy3 寫 pitch；無 pitch 的舊規格不寫欄位
+        assert_eq!(json.matches("\"pitch\"").count(), 1, "舊規格沒有 pitch 欄位：{json}");
         let mut back = Doc::default();
         back.load_data(Doc::parse_project_json(&json).unwrap());
         let migrated = back.hole_spec("spec_legacy").unwrap();

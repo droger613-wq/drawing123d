@@ -337,7 +337,7 @@ fn commit_sketch_feature_solid(
                     || doc.flatten(true).iter().any(|f| f.id == hid && f.instance_id.is_some())
             });
             if host_is_instance {
-                return Err("草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打孔請改用孔規格，改形狀請到零件庫編輯零件幾何".into());
+                return Err("草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打螺孔請改用命名螺紋孔規格，改形狀請到零件庫編輯零件幾何".into());
             }
             return Err(format!("沒有可以{}的實體：請把草圖放在實體的面上，或改用「新建實體」", op.display_name()));
         };
