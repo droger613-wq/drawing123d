@@ -1,6 +1,6 @@
 [package]
 name = "viewport"
-version = "0.17.0"
+version = "0.16.0"
 edition = "2024"
 
 # L5 純邏輯 3D 視口（相機操作、射線拾取、顯示狀態；零 GPU／GUI 依賴，可直接無頭單元測試）。

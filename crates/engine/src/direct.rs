@@ -12,8 +12,10 @@ use kernel_api::{GeometryKernel, MeshOutput, MeshToStepResult};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Mutex, MutexGuard};
-use std::time::Instant;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::mpsc;
+use std::sync::{Mutex, MutexGuard};
+use web_time::Instant;
 
 static PROJ_ID_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -643,121 +645,203 @@ pub enum WorkerDone {
     ImportStep { name: String, text: String, hash: String, result: Result<StepAssembly, String> },
     Import123dx { file: String, result: Result<Imported123dx, String> },
     ExportFinished { message: Result<String, String> },
+    #[cfg(target_arch = "wasm32")]
+    ExportBytes { filename: String, bytes: Vec<u8>, message: String },
 }
 
 pub struct KernelWorker {
+    #[cfg(not(target_arch = "wasm32"))]
     tx: mpsc::Sender<WorkerTask>,
+    #[cfg(not(target_arch = "wasm32"))]
     rx: mpsc::Receiver<WorkerDone>,
+    #[cfg(target_arch = "wasm32")]
+    kernel: OcctManifoldKernel,
+    #[cfg(target_arch = "wasm32")]
+    queue: std::collections::VecDeque<WorkerDone>,
     pending: usize,
+}
+
+fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerDone {
+    match task {
+        WorkerTask::Mesh { key, geom } => WorkerDone::Mesh {
+            key,
+            result: kernel.mesh(&geom),
+        },
+        WorkerTask::FeaturePreview { request_id, geom } => {
+            let result = kernel.mesh(&geom);
+            WorkerDone::FeaturePreview { request_id, geom, result }
+        }
+        WorkerTask::VerifyGeoms { request_id, geoms } => {
+            let mut out = Vec::with_capacity(geoms.len());
+            let mut err = None;
+            for g in &geoms {
+                match kernel.mesh(g) {
+                    Ok(m) => out.push((geom_key(g), m.mesh)),
+                    Err(e) => {
+                        err = Some(e);
+                        break;
+                    }
+                }
+            }
+            let result = match err {
+                Some(e) => Err(e),
+                None => Ok(out),
+            };
+            WorkerDone::VerifiedGeoms { request_id, result }
+        }
+        WorkerTask::SketchRegions { sig, entities } => WorkerDone::SketchRegions {
+            sig,
+            result: kernel.sketch_regions(&entities),
+        },
+        WorkerTask::ProjectFace { sketch_id, geom, face, matrix } => WorkerDone::ProjectFace {
+            sketch_id,
+            result: kernel.project_face(&geom, face, &matrix),
+        },
+        WorkerTask::OcctBoolean { request_id, op, ids, geom, t, color } => {
+            let result = kernel.mesh(&geom);
+            WorkerDone::OcctBoolean { request_id, op, ids, geom, t, color, result }
+        }
+        WorkerTask::MeshBoolean { request_id, op, groups, ids } => WorkerDone::MeshBoolean {
+            request_id,
+            op,
+            ids,
+            result: kernel.mesh_boolean(op, &groups),
+        },
+        WorkerTask::ImportStep { name, text, hash } => {
+            let result = kernel.step_assembly(text.as_bytes(), &hash);
+            WorkerDone::ImportStep { name, text, hash, result }
+        }
+        WorkerTask::Import123dx { file, base, bytes } => {
+            let result = kernel.import_123dx(&bytes, &base);
+            WorkerDone::Import123dx { file, result }
+        }
+        WorkerTask::Export2dView { path, dxf, solids, sketches, cam } => {
+            let kind = if dxf { "DXF" } else { "SVG" };
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let message = kernel
+                    .export_view_2d(&solids, &sketches, cam, dxf)
+                    .and_then(|(text, size)| {
+                        std::fs::write(&path, text).map_err(|e| format!("寫入 {kind} 失敗：{e}"))?;
+                        Ok(format!("已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{}", size[0], size[1], path.display()))
+                    });
+                WorkerDone::ExportFinished { message }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or(if dxf { "view.dxf" } else { "view.svg" }).to_owned();
+                match kernel.export_view_2d(&solids, &sketches, cam, dxf) {
+                    Ok((text, size)) => WorkerDone::ExportBytes {
+                        message: format!("已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{filename}", size[0], size[1]),
+                        filename,
+                        bytes: text.into_bytes(),
+                    },
+                    Err(e) => WorkerDone::ExportFinished { message: Err(e) },
+                }
+            }
+        }
+        WorkerTask::ExportStep { path, items } => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let message = kernel
+                    .export_step(&items)
+                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 STEP 失敗：{e}")))
+                    .map(|()| format!("已匯出 STEP：{}", path.display()));
+                WorkerDone::ExportFinished { message }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.step").to_owned();
+                match kernel.export_step(&items) {
+                    Ok(bytes) => WorkerDone::ExportBytes {
+                        message: format!("已匯出 STEP：{filename}"),
+                        filename,
+                        bytes,
+                    },
+                    Err(e) => WorkerDone::ExportFinished { message: Err(e) },
+                }
+            }
+        }
+        WorkerTask::ExportStl { path, items, linear } => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let message = kernel
+                    .export_stl(&items, linear)
+                    .map(|tris| write_binary_stl(&tris))
+                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 STL 失敗：{e}")))
+                    .map(|()| format!("已匯出 STL：{}", path.display()));
+                WorkerDone::ExportFinished { message }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.stl").to_owned();
+                match kernel.export_stl(&items, linear).map(|tris| write_binary_stl(&tris)) {
+                    Ok(bytes) => WorkerDone::ExportBytes {
+                        message: format!("已匯出 STL：{filename}"),
+                        filename,
+                        bytes,
+                    },
+                    Err(e) => WorkerDone::ExportFinished { message: Err(e) },
+                }
+            }
+        }
+    }
 }
 
 impl KernelWorker {
     pub fn spawn() -> Self {
-        let (tx, req_rx) = mpsc::channel::<WorkerTask>();
-        let (res_tx, rx) = mpsc::channel::<WorkerDone>();
-        std::thread::spawn(move || {
-            let mut kernel = OcctManifoldKernel::new();
-            while let Ok(task) = req_rx.recv() {
-                let done = match task {
-                    WorkerTask::Mesh { key, geom } => WorkerDone::Mesh {
-                        key,
-                        result: kernel.mesh(&geom),
-                    },
-                    WorkerTask::FeaturePreview { request_id, geom } => {
-                        let result = kernel.mesh(&geom);
-                        WorkerDone::FeaturePreview { request_id, geom, result }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (tx, req_rx) = mpsc::channel::<WorkerTask>();
+            let (res_tx, rx) = mpsc::channel::<WorkerDone>();
+            std::thread::spawn(move || {
+                let mut kernel = OcctManifoldKernel::new();
+                while let Ok(task) = req_rx.recv() {
+                    let done = run_worker_task(&mut kernel, task);
+                    if res_tx.send(done).is_err() {
+                        break;
                     }
-                    WorkerTask::VerifyGeoms { request_id, geoms } => {
-                        let mut out = Vec::with_capacity(geoms.len());
-                        let mut err = None;
-                        for g in &geoms {
-                            match kernel.mesh(g) {
-                                Ok(m) => out.push((geom_key(g), m.mesh)),
-                                Err(e) => {
-                                    err = Some(e);
-                                    break;
-                                }
-                            }
-                        }
-                        let result = match err {
-                            Some(e) => Err(e),
-                            None => Ok(out),
-                        };
-                        WorkerDone::VerifiedGeoms { request_id, result }
-                    }
-                    WorkerTask::SketchRegions { sig, entities } => WorkerDone::SketchRegions {
-                        sig,
-                        result: kernel.sketch_regions(&entities),
-                    },
-                    WorkerTask::ProjectFace { sketch_id, geom, face, matrix } => WorkerDone::ProjectFace {
-                        sketch_id,
-                        result: kernel.project_face(&geom, face, &matrix),
-                    },
-                    WorkerTask::OcctBoolean { request_id, op, ids, geom, t, color } => {
-                        let result = kernel.mesh(&geom);
-                        WorkerDone::OcctBoolean { request_id, op, ids, geom, t, color, result }
-                    }
-                    WorkerTask::MeshBoolean { request_id, op, groups, ids } => WorkerDone::MeshBoolean {
-                        request_id,
-                        op,
-                        ids,
-                        result: kernel.mesh_boolean(op, &groups),
-                    },
-                    WorkerTask::ImportStep { name, text, hash } => {
-                        let result = kernel.step_assembly(text.as_bytes(), &hash);
-                        WorkerDone::ImportStep { name, text, hash, result }
-                    }
-                    WorkerTask::Import123dx { file, base, bytes } => {
-                        let result = kernel.import_123dx(&bytes, &base);
-                        WorkerDone::Import123dx { file, result }
-                    }
-                    WorkerTask::Export2dView { path, dxf, solids, sketches, cam } => {
-                        let kind = if dxf { "DXF" } else { "SVG" };
-                        let message = kernel
-                            .export_view_2d(&solids, &sketches, cam, dxf)
-                            .and_then(|(text, size)| {
-                                std::fs::write(&path, text).map_err(|e| format!("寫入 {kind} 失敗：{e}"))?;
-                                Ok(format!("已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{}", size[0], size[1], path.display()))
-                            });
-                        WorkerDone::ExportFinished { message }
-                    }
-                    WorkerTask::ExportStep { path, items } => {
-                        let message = kernel
-                            .export_step(&items)
-                            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 STEP 失敗：{e}")))
-                            .map(|()| format!("已匯出 STEP：{}", path.display()));
-                        WorkerDone::ExportFinished { message }
-                    }
-                    WorkerTask::ExportStl { path, items, linear } => {
-                        let message = kernel
-                            .export_stl(&items, linear)
-                            .map(|tris| write_binary_stl(&tris))
-                            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 STL 失敗：{e}")))
-                            .map(|()| format!("已匯出 STL：{}", path.display()));
-                        WorkerDone::ExportFinished { message }
-                    }
-                };
-                if res_tx.send(done).is_err() {
-                    break;
                 }
+            });
+            Self { tx, rx, pending: 0 }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Self {
+                kernel: OcctManifoldKernel::new(),
+                queue: std::collections::VecDeque::new(),
+                pending: 0,
             }
-        });
-        Self { tx, rx, pending: 0 }
+        }
     }
 
     pub fn submit(&mut self, task: WorkerTask) {
+        #[cfg(not(target_arch = "wasm32"))]
         if self.tx.send(task).is_ok() {
+            self.pending += 1;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let done = run_worker_task(&mut self.kernel, task);
+            self.queue.push_back(done);
             self.pending += 1;
         }
     }
 
     pub fn try_recv(&mut self) -> Option<WorkerDone> {
+        #[cfg(not(target_arch = "wasm32"))]
         match self.rx.try_recv() {
             Ok(done) => {
                 self.pending = self.pending.saturating_sub(1);
                 Some(done)
             }
             Err(_) => None,
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let done = self.queue.pop_front()?;
+            self.pending = self.pending.saturating_sub(1);
+            Some(done)
         }
     }
 

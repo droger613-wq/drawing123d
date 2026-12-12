@@ -21,7 +21,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.17.0"
+version = "0.16.0"
 edition = "2024"
 
 [workspace.dependencies]
@@ -56,3 +56,4 @@ viewport = { path = "crates/viewport" }
 viewport-gpu = { path = "crates/viewport-gpu" }
 viewport-egui = { path = "crates/viewport-egui" }
 ui-kit = { path = "crates/ui-kit" }
+web-time = "1"

@@ -163,7 +163,8 @@ pub enum ViewportEvent {
 }
 
 pub fn init_gpu_viewport(render_state: &egui_wgpu::RenderState) {
-    let gpu = GpuViewport::new(&render_state.device, render_state.target_format);
+    let samples = viewport_gpu::supported_sample_count(&render_state.adapter);
+    let gpu = GpuViewport::new_with_samples(&render_state.device, render_state.target_format, samples);
     render_state.renderer.write().callback_resources.insert(gpu);
 }
 
@@ -631,6 +632,19 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
     }
 
     // 視口相機操作與 Gizmo / 物件點選互動
+    let multi_touch = ui.input(|i| i.multi_touch());
+    if let Some(mt) = multi_touch
+        && mt.num_touches >= 2
+        && !pointer_in_cube
+    {
+        if (mt.zoom_delta - 1.0).abs() > 1e-4 && mt.zoom_delta > 0.01 {
+            let scroll_eq = -(mt.zoom_delta.ln() / 0.9982_f32.ln());
+            camera.zoom(scroll_eq);
+        }
+        if mt.translation_delta.length_sq() > 0.01 {
+            camera.pan(mt.translation_delta.x, mt.translation_delta.y, rect.height());
+        }
+    }
     if resp.hovered() && !pointer_in_cube {
         let scroll = ui.input(|i| i.smooth_scroll_delta.y);
         if scroll.abs() > 0.01 {
@@ -647,7 +661,7 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
     }
 
     if let Some(nav) = params.nav {
-        if resp.dragged_by(PointerButton::Primary) && !pointer_in_cube {
+        if multi_touch.is_none() && resp.dragged_by(PointerButton::Primary) && !pointer_in_cube {
             let d = resp.drag_delta();
             match nav {
                 NavMode::Pan => camera.pan(d.x, d.y, rect.height()),
@@ -665,7 +679,7 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         return events;
     }
 
-    let mut suppress_scene_click = params.gizmo_dragging || params.feature_arrow_dragging;
+    let mut suppress_scene_click = params.gizmo_dragging || params.feature_arrow_dragging || multi_touch.is_some();
     let primary_pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Primary));
     let primary_down = ui.input(|i| i.pointer.primary_down());
     let primary_released = ui.input(|i| i.pointer.button_released(PointerButton::Primary));

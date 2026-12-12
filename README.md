@@ -2,7 +2,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.17.0）。尚未發佈安裝檔，目前只能從原始碼建置。
+**狀態**：開發中（版本 0.16.0）。尚未發佈安裝檔，目前只能從原始碼建置。
 
 ## 關於這個專案
 

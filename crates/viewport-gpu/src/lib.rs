@@ -15,6 +15,19 @@ use viewport::{Camera, DisplayMode};
 pub const MSAA_SAMPLES: u32 = 4;
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+/// 查詢配接器是否同時支援離屏色彩與深度格式的 4× MSAA；不支援時自動降級為 1×（WebGL2 相容）。
+pub fn supported_sample_count(adapter: &wgpu::Adapter) -> u32 {
+    let color_ok = adapter
+        .get_texture_format_features(OFFSCREEN_FORMAT)
+        .flags
+        .sample_count_supported(MSAA_SAMPLES);
+    let depth_ok = adapter
+        .get_texture_format_features(wgpu::TextureFormat::Depth32Float)
+        .flags
+        .sample_count_supported(MSAA_SAMPLES);
+    if color_ok && depth_ok { MSAA_SAMPLES } else { 1 }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct CameraUniform {
@@ -186,15 +199,16 @@ struct GpuMeshEntry {
 struct RenderTargets {
     width: u32,
     height: u32,
-    msaa_view: wgpu::TextureView,
+    msaa_view: Option<wgpu::TextureView>,
     resolved_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
-    sel_msaa_view: wgpu::TextureView,
+    sel_msaa_view: Option<wgpu::TextureView>,
     sel_resolved_view: wgpu::TextureView,
     blit_bg: wgpu::BindGroup,
 }
 
 pub struct GpuViewport {
+    sample_count: u32,
     sky_pipeline: wgpu::RenderPipeline,
     mesh_pipeline: wgpu::RenderPipeline,
     trans_mesh_pipeline: wgpu::RenderPipeline,
@@ -243,6 +257,11 @@ fn normal_matrix(model: Mat4) -> Mat4 {
 
 impl GpuViewport {
     pub fn new(device: &wgpu::Device, egui_target_format: wgpu::TextureFormat) -> Self {
+        Self::new_with_samples(device, egui_target_format, MSAA_SAMPLES)
+    }
+
+    pub fn new_with_samples(device: &wgpu::Device, egui_target_format: wgpu::TextureFormat, sample_count: u32) -> Self {
+        let sample_count = if sample_count >= MSAA_SAMPLES { MSAA_SAMPLES } else { 1 };
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("d123_viewport_shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -338,7 +357,7 @@ impl GpuViewport {
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(offscreen_depth.clone()),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_sky"),
@@ -368,7 +387,7 @@ impl GpuViewport {
                 ..Default::default()
             },
             depth_stencil: Some(offscreen_depth.clone()),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_mesh"),
@@ -401,7 +420,7 @@ impl GpuViewport {
                 depth_write_enabled: Some(false),
                 ..offscreen_depth.clone()
             }),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_mesh"),
@@ -438,7 +457,7 @@ impl GpuViewport {
                 depth_write_enabled: Some(false),
                 ..offscreen_depth.clone()
             }),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_edge"),
@@ -472,7 +491,7 @@ impl GpuViewport {
                 depth_compare: Some(wgpu::CompareFunction::Always),
                 ..offscreen_depth.clone()
             }),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_mask_occluded"),
@@ -506,7 +525,7 @@ impl GpuViewport {
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 ..offscreen_depth.clone()
             }),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_mask_visible"),
@@ -536,7 +555,7 @@ impl GpuViewport {
                 ..Default::default()
             },
             depth_stencil: Some(offscreen_depth.clone()),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_gizmo"),
@@ -569,7 +588,7 @@ impl GpuViewport {
                 depth_write_enabled: Some(false),
                 ..offscreen_depth.clone()
             }),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_gizmo"),
@@ -607,7 +626,7 @@ impl GpuViewport {
                 bias: wgpu::DepthBiasState { constant: -2, slope_scale: -1.5, clamp: 0.0 },
                 ..offscreen_depth.clone()
             }),
-            multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+            multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_flat"),
@@ -652,7 +671,7 @@ impl GpuViewport {
                     depth_compare: Some(depth_compare),
                     ..offscreen_depth.clone()
                 }),
-                multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+                multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_thick_line"),
@@ -695,7 +714,7 @@ impl GpuViewport {
                     depth_compare: Some(depth_compare),
                     ..offscreen_depth.clone()
                 }),
-                multisample: wgpu::MultisampleState { count: MSAA_SAMPLES, mask: !0, alpha_to_coverage_enabled: false },
+                multisample: wgpu::MultisampleState { count: sample_count, mask: !0, alpha_to_coverage_enabled: false },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
                     entry_point: Some("fs_point"),
@@ -806,6 +825,7 @@ impl GpuViewport {
         let gizmo_meshes = GizmoMeshSet::new(device);
 
         Self {
+            sample_count,
             sky_pipeline,
             mesh_pipeline,
             trans_mesh_pipeline,
@@ -897,10 +917,16 @@ impl GpuViewport {
                     view_formats: &[],
                 })
             };
-            let msaa_tex = mk_tex("d123_msaa_color", MSAA_SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT, OFFSCREEN_FORMAT);
+            let msaa_view = (self.sample_count > 1).then(|| {
+                mk_tex("d123_msaa_color", self.sample_count, wgpu::TextureUsages::RENDER_ATTACHMENT, OFFSCREEN_FORMAT)
+                    .create_view(&Default::default())
+            });
             let resolved_tex = mk_tex("d123_resolved_color", 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, OFFSCREEN_FORMAT);
-            let depth_tex = mk_tex("d123_depth", MSAA_SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT, wgpu::TextureFormat::Depth32Float);
-            let sel_msaa_tex = mk_tex("d123_sel_msaa", MSAA_SAMPLES, wgpu::TextureUsages::RENDER_ATTACHMENT, OFFSCREEN_FORMAT);
+            let depth_tex = mk_tex("d123_depth", self.sample_count, wgpu::TextureUsages::RENDER_ATTACHMENT, wgpu::TextureFormat::Depth32Float);
+            let sel_msaa_view = (self.sample_count > 1).then(|| {
+                mk_tex("d123_sel_msaa", self.sample_count, wgpu::TextureUsages::RENDER_ATTACHMENT, OFFSCREEN_FORMAT)
+                    .create_view(&Default::default())
+            });
             let sel_resolved_tex = mk_tex("d123_sel_resolved", 1, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, OFFSCREEN_FORMAT);
 
             let resolved_view = resolved_tex.create_view(&Default::default());
@@ -917,10 +943,10 @@ impl GpuViewport {
             self.targets = Some(RenderTargets {
                 width: w,
                 height: h,
-                msaa_view: msaa_tex.create_view(&Default::default()),
+                msaa_view,
                 resolved_view,
                 depth_view: depth_tex.create_view(&Default::default()),
-                sel_msaa_view: sel_msaa_tex.create_view(&Default::default()),
+                sel_msaa_view,
                 sel_resolved_view,
                 blit_bg,
             });
@@ -1124,11 +1150,11 @@ impl GpuViewport {
             let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("d123_offscreen_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &targets.msaa_view,
-                    resolve_target: if has_pass3 { None } else { Some(&targets.resolved_view) },
+                    view: targets.msaa_view.as_ref().unwrap_or(&targets.resolved_view),
+                    resolve_target: if targets.msaa_view.is_some() && !has_pass3 { Some(&targets.resolved_view) } else { None },
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.93, g: 0.95, b: 0.97, a: 1.0 }),
-                        store: if has_pass3 { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
+                        store: if targets.msaa_view.is_none() || has_pass3 { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
                     },
                     depth_slice: None,
                 })],
@@ -1227,11 +1253,11 @@ impl GpuViewport {
             let mut mpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("d123_sel_mask_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &targets.sel_msaa_view,
-                    resolve_target: Some(&targets.sel_resolved_view),
+                    view: targets.sel_msaa_view.as_ref().unwrap_or(&targets.sel_resolved_view),
+                    resolve_target: targets.sel_msaa_view.as_ref().map(|_| &targets.sel_resolved_view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Discard,
+                        store: if targets.sel_msaa_view.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
                     },
                     depth_slice: None,
                 })],
@@ -1280,11 +1306,11 @@ impl GpuViewport {
             let mut gpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("d123_gizmo_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &targets.msaa_view,
-                    resolve_target: Some(&targets.resolved_view),
+                    view: targets.msaa_view.as_ref().unwrap_or(&targets.resolved_view),
+                    resolve_target: targets.msaa_view.as_ref().map(|_| &targets.resolved_view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Discard,
+                        store: if targets.msaa_view.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
                     },
                     depth_slice: None,
                 })],
