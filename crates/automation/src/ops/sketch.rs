@@ -453,16 +453,16 @@ pub fn stretch_sketch_edge(
     session: &mut Session,
     kernel: &mut Kernel,
     sketch_id: &str,
-    entity_id: &str,
+    edge_id: &str,
     length: f64,
     moving: Option<EndPointSpec>,
 ) -> Result<String, ApiError> {
     check_mm(length)?;
     let sk = top_sketch(&session.doc, sketch_id)?;
-    if !sk.entities.iter().any(|e| entity_id(e) == entity_id) {
+    if !sk.entities.iter().any(|e| entity_id(e) == edge_id) {
         return Err(ApiError::new(
             Code::NotFound,
-            format!("草圖 {sketch_id} 裡找不到圖元 {entity_id}"),
+            format!("草圖 {sketch_id} 裡找不到圖元 {edge_id}"),
         )
         .with_hint("先用 info 查草圖的 entities id"));
     }
@@ -481,7 +481,7 @@ pub fn stretch_sketch_edge(
         kernel,
         Command::StretchSketchEdge {
             sketch_id: sketch_id.to_owned(),
-            entity_id: entity_id.to_owned(),
+            entity_id: edge_id.to_owned(),
             length,
             moving,
         },
