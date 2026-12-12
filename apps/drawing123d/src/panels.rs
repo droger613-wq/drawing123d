@@ -286,12 +286,47 @@ fn make_part_target(single: Option<&SceneNode>, part_editing: bool) -> Option<&s
     }
 }
 
+/// 自動名稱的顯示文字：依目前語系查翻譯組字。基底型 key 是
+/// 「{基底} {編號}」，樣板型 key（零件 #n／共用孔 n／螺孔代號）
+/// 以 {n}／{designation} 帶入；instance_of 的 arg 內嵌零件的
+/// auto token（key|index|arg），遞迴組出零件顯示名再加編號。
+pub(crate) fn auto_label(auto: &doc::AutoName, i18n: &I18n) -> String {
+    if auto.key == "panel.node.instance_of" {
+        if let Some(arg) = &auto.arg {
+            let mut parts = arg.splitn(3, '|');
+            if let (Some(key), Some(index)) = (parts.next(), parts.next()) {
+                let inner = doc::AutoName {
+                    key: key.to_owned(),
+                    index: index.parse().unwrap_or(0),
+                    arg: parts.next().filter(|a| !a.is_empty()).map(str::to_owned),
+                };
+                let name = auto_label(&inner, i18n);
+                return i18n.t_args(&auto.key, &[("name", name.as_str()), ("n", &auto.index.to_string())]);
+            }
+        }
+    }
+    let template = i18n.t(&auto.key);
+    if template.contains("{designation}") || template.contains("{n}") {
+        let designation = auto.arg.as_deref().unwrap_or_default();
+        return i18n.t_args(
+            &auto.key,
+            &[("designation", designation), ("n", &auto.index.to_string())],
+        );
+    }
+    format!("{} {}", template, auto.index)
+}
+
+/// 名稱欄位（name＋auto）的顯示文字：預設名依語系組字，自訂名原樣。
+pub(crate) fn name_label(name: &str, auto: Option<&doc::AutoName>, i18n: &I18n) -> String {
+    match auto {
+        Some(a) => auto_label(a, i18n),
+        None => name.to_owned(),
+    }
+}
+
 /// 物體名稱的顯示文字：自動產生的名稱依目前語系查翻譯，匯入或改過的名稱照原樣顯示。
 pub(crate) fn node_label(node: &SceneNode, i18n: &I18n) -> String {
-    match node.auto() {
-        Some(a) => format!("{} {}", i18n.t(&a.key), a.index),
-        None => node.name().to_owned(),
-    }
+    name_label(node.name(), node.auto(), i18n)
 }
 
 fn node_icon<'a>(node: &SceneNode, i18n: &'a I18n) -> (&'static str, &'a str) {
@@ -637,6 +672,11 @@ impl App {
                 v.push(Some(item("sk-rect", "tool.ctx_edit_sketch.label", "tool.ctx_edit_sketch.tip", Ctx::EditSketch).when(n == 1)));
             }
             v.push(Some(item("move", "tool.ctx_move.label", "tool.ctx_move_sketch.tip", run(Act::ToggleGizmo)).active(moving)));
+            v.push(Some(
+                item("smartscale", "tool.ctx_smartscale.label", "tool.ctx_smartscale_sketch.tip", run(Act::SmartScale))
+                    .when(n == 1)
+                    .active(matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Resize(_)))),
+            ));
             v.push(Some(item("visibility", "tool.ctx_hide.label", "tool.ctx_hide_sketch.tip", run(Act::Hide))));
             v.push(None);
             v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
@@ -1033,7 +1073,7 @@ impl App {
                 // 挖孔控制區（階段 4）：選規格、打孔、孔清單；與爆炸滑桿同區
                 self.hole_controls_ui(ui);
                 // 共用孔控制區（草圖外型）：擷取、待挖、深度、已挖洞清單
-                self.shared_hole_controls_ui(ui);
+                self.shared_hole_controls_ui(ui, ctx.input(|i| i.time));
                 ui.separator();
                 egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 90.0).max(160.0)).show(ui, |ui| {
                     let nodes = self.session.doc.nodes.clone();

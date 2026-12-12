@@ -491,14 +491,14 @@ impl App {
                     .session
                     .doc
                     .part_for_proto(&a.source_hash, p.proto_id)
-                    .map(|part| part.name.clone())
+                    .map(|part| crate::panels::name_label(&part.name, part.auto.as_ref(), &self.i18n))
                     .or_else(|| {
                         a.instances
                             .iter()
                             .filter(|i| i.proto_id == p.proto_id)
                             .find_map(|i| i.part_id.as_deref())
                             .and_then(|part_id| self.session.doc.part(part_id))
-                            .map(|part| part.name.clone())
+                            .map(|part| crate::panels::name_label(&part.name, part.auto.as_ref(), &self.i18n))
                     });
                 AssemblyProtoRow { proto_id: p.proto_id, label, linked_name }
             })

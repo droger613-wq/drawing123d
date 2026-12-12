@@ -468,6 +468,9 @@ tip = "以選取的面為開口抽殼"
 label = "智慧縮放"
 tip = "智慧縮放：在物體上直接修改長、寬、高"
 
+[tool.ctx_smartscale_sketch]
+tip = "智慧縮放：在草圖上直接修改寬、高（圖元與尺寸約束一起縮放）"
+
 [tool.ctx_scale]
 label = "縮放"
 tip = "縮放：等比或非等比"
@@ -550,6 +553,7 @@ cut_solid = "差集實體"
 common_solid = "交集實體"
 pushpull_solid = "推拉"
 text_solid = "拉伸文字"
+instance_of = "{name} {n}"
 
 [panel.place]
 hint_prim = "Tab 換欄・點格面或物體表面放置"
@@ -832,6 +836,8 @@ hint_drag = "拖拉箭頭改這個方向的尺寸"
 hint_idle = "點尺寸數值輸入，或拖拉箭頭；綠勾確認"
 hint = "點物體上的尺寸數值輸入新尺寸，或拖拉箭頭改單一方向"
 status = "智慧縮放：點尺寸數值輸入新尺寸，或拖拉箭頭改單一方向；按綠色打勾確認、Esc 取消。"
+sketch_hint = "點草圖上的寬／高數值輸入新尺寸，或拖拉箭頭改單一方向（尺寸約束一起縮放）"
+sketch_status = "草圖智慧縮放：點寬／高數值輸入新尺寸，或拖拉箭頭改單一方向；按綠色打勾確認、Esc 取消。"
 edit_tip = "點一下輸入新的{name}"
 confirm_tip = "確認（Enter）"
 cancel_tip = "取消（Esc）"
@@ -857,6 +863,7 @@ only_one = "智慧縮放請只選取一個物體（多個物體可先群組）"
 only_solid = "智慧縮放只適用於實體或群組"
 not_ready = "物體尚未計算完成，請稍候"
 size_positive = "尺寸必須大於 0"
+sketch_empty = "草圖沒有可縮放的圖元（先畫好圖元再智慧縮放）"
 
 [msg.arrange]
 snap_source_picked = "已選取來源面，請點目標物體上的面"
@@ -1478,7 +1485,7 @@ body = "按 I 或「測量/標註」：點兩點量距離與面夾角（吸附�
 
 [help.smart_scale]
 title = "智慧縮放"
-body = "選一個實體或群組後按「智慧縮放」：物體上顯示長、寬、高尺寸線；點數值輸入新尺寸（長寬以中心、高以底面為固定點），或拖拉箭頭改單一方向（對面固定）；按綠色打勾或 Enter 確認、Esc 取消。"
+body = "選一個實體、群組或草圖後按「智慧縮放」：物體上顯示長、寬、高尺寸線（草圖顯示寬、高）；點數值輸入新尺寸（長寬以中心、高以底面為固定點），或拖拉箭頭改單一方向（對面固定）；按綠色打勾或 Enter 確認、Esc 取消。草圖縮放會把倍率寫進圖元與尺寸約束，平面位置不變；非等比時圓變橢圓，圓弧與半徑約束需先改等比或刪除。"
 
 [help.import2d]
 title = "匯入 2D"
@@ -1757,6 +1764,7 @@ rotated = "已旋轉 {a}°"
 scaled = "已縮放選取物體"
 size_same = "尺寸沒有改變"
 resized = "已修改尺寸"
+sketch_resized = "已修改草圖尺寸"
 transform_updated = "已更新變換屬性"
 aligned = "已對齊：{a}"
 snapped = "已貼齊"
@@ -1809,6 +1817,12 @@ angle_finite = "旋轉角度必須為有限數值"
 scale_positive = "縮放倍率必須大於 0"
 size_positive = "尺寸必須大於 0"
 resize_missing = "找不到要修改尺寸的物體"
+sketch_resize_missing = "找不到要修改尺寸的草圖"
+sketch_scale_arc = "非等比縮放不支援圓弧（會變成橢圓弧）：請等比縮放，或先刪除圓弧"
+sketch_scale_radius = "非等比縮放不支援半徑約束（圓會變成橢圓）：請等比縮放，或先刪除半徑約束"
+sketch_scale_tangent = "非等比縮放會破壞相切約束：請等比縮放，或先停用／刪除該約束"
+sketch_scale_perpendicular = "非等比縮放會破壞垂直約束：請等比縮放，或先停用／刪除該約束"
+sketch_scale_equal = "非等比縮放會破壞相等約束：請等比縮放，或先停用／刪除該約束"
 bad_transform = "變換參數不正確（縮放不可為 0）"
 transform_missing = "找不到要更新變換的物體"
 align_need_two = "對齊需要選取至少兩個實體或群組"
@@ -2079,7 +2093,7 @@ tweak_flip = "拉動距離過大導致實體反轉或自交，請縮短距離"
 tweak_cross = "拉動距離過大導致面自交，請縮短距離"
 tweak_plane = "無法重建微調後的平面，請調整拉動距離或方向"
 tweak_hole = "孔洞輪廓無法維持封閉，請調整拉動方向"
-tweak_twist = "無法扭曲帶有孔洞的面，請改沿平面方向拉動"
+tweak_twist = "帶孔面扭曲後無法重建，請縮短拉動距離或分段微調"
 tweak_few_faces = "微調後剩餘面數不足以構成實體，請縮短拉動距離"
 tweak_open = "微調結果無法封閉成實體，請減少拉動距離或更換方向"
 tweak_invalid = "微調結果無效，請調整拉動距離或方向"
@@ -2119,6 +2133,8 @@ name_label = "共用孔名稱"
 
 [msg.shared]
 armed = "待挖中：點實體或 Instance 的面挖洞，可連打多個，Esc 結束"
+captured_armed = "已擷取共用孔「{name}」，待挖中：點實體或 Instance 的面挖洞，可連打多個，Esc 結束"
+drilled_again = "已挖共用孔「{name}」，可繼續點面挖下一個（同面可連打），Esc 結束"
 cancelled = "已停止挖共用孔"
 dialog_cancelled = "已取消"
 

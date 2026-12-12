@@ -432,7 +432,7 @@ impl App {
             Arrange::Snap { .. } => self.i18n.t("panel.arrange.status_snap_target"),
             Arrange::Pattern(t) => self.i18n.t(t.hint_key()),
             Arrange::Measure(t) => t.status_hint(&self.i18n),
-            Arrange::Resize(_) => self.i18n.t("panel.resize.status"),
+            Arrange::Resize(t) => self.i18n.t(if t.is_sketch() { "panel.resize.sketch_status" } else { "panel.resize.status" }),
             Arrange::Mesh(t) => t.status_hint(&self.i18n),
             // 提示放在面板裡，不在狀態列重複顯示
             Arrange::Nurbs(_) => return None,

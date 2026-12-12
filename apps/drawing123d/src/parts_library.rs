@@ -419,7 +419,7 @@ impl App {
             .iter()
             .map(|p| PartRow {
                 part_id: p.part_id.clone(),
-                name: p.name.clone(),
+                name: crate::panels::name_label(&p.name, p.auto.as_ref(), &self.i18n),
                 detail: self.tr_args(
                     "panel.parts.row_detail",
                     &[
@@ -559,7 +559,7 @@ impl App {
         };
         self.parts.edit_dialog = Some(EditPartDialog {
             part_id,
-            name: part.name.clone(),
+            name: crate::panels::name_label(&part.name, part.auto.as_ref(), &self.i18n),
             hex: part.color.clone().unwrap_or_default(),
         });
     }
@@ -582,7 +582,7 @@ impl App {
             .session
             .doc
             .part(&d.part_id)
-            .map(|p| p.name.clone())
+            .map(|p| crate::panels::name_label(&p.name, p.auto.as_ref(), &self.i18n))
             .unwrap_or_default();
         let title = self.tr_args("dialog.parts.edit_title", &[("name", part_name.as_str())]);
         let name_label = self.tr("dialog.parts.name_label").to_owned();
@@ -763,7 +763,7 @@ impl App {
             .session
             .doc
             .part(&d.part_id)
-            .map(|p| p.name.clone())
+            .map(|p| crate::panels::name_label(&p.name, p.auto.as_ref(), &self.i18n))
             .unwrap_or_default();
         let title = self.tr_args("dialog.parts.reimport_title", &[("name", part_name.as_str())]);
         let body = self.tr_args("dialog.parts.reimport_body", &[("file", d.file.as_str())]);
@@ -921,7 +921,8 @@ impl App {
         let Some((_, part_name)) = self.session.part_editing() else {
             return;
         };
-        let part_name = part_name.to_owned();
+        let part_name =
+            crate::panels::name_label(part_name, self.session.part_editing_auto(), &self.i18n);
         let saving = self.parts.pending_edit_save.is_some();
         let title = self.tr_args("panel.parts.editing_title", &[("name", part_name.as_str())]);
         let hint = self.tr(if saving {

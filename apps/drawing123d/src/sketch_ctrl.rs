@@ -128,6 +128,8 @@ pub enum SketchUiAction {
     UpdateDimension { constraint_id: String, value: f64 },
     /// 啟用／停用單一約束（約束清單每列的 checkbox）。
     SetConstraintEnabled { constraint_id: String, enabled: bool },
+    /// 草圖智慧縮放（v0.21.1）：結束編輯、選取這張草圖、開智慧縮放。
+    SmartScale,
 }
 
 /// 單次進入 2D 草圖編輯的狀態。
@@ -863,6 +865,12 @@ impl SketchSession {
                         if toolbar_button(ui, i18n.t("panel.sketch.revolve"), false).clicked() {
                             act = SketchUiAction::StartRevolve;
                         }
+                    }
+                    if toolbar_button(ui, i18n.t("tool.smartscale.label"), false)
+                        .on_hover_text(i18n.t("tool.ctx_smartscale_sketch.tip"))
+                        .clicked()
+                    {
+                        act = SketchUiAction::SmartScale;
                     }
                     if ui.button(i18n.t("panel.sketch.finish")).clicked() {
                         act = SketchUiAction::Finish;

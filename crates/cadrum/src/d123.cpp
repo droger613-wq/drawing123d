@@ -1129,6 +1129,187 @@ struct Loop {
     Pts orig, moved;
 };
 
+/** 與 flatten 相同的投影基底（u、v 與 normal 構成右手系）。 */
+void flatten_basis(const gp_XYZ& normal, gp_XYZ& u, gp_XYZ& v) {
+    const gp_XYZ ref = std::abs(normal.X()) < 0.8 ? gp_XYZ(1, 0, 0) : gp_XYZ(0, 1, 0);
+    u = normal.Crossed(ref);
+    const double len = u.Modulus();
+    u.Divide(len > 0 ? len : 1);
+    v = normal.Crossed(u);
+}
+
+double signed_area2(const std::vector<std::array<double, 2>>& q) {
+    double a = 0;
+    for (size_t i = 0; i < q.size(); i++) {
+        const auto& p = q[i];
+        const auto& r = q[(i + 1) % q.size()];
+        a += p[0] * r[1] - r[0] * p[1];
+    }
+    return a * 0.5;
+}
+
+/**
+ * 扭曲（非共面）且帶孔的平面面重建：把移動後的外框與孔環投影到
+ * 新法向平面，在投影平面上建帶孔平面面並用 OCCT 網格化三角化，
+ * 再把每個網格節點抬回移動後的位置（邊界節點用原移動點、邊上
+ * 節點線性內插、內部節點以邊界位移的反距離加權內插），逐三角形
+ * 建平面面。未被選到的孔環維持原位置（圓孔仍是原圓、孔壁不變），
+ * 被選到的孔環頂點已在 loops 的 moved 裡跟著移動，圓孔因此可變形。
+ * 成功（至少建出一個三角形且投影面積吻合）回 true。
+ */
+bool add_twisted_face_with_holes(std::vector<TopoDS_Shape>& out, const std::vector<Loop>& loops, size_t outer_at, const gp_XYZ& normal) {
+    gp_XYZ u, v;
+    flatten_basis(normal, u, v);
+    struct FlatLoop {
+        Pts moved;
+        std::vector<std::array<double, 2>> q;
+    };
+    std::vector<FlatLoop> flat;
+    for (const auto& loop : loops) {
+        if (loop.moved.size() < 3) return false;
+        flat.push_back({loop.moved, flatten(loop.moved, normal)});
+    }
+    const double outer_area = signed_area2(flat[outer_at].q);
+    if (std::abs(outer_area) < 1e-9) return false;
+    double expect_area = std::abs(outer_area);
+    for (size_t i = 0; i < flat.size(); i++) {
+        if (i == outer_at) continue;
+        const double hole_area = signed_area2(flat[i].q);
+        if (std::abs(hole_area) < 1e-12) return false;
+        expect_area -= std::abs(hole_area);
+        // 孔環走向須與外框相反，MakeFace 才認得它是孔
+        if ((hole_area > 0) == (outer_area > 0)) {
+            std::reverse(flat[i].moved.begin(), flat[i].moved.end());
+            std::reverse(flat[i].q.begin(), flat[i].q.end());
+        }
+    }
+    if (expect_area <= 1e-9) return false;
+    auto planar_pts = [&](const FlatLoop& loop) {
+        Pts pts;
+        for (const auto& q : loop.q) {
+            const gp_XYZ p = u.Multiplied(q[0]) + v.Multiplied(q[1]);
+            pts.push_back(gp_Pnt(p));
+        }
+        return pts;
+    };
+    const TopoDS_Wire ow = poly3_wire(planar_pts(flat[outer_at]));
+    if (ow.IsNull()) return false;
+    BRepBuilderAPI_MakeFace mk(ow, true);
+    if (!mk.IsDone()) return false;
+    for (size_t i = 0; i < flat.size(); i++) {
+        if (i == outer_at) continue;
+        const TopoDS_Wire hw = poly3_wire(planar_pts(flat[i]));
+        if (hw.IsNull()) return false;
+        mk.Add(hw);
+    }
+    TopoDS_Face face = mk.Face();
+    try {
+        ShapeFix_Face fix(face);
+        fix.Perform();
+        face = fix.Face();
+    } catch (const Standard_Failure&) {
+    }
+    // 大撓度：直線邊不細分、內部盡量不加節點，三角化只受邊界約束
+    double min_x = flat[outer_at].q[0][0], max_x = min_x, min_y = flat[outer_at].q[0][1], max_y = min_y;
+    for (const auto& q : flat[outer_at].q) {
+        min_x = std::min(min_x, q[0]); max_x = std::max(max_x, q[0]);
+        min_y = std::min(min_y, q[1]); max_y = std::max(max_y, q[1]);
+    }
+    const double diag = std::hypot(max_x - min_x, max_y - min_y);
+    try {
+        BRepMesh_IncrementalMesh mesher(face, std::max(diag, 1.0), false, 0.5, false);
+        if (!mesher.IsDone()) return false;
+    } catch (const Standard_Failure&) {
+        return false;
+    }
+    TopLoc_Location loc;
+    const occ::handle<Poly_Triangulation>& tri = BRep_Tool::Triangulation(face, loc);
+    if (tri.IsNull() || tri->NbTriangles() == 0 || tri->NbNodes() == 0) return false;
+    const gp_Trsf trsf = loc.Transformation();
+
+    // 邊界頂點：投影座標、移動後位置、沿法向的偏移量
+    struct BoundaryPt {
+        std::array<double, 2> q;
+        gp_Pnt moved;
+        double offset;
+    };
+    std::vector<BoundaryPt> boundary;
+    for (const auto& loop : flat) {
+        for (size_t i = 0; i < loop.q.size(); i++) {
+            const gp_XYZ base = u.Multiplied(loop.q[i][0]) + v.Multiplied(loop.q[i][1]);
+            boundary.push_back({loop.q[i], loop.moved[i], (loop.moved[i].XYZ() - base).Dot(normal)});
+        }
+    }
+    auto lift = [&](const std::array<double, 2>& q) {
+        // 邊界頂點：原樣用移動後的位置（孔環因此精確貼回孔壁）
+        double best_d2 = 1e-6;
+        const BoundaryPt* best = nullptr;
+        for (const auto& b : boundary) {
+            const double dx = q[0] - b.q[0], dy = q[1] - b.q[1];
+            const double d2 = dx * dx + dy * dy;
+            if (d2 < best_d2) { best_d2 = d2; best = &b; }
+        }
+        if (best) return best->moved;
+        // 邊上節點：沿該邊線性內插，邊界維持直線段供縫合
+        for (const auto& loop : flat) {
+            const size_t n = loop.q.size();
+            for (size_t i = 0; i < n; i++) {
+                const auto& a = loop.q[i];
+                const auto& b = loop.q[(i + 1) % n];
+                const double ex = b[0] - a[0], ey = b[1] - a[1];
+                const double len2 = ex * ex + ey * ey;
+                if (len2 < 1e-18) continue;
+                const double t = ((q[0] - a[0]) * ex + (q[1] - a[1]) * ey) / len2;
+                if (t < 0 || t > 1) continue;
+                const double px = a[0] + ex * t, py = a[1] + ey * t;
+                if (std::hypot(q[0] - px, q[1] - py) < 1e-7) {
+                    const gp_XYZ pa = loop.moved[i].XYZ();
+                    const gp_XYZ pb = loop.moved[(i + 1) % n].XYZ();
+                    return gp_Pnt(pa + (pb - pa).Multiplied(t));
+                }
+            }
+        }
+        // 內部節點：邊界偏移反距離加權，靠近孔環時趨近孔環偏移
+        double wsum = 0, osum = 0;
+        for (const auto& b : boundary) {
+            const double dx = q[0] - b.q[0], dy = q[1] - b.q[1];
+            const double w = 1.0 / (dx * dx + dy * dy + 1e-9);
+            wsum += w;
+            osum += w * b.offset;
+        }
+        const double offset = wsum > 0 ? osum / wsum : 0;
+        return gp_Pnt(u.Multiplied(q[0]) + v.Multiplied(q[1]) + normal.Multiplied(offset));
+    };
+
+    std::vector<gp_Pnt> nodes;
+    std::vector<std::array<double, 2>> node_q;
+    for (int i = 1; i <= tri->NbNodes(); i++) {
+        gp_Pnt p = tri->Node(i);
+        p.Transform(trsf);
+        const std::array<double, 2> q = {p.XYZ().Dot(u), p.XYZ().Dot(v)};
+        node_q.push_back(q);
+        nodes.push_back(lift(q));
+    }
+    std::vector<std::array<int, 3>> tris;
+    double tri_area = 0;
+    for (int i = 1; i <= tri->NbTriangles(); i++) {
+        int a, b, c;
+        tri->Triangle(i).Get(a, b, c);
+        if (a < 1 || b < 1 || c < 1 || a > tri->NbNodes() || b > tri->NbNodes() || c > tri->NbNodes()) return false;
+        tris.push_back({a - 1, b - 1, c - 1});
+        tri_area += cross2(node_q[a - 1], node_q[b - 1], node_q[c - 1]) * 0.5;
+    }
+    // 投影面積須吻合（外框減孔）：不吻合代表孔環與外框相交或網格化失敗
+    if (std::abs(std::abs(tri_area) - expect_area) > 0.02 * expect_area + 1e-9) return false;
+    const bool flip = (tri_area > 0) != (outer_area > 0);
+    const size_t before = out.size();
+    for (const auto& t : tris) {
+        if (flip) add_triangle(out, nodes[t[0]], nodes[t[2]], nodes[t[1]]);
+        else add_triangle(out, nodes[t[0]], nodes[t[1]], nodes[t[2]]);
+    }
+    return out.size() > before;
+}
+
 TopoDS_Shape edge_tweak(const TopoDS_Shape& base, rust::Slice<const uint32_t> edges, rust::Slice<const double> points, const gp_Vec& delta) {
     if (edges.empty() && points.empty()) throw std::runtime_error("請先選擇要微調的邊或端點");
     TopTools_IndexedMapOfShape map;
@@ -1174,6 +1355,7 @@ TopoDS_Shape edge_tweak(const TopoDS_Shape& base, rust::Slice<const uint32_t> ed
     };
 
     std::vector<TopoDS_Shape> outFaces;
+    bool polygon_hole = false;
     for (const auto& face : faces_of(base)) {
         bool anyMoved = false, allMoved = true, hasEdge = false;
         for (TopExp_Explorer ee(face, TopAbs_EDGE); ee.More(); ee.Next()) {
@@ -1243,7 +1425,15 @@ TopoDS_Shape edge_tweak(const TopoDS_Shape& base, rust::Slice<const uint32_t> ed
                 const TopoDS_Edge e = ex.Current();
                 const bool line = is_line(e);
                 int n = 2;
-                if (!line) n = static_cast<int>(std::max(12.0, std::min(48.0, std::ceil(std::max(chord_of(e), 1e-3) / 0.5))));
+                if (!line) {
+                    // 以弧長估取樣數（整圓弦長為 0，舊算法只取 12 點，
+                    // 孔環多邊形與圓邊縫合不上）；段長約 0.4mm、上限 96，
+                    // 弦高誤差壓在縫合備援容差內
+                    const Pts probe = sample_edge(e, 25);
+                    double len = 0;
+                    for (size_t i = 1; i < probe.size(); i++) len += probe[i - 1].Distance(probe[i]);
+                    n = static_cast<int>(std::max(12.0, std::min(96.0, std::ceil(std::max(len, chord_of(e)) / 0.4))));
+                }
                 const Pts seg = sample_edge(e, n);
                 const bool whole = edge_moved(e);
                 const gp_Vec zero(0, 0, 0);
@@ -1316,6 +1506,7 @@ TopoDS_Shape edge_tweak(const TopoDS_Shape& base, rust::Slice<const uint32_t> ed
                 } else {
                     const TopoDS_Wire hw = poly3_wire(loops[i].moved);
                     if (hw.IsNull()) throw std::runtime_error("孔洞輪廓無法維持封閉，請調整拉動方向");
+                    polygon_hole = true;
                     mk.Add(hw);
                 }
             }
@@ -1327,8 +1518,13 @@ TopoDS_Shape edge_tweak(const TopoDS_Shape& base, rust::Slice<const uint32_t> ed
             } catch (const Standard_Failure&) {
             }
             if (area_of(f) > 1e-7) outFaces.push_back(f);
+        } else if (holes) {
+            // 帶孔面扭曲：投影三角化重建（見 add_twisted_face_with_holes），
+            // 未選到的孔環維持原位、孔壁不變，孔仍貫通
+            polygon_hole = true;
+            if (!add_twisted_face_with_holes(outFaces, loops, o, newN))
+                throw std::runtime_error("帶孔面扭曲後無法重建，請縮短拉動距離或分段微調");
         } else {
-            if (holes) throw std::runtime_error("無法扭曲帶有孔洞的面，請改沿平面方向拉動");
             if (m.size() == 4) {
                 const double minA = std::min(triangle_area(m[0], m[1], m[2]), triangle_area(m[0], m[2], m[3]));
                 const double minB = std::min(triangle_area(m[0], m[1], m[3]), triangle_area(m[1], m[2], m[3]));
@@ -1355,7 +1551,14 @@ TopoDS_Shape edge_tweak(const TopoDS_Shape& base, rust::Slice<const uint32_t> ed
         if (d > 0) diag = d;
     }
     TopoDS_Shape sewed;
-    for (const double tol : {std::max(diag * 1e-5, 1e-4), 1e-3}) {
+    std::vector<double> sew_tols = {std::max(diag * 1e-5, 1e-4), 1e-3};
+    // 孔環以細多邊形重建時，弦與原圓邊差一個弦高（取樣段長 0.4mm
+    // 時約 0.01mm 內）；小容差縫不上才逐步放寬，只限這類面出現時
+    if (polygon_hole) {
+        sew_tols.push_back(5e-3);
+        sew_tols.push_back(1.5e-2);
+    }
+    for (const double tol : sew_tols) {
         BRepBuilderAPI_Sewing sew(tol, true, true, true, false);
         for (const auto& f : outFaces) sew.Add(f);
         sew.Perform();

@@ -468,6 +468,9 @@ tip = "Shell with the selected face as the opening"
 label = "Smart scale"
 tip = "Smart scale: edit length, width and height directly on the object"
 
+[tool.ctx_smartscale_sketch]
+tip = "Smart scale: edit width and height directly on the sketch (entities and dimension constraints scale together)"
+
 [tool.ctx_scale]
 label = "Scale"
 tip = "Scale: uniform or non-uniform"
@@ -550,6 +553,7 @@ cut_solid = "Cut solid"
 common_solid = "Intersect solid"
 pushpull_solid = "Push/Pull"
 text_solid = "Text extrude"
+instance_of = "{name} {n}"
 
 [panel.place]
 hint_prim = "Tab: next field · click a grid face or object surface to place"
@@ -832,6 +836,8 @@ hint_drag = "Drag the arrow to change the size in this direction"
 hint_idle = "Click a dimension to type, or drag an arrow; green check to confirm"
 hint = "Click a dimension on the object to type a new size, or drag an arrow to change one direction"
 status = "Smart scale: click a dimension to type a new size, or drag an arrow to change one direction; green check to confirm, Esc to cancel."
+sketch_hint = "Click the width/height value on the sketch to type a new size, or drag an arrow to change one direction (dimension constraints scale too)"
+sketch_status = "Sketch smart scale: click the width/height value to type a new size, or drag an arrow to change one direction; green check to confirm, Esc to cancel."
 edit_tip = "Click to enter a new {name}"
 confirm_tip = "Confirm (Enter)"
 cancel_tip = "Cancel (Esc)"
@@ -857,6 +863,7 @@ only_one = "Smart scale needs exactly one object (group multiple objects first)"
 only_solid = "Smart scale only applies to solids or groups"
 not_ready = "The object is still being computed, please wait"
 size_positive = "Size must be greater than 0"
+sketch_empty = "The sketch has no entities to scale (draw something first)"
 
 [msg.arrange]
 snap_source_picked = "Source face selected; now click a face on the target object"
@@ -1478,7 +1485,7 @@ body = "Press I or “Measure/Annotate”: click two points to measure a distanc
 
 [help.smart_scale]
 title = "Smart scale"
-body = "Select one solid or group and press “Smart scale”: length, width and height lines appear on the object. Click a value to type a new size (length and width keep the center fixed, height keeps the bottom face fixed), or drag an arrow to change one direction (the opposite face stays fixed). Click the green tick or press Enter to confirm; Esc cancels."
+body = "Select one solid, group or sketch and press “Smart scale”: length, width and height lines appear on the object (width and height for a sketch). Click a value to type a new size (length and width keep the center fixed, height keeps the bottom face fixed), or drag an arrow to change one direction (the opposite face stays fixed). Click the green tick or press Enter to confirm; Esc cancels. Sketch scaling bakes the factor into entities and dimension constraints without moving the sketch plane; non-uniform scaling turns circles into ellipses, and arcs or radius constraints need uniform scaling or removal first."
 
 [help.import2d]
 title = "Import 2D"
@@ -1757,6 +1764,7 @@ rotated = "Rotated {a}°"
 scaled = "Selection scaled"
 size_same = "Size unchanged"
 resized = "Size changed"
+sketch_resized = "Sketch size changed"
 transform_updated = "Transform updated"
 aligned = "Aligned: {a}"
 snapped = "Snapped"
@@ -1809,6 +1817,12 @@ angle_finite = "The rotation angle must be a finite number"
 scale_positive = "The scale factor must be greater than 0"
 size_positive = "Size must be greater than 0"
 resize_missing = "The object to resize was not found"
+sketch_resize_missing = "The sketch to resize was not found"
+sketch_scale_arc = "Non-uniform scaling does not support arcs (they would become elliptical arcs): scale uniformly, or delete the arc first"
+sketch_scale_radius = "Non-uniform scaling does not support radius constraints (the circle becomes an ellipse): scale uniformly, or delete the radius constraint first"
+sketch_scale_tangent = "Non-uniform scaling would break the tangent constraint: scale uniformly, or disable/delete that constraint first"
+sketch_scale_perpendicular = "Non-uniform scaling would break the perpendicular constraint: scale uniformly, or disable/delete that constraint first"
+sketch_scale_equal = "Non-uniform scaling would break the equal constraint: scale uniformly, or disable/delete that constraint first"
 bad_transform = "Invalid transform (scale cannot be 0)"
 transform_missing = "The object to transform was not found"
 align_need_two = "Align needs at least two solids or groups selected"
@@ -2079,7 +2093,7 @@ tweak_flip = "The distance is too large and flips or self-intersects the solid; 
 tweak_cross = "The distance is too large and a face self-intersects; use a shorter distance"
 tweak_plane = "Cannot rebuild the face; change the distance or direction"
 tweak_hole = "A hole outline cannot stay closed; change the direction"
-tweak_twist = "A face with holes cannot be twisted; drag along the plane instead"
+tweak_twist = "Could not rebuild the twisted face with holes; shorten the drag or tweak in smaller steps"
 tweak_few_faces = "Too few faces remain to form a solid; use a shorter distance"
 tweak_open = "The result cannot close into a solid; use a shorter distance or another direction"
 tweak_invalid = "The result is invalid; change the distance or direction"
@@ -2119,6 +2133,8 @@ name_label = "Shared hole name"
 
 [msg.shared]
 armed = "Ready: click solid or instance faces to cut; multiple holes allowed, Esc to finish"
+captured_armed = "Captured shared hole “{name}”. Ready: click solid or instance faces to cut; multiple holes allowed, Esc to finish"
+drilled_again = "Cut shared hole “{name}”. Keep clicking faces for more (same face allowed), Esc to finish"
 cancelled = "Shared-hole cutting stopped"
 dialog_cancelled = "Cancelled"
 

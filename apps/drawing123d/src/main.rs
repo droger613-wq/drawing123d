@@ -131,6 +131,10 @@ struct App {
     worker: KernelWorker,
     meshes: HashMap<String, DisplayMesh>,
     requested_meshes: HashSet<String>,
+    /// 每個實體最近一次算好的網格 key：幾何改變（挖孔、布林）後新網格
+    /// 還在 worker 算的時候，先用舊網格顯示與拾取，實體不會消失、
+    /// 共用孔／螺孔待挖也能在同一面連打下一個（v0.21.1）。
+    last_mesh_key: HashMap<String, String>,
     uploaded_gpu: HashSet<String>,
     camera: Camera,
     display_mode: DisplayMode,
@@ -201,6 +205,7 @@ impl App {
             worker: KernelWorker::spawn(),
             meshes: HashMap::new(),
             requested_meshes: HashSet::new(),
+            last_mesh_key: HashMap::new(),
             uploaded_gpu: HashSet::new(),
             camera: Camera::default(),
             display_mode: DisplayMode::ShadedEdges,
@@ -329,6 +334,12 @@ impl App {
         if fs.preview_sig == sig {
             return;
         }
+        // 上一個預覽還在 worker 算：先不送新的（拖拉每幀送一支布林
+        // 預覽會在佇列裡堆積、永遠追不上最新距離）。sig 不更新，
+        // 結果回來後下一幀自然送出最新參數。
+        if fs.preview_req_id.is_some() {
+            return;
+        }
         fs.preview_sig = sig;
         fs.err_msg = None;
         match fs.preview_request_geom(&self.session, &self.i18n) {
@@ -346,21 +357,29 @@ impl App {
         }
     }
 
+    /// 顯示／拾取用的網格 key：目前幾何的網格還沒算好時退回該實體
+    /// 上一次的網格（見 `last_mesh_key`），都沒有才回目前 key。
+    fn display_mesh_key(&self, flat_id: &str, geom: &Geom) -> String {
+        let k = geom_key(geom);
+        if self.meshes.contains_key(&k) {
+            return k;
+        }
+        match self.last_mesh_key.get(flat_id) {
+            Some(prev) if self.meshes.contains_key(prev) => prev.clone(),
+            _ => k,
+        }
+    }
+
     fn ensure_meshes(&mut self) {
-        let missing: Vec<(String, Geom)> = self
-            .session
-            .doc
-            .flatten(false)
-            .into_iter()
-            .filter_map(|flat| {
-                let k = geom_key(&flat.geom);
-                if !self.meshes.contains_key(&k) && self.requested_meshes.insert(k.clone()) {
-                    Some((k, flat.geom.clone().into_owned()))
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let mut missing: Vec<(String, Geom)> = Vec::new();
+        for flat in self.session.doc.flatten(false) {
+            let k = geom_key(&flat.geom);
+            if self.meshes.contains_key(&k) {
+                self.last_mesh_key.insert(flat.id.to_owned(), k);
+            } else if self.requested_meshes.insert(k.clone()) {
+                missing.push((k, flat.geom.clone().into_owned()));
+            }
+        }
         for (key, geom) in missing {
             self.worker.submit(WorkerTask::Mesh { key, geom });
         }
@@ -1781,12 +1800,15 @@ impl App {
             }
         }
 
-        let hide_target_solid_id = self
-            .feature_session
-            .as_ref()
-            .filter(|fs| fs.is_in_place_solid_feature() && self.feature_preview.is_some())
-            .and_then(|fs| fs.target_solid_id())
-            .map(str::to_owned);
+        // 預覽取代原實體時隱藏原實體：in-place 特徵（圓角等）與布林
+        // 擠出（差集預覽是 host 子集，不隱藏會被原實體完全遮住）。
+        let hide_target_solid_id = self.feature_session.as_ref().filter(|_| self.feature_preview.is_some()).and_then(|fs| {
+            if fs.is_in_place_solid_feature() {
+                fs.target_solid_id().map(str::to_owned)
+            } else {
+                fs.preview_host_id(&self.session)
+            }
+        });
 
         for n in &self.session.doc.nodes {
             if let Some(d) = self.input.drag_delta(n.id()) {
@@ -1830,7 +1852,7 @@ impl App {
             let preview_key = self.mesh_preview_key(flat.id).or_else(|| self.nurbs_edit_preview_key(flat.id));
             // 檢視轉換結果時不套選取色，才看得清楚新的面與邊線
             let selected = selected && preview_key.is_none();
-            let k = preview_key.unwrap_or_else(|| geom_key(&flat.geom));
+            let k = preview_key.unwrap_or_else(|| self.display_mesh_key(flat.id, &flat.geom));
 
             let (eff_color, eff_mat) = if let Some((ids, mat, col)) = &self.mat_live_preview
                 && ids.iter().any(|id| id == flat.top_id || id == flat.id)
@@ -2424,14 +2446,15 @@ impl eframe::App for App {
                             self.text_place_click(orig, dir);
                         } else if self.shared.armed {
                             // 共用孔待挖：點實體／Instance 的面就用草圖外型挖洞
-                            let solids = self.collect_solid_pick_targets();
+                            // （fallback 拾取：同面連打不必等新網格算完）
+                            let solids = self.collect_solid_pick_targets_fallback(true);
                             match pick_scene_solid(orig, dir, &solids) {
                                 Some(hit) => self.shared_hole_click(hit),
                                 None => self.set_err(self.tr("err.shared.need_face").to_owned()),
                             }
                         } else if self.holes.armed {
                             // 打孔工具：點 Instance 的面就打孔，不走一般選取
-                            let solids = self.collect_solid_pick_targets();
+                            let solids = self.collect_solid_pick_targets_fallback(true);
                             match pick_scene_solid(orig, dir, &solids) {
                                 Some(hit) => self.hole_click(hit),
                                 None => self.set_err(self.tr("err.holes.need_face").to_owned()),
@@ -2667,6 +2690,15 @@ impl eframe::App for App {
                     let sid = ss.sketch_id.clone();
                     self.exec(Command::SetConstraintEnabled { sketch_id: sid, constraint_id, enabled });
                 }
+                SketchUiAction::SmartScale => {
+                    // 結束草圖編輯後對整張草圖開智慧縮放（寬／高尺寸線）。
+                    // 共用孔編輯場景也適用：縮放的是編輯中的定義草圖，
+                    // 之後按橫幅「完成編輯」存回、全部已挖洞一起重挖。
+                    let sid = ss.sketch_id.clone();
+                    self.sketch_session = None;
+                    self.session.selection = vec![sid];
+                    self.toggle_smart_scale();
+                }
                 SketchUiAction::None => {}
             }
         }
@@ -2718,12 +2750,24 @@ impl eframe::App for App {
 
 impl App {
     fn collect_solid_pick_targets(&self) -> Vec<SolidPickTarget<'_>> {
+        self.collect_solid_pick_targets_fallback(false)
+    }
+
+    /// `fallback` 時幾何剛改變、網格還沒算好的實體用上一次的網格拾取：
+    /// 共用孔／螺孔待挖連打時，剛挖完的面立刻能再點下一個位置，
+    /// 不必等布林網格算完（一般選取維持嚴格，避免面編號對不上）。
+    fn collect_solid_pick_targets_fallback(&self, fallback: bool) -> Vec<SolidPickTarget<'_>> {
         self.session
             .doc
             .flatten_display_at(false, self.explode_percent())
             .into_iter()
             .filter_map(|flat| {
-                self.meshes.get(&geom_key(&flat.geom)).map(|dm| SolidPickTarget {
+                let key = if fallback {
+                    self.display_mesh_key(flat.id, &flat.geom)
+                } else {
+                    geom_key(&flat.geom)
+                };
+                self.meshes.get(&key).map(|dm| SolidPickTarget {
                     solid_id: flat.id,
                     top_id: flat.top_id,
                     mesh: dm,
@@ -3107,6 +3151,60 @@ mod i18n_tests {
         assert!(doc.rename(&id, "底座"));
         app.i18n.set_lang("en");
         assert_eq!(panels::node_label(doc.get(&id).unwrap(), &app.i18n), "底座");
+
+        // 零件庫／共用孔／孔規格的預設名同樣跟著語系變（使用者實測：
+        // 英文介面編輯零件，標題出現中文「差集實體 1」）
+        let cases: [(&str, Option<doc::AutoName>, &str, &str); 5] = [
+            (
+                "差集實體 1",
+                Some(doc::AutoName::new("panel.node.cut_solid", 1)),
+                "差集實體 1",
+                "Cut solid 1",
+            ),
+            (
+                "零件 #2",
+                Some(doc::AutoName::new("panel.assembly.part", 2)),
+                "零件 #2",
+                "Part #2",
+            ),
+            (
+                "共用孔 1",
+                Some(doc::AutoName::new("panel.shared.default_name", 1)),
+                "共用孔 1",
+                "Shared hole 1",
+            ),
+            (
+                "M6 螺孔",
+                Some(doc::AutoName::with_arg(
+                    "panel.holes.default_thread_name",
+                    0,
+                    "M6".into(),
+                )),
+                "M6 螺孔",
+                "M6 threaded hole",
+            ),
+            (
+                "差集實體 1 1",
+                Some(doc::AutoName::with_arg(
+                    "panel.node.instance_of",
+                    1,
+                    "panel.node.cut_solid|1|".into(),
+                )),
+                "差集實體 1 1",
+                "Cut solid 1 1",
+            ),
+        ];
+        for (name, auto, zh, en) in &cases {
+            app.i18n.set_lang("zh-TW");
+            assert_eq!(panels::name_label(name, auto.as_ref(), &app.i18n), *zh, "{name}");
+            app.i18n.set_lang("en");
+            assert_eq!(panels::name_label(name, auto.as_ref(), &app.i18n), *en, "{name}");
+        }
+        // 自訂名（無 auto）兩種語言都原樣
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            assert_eq!(panels::name_label("底座", None, &app.i18n), "底座");
+        }
     }
 
     #[test]

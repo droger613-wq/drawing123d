@@ -494,6 +494,7 @@ mod tests {
         doc.part_library.parts.push(PartLibraryEntry {
             part_id: "part_1".into(),
             name: "零件".into(),
+            auto: None,
             source_name: "a.step".into(),
             source_step_hash: "h".into(),
             source_step_path: None,
@@ -504,6 +505,7 @@ mod tests {
         doc.hole_specs.push(HoleSpec {
             id: "spec_1".into(),
             name: "M6".into(),
+            auto: None,
             diameter: 6.0,
             thread: None,
             pitch: None,
@@ -604,6 +606,32 @@ mod tests {
             other => panic!("應是草圖，實際 {other:?}"),
         };
         assert!(sk.constraints.is_empty());
+    }
+
+    #[test]
+    fn sketch_smart_scale_op_縮放草圖與_info_size() {
+        let dir = test_dir("run-sketch-smart-scale");
+        new_project(&dir, "p.d123");
+        let ops = vec![
+            json!({"op": "add_sketch", "entities": [
+                {"type": "line", "a": [0, 0], "b": [20, 0]},
+                {"type": "circle", "c": [10, 5], "r": 2}
+            ], "as": "s"}),
+            json!({"op": "sketch_smart_scale", "sketch_id": "$s", "factor": [2, 0.5], "offset": [-20, 0]}),
+        ];
+        let mut a = run_args("p.d123", ops);
+        a.out = Some("out.d123".into());
+        api(&dir).run(&a).unwrap();
+        let info = api(&dir).info(&crate::args::InfoArgs { file: "out.d123".into() }).unwrap();
+        // 寬：線 0..20 → -20..20；圓心 x=0、rx=4，外框寬 40
+        // 高：圓心 y=2.5、ry=1，外框高 3.5（線在 y=0）
+        assert_eq!(info["objects"][0]["size"], json!([40.0, 3.5]));
+        let loaded = project::load(&Paths::rooted(&dir).unwrap(), "out.d123").unwrap();
+        let sk = match &loaded.session.doc.nodes[0] {
+            SceneNode::Sketch(sk) => sk,
+            other => panic!("應是草圖，實際 {other:?}"),
+        };
+        assert!(matches!(&sk.entities[1], geom::SketchEntity::Ellipse { rx, ry, .. } if *rx == 4.0 && *ry == 1.0));
     }
 
 }
