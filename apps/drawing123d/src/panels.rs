@@ -245,6 +245,8 @@ enum Ctx {
     EditSketch,
     FaceSketch,
     FaceToSketch,
+    /// 變零件：把選取的一般實體納入零件庫（確認對話框流程在 parts_library）。
+    MakePart,
 }
 
 struct Item {
@@ -268,6 +270,19 @@ impl Item {
     fn active(mut self, on: bool) -> Self {
         self.active = on;
         self
+    }
+}
+
+/// 「變零件」的目標：單選的一般實體才可納入零件庫，回傳其實體 id。
+/// 多選（`single` 為 None）、群組／組裝／Instance／草圖、零件編輯中都回 None，
+/// 情境工具列據此決定是否顯示「變零件」。
+fn make_part_target(single: Option<&SceneNode>, part_editing: bool) -> Option<&str> {
+    if part_editing {
+        return None;
+    }
+    match single {
+        Some(SceneNode::Solid(s)) => Some(&s.id),
+        _ => None,
     }
 }
 
@@ -656,6 +671,14 @@ impl App {
         if matches!(single, Some(SceneNode::Group(_))) {
             v.push(Some(item("ungroup", "tool.ctx_ungroup.label", "tool.ctx_ungroup.tip", run(Act::Ungroup))));
         }
+        // 變零件（原物件樹實體列「納入零件庫」，0.20.5 移到下方情境工具列）：
+        // 只在單選一般實體時出現。組裝 proto 不是可選取節點（一個組裝可有多個
+        // proto，情境列無法指明哪一個），proto 列的納入入口保留在組裝樹；
+        // Instance 已是零件、群組不能整組納入，都不顯示。零件編輯中也不顯示
+        // （編輯場景的實體存回走上方橫幅，不能再納入一次）。
+        if make_part_target(single, self.session.part_editing().is_some()).is_some() {
+            v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip", Ctx::MakePart)));
+        }
         v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
         v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", run(Act::Delete))));
         v
@@ -750,6 +773,16 @@ impl App {
             }
             Ctx::FaceSketch => self.start_new_sketch(ctx.input(|i| i.time)),
             Ctx::FaceToSketch => self.face_to_sketch(),
+            Ctx::MakePart => {
+                let single = match self.session.selection.as_slice() {
+                    [id] => self.session.doc.get(id),
+                    _ => None,
+                };
+                if let Some(solid_id) = make_part_target(single, self.session.part_editing().is_some()) {
+                    let solid_id = solid_id.to_owned();
+                    self.open_add_solid_part_dialog(solid_id);
+                }
+            }
         }
     }
 
@@ -1108,5 +1141,46 @@ mod tests {
             assert!((up - n).length() < 1e-9, "{n:?} -> {up:?}");
         }
         assert_eq!(placement_transform(DVec3::new(1.2, 2.7, 0.0), DVec3::Z, 1.0).p, [1.0, 3.0, 0.0]);
+    }
+
+    #[test]
+    fn make_part_only_for_single_solid_outside_part_edit() {
+        let solid = SceneNode::Solid(doc::SolidNode {
+            id: "s1".into(),
+            name: "方塊 1".into(),
+            auto: None,
+            t: Transform::default(),
+            geom: Geom::Prim { kind: PrimKind::Box, params: Default::default() },
+            color: "#8aa4c2".into(),
+            mat: None,
+            hidden: false,
+        });
+        assert_eq!(make_part_target(Some(&solid), false), Some("s1"));
+        // 零件編輯中的實體不能再納入一次
+        assert_eq!(make_part_target(Some(&solid), true), None);
+        // 多選／未選（single 為 None）不顯示
+        assert_eq!(make_part_target(None, false), None);
+        let group = SceneNode::Group(doc::GroupNode {
+            id: "g1".into(),
+            name: "群組".into(),
+            auto: None,
+            t: Transform::default(),
+            children: vec![],
+            hidden: false,
+        });
+        assert_eq!(make_part_target(Some(&group), false), None, "群組不能整組變零件");
+        let instance = SceneNode::Instance(doc::InstanceNode {
+            id: "i1".into(),
+            name: "零件".into(),
+            auto: None,
+            t: Transform::default(),
+            part_id: "p1".into(),
+            color: None,
+            hidden: false,
+            holes: vec![],
+            explode_dir: None,
+            explode_dist: None,
+        });
+        assert_eq!(make_part_target(Some(&instance), false), None, "Instance 已是零件");
     }
 }

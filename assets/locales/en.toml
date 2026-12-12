@@ -103,7 +103,7 @@ tip = "Build: extrude, revolve"
 
 [tool.cat.edit]
 label = "Edit"
-tip = "Delete, show / hide, material, color, object tree"
+tip = "Copy, paste, delete, show / hide, material, color"
 
 [tool.cat.group]
 tip = "Group / ungroup"
@@ -524,6 +524,10 @@ tip = "Fillet the selected edges"
 label = "Chamfer"
 tip = "Chamfer the selected edges"
 
+[tool.ctx_make_part]
+label = "Make Part"
+tip = "Make Part: add this solid to the part library so instances can be added repeatedly (parametric editing is not kept after conversion)"
+
 [panel.node]
 group = "Group"
 face2d = "2D face"
@@ -668,7 +672,7 @@ explode_default = "Restore default"
 title = "Part Library"
 open_button = "Part Library ({count})"
 empty = "The part library is empty"
-empty_hint = "Use \"Add to Library\" on a part row in the assembly tree or a solid row in the object tree; frequently used parts will appear here."
+empty_hint = "Use \"Add to Library\" on a part row in the assembly tree, or select a solid and use \"Make Part\" in the bottom toolbar; frequently used parts will appear here."
 row_detail = "Source: {source} · Part #{proto} · used by {refs} instances"
 add_instance = "Add Instance"
 add_instance_hover = "Add an instance sharing this part at the origin"
@@ -684,7 +688,6 @@ delete = "Delete"
 delete_hover = "Delete this part (blocked while instances still use it)"
 add_to_library = "Add to Library"
 add_to_library_hover = "Add this part to the part library so instances can be added repeatedly"
-add_solid_hover = "Add this solid to the part library so instances can be added repeatedly (parametric editing is not kept after conversion)"
 in_library = "Library: {name}"
 no_color = "No default color set"
 

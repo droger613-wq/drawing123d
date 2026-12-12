@@ -444,7 +444,7 @@ impl App {
                     tool("show", "menu.visibility.show_all", "tool.show.tip", Act::ShowAll).when(has_hidden),
                     tool("material", "tool.material.label", "tool.material.tip", Act::Material).active(self.mat_picker.open),
                     tool("color", "tool.color.label", "tool.color.tip", Act::ColorMenu).when(sel > 0),
-                    tool("select", "tool.select.label", "tool.select.tip", Act::Tree).active(self.show_tree).sep(),
+                    // 物件樹不在這裡：0.20.5 拉上一層到上方工具列一級（見 toolbar_ui）
                 ],
             },
         ]
@@ -714,6 +714,14 @@ impl App {
                         }
                     }
                     group_separator(ui, h);
+                    // 物件樹拉上一層：原在「編輯」分類下拉最末，0.20.5 起直接
+                    // 放在上方工具列（編輯分類之後、說明之前），一鍵開關、
+                    // 開著時呈 active，不必先展開編輯選單才找得到。
+                    let r = tool_tile(ui, &icons, tile("select", self.tr("tool.select.label"), false, self.show_tree, true))
+                        .on_hover_text(self.tr("tool.select.tip"));
+                    if r.clicked() {
+                        fired = Some((Act::Tree, r.rect));
+                    }
                     let r = tool_tile(ui, &icons, tile("help", self.tr("tool.help.label"), false, self.chrome.help_open, true)).on_hover_text(self.tr("tool.help.tip"));
                     if r.clicked() {
                         fired = Some((Act::Help, r.rect));

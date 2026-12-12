@@ -1635,15 +1635,10 @@ impl App {
                 let aid = a.id.clone();
                 self.reimport_assembly(aid);
             }
-            if let SceneNode::Solid(s) = node
-                && ui
-                    .small_button(self.tr("panel.parts.add_to_library"))
-                    .on_hover_text(self.tr("panel.parts.add_solid_hover"))
-                    .clicked()
-            {
-                let sid = s.id.clone();
-                self.open_add_solid_part_dialog(sid);
-            }
+            // 一般實體「變零件」不在樹列放按鈕：0.20.5 起選取實體後在
+            // 下方情境工具列按「變零件」（panels::context_items）。
+            // 組裝 proto 列的「納入零件庫」仍在組裝樹（assembly_ctrl），
+            // proto 不是可選取節點、情境列無法指明哪一個 proto。
         });
         if let SceneNode::Assembly(a) = node
             && self.assembly_is_expanded(&a.id)
@@ -2987,7 +2982,8 @@ mod i18n_tests {
             "panel.parts.delete_hover",
             "panel.parts.add_to_library",
             "panel.parts.add_to_library_hover",
-            "panel.parts.add_solid_hover",
+            "tool.ctx_make_part.label",
+            "tool.ctx_make_part.tip",
             "panel.parts.in_library",
             "panel.parts.no_color",
             "dialog.parts.add_title",

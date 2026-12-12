@@ -29,6 +29,14 @@ impl Icons {
 
     /// 在指定矩形繪製圖示；找不到名稱時不繪製。
     pub fn paint(&self, ui: &Ui, rect: Rect, name: &str, alpha: f32) {
+        // 「變零件」不在圖集裡：圖集由 V16 的 icons.ts 以無頭瀏覽器產生
+        // （tools/gen-icons.mjs，來源不在本 repo），改二進位 PNG 也無法經
+        // GitHub 連接器推送；改以向量繪製，配色比照圖集（藍面、深藍描邊、
+        // 橘色強調）。日後把 SVG 補進 V16 來源重新產生圖集時可移除此分支。
+        if name == "make-part" {
+            paint_make_part(ui, rect, alpha);
+            return;
+        }
         let Some(i) = NAMES.iter().position(|n| *n == name) else { return };
         let (col, row) = ((i as u32 % COLS) as f32, (i as u32 / COLS) as f32);
         let uv = Rect::from_min_max(
@@ -37,6 +45,54 @@ impl Icons {
         );
         ui.painter().image(self.tex.id(), rect, uv, Color32::WHITE.gamma_multiply(alpha));
     }
+}
+
+/// 「變零件」圖示的面：等角方塊（實體）＋右上後方一顆淡色副本
+/// （變成可重複加入的零件／Instance），右下橘色加號徽章表示納入零件庫。
+/// 回傳（多邊形頂點、填色）清單，座標落在 `rect` 內；先畫後方副本。
+fn make_part_faces(rect: Rect, alpha: f32) -> Vec<(Vec<egui::Pos2>, Color32)> {
+    let u = rect.width().min(rect.height());
+    let at = |x: f32, y: f32| pos2(rect.left() + x * u, rect.top() + y * u);
+    // 等角方塊三面：頂面最亮、左面中間、右面最暗（比照圖集 box）
+    let cube = |cx: f32, cy: f32, r: f32, cols: [Color32; 3]| {
+        let (top, ur, lr, bot, ll, ul, c) = (
+            at(cx, cy - r),
+            at(cx + r * 0.87, cy - r * 0.5),
+            at(cx + r * 0.87, cy + r * 0.5),
+            at(cx, cy + r),
+            at(cx - r * 0.87, cy + r * 0.5),
+            at(cx - r * 0.87, cy - r * 0.5),
+            at(cx, cy),
+        );
+        [
+            (vec![top, ur, c, ul], cols[0]),
+            (vec![ul, c, bot, ll], cols[1]),
+            (vec![c, ur, lr, bot], cols[2]),
+        ]
+    };
+    let rgb = |r, g, b| Color32::from_rgb(r, g, b).gamma_multiply(alpha);
+    let mut faces = Vec::new();
+    faces.extend(cube(0.60, 0.35, 0.29, [rgb(207, 228, 247), rgb(185, 214, 242), rgb(165, 199, 235)]));
+    faces.extend(cube(0.40, 0.55, 0.35, [rgb(169, 207, 238), rgb(106, 169, 224), rgb(74, 134, 197)]));
+    faces
+}
+
+fn paint_make_part(ui: &Ui, rect: Rect, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let outline = Color32::from_rgb(29, 58, 95).gamma_multiply(alpha);
+    let stroke = Stroke::new((u * 0.04).max(1.0), outline);
+    for (pts, fill) in make_part_faces(rect, alpha) {
+        ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+    }
+    // 橘色加號徽章（右下）
+    let c = pos2(rect.left() + u * 0.80, rect.top() + u * 0.80);
+    let r = u * 0.175;
+    ui.painter().circle_filled(c, r, Color32::from_rgb(243, 156, 44).gamma_multiply(alpha));
+    ui.painter().circle_stroke(c, r, stroke);
+    let plus = Stroke::new((u * 0.07).max(1.0), Color32::WHITE.gamma_multiply(alpha));
+    let a = u * 0.09;
+    ui.painter().line_segment([c + vec2(-a, 0.0), c + vec2(a, 0.0)], plus);
+    ui.painter().line_segment([c + vec2(0.0, -a), c + vec2(0.0, a)], plus);
 }
 
 fn decode_sheet() -> ([u32; 2], Vec<u8>) {
@@ -143,5 +199,19 @@ mod tests {
         assert_eq!(size[0], COLS * CELL);
         assert!(NAMES.len() as u32 <= COLS * (size[1] / CELL));
         assert_eq!(rgba.len(), (size[0] * size[1] * 4) as usize);
+    }
+
+    #[test]
+    fn make_part_faces_stay_inside_rect() {
+        // 向量圖示在情境工具列以 24px 繪製，頂點不得溢出圖示矩形
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(24.0, 24.0));
+        let faces = make_part_faces(rect, 1.0);
+        assert_eq!(faces.len(), 6, "後方副本＋前方方塊各三面");
+        for (pts, _) in &faces {
+            assert_eq!(pts.len(), 4);
+            for p in pts {
+                assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
+            }
+        }
     }
 }

@@ -5,7 +5,8 @@
 //! 不必再動 chrome 工具列，手機上也是同一顆大按鈕好點。
 //!
 //! 流程：組裝樹 proto 列「納入零件庫」→ 確認對話框（名稱可改）→
-//! `exec(Command::AddPartToLibrary)`；一般實體在物件樹列按「納入零件庫」
+//! `exec(Command::AddPartToLibrary)`；一般實體選取後在下方情境工具列
+//! 按「變零件」（0.20.5 起，原物件樹實體列按鈕已移除）
 //! → 同一個確認對話框 → 背景 worker 把幾何匯出 STEP 並解析驗證
 //! （`WorkerTask::SolidPartStep`）→ `exec(Command::AddSolidToLibrary)`
 //! 把原節點轉成 Instance。轉換期間文件被改過（doc_rev 變了）就放棄，
@@ -204,7 +205,7 @@ impl App {
         });
     }
 
-    /// 物件樹一般實體列「納入零件庫」入口：開確認對話框（還不轉換）。
+    /// 下方情境工具列「變零件」入口：開確認對話框（還不轉換）。
     /// 名稱預設用實體目前的顯示名稱。
     pub(crate) fn open_add_solid_part_dialog(&mut self, solid_id: String) {
         if self.session.part_editing().is_some() {
