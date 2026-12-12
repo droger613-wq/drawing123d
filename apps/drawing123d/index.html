@@ -10,7 +10,7 @@
     改版時把 v= 後面的數字改成根目錄 Cargo.toml [workspace.package] 的 version；
     之後也可以改由 wasm.yml 在打包時自動把 v= 換成 git commit hash，就不用人手改。
   -->
-  <link rel="icon" href="./favicon.png?v=0.20.3" />
+  <link rel="icon" href="./favicon.png?v=0.20.4" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./favicon.png" />
   <meta name="theme-color" content="#edf2f7" />
@@ -38,7 +38,11 @@
     }
     #loading {
       position: fixed;
-      inset: 0;
+      /* 不要用 inset：Safari 14.1 以下不支援，會把載入文字推到畫面外變白頁 */
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -46,14 +50,107 @@
       font-size: 15px;
       pointer-events: none;
     }
+    #loading.unsupported, #loading.error {
+      pointer-events: auto;
+      padding: 24px;
+      box-sizing: border-box;
+      text-align: center;
+      line-height: 1.7;
+    }
+    #loading .box {
+      max-width: 520px;
+    }
+    #loading .title {
+      font-size: 18px;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+    #loading .detail {
+      color: #64748b;
+      font-size: 13px;
+      margin-top: 10px;
+      word-break: break-all;
+    }
   </style>
 </head>
 <body>
   <canvas id="drawing123d_canvas"></canvas>
   <div id="loading">正在載入 Drawing123D（WebAssembly）…</div>
   <script>
+    // 舊裝置能力偵測（例如 iPad mini 3 / iOS 12）：這段刻意只用 ES5 語法，
+    // 確保舊瀏覽器也跑得動。Drawing123D 網頁版需要 WebGPU 或 WebGL2，
+    // 以及較新的 WebAssembly 特性（bulk-memory / reference-types /
+    // multi-value / exception handling，OCCT 幾何核心用到）和新版 JS 語法
+    // （wasm-bindgen 產出的 JS 用到 ?. 與 ??=）。缺任何一項都跑不起來，
+    // 這時顯示清楚的不支援訊息，不要白頁，也不要白下載幾十 MB 的 WASM。
+    (function () {
+      function showUnsupported(missing) {
+        window.__d123Unsupported = true;
+        var el = document.getElementById('loading');
+        if (!el) return;
+        el.className = 'unsupported';
+        el.innerHTML =
+          '<div class="box">' +
+          '<div class="title">此裝置的瀏覽器版本太舊，無法執行 Drawing123D 網頁版</div>' +
+          '<div>Drawing123D 需要 WebGL2（或 WebGPU）與較新的瀏覽器支援。' +
+          'iPad / iPhone 請更新到 iPadOS / iOS 15 以上（建議更新到最新版）；' +
+          '如果這台裝置已經無法更新，請改用電腦版 Drawing123D，' +
+          '或用較新的裝置 / 瀏覽器開啟。</div>' +
+          '<div class="detail">缺少的支援：' + missing.join('、') + '</div>' +
+          '</div>';
+      }
+
+      var missing = [];
+
+      // 圖形後端：WebGPU 或 WebGL2 至少要有一個（wgpu 的 GL 後端需要 WebGL2）
+      var hasWebGpu = typeof navigator !== 'undefined' && !!navigator.gpu;
+      var hasWebGl2 = false;
+      try {
+        var testCanvas = document.createElement('canvas');
+        var gl = testCanvas.getContext('webgl2');
+        hasWebGl2 = !!gl;
+        if (gl) {
+          var lose = gl.getExtension('WEBGL_lose_context');
+          if (lose) lose.loseContext();
+        }
+      } catch (e) { /* 當作沒有 WebGL2 */ }
+      if (!hasWebGpu && !hasWebGl2) missing.push('WebGL2 / WebGPU');
+
+      // WebAssembly 特性：用最小模組實際驗證，不靠版本猜測
+      if (typeof WebAssembly === 'undefined' || !WebAssembly.validate) {
+        missing.push('WebAssembly');
+      } else {
+        var probes = [
+          ['WebAssembly bulk-memory', [0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, 1, 12, 1, 0]],
+          ['WebAssembly reference-types', [0, 97, 115, 109, 1, 0, 0, 0, 4, 4, 1, 111, 0, 1]],
+          ['WebAssembly multi-value', [0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 1, 96, 0, 2, 127, 127]],
+          ['WebAssembly exception handling', [0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 13, 3, 1, 0, 0]]
+        ];
+        for (var i = 0; i < probes.length; i++) {
+          var ok = false;
+          try { ok = WebAssembly.validate(new Uint8Array(probes[i][1])); } catch (e) { ok = false; }
+          if (!ok) missing.push(probes[i][0]);
+        }
+      }
+
+      // wasm-bindgen 產出的 JS 用到 ?. 與 ??=，舊瀏覽器連解析都會失敗。
+      // 只把 SyntaxError 當不支援；CSP 擋 eval 之類的錯誤不要誤傷。
+      var syntaxTests = ['return ({} )?.x;', 'var a; a ??= 1; return a;'];
+      for (var j = 0; j < syntaxTests.length; j++) {
+        try {
+          new Function(syntaxTests[j]);
+        } catch (e) {
+          if (e && e.name === 'SyntaxError') { missing.push('新版 JavaScript 語法'); break; }
+        }
+      }
+
+      if (missing.length > 0) showUnsupported(missing);
+    })();
+  </script>
+  <script>
     // PWA：註冊 service worker（離線可用）。註冊失敗只警告，不擋 App 載入。
-    if ('serviceWorker' in navigator) {
+    // 不支援的裝置不要註冊，避免把跑不起來的 app shell 快取下來。
+    if (!window.__d123Unsupported && 'serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js').catch((err) => {
           console.warn('Service worker 註冊失敗：', err);
@@ -62,15 +159,29 @@
     }
   </script>
   <script type="module">
-    import init from "./drawing123d.js?v=0.20.3";
-    init("./drawing123d_bg.wasm?v=0.20.3").then(() => {
-      const el = document.getElementById("loading");
-      if (el) el.remove();
-    }).catch((err) => {
-      const el = document.getElementById("loading");
-      if (el) el.textContent = "載入失敗：" + err;
-      console.error(err);
-    });
+    // 用 dynamic import：不支援的裝置在上面的偵測就被擋下，不下載 JS/WASM。
+    // #loading 由 Rust 端在 WebRunner 真的啟動成功後移除；啟動失敗時
+    // Rust 端會把錯誤寫進 #loading，這裡只處理 JS/WASM 載入本身的失敗。
+    if (!window.__d123Unsupported) {
+      import("./drawing123d.js?v=0.20.4")
+        .then((mod) => mod.default("./drawing123d_bg.wasm?v=0.20.4"))
+        .catch((err) => {
+          const el = document.getElementById("loading");
+          if (el) {
+            el.className = "error";
+            el.innerHTML =
+              '<div class="box">' +
+              '<div class="title">Drawing123D 載入失敗</div>' +
+              '<div>請重新整理頁面再試一次；如果一直失敗，' +
+              '請更新瀏覽器到最新版，或改用電腦版 Drawing123D。</div>' +
+              '<div class="detail"></div>' +
+              '</div>';
+            const detail = el.querySelector(".detail");
+            if (detail) detail.textContent = String(err);
+          }
+          console.error(err);
+        });
+    }
   </script>
 </body>
 </html>

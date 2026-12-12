@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (v0.17.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.20.4). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -74,3 +74,7 @@ Run `drawing123d-cli ops` to list all operations, or `drawing123d-cli --help` fo
 ## Acknowledgements
 
 [Open CASCADE Technology](https://dev.opencascade.org/), [cadrum](https://github.com/lzpel/cadrum), [manifold-rust](https://github.com/larsbrubaker/manifold-rust), [egui](https://github.com/emilk/egui), [wgpu](https://github.com/gfx-rs/wgpu), [curvo](https://github.com/mattatz/curvo), artcraft.
+
+## Contributors
+
+Drawing123D is led by Droger, with implementation assistance from Claude, Gemini, and Muse.

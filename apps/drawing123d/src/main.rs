@@ -2786,7 +2786,7 @@ fn main() {
             .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
             .expect("找不到 #drawing123d_canvas");
 
-        let _ = eframe::WebRunner::new()
+        let result = eframe::WebRunner::new()
             .start(
                 canvas,
                 web_options,
@@ -2804,6 +2804,35 @@ fn main() {
                 }),
             )
             .await;
+
+        // #loading 的去留由這裡決定：真的啟動成功才移除；失敗（例如圖形
+        // 後端起不來）把錯誤顯示出來，不要靜默白頁。index.html 只處理
+        // JS/WASM 載入本身的失敗與舊裝置能力偵測。
+        if let Some(loading) = document.get_element_by_id("loading") {
+            match result {
+                Ok(()) => {
+                    // web-sys 0.3.104 沒有 ChildNode feature（Element::remove
+                    // 用不了），改用 Node 的 parent_node + remove_child。
+                    if let Some(parent) = loading.parent_node() {
+                        let _ = parent.remove_child(&loading);
+                    }
+                }
+                Err(err) => {
+                    loading.set_class_name("error");
+                    loading.set_inner_html(
+                        "<div class=\"box\">\
+                         <div class=\"title\">Drawing123D 啟動失敗</div>\
+                         <div>圖形後端無法啟動。請更新瀏覽器到最新版後重新整理；\
+                         iPad / iPhone 需要 iPadOS / iOS 15 以上，\
+                         如果裝置無法更新，請改用電腦版 Drawing123D。</div>\
+                         <div class=\"detail\"></div></div>",
+                    );
+                    if let Ok(Some(detail)) = loading.query_selector(".detail") {
+                        detail.set_text_content(Some(&format!("{err:?}")));
+                    }
+                }
+            }
+        }
     });
 }
 
