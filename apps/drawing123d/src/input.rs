@@ -1310,7 +1310,7 @@ impl App {
         let union = self.tr("tool.union.label");
         let cut = self.tr("tool.cut.label");
         let common = self.tr("tool.common.label");
-        let rows: [(&str, Cow<str>); 20] = [
+        let rows: [(&str, Cow<str>); 28] = [
             (self.tr("help.toolbar.title"), Cow::Borrowed(self.tr("help.toolbar.body"))),
             (self.tr("help.place.title"), Cow::Borrowed(self.tr("help.place.body"))),
             (self.tr("help.select.title"), Cow::Borrowed(self.tr("help.select.body"))),
@@ -1319,11 +1319,19 @@ impl App {
             (self.tr("help.align.title"), Cow::Borrowed(self.tr("help.align.body"))),
             (self.tr("help.merge.title"), Cow::Owned(self.tr_args("help.merge.body", &[("union", union), ("cut", cut), ("common", common)]))),
             (self.tr("help.sketch.title"), Cow::Borrowed(self.tr("help.sketch.body"))),
+            (self.tr("help.constraints.title"), Cow::Borrowed(self.tr("help.constraints.body"))),
             (self.tr("help.extrude.title"), Cow::Borrowed(self.tr("help.extrude.body"))),
             (self.tr("help.modify.title"), Cow::Borrowed(self.tr("help.modify.body"))),
             (self.tr("help.text.title"), Cow::Borrowed(self.tr("help.text.body"))),
+            (self.tr("help.object_tree.title"), Cow::Borrowed(self.tr("help.object_tree.body"))),
+            (self.tr("help.part_library.title"), Cow::Borrowed(self.tr("help.part_library.body"))),
+            (self.tr("help.shared_holes.title"), Cow::Borrowed(self.tr("help.shared_holes.body"))),
+            (self.tr("help.thread_holes.title"), Cow::Borrowed(self.tr("help.thread_holes.body"))),
+            (self.tr("help.exploded.title"), Cow::Borrowed(self.tr("help.exploded.body"))),
+            (self.tr("help.step_assembly.title"), Cow::Borrowed(self.tr("help.step_assembly.body"))),
             (self.tr("help.file.title"), Cow::Borrowed(self.tr("help.file.body"))),
             (self.tr("help.view.title"), Cow::Borrowed(self.tr("help.view.body"))),
+            (self.tr("help.touch.title"), Cow::Borrowed(self.tr("help.touch.body"))),
             (self.tr("help.snap.title"), Cow::Borrowed(self.tr("help.snap.body"))),
             (self.tr("help.shortcuts.title"), Cow::Borrowed(self.tr("help.shortcuts.body"))),
             (self.tr("help.copy_pattern.title"), Cow::Borrowed(self.tr("help.copy_pattern.body"))),

@@ -1452,6 +1452,10 @@ body = "Click the target solid first, hold {mod} to add the source solids, then 
 title = "Sketch"
 body = "Choose a sketch tool and click to place points. You can type numbers while drawing (Tab to change field, Enter to confirm); endpoints, midpoints, centers and grid points snap. Press Enter or double-click to finish polylines and splines; Esc cancels. Editing: sketch fillet, trim, extend, offset, project."
 
+[help.constraints]
+title = "2D sketch constraints and stretching"
+body = "• Seven basic constraint groups: coincident, horizontal/vertical, parallel/perpendicular, tangent, equal, point-on-entity, and dimensions (distance/angle/radius).\n• Snapping while drawing adds constraints automatically (endpoint coincidence, horizontal/vertical, etc.).\n• Use the symbol buttons in the toolbar to add constraints; click the small symbol beside an entity to disable/delete it or edit its dimension. A disabled constraint is greyed with a strikethrough, stays defined but does not solve; re-enabling solves it back.\n• Drag an endpoint and connected entities solve along. Dragging snaps (endpoints/centers/midpoints first, then grid); hold Alt to pause snapping.\n• Drag a line's body to stretch along its edge (near end moves, far end fixed); with a single line selected, type its length in the toolbar. A dimension constraint, if present, updates to match.\n• Sketch smart scale: dimension lines plus drag arrows or typed numbers. Uniform scaling keeps all constraints; non-uniform turns circles into ellipses, and arc/radius/tangent constraints block it with an explanation."
+
 [help.extrude]
 title = "Extrude / Revolve"
 body = "Click a sketch region or a solid face, then press U (Push/Pull: P), drag the arrow or type a distance, and press Enter to apply. For revolve (V), click the profile, then click a sketch line or a straight solid edge as the axis (or the sketch X / Y axis), type an angle and press Enter. You can also choose the tool first and then click the target."
@@ -1462,7 +1466,31 @@ body = "Fillet E, Chamfer C, Edge tweak K, Shell J. Select edges or faces first 
 
 [help.text]
 title = "Text"
-body = "Click “Text” on the toolbar, then click anywhere on a solid face to place the text (the click point is its center; clicking empty space puts it on the ground), and enter the text, font, text height and extrusion depth. While the panel is open, click another face to move it; Esc cancels. The default height is estimated from the face size. “Load font file” in the panel adds your own .ttf / .otf / .ttc font (kept in memory only, not saved in the project)."
+body = "Click “Text” on the toolbar, then click anywhere on a solid face to place the text (the click point is its center; clicking empty space puts it on the ground), and enter the text, font, text height and extrusion depth. While the panel is open, click another face to move it; Esc cancels. The default height is estimated from the face size. “Load font file” in the panel adds your own .ttf / .otf / .ttc font (kept in memory only, not saved in the project); font upload is shared between desktop and web."
+
+[help.object_tree]
+title = "Object tree and the three feature windows"
+body = "Three features sit at the bottom of the object tree, each in its own window with its own management tree:\n• Part library: expand a part definition to list every placed part (instance); click a row to jump to and select that part.\n• Thread holes: expand a named thread hole to list every drilled hole; click to locate.\n• Shared holes: expand a shared hole to list every drilled hole (host + position); click to locate.\nA “part” is an instance: many placements share one definition, and editing the definition updates all of them."
+
+[help.part_library]
+title = "Part library and “Make part”"
+body = "• Select an ordinary solid and press “Make part” in the bottom toolbar; the solid becomes the first placement of a new part definition, in place. Every part placed from the library afterwards shares the same geometry.\n• To change the shape, use “Edit geometry” in the part library: a separate editing scene (smart scale, booleans, fillets, sketch extrusion). Saving updates every part and keeps each part's own holes; cancelling restores everything.\n• Smart adjust does not apply directly to a part; change the shape via “Edit geometry”.\n• Shared holes already on the solid are stored as a template when it becomes a part, and newly placed parts inherit all of them.\n• File formats: the part library, links, holes, constraints, explode state and hidden/color only survive in .d123; exported STEP keeps finished geometry only. Save work as .d123; export STEP/STL for delivery, machining or printing."
+
+[help.shared_holes]
+title = "Shared holes"
+body = "The idea: drill one hole, save its profile, then click faces elsewhere to drill the same hole. Round, rectangular and irregular profiles all work.\n1. Drill the hole in a solid first (e.g. sketch extrusion, subtract).\n2. Capture its profile into Shared Holes; the original hole joins the link automatically. Capturing from a sketch keeps constraints; capturing from an extrusion does not.\n3. Select the shared hole and click faces on other solids to drill. Several holes on the same face in a row are fine; Esc ends.\n4. Choose through or blind (with depth) for each hole.\n5. To change the profile, use “Edit sketch” next to the shared hole's name; saving re-drills every linked hole.\n6. Works on ordinary solids and parts alike; no need to make a part first."
+
+[help.thread_holes]
+title = "Thread holes"
+body = "Define the spec once, name it, then click faces to drill automatically:\n1. Create a spec: built-in M3–M12 coarse thread (pitch and tap-drill diameter filled in), or a custom diameter/label.\n2. Select the named hole and click faces to drill repeatedly; no need to select a part first, and ordinary solids work too.\n3. Choose through or blind each time.\n4. Note: the thread is a spec label (e.g. M6 × 1.0); cutting uses the tap-drill diameter and does not model a helical thread."
+
+[help.exploded]
+title = "Exploded view"
+body = "• The exploded-view slider only appears when the scene contains a STEP assembly instance or a part-library part (including inside groups).\n• With only ordinary solids and sketches the whole section is hidden. That is expected, not a missing feature.\n• Drag the slider to spread instances away from the center; back to 0 restores them."
+
+[help.step_assembly]
+title = "STEP assembly import"
+body = "• Importing a STEP assembly creates an Assembly node: geometry is stored once and instances reference it.\n• Re-importing preserves your hidden/color/name changes.\n• Names are currently a flat list shown as “Part #n”; original names/hierarchy are not read yet.\n• Assembly instances work with the exploded-view slider."
 
 [help.file]
 title = "File and print"
@@ -1471,6 +1499,10 @@ body = "The File menu can open and save projects, import STL / STEP / .123dx / 2
 [help.view]
 title = "View"
 body = "Right-drag to orbit, middle-drag to pan, scroll to zoom. View cube in the top-right corner. Right-hand column: pan, orbit, zoom, fit all, display mode, show / hide, grid, screenshot, snap toggle."
+
+[help.touch]
+title = "Touch / phone controls"
+body = "• Orbit: tap the “Orbit” button in the right-hand column, then drag with one finger. You can also drag the view cube at the top right; tap a cube face for a straight-on view, tap the house icon to return to the default view.\n• Zoom: pinch with two fingers. Pan: drag with two fingers.\n• There is no two-finger rotation. One-finger drag selects by default; it does not orbit.\n• Tapping a text field (e.g. sketch width/height) opens the on-screen keyboard."
 
 [help.snap]
 title = "Snap and input"
