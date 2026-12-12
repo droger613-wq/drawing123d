@@ -155,6 +155,11 @@ pub struct SketchSession {
     /// v0.18 Stage 5：進行中的草圖拖曳（端點／本體）。拖曳中間態只存在這裡
     /// （`last_good` 當預覽），不寫 doc、不進 Session，undo 歷史不受影響。
     pub drag: Option<SketchDrag>,
+    /// 「已有約束」清單是否展開（v0.20.5：預設收合，不再常駐蓋住畫面；
+    /// 平時靠草圖上的約束符號＋點符號的小窗操作，清單只是備用總覽）。
+    pub show_constraint_list: bool,
+    /// 點草圖上的約束符號後開啟的小窗對應的約束 id（停用／啟用／刪除／改尺寸）。
+    pub constraint_popup: Option<String>,
     id_seq: u64,
 }
 
@@ -179,6 +184,8 @@ impl SketchSession {
             snap_enabled: true,
             grid_step_mm: grid_step_mm.max(0.5),
             drag: None,
+            show_constraint_list: false,
+            constraint_popup: None,
             id_seq: 1,
         }
     }
@@ -861,69 +868,149 @@ impl SketchSession {
                         act = SketchUiAction::Finish;
                     }
                 });
-                // ---- v0.18 約束區：只顯示當前選取能用的約束 ----
-                if !selected.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.strong(i18n.t("panel.sketch.constraints"));
-                        for kind in applicable_for(selected, constraints) {
-                            if toolbar_button(ui, constraint_label(kind, i18n), false).clicked()
-                                && let Some(c) = build_manual_constraint(kind, selected)
-                            {
-                                act = SketchUiAction::AddConstraint(c);
-                            }
+                // ---- v0.20.5 約束區（IronCAD 式）：圖示列獨立常駐，先選圖元
+                // 再點圖示加約束；不能用的圖示灰掉但位置固定，不再因選取跳動。
+                // 已有約束改標在草圖圖元旁的小符號（見 constraint_badges 與
+                // main.rs 的符號按鈕），清單預設收合、不蓋畫面。 ----
+                let applicable = applicable_for(selected, constraints);
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(i18n.t("panel.sketch.constraints"));
+                    for kind in CONSTRAINT_KINDS {
+                        let enabled = applicable.contains(&kind);
+                        let label = format!("{} {}", constraint_glyph(kind), constraint_label(kind, i18n));
+                        let btn = egui::Button::new(egui::RichText::new(label).size(13.0))
+                            .min_size(egui::vec2(52.0, 36.0));
+                        let resp = ui.add_enabled(enabled, btn).on_hover_text(if enabled {
+                            constraint_label(kind, i18n).to_owned()
+                        } else {
+                            i18n.t("panel.sketch.constraint_pick_hint").to_owned()
+                        });
+                        if resp.clicked()
+                            && let Some(c) = build_manual_constraint(kind, selected)
+                        {
+                            act = SketchUiAction::AddConstraint(c);
+                        }
+                    }
+                    if !constraints.is_empty() {
+                        let arrow = if self.show_constraint_list { "▾" } else { "▸" };
+                        let toggle = format!(
+                            "{} ({}) {arrow}",
+                            i18n.t("panel.sketch.constraints_list"),
+                            constraints.len()
+                        );
+                        if ui
+                            .add(egui::Button::new(toggle).min_size(egui::vec2(52.0, 36.0)))
+                            .clicked()
+                        {
+                            self.show_constraint_list = !self.show_constraint_list;
+                        }
+                    }
+                });
+                if selected.is_empty() {
+                    ui.label(
+                        egui::RichText::new(i18n.t("panel.sketch.constraint_pick_hint"))
+                            .size(11.5)
+                            .color(LIGHT_CAD.muted),
+                    );
+                }
+                // ---- 點草圖上約束符號後的小窗：停用／啟用、刪除、改尺寸 ----
+                if let Some(popup_id) = self.constraint_popup.clone() {
+                    match constraints.iter().find(|c| c.id() == popup_id) {
+                        Some(c) => {
+                            let c = c.clone();
+                            Frame::new()
+                                .fill(Color32::WHITE)
+                                .stroke(Stroke::new(1.0, LIGHT_CAD.accent))
+                                .corner_radius(CornerRadius::same(6))
+                                .inner_margin(Margin::symmetric(8, 4))
+                                .show(ui, |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        let mut summary =
+                                            egui::RichText::new(constraint_summary(&c, i18n)).size(12.5);
+                                        if !c.is_enabled() {
+                                            summary = summary.strikethrough().weak();
+                                        }
+                                        ui.label(summary);
+                                        if let Some(a) = dim_field_ui(&mut self.dim_bufs, ui, &c) {
+                                            act = a;
+                                        }
+                                        let toggle_label = if c.is_enabled() {
+                                            i18n.t("panel.sketch.constraint_disable")
+                                        } else {
+                                            i18n.t("panel.sketch.constraint_enable")
+                                        };
+                                        if ui
+                                            .add(egui::Button::new(toggle_label).min_size(egui::vec2(52.0, 32.0)))
+                                            .clicked()
+                                        {
+                                            act = SketchUiAction::SetConstraintEnabled {
+                                                constraint_id: c.id().to_owned(),
+                                                enabled: !c.is_enabled(),
+                                            };
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new(i18n.t("panel.sketch.constraint_delete"))
+                                                    .min_size(egui::vec2(52.0, 32.0)),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.constraint_popup = None;
+                                            act = SketchUiAction::RemoveConstraint(c.id().to_owned());
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new(i18n.t("panel.sketch.constraint_close"))
+                                                    .min_size(egui::vec2(52.0, 32.0)),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.constraint_popup = None;
+                                        }
+                                    });
+                                });
+                        }
+                        // 約束已被刪（或換了草圖）：小窗自己關掉。
+                        None => self.constraint_popup = None,
+                    }
+                }
+                // ---- 已有約束清單（備用總覽）：預設收合，展開也限高捲動，
+                // 不再像舊版十幾列常駐蓋住整個畫面。 ----
+                if self.show_constraint_list && !constraints.is_empty() {
+                    self.dim_bufs.retain(|k, _| constraints.iter().any(|c| c.id() == k));
+                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                        for c in constraints {
+                            ui.horizontal(|ui| {
+                                let mut enabled = c.is_enabled();
+                                if ui
+                                    .checkbox(&mut enabled, "")
+                                    .on_hover_text(i18n.t("panel.sketch.constraint_enabled"))
+                                    .changed()
+                                {
+                                    act = SketchUiAction::SetConstraintEnabled {
+                                        constraint_id: c.id().to_owned(),
+                                        enabled,
+                                    };
+                                }
+                                let mut summary = egui::RichText::new(constraint_summary(c, i18n))
+                                    .size(11.5)
+                                    .color(LIGHT_CAD.muted);
+                                if !c.is_enabled() {
+                                    summary = summary.strikethrough().weak();
+                                }
+                                ui.label(summary);
+                                if ui.small_button("✕").clicked() {
+                                    if self.constraint_popup.as_deref() == Some(c.id()) {
+                                        self.constraint_popup = None;
+                                    }
+                                    act = SketchUiAction::RemoveConstraint(c.id().to_owned());
+                                }
+                                if let Some(a) = dim_field_ui(&mut self.dim_bufs, ui, c) {
+                                    act = a;
+                                }
+                            });
                         }
                     });
-                }
-                // ---- 已有約束清單：checkbox 啟用/停用、✕ 刪除、尺寸欄位改數字 ----
-                if !constraints.is_empty() {
-                    ui.strong(i18n.t("panel.sketch.constraints_list"));
-                    // 清掉已經不存在的約束的輸入框文字
-                    self.dim_bufs.retain(|k, _| constraints.iter().any(|c| c.id() == k));
-                    for c in constraints {
-                        ui.horizontal(|ui| {
-                            // 停用的約束不參與求解但保留定義，勾回來就恢復。
-                            let mut enabled = c.is_enabled();
-                            if ui
-                                .checkbox(&mut enabled, "")
-                                .on_hover_text(i18n.t("panel.sketch.constraint_enabled"))
-                                .changed()
-                            {
-                                act = SketchUiAction::SetConstraintEnabled {
-                                    constraint_id: c.id().to_owned(),
-                                    enabled,
-                                };
-                            }
-                            // 停用時整列灰字＋刪除線，一眼分得出來；尺寸欄位也停用。
-                            let mut summary = egui::RichText::new(constraint_summary(c, i18n))
-                                .size(11.5)
-                                .color(LIGHT_CAD.muted);
-                            if !c.is_enabled() {
-                                summary = summary.strikethrough().weak();
-                            }
-                            ui.label(summary);
-                            if ui.small_button("✕").clicked() {
-                                act = SketchUiAction::RemoveConstraint(c.id().to_owned());
-                            }
-                            // 尺寸約束：數字欄位改值（Angle 顯示度，寫入時轉弧度）。
-                            if let Some((display, unit)) = dim_display(c) {
-                                let buf = self.dim_bufs.entry(c.id().to_owned()).or_insert_with(|| format!("{display:.2}"));
-                                let (v, resp) = ui
-                                    .add_enabled_ui(c.is_enabled(), |ui| {
-                                        num_field_unit(ui, "", buf, 44.0, unit)
-                                    })
-                                    .inner;
-                                if let Some(v) = v {
-                                    let value = if matches!(c, SketchConstraint::Angle { .. }) { v.to_radians() } else { v };
-                                    act = SketchUiAction::UpdateDimension { constraint_id: c.id().to_owned(), value };
-                                } else if !resp.has_focus()
-                                    && let Ok(cur) = buf.trim().parse::<f64>()
-                                    && (cur - display).abs() > 1e-9
-                                {
-                                    *buf = format!("{display:.2}");
-                                }
-                            }
-                        });
-                    }
                 }
                 ui.label(
                     egui::RichText::new(self.tool.hint(self.draft_pts.len(), i18n))
@@ -1339,6 +1426,183 @@ fn collect_auto_constraints(
 // Stage 4 手動約束（v0.18）：工具列只顯示當前選取能用的約束
 // ---------------------------------------------------------------------------
 
+
+/// 約束圖示列的固定順序（IronCAD 式：位置不隨選取變動，不能用的灰掉）。
+pub const CONSTRAINT_KINDS: [&str; 11] = [
+    "coincident",
+    "horizontal",
+    "vertical",
+    "parallel",
+    "perpendicular",
+    "tangent",
+    "equal",
+    "point_on_line",
+    "distance",
+    "angle",
+    "radius",
+];
+
+/// 每種約束的符號（圖示列按鈕與草圖上的小符號共用，停用時由呼叫端灰掉＋刪除線）。
+/// 圖示圖集（ui-kit icons）沒有約束圖示、加圖要改二進位圖集，所以用字元符號；
+/// 既有約束摘要本來就用 ∥／⊥／∈／↔，字型覆蓋一致。
+pub fn constraint_glyph(kind: &str) -> &'static str {
+    match kind {
+        "coincident" => "⊙",
+        "horizontal" => "━",
+        "vertical" => "┃",
+        "parallel" => "∥",
+        "perpendicular" => "⊥",
+        "tangent" => "◯",
+        "equal" => "＝",
+        "point_on_line" => "∈",
+        "distance" => "↔",
+        "angle" => "∠",
+        "radius" => "R",
+        _ => "？",
+    }
+}
+
+fn constraint_kind(c: &SketchConstraint) -> &'static str {
+    match c {
+        SketchConstraint::Coincident { .. } => "coincident",
+        SketchConstraint::Horizontal { .. } => "horizontal",
+        SketchConstraint::Vertical { .. } => "vertical",
+        SketchConstraint::Parallel { .. } => "parallel",
+        SketchConstraint::Perpendicular { .. } => "perpendicular",
+        SketchConstraint::Tangent { .. } => "tangent",
+        SketchConstraint::Equal { .. } => "equal",
+        SketchConstraint::PointOnLine { .. } => "point_on_line",
+        SketchConstraint::Distance { .. } => "distance",
+        SketchConstraint::Angle { .. } => "angle",
+        SketchConstraint::Radius { .. } => "radius",
+    }
+}
+
+/// 尺寸約束的數字欄位（清單與點符號小窗共用；Angle 顯示度，寫入時轉弧度）。
+/// 不是尺寸約束、或值沒改時回傳 `None`。
+fn dim_field_ui(
+    bufs: &mut std::collections::HashMap<String, String>,
+    ui: &mut Ui,
+    c: &SketchConstraint,
+) -> Option<SketchUiAction> {
+    let (display, unit) = dim_display(c)?;
+    let buf = bufs.entry(c.id().to_owned()).or_insert_with(|| format!("{display:.2}"));
+    let (v, resp) = ui
+        .add_enabled_ui(c.is_enabled(), |ui| num_field_unit(ui, "", buf, 44.0, unit))
+        .inner;
+    if let Some(v) = v {
+        let value = if matches!(c, SketchConstraint::Angle { .. }) { v.to_radians() } else { v };
+        return Some(SketchUiAction::UpdateDimension { constraint_id: c.id().to_owned(), value });
+    }
+    if !resp.has_focus()
+        && let Ok(cur) = buf.trim().parse::<f64>()
+        && (cur - display).abs() > 1e-9
+    {
+        *buf = format!("{display:.2}");
+    }
+    None
+}
+
+/// 草圖畫面上的一個約束小符號（v0.20.5）：錨在相關圖元旁，點了開小窗
+/// （停用／啟用／刪除／改尺寸）。`stack` 是同錨點符號的序號，呼叫端用它
+/// 把符號錯開排，避免重合約束在同一角落疊成一團點不到。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConstraintBadge {
+    pub constraint_id: String,
+    /// 草圖局部座標的錨點。
+    pub local: [f64; 2],
+    /// 符號文字；尺寸約束直接顯示數值（如 `↔20.00`、`∠30.0°`、`R10.00`）。
+    pub text: String,
+    pub enabled: bool,
+    pub stack: usize,
+    /// hover 提示（約束摘要）。
+    pub summary: String,
+}
+
+fn entity_by_id<'a>(entities: &'a [SketchEntity], id: &str) -> Option<&'a SketchEntity> {
+    entities.iter().find(|e| entity_id(e) == id)
+}
+
+fn point_ref_pos(entities: &[SketchEntity], pr: &PointRef) -> Option<[f64; 2]> {
+    let e = entity_by_id(entities, &pr.entity)?;
+    entity_points(e).into_iter().find(|(p, _)| *p == pr.point).map(|(_, pos)| pos)
+}
+
+/// 圖元的代表點（線取中點、圓／弧取圓心），符號錨點用。
+fn entity_anchor(entities: &[SketchEntity], id: &str) -> Option<[f64; 2]> {
+    match entity_by_id(entities, id)? {
+        SketchEntity::Line { a, b, .. } => Some([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]),
+        SketchEntity::Circle { c, .. } | SketchEntity::Arc { c, .. } => Some(*c),
+        _ => None,
+    }
+}
+
+fn mid2(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]
+}
+
+/// 全部約束的畫面符號。成對約束（平行／垂直／相切／相等）在兩個圖元旁各放
+/// 一個，同 id、點哪個都開同一條的小窗；參照圖元已不存在的約束不放符號
+/// （清單裡仍看得到、刪得掉）。自動約束行為不變，這裡只算呈現位置。
+pub fn constraint_badges(
+    entities: &[SketchEntity],
+    constraints: &[SketchConstraint],
+    i18n: &I18n,
+) -> Vec<ConstraintBadge> {
+    let mut out: Vec<ConstraintBadge> = Vec::new();
+    for c in constraints {
+        let glyph = constraint_glyph(constraint_kind(c));
+        let text = match c {
+            SketchConstraint::Distance { value, .. } => format!("{glyph}{value:.2}"),
+            SketchConstraint::Angle { value, .. } => format!("{glyph}{:.1}°", value.to_degrees()),
+            SketchConstraint::Radius { value, .. } => format!("{glyph}{value:.2}"),
+            _ => glyph.to_owned(),
+        };
+        let anchors: Vec<[f64; 2]> = match c {
+            SketchConstraint::Coincident { a, .. } => point_ref_pos(entities, a).into_iter().collect(),
+            SketchConstraint::Horizontal { line, .. } | SketchConstraint::Vertical { line, .. } => {
+                entity_anchor(entities, line).into_iter().collect()
+            }
+            SketchConstraint::Parallel { a, b, .. }
+            | SketchConstraint::Perpendicular { a, b, .. }
+            | SketchConstraint::Tangent { a, b, .. }
+            | SketchConstraint::Equal { a, b, .. } => {
+                [entity_anchor(entities, a), entity_anchor(entities, b)].into_iter().flatten().collect()
+            }
+            SketchConstraint::PointOnLine { point, .. } => {
+                point_ref_pos(entities, point).into_iter().collect()
+            }
+            SketchConstraint::Distance { a, b, .. } => match (point_ref_pos(entities, a), point_ref_pos(entities, b)) {
+                (Some(pa), Some(pb)) => vec![mid2(pa, pb)],
+                _ => vec![],
+            },
+            SketchConstraint::Angle { a, b, .. } => match (entity_anchor(entities, a), entity_anchor(entities, b)) {
+                (Some(pa), Some(pb)) => vec![mid2(pa, pb)],
+                _ => vec![],
+            },
+            SketchConstraint::Radius { circle, .. } => match entity_by_id(entities, circle) {
+                // 錨在圓周 45° 處，不跟圓心的重合符號疊在一起。
+                Some(SketchEntity::Circle { c: ctr, r, .. }) | Some(SketchEntity::Arc { c: ctr, r, .. }) => {
+                    vec![polar2(*ctr, *r, std::f64::consts::FRAC_PI_4)]
+                }
+                _ => vec![],
+            },
+        };
+        for local in anchors {
+            let stack = out.iter().filter(|b: &&ConstraintBadge| dist2(b.local, local) < 0.01).count();
+            out.push(ConstraintBadge {
+                constraint_id: c.id().to_owned(),
+                local,
+                text: text.clone(),
+                enabled: c.is_enabled(),
+                stack,
+                summary: constraint_summary(c, i18n),
+            });
+        }
+    }
+    out
+}
+
 fn constraint_label<'a>(kind: &str, i18n: &'a I18n) -> &'a str {
     i18n.t(match kind {
         "coincident" => "panel.sketch.constraint_coincident",
@@ -1587,5 +1851,101 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
             Some(SketchConstraint::Angle { enabled: true, id: format!("c_manual_{ia}_{ib}_ang"), a: ia, b: ib, value: ang })
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod constraint_ui_tests {
+    use super::*;
+
+    fn line(id: &str, a: [f64; 2], b: [f64; 2]) -> SketchEntity {
+        SketchEntity::Line { id: id.into(), a, b }
+    }
+
+    fn i18n() -> I18n {
+        I18n::with_external_dir("zh-TW", None)
+    }
+
+    #[test]
+    fn badges_anchor_and_stack_at_shared_corner() {
+        // 矩形一角：兩條重合＋一條水平，符號錨點與 stack 序號要錯得開。
+        let ents = vec![
+            line("e_1", [0.0, 0.0], [20.0, 0.0]),
+            line("e_2", [20.0, 0.0], [20.0, 10.0]),
+            line("e_3", [20.0, 10.0], [0.0, 10.0]),
+        ];
+        let cons = vec![
+            SketchConstraint::Coincident {
+                id: "c1".into(),
+                a: PointRef { entity: "e_1".into(), point: EndPoint::End },
+                b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
+                enabled: true,
+            },
+            SketchConstraint::Coincident {
+                id: "c2".into(),
+                a: PointRef { entity: "e_2".into(), point: EndPoint::End },
+                b: PointRef { entity: "e_3".into(), point: EndPoint::Start },
+                enabled: true,
+            },
+            SketchConstraint::Horizontal { id: "c3".into(), line: "e_1".into(), enabled: false },
+        ];
+        let badges = constraint_badges(&ents, &cons, &i18n());
+        assert_eq!(badges.len(), 3);
+        assert_eq!(badges[0].local, [20.0, 0.0]);
+        assert_eq!(badges[0].text, "⊙");
+        assert_eq!(badges[0].stack, 0);
+        assert_eq!(badges[1].local, [20.0, 10.0]);
+        // 水平符號在線中點，停用狀態要帶出來給畫面灰掉。
+        assert_eq!(badges[2].local, [10.0, 0.0]);
+        assert!(!badges[2].enabled);
+    }
+
+    #[test]
+    fn badges_stack_same_anchor_and_skip_missing_entity() {
+        let ents = vec![line("e_1", [0.0, 0.0], [10.0, 0.0]), line("e_2", [0.0, 5.0], [10.0, 5.0])];
+        let cons = vec![
+            SketchConstraint::Parallel { id: "p1".into(), a: "e_1".into(), b: "e_2".into(), enabled: true },
+            SketchConstraint::Equal { id: "q1".into(), a: "e_1".into(), b: "e_2".into(), enabled: true },
+            SketchConstraint::Horizontal { id: "gone".into(), line: "e_99".into(), enabled: true },
+        ];
+        let badges = constraint_badges(&ents, &cons, &i18n());
+        // 成對約束兩個圖元旁各一個；參照遺失的不放。
+        assert_eq!(badges.len(), 4);
+        assert_eq!(badges.iter().filter(|b| b.constraint_id == "p1").count(), 2);
+        // 同錨點（e_1 中點）的第二個符號 stack=1，畫面才錯得開。
+        let at_mid: Vec<usize> = badges.iter().filter(|b| b.local == [5.0, 0.0]).map(|b| b.stack).collect();
+        assert_eq!(at_mid, vec![0, 1]);
+    }
+
+    #[test]
+    fn dimension_badges_show_value() {
+        let ents = vec![
+            line("e_1", [0.0, 0.0], [20.0, 0.0]),
+            SketchEntity::Circle { id: "e_2".into(), c: [30.0, 0.0], r: 5.0 },
+        ];
+        let cons = vec![
+            SketchConstraint::Distance {
+                id: "d1".into(),
+                a: PointRef { entity: "e_1".into(), point: EndPoint::Start },
+                b: PointRef { entity: "e_1".into(), point: EndPoint::End },
+                value: 20.0,
+                enabled: true,
+            },
+            SketchConstraint::Radius { id: "r1".into(), circle: "e_2".into(), value: 5.0, enabled: true },
+        ];
+        let badges = constraint_badges(&ents, &cons, &i18n());
+        assert_eq!(badges[0].text, "↔20.00");
+        assert_eq!(badges[0].local, [10.0, 0.0]);
+        assert_eq!(badges[1].text, "R5.00");
+    }
+
+    #[test]
+    fn constraint_list_defaults_collapsed_and_glyphs_cover_kinds() {
+        let ss = SketchSession::enter("sk1".into(), 5.0);
+        assert!(!ss.show_constraint_list);
+        assert!(ss.constraint_popup.is_none());
+        for kind in CONSTRAINT_KINDS {
+            assert_ne!(constraint_glyph(kind), "？", "kind {kind} 缺符號");
+        }
     }
 }

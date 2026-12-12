@@ -43,7 +43,7 @@ use i18n::I18n;
 use inspector::InspectorState;
 use project_files::UnsavedPrompt;
 use session::{Command, Session};
-use sketch_ctrl::{SketchClickAction, SketchSession, SketchTool, SketchUiAction};
+use sketch_ctrl::{constraint_badges, SketchClickAction, SketchSession, SketchTool, SketchUiAction};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use ui_kit::material_ui::{material_window_ui, MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts};
@@ -2512,7 +2512,7 @@ impl eframe::App for App {
         if let Some(vp_rect) = vp_rect_for_prompt
             && let Some(ss) = &mut self.sketch_session
         {
-            let (ent_cnt, reg_cnt, sel_ents, cons) = match self.session.doc.find(&ss.sketch_id) {
+            let (ent_cnt, reg_cnt, sel_ents, cons, all_ents) = match self.session.doc.find(&ss.sketch_id) {
                 Some(SceneNode::Sketch(sk)) => {
                     let sig = sketch_entities_sig(&sk.entities);
                     let sel: Vec<geom::SketchEntity> = ss
@@ -2526,10 +2526,61 @@ impl eframe::App for App {
                         self.sketch_regions.get(&sig).map(Vec::len).unwrap_or(0),
                         sel,
                         sk.constraints.clone(),
+                        sk.entities.clone(),
                     )
                 }
-                _ => (0, 0, Vec::new(), Vec::new()),
+                _ => (0, 0, Vec::new(), Vec::new(), Vec::new()),
             };
+            // v0.20.5：已有約束標在圖元旁的小符號（IronCAD 式），點符號開
+            // 工具列裡的小窗（停用／啟用／刪除／改尺寸）。符號錯開在錨點
+            // 右上方，不擋端點拖曳；同錨點多個符號依 stack 橫向排開。
+            // 按鈕至少 32×30，手機觸控點得到。
+            if let Some(world) = self.session.doc.world_of(&ss.sketch_id) {
+                for badge in constraint_badges(&all_ents, &cons, &self.i18n) {
+                    let wp = world
+                        .transform_point3(DVec3::new(badge.local[0], badge.local[1], 0.0))
+                        .as_vec3();
+                    let Some(screen) = self.camera.world_to_screen(wp, vp_rect.width(), vp_rect.height())
+                    else {
+                        continue;
+                    };
+                    let pos = vp_rect.min
+                        + egui::vec2(screen[0] + 10.0 + badge.stack as f32 * 36.0, screen[1] - 38.0);
+                    let mut text = egui::RichText::new(&badge.text).size(14.0);
+                    if badge.enabled {
+                        text = text.color(egui::Color32::from_rgb(29, 78, 216));
+                    } else {
+                        text = text.strikethrough().weak();
+                    }
+                    let mut clicked = false;
+                    egui::Area::new(egui::Id::unique((
+                        "constraint_badge",
+                        &badge.constraint_id,
+                        badge.stack,
+                        badge.local[0].to_bits(),
+                        badge.local[1].to_bits(),
+                    )))
+                    .fixed_pos(pos)
+                    .constrain_to(vp_rect)
+                    .show(&ctx, |ui| {
+                        let btn = egui::Button::new(text)
+                            .min_size(egui::vec2(32.0, 30.0))
+                            .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 225))
+                            .stroke(egui::Stroke::new(
+                                1.0,
+                                if badge.enabled {
+                                    egui::Color32::from_rgb(37, 99, 235)
+                                } else {
+                                    egui::Color32::from_rgb(148, 163, 184)
+                                },
+                            ));
+                        clicked = ui.add(btn).on_hover_text(&badge.summary).clicked();
+                    });
+                    if clicked {
+                        ss.constraint_popup = Some(badge.constraint_id.clone());
+                    }
+                }
+            }
             let mut ui_act = SketchUiAction::None;
             egui::Area::new(egui::Id::unique("sketch_floating_toolbar"))
                 .fixed_pos(egui::pos2(vp_rect.left() + 12.0, vp_rect.top() + 10.0))
