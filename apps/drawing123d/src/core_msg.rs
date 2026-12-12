@@ -101,7 +101,7 @@ const EXACT: &[(&str, &str)] = &[
     ("網格物件無法直接套用 B-rep 特徵，請先用「修改」→「網格轉實體」", "err.core_feature.mesh_no_feature"),
     ("找不到可編輯的實體物件", "err.core_feature.no_editable"),
     ("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）", "err.core_feature.instance_no_feature"),
-    ("草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打孔請改用孔規格，改形狀請到零件庫編輯零件幾何", "err.core_feature.instance_host_no_boolean"),
+    ("草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打螺孔請改用命名螺紋孔規格，改形狀請到零件庫編輯零件幾何", "err.core_feature.instance_host_no_boolean"),
     ("更新實體特徵失敗", "err.core_feature.update_failed"),
     ("擠出距離不可為 0", "err.core_feature.extrude_zero"),
     ("拔模角度必須介於 -89° 到 89° 之間", "err.core_feature.draft_range"),
@@ -308,6 +308,7 @@ const EXACT: &[(&str, &str)] = &[
     ("孔徑必須大於 0", "err.core_session.hole_diameter_positive"),
     ("螺紋規格不可空白", "err.core_session.hole_thread_blank"),
     ("螺紋規格太長", "err.core_session.hole_thread_too_long"),
+    ("螺距必須大於 0", "err.core_session.hole_pitch_positive"),
     ("孔深必須大於 0", "err.core_session.hole_depth_positive"),
     ("沉孔直徑必須大於孔徑", "err.core_session.hole_countersink_diameter"),
     ("沉孔深度必須大於 0", "err.core_session.hole_countersink_depth_positive"),
@@ -318,6 +319,28 @@ const EXACT: &[(&str, &str)] = &[
     ("找不到這顆孔", "err.core_session.hole_missing"),
     ("批次更換前後規格相同", "err.core_session.hole_replace_same"),
     ("沒有可批次更換的孔", "err.core_session.hole_replace_none"),
+    // V0.21 共用孔（草圖外型）
+    ("共用孔名稱不可空白", "err.core_session.shared_name_blank"),
+    ("共用孔的位置、方向或深度不正確", "err.core_session.shared_bad_position"),
+    ("共用孔草圖外型不正確", "err.core_session.shared_bad_profile"),
+    ("共用孔草圖沒有圖元，無法挖洞", "err.core_session.shared_empty_profile"),
+    ("找不到共用孔", "err.core_session.shared_missing"),
+    ("找不到要挖共用孔的實體或 Instance", "err.core_session.shared_host_missing"),
+    ("找不到要擷取共用孔的實體", "err.core_session.shared_capture_solid_missing"),
+    ("找不到要擷取共用孔的草圖", "err.core_session.shared_capture_sketch_missing"),
+    ("請選取一張草圖，或選取已用草圖擠出差集挖孔的實體", "err.core_session.shared_capture_need_target"),
+    ("請選取已用草圖擠出差集挖孔的一般實體", "err.core_session.shared_capture_need_solid"),
+    ("這個孔不是草圖擠出差集挖的（例如布林差集實體），擷取不到草圖外型；請選取挖孔用的草圖擷取外型", "err.core_session.shared_capture_not_sketch_cut"),
+    ("這個實體最近一次操作不是草圖擠出差集，擷取不到孔外型；請先用草圖擠出差集挖孔，或選取草圖擷取外型", "err.core_session.shared_capture_not_cut"),
+    ("這個差集擠出的方向不是往實體內挖（距離須為負），無法擷取；請改選草圖擷取外型", "err.core_session.shared_capture_bad_dir"),
+    ("這張草圖沒有圖元，無法擷取共用孔外型", "err.core_session.shared_capture_empty_sketch"),
+    ("這是草圖：請用草圖擷取共用孔外型", "err.core_session.shared_capture_is_sketch"),
+    ("找不到這個共用孔已挖洞", "err.core_session.shared_use_missing"),
+    ("已刪除共用孔已挖洞", "msg.core_session.shared_use_deleted"),
+    ("正在編輯共用孔草圖，請先完成或取消編輯", "err.core_session.shared_edit_busy"),
+    ("目前不在共用孔草圖編輯中", "err.core_session.shared_edit_none"),
+    ("編輯場景裡找不到共用孔草圖，無法存回；請取消編輯", "err.core_session.shared_edit_sketch_missing"),
+    ("（原孔已連結，改草圖一起重挖）", "msg.core_session.shared_captured_linked"),
     // [EXACT 結尾]
 ];
 
@@ -414,14 +437,46 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已將這顆孔改為「", "」"], "msg.core_session.hole_spec_changed"),
     (&["已將 ", " 顆孔由「", "」改為「", "」"], "msg.core_session.hole_spec_replaced"),
     (&["仍有 ", " 顆孔使用這個規格，無法刪除；請先批次改指到其他規格"], "err.core_session.hole_spec_in_use"),
+    // V0.21 共用孔（草圖外型）
+    (&["已將「", "」納入零件庫共用孔", ""], "msg.core_session.shared_captured"),
+    (&["已將共用孔改名為「", "」"], "msg.core_session.shared_renamed"),
+    (&["已刪除共用孔「", "」"], "msg.core_session.shared_deleted"),
+    (&["已挖共用孔「", "」"], "msg.core_session.shared_cut"),
+    (&["已更新共用孔「", "」（", " 個已挖洞一起重挖）"], "msg.core_session.shared_updated"),
+    (&["正在編輯共用孔「", "」草圖：改完按「完成編輯」存回零件庫，全部已挖洞一起重挖"], "msg.core_session.shared_edit_begin"),
+    (&["已取消編輯共用孔「", "」草圖，保留原外型"], "msg.core_session.shared_edit_cancelled"),
+    (&["仍有 ", " 個已挖洞使用這個共用孔，無法刪除；請先刪除那些洞"], "err.core_session.shared_in_use"),
     // [PATTERNS 結尾]
 ];
 
-/// 顯示底層訊息前呼叫這個：依序套用三張對照表。
+fn has_cjk(s: &str) -> bool {
+    s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+}
+
+fn cjk_count(s: &str) -> usize {
+    s.chars().filter(|c| ('\u{4e00}'..='\u{9fff}').contains(c)).count()
+}
+
+/// 顯示底層訊息前呼叫這個：套用三張對照表。
+/// 先試本表的整句對照：nurbs/mesh 是子字串替換，先跑會把整句切碎
+/// （例如「共用孔草圖沒有圖元，無法挖洞」裡的「草圖沒有圖元」被先換掉，
+/// EXACT 就對不上）。本表翻不乾淨時才走 nurbs/mesh 後備路徑，
+/// 兩邊取殘留中文較少的那個（變數是使用者自填中文名時兩邊相同，保留本表結果）。
 pub(crate) fn localize_all(i18n: &I18n, text: &str) -> String {
-    let text = crate::nurbs_msg::localize(i18n, text);
-    let text = crate::mesh_msg::localize(i18n, &text);
-    localize(i18n, &text)
+    if i18n.current_lang() == "zh-TW" {
+        return text.to_owned();
+    }
+    text.split('\n')
+        .map(|line| {
+            let core = localize_line(i18n, line);
+            if !has_cjk(&core) {
+                return core;
+            }
+            let fallback = localize(i18n, &crate::mesh_msg::localize(i18n, &crate::nurbs_msg::localize(i18n, line)));
+            if cjk_count(&fallback) < cjk_count(&core) { fallback } else { core }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn localize(i18n: &I18n, text: &str) -> String {
@@ -509,10 +564,6 @@ mod tests {
         include_str!("../../../crates/cadrum/src/occt/d123.rs"),
     ];
 
-    fn has_cjk(s: &str) -> bool {
-        s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
-    }
-
     /// 把固定片段接回完整句子；`values` 依序填在片段之間。
     fn join(parts: &[&str], values: [&str; 4]) -> String {
         let mut s = parts[0].to_owned();
@@ -569,7 +620,9 @@ mod tests {
     #[test]
     fn wrapped_joined_and_nested_messages_are_translated() {
         let en = I18n::new("en");
-        for text in ["Import failed: 檔案中沒有可匯入的實體", "已建立群組；已解除群組", "已放置方塊", "已建立群組\n已解除群組"] {
+        // 共用孔兩句含 nurbs 表的片段「草圖沒有圖元」，整句對照必須優先於子字串替換；
+        // 「放樣失敗：…」則是 nurbs 片段串接，走後備路徑。
+        for text in ["Import failed: 檔案中沒有可匯入的實體", "已建立群組；已解除群組", "已放置方塊", "已建立群組\n已解除群組", "共用孔草圖沒有圖元，無法挖洞", "這張草圖沒有圖元，無法擷取共用孔外型", "放樣失敗：草圖沒有圖元", "已建立自由曲面"] {
             let out = localize_all(&en, text);
             assert!(!has_cjk(&out), "{text} -> {out}");
         }

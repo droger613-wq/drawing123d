@@ -1,7 +1,11 @@
-//! 挖孔與共用孔規格操作：`add_hole_spec`、`update_hole_spec`、
+//! 螺紋孔與命名螺紋孔規格操作：`add_hole_spec`、`update_hole_spec`、
 //! `delete_hole_spec`、`add_hole`、`delete_hole`、`set_hole_spec`、
 //! `replace_hole_spec`。
 //!
+//! HoleSpec 是螺紋專用（V0.21）：`preset` 給內建規格代號
+//! （M3/M4/M5/M6/M8/M10/M12 粗牙）自動帶攻牙底孔徑與螺距，
+//! `diameter`／`pitch`／`thread` 可覆寫；不用 preset 就是客製規格
+//! （孔徑／螺距／名稱自填）。螺紋只是標示，切削用底孔徑、不切牙型。
 //! 孔是 instance-local：只影響打孔的那個 Instance，位置／方向是原型
 //! 局部座標（`direction` 是打孔面外法線）。規格共用：改規格內容或
 //! 批次換規格，一次影響全部引用它的孔。`assembly_id` 省略時
@@ -53,17 +57,21 @@ pub struct ScopeSpec {
     pub instance_id: String,
 }
 
-/// 規格欄位的 automation 層檢查：名稱非空、孔徑／孔深／沉孔尺寸為
-/// 大於 0 的有限數值。回傳去除頭尾空白的名稱。
+/// 規格欄位的 automation 層檢查：名稱非空、底孔徑／螺距／孔深／沉孔
+/// 尺寸為大於 0 的有限數值。回傳去除頭尾空白的名稱。
 fn check_spec(
     name: &str,
     diameter: f64,
+    pitch: Option<f64>,
     depth: Option<f64>,
     countersink: Option<CountersinkSpec>,
 ) -> Result<String, ApiError> {
     let name = check_name(name, "孔規格")?;
     if !diameter.is_finite() || diameter <= 0.0 {
-        return Err(ApiError::new(Code::Schema, "孔徑 diameter 必須是大於 0 的有限數值（mm）"));
+        return Err(ApiError::new(Code::Schema, "底孔徑 diameter 必須是大於 0 的有限數值（mm）"));
+    }
+    if pitch.is_some_and(|p| !p.is_finite() || p <= 0.0) {
+        return Err(ApiError::new(Code::Schema, "螺距 pitch 必須是大於 0 的有限數值（mm）"));
     }
     if depth.is_some_and(|d| !d.is_finite() || d <= 0.0) {
         return Err(ApiError::new(Code::Schema, "孔深 depth 必須是大於 0 的有限數值（mm）；省略表示貫穿"));
@@ -79,43 +87,106 @@ fn check_spec(
     Ok(name)
 }
 
-/// 新增共用孔規格；新 spec id 出現在 created（可用 `as` 綁定）。
-/// `depth` 省略＝貫穿，`thread` 只是標示（如 `M6 × 1.0`），
-/// 實際切削直徑以 `diameter` 為準。
+/// 解析螺紋規格欄位：`preset`（內建代號）帶入底孔徑／螺距／標示預設，
+/// 明確給的 `diameter`／`pitch`／`thread` 覆寫預設（改螺距時標示跟著
+/// 改，例如 preset M6＋pitch 0.75 → `M6 × 0.75`，除非也給了 thread）。
+/// 沒給 preset 就是客製規格，必須給 `diameter`；`thread` 省略時由
+/// doc 補客製標示。回傳 (底孔徑, 螺紋標示, 螺距)。
+fn resolve_thread(
+    preset: Option<&str>,
+    diameter: Option<f64>,
+    thread: Option<&str>,
+    pitch: Option<f64>,
+) -> Result<(f64, Option<String>, Option<f64>), ApiError> {
+    let preset = match preset {
+        Some(designation) => Some(doc::thread_preset(designation).ok_or_else(|| {
+            ApiError::new(
+                Code::Schema,
+                format!(
+                    "未知內建螺紋規格 preset「{designation}」；可用 {}",
+                    doc::THREAD_PRESETS
+                        .iter()
+                        .map(|p| p.designation)
+                        .collect::<Vec<_>>()
+                        .join("/")
+                ),
+            )
+        })?),
+        None => None,
+    };
+    let diameter = diameter
+        .or_else(|| preset.map(|p| p.tap_drill_diameter))
+        .ok_or_else(|| {
+            ApiError::new(
+                Code::Schema,
+                "必須給 diameter（攻牙底孔徑 mm），或給 preset（M3/M4/M5/M6/M8/M10/M12）自動帶入",
+            )
+        })?;
+    let pitch = pitch.or_else(|| preset.map(|p| p.pitch));
+    let thread = thread.map(str::to_owned).or_else(|| {
+        preset.map(|p| match pitch {
+            Some(pitch) => p.label_with_pitch(pitch),
+            None => p.label(),
+        })
+    });
+    Ok((diameter, thread, pitch))
+}
+
+/// 新增命名螺紋孔規格；新 spec id 出現在 created（可用 `as` 綁定）。
+/// `preset` 給內建規格代號自動帶底孔徑／螺距，`name` 省略時用螺紋
+/// 標示當名稱；客製規格給 `name`／`diameter`／`pitch`。`depth`
+/// 省略＝貫穿。螺紋只是標示，實際切削直徑以底孔徑為準。
+#[allow(clippy::too_many_arguments)]
 pub fn add_hole_spec(
     session: &mut Session,
-    name: &str,
-    diameter: f64,
+    name: Option<&str>,
+    preset: Option<&str>,
+    diameter: Option<f64>,
     thread: Option<&str>,
+    pitch: Option<f64>,
     depth: Option<f64>,
     countersink: Option<CountersinkSpec>,
 ) -> Result<String, ApiError> {
-    let name = check_spec(name, diameter, depth, countersink)?;
+    let (diameter, thread, pitch) = resolve_thread(preset, diameter, thread, pitch)?;
+    // 名稱省略：用螺紋標示（preset 或自填 thread）；客製又沒標示就要求命名
+    let name = match name {
+        Some(name) => name.to_owned(),
+        None => thread.clone().ok_or_else(|| {
+            ApiError::new(Code::Schema, "客製螺紋規格必須給 name 命名（或給 preset／thread）")
+        })?,
+    };
+    let name = check_spec(&name, diameter, pitch, depth, countersink)?;
     session
         .execute(Command::AddHoleSpec {
             name,
             diameter,
-            thread: thread.map(str::to_owned),
+            thread,
+            pitch,
             depth,
             countersink: countersink.map(CountersinkSpec::to_doc),
         })
         .map_err(|e| ApiError::new(Code::Op, e))
 }
 
-/// 編輯共用孔規格內容（整份取代：省略的 `thread`／`depth`／
-/// `countersink` 變成沒有）；全部引用它的孔一起變。
+/// 編輯命名螺紋孔規格內容（整份取代：省略的 `depth`／`countersink`
+/// 變成沒有；`preset` 可帶入底孔徑／螺距／標示預設，明確欄位覆寫）；
+/// 全部引用它的孔一起變。
+#[allow(clippy::too_many_arguments)]
 pub fn update_hole_spec(
     session: &mut Session,
     kernel: &mut Kernel,
     spec_id: &str,
     name: &str,
-    diameter: f64,
+    preset: Option<&str>,
+    diameter: Option<f64>,
     thread: Option<&str>,
+    pitch: Option<f64>,
     depth: Option<f64>,
     countersink: Option<CountersinkSpec>,
 ) -> Result<String, ApiError> {
     require_spec(&session.doc, spec_id)?;
-    let name = check_spec(name, diameter, depth, countersink)?;
+    let (diameter, thread, pitch) = resolve_thread(preset, diameter, thread, pitch)?;
+    let name = check_spec(name, diameter, pitch, depth, countersink)?;
     run_checked(
         session,
         kernel,
@@ -123,7 +194,8 @@ pub fn update_hole_spec(
             spec_id: spec_id.to_owned(),
             name,
             diameter,
-            thread: thread.map(str::to_owned),
+            thread,
+            pitch,
             depth,
             countersink: countersink.map(CountersinkSpec::to_doc),
         },
@@ -360,6 +432,7 @@ mod tests {
         assert_eq!(specs[0]["id"], spec_id.as_str());
         assert_eq!(specs[0]["diameter"], 4.0);
         assert_eq!(specs[0]["thread"], "M4");
+        assert_eq!(specs[0]["pitch"], Value::Null, "沒給 pitch／preset 時為 null（客製未填）");
         assert_eq!(specs[0]["depth"], Value::Null, "省略 depth＝貫穿");
         assert_eq!(specs[0]["countersink"], json!({"diameter": 7.0, "depth": 2.0, "conical": false}));
         assert_eq!(specs[0]["ref_count"], 1);
@@ -379,6 +452,7 @@ mod tests {
         let bigger = volume_of(&dir, "holed2.d123", &node_id);
         assert!(bigger < after, "孔徑變大體積應再變小：{after} -> {bigger}");
         assert_eq!(info_of(&dir, "holed2.d123")["hole_specs"][0]["countersink"], Value::Null);
+        assert_eq!(info_of(&dir, "holed2.d123")["hole_specs"][0]["pitch"], Value::Null);
 
         // 被引用時 delete_hole_spec 被擋下（Op），不寫檔
         let err = run_on(
@@ -488,6 +562,95 @@ mod tests {
         assert!(node_entry["part_id"].is_string());
         assert_eq!(node_entry["hole_count"], 2);
         assert!(node_entry.get("assembly_id").is_none());
+    }
+
+    #[test]
+    fn 螺紋規格_preset_客製_與錯誤路徑() {
+        let dir = test_dir("holes-thread");
+        new_project(&dir);
+        let (_asm_id, _inst_id, node_id) = setup(&dir);
+
+        // preset M6：自動帶底孔徑 5.0、螺距 1.0、標示 M6 × 1.0，name 省略用標示
+        // preset M8 改孔徑與深度；客製規格孔徑／螺距／名稱自填
+        let v = run_on(
+            &dir,
+            "lib.d123",
+            vec![
+                json!({"op": "add_hole_spec", "preset": "M6", "as": "m6"}),
+                json!({"op": "add_hole_spec", "name": "M8 深孔", "preset": "m8",
+                       "diameter": 7.0, "depth": 12, "as": "m8"}),
+                json!({"op": "add_hole_spec", "name": "客製細牙", "diameter": 4.5,
+                       "pitch": 0.75, "thread": "M5 × 0.75", "as": "custom"}),
+                json!({"op": "add_hole", "instance_id": node_id, "position": [0, 0, 10],
+                       "direction": [0, 0, 1], "spec_id": "$m6", "as": "hole"}),
+            ],
+            "threaded.d123",
+        )
+        .unwrap();
+        let _ = v;
+        let info = info_of(&dir, "threaded.d123");
+        let specs = info["hole_specs"].as_array().unwrap();
+        assert_eq!(specs.len(), 3);
+        assert_eq!(specs[0]["name"], "M6 × 1.0");
+        assert_eq!(specs[0]["diameter"], 5.0, "M6 攻牙底孔徑");
+        assert_eq!(specs[0]["pitch"], 1.0);
+        assert_eq!(specs[0]["thread"], "M6 × 1.0");
+        assert_eq!(specs[0]["depth"], Value::Null, "省略 depth＝貫穿");
+        assert_eq!(specs[0]["ref_count"], 1);
+        // query 揭露孔的規格螺紋／螺距／底孔徑
+        let q = query(&dir, "threaded.d123");
+        let qnode = q["objects"].as_array().unwrap().iter()
+            .find(|o| o["id"] == node_id.as_str()).unwrap();
+        assert_eq!(qnode["hole_count"], 1);
+        assert_eq!(qnode["holes"][0]["thread"], "M6 × 1.0");
+        assert_eq!(qnode["holes"][0]["pitch"], 1.0);
+        assert_eq!(qnode["holes"][0]["diameter"], 5.0);
+        assert_eq!(qnode["holes"][0]["depth"], Value::Null);
+        assert_eq!(specs[1]["diameter"], 7.0, "明確 diameter 覆寫 preset 底孔徑 6.8");
+        assert_eq!(specs[1]["pitch"], 1.25);
+        assert_eq!(specs[1]["thread"], "M8 × 1.25");
+        assert_eq!(specs[1]["depth"], 12.0);
+        assert_eq!(specs[2]["diameter"], 4.5);
+        assert_eq!(specs[2]["pitch"], 0.75);
+        // info 揭露內建規格表，CLI 使用者查得到可用 preset
+        let presets = info["thread_presets"].as_array().unwrap();
+        assert_eq!(presets.len(), 7);
+        assert_eq!(presets[3]["preset"], "M6");
+        assert_eq!(presets[3]["tap_drill_diameter"], 5.0);
+        assert_eq!(presets[3]["pitch"], 1.0);
+
+        // update 用 preset 換規格：客製改成 M10，底孔徑／螺距／標示一起換
+        let custom_id = specs[2]["id"].as_str().unwrap().to_owned();
+        run_on(
+            &dir,
+            "threaded.d123",
+            vec![json!({"op": "update_hole_spec", "spec_id": custom_id,
+                        "name": "改 M10", "preset": "M10"})],
+            "threaded2.d123",
+        )
+        .unwrap();
+        let info2 = info_of(&dir, "threaded2.d123");
+        let updated = info2["hole_specs"].as_array().unwrap().iter()
+            .find(|s| s["id"] == custom_id.as_str()).unwrap();
+        assert_eq!(updated["diameter"], 8.5);
+        assert_eq!(updated["pitch"], 1.5);
+        assert_eq!(updated["thread"], "M10 × 1.5");
+
+        // 錯誤路徑：未知 preset、沒給 diameter 也沒 preset、螺距不合法
+        for (i, op) in [
+            json!({"op": "add_hole_spec", "preset": "M7"}),
+            json!({"op": "add_hole_spec", "name": "沒孔徑"}),
+            json!({"op": "add_hole_spec", "name": "壞螺距", "diameter": 5, "pitch": 0}),
+            json!({"op": "add_hole_spec", "diameter": 5, "pitch": 0.75}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let out = format!("bad-thread{i}.d123");
+            let err = run_on(&dir, "threaded.d123", vec![op], &out).unwrap_err();
+            assert_eq!(err.code, Code::Schema, "第 {i} 個：{}", err.message);
+            assert!(!dir.join(&out).exists());
+        }
     }
 
     #[test]

@@ -1032,6 +1032,8 @@ impl App {
                 self.explode_controls_ui(ui);
                 // 挖孔控制區（階段 4）：選規格、打孔、孔清單；與爆炸滑桿同區
                 self.hole_controls_ui(ui);
+                // 共用孔控制區（草圖外型）：擷取、待挖、深度、已挖洞清單
+                self.shared_hole_controls_ui(ui);
                 ui.separator();
                 egui::ScrollArea::vertical().id_salt("tree_window_scroll").max_height((stage.height() - 90.0).max(160.0)).show(ui, |ui| {
                     let nodes = self.session.doc.nodes.clone();
@@ -1154,6 +1156,7 @@ mod tests {
             color: "#8aa4c2".into(),
             mat: None,
             hidden: false,
+            shared_holes: vec![],
         });
         assert_eq!(make_part_target(Some(&solid), false), Some("s1"));
         // 零件編輯中的實體不能再納入一次
@@ -1178,6 +1181,7 @@ mod tests {
             color: None,
             hidden: false,
             holes: vec![],
+            shared_holes: vec![],
             explode_dir: None,
             explode_dist: None,
         });

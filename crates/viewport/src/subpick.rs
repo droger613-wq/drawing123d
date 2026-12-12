@@ -147,6 +147,8 @@ pub fn pick_scene_solid(
                     hit.normal = info.normal;
                     hit.planar = info.planar;
                     hit.face_center = info.center;
+                    hit.face_min = info.min;
+                    hit.face_max = info.max;
                 }
                 best = Some(hit);
             }
@@ -757,6 +759,18 @@ mod tests {
         assert_eq!(hit.face_index, 0);
         assert!(hit.planar);
         assert!((hit.face_center - Vec3::new(5.0, 5.0, 10.0)).length() < 1e-4);
+        assert!((hit.face_min - Vec3::new(0.0, 0.0, 10.0)).length() < 1e-4);
+        assert!((hit.face_max - Vec3::new(10.0, 10.0, 10.0)).length() < 1e-4);
+
+        // 偏心點擊：命中點是射線落點，不是面中心（文字任意定位靠這個）
+        let off = pick_scene_solid(
+            Vec3::new(2.0, 8.0, 50.0),
+            Vec3::new(0.0, 0.0, -1.0),
+            &[SolidPickTarget { solid_id: "s1", top_id: "s1", mesh: &mesh, model: Mat4::IDENTITY }],
+        )
+        .unwrap();
+        assert!((off.point - Vec3::new(2.0, 8.0, 10.0)).length() < 1e-4, "{:?}", off.point);
+        assert!((off.face_center - Vec3::new(5.0, 5.0, 10.0)).length() < 1e-4);
 
         let mut cam = Camera::default();
         cam.pos = Vec3::new(5.0, -40.0, 40.0);

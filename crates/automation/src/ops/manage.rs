@@ -2,7 +2,7 @@
 
 use super::{
     assembly, combine, create, check_param_keys, feature, holes, import, is_hex_color, require_any,
-    require_top, run_checked, sketch, Op,
+    require_top, run_checked, shared_holes, sketch, Op,
 };
 use crate::{ApiError, Code, Kernel, Paths};
 use doc::{euler_deg_to_quat, SceneNode};
@@ -170,17 +170,28 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::SetExplodeOverride { assembly_id, instance_id, dir, dist } => {
             assembly::set_explode_override(session, assembly_id.as_deref(), instance_id, *dir, *dist)
         }
-        Op::AddHoleSpec { name, diameter, thread, depth, countersink } => {
-            holes::add_hole_spec(session, name, *diameter, thread.as_deref(), *depth, *countersink)
+        Op::AddHoleSpec { name, preset, diameter, thread, pitch, depth, countersink } => {
+            holes::add_hole_spec(
+                session,
+                name.as_deref(),
+                preset.as_deref(),
+                *diameter,
+                thread.as_deref(),
+                *pitch,
+                *depth,
+                *countersink,
+            )
         }
-        Op::UpdateHoleSpec { spec_id, name, diameter, thread, depth, countersink } => {
+        Op::UpdateHoleSpec { spec_id, name, preset, diameter, thread, pitch, depth, countersink } => {
             holes::update_hole_spec(
                 session,
                 kernel,
                 spec_id,
                 name,
+                preset.as_deref(),
                 *diameter,
                 thread.as_deref(),
+                *pitch,
                 *depth,
                 *countersink,
             )
@@ -208,6 +219,40 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         ),
         Op::ReplaceHoleSpec { from_spec_id, to_spec_id, scope } => {
             holes::replace_hole_spec(session, kernel, from_spec_id, to_spec_id, scope.as_ref())
+        }
+        Op::CaptureSharedHole { node_id, name } => {
+            shared_holes::capture_shared_hole(session, kernel, node_id, name)
+        }
+        Op::RenameSharedHole { shared_id, name } => {
+            shared_holes::rename_shared_hole(session, shared_id, name)
+        }
+        Op::DeleteSharedHole { shared_id } => shared_holes::delete_shared_hole(session, shared_id),
+        Op::ApplySharedHole { solid_id, assembly_id, instance_id, shared_id, position, direction, x_dir, depth } => {
+            shared_holes::apply_shared_hole(
+                session,
+                kernel,
+                solid_id.as_deref(),
+                assembly_id.as_deref(),
+                instance_id.as_deref(),
+                shared_id,
+                *position,
+                *direction,
+                *x_dir,
+                *depth,
+            )
+        }
+        Op::DeleteSharedHoleUse { solid_id, assembly_id, instance_id, hole_id } => {
+            shared_holes::delete_shared_hole_use(
+                session,
+                kernel,
+                solid_id.as_deref(),
+                assembly_id.as_deref(),
+                instance_id.as_deref(),
+                hole_id,
+            )
+        }
+        Op::UpdateSharedHole { shared_id, entities } => {
+            shared_holes::update_shared_hole(session, kernel, shared_id, entities)
         }
         // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
         Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),

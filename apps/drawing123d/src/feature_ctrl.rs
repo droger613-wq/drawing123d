@@ -17,16 +17,56 @@ use viewport_gpu::{FeatureArrowDraw, AXIS_COLORS};
 /// 世界軸方向（微調邊緣箭頭與面板 ΔX/ΔY/ΔZ 同語義，都是世界座標位移）。
 const AXIS_DIRS: [GVec3; 3] = [GVec3::X, GVec3::Y, GVec3::Z];
 
-/// 字型的顯示名稱：中文字型名跟著介面語系，英文字型名（Arial 等）原樣顯示。
-fn font_label(i: usize, i18n: &I18n) -> &str {
+/// 字型的顯示名稱：中文字型名跟著介面語系，英文字型名（Arial 等）與
+/// 使用者載入的字型原樣顯示檔名。
+fn font_label(i: usize, i18n: &I18n) -> String {
     let fonts = platform::text_fonts();
-    let f = fonts.get(i).unwrap_or(&fonts[0]);
-    match f.file {
-        "msjh.ttc" => i18n.t("panel.font.jhenghei"),
-        "msjhbd.ttc" => i18n.t("panel.font.jhenghei_bold"),
-        "kaiu.ttf" => i18n.t("panel.font.kai"),
-        _ => f.label.unwrap_or_else(|| i18n.t("panel.font.builtin")),
+    let Some(f) = fonts.get(i).or_else(|| fonts.first()) else {
+        return i18n.t("panel.font.builtin").to_owned();
+    };
+    match f.file.as_str() {
+        "msjh.ttc" => i18n.t("panel.font.jhenghei").to_owned(),
+        "msjhbd.ttc" => i18n.t("panel.font.jhenghei_bold").to_owned(),
+        "kaiu.ttf" => i18n.t("panel.font.kai").to_owned(),
+        _ => f.label.clone().unwrap_or_else(|| i18n.t("panel.font.builtin").to_owned()),
     }
+}
+
+/// 預設字高上限（mm）：大面或無 host 面時維持舊預設，不因面大就放大。
+pub const TEXT_HEIGHT_DEFAULT: f64 = 20.0;
+
+/// 依 host 面尺寸估算預設字高，避免預設 20mm 在小面上爆版。
+/// 以字串寬度估算為主：全形字寬約 1.0×字高、半形約 0.6×字高，
+/// 目標讓整串文字約佔面寬 85%；同時不超過面高 60%，且不超過舊預設 20mm。
+/// `face_w`／`face_h` 為文字座標系下沿文字方向／垂直方向的面尺寸（mm）。
+pub fn suggested_text_height(face_w: f64, face_h: f64, text: &str) -> f64 {
+    let units: f64 = text
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| if is_wide_char(c) { 1.0 } else { 0.6 })
+        .sum();
+    if !(face_w > 0.0) || !(face_h > 0.0) || units <= 0.0 {
+        return TEXT_HEIGHT_DEFAULT;
+    }
+    let by_width = face_w * 0.85 / units;
+    let by_height = face_h * 0.6;
+    by_width.min(by_height).min(TEXT_HEIGHT_DEFAULT).max(0.6)
+}
+
+fn is_wide_char(c: char) -> bool {
+    // 粗略全形判斷：CJK、全形標點與假名／諺文（估算字寬用，不需精確）
+    matches!(c as u32, 0x1100..=0x11FF | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE6F | 0xFF00..=0xFF60 | 0x20000..=0x2FA1F)
+}
+
+/// 面包圍盒在文字座標系（`frame` 的 X／Y 軸）下的寬／高（mm）。
+/// 包圍盒是世界軸對齊的，斜面時以投影範圍估算（略偏大，可接受）。
+pub fn face_text_span(face_min: GVec3, face_max: GVec3, frame: DMat4) -> (f64, f64) {
+    let span = (face_max - face_min).abs();
+    let extent = |axis: DVec3| {
+        let a = axis.normalize_or_zero();
+        f64::from(span.x) * a.x.abs() + f64::from(span.y) * a.y.abs() + f64::from(span.z) * a.z.abs()
+    };
+    (extent(frame.x_axis.truncate()), extent(frame.y_axis.truncate()))
 }
 
 /// 旋轉成形軸向選項。
@@ -120,6 +160,8 @@ pub enum FeaturePanelAction {
     Changed,
     Apply,
     Cancel,
+    /// 文字面板「載入字型檔」：由主程式開選檔（桌面 rfd／WASM picker）。
+    LoadFont,
 }
 
 /// 進行中的參數化特徵編輯狀態。
@@ -144,6 +186,9 @@ pub struct FeatureSession {
     pub tweak_bufs: [String; 3],
     pub text_buf: String,
     pub text_size_buf: String,
+    /// 字高仍是依面尺寸自動估算的預設值；使用者改過字高欄後為 `false`，
+    /// 之後再點面移位不再覆寫字高。
+    pub text_size_auto: bool,
     /// `platform::text_fonts()` 的索引。
     pub text_font: usize,
     /// 懸停中的箭頭索引（微調邊緣時即軸編號 0=X、1=Y、2=Z；單支箭頭為 0）。
@@ -183,6 +228,7 @@ impl FeatureSession {
             tweak_bufs: ["0".into(), "0".into(), "5".into()],
             text_buf: "Drawing123D".into(),
             text_size_buf: "20".into(),
+            text_size_auto: true,
             text_font: 0,
             arrow_hovered: None,
             arrow_dragging: false,
@@ -200,6 +246,19 @@ impl FeatureSession {
             s.dist_buf = "5".into();
         }
         s
+    }
+
+    /// 依 host 面尺寸設定自動預設字高（`None` 表示無 host 面，維持 20mm）。
+    /// 使用者已手改字高（`text_size_auto == false`）時不覆寫。
+    pub fn apply_auto_text_height(&mut self, face_span: Option<(f64, f64)>) {
+        if !self.text_size_auto {
+            return;
+        }
+        let h = match face_span {
+            Some((w, fh)) => suggested_text_height(w, fh, &self.text_buf),
+            None => TEXT_HEIGHT_DEFAULT,
+        };
+        self.text_size_buf = format!("{h:.1}").trim_end_matches('0').trim_end_matches('.').to_owned();
     }
 
     pub fn title<'a>(&self, i18n: &'a I18n) -> &'a str {
@@ -363,8 +422,13 @@ impl FeatureSession {
             FeatureKind::EdgeTweak { solid_id, edges, points, .. } => {
                 format!("et:{solid_id}:{edges:?}:{points:?}:{:.3},{:.3},{:.3}", self.tweak_delta[0], self.tweak_delta[1], self.tweak_delta[2])
             }
-            FeatureKind::TextExtrude { .. } => {
-                format!("txt:{}:{}:{}:{:.3}:{:?}", self.text_buf, self.text_font, self.text_size_buf, self.dist, self.bool_mode)
+            FeatureKind::TextExtrude { t, host_id, .. } => {
+                // 含錨點位置／朝向與 host：點面移位後預覽必須跟著重算
+                format!(
+                    "txt:{}:{}:{}:{:.3}:{:?}:{:?}:{:.3},{:.3},{:.3}:{:.4},{:.4},{:.4},{:.4}",
+                    self.text_buf, self.text_font, self.text_size_buf, self.dist, self.bool_mode, host_id,
+                    t.p[0], t.p[1], t.p[2], t.q[0], t.q[1], t.q[2], t.q[3]
+                )
             }
         }
     }
@@ -697,6 +761,7 @@ impl FeatureSession {
                             ui.label(egui::RichText::new(i18n.t("panel.feature.font")).size(12.0).color(LIGHT_CAD.muted));
                             egui::ComboBox::from_id_salt("text_font")
                                 .selected_text(font_label(self.text_font, i18n))
+                                .width(120.0)
                                 .show_ui(ui, |ui| {
                                     for i in 0..platform::text_fonts().len() {
                                         if ui.selectable_value(&mut self.text_font, i, font_label(i, i18n)).changed() {
@@ -704,8 +769,12 @@ impl FeatureSession {
                                         }
                                     }
                                 });
+                            if ui.button(i18n.t("panel.feature.load_font")).clicked() {
+                                act = FeaturePanelAction::LoadFont;
+                            }
                         });
                         if num_field_unit(ui, i18n.t("panel.feature.text_size"), &mut self.text_size_buf, 68.0, "mm").0.is_some() {
+                            self.text_size_auto = false;
                             act = FeaturePanelAction::Changed;
                         }
                         let (d_opt, r) = num_field_unit(ui, i18n.t("panel.feature.extrude_depth"), &mut self.dist_buf, 68.0, "mm");
@@ -758,22 +827,27 @@ impl FeatureSession {
     }
 }
 
-/// 以所選字型產生文字輪廓。後備順序：所選字型 → Windows 的微軟正黑體與 Arial（若存在）→ 內建字型。
+/// 以所選字型產生文字輪廓。後備順序：所選字型（可為使用者載入的字型）→
+/// Windows 的微軟正黑體與 Arial（若存在）→ 內建字型。
 /// 內建字型一定存在，所以最後一定有字型可用；字元在前面的字型缺字時，`text_contours` 會往後找。
 fn system_text_contours(font: usize, text: &str, height: f64, i18n: &I18n) -> Result<Vec<Vec<Vec2>>, String> {
     let fonts = platform::text_fonts();
-    let chosen = fonts.get(font).unwrap_or(&fonts[0]);
-    let builtin = &fonts[fonts.len() - 1];
-    let mut order: Vec<&platform::TextFont> = vec![chosen];
-    for f in fonts.iter().filter(|f| matches!(f.file, "msjh.ttc" | "arial.ttf")) {
-        if !std::ptr::eq(f, chosen) {
-            order.push(f);
+    if fonts.is_empty() {
+        return Err(i18n.t("err.feature.no_system_font").into());
+    }
+    let chosen = font.min(fonts.len() - 1);
+    // 內建字型以 file 為空識別（上傳字型接在清單後面，不保證它在最後）
+    let builtin = fonts.iter().position(|f| f.file.is_empty());
+    let mut order: Vec<usize> = vec![chosen];
+    for (i, f) in fonts.iter().enumerate() {
+        if matches!(f.file.as_str(), "msjh.ttc" | "arial.ttf") && !order.contains(&i) {
+            order.push(i);
         }
     }
-    if !std::ptr::eq(chosen, builtin) {
-        order.push(builtin);
+    if let Some(b) = builtin && !order.contains(&b) {
+        order.push(b);
     }
-    let loaded: Vec<Arc<Vec<u8>>> = order.iter().filter_map(|f| f.bytes()).collect();
+    let loaded: Vec<Arc<Vec<u8>>> = order.iter().filter_map(|&i| fonts[i].bytes()).collect();
     if loaded.is_empty() {
         return Err(i18n.t("err.feature.no_system_font").into());
     }
@@ -918,5 +992,75 @@ mod tests {
             "面板高 settle 後應逐幀不變：{sizes:?}"
         );
         assert!(sizes[0].x >= 280.0, "面板寬應至少 280：{:?}", sizes[0]);
+    }
+
+    #[test]
+    fn suggested_text_height_shrinks_on_small_face() {
+        // 30mm 寬小面放預設字串（11 半形字）：字高應明顯小於舊預設 20
+        let h = suggested_text_height(30.0, 30.0, "Drawing123D");
+        assert!(h < 5.0, "小面字高應縮小，得到 {h}");
+        // 整串估算寬度不超過面寬
+        assert!(h * 0.6 * 11.0 <= 30.0);
+        // 全形字更寬：8 個全形字（寬單位 8）比 11 個半形字（寬單位 6.6）更寬，
+        // 同面寬字高更小（6 個全形字寬單位只有 6，反而比半形串窄）
+        assert!(suggested_text_height(30.0, 30.0, "測試文字測試文字") < h);
+    }
+
+    #[test]
+    fn suggested_text_height_caps_at_default_and_handles_bad_input() {
+        assert_eq!(suggested_text_height(500.0, 500.0, "A"), TEXT_HEIGHT_DEFAULT);
+        assert_eq!(suggested_text_height(0.0, 30.0, "A"), TEXT_HEIGHT_DEFAULT);
+        assert_eq!(suggested_text_height(30.0, 0.0, "A"), TEXT_HEIGHT_DEFAULT);
+        assert_eq!(suggested_text_height(30.0, 30.0, ""), TEXT_HEIGHT_DEFAULT);
+        // 面高是瓶頸時以面高為準
+        assert!((suggested_text_height(500.0, 10.0, "A") - 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn face_text_span_projects_bounds_onto_frame_axes() {
+        // 頂面（法向 +Z）：frame X 沿世界 X、Y 沿世界 Y（frame_from_face 的慣例）
+        let frame = DMat4::from_cols_array(&viewport::subpick::frame_from_face(GVec3::ZERO, GVec3::Z));
+        let (w, h) = face_text_span(GVec3::new(0.0, 0.0, 10.0), GVec3::new(40.0, 25.0, 10.0), frame);
+        assert!((w - 40.0).abs() < 1e-6, "w={w}");
+        assert!((h - 25.0).abs() < 1e-6, "h={h}");
+        // 前面（法向 -Y）：文字寬沿世界 X、高沿世界 Z
+        let frame = DMat4::from_cols_array(&viewport::subpick::frame_from_face(GVec3::ZERO, GVec3::NEG_Y));
+        let (w, h) = face_text_span(GVec3::new(0.0, 0.0, 0.0), GVec3::new(40.0, 0.0, 25.0), frame);
+        assert!((w - 40.0).abs() < 1e-6, "w={w}");
+        assert!((h - 25.0).abs() < 1e-6, "h={h}");
+    }
+
+    #[test]
+    fn auto_text_height_applies_until_user_edits() {
+        let mut fs = FeatureSession::new(FeatureKind::TextExtrude {
+            t: Transform::default(),
+            host_id: Some("s_1".into()),
+            anchor_world: GVec3::ZERO,
+            normal_world: GVec3::Z,
+        });
+        fs.apply_auto_text_height(Some((30.0, 30.0)));
+        let small: f64 = fs.text_size_buf.parse().unwrap();
+        assert!(small < 5.0, "小面自動字高 {small}");
+        fs.apply_auto_text_height(None);
+        assert_eq!(fs.text_size_buf, "20", "無 host 面維持預設");
+        // 使用者手改後，移位不再覆寫
+        fs.text_size_auto = false;
+        fs.text_size_buf = "12".into();
+        fs.apply_auto_text_height(Some((30.0, 30.0)));
+        assert_eq!(fs.text_size_buf, "12");
+    }
+
+    #[test]
+    fn text_preview_signature_changes_with_anchor() {
+        let mk = |p: [f64; 3]| {
+            FeatureSession::new(FeatureKind::TextExtrude {
+                t: Transform { p, ..Transform::default() },
+                host_id: Some("s_1".into()),
+                anchor_world: GVec3::ZERO,
+                normal_world: GVec3::Z,
+            })
+            .preview_signature()
+        };
+        assert_ne!(mk([0.0, 0.0, 0.0]), mk([5.0, 0.0, 0.0]), "錨點移動必須觸發預覽重算");
     }
 }

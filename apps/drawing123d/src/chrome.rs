@@ -403,7 +403,7 @@ impl App {
                 label: "tool.text.label",
                 tip: "tool.text.tip",
                 tools: vec![tool("text", "tool.text.label", "tool.text.tip", Act::Text)
-                    .active(matches!(kind, Some(FeatureKind::TextExtrude { .. })))],
+                    .active(matches!(kind, Some(FeatureKind::TextExtrude { .. })) || self.input.armed == Some(Armed::Text))],
             },
             Category {
                 id: "measure",
@@ -469,7 +469,7 @@ impl App {
         // 零件編輯中原文件收起來了：存檔／開檔／匯入／匯出作用在編輯場景
         // 都會出錯（存到編輯中的單一實體、或把原文件換掉），先擋下。
         // 選單與快捷鍵都走這裡，一處擋全部。
-        if self.session.part_editing().is_some()
+        if (self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some())
             && matches!(
                 act,
                 Act::NewDoc
@@ -582,7 +582,8 @@ impl App {
                 }
             }
             Act::Boolean(op) => self.start_boolean(op),
-            Act::Text => self.start_text_extrude(),
+            // 文字先進入待定位：點平面（命中點為錨點）或地面後才開面板
+            Act::Text => self.arm_or_start(Armed::Text),
             Act::Delete => {
                 let ids = self.session.selection.clone();
                 self.sub_sel = None;

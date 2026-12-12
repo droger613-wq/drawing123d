@@ -22,6 +22,7 @@ mod pattern_ctrl;
 mod platform;
 mod project_files;
 mod resize_ctrl;
+mod shared_holes;
 mod sketch_ctrl;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -146,8 +147,10 @@ struct App {
     assembly: assembly_ctrl::AssemblyState,
     /// V0.19 零件庫 UI 狀態（面板開關、納入/編輯/重新匯入對話框）
     parts: parts_library::PartsLibraryState,
-    /// V0.20 挖孔 UI 狀態（孔規格面板、打孔工具、規格對話框）
+    /// 螺紋孔 UI 狀態（命名規格面板、待鑽工具、規格對話框）
     holes: holes::HoleState,
+    /// 共用孔 UI 狀態（零件庫草圖外型、待挖工具、擷取對話框）
+    shared: shared_holes::SharedHoleState,
     /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
     step_parsing: bool,
     svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
@@ -213,6 +216,7 @@ impl App {
             assembly: Default::default(),
             parts: Default::default(),
             holes: Default::default(),
+            shared: Default::default(),
             step_parsing: false,
             svg_dialog: None,
             fit_sketch_box: None,
@@ -772,8 +776,8 @@ impl App {
     fn apply_open_d123_text(&mut self, text: Result<String, String>, path: Option<PathBuf>, shown: &str) {
         // 零件編輯中原文件收起來了，開檔會把新文件載進編輯場景，先擋下
         // （選檔是非同步的，可能在進入編輯後才回來）
-        if self.session.part_editing().is_some() {
-            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+            self.set_err(self.tr("err.shared.edit_busy").to_owned());
             return;
         }
         match text.and_then(|s| Doc::parse_project_json(&s)) {
@@ -1273,31 +1277,50 @@ impl App {
         self.set_err(self.tr("err.shell.need_target").to_owned());
     }
 
-    fn start_text_extrude(&mut self) {
-        let (t, host_id, anchor_world, normal_world) = match &self.sub_sel {
-            Some(SubSelection::Faces { solid_id, last_planar: true, last_point, last_normal, .. }) => {
-                let m = DMat4::from_cols_array(&frame_from_face(*last_point, *last_normal));
-                (mat_to_t(m), Some(solid_id.clone()), *last_point, *last_normal)
+    /// 載入使用者字型檔（.ttf／.otf／.ttc）：桌面 rfd 選檔、WASM web picker，
+    /// 內容只存記憶體加入字型清單，不寫入 .d123。
+    fn load_text_font(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(self.tr("dialog.filter.font").to_owned(), &["ttf", "otf", "ttc"])
+                .pick_file()
+            else {
+                return;
+            };
+            let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("font.ttf").to_owned();
+            match std::fs::read(&path) {
+                Ok(bytes) => self.apply_loaded_font(name, bytes),
+                Err(e) => {
+                    let msg = self.tr_args("err.feature.font_load_failed", &[("e", &e.to_string())]);
+                    self.set_err(msg);
+                }
             }
-            _ => (
-                Transform {
-                    p: [GRID_SIZE as f64 * 0.5, GRID_SIZE as f64 * 0.5, 0.0],
-                    q: [0.0, 0.0, 0.0, 1.0],
-                    s: [1.0, 1.0, 1.0],
-                },
-                None,
-                Vec3::new(GRID_SIZE * 0.5, GRID_SIZE * 0.5, 0.0),
-                Vec3::Z,
-            ),
-        };
-        self.sketch_session = None;
-        self.feature_session = Some(FeatureSession::new(FeatureKind::TextExtrude {
-            t,
-            host_id,
-            anchor_world,
-            normal_world,
-        }));
-        self.feature_preview = None;
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            let filter = self.tr("dialog.filter.font").to_owned();
+            web::pick_file(ctx, filter, vec!["ttf", "otf", "ttc"], |name, bytes| {
+                web::WebAction::LoadFont { name, bytes }
+            });
+        }
+    }
+
+    /// 驗證並加入載入的字型，選為目前文字字型並強制重算預覽
+    /// （同檔名更新時索引不變，簽名相同也要重算）。
+    fn apply_loaded_font(&mut self, name: String, bytes: Vec<u8>) {
+        if !geom::text::font_parseable(&bytes) {
+            self.set_err(self.tr("err.feature.font_invalid").to_owned());
+            return;
+        }
+        let idx = platform::add_uploaded_font(name.clone(), bytes);
+        if let Some(fs) = &mut self.feature_session
+            && matches!(fs.kind, FeatureKind::TextExtrude { .. })
+        {
+            fs.text_font = idx;
+            fs.preview_sig = String::new();
+        }
+        self.set_ok(self.tr_args("msg.feature.font_loaded", &[("name", &name)]));
     }
 
     fn sub_anchor_world(&self, solid_id: &str, faces: &[u32], edges: &[u32]) -> Vec3 {
@@ -1579,6 +1602,14 @@ impl App {
             && !i.holes.is_empty()
         {
             label.push_str(&self.tr_args("panel.holes.count", &[("count", &i.holes.len().to_string())]));
+        }
+        let shared_count = match node {
+            SceneNode::Solid(sol) => sol.shared_holes.len(),
+            SceneNode::Instance(i) => i.shared_holes.len(),
+            _ => 0,
+        };
+        if shared_count > 0 {
+            label.push_str(&self.tr_args("panel.shared.count", &[("count", &shared_count.to_string())]));
         }
         let text = if hidden { self.tr_args("panel.tree.item_hidden", &[("icon", icon), ("label", label.as_str())]) } else { format!("{icon} {label}") };
         ui.horizontal_wrapped(|ui| {
@@ -1911,6 +1942,7 @@ impl eframe::App for App {
                     web::WebAction::ImportStepAssembly { name, bytes, target } => {
                         self.apply_assembly_step_bytes(&name, &bytes, None, target);
                     }
+                    web::WebAction::LoadFont { name, bytes } => self.apply_loaded_font(name, bytes),
                     web::WebAction::Import123dx { name, bytes } => {
                         let base = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
                         self.worker.submit(WorkerTask::Import123dx { file: name, base, bytes });
@@ -1922,10 +1954,11 @@ impl eframe::App for App {
         self.poll_worker(&ctx);
         self.validate_selected_instance();
         self.validate_hole_state();
+        self.validate_shared_hole_state();
         self.ensure_meshes();
         self.ensure_sketch_regions();
         self.sync_feature_preview();
-        if self.unsaved_prompt.is_none() && self.assembly.dialog.is_none() && !self.parts_dialog_open() && !self.holes_dialog_open() {
+        if self.unsaved_prompt.is_none() && self.assembly.dialog.is_none() && !self.parts_dialog_open() && !self.holes_dialog_open() && !self.shared_dialog_open() {
             self.handle_shortcuts(&ctx);
         }
         self.sync_arrange();
@@ -1935,6 +1968,7 @@ impl eframe::App for App {
             self.assembly_dialog_ui(&ctx);
             self.parts_dialogs_ui(&ctx);
             self.hole_spec_dialog_ui(&ctx);
+            self.shared_dialog_ui(&ctx);
         }
 
         // 同步材質面板狀態
@@ -2032,7 +2066,7 @@ impl eframe::App for App {
             let (face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays) =
                 self.build_overlays(rect.height());
             let sketch_snap_hit = self.sketch_session.as_ref().and_then(|s| s.hover_snap.clone());
-            let crosshair_cursor = self.holes.armed || self.panels.place.is_some() || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_))) || self.sketch_session.as_ref().is_some_and(|s| s.tool != SketchTool::Select);
+            let crosshair_cursor = self.holes.armed || self.shared.armed || self.panels.place.is_some() || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_))) || self.sketch_session.as_ref().is_some_and(|s| s.tool != SketchTool::Select);
 
             let events = show_viewport(
                 ui,
@@ -2385,6 +2419,16 @@ impl eframe::App for App {
                                     SketchClickAction::None | SketchClickAction::RequestProjectFace => {}
                                 }
                             }
+                        } else if self.input.armed == Some(input::Armed::Text) {
+                            // 文字待定位：點平面以命中點為錨點開面板（點空地落地面）
+                            self.text_place_click(orig, dir);
+                        } else if self.shared.armed {
+                            // 共用孔待挖：點實體／Instance 的面就用草圖外型挖洞
+                            let solids = self.collect_solid_pick_targets();
+                            match pick_scene_solid(orig, dir, &solids) {
+                                Some(hit) => self.shared_hole_click(hit),
+                                None => self.set_err(self.tr("err.shared.need_face").to_owned()),
+                            }
                         } else if self.holes.armed {
                             // 打孔工具：點 Instance 的面就打孔，不走一般選取
                             let solids = self.collect_solid_pick_targets();
@@ -2500,6 +2544,7 @@ impl eframe::App for App {
             self.tree_window_ui(&ctx, stage);
             self.parts_panel_ui(&ctx, stage);
             self.part_edit_banner_ui(&ctx, stage);
+            self.shared_hole_edit_banner_ui(&ctx, stage);
             self.holes_panel_ui(&ctx, stage);
             self.drive_screenshot(&ctx, stage);
         }
@@ -2649,6 +2694,7 @@ impl eframe::App for App {
                     self.pending_verify = None;
                     self.set_ok(self.tr("msg.feature.setting_cancelled").to_owned());
                 }
+                FeaturePanelAction::LoadFont => self.load_text_font(),
                 FeaturePanelAction::Changed | FeaturePanelAction::None => {}
             }
         }

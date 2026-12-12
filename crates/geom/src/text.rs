@@ -90,6 +90,12 @@ impl OutlineBuilder for Flattener {
     }
 }
 
+/// 字型位元組是否能被解析（TrueType／OpenType／TTC 第一面）。
+/// 使用者上傳字型時先驗證，避免把壞檔放進字型清單。
+pub fn font_parseable(bytes: &[u8]) -> bool {
+    Face::parse(bytes, 0).is_ok()
+}
+
 /// 將字串轉為以 (0, 0) 為中心的 2D 封閉輪廓（mm）。
 /// `fonts` 依優先序排列：每個字元取第一個含有該字的字型（例如英文字型缺中文時改用後備字型）。
 /// `height_mm` 對應字型的上緣高度（ascender）。
@@ -154,6 +160,14 @@ mod tests {
     fn rejects_bad_input() {
         assert!(text_contours(&[b"not a font"], "A", 10.0, 0.0).is_err());
         assert!(text_contours(&[], "A", 0.0, 0.0).is_err());
+        assert!(!font_parseable(b"not a font"));
+        assert!(!font_parseable(&[]));
+    }
+
+    #[test]
+    fn builtin_font_is_parseable() {
+        let builtin: &[u8] = include_bytes!("../../ui-kit/assets/fonts/SourceHanSansTC-Regular-subset.otf");
+        assert!(font_parseable(builtin));
     }
 
     #[test]

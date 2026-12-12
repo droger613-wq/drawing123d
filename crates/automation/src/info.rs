@@ -3,7 +3,7 @@
 use crate::args::{InfoArgs, NewArgs};
 use crate::project::{self, PROJECT_EXTS};
 use crate::{Api, ApiResult};
-use doc::{Doc, HoleCountersink, HoleFeature, SceneNode};
+use doc::{Doc, HoleCountersink, HoleFeature, SceneNode, SharedHoleFeature};
 use geom::{EndPoint, Geom, PointRef, SketchConstraint, SketchEntity};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -32,6 +32,8 @@ impl Api {
             "explode_percent": doc.explode_percent,
             "part_library": part_library_json(doc),
             "hole_specs": hole_specs_json(doc),
+            "shared_holes": shared_holes_json(doc),
+            "thread_presets": thread_presets_json(),
         }))
     }
 }
@@ -97,6 +99,10 @@ pub fn node_json(n: &SceneNode) -> Value {
         v["entities"] = Value::Array(sk.entities.iter().map(entity_json).collect());
         v["constraints"] = Value::Array(sk.constraints.iter().map(constraint_json).collect());
     }
+    // 一般實體揭露共用孔已挖洞（欄位與 apply_shared_hole 輸入一致）。
+    if let SceneNode::Solid(sol) = n {
+        v["shared_holes"] = shared_hole_uses_json(&sol.shared_holes);
+    }
     // 組裝揭露來源、原型與實例清單（不吐 STEP data blob）；實例 id 可直接
     // 拿去下 set_instance_hidden／add_hole 等操作，children 維持空陣列。
     if let SceneNode::Assembly(a) = n {
@@ -121,6 +127,7 @@ pub fn node_json(n: &SceneNode) -> Value {
                         "hidden": i.hidden,
                         "part_id": i.part_id,
                         "holes": holes_json(&i.holes),
+                        "shared_holes": shared_hole_uses_json(&i.shared_holes),
                         "explode_dir": i.explode_dir,
                         "explode_dist": i.explode_dist,
                     })
@@ -132,6 +139,7 @@ pub fn node_json(n: &SceneNode) -> Value {
     if let SceneNode::Instance(i) = n {
         v["part_id"] = json!(i.part_id);
         v["holes"] = holes_json(&i.holes);
+        v["shared_holes"] = shared_hole_uses_json(&i.shared_holes);
         v["explode_dir"] = json!(i.explode_dir);
         v["explode_dist"] = json!(i.explode_dist);
     }
@@ -159,8 +167,10 @@ fn part_library_json(doc: &Doc) -> Value {
     )
 }
 
-/// 孔規格庫揭露：欄位與 add_hole_spec 輸入一致（`depth` 為 null＝貫穿），
-/// `ref_count` 是引用它的孔數，大於 0 時 delete_hole_spec 會被擋。
+/// 命名螺紋孔規格庫揭露：欄位與 add_hole_spec 輸入一致
+/// （`diameter` 是攻牙底孔徑、`depth` 為 null＝貫穿、`pitch` 為
+/// null＝舊檔遷移的客製規格螺距未知），`ref_count` 是引用它的孔數，
+/// 大於 0 時 delete_hole_spec 會被擋。
 fn hole_specs_json(doc: &Doc) -> Value {
     Value::Array(
         doc.hole_specs
@@ -171,9 +181,29 @@ fn hole_specs_json(doc: &Doc) -> Value {
                     "name": s.name,
                     "diameter": s.diameter,
                     "thread": s.thread,
+                    "pitch": s.pitch,
                     "depth": s.depth,
                     "countersink": countersink_json(s.countersink),
                     "ref_count": doc.hole_spec_ref_count(&s.id),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// 內建螺紋規格表揭露：`preset` 代號可直接給 add_hole_spec／
+/// update_hole_spec，底孔徑與螺距是自動帶入的預設值。
+fn thread_presets_json() -> Value {
+    Value::Array(
+        doc::THREAD_PRESETS
+            .iter()
+            .map(|p| {
+                json!({
+                    "preset": p.designation,
+                    "nominal_diameter": p.nominal_diameter,
+                    "pitch": p.pitch,
+                    "tap_drill_diameter": p.tap_drill_diameter,
+                    "label": p.label(),
                 })
             })
             .collect(),
@@ -198,6 +228,50 @@ fn holes_json(holes: &[HoleFeature]) -> Value {
                     "position": h.position,
                     "direction": h.direction,
                     "spec_id": h.spec_id,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// 共用孔定義庫揭露（零件庫內的草圖外型）：圖元／約束格式與
+/// add_sketch／add_constraint 輸入一致，`point` 是區域選取點
+/// （擷取正規化後為原點），`ref_count` 是引用它的已挖洞數，
+/// 大於 0 時 delete_shared_hole 會被擋。
+fn shared_holes_json(doc: &Doc) -> Value {
+    Value::Array(
+        doc.part_library
+            .shared_holes
+            .iter()
+            .map(|h| {
+                json!({
+                    "id": h.id,
+                    "name": h.name,
+                    "entities": h.entities.iter().map(entity_json).collect::<Vec<Value>>(),
+                    "constraints": h.constraints.iter().map(constraint_json).collect::<Vec<Value>>(),
+                    "point": h.point,
+                    "draft": h.draft,
+                    "ref_count": doc.shared_hole_ref_count(&h.id),
+                })
+            })
+            .collect(),
+    )
+}
+
+/// 共用孔已挖洞揭露：位置／方向／面內基準是宿主局部座標，
+/// 與 apply_shared_hole 輸入一致；`depth` null＝貫穿。
+fn shared_hole_uses_json(holes: &[SharedHoleFeature]) -> Value {
+    Value::Array(
+        holes
+            .iter()
+            .map(|h| {
+                json!({
+                    "id": h.id,
+                    "shared_id": h.shared_id,
+                    "position": h.position,
+                    "direction": h.direction,
+                    "x_dir": h.x_dir,
+                    "depth": h.depth,
                 })
             })
             .collect(),
@@ -356,6 +430,7 @@ mod tests {
                 color: "#ff0000".into(),
                 mat: None,
                 hidden: false,
+                shared_holes: Vec::new(),
             })],
             hidden: false,
         })];
@@ -490,7 +565,8 @@ mod tests {
             id: "spec_1".into(),
             name: "M6".into(),
             diameter: 6.0,
-            thread: Some("M6".into()),
+            thread: Some("M6 × 1.0".into()),
+            pitch: Some(1.0),
             depth: None,
             countersink: Some(HoleCountersink { diameter: 10.0, depth: 3.0, conical: true }),
         });
@@ -515,6 +591,7 @@ mod tests {
                     hidden: true,
                     part_id: Some("part_1".into()),
                     holes: vec![hole("hole_1")],
+                    shared_holes: Vec::new(),
                     explode_dir: Some([1.0, 0.0, 0.0]),
                     explode_dist: Some(20.0),
                 }],
@@ -529,6 +606,7 @@ mod tests {
                 color: None,
                 hidden: false,
                 holes: vec![hole("hole_2")],
+                shared_holes: Vec::new(),
                 explode_dir: None,
                 explode_dist: None,
             }),

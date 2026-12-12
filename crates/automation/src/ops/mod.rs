@@ -7,7 +7,8 @@ pub mod feature;
 pub mod holes;
 pub mod import;
 pub mod manage;
-pub mod sketch;
+pub mod shared_holes;
+ pub mod sketch;
 
 use crate::{ApiError, Code};
 use doc::{AssemblyNode, Doc, HoleSpec, PartLibraryEntry, SceneNode};
@@ -132,17 +133,21 @@ pub enum Op {
         dist: Option<f64>,
     },
     AddHoleSpec {
-        name: String,
-        diameter: f64,
+        name: Option<String>,
+        preset: Option<String>,
+        diameter: Option<f64>,
         thread: Option<String>,
+        pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<holes::CountersinkSpec>,
     },
     UpdateHoleSpec {
         spec_id: String,
         name: String,
-        diameter: f64,
+        preset: Option<String>,
+        diameter: Option<f64>,
         thread: Option<String>,
+        pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<holes::CountersinkSpec>,
     },
@@ -166,6 +171,26 @@ pub enum Op {
         to_spec_id: String,
         scope: Option<holes::ScopeSpec>,
     },
+    CaptureSharedHole { node_id: String, name: String },
+    RenameSharedHole { shared_id: String, name: String },
+    DeleteSharedHole { shared_id: String },
+    ApplySharedHole {
+        solid_id: Option<String>,
+        assembly_id: Option<String>,
+        instance_id: Option<String>,
+        shared_id: String,
+        position: [f64; 3],
+        direction: [f64; 3],
+        x_dir: Option<[f64; 3]>,
+        depth: Option<f64>,
+    },
+    DeleteSharedHoleUse {
+        solid_id: Option<String>,
+        assembly_id: Option<String>,
+        instance_id: Option<String>,
+        hole_id: String,
+    },
+    UpdateSharedHole { shared_id: String, entities: Vec<EntitySpec> },
     Undo {},
     Redo {},
 }

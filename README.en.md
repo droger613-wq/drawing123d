@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.20.5). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.21.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -18,6 +18,10 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 
 - Primitives: box, cylinder, sphere, cone, torus, etc.
 - Sketching and extrude, revolve, shell, fillet, chamfer, push/pull faces
+- 2D sketch constraints: coincident, horizontal/vertical, parallel/perpendicular, tangent, equal, point-on-entity, dimensions (distance/angle/radius), individually disableable
+- STEP assembly import and part library: instance reuse, exploded view; solids can be made into library parts ("Make Part") with geometry editing
+- Holes: shared holes (capture an existing hole's sketch profile, click a face to cut, editing the sketch updates every hole); named threaded holes (built-in M3–M12 and custom specs; thread is a label, cutting uses the tap-drill diameter, no helical thread profile)
+- 3D text: place at any point on a face, load custom font files (TTF/OTF/TTC, including on the web)
 - Boolean operations, rectangular/circular/path patterns, mirror, align
 - STL mesh import and mesh-to-solid conversion
 - SVG and DXF import; STEP, STL, SVG, and DXF export

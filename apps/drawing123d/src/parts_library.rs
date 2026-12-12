@@ -407,7 +407,7 @@ impl App {
     /// 預設位置在物件樹右側；stage 太窄時 constrain_to 會把視窗收進畫面內）。
     pub(crate) fn parts_panel_ui(&mut self, ctx: &Context, stage: Rect) {
         // 編輯零件期間原零件庫收起來了，面板不顯示（上方橫幅負責完成／取消）
-        if !self.parts.open || self.session.part_editing().is_some() {
+        if !self.parts.open || self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
             return;
         }
         // 先算好每列的顯示資料（owned），closure 內只收集點擊，之後才 exec
@@ -445,6 +445,7 @@ impl App {
 
         let mut open = true;
         let mut action: Option<PanelAction> = None;
+        let mut shared_action: Option<crate::shared_holes::SharedPanelAction> = None;
         egui::Window::new(title)
             .open(&mut open)
             .default_pos(stage.left_top() + egui::vec2(286.0, 10.0))
@@ -459,7 +460,7 @@ impl App {
                 }
                 egui::ScrollArea::vertical()
                     .id_salt("parts_library_scroll")
-                    .max_height((stage.height() - 90.0).max(160.0))
+                    .max_height((stage.height() - 380.0).max(120.0))
                     .show(ui, |ui| {
                         for row in &rows {
                             ui.horizontal_wrapped(|ui| {
@@ -500,6 +501,13 @@ impl App {
                             ui.separator();
                         }
                     });
+                // 共用孔區段（草圖外型）：與零件條目同在零件庫、標籤區分
+                egui::ScrollArea::vertical()
+                    .id_salt("shared_holes_scroll")
+                    .max_height(280.0)
+                    .show(ui, |ui| {
+                        shared_action = self.shared_section_ui(ui);
+                    });
             });
         self.parts.open &= open;
         match action {
@@ -518,6 +526,10 @@ impl App {
                 self.delete_part(part_id);
             }
             None => {}
+        }
+        if let Some(shared_action) = shared_action {
+            let now_sec = ctx.input(|i| i.time);
+            self.apply_shared_panel_action(shared_action, now_sec);
         }
     }
 
