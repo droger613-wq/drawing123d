@@ -173,6 +173,9 @@ struct App {
     sketch_session: Option<SketchSession>,
     feature_session: Option<FeatureSession>,
     feature_preview: Option<(String, DisplayMesh, DMat4)>,
+    /// 進行中特徵預覽的世界矩陣（session 回的 host 座標系，送 worker 時存下，
+    /// 結果回來時配對使用；不可再用草圖矩陣推算）
+    pending_preview_world: DMat4,
     pending_verify: Option<(u64, Command)>,
     chrome: chrome::ChromeState,
     panels: panels::PanelState,
@@ -234,6 +237,7 @@ impl App {
             sketch_session: None,
             feature_session: None,
             feature_preview: None,
+            pending_preview_world: DMat4::IDENTITY,
             pending_verify: None,
             chrome: Default::default(),
             panels: Default::default(),
@@ -324,10 +328,11 @@ impl App {
         fs.preview_sig = sig;
         fs.err_msg = None;
         match fs.preview_request_geom(&self.session, &self.i18n) {
-            Ok(geom) => {
+            Ok((geom, world)) => {
                 let req_id = self.next_req_id;
                 self.next_req_id += 1;
                 fs.preview_req_id = Some(req_id);
+                self.pending_preview_world = world;
                 self.worker.submit(WorkerTask::FeaturePreview { request_id: req_id, geom });
             }
             Err(e) => {
@@ -491,7 +496,7 @@ impl App {
                         && fs.preview_req_id == Some(request_id)
                     {
                         fs.preview_req_id = None;
-                        let world = fs.preview_world_matrix(&self.session.doc);
+                        let world = self.pending_preview_world;
                         match result {
                             Ok(out) => {
                                 let pkey = format!("__preview_{request_id}");
@@ -1526,9 +1531,7 @@ impl App {
 
         // 5. 參數特徵操作箭頭尺寸標籤與旋轉軸提示
         if let Some(fs) = &self.feature_session {
-            if let Some(d) = fs.arrow_dim_overlay(&self.camera, vp_h, &self.i18n) {
-                dim_overlays.push(d);
-            }
+            dim_overlays.extend(fs.arrow_dim_overlays(&self.camera, vp_h, &self.i18n));
             if let FeatureKind::RevolveSketch { sketch_world, .. } = &fs.kind {
                 let (p, d) = match (fs.axis_mode, &fs.kind) {
                     (RevolveAxisMode::CustomEdge, FeatureKind::RevolveSketch { custom_axis: Some(ax), .. }) => {
@@ -2028,7 +2031,8 @@ impl eframe::App for App {
             let feature_arrow = self
                 .feature_session
                 .as_ref()
-                .and_then(|fs| fs.arrow_draw(&self.camera, rect.height()));
+                .map(|fs| fs.arrow_draws(&self.camera, rect.height()))
+                .unwrap_or_default();
             let feature_arrow_dragging = self.feature_session.as_ref().is_some_and(|fs| fs.arrow_dragging);
             let (face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays) =
                 self.build_overlays(rect.height());
@@ -2081,9 +2085,9 @@ impl eframe::App for App {
                             fs.arrow_hovered = hit;
                         }
                     }
-                    ViewportEvent::FeatureArrowPress { local_x, local_y, width, height } => {
+                    ViewportEvent::FeatureArrowPress { axis, local_x, local_y, width, height } => {
                         if let Some(fs) = &mut self.feature_session {
-                            fs.begin_arrow_drag(&self.camera, local_x, local_y, width, height);
+                            fs.begin_arrow_drag(&self.camera, local_x, local_y, width, height, axis);
                         }
                     }
                     ViewportEvent::FeatureArrowDragMove { local_x, local_y, width, height } => {

@@ -7,6 +7,7 @@ use egui_wgpu::wgpu::util::DeviceExt;
 use geom::material::{effective_color, material_preset, parse_hex_color as geom_parse_hex};
 use geom::{DisplayMesh, MaterialSpec};
 use gizmo_mesh::{build_gizmo_draw_calls, GizmoDrawCall, GizmoMeshKind, GizmoMeshSet, GizmoVertex};
+pub use gizmo_mesh::AXIS_COLORS;
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{HashMap, HashSet};
 use viewport::gizmo::{GizmoHandle, GizmoMode};
@@ -119,6 +120,9 @@ pub struct FeatureArrowDraw {
     pub scale: f32,
     pub color: [f32; 3],
     pub hovered: bool,
+    /// 世界軸編號（0=X、1=Y、2=Z）；微調邊緣的三支箭頭各帶一軸，
+    /// 其他特徵的單支方向箭頭為 `None`。
+    pub axis: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -185,7 +189,7 @@ pub struct ViewportRenderParams<'a> {
     pub sketch_fills: &'a [SketchFillOverlay],
     pub thick_lines: &'a [ThickLineSegment],
     pub point_markers: &'a [PointMarker],
-    pub feature_arrow: Option<FeatureArrowDraw>,
+    pub feature_arrow: &'a [FeatureArrowDraw],
 }
 
 struct GpuMeshEntry {
@@ -1025,7 +1029,7 @@ impl GpuViewport {
             Some(g) if g.visible => build_gizmo_draw_calls(g.mode, g.center, g.scale, g.hover, g.active),
             _ => Vec::new(),
         };
-        if let Some(fa) = params.feature_arrow {
+        for (i, fa) in params.feature_arrow.iter().enumerate() {
             let rot = Quat::from_rotation_arc(Vec3::Z, fa.dir.normalize_or(Vec3::Z));
             let s = fa.scale.max(1.0);
             gizmo_calls.push(GizmoDrawCall {
@@ -1035,13 +1039,16 @@ impl GpuViewport {
                 opacity: 1.0,
                 highlighted: fa.hovered,
             });
-            gizmo_calls.push(GizmoDrawCall {
-                kind: GizmoMeshKind::Sphere,
-                model: Mat4::from_scale_rotation_translation(Vec3::splat(s * 0.075), Quat::IDENTITY, fa.origin),
-                color: [0.97, 0.98, 1.0],
-                opacity: 1.0,
-                highlighted: fa.hovered,
-            });
+            // 中心球只畫第一支（微調三支箭頭共用同一個起點）
+            if i == 0 {
+                gizmo_calls.push(GizmoDrawCall {
+                    kind: GizmoMeshKind::Sphere,
+                    model: Mat4::from_scale_rotation_translation(Vec3::splat(s * 0.075), Quat::IDENTITY, fa.origin),
+                    color: [0.97, 0.98, 1.0],
+                    opacity: 1.0,
+                    highlighted: fa.hovered,
+                });
+            }
         }
 
         // 上傳動態疊加幾何（面高亮／草圖填色、粗線段、端點標記）

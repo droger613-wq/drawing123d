@@ -66,7 +66,7 @@ pub struct GizmoDrawCall {
     pub highlighted: bool,
 }
 
-const AXIS_COLORS: [[f32; 3]; 3] = [
+pub const AXIS_COLORS: [[f32; 3]; 3] = [
     [0.910, 0.251, 0.173], // X 紅 #e8402c
     [0.184, 0.682, 0.247], // Y 綠 #2fae3f
     [0.184, 0.435, 0.878], // Z 藍 #2f6fe0

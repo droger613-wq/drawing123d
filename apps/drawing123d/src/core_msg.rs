@@ -101,6 +101,7 @@ const EXACT: &[(&str, &str)] = &[
     ("網格物件無法直接套用 B-rep 特徵，請先用「修改」→「網格轉實體」", "err.core_feature.mesh_no_feature"),
     ("找不到可編輯的實體物件", "err.core_feature.no_editable"),
     ("組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）", "err.core_feature.instance_no_feature"),
+    ("草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打孔請改用孔規格，改形狀請到零件庫編輯零件幾何", "err.core_feature.instance_host_no_boolean"),
     ("更新實體特徵失敗", "err.core_feature.update_failed"),
     ("擠出距離不可為 0", "err.core_feature.extrude_zero"),
     ("拔模角度必須介於 -89° 到 89° 之間", "err.core_feature.draft_range"),

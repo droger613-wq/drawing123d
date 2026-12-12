@@ -1863,6 +1863,7 @@ no_host = "沒有可以{a}的實體：請把草圖放在實體的面上，或改
 mesh_no_feature = "網格物件無法直接套用 B-rep 特徵，請先用「修改」→「網格轉實體」"
 no_editable = "找不到可編輯的實體物件"
 instance_no_feature = "組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）"
+instance_host_no_boolean = "草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打孔請改用孔規格，改形狀請到零件庫編輯零件幾何"
 update_failed = "更新實體特徵失敗"
 extrude_zero = "擠出距離不可為 0"
 draft_range = "拔模角度必須介於 -89° 到 89° 之間"
