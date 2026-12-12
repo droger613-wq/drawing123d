@@ -308,6 +308,8 @@ const EXACT: &[(&str, &str)] = &[
     ("這個實體包含多個分離的實體，無法納入零件庫；請先分開成單一實體", "err.core_session.part_solid_multi"),
     ("這個實體包含多個分離的實體，無法存成單一零件；請先合併成單一實體", "err.core_session.part_solid_multi_save"),
     ("正在編輯零件，請先完成或取消零件編輯", "err.core_session.part_edit_busy"),
+    ("編輯零件期間不能刪除孔規格或共用孔定義（原文件可能還有孔引用），請完成或取消編輯後再刪", "err.core_session.part_edit_delete_def"),
+    ("編輯場景有多個實體，孔無法存回零件；請先合併成單一實體", "err.core_session.part_edit_holes_multi"),
     ("目前不在零件編輯中", "err.core_session.part_edit_none"),
     ("編輯結果包含多個分離的實體，無法存回零件庫；請先合併成單一實體", "err.core_session.part_edit_multi"),
     ("零件幾何轉換失敗，無法存回零件庫", "err.core_session.part_edit_convert_failed"),

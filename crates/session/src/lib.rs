@@ -145,13 +145,17 @@ pub enum Command {
     /// `name`／`path` 是來源 STEP 檔名與路徑，`proto_id` 是新檔中要用的原型編號。
     ReimportPart { part_id: String, data: String, hash: String, name: String, path: Option<String>, proto_id: u32, asm: StepAssembly },
     /// 進入零件編輯：把零件幾何打開成一般實體的獨立編輯場景（原文件、
-    /// 歷程、選取先收起來），智慧縮放／布林／特徵等一般實體工具都能用。
-    /// 本身不改原文件、不記 Undo；完成走 `SavePartEdit`、放棄走 `CancelPartEdit`。
+    /// 歷程、選取先收起來），智慧縮放／布林／特徵等一般實體工具都能用；
+    /// 共用孔／螺紋孔也能用（場景種入原文件的孔規格／共用孔定義與
+    /// 零件模板孔，見 `BeginPartEdit` 處理）。本身不改原文件、不記
+    /// Undo；完成走 `SavePartEdit`、放棄走 `CancelPartEdit`。
     BeginPartEdit { part_id: String },
     /// 完成零件編輯：編輯後幾何已由呼叫端（UI 背景 worker）匯出成 STEP
     /// 並解析回 `asm` 驗證（必須是單一實體、單一原型、擺放為單位矩陣，
     /// 擺放已烘進幾何）；存回零件庫條目，全部連結的 Instance 一起更新，
-    /// 整批單筆 Undo。驗證失敗時留在編輯場景、原文件不動。
+    /// 編輯場景打的共用孔／螺孔同步回零件模板與全部連結零件、新規格／
+    /// 新共用孔定義合併回原文件，整批單筆 Undo。驗證失敗時留在編輯
+    /// 場景、原文件不動。
     SavePartEdit { data: String, hash: String, asm: StepAssembly },
     /// 取消零件編輯：丟掉編輯場景，回到進入編輯前的文件狀態，不記 Undo。
     CancelPartEdit,
@@ -620,9 +624,26 @@ impl Session {
     }
 
     pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
-        // 零件編輯期間：原文件收起來了，零件庫／孔規格／組裝管理與開新文件
-        // 都不能在編輯場景裡做（做了會被丟掉或對不上原文件），先擋下。
-        // 一般建模指令（基本形體、草圖、布林、特徵、智慧縮放、Undo…）照常可用。
+        // 零件編輯期間：原文件收起來了，零件庫／組裝管理與開新文件
+        // 不能在編輯場景裡做（做了會被丟掉或對不上原文件），先擋下。
+        // 一般建模指令（基本形體、草圖、布林、特徵、智慧縮放、Undo…）
+        // 照常可用。共用孔／螺紋孔也能用（0.23.1）：編輯場景種入了
+        // 原文件的孔規格／共用孔定義（同 id）與零件模板孔，打的孔在
+        // 完成編輯時同步回零件定義與全部連結零件（見 SavePartEdit）；
+        // 只有刪規格／刪共用孔定義擋下——原文件其他宿主可能還引用
+        // 它，編輯場景看不到那些引用，刪了會變孤兒引用。
+        if self.part_edit.is_some()
+            && self.shared_hole_edit.is_none()
+            && matches!(
+                cmd,
+                Command::DeleteHoleSpec { .. } | Command::DeleteSharedHole { .. }
+            )
+        {
+            return Err(
+                "編輯零件期間不能刪除孔規格或共用孔定義（原文件可能還有孔引用），請完成或取消編輯後再刪"
+                    .into(),
+            );
+        }
         if self.part_edit.is_some()
             && matches!(
                 cmd,
@@ -640,20 +661,6 @@ impl Session {
                     | Command::AddInstance { .. }
                     | Command::ReimportPart { .. }
                     | Command::BeginPartEdit { .. }
-                    | Command::AddHoleSpec { .. }
-                    | Command::UpdateHoleSpec { .. }
-                    | Command::DeleteHoleSpec { .. }
-                    | Command::AddHole { .. }
-                    | Command::DeleteHole { .. }
-                    | Command::SetHoleSpec { .. }
-                    | Command::ReplaceHoleSpec { .. }
-                    | Command::CaptureSharedHole { .. }
-                    | Command::RenameSharedHole { .. }
-                    | Command::DeleteSharedHole { .. }
-                    | Command::ApplySharedHole { .. }
-                    | Command::DeleteSharedHoleUse { .. }
-                    | Command::UpdateSharedHole { .. }
-                    | Command::BeginSharedHoleEdit { .. }
             )
         {
             return Err("正在編輯零件，請先完成或取消零件編輯".into());
@@ -677,6 +684,11 @@ impl Session {
                     | Command::AddInstance { .. }
                     | Command::ReimportPart { .. }
                     | Command::BeginPartEdit { .. }
+                    // 共用孔草圖編輯可以巢狀在零件編輯裡（0.23.1）：
+                    // 完成／取消零件編輯要等草圖編輯結束，免得還原
+                    // 順序把兩個編輯場景的原文件弄混
+                    | Command::SavePartEdit { .. }
+                    | Command::CancelPartEdit
                     | Command::AddHoleSpec { .. }
                     | Command::UpdateHoleSpec { .. }
                     | Command::DeleteHoleSpec { .. }
@@ -992,6 +1004,16 @@ impl Session {
                 // 之後智慧縮放／布林／特徵等工具都作用在這顆實體上；
                 // 完成時把世界擺放烘進幾何存回，所以移動／縮放都算數。
                 let mut edit_doc = Doc::default();
+                // 共用孔／螺紋孔在編輯場景也要能用（0.23.1）：種入
+                // 原文件的孔規格與共用孔定義（複本、同 id，連結不
+                // 斷），零件模板孔放到編輯實體上（id 與模板相同，
+                // 存回時以 id 差異判斷新增／刪除／改規格）。各零件
+                // 自己的 instance-local 孔不種入——它們不屬於零件
+                // 定義，存回時保留、只跟著幾何換座標。取消編輯時
+                // 整個編輯場景丟掉，種入的複本不影響原文件。
+                edit_doc.hole_specs = self.doc.hole_specs.clone();
+                edit_doc.part_library.shared_holes =
+                    self.doc.part_library.shared_holes.clone();
                 let geom = Geom::Imported {
                     format: "step".into(),
                     data: entry.data.clone(),
@@ -1000,6 +1022,10 @@ impl Session {
                     part: Some(entry.proto_id),
                 };
                 let solid_id = edit_doc.add_solid(geom, Transform::default(), &entry.name, entry.color.as_deref());
+                if let Some(SceneNode::Solid(sol)) = edit_doc.find_mut(&solid_id) {
+                    sol.holes = entry.holes.clone();
+                    sol.shared_holes = entry.shared_holes.clone();
+                }
                 let state = PartEditState {
                     part_id: entry.part_id.clone(),
                     part_name: entry.name.clone(),
@@ -1032,12 +1058,80 @@ impl Session {
                 if state.saved_doc.part(&state.part_id).is_none() {
                     return Err("找不到零件庫中的這個零件".into());
                 }
+                // 編輯場景的孔先收出來（0.23.1）：場景實體上的螺孔／
+                // 共用孔已挖洞＋種入的規格／定義，完成存回時同步回
+                // 零件定義與全部連結零件。多個實體時孔的宿主對不上
+                // 存回的單一幾何，先擋下留在編輯場景（UI 本來就擋
+                // 多實體完成，這裡是 session 層的保險）。
+                fn collect_solids<'a>(
+                    nodes: &'a [SceneNode],
+                    out: &mut Vec<&'a doc::SolidNode>,
+                ) {
+                    for n in nodes {
+                        match n {
+                            SceneNode::Solid(sol) => out.push(sol),
+                            SceneNode::Group(g) => collect_solids(&g.children, out),
+                            _ => {}
+                        }
+                    }
+                }
+                let mut solids = Vec::new();
+                collect_solids(&self.doc.nodes, &mut solids);
+                if solids.len() > 1
+                    && solids
+                        .iter()
+                        .any(|sol| !sol.holes.is_empty() || !sol.shared_holes.is_empty())
+                {
+                    return Err(
+                        "編輯場景有多個實體，孔無法存回零件；請先合併成單一實體".into(),
+                    );
+                }
+                let (new_holes, new_shared, world) = match solids.as_slice() {
+                    [sol] => (
+                        sol.holes.clone(),
+                        sol.shared_holes.clone(),
+                        self.doc.world_of(&sol.id).unwrap_or(DMat4::IDENTITY),
+                    ),
+                    _ => (Vec::new(), Vec::new(), DMat4::IDENTITY),
+                };
+                // 孔引用的規格／定義必須在編輯場景的定義清單裡
+                // （正常流程一定在；擋下是防呆，免得存回孤兒引用）
+                if new_holes
+                    .iter()
+                    .any(|h| self.doc.hole_spec(&h.spec_id).is_none())
+                {
+                    return Err("找不到孔規格".into());
+                }
+                if new_shared
+                    .iter()
+                    .any(|h| self.doc.shared_hole(&h.shared_id).is_none())
+                {
+                    return Err("找不到共用孔".into());
+                }
+                let edit_specs = self.doc.hole_specs.clone();
+                let edit_shared_defs = self.doc.part_library.shared_holes.clone();
+                let (old_holes, old_shared) = state
+                    .saved_doc
+                    .part(&state.part_id)
+                    .map(|e| (e.holes.clone(), e.shared_holes.clone()))
+                    .unwrap_or_default();
                 let state = self.end_part_edit().expect("part_edit 已確認存在");
                 let prev = self.doc.to_data();
                 let source_name = format!("{}.step", state.part_name);
                 if !self.doc.reimport_part(&state.part_id, data, hash, source_name, None, 0, None) {
                     return Err("找不到零件庫中的這個零件".into());
                 }
+                // 規格／定義合併（新增補入、改過覆寫）＋孔同步回
+                // 模板與全部連結零件，與幾何更新同一筆 Undo
+                self.doc.merge_part_edit_hole_defs(edit_specs, edit_shared_defs);
+                self.doc.apply_part_edit_holes(
+                    &state.part_id,
+                    &old_holes,
+                    &old_shared,
+                    &new_holes,
+                    &new_shared,
+                    world,
+                );
                 let count = self.doc.part_ref_count(&state.part_id);
                 self.history.push(&prev);
                 self.dirty = true;
@@ -3328,7 +3422,7 @@ fn step_asm() -> StepAssembly {
         assert!(msg.contains("正在編輯零件「底座」"), "{msg}");
         assert_eq!(s.part_editing(), Some((part_id.as_str(), "底座")));
         assert_eq!(s.doc.nodes.len(), 1);
-        assert!(s.doc.part_library.is_empty(), "編輯場景不帶原零件庫");
+        assert!(s.doc.part_library.parts.is_empty(), "編輯場景不帶零件條目（只種入共用孔定義）");
         let edit_id = s.selection[0].clone();
         match s.doc.get(&edit_id) {
             Some(SceneNode::Solid(sol)) => {
@@ -3337,12 +3431,12 @@ fn step_asm() -> StepAssembly {
             other => panic!("expected edit solid, got {other:?}"),
         }
 
-        // 編輯期間零件庫／孔規格／開新文件被擋下，一般建模照常
+        // 編輯期間零件庫／開新文件被擋下，一般建模照常；共用孔／
+        // 螺紋孔可用（0.23.1，規格種入同 id），只有刪規格擋下
         assert!(s.execute(Command::DeletePart { part_id: part_id.clone() }).is_err());
         assert!(s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).is_err());
-        assert!(s
-            .execute(Command::AddHoleSpec { name: "孔 B".into(), diameter: 4.0, thread: None, pitch: None, depth: None, countersink: None })
-            .is_err());
+        assert_eq!(s.doc.hole_specs.len(), 1, "原文件規格種入編輯場景");
+        assert!(s.execute(Command::DeleteHoleSpec { spec_id: s.doc.hole_specs[0].id.clone() }).is_err());
         assert!(s.execute(Command::NewDoc).is_err());
         assert!(s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).is_err(), "不能重複進入編輯");
         s.execute(Command::SmartScale { id: edit_id.clone(), factor: [2.0, 1.0, 1.0], offset: [0.0; 3] }).unwrap();
@@ -3408,6 +3502,355 @@ fn step_asm() -> StepAssembly {
         assert_eq!(s.doc.part(&part_id).unwrap().source_step_hash, "hash-v2");
         assert_eq!(s.doc.part_ref_count(&part_id), 2);
         assert_eq!(s.selection, vec![solid_id]);
+    }
+
+    /// 零件編輯打孔測試的共同場景：底座變零件（模板有 1 螺孔＋
+    /// 1 共用孔），場景 2 顆零件，第一顆另有一顆 instance-local 螺孔。
+    /// 回傳 (session, part_id, 第一顆 id, 第二顆 id, spec_id, shared_id)。
+    fn part_edit_holes_scene() -> (Session, String, String, String, String, String) {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        let solid_id = s.selection[0].clone();
+        s.execute(Command::AddHoleSpec {
+            name: "M6".into(),
+            diameter: 5.0,
+            thread: Some("M6 × 1.0".into()),
+            pitch: Some(1.0),
+            depth: None,
+            countersink: None,
+        })
+        .unwrap();
+        let spec_id = s.doc.hole_specs[0].id.clone();
+        s.execute(Command::AddHole {
+            target: HoleTarget::Solid(solid_id.clone()),
+            position: [-5.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: spec_id.clone(),
+            depth_override: None,
+        })
+        .unwrap();
+        s.execute(Command::AddSketch {
+            t: Transform::default(),
+            host_id: None,
+            name: None,
+            entities: vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }],
+        })
+        .unwrap();
+        let sketch_id = s.selection[0].clone();
+        s.execute(Command::CaptureSharedHole { node_id: sketch_id, name: "圓孔".into() }).unwrap();
+        let shared_id = s.doc.part_library.shared_holes[0].id.clone();
+        s.execute(Command::ApplySharedHole {
+            target: SharedHoleTarget::Solid(solid_id.clone()),
+            shared_id: shared_id.clone(),
+            position: [5.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            x_dir: [1.0, 0.0, 0.0],
+            depth: None,
+        })
+        .unwrap();
+        s.execute(Command::AddSolidToLibrary {
+            solid_id: solid_id.clone(),
+            name: "底座".into(),
+            data: "ISO-10303-21;base".into(),
+            hash: "hash-base".into(),
+            source_name: "底座.step".into(),
+            asm: single_step_asm(),
+        })
+        .unwrap();
+        let part_id = s.doc.part_library.parts[0].part_id.clone();
+        s.execute(Command::AddInstance {
+            part_id: part_id.clone(),
+            t: Transform { p: [50.0, 0.0, 0.0], ..Default::default() },
+        })
+        .unwrap();
+        let inst2_id = s.selection[0].clone();
+        // 第一顆自己的 instance-local 螺孔（不屬於零件定義）
+        s.execute(Command::AddHole {
+            target: HoleTarget::Instance { assembly_id: None, instance_id: solid_id.clone() },
+            position: [0.0, 5.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: spec_id.clone(),
+            depth_override: None,
+        })
+        .unwrap();
+        (s, part_id, solid_id, inst2_id, spec_id, shared_id)
+    }
+
+    fn instance_hole_counts(s: &Session, id: &str) -> (usize, usize) {
+        match s.doc.get(id) {
+            Some(SceneNode::Instance(i)) => (i.holes.len(), i.shared_holes.len()),
+            other => panic!("expected instance node, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn part_edit_drill_holes_syncs_all_instances_and_template() {
+        let (mut s, part_id, inst1, inst2, spec_id, shared_id) = part_edit_holes_scene();
+        assert_eq!(instance_hole_counts(&s, &inst1), (2, 1));
+        assert_eq!(instance_hole_counts(&s, &inst2), (1, 1));
+
+        // 進入編輯：規格／定義種入（同 id），模板孔在編輯實體上
+        s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).unwrap();
+        let edit_id = s.selection[0].clone();
+        assert_eq!(s.doc.hole_specs.len(), 1);
+        assert_eq!(s.doc.hole_specs[0].id, spec_id);
+        assert_eq!(s.doc.part_library.shared_holes.len(), 1);
+        assert_eq!(s.doc.part_library.shared_holes[0].id, shared_id);
+        assert!(s.doc.part_library.parts.is_empty(), "零件條目本身不種入");
+        match s.doc.get(&edit_id) {
+            Some(SceneNode::Solid(sol)) => {
+                assert_eq!((sol.holes.len(), sol.shared_holes.len()), (1, 1), "模板孔種入");
+            }
+            other => panic!("expected edit solid, got {other:?}"),
+        }
+
+        // 編輯場景打孔：既有規格螺孔、既有共用孔（盲孔）、新規格＋
+        // 螺孔、新擷取共用孔＋挖洞，全部都要存回
+        s.execute(Command::AddHole {
+            target: HoleTarget::Solid(edit_id.clone()),
+            position: [-5.0, 5.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: spec_id.clone(),
+            depth_override: None,
+        })
+        .unwrap();
+        s.execute(Command::ApplySharedHole {
+            target: SharedHoleTarget::Solid(edit_id.clone()),
+            shared_id: shared_id.clone(),
+            position: [5.0, 5.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            x_dir: [1.0, 0.0, 0.0],
+            depth: Some(8.0),
+        })
+        .unwrap();
+        s.execute(Command::AddHoleSpec {
+            name: "M4".into(),
+            diameter: 3.3,
+            thread: Some("M4 × 0.7".into()),
+            pitch: Some(0.7),
+            depth: None,
+            countersink: None,
+        })
+        .unwrap();
+        let spec_b = s.doc.hole_specs[1].id.clone();
+        s.execute(Command::AddHole {
+            target: HoleTarget::Solid(edit_id.clone()),
+            position: [0.0, -5.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: spec_b.clone(),
+            depth_override: Some(HoleDepth::Blind(6.0)),
+        })
+        .unwrap();
+        s.execute(Command::AddSketch {
+            t: Transform::default(),
+            host_id: None,
+            name: None,
+            entities: vec![SketchEntity::Circle { id: "e_9".into(), c: [0.0, 0.0], r: 3.0 }],
+        })
+        .unwrap();
+        let sketch_id = s.selection[0].clone();
+        s.execute(Command::CaptureSharedHole { node_id: sketch_id, name: "大圓孔".into() }).unwrap();
+        let shared_b = s.doc.part_library.shared_holes[1].id.clone();
+        s.execute(Command::ApplySharedHole {
+            target: SharedHoleTarget::Solid(edit_id.clone()),
+            shared_id: shared_b.clone(),
+            position: [-5.0, -5.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            x_dir: [1.0, 0.0, 0.0],
+            depth: None,
+        })
+        .unwrap();
+        // 移動編輯實體：幾何烘進 STEP 時孔座標跟著換（z 10 → 15）
+        s.execute(Command::Translate { ids: vec![edit_id], delta: [0.0, 0.0, 5.0] }).unwrap();
+
+        s.execute(Command::SavePartEdit {
+            data: "ISO-10303-21;v2".into(),
+            hash: "hash-v2".into(),
+            asm: single_step_asm(),
+        })
+        .unwrap();
+        assert!(s.part_editing().is_none());
+        // 模板更新、新規格／新定義合併回原文件（id 不變，連結不斷）
+        let entry = s.doc.part(&part_id).unwrap();
+        assert_eq!((entry.holes.len(), entry.shared_holes.len()), (3, 2));
+        assert!(entry.holes.iter().all(|h| h.position[2] == 15.0), "模板孔座標跟著幾何烘入");
+        assert_eq!(s.doc.hole_specs.len(), 2);
+        assert!(s.doc.hole_spec(&spec_b).is_some());
+        assert_eq!(s.doc.part_library.shared_holes.len(), 2);
+        assert!(s.doc.shared_hole(&shared_b).is_some());
+        // 全部零件一起更新；第一顆的 instance-local 孔保留並跟著換座標
+        assert_eq!(instance_hole_counts(&s, &inst1), (4, 2));
+        assert_eq!(instance_hole_counts(&s, &inst2), (3, 2));
+        match s.doc.get(&inst1) {
+            Some(SceneNode::Instance(i)) => {
+                assert!(i.holes.iter().all(|h| h.position[2] == 15.0), "instance-local 孔也跟著幾何");
+                assert!(i.holes.iter().any(|h| h.spec_id == spec_b));
+            }
+            other => panic!("expected instance node, got {other:?}"),
+        }
+        // 之後新增的零件繼承新模板
+        s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).unwrap();
+        let inst3 = s.selection[0].clone();
+        assert_eq!(instance_hole_counts(&s, &inst3), (3, 2));
+
+        // 存回是原文件的一筆 Undo（幾何＋孔＋規格一起退／進）
+        s.execute(Command::Undo).unwrap(); // 退 AddInstance
+        s.execute(Command::Undo).unwrap(); // 退 SavePartEdit
+        assert_eq!(instance_hole_counts(&s, &inst1), (2, 1));
+        assert_eq!(instance_hole_counts(&s, &inst2), (1, 1));
+        assert_eq!(s.doc.hole_specs.len(), 1);
+        assert_eq!(s.doc.part_library.shared_holes.len(), 1);
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(instance_hole_counts(&s, &inst2), (3, 2));
+        assert_eq!(s.doc.hole_specs.len(), 2);
+
+        // roundtrip：存檔重開孔與連結都在（不新增欄位，舊檔格式相容）
+        let json = s.doc.to_project_json().unwrap();
+        let mut loaded = Doc::default();
+        assert_eq!(loaded.load_data(Doc::parse_project_json(&json).unwrap()), 0);
+        let entry = loaded.part(&part_id).unwrap();
+        assert_eq!((entry.holes.len(), entry.shared_holes.len()), (3, 2));
+        assert_eq!(loaded.hole_specs.len(), 2);
+        assert_eq!(loaded.part_library.shared_holes.len(), 2);
+    }
+
+    #[test]
+    fn part_edit_holes_cancel_restores_and_delete_modify_sync() {
+        let (mut s, part_id, inst1, inst2, spec_id, shared_id) = part_edit_holes_scene();
+        // 第二規格先在原文件建好（改規格同步測試用）
+        s.execute(Command::AddHoleSpec {
+            name: "M4".into(),
+            diameter: 3.3,
+            thread: Some("M4 × 0.7".into()),
+            pitch: Some(0.7),
+            depth: None,
+            countersink: None,
+        })
+        .unwrap();
+        let spec_b = s.doc.hole_specs[1].id.clone();
+
+        // 取消還原：編輯場景刪孔、改規格、改名、新規格都不進原文件
+        s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).unwrap();
+        let edit_id = s.selection[0].clone();
+        let (hole_id, use_id) = match s.doc.get(&edit_id) {
+            Some(SceneNode::Solid(sol)) => (sol.holes[0].id.clone(), sol.shared_holes[0].id.clone()),
+            other => panic!("expected edit solid, got {other:?}"),
+        };
+        s.execute(Command::DeleteHole { target: HoleTarget::Solid(edit_id.clone()), hole_id }).unwrap();
+        s.execute(Command::DeleteSharedHoleUse {
+            target: SharedHoleTarget::Solid(edit_id.clone()),
+            hole_id: use_id,
+        })
+        .unwrap();
+        s.execute(Command::UpdateHoleSpec {
+            spec_id: spec_id.clone(),
+            name: "M6".into(),
+            diameter: 4.0,
+            thread: Some("M6 × 1.0".into()),
+            pitch: Some(1.0),
+            depth: None,
+            countersink: None,
+        })
+        .unwrap();
+        s.execute(Command::RenameSharedHole { shared_id: shared_id.clone(), name: "改名孔".into() }).unwrap();
+        s.execute(Command::CancelPartEdit).unwrap();
+        assert_eq!(s.doc.hole_spec(&spec_id).unwrap().diameter, 5.0, "取消不改原規格");
+        assert_eq!(s.doc.shared_hole(&shared_id).unwrap().name, "圓孔", "取消不改原定義");
+        let entry = s.doc.part(&part_id).unwrap();
+        assert_eq!((entry.holes.len(), entry.shared_holes.len()), (1, 1));
+        assert_eq!(instance_hole_counts(&s, &inst1), (2, 1));
+        assert_eq!(instance_hole_counts(&s, &inst2), (1, 1));
+
+        // 完成存回：模板螺孔改規格、共用孔已挖洞刪除，全部零件同步；
+        // instance-local 孔保留
+        s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).unwrap();
+        let edit_id = s.selection[0].clone();
+        let (hole_id, use_id) = match s.doc.get(&edit_id) {
+            Some(SceneNode::Solid(sol)) => (sol.holes[0].id.clone(), sol.shared_holes[0].id.clone()),
+            other => panic!("expected edit solid, got {other:?}"),
+        };
+        s.execute(Command::SetHoleSpec {
+            target: HoleTarget::Solid(edit_id.clone()),
+            hole_id,
+            spec_id: spec_b.clone(),
+        })
+        .unwrap();
+        s.execute(Command::DeleteSharedHoleUse {
+            target: SharedHoleTarget::Solid(edit_id),
+            hole_id: use_id,
+        })
+        .unwrap();
+        s.execute(Command::SavePartEdit {
+            data: "ISO-10303-21;v2".into(),
+            hash: "hash-v2".into(),
+            asm: single_step_asm(),
+        })
+        .unwrap();
+        let entry = s.doc.part(&part_id).unwrap();
+        assert_eq!((entry.holes.len(), entry.shared_holes.len()), (1, 0));
+        assert_eq!(entry.holes[0].spec_id, spec_b);
+        assert_eq!(instance_hole_counts(&s, &inst1), (2, 0), "local 孔保留、模板共用孔移除");
+        assert_eq!(instance_hole_counts(&s, &inst2), (1, 0));
+        match s.doc.get(&inst2) {
+            Some(SceneNode::Instance(i)) => assert_eq!(i.holes[0].spec_id, spec_b, "改規格同步到全部零件"),
+            other => panic!("expected instance node, got {other:?}"),
+        }
+        match s.doc.get(&inst1) {
+            Some(SceneNode::Instance(i)) => {
+                assert!(i.holes.iter().any(|h| h.spec_id == spec_id), "local 孔規格不動");
+                assert!(i.holes.iter().any(|h| h.spec_id == spec_b));
+            }
+            other => panic!("expected instance node, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn part_edit_nested_shared_hole_edit_and_delete_def_blocked() {
+        let (mut s, part_id, _inst1, inst2, spec_id, shared_id) = part_edit_holes_scene();
+        s.execute(Command::BeginPartEdit { part_id: part_id.clone() }).unwrap();
+        // 刪規格／刪定義擋下（原文件其他宿主可能還引用）
+        let err = s.execute(Command::DeleteHoleSpec { spec_id: spec_id.clone() }).unwrap_err();
+        assert!(err.contains("不能刪除孔規格或共用孔定義"), "{err}");
+        let err = s.execute(Command::DeleteSharedHole { shared_id: shared_id.clone() }).unwrap_err();
+        assert!(err.contains("不能刪除孔規格或共用孔定義"), "{err}");
+
+        // 巢狀編輯共用孔草圖：期間不能完成／取消零件編輯
+        s.execute(Command::BeginSharedHoleEdit { shared_id: shared_id.clone() }).unwrap();
+        assert!(s.shared_hole_editing().is_some());
+        assert!(s.part_editing().is_some(), "零件編輯仍在外層");
+        assert!(s
+            .execute(Command::SavePartEdit {
+                data: "x".into(),
+                hash: "h".into(),
+                asm: single_step_asm(),
+            })
+            .is_err());
+        assert!(s.execute(Command::CancelPartEdit).is_err());
+        let sketch_id = s.selection[0].clone();
+        s.execute(Command::SetSketchEntities {
+            id: sketch_id,
+            entities: vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 4.0 }],
+        })
+        .unwrap();
+        s.execute(Command::SaveSharedHoleEdit).unwrap();
+        assert!(s.shared_hole_editing().is_none());
+        assert!(s.part_editing().is_some(), "回到零件編輯場景");
+        // 草圖存回的是編輯場景的定義複本（r4），原文件等完成編輯才合併
+        match &s.doc.shared_hole(&shared_id).unwrap().entities[0] {
+            SketchEntity::Circle { r, .. } => assert_eq!(*r, 4.0),
+            other => panic!("expected circle, got {other:?}"),
+        }
+        s.execute(Command::SavePartEdit {
+            data: "ISO-10303-21;v2".into(),
+            hash: "hash-v2".into(),
+            asm: single_step_asm(),
+        })
+        .unwrap();
+        match &s.doc.shared_hole(&shared_id).unwrap().entities[0] {
+            SketchEntity::Circle { r, .. } => assert_eq!(*r, 4.0, "定義合併回原文件"),
+            other => panic!("expected circle, got {other:?}"),
+        }
+        assert_eq!(instance_hole_counts(&s, &inst2), (1, 1), "已挖洞保留、依新外型重挖");
     }
 
     #[test]

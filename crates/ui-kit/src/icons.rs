@@ -37,6 +37,13 @@ impl Icons {
             paint_make_part(ui, rect, alpha);
             return;
         }
+        // 「爆炸圖」同理不在圖集裡（0.23.1 重設計）：原本借用四向
+        // 箭頭的 "move" 圖示，看起來像移動工具；改向量繪製分解
+        // 擴散感（中心方塊＋往外散開的碎片與箭頭，見 paint_exploded）。
+        if name == "exploded" {
+            paint_exploded(ui, rect, alpha);
+            return;
+        }
         let Some(i) = NAMES.iter().position(|n| *n == name) else { return };
         let (col, row) = ((i as u32 % COLS) as f32, (i as u32 / COLS) as f32);
         let uv = Rect::from_min_max(
@@ -50,31 +57,75 @@ impl Icons {
 /// 「變零件」圖示的面：等角方塊（實體）＋右上後方一顆淡色副本
 /// （變成可重複加入的零件／Instance），右下橘色加號徽章表示納入零件庫。
 /// 回傳（多邊形頂點、填色）清單，座標落在 `rect` 內；先畫後方副本。
-fn make_part_faces(rect: Rect, alpha: f32) -> Vec<(Vec<egui::Pos2>, Color32)> {
+/// 等角方塊三面：頂面最亮、左面中間、右面最暗（比照圖集 box）。
+/// `cx`／`cy`／`r` 是以圖示邊長為 1 的正規化座標。
+fn cube_faces(rect: Rect, cx: f32, cy: f32, r: f32, cols: [Color32; 3]) -> Vec<(Vec<egui::Pos2>, Color32)> {
     let u = rect.width().min(rect.height());
     let at = |x: f32, y: f32| pos2(rect.left() + x * u, rect.top() + y * u);
-    // 等角方塊三面：頂面最亮、左面中間、右面最暗（比照圖集 box）
-    let cube = |cx: f32, cy: f32, r: f32, cols: [Color32; 3]| {
-        let (top, ur, lr, bot, ll, ul, c) = (
-            at(cx, cy - r),
-            at(cx + r * 0.87, cy - r * 0.5),
-            at(cx + r * 0.87, cy + r * 0.5),
-            at(cx, cy + r),
-            at(cx - r * 0.87, cy + r * 0.5),
-            at(cx - r * 0.87, cy - r * 0.5),
-            at(cx, cy),
-        );
-        [
-            (vec![top, ur, c, ul], cols[0]),
-            (vec![ul, c, bot, ll], cols[1]),
-            (vec![c, ur, lr, bot], cols[2]),
-        ]
-    };
+    let (top, ur, lr, bot, ll, ul, c) = (
+        at(cx, cy - r),
+        at(cx + r * 0.87, cy - r * 0.5),
+        at(cx + r * 0.87, cy + r * 0.5),
+        at(cx, cy + r),
+        at(cx - r * 0.87, cy + r * 0.5),
+        at(cx - r * 0.87, cy - r * 0.5),
+        at(cx, cy),
+    );
+    vec![
+        (vec![top, ur, c, ul], cols[0]),
+        (vec![ul, c, bot, ll], cols[1]),
+        (vec![c, ur, lr, bot], cols[2]),
+    ]
+}
+
+fn make_part_faces(rect: Rect, alpha: f32) -> Vec<(Vec<egui::Pos2>, Color32)> {
     let rgb = |r, g, b| Color32::from_rgb(r, g, b).gamma_multiply(alpha);
     let mut faces = Vec::new();
-    faces.extend(cube(0.60, 0.35, 0.29, [rgb(207, 228, 247), rgb(185, 214, 242), rgb(165, 199, 235)]));
-    faces.extend(cube(0.40, 0.55, 0.35, [rgb(169, 207, 238), rgb(106, 169, 224), rgb(74, 134, 197)]));
+    faces.extend(cube_faces(rect, 0.60, 0.35, 0.29, [rgb(207, 228, 247), rgb(185, 214, 242), rgb(165, 199, 235)]));
+    faces.extend(cube_faces(rect, 0.40, 0.55, 0.35, [rgb(169, 207, 238), rgb(106, 169, 224), rgb(74, 134, 197)]));
     faces
+}
+
+/// 「爆炸圖」圖示的面：中心一顆實心方塊，四角各一顆較小、較淡的
+/// 碎片方塊往外散開（分解擴散感，與四向移動箭頭區分）。先畫碎片
+/// 再畫中心；座標落在 `rect` 內，24px 下仍可辨識。
+fn exploded_faces(rect: Rect, alpha: f32) -> Vec<(Vec<egui::Pos2>, Color32)> {
+    let rgb = |r, g, b| Color32::from_rgb(r, g, b).gamma_multiply(alpha);
+    let frag = [rgb(207, 228, 247), rgb(165, 199, 235), rgb(133, 176, 222)];
+    let mut faces = Vec::new();
+    for (cx, cy) in [(0.17, 0.17), (0.83, 0.17), (0.17, 0.83), (0.83, 0.83)] {
+        faces.extend(cube_faces(rect, cx, cy, 0.13, frag));
+    }
+    faces.extend(cube_faces(
+        rect,
+        0.50,
+        0.50,
+        0.21,
+        [rgb(169, 207, 238), rgb(106, 169, 224), rgb(74, 134, 197)],
+    ));
+    faces
+}
+
+fn paint_exploded(ui: &Ui, rect: Rect, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let outline = Color32::from_rgb(29, 58, 95).gamma_multiply(alpha);
+    let stroke = Stroke::new((u * 0.04).max(1.0), outline);
+    for (pts, fill) in exploded_faces(rect, alpha) {
+        ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+    }
+    // 中心往四角的橘色短箭頭：強調「往外散開」，與碎片同方向
+    let arrow = Stroke::new((u * 0.055).max(1.0), Color32::from_rgb(243, 156, 44).gamma_multiply(alpha));
+    let at = |x: f32, y: f32| pos2(rect.left() + x * u, rect.top() + y * u);
+    for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let from = at(0.50 + sx * 0.16, 0.50 + sy * 0.16);
+        let to = at(0.50 + sx * 0.27, 0.50 + sy * 0.27);
+        ui.painter().line_segment([from, to], arrow);
+        // 箭頭兩翼（沿對角方向往回張開）
+        let back = vec2(-sx, -sy) * (u * 0.07);
+        let side = vec2(-sy, sx) * (u * 0.045);
+        ui.painter().line_segment([to, to + back + side], arrow);
+        ui.painter().line_segment([to, to + back - side], arrow);
+    }
 }
 
 fn paint_make_part(ui: &Ui, rect: Rect, alpha: f32) {
@@ -199,6 +250,20 @@ mod tests {
         assert_eq!(size[0], COLS * CELL);
         assert!(NAMES.len() as u32 <= COLS * (size[1] / CELL));
         assert_eq!(rgba.len(), (size[0] * size[1] * 4) as usize);
+    }
+
+    #[test]
+    fn exploded_faces_stay_inside_rect() {
+        // 向量圖示在下拉選單以 20–24px 繪製，頂點不得溢出圖示矩形
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(24.0, 24.0));
+        let faces = exploded_faces(rect, 1.0);
+        assert_eq!(faces.len(), 15, "四角碎片＋中心方塊各三面");
+        for (pts, _) in &faces {
+            assert_eq!(pts.len(), 4);
+            for p in pts {
+                assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
+            }
+        }
     }
 
     #[test]

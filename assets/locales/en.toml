@@ -701,7 +701,7 @@ edit = "Edit"
 edit_geometry = "Edit Geometry"
 edit_geometry_hover = "Open the part geometry for editing (smart scale, boolean, features, etc.); all instances update when done"
 editing_title = "Editing part \"{name}\""
-editing_hint = "Modify this part with the regular solid tools (smart scale, boolean, features, etc.). All instances update when you finish; cancelling keeps the original part."
+editing_hint = "Modify this part with the regular solid tools (smart scale, boolean, features, etc.). Shared holes and thread holes can also be drilled here; holes sync to every part when you finish. Cancelling keeps the original part."
 editing_saving = "Saving the edited geometry back to the part library…"
 edit_finish = "Finish Editing"
 edit_cancel = "Cancel Editing"
@@ -1493,7 +1493,7 @@ body = "“Object tree” on the top toolbar is a drop-down menu (like Basic sha
 
 [help.part_library]
 title = "Part library and “Make part”"
-body = "• Select an ordinary solid and press “Make part” in the bottom toolbar; the solid becomes the first placement of a new part definition, in place. Every part placed from the library afterwards shares the same geometry.\n• To change the shape, use “Edit geometry” in the part library: a separate editing scene (smart scale, booleans, fillets, sketch extrusion). Saving updates every part and keeps each part's own holes; cancelling restores everything.\n• Smart adjust does not apply directly to a part; change the shape via “Edit geometry”.\n• Shared holes already on the solid are stored as a template when it becomes a part, and newly placed parts inherit all of them.\n• File formats: the part library, links, holes, constraints, explode state and hidden/color only survive in .d123; exported STEP keeps finished geometry only. Save work as .d123; export STEP/STL for delivery, machining or printing."
+body = "• Select an ordinary solid and press “Make part” in the bottom toolbar; the solid becomes the first placement of a new part definition, in place. Every part placed from the library afterwards shares the same geometry.\n• To change the shape, use “Edit geometry” in the part library: a separate editing scene (smart scale, booleans, fillets, sketch extrusion). Saving updates every part and keeps each part's own holes; cancelling restores everything.\n• Shared holes and thread holes also work in the editing scene: the part's template holes show on the edited solid, and holes drilled here (you can also capture new shared holes, create specs, and edit shared-hole sketches here) sync to every part when you finish, and are inherited by parts placed later; deleting a template hole or changing its spec syncs the same way. Hole specs and shared-hole definitions cannot be deleted while editing (the original document may still reference them); delete them after finishing or cancelling. Note: boolean operations bake holes into the geometry and drop the link, so drill after booleans to keep holes linked.\n• Smart adjust does not apply directly to a part; change the shape via “Edit geometry”.\n• Shared holes already on the solid are stored as a template when it becomes a part, and newly placed parts inherit all of them.\n• File formats: the part library, links, holes, constraints, explode state and hidden/color only survive in .d123; exported STEP keeps finished geometry only. Save work as .d123; export STEP/STL for delivery, machining or printing."
 
 [help.shared_holes]
 title = "Shared holes"
@@ -1928,6 +1928,8 @@ part_solid_convert_failed = "Converting the solid geometry failed, so it cannot 
 part_solid_multi = "This solid contains multiple separate solids and cannot be added to the part library; split it into a single solid first"
 part_solid_multi_save = "This solid contains multiple separate solids and cannot be saved as a single part; combine it into a single solid first"
 part_edit_busy = "A part is being edited; finish or cancel part editing first"
+part_edit_delete_def = "Hole specs and shared-hole definitions cannot be deleted while editing a part (the original document may still reference them); finish or cancel editing first"
+part_edit_holes_multi = "The editing scene has multiple solids, so holes cannot be saved back to the part; combine them into a single solid first"
 part_edit_none = "Not currently editing a part"
 part_edit_multi = "The edit result contains multiple separate solids and cannot be saved back; combine it into a single solid first"
 part_edit_convert_failed = "Part geometry conversion failed; cannot save back to the part library"
