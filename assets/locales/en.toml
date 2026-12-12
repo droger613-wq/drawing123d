@@ -103,7 +103,7 @@ tip = "Build: extrude, revolve"
 
 [tool.cat.edit]
 label = "Edit"
-tip = "Delete, show / hide, material, color, object tree"
+tip = "Copy, paste, delete, show / hide, material, color"
 
 [tool.cat.group]
 tip = "Group / ungroup"
@@ -524,6 +524,10 @@ tip = "Fillet the selected edges"
 label = "Chamfer"
 tip = "Chamfer the selected edges"
 
+[tool.ctx_make_part]
+label = "Make Part"
+tip = "Make Part: add this solid to the part library so instances can be added repeatedly (parametric editing is not kept after conversion)"
+
 [panel.node]
 group = "Group"
 face2d = "2D face"
@@ -668,7 +672,7 @@ explode_default = "Restore default"
 title = "Part Library"
 open_button = "Part Library ({count})"
 empty = "The part library is empty"
-empty_hint = "Use \"Add to Library\" on a part row in the assembly tree or a solid row in the object tree; frequently used parts will appear here."
+empty_hint = "Use \"Add to Library\" on a part row in the assembly tree, or select a solid and use \"Make Part\" in the bottom toolbar; frequently used parts will appear here."
 row_detail = "Source: {source} · Part #{proto} · used by {refs} instances"
 add_instance = "Add Instance"
 add_instance_hover = "Add an instance sharing this part at the origin"
@@ -684,7 +688,6 @@ delete = "Delete"
 delete_hover = "Delete this part (blocked while instances still use it)"
 add_to_library = "Add to Library"
 add_to_library_hover = "Add this part to the part library so instances can be added repeatedly"
-add_solid_hover = "Add this solid to the part library so instances can be added repeatedly (parametric editing is not kept after conversion)"
 in_library = "Library: {name}"
 no_color = "No default color set"
 
@@ -976,6 +979,11 @@ constraint_distance = "Distance"
 constraint_angle = "Angle"
 constraint_radius = "Radius"
 constraint_enabled = "Enable this constraint (when off it does not solve, but is kept)"
+constraint_enable = "Enable"
+constraint_disable = "Disable"
+constraint_delete = "Delete"
+constraint_close = "Close"
+constraint_pick_hint = "Select an entity first (add-select for two), then click a constraint icon"
 constrained = "Fully constrained"
 unconstrained = "Under-constrained"
 
@@ -1863,6 +1871,7 @@ no_host = "No solid for {a}: put the sketch on a solid face, or choose \"New sol
 mesh_no_feature = "Features cannot be applied to a mesh; use Modify → Mesh to solid first"
 no_editable = "No editable solid was found"
 instance_no_feature = "Assembly / part-library instances cannot take this feature directly; add the part to the part library and edit its geometry there (all instances update together)"
+instance_host_no_boolean = "The sketch host is an assembly / part-library instance, so boolean features cannot be applied directly: use a hole spec to drill holes, or edit the part geometry in the part library"
 update_failed = "Failed to update the solid feature"
 extrude_zero = "Extrude distance cannot be 0"
 draft_range = "The draft angle must be between -89° and 89°"

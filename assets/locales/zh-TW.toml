@@ -103,7 +103,7 @@ tip = "建構：擠出、旋轉成形"
 
 [tool.cat.edit]
 label = "編輯"
-tip = "刪除、顯示／隱藏、材質、顏色、物件樹"
+tip = "複製、貼上、刪除、顯示／隱藏、材質、顏色"
 
 [tool.cat.group]
 tip = "群組／解除群組"
@@ -524,6 +524,10 @@ tip = "對選取的邊做圓角"
 label = "倒角"
 tip = "對選取的邊做倒角"
 
+[tool.ctx_make_part]
+label = "變零件"
+tip = "變零件：把這個實體納入零件庫，之後可重複加入 Instance（轉換後參數化編輯不保留）"
+
 [panel.node]
 group = "群組"
 face2d = "2D 面"
@@ -668,7 +672,7 @@ explode_default = "恢復預設"
 title = "零件庫"
 open_button = "零件庫（{count}）"
 empty = "零件庫目前是空的"
-empty_hint = "在組裝樹的零件列或物件樹的實體列按「納入零件庫」，常用零件就會出現在這裡。"
+empty_hint = "在組裝樹的零件列按「納入零件庫」，或選取實體後在下方工具列按「變零件」，常用零件就會出現在這裡。"
 row_detail = "來源：{source}・零件 #{proto}・{refs} 個 Instance 使用中"
 add_instance = "加入 Instance"
 add_instance_hover = "在原點加入一個共用此零件的 Instance"
@@ -684,7 +688,6 @@ delete = "刪除"
 delete_hover = "刪除此零件（仍被 Instance 使用時無法刪除）"
 add_to_library = "納入零件庫"
 add_to_library_hover = "將此零件納入零件庫，之後可重複加入 Instance"
-add_solid_hover = "將此實體納入零件庫，之後可重複加入 Instance（轉換後參數化編輯不保留）"
 in_library = "零件庫：{name}"
 no_color = "未設定預設顏色"
 
@@ -976,6 +979,11 @@ constraint_distance = "距離"
 constraint_angle = "角度"
 constraint_radius = "半徑"
 constraint_enabled = "啟用這個約束（停用時不參與求解，定義保留）"
+constraint_enable = "啟用"
+constraint_disable = "停用"
+constraint_delete = "刪除"
+constraint_close = "關閉"
+constraint_pick_hint = "先選圖元（加選可選兩個），再點約束圖示"
 constrained = "已約束"
 unconstrained = "未完全約束"
 
@@ -1863,6 +1871,7 @@ no_host = "沒有可以{a}的實體：請把草圖放在實體的面上，或改
 mesh_no_feature = "網格物件無法直接套用 B-rep 特徵，請先用「修改」→「網格轉實體」"
 no_editable = "找不到可編輯的實體物件"
 instance_no_feature = "組裝／零件庫 Instance 不能直接套用此特徵，請先納入零件庫，再到零件庫編輯零件幾何（全部 Instance 一起更新）"
+instance_host_no_boolean = "草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打孔請改用孔規格，改形狀請到零件庫編輯零件幾何"
 update_failed = "更新實體特徵失敗"
 extrude_zero = "擠出距離不可為 0"
 draft_range = "拔模角度必須介於 -89° 到 89° 之間"

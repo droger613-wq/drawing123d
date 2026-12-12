@@ -43,7 +43,7 @@ use i18n::I18n;
 use inspector::InspectorState;
 use project_files::UnsavedPrompt;
 use session::{Command, Session};
-use sketch_ctrl::{SketchClickAction, SketchSession, SketchTool, SketchUiAction};
+use sketch_ctrl::{constraint_badges, SketchClickAction, SketchSession, SketchTool, SketchUiAction};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use ui_kit::material_ui::{material_window_ui, MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts};
@@ -173,6 +173,9 @@ struct App {
     sketch_session: Option<SketchSession>,
     feature_session: Option<FeatureSession>,
     feature_preview: Option<(String, DisplayMesh, DMat4)>,
+    /// 進行中特徵預覽的世界矩陣（session 回的 host 座標系，送 worker 時存下，
+    /// 結果回來時配對使用；不可再用草圖矩陣推算）
+    pending_preview_world: DMat4,
     pending_verify: Option<(u64, Command)>,
     chrome: chrome::ChromeState,
     panels: panels::PanelState,
@@ -234,6 +237,7 @@ impl App {
             sketch_session: None,
             feature_session: None,
             feature_preview: None,
+            pending_preview_world: DMat4::IDENTITY,
             pending_verify: None,
             chrome: Default::default(),
             panels: Default::default(),
@@ -324,10 +328,11 @@ impl App {
         fs.preview_sig = sig;
         fs.err_msg = None;
         match fs.preview_request_geom(&self.session, &self.i18n) {
-            Ok(geom) => {
+            Ok((geom, world)) => {
                 let req_id = self.next_req_id;
                 self.next_req_id += 1;
                 fs.preview_req_id = Some(req_id);
+                self.pending_preview_world = world;
                 self.worker.submit(WorkerTask::FeaturePreview { request_id: req_id, geom });
             }
             Err(e) => {
@@ -491,7 +496,7 @@ impl App {
                         && fs.preview_req_id == Some(request_id)
                     {
                         fs.preview_req_id = None;
-                        let world = fs.preview_world_matrix(&self.session.doc);
+                        let world = self.pending_preview_world;
                         match result {
                             Ok(out) => {
                                 let pkey = format!("__preview_{request_id}");
@@ -1526,9 +1531,7 @@ impl App {
 
         // 5. 參數特徵操作箭頭尺寸標籤與旋轉軸提示
         if let Some(fs) = &self.feature_session {
-            if let Some(d) = fs.arrow_dim_overlay(&self.camera, vp_h, &self.i18n) {
-                dim_overlays.push(d);
-            }
+            dim_overlays.extend(fs.arrow_dim_overlays(&self.camera, vp_h, &self.i18n));
             if let FeatureKind::RevolveSketch { sketch_world, .. } = &fs.kind {
                 let (p, d) = match (fs.axis_mode, &fs.kind) {
                     (RevolveAxisMode::CustomEdge, FeatureKind::RevolveSketch { custom_axis: Some(ax), .. }) => {
@@ -1632,15 +1635,10 @@ impl App {
                 let aid = a.id.clone();
                 self.reimport_assembly(aid);
             }
-            if let SceneNode::Solid(s) = node
-                && ui
-                    .small_button(self.tr("panel.parts.add_to_library"))
-                    .on_hover_text(self.tr("panel.parts.add_solid_hover"))
-                    .clicked()
-            {
-                let sid = s.id.clone();
-                self.open_add_solid_part_dialog(sid);
-            }
+            // 一般實體「變零件」不在樹列放按鈕：0.20.5 起選取實體後在
+            // 下方情境工具列按「變零件」（panels::context_items）。
+            // 組裝 proto 列的「納入零件庫」仍在組裝樹（assembly_ctrl），
+            // proto 不是可選取節點、情境列無法指明哪一個 proto。
         });
         if let SceneNode::Assembly(a) = node
             && self.assembly_is_expanded(&a.id)
@@ -2028,7 +2026,8 @@ impl eframe::App for App {
             let feature_arrow = self
                 .feature_session
                 .as_ref()
-                .and_then(|fs| fs.arrow_draw(&self.camera, rect.height()));
+                .map(|fs| fs.arrow_draws(&self.camera, rect.height()))
+                .unwrap_or_default();
             let feature_arrow_dragging = self.feature_session.as_ref().is_some_and(|fs| fs.arrow_dragging);
             let (face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays) =
                 self.build_overlays(rect.height());
@@ -2081,9 +2080,9 @@ impl eframe::App for App {
                             fs.arrow_hovered = hit;
                         }
                     }
-                    ViewportEvent::FeatureArrowPress { local_x, local_y, width, height } => {
+                    ViewportEvent::FeatureArrowPress { axis, local_x, local_y, width, height } => {
                         if let Some(fs) = &mut self.feature_session {
-                            fs.begin_arrow_drag(&self.camera, local_x, local_y, width, height);
+                            fs.begin_arrow_drag(&self.camera, local_x, local_y, width, height, axis);
                         }
                     }
                     ViewportEvent::FeatureArrowDragMove { local_x, local_y, width, height } => {
@@ -2508,7 +2507,7 @@ impl eframe::App for App {
         if let Some(vp_rect) = vp_rect_for_prompt
             && let Some(ss) = &mut self.sketch_session
         {
-            let (ent_cnt, reg_cnt, sel_ents, cons) = match self.session.doc.find(&ss.sketch_id) {
+            let (ent_cnt, reg_cnt, sel_ents, cons, all_ents) = match self.session.doc.find(&ss.sketch_id) {
                 Some(SceneNode::Sketch(sk)) => {
                     let sig = sketch_entities_sig(&sk.entities);
                     let sel: Vec<geom::SketchEntity> = ss
@@ -2522,10 +2521,61 @@ impl eframe::App for App {
                         self.sketch_regions.get(&sig).map(Vec::len).unwrap_or(0),
                         sel,
                         sk.constraints.clone(),
+                        sk.entities.clone(),
                     )
                 }
-                _ => (0, 0, Vec::new(), Vec::new()),
+                _ => (0, 0, Vec::new(), Vec::new(), Vec::new()),
             };
+            // v0.20.5：已有約束標在圖元旁的小符號（IronCAD 式），點符號開
+            // 工具列裡的小窗（停用／啟用／刪除／改尺寸）。符號錯開在錨點
+            // 右上方，不擋端點拖曳；同錨點多個符號依 stack 橫向排開。
+            // 按鈕至少 32×30，手機觸控點得到。
+            if let Some(world) = self.session.doc.world_of(&ss.sketch_id) {
+                for badge in constraint_badges(&all_ents, &cons, &self.i18n) {
+                    let wp = world
+                        .transform_point3(DVec3::new(badge.local[0], badge.local[1], 0.0))
+                        .as_vec3();
+                    let Some(screen) = self.camera.world_to_screen(wp, vp_rect.width(), vp_rect.height())
+                    else {
+                        continue;
+                    };
+                    let pos = vp_rect.min
+                        + egui::vec2(screen[0] + 10.0 + badge.stack as f32 * 36.0, screen[1] - 38.0);
+                    let mut text = egui::RichText::new(&badge.text).size(14.0);
+                    if badge.enabled {
+                        text = text.color(egui::Color32::from_rgb(29, 78, 216));
+                    } else {
+                        text = text.strikethrough().weak();
+                    }
+                    let mut clicked = false;
+                    egui::Area::new(egui::Id::unique((
+                        "constraint_badge",
+                        &badge.constraint_id,
+                        badge.stack,
+                        badge.local[0].to_bits(),
+                        badge.local[1].to_bits(),
+                    )))
+                    .fixed_pos(pos)
+                    .constrain_to(vp_rect)
+                    .show(&ctx, |ui| {
+                        let btn = egui::Button::new(text)
+                            .min_size(egui::vec2(32.0, 30.0))
+                            .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 225))
+                            .stroke(egui::Stroke::new(
+                                1.0,
+                                if badge.enabled {
+                                    egui::Color32::from_rgb(37, 99, 235)
+                                } else {
+                                    egui::Color32::from_rgb(148, 163, 184)
+                                },
+                            ));
+                        clicked = ui.add(btn).on_hover_text(&badge.summary).clicked();
+                    });
+                    if clicked {
+                        ss.constraint_popup = Some(badge.constraint_id.clone());
+                    }
+                }
+            }
             let mut ui_act = SketchUiAction::None;
             egui::Area::new(egui::Id::unique("sketch_floating_toolbar"))
                 .fixed_pos(egui::pos2(vp_rect.left() + 12.0, vp_rect.top() + 10.0))
@@ -2932,7 +2982,8 @@ mod i18n_tests {
             "panel.parts.delete_hover",
             "panel.parts.add_to_library",
             "panel.parts.add_to_library_hover",
-            "panel.parts.add_solid_hover",
+            "tool.ctx_make_part.label",
+            "tool.ctx_make_part.tip",
             "panel.parts.in_library",
             "panel.parts.no_color",
             "dialog.parts.add_title",

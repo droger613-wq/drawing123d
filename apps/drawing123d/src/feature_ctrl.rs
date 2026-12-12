@@ -1,6 +1,5 @@
 //! P3-B 參數化 B-rep 特徵工作流程（擠出、旋轉、推拉面、圓角、倒角、抽殼、微調邊、3D 文字與即時預覽）。
 
-use doc::Doc;
 use i18n::I18n;
 use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Ui};
 use crate::platform;
@@ -13,7 +12,10 @@ use ui_kit::{num_field_unit, toolbar_button, LIGHT_CAD};
 use viewport::gizmo::gizmo_line_param;
 use viewport::Camera;
 use viewport_egui::DimOverlay;
-use viewport_gpu::FeatureArrowDraw;
+use viewport_gpu::{FeatureArrowDraw, AXIS_COLORS};
+
+/// 世界軸方向（微調邊緣箭頭與面板 ΔX/ΔY/ΔZ 同語義，都是世界座標位移）。
+const AXIS_DIRS: [GVec3; 3] = [GVec3::X, GVec3::Y, GVec3::Z];
 
 /// 字型的顯示名稱：中文字型名跟著介面語系，英文字型名（Arial 等）原樣顯示。
 fn font_label(i: usize, i18n: &I18n) -> &str {
@@ -144,8 +146,11 @@ pub struct FeatureSession {
     pub text_size_buf: String,
     /// `platform::text_fonts()` 的索引。
     pub text_font: usize,
-    pub arrow_hovered: bool,
+    /// 懸停中的箭頭索引（微調邊緣時即軸編號 0=X、1=Y、2=Z；單支箭頭為 0）。
+    pub arrow_hovered: Option<usize>,
     pub arrow_dragging: bool,
+    /// 拖拉中的世界軸（微調邊緣專用；其他特徵單支箭頭為 `None`）。
+    pub drag_axis: Option<usize>,
     drag_start_t: f32,
     drag_start_val: f64,
     pub preview_sig: String,
@@ -179,8 +184,9 @@ impl FeatureSession {
             text_buf: "Drawing123D".into(),
             text_size_buf: "20".into(),
             text_font: 0,
-            arrow_hovered: false,
+            arrow_hovered: None,
             arrow_dragging: false,
+            drag_axis: None,
             drag_start_t: 0.0,
             drag_start_val: 0.0,
             preview_sig: String::new(),
@@ -249,24 +255,6 @@ impl FeatureSession {
                 | FeatureKind::Shell { .. }
                 | FeatureKind::EdgeTweak { .. }
         )
-    }
-
-    /// 計算特徵在「世界座標」中的預覽變換矩陣（與 `Session` 送交一致）。
-    pub fn preview_world_matrix(&self, doc: &Doc) -> DMat4 {
-        match &self.kind {
-            FeatureKind::ExtrudeSketch { sketch_id, .. } => {
-                doc.world_of(sketch_id).unwrap_or(DMat4::IDENTITY)
-            }
-            FeatureKind::RevolveSketch { sketch_world, .. } => *sketch_world,
-            FeatureKind::FaceExtrude { solid_id, .. }
-            | FeatureKind::Fillet { solid_id, .. }
-            | FeatureKind::Chamfer { solid_id, .. }
-            | FeatureKind::Shell { solid_id, .. }
-            | FeatureKind::EdgeTweak { solid_id, .. } => {
-                doc.world_of(solid_id).unwrap_or(DMat4::IDENTITY)
-            }
-            FeatureKind::TextExtrude { t, .. } => doc::t_to_mat(t),
-        }
     }
 
     /// 依據當前參數組裝對應的 `session::Command`。
@@ -381,14 +369,34 @@ impl FeatureSession {
         }
     }
 
-    pub fn preview_request_geom(&self, session: &Session, i18n: &I18n) -> Result<geom::Geom, String> {
+    /// 預覽幾何與它的世界矩陣：布林結果在 host 座標系，必須用 session 回的
+    /// world 渲染，不能再套草圖矩陣（否則預覽會連同實體跑位）。
+    pub fn preview_request_geom(&self, session: &Session, i18n: &I18n) -> Result<(geom::Geom, DMat4), String> {
         let cmd = self.build_command(i18n)?;
-        let geoms = session.preview_geoms_for(&cmd)?;
-        geoms.into_iter().next().ok_or_else(|| i18n.t("err.feature.preview_failed").into())
+        let solids = session.preview_solids_for(&cmd)?;
+        solids.into_iter().next().ok_or_else(|| i18n.t("err.feature.preview_failed").into())
     }
 
     /// 取得 3D 拖拉箭頭的設定（起點、方向與比例尺）。
-    pub fn arrow_draw(&self, camera: &Camera, viewport_h: f32) -> Option<FeatureArrowDraw> {
+    /// 微調邊緣有 X/Y/Z 三支世界軸箭頭（紅/綠/藍），起點在 anchor＋完整 Δ；
+    /// 其他特徵維持單支方向箭頭，旋轉成形沒有箭頭。
+    pub fn arrow_draws(&self, camera: &Camera, viewport_h: f32) -> Vec<FeatureArrowDraw> {
+        if let FeatureKind::EdgeTweak { anchor_world, .. } = &self.kind {
+            let tip = *anchor_world
+                + GVec3::new(self.tweak_delta[0] as f32, self.tweak_delta[1] as f32, self.tweak_delta[2] as f32);
+            let scale = (camera.world_per_px(tip, viewport_h) * 84.0).clamp(6.0, 220.0);
+            return (0..3)
+                .map(|a| FeatureArrowDraw {
+                    origin: tip,
+                    dir: if self.tweak_delta[a] < -0.1 { -AXIS_DIRS[a] } else { AXIS_DIRS[a] },
+                    scale,
+                    color: AXIS_COLORS[a],
+                    hovered: self.arrow_hovered == Some(a)
+                        || (self.arrow_dragging && self.drag_axis == Some(a)),
+                    axis: Some(a),
+                })
+                .collect();
+        }
         let (origin, dir, offset_along_dir, color) = match &self.kind {
             FeatureKind::ExtrudeSketch { anchor_world, normal_world, .. }
             | FeatureKind::FaceExtrude { anchor_world, normal_world, .. }
@@ -403,25 +411,40 @@ impl FeatureSession {
             FeatureKind::Fillet { anchor_world, .. } | FeatureKind::Chamfer { anchor_world, .. } => {
                 (*anchor_world, GVec3::Z, self.radius as f32, [0.16, 0.68, 0.36])
             }
-            FeatureKind::EdgeTweak { anchor_world, .. } => {
-                (*anchor_world, GVec3::Z, self.tweak_delta[2] as f32, [0.65, 0.32, 0.88])
-            }
-            FeatureKind::RevolveSketch { .. } => return None,
+            FeatureKind::EdgeTweak { .. } => unreachable!("微調邊緣已在上方處理"),
+            FeatureKind::RevolveSketch { .. } => return Vec::new(),
         };
         let tip = origin + dir * offset_along_dir;
         let wpp = camera.world_per_px(tip, viewport_h);
         let scale = (wpp * 84.0).clamp(6.0, 220.0);
-        Some(FeatureArrowDraw {
+        vec![FeatureArrowDraw {
             origin: tip,
             dir: if offset_along_dir < -0.1 { -dir } else { dir },
             scale,
             color,
-            hovered: self.arrow_hovered || self.arrow_dragging,
-        })
+            hovered: self.arrow_hovered == Some(0) || self.arrow_dragging,
+            axis: None,
+        }]
     }
 
-    pub fn arrow_dim_overlay(&self, camera: &Camera, viewport_h: f32, i18n: &I18n) -> Option<DimOverlay> {
-        let fa = self.arrow_draw(camera, viewport_h)?;
+    pub fn arrow_dim_overlays(&self, camera: &Camera, viewport_h: f32, i18n: &I18n) -> Vec<DimOverlay> {
+        let draws = self.arrow_draws(camera, viewport_h);
+        if let FeatureKind::EdgeTweak { anchor_world, .. } = &self.kind {
+            // 三個標籤沿各自箭頭分開；尺寸線畫該軸分量（起點＝完整 Δ 扣掉該軸分量）
+            let tip = *anchor_world
+                + GVec3::new(self.tweak_delta[0] as f32, self.tweak_delta[1] as f32, self.tweak_delta[2] as f32);
+            return (0..3)
+                .map(|a| DimOverlay {
+                    from: tip - AXIS_DIRS[a] * self.tweak_delta[a] as f32,
+                    to: tip,
+                    anchor: tip + draws[a].dir * draws[a].scale * 0.6,
+                    text: format!("d{} {:.1} mm", ["X", "Y", "Z"][a], self.tweak_delta[a]),
+                })
+                .collect();
+        }
+        let Some(fa) = draws.first() else {
+            return Vec::new();
+        };
         let (base_p, text) = match &self.kind {
             FeatureKind::ExtrudeSketch { anchor_world, .. }
             | FeatureKind::FaceExtrude { anchor_world, .. }
@@ -429,30 +452,40 @@ impl FeatureSession {
             FeatureKind::Shell { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.thick_hint", &[("v", &format!("{:.1}", self.thickness))])),
             FeatureKind::Fillet { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.radius_hint", &[("v", &format!("{:.1}", self.radius))])),
             FeatureKind::Chamfer { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.chamfer_hint", &[("v", &format!("{:.1}", self.radius))])),
-            FeatureKind::EdgeTweak { anchor_world, .. } => (*anchor_world, format!("dZ {:.1} mm", self.tweak_delta[2])),
-            FeatureKind::RevolveSketch { .. } => return None,
+            FeatureKind::EdgeTweak { .. } => unreachable!("微調邊緣已在上方處理"),
+            FeatureKind::RevolveSketch { .. } => return Vec::new(),
         };
-        Some(DimOverlay {
+        vec![DimOverlay {
             from: base_p,
             to: fa.origin,
             anchor: fa.origin,
             text,
-        })
+        }]
     }
 
-    fn current_drag_scalar(&self) -> f64 {
+    fn current_drag_scalar(&self, axis: Option<usize>) -> f64 {
         match &self.kind {
             FeatureKind::ExtrudeSketch { .. }
             | FeatureKind::FaceExtrude { .. }
             | FeatureKind::TextExtrude { .. } => self.dist,
             FeatureKind::Shell { .. } => self.thickness,
             FeatureKind::Fillet { .. } | FeatureKind::Chamfer { .. } => self.radius,
-            FeatureKind::EdgeTweak { .. } => self.tweak_delta[2],
+            FeatureKind::EdgeTweak { .. } => self.tweak_delta[axis.unwrap_or(2)],
             FeatureKind::RevolveSketch { .. } => 0.0,
         }
     }
 
-    fn drag_axis_world(&self) -> Option<(GVec3, GVec3)> {
+    /// 只寫微調 Δ 的單一軸（值與面板欄位同步）；有變化回 `true`。
+    fn set_tweak_axis(&mut self, axis: usize, v: f64) -> bool {
+        if (v - self.tweak_delta[axis]).abs() <= 1e-4 {
+            return false;
+        }
+        self.tweak_delta[axis] = v;
+        self.tweak_bufs[axis] = format!("{v:.1}").trim_end_matches('0').trim_end_matches('.').into();
+        true
+    }
+
+    fn drag_axis_world(&self, axis: Option<usize>) -> Option<(GVec3, GVec3)> {
         match &self.kind {
             FeatureKind::ExtrudeSketch { anchor_world, normal_world, .. }
             | FeatureKind::FaceExtrude { anchor_world, normal_world, .. }
@@ -460,25 +493,31 @@ impl FeatureSession {
             | FeatureKind::Shell { anchor_world, normal_world, .. } => {
                 Some((*anchor_world, normal_world.normalize_or(GVec3::Z)))
             }
-            FeatureKind::Fillet { anchor_world, .. }
-            | FeatureKind::Chamfer { anchor_world, .. }
-            | FeatureKind::EdgeTweak { anchor_world, .. } => Some((*anchor_world, GVec3::Z)),
+            FeatureKind::Fillet { anchor_world, .. } | FeatureKind::Chamfer { anchor_world, .. } => {
+                Some((*anchor_world, GVec3::Z))
+            }
+            // 世界軸方向（不翻向）：沿 +軸拖 Δ 變大、沿 -軸拖變小，
+            // 與箭頭翻向顯示無關、與面板 Δ 語義一致
+            FeatureKind::EdgeTweak { anchor_world, .. } => {
+                Some((*anchor_world, AXIS_DIRS[axis.unwrap_or(2)]))
+            }
             FeatureKind::RevolveSketch { .. } => None,
         }
     }
 
-    pub fn begin_arrow_drag(&mut self, camera: &Camera, lx: f32, ly: f32, w: f32, h: f32) {
-        let Some((origin, dir)) = self.drag_axis_world() else {
+    pub fn begin_arrow_drag(&mut self, camera: &Camera, lx: f32, ly: f32, w: f32, h: f32, axis: Option<usize>) {
+        let Some((origin, dir)) = self.drag_axis_world(axis) else {
             return;
         };
         let (ro, rd) = camera.ray_from_screen(lx, ly, w, h);
         self.drag_start_t = gizmo_line_param(ro, rd, origin, dir).unwrap_or(0.0);
-        self.drag_start_val = self.current_drag_scalar();
+        self.drag_start_val = self.current_drag_scalar(axis);
+        self.drag_axis = axis;
         self.arrow_dragging = true;
     }
 
     pub fn update_arrow_drag(&mut self, camera: &Camera, lx: f32, ly: f32, w: f32, h: f32, snap_step: f64) -> bool {
-        let Some((origin, dir)) = self.drag_axis_world() else {
+        let Some((origin, dir)) = self.drag_axis_world(self.drag_axis) else {
             return false;
         };
         let (ro, rd) = camera.ray_from_screen(lx, ly, w, h);
@@ -515,11 +554,7 @@ impl FeatureSession {
                 }
             }
             FeatureKind::EdgeTweak { .. } => {
-                if (v - self.tweak_delta[2]).abs() > 1e-4 {
-                    self.tweak_delta[2] = v;
-                    self.tweak_bufs[2] = format!("{v:.1}").trim_end_matches('0').trim_end_matches('.').into();
-                    return true;
-                }
+                return self.set_tweak_axis(self.drag_axis.unwrap_or(2), v);
             }
             FeatureKind::RevolveSketch { .. } => {}
         }
@@ -528,6 +563,7 @@ impl FeatureSession {
 
     pub fn end_arrow_drag(&mut self) {
         self.arrow_dragging = false;
+        self.drag_axis = None;
     }
 
     /// 繪製參數化特徵面板，回傳是否需重算預覽／確認／取消。
@@ -540,7 +576,8 @@ impl FeatureSession {
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
-                ui.set_min_width(248.0);
+                // 固定寬：auto-size 面板寬度會被布林按鈕列換行回饋，來回震盪抖動
+                ui.set_width(280.0);
                 ui.horizontal(|ui| {
                     ui.strong(self.title(i18n));
                     if self.preview_req_id.is_some() || busy {
@@ -762,4 +799,124 @@ fn shell_dir_label(d: ShellDir, i18n: &I18n) -> &str {
         ShellDir::Out => "panel.feature.shell_out",
         ShellDir::Both => "panel.feature.shell_both",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tweak_session(delta: [f64; 3]) -> FeatureSession {
+        let mut fs = FeatureSession::new(FeatureKind::EdgeTweak {
+            solid_id: "s_1".into(),
+            edges: vec![0],
+            points: Vec::new(),
+            anchor_world: GVec3::new(10.0, 20.0, 30.0),
+            world: DMat4::IDENTITY,
+        });
+        fs.tweak_delta = delta;
+        fs
+    }
+
+    #[test]
+    fn edge_tweak_has_three_axis_arrows_at_displaced_anchor() {
+        let fs = tweak_session([0.0, 2.0, 13.0]);
+        let draws = fs.arrow_draws(&Camera::default(), 600.0);
+        assert_eq!(draws.len(), 3);
+        for (a, d) in draws.iter().enumerate() {
+            assert_eq!(d.axis, Some(a));
+            assert_eq!(d.dir, AXIS_DIRS[a], "軸 {a} 方向");
+            assert_eq!(d.color, AXIS_COLORS[a], "軸 {a} 顏色");
+            // 起點 = anchor + 完整 Δ，三支共用
+            assert_eq!(d.origin, GVec3::new(10.0, 22.0, 43.0), "軸 {a} 起點");
+        }
+    }
+
+    #[test]
+    fn edge_tweak_negative_axis_arrow_flips() {
+        let fs = tweak_session([-5.0, 0.0, 0.0]);
+        let draws = fs.arrow_draws(&Camera::default(), 600.0);
+        assert_eq!(draws[0].dir, GVec3::NEG_X);
+        assert_eq!(draws[0].origin, GVec3::new(5.0, 20.0, 30.0));
+        assert_eq!(draws[1].dir, GVec3::Y);
+        assert_eq!(draws[2].dir, GVec3::Z);
+    }
+
+    #[test]
+    fn other_features_single_arrow_revolve_none() {
+        let cam = Camera::default();
+        let extrude = FeatureSession::new(FeatureKind::ExtrudeSketch {
+            sketch_id: "k_1".into(),
+            point: [0.0, 0.0],
+            anchor_world: GVec3::ZERO,
+            normal_world: GVec3::Z,
+        });
+        let draws = extrude.arrow_draws(&cam, 600.0);
+        assert_eq!(draws.len(), 1);
+        assert_eq!(draws[0].axis, None);
+
+        let fillet = FeatureSession::new(FeatureKind::Fillet {
+            solid_id: "s_1".into(),
+            edges: vec![0],
+            anchor_world: GVec3::ZERO,
+        });
+        let draws = fillet.arrow_draws(&cam, 600.0);
+        assert_eq!(draws.len(), 1);
+        assert_eq!(draws[0].axis, None);
+
+        let revolve = FeatureSession::new(FeatureKind::RevolveSketch {
+            sketch_id: "k_1".into(),
+            point: [0.0, 0.0],
+            sketch_world: DMat4::IDENTITY,
+            custom_axis: None,
+        });
+        assert!(revolve.arrow_draws(&cam, 600.0).is_empty());
+    }
+
+    #[test]
+    fn set_tweak_axis_only_touches_that_axis() {
+        let mut fs = tweak_session([1.0, 2.0, 3.0]);
+        fs.tweak_bufs = ["1".into(), "2".into(), "3".into()];
+        assert!(fs.set_tweak_axis(1, 7.5));
+        assert_eq!(fs.tweak_delta, [1.0, 7.5, 3.0]);
+        assert_eq!(fs.tweak_bufs, ["1".to_string(), "7.5".to_string(), "3".to_string()]);
+        assert!(!fs.set_tweak_axis(1, 7.5), "同值不算變化");
+    }
+
+    #[test]
+    fn feature_panel_width_is_stable_across_frames() {
+        // 固定寬面板：寬度逐幀不變（布林按鈕列不再換行震盪）。
+        // 高度首幀是 egui auto-size 的一次性 layout settle（macOS 實測
+        // 173→182 後連續穩定），不是來回震盪；故高度自第二幀起斷言不變，
+        // 寬度則含首幀全部斷言，仍抓得到寬度回饋震盪與高度持續變化。
+        let i18n = I18n::with_external_dir("en", None);
+        let mut fs = FeatureSession::new(FeatureKind::ExtrudeSketch {
+            sketch_id: "k_1".into(),
+            point: [0.0, 0.0],
+            anchor_world: GVec3::ZERO,
+            normal_world: GVec3::Z,
+        });
+        let ctx = egui::Context::default();
+        let mut sizes = Vec::new();
+        for _ in 0..8 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let resp = egui::Area::new(egui::Id::unique("feature_panel_test"))
+                    .fixed_pos(egui::pos2(12.0, 12.0))
+                    .show(ui.ctx(), |ui| {
+                        let _ = fs.panel_ui(ui, false, &i18n);
+                    });
+                sizes.push(resp.response.rect.size());
+            });
+            // 測試不渲染，TexturesDelta 必須 clear 才能 drop（同 project_files 測試跑法）
+            output.textures_delta.clear();
+        }
+        assert!(
+            sizes.iter().all(|s| s.x == sizes[0].x),
+            "面板寬應逐幀不變（含首幀）：{sizes:?}"
+        );
+        assert!(
+            sizes[1..].iter().all(|s| s.y == sizes[1].y),
+            "面板高 settle 後應逐幀不變：{sizes:?}"
+        );
+        assert!(sizes[0].x >= 280.0, "面板寬應至少 280：{:?}", sizes[0]);
+    }
 }

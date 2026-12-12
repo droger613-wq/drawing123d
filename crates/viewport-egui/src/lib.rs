@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use viewport::gizmo::{pick_gizmo, GizmoHandle};
 use viewport::snap::{SnapHit, SnapTargetKind};
-use viewport::subpick::{pick_feature_arrow, SketchSnapHit};
+use viewport::subpick::{pick_feature_arrows, SketchSnapHit};
 use viewport::viewcube::{pick_viewcube, project_viewcube};
 use viewport::{Camera, DisplayMode};
 pub use viewport_gpu::{
@@ -27,7 +27,7 @@ pub struct ViewportCallback {
     pub sketch_fills: Arc<Vec<SketchFillOverlay>>,
     pub thick_lines: Arc<Vec<ThickLineSegment>>,
     pub point_markers: Arc<Vec<PointMarker>>,
-    pub feature_arrow: Option<FeatureArrowDraw>,
+    pub feature_arrow: Vec<FeatureArrowDraw>,
     pub new_meshes: Arc<Vec<(String, DisplayMesh)>>,
     pub active_keys: Arc<HashSet<String>>,
 }
@@ -64,7 +64,7 @@ impl CallbackTrait for ViewportCallback {
                 sketch_fills: &self.sketch_fills,
                 thick_lines: &self.thick_lines,
                 point_markers: &self.point_markers,
-                feature_arrow: self.feature_arrow,
+                feature_arrow: &self.feature_arrow,
             },
         );
         Vec::new()
@@ -125,7 +125,7 @@ pub struct ViewportParams<'a> {
     pub sketch_fills: Vec<SketchFillOverlay>,
     pub thick_lines: Vec<ThickLineSegment>,
     pub point_markers: Vec<PointMarker>,
-    pub feature_arrow: Option<FeatureArrowDraw>,
+    pub feature_arrow: Vec<FeatureArrowDraw>,
     pub feature_arrow_dragging: bool,
     pub snap_hit: Option<&'a SnapHit>,
     pub sketch_snap_hit: Option<&'a SketchSnapHit>,
@@ -156,8 +156,10 @@ pub enum ViewportEvent {
     GizmoPress { handle: GizmoHandle, local_x: f32, local_y: f32, width: f32, height: f32 },
     GizmoDragMove { local_x: f32, local_y: f32, width: f32, height: f32, alt: bool },
     GizmoDragEnd,
-    FeatureArrowHover(bool),
-    FeatureArrowPress { local_x: f32, local_y: f32, width: f32, height: f32 },
+    /// 懸停中的特徵箭頭索引（微調邊緣時即軸編號 0=X、1=Y、2=Z）。
+    FeatureArrowHover(Option<usize>),
+    /// 按下特徵箭頭；`axis` 為該箭頭的世界軸（單支箭頭特徵為 `None`）。
+    FeatureArrowPress { axis: Option<usize>, local_x: f32, local_y: f32, width: f32, height: f32 },
     FeatureArrowDragMove { local_x: f32, local_y: f32, width: f32, height: f32 },
     FeatureArrowDragEnd,
 }
@@ -545,6 +547,10 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
     let ppp = ui.ctx().pixels_per_point();
     let w_px = (rect.width() * ppp).round().max(1.0) as u32;
     let h_px = (rect.height() * ppp).round().max(1.0) as u32;
+    // 箭頭清單 move 進 callback 前先算好拾取用資料（origin/dir/scale 與軸編號），
+    // 後面按下/懸停拾取還要用，不能 move 後再借用 params.feature_arrow。
+    let arrow_tuples: Vec<_> = params.feature_arrow.iter().map(|fa| (fa.origin, fa.dir, fa.scale)).collect();
+    let arrow_axes: Vec<_> = params.feature_arrow.iter().map(|fa| fa.axis).collect();
     let cb = Callback::new_paint_callback(
         rect,
         ViewportCallback {
@@ -724,11 +730,10 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         {
             let lx = pos.x - rect.left();
             let ly = pos.y - rect.top();
-            if let Some(fa) = params.feature_arrow
-                && pick_feature_arrow(camera, rect.width(), rect.height(), lx, ly, fa.origin, fa.dir, fa.scale)
-            {
+            if let Some(idx) = pick_feature_arrows(camera, rect.width(), rect.height(), lx, ly, &arrow_tuples) {
                 suppress_scene_click = true;
                 events.push(ViewportEvent::FeatureArrowPress {
+                    axis: arrow_axes[idx],
                     local_x: lx,
                     local_y: ly,
                     width: rect.width(),
@@ -757,10 +762,9 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         {
             let lx = pos.x - rect.left();
             let ly = pos.y - rect.top();
-            let hit_arrow = params.feature_arrow.is_some_and(|fa| {
-                pick_feature_arrow(camera, rect.width(), rect.height(), lx, ly, fa.origin, fa.dir, fa.scale)
-            });
-            events.push(ViewportEvent::FeatureArrowHover(hit_arrow));
+            let hover_arrow = pick_feature_arrows(camera, rect.width(), rect.height(), lx, ly, &arrow_tuples);
+            let hit_arrow = hover_arrow.is_some();
+            events.push(ViewportEvent::FeatureArrowHover(hover_arrow));
             let mut hit_handle = None;
             if !hit_arrow
                 && let Some(g) = params.gizmo
@@ -784,7 +788,7 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
                 });
             }
         } else {
-            events.push(ViewportEvent::FeatureArrowHover(false));
+            events.push(ViewportEvent::FeatureArrowHover(None));
             events.push(ViewportEvent::GizmoHover(None));
             events.push(ViewportEvent::HoverLeave);
         }

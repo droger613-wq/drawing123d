@@ -14,7 +14,7 @@ use geom::{
     geom_key, hash_text, Axis3D, BBox, BoolOp, Geom, MaterialSpec, PrimKind, ProfileRef, SketchConstraint,
     SketchEntity, StepAssembly, StepImport, Transform, Vec2, Vec3,
 };
-use glam::DMat4;
+use glam::{DMat4, DQuat, DVec3};
 use kernel_api::GeometryKernel;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -290,6 +290,14 @@ fn commit_sketch_feature_solid(
     let eff = mode.resolve(dist_for_auto, valid_host.is_some());
     if let Some(op) = eff {
         let Some(hid) = valid_host else {
+            // host 是組裝／零件庫 Instance 時指路，不要只說找不到實體
+            let host_is_instance = host_id.is_some_and(|hid| {
+                matches!(doc.find(hid), Some(SceneNode::Instance(_) | SceneNode::Assembly(_)))
+                    || doc.flatten(true).iter().any(|f| f.id == hid && f.instance_id.is_some())
+            });
+            if host_is_instance {
+                return Err("草圖的主體是組裝／零件庫 Instance，不能直接套用布林特徵：打孔請改用孔規格，改形狀請到零件庫編輯零件幾何".into());
+            }
             return Err(format!("沒有可以{}的實體：請把草圖放在實體的面上，或改用「新建實體」", op.display_name()));
         };
         let mut tmp = doc.clone();
@@ -1470,6 +1478,10 @@ impl Session {
                 if entities.is_empty() {
                     return Err("草圖內沒有可擠出的圖元".into());
                 }
+                // 一般草圖擠出與 host 聯集／差集時也要 embed（比照文字／2D 面／孔規格）：
+                // 貼面草圖的 f32 誤差可能讓入口落在面內側，cutter 被薄皮蓋住。
+                // 草圖原點沿法向往反方向移 embed、距離加 embed，遠端與盲孔深度不變。
+                let mut world_t = world_t;
                 let geom = match face {
                     // 2D 面：整組輪廓一起拉伸（不套用拔模角，比照 V16）
                     Some(contours) => {
@@ -1479,7 +1491,22 @@ impl Session {
                         let sig = serde_json::to_string(&contours).unwrap_or_default();
                         Geom::TextExtrude { contours, dist, embed, hash: hash_text(&sig) }
                     }
-                    None => Geom::Extrude { profile: ProfileRef { entities, point }, dist, draft },
+                    None => {
+                        let on_host = host_id.as_deref().is_some_and(|h| matches!(self.doc.get(h), Some(SceneNode::Solid(_))));
+                        let joins = matches!(mode.resolve(dist, on_host), Some(BoolOp::Union | BoolOp::Cut));
+                        let eff_dist = if joins {
+                            let embed = (dist.abs() * 0.1).clamp(0.05, 0.25);
+                            let sign = dist.signum();
+                            let normal = DQuat::from_xyzw(world_t.q[0], world_t.q[1], world_t.q[2], world_t.q[3])
+                                .normalize()
+                                * DVec3::Z;
+                            world_t.p = (DVec3::from_array(world_t.p) - normal * (sign * embed)).to_array();
+                            dist + sign * embed
+                        } else {
+                            dist
+                        };
+                        Geom::Extrude { profile: ProfileRef { entities, point }, dist: eff_dist, draft }
+                    }
                 };
                 let prev = self.doc.to_data();
                 let mut next_doc = self.doc.clone();
@@ -1777,6 +1804,12 @@ impl Session {
 
     /// 預先演練指令會產生的新增或修改幾何（不修改當前工作階段狀態）。
     pub fn preview_geoms_for(&self, cmd: &Command) -> Result<Vec<Geom>, String> {
+        Ok(self.preview_solids_for(cmd)?.into_iter().map(|(g, _)| g).collect())
+    }
+
+    /// 同 `preview_geoms_for`，但連同每個幾何的世界矩陣一起回傳。
+    /// 布林結果的幾何在 host 座標系，渲染必須用這個 world，不能套草圖矩陣。
+    pub fn preview_solids_for(&self, cmd: &Command) -> Result<Vec<(Geom, DMat4)>, String> {
         let existing: HashSet<String> = self
             .doc
             .flatten(true)
@@ -1797,8 +1830,8 @@ impl Session {
             .doc
             .flatten(false)
             .into_iter()
-            .map(|f| f.geom.clone().into_owned())
-            .filter(|g| !existing.contains(&geom_key(g)))
+            .filter(|f| !existing.contains(&geom_key(&f.geom)))
+            .map(|f| (f.geom.clone().into_owned(), f.world))
             .collect())
     }
 
@@ -3459,5 +3492,110 @@ fn step_asm() -> StepAssembly {
         // 歸位後對齊恢復正常
         s.execute(Command::SetExplode { percent: 0.0 }).unwrap();
         s.execute(Command::Align { items: align_items, handle }).unwrap();
+    }
+
+    #[test]
+    fn preview_solids_for_returns_host_world_for_boolean() {
+        use geom::sketch::{new_entity_id, rect_entities};
+        let mut s = Session::default();
+        s.execute(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: Default::default(),
+            t: Transform { p: [76.0, 28.0, 0.0], ..Default::default() },
+        })
+        .unwrap();
+        let host_id = s.selection[0].clone();
+        let mut seq = 0u64;
+        let rect = rect_entities([-2.0, -2.0], [2.0, 2.0], &mut || new_entity_id(&mut seq));
+        let q = std::f64::consts::FRAC_1_SQRT_2;
+        s.execute(Command::AddSketch {
+            t: Transform { p: [75.6, 38.0, 13.0], q: [0.0, q, q, 0.0], s: [1.0, 1.0, 1.0] },
+            host_id: Some(host_id),
+            name: None,
+            entities: rect,
+        })
+        .unwrap();
+        let sketch_id = s.selection[0].clone();
+        let cmd = |dist: f64, mode: FeatureBoolMode| Command::ExtrudeSketch {
+            sketch_id: sketch_id.clone(),
+            point: [0.0, 0.0],
+            dist,
+            draft: 0.0,
+            mode,
+        };
+        // 有 host 的聯集預覽：幾何在 host 座標系，world 必須是 host 的平移
+        let solids = s.preview_solids_for(&cmd(20.0, FeatureBoolMode::Auto)).unwrap();
+        assert_eq!(solids.len(), 1);
+        let p = solids[0].1.transform_point3(DVec3::ZERO);
+        assert!((p - DVec3::new(76.0, 28.0, 0.0)).length() < 1e-9, "{p:?}");
+        // 負距離差集同理
+        let solids = s.preview_solids_for(&cmd(-20.0, FeatureBoolMode::Auto)).unwrap();
+        let p = solids[0].1.transform_point3(DVec3::ZERO);
+        assert!((p - DVec3::new(76.0, 28.0, 0.0)).length() < 1e-9, "{p:?}");
+        // 新建實體：world 是草圖矩陣
+        let solids = s.preview_solids_for(&cmd(20.0, FeatureBoolMode::New)).unwrap();
+        let p = solids[0].1.transform_point3(DVec3::ZERO);
+        assert!((p - DVec3::new(75.6, 38.0, 13.0)).length() < 1e-9, "{p:?}");
+    }
+
+    #[test]
+    fn sketch_extrude_embed_opens_hole_entrance() {
+        use geom::sketch::{new_entity_id, rect_entities};
+        // 20mm 方塊（z 0..20）頂面貼一張圓 r2 草圖，草圖 z 因 f32 誤差落在
+        // 面內側 15nm；沒有 embed 時 cutter 入口被薄皮蓋住（面數 8）
+        let run = |dist: f64| {
+            let mut s = Session::default();
+            let mut k = OcctManifoldKernel::new();
+            let mut seq = 0u64;
+            let rect = rect_entities([-10.0, -10.0], [10.0, 10.0], &mut || new_entity_id(&mut seq));
+            s.execute(Command::AddSketch { t: Transform::default(), host_id: None, name: None, entities: rect }).unwrap();
+            let base_sketch = s.selection[0].clone();
+            s.execute_checked(
+                &mut k,
+                Command::ExtrudeSketch { sketch_id: base_sketch, point: [0.0, 0.0], dist: 20.0, draft: 0.0, mode: FeatureBoolMode::Auto },
+            )
+            .unwrap();
+            let host_id = s.selection[0].clone();
+            s.execute(Command::AddSketch {
+                t: Transform { p: [0.0, 0.0, 19.999985], ..Default::default() },
+                host_id: Some(host_id),
+                name: None,
+                entities: vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }],
+            })
+            .unwrap();
+            let sketch_id = s.selection[0].clone();
+            s.execute_checked(
+                &mut k,
+                Command::ExtrudeSketch { sketch_id, point: [0.0, 0.0], dist, draft: 0.0, mode: FeatureBoolMode::Auto },
+            )
+            .unwrap();
+            let flat = s.doc.flatten(false);
+            assert_eq!(flat.len(), 1);
+            let mesh = k.mesh(&flat[0].geom).unwrap().mesh;
+            (s, mesh)
+        };
+
+        // 貫穿孔：入口打開，面數 7（4 側面＋上下環面＋圓柱面）
+        let (_, mesh) = run(-57.0);
+        assert_eq!(mesh.faces.len(), 7, "入口不應被薄皮蓋住");
+        assert!((mesh.volume - 7748.6726).abs() < 0.05, "{}", mesh.volume);
+
+        // 盲孔：深度不變（孔底仍在 z≈15），存下的 operand 遠端不變
+        let (s, mesh) = run(-5.0);
+        assert!((mesh.volume - (8000.0 - 20.0 * std::f64::consts::PI)).abs() < 0.05, "{}", mesh.volume);
+        let geom = s.doc.flatten(false)[0].geom.clone().into_owned();
+        let Geom::Bool { groups, .. } = geom else { panic!("expected boolean result") };
+        let cutter = &groups[1][0];
+        let eff_dist = match &cutter.geom {
+            Geom::Extrude { dist, .. } => *dist,
+            _ => panic!("expected extrude cutter"),
+        };
+        assert!((eff_dist - (-5.25)).abs() < 1e-9, "{eff_dist}");
+        assert!((cutter.m[14] + eff_dist - 14.999985).abs() < 1e-6, "孔底 z={}", cutter.m[14] + eff_dist);
+
+        // 聯集凸柱：體積與頂面高度正確
+        let (_, mesh) = run(5.0);
+        assert!((mesh.volume - (8000.0 + 20.0 * std::f64::consts::PI)).abs() < 0.05, "{}", mesh.volume);
+        assert!((mesh.bbox.max[2] - 25.0).abs() < 1e-3, "{:?}", mesh.bbox.max);
     }
 }

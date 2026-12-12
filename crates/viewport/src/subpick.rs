@@ -407,6 +407,34 @@ pub fn selection_anchor(
     None
 }
 
+/// 特徵拖拉箭頭的命中距離（像素）：箭身線段 14px 內、或箭尖 16px 內才算命中，
+/// 回傳較小者；未命中回 `None`。
+pub fn pick_feature_arrow_dist(
+    cam: &Camera,
+    vw: f32,
+    vh: f32,
+    sx: f32,
+    sy: f32,
+    origin: Vec3,
+    dir: Vec3,
+    len_world: f32,
+) -> Option<f32> {
+    let tip = origin + dir.normalize_or(Vec3::Z) * len_world.max(1.0);
+    let mut best: Option<f32> = None;
+    if let Some((pd, _)) = screen_dist_to_seg3(cam, vw, vh, sx, sy, origin, tip)
+        && pd <= 14.0
+    {
+        best = Some(pd);
+    }
+    if let Some(sp) = cam.world_to_screen(tip, vw, vh) {
+        let d = ((sp[0] - sx).powi(2) + (sp[1] - sy).powi(2)).sqrt();
+        if d <= 16.0 {
+            best = Some(best.map_or(d, |b| b.min(d)));
+        }
+    }
+    best
+}
+
 /// 檢測滑鼠是否命中特徵拖拉箭頭（起點 `origin`、方向 `dir`、軸長對應螢幕距離）。
 pub fn pick_feature_arrow(
     cam: &Camera,
@@ -418,17 +446,28 @@ pub fn pick_feature_arrow(
     dir: Vec3,
     len_world: f32,
 ) -> bool {
-    let tip = origin + dir.normalize_or(Vec3::Z) * len_world.max(1.0);
-    if let Some((pd, _)) = screen_dist_to_seg3(cam, vw, vh, sx, sy, origin, tip) {
-        if pd <= 14.0 {
-            return true;
+    pick_feature_arrow_dist(cam, vw, vh, sx, sy, origin, dir, len_world).is_some()
+}
+
+/// 多支特徵箭頭（每支為 `(起點, 方向, 軸長)`）取命中距離最小者的索引；
+/// 都沒命中回 `None`。微調邊緣三支箭頭共用起點，靠距離分出抓的是哪一軸。
+pub fn pick_feature_arrows(
+    cam: &Camera,
+    vw: f32,
+    vh: f32,
+    sx: f32,
+    sy: f32,
+    arrows: &[(Vec3, Vec3, f32)],
+) -> Option<usize> {
+    let mut best: Option<(usize, f32)> = None;
+    for (i, &(origin, dir, len_world)) in arrows.iter().enumerate() {
+        if let Some(d) = pick_feature_arrow_dist(cam, vw, vh, sx, sy, origin, dir, len_world)
+            && best.is_none_or(|(_, bd)| d < bd)
+        {
+            best = Some((i, d));
         }
     }
-    if let Some(sp) = cam.world_to_screen(tip, vw, vh) {
-        let d = ((sp[0] - sx).powi(2) + (sp[1] - sy).powi(2)).sqrt();
-        return d <= 16.0;
-    }
-    false
+    best.map(|(i, _)| i)
 }
 
 /// 從選定平面（點 + 法向）建立欄主序 `4x4` 右手座標矩陣（與 V16 `frameFromFace` 一致）。
@@ -794,5 +833,29 @@ mod tests {
         let tris = vec![0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 0.0, 10.0, 10.0, 0.0, 10.0];
         assert!(point_in_region_tris(Vec2::new(4.0, 6.0), &tris));
         assert!(!point_in_region_tris(Vec2::new(12.0, 6.0), &tris));
+    }
+
+    #[test]
+    fn pick_feature_arrows_picks_nearest_axis_tip() {
+        let mut cam = Camera::default();
+        cam.pos = Vec3::new(60.0, -80.0, 60.0);
+        cam.target = Vec3::ZERO;
+        let (vw, vh) = (800.0, 600.0);
+        let arrows = [
+            (Vec3::ZERO, Vec3::X, 30.0),
+            (Vec3::ZERO, Vec3::Y, 30.0),
+            (Vec3::ZERO, Vec3::Z, 30.0),
+        ];
+        for (axis, &(_, dir, len)) in arrows.iter().enumerate() {
+            let tip = dir * len;
+            let sp = cam.world_to_screen(tip, vw, vh).unwrap();
+            assert_eq!(
+                pick_feature_arrows(&cam, vw, vh, sp[0], sp[1], &arrows),
+                Some(axis),
+                "軸 {axis} 的箭尖應拾取到自己"
+            );
+        }
+        assert_eq!(pick_feature_arrows(&cam, vw, vh, 0.0, 0.0, &arrows), None);
+        assert_eq!(pick_feature_arrows(&cam, vw, vh, 400.0, 300.0, &[]), None);
     }
 }
