@@ -7,7 +7,7 @@
 //! `exec(Command::ReimportAssembly)`，結構不同先跳確認對話框。
 //! 一般 STEP 匯入（`pending` 為 `None`）維持舊行為，不經這裡。
 //!
-//! 組裝樹畫在既有物件樹視窗內（`draw_assembly_tree`，由 main 的
+//! 組裝樹畫在爆炸圖視窗的場景物件樹內（`draw_assembly_tree`，由 main 的
 //! `draw_tree_node` 呼叫）；實例選取存 `selected_instance`，同時
 //! `session.selection` 保持組裝的 top_id，維持既有選取語義。
 
@@ -265,9 +265,9 @@ impl App {
         let rev = self.doc_rev;
         self.exec(Command::ImportAssembly { data: text, hash, name, path, asm });
         if rev != self.doc_rev {
-            // 成功才取景並開啟物件樹，展開新組裝（exec 已把 selection 設為新節點）
+            // 成功才取景並開啟爆炸圖視窗看組裝樹，展開新組裝（exec 已把 selection 設為新節點）
             self.pending_fit = true;
-            self.show_tree = true;
+            self.show_exploded = true;
             self.assembly.selected_instance = None;
             if let Some(id) = self.session.selection.first().cloned() {
                 self.assembly.collapsed.remove(&id);
@@ -655,12 +655,14 @@ impl App {
         self.assembly.explode_preview.unwrap_or(self.session.doc.explode_percent)
     }
 
-    /// 爆炸控制區（物件樹視窗頂部）：滑桿 0~100%、
+    /// 爆炸控制區（爆炸圖視窗頂部）：滑桿 0~100%、
     /// 歸位按鈕；選取了組裝實例／零件時多方向與距離編輯欄位。
-    /// 沒有組裝／零件時整區不顯示。
+    /// 沒有組裝／零件時滑桿改顯示提示（視窗下半的場景物件樹與
+    /// 屬性照常可用，不再整區隱藏讓使用者找不到）。
     pub(crate) fn explode_controls_ui(&mut self, ui: &mut egui::Ui) {
         if !self.session.doc.has_explodable() {
             self.assembly.explode_preview = None;
+            ui.weak(self.tr("panel.assembly.explode_none_hint"));
             return;
         }
         let mut percent = self.explode_percent();

@@ -1,7 +1,7 @@
 //! V0.19 階段 2：零件庫 UI（零件／零件庫）。
 //!
-//! 入口是物件樹視窗底部的「零件庫」按鈕，與螺紋孔、共用孔三個
-//! 功能各自獨立視窗；零件庫視窗只留零件定義清單，每顆定義可展開
+//! 入口是上方工具列「物件樹」下拉的「零件庫」，與共用孔、螺紋孔、
+//! 爆炸圖四個功能各自獨立視窗；零件庫視窗只留零件定義清單，每顆定義可展開
 //! 管理樹列出場景中所有零件（點選選取並定位，見
 //! `collect_part_instances`）。共用孔已移出本視窗、獨立成窗
 //! （`shared_holes::shared_holes_window_ui`）。
@@ -487,8 +487,8 @@ impl App {
 
     // ---------- 零件庫面板 ----------
 
-    /// 零件庫浮動視窗（比照 panels.rs tree_window_ui 的 egui::Window 寫法，
-    /// 預設位置在物件樹右側、與共用孔／螺紋孔視窗錯開；窄畫面縮寬並改放左上偏下，
+    /// 零件庫浮動視窗（比照 panels.rs exploded_window_ui 的 egui::Window 寫法，
+    /// 預設位置在爆炸圖視窗右側、與共用孔／螺紋孔視窗錯開；窄畫面縮寬並改放左上偏下，
     /// constrain_to 保證收進畫面內）。只留零件定義清單＋管理樹，
     /// 共用孔已移出本視窗、獨立成窗。
     pub(crate) fn parts_panel_ui(&mut self, ctx: &Context, stage: Rect) {
@@ -692,8 +692,7 @@ impl App {
                 let rev = self.doc_rev;
                 self.exec(Command::AddInstance { part_id, t: Transform::default() });
                 if rev != self.doc_rev {
-                    // 新零件在原點，確保物件樹顯示讓使用者看得到它
-                    self.show_tree = true;
+                    // 新零件在原點；零件庫視窗本來就開著，管理樹會列出它
                     self.clear_selected_instance();
                 }
             }
@@ -1102,7 +1101,8 @@ impl App {
             self.parts.open = false;
             self.holes.open = false;
             self.shared.open = false;
-            self.show_tree = true;
+            // 爆炸圖視窗含場景物件樹與屬性，編輯場景也要能選物件
+            self.show_exploded = true;
             // 零件在原點，網格算好後自動框住它
             self.pending_fit = true;
         }

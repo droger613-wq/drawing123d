@@ -317,7 +317,23 @@ tip = "Screenshot: save the current 3D view as PNG"
 
 [tool.select]
 label = "Object tree"
-tip = "Show / hide the object tree and properties window"
+tip = "Part library, shared holes, thread holes and exploded view windows"
+
+[tool.parts_library]
+label = "Part library"
+tip = "Show / hide the part library window"
+
+[tool.shared_holes]
+label = "Shared holes"
+tip = "Show / hide the shared holes window"
+
+[tool.thread_holes]
+label = "Thread holes"
+tip = "Show / hide the thread holes window"
+
+[tool.exploded]
+label = "Exploded"
+tip = "Show / hide the exploded view window (includes scene objects and properties)"
 
 [tool.shell]
 label = "Shell"
@@ -576,7 +592,7 @@ orig_size = "Original size {x} × {y} × {z} mm\nBottom center stays fixed"
 
 [panel.sel]
 count = "{count} objects"
-tip = "Selected: {name} (click to toggle the object tree and properties)"
+tip = "Selected: {name} (click to toggle the exploded view window with scene objects and properties)"
 edge_count = "Solid edges × {count}"
 point = "Point ({x}, {y}, {z})"
 
@@ -640,7 +656,7 @@ preparing = "Preparing the 3D print file…"
 opened = "Opened the print file in the default app"
 
 [panel.tree]
-title = "Object tree and properties"
+title = "Scene objects and properties"
 empty = "The workspace is empty"
 item_hidden = "{icon} {label} (hidden)"
 show_item = "Show this object"
@@ -666,6 +682,7 @@ explode = "Exploded view"
 explode_reset = "Reset"
 explode_reset_hover = "Back to assembled position (0% exploded)"
 explode_hint = "Drag to explode the assembly"
+explode_none_hint = "No assembly instance or part in the scene yet, so the explode slider is unavailable; select scene objects and edit properties below"
 explode_edit_title = "Explode settings for selected instance"
 explode_dir = "Direction"
 explode_dist = "Distance"
@@ -1471,8 +1488,8 @@ title = "Text"
 body = "Click “Text” on the toolbar, then click anywhere on a solid face to place the text (the click point is its center; clicking empty space puts it on the ground), and enter the text, font, text height and extrusion depth. While the panel is open, click another face to move it; Esc cancels. The default height is estimated from the face size. “Load font file” in the panel adds your own .ttf / .otf / .ttc font (kept in memory only, not saved in the project); font upload is shared between desktop and web."
 
 [help.object_tree]
-title = "Object tree and the three feature windows"
-body = "Three features sit at the bottom of the object tree, each in its own window with its own management tree:\n• Part library: expand a part definition to list every placed part (instance); click a row to jump to and select that part.\n• Thread holes: expand a named thread hole to list every drilled hole; click to locate.\n• Shared holes: expand a shared hole to list every drilled hole (host + position); click to locate.\nA “part” is an instance: many placements share one definition, and editing the definition updates all of them."
+title = "Object tree menu and the four feature windows"
+body = "“Object tree” on the top toolbar is a drop-down menu (like Basic shapes) with four features, each in its own window with its own management tree:\n• Part library: expand a part definition to list every placed part (instance); click a row to jump to and select that part.\n• Shared holes: expand a shared hole to list every drilled hole (host + position); click to locate.\n• Thread holes: expand a named thread hole to list every drilled hole; click to locate.\n• Exploded view: the explode slider is at the top of its window; the scene object tree and properties panel are in the lower half of the same window (select objects, show/hide, edit dimensions and material there).\nA “part” is an instance: many placements share one definition, and editing the definition updates all of them."
 
 [help.part_library]
 title = "Part library and “Make part”"
@@ -1488,7 +1505,7 @@ body = "Define the spec once, name it, then click faces to drill automatically:\
 
 [help.exploded]
 title = "Exploded view"
-body = "• The exploded-view slider only appears when the scene contains a STEP assembly instance or a part-library part (including inside groups).\n• With only ordinary solids and sketches the whole section is hidden. That is expected, not a missing feature.\n• Drag the slider to spread instances away from the center; back to 0 restores them."
+body = "• Open the window from “Object tree” on the top toolbar, then “Exploded”; the slider is at the top of the window.\n• The slider works when the scene contains a STEP assembly instance or a part-library part (including inside groups). With only ordinary solids and sketches the slider area shows a hint, and the scene object tree and properties below still work.\n• Drag the slider to spread instances away from the center; back to 0 restores them. Select an instance to edit its explode direction and distance in the slider area."
 
 [help.step_assembly]
 title = "STEP assembly import"
