@@ -3758,8 +3758,8 @@ mod tests {
         let json = plain.to_project_json().unwrap();
         assert!(json.contains("\"version\":2"), "{json}");
         assert_eq!(Doc::parse_project_json(&json).unwrap().nodes.len(), 1);
-        // 比 6 更新的版本拒絕開啟
-        let newer = json.replace("\"version\":2", "\"version\":7");
+        // 比 7 更新的版本拒絕開啟
+        let newer = json.replace("\"version\":2", "\"version\":8");
         assert!(Doc::parse_project_json(&newer).is_err());
     }
 
