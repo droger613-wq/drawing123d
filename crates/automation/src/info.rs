@@ -3,7 +3,7 @@
 use crate::args::{InfoArgs, NewArgs};
 use crate::project::{self, PROJECT_EXTS};
 use crate::{Api, ApiResult};
-use doc::{Doc, HoleCountersink, HoleFeature, SceneNode, SharedHoleFeature};
+use doc::{Doc, HoleCountersink, HoleDepth, HoleFeature, SceneNode, SharedHoleFeature};
 use geom::{EndPoint, Geom, PointRef, SketchConstraint, SketchEntity};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -104,8 +104,10 @@ pub fn node_json(n: &SceneNode) -> Value {
             None => Value::Null,
         };
     }
-    // 一般實體揭露共用孔已挖洞（欄位與 apply_shared_hole 輸入一致）。
+    // 一般實體揭露螺孔與共用孔已挖洞（欄位與 add_hole／
+    // apply_shared_hole 輸入一致）。
     if let SceneNode::Solid(sol) = n {
+        v["holes"] = holes_json(&sol.holes);
         v["shared_holes"] = shared_hole_uses_json(&sol.shared_holes);
     }
     // 組裝揭露來源、原型與實例清單（不吐 STEP data blob）；實例 id 可直接
@@ -166,6 +168,9 @@ fn part_library_json(doc: &Doc) -> Value {
                     "proto_id": p.proto_id,
                     "color": p.color,
                     "ref_count": doc.part_ref_count(&p.part_id),
+                    // 變零件當下的孔模板：新增 Instance 會繼承這些孔
+                    "holes": holes_json(&p.holes),
+                    "shared_holes": shared_hole_uses_json(&p.shared_holes),
                 })
             })
             .collect(),
@@ -222,7 +227,10 @@ fn countersink_json(cs: Option<HoleCountersink>) -> Value {
     }
 }
 
-/// 孔清單揭露：位置／方向是原型局部座標，與 add_hole 輸入一致。
+/// 螺孔清單揭露：位置／方向是宿主局部座標，與 add_hole 輸入一致。
+/// `depth_override` 是這顆孔自己的深度選擇：null＝用規格深度
+/// （查 hole_specs 的 depth，null 貫穿）、"through"＝貫穿覆寫、
+/// 數字＝盲孔深 mm 覆寫。
 fn holes_json(holes: &[HoleFeature]) -> Value {
     Value::Array(
         holes
@@ -233,6 +241,11 @@ fn holes_json(holes: &[HoleFeature]) -> Value {
                     "position": h.position,
                     "direction": h.direction,
                     "spec_id": h.spec_id,
+                    "depth_override": match h.depth_override {
+                        None => Value::Null,
+                        Some(HoleDepth::Through) => json!("through"),
+                        Some(HoleDepth::Blind(d)) => json!(d),
+                    },
                 })
             })
             .collect(),
@@ -438,6 +451,7 @@ mod tests {
                 color: "#ff0000".into(),
                 mat: None,
                 hidden: false,
+                holes: Vec::new(),
                 shared_holes: Vec::new(),
             })],
             hidden: false,
@@ -517,7 +531,7 @@ mod tests {
 
         let entities = sketch["entities"].as_array().unwrap();
         assert_eq!(entities.len(), 5);
-        assert_eq!(entities[0], json!({"id": "e_1", "type": "line", "a": [0.0, 0.0], "b": [10.0, 0.0]}));
+        assert_eq!(entities[0], json!({"id": "e_1", "type": "line", "a": [0.0, 0.0], "b": [10.0, 0.0], "length": 10.0}));
         assert_eq!(entities[1]["type"], "circle");
         assert_eq!(entities[1]["r"], 3.0);
         assert_eq!(entities[2]["type"], "arc");
@@ -556,6 +570,7 @@ mod tests {
             position: [0.0, 0.0, 10.0],
             direction: [0.0, 0.0, 1.0],
             spec_id: "spec_1".into(),
+            depth_override: None,
         };
         let mut session = Session::default();
         session.doc.explode_percent = 25.0;
@@ -568,6 +583,7 @@ mod tests {
             proto_id: 0,
             data: "STEP-BLOB".into(),
             color: Some("#00ff00".into()),
+            holes: Vec::new(),
             shared_holes: Vec::new(),
         });
         session.doc.hole_specs.push(HoleSpec {

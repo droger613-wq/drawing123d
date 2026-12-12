@@ -4,15 +4,15 @@
 // 版號與 index.html 的 ?v= 參數同步：改版時兩個地方一起改。
 // 這個檔案本身不要加 ?v= 參數：瀏覽器每次開啟 App 都會自行檢查 sw.js 是否更新。
 
-const VERSION = '0.21.2';
+const VERSION = '0.22.0';
 const CACHE_NAME = `drawing123d-${VERSION}`;
 
 const APP_SHELL = [
   './',
   './index.html',
-  './favicon.png?v=0.21.2',
-  './drawing123d.js?v=0.21.2',
-  './drawing123d_bg.wasm?v=0.21.2',
+  './favicon.png?v=0.22.0',
+  './drawing123d.js?v=0.22.0',
+  './drawing123d_bg.wasm?v=0.22.0',
 ];
 
 self.addEventListener('install', (event) => {

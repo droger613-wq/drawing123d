@@ -1,6 +1,6 @@
 [package]
 name = "doc"
-version = "0.21.2"
+version = "0.22.0"
 edition = "2024"
 
 # L2 文件模型、.d123 v1/v2/v3 存讀檔、Undo/Redo 與場景平坦化（不依賴幾何核心或 GUI）。

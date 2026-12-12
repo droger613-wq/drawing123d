@@ -733,6 +733,22 @@ impl App {
         }
     }
 
+    /// 視角移向單一實體（管理樹點選定位用）：`flat_id` 是 flatten 的
+    /// `FlatSolid::id`（一般實體／零件節點 id，或組裝實例 id），
+    /// `bbox_for_ids` 以 flat.id 篩選，所以組裝實例也能只框住那一顆，
+    /// 不必框住整個組裝。網格還沒算好（bbox 為 None）回 `false`，
+    /// 呼叫端維持選取並以狀態列提示，不亂動視角。
+    pub(crate) fn focus_on_flat(&mut self, flat_id: &str, now_sec: f64) -> bool {
+        let ids = [flat_id.to_owned()];
+        match self.bbox_for_ids(Some(&ids)) {
+            Some(bbox) => {
+                self.camera.animate_fit_bbox(&bbox, self.last_vp_aspect, now_sec);
+                true
+            }
+            None => false,
+        }
+    }
+
     fn start_boolean(&mut self, op: BoolOp) {
         let ids = self.session.selection.clone();
         match self.session.doc.make_boolean(op, &ids) {
@@ -2568,6 +2584,10 @@ impl eframe::App for App {
             self.parts_panel_ui(&ctx, stage);
             self.part_edit_banner_ui(&ctx, stage);
             self.shared_hole_edit_banner_ui(&ctx, stage);
+            // 三個功能各自獨立視窗，入口在物件樹底部三顆按鈕：
+            // 零件庫（parts_panel_ui）、螺紋孔規格（holes.rs 的
+            // holes_panel_ui）、共用孔（shared_holes_window_ui）。
+            self.shared_holes_window_ui(&ctx, stage);
             self.holes_panel_ui(&ctx, stage);
             self.drive_screenshot(&ctx, stage);
         }
@@ -3085,6 +3105,17 @@ mod i18n_tests {
             "tool.ctx_make_part.tip",
             "panel.parts.in_library",
             "panel.parts.no_color",
+            "panel.shared.open_button",
+            "panel.shared.defs_title",
+            "panel.parts.instances_header",
+            "panel.parts.no_instances",
+            "msg.parts.located",
+            "panel.shared.uses_header",
+            "panel.shared.no_uses",
+            "panel.shared.use_detail",
+            "panel.shared.blind_depth",
+            "panel.shared.template_row",
+            "msg.shared.located",
             "dialog.parts.add_title",
             "dialog.parts.add_body",
             "dialog.parts.add_solid_body",

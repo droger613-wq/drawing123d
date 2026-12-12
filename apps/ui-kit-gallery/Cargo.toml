@@ -1,6 +1,6 @@
 [package]
 name = "ui-kit-gallery"
-version = "0.21.2"
+version = "0.22.0"
 edition = "2024"
 
 # 獨立 UI 元件預覽器（零 OCCT 依賴，調介面樣式與輸入法元件專用）。
