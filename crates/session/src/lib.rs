@@ -3670,17 +3670,19 @@ fn step_asm() -> StepAssembly {
         })
         .unwrap();
         assert!(s.part_editing().is_none());
-        // 模板更新、新規格／新定義合併回原文件（id 不變，連結不斷）
+        // 模板更新、新規格／新定義合併回原文件（id 不變，連結不斷）。
+        // 孔數：螺孔與共用孔各為種入的模板孔 1＋編輯場景新挖 2＝3；
+        // 共用孔「定義」只有 2 個（原定義＋新擷取），已挖洞是 3 顆。
         let entry = s.doc.part(&part_id).unwrap();
-        assert_eq!((entry.holes.len(), entry.shared_holes.len()), (3, 2));
+        assert_eq!((entry.holes.len(), entry.shared_holes.len()), (3, 3));
         assert!(entry.holes.iter().all(|h| h.position[2] == 15.0), "模板孔座標跟著幾何烘入");
         assert_eq!(s.doc.hole_specs.len(), 2);
         assert!(s.doc.hole_spec(&spec_b).is_some());
         assert_eq!(s.doc.part_library.shared_holes.len(), 2);
         assert!(s.doc.shared_hole(&shared_b).is_some());
         // 全部零件一起更新；第一顆的 instance-local 孔保留並跟著換座標
-        assert_eq!(instance_hole_counts(&s, &inst1), (4, 2));
-        assert_eq!(instance_hole_counts(&s, &inst2), (3, 2));
+        assert_eq!(instance_hole_counts(&s, &inst1), (4, 3));
+        assert_eq!(instance_hole_counts(&s, &inst2), (3, 3));
         match s.doc.get(&inst1) {
             Some(SceneNode::Instance(i)) => {
                 assert!(i.holes.iter().all(|h| h.position[2] == 15.0), "instance-local 孔也跟著幾何");
@@ -3691,7 +3693,7 @@ fn step_asm() -> StepAssembly {
         // 之後新增的零件繼承新模板
         s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform::default() }).unwrap();
         let inst3 = s.selection[0].clone();
-        assert_eq!(instance_hole_counts(&s, &inst3), (3, 2));
+        assert_eq!(instance_hole_counts(&s, &inst3), (3, 3));
 
         // 存回是原文件的一筆 Undo（幾何＋孔＋規格一起退／進）
         s.execute(Command::Undo).unwrap(); // 退 AddInstance
@@ -3701,7 +3703,7 @@ fn step_asm() -> StepAssembly {
         assert_eq!(s.doc.hole_specs.len(), 1);
         assert_eq!(s.doc.part_library.shared_holes.len(), 1);
         s.execute(Command::Redo).unwrap();
-        assert_eq!(instance_hole_counts(&s, &inst2), (3, 2));
+        assert_eq!(instance_hole_counts(&s, &inst2), (3, 3));
         assert_eq!(s.doc.hole_specs.len(), 2);
 
         // roundtrip：存檔重開孔與連結都在（不新增欄位，舊檔格式相容）
@@ -3709,7 +3711,7 @@ fn step_asm() -> StepAssembly {
         let mut loaded = Doc::default();
         assert_eq!(loaded.load_data(Doc::parse_project_json(&json).unwrap()), 0);
         let entry = loaded.part(&part_id).unwrap();
-        assert_eq!((entry.holes.len(), entry.shared_holes.len()), (3, 2));
+        assert_eq!((entry.holes.len(), entry.shared_holes.len()), (3, 3));
         assert_eq!(loaded.hole_specs.len(), 2);
         assert_eq!(loaded.part_library.shared_holes.len(), 2);
     }
