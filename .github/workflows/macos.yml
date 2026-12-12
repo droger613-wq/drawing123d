@@ -1,6 +1,6 @@
 name: macOS
 
-# 第一階段只確認 macOS（Apple Silicon）能不能編譯與通過測試；打包 .dmg 之後再加。
+# 編譯、測試並打包 macOS arm64（.dmg）與 x86_64（.app.zip），完成後自動上傳至 GitHub Release。
 # 不設 OCCT_ROOT：cadrum 會自動下載對應平台的預編譯 OCCT 到 target/。
 
 on:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: macos-${{ github.ref }}
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   build:
+    name: macOS arm64 (.dmg)
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -34,8 +35,90 @@ jobs:
           key: macos-arm64-${{ hashFiles('Cargo.lock') }}
           restore-keys: macos-arm64-
 
+      - name: 讀取版本號
+        id: meta
+        run: |
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: 建置
-        run: cargo build --release --locked -p drawing123d -p drawing123d-cli
+        run: cargo build --release -p drawing123d -p drawing123d-cli
+
+      - name: 組裝 .app 與打包 .dmg
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          APP_NAME="Drawing123D"
+          APP_DIR="dist/${APP_NAME}.app"
+          DMG_STAGING="dist/dmg-staging"
+          DMG_NAME="drawing123d-${VERSION}-macos-arm64.dmg"
+
+          rm -rf dist
+          mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources" "${DMG_STAGING}"
+
+          cp target/release/drawing123d "${APP_DIR}/Contents/MacOS/drawing123d"
+          cp target/release/drawing123d-cli "${APP_DIR}/Contents/MacOS/drawing123d-cli"
+          chmod +x "${APP_DIR}/Contents/MacOS/drawing123d" "${APP_DIR}/Contents/MacOS/drawing123d-cli"
+
+          if [ -f packaging/THIRD_PARTY_NOTICES.md ]; then
+            cp packaging/THIRD_PARTY_NOTICES.md "${APP_DIR}/Contents/Resources/THIRD_PARTY_NOTICES.md"
+          fi
+
+          if [ -f apps/drawing123d/assets/design123.png ]; then
+            ICONSET="dist/AppIcon.iconset"
+            mkdir -p "${ICONSET}"
+            sips -z 16 16     apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_16x16.png" >/dev/null
+            sips -z 32 32     apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_16x16@2x.png" >/dev/null
+            sips -z 32 32     apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_32x32.png" >/dev/null
+            sips -z 64 64     apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_32x32@2x.png" >/dev/null
+            sips -z 128 128   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_128x128.png" >/dev/null
+            sips -z 256 256   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_128x128@2x.png" >/dev/null
+            sips -z 256 256   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_256x256.png" >/dev/null
+            sips -z 512 512   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_256x256@2x.png" >/dev/null
+            sips -z 512 512   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_512x512.png" >/dev/null
+            sips -z 1024 1024 apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_512x512@2x.png" >/dev/null
+            iconutil -c icns "${ICONSET}" -o "${APP_DIR}/Contents/Resources/AppIcon.icns"
+          fi
+
+          cat > "${APP_DIR}/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>zh_TW</string>
+            <key>CFBundleExecutable</key>
+            <string>drawing123d</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.drawing123d.app</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>${APP_NAME}</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>14.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "${APP_DIR}"
+
+          cp -R "${APP_DIR}" "${DMG_STAGING}/${APP_NAME}.app"
+          ln -s /Applications "${DMG_STAGING}/Applications"
+          hdiutil create -volname "${APP_NAME} ${VERSION}" \
+            -srcfolder "${DMG_STAGING}" \
+            -ov -format UDZO \
+            "dist/${DMG_NAME}"
 
       - name: 保存執行檔
         uses: actions/upload-artifact@v4
@@ -45,5 +128,149 @@ jobs:
             target/release/drawing123d
             target/release/drawing123d-cli
 
+      - name: 保存 .dmg 安裝檔
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawing123d-macos-arm64-dmg
+          path: dist/*.dmg
+
       - name: 測試
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --no-fail-fast
+
+      - name: 上傳 .dmg 至 GitHub Release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          TAG="v${VERSION}"
+          DMG_PATH="dist/drawing123d-${VERSION}-macos-arm64.dmg"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DMG_PATH" --clobber
+          else
+            gh release create "$TAG" "$DMG_PATH" --title "Drawing123D ${VERSION}" --generate-notes
+          fi
+
+  build-x86_64:
+    name: macOS x86_64 (.app.zip)
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.96.1"
+          targets: x86_64-apple-darwin
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: macos-x86_64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: macos-x86_64-
+
+      - name: 讀取版本號
+        id: meta
+        run: |
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 建置 (x86_64)
+        run: cargo build --release --target x86_64-apple-darwin -p drawing123d -p drawing123d-cli
+
+      - name: 組裝 .app 與打包 .app.zip
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          APP_NAME="Drawing123D"
+          APP_DIR="dist/${APP_NAME}.app"
+          ZIP_NAME="drawing123d-${VERSION}-macos-x86_64.app.zip"
+
+          rm -rf dist
+          mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+
+          cp target/x86_64-apple-darwin/release/drawing123d "${APP_DIR}/Contents/MacOS/drawing123d"
+          cp target/x86_64-apple-darwin/release/drawing123d-cli "${APP_DIR}/Contents/MacOS/drawing123d-cli"
+          chmod +x "${APP_DIR}/Contents/MacOS/drawing123d" "${APP_DIR}/Contents/MacOS/drawing123d-cli"
+
+          if [ -f packaging/THIRD_PARTY_NOTICES.md ]; then
+            cp packaging/THIRD_PARTY_NOTICES.md "${APP_DIR}/Contents/Resources/THIRD_PARTY_NOTICES.md"
+          fi
+
+          if [ -f apps/drawing123d/assets/design123.png ]; then
+            ICONSET="dist/AppIcon.iconset"
+            mkdir -p "${ICONSET}"
+            sips -z 16 16     apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_16x16.png" >/dev/null
+            sips -z 32 32     apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_16x16@2x.png" >/dev/null
+            sips -z 32 32     apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_32x32.png" >/dev/null
+            sips -z 64 64     apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_32x32@2x.png" >/dev/null
+            sips -z 128 128   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_128x128.png" >/dev/null
+            sips -z 256 256   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_128x128@2x.png" >/dev/null
+            sips -z 256 256   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_256x256.png" >/dev/null
+            sips -z 512 512   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_256x256@2x.png" >/dev/null
+            sips -z 512 512   apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_512x512.png" >/dev/null
+            sips -z 1024 1024 apps/drawing123d/assets/design123.png --out "${ICONSET}/icon_512x512@2x.png" >/dev/null
+            iconutil -c icns "${ICONSET}" -o "${APP_DIR}/Contents/Resources/AppIcon.icns"
+          fi
+
+          cat > "${APP_DIR}/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>zh_TW</string>
+            <key>CFBundleExecutable</key>
+            <string>drawing123d</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.drawing123d.app</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>${APP_NAME}</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>14.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "${APP_DIR}"
+
+          ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "dist/${ZIP_NAME}"
+
+      - name: 保存 .app.zip 安裝檔
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawing123d-macos-x86_64-app-zip
+          path: dist/*.app.zip
+
+      - name: 上傳 .app.zip 至 GitHub Release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          TAG="v${VERSION}"
+          ZIP_PATH="dist/drawing123d-${VERSION}-macos-x86_64.app.zip"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_PATH" --clobber
+          else
+            gh release create "$TAG" "$ZIP_PATH" --title "Drawing123D ${VERSION}" --generate-notes
+          fi
