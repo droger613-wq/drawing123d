@@ -59,6 +59,8 @@ fn hit(id: &str, face: u32) -> viewport::PickHit {
         face_index: face,
         planar: true,
         face_center: Vec3::ZERO,
+        face_min: Vec3::ZERO,
+        face_max: Vec3::ZERO,
     }
 }
 
@@ -193,4 +195,49 @@ fn click_assembly_instance_selects_instance_only() {
     app.click_solid_hit(hit(&box_id, 0), PickFilter::Auto, false, false);
     assert!(app.assembly.selected_instance.is_none());
     assert_eq!(selected(&app), vec![box_id]);
+}
+
+#[test]
+fn text_tool_arms_then_click_places_anchor_at_hit_point() {
+    let mut app = App::new();
+    let mesh_id = add_mesh(&mut app, &cube_mesh(), "方塊");
+    fill_display_meshes(&mut app);
+    app.session.selection.clear();
+
+    // 按文字工具先進入待定位，不直接開面板
+    app.arm_or_start(crate::input::Armed::Text);
+    assert_eq!(app.input.armed, Some(crate::input::Armed::Text));
+    assert!(app.feature_session.is_none());
+
+    // 點頂面偏心位置：錨點是射線命中點，不是面中心 (0,0,10)
+    app.text_place_click(Vec3::new(3.0, -4.0, 50.0), Vec3::NEG_Z);
+    assert_eq!(app.input.armed, None);
+    let fs = app.feature_session.as_ref().expect("點面後應開文字面板");
+    let FeatureKind::TextExtrude { t, host_id, anchor_world, normal_world } = &fs.kind else {
+        panic!("應為文字特徵");
+    };
+    assert!((*anchor_world - Vec3::new(3.0, -4.0, 10.0)).length() < 1e-4, "{anchor_world:?}");
+    assert!((*normal_world - Vec3::Z).length() < 1e-4);
+    assert_eq!(host_id.as_deref(), Some(mesh_id.as_str()));
+    assert!((t.p[0] - 3.0).abs() < 1e-6 && (t.p[1] + 4.0).abs() < 1e-6 && (t.p[2] - 10.0).abs() < 1e-6);
+    // 20mm 小面：預設字高依面尺寸縮小，不再是 20
+    let size: f64 = fs.text_size_buf.parse().unwrap();
+    assert!(size < 5.0, "小面自動字高 {size}");
+
+    // 面板開啟中再點面：錨點移位
+    app.feature_click(Vec3::new(-5.0, 5.0, 50.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
+    let fs = app.feature_session.as_ref().unwrap();
+    let FeatureKind::TextExtrude { anchor_world, .. } = &fs.kind else { panic!("應為文字特徵") };
+    assert!((*anchor_world - Vec3::new(-5.0, 5.0, 10.0)).length() < 1e-4, "{anchor_world:?}");
+
+    // 手改字高後點空地：落地面、無 host、字高不被自動值覆寫
+    let fs = app.feature_session.as_mut().unwrap();
+    fs.text_size_auto = false;
+    fs.text_size_buf = "12".into();
+    app.feature_click(Vec3::new(100.0, 100.0, 50.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
+    let fs = app.feature_session.as_ref().unwrap();
+    let FeatureKind::TextExtrude { host_id, anchor_world, .. } = &fs.kind else { panic!("應為文字特徵") };
+    assert!((*anchor_world - Vec3::new(100.0, 100.0, 0.0)).length() < 1e-4, "{anchor_world:?}");
+    assert!(host_id.is_none());
+    assert_eq!(fs.text_size_buf, "12");
 }

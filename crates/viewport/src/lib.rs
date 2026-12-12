@@ -29,6 +29,10 @@ pub struct PickHit {
     pub face_index: u32,
     pub planar: bool,
     pub face_center: Vec3,
+    /// 命中面的世界座標包圍盒（`pick_scene_solid` 填入；直接拾取網格時退化為命中點）。
+    /// 文字定位以此估算面寬／面高，決定預設字高。
+    pub face_min: Vec3,
+    pub face_max: Vec3,
 }
 
 #[derive(Clone, Debug)]
@@ -357,6 +361,8 @@ pub fn pick_solid_mesh(
         face_index,
         planar: false,
         face_center: whit,
+        face_min: whit,
+        face_max: whit,
     })
 }
 

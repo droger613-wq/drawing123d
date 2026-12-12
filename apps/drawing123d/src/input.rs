@@ -6,11 +6,11 @@ use i18n::I18n;
 use crate::measure_ctrl::MeasureMode;
 use crate::arrange_ctrl::Arrange;
 use crate::chrome::Act;
-use crate::feature_ctrl::{FeatureKind, RevolveAxisMode};
+use crate::feature_ctrl::{face_text_span, FeatureKind, FeatureSession, RevolveAxisMode};
 use crate::gizmo_ctrl::GizmoNumericPrompt;
 use crate::sketch_ctrl::{SketchClickAction, SketchDragEnd, SketchTool};
 use crate::{App, PickFilter, SubSelection};
-use doc::SceneNode;
+use doc::{mat_to_t, SceneNode};
 use egui::{pos2, vec2, Align2, Color32, Context, Event, Id, Key, LayerId, Margin, Order, Rect, RichText, Stroke};
 use geom::sketch::{nearest_entity, sample_entity, sorted_unique_u32, SketchSnapKind};
 use geom::{sketch_entities_sig, Axis3D, SketchEntity};
@@ -18,7 +18,7 @@ use glam::{DMat4, DVec3, Vec3};
 use session::Command;
 use ui_kit::normalize_ime_digits;
 use viewport::gizmo::GizmoHandle;
-use viewport::subpick::{pick_edge, pick_scene_solid, pick_sketch, pick_vertex, ray_to_sketch_local, straight_edge_ends, SketchSnapHit};
+use viewport::subpick::{frame_from_face, pick_edge, pick_scene_solid, pick_sketch, pick_vertex, ray_to_sketch_local, straight_edge_ends, SketchSnapHit};
 
 /// 已選工具、等待使用者點選目標。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,6 +30,8 @@ pub(crate) enum Armed {
     Fillet,
     Chamfer,
     Shell,
+    /// 文字：等待使用者點平面（或地面）決定錨點，點了才開面板。
+    Text,
 }
 
 impl Armed {
@@ -43,6 +45,7 @@ impl Armed {
             Self::Fillet => "panel.hint.armed_fillet",
             Self::Chamfer => "panel.hint.armed_chamfer",
             Self::Shell => "panel.hint.armed_shell",
+            Self::Text => "panel.hint.armed_text",
         })
     }
 }
@@ -549,6 +552,8 @@ impl App {
                 faces || (self.session.selection.len() == 1
                     && matches!(self.session.doc.get(&self.session.selection[0]), Some(SceneNode::Solid(_))))
             }
+            // 文字錨點必須由點擊位置決定（不是面中心），已有面選取也不直接開始
+            Armed::Text => false,
         }
     }
 
@@ -561,6 +566,11 @@ impl App {
             Armed::Fillet => self.start_edge_feature(false),
             Armed::Chamfer => self.start_edge_feature(true),
             Armed::Shell => self.start_shell(),
+            // 理論上不會走到（armed_ready 永遠 false）；防禦性重新進入待定位
+            Armed::Text => {
+                self.input.armed = Some(Armed::Text);
+                self.set_ok(Armed::Text.prompt(&self.i18n).to_owned());
+            }
         }
     }
 
@@ -596,14 +606,108 @@ impl App {
             | (_, Some(FeatureKind::Fillet { .. } | FeatureKind::Chamfer { .. } | FeatureKind::EdgeTweak { .. })) => {
                 PickFilter::Edge
             }
-            (Some(Armed::PushPull | Armed::Shell), _) | (_, Some(FeatureKind::Shell { .. })) => PickFilter::Face,
+            (Some(Armed::PushPull | Armed::Shell | Armed::Text), _)
+            | (_, Some(FeatureKind::Shell { .. } | FeatureKind::TextExtrude { .. })) => PickFilter::Face,
             _ => self.pick_filter,
         }
     }
 
-    /// 特徵編輯中點選場景：加選／取消同一實體的邊（圓角、倒角、微調）或開口面（薄殼）。
+    // ---------- 文字：點面任意定位 ----------
+
+    /// 射線與地面（Z = 0）的交點；平行或交點在背後回 `None`。
+    fn ground_point(orig: Vec3, dir: Vec3) -> Option<Vec3> {
+        if dir.z.abs() < 1e-6 {
+            return None;
+        }
+        let t = -orig.z / dir.z;
+        (t > 0.0 && t.is_finite()).then(|| orig + dir * t)
+    }
+
+    /// 在錨點開文字面板：錨點是文字中心（輪廓以原點為中心），
+    /// 座標系由面法向決定；有 host 面時依面尺寸估算預設字高。
+    fn begin_text_at(&mut self, anchor: Vec3, normal: Vec3, host_id: Option<String>, face_bounds: Option<(Vec3, Vec3)>) {
+        let frame = DMat4::from_cols_array(&frame_from_face(anchor, normal));
+        let span = face_bounds.map(|(mn, mx)| face_text_span(mn, mx, frame));
+        self.sketch_session = None;
+        let mut fs = FeatureSession::new(FeatureKind::TextExtrude {
+            t: mat_to_t(frame),
+            host_id,
+            anchor_world: anchor,
+            normal_world: normal,
+        });
+        fs.apply_auto_text_height(span);
+        self.feature_session = Some(fs);
+        self.feature_preview = None;
+    }
+
+    /// 文字待定位時點場景：點平面以射線命中點為錨點開面板；
+    /// 點空地落在地面（無 host）；點曲面提示改點平面，保持待定位。Esc 取消。
+    pub(crate) fn text_place_click(&mut self, orig: Vec3, dir: Vec3) {
+        let hit = {
+            let targets = self.collect_solid_pick_targets();
+            pick_scene_solid(orig, dir, &targets)
+        };
+        match hit {
+            Some(hit) if hit.planar => {
+                self.input.armed = None;
+                self.begin_text_at(hit.point, hit.normal, Some(hit.solid_id), Some((hit.face_min, hit.face_max)));
+            }
+            Some(_) => {
+                self.set_err(self.tr("err.feature.text_need_plane").to_owned());
+            }
+            None => match Self::ground_point(orig, dir) {
+                Some(p) => {
+                    self.input.armed = None;
+                    self.begin_text_at(p, Vec3::Z, None, None);
+                }
+                None => {
+                    self.set_err(self.tr("err.feature.text_need_plane").to_owned());
+                }
+            },
+        }
+    }
+
+    /// 文字面板開啟中點場景：把錨點移到新點擊位置（平面命中點或地面），
+    /// 字高若仍是自動預設則依新面尺寸重估；點曲面不移位並提示。
+    fn text_reanchor_click(&mut self, orig: Vec3, dir: Vec3) {
+        let hit = {
+            let targets = self.collect_solid_pick_targets();
+            pick_scene_solid(orig, dir, &targets)
+        };
+        let (anchor, normal, host_id, face_bounds) = match hit {
+            Some(hit) if hit.planar => (hit.point, hit.normal, Some(hit.solid_id), Some((hit.face_min, hit.face_max))),
+            Some(_) => {
+                self.set_err(self.tr("err.feature.text_need_plane").to_owned());
+                return;
+            }
+            None => match Self::ground_point(orig, dir) {
+                Some(p) => (p, Vec3::Z, None, None),
+                None => return,
+            },
+        };
+        let frame = DMat4::from_cols_array(&frame_from_face(anchor, normal));
+        let span = face_bounds.map(|(mn, mx)| face_text_span(mn, mx, frame));
+        let Some(fs) = &mut self.feature_session else { return };
+        {
+            let FeatureKind::TextExtrude { t, host_id: host, anchor_world, normal_world } = &mut fs.kind else {
+                return;
+            };
+            *t = mat_to_t(frame);
+            *host = host_id;
+            *anchor_world = anchor;
+            *normal_world = normal;
+        }
+        fs.apply_auto_text_height(span);
+    }
+
+    /// 特徵編輯中點選場景：加選／取消同一實體的邊（圓角、倒角、微調）或開口面（薄殼）；
+    /// 文字則是點面移位錨點。
     pub(crate) fn feature_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         if self.feature_session.as_ref().is_none_or(|f| f.verify_req_id.is_some()) {
+            return;
+        }
+        if matches!(self.feature_session.as_ref().map(|f| &f.kind), Some(FeatureKind::TextExtrude { .. })) {
+            self.text_reanchor_click(orig, dir);
             return;
         }
         if self.picking_revolve_axis() {

@@ -389,7 +389,7 @@ tip = "Snap toggle: grid and angle snapping (hold Alt while dragging to pause)"
 
 [tool.text]
 label = "Text"
-tip = "Text: create extruded 3D text with a system font"
+tip = "Text: click anywhere on a face to place extruded 3D text"
 
 [tool.undo]
 tip = "Undo ({mod}+Z)"
@@ -587,7 +587,7 @@ fillet = "Fillet: drag the arrow or enter a radius, then apply; Esc to cancel."
 chamfer = "Chamfer: drag the arrow or enter a distance, then apply; Esc to cancel."
 shell = "Shell: enter a thickness, then apply; Esc to cancel."
 edgetweak = "Edge tweak: enter ΔX / ΔY / ΔZ to stretch the edge freely; apply or Esc to cancel."
-text = "Text: enter the text, font and height, then apply; Esc to cancel."
+text = "Text: enter the text, font and height, then apply; click a face to move it, Esc to cancel."
 nav_orbit = "Orbit mode: drag with the left button to rotate the view."
 nav_pan = "Pan mode: drag with the left button to move the view."
 nav_zoom = "Zoom mode: drag up and down with the left button to zoom."
@@ -604,7 +604,7 @@ feature_fillet = "Drag the arrow or type a radius; more edges can be added; Ente
 feature_chamfer = "Drag the arrow or type a distance; more edges can be added; Enter to confirm"
 feature_edgetweak = "Drag the arrow or type ΔX / ΔY / ΔZ; Enter to confirm, Esc to cancel"
 feature_shell = "Drag the arrow or type a thickness; click faces to add or remove openings; Enter to confirm"
-feature_text = "Type the text and extrusion depth; Enter to confirm"
+feature_text = "Type the text and extrusion depth; click a face to move it, Enter to confirm"
 scale_input = "Type a factor or size; Enter to apply, Esc to cancel"
 armed_extrude = "Extrude: click a sketch region or a solid face"
 armed_pushpull = "Push/Pull: click a face on the solid"
@@ -613,6 +613,7 @@ armed_edgetweak = "Edge tweak: click the solid edge to stretch freely"
 armed_fillet = "Fillet: click the solid edge to round"
 armed_chamfer = "Chamfer: click the solid edge to chamfer"
 armed_shell = "Shell: click the face to open"
+armed_text = "Text: click anywhere on a face to place it (or on empty ground), Esc to cancel"
 dragging = "Moving: X {x} mm, Y {y} mm (hold Alt to skip grid snapping)"
 box_crossing = "Box select: right to left, every object touched is selected."
 box_enclosing = "Box select: left to right, only fully enclosed objects are selected."
@@ -885,6 +886,7 @@ faces_removed = "Remove {count} open faces"
 direction = "Direction"
 text = "Text"
 font = "Font"
+load_font = "Load font file…"
 text_size = "Text height"
 extrude_depth = "Extrude depth"
 bool = "Boolean"
@@ -903,6 +905,9 @@ revolve_no_axis = "No custom axis set yet; choose the sketch X or Y axis"
 text_empty = "Text cannot be empty"
 text_height_min = "Text height must be greater than 0.5 mm"
 no_system_font = "No usable system font found"
+text_need_plane = "Text can only sit on a flat face; click a planar face (or empty ground)"
+font_invalid = "Could not parse this font file; choose a .ttf / .otf / .ttc font"
+font_load_failed = "Failed to read the font file: {e}"
 preview_failed = "Could not generate the feature preview"
 verify_failed = "Feature verification failed: {e}"
 
@@ -1042,6 +1047,7 @@ stl = "STL mesh"
 step = "STEP solid file"
 dx123 = ".123dx file"
 vector_2d = "{kind} 2D vector file"
+font = "Font file (TTF / OTF / TTC)"
 
 [dialog.import2d]
 filter = "2D vector file (SVG / DXF)"
@@ -1257,6 +1263,7 @@ need_selection = "Select the objects to scale first"
 edit_cancelled = "Feature edit cancelled"
 setting_cancelled = "Feature settings cancelled"
 applying = "Verifying and applying the feature…"
+font_loaded = "Font \"{name}\" loaded (kept in memory only, not saved in the project)"
 
 [msg.tool]
 cancelled = "Tool cancelled"
@@ -1435,7 +1442,7 @@ body = "Fillet E, Chamfer C, Edge tweak K, Shell J. Select edges or faces first 
 
 [help.text]
 title = "Text"
-body = "Click “Text” on the toolbar, then enter the text, font, text height and extrusion depth. Select a solid face first to place the text on that face."
+body = "Click “Text” on the toolbar, then click anywhere on a solid face to place the text (the click point is its center; clicking empty space puts it on the ground), and enter the text, font, text height and extrusion depth. While the panel is open, click another face to move it; Esc cancels. The default height is estimated from the face size. “Load font file” in the panel adds your own .ttf / .otf / .ttc font (kept in memory only, not saved in the project)."
 
 [help.file]
 title = "File and print"

@@ -3,7 +3,7 @@
 use geom::text::FONT_LIST;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 /// 執行中的系統種類。`current_os` 只在啟動時用一次，其餘程式碼都接收這個值。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,11 +48,13 @@ pub fn config_dir(os: Os, var: impl Fn(&str) -> Option<OsString>) -> Option<Path
     }
 }
 
-/// 文字擠出可用的字型。`file` 是識別用的檔名（內建字型為空字串）；`label` 是固定的顯示名稱，
-/// 內建字型是 `None`，由呼叫端查翻譯。字型內容第一次要用時才讀檔，避免啟動時讀取幾十 MB。
+/// 文字擠出可用的字型。`file` 是識別用的檔名（內建字型為空字串）；`label` 是顯示名稱，
+/// 內建字型是 `None`，由呼叫端查翻譯。系統字型內容第一次要用時才讀檔，避免啟動時
+/// 讀取幾十 MB；使用者載入的字型檔（桌面選檔／WASM 上傳）內容直接存在記憶體，
+/// 不寫入 .d123，關閉程式即消失。
 pub struct TextFont {
-    pub file: &'static str,
-    pub label: Option<&'static str>,
+    pub file: String,
+    pub label: Option<String>,
     path: Option<PathBuf>,
     data: OnceLock<Option<Arc<Vec<u8>>>>,
 }
@@ -66,15 +68,31 @@ impl TextFont {
     }
 
     fn system(file: &'static str, label: &'static str, path: PathBuf) -> Self {
-        Self { file, label: Some(label), path: Some(path), data: OnceLock::new() }
+        Self { file: file.to_owned(), label: Some(label.to_owned()), path: Some(path), data: OnceLock::new() }
     }
 
     fn builtin() -> Self {
         Self {
-            file: "",
+            file: String::new(),
             label: None,
             path: None,
             data: OnceLock::from(Some(Arc::new(ui_kit::CJK_EMBEDDED_TC.to_vec()))),
+        }
+    }
+
+    /// 使用者載入的字型檔：顯示名稱取檔名去副檔名，內容直接存記憶體。
+    fn uploaded(file: String, bytes: Vec<u8>) -> Self {
+        let label = Path::new(&file)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&file)
+            .to_owned();
+        Self {
+            file,
+            label: Some(label),
+            path: None,
+            data: OnceLock::from(Some(Arc::new(bytes))),
         }
     }
 }
@@ -139,13 +157,38 @@ fn scan_text_fonts(os: Os, var: &impl Fn(&str) -> Option<OsString>, exists: impl
     out
 }
 
-/// 目前系統上可用的文字擠出字型；第一次呼叫時掃描，之後重複使用。最後一個一定是內建字型。
-pub fn text_fonts() -> &'static [TextFont] {
-    static FONTS: OnceLock<Vec<TextFont>> = OnceLock::new();
+fn font_list() -> &'static RwLock<Vec<Arc<TextFont>>> {
+    static FONTS: OnceLock<RwLock<Vec<Arc<TextFont>>>> = OnceLock::new();
     FONTS.get_or_init(|| {
         let var = |k: &str| std::env::var_os(k);
-        scan_text_fonts(current_os(), &var, |p| p.is_file())
+        RwLock::new(scan_text_fonts(current_os(), &var, |p| p.is_file()).into_iter().map(Arc::new).collect())
     })
+}
+
+/// 目前可用的文字擠出字型快照（系統字型＋內建字型＋使用者載入的字型）。
+/// 回傳快照而非借用，清單可在執行中加入上傳字型而不影響已取得的參照；
+/// 內建字型以 `file` 為空字串識別，不保證在最後（上傳字型接在後面，
+/// 既有索引不位移）。
+pub fn text_fonts() -> Vec<Arc<TextFont>> {
+    font_list().read().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// 把使用者載入的字型檔加入清單，回傳它在清單中的索引。
+/// 同檔名再載入視為更新同一支字型（原地換內容，索引不變）。
+/// 呼叫端應先驗證內容可解析（`geom::text::font_parseable`）。
+pub fn add_uploaded_font(file: String, bytes: Vec<u8>) -> usize {
+    let mut guard = font_list().write().unwrap_or_else(|e| e.into_inner());
+    insert_uploaded(&mut guard, TextFont::uploaded(file, bytes))
+}
+
+/// `add_uploaded_font` 的清單邏輯（抽出來方便測試，不碰全域狀態）。
+fn insert_uploaded(fonts: &mut Vec<Arc<TextFont>>, font: TextFont) -> usize {
+    if let Some(i) = fonts.iter().position(|f| !f.file.is_empty() && f.file == font.file) {
+        fonts[i] = Arc::new(font);
+        return i;
+    }
+    fonts.push(Arc::new(font));
+    fonts.len() - 1
 }
 
 #[cfg(test)]
@@ -225,9 +268,9 @@ mod tests {
     fn scan_keeps_only_existing_fonts_and_ends_with_builtin() {
         // 假裝只有 Arial 與 Liberation 存在
         let fonts = scan_text_fonts(Os::Mac, &env(&[]), |p| p.ends_with("Arial.ttf"));
-        let files: Vec<&str> = fonts.iter().map(|f| f.file).collect();
+        let files: Vec<&str> = fonts.iter().map(|f| f.file.as_str()).collect();
         assert_eq!(files, vec!["Arial.ttf", ""]);
-        assert_eq!(fonts[0].label, Some("Arial"));
+        assert_eq!(fonts[0].label.as_deref(), Some("Arial"));
         assert_eq!(fonts.last().unwrap().label, None);
     }
 
@@ -244,5 +287,34 @@ mod tests {
         let fonts = scan_text_fonts(Os::Linux, &env(&[]), |p| p.ends_with("DejaVuSans.ttf"));
         assert_eq!(fonts[0].file, "truetype/dejavu/DejaVuSans.ttf");
         assert_eq!(fonts[0].path.as_deref(), Some(Path::new("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")));
+    }
+
+    #[test]
+    fn uploaded_font_keeps_bytes_in_memory_and_label_from_stem() {
+        let f = TextFont::uploaded("My Font.otf".into(), vec![1, 2, 3]);
+        assert_eq!(f.file, "My Font.otf");
+        assert_eq!(f.label.as_deref(), Some("My Font"));
+        assert_eq!(f.bytes().unwrap().as_slice(), &[1, 2, 3][..]);
+        assert!(f.path.is_none(), "上傳字型不綁路徑、不寫入專案檔");
+    }
+
+    #[test]
+    fn insert_uploaded_appends_after_builtin_without_shifting_indices() {
+        let mut fonts: Vec<Arc<TextFont>> = vec![Arc::new(TextFont::builtin())];
+        let i = insert_uploaded(&mut fonts, TextFont::uploaded("a.ttf".into(), vec![9]));
+        assert_eq!(i, 1);
+        assert_eq!(fonts.len(), 2);
+        assert!(fonts[0].file.is_empty(), "內建字型索引不位移");
+        assert_eq!(fonts[1].bytes().unwrap().as_slice(), &[9][..]);
+    }
+
+    #[test]
+    fn insert_uploaded_same_name_replaces_in_place() {
+        let mut fonts: Vec<Arc<TextFont>> = vec![Arc::new(TextFont::builtin())];
+        let i = insert_uploaded(&mut fonts, TextFont::uploaded("a.ttf".into(), vec![1]));
+        let j = insert_uploaded(&mut fonts, TextFont::uploaded("a.ttf".into(), vec![2, 2]));
+        assert_eq!(i, j);
+        assert_eq!(fonts.len(), 2, "同檔名不重複加入");
+        assert_eq!(fonts[j].bytes().unwrap().as_slice(), &[2, 2][..]);
     }
 }

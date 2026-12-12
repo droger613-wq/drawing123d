@@ -403,7 +403,7 @@ impl App {
                 label: "tool.text.label",
                 tip: "tool.text.tip",
                 tools: vec![tool("text", "tool.text.label", "tool.text.tip", Act::Text)
-                    .active(matches!(kind, Some(FeatureKind::TextExtrude { .. })))],
+                    .active(matches!(kind, Some(FeatureKind::TextExtrude { .. })) || self.input.armed == Some(Armed::Text))],
             },
             Category {
                 id: "measure",
@@ -582,7 +582,8 @@ impl App {
                 }
             }
             Act::Boolean(op) => self.start_boolean(op),
-            Act::Text => self.start_text_extrude(),
+            // 文字先進入待定位：點平面（命中點為錨點）或地面後才開面板
+            Act::Text => self.arm_or_start(Armed::Text),
             Act::Delete => {
                 let ids = self.session.selection.clone();
                 self.sub_sel = None;
