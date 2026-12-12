@@ -1359,7 +1359,7 @@ impl SketchSession {
                     SketchDragEnd::Commit(drag.last_good)
                 }
             }
-            SketchDragKind::Edge { entity_id, moving } => {
+            SketchDragKind::Edge { entity_id: edge_id, moving } => {
                 if drag.last_good == drag.backup {
                     return SketchDragEnd::NoChange;
                 }
@@ -1367,15 +1367,17 @@ impl SketchSession {
                 let length = drag
                     .last_good
                     .iter()
-                    .find(|e| entity_id(e) == entity_id)
+                    .find(|e| entity_id(e) == edge_id)
                     .and_then(|e| match e {
                         SketchEntity::Line { a, b, .. } => Some(dist2(*a, *b)),
                         _ => None,
                     });
                 match length {
-                    Some(length) if length > 0.0 => {
-                        SketchDragEnd::CommitEdge { entity_id, length, moving }
-                    }
+                    Some(length) if length > 0.0 => SketchDragEnd::CommitEdge {
+                        entity_id: edge_id,
+                        length,
+                        moving,
+                    },
                     _ => SketchDragEnd::NoChange,
                 }
             }
