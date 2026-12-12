@@ -534,7 +534,7 @@ impl App {
     /// 每列可把全部引用該規格的孔批次改指到另一規格。
     pub(crate) fn holes_panel_ui(&mut self, ctx: &Context, stage: Rect) {
         // 零件編輯中孔規格庫收起來了（孔是 instance-local，不屬於零件幾何）
-        if !self.holes.open || self.session.part_editing().is_some() {
+        if !self.holes.open || self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
             return;
         }
         self.validate_hole_state();
@@ -650,6 +650,7 @@ impl App {
                 // 按命名孔直接待鑽：點 Instance 的面就照這條規格鑽，可連打
                 self.holes.selected_spec_id = Some(spec_id);
                 self.holes.armed = true;
+                self.shared.armed = false;
                 self.set_ok(self.tr("msg.holes.armed").to_owned());
             }
             Some(PanelAction::Edit(spec_id)) => self.open_edit_hole_spec_dialog(spec_id),
@@ -672,7 +673,7 @@ impl App {
     /// 打孔控制區：選規格、打孔開關、選取 Instance 的孔清單
     /// （單顆改規格／刪除）、單一 Instance 內批次換規格。
     pub(crate) fn hole_controls_ui(&mut self, ui: &mut egui::Ui) {
-        if self.session.part_editing().is_some() {
+        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
             return;
         }
         self.validate_hole_state();
@@ -862,6 +863,7 @@ impl App {
                 } else {
                     self.holes.selected_spec_id = Some(spec_id);
                     self.holes.armed = true;
+                    self.shared.armed = false;
                     self.set_ok(self.tr("msg.holes.armed").to_owned());
                 }
             }

@@ -340,7 +340,10 @@ impl App {
             self.set_ok(self.tr("msg.sketch.drag_cancelled").to_owned());
             return;
         }
-        // 打孔工具啟用中先取消打孔
+        // 打孔／共用孔待挖工具啟用中先取消
+        if self.cancel_shared_hole_tool() {
+            return;
+        }
         if self.cancel_hole_tool() {
             return;
         }

@@ -469,7 +469,7 @@ impl App {
         // 零件編輯中原文件收起來了：存檔／開檔／匯入／匯出作用在編輯場景
         // 都會出錯（存到編輯中的單一實體、或把原文件換掉），先擋下。
         // 選單與快捷鍵都走這裡，一處擋全部。
-        if self.session.part_editing().is_some()
+        if (self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some())
             && matches!(
                 act,
                 Act::NewDoc

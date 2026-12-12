@@ -5,7 +5,7 @@ use crate::args::QueryArgs;
 use crate::project;
 use crate::topology::{self, round6};
 use crate::{Api, ApiError, ApiResult, Code};
-use doc::{Doc, FlatSketch, FlatSolid, HoleFeature, SceneNode};
+use doc::{Doc, FlatSketch, FlatSolid, HoleFeature, SceneNode, SharedHoleFeature};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -98,6 +98,24 @@ fn holes_source_json(doc: &Doc, holes: &[HoleFeature]) -> Value {
     )
 }
 
+/// 共用孔已挖洞的 query 揭露：洞 id／共用孔 id 加上定義名稱與
+/// 深度（`depth` null＝貫穿；定義不存在時名稱為 null）。
+fn shared_holes_source_json(doc: &Doc, holes: &[SharedHoleFeature]) -> Value {
+    Value::Array(
+        holes
+            .iter()
+            .map(|h| {
+                json!({
+                    "id": h.id,
+                    "shared_id": h.shared_id,
+                    "shared_name": doc.shared_hole(&h.shared_id).map(|d| d.name.clone()),
+                    "depth": h.depth,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// 葉實體的來源標示（既有欄位不變、只加欄位）：組裝實例給
 /// `assembly_id`／`proto_id`／`name`／`part_id`（未連結零件庫為 null）／
 /// `hole_count`／`holes`；Instance 節點給 `part_id`／`hole_count`／
@@ -122,6 +140,8 @@ fn source_map(doc: &Doc) -> HashMap<String, Value> {
                             "part_id": inst.part_id,
                             "hole_count": inst.holes.len(),
                             "holes": holes_source_json(doc, &inst.holes),
+                            "shared_hole_count": inst.shared_holes.len(),
+                            "shared_holes": shared_holes_source_json(doc, &inst.shared_holes),
                         }),
                     );
                 }
@@ -133,10 +153,23 @@ fn source_map(doc: &Doc) -> HashMap<String, Value> {
                         "part_id": i.part_id,
                         "hole_count": i.holes.len(),
                         "holes": holes_source_json(doc, &i.holes),
+                        "shared_hole_count": i.shared_holes.len(),
+                        "shared_holes": shared_holes_source_json(doc, &i.shared_holes),
                     }),
                 );
             }
-            SceneNode::Solid(_) | SceneNode::Sketch(_) => {}
+            SceneNode::Solid(sol) => {
+                if !sol.shared_holes.is_empty() {
+                    out.insert(
+                        sol.id.clone(),
+                        json!({
+                            "shared_hole_count": sol.shared_holes.len(),
+                            "shared_holes": shared_holes_source_json(doc, &sol.shared_holes),
+                        }),
+                    );
+                }
+            }
+            SceneNode::Sketch(_) => {}
         }
     }
     let mut out = HashMap::new();

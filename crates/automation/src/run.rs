@@ -241,14 +241,24 @@ fn snapshot(doc: &Doc) -> Snapshot {
                     for h in &inst.holes {
                         snap.push_extra(format!("hole\0{}\0{}", inst.id, h.id), &h.id);
                     }
+                    for h in &inst.shared_holes {
+                        snap.push_extra(format!("shole\0{}\0{}", inst.id, h.id), &h.id);
+                    }
                 }
             }
             SceneNode::Instance(i) => {
                 for h in &i.holes {
                     snap.push_extra(format!("hole\0{}\0{}", i.id, h.id), &h.id);
                 }
+                for h in &i.shared_holes {
+                    snap.push_extra(format!("shole\0{}\0{}", i.id, h.id), &h.id);
+                }
             }
-            SceneNode::Solid(_) => {}
+            SceneNode::Solid(sol) => {
+                for h in &sol.shared_holes {
+                    snap.push_extra(format!("shole\0{}\0{}", sol.id, h.id), &h.id);
+                }
+            }
         }
     }
     let mut snap = Snapshot {
@@ -262,6 +272,9 @@ fn snapshot(doc: &Doc) -> Snapshot {
     }
     for s in &doc.hole_specs {
         snap.push_extra(format!("spec\0{}", s.id), &s.id);
+    }
+    for h in &doc.part_library.shared_holes {
+        snap.push_extra(format!("shared\0{}", h.id), &h.id);
     }
     for n in &doc.nodes {
         walk(n, &mut snap);
@@ -507,6 +520,7 @@ mod tests {
                 color: None,
                 hidden: false,
                 holes: vec![hole("hole_1")],
+                shared_holes: Vec::new(),
                 explode_dir: None,
                 explode_dist: None,
             }),
@@ -530,6 +544,7 @@ mod tests {
                     hidden: false,
                     part_id: None,
                     holes: vec![hole("hole_2")],
+                    shared_holes: Vec::new(),
                     explode_dir: None,
                     explode_dist: None,
                 }],

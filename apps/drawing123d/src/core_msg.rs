@@ -319,6 +319,28 @@ const EXACT: &[(&str, &str)] = &[
     ("找不到這顆孔", "err.core_session.hole_missing"),
     ("批次更換前後規格相同", "err.core_session.hole_replace_same"),
     ("沒有可批次更換的孔", "err.core_session.hole_replace_none"),
+    // V0.21 共用孔（草圖外型）
+    ("共用孔名稱不可空白", "err.core_session.shared_name_blank"),
+    ("共用孔的位置、方向或深度不正確", "err.core_session.shared_bad_position"),
+    ("共用孔草圖外型不正確", "err.core_session.shared_bad_profile"),
+    ("共用孔草圖沒有圖元，無法挖洞", "err.core_session.shared_empty_profile"),
+    ("找不到共用孔", "err.core_session.shared_missing"),
+    ("找不到要挖共用孔的實體或 Instance", "err.core_session.shared_host_missing"),
+    ("找不到要擷取共用孔的實體", "err.core_session.shared_capture_solid_missing"),
+    ("找不到要擷取共用孔的草圖", "err.core_session.shared_capture_sketch_missing"),
+    ("請選取一張草圖，或選取已用草圖擠出差集挖孔的實體", "err.core_session.shared_capture_need_target"),
+    ("請選取已用草圖擠出差集挖孔的一般實體", "err.core_session.shared_capture_need_solid"),
+    ("這個孔不是草圖擠出差集挖的（例如布林差集實體），擷取不到草圖外型；請選取挖孔用的草圖擷取外型", "err.core_session.shared_capture_not_sketch_cut"),
+    ("這個實體最近一次操作不是草圖擠出差集，擷取不到孔外型；請先用草圖擠出差集挖孔，或選取草圖擷取外型", "err.core_session.shared_capture_not_cut"),
+    ("這個差集擠出的方向不是往實體內挖（距離須為負），無法擷取；請改選草圖擷取外型", "err.core_session.shared_capture_bad_dir"),
+    ("這張草圖沒有圖元，無法擷取共用孔外型", "err.core_session.shared_capture_empty_sketch"),
+    ("這是草圖：請用草圖擷取共用孔外型", "err.core_session.shared_capture_is_sketch"),
+    ("找不到這個共用孔已挖洞", "err.core_session.shared_use_missing"),
+    ("已刪除共用孔已挖洞", "msg.core_session.shared_use_deleted"),
+    ("正在編輯共用孔草圖，請先完成或取消編輯", "err.core_session.shared_edit_busy"),
+    ("目前不在共用孔草圖編輯中", "err.core_session.shared_edit_none"),
+    ("編輯場景裡找不到共用孔草圖，無法存回；請取消編輯", "err.core_session.shared_edit_sketch_missing"),
+    ("（原孔已連結，改草圖一起重挖）", "msg.core_session.shared_captured_linked"),
     // [EXACT 結尾]
 ];
 
@@ -415,6 +437,15 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已將這顆孔改為「", "」"], "msg.core_session.hole_spec_changed"),
     (&["已將 ", " 顆孔由「", "」改為「", "」"], "msg.core_session.hole_spec_replaced"),
     (&["仍有 ", " 顆孔使用這個規格，無法刪除；請先批次改指到其他規格"], "err.core_session.hole_spec_in_use"),
+    // V0.21 共用孔（草圖外型）
+    (&["已將「", "」納入零件庫共用孔", ""], "msg.core_session.shared_captured"),
+    (&["已將共用孔改名為「", "」"], "msg.core_session.shared_renamed"),
+    (&["已刪除共用孔「", "」"], "msg.core_session.shared_deleted"),
+    (&["已挖共用孔「", "」"], "msg.core_session.shared_cut"),
+    (&["已更新共用孔「", "」（", " 個已挖洞一起重挖）"], "msg.core_session.shared_updated"),
+    (&["正在編輯共用孔「", "」草圖：改完按「完成編輯」存回零件庫，全部已挖洞一起重挖"], "msg.core_session.shared_edit_begin"),
+    (&["已取消編輯共用孔「", "」草圖，保留原外型"], "msg.core_session.shared_edit_cancelled"),
+    (&["仍有 ", " 個已挖洞使用這個共用孔，無法刪除；請先刪除那些洞"], "err.core_session.shared_in_use"),
     // [PATTERNS 結尾]
 ];
 

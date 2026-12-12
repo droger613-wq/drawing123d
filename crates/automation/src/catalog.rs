@@ -498,6 +498,66 @@ OpDoc {
         ],
         example: r#"{"op":"replace_hole_spec","from_spec_id":"$規格","to_spec_id":"$新規格","scope":{"instance_id":"$實例"}}"#,
     },
+
+    OpDoc {
+        name: "capture_shared_hole",
+        summary: "擷取共用孔（草圖外型）進零件庫：node_id 是已用草圖擠出差集挖孔的一般實體時，擷取最近一次差集擠出的草圖 profile（圓／矩形／異形皆可），原孔改記為連結的已挖洞；node_id 是草圖時擷取圖元與約束、不產生已挖洞。來源不是草圖擠出差集（布林差集實體等）會失敗並提示改選草圖。原點基準是區域選取點（草圖擷取為外框中心）。新共用孔 id 出現在 created，可用 as 綁定；定義清單用 info 查 shared_holes。",
+        params: &[
+            p("node_id", "string", true, "已挖孔的一般實體，或要擷取外型的草圖"),
+            p("name", "string", true, "共用孔名稱"),
+        ],
+        example: r#"{"op":"capture_shared_hole","node_id":"$實體","name":"矩形孔","as":"共用孔"}"#,
+    },
+    OpDoc {
+        name: "rename_shared_hole",
+        summary: "改共用孔名稱。",
+        params: &[
+            p("shared_id", "string", true, "共用孔（info 查 shared_holes，或 capture_shared_hole 時 as 綁定的別名）"),
+            p("name", "string", true, "新名稱"),
+        ],
+        example: r#"{"op":"rename_shared_hole","shared_id":"$共用孔","name":"方孔"}"#,
+    },
+    OpDoc {
+        name: "delete_shared_hole",
+        summary: "刪除共用孔定義。仍被已挖洞引用時失敗並回報引用數（info 的 shared_holes ref_count 可先查）；請先用 delete_shared_hole_use 刪除那些洞。",
+        params: &[p("shared_id", "string", true, "共用孔")],
+        example: r#"{"op":"delete_shared_hole","shared_id":"$共用孔"}"#,
+    },
+    OpDoc {
+        name: "apply_shared_hole",
+        summary: "用共用孔草圖外型在宿主面上挖洞。宿主恰好給 solid_id（一般實體）或 instance_id（Instance 節點；組裝實例再加 assembly_id）其中一個。position／direction／x_dir 是宿主局部座標（Instance 是原型座標）：草圖原點對到 position、direction 是打孔面外法線、x_dir 是草圖 +X 的面內方向（省略自動取基準軸）。depth 省略＝貫穿，給值＝盲孔深（自 position 起算，每次挖時選）。新已挖洞 id 出現在 created，可用 as 綁定。",
+        params: &[
+            p("solid_id", "string", false, "一般實體宿主；與 instance_id 二選一"),
+            p("assembly_id", "string", false, "組裝節點；instance_id 指組裝實例時給"),
+            p("instance_id", "string", false, "Instance 宿主；與 solid_id 二選一"),
+            p("shared_id", "string", true, "共用孔"),
+            p("position", "[f64;3]", true, "打孔面上的點（宿主局部座標，mm），草圖原點對到此點"),
+            p("direction", "[f64;3]", true, "打孔面外法線（宿主局部座標，不可為零向量，會正規化）"),
+            p("x_dir", "[f64;3]", false, "草圖 +X 的面內方向（宿主局部座標）；省略自動取基準軸"),
+            p("depth", "f64", false, "盲孔深（mm，自 position 起算）；省略表示貫穿"),
+        ],
+        example: r#"{"op":"apply_shared_hole","solid_id":"$實體","shared_id":"$共用孔","position":[0,0,10],"direction":[0,0,1],"as":"洞"}"#,
+    },
+    OpDoc {
+        name: "delete_shared_hole_use",
+        summary: "刪除宿主上的一個共用孔已挖洞。宿主給法同 apply_shared_hole；洞 id 用 info 查該宿主的 shared_holes，或 apply_shared_hole 時 as 綁定的別名。",
+        params: &[
+            p("solid_id", "string", false, "一般實體宿主；與 instance_id 二選一"),
+            p("assembly_id", "string", false, "組裝節點；instance_id 指組裝實例時給"),
+            p("instance_id", "string", false, "Instance 宿主；與 solid_id 二選一"),
+            p("hole_id", "string", true, "已挖洞 id"),
+        ],
+        example: r#"{"op":"delete_shared_hole_use","solid_id":"$實體","hole_id":"$洞"}"#,
+    },
+    OpDoc {
+        name: "update_shared_hole",
+        summary: "換共用孔草圖外型（整份圖元取代、約束清除；約束編輯走 GUI 草圖編輯器）：全部已挖洞一起依新外型重挖。圖元座標以共用孔原點為基準，格式同 add_sketch 的 entities。",
+        params: &[
+            p("shared_id", "string", true, "共用孔"),
+            p("entities", "array", true, "新草圖圖元清單（同 add_sketch 的 entities 格式）"),
+        ],
+        example: r#"{"op":"update_shared_hole","shared_id":"$共用孔","entities":[{"type":"circle","c":[0,0],"r":4}]}"#,
+    },
     OpDoc {
         name: "undo",
         summary: "復原上一步（一個操作一個步驟）。",
@@ -557,7 +617,8 @@ mod tests {
         "set_instance_hidden", "add_part_to_library", "add_solid_to_library", "rename_part", "set_part_color", "delete_part",
         "add_instance", "reimport_part", "set_explode", "set_explode_override", "add_hole_spec",
         "update_hole_spec", "delete_hole_spec", "add_hole", "delete_hole", "set_hole_spec",
-        "replace_hole_spec", "undo", "redo",
+        "replace_hole_spec", "capture_shared_hole", "rename_shared_hole", "delete_shared_hole",
+        "apply_shared_hole", "delete_shared_hole_use", "update_shared_hole", "undo", "redo",
     ];
 
     #[test]
