@@ -559,6 +559,7 @@ mod tests {
         session.doc.part_library.parts.push(PartLibraryEntry {
             part_id: "part_1".into(),
             name: "螺絲".into(),
+            auto: None,
             source_name: "asm.step".into(),
             source_step_hash: "h".into(),
             source_step_path: Some("asm.step".into()),
@@ -569,6 +570,7 @@ mod tests {
         session.doc.hole_specs.push(HoleSpec {
             id: "spec_1".into(),
             name: "M6".into(),
+            auto: None,
             diameter: 6.0,
             thread: Some("M6 × 1.0".into()),
             pitch: Some(1.0),

@@ -214,7 +214,7 @@ impl App {
             .doc
             .hole_specs
             .iter()
-            .map(|s| (s.id.clone(), s.name.clone()))
+            .map(|s| (s.id.clone(), crate::panels::name_label(&s.name, s.auto.as_ref(), &self.i18n)))
             .collect()
     }
 
@@ -304,7 +304,7 @@ impl App {
         self.holes.dialog = Some(HoleSpecDialog {
             spec_id: Some(spec.id),
             preset,
-            name: spec.name,
+            name: crate::panels::name_label(&spec.name, spec.auto.as_ref(), &self.i18n),
             name_auto: false,
             diameter: spec.diameter,
             // 客製標示 token 不塞回編輯欄位（存檔時自動補回），
@@ -576,7 +576,7 @@ impl App {
             .iter()
             .map(|s| SpecRow {
                 id: s.id.clone(),
-                name: s.name.clone(),
+                name: crate::panels::name_label(&s.name, s.auto.as_ref(), &self.i18n),
                 detail: self.hole_spec_detail(s),
             })
             .collect();

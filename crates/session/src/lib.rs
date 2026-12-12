@@ -413,6 +413,8 @@ fn node_has_explodable(doc: &Doc, id: &str) -> bool {
 pub struct PartEditState {
     pub part_id: String,
     pub part_name: String,
+    /// 零件預設名的 auto token（標題顯示依語系組字）。
+    pub part_auto: Option<doc::AutoName>,
     saved_doc: Doc,
     saved_history: History,
     saved_selection: Vec<String>,
@@ -427,6 +429,8 @@ pub struct PartEditState {
 pub struct SharedHoleEditState {
     pub shared_id: String,
     pub shared_name: String,
+    /// 共用孔預設名的 auto token（標題顯示依語系組字）。
+    pub shared_auto: Option<doc::AutoName>,
     pub sketch_id: String,
     saved_doc: Doc,
     saved_history: History,
@@ -457,6 +461,11 @@ impl Session {
         self.part_edit.as_ref().map(|e| (e.part_id.as_str(), e.part_name.as_str()))
     }
 
+    /// 編輯中零件的預設名 auto token（有值時標題依語系組字）。
+    pub fn part_editing_auto(&self) -> Option<&doc::AutoName> {
+        self.part_edit.as_ref().and_then(|e| e.part_auto.as_ref())
+    }
+
     /// 結束零件編輯並還原原文件狀態，回傳收起來的編輯狀態。
     /// 呼叫端負責在還原後決定要不要對原文件做更新（存回）或直接丟棄（取消）。
     fn end_part_edit(&mut self) -> Option<PartEditState> {
@@ -475,6 +484,11 @@ impl Session {
         self.shared_hole_edit
             .as_ref()
             .map(|e| (e.shared_id.as_str(), e.shared_name.as_str()))
+    }
+
+    /// 編輯中共用孔的預設名 auto token（有值時標題依語系組字）。
+    pub fn shared_hole_editing_auto(&self) -> Option<&doc::AutoName> {
+        self.shared_hole_edit.as_ref().and_then(|e| e.shared_auto.as_ref())
     }
 
     /// 結束共用孔草圖編輯並還原原文件狀態，回傳收起來的編輯狀態。
@@ -965,10 +979,17 @@ impl Session {
                     name: Some(entry.source_name.clone()),
                     part: Some(entry.proto_id),
                 };
-                let solid_id = edit_doc.add_solid(geom, Transform::default(), &entry.name, entry.color.as_deref());
+                let solid_id = edit_doc.add_named_solid(
+                    geom,
+                    Transform::default(),
+                    &entry.name,
+                    entry.auto.clone(),
+                    entry.color.as_deref(),
+                );
                 let state = PartEditState {
                     part_id: entry.part_id.clone(),
                     part_name: entry.name.clone(),
+                    part_auto: entry.auto.clone(),
                     saved_doc: std::mem::replace(&mut self.doc, edit_doc),
                     saved_history: std::mem::replace(&mut self.history, History::default()),
                     saved_selection: std::mem::replace(&mut self.selection, vec![solid_id]),
@@ -1023,6 +1044,7 @@ impl Session {
                 let probe = doc::HoleSpec {
                     id: String::new(),
                     name: name.clone(),
+                    auto: None,
                     diameter,
                     thread: thread.clone(),
                     pitch,
@@ -1043,6 +1065,7 @@ impl Session {
                 let probe = doc::HoleSpec {
                     id: spec_id.clone(),
                     name: name.clone(),
+                    auto: None,
                     diameter,
                     thread: thread.clone(),
                     pitch,
@@ -1291,10 +1314,12 @@ impl Session {
                 );
                 if let Some(SceneNode::Sketch(sk)) = edit_doc.find_mut(&sketch_id) {
                     sk.constraints = def.constraints.clone();
+                    sk.auto = def.auto.clone();
                 }
                 let state = SharedHoleEditState {
                     shared_id: def.id.clone(),
                     shared_name: def.name.clone(),
+                    shared_auto: def.auto.clone(),
                     sketch_id: sketch_id.clone(),
                     saved_doc: std::mem::replace(&mut self.doc, edit_doc),
                     saved_history: std::mem::replace(&mut self.history, History::default()),
@@ -2180,7 +2205,7 @@ mod tests {
         let id = s.selection[0].clone();
         let node = s.doc.get(&id).unwrap();
         assert_eq!(node.name(), "方塊 1");
-        assert_eq!(node.auto(), Some(&doc::AutoName { key: "tool.prim_box.label".into(), index: 1 }));
+        assert_eq!(node.auto(), Some(&doc::AutoName::new("tool.prim_box.label", 1)));
         s.execute(Command::AddFacePrim { kind: FacePrimKind::Rect, params: FacePrimKind::Rect.default_params(), t: Transform::default(), host_id: None }).unwrap();
         let sk = s.doc.get(&s.selection[0]).unwrap();
         assert_eq!(sk.name(), "矩形面 1");

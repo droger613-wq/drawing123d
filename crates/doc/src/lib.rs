@@ -200,10 +200,100 @@ pub fn quat_to_euler_deg(q: Quat) -> Vec3 {
 
 /// 自動產生的名稱：翻譯 key 與編號。`name` 欄位仍保留產生當下的文字（給舊版讀檔與匯出用），
 /// 顯示時改依目前語系查 `key`，所以切換語系後名稱會跟著變；改名後此欄位清除。
+/// `arg` 是樣板型預設名的參數（例如螺孔規格的代號 `M6`，或 Instance
+/// 名稱裡內嵌的零件 auto token），同樣是語言中立 token、不存顯示文字。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AutoName {
     pub key: String,
     pub index: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arg: Option<String>,
+}
+
+impl AutoName {
+    pub fn new(key: &str, index: u32) -> Self {
+        Self { key: key.to_owned(), index, arg: None }
+    }
+
+    pub fn with_arg(key: &str, index: u32, arg: String) -> Self {
+        Self { key: key.to_owned(), index, arg: Some(arg) }
+    }
+}
+
+/// 已知預設名的基底對照：(翻譯 key, 中文基底, 英文基底)。
+/// 舊檔案在 auto 欄位出現前（或零件庫／共用孔／孔規格在 auto 欄位
+/// 出現前）把預設名以當時語言寫進 `name`；載入與建立時以這張表
+/// 辨識「{基底} {編號}」樣式遷移成 auto，辨識不到的視為使用者命名。
+const AUTO_NAME_BASES: &[(&str, &str, &str)] = &[
+    ("tool.prim_box.label", "方塊", "Box"),
+    ("tool.prim_sphere.label", "球體", "Sphere"),
+    ("tool.prim_cylinder.label", "圓柱", "Cylinder"),
+    ("tool.prim_cone.label", "圓錐", "Cone"),
+    ("tool.prim_torus.label", "圓環", "Torus"),
+    ("tool.prim_wedge.label", "楔形", "Wedge"),
+    ("tool.prim_prism.label", "角柱", "Prism"),
+    ("tool.prim_pyramid.label", "角錐", "Pyramid"),
+    ("tool.prim_hemisphere.label", "半球", "Hemisphere"),
+    ("tool.prim_thread.label", "螺紋", "Thread"),
+    ("tool.face_rect.label", "矩形面", "Rectangle face"),
+    ("tool.face_circle.label", "圓形面", "Circle face"),
+    ("tool.face_ellipse.label", "橢圓面", "Ellipse face"),
+    ("tool.face_polygon.label", "多邊形面", "Polygon face"),
+    ("panel.node.union_solid", "聯集實體", "Union solid"),
+    ("panel.node.cut_solid", "差集實體", "Cut solid"),
+    ("panel.node.common_solid", "交集實體", "Intersect solid"),
+    ("panel.node.pushpull_solid", "推拉", "Push/Pull"),
+    ("panel.node.text_solid", "拉伸文字", "Text extrude"),
+    ("panel.node.extrude", "擠出", "Extrude"),
+    ("panel.node.revolve", "旋轉成形", "Revolve"),
+    ("panel.node.sketch", "草圖", "Sketch"),
+    ("panel.node.group", "群組", "Group"),
+    ("panel.node.nurbs", "自由曲面", "Freeform surface"),
+];
+
+/// 辨識已知預設名樣式（中英皆可），回傳對應的語言中立 auto token；
+/// 不是已知預設名（使用者改過名、匯入檔名等）回 `None`、原樣保留。
+pub fn recognize_auto_name(name: &str) -> Option<AutoName> {
+    let name = name.trim();
+    // 樣板型：零件 #n／共用孔 n／孔 n
+    for (key, zh, en) in [
+        ("panel.assembly.part", "零件 #", "Part #"),
+        ("panel.shared.default_name", "共用孔 ", "Shared hole "),
+        ("panel.holes.default_name", "孔 ", "Hole "),
+    ] {
+        for prefix in [zh, en] {
+            if let Some(rest) = name.strip_prefix(prefix)
+                && let Ok(n) = rest.parse::<u32>()
+                && n >= 1
+            {
+                return Some(AutoName::new(key, n));
+            }
+        }
+    }
+    // 螺孔規格預設名：{代號} 螺孔／{designation} threaded hole
+    for suffix in [" 螺孔", " threaded hole"] {
+        if let Some(designation) = name.strip_suffix(suffix)
+            && !designation.is_empty()
+            && designation.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+            && designation.chars().any(|c| c.is_ascii_digit())
+        {
+            return Some(AutoName::with_arg(
+                "panel.holes.default_thread_name",
+                0,
+                designation.to_owned(),
+            ));
+        }
+    }
+    // 基底＋編號：{基底} {n}
+    let (base, num) = name.rsplit_once(' ')?;
+    let n: u32 = num.parse().ok()?;
+    if n == 0 {
+        return None;
+    }
+    AUTO_NAME_BASES
+        .iter()
+        .find(|(_, zh, en)| base == *zh || base == *en)
+        .map(|(key, _, _)| AutoName::new(key, n))
 }
 
 /// 布林結果的翻譯 key（與 `BoolOp::display_name` 的中文對應）。
@@ -365,6 +455,9 @@ pub struct HoleFeature {
 pub struct SharedHole {
     pub id: String,
     pub name: String,
+    /// 預設名稱（擷取時未改名）才有值，顯示依語系組字；改名後清除。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoName>,
     pub entities: Vec<SketchEntity>,
     /// 草圖約束（擠出擷取時原約束已不在幾何裡，為空；草圖擷取／編輯後保留）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -610,6 +703,9 @@ pub fn thread_preset(designation: &str) -> Option<&'static ThreadPreset> {
 pub struct HoleSpec {
     pub id: String,
     pub name: String,
+    /// 預設名稱（例如「M6 螺孔」未改名）才有值，顯示依語系組字；改名後清除。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoName>,
     /// 攻牙底孔徑（mm），實際切削直徑。
     pub diameter: f64,
     /// 螺紋標示（例如 `M6 × 1.0`）；舊檔遷移後為客製標示，不再為空。
@@ -690,6 +786,8 @@ impl HoleSpec {
 
     fn normalized(mut self) -> Self {
         self.name = self.name.trim().to_owned();
+        // 預設名（「M6 螺孔」等）存 auto token，改過名辨識不到就清除
+        self.auto = recognize_auto_name(&self.name);
         self.thread = self
             .thread
             .map(|t| t.trim().to_owned())
@@ -707,6 +805,9 @@ impl HoleSpec {
     /// 舊檔遷移：一般孔規格（無螺紋標示）轉客製螺紋規格，
     /// 孔徑／深度／沉孔不動，既有孔切削結果不變。
     pub(crate) fn migrate_legacy(&mut self) {
+        if self.auto.is_none() {
+            self.auto = recognize_auto_name(&self.name);
+        }
         if self.thread.as_deref().is_none_or(|t| t.trim().is_empty()) {
             self.thread = Some(self.custom_label());
         } else if let Some(canonical) =
@@ -724,6 +825,10 @@ pub struct PartLibraryEntry {
     pub part_id: String,
     /// 顯示名稱（使用者可改）。
     pub name: String,
+    /// 預設名稱（納入時沿用實體自動名稱或「零件 #n」未改名）才有值，
+    /// 顯示依語系組字；改名後清除。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto: Option<AutoName>,
     /// 來源 STEP 檔名。
     pub source_name: String,
     pub source_step_hash: String,
@@ -975,7 +1080,7 @@ impl Doc {
         let n = self.counters.get(key).copied().unwrap_or(0).max(self.counters.get(base).copied().unwrap_or(0)) + 1;
         self.counters.insert(key.to_owned(), n);
         self.counters.insert(base.to_owned(), n);
-        (format!("{base} {n}"), AutoName { key: key.to_owned(), index: n })
+        (format!("{base} {n}"), AutoName::new(key, n))
     }
 
     pub fn get(&self, id: &str) -> Option<&SceneNode> {
@@ -1085,6 +1190,18 @@ impl Doc {
             shared_holes: Vec::new(),
         }));
         id
+    }
+
+    /// 以既有名稱＋auto 建立實體（零件編輯場景沿用零件名稱，不再編號）。
+    pub fn add_named_solid(
+        &mut self,
+        geom: Geom,
+        t: Transform,
+        name: &str,
+        auto: Option<AutoName>,
+        color: Option<&str>,
+    ) -> String {
+        self.push_solid(name.to_owned(), auto, geom, t, color)
     }
 
     /// `custom_name` 有值時用它（非自動）；沒有值時用自動的「草圖」名稱。
@@ -1287,6 +1404,8 @@ impl Doc {
         let entry = PartLibraryEntry {
             part_id: new_id("part"),
             name: name.to_owned(),
+            // 對話框預填「零件 #n」未改名時存 auto，顯示跟著語系變
+            auto: recognize_auto_name(name),
             source_name: asm.source_name.clone(),
             source_step_hash: asm.source_hash.clone(),
             source_step_path: asm.source_path.clone(),
@@ -1358,9 +1477,18 @@ impl Doc {
         let (part_id, created) = match self.part_for_proto(&hash, 0) {
             Some(entry) => (entry.part_id.clone(), false),
             None => {
+                // 名稱沿用實體自動名稱（任一語言的顯示文字）未改名時，
+                // auto 一起帶進零件庫；改過名則辨識不到、原樣保留
+                let part_auto = match &auto {
+                    Some(a) if name == node_name || recognize_auto_name(name).as_ref() == Some(a) => {
+                        Some(a.clone())
+                    }
+                    _ => recognize_auto_name(name),
+                };
                 let entry = PartLibraryEntry {
                     part_id: new_id("part"),
                     name: name.to_owned(),
+                    auto: part_auto,
                     source_name,
                     source_step_hash: hash,
                     source_step_path: None,
@@ -1403,6 +1531,7 @@ impl Doc {
             return false;
         };
         entry.name = name.to_owned();
+        entry.auto = recognize_auto_name(name);
         true
     }
 
@@ -1461,13 +1590,28 @@ impl Doc {
     /// 從零件庫加入一個 Instance 節點（名稱以零件名編號）；零件不存在回 `None`。
     /// 回傳新節點 id。
     pub fn add_instance(&mut self, part_id: &str, t: Transform) -> Option<String> {
-        let base = self.part(part_id)?.name.clone();
+        let part = self.part(part_id)?;
+        let base = part.name.clone();
+        let part_auto = part.auto.clone();
         let name = self.next_name(&base);
+        // 零件是預設名時 Instance 名稱也存 token（內嵌零件 auto），
+        // 顯示「{零件顯示名} {編號}」跟著語系變；自訂零件名原樣編號
+        let auto = part_auto.map(|a| {
+            let index = name
+                .rsplit_once(' ')
+                .and_then(|(_, n)| n.parse::<u32>().ok())
+                .unwrap_or(1);
+            AutoName::with_arg(
+                "panel.node.instance_of",
+                index,
+                format!("{}|{}|{}", a.key, a.index, a.arg.unwrap_or_default()),
+            )
+        });
         let id = new_id("i");
         self.nodes.push(SceneNode::Instance(InstanceNode {
             id: id.clone(),
             name,
-            auto: None,
+            auto,
             t,
             part_id: part_id.to_owned(),
             color: None,
@@ -1523,6 +1667,7 @@ impl Doc {
         let spec = HoleSpec {
             id: new_id("spec"),
             name,
+            auto: None,
             diameter,
             thread,
             pitch,
@@ -1554,6 +1699,7 @@ impl Doc {
         let next = HoleSpec {
             id: spec_id.to_owned(),
             name,
+            auto: None,
             diameter,
             thread,
             pitch,
@@ -1808,6 +1954,7 @@ impl Doc {
     ) -> Result<String, String> {
         let def = SharedHole {
             id: new_id("shared"),
+            auto: recognize_auto_name(name.trim()),
             name: name.trim().to_owned(),
             entities,
             constraints,
@@ -1944,6 +2091,7 @@ impl Doc {
             return false;
         };
         def.name = name.to_owned();
+        def.auto = recognize_auto_name(name);
         true
     }
 
@@ -2511,10 +2659,11 @@ impl Doc {
         for n in &mut out {
             rehost(n, &map);
             let trimmed = n.name().trim_end_matches(|c: char| c.is_ascii_digit()).trim_end().to_owned();
-            match n.auto().map(|a| a.key.clone()) {
-                // 自動名稱的副本沿用同一個 key，編號接在後面
-                Some(key) => {
-                    let (name, auto) = self.next_auto(&key, &trimmed);
+            match n.auto().cloned() {
+                // 自動名稱的副本沿用同一個 key（與 arg），編號接在後面
+                Some(prev) => {
+                    let (name, mut auto) = self.next_auto(&prev.key, &trimmed);
+                    auto.arg = prev.arg;
                     n.set_name(name);
                     n.set_auto(Some(auto));
                 }
@@ -3043,6 +3192,54 @@ impl Doc {
                 fixed += 1;
             }
         }
+        // 舊檔預設名遷移：auto 欄位出現前，預設名以建立當下的語言
+        // 寫進 name（例如英文介面看到中文「差集實體 1」）。辨識得到
+        // 已知預設樣式就補 auto token，顯示改依目前語系；辨識不到
+        // 的（使用者改過名、匯入檔名）原樣保留、不動 name 文字。
+        for part in &mut self.part_library.parts {
+            if part.auto.is_none() {
+                part.auto = recognize_auto_name(&part.name);
+            }
+        }
+        for hole in &mut self.part_library.shared_holes {
+            if hole.auto.is_none() {
+                hole.auto = recognize_auto_name(&hole.name);
+            }
+        }
+        fn migrate_node_names(n: &mut SceneNode, parts: &[PartLibraryEntry]) {
+            if n.auto().is_none() {
+                let mut auto = recognize_auto_name(n.name());
+                if auto.is_none() {
+                    // Instance 舊名是「{零件名} {編號}」：零件是預設名時
+                    // 一起遷移成 instance_of token
+                    if let SceneNode::Instance(inst) = &*n
+                        && let Some(part) = parts.iter().find(|p| p.part_id == inst.part_id)
+                        && let Some(a) = &part.auto
+                        && let Some(rest) =
+                            inst.name.strip_prefix(&part.name).and_then(|r| r.strip_prefix(' '))
+                        && let Ok(index) = rest.parse::<u32>()
+                    {
+                        auto = Some(AutoName::with_arg(
+                            "panel.node.instance_of",
+                            index,
+                            format!("{}|{}|{}", a.key, a.index, a.arg.clone().unwrap_or_default()),
+                        ));
+                    }
+                }
+                if auto.is_some() {
+                    n.set_auto(auto);
+                }
+            }
+            if let SceneNode::Group(g) = n {
+                for c in &mut g.children {
+                    migrate_node_names(c, parts);
+                }
+            }
+        }
+        let parts = self.part_library.parts.clone();
+        for n in &mut self.nodes {
+            migrate_node_names(n, &parts);
+        }
         self.counters.clear();
         fn walk_names(n: &SceneNode, counters: &mut HashMap<String, u32>) {
             if let Some(a) = n.auto() {
@@ -3458,7 +3655,7 @@ mod tests {
         let b = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         let na = doc.get(&a).unwrap();
         assert_eq!(na.name(), "方塊 1");
-        assert_eq!(na.auto(), Some(&AutoName { key: "tool.prim_box.label".into(), index: 1 }));
+        assert_eq!(na.auto(), Some(&AutoName::new("tool.prim_box.label", 1)));
         assert_eq!(doc.get(&b).unwrap().name(), "方塊 2");
         assert_eq!(doc.get(&b).unwrap().auto().map(|x| x.index), Some(2));
     }
@@ -3480,7 +3677,7 @@ mod tests {
         let clip = vec![doc.get(&id).unwrap().clone()];
         let copy = doc.clone_fresh(&clip);
         assert_eq!(copy[0].name(), "方塊 2");
-        assert_eq!(copy[0].auto(), Some(&AutoName { key: "tool.prim_box.label".into(), index: 2 }));
+        assert_eq!(copy[0].auto(), Some(&AutoName::new("tool.prim_box.label", 2)));
     }
 
     #[test]
@@ -3501,6 +3698,168 @@ mod tests {
         doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
+    }
+
+    #[test]
+    fn recognize_auto_name_covers_known_defaults_only() {
+        assert_eq!(
+            recognize_auto_name("差集實體 1"),
+            Some(AutoName::new("panel.node.cut_solid", 1))
+        );
+        assert_eq!(
+            recognize_auto_name("Cut solid 2"),
+            Some(AutoName::new("panel.node.cut_solid", 2))
+        );
+        assert_eq!(
+            recognize_auto_name("零件 #3"),
+            Some(AutoName::new("panel.assembly.part", 3))
+        );
+        assert_eq!(
+            recognize_auto_name("Shared hole 1"),
+            Some(AutoName::new("panel.shared.default_name", 1))
+        );
+        assert_eq!(
+            recognize_auto_name("M6 螺孔"),
+            Some(AutoName::with_arg("panel.holes.default_thread_name", 0, "M6".into()))
+        );
+        assert_eq!(
+            recognize_auto_name("M8 threaded hole"),
+            Some(AutoName::with_arg("panel.holes.default_thread_name", 0, "M8".into()))
+        );
+        // 使用者命名／匯入檔名不辨識，原樣保留
+        assert_eq!(recognize_auto_name("底座"), None);
+        assert_eq!(recognize_auto_name("motor 1"), None);
+        assert_eq!(recognize_auto_name("方塊"), None);
+        assert_eq!(recognize_auto_name("方塊 0"), None);
+    }
+
+    #[test]
+    fn legacy_default_names_migrate_to_auto_on_load_and_roundtrip() {
+        // 舊檔：節點／零件庫／共用孔／孔規格都只有中文預設名、沒有 auto
+        let mut doc = Doc::default();
+        let mut data = DocData {
+            nodes: vec![solid("s_1")],
+            annotations: Vec::new(),
+            part_library: PartLibrary::default(),
+            hole_specs: Vec::new(),
+            explode_percent: 0.0,
+        };
+        data.part_library.parts.push(PartLibraryEntry {
+            part_id: "part_1".into(),
+            name: "差集實體 1".into(),
+            auto: None,
+            source_name: "差集實體 1.step".into(),
+            source_step_hash: "h".into(),
+            source_step_path: None,
+            proto_id: 0,
+            data: "ISO-10303-21;".into(),
+            color: None,
+        });
+        data.part_library.parts.push(PartLibraryEntry {
+            part_id: "part_2".into(),
+            name: "底座".into(),
+            auto: None,
+            source_name: "base.step".into(),
+            source_step_hash: "h2".into(),
+            source_step_path: None,
+            proto_id: 0,
+            data: "ISO-10303-21;".into(),
+            color: None,
+        });
+        data.hole_specs.push(HoleSpec {
+            id: "spec_1".into(),
+            name: "M6 螺孔".into(),
+            auto: None,
+            diameter: 5.0,
+            thread: Some("M6 × 1.0".into()),
+            pitch: Some(1.0),
+            depth: None,
+            countersink: None,
+        });
+        doc.load_data(data);
+        assert_eq!(
+            doc.get("s_1").unwrap().auto(),
+            Some(&AutoName::new("tool.prim_box.label", 1))
+        );
+        assert_eq!(
+            doc.part("part_1").unwrap().auto,
+            Some(AutoName::new("panel.node.cut_solid", 1))
+        );
+        // 使用者改過的名稱不遷移、原樣保留
+        assert_eq!(doc.part("part_2").unwrap().auto, None);
+        assert_eq!(doc.part("part_2").unwrap().name, "底座");
+        assert_eq!(
+            doc.hole_spec("spec_1").unwrap().auto,
+            Some(AutoName::with_arg("panel.holes.default_thread_name", 0, "M6".into()))
+        );
+        // 存檔往返：auto token 保留，name 文字不變（舊版仍可讀）
+        let json = doc.to_project_json().unwrap();
+        let mut back = Doc::default();
+        back.load_data(Doc::parse_project_json(&json).unwrap());
+        assert_eq!(back.part("part_1").unwrap().auto, doc.part("part_1").unwrap().auto);
+        assert_eq!(back.part("part_1").unwrap().name, "差集實體 1");
+        assert_eq!(back.hole_spec("spec_1").unwrap().auto, doc.hole_spec("spec_1").unwrap().auto);
+    }
+
+    #[test]
+    fn part_and_instance_default_names_keep_auto_and_rename_clears() {
+        let mut doc = Doc::default();
+        let id = auto_solid(&mut doc, "panel.node.cut_solid", "差集實體");
+        // 對話框預填英文顯示名未改名：auto 帶進零件庫
+        let (part_id, created) = doc
+            .add_part_from_solid(&id, "Cut solid 1", "ISO-10303-21;".into(), "h".into(), "x.step".into())
+            .unwrap();
+        assert!(created);
+        assert_eq!(
+            doc.part(&part_id).unwrap().auto,
+            Some(AutoName::new("panel.node.cut_solid", 1))
+        );
+        // 從零件庫加 Instance：名稱存 instance_of token
+        let inst_id = doc.add_instance(&part_id, Transform::default()).unwrap();
+        let inst_auto = doc.get(&inst_id).unwrap().auto().cloned().unwrap();
+        assert_eq!(inst_auto.key, "panel.node.instance_of");
+        assert_eq!(inst_auto.arg.as_deref(), Some("panel.node.cut_solid|1|"));
+        // 改名成自訂名清除 auto；改回預設樣式重新辨識
+        assert!(doc.rename_part(&part_id, "底座"));
+        assert_eq!(doc.part(&part_id).unwrap().auto, None);
+        assert!(doc.rename_part(&part_id, "差集實體 1"));
+        assert_eq!(
+            doc.part(&part_id).unwrap().auto,
+            Some(AutoName::new("panel.node.cut_solid", 1))
+        );
+    }
+
+    #[test]
+    fn shared_hole_and_hole_spec_default_names_keep_auto() {
+        let mut doc = Doc::default();
+        let circle = vec![geom::SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }];
+        let shared = doc
+            .add_shared_hole("共用孔 1".into(), circle.clone(), Vec::new(), [0.0, 0.0], 0.0)
+            .unwrap();
+        assert_eq!(
+            doc.shared_hole(&shared).unwrap().auto,
+            Some(AutoName::new("panel.shared.default_name", 1))
+        );
+        assert!(doc.rename_shared_hole(&shared, "圓孔"));
+        assert_eq!(doc.shared_hole(&shared).unwrap().auto, None);
+
+        let spec = doc
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .unwrap();
+        assert_eq!(
+            doc.hole_spec(&spec).unwrap().auto,
+            Some(AutoName::with_arg("panel.holes.default_thread_name", 0, "M6".into()))
+        );
+        // 編輯成自訂名清除 auto；編輯回英文預設名重新辨識
+        doc.update_hole_spec(&spec, "配底座的孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .unwrap();
+        assert_eq!(doc.hole_spec(&spec).unwrap().auto, None);
+        doc.update_hole_spec(&spec, "M6 threaded hole".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .unwrap();
+        assert_eq!(
+            doc.hole_spec(&spec).unwrap().auto,
+            Some(AutoName::with_arg("panel.holes.default_thread_name", 0, "M6".into()))
+        );
     }
 
     #[test]
@@ -4500,6 +4859,7 @@ mod tests {
         doc.hole_specs.push(HoleSpec {
             id: "spec_legacy".into(),
             name: "舊孔 A".into(),
+            auto: None,
             diameter: 6.0,
             thread: None,
             pitch: None,
@@ -4509,6 +4869,7 @@ mod tests {
         doc.hole_specs.push(HoleSpec {
             id: "spec_legacy2".into(),
             name: "舊孔 B".into(),
+            auto: None,
             diameter: 5.0,
             thread: Some("M6 × 1.0".into()),
             pitch: None,
@@ -4518,6 +4879,7 @@ mod tests {
         doc.hole_specs.push(HoleSpec {
             id: "spec_legacy3".into(),
             name: "舊孔 C".into(),
+            auto: None,
             diameter: 4.5,
             thread: Some("客製螺紋 × 0.75".into()),
             pitch: Some(0.75),
@@ -4888,7 +5250,7 @@ mod tests {
             &shared_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], None,
         ).unwrap();
         doc.add_shared_hole_use(
-            &SharedHoleTarget::Instance { assembly_id: None, instance_id: node_id },
+            &SharedHoleTarget::Instance { assembly_id: None, instance_id: node_id.clone() },
             &shared_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], Some(4.0),
         ).unwrap();
         // 同一個 Instance 同一面再挖第二個（連打）：引用數 3，

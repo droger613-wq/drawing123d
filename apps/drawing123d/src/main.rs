@@ -3151,6 +3151,60 @@ mod i18n_tests {
         assert!(doc.rename(&id, "底座"));
         app.i18n.set_lang("en");
         assert_eq!(panels::node_label(doc.get(&id).unwrap(), &app.i18n), "底座");
+
+        // 零件庫／共用孔／孔規格的預設名同樣跟著語系變（使用者實測：
+        // 英文介面編輯零件，標題出現中文「差集實體 1」）
+        let cases: [(&str, Option<doc::AutoName>, &str, &str); 5] = [
+            (
+                "差集實體 1",
+                Some(doc::AutoName::new("panel.node.cut_solid", 1)),
+                "差集實體 1",
+                "Cut solid 1",
+            ),
+            (
+                "零件 #2",
+                Some(doc::AutoName::new("panel.assembly.part", 2)),
+                "零件 #2",
+                "Part #2",
+            ),
+            (
+                "共用孔 1",
+                Some(doc::AutoName::new("panel.shared.default_name", 1)),
+                "共用孔 1",
+                "Shared hole 1",
+            ),
+            (
+                "M6 螺孔",
+                Some(doc::AutoName::with_arg(
+                    "panel.holes.default_thread_name",
+                    0,
+                    "M6".into(),
+                )),
+                "M6 螺孔",
+                "M6 threaded hole",
+            ),
+            (
+                "差集實體 1 1",
+                Some(doc::AutoName::with_arg(
+                    "panel.node.instance_of",
+                    1,
+                    "panel.node.cut_solid|1|".into(),
+                )),
+                "差集實體 1 1",
+                "Cut solid 1 1",
+            ),
+        ];
+        for (name, auto, zh, en) in &cases {
+            app.i18n.set_lang("zh-TW");
+            assert_eq!(panels::name_label(name, auto.as_ref(), &app.i18n), *zh, "{name}");
+            app.i18n.set_lang("en");
+            assert_eq!(panels::name_label(name, auto.as_ref(), &app.i18n), *en, "{name}");
+        }
+        // 自訂名（無 auto）兩種語言都原樣
+        for lang in ["zh-TW", "en"] {
+            app.i18n.set_lang(lang);
+            assert_eq!(panels::name_label("底座", None, &app.i18n), "底座");
+        }
     }
 
     #[test]

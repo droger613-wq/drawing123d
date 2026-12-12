@@ -553,6 +553,7 @@ cut_solid = "Cut solid"
 common_solid = "Intersect solid"
 pushpull_solid = "Push/Pull"
 text_solid = "Text extrude"
+instance_of = "{name} {n}"
 
 [panel.place]
 hint_prim = "Tab: next field · click a grid face or object surface to place"

@@ -553,6 +553,7 @@ cut_solid = "差集實體"
 common_solid = "交集實體"
 pushpull_solid = "推拉"
 text_solid = "拉伸文字"
+instance_of = "{name} {n}"
 
 [panel.place]
 hint_prim = "Tab 換欄・點格面或物體表面放置"
