@@ -500,6 +500,7 @@ mod tests {
             proto_id: 0,
             data: String::new(),
             color: None,
+            shared_holes: Vec::new(),
         });
         doc.hole_specs.push(HoleSpec {
             id: "spec_1".into(),

@@ -761,6 +761,15 @@ impl HoleSpec {
     }
 }
 
+/// 複製共用孔已挖洞並換新 id（模板→Instance、實體→模板時用，
+/// 避免與來源的洞 id 重複）。
+fn clone_shared_holes_fresh(holes: &[SharedHoleFeature]) -> Vec<SharedHoleFeature> {
+    holes
+        .iter()
+        .map(|h| SharedHoleFeature { id: new_id("shole"), ..h.clone() })
+        .collect()
+}
+
 /// 零件庫的一個零件：單一實體定義，所有引用它的 Instance 共用這一份幾何。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PartLibraryEntry {
@@ -781,6 +790,13 @@ pub struct PartLibraryEntry {
     /// 預設顏色（hex）；`None` 沿用原型／預設色。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// 變零件當下實體上的共用孔已挖洞模板（原型座標）：零件 STEP 只存
+    /// 原始幾何、共用孔是 flatten 時現切的，不存模板的話新 Instance
+    /// 只剩 STEP 裡原有的孔。新增 Instance 時複製一份（換新 id）繼承，
+    /// 編輯共用孔草圖仍全部一起重挖。舊檔沒有此欄位時為空，
+    /// `add_instance` 退回複製既有 Instance 的已挖洞。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_holes: Vec<SharedHoleFeature>,
 }
 
 /// 零件庫：一個 .d123 檔一份。
@@ -1336,6 +1352,7 @@ impl Doc {
             proto_id,
             data: asm.data.clone(),
             color: proto.color.clone(),
+            shared_holes: Vec::new(),
         };
         let part_id = entry.part_id.clone();
         let source_hash = entry.source_step_hash.clone();
@@ -1399,7 +1416,18 @@ impl Doc {
             None => return Err("找不到要納入零件庫的實體".into()),
         };
         let (part_id, created) = match self.part_for_proto(&hash, 0) {
-            Some(entry) => (entry.part_id.clone(), false),
+            Some(entry) => {
+                let part_id = entry.part_id.clone();
+                // 既有條目還沒有模板時補上這顆實體的共用孔已挖洞，
+                // 之後新增的 Instance 才繼得到孔
+                if entry.shared_holes.is_empty() && !shared_holes.is_empty() {
+                    let template = clone_shared_holes_fresh(&shared_holes);
+                    if let Some(e) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) {
+                        e.shared_holes = template;
+                    }
+                }
+                (part_id, false)
+            }
             None => {
                 let entry = PartLibraryEntry {
                     part_id: new_id("part"),
@@ -1410,6 +1438,9 @@ impl Doc {
                     proto_id: 0,
                     data,
                     color: Some(color),
+                    // 共用孔已挖洞存成模板：STEP 只有原始幾何，
+                    // 不存的話新 Instance 的孔會不見（只剩 STEP 原有孔）
+                    shared_holes: clone_shared_holes_fresh(&shared_holes),
                 };
                 let part_id = entry.part_id.clone();
                 self.part_library.parts.push(entry);
@@ -1504,7 +1535,31 @@ impl Doc {
     /// 從零件庫加入一個 Instance 節點（名稱以零件名編號）；零件不存在回 `None`。
     /// 回傳新節點 id。
     pub fn add_instance(&mut self, part_id: &str, t: Transform) -> Option<String> {
-        let base = self.part(part_id)?.name.clone();
+        let entry = self.part(part_id)?;
+        let base = entry.name.clone();
+        // 繼承變零件當下的共用孔已挖洞模板；舊檔條目沒有模板時，
+        // 退回複製既有同零件 Instance 的已挖洞（原實體轉成的那顆）
+        let template = if !entry.shared_holes.is_empty() {
+            entry.shared_holes.clone()
+        } else {
+            fn find(nodes: &[SceneNode], part_id: &str) -> Option<Vec<SharedHoleFeature>> {
+                for n in nodes {
+                    match n {
+                        SceneNode::Instance(i) if i.part_id == part_id && !i.shared_holes.is_empty() => {
+                            return Some(i.shared_holes.clone());
+                        }
+                        SceneNode::Group(g) => {
+                            if let Some(v) = find(&g.children, part_id) {
+                                return Some(v);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                None
+            }
+            find(&self.nodes, part_id).unwrap_or_default()
+        };
         let name = self.next_name(&base);
         let id = new_id("i");
         self.nodes.push(SceneNode::Instance(InstanceNode {
@@ -1516,7 +1571,7 @@ impl Doc {
             color: None,
             hidden: false,
             holes: Vec::new(),
-            shared_holes: Vec::new(),
+            shared_holes: clone_shared_holes_fresh(&template),
             explode_dir: None,
             explode_dist: None,
         }));
@@ -1836,7 +1891,16 @@ impl Doc {
                 })
                 .sum()
         }
-        walk(&self.nodes, shared_id)
+        // 零件模板也引用定義：刪掉定義會讓之後新增的 Instance 繼承到
+        // 指向不存在定義的已挖洞，所以模板一併計入、擋下刪除
+        let template = self
+            .part_library
+            .parts
+            .iter()
+            .flat_map(|p| &p.shared_holes)
+            .filter(|h| h.shared_id == shared_id)
+            .count();
+        walk(&self.nodes, shared_id) + template
     }
 
     /// 新增共用孔定義（圖元已正規化、原點為區域選取點）；內容不正確回
@@ -2139,7 +2203,9 @@ impl Doc {
 
     /// 是否有共用孔定義或任何已挖洞（決定 `.d123` 是否需要寫版本 7）。
     pub fn has_shared_hole_data(&self) -> bool {
-        if !self.part_library.shared_holes.is_empty() {
+        if !self.part_library.shared_holes.is_empty()
+            || self.part_library.parts.iter().any(|p| !p.shared_holes.is_empty())
+        {
             return true;
         }
         fn walk(nodes: &[SceneNode]) -> bool {
@@ -3049,6 +3115,9 @@ impl Doc {
         reserve_ids(&self.nodes);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
+            for hole in &part.shared_holes {
+                reserve_id(&hole.id);
+            }
         }
         for spec in &self.hole_specs {
             reserve_id(&spec.id);
@@ -3060,6 +3129,11 @@ impl Doc {
             reserve_id(&x.id);
         }
         let mut fixed = dedupe_ids(&mut self.nodes, &mut HashSet::new());
+        // 零件模板的已挖洞 id 比照節點：重複或空白換新號
+        let mut seen_template = HashSet::new();
+        for part in &mut self.part_library.parts {
+            fixed += dedupe_shared_hole_ids(&mut part.shared_holes, &mut seen_template);
+        }
         // 孔規格 id 重複或空白時換新號（孔引用仍指向第一個保留原 id 的規格）
         let mut seen_specs = HashSet::new();
         for spec in &mut self.hole_specs {
@@ -5098,5 +5172,63 @@ mod tests {
         assert!(!json.contains("shared_holes"), "{json}");
         let data = Doc::parse_project_json(&json).unwrap();
         assert!(data.part_library.shared_holes.is_empty());
+    }
+
+    #[test]
+    fn make_part_keeps_shared_holes_for_new_instances() {
+        // 回歸：多共用孔實體變零件後，新 Instance 只剩 STEP 原有孔——
+        // 共用孔已挖洞是 instance-local、STEP 只有原始幾何，模板沒存
+        // 就繼承不到。變零件要把已挖洞存成零件模板，新增 Instance 複製。
+        let mut doc = Doc::default();
+        let shared_id = doc
+            .add_shared_hole("圓孔".into(), vec![SketchEntity::Circle { id: "e1".into(), c: [0.0, 0.0], r: 1.5 }], Vec::new(), [0.0, 0.0], 0.0)
+            .unwrap();
+        let solid_id = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        for x in [-5.0, 0.0, 5.0] {
+            doc.add_shared_hole_use(&SharedHoleTarget::Solid(solid_id.clone()), &shared_id, [x, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], None).unwrap();
+        }
+        let (part_id, created) = doc
+            .add_part_from_solid(&solid_id, "多孔零件", "ISO-10303-21;".into(), "hash-multi".into(), "多孔零件.step".into())
+            .unwrap();
+        assert!(created);
+        assert_eq!(doc.part(&part_id).unwrap().shared_holes.len(), 3, "模板要存變零件當下的已挖洞");
+
+        // 新 Instance 繼承全部 3 孔（位置相同、id 換新），flatten 切 3 支刀具
+        let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
+        let holes = doc.shared_holes_for(&SharedHoleTarget::Instance { assembly_id: None, instance_id: node_id.clone() }).unwrap();
+        assert_eq!(holes.len(), 3);
+        let mut xs: Vec<f64> = holes.iter().map(|h| h.position[0]).collect();
+        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(xs, vec![-5.0, 0.0, 5.0]);
+        let orig = doc.shared_holes_for(&SharedHoleTarget::Instance { assembly_id: None, instance_id: solid_id.clone() }).unwrap();
+        assert!(holes.iter().all(|h| orig.iter().all(|o| o.id != h.id)), "繼承的洞要換新 id");
+        let cutters = doc.flatten(false).iter().filter_map(|f| match &*f.geom {
+            Geom::Bool { groups, .. } if groups.len() > 1 => Some(groups[1].len()),
+            _ => None,
+        }).max().unwrap_or(0);
+        assert_eq!(cutters, 3, "新 Instance 要切 3 支共用孔刀具");
+        // 模板引用定義：定義刪不掉
+        assert!(doc.delete_shared_hole(&shared_id).is_err());
+
+        // 存檔往返後模板還在，新 Instance 一樣繼承 3 孔
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":7"), "{json}");
+        let mut back = Doc::default();
+        back.load_data(Doc::parse_project_json(&json).unwrap());
+        assert_eq!(back.part(&part_id).unwrap().shared_holes.len(), 3);
+        let node2 = back.add_instance(&part_id, Transform::default()).unwrap();
+        assert_eq!(
+            back.shared_holes_for(&SharedHoleTarget::Instance { assembly_id: None, instance_id: node2 }).unwrap().len(),
+            3
+        );
+
+        // 舊檔（條目沒有模板）：退回複製既有 Instance 的已挖洞
+        back.part_library.parts[0].shared_holes.clear();
+        let node3 = back.add_instance(&part_id, Transform::default()).unwrap();
+        assert_eq!(
+            back.shared_holes_for(&SharedHoleTarget::Instance { assembly_id: None, instance_id: node3 }).unwrap().len(),
+            3,
+            "舊檔無模板也要從原 Instance 繼承"
+        );
     }
 }

@@ -568,6 +568,7 @@ mod tests {
             proto_id: 0,
             data: "STEP-BLOB".into(),
             color: Some("#00ff00".into()),
+            shared_holes: Vec::new(),
         });
         session.doc.hole_specs.push(HoleSpec {
             id: "spec_1".into(),
