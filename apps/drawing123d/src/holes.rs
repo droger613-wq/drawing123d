@@ -787,8 +787,9 @@ impl App {
     /// 展開已打螺孔管理樹（宿主＋位置＋貫穿／盲孔深度），點一列
     /// 選取宿主並定位、每列可刪除（零件模板孔分開標示）。
     pub(crate) fn holes_panel_ui(&mut self, ctx: &Context, stage: Rect) {
-        // 零件編輯中孔規格庫收起來了（螺孔不屬於零件幾何本身）
-        if !self.holes.open || self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+        // 編輯零件期間照常可用（0.23.1）：場景種入了原文件規格，
+        // 打的孔完成編輯時同步回零件定義與全部連結零件
+        if !self.holes.open || self.session.shared_hole_editing().is_some() {
             return;
         }
         self.validate_hole_state();
@@ -1088,7 +1089,7 @@ impl App {
     /// 選取宿主（一般實體／Instance）的孔清單（單顆改規格／刪除）、
     /// 單一宿主內批次換規格。
     pub(crate) fn hole_controls_ui(&mut self, ui: &mut egui::Ui) {
-        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+        if self.session.shared_hole_editing().is_some() {
             return;
         }
         self.validate_hole_state();

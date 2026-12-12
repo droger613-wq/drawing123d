@@ -899,6 +899,47 @@ impl HoleSpec {
     }
 }
 
+/// 孔座標套一個矩陣（編輯零件存回：實體世界擺放烘進幾何時，
+/// 孔跟著換到原型座標）。位置套完整矩陣、方向套線性部分後
+/// 正規化；盲孔深度沿孔軸的縮放倍率調整（等比縮放時精確，
+/// 非等比時以孔軸方向的倍率近似）。
+fn transform_hole(hole: &HoleFeature, m: DMat4) -> HoleFeature {
+    if m == DMat4::IDENTITY {
+        return hole.clone();
+    }
+    let dir = m.transform_vector3(DVec3::from_array(hole.direction));
+    let scale = dir.length();
+    HoleFeature {
+        position: m.transform_point3(DVec3::from_array(hole.position)).to_array(),
+        direction: dir.normalize_or_zero().to_array(),
+        depth_override: hole.depth_override.map(|d| match d {
+            HoleDepth::Through => HoleDepth::Through,
+            HoleDepth::Blind(v) => HoleDepth::Blind(v * scale),
+        }),
+        ..hole.clone()
+    }
+}
+
+/// 共用孔已挖洞座標套一個矩陣（比照 `transform_hole`，面內
+/// 基準 `x_dir` 一併套並正交化回打孔面內）。
+fn transform_shared_hole(hole: &SharedHoleFeature, m: DMat4) -> SharedHoleFeature {
+    if m == DMat4::IDENTITY {
+        return hole.clone();
+    }
+    let dir = m.transform_vector3(DVec3::from_array(hole.direction));
+    let scale = dir.length();
+    let direction = dir.normalize_or_zero();
+    let x = m.transform_vector3(DVec3::from_array(hole.x_dir));
+    let x_dir = (x - direction * x.dot(direction)).normalize_or_zero();
+    SharedHoleFeature {
+        position: m.transform_point3(DVec3::from_array(hole.position)).to_array(),
+        direction: direction.to_array(),
+        x_dir: if x_dir.length_squared() > 1e-18 { x_dir.to_array() } else { hole.x_dir },
+        depth: hole.depth.map(|v| v * scale),
+        ..hole.clone()
+    }
+}
+
 /// 複製螺紋孔並換新 id（模板→Instance、實體→模板時用，
 /// 避免與來源的孔 id 重複）。
 fn clone_holes_fresh(holes: &[HoleFeature]) -> Vec<HoleFeature> {
@@ -1748,6 +1789,182 @@ impl Doc {
             explode_dist: None,
         }));
         Some(id)
+    }
+
+    // ---------- 編輯零件場景的孔存回（0.23.1） ----------
+
+    /// 把編輯零件場景裡的孔規格／共用孔定義合併回原文件：以 id
+    /// upsert（編輯場景種入的是原文件定義的複本、同 id；新增的
+    /// 定義 id 不在原文件，補進去；改過的內容覆寫原定義，所以改
+    /// 規格／改共用孔外型比照一般語義，全部引用一起變）。編輯期間
+    /// 不准刪定義（session 擋下），所以這裡不處理刪除——原文件
+    /// 其他宿主引用的定義不會被編輯場景的刪除弄成孤兒引用。
+    pub fn merge_part_edit_hole_defs(&mut self, specs: Vec<HoleSpec>, shared: Vec<SharedHole>) {
+        for spec in specs {
+            match self.hole_specs.iter_mut().find(|s| s.id == spec.id) {
+                Some(slot) => *slot = spec,
+                None => self.hole_specs.push(spec),
+            }
+        }
+        for def in shared {
+            match self.part_library.shared_holes.iter_mut().find(|h| h.id == def.id) {
+                Some(slot) => *slot = def,
+                None => self.part_library.shared_holes.push(def),
+            }
+        }
+    }
+
+    /// 編輯零件存回時，把編輯場景實體上的孔同步成零件定義：
+    /// `old_*` 是進入編輯時種進場景的模板孔（id 與模板相同），
+    /// `new_*` 是完成編輯時場景實體上的孔（實體局部座標），
+    /// `world` 是該實體的世界擺放（幾何存回時烘進 STEP 的矩陣，
+    /// 孔座標要跟著換到烘完的原型座標）。做法：
+    ///
+    /// - 模板換成 `new_*`（座標套 `world`），之後新增的零件繼承
+    ///   這份；新打的孔、刪掉的模板孔、改規格的孔都算數。
+    /// - 全部連結的零件（Instance 節點＋組裝實例）依 id 差異同步：
+    ///   新增的孔補一份（已有完全相同孔的零件不重複補）、刪掉的
+    ///   模板孔移除對應的那顆、改過的孔更新對應的那顆。對應關係
+    ///   用孔的屬性比對（Instance 的孔 id 是繼承時換的新 id）。
+    /// - 各零件自己的 instance-local 孔（不在模板裡的）保留，
+    ///   只跟著 `world` 換座標，讓孔留在幾何的相對位置上。
+    ///
+    /// 零件不存在回 `false` 且不改文件。舊檔相容：不新增欄位，
+    /// 模板本來就是既有欄位；舊版 app 讀到同步後的檔案照常顯示。
+    pub fn apply_part_edit_holes(
+        &mut self,
+        part_id: &str,
+        old_holes: &[HoleFeature],
+        old_shared: &[SharedHoleFeature],
+        new_holes: &[HoleFeature],
+        new_shared: &[SharedHoleFeature],
+        world: DMat4,
+    ) -> bool {
+        if self.part(part_id).is_none() {
+            return false;
+        }
+        fn same_hole(a: &HoleFeature, b: &HoleFeature) -> bool {
+            a.position == b.position
+                && a.direction == b.direction
+                && a.spec_id == b.spec_id
+                && a.depth_override == b.depth_override
+        }
+        fn same_shared(a: &SharedHoleFeature, b: &SharedHoleFeature) -> bool {
+            a.shared_id == b.shared_id
+                && a.position == b.position
+                && a.direction == b.direction
+                && a.x_dir == b.x_dir
+                && a.depth == b.depth
+        }
+        // 一個宿主的孔清單依差異同步（先在編輯局部座標比對，
+        // 最後整份套 world 換到原型座標）
+        fn sync_holes(
+            list: &mut Vec<HoleFeature>,
+            old: &[HoleFeature],
+            new: &[HoleFeature],
+            world: DMat4,
+        ) {
+            for o in old {
+                match new.iter().find(|n| n.id == o.id) {
+                    // 模板孔被刪：移除宿主上對應的那顆（只移除一顆，
+                    // 宿主自己另外打的相同孔保留）
+                    None => {
+                        if let Some(i) = list.iter().position(|h| same_hole(h, o)) {
+                            list.remove(i);
+                        }
+                    }
+                    // 模板孔改過（換規格等）：更新對應的那顆，id 保留
+                    Some(n) if !same_hole(n, o) => {
+                        if let Some(h) = list.iter_mut().find(|h| same_hole(h, o)) {
+                            let id = h.id.clone();
+                            *h = HoleFeature { id, ..n.clone() };
+                        } else if !list.iter().any(|h| same_hole(h, n)) {
+                            list.push(HoleFeature { id: new_id("hole"), ..n.clone() });
+                        }
+                    }
+                    Some(_) => {}
+                }
+            }
+            // 編輯場景新打的孔：每個連結零件補一份
+            for n in new.iter().filter(|n| !old.iter().any(|o| o.id == n.id)) {
+                if !list.iter().any(|h| same_hole(h, n)) {
+                    list.push(HoleFeature { id: new_id("hole"), ..n.clone() });
+                }
+            }
+            for h in list.iter_mut() {
+                *h = transform_hole(h, world);
+            }
+        }
+        fn sync_shared(
+            list: &mut Vec<SharedHoleFeature>,
+            old: &[SharedHoleFeature],
+            new: &[SharedHoleFeature],
+            world: DMat4,
+        ) {
+            for o in old {
+                match new.iter().find(|n| n.id == o.id) {
+                    None => {
+                        if let Some(i) = list.iter().position(|h| same_shared(h, o)) {
+                            list.remove(i);
+                        }
+                    }
+                    Some(n) if !same_shared(n, o) => {
+                        if let Some(h) = list.iter_mut().find(|h| same_shared(h, o)) {
+                            let id = h.id.clone();
+                            *h = SharedHoleFeature { id, ..n.clone() };
+                        } else if !list.iter().any(|h| same_shared(h, n)) {
+                            list.push(SharedHoleFeature { id: new_id("shole"), ..n.clone() });
+                        }
+                    }
+                    Some(_) => {}
+                }
+            }
+            for n in new.iter().filter(|n| !old.iter().any(|o| o.id == n.id)) {
+                if !list.iter().any(|h| same_shared(h, n)) {
+                    list.push(SharedHoleFeature { id: new_id("shole"), ..n.clone() });
+                }
+            }
+            for h in list.iter_mut() {
+                *h = transform_shared_hole(h, world);
+            }
+        }
+        fn walk(
+            nodes: &mut [SceneNode],
+            part_id: &str,
+            old_holes: &[HoleFeature],
+            old_shared: &[SharedHoleFeature],
+            new_holes: &[HoleFeature],
+            new_shared: &[SharedHoleFeature],
+            world: DMat4,
+        ) {
+            for n in nodes {
+                match n {
+                    SceneNode::Instance(i) if i.part_id == part_id => {
+                        sync_holes(&mut i.holes, old_holes, new_holes, world);
+                        sync_shared(&mut i.shared_holes, old_shared, new_shared, world);
+                    }
+                    SceneNode::Assembly(a) => {
+                        for inst in &mut a.instances {
+                            if inst.part_id.as_deref() == Some(part_id) {
+                                sync_holes(&mut inst.holes, old_holes, new_holes, world);
+                                sync_shared(&mut inst.shared_holes, old_shared, new_shared, world);
+                            }
+                        }
+                    }
+                    SceneNode::Group(g) => {
+                        walk(&mut g.children, part_id, old_holes, old_shared, new_holes, new_shared, world)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        walk(&mut self.nodes, part_id, old_holes, old_shared, new_holes, new_shared, world);
+        if let Some(entry) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) {
+            entry.holes = new_holes.iter().map(|h| transform_hole(h, world)).collect();
+            entry.shared_holes =
+                new_shared.iter().map(|h| transform_shared_hole(h, world)).collect();
+        }
+        true
     }
 
     // ---------- 挖孔與共用孔規格（V0.20 階段 4） ----------
@@ -4590,6 +4807,58 @@ mod tests {
         doc.remove(std::slice::from_ref(&node_id));
         assert_eq!(doc.delete_part(&part_id), Ok(()));
         assert!(doc.part_library.is_empty());
+    }
+
+    #[test]
+    fn apply_part_edit_holes_syncs_assembly_instances_empty_template() {
+        // 組裝來源零件（模板為空，舊檔亦然）：連結的組裝實例各有
+        // instance-local 孔，編輯場景新打的孔要補到全部連結實例、
+        // 未連結實例不動、local 孔保留並跟著幾何換座標
+        let (mut doc, id) = doc_with_assembly();
+        let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
+        let local = HoleFeature {
+            id: "hole_local".into(),
+            position: [1.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: "spec_1".into(),
+            depth_override: None,
+        };
+        if let Some(SceneNode::Assembly(a)) = doc.find_mut(&id) {
+            a.instances[0].holes.push(local.clone());
+            a.instances[1].holes.push(local);
+        }
+        let new_hole = HoleFeature {
+            id: "hole_new".into(),
+            position: [-1.0, 0.0, 10.0],
+            direction: [0.0, 0.0, 1.0],
+            spec_id: "spec_1".into(),
+            depth_override: Some(HoleDepth::Blind(6.0)),
+        };
+        let world = DMat4::from_translation(DVec3::new(0.0, 0.0, 5.0));
+        assert!(doc.apply_part_edit_holes(
+            &part_id,
+            &[],
+            &[],
+            std::slice::from_ref(&new_hole),
+            &[],
+            world,
+        ));
+        assert!(!doc.apply_part_edit_holes("part_nope", &[], &[], &[], &[], world));
+        let asm = doc.assembly(&id).unwrap();
+        // 連結實例 0：local 保留（z 10→15）＋新孔補入（z 15、盲孔深不變）
+        assert_eq!(asm.instances[0].holes.len(), 2);
+        assert!(asm.instances[0].holes.iter().all(|h| h.position[2] == 15.0));
+        // 未連結實例 1：不動
+        assert_eq!(asm.instances[1].holes.len(), 1);
+        assert_eq!(asm.instances[1].holes[0].position[2], 10.0);
+        // 連結實例 2：補新孔
+        assert_eq!(asm.instances[2].holes.len(), 1);
+        assert_eq!(asm.instances[2].holes[0].position, [-1.0, 0.0, 15.0]);
+        // 模板換成新孔（原型座標），之後新增零件繼承
+        let entry = doc.part(&part_id).unwrap();
+        assert_eq!(entry.holes.len(), 1);
+        assert_eq!(entry.holes[0].position, [-1.0, 0.0, 15.0]);
+        assert_eq!(entry.holes[0].depth_override, Some(HoleDepth::Blind(6.0)));
     }
 
     #[test]

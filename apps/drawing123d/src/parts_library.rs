@@ -22,7 +22,9 @@
 //! 照常可用；上方橫幅「完成編輯」把世界擺放烘進幾何、背景匯出 STEP
 //! 驗證後存回條目（SavePartEdit，全部零件一起更新、單筆 Undo），
 //! 「取消」丟掉編輯場景、原文件原樣還原。編輯期間零件庫面板不顯示，
-//! 存檔／開檔／匯出由 chrome 與 project_files 擋下。
+//! 存檔／開檔／匯出由 chrome 與 project_files 擋下。共用孔／螺紋孔
+//! 視窗編輯期間照常可用（0.23.1）：場景種入原文件規格／定義與零件
+//! 模板孔，打的孔完成編輯時同步回零件定義與全部連結零件。
 //!
 //! 重新匯入幾何的選檔與背景解析沿用組裝匯入的 pending 機制：
 //! `AssemblyImportMode::ReimportPart(part_id)`（WASM 的 target 以
@@ -1069,6 +1071,7 @@ impl App {
         self.gizmo.cancel();
         self.clear_selected_instance();
         self.holes.armed = false;
+        self.shared.armed = false;
         self.inspector.force_resync();
     }
 
@@ -1099,8 +1102,8 @@ impl App {
         if rev != self.doc_rev {
             self.clear_part_edit_transients();
             self.parts.open = false;
-            self.holes.open = false;
-            self.shared.open = false;
+            // 共用孔／螺紋孔視窗不關：編輯場景種入了原文件規格／
+            // 定義，開著的視窗直接就能打孔（0.23.1）
             // 爆炸圖視窗含場景物件樹與屬性，編輯場景也要能選物件
             self.show_exploded = true;
             // 零件在原點，網格算好後自動框住它
@@ -1110,6 +1113,11 @@ impl App {
 
     /// 編輯中橫幅：顯示正在編輯哪個零件＋完成／取消（手機也好點的大按鈕）。
     pub(crate) fn part_edit_banner_ui(&mut self, ctx: &Context, stage: Rect) {
+        // 巢狀編輯共用孔草圖時先讓草圖橫幅顯示，完成／取消零件
+        // 編輯等草圖編輯結束（session 也擋下）
+        if self.session.shared_hole_editing().is_some() {
+            return;
+        }
         let Some((_, part_name)) = self.session.part_editing() else {
             return;
         };
@@ -1160,7 +1168,10 @@ impl App {
     /// 完成編輯：編輯場景必須恰好一顆實體（草圖不算），世界擺放烘進
     /// 幾何送背景 worker 匯出 STEP 驗證，回來才 exec 存回。
     fn finish_part_edit(&mut self) {
-        if self.session.part_editing().is_none() || self.parts.pending_edit_save.is_some() {
+        if self.session.part_editing().is_none()
+            || self.session.shared_hole_editing().is_some()
+            || self.parts.pending_edit_save.is_some()
+        {
             return;
         }
         if !self.pending_bools.is_empty() || self.pending_verify.is_some() {
@@ -1218,7 +1229,10 @@ impl App {
 
     /// 取消編輯：丟掉編輯場景，原文件原樣還原。
     fn cancel_part_edit(&mut self) {
-        if self.session.part_editing().is_none() || self.parts.pending_edit_save.is_some() {
+        if self.session.part_editing().is_none()
+            || self.session.shared_hole_editing().is_some()
+            || self.parts.pending_edit_save.is_some()
+        {
             return;
         }
         if !self.pending_bools.is_empty() || self.pending_verify.is_some() {

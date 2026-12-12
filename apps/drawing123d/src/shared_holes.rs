@@ -328,7 +328,8 @@ impl App {
 
     /// 擷取入口：選取單一實體（已挖孔）或草圖時開命名對話框。
     fn open_capture_dialog(&mut self) {
-        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+        // 編輯零件期間可擷取（0.23.1）：新定義完成編輯時合併回原文件
+        if self.session.shared_hole_editing().is_some() {
             self.set_err(self.tr("err.shared.edit_busy").to_owned());
             return;
         }
@@ -610,10 +611,8 @@ impl App {
     /// （holes.rs 預設 636,10）錯開：寬畫面放右側偏下，窄畫面縮寬
     /// 並改放左上偏下，constrain_to 保證收進畫面內。
     pub(crate) fn shared_holes_window_ui(&mut self, ctx: &Context, stage: Rect) {
-        if !self.shared.open
-            || self.session.part_editing().is_some()
-            || self.session.shared_hole_editing().is_some()
-        {
+        // 編輯零件期間照常可用（0.23.1，見 holes.rs 同名註解）
+        if !self.shared.open || self.session.shared_hole_editing().is_some() {
             return;
         }
         let width = 340.0_f32.min((stage.width() - 20.0).max(240.0));
@@ -652,7 +651,7 @@ impl App {
     /// （按下去待挖，旁邊直接放「編輯草圖」）、深度模式、
     /// 選取宿主的已挖洞清單。
     pub(crate) fn shared_hole_controls_ui(&mut self, ui: &mut egui::Ui, now_sec: f64) {
-        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+        if self.session.shared_hole_editing().is_some() {
             return;
         }
         self.validate_shared_hole_state();
@@ -890,9 +889,10 @@ impl App {
     // ---------- 編輯共用孔草圖 ----------
 
     /// 共用孔視窗「編輯草圖」入口：切到獨立草圖編輯場景並進入草圖編輯器。
+    /// 編輯零件期間也可進（0.23.1 巢狀編輯）：存回的是編輯場景裡的
+    /// 定義複本，完成零件編輯時才合併回原文件；取消零件編輯整批還原。
     fn begin_shared_hole_edit(&mut self, shared_id: String, now_sec: f64) {
-        if self.session.part_editing().is_some()
-            || self.session.shared_hole_editing().is_some()
+        if self.session.shared_hole_editing().is_some()
             || self.sketch_session.is_some()
             || self.feature_session.is_some()
         {

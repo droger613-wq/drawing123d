@@ -453,7 +453,9 @@ impl App {
             // 物件樹：比照基本形體的下拉分類，四個功能各自獨立視窗
             // （零件庫／共用孔／螺紋孔／爆炸圖）。不再有物件樹共用視窗
             // 與其底部三按鈕；節點樹＋屬性併入爆炸圖視窗（見 panels.rs）。
-            // 編輯零件／共用孔草圖期間前三個視窗隱藏，下拉項一併停用。
+            // 編輯零件期間零件庫停用（原文件收起來了），共用孔／
+            // 螺紋孔照常可用（0.23.1，孔存回零件定義）；共用孔草圖
+            // 編輯期間前三個都停用。
             Category {
                 id: "tree",
                 icon: "select",
@@ -465,11 +467,11 @@ impl App {
                         .when(self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none()),
                     tool("face-circle", "tool.shared_holes.label", "tool.shared_holes.tip", Act::SharedHoles)
                         .active(self.shared.open)
-                        .when(self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none()),
+                        .when(self.session.shared_hole_editing().is_none()),
                     tool("thread", "tool.thread_holes.label", "tool.thread_holes.tip", Act::ThreadHoles)
                         .active(self.holes.open)
-                        .when(self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none()),
-                    tool("move", "tool.exploded.label", "tool.exploded.tip", Act::Exploded)
+                        .when(self.session.shared_hole_editing().is_none()),
+                    tool("exploded", "tool.exploded.label", "tool.exploded.tip", Act::Exploded)
                         .active(self.show_exploded),
                 ],
             },
