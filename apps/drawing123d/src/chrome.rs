@@ -24,7 +24,7 @@ use viewport::DisplayMode;
 pub const TOOLBAR_HEIGHT: f32 = 62.0;
 
 /// 右側視角列距離畫面頂端的距離（與視角方塊區隔）。
-const NAVBAR_TOP_OFFSET: f32 = 132.0;
+pub(crate) const NAVBAR_TOP_OFFSET: f32 = 132.0;
 /// 右下吸附欄位預留的高度（含外框與邊距），視角列不得延伸進此區。
 const SNAP_FIELDS_RESERVE: f32 = 60.0;
 /// 視窗極矮時視角列的最小可視高度（仍可捲動取得全部按鈕）。
@@ -207,7 +207,7 @@ pub struct ChromeState {
 }
 
 impl ChromeState {
-    fn icons(&mut self, ctx: &Context) -> Icons {
+    pub(crate) fn icons(&mut self, ctx: &Context) -> Icons {
         self.icons.get_or_insert_with(|| Icons::load(ctx)).clone()
     }
 

@@ -248,7 +248,7 @@ enum DialogAction {
 }
 
 /// 數字顯示：去掉尾隨的 0（6.0 → "6"、6.5 → "6.5"）。
-fn trim_num(v: f64) -> String {
+pub(crate) fn trim_num(v: f64) -> String {
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.to_owned() }
@@ -504,7 +504,7 @@ impl App {
         suggested_thread_turns(length, pitch).map(|turns| (turns, length))
     }
 
-    fn open_add_hole_spec_dialog(&mut self) {
+    pub(crate) fn open_add_hole_spec_dialog(&mut self) {
         // 預設先選最常用的 M6：底孔徑／螺距／標示／名稱自動帶好，
         // 使用者改名稱或換規格即可存成命名螺孔
         let preset = THREAD_PRESETS.iter().position(|p| p.designation == "M6");
@@ -1379,38 +1379,12 @@ impl App {
         };
         // 目標：組裝實例（solid_id 是 instance id）、Instance 節點，
         // 或一般實體
-        let (target, select_id) =
-            if let Some(iid) = self.assembly_instance_for_pick(&hit.top_id, &hit.solid_id) {
-                (
-                    HoleTarget::Instance {
-                        assembly_id: Some(hit.top_id.clone()),
-                        instance_id: iid.clone(),
-                    },
-                    iid,
-                )
-            } else if matches!(self.session.doc.find(&hit.solid_id), Some(SceneNode::Instance(_))) {
-                (
-                    HoleTarget::Instance {
-                        assembly_id: None,
-                        instance_id: hit.solid_id.clone(),
-                    },
-                    hit.solid_id.clone(),
-                )
-            } else if matches!(self.session.doc.find(&hit.solid_id), Some(SceneNode::Solid(_))) {
-                (HoleTarget::Solid(hit.solid_id.clone()), hit.solid_id.clone())
-            } else {
-                self.set_err(self.tr("err.holes.need_instance").to_owned());
-                return;
-            };
+        let Some((target, select_id)) = self.hole_target_for_pick(&hit.top_id, &hit.solid_id) else {
+            self.set_err(self.tr("err.holes.need_instance").to_owned());
+            return;
+        };
         // 顯示世界矩陣（含爆炸位移）求逆，命中點／法線換回局部座標
-        let Some(world) = self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
-            .into_iter()
-            .find(|f| f.id == hit.solid_id && f.top_id == hit.top_id)
-            .map(|f| f.world)
-        else {
+        let Some(world) = self.display_world(&hit.top_id, &hit.solid_id) else {
             self.set_err(self.tr("err.holes.need_face").to_owned());
             return;
         };
