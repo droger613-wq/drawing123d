@@ -268,7 +268,25 @@ impl Engine {
 
     fn build_bool(&mut self, op: u8, groups: &[Vec<([f64; 16], Node)>], degrade: bool) -> Result<Shape, String> {
         // 每組先逐支聯集再布林（比照 direct 路徑）：多刀具 compound
-        // 一次切在刀具重疊／共面時拓撲與先聯集不同且不報錯，已移除。
+        // 一次切在刀具重疊／共面時拓撲與先聯集不同且不報錯，不作
+        // 常規路徑。例外同 direct：含內螺紋牙溝刀具的差集逐支聯集
+        // 失敗時，在退回底孔圓柱前先以 compound 刀具重試一次；
+        // 牙型超過舊上限 48 圈時逐支聯集已不可靠（100 圈牙溝多切
+        // 量為 0），直接先走 compound、失敗再退逐支聯集，避免長
+        // 牙型整段螺紋消失；其餘布林不走此路。
+        let thread_cutter = op == 1
+            && !degrade
+            && groups
+                .iter()
+                .skip(1)
+                .flatten()
+                .any(|(_, n)| node_has_internal_thread(n));
+        let thread_turns = groups
+            .iter()
+            .skip(1)
+            .flatten()
+            .map(|(_, n)| node_internal_thread_turns(n))
+            .fold(0.0, f64::max);
         let mut built: Vec<Vec<Shape>> = Vec::new();
         for g in groups {
             let mut parts = Vec::new();
@@ -280,20 +298,36 @@ impl Engine {
             }
             built.push(parts);
         }
-        let fuse_all = |parts: Vec<Shape>| -> Result<Shape, String> {
-            let mut it = parts.into_iter();
-            let mut acc = it.next().ok_or("沒有運算元")?;
+        let fuse_all = |parts: &[Shape]| -> Result<Shape, String> {
+            let mut it = parts.iter();
+            let mut acc = it.next().ok_or("沒有運算元")?.clone();
             for s in it {
-                acc = acc.boolean(0, &s)?;
+                acc = acc.boolean(0, s)?;
             }
             Ok(acc)
         };
-        let mut groups_it = built.into_iter();
-        let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
-        for parts in groups_it {
-            acc = acc.boolean(u32::from(op), &fuse_all(parts)?)?;
+        let run = |compound_tools: bool| -> Result<Shape, String> {
+            let mut groups_it = built.iter();
+            let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
+            for parts in groups_it {
+                let tool = if compound_tools && parts.len() > 1 {
+                    Shape::compound(parts)
+                } else {
+                    fuse_all(parts)?
+                };
+                acc = acc.boolean(u32::from(op), &tool)?;
+            }
+            Ok(acc)
+        };
+        let (first, second) = if thread_cutter && thread_turns > 48.0 {
+            (true, false)
+        } else {
+            (false, true)
+        };
+        match run(first) {
+            Err(_) if thread_cutter => run(second),
+            result => result,
         }
-        Ok(acc)
     }
 
     /// 回應：u32×8（頂點數、索引數、面數、邊線浮點數、邊數、實體數、壞面數、補好的面數）、
@@ -378,6 +412,28 @@ fn node_has_internal_thread(node: &Node) -> bool {
         | Kind::Shell { base, .. }
         | Kind::EdgeTweak { base, .. } => node_has_internal_thread(base),
         _ => false,
+    }
+}
+
+/// 子樹裡內螺紋牙溝刀具的最大圈數（h / pitch；參數順序
+/// d, pitch, h, clearance, profile, hand, leadIn；沒有牙刀回 0）。
+fn node_internal_thread_turns(node: &Node) -> f64 {
+    match &node.kind {
+        Kind::Prim { kind, params } if *kind == 9 && params.get(4) == Some(&2.0) => {
+            let pitch = params.get(1).copied().unwrap_or(0.0);
+            let h = params.get(2).copied().unwrap_or(0.0);
+            if pitch > 0.0 && h > 0.0 { h / pitch } else { 0.0 }
+        }
+        Kind::Bool { groups, .. } => groups
+            .iter()
+            .flatten()
+            .map(|(_, n)| node_internal_thread_turns(n))
+            .fold(0.0, f64::max),
+        Kind::FaceExtrude { base, .. }
+        | Kind::Blend { base, .. }
+        | Kind::Shell { base, .. }
+        | Kind::EdgeTweak { base, .. } => node_internal_thread_turns(base),
+        _ => 0.0,
     }
 }
 
