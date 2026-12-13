@@ -258,7 +258,8 @@ fn make_part_target(single: Option<&SceneNode>, part_editing: bool) -> Option<&s
         return None;
     }
     match single {
-        Some(SceneNode::Solid(s)) => Some(&s.id),
+        // 網格體不是一般實體：先網格轉實體，情境列不顯示「變零件」
+        Some(SceneNode::Solid(s)) if !matches!(s.geom, Geom::Mesh { .. }) => Some(&s.id),
         _ => None,
     }
 }
@@ -654,6 +655,12 @@ impl App {
             v.push(Some(item("shell", "tool.ctx_shell.label", "tool.ctx_shell.tip", run(Act::Shell))));
             v.push(None);
         }
+        if single_mesh {
+            // 網格轉實體放情境列第一顆（緊鄰左側「網格」類型鈕）：這是網格
+            // 唯一能變成可布林實體的入口，埋在匯出／3D 列印後面容易被忽略
+            v.push(Some(item("import", "tool.import.label", "tool.import.tip", run(Act::MeshToSolid))));
+            v.push(None);
+        }
         v.push(Some(item("move", "tool.ctx_move.label", "tool.ctx_move.tip", run(Act::ToggleGizmo)).active(moving)));
         v.push(Some(item("smartscale", "tool.ctx_smartscale.label", "tool.ctx_smartscale.tip", run(Act::SmartScale)).when(n == 1)));
         v.push(Some(item("scale", "tool.ctx_scale.label", "tool.ctx_scale.tip", run(Act::ScaleGizmo))));
@@ -664,9 +671,6 @@ impl App {
         v.push(Some(item("material", "tool.ctx_material.label", "tool.ctx_material.tip", run(Act::Material)).active(self.mat_picker.open)));
         v.push(Some(item("export", "tool.ctx_export.label", "tool.ctx_export.tip", Ctx::ExportMenu)));
         v.push(Some(item("print3d", "tool.ctx_print3d.label", "tool.ctx_print3d.tip", Ctx::Print)));
-        if single_mesh {
-            v.push(Some(item("import", "tool.import.label", "tool.import.tip", run(Act::MeshToSolid))));
-        }
         v.push(None);
         v.push(Some(item("snap", "tool.ctx_snap.label", "tool.ctx_snap.tip", run(Act::Snap))));
         if n >= 2 {
@@ -683,13 +687,14 @@ impl App {
         // proto，情境列無法指明哪一個），proto 列的納入入口保留在組裝樹；
         // 已是零件、群組不能整組納入，都不顯示。零件編輯中也不顯示
         // （編輯場景的實體存回走上方橫幅，不能再納入一次）。
-        if !single_mesh && make_part_target(single, self.session.part_editing().is_some()).is_some() {
+        if make_part_target(single, self.session.part_editing().is_some()).is_some() {
             v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip", Ctx::MakePart)));
-        } else if n == 1 && self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none() {
-            // 網格／群組／零件／組裝不能直接變零件：保留灰色入口，
-            // tooltip 講明要先做什麼（網格先轉實體、組裝 proto 在樹列納入）
-            let tip = if single_mesh { "tool.ctx_make_part.tip_mesh" } else { "tool.ctx_make_part.tip_not_solid" };
-            v.push(Some(item("make-part", "tool.ctx_make_part.label", tip, Ctx::MakePart).when(false)));
+        } else if !single_mesh && n == 1 && self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none() {
+            // 群組／零件／組裝不能直接變零件：保留灰色入口，
+            // tooltip 講明要先做什麼（組裝 proto 在樹列納入）。
+            // 網格不顯示「變零件」：先用情境列第一顆「網格轉實體」轉成實體，
+            // 轉完自然出現可點的「變零件」，避免灰色按鈕讓人以為能直接納入。
+            v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip_not_solid", Ctx::MakePart).when(false)));
         }
         v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
         v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", run(Act::Delete))));
@@ -1229,5 +1234,7 @@ mod tests {
         });
         assert!(is_mesh_node(Some(&mesh)), "STL 網格體要走下方情境功能表");
         assert!(!is_mesh_node(None));
+        // 網格不能直接變零件：情境列不顯示「變零件」，先網格轉實體
+        assert_eq!(make_part_target(Some(&mesh), false), None, "網格不顯示變零件");
     }
 }

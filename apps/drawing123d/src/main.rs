@@ -3087,7 +3087,6 @@ mod i18n_tests {
             "panel.assembly.explode_window_title",
             "tool.ctx_face_sketch.tip_curved",
             "tool.ctx_pushpull.tip_unavailable",
-            "tool.ctx_make_part.tip_mesh",
             "tool.ctx_make_part.tip_not_solid",
         ];
         let mut app = App::new();
