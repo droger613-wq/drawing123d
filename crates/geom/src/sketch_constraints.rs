@@ -82,6 +82,46 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// Distance 尺寸量的方向（智慧尺寸 Tab 切換）：兩點直線距離、
+/// 只量水平距（|Δx|）或只量垂直距（|Δy|）。預設 Aligned，跟舊版一樣；
+/// 預設值不寫進檔案，舊檔與舊形狀不變。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DimAxis {
+    #[default]
+    Aligned,
+    Horizontal,
+    Vertical,
+}
+
+impl DimAxis {
+    pub fn is_aligned(&self) -> bool {
+        *self == DimAxis::Aligned
+    }
+
+    /// Tab 切換順序：直線距 → 水平距 → 垂直距 → 直線距。
+    pub fn next(self) -> Self {
+        match self {
+            Self::Aligned => Self::Horizontal,
+            Self::Horizontal => Self::Vertical,
+            Self::Vertical => Self::Aligned,
+        }
+    }
+
+    /// 兩點在這個方向量到的距離。
+    pub fn measure(self, a: Vec2, b: Vec2) -> f64 {
+        match self {
+            Self::Aligned => dist2(a, b),
+            Self::Horizontal => (b[0] - a[0]).abs(),
+            Self::Vertical => (b[1] - a[1]).abs(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum SketchConstraint {
@@ -102,12 +142,23 @@ pub enum SketchConstraint {
     Equal { id: String, a: String, b: String, #[serde(default = "default_true", skip_serializing_if = "is_true")] enabled: bool },
     /// 點落在線上，例如圓心落在中心線上。
     PointOnLine { id: String, point: PointRef, line: String, #[serde(default = "default_true", skip_serializing_if = "is_true")] enabled: bool },
-    /// 驅動尺寸：兩點距離。改數字，圖跟著變。
-    Distance { id: String, a: PointRef, b: PointRef, value: f64, #[serde(default = "default_true", skip_serializing_if = "is_true")] enabled: bool },
-    /// 驅動尺寸：兩線夾角（弧度，取 0..PI 的銳角/鈍角，不分方向）。
-    Angle { id: String, a: String, b: String, value: f64, #[serde(default = "default_true", skip_serializing_if = "is_true")] enabled: bool },
-    /// 驅動尺寸：圓/弧半徑。改數字，圖跟著變。
-    Radius { id: String, circle: String, value: f64, #[serde(default = "default_true", skip_serializing_if = "is_true")] enabled: bool },
+    /// 驅動尺寸：兩點距離。改數字，圖跟著變。`axis` 決定量直線距或只量
+    /// 水平／垂直距（預設直線距，不寫進檔案）。
+    /// `reference = true` 是參考尺寸：只顯示目前量到的值、不進求解
+    /// （加了會過度約束時的選項之一）。舊檔沒有這兩個欄位，預設驅動、直線距。
+    Distance {
+        id: String,
+        a: PointRef,
+        b: PointRef,
+        value: f64,
+        #[serde(default = "default_true", skip_serializing_if = "is_true")] enabled: bool,
+        #[serde(default, skip_serializing_if = "is_false")] reference: bool,
+        #[serde(default, skip_serializing_if = "DimAxis::is_aligned")] axis: DimAxis,
+    },
+    /// 驅動尺寸：兩線夾角（弧度，取 0..PI 的銳角/鈍角，不分方向）。`reference` 同 Distance。
+    Angle { id: String, a: String, b: String, value: f64, #[serde(default = "default_true", skip_serializing_if = "is_true")] enabled: bool, #[serde(default, skip_serializing_if = "is_false")] reference: bool },
+    /// 驅動尺寸：圓/弧半徑。改數字，圖跟著變。`reference` 同 Distance。
+    Radius { id: String, circle: String, value: f64, #[serde(default = "default_true", skip_serializing_if = "is_true")] enabled: bool, #[serde(default, skip_serializing_if = "is_false")] reference: bool },
 }
 
 impl SketchConstraint {
@@ -158,6 +209,58 @@ impl SketchConstraint {
             | Self::Distance { enabled, .. }
             | Self::Angle { enabled, .. }
             | Self::Radius { enabled, .. } => *enabled = value,
+        }
+    }
+
+    /// 參考尺寸（只顯示、不驅動）。非尺寸約束一律 false。
+    pub fn is_reference(&self) -> bool {
+        match self {
+            Self::Distance { reference, .. } | Self::Angle { reference, .. } | Self::Radius { reference, .. } => *reference,
+            _ => false,
+        }
+    }
+
+    /// 改成參考／驅動尺寸；非尺寸約束不動，回傳 false。
+    pub fn set_reference(&mut self, value: bool) -> bool {
+        match self {
+            Self::Distance { reference, .. } | Self::Angle { reference, .. } | Self::Radius { reference, .. } => {
+                *reference = value;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// 參與求解與自由度計算：啟用、且不是參考尺寸。
+    pub fn is_driving(&self) -> bool {
+        self.is_enabled() && !self.is_reference()
+    }
+
+    /// 是不是尺寸（Distance／Angle／Radius）。
+    pub fn is_dimension(&self) -> bool {
+        matches!(self, Self::Distance { .. } | Self::Angle { .. } | Self::Radius { .. })
+    }
+
+    /// 尺寸值（Angle 為弧度）；非尺寸約束回 None。
+    pub fn dimension_value(&self) -> Option<f64> {
+        match self {
+            Self::Distance { value, .. } | Self::Angle { value, .. } | Self::Radius { value, .. } => Some(*value),
+            _ => None,
+        }
+    }
+
+    /// 參照到的圖元 id（成對約束兩個，其餘一個；Coincident 等兩點約束可能同一個）。
+    pub fn entity_ids(&self) -> Vec<&str> {
+        match self {
+            Self::Coincident { a, b, .. } | Self::Distance { a, b, .. } => vec![a.entity.as_str(), b.entity.as_str()],
+            Self::Horizontal { line, .. } | Self::Vertical { line, .. } => vec![line.as_str()],
+            Self::Parallel { a, b, .. }
+            | Self::Perpendicular { a, b, .. }
+            | Self::Tangent { a, b, .. }
+            | Self::Equal { a, b, .. }
+            | Self::Angle { a, b, .. } => vec![a.as_str(), b.as_str()],
+            Self::PointOnLine { point, line, .. } => vec![point.entity.as_str(), line.as_str()],
+            Self::Radius { circle, .. } => vec![circle.as_str()],
         }
     }
 
@@ -302,7 +405,7 @@ pub fn solve_pinned(
         let mut grew = true;
         while grew {
             grew = false;
-            for c in constraints.iter().filter(|c| c.is_enabled()) {
+            for c in constraints.iter().filter(|c| c.is_driving()) {
                 if let SketchConstraint::Coincident { a, b, .. } = c {
                     for (x, y) in [(a, b), (b, a)] {
                         if held.contains(x) && !held.contains(y) {
@@ -319,7 +422,7 @@ pub fn solve_pinned(
     for iter in 0..MAX_ITER {
         result.failed.clear(); // 只留最後一輪的失敗，免得早輪的失敗殘留
         let mut max_err: f64 = 0.0;
-        for c in constraints.iter().filter(|c| c.is_enabled()) {
+        for c in constraints.iter().filter(|c| c.is_driving()) {
             let err = project(ents, c, &mut result.failed, pin.as_ref());
             max_err = max_err.max(err);
         }
@@ -340,18 +443,34 @@ pub fn solve_pinned(
     // 終態的殘差（完全不動圖元的純量測函式以後再補；兩輪已能擋住絕大多數誤判）。
     // 每輪的 verify_err / verify_failed 都要重置，只看最後一輪：跨輪取 max
     // 會把第一輪的大殘差留下來，白吃掉收斂餘裕。
-    let mut probe = ents.to_vec();
-    let mut verify_failed = Vec::new();
-    let mut verify_err: f64 = 0.0;
-    for _ in 0..2 {
-        verify_failed.clear();
-        verify_err = 0.0;
-        for c in constraints.iter().filter(|c| c.is_enabled()) {
-            verify_err = verify_err.max(project(&mut probe, c, &mut verify_failed, pin.as_ref()));
+    let verify = |ents: &[SketchEntity]| {
+        let mut probe = ents.to_vec();
+        let mut verify_failed = Vec::new();
+        let mut verify_err: f64 = 0.0;
+        for _ in 0..2 {
+            verify_failed.clear();
+            verify_err = 0.0;
+            for c in constraints.iter().filter(|c| c.is_driving()) {
+                verify_err = verify_err.max(project(&mut probe, c, &mut verify_failed, pin.as_ref()));
+            }
+            if let Some((held, pos)) = &pin {
+                for r in held {
+                    set_point_by_ref(&mut probe, r, *pos);
+                }
+            }
         }
-        if let Some((held, pos)) = &pin {
-            for r in held {
-                set_point_by_ref(&mut probe, r, *pos);
+        (verify_err, verify_failed)
+    };
+    let (mut verify_err, mut verify_failed) = verify(ents);
+    // 投影法卡住（兩條約束搶同一個點、來回拉扯）時，沒拖點的求解改用
+    // 「改動最小」的後備解法，從原圖重解一次，再用同樣的驗證把關。
+    if pin.is_none() && verify_failed.is_empty() && verify_err >= TOL {
+        if let Some(alt) = crate::sketch_diagnosis::least_change_solve(&backup, constraints) {
+            let (e2, f2) = verify(&alt);
+            if e2 < TOL && f2.is_empty() {
+                ents.clone_from_slice(&alt);
+                verify_err = e2;
+                verify_failed = f2;
             }
         }
     }
@@ -442,7 +561,7 @@ pub fn stretch_line(
     let start_ref = PointRef { entity: entity_id.to_owned(), point: EndPoint::Start };
     let end_ref = PointRef { entity: entity_id.to_owned(), point: EndPoint::End };
     for c in cons.iter_mut() {
-        if let SketchConstraint::Distance { a, b, value, enabled: true, .. } = c
+        if let SketchConstraint::Distance { a, b, value, enabled: true, reference: false, axis: DimAxis::Aligned, .. } = c
             && ((a == &start_ref && b == &end_ref) || (a == &end_ref && b == &start_ref))
         {
             *value = length;
@@ -652,6 +771,36 @@ fn project(
                 return err;
             }
             if !set_point_by_ref(ents, point, q) {
+                return fail(failed);
+            }
+            err
+        }
+        SketchConstraint::Distance { a, b, value, axis, .. } if !axis.is_aligned() => {
+            if *value <= 0.0 {
+                return fail(failed);
+            }
+            let (Some(pa), Some(pb)) = (get_point(ents, a), get_point(ents, b)) else {
+                return fail(failed);
+            };
+            // 水平／垂直距：只沿那個軸移動，另一軸不動；方向沿用目前的正負號
+            // （剛好重疊時往正方向推）。
+            let k = if *axis == DimAxis::Horizontal { 0 } else { 1 };
+            let d = pb[k] - pa[k];
+            let err = (d.abs() - *value).abs();
+            if err < TOL {
+                return 0.0;
+            }
+            let sign = if d < 0.0 { -1.0 } else { 1.0 };
+            let ok = if is_pinned(b) && !is_pinned(a) {
+                let mut q = pa;
+                q[k] = pb[k] - sign * *value;
+                set_point_by_ref(ents, a, q)
+            } else {
+                let mut q = pb;
+                q[k] = pa[k] + sign * *value;
+                set_point_by_ref(ents, b, q)
+            };
+            if !ok {
                 return fail(failed);
             }
             err
@@ -963,6 +1112,25 @@ pub fn auto_orientation(line: &str, a: Vec2, b: Vec2, tol_rad: f64) -> Option<Sk
     }
 }
 
+/// 尺寸約束依目前幾何量到的值（Angle 為弧度）。參考尺寸顯示這個值；
+/// 參考改回驅動時也拿它當新值，圖形不會跳。參照遺失或非尺寸約束回 None。
+pub fn measure(ents: &[SketchEntity], c: &SketchConstraint) -> Option<f64> {
+    match c {
+        SketchConstraint::Distance { a, b, axis, .. } => Some(axis.measure(get_point(ents, a)?, get_point(ents, b)?)),
+        SketchConstraint::Angle { a, b, .. } => {
+            let (p1, q1) = line_of(find(ents, a)?)?;
+            let (p2, q2) = line_of(find(ents, b)?)?;
+            let (d1, d2) = (sub2(q1, p1), sub2(q2, p2));
+            if len2(d1) < 1e-12 || len2(d2) < 1e-12 {
+                return None;
+            }
+            Some(dot2(norm2(d1), norm2(d2)).clamp(-1.0, 1.0).acos())
+        }
+        SketchConstraint::Radius { circle, .. } => circle_of(find(ents, circle)?).map(|(_, r)| r),
+        _ => None,
+    }
+}
+
 /// 狀態列用：草圖是否完全定義（自由度 0、沒有衝突或壞掉的約束）。
 /// 包裝 `sketch_diagnosis::analyze`；自由度不含整體平移，見該檔檔頭。
 /// Ellipse／Spline 不參與求解，不計入。
@@ -1103,11 +1271,11 @@ pub fn scale_sketch(
             }
         }
         match &mut c {
-            SketchConstraint::Distance { a, b, value, .. } => {
-                // 依縮放後的兩點距離重算，尺寸約束跟著新形狀走。
+            SketchConstraint::Distance { a, b, value, axis, .. } => {
+                // 依縮放後的兩點距離重算，尺寸約束跟著新形狀走（水平／垂直距只量那個軸）。
                 // 參照不到的點（舊檔殘留約束）維持原值，求解時本來就會 failed。
                 if let (Some(pa), Some(pb)) = (scale_point_of(&out, a), scale_point_of(&out, b)) {
-                    *value = dist2(pa, pb);
+                    *value = axis.measure(pa, pb);
                 }
             }
             SketchConstraint::Angle { a, b, value, .. } => {
@@ -1303,6 +1471,78 @@ mod tests {
     }
 
     #[test]
+    fn reference_and_axis_serde_compat() {
+        // 舊檔的距離沒有 reference／axis → 驅動、對齊；預設值不寫出去。
+        let old: SketchConstraint = serde_json::from_str(
+            r#"{"type":"distance","id":"d_1","a":{"entity":"e_1","point":"start"},"b":{"entity":"e_1","point":"end"},"value":10.0}"#,
+        )
+        .unwrap();
+        assert!(old.is_driving() && !old.is_reference());
+        let SketchConstraint::Distance { axis, .. } = &old else { panic!() };
+        assert_eq!(*axis, DimAxis::Aligned);
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("reference") && !json.contains("axis"), "{json}");
+
+        let mut r = old.clone();
+        assert!(r.set_reference(true));
+        if let SketchConstraint::Distance { axis, .. } = &mut r {
+            *axis = DimAxis::Vertical;
+        }
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(json.contains(r#""reference":true"#) && json.contains(r#""axis":"vertical""#), "{json}");
+        let back: SketchConstraint = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, r);
+        assert!(back.is_reference() && !back.is_driving());
+    }
+
+    #[test]
+    fn two_dimensions_sharing_an_endpoint_fall_back() {
+        // 總寬 120 與右段 40 都拉右端點：投影法會來回拉扯，後備解法要解得出來。
+        let pt = |e: &str, p: EndPoint| PointRef { entity: e.to_string(), point: p };
+        let mut ents = vec![line("e_1", [0.0, 0.0], [62.0, 0.0]), line("e_2", [62.0, 0.0], [120.0, 0.0])];
+        let d = |id: &str, a, b, v| SketchConstraint::Distance {
+            id: id.into(),
+            a,
+            b,
+            value: v,
+            enabled: true,
+            reference: false,
+            axis: DimAxis::Aligned,
+        };
+        let cons = vec![
+            SketchConstraint::Coincident { enabled: true, id: "c_1".into(), a: pt("e_1", EndPoint::End), b: pt("e_2", EndPoint::Start) },
+            SketchConstraint::Horizontal { enabled: true, id: "c_2".into(), line: "e_1".into() },
+            SketchConstraint::Horizontal { enabled: true, id: "c_3".into(), line: "e_2".into() },
+            d("d_total", pt("e_1", EndPoint::Start), pt("e_2", EndPoint::End), 120.0),
+            d("d_right", pt("e_2", EndPoint::Start), pt("e_2", EndPoint::End), 40.0),
+        ];
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged, "{r:?}");
+        assert!((measure(&ents, &cons[3]).unwrap() - 120.0).abs() < 1e-6);
+        assert!((measure(&ents, &cons[4]).unwrap() - 40.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn reference_dimension_does_not_move_geometry() {
+        let mut ents = vec![line("e_1", [0.0, 0.0], [10.0, 0.0])];
+        let pt = |e: &str, p: EndPoint| PointRef { entity: e.to_string(), point: p };
+        let cons = vec![SketchConstraint::Distance {
+            id: "d_1".into(),
+            a: pt("e_1", EndPoint::Start),
+            b: pt("e_1", EndPoint::End),
+            value: 25.0,
+            enabled: true,
+            reference: true,
+            axis: DimAxis::Aligned,
+        }];
+        let r = solve(&mut ents, &cons);
+        assert!(r.failed.is_empty(), "{r:?}");
+        let SketchEntity::Line { b, .. } = &ents[0] else { panic!() };
+        assert_eq!(*b, [10.0, 0.0]);
+        assert!((measure(&ents, &cons[0]).unwrap() - 10.0).abs() < 1e-12);
+    }
+
+    #[test]
     fn slot_two_arcs_and_two_lines() {
         // 案例 2：長圓槽——兩條平行線 + 兩端半圓弧，弧與線相切、等半徑。
         let mut ents = vec![
@@ -1314,13 +1554,15 @@ mod tests {
         let cons = vec![
             SketchConstraint::Parallel { enabled: true, id: "c_1".into(), a: "e_1".into(), b: "e_2".into() },
             SketchConstraint::Equal { enabled: true, id: "c_2".into(), a: "e_3".into(), b: "e_4".into() },
-            SketchConstraint::Radius { enabled: true, id: "c_3".into(), circle: "e_3".into(), value: 5.0 },
+            SketchConstraint::Radius { enabled: true, id: "c_3".into(), circle: "e_3".into(), value: 5.0, reference: false },
             SketchConstraint::Distance {
                 enabled: true,
                 id: "c_4".into(),
                 a: PointRef { entity: "e_1".into(), point: EndPoint::Start },
                 b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
                 value: 10.0,
+                reference: false,
+                axis: DimAxis::Aligned,
             },
         ];
         // 先擾動：測試前兩線本來就平行、等半徑 5、距離 10，全部已滿足，
@@ -1362,7 +1604,7 @@ mod tests {
             SketchConstraint::Equal { enabled: true, id: "c_1".into(), a: "e_1".into(), b: "e_2".into() },
             SketchConstraint::Equal { enabled: true, id: "c_2".into(), a: "e_1".into(), b: "e_3".into() },
             SketchConstraint::Equal { enabled: true, id: "c_3".into(), a: "e_1".into(), b: "e_4".into() },
-            SketchConstraint::Radius { enabled: true, id: "c_4".into(), circle: "e_1".into(), value: 4.0 },
+            SketchConstraint::Radius { enabled: true, id: "c_4".into(), circle: "e_1".into(), value: 4.0, reference: false },
         ];
         let r = solve(&mut ents, &cons);
         assert!(r.converged);
@@ -1383,7 +1625,7 @@ mod tests {
         ];
         let mut cons = vec![
             SketchConstraint::Equal { enabled: true, id: "c_1".into(), a: "e_1".into(), b: "e_2".into() },
-            SketchConstraint::Radius { enabled: true, id: "c_2".into(), circle: "e_1".into(), value: 4.0 },
+            SketchConstraint::Radius { enabled: true, id: "c_2".into(), circle: "e_1".into(), value: 4.0, reference: false },
         ];
         let r = solve(&mut ents, &cons);
         assert!(r.converged);
@@ -1420,6 +1662,7 @@ mod tests {
             a: "e_1".into(),
             b: "e_2".into(),
             value: deg30,
+            reference: false,
         }];
         let r = solve(&mut ents, &cons);
         assert!(r.converged);
@@ -1448,6 +1691,8 @@ mod tests {
             a: PointRef { entity: "e_1".into(), point: EndPoint::End },
             b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
             value: 10.0,
+            reference: false,
+            axis: DimAxis::Aligned,
         }];
         let r = solve(&mut ents, &cons);
         assert!(r.converged);
@@ -1468,7 +1713,7 @@ mod tests {
         // 圖元整個 rollback（求解器端防呆，`UpdateDimension` 那邊還會再擋一次）。
         let bad = vec![
             (vec![SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 3.0 }],
-             vec![SketchConstraint::Radius { enabled: true, id: "c_1".into(), circle: "e_1".into(), value: 0.0 }]),
+             vec![SketchConstraint::Radius { enabled: true, id: "c_1".into(), circle: "e_1".into(), value: 0.0, reference: false }]),
             (vec![line("e_1", [0.0, 0.0], [10.0, 0.0]), line("e_2", [20.0, 0.0], [30.0, 0.0])],
              vec![SketchConstraint::Distance {
                 enabled: true,
@@ -1476,9 +1721,11 @@ mod tests {
                 a: PointRef { entity: "e_1".into(), point: EndPoint::End },
                 b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
                 value: -5.0,
+                reference: false,
+                axis: DimAxis::Aligned,
             }]),
             (vec![line("e_1", [0.0, 0.0], [10.0, 0.0]), line("e_2", [0.0, 0.0], [0.0, 10.0])],
-             vec![SketchConstraint::Angle { enabled: true, id: "c_1".into(), a: "e_1".into(), b: "e_2".into(), value: 4.0 }]),
+             vec![SketchConstraint::Angle { enabled: true, id: "c_1".into(), a: "e_1".into(), b: "e_2".into(), value: 4.0, reference: false }]),
         ];
         for (mut ents, cons) in bad {
             let before = ents.clone();
@@ -1502,6 +1749,8 @@ mod tests {
             a: pt("e_1", EndPoint::Start),
             b: pt("e_1", EndPoint::End),
             value: 10.0,
+            reference: false,
+            axis: DimAxis::Aligned,
         });
         cons.push(SketchConstraint::Distance {
             enabled: true,
@@ -1509,6 +1758,8 @@ mod tests {
             a: pt("e_2", EndPoint::Start),
             b: pt("e_2", EndPoint::End),
             value: 5.0,
+            reference: false,
+            axis: DimAxis::Aligned,
         });
         assert!(is_fully_constrained(&ents, &cons));
         assert!(!is_fully_constrained(&ents, &[]));
@@ -1541,9 +1792,11 @@ mod tests {
             a: pt("e_1", EndPoint::Start),
             b: pt("e_1", EndPoint::End),
             value: 10.0,
+            reference: false,
+            axis: DimAxis::Aligned,
         });
-        cons.push(SketchConstraint::Radius { enabled: true, id: "c_r".into(), circle: "e_9".into(), value: 2.0 });
-        cons.push(SketchConstraint::Angle { enabled: true, id: "c_a".into(), a: "e_1".into(), b: "e_2".into(), value: std::f64::consts::FRAC_PI_2 });
+        cons.push(SketchConstraint::Radius { enabled: true, id: "c_r".into(), circle: "e_9".into(), value: 2.0, reference: false });
+        cons.push(SketchConstraint::Angle { enabled: true, id: "c_a".into(), a: "e_1".into(), b: "e_2".into(), value: std::f64::consts::FRAC_PI_2, reference: false });
         let (out, cons2) = scale_sketch(&ents, &cons, [2.0, 2.0], [5.0, -3.0]).unwrap();
         assert_eq!(line_of(&out[0]).unwrap(), ([5.0, -3.0], [25.0, -3.0]));
         assert!(matches!(&out[4], SketchEntity::Circle { c, r, .. } if *c == [15.0, 2.0] && *r == 4.0));
@@ -1581,6 +1834,8 @@ mod tests {
                 a: pt("e_1", EndPoint::Start),
                 b: pt("e_1", EndPoint::End),
                 value: 10.0,
+                reference: false,
+                axis: DimAxis::Aligned,
             },
             SketchConstraint::Distance {
                 enabled: true,
@@ -1588,6 +1843,8 @@ mod tests {
                 a: pt("e_2", EndPoint::Start),
                 b: pt("e_2", EndPoint::End),
                 value: 5.0,
+                reference: false,
+                axis: DimAxis::Aligned,
             },
         ];
         let (out, cons2) = scale_sketch(&ents, &cons, [2.0, 0.5], [0.0, 0.0]).unwrap();
@@ -1609,7 +1866,7 @@ mod tests {
         let (out, _) = scale_sketch(&arc, &[], [2.0, 2.0], [1.0, 1.0]).unwrap();
         assert!(matches!(&out[0], SketchEntity::Arc { c, r, .. } if *c == [1.0, 1.0] && *r == 10.0));
 
-        let radius = vec![SketchConstraint::Radius { enabled: true, id: "c_r".into(), circle: "e_3".into(), value: 2.0 }];
+        let radius = vec![SketchConstraint::Radius { enabled: true, id: "c_r".into(), circle: "e_3".into(), value: 2.0, reference: false }];
         let err = scale_sketch(&ents, &radius, [2.0, 1.0], [0.0, 0.0]).unwrap_err();
         assert!(err.contains("半徑約束"), "{err}");
         // 停用的半徑約束不擋，定義原樣保留
@@ -1654,6 +1911,8 @@ mod tests {
                 a: pt("e_1", EndPoint::End),
                 b: pt("e_1", EndPoint::Start),
                 value: 10.0,
+                reference: false,
+                axis: DimAxis::Aligned,
             },
         ];
         stretch_line(&mut ents, &mut cons, "e_1", 14.0, EndPoint::End).unwrap();

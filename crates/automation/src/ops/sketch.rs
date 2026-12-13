@@ -12,6 +12,7 @@
 use super::{require_top, run_checked};
 use crate::{ApiError, Code, Kernel};
 use doc::{Doc, SceneNode, SketchNode};
+use geom::sketch_constraints::DimAxis;
 use geom::{EndPoint, PointRef, SketchConstraint, SketchEntity};
 use serde::Deserialize;
 use session::{Command, Session};
@@ -122,6 +123,12 @@ pub enum ConstraintSpec {
         value: f64,
         #[serde(default)]
         enabled: Option<bool>,
+        /// 參考尺寸（只顯示、不驅動），省略＝驅動尺寸。
+        #[serde(default)]
+        reference: Option<bool>,
+        /// aligned（直線距，預設）／horizontal（水平距）／vertical（垂直距）。
+        #[serde(default)]
+        axis: Option<DimAxis>,
     },
     Angle {
         #[serde(default)]
@@ -131,6 +138,8 @@ pub enum ConstraintSpec {
         value_deg: f64,
         #[serde(default)]
         enabled: Option<bool>,
+        #[serde(default)]
+        reference: Option<bool>,
     },
     Radius {
         #[serde(default)]
@@ -139,6 +148,8 @@ pub enum ConstraintSpec {
         value: f64,
         #[serde(default)]
         enabled: Option<bool>,
+        #[serde(default)]
+        reference: Option<bool>,
     },
 }
 
@@ -229,21 +240,25 @@ impl ConstraintSpec {
                 line: line.clone(),
                 enabled: enabled.unwrap_or(true),
             },
-            Self::Distance { a, b, value, enabled, .. } => SketchConstraint::Distance {
+            Self::Distance { a, b, value, enabled, reference, axis, .. } => SketchConstraint::Distance {
+                reference: reference.unwrap_or(false),
+                axis: axis.unwrap_or_default(),
                 id,
                 a: a.to_point_ref(),
                 b: b.to_point_ref(),
                 value: *value,
                 enabled: enabled.unwrap_or(true),
             },
-            Self::Angle { a, b, value_deg, enabled, .. } => SketchConstraint::Angle {
+            Self::Angle { a, b, value_deg, enabled, reference, .. } => SketchConstraint::Angle {
+                reference: reference.unwrap_or(false),
                 id,
                 a: a.clone(),
                 b: b.clone(),
                 value: value_deg.to_radians(),
                 enabled: enabled.unwrap_or(true),
             },
-            Self::Radius { circle, value, enabled, .. } => SketchConstraint::Radius {
+            Self::Radius { circle, value, enabled, reference, .. } => SketchConstraint::Radius {
+                reference: reference.unwrap_or(false),
                 id,
                 circle: circle.clone(),
                 value: *value,

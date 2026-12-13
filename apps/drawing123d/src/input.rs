@@ -288,6 +288,15 @@ impl App {
             ctx.request_repaint();
             return;
         }
+        // v0.24：草圖模式按 D 切到智慧尺寸。
+        if let Some(ss) = &mut self.sketch_session
+            && !mods.alt
+            && !mods.shift
+            && pressed(Key::D)
+        {
+            ss.set_tool(SketchTool::Dimension);
+            return;
+        }
         if editing || mods.alt {
             return;
         }
@@ -408,6 +417,10 @@ impl App {
         }
         if self.feature_session.as_ref().is_some_and(|f| f.verify_req_id.is_none()) {
             self.commit_feature_session();
+            return;
+        }
+        // 智慧尺寸的 Enter 由圖上的輸入框自己處理。
+        if self.sketch_session.as_ref().is_some_and(|ss| ss.tool == SketchTool::Dimension) {
             return;
         }
         // 草圖模式中按 Enter 完成開放聚合線／樣條線
@@ -1257,10 +1270,7 @@ impl App {
             return Some(h.to_owned());
         }
         if let Some(ss) = &self.sketch_session {
-            return (ss.tool != SketchTool::Select).then(|| {
-                let step = if ss.tool == SketchTool::Offset { usize::from(ss.offset_pending_id.is_some()) } else { ss.draft_pts.len() };
-                ss.tool.hint(step, &self.i18n).to_owned()
-            });
+            return (ss.tool != SketchTool::Select).then(|| ss.tool.hint(ss.hint_step(), &self.i18n).to_owned());
         }
         if let Some(fs) = &self.feature_session {
             let key = match fs.kind {

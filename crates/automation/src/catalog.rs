@@ -280,7 +280,7 @@ pub const OPS: &[OpDoc] = &[
         summary: "在草圖加一條 2D 約束並求解（圖元可能被移動）。草圖必須是最上層物件；新約束 id 出現在 created，可用 as 綁定。跟現有約束打架或不收斂時整批失敗、不寫檔。",
         params: &[
             p("sketch_id", "string", true, "草圖（最上層物件）"),
-            p("constraint", "object", true, "type 決定欄位：coincident（a、b 為 {entity, point}，point 是 start／end／center）、horizontal／vertical（line）、parallel／perpendicular／tangent／equal（a、b 圖元 id）、point_on_line（point 為 {entity, point}、line）、distance（a、b 為 {entity, point}、value mm）、angle（a、b 圖元 id、value_deg 度 0..=180）、radius（circle、value mm）。圖元 id 用 info 查草圖的 entities；id 可省略（自動產生 c_1、c_2…），enabled 可省略（預設 true）"),
+            p("constraint", "object", true, "type 決定欄位：coincident（a、b 為 {entity, point}，point 是 start／end／center）、horizontal／vertical（line）、parallel／perpendicular／tangent／equal（a、b 圖元 id）、point_on_line（point 為 {entity, point}、line）、distance（a、b 為 {entity, point}、value mm）、angle（a、b 圖元 id、value_deg 度 0..=180）、radius（circle、value mm）。distance 可加 axis：aligned（直線距，預設）／horizontal／vertical；distance／angle／radius 可加 reference: true 當參考尺寸（只顯示、不驅動）。圖元 id 用 info 查草圖的 entities；id 可省略（自動產生 c_1、c_2…），enabled 可省略（預設 true）"),
         ],
         example: r#"{"op":"add_constraint","sketch_id":"$草圖","constraint":{"type":"horizontal","line":"e_1"},"as":"約束"}"#,
     },

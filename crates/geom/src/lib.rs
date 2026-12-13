@@ -14,7 +14,7 @@ pub mod resize;
 pub mod sketch;
 pub mod sketch_constraints;
 pub mod sketch_diagnosis;
-pub use sketch_constraints::{EndPoint, PointRef, SketchConstraint, SolveResult};
+pub use sketch_constraints::{DimAxis, EndPoint, PointRef, SketchConstraint, SolveResult};
 pub mod stl;
 pub mod text;
 pub mod nurbs;

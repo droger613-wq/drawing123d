@@ -31,7 +31,7 @@
 // 拖曳時約束清單不變、自由度在一般位置也不變，呼叫端可以只在約束增刪時重算。
 
 use crate::sketch::entity_id;
-use crate::sketch_constraints::{EndPoint, PointRef, SketchConstraint};
+use crate::sketch_constraints::{DimAxis, EndPoint, PointRef, SketchConstraint};
 use crate::{SketchEntity, Vec2};
 use std::collections::HashMap;
 
@@ -50,6 +50,9 @@ pub struct SketchDiagnosis {
     pub redundant: Vec<String>,
     /// 參照遺失或參照到不支援圖元（Ellipse／Spline）的約束；`solve` 也會把它們列進 failed。
     pub invalid: Vec<String>,
+    /// 每條衝突／多餘約束跟哪幾條更早的約束線性相依（介面標紅、「取代衝突的約束」用）。
+    /// 順序同 `conflicting`＋`redundant` 的出現順序。
+    pub depends_on: Vec<(String, Vec<String>)>,
 }
 
 impl SketchDiagnosis {
@@ -59,19 +62,157 @@ impl SketchDiagnosis {
     }
 }
 
-/// 分析草圖目前的約束狀態。只讀，不改圖元。停用的約束不計。
+/// 新加一條約束會不會過度約束：會的話回傳它跟哪些現有約束相依（id），
+/// 不會（或參照壞掉）回 `None`。不論新約束的值對不對得上都算：
+/// 值剛好相等是「多餘」，不等是「衝突」，兩種都會讓圖形多一條管不到的約束。
+/// `candidate` 一律當驅動約束看（呼叫端要加的是驅動尺寸）。
+pub fn overconstraint(
+    entities: &[SketchEntity],
+    constraints: &[SketchConstraint],
+    candidate: &SketchConstraint,
+) -> Option<Vec<String>> {
+    let mut cand = candidate.clone();
+    cand.set_enabled(true);
+    cand.set_reference(false);
+    let mut all: Vec<SketchConstraint> = constraints.to_vec();
+    all.push(cand);
+    let d = analyze(entities, &all);
+    let id = candidate.id();
+    if !d.conflicting.iter().chain(d.redundant.iter()).any(|c| c == id) {
+        return None;
+    }
+    let deps = d.depends_on.into_iter().find(|(c, _)| c == id).map(|(_, v)| v).unwrap_or_default();
+    Some(deps)
+}
+
+/// 投影法解不出來時的後備解法：阻尼 Gauss-Newton，每步取「改動最小」的解
+/// （J·Jᵀ+λI）y = −r、dx = Jᵀy，所以結果會盡量貼近原本的圖形。
+/// 投影法一次只動一個點，兩條尺寸搶同一個點（例如總寬＋右段都拉右端點）
+/// 就會來回拉扯；這裡同時考慮全部約束，沒有這個問題。
+/// 解得出來回傳新的圖元（順序、id 不變），解不出來回 `None`。只看驅動約束。
+pub fn least_change_solve(entities: &[SketchEntity], constraints: &[SketchConstraint]) -> Option<Vec<SketchEntity>> {
+    let mut model = Model::new(entities);
+    if model.n_params == 0 {
+        return None;
+    }
+    let driving: Vec<&SketchConstraint> = constraints.iter().filter(|c| c.is_driving()).collect();
+    let tol = 1e-9 * model.scale;
+    let eval = |m: &Model| -> Option<(Vec<SparseRow>, Vec<f64>)> {
+        let mut rows = Vec::new();
+        let mut res = Vec::new();
+        for c in &driving {
+            for (row, r) in m.constraint_rows(c)? {
+                rows.push(row);
+                res.push(r);
+            }
+        }
+        Some((rows, res))
+    };
+    let norm = |r: &[f64]| r.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let (mut rows, mut res) = eval(&model)?;
+    for _ in 0..60 {
+        if res.iter().all(|v| v.abs() < tol) {
+            let mut out = entities.to_vec();
+            model.write_back(&mut out);
+            return Some(out);
+        }
+        let m = rows.len();
+        // A = J·Jᵀ（稀疏列兩兩內積）＋ λI。
+        let mut a = vec![0.0; m * m];
+        for i in 0..m {
+            for j in i..m {
+                let mut v = 0.0;
+                for &(k, x) in &rows[i].0 {
+                    v += x * rows[j].get(k);
+                }
+                a[i * m + j] = v;
+                a[j * m + i] = v;
+            }
+        }
+        let lambda = 1e-9 * (1.0 + (0..m).map(|i| a[i * m + i]).fold(0.0, f64::max));
+        for i in 0..m {
+            a[i * m + i] += lambda;
+        }
+        let mut b: Vec<f64> = res.iter().map(|v| -v).collect();
+        let y = dense_solve(&mut a, &mut b, m)?;
+        let mut dx = vec![0.0; model.n_params];
+        for (i, row) in rows.iter().enumerate() {
+            for &(k, v) in &row.0 {
+                dx[k] += v * y[i];
+            }
+        }
+        // 回溯線搜尋：殘差有變小才接受。
+        let base = model.x.clone();
+        let n0 = norm(&res);
+        let mut step = 1.0;
+        let mut accepted = false;
+        for _ in 0..12 {
+            model.x = base.iter().zip(&dx).map(|(x, d)| x + step * d).collect();
+            if let Some((r2, s2)) = eval(&model) {
+                if s2.iter().all(|v| v.is_finite()) && norm(&s2) < n0 {
+                    rows = r2;
+                    res = s2;
+                    accepted = true;
+                    break;
+                }
+            }
+            step *= 0.5;
+        }
+        if !accepted {
+            return None;
+        }
+    }
+    None
+}
+
+/// 部分主元高斯消去解稠密方程組 `a·y = b`（`a` 是 m×m 列主序）。奇異回 `None`。
+fn dense_solve(a: &mut [f64], b: &mut [f64], m: usize) -> Option<Vec<f64>> {
+    for col in 0..m {
+        let piv = (col..m).max_by(|&i, &j| a[i * m + col].abs().total_cmp(&a[j * m + col].abs()))?;
+        if a[piv * m + col].abs() < 1e-300 {
+            return None;
+        }
+        if piv != col {
+            for k in 0..m {
+                a.swap(piv * m + k, col * m + k);
+            }
+            b.swap(piv, col);
+        }
+        let d = a[col * m + col];
+        for i in col + 1..m {
+            let f = a[i * m + col] / d;
+            if f != 0.0 {
+                for k in col..m {
+                    a[i * m + k] -= f * a[col * m + k];
+                }
+                b[i] -= f * b[col];
+            }
+        }
+    }
+    let mut y = vec![0.0; m];
+    for i in (0..m).rev() {
+        let mut v = b[i];
+        for k in i + 1..m {
+            v -= a[i * m + k] * y[k];
+        }
+        y[i] = v / a[i * m + i];
+    }
+    y.iter().all(|v| v.is_finite()).then_some(y)
+}
+
+/// 分析草圖目前的約束狀態。只讀，不改圖元。停用的約束與參考尺寸不計。
 pub fn analyze(entities: &[SketchEntity], constraints: &[SketchConstraint]) -> SketchDiagnosis {
     let model = Model::new(entities);
     let mut diag = SketchDiagnosis::default();
     if model.n_params == 0 {
         // 沒有可求解的圖元：沒有自由度可談；約束若參照到東西就是壞掉的。
-        for c in constraints.iter().filter(|c| c.is_enabled()) {
+        for c in constraints.iter().filter(|c| c.is_driving()) {
             diag.invalid.push(c.id().to_string());
         }
         return diag;
     }
 
-    let mut basis = Basis::default();
+    let mut basis = Basis::new(constraints.len());
     let scale = model.scale;
 
     // 基準點：先放進基底，把整體平移扣掉（見檔頭）。
@@ -80,25 +221,32 @@ pub fn analyze(entities: &[SketchEntity], constraints: &[SketchConstraint]) -> S
             let ents = [anchor.0.clone()];
             let row = model.jacobian_row(&ents, |m, x| m.point(&anchor.1, x).map(|v| vec![v[axis]]), 0);
             if let Some(row) = row {
-                basis.insert(row, 0.0, scale);
+                basis.insert(row, 0.0, scale, ANCHOR);
             }
         }
     }
 
-    for c in constraints.iter().filter(|c| c.is_enabled()) {
+    for (ci, c) in constraints.iter().enumerate().filter(|(_, c)| c.is_driving()) {
         let Some(rows) = model.constraint_rows(c) else {
             diag.invalid.push(c.id().to_string());
             continue;
         };
         let mut dependent_any = false;
         let mut inconsistent = false;
+        let mut deps: Vec<usize> = Vec::new();
         for (row, res) in rows {
-            match basis.insert(row, res, scale) {
-                Insert::Independent => {}
+            let (ins, used) = basis.insert(row, res, scale, ci);
+            match ins {
+                Insert::Independent => continue,
                 Insert::Redundant => dependent_any = true,
                 Insert::Conflict => {
                     dependent_any = true;
                     inconsistent = true;
+                }
+            }
+            for u in used.iter() {
+                if u != ci && !deps.contains(&u) {
+                    deps.push(u);
                 }
             }
         }
@@ -106,6 +254,10 @@ pub fn analyze(entities: &[SketchEntity], constraints: &[SketchConstraint]) -> S
             diag.conflicting.push(c.id().to_string());
         } else if dependent_any {
             diag.redundant.push(c.id().to_string());
+        }
+        if dependent_any {
+            deps.sort_unstable();
+            diag.depends_on.push((c.id().to_string(), deps.iter().map(|&k| constraints[k].id().to_string()).collect()));
         }
     }
 
@@ -180,6 +332,31 @@ impl Model {
         let n_params = x.len();
         let scale = if extent.is_finite() { extent.max(1.0) } else { 1.0 };
         Self { x, n_params, index, layout, scale }
+    }
+
+    /// 把 `x` 寫回圖元座標（Ellipse／Spline 不在模型裡，原樣保留）。
+    fn write_back(&self, ents: &mut [SketchEntity]) {
+        let x = &self.x;
+        for e in ents.iter_mut() {
+            let Some((_, o)) = self.ent(entity_id(e)) else { continue };
+            match e {
+                SketchEntity::Line { a, b, .. } => {
+                    *a = [x[o], x[o + 1]];
+                    *b = [x[o + 2], x[o + 3]];
+                }
+                SketchEntity::Circle { c, r, .. } => {
+                    *c = [x[o], x[o + 1]];
+                    *r = x[o + 2];
+                }
+                SketchEntity::Arc { c, r, a0, a1, .. } => {
+                    *c = [x[o], x[o + 1]];
+                    *r = x[o + 2];
+                    *a0 = x[o + 3];
+                    *a1 = x[o + 4];
+                }
+                _ => {}
+            }
+        }
     }
 
     fn ent(&self, id: &str) -> Option<(Kind, usize)> {
@@ -319,6 +496,13 @@ impl Model {
                     br.sign = -1.0;
                 }
             }
+            C::Distance { a, b, axis, .. } if !axis.is_aligned() => {
+                let k = if *axis == DimAxis::Horizontal { 0 } else { 1 };
+                let (pa, pb) = (self.point(a, &self.x)?, self.point(b, &self.x)?);
+                if pb[k] - pa[k] < 0.0 {
+                    br.sign = -1.0;
+                }
+            }
             C::Tangent { a, b, .. } => {
                 let tol = res_tol(self.scale);
                 if let Some(((p, q), (cc, r))) = self.line_circle(a, b, &self.x) {
@@ -453,12 +637,17 @@ impl Model {
                 }
                 vec![cross(d, sub(p, a)) / l]
             }
-            C::Distance { a, b, value, .. } => {
+            C::Distance { a, b, value, axis, .. } => {
                 if *value <= 0.0 {
                     return None;
                 }
                 let (pa, pb) = (self.point(a, x)?, self.point(b, x)?);
-                vec![len(sub(pb, pa)) - value]
+                match axis {
+                    DimAxis::Aligned => vec![len(sub(pb, pa)) - value],
+                    // 水平／垂直距：|Δ| 在 0 附近不可微，用目前的正負號（`branch`）攤平成線性。
+                    DimAxis::Horizontal => vec![branch.sign * (pb[0] - pa[0]) - value],
+                    DimAxis::Vertical => vec![branch.sign * (pb[1] - pa[1]) - value],
+                }
             }
             C::Radius { circle, value, .. } => {
                 if *value <= 0.0 {
@@ -526,49 +715,91 @@ enum Insert {
 }
 
 /// 列梯形基底：每列有自己的主元欄，且在它之前加入的列的主元欄上為 0。
-#[derive(Default)]
+/// 每列另記它是由哪些約束（索引）組合出來的，用來回答「跟誰相依」。
 struct Basis {
-    rows: Vec<(usize, SparseRow, f64)>,
+    rows: Vec<(usize, SparseRow, f64, Bits)>,
+    nbits: usize,
+}
+
+/// 基準點列的來源標記（不是任何一條約束，不記進來源集合）。
+const ANCHOR: usize = usize::MAX;
+
+/// 約束索引的位元集合（來源追蹤用；聯集只是逐字 OR，200 條線也很快）。
+#[derive(Clone)]
+struct Bits(Vec<u64>);
+
+impl Bits {
+    fn new(n: usize) -> Self {
+        Bits(vec![0; n.div_ceil(64)])
+    }
+    fn set(&mut self, i: usize) {
+        if i != ANCHOR {
+            self.0[i / 64] |= 1 << (i % 64);
+        }
+    }
+    fn union(&mut self, o: &Bits) {
+        for (a, b) in self.0.iter_mut().zip(&o.0) {
+            *a |= b;
+        }
+    }
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(w, &v)| (0..64).filter(move |b| v >> b & 1 == 1).map(move |b| w * 64 + b))
+    }
 }
 
 /// 消去後最大項小於原始最大項的這個倍數，就當作 0（數值差分誤差約 1e-10）。
 const REL_TOL: f64 = 1e-8;
 
 impl Basis {
-    /// 依加入順序把 `row` 對基底消去；回傳消到最後的列與殘差。
-    fn reduce(&self, mut row: SparseRow, mut res: f64) -> (SparseRow, f64) {
-        for (p, b, bres) in &self.rows {
+    fn new(n_constraints: usize) -> Self {
+        Basis { rows: Vec::new(), nbits: n_constraints }
+    }
+
+    /// 依加入順序把 `row` 對基底消去；回傳消到最後的列、殘差，
+    /// 以及消去時用到的基底列的來源約束（聯集）。
+    fn reduce(&self, mut row: SparseRow, mut res: f64) -> (SparseRow, f64, Bits) {
+        let tiny = row.max_abs() * REL_TOL;
+        let mut used = Bits::new(self.nbits);
+        for (p, b, bres, src) in &self.rows {
             let v = row.get(*p);
             if v != 0.0 {
                 let f = v / b.get(*p);
                 row.axpy(f, b);
                 res -= f * bres;
+                if v.abs() > tiny {
+                    used.union(src);
+                }
             }
         }
-        (row, res)
+        (row, res, used)
     }
 
-    fn insert(&mut self, row: SparseRow, res: f64, scale: f64) -> Insert {
+    /// `source` 是這列來自哪條約束（索引，基準點用 `ANCHOR`）。
+    /// 回傳判定，與消去時用到的來源（相依時就是它跟誰相依）。
+    fn insert(&mut self, row: SparseRow, res: f64, scale: f64, source: usize) -> (Insert, Bits) {
         let orig = row.max_abs();
         if orig == 0.0 {
             // 偏導全為 0：這條約束在目前狀態對任何參數都沒影響。
-            return if res.abs() <= res_tol(scale) { Insert::Redundant } else { Insert::Conflict };
+            let ins = if res.abs() <= res_tol(scale) { Insert::Redundant } else { Insert::Conflict };
+            return (ins, Bits::new(self.nbits));
         }
-        let (mut r, rres) = self.reduce(row, res);
+        let (mut r, rres, mut used) = self.reduce(row, res);
         r.prune(orig * REL_TOL);
         if r.0.is_empty() {
-            return if rres.abs() <= res_tol(scale) { Insert::Redundant } else { Insert::Conflict };
+            let ins = if rres.abs() <= res_tol(scale) { Insert::Redundant } else { Insert::Conflict };
+            return (ins, used);
         }
         let (p, _) = r.0.iter().copied().fold((0, 0.0_f64), |best, (j, v)| if v.abs() > best.1.abs() { (j, v) } else { best });
-        self.rows.push((p, r, rres));
-        Insert::Independent
+        used.set(source);
+        self.rows.push((p, r, rres, used.clone()));
+        (Insert::Independent, used)
     }
 
     /// 單位向量 e_j 是否落在基底的列空間裡（第 j 個參數被定死）。
     fn contains_unit(&self, j: usize) -> bool {
         let mut row = SparseRow::default();
         row.push(j, 1.0);
-        let (mut r, _) = self.reduce(row, 0.0);
+        let (mut r, _, _) = self.reduce(row, 0.0);
         r.prune(REL_TOL);
         r.0.is_empty()
     }
@@ -628,10 +859,10 @@ mod tests {
         SketchConstraint::Vertical { id: id.into(), line: l.into(), enabled: true }
     }
     fn dist(id: &str, a: PointRef, b: PointRef, v: f64) -> SketchConstraint {
-        SketchConstraint::Distance { id: id.into(), a, b, value: v, enabled: true }
+        SketchConstraint::Distance { id: id.into(), a, b, value: v, enabled: true, reference: false, axis: DimAxis::Aligned }
     }
     fn radius(id: &str, c: &str, v: f64) -> SketchConstraint {
-        SketchConstraint::Radius { id: id.into(), circle: c.into(), value: v, enabled: true }
+        SketchConstraint::Radius { id: id.into(), circle: c.into(), value: v, enabled: true, reference: false }
     }
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -682,6 +913,74 @@ mod tests {
         assert_eq!(d.dof, 0);
         assert!(d.is_fully_defined());
         assert_eq!(d.fixed, ids(&["e_1"]));
+    }
+
+    fn axis_dist(id: &str, a: PointRef, b: PointRef, v: f64, axis: DimAxis) -> SketchConstraint {
+        SketchConstraint::Distance { id: id.into(), a, b, value: v, enabled: true, reference: false, axis }
+    }
+
+    #[test]
+    fn reference_dimensions_do_not_drive() {
+        let (ents, mut cons) = rect();
+        cons.extend(rect_dims());
+        // 第三個寬度尺寸當參考尺寸：不算衝突也不算多餘。
+        let mut r = dist("d_ref", pt("e_3", EndPoint::Start), pt("e_3", EndPoint::End), 58.0);
+        r.set_reference(true);
+        cons.push(r);
+        let d = analyze(&ents, &cons);
+        assert_eq!(d.dof, 0);
+        assert!(d.conflicting.is_empty() && d.redundant.is_empty(), "{d:?}");
+    }
+
+    #[test]
+    fn overconstraint_names_its_partners() {
+        // 設計稿 02：總寬 120 和左段 62 已經決定右段，再加右段 58 → 跟這兩條相依。
+        let ents = vec![
+            line("e_1", [0.0, 0.0], [62.0, 0.0]),
+            line("e_2", [62.0, 0.0], [120.0, 0.0]),
+        ];
+        let mut cons = vec![
+            coin("c_1", pt("e_1", EndPoint::End), pt("e_2", EndPoint::Start)),
+            horiz("c_2", "e_1"),
+            horiz("c_3", "e_2"),
+            dist("d_total", pt("e_1", EndPoint::Start), pt("e_2", EndPoint::End), 120.0),
+            dist("d_left", pt("e_1", EndPoint::Start), pt("e_1", EndPoint::End), 62.0),
+        ];
+        assert_eq!(analyze(&ents, &cons).dof, 0);
+        let cand = dist("d_new", pt("e_2", EndPoint::Start), pt("e_2", EndPoint::End), 85.0);
+        let partners = overconstraint(&ents, &cons, &cand).expect("會過度約束");
+        assert!(partners.contains(&"d_total".to_string()) && partners.contains(&"d_left".to_string()), "{partners:?}");
+        // 停用左段 62 之後就能加。
+        cons[4].set_enabled(false);
+        assert!(overconstraint(&ents, &cons, &cand).is_none());
+    }
+
+    #[test]
+    fn overconstraint_ignores_free_candidate() {
+        let (ents, cons) = rect();
+        let cand = rect_dims()[0].clone();
+        assert!(overconstraint(&ents, &cons, &cand).is_none());
+    }
+
+    #[test]
+    fn horizontal_and_vertical_distances() {
+        // 孔位用水平距 32、垂直距 50 定位（對左下角）。
+        let (mut ents, mut cons) = rect();
+        cons.extend(rect_dims());
+        ents.push(circle("e_5", [30.0, 47.0], 8.0));
+        cons.push(radius("r_1", "e_5", 8.0));
+        let corner = pt("e_1", EndPoint::Start);
+        let center = pt("e_5", EndPoint::Center);
+        cons.push(axis_dist("h_1", corner.clone(), center.clone(), 32.0, DimAxis::Horizontal));
+        cons.push(axis_dist("v_1", corner, center, 50.0, DimAxis::Vertical));
+        let d = analyze(&ents, &cons);
+        assert_eq!(d.dof, 0, "{d:?}");
+        assert!(d.conflicting.is_empty() && d.redundant.is_empty(), "{d:?}");
+        let mut ents = ents;
+        let r = crate::sketch_constraints::solve(&mut ents, &cons);
+        assert!(r.converged, "{r:?}");
+        let SketchEntity::Circle { c, .. } = &ents[4] else { panic!() };
+        assert!((c[0] - 32.0).abs() < 1e-6 && (c[1] - 50.0).abs() < 1e-6, "{c:?}");
     }
 
     #[test]

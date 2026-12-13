@@ -371,18 +371,18 @@ fn constraint_json(c: &SketchConstraint) -> Value {
             "id": id, "type": "point_on_line",
             "point": point_ref_json(point), "line": line, "enabled": enabled,
         }),
-        SketchConstraint::Distance { id, a, b, value, enabled } => json!({
+        SketchConstraint::Distance { id, a, b, value, enabled, reference, axis } => json!({
             "id": id, "type": "distance",
             "a": point_ref_json(a), "b": point_ref_json(b),
-            "value": value, "enabled": enabled,
+            "value": value, "enabled": enabled, "reference": reference, "axis": axis,
         }),
-        SketchConstraint::Angle { id, a, b, value, enabled } => json!({
+        SketchConstraint::Angle { id, a, b, value, enabled, reference } => json!({
             "id": id, "type": "angle", "a": a, "b": b,
-            "value_deg": value.to_degrees(), "enabled": enabled,
+            "value_deg": value.to_degrees(), "enabled": enabled, "reference": reference,
         }),
-        SketchConstraint::Radius { id, circle, value, enabled } => json!({
+        SketchConstraint::Radius { id, circle, value, enabled, reference } => json!({
             "id": id, "type": "radius", "circle": circle,
-            "value": value, "enabled": enabled,
+            "value": value, "enabled": enabled, "reference": reference,
         }),
     }
 }
@@ -518,6 +518,7 @@ mod tests {
                     b: "e_1".into(),
                     value: std::f64::consts::FRAC_PI_2,
                     enabled: true,
+                    reference: false,
                 },
                 SketchConstraint::Distance {
                     id: "c_3".into(),
@@ -525,6 +526,8 @@ mod tests {
                     b: PointRef { entity: "e_2".into(), point: EndPoint::Center },
                     value: 20.0,
                     enabled: true,
+                    reference: false,
+                    axis: geom::DimAxis::Aligned,
                 },
             ],
             face_contours: None,
