@@ -263,6 +263,13 @@ fn make_part_target(single: Option<&SceneNode>, part_editing: bool) -> Option<&s
     }
 }
 
+/// 單選節點是否為匯入的 STL 網格體。網格的三角邊／頂點不是 B-rep
+/// 邊，點選時幾乎必命中邊／頂點子選取；情境工具列不能因此被
+/// 導去邊浮動列（微調／圓角／倒角），要照一般實體顯示下方功能表。
+fn is_mesh_node(single: Option<&SceneNode>) -> bool {
+    matches!(single, Some(SceneNode::Solid(s)) if matches!(s.geom, Geom::Mesh { .. }))
+}
+
 /// 物體名稱的顯示文字：自動產生的名稱依目前語系查翻譯，匯入或改過的名稱照原樣顯示。
 /// （零件庫／共用孔／孔規格名稱是建立當下語言的純文字，不走這裡。）
 pub(crate) fn node_label(node: &SceneNode, i18n: &I18n) -> String {
@@ -627,7 +634,11 @@ impl App {
             return v;
         }
 
-        if let Some(SubSelection::Faces { faces, last_planar, .. }) = &self.sub_sel {
+        let single_mesh = is_mesh_node(single);
+        // 網格面不是 B-rep 面：面草圖／推拉／薄殼不適用，不顯示
+        if !single_mesh
+            && let Some(SubSelection::Faces { faces, last_planar, .. }) = &self.sub_sel
+        {
             v.push(Some(item("sk-rect", "tool.ctx_face_sketch.label", "tool.ctx_face_sketch.tip", Ctx::FaceSketch).when(*last_planar)));
             v.push(Some(item("pushpull", "tool.ctx_pushpull.label", "tool.ctx_pushpull.tip", run(Act::PushPull)).when(*last_planar && faces.len() == 1)));
             v.push(Some(item("shell", "tool.ctx_shell.label", "tool.ctx_shell.tip", run(Act::Shell))));
@@ -643,6 +654,9 @@ impl App {
         v.push(Some(item("material", "tool.ctx_material.label", "tool.ctx_material.tip", run(Act::Material)).active(self.mat_picker.open)));
         v.push(Some(item("export", "tool.ctx_export.label", "tool.ctx_export.tip", Ctx::ExportMenu)));
         v.push(Some(item("print3d", "tool.ctx_print3d.label", "tool.ctx_print3d.tip", Ctx::Print)));
+        if single_mesh {
+            v.push(Some(item("import", "tool.import.label", "tool.import.tip", run(Act::MeshToSolid))));
+        }
         v.push(None);
         v.push(Some(item("snap", "tool.ctx_snap.label", "tool.ctx_snap.tip", run(Act::Snap))));
         if n >= 2 {
@@ -659,7 +673,7 @@ impl App {
         // proto，情境列無法指明哪一個），proto 列的納入入口保留在組裝樹；
         // 已是零件、群組不能整組納入，都不顯示。零件編輯中也不顯示
         // （編輯場景的實體存回走上方橫幅，不能再納入一次）。
-        if make_part_target(single, self.session.part_editing().is_some()).is_some() {
+        if !single_mesh && make_part_target(single, self.session.part_editing().is_some()).is_some() {
             v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip", Ctx::MakePart)));
         }
         v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
@@ -678,7 +692,13 @@ impl App {
         {
             return;
         }
-        if matches!(self.sub_sel, Some(SubSelection::Edges { .. } | SubSelection::Vertex { .. })) {
+        // 網格體的邊／頂點子選取不導去邊浮動列：STL 三角邊密集，
+        // 點網格幾乎必命中邊／頂點，導過去下方情境功能表就不見了
+        let single_mesh = matches!(self.session.selection.as_slice(), [id]
+            if is_mesh_node(self.session.doc.get(id)));
+        if !single_mesh
+            && matches!(self.sub_sel, Some(SubSelection::Edges { .. } | SubSelection::Vertex { .. }))
+        {
             self.edge_bar_ui(ctx, icons, stage);
             return;
         }
@@ -1161,5 +1181,23 @@ mod tests {
             explode_dist: None,
         });
         assert_eq!(make_part_target(Some(&instance), false), None, "已是零件不能再變零件");
+    }
+
+    #[test]
+    fn mesh_node_detected_for_context_bar() {
+        let mesh = SceneNode::Solid(doc::SolidNode {
+            id: "m1".into(),
+            name: "Mad_Hellbender_baseless_0".into(),
+            auto: None,
+            t: Transform::default(),
+            geom: Geom::Mesh { data: String::new(), hash: "h".into(), name: None },
+            color: "#8aa4c2".into(),
+            mat: None,
+            hidden: false,
+            holes: vec![],
+            shared_holes: vec![],
+        });
+        assert!(is_mesh_node(Some(&mesh)), "STL 網格體要走下方情境功能表");
+        assert!(!is_mesh_node(None));
     }
 }

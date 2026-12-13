@@ -582,6 +582,14 @@ impl App {
                         .is_some_and(|rest| rest.trim_start().starts_with('×'))
             })
         });
+        // 先算需要借用整個 spec 的衍生值，避免下面 spec.id／spec.name
+        // 部分 move 後再借用（E0382）
+        let profile = spec.effective_profile();
+        let max_turns = spec.max_turns.unwrap_or_else(|| {
+            self.thread_turn_suggestion(spec.depth.is_none(), spec.depth.unwrap_or(10.0), spec.pitch)
+                .map(|(turns, _)| turns)
+                .unwrap_or(160.0)
+        });
         self.holes.dialog = Some(HoleSpecDialog {
             spec_id: Some(spec.id),
             preset,
@@ -598,17 +606,13 @@ impl App {
             thread_auto: preset.is_some(),
             pitch_enabled: spec.pitch.is_some(),
             pitch: spec.pitch.unwrap_or(1.0),
-            profile: spec.effective_profile(),
+            profile,
             left_hand: spec.left_hand,
             through: spec.depth.is_none(),
             depth: spec.depth.unwrap_or(10.0),
             max_turns_enabled: spec.max_turns.is_some(),
             // 未自訂時先帶建議值（勾選自訂即可微調），算不出來帶退路值
-            max_turns: spec.max_turns.unwrap_or_else(|| {
-                self.thread_turn_suggestion(spec.depth.is_none(), spec.depth.unwrap_or(10.0), spec.pitch)
-                    .map(|(turns, _)| turns)
-                    .unwrap_or(160.0)
-            }),
+            max_turns,
             countersink_enabled: spec.countersink.is_some(),
             countersink_diameter: spec.countersink.map(|c| c.diameter).unwrap_or(11.0),
             countersink_depth: spec.countersink.map(|c| c.depth).unwrap_or(4.0),
