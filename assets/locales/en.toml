@@ -561,6 +561,7 @@ tip = "Chamfer the selected edges"
 [tool.ctx_make_part]
 label = "Make Part"
 tip = "Make Part: add this solid to the part library so instances can be added repeatedly (parametric editing is not kept after conversion)"
+tip_mesh = "A mesh cannot become a part directly: use Mesh to solid (first button in the bottom context bar) first, then Make Part"
 tip_not_solid = "Only a single regular solid can become a part; ungroup first, add assembly prototypes from the object tree, and edit existing parts via Edit geometry in the part library"
 
 [panel.node]

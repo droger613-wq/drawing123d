@@ -258,7 +258,7 @@ fn make_part_target(single: Option<&SceneNode>, part_editing: bool) -> Option<&s
         return None;
     }
     match single {
-        // 網格體不是一般實體：先網格轉實體，情境列不顯示「變零件」
+        // 網格體不是一般實體：先網格轉實體，「變零件」只灰顯不可點
         Some(SceneNode::Solid(s)) if !matches!(s.geom, Geom::Mesh { .. }) => Some(&s.id),
         _ => None,
     }
@@ -689,12 +689,12 @@ impl App {
         // （編輯場景的實體存回走上方橫幅，不能再納入一次）。
         if make_part_target(single, self.session.part_editing().is_some()).is_some() {
             v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip", Ctx::MakePart)));
-        } else if !single_mesh && n == 1 && self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none() {
-            // 群組／零件／組裝不能直接變零件：保留灰色入口，
-            // tooltip 講明要先做什麼（組裝 proto 在樹列納入）。
-            // 網格不顯示「變零件」：先用情境列第一顆「網格轉實體」轉成實體，
-            // 轉完自然出現可點的「變零件」，避免灰色按鈕讓人以為能直接納入。
-            v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip_not_solid", Ctx::MakePart).when(false)));
+        } else if n == 1 && self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none() {
+            // 網格／群組／零件／組裝不能直接變零件：入口常駐灰顯，
+            // tooltip 講明要先做什麼（網格先用情境列第一顆「網格轉實體」
+            // 轉成實體、組裝 proto 在樹列納入），不要整顆消失讓人找不到。
+            let tip = if single_mesh { "tool.ctx_make_part.tip_mesh" } else { "tool.ctx_make_part.tip_not_solid" };
+            v.push(Some(item("make-part", "tool.ctx_make_part.label", tip, Ctx::MakePart).when(false)));
         }
         v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
         v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", run(Act::Delete))));
@@ -1234,7 +1234,7 @@ mod tests {
         });
         assert!(is_mesh_node(Some(&mesh)), "STL 網格體要走下方情境功能表");
         assert!(!is_mesh_node(None));
-        // 網格不能直接變零件：情境列不顯示「變零件」，先網格轉實體
-        assert_eq!(make_part_target(Some(&mesh), false), None, "網格不顯示變零件");
+        // 網格不能直接變零件：情境列「變零件」灰顯不可點，先網格轉實體
+        assert_eq!(make_part_target(Some(&mesh), false), None, "網格變零件不可點");
     }
 }
