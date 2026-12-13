@@ -443,18 +443,34 @@ pub fn solve_pinned(
     // 終態的殘差（完全不動圖元的純量測函式以後再補；兩輪已能擋住絕大多數誤判）。
     // 每輪的 verify_err / verify_failed 都要重置，只看最後一輪：跨輪取 max
     // 會把第一輪的大殘差留下來，白吃掉收斂餘裕。
-    let mut probe = ents.to_vec();
-    let mut verify_failed = Vec::new();
-    let mut verify_err: f64 = 0.0;
-    for _ in 0..2 {
-        verify_failed.clear();
-        verify_err = 0.0;
-        for c in constraints.iter().filter(|c| c.is_driving()) {
-            verify_err = verify_err.max(project(&mut probe, c, &mut verify_failed, pin.as_ref()));
+    let verify = |ents: &[SketchEntity]| {
+        let mut probe = ents.to_vec();
+        let mut verify_failed = Vec::new();
+        let mut verify_err: f64 = 0.0;
+        for _ in 0..2 {
+            verify_failed.clear();
+            verify_err = 0.0;
+            for c in constraints.iter().filter(|c| c.is_driving()) {
+                verify_err = verify_err.max(project(&mut probe, c, &mut verify_failed, pin.as_ref()));
+            }
+            if let Some((held, pos)) = &pin {
+                for r in held {
+                    set_point_by_ref(&mut probe, r, *pos);
+                }
+            }
         }
-        if let Some((held, pos)) = &pin {
-            for r in held {
-                set_point_by_ref(&mut probe, r, *pos);
+        (verify_err, verify_failed)
+    };
+    let (mut verify_err, mut verify_failed) = verify(ents);
+    // 投影法卡住（兩條約束搶同一個點、來回拉扯）時，沒拖點的求解改用
+    // 「改動最小」的後備解法，從原圖重解一次，再用同樣的驗證把關。
+    if pin.is_none() && verify_failed.is_empty() && verify_err >= TOL {
+        if let Some(alt) = crate::sketch_diagnosis::least_change_solve(&backup, constraints) {
+            let (e2, f2) = verify(&alt);
+            if e2 < TOL && f2.is_empty() {
+                ents.clone_from_slice(&alt);
+                verify_err = e2;
+                verify_failed = f2;
             }
         }
     }
@@ -1477,6 +1493,33 @@ mod tests {
         let back: SketchConstraint = serde_json::from_str(&json).unwrap();
         assert_eq!(back, r);
         assert!(back.is_reference() && !back.is_driving());
+    }
+
+    #[test]
+    fn two_dimensions_sharing_an_endpoint_fall_back() {
+        // 總寬 120 與右段 40 都拉右端點：投影法會來回拉扯，後備解法要解得出來。
+        let pt = |e: &str, p: EndPoint| PointRef { entity: e.to_string(), point: p };
+        let mut ents = vec![line("e_1", [0.0, 0.0], [62.0, 0.0]), line("e_2", [62.0, 0.0], [120.0, 0.0])];
+        let d = |id: &str, a, b, v| SketchConstraint::Distance {
+            id: id.into(),
+            a,
+            b,
+            value: v,
+            enabled: true,
+            reference: false,
+            axis: DimAxis::Aligned,
+        };
+        let cons = vec![
+            SketchConstraint::Coincident { enabled: true, id: "c_1".into(), a: pt("e_1", EndPoint::End), b: pt("e_2", EndPoint::Start) },
+            SketchConstraint::Horizontal { enabled: true, id: "c_2".into(), line: "e_1".into() },
+            SketchConstraint::Horizontal { enabled: true, id: "c_3".into(), line: "e_2".into() },
+            d("d_total", pt("e_1", EndPoint::Start), pt("e_2", EndPoint::End), 120.0),
+            d("d_right", pt("e_2", EndPoint::Start), pt("e_2", EndPoint::End), 40.0),
+        ];
+        let r = solve(&mut ents, &cons);
+        assert!(r.converged, "{r:?}");
+        assert!((measure(&ents, &cons[3]).unwrap() - 120.0).abs() < 1e-6);
+        assert!((measure(&ents, &cons[4]).unwrap() - 40.0).abs() < 1e-6);
     }
 
     #[test]

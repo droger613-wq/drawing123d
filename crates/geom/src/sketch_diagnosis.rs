@@ -85,6 +85,121 @@ pub fn overconstraint(
     Some(deps)
 }
 
+/// 投影法解不出來時的後備解法：阻尼 Gauss-Newton，每步取「改動最小」的解
+/// （J·Jᵀ+λI）y = −r、dx = Jᵀy，所以結果會盡量貼近原本的圖形。
+/// 投影法一次只動一個點，兩條尺寸搶同一個點（例如總寬＋右段都拉右端點）
+/// 就會來回拉扯；這裡同時考慮全部約束，沒有這個問題。
+/// 解得出來回傳新的圖元（順序、id 不變），解不出來回 `None`。只看驅動約束。
+pub fn least_change_solve(entities: &[SketchEntity], constraints: &[SketchConstraint]) -> Option<Vec<SketchEntity>> {
+    let mut model = Model::new(entities);
+    if model.n_params == 0 {
+        return None;
+    }
+    let driving: Vec<&SketchConstraint> = constraints.iter().filter(|c| c.is_driving()).collect();
+    let tol = 1e-9 * model.scale;
+    let eval = |m: &Model| -> Option<(Vec<SparseRow>, Vec<f64>)> {
+        let mut rows = Vec::new();
+        let mut res = Vec::new();
+        for c in &driving {
+            for (row, r) in m.constraint_rows(c)? {
+                rows.push(row);
+                res.push(r);
+            }
+        }
+        Some((rows, res))
+    };
+    let norm = |r: &[f64]| r.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let (mut rows, mut res) = eval(&model)?;
+    for _ in 0..60 {
+        if res.iter().all(|v| v.abs() < tol) {
+            let mut out = entities.to_vec();
+            model.write_back(&mut out);
+            return Some(out);
+        }
+        let m = rows.len();
+        // A = J·Jᵀ（稀疏列兩兩內積）＋ λI。
+        let mut a = vec![0.0; m * m];
+        for i in 0..m {
+            for j in i..m {
+                let mut v = 0.0;
+                for &(k, x) in &rows[i].0 {
+                    v += x * rows[j].get(k);
+                }
+                a[i * m + j] = v;
+                a[j * m + i] = v;
+            }
+        }
+        let lambda = 1e-9 * (1.0 + (0..m).map(|i| a[i * m + i]).fold(0.0, f64::max));
+        for i in 0..m {
+            a[i * m + i] += lambda;
+        }
+        let mut b: Vec<f64> = res.iter().map(|v| -v).collect();
+        let y = dense_solve(&mut a, &mut b, m)?;
+        let mut dx = vec![0.0; model.n_params];
+        for (i, row) in rows.iter().enumerate() {
+            for &(k, v) in &row.0 {
+                dx[k] += v * y[i];
+            }
+        }
+        // 回溯線搜尋：殘差有變小才接受。
+        let base = model.x.clone();
+        let n0 = norm(&res);
+        let mut step = 1.0;
+        let mut accepted = false;
+        for _ in 0..12 {
+            model.x = base.iter().zip(&dx).map(|(x, d)| x + step * d).collect();
+            if let Some((r2, s2)) = eval(&model) {
+                if s2.iter().all(|v| v.is_finite()) && norm(&s2) < n0 {
+                    rows = r2;
+                    res = s2;
+                    accepted = true;
+                    break;
+                }
+            }
+            step *= 0.5;
+        }
+        if !accepted {
+            return None;
+        }
+    }
+    None
+}
+
+/// 部分主元高斯消去解稠密方程組 `a·y = b`（`a` 是 m×m 列主序）。奇異回 `None`。
+fn dense_solve(a: &mut [f64], b: &mut [f64], m: usize) -> Option<Vec<f64>> {
+    for col in 0..m {
+        let piv = (col..m).max_by(|&i, &j| a[i * m + col].abs().total_cmp(&a[j * m + col].abs()))?;
+        if a[piv * m + col].abs() < 1e-300 {
+            return None;
+        }
+        if piv != col {
+            for k in 0..m {
+                a.swap(piv * m + k, col * m + k);
+            }
+            b.swap(piv, col);
+        }
+        let d = a[col * m + col];
+        for i in col + 1..m {
+            let f = a[i * m + col] / d;
+            if f != 0.0 {
+                for k in col..m {
+                    a[i * m + k] -= f * a[col * m + k];
+                }
+                b[i] -= f * b[col];
+            }
+        }
+    }
+    let mut y = vec![0.0; m];
+    for i in (0..m).rev() {
+        let mut v = b[i];
+        for k in i + 1..m {
+            v -= a[i * m + k] * y[k];
+        }
+        y[i] = v / a[i * m + i];
+    }
+    y.iter().all(|v| v.is_finite()).then_some(y)
+}
+
 /// 分析草圖目前的約束狀態。只讀，不改圖元。停用的約束與參考尺寸不計。
 pub fn analyze(entities: &[SketchEntity], constraints: &[SketchConstraint]) -> SketchDiagnosis {
     let model = Model::new(entities);
@@ -217,6 +332,31 @@ impl Model {
         let n_params = x.len();
         let scale = if extent.is_finite() { extent.max(1.0) } else { 1.0 };
         Self { x, n_params, index, layout, scale }
+    }
+
+    /// 把 `x` 寫回圖元座標（Ellipse／Spline 不在模型裡，原樣保留）。
+    fn write_back(&self, ents: &mut [SketchEntity]) {
+        let x = &self.x;
+        for e in ents.iter_mut() {
+            let Some((_, o)) = self.ent(entity_id(e)) else { continue };
+            match e {
+                SketchEntity::Line { a, b, .. } => {
+                    *a = [x[o], x[o + 1]];
+                    *b = [x[o + 2], x[o + 3]];
+                }
+                SketchEntity::Circle { c, r, .. } => {
+                    *c = [x[o], x[o + 1]];
+                    *r = x[o + 2];
+                }
+                SketchEntity::Arc { c, r, a0, a1, .. } => {
+                    *c = [x[o], x[o + 1]];
+                    *r = x[o + 2];
+                    *a0 = x[o + 3];
+                    *a1 = x[o + 4];
+                }
+                _ => {}
+            }
+        }
     }
 
     fn ent(&self, id: &str) -> Option<(Kind, usize)> {
