@@ -600,6 +600,7 @@ point = "Point ({x}, {y}, {z})"
 cancel_suffix = "{prompt}. Esc to cancel."
 place_size = "Place {name}: enter size (Tab: next field), click a grid face or object surface to place; Esc to cancel."
 sketch = "Sketch: click to place points (type numbers directly, Tab for the next field, Enter to confirm); endpoints, midpoints, centers and grid points snap; Enter ends polylines and splines, Esc exits."
+sketch_selected = "Sketch: use \"Edit sketch\" to drag endpoints/edges or select a line and type its length; \"Smart scale\" edits width/height directly (arrows on all four sides, opposite side fixed)."
 extrude = "Extrude: drag the arrow or enter a distance; Enter to apply, Esc to cancel."
 revolve = "Revolve: click a sketch line or a solid straight edge as the axis (or pick the sketch X/Y axis), enter an angle and press Enter; Esc to cancel."
 fillet = "Fillet: drag the arrow or enter a radius, then apply; Esc to cancel."
@@ -856,8 +857,8 @@ hint_drag = "Drag the arrow to change the size in this direction"
 hint_idle = "Click a dimension to type, or drag an arrow; green check to confirm"
 hint = "Click a dimension on the object to type a new size, or drag an arrow to change one direction"
 status = "Smart scale: click a dimension to type a new size, or drag an arrow to change one direction; green check to confirm, Esc to cancel."
-sketch_hint = "Click the width/height value on the sketch to type a new size, or drag an arrow to change one direction (dimension constraints scale too)"
-sketch_status = "Sketch smart scale: click the width/height value to type a new size, or drag an arrow to change one direction; green check to confirm, Esc to cancel."
+sketch_hint = "Click the width/height value to type a new size (center fixed), or drag any of the four side arrows (opposite side fixed); dimension constraints scale too"
+sketch_status = "Sketch smart scale: click the width/height value to type a new size, or drag any of the four side arrows (the dragged side moves, the opposite stays); green check to confirm, Esc to cancel."
 edit_tip = "Click to enter a new {name}"
 confirm_tip = "Confirm (Enter)"
 cancel_tip = "Cancel (Esc)"
@@ -1003,6 +1004,7 @@ dim_angle = "Angle"
 dim_length = "Length"
 edge_length = "Edge length"
 edge_stretch_hint = "Drag an endpoint to move it, drag the edge along its direction to stretch; or type a length and press Enter (start fixed)"
+edit_hint = "To edit entities: switch to the Select tool, drag the orange endpoints or drag an edge to stretch; with a single line selected, type its length in the toolbar."
 constraints = "Constraints"
 constraints_list = "Applied constraints"
 constraint_coincident = "Coincident"
@@ -1067,6 +1069,7 @@ offset_done = "Offset {d}mm"
 offset_side = "Offset: click the side to offset toward"
 exited = "Exited 2D sketch mode"
 entered = "Entered 2D sketch mode (Esc to exit, right-drag to orbit)"
+entered_edit = "Sketch editing (Select tool): drag the orange endpoints or an edge, select a line to type its length; Esc to exit"
 done = "Sketch editing finished"
 region_selected = "Selected closed sketch region (area {area} mm²)"
 drag_done = "Element dragged"
@@ -1469,11 +1472,11 @@ body = "Click the target solid first, hold {mod} to add the source solids, then 
 
 [help.sketch]
 title = "Sketch"
-body = "Choose a sketch tool and click to place points. You can type numbers while drawing (Tab to change field, Enter to confirm); endpoints, midpoints, centers and grid points snap. Press Enter or double-click to finish polylines and splines; Esc cancels. Editing: sketch fillet, trim, extend, offset, project."
+body = "Choose a sketch tool and click to place points. You can type numbers while drawing (Tab to change field, Enter to confirm); endpoints, midpoints, centers and grid points snap. Press Enter or double-click to finish polylines and splines; Esc cancels. Editing: opening an existing sketch starts with the Select tool — drag the orange endpoints or an edge, or select a line and type its length; also sketch fillet, trim, extend, offset, project."
 
 [help.constraints]
 title = "2D sketch constraints and stretching"
-body = "• Seven basic constraint groups: coincident, horizontal/vertical, parallel/perpendicular, tangent, equal, point-on-entity, and dimensions (distance/angle/radius).\n• Snapping while drawing adds constraints automatically (endpoint coincidence, horizontal/vertical, etc.).\n• Use the symbol buttons in the toolbar to add constraints; click the small symbol beside an entity to disable/delete it or edit its dimension. A disabled constraint is greyed with a strikethrough, stays defined but does not solve; re-enabling solves it back.\n• Drag an endpoint and connected entities solve along. Dragging snaps (endpoints/centers/midpoints first, then grid); hold Alt to pause snapping.\n• Drag a line's body to stretch along its edge (near end moves, far end fixed); with a single line selected, type its length in the toolbar. A dimension constraint, if present, updates to match.\n• Sketch smart scale: dimension lines plus drag arrows or typed numbers. Uniform scaling keeps all constraints; non-uniform turns circles into ellipses, and arc/radius/tangent constraints block it with an explanation."
+body = "• Seven basic constraint groups: coincident, horizontal/vertical, parallel/perpendicular, tangent, equal, point-on-entity, and dimensions (distance/angle/radius).\n• Snapping while drawing adds constraints automatically (endpoint coincidence, horizontal/vertical, etc.).\n• Use the symbol buttons in the toolbar to add constraints; click the small symbol beside an entity to disable/delete it or edit its dimension. A disabled constraint is greyed with a strikethrough, stays defined but does not solve; re-enabling solves it back.\n• Drag an endpoint (Select tool; endpoints are marked with orange dots) and connected entities solve along. Dragging snaps (endpoints/centers/midpoints first, then grid); hold Alt to pause snapping.\n• Drag a line's body to stretch along its edge (near end moves, far end fixed); with a single line selected, type its length in the toolbar. A dimension constraint, if present, updates to match.\n• Sketch smart scale: dimension lines plus arrows on all four sides (dragged side moves, opposite side fixed) or typed numbers (center fixed). Uniform scaling keeps all constraints; non-uniform turns circles into ellipses, and arc/radius/tangent constraints block it with an explanation."
 
 [help.extrude]
 title = "Extrude / Revolve"
@@ -1541,7 +1544,7 @@ body = "Press I or “Measure/Annotate”: click two points to measure a distanc
 
 [help.smart_scale]
 title = "Smart scale"
-body = "Select one solid, group or sketch and press “Smart scale”: length, width and height lines appear on the object (width and height for a sketch). Click a value to type a new size (length and width keep the center fixed, height keeps the bottom face fixed), or drag an arrow to change one direction (the opposite face stays fixed). Click the green tick or press Enter to confirm; Esc cancels. Sketch scaling bakes the factor into entities and dimension constraints without moving the sketch plane; non-uniform scaling turns circles into ellipses, and arcs or radius constraints need uniform scaling or removal first."
+body = "Select one solid, group or sketch and press “Smart scale”: length, width and height lines appear on the object (width and height for a sketch). Click a value to type a new size (length and width keep the center fixed, height keeps the bottom face fixed), or drag an arrow to change one direction (the opposite face stays fixed; a sketch has arrows on all four sides — the dragged side moves and the opposite side stays, and the dimension labels sit outside the lines so they do not cover the arrows). Click the green tick or press Enter to confirm; Esc cancels. Sketch scaling bakes the factor into entities and dimension constraints without moving the sketch plane; non-uniform scaling turns circles into ellipses, and arcs or radius constraints need uniform scaling or removal first."
 
 [help.import2d]
 title = "Import 2D"

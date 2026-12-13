@@ -913,6 +913,9 @@ impl App {
         }
         if self.session.selection.is_empty() {
             self.i18n.t("panel.hint.idle").into()
+        } else if matches!(self.session.selection.as_slice(), [id] if matches!(self.session.doc.get(id), Some(SceneNode::Sketch(_)))) {
+            // 選到草圖（未進編輯）就講清楚端點修改在哪，免得只看到智慧縮放。
+            self.i18n.t("panel.hint.sketch_selected").into()
         } else if self.gizmo.enabled {
             self.i18n.t("panel.hint.gizmo").into()
         } else {

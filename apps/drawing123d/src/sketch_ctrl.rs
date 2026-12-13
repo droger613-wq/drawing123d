@@ -172,10 +172,13 @@ pub struct SketchSession {
 }
 
 impl SketchSession {
-    pub fn enter(sketch_id: String, grid_step_mm: f64) -> Self {
+    /// 進入編輯：已有圖元的草圖預設「選取」工具，進來就能拖端點／拖邊、
+    /// 選線段輸入邊長（以前一律矩形工具，使用者找不到端點修改）；
+    /// 空草圖預設矩形工具直接畫。
+    pub fn enter(sketch_id: String, grid_step_mm: f64, has_entities: bool) -> Self {
         Self {
             sketch_id,
-            tool: SketchTool::Rect,
+            tool: if has_entities { SketchTool::Select } else { SketchTool::Rect },
             draft_pts: Vec::new(),
             hovered_entity_id: None,
             selected_entity_id: None,
@@ -583,6 +586,7 @@ impl SketchSession {
     pub fn build_preview(
         &self,
         world: DMat4,
+        entities: &[SketchEntity],
         out_lines: &mut Vec<ThickLineSegment>,
         out_pts: &mut Vec<PointMarker>,
         out_dims: &mut Vec<DimOverlay>,
@@ -601,6 +605,31 @@ impl SketchSession {
                 size_px: 7.0,
                 depth_test: false,
             });
+        }
+
+        // 選取工具：把可拖的端點／圓心標出來（與 drag_start 的
+        // find_point_near 同一組點），不然畫面上看不出哪裡能拖。
+        // 選中圖元的點放大，讓邊長欄位對應哪條邊一目了然。
+        if self.tool == SketchTool::Select {
+            for e in entities {
+                let pts: Vec<[f64; 2]> = match e {
+                    SketchEntity::Line { a, b, .. } => vec![*a, *b],
+                    SketchEntity::Circle { c, .. } => vec![*c],
+                    SketchEntity::Arc { c, r, a0, a1, .. } => {
+                        vec![*c, polar2(*c, *r, *a0), polar2(*c, *r, *a1)]
+                    }
+                    _ => Vec::new(),
+                };
+                let sel = self.selected_entity_ids.iter().any(|id| id == entity_id(e));
+                for q in pts {
+                    out_pts.push(PointMarker {
+                        pos: to_w(q),
+                        color: if sel { [0.08, 0.72, 0.34, 1.0] } else { col_pt },
+                        size_px: if sel { 10.0 } else { 8.0 },
+                        depth_test: false,
+                    });
+                }
+            }
         }
 
         let Some(cur) = self.hover_snap.as_ref().map(|h| h.local) else {
@@ -1067,6 +1096,15 @@ impl SketchSession {
                             });
                         }
                     });
+                }
+                // 畫圖工具下也常駐一行修改入口提示：端點修改只在「選取」
+                // 工具，沒寫出來使用者找不到（邊長欄位也要先選線段）。
+                if self.tool != SketchTool::Select && entity_count > 0 {
+                    ui.label(
+                        egui::RichText::new(i18n.t("panel.sketch.edit_hint"))
+                            .size(11.5)
+                            .color(LIGHT_CAD.muted),
+                    );
                 }
                 ui.label(
                     egui::RichText::new(self.tool.hint(self.draft_pts.len(), i18n))
@@ -2150,7 +2188,7 @@ mod constraint_ui_tests {
             b: PointRef { entity: "e_2".into(), point: EndPoint::Start },
             enabled: true,
         }];
-        let mut ss = SketchSession::enter("sk1".into(), 1.0);
+        let mut ss = SketchSession::enter("sk1".into(), 1.0, true);
         ss.snap_enabled = false;
         assert!(ss.drag_start(&ents, [8.0, 0.0], 1.0));
         assert!(matches!(
@@ -2175,7 +2213,7 @@ mod constraint_ui_tests {
         }
 
         // 拖端點本身：端點到目標、重合夥伴跟著（既有行為回歸）。
-        let mut ss = SketchSession::enter("sk1".into(), 1.0);
+        let mut ss = SketchSession::enter("sk1".into(), 1.0, true);
         ss.snap_enabled = false;
         assert!(ss.drag_start(&ents, [10.0, 0.0], 1.0));
         assert!(matches!(
@@ -2195,8 +2233,34 @@ mod constraint_ui_tests {
     }
 
     #[test]
+    fn enter_existing_sketch_defaults_to_select_with_endpoint_markers() {
+        // 回歸：以前進編輯一律矩形工具，端點拖曳／邊長欄位（只在選取
+        // 工具）使用者找不到；既有草圖現在預設選取、端點有標記，
+        // 空草圖仍預設矩形直接畫。
+        assert_eq!(SketchSession::enter("sk1".into(), 1.0, true).tool, SketchTool::Select);
+        assert_eq!(SketchSession::enter("sk1".into(), 1.0, false).tool, SketchTool::Rect);
+        let ents = vec![
+            line("e_1", [0.0, 0.0], [77.0, 0.0]),
+            line("e_2", [77.0, 0.0], [77.0, 35.0]),
+            SketchEntity::Circle { id: "e_3".into(), c: [10.0, 10.0], r: 5.0 },
+        ];
+        let ss = SketchSession::enter("sk1".into(), 1.0, true);
+        let (mut lines, mut pts, mut dims) = (Vec::new(), Vec::new(), Vec::new());
+        ss.build_preview(DMat4::IDENTITY, &ents, &mut lines, &mut pts, &mut dims, &i18n());
+        // 兩條線各 2 端點＋圓心 1 點；沒有 hover 也要顯示。
+        assert_eq!(pts.len(), 5);
+        assert!(pts.iter().any(|m| m.pos == Vec3::new(77.0, 35.0, 0.0)));
+        // 畫圖工具不標端點（免得干擾下一個放置點）。
+        let mut ss = SketchSession::enter("sk1".into(), 1.0, true);
+        ss.set_tool(SketchTool::Rect);
+        let (mut lines, mut pts, mut dims) = (Vec::new(), Vec::new(), Vec::new());
+        ss.build_preview(DMat4::IDENTITY, &ents, &mut lines, &mut pts, &mut dims, &i18n());
+        assert!(pts.is_empty());
+    }
+
+    #[test]
     fn constraint_list_defaults_collapsed_and_glyphs_cover_kinds() {
-        let ss = SketchSession::enter("sk1".into(), 5.0);
+        let ss = SketchSession::enter("sk1".into(), 5.0, false);
         assert!(!ss.show_constraint_list);
         assert!(ss.constraint_popup.is_none());
         for kind in CONSTRAINT_KINDS {

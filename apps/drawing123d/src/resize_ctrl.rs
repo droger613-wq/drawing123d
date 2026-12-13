@@ -12,7 +12,7 @@ use glam::{DMat4, DQuat, DVec3, Vec3};
 use session::Command;
 use ui_kit::icons::Icons;
 use ui_kit::normalize_ime_digits;
-use viewport::resize::{axis_param, dim_line, handle, pick_handle};
+use viewport::resize::{axis_param, dim_line, handle_side, pick_handle_side, HandleId};
 use viewport_egui::{PointMarker, ThickLineSegment};
 
 const DIM: [f32; 4] = [0.08, 0.60, 0.20, 1.0];
@@ -23,6 +23,8 @@ const NAME_KEYS: [&str; 3] = ["panel.scale.len_x", "panel.scale.len_y", "panel.s
 
 struct Drag {
     axis: usize,
+    /// 拖的是哪一側箭頭（true = max 面、false = min 面）；對邊固定。
+    positive: bool,
     /// 按下當下的軸線（拖拉中固定不動）。
     origin: DVec3,
     dir: DVec3,
@@ -47,7 +49,7 @@ pub(crate) struct ResizeTool {
     /// 物體局部到世界（不含縮放），取開始時的姿態。
     frame: DMat4,
     state: Resize,
-    hover: Option<usize>,
+    hover: Option<HandleId>,
     drag: Option<Drag>,
     edit: Option<LabelEdit>,
 }
@@ -59,6 +61,11 @@ impl ResizeTool {
 
     pub(crate) fn leave(&mut self) {
         self.hover = None;
+    }
+
+    /// 草圖四邊都有箭頭（寬／高各兩側）；實體維持三支正向箭頭。
+    fn opposite(&self) -> bool {
+        self.is_sketch()
     }
 
     /// 目前預覽相對原狀的世界變換。
@@ -84,6 +91,21 @@ fn dims_text(b: &BBox) -> String {
         s.trim_end_matches('0').trim_end_matches('.').to_owned()
     };
     format!("{}×{}×{}", n(0), n(1), n(2))
+}
+
+/// 尺寸標籤的畫面錨點：放在尺寸線的 1/4 處（`frac` 選離確認鈕遠的
+/// 那一端；避開面中心伸出的箭頭，例如高度標籤原本在右邊正中，
+/// 正好蓋住往右的寬度箭頭），再沿「外框中心 → 尺寸線中點」方向
+/// 往外推 24px，離箭頭更遠。
+fn label_anchor(ends: [egui::Pos2; 2], center: egui::Pos2, frac: f32) -> egui::Pos2 {
+    let at = ends[0] + (ends[1] - ends[0]) * frac;
+    let mid = ends[0] + (ends[1] - ends[0]) * 0.5;
+    let outward = mid - center;
+    if outward.length() > 0.5 {
+        at + outward.normalized() * 24.0
+    } else {
+        at
+    }
 }
 
 impl App {
@@ -191,18 +213,18 @@ impl App {
         self.hovered_top_id = None;
         self.hover_sub = None;
         let Some(Arrange::Resize(t)) = &mut self.arrange else { return };
-        t.hover = pick_handle(&self.camera, t.frame, &t.state.current(), w, h, x, y);
+        t.hover = pick_handle_side(&self.camera, t.frame, &t.state.current(), w, h, x, y, t.opposite());
     }
 
     pub(crate) fn resize_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32) {
         let Some(Arrange::Resize(t)) = &mut self.arrange else { return };
         let current = t.state.current();
-        let Some(axis) = pick_handle(&self.camera, t.frame, &current, w, h, x, y) else { return };
-        let (origin, dir, _) = handle(&self.camera, t.frame, &current, axis, h);
+        let Some(id) = pick_handle_side(&self.camera, t.frame, &current, w, h, x, y, t.opposite()) else { return };
+        let (origin, dir, _) = handle_side(&self.camera, t.frame, &current, id, h);
         let (ro, rd) = self.camera.ray_from_screen(x, y, w, h);
         let Some(t0) = axis_param(origin, dir, ro, rd) else { return };
         t.edit = None;
-        t.drag = Some(Drag { axis, origin, dir, t0, start: t.state });
+        t.drag = Some(Drag { axis: id.axis, positive: id.positive, origin, dir, t0, start: t.state });
     }
 
     pub(crate) fn resize_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
@@ -215,7 +237,7 @@ impl App {
         let snapped = if step > 0.0 { (raw / step).round() * step } else { raw };
         let size = if snapped > 0.0 { snapped } else { raw }.max(0.01);
         let mut next = d.start;
-        next.drag_size(d.axis, size);
+        next.drag_size_side(d.axis, size, d.positive);
         t.state = next;
     }
 
@@ -272,18 +294,23 @@ impl App {
             for i in 0..2 {
                 line(world(base[i]), world(ends[i]), DIM, 1.0);
             }
-            let on = t.drag.as_ref().map(|d| d.axis).or(t.hover) == Some(axis);
-            let color = if on { ACTIVE } else { AXIS[axis] };
-            let (origin, dir, tip) = handle(&self.camera, t.frame, &b, axis, vp_h);
-            let (origin, dir, tip) = (origin.as_vec3(), dir.as_vec3(), tip.as_vec3());
-            let len = origin.distance(tip);
-            let side = dir.cross(tip - self.camera.pos).normalize_or_zero() * len * 0.2;
-            let neck = tip - dir * len * 0.42;
-            line(origin, neck, color, 4.0);
-            for (a, b) in [(neck + side, tip), (neck - side, tip), (neck - side, neck + side)] {
-                line(a, b, color, 3.0);
+            // 草圖每軸兩側都有箭頭（四邊），實體只有正向一支。
+            let sides: &[bool] = if t.opposite() { &[true, false] } else { &[true] };
+            for &positive in sides {
+                let id = HandleId { axis, positive };
+                let on = t.drag.as_ref().map(|d| HandleId { axis: d.axis, positive: d.positive }).or(t.hover) == Some(id);
+                let color = if on { ACTIVE } else { AXIS[axis] };
+                let (origin, dir, tip) = handle_side(&self.camera, t.frame, &b, id, vp_h);
+                let (origin, dir, tip) = (origin.as_vec3(), dir.as_vec3(), tip.as_vec3());
+                let len = origin.distance(tip);
+                let side = dir.cross(tip - self.camera.pos).normalize_or_zero() * len * 0.2;
+                let neck = tip - dir * len * 0.42;
+                line(origin, neck, color, 4.0);
+                for (a, b) in [(neck + side, tip), (neck - side, tip), (neck - side, neck + side)] {
+                    line(a, b, color, 3.0);
+                }
+                points.push(PointMarker { pos: origin, color, size_px: 7.0, depth_test: false });
             }
-            points.push(PointMarker { pos: origin, color, size_px: 7.0, depth_test: false });
         }
     }
 
@@ -303,12 +330,19 @@ impl App {
         let b = t.state.current();
         let screen = |p: DVec3| {
             let s = self.camera.world_to_screen(t.frame.transform_point3(p).as_vec3(), stage.width(), stage.height())?;
-            let at = stage.min + vec2(s[0], s[1]);
-            stage.shrink(4.0).contains(at).then_some(at)
+            Some(stage.min + vec2(s[0], s[1]))
         };
-        let anchors: [_; 3] = std::array::from_fn(|axis| {
+        let center = screen((DVec3::from_array(b.min) + DVec3::from_array(b.max)) * 0.5);
+        let anchors: [Option<egui::Pos2>; 3] = std::array::from_fn(|axis| {
+            if b.max[axis] - b.min[axis] <= 1e-6 {
+                return None;
+            }
             let (ends, _) = dim_line(&b, axis);
-            (b.max[axis] - b.min[axis] > 1e-6).then(|| screen((ends[0] + ends[1]) * 0.5)).flatten()
+            // X 標籤靠左、Y 標籤靠上、Z 標籤靠下：都避開面中心箭頭
+            // 與右下（草圖）／右上（實體）的確認鈕。
+            let frac = if axis == 1 { 0.75 } else { 0.25 };
+            let at = label_anchor([screen(ends[0])?, screen(ends[1])?], center?, frac);
+            stage.shrink(4.0).contains(at).then_some(at)
         });
         // 確認鈕放在外框與箭頭的最右側外面，才不會蓋住把手
         // 高度線頂端跑出畫面時仍顯示，位置由 `constrain_to` 拉回畫面內
@@ -317,7 +351,10 @@ impl App {
             let corners = (0..8).map(|i| {
                 DVec3::from_array(std::array::from_fn(|a| if i >> a & 1 == 0 { b.min[a] } else { b.max[a] }))
             });
-            let tips = (0..3).map(|a| handle(&self.camera, t.frame, &b, a, stage.height()).2);
+            let sides: &[bool] = if t.opposite() { &[true, false] } else { &[true] };
+            let tips = (0..3)
+                .flat_map(|a| sides.iter().map(move |&positive| HandleId { axis: a, positive }))
+                .map(|id| handle_side(&self.camera, t.frame, &b, id, stage.height()).2);
             let right = corners
                 .map(|p| t.frame.transform_point3(p))
                 .chain(tips)
@@ -416,5 +453,22 @@ impl App {
                 self.resize_confirm();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label_anchor;
+    use egui::pos2;
+
+    #[test]
+    fn dim_label_sits_quarter_along_and_outside_the_arrow() {
+        // 高度標籤（右邊垂直尺寸線）：原本在正中 (300,150) 蓋住往右的
+        // 寬度箭頭；現在在上 1/4 處再往右推，離箭頭所在的 y=150 有 50px。
+        let at = label_anchor([pos2(300.0, 250.0), pos2(300.0, 50.0)], pos2(200.0, 150.0), 0.75);
+        assert_eq!(at, pos2(324.0, 100.0));
+        // 寬度標籤（下邊水平尺寸線）：避開下邊正中的高度箭頭 (x=200)。
+        let at = label_anchor([pos2(100.0, 200.0), pos2(300.0, 200.0)], pos2(200.0, 150.0), 0.25);
+        assert_eq!(at, pos2(150.0, 224.0));
     }
 }

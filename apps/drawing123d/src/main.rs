@@ -1086,11 +1086,18 @@ impl App {
         self.gizmo.cancel();
         self.sub_sel = None;
         self.session.selection = vec![sketch_id.to_owned()];
-        self.sketch_session = Some(SketchSession::enter(sketch_id.to_owned(), self.snap_cfg.grid_step_mm));
+        // 已有圖元：預設選取工具（拖端點／拖邊、選線段輸入邊長），
+        // 進入訊息也直接講修改方式；空草圖預設矩形工具。
+        let has_entities = matches!(
+            self.session.doc.find(sketch_id),
+            Some(SceneNode::Sketch(sk)) if !sk.entities.is_empty()
+        );
+        self.sketch_session = Some(SketchSession::enter(sketch_id.to_owned(), self.snap_cfg.grid_step_mm, has_entities));
         let origin = world.transform_point3(DVec3::ZERO).as_vec3();
         let normal = world.transform_vector3(DVec3::Z).as_vec3().normalize_or(Vec3::Z);
         self.camera.animate_to_plane(origin, normal, 110.0, now_sec);
-        self.set_ok(self.tr("msg.sketch.entered").to_owned());
+        let key = if has_entities { "msg.sketch.entered_edit" } else { "msg.sketch.entered" };
+        self.set_ok(self.tr(key).to_owned());
     }
 
     fn start_new_sketch(&mut self, now_sec: f64) {
@@ -1585,7 +1592,13 @@ impl App {
         if let Some(ss) = &self.sketch_session
             && let Some(world) = self.session.doc.world_of(&ss.sketch_id)
         {
-            ss.build_preview(world, &mut thick_lines, &mut point_markers, &mut dim_overlays, &self.i18n);
+            let empty: &[SketchEntity] = &[];
+            let doc_ents: &[SketchEntity] = match self.session.doc.find(&ss.sketch_id) {
+                Some(SceneNode::Sketch(sk)) => &sk.entities,
+                _ => empty,
+            };
+            let shown = ss.drag_preview().unwrap_or(doc_ents);
+            ss.build_preview(world, shown, &mut thick_lines, &mut point_markers, &mut dim_overlays, &self.i18n);
         }
 
         // 5. 參數特徵操作箭頭尺寸標籤與旋轉軸提示
