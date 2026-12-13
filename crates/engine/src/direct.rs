@@ -266,12 +266,21 @@ impl OcctManifoldKernel {
         // 端退回底孔圓柱（牙溝全失）之前，先以 compound 刀具重試
         // 一次，拓撲略異也勝過整段螺紋消失。牙型超過 40 圈時改
         // 分段逐支單刀切：牙刀切成每段 32 圈（段界在整數螺距、
-        // 相鄰段重疊半圈，牙溝相位連續），逐段差集、最後補底孔
-        // 圓柱，不聯集同軸刀具、不用 compound 刀具，也不靠單支
-        // 長牙刀的掃掠／聯集／裁切一次成功（100 圈時多切量曾為
-        // 0：prim() 的 60 圈有效上限把牙刀靜默退成底孔圓柱，
-        // compound 與聯集都救不回來）。40 圈以下維持逐支聯集的
-        // 既有拓撲。一般布林完全不走 compound／分段。
+        // 牙溝相位連續），逐段差集，不聯集同軸刀具、不用
+        // compound 刀具，也不靠單支長牙刀的掃掠／聯集／裁切
+        // 一次成功（100 圈時多切量曾為 0：prim() 的 60 圈有效
+        // 上限把牙刀靜默退成底孔圓柱，compound 與聯集都救不
+        // 回來）。段與段恰好相接、不重疊：重疊半圈會讓下一段
+        // 的螺旋面與已切出的孔壁完全重合，OCCT 共面布林會回
+        // 傳損壞的實體（100 圈實測多切 189332mm³，遠超過刀具
+        // 與宿主重疊體積上限 π·3²·100≈2827，段位置再錯也切
+        // 不出這個量）。同理同軸底孔補切圓柱只切牙刀末端之後
+        // 的部分（見 shifted_tap）：全長切會讓圓柱面與牙刀芯
+        // 部孔壁全長重合，且貫穿刀具長達 10000mm。結果再以
+        // 體積合理性驗證（移除量不可超過刀具與宿主外框交集
+        // 體積和），不合理就換 compound／聯集退路，全失敗才
+        // 由呼叫端退回底孔。40 圈以下維持逐支聯集的既有拓
+        // 撲。一般布林完全不走 compound／分段。
         let thread_cutter = op == BoolOp::Cut
             && !degrade
             && groups
@@ -288,6 +297,15 @@ impl OcctManifoldKernel {
         let long_thread = thread_cutter && thread_turns > 40.0;
         let mut built: Vec<Vec<Shape>> = Vec::new();
         for (gi, g) in groups.iter().enumerate() {
+            // 本組可分段的長牙刀（矩陣、小徑半徑、牙長），供同軸
+            // 底孔補切圓柱比對平移用
+            let threads: Vec<([f64; 16], f64, f64)> = if long_thread && gi > 0 {
+                g.iter()
+                    .filter_map(|o| long_thread_info(&o.geom).map(|(r, h)| (o.m, r, h)))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let mut parts = Vec::new();
             for operand in g {
                 // 長牙型刀具展開成分段刀具（僅差集的刀具組、頂層
@@ -303,9 +321,16 @@ impl OcctManifoldKernel {
                             parts.push(self.build_geom_degrade(geom, degrade)?.transform(m)?);
                         }
                     }
-                    None => {
-                        parts.push(self.build_geom_degrade(&operand.geom, degrade)?.transform(&operand.m)?);
-                    }
+                    None => match shifted_tap(&operand.geom, &operand.m, &threads) {
+                        // 底孔補切全在牙長內：牙刀芯部已涵蓋，略過
+                        Some(None) => {}
+                        Some(Some((geom, m))) => {
+                            parts.push(self.build_geom_degrade(&geom, degrade)?.transform(&m)?);
+                        }
+                        None => {
+                            parts.push(self.build_geom_degrade(&operand.geom, degrade)?.transform(&operand.m)?);
+                        }
+                    },
                 }
             }
             if parts.is_empty() {
@@ -351,14 +376,55 @@ impl OcctManifoldKernel {
         } else {
             &[0]
         };
-        let mut result = run(attempts[0]);
-        for &mode in &attempts[1..] {
-            if result.is_ok() {
-                break;
+        // 長牙結果體積驗證：移除量不可超過各刀具與宿主外框交集
+        // 的體積和。OCCT 共面布林損壞時不報錯、體積卻差好幾個
+        // 量級（見上），靠這個擋下並換退路。算不出界限（外框／
+        // 交集失敗）就不驗證，維持原行為。
+        let (host_vol, removal_bound) = if long_thread {
+            let host = fuse_all(&built[0]).ok();
+            let host_vol = host.as_ref().and_then(|s| s.volume().ok());
+            let bound = host.as_ref().and_then(|s| {
+                let b = s.bbox(false)?;
+                let (dx, dy, dz) = (b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+                if dx <= 0.0 || dy <= 0.0 || dz <= 0.0 {
+                    return None;
+                }
+                let mut m = [0.0; 16];
+                m[0] = 1.0;
+                m[5] = 1.0;
+                m[10] = 1.0;
+                m[15] = 1.0;
+                m[12] = (b[0] + b[3]) / 2.0;
+                m[13] = (b[1] + b[4]) / 2.0;
+                m[14] = b[2];
+                let bbox_shape = prim(0, &[dx, dy, dz]).ok()?.transform(&m).ok()?;
+                let mut sum = 0.0;
+                for part in built.iter().skip(1).flatten() {
+                    sum += part.boolean(2, &bbox_shape).ok()?.volume().ok()?.abs();
+                }
+                Some(sum)
+            });
+            (host_vol, bound)
+        } else {
+            (None, None)
+        };
+        let plausible = |shape: &Shape| -> bool {
+            let (Some(hv), Some(bound)) = (host_vol, removal_bound) else {
+                return true;
+            };
+            let Ok(v) = shape.volume() else { return false };
+            let tol = 5.0 + 0.05 * bound;
+            v >= -tol && v <= hv + tol && hv - v <= bound + tol
+        };
+        let mut last_err = String::new();
+        for &mode in attempts {
+            match run(mode) {
+                Ok(shape) if !long_thread || plausible(&shape) => return Ok(shape),
+                Ok(_) => last_err = "長牙型差集結果體積不合理（共面布林損壞）".into(),
+                Err(e) => last_err = e,
             }
-            result = run(mode);
         }
-        result
+        Err(last_err)
     }
 
     /// 讀取舊版 123D Design（`.123dx`）：轉換為 STEP、解析裝配與預先網格化（累計無法網格化的面數）。
@@ -488,11 +554,58 @@ fn geom_internal_thread_turns(g: &Geom) -> f64 {
     }
 }
 
+/// 可分段的長牙刀資訊：頂層內螺紋 Thread prim 且圈數 > 40 時
+/// 回傳（小徑半徑, 牙長），否則 None。
+fn long_thread_info(g: &Geom) -> Option<(f64, f64)> {
+    let Geom::Prim { kind, params } = g else { return None };
+    if *kind != geom::PrimKind::Thread || params.get("profile") != Some(&2.0) {
+        return None;
+    }
+    let pitch = params.get("pitch").copied().unwrap_or(0.0);
+    let h = params.get("h").copied().unwrap_or(0.0);
+    let minor_r = params.get("d").copied().unwrap_or(0.0) / 2.0
+        - params.get("clearance").copied().unwrap_or(0.0);
+    (pitch > 0.0 && h > 40.0 * pitch).then_some((minor_r, h))
+}
+
+/// 同軸底孔補切圓柱平移：與某支長牙刀同矩陣、半徑＝小徑半徑
+/// 的圓柱，牙長內的部份已被牙刀芯部涵蓋，只保留牙刀末端之後
+/// 的部份（起點沿局部 +Z 平移牙長、長度扣牙長），幾何等價但
+/// 圓柱面不再與牙刀芯部孔壁全長重合。全在牙長內回 Some(None)
+/// 表示整支略過；不是這種圓柱回 None 維持原樣。
+fn shifted_tap(
+    g: &Geom,
+    m: &[f64; 16],
+    threads: &[([f64; 16], f64, f64)],
+) -> Option<Option<(Geom, [f64; 16])>> {
+    let Geom::Prim { kind, params } = g else { return None };
+    if *kind != geom::PrimKind::Cylinder {
+        return None;
+    }
+    let r = params.get("r").copied()?;
+    let h = params.get("h").copied()?;
+    let &(_, _, thread_h) = threads.iter().find(|(tm, minor_r, _)| {
+        (r - minor_r).abs() < 1e-6 && tm.iter().zip(m.iter()).all(|(a, b)| (a - b).abs() < 1e-9)
+    })?;
+    if h <= thread_h + 1e-9 {
+        return Some(None);
+    }
+    let mut p = params.clone();
+    p.insert("h".into(), h - thread_h);
+    let mut sm = *m;
+    sm[12] += thread_h * m[8];
+    sm[13] += thread_h * m[9];
+    sm[14] += thread_h * m[10];
+    Some(Some((Geom::Prim { kind: *kind, params: p }, sm)))
+}
+
 /// 長牙型刀具分段：頂層內螺紋 Thread prim 且圈數 > 40 時，切成
-/// 每段 32 圈、相鄰段重疊 0.5 圈的段刀具。段界偏移是整數螺距，
-/// 螺旋牙溝相位與原刀具完全連續；每段的掃掠／聯集／裁切都在
-/// 已驗證的短牙範圍內。回傳 (段幾何, 段矩陣＝原矩陣∘沿刀具
-/// 局部 +Z 平移段偏移)。不符合分段條件回 None。
+/// 每段 32 圈、恰好相接不重疊的段刀具。段界偏移是整數螺距，
+/// 螺旋牙溝相位與原刀具完全連續、段端面截形相同；每段的掃
+/// 掠／聯集／裁切都在已驗證的短牙範圍內。不重疊是刻意的：
+/// 重疊段的螺旋面會與已切出的孔壁重合而損壞 OCCT 布林結果
+/// （見 build_bool_geom）。回傳 (段幾何, 段矩陣＝原矩陣∘沿刀
+/// 具局部 +Z 平移段偏移)。不符合分段條件回 None。
 fn thread_cutter_segments(g: &Geom, m: &[f64; 16]) -> Option<Vec<(Geom, [f64; 16])>> {
     let Geom::Prim { kind, params } = g else { return None };
     if *kind != geom::PrimKind::Thread || params.get("profile") != Some(&2.0) {
@@ -507,7 +620,7 @@ fn thread_cutter_segments(g: &Geom, m: &[f64; 16]) -> Option<Vec<(Geom, [f64; 16
     let mut out = Vec::new();
     let mut offset = 0.0;
     while offset < h - 1e-9 {
-        let len = (seg + 0.5 * pitch).min(h - offset);
+        let len = seg.min(h - offset);
         let mut p = params.clone();
         p.insert("h".into(), len);
         let mut sm = *m;
@@ -1216,7 +1329,8 @@ mod direct_tests {
                 _ => panic!("段應為 Prim"),
             })
             .collect();
-        assert_eq!(lens, vec![32.5, 32.5, 32.5, 5.5]);
+        // 恰好相接不重疊：重疊段螺旋面與孔壁重合會損壞布林
+        assert_eq!(lens, vec![32.0, 32.0, 32.0, 5.5]);
         let offsets: Vec<f64> = segs.iter().map(|(_, m)| m[14]).collect();
         assert_eq!(offsets, vec![0.0, 32.0, 64.0, 96.0]);
         // 40 圈以下不分段，維持既有路徑

@@ -271,10 +271,16 @@ impl Engine {
         // 一次切在刀具重疊／共面時拓撲與先聯集不同且不報錯，不作
         // 常規路徑。例外同 direct：含內螺紋牙溝刀具的差集逐支聯集
         // 失敗時，在退回底孔圓柱前先以 compound 刀具重試一次；
-        // 牙型超過 40 圈時分段（每段 32 圈、重疊半圈）逐支單刀
-        // 切，不聯集同軸刀具、不用 compound，也不靠單支長牙刀
-        // 一次成功（100 圈多切量曾為 0：prim 60 圈上限靜默退
-        // 底孔）；其餘布林不走此路。
+        // 牙型超過 40 圈時分段（每段 32 圈、恰好相接不重疊）
+        // 逐支單刀切，不聯集同軸刀具、不用 compound，也不靠
+        // 單支長牙刀一次成功（100 圈多切量曾為 0：prim 60 圈
+        // 上限靜默退底孔）。段重疊或同軸底孔圓柱全長切會讓刀
+        // 具面與已切出的孔壁重合，OCCT 共面布林回傳損壞實體
+        // （100 圈實測多切 189332mm³，遠超刀具與宿主重疊上限
+        // π·3²·100≈2827）：底孔圓柱只切牙刀末端之後（見
+        // node_shifted_tap），結果再驗證移除量不超過刀具與宿
+        // 主外框交集體積和，不合理換 compound／聯集退路；其
+        // 餘布林不走此路。比照 direct::build_bool_geom。
         let thread_cutter = op == 1
             && !degrade
             && groups
@@ -291,6 +297,15 @@ impl Engine {
         let long_thread = thread_cutter && thread_turns > 40.0;
         let mut built: Vec<Vec<Shape>> = Vec::new();
         for (gi, g) in groups.iter().enumerate() {
+            // 本組可分段的長牙刀（矩陣、小徑半徑、牙長），供同軸
+            // 底孔補切圓柱比對平移用
+            let threads: Vec<([f64; 16], f64, f64)> = if long_thread && gi > 0 {
+                g.iter()
+                    .filter_map(|(m, n)| node_long_thread_info(n).map(|(r, h)| (*m, r, h)))
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let mut parts = Vec::new();
             for (m, child) in g {
                 let segments = if long_thread && gi > 0 {
@@ -304,9 +319,16 @@ impl Engine {
                             parts.push(self.build_degrade(node, degrade)?.transform(sm)?);
                         }
                     }
-                    None => {
-                        parts.push(self.build_degrade(child, degrade)?.transform(m)?);
-                    }
+                    None => match node_shifted_tap(child, m, &threads) {
+                        // 底孔補切全在牙長內：牙刀芯部已涵蓋，略過
+                        Some(None) => {}
+                        Some(Some((node, sm))) => {
+                            parts.push(self.build_degrade(&node, degrade)?.transform(&sm)?);
+                        }
+                        None => {
+                            parts.push(self.build_degrade(child, degrade)?.transform(m)?);
+                        }
+                    },
                 }
             }
             if parts.is_empty() {
@@ -352,14 +374,54 @@ impl Engine {
         } else {
             &[0]
         };
-        let mut result = run(attempts[0]);
-        for &mode in &attempts[1..] {
-            if result.is_ok() {
-                break;
+        // 長牙結果體積驗證（比照 direct）：移除量不可超過各刀具
+        // 與宿主外框交集的體積和，擋下不報錯的共面布林損壞。
+        // 算不出界限就不驗證，維持原行為。
+        let (host_vol, removal_bound) = if long_thread {
+            let host = fuse_all(&built[0]).ok();
+            let host_vol = host.as_ref().and_then(|s| s.volume().ok());
+            let bound = host.as_ref().and_then(|s| {
+                let b = s.bbox(false)?;
+                let (dx, dy, dz) = (b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+                if dx <= 0.0 || dy <= 0.0 || dz <= 0.0 {
+                    return None;
+                }
+                let mut m = [0.0; 16];
+                m[0] = 1.0;
+                m[5] = 1.0;
+                m[10] = 1.0;
+                m[15] = 1.0;
+                m[12] = (b[0] + b[3]) / 2.0;
+                m[13] = (b[1] + b[4]) / 2.0;
+                m[14] = b[2];
+                let bbox_shape = prim(0, &[dx, dy, dz]).ok()?.transform(&m).ok()?;
+                let mut sum = 0.0;
+                for part in built.iter().skip(1).flatten() {
+                    sum += part.boolean(2, &bbox_shape).ok()?.volume().ok()?.abs();
+                }
+                Some(sum)
+            });
+            (host_vol, bound)
+        } else {
+            (None, None)
+        };
+        let plausible = |shape: &Shape| -> bool {
+            let (Some(hv), Some(bound)) = (host_vol, removal_bound) else {
+                return true;
+            };
+            let Ok(v) = shape.volume() else { return false };
+            let tol = 5.0 + 0.05 * bound;
+            v >= -tol && v <= hv + tol && hv - v <= bound + tol
+        };
+        let mut last_err = String::new();
+        for &mode in attempts {
+            match run(mode) {
+                Ok(shape) if !long_thread || plausible(&shape) => return Ok(shape),
+                Ok(_) => last_err = "長牙型差集結果體積不合理（共面布林損壞）".into(),
+                Err(e) => last_err = e,
             }
-            result = run(mode);
         }
-        result
+        Err(last_err)
     }
 
     /// 回應：u32×8（頂點數、索引數、面數、邊線浮點數、邊數、實體數、壞面數、補好的面數）、
@@ -469,11 +531,62 @@ fn node_internal_thread_turns(node: &Node) -> f64 {
     }
 }
 
+/// 可分段的長牙刀資訊（比照 direct::long_thread_info）：頂層
+/// 內螺紋 prim（kind=9、profile=2，參數 d, pitch, h, clearance,
+/// …）圈數 > 40 時回傳（小徑半徑, 牙長），否則 None。
+fn node_long_thread_info(node: &Node) -> Option<(f64, f64)> {
+    let Kind::Prim { kind, params } = &node.kind else { return None };
+    if *kind != 9 || params.get(4) != Some(&2.0) {
+        return None;
+    }
+    let pitch = params.get(1).copied().unwrap_or(0.0);
+    let h = params.get(2).copied().unwrap_or(0.0);
+    let minor_r = params.first().copied().unwrap_or(0.0) / 2.0
+        - params.get(3).copied().unwrap_or(0.0);
+    (pitch > 0.0 && h > 40.0 * pitch).then_some((minor_r, h))
+}
+
+/// 同軸底孔補切圓柱平移（比照 direct::shifted_tap）：與某支長
+/// 牙刀同矩陣、半徑＝小徑半徑的圓柱（kind=2，參數 r, h）只保
+/// 留牙刀末端之後的部份，幾何等價但圓柱面不再與牙刀芯部孔壁
+/// 全長重合。全在牙長內回 Some(None) 整支略過；不是這種圓柱
+/// 回 None 維持原樣。平移後節點換新快取鍵，避免與原圓柱混淆。
+fn node_shifted_tap(
+    node: &Node,
+    m: &[f64; 16],
+    threads: &[([f64; 16], f64, f64)],
+) -> Option<Option<(Node, [f64; 16])>> {
+    let Kind::Prim { kind, params } = &node.kind else { return None };
+    if *kind != 2 {
+        return None;
+    }
+    let r = params.first().copied()?;
+    let h = params.get(1).copied()?;
+    let &(_, _, thread_h) = threads.iter().find(|(tm, minor_r, _)| {
+        (r - minor_r).abs() < 1e-6 && tm.iter().zip(m.iter()).all(|(a, b)| (a - b).abs() < 1e-9)
+    })?;
+    if h <= thread_h + 1e-9 {
+        return Some(None);
+    }
+    let mut sm = *m;
+    sm[12] += thread_h * m[8];
+    sm[13] += thread_h * m[9];
+    sm[14] += thread_h * m[10];
+    Some(Some((
+        Node {
+            key: format!("{}#taprest", node.key),
+            kind: Kind::Prim { kind: *kind, params: vec![r, h - thread_h] },
+        },
+        sm,
+    )))
+}
+
 /// kind 與參數順序見 cadrum/src/d123.cpp；檢查條件和 V15 makePrim 相同
 /// 長牙型刀具分段（比照 direct::thread_cutter_segments）：頂層
 /// 內螺紋 prim（kind=9、profile=2，參數 d, pitch, h, …）圈數
-/// > 40 時切成每段 32 圈、相鄰重疊 0.5 圈；段界偏移為整數
-/// 螺距，牙溝相位連續。段矩陣＝原矩陣∘沿刀具局部 +Z 平移。
+/// > 40 時切成每段 32 圈、恰好相接不重疊（重疊段螺旋面與孔
+/// 壁重合會損壞布林）；段界偏移為整數螺距，牙溝相位連續。
+/// 段矩陣＝原矩陣∘沿刀具局部 +Z 平移。
 fn node_thread_cutter_segments(node: &Node, m: &[f64; 16]) -> Option<Vec<(Node, [f64; 16])>> {
     let Kind::Prim { kind, params } = &node.kind else { return None };
     if *kind != 9 || params.get(4) != Some(&2.0) {
@@ -488,7 +601,7 @@ fn node_thread_cutter_segments(node: &Node, m: &[f64; 16]) -> Option<Vec<(Node, 
     let mut out = Vec::new();
     let mut offset = 0.0;
     while offset < h - 1e-9 {
-        let len = (seg + 0.5 * pitch).min(h - offset);
+        let len = seg.min(h - offset);
         let mut p = params.clone();
         p[2] = len;
         let mut sm = *m;
