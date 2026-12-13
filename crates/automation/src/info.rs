@@ -182,8 +182,10 @@ fn part_library_json(doc: &Doc) -> Value {
 /// null＝舊檔遷移的客製規格螺距未知），`ref_count` 是引用它的孔數，
 /// 大於 0 時 delete_hole_spec 會被擋。真牙型揭露：`nominal_diameter`
 /// 是推導的公稱徑（標示 M<數字> 優先，否則底孔徑＋螺距；推不出來
-/// 為 null），`thread_profile` 是 "modeled"（切真螺旋牙型，最多
-/// 48 圈）或 "tap_drill_only"（螺距未知或參數不合，僅切底孔）。
+/// 為 null），`thread_profile` 是 "modeled"（切真螺旋牙型；圈數
+/// 上限 `max_turns` 為 null＝自動，依需要牙長÷螺距算建議圈數，
+/// 有值＝自訂上限，實際切削 = min(需要圈數, 上限)）或
+/// "tap_drill_only"（螺距未知或參數不合，僅切底孔）。
 fn hole_specs_json(doc: &Doc) -> Value {
     Value::Array(
         doc.hole_specs
@@ -199,6 +201,7 @@ fn hole_specs_json(doc: &Doc) -> Value {
                     "thread_profile": if s.thread_profile().is_some() { "modeled" } else { "tap_drill_only" },
                     "depth": s.depth,
                     "countersink": countersink_json(s.countersink),
+                    "max_turns": s.max_turns,
                     "ref_count": doc.hole_spec_ref_count(&s.id),
                 })
             })
@@ -599,6 +602,7 @@ mod tests {
             pitch: Some(1.0),
             depth: None,
             countersink: Some(HoleCountersink { diameter: 10.0, depth: 3.0, conical: true }),
+            max_turns: None,
         });
         session.doc.nodes = vec![
             SceneNode::Assembly(AssemblyNode {

@@ -11,14 +11,20 @@
 //! （一般實體不必先變零件；方向沿面法線）→ session 指令
 //! `AddHole` 立即布林切削顯示。打孔工具保持啟用可連打多顆，
 //! 按「停止打孔」或 Esc 結束。
-//! 切削切真螺旋牙型（底孔為小徑、牙溝切到公稱徑，最多 48 圈；
-//! 螺距未知或參數不合退回底孔並提示）。孔只影響被點的那個
+//! 切削切真螺旋牙型（底孔為小徑、牙溝切到公稱徑；圈數上限
+//! 預設自動＝建議圈數（需要牙長÷螺距：貫穿用估計宿主厚度、
+//! 盲孔用深度），規格可自訂上限，實際切削 = min(需要, 上限)，
+//! 自訂超過建議值時對話框提示效能影響；螺距未知或參數不合
+//! 退回底孔並提示）。孔只影響被點的那個
 //! 宿主；改規格內容、批次換規格才一次影響多顆（核心層語義）。
 //! 規格視窗內每條規格可展開已打螺孔管理樹（宿主＋位置＋深度），
 //! 點一列選取宿主並定位，每列可刪除；零件模板孔分開標示。
 
 use crate::App;
-use doc::{HoleCountersink, HoleDepth, HoleSpec, HoleTarget, PartLibraryEntry, SceneNode, THREAD_PRESETS};
+use doc::{
+    suggested_thread_turns, HoleCountersink, HoleDepth, HoleSpec, HoleTarget, PartLibraryEntry,
+    SceneNode, THREAD_PRESETS,
+};
 use eframe::egui::{self, Context, Key, Rect, RichText};
 use glam::{DMat4, DVec3};
 use session::{Command, HoleSpecScope};
@@ -85,6 +91,9 @@ struct HoleSpecDialog {
     pitch: f64,
     through: bool,
     depth: f64,
+    /// 牙型圈數上限：未勾選＝自動（建議圈數），勾選＝自訂 `max_turns`。
+    max_turns_enabled: bool,
+    max_turns: f64,
     countersink_enabled: bool,
     countersink_diameter: f64,
     countersink_depth: f64,
@@ -361,6 +370,13 @@ impl App {
             )),
             None => detail.push_str(self.tr("panel.holes.detail_tap_only")),
         }
+        if let Some(turns) = spec.max_turns {
+            detail.push_str(" · ");
+            detail.push_str(&self.tr_args(
+                "panel.holes.detail_max_turns",
+                &[("turns", &trim_num(turns))],
+            ));
+        }
         if let Some(cs) = spec.countersink {
             detail.push_str(" · ");
             let key = if cs.conical {
@@ -476,6 +492,31 @@ impl App {
 
     // ---------- 新增／編輯孔規格 ----------
 
+    /// 選取實體的厚度估計（mm）：世界外框最薄方向。貫穿建議
+    /// 圈數的依據（點選實體先算建議值）；實際切削依點選面的
+    /// 方向與位置估厚度（doc `through_thread_depth`），這裡只是
+    /// 打孔前的建議顯示。沒選取／網格未就緒回 `None`。
+    fn selected_host_thickness(&self) -> Option<f64> {
+        if self.session.selection.is_empty() {
+            return None;
+        }
+        let bbox = self.bbox_for_ids(Some(&self.session.selection))?;
+        let extent = (0..3)
+            .map(|i| bbox.max[i] - bbox.min[i])
+            .filter(|e| e.is_finite() && *e > 0.0)
+            .fold(f64::INFINITY, f64::min);
+        extent.is_finite().then_some(extent)
+    }
+
+    /// 建議圈數與依據長度：盲孔用深度、貫穿用選取實體厚度
+    /// 估計；螺距未知或貫穿沒選實體回 `None`（自動上限仍會在
+    /// 切削時依實際宿主厚度計算）。
+    fn thread_turn_suggestion(&self, through: bool, depth: f64, pitch: Option<f64>) -> Option<(f64, f64)> {
+        let pitch = pitch?;
+        let length = if through { self.selected_host_thickness()? } else { depth };
+        suggested_thread_turns(length, pitch).map(|turns| (turns, length))
+    }
+
     fn open_add_hole_spec_dialog(&mut self) {
         // 預設先選最常用的 M6：底孔徑／螺距／標示／名稱自動帶好，
         // 使用者改名稱或換規格即可存成命名螺孔
@@ -501,6 +542,8 @@ impl App {
             pitch: m6.map(|p| p.pitch).unwrap_or(1.0),
             through: true,
             depth: 10.0,
+            max_turns_enabled: false,
+            max_turns: 160.0,
             countersink_enabled: false,
             countersink_diameter: 11.0,
             countersink_depth: 4.0,
@@ -540,6 +583,13 @@ impl App {
             pitch: spec.pitch.unwrap_or(1.0),
             through: spec.depth.is_none(),
             depth: spec.depth.unwrap_or(10.0),
+            max_turns_enabled: spec.max_turns.is_some(),
+            // 未自訂時先帶建議值（勾選自訂即可微調），算不出來帶退路值
+            max_turns: spec.max_turns.unwrap_or_else(|| {
+                self.thread_turn_suggestion(spec.depth.is_none(), spec.depth.unwrap_or(10.0), spec.pitch)
+                    .map(|(turns, _)| turns)
+                    .unwrap_or(160.0)
+            }),
             countersink_enabled: spec.countersink.is_some(),
             countersink_diameter: spec.countersink.map(|c| c.diameter).unwrap_or(11.0),
             countersink_depth: spec.countersink.map(|c| c.depth).unwrap_or(4.0),
@@ -597,6 +647,9 @@ impl App {
         let pitch_label = self.tr("dialog.holes.pitch").to_owned();
         let through_label = self.tr("dialog.holes.through").to_owned();
         let depth_label = self.tr("dialog.holes.depth").to_owned();
+        let max_turns_label = self.tr("dialog.holes.max_turns_enabled").to_owned();
+        let turns_unit_label = self.tr("dialog.holes.turns_unit").to_owned();
+        let max_turns_auto_label = self.tr("dialog.holes.max_turns_auto").to_owned();
         let cs_label = self.tr("dialog.holes.countersink_enabled").to_owned();
         let cs_diameter_label = self.tr("dialog.holes.countersink_diameter").to_owned();
         let cs_depth_label = self.tr("dialog.holes.countersink_depth").to_owned();
@@ -604,6 +657,26 @@ impl App {
         let save_label = self.tr("dialog.holes.save").to_owned();
         let cancel_label = self.tr("dialog.confirm.cancel").to_owned();
 
+        // 建議圈數：盲孔用深度、貫穿用選取實體厚度估計（沒選實體
+        // 算不出來，自動上限切削時依實際宿主厚度算）
+        let suggestion = self.thread_turn_suggestion(
+            d.through,
+            d.depth,
+            d.pitch_enabled.then_some(d.pitch),
+        );
+        let suggested_label = suggestion.map(|(turns, length)| {
+            self.tr_args(
+                "dialog.holes.max_turns_suggested",
+                &[
+                    ("turns", &trim_num(turns)),
+                    ("length", &trim_num(length)),
+                    ("pitch", &trim_num(d.pitch)),
+                ],
+            )
+        });
+        let over_label = (d.max_turns_enabled
+            && suggestion.is_some_and(|(turns, _)| d.max_turns > turns))
+        .then(|| self.tr("dialog.holes.max_turns_over").to_owned());
         let mut action = DialogAction::None;
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             action = DialogAction::Cancel;
@@ -690,6 +763,35 @@ impl App {
                     ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
                 }
             });
+            // 牙型圈數上限：預設自動＝建議圈數；勾選自訂，超過
+            // 建議值提示效能影響（牙型不會更長、只增加切削負擔）
+            ui.horizontal(|ui| {
+                if ui.checkbox(&mut d.max_turns_enabled, max_turns_label.as_str()).changed()
+                    && d.max_turns_enabled
+                    && let Some((turns, _)) = suggestion
+                {
+                    d.max_turns = turns;
+                }
+                if d.max_turns_enabled {
+                    ui.add(egui::DragValue::new(&mut d.max_turns).speed(1.0).range(1.0..=10000.0));
+                    ui.label(RichText::new(turns_unit_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
+                }
+            });
+            match &suggested_label {
+                Some(label) => {
+                    ui.label(RichText::new(label.as_str()).size(11.5).color(LIGHT_CAD.muted));
+                }
+                None => {
+                    ui.label(
+                        RichText::new(max_turns_auto_label.as_str())
+                            .size(11.5)
+                            .color(LIGHT_CAD.muted),
+                    );
+                }
+            }
+            if let Some(label) = &over_label {
+                ui.label(RichText::new(label.as_str()).size(11.5).color(egui::Color32::from_rgb(200, 120, 40)));
+            }
             ui.checkbox(&mut d.countersink_enabled, cs_label.as_str());
             if d.countersink_enabled {
                 ui.horizontal(|ui| {
@@ -739,6 +841,7 @@ impl App {
                 let thread = Some(d.thread.trim().to_owned()).filter(|t| !t.is_empty());
                 let pitch = d.pitch_enabled.then_some(d.pitch);
                 let depth = (!d.through).then_some(d.depth);
+                let max_turns = d.max_turns_enabled.then_some(d.max_turns);
                 let countersink = d.countersink_enabled.then_some(HoleCountersink {
                     diameter: d.countersink_diameter,
                     depth: d.countersink_depth,
@@ -754,6 +857,7 @@ impl App {
                         pitch,
                         depth,
                         countersink,
+                        max_turns,
                     }),
                     None => self.exec(Command::AddHoleSpec {
                         name: d.name.clone(),
@@ -762,6 +866,7 @@ impl App {
                         pitch,
                         depth,
                         countersink,
+                        max_turns,
                     }),
                 }
                 if rev != self.doc_rev {
@@ -1155,6 +1260,36 @@ impl App {
             }
         });
 
+        // 建議牙型圈數：盲孔用待鑽深度、貫穿用選取實體厚度估計
+        // （點選實體先算；沒選實體不顯示，自動上限切削時依實際
+        // 宿主厚度算）。自訂上限超過建議值提示效能影響。
+        if let Some(spec) = self
+            .holes
+            .selected_spec_id
+            .as_deref()
+            .and_then(|id| self.session.doc.hole_spec(id))
+            .cloned()
+            && let Some((turns, length)) = self.thread_turn_suggestion(
+                self.holes.drill_through,
+                self.holes.drill_depth,
+                spec.pitch,
+            )
+        {
+            let label = self.tr_args(
+                "panel.holes.turns_suggested",
+                &[
+                    ("turns", &trim_num(turns)),
+                    ("length", &trim_num(length)),
+                    ("pitch", &trim_num(spec.pitch.unwrap_or(0.0))),
+                ],
+            );
+            ui.label(RichText::new(label.as_str()).size(11.5).color(LIGHT_CAD.muted));
+            if spec.max_turns.is_some_and(|cap| cap > turns) {
+                let over = self.tr("dialog.holes.max_turns_over").to_owned();
+                ui.label(RichText::new(over.as_str()).size(11.5).color(egui::Color32::from_rgb(200, 120, 40)));
+            }
+        }
+
         let drill_label = self
             .tr(if self.holes.armed {
                 "panel.holes.stop_drill"
@@ -1478,6 +1613,7 @@ mod tests {
             pitch: Some(1.0),
             depth: Some(8.0),
             countersink: None,
+            max_turns: None,
         };
         // 組裝實例：matrix 平移 x=50
         let mut matrix = [0.0; 16];

@@ -42,7 +42,7 @@ use gizmo_ctrl::GizmoController;
 use glam::{DMat4, DVec3, Vec3};
 use i18n::I18n;
 use inspector::InspectorState;
-use project_files::UnsavedPrompt;
+use project_files::{SaveNameDialog, UnsavedPrompt};
 use session::{Command, Session};
 use sketch_ctrl::{constraint_badges, SketchClickAction, SketchSession, SketchTool, SketchUiAction};
 use std::collections::{HashMap, HashSet};
@@ -143,6 +143,11 @@ struct App {
     status_err: bool,
     current_file: Option<PathBuf>,
     unsaved_prompt: Option<UnsavedPrompt>,
+    /// WASM 命名對話框（不支援 showSaveFilePicker 時先命名再下載）
+    save_name_dialog: Option<SaveNameDialog>,
+    /// WASM 未存提示存檔完成後要接著做的動作（存檔是非同步的）
+    #[allow(dead_code)]
+    pending_after_save: Option<project_files::DocumentAction>,
     close_confirmed: bool,
     next_req_id: u64,
     pending_bools: HashMap<u64, (Transform, String)>,
@@ -215,6 +220,8 @@ impl App {
             status_err: false,
             current_file: None,
             unsaved_prompt: None,
+            save_name_dialog: None,
+            pending_after_save: None,
             close_confirmed: false,
             next_req_id: 1,
             pending_bools: HashMap::new(),
@@ -497,8 +504,9 @@ impl App {
                 },
                 #[cfg(target_arch = "wasm32")]
                 WorkerDone::ExportBytes { filename, bytes, message } => {
-                    web::download_bytes(&filename, &bytes);
-                    self.set_ok(message);
+                    // 先開儲存視窗命名（不支援的瀏覽器跳命名對話框），
+                    // 完成後經 WebAction::SaveFinished 顯示訊息
+                    web::save_bytes(ctx.clone(), filename, bytes, false, Some(message));
                 }
                 WorkerDone::SolidPartStep { request_id, result } => {
                     self.solid_part_step_done(request_id, result);
@@ -620,7 +628,7 @@ impl App {
         }
     }
 
-    fn bbox_for_ids(&self, only_ids: Option<&[String]>) -> Option<BBox> {
+    pub(crate) fn bbox_for_ids(&self, only_ids: Option<&[String]>) -> Option<BBox> {
         let mut has_any = false;
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
@@ -842,10 +850,21 @@ impl App {
                 .and_then(|name| name.to_str()).unwrap_or("untitled.d123").to_owned();
             let json = self.session.doc.to_project_json()
                 .map_err(|e| self.tr_args("err.file.save_failed", &[("e", &e.to_string())]))?;
-            web::download_bytes(&file_name, json.as_bytes());
-            self.session.dirty = false;
-            self.set_ok(self.tr_args("msg.file.saved", &[("path", &file_name)]));
-            return Ok(true);
+            // 先開儲存視窗命名再寫入（不支援的瀏覽器跳命名對話框
+            // 後下載）；非同步完成經 WebAction 回報，Ok(false) 表示
+            // 已啟動存檔、尚未完成（未存提示靠 pending_after_save 接續）
+            match self.last_ctx.clone() {
+                Some(ctx) => {
+                    web::save_bytes(ctx, file_name, json.into_bytes(), true, None);
+                    return Ok(false);
+                }
+                None => {
+                    web::download_bytes(&file_name, json.as_bytes());
+                    self.session.dirty = false;
+                    self.set_ok(self.tr_args("msg.file.saved", &[("path", &file_name)]));
+                    return Ok(true);
+                }
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1086,11 +1105,18 @@ impl App {
         self.gizmo.cancel();
         self.sub_sel = None;
         self.session.selection = vec![sketch_id.to_owned()];
-        self.sketch_session = Some(SketchSession::enter(sketch_id.to_owned(), self.snap_cfg.grid_step_mm));
+        // 已有圖元：預設選取工具（拖端點／拖邊、選線段輸入邊長），
+        // 進入訊息也直接講修改方式；空草圖預設矩形工具。
+        let has_entities = matches!(
+            self.session.doc.find(sketch_id),
+            Some(SceneNode::Sketch(sk)) if !sk.entities.is_empty()
+        );
+        self.sketch_session = Some(SketchSession::enter(sketch_id.to_owned(), self.snap_cfg.grid_step_mm, has_entities));
         let origin = world.transform_point3(DVec3::ZERO).as_vec3();
         let normal = world.transform_vector3(DVec3::Z).as_vec3().normalize_or(Vec3::Z);
         self.camera.animate_to_plane(origin, normal, 110.0, now_sec);
-        self.set_ok(self.tr("msg.sketch.entered").to_owned());
+        let key = if has_entities { "msg.sketch.entered_edit" } else { "msg.sketch.entered" };
+        self.set_ok(self.tr(key).to_owned());
     }
 
     fn start_new_sketch(&mut self, now_sec: f64) {
@@ -1585,7 +1611,13 @@ impl App {
         if let Some(ss) = &self.sketch_session
             && let Some(world) = self.session.doc.world_of(&ss.sketch_id)
         {
-            ss.build_preview(world, &mut thick_lines, &mut point_markers, &mut dim_overlays, &self.i18n);
+            let empty: &[SketchEntity] = &[];
+            let doc_ents: &[SketchEntity] = match self.session.doc.find(&ss.sketch_id) {
+                Some(SceneNode::Sketch(sk)) => &sk.entities,
+                _ => empty,
+            };
+            let shown = ss.drag_preview().unwrap_or(doc_ents);
+            ss.build_preview(world, shown, &mut thick_lines, &mut point_markers, &mut dim_overlays, &self.i18n);
         }
 
         // 5. 參數特徵操作箭頭尺寸標籤與旋轉軸提示
@@ -1982,6 +2014,23 @@ impl eframe::App for App {
                         self.apply_assembly_step_bytes(&name, &bytes, None, target);
                     }
                     web::WebAction::LoadFont { name, bytes } => self.apply_loaded_font(name, bytes),
+                    web::WebAction::SaveFinished { name, project, message } => {
+                        self.web_save_finished(name, project, message, &ctx);
+                    }
+                    web::WebAction::SaveNeedsName { name, bytes, project, message } => {
+                        let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                        self.save_name_dialog = Some(SaveNameDialog {
+                            name,
+                            ext,
+                            bytes,
+                            project,
+                            message,
+                            focus: true,
+                        });
+                    }
+                    web::WebAction::SaveCancelled { project } => {
+                        self.web_save_cancelled(project);
+                    }
                     web::WebAction::Import123dx { name, bytes } => {
                         let base = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
                         self.worker.submit(WorkerTask::Import123dx { file: name, base, bytes });
@@ -2776,6 +2825,7 @@ impl eframe::App for App {
         }
         self.remember_focus(&ctx);
         self.unsaved_prompt_ui(&ctx);
+        self.save_name_dialog_ui(&ctx);
     }
 }
 
@@ -3217,7 +3267,7 @@ mod i18n_tests {
             )
             .unwrap();
         let spec_id = doc2
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         for lang in ["zh-TW", "en"] {
             app.i18n.set_lang(lang);

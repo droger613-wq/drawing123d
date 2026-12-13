@@ -1,6 +1,7 @@
 //! 切換專案或關閉視窗前確認未儲存的變更。
 use crate::App;
 use eframe::egui::{self, Context, Key, Modifiers, RichText, ViewportCommand};
+use std::path::PathBuf;
 use session::Command;
 use ui_kit::{LIGHT_CAD, toolbar_button};
 
@@ -15,6 +16,18 @@ pub(crate) struct UnsavedPrompt {
     action: DocumentAction,
     focus_save: bool,
     error: Option<String>,
+}
+
+/// WASM 命名對話框（瀏覽器不支援 showSaveFilePicker 時）：先命名
+/// 再下載。project=true 是存 .d123，message 是匯出完成訊息。
+#[allow(dead_code)]
+pub(crate) struct SaveNameDialog {
+    pub(crate) name: String,
+    pub(crate) ext: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) project: bool,
+    pub(crate) message: Option<String>,
+    pub(crate) focus: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -88,9 +101,20 @@ impl App {
                 match self.save_d123(matches!(choice, UnsavedChoice::SaveAs)) {
                     Ok(true) => {}
                     Ok(false) => {
-                        prompt.error = None;
-                        self.unsaved_prompt = Some(prompt);
-                        return;
+                        // WASM：儲存視窗／命名對話框是非同步的，記下
+                        // 待辦動作，存檔完成後再執行（取消則還原提示）；
+                        // 桌面版 Ok(false) 是使用者取消原生對話框。
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            self.pending_after_save = Some(prompt.action);
+                            return;
+                        }
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            prompt.error = None;
+                            self.unsaved_prompt = Some(prompt);
+                            return;
+                        }
                     }
                     Err(error) => {
                         prompt.error = Some(error);
@@ -156,6 +180,99 @@ impl App {
         }
         if let Some(choice) = choice {
             self.answer_unsaved_prompt(choice, ctx);
+        }
+    }
+    /// WASM 存檔／匯出完成（picker 寫入或命名對話框下載）。
+    pub(crate) fn web_save_finished(
+        &mut self,
+        name: String,
+        project: bool,
+        message: Option<String>,
+        ctx: &Context,
+    ) {
+        if project {
+            self.session.dirty = false;
+            self.current_file = Some(PathBuf::from(&name));
+            self.set_ok(self.tr_args("msg.file.saved", &[("path", &name)]));
+            if let Some(action) = self.pending_after_save.take() {
+                self.run_document_action(action, ctx);
+            }
+        } else if let Some(message) = message {
+            self.set_ok(message);
+        }
+    }
+
+    /// WASM 儲存視窗／命名對話框取消：未存提示的待辦動作還原成提示。
+    pub(crate) fn web_save_cancelled(&mut self, project: bool) {
+        self.set_ok(self.tr("msg.file.save_cancelled").to_owned());
+        if project && let Some(action) = self.pending_after_save.take() {
+            self.unsaved_prompt = Some(UnsavedPrompt { action, focus_save: true, error: None });
+        }
+    }
+
+    /// WASM 命名對話框：不支援 showSaveFilePicker 的瀏覽器先命名再下載。
+    pub(crate) fn save_name_dialog_ui(&mut self, ctx: &Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = ctx;
+            let _ = &self.save_name_dialog;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(dialog) = &mut self.save_name_dialog else {
+                return;
+            };
+            let i18n = &self.i18n;
+            let mut choice: Option<bool> = None;
+            egui::Modal::new(egui::Id::unique("save_name")).show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.heading(i18n.t("dialog.save_name.title"));
+                ui.label(i18n.t("dialog.save_name.body"));
+                ui.add_space(8.0);
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut dialog.name).desired_width(f32::INFINITY),
+                );
+                if std::mem::take(&mut dialog.focus) {
+                    edit.request_focus();
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let valid = !dialog.name.trim().is_empty();
+                    if ui
+                        .add_enabled(valid, egui::Button::new(i18n.t("dialog.unsaved.save")))
+                        .clicked()
+                    {
+                        choice = Some(true);
+                    }
+                    if ui.button(i18n.t("dialog.confirm.cancel")).clicked() {
+                        choice = Some(false);
+                    }
+                });
+            });
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
+                && !dialog.name.trim().is_empty()
+            {
+                choice = Some(true);
+            }
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                choice = Some(false);
+            }
+            let Some(confirmed) = choice else {
+                return;
+            };
+            let dialog = self.save_name_dialog.take().unwrap();
+            if !confirmed {
+                self.web_save_cancelled(dialog.project);
+                return;
+            }
+            let mut name = dialog.name.trim().replace(['/', '\\'], "_");
+            if !dialog.ext.is_empty()
+                && !name.to_ascii_lowercase().ends_with(&format!(".{}", dialog.ext))
+            {
+                name = format!("{name}.{}", dialog.ext);
+            }
+            crate::web::download_bytes(&name, &dialog.bytes);
+            self.web_save_finished(name, dialog.project, dialog.message, ctx);
         }
     }
 }

@@ -81,7 +81,9 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
     let axis_fade = 1.0 - smoothstep(cam_d * 1.8, cam_d * 5.0, dist);
 
     if cam.flags.x > 0.5 && abs(dir.z) > 1e-6 && hit_t > 0.0 && hit_t < 1.0 {
-        out.depth = clamp(clip.z / clip.w, 0.0, 0.9998);
+        // 格面深度往後推一點：實體底面常與格面共面（z=0），
+        // 不推會 z-fighting 成黑白條紋（下視圖最明顯）
+        out.depth = clamp(clip.z / clip.w + 0.0002, 0.0, 0.9998);
 
         if p.x >= 0.0 && p.x <= 200.0 && p.y >= 0.0 && p.y <= 200.0 {
             col = mix(col, vec3<f32>(0.957, 0.976, 1.0), 0.52 * plate_fade);
@@ -183,11 +185,16 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let ndotv = max(dot(n, v), 0.0);
     let diff1 = max(dot(n, key_dir), 0.0);
     let diff2 = max(dot(n, fill_dir), 0.0);
-    let hemi = 0.5 + 0.5 * n.z;
+    // 下方反彈光＋hemi 取絕對值：底面（n.z=-1）以前兩盞燈都打不到、
+    // hemi=0，只剩 0.34 環境光變近黑；123D Design 下視預覽與上視
+    // 一樣亮，這裡補到接近上視的亮度
+    let under_dir = normalize(vec3<f32>(-0.35, 0.45, -0.65));
+    let diff_under = max(dot(n, under_dir), 0.0);
+    let hemi = 0.5 + 0.5 * abs(n.z);
 
     // 漫反射項（金屬物質漫反射極低，主要反映環境光與高光）
     let kd = base * (1.0 - metalness * 0.86);
-    let diffuse = kd * (0.34 + 0.22 * hemi + 0.54 * diff1 + 0.20 * diff2);
+    let diffuse = kd * (0.34 + 0.22 * hemi + 0.54 * diff1 + 0.20 * diff2 + 0.38 * diff_under);
 
     // 環境反射模擬（讓金屬呈現立體天空／地面反射感）
     let refl = reflect(-v, n);

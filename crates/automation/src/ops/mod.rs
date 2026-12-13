@@ -159,6 +159,9 @@ pub enum Op {
         pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<holes::CountersinkSpec>,
+        /// 牙型圈數上限；省略＝自動（依需要牙長÷螺距算建議圈數）
+        #[serde(default)]
+        max_turns: Option<f64>,
     },
     UpdateHoleSpec {
         spec_id: String,
@@ -169,6 +172,9 @@ pub enum Op {
         pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<holes::CountersinkSpec>,
+        /// 牙型圈數上限；省略＝自動（整份取代，省略即清除自訂值）
+        #[serde(default)]
+        max_turns: Option<f64>,
     },
     DeleteHoleSpec { spec_id: String },
     AddHole {

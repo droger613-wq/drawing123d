@@ -45,9 +45,17 @@ impl Resize {
         self.scale_about(axis, size, anchor)
     }
 
-    /// 拖拉箭頭改尺寸：對面固定。
+    /// 拖拉正向箭頭改尺寸：對面（min 面）固定。
     pub fn drag_size(&mut self, axis: usize, size: f64) -> bool {
-        let anchor = self.current().min[axis];
+        self.drag_size_side(axis, size, true)
+    }
+
+    /// 拖拉任一側箭頭改尺寸：拖哪邊動哪邊、對邊固定。
+    /// `positive` 是 max 面箭頭（min 面固定），`false` 是 min 面箭頭
+    /// （max 面固定，往負向拖尺寸變大、往內拖變小）。
+    pub fn drag_size_side(&mut self, axis: usize, size: f64, positive: bool) -> bool {
+        let b = self.current();
+        let anchor = if positive { b.min[axis] } else { b.max[axis] };
         self.scale_about(axis, size, anchor)
     }
 
@@ -88,5 +96,22 @@ mod tests {
         assert!(r.set_size(0, 40.0) && r.set_size(2, 30.0) && r.set_size(1, 20.0));
         assert!(!r.is_identity());
         assert!(!r.set_size(0, 0.0) && !r.set_size(0, f64::NAN));
+    }
+
+    #[test]
+    fn dragged_negative_side_keeps_positive_face_fixed() {
+        // 四邊箭頭的負向兩支：拖左邊動左邊、右邊固定；拖下邊動下邊、上邊固定。
+        let mut r = Resize::new(BBox { min: [-20.0, -10.0, 0.0], max: [20.0, 10.0, 30.0] });
+        assert!(r.drag_size_side(0, 50.0, false));
+        assert_eq!((r.current().min[0], r.current().max[0]), (-30.0, 20.0));
+        assert!(r.drag_size_side(1, 30.0, false));
+        assert_eq!((r.current().min[1], r.current().max[1]), (-20.0, 10.0));
+        // factor 50/40、30/20；offset = anchor + k*(0-anchor)：20-25、10-15。
+        assert_eq!(r.factor(), [1.25, 1.5, 1.0]);
+        assert_eq!(r.offset(), [-5.0, -5.0, 0.0]);
+        // 再拖正向回來：min 面固定，只剩位移。
+        assert!(r.drag_size_side(0, 40.0, true));
+        assert_eq!((r.current().min[0], r.current().max[0]), (-30.0, 10.0));
+        assert!(!r.drag_size_side(0, 0.0, false));
     }
 }

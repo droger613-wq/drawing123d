@@ -515,6 +515,7 @@ mod tests {
             pitch: None,
             depth: None,
             countersink: None,
+            max_turns: None,
         });
         doc.nodes = vec![
             SceneNode::Instance(InstanceNode {
