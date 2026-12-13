@@ -21,6 +21,7 @@
 //! 規格視窗內每條規格可展開已打螺孔管理樹（宿主＋位置＋深度），
 //! 點一列選取宿主並定位，每列可刪除；零件模板孔分開標示。
 
+use crate::library_panel::{def_window, def_window_width, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse};
 use crate::App;
 use doc::{
     suggested_thread_turns, HoleCountersink, HoleDepth, HoleSpec, HoleTarget, PartLibraryEntry,
@@ -54,6 +55,8 @@ pub(crate) struct HoleState {
     batch_to: Option<String>,
     /// 規格管理面板每列「全部改為」的目標規格（key 是來源 spec_id）。
     replace_targets: HashMap<String, String>,
+    /// 螺紋孔規格視窗的搜尋字（只是介面狀態，不存檔）。
+    search: String,
 }
 
 impl Default for HoleState {
@@ -69,6 +72,7 @@ impl Default for HoleState {
             batch_from: None,
             batch_to: None,
             replace_targets: HashMap::new(),
+            search: String::new(),
         }
     }
 }
@@ -103,24 +107,6 @@ struct HoleSpecDialog {
     countersink_diameter: f64,
     countersink_depth: f64,
     countersink_conical: bool,
-}
-
-/// 孔規格一列的顯示資料（先算好 owned，UI closure 只收集點擊）。
-struct SpecRow {
-    id: String,
-    name: String,
-    detail: String,
-    /// 管理樹標題（已打螺孔數，模板不計）。
-    uses_header: String,
-    uses: Vec<HoleUseRow>,
-}
-
-/// 管理樹一列的顯示資料。
-struct HoleUseRow {
-    reference: HoleUseRef,
-    label: String,
-    detail: String,
-    selected: bool,
 }
 
 /// 一顆已打螺孔的引用。場景宿主（一般實體／零件節點／組裝實例）
@@ -247,20 +233,7 @@ pub(crate) fn collect_hole_uses(
     out
 }
 
-enum PanelAction {
-    Add,
-    Use(String),
-    Edit(String),
-    Delete(String),
-    ReplaceAll { from: String, to: String },
-    /// 管理樹點選一顆已打螺孔：選取宿主並定位（label 是宿主顯示名）。
-    SelectUse(HoleUseRef, String),
-    /// 管理樹刪除一顆已打螺孔。
-    DeleteUse { target: HoleTarget, hole_id: String },
-}
-
 enum ControlAction {
-    AddSpec,
     UseSpec(String),
     ToggleDrill,
     SetHoleSpec { hole_id: String, spec_id: String },
@@ -951,297 +924,170 @@ impl App {
             return;
         }
         self.validate_hole_state();
-        let rows: Vec<SpecRow> = self
+        let use_label = self.tr("panel.holes.use_spec").to_owned();
+        let edit_label = self.tr("panel.parts.edit").to_owned();
+        let delete_label = self.tr("panel.parts.delete").to_owned();
+        let mut refs: Vec<Vec<HoleUseRef>> = Vec::new();
+        let rows: Vec<DefRow> = self
             .session
             .doc
             .hole_specs
             .iter()
             .map(|spec| {
                 // 管理樹：場景已打螺孔＋零件模板（模板不計入已打數）
-                let uses: Vec<HoleUseRow> = collect_hole_uses(
-                    &self.session.doc.nodes,
-                    &self.session.doc.part_library.parts,
-                    spec,
-                )
-                .into_iter()
-                .map(|reference| {
-                    let label = match (&reference.template_part, &reference.assembly_id) {
-                        (Some(part), _) => self.tr_args(
-                            "panel.shared.template_row",
-                            &[("part", part.as_str())],
+                let uses =
+                    collect_hole_uses(&self.session.doc.nodes, &self.session.doc.part_library.parts, spec);
+                let items: Vec<DefUse> = uses
+                    .iter()
+                    .map(|r| DefUse {
+                        label: self.hole_use_label(
+                            r.template_part.as_deref(),
+                            r.assembly_id.as_deref(),
+                            r.focus_id.as_deref(),
+                            &r.host_name,
                         ),
-                        (None, Some(aid)) => reference
-                            .focus_id
-                            .as_deref()
-                            .and_then(|iid| self.assembly_instance_label(aid, iid))
-                            .unwrap_or_else(|| reference.host_name.clone()),
-                        (None, None) => reference
-                            .focus_id
-                            .as_deref()
-                            .and_then(|id| self.session.doc.find(id))
-                            .map(|n| crate::panels::node_label(n, &self.i18n))
-                            .unwrap_or_else(|| reference.host_name.clone()),
-                    };
-                    let depth_text = match reference.depth {
-                        None => self.tr("panel.shared.through").to_owned(),
-                        Some(d) => self.tr_args(
-                            "panel.shared.blind_depth",
-                            &[("depth", &format!("{d:.1}"))],
-                        ),
-                    };
-                    let detail = self.tr_args(
-                        "panel.shared.use_detail",
-                        &[
-                            ("x", &format!("{:.1}", reference.position[0])),
-                            ("y", &format!("{:.1}", reference.position[1])),
-                            ("z", &format!("{:.1}", reference.position[2])),
-                            ("depth", depth_text.as_str()),
-                        ],
-                    );
-                    let selected = match (&reference.assembly_id, &reference.focus_id) {
-                        (Some(aid), Some(iid)) => self
-                            .assembly
-                            .selected_instance
-                            .as_ref()
-                            .is_some_and(|(a, i)| a == aid && i == iid),
-                        _ => [&reference.focus_id, &reference.top_id]
-                            .into_iter()
-                            .flatten()
-                            .any(|id| self.session.selection.iter().any(|s| s == id)),
-                    };
-                    HoleUseRow { reference, label, detail, selected }
-                })
-                .collect();
-                let scene_count =
-                    uses.iter().filter(|u| u.reference.template_part.is_none()).count();
-                SpecRow {
+                        detail: self.hole_use_detail(r.position, r.depth),
+                        selected: match (&r.assembly_id, &r.focus_id) {
+                            (Some(aid), Some(iid)) => self
+                                .assembly
+                                .selected_instance
+                                .as_ref()
+                                .is_some_and(|(a, i)| a == aid && i == iid),
+                            _ => [&r.focus_id, &r.top_id]
+                                .into_iter()
+                                .flatten()
+                                .any(|id| self.session.selection.iter().any(|s| s == id)),
+                        },
+                        pickable: r.template_part.is_none(),
+                        deletable: r.target.is_some(),
+                    })
+                    .collect();
+                let scene_count = uses.iter().filter(|u| u.template_part.is_none()).count();
+                refs.push(uses);
+                DefRow {
                     id: spec.id.clone(),
                     name: spec.name.clone(),
+                    badge: DefBadge::None,
+                    buttons: vec![
+                        DefButton::new(use_label.as_str()).toggle(
+                            self.holes.armed && self.holes.selected_spec_id.as_deref() == Some(spec.id.as_str()),
+                        ),
+                        DefButton::new(edit_label.as_str()),
+                        DefButton::new(delete_label.as_str()),
+                    ],
                     detail: self.hole_spec_detail(spec),
-                    uses_header: self.tr_args(
-                        "panel.shared.uses_header",
-                        &[("count", &scene_count.to_string())],
-                    ),
-                    uses,
+                    uses_header: self
+                        .tr_args("panel.shared.uses_header", &[("count", &scene_count.to_string())]),
+                    uses: items,
                 }
             })
             .collect();
         let options = self.hole_spec_options();
+        let texts = DefTexts {
+            heading: None,
+            empty: self.tr("panel.holes.empty").to_owned(),
+            empty_hint: self.tr("panel.holes.empty_hint").to_owned(),
+            no_uses: self.tr("panel.shared.no_uses").to_owned(),
+            delete_use: self.tr("panel.holes.delete_hole").to_owned(),
+        };
         let title = self.tr("panel.holes.title").to_owned();
-        let empty = self.tr("panel.holes.empty").to_owned();
-        let empty_hint = self.tr("panel.holes.empty_hint").to_owned();
         let add_label = self.tr("panel.holes.add_spec").to_owned();
-        let use_label = self.tr("panel.holes.use_spec").to_owned();
-        let edit_label = self.tr("panel.parts.edit").to_owned();
-        let delete_label = self.tr("panel.parts.delete").to_owned();
         let replace_label = self.tr("panel.holes.replace_to").to_owned();
         let batch_label = self.tr("panel.holes.batch_apply").to_owned();
-        let no_uses = self.tr("panel.shared.no_uses").to_owned();
-        let delete_use_label = self.tr("panel.holes.delete_hole").to_owned();
         let now_sec = ctx.input(|i| i.time);
+        let width = def_window_width(stage, 360.0);
+        let default_pos = stage.left_top() + egui::vec2(636.0, 10.0);
 
         let mut open = true;
-        let mut action: Option<PanelAction> = None;
-        let width = 360.0_f32.min((stage.width() - 20.0).max(240.0));
-        egui::Window::new(title)
-            .open(&mut open)
-            .default_pos(stage.left_top() + egui::vec2(636.0, 10.0))
-            .default_width(width)
-            .resizable(false)
-            .constrain_to(stage)
-            .show(ctx, |ui| {
-                ui.set_width(width);
-                // 打孔控制區（選規格／待鑽深度／選取宿主孔清單）與規格
-                // 管理樹同窗：螺紋孔功能自成一窗，不再擠物件樹。
-                self.hole_controls_ui(ui);
-                ui.separator();
-                if rows.is_empty() {
-                    ui.weak(empty.as_str());
-                    ui.label(RichText::new(empty_hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
+        let mut search = std::mem::take(&mut self.holes.search);
+        let mut replace_targets = std::mem::take(&mut self.holes.replace_targets);
+        let mut add = false;
+        let mut replace_all: Option<(String, String)> = None;
+        let mut event = None;
+        def_window(ctx, stage, title, width, default_pos, &mut open, "hole_specs_scroll", |ui| {
+            if ui.button(add_label.as_str()).clicked() {
+                add = true;
+            }
+            // 每列：把全部引用這條規格的孔批次改指到另一條規格
+            event = self.def_list_ui(ui, &texts, &rows, &mut search, |ui, i| {
+                let row_id = &rows[i].id;
+                if options.len() < 2 {
+                    return;
                 }
-                if ui.button(add_label.as_str()).clicked() {
-                    action = Some(PanelAction::Add);
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt("hole_specs_scroll")
-                    .max_height((stage.height() - 130.0).max(160.0))
-                    .show(ui, |ui| {
-                        for row in &rows {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(RichText::new(row.name.as_str()).strong().size(12.5));
-                                if ui.small_button(use_label.as_str()).clicked() {
-                                    action = Some(PanelAction::Use(row.id.clone()));
-                                }
-                                if ui.small_button(edit_label.as_str()).clicked() {
-                                    action = Some(PanelAction::Edit(row.id.clone()));
-                                }
-                                if ui.small_button(delete_label.as_str()).clicked() {
-                                    action = Some(PanelAction::Delete(row.id.clone()));
-                                }
-                            });
-                            ui.label(
-                                RichText::new(row.detail.as_str())
-                                    .size(11.0)
-                                    .color(LIGHT_CAD.muted),
-                            );
-                            // 管理樹：展開列出全部已打螺孔，點一列選取宿主並定位
-                            ui.push_id(row.id.as_str(), |ui| {
-                                egui::CollapsingHeader::new(
-                                    RichText::new(row.uses_header.as_str()).size(11.5),
-                                )
-                                .default_open(false)
-                                .show(ui, |ui| {
-                                    if row.uses.is_empty() {
-                                        ui.label(
-                                            RichText::new(no_uses.as_str())
-                                                .size(11.5)
-                                                .color(LIGHT_CAD.muted),
-                                        );
-                                    }
-                                    for use_row in &row.uses {
-                                        ui.horizontal_wrapped(|ui| {
-                                            if use_row.reference.template_part.is_some() {
-                                                // 模板不在場景中：只標示，不可點選/刪除
-                                                ui.label(
-                                                    RichText::new(use_row.label.as_str())
-                                                        .size(11.5)
-                                                        .color(LIGHT_CAD.muted),
-                                                );
-                                            } else {
-                                                if ui
-                                                    .selectable_label(
-                                                        use_row.selected,
-                                                        use_row.label.as_str(),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    action = Some(PanelAction::SelectUse(
-                                                        use_row.reference.clone(),
-                                                        use_row.label.clone(),
-                                                    ));
-                                                }
-                                                if let Some(target) = &use_row.reference.target
-                                                    && ui
-                                                        .small_button(delete_use_label.as_str())
-                                                        .clicked()
-                                                {
-                                                    action = Some(PanelAction::DeleteUse {
-                                                        target: target.clone(),
-                                                        hole_id: use_row
-                                                            .reference
-                                                            .hole_id
-                                                            .clone(),
-                                                    });
-                                                }
-                                            }
-                                        });
-                                        ui.horizontal(|ui| {
-                                            ui.add_space(18.0);
-                                            ui.label(
-                                                RichText::new(use_row.detail.as_str())
-                                                    .size(11.0)
-                                                    .color(LIGHT_CAD.muted),
-                                            );
-                                        });
-                                    }
-                                });
-                            });
-                            if options.len() >= 2 {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(
-                                        RichText::new(replace_label.as_str())
-                                            .size(11.5)
-                                            .color(LIGHT_CAD.muted),
-                                    );
-                                    let fallback = options
-                                        .iter()
-                                        .find(|(id, _)| id != &row.id)
-                                        .map(|(id, _)| id.clone());
-                                    let target = self
-                                        .holes
-                                        .replace_targets
-                                        .entry(row.id.clone())
-                                        .or_insert_with(|| fallback.clone().unwrap_or_default());
-                                    if target == &row.id
-                                        || !options.iter().any(|(id, _)| id == target)
-                                    {
-                                        *target = fallback.unwrap_or_default();
-                                    }
-                                    let mut selected = Some(target.clone());
-                                    spec_combo(
-                                        ui,
-                                        &format!("hole_replace_{}", row.id),
-                                        &options,
-                                        &mut selected,
-                                        150.0,
-                                    );
-                                    if let Some(to) = selected {
-                                        *target = to.clone();
-                                        if ui.small_button(batch_label.as_str()).clicked() {
-                                            action = Some(PanelAction::ReplaceAll {
-                                                from: row.id.clone(),
-                                                to,
-                                            });
-                                        }
-                                    }
-                                });
-                            }
-                            ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(replace_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
+                    let fallback = options.iter().find(|(id, _)| id != row_id).map(|(id, _)| id.clone());
+                    let target = replace_targets
+                        .entry(row_id.clone())
+                        .or_insert_with(|| fallback.clone().unwrap_or_default());
+                    if target == row_id || !options.iter().any(|(id, _)| id == target) {
+                        *target = fallback.unwrap_or_default();
+                    }
+                    let mut selected = Some(target.clone());
+                    spec_combo(ui, &format!("hole_replace_{row_id}"), &options, &mut selected, 150.0);
+                    if let Some(to) = selected {
+                        *target = to.clone();
+                        if ui.small_button(batch_label.as_str()).clicked() {
+                            replace_all = Some((row_id.clone(), to));
                         }
-                    });
-            });
-        self.holes.open &= open;
-        match action {
-            Some(PanelAction::Add) => self.open_add_hole_spec_dialog(),
-            Some(PanelAction::Use(spec_id)) => {
-                // 按命名孔直接待鑽：點實體或零件的面就照這條規格鑽，可連打
-                self.holes.selected_spec_id = Some(spec_id);
-                self.sync_hole_drill_depth();
-                self.holes.armed = true;
-                self.shared.armed = false;
-                self.set_ok(self.tr("msg.holes.armed").to_owned());
-            }
-            Some(PanelAction::Edit(spec_id)) => self.open_edit_hole_spec_dialog(spec_id),
-            Some(PanelAction::Delete(spec_id)) => {
-                self.exec(Command::DeleteHoleSpec { spec_id });
-            }
-            Some(PanelAction::ReplaceAll { from, to }) => {
-                self.exec(Command::ReplaceHoleSpec {
-                    from_spec_id: from,
-                    to_spec_id: to,
-                    scope: HoleSpecScope::All,
+                    }
                 });
+            });
+            // 選取項動作區：選規格／待鑽深度／選取宿主的孔清單
+            if !rows.is_empty() {
+                ui.separator();
+                self.hole_controls_ui(ui);
             }
-            Some(PanelAction::SelectUse(reference, label)) => {
-                match (&reference.assembly_id, &reference.focus_id) {
-                    (Some(aid), Some(iid)) => {
-                        self.select_assembly_instance(aid.clone(), iid.clone())
-                    }
-                    _ => {
-                        // 選宿主本身（群組內的實體也選得到，孔清單立刻對上）
-                        if let Some(host) = &reference.focus_id {
-                            self.session.selection = vec![host.clone()];
-                            self.clear_selected_instance();
-                            self.sub_sel = None;
-                        }
-                    }
+        });
+        self.holes.search = search;
+        self.holes.replace_targets = replace_targets;
+        self.holes.open &= open;
+        if add {
+            self.open_add_hole_spec_dialog();
+        }
+        if let Some((from, to)) = replace_all {
+            self.exec(Command::ReplaceHoleSpec {
+                from_spec_id: from,
+                to_spec_id: to,
+                scope: HoleSpecScope::All,
+            });
+        }
+        let Some(event) = event else { return };
+        match event {
+            DefEvent::Button { row, button } => {
+                let spec_id = rows[row].id.clone();
+                match button {
+                    // 按命名孔直接待鑽：點實體或零件的面就照這條規格鑽，
+                    // 可連打；再按一次同一條就停止
+                    0 => self.apply_hole_control_action(Some(ControlAction::UseSpec(spec_id)), None),
+                    1 => self.open_edit_hole_spec_dialog(spec_id),
+                    _ => self.exec(Command::DeleteHoleSpec { spec_id }),
                 }
-                // 定位宿主（只框住宿主實體）；網格未就緒時維持選取、
-                // 狀態列提示，不亂動視角
-                if let Some(focus_id) = &reference.focus_id {
-                    self.focus_on_flat(focus_id, now_sec);
+            }
+            DefEvent::PickUse { row, item } => {
+                let r = &refs[row][item];
+                let label = rows[row].uses[item].label.clone();
+                // 選宿主本身（群組內的實體也選得到，孔清單立刻對上）
+                self.pick_def_use(
+                    r.assembly_id.as_deref(),
+                    r.focus_id.as_deref(),
+                    r.focus_id.as_deref(),
+                    r.focus_id.as_deref(),
+                    &label,
+                    "msg.shared.located",
+                    now_sec,
+                );
+            }
+            DefEvent::DeleteUse { row, item } => {
+                let r = &refs[row][item];
+                if let Some(target) = r.target.clone() {
+                    self.exec(Command::DeleteHole { target, hole_id: r.hole_id.clone() });
                 }
-                let msg = self.tr_args("msg.shared.located", &[("name", label.as_str())]);
-                self.set_ok(msg);
             }
-            Some(PanelAction::DeleteUse { target, hole_id }) => {
-                self.exec(Command::DeleteHole { target, hole_id });
-            }
-            None => {}
         }
     }
 
-    // ---------- 打孔控制區（螺紋孔視窗上半） ----------
+    // ---------- 打孔控制區（螺紋孔視窗下方的選取項動作區） ----------
 
     /// 打孔控制區：選規格、待鑽深度（貫穿／盲孔）、打孔開關、
     /// 選取宿主（一般實體／Instance）的孔清單（單顆改規格／刪除）、
@@ -1252,18 +1098,14 @@ impl App {
         }
         self.validate_hole_state();
         let options = self.hole_spec_options();
+        // 沒有規格時視窗只顯示空清單與「新增規格」（呼叫端不呼叫這裡）
         if options.is_empty() {
-            let empty_hint = self.tr("panel.holes.empty_hint").to_owned();
-            ui.label(RichText::new(empty_hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
-            let add_label = self.tr("panel.holes.add_spec").to_owned();
-            if ui.button(add_label.as_str()).clicked() {
-                self.open_add_hole_spec_dialog();
-            }
             return;
         }
 
+        // 命名螺孔的「打這個螺孔」在上方規格清單（按下去直接待鑽，
+        // 再按一次停止），這裡不再重複一排按鈕
         let select_label = self.tr("panel.holes.select_spec").to_owned();
-        let add_label = self.tr("panel.holes.add_spec").to_owned();
         let mut action: Option<ControlAction> = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(select_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
@@ -1274,25 +1116,10 @@ impl App {
                 &mut self.holes.selected_spec_id,
                 150.0,
             );
-            if ui.small_button(add_label.as_str()).clicked() {
-                action = Some(ControlAction::AddSpec);
-            }
         });
 
         // 規格下拉剛換過時，待鑽深度立刻帶新規格值（不等下一幀）
         self.sync_hole_drill_depth();
-
-        // 命名螺孔按鈕列：按下去直接待鑽，點實體或零件的面就鑽
-        // （不必先選取宿主；被點的宿主就是目標）
-        ui.horizontal_wrapped(|ui| {
-            for (id, name) in &options {
-                let selected = self.holes.armed
-                    && self.holes.selected_spec_id.as_deref() == Some(id.as_str());
-                if ui.selectable_label(selected, name.as_str()).clicked() {
-                    action = Some(ControlAction::UseSpec(id.clone()));
-                }
-            }
-        });
 
         // 待鑽深度：貫穿／盲孔每次選（預設帶規格值，比照共用孔），
         // 打下的每顆孔存自己的深度覆寫
@@ -1485,7 +1312,6 @@ impl App {
         target: Option<HoleTarget>,
     ) {
         match action {
-            Some(ControlAction::AddSpec) => self.open_add_hole_spec_dialog(),
             Some(ControlAction::UseSpec(spec_id)) => {
                 // 再按一次同一條命名孔就停止待鑽（切換）
                 if self.holes.armed

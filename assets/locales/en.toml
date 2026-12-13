@@ -708,6 +708,10 @@ explode_dist = "Distance"
 explode_apply = "Apply"
 explode_default = "Restore default"
 
+[panel.library]
+search = "Search by name…"
+no_match = "No matches"
+
 [panel.parts]
 title = "Part Library"
 open_button = "Part Library ({count})"

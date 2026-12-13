@@ -32,10 +32,11 @@
 //! 解析完由 `assembly_import_done` 分流到 `part_reimport_parsed`，
 //! 開 proto 選擇對話框，確認才 `exec(Command::ReimportPart)`。
 
+use crate::library_panel::{def_window, def_window_width, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse};
 use crate::App;
 use doc::SceneNode;
 use drawing123d_engine::direct::WorkerTask;
-use eframe::egui::{self, Color32, Context, CornerRadius, Key, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, Context, Key, Rect, RichText};
 use geom::{StepAssembly, Transform};
 use glam::{DMat4, DVec3};
 use session::Command;
@@ -57,6 +58,8 @@ pub(crate) struct PartsLibraryState {
     pending_solid: Option<PendingSolidPart>,
     /// 零件編輯存回：STEP 匯出解析中（worker 回來才 exec SavePartEdit）。
     pending_edit_save: Option<PendingPartEditSave>,
+    /// 零件庫視窗的搜尋字（只是介面狀態，不存檔）。
+    search: String,
 }
 
 /// 零件編輯存回的背景作業：記下送出當下的 doc_rev，
@@ -114,26 +117,6 @@ struct ReimportPartDialog {
     payload: ReimportPayload,
     /// 選定的原型編號，預選零件目前的 proto_id（超出新檔範圍時退回 0）。
     selected_proto: u32,
-}
-
-/// 零件庫面板一列的顯示資料（先算好 owned，UI closure 只收集點擊）。
-struct PartRow {
-    part_id: String,
-    name: String,
-    detail: String,
-    color: Option<String>,
-    /// 管理樹展開標題（含零件數）。
-    instances_header: String,
-    /// 管理樹：場景中使用此定義的全部零件（先算好顯示文字）。
-    instances: Vec<PartInstanceRow>,
-}
-
-/// 管理樹一列的顯示資料。
-struct PartInstanceRow {
-    reference: PartInstanceRef,
-    label: String,
-    detail: String,
-    selected: bool,
 }
 
 /// 場景中一顆零件（Instance）的引用：零件節點，或組裝內連結到同一
@@ -203,15 +186,6 @@ pub(crate) fn collect_part_instances(nodes: &[SceneNode], part_id: &str) -> Vec<
     out
 }
 
-enum PanelAction {
-    AddInstance(String),
-    EditGeometry(String),
-    Edit(String),
-    Delete(String),
-    /// 管理樹點選一顆零件：選取並定位（label 是顯示名稱，狀態列用）。
-    SelectInstance(PartInstanceRef, String),
-}
-
 enum AddAction {
     None,
     Confirm,
@@ -233,30 +207,6 @@ enum ReimportAction {
     Confirm,
     Cancel,
     Reselect,
-}
-
-/// 顏色色塊（比照組裝樹實例列的畫法）；無顏色畫空框。
-fn color_swatch(ui: &mut egui::Ui, color: Option<&str>, hover: &str) {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), Sense::hover());
-    let fill = match color {
-        Some(hex) => {
-            let rgb = geom::material::parse_hex_color(hex);
-            Color32::from_rgb(
-                (rgb[0] * 255.0) as u8,
-                (rgb[1] * 255.0) as u8,
-                (rgb[2] * 255.0) as u8,
-            )
-        }
-        None => Color32::TRANSPARENT,
-    };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(3),
-        fill,
-        Stroke::new(1.0, LIGHT_CAD.panel_stroke),
-        egui::StrokeKind::Inside,
-    );
-    let _ = resp.on_hover_text(hover);
 }
 
 impl App {
@@ -499,85 +449,6 @@ impl App {
             return;
         }
         // 先算好每列的顯示資料（owned），closure 內只收集點擊，之後才 exec
-        let rows: Vec<PartRow> = self
-            .session
-            .doc
-            .part_library
-            .parts
-            .iter()
-            .map(|p| {
-                // 管理樹：此定義的全部零件（零件節點＋連結的組裝實例）
-                let instances: Vec<PartInstanceRow> =
-                    collect_part_instances(&self.session.doc.nodes, &p.part_id)
-                        .into_iter()
-                        .map(|reference| {
-                            let label = match &reference.assembly_id {
-                                Some(aid) => self
-                                    .assembly_instance_label(aid, &reference.node_id)
-                                    .unwrap_or_else(|| reference.name.clone()),
-                                None => self
-                                    .session
-                                    .doc
-                                    .find(&reference.node_id)
-                                    .map(|n| crate::panels::node_label(n, &self.i18n))
-                                    .unwrap_or_else(|| reference.name.clone()),
-                            };
-                            let label = if reference.hidden {
-                                self.tr_args(
-                                    "panel.tree.item_hidden",
-                                    &[("icon", "◇"), ("label", label.as_str())],
-                                )
-                            } else {
-                                label
-                            };
-                            let detail = self.tr_args(
-                                "panel.assembly.position",
-                                &[
-                                    ("x", &format!("{:.1}", reference.position[0])),
-                                    ("y", &format!("{:.1}", reference.position[1])),
-                                    ("z", &format!("{:.1}", reference.position[2])),
-                                ],
-                            );
-                            // 群組內的零件選取的是頂層群組（比照物件樹），
-                            // 同群組的零件列會一起呈選取色；組裝實例精確比對
-                            let selected = match &reference.assembly_id {
-                                Some(aid) => self
-                                    .assembly
-                                    .selected_instance
-                                    .as_ref()
-                                    .is_some_and(|(a, i)| a == aid && i == &reference.node_id),
-                                None => self
-                                    .session
-                                    .selection
-                                    .iter()
-                                    .any(|s| s == &reference.top_id),
-                            };
-                            PartInstanceRow { reference, label, detail, selected }
-                        })
-                        .collect();
-                PartRow {
-                    part_id: p.part_id.clone(),
-                    name: p.name.clone(),
-                    detail: self.tr_args(
-                        "panel.parts.row_detail",
-                        &[
-                            ("source", p.source_name.as_str()),
-                            ("proto", &(p.proto_id + 1).to_string()),
-                            ("refs", &instances.len().to_string()),
-                        ],
-                    ),
-                    color: p.color.clone(),
-                    instances_header: self.tr_args(
-                        "panel.parts.instances_header",
-                        &[("count", &instances.len().to_string())],
-                    ),
-                    instances,
-                }
-            })
-            .collect();
-        let title = self.tr("panel.parts.title").to_owned();
-        let empty = self.tr("panel.parts.empty").to_owned();
-        let empty_hint = self.tr("panel.parts.empty_hint").to_owned();
         let add_label = self.tr("panel.parts.add_instance").to_owned();
         let add_hover = self.tr("panel.parts.add_instance_hover").to_owned();
         let edit_label = self.tr("panel.parts.edit").to_owned();
@@ -586,143 +457,143 @@ impl App {
         let delete_label = self.tr("panel.parts.delete").to_owned();
         let delete_hover = self.tr("panel.parts.delete_hover").to_owned();
         let no_color = self.tr("panel.parts.no_color").to_owned();
-        let no_instances = self.tr("panel.parts.no_instances").to_owned();
-
-        let width = 340.0_f32.min((stage.width() - 20.0).max(240.0));
+        let mut refs: Vec<Vec<PartInstanceRef>> = Vec::new();
+        let rows: Vec<DefRow> = self
+            .session
+            .doc
+            .part_library
+            .parts
+            .iter()
+            .map(|p| {
+                // 管理樹：此定義的全部零件（零件節點＋連結的組裝實例）
+                let instances = collect_part_instances(&self.session.doc.nodes, &p.part_id);
+                let uses = instances.iter().map(|r| self.part_instance_use(r)).collect();
+                let count = instances.len().to_string();
+                refs.push(instances);
+                DefRow {
+                    id: p.part_id.clone(),
+                    name: p.name.clone(),
+                    badge: DefBadge::Swatch {
+                        color: p.color.clone(),
+                        hover: p.color.clone().unwrap_or_else(|| no_color.clone()),
+                    },
+                    buttons: vec![
+                        DefButton::new(add_label.as_str()).hover(add_hover.as_str()),
+                        DefButton::new(edit_geom_label.as_str()).hover(edit_geom_hover.as_str()),
+                        DefButton::new(edit_label.as_str()),
+                        DefButton::new(delete_label.as_str()).hover(delete_hover.as_str()),
+                    ],
+                    detail: self.tr_args(
+                        "panel.parts.row_detail",
+                        &[
+                            ("source", p.source_name.as_str()),
+                            ("proto", &(p.proto_id + 1).to_string()),
+                            ("refs", count.as_str()),
+                        ],
+                    ),
+                    uses_header: self.tr_args("panel.parts.instances_header", &[("count", count.as_str())]),
+                    uses,
+                }
+            })
+            .collect();
+        let texts = DefTexts {
+            heading: None,
+            empty: self.tr("panel.parts.empty").to_owned(),
+            empty_hint: self.tr("panel.parts.empty_hint").to_owned(),
+            no_uses: self.tr("panel.parts.no_instances").to_owned(),
+            delete_use: String::new(),
+        };
+        let title = self.tr("panel.parts.title").to_owned();
+        let width = def_window_width(stage, 340.0);
         let default_pos = if stage.width() >= 700.0 {
             stage.left_top() + egui::vec2(286.0, 10.0)
         } else {
             stage.left_top() + egui::vec2(10.0, 56.0)
         };
         let mut open = true;
-        let mut action: Option<PanelAction> = None;
-        egui::Window::new(title)
-            .open(&mut open)
-            .default_pos(default_pos)
-            .default_width(width)
-            .resizable(false)
-            .constrain_to(stage)
-            .show(ctx, |ui| {
-                ui.set_width(width);
-                if rows.is_empty() {
-                    ui.weak(empty.as_str());
-                    ui.label(RichText::new(empty_hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt("parts_library_scroll")
-                    .max_height((stage.height() - 90.0).max(160.0))
-                    .show(ui, |ui| {
-                        for row in &rows {
-                            ui.horizontal_wrapped(|ui| {
-                                color_swatch(
-                                    ui,
-                                    row.color.as_deref(),
-                                    row.color.as_deref().unwrap_or(no_color.as_str()),
-                                );
-                                ui.label(RichText::new(row.name.as_str()).strong().size(12.5));
-                                if ui
-                                    .small_button(add_label.as_str())
-                                    .on_hover_text(add_hover.as_str())
-                                    .clicked()
-                                {
-                                    action = Some(PanelAction::AddInstance(row.part_id.clone()));
-                                }
-                                if ui
-                                    .small_button(edit_geom_label.as_str())
-                                    .on_hover_text(edit_geom_hover.as_str())
-                                    .clicked()
-                                {
-                                    action = Some(PanelAction::EditGeometry(row.part_id.clone()));
-                                }
-                                if ui.small_button(edit_label.as_str()).clicked() {
-                                    action = Some(PanelAction::Edit(row.part_id.clone()));
-                                }
-                                if ui
-                                    .small_button(delete_label.as_str())
-                                    .on_hover_text(delete_hover.as_str())
-                                    .clicked()
-                                {
-                                    action = Some(PanelAction::Delete(row.part_id.clone()));
-                                }
-                            });
-                            ui.label(
-                                RichText::new(row.detail.as_str()).size(11.0).color(LIGHT_CAD.muted),
-                            );
-                            // 管理樹：展開列出使用此定義的全部零件，
-                            // 點一列選取該零件並把視角移向它
-                            ui.push_id(row.part_id.as_str(), |ui| {
-                                egui::CollapsingHeader::new(
-                                    RichText::new(row.instances_header.as_str()).size(11.5),
-                                )
-                                .default_open(false)
-                                .show(ui, |ui| {
-                                    if row.instances.is_empty() {
-                                        ui.label(
-                                            RichText::new(no_instances.as_str())
-                                                .size(11.5)
-                                                .color(LIGHT_CAD.muted),
-                                        );
-                                    }
-                                    for inst in &row.instances {
-                                        if ui
-                                            .selectable_label(inst.selected, inst.label.as_str())
-                                            .clicked()
-                                        {
-                                            action = Some(PanelAction::SelectInstance(
-                                                inst.reference.clone(),
-                                                inst.label.clone(),
-                                            ));
-                                        }
-                                        ui.horizontal(|ui| {
-                                            ui.add_space(18.0);
-                                            ui.label(
-                                                RichText::new(inst.detail.as_str())
-                                                    .size(11.0)
-                                                    .color(LIGHT_CAD.muted),
-                                            );
-                                        });
-                                    }
-                                });
-                            });
-                            ui.separator();
-                        }
-                    });
-            });
+        let mut search = std::mem::take(&mut self.parts.search);
+        let mut event = None;
+        def_window(ctx, stage, title, width, default_pos, &mut open, "parts_library_scroll", |ui| {
+            event = self.def_list_ui(ui, &texts, &rows, &mut search, |_, _| {});
+        });
+        self.parts.search = search;
         self.parts.open &= open;
-        match action {
-            Some(PanelAction::AddInstance(part_id)) => {
-                let rev = self.doc_rev;
-                self.exec(Command::AddInstance { part_id, t: Transform::default() });
-                if rev != self.doc_rev {
-                    // 新零件在原點；零件庫視窗本來就開著，管理樹會列出它
-                    self.clear_selected_instance();
-                }
-            }
-            Some(PanelAction::EditGeometry(part_id)) => self.begin_part_edit(part_id),
-            Some(PanelAction::Edit(part_id)) => self.open_edit_part_dialog(part_id),
-            Some(PanelAction::Delete(part_id)) => {
-                self.delete_part(part_id);
-            }
-            Some(PanelAction::SelectInstance(reference, label)) => {
-                match &reference.assembly_id {
-                    Some(aid) => {
-                        self.select_assembly_instance(aid.clone(), reference.node_id.clone())
+        let Some(event) = event else { return };
+        match event {
+            DefEvent::Button { row, button } => {
+                let part_id = rows[row].id.clone();
+                match button {
+                    0 => {
+                        let rev = self.doc_rev;
+                        self.exec(Command::AddInstance { part_id, t: Transform::default() });
+                        if rev != self.doc_rev {
+                            // 新零件在原點；零件庫視窗本來就開著，管理樹會列出它
+                            self.clear_selected_instance();
+                        }
                     }
-                    None => {
-                        self.session.selection = vec![reference.top_id.clone()];
-                        self.clear_selected_instance();
-                        self.sub_sel = None;
+                    1 => self.begin_part_edit(part_id),
+                    2 => self.open_edit_part_dialog(part_id),
+                    _ => {
+                        self.delete_part(part_id);
                     }
                 }
-                // 定位：只框住這一顆（組裝實例亦然）；網格未就緒時
-                // 維持選取、狀態列提示，不亂動視角
+            }
+            DefEvent::PickUse { row, item } => {
+                let reference = &refs[row][item];
+                let label = rows[row].uses[item].label.clone();
+                // 定位：只框住這一顆（組裝實例亦然）
                 let now_sec = ctx.input(|i| i.time);
-                self.focus_on_flat(&reference.node_id, now_sec);
-                let msg = self.tr_args("msg.parts.located", &[("name", label.as_str())]);
-                self.set_ok(msg);
+                self.pick_def_use(
+                    reference.assembly_id.as_deref(),
+                    Some(reference.node_id.as_str()),
+                    Some(reference.top_id.as_str()),
+                    Some(reference.node_id.as_str()),
+                    &label,
+                    "msg.parts.located",
+                    now_sec,
+                );
             }
-            None => {}
+            DefEvent::DeleteUse { .. } => {}
         }
+    }
+
+    /// 管理樹一列：零件的顯示名（隱藏的加標記）、位置與是否選取中。
+    fn part_instance_use(&self, reference: &PartInstanceRef) -> DefUse {
+        let label = match &reference.assembly_id {
+            Some(aid) => self
+                .assembly_instance_label(aid, &reference.node_id)
+                .unwrap_or_else(|| reference.name.clone()),
+            None => self
+                .session
+                .doc
+                .find(&reference.node_id)
+                .map(|n| crate::panels::node_label(n, &self.i18n))
+                .unwrap_or_else(|| reference.name.clone()),
+        };
+        let label = if reference.hidden {
+            self.tr_args("panel.tree.item_hidden", &[("icon", "◇"), ("label", label.as_str())])
+        } else {
+            label
+        };
+        let detail = self.tr_args(
+            "panel.assembly.position",
+            &[
+                ("x", &format!("{:.1}", reference.position[0])),
+                ("y", &format!("{:.1}", reference.position[1])),
+                ("z", &format!("{:.1}", reference.position[2])),
+            ],
+        );
+        // 群組內的零件選取的是頂層群組（比照物件樹），
+        // 同群組的零件列會一起呈選取色；組裝實例精確比對
+        let selected = match &reference.assembly_id {
+            Some(aid) => self
+                .assembly
+                .selected_instance
+                .as_ref()
+                .is_some_and(|(a, i)| a == aid && i == &reference.node_id),
+            None => self.session.selection.iter().any(|s| s == &reference.top_id),
+        };
+        DefUse { label, detail, selected, pickable: true, deletable: false }
     }
 
     /// 刪除零件（面板與編輯對話框共用）：被引用時 session Err 訊息會顯示；
@@ -812,7 +683,7 @@ impl App {
             });
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                color_swatch(
+                crate::library_panel::color_swatch(
                     ui,
                     current_color.as_deref(),
                     current_color.as_deref().unwrap_or(no_color.as_str()),
