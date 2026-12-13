@@ -187,7 +187,7 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::SetExplodeOverride { assembly_id, instance_id, dir, dist } => {
             assembly::set_explode_override(session, assembly_id.as_deref(), instance_id, *dir, *dist)
         }
-        Op::AddHoleSpec { name, preset, diameter, thread, pitch, depth, countersink, max_turns } => {
+        Op::AddHoleSpec { name, preset, diameter, thread, pitch, depth, countersink, max_turns, profile, left_hand } => {
             holes::add_hole_spec(
                 session,
                 name.as_deref(),
@@ -198,9 +198,11 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
                 *depth,
                 *countersink,
                 *max_turns,
+                profile.as_deref(),
+                *left_hand,
             )
         }
-        Op::UpdateHoleSpec { spec_id, name, preset, diameter, thread, pitch, depth, countersink, max_turns } => {
+        Op::UpdateHoleSpec { spec_id, name, preset, diameter, thread, pitch, depth, countersink, max_turns, profile, left_hand } => {
             holes::update_hole_spec(
                 session,
                 kernel,
@@ -213,6 +215,8 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
                 *depth,
                 *countersink,
                 *max_turns,
+                profile.as_deref(),
+                *left_hand,
             )
         }
         Op::DeleteHoleSpec { spec_id } => holes::delete_hole_spec(session, spec_id),

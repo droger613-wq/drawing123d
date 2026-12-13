@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.23.2）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.23.3）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -20,8 +20,8 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 草圖與拉伸、旋轉、薄殼、圓角、倒角、推拉面
 - 2D 草圖約束：重合、水平／垂直、平行／垂直、相切、相等、點在線上、尺寸（距離／角度／半徑），可單一停用
 - STEP 組裝匯入與零件庫：實例重用、爆炸圖；一般實體可「變零件」納入零件庫並編輯幾何（編輯場景也可打共用孔／螺紋孔，存回同步全部零件）
-- 挖孔：共用孔（擷取既有孔的草圖外型、點面挖、改草圖全部一起變）；命名螺紋孔（內建 M3–M12 與客製規格，切真螺旋牙型：底孔為小徑、牙溝切到公稱徑，最多 160 圈，參數不合或切削失敗退回底孔）
-- 3D 文字：點面任意位置放置，可載入自訂字型檔（TTF／OTF／TTC，含網頁版）
+- 挖孔：共用孔（擷取既有孔的草圖外型、點面挖、改草圖全部一起變）；命名螺紋孔（內建規格與實體螺紋共用同一份預設表：M3–M20 粗牙、Tr 梯形牙、UNC／UNF，另可客製；牙型與旋向與實體螺紋對齊，切真螺旋牙型：底孔為小徑、牙溝切到公稱徑，圈數上限自動依牙長算，參數不合或切削失敗退回底孔）
+- 3D 文字：點面任意位置放置，桌面版全掃系統字型資料夾（Windows Fonts＋使用者字型、macOS／Linux 系統與使用者字型），也可載入自訂字型檔（TTF／OTF／TTC，含網頁版）
 - 布林運算、矩形／環狀／路徑陣列、鏡射、對齊
 - STL 網格匯入與網格轉實體
 - SVG、DXF 匯入；STEP、STL、SVG、DXF 匯出

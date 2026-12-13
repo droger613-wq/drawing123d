@@ -34,6 +34,7 @@ redo = "Redo"
 undo = "Undo"
 
 [menu.file]
+print = "3D print (selected objects)"
 export_2d_dxf = "Export 2D DXF…"
 export_2d_svg = "Export 2D SVG…"
 export_step = "Export STEP…"
@@ -150,6 +151,14 @@ tip = "Keep only the overlapping part"
 [tool.copy]
 label = "Copy"
 tip = "Copy the selected objects ({mod}+C)"
+
+[tool.duplicate]
+label = "Duplicate"
+tip = "Duplicate the selected objects in place ({mod}+D)"
+
+[tool.select_all]
+label = "Select all"
+tip = "Select all objects ({mod}+A)"
 
 [tool.cut]
 label = "Cut"
@@ -331,6 +340,10 @@ tip = "Show / hide the shared holes window"
 label = "Thread holes"
 tip = "Show / hide the thread holes window"
 
+[tool.object_tree]
+label = "Tree & properties"
+tip = "Open the scene object tree and properties (rename, size, position, material; same window as exploded view)"
+
 [tool.exploded]
 label = "Exploded"
 tip = "Show / hide the exploded view window (includes scene objects and properties)"
@@ -471,10 +484,12 @@ tip = "Delete object (Delete)"
 [tool.ctx_face_sketch]
 label = "Sketch on face"
 tip = "Create a sketch on this face"
+tip_curved = "Sketch on face needs a planar face; the selected face is curved"
 
 [tool.ctx_pushpull]
 label = "Push/Pull"
 tip = "Push or pull the selected face in or out"
+tip_unavailable = "Push/Pull needs exactly one planar face selected"
 
 [tool.ctx_shell]
 label = "Shell"
@@ -546,6 +561,8 @@ tip = "Chamfer the selected edges"
 [tool.ctx_make_part]
 label = "Make Part"
 tip = "Make Part: add this solid to the part library so instances can be added repeatedly (parametric editing is not kept after conversion)"
+tip_mesh = "A mesh cannot become a part directly: use Modify -> Mesh to solid first, then Make Part"
+tip_not_solid = "Only a single regular solid can become a part; ungroup first, add assembly prototypes from the object tree, and edit existing parts via Edit geometry in the part library"
 
 [panel.node]
 group = "Group"
@@ -680,6 +697,7 @@ reimport_hover = "Replace this assembly with a new STEP file"
 expand = "Expand assembly"
 collapse = "Collapse assembly"
 explode = "Exploded view"
+explode_window_title = "Exploded view, object tree & properties"
 explode_reset = "Reset"
 explode_reset_hover = "Back to assembled position (0% exploded)"
 explode_hint = "Drag to explode the assembly"
@@ -1500,7 +1518,7 @@ body = "Click “Text” on the toolbar, then click anywhere on a solid face to 
 
 [help.object_tree]
 title = "Object tree menu and the four feature windows"
-body = "“Object tree” on the top toolbar is a drop-down menu (like Basic shapes) with four features, each in its own window with its own management tree:\n• Part library: expand a part definition to list every placed part (instance); click a row to jump to and select that part.\n• Shared holes: expand a shared hole to list every drilled hole (host + position); click to locate.\n• Thread holes: expand a named thread hole to list every drilled hole; click to locate.\n• Exploded view: the explode slider is at the top of its window; the scene object tree and properties panel are in the lower half of the same window (select objects, show/hide, edit dimensions and material there).\nA “part” is an instance: many placements share one definition, and editing the definition updates all of them."
+body = "“Object tree” on the top toolbar is a drop-down menu (like Basic shapes) with four features, each in its own window with its own management tree:\n• Part library: expand a part definition to list every placed part (instance); click a row to jump to and select that part.\n• Shared holes: expand a shared hole to list every drilled hole (host + position); click to locate.\n• Thread holes: expand a named thread hole to list every drilled hole; click to locate.\n• Tree & properties / Exploded view: one window with the explode slider at the top and the scene object tree and properties panel in the lower half (select objects, show/hide, rename, edit dimensions and material there); both menu entries open this window.\nA “part” is an instance: many placements share one definition, and editing the definition updates all of them."
 
 [help.part_library]
 title = "Part library and “Make part”"
@@ -1512,7 +1530,7 @@ body = "The idea: drill one hole, save its profile, then click faces elsewhere t
 
 [help.thread_holes]
 title = "Thread holes"
-body = "Define the spec once, name it, then click faces to drill automatically:\n1. Create a spec: built-in M3–M12 coarse thread (pitch and tap-drill diameter filled in), or a custom diameter/label.\n2. Select the named hole and click faces to drill repeatedly; no need to select a part first, and ordinary solids work too.\n3. Choose through or blind each time.\n4. Cutting models a real helical thread: the tap drill is the minor diameter and a 60° triangular groove is cut out to the nominal diameter (e.g. M6 cuts to Ø6). The nominal diameter comes from the label (M6), or tap drill + pitch for custom specs.\n5. The thread turn cap is automatic by default: suggested turns = needed thread length / pitch (host thickness for through holes, depth for blind holes; select a solid first to see the suggestion in the drill area and spec dialog), and modeled turns = min(needed, cap). A spec can set a custom cap (stored in the spec, saved with the file); exceeding the suggestion only adds cutting load without a longer thread, and the dialog warns about it. If the host thickness cannot be estimated (e.g. STEP import) and no custom cap is set, the cap falls back to 160 turns and the bore beyond that stays at tap-drill diameter. If the pitch is unknown (legacy custom specs) or the tap drill does not fit the nominal diameter/pitch, only the tap drill is cut and drilling shows a notice. Cutting failures also fall back to the tap drill automatically. Holes from older files with a pitch become real threads on load."
+body = "Define the spec once, name it, then click faces to drill automatically:\n1. Create a spec: built-in presets share the same table as solid threads (M3–M20 coarse, Tr trapezoidal, UNC/UNF; pitch, tap-drill diameter and profile filled in), or a custom diameter/label. Profile (60° triangle / trapezoid) and hand (right / left) can be changed; lead-in chamfers do not apply to thread holes (use counterbore/countersink for the entry).\n2. Select the named hole and click faces to drill repeatedly; no need to select a part first, and ordinary solids work too.\n3. Choose through or blind each time.\n4. Cutting models a real helical thread: the tap drill is the minor diameter and the groove (triangular or trapezoidal) is cut out to the nominal diameter (e.g. M6 cuts to Ø6; Tr12×3 has a Ø9 tap drill cut to Ø12). The nominal diameter comes from the label (M6 / Tr12), or tap drill + pitch for custom specs.\n5. The thread turn cap is automatic by default: suggested turns = needed thread length / pitch (host thickness for through holes, depth for blind holes; select a solid first to see the suggestion in the drill area and spec dialog), and modeled turns = min(needed, cap). A spec can set a custom cap (stored in the spec, saved with the file); exceeding the suggestion only adds cutting load without a longer thread, and the dialog warns about it. If the host thickness cannot be estimated (e.g. STEP import) and no custom cap is set, the cap falls back to 160 turns and the bore beyond that stays at tap-drill diameter. If the pitch is unknown (legacy custom specs) or the tap drill does not fit the nominal diameter/pitch, only the tap drill is cut and drilling shows a notice. Cutting failures also fall back to the tap drill automatically. Holes from older files with a pitch become real threads on load."
 
 [help.exploded]
 title = "Exploded view"
@@ -1524,7 +1542,7 @@ body = "• Importing a STEP assembly creates an Assembly node: geometry is stor
 
 [help.file]
 title = "File and print"
-body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF), and export STL / STEP / the current view as 2D SVG or DXF. “3D print” saves the selected objects as a temporary STL and opens it in the computer's default slicer."
+body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF), and export STL / STEP / the current view as 2D SVG or DXF. “3D print” (File menu or the bottom context bar) saves the selected objects as a temporary STL and opens it in the computer's default slicer."
 
 [help.view]
 title = "View"

@@ -7,7 +7,7 @@ use crate::chrome::{floating_frame, group_separator, Act, Menu};
 use crate::feature_ctrl::FeatureKind;
 use crate::inspector::SketchQuickAction;
 use crate::{App, SubSelection};
-use doc::SceneNode;
+use doc::{SceneNode, THREAD_PRESETS};
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Ui};
 use geom::face_prim::FacePrimKind;
 use geom::sketch::sample_entity;
@@ -25,32 +25,9 @@ use viewport_gpu::RenderInstance;
 
 const TITLE: Color32 = Color32::from_rgb(29, 79, 148);
 
-/// 螺紋規格（名稱、外徑、螺距、牙型），同 V16 `threadSpecs.ts`。
-const THREAD_PRESETS: [(&str, f64, f64, f64); 23] = [
-    ("M3 × 0.5", 3.0, 0.5, 0.0),
-    ("M4 × 0.7", 4.0, 0.7, 0.0),
-    ("M5 × 0.8", 5.0, 0.8, 0.0),
-    ("M6 × 1.0", 6.0, 1.0, 0.0),
-    ("M8 × 1.25", 8.0, 1.25, 0.0),
-    ("M10 × 1.5", 10.0, 1.5, 0.0),
-    ("M12 × 1.75", 12.0, 1.75, 0.0),
-    ("M14 × 2.0", 14.0, 2.0, 0.0),
-    ("M16 × 2.0", 16.0, 2.0, 0.0),
-    ("M20 × 2.5", 20.0, 2.5, 0.0),
-    ("Tr8 × 2", 8.0, 2.0, 1.0),
-    ("Tr10 × 2", 10.0, 2.0, 1.0),
-    ("Tr12 × 3", 12.0, 3.0, 1.0),
-    ("Tr16 × 4", 16.0, 4.0, 1.0),
-    ("Tr20 × 4", 20.0, 4.0, 1.0),
-    ("#8-32 UNC (4.17mm)", 4.166, 0.794, 0.0),
-    ("#10-24 UNC (4.83mm)", 4.826, 1.058, 0.0),
-    ("1/4\"-20 UNC (6.35mm)", 6.35, 1.27, 0.0),
-    ("5/16\"-18 UNC (7.94mm)", 7.938, 1.411, 0.0),
-    ("3/8\"-16 UNC (9.53mm)", 9.525, 1.588, 0.0),
-    ("1/2\"-13 UNC (12.7mm)", 12.7, 1.954, 0.0),
-    ("1/4\"-28 UNF (6.35mm)", 6.35, 0.907, 0.0),
-    ("3/8\"-24 UNF (9.53mm)", 9.525, 1.058, 0.0),
-];
+/// 螺紋規格預設表與螺紋孔共用 `doc::THREAD_PRESETS`
+/// （名稱、外徑＝公稱徑、螺距、攻牙底孔徑、牙型），
+/// 實體螺紋下拉與螺孔下拉項目一致。
 
 /// 正在放置基本形體：下方面板的欄位與滑鼠下的預覽位置。
 pub struct PlaceState {
@@ -284,6 +261,13 @@ fn make_part_target(single: Option<&SceneNode>, part_editing: bool) -> Option<&s
         Some(SceneNode::Solid(s)) => Some(&s.id),
         _ => None,
     }
+}
+
+/// 單選節點是否為匯入的 STL 網格體。網格的三角邊／頂點不是 B-rep
+/// 邊，點選時幾乎必命中邊／頂點子選取；情境工具列不能因此被
+/// 導去邊浮動列（微調／圓角／倒角），要照一般實體顯示下方功能表。
+fn is_mesh_node(single: Option<&SceneNode>) -> bool {
+    matches!(single, Some(SceneNode::Solid(s)) if matches!(s.geom, Geom::Mesh { .. }))
 }
 
 /// 物體名稱的顯示文字：自動產生的名稱依目前語系查翻譯，匯入或改過的名稱照原樣顯示。
@@ -643,16 +627,30 @@ impl App {
                     .when(n == 1)
                     .active(matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Resize(_)))),
             ));
+            v.push(Some(item("scale", "tool.ctx_scale.label", "tool.ctx_scale.tip", run(Act::ScaleGizmo))));
+            if n >= 2 {
+                v.push(Some(item("align", "tool.ctx_align.label", "tool.ctx_align.tip", run(Act::Align))));
+                v.push(Some(item("group", "tool.ctx_group.label", "tool.ctx_group.tip", run(Act::Group))));
+            }
             v.push(Some(item("visibility", "tool.ctx_hide.label", "tool.ctx_hide_sketch.tip", run(Act::Hide))));
+            v.push(Some(item("export", "tool.ctx_export.label", "tool.ctx_export.tip", Ctx::ExportMenu)));
             v.push(None);
             v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
             v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_sketch.tip", run(Act::Delete))));
             return v;
         }
 
-        if let Some(SubSelection::Faces { faces, last_planar, .. }) = &self.sub_sel {
-            v.push(Some(item("sk-rect", "tool.ctx_face_sketch.label", "tool.ctx_face_sketch.tip", Ctx::FaceSketch).when(*last_planar)));
-            v.push(Some(item("pushpull", "tool.ctx_pushpull.label", "tool.ctx_pushpull.tip", run(Act::PushPull)).when(*last_planar && faces.len() == 1)));
+        let single_mesh = is_mesh_node(single);
+        // 網格面不是 B-rep 面：面草圖／推拉／薄殼不適用，不顯示
+        if !single_mesh
+            && let Some(SubSelection::Faces { faces, last_planar, .. }) = &self.sub_sel
+        {
+            // 曲面／多面時灰掉但 tooltip 講明原因，不讓使用者猜
+            let face_sketch_tip = if *last_planar { "tool.ctx_face_sketch.tip" } else { "tool.ctx_face_sketch.tip_curved" };
+            let pushpull_ok = *last_planar && faces.len() == 1;
+            let pushpull_tip = if pushpull_ok { "tool.ctx_pushpull.tip" } else { "tool.ctx_pushpull.tip_unavailable" };
+            v.push(Some(item("sk-rect", "tool.ctx_face_sketch.label", face_sketch_tip, Ctx::FaceSketch).when(*last_planar)));
+            v.push(Some(item("pushpull", "tool.ctx_pushpull.label", pushpull_tip, run(Act::PushPull)).when(pushpull_ok)));
             v.push(Some(item("shell", "tool.ctx_shell.label", "tool.ctx_shell.tip", run(Act::Shell))));
             v.push(None);
         }
@@ -666,6 +664,9 @@ impl App {
         v.push(Some(item("material", "tool.ctx_material.label", "tool.ctx_material.tip", run(Act::Material)).active(self.mat_picker.open)));
         v.push(Some(item("export", "tool.ctx_export.label", "tool.ctx_export.tip", Ctx::ExportMenu)));
         v.push(Some(item("print3d", "tool.ctx_print3d.label", "tool.ctx_print3d.tip", Ctx::Print)));
+        if single_mesh {
+            v.push(Some(item("import", "tool.import.label", "tool.import.tip", run(Act::MeshToSolid))));
+        }
         v.push(None);
         v.push(Some(item("snap", "tool.ctx_snap.label", "tool.ctx_snap.tip", run(Act::Snap))));
         if n >= 2 {
@@ -682,8 +683,13 @@ impl App {
         // proto，情境列無法指明哪一個），proto 列的納入入口保留在組裝樹；
         // 已是零件、群組不能整組納入，都不顯示。零件編輯中也不顯示
         // （編輯場景的實體存回走上方橫幅，不能再納入一次）。
-        if make_part_target(single, self.session.part_editing().is_some()).is_some() {
+        if !single_mesh && make_part_target(single, self.session.part_editing().is_some()).is_some() {
             v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip", Ctx::MakePart)));
+        } else if n == 1 && self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none() {
+            // 網格／群組／零件／組裝不能直接變零件：保留灰色入口，
+            // tooltip 講明要先做什麼（網格先轉實體、組裝 proto 在樹列納入）
+            let tip = if single_mesh { "tool.ctx_make_part.tip_mesh" } else { "tool.ctx_make_part.tip_not_solid" };
+            v.push(Some(item("make-part", "tool.ctx_make_part.label", tip, Ctx::MakePart).when(false)));
         }
         v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
         v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", run(Act::Delete))));
@@ -701,7 +707,13 @@ impl App {
         {
             return;
         }
-        if matches!(self.sub_sel, Some(SubSelection::Edges { .. } | SubSelection::Vertex { .. })) {
+        // 網格體的邊／頂點子選取不導去邊浮動列：STL 三角邊密集，
+        // 點網格幾乎必命中邊／頂點，導過去下方情境功能表就不見了
+        let single_mesh = matches!(self.session.selection.as_slice(), [id]
+            if is_mesh_node(self.session.doc.get(id)));
+        if !single_mesh
+            && matches!(self.sub_sel, Some(SubSelection::Edges { .. } | SubSelection::Vertex { .. }))
+        {
             self.edge_bar_ui(ctx, icons, stage);
             return;
         }
@@ -830,6 +842,21 @@ impl App {
                                 fired = Some((act, r.rect));
                             }
                         }
+                        // 邊／端點浮動列取代下方情境列期間，常用物體操作
+                        // 也要在這裡找得到，不必先 Esc 取消邊選取
+                        group_separator(ui, 44.0);
+                        for (icon, label, tip, act) in [
+                            ("move", "tool.ctx_move.label", "tool.ctx_move.tip", Act::ToggleGizmo),
+                            ("visibility", "tool.ctx_hide.label", "tool.ctx_hide.tip", Act::Hide),
+                            ("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", Act::Duplicate),
+                            ("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", Act::Delete),
+                        ] {
+                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled: true, icon_size: 22.0, min_width: 48.0 };
+                            let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(tip));
+                            if r.clicked() {
+                                fired = Some((act, r.rect));
+                            }
+                        }
                     });
                 });
             });
@@ -839,7 +866,7 @@ impl App {
     }
 
     /// 3D 列印：把所選物件存成暫存 STL，匯出完成後交給系統預設程式開啟。
-    fn print_3d(&mut self) {
+    pub(crate) fn print_3d(&mut self) {
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.i18n.t("err.print.none").to_owned());
@@ -1009,7 +1036,7 @@ impl App {
         let mut cmd = None;
         let mut quick = SketchQuickAction::None;
         let mut open = true;
-        egui::Window::new(self.i18n.t("panel.assembly.explode").to_owned())
+        egui::Window::new(self.i18n.t("panel.assembly.explode_window_title").to_owned())
             .open(&mut open)
             .default_pos(stage.left_top() + vec2(10.0, 10.0))
             .default_width(264.0)
@@ -1086,12 +1113,16 @@ fn thread_options(ui: &mut Ui, i18n: &I18n, params: &mut BTreeMap<String, f64>) 
     let (d, pitch, mut profile) = (get(params, "d"), get(params, "pitch"), get(params, "profile"));
     let current = THREAD_PRESETS
         .iter()
-        .find(|(_, pd, pp, pf)| (pd - d).abs() < 1e-3 && (pp - pitch).abs() < 1e-3 && *pf == profile)
-        .map_or(i18n.t("panel.thread.custom"), |p| p.0);
+        .find(|p| {
+            (p.nominal_diameter - d).abs() < 1e-3
+                && (p.pitch - pitch).abs() < 1e-3
+                && p.profile.external_param() == profile
+        })
+        .map_or(i18n.t("panel.thread.custom"), |p| p.label);
     let mut picked = None;
     egui::ComboBox::from_id_salt("thread_preset").selected_text(current).show_ui(ui, |ui| {
         for p in THREAD_PRESETS {
-            if ui.selectable_label(current == p.0, p.0).clicked() {
+            if ui.selectable_label(current == p.label, p.label).clicked() {
                 picked = Some(p);
             }
         }
@@ -1115,10 +1146,10 @@ fn thread_options(ui: &mut Ui, i18n: &I18n, params: &mut BTreeMap<String, f64>) 
     let mut lead = get(params, "leadIn") != 0.0;
     ui.checkbox(&mut lead, i18n.t("panel.thread.lead"));
     params.insert("leadIn".into(), if lead { 1.0 } else { 0.0 });
-    if let Some((_, d, pitch, profile)) = picked {
-        params.insert("d".into(), d);
-        params.insert("pitch".into(), pitch);
-        params.insert("profile".into(), profile);
+    if let Some(p) = picked {
+        params.insert("d".into(), p.nominal_diameter);
+        params.insert("pitch".into(), p.pitch);
+        params.insert("profile".into(), p.profile.external_param());
         return true;
     }
     false
@@ -1180,5 +1211,23 @@ mod tests {
             explode_dist: None,
         });
         assert_eq!(make_part_target(Some(&instance), false), None, "已是零件不能再變零件");
+    }
+
+    #[test]
+    fn mesh_node_detected_for_context_bar() {
+        let mesh = SceneNode::Solid(doc::SolidNode {
+            id: "m1".into(),
+            name: "Mad_Hellbender_baseless_0".into(),
+            auto: None,
+            t: Transform::default(),
+            geom: Geom::Mesh { data: String::new(), hash: "h".into(), name: None },
+            color: "#8aa4c2".into(),
+            mat: None,
+            hidden: false,
+            holes: vec![],
+            shared_holes: vec![],
+        });
+        assert!(is_mesh_node(Some(&mesh)), "STL 網格體要走下方情境功能表");
+        assert!(!is_mesh_node(None));
     }
 }

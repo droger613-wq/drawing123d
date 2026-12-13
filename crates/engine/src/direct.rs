@@ -157,7 +157,7 @@ impl OcctManifoldKernel {
         self.build_geom_degrade(geom, false)
     }
 
-    /// `degrade`：內螺紋牙溝刀具（Thread profile=2）退回底孔圓柱；
+    /// `degrade`：內螺紋牙溝刀具（Thread profile=2/3）退回底孔圓柱；
     /// 差集切削失敗時自動重試（比照 engine lib.rs 的 wire 路徑）。
     fn build_geom_degrade(&mut self, geom: &Geom, degrade: bool) -> Result<Shape, String> {
         let key = if degrade { format!("{}#tap", geom_key(geom)) } else { geom_key(geom) };
@@ -170,7 +170,7 @@ impl OcctManifoldKernel {
             Geom::Prim { kind, params } => {
                 if degrade
                     && *kind == geom::PrimKind::Thread
-                    && params.get("profile") == Some(&2.0)
+                    && matches!(params.get("profile"), Some(&2.0) | Some(&3.0))
                 {
                     let d = params.get("d").copied().unwrap_or(0.0);
                     let clr = params.get("clearance").copied().unwrap_or(0.0);
@@ -516,7 +516,7 @@ pub struct Imported123dx {
 fn geom_has_internal_thread(g: &Geom) -> bool {
     match g {
         Geom::Prim { kind, params } => {
-            *kind == geom::PrimKind::Thread && params.get("profile") == Some(&2.0)
+            *kind == geom::PrimKind::Thread && matches!(params.get("profile"), Some(&2.0) | Some(&3.0))
         }
         Geom::Bool { groups, .. } => {
             groups.iter().flatten().any(|o| geom_has_internal_thread(&o.geom))
@@ -534,7 +534,7 @@ fn geom_has_internal_thread(g: &Geom) -> bool {
 fn geom_internal_thread_turns(g: &Geom) -> f64 {
     match g {
         Geom::Prim { kind, params }
-            if *kind == geom::PrimKind::Thread && params.get("profile") == Some(&2.0) =>
+            if *kind == geom::PrimKind::Thread && matches!(params.get("profile"), Some(&2.0) | Some(&3.0)) =>
         {
             let h = params.get("h").copied().unwrap_or(0.0);
             let pitch = params.get("pitch").copied().unwrap_or(0.0);
@@ -558,7 +558,7 @@ fn geom_internal_thread_turns(g: &Geom) -> f64 {
 /// 回傳（小徑半徑, 牙長），否則 None。
 fn long_thread_info(g: &Geom) -> Option<(f64, f64)> {
     let Geom::Prim { kind, params } = g else { return None };
-    if *kind != geom::PrimKind::Thread || params.get("profile") != Some(&2.0) {
+    if *kind != geom::PrimKind::Thread || !matches!(params.get("profile"), Some(&2.0) | Some(&3.0)) {
         return None;
     }
     let pitch = params.get("pitch").copied().unwrap_or(0.0);
@@ -608,7 +608,7 @@ fn shifted_tap(
 /// 具局部 +Z 平移段偏移)。不符合分段條件回 None。
 fn thread_cutter_segments(g: &Geom, m: &[f64; 16]) -> Option<Vec<(Geom, [f64; 16])>> {
     let Geom::Prim { kind, params } = g else { return None };
-    if *kind != geom::PrimKind::Thread || params.get("profile") != Some(&2.0) {
+    if *kind != geom::PrimKind::Thread || !matches!(params.get("profile"), Some(&2.0) | Some(&3.0)) {
         return None;
     }
     let pitch = params.get("pitch").copied().unwrap_or(0.0);
