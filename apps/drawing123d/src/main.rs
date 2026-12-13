@@ -17,6 +17,8 @@ mod mesh_msg;
 mod nurbs_ctrl;
 mod nurbs_msg;
 mod panels;
+mod hole_pick;
+mod side_panels;
 mod library_panel;
 mod parts_library;
 mod pattern_ctrl;
@@ -181,6 +183,9 @@ struct App {
     mat_names_lang: String,
     pick_filter: PickFilter,
     sub_sel: Option<SubSelection>,
+    /// 3D 點選的螺紋孔（宿主同時是唯一選取，見 hole_pick.rs）。
+    picked_hole: Option<hole_pick::PickedHole>,
+    hole_props: side_panels::HolePropsState,
     hover_sub: Option<HoverSub>,
     sketch_regions: HashMap<String, Vec<SketchRegion>>,
     requested_regions: HashSet<String>,
@@ -249,6 +254,8 @@ impl App {
             mat_names_lang: String::new(),
             pick_filter: PickFilter::Auto,
             sub_sel: None,
+            picked_hole: None,
+            hole_props: Default::default(),
             hover_sub: None,
             sketch_regions: HashMap::new(),
             requested_regions: HashSet::new(),
@@ -2042,6 +2049,7 @@ impl eframe::App for App {
         }
         self.poll_worker(&ctx);
         self.validate_selected_instance();
+        self.validate_picked_hole();
         self.validate_hole_state();
         self.validate_shared_hole_state();
         self.ensure_meshes();
@@ -2527,6 +2535,7 @@ impl eframe::App for App {
                                 None => self.set_err(self.tr("err.holes.need_face").to_owned()),
                             }
                         } else {
+                            self.picked_hole = None;
                             let solids = self.collect_solid_pick_targets();
                             let sketches = self.collect_sketch_pick_targets();
                             let solid_hit = pick_scene_solid(orig, dir, &solids);
@@ -2569,7 +2578,18 @@ impl eframe::App for App {
                                     .then(|| pick_edge(&self.camera, width, height, local_x, local_y, &solids, 7.5))
                                     .flatten();
 
-                                if let Some(vp) = v_hit
+                                // 螺紋孔：點孔壁／盲孔底選那顆孔（孔口邊仍走邊選取）
+                                let hole_hit = (pick_filter == PickFilter::Auto && !shift && !ctrl)
+                                    .then(|| {
+                                        solid_hit.as_ref().and_then(|so| {
+                                            self.pick_hole(so, self.camera.world_per_px(so.point, height))
+                                        })
+                                    })
+                                    .flatten();
+
+                                if let Some(ph) = hole_hit {
+                                    self.select_picked_hole(ph);
+                                } else if let Some(vp) = v_hit
                                     && (pick_filter == PickFilter::Vertex || solid_hit.as_ref().is_none_or(|so| (vp.point - orig).length() <= so.distance + 2.5))
                                 {
                                     self.toggle_select(&vp.top_id, false);
@@ -2630,7 +2650,10 @@ impl eframe::App for App {
 
         // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
         if let Some(stage) = vp_rect_for_prompt {
+            self.picked_hole_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
+            self.side_rail_ui(&ctx, stage);
+            self.hole_props_ui(&ctx, stage);
             // 物件樹下拉四功能各自獨立視窗，入口在上方工具列
             // 「物件樹」分類：零件庫（parts_panel_ui）、共用孔
             // （shared_holes_window_ui）、螺紋孔規格（holes_panel_ui）、

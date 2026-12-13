@@ -1043,7 +1043,8 @@ impl App {
         let mut open = true;
         egui::Window::new(self.i18n.t("panel.assembly.explode_window_title").to_owned())
             .open(&mut open)
-            .default_pos(stage.left_top() + vec2(10.0, 10.0))
+            // 左側圖示欄（寬約 62）右邊開，不蓋住入口
+            .default_pos(stage.left_top() + vec2(76.0, 10.0))
             .default_width(264.0)
             .resizable(false)
             .constrain_to(stage)

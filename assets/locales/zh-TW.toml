@@ -708,6 +708,35 @@ explode_dist = "距離"
 explode_apply = "套用"
 explode_default = "恢復預設"
 
+[panel.props]
+summary = "{bore} ・ {depth} ・ {thread}"
+host_sep = "・"
+thread_hole = "螺紋孔"
+on_host = "在 {host}"
+search_spec = "搜尋規格…"
+count = "{count} 顆"
+add_spec = "＋ 新增規格…"
+bore = "底孔 Ø{diameter}"
+through = "貫穿"
+blind = "深 {depth} mm"
+thread_modeled = "真牙型"
+position = "位置 ({x}, {y}, {z}) mm"
+uses = "這個規格共 {count} 顆孔使用（{hosts}）"
+scope_one = "只改這顆"
+scope_all = "全部 {count} 顆"
+scope_hint = "換規格時照這裡選的範圍改。"
+scope_templates = "零件庫裡零件模板的 {count} 顆孔也會一起改。"
+manage_specs = "管理螺孔規格庫…"
+goto = "到"
+hole_label = "{host}・孔 {index}"
+
+[rail]
+scene = "場景"
+scene_tip = "物件樹與爆炸圖"
+parts = "零件庫"
+shared = "共用孔"
+holes = "螺紋孔"
+
 [panel.library]
 search = "搜尋名稱…"
 no_match = "沒有符合的項目"
@@ -1339,6 +1368,7 @@ font_loaded = "已載入字型「{name}」（只存記憶體，不寫入專案�
 cancelled = "已取消工具"
 
 [msg.select]
+hole = "已選取：{name}"
 all = "已全選 {count} 個物體"
 count = "已選取 {count} 個物體"
 edges = "已選取 {count} 條邊"

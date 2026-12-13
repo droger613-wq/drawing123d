@@ -708,6 +708,35 @@ explode_dist = "Distance"
 explode_apply = "Apply"
 explode_default = "Restore default"
 
+[panel.props]
+summary = "{bore} · {depth} · {thread}"
+host_sep = " · "
+thread_hole = "Threaded hole"
+on_host = "On {host}"
+search_spec = "Search specs…"
+count = "{count} holes"
+add_spec = "+ New spec…"
+bore = "Bore Ø{diameter}"
+through = "Through"
+blind = "{depth} mm deep"
+thread_modeled = "Modeled thread"
+position = "Position ({x}, {y}, {z}) mm"
+uses = "{count} holes use this spec ({hosts})"
+scope_one = "Only this hole"
+scope_all = "All {count}"
+scope_hint = "Changing the spec uses the scope chosen here."
+scope_templates = "{count} holes on part templates in the parts library change too."
+manage_specs = "Manage thread specs…"
+goto = "Go to"
+hole_label = "{host} · hole {index}"
+
+[rail]
+scene = "Scene"
+scene_tip = "Object tree and exploded view"
+parts = "Parts"
+shared = "Shared holes"
+holes = "Thread holes"
+
 [panel.library]
 search = "Search by name…"
 no_match = "No matches"
@@ -1339,6 +1368,7 @@ font_loaded = "Font \"{name}\" loaded (kept in memory only, not saved in the pro
 cancelled = "Tool cancelled"
 
 [msg.select]
+hole = "Selected: {name}"
 all = "Selected all {count} objects"
 count = "Selected {count} objects"
 edges = "Selected {count} edges"
