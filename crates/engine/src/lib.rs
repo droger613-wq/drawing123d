@@ -206,7 +206,7 @@ impl Engine {
         self.build_degrade(node, false)
     }
 
-    /// `degrade`：內螺紋牙溝刀具（Thread profile=2）退回底孔圓柱。
+    /// `degrade`：內螺紋牙溝刀具（Thread profile=2/3）退回底孔圓柱。
     /// 差集切削失敗且刀具含牙溝時自動以 degrade 重試一次（見 Bool 分支），
     /// 牙型切不動至少留下底孔，不讓宿主整顆消失。快取鍵加後綴區分。
     fn build_degrade(&mut self, node: &Node, degrade: bool) -> Result<Shape, String> {
@@ -218,7 +218,7 @@ impl Engine {
         }
         let s = match &node.kind {
             Kind::Prim { kind, params } => {
-                if degrade && *kind == 9 && params.get(4) == Some(&2.0) {
+                if degrade && *kind == 9 && matches!(params.get(4), Some(&2.0) | Some(&3.0)) {
                     prim(2, &[params[0] / 2.0 - params[3], params[2]])?
                 } else {
                     prim(*kind, params)?
@@ -499,7 +499,7 @@ fn positive(values: &[f64], names: &[&str]) -> Result<(), String> {
 /// 子樹裡有沒有內螺紋牙溝刀具（Thread prim profile=2）。
 fn node_has_internal_thread(node: &Node) -> bool {
     match &node.kind {
-        Kind::Prim { kind, params } => *kind == 9 && params.get(4) == Some(&2.0),
+        Kind::Prim { kind, params } => *kind == 9 && matches!(params.get(4), Some(&2.0) | Some(&3.0)),
         Kind::Bool { groups, .. } => groups.iter().flatten().any(|(_, n)| node_has_internal_thread(n)),
         Kind::FaceExtrude { base, .. }
         | Kind::Blend { base, .. }
@@ -513,7 +513,7 @@ fn node_has_internal_thread(node: &Node) -> bool {
 /// d, pitch, h, clearance, profile, hand, leadIn；沒有牙刀回 0）。
 fn node_internal_thread_turns(node: &Node) -> f64 {
     match &node.kind {
-        Kind::Prim { kind, params } if *kind == 9 && params.get(4) == Some(&2.0) => {
+        Kind::Prim { kind, params } if *kind == 9 && matches!(params.get(4), Some(&2.0) | Some(&3.0)) => {
             let pitch = params.get(1).copied().unwrap_or(0.0);
             let h = params.get(2).copied().unwrap_or(0.0);
             if pitch > 0.0 && h > 0.0 { h / pitch } else { 0.0 }
@@ -532,11 +532,11 @@ fn node_internal_thread_turns(node: &Node) -> f64 {
 }
 
 /// 可分段的長牙刀資訊（比照 direct::long_thread_info）：頂層
-/// 內螺紋 prim（kind=9、profile=2，參數 d, pitch, h, clearance,
+/// 內螺紋 prim（kind=9、profile=2/3，參數 d, pitch, h, clearance,
 /// …）圈數 > 40 時回傳（小徑半徑, 牙長），否則 None。
 fn node_long_thread_info(node: &Node) -> Option<(f64, f64)> {
     let Kind::Prim { kind, params } = &node.kind else { return None };
-    if *kind != 9 || params.get(4) != Some(&2.0) {
+    if *kind != 9 || !matches!(params.get(4), Some(&2.0) | Some(&3.0)) {
         return None;
     }
     let pitch = params.get(1).copied().unwrap_or(0.0);
@@ -583,13 +583,13 @@ fn node_shifted_tap(
 
 /// kind 與參數順序見 cadrum/src/d123.cpp；檢查條件和 V15 makePrim 相同
 /// 長牙型刀具分段（比照 direct::thread_cutter_segments）：頂層
-/// 內螺紋 prim（kind=9、profile=2，參數 d, pitch, h, …）圈數
+/// 內螺紋 prim（kind=9、profile=2/3，參數 d, pitch, h, …）圈數
 /// > 40 時切成每段 32 圈、恰好相接不重疊（重疊段螺旋面與孔
 /// 壁重合會損壞布林）；段界偏移為整數螺距，牙溝相位連續。
 /// 段矩陣＝原矩陣∘沿刀具局部 +Z 平移。
 fn node_thread_cutter_segments(node: &Node, m: &[f64; 16]) -> Option<Vec<(Node, [f64; 16])>> {
     let Kind::Prim { kind, params } = &node.kind else { return None };
-    if *kind != 9 || params.get(4) != Some(&2.0) {
+    if *kind != 9 || !matches!(params.get(4), Some(&2.0) | Some(&3.0)) {
         return None;
     }
     let pitch = params.get(1).copied().unwrap_or(0.0);
@@ -646,13 +646,13 @@ pub(crate) fn prim(kind: u8, p: &[f64]) -> Result<Shape, String> {
             positive(&p[1..3], &["半徑", "高"])?;
         }
         // 螺紋 d, pitch, h, clearance, profile, hand, leadIn：完整檢查（含訊息）在畫面端 validateThreadParams
-        // profile=2 是內螺紋牙溝刀具（螺紋孔真牙型）：d=公稱徑、clearance=牙高，
+        // profile=2/3 是內螺紋牙溝刀具（螺紋孔真牙型，2 三角／3 梯形）：d=公稱徑、clearance=牙高，
         // 小徑半徑 = d/2 − clearance；參數不合或掃掠失敗時退回底孔圓柱，
         // 不讓整顆宿主消失（退回條件與提示在 doc/session 層先擋一輪）。
         // 圈數上限 240 須涵蓋 doc 的 MAX_THREAD_TURNS=160＋margin／螺距：
         // 舊上限 60 會把 100 圈牙刀靜默退成底孔圓柱（多切量 0），
         // 長牙差集另由 build_bool 分段逐支切，不靠單支長刀一次成功。
-        9 if p[4] == 2.0 => {
+        9 if p[4] == 2.0 || p[4] == 3.0 => {
             let minor_r = p[0] / 2.0 - p[3];
             let valid = p[0] > 0.0 && p[1] > 0.0 && p[2] > 0.0 && p[3] > 0.01
                 && p[3] <= 0.7 * p[1] && p[2] / p[1] <= 240.0 && minor_r > 0.1

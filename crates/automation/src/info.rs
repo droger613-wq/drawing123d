@@ -202,6 +202,8 @@ fn hole_specs_json(doc: &Doc) -> Value {
                     "depth": s.depth,
                     "countersink": countersink_json(s.countersink),
                     "max_turns": s.max_turns,
+                    "profile": s.effective_profile().as_str(),
+                    "left_hand": s.left_hand,
                     "ref_count": doc.hole_spec_ref_count(&s.id),
                 })
             })
@@ -209,8 +211,9 @@ fn hole_specs_json(doc: &Doc) -> Value {
     )
 }
 
-/// 內建螺紋規格表揭露：`preset` 代號可直接給 add_hole_spec／
-/// update_hole_spec，底孔徑與螺距是自動帶入的預設值。
+/// 內建螺紋規格表揭露（與實體螺紋共用同一份表，順序即下拉順序）：
+/// `preset` 代號可直接給 add_hole_spec／update_hole_spec，
+/// 底孔徑、螺距與牙型是自動帶入的預設值。
 fn thread_presets_json() -> Value {
     Value::Array(
         doc::THREAD_PRESETS
@@ -222,6 +225,7 @@ fn thread_presets_json() -> Value {
                     "pitch": p.pitch,
                     "tap_drill_diameter": p.tap_drill_diameter,
                     "label": p.label(),
+                    "profile": p.profile.as_str(),
                 })
             })
             .collect(),
@@ -603,6 +607,8 @@ mod tests {
             depth: None,
             countersink: Some(HoleCountersink { diameter: 10.0, depth: 3.0, conical: true }),
             max_turns: None,
+            profile: None,
+            left_hand: false,
         });
         session.doc.nodes = vec![
             SceneNode::Assembly(AssemblyNode {

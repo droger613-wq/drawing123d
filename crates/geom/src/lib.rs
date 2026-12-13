@@ -166,8 +166,9 @@ impl PrimKind {
             }
             Self::Thread => {
                 let (d, pitch, h, clr, prof) = (get("d"), get("pitch"), get("h"), get("clearance"), get("profile"));
-                if (prof - 2.0).abs() < 1e-6 {
-                    // profile=2：內螺紋牙溝刀具（螺紋孔真牙型切削，doc 組裝、
+                if (prof - 2.0).abs() < 1e-6 || (prof - 3.0).abs() < 1e-6 {
+                    // profile=2/3：內螺紋牙溝刀具（2 三角／3 梯形，
+                    // 螺紋孔真牙型切削，doc 組裝、
                     // 非使用者基本形體）。d=公稱徑（大徑）、clearance=牙高
                     // （(公稱徑−底孔徑)/2），小徑半徑 = d/2 − clearance。
                     let minor_r = d / 2.0 - clr;

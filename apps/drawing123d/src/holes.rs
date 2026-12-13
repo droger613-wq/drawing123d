@@ -3,7 +3,8 @@
 //! 入口在上方工具列「物件樹」下拉的「螺紋孔」，與零件庫、共用孔、
 //! 爆炸圖四個功能各自獨立視窗。
 //!
-//! 流程：先設定螺紋規格命名存起來（內建 M3–M12 粗牙自動帶攻牙
+//! 流程：先設定螺紋規格命名存起來（內建規格與實體螺紋共用
+//! 同一份預設表：M3–M20 粗牙、Tr 梯形牙、UNC／UNF，自動帶攻牙
 //! 底孔徑與螺距，或客製孔徑／螺距／名稱；深度選貫穿或盲孔）→
 //! 按命名孔（規格清單的「打這個螺孔」或控制區的命名按鈕）進入
 //! 待鑽狀態，待鑽區可再選這顆孔的貫穿／盲孔深度（預設帶規格值，
@@ -23,7 +24,7 @@
 use crate::App;
 use doc::{
     suggested_thread_turns, HoleCountersink, HoleDepth, HoleSpec, HoleTarget, PartLibraryEntry,
-    SceneNode, THREAD_PRESETS,
+    SceneNode, ThreadProfile, THREAD_PRESETS,
 };
 use eframe::egui::{self, Context, Key, Rect, RichText};
 use glam::{DMat4, DVec3};
@@ -89,6 +90,10 @@ struct HoleSpecDialog {
     thread_auto: bool,
     pitch_enabled: bool,
     pitch: f64,
+    /// 牙型（與實體螺紋對齊：60° 三角／梯形）；選內建規格自動帶入。
+    profile: ThreadProfile,
+    /// 左旋（與實體螺紋對齊）；上下導角不適用螺孔（入口倒角走沉孔／埋頭）。
+    left_hand: bool,
     through: bool,
     depth: f64,
     /// 牙型圈數上限：未勾選＝自動（建議圈數），勾選＝自訂 `max_turns`。
@@ -364,11 +369,20 @@ impl App {
         // 真牙型狀態：切到公稱徑，或退回僅底孔（原因打孔時提示）
         detail.push_str(" · ");
         match spec.thread_profile() {
-            Some((nominal, _)) => detail.push_str(&self.tr_args(
+            Some(cut) => detail.push_str(&self.tr_args(
                 "panel.holes.detail_thread_modeled",
-                &[("nominal", &trim_num(nominal))],
+                &[("nominal", &trim_num(cut.nominal_diameter))],
             )),
             None => detail.push_str(self.tr("panel.holes.detail_tap_only")),
+        }
+        // 牙型／旋向：梯形牙或左旋才標示（三角右旋是預設不贅述）
+        if spec.effective_profile() == ThreadProfile::Trapezoid {
+            detail.push_str(" · ");
+            detail.push_str(self.tr("panel.thread.trapezoid"));
+        }
+        if spec.left_hand {
+            detail.push_str(" · ");
+            detail.push_str(self.tr("panel.thread.left"));
         }
         if let Some(turns) = spec.max_turns {
             detail.push_str(" · ");
@@ -540,6 +554,8 @@ impl App {
             thread_auto: true,
             pitch_enabled: true,
             pitch: m6.map(|p| p.pitch).unwrap_or(1.0),
+            profile: m6.map(|p| p.profile).unwrap_or_default(),
+            left_hand: false,
             through: true,
             depth: 10.0,
             max_turns_enabled: false,
@@ -560,6 +576,7 @@ impl App {
         let preset = spec.thread.as_deref().and_then(|thread| {
             THREAD_PRESETS.iter().position(|p| {
                 thread == p.designation
+                    || thread == p.label
                     || thread
                         .strip_prefix(p.designation)
                         .is_some_and(|rest| rest.trim_start().starts_with('×'))
@@ -581,6 +598,8 @@ impl App {
             thread_auto: preset.is_some(),
             pitch_enabled: spec.pitch.is_some(),
             pitch: spec.pitch.unwrap_or(1.0),
+            profile: spec.effective_profile(),
+            left_hand: spec.left_hand,
             through: spec.depth.is_none(),
             depth: spec.depth.unwrap_or(10.0),
             max_turns_enabled: spec.max_turns.is_some(),
@@ -645,6 +664,10 @@ impl App {
         let diameter_label = self.tr("dialog.holes.diameter").to_owned();
         let thread_label = self.tr("dialog.holes.thread").to_owned();
         let pitch_label = self.tr("dialog.holes.pitch").to_owned();
+        let triangle_label = self.tr("panel.thread.triangle").to_owned();
+        let trapezoid_label = self.tr("panel.thread.trapezoid").to_owned();
+        let right_label = self.tr("panel.thread.right").to_owned();
+        let left_label = self.tr("panel.thread.left").to_owned();
         let through_label = self.tr("dialog.holes.through").to_owned();
         let depth_label = self.tr("dialog.holes.depth").to_owned();
         let max_turns_label = self.tr("dialog.holes.max_turns_enabled").to_owned();
@@ -711,6 +734,7 @@ impl App {
                                 d.pitch_enabled = true;
                                 d.thread = preset.label();
                                 d.thread_auto = true;
+                                d.profile = preset.profile;
                                 if d.name_auto {
                                     d.name = preset_names[i].clone();
                                 }
@@ -754,6 +778,27 @@ impl App {
                     d.thread = preset.label_with_pitch(d.pitch);
                 }
                 ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
+            });
+            // 牙型與旋向：與實體螺紋同一組選項（上下導角不適用
+            // 螺孔，入口倒角用下方沉孔／埋頭）
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("hole_thread_profile")
+                    .selected_text(if d.profile == ThreadProfile::Trapezoid {
+                        trapezoid_label.as_str()
+                    } else {
+                        triangle_label.as_str()
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut d.profile, ThreadProfile::Triangle, triangle_label.as_str());
+                        ui.selectable_value(&mut d.profile, ThreadProfile::Trapezoid, trapezoid_label.as_str());
+                    });
+                egui::ComboBox::from_id_salt("hole_thread_hand")
+                    .selected_text(if d.left_hand { left_label.as_str() } else { right_label.as_str() })
+                    .width(52.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut d.left_hand, false, right_label.as_str());
+                        ui.selectable_value(&mut d.left_hand, true, left_label.as_str());
+                    });
             });
             ui.horizontal(|ui| {
                 ui.checkbox(&mut d.through, through_label.as_str());
@@ -858,6 +903,8 @@ impl App {
                         depth,
                         countersink,
                         max_turns,
+                        profile: Some(d.profile),
+                        left_hand: d.left_hand,
                     }),
                     None => self.exec(Command::AddHoleSpec {
                         name: d.name.clone(),
@@ -867,6 +914,8 @@ impl App {
                         depth,
                         countersink,
                         max_turns,
+                        profile: Some(d.profile),
+                        left_hand: d.left_hand,
                     }),
                 }
                 if rev != self.doc_rev {
@@ -1614,6 +1663,8 @@ mod tests {
             depth: Some(8.0),
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         };
         // 組裝實例：matrix 平移 x=50
         let mut matrix = [0.0; 16];

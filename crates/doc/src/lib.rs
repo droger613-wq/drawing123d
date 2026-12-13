@@ -655,29 +655,92 @@ pub struct HoleCountersink {
     pub conical: bool,
 }
 
-/// 內建螺紋規格（粗牙，V0.21）：`tap_drill_diameter` 是攻牙前底孔徑
-/// （標準建議值），選規格時自動帶入孔徑與螺距，使用者可再改孔徑。
+/// 螺紋牙型：實體螺紋（外螺紋）與螺紋孔（內螺紋牙溝）共用。
+/// `Triangle` 是 60° 三角牙（公制 M／UNC／UNF），`Trapezoid`
+/// 是 30° 梯形牙（Tr）。存進 `HoleSpec.profile` 時序列化為
+/// `"triangle"`／`"trapezoid"`；舊檔沒有此欄位＝三角牙（見
+/// `HoleSpec::effective_profile`，標示是 Tr 預設時推導梯形牙）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThreadProfile {
+    #[default]
+    Triangle,
+    Trapezoid,
+}
+
+impl ThreadProfile {
+    /// 實體螺紋 Thread prim 的 `profile` 參數值（0 三角／1 梯形）。
+    pub fn external_param(self) -> f64 {
+        match self {
+            Self::Triangle => 0.0,
+            Self::Trapezoid => 1.0,
+        }
+    }
+
+    /// 內螺紋牙溝刀具 Thread prim 的 `profile` 參數值
+    /// （2 三角牙溝／3 梯形牙溝，見 cadrum `internal_thread_cutter`）。
+    pub fn internal_param(self) -> f64 {
+        match self {
+            Self::Triangle => 2.0,
+            Self::Trapezoid => 3.0,
+        }
+    }
+
+    /// CLI／automation 用的名稱（`"triangle"`／`"trapezoid"`）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Triangle => "triangle",
+            Self::Trapezoid => "trapezoid",
+        }
+    }
+
+    /// 由 CLI／automation 名稱解析；不認得回 `None`。
+    pub fn from_str_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "triangle" => Some(Self::Triangle),
+            "trapezoid" => Some(Self::Trapezoid),
+            _ => None,
+        }
+    }
+}
+
+/// 內建螺紋規格：螺紋孔與實體螺紋共用同一份預設表
+/// （`THREAD_PRESETS`），兩邊下拉項目一致。`nominal_diameter`
+/// 是公稱徑（實體螺紋的外徑、螺孔牙溝切到的大徑），
+/// `tap_drill_diameter` 是螺孔攻牙底孔徑（內螺紋小徑）建議值，
+/// 選規格時自動帶入孔徑與螺距，使用者可再改孔徑。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThreadPreset {
-    /// 規格代號，例如 `M6`。
+    /// 規格代號，例如 `M6`、`Tr12`、`#8-32`、`1/4-20`
+    /// （CLI `preset` 與查表用，大小寫不敏感）。
     pub designation: &'static str,
-    /// 螺紋公稱直徑（mm）。
+    /// 下拉顯示與螺孔標示用的完整名稱，例如 `M6 × 1.0`、
+    /// `Tr12 × 3`、`#8-32 UNC (4.17mm)`。兩邊下拉共用此字串。
+    pub label: &'static str,
+    /// 螺紋公稱直徑（mm）：實體外徑／螺孔大徑。
     pub nominal_diameter: f64,
     /// 螺距（mm）。
     pub pitch: f64,
-    /// 攻牙底孔徑建議值（mm），即切削孔徑的預設值。
+    /// 攻牙底孔徑建議值（mm），即螺孔切削孔徑的預設值。
     pub tap_drill_diameter: f64,
+    /// 牙型（M／UNC／UNF 三角牙，Tr 梯形牙）。
+    pub profile: ThreadProfile,
 }
 
 impl ThreadPreset {
-    /// 完整標示，例如 `M6 × 1.0`、`M8 × 1.25`。
+    /// 完整標示（下拉項目文字），例如 `M6 × 1.0`、`Tr12 × 3`。
     pub fn label(&self) -> String {
-        self.label_with_pitch(self.pitch)
+        self.label.to_owned()
     }
 
-    /// 指定螺距的標示（選內建規格後改螺距時用），例如 `M6 × 0.75`。
+    /// 指定螺距的標示（選內建規格後改螺距時用），例如 `M6 × 0.75`；
+    /// 螺距等於預設值時回完整標示（UNC／UNF 的 `(4.17mm)` 保留）。
     pub fn label_with_pitch(&self, pitch: f64) -> String {
-        format!("{} × {}", self.designation, trim_pitch(pitch))
+        if (pitch - self.pitch).abs() < 1e-9 {
+            self.label()
+        } else {
+            format!("{} × {}", self.designation, trim_pitch(pitch))
+        }
     }
 }
 
@@ -689,29 +752,63 @@ fn trim_pitch(v: f64) -> String {
     s
 }
 
-/// 內建常用粗牙螺紋規格表（M3–M12）。
-pub const THREAD_PRESETS: [ThreadPreset; 7] = [
-    ThreadPreset { designation: "M3", nominal_diameter: 3.0, pitch: 0.5, tap_drill_diameter: 2.5 },
-    ThreadPreset { designation: "M4", nominal_diameter: 4.0, pitch: 0.7, tap_drill_diameter: 3.3 },
-    ThreadPreset { designation: "M5", nominal_diameter: 5.0, pitch: 0.8, tap_drill_diameter: 4.2 },
-    ThreadPreset { designation: "M6", nominal_diameter: 6.0, pitch: 1.0, tap_drill_diameter: 5.0 },
-    ThreadPreset { designation: "M8", nominal_diameter: 8.0, pitch: 1.25, tap_drill_diameter: 6.8 },
-    ThreadPreset { designation: "M10", nominal_diameter: 10.0, pitch: 1.5, tap_drill_diameter: 8.5 },
-    ThreadPreset { designation: "M12", nominal_diameter: 12.0, pitch: 1.75, tap_drill_diameter: 10.2 },
+/// 內建螺紋規格表（螺孔與實體螺紋共用，順序即兩邊下拉順序）：
+/// M3–M20 粗牙、Tr 梯形牙、UNC／UNF（原實體螺紋表已有，
+/// 共用後螺孔下拉一併出現，不刪減實體既有項目）。
+///
+/// 底孔徑：M 粗牙用標準攻牙底孔（約公稱徑−螺距，M14×2.0→12.0、
+/// M16×2.0→14.0、M20×2.5→17.5）；Tr 梯形牙用內螺紋小徑
+/// D1＝公稱徑−螺距（ISO 2901／DIN 103：Tr8×2→6.0、Tr10×2→8.0、
+/// Tr12×3→9.0、Tr16×4→12.0、Tr20×4→16.0）；UNC／UNF 用標準
+/// 75% 牙高攻牙底孔（#8-32→3.45、#10-24→3.80、1/4-20→5.11、
+/// 5/16-18→6.53、3/8-16→7.94、1/2-13→10.72、1/4-28→5.41、
+/// 3/8-24→8.43）。
+pub const THREAD_PRESETS: [ThreadPreset; 23] = [
+    ThreadPreset { designation: "M3", label: "M3 × 0.5", nominal_diameter: 3.0, pitch: 0.5, tap_drill_diameter: 2.5, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M4", label: "M4 × 0.7", nominal_diameter: 4.0, pitch: 0.7, tap_drill_diameter: 3.3, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M5", label: "M5 × 0.8", nominal_diameter: 5.0, pitch: 0.8, tap_drill_diameter: 4.2, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M6", label: "M6 × 1.0", nominal_diameter: 6.0, pitch: 1.0, tap_drill_diameter: 5.0, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M8", label: "M8 × 1.25", nominal_diameter: 8.0, pitch: 1.25, tap_drill_diameter: 6.8, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M10", label: "M10 × 1.5", nominal_diameter: 10.0, pitch: 1.5, tap_drill_diameter: 8.5, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M12", label: "M12 × 1.75", nominal_diameter: 12.0, pitch: 1.75, tap_drill_diameter: 10.2, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M14", label: "M14 × 2.0", nominal_diameter: 14.0, pitch: 2.0, tap_drill_diameter: 12.0, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M16", label: "M16 × 2.0", nominal_diameter: 16.0, pitch: 2.0, tap_drill_diameter: 14.0, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "M20", label: "M20 × 2.5", nominal_diameter: 20.0, pitch: 2.5, tap_drill_diameter: 17.5, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "Tr8", label: "Tr8 × 2", nominal_diameter: 8.0, pitch: 2.0, tap_drill_diameter: 6.0, profile: ThreadProfile::Trapezoid },
+    ThreadPreset { designation: "Tr10", label: "Tr10 × 2", nominal_diameter: 10.0, pitch: 2.0, tap_drill_diameter: 8.0, profile: ThreadProfile::Trapezoid },
+    ThreadPreset { designation: "Tr12", label: "Tr12 × 3", nominal_diameter: 12.0, pitch: 3.0, tap_drill_diameter: 9.0, profile: ThreadProfile::Trapezoid },
+    ThreadPreset { designation: "Tr16", label: "Tr16 × 4", nominal_diameter: 16.0, pitch: 4.0, tap_drill_diameter: 12.0, profile: ThreadProfile::Trapezoid },
+    ThreadPreset { designation: "Tr20", label: "Tr20 × 4", nominal_diameter: 20.0, pitch: 4.0, tap_drill_diameter: 16.0, profile: ThreadProfile::Trapezoid },
+    ThreadPreset { designation: "#8-32", label: "#8-32 UNC (4.17mm)", nominal_diameter: 4.166, pitch: 0.794, tap_drill_diameter: 3.45, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "#10-24", label: "#10-24 UNC (4.83mm)", nominal_diameter: 4.826, pitch: 1.058, tap_drill_diameter: 3.80, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "1/4-20", label: "1/4\"-20 UNC (6.35mm)", nominal_diameter: 6.35, pitch: 1.27, tap_drill_diameter: 5.11, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "5/16-18", label: "5/16\"-18 UNC (7.94mm)", nominal_diameter: 7.938, pitch: 1.411, tap_drill_diameter: 6.53, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "3/8-16", label: "3/8\"-16 UNC (9.53mm)", nominal_diameter: 9.525, pitch: 1.588, tap_drill_diameter: 7.94, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "1/2-13", label: "1/2\"-13 UNC (12.7mm)", nominal_diameter: 12.7, pitch: 1.954, tap_drill_diameter: 10.72, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "1/4-28", label: "1/4\"-28 UNF (6.35mm)", nominal_diameter: 6.35, pitch: 0.907, tap_drill_diameter: 5.41, profile: ThreadProfile::Triangle },
+    ThreadPreset { designation: "3/8-24", label: "3/8\"-24 UNF (9.53mm)", nominal_diameter: 9.525, pitch: 1.058, tap_drill_diameter: 8.43, profile: ThreadProfile::Triangle },
 ];
 
-/// 以代號查內建規格（大小寫不敏感，`m6` 也可）；查不到回 `None`。
+/// 以代號或完整標示查內建規格（大小寫不敏感，`m6`、`Tr12`、
+/// `Tr12 × 3`、`#8-32` 都可）；查不到回 `None`。
 pub fn thread_preset(designation: &str) -> Option<&'static ThreadPreset> {
     let d = designation.trim();
-    THREAD_PRESETS.iter().find(|p| p.designation.eq_ignore_ascii_case(d))
+    THREAD_PRESETS
+        .iter()
+        .find(|p| p.designation.eq_ignore_ascii_case(d) || p.label.eq_ignore_ascii_case(d))
 }
 
 /// 螺紋孔規格（V0.21 起 HoleSpec 改為螺紋專用；V0.20 是一般圓孔規格）：
 /// 一份命名規格可被全檔案多顆孔引用，先設定好存起來，之後按命名孔
 /// 點實體或 Instance 的面就照規格鑽。`diameter` 是攻牙底孔徑（內螺紋
 /// 小徑），`thread` 是螺紋標示（例如 `M6 × 1.0`），`pitch` 是螺距（mm）。
-/// 切削切真螺旋牙型（60° 三角牙）：底孔為小徑，牙溝往外切到公稱徑
-/// （大徑）附近；公稱徑推導與退回底孔的條件見 `thread_profile`。
+/// 切削切真螺旋牙型：底孔為小徑，牙溝往外切到公稱徑
+/// （大徑）附近；牙型（60° 三角／30° 梯形）與旋向（右／左）
+/// 與實體螺紋對齊，存 `profile`／`left_hand`。公稱徑推導與
+/// 退回底孔的條件見 `thread_profile`。實體螺紋的上下導角
+/// （leadIn）不適用螺孔：導角是外螺紋兩端倒角方便旋入，
+/// 螺孔入口倒角已由沉孔／埋頭（`countersink`）涵蓋，牙溝
+/// 刀具在孔口外有 margin、孔底由深度決定，不另設導角。
 /// `depth=None` 是貫穿，`Some(mm)` 是盲孔深（自打孔面起算）。
 /// 沉孔／埋頭保留（螺孔也可加沉孔）。改這裡的內容，全部引用它的孔一起變。
 ///
@@ -722,6 +819,10 @@ pub fn thread_preset(designation: &str) -> Option<&'static ThreadPreset> {
 /// （比照 `pitch`）：舊檔沒有＝自動（依需要長度÷螺距算建議圈數），
 /// 舊版 app 讀新檔會忽略它、照舊用固定上限切，不會拒絕檔案
 /// （存回時自訂值遺失，與 `pitch` 的既有取捨相同）。
+/// `profile`／`left_hand` 同理是後加可選欄位：舊檔沒有＝
+/// 三角牙右旋（標示為 Tr 預設時推導梯形牙），不升版；
+/// 舊版 app 讀含梯形／左旋規格的新檔會忽略兩欄、照三角牙
+/// 右旋切（幾何不同但不拒絕檔案，存回時兩欄遺失）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HoleSpec {
     pub id: String,
@@ -745,6 +846,24 @@ pub struct HoleSpec {
     /// 改規格全部引用孔一起變，與深度／螺距同一套語義。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_turns: Option<f64>,
+    /// 牙型：`None`＝舊檔／未指定，依標示推導（Tr 預設→梯形牙，
+    /// 其餘三角牙，見 `effective_profile`）；新建／編輯規格時
+    /// UI／CLI 寫入明確值。舊檔沒有此欄位照常載入切削。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ThreadProfile>,
+    /// 左旋螺紋；`false`（舊檔缺欄位）＝右旋。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub left_hand: bool,
+}
+
+/// 真牙型切削參數（`HoleSpec::thread_profile` 回傳）：
+/// 公稱徑（大徑）、螺距、牙型與旋向。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThreadCut {
+    pub nominal_diameter: f64,
+    pub pitch: f64,
+    pub profile: ThreadProfile,
+    pub left_hand: bool,
 }
 
 /// 牙長估不出來時的圈數上限退路：貫穿孔估不出宿主厚度
@@ -768,15 +887,36 @@ pub fn suggested_thread_turns(length_mm: f64, pitch: f64) -> Option<f64> {
 }
 
 impl HoleSpec {
-    /// 公稱徑（大徑，mm）推導：優先解析螺紋標示開頭的 `M<數字>`
-    /// （`M6 × 1.0`、`M10x1.5`、`m8` 都可）；標示沒有公稱徑
-    /// （客製標示）時用「底孔徑＋螺距」——標準攻牙底孔約為公稱徑
-    /// 減一個螺距（M6：5.0＋1.0＝6.0、M12：10.2＋1.75≈12）。
-    /// 螺距未知且標示也沒有公稱徑時回 `None`。
+    /// 公稱徑（大徑，mm）推導：優先對照內建規格表（標示等於
+    /// 預設標示／代號，或以代號開頭，例如 `M6 × 0.75`、
+    /// `Tr12 × 3`、`#8-32 UNC (4.17mm)`）；再解析標示開頭的
+    /// `M<數字>`／`Tr<數字>`（`M10x1.5`、`m8`、`Tr16` 都可）；
+    /// 標示沒有公稱徑（客製標示）時用「底孔徑＋螺距」——標準
+    /// 攻牙底孔約為公稱徑減一個螺距（M6：5.0＋1.0＝6.0、
+    /// Tr12：9.0＋3.0＝12.0）。螺距未知且標示也沒有公稱徑時
+    /// 回 `None`。
     pub fn nominal_diameter(&self) -> Option<f64> {
         if let Some(thread) = &self.thread {
             let t = thread.trim();
-            if let Some(rest) = t.strip_prefix(['M', 'm']) {
+            if let Some(p) = THREAD_PRESETS.iter().find(|p| {
+                t.eq_ignore_ascii_case(p.label)
+                    || t.eq_ignore_ascii_case(p.designation)
+                    || t.get(..p.designation.len()).is_some_and(|head| {
+                        head.eq_ignore_ascii_case(p.designation)
+                            && t[p.designation.len()..]
+                                .chars()
+                                .next()
+                                .is_some_and(|c| !c.is_ascii_digit() && c != '.')
+                    })
+            }) {
+                return Some(p.nominal_diameter);
+            }
+            let rest = t
+                .strip_prefix(['M', 'm'])
+                .or_else(|| t.strip_prefix("Tr"))
+                .or_else(|| t.strip_prefix("tr"))
+                .or_else(|| t.strip_prefix("TR"));
+            if let Some(rest) = rest {
                 let num: String = rest
                     .chars()
                     .take_while(|c| c.is_ascii_digit() || *c == '.')
@@ -794,12 +934,32 @@ impl HoleSpec {
             .map(|p| self.diameter + p)
     }
 
-    /// 真牙型切削參數 `(公稱徑, 螺距)`；`None` 表示退回只切底孔。
+    /// 生效牙型：規格明確存了 `profile` 用它；沒有（舊檔）
+    /// 依標示推導——對照內建表（Tr 預設→梯形牙）或 `Tr` 開頭
+    /// →梯形牙，其餘三角牙。
+    pub fn effective_profile(&self) -> ThreadProfile {
+        if let Some(profile) = self.profile {
+            return profile;
+        }
+        if let Some(thread) = &self.thread {
+            let t = thread.trim();
+            if let Some(p) = thread_preset(t) {
+                return p.profile;
+            }
+            if t.starts_with("Tr") || t.starts_with("tr") || t.starts_with("TR") {
+                return ThreadProfile::Trapezoid;
+            }
+        }
+        ThreadProfile::Triangle
+    }
+
+    /// 真牙型切削參數；`None` 表示退回只切底孔。
     /// 退回條件：螺距未知、公稱徑推不出來、底孔徑不小於公稱徑
     /// （牙高 ≤ 0）、牙高（(公稱徑−底孔徑)/2）超過 0.7 個螺距
     /// （底孔太小，牙溝截面會自交）、或螺距大於底孔徑（螺旋升角
-    /// 過大，掃掠不穩）。ISO 粗牙的牙高約 0.5 個螺距，都在範圍內。
-    pub fn thread_profile(&self) -> Option<(f64, f64)> {
+    /// 過大，掃掠不穩）。ISO 粗牙與 Tr 梯形牙的牙高約 0.5 個
+    /// 螺距，都在範圍內。
+    pub fn thread_profile(&self) -> Option<ThreadCut> {
         let pitch = self.pitch.filter(|p| p.is_finite() && *p > 0.0)?;
         let nominal = self.nominal_diameter()?;
         let height = (nominal - self.diameter) / 2.0;
@@ -810,7 +970,12 @@ impl HoleSpec {
         {
             return None;
         }
-        Some((nominal, pitch))
+        Some(ThreadCut {
+            nominal_diameter: nominal,
+            pitch,
+            profile: self.effective_profile(),
+            left_hand: self.left_hand,
+        })
     }
 
     /// 這顆孔實際生效的牙型圈數上限：規格自訂值優先；自動
@@ -839,8 +1004,8 @@ impl HoleSpec {
             } else {
                 "底孔徑與公稱徑／螺距不合，牙型未切削，僅切底孔"
             }),
-            Some((_, pitch)) => depth
-                .filter(|d| *d > self.effective_max_turns(depth, pitch) * pitch)
+            Some(cut) => depth
+                .filter(|d| *d > self.effective_max_turns(depth, cut.pitch) * cut.pitch)
                 .map(|_| "牙數超過上限，牙型只切前段，其餘為底孔"),
         }
     }
@@ -2051,7 +2216,9 @@ impl Doc {
         walk(&self.nodes, spec_id) + template
     }
 
-    /// 新增共用孔規格；內容不正確時回 `Err` 且不改文件。回傳新 `spec_id`。
+    /// 新增螺紋孔規格（牙型／旋向未指定：依標示推導、右旋）；
+    /// 內容不正確時回 `Err` 且不改文件。回傳新 `spec_id`。
+    #[allow(clippy::too_many_arguments)]
     pub fn add_hole_spec(
         &mut self,
         name: String,
@@ -2062,6 +2229,24 @@ impl Doc {
         countersink: Option<HoleCountersink>,
         max_turns: Option<f64>,
     ) -> Result<String, String> {
+        self.add_hole_spec_full(name, diameter, thread, pitch, depth, countersink, max_turns, None, false)
+    }
+
+    /// 新增螺紋孔規格（含牙型 `profile` 與旋向 `left_hand`，
+    /// 與實體螺紋對齊）；`profile=None` 依標示推導。
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_hole_spec_full(
+        &mut self,
+        name: String,
+        diameter: f64,
+        thread: Option<String>,
+        pitch: Option<f64>,
+        depth: Option<f64>,
+        countersink: Option<HoleCountersink>,
+        max_turns: Option<f64>,
+        profile: Option<ThreadProfile>,
+        left_hand: bool,
+    ) -> Result<String, String> {
         let spec = HoleSpec {
             id: new_id("spec"),
             name,
@@ -2071,6 +2256,8 @@ impl Doc {
             depth,
             countersink,
             max_turns,
+            profile,
+            left_hand,
         }
         .normalized();
         spec.validate()?;
@@ -2079,8 +2266,10 @@ impl Doc {
         Ok(id)
     }
 
-    /// 編輯共用孔規格內容；全部引用它的孔在下一次 flatten 一起變。
+    /// 編輯螺紋孔規格內容（牙型／旋向未指定：依標示推導、右旋）；
+    /// 全部引用它的孔在下一次 flatten 一起變。
     /// 規格不存在或內容不正確時回 `Err` 且不改文件。
+    #[allow(clippy::too_many_arguments)]
     pub fn update_hole_spec(
         &mut self,
         spec_id: &str,
@@ -2091,6 +2280,26 @@ impl Doc {
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
         max_turns: Option<f64>,
+    ) -> Result<(), String> {
+        self.update_hole_spec_full(
+            spec_id, name, diameter, thread, pitch, depth, countersink, max_turns, None, false,
+        )
+    }
+
+    /// 編輯螺紋孔規格內容（含牙型／旋向）；全部引用它的孔一起變。
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_hole_spec_full(
+        &mut self,
+        spec_id: &str,
+        name: String,
+        diameter: f64,
+        thread: Option<String>,
+        pitch: Option<f64>,
+        depth: Option<f64>,
+        countersink: Option<HoleCountersink>,
+        max_turns: Option<f64>,
+        profile: Option<ThreadProfile>,
+        left_hand: bool,
     ) -> Result<(), String> {
         if self.hole_spec(spec_id).is_none() {
             return Err("找不到孔規格".into());
@@ -2104,6 +2313,8 @@ impl Doc {
             depth,
             countersink,
             max_turns,
+            profile,
+            left_hand,
         }
         .normalized();
         next.validate()?;
@@ -4008,16 +4219,18 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
             m,
         };
         match spec.thread_profile() {
-            // 真牙型刀具：Thread prim 的 profile=2 是內螺紋牙溝刀具
-            // （底孔圓柱＋螺旋三角牙溝，見 cadrum d123.cpp），
-            // d=公稱徑、clearance=(公稱徑−底孔徑)/2 即牙高。
+            // 真牙型刀具：Thread prim 的 profile=2/3 是內螺紋牙溝
+            // 刀具（底孔圓柱＋螺旋三角／梯形牙溝，見 cadrum
+            // d123.cpp），d=公稱徑、clearance=(公稱徑−底孔徑)/2
+            // 即牙高，hand=-1 左旋（螺旋方向反轉）。導角不適用
+            // 螺孔（入口倒角走沉孔／埋頭），leadIn 固定 0。
             // 實際切削圈數 = min(需要圈數, 上限)：上限是規格自訂
             // 值，或自動＝建議圈數（需要牙長÷螺距進位），需要
             // 長度未知（貫穿估不出宿主厚度，STEP 匯入等）才退回
             // FALLBACK_THREAD_TURNS。貫穿先估宿主厚度只切需要的
             // 牙長：薄宿主切滿固定上限是螺孔顯示慢的主因之一。
             // 超過上限的其餘孔壁由底孔圓柱刀具補切。
-            Some((nominal, pitch)) => {
+            Some(ThreadCut { nominal_diameter: nominal, pitch, profile, left_hand }) => {
                 let needed = match depth {
                     Some(d) => Some(d),
                     None => through_thread_depth(&base, hole.position, outward),
@@ -4037,8 +4250,8 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
                             ("pitch".into(), pitch),
                             ("h".into(), thread_len),
                             ("clearance".into(), (nominal - spec.diameter) / 2.0),
-                            ("profile".into(), 2.0),
-                            ("hand".into(), 1.0),
+                            ("profile".into(), profile.internal_param()),
+                            ("hand".into(), if left_hand { -1.0 } else { 1.0 }),
                             ("leadIn".into(), 0.0),
                         ]
                         .into(),
@@ -5473,27 +5686,51 @@ mod tests {
 
     #[test]
     fn thread_presets_table_values() {
-        // 內建粗牙規格表：代號、公稱徑、螺距、攻牙底孔徑（標準建議值）
-        let table: Vec<(&str, f64, f64, f64)> = THREAD_PRESETS
+        // 共用規格表（螺孔與實體螺紋同一份）：代號、標示、公稱徑
+        // （實體外徑）、螺距、攻牙底孔徑、牙型。順序即兩邊下拉順序。
+        let table: Vec<(&str, &str, f64, f64, f64, ThreadProfile)> = THREAD_PRESETS
             .iter()
-            .map(|p| (p.designation, p.nominal_diameter, p.pitch, p.tap_drill_diameter))
+            .map(|p| (p.designation, p.label, p.nominal_diameter, p.pitch, p.tap_drill_diameter, p.profile))
             .collect();
+        use ThreadProfile::{Trapezoid, Triangle};
         assert_eq!(
             table,
             vec![
-                ("M3", 3.0, 0.5, 2.5),
-                ("M4", 4.0, 0.7, 3.3),
-                ("M5", 5.0, 0.8, 4.2),
-                ("M6", 6.0, 1.0, 5.0),
-                ("M8", 8.0, 1.25, 6.8),
-                ("M10", 10.0, 1.5, 8.5),
-                ("M12", 12.0, 1.75, 10.2),
+                ("M3", "M3 × 0.5", 3.0, 0.5, 2.5, Triangle),
+                ("M4", "M4 × 0.7", 4.0, 0.7, 3.3, Triangle),
+                ("M5", "M5 × 0.8", 5.0, 0.8, 4.2, Triangle),
+                ("M6", "M6 × 1.0", 6.0, 1.0, 5.0, Triangle),
+                ("M8", "M8 × 1.25", 8.0, 1.25, 6.8, Triangle),
+                ("M10", "M10 × 1.5", 10.0, 1.5, 8.5, Triangle),
+                ("M12", "M12 × 1.75", 12.0, 1.75, 10.2, Triangle),
+                ("M14", "M14 × 2.0", 14.0, 2.0, 12.0, Triangle),
+                ("M16", "M16 × 2.0", 16.0, 2.0, 14.0, Triangle),
+                ("M20", "M20 × 2.5", 20.0, 2.5, 17.5, Triangle),
+                ("Tr8", "Tr8 × 2", 8.0, 2.0, 6.0, Trapezoid),
+                ("Tr10", "Tr10 × 2", 10.0, 2.0, 8.0, Trapezoid),
+                ("Tr12", "Tr12 × 3", 12.0, 3.0, 9.0, Trapezoid),
+                ("Tr16", "Tr16 × 4", 16.0, 4.0, 12.0, Trapezoid),
+                ("Tr20", "Tr20 × 4", 20.0, 4.0, 16.0, Trapezoid),
+                ("#8-32", "#8-32 UNC (4.17mm)", 4.166, 0.794, 3.45, Triangle),
+                ("#10-24", "#10-24 UNC (4.83mm)", 4.826, 1.058, 3.80, Triangle),
+                ("1/4-20", "1/4\"-20 UNC (6.35mm)", 6.35, 1.27, 5.11, Triangle),
+                ("5/16-18", "5/16\"-18 UNC (7.94mm)", 7.938, 1.411, 6.53, Triangle),
+                ("3/8-16", "3/8\"-16 UNC (9.53mm)", 9.525, 1.588, 7.94, Triangle),
+                ("1/2-13", "1/2\"-13 UNC (12.7mm)", 12.7, 1.954, 10.72, Triangle),
+                ("1/4-28", "1/4\"-28 UNF (6.35mm)", 6.35, 0.907, 5.41, Triangle),
+                ("3/8-24", "3/8\"-24 UNF (9.53mm)", 9.525, 1.058, 8.43, Triangle),
             ]
         );
         assert_eq!(thread_preset("M6").unwrap().label(), "M6 × 1.0");
         assert_eq!(thread_preset("m8").unwrap().label(), "M8 × 1.25");
+        assert_eq!(thread_preset("Tr12").unwrap().label(), "Tr12 × 3");
+        assert_eq!(thread_preset("Tr12 × 3").unwrap().designation, "Tr12");
+        assert_eq!(thread_preset("#8-32").unwrap().nominal_diameter, 4.166);
         assert!(thread_preset("M7").is_none());
         assert!(thread_preset("").is_none());
+        // 改螺距標示跟著改；預設螺距保留完整標示
+        assert_eq!(thread_preset("M6").unwrap().label_with_pitch(0.75), "M6 × 0.75");
+        assert_eq!(thread_preset("#8-32").unwrap().label_with_pitch(0.794), "#8-32 UNC (4.17mm)");
     }
 
     #[test]
@@ -5543,6 +5780,8 @@ mod tests {
             depth: Some(9.0),
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         });
         doc.hole_specs.push(HoleSpec {
             id: "spec_legacy2".into(),
@@ -5553,6 +5792,8 @@ mod tests {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         });
         doc.hole_specs.push(HoleSpec {
             id: "spec_legacy3".into(),
@@ -5563,6 +5804,8 @@ mod tests {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         });
         doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], "spec_legacy")
             .unwrap();
@@ -6108,18 +6351,33 @@ mod tests {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         };
         // 內建粗牙：標示解析公稱徑，牙高約半個螺距，全部可切真牙
         for p in THREAD_PRESETS {
             let s = spec(p.tap_drill_diameter, Some(&p.label()), Some(p.pitch));
             assert_eq!(s.nominal_diameter(), Some(p.nominal_diameter), "{}", p.designation);
-            assert_eq!(s.thread_profile(), Some((p.nominal_diameter, p.pitch)), "{}", p.designation);
+            assert_eq!(
+                s.thread_profile(),
+                Some(ThreadCut {
+                    nominal_diameter: p.nominal_diameter,
+                    pitch: p.pitch,
+                    profile: p.profile,
+                    left_hand: false,
+                }),
+                "{}",
+                p.designation
+            );
             assert_eq!(s.thread_notice(None), None);
         }
         // 客製標示沒有公稱徑：底孔徑＋螺距推導（M5×0.75 底孔 4.25 → 5.0）
         let custom = spec(4.25, Some("custom × 0.75"), Some(0.75));
         assert_eq!(custom.nominal_diameter(), Some(5.0));
-        assert_eq!(custom.thread_profile(), Some((5.0, 0.75)));
+        assert_eq!(
+            custom.thread_profile(),
+            Some(ThreadCut { nominal_diameter: 5.0, pitch: 0.75, profile: ThreadProfile::Triangle, left_hand: false })
+        );
         // 舊檔遷移客製規格（螺距未知）：退回底孔並提示補螺距
         let legacy = spec(5.0, Some("custom Ø5"), None);
         assert_eq!(legacy.thread_profile(), None);
@@ -6182,6 +6440,78 @@ mod tests {
         assert_eq!(params["pitch"], 1.0);
         assert_eq!(params["clearance"], 0.5);
         assert_eq!(params["profile"], 2.0);
+    }
+
+    #[test]
+    fn trapezoid_left_hand_cutter_and_legacy_json() {
+        // Tr12×3 左旋規格：牙溝刀具 profile=3（梯形）、hand=-1、
+        // d=公稱徑 12、clearance=牙高 (12-9)/2=1.5
+        let mut doc = Doc::default();
+        let solid_id = doc.add_solid(
+            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Transform::default(),
+            "方塊",
+            None,
+        );
+        let preset = thread_preset("Tr12").unwrap();
+        let spec = doc
+            .add_hole_spec_full(
+                "Tr12 左旋螺孔".into(),
+                preset.tap_drill_diameter,
+                Some(preset.label()),
+                Some(preset.pitch),
+                None,
+                None,
+                None,
+                Some(preset.profile),
+                true,
+            )
+            .unwrap();
+        doc.add_hole_target(
+            &HoleTarget::Solid(solid_id),
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Blind(12.0)),
+        )
+        .unwrap();
+        let flat = doc.flatten(false);
+        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let Geom::Prim { kind, params } = &groups[1][0].geom else { panic!("thread prim") };
+        assert_eq!(*kind, geom::PrimKind::Thread);
+        assert_eq!(params["d"], 12.0);
+        assert_eq!(params["pitch"], 3.0);
+        assert_eq!(params["clearance"], 1.5);
+        assert_eq!(params["profile"], 3.0, "梯形牙溝");
+        assert_eq!(params["hand"], -1.0, "左旋");
+        assert_eq!(params["leadIn"], 0.0, "螺孔無導角");
+        // 存檔往返保留 profile/left_hand
+        let json = serde_json::to_string(doc.hole_spec(&spec).unwrap()).unwrap();
+        assert!(json.contains("\"profile\":\"trapezoid\""), "{json}");
+        assert!(json.contains("\"left_hand\":true"), "{json}");
+        let back: HoleSpec = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.effective_profile(), ThreadProfile::Trapezoid);
+        assert!(back.left_hand);
+        // 舊檔 JSON（無 profile/left_hand）：三角牙右旋照常切削；
+        // 標示是 Tr 預設時推導梯形牙（手填標示的舊規格）
+        let legacy: HoleSpec = serde_json::from_str(
+            r#"{"id":"s1","name":"M6","diameter":5.0,"thread":"M6 × 1.0","pitch":1.0}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.profile, None);
+        assert!(!legacy.left_hand);
+        assert_eq!(legacy.effective_profile(), ThreadProfile::Triangle);
+        assert!(legacy.thread_profile().is_some());
+        let legacy_tr: HoleSpec = serde_json::from_str(
+            r#"{"id":"s2","name":"Tr12","diameter":9.0,"thread":"Tr12 × 3","pitch":3.0}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy_tr.effective_profile(), ThreadProfile::Trapezoid);
+        assert_eq!(legacy_tr.nominal_diameter(), Some(12.0));
+        // 右旋三角規格不寫 profile/left_hand 欄位（與舊檔同形）
+        let plain_json = serde_json::to_string(&legacy).unwrap();
+        assert!(!plain_json.contains("profile"), "{plain_json}");
+        assert!(!plain_json.contains("left_hand"), "{plain_json}");
     }
 
     #[test]

@@ -3,7 +3,8 @@
 use crate::Vec2;
 use ttf_parser::{Face, OutlineBuilder};
 
-/// 內建字型清單（Windows 字型檔名、繁中顯示名稱）。
+/// Windows 已知字型清單（檔名、繁中顯示名稱）：系統字型全掃
+/// 之後排在最前面並用此名稱，不再是掃描白名單（見 app platform）。
 pub const FONT_LIST: [(&str, &str); 7] = [
     ("msjh.ttc", "微軟正黑體"),
     ("msjhbd.ttc", "微軟正黑體 粗體"),

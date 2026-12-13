@@ -3,10 +3,14 @@
 //! `replace_hole_spec`。
 //!
 //! HoleSpec 是螺紋專用（V0.21）：`preset` 給內建規格代號
-//! （M3/M4/M5/M6/M8/M10/M12 粗牙）自動帶攻牙底孔徑與螺距，
+//! （與實體螺紋共用同一份預設表：M3–M20 粗牙、Tr8/Tr10/Tr12/
+//! Tr16/Tr20 梯形牙、#8-32 等 UNC／UNF，info 的 thread_presets
+//! 揭露全表）自動帶攻牙底孔徑、螺距與牙型，
 //! `diameter`／`pitch`／`thread` 可覆寫；不用 preset 就是客製規格
 //! （孔徑／螺距／名稱自填）。切削切真螺旋牙型（底孔為小徑、牙溝
-//! 切到公稱徑；圈數上限預設自動（依需要牙長÷螺距算建議圈數，
+//! 切到公稱徑；牙型 `profile`（"triangle"／"trapezoid"）與旋向
+//! `left_hand` 與實體螺紋對齊，上下導角不適用螺孔（入口倒角用
+//! countersink）；圈數上限預設自動（依需要牙長÷螺距算建議圈數，
 //! 貫穿用估計宿主厚度、盲孔用深度），`max_turns` 可自訂上限
 //! （實際切削 = min(需要圈數, 上限)；估不出厚度且未自訂時
 //! 退回 160 圈）；螺距未知或參數不合退回底孔，info 的
@@ -32,7 +36,7 @@
 
 use super::{check_name, require_hole, require_hole_target, require_spec, run_checked};
 use crate::{ApiError, Code, Kernel};
-use doc::{HoleCountersink, HoleDepth};
+use doc::{HoleCountersink, HoleDepth, ThreadProfile};
 use serde::Deserialize;
 use session::{Command, HoleSpecScope, Session};
 
@@ -104,17 +108,19 @@ fn check_spec(
     Ok(name)
 }
 
-/// 解析螺紋規格欄位：`preset`（內建代號）帶入底孔徑／螺距／標示預設，
-/// 明確給的 `diameter`／`pitch`／`thread` 覆寫預設（改螺距時標示跟著
-/// 改，例如 preset M6＋pitch 0.75 → `M6 × 0.75`，除非也給了 thread）。
-/// 沒給 preset 就是客製規格，必須給 `diameter`；`thread` 省略時由
-/// doc 補客製標示。回傳 (底孔徑, 螺紋標示, 螺距)。
+/// 解析螺紋規格欄位：`preset`（內建代號）帶入底孔徑／螺距／標示／
+/// 牙型預設，明確給的 `diameter`／`pitch`／`thread`／`profile`
+/// 覆寫預設（改螺距時標示跟著改，例如 preset M6＋pitch 0.75 →
+/// `M6 × 0.75`，除非也給了 thread）。沒給 preset 就是客製規格，
+/// 必須給 `diameter`；`thread` 省略時由 doc 補客製標示，
+/// `profile` 省略時依標示推導。回傳 (底孔徑, 螺紋標示, 螺距, 牙型)。
 fn resolve_thread(
     preset: Option<&str>,
     diameter: Option<f64>,
     thread: Option<&str>,
     pitch: Option<f64>,
-) -> Result<(f64, Option<String>, Option<f64>), ApiError> {
+    profile: Option<&str>,
+) -> Result<(f64, Option<String>, Option<f64>, Option<ThreadProfile>), ApiError> {
     let preset = match preset {
         Some(designation) => Some(doc::thread_preset(designation).ok_or_else(|| {
             ApiError::new(
@@ -136,7 +142,7 @@ fn resolve_thread(
         .ok_or_else(|| {
             ApiError::new(
                 Code::Schema,
-                "必須給 diameter（攻牙底孔徑 mm），或給 preset（M3/M4/M5/M6/M8/M10/M12）自動帶入",
+                "必須給 diameter（攻牙底孔徑 mm），或給 preset（M3–M20／Tr8–Tr20／UNC／UNF，見 info thread_presets）自動帶入",
             )
         })?;
     let pitch = pitch.or_else(|| preset.map(|p| p.pitch));
@@ -146,12 +152,22 @@ fn resolve_thread(
             None => p.label(),
         })
     });
-    Ok((diameter, thread, pitch))
+    let profile = match profile {
+        Some(name) => Some(ThreadProfile::from_str_name(name).ok_or_else(|| {
+            ApiError::new(
+                Code::Schema,
+                format!("未知牙型 profile「{name}」；可用 triangle/trapezoid"),
+            )
+        })?),
+        None => preset.map(|p| p.profile),
+    };
+    Ok((diameter, thread, pitch, profile))
 }
 
 /// 新增命名螺紋孔規格；新 spec id 出現在 created（可用 `as` 綁定）。
 /// `preset` 給內建規格代號自動帶底孔徑／螺距，`name` 省略時用螺紋
-/// 標示當名稱；客製規格給 `name`／`diameter`／`pitch`。`depth`
+/// 標示當名稱；客製規格給 `name`／`diameter`／`pitch`，
+/// `profile`／`left_hand` 對齊實體螺紋牙型與旋向。`depth`
 /// 省略＝貫穿。切真螺旋牙型：底孔徑是小徑，牙溝切到公稱徑
 /// （標示 M<數字> 推導，客製規格用底孔徑＋螺距）。
 #[allow(clippy::too_many_arguments)]
@@ -165,8 +181,10 @@ pub fn add_hole_spec(
     depth: Option<f64>,
     countersink: Option<CountersinkSpec>,
     max_turns: Option<f64>,
+    profile: Option<&str>,
+    left_hand: Option<bool>,
 ) -> Result<String, ApiError> {
-    let (diameter, thread, pitch) = resolve_thread(preset, diameter, thread, pitch)?;
+    let (diameter, thread, pitch, profile) = resolve_thread(preset, diameter, thread, pitch, profile)?;
     // 名稱省略：用螺紋標示（preset 或自填 thread）；客製又沒標示就要求命名
     let name = match name {
         Some(name) => name.to_owned(),
@@ -184,6 +202,8 @@ pub fn add_hole_spec(
             depth,
             countersink: countersink.map(CountersinkSpec::to_doc),
             max_turns,
+            profile,
+            left_hand: left_hand.unwrap_or(false),
         })
         .map_err(|e| ApiError::new(Code::Op, e))
 }
@@ -205,9 +225,11 @@ pub fn update_hole_spec(
     depth: Option<f64>,
     countersink: Option<CountersinkSpec>,
     max_turns: Option<f64>,
+    profile: Option<&str>,
+    left_hand: Option<bool>,
 ) -> Result<String, ApiError> {
     require_spec(&session.doc, spec_id)?;
-    let (diameter, thread, pitch) = resolve_thread(preset, diameter, thread, pitch)?;
+    let (diameter, thread, pitch, profile) = resolve_thread(preset, diameter, thread, pitch, profile)?;
     let name = check_spec(name, diameter, pitch, depth, countersink, max_turns)?;
     run_checked(
         session,
@@ -221,6 +243,8 @@ pub fn update_hole_spec(
             depth,
             countersink: countersink.map(CountersinkSpec::to_doc),
             max_turns,
+            profile,
+            left_hand: left_hand.unwrap_or(false),
         },
     )
 }
@@ -674,10 +698,16 @@ mod tests {
         assert_eq!(specs[2]["thread_profile"], "modeled");
         // info 揭露內建規格表，CLI 使用者查得到可用 preset
         let presets = info["thread_presets"].as_array().unwrap();
-        assert_eq!(presets.len(), 7);
+        assert_eq!(presets.len(), 23, "與實體螺紋共用同一份預設表");
         assert_eq!(presets[3]["preset"], "M6");
         assert_eq!(presets[3]["tap_drill_diameter"], 5.0);
         assert_eq!(presets[3]["pitch"], 1.0);
+        assert_eq!(presets[9]["preset"], "M20");
+        assert_eq!(presets[9]["tap_drill_diameter"], 17.5);
+        assert_eq!(presets[12]["preset"], "Tr12");
+        assert_eq!(presets[12]["label"], "Tr12 × 3");
+        assert_eq!(presets[12]["tap_drill_diameter"], 9.0);
+        assert_eq!(presets[12]["profile"], "trapezoid");
 
         // update 用 preset 換規格：客製改成 M10，底孔徑／螺距／標示一起換
         let custom_id = specs[2]["id"].as_str().unwrap().to_owned();

@@ -162,7 +162,9 @@ pub enum Command {
     /// 新增命名螺紋孔規格（V0.21 螺紋專用）：`diameter` 是攻牙底孔徑，
     /// `thread` 是螺紋標示、`pitch` 是螺距（客製規格自填，內建規格
     /// 由 UI／CLI 帶入預設值）。`max_turns` 是牙型圈數上限，
-    /// `None`＝自動（依需要牙長÷螺距算建議圈數）。單筆 Undo。
+    /// `None`＝自動（依需要牙長÷螺距算建議圈數）。`profile`
+    /// 是牙型（三角／梯形，與實體螺紋對齊；`None` 依標示推導）、
+    /// `left_hand` 左旋。單筆 Undo。
     AddHoleSpec {
         name: String,
         diameter: f64,
@@ -171,6 +173,8 @@ pub enum Command {
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
         max_turns: Option<f64>,
+        profile: Option<doc::ThreadProfile>,
+        left_hand: bool,
     },
     /// 編輯命名螺紋孔規格內容：全部引用它的孔一起變，單筆 Undo。
     UpdateHoleSpec {
@@ -182,6 +186,8 @@ pub enum Command {
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
         max_turns: Option<f64>,
+        profile: Option<doc::ThreadProfile>,
+        left_hand: bool,
     },
     /// 刪除共用孔規格；仍被孔引用時擋下並提示引用數，單筆 Undo。
     DeleteHoleSpec { spec_id: String },
@@ -1149,7 +1155,7 @@ impl Session {
                 };
                 Ok(format!("已取消編輯零件「{}」，保留原零件", state.part_name))
             }
-            Command::AddHoleSpec { name, diameter, thread, pitch, depth, countersink, max_turns } => {
+            Command::AddHoleSpec { name, diameter, thread, pitch, depth, countersink, max_turns, profile, left_hand } => {
                 // 先用暫時規格驗證，失敗不壓歷程、不留殘留
                 let probe = doc::HoleSpec {
                     id: String::new(),
@@ -1160,16 +1166,18 @@ impl Session {
                     depth,
                     countersink,
                     max_turns,
+                    profile,
+                    left_hand,
                 };
                 probe.validate()?;
                 let notice = thread_notice_suffix(&probe, depth);
                 let prev = self.doc.to_data();
-                self.doc.add_hole_spec(name.clone(), diameter, thread, pitch, depth, countersink, max_turns)?;
+                self.doc.add_hole_spec_full(name.clone(), diameter, thread, pitch, depth, countersink, max_turns, profile, left_hand)?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已新增孔規格「{}」{notice}", name.trim()))
             }
-            Command::UpdateHoleSpec { spec_id, name, diameter, thread, pitch, depth, countersink, max_turns } => {
+            Command::UpdateHoleSpec { spec_id, name, diameter, thread, pitch, depth, countersink, max_turns, profile, left_hand } => {
                 if self.doc.hole_spec(&spec_id).is_none() {
                     return Err("找不到孔規格".into());
                 }
@@ -1182,12 +1190,14 @@ impl Session {
                     depth,
                     countersink,
                     max_turns,
+                    profile,
+                    left_hand,
                 };
                 probe.validate()?;
                 let notice = thread_notice_suffix(&probe, depth);
                 let count = self.doc.hole_spec_ref_count(&spec_id);
                 let prev = self.doc.to_data();
-                self.doc.update_hole_spec(&spec_id, name.clone(), diameter, thread, pitch, depth, countersink, max_turns)?;
+                self.doc.update_hole_spec_full(&spec_id, name.clone(), diameter, thread, pitch, depth, countersink, max_turns, profile, left_hand)?;
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(format!("已更新孔規格「{}」（{count} 顆孔一起更新）{notice}", name.trim()))
@@ -3121,6 +3131,8 @@ fn step_asm() -> StepAssembly {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         })
         .unwrap();
         let spec_id = s.doc.hole_specs[0].id.clone();
@@ -3405,7 +3417,7 @@ fn step_asm() -> StepAssembly {
         let part_id = s.doc.part_library.parts[0].part_id.clone();
         s.execute(Command::AddInstance { part_id: part_id.clone(), t: Transform { p: [50.0, 0.0, 0.0], ..Default::default() } }).unwrap();
         // 第一顆 Instance 打孔：編輯零件幾何後孔要保留（instance-local）
-        s.execute(Command::AddHoleSpec { name: "孔 A".into(), diameter: 6.0, thread: None, pitch: None, depth: None, countersink: None, max_turns: None }).unwrap();
+        s.execute(Command::AddHoleSpec { name: "孔 A".into(), diameter: 6.0, thread: None, pitch: None, depth: None, countersink: None, max_turns: None, profile: None, left_hand: false }).unwrap();
         let spec_id = s.doc.hole_specs[0].id.clone();
         s.execute(Command::AddHole {
             target: HoleTarget::Instance { assembly_id: None, instance_id: solid_id.clone() },
@@ -3525,6 +3537,8 @@ fn step_asm() -> StepAssembly {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         })
         .unwrap();
         let spec_id = s.doc.hole_specs[0].id.clone();
@@ -3638,6 +3652,8 @@ fn step_asm() -> StepAssembly {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         })
         .unwrap();
         let spec_b = s.doc.hole_specs[1].id.clone();
@@ -3736,6 +3752,8 @@ fn step_asm() -> StepAssembly {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         })
         .unwrap();
         let spec_b = s.doc.hole_specs[1].id.clone();
@@ -3762,6 +3780,8 @@ fn step_asm() -> StepAssembly {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         })
         .unwrap();
         s.execute(Command::RenameSharedHole { shared_id: shared_id.clone(), name: "改名孔".into() }).unwrap();
@@ -4238,6 +4258,8 @@ fn step_asm() -> StepAssembly {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         })
         .unwrap();
         s.doc.hole_specs.last().unwrap().id.clone()
@@ -4280,6 +4302,8 @@ fn step_asm() -> StepAssembly {
                 depth: None,
                 countersink: None,
                 max_turns: None,
+                profile: None,
+                left_hand: false,
             })
             .unwrap();
         assert_eq!(msg, "已更新孔規格「孔 A：配 M6 螺絲」（2 顆孔一起更新）；底孔徑與公稱徑／螺距不合，牙型未切削，僅切底孔");
@@ -4350,6 +4374,8 @@ fn step_asm() -> StepAssembly {
             depth: Some(12.0),
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         })
         .unwrap();
         let spec_id = s.doc.hole_specs[0].id.clone();
@@ -4379,6 +4405,8 @@ fn step_asm() -> StepAssembly {
             depth: None,
             countersink: None,
             max_turns: None,
+            profile: None,
+            left_hand: false,
         })
         .unwrap();
         assert_eq!(s.doc.hole_specs[1].pitch, Some(0.75));
@@ -4392,6 +4420,8 @@ fn step_asm() -> StepAssembly {
                 depth: None,
                 countersink: None,
                 max_turns: None,
+                profile: None,
+                left_hand: false,
             })
             .unwrap_err();
         assert_eq!(err, "螺距必須大於 0");
@@ -4416,6 +4446,8 @@ fn step_asm() -> StepAssembly {
                 depth: None,
                 countersink: None,
                 max_turns: None,
+                profile: None,
+                left_hand: false,
             })
             .is_err());
         assert!(s

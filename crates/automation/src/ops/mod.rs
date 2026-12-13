@@ -162,6 +162,13 @@ pub enum Op {
         /// 牙型圈數上限；省略＝自動（依需要牙長÷螺距算建議圈數）
         #[serde(default)]
         max_turns: Option<f64>,
+        /// 牙型 `"triangle"`／`"trapezoid"`（與實體螺紋對齊）；
+        /// 省略用 preset 牙型（客製省略依標示推導）
+        #[serde(default)]
+        profile: Option<String>,
+        /// 左旋；省略＝右旋
+        #[serde(default)]
+        left_hand: Option<bool>,
     },
     UpdateHoleSpec {
         spec_id: String,
@@ -175,6 +182,13 @@ pub enum Op {
         /// 牙型圈數上限；省略＝自動（整份取代，省略即清除自訂值）
         #[serde(default)]
         max_turns: Option<f64>,
+        /// 牙型 `"triangle"`／`"trapezoid"`；省略用 preset 牙型
+        /// （整份取代，客製省略依標示推導）
+        #[serde(default)]
+        profile: Option<String>,
+        /// 左旋；省略＝右旋（整份取代）
+        #[serde(default)]
+        left_hand: Option<bool>,
     },
     DeleteHoleSpec { spec_id: String },
     AddHole {

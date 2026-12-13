@@ -7,7 +7,7 @@ use crate::chrome::{floating_frame, group_separator, Act, Menu};
 use crate::feature_ctrl::FeatureKind;
 use crate::inspector::SketchQuickAction;
 use crate::{App, SubSelection};
-use doc::SceneNode;
+use doc::{SceneNode, THREAD_PRESETS};
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Ui};
 use geom::face_prim::FacePrimKind;
 use geom::sketch::sample_entity;
@@ -25,32 +25,9 @@ use viewport_gpu::RenderInstance;
 
 const TITLE: Color32 = Color32::from_rgb(29, 79, 148);
 
-/// 螺紋規格（名稱、外徑、螺距、牙型），同 V16 `threadSpecs.ts`。
-const THREAD_PRESETS: [(&str, f64, f64, f64); 23] = [
-    ("M3 × 0.5", 3.0, 0.5, 0.0),
-    ("M4 × 0.7", 4.0, 0.7, 0.0),
-    ("M5 × 0.8", 5.0, 0.8, 0.0),
-    ("M6 × 1.0", 6.0, 1.0, 0.0),
-    ("M8 × 1.25", 8.0, 1.25, 0.0),
-    ("M10 × 1.5", 10.0, 1.5, 0.0),
-    ("M12 × 1.75", 12.0, 1.75, 0.0),
-    ("M14 × 2.0", 14.0, 2.0, 0.0),
-    ("M16 × 2.0", 16.0, 2.0, 0.0),
-    ("M20 × 2.5", 20.0, 2.5, 0.0),
-    ("Tr8 × 2", 8.0, 2.0, 1.0),
-    ("Tr10 × 2", 10.0, 2.0, 1.0),
-    ("Tr12 × 3", 12.0, 3.0, 1.0),
-    ("Tr16 × 4", 16.0, 4.0, 1.0),
-    ("Tr20 × 4", 20.0, 4.0, 1.0),
-    ("#8-32 UNC (4.17mm)", 4.166, 0.794, 0.0),
-    ("#10-24 UNC (4.83mm)", 4.826, 1.058, 0.0),
-    ("1/4\"-20 UNC (6.35mm)", 6.35, 1.27, 0.0),
-    ("5/16\"-18 UNC (7.94mm)", 7.938, 1.411, 0.0),
-    ("3/8\"-16 UNC (9.53mm)", 9.525, 1.588, 0.0),
-    ("1/2\"-13 UNC (12.7mm)", 12.7, 1.954, 0.0),
-    ("1/4\"-28 UNF (6.35mm)", 6.35, 0.907, 0.0),
-    ("3/8\"-24 UNF (9.53mm)", 9.525, 1.058, 0.0),
-];
+/// 螺紋規格預設表與螺紋孔共用 `doc::THREAD_PRESETS`
+/// （名稱、外徑＝公稱徑、螺距、攻牙底孔徑、牙型），
+/// 實體螺紋下拉與螺孔下拉項目一致。
 
 /// 正在放置基本形體：下方面板的欄位與滑鼠下的預覽位置。
 pub struct PlaceState {
@@ -1086,12 +1063,16 @@ fn thread_options(ui: &mut Ui, i18n: &I18n, params: &mut BTreeMap<String, f64>) 
     let (d, pitch, mut profile) = (get(params, "d"), get(params, "pitch"), get(params, "profile"));
     let current = THREAD_PRESETS
         .iter()
-        .find(|(_, pd, pp, pf)| (pd - d).abs() < 1e-3 && (pp - pitch).abs() < 1e-3 && *pf == profile)
-        .map_or(i18n.t("panel.thread.custom"), |p| p.0);
+        .find(|p| {
+            (p.nominal_diameter - d).abs() < 1e-3
+                && (p.pitch - pitch).abs() < 1e-3
+                && p.profile.external_param() == profile
+        })
+        .map_or(i18n.t("panel.thread.custom"), |p| p.label);
     let mut picked = None;
     egui::ComboBox::from_id_salt("thread_preset").selected_text(current).show_ui(ui, |ui| {
         for p in THREAD_PRESETS {
-            if ui.selectable_label(current == p.0, p.0).clicked() {
+            if ui.selectable_label(current == p.label, p.label).clicked() {
                 picked = Some(p);
             }
         }
@@ -1115,10 +1096,10 @@ fn thread_options(ui: &mut Ui, i18n: &I18n, params: &mut BTreeMap<String, f64>) 
     let mut lead = get(params, "leadIn") != 0.0;
     ui.checkbox(&mut lead, i18n.t("panel.thread.lead"));
     params.insert("leadIn".into(), if lead { 1.0 } else { 0.0 });
-    if let Some((_, d, pitch, profile)) = picked {
-        params.insert("d".into(), d);
-        params.insert("pitch".into(), pitch);
-        params.insert("profile".into(), profile);
+    if let Some(p) = picked {
+        params.insert("d".into(), p.nominal_diameter);
+        params.insert("pitch".into(), p.pitch);
+        params.insert("profile".into(), p.profile.external_param());
         return true;
     }
     false
