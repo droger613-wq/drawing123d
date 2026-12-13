@@ -746,6 +746,8 @@ custom_thread_diameter = "Custom thread Ø{value}"
 detail_pitch = "pitch {pitch} mm"
 detail_thread_modeled = "modeled thread Ø{nominal}"
 detail_tap_only = "tap drill only (no thread profile)"
+detail_max_turns = "cap {turns} turns"
+turns_suggested = "Suggested thread {turns} turns ({length} mm / pitch {pitch} mm)"
 detail_counterbore = "counterbore Ø{diameter} depth {depth} mm"
 detail_countersink = "countersink Ø{diameter} depth {depth} mm"
 refs = "used by {count} holes"
@@ -1144,6 +1146,11 @@ countersink_enabled = "Counterbore / countersink"
 countersink_diameter = "CBore dia."
 countersink_depth = "CBore depth"
 countersink_conical = "Conical countersink (unchecked = flat counterbore)"
+max_turns_enabled = "Custom thread turn cap"
+turns_unit = "turns"
+max_turns_auto = "Automatic cap: suggested turns = needed thread length / pitch (host thickness for through, depth for blind; select a solid first to see the suggestion)"
+max_turns_suggested = "Suggested {turns} turns ({length} mm / pitch {pitch} mm); the automatic cap is the suggested value"
+max_turns_over = "Custom cap exceeds the suggested turns: the thread will not get longer, it only adds cutting load and slows display"
 save = "Save Named Hole"
 
 [err.import2d]
@@ -1504,7 +1511,7 @@ body = "The idea: drill one hole, save its profile, then click faces elsewhere t
 
 [help.thread_holes]
 title = "Thread holes"
-body = "Define the spec once, name it, then click faces to drill automatically:\n1. Create a spec: built-in M3–M12 coarse thread (pitch and tap-drill diameter filled in), or a custom diameter/label.\n2. Select the named hole and click faces to drill repeatedly; no need to select a part first, and ordinary solids work too.\n3. Choose through or blind each time.\n4. Cutting models a real helical thread: the tap drill is the minor diameter and a 60° triangular groove is cut out to the nominal diameter (e.g. M6 cuts to Ø6). The nominal diameter comes from the label (M6), or tap drill + pitch for custom specs.\n5. Limits: at most 160 thread turns are modeled; beyond that (through holes, very deep blind holes) the bore stays at tap-drill diameter. If the pitch is unknown (legacy custom specs) or the tap drill does not fit the nominal diameter/pitch, only the tap drill is cut and drilling shows a notice. Cutting failures also fall back to the tap drill automatically. Holes from older files with a pitch become real threads on load."
+body = "Define the spec once, name it, then click faces to drill automatically:\n1. Create a spec: built-in M3–M12 coarse thread (pitch and tap-drill diameter filled in), or a custom diameter/label.\n2. Select the named hole and click faces to drill repeatedly; no need to select a part first, and ordinary solids work too.\n3. Choose through or blind each time.\n4. Cutting models a real helical thread: the tap drill is the minor diameter and a 60° triangular groove is cut out to the nominal diameter (e.g. M6 cuts to Ø6). The nominal diameter comes from the label (M6), or tap drill + pitch for custom specs.\n5. The thread turn cap is automatic by default: suggested turns = needed thread length / pitch (host thickness for through holes, depth for blind holes; select a solid first to see the suggestion in the drill area and spec dialog), and modeled turns = min(needed, cap). A spec can set a custom cap (stored in the spec, saved with the file); exceeding the suggestion only adds cutting load without a longer thread, and the dialog warns about it. If the host thickness cannot be estimated (e.g. STEP import) and no custom cap is set, the cap falls back to 160 turns and the bore beyond that stays at tap-drill diameter. If the pitch is unknown (legacy custom specs) or the tap drill does not fit the nominal diameter/pitch, only the tap drill is cut and drilling shows a notice. Cutting failures also fall back to the tap drill automatically. Holes from older files with a pitch become real threads on load."
 
 [help.exploded]
 title = "Exploded view"
@@ -1947,6 +1954,7 @@ hole_thread_blank = "Thread spec must not be blank"
 hole_thread_too_long = "Thread spec is too long"
 hole_pitch_positive = "Pitch must be greater than 0"
 hole_depth_positive = "Hole depth must be greater than 0"
+hole_max_turns_positive = "Thread turn cap must be greater than 0"
 hole_countersink_diameter = "Counterbore diameter must be greater than the hole diameter"
 hole_countersink_depth_positive = "Counterbore depth must be greater than 0"
 hole_countersink_depth_lt = "Counterbore depth must be less than the hole depth"

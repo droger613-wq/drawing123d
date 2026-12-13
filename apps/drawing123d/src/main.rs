@@ -620,7 +620,7 @@ impl App {
         }
     }
 
-    fn bbox_for_ids(&self, only_ids: Option<&[String]>) -> Option<BBox> {
+    pub(crate) fn bbox_for_ids(&self, only_ids: Option<&[String]>) -> Option<BBox> {
         let mut has_any = false;
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
@@ -3230,7 +3230,7 @@ mod i18n_tests {
             )
             .unwrap();
         let spec_id = doc2
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         for lang in ["zh-TW", "en"] {
             app.i18n.set_lang(lang);

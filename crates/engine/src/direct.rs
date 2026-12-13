@@ -281,7 +281,7 @@ impl OcctManifoldKernel {
         let mut groups_it = built.into_iter();
         let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
         for parts in groups_it {
-            acc = if *op == BoolOp::Cut && parts.len() > 1 {
+            acc = if op == BoolOp::Cut && parts.len() > 1 {
                 match acc.boolean(1, &Shape::compound(&parts)) {
                     Ok(s) => s,
                     Err(_) => acc.boolean(1, &fuse_all(parts)?)?,

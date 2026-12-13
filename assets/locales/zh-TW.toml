@@ -746,6 +746,8 @@ custom_thread_diameter = "客製螺紋 Ø{value}"
 detail_pitch = "螺距 {pitch} mm"
 detail_thread_modeled = "真牙型 Ø{nominal}"
 detail_tap_only = "僅底孔（牙型未切）"
+detail_max_turns = "上限 {turns} 圈"
+turns_suggested = "建議牙型 {turns} 圈（{length} mm ÷ 螺距 {pitch} mm）"
 detail_counterbore = "沉孔 Ø{diameter} 深 {depth} mm"
 detail_countersink = "埋頭 Ø{diameter} 深 {depth} mm"
 refs = "{count} 顆孔使用中"
@@ -1144,6 +1146,11 @@ countersink_enabled = "沉孔／埋頭"
 countersink_diameter = "沉孔徑"
 countersink_depth = "沉孔深"
 countersink_conical = "錐形埋頭（不勾選為平底沉孔）"
+max_turns_enabled = "自訂牙型圈數上限"
+turns_unit = "圈"
+max_turns_auto = "自動上限：依需要牙長÷螺距算建議圈數（貫穿依宿主厚度、盲孔依深度；先點選實體可顯示建議值）"
+max_turns_suggested = "建議 {turns} 圈（{length} mm ÷ 螺距 {pitch} mm），自動上限即建議圈數"
+max_turns_over = "自訂上限超過建議圈數：牙型不會更長，只增加切削負擔、顯示變慢"
 save = "儲存命名螺孔"
 
 [err.import2d]
@@ -1504,7 +1511,7 @@ body = "想法是「先挖好一個孔，把這個孔的外型存起來，之後
 
 [help.thread_holes]
 title = "螺紋孔"
-body = "螺紋孔是先定規格、命名，之後點面自動鑽：\n1. 建規格：內建 M3–M12 粗牙（螺距＋底孔徑自動帶入），也可以客製孔徑／標示。\n2. 命名後，選這個命名孔，點面連打，不必先選零件；一般實體也能打。\n3. 每次選貫穿或盲孔。\n4. 切削切真螺旋牙型：底孔是小徑，60° 三角牙溝往外切到公稱徑（例如 M6 切到 Ø6）；公稱徑由標示（M6）推導，客製規格用底孔徑＋螺距推導。\n5. 限制：牙型最多切 160 圈，貫穿孔或超深盲孔超過的部分是底孔；螺距未知（舊檔客製規格）或底孔徑與公稱徑／螺距不合時只切底孔，打孔時會提示。切削失敗也會自動退回底孔。舊檔有螺距的孔載入後自動變真牙型。"
+body = "螺紋孔是先定規格、命名，之後點面自動鑽：\n1. 建規格：內建 M3–M12 粗牙（螺距＋底孔徑自動帶入），也可以客製孔徑／標示。\n2. 命名後，選這個命名孔，點面連打，不必先選零件；一般實體也能打。\n3. 每次選貫穿或盲孔。\n4. 切削切真螺旋牙型：底孔是小徑，60° 三角牙溝往外切到公稱徑（例如 M6 切到 Ø6）；公稱徑由標示（M6）推導，客製規格用底孔徑＋螺距推導。\n5. 牙型圈數上限預設自動：依需要牙長÷螺距算建議圈數（貫穿用宿主厚度、盲孔用深度，先點選實體可在打孔區與規格對話框看到建議值），實際切削 = min(需要圈數, 上限)；規格可自訂上限（存規格、隨檔案保存），自訂超過建議值只增加切削負擔、牙型不會更長，對話框會提示；貫穿估不出宿主厚度（如 STEP 匯入）且未自訂時上限退回 160 圈，超過的部分是底孔；螺距未知（舊檔客製規格）或底孔徑與公稱徑／螺距不合時只切底孔，打孔時會提示。切削失敗也會自動退回底孔。舊檔有螺距的孔載入後自動變真牙型。"
 
 [help.exploded]
 title = "爆炸圖"
@@ -1947,6 +1954,7 @@ hole_thread_blank = "螺紋規格不可空白"
 hole_thread_too_long = "螺紋規格太長"
 hole_pitch_positive = "螺距必須大於 0"
 hole_depth_positive = "孔深必須大於 0"
+hole_max_turns_positive = "牙型圈數上限必須大於 0"
 hole_countersink_diameter = "沉孔直徑必須大於孔徑"
 hole_countersink_depth_positive = "沉孔深度必須大於 0"
 hole_countersink_depth_lt = "沉孔深度必須小於孔深"

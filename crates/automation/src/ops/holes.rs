@@ -6,7 +6,10 @@
 //! （M3/M4/M5/M6/M8/M10/M12 粗牙）自動帶攻牙底孔徑與螺距，
 //! `diameter`／`pitch`／`thread` 可覆寫；不用 preset 就是客製規格
 //! （孔徑／螺距／名稱自填）。切削切真螺旋牙型（底孔為小徑、牙溝
-//! 切到公稱徑，最多 160 圈；螺距未知或參數不合退回底孔，info 的
+//! 切到公稱徑；圈數上限預設自動（依需要牙長÷螺距算建議圈數，
+//! 貫穿用估計宿主厚度、盲孔用深度），`max_turns` 可自訂上限
+//! （實際切削 = min(需要圈數, 上限)；估不出厚度且未自訂時
+//! 退回 160 圈）；螺距未知或參數不合退回底孔，info 的
 //! hole_specs.thread_profile 揭露 modeled／tap_drill_only）。
 //! 孔是 host-local：只影響打孔的那個宿主——一般實體（`solid_id`，
 //! 不必先變零件）、Instance 節點（`instance_id`）、或組裝實例
@@ -72,6 +75,7 @@ fn check_spec(
     pitch: Option<f64>,
     depth: Option<f64>,
     countersink: Option<CountersinkSpec>,
+    max_turns: Option<f64>,
 ) -> Result<String, ApiError> {
     let name = check_name(name, "孔規格")?;
     if !diameter.is_finite() || diameter <= 0.0 {
@@ -82,6 +86,12 @@ fn check_spec(
     }
     if depth.is_some_and(|d| !d.is_finite() || d <= 0.0) {
         return Err(ApiError::new(Code::Schema, "孔深 depth 必須是大於 0 的有限數值（mm）；省略表示貫穿"));
+    }
+    if max_turns.is_some_and(|t| !t.is_finite() || t <= 0.0) {
+        return Err(ApiError::new(
+            Code::Schema,
+            "牙型圈數上限 max_turns 必須是大於 0 的有限數值（圈）；省略表示自動（依需要牙長÷螺距算建議圈數）",
+        ));
     }
     if let Some(cs) = countersink
         && (!cs.diameter.is_finite() || cs.diameter <= 0.0 || !cs.depth.is_finite() || cs.depth <= 0.0)
@@ -154,6 +164,7 @@ pub fn add_hole_spec(
     pitch: Option<f64>,
     depth: Option<f64>,
     countersink: Option<CountersinkSpec>,
+    max_turns: Option<f64>,
 ) -> Result<String, ApiError> {
     let (diameter, thread, pitch) = resolve_thread(preset, diameter, thread, pitch)?;
     // 名稱省略：用螺紋標示（preset 或自填 thread）；客製又沒標示就要求命名
@@ -163,7 +174,7 @@ pub fn add_hole_spec(
             ApiError::new(Code::Schema, "客製螺紋規格必須給 name 命名（或給 preset／thread）")
         })?,
     };
-    let name = check_spec(&name, diameter, pitch, depth, countersink)?;
+    let name = check_spec(&name, diameter, pitch, depth, countersink, max_turns)?;
     session
         .execute(Command::AddHoleSpec {
             name,
@@ -172,12 +183,14 @@ pub fn add_hole_spec(
             pitch,
             depth,
             countersink: countersink.map(CountersinkSpec::to_doc),
+            max_turns,
         })
         .map_err(|e| ApiError::new(Code::Op, e))
 }
 
-/// 編輯命名螺紋孔規格內容（整份取代：省略的 `depth`／`countersink`
-/// 變成沒有；`preset` 可帶入底孔徑／螺距／標示預設，明確欄位覆寫）；
+/// 編輯命名螺紋孔規格內容（整份取代：省略的 `depth`／`countersink`／
+/// `max_turns` 變成沒有／自動；`preset` 可帶入底孔徑／螺距／標示
+/// 預設，明確欄位覆寫）；
 /// 全部引用它的孔一起變。
 #[allow(clippy::too_many_arguments)]
 pub fn update_hole_spec(
@@ -191,10 +204,11 @@ pub fn update_hole_spec(
     pitch: Option<f64>,
     depth: Option<f64>,
     countersink: Option<CountersinkSpec>,
+    max_turns: Option<f64>,
 ) -> Result<String, ApiError> {
     require_spec(&session.doc, spec_id)?;
     let (diameter, thread, pitch) = resolve_thread(preset, diameter, thread, pitch)?;
-    let name = check_spec(name, diameter, pitch, depth, countersink)?;
+    let name = check_spec(name, diameter, pitch, depth, countersink, max_turns)?;
     run_checked(
         session,
         kernel,
@@ -206,6 +220,7 @@ pub fn update_hole_spec(
             pitch,
             depth,
             countersink: countersink.map(CountersinkSpec::to_doc),
+            max_turns,
         },
     )
 }
@@ -617,7 +632,7 @@ mod tests {
                 json!({"op": "add_hole_spec", "name": "M8 深孔", "preset": "m8",
                        "diameter": 7.0, "depth": 12, "as": "m8"}),
                 json!({"op": "add_hole_spec", "name": "客製細牙", "diameter": 4.5,
-                       "pitch": 0.75, "thread": "M5 × 0.75", "as": "custom"}),
+                       "pitch": 0.75, "thread": "M5 × 0.75", "max_turns": 12, "as": "custom"}),
                 json!({"op": "add_hole", "instance_id": node_id, "position": [0, 0, 10],
                        "direction": [0, 0, 1], "spec_id": "$m6", "as": "hole"}),
             ],
@@ -635,6 +650,8 @@ mod tests {
         assert_eq!(specs[0]["depth"], Value::Null, "省略 depth＝貫穿");
         assert_eq!(specs[0]["nominal_diameter"], 6.0, "標示推導公稱徑");
         assert_eq!(specs[0]["thread_profile"], "modeled", "M6 切真牙型");
+        assert_eq!(specs[0]["max_turns"], Value::Null, "省略 max_turns＝自動上限");
+        assert_eq!(specs[2]["max_turns"], 12.0, "自訂牙型圈數上限");
         assert_eq!(specs[0]["ref_count"], 1);
         // query 揭露孔的規格螺紋／螺距／底孔徑
         let q = query(&dir, "threaded.d123");
@@ -678,12 +695,14 @@ mod tests {
         assert_eq!(updated["diameter"], 8.5);
         assert_eq!(updated["pitch"], 1.5);
         assert_eq!(updated["thread"], "M10 × 1.5");
+        assert_eq!(updated["max_turns"], Value::Null, "update 省略 max_turns 回自動");
 
         // 錯誤路徑：未知 preset、沒給 diameter 也沒 preset、螺距不合法
         for (i, op) in [
             json!({"op": "add_hole_spec", "preset": "M7"}),
             json!({"op": "add_hole_spec", "name": "沒孔徑"}),
             json!({"op": "add_hole_spec", "name": "壞螺距", "diameter": 5, "pitch": 0}),
+            json!({"op": "add_hole_spec", "name": "壞上限", "diameter": 5, "pitch": 1, "max_turns": 0}),
             json!({"op": "add_hole_spec", "diameter": 5, "pitch": 0.75}),
         ]
         .into_iter()

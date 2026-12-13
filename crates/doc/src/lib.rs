@@ -715,11 +715,13 @@ pub fn thread_preset(designation: &str) -> Option<&'static ThreadPreset> {
 /// `depth=None` 是貫穿，`Some(mm)` 是盲孔深（自打孔面起算）。
 /// 沉孔／埋頭保留（螺孔也可加沉孔）。改這裡的內容，全部引用它的孔一起變。
 ///
-/// 相容：不新增欄位、不升 `.d123` 版本。舊檔規格只要有 `pitch`，
+/// 相容：不升 `.d123` 版本。舊檔規格只要有 `pitch`，
 /// 載入後既有孔自動變真牙型（幾何會變，這是本版的預期行為）；
 /// `pitch=None` 的舊檔遷移客製規格（螺距未知）維持只切底孔，
-/// 編輯規格補上螺距後即切真牙。舊版 app 讀新檔：欄位不變，
-/// 照舊只切底孔，不會拒絕檔案。
+/// 編輯規格補上螺距後即切真牙。`max_turns` 是後加的可選欄位
+/// （比照 `pitch`）：舊檔沒有＝自動（依需要長度÷螺距算建議圈數），
+/// 舊版 app 讀新檔會忽略它、照舊用固定上限切，不會拒絕檔案
+/// （存回時自訂值遺失，與 `pitch` 的既有取捨相同）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HoleSpec {
     pub id: String,
@@ -736,15 +738,34 @@ pub struct HoleSpec {
     pub depth: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub countersink: Option<HoleCountersink>,
+    /// 牙型切削圈數上限（自訂）：`None`＝自動，依這顆孔需要的
+    /// 牙長（盲孔用深度、貫穿用估計宿主厚度）÷螺距算建議圈數
+    /// （見 `suggested_thread_turns`／`effective_max_turns`）。
+    /// 存規格而非全域設定：上限跟著命名規格走、隨 `.d123` 保存，
+    /// 改規格全部引用孔一起變，與深度／螺距同一套語義。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<f64>,
 }
 
-/// 真牙型切削的牙數（圈數）上限：效能保護。貫穿孔先以宿主幾何外框
-/// 估厚度、只切需要的牙長（薄宿主不切滿上限，見 `apply_holes`）；
-/// 估不出厚度（STEP 匯入等）或厚度超過上限時，牙型只切前
-/// `MAX_THREAD_TURNS` 圈，之後的孔壁是底孔徑；盲孔深超過上限時
-/// 同樣只切前段（打孔時提示，見 `thread_notice`）。
-/// 上限 160 圈涵蓋 100mm 厚 M6×1.0 貫穿（100 圈）這類常見厚件。
-pub const MAX_THREAD_TURNS: f64 = 160.0;
+/// 牙長估不出來時的圈數上限退路：貫穿孔估不出宿主厚度
+/// （STEP 匯入等，見 `apply_holes`）且規格沒自訂上限時，
+/// 牙型切前 `FALLBACK_THREAD_TURNS` 圈，之後的孔壁是底孔徑。
+/// 160 圈涵蓋 100mm 厚 M6×1.0 貫穿（100 圈）這類常見厚件；
+/// 估得出厚度／盲孔深度時上限改依建議值（自動）或自訂值，
+/// 不再被這個固定值封頂。
+pub const FALLBACK_THREAD_TURNS: f64 = 160.0;
+
+/// 建議牙型圈數：需要的牙長（盲孔深度或貫穿宿主厚度，mm）
+/// 除以螺距、無條件進位到整圈（至少 1 圈）。長度或螺距
+/// 不合法（非有限、≤0）回 `None`，呼叫端退回
+/// `FALLBACK_THREAD_TURNS`。UI 顯示建議值與自動上限共用此函式，
+/// 保證畫面數字與實際切削一致。
+pub fn suggested_thread_turns(length_mm: f64, pitch: f64) -> Option<f64> {
+    if !length_mm.is_finite() || length_mm <= 0.0 || !pitch.is_finite() || pitch <= 0.0 {
+        return None;
+    }
+    Some((length_mm / pitch).ceil().max(1.0))
+}
 
 impl HoleSpec {
     /// 公稱徑（大徑，mm）推導：優先解析螺紋標示開頭的 `M<數字>`
@@ -792,10 +813,25 @@ impl HoleSpec {
         Some((nominal, pitch))
     }
 
+    /// 這顆孔實際生效的牙型圈數上限：規格自訂值優先；自動
+    /// （`max_turns=None`）依需要牙長 `needed_len`（盲孔深度／
+    /// 貫穿估計宿主厚度，mm）算建議圈數；需要長度未知
+    /// （貫穿估不出厚度）退回 `FALLBACK_THREAD_TURNS`。
+    /// 實際切削圈數 = min(需要圈數, 本上限)，見 `apply_holes`。
+    pub fn effective_max_turns(&self, needed_len: Option<f64>, pitch: f64) -> f64 {
+        if let Some(turns) = self.max_turns.filter(|t| t.is_finite() && *t > 0.0) {
+            return turns;
+        }
+        needed_len
+            .and_then(|len| suggested_thread_turns(len, pitch))
+            .unwrap_or(FALLBACK_THREAD_TURNS)
+    }
+
     /// 牙型未切／只切前段時的中文提示（session 串在操作訊息後，
     /// core_msg 同步翻譯）；真牙型完整切削時回 `None`。
     /// `depth` 是這顆孔的實際深度（`None` 貫穿：宿主厚度未知，
-    /// 不因牙數上限提示，限制寫在 help）。
+    /// 不因牙數上限提示，限制寫在 help）。自動上限等於建議圈數，
+    /// 盲孔永遠切滿、不提示；只有自訂上限小於需要圈數才提示。
     pub fn thread_notice(&self, depth: Option<f64>) -> Option<&'static str> {
         match self.thread_profile() {
             None => Some(if self.pitch.is_none() {
@@ -804,7 +840,7 @@ impl HoleSpec {
                 "底孔徑與公稱徑／螺距不合，牙型未切削，僅切底孔"
             }),
             Some((_, pitch)) => depth
-                .filter(|d| *d > MAX_THREAD_TURNS * pitch)
+                .filter(|d| *d > self.effective_max_turns(depth, pitch) * pitch)
                 .map(|_| "牙數超過上限，牙型只切前段，其餘為底孔"),
         }
     }
@@ -832,6 +868,9 @@ impl HoleSpec {
         }
         if self.depth.is_some_and(|d| !d.is_finite() || d <= 0.0) {
             return Err("孔深必須大於 0".into());
+        }
+        if self.max_turns.is_some_and(|t| !t.is_finite() || t <= 0.0) {
+            return Err("牙型圈數上限必須大於 0".into());
         }
         if let Some(cs) = self.countersink {
             if !cs.diameter.is_finite() || cs.diameter <= self.diameter {
@@ -2021,6 +2060,7 @@ impl Doc {
         pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
+        max_turns: Option<f64>,
     ) -> Result<String, String> {
         let spec = HoleSpec {
             id: new_id("spec"),
@@ -2030,6 +2070,7 @@ impl Doc {
             pitch,
             depth,
             countersink,
+            max_turns,
         }
         .normalized();
         spec.validate()?;
@@ -2049,6 +2090,7 @@ impl Doc {
         pitch: Option<f64>,
         depth: Option<f64>,
         countersink: Option<HoleCountersink>,
+        max_turns: Option<f64>,
     ) -> Result<(), String> {
         if self.hole_spec(spec_id).is_none() {
             return Err("找不到孔規格".into());
@@ -2061,6 +2103,7 @@ impl Doc {
             pitch,
             depth,
             countersink,
+            max_turns,
         }
         .normalized();
         next.validate()?;
@@ -3968,17 +4011,22 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
             // 真牙型刀具：Thread prim 的 profile=2 是內螺紋牙溝刀具
             // （底孔圓柱＋螺旋三角牙溝，見 cadrum d123.cpp），
             // d=公稱徑、clearance=(公稱徑−底孔徑)/2 即牙高。
-            // 牙數上限保護效能：牙型只切前 MAX_THREAD_TURNS 圈，
-            // 貫穿／超深盲孔的其餘孔壁由底孔圓柱刀具補切。
-            // 貫穿先估宿主厚度只切需要的牙長：薄宿主以前也切滿
-            // 上限圈數，是螺孔顯示慢的主因之一；估不出厚度
-            // （STEP 匯入）才切滿上限。
+            // 實際切削圈數 = min(需要圈數, 上限)：上限是規格自訂
+            // 值，或自動＝建議圈數（需要牙長÷螺距進位），需要
+            // 長度未知（貫穿估不出宿主厚度，STEP 匯入等）才退回
+            // FALLBACK_THREAD_TURNS。貫穿先估宿主厚度只切需要的
+            // 牙長：薄宿主切滿固定上限是螺孔顯示慢的主因之一。
+            // 超過上限的其餘孔壁由底孔圓柱刀具補切。
             Some((nominal, pitch)) => {
-                let cap = MAX_THREAD_TURNS * pitch;
-                let want = match depth {
-                    Some(d) => d,
-                    None => through_thread_depth(&base, hole.position, outward)
-                        .map_or(cap, |need| need + pitch),
+                let needed = match depth {
+                    Some(d) => Some(d),
+                    None => through_thread_depth(&base, hole.position, outward),
+                };
+                let cap = spec.effective_max_turns(needed, pitch) * pitch;
+                let want = match needed {
+                    Some(need) if depth.is_none() => need + pitch,
+                    Some(need) => need,
+                    None => cap,
                 };
                 let thread_len = margin + want.min(cap);
                 cutters.push(Operand {
@@ -4355,10 +4403,10 @@ mod tests {
         assert_eq!(doc.shared_hole(&shared).unwrap().name, "圓孔");
 
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         assert_eq!(doc.hole_spec(&spec).unwrap().name, "M6 螺孔");
-        doc.update_hole_spec(&spec, "配底座的孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+        doc.update_hole_spec(&spec, "配底座的孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         assert_eq!(doc.hole_spec(&spec).unwrap().name, "配底座的孔");
 
@@ -5229,7 +5277,7 @@ mod tests {
         let (mut doc, id) = doc_with_assembly();
         let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
         let spec_a = doc
-            .add_hole_spec("孔 A：配 M6 螺絲".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .add_hole_spec("孔 A：配 M6 螺絲".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         // 只在 proto 0 的兩顆實例打孔；proto 1 那顆不打
         doc.add_hole(Some(&id), &ids[0], [1.0, 2.0, 10.0], [0.0, 0.0, 2.0], &spec_a).unwrap();
@@ -5244,7 +5292,7 @@ mod tests {
         let before = flat[0].geom.clone().into_owned();
 
         // 改規格內容：全部引用孔 A 的孔一起變徑，幾何（與 geom_key 輸入）跟著變
-        doc.update_hole_spec(&spec_a, "孔 A：配 M6 螺絲".into(), 10.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+        doc.update_hole_spec(&spec_a, "孔 A：配 M6 螺絲".into(), 10.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         let flat = doc.flatten(false);
         assert_eq!(hole_cutter_radius(&flat[0]), 5.0);
@@ -5260,8 +5308,8 @@ mod tests {
         let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
         let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
         let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
-        let spec_a = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None).unwrap();
-        let spec_b = doc.add_hole_spec("孔 B".into(), 8.0, None, None, None, None).unwrap();
+        let spec_a = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None).unwrap();
+        let spec_b = doc.add_hole_spec("孔 B".into(), 8.0, None, None, None, None, None).unwrap();
         let hole0 = doc.add_hole(Some(&id), &ids[0], [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
         doc.add_hole(Some(&id), &ids[2], [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
         doc.add_hole(None, &node_id, [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
@@ -5310,8 +5358,7 @@ mod tests {
                 Some("M6 × 1.0".into()),
                 Some(1.0),
                 Some(12.0),
-                Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: true }),
-            )
+                Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: true }), None)
             .unwrap();
         doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
         let flat = doc.flatten(false);
@@ -5338,8 +5385,7 @@ mod tests {
             None,
             None,
             Some(12.0),
-            Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }),
-        )
+            Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }), None)
         .unwrap();
         let flat = doc.flatten(false);
         let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
@@ -5353,9 +5399,9 @@ mod tests {
     fn hole_spec_validation_and_bad_hole_leave_no_residue() {
         let (mut doc, id) = doc_with_assembly();
         let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
-        assert!(doc.add_hole_spec("  ".into(), 6.0, None, None, None, None).is_err());
-        assert!(doc.add_hole_spec("孔".into(), 0.0, None, None, None, None).is_err());
-        assert!(doc.add_hole_spec("孔".into(), 6.0, None, None, Some(-1.0), None).is_err());
+        assert!(doc.add_hole_spec("  ".into(), 6.0, None, None, None, None, None).is_err());
+        assert!(doc.add_hole_spec("孔".into(), 0.0, None, None, None, None, None).is_err());
+        assert!(doc.add_hole_spec("孔".into(), 6.0, None, None, Some(-1.0), None, None).is_err());
         assert!(doc
             .add_hole_spec(
                 "孔".into(),
@@ -5363,8 +5409,7 @@ mod tests {
                 None,
                 None,
                 Some(5.0),
-                Some(HoleCountersink { diameter: 6.0, depth: 2.0, conical: false }),
-            )
+                Some(HoleCountersink { diameter: 6.0, depth: 2.0, conical: false }), None)
             .is_err());
         assert!(doc
             .add_hole_spec(
@@ -5373,18 +5418,17 @@ mod tests {
                 None,
                 None,
                 Some(5.0),
-                Some(HoleCountersink { diameter: 10.0, depth: 5.0, conical: false }),
-            )
+                Some(HoleCountersink { diameter: 10.0, depth: 5.0, conical: false }), None)
             .is_err());
         assert!(doc.hole_specs.is_empty());
 
-        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None).unwrap();
+        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None).unwrap();
         assert!(doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0; 3], &spec).is_err());
         assert!(doc.add_hole(Some(&id), "i_nope", [0.0; 3], [0.0, 0.0, 1.0], &spec).is_err());
         assert!(doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0, 0.0, 1.0], "spec_nope").is_err());
         assert!(doc.holes_for(Some(&id), &inst_id).unwrap().is_empty());
         // 更新成不正確內容不改原規格
-        assert!(doc.update_hole_spec(&spec, "孔 A".into(), -1.0, None, None, None, None).is_err());
+        assert!(doc.update_hole_spec(&spec, "孔 A".into(), -1.0, None, None, None, None, None).is_err());
         assert_eq!(doc.hole_spec(&spec).unwrap().diameter, 6.0);
     }
 
@@ -5400,8 +5444,7 @@ mod tests {
                 Some("M6 × 1.0".into()),
                 Some(1.0),
                 Some(15.0),
-                Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }),
-            )
+                Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }), None)
             .unwrap();
         assert!(doc.to_project_json().unwrap().contains("\"version\":6"));
         doc.add_hole(Some(&id), &inst_id, [1.0, 2.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
@@ -5466,14 +5509,13 @@ mod tests {
                 Some(preset.label()),
                 Some(preset.pitch),
                 None,
-                None,
-            )
+                None, None)
             .unwrap();
         doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
         assert_eq!(hole_cutter_radius(&doc.flatten(false)[0]), 2.5);
         // 客製規格：孔徑／螺距自填，沒給標示自動補客製標示
         let custom = doc
-            .add_hole_spec("客製細牙".into(), 4.5, None, Some(0.75), Some(8.0), None)
+            .add_hole_spec("客製細牙".into(), 4.5, None, Some(0.75), Some(8.0), None, None)
             .unwrap();
         let custom = doc.hole_spec(&custom).unwrap();
         assert_eq!(custom.thread.as_deref(), Some("custom × 0.75"));
@@ -5481,8 +5523,8 @@ mod tests {
         assert_eq!(custom.depth, Some(8.0));
         // 螺距不合法擋下且不留殘留
         let before = doc.hole_specs.len();
-        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(0.0), None, None).is_err());
-        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(-0.5), None, None).is_err());
+        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(0.0), None, None, None).is_err());
+        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(-0.5), None, None, None).is_err());
         assert_eq!(doc.hole_specs.len(), before);
     }
 
@@ -5500,6 +5542,7 @@ mod tests {
             pitch: None,
             depth: Some(9.0),
             countersink: None,
+            max_turns: None,
         });
         doc.hole_specs.push(HoleSpec {
             id: "spec_legacy2".into(),
@@ -5509,6 +5552,7 @@ mod tests {
             pitch: None,
             depth: None,
             countersink: None,
+            max_turns: None,
         });
         doc.hole_specs.push(HoleSpec {
             id: "spec_legacy3".into(),
@@ -5518,6 +5562,7 @@ mod tests {
             pitch: Some(0.75),
             depth: None,
             countersink: None,
+            max_turns: None,
         });
         doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], "spec_legacy")
             .unwrap();
@@ -5990,7 +6035,7 @@ mod tests {
         );
         let target = HoleTarget::Solid(solid_id.clone());
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), Some(12.0), None)
+            .add_hole_spec("M6 螺孔".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), Some(12.0), None, None)
             .unwrap();
         doc.add_hole_target(&target, [-5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Through)).unwrap();
         doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(5.0))).unwrap();
@@ -6018,7 +6063,7 @@ mod tests {
         assert!((heights[2] - 12.6).abs() < 1e-9, "無覆寫用規格深 12：{}", heights[2]);
 
         // 改規格深度只影響無覆寫的那顆，覆寫的兩顆不變
-        doc.update_hole_spec(&spec, "M6 螺孔".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), Some(8.0), None)
+        doc.update_hole_spec(&spec, "M6 螺孔".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), Some(8.0), None, None)
             .unwrap();
         let flat = doc.flatten(false);
         let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
@@ -6033,7 +6078,7 @@ mod tests {
         assert!((heights[2] - 8.6).abs() < 1e-9, "規格深改 8：{}", heights[2]);
 
         // 單顆換規格（覆寫保留）、此宿主批次換規格、刪孔
-        let spec_b = doc.add_hole_spec("孔 B".into(), 4.0, None, None, None, None).unwrap();
+        let spec_b = doc.add_hole_spec("孔 B".into(), 4.0, None, None, None, None, None).unwrap();
         doc.set_hole_spec_target(&target, &holes[1].id, &spec_b).unwrap();
         let holes = doc.holes_for_target(&target).unwrap();
         assert_eq!(holes[1].spec_id, spec_b);
@@ -6062,6 +6107,7 @@ mod tests {
             pitch,
             depth: None,
             countersink: None,
+            max_turns: None,
         };
         // 內建粗牙：標示解析公稱徑，牙高約半個螺距，全部可切真牙
         for p in THREAD_PRESETS {
@@ -6085,10 +6131,14 @@ mod tests {
             .thread_notice(None)
             .unwrap()
             .contains("僅切底孔"));
-        // 盲孔深超過牙數上限：提示牙型只切前段；上限內不提示
+        // 自動上限＝建議圈數：盲孔再深都切滿、不提示
         let m6 = spec(5.0, Some("M6 × 1.0"), Some(1.0));
-        assert_eq!(m6.thread_notice(Some(MAX_THREAD_TURNS)), None);
-        assert!(m6.thread_notice(Some(MAX_THREAD_TURNS + 1.0)).unwrap().contains("牙數超過上限"));
+        assert_eq!(m6.thread_notice(Some(500.0)), None);
+        // 自訂上限小於需要圈數：提示牙型只切前段；上限內不提示
+        let mut capped = m6.clone();
+        capped.max_turns = Some(10.0);
+        assert_eq!(capped.thread_notice(Some(10.0)), None);
+        assert!(capped.thread_notice(Some(11.0)).unwrap().contains("牙數超過上限"));
     }
 
     #[test]
@@ -6102,14 +6152,15 @@ mod tests {
         );
         let target = HoleTarget::Solid(solid_id);
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         // 盲孔 6（上限內）：一支真牙型刀具，長 = margin 0.5 + 6
         doc.add_hole_target(&target, [-5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(6.0))).unwrap();
-        // 貫穿（宿主高 20、孔在 z=10）：估厚度只切需要的牙長
-        // （10＋1 螺距餘裕），不切滿上限；底孔圓柱補確保打通
+        // 貫穿（宿主高 20、孔在 z=10）：估厚度 10，自動上限＝
+        // 建議 10 圈，只切需要的牙長；底孔圓柱補確保打通
         doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Through)).unwrap();
-        // 盲孔 200（超過 160 圈上限）：牙型切前 160mm＋底孔圓柱切到孔底
+        // 盲孔 200（自動上限＝建議 200 圈，不再被固定 160 封頂）：
+        // 牙型切滿 200mm，不必底孔圓柱補切
         doc.add_hole_target(&target, [5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(200.0))).unwrap();
         let flat = doc.flatten(false);
         let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
@@ -6120,12 +6171,11 @@ mod tests {
                 other => panic!("prim cutter: {other:?}"),
             })
             .collect();
-        assert_eq!(kinds.len(), 5, "{kinds:?}");
+        assert_eq!(kinds.len(), 4, "{kinds:?}");
         assert_eq!(kinds[0], (geom::PrimKind::Thread, 6.5), "盲孔真牙型刀具");
-        assert_eq!(kinds[1], (geom::PrimKind::Thread, 11.5), "貫穿只切估計厚度牙長");
+        assert_eq!(kinds[1], (geom::PrimKind::Thread, 10.5), "貫穿只切估計厚度牙長");
         assert!(kinds[2].0 == geom::PrimKind::Cylinder && kinds[2].1 > 10_000.0, "貫穿底孔補切");
-        assert_eq!(kinds[3], (geom::PrimKind::Thread, 160.5), "超深盲孔牙型切前段");
-        assert_eq!(kinds[4], (geom::PrimKind::Cylinder, 200.5), "超深盲孔底孔切到孔底");
+        assert_eq!(kinds[3], (geom::PrimKind::Thread, 200.5), "自動上限依深度算，超深盲孔切滿");
         // 牙型刀具參數：d=公稱徑、clearance=牙高、profile=2 內螺紋
         let Geom::Prim { params, .. } = &groups[1][0].geom else { panic!("thread prim") };
         assert_eq!(params["d"], 6.0);
@@ -6137,7 +6187,7 @@ mod tests {
     #[test]
     fn through_thread_covers_thick_host() {
         // bolt2.d123 回歸：100mm 方塊 M6×1.0 貫穿，舊上限 48 圈
-        // 牙型只到一半；現在估厚度切滿 100mm（＋1 螺距餘裕）。
+        // 牙型只到一半；現在自動上限＝建議 100 圈，切滿 100mm。
         let mut doc = Doc::default();
         let solid_id = doc.add_solid(
             Geom::Prim {
@@ -6149,7 +6199,7 @@ mod tests {
             None,
         );
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         doc.add_hole_target(
             &HoleTarget::Solid(solid_id),
@@ -6168,7 +6218,70 @@ mod tests {
                 _ => None,
             })
             .expect("thread cutter");
-        assert_eq!(thread_h, 101.5, "margin 0.5＋厚度 100＋餘裕 1");
+        assert_eq!(thread_h, 100.5, "margin 0.5＋建議 100 圈×螺距 1");
+    }
+
+    #[test]
+    fn thread_turn_suggestion_custom_cap_and_legacy_compat() {
+        // 建議值：需要牙長÷螺距無條件進位、至少 1 圈；不合法回 None
+        assert_eq!(suggested_thread_turns(100.0, 1.0), Some(100.0));
+        assert_eq!(suggested_thread_turns(10.0, 1.25), Some(8.0));
+        assert_eq!(suggested_thread_turns(10.1, 1.25), Some(9.0));
+        assert_eq!(suggested_thread_turns(0.2, 1.0), Some(1.0));
+        assert_eq!(suggested_thread_turns(0.0, 1.0), None);
+        assert_eq!(suggested_thread_turns(10.0, 0.0), None);
+        assert_eq!(suggested_thread_turns(f64::NAN, 1.0), None);
+
+        // 自動預設：上限＝建議值；需要長度未知退回 160；自訂優先
+        let mut doc = Doc::default();
+        let solid_id = doc.add_solid(
+            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Transform::default(),
+            "方塊",
+            None,
+        );
+        let target = HoleTarget::Solid(solid_id);
+        let auto = doc
+            .add_hole_spec("M6 自動".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
+            .unwrap();
+        let auto_spec = doc.hole_spec(&auto).unwrap().clone();
+        assert_eq!(auto_spec.max_turns, None, "預設自動");
+        assert_eq!(auto_spec.effective_max_turns(Some(100.0), 1.0), 100.0);
+        assert_eq!(auto_spec.effective_max_turns(None, 1.0), FALLBACK_THREAD_TURNS);
+
+        // 自訂上限生效：實際圈數 = min(需要, 上限)，其餘底孔補切
+        let capped = doc
+            .add_hole_spec("M6 上限10".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, Some(10.0))
+            .unwrap();
+        assert_eq!(doc.hole_spec(&capped).unwrap().effective_max_turns(Some(100.0), 1.0), 10.0);
+        doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &capped, Some(HoleDepth::Blind(200.0))).unwrap();
+        let flat = doc.flatten(false);
+        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let kinds: Vec<(geom::PrimKind, f64)> = groups[1]
+            .iter()
+            .map(|op| match &op.geom {
+                Geom::Prim { kind, params } => (*kind, params["h"]),
+                other => panic!("prim cutter: {other:?}"),
+            })
+            .collect();
+        assert_eq!(kinds, vec![(geom::PrimKind::Thread, 10.5), (geom::PrimKind::Cylinder, 200.5)], "自訂 10 圈＋底孔補到孔底");
+        // 上限不合法擋下
+        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(1.0), None, None, Some(0.0)).is_err());
+        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(1.0), None, None, Some(f64::INFINITY)).is_err());
+
+        // 舊檔相容：沒有 max_turns 欄位的規格 JSON 載入為自動；
+        // 自訂值存檔往返保留，自動不寫欄位
+        let legacy: HoleSpec = serde_json::from_str(
+            r#"{"id":"s1","name":"M6","diameter":5.0,"thread":"M6 × 1.0","pitch":1.0}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.max_turns, None, "舊檔＝自動");
+        let auto_json = serde_json::to_string(&legacy).unwrap();
+        assert!(!auto_json.contains("max_turns"), "自動不寫欄位：{auto_json}");
+        let custom_json = serde_json::to_string(doc.hole_spec(&capped).unwrap()).unwrap();
+        assert!(custom_json.contains("\"max_turns\":10.0"), "{custom_json}");
+        let back: HoleSpec = serde_json::from_str(&custom_json).unwrap();
+        assert_eq!(back.max_turns, Some(10.0));
     }
 
     #[test]
@@ -6184,7 +6297,7 @@ mod tests {
                 None,
             );
             let spec = doc
-                .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), pitch, Some(6.0), None)
+                .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), pitch, Some(6.0), None, None)
                 .unwrap();
             doc.add_hole_target(
                 &HoleTarget::Solid(solid_id),
@@ -6222,7 +6335,7 @@ mod tests {
             None,
         );
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         let target = HoleTarget::Solid(solid_id.clone());
         doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(6.0))).unwrap();
@@ -6258,7 +6371,7 @@ mod tests {
         // 舊檔的 Instance 孔沒有 depth_override：用規格深度、版本維持 6
         let (mut doc, id) = doc_with_assembly();
         let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
-        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, Some(9.0), None).unwrap();
+        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, Some(9.0), None, None).unwrap();
         doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"version\":6"), "{json}");
@@ -6283,7 +6396,7 @@ mod tests {
             None,
         );
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
             .unwrap();
         let target = HoleTarget::Solid(solid_id.clone());
         doc.add_hole_target(&target, [-5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Through)).unwrap();
@@ -6319,7 +6432,7 @@ mod tests {
         assert_eq!(doc.holes_for(None, &node2).unwrap().len(), 2, "instance-local 孔不進模板");
 
         // 全檔案批次換規格含模板：之後新增的 Instance 繼承到的也是新規格
-        let spec_b = doc.add_hole_spec("孔 B".into(), 4.0, None, None, None, None).unwrap();
+        let spec_b = doc.add_hole_spec("孔 B".into(), 4.0, None, None, None, None, None).unwrap();
         let changed = doc.replace_hole_spec(&spec, &spec_b, None).unwrap();
         assert_eq!(changed, doc.hole_spec_ref_count(&spec_b));
         assert_eq!(doc.hole_spec_ref_count(&spec), 0);
@@ -6345,7 +6458,7 @@ mod tests {
             "方塊",
             None,
         );
-        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None).unwrap();
+        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None).unwrap();
         let target = HoleTarget::Solid(solid_id.clone());
         doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(3.0))).unwrap();
         let orig_id = doc.holes_for_target(&target).unwrap()[0].id.clone();
