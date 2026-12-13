@@ -24,6 +24,7 @@ mod project_files;
 mod resize_ctrl;
 mod shared_holes;
 mod sketch_ctrl;
+mod sketch_dim;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -1555,15 +1556,33 @@ impl App {
                 .filter(|s| s.sketch_id == sk.node.id)
                 .and_then(|s| s.drag_preview());
             let shown = preview.unwrap_or(&sk.node.entities);
+            // v0.24：編輯中依約束診斷著色（黑＝已固定、藍＝還能動、紅＝衝突、橘＝選取）。
+            let states = self
+                .sketch_session
+                .as_ref()
+                .filter(|s| editing && s.sketch_id == sk.node.id)
+                .map(|s| s.entity_states(&sk.node.constraints))
+                .unwrap_or_default();
+            let rgba = |c: egui::Color32, a: f32| [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0, a];
             for ent in shown {
                 let eid = geom::sketch::entity_id(ent);
                 let ent_sel = self.sketch_session.as_ref().is_some_and(|s| s.selected_entity_ids.iter().any(|id| id == eid));
                 let ent_hov = self.sketch_session.as_ref().is_some_and(|s| s.hovered_entity_id.as_deref() == Some(eid));
                 let sk_hov = matches!(&self.hover_sub, Some(HoverSub::Sketch { sketch_id }) if sketch_id == &sk.node.id);
-                let (col, wpx) = if ent_sel {
+                let state = states.get(eid).copied();
+                let (col, wpx) = if ent_sel && editing {
+                    (rgba(sketch_dim::COLOR_SELECTED, 1.0), 3.4)
+                } else if ent_sel {
                     ([0.05, 0.52, 0.98, 1.0], 3.4)
                 } else if ent_hov || (sk_hov && !editing) {
-                    ([0.96, 0.52, 0.10, 0.96], 3.0)
+                    ([0.96, 0.62, 0.20, 0.96], 3.0)
+                } else if let Some(st) = state {
+                    let c = match st {
+                        sketch_dim::EntityState::Fixed => sketch_dim::COLOR_FIXED,
+                        sketch_dim::EntityState::Free => sketch_dim::COLOR_FREE,
+                        sketch_dim::EntityState::Conflict => sketch_dim::COLOR_CONFLICT,
+                    };
+                    (rgba(c, 0.96), if st == sketch_dim::EntityState::Conflict { 3.0 } else { 2.4 })
                 } else if editing || selected_sk {
                     ([0.08, 0.38, 0.86, 0.96], 2.4)
                 } else {
@@ -2665,12 +2684,25 @@ impl eframe::App for App {
                 }
                 _ => (0, 0, Vec::new(), Vec::new(), Vec::new()),
             };
+            // v0.24：約束診斷（自由度、衝突）每幀更新快取，圖元著色與狀態列都讀它。
+            ss.refresh_diag(&all_ents, &cons);
+            let conflict_ids = ss.conflict_constraint_ids();
             // v0.20.5：已有約束標在圖元旁的小符號（IronCAD 式），點符號開
             // 工具列裡的小窗（停用／啟用／刪除／改尺寸）。符號錯開在錨點
             // 右上方，不擋端點拖曳；同錨點多個符號依 stack 橫向排開。
             // 按鈕至少 32×30，手機觸控點得到。
             if let Some(world) = self.session.doc.world_of(&ss.sketch_id) {
                 for badge in constraint_badges(&all_ents, &cons, &self.i18n) {
+                    if !sketch_dim::badge_visible(
+                        ss.symbol_mode,
+                        &badge,
+                        &ss.selected_entity_ids,
+                        &conflict_ids,
+                        ss.constraint_popup.as_deref(),
+                    ) {
+                        continue;
+                    }
+                    let in_conflict = conflict_ids.contains(&badge.constraint_id);
                     let wp = world
                         .transform_point3(DVec3::new(badge.local[0], badge.local[1], 0.0))
                         .as_vec3();
@@ -2681,11 +2713,19 @@ impl eframe::App for App {
                     let pos = vp_rect.min
                         + egui::vec2(screen[0] + 10.0 + badge.stack as f32 * 36.0, screen[1] - 38.0);
                     let mut text = egui::RichText::new(&badge.text).size(14.0);
-                    if badge.enabled {
-                        text = text.color(egui::Color32::from_rgb(29, 78, 216));
-                    } else {
+                    let edge = if !badge.enabled {
                         text = text.strikethrough().weak();
-                    }
+                        egui::Color32::from_rgb(148, 163, 184)
+                    } else if in_conflict {
+                        text = text.color(sketch_dim::COLOR_CONFLICT);
+                        sketch_dim::COLOR_CONFLICT
+                    } else if badge.reference {
+                        text = text.color(egui::Color32::from_rgb(100, 116, 139));
+                        egui::Color32::from_rgb(148, 163, 184)
+                    } else {
+                        text = text.color(egui::Color32::from_rgb(29, 78, 216));
+                        egui::Color32::from_rgb(37, 99, 235)
+                    };
                     let mut clicked = false;
                     egui::Area::new(egui::Id::unique((
                         "constraint_badge",
@@ -2700,14 +2740,7 @@ impl eframe::App for App {
                         let btn = egui::Button::new(text)
                             .min_size(egui::vec2(32.0, 30.0))
                             .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 225))
-                            .stroke(egui::Stroke::new(
-                                1.0,
-                                if badge.enabled {
-                                    egui::Color32::from_rgb(37, 99, 235)
-                                } else {
-                                    egui::Color32::from_rgb(148, 163, 184)
-                                },
-                            ));
+                            .stroke(egui::Stroke::new(1.0, edge));
                         clicked = ui.add(btn).on_hover_text(&badge.summary).clicked();
                     });
                     if clicked {
@@ -2716,11 +2749,29 @@ impl eframe::App for App {
                 }
             }
             let mut ui_act = SketchUiAction::None;
+            // v0.24 智慧尺寸：等輸入的尺寸在圖上開輸入框（含過度約束三選一）。
+            if let Some(anchor) = ss.pending_dim.as_ref().map(|pd| pd.anchor)
+                && let Some(world) = self.session.doc.world_of(&ss.sketch_id)
+            {
+                let wp = world.transform_point3(DVec3::new(anchor[0], anchor[1], 0.0)).as_vec3();
+                if let Some(screen) = self.camera.world_to_screen(wp, vp_rect.width(), vp_rect.height()) {
+                    egui::Area::new(egui::Id::unique("sketch_pending_dim"))
+                        .fixed_pos(vp_rect.min + egui::vec2(screen[0] + 12.0, screen[1] + 8.0))
+                        .constrain_to(vp_rect)
+                        .order(egui::Order::Foreground)
+                        .show(&ctx, |ui| {
+                            ui_act = ss.pending_dim_ui(ui, &all_ents, &cons, &self.i18n);
+                        });
+                }
+            }
             egui::Area::new(egui::Id::unique("sketch_floating_toolbar"))
                 .fixed_pos(egui::pos2(vp_rect.left() + 12.0, vp_rect.top() + 10.0))
                 .show(&ctx, |ui| {
                     ui.set_max_width((vp_rect.width() - 160.0).max(260.0));
-                    ui_act = ss.toolbar_ui(ui, ent_cnt, reg_cnt, &sel_ents, &cons, &self.i18n);
+                    let a = ss.toolbar_ui(ui, ent_cnt, reg_cnt, &sel_ents, &cons, &self.i18n);
+                    if !matches!(a, SketchUiAction::None) {
+                        ui_act = a;
+                    }
                 });
             match ui_act {
                 SketchUiAction::AlignView => {
@@ -2760,6 +2811,14 @@ impl eframe::App for App {
                 SketchUiAction::SetConstraintEnabled { constraint_id, enabled } => {
                     let sid = ss.sketch_id.clone();
                     self.exec(Command::SetConstraintEnabled { sketch_id: sid, constraint_id, enabled });
+                }
+                SketchUiAction::SetReference { constraint_id, reference } => {
+                    let sid = ss.sketch_id.clone();
+                    self.exec(Command::SetConstraintReference { sketch_id: sid, constraint_id, reference });
+                }
+                SketchUiAction::AddConstraintReplacing { constraint, disable } => {
+                    let sid = ss.sketch_id.clone();
+                    self.exec(Command::AddConstraintReplacing { sketch_id: sid, constraint, disable });
                 }
                 SketchUiAction::StretchEdge { entity_id, length } => {
                     let sid = ss.sketch_id.clone();

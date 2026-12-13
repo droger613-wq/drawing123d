@@ -900,16 +900,18 @@ impl App {
             return self.i18n.t_args("panel.hint.place_size", &[("name", self.i18n.t(p.kind.label_key()))]);
         }
         if let Some(ss) = &self.sketch_session {
-            // v0.18：草圖模式的狀態列加約束狀態（簡化判斷，非自由度計算）。
+            // v0.24：草圖模式的狀態列顯示約束診斷（自由度、衝突），跟工具列的狀態同一份快取。
             let mut hint = self.i18n.t("panel.hint.sketch").to_string();
-            if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id) {
-                let key = if geom::sketch_constraints::is_fully_constrained(&sk.entities, &sk.constraints) {
-                    "panel.sketch.constrained"
+            if let Some(d) = ss.diagnosis() {
+                let text = if !d.conflicting.is_empty() {
+                    self.i18n.t_args("panel.sketch.status_conflict", &[("count", &d.conflicting.len().to_string())])
+                } else if d.dof == 0 {
+                    self.i18n.t("panel.sketch.status_defined").to_owned()
                 } else {
-                    "panel.sketch.unconstrained"
+                    self.i18n.t_args("panel.sketch.status_dof", &[("count", &d.dof.to_string())])
                 };
                 hint.push_str(" | ");
-                hint.push_str(self.i18n.t(key));
+                hint.push_str(&text);
             }
             return hint;
         }
