@@ -267,7 +267,8 @@ impl Engine {
     }
 
     fn build_bool(&mut self, op: u8, groups: &[Vec<([f64; 16], Node)>], degrade: bool) -> Result<Shape, String> {
-        // 差集多刀具 compound 一次切（比照 direct 路徑），失敗退回聯集
+        // 每組先逐支聯集再布林（比照 direct 路徑）：多刀具 compound
+        // 一次切在刀具重疊／共面時拓撲與先聯集不同且不報錯，已移除。
         let mut built: Vec<Vec<Shape>> = Vec::new();
         for g in groups {
             let mut parts = Vec::new();
@@ -290,14 +291,7 @@ impl Engine {
         let mut groups_it = built.into_iter();
         let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
         for parts in groups_it {
-            acc = if op == 1 && parts.len() > 1 {
-                match acc.boolean(1, &Shape::compound(&parts)) {
-                    Ok(s) => s,
-                    Err(_) => acc.boolean(1, &fuse_all(parts)?)?,
-                }
-            } else {
-                acc.boolean(u32::from(op), &fuse_all(parts)?)?
-            };
+            acc = acc.boolean(u32::from(op), &fuse_all(parts)?)?;
         }
         Ok(acc)
     }

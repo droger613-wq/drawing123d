@@ -256,9 +256,13 @@ impl OcctManifoldKernel {
         groups: &[Vec<geom::Operand>],
         degrade: bool,
     ) -> Result<Shape, String> {
-        // 差集的多支刀具（多顆螺孔／共用孔）用 compound 一次切，
-        // 不逐支聯集：牙型刀具聯集是螺孔顯示慢的主因之一。
-        // compound 切失敗退回逐支聯集再切，幾何結果相同。
+        // 每組運算元先逐支聯集、再依 op 與前組布林（c7b4032 前的
+        // 行為）。多刀具 compound 一次切已移除：compound 刀具彼此
+        // 重疊／共面（牙型＋底孔同軸、共平面一般布林）時 OCCT 結果
+        // 拓撲與先聯集不同（退化邊、面數改變、共平面結果為空），
+        // 而且不報錯、無法靠失敗退回涵蓋；面索引又被 FaceExtrude
+        // 等特徵引用，拓撲必須穩定。效能最佳化若要重引入，須先
+        // 證明刀具互不重疊且結果拓撲與逐支聯集一致。
         let mut built: Vec<Vec<Shape>> = Vec::new();
         for g in groups {
             let mut parts = Vec::new();
@@ -281,14 +285,7 @@ impl OcctManifoldKernel {
         let mut groups_it = built.into_iter();
         let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
         for parts in groups_it {
-            acc = if op == BoolOp::Cut && parts.len() > 1 {
-                match acc.boolean(1, &Shape::compound(&parts)) {
-                    Ok(s) => s,
-                    Err(_) => acc.boolean(1, &fuse_all(parts)?)?,
-                }
-            } else {
-                acc.boolean(u32::from(op.id()), &fuse_all(parts)?)?
-            };
+            acc = acc.boolean(u32::from(op.id()), &fuse_all(parts)?)?;
         }
         Ok(acc)
     }
