@@ -1435,6 +1435,7 @@ need_spec = "請先新增並選定螺紋孔規格"
 opened = "已開啟專案：{path}{note}"
 fixed_ids = "（已修正 {count} 個重複的 id，存檔後生效）"
 saved = "已儲存：{path}"
+save_cancelled = "已取消儲存"
 
 [err.file]
 open_failed = "開檔失敗：{e}"
@@ -1780,6 +1781,10 @@ title = "「{file}」尚未儲存"
 body = "目前的設計有尚未儲存的變更，要在{action}之前儲存嗎？"
 save = "儲存"
 discard = "不儲存"
+
+[dialog.save_name]
+title = "儲存檔案"
+body = "請輸入檔名，確認後開始下載。"
 
 [msg.sel]
 name_sep = "、"

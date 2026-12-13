@@ -1435,6 +1435,7 @@ need_spec = "Add and select a threaded hole spec first"
 opened = "Opened project: {path}{note}"
 fixed_ids = "(fixed {count} duplicate ids; takes effect after saving)"
 saved = "Saved: {path}"
+save_cancelled = "Save cancelled"
 
 [err.file]
 open_failed = "Failed to open file: {e}"
@@ -1780,6 +1781,10 @@ title = "\"{file}\" has unsaved changes"
 body = "Save the changes to the current design before {action}?"
 save = "Save"
 discard = "Don't save"
+
+[dialog.save_name]
+title = "Save file"
+body = "Enter a file name; the download starts when you confirm."
 
 [msg.sel]
 name_sep = ", "

@@ -13,6 +13,15 @@ pub enum WebAction {
     Import123dx { name: String, bytes: Vec<u8> },
     /// 使用者上傳的字型檔（.ttf／.otf／.ttc），只存記憶體
     LoadFont { name: String, bytes: Vec<u8> },
+    /// showSaveFilePicker 寫檔完成；project=true 是存 .d123，
+    /// message 是匯出完成訊息（存檔訊息由畫面端依 name 組）
+    SaveFinished { name: String, project: bool, message: Option<String> },
+    /// 瀏覽器不支援 showSaveFilePicker（Firefox／Safari）或 picker
+    /// 呼叫失敗（例如匯出完成時已無使用者手勢）：bytes 交回畫面端
+    /// 先跳命名對話框，確認後再以該檔名下載
+    SaveNeedsName { name: String, bytes: Vec<u8>, project: bool, message: Option<String> },
+    /// 使用者在儲存視窗按取消
+    SaveCancelled { project: bool },
 }
 
 fn action_queue() -> &'static Mutex<Vec<WebAction>> {
@@ -82,6 +91,124 @@ pub fn download_bytes(filename: &str, bytes: &[u8]) {
         }
     }
     let _ = web_sys::Url::revoke_object_url(&url);
+}
+
+fn js_get(obj: &wasm_bindgen::JsValue, key: &str) -> Option<wasm_bindgen::JsValue> {
+    js_sys::Reflect::get(obj, &wasm_bindgen::JsValue::from_str(key)).ok()
+}
+
+fn js_call(
+    obj: &wasm_bindgen::JsValue,
+    method: &str,
+    arg: Option<&wasm_bindgen::JsValue>,
+) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue> {
+    let f = js_get(obj, method)
+        .and_then(|v| v.dyn_into::<js_sys::Function>().ok())
+        .ok_or_else(|| wasm_bindgen::JsValue::from_str(method))?;
+    match arg {
+        Some(a) => f.call1(obj, a),
+        None => f.call0(obj),
+    }
+}
+
+async fn js_await(v: wasm_bindgen::JsValue) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue> {
+    let promise = v.dyn_into::<js_sys::Promise>()?;
+    wasm_bindgen_futures::JsFuture::from(promise).await
+}
+
+enum PickerError {
+    Cancelled,
+    Failed,
+}
+
+/// File System Access API 儲存視窗（Chromium 系）：帶建議檔名與
+/// 副檔名類型讓使用者選位置命名，寫入後回傳實際檔名。
+async fn picker_save(filename: &str, bytes: &[u8]) -> Result<String, PickerError> {
+    let window = web_sys::window().ok_or(PickerError::Failed)?;
+    let ext = filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "json" => "application/json",
+        _ => "application/octet-stream",
+    };
+    let accept = js_sys::Object::new();
+    let exts = js_sys::Array::new();
+    exts.push(&wasm_bindgen::JsValue::from_str(&format!(".{ext}")));
+    let _ = js_sys::Reflect::set(&accept, &wasm_bindgen::JsValue::from_str(mime), &exts);
+    let ty = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(
+        &ty,
+        &wasm_bindgen::JsValue::from_str("description"),
+        &wasm_bindgen::JsValue::from_str(&format!(".{ext}")),
+    );
+    let _ = js_sys::Reflect::set(&ty, &wasm_bindgen::JsValue::from_str("accept"), &accept);
+    let types = js_sys::Array::new();
+    types.push(&ty);
+    let options = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(
+        &options,
+        &wasm_bindgen::JsValue::from_str("suggestedName"),
+        &wasm_bindgen::JsValue::from_str(filename),
+    );
+    let _ = js_sys::Reflect::set(&options, &wasm_bindgen::JsValue::from_str("types"), &types);
+
+    let handle = js_await(
+        js_call(&window, "showSaveFilePicker", Some(&options)).map_err(|_| PickerError::Failed)?,
+    )
+    .await
+    .map_err(|e| {
+        let name = js_get(&e, "name").and_then(|v| v.as_string()).unwrap_or_default();
+        if name == "AbortError" { PickerError::Cancelled } else { PickerError::Failed }
+    })?;
+    let name = js_get(&handle, "name")
+        .and_then(|v| v.as_string())
+        .unwrap_or_else(|| filename.to_owned());
+    let writable = js_await(js_call(&handle, "createWritable", None).map_err(|_| PickerError::Failed)?)
+        .await
+        .map_err(|_| PickerError::Failed)?;
+    let data = js_sys::Uint8Array::from(bytes);
+    js_await(js_call(&writable, "write", Some(&data)).map_err(|_| PickerError::Failed)?)
+        .await
+        .map_err(|_| PickerError::Failed)?;
+    js_await(js_call(&writable, "close", None).map_err(|_| PickerError::Failed)?)
+        .await
+        .map_err(|_| PickerError::Failed)?;
+    Ok(name)
+}
+
+fn has_save_picker() -> bool {
+    web_sys::window()
+        .and_then(|w| js_get(&w, "showSaveFilePicker"))
+        .is_some_and(|v| v.is_function())
+}
+
+/// WASM 存檔／匯出：優先開瀏覽器儲存視窗命名（showSaveFilePicker），
+/// 不支援或呼叫失敗時把 bytes 交回畫面端跳命名對話框再下載，
+/// 不再直接以 untitled／固定檔名下載。結果經 WebAction 回報。
+pub fn save_bytes(
+    ctx: egui::Context,
+    filename: String,
+    bytes: Vec<u8>,
+    project: bool,
+    message: Option<String>,
+) {
+    if !has_save_picker() {
+        push_action(WebAction::SaveNeedsName { name: filename, bytes, project, message });
+        ctx.request_repaint();
+        return;
+    }
+    wasm_bindgen_futures::spawn_local(async move {
+        let action = match picker_save(&filename, &bytes).await {
+            Ok(name) => WebAction::SaveFinished { name, project, message },
+            Err(PickerError::Cancelled) => WebAction::SaveCancelled { project },
+            Err(PickerError::Failed) => {
+                WebAction::SaveNeedsName { name: filename, bytes, project, message }
+            }
+        };
+        push_action(action);
+        ctx.request_repaint();
+    });
 }
 
 /// 偵測瀏覽器是否具備可用的 WebGPU API；舊設備或不支援時自動降級為 WebGL2。

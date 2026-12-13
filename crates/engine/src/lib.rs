@@ -271,9 +271,10 @@ impl Engine {
         // 一次切在刀具重疊／共面時拓撲與先聯集不同且不報錯，不作
         // 常規路徑。例外同 direct：含內螺紋牙溝刀具的差集逐支聯集
         // 失敗時，在退回底孔圓柱前先以 compound 刀具重試一次；
-        // 牙型超過舊上限 48 圈時逐支聯集已不可靠（100 圈牙溝多切
-        // 量為 0），直接先走 compound、失敗再退逐支聯集，避免長
-        // 牙型整段螺紋消失；其餘布林不走此路。
+        // 牙型超過 40 圈時分段（每段 32 圈、重疊半圈）逐支單刀
+        // 切，不聯集同軸刀具、不用 compound，也不靠單支長牙刀
+        // 一次成功（100 圈多切量曾為 0：prim 60 圈上限靜默退
+        // 底孔）；其餘布林不走此路。
         let thread_cutter = op == 1
             && !degrade
             && groups
@@ -287,11 +288,26 @@ impl Engine {
             .flatten()
             .map(|(_, n)| node_internal_thread_turns(n))
             .fold(0.0, f64::max);
+        let long_thread = thread_cutter && thread_turns > 40.0;
         let mut built: Vec<Vec<Shape>> = Vec::new();
-        for g in groups {
+        for (gi, g) in groups.iter().enumerate() {
             let mut parts = Vec::new();
             for (m, child) in g {
-                parts.push(self.build_degrade(child, degrade)?.transform(m)?);
+                let segments = if long_thread && gi > 0 {
+                    node_thread_cutter_segments(child, m)
+                } else {
+                    None
+                };
+                match segments {
+                    Some(segs) => {
+                        for (node, sm) in &segs {
+                            parts.push(self.build_degrade(node, degrade)?.transform(sm)?);
+                        }
+                    }
+                    None => {
+                        parts.push(self.build_degrade(child, degrade)?.transform(m)?);
+                    }
+                }
             }
             if parts.is_empty() {
                 return Err("沒有運算元".into());
@@ -306,28 +322,44 @@ impl Engine {
             }
             Ok(acc)
         };
-        let run = |compound_tools: bool| -> Result<Shape, String> {
+        // mode：0 逐支聯集後布林、1 compound 刀具一次布林、
+        // 2 逐支單刀依序布林（長牙分段用）
+        let run = |mode: u8| -> Result<Shape, String> {
             let mut groups_it = built.iter();
             let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
             for parts in groups_it {
-                let tool = if compound_tools && parts.len() > 1 {
-                    Shape::compound(parts)
+                if mode == 2 {
+                    for part in parts {
+                        acc = acc.boolean(u32::from(op), part)?;
+                    }
                 } else {
-                    fuse_all(parts)?
-                };
-                acc = acc.boolean(u32::from(op), &tool)?;
+                    let tool = if mode == 1 && parts.len() > 1 {
+                        Shape::compound(parts)
+                    } else {
+                        fuse_all(parts)?
+                    };
+                    acc = acc.boolean(u32::from(op), &tool)?;
+                }
             }
             Ok(acc)
         };
-        let (first, second) = if thread_cutter && thread_turns > 48.0 {
-            (true, false)
+        let attempts: &[u8] = if long_thread {
+            &[2, 1, 0]
+        } else if thread_cutter && thread_turns > 48.0 {
+            &[1, 0]
+        } else if thread_cutter {
+            &[0, 1]
         } else {
-            (false, true)
+            &[0]
         };
-        match run(first) {
-            Err(_) if thread_cutter => run(second),
-            result => result,
+        let mut result = run(attempts[0]);
+        for &mode in &attempts[1..] {
+            if result.is_ok() {
+                break;
+            }
+            result = run(mode);
         }
+        result
     }
 
     /// 回應：u32×8（頂點數、索引數、面數、邊線浮點數、邊數、實體數、壞面數、補好的面數）、
@@ -438,6 +470,46 @@ fn node_internal_thread_turns(node: &Node) -> f64 {
 }
 
 /// kind 與參數順序見 cadrum/src/d123.cpp；檢查條件和 V15 makePrim 相同
+/// 長牙型刀具分段（比照 direct::thread_cutter_segments）：頂層
+/// 內螺紋 prim（kind=9、profile=2，參數 d, pitch, h, …）圈數
+/// > 40 時切成每段 32 圈、相鄰重疊 0.5 圈；段界偏移為整數
+/// 螺距，牙溝相位連續。段矩陣＝原矩陣∘沿刀具局部 +Z 平移。
+fn node_thread_cutter_segments(node: &Node, m: &[f64; 16]) -> Option<Vec<(Node, [f64; 16])>> {
+    let Kind::Prim { kind, params } = &node.kind else { return None };
+    if *kind != 9 || params.get(4) != Some(&2.0) {
+        return None;
+    }
+    let pitch = params.get(1).copied().unwrap_or(0.0);
+    let h = params.get(2).copied().unwrap_or(0.0);
+    if pitch <= 0.0 || h <= 40.0 * pitch {
+        return None;
+    }
+    let seg = 32.0 * pitch;
+    let mut out = Vec::new();
+    let mut offset = 0.0;
+    while offset < h - 1e-9 {
+        let len = (seg + 0.5 * pitch).min(h - offset);
+        let mut p = params.clone();
+        p[2] = len;
+        let mut sm = *m;
+        sm[12] += offset * m[8];
+        sm[13] += offset * m[9];
+        sm[14] += offset * m[10];
+        out.push((
+            Node {
+                key: format!("{}#seg{}", node.key, out.len()),
+                kind: Kind::Prim { kind: *kind, params: p },
+            },
+            sm,
+        ));
+        if offset + len >= h - 1e-9 {
+            break;
+        }
+        offset += seg;
+    }
+    (out.len() > 1).then_some(out)
+}
+
 pub(crate) fn prim(kind: u8, p: &[f64]) -> Result<Shape, String> {
     let need = [3, 1, 2, 3, 2, 3, 3, 3, 1, 7];
     if need.get(kind as usize) != Some(&p.len()) || p.iter().any(|v| !v.is_finite()) {
@@ -464,10 +536,13 @@ pub(crate) fn prim(kind: u8, p: &[f64]) -> Result<Shape, String> {
         // profile=2 是內螺紋牙溝刀具（螺紋孔真牙型）：d=公稱徑、clearance=牙高，
         // 小徑半徑 = d/2 − clearance；參數不合或掃掠失敗時退回底孔圓柱，
         // 不讓整顆宿主消失（退回條件與提示在 doc/session 層先擋一輪）。
+        // 圈數上限 240 須涵蓋 doc 的 MAX_THREAD_TURNS=160＋margin／螺距：
+        // 舊上限 60 會把 100 圈牙刀靜默退成底孔圓柱（多切量 0），
+        // 長牙差集另由 build_bool 分段逐支切，不靠單支長刀一次成功。
         9 if p[4] == 2.0 => {
             let minor_r = p[0] / 2.0 - p[3];
             let valid = p[0] > 0.0 && p[1] > 0.0 && p[2] > 0.0 && p[3] > 0.01
-                && p[3] <= 0.7 * p[1] && p[2] / p[1] <= 60.0 && minor_r > 0.1
+                && p[3] <= 0.7 * p[1] && p[2] / p[1] <= 240.0 && minor_r > 0.1
                 && p[1] <= minor_r * 2.0;
             if valid {
                 return Shape::prim(9, &p).or_else(|_| Shape::prim(2, &[minor_r, p[2]]));

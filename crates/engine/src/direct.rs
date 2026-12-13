@@ -264,11 +264,14 @@ impl OcctManifoldKernel {
         // FaceExtrude 等特徵引用，拓撲必須穩定。
         // 例外：含內螺紋牙溝刀具的差集若逐支聯集路徑失敗，在呼叫
         // 端退回底孔圓柱（牙溝全失）之前，先以 compound 刀具重試
-        // 一次——該路徑已證明能切出長牙溝，拓撲略異也勝過整段
-        // 螺紋消失。牙型超過舊上限 48 圈時逐支聯集已不可靠（100
-        // 圈牙刀與同軸底孔聯集後牙溝多切量為 0），直接先走
-        // compound、失敗再退逐支聯集；48 圈以下維持逐支聯集的
-        // 既有拓撲。一般布林完全不走 compound。
+        // 一次，拓撲略異也勝過整段螺紋消失。牙型超過 40 圈時改
+        // 分段逐支單刀切：牙刀切成每段 32 圈（段界在整數螺距、
+        // 相鄰段重疊半圈，牙溝相位連續），逐段差集、最後補底孔
+        // 圓柱，不聯集同軸刀具、不用 compound 刀具，也不靠單支
+        // 長牙刀的掃掠／聯集／裁切一次成功（100 圈時多切量曾為
+        // 0：prim() 的 60 圈有效上限把牙刀靜默退成底孔圓柱，
+        // compound 與聯集都救不回來）。40 圈以下維持逐支聯集的
+        // 既有拓撲。一般布林完全不走 compound／分段。
         let thread_cutter = op == BoolOp::Cut
             && !degrade
             && groups
@@ -282,11 +285,28 @@ impl OcctManifoldKernel {
             .flatten()
             .map(|o| geom_internal_thread_turns(&o.geom))
             .fold(0.0, f64::max);
+        let long_thread = thread_cutter && thread_turns > 40.0;
         let mut built: Vec<Vec<Shape>> = Vec::new();
-        for g in groups {
+        for (gi, g) in groups.iter().enumerate() {
             let mut parts = Vec::new();
             for operand in g {
-                parts.push(self.build_geom_degrade(&operand.geom, degrade)?.transform(&operand.m)?);
+                // 長牙型刀具展開成分段刀具（僅差集的刀具組、頂層
+                // Thread prim；巢狀子樹維持原樣靠 prim 上限放寬）
+                let segments = if long_thread && gi > 0 {
+                    thread_cutter_segments(&operand.geom, &operand.m)
+                } else {
+                    None
+                };
+                match segments {
+                    Some(segs) => {
+                        for (geom, m) in &segs {
+                            parts.push(self.build_geom_degrade(geom, degrade)?.transform(m)?);
+                        }
+                    }
+                    None => {
+                        parts.push(self.build_geom_degrade(&operand.geom, degrade)?.transform(&operand.m)?);
+                    }
+                }
             }
             if parts.is_empty() {
                 return Err("沒有運算元".into());
@@ -301,28 +321,44 @@ impl OcctManifoldKernel {
             }
             Ok(acc)
         };
-        let run = |compound_tools: bool| -> Result<Shape, String> {
+        // mode：0 逐支聯集後布林、1 compound 刀具一次布林、
+        // 2 逐支單刀依序布林（長牙分段用）
+        let run = |mode: u8| -> Result<Shape, String> {
             let mut groups_it = built.iter();
             let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
             for parts in groups_it {
-                let tool = if compound_tools && parts.len() > 1 {
-                    Shape::compound(parts)
+                if mode == 2 {
+                    for part in parts {
+                        acc = acc.boolean(u32::from(op.id()), part)?;
+                    }
                 } else {
-                    fuse_all(parts)?
-                };
-                acc = acc.boolean(u32::from(op.id()), &tool)?;
+                    let tool = if mode == 1 && parts.len() > 1 {
+                        Shape::compound(parts)
+                    } else {
+                        fuse_all(parts)?
+                    };
+                    acc = acc.boolean(u32::from(op.id()), &tool)?;
+                }
             }
             Ok(acc)
         };
-        let (first, second) = if thread_cutter && thread_turns > 48.0 {
-            (true, false)
+        let attempts: &[u8] = if long_thread {
+            &[2, 1, 0]
+        } else if thread_cutter && thread_turns > 48.0 {
+            &[1, 0]
+        } else if thread_cutter {
+            &[0, 1]
         } else {
-            (false, true)
+            &[0]
         };
-        match run(first) {
-            Err(_) if thread_cutter => run(second),
-            result => result,
+        let mut result = run(attempts[0]);
+        for &mode in &attempts[1..] {
+            if result.is_ok() {
+                break;
+            }
+            result = run(mode);
         }
+        result
     }
 
     /// 讀取舊版 123D Design（`.123dx`）：轉換為 STEP、解析裝配與預先網格化（累計無法網格化的面數）。
@@ -450,6 +486,41 @@ fn geom_internal_thread_turns(g: &Geom) -> f64 {
         | Geom::Shell { base, .. } => geom_internal_thread_turns(base),
         _ => 0.0,
     }
+}
+
+/// 長牙型刀具分段：頂層內螺紋 Thread prim 且圈數 > 40 時，切成
+/// 每段 32 圈、相鄰段重疊 0.5 圈的段刀具。段界偏移是整數螺距，
+/// 螺旋牙溝相位與原刀具完全連續；每段的掃掠／聯集／裁切都在
+/// 已驗證的短牙範圍內。回傳 (段幾何, 段矩陣＝原矩陣∘沿刀具
+/// 局部 +Z 平移段偏移)。不符合分段條件回 None。
+fn thread_cutter_segments(g: &Geom, m: &[f64; 16]) -> Option<Vec<(Geom, [f64; 16])>> {
+    let Geom::Prim { kind, params } = g else { return None };
+    if *kind != geom::PrimKind::Thread || params.get("profile") != Some(&2.0) {
+        return None;
+    }
+    let pitch = params.get("pitch").copied().unwrap_or(0.0);
+    let h = params.get("h").copied().unwrap_or(0.0);
+    if pitch <= 0.0 || h <= 40.0 * pitch {
+        return None;
+    }
+    let seg = 32.0 * pitch;
+    let mut out = Vec::new();
+    let mut offset = 0.0;
+    while offset < h - 1e-9 {
+        let len = (seg + 0.5 * pitch).min(h - offset);
+        let mut p = params.clone();
+        p.insert("h".into(), len);
+        let mut sm = *m;
+        sm[12] += offset * m[8];
+        sm[13] += offset * m[9];
+        sm[14] += offset * m[10];
+        out.push((Geom::Prim { kind: *kind, params: p }, sm));
+        if offset + len >= h - 1e-9 {
+            break;
+        }
+        offset += seg;
+    }
+    (out.len() > 1).then_some(out)
 }
 
 fn counts_to_ranges(counts: &[u32]) -> Vec<FaceRange> {
@@ -1120,6 +1191,49 @@ mod direct_tests {
         let cyl_vol = std::f64::consts::PI * 2.5 * 2.5 * 6.5;
         assert!(cm.mesh.volume > cyl_vol + 5.0, "刀具體積 {} vs 底孔圓柱 {cyl_vol}", cm.mesh.volume);
         assert!((cm.mesh.bbox.max[2] - 6.5).abs() < 0.01, "刀具長即盲孔深＋margin：{:?}", cm.mesh.bbox);
+    }
+
+    #[test]
+    fn thread_cutter_segments_split_long_cutter() {
+        let thread = Geom::Prim {
+            kind: geom::PrimKind::Thread,
+            params: [
+                ("d".into(), 6.0),
+                ("pitch".into(), 1.0),
+                ("h".into(), 101.5),
+                ("clearance".into(), 0.5),
+                ("profile".into(), 2.0),
+                ("hand".into(), 1.0),
+                ("leadIn".into(), 0.0),
+            ]
+            .into(),
+        };
+        let segs = thread_cutter_segments(&thread, &ID).unwrap();
+        let lens: Vec<f64> = segs
+            .iter()
+            .map(|(g, _)| match g {
+                Geom::Prim { params, .. } => params["h"],
+                _ => panic!("段應為 Prim"),
+            })
+            .collect();
+        assert_eq!(lens, vec![32.5, 32.5, 32.5, 5.5]);
+        let offsets: Vec<f64> = segs.iter().map(|(_, m)| m[14]).collect();
+        assert_eq!(offsets, vec![0.0, 32.0, 64.0, 96.0]);
+        // 40 圈以下不分段，維持既有路徑
+        let short = Geom::Prim {
+            kind: geom::PrimKind::Thread,
+            params: [
+                ("d".into(), 6.0),
+                ("pitch".into(), 1.0),
+                ("h".into(), 40.0),
+                ("clearance".into(), 0.5),
+                ("profile".into(), 2.0),
+                ("hand".into(), 1.0),
+                ("leadIn".into(), 0.0),
+            ]
+            .into(),
+        };
+        assert!(thread_cutter_segments(&short, &ID).is_none());
     }
 
     #[test]

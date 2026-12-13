@@ -1145,9 +1145,14 @@ impl App {
                 {
                     match encode_png_bytes(&image, stage, ctx.pixels_per_point(), empty) {
                         Ok(bytes) => {
-                            crate::web::download_bytes("Drawing123D.png", &bytes);
                             let msg = self.tr_args("msg.shot.saved", &[("path", "Drawing123D.png")]);
-                            self.set_ok(msg);
+                            crate::web::save_bytes(
+                                ctx.clone(),
+                                "Drawing123D.png".into(),
+                                bytes,
+                                false,
+                                Some(msg),
+                            );
                         }
                         Err(e) => {
                             let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
