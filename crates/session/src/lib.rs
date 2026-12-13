@@ -4095,7 +4095,7 @@ fn step_asm() -> StepAssembly {
         assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 1);
         s.execute(Command::AddConstraint {
             sketch_id: sketch_id.clone(),
-            constraint: SketchConstraint::Radius { enabled: true, id: "c_2".into(), circle: "e_2".into(), value: 4.0 },
+            constraint: SketchConstraint::Radius { enabled: true, id: "c_2".into(), circle: "e_2".into(), value: 4.0, reference: false },
         })
         .unwrap();
         assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
@@ -4120,7 +4120,7 @@ fn step_asm() -> StepAssembly {
         assert!(s
             .execute(Command::AddConstraint {
                 sketch_id: sketch_id.clone(),
-                constraint: SketchConstraint::Radius { enabled: true, id: "c_3".into(), circle: "e_2".into(), value: 5.0 },
+                constraint: SketchConstraint::Radius { enabled: true, id: "c_3".into(), circle: "e_2".into(), value: 5.0, reference: false },
             })
             .is_err());
         assert_eq!(s.doc.sketch_constraints(&sketch_id).unwrap().len(), 2);
@@ -4156,6 +4156,8 @@ fn step_asm() -> StepAssembly {
                 a: PointRef { entity: "e_1".into(), point: EndPoint::Start },
                 b: PointRef { entity: "e_1".into(), point: EndPoint::End },
                 value: 10.0,
+                reference: false,
+                axis: geom::DimAxis::Aligned,
             },
         })
         .unwrap();
@@ -4219,7 +4221,7 @@ fn step_asm() -> StepAssembly {
         );
         s.execute(Command::AddConstraint {
             sketch_id: sketch_id.clone(),
-            constraint: SketchConstraint::Radius { enabled: true, id: "c_1".into(), circle: "e_1".into(), value: 4.0 },
+            constraint: SketchConstraint::Radius { enabled: true, id: "c_1".into(), circle: "e_1".into(), value: 4.0, reference: false },
         })
         .unwrap();
         // 停用：定義還在、圖元不動；同狀態再停用一次不記歷程。

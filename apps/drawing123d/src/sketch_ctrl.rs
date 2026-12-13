@@ -2014,7 +2014,7 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
                 SketchEntity::Circle { r, .. } | SketchEntity::Arc { r, .. } => *r,
                 _ => return None,
             };
-            Some(SketchConstraint::Radius { enabled: true, id: format!("c_manual_{id}_r"), circle: id, value: r })
+            Some(SketchConstraint::Radius { enabled: true, id: format!("c_manual_{id}_r"), circle: id, value: r, reference: false })
         }
         ("coincident", [a, b]) => {
             let (pa, pb, _) = nearest_points(a, b)?;
@@ -2073,6 +2073,8 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
                 a: pa,
                 b: pb,
                 value: d,
+                reference: false,
+                axis: geom::DimAxis::Aligned,
             })
         }
         ("angle", [a, b]) => {
@@ -2083,7 +2085,7 @@ fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<Sket
             let d2 = norm2(sub2(*b2, *a2));
             let ang = dot2(d1, d2).clamp(-1.0, 1.0).acos();
             let (ia, ib) = (entity_id(a).to_owned(), entity_id(b).to_owned());
-            Some(SketchConstraint::Angle { enabled: true, id: format!("c_manual_{ia}_{ib}_ang"), a: ia, b: ib, value: ang })
+            Some(SketchConstraint::Angle { enabled: true, id: format!("c_manual_{ia}_{ib}_ang"), a: ia, b: ib, value: ang, reference: false })
         }
         _ => None,
     }
@@ -2165,8 +2167,10 @@ mod constraint_ui_tests {
                 b: PointRef { entity: "e_1".into(), point: EndPoint::End },
                 value: 20.0,
                 enabled: true,
+                reference: false,
+                axis: geom::DimAxis::Aligned,
             },
-            SketchConstraint::Radius { id: "r1".into(), circle: "e_2".into(), value: 5.0, enabled: true },
+            SketchConstraint::Radius { id: "r1".into(), circle: "e_2".into(), value: 5.0, enabled: true, reference: false },
         ];
         let badges = constraint_badges(&ents, &cons, &i18n());
         assert_eq!(badges[0].text, "↔20.00");
