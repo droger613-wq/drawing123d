@@ -35,8 +35,8 @@
 //   - 只支援 Line / Circle / Arc；Ellipse、Spline 遇到約束時跳過、不報錯，
 //     也不參與求解（見 `solve` 的說明）。
 //   - 求解器用迭代投影法，不引 GCS 套件；上限 100 次迭代、誤差 < 1e-6 即停。
-//   - 不做自由度紅藍燈、不用算還差幾個自由度；狀態列只顯示
-//     「未完全約束」或「已約束」。
+//   - （v0.24 起）自由度、固定／可動、衝突／多餘的判斷在 `sketch_diagnosis.rs`，
+//     求解器本身不變。
 //   - Equal / Distance 只動 b 不動 a（設計取捨，不是 bug）：a 是使用者剛畫好
 //     的錨點，b 跟著走，行為好預測、不會兩邊一起漂；缺點是 a 錯了全部由 b 吸收。
 //     md 草稿舊版寫「Equal 取平均」是錯的，已改成只動 b，見文末「修正紀錄」。
@@ -963,41 +963,11 @@ pub fn auto_orientation(line: &str, a: Vec2, b: Vec2, tol_rad: f64) -> Option<Sk
     }
 }
 
-/// 狀態列用（簡化判斷，不是自由度計算）：每個 Line／Circle／Arc 至少被一條約束
-/// 參照到、且約束不為空、求解收斂，才算「已約束」；否則「未完全約束」。
+/// 狀態列用：草圖是否完全定義（自由度 0、沒有衝突或壞掉的約束）。
+/// 包裝 `sketch_diagnosis::analyze`；自由度不含整體平移，見該檔檔頭。
 /// Ellipse／Spline 不參與求解，不計入。
 pub fn is_fully_constrained(entities: &[SketchEntity], constraints: &[SketchConstraint]) -> bool {
-    // 只看啟用的約束：全部停用等於沒約束，狀態列不要顯示「已約束」。
-    let active: Vec<&SketchConstraint> = constraints.iter().filter(|c| c.is_enabled()).collect();
-    if active.is_empty() {
-        return false;
-    }
-    for e in entities.iter().filter(|e| {
-        matches!(e, SketchEntity::Line { .. } | SketchEntity::Circle { .. } | SketchEntity::Arc { .. })
-    }) {
-        let id = entity_id(e);
-        if !active.iter().any(|c| constraint_refers_to(c, id)) {
-            return false;
-        }
-    }
-    let mut ents = entities.to_vec();
-    solve(&mut ents, constraints).converged
-}
-
-/// 某條約束是否參照到 `entity`（直接 id 或經 PointRef）。
-fn constraint_refers_to(c: &SketchConstraint, entity: &str) -> bool {
-    match c {
-        SketchConstraint::Coincident { a, b, .. } => a.entity == entity || b.entity == entity,
-        SketchConstraint::Horizontal { line, .. } | SketchConstraint::Vertical { line, .. } => line == entity,
-        SketchConstraint::Parallel { a, b, .. }
-        | SketchConstraint::Perpendicular { a, b, .. }
-        | SketchConstraint::Tangent { a, b, .. }
-        | SketchConstraint::Equal { a, b, .. } => a == entity || b == entity,
-        SketchConstraint::PointOnLine { point, line, .. } => point.entity == entity || line == entity,
-        SketchConstraint::Distance { a, b, .. } => a.entity == entity || b.entity == entity,
-        SketchConstraint::Angle { a, b, .. } => a == entity || b == entity,
-        SketchConstraint::Radius { circle, .. } => circle == entity,
-    }
+    crate::sketch_diagnosis::analyze(entities, constraints).is_fully_defined()
 }
 
 // ---------------------------------------------------------------------------
@@ -1521,8 +1491,25 @@ mod tests {
 
     #[test]
     fn fully_constrained_needs_every_entity_referenced() {
-        // 矩形 4 條線全被約束參照到 → 已約束；沒約束、或只有一條 → 未完全約束。
-        let (ents, cons) = rect_with_coincidents();
+        // 矩形補上寬、高兩個尺寸 → 已約束；沒約束、或只有一條 → 未完全約束。
+        // （v0.24 起改成真的自由度計算：只有重合＋水平／垂直的矩形還缺寬、高 2 個自由度。）
+        let (ents, mut cons) = rect_with_coincidents();
+        assert!(!is_fully_constrained(&ents, &cons), "沒標尺寸的矩形不該算已約束");
+        let pt = |e: &str, p: EndPoint| PointRef { entity: e.to_string(), point: p };
+        cons.push(SketchConstraint::Distance {
+            enabled: true,
+            id: "d_w".into(),
+            a: pt("e_1", EndPoint::Start),
+            b: pt("e_1", EndPoint::End),
+            value: 10.0,
+        });
+        cons.push(SketchConstraint::Distance {
+            enabled: true,
+            id: "d_h".into(),
+            a: pt("e_2", EndPoint::Start),
+            b: pt("e_2", EndPoint::End),
+            value: 5.0,
+        });
         assert!(is_fully_constrained(&ents, &cons));
         assert!(!is_fully_constrained(&ents, &[]));
         assert!(!is_fully_constrained(&ents, &cons[..1]));
