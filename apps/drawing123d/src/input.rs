@@ -461,7 +461,7 @@ impl App {
         }
     }
 
-    fn select_all(&mut self) {
+    pub(crate) fn select_all(&mut self) {
         self.sub_sel = None;
         self.session.selection =
             self.session.doc.nodes.iter().filter(|n| !n.hidden()).map(|n| n.id().to_owned()).collect();

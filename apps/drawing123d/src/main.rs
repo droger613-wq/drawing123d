@@ -3077,6 +3077,18 @@ mod i18n_tests {
             "err.shot.empty",
             "msg.shot.saved",
             "msg.lang.reloaded",
+            "tool.duplicate.label",
+            "tool.duplicate.tip",
+            "tool.select_all.label",
+            "tool.select_all.tip",
+            "tool.object_tree.label",
+            "tool.object_tree.tip",
+            "menu.file.print",
+            "panel.assembly.explode_window_title",
+            "tool.ctx_face_sketch.tip_curved",
+            "tool.ctx_pushpull.tip_unavailable",
+            "tool.ctx_make_part.tip_mesh",
+            "tool.ctx_make_part.tip_not_solid",
         ];
         let mut app = App::new();
         for lang in ["zh-TW", "en"] {

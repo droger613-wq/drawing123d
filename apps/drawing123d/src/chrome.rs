@@ -89,6 +89,11 @@ pub(crate) enum Act {
     SharedHoles,
     ThreadHoles,
     Exploded,
+    /// 開啟物件樹與屬性（與爆炸圖同一視窗下半，入口名稱對齊任務）
+    ObjectTree,
+    /// 3D 列印（原只有下方情境列，檔案選單也放一份）
+    Print3d,
+    SelectAll,
     Help,
 }
 
@@ -443,6 +448,8 @@ impl App {
                 tools: vec![
                     tool("copy", "tool.copy.label", "tool.copy.tip", Act::Copy).when(sel > 0),
                     tool("paste", "tool.paste.label", "tool.paste.tip", Act::Paste).when(!self.session.clipboard.is_empty()),
+                    tool("copy", "tool.duplicate.label", "tool.duplicate.tip", Act::Duplicate).when(sel > 0 && self.sketch_session.is_none() && self.feature_session.is_none()),
+                    tool("select", "tool.select_all.label", "tool.select_all.tip", Act::SelectAll).when(self.sketch_session.is_none() && self.feature_session.is_none()),
                     tool("delete", "tool.delete.label", "tool.delete.tip", Act::Delete).when(sel > 0),
                     tool("hide", "tool.hide.label", "tool.hide.tip", Act::Hide).when(sel > 0),
                     tool("show", "menu.visibility.show_all", "tool.show.tip", Act::ShowAll).when(has_hidden),
@@ -471,6 +478,8 @@ impl App {
                     tool("thread", "tool.thread_holes.label", "tool.thread_holes.tip", Act::ThreadHoles)
                         .active(self.holes.open)
                         .when(self.session.shared_hole_editing().is_none()),
+                    tool("select", "tool.object_tree.label", "tool.object_tree.tip", Act::ObjectTree)
+                        .active(self.show_exploded),
                     tool("exploded", "tool.exploded.label", "tool.exploded.tip", Act::Exploded)
                         .active(self.show_exploded),
                 ],
@@ -513,19 +522,20 @@ impl App {
                     | Act::ExportStep
                     | Act::Export2dSvg
                     | Act::Export2dDxf
+                    | Act::Print3d
             )
         {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
         let now = ctx.input(|i| i.time);
-        if !matches!(act, Act::Prim(_) | Act::Face(_) | Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded) {
+        if !matches!(act, Act::Prim(_) | Act::Face(_) | Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree) {
             self.cancel_place();
         }
-        if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::Material | Act::ColorMenu) {
+        if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu) {
             self.input.armed = None;
         }
-        if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::Material | Act::ColorMenu | Act::Undo | Act::Redo | Act::Align | Act::Snap | Act::Pattern(_) | Act::Measure(_) | Act::SmartScale | Act::MeshToSolid | Act::Nurbs(_)) {
+        if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu | Act::Undo | Act::Redo | Act::Align | Act::Snap | Act::Pattern(_) | Act::Measure(_) | Act::SmartScale | Act::MeshToSolid | Act::Nurbs(_)) {
             self.arrange = None;
         }
         match act {
@@ -629,6 +639,9 @@ impl App {
             Act::SharedHoles => self.shared.open = !self.shared.open,
             Act::ThreadHoles => self.holes.open = !self.holes.open,
             Act::Exploded => self.show_exploded = !self.show_exploded,
+            Act::ObjectTree => self.show_exploded = true,
+            Act::Print3d => self.print_3d(),
+            Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
         }
     }
@@ -1009,6 +1022,7 @@ impl App {
                                 ("export", "menu.file.export_step", "", Act::ExportStep),
                                 ("export", "menu.file.export_2d_svg", "", Act::Export2dSvg),
                                 ("export", "menu.file.export_2d_dxf", "", Act::Export2dDxf),
+                                ("print3d", "menu.file.print", "", Act::Print3d),
                             ] {
                                 if matches!(act, Act::ImportStl | Act::ExportStl) {
                                     ui.separator();

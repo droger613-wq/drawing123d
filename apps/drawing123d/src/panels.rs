@@ -627,7 +627,13 @@ impl App {
                     .when(n == 1)
                     .active(matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Resize(_)))),
             ));
+            v.push(Some(item("scale", "tool.ctx_scale.label", "tool.ctx_scale.tip", run(Act::ScaleGizmo))));
+            if n >= 2 {
+                v.push(Some(item("align", "tool.ctx_align.label", "tool.ctx_align.tip", run(Act::Align))));
+                v.push(Some(item("group", "tool.ctx_group.label", "tool.ctx_group.tip", run(Act::Group))));
+            }
             v.push(Some(item("visibility", "tool.ctx_hide.label", "tool.ctx_hide_sketch.tip", run(Act::Hide))));
+            v.push(Some(item("export", "tool.ctx_export.label", "tool.ctx_export.tip", Ctx::ExportMenu)));
             v.push(None);
             v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
             v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_sketch.tip", run(Act::Delete))));
@@ -639,8 +645,12 @@ impl App {
         if !single_mesh
             && let Some(SubSelection::Faces { faces, last_planar, .. }) = &self.sub_sel
         {
-            v.push(Some(item("sk-rect", "tool.ctx_face_sketch.label", "tool.ctx_face_sketch.tip", Ctx::FaceSketch).when(*last_planar)));
-            v.push(Some(item("pushpull", "tool.ctx_pushpull.label", "tool.ctx_pushpull.tip", run(Act::PushPull)).when(*last_planar && faces.len() == 1)));
+            // 曲面／多面時灰掉但 tooltip 講明原因，不讓使用者猜
+            let face_sketch_tip = if *last_planar { "tool.ctx_face_sketch.tip" } else { "tool.ctx_face_sketch.tip_curved" };
+            let pushpull_ok = *last_planar && faces.len() == 1;
+            let pushpull_tip = if pushpull_ok { "tool.ctx_pushpull.tip" } else { "tool.ctx_pushpull.tip_unavailable" };
+            v.push(Some(item("sk-rect", "tool.ctx_face_sketch.label", face_sketch_tip, Ctx::FaceSketch).when(*last_planar)));
+            v.push(Some(item("pushpull", "tool.ctx_pushpull.label", pushpull_tip, run(Act::PushPull)).when(pushpull_ok)));
             v.push(Some(item("shell", "tool.ctx_shell.label", "tool.ctx_shell.tip", run(Act::Shell))));
             v.push(None);
         }
@@ -675,6 +685,11 @@ impl App {
         // （編輯場景的實體存回走上方橫幅，不能再納入一次）。
         if !single_mesh && make_part_target(single, self.session.part_editing().is_some()).is_some() {
             v.push(Some(item("make-part", "tool.ctx_make_part.label", "tool.ctx_make_part.tip", Ctx::MakePart)));
+        } else if n == 1 && self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none() {
+            // 網格／群組／零件／組裝不能直接變零件：保留灰色入口，
+            // tooltip 講明要先做什麼（網格先轉實體、組裝 proto 在樹列納入）
+            let tip = if single_mesh { "tool.ctx_make_part.tip_mesh" } else { "tool.ctx_make_part.tip_not_solid" };
+            v.push(Some(item("make-part", "tool.ctx_make_part.label", tip, Ctx::MakePart).when(false)));
         }
         v.push(Some(item("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", run(Act::Duplicate))));
         v.push(Some(item("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", run(Act::Delete))));
@@ -827,6 +842,21 @@ impl App {
                                 fired = Some((act, r.rect));
                             }
                         }
+                        // 邊／端點浮動列取代下方情境列期間，常用物體操作
+                        // 也要在這裡找得到，不必先 Esc 取消邊選取
+                        group_separator(ui, 44.0);
+                        for (icon, label, tip, act) in [
+                            ("move", "tool.ctx_move.label", "tool.ctx_move.tip", Act::ToggleGizmo),
+                            ("visibility", "tool.ctx_hide.label", "tool.ctx_hide.tip", Act::Hide),
+                            ("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", Act::Duplicate),
+                            ("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", Act::Delete),
+                        ] {
+                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled: true, icon_size: 22.0, min_width: 48.0 };
+                            let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(tip));
+                            if r.clicked() {
+                                fired = Some((act, r.rect));
+                            }
+                        }
                     });
                 });
             });
@@ -836,7 +866,7 @@ impl App {
     }
 
     /// 3D 列印：把所選物件存成暫存 STL，匯出完成後交給系統預設程式開啟。
-    fn print_3d(&mut self) {
+    pub(crate) fn print_3d(&mut self) {
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.i18n.t("err.print.none").to_owned());
@@ -1006,7 +1036,7 @@ impl App {
         let mut cmd = None;
         let mut quick = SketchQuickAction::None;
         let mut open = true;
-        egui::Window::new(self.i18n.t("panel.assembly.explode").to_owned())
+        egui::Window::new(self.i18n.t("panel.assembly.explode_window_title").to_owned())
             .open(&mut open)
             .default_pos(stage.left_top() + vec2(10.0, 10.0))
             .default_width(264.0)
