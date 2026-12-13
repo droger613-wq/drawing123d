@@ -708,6 +708,10 @@ explode_dist = "距離"
 explode_apply = "套用"
 explode_default = "恢復預設"
 
+[panel.library]
+search = "搜尋名稱…"
+no_match = "沒有符合的項目"
+
 [panel.parts]
 title = "零件庫"
 open_button = "零件庫（{count}）"

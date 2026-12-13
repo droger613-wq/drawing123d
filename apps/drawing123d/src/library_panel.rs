@@ -1,0 +1,393 @@
+//! 定義管理面板：零件庫、共用孔、螺紋孔三個庫共用的介面版型。
+//!
+//! 版型由上而下：主要動作（呼叫端放）、搜尋、定義清單（每條定義一列，
+//! 可展開看已用位置）、選取項動作區（呼叫端放）。三個庫的資料與指令
+//! 仍各自管理（硬性要求）：呼叫端先把自己的定義算成 [`DefRow`]，這裡
+//! 只畫並回報點了哪一列的哪個按鈕（[`DefEvent`]），呼叫端再對應回
+//! 自己的動作。這裡不碰文件、不發指令。
+
+use crate::App;
+use eframe::egui::{self, Color32, Context, CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
+use ui_kit::LIGHT_CAD;
+
+/// 定義數達到這個數目才顯示搜尋框（少的時候一眼就看得完）。
+pub(crate) const SEARCH_MIN_ROWS: usize = 4;
+
+/// 定義列名稱前的小標記。
+pub(crate) enum DefBadge {
+    None,
+    /// 零件庫：顏色方塊（`hover` 是滑過時的說明）。
+    Swatch {
+        color: Option<String>,
+        hover: String,
+    },
+    /// 共用孔：灰底小標籤。
+    Tag(String),
+}
+
+/// 定義列上的一個按鈕。`active` 有值時畫成可切換的選取標籤
+/// （例如共用孔的「使用」，待挖中呈選取色），否則是小按鈕。
+pub(crate) struct DefButton {
+    pub(crate) label: String,
+    pub(crate) hover: Option<String>,
+    pub(crate) active: Option<bool>,
+}
+
+impl DefButton {
+    pub(crate) fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            hover: None,
+            active: None,
+        }
+    }
+
+    pub(crate) fn hover(mut self, hover: impl Into<String>) -> Self {
+        self.hover = Some(hover.into());
+        self
+    }
+
+    pub(crate) fn toggle(mut self, active: bool) -> Self {
+        self.active = Some(active);
+        self
+    }
+}
+
+/// 已用位置（管理樹）的一列。
+pub(crate) struct DefUse {
+    pub(crate) label: String,
+    pub(crate) detail: String,
+    pub(crate) selected: bool,
+    /// 可點選定位（零件模板不在場景中，不可點）。
+    pub(crate) pickable: bool,
+    /// 有刪除按鈕。
+    pub(crate) deletable: bool,
+}
+
+/// 定義清單的一列（呼叫端先算好，UI 只收集點擊）。
+pub(crate) struct DefRow {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) badge: DefBadge,
+    pub(crate) buttons: Vec<DefButton>,
+    pub(crate) detail: String,
+    /// 已用位置展開標題（例如「已用 3 處」）。
+    pub(crate) uses_header: String,
+    pub(crate) uses: Vec<DefUse>,
+}
+
+/// 清單用到的文字（呼叫端用自己的 key 翻好）。
+pub(crate) struct DefTexts {
+    /// 清單上方的小標題；`None` 不畫。
+    pub(crate) heading: Option<String>,
+    pub(crate) empty: String,
+    pub(crate) empty_hint: String,
+    pub(crate) no_uses: String,
+    pub(crate) delete_use: String,
+}
+
+/// 清單上的一次點擊。索引是 `rows` 裡的位置（不受搜尋過濾影響）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DefEvent {
+    Button { row: usize, button: usize },
+    PickUse { row: usize, item: usize },
+    DeleteUse { row: usize, item: usize },
+}
+
+/// 搜尋過濾：名稱不分大小寫包含關鍵字。定義數不到
+/// [`SEARCH_MIN_ROWS`] 時不顯示搜尋框，也不過濾。
+pub(crate) fn matches_search(rows: &[DefRow], query: &str) -> Vec<usize> {
+    let q = query.trim().to_lowercase();
+    rows.iter()
+        .enumerate()
+        .filter(|(_, r)| {
+            rows.len() < SEARCH_MIN_ROWS || q.is_empty() || r.name.to_lowercase().contains(&q)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// 庫視窗的外框：固定寬度、預設位置、收進畫面、內容在單一捲動區。
+pub(crate) fn def_window(
+    ctx: &Context,
+    stage: Rect,
+    title: String,
+    width: f32,
+    default_pos: egui::Pos2,
+    open: &mut bool,
+    scroll_salt: &str,
+    body: impl FnOnce(&mut egui::Ui),
+) {
+    let mut still_open = true;
+    egui::Window::new(title)
+        .open(&mut still_open)
+        .default_pos(default_pos)
+        .default_width(width)
+        .resizable(false)
+        .constrain_to(stage)
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            egui::ScrollArea::vertical()
+                .id_salt(scroll_salt)
+                .max_height((stage.height() - 90.0).max(160.0))
+                .show(ui, body);
+        });
+    *open &= still_open;
+}
+
+/// 視窗寬度：最寬 `max`，窄畫面縮到能放進去（至少 240）。
+pub(crate) fn def_window_width(stage: Rect, max: f32) -> f32 {
+    max.min((stage.width() - 20.0).max(240.0))
+}
+
+impl App {
+    /// 定義清單：搜尋框＋每條定義一列（標記、名稱、按鈕、明細、
+    /// 已用位置展開）。`row_extra` 在每列明細與展開之後、分隔線之前
+    /// 呼叫，給個別庫放自己的列內控制（例如螺紋孔的批次換規格）。
+    pub(crate) fn def_list_ui(
+        &self,
+        ui: &mut egui::Ui,
+        texts: &DefTexts,
+        rows: &[DefRow],
+        search: &mut String,
+        mut row_extra: impl FnMut(&mut egui::Ui, usize),
+    ) -> Option<DefEvent> {
+        let mut event = None;
+        if let Some(heading) = &texts.heading {
+            ui.separator();
+            ui.label(RichText::new(heading.as_str()).strong().size(12.5));
+        }
+        if rows.is_empty() {
+            ui.weak(texts.empty.as_str());
+            ui.label(
+                RichText::new(texts.empty_hint.as_str())
+                    .size(11.5)
+                    .color(LIGHT_CAD.muted),
+            );
+            return None;
+        }
+        if rows.len() >= SEARCH_MIN_ROWS {
+            ui.add(
+                egui::TextEdit::singleline(search)
+                    .hint_text(self.tr("panel.library.search"))
+                    .desired_width(f32::INFINITY),
+            );
+        }
+        let shown = matches_search(rows, search);
+        if shown.is_empty() {
+            ui.label(
+                RichText::new(self.tr("panel.library.no_match"))
+                    .size(11.5)
+                    .color(LIGHT_CAD.muted),
+            );
+        }
+        for &i in &shown {
+            let row = &rows[i];
+            ui.horizontal_wrapped(|ui| {
+                match &row.badge {
+                    DefBadge::None => {}
+                    DefBadge::Swatch { color, hover } => color_swatch(ui, color.as_deref(), hover),
+                    DefBadge::Tag(tag) => {
+                        ui.label(
+                            RichText::new(tag.as_str())
+                                .size(10.5)
+                                .color(LIGHT_CAD.muted)
+                                .background_color(LIGHT_CAD.panel_stroke),
+                        );
+                    }
+                }
+                ui.label(RichText::new(row.name.as_str()).strong().size(12.5));
+                for (b, button) in row.buttons.iter().enumerate() {
+                    let resp = match button.active {
+                        Some(active) => ui.selectable_label(active, button.label.as_str()),
+                        None => ui.small_button(button.label.as_str()),
+                    };
+                    let resp = match &button.hover {
+                        Some(h) => resp.on_hover_text(h.as_str()),
+                        None => resp,
+                    };
+                    if resp.clicked() {
+                        event = Some(DefEvent::Button { row: i, button: b });
+                    }
+                }
+            });
+            ui.label(
+                RichText::new(row.detail.as_str())
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
+            // 已用位置：展開列出全部，點一列選取並定位
+            ui.push_id(row.id.as_str(), |ui| {
+                egui::CollapsingHeader::new(RichText::new(row.uses_header.as_str()).size(11.5))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        if row.uses.is_empty() {
+                            ui.label(
+                                RichText::new(texts.no_uses.as_str())
+                                    .size(11.5)
+                                    .color(LIGHT_CAD.muted),
+                            );
+                        }
+                        for (k, item) in row.uses.iter().enumerate() {
+                            ui.horizontal_wrapped(|ui| {
+                                if !item.pickable {
+                                    ui.label(
+                                        RichText::new(item.label.as_str())
+                                            .size(11.5)
+                                            .color(LIGHT_CAD.muted),
+                                    );
+                                    return;
+                                }
+                                if ui
+                                    .selectable_label(item.selected, item.label.as_str())
+                                    .clicked()
+                                {
+                                    event = Some(DefEvent::PickUse { row: i, item: k });
+                                }
+                                if item.deletable
+                                    && ui.small_button(texts.delete_use.as_str()).clicked()
+                                {
+                                    event = Some(DefEvent::DeleteUse { row: i, item: k });
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.add_space(18.0);
+                                ui.label(
+                                    RichText::new(item.detail.as_str())
+                                        .size(11.0)
+                                        .color(LIGHT_CAD.muted),
+                                );
+                            });
+                        }
+                    });
+            });
+            row_extra(ui, i);
+            ui.separator();
+        }
+        event
+    }
+
+    /// 孔（共用孔、螺紋孔）已用位置的顯示名：零件模板、組裝實例或場景節點。
+    pub(crate) fn hole_use_label(
+        &self,
+        template_part: Option<&str>,
+        assembly_id: Option<&str>,
+        focus_id: Option<&str>,
+        host_name: &str,
+    ) -> String {
+        match (template_part, assembly_id) {
+            (Some(part), _) => self.tr_args("panel.shared.template_row", &[("part", part)]),
+            (None, Some(aid)) => focus_id
+                .and_then(|iid| self.assembly_instance_label(aid, iid))
+                .unwrap_or_else(|| host_name.to_owned()),
+            (None, None) => focus_id
+                .and_then(|id| self.session.doc.find(id))
+                .map(|n| crate::panels::node_label(n, &self.i18n))
+                .unwrap_or_else(|| host_name.to_owned()),
+        }
+    }
+
+    /// 孔已用位置的明細：位置與貫穿／盲孔深。
+    pub(crate) fn hole_use_detail(&self, position: [f64; 3], depth: Option<f64>) -> String {
+        let depth_text = match depth {
+            None => self.tr("panel.shared.through").to_owned(),
+            Some(d) => self.tr_args("panel.shared.blind_depth", &[("depth", &format!("{d:.1}"))]),
+        };
+        self.tr_args(
+            "panel.shared.use_detail",
+            &[
+                ("x", &format!("{:.1}", position[0])),
+                ("y", &format!("{:.1}", position[1])),
+                ("z", &format!("{:.1}", position[2])),
+                ("depth", depth_text.as_str()),
+            ],
+        )
+    }
+
+    /// 管理樹點選一個已用位置：選取（組裝實例選實例，否則選 `select_id`），
+    /// 定位到 `focus_id`（網格未就緒時維持選取、狀態列提示，不亂動視角），
+    /// 狀態列顯示 `msg_key`（佔位符 `name`）。
+    pub(crate) fn pick_def_use(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: Option<&str>,
+        select_id: Option<&str>,
+        focus_id: Option<&str>,
+        label: &str,
+        msg_key: &str,
+        now_sec: f64,
+    ) {
+        match (assembly_id, instance_id) {
+            (Some(aid), Some(iid)) => self.select_assembly_instance(aid.to_owned(), iid.to_owned()),
+            _ => {
+                if let Some(id) = select_id {
+                    self.session.selection = vec![id.to_owned()];
+                    self.clear_selected_instance();
+                    self.sub_sel = None;
+                }
+            }
+        }
+        if let Some(focus_id) = focus_id {
+            self.focus_on_flat(focus_id, now_sec);
+        }
+        let msg = self.tr_args(msg_key, &[("name", label)]);
+        self.set_ok(msg);
+    }
+}
+
+/// 零件庫顏色方塊（沒有顏色時畫空框）。
+pub(crate) fn color_swatch(ui: &mut egui::Ui, color: Option<&str>, hover: &str) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(14.0, 14.0), Sense::hover());
+    let fill = match color {
+        Some(hex) => {
+            let rgb = geom::material::parse_hex_color(hex);
+            Color32::from_rgb(
+                (rgb[0] * 255.0) as u8,
+                (rgb[1] * 255.0) as u8,
+                (rgb[2] * 255.0) as u8,
+            )
+        }
+        None => Color32::TRANSPARENT,
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(3),
+        fill,
+        Stroke::new(1.0, LIGHT_CAD.panel_stroke),
+        egui::StrokeKind::Inside,
+    );
+    let _ = resp.on_hover_text(hover);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(name: &str) -> DefRow {
+        DefRow {
+            id: name.to_owned(),
+            name: name.to_owned(),
+            badge: DefBadge::None,
+            buttons: vec![],
+            detail: String::new(),
+            uses_header: String::new(),
+            uses: vec![],
+        }
+    }
+
+    #[test]
+    fn search_filters_by_name_only_when_list_is_long() {
+        let short = vec![row("M6"), row("M4")];
+        assert_eq!(matches_search(&short, "zzz"), vec![0, 1]);
+        let long = vec![
+            row("M6 螺孔"),
+            row("M4 螺孔"),
+            row("Tr12×3"),
+            row("m6 細牙"),
+        ];
+        assert_eq!(matches_search(&long, ""), vec![0, 1, 2, 3]);
+        assert_eq!(matches_search(&long, " m6 "), vec![0, 3]);
+        assert_eq!(matches_search(&long, "螺孔"), vec![0, 1]);
+        assert!(matches_search(&long, "zzz").is_empty());
+    }
+}

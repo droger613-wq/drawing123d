@@ -17,6 +17,7 @@ mod mesh_msg;
 mod nurbs_ctrl;
 mod nurbs_msg;
 mod panels;
+mod library_panel;
 mod parts_library;
 mod pattern_ctrl;
 mod platform;

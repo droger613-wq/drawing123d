@@ -15,6 +15,7 @@
 //! 下半是定義管理區（改名／刪除定義＋每顆共用孔展開已挖洞管理樹：
 //! 點選選取宿主並定位、每列可刪除，見 `collect_shared_hole_uses`）。
 
+use crate::library_panel::{def_window, def_window_width, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse};
 use crate::App;
 use doc::{PartLibraryEntry, SceneNode, SharedHoleTarget};
 use eframe::egui::{self, Context, Key, Rect, RichText};
@@ -36,36 +37,19 @@ pub(crate) struct SharedHoleState {
     depth: f64,
     /// 擷取／改名對話框。
     dialog: Option<SharedDialog>,
+    /// 共用孔視窗的搜尋字（只是介面狀態，不存檔）。
+    search: String,
 }
 
 impl Default for SharedHoleState {
     fn default() -> Self {
-        Self { open: false, selected_id: None, armed: false, through: true, depth: 10.0, dialog: None }
+        Self { open: false, selected_id: None, armed: false, through: true, depth: 10.0, dialog: None, search: String::new() }
     }
 }
 
 enum SharedDialog {
     Capture { node_id: String, name: String },
     Rename { shared_id: String, name: String },
-}
-
-/// 共用孔視窗定義管理區一列的顯示資料（先算好 owned，UI 只收集點擊）。
-pub(crate) struct SharedRow {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) detail: String,
-    /// 管理樹展開標題（場景已挖洞數，不含零件模板）。
-    pub(crate) uses_header: String,
-    /// 管理樹：全部已挖洞（場景宿主在前、零件模板在後）。
-    pub(crate) uses: Vec<SharedUseRow>,
-}
-
-/// 管理樹一列的顯示資料。
-pub(crate) struct SharedUseRow {
-    pub(crate) reference: SharedHoleUseRef,
-    pub(crate) label: String,
-    pub(crate) detail: String,
-    pub(crate) selected: bool,
 }
 
 /// 一個共用孔已挖洞的引用。場景宿主（一般實體／零件節點／組裝實例）
@@ -190,25 +174,6 @@ pub(crate) fn collect_shared_hole_uses(
     out
 }
 
-pub(crate) enum SharedPanelAction {
-    Capture,
-    Use(String),
-    EditSketch(String),
-    Rename(String),
-    Delete(String),
-    /// 管理樹點選一個已挖洞：選取宿主並定位（label 是宿主顯示名）。
-    SelectUse(SharedHoleUseRef, String),
-    /// 管理樹刪除一個已挖洞。
-    DeleteUse { target: SharedHoleTarget, hole_id: String },
-}
-
-enum ControlAction {
-    Capture,
-    Use(String),
-    EditSketch(String),
-    DeleteUse { target: SharedHoleTarget, hole_id: String },
-}
-
 impl App {
     /// 是否有共用孔對話框開著（main 用來停用快捷鍵）。
     pub(crate) fn shared_dialog_open(&self) -> bool {
@@ -243,72 +208,67 @@ impl App {
         }
     }
 
-    fn shared_rows(&self) -> Vec<SharedRow> {
-        self.session
+    /// 共用孔定義清單：每條定義一列（使用／編輯草圖／改名／刪除），
+    /// 展開已挖洞管理樹（場景宿主在前、零件模板在後；模板只標示、
+    /// 不計入已挖洞數，見 SharedHoleUseRef）。第二個回傳是每列的引用，
+    /// 點擊時對應回去。
+    fn shared_rows(&self) -> (Vec<DefRow>, Vec<Vec<SharedHoleUseRef>>) {
+        let use_label = self.tr("panel.shared.use").to_owned();
+        let edit_label = self.tr("panel.shared.edit_sketch").to_owned();
+        let rename_label = self.tr("panel.shared.rename").to_owned();
+        let delete_label = self.tr("panel.parts.delete").to_owned();
+        let tag = self.tr("panel.shared.tag").to_owned();
+        let mut refs = Vec::new();
+        let rows = self
+            .session
             .doc
             .part_library
             .shared_holes
             .iter()
             .map(|h| {
-                // 管理樹：場景已挖洞＋零件模板（模板不計入已挖洞數）
-                let uses: Vec<SharedUseRow> = collect_shared_hole_uses(
+                let uses = collect_shared_hole_uses(
                     &self.session.doc.nodes,
                     &self.session.doc.part_library.parts,
                     &h.id,
-                )
-                .into_iter()
-                .map(|reference| {
-                    let label = match (&reference.template_part, &reference.assembly_id) {
-                        (Some(part), _) => self.tr_args(
-                            "panel.shared.template_row",
-                            &[("part", part.as_str())],
+                );
+                let items: Vec<DefUse> = uses
+                    .iter()
+                    .map(|r| DefUse {
+                        label: self.hole_use_label(
+                            r.template_part.as_deref(),
+                            r.assembly_id.as_deref(),
+                            r.focus_id.as_deref(),
+                            &r.host_name,
                         ),
-                        (None, Some(aid)) => reference
-                            .focus_id
-                            .as_deref()
-                            .and_then(|iid| self.assembly_instance_label(aid, iid))
-                            .unwrap_or_else(|| reference.host_name.clone()),
-                        (None, None) => reference
-                            .focus_id
-                            .as_deref()
-                            .and_then(|id| self.session.doc.find(id))
-                            .map(|n| crate::panels::node_label(n, &self.i18n))
-                            .unwrap_or_else(|| reference.host_name.clone()),
-                    };
-                    let depth_text = match reference.depth {
-                        None => self.tr("panel.shared.through").to_owned(),
-                        Some(d) => self.tr_args(
-                            "panel.shared.blind_depth",
-                            &[("depth", &format!("{d:.1}"))],
-                        ),
-                    };
-                    let detail = self.tr_args(
-                        "panel.shared.use_detail",
-                        &[
-                            ("x", &format!("{:.1}", reference.position[0])),
-                            ("y", &format!("{:.1}", reference.position[1])),
-                            ("z", &format!("{:.1}", reference.position[2])),
-                            ("depth", depth_text.as_str()),
-                        ],
-                    );
-                    let selected = match (&reference.assembly_id, &reference.focus_id) {
-                        (Some(aid), Some(iid)) => self
-                            .assembly
-                            .selected_instance
-                            .as_ref()
-                            .is_some_and(|(a, i)| a == aid && i == iid),
-                        _ => reference
-                            .top_id
-                            .as_deref()
-                            .is_some_and(|top| self.session.selection.iter().any(|s| s == top)),
-                    };
-                    SharedUseRow { reference, label, detail, selected }
-                })
-                .collect();
-                let scene_count = uses.iter().filter(|u| u.reference.template_part.is_none()).count();
-                SharedRow {
+                        detail: self.hole_use_detail(r.position, r.depth),
+                        selected: match (&r.assembly_id, &r.focus_id) {
+                            (Some(aid), Some(iid)) => self
+                                .assembly
+                                .selected_instance
+                                .as_ref()
+                                .is_some_and(|(a, i)| a == aid && i == iid),
+                            _ => r
+                                .top_id
+                                .as_deref()
+                                .is_some_and(|top| self.session.selection.iter().any(|s| s == top)),
+                        },
+                        pickable: r.template_part.is_none(),
+                        deletable: r.target.is_some(),
+                    })
+                    .collect();
+                let scene_count = uses.iter().filter(|u| u.template_part.is_none()).count();
+                refs.push(uses);
+                let is_armed = self.shared.armed && self.shared.selected_id.as_deref() == Some(h.id.as_str());
+                DefRow {
                     id: h.id.clone(),
                     name: h.name.clone(),
+                    badge: DefBadge::Tag(tag.clone()),
+                    buttons: vec![
+                        DefButton::new(use_label.as_str()).toggle(is_armed),
+                        DefButton::new(edit_label.as_str()),
+                        DefButton::new(rename_label.as_str()),
+                        DefButton::new(delete_label.as_str()),
+                    ],
                     detail: self.tr_args(
                         "panel.shared.row_detail",
                         &[
@@ -316,14 +276,13 @@ impl App {
                             ("refs", &self.session.doc.shared_hole_ref_count(&h.id).to_string()),
                         ],
                     ),
-                    uses_header: self.tr_args(
-                        "panel.shared.uses_header",
-                        &[("count", &scene_count.to_string())],
-                    ),
-                    uses,
+                    uses_header: self
+                        .tr_args("panel.shared.uses_header", &[("count", &scene_count.to_string())]),
+                    uses: items,
                 }
             })
-            .collect()
+            .collect();
+        (rows, refs)
     }
 
     /// 擷取入口：選取單一實體（已挖孔）或草圖時開命名對話框。
@@ -438,158 +397,6 @@ impl App {
         }
     }
 
-    /// 共用孔視窗下半的定義管理區（shared_holes_window_ui 呼叫）：
-    /// 每列定義可待挖／編輯草圖／改名／刪除，並可展開已挖洞管理樹
-    /// （宿主＋位置＋貫穿/盲孔，點選定位、每列刪除；零件模板分開
-    /// 標示且不計入已挖洞數，見 SharedHoleUseRef）。擷取與深度模式
-    /// 在視窗上半的控制區，這裡不重複。回傳點擊動作給呼叫端處理。
-    pub(crate) fn shared_section_ui(&mut self, ui: &mut egui::Ui) -> Option<SharedPanelAction> {
-        self.validate_shared_hole_state();
-        let rows = self.shared_rows();
-        let title = self.tr("panel.shared.defs_title").to_owned();
-        let tag = self.tr("panel.shared.tag").to_owned();
-        let empty = self.tr("panel.shared.empty").to_owned();
-        let empty_hint = self.tr("panel.shared.empty_hint").to_owned();
-        let use_label = self.tr("panel.shared.use").to_owned();
-        let edit_label = self.tr("panel.shared.edit_sketch").to_owned();
-        let rename_label = self.tr("panel.shared.rename").to_owned();
-        let delete_label = self.tr("panel.parts.delete").to_owned();
-        let delete_use_label = self.tr("panel.holes.delete_hole").to_owned();
-        let no_uses = self.tr("panel.shared.no_uses").to_owned();
-        let armed = self.shared.armed;
-        let selected = self.shared.selected_id.clone();
-        let mut action: Option<SharedPanelAction> = None;
-        ui.separator();
-        ui.label(RichText::new(title.as_str()).strong().size(12.5));
-        if rows.is_empty() {
-            ui.weak(empty.as_str());
-            ui.label(RichText::new(empty_hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
-        }
-        for row in &rows {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new(tag.as_str())
-                        .size(10.5)
-                        .color(LIGHT_CAD.muted)
-                        .background_color(LIGHT_CAD.panel_stroke),
-                );
-                let is_armed = armed && selected.as_deref() == Some(row.id.as_str());
-                ui.label(RichText::new(row.name.as_str()).strong().size(12.5));
-                if ui.selectable_label(is_armed, use_label.as_str()).clicked() {
-                    action = Some(SharedPanelAction::Use(row.id.clone()));
-                }
-                if ui.small_button(edit_label.as_str()).clicked() {
-                    action = Some(SharedPanelAction::EditSketch(row.id.clone()));
-                }
-                if ui.small_button(rename_label.as_str()).clicked() {
-                    action = Some(SharedPanelAction::Rename(row.id.clone()));
-                }
-                if ui.small_button(delete_label.as_str()).clicked() {
-                    action = Some(SharedPanelAction::Delete(row.id.clone()));
-                }
-            });
-            ui.label(RichText::new(row.detail.as_str()).size(11.0).color(LIGHT_CAD.muted));
-            // 管理樹：展開列出全部已挖洞，點一列選取宿主並定位
-            ui.push_id(row.id.as_str(), |ui| {
-                egui::CollapsingHeader::new(RichText::new(row.uses_header.as_str()).size(11.5))
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        if row.uses.is_empty() {
-                            ui.label(
-                                RichText::new(no_uses.as_str())
-                                    .size(11.5)
-                                    .color(LIGHT_CAD.muted),
-                            );
-                        }
-                        for use_row in &row.uses {
-                            ui.horizontal_wrapped(|ui| {
-                                if use_row.reference.template_part.is_some() {
-                                    // 模板不在場景中：只標示，不可點選/刪除
-                                    ui.label(
-                                        RichText::new(use_row.label.as_str())
-                                            .size(11.5)
-                                            .color(LIGHT_CAD.muted),
-                                    );
-                                } else {
-                                    if ui
-                                        .selectable_label(use_row.selected, use_row.label.as_str())
-                                        .clicked()
-                                    {
-                                        action = Some(SharedPanelAction::SelectUse(
-                                            use_row.reference.clone(),
-                                            use_row.label.clone(),
-                                        ));
-                                    }
-                                    if let Some(target) = &use_row.reference.target
-                                        && ui.small_button(delete_use_label.as_str()).clicked()
-                                    {
-                                        action = Some(SharedPanelAction::DeleteUse {
-                                            target: target.clone(),
-                                            hole_id: use_row.reference.hole_id.clone(),
-                                        });
-                                    }
-                                }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.add_space(18.0);
-                                ui.label(
-                                    RichText::new(use_row.detail.as_str())
-                                        .size(11.0)
-                                        .color(LIGHT_CAD.muted),
-                                );
-                            });
-                        }
-                    });
-            });
-            ui.separator();
-        }
-        action
-    }
-
-    /// 處理共用孔定義管理區的點擊（shared_holes_window_ui 在視窗外呼叫）。
-    pub(crate) fn apply_shared_panel_action(&mut self, action: SharedPanelAction, now_sec: f64) {
-        match action {
-            SharedPanelAction::Capture => self.open_capture_dialog(),
-            SharedPanelAction::Use(shared_id) => self.arm_shared_hole(shared_id),
-            SharedPanelAction::EditSketch(shared_id) => {
-                self.begin_shared_hole_edit(shared_id, now_sec)
-            }
-            SharedPanelAction::Rename(shared_id) => {
-                if let Some(def) = self.session.doc.shared_hole(&shared_id) {
-                    let name = def.name.clone();
-                    self.shared.dialog = Some(SharedDialog::Rename { shared_id, name });
-                }
-            }
-            SharedPanelAction::Delete(shared_id) => {
-                self.exec(Command::DeleteSharedHole { shared_id });
-            }
-            SharedPanelAction::SelectUse(reference, label) => {
-                match (&reference.assembly_id, &reference.focus_id) {
-                    (Some(aid), Some(iid)) => {
-                        self.select_assembly_instance(aid.clone(), iid.clone())
-                    }
-                    _ => {
-                        if let Some(top) = &reference.top_id {
-                            self.session.selection = vec![top.clone()];
-                            self.clear_selected_instance();
-                            self.sub_sel = None;
-                        }
-                    }
-                }
-                // 定位宿主（只框住宿主實體）；網格未就緒時維持選取、
-                // 狀態列提示，不亂動視角
-                if let Some(focus_id) = &reference.focus_id {
-                    self.focus_on_flat(focus_id, now_sec);
-                }
-                let msg = self.tr_args("msg.shared.located", &[("name", label.as_str())]);
-                self.set_ok(msg);
-            }
-            SharedPanelAction::DeleteUse { target, hole_id } => {
-                self.exec(Command::DeleteSharedHoleUse { target, hole_id });
-            }
-        }
-    }
-
     /// 按共用孔進入待挖（再按一次同一條就停止）。
     fn arm_shared_hole(&mut self, shared_id: String) {
         if self.shared.armed && self.shared.selected_id.as_deref() == Some(shared_id.as_str()) {
@@ -605,8 +412,9 @@ impl App {
 
     // ---------- 共用孔獨立視窗 ----------
 
-    /// 共用孔浮動視窗（入口在工具列「物件樹」下拉）：上半待挖
-    /// 控制區、下半定義管理區（含已挖洞管理樹），同一捲動區。
+    /// 共用孔浮動視窗（入口在工具列「物件樹」下拉），定義管理面板版型：
+    /// 上方「擷取」、定義清單（含已挖洞管理樹）、下方待挖深度與選取
+    /// 宿主的已挖洞清單，同一捲動區。
     /// 預設位置與物件樹（左上）、零件庫（其右）、螺紋孔規格窗
     /// （holes.rs 預設 636,10）錯開：寬畫面放右側偏下，窄畫面縮寬
     /// 並改放左上偏下，constrain_to 保證收進畫面內。
@@ -615,74 +423,88 @@ impl App {
         if !self.shared.open || self.session.shared_hole_editing().is_some() {
             return;
         }
-        let width = 340.0_f32.min((stage.width() - 20.0).max(240.0));
+        self.validate_shared_hole_state();
+        let width = def_window_width(stage, 340.0);
         let default_pos = if stage.width() >= 1000.0 {
             stage.left_top() + egui::vec2(638.0, 64.0)
         } else {
             stage.left_top() + egui::vec2(10.0, 104.0)
         };
         let title = self.tr("panel.shared.title").to_owned();
+        let capture_label = self.tr("panel.shared.capture").to_owned();
+        let texts = DefTexts {
+            heading: Some(self.tr("panel.shared.defs_title").to_owned()),
+            empty: self.tr("panel.shared.empty").to_owned(),
+            empty_hint: self.tr("panel.shared.empty_hint").to_owned(),
+            no_uses: self.tr("panel.shared.no_uses").to_owned(),
+            delete_use: self.tr("panel.holes.delete_hole").to_owned(),
+        };
+        let (rows, refs) = self.shared_rows();
         let now_sec = ctx.input(|i| i.time);
         let mut open = true;
-        let mut shared_action: Option<SharedPanelAction> = None;
-        egui::Window::new(title)
-            .open(&mut open)
-            .default_pos(default_pos)
-            .default_width(width)
-            .resizable(false)
-            .constrain_to(stage)
-            .show(ctx, |ui| {
-                ui.set_width(width);
-                egui::ScrollArea::vertical()
-                    .id_salt("shared_holes_window_scroll")
-                    .max_height((stage.height() - 90.0).max(160.0))
-                    .show(ui, |ui| {
-                        self.shared_hole_controls_ui(ui, now_sec);
-                        shared_action = self.shared_section_ui(ui);
-                    });
-            });
+        let mut search = std::mem::take(&mut self.shared.search);
+        let mut capture = false;
+        let mut event = None;
+        let mut delete_use = None;
+        def_window(ctx, stage, title, width, default_pos, &mut open, "shared_holes_window_scroll", |ui| {
+            if ui.button(capture_label.as_str()).clicked() {
+                capture = true;
+            }
+            event = self.def_list_ui(ui, &texts, &rows, &mut search, |_, _| {});
+            if !rows.is_empty() {
+                delete_use = self.shared_hole_controls_ui(ui);
+            }
+        });
+        self.shared.search = search;
         self.shared.open &= open;
-        if let Some(shared_action) = shared_action {
-            self.apply_shared_panel_action(shared_action, now_sec);
+        if capture {
+            self.open_capture_dialog();
+        }
+        if let Some((target, hole_id)) = delete_use {
+            self.exec(Command::DeleteSharedHoleUse { target, hole_id });
+        }
+        let Some(event) = event else { return };
+        match event {
+            DefEvent::Button { row, button } => {
+                let shared_id = rows[row].id.clone();
+                match button {
+                    0 => self.arm_shared_hole(shared_id),
+                    1 => self.begin_shared_hole_edit(shared_id, now_sec),
+                    2 => {
+                        if let Some(def) = self.session.doc.shared_hole(&shared_id) {
+                            let name = def.name.clone();
+                            self.shared.dialog = Some(SharedDialog::Rename { shared_id, name });
+                        }
+                    }
+                    _ => self.exec(Command::DeleteSharedHole { shared_id }),
+                }
+            }
+            DefEvent::PickUse { row, item } => {
+                let r = &refs[row][item];
+                let label = rows[row].uses[item].label.clone();
+                self.pick_def_use(
+                    r.assembly_id.as_deref(),
+                    r.focus_id.as_deref(),
+                    r.top_id.as_deref(),
+                    r.focus_id.as_deref(),
+                    &label,
+                    "msg.shared.located",
+                    now_sec,
+                );
+            }
+            DefEvent::DeleteUse { row, item } => {
+                let r = &refs[row][item];
+                if let Some(target) = r.target.clone() {
+                    self.exec(Command::DeleteSharedHoleUse { target, hole_id: r.hole_id.clone() });
+                }
+            }
         }
     }
 
-    /// 共用孔控制區（共用孔視窗上半）：擷取按鈕、共用孔按鈕列
-    /// （按下去待挖，旁邊直接放「編輯草圖」）、深度模式、
-    /// 選取宿主的已挖洞清單。
-    pub(crate) fn shared_hole_controls_ui(&mut self, ui: &mut egui::Ui, now_sec: f64) {
-        if self.session.shared_hole_editing().is_some() {
-            return;
-        }
-        self.validate_shared_hole_state();
-        let capture_label = self.tr("panel.shared.capture").to_owned();
-        let mut action: Option<ControlAction> = None;
-        if ui.button(capture_label.as_str()).clicked() {
-            action = Some(ControlAction::Capture);
-        }
-        let rows = self.shared_rows();
-        if rows.is_empty() {
-            let hint = self.tr("panel.shared.empty_hint").to_owned();
-            ui.label(RichText::new(hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
-            self.apply_shared_control_action(action, now_sec);
-            return;
-        }
-        // 共用孔按鈕列：按名字直接待挖，點實體／零件的面就挖；
-        // 每列旁邊放「編輯草圖」，開獨立編輯場景、存回連結重挖
-        // （與零件庫面板同一入口，使用者在物件樹這區也找得到）。
-        let edit_label = self.tr("panel.shared.edit_sketch").to_owned();
-        for row in &rows {
-            ui.horizontal_wrapped(|ui| {
-                let is_armed =
-                    self.shared.armed && self.shared.selected_id.as_deref() == Some(row.id.as_str());
-                if ui.selectable_label(is_armed, row.name.as_str()).clicked() {
-                    action = Some(ControlAction::Use(row.id.clone()));
-                }
-                if ui.small_button(edit_label.as_str()).clicked() {
-                    action = Some(ControlAction::EditSketch(row.id.clone()));
-                }
-            });
-        }
+    /// 共用孔視窗下方的選取項動作區：待挖深度模式與提示、選取宿主的
+    /// 已挖洞清單（每顆可刪除）。回傳要刪的已挖洞給呼叫端處理。
+    fn shared_hole_controls_ui(&mut self, ui: &mut egui::Ui) -> Option<(SharedHoleTarget, String)> {
+        let mut delete = None;
         let through_label = self.tr("panel.shared.through").to_owned();
         let blind_label = self.tr("panel.shared.blind").to_owned();
         let depth_label = self.tr("panel.shared.depth").to_owned();
@@ -709,59 +531,36 @@ impl App {
         ui.label(RichText::new(hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
 
         // 選取宿主的已挖洞清單（一般實體優先，否則零件目標）
-        let target = self.shared_hole_host_target();
-        if let Some(target) = target {
-            let holes = self.session.doc.shared_holes_for(&target).unwrap_or_default();
-            if !holes.is_empty() {
-                let list_title = self.tr_args(
-                    "panel.shared.hole_list",
-                    &[("count", &holes.len().to_string())],
-                );
-                ui.label(RichText::new(list_title.as_str()).size(11.5).color(LIGHT_CAD.muted));
-                let delete_label = self.tr("panel.holes.delete_hole").to_owned();
-                let missing_label = self.tr("panel.shared.missing").to_owned();
-                let through_word = self.tr("panel.shared.through").to_owned();
-                for (idx, hole) in holes.iter().enumerate() {
-                    let name = self
-                        .session
-                        .doc
-                        .shared_hole(&hole.shared_id)
-                        .map(|d| d.name.clone())
-                        .unwrap_or_else(|| missing_label.clone());
-                    let depth_text = match hole.depth {
-                        None => through_word.clone(),
-                        Some(d) => format!("{d:.1} mm"),
-                    };
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new(format!("{} · {} · {}", idx + 1, name, depth_text))
-                                .size(11.5),
-                        );
-                        if ui.small_button(delete_label.as_str()).clicked() {
-                            action = Some(ControlAction::DeleteUse {
-                                target: target.clone(),
-                                hole_id: hole.id.clone(),
-                            });
-                        }
-                    });
+        let Some(target) = self.shared_hole_host_target() else { return None };
+        let holes = self.session.doc.shared_holes_for(&target).unwrap_or_default();
+        if holes.is_empty() {
+            return None;
+        }
+        let list_title =
+            self.tr_args("panel.shared.hole_list", &[("count", &holes.len().to_string())]);
+        ui.label(RichText::new(list_title.as_str()).size(11.5).color(LIGHT_CAD.muted));
+        let delete_label = self.tr("panel.holes.delete_hole").to_owned();
+        let missing_label = self.tr("panel.shared.missing").to_owned();
+        let through_word = self.tr("panel.shared.through").to_owned();
+        for (idx, hole) in holes.iter().enumerate() {
+            let name = self
+                .session
+                .doc
+                .shared_hole(&hole.shared_id)
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| missing_label.clone());
+            let depth_text = match hole.depth {
+                None => through_word.clone(),
+                Some(d) => format!("{d:.1} mm"),
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(format!("{} · {} · {}", idx + 1, name, depth_text)).size(11.5));
+                if ui.small_button(delete_label.as_str()).clicked() {
+                    delete = Some((target.clone(), hole.id.clone()));
                 }
-            }
+            });
         }
-        self.apply_shared_control_action(action, now_sec);
-    }
-
-    fn apply_shared_control_action(&mut self, action: Option<ControlAction>, now_sec: f64) {
-        match action {
-            Some(ControlAction::Capture) => self.open_capture_dialog(),
-            Some(ControlAction::Use(shared_id)) => self.arm_shared_hole(shared_id),
-            Some(ControlAction::EditSketch(shared_id)) => {
-                self.begin_shared_hole_edit(shared_id, now_sec)
-            }
-            Some(ControlAction::DeleteUse { target, hole_id }) => {
-                self.exec(Command::DeleteSharedHoleUse { target, hole_id });
-            }
-            None => {}
-        }
+        delete
     }
 
     /// 目前選取的共用孔宿主：單選一般實體，或零件目標
