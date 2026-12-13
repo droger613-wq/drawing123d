@@ -256,22 +256,39 @@ impl OcctManifoldKernel {
         groups: &[Vec<geom::Operand>],
         degrade: bool,
     ) -> Result<Shape, String> {
-        let mut built = Vec::new();
+        // 差集的多支刀具（多顆螺孔／共用孔）用 compound 一次切，
+        // 不逐支聯集：牙型刀具聯集是螺孔顯示慢的主因之一。
+        // compound 切失敗退回逐支聯集再切，幾何結果相同。
+        let mut built: Vec<Vec<Shape>> = Vec::new();
         for g in groups {
-            let mut acc: Option<Shape> = None;
+            let mut parts = Vec::new();
             for operand in g {
-                let part = self.build_geom_degrade(&operand.geom, degrade)?.transform(&operand.m)?;
-                acc = Some(match acc {
-                    Some(a) => a.boolean(0, &part)?,
-                    None => part,
-                });
+                parts.push(self.build_geom_degrade(&operand.geom, degrade)?.transform(&operand.m)?);
             }
-            built.push(acc.ok_or("沒有運算元")?);
+            if parts.is_empty() {
+                return Err("沒有運算元".into());
+            }
+            built.push(parts);
         }
-        let mut it = built.into_iter();
-        let mut acc = it.next().ok_or("沒有運算元")?;
-        for part in it {
-            acc = acc.boolean(u32::from(op.id()), &part)?;
+        let fuse_all = |parts: Vec<Shape>| -> Result<Shape, String> {
+            let mut it = parts.into_iter();
+            let mut acc = it.next().ok_or("沒有運算元")?;
+            for part in it {
+                acc = acc.boolean(0, &part)?;
+            }
+            Ok(acc)
+        };
+        let mut groups_it = built.into_iter();
+        let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
+        for parts in groups_it {
+            acc = if *op == BoolOp::Cut && parts.len() > 1 {
+                match acc.boolean(1, &Shape::compound(&parts)) {
+                    Ok(s) => s,
+                    Err(_) => acc.boolean(1, &fuse_all(parts)?)?,
+                }
+            } else {
+                acc.boolean(u32::from(op.id()), &fuse_all(parts)?)?
+            };
         }
         Ok(acc)
     }
@@ -1047,6 +1064,47 @@ mod direct_tests {
         let cyl_vol = std::f64::consts::PI * 2.5 * 2.5 * 6.5;
         assert!(cm.mesh.volume > cyl_vol + 5.0, "刀具體積 {} vs 底孔圓柱 {cyl_vol}", cm.mesh.volume);
         assert!((cm.mesh.bbox.max[2] - 6.5).abs() < 0.01, "刀具長即盲孔深＋margin：{:?}", cm.mesh.bbox);
+    }
+
+    #[test]
+    fn internal_thread_through_thick_host_full_depth() {
+        // bolt2.d123 回歸：100mm 方塊 M6×1.0 貫穿，牙型刀具長
+        // 101.5（100 圈）全程有牙；牙溝多切量約為深 6 盲孔
+        // （約 21mm³）的 100/6 倍量級，遠大於只切 48 圈的量。
+        let mut k = OcctManifoldKernel::new();
+        let host = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: [("w".into(), 100.0), ("d".into(), 100.0), ("h".into(), 100.0)].into(),
+        };
+        let m: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 100.5, 1.0];
+        let cut = |cutters: Vec<Geom>| Geom::Bool {
+            op: BoolOp::Cut,
+            groups: vec![
+                vec![geom::Operand { geom: host.clone(), m: ID }],
+                cutters.into_iter().map(|geom| geom::Operand { geom, m }).collect(),
+            ],
+        };
+        let tap = Geom::Prim {
+            kind: geom::PrimKind::Cylinder,
+            params: [("r".into(), 2.5), ("h".into(), 10_000.5)].into(),
+        };
+        let thread = Geom::Prim {
+            kind: geom::PrimKind::Thread,
+            params: [
+                ("d".into(), 6.0),
+                ("pitch".into(), 1.0),
+                ("h".into(), 101.5),
+                ("clearance".into(), 0.5),
+                ("profile".into(), 2.0),
+                ("hand".into(), 1.0),
+                ("leadIn".into(), 0.0),
+            ]
+            .into(),
+        };
+        let tap_mesh = k.mesh(&cut(vec![tap.clone()])).unwrap();
+        let thread_mesh = k.mesh(&cut(vec![thread, tap])).unwrap();
+        let extra = tap_mesh.mesh.volume - thread_mesh.mesh.volume;
+        assert!(extra > 200.0 && extra < 600.0, "100 圈牙溝多切量 {extra}（預期約 350）");
     }
 
     #[test]

@@ -183,7 +183,7 @@ fn part_library_json(doc: &Doc) -> Value {
 /// 大於 0 時 delete_hole_spec 會被擋。真牙型揭露：`nominal_diameter`
 /// 是推導的公稱徑（標示 M<數字> 優先，否則底孔徑＋螺距；推不出來
 /// 為 null），`thread_profile` 是 "modeled"（切真螺旋牙型，最多
-/// 48 圈）或 "tap_drill_only"（螺距未知或參數不合，僅切底孔）。
+/// 160 圈）或 "tap_drill_only"（螺距未知或參數不合，僅切底孔）。
 fn hole_specs_json(doc: &Doc) -> Value {
     Value::Array(
         doc.hole_specs

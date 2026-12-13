@@ -172,13 +172,13 @@ impl PrimKind {
                     // （(公稱徑−底孔徑)/2），小徑半徑 = d/2 − clearance。
                     let minor_r = d / 2.0 - clr;
                     if d <= 0.0 || pitch <= 0.0 || h <= 0.0 || clr <= 0.01 || clr > 0.7 * pitch
-                        || h / pitch > 60.0 || minor_r <= 0.1 || pitch > minor_r * 2.0
+                        || h / pitch > 200.0 || minor_r <= 0.1 || pitch > minor_r * 2.0
                     {
                         return Err("螺紋參數不正確（請檢查外徑、螺距、高度與間隙）".into());
                     }
                 } else {
                     let depth = if (prof - 1.0).abs() < 1e-6 { 0.5 } else { 0.6134 } * pitch;
-                    if d <= 0.0 || pitch <= 0.0 || h <= 0.0 || clr < 0.0 || h / pitch > 60.0 || d / 2.0 - clr - depth <= 0.1 {
+                    if d <= 0.0 || pitch <= 0.0 || h <= 0.0 || clr < 0.0 || h / pitch > 200.0 || d / 2.0 - clr - depth <= 0.1 {
                         return Err("螺紋參數不正確（請檢查外徑、螺距、高度與間隙）".into());
                     }
                 }

@@ -6,7 +6,7 @@
 //! （M3/M4/M5/M6/M8/M10/M12 粗牙）自動帶攻牙底孔徑與螺距，
 //! `diameter`／`pitch`／`thread` 可覆寫；不用 preset 就是客製規格
 //! （孔徑／螺距／名稱自填）。切削切真螺旋牙型（底孔為小徑、牙溝
-//! 切到公稱徑，最多 48 圈；螺距未知或參數不合退回底孔，info 的
+//! 切到公稱徑，最多 160 圈；螺距未知或參數不合退回底孔，info 的
 //! hole_specs.thread_profile 揭露 modeled／tap_drill_only）。
 //! 孔是 host-local：只影響打孔的那個宿主——一般實體（`solid_id`，
 //! 不必先變零件）、Instance 節點（`instance_id`）、或組裝實例

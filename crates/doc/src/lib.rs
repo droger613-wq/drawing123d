@@ -738,10 +738,13 @@ pub struct HoleSpec {
     pub countersink: Option<HoleCountersink>,
 }
 
-/// 真牙型切削的牙數（圈數）上限：效能保護。貫穿孔不知道宿主厚度，
-/// 牙型刀具只切前 `MAX_THREAD_TURNS` 圈，之後的孔壁是底孔徑；
-/// 盲孔深超過上限時同樣只切前段（打孔時提示，見 `thread_notice`）。
-pub const MAX_THREAD_TURNS: f64 = 48.0;
+/// 真牙型切削的牙數（圈數）上限：效能保護。貫穿孔先以宿主幾何外框
+/// 估厚度、只切需要的牙長（薄宿主不切滿上限，見 `apply_holes`）；
+/// 估不出厚度（STEP 匯入等）或厚度超過上限時，牙型只切前
+/// `MAX_THREAD_TURNS` 圈，之後的孔壁是底孔徑；盲孔深超過上限時
+/// 同樣只切前段（打孔時提示，見 `thread_notice`）。
+/// 上限 160 圈涵蓋 100mm 厚 M6×1.0 貫穿（100 圈）這類常見厚件。
+pub const MAX_THREAD_TURNS: f64 = 160.0;
 
 impl HoleSpec {
     /// 公稱徑（大徑，mm）推導：優先解析螺紋標示開頭的 `M<數字>`
@@ -3798,6 +3801,130 @@ fn hole_cutter_matrix(position: Vec3, outward: DVec3, margin: f64) -> [f64; 16] 
     .to_cols_array()
 }
 
+/// 幾何的近似外框（宿主局部座標）：貫穿螺孔估宿主厚度用，只需
+/// 保守（可高估、不可低估太多）。STEP 匯入／網格沒有參數可算，
+/// 回 `None`（牙型退回切滿上限圈數）。
+fn geom_bounds(g: &Geom) -> Option<(DVec3, DVec3)> {
+    fn grow(acc: &mut Option<(DVec3, DVec3)>, p: DVec3) {
+        if !p.is_finite() {
+            return;
+        }
+        *acc = Some(match *acc {
+            None => (p, p),
+            Some((lo, hi)) => (lo.min(p), hi.max(p)),
+        });
+    }
+    fn expand(b: (DVec3, DVec3), e: DVec3) -> (DVec3, DVec3) {
+        (b.0 - e, b.1 + e)
+    }
+    match g {
+        Geom::Prim { kind, params } => {
+            let defs = kind.default_params();
+            let get = |k: &str| params.get(k).or_else(|| defs.get(k)).copied().unwrap_or(0.0);
+            let (lo, hi) = match kind {
+                PrimKind::Box | PrimKind::Wedge => (
+                    DVec3::new(-get("w") / 2.0, -get("d") / 2.0, 0.0),
+                    DVec3::new(get("w") / 2.0, get("d") / 2.0, get("h")),
+                ),
+                PrimKind::Sphere | PrimKind::Hemisphere => {
+                    let r = get("r");
+                    (DVec3::new(-r, -r, 0.0), DVec3::new(r, r, 2.0 * r))
+                }
+                PrimKind::Cylinder | PrimKind::Prism | PrimKind::Pyramid => {
+                    let r = get("r");
+                    (DVec3::new(-r, -r, 0.0), DVec3::new(r, r, get("h")))
+                }
+                PrimKind::Cone => {
+                    let r = get("r1").max(get("r2"));
+                    (DVec3::new(-r, -r, 0.0), DVec3::new(r, r, get("h")))
+                }
+                PrimKind::Torus => {
+                    let r = get("R") + get("r");
+                    (DVec3::new(-r, -r, 0.0), DVec3::new(r, r, 2.0 * get("r")))
+                }
+                PrimKind::Thread => {
+                    let r = get("d") / 2.0;
+                    (DVec3::new(-r, -r, 0.0), DVec3::new(r, r, get("h")))
+                }
+            };
+            (lo.is_finite() && hi.is_finite()).then_some((lo, hi))
+        }
+        Geom::Bool { groups, .. } => {
+            let mut acc = None;
+            for op in groups.iter().flatten() {
+                let b = geom_bounds(&op.geom)?;
+                let m = DMat4::from_cols_array(&op.m);
+                for x in [b.0.x, b.1.x] {
+                    for y in [b.0.y, b.1.y] {
+                        for z in [b.0.z, b.1.z] {
+                            grow(&mut acc, m.transform_point3(DVec3::new(x, y, z)));
+                        }
+                    }
+                }
+            }
+            acc
+        }
+        Geom::Extrude { profile, dist, draft } => {
+            let c = entities_bbox_center(&profile.entities)?;
+            let e = entities_bbox_half_extent(&profile.entities)? + draft.abs() * dist.abs();
+            Some((
+                DVec3::new(c[0] - e, c[1] - e, dist.min(0.0)),
+                DVec3::new(c[0] + e, c[1] + e, dist.max(0.0)),
+            ))
+        }
+        Geom::Revolve { profile, axis, .. } => {
+            let c = entities_bbox_center(&profile.entities)?;
+            let e = entities_bbox_half_extent(&profile.entities)?;
+            let center = DVec3::new(c[0], c[1], 0.0);
+            let r = (center - DVec3::from_array(axis.p)).length() + e;
+            let p = DVec3::from_array(axis.p);
+            Some((p - DVec3::splat(r), p + DVec3::splat(r)))
+        }
+        Geom::FaceExtrude { base, dist, .. } => {
+            geom_bounds(base).map(|b| expand(b, DVec3::splat(dist.abs())))
+        }
+        Geom::Fillet { base, .. } | Geom::Chamfer { base, .. } | Geom::Shell { base, .. } => {
+            geom_bounds(base)
+        }
+        Geom::EdgeTweak { base, delta, .. } => geom_bounds(base)
+            .map(|b| expand(b, DVec3::from_array(*delta).abs())),
+        Geom::TextExtrude { contours, dist, embed, .. } => {
+            let mut acc = None;
+            for p in contours.iter().flatten() {
+                grow(&mut acc, DVec3::new(p[0], p[1], embed.map_or(0.0, |e| -e.abs())));
+                grow(&mut acc, DVec3::new(p[0], p[1], *dist));
+            }
+            acc
+        }
+        Geom::Nurbs { surface, .. } => {
+            let mut acc = None;
+            for p in &surface.points {
+                grow(&mut acc, DVec3::from_array(*p));
+            }
+            acc
+        }
+        Geom::Imported { .. } | Geom::Mesh { .. } => None,
+    }
+}
+
+/// 貫穿孔需要的牙型長度估計：打孔面沿鑽入方向到宿主外框遠側的
+/// 距離（外框高估時牙型多切一點、差集自然只切到重疊部分）。
+/// 估不出來回 `None`。
+fn through_thread_depth(base: &Geom, position: Vec3, outward: DVec3) -> Option<f64> {
+    let (lo, hi) = geom_bounds(base)?;
+    let pos = DVec3::from_array(position);
+    let into = -outward;
+    let mut need = 0.0f64;
+    for x in [lo.x, hi.x] {
+        for y in [lo.y, hi.y] {
+            for z in [lo.z, hi.z] {
+                need = need.max((DVec3::new(x, y, z) - pos).dot(into));
+            }
+        }
+    }
+    (need.is_finite() && need > 0.0).then_some(need)
+}
+
 /// 把宿主的螺孔套到基礎幾何上：`Geom::Bool(Cut, [[base], [刀具…]])`。
 /// 刀具參數與矩陣都進 `geom_key`，所以改規格、換規格、移動孔都會讓
 /// 網格快取正確失效；沒有孔的 Instance 維持原本共用 proto 的 Imported 幾何。
@@ -3843,9 +3970,17 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
             // d=公稱徑、clearance=(公稱徑−底孔徑)/2 即牙高。
             // 牙數上限保護效能：牙型只切前 MAX_THREAD_TURNS 圈，
             // 貫穿／超深盲孔的其餘孔壁由底孔圓柱刀具補切。
+            // 貫穿先估宿主厚度只切需要的牙長：薄宿主以前也切滿
+            // 上限圈數，是螺孔顯示慢的主因之一；估不出厚度
+            // （STEP 匯入）才切滿上限。
             Some((nominal, pitch)) => {
                 let cap = MAX_THREAD_TURNS * pitch;
-                let thread_len = margin + depth.unwrap_or(cap).min(cap);
+                let want = match depth {
+                    Some(d) => d,
+                    None => through_thread_depth(&base, hole.position, outward)
+                        .map_or(cap, |need| need + pitch),
+                };
+                let thread_len = margin + want.min(cap);
                 cutters.push(Operand {
                     geom: Geom::Prim {
                         kind: PrimKind::Thread,
@@ -3862,7 +3997,9 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
                     },
                     m,
                 });
-                if depth.is_none_or(|d| d > cap) {
+                if want > cap || depth.is_none() {
+                    // 貫穿一律補底孔圓柱確保打通（牙型估長可能略短）；
+                    // 超深盲孔補切到孔底
                     cutters.push(tap_cylinder(length));
                 }
             }
@@ -5969,10 +6106,11 @@ mod tests {
             .unwrap();
         // 盲孔 6（上限內）：一支真牙型刀具，長 = margin 0.5 + 6
         doc.add_hole_target(&target, [-5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(6.0))).unwrap();
-        // 貫穿：牙型刀具切前 48 圈＋底孔圓柱補其餘孔壁
+        // 貫穿（宿主高 20、孔在 z=10）：估厚度只切需要的牙長
+        // （10＋1 螺距餘裕），不切滿上限；底孔圓柱補確保打通
         doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Through)).unwrap();
-        // 盲孔 100（超過上限）：牙型切前 48mm＋底孔圓柱切到孔底
-        doc.add_hole_target(&target, [5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(100.0))).unwrap();
+        // 盲孔 200（超過 160 圈上限）：牙型切前 160mm＋底孔圓柱切到孔底
+        doc.add_hole_target(&target, [5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(200.0))).unwrap();
         let flat = doc.flatten(false);
         let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
         let kinds: Vec<(geom::PrimKind, f64)> = groups[1]
@@ -5984,16 +6122,53 @@ mod tests {
             .collect();
         assert_eq!(kinds.len(), 5, "{kinds:?}");
         assert_eq!(kinds[0], (geom::PrimKind::Thread, 6.5), "盲孔真牙型刀具");
-        assert_eq!(kinds[1], (geom::PrimKind::Thread, 48.5), "貫穿牙型切前 48 圈");
+        assert_eq!(kinds[1], (geom::PrimKind::Thread, 11.5), "貫穿只切估計厚度牙長");
         assert!(kinds[2].0 == geom::PrimKind::Cylinder && kinds[2].1 > 10_000.0, "貫穿底孔補切");
-        assert_eq!(kinds[3], (geom::PrimKind::Thread, 48.5), "超深盲孔牙型切前段");
-        assert_eq!(kinds[4], (geom::PrimKind::Cylinder, 100.5), "超深盲孔底孔切到孔底");
+        assert_eq!(kinds[3], (geom::PrimKind::Thread, 160.5), "超深盲孔牙型切前段");
+        assert_eq!(kinds[4], (geom::PrimKind::Cylinder, 200.5), "超深盲孔底孔切到孔底");
         // 牙型刀具參數：d=公稱徑、clearance=牙高、profile=2 內螺紋
         let Geom::Prim { params, .. } = &groups[1][0].geom else { panic!("thread prim") };
         assert_eq!(params["d"], 6.0);
         assert_eq!(params["pitch"], 1.0);
         assert_eq!(params["clearance"], 0.5);
         assert_eq!(params["profile"], 2.0);
+    }
+
+    #[test]
+    fn through_thread_covers_thick_host() {
+        // bolt2.d123 回歸：100mm 方塊 M6×1.0 貫穿，舊上限 48 圈
+        // 牙型只到一半；現在估厚度切滿 100mm（＋1 螺距餘裕）。
+        let mut doc = Doc::default();
+        let solid_id = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: [("w".into(), 100.0), ("d".into(), 100.0), ("h".into(), 100.0)].into(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
+        let spec = doc
+            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None)
+            .unwrap();
+        doc.add_hole_target(
+            &HoleTarget::Solid(solid_id),
+            [0.0, 0.0, 100.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Through),
+        )
+        .unwrap();
+        let flat = doc.flatten(false);
+        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let thread_h = groups[1]
+            .iter()
+            .find_map(|op| match &op.geom {
+                Geom::Prim { kind: geom::PrimKind::Thread, params } => Some(params["h"]),
+                _ => None,
+            })
+            .expect("thread cutter");
+        assert_eq!(thread_h, 101.5, "margin 0.5＋厚度 100＋餘裕 1");
     }
 
     #[test]

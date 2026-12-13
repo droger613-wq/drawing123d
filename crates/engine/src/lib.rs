@@ -267,22 +267,37 @@ impl Engine {
     }
 
     fn build_bool(&mut self, op: u8, groups: &[Vec<([f64; 16], Node)>], degrade: bool) -> Result<Shape, String> {
-        let mut built = Vec::new();
+        // 差集多刀具 compound 一次切（比照 direct 路徑），失敗退回聯集
+        let mut built: Vec<Vec<Shape>> = Vec::new();
         for g in groups {
-            let mut acc: Option<Shape> = None;
+            let mut parts = Vec::new();
             for (m, child) in g {
-                let s = self.build_degrade(child, degrade)?.transform(m)?;
-                acc = Some(match acc {
-                    Some(a) => a.boolean(0, &s)?,
-                    None => s,
-                });
+                parts.push(self.build_degrade(child, degrade)?.transform(m)?);
             }
-            built.push(acc.ok_or("沒有運算元")?);
+            if parts.is_empty() {
+                return Err("沒有運算元".into());
+            }
+            built.push(parts);
         }
-        let mut it = built.into_iter();
-        let mut acc = it.next().ok_or("沒有運算元")?;
-        for s in it {
-            acc = acc.boolean(u32::from(op), &s)?;
+        let fuse_all = |parts: Vec<Shape>| -> Result<Shape, String> {
+            let mut it = parts.into_iter();
+            let mut acc = it.next().ok_or("沒有運算元")?;
+            for s in it {
+                acc = acc.boolean(0, &s)?;
+            }
+            Ok(acc)
+        };
+        let mut groups_it = built.into_iter();
+        let mut acc = fuse_all(groups_it.next().ok_or("沒有運算元")?)?;
+        for parts in groups_it {
+            acc = if op == 1 && parts.len() > 1 {
+                match acc.boolean(1, &Shape::compound(&parts)) {
+                    Ok(s) => s,
+                    Err(_) => acc.boolean(1, &fuse_all(parts)?)?,
+                }
+            } else {
+                acc.boolean(u32::from(op), &fuse_all(parts)?)?
+            };
         }
         Ok(acc)
     }
