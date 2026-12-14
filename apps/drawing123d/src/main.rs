@@ -3126,13 +3126,14 @@ impl eframe::App for App {
         {
             let mut act = FeaturePanelAction::None;
             let busy = self.worker.is_busy();
+            let unit = self.unit();
             egui::Area::new(egui::Id::unique("feature_floating_panel"))
                 .pivot(egui::Align2::LEFT_BOTTOM)
                 .fixed_pos(egui::pos2(vp_rect.left() + 12.0, vp_rect.bottom() - 14.0))
                 .constrain_to(vp_rect)
                 .show(&ctx, |ui| {
                     if let Some(fs) = &mut self.feature_session {
-                        act = fs.panel_ui(ui, busy, &self.i18n, self.unit());
+                        act = fs.panel_ui(ui, busy, &self.i18n, unit);
                     }
                 });
             match act {
@@ -3152,8 +3153,9 @@ impl eframe::App for App {
 
         // 若使用者剛點一下 Gizmo 把手，於把手旁顯示精準數值輸入框
         let replace_rev = self.gizmo.prompt.as_ref().and_then(|p| p.replace_rev);
+        let unit = self.unit();
         if let (Some(vp_rect), Some((g_center, g_scale))) = (vp_rect_for_prompt, gizmo_draw_info)
-            && let Some(cmd) = self.gizmo.show_numeric_prompt(&ctx, vp_rect, &self.camera, g_center, g_scale, &self.i18n, self.unit())
+            && let Some(cmd) = self.gizmo.show_numeric_prompt(&ctx, vp_rect, &self.camera, g_center, g_scale, &self.i18n, unit)
         {
             if replace_rev == Some(self.doc_rev) {
                 self.exec(Command::Undo);

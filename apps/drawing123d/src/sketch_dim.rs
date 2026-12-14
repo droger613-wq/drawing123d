@@ -804,7 +804,7 @@ impl SketchSession {
                     }
                     if ui
                         .add(egui::Button::new(text).min_size(egui::vec2(30.0, 28.0)))
-                        .on_hover_text(crate::sketch_ctrl::constraint_summary(c, i18n))
+                        .on_hover_text(crate::sketch_ctrl::constraint_summary(c, i18n, self.unit))
                         .clicked()
                     {
                         self.constraint_popup = Some(c.id().to_owned());
