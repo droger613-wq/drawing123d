@@ -54,18 +54,21 @@ impl App {
             })
     }
 
-    /// 移動 Gizmo 拖拉用的特徵點：被拖物體自己的（實體端點、草圖線端點與中點），
-    /// 以及其他物體的（其他實體端點、其他草圖線的交叉點、端點、線中點、圓心）。
+    /// 移動 Gizmo 拖拉用的特徵點：被拖物體自己的（實體端點與直線邊中點、草圖線端點與中點），
+    /// 以及其他物體的（其他實體端點與直線邊中點、其他草圖線的交叉點、端點、線中點、圓心）。
     pub(crate) fn gizmo_snap_sets(&self, ids: &[String]) -> (Vec<Vec3>, Vec<FaceSnapPoint>) {
         let dragged = |id: &str| ids.iter().any(|i| i == id);
         let mut src: Vec<Vec3> = Vec::new();
         let mut dst: Vec<FaceSnapPoint> = Vec::new();
         for t in self.collect_solid_pick_targets() {
             let verts = viewport::subpick::solid_vertices(t.mesh, t.model);
+            let mids = viewport::subpick::solid_edge_midpoints(t.mesh, t.model);
             if dragged(t.top_id) {
                 src.extend(verts);
+                src.extend(mids);
             } else {
                 dst.extend(verts.into_iter().map(|point| FaceSnapPoint { kind: FaceSnapKind::Corner, point }));
+                dst.extend(mids.into_iter().map(|point| FaceSnapPoint { kind: FaceSnapKind::Midpoint, point }));
             }
         }
         for sk in self.session.doc.sketches_display_at(false, self.explode_percent()) {

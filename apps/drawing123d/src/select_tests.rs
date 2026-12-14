@@ -622,3 +622,18 @@ fn moving_a_box_along_an_axis_snaps_its_corner_to_a_sketch_line_end() {
     let d = app.gizmo.drag.as_ref().expect("拖拉中");
     assert!((d.delta_vec[0] - 28.5).abs() < 0.05 && d.feature_snap.is_none(), "Alt 不吸附，實際 {:?}", d.delta_vec);
 }
+
+#[test]
+fn moving_a_box_snaps_its_edge_midpoint_to_another_solid_edge_midpoint() {
+    let mut app = App::new();
+    // 固定的方塊（邊長 20，x 從 -10 到 10）與遠處一個要拖的方塊
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform { p: [60.0, 0.0, 0.0], ..Transform::default() } });
+    let ids = app.session.selection.clone();
+    fill_display_meshes(&mut app);
+    let (src, dst) = app.gizmo_snap_sets(&ids);
+    let has_mid = |v: &[Vec3], p: Vec3| v.iter().any(|q| (*q - p).length() < 1e-3);
+    // 被拖方塊（x 50..70）頂面朝 -X 那條邊的中點 (50, 0, 20)；固定方塊的對應邊中點 (10, 0, 20)
+    assert!(has_mid(&src, Vec3::new(50.0, 0.0, 20.0)), "來源要有直線邊中點");
+    assert!(dst.iter().any(|p| p.kind == viewport::facesnap::FaceSnapKind::Midpoint && (p.point - Vec3::new(10.0, 0.0, 20.0)).length() < 1e-3), "目標要有直線邊中點");
+}

@@ -408,6 +408,21 @@ pub fn straight_edge_ends(mesh: &DisplayMesh, edge_index: u32, model: Mat4) -> O
     segs.iter().all(|(p, q)| [p, q].iter().all(|v| (**v - a).cross(dir).length() <= tol)).then_some((a, b))
 }
 
+/// 實體所有直線邊的中點（世界座標，去重）。曲線邊沒有明確的中點，不收。
+pub fn solid_edge_midpoints(mesh: &DisplayMesh, model: Mat4) -> Vec<Vec3> {
+    let mut seen: HashSet<(i64, i64, i64)> = HashSet::new();
+    let q = |v: f32| (v * 1000.0).round() as i64;
+    let mut out = Vec::new();
+    for i in 0..mesh.edge_ranges.len() as u32 {
+        let Some((a, b)) = straight_edge_ends(mesh, i, model) else { continue };
+        let m = (a + b) * 0.5;
+        if seen.insert((q(m.x), q(m.y), q(m.z))) {
+            out.push(m);
+        }
+    }
+    out
+}
+
 /// B-rep 拓撲端點（頂點）拾取結果。
 #[derive(Clone, Debug)]
 pub struct VertexPick {
