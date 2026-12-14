@@ -673,6 +673,17 @@ imperial = "英制"
 web = "Web (m)"
 tip = "切換顯示單位（幾何不變，內部仍為 mm；輸入可加後綴如 2in、5cm）"
 
+[dialog.unit]
+import_stl_title = "匯入 STL：假設單位"
+export_stl_title = "匯出 STL：單位"
+export_svg_title = "匯出 SVG：單位"
+export_dxf_title = "匯出 DXF：單位"
+import_note = "STL 檔案不宣告單位。請選這個檔案的座標單位，匯入時換算成 mm；不確定就選 mm。"
+export_note = "匯出時座標會換算成所選單位。STL 預設 mm（切片軟體）；給 Web/three.js 用 m。"
+svg_note = "SVG 只支援 mm、cm、in。預設跟隨目前顯示單位；顯示單位不支援時預選 mm。"
+display_suffix = "（目前顯示單位）"
+web_suffix = "（Web）"
+
 [err.print]
 none = "沒有可列印的實體"
 open_failed = "無法開啟 {path}：{e}"

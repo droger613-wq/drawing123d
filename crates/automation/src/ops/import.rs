@@ -5,21 +5,32 @@
 
 use crate::{ApiError, Code, Kernel, Paths};
 use drawing123d_engine::mesh_convert::{convert_mesh as convert_one, NATIVE_MODE, SMART_MODE};
-use geom::{encode_mesh_b64, hash_bytes, hash_text, Geom, StepAssembly};
+use geom::{encode_mesh_b64, hash_bytes, hash_text, Geom, LengthUnit, StepAssembly};
 use kernel_api::GeometryKernel;
 use serde::Deserialize;
 use session::{Command, Session};
 
 const IMPORT_EXTS: &[&str] = &["stl", "step", "stp", "123dx", "svg", "dxf"];
 
-pub fn import(session: &mut Session, kernel: &mut Kernel, paths: &Paths, path: &str) -> Result<String, ApiError> {
+pub fn import(session: &mut Session, kernel: &mut Kernel, paths: &Paths, path: &str, unit: Option<&str>) -> Result<String, ApiError> {
+    // unit 只對無單位宣告的 STL 有意義（假設單位，預設 mm）；
+    // STEP/SVG/DXF 讀檔案自己的單位宣告，指定 unit 直接報錯避免誤解。
+    let assumed = match unit {
+        Some(s) => Some(LengthUnit::from_code(s).ok_or_else(|| {
+            ApiError::new(Code::Usage, format!("不認得的單位「{s}」，可用：mm、cm、m、km、in、ft、mi"))
+        })?),
+        None => None,
+    };
     let full = paths.input(path, IMPORT_EXTS)?;
     let bytes = std::fs::read(&full).map_err(|e| ApiError::new(Code::Io, format!("讀取檔案失敗：{e}")))?;
     let file = full.file_name().and_then(|s| s.to_str()).unwrap_or("import").to_owned();
     let name = full.file_stem().and_then(|s| s.to_str()).unwrap_or("import").to_owned();
     let ext = full.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+    if assumed.is_some() && ext != "stl" {
+        return Err(ApiError::new(Code::Usage, "unit 只適用於 STL 匯入（假設單位）；STEP/SVG/DXF 依檔案宣告的單位換算"));
+    }
     match ext.as_str() {
-        "stl" => import_stl(session, &bytes, name),
+        "stl" => import_stl(session, &bytes, name, assumed.unwrap_or(LengthUnit::Mm)),
         "step" | "stp" => import_step(session, kernel, &bytes, name),
         "123dx" => import_123dx(session, kernel, &bytes, &file, &name),
         "svg" | "dxf" => import_2d(session, &bytes, &file, name),
@@ -45,8 +56,10 @@ pub fn read_step_assembly(
     Ok((text, hash, name, asm))
 }
 
-fn import_stl(session: &mut Session, bytes: &[u8], name: String) -> Result<String, ApiError> {
-    let tris = geom::stl::parse_stl_any(bytes).map_err(|e| ApiError::new(Code::Format, e))?;
+fn import_stl(session: &mut Session, bytes: &[u8], name: String, assumed: LengthUnit) -> Result<String, ApiError> {
+    let mut tris = geom::stl::parse_stl_any(bytes).map_err(|e| ApiError::new(Code::Format, e))?;
+    // 假設單位換算成 mm 後再焊接（焊接容差維持 mm 語義）
+    geom::stl::scale_tris_to_mm(&mut tris, assumed);
     // 與桌面程式相同的焊接容差，讓共用的頂點合併成同一個
     let welded = geom::stl::weld_mesh(&tris, 1e-4);
     let data = encode_mesh_b64(&welded);
@@ -223,6 +236,24 @@ mod tests {
         let info = api.info(&InfoArgs { file: "out.d123".into() }).unwrap();
         let node = info["objects"].as_array().unwrap().iter().find(|o| o["id"] == id.as_str()).unwrap();
         assert_eq!(node["kind"], "imported:step");
+    }
+
+    #[test]
+    fn stl_匯入假設單位換算() {
+        let dir = test_dir("import-stl-unit");
+        new_project(&dir);
+        std::fs::write(dir.join("cube.stl"), geom::stl::write_binary_stl(&cube_tris())).unwrap();
+        // 邊長 10 的座標假設為 cm → 100mm 立方體，體積 1,000,000 mm³
+        let ops = vec![
+            json!({"op": "import", "path": "cube.stl", "unit": "cm", "as": "m"}),
+            json!({"op": "convert_mesh", "ids": ["$m"]}),
+        ];
+        run_on(&dir, "p.d123", ops, "out.d123").unwrap();
+        let vol = solid_volume(&dir, "out.d123").expect("應有實體");
+        assert!((vol - 1_000_000.0).abs() / 1_000_000.0 < 0.01, "體積應約 1000000，實際 {vol}");
+        // 非 STL 指定 unit 報錯；不認得的單位報錯
+        let err = run_on(&dir, "p.d123", vec![json!({"op": "import", "path": "cube.stl", "unit": "yd"})], "x.d123").unwrap_err();
+        assert_eq!(err.code, Code::Usage);
     }
 
     #[test]

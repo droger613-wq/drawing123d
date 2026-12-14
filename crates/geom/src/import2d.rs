@@ -344,6 +344,10 @@ fn svg_length(val: Option<&String>) -> Option<SvgLength> {
         "mm" => (Some("mm"), 1.0),
         "cm" => (Some("cm"), 10.0),
         "in" => (Some("in"), 25.4),
+        "m" => (Some("m"), 1_000.0),
+        "km" => (Some("km"), 1_000_000.0),
+        "ft" => (Some("ft"), 304.8),
+        "mi" => (Some("mi"), 1_609_344.0),
         "pt" => (Some("pt"), 25.4 / 72.0),
         "pc" => (Some("pc"), 25.4 / 6.0),
         "px" => (Some("px"), 25.4 / 96.0),
@@ -464,7 +468,7 @@ pub fn detect_svg_source(text: &str) -> SvgSource {
     }
     if let Some(root) = tags(text).into_iter().find(|t| !t.closing && t.name == "svg") {
         let a = attrs(root.body);
-        let physical = |k: &str| svg_length(a.get(k)).and_then(|l| l.unit).is_some_and(|u| matches!(u, "mm" | "cm" | "in"));
+        let physical = |k: &str| svg_length(a.get(k)).and_then(|l| l.unit).is_some_and(|u| matches!(u, "mm" | "cm" | "in" | "m" | "km" | "ft" | "mi"));
         if physical("width") || physical("height") {
             return SvgSource::Actual;
         }
@@ -1047,15 +1051,17 @@ pub fn parse_dxf(text: &str) -> Result<Import2d, String> {
         .chunks_exact(2)
         .filter_map(|c| Some((c[0].trim().parse::<i32>().ok()?, c[1].trim())))
         .collect();
-    // $INSUNITS：1 英吋、2 英呎、4 mm、5 cm、6 m；其他一律當 mm
+    // $INSUNITS：1 英吋、2 英呎、3 英里、4 mm、5 cm、6 m、7 公里；其他一律當 mm
     let unit = pairs
         .windows(2)
         .find(|w| w[0] == (9, "$INSUNITS") && w[1].0 == 70)
         .map_or(1.0, |w| match w[1].1 {
             "1" => 25.4,
             "2" => 304.8,
+            "3" => 1_609_344.0,
             "5" => 10.0,
             "6" => 1000.0,
+            "7" => 1_000_000.0,
             _ => 1.0,
         });
     let start = pairs.iter().position(|&p| p == (2, "ENTITIES")).map_or(0, |i| i + 1);
@@ -1196,6 +1202,11 @@ mod tests {
         assert_eq!(detect_svg_source(old), SvgSource::Inkscape);
         assert!(near(parse_svg(old, None).unwrap().size[0], 25.4));
         assert_eq!(detect_svg_source(&svg("")), SvgSource::Actual);
+        // m／ft 後綴的實體尺寸
+        let m = r#"<svg width="0.0254m" height="0.0254m" viewBox="0 0 100 100"><rect width="100" height="100"/></svg>"#;
+        assert!(near(parse_svg(m, None).unwrap().size[0], 25.4));
+        let ft = r#"<svg width="1ft" height="1ft" viewBox="0 0 100 100"><rect width="100" height="100"/></svg>"#;
+        assert!(near(parse_svg(ft, None).unwrap().size[0], 304.8));
         let px = r#"<svg width="96px" height="96px" viewBox="0 0 96 96"><rect width="96" height="96"/></svg>"#;
         assert!(near(parse_svg(px, None).unwrap().size[0], 25.4));
         assert!(near(parse_svg(px, Some(SvgSource::Illustrator)).unwrap().size[0], 96.0 * 25.4 / 72.0));
@@ -1218,6 +1229,12 @@ mod tests {
         let r = parse_2d(&t, "a.dxf", None).unwrap();
         assert!(r.face, "{}", r.reason);
         assert!((r.size[0] - 3.0 * 25.4).abs() < 0.05 && near(r.size[1], 25.4), "{:?}", r.size);
+        // 英里（3）與公里（7）：小座標換算成 mm
+        let line = [(0, "LINE"), (10, "0"), (20, "0"), (11, "0.001"), (21, "0")];
+        let r = parse_dxf(&dxf("3", &line)).unwrap();
+        assert!((r.size[0] - 1609.344).abs() < 0.01, "{:?}", r.size);
+        let r = parse_dxf(&dxf("7", &line)).unwrap();
+        assert!((r.size[0] - 1000.0).abs() < 0.01, "{:?}", r.size);
         // 舊式 POLYLINE＋VERTEX
         let t = dxf("4", &[(0, "POLYLINE"), (70, "1"), (0, "VERTEX"), (10, "0"), (20, "0"), (0, "VERTEX"), (10, "10"), (20, "0"), (0, "VERTEX"), (10, "0"), (20, "10"), (0, "SEQEND")]);
         let r = parse_dxf(&t).unwrap();

@@ -27,6 +27,7 @@ impl Api {
         Ok(json!({
             "file": loaded.path.display().to_string(),
             "units": "mm",
+            "display_unit": doc.display_unit.code(),
             "objects": doc.nodes.iter().map(node_json).collect::<Vec<Value>>(),
             "counts": counts,
             "explode_percent": doc.explode_percent,

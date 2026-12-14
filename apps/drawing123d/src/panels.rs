@@ -924,7 +924,7 @@ impl App {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let path = std::env::temp_dir().join(format!("Drawing123D-print-{stamp}.stl"));
         self.pending_print = Some(path.clone());
-        self.worker.submit(drawing123d_engine::direct::WorkerTask::ExportStl { path, items, linear: 0.05 });
+        self.worker.submit(drawing123d_engine::direct::WorkerTask::ExportStl { path, items, linear: 0.05, unit: geom::LengthUnit::Mm });
         self.set_ok(self.i18n.t("msg.print.preparing").to_owned());
     }
 

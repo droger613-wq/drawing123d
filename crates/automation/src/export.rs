@@ -5,7 +5,7 @@ use crate::views::{view, VIEW_NAMES};
 use crate::{project, Api, ApiError, ApiResult, Code};
 use geom::sketch::sample_entity;
 use geom::view2d::{format_view_dxf, format_view_svg, project_view_2d, ProjectOpts, ViewSketch, ViewSolid};
-use geom::{DisplayMesh, Geom};
+use geom::{DisplayMesh, Geom, LengthUnit};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Map};
 
@@ -35,9 +35,24 @@ impl Api {
             .map(|f| (f.world.to_cols_array(), f.geom.clone().into_owned()))
             .collect();
 
+        // 匯出單位：未指定時 STL 用 mm（切片軟體預期）、SVG/DXF 跟隨文件顯示單位
+        let unit_arg = match &a.unit {
+            Some(s) => Some(LengthUnit::from_code(s).ok_or_else(|| {
+                ApiError::new(Code::Usage, format!("不認得的單位「{s}」，可用：mm、cm、m、km、in、ft、mi"))
+            })?),
+            None => None,
+        };
         let mut extra = Map::new();
         let bytes: Vec<u8> = match ext.as_str() {
             "step" | "stp" => {
+                // STEP 維持 mm 宣告（檔案內有單位宣告，讀取端自行換算）
+                if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
+                    return Err(ApiError::new(
+                        Code::Usage,
+                        format!("STEP 匯出維持 mm 宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
+                    ));
+                }
+                extra.insert("unit".into(), json!("mm"));
                 if items.is_empty() {
                     return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
                 }
@@ -52,7 +67,9 @@ impl Api {
                     return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
                 }
                 let tris = self.kernel.export_stl(&items, linear).map_err(|e| ApiError::new(Code::Kernel, e))?;
-                geom::stl::write_binary_stl(&tris)
+                let unit = unit_arg.unwrap_or(LengthUnit::Mm);
+                extra.insert("unit".into(), json!(unit.code()));
+                geom::stl::write_binary_stl_unit(&tris, unit)
             }
             "svg" | "dxf" => {
                 let name = a.view.as_deref().unwrap_or("front");
@@ -99,7 +116,11 @@ impl Api {
                     return Err(ApiError::new(Code::Op, "目前視角沒有可投影的線段"));
                 }
                 extra.insert("size_mm".into(), json!(p.size));
-                let text = if ext == "svg" { format_view_svg(&p, SVG_MARGIN_MM) } else { format_view_dxf(&p) };
+                let unit = unit_arg.unwrap_or(session.doc.display_unit);
+                // SVG 後綴只支援 mm/cm/in，不支援時退回 mm 並在結果標明
+                let effective = if ext == "svg" && !unit.svg_supported() { LengthUnit::Mm } else { unit };
+                extra.insert("unit".into(), json!(effective.code()));
+                let text = if ext == "svg" { format_view_svg(&p, SVG_MARGIN_MM, unit) } else { format_view_dxf(&p, unit) };
                 text.into_bytes()
             }
             _ => return Err(ApiError::new(Code::Usage, "不支援的匯出格式")),
@@ -146,6 +167,8 @@ mod tests {
         export(&dir, "a.step", None).unwrap();
         let text = std::fs::read_to_string(dir.join("a.step")).unwrap();
         assert!(text.starts_with("ISO-10303-21"), "開頭：{}", &text[..text.len().min(20)]);
+        // STEP 維持 mm 宣告（SI milli metre），不跟隨顯示/匯出單位
+        assert!(text.contains("MILLI"), "STEP 應宣告 mm 單位");
     }
 
     #[test]
@@ -179,6 +202,34 @@ mod tests {
         export(&dir, "a.dxf", None).unwrap();
         let text = std::fs::read_to_string(dir.join("a.dxf")).unwrap();
         assert!(text.contains("LINE") || text.contains("POLYLINE"));
+    }
+
+    #[test]
+    fn 匯出單位_stl_縮放_step_非_mm_報錯_svg_退回() {
+        let dir = test_dir("export-unit");
+        box_project(&dir);
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let run = |api: &mut Api, out: &str, unit: &str| {
+            api.export(&ExportArgs { file: "box.d123".into(), out: out.into(), unit: Some(unit.into()), ..Default::default() })
+        };
+        // STL 以 m 匯出：10mm 邊應為 0.01
+        let v = run(&mut api, "m.stl", "m").unwrap();
+        assert_eq!(v["unit"], "m");
+        let tris = geom::stl::parse_stl_any(&std::fs::read(dir.join("m.stl")).unwrap()).unwrap();
+        let max_x = tris.iter().step_by(3).fold(0.0f32, |a, &b| a.max(b));
+        assert!((max_x - 0.01).abs() < 1e-6, "max_x={max_x}");
+        // STEP 指定非 mm 報錯、mm 可
+        assert_eq!(run(&mut api, "a.step", "in").unwrap_err().code, Code::Usage);
+        run(&mut api, "b.step", "mm").unwrap();
+        // SVG 指定 m 退回 mm 並標明；DXF 指定 in 宣告 INSUNITS=1
+        let v = run(&mut api, "a.svg", "m").unwrap();
+        assert_eq!(v["unit"], "mm");
+        assert!(std::fs::read_to_string(dir.join("a.svg")).unwrap().contains("mm\""));
+        let v = run(&mut api, "a.dxf", "in").unwrap();
+        assert_eq!(v["unit"], "in");
+        assert!(std::fs::read_to_string(dir.join("a.dxf")).unwrap().contains("$INSUNITS"));
+        // 不認得的單位
+        assert_eq!(run(&mut api, "x.stl", "yd").unwrap_err().code, Code::Usage);
     }
 
     #[test]

@@ -673,6 +673,17 @@ imperial = "Imperial"
 web = "Web (m)"
 tip = "Switch display unit (geometry unchanged, internal unit stays mm; input accepts suffixes like 2in, 5cm)"
 
+[dialog.unit]
+import_stl_title = "Import STL: assumed unit"
+export_stl_title = "Export STL: unit"
+export_svg_title = "Export SVG: unit"
+export_dxf_title = "Export DXF: unit"
+import_note = "STL files do not declare a unit. Pick the unit of this file's coordinates; it is converted to mm on import. If unsure, choose mm."
+export_note = "Coordinates are converted to the chosen unit on export. STL defaults to mm (slicers); use m for Web/three.js."
+svg_note = "SVG only supports mm, cm, and in. Defaults to the current display unit; mm is preselected when the display unit is unsupported."
+display_suffix = " (current display unit)"
+web_suffix = " (Web)"
+
 [err.print]
 none = "No solid to print"
 open_failed = "Could not open {path}: {e}"

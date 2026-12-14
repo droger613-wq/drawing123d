@@ -86,6 +86,29 @@ impl LengthUnit {
         *self == Self::Mm
     }
 
+    /// DXF `$INSUNITS` 代碼（1=in、2=ft、3=mi、4=mm、5=cm、6=m、7=km）。
+    pub fn dxf_insunits(self) -> i32 {
+        match self {
+            Self::In => 1,
+            Self::Ft => 2,
+            Self::Mi => 3,
+            Self::Mm => 4,
+            Self::Cm => 5,
+            Self::M => 6,
+            Self::Km => 7,
+        }
+    }
+
+    /// 由 DXF `$INSUNITS` 代碼解讀單位；未知代碼回傳 `None`。
+    pub fn from_dxf_insunits(code: i32) -> Option<Self> {
+        Self::ALL.into_iter().find(|u| u.dxf_insunits() == code)
+    }
+
+    /// SVG width/height 後綴只支援 CSS 長度 mm/cm/in；其餘單位匯出 SVG 時退回 mm。
+    pub fn svg_supported(self) -> bool {
+        matches!(self, Self::Mm | Self::Cm | Self::In)
+    }
+
     /// 內部 mm 值換成此單位的顯示值。
     pub fn from_mm(self, mm: f64) -> f64 {
         mm / self.mm_per_unit()
@@ -225,5 +248,15 @@ mod tests {
         assert_eq!(parse_length("10mmx", LengthUnit::Mm), None);
         assert_eq!(parse_length("inf", LengthUnit::Mm), None);
         assert_eq!(parse_length("NaN", LengthUnit::Mm), None);
+    }
+
+    #[test]
+    fn dxf_insunits_round_trip() {
+        for u in LengthUnit::ALL {
+            assert_eq!(LengthUnit::from_dxf_insunits(u.dxf_insunits()), Some(u));
+        }
+        assert_eq!(LengthUnit::from_dxf_insunits(0), None);
+        assert!(LengthUnit::Mm.svg_supported() && LengthUnit::Cm.svg_supported() && LengthUnit::In.svg_supported());
+        assert!(!LengthUnit::M.svg_supported() && !LengthUnit::Ft.svg_supported());
     }
 }

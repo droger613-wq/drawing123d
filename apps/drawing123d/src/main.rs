@@ -130,6 +130,20 @@ enum HoverSub {
     Sketch { sketch_id: String },
 }
 
+/// 匯入/匯出前選單位的對話框種類。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UnitDialogKind {
+    ImportStl,
+    ExportStl,
+    ExportSvg,
+    ExportDxf,
+}
+
+struct UnitDialog {
+    kind: UnitDialogKind,
+    unit: LengthUnit,
+}
+
 struct App {
     #[cfg(target_arch = "wasm32")]
     last_ctx: Option<egui::Context>,
@@ -216,6 +230,11 @@ struct App {
     /// 新文件的預設顯示單位（0.26.0）：狀態列切換單位時同步更新並持久化；
     /// 已開啟文件以其 `doc.display_unit` 為準，不受此值影響。
     default_unit: LengthUnit,
+    /// 匯入/匯出單位對話框（選檔前先選單位，桌面與 WASM 共用）。
+    unit_dialog: Option<UnitDialog>,
+    /// 上次選的 STL 匯入假設單位／匯出單位（預設 mm；拖放匯入也用假設單位）。
+    stl_import_unit: LengthUnit,
+    stl_export_unit: LengthUnit,
     /// 單位切換計數：各面板 buffer 同步條件納入此值，切換後強制重填顯示字串，
     /// 避免舊數值被新單位誤讀。
     unit_rev: u64,
@@ -290,6 +309,9 @@ impl App {
             annotation_prefs: Default::default(),
             i18n,
             default_unit: LengthUnit::Mm,
+            unit_dialog: None,
+            stl_import_unit: LengthUnit::Mm,
+            stl_export_unit: LengthUnit::Mm,
             unit_rev: 0,
         }
     }
@@ -965,6 +987,12 @@ impl App {
     }
 
     fn import_stl(&mut self) {
+        // STL 不宣告單位：選檔前先選假設單位（預設 mm）
+        self.unit_dialog = Some(UnitDialog { kind: UnitDialogKind::ImportStl, unit: self.stl_import_unit });
+    }
+
+    fn import_stl_with_unit(&mut self, unit: LengthUnit) {
+        self.stl_import_unit = unit;
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"]).pick_file() else {
@@ -990,13 +1018,15 @@ impl App {
     }
 
     fn apply_import_stl_bytes(&mut self, name: &str, bytes: &[u8]) {
-        let tris = match parse_stl_any(bytes) {
+        let mut tris = match parse_stl_any(bytes) {
             Ok(t) => t,
             Err(e) => {
                 self.set_err(e);
                 return;
             }
         };
+        // 假設單位換算成 mm 後再焊接
+        geom::stl::scale_tris_to_mm(&mut tris, self.stl_import_unit);
         let welded = weld_mesh(&tris, 1e-4);
         let data = encode_mesh_b64(&welded);
         let hash = hash_bytes(bytes);
@@ -1085,6 +1115,16 @@ impl App {
 
     /// 將目前視圖（選取物件，未選取時為整個專案的實體與草圖）匯出為 2D SVG／DXF。
     fn export_2d_view(&mut self, dxf: bool) {
+        // 預設跟隨文件顯示單位；SVG 只支援 mm/cm/in，不支援時預選 mm
+        let display = self.unit();
+        let unit = if !dxf && !display.svg_supported() { LengthUnit::Mm } else { display };
+        self.unit_dialog = Some(UnitDialog {
+            kind: if dxf { UnitDialogKind::ExportDxf } else { UnitDialogKind::ExportSvg },
+            unit,
+        });
+    }
+
+    fn export_2d_view_with_unit(&mut self, dxf: bool, unit: LengthUnit) {
         let kind = if dxf { "DXF" } else { "SVG" };
         let sel = &self.session.selection;
         let picked = |top: &str, id: &str| sel.is_empty() || sel.iter().any(|s| s == top || s == id);
@@ -1124,7 +1164,7 @@ impl App {
         let u = r.cross(f);
         let v = |p: Vec3| [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
         let cam = (v(pos), v(target), v(u));
-        self.worker.submit(WorkerTask::Export2dView { path, dxf, solids, sketches, cam });
+        self.worker.submit(WorkerTask::Export2dView { path, dxf, unit, solids, sketches, cam });
         self.set_ok(self.tr_args("msg.export.view_2d_running", &[("kind", &kind.to_string())]));
     }
 
@@ -1149,6 +1189,12 @@ impl App {
     }
 
     fn export_stl(&mut self) {
+        // STL 不宣告單位：匯出前選單位（預設 mm 給切片軟體）
+        self.unit_dialog = Some(UnitDialog { kind: UnitDialogKind::ExportStl, unit: self.stl_export_unit });
+    }
+
+    fn export_stl_with_unit(&mut self, unit: LengthUnit) {
+        self.stl_export_unit = unit;
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.tr("err.export.no_solid").to_owned());
@@ -1164,8 +1210,70 @@ impl App {
         };
         #[cfg(target_arch = "wasm32")]
         let path = PathBuf::from("model.stl");
-        self.worker.submit(WorkerTask::ExportStl { path, items, linear: 0.1 });
+        self.worker.submit(WorkerTask::ExportStl { path, items, linear: 0.1, unit });
         self.set_ok(self.tr("msg.export.stl_running").to_owned());
+    }
+
+    /// 匯入/匯出單位選擇對話框（Enter 確定、Esc 取消）。
+    fn unit_dialog_ui(&mut self, ctx: &egui::Context) {
+        let display = self.unit();
+        let Some(d) = &mut self.unit_dialog else { return };
+        let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let (title_key, note_key) = match d.kind {
+            UnitDialogKind::ImportStl => ("dialog.unit.import_stl_title", "dialog.unit.import_note"),
+            UnitDialogKind::ExportStl => ("dialog.unit.export_stl_title", "dialog.unit.export_note"),
+            UnitDialogKind::ExportSvg => ("dialog.unit.export_svg_title", "dialog.unit.svg_note"),
+            UnitDialogKind::ExportDxf => ("dialog.unit.export_dxf_title", "dialog.unit.export_note"),
+        };
+        // 選項：STL 匯出給 mm／顯示單位／m（Web）／in；SVG 只給 mm/cm/in；其餘全給
+        let options: Vec<LengthUnit> = match d.kind {
+            UnitDialogKind::ExportStl => {
+                let mut v: Vec<LengthUnit> = Vec::new();
+                for u in [LengthUnit::Mm, display, LengthUnit::M, LengthUnit::In] {
+                    if !v.contains(&u) {
+                        v.push(u);
+                    }
+                }
+                v
+            }
+            UnitDialogKind::ExportSvg => vec![LengthUnit::Mm, LengthUnit::Cm, LengthUnit::In],
+            _ => LengthUnit::ALL.to_vec(),
+        };
+        let i18n = &self.i18n;
+        egui::Modal::new(egui::Id::unique("unit_dialog")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.label(egui::RichText::new(i18n.t(title_key)).strong().size(15.0));
+            ui.label(egui::RichText::new(i18n.t(note_key)).size(11.5).color(ui_kit::LIGHT_CAD.muted));
+            ui.add_space(4.0);
+            for unit in &options {
+                let mut label = unit.code().to_owned();
+                if *unit == display && d.kind != UnitDialogKind::ImportStl {
+                    label.push_str(i18n.t("dialog.unit.display_suffix"));
+                }
+                if *unit == LengthUnit::M && d.kind == UnitDialogKind::ExportStl {
+                    label.push_str(i18n.t("dialog.unit.web_suffix"));
+                }
+                ui.radio_value(&mut d.unit, *unit, label);
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                confirm |= ui.button(i18n.t("dialog.confirm.ok")).clicked();
+                cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
+            });
+        });
+        if cancel {
+            self.unit_dialog = None;
+        } else if confirm {
+            if let Some(d) = self.unit_dialog.take() {
+                match d.kind {
+                    UnitDialogKind::ImportStl => self.import_stl_with_unit(d.unit),
+                    UnitDialogKind::ExportStl => self.export_stl_with_unit(d.unit),
+                    UnitDialogKind::ExportSvg => self.export_2d_view_with_unit(false, d.unit),
+                    UnitDialogKind::ExportDxf => self.export_2d_view_with_unit(true, d.unit),
+                }
+            }
+        }
     }
 
     fn enter_sketch_by_id(&mut self, sketch_id: &str, now_sec: f64) {
@@ -2195,6 +2303,7 @@ impl eframe::App for App {
         self.poll_mesh_job(&ctx);
         if self.unsaved_prompt.is_none() {
             self.svg_dialog_ui(&ctx);
+            self.unit_dialog_ui(&ctx);
             self.assembly_dialog_ui(&ctx);
             self.parts_dialogs_ui(&ctx);
             self.hole_spec_dialog_ui(&ctx);
