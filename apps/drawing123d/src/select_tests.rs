@@ -556,3 +556,28 @@ fn gizmo_pivot_drag_snaps_to_a_vertex_then_a_face_center() {
     let q = app.pivot_drag_point(Vec3::new(2.0, 3.0, 70.0), Vec3::NEG_Z, sp[0] + 4.0, sp[1], W, H, true).expect("表面點");
     assert!((q - Vec3::new(2.0, 3.0, 20.0)).length() < 1e-3, "Alt 時取表面點，實際 {q:?}");
 }
+
+#[test]
+fn gizmo_pivot_drag_snaps_to_sketch_line_crossing_and_midpoint() {
+    let mut app = App::new();
+    // 水平面上的草圖：兩條交叉的線，交叉點在 (0, 0, 0)，端點 (±20, 0)、(0, ±20)
+    let line = |id: &str, a: [f64; 2], b: [f64; 2]| geom::SketchEntity::Line { id: id.to_owned(), a, b };
+    app.exec(Command::AddSketch {
+        t: Transform::default(),
+        host_id: None,
+        name: None,
+        entities: vec![line("l1", [-20.0, 0.0], [20.0, 0.0]), line("l2", [0.0, -20.0], [0.0, 20.0])],
+    });
+    // 交叉點（也是兩條線的中點）：游標在它附近 5 像素
+    let cross = Vec3::ZERO;
+    let sp = app.camera.world_to_screen(cross, W, H).expect("畫面內");
+    let p = app.pivot_drag_point(cross + Vec3::Z * 50.0, Vec3::NEG_Z, sp[0] + 5.0, sp[1], W, H, false).expect("應有位置");
+    assert!((p - cross).length() < 1e-3, "應吸到交叉點，實際 {p:?}");
+    // 端點 (20, 0, 0)
+    let end = Vec3::new(20.0, 0.0, 0.0);
+    let sp = app.camera.world_to_screen(end, W, H).expect("畫面內");
+    let p = app.pivot_drag_point(end + Vec3::Z * 50.0, Vec3::NEG_Z, sp[0] + 3.0, sp[1] + 2.0, W, H, false).expect("應有位置");
+    assert!((p - end).length() < 1e-3, "應吸到端點，實際 {p:?}");
+    // 按住 Alt 不吸附：沒有實體可打，回 None
+    assert!(app.pivot_drag_point(end + Vec3::Z * 50.0, Vec3::NEG_Z, sp[0], sp[1], W, H, true).is_none());
+}

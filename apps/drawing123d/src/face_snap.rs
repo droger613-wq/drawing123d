@@ -59,22 +59,42 @@ impl App {
         let dir = dir.normalize_or_zero();
         let targets = self.collect_solid_pick_targets();
         let hit = pick_scene_solid(orig, dir, &targets);
+        let mut cands: Vec<FaceSnapPoint> = Vec::new();
         if !alt {
+            // 草圖線條的交叉點、端點、線中點與圓心（草圖不論在不在實體面上都算）
+            let mut sketch_pts: Vec<FaceSnapPoint> = Vec::new();
+            for sk in self.session.doc.sketches_display_at(false, self.explode_percent()) {
+                let origin = sk.world.transform_point3(glam::DVec3::ZERO).as_vec3();
+                let normal = sk.world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
+                sketch_pts.extend(sketch_snap_points(&sk.node.entities, sk.world, origin, normal, 1e-3));
+            }
+            cands.extend(nearest_face_snap(&sketch_pts, &self.camera, w, h, [x, y], SNAP_RADIUS_PX));
             let front = hit.as_ref().map(|p| (p.point - orig).dot(dir));
             if let Some(v) = viewport::subpick::pick_vertex(&self.camera, w, h, x, y, &targets, 10.0)
                 && front.is_none_or(|f| (v.point - orig).dot(dir) <= f + (0.02 * f.abs()).max(0.5))
             {
-                self.face_snap_hover = Some(FaceSnapPoint { kind: FaceSnapKind::Corner, point: v.point });
-                return Some(v.point);
+                cands.push(FaceSnapPoint { kind: FaceSnapKind::Corner, point: v.point });
             }
         }
         drop(targets);
-        let hit = hit?;
-        if !alt && let Some(s) = self.face_snap_for_hit(&hit, x, y, w, h) {
-            self.face_snap_hover = Some(s);
-            return Some(s.point);
+        if !alt && let Some(hit) = &hit {
+            cands.extend(self.face_snap_for_hit(hit, x, y, w, h));
         }
-        Some(hit.point)
+        // 取離游標最近的；一樣近時，先放進來的（草圖點、端點）優先
+        let cursor = [x, y];
+        let best = cands
+            .iter()
+            .filter_map(|p| {
+                let s = self.camera.world_to_screen(p.point, w, h)?;
+                Some((((s[0] - cursor[0]).hypot(s[1] - cursor[1]) * 4.0).round(), *p))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, p)| p);
+        if let Some(p) = best {
+            self.face_snap_hover = Some(p);
+            return Some(p.point);
+        }
+        hit.map(|p| p.point)
     }
 
     /// 命中面上離游標最近的吸附點；非平面或附近沒有特徵點回 `None`。
