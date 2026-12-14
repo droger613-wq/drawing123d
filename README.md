@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.26.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.27.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -24,7 +24,7 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 3D 文字：點面任意位置放置，桌面版全掃系統字型資料夾（Windows Fonts＋使用者字型、macOS／Linux 系統與使用者字型），也可載入自訂字型檔（TTF／OTF／TTC，含網頁版）
 - 布林運算、矩形／環狀／路徑陣列、鏡射、對齊
 - STL 網格匯入與網格轉實體
-- SVG、DXF 匯入；STEP、STL、SVG、DXF 匯出
+- SVG、DXF 匯入；STEP、STL、3MF、SVG、DXF 匯出
 - 讀取舊版 `.123dx` 檔案
 - 量測與尺寸標註
 - 單位切換：狀態列按鈕切換 mm／cm／m／km／in／ft／mi（內部幾何永遠 mm、每文件記住單位、輸入可加後綴如 `2in`）；STL 匯入假設單位與匯出單位、SVG／DXF 匯出跟隨顯示單位、STEP 維持 mm 宣告
@@ -68,6 +68,17 @@ drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF 匯
 ```
 
 `drawing123d-cli ops` 會列出全部操作，`drawing123d-cli --help` 有完整說明。
+
+### AI 畫圖
+
+Drawing123D 可以讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖，不需要 App 內建 API key。把 repo 裡的 [`skills/drawing123d/`](skills/drawing123d/) 資料夾交給 AI：裡面有給 AI 讀的操作說明 `SKILL.md`（英文主文＋中文摘要），以及 `examples/` 範例 ops JSON（支架、盒體、法蘭、草圖擠出等）。AI 的工作流程是：
+
+1. 先跑 `drawing123d-cli ops --detail`，一次讀完全部操作的參數、預設值、enum、範例與通用規則（加 `--json` 取得機器可讀輸出）。
+2. 依需求寫一份 ops JSON（數值永遠是 mm、角度是度、Z 朝上）。
+3. 先驗證、不存檔：`drawing123d-cli run sample.d123 --ops ops.json --dry-run`。回傳附執行後的物件摘要（info）；出錯時會指出是哪個操作、哪個欄位，AI 依此修正後重跑，直到 dry-run 通過。
+4. 正式執行存成 `.d123`，再用 `info`／`query` 量測尺寸與體積、`snapshot` 截圖檢查外觀，必要時 `export` 成 STEP／STL。
+
+產出的 `.d123` 是一般專案檔（零件庫、共用孔、約束都保留），可以在桌面版或 Web 版開啟，繼續手動編輯。
 
 ### 指令列工具在哪裡
 

@@ -1412,7 +1412,7 @@ impl App {
         let union = self.tr("tool.union.label");
         let cut = self.tr("tool.cut.label");
         let common = self.tr("tool.common.label");
-        let rows: [(&str, Cow<str>); 29] = [
+        let rows: [(&str, Cow<str>); 30] = [
             (self.tr("help.toolbar.title"), Cow::Borrowed(self.tr("help.toolbar.body"))),
             (self.tr("help.place.title"), Cow::Borrowed(self.tr("help.place.body"))),
             (self.tr("help.select.title"), Cow::Borrowed(self.tr("help.select.body"))),
@@ -1433,6 +1433,7 @@ impl App {
             (self.tr("help.step_assembly.title"), Cow::Borrowed(self.tr("help.step_assembly.body"))),
             (self.tr("help.file.title"), Cow::Borrowed(self.tr("help.file.body"))),
             (self.tr("help.units.title"), Cow::Borrowed(self.tr("help.units.body"))),
+            (self.tr("help.ai_drawing.title"), Cow::Borrowed(self.tr("help.ai_drawing.body"))),
             (self.tr("help.view.title"), Cow::Borrowed(self.tr("help.view.body"))),
             (self.tr("help.touch.title"), Cow::Borrowed(self.tr("help.touch.body"))),
             (self.tr("help.snap.title"), Cow::Borrowed(self.tr("help.snap.body"))),

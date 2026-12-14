@@ -30,12 +30,16 @@ fn print_text(command: &str, data: &Value) {
                 }
             }
             let c = &data["counts"];
+            // 總數須含全部六類（舊版漏加標註、且未列組裝／實例，總數與明細對不起來）
+            let n = |k: &str| c[k].as_u64().unwrap_or(0);
             println!(
-                "共 {} 個物件（實體 {}、群組 {}、草圖 {}、標註 {}）",
-                c["solid"].as_u64().unwrap_or(0) + c["group"].as_u64().unwrap_or(0) + c["sketch"].as_u64().unwrap_or(0),
+                "共 {} 個物件（實體 {}、群組 {}、草圖 {}、組裝 {}、實例 {}、標註 {}）",
+                n("solid") + n("group") + n("sketch") + n("assembly") + n("instance") + n("annotation"),
                 c["solid"],
                 c["group"],
                 c["sketch"],
+                c["assembly"],
+                c["instance"],
                 c["annotation"],
             );
         }
