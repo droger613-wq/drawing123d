@@ -81,4 +81,8 @@ pub struct SnapshotArgs {
 #[serde(deny_unknown_fields)]
 pub struct OpsArgs {
     pub name: Option<String>,
+    /// 一次回全部操作的完整說明（參數、預設值、enum、範例）與通用規則；
+    /// 給了 name 時忽略（單一操作本來就是完整說明）。
+    #[serde(default)]
+    pub detail: bool,
 }

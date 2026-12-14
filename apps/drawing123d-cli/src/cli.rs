@@ -35,7 +35,7 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("直接覆蓋原檔（會先留 .bak）"),
                 )
-                .arg(Arg::new("dry_run").long("dry-run").action(ArgAction::SetTrue).help("只試跑，不存檔"))
+                .arg(Arg::new("dry_run").long("dry-run").action(ArgAction::SetTrue).help("只試跑，不存檔；回傳附執行後的 info 摘要"))
                 .arg(force_arg()),
         )
         .subcommand(
@@ -90,7 +90,13 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("ops")
                 .about("列出所有操作，或查某個操作的參數與範例")
-                .arg(Arg::new("name").value_name("操作名稱").required(false).help("要查的操作，省略則列出全部")),
+                .arg(Arg::new("name").value_name("操作名稱").required(false).help("要查的操作，省略則列出全部"))
+                .arg(
+                    Arg::new("detail")
+                        .long("detail")
+                        .action(ArgAction::SetTrue)
+                        .help("一次輸出全部操作的完整說明（參數、預設值、enum、範例）與通用規則，給 AI 代理讀"),
+                ),
         )
         .subcommand(
             Command::new("snapshot")
