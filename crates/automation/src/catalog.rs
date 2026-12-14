@@ -878,7 +878,14 @@ mod tests {
     /// 解析規則對應目前寫法：變體在 4 空格縮排、欄位在 8 空格縮排或同行
     /// `{ a: T, b: U }`；`#[serde(...)]` 屬性行跳過。
     fn op_enum_fields() -> std::collections::BTreeMap<String, BTreeSet<String>> {
-        let src = include_str!("ops/mod.rs");
+        parse_op_enum_fields(include_str!("ops/mod.rs"))
+    }
+
+    fn parse_op_enum_fields(src: &str) -> std::collections::BTreeMap<String, BTreeSet<String>> {
+        // Windows checkout 可能把原始碼換成 CRLF（core.autocrlf），先正規化
+        // 換行，否則下面找 enum 結尾的 "\n}\n" 會找不到而 panic。
+        let normalized = src.replace("\r\n", "\n");
+        let src = normalized.as_str();
         let start = src.find("pub enum Op {").expect("找不到 Op enum");
         let body = &src[start..];
         let end = body.find("\n}\n").expect("找不到 Op enum 結尾");
@@ -935,6 +942,14 @@ mod tests {
             }
         }
         map
+    }
+
+    #[test]
+    fn op_enum_解析容忍_crlf_換行() {
+        // Windows CRLF checkout 回歸測試：同一份原始碼換成 CRLF 後解析結果不變。
+        let lf = include_str!("ops/mod.rs").replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        assert_eq!(parse_op_enum_fields(&crlf), parse_op_enum_fields(&lf));
     }
 
     #[test]
