@@ -95,7 +95,7 @@ The version in the path changes when you upgrade, so recreate the shortcut then.
 
 ## Acknowledgements
 
-[Open CASCADE Technology](https://dev.opencascade.org/), [cadrum](https://github.com/lzpel/cadrum), [manifold-rust](https://github.com/larsbrubaker/manifold-rust), [egui](https://github.com/emilk/egui), [wgpu](https://github.com/gfx-rs/wgpu), [curvo](https://github.com/mattatz/curvo), artcraft.
+[Open CASCADE Technology](https://dev.opencascade.org/), [cadrum](https://github.com/lzpel/cadrum), [manifold-rust](https://github.com/larsbrubaker/manifold-rust), [egui](https://github.com/emilk/egui), [wgpu](https://github.com/gfx-rs/wgpu), [curvo](https://github.com/mattatz/curvo), [artcraft](https://github.com/storytold).
 
 ## Contributors
 
