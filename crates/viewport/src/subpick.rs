@@ -1,7 +1,8 @@
 //! L5 細粒度拓撲拾取（面／邊／端點）、特徵方向箭頭拾取、草圖平面對齊與 2D 吸附計算。
 
 use glam::{DMat4, Mat4, Vec2, Vec3};
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use geom::sketch::{self, SketchSnapKind};
 use geom::{DisplayMesh, SketchEntity, SketchRegion};
@@ -435,6 +436,77 @@ pub fn solid_vertices(mesh: &DisplayMesh, model: Mat4) -> Vec<Vec3> {
             let key = (q(p.x), q(p.y), q(p.z));
             if seen.insert(key) {
                 out.push(p);
+            }
+        }
+    }
+    // 圓錐尖端、球極點這類奇異點的縫線邊常被省略，不會出現在邊端點裡，另外補進來
+    for local in singular_points(mesh) {
+        let p = model.transform_point3(local);
+        let key = (q(p.x), q(p.y), q(p.z));
+        if seen.insert(key) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+thread_local! {
+    /// 奇異點的快取：滑鼠每動一下都會拾取端點，不能每次都掃過全部三角形。
+    /// 以網格緩衝區位址、長度與幾個取樣值當鍵，幾何一變（重新生成網格）就自然對不上。
+    static SINGULAR_CACHE: RefCell<HashMap<(usize, usize, usize, u64), Vec<Vec3>>> = RefCell::new(HashMap::new());
+}
+
+/// 同一個面裡、位置相同但頂點法向差很大的點（圓錐尖端、球與半球的極點）。
+/// 平滑曲面上同位置的頂點法向一致、平面與銳邊（法向不同但屬於不同的面）也不會誤判，
+/// 所以分面比對。回傳網格本地座標。
+fn singular_points(mesh: &DisplayMesh) -> Vec<Vec3> {
+    let n = mesh.positions.len();
+    let mut sum = 0u64;
+    for k in 0..16 {
+        let i = (n.max(1) - 1) * k / 15;
+        sum = sum.wrapping_mul(1_000_003).wrapping_add(mesh.positions.get(i).map_or(0, |v| v.to_bits() as u64));
+    }
+    let key = (mesh.positions.as_ptr() as usize, n, mesh.indices.len(), sum);
+    if let Some(hit) = SINGULAR_CACHE.with(|c| c.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let found = compute_singular_points(mesh);
+    SINGULAR_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= 64 {
+            c.clear();
+        }
+        c.insert(key, found.clone());
+    });
+    found
+}
+
+fn compute_singular_points(mesh: &DisplayMesh) -> Vec<Vec3> {
+    let q = |v: f32| (v * 1000.0).round() as i64;
+    let mut out: Vec<Vec3> = Vec::new();
+    let mut found: HashSet<(i64, i64, i64)> = HashSet::new();
+    for fr in &mesh.faces {
+        let mut groups: HashMap<(i64, i64, i64), (Vec3, Vec3)> = HashMap::new();
+        for ti in fr.start..(fr.start + fr.count) {
+            let k = ti as usize * 3;
+            if k + 2 >= mesh.indices.len() {
+                break;
+            }
+            for off in 0..3 {
+                let i = mesh.indices[k + off] as usize;
+                if i * 3 + 2 >= mesh.positions.len() || i * 3 + 2 >= mesh.normals.len() {
+                    continue;
+                }
+                let p = Vec3::new(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]);
+                let nrm = Vec3::new(mesh.normals[i * 3], mesh.normals[i * 3 + 1], mesh.normals[i * 3 + 2]).normalize_or_zero();
+                let key = (q(p.x), q(p.y), q(p.z));
+                match groups.get(&key) {
+                    None => {
+                        groups.insert(key, (p, nrm));
+                    }
+                    Some((gp, g0)) if g0.dot(nrm) < 0.8 && found.insert(key) => out.push(*gp),
+                    Some(_) => {}
+                }
             }
         }
     }

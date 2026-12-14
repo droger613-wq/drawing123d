@@ -429,3 +429,55 @@ fn snapping_a_cone_side_lays_the_clicked_side_flat_on_the_face() {
     let cx = (bb.min[0] + bb.max[0]) / 2.0;
     assert!(cx.abs() < 25.0, "圓錐應移到方塊上方附近，實際中心 x = {cx}");
 }
+
+/// 從點的外側垂直往它看的射線（讓端點拾取的遮擋判斷成立）與它在畫面上的位置。
+fn ray_at(app: &App, p: Vec3, from: Vec3) -> (Vec3, Vec3, f32, f32) {
+    let sp = app.camera.world_to_screen(p, W, H).expect("點要在畫面內");
+    (p + from * 50.0, -from, sp[0], sp[1])
+}
+
+#[test]
+fn snapping_a_cone_tip_vertex_onto_a_box_corner_only_translates() {
+    let (mut app, id) = box_and_far_body(PrimKind::Cone);
+    let before = app.bbox_for_ids(Some(&[id.clone()])).expect("外框");
+    let tip = Vec3::new(
+        ((before.min[0] + before.max[0]) / 2.0) as f32,
+        ((before.min[1] + before.max[1]) / 2.0) as f32,
+        before.max[2] as f32,
+    );
+    app.toggle_snap_face();
+    let (o, d, x, y) = ray_at(&app, tip, Vec3::Z);
+    app.snap_click(o, d, x, y, W, H);
+    // 目標：方塊頂面角點 (10, 10, 20)
+    let (o, d, x, y) = ray_at(&app, Vec3::new(10.0, 10.0, 20.0), Vec3::Z);
+    app.snap_click(o, d, x, y, W, H);
+    let bb = app.bbox_for_ids(Some(&[id])).expect("貼齊後外框");
+    // 只平移：尺寸不變，錐尖（原本在外框頂端）落在角點
+    assert!(((bb.max[2] - bb.min[2]) - (before.max[2] - before.min[2])).abs() < 1e-6, "只能平移，不能旋轉");
+    let (cx, cy) = ((bb.min[0] + bb.max[0]) / 2.0, (bb.min[1] + bb.max[1]) / 2.0);
+    assert!((cx - 10.0).abs() < 1e-3 && (cy - 10.0).abs() < 1e-3, "錐尖應在角點 (10, 10)，實際 ({cx}, {cy})");
+    assert!((bb.max[2] - 20.0).abs() < 1e-3, "錐尖高度應在 20，實際 {}", bb.max[2]);
+}
+
+#[test]
+fn snapping_a_cone_tip_vertex_onto_a_face_puts_it_on_the_face_center() {
+    let (mut app, id) = box_and_far_body(PrimKind::Cone);
+    let before = app.bbox_for_ids(Some(&[id.clone()])).expect("外框");
+    let tip = Vec3::new(
+        ((before.min[0] + before.max[0]) / 2.0) as f32,
+        ((before.min[1] + before.max[1]) / 2.0) as f32,
+        before.max[2] as f32,
+    );
+    app.toggle_snap_face();
+    let (o, d, x, y) = ray_at(&app, tip, Vec3::Z);
+    app.snap_click(o, d, x, y, W, H);
+    // 目標：方塊頂面中央偏一點（遠離任何角點與邊中點），沒有特徵點時取面中心
+    let target = Vec3::new(2.0, 3.0, 20.0);
+    let sp = app.camera.world_to_screen(target, W, H).expect("畫面內");
+    app.snap_click(target + Vec3::Z * 50.0, Vec3::NEG_Z, sp[0], sp[1], W, H);
+    let bb = app.bbox_for_ids(Some(&[id])).expect("貼齊後外框");
+    assert!(((bb.max[2] - bb.min[2]) - (before.max[2] - before.min[2])).abs() < 1e-6, "端點對面只平移");
+    assert!((bb.max[2] - 20.0).abs() < 1e-3, "錐尖應貼在頂面，實際 {}", bb.max[2]);
+    let (cx, cy) = ((bb.min[0] + bb.max[0]) / 2.0, (bb.min[1] + bb.max[1]) / 2.0);
+    assert!(cx.abs() < 3.5 && cy.abs() < 4.5, "錐尖應落在頂面中央附近，實際 ({cx}, {cy})");
+}

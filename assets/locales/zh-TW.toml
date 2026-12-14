@@ -879,14 +879,14 @@ missing_path = "請先點一條邊當路徑"
 missing_dir = "請先點一條邊指定方向"
 
 [panel.arrange]
-stage_first = "步驟 1／2：點選「要移動的物體」上的一個面"
-stage_second = "步驟 2／2：點選「目標物體」上的一個面"
+stage_first = "步驟 1／2：點選「要移動的物體」上的一個面或端點"
+stage_second = "步驟 2／2：點選「目標物體」上的一個面或端點"
 align_cursor = "點黑點對齊（點空白處結束）"
-snap_cursor_source = "點「要移動的物體」上的一個面"
-snap_cursor_target = "點目標物體上的一個面"
+snap_cursor_source = "點「要移動的物體」上的面或端點"
+snap_cursor_target = "點目標物體上的面或端點"
 status_align = "對齊：點選物體旁的黑點沿 X／Y／Z 軸對齊（滑鼠移上可預覽）；點空白處或按 Esc 結束。"
-status_snap_source = "貼齊：點選要移動的物體上的一個面；Esc 取消。"
-status_snap_target = "貼齊：再點選目標物體上的一個面；Esc 取消。"
+status_snap_source = "貼齊：點選要移動的物體上的面或端點；Esc 取消。"
+status_snap_target = "貼齊：再點選目標物體上的面或端點（有端點時只平移、不旋轉）；Esc 取消。"
 click_dots = "點黑點或按鈕對齊"
 aligned_already = "在此方向已經對齊"
 done = "完成"
@@ -932,7 +932,7 @@ count_min = "數量至少要 2 才會產生複本"
 [err.arrange]
 align_need_two = "對齊需要選取至少兩個實體或群組"
 snap_need_two = "貼齊需要至少兩個物體"
-snap_need_other = "請點選另一個物體的面"
+snap_need_other = "請點選另一個物體的面或端點"
 
 [err.resize]
 need_selection = "請先選取要修改尺寸的物體"
@@ -943,7 +943,7 @@ size_positive = "尺寸必須大於 0"
 sketch_empty = "草圖沒有可縮放的圖元（先畫好圖元再智慧縮放）"
 
 [msg.arrange]
-snap_source_picked = "已選取來源面，請點目標物體上的面"
+snap_source_picked = "已選取來源，請點目標物體上的面或端點"
 
 [msg.resize]
 unchanged = "尺寸沒有改變"

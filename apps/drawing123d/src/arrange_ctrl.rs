@@ -36,6 +36,8 @@ pub(crate) struct SnapSource {
     normal: [f64; 3],
     /// 來源面是否為平面；曲面（球、圓錐側面等）貼到平面時，預設疊在目標面的中心。
     planar: bool,
+    /// 來源是端點（不是面）：端點貼齊只平移、不旋轉，`face`、`normal` 無意義。
+    vertex: bool,
     rev: u64,
 }
 
@@ -211,6 +213,28 @@ impl App {
         }
     }
 
+    /// 貼齊時的端點拾取（邊的端點，例如方塊的角、圓錐的尖端）；第二步同樣忽略來源物體本身。
+    /// 端點在實體背面、被前面的表面擋住時不算，避免點到看不見的角。
+    fn pick_snap_vertex(&self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) -> Option<viewport::subpick::VertexPick> {
+        let skip = match &self.arrange {
+            Some(Arrange::Snap { source: Some(s), .. }) => Some(s.top_id.as_str()),
+            _ => None,
+        };
+        let dir = dir.normalize_or_zero();
+        let mut targets = self.collect_solid_pick_targets();
+        // 先用全部物體找出游標射線最前面的表面，當作遮擋的依據
+        let front = pick_scene_solid(orig, dir, &targets).map(|p| (p.point - orig).dot(dir));
+        targets.retain(|t| Some(t.top_id) != skip);
+        let v = viewport::subpick::pick_vertex(&self.camera, w, h, x, y, &targets, 10.0)?;
+        if let Some(front) = front {
+            let depth = (v.point - orig).dot(dir);
+            if depth > front + (0.02 * front.abs()).max(0.5) {
+                return None;
+            }
+        }
+        Some(v)
+    }
+
     /// 貼齊時的面拾取；第二步忽略來源物體本身，因此可以點到它後面的目標。
     fn pick_snap_face(&self, orig: Vec3, dir: Vec3) -> Option<PickHit> {
         let skip = match &self.arrange {
@@ -256,21 +280,32 @@ impl App {
             }
             _ => None,
         };
+        let snap_vertex = if matches!(self.arrange, Some(Arrange::Snap { .. })) {
+            self.pick_snap_vertex(orig, dir, x, y, w, h)
+        } else {
+            None
+        };
         let face_hit = match &self.arrange {
             Some(Arrange::Snap { .. }) => {
-                let hit = self.pick_snap_face(orig, dir);
-                // 面貼齊也吸附面的特徵點；附近沒有特徵點時標在面中心（點擊時的預設位置）
-                let curved_source = matches!(&self.arrange, Some(Arrange::Snap { source: Some(s), .. }) if !s.planar);
-                self.face_snap_hover = hit.as_ref().and_then(|p| {
-                    if curved_source && p.planar {
-                        // 曲面貼到平面：和 123D Design 一樣，預設圓體底部對到矩形面的中心
-                        return Some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center });
-                    }
-                    self.face_snap_for_hit(p, x, y, w, h).or_else(|| {
-                        p.planar.then_some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center })
-                    })
-                });
-                hit.map(|p| (p.solid_id, p.face_index))
+                if let Some(v) = snap_vertex {
+                    // 游標靠近端點時，端點優先：標出端點，不再標面
+                    self.face_snap_hover = Some(FaceSnapPoint { kind: FaceSnapKind::Corner, point: v.point });
+                    None
+                } else {
+                    let hit = self.pick_snap_face(orig, dir);
+                    // 面貼齊也吸附面的特徵點；附近沒有特徵點時標在面中心（點擊時的預設位置）
+                    let curved_source = matches!(&self.arrange, Some(Arrange::Snap { source: Some(s), .. }) if !s.planar);
+                    self.face_snap_hover = hit.as_ref().and_then(|p| {
+                        if curved_source && p.planar {
+                            // 曲面貼到平面：和 123D Design 一樣，預設圓體底部對到矩形面的中心
+                            return Some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center });
+                        }
+                        self.face_snap_for_hit(p, x, y, w, h).or_else(|| {
+                            p.planar.then_some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center })
+                        })
+                    });
+                    hit.map(|p| (p.solid_id, p.face_index))
+                }
             }
             _ => None,
         };
@@ -321,6 +356,7 @@ impl App {
     }
 
     pub(crate) fn snap_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
+        let vtx = self.pick_snap_vertex(orig, dir, x, y, w, h);
         let hit = self.pick_snap_face(orig, dir);
         // 平面：吸到游標附近的特徵點，附近沒有就取面中心；曲面取點到的位置
         // 來源是曲面（球等）而目標是平面時，一律疊在目標面中心（圓體最低點對矩形面中心），不吸到邊或角
@@ -345,6 +381,20 @@ impl App {
         let rev = self.doc_rev;
         let Some(Arrange::Snap { source, .. }) = &mut self.arrange else { return };
         let Some(src) = source else {
+            if let Some(v) = vtx {
+                *source = Some(SnapSource {
+                    top_id: v.top_id,
+                    solid_id: v.solid_id,
+                    face: u32::MAX,
+                    point: v64(v.point),
+                    normal: [0.0, 0.0, 1.0],
+                    planar: true,
+                    vertex: true,
+                    rev,
+                });
+                self.set_ok(self.i18n.t("msg.arrange.snap_source_picked").to_owned());
+                return;
+            }
             if let Some(p) = hit {
                 // 曲面體：用「曲面中心沿法向推到最外緣」當貼齊點，之後中心會對到目標面的中心
                 let point = curved_anchor.unwrap_or_else(|| snapped.unwrap_or(p.point));
@@ -355,12 +405,29 @@ impl App {
                     point: v64(point),
                     normal: v64(curved_normal.unwrap_or(p.normal)),
                     planar: p.planar,
+                    vertex: false,
                     rev,
                 });
                 self.set_ok(self.i18n.t("msg.arrange.snap_source_picked").to_owned());
             }
             return;
         };
+        // 任一邊是端點：只平移，把來源點移到目標點（目標是端點，或面上吸到的點）
+        if src.vertex || vtx.is_some() {
+            let (from, top_id) = (src.point, src.top_id.clone());
+            let to = match (&vtx, &hit) {
+                (Some(v), _) => v64(v.point),
+                (None, Some(p)) => v64(snapped.unwrap_or(p.point)),
+                (None, None) => {
+                    self.set_err(self.i18n.t("err.arrange.snap_need_other").to_owned());
+                    return;
+                }
+            };
+            let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+            self.arrange = None;
+            self.exec(Command::Translate { ids: vec![top_id], delta });
+            return;
+        }
         let Some(p) = hit else {
             self.set_err(self.i18n.t("err.arrange.snap_need_other").to_owned());
             return;
@@ -448,7 +515,12 @@ impl App {
                     }
                 };
                 if let Some(s) = source {
-                    face(&s.solid_id, s.face, [0.23, 0.63, 1.0, 0.62]);
+                    if s.vertex {
+                        let pos = Vec3::new(s.point[0] as f32, s.point[1] as f32, s.point[2] as f32);
+                        points.push(PointMarker { pos, color: [0.23, 0.63, 1.0, 1.0], size_px: 14.0, depth_test: false });
+                    } else {
+                        face(&s.solid_id, s.face, [0.23, 0.63, 1.0, 0.62]);
+                    }
                 }
                 if let Some((id, f)) = hover {
                     face(id, *f, [1.0, 0.62, 0.15, 0.45]);

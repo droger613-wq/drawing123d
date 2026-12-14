@@ -879,14 +879,14 @@ missing_path = "Click an edge as the path first"
 missing_dir = "Click an edge for the direction first"
 
 [panel.arrange]
-stage_first = "Step 1/2: click a face on the object to move"
-stage_second = "Step 2/2: click a face on the target object"
+stage_first = "Step 1/2: click a face or vertex on the object to move"
+stage_second = "Step 2/2: click a face or vertex on the target object"
 align_cursor = "Click a dot to align (click empty space to finish)"
-snap_cursor_source = "Click a face on the object to move"
-snap_cursor_target = "Click a face on the target object"
+snap_cursor_source = "Click a face or vertex on the object to move"
+snap_cursor_target = "Click a face or vertex on the target object"
 status_align = "Align: click a dot beside an object to align along X/Y/Z (hover to preview); click empty space or press Esc to finish."
-status_snap_source = "Snap: click a face on the object to move; Esc to cancel."
-status_snap_target = "Snap: now click a face on the target object; Esc to cancel."
+status_snap_source = "Snap: click a face or vertex on the object to move; Esc to cancel."
+status_snap_target = "Snap: now click a face or vertex on the target object (a vertex only moves, no rotation); Esc to cancel."
 click_dots = "Click a dot or button to align"
 aligned_already = "Already aligned in this direction"
 done = "Done"
@@ -932,7 +932,7 @@ count_min = "Count must be at least 2 to create copies"
 [err.arrange]
 align_need_two = "Align needs at least two solids or groups selected"
 snap_need_two = "Snap needs at least two objects"
-snap_need_other = "Click a face on another object"
+snap_need_other = "Click a face or vertex on another object"
 
 [err.resize]
 need_selection = "Select the object to resize first"
@@ -943,7 +943,7 @@ size_positive = "Size must be greater than 0"
 sketch_empty = "The sketch has no entities to scale (draw something first)"
 
 [msg.arrange]
-snap_source_picked = "Source face selected; now click a face on the target object"
+snap_source_picked = "Source selected; now click a face or vertex on the target object"
 
 [msg.resize]
 unchanged = "Size unchanged"
