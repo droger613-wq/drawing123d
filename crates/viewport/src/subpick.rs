@@ -134,22 +134,22 @@ pub fn smooth_normal_at(mesh: &DisplayMesh, face: u32, model: Mat4, point: Vec3)
     (n != Vec3::ZERO).then_some(n)
 }
 
-/// 曲面貼齊用的錨點與代表法向（世界座標）：回傳 `(錨點, 法向)`。
+/// 曲面貼齊用的錨點與貼合法向（世界座標）：回傳 `(錨點, 法向)`。
 ///
-/// 規則和 123D Design 一致：曲面體的「中心」去對目標平面的中心，曲面本身只是切到平面上。
-/// - 中心取這個面的面積重心（球是球心，半球圓頂、圓柱與圓錐側面在軸上）。
-/// - 法向取整個面頂點法向的面積加權平均，也就是曲面「朝哪一邊」：半球圓頂朝向頂點、圓錐側面朝向錐尖，
-///   貼上去就是頂點／錐尖切在平面上，軸線垂直平面。球和圓柱側面繞一圈互相抵消、沒有固定朝向，
-///   這時改用點到位置的法向（`click_normal`），圓柱會維持原本的軸向躺在面上。
-/// - 錨點 = 中心 + 法向 * h，`h` 是這個面的頂點在法向方向離中心最遠的距離（球就是半徑）。
-///   把錨點對到目標面中心，物體的中心就正對目標中心、且剛好貼在平面上。
+/// 規則和 123D Design 一致：曲面體的「中心」去對目標平面的中心，曲面本身切在平面上。
+/// - 球面（球、半球圓頂）：以頂點與頂點法向擬合出球心與半徑。有固定朝向（半球圓頂）就用整個面的平均法向，
+///   也就是頂點朝向目標面、軸線垂直；整顆球沒有朝向，就用點到位置的法向。錨點 = 球心 + 法向 * 半徑。
+/// - 其他曲面（圓柱側面、圓錐側面）：用點到位置的法向，讓點到的那條母線整條貼在平面上；
+///   中心取面的面積重心（在軸上），錨點 = 中心 + 法向 * h，`h` 是這個面的頂點在法向方向離中心最遠的距離。
+/// 把錨點對到目標面中心，物體的中心就正對目標中心、且剛好貼在平面上。
 pub fn curved_contact_anchor(mesh: &DisplayMesh, face: u32, model: Mat4, click_normal: Vec3) -> Option<(Vec3, Vec3)> {
     let info = inspect_face(mesh, face, model)?;
     let fr = mesh.faces.get(face as usize)?;
     let nmat = model.inverse().transpose();
     let mut area_sum = 0.0f32;
     let mut n_sum = Vec3::ZERO;
-    let mut verts: Vec<Vec3> = Vec::new();
+    // 每個頂點的（位置，法向）
+    let mut pn: Vec<(Vec3, Vec3)> = Vec::new();
     for ti in fr.start..(fr.start + fr.count) {
         let k = ti as usize * 3;
         if k + 2 >= mesh.indices.len() {
@@ -162,26 +162,48 @@ pub fn curved_contact_anchor(mesh: &DisplayMesh, face: u32, model: Mat4, click_n
         let area = (p[1] - p[0]).cross(p[2] - p[0]).length() * 0.5;
         area_sum += area;
         for (j, i) in idx.iter().enumerate() {
-            verts.push(p[j]);
             if i * 3 + 2 < mesh.normals.len() {
                 let n = nmat
                     .transform_vector3(Vec3::new(mesh.normals[i * 3], mesh.normals[i * 3 + 1], mesh.normals[i * 3 + 2]))
                     .normalize_or_zero();
                 n_sum += n * area;
+                pn.push((p[j], n));
             }
         }
     }
-    if area_sum <= 1e-9 {
+    if area_sum <= 1e-9 || pn.is_empty() {
         return None;
     }
-    // 三個頂點各加一次，所以平均要再除以 3
-    let avg = n_sum / (area_sum * 3.0);
-    let n = if avg.length() >= 0.15 { avg.normalize() } else { click_normal.normalize_or_zero() };
-    if n == Vec3::ZERO {
+    let click = click_normal.normalize_or_zero();
+
+    // 球面擬合：每個頂點 p = c + r * n，最小平方解；殘差很小才當作球面
+    let cnt = pn.len() as f32;
+    let p_mean = pn.iter().map(|(p, _)| *p).sum::<Vec3>() / cnt;
+    let n_mean = pn.iter().map(|(_, n)| *n).sum::<Vec3>() / cnt;
+    let den: f32 = pn.iter().map(|(_, n)| (*n - n_mean).length_squared()).sum();
+    if den > 1e-6 {
+        let num: f32 = pn.iter().map(|(p, n)| (*p - p_mean).dot(*n - n_mean)).sum();
+        let r = num / den;
+        if r > 1e-4 {
+            let c = p_mean - n_mean * r;
+            let resid = (pn.iter().map(|(p, n)| (*p - *n * r - c).length_squared()).sum::<f32>() / cnt).sqrt();
+            if resid <= 0.01 * r {
+                // 球面：有固定朝向（平均法向夠長）就用朝向，否則用點到位置的法向
+                let avg = n_sum / (area_sum * 3.0);
+                let n = if avg.length() >= 0.15 { avg.normalize() } else { click };
+                if n != Vec3::ZERO {
+                    return Some((c + n * r, n));
+                }
+            }
+        }
+    }
+
+    // 其他曲面：用點到位置的法向（母線貼平）
+    if click == Vec3::ZERO {
         return None;
     }
-    let h = verts.iter().map(|v| (*v - info.center).dot(n)).fold(f32::NEG_INFINITY, f32::max);
-    h.is_finite().then(|| (info.center + n * h.max(0.0), n))
+    let h = pn.iter().map(|(p, _)| (*p - info.center).dot(click)).fold(f32::NEG_INFINITY, f32::max);
+    h.is_finite().then(|| (info.center + click * h.max(0.0), click))
 }
 
 /// 邊的折線頂點（世界座標，依序）。

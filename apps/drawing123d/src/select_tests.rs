@@ -414,15 +414,18 @@ fn snapping_a_hemisphere_dome_puts_the_dome_tip_on_the_face_center_upright() {
 }
 
 #[test]
-fn snapping_a_cone_side_puts_the_tip_on_the_face_center_axis_vertical() {
+fn snapping_a_cone_side_lays_the_clicked_side_flat_on_the_face() {
     let (mut app, id) = box_and_far_body(PrimKind::Cone);
     let before = app.bbox_for_ids(Some(&[id.clone()])).expect("外框");
     let mid = (before.min[2] + before.max[2]) as f32 / 2.0;
     app.toggle_snap_face();
+    // 點圓錐側面（朝 -X 那一側的母線），再點方塊頂面偏離中心處：點到的那一面貼在頂面上，不是錐尖
     app.snap_click(Vec3::new(50.0, 0.0, mid), Vec3::X, 0.0, 0.0, W, H);
     app.snap_click(Vec3::new(6.0, -5.0, 80.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
     let bb = app.bbox_for_ids(Some(&[id])).expect("貼齊後外框");
-    assert!((bb.min[2] - 20.0).abs() < 0.6, "錐尖 {} 應貼在頂面", bb.min[2]);
-    assert!(((bb.min[0] + bb.max[0]) / 2.0).abs() < 0.8 && ((bb.min[1] + bb.max[1]) / 2.0).abs() < 0.8, "軸線應通過面中心");
-    assert!(((bb.max[2] - bb.min[2]) - (before.max[2] - before.min[2])).abs() < 0.6, "高度不變，軸線垂直");
+    assert!((bb.min[2] - 20.0).abs() < 0.6, "圓錐最低處 {} 應切在頂面 z = 20", bb.min[2]);
+    // 躺下來了：高度不是原本直立的高度；而且中心被拉到面中心附近，不會留在遠處
+    assert!(((bb.max[2] - bb.min[2]) - (before.max[2] - before.min[2])).abs() > 1.0, "圓錐應該側躺，不是直立");
+    let cx = (bb.min[0] + bb.max[0]) / 2.0;
+    assert!(cx.abs() < 25.0, "圓錐應移到方塊上方附近，實際中心 x = {cx}");
 }
