@@ -343,12 +343,8 @@ fn reserved_ids(doc: &Doc) -> HashSet<String> {
     out
 }
 
-pub fn add_constraint(
-    session: &mut Session,
-    kernel: &mut Kernel,
-    sketch_id: &str,
-    spec: &ConstraintSpec,
-) -> Result<String, ApiError> {
+/// 檢查約束引用的圖元都存在，並決定新約束的 id（給了就檢查有沒有撞，沒給就自動產生）。
+fn new_constraint_id(session: &Session, sketch_id: &str, spec: &ConstraintSpec) -> Result<String, ApiError> {
     spec.check_values()?;
     let id = {
         let sk = top_sketch(&session.doc, sketch_id)?;
@@ -389,12 +385,62 @@ pub fn add_constraint(
             }
         }
     };
+    Ok(id)
+}
+
+pub fn add_constraint(
+    session: &mut Session,
+    kernel: &mut Kernel,
+    sketch_id: &str,
+    spec: &ConstraintSpec,
+) -> Result<String, ApiError> {
+    let id = new_constraint_id(session, sketch_id, spec)?;
     // 加約束會求解並可能移動圖元：走 run_checked（preview 對草圖沒有實體可驗，
     // 幾何核心那步是空轉，但 preview 本身會先在副本上執行一次，失敗不留殘留）。
     run_checked(
         session,
         kernel,
         Command::AddConstraint { sketch_id: sketch_id.to_owned(), constraint: spec.to_constraint(id) },
+    )
+}
+
+/// 過度約束時「改用新的」：先停用 `disable` 那幾條，再加新約束（單筆復原）。
+pub fn add_constraint_replacing(
+    session: &mut Session,
+    kernel: &mut Kernel,
+    sketch_id: &str,
+    spec: &ConstraintSpec,
+    disable: &[String],
+) -> Result<String, ApiError> {
+    let id = new_constraint_id(session, sketch_id, spec)?;
+    run_checked(
+        session,
+        kernel,
+        Command::AddConstraintReplacing {
+            sketch_id: sketch_id.to_owned(),
+            constraint: spec.to_constraint(id),
+            disable: disable.to_vec(),
+        },
+    )
+}
+
+/// 尺寸約束在「驅動」與「參考（只顯示，不驅動）」之間切換。
+pub fn set_constraint_reference(
+    session: &mut Session,
+    kernel: &mut Kernel,
+    sketch_id: &str,
+    constraint_id: &str,
+    reference: bool,
+) -> Result<String, ApiError> {
+    top_sketch(&session.doc, sketch_id)?;
+    run_checked(
+        session,
+        kernel,
+        Command::SetConstraintReference {
+            sketch_id: sketch_id.to_owned(),
+            constraint_id: constraint_id.to_owned(),
+            reference,
+        },
     )
 }
 

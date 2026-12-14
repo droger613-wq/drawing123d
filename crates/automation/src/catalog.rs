@@ -565,6 +565,159 @@ OpDoc {
         example: r#"{"op":"update_shared_hole","shared_id":"$共用孔","entities":[{"type":"circle","c":[0,0],"r":4}]}"#,
     },
     OpDoc {
+        name: "nurbs",
+        summary: "建立自由曲面：loft 放樣（依序通過至少兩張草圖）、revolve 旋轉成形（一張草圖繞自己的 x 或 y 軸）、sweep 掃掠（斷面草圖沿路徑草圖，封閉的當斷面，路徑一端要落在斷面平面上、容差 1 mm）。能封口時預設封成實體。新物件 id 出現在 created，可用 as 綁定。",
+        params: &[
+            p("kind", "string", true, "loft、revolve、sweep"),
+            p("sketch_ids", "[string]", true, "草圖 id 清單：loft 依序至少 2 張；revolve 恰好 1 張（只能一個圖元）；sweep 恰好 2 張（路徑只能一個圖元）"),
+            p("angle_deg", "f64", false, "revolve 的旋轉角度（度，0 到 360），預設 360"),
+            p("axis", "string", false, "revolve 的軸：草圖局部的 x 或 y（過草圖原點），預設 y"),
+            p("capped", "bool", false, "是否封口成實體；省略＝能封就封，設 true 但封不起來會失敗，false 只建曲面"),
+        ],
+        example: r#"{"op":"nurbs","kind":"loft","sketch_ids":["$下","$上"],"as":"曲面"}"#,
+    },
+    OpDoc {
+        name: "set_nurbs_points",
+        summary: "移動自由曲面的控制點（物件自身座標，未移動過的曲面等於世界座標）。封口曲面兩端的控制點不可動；接縫上的點會成對一起動。",
+        params: &[
+            p("id", "string", true, "自由曲面物件"),
+            p("points", "[object]", true, "每筆 {i, j, to:[x,y,z]}：i 沿斷面（0 到 count_u-1），j 沿前進方向（0 到 count_v-1）"),
+        ],
+        example: r#"{"op":"set_nurbs_points","id":"$曲面","points":[{"i":0,"j":1,"to":[0,0,5]}]}"#,
+    },
+    OpDoc {
+        name: "snap_face",
+        summary: "面貼齊：移動最上層物件，讓來源面貼到目標面上。點與外法向都是世界座標（用 query 取面的位置與法向）。",
+        params: &[
+            p("id", "string", true, "要移動的最上層物件"),
+            p("from_point", "[f64;3]", true, "來源面上的一點（世界座標）"),
+            p("from_normal", "[f64;3]", true, "來源面的外法向"),
+            p("to_point", "[f64;3]", true, "目標面上的一點（世界座標）"),
+            p("to_normal", "[f64;3]", true, "目標面的外法向"),
+        ],
+        example: r#"{"op":"snap_face","id":"$圓錐","from_point":[0,0,0],"from_normal":[0,0,-1],"to_point":[0,0,10],"to_normal":[0,0,1]}"#,
+    },
+    OpDoc {
+        name: "smart_scale",
+        summary: "智慧縮放：在物件自身座標（不含縮放）套用逐軸倍率與位移，基本形體會改參數而不是變形。草圖請用 sketch_smart_scale。",
+        params: &[
+            p("id", "string", true, "最上層物件"),
+            p("factor", "f64 或 [f64;3]", true, "倍率（須大於 0）：一個數等比，或逐軸"),
+            p("offset", "[f64;3]", false, "自身座標的位移（mm），預設 [0,0,0]"),
+        ],
+        example: r#"{"op":"smart_scale","id":"$底座","factor":[2,1,1]}"#,
+    },
+    OpDoc {
+        name: "text_extrude",
+        summary: "3D 文字：用內建字型（含中英文）把字串拉伸成實體。文字畫在 pos、rot_deg 決定的平面（局部 XY、以原點為中心），沿局部 +Z 拉伸 dist。給 host 時依 mode 與該實體聯集或差集（auto：dist 正聯集、負差集）。",
+        params: &[
+            p("text", "string", true, "文字內容，\\n 換行"),
+            p("dist", "f64", true, "拉伸距離（mm），負數往反向"),
+            p("size", "f64", false, "字高（mm），預設 20"),
+            p("angle_deg", "f64", false, "文字在平面內的旋轉角度（度），預設 0"),
+            p("pos", "[f64;3]", false, "文字平面的位置，預設原點"),
+            p("rot_deg", "[f64;3]", false, "文字平面的旋轉（度），預設 [0,0,0]；貼在頂面朝上就用預設"),
+            p("host", "string", false, "要布林的實體"),
+            p("mode", "string", false, "auto、new、union、cut、common，預設 auto"),
+        ],
+        example: r#"{"op":"text_extrude","text":"A12","dist":2,"size":10,"pos":[0,0,10],"host":"$底座"}"#,
+    },
+    OpDoc {
+        name: "face_to_sketch",
+        summary: "把「2D 面」轉成一般可編輯的草圖（圖元可改、可加約束）。",
+        params: &[p("id", "string", true, "2D 面（匯入或 add_face 建立的）")],
+        example: r#"{"op":"face_to_sketch","id":"$面"}"#,
+    },
+    OpDoc {
+        name: "edge_tweak",
+        summary: "邊微調：移動實體的邊或頂點（拉出斜面、尖角等）。edges 是拓撲邊編號（會移動它的全部端點），points 是要移動的頂點，delta 是位移；座標都是實體局部座標。",
+        params: &[
+            p("id", "string", true, "最上層實體"),
+            p("edges", "[u32]", false, "邊編號（用 query 查）"),
+            p("points", "[[f64;3]]", false, "頂點（須與幾何頂點重合）"),
+            p("delta", "[f64;3]", true, "位移（mm）"),
+        ],
+        example: r#"{"op":"edge_tweak","id":"$底座","edges":[3],"delta":[0,0,2]}"#,
+    },
+    OpDoc {
+        name: "set_material",
+        summary: "套用材質預設。overlay 為 true 時仍用物件自己的顏色；color 同時改物件顏色。草圖、組裝與 Instance 不受影響。",
+        params: &[
+            p("ids", "[string]", true, "最上層物件（群組會作用到子實體）"),
+            p("preset", "string", true, "材質預設 id；打錯會列出全部可用的"),
+            p("overlay", "bool", false, "疊加物件顏色，預設 false"),
+            p("color", "string", false, "#rrggbb"),
+        ],
+        example: r#"{"op":"set_material","ids":["$底座"],"preset":"default"}"#,
+    },
+    OpDoc {
+        name: "show_all",
+        summary: "顯示所有被隱藏的最上層物件。",
+        params: &[],
+        example: r#"{"op":"show_all"}"#,
+    },
+    OpDoc {
+        name: "set_sketch_entities",
+        summary: "整批取代草圖的圖元（圖元 id 重新編號，約束不動，所以編號對不上的約束會失效，通常先 remove_constraint）。",
+        params: &[
+            p("id", "string", true, "草圖"),
+            p("entities", "[object]", true, "圖元清單，格式同 add_sketch"),
+        ],
+        example: r#"{"op":"set_sketch_entities","id":"$草圖","entities":[{"type":"circle","c":[0,0],"r":5}]}"#,
+    },
+    OpDoc {
+        name: "set_explode_objects",
+        summary: "爆炸對象（0.24.1）：選兩個以上一般物件（實體、草圖、群組）也能爆炸。percent 0 為歸位。組裝的爆炸請用 set_explode。",
+        params: &[
+            p("ids", "[string]", true, "最上層實體、草圖或群組"),
+            p("percent", "f64", true, "爆炸百分比，0 到 100"),
+        ],
+        example: r#"{"op":"set_explode_objects","ids":["$a","$b"],"percent":50}"#,
+    },
+    OpDoc {
+        name: "add_annotation",
+        summary: "新增 3D 永久標註（世界座標）。新標註 id 出現在 created，可用 as 綁定；info 的 annotations 列出全部。",
+        params: &[p(
+            "annotation",
+            "object",
+            true,
+            "kind 決定欄位：dim（a、b 兩點，可加 offset、label）、radius（center、rim、labelPos、radius，可加 diameter、normal）、angle（vertex、arm1、arm2、arcRadius）、note（p、offset、text）",
+        )],
+        example: r#"{"op":"add_annotation","annotation":{"kind":"dim","a":[0,0,0],"b":[20,0,0],"offset":5},"as":"尺寸"}"#,
+    },
+    OpDoc {
+        name: "remove_annotation",
+        summary: "刪除一個標註。",
+        params: &[p("id", "string", true, "標註 id（info 的 annotations，或 add_annotation 的別名）")],
+        example: r#"{"op":"remove_annotation","id":"$尺寸"}"#,
+    },
+    OpDoc {
+        name: "clear_annotations",
+        summary: "清除全部標註；沒有標註時失敗。",
+        params: &[],
+        example: r#"{"op":"clear_annotations"}"#,
+    },
+    OpDoc {
+        name: "set_constraint_reference",
+        summary: "尺寸約束（distance／angle／radius）在驅動與參考（只顯示、不驅動）之間切換。改回驅動時值取目前量到的值；已被其他約束決定的尺寸不能改回驅動。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("constraint_id", "string", true, "尺寸約束 id"),
+            p("reference", "bool", true, "true 當參考尺寸、false 改回驅動"),
+        ],
+        example: r#"{"op":"set_constraint_reference","sketch_id":"$草圖","constraint_id":"$約束","reference":true}"#,
+    },
+    OpDoc {
+        name: "add_constraint_replacing",
+        summary: "過度約束時改用新的：先停用 disable_ids 那幾條，再加新約束並求解（單筆復原）。停用後仍打架或不收斂就整批失敗。新約束 id 出現在 created。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("constraint", "object", true, "同 add_constraint"),
+            p("disable_ids", "[string]", false, "要先停用的既有約束 id"),
+        ],
+        example: r#"{"op":"add_constraint_replacing","sketch_id":"$草圖","constraint":{"type":"radius","circle":"e_2","value":6},"disable_ids":["c_1"]}"#,
+    },
+    OpDoc {
         name: "undo",
         summary: "復原上一步（一個操作一個步驟）。",
         params: &[],
@@ -625,6 +778,9 @@ mod tests {
         "update_hole_spec", "delete_hole_spec", "add_hole", "delete_hole", "set_hole_spec",
         "replace_hole_spec", "capture_shared_hole", "rename_shared_hole", "delete_shared_hole",
         "apply_shared_hole", "delete_shared_hole_use", "update_shared_hole", "undo", "redo",
+        "nurbs", "set_nurbs_points", "snap_face", "smart_scale", "text_extrude", "face_to_sketch", "edge_tweak",
+        "set_material", "show_all", "set_sketch_entities", "set_explode_objects", "add_annotation", "remove_annotation",
+        "clear_annotations", "set_constraint_reference", "add_constraint_replacing",
     ];
 
     #[test]

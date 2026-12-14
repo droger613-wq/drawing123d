@@ -30,6 +30,7 @@ impl Api {
             "objects": doc.nodes.iter().map(node_json).collect::<Vec<Value>>(),
             "counts": counts,
             "explode_percent": doc.explode_percent,
+            "annotations": serde_json::to_value(&doc.annotations).unwrap_or(Value::Null),
             "part_library": part_library_json(doc),
             "hole_specs": hole_specs_json(doc),
             "shared_holes": shared_holes_json(doc),
