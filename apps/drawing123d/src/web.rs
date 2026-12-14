@@ -266,3 +266,15 @@ pub fn build_web_options(backends: wgpu::Backends) -> eframe::WebOptions {
 pub fn init_cadrum_wasm() {
     drawing123d_engine::init_wasm();
 }
+
+/// 瀏覽器 localStorage 讀取（偏好持久化：語系、預設單位）。
+/// 任何失敗（隱私模式、被封鎖）都靜默回 None，不影響啟動。
+pub fn local_storage_get(key: &str) -> Option<String> {
+    web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
+}
+
+pub fn local_storage_set(key: &str, value: &str) {
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = storage.set_item(key, value);
+    }
+}

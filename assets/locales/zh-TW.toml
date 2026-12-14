@@ -662,9 +662,16 @@ off = "關"
 busy = "運算中"
 ready = "就緒"
 count = "物體數量：{count}"
-selected_size = "已選取：{name} ｜ 尺寸 {x} × {y} × {z} mm"
+selected_size = "已選取：{name} ｜ 尺寸 {x} × {y} × {z} {unit}"
 selected = "已選取：{name}"
-line = "吸附：{snap} ｜ 單位：mm ｜ 幾何核心：{busy}"
+line = "吸附：{snap} ｜ 幾何核心：{busy}"
+
+[panel.unit]
+title = "單位"
+metric = "公制"
+imperial = "英制"
+web = "Web (m)"
+tip = "切換顯示單位（幾何不變，內部仍為 mm；輸入可加後綴如 2in、5cm）"
 
 [err.print]
 none = "沒有可列印的實體"

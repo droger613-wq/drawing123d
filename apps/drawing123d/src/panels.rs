@@ -10,7 +10,7 @@ use doc::{SceneNode, THREAD_PRESETS};
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Ui};
 use geom::face_prim::FacePrimKind;
 use geom::sketch::sample_entity;
-use geom::{geom_key, Geom, PrimKind, Transform};
+use geom::{geom_key, Geom, LengthUnit, PrimKind, Transform};
 use glam::{DMat3, DQuat, DVec3, Vec3};
 use session::Command;
 use std::collections::{BTreeMap, HashMap};
@@ -969,9 +969,10 @@ impl App {
                     "panel.status.selected_size",
                     &[
                         ("name", &name),
-                        ("x", &fmt(b.max[0] - b.min[0])),
-                        ("y", &fmt(b.max[1] - b.min[1])),
-                        ("z", &fmt(b.max[2] - b.min[2])),
+                        ("x", &self.unit().format_mm(b.max[0] - b.min[0])),
+                        ("y", &self.unit().format_mm(b.max[1] - b.min[1])),
+                        ("z", &self.unit().format_mm(b.max[2] - b.min[2])),
+                        ("unit", self.unit().code()),
                     ],
                 ),
                 None => self.i18n.t_args("panel.status.selected", &[("name", &name)]),
@@ -986,11 +987,43 @@ impl App {
             ],
         );
         let frame = egui::Frame::NONE.fill(Color32::from_rgb(228, 234, 241)).inner_margin(Margin::symmetric(10, 4));
+        let current_unit = self.unit();
+        let unit_tip = self.i18n.t("panel.unit.tip").to_owned();
+        let metric = self.i18n.t("panel.unit.metric").to_owned();
+        let imperial = self.i18n.t("panel.unit.imperial").to_owned();
+        let web = self.i18n.t("panel.unit.web").to_owned();
+        let mut picked_unit: Option<LengthUnit> = None;
         egui::Panel::bottom("statusbar").frame(frame).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let muted = Color32::from_rgb(91, 107, 125);
+                    // 單位按鈕常駐狀態列右側、直接顯示目前單位（0.26.0）；
+                    // 只顯示代號控制寬度，不擠掉既有項目，手機也可點。
+                    egui::ComboBox::from_id_salt("unit_menu")
+                        .selected_text(current_unit.code())
+                        .width(56.0)
+                        .show_ui(ui, |ui| {
+                            ui.label(RichText::new(&metric).size(11.0).color(muted));
+                            for u in [LengthUnit::Mm, LengthUnit::Cm, LengthUnit::M, LengthUnit::Km] {
+                                if ui.selectable_label(u == current_unit, u.code()).clicked() {
+                                    picked_unit = Some(u);
+                                }
+                            }
+                            ui.separator();
+                            ui.label(RichText::new(&imperial).size(11.0).color(muted));
+                            for u in [LengthUnit::In, LengthUnit::Ft, LengthUnit::Mi] {
+                                if ui.selectable_label(u == current_unit, u.code()).clicked() {
+                                    picked_unit = Some(u);
+                                }
+                            }
+                            ui.separator();
+                            if ui.selectable_label(current_unit == LengthUnit::M, &web).clicked() {
+                                picked_unit = Some(LengthUnit::M);
+                            }
+                        })
+                        .response
+                        .on_hover_text(&unit_tip);
                     ui.label(RichText::new(units).size(12.0).color(muted));
                     ui.label(RichText::new(sel_text).size(12.0).color(TITLE));
                     if busy {
@@ -1002,6 +1035,9 @@ impl App {
                 });
             });
         });
+        if let Some(u) = picked_unit {
+            self.set_display_unit(u);
+        }
     }
 
     fn toast_ui(&mut self, ctx: &Context, stage: Rect) {

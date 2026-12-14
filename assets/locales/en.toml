@@ -662,9 +662,16 @@ off = "Off"
 busy = "Busy"
 ready = "Ready"
 count = "Objects: {count}"
-selected_size = "Selected: {name} | Size {x} × {y} × {z} mm"
+selected_size = "Selected: {name} | Size {x} × {y} × {z} {unit}"
 selected = "Selected: {name}"
-line = "Snap: {snap} | Unit: mm | Modeling kernel: {busy}"
+line = "Snap: {snap} | Modeling kernel: {busy}"
+
+[panel.unit]
+title = "Unit"
+metric = "Metric"
+imperial = "Imperial"
+web = "Web (m)"
+tip = "Switch display unit (geometry unchanged, internal unit stays mm; input accepts suffixes like 2in, 5cm)"
 
 [err.print]
 none = "No solid to print"
