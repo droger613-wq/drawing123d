@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.24.1). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.25.1). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -66,6 +66,24 @@ drawing123d-cli export result.d123 --out result.stl
 ```
 
 Run `drawing123d-cli ops` to list all operations, or `drawing123d-cli --help` for full usage.
+
+### Where is the CLI
+
+The command-line tool ships with the desktop app. Its name is always `drawing123d-cli` (no version number):
+
+| Platform | Location |
+|---|---|
+| Windows | `drawing123d-cli.exe`, in the same folder as `drawing123d-X.Y.Z.exe` after unzipping |
+| Linux | `drawing123d-cli`, in the same folder as `drawing123d-X.Y.Z` after extracting |
+| macOS | Inside the app bundle: `Drawing123D-X.Y.Z.app/Contents/MacOS/drawing123d-cli` (not visible in Finder; use Terminal) |
+
+On macOS, to run it as plain `drawing123d-cli`, create a shortcut (after moving the app to Applications; the `*` matches the version):
+
+```sh
+sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/local/bin/drawing123d-cli
+```
+
+The version in the path changes when you upgrade, so recreate the shortcut then. If macOS refuses to run it because it was downloaded, clear the flag with `xattr -dr com.apple.quarantine /Applications/Drawing123D-*.app`.
 
 ## License
 

@@ -3,10 +3,14 @@
 pub mod assembly;
 pub mod combine;
 pub mod create;
+pub mod extra;
 pub mod feature;
+pub mod freeform;
 pub mod holes;
 pub mod import;
 pub mod manage;
+#[cfg(test)]
+mod new_ops_tests;
 pub mod shared_holes;
  pub mod sketch;
 
@@ -249,6 +253,72 @@ pub enum Op {
         hole_id: String,
     },
     UpdateSharedHole { shared_id: String, entities: Vec<EntitySpec> },
+    /// 自由曲面：放樣、旋轉成形、掃掠（v0.25.1）。
+    Nurbs {
+        kind: freeform::NurbsKind,
+        sketch_ids: Vec<String>,
+        angle_deg: Option<f64>,
+        #[serde(default)]
+        axis: freeform::SketchAxis,
+        capped: Option<bool>,
+    },
+    SetNurbsPoints { id: String, points: Vec<freeform::PointEdit> },
+    SnapFace {
+        id: String,
+        from_point: [f64; 3],
+        from_normal: [f64; 3],
+        to_point: [f64; 3],
+        to_normal: [f64; 3],
+    },
+    SmartScale {
+        id: String,
+        factor: Factor,
+        #[serde(default)]
+        offset: [f64; 3],
+    },
+    TextExtrude {
+        text: String,
+        size: Option<f64>,
+        dist: f64,
+        #[serde(default)]
+        angle_deg: f64,
+        #[serde(default)]
+        pos: [f64; 3],
+        #[serde(default)]
+        rot_deg: [f64; 3],
+        host: Option<String>,
+        #[serde(default)]
+        mode: Mode,
+    },
+    FaceToSketch { id: String },
+    EdgeTweak {
+        id: String,
+        #[serde(default)]
+        edges: Vec<u32>,
+        #[serde(default)]
+        points: Vec<[f64; 3]>,
+        delta: [f64; 3],
+    },
+    SetMaterial {
+        ids: Vec<String>,
+        preset: String,
+        #[serde(default)]
+        overlay: bool,
+        color: Option<String>,
+    },
+    ShowAll {},
+    SetSketchEntities { id: String, entities: Vec<EntitySpec> },
+    SetExplodeObjects { ids: Vec<String>, percent: f64 },
+    AddAnnotation { annotation: doc::annot::AnnotationKind },
+    RemoveAnnotation { id: String },
+    ClearAnnotations {},
+    SetConstraintReference { sketch_id: String, constraint_id: String, reference: bool },
+    AddConstraintReplacing {
+        sketch_id: String,
+        constraint: sketch::ConstraintSpec,
+        #[serde(default)]
+        disable_ids: Vec<String>,
+    },
     Undo {},
     Redo {},
 }

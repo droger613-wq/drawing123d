@@ -279,6 +279,9 @@ fn snapshot(doc: &Doc) -> Snapshot {
     for h in &doc.part_library.shared_holes {
         snap.push_extra(format!("shared\0{}", h.id), &h.id);
     }
+    for a in &doc.annotations {
+        snap.push_extra(format!("annotation\0{}", a.id), &a.id);
+    }
     for n in &doc.nodes {
         walk(n, &mut snap);
     }

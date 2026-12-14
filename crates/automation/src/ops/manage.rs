@@ -1,7 +1,7 @@
 //! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
 
 use super::{
-    assembly, combine, create, check_param_keys, feature, holes, import, is_hex_color, require_any,
+    assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, require_any,
     require_top, run_checked, shared_holes, sketch, Op,
 };
 use crate::{ApiError, Code, Kernel, Paths};
@@ -289,6 +289,43 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         }
         Op::UpdateSharedHole { shared_id, entities } => {
             shared_holes::update_shared_hole(session, kernel, shared_id, entities)
+        }
+        Op::Nurbs { kind, sketch_ids, angle_deg, axis, capped } => {
+            freeform::add_nurbs(session, kernel, *kind, sketch_ids, *angle_deg, *axis, *capped)
+        }
+        Op::SetNurbsPoints { id, points } => freeform::set_nurbs_points(session, kernel, id, points),
+        Op::SnapFace { id, from_point, from_normal, to_point, to_normal } => {
+            extra::snap_face(session, kernel, id, *from_point, *from_normal, *to_point, *to_normal)
+        }
+        Op::SmartScale { id, factor, offset } => extra::smart_scale(session, kernel, id, *factor, *offset),
+        Op::TextExtrude { text, size, dist, angle_deg, pos, rot_deg, host, mode } => extra::text_extrude(
+            session,
+            kernel,
+            text,
+            size.unwrap_or(20.0),
+            *dist,
+            *angle_deg,
+            *pos,
+            *rot_deg,
+            host.as_deref(),
+            *mode,
+        ),
+        Op::FaceToSketch { id } => extra::face_to_sketch(session, kernel, id),
+        Op::EdgeTweak { id, edges, points, delta } => extra::edge_tweak(session, kernel, id, edges, points, *delta),
+        Op::SetMaterial { ids, preset, overlay, color } => {
+            extra::set_material(session, kernel, ids, preset, *overlay, color.as_deref())
+        }
+        Op::ShowAll {} => extra::show_all(session, kernel),
+        Op::SetSketchEntities { id, entities } => extra::set_sketch_entities(session, kernel, id, entities),
+        Op::SetExplodeObjects { ids, percent } => extra::set_explode_objects(session, kernel, ids, *percent),
+        Op::AddAnnotation { annotation } => extra::add_annotation(session, kernel, annotation),
+        Op::RemoveAnnotation { id } => extra::remove_annotation(session, kernel, id),
+        Op::ClearAnnotations {} => extra::clear_annotations(session, kernel),
+        Op::SetConstraintReference { sketch_id, constraint_id, reference } => {
+            sketch::set_constraint_reference(session, kernel, sketch_id, constraint_id, *reference)
+        }
+        Op::AddConstraintReplacing { sketch_id, constraint, disable_ids } => {
+            sketch::add_constraint_replacing(session, kernel, sketch_id, constraint, disable_ids)
         }
         // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
         Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),
