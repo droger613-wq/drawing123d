@@ -1,0 +1,56 @@
+[
+  {
+    "op": "add_prim",
+    "kind": "box",
+    "params": {
+      "w": 40,
+      "d": 30,
+      "h": 15
+    },
+    "pos": [
+      0,
+      0,
+      0
+    ],
+    "as": "block"
+  },
+  {
+    "op": "add_hole_spec",
+    "name": "M6 blind hole",
+    "preset": "M6",
+    "depth": 12,
+    "as": "m6_spec"
+  },
+  {
+    "op": "add_hole",
+    "solid_id": "$block",
+    "position": [
+      -12,
+      0,
+      15
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "spec_id": "$m6_spec",
+    "as": "hole_left"
+  },
+  {
+    "op": "add_hole",
+    "solid_id": "$block",
+    "position": [
+      12,
+      0,
+      15
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "spec_id": "$m6_spec",
+    "as": "hole_right"
+  }
+]

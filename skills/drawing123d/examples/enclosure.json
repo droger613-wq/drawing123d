@@ -1,0 +1,32 @@
+[
+  {
+    "op": "add_prim",
+    "kind": "box",
+    "params": {
+      "w": 80,
+      "d": 50,
+      "h": 30
+    },
+    "pos": [
+      0,
+      0,
+      0
+    ],
+    "as": "box"
+  },
+  {
+    "op": "shell",
+    "id": "$box",
+    "faces": [
+      5
+    ],
+    "thickness": 2,
+    "dir": "in"
+  },
+  {
+    "op": "fillet",
+    "id": "$box",
+    "edges": "all",
+    "r": 0.5
+  }
+]

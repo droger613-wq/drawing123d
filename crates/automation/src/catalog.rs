@@ -857,9 +857,9 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
-    use crate::args::OpsArgs;
+    use crate::args::{NewArgs, OpsArgs, RunArgs};
     use crate::ops::Op;
-    use crate::{Api, Code, Paths};
+    use crate::{test_dir, Api, Code, Paths};
     use serde_json::Value;
     use std::collections::BTreeSet;
 
@@ -997,5 +997,67 @@ mod tests {
         let api = Api::new(Paths::unrestricted());
         let err = api.ops(&OpsArgs { name: Some("nope".into()), detail: false }).unwrap_err();
         assert_eq!(err.code, Code::NotFound);
+    }
+
+    /// `skills/drawing123d/examples/` 的範例庫：每個範例都要能反序列化成
+    /// `Op`，而且在空白專案上 dry-run 整批通過（含幾何驗算、不寫檔），
+    /// 保證 skill 文件裡的範例跟目前的操作目錄一致。
+    #[test]
+    fn 範例庫五個範例都能反序列化並_dry_run_通過() {
+        // 路徑相對本檔（crates/automation/src/）：../../../ 回到 repo 根目錄
+        let examples: [(&str, &str); 5] = [
+            (
+                "bracket",
+                include_str!("../../../skills/drawing123d/examples/bracket.json"),
+            ),
+            (
+                "enclosure",
+                include_str!("../../../skills/drawing123d/examples/enclosure.json"),
+            ),
+            (
+                "flange",
+                include_str!("../../../skills/drawing123d/examples/flange.json"),
+            ),
+            (
+                "sketch-extrude",
+                include_str!("../../../skills/drawing123d/examples/sketch-extrude.json"),
+            ),
+            (
+                "threaded-part",
+                include_str!("../../../skills/drawing123d/examples/threaded-part.json"),
+            ),
+        ];
+        for (name, raw) in examples {
+            let ops: Vec<Value> = serde_json::from_str(raw)
+                .unwrap_or_else(|e| panic!("{name} 範例不是合法的 JSON 陣列：{e}"));
+            assert!(!ops.is_empty(), "{name} 範例不可是空陣列");
+            for op in &ops {
+                let mut v = op.clone();
+                // `as` 是 run 的別名欄位，不屬於 Op
+                v.as_object_mut()
+                    .unwrap_or_else(|| panic!("{name} 範例的操作必須是物件：{op}"))
+                    .remove("as");
+                serde_json::from_value::<Op>(v)
+                    .unwrap_or_else(|e| panic!("{name} 範例的操作無法解析成 Op：{e}（{op}）"));
+            }
+            let dir = test_dir(&format!("examples-{name}"));
+            let mut api = Api::new(Paths::rooted(&dir).unwrap());
+            api.create(&NewArgs { file: "p.d123".into(), force: false })
+                .unwrap_or_else(|e| panic!("{name} 建立空白專案失敗：{e:?}"));
+            let op_count = ops.len();
+            let v = api
+                .run(&RunArgs { file: "p.d123".into(), ops, dry_run: true, ..Default::default() })
+                .unwrap_or_else(|e| panic!("{name} 範例 dry-run 失敗：{e:?}"));
+            assert_eq!(v["saved"], false, "{name} dry-run 不可寫檔");
+            assert_eq!(
+                v["results"].as_array().unwrap().len(),
+                op_count,
+                "{name} 每個操作都要有結果"
+            );
+            assert!(
+                !v["info"]["objects"].as_array().unwrap().is_empty(),
+                "{name} dry-run 後應有物件"
+            );
+        }
     }
 }

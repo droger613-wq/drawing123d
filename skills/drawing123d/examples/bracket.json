@@ -1,0 +1,79 @@
+[
+  {
+    "op": "add_prim",
+    "kind": "box",
+    "params": {
+      "w": 60,
+      "d": 40,
+      "h": 6
+    },
+    "pos": [
+      0,
+      0,
+      0
+    ],
+    "as": "plate"
+  },
+  {
+    "op": "add_prim",
+    "kind": "box",
+    "params": {
+      "w": 60,
+      "d": 6,
+      "h": 34
+    },
+    "pos": [
+      0,
+      -17,
+      6
+    ],
+    "as": "wall"
+  },
+  {
+    "op": "boolean",
+    "kind": "union",
+    "ids": [
+      "$plate",
+      "$wall"
+    ],
+    "as": "body"
+  },
+  {
+    "op": "add_prim",
+    "kind": "cylinder",
+    "params": {
+      "r": 3,
+      "h": 10
+    },
+    "pos": [
+      -20,
+      8,
+      -2
+    ],
+    "as": "hole_left"
+  },
+  {
+    "op": "add_prim",
+    "kind": "cylinder",
+    "params": {
+      "r": 3,
+      "h": 10
+    },
+    "pos": [
+      20,
+      8,
+      -2
+    ],
+    "as": "hole_right"
+  },
+  {
+    "op": "boolean",
+    "kind": "cut",
+    "ids": [
+      "$body",
+      "$hole_left",
+      "$hole_right"
+    ],
+    "as": "bracket"
+  }
+]
