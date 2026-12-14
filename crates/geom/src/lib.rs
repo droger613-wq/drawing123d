@@ -17,6 +17,8 @@ pub mod sketch_diagnosis;
 pub use sketch_constraints::{DimAxis, EndPoint, PointRef, SketchConstraint, SolveResult};
 pub mod stl;
 pub mod text;
+pub mod units;
+pub use units::LengthUnit;
 pub mod nurbs;
 pub mod nurbs_step;
 
