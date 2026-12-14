@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.24.1）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.25.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -66,6 +66,24 @@ drawing123d-cli export result.d123 --out result.stl
 ```
 
 `drawing123d-cli ops` 會列出全部操作，`drawing123d-cli --help` 有完整說明。
+
+### 指令列工具在哪裡
+
+指令列工具跟桌面程式一起發佈，名稱固定是 `drawing123d-cli`（不帶版號）：
+
+| 平台 | 位置 |
+|---|---|
+| Windows | 解壓縮後與 `drawing123d-X.Y.Z.exe` 同一個資料夾的 `drawing123d-cli.exe` |
+| Linux | 解壓縮後與 `drawing123d-X.Y.Z` 同一個資料夾的 `drawing123d-cli` |
+| macOS | 藏在程式套件裡：`Drawing123D-X.Y.Z.app/Contents/MacOS/drawing123d-cli`（在 Finder 看不到，要用終端機） |
+
+macOS 要直接打 `drawing123d-cli`，可以建一個捷徑（把 app 放進「應用程式」後執行一次；路徑裡的 `*` 會自動對到版號）：
+
+```sh
+sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/local/bin/drawing123d-cli
+```
+
+升級 app 後版號會變，捷徑要重建一次。如果系統因為檔案來自網路而不讓它執行，可以對 app 執行 `xattr -dr com.apple.quarantine /Applications/Drawing123D-*.app` 解除。
 
 ## 授權
 
