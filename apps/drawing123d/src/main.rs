@@ -730,7 +730,16 @@ impl App {
         any.then_some(vol)
     }
 
+    /// Gizmo 的中心：使用者拖中心球指定過就用那個點，否則是選取物體的外框中心。
     fn gizmo_base_center(&self) -> glam::Vec3 {
+        match self.gizmo.custom_pivot_for(&self.session.selection, self.doc_rev) {
+            Some(p) => p.as_vec3(),
+            None => self.selection_center(),
+        }
+    }
+
+    /// 選取物體的外框中心（和使用者指定的 Gizmo 中心無關）。
+    fn selection_center(&self) -> glam::Vec3 {
         if let Some(b) = self.bbox_for_ids(Some(&self.session.selection)) {
             glam::Vec3::new(
                 ((b.min[0] + b.max[0]) * 0.5) as f32,
@@ -1360,7 +1369,7 @@ impl App {
         if self.session.selection.len() == 1
             && let Some(SceneNode::Solid(sol)) = self.session.doc.get(&self.session.selection[0])
         {
-            let center = self.gizmo_base_center();
+            let center = self.selection_center();
             self.sketch_session = None;
             self.feature_session = Some(FeatureSession::new(FeatureKind::Shell {
                 solid_id: sol.id.clone(),
@@ -1428,7 +1437,7 @@ impl App {
         {
             return p;
         }
-        self.gizmo_base_center()
+        self.selection_center()
     }
 
     fn commit_feature_session(&mut self) {
@@ -2340,6 +2349,7 @@ impl eframe::App for App {
                         );
                     }
                     ViewportEvent::GizmoDragMove { local_x, local_y, width, height, alt } => {
+                        let pivot_drag = self.gizmo.drag.as_ref().is_some_and(|d| d.handle == viewport::gizmo::GizmoHandle::Pivot);
                         let drag_ids = self.gizmo.dragging_top_ids();
                         let candidates: Vec<(DMat4, &DisplayMesh)> = self
                             .session
@@ -2359,9 +2369,16 @@ impl eframe::App for App {
                             &self.snap_cfg,
                             &candidates,
                         );
+                        drop(candidates);
+                        if pivot_drag {
+                            let (orig, dir) = self.camera.ray_from_screen(local_x, local_y, width, height);
+                            let target = self.pivot_drag_point(orig, dir, local_x, local_y, width, height, alt);
+                            self.gizmo.set_pivot_target(target.map(|p| p.as_dvec3()));
+                        }
                     }
                     ViewportEvent::GizmoDragEnd => {
-                        if let Some(cmd) = self.gizmo.end_drag() {
+                        self.face_snap_hover = None;
+                        if let Some(cmd) = self.gizmo.end_drag(self.doc_rev) {
                             self.exec_gizmo(cmd);
                         }
                     }

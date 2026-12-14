@@ -46,7 +46,35 @@ impl App {
 
     /// 目前會顯示面吸附標記的工具：打孔、共用孔、文字、草圖待選面、面貼齊。
     pub(crate) fn face_snap_tool_active(&self) -> bool {
-        self.face_snap_hover_wanted() || matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Snap { .. }))
+        self.face_snap_hover_wanted()
+            || matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Snap { .. }))
+            || self.gizmo.drag.as_ref().is_some_and(|d| d.handle == viewport::gizmo::GizmoHandle::Pivot)
+    }
+
+    /// 拖 Gizmo 中心球時，游標下的新中心位置，同時設好吸附標記（讓使用者看得出吸到什麼）。
+    /// 優先序：端點（含圓錐尖端）> 面上的特徵點（面中心、圓心、邊中點）> 表面上的點；
+    /// 按住 Alt 不吸附，直接取表面上的點。碰不到任何東西時回 `None`，中心維持原位。
+    pub(crate) fn pivot_drag_point(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32, alt: bool) -> Option<Vec3> {
+        self.face_snap_hover = None;
+        let dir = dir.normalize_or_zero();
+        let targets = self.collect_solid_pick_targets();
+        let hit = pick_scene_solid(orig, dir, &targets);
+        if !alt {
+            let front = hit.as_ref().map(|p| (p.point - orig).dot(dir));
+            if let Some(v) = viewport::subpick::pick_vertex(&self.camera, w, h, x, y, &targets, 10.0)
+                && front.is_none_or(|f| (v.point - orig).dot(dir) <= f + (0.02 * f.abs()).max(0.5))
+            {
+                self.face_snap_hover = Some(FaceSnapPoint { kind: FaceSnapKind::Corner, point: v.point });
+                return Some(v.point);
+            }
+        }
+        drop(targets);
+        let hit = hit?;
+        if !alt && let Some(s) = self.face_snap_for_hit(&hit, x, y, w, h) {
+            self.face_snap_hover = Some(s);
+            return Some(s.point);
+        }
+        Some(hit.point)
     }
 
     /// 命中面上離游標最近的吸附點；非平面或附近沒有特徵點回 `None`。

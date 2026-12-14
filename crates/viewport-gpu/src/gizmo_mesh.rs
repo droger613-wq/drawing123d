@@ -130,10 +130,10 @@ pub fn build_gizmo_draw_calls(
     } else {
         calls.push(GizmoDrawCall {
             kind: GizmoMeshKind::Sphere,
-            model: root * Mat4::from_scale(Vec3::splat(0.065)),
+            model: root * Mat4::from_scale(Vec3::splat(0.075)),
             color: [0.97, 0.98, 1.0],
             opacity: 1.0,
-            highlighted: false,
+            highlighted: is_hi(GizmoHandle::Pivot),
         });
     }
 

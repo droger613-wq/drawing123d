@@ -31,13 +31,15 @@ pub enum GizmoHandle {
     Rotate(u8),
     Scale(u8),
     ScaleUniform,
+    /// 中心球：拖它可改變旋轉／縮放的中心（不改動物體），點一下還原到物體中心。
+    Pivot,
 }
 
 impl GizmoHandle {
     pub fn axis_index(self) -> Option<u8> {
         match self {
             Self::Move(a) | Self::Plane(a) | Self::Rotate(a) | Self::Scale(a) => Some(a),
-            Self::ScaleUniform => None,
+            Self::ScaleUniform | Self::Pivot => None,
         }
     }
 
@@ -55,7 +57,7 @@ impl GizmoHandle {
 
     pub fn unit_label(self) -> &'static str {
         match self {
-            Self::Move(_) | Self::Plane(_) => "mm",
+            Self::Move(_) | Self::Plane(_) | Self::Pivot => "mm",
             Self::Rotate(_) => "°",
             Self::Scale(_) | Self::ScaleUniform => "×",
         }
@@ -223,6 +225,13 @@ pub fn pick_gizmo(
         }
     }
 
+    if has_move || has_rot {
+        // 中心球比畫出來的大一些，好點；軸箭頭從 0.18 才開始，不會蓋掉它
+        if let Some(t) = ray_sphere(lorig, ldir, Vec3::ZERO, 0.12) {
+            hits.push((0, t, GizmoHandle::Pivot));
+        }
+    }
+
     if has_move {
         for a in 0..3u8 {
             let ax = AXIS_DIRS[a as usize];
@@ -315,6 +324,7 @@ pub fn gizmo_tip_local(handle: GizmoHandle) -> Vec3 {
             (u + v) * 0.42
         }
         GizmoHandle::ScaleUniform => Vec3::new(0.18, 0.18, 0.18),
+        GizmoHandle::Pivot => Vec3::new(0.12, 0.12, 0.12),
     }
 }
 
@@ -337,6 +347,9 @@ mod tests {
         // 對準中心等比縮放方塊
         let dir_c = (center - cam.pos).normalize();
         assert_eq!(pick_gizmo(cam.pos, dir_c, center, scale, GizmoMode::Scale), Some(GizmoHandle::ScaleUniform));
+
+        // 對準中心球（移動／旋轉模式）：改變旋轉中心
+        assert_eq!(pick_gizmo(cam.pos, dir_c, center, scale, GizmoMode::Combined), Some(GizmoHandle::Pivot));
 
         // 對準 Z 軸旋轉鈕 (45° XY 象限)
         let knob = center + Vec3::new(1.0, 1.0, 0.0).normalize() * (scale * 0.74);

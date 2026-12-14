@@ -557,7 +557,22 @@ impl App {
             }
             _ => None,
         };
+        // 使用者指定過 Gizmo 中心時，移動後中心要跟著物體走；旋轉與縮放繞著它，它自己不動
+        let keep_pivot = self.gizmo.custom_pivot_for(&self.session.selection, self.doc_rev);
+        let shift = match &cmd {
+            Command::Translate { delta, .. } => DVec3::from_array(*delta),
+            _ => DVec3::ZERO,
+        };
         self.exec(cmd);
+        if !self.status_err
+            && let Some(p) = keep_pivot
+        {
+            self.gizmo.custom_pivot = Some(crate::gizmo_ctrl::CustomPivot {
+                ids: self.session.selection.clone(),
+                point: p + shift,
+                rev: self.doc_rev,
+            });
+        }
         self.input.last_op = op.filter(|_| !self.status_err).map(|(handle, pivot, ids)| {
             self.session.selection = ids.clone();
             LastOp { handle, pivot: DVec3::from_array(pivot), ids, rev: self.doc_rev }

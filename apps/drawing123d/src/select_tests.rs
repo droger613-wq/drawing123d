@@ -481,3 +481,78 @@ fn snapping_a_cone_tip_vertex_onto_a_face_puts_it_on_the_face_center() {
     let (cx, cy) = ((bb.min[0] + bb.max[0]) / 2.0, (bb.min[1] + bb.max[1]) / 2.0);
     assert!(cx.abs() < 3.5 && cy.abs() < 4.5, "錐尖應落在頂面中央附近，實際 ({cx}, {cy})");
 }
+
+#[test]
+fn dragging_the_gizmo_center_ball_sets_the_pivot_that_rotation_uses() {
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    fill_display_meshes(&mut app);
+    let ids = app.session.selection.clone();
+    assert_eq!(ids.len(), 1);
+    let before = app.gizmo_base_center();
+    assert!((before.z - 10.0).abs() < 1e-3, "預設中心在物體外框中心");
+
+    // 拖中心球到方塊的一個角（10, 10, 0）
+    let corner = glam::DVec3::new(10.0, 10.0, 0.0);
+    app.gizmo.begin_drag(
+        viewport::gizmo::GizmoHandle::Pivot,
+        &app.camera,
+        before.as_dvec3(),
+        None,
+        100.0,
+        100.0,
+        W,
+        H,
+        ids.clone(),
+        Default::default(),
+    );
+    app.gizmo.update_drag(&app.camera, 200.0, 200.0, W, H, false, &app.snap_cfg, &[]);
+    app.gizmo.set_pivot_target(Some(corner));
+    assert!(app.gizmo.end_drag(app.doc_rev).is_none(), "移動中心球不產生文件指令");
+    assert!((app.gizmo_base_center().as_dvec3() - corner).length() < 1e-4, "Gizmo 中心應該在角點");
+
+    // 繞這個中心轉 90°：中心 (0,0) 繞 (10,10) 轉到 (20,0)，角點自己不動
+    let pivot = app.gizmo_base_center().as_dvec3().to_array();
+    app.exec_gizmo(Command::Rotate { ids: ids.clone(), axis: [0.0, 0.0, 1.0], angle_deg: 90.0, pivot });
+    let bb = app.bbox_for_ids(Some(&ids)).expect("轉後外框");
+    let (cx, cy) = ((bb.min[0] + bb.max[0]) / 2.0, (bb.min[1] + bb.max[1]) / 2.0);
+    assert!((cx - 20.0).abs() < 0.01 && cy.abs() < 0.01, "方塊中心應轉到 (20, 0)，實際 ({cx}, {cy})");
+    assert!((app.gizmo_base_center().as_dvec3() - corner).length() < 1e-4, "轉完後中心仍在角點");
+
+    // 沿 X 移動 5：中心跟著物體走
+    app.exec_gizmo(Command::Translate { ids: ids.clone(), delta: [5.0, 0.0, 0.0] });
+    assert!((app.gizmo_base_center().as_dvec3() - (corner + glam::DVec3::new(5.0, 0.0, 0.0))).length() < 1e-4);
+
+    // 點一下中心球（沒拖）：還原到物體中心
+    app.gizmo.begin_drag(
+        viewport::gizmo::GizmoHandle::Pivot,
+        &app.camera,
+        app.gizmo_base_center().as_dvec3(),
+        None,
+        100.0,
+        100.0,
+        W,
+        H,
+        ids.clone(),
+        Default::default(),
+    );
+    assert!(app.gizmo.end_drag(app.doc_rev).is_none());
+    let center = app.gizmo_base_center();
+    assert!((center.x - 25.0).abs() < 0.01 && center.y.abs() < 0.01, "還原後應是物體外框中心，實際 {center:?}");
+}
+
+#[test]
+fn gizmo_pivot_drag_snaps_to_a_vertex_then_a_face_center() {
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    fill_display_meshes(&mut app);
+    // 游標在方塊頂面角點 (10, 10, 20) 附近 4 像素：吸到角點
+    let corner = Vec3::new(10.0, 10.0, 20.0);
+    let sp = app.camera.world_to_screen(corner, W, H).expect("畫面內");
+    let p = app.pivot_drag_point(corner + Vec3::Z * 50.0, Vec3::NEG_Z, sp[0] + 4.0, sp[1], W, H, false).expect("應有位置");
+    assert!((p - corner).length() < 1e-3, "應吸到角點，實際 {p:?}");
+    assert!(app.face_snap_hover.is_some(), "要有吸附標記");
+    // 按住 Alt 不吸附：取射線打到的表面點，不是角點
+    let q = app.pivot_drag_point(Vec3::new(2.0, 3.0, 70.0), Vec3::NEG_Z, sp[0] + 4.0, sp[1], W, H, true).expect("表面點");
+    assert!((q - Vec3::new(2.0, 3.0, 20.0)).length() < 1e-3, "Alt 時取表面點，實際 {q:?}");
+}
