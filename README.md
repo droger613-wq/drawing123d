@@ -27,6 +27,7 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - SVG、DXF 匯入；STEP、STL、SVG、DXF 匯出
 - 讀取舊版 `.123dx` 檔案
 - 量測與尺寸標註
+- 單位切換：狀態列按鈕切換 mm／cm／m／km／in／ft／mi（內部幾何永遠 mm、每文件記住單位、輸入可加後綴如 `2in`）；STL 匯入假設單位與匯出單位、SVG／DXF 匯出跟隨顯示單位、STEP 維持 mm 宣告
 - 繁體中文、English 介面
 - 指令列工具 `drawing123d-cli`
 
@@ -63,6 +64,7 @@ drawing123d-cli new sample.d123
 drawing123d-cli run sample.d123 --ops ops.json --out result.d123
 drawing123d-cli info result.d123
 drawing123d-cli export result.d123 --out result.stl
+drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF 匯出單位（ops 數值永遠 mm）
 ```
 
 `drawing123d-cli ops` 會列出全部操作，`drawing123d-cli --help` 有完整說明。
