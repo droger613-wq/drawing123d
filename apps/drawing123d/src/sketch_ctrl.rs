@@ -1840,7 +1840,7 @@ pub struct ConstraintBadge {
     pub constraint_id: String,
     /// 草圖局部座標的錨點。
     pub local: [f64; 2],
-    /// 符號文字；尺寸約束直接顯示數值（如 `↔20.00`、`∠30.0°`、`R10.00`）。
+    /// 符號文字；尺寸約束直接顯示數值（如 `↔20`、`∠30.0°`、`R10`，長度依顯示單位去尾零）。
     pub text: String,
     pub enabled: bool,
     pub stack: usize,
@@ -2297,10 +2297,10 @@ mod constraint_ui_tests {
             SketchConstraint::Radius { id: "r1".into(), circle: "e_2".into(), value: 5.0, enabled: true, reference: false },
         ];
         let badges = constraint_badges(&ents, &cons, &i18n(), LengthUnit::Mm);
-        assert_eq!(badges[0].text, "↔20.00");
+        assert_eq!(badges[0].text, "↔20");
         assert_eq!(badges[0].local, [10.0, 0.0]);
         // v0.24：圓顯示直徑。
-        assert_eq!(badges[1].text, "Ø10.00");
+        assert_eq!(badges[1].text, "Ø10");
         assert!(badges.iter().all(|b| b.dimension && !b.reference));
         // 參考尺寸顯示目前量到的值、加括號。
         let mut cons = cons;
@@ -2309,7 +2309,7 @@ mod constraint_ui_tests {
             *value = 99.0;
         }
         let badges = constraint_badges(&ents, &cons, &i18n(), LengthUnit::Mm);
-        assert_eq!(badges[0].text, "(20.00)");
+        assert_eq!(badges[0].text, "(20)");
         assert!(badges[0].reference);
         assert!(constraint_summary(&cons[0], &i18n(), LengthUnit::Mm).ends_with(i18n().t("panel.sketch.reference_suffix")));
     }

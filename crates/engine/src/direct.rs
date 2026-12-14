@@ -1200,16 +1200,16 @@ mod direct_tests {
         let mut k = OcctManifoldKernel::new();
         let cyl = Geom::Prim { kind: geom::PrimKind::Cylinder, params: [("r".into(), 5.0), ("h".into(), 12.0)].into() };
         let top = ([0.0, 0.0, 100.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
-        let (svg, size) = k.export_view_2d(&[(ID, cyl.clone())], &[], top, false).unwrap();
+        let (svg, size) = k.export_view_2d(&[(ID, cyl.clone())], &[], top, false, geom::LengthUnit::Mm).unwrap();
         // 正上方看圓柱：直徑 10 的圓，1:1 mm
         assert!((size[0] - 10.0).abs() < 0.05 && (size[1] - 10.0).abs() < 0.05, "{size:?}");
         assert!(svg.contains("<g id=\"VISIBLE\">"));
         // 側面看：寬 10、高 12 的長方形，虛線（頂底圓邊）不重複輸出
         let front = ([0.0, -100.0, 6.0], [0.0, 0.0, 6.0], [0.0, 0.0, 1.0]);
-        let (dxf, size) = k.export_view_2d(&[(ID, cyl)], &[], front, true).unwrap();
+        let (dxf, size) = k.export_view_2d(&[(ID, cyl)], &[], front, true, geom::LengthUnit::Mm).unwrap();
         assert!((size[0] - 10.0).abs() < 0.05 && (size[1] - 12.0).abs() < 0.05, "{size:?}");
         assert!(dxf.contains("$INSUNITS") && dxf.ends_with("EOF"));
-        assert!(k.export_view_2d(&[], &[], top, false).is_err());
+        assert!(k.export_view_2d(&[], &[], top, false, geom::LengthUnit::Mm).is_err());
     }
 
     #[test]

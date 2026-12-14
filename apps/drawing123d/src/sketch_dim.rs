@@ -341,7 +341,7 @@ impl SketchSession {
             return act;
         };
         let unit_code = unit.code();
-        let (prefix, unit, axis_key) = match &pd.constraint {
+        let (prefix, unit_label, axis_key) = match &pd.constraint {
             SketchConstraint::Distance { axis, .. } => (
                 "",
                 unit_code,
@@ -394,7 +394,7 @@ impl SketchSession {
                     if resp.changed() {
                         pd.buf = ui_kit::normalize_length_input(&pd.buf);
                     }
-                    ui.label(unit);
+                    ui.label(unit_label);
                     if resp.lost_focus() {
                         enter = ui.input(|i| i.key_pressed(Key::Enter));
                         esc = ui.input(|i| i.key_pressed(Key::Escape));

@@ -212,12 +212,13 @@ mod tests {
         let run = |api: &mut Api, out: &str, unit: &str| {
             api.export(&ExportArgs { file: "box.d123".into(), out: out.into(), unit: Some(unit.into()), ..Default::default() })
         };
-        // STL 以 m 匯出：10mm 邊應為 0.01
+        // STL 以 m 匯出：10mm 邊跨度應為 0.01（box XY 置中，x 為 -5..5mm）
         let v = run(&mut api, "m.stl", "m").unwrap();
         assert_eq!(v["unit"], "m");
         let tris = geom::stl::parse_stl_any(&std::fs::read(dir.join("m.stl")).unwrap()).unwrap();
-        let max_x = tris.iter().step_by(3).fold(0.0f32, |a, &b| a.max(b));
-        assert!((max_x - 0.01).abs() < 1e-6, "max_x={max_x}");
+        let max_x = tris.iter().step_by(3).fold(f32::MIN, |a, &b| a.max(b));
+        let min_x = tris.iter().step_by(3).fold(f32::MAX, |a, &b| a.min(b));
+        assert!((max_x - min_x - 0.01).abs() < 1e-6, "span_x={}", max_x - min_x);
         // STEP 指定非 mm 報錯、mm 可
         assert_eq!(run(&mut api, "a.step", "in").unwrap_err().code, Code::Usage);
         run(&mut api, "b.step", "mm").unwrap();

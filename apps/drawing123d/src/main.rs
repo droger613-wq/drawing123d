@@ -2940,6 +2940,7 @@ impl eframe::App for App {
             self.drive_screenshot(&ctx, stage);
         }
 
+        let unit = self.unit();
         if let Some(vp_rect) = vp_rect_for_prompt
             && let Some(ss) = &mut self.sketch_session
         {
@@ -2970,7 +2971,7 @@ impl eframe::App for App {
             // 右上方，不擋端點拖曳；同錨點多個符號依 stack 橫向排開。
             // 按鈕至少 32×30，手機觸控點得到。
             if let Some(world) = self.session.doc.world_of(&ss.sketch_id) {
-                for badge in constraint_badges(&all_ents, &cons, &self.i18n, self.unit()) {
+                for badge in constraint_badges(&all_ents, &cons, &self.i18n, unit) {
                     if !sketch_dim::badge_visible(
                         ss.symbol_mode,
                         &badge,
