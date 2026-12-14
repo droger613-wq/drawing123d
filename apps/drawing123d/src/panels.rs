@@ -5,7 +5,6 @@
 use i18n::I18n;
 use crate::chrome::{floating_frame, group_separator, Act, Menu};
 use crate::feature_ctrl::FeatureKind;
-use crate::inspector::SketchQuickAction;
 use crate::{App, SubSelection};
 use doc::{SceneNode, THREAD_PRESETS};
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Ui};
@@ -1028,77 +1027,6 @@ impl App {
                 });
             });
         ctx.request_repaint_after(left);
-    }
-
-    // ---------- 爆炸圖（浮動視窗，含場景物件與屬性） ----------
-
-    pub(crate) fn exploded_window_ui(&mut self, ctx: &Context, stage: Rect) {
-        if !self.show_exploded {
-            return;
-        }
-        let sel_bbox = if self.session.selection.is_empty() { None } else { self.bbox_for_ids(Some(&self.session.selection)) };
-        let sel_vol = self.selection_volume(&self.session.selection);
-        self.inspector.sync_if_needed(&self.session.doc, &self.session.selection, sel_bbox, self.doc_rev);
-
-        let mut cmd = None;
-        let mut quick = SketchQuickAction::None;
-        let mut open = true;
-        egui::Window::new(self.i18n.t("panel.assembly.explode_window_title").to_owned())
-            .open(&mut open)
-            // 左側圖示欄（寬約 62）右邊開，不蓋住入口
-            .default_pos(stage.left_top() + vec2(76.0, 10.0))
-            .default_width(264.0)
-            .resizable(false)
-            .constrain_to(stage)
-            .show(ctx, |ui| {
-                ui.set_width(264.0);
-                // 物件樹下拉四功能各自獨立視窗（上方工具列「物件樹」
-                // 分類）：零件庫／共用孔／螺紋孔／爆炸圖，不再有共用
-                // 物件樹視窗與底部三按鈕。節點樹＋屬性面板併入本視窗
-                // 下半：爆炸的操作對象就是這棵樹裡的組裝／零件節點
-                // （選取實例後的方向／距離編輯也在滑桿區），且本視窗
-                // 不像零件庫在編輯零件期間隱藏，編輯場景也能選物件、
-                // 改屬性。沒有組裝／零件時滑桿區顯示提示（見
-                // explode_controls_ui），樹與屬性照常可用。
-                self.explode_controls_ui(ui);
-                ui.separator();
-                ui.label(RichText::new(self.i18n.t("panel.tree.title")).strong().size(12.5));
-                egui::ScrollArea::vertical().id_salt("exploded_window_scroll").max_height((stage.height() - 150.0).max(140.0)).show(ui, |ui| {
-                    let nodes = self.session.doc.nodes.clone();
-                    if nodes.is_empty() {
-                        ui.weak(self.i18n.t("panel.tree.empty"));
-                    }
-                    for n in &nodes {
-                        self.draw_tree_node(ui, n, n.id(), true);
-                    }
-                    ui.separator();
-                    (cmd, quick) = self.inspector.ui(
-                        ui,
-                        &self.i18n,
-                        &self.session.doc,
-                        &self.session.selection,
-                        sel_bbox,
-                        sel_vol,
-                        &mut self.mat_picker.open,
-                        &self.sketch_regions,
-                    );
-                });
-            });
-        self.show_exploded &= open;
-        if let Some(cmd) = cmd {
-            self.exec(cmd);
-        }
-        match quick {
-            SketchQuickAction::EditSketch => {
-                if let Some(sid) = self.session.selection.first().cloned() {
-                    self.enter_sketch_by_id(&sid, ctx.input(|i| i.time));
-                }
-            }
-            SketchQuickAction::ExtrudeSketch => self.start_extrude_action(),
-            SketchQuickAction::RevolveSketch => self.start_revolve_action(),
-            SketchQuickAction::FaceToSketch => self.face_to_sketch(),
-            SketchQuickAction::None => {}
-        }
     }
 
     /// 畫面下方的所有浮動控制項。

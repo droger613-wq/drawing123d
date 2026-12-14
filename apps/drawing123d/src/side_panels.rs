@@ -1,11 +1,6 @@
-//! 左側圖示欄與右側屬性面板（V0.24 階段 4，設計稿 ⑤）。
+//! 螺紋孔屬性浮動面板（V0.24 階段 4，設計稿 ⑤）。0.24.1 起左側圖示欄由左右停靠面板取代（見 dock.rs）。
 //!
-//! 左側圖示欄是場景／零件庫／共用孔／螺紋孔四個入口，開關的是原本
-//! 的視窗（場景＝物件樹與爆炸圖視窗、三個庫＝階段 3 的共用管理面板），
-//! 行為與工具列「物件樹」下拉選單完全相同（共用 `run_act`），下拉
-//! 選單保留並存。
-//!
-//! 右側屬性面板只在 3D 點選到一顆螺紋孔時出現：規格、同規格使用數、
+//! 這個面板只在 3D 點選到一顆螺紋孔時出現：規格、同規格使用數、
 //! 換規格範圍（只改這顆／全部 N 顆）與規格庫連結。換規格沿用既有
 //! 指令：只改這顆是 `SetHoleSpec`，全部是 `ReplaceHoleSpec`（整個
 //! 檔案，含零件庫模板），與螺紋孔規格視窗的單顆改規格、「全部改為」
@@ -13,12 +8,12 @@
 //! 這裡只共用版面位置。
 
 use crate::App;
-use crate::chrome::{Act, NAVBAR_TOP_OFFSET, floating_frame};
+use crate::chrome::{NAVBAR_TOP_OFFSET, floating_frame};
 use crate::holes::{collect_hole_uses, trim_num};
 use doc::HoleSpec;
 use eframe::egui::{
-    self, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Margin, Order,
-    PopupCloseBehavior, Rect, RichText, Sense, Stroke, StrokeKind, pos2, vec2,
+    self, Color32, Context, CornerRadius, Frame, Id, Margin, Order,
+    PopupCloseBehavior, Rect, RichText, Stroke, pos2,
 };
 use glam::DVec3;
 use session::{Command, HoleSpecScope};
@@ -54,117 +49,6 @@ pub(crate) fn group_by_host(names: impl IntoIterator<Item = String>) -> Vec<(Str
 }
 
 impl App {
-    /// 左側圖示欄：四個入口開關各自的視窗，停用條件與工具列相同。
-    pub(crate) fn side_rail_ui(&mut self, ctx: &Context, stage: Rect) {
-        if self.chrome.capturing() {
-            return;
-        }
-        let icons = self.chrome.icons(ctx);
-        let editing_part = self.session.part_editing().is_some();
-        let editing_shared = self.session.shared_hole_editing().is_some();
-        let items = [
-            (
-                "select",
-                "rail.scene",
-                "rail.scene_tip",
-                Act::Exploded,
-                self.show_exploded,
-                true,
-            ),
-            (
-                "box",
-                "rail.parts",
-                "tool.parts_library.tip",
-                Act::PartsLibrary,
-                self.parts.open,
-                !editing_part && !editing_shared,
-            ),
-            (
-                "face-circle",
-                "rail.shared",
-                "tool.shared_holes.tip",
-                Act::SharedHoles,
-                self.shared.open,
-                !editing_shared,
-            ),
-            (
-                "thread",
-                "rail.holes",
-                "tool.thread_holes.tip",
-                Act::ThreadHoles,
-                self.holes.open,
-                !editing_shared,
-            ),
-        ];
-        let mut run = None;
-        egui::Area::new(Id::unique("side_rail"))
-            .order(Order::Middle)
-            .fixed_pos(pos2(stage.left() + 10.0, stage.top() + NAVBAR_TOP_OFFSET))
-            .show(ctx, |ui| {
-                floating_frame().show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    for (icon, label, tip, act, active, enabled) in items {
-                        let sense = if enabled {
-                            Sense::click()
-                        } else {
-                            Sense::hover()
-                        };
-                        let (rect, resp) = ui.allocate_exact_size(vec2(52.0, 50.0), sense);
-                        if enabled && (active || resp.hovered()) {
-                            let (fill, stroke) = if active {
-                                (ui_kit::icons::ACTIVE_FILL, ui_kit::icons::ACTIVE_STROKE)
-                            } else {
-                                (
-                                    Color32::from_rgb(232, 240, 250),
-                                    Color32::from_rgb(190, 208, 230),
-                                )
-                            };
-                            ui.painter().rect(
-                                rect,
-                                CornerRadius::same(6),
-                                fill,
-                                Stroke::new(1.0, stroke),
-                                StrokeKind::Inside,
-                            );
-                        }
-                        let alpha = if enabled { 1.0 } else { 0.38 };
-                        icons.paint(
-                            ui,
-                            Rect::from_center_size(
-                                pos2(rect.center().x, rect.top() + 18.0),
-                                vec2(24.0, 24.0),
-                            ),
-                            icon,
-                            alpha,
-                        );
-                        ui.painter().text(
-                            pos2(rect.center().x, rect.bottom() - 9.0),
-                            Align2::CENTER_CENTER,
-                            self.tr(label),
-                            FontId::proportional(11.0),
-                            LIGHT_CAD.text.gamma_multiply(alpha),
-                        );
-                        let name = self.tr(label).to_owned();
-                        resp.widget_info(|| {
-                            egui::WidgetInfo::selected(
-                                egui::WidgetType::Button,
-                                enabled,
-                                active,
-                                name.clone(),
-                            )
-                        });
-                        let resp = resp.on_hover_text(self.tr(tip));
-                        if resp.clicked() {
-                            run = Some((act, resp.rect));
-                        }
-                    }
-                });
-            });
-        if let Some((act, rect)) = run {
-            self.run_act(act, rect, ctx);
-        }
-    }
-
     /// 右側屬性面板：只在 3D 點選到螺紋孔時顯示。
     pub(crate) fn hole_props_ui(&mut self, ctx: &Context, stage: Rect) {
         if self.chrome.capturing() {

@@ -97,6 +97,48 @@ pub(crate) enum Act {
     Help,
 }
 
+impl Act {
+    /// 這個動作做完後物件樹兩側面板是否照舊留著。
+    /// 物件樹自己的四個入口、說明、復原重做、複製貼上、刪除隱藏、檔案存取這類「不是切換工具」的動作留著；
+    /// 其餘是開始某個建模或編輯功能，就收起面板。
+    pub(crate) fn keeps_dock(&self) -> bool {
+        matches!(
+            self,
+            Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+                | Act::Help
+                | Act::Undo
+                | Act::Redo
+                | Act::Copy
+                | Act::Paste
+                | Act::Duplicate
+                | Act::Delete
+                | Act::Hide
+                | Act::ShowAll
+                | Act::SelectAll
+                | Act::Material
+                | Act::ColorMenu
+                | Act::NewDoc
+                | Act::Open
+                | Act::Save
+                | Act::SaveAs
+                | Act::ImportStl
+                | Act::ImportStep
+                | Act::ImportStepAssembly
+                | Act::Import123dx
+                | Act::Import2d
+                | Act::ExportStl
+                | Act::ExportStep
+                | Act::Export2dSvg
+                | Act::Export2dDxf
+                | Act::Print3d
+        )
+    }
+}
+
 #[derive(Clone)]
 struct Tool {
     icon: &'static str,
@@ -478,9 +520,8 @@ impl App {
                     tool("thread", "tool.thread_holes.label", "tool.thread_holes.tip", Act::ThreadHoles)
                         .active(self.holes.open)
                         .when(self.session.shared_hole_editing().is_none()),
+                    // 0.24.1：第二層不再放「爆炸圖」按鈕，爆炸滑桿仍在物件樹視窗內。
                     tool("select", "tool.object_tree.label", "tool.object_tree.tip", Act::ObjectTree)
-                        .active(self.show_exploded),
-                    tool("exploded", "tool.exploded.label", "tool.exploded.tip", Act::Exploded)
                         .active(self.show_exploded),
                 ],
             },
@@ -537,6 +578,10 @@ impl App {
         }
         if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu | Act::Undo | Act::Redo | Act::Align | Act::Snap | Act::Pattern(_) | Act::Measure(_) | Act::SmartScale | Act::MeshToSolid | Act::Nurbs(_)) {
             self.arrange = None;
+        }
+        // 切到別的功能就收起物件樹兩側面板（工具列「物件樹」不再維持按下）
+        if !act.keeps_dock() {
+            self.dock_hide();
         }
         match act {
             Act::Measure(mode) => self.toggle_measure(mode),

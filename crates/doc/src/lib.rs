@@ -1375,6 +1375,11 @@ pub struct DocData {
     /// 舊檔沒有此欄位時為 0（不突然炸開），0 時不寫入檔案。
     #[serde(default, skip_serializing_if = "is_zero")]
     pub explode_percent: f64,
+    /// 參與爆炸的一般物件（頂層實體、草圖或群組的 id，0.24.1）：除了組裝實例與
+    /// 零件，使用者選取兩個以上物件也能爆炸。空 = 只有組裝實例與零件爆炸；
+    /// 舊檔沒有此欄位時為空，空時不寫入檔案。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explode_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1422,6 +1427,8 @@ pub struct Doc {
     pub hole_specs: Vec<HoleSpec>,
     /// 爆炸百分比 0..=100（V0.19 階段 3），存 `.d123`，見 `DocData::explode_percent`。
     pub explode_percent: f64,
+    /// 參與爆炸的一般物件 id，見 `DocData::explode_ids`。
+    pub explode_ids: Vec<String>,
     counters: HashMap<String, u32>,
 }
 
@@ -3590,6 +3597,26 @@ impl Doc {
         true
     }
 
+    /// 設定參與爆炸的一般物件（頂層實體、草圖、群組；其他種類與不存在的 id 會被濾掉，
+    /// 重複的只留一個）。回傳濾完後清單是否與原本不同。
+    pub fn set_explode_ids(&mut self, ids: &[String]) -> bool {
+        let mut next: Vec<String> = Vec::new();
+        for id in ids {
+            let ok = matches!(
+                self.get(id),
+                Some(SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Group(_))
+            );
+            if ok && !next.contains(id) {
+                next.push(id.clone());
+            }
+        }
+        if next == self.explode_ids {
+            return false;
+        }
+        self.explode_ids = next;
+        true
+    }
+
     /// 設定單一實例的爆炸方向／距離覆寫（兩者皆 `None` = 恢復預設）。
     /// `assembly_id` 有值時指組裝內的實例，`None` 時 `instance_id` 是
     /// Instance 節點 id。方向會正規化後存入；零向量／非有限值、距離為
@@ -3699,6 +3726,60 @@ impl Doc {
         }
         let mut out = Vec::new();
         walk(&self.nodes, &self.part_library, DMat4::IDENTITY, &mut out);
+        // 使用者選取的一般物件（實體／草圖／群組）：以節點原點當位置，和實例同一套規則
+        for n in &self.nodes {
+            if !self.explode_ids.iter().any(|id| id == n.id()) {
+                continue;
+            }
+            if matches!(n, SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Group(_)) {
+                out.push(ExplodeItem {
+                    id: n.id().to_owned(),
+                    assembly_id: None,
+                    pos: t_to_mat(n.transform()).transform_point3(DVec3::ZERO),
+                    dir: None,
+                    dist: None,
+                });
+            }
+        }
+        out
+    }
+
+    /// 各爆炸對象在給定百分比下的位移（key 是實例 id 或一般物件的頂層 id）。
+    fn explode_offsets(&self, percent: f64) -> HashMap<String, DVec3> {
+        if !percent.is_finite() || percent <= 0.0 {
+            return HashMap::new();
+        }
+        let percent = percent.min(100.0);
+        let items = self.explode_items();
+        if items.is_empty() {
+            return HashMap::new();
+        }
+        let (center, default_dist) = explode_center(&items);
+        items
+            .iter()
+            .enumerate()
+            .map(|(idx, it)| {
+                let (dir, dist) = it.effective(center, default_dist, idx, items.len());
+                (it.id.clone(), dir * dist * percent / 100.0)
+            })
+            .collect()
+    }
+
+    /// 草圖的顯示用攤平：同 `sketches`，但爆炸對象的草圖世界矩陣再套上爆炸位移
+    /// （實體走 `flatten_display_at`）。原始 Transform 不改。
+    pub fn sketches_display_at(&self, include_hidden: bool, percent: f64) -> Vec<FlatSketch<'_>> {
+        let mut out = self.sketches(include_hidden);
+        let offsets = self.explode_offsets(percent);
+        if offsets.is_empty() {
+            return out;
+        }
+        for sk in &mut out {
+            if let Some(off) = offsets.get(sk.top_id)
+                && off.length_squared() > 0.0
+            {
+                sk.world = DMat4::from_translation(*off) * sk.world;
+            }
+        }
         out
     }
 
@@ -3713,33 +3794,53 @@ impl Doc {
     /// 放開才寫入文件並記一筆 Undo）。
     pub fn flatten_display_at(&self, include_hidden: bool, percent: f64) -> Vec<FlatSolid<'_>> {
         let mut out = self.flatten(include_hidden);
-        if !percent.is_finite() || percent <= 0.0 {
+        let offsets = self.explode_offsets(percent);
+        if offsets.is_empty() {
             return out;
         }
-        let percent = percent.min(100.0);
-        let items = self.explode_items();
-        if items.is_empty() {
-            return out;
-        }
-        let (center, default_dist) = explode_center(&items);
-        let offsets: HashMap<&str, DVec3> = items
-            .iter()
-            .enumerate()
-            .map(|(idx, it)| {
-                let (dir, dist) = it.effective(center, default_dist, idx, items.len());
-                (it.id.as_str(), dir * dist * percent / 100.0)
-            })
-            .collect();
         for flat in &mut out {
-            // 組裝實例 flat.id 是實例 id；Instance 節點 flat.id 是節點 id，
-            // 兩者都在 offsets 裡。一般 Solid 不在裡面，不受影響。
-            if let Some(off) = offsets.get(flat.id)
+            // 組裝實例 flat.id 是實例 id；Instance 節點 flat.id 是節點 id；
+            // 使用者選取爆炸的一般物件則以頂層 id（實體本身或所屬群組）查位移。
+            if let Some(off) = offsets.get(flat.id).or_else(|| offsets.get(flat.top_id))
                 && off.length_squared() > 0.0
             {
                 flat.world = DMat4::from_translation(*off) * flat.world;
             }
         }
         out
+    }
+
+    /// 草圖（含匯入的 2D 面、矩形面等）在世界座標下的外框；Z 厚度為 0 的草圖，外框也可能是平的。
+    /// `id` 是草圖節點 id，或包著草圖的頂層群組 id；多張草圖取聯集，沒有圖元回 `None`。
+    /// 對齊等「依外框擺放」的功能用它讓面和實體一樣參與。
+    pub fn sketch_world_bbox(&self, id: &str) -> Option<geom::BBox> {
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        let mut any = false;
+        for sk in self.sketches(true) {
+            if sk.node.id != id && sk.top_id != id {
+                continue;
+            }
+            let mut bbox = geom::sketch::entities_bbox(&sk.node.entities);
+            if let Some(contours) = &sk.node.face_contours {
+                for p in contours.iter().flatten() {
+                    bbox = Some(match bbox {
+                        None => [p[0], p[1], p[0], p[1]],
+                        Some(b) => [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
+                    });
+                }
+            }
+            let Some(b) = bbox else { continue };
+            for (x, y) in [(b[0], b[1]), (b[2], b[1]), (b[0], b[3]), (b[2], b[3])] {
+                let w = sk.world.transform_point3(DVec3::new(x, y, 0.0));
+                for (i, v) in [w.x, w.y, w.z].into_iter().enumerate() {
+                    min[i] = min[i].min(v);
+                    max[i] = max[i].max(v);
+                }
+                any = true;
+            }
+        }
+        (any && min.iter().chain(&max).all(|v| v.is_finite())).then_some(geom::BBox { min, max })
     }
 
     pub fn sketches(&self, include_hidden: bool) -> Vec<FlatSketch<'_>> {
@@ -3858,6 +3959,7 @@ impl Doc {
             part_library: self.part_library.clone(),
             hole_specs: self.hole_specs.clone(),
             explode_percent: self.explode_percent,
+            explode_ids: self.explode_ids.clone(),
         }
     }
 
@@ -3878,6 +3980,8 @@ impl Doc {
         } else {
             0.0
         };
+        self.explode_ids = data.explode_ids;
+        self.explode_ids.retain(|id| self.nodes.iter().any(|n| n.id() == id));
         reserve_ids(&self.nodes);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -4508,6 +4612,27 @@ pub fn vec2_zero() -> Vec2 { [0.0, 0.0] }
 mod tests {
     use super::*;
 
+    #[test]
+    fn sketch_world_bbox_follows_transform_and_scale() {
+        let mut doc = Doc::default();
+        let mut t = Transform::default();
+        t.p = [100.0, 20.0, 5.0];
+        t.s = [2.0, 3.0, 1.0];
+        let id = doc.add_sketch(
+            t,
+            None,
+            Some("矩形面"),
+            vec![
+                SketchEntity::Line { id: "a".into(), a: [0.0, 0.0], b: [10.0, 0.0] },
+                SketchEntity::Line { id: "b".into(), a: [10.0, 0.0], b: [10.0, 4.0] },
+            ],
+        );
+        let b = doc.sketch_world_bbox(&id).unwrap();
+        assert_eq!(b.min, [100.0, 20.0, 5.0]);
+        assert_eq!(b.max, [120.0, 32.0, 5.0]);
+        assert!(doc.sketch_world_bbox("不存在").is_none());
+    }
+
     fn all_ids(nodes: &[SceneNode], out: &mut Vec<String>) {
         for n in nodes {
             out.push(n.id().to_owned());
@@ -4583,7 +4708,7 @@ mod tests {
     fn old_file_names_keep_numbering_after_auto_names() {
         // 舊版存的檔沒有 auto 欄位，只有中文名稱「方塊 1」
         let mut doc = Doc::default();
-        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 });
+        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new() });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
     }
@@ -4764,7 +4889,7 @@ mod tests {
             Annotation { id: "a_900".into(), kind: dim.clone() },
         ];
         // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
-        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 }), 1);
+        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new() }), 1);
         let ids: Vec<String> = doc.annotations.iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids.len(), 2);
         assert_ne!(ids[0], ids[1]);
@@ -4789,7 +4914,7 @@ mod tests {
         // V16 格式與異常大的號碼都不可讓流水號出錯
         nodes.push(solid("slx2k9a1b7q"));
         nodes.push(solid(&format!("s_{}", u64::MAX)));
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 }), 0);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new() }), 0);
         let added = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
         let n: u64 = added.rsplit_once('_').unwrap().1.parse().unwrap();
         assert!(n > base + 500 && n < u64::MAX / 2, "{added}");
@@ -4818,7 +4943,7 @@ mod tests {
             hidden: false,
         });
         let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0 }), 3);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new() }), 3);
         let mut ids = Vec::new();
         all_ids(&doc.nodes, &mut ids);
         // 第一個出現者保留原 id（草圖宿主仍指向它）
@@ -5949,6 +6074,60 @@ mod tests {
         assert!((flat_x(&doc, &ids[0]) - before).abs() < 1e-9);
         assert!(doc.flatten_display(false).iter().all(|f| f.id != ids[2]));
         assert_eq!(doc.flatten_display(true).len(), 4);
+    }
+
+    #[test]
+    fn explode_moves_selected_free_objects_apart_and_back() {
+        let mut doc = Doc::default();
+        let at = |x: f64| Transform { p: [x, 0.0, 0.0], ..Default::default() };
+        let a = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, at(-10.0), "方塊", None);
+        let b = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, at(10.0), "方塊", None);
+        let c = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, at(100.0), "方塊", None);
+        // 沒設定爆炸對象：滑桿拉到 100% 也不動
+        assert!(doc.flatten_display_at(false, 100.0).iter().all(|f| f.world.w_axis.y.abs() < 1e-9 && (f.world.w_axis.x - doc.get(f.id).unwrap().transform().p[0]).abs() < 1e-9));
+        assert!(doc.set_explode_ids(&[a.clone(), b.clone(), "nope".into(), a.clone()]));
+        assert_eq!(doc.explode_ids, vec![a.clone(), b.clone()]);
+        assert!(!doc.set_explode_ids(&[a.clone(), b.clone()]), "內容相同不算變更");
+        let x_of = |doc: &Doc, id: &str, pct: f64| doc.flatten_display_at(false, pct).iter().find(|f| f.id == id).unwrap().world.w_axis.x;
+        // 兩個物件往中心的反方向分開，未選取的 c 不動
+        assert!(x_of(&doc, &a, 100.0) < -10.0 - 1.0);
+        assert!(x_of(&doc, &b, 100.0) > 10.0 + 1.0);
+        assert!((x_of(&doc, &c, 100.0) - 100.0).abs() < 1e-9);
+        // 一半百分比只移一半，0% 回到原位
+        let full = x_of(&doc, &b, 100.0) - 10.0;
+        assert!((x_of(&doc, &b, 50.0) - 10.0 - full / 2.0).abs() < 1e-9);
+        assert!((x_of(&doc, &b, 0.0) - 10.0).abs() < 1e-9);
+        // 原始 Transform 不被改
+        assert_eq!(doc.get(&b).unwrap().transform().p[0], 10.0);
+    }
+
+    #[test]
+    fn explode_free_objects_include_sketches_and_roundtrip() {
+        let mut doc = Doc::default();
+        let s = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        doc.nodes.push(SceneNode::Sketch(SketchNode {
+            id: "sk_1".into(),
+            name: "草圖 1".into(),
+            auto: None,
+            t: Transform { p: [40.0, 0.0, 0.0], ..Default::default() },
+            entities: Vec::new(),
+            constraints: Vec::new(),
+            face_contours: None,
+            host_id: None,
+            hidden: false,
+        }));
+        assert!(doc.set_explode_ids(&[s.clone(), "sk_1".into()]));
+        let moved = doc.sketches_display_at(true, 100.0);
+        let base = doc.sketches(true);
+        assert!(moved[0].world.w_axis.x > base[0].world.w_axis.x + 1.0, "草圖也要被推開");
+        // 存檔往返與舊檔預設
+        let json = serde_json::to_string(&doc.to_data()).unwrap();
+        assert!(json.contains("explode_ids"), "{json}");
+        let mut back = Doc::default();
+        back.load_data(serde_json::from_str(&json).unwrap());
+        assert_eq!(back.explode_ids.len(), 2);
+        doc.set_explode_ids(&[]);
+        assert!(!serde_json::to_string(&doc.to_data()).unwrap().contains("explode_ids"));
     }
 
     #[test]

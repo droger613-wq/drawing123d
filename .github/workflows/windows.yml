@@ -55,7 +55,7 @@ jobs:
           $ZIP_PATH = "dist/drawing123d-$VERSION-windows-x86_64.zip"
           Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $PKG_DIR | Out-Null
-          Copy-Item target/release/drawing123d.exe "$PKG_DIR/drawing123d.exe"
+          Copy-Item target/release/drawing123d.exe "$PKG_DIR/drawing123d-$VERSION.exe"
           Copy-Item target/release/drawing123d-cli.exe "$PKG_DIR/drawing123d-cli.exe"
           if (Test-Path packaging/THIRD_PARTY_NOTICES.md) {
             Copy-Item packaging/THIRD_PARTY_NOTICES.md "$PKG_DIR/THIRD_PARTY_NOTICES.md"
@@ -88,7 +88,7 @@ jobs:
           # 防覆寫：同版資產已存在就跳過（手動 workflow_dispatch 才允許覆蓋，如 rollback）
           ASSET_NAME="$(basename "$ZIP_PATH")"
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$ASSET_NAME"; then
-            echo "Release $TAG 已有 $ASSET_NAME，跳過上傳，避免覆寫已發布版本。"
+            echo "Release $TAG 已有 ${ASSET_NAME}，跳過上傳，避免覆寫已發布版本。"
             exit 0
           fi
 

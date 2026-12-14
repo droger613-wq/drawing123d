@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.meta.outputs.version }}"
           APP_NAME="Drawing123D"
-          APP_DIR="dist/${APP_NAME}.app"
+          APP_DIR="dist/${APP_NAME}-${VERSION}.app"
           DMG_STAGING="dist/dmg-staging"
           DMG_NAME="drawing123d-${VERSION}-macos-arm64.dmg"
 
@@ -113,7 +113,7 @@ jobs:
 
           codesign --force --deep --sign - "${APP_DIR}"
 
-          cp -R "${APP_DIR}" "${DMG_STAGING}/${APP_NAME}.app"
+          cp -R "${APP_DIR}" "${DMG_STAGING}/${APP_NAME}-${VERSION}.app"
           ln -s /Applications "${DMG_STAGING}/Applications"
           hdiutil create -volname "${APP_NAME} ${VERSION}" \
             -srcfolder "${DMG_STAGING}" \
@@ -151,7 +151,7 @@ jobs:
           # 防覆寫：同版資產已存在就跳過（手動 workflow_dispatch 才允許覆蓋，如 rollback）
           ASSET_NAME="$(basename "$DMG_PATH")"
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$ASSET_NAME"; then
-            echo "Release $TAG 已有 $ASSET_NAME，跳過上傳，避免覆寫已發布版本。"
+            echo "Release $TAG 已有 ${ASSET_NAME}，跳過上傳，避免覆寫已發布版本。"
             exit 0
           fi
 
@@ -196,7 +196,7 @@ jobs:
           set -euo pipefail
           VERSION="${{ steps.meta.outputs.version }}"
           APP_NAME="Drawing123D"
-          APP_DIR="dist/${APP_NAME}.app"
+          APP_DIR="dist/${APP_NAME}-${VERSION}.app"
           ZIP_NAME="drawing123d-${VERSION}-macos-x86_64.app.zip"
 
           rm -rf dist
@@ -281,7 +281,7 @@ jobs:
           # 防覆寫：同版資產已存在就跳過（手動 workflow_dispatch 才允許覆蓋，如 rollback）
           ASSET_NAME="$(basename "$ZIP_PATH")"
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$ASSET_NAME"; then
-            echo "Release $TAG 已有 $ASSET_NAME，跳過上傳，避免覆寫已發布版本。"
+            echo "Release $TAG 已有 ${ASSET_NAME}，跳過上傳，避免覆寫已發布版本。"
             exit 0
           fi
 

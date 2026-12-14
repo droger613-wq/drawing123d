@@ -62,9 +62,9 @@ jobs:
 
           rm -rf dist
           mkdir -p "${PKG_DIR}"
-          cp target/release/drawing123d "${PKG_DIR}/drawing123d"
+          cp target/release/drawing123d "${PKG_DIR}/drawing123d-${VERSION}"
           cp target/release/drawing123d-cli "${PKG_DIR}/drawing123d-cli"
-          chmod +x "${PKG_DIR}/drawing123d" "${PKG_DIR}/drawing123d-cli"
+          chmod +x "${PKG_DIR}/drawing123d-${VERSION}" "${PKG_DIR}/drawing123d-cli"
 
           if [ -f packaging/THIRD_PARTY_NOTICES.md ]; then
             cp packaging/THIRD_PARTY_NOTICES.md "${PKG_DIR}/THIRD_PARTY_NOTICES.md"
@@ -98,7 +98,7 @@ jobs:
           # 防覆寫：同版資產已存在就跳過（手動 workflow_dispatch 才允許覆蓋，如 rollback）
           ASSET_NAME="$(basename "$TAR_PATH")"
           if [ "$EVENT_NAME" != "workflow_dispatch" ] && gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$ASSET_NAME"; then
-            echo "Release $TAG 已有 $ASSET_NAME，跳過上傳，避免覆寫已發布版本。"
+            echo "Release $TAG 已有 ${ASSET_NAME}，跳過上傳，避免覆寫已發布版本。"
             exit 0
           fi
 

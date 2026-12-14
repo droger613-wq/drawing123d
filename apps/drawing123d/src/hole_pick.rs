@@ -513,7 +513,35 @@ mod tests {
     }
 
     #[test]
-    fn rail_and_props_panel_render_for_picked_hole() {
+    fn dock_left_tree_follows_the_right_tab() {
+        use crate::dock::DockTab;
+        use egui_kittest::{Harness, kittest::Queryable};
+        let (mut app, _, _, _) = app_with_holes();
+        app.dock_select(DockTab::Holes);
+        let mut harness = Harness::builder()
+            .with_size(eframe::egui::vec2(1200.0, 800.0))
+            .with_theme(eframe::egui::Theme::Light)
+            .allow_missing_glyphs()
+            // 螺紋孔分頁裡既有的規格下拉選單沒有無障礙名稱（0.24.0 就如此），這個測試只看左右連動
+            .with_accessibility_check(false)
+            .with_context_setup(ui_kit::configure_style_and_fonts)
+            .build_ui_state(|ui, app: &mut App| app.dock_ui(ui), app);
+        harness.run();
+        // 螺紋孔分頁：左側只列螺紋孔，依宿主分組；底部有篩選說明
+        assert!(harness.query_all_by_label("方塊 1").count() >= 1);
+        // 兩個方塊各有兩顆 M6 孔，每個宿主底下都有「螺紋孔 1」
+        assert!(harness.query_all_by_label_contains("螺紋孔 1（M6）").count() >= 2);
+        let _ = harness.get_by_label_contains("僅顯示螺紋孔物件");
+        assert!(harness.query_by_label_contains("僅顯示零件物件").is_none());
+        // 切到屬性分頁：左側是完整場景樹，沒有篩選說明
+        harness.state_mut().dock_select(DockTab::Props);
+        harness.run();
+        assert!(harness.query_by_label_contains("僅顯示螺紋孔物件").is_none());
+        assert!(harness.query_all_by_label_contains("方塊 1").count() >= 1);
+    }
+
+    #[test]
+    fn props_panel_render_for_picked_hole() {
         use egui_kittest::{Harness, kittest::Queryable};
         let (mut app, boxes, _, _) = app_with_holes();
         let picked = app
@@ -529,18 +557,12 @@ mod tests {
                 |ui, app: &mut App| {
                     let stage = ui.max_rect();
                     let ctx = ui.ctx().clone();
-                    app.side_rail_ui(&ctx, stage);
                     app.hole_props_ui(&ctx, stage);
                 },
                 app,
             );
         harness.run();
-        // 零件庫／共用孔在圖示欄與面板連結各出現一次
         for label in [
-            "場景",
-            "零件庫",
-            "共用孔",
-            "螺紋孔",
             "只改這顆",
             "全部 4 顆",
             "管理螺孔規格庫…",
