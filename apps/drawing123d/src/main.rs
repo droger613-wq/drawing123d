@@ -2344,9 +2344,13 @@ impl eframe::App for App {
                             local_y,
                             width,
                             height,
-                            ids,
+                            ids.clone(),
                             base_transforms,
                         );
+                        if matches!(handle, viewport::gizmo::GizmoHandle::Move(_) | viewport::gizmo::GizmoHandle::Plane(_)) {
+                            let (src, dst) = self.gizmo_snap_sets(&ids);
+                            self.gizmo.set_snap_sets(src, dst);
+                        }
                     }
                     ViewportEvent::GizmoDragMove { local_x, local_y, width, height, alt } => {
                         let pivot_drag = self.gizmo.drag.as_ref().is_some_and(|d| d.handle == viewport::gizmo::GizmoHandle::Pivot);
@@ -2374,6 +2378,9 @@ impl eframe::App for App {
                             let (orig, dir) = self.camera.ray_from_screen(local_x, local_y, width, height);
                             let target = self.pivot_drag_point(orig, dir, local_x, local_y, width, height, alt);
                             self.gizmo.set_pivot_target(target.map(|p| p.as_dvec3()));
+                        } else {
+                            // 移動時吸到其他物體的特徵點：標出吸到的點
+                            self.face_snap_hover = self.gizmo.drag.as_ref().and_then(|d| d.feature_snap);
                         }
                     }
                     ViewportEvent::GizmoDragEnd => {

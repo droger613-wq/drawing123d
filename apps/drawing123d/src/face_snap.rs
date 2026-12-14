@@ -48,7 +48,42 @@ impl App {
     pub(crate) fn face_snap_tool_active(&self) -> bool {
         self.face_snap_hover_wanted()
             || matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Snap { .. }))
-            || self.gizmo.drag.as_ref().is_some_and(|d| d.handle == viewport::gizmo::GizmoHandle::Pivot)
+            || self.gizmo.drag.as_ref().is_some_and(|d| {
+                use viewport::gizmo::GizmoHandle as H;
+                matches!(d.handle, H::Pivot | H::Move(_) | H::Plane(_))
+            })
+    }
+
+    /// 移動 Gizmo 拖拉用的特徵點：被拖物體自己的（實體端點、草圖線端點與中點），
+    /// 以及其他物體的（其他實體端點、其他草圖線的交叉點、端點、線中點、圓心）。
+    pub(crate) fn gizmo_snap_sets(&self, ids: &[String]) -> (Vec<Vec3>, Vec<FaceSnapPoint>) {
+        let dragged = |id: &str| ids.iter().any(|i| i == id);
+        let mut src: Vec<Vec3> = Vec::new();
+        let mut dst: Vec<FaceSnapPoint> = Vec::new();
+        for t in self.collect_solid_pick_targets() {
+            let verts = viewport::subpick::solid_vertices(t.mesh, t.model);
+            if dragged(t.top_id) {
+                src.extend(verts);
+            } else {
+                dst.extend(verts.into_iter().map(|point| FaceSnapPoint { kind: FaceSnapKind::Corner, point }));
+            }
+        }
+        for sk in self.session.doc.sketches_display_at(false, self.explode_percent()) {
+            let origin = sk.world.transform_point3(glam::DVec3::ZERO).as_vec3();
+            let normal = sk.world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
+            let pts = sketch_snap_points(&sk.node.entities, sk.world, origin, normal, 1e-3);
+            if dragged(sk.top_id) {
+                src.extend(pts.into_iter().map(|p| p.point));
+            } else {
+                dst.extend(pts);
+            }
+        }
+        // 點太多時，像素比對會拖慢拖拉；來源點取一部分就夠
+        if src.len() > 1500 {
+            let step = src.len() / 1500 + 1;
+            src = src.into_iter().step_by(step).collect();
+        }
+        (src, dst)
     }
 
     /// 拖 Gizmo 中心球時，游標下的新中心位置，同時設好吸附標記（讓使用者看得出吸到什麼）。

@@ -581,3 +581,44 @@ fn gizmo_pivot_drag_snaps_to_sketch_line_crossing_and_midpoint() {
     // 按住 Alt 不吸附：沒有實體可打，回 None
     assert!(app.pivot_drag_point(end + Vec3::Z * 50.0, Vec3::NEG_Z, sp[0], sp[1], W, H, true).is_none());
 }
+
+#[test]
+fn moving_a_box_along_an_axis_snaps_its_corner_to_a_sketch_line_end() {
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    let ids = app.session.selection.clone();
+    fill_display_meshes(&mut app);
+    // 方塊角 (10, -10, 0) 沿 X 移動時，會碰到地面上的線端點 (40, -10, 0)
+    let line = geom::SketchEntity::Line { id: "l1".to_owned(), a: [40.0, -10.0], b: [80.0, -10.0] };
+    app.exec(Command::AddSketch { t: Transform::default(), host_id: None, name: None, entities: vec![line] });
+    app.session.selection = ids.clone();
+    let center = app.gizmo_base_center();
+    let (src, dst) = app.gizmo_snap_sets(&ids);
+    assert!(!src.is_empty() && !dst.is_empty(), "來源與目標特徵點都要有");
+
+    let at = |x: f32| app.camera.world_to_screen(center + Vec3::X * x, W, H).expect("畫面內");
+    let (s0, s1) = (at(0.0), at(28.5));
+    app.gizmo.begin_drag(
+        viewport::gizmo::GizmoHandle::Move(0),
+        &app.camera,
+        center.as_dvec3(),
+        None,
+        s0[0],
+        s0[1],
+        W,
+        H,
+        ids,
+        Default::default(),
+    );
+    app.gizmo.set_snap_sets(src, dst);
+    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, false, &app.snap_cfg, &[]);
+    let d = app.gizmo.drag.as_ref().expect("拖拉中");
+    assert!((d.delta_vec[0] - 30.0).abs() < 1e-3, "應吸到線端點，位移 30，實際 {:?}", d.delta_vec);
+    let t = d.feature_snap.expect("要有吸附標記");
+    assert!((t.point - Vec3::new(40.0, -10.0, 0.0)).length() < 1e-3, "目標點應是線端點，實際 {:?}", t.point);
+
+    // 按住 Alt 不吸附：維持游標算出的位移
+    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, true, &app.snap_cfg, &[]);
+    let d = app.gizmo.drag.as_ref().expect("拖拉中");
+    assert!((d.delta_vec[0] - 28.5).abs() < 0.05 && d.feature_snap.is_none(), "Alt 不吸附，實際 {:?}", d.delta_vec);
+}
