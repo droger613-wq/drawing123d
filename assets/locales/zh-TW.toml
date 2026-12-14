@@ -651,6 +651,7 @@ armed_fillet = "圓角：點選要圓角的實體邊"
 armed_chamfer = "倒角：點選要倒角的實體邊"
 armed_shell = "薄殼：點要開口的面"
 armed_text = "文字：點平面任意位置定位（點空地放在地面），Esc 取消"
+armed_sketch_plane = "草圖：先點要畫圖的面（實體的平面，或點空白處用上方選的預設平面），Esc 取消"
 dragging = "移動中：X {x} mm、Y {y} mm（按住 Alt 不吸附格點）"
 box_crossing = "框選：由右往左——碰到的物體都會選取。"
 box_enclosing = "框選：由左往右——只選取完全框住的物體。"
@@ -1116,6 +1117,7 @@ context_none = "沒有可加的關係；量尺寸請用智慧尺寸（D）"
 context_existing = "已有："
 
 [err.sketch]
+need_plane = "草圖只能畫在平面上，請點一個平面（或點空白處用水平面）"
 rect_zero = "矩形寬高不可為零"
 circle_small = "圓形半徑過小"
 arc3_collinear = "三點幾乎共線，無法構成圓弧"
@@ -2327,6 +2329,12 @@ need_face = "請點在實體或零件的面上挖共用孔"
 need_select = "請先選定共用孔"
 need_capture_target = "請先選取已用草圖擠出差集挖孔的實體，或一張草圖"
 edit_busy = "正在編輯零件或共用孔草圖，請先完成或取消編輯"
+
+[panel.sketch_plane]
+title = "點空白處使用"
+ground = "水平面"
+front = "正面"
+side = "側面"
 
 [panel.face_snap]
 corner = "角點"

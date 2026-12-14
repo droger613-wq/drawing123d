@@ -162,6 +162,39 @@ fn arc_curve(c: Vec2, r: f64, a0: f64, sweep: f64, full: bool) -> NurbsCurveData
 /// 在齊次座標上做，有理曲線（圓弧）的權重才會正確跟著變。
 type HPoint = [f64; 4];
 
+/// 曲線的弧長取樣表（參數、座標、累積長度），用來依「弧長比例」找點與參數。
+struct ArcTable {
+    ts: Vec<f64>,
+    pts: Vec<Vec3>,
+    cum: Vec<f64>,
+}
+
+impl ArcTable {
+    fn total(&self) -> f64 {
+        self.cum.last().copied().unwrap_or(0.0)
+    }
+
+    /// 弧長比例 `f`（0..1）所在的取樣區間與區間內的比例。
+    fn locate(&self, f: f64) -> (usize, f64) {
+        let target = f.clamp(0.0, 1.0) * self.total();
+        let i = self.cum.partition_point(|&c| c < target).clamp(1, self.cum.len() - 1);
+        let (c0, c1) = (self.cum[i - 1], self.cum[i]);
+        let w = if c1 > c0 { ((target - c0) / (c1 - c0)).clamp(0.0, 1.0) } else { 0.0 };
+        (i - 1, w)
+    }
+
+    fn point_at(&self, f: f64) -> Vec3 {
+        let (i, w) = self.locate(f);
+        let (a, b) = (self.pts[i], self.pts[i + 1]);
+        [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w]
+    }
+
+    fn param_at(&self, f: f64) -> f64 {
+        let (i, w) = self.locate(f);
+        self.ts[i] + (self.ts[i + 1] - self.ts[i]) * w
+    }
+}
+
 fn to_homogeneous(c: &NurbsCurveData) -> Vec<HPoint> {
     c.points.iter().zip(&c.weights).map(|(p, w)| [p[0] * w, p[1] * w, p[2] * w, *w]).collect()
 }
@@ -306,6 +339,140 @@ impl NurbsCurveData {
         let (a, b) = (self.knots[0], self.knots[self.knots.len() - 1]);
         let knots: Vec<f64> = self.knots.iter().rev().map(|k| a + b - k).collect();
         Self { degree: self.degree, knots, points, weights }
+    }
+
+    /// 閉合曲線換起點：新曲線從原曲線參數 `t` 的位置開始、繞一圈回到同一點，形狀完全不變。
+    /// 做法是在 `t` 插入節點到重數等於次數（曲線剛好經過一個控制點），再從那個控制點把環接回來；
+    /// 原本的起點因此變成重數為次數的節點（C0），其餘節點保持原有的連續性。
+    /// 新曲線的定義域起點是 `t`，長度和原本相同。
+    pub fn with_start_at(&self, t: f64) -> Result<Self, String> {
+        self.validate()?;
+        if !self.is_closed() {
+            return Err(bad("曲線", "只有封閉曲線可以換起點"));
+        }
+        let p = self.degree as usize;
+        let (a, b) = self.domain();
+        if (t - a).abs() <= KNOT_EPS || (t - b).abs() <= KNOT_EPS {
+            return Ok(self.clone());
+        }
+        if !(t > a && t < b) {
+            return Err(bad("曲線", "新起點必須在定義域內"));
+        }
+        let mut knots = self.knots.clone();
+        let mut pts = to_homogeneous(self);
+        let mult = knots.iter().filter(|&&x| (x - t).abs() <= KNOT_EPS).count();
+        for _ in mult..p {
+            let (k2, p2) = insert_knot(p, &knots, &pts, t).ok_or("換起點失敗：無法插入節點")?;
+            knots = k2;
+            pts = p2;
+        }
+        // t 的第一個節點位置 s：曲線在 t 的點就是第 s-1 個控制點
+        let s = knots.iter().position(|&x| (x - t).abs() <= KNOT_EPS).ok_or("換起點失敗：找不到插入的節點")?;
+        if s == 0 || s > pts.len() {
+            return Err(bad("曲線", "換起點時節點位置不正確"));
+        }
+        let idx = s - 1;
+        let n = pts.len() - 1;
+        // 接回來：idx..=n 接 1..=idx（首尾是同一個點，只留一份）
+        let mut new_pts: Vec<HPoint> = pts[idx..=n].to_vec();
+        new_pts.extend_from_slice(&pts[1..=idx]);
+        // 內部節點（去掉兩端各 p+1 個夾持節點）依落在 t 前或後分開
+        let interior = &knots[p + 1..knots.len() - p - 1];
+        let after: Vec<f64> = interior.iter().copied().filter(|&k| k > t + KNOT_EPS).collect();
+        let before: Vec<f64> = interior.iter().copied().filter(|&k| k < t - KNOT_EPS).collect();
+        let len = b - a;
+        let mut new_knots: Vec<f64> = Vec::with_capacity(new_pts.len() + p + 1);
+        new_knots.extend(std::iter::repeat_n(t, p + 1));
+        new_knots.extend(after);
+        new_knots.extend(std::iter::repeat_n(b, p));
+        new_knots.extend(before.iter().map(|k| k + len));
+        new_knots.extend(std::iter::repeat_n(t + len, p + 1));
+        let weights: Vec<f64> = new_pts.iter().map(|h| h[3]).collect();
+        let points: Vec<Vec3> = new_pts.iter().map(|h| [h[0] / h[3], h[1] / h[3], h[2] / h[3]]).collect();
+        let res = Self { degree: self.degree, knots: new_knots, points, weights };
+        res.validate()?;
+        Ok(res)
+    }
+
+    /// 沿曲線密集取樣的弧長表：回傳各取樣點的（參數、座標、累積長度）。
+    fn arc_table(&self, m: usize) -> ArcTable {
+        let (a, b) = self.domain();
+        let mut ts = Vec::with_capacity(m + 1);
+        let mut pts = Vec::with_capacity(m + 1);
+        let mut cum = Vec::with_capacity(m + 1);
+        let mut acc = 0.0;
+        for i in 0..=m {
+            let t = a + (b - a) * i as f64 / m as f64;
+            let p = self.eval(t);
+            if let Some(q) = pts.last() {
+                acc += dist(*q, p);
+            }
+            ts.push(t);
+            pts.push(p);
+            cum.push(acc);
+        }
+        ArcTable { ts, pts, cum }
+    }
+
+    /// 把閉合曲線的起點換到最適合對齊 `reference` 的位置，放樣時才不會扭轉。
+    ///
+    /// 兩條曲線都沿弧長均勻取樣，扣掉各自的質心後比較對應點的距離平方和，挑最小的起點位置。
+    /// 這樣矩形（起點在左下角）配圓時，圓的起點會移到左下角方向，四個角各對一段四分之一圓弧。
+    /// 本來就對齊（含起點位置相等的對稱情形）時原樣回傳，不做多餘的改動。
+    /// 其中一條不是封閉曲線時原樣回傳。
+    pub fn aligned_start_to(&self, reference: &Self) -> Result<Self, String> {
+        const N: usize = 64;
+        const M: usize = 1024;
+        if !(self.is_closed() && reference.is_closed()) {
+            return Ok(self.clone());
+        }
+        let (rt, ct) = (reference.arc_table(M), self.arc_table(M));
+        if !(rt.total() > 1e-9 && ct.total() > 1e-9) {
+            return Ok(self.clone());
+        }
+        let mean = |v: &[Vec3]| -> Vec3 {
+            let mut c = [0.0; 3];
+            for p in v {
+                for k in 0..3 {
+                    c[k] += p[k];
+                }
+            }
+            [c[0] / v.len() as f64, c[1] / v.len() as f64, c[2] / v.len() as f64]
+        };
+        let ref_pts: Vec<Vec3> = (0..N).map(|i| rt.point_at(i as f64 / N as f64)).collect();
+        let rc = mean(&ref_pts);
+        let score = |s: f64| -> f64 {
+            let pts: Vec<Vec3> = (0..N).map(|i| ct.point_at((s + i as f64 / N as f64).fract())).collect();
+            let c = mean(&pts);
+            pts.iter()
+                .zip(&ref_pts)
+                .map(|(p, r)| (0..3).map(|k| ((p[k] - c[k]) - (r[k] - rc[k])).powi(2)).sum::<f64>())
+                .sum()
+        };
+        let steps = N * 4;
+        let (mut best_s, mut best) = (0.0, score(0.0));
+        let at_zero = best;
+        for k in 1..steps {
+            let s = k as f64 / steps as f64;
+            let v = score(s);
+            if v < best {
+                (best_s, best) = (s, v);
+            }
+        }
+        // 粗搜之後在最佳點兩側細搜
+        let coarse = 1.0 / steps as f64;
+        for j in -16i32..=16 {
+            let s = (best_s + coarse * j as f64 / 16.0).rem_euclid(1.0);
+            let v = score(s);
+            if v < best {
+                (best_s, best) = (s, v);
+            }
+        }
+        // 目前起點已經夠好（或同樣好）就不動
+        if at_zero <= best * (1.0 + 1e-6) + 1e-9 || best_s < 1e-6 || best_s > 1.0 - 1e-6 {
+            return Ok(self.clone());
+        }
+        self.with_start_at(ct.param_at(best_s))
     }
 
     /// 升次到 `target`，形狀不變（同一條曲線，只是用更高的次數表示）。
@@ -711,6 +878,81 @@ mod tests {
 
     fn circle10() -> NurbsCurveData {
         from_arc(10.0, 0.0, TAU)
+    }
+
+    /// 以 (cx, cy) 為中心、半寬 h 的矩形，起點在左下角、逆時針（四條線首尾相接的折線）。
+    fn rect_at(cx: f64, cy: f64, h: f64, z: f64) -> NurbsCurveData {
+        let pts = [[-h, -h], [h, -h], [h, h], [-h, h], [-h, -h]];
+        let n = pts.len();
+        NurbsCurveData {
+            degree: 1,
+            knots: std::iter::once(0.0).chain((0..n).map(|i| i as f64)).chain(std::iter::once((n - 1) as f64)).collect(),
+            points: pts.iter().map(|p| [cx + p[0], cy + p[1], z]).collect(),
+            weights: vec![1.0; n],
+        }
+    }
+
+    fn circle_at(cx: f64, cy: f64, r: f64, z: f64) -> NurbsCurveData {
+        let mut c = from_arc(r, 0.0, TAU);
+        for p in &mut c.points {
+            *p = [p[0] + cx, p[1] + cy, z];
+        }
+        c
+    }
+
+    #[test]
+    fn with_start_at_keeps_the_shape_and_moves_the_start() {
+        let c = circle_at(5.0, 7.0, 10.0, 3.0);
+        let (a, b) = c.domain();
+        let t = a + (b - a) * 0.37;
+        let r = c.with_start_at(t).expect("換起點");
+        assert!(r.is_closed());
+        assert!(close(r.eval(r.domain().0), c.eval(t)));
+        let len = b - a;
+        for k in 0..40 {
+            let x = len * k as f64 / 40.0;
+            let old_t = a + (t - a + x).rem_euclid(len);
+            assert!(close(r.eval(r.domain().0 + x), c.eval(old_t)), "x = {x}");
+        }
+    }
+
+    #[test]
+    fn with_start_at_works_on_a_polyline_square() {
+        let sq = rect_at(0.0, 0.0, 10.0, 0.0);
+        // 在第一條邊中點換起點
+        let r = sq.with_start_at(0.5).expect("換起點");
+        assert!(close(r.eval(r.domain().0), [0.0, -10.0, 0.0]));
+        // 起點之後 0.5 是右下角
+        assert!(close(r.eval(r.domain().0 + 0.5), [10.0, -10.0, 0.0]));
+    }
+
+    #[test]
+    fn circle_start_moves_to_the_direction_of_the_square_start() {
+        // 起點在左下角的矩形；圓的預設起點在正東，應該移到左下角（225°）的方向，避免扭轉
+        let sq = rect_at(100.0, 50.0, 10.0, 0.0);
+        let circle = circle_at(100.0, 50.0, 4.0, 20.0);
+        let aligned = circle.aligned_start_to(&sq).expect("對齊起點");
+        let s = aligned.eval(aligned.domain().0);
+        let ang = (s[1] - 50.0).atan2(s[0] - 100.0).to_degrees().rem_euclid(360.0);
+        assert!((ang - 225.0).abs() < 2.0, "起點角度 {ang}");
+        // 形狀沒變
+        for k in 0..16 {
+            let p = aligned.eval(aligned.domain().0 + (aligned.domain().1 - aligned.domain().0) * k as f64 / 16.0);
+            let d = ((p[0] - 100.0).powi(2) + (p[1] - 50.0).powi(2)).sqrt();
+            assert!((d - 4.0).abs() < 1e-6, "半徑 {d}");
+        }
+    }
+
+    #[test]
+    fn already_aligned_sections_are_left_alone() {
+        let a = rect_at(0.0, 0.0, 10.0, 0.0);
+        let b = rect_at(0.0, 0.0, 6.0, 15.0);
+        assert_eq!(b.aligned_start_to(&a).unwrap(), b);
+        // 圓的起點本來就對著矩形起點方向時也不動
+        let c = circle_at(0.0, 0.0, 4.0, 15.0);
+        let once = c.aligned_start_to(&a).unwrap();
+        let twice = once.aligned_start_to(&a).unwrap();
+        assert_eq!(once, twice);
     }
 
     fn from_arc(r: f64, a0: f64, a1: f64) -> NurbsCurveData {

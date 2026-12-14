@@ -88,6 +88,52 @@ pub fn inspect_face(mesh: &DisplayMesh, face: u32, model: Mat4) -> Option<FaceIn
     Some(FaceInfo { planar, normal, center, min, max })
 }
 
+/// 曲面上某點的平滑法向（世界座標，朝外）：用網格頂點法向在所在三角形內內插。
+///
+/// 曲面的「面法向」只是單一三角形的方向，貼齊球、圓柱時會讓位置偏掉；頂點法向來自曲面本身，
+/// 內插後才接近該點真正的法向。點取離它最近的三角形（命中點在三角形上，誤差只有浮點）。
+pub fn smooth_normal_at(mesh: &DisplayMesh, face: u32, model: Mat4, point: Vec3) -> Option<Vec3> {
+    let fr = mesh.faces.get(face as usize)?;
+    let pos = |i: u32| {
+        let k = i as usize * 3;
+        Vec3::new(mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2])
+    };
+    let nor = |i: u32| {
+        let k = i as usize * 3;
+        (k + 2 < mesh.normals.len()).then(|| Vec3::new(mesh.normals[k], mesh.normals[k + 1], mesh.normals[k + 2]))
+    };
+    let p_local = model.inverse().transform_point3(point);
+    let mut best: Option<(f32, Vec3)> = None;
+    for ti in fr.start..(fr.start + fr.count) {
+        let k = ti as usize * 3;
+        if k + 2 >= mesh.indices.len() {
+            break;
+        }
+        let (ia, ib, ic) = (mesh.indices[k], mesh.indices[k + 1], mesh.indices[k + 2]);
+        let (a, b, c) = (pos(ia), pos(ib), pos(ic));
+        let (Some(na), Some(nb), Some(nc)) = (nor(ia), nor(ib), nor(ic)) else { return None };
+        // 重心座標（點投影到三角形平面）；越界的量當作離這個三角形的距離
+        let (v0, v1, v2) = (b - a, c - a, p_local - a);
+        let (d00, d01, d11) = (v0.dot(v0), v0.dot(v1), v1.dot(v1));
+        let (d20, d21) = (v2.dot(v0), v2.dot(v1));
+        let denom = d00 * d11 - d01 * d01;
+        if denom.abs() <= 1e-20 {
+            continue;
+        }
+        let v = (d11 * d20 - d01 * d21) / denom;
+        let w = (d00 * d21 - d01 * d20) / denom;
+        let u = 1.0 - v - w;
+        let outside = (-u).max(-v).max(-w).max(0.0);
+        if best.is_none_or(|(d, _)| outside < d) {
+            best = Some((outside, na * u + nb * v + nc * w));
+        }
+    }
+    let (_, n_local) = best?;
+    // 法向用反轉置矩陣轉到世界座標（含縮放、鏡射）
+    let n = model.inverse().transpose().transform_vector3(n_local).normalize_or_zero();
+    (n != Vec3::ZERO).then_some(n)
+}
+
 /// 邊的折線頂點（世界座標，依序）。
 pub fn edge_points(mesh: &DisplayMesh, edge_index: u32, model: Mat4) -> Vec<Vec3> {
     let mut out: Vec<Vec3> = Vec::new();

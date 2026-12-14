@@ -215,7 +215,7 @@ fn text_tool_arms_then_click_places_anchor_at_hit_point() {
     assert!(app.feature_session.is_none());
 
     // 點頂面偏心位置：錨點是射線命中點，不是面中心
-    app.text_place_click(Vec3::new((cx + 3.0) as f32, (cy - 4.0) as f32, 50.0), Vec3::NEG_Z);
+    app.text_place_click(Vec3::new((cx + 3.0) as f32, (cy - 4.0) as f32, 50.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
     assert_eq!(app.input.armed, None);
     let fs = app.feature_session.as_ref().expect("點面後應開文字面板");
     let FeatureKind::TextExtrude { t, host_id, anchor_world, normal_world } = &fs.kind else {
@@ -245,4 +245,110 @@ fn text_tool_arms_then_click_places_anchor_at_hit_point() {
     assert!((*anchor_world - Vec3::new(100.0, 100.0, 0.0)).length() < 1e-4, "{anchor_world:?}");
     assert!(host_id.is_none());
     assert_eq!(fs.text_size_buf, "12");
+}
+
+#[test]
+fn sketch_tool_asks_for_the_plane_first_then_starts_on_it() {
+    use crate::input::Armed;
+    use crate::sketch_ctrl::SketchTool;
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    let box_id = app.session.selection.first().cloned().expect("放置後應自動選取");
+    fill_display_meshes(&mut app);
+    app.session.selection.clear();
+    let bbox = app.bbox_for_ids(None).expect("方塊外框");
+    let (cx, cy, top) = ((bbox.min[0] + bbox.max[0]) / 2.0, (bbox.min[1] + bbox.max[1]) / 2.0, bbox.max[2]);
+
+    // 沒選面就按草圖工具：先待選面，不直接進草圖
+    app.arm_or_start(Armed::SketchPlane(SketchTool::Rect));
+    assert_eq!(app.input.armed, Some(Armed::SketchPlane(SketchTool::Rect)));
+    assert!(app.sketch_session.is_none());
+
+    // 點實體頂面：草圖畫在那個面上（高度 = 頂面），套用先前選的矩形工具
+    app.sketch_plane_click(Vec3::new((cx + 3.0) as f32, (cy - 4.0) as f32, 50.0), Vec3::NEG_Z, SketchTool::Rect, 0.0, 0.0, 0.0, W, H);
+    assert_eq!(app.input.armed, None);
+    let ss = app.sketch_session.as_ref().expect("點面後應進入草圖");
+    assert_eq!(ss.tool, SketchTool::Rect);
+    let world = app.session.doc.world_of(&ss.sketch_id).expect("草圖矩陣");
+    assert!((world.transform_point3(glam::DVec3::ZERO).z - top).abs() < 1e-6);
+    assert!((world.transform_vector3(glam::DVec3::Z) - glam::DVec3::Z).length() < 1e-6);
+    let Some(SceneNode::Sketch(sk)) = app.session.doc.find(&ss.sketch_id) else { panic!("應為草圖") };
+    assert_eq!(sk.host_id.as_deref(), Some(box_id.as_str()));
+
+    // 點空白處：用水平面（Z = 0），沒有宿主
+    app.sketch_session = None;
+    app.arm_or_start(Armed::SketchPlane(SketchTool::Circle));
+    app.sketch_plane_click(Vec3::new((cx + 500.0) as f32, cy as f32, 50.0), Vec3::NEG_Z, SketchTool::Circle, 0.0, 0.0, 0.0, W, H);
+    let ss = app.sketch_session.as_ref().expect("點空白處應進入水平面草圖");
+    assert_eq!(ss.tool, SketchTool::Circle);
+    let world = app.session.doc.world_of(&ss.sketch_id).expect("草圖矩陣");
+    assert!(world.transform_point3(glam::DVec3::ZERO).z.abs() < 1e-6);
+    let Some(SceneNode::Sketch(sk)) = app.session.doc.find(&ss.sketch_id) else { panic!("應為草圖") };
+    assert!(sk.host_id.is_none());
+
+    // 選正面／側面：點空白處畫在垂直的預設平面上
+    use crate::input::SketchPlaneChoice;
+    for (choice, normal, x_axis, y_axis) in [
+        (SketchPlaneChoice::Front, glam::DVec3::NEG_Y, glam::DVec3::X, glam::DVec3::Z),
+        (SketchPlaneChoice::Side, glam::DVec3::X, glam::DVec3::Y, glam::DVec3::Z),
+    ] {
+        app.sketch_session = None;
+        app.arm_or_start(Armed::SketchPlane(SketchTool::Rect));
+        app.input.sketch_plane = choice;
+        app.sketch_plane_click(Vec3::new((cx + 500.0) as f32, cy as f32, 50.0), Vec3::NEG_Z, SketchTool::Rect, 0.0, 0.0, 0.0, W, H);
+        let ss = app.sketch_session.as_ref().expect("點空白處應進入垂直平面草圖");
+        let world = app.session.doc.world_of(&ss.sketch_id).expect("草圖矩陣");
+        assert!((world.transform_vector3(glam::DVec3::Z) - normal).length() < 1e-6, "{choice:?} 法向");
+        assert!((world.transform_vector3(glam::DVec3::X) - x_axis).length() < 1e-6, "{choice:?} X 軸");
+        assert!((world.transform_vector3(glam::DVec3::Y) - y_axis).length() < 1e-6, "{choice:?} Y 軸");
+    }
+}
+
+#[test]
+fn text_anchor_snaps_to_the_face_corner_near_the_click() {
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    fill_display_meshes(&mut app);
+    app.session.selection.clear();
+    let bbox = app.bbox_for_ids(None).expect("方塊外框");
+    let corner = Vec3::new(bbox.max[0] as f32, bbox.max[1] as f32, bbox.max[2] as f32);
+    // 頂面一個角點：點在它附近幾個像素外，錨點應吸到角點
+    let s = app.camera.world_to_screen(corner, W, H).expect("角點應在畫面內");
+    let (x, y) = (s[0] - 4.0, s[1] + 3.0);
+    let (orig, dir) = app.camera.ray_from_screen(x, y, W, H);
+    app.arm_or_start(crate::input::Armed::Text);
+    app.text_place_click(orig, dir, x, y, W, H);
+    let fs = app.feature_session.as_ref().expect("點面後應開文字面板");
+    let FeatureKind::TextExtrude { anchor_world, .. } = &fs.kind else { panic!("應為文字特徵") };
+    assert!((*anchor_world - corner).length() < 1e-3, "錨點 {anchor_world:?} 應吸到角點 {corner:?}");
+}
+
+#[test]
+fn snapping_a_sphere_onto_a_box_face_centers_it_on_the_face() {
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    let box_id = app.session.selection.first().cloned().expect("方塊");
+    app.exec(Command::AddPrim {
+        kind: PrimKind::Sphere,
+        params: Default::default(),
+        t: Transform { p: [200.0, 200.0, 0.0], ..Transform::default() },
+    });
+    let ball_id = app.session.selection.first().cloned().expect("球");
+    fill_display_meshes(&mut app);
+    app.session.selection.clear();
+    let box_bb = app.bbox_for_ids(Some(&[box_id.clone()])).expect("方塊外框");
+    let ball_bb = app.bbox_for_ids(Some(&[ball_id.clone()])).expect("球外框");
+    let radius = (ball_bb.max[0] - ball_bb.min[0]) / 2.0;
+    let ball_c = [(ball_bb.min[0] + ball_bb.max[0]) / 2.0, (ball_bb.min[1] + ball_bb.max[1]) / 2.0];
+    let (bx, by, top) = ((box_bb.min[0] + box_bb.max[0]) / 2.0, (box_bb.min[1] + box_bb.max[1]) / 2.0, box_bb.max[2]);
+
+    app.toggle_snap_face();
+    // 先點球（曲面），再點方塊頂面偏離中心、靠近邊的位置：球仍要疊在頂面中心
+    app.snap_click(Vec3::new(ball_c[0] as f32, ball_c[1] as f32, 500.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
+    app.snap_click(Vec3::new((bx + 8.0) as f32, (by - 8.0) as f32, 500.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
+    let bb = app.bbox_for_ids(Some(&[ball_id])).expect("貼齊後的球外框");
+    let (cx, cy) = ((bb.min[0] + bb.max[0]) / 2.0, (bb.min[1] + bb.max[1]) / 2.0);
+    assert!((cx - bx).abs() < 0.5 && (cy - by).abs() < 0.5, "球心 ({cx}, {cy}) 應在頂面中心 ({bx}, {by})");
+    assert!((bb.min[2] - top).abs() < 0.5, "球底 {} 應貼在頂面高度 {top}", bb.min[2]);
+    assert!(((bb.max[0] - bb.min[0]) / 2.0 - radius).abs() < 0.5, "球大小不該變");
 }

@@ -32,6 +32,8 @@ pub(crate) enum Armed {
     Shell,
     /// 文字：等待使用者點平面（或地面）決定錨點，點了才開面板。
     Text,
+    /// 草圖：先選要畫在哪個面（實體的平面，或點空白處用水平面），選好才進入草圖並套用這支工具。
+    SketchPlane(SketchTool),
 }
 
 impl Armed {
@@ -46,6 +48,7 @@ impl Armed {
             Self::Chamfer => "panel.hint.armed_chamfer",
             Self::Shell => "panel.hint.armed_shell",
             Self::Text => "panel.hint.armed_text",
+            Self::SketchPlane(_) => "panel.hint.armed_sketch_plane",
         })
     }
 }
@@ -74,9 +77,23 @@ struct LastOp {
     rev: u64,
 }
 
+/// 草圖待選面時，點空白處要用的預設平面。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum SketchPlaneChoice {
+    /// 水平面（XY，法向朝上）。
+    #[default]
+    Ground,
+    /// 正面（XZ，法向朝向前方使用者）。
+    Front,
+    /// 側面（YZ，法向朝右）。
+    Side,
+}
+
 #[derive(Default)]
 pub struct InputState {
     pub(crate) armed: Option<Armed>,
+    /// 草圖待選面時目前選的預設平面；點空白處就用它。
+    pub(crate) sketch_plane: SketchPlaneChoice,
     pub(crate) pointer_on_stage: bool,
     drag: Option<SceneDrag>,
     dim: Option<SketchDim>,
@@ -575,6 +592,8 @@ impl App {
             }
             // 文字錨點必須由點擊位置決定（不是面中心），已有面選取也不直接開始
             Armed::Text => false,
+            // 草圖平面必須由點擊決定（點空白處就是水平面），不能用既有選取直接開始
+            Armed::SketchPlane(_) => false,
         }
     }
 
@@ -591,6 +610,10 @@ impl App {
             Armed::Text => {
                 self.input.armed = Some(Armed::Text);
                 self.set_ok(Armed::Text.prompt(&self.i18n).to_owned());
+            }
+            Armed::SketchPlane(_) => {
+                self.input.armed = Some(a);
+                self.set_ok(a.prompt(&self.i18n).to_owned());
             }
         }
     }
@@ -627,9 +650,38 @@ impl App {
             | (_, Some(FeatureKind::Fillet { .. } | FeatureKind::Chamfer { .. } | FeatureKind::EdgeTweak { .. })) => {
                 PickFilter::Edge
             }
-            (Some(Armed::PushPull | Armed::Shell | Armed::Text), _)
+            (Some(Armed::PushPull | Armed::Shell | Armed::Text | Armed::SketchPlane(_)), _)
             | (_, Some(FeatureKind::Shell { .. } | FeatureKind::TextExtrude { .. })) => PickFilter::Face,
             _ => self.pick_filter,
+        }
+    }
+
+    // ---------- 草圖：先選面再開始 ----------
+
+    /// 草圖待選面時點場景：點實體的平面就畫在那個面上（點位吸附面的角點、中點、圓心），
+    /// 點空白處用目前選的預設平面（水平面、正面或側面），點曲面提示改點平面並維持待選。選好後進入草圖並套用 `tool`。
+    pub(crate) fn sketch_plane_click(&mut self, orig: Vec3, dir: Vec3, tool: SketchTool, now: f64, x: f32, y: f32, w: f32, h: f32) {
+        let hit = {
+            let targets = self.collect_solid_pick_targets();
+            pick_scene_solid(orig, dir, &targets)
+        };
+        let (t, host_id) = match hit {
+            Some(hit) if hit.planar => {
+                let hit = self.snap_hit_to_face(hit, x, y, w, h);
+                let m = DMat4::from_cols_array(&frame_from_face(hit.point, hit.normal));
+                (mat_to_t(m), Some(hit.solid_id))
+            }
+            Some(_) => {
+                self.set_err(self.tr("err.sketch.need_plane").to_owned());
+                return;
+            }
+            None => (Self::default_sketch_transform_for(self.input.sketch_plane), None),
+        };
+        self.input.armed = None;
+        self.start_sketch_at(t, host_id, now);
+        if let Some(s) = &mut self.sketch_session {
+            s.cancel_step();
+            s.tool = tool;
         }
     }
 
@@ -663,13 +715,15 @@ impl App {
 
     /// 文字待定位時點場景：點平面以射線命中點為錨點開面板；
     /// 點空地落在地面（無 host）；點曲面提示改點平面，保持待定位。Esc 取消。
-    pub(crate) fn text_place_click(&mut self, orig: Vec3, dir: Vec3) {
+    pub(crate) fn text_place_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         let hit = {
             let targets = self.collect_solid_pick_targets();
             pick_scene_solid(orig, dir, &targets)
         };
         match hit {
             Some(hit) if hit.planar => {
+                // 錨點吸附面的角點、邊中點、圓心與面中心（和打孔一致）
+                let hit = self.snap_hit_to_face(hit, x, y, w, h);
                 self.input.armed = None;
                 self.begin_text_at(hit.point, hit.normal, Some(hit.solid_id), Some((hit.face_min, hit.face_max)));
             }
@@ -690,13 +744,16 @@ impl App {
 
     /// 文字面板開啟中點場景：把錨點移到新點擊位置（平面命中點或地面），
     /// 字高若仍是自動預設則依新面尺寸重估；點曲面不移位並提示。
-    fn text_reanchor_click(&mut self, orig: Vec3, dir: Vec3) {
+    fn text_reanchor_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         let hit = {
             let targets = self.collect_solid_pick_targets();
             pick_scene_solid(orig, dir, &targets)
         };
         let (anchor, normal, host_id, face_bounds) = match hit {
-            Some(hit) if hit.planar => (hit.point, hit.normal, Some(hit.solid_id), Some((hit.face_min, hit.face_max))),
+            Some(hit) if hit.planar => {
+                let hit = self.snap_hit_to_face(hit, x, y, w, h);
+                (hit.point, hit.normal, Some(hit.solid_id), Some((hit.face_min, hit.face_max)))
+            }
             Some(_) => {
                 self.set_err(self.tr("err.feature.text_need_plane").to_owned());
                 return;
@@ -728,7 +785,7 @@ impl App {
             return;
         }
         if matches!(self.feature_session.as_ref().map(|f| &f.kind), Some(FeatureKind::TextExtrude { .. })) {
-            self.text_reanchor_click(orig, dir);
+            self.text_reanchor_click(orig, dir, x, y, w, h);
             return;
         }
         if self.picking_revolve_axis() {

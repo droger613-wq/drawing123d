@@ -34,6 +34,8 @@ pub(crate) struct SnapSource {
     face: u32,
     point: [f64; 3],
     normal: [f64; 3],
+    /// 來源面是否為平面；曲面（球、圓錐側面等）貼到平面時，預設疊在目標面的中心。
+    planar: bool,
     rev: u64,
 }
 
@@ -217,7 +219,15 @@ impl App {
         };
         let mut targets = self.collect_solid_pick_targets();
         targets.retain(|t| Some(t.top_id) != skip);
-        pick_scene_solid(orig, dir, &targets)
+        let mut hit = pick_scene_solid(orig, dir, &targets)?;
+        // 曲面（球、圓柱側面）的面法向只是單一三角形的方向，貼齊會偏位置，改用平滑法向
+        if !hit.planar
+            && let Some(t) = targets.iter().find(|t| t.solid_id == hit.solid_id && t.top_id == hit.top_id)
+            && let Some(n) = viewport::subpick::smooth_normal_at(t.mesh, hit.face_index, t.model, hit.point)
+        {
+            hit.normal = n;
+        }
+        Some(hit)
     }
 
     pub(crate) fn arrange_hover(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
@@ -250,7 +260,12 @@ impl App {
             Some(Arrange::Snap { .. }) => {
                 let hit = self.pick_snap_face(orig, dir);
                 // 面貼齊也吸附面的特徵點；附近沒有特徵點時標在面中心（點擊時的預設位置）
+                let curved_source = matches!(&self.arrange, Some(Arrange::Snap { source: Some(s), .. }) if !s.planar);
                 self.face_snap_hover = hit.as_ref().and_then(|p| {
+                    if curved_source && p.planar {
+                        // 曲面貼到平面：和 123D Design 一樣，預設圓體底部對到矩形面的中心
+                        return Some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center });
+                    }
                     self.face_snap_for_hit(p, x, y, w, h).or_else(|| {
                         p.planar.then_some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center })
                     })
@@ -305,13 +320,20 @@ impl App {
         self.exec(Command::Align { items, handle });
     }
 
-    fn snap_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
+    pub(crate) fn snap_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         let hit = self.pick_snap_face(orig, dir);
         // 平面：吸到游標附近的特徵點，附近沒有就取面中心；曲面取點到的位置
-        let snapped = hit.as_ref().map(|p| match self.face_snap_for_hit(p, x, y, w, h) {
-            Some(s) => s.point,
-            None if p.planar => p.face_center,
-            None => p.point,
+        // 來源是曲面（球等）而目標是平面時，一律疊在目標面中心（圓體最低點對矩形面中心），不吸到邊或角
+        let curved_source = matches!(&self.arrange, Some(Arrange::Snap { source: Some(s), .. }) if !s.planar);
+        let snapped = hit.as_ref().map(|p| {
+            if curved_source && p.planar {
+                return p.face_center;
+            }
+            match self.face_snap_for_hit(p, x, y, w, h) {
+                Some(s) => s.point,
+                None if p.planar => p.face_center,
+                None => p.point,
+            }
         });
         let rev = self.doc_rev;
         let Some(Arrange::Snap { source, .. }) = &mut self.arrange else { return };
@@ -324,6 +346,7 @@ impl App {
                     face: p.face_index,
                     point: v64(point),
                     normal: v64(p.normal),
+                    planar: p.planar,
                     rev,
                 });
                 self.set_ok(self.i18n.t("msg.arrange.snap_source_picked").to_owned());

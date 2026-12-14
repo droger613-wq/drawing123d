@@ -636,7 +636,12 @@ impl App {
                         .filter(|id| matches!(self.session.doc.find(id), Some(doc::SceneNode::Sketch(_))));
                     match selected {
                         Some(id) => self.enter_sketch_by_id(&id, now),
-                        None => self.start_new_sketch(now),
+                        // 已選好實體平面：直接畫在那個面上
+                        None if matches!(&self.sub_sel, Some(crate::SubSelection::Faces { last_planar: true, .. })) => {
+                            self.start_new_sketch(now)
+                        }
+                        // 否則先讓使用者選面（實體平面或水平面），選好才進入草圖
+                        None => self.arm_or_start(Armed::SketchPlane(t)),
                     }
                 }
                 if let Some(s) = &mut self.sketch_session {

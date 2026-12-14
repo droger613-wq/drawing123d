@@ -7,7 +7,7 @@
 use crate::App;
 use eframe::egui::{self, Color32, FontId, Rect, Stroke, Ui, pos2, vec2};
 use glam::Vec3;
-use viewport::facesnap::{FaceSnapKind, FaceSnapPoint, face_snap_points, nearest_face_snap, sketch_snap_points};
+use viewport::facesnap::{FaceSnapKind, FaceSnapPoint, face_snap_points, nearest_face_snap, plane_snap_points, sketch_snap_points};
 use viewport::subpick::pick_scene_solid;
 use viewport::PickHit;
 use viewport_gpu::PointMarker;
@@ -36,9 +36,17 @@ fn kind_key(kind: FaceSnapKind) -> &'static str {
 }
 
 impl App {
-    /// 目前會顯示面吸附標記的工具：打孔、共用孔、面貼齊。
+    /// 需要在游標移動時算面吸附點的工具：打孔、共用孔、文字定位（待定位與面板開啟中）、草圖待選面。
+    pub(crate) fn face_snap_hover_wanted(&self) -> bool {
+        self.holes.armed
+            || self.shared.armed
+            || matches!(self.input.armed, Some(crate::input::Armed::Text | crate::input::Armed::SketchPlane(_)))
+            || matches!(self.feature_session.as_ref().map(|f| &f.kind), Some(crate::feature_ctrl::FeatureKind::TextExtrude { .. }))
+    }
+
+    /// 目前會顯示面吸附標記的工具：打孔、共用孔、文字、草圖待選面、面貼齊。
     pub(crate) fn face_snap_tool_active(&self) -> bool {
-        self.holes.armed || self.shared.armed || matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Snap { .. }))
+        self.face_snap_hover_wanted() || matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Snap { .. }))
     }
 
     /// 命中面上離游標最近的吸附點；非平面或附近沒有特徵點回 `None`。
@@ -63,6 +71,72 @@ impl App {
             hit.point = s.point;
         }
         hit
+    }
+
+    /// 草圖所在平面上的實體特徵點（角點、邊中點、圓心、面中心），換成草圖局部座標。
+    ///
+    /// 草圖畫在實體的面上時，游標要能吸到這些點，和打孔一致。其他草圖的線條不在這裡算：
+    /// 它們本來就由草圖自己的吸附處理。只在文件、網格或爆炸量改變時重算。
+    pub(crate) fn sketch_solid_snaps(&mut self, sketch_id: &str) -> Vec<geom::sketch::SketchSnapPoint> {
+        let key = (sketch_id.to_owned(), self.doc_rev, self.meshes.len(), self.explode_percent().to_bits());
+        if let Some((k, v)) = &self.sketch_solid_snap_cache
+            && *k == key
+        {
+            return v.clone();
+        }
+        let Some(world) = self.session.doc.world_of(sketch_id) else { return Vec::new() };
+        let inv = world.inverse();
+        if !inv.is_finite() {
+            return Vec::new();
+        }
+        let plane_point = world.transform_point3(glam::DVec3::ZERO).as_vec3();
+        let plane_normal = world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
+        let mut out: Vec<geom::sketch::SketchSnapPoint> = Vec::new();
+        for t in self.collect_solid_pick_targets_fallback(true) {
+            let bb = t.mesh.bbox;
+            let size = (glam::DVec3::from(bb.max) - glam::DVec3::from(bb.min)).length().max(1.0) as f32;
+            for p in plane_snap_points(t.mesh, t.model, plane_point, plane_normal, (size * 1e-4).max(1e-3)) {
+                let l = inv.transform_point3(glam::DVec3::new(p.point.x as f64, p.point.y as f64, p.point.z as f64));
+                let kind = match p.kind {
+                    FaceSnapKind::Corner | FaceSnapKind::Crossing => geom::sketch::SketchSnapKind::End,
+                    FaceSnapKind::Midpoint => geom::sketch::SketchSnapKind::Mid,
+                    FaceSnapKind::Center | FaceSnapKind::ArcCenter => geom::sketch::SketchSnapKind::Center,
+                };
+                out.push(geom::sketch::SketchSnapPoint { p: [l.x, l.y], kind });
+            }
+        }
+        self.sketch_solid_snap_cache = Some((key, out.clone()));
+        out
+    }
+
+    /// 草圖待選面時，視口上方的預設平面選擇（水平面／正面／側面）：點空白處就用選到的那個。
+    pub(crate) fn draw_sketch_plane_chooser(&mut self, ui: &Ui, rect: Rect) {
+        use crate::input::{Armed, SketchPlaneChoice};
+        if !matches!(self.input.armed, Some(Armed::SketchPlane(_))) {
+            return;
+        }
+        let labels = [
+            (SketchPlaneChoice::Ground, self.i18n.t("panel.sketch_plane.ground").to_owned()),
+            (SketchPlaneChoice::Front, self.i18n.t("panel.sketch_plane.front").to_owned()),
+            (SketchPlaneChoice::Side, self.i18n.t("panel.sketch_plane.side").to_owned()),
+        ];
+        let title = self.i18n.t("panel.sketch_plane.title").to_owned();
+        egui::Area::new(egui::Id::unique("sketch_plane_chooser"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(rect.center().x, rect.top() + 14.0))
+            .pivot(egui::Align2::CENTER_TOP)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(title);
+                        for (choice, text) in labels {
+                            if ui.selectable_label(self.input.sketch_plane == choice, text).clicked() {
+                                self.input.sketch_plane = choice;
+                            }
+                        }
+                    });
+                });
+            });
     }
 
     /// 打孔／共用孔待挖時游標移動：更新吸附標記，並讓游標下的面亮起。
