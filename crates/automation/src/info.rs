@@ -18,26 +18,30 @@ impl Api {
 
     pub fn info(&mut self, a: &InfoArgs) -> ApiResult {
         let loaded = project::load(&self.paths, &a.file)?;
-        let doc = &loaded.session.doc;
-        let mut counts = Counts::default();
-        for n in &doc.nodes {
-            counts.add(n);
-        }
-        counts.annotation = doc.annotations.len();
-        Ok(json!({
-            "file": loaded.path.display().to_string(),
-            "units": "mm",
-            "display_unit": doc.display_unit.code(),
-            "objects": doc.nodes.iter().map(node_json).collect::<Vec<Value>>(),
-            "counts": counts,
-            "explode_percent": doc.explode_percent,
-            "annotations": serde_json::to_value(&doc.annotations).unwrap_or(Value::Null),
-            "part_library": part_library_json(doc),
-            "hole_specs": hole_specs_json(doc),
-            "shared_holes": shared_holes_json(doc),
-            "thread_presets": thread_presets_json(),
-        }))
+        Ok(info_json(&loaded.session.doc, &loaded.path.display().to_string()))
     }
+}
+
+/// 文件的 info JSON（`info` 指令與 `run --dry-run` 的執行後摘要共用）。
+pub(crate) fn info_json(doc: &Doc, file: &str) -> Value {
+    let mut counts = Counts::default();
+    for n in &doc.nodes {
+        counts.add(n);
+    }
+    counts.annotation = doc.annotations.len();
+    json!({
+        "file": file,
+        "units": "mm",
+        "display_unit": doc.display_unit.code(),
+        "objects": doc.nodes.iter().map(node_json).collect::<Vec<Value>>(),
+        "counts": counts,
+        "explode_percent": doc.explode_percent,
+        "annotations": serde_json::to_value(&doc.annotations).unwrap_or(Value::Null),
+        "part_library": part_library_json(doc),
+        "hole_specs": hole_specs_json(doc),
+        "shared_holes": shared_holes_json(doc),
+        "thread_presets": thread_presets_json(),
+    })
 }
 
 /// 物件數量。群組內的子物件也要算進去。

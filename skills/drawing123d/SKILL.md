@@ -1,0 +1,170 @@
+---
+name: drawing123d
+description: Create and edit Drawing123D CAD models from the command line with drawing123d-cli. Use when asked to build, modify, measure, or export a 3D part as a .d123 project by writing a JSON ops list (primitives, booleans, sketches, extrude, shell, fillet, patterns, threaded holes), verifying it with info/query/snapshot, or exporting STEP/STL/SVG/DXF.
+---
+
+# Drawing123D CLI skill
+
+Drive Drawing123D headlessly: write a JSON list of operations ("ops"),
+run it against a `.d123` project file with `drawing123d-cli`, and verify
+the result with `info` / `query` / `snapshot`. No GUI needed.
+
+## The CLI
+
+The tool is called `drawing123d-cli` (no version number in the name) and
+ships next to the desktop app:
+
+| Platform | Location |
+|---|---|
+| Windows | `drawing123d-cli.exe` in the same folder as `drawing123d-X.Y.Z.exe` after unzipping |
+| Linux | `drawing123d-cli` in the same folder as `drawing123d-X.Y.Z` |
+| macOS | Inside the app bundle: `Drawing123D-X.Y.Z.app/Contents/MacOS/drawing123d-cli` (use a terminal; Finder hides it) |
+
+From a source checkout: `cargo build --release -p drawing123d-cli`
+(binary at `target/release/drawing123d-cli`).
+
+Subcommands (`drawing123d-cli --help` and `<subcommand> --help` for full
+flags; add the global `--json` flag anywhere for machine-readable output):
+
+| Command | Purpose |
+|---|---|
+| `new <file>` | Create an empty project (`--force` overwrites) |
+| `run <file> --ops <ops.json\|->` | Apply a JSON ops array; exactly one of `--out <file>`, `--in-place` (keeps a `.bak`), or `--dry-run` (trial run, saves nothing) |
+| `info <file>` | List objects, counts, hole specs, thread presets |
+| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page |
+| `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
+| `export <file> --out <file>` | STEP/STL for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`) |
+| `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`) |
+
+## Always check the ops catalog first
+
+Do not guess parameter names. Before writing ops:
+
+```sh
+drawing123d-cli ops --detail --json   # every op: params, defaults, enums, example, plus global rules
+drawing123d-cli ops add_prim          # one op in full
+```
+
+`--detail` is the authoritative reference for this build: each op's
+required/optional fields, defaults, allowed enum values, and a minimal
+example. Unknown fields are rejected (`E_SCHEMA`), never ignored.
+
+## Workflow: new → dry-run → run → verify
+
+```sh
+drawing123d-cli new part.d123
+# write ops.json (a JSON array of op objects)
+drawing123d-cli run part.d123 --ops ops.json --dry-run --json
+drawing123d-cli run part.d123 --ops ops.json --out part-out.d123 --json
+drawing123d-cli info part-out.d123 --json
+drawing123d-cli query part-out.d123 --json
+drawing123d-cli snapshot part-out.d123 --out part.png --view iso
+```
+
+- `run` executes 1–1000 ops in order and is atomic: all succeed and the
+  file is written, or one fails and nothing changes. Fix the batch and
+  re-run it safely.
+- `--dry-run` runs the full batch in memory including geometry checks,
+  saves nothing, and returns `saved: false`, per-op `results`, the
+  `aliases` map, and an `info` summary of the would-be document. Use it
+  on every new or edited ops list before the real run.
+- Verify after the real run: `info` for object counts and ids, `query`
+  for bbox size and volume against your hand calculation, `snapshot`
+  for a visual check. Export only after these match.
+
+## Conventions
+
+- **Units and axes:** all op numbers are millimetres (mm) and degrees,
+  regardless of the document's display unit. Z is up. Rotation pivots
+  default to the world origin unless the op takes a `pivot`.
+- **Primitive origins differ by shape** (see `ops add_prim`): `box` /
+  `wedge` are XY-centred with the base at z=0 (`w`, `d`, `h`);
+  `cylinder` / `cone` sit on z=0 (`r`, `h` / `r1`, `r2`, `h`);
+  `sphere` / `hemisphere` centre at (0, 0, r); `torus` centre at (0, 0, r).
+  `pos` then moves the primitive, `rot_deg` rotates about X, Y, Z.
+- **Boolean:** `ids[0]` is the target, the rest are tools
+  (`union` / `cut` / `common`). The result is a new object; inputs are
+  consumed. For cut tools, overshoot the target (e.g. a hole cylinder
+  starting below the plate and ending above it) for a clean cut.
+- **Face/edge indices** (`shell.faces`, `fillet.edges`, `face_extrude.face`)
+  refer to the current topology and change after feature ops. Get them
+  from `query <file> --faces` / `--edges` (match by normal/centre/length)
+  instead of assuming; `fillet`/`chamfer` also accept `edges: "all"`.
+
+## Aliases: `as` and `$name`
+
+Any op that creates something can bind a name with `"as": "plate"`.
+Later ops reference it as `"$plate"` wherever an id is expected (`id`,
+`sketch`, `host`, any `*_id` field, and inside `ids` / `*_ids` arrays).
+`"$last"` means whatever the most recent creating op made. If an alias
+holds several ids (e.g. pattern copies), using it inside an `ids` array
+expands to all of them; using it in a single-id field is an
+`E_AMBIGUOUS` error. `as` on an op that creates nothing (e.g. `shell`,
+`fillet`, `translate`) is an error — those modify the object in place,
+so keep referencing the original alias. `last` is a reserved name.
+
+```json
+[
+  {"op": "add_prim", "kind": "box", "params": {"w": 60, "d": 40, "h": 6}, "as": "plate"},
+  {"op": "add_prim", "kind": "cylinder", "params": {"r": 3, "h": 10}, "pos": [0, 0, -2], "as": "hole"},
+  {"op": "boolean", "kind": "cut", "ids": ["$plate", "$hole"], "as": "part"}
+]
+```
+
+## Fixing errors
+
+With `--json`, failures come back as
+`{"api": 1, "ok": false, "error": {...}}` and a non-zero exit code.
+The error object carries:
+
+- `code` — `E_SCHEMA` (bad/missing/unknown field), `E_NOT_FOUND`
+  (unknown id, alias, or face/edge index), `E_AMBIGUOUS`, `E_OP` /
+  `E_KERNEL` (geometry could not be built), `E_USAGE`, `E_EXISTS`, …
+- `op_index` / `op_name` — which op in the batch failed (0-based index).
+- `field` — the offending field name when it can be identified
+  (e.g. a typo like `delat` instead of `delta`).
+- `results` — results of the ops that completed before the failure.
+- `message` and sometimes `hint` — human-readable explanation.
+
+Fix loop: read `op_index`/`op_name`/`field`, look the op up with
+`drawing123d-cli ops <op_name>`, correct that op, and re-run the whole
+batch with `--dry-run`. Because `run` is atomic, the input file is
+untouched, so re-running the full corrected batch is always safe.
+Common causes: a parameter name from memory instead of the catalog, an
+alias used before it is defined, `as` on a non-creating op, a stale
+face/edge index after an earlier feature op, or a fillet/shell radius
+too large for the wall thickness.
+
+## Examples
+
+Ready-to-run ops lists live in `examples/` next to this file, each with
+a same-named `.md` giving the expected `info`/`query` result
+(object counts, bbox, hand-calculated approximate volume). Start from
+the closest one and adapt:
+
+| Example | Shows | Expected result |
+|---|---|---|
+| `examples/bracket.json` | plate + wall union, two cut holes | 1 solid, 60×40×40 mm, ≈26,301 mm³ |
+| `examples/enclosure.json` | `shell` open-top box + all-edge `fillet` | 1 solid, 80×50×30 mm, ≈22,000 mm³ |
+| `examples/flange.json` | disc, centre bore, circular `pattern` bolt holes | 1 solid, 80×80×10 mm, ≈42,726 mm³ |
+| `examples/sketch-extrude.json` | L-profile `add_sketch` + `extrude` | 1 solid + 1 sketch, 50×30×12 mm, ≈15,600 mm³ |
+| `examples/threaded-part.json` | named M6 hole spec, two `add_hole` | 1 solid, 40×30×15 mm, ≈17,450 mm³ |
+
+## 中文摘要
+
+`drawing123d-cli` 是 Drawing123D 的指令列工具（Windows／Linux 與桌面程式
+同資料夾，macOS 在 app 套件的 `Contents/MacOS/` 內；原始碼用
+`cargo build --release -p drawing123d-cli` 建置）。子命令：`new` 建專案、
+`run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
+`info` 列物件、`query` 量尺寸體積與面邊、`ops` 查操作目錄、
+`export` 輸出 STEP／STL／SVG／DXF、`snapshot` 產 PNG。寫 ops 前先
+`ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
+`new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
+`info`／`query`／`snapshot` 驗證。數值永遠是 mm、角度是度、Z 朝上；
+基本實體原點依形狀不同（box XY 置中底面 z=0 等）。新建物件用
+`"as": "名稱"` 綁別名，之後以 `$名稱`（或 `$last`）引用；`shell`／
+`fillet` 等不新建物件的操作不能加 `as`。`run` 整批原子執行，失敗不寫檔；
+錯誤 JSON 帶 `code`、`op_index`、`op_name`、`field`、`results`，
+依此修正該操作後整批重跑即可。`examples/` 內有五個可直接執行的範例
+（支架、盒體、法蘭、草圖擠出、螺紋孔），同名 `.md` 有預期物件數、
+外框尺寸與手算約略體積。

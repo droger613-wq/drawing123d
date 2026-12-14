@@ -1637,7 +1637,11 @@ body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx�
 
 [help.units]
 title = "單位切換"
-body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m；GLB 匯出排在 0.27.0）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
+body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m；GLB 匯出排在 0.28.0）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
+
+[help.ai_drawing]
+title = "AI 畫圖"
+body = "Drawing123D 可讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖：把 repo 裡的 skills/drawing123d/ 資料夾交給 AI，裡面有操作說明（SKILL.md）與範例（examples/）。AI 會先跑 drawing123d-cli ops --detail 讀全部操作的參數、預設值與範例，再寫一份 ops JSON，先用 run --dry-run 試跑驗證（不存檔，回傳執行後的物件摘要；出錯會指出是哪個操作、哪個欄位），修正到通過後才正式執行存成 .d123，之後可用 info／query 量測、snapshot 截圖檢查。產出的 .d123 是一般專案檔，可在這裡開啟繼續手動編輯。ops 數值永遠是 mm、角度是度、Z 朝上。"
 
 [help.view]
 title = "視角"

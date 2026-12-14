@@ -1,4 +1,4 @@
-//! `export`：把文件裡的實體輸出成 STEP、STL，或把目前視角投影成 2D 的 SVG、DXF。
+//! `export`：把文件裡的實體輸出成 STEP、STL、3MF，或把目前視角投影成 2D 的 SVG、DXF。
 
 use crate::args::ExportArgs;
 use crate::views::{view, VIEW_NAMES};
@@ -9,7 +9,7 @@ use geom::{DisplayMesh, Geom, LengthUnit};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Map};
 
-const EXTS: &[&str] = &["step", "stp", "stl", "svg", "dxf"];
+const EXTS: &[&str] = &["step", "stp", "stl", "3mf", "svg", "dxf"];
 /// 平行投影下相機距離不影響結果，取大一點避免近裁切。
 const CAMERA_DISTANCE: f64 = 10_000.0;
 /// 與 engine 的 `export_view_2d` 相同的 SVG 邊界（mm）。
@@ -35,7 +35,7 @@ impl Api {
             .map(|f| (f.world.to_cols_array(), f.geom.clone().into_owned()))
             .collect();
 
-        // 匯出單位：未指定時 STL 用 mm（切片軟體預期）、SVG/DXF 跟隨文件顯示單位
+        // 匯出單位：未指定時 STL/3MF 用 mm（切片軟體預期）、SVG/DXF 跟隨文件顯示單位
         let unit_arg = match &a.unit {
             Some(s) => Some(LengthUnit::from_code(s).ok_or_else(|| {
                 ApiError::new(Code::Usage, format!("不認得的單位「{s}」，可用：mm、cm、m、km、in、ft、mi"))
@@ -70,6 +70,25 @@ impl Api {
                 let unit = unit_arg.unwrap_or(LengthUnit::Mm);
                 extra.insert("unit".into(), json!(unit.code()));
                 geom::stl::write_binary_stl_unit(&tris, unit)
+            }
+            "3mf" => {
+                // 3MF 維持 mm 宣告（model unit="millimeter"，讀取端自行換算），比照 STEP
+                if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
+                    return Err(ApiError::new(
+                        Code::Usage,
+                        format!("3MF 匯出維持 mm 宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
+                    ));
+                }
+                extra.insert("unit".into(), json!("mm"));
+                if items.is_empty() {
+                    return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
+                }
+                let linear = a.linear.unwrap_or(0.1);
+                if !(linear > 0.0) {
+                    return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
+                }
+                let tris = self.kernel.export_stl(&items, linear).map_err(|e| ApiError::new(Code::Kernel, e))?;
+                geom::mesh3mf::write_3mf(&tris).map_err(|e| ApiError::new(Code::Op, e))?
             }
             "svg" | "dxf" => {
                 let name = a.view.as_deref().unwrap_or("front");
@@ -231,6 +250,23 @@ mod tests {
         assert!(std::fs::read_to_string(dir.join("a.dxf")).unwrap().contains("$INSUNITS"));
         // 不認得的單位
         assert_eq!(run(&mut api, "x.stl", "yd").unwrap_err().code, Code::Usage);
+    }
+
+    #[test]
+    fn 匯出_3mf_是_zip_且非_mm_單位報錯() {
+        let dir = test_dir("export-3mf");
+        box_project(&dir);
+        let v = export(&dir, "a.3mf", None).unwrap();
+        assert_eq!(v["format"], "3mf");
+        assert_eq!(v["unit"], "mm");
+        let bytes = std::fs::read(dir.join("a.3mf")).unwrap();
+        assert_eq!(&bytes[..4], b"PK\x03\x04");
+        assert!(bytes.windows(15).any(|w| w == b"3D/3dmodel.mode"));
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let err = api
+            .export(&ExportArgs { file: "box.d123".into(), out: "b.3mf".into(), unit: Some("in".into()), ..Default::default() })
+            .unwrap_err();
+        assert_eq!(err.code, Code::Usage);
     }
 
     #[test]

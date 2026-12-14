@@ -35,11 +35,21 @@ impl Api {
         let session = &loaded.session;
 
         let picked = |top: &str, id: &str| a.ids.is_empty() || a.ids.iter().any(|s| s.as_str() == top || s.as_str() == id);
+        let flat = session.doc.flatten_display(false);
+        let sketches = session.doc.sketches(false);
+        // 指定 id 查無（或已隱藏，不在可見集合內）直接報錯，不要靜默畫出全白圖
+        for id in &a.ids {
+            let known = flat.iter().any(|f| f.top_id == id.as_str() || f.id == id.as_str())
+                || sketches.iter().any(|s| s.top_id == id.as_str() || s.node.id.as_str() == id.as_str());
+            if !known {
+                return Err(ApiError::new(Code::NotFound, format!("找不到物件：{id}")));
+            }
+        }
         let mut scene = Scene { triangles: Vec::new(), lines: Vec::new() };
         let mut objects = 0usize;
 
         // 顯示用攤平：套爆炸位移（set_explode 的百分比）；query／export 維持模型座標
-        for f in session.doc.flatten_display(false).iter().filter(|f| picked(f.top_id, f.id)) {
+        for f in flat.iter().filter(|f| picked(f.top_id, f.id)) {
             objects += 1;
             let out = self.kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
             let m = &out.mesh;
@@ -58,7 +68,7 @@ impl Api {
             }
         }
 
-        for s in session.doc.sketches(false).iter().filter(|s| picked(s.top_id, s.node.id.as_str())) {
+        for s in sketches.iter().filter(|s| picked(s.top_id, s.node.id.as_str())) {
             objects += 1;
             let world = s.world.to_cols_array();
             // 與 export 相同：2D 面取輪廓，一般草圖取樣每個實體
@@ -156,6 +166,17 @@ mod tests {
         assert_eq!((reader.info().width, reader.info().height), (800, 600));
         assert_eq!(v["width"], 800);
         assert_eq!(v["explode_percent"], 0.0);
+    }
+
+    #[test]
+    fn 指定不存在的_id_回傳_not_found_不畫全白圖() {
+        let dir = test_dir("snapshot-bad-id");
+        box_project(&dir);
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let err = api
+            .snapshot(&SnapshotArgs { file: "box.d123".into(), ids: vec!["nope".into()], ..Default::default() })
+            .unwrap_err();
+        assert_eq!(err.code, Code::NotFound);
     }
 
     #[test]

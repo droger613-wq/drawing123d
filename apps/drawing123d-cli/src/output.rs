@@ -30,12 +30,16 @@ fn print_text(command: &str, data: &Value) {
                 }
             }
             let c = &data["counts"];
+            // 總數須含全部六類（舊版漏加標註、且未列組裝／實例，總數與明細對不起來）
+            let n = |k: &str| c[k].as_u64().unwrap_or(0);
             println!(
-                "共 {} 個物件（實體 {}、群組 {}、草圖 {}、標註 {}）",
-                c["solid"].as_u64().unwrap_or(0) + c["group"].as_u64().unwrap_or(0) + c["sketch"].as_u64().unwrap_or(0),
+                "共 {} 個物件（實體 {}、群組 {}、草圖 {}、組裝 {}、實例 {}、標註 {}）",
+                n("solid") + n("group") + n("sketch") + n("assembly") + n("instance") + n("annotation"),
                 c["solid"],
                 c["group"],
                 c["sketch"],
+                c["assembly"],
+                c["instance"],
                 c["annotation"],
             );
         }
@@ -58,19 +62,36 @@ fn print_text(command: &str, data: &Value) {
     }
 }
 
-/// 操作說明：沒有 `params` 欄位時是清單，每行一個操作；有的話是單一操作的完整說明。
+/// 操作說明：清單模式每行一個操作；`--detail` 逐個印完整說明；
+/// 單一操作直接印完整說明。
 fn print_ops(data: &Value) {
     if let Some(list) = data["ops"].as_array() {
         for o in list {
-            println!("{}  {}", o["name"].as_str().unwrap_or_default(), o["summary"].as_str().unwrap_or_default());
+            if o.get("params").is_some() {
+                print_op_detail(o);
+            } else {
+                println!("{}  {}", o["name"].as_str().unwrap_or_default(), o["summary"].as_str().unwrap_or_default());
+            }
         }
         return;
     }
+    print_op_detail(data);
+}
+
+fn print_op_detail(data: &Value) {
     println!("{}：{}", data["name"].as_str().unwrap_or_default(), data["summary"].as_str().unwrap_or_default());
     if let Some(params) = data["params"].as_array() {
         for p in params {
             let req = if p["required"].as_bool().unwrap_or(false) { "必填" } else { "選填" };
-            println!("  {}（{}，{}）  {}", p["name"].as_str().unwrap_or_default(), p["type"].as_str().unwrap_or_default(), req, p["doc"].as_str().unwrap_or_default());
+            let mut extra = String::new();
+            if !p["default"].is_null() {
+                extra.push_str(&format!("，預設 {}", p["default"]));
+            }
+            if let Some(values) = p["enum"].as_array().filter(|v| !v.is_empty()) {
+                let joined = values.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join("／");
+                extra.push_str(&format!("，可用值 {joined}"));
+            }
+            println!("  {}（{}，{}{}）  {}", p["name"].as_str().unwrap_or_default(), p["type"].as_str().unwrap_or_default(), req, extra, p["doc"].as_str().unwrap_or_default());
         }
     }
     println!("範例：{}", data["example"]);
@@ -177,8 +198,13 @@ fn vec3(v: &Value) -> String {
 }
 
 fn print_error(e: &ApiError) {
-    let op = e.op_index.map(|i| format!("（第 {} 個操作）", i + 1)).unwrap_or_default();
-    eprintln!("錯誤 [{}]{}：{}", e.code.as_str(), op, e.message);
+    let op = match (e.op_index, &e.op_name) {
+        (Some(i), Some(name)) => format!("（第 {} 個操作 {name}）", i + 1),
+        (Some(i), None) => format!("（第 {} 個操作）", i + 1),
+        _ => String::new(),
+    };
+    let field = e.field.as_ref().map(|f| format!("（欄位 {f}）")).unwrap_or_default();
+    eprintln!("錯誤 [{}]{}{}：{}", e.code.as_str(), op, field, e.message);
     if let Some(hint) = &e.hint {
         eprintln!("提示：{hint}");
     }

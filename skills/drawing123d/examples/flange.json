@@ -1,0 +1,77 @@
+[
+  {
+    "op": "add_prim",
+    "kind": "cylinder",
+    "params": {
+      "r": 40,
+      "h": 10
+    },
+    "pos": [
+      0,
+      0,
+      0
+    ],
+    "as": "disc"
+  },
+  {
+    "op": "add_prim",
+    "kind": "cylinder",
+    "params": {
+      "r": 12,
+      "h": 14
+    },
+    "pos": [
+      0,
+      0,
+      -2
+    ],
+    "as": "bore"
+  },
+  {
+    "op": "add_prim",
+    "kind": "cylinder",
+    "params": {
+      "r": 4,
+      "h": 14
+    },
+    "pos": [
+      30,
+      0,
+      -2
+    ],
+    "as": "bolt_hole"
+  },
+  {
+    "op": "pattern",
+    "ids": [
+      "$bolt_hole"
+    ],
+    "pattern": {
+      "type": "circular",
+      "point": [
+        0,
+        0,
+        0
+      ],
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "count": 6,
+      "angle_deg": 360
+    },
+    "as": "bolt_copies"
+  },
+  {
+    "op": "boolean",
+    "kind": "cut",
+    "ids": [
+      "$disc",
+      "$bore",
+      "$bolt_hole",
+      "$bolt_copies"
+    ],
+    "as": "flange"
+  }
+]

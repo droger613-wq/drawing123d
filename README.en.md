@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.26.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.27.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -24,7 +24,7 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - 3D text: place at any point on a face, desktop builds scan the full system font folders (Windows Fonts + user fonts, macOS/Linux system and user fonts); custom font files can also be loaded (TTF/OTF/TTC, including on the web)
 - Boolean operations, rectangular/circular/path patterns, mirror, align
 - STL mesh import and mesh-to-solid conversion
-- SVG and DXF import; STEP, STL, SVG, and DXF export
+- SVG and DXF import; STEP, STL, 3MF, SVG, and DXF export
 - Legacy `.123dx` file import
 - Measurement and dimensioning
 - Unit switching: status-bar button for mm/cm/m/km/in/ft/mi (internal geometry always mm, per-document unit memory, input suffixes like `2in`); STL assumed/export units, SVG/DXF export follows the display unit, STEP stays declared in mm
@@ -68,6 +68,17 @@ drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF exp
 ```
 
 Run `drawing123d-cli ops` to list all operations, or `drawing123d-cli --help` for full usage.
+
+### AI drawing
+
+Drawing123D can be driven by an AI agent (such as Muse or Codex) through the command-line tool — no API key built into the app. Point the AI at the [`skills/drawing123d/`](skills/drawing123d/) folder in this repository: it contains `SKILL.md`, instructions written for the AI (main text in English with a Chinese summary), and example ops JSON files under `examples/` (bracket, enclosure, flange, sketch extrude, and more). The workflow is:
+
+1. Run `drawing123d-cli ops --detail` first to read every operation's parameters, defaults, enums, examples, and the general rules in one go (add `--json` for machine-readable output).
+2. Write an ops JSON file for the requested part (values are always in mm, angles in degrees, Z up).
+3. Validate without saving: `drawing123d-cli run sample.d123 --ops ops.json --dry-run`. The result includes a summary of the resulting objects (info); on failure it names the operation and field that went wrong, so the AI can fix the ops and retry until the dry run passes.
+4. Run for real to save a `.d123` file, then verify with `info` / `query` measurements and a `snapshot` image, and `export` to STEP / STL if needed.
+
+The resulting `.d123` is a regular project file (part library, shared holes, and constraints preserved) that you can open in the desktop or web app and keep editing by hand.
 
 ### Where is the CLI
 

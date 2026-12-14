@@ -1,4 +1,6 @@
 //! `run`：依序執行一串 JSON 操作。全部成功才寫檔；任何一步失敗，檔案完全不變。
+//! 失敗錯誤帶 op_index／op_name／field 與已完成步驟的 results，供代理修正重跑；
+//! `--dry-run` 試跑成功時回傳附執行後的 info 摘要（不含 thread_presets 靜態表）。
 
 use crate::args::RunArgs;
 use crate::ops::{manage, Op};
@@ -33,11 +35,23 @@ impl Api {
         let mut results = Vec::new();
 
         for (i, raw) in a.ops.iter().enumerate() {
-            let step = run_one(&mut session, &mut self.kernel, &self.paths, raw, i, &aliases, &last_created)
-                .map_err(|e| e.at(i))?;
+            let raw_op_name = raw.get("op").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let step = match run_one(&mut session, &mut self.kernel, &self.paths, raw, i, &aliases, &last_created) {
+                Ok(step) => step,
+                Err(e) => {
+                    return Err(e
+                        .at(i)
+                        .with_op_name(raw_op_name)
+                        .with_results(Value::Array(results)));
+                }
+            };
             if let Some(name) = step.alias {
                 if step.created.is_empty() {
-                    return Err(ApiError::new(Code::Schema, "這個操作沒有新增物件，不能用 as").at(i));
+                    return Err(ApiError::new(Code::Schema, "這個操作沒有新增物件，不能用 as")
+                        .at(i)
+                        .with_op_name(raw_op_name)
+                        .with_field("as")
+                        .with_results(Value::Array(results)));
                 }
                 aliases.insert(name, step.created.clone());
             }
@@ -77,13 +91,23 @@ impl Api {
             true
         };
 
-        Ok(json!({
+        let mut data = json!({
             "file": file,
             "out": out_display,
             "saved": saved,
             "results": results,
             "aliases": aliases,
-        }))
+        });
+        if a.dry_run {
+            // 試跑回執行後狀態摘要，讓代理一輪看結果、不必寫暫存檔再查；
+            // thread_presets 是靜態表，摘要不附（正式 info 才有）
+            let mut info = crate::info::info_json(&session.doc, &file);
+            if let Some(map) = info.as_object_mut() {
+                map.remove("thread_presets");
+            }
+            data["info"] = info;
+        }
+        Ok(data)
     }
 }
 
@@ -106,20 +130,27 @@ fn run_one(
     last_created: &[String],
 ) -> Result<Step, ApiError> {
     if !raw.is_object() {
-        return Err(ApiError::new(Code::Schema, "操作必須是物件"));
+        return Err(ApiError::new(Code::Schema, "操作必須是物件").with_field("op"));
     }
     let mut v = raw.clone();
     let alias = match v.as_object_mut().and_then(|m| m.remove("as")) {
         None => None,
         Some(Value::String(s)) if s == "last" => {
-            return Err(ApiError::new(Code::Schema, "last 是保留字，不能用來當別名"));
+            return Err(ApiError::new(Code::Schema, "last 是保留字，不能用來當別名").with_field("as"));
         }
         Some(Value::String(s)) => Some(s),
-        Some(_) => return Err(ApiError::new(Code::Schema, "as 必須是字串")),
+        Some(_) => return Err(ApiError::new(Code::Schema, "as 必須是字串").with_field("as")),
     };
     resolve_aliases(&mut v, aliases, last_created)?;
     let op_name = v["op"].as_str().unwrap_or_default().to_owned();
-    let op: Op = serde_json::from_value(v).map_err(|e| ApiError::new(Code::Schema, e.to_string()))?;
+    let op: Op = serde_json::from_value(v).map_err(|e| {
+        let message = e.to_string();
+        let mut err = ApiError::new(Code::Schema, message.clone());
+        if let Some(field) = schema_field(&message) {
+            err = err.with_field(field);
+        }
+        err
+    })?;
 
     let before = snapshot(&session.doc);
     let message = manage::apply(session, kernel, paths, &op)?;
@@ -127,6 +158,21 @@ fn run_one(
     let (created, removed, modified) = diff(&before, &after);
 
     Ok(Step { op: op_name, message, alias, created, removed, modified })
+}
+
+/// 從 serde 的 schema 錯誤訊息擷取欄位名（`unknown field \`x\``／
+/// `missing field \`x\``）；擷取不到回 None，錯誤仍帶完整 message。
+fn schema_field(message: &str) -> Option<String> {
+    for prefix in ["unknown field `", "missing field `"] {
+        if let Some(rest) = message.split(prefix).nth(1) {
+            if let Some(field) = rest.split('`').next() {
+                if !field.is_empty() {
+                    return Some(field.to_owned());
+                }
+            }
+        }
+    }
+    None
 }
 
 /// 把 id 引用欄位的 `$名稱` 換成實際的 id：單值欄位是 `id`、`sketch`、`host`
@@ -369,6 +415,11 @@ mod tests {
         let err = api(&dir).run(&a).unwrap_err();
         assert_eq!(err.code, Code::NotFound);
         assert_eq!(err.op_index, Some(1));
+        assert_eq!(err.op_name.as_deref(), Some("translate"));
+        // 失敗附已完成步驟的 results（第一步 add_prim 已完成）
+        let done = err.results.as_ref().unwrap().as_array().unwrap();
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0]["op"], "add_prim");
         assert!(!dir.join("out.d123").exists());
     }
 
@@ -381,6 +432,9 @@ mod tests {
         a.out = Some("out.d123".into());
         let err = api(&dir).run(&a).unwrap_err();
         assert_eq!(err.code, Code::Schema);
+        assert_eq!(err.op_name.as_deref(), Some("translate"));
+        assert_eq!(err.field.as_deref(), Some("delat"));
+        assert_eq!(err.results.as_ref().unwrap().as_array().unwrap().len(), 0);
     }
 
     #[test]
@@ -392,6 +446,10 @@ mod tests {
         a.dry_run = true;
         let v = api(&dir).run(&a).unwrap();
         assert_eq!(v["saved"], false);
+        // dry-run 附執行後 info 摘要：看得到試跑新增的物件，不附靜態規格表
+        assert_eq!(v["info"]["objects"].as_array().unwrap().len(), 1);
+        assert_eq!(v["info"]["units"], "mm");
+        assert!(v["info"].get("thread_presets").is_none());
         assert_eq!(std::fs::read(dir.join("p.d123")).unwrap(), before);
     }
 

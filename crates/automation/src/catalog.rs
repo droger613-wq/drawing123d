@@ -14,6 +14,23 @@ pub struct ParamDoc {
     pub ty: &'static str,
     pub required: bool,
     pub doc: &'static str,
+    /// 省略時的預設值（JSON 字面字串，例如 `"[0,0,0]"`、`"360"`、`"\"auto\""`）；
+    /// `None` 表示沒有固定預設（省略＝不設定／依情境決定）。
+    pub default: Option<&'static str>,
+    /// 字串參數的允許值；空清單表示不限制（或見 doc 說明）。
+    pub enum_values: &'static [&'static str],
+}
+
+impl ParamDoc {
+    const fn default(mut self, default: &'static str) -> Self {
+        self.default = Some(default);
+        self
+    }
+
+    const fn values(mut self, enum_values: &'static [&'static str]) -> Self {
+        self.enum_values = enum_values;
+        self
+    }
 }
 
 pub struct OpDoc {
@@ -25,7 +42,7 @@ pub struct OpDoc {
 }
 
 const fn p(name: &'static str, ty: &'static str, required: bool, doc: &'static str) -> ParamDoc {
-    ParamDoc { name, ty, required, doc }
+    ParamDoc { name, ty, required, doc, default: None, enum_values: &[] }
 }
 
 pub const OPS: &[OpDoc] = &[
@@ -33,10 +50,10 @@ pub const OPS: &[OpDoc] = &[
         name: "add_prim",
         summary: "新增基本實體（方塊、圓柱、球等）。原點位置依形狀不同，見各參數說明。",
         params: &[
-            p("kind", "string", true, "box、sphere、cylinder、cone、torus、wedge、prism、pyramid、hemisphere、thread"),
+            p("kind", "string", true, "box、sphere、cylinder、cone、torus、wedge、prism、pyramid、hemisphere、thread").values(&["box", "sphere", "cylinder", "cone", "torus", "wedge", "prism", "pyramid", "hemisphere", "thread"]),
             p("params", "object", false, "尺寸，鍵名依形狀：box／wedge 用 w、d、h（XY 置中，底面 z=0）；cylinder 用 r、h（底面 z=0）；cone 用 r1、r2、h（底面 z=0）；sphere／hemisphere 用 r（中心 (0,0,r)）；torus 用 R、r（中心 (0,0,r)）；prism／pyramid 用 n、r、h"),
-            p("pos", "[f64;3]", false, "位置（mm），預設 [0,0,0]"),
-            p("rot_deg", "[f64;3]", false, "繞 X、Y、Z 旋轉的角度（度），預設 [0,0,0]"),
+            p("pos", "[f64;3]", false, "位置（mm），預設 [0,0,0]").default("[0,0,0]"),
+            p("rot_deg", "[f64;3]", false, "繞 X、Y、Z 旋轉的角度（度），預設 [0,0,0]").default("[0,0,0]"),
         ],
         example: r#"{"op":"add_prim","kind":"box","params":{"w":20,"d":20,"h":10},"pos":[0,0,0],"as":"底座"}"#,
     },
@@ -56,7 +73,7 @@ pub const OPS: &[OpDoc] = &[
             p("ids", "[string]", true, "要旋轉的物件"),
             p("axis", "string 或 [f64;3]", true, "x、y、z 之一，或任意方向向量"),
             p("angle_deg", "f64", true, "旋轉角度（度）"),
-            p("pivot", "[f64;3]", false, "旋轉中心（mm），預設世界原點"),
+            p("pivot", "[f64;3]", false, "旋轉中心（mm），預設世界原點").default("[0,0,0]"),
         ],
         example: r#"{"op":"rotate","ids":["$底座"],"axis":"z","angle_deg":45}"#,
     },
@@ -145,7 +162,7 @@ pub const OPS: &[OpDoc] = &[
         name: "add_face",
         summary: "新增 2D 面（矩形、圓、橢圓、多邊形），之後可以用 extrude 拉伸。面不是實體。",
         params: &[
-            p("kind", "string", true, "rect、circle、ellipse、polygon"),
+            p("kind", "string", true, "rect、circle、ellipse、polygon").values(&["rect", "circle", "ellipse", "polygon"]),
             p("params", "object", true, "尺寸：rect 用 w、d；circle 用 r；ellipse 用 rx、ry；polygon 用 n、r"),
             p("pos", "[f64;3]", false, "位置（mm）"),
             p("rot_deg", "[f64;3]", false, "旋轉（度）"),
@@ -171,8 +188,8 @@ pub const OPS: &[OpDoc] = &[
         params: &[
             p("sketch", "string", true, "草圖或 2D 面"),
             p("dist", "f64", true, "拉伸距離（mm），沿草圖法向"),
-            p("draft_deg", "f64", false, "側壁拔模角（度），預設 0"),
-            p("mode", "string", false, "auto、new、union、cut、common，預設 auto"),
+            p("draft_deg", "f64", false, "側壁拔模角（度），預設 0").default("0"),
+            p("mode", "string", false, "auto、new、union、cut、common，預設 auto").default("\"auto\"").values(&["auto", "new", "union", "cut", "common"]),
             p("point", "[f64;2]", false, "草圖平面上的一點，用來選區域"),
         ],
         example: r#"{"op":"extrude","sketch":"$草圖","dist":10}"#,
@@ -183,8 +200,8 @@ pub const OPS: &[OpDoc] = &[
         params: &[
             p("sketch", "string", true, "草圖"),
             p("axis", "string 或 object", true, "x、y，或 {p, d} 指定直線（p 為通過點，d 為方向）"),
-            p("angle_deg", "f64", false, "旋轉角度（度），預設 360"),
-            p("mode", "string", false, "auto、new、union、cut、common，預設 auto"),
+            p("angle_deg", "f64", false, "旋轉角度（度），預設 360").default("360"),
+            p("mode", "string", false, "auto、new、union、cut、common，預設 auto").default("\"auto\"").values(&["auto", "new", "union", "cut", "common"]),
             p("point", "[f64;2]", false, "草圖平面上的一點，用來選區域"),
         ],
         example: r#"{"op":"revolve","sketch":"$草圖","axis":"y","angle_deg":360}"#,
@@ -193,7 +210,7 @@ pub const OPS: &[OpDoc] = &[
         name: "boolean",
         summary: "布林運算。ids[0] 是目標，其餘是工具；cut 是目標減掉工具，common 是交集。",
         params: &[
-            p("kind", "string", true, "union（聯集）、cut（差集）、common（交集）"),
+            p("kind", "string", true, "union（聯集）、cut（差集）、common（交集）").values(&["union", "cut", "common"]),
             p("ids", "[string]", true, "至少兩個實體，第一個是目標"),
         ],
         example: r#"{"op":"boolean","kind":"cut","ids":["$底座","$孔"]}"#,
@@ -212,8 +229,8 @@ pub const OPS: &[OpDoc] = &[
         summary: "沿一個軸對齊多個物件的外框。",
         params: &[
             p("ids", "[string]", true, "至少兩個不同的物件，草圖沒有實體不能對齊"),
-            p("axis", "string", true, "x、y、z"),
-            p("mode", "string", true, "min（最小）、center（中心）、max（最大）"),
+            p("axis", "string", true, "x、y、z").values(&["x", "y", "z"]),
+            p("mode", "string", true, "min（最小）、center（中心）、max（最大）").values(&["min", "center", "max"]),
         ],
         example: r#"{"op":"align","ids":["$底座","$柱子"],"axis":"z","mode":"min"}"#,
     },
@@ -222,7 +239,7 @@ pub const OPS: &[OpDoc] = &[
         summary: "匯入 STL、STEP（.step／.stp）、123dx、SVG、DXF 檔案。路徑相對於工作資料夾。STEP 多實例走舊群組路徑；要保留組裝結構（實例共用原型、可納入零件庫、打孔、爆炸）請用 import_assembly。",
         params: &[
             p("path", "string", true, "檔案路徑，副檔名決定格式"),
-            p("unit", "string", false, "STL 假設單位（mm/cm/m/km/in/ft/mi，預設 mm）；STEP/SVG/DXF 依檔案宣告，不可指定"),
+            p("unit", "string", false, "STL 假設單位（mm/cm/m/km/in/ft/mi，預設 mm）；STEP/SVG/DXF 依檔案宣告，不可指定").default("\"mm\"").values(&["mm", "cm", "m", "km", "in", "ft", "mi"]),
         ],
         example: r#"{"op":"import","path":"零件.step","as":"零件"}"#,
     },
@@ -230,8 +247,8 @@ pub const OPS: &[OpDoc] = &[
         name: "convert_mesh",
         summary: "把網格物件轉成可編輯的 STEP 實體。ids 空白時轉換全部網格。",
         params: &[
-            p("ids", "[string]", false, "網格物件，預設全部"),
-            p("mode", "string", false, "smart（預設）、native、planar、raw"),
+            p("ids", "[string]", false, "網格物件，預設全部").default("[]"),
+            p("mode", "string", false, "smart（預設）、native、planar、raw").default("\"smart\"").values(&["smart", "native", "planar", "raw"]),
         ],
         example: r#"{"op":"convert_mesh","ids":["$網格"],"mode":"smart"}"#,
     },
@@ -262,7 +279,7 @@ pub const OPS: &[OpDoc] = &[
             p("id", "string", true, "實體"),
             p("faces", "[u32]", true, "要開口的面（編號）"),
             p("thickness", "f64", true, "壁厚（mm）"),
-            p("dir", "string", false, "in（向內，預設）、out、both"),
+            p("dir", "string", false, "in（向內，預設）、out、both").default("\"in\"").values(&["in", "out", "both"]),
         ],
         example: r#"{"op":"shell","id":"$底座","faces":[5],"thickness":1}"#,
     },
@@ -273,8 +290,8 @@ pub const OPS: &[OpDoc] = &[
             p("id", "string", true, "實體"),
             p("face", "u32", true, "面的編號"),
             p("dist", "f64", true, "拉伸距離（mm），負數往內"),
-            p("draft_deg", "f64", false, "拔模角（度），預設 0"),
-            p("mode", "string", false, "auto、new、union、cut、common，預設 auto"),
+            p("draft_deg", "f64", false, "拔模角（度），預設 0").default("0"),
+            p("mode", "string", false, "auto、new、union、cut、common，預設 auto").default("\"auto\"").values(&["auto", "new", "union", "cut", "common"]),
         ],
         example: r#"{"op":"face_extrude","id":"$底座","face":5,"dist":5}"#,
     },
@@ -317,7 +334,38 @@ pub const OPS: &[OpDoc] = &[
         ],
         example: r#"{"op":"set_constraint_enabled","sketch_id":"$草圖","constraint_id":"$約束","enabled":false}"#,
     },
-OpDoc {
+    OpDoc {
+        name: "stretch_sketch_edge",
+        summary: "草圖邊長拉伸：沿邊方向把邊長改成 length。moving 省略＝終點移動、起點固定；邊上有啟用的距離尺寸約束時同步改值。草圖必須是最上層物件。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("entity_id", "string", true, "邊的圖元 id，用 info 查草圖的 entities"),
+            p("length", "f64", true, "新的邊長（mm，須大於 0）"),
+            p("moving", "string", false, "移動哪一端：start、end、center；省略＝end（終點移動、起點固定）").default("\"end\"").values(&["start", "end", "center"]),
+        ],
+        example: r#"{"op":"stretch_sketch_edge","sketch_id":"$草圖","entity_id":"e_1","length":30}"#,
+    },
+    OpDoc {
+        name: "move_sketch_point",
+        summary: "草圖端點移動：把端點移到 to（草圖局部座標）並即時求解約束。草圖必須是最上層物件。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("point", "object", true, "要移動的端點：{entity: 圖元 id, point: start／end／center}，圖元 id 用 info 查草圖的 entities"),
+            p("to", "[f64;2]", true, "目標位置（草圖局部座標，mm）"),
+        ],
+        example: r#"{"op":"move_sketch_point","sketch_id":"$草圖","point":{"entity":"e_1","point":"end"},"to":[30,0]}"#,
+    },
+    OpDoc {
+        name: "sketch_smart_scale",
+        summary: "草圖智慧縮放：factor 一個數等比或 [fx, fy] 非等比；offset 是草圖局部座標位移，省略＝繞草圖原點縮放。一般物件請用 smart_scale。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("factor", "f64 或 [f64;2]", true, "倍率（須大於 0）：一個數等比，或 [fx, fy] 逐軸"),
+            p("offset", "[f64;2]", false, "草圖局部座標位移（mm），預設 [0,0]").default("[0,0]"),
+        ],
+        example: r#"{"op":"sketch_smart_scale","sketch_id":"$草圖","factor":[2,0.5]}"#,
+    },
+    OpDoc {
         name: "import_assembly",
         summary: "匯入 STEP（.step／.stp）成組裝節點：STEP 資料只存一份，實例共用原型（單一零件也一樣）。新節點 id 出現在 created，可用 as 綁定；實例與原型清單用 info 查組裝節點的 instances／protos。其他副檔名回 E_USAGE。",
         params: &[p("path", "string", true, "STEP 檔案路徑，相對於工作資料夾；節點名稱取檔名去副檔名")],
@@ -390,9 +438,9 @@ OpDoc {
         summary: "從零件庫加入一個 Instance 節點（共用零件幾何）。新節點 id 出現在 created，可用 as 綁定。",
         params: &[
             p("part_id", "string", true, "零件庫零件"),
-            p("pos", "[f64;3]", false, "位置（mm），預設原點 [0,0,0]"),
-            p("rot_deg", "[f64;3]", false, "繞 X、Y、Z 旋轉的角度（度），預設 [0,0,0]"),
-            p("scale", "[f64;3]", false, "各軸縮放（不可為 0），預設 [1,1,1]"),
+            p("pos", "[f64;3]", false, "位置（mm），預設原點 [0,0,0]").default("[0,0,0]"),
+            p("rot_deg", "[f64;3]", false, "繞 X、Y、Z 旋轉的角度（度），預設 [0,0,0]").default("[0,0,0]"),
+            p("scale", "[f64;3]", false, "各軸縮放（不可為 0），預設 [1,1,1]").default("[1,1,1]"),
         ],
         example: r#"{"op":"add_instance","part_id":"$零件","pos":[30,0,0],"as":"實例"}"#,
     },
@@ -435,8 +483,8 @@ OpDoc {
             p("depth", "f64", false, "盲孔深（mm，自打孔面起算）；省略表示貫穿"),
             p("countersink", "object", false, "沉孔／埋頭：diameter（表面開口直徑，須大於底孔徑）、depth（深度）、conical（省略／false 平底沉孔、true 錐形埋頭）"),
             p("max_turns", "f64", false, "牙型圈數上限（圈，須大於 0）；省略＝自動，依需要牙長÷螺距算建議圈數（貫穿用估計宿主厚度、盲孔用深度，估不出厚度退回 160 圈）。實際切削 = min(需要圈數, 上限)；自訂超過建議值只會增加切削負擔、牙型不會更長"),
-            p("profile", "string", false, "牙型 triangle（60° 三角）／trapezoid（梯形），與實體螺紋對齊；省略用 preset 牙型，客製省略依標示推導（Tr 開頭為梯形）"),
-            p("left_hand", "bool", false, "左旋螺紋；省略／false 為右旋。上下導角不適用螺孔，入口倒角用 countersink"),
+            p("profile", "string", false, "牙型 triangle（60° 三角）／trapezoid（梯形），與實體螺紋對齊；省略用 preset 牙型，客製省略依標示推導（Tr 開頭為梯形）").values(&["triangle", "trapezoid"]),
+            p("left_hand", "bool", false, "左旋螺紋；省略／false 為右旋。上下導角不適用螺孔，入口倒角用 countersink").default("false"),
         ],
         example: r#"{"op":"add_hole_spec","name":"M6 螺孔","preset":"M6","depth":12,"as":"規格"}"#,
     },
@@ -453,8 +501,8 @@ OpDoc {
             p("depth", "f64", false, "盲孔深（mm）；省略表示貫穿"),
             p("countersink", "object", false, "沉孔／埋頭：diameter、depth、conical；省略表示清除"),
             p("max_turns", "f64", false, "牙型圈數上限（圈，須大於 0）；省略＝自動（依需要牙長÷螺距算建議圈數），實際切削 = min(需要圈數, 上限)"),
-            p("profile", "string", false, "牙型 triangle／trapezoid；省略用 preset 牙型，客製省略依標示推導（整份取代）"),
-            p("left_hand", "bool", false, "左旋螺紋；省略／false 為右旋（整份取代）"),
+            p("profile", "string", false, "牙型 triangle／trapezoid；省略用 preset 牙型，客製省略依標示推導（整份取代）").values(&["triangle", "trapezoid"]),
+            p("left_hand", "bool", false, "左旋螺紋；省略／false 為右旋（整份取代）").default("false"),
         ],
         example: r#"{"op":"update_hole_spec","spec_id":"$規格","name":"M8 螺孔","preset":"M8"}"#,
     },
@@ -466,32 +514,37 @@ OpDoc {
     },
     OpDoc {
         name: "add_hole",
-        summary: "照命名螺紋孔規格在單一 Instance 上鑽孔（instance-local，只影響這個 Instance）。position／direction 是原型局部座標，direction 是打孔面外法線；不驗證位置是否打在實體上。新 hole id 出現在 created，可用 as 綁定。assembly_id 省略時 instance_id 指 Instance 節點，有值時指該組裝內的實例。",
+        summary: "照命名螺紋孔規格鑽孔。宿主恰好給 solid_id（一般實體）或 instance_id（Instance 節點；組裝實例再加 assembly_id）其中一個，孔只影響該宿主。position／direction 是宿主局部座標（Instance 是原型座標），direction 是打孔面外法線；不驗證位置是否打在實體上。深度：through=true 貫穿、depth 給盲孔深，兩者都省略用規格深度。新 hole id 出現在 created，可用 as 綁定。",
         params: &[
-            p("assembly_id", "string", false, "組裝節點；省略表示 instance_id 是 Instance 節點"),
-            p("instance_id", "string", true, "要打孔的實例 id"),
-            p("position", "[f64;3]", true, "打孔面上的點（原型局部座標，mm）"),
-            p("direction", "[f64;3]", true, "打孔面外法線（原型局部座標，不可為零向量，會正規化）"),
+            p("solid_id", "string", false, "一般實體宿主；與 instance_id 二選一"),
+            p("assembly_id", "string", false, "組裝節點；instance_id 指組裝實例時給"),
+            p("instance_id", "string", false, "Instance 宿主；與 solid_id 二選一"),
+            p("position", "[f64;3]", true, "打孔面上的點（宿主局部座標，mm）"),
+            p("direction", "[f64;3]", true, "打孔面外法線（宿主局部座標，不可為零向量，會正規化）"),
             p("spec_id", "string", true, "孔規格"),
+            p("through", "bool", false, "true＝這顆孔貫穿（覆寫規格深度）；與 depth 只能給一個，兩者都省略用規格深度"),
+            p("depth", "f64", false, "這顆孔的盲孔深（mm，自 position 起算，覆寫規格深度）；與 through 只能給一個"),
         ],
         example: r#"{"op":"add_hole","instance_id":"$實例","position":[0,0,10],"direction":[0,0,1],"spec_id":"$規格","as":"孔"}"#,
     },
     OpDoc {
         name: "delete_hole",
-        summary: "刪除單一 Instance 上的一顆孔。hole id 用 info 查該 Instance 的 holes，或 add_hole 時 as 綁定的別名。assembly_id 省略時 instance_id 指 Instance 節點。",
+        summary: "刪除宿主上的一顆孔。宿主給法同 add_hole（solid_id 或 instance_id 二選一，組裝實例再加 assembly_id）。hole id 用 info 查該宿主的 holes，或 add_hole 時 as 綁定的別名。",
         params: &[
-            p("assembly_id", "string", false, "組裝節點；省略表示 instance_id 是 Instance 節點"),
-            p("instance_id", "string", true, "實例 id"),
+            p("solid_id", "string", false, "一般實體宿主；與 instance_id 二選一"),
+            p("assembly_id", "string", false, "組裝節點；instance_id 指組裝實例時給"),
+            p("instance_id", "string", false, "Instance 宿主；與 solid_id 二選一"),
             p("hole_id", "string", true, "孔 id"),
         ],
         example: r#"{"op":"delete_hole","instance_id":"$實例","hole_id":"$孔"}"#,
     },
     OpDoc {
         name: "set_hole_spec",
-        summary: "只改一顆孔引用的規格，其他孔不受影響。assembly_id 省略時 instance_id 指 Instance 節點。",
+        summary: "只改一顆孔引用的規格，其他孔不受影響。宿主給法同 add_hole（solid_id 或 instance_id 二選一，組裝實例再加 assembly_id）。",
         params: &[
-            p("assembly_id", "string", false, "組裝節點；省略表示 instance_id 是 Instance 節點"),
-            p("instance_id", "string", true, "實例 id"),
+            p("solid_id", "string", false, "一般實體宿主；與 instance_id 二選一"),
+            p("assembly_id", "string", false, "組裝節點；instance_id 指組裝實例時給"),
+            p("instance_id", "string", false, "Instance 宿主；與 solid_id 二選一"),
             p("hole_id", "string", true, "孔 id"),
             p("spec_id", "string", true, "新的孔規格"),
         ],
@@ -571,10 +624,10 @@ OpDoc {
         name: "nurbs",
         summary: "建立自由曲面：loft 放樣（依序通過至少兩張草圖）、revolve 旋轉成形（一張草圖繞自己的 x 或 y 軸）、sweep 掃掠（斷面草圖沿路徑草圖，封閉的當斷面，路徑一端要落在斷面平面上、容差 1 mm）。能封口時預設封成實體。新物件 id 出現在 created，可用 as 綁定。",
         params: &[
-            p("kind", "string", true, "loft、revolve、sweep"),
+            p("kind", "string", true, "loft、revolve、sweep").values(&["loft", "revolve", "sweep"]),
             p("sketch_ids", "[string]", true, "草圖 id 清單：loft 依序至少 2 張；revolve 恰好 1 張（只能一個圖元）；sweep 恰好 2 張（路徑只能一個圖元）"),
-            p("angle_deg", "f64", false, "revolve 的旋轉角度（度，0 到 360），預設 360"),
-            p("axis", "string", false, "revolve 的軸：草圖局部的 x 或 y（過草圖原點），預設 y"),
+            p("angle_deg", "f64", false, "revolve 的旋轉角度（度，0 到 360），預設 360").default("360"),
+            p("axis", "string", false, "revolve 的軸：草圖局部的 x 或 y（過草圖原點），預設 y").default("\"y\"").values(&["x", "y"]),
             p("capped", "bool", false, "是否封口成實體；省略＝能封就封，設 true 但封不起來會失敗，false 只建曲面"),
         ],
         example: r#"{"op":"nurbs","kind":"loft","sketch_ids":["$下","$上"],"as":"曲面"}"#,
@@ -606,7 +659,7 @@ OpDoc {
         params: &[
             p("id", "string", true, "最上層物件"),
             p("factor", "f64 或 [f64;3]", true, "倍率（須大於 0）：一個數等比，或逐軸"),
-            p("offset", "[f64;3]", false, "自身座標的位移（mm），預設 [0,0,0]"),
+            p("offset", "[f64;3]", false, "自身座標的位移（mm），預設 [0,0,0]").default("[0,0,0]"),
         ],
         example: r#"{"op":"smart_scale","id":"$底座","factor":[2,1,1]}"#,
     },
@@ -616,12 +669,12 @@ OpDoc {
         params: &[
             p("text", "string", true, "文字內容，\\n 換行"),
             p("dist", "f64", true, "拉伸距離（mm），負數往反向"),
-            p("size", "f64", false, "字高（mm），預設 20"),
-            p("angle_deg", "f64", false, "文字在平面內的旋轉角度（度），預設 0"),
-            p("pos", "[f64;3]", false, "文字平面的位置，預設原點"),
-            p("rot_deg", "[f64;3]", false, "文字平面的旋轉（度），預設 [0,0,0]；貼在頂面朝上就用預設"),
+            p("size", "f64", false, "字高（mm），預設 20").default("20"),
+            p("angle_deg", "f64", false, "文字在平面內的旋轉角度（度），預設 0").default("0"),
+            p("pos", "[f64;3]", false, "文字平面的位置，預設原點").default("[0,0,0]"),
+            p("rot_deg", "[f64;3]", false, "文字平面的旋轉（度），預設 [0,0,0]；貼在頂面朝上就用預設").default("[0,0,0]"),
             p("host", "string", false, "要布林的實體"),
-            p("mode", "string", false, "auto、new、union、cut、common，預設 auto"),
+            p("mode", "string", false, "auto、new、union、cut、common，預設 auto").default("\"auto\"").values(&["auto", "new", "union", "cut", "common"]),
         ],
         example: r#"{"op":"text_extrude","text":"A12","dist":2,"size":10,"pos":[0,0,10],"host":"$底座"}"#,
     },
@@ -636,8 +689,8 @@ OpDoc {
         summary: "邊微調：移動實體的邊或頂點（拉出斜面、尖角等）。edges 是拓撲邊編號（會移動它的全部端點），points 是要移動的頂點，delta 是位移；座標都是實體局部座標。",
         params: &[
             p("id", "string", true, "最上層實體"),
-            p("edges", "[u32]", false, "邊編號（用 query 查）"),
-            p("points", "[[f64;3]]", false, "頂點（須與幾何頂點重合）"),
+            p("edges", "[u32]", false, "邊編號（用 query 查）").default("[]"),
+            p("points", "[[f64;3]]", false, "頂點（須與幾何頂點重合）").default("[]"),
             p("delta", "[f64;3]", true, "位移（mm）"),
         ],
         example: r#"{"op":"edge_tweak","id":"$底座","edges":[3],"delta":[0,0,2]}"#,
@@ -648,7 +701,7 @@ OpDoc {
         params: &[
             p("ids", "[string]", true, "最上層物件（群組會作用到子實體）"),
             p("preset", "string", true, "材質預設 id；打錯會列出全部可用的"),
-            p("overlay", "bool", false, "疊加物件顏色，預設 false"),
+            p("overlay", "bool", false, "疊加物件顏色，預設 false").default("false"),
             p("color", "string", false, "#rrggbb"),
         ],
         example: r#"{"op":"set_material","ids":["$底座"],"preset":"default"}"#,
@@ -716,7 +769,7 @@ OpDoc {
         params: &[
             p("sketch_id", "string", true, "草圖（最上層物件）"),
             p("constraint", "object", true, "同 add_constraint"),
-            p("disable_ids", "[string]", false, "要先停用的既有約束 id"),
+            p("disable_ids", "[string]", false, "要先停用的既有約束 id").default("[]"),
         ],
         example: r#"{"op":"add_constraint_replacing","sketch_id":"$草圖","constraint":{"type":"radius","circle":"e_2","value":6},"disable_ids":["c_1"]}"#,
     },
@@ -735,14 +788,60 @@ OpDoc {
 ];
 
 fn param_json(p: &ParamDoc) -> Value {
-    json!({"name": p.name, "type": p.ty, "required": p.required, "doc": p.doc})
+    // default 存的是 JSON 字面字串，輸出時還原成 JSON 值；沒固定預設回 null
+    let default: Value = p
+        .default
+        .map(|d| serde_json::from_str(d).expect("參數 default 必須是合法 JSON 字面"))
+        .unwrap_or(Value::Null);
+    json!({
+        "name": p.name,
+        "type": p.ty,
+        "required": p.required,
+        "doc": p.doc,
+        "default": default,
+        "enum": p.enum_values,
+    })
+}
+
+fn op_json(doc: &OpDoc) -> Value {
+    let example: Value = serde_json::from_str(doc.example).expect("操作說明的範例必須是合法 JSON");
+    json!({
+        "name": doc.name,
+        "summary": doc.summary,
+        "params": doc.params.iter().map(param_json).collect::<Vec<Value>>(),
+        "example": example,
+    })
+}
+
+/// 通用規則（機器可讀）：長度、座標、別名與執行語義。給 AI 代理一次讀完，
+/// 不必從原始碼註解猜。
+fn rules_json() -> Value {
+    json!({
+        "units": "mm",
+        "angle_unit": "deg",
+        "up_axis": "z",
+        "note": "ops 數值永遠是 mm，不受文件顯示單位影響（info 另回 display_unit）；角度是度；Z 朝上；沒有特別說明時旋轉中心是世界原點",
+        "alias": "每個操作可加 \"as\": \"名稱\" 綁定別名（該操作有新增物件時）；之後以 $名稱 引用，$last 指上一個新建的物件",
+        "references": "物件引用可寫 id、$別名或 $last；id、sketch、host 與所有 *_id 欄位可用別名，ids 與 *_ids 陣列欄位可混用別名與 id，巢狀物件內的同名鍵一併處理",
+        "batch": "run 依序執行 1..=1000 個操作，全部成功才寫檔；任何一步失敗檔案完全不變，錯誤帶 op_index／op_name／field 與已完成步驟的 results，可整批修正後安全重跑",
+        "dry_run": "run --dry-run 在記憶體完整試跑（含幾何驗算）不存檔，回傳附執行後的 info 摘要",
+        "unknown_fields": "操作與參數多出未定義欄位直接報 E_SCHEMA，不會默默忽略",
+    })
 }
 
 impl Api {
-    /// 沒給名稱回全部操作的名稱與摘要；給了名稱回該操作的完整說明。
+    /// 沒給名稱：回全部操作的名稱與摘要；`detail` 為真時一次回全部完整說明
+    /// （參數、預設值、enum、範例）加通用規則。給了名稱回該操作的完整說明。
     pub fn ops(&self, a: &OpsArgs) -> ApiResult {
         match &a.name {
+            None if a.detail => Ok(json!({
+                "rules": rules_json(),
+                "count": OPS.len(),
+                "ops": OPS.iter().map(op_json).collect::<Vec<Value>>(),
+            })),
             None => Ok(json!({
+                "rules": rules_json(),
+                "count": OPS.len(),
                 "ops": OPS.iter().map(|o| json!({"name": o.name, "summary": o.summary})).collect::<Vec<Value>>(),
             })),
             Some(name) => {
@@ -750,13 +849,7 @@ impl Api {
                     .iter()
                     .find(|o| o.name == name.as_str())
                     .ok_or_else(|| ApiError::new(Code::NotFound, format!("沒有這個操作：{name}")).with_hint("執行 ops 可以看全部操作名稱"))?;
-                let example: Value = serde_json::from_str(doc.example).expect("操作說明的範例必須是合法 JSON");
-                Ok(json!({
-                    "name": doc.name,
-                    "summary": doc.summary,
-                    "params": doc.params.iter().map(param_json).collect::<Vec<Value>>(),
-                    "example": example,
-                }))
+                Ok(op_json(doc))
             }
         }
     }
@@ -764,27 +857,11 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
-    use crate::args::OpsArgs;
+    use crate::args::{NewArgs, OpsArgs, RunArgs};
     use crate::ops::Op;
-    use crate::{Api, Code, Paths};
+    use crate::{test_dir, Api, Code, Paths};
     use serde_json::Value;
     use std::collections::BTreeSet;
-
-    /// 所有 `Op` 變體的操作名稱；新增變體時這裡與 `OPS` 都要更新。
-    const VARIANTS: &[&str] = &[
-        "add_prim", "translate", "rotate", "scale", "set_transform", "set_params", "set_color", "set_hidden", "rename", "delete",
-        "group", "ungroup", "duplicate", "add_face", "add_sketch", "extrude", "revolve", "boolean", "pattern", "align", "import",
-        "convert_mesh", "fillet", "chamfer", "shell", "face_extrude", "add_constraint", "remove_constraint",
-        "update_dimension", "set_constraint_enabled", "import_assembly", "reimport_assembly",
-        "set_instance_hidden", "add_part_to_library", "add_solid_to_library", "rename_part", "set_part_color", "delete_part",
-        "add_instance", "reimport_part", "set_explode", "set_explode_override", "add_hole_spec",
-        "update_hole_spec", "delete_hole_spec", "add_hole", "delete_hole", "set_hole_spec",
-        "replace_hole_spec", "capture_shared_hole", "rename_shared_hole", "delete_shared_hole",
-        "apply_shared_hole", "delete_shared_hole_use", "update_shared_hole", "undo", "redo",
-        "nurbs", "set_nurbs_points", "snap_face", "smart_scale", "text_extrude", "face_to_sketch", "edge_tweak",
-        "set_material", "show_all", "set_sketch_entities", "set_explode_objects", "add_annotation", "remove_annotation",
-        "clear_annotations", "set_constraint_reference", "add_constraint_replacing",
-    ];
 
     #[test]
     fn 每個範例都能反序列化成_op() {
@@ -796,26 +873,191 @@ mod tests {
         }
     }
 
+    /// 從 `ops/mod.rs` 原始碼解析 `Op` enum 的變體與欄位（防脫節守門）：
+    /// 新增／改名變體或欄位但忘了更新說明表，CI 直接爆。
+    /// 解析規則對應目前寫法：變體在 4 空格縮排、欄位在 8 空格縮排或同行
+    /// `{ a: T, b: U }`；`#[serde(...)]` 屬性行跳過。
+    fn op_enum_fields() -> std::collections::BTreeMap<String, BTreeSet<String>> {
+        let src = include_str!("ops/mod.rs");
+        let start = src.find("pub enum Op {").expect("找不到 Op enum");
+        let body = &src[start..];
+        let end = body.find("\n}\n").expect("找不到 Op enum 結尾");
+        let mut map: std::collections::BTreeMap<String, BTreeSet<String>> = Default::default();
+        let mut current: Option<String> = None;
+        for line in body[..end].lines().skip(1) {
+            let trimmed = line.trim();
+            if trimmed.is_empty()
+                || trimmed.starts_with("//")
+                || trimmed.starts_with("#[")
+                || trimmed.starts_with('}')
+            {
+                continue;
+            }
+            if line.starts_with("    ") && !line.starts_with("        ") {
+                // 變體行：PascalCase 名稱，後接 `{`、`,` 或同行欄位
+                let name: String = trimmed.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+                assert!(!name.is_empty(), "無法解析 Op 變體行：{line}");
+                let snake = name
+                    .chars()
+                    .enumerate()
+                    .flat_map(|(i, c)| {
+                        if c.is_ascii_uppercase() && i > 0 {
+                            vec!['_', c.to_ascii_lowercase()]
+                        } else {
+                            vec![c.to_ascii_lowercase()]
+                        }
+                    })
+                    .collect::<String>();
+                let mut fields = BTreeSet::new();
+                if let (Some(a), Some(b)) = (line.find('{'), line.rfind('}')) {
+                    if b > a {
+                        for part in line[a + 1..b].split(',') {
+                            if let Some((field, _)) = part.split_once(':') {
+                                let field = field.trim().trim_start_matches("#[serde(default)]").trim();
+                                if !field.is_empty() {
+                                    fields.insert(field.to_owned());
+                                }
+                            }
+                        }
+                    }
+                }
+                current = Some(snake.clone());
+                map.insert(snake, fields);
+            } else if line.starts_with("        ") {
+                if let (Some(cur), Some((field, _))) = (&current, trimmed.split_once(':')) {
+                    let field = field.trim();
+                    if field.chars().all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit())
+                        && !field.is_empty()
+                    {
+                        map.get_mut(cur).unwrap().insert(field.to_owned());
+                    }
+                }
+            }
+        }
+        map
+    }
+
     #[test]
-    fn 操作名稱不重複且涵蓋所有變體() {
+    fn 說明表與_op_enum_變體及欄位一致() {
+        let expected = op_enum_fields();
         let names: Vec<&str> = super::OPS.iter().map(|o| o.name).collect();
         let unique: BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), names.len(), "操作名稱重複");
-        let expected: BTreeSet<&str> = VARIANTS.iter().copied().collect();
-        assert_eq!(unique, expected, "說明表與 Op 變體不一致");
+        let expected_names: BTreeSet<&str> = expected.keys().map(String::as_str).collect();
+        assert_eq!(unique, expected_names, "說明表與 Op 變體不一致（缺或多出操作）");
+        for doc in super::OPS {
+            let documented: BTreeSet<String> = doc.params.iter().map(|p| p.name.to_owned()).collect();
+            assert_eq!(
+                documented.len(),
+                doc.params.len(),
+                "{} 參數名稱重複",
+                doc.name
+            );
+            assert_eq!(
+                &documented, &expected[doc.name],
+                "{} 說明表參數與 Op 欄位不一致",
+                doc.name
+            );
+            for p in doc.params {
+                if let Some(d) = p.default {
+                    let _: Value = serde_json::from_str(d)
+                        .unwrap_or_else(|e| panic!("{}.{} default 不是合法 JSON：{e}", doc.name, p.name));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ops_detail_一次回全部完整說明與規則() {
+        let api = Api::new(Paths::unrestricted());
+        let v = api.ops(&OpsArgs { name: None, detail: true }).unwrap();
+        assert_eq!(v["count"], super::OPS.len());
+        assert_eq!(v["rules"]["units"], "mm");
+        let ops = v["ops"].as_array().unwrap();
+        assert_eq!(ops.len(), super::OPS.len());
+        let add_prim = ops.iter().find(|o| o["name"] == "add_prim").unwrap();
+        let kind = add_prim["params"].as_array().unwrap().iter().find(|p| p["name"] == "kind").unwrap();
+        assert!(kind["enum"].as_array().unwrap().iter().any(|e| e == "box"));
+        let pos = add_prim["params"].as_array().unwrap().iter().find(|p| p["name"] == "pos").unwrap();
+        assert_eq!(pos["default"], serde_json::json!([0, 0, 0]));
+        // 清單模式仍只有名稱與摘要（相容舊呼叫端）
+        let list = api.ops(&OpsArgs { name: None, detail: false }).unwrap();
+        assert!(list["ops"][0].get("params").is_none());
     }
 
     #[test]
     fn ops_add_prim_回傳參數() {
         let api = Api::new(Paths::unrestricted());
-        let v = api.ops(&OpsArgs { name: Some("add_prim".into()) }).unwrap();
+        let v = api.ops(&OpsArgs { name: Some("add_prim".into()), detail: false }).unwrap();
         assert!(!v["params"].as_array().unwrap().is_empty());
     }
 
     #[test]
     fn 找不到的操作回傳_not_found() {
         let api = Api::new(Paths::unrestricted());
-        let err = api.ops(&OpsArgs { name: Some("nope".into()) }).unwrap_err();
+        let err = api.ops(&OpsArgs { name: Some("nope".into()), detail: false }).unwrap_err();
         assert_eq!(err.code, Code::NotFound);
+    }
+
+    /// `skills/drawing123d/examples/` 的範例庫：每個範例都要能反序列化成
+    /// `Op`，而且在空白專案上 dry-run 整批通過（含幾何驗算、不寫檔），
+    /// 保證 skill 文件裡的範例跟目前的操作目錄一致。
+    #[test]
+    fn 範例庫五個範例都能反序列化並_dry_run_通過() {
+        // 路徑相對本檔（crates/automation/src/）：../../../ 回到 repo 根目錄
+        let examples: [(&str, &str); 5] = [
+            (
+                "bracket",
+                include_str!("../../../skills/drawing123d/examples/bracket.json"),
+            ),
+            (
+                "enclosure",
+                include_str!("../../../skills/drawing123d/examples/enclosure.json"),
+            ),
+            (
+                "flange",
+                include_str!("../../../skills/drawing123d/examples/flange.json"),
+            ),
+            (
+                "sketch-extrude",
+                include_str!("../../../skills/drawing123d/examples/sketch-extrude.json"),
+            ),
+            (
+                "threaded-part",
+                include_str!("../../../skills/drawing123d/examples/threaded-part.json"),
+            ),
+        ];
+        for (name, raw) in examples {
+            let ops: Vec<Value> = serde_json::from_str(raw)
+                .unwrap_or_else(|e| panic!("{name} 範例不是合法的 JSON 陣列：{e}"));
+            assert!(!ops.is_empty(), "{name} 範例不可是空陣列");
+            for op in &ops {
+                let mut v = op.clone();
+                // `as` 是 run 的別名欄位，不屬於 Op
+                v.as_object_mut()
+                    .unwrap_or_else(|| panic!("{name} 範例的操作必須是物件：{op}"))
+                    .remove("as");
+                serde_json::from_value::<Op>(v)
+                    .unwrap_or_else(|e| panic!("{name} 範例的操作無法解析成 Op：{e}（{op}）"));
+            }
+            let dir = test_dir(&format!("examples-{name}"));
+            let mut api = Api::new(Paths::rooted(&dir).unwrap());
+            api.create(&NewArgs { file: "p.d123".into(), force: false })
+                .unwrap_or_else(|e| panic!("{name} 建立空白專案失敗：{e:?}"));
+            let op_count = ops.len();
+            let v = api
+                .run(&RunArgs { file: "p.d123".into(), ops, dry_run: true, ..Default::default() })
+                .unwrap_or_else(|e| panic!("{name} 範例 dry-run 失敗：{e:?}"));
+            assert_eq!(v["saved"], false, "{name} dry-run 不可寫檔");
+            assert_eq!(
+                v["results"].as_array().unwrap().len(),
+                op_count,
+                "{name} 每個操作都要有結果"
+            );
+            assert!(
+                !v["info"]["objects"].as_array().unwrap().is_empty(),
+                "{name} dry-run 後應有物件"
+            );
+        }
     }
 }

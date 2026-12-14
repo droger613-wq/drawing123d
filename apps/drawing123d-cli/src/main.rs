@@ -49,7 +49,7 @@ fn main() -> ExitCode {
             limit: m.get_one::<usize>("limit").copied(),
             offset: m.get_one::<usize>("offset").copied().unwrap_or(0),
         }),
-        "ops" => api.ops(&OpsArgs { name: m.get_one::<String>("name").cloned() }),
+        "ops" => api.ops(&OpsArgs { name: m.get_one::<String>("name").cloned(), detail: m.get_flag("detail") }),
         "export" => api.export(&ExportArgs {
             file: text("file"),
             out: text("out"),
