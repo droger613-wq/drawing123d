@@ -21,13 +21,13 @@
 //! 規格視窗內每條規格可展開已打螺孔管理樹（宿主＋位置＋深度），
 //! 點一列選取宿主並定位，每列可刪除；零件模板孔分開標示。
 
-use crate::library_panel::{def_window, def_window_width, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse};
+use crate::library_panel::{dock_scroll, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse, DefView};
 use crate::App;
 use doc::{
     suggested_thread_turns, HoleCountersink, HoleDepth, HoleSpec, HoleTarget, PartLibraryEntry,
     SceneNode, ThreadProfile, THREAD_PRESETS,
 };
-use eframe::egui::{self, Context, Key, Rect, RichText};
+use eframe::egui::{self, Context, Key, RichText};
 use glam::{DMat4, DVec3};
 use session::{Command, HoleSpecScope};
 use std::collections::HashMap;
@@ -917,12 +917,17 @@ impl App {
     /// 每列可把全部引用該規格的孔批次改指到另一規格；每條規格
     /// 展開已打螺孔管理樹（宿主＋位置＋貫穿／盲孔深度），點一列
     /// 選取宿主並定位、每列可刪除（零件模板孔分開標示）。
-    pub(crate) fn holes_panel_ui(&mut self, ctx: &Context, stage: Rect) {
+    pub(crate) fn holes_panel_ui(&mut self, ui: &mut egui::Ui, view: DefView) {
         // 編輯零件期間照常可用（0.23.1）：場景種入了原文件規格，
         // 打的孔完成編輯時同步回零件定義與全部連結零件
-        if !self.holes.open || self.session.shared_hole_editing().is_some() {
+        if !self.holes.open {
             return;
         }
+        if self.session.shared_hole_editing().is_some() {
+            ui.weak(self.tr("panel.dock.editing_busy"));
+            return;
+        }
+        let ctx = ui.ctx().clone();
         self.validate_hole_state();
         let use_label = self.tr("panel.holes.use_spec").to_owned();
         let edit_label = self.tr("panel.parts.edit").to_owned();
@@ -987,29 +992,28 @@ impl App {
             heading: None,
             empty: self.tr("panel.holes.empty").to_owned(),
             empty_hint: self.tr("panel.holes.empty_hint").to_owned(),
-            no_uses: self.tr("panel.shared.no_uses").to_owned(),
             delete_use: self.tr("panel.holes.delete_hole").to_owned(),
+            use_prefix: Some(self.tr("panel.dock.holes_prefix").to_owned()),
+            uses_empty: self.tr("panel.dock.holes_none").to_owned(),
         };
-        let title = self.tr("panel.holes.title").to_owned();
         let add_label = self.tr("panel.holes.add_spec").to_owned();
         let replace_label = self.tr("panel.holes.replace_to").to_owned();
         let batch_label = self.tr("panel.holes.batch_apply").to_owned();
         let now_sec = ctx.input(|i| i.time);
-        let width = def_window_width(stage, 360.0);
-        let default_pos = stage.left_top() + egui::vec2(636.0, 10.0);
-
-        let mut open = true;
         let mut search = std::mem::take(&mut self.holes.search);
         let mut replace_targets = std::mem::take(&mut self.holes.replace_targets);
         let mut add = false;
         let mut replace_all: Option<(String, String)> = None;
         let mut event = None;
-        def_window(ctx, stage, title, width, default_pos, &mut open, "hole_specs_scroll", |ui| {
+        if view == DefView::Uses {
+            event = self.def_list_ui(ui, &texts, &rows, &mut search, view, |_, _| {});
+        } else {
+        dock_scroll(ui, "hole_specs_scroll", |ui| {
             if ui.button(add_label.as_str()).clicked() {
                 add = true;
             }
             // 每列：把全部引用這條規格的孔批次改指到另一條規格
-            event = self.def_list_ui(ui, &texts, &rows, &mut search, |ui, i| {
+            event = self.def_list_ui(ui, &texts, &rows, &mut search, view, |ui, i| {
                 let row_id = &rows[i].id;
                 if options.len() < 2 {
                     return;
@@ -1039,9 +1043,9 @@ impl App {
                 self.hole_controls_ui(ui);
             }
         });
+        }
         self.holes.search = search;
         self.holes.replace_targets = replace_targets;
-        self.holes.open &= open;
         if add {
             self.open_add_hole_spec_dialog();
         }

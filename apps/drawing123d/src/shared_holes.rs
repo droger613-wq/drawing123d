@@ -15,7 +15,7 @@
 //! 下半是定義管理區（改名／刪除定義＋每顆共用孔展開已挖洞管理樹：
 //! 點選選取宿主並定位、每列可刪除，見 `collect_shared_hole_uses`）。
 
-use crate::library_panel::{def_window, def_window_width, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse};
+use crate::library_panel::{dock_scroll, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse, DefView};
 use crate::App;
 use doc::{PartLibraryEntry, SceneNode, SharedHoleTarget};
 use eframe::egui::{self, Context, Key, Rect, RichText};
@@ -418,45 +418,46 @@ impl App {
     /// 預設位置與物件樹（左上）、零件庫（其右）、螺紋孔規格窗
     /// （holes.rs 預設 636,10）錯開：寬畫面放右側偏下，窄畫面縮寬
     /// 並改放左上偏下，constrain_to 保證收進畫面內。
-    pub(crate) fn shared_holes_window_ui(&mut self, ctx: &Context, stage: Rect) {
+    pub(crate) fn shared_holes_window_ui(&mut self, ui: &mut egui::Ui, view: DefView) {
         // 編輯零件期間照常可用（0.23.1，見 holes.rs 同名註解）
-        if !self.shared.open || self.session.shared_hole_editing().is_some() {
+        if !self.shared.open {
+            return;
+        }
+        if self.session.shared_hole_editing().is_some() {
+            ui.weak(self.tr("panel.dock.editing_busy"));
             return;
         }
         self.validate_shared_hole_state();
-        let width = def_window_width(stage, 340.0);
-        let default_pos = if stage.width() >= 1000.0 {
-            stage.left_top() + egui::vec2(638.0, 64.0)
-        } else {
-            stage.left_top() + egui::vec2(10.0, 104.0)
-        };
-        let title = self.tr("panel.shared.title").to_owned();
+        let ctx = ui.ctx().clone();
         let capture_label = self.tr("panel.shared.capture").to_owned();
         let texts = DefTexts {
             heading: Some(self.tr("panel.shared.defs_title").to_owned()),
             empty: self.tr("panel.shared.empty").to_owned(),
             empty_hint: self.tr("panel.shared.empty_hint").to_owned(),
-            no_uses: self.tr("panel.shared.no_uses").to_owned(),
             delete_use: self.tr("panel.holes.delete_hole").to_owned(),
+            use_prefix: Some(self.tr("panel.dock.shared_prefix").to_owned()),
+            uses_empty: self.tr("panel.dock.shared_none").to_owned(),
         };
         let (rows, refs) = self.shared_rows();
         let now_sec = ctx.input(|i| i.time);
-        let mut open = true;
         let mut search = std::mem::take(&mut self.shared.search);
         let mut capture = false;
         let mut event = None;
         let mut delete_use = None;
-        def_window(ctx, stage, title, width, default_pos, &mut open, "shared_holes_window_scroll", |ui| {
-            if ui.button(capture_label.as_str()).clicked() {
-                capture = true;
-            }
-            event = self.def_list_ui(ui, &texts, &rows, &mut search, |_, _| {});
-            if !rows.is_empty() {
-                delete_use = self.shared_hole_controls_ui(ui);
-            }
-        });
+        if view == DefView::Defs {
+            dock_scroll(ui, "shared_holes_window_scroll", |ui| {
+                if ui.button(capture_label.as_str()).clicked() {
+                    capture = true;
+                }
+                event = self.def_list_ui(ui, &texts, &rows, &mut search, view, |_, _| {});
+                if !rows.is_empty() {
+                    delete_use = self.shared_hole_controls_ui(ui);
+                }
+            });
+        } else {
+            event = self.def_list_ui(ui, &texts, &rows, &mut search, view, |_, _| {});
+        }
         self.shared.search = search;
-        self.shared.open &= open;
         if capture {
             self.open_capture_dialog();
         }

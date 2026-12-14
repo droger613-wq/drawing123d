@@ -123,6 +123,9 @@ pub enum Command {
     /// 設定爆炸百分比（V0.19 階段 3）：0 = 歸位。滑桿拖動中只預覽，
     /// 放開才送這個指令，所以整段拖動只記一筆 Undo。
     SetExplode { percent: f64 },
+    /// 設定爆炸對象與百分比（0.24.1）：選取兩個以上一般物件（實體、草圖、群組）
+    /// 也能爆炸。`ids` 只留頂層實體／草圖／群組，單筆 Undo；沒有任何變化不記歷程。
+    SetExplodeObjects { ids: Vec<String>, percent: f64 },
     /// 設定單一實例的爆炸方向／距離覆寫（皆 `None` = 恢復預設），單筆 Undo。
     /// `assembly_id` 為 `None` 時 `instance_id` 指 Instance 節點。
     SetExplodeOverride { assembly_id: Option<String>, instance_id: String, dir: Option<Vec3>, dist: Option<f64> },
@@ -456,7 +459,7 @@ fn node_has_explodable(doc: &Doc, id: &str) -> bool {
             _ => false,
         }
     }
-    doc.find(id).is_some_and(walk)
+    doc.explode_ids.iter().any(|e| e == id) || doc.find(id).is_some_and(walk)
 }
 
 /// 零件編輯進行中的狀態：編輯場景是 `Session::doc` 本身（只有一顆
@@ -667,6 +670,7 @@ impl Session {
                     | Command::ReimportAssembly { .. }
                     | Command::SetInstanceHidden { .. }
                     | Command::SetExplode { .. }
+                    | Command::SetExplodeObjects { .. }
                     | Command::SetExplodeOverride { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
@@ -690,6 +694,7 @@ impl Session {
                     | Command::ReimportAssembly { .. }
                     | Command::SetInstanceHidden { .. }
                     | Command::SetExplode { .. }
+                    | Command::SetExplodeObjects { .. }
                     | Command::SetExplodeOverride { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
@@ -837,6 +842,22 @@ impl Session {
                     return Ok(explode_msg(percent));
                 }
                 let prev = self.doc.to_data();
+                self.doc.set_explode_percent(percent);
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(explode_msg(percent))
+            }
+            Command::SetExplodeObjects { ids, percent } => {
+                if !percent.is_finite() {
+                    return Err("爆炸百分比必須為有限數值".into());
+                }
+                let percent = percent.clamp(0.0, 100.0);
+                let prev = self.doc.to_data();
+                let ids_changed = self.doc.set_explode_ids(&ids);
+                let percent_changed = (percent - self.doc.explode_percent).abs() >= 1e-9;
+                if !percent_changed && !ids_changed {
+                    return Ok(explode_msg(percent));
+                }
                 self.doc.set_explode_percent(percent);
                 self.history.push(&prev);
                 self.dirty = true;
@@ -4780,6 +4801,46 @@ fn step_asm() -> StepAssembly {
         assert_eq!(s.doc.holes_for_target(&target).unwrap().len(), 1);
         s.execute(Command::Undo).unwrap();
         assert_eq!(s.doc.holes_for_target(&target).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn command_set_explode_objects_is_one_undo_step_and_blocks_align() {
+        let mut s = Session::default();
+        let mut ids = Vec::new();
+        for x in [-10.0, 10.0] {
+            s.execute(Command::AddPrim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+                t: geom::Transform { p: [x, 0.0, 0.0], ..Default::default() },
+            })
+            .unwrap();
+            ids.push(s.selection[0].clone());
+        }
+        let msg = s.execute(Command::SetExplodeObjects { ids: ids.clone(), percent: 60.0 }).unwrap();
+        assert_eq!(msg, "爆炸圖 60%");
+        assert_eq!(s.doc.explode_ids, ids);
+        assert_eq!(s.doc.explode_percent, 60.0);
+        // 同樣內容再送一次不記歷程：Undo 一次回到沒有爆炸對象、0%
+        s.execute(Command::SetExplodeObjects { ids: ids.clone(), percent: 60.0 }).unwrap();
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.explode_ids.is_empty());
+        assert_eq!(s.doc.explode_percent, 0.0);
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.explode_ids.len(), 2);
+        // 不存在的 id 被濾掉；非有限百分比拒絕
+        assert!(s.execute(Command::SetExplodeObjects { ids: vec!["nope".into()], percent: 10.0 }).is_ok());
+        assert!(s.doc.explode_ids.is_empty());
+        assert!(s.execute(Command::SetExplodeObjects { ids: ids.clone(), percent: f64::NAN }).is_err());
+        // 爆炸中的物件不能面貼附，需先歸位
+        s.execute(Command::SetExplodeObjects { ids: ids.clone(), percent: 50.0 }).unwrap();
+        let r = s.execute(Command::SnapFace {
+            id: ids[0].clone(),
+            from_point: [0.0, 0.0, 0.0],
+            from_normal: [0.0, 0.0, 1.0],
+            to_point: [5.0, 0.0, 0.0],
+            to_normal: [0.0, 0.0, 1.0],
+        });
+        assert!(r.is_err(), "爆炸狀態下不能面貼附");
     }
 
     #[test]

@@ -356,6 +356,11 @@ impl App {
         if self.cancel_hole_tool() {
             return;
         }
+        // 物件樹功能開著（兩側面板顯示中）：Esc 收起面板，工具列「物件樹」跟著恢復
+        if self.dock.visible {
+            self.dock_hide();
+            return;
+        }
         // 放置與縮放面板自行處理 Esc
         if self.panels.place.is_some() || self.scale_panel_open() {
             return;
@@ -1129,7 +1134,7 @@ impl App {
                 }
             }
         }
-        for sk in self.session.doc.sketches(false).into_iter().filter(|s| s.top_id == top_id) {
+        for sk in self.session.doc.sketches_display_at(false, self.explode_percent()).into_iter().filter(|s| s.top_id == top_id) {
             for e in &sk.node.entities {
                 for p in sample_entity(e, 24) {
                     add(sk.world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3());

@@ -5,6 +5,8 @@ mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;
 mod core_msg;
+mod dock;
+mod face_snap;
 mod feature_ctrl;
 mod gizmo_ctrl;
 mod holes;
@@ -188,6 +190,10 @@ struct App {
     picked_hole: Option<hole_pick::PickedHole>,
     hole_props: side_panels::HolePropsState,
     hover_sub: Option<HoverSub>,
+    /// 打孔／共用孔／面貼齊時游標下的面特徵吸附點（0.24.1，見 face_snap.rs）。
+    face_snap_hover: Option<viewport::facesnap::FaceSnapPoint>,
+    /// 左右停靠面板狀態（0.24.1，見 dock.rs）。
+    dock: dock::DockState,
     sketch_regions: HashMap<String, Vec<SketchRegion>>,
     requested_regions: HashSet<String>,
     sketch_session: Option<SketchSession>,
@@ -258,6 +264,8 @@ impl App {
             picked_hole: None,
             hole_props: Default::default(),
             hover_sub: None,
+            face_snap_hover: None,
+            dock: dock::DockState::default(),
             sketch_regions: HashMap::new(),
             requested_regions: HashSet::new(),
             sketch_session: None,
@@ -1484,6 +1492,7 @@ impl App {
         if let Some(SubSelection::Edges { solid_id, edges, .. }) = &self.sub_sel {
             push_edge_hi(solid_id, edges, [0.05, 0.45, 0.98, 0.98], 4.0, false);
         }
+        point_markers.extend(self.face_snap_marker());
         if let Some(HoverSub::Vertex { point }) = &self.hover_sub {
             point_markers.push(PointMarker {
                 pos: *point,
@@ -1502,9 +1511,14 @@ impl App {
         }
 
         // 3. 場景中所有可見草圖的封閉填色區與線條繪製
-        for mut sk in self.session.doc.sketches(false) {
+        let align_preview = self.arrange_preview();
+        for mut sk in self.session.doc.sketches_display_at(false, self.explode_percent()) {
             if let Some(d) = self.input.drag_delta(sk.top_id) {
                 sk.world = DMat4::from_translation(d) * sk.world;
+            }
+            // 對齊預覽：草圖與 2D 面也跟著懸停的對齊方式移動
+            if let Some((_, d)) = align_preview.iter().find(|(id, _)| id == sk.top_id) {
+                sk.world = DMat4::from_translation(*d) * sk.world;
             }
             if let Some((id, m)) = self.resize_preview()
                 && id == sk.top_id
@@ -1766,6 +1780,34 @@ impl App {
             // 組裝 proto 列的「納入零件庫」仍在組裝樹（assembly_ctrl），
             // proto 不是可選取節點、情境列無法指明哪一個 proto。
         });
+        // 實體與零件節點底下列出各自的螺紋孔與共用孔（0.24.1 停靠面板的完整物件樹）
+        let (own_holes, own_shared) = match node {
+            SceneNode::Solid(s) => (Some(&s.holes), Some(&s.shared_holes)),
+            SceneNode::Instance(i) => (Some(&i.holes), Some(&i.shared_holes)),
+            _ => (None, None),
+        };
+        let mut hole_rows: Vec<String> = Vec::new();
+        if let Some(holes) = own_holes {
+            let prefix = self.tr("panel.dock.holes_prefix").to_owned();
+            for (n, h) in holes.iter().enumerate() {
+                let spec = self.session.doc.hole_specs.iter().find(|s| s.id == h.spec_id).map(|s| s.name.as_str()).unwrap_or("?");
+                hole_rows.push(format!("◦ {prefix} {}（{spec}）", n + 1));
+            }
+        }
+        if let Some(shared) = own_shared {
+            let prefix = self.tr("panel.dock.shared_prefix").to_owned();
+            for (n, h) in shared.iter().enumerate() {
+                let def = self.session.doc.part_library.shared_holes.iter().find(|s| s.id == h.shared_id).map(|s| s.name.as_str()).unwrap_or("?");
+                hole_rows.push(format!("◦ {prefix} {}（{def}）", n + 1));
+            }
+        }
+        if !hole_rows.is_empty() {
+            ui.indent(format!("holes_{}", node.id()), |ui| {
+                for row in &hole_rows {
+                    ui.label(egui::RichText::new(row).size(12.0).color(ui_kit::LIGHT_CAD.muted));
+                }
+            });
+        }
         if let SceneNode::Assembly(a) = node
             && self.assembly_is_expanded(&a.id)
         {
@@ -2099,9 +2141,12 @@ impl eframe::App for App {
             self.mat_picker.sync_from(flat.mat, &flat.color);
         }
 
+        self.dock_sync();
         self.toolbar_ui(ui);
 
         self.status_bar_ui(ui);
+        // 左右停靠面板要在 CentralPanel 之前加入，視口才會讓出位置
+        self.dock_ui(ui);
 
         // 浮動材質與顏色視窗
         // 語系改變時重建材質名稱表（與 inspector 各自一份，只在語系不同時重建）
@@ -2222,6 +2267,7 @@ impl eframe::App for App {
                     ],
                 },
             );
+            self.draw_face_snap_label(ui, rect);
 
             for ev in events {
                 match ev {
@@ -2312,6 +2358,7 @@ impl eframe::App for App {
                         let pick_filter = self.effective_pick_filter();
                         let (orig, dir) = self.camera.ray_from_screen(local_x, local_y, width, height);
                         let alt_no_snap = ctx.input(|i| i.modifiers.alt);
+                        self.face_snap_hover = None;
                         if self.panels.place.is_some() {
                             self.place_hover(orig, dir, alt_no_snap);
                             self.hovered_top_id = None;
@@ -2320,6 +2367,8 @@ impl eframe::App for App {
                             self.arrange_hover(orig, dir, local_x, local_y, width, height);
                         } else if self.picking_revolve_axis() {
                             self.revolve_axis_hover(orig, dir, local_x, local_y, width, height);
+                        } else if (self.holes.armed || self.shared.armed) && self.sketch_session.is_none() {
+                            self.face_snap_hover_update(orig, dir, local_x, local_y, width, height);
                         } else if let Some(ss) = &mut self.sketch_session {
                             // v0.18 Stage 5：拖曳中不更新 hover，免得 hover_snap 蓋掉拖曳位置。
                             if !ss.drag_active()
@@ -2389,6 +2438,7 @@ impl eframe::App for App {
                         self.input.pointer_on_stage = false;
                         self.place_leave();
                         self.arrange_leave();
+                        self.face_snap_hover = None;
                         if let Some(fs) = &mut self.feature_session {
                             fs.axis_hover = None;
                         }
@@ -2543,14 +2593,20 @@ impl eframe::App for App {
                             // （fallback 拾取：同面連打不必等新網格算完）
                             let solids = self.collect_solid_pick_targets_fallback(true);
                             match pick_scene_solid(orig, dir, &solids) {
-                                Some(hit) => self.shared_hole_click(hit),
+                                Some(hit) => {
+                                    let hit = self.snap_hit_to_face(hit, local_x, local_y, width, height);
+                                    self.shared_hole_click(hit)
+                                }
                                 None => self.set_err(self.tr("err.shared.need_face").to_owned()),
                             }
                         } else if self.holes.armed {
                             // 打孔工具：點 Instance 的面就打孔，不走一般選取
                             let solids = self.collect_solid_pick_targets_fallback(true);
                             match pick_scene_solid(orig, dir, &solids) {
-                                Some(hit) => self.hole_click(hit),
+                                Some(hit) => {
+                                    let hit = self.snap_hit_to_face(hit, local_x, local_y, width, height);
+                                    self.hole_click(hit)
+                                }
                                 None => self.set_err(self.tr("err.holes.need_face").to_owned()),
                             }
                         } else {
@@ -2671,18 +2727,11 @@ impl eframe::App for App {
         if let Some(stage) = vp_rect_for_prompt {
             self.picked_hole_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
-            self.side_rail_ui(&ctx, stage);
             self.hole_props_ui(&ctx, stage);
-            // 物件樹下拉四功能各自獨立視窗，入口在上方工具列
-            // 「物件樹」分類：零件庫（parts_panel_ui）、共用孔
-            // （shared_holes_window_ui）、螺紋孔規格（holes_panel_ui）、
-            // 爆炸圖（exploded_window_ui，含場景物件樹與屬性）。
-            self.exploded_window_ui(&ctx, stage);
-            self.parts_panel_ui(&ctx, stage);
+            // 物件樹、屬性、零件庫、共用孔、螺紋孔都在左右停靠面板（dock.rs），
+            // 工具列「物件樹」分類的按鈕切換右側分頁。
             self.part_edit_banner_ui(&ctx, stage);
             self.shared_hole_edit_banner_ui(&ctx, stage);
-            self.shared_holes_window_ui(&ctx, stage);
-            self.holes_panel_ui(&ctx, stage);
             self.drive_screenshot(&ctx, stage);
         }
 
@@ -2944,7 +2993,7 @@ impl App {
     fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {
         self.session
             .doc
-            .sketches(false)
+            .sketches_display_at(false, self.explode_percent())
             .into_iter()
             .map(|sk| {
                 let sig = sketch_entities_sig(&sk.node.entities);

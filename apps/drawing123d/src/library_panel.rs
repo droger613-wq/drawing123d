@@ -7,7 +7,7 @@
 //! 自己的動作。這裡不碰文件、不發指令。
 
 use crate::App;
-use eframe::egui::{self, Color32, Context, CornerRadius, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
 use ui_kit::LIGHT_CAD;
 
 /// 定義數達到這個數目才顯示搜尋框（少的時候一眼就看得完）。
@@ -82,8 +82,21 @@ pub(crate) struct DefTexts {
     pub(crate) heading: Option<String>,
     pub(crate) empty: String,
     pub(crate) empty_hint: String,
-    pub(crate) no_uses: String,
     pub(crate) delete_use: String,
+    /// 使用處在左側物件樹的顯示前綴（例如「螺紋孔」）。有值時依宿主分組、
+    /// 每列寫成「前綴 序號・定義名」；沒有值時直接列出每一項的名稱。
+    pub(crate) use_prefix: Option<String>,
+    /// 左側物件樹沒有任何項目時的提示。
+    pub(crate) uses_empty: String,
+}
+
+/// 定義清單的畫法：右側停靠面板畫定義，左側物件樹畫使用處（已套用的物件）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DefView {
+    /// 只畫定義（搜尋、按鈕、明細），不畫使用處。
+    Defs,
+    /// 只畫使用處，依宿主分組。
+    Uses,
 }
 
 /// 清單上的一次點擊。索引是 `rows` 裡的位置（不受搜尋過濾影響）。
@@ -107,37 +120,12 @@ pub(crate) fn matches_search(rows: &[DefRow], query: &str) -> Vec<usize> {
         .collect()
 }
 
-/// 庫視窗的外框：固定寬度、預設位置、收進畫面、內容在單一捲動區。
-pub(crate) fn def_window(
-    ctx: &Context,
-    stage: Rect,
-    title: String,
-    width: f32,
-    default_pos: egui::Pos2,
-    open: &mut bool,
-    scroll_salt: &str,
-    body: impl FnOnce(&mut egui::Ui),
-) {
-    let mut still_open = true;
-    egui::Window::new(title)
-        .open(&mut still_open)
-        .default_pos(default_pos)
-        .default_width(width)
-        .resizable(false)
-        .constrain_to(stage)
-        .show(ctx, |ui| {
-            ui.set_width(width);
-            egui::ScrollArea::vertical()
-                .id_salt(scroll_salt)
-                .max_height((stage.height() - 90.0).max(160.0))
-                .show(ui, body);
-        });
-    *open &= still_open;
-}
-
-/// 視窗寬度：最寬 `max`，窄畫面縮到能放進去（至少 240）。
-pub(crate) fn def_window_width(stage: Rect, max: f32) -> f32 {
-    max.min((stage.width() - 20.0).max(240.0))
+/// 停靠面板內的捲動區：內容超出高度時才捲動，不再有浮動視窗外框。
+pub(crate) fn dock_scroll(ui: &mut egui::Ui, scroll_salt: &str, body: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::vertical()
+        .id_salt(scroll_salt)
+        .auto_shrink([false, false])
+        .show(ui, body);
 }
 
 impl App {
@@ -150,9 +138,13 @@ impl App {
         texts: &DefTexts,
         rows: &[DefRow],
         search: &mut String,
+        view: DefView,
         mut row_extra: impl FnMut(&mut egui::Ui, usize),
     ) -> Option<DefEvent> {
         let mut event = None;
+        if view == DefView::Uses {
+            return self.def_uses_ui(ui, texts, rows);
+        }
         if let Some(heading) = &texts.heading {
             ui.separator();
             ui.label(RichText::new(heading.as_str()).strong().size(12.5));
@@ -216,53 +208,72 @@ impl App {
                     .size(11.0)
                     .color(LIGHT_CAD.muted),
             );
-            // 已用位置：展開列出全部，點一列選取並定位
-            ui.push_id(row.id.as_str(), |ui| {
-                egui::CollapsingHeader::new(RichText::new(row.uses_header.as_str()).size(11.5))
-                    .default_open(false)
-                    .show(ui, |ui| {
-                        if row.uses.is_empty() {
-                            ui.label(
-                                RichText::new(texts.no_uses.as_str())
-                                    .size(11.5)
-                                    .color(LIGHT_CAD.muted),
-                            );
-                        }
-                        for (k, item) in row.uses.iter().enumerate() {
-                            ui.horizontal_wrapped(|ui| {
-                                if !item.pickable {
-                                    ui.label(
-                                        RichText::new(item.label.as_str())
-                                            .size(11.5)
-                                            .color(LIGHT_CAD.muted),
-                                    );
-                                    return;
-                                }
-                                if ui
-                                    .selectable_label(item.selected, item.label.as_str())
-                                    .clicked()
-                                {
-                                    event = Some(DefEvent::PickUse { row: i, item: k });
-                                }
-                                if item.deletable
-                                    && ui.small_button(texts.delete_use.as_str()).clicked()
-                                {
-                                    event = Some(DefEvent::DeleteUse { row: i, item: k });
-                                }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.add_space(18.0);
-                                ui.label(
-                                    RichText::new(item.detail.as_str())
-                                        .size(11.0)
-                                        .color(LIGHT_CAD.muted),
-                                );
-                            });
-                        }
-                    });
-            });
+            // 已用位置改由左側物件樹管理（依分頁篩選），這裡只放定義本身。
             row_extra(ui, i);
             ui.separator();
+        }
+        event
+    }
+
+    /// 左側物件樹的使用處：有 `use_prefix` 時依宿主分組（宿主名稱灰字、底下每顆孔一列，
+    /// 點一列選取並定位、可刪除）；沒有時每個定義一個小標題，底下直接列出各項。
+    fn def_uses_ui(&self, ui: &mut egui::Ui, texts: &DefTexts, rows: &[DefRow]) -> Option<DefEvent> {
+        let mut event = None;
+        let total: usize = rows.iter().map(|r| r.uses.len()).sum();
+        if total == 0 {
+            ui.label(RichText::new(texts.uses_empty.as_str()).size(11.5).color(LIGHT_CAD.muted));
+            return None;
+        }
+        let item_ui = |ui: &mut egui::Ui, text: String, row: usize, k: usize, item: &DefUse, event: &mut Option<DefEvent>| {
+            ui.horizontal_wrapped(|ui| {
+                if !item.pickable {
+                    ui.label(RichText::new(text.as_str()).size(11.5).color(LIGHT_CAD.muted));
+                    return;
+                }
+                if ui.selectable_label(item.selected, text.as_str()).on_hover_text(item.detail.as_str()).clicked() {
+                    *event = Some(DefEvent::PickUse { row, item: k });
+                }
+                if item.deletable && ui.small_button(texts.delete_use.as_str()).clicked() {
+                    *event = Some(DefEvent::DeleteUse { row, item: k });
+                }
+            });
+        };
+        match &texts.use_prefix {
+            Some(prefix) => {
+                // 依宿主名稱分組，保持第一次出現的順序
+                let mut hosts: Vec<(&str, Vec<(usize, usize)>)> = Vec::new();
+                for (i, row) in rows.iter().enumerate() {
+                    for (k, item) in row.uses.iter().enumerate() {
+                        match hosts.iter_mut().find(|(h, _)| *h == item.label.as_str()) {
+                            Some((_, v)) => v.push((i, k)),
+                            None => hosts.push((item.label.as_str(), vec![(i, k)])),
+                        }
+                    }
+                }
+                for (host, members) in hosts {
+                    ui.label(RichText::new(host).size(12.0).color(LIGHT_CAD.muted));
+                    ui.indent(host, |ui| {
+                        for (n, (i, k)) in members.into_iter().enumerate() {
+                            let item = &rows[i].uses[k];
+                            let text = format!("{prefix} {}（{}）", n + 1, rows[i].name);
+                            item_ui(ui, text, i, k, item, &mut event);
+                        }
+                    });
+                }
+            }
+            None => {
+                for (i, row) in rows.iter().enumerate() {
+                    if row.uses.is_empty() {
+                        continue;
+                    }
+                    ui.label(RichText::new(format!("{}  {}", row.name, row.uses_header)).strong().size(12.0));
+                    ui.indent(row.id.as_str(), |ui| {
+                        for (k, item) in row.uses.iter().enumerate() {
+                            item_ui(ui, item.label.clone(), i, k, item, &mut event);
+                        }
+                    });
+                }
+            }
         }
         event
     }

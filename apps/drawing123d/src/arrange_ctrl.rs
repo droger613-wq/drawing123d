@@ -16,6 +16,7 @@ use glam::{DVec3, Vec3};
 use session::Command;
 use ui_kit::icons::Icons;
 use viewport::align::{handle_segment, pick_handle, stem_length};
+use viewport::facesnap::{FaceSnapKind, FaceSnapPoint};
 use viewport::subpick::{face_triangle_positions, pick_scene_solid};
 use viewport::PickHit;
 use viewport_egui::{FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment};
@@ -82,12 +83,17 @@ fn button_text(h: AlignHandle) -> &'static str {
 }
 
 impl App {
-    /// 參與對齊的物體與其世界外框（草圖沒有實體外框，不列入）。
+    /// 參與對齊的物體與其世界外框。除了實體，草圖與 2D 面（矩形面等）也以世界外框參與，
+    /// 所以面和實體、面和面都能做邊緣或中心對齊；群組取底下實體與草圖的聯集。
     fn align_items(&self) -> Vec<(String, BBox)> {
         self.session
             .selection
             .iter()
-            .filter_map(|id| self.bbox_for_ids(Some(std::slice::from_ref(id))).map(|b| (id.clone(), b)))
+            .filter_map(|id| {
+                let solid = self.bbox_for_ids(Some(std::slice::from_ref(id)));
+                let sketch = self.session.doc.sketch_world_bbox(id);
+                combined_box(solid.iter().chain(sketch.iter())).map(|b| (id.clone(), b))
+            })
             .collect()
     }
 
@@ -241,7 +247,16 @@ impl App {
             _ => None,
         };
         let face_hit = match &self.arrange {
-            Some(Arrange::Snap { .. }) => self.pick_snap_face(orig, dir).map(|p| (p.solid_id, p.face_index)),
+            Some(Arrange::Snap { .. }) => {
+                let hit = self.pick_snap_face(orig, dir);
+                // 面貼齊也吸附面的特徵點；附近沒有特徵點時標在面中心（點擊時的預設位置）
+                self.face_snap_hover = hit.as_ref().and_then(|p| {
+                    self.face_snap_for_hit(p, x, y, w, h).or_else(|| {
+                        p.planar.then_some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center })
+                    })
+                });
+                hit.map(|p| (p.solid_id, p.face_index))
+            }
             _ => None,
         };
         match &mut self.arrange {
@@ -272,7 +287,7 @@ impl App {
                     None => self.arrange = None,
                 }
             }
-            Some(Arrange::Snap { .. }) => self.snap_click(orig, dir),
+            Some(Arrange::Snap { .. }) => self.snap_click(orig, dir, x, y, w, h),
             Some(Arrange::Pattern(_)) => self.pattern_click(orig, dir, x, y, w, h),
             Some(Arrange::Measure(_)) => self.measure_click(orig, dir, x, y, w, h),
             // 點其他地方不中斷智慧縮放（確認、取消或 Esc 才離開）
@@ -290,14 +305,19 @@ impl App {
         self.exec(Command::Align { items, handle });
     }
 
-    fn snap_click(&mut self, orig: Vec3, dir: Vec3) {
+    fn snap_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         let hit = self.pick_snap_face(orig, dir);
+        // 平面：吸到游標附近的特徵點，附近沒有就取面中心；曲面取點到的位置
+        let snapped = hit.as_ref().map(|p| match self.face_snap_for_hit(p, x, y, w, h) {
+            Some(s) => s.point,
+            None if p.planar => p.face_center,
+            None => p.point,
+        });
         let rev = self.doc_rev;
         let Some(Arrange::Snap { source, .. }) = &mut self.arrange else { return };
         let Some(src) = source else {
             if let Some(p) = hit {
-                // 平面取面中心，曲面取點到的位置
-                let point = if p.planar { p.face_center } else { p.point };
+                let point = snapped.unwrap_or(p.point);
                 *source = Some(SnapSource {
                     top_id: p.top_id,
                     solid_id: p.solid_id,
@@ -318,7 +338,7 @@ impl App {
             id: src.top_id.clone(),
             from_point: src.point,
             from_normal: src.normal,
-            to_point: v64(if p.planar { p.face_center } else { p.point }),
+            to_point: v64(snapped.unwrap_or(p.point)),
             to_normal: v64(p.normal),
         };
         self.arrange = None;

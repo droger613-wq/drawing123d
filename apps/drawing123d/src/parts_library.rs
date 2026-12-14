@@ -32,7 +32,7 @@
 //! 解析完由 `assembly_import_done` 分流到 `part_reimport_parsed`，
 //! 開 proto 選擇對話框，確認才 `exec(Command::ReimportPart)`。
 
-use crate::library_panel::{def_window, def_window_width, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse};
+use crate::library_panel::{dock_scroll, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse, DefView};
 use crate::App;
 use doc::SceneNode;
 use drawing123d_engine::direct::WorkerTask;
@@ -443,11 +443,16 @@ impl App {
     /// 預設位置在爆炸圖視窗右側、與共用孔／螺紋孔視窗錯開；窄畫面縮寬並改放左上偏下，
     /// constrain_to 保證收進畫面內）。只留零件定義清單＋管理樹，
     /// 共用孔已移出本視窗、獨立成窗。
-    pub(crate) fn parts_panel_ui(&mut self, ctx: &Context, stage: Rect) {
-        // 編輯零件期間原零件庫收起來了，面板不顯示（上方橫幅負責完成／取消）
-        if !self.parts.open || self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+    pub(crate) fn parts_panel_ui(&mut self, ui: &mut egui::Ui, view: DefView) {
+        // 編輯零件期間原零件庫收起來了，面板只顯示提示（上方橫幅負責完成／取消）
+        if !self.parts.open {
             return;
         }
+        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+            ui.weak(self.tr("panel.dock.editing_busy"));
+            return;
+        }
+        let ctx = ui.ctx().clone();
         // 先算好每列的顯示資料（owned），closure 內只收集點擊，之後才 exec
         let add_label = self.tr("panel.parts.add_instance").to_owned();
         let add_hover = self.tr("panel.parts.add_instance_hover").to_owned();
@@ -500,24 +505,20 @@ impl App {
             heading: None,
             empty: self.tr("panel.parts.empty").to_owned(),
             empty_hint: self.tr("panel.parts.empty_hint").to_owned(),
-            no_uses: self.tr("panel.parts.no_instances").to_owned(),
             delete_use: String::new(),
+            use_prefix: None,
+            uses_empty: self.tr("panel.dock.parts_none").to_owned(),
         };
-        let title = self.tr("panel.parts.title").to_owned();
-        let width = def_window_width(stage, 340.0);
-        let default_pos = if stage.width() >= 700.0 {
-            stage.left_top() + egui::vec2(286.0, 10.0)
-        } else {
-            stage.left_top() + egui::vec2(10.0, 56.0)
-        };
-        let mut open = true;
         let mut search = std::mem::take(&mut self.parts.search);
         let mut event = None;
-        def_window(ctx, stage, title, width, default_pos, &mut open, "parts_library_scroll", |ui| {
-            event = self.def_list_ui(ui, &texts, &rows, &mut search, |_, _| {});
-        });
+        if view == DefView::Defs {
+            dock_scroll(ui, "parts_library_scroll", |ui| {
+                event = self.def_list_ui(ui, &texts, &rows, &mut search, view, |_, _| {});
+            });
+        } else {
+            event = self.def_list_ui(ui, &texts, &rows, &mut search, view, |_, _| {});
+        }
         self.parts.search = search;
-        self.parts.open &= open;
         let Some(event) = event else { return };
         match event {
             DefEvent::Button { row, button } => {

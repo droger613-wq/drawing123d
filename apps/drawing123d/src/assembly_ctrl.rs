@@ -655,12 +655,29 @@ impl App {
         self.assembly.explode_preview.unwrap_or(self.session.doc.explode_percent)
     }
 
-    /// 爆炸控制區（爆炸圖視窗頂部）：滑桿 0~100%、
-    /// 歸位按鈕；選取了組裝實例／零件時多方向與距離編輯欄位。
-    /// 沒有組裝／零件時滑桿改顯示提示（視窗下半的場景物件樹與
-    /// 屬性照常可用，不再整區隱藏讓使用者找不到）。
+    /// 目前選取中、可以當爆炸對象的一般物件（頂層實體、草圖、群組）。
+    fn explode_free_selection(&self) -> Vec<String> {
+        self.session
+            .selection
+            .iter()
+            .filter(|id| {
+                matches!(
+                    self.session.doc.get(id),
+                    Some(SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Group(_))
+                )
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// 爆炸控制區（左側物件樹頂部）：滑桿 0~100%、歸位按鈕；選取了組裝實例／零件時
+    /// 多方向與距離編輯欄位。爆炸對象有三種：組裝實例、零件，以及使用者選取的
+    /// 兩個以上一般物件（實體、草圖都算一個）。三種都沒有時滑桿位置改顯示條件說明，
+    /// 不整區隱藏讓使用者找不到。
     pub(crate) fn explode_controls_ui(&mut self, ui: &mut egui::Ui) {
-        if !self.session.doc.has_explodable() {
+        let free_sel = self.explode_free_selection();
+        let stored = self.session.doc.explode_ids.len();
+        if !self.session.doc.has_explodable() && stored == 0 && free_sel.len() < 2 {
             self.assembly.explode_preview = None;
             ui.weak(self.tr("panel.assembly.explode_none_hint"));
             return;
@@ -672,6 +689,16 @@ impl App {
                 .suffix("%")
                 .text(label.as_str()),
         );
+        // 還沒爆炸時，目前選取的兩個以上物件成為爆炸對象（已爆炸中不換，先歸位才能改選）
+        if resp.changed() && self.session.doc.explode_percent <= 0.0 && free_sel.len() >= 2 {
+            let mut a = free_sel.clone();
+            let mut s = self.session.doc.explode_ids.clone();
+            a.sort();
+            s.sort();
+            if a != s {
+                self.exec(Command::SetExplodeObjects { ids: free_sel.clone(), percent: 0.0 });
+            }
+        }
         if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
             // 放開（或鍵盤／點按調整）才寫入：整段拖動一筆 Undo
             self.assembly.explode_preview = None;
@@ -698,6 +725,23 @@ impl App {
                     .color(LIGHT_CAD.muted),
             );
         });
+        // 說明目前會爆炸哪些物件
+        let stored = self.session.doc.explode_ids.len();
+        if self.session.doc.explode_percent <= 0.0 && free_sel.len() >= 2 {
+            let n = free_sel.len().to_string();
+            ui.label(
+                RichText::new(self.tr_args("panel.assembly.explode_selected", &[("count", &n)]))
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
+        } else if stored > 0 {
+            let n = stored.to_string();
+            ui.label(
+                RichText::new(self.tr_args("panel.assembly.explode_targets", &[("count", &n)]))
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
+        }
         self.explode_edit_ui(ui);
     }
 
