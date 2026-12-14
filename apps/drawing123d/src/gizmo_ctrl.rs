@@ -10,6 +10,7 @@ use viewport::gizmo::{
     gizmo_angle_deg, gizmo_line_param, gizmo_plane_point, gizmo_tip_local, wrap_angle_delta_deg,
     GizmoHandle, GizmoMode, AXIS_DIRS,
 };
+use viewport::facesnap::FaceSnapPoint;
 use viewport::snap::{find_geom_snap, snap_value, SnapConfig, SnapHit};
 use viewport::Camera;
 use viewport_egui::DimOverlay;
@@ -30,6 +31,58 @@ pub struct GizmoDragState {
     pub scale_factor: [f64; 3],
     pub ref_scale_len: f64,
     pub snap_hit: Option<SnapHit>,
+    /// 被拖動物體自己的特徵點（實體端點、草圖線端點與中點等），世界座標，拖拉開始時的位置。
+    pub snap_src: Vec<Vec3>,
+    /// 其他物體的特徵點（其他實體端點、草圖線的交叉點、端點、中點、圓心）。
+    pub snap_dst: Vec<FaceSnapPoint>,
+    /// 目前吸到的目標點，給畫面標記與文字用。
+    pub feature_snap: Option<FaceSnapPoint>,
+}
+
+/// 特徵點吸附的容許距離（畫面像素）。
+const FEATURE_SNAP_PX: f32 = 14.0;
+
+/// 沿軸移動或在平面內移動時，找出「被拖物體的特徵點」能吸到「其他物體的特徵點」的位移。
+///
+/// `raw` 是游標算出的位移（尚未吸附）。條件有二：移動後的來源點在畫面上要靠近目標點，
+/// 而且把位移限制在軸（或平面）上之後，來源點仍然靠近目標點，這樣不會吸到軸線以外很遠的點。
+/// 回傳 `(新位移, 目標點)`。
+fn feature_snap_delta(
+    camera: &Camera,
+    w: f32,
+    h: f32,
+    src: &[Vec3],
+    dst: &[FaceSnapPoint],
+    raw: DVec3,
+    axis: usize,
+    plane: bool,
+) -> Option<(DVec3, FaceSnapPoint)> {
+    if src.is_empty() || dst.is_empty() {
+        return None;
+    }
+    let dst_screen: Vec<Option<[f32; 2]>> = dst.iter().map(|q| camera.world_to_screen(q.point, w, h)).collect();
+    let ax = AXIS_DIRS[axis].as_dvec3();
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let mut best: Option<(f32, DVec3, FaceSnapPoint)> = None;
+    for s in src {
+        let s64 = s.as_dvec3();
+        let Some(raw_s) = camera.world_to_screen((s64 + raw).as_vec3(), w, h) else { continue };
+        for (q, qs) in dst.iter().zip(&dst_screen) {
+            let Some(qs) = qs else { continue };
+            let d_raw = near(raw_s, *qs);
+            if d_raw > FEATURE_SNAP_PX || best.as_ref().is_some_and(|b| d_raw >= b.0) {
+                continue;
+            }
+            let rel = q.point.as_dvec3() - s64;
+            let delta = if plane { rel - ax * rel.dot(ax) } else { ax * rel.dot(ax) };
+            let Some(snapped_s) = camera.world_to_screen((s64 + delta).as_vec3(), w, h) else { continue };
+            if near(snapped_s, *qs) > FEATURE_SNAP_PX {
+                continue;
+            }
+            best = Some((d_raw, delta, *q));
+        }
+    }
+    best.map(|(_, d, q)| (d, q))
 }
 
 #[derive(Clone, Debug)]
@@ -45,8 +98,18 @@ pub struct GizmoNumericPrompt {
     pub replace_rev: Option<u64>,
 }
 
+/// 使用者拖中心球指定的旋轉／縮放中心。只有選取的物體沒變、文件版次一致時才有效，
+/// 否則回到物體中心（例如復原後、換了選取）。
+#[derive(Clone, Debug)]
+pub struct CustomPivot {
+    pub ids: Vec<String>,
+    pub point: DVec3,
+    pub rev: u64,
+}
+
 #[derive(Default)]
 pub struct GizmoController {
+    pub custom_pivot: Option<CustomPivot>,
     pub enabled: bool,
     pub mode: GizmoMode,
     pub hover: Option<GizmoHandle>,
@@ -57,6 +120,7 @@ pub struct GizmoController {
 impl GizmoController {
     pub fn new() -> Self {
         Self {
+            custom_pivot: None,
             enabled: false,
             mode: GizmoMode::Combined,
             hover: None,
@@ -70,6 +134,23 @@ impl GizmoController {
             .as_ref()
             .map(|d| d.handle)
             .or_else(|| self.prompt.as_ref().map(|p| p.handle))
+    }
+
+    /// 目前有效的自訂中心；選取或文件版次對不上就視為沒有。
+    pub fn custom_pivot_for(&self, selection: &[String], rev: u64) -> Option<DVec3> {
+        self.custom_pivot.as_ref().filter(|c| c.rev == rev && c.ids == selection).map(|c| c.point)
+    }
+
+    /// 拖中心球時，把新的中心位置（世界座標）記進拖拉狀態；沒有可吸的點就維持上一個位置。
+    pub fn set_pivot_target(&mut self, target: Option<DVec3>) {
+        if let Some(d) = &mut self.drag
+            && d.moved
+            && d.handle == GizmoHandle::Pivot
+            && let Some(p) = target
+        {
+            let delta = p - d.pivot;
+            d.delta_vec = [delta.x, delta.y, delta.z];
+        }
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -125,6 +206,7 @@ impl GizmoController {
                 };
                 (ang as f64, DVec3::ZERO)
             }
+            GizmoHandle::Pivot => (0.0, DVec3::ZERO),
         };
 
         let ref_scale_len = if let Some(b) = bbox {
@@ -156,8 +238,19 @@ impl GizmoController {
             scale_factor: [1.0, 1.0, 1.0],
             ref_scale_len,
             snap_hit: None,
+            snap_src: Vec::new(),
+            snap_dst: Vec::new(),
+            feature_snap: None,
         });
         true
+    }
+
+    /// 拖拉開始後，設定被拖物體與其他物體的特徵點（移動時用來互相吸附）。
+    pub fn set_snap_sets(&mut self, src: Vec<Vec3>, dst: Vec<FaceSnapPoint>) {
+        if let Some(d) = &mut self.drag {
+            d.snap_src = src;
+            d.snap_dst = dst;
+        }
     }
 
     pub fn update_drag(
@@ -186,9 +279,25 @@ impl GizmoController {
         let step = if !alt && snap_cfg.enabled { snap_cfg.grid_step_mm } else { 0.0 };
         let astep = if !alt && snap_cfg.enabled { snap_cfg.angle_step_deg } else { 0.0 };
         d.snap_hit = None;
+        d.feature_snap = None;
 
         match d.handle {
+            // 中心球的位置由 App 依吸附點算好後用 `set_pivot_target` 給
+            GizmoHandle::Pivot => {}
             GizmoHandle::Move(axis) => {
+                if !alt && snap_cfg.enabled && snap_cfg.geom_snap
+                    && let Some(t) = gizmo_line_param(orig, dir, p3, AXIS_DIRS[axis as usize])
+                {
+                    let mut raw = DVec3::ZERO;
+                    raw[axis as usize] = t as f64 - d.start_param;
+                    if let Some((delta, target)) =
+                        feature_snap_delta(camera, width, height, &d.snap_src, &d.snap_dst, raw, axis as usize, false)
+                    {
+                        d.delta_vec = [delta.x, delta.y, delta.z];
+                        d.feature_snap = Some(target);
+                        return;
+                    }
+                }
                 if !alt && snap_cfg.enabled && snap_cfg.geom_snap
                     && let Some(hit) = find_geom_snap(camera, local_x, local_y, width, height, 12.0, snap_candidates)
                 {
@@ -206,6 +315,19 @@ impl GizmoController {
                 }
             }
             GizmoHandle::Plane(axis) => {
+                if !alt && snap_cfg.enabled && snap_cfg.geom_snap
+                    && let Some(pt) = gizmo_plane_point(orig, dir, p3, AXIS_DIRS[axis as usize])
+                {
+                    let mut raw = pt.as_dvec3() - d.start_pt;
+                    raw[axis as usize] = 0.0;
+                    if let Some((delta, target)) =
+                        feature_snap_delta(camera, width, height, &d.snap_src, &d.snap_dst, raw, axis as usize, true)
+                    {
+                        d.delta_vec = [delta.x, delta.y, delta.z];
+                        d.feature_snap = Some(target);
+                        return;
+                    }
+                }
                 if !alt && snap_cfg.enabled && snap_cfg.geom_snap
                     && let Some(hit) = find_geom_snap(camera, local_x, local_y, width, height, 12.0, snap_candidates)
                 {
@@ -253,14 +375,23 @@ impl GizmoController {
         }
     }
 
-    pub fn end_drag(&mut self) -> Option<Command> {
+    pub fn end_drag(&mut self, rev: u64) -> Option<Command> {
         let d = self.drag.take()?;
+        if d.handle == GizmoHandle::Pivot {
+            // 拖過：記下新中心；只是點一下：還原到物體中心。都不改動文件
+            self.custom_pivot = d.moved.then(|| CustomPivot {
+                ids: d.ids.clone(),
+                point: d.pivot + DVec3::from_array(d.delta_vec),
+                rev,
+            });
+            return None;
+        }
         if !d.moved {
             if d.handle.is_numeric_editable() {
                 let init_val = match d.handle {
                     GizmoHandle::Move(_) | GizmoHandle::Rotate(_) => "0",
                     GizmoHandle::Scale(_) | GizmoHandle::ScaleUniform => "1",
-                    GizmoHandle::Plane(_) => "0",
+                    GizmoHandle::Plane(_) | GizmoHandle::Pivot => "0",
                 };
                 self.prompt = Some(GizmoNumericPrompt {
                     handle: d.handle,
@@ -276,6 +407,7 @@ impl GizmoController {
         }
 
         match d.handle {
+            GizmoHandle::Pivot => None,
             GizmoHandle::Move(_) | GizmoHandle::Plane(_) => {
                 if d.delta_vec.iter().all(|&v| v.abs() < 1e-9) {
                     None
@@ -321,6 +453,8 @@ impl GizmoController {
         }
         let base_t = d.base_transforms.get(top_node.id())?;
         match d.handle {
+            // 移動中心球不改動物體
+            GizmoHandle::Pivot => None,
             GizmoHandle::Move(_) | GizmoHandle::Plane(_) => {
                 let mut t = base_t.clone();
                 t.p[0] += d.delta_vec[0];
@@ -357,7 +491,7 @@ impl GizmoController {
             && d.moved
         {
             match d.handle {
-                GizmoHandle::Move(_) | GizmoHandle::Plane(_) => {
+                GizmoHandle::Move(_) | GizmoHandle::Plane(_) | GizmoHandle::Pivot => {
                     return d.pivot.as_vec3() + Vec3::new(d.delta_vec[0] as f32, d.delta_vec[1] as f32, d.delta_vec[2] as f32);
                 }
                 _ => return d.pivot.as_vec3(),
@@ -373,6 +507,7 @@ impl GizmoController {
         }
         let tip = gizmo_center + gizmo_tip_local(d.handle) * gizmo_scale;
         match d.handle {
+            GizmoHandle::Pivot => None,
             GizmoHandle::Move(a) => {
                 let ax_name = GizmoHandle::axis_label(a);
                 let val = d.delta_vec[a as usize];
@@ -455,7 +590,7 @@ impl GizmoController {
             GizmoHandle::Rotate(a) => i18n.t_args("panel.gizmo.rotate_title", &[("axis", GizmoHandle::axis_label(a))]),
             GizmoHandle::Scale(a) => i18n.t_args("panel.gizmo.scale_title", &[("axis", GizmoHandle::axis_label(a))]),
             GizmoHandle::ScaleUniform => i18n.t("panel.gizmo.uniform_title").to_owned(),
-            GizmoHandle::Plane(_) => i18n.t("panel.gizmo.plane_title").to_owned(),
+            GizmoHandle::Plane(_) | GizmoHandle::Pivot => i18n.t("panel.gizmo.plane_title").to_owned(),
         };
         let unit = p.handle.unit_label();
 

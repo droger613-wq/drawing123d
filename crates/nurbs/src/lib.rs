@@ -100,7 +100,7 @@ fn dist(a: Vec3, b: Vec3) -> f64 {
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
 }
 
-/// 放樣：依序通過各斷面。斷面方向不一致時，第 k 條會翻轉到和前一條同向，避免扭轉。
+/// 放樣：依序通過各斷面。斷面方向不一致時，第 k 條會翻轉到和前一條同向；封閉斷面的起點也會轉到和前一條對齊，避免扭轉。
 pub fn loft(sections: &[NurbsCurveData]) -> Result<NurbsSurfaceData, String> {
     if sections.len() < 2 {
         return Err("放樣需要至少兩個斷面".into());
@@ -118,7 +118,11 @@ pub fn loft(sections: &[NurbsCurveData]) -> Result<NurbsSurfaceData, String> {
         } else {
             dot(chord(prev), chord(s)) < 0.0
         };
-        aligned.push(if flip { s.reversed() } else { s.clone() });
+        let oriented = if flip { s.reversed() } else { s.clone() };
+        // 封閉斷面方向一致後，還要把起點轉到和前一條對齊的位置：矩形起點在左下角、圓預設起點在正東時，
+        // 不處理的話四個角會對到錯的圓弧，曲面整個扭轉。開放斷面沒有起點問題
+        let oriented = if closed { oriented.aligned_start_to(prev)? } else { oriented };
+        aligned.push(oriented);
     }
     // 斷面次數不同時（例如圓弧二次、多邊形一次）先在 geom 升到同一次數。curvo 內建的升次會讓節點向量
     // 多出一個值，之後的節點排序檢查就失敗（「Knots to insert are not in order」），所以不交給它做

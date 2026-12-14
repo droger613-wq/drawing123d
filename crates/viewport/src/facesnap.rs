@@ -207,6 +207,36 @@ pub fn sketch_snap_points(
     out
 }
 
+/// 實體上所有「落在指定平面」的平面面的吸附點（世界座標）。
+///
+/// 草圖畫在實體的面上時，游標要能吸到那個面（以及同一平面上其他面）的角點、邊中點、圓心與面中心，
+/// 和打孔的吸附一致。法向平行（正反面都算）且平面距離在 `tol` 內的面才會被收進來。
+pub fn plane_snap_points(
+    mesh: &DisplayMesh,
+    model: Mat4,
+    plane_point: Vec3,
+    plane_normal: Vec3,
+    tol: f32,
+) -> Vec<FaceSnapPoint> {
+    let n = plane_normal.normalize_or_zero();
+    if n == Vec3::ZERO {
+        return Vec::new();
+    }
+    let mut out: Vec<FaceSnapPoint> = Vec::new();
+    for face in 0..mesh.faces.len() as u32 {
+        let Some(info) = inspect_face(mesh, face, model) else { continue };
+        if !info.planar || info.normal.dot(n).abs() < 0.9999 || (info.center - plane_point).dot(n).abs() > tol {
+            continue;
+        }
+        for p in face_snap_points(mesh, face, model) {
+            if !out.iter().any(|q| q.kind == p.kind && (q.point - p.point).length() <= tol) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
 /// 在畫面游標半徑內挑最佳吸附點：以螢幕距離為主，角點與中心有一點像素優勢。
 pub fn nearest_face_snap(
     points: &[FaceSnapPoint],
@@ -332,5 +362,20 @@ mod tests {
         assert_eq!(hit.kind, FaceSnapKind::Corner);
         // 游標遠離所有點就不吸附
         assert!(nearest_face_snap(&pts, &cam, 800.0, 600.0, [corner[0] + 300.0, corner[1]], 14.0).is_none());
+    }
+
+    #[test]
+    fn plane_snap_points_collects_faces_on_the_plane_only() {
+        let mesh = top_face_mesh();
+        let id = Mat4::IDENTITY;
+        let on = plane_snap_points(&mesh, id, Vec3::new(5.0, 5.0, 10.0), Vec3::Z, 0.01);
+        assert_eq!(count(&on, FaceSnapKind::Corner), 4);
+        assert_eq!(count(&on, FaceSnapKind::ArcCenter), 1);
+        // 反向法向也算同一個平面
+        let flipped = plane_snap_points(&mesh, id, Vec3::new(5.0, 5.0, 10.0), -Vec3::Z, 0.01);
+        assert_eq!(flipped.len(), on.len());
+        // 平面高度不同或方向不平行就沒有點
+        assert!(plane_snap_points(&mesh, id, Vec3::new(5.0, 5.0, 0.0), Vec3::Z, 0.01).is_empty());
+        assert!(plane_snap_points(&mesh, id, Vec3::new(5.0, 5.0, 10.0), Vec3::X, 0.01).is_empty());
     }
 }

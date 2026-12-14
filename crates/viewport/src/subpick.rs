@@ -1,7 +1,8 @@
 //! L5 細粒度拓撲拾取（面／邊／端點）、特徵方向箭頭拾取、草圖平面對齊與 2D 吸附計算。
 
 use glam::{DMat4, Mat4, Vec2, Vec3};
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use geom::sketch::{self, SketchSnapKind};
 use geom::{DisplayMesh, SketchEntity, SketchRegion};
@@ -86,6 +87,124 @@ pub fn inspect_face(mesh: &DisplayMesh, face: u32, model: Mat4) -> Option<FaceIn
     }
 
     Some(FaceInfo { planar, normal, center, min, max })
+}
+
+/// 曲面上某點的平滑法向（世界座標，朝外）：用網格頂點法向在所在三角形內內插。
+///
+/// 曲面的「面法向」只是單一三角形的方向，貼齊球、圓柱時會讓位置偏掉；頂點法向來自曲面本身，
+/// 內插後才接近該點真正的法向。點取離它最近的三角形（命中點在三角形上，誤差只有浮點）。
+pub fn smooth_normal_at(mesh: &DisplayMesh, face: u32, model: Mat4, point: Vec3) -> Option<Vec3> {
+    let fr = mesh.faces.get(face as usize)?;
+    let pos = |i: u32| {
+        let k = i as usize * 3;
+        Vec3::new(mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2])
+    };
+    let nor = |i: u32| {
+        let k = i as usize * 3;
+        (k + 2 < mesh.normals.len()).then(|| Vec3::new(mesh.normals[k], mesh.normals[k + 1], mesh.normals[k + 2]))
+    };
+    let p_local = model.inverse().transform_point3(point);
+    let mut best: Option<(f32, Vec3)> = None;
+    for ti in fr.start..(fr.start + fr.count) {
+        let k = ti as usize * 3;
+        if k + 2 >= mesh.indices.len() {
+            break;
+        }
+        let (ia, ib, ic) = (mesh.indices[k], mesh.indices[k + 1], mesh.indices[k + 2]);
+        let (a, b, c) = (pos(ia), pos(ib), pos(ic));
+        let (Some(na), Some(nb), Some(nc)) = (nor(ia), nor(ib), nor(ic)) else { return None };
+        // 重心座標（點投影到三角形平面）；越界的量當作離這個三角形的距離
+        let (v0, v1, v2) = (b - a, c - a, p_local - a);
+        let (d00, d01, d11) = (v0.dot(v0), v0.dot(v1), v1.dot(v1));
+        let (d20, d21) = (v2.dot(v0), v2.dot(v1));
+        let denom = d00 * d11 - d01 * d01;
+        if denom.abs() <= 1e-20 {
+            continue;
+        }
+        let v = (d11 * d20 - d01 * d21) / denom;
+        let w = (d00 * d21 - d01 * d20) / denom;
+        let u = 1.0 - v - w;
+        let outside = (-u).max(-v).max(-w).max(0.0);
+        if best.is_none_or(|(d, _)| outside < d) {
+            best = Some((outside, na * u + nb * v + nc * w));
+        }
+    }
+    let (_, n_local) = best?;
+    // 法向用反轉置矩陣轉到世界座標（含縮放、鏡射）
+    let n = model.inverse().transpose().transform_vector3(n_local).normalize_or_zero();
+    (n != Vec3::ZERO).then_some(n)
+}
+
+/// 曲面貼齊用的錨點與貼合法向（世界座標）：回傳 `(錨點, 法向)`。
+///
+/// 規則和 123D Design 一致：曲面體的「中心」去對目標平面的中心，曲面本身切在平面上。
+/// - 球面（球、半球圓頂）：以頂點與頂點法向擬合出球心與半徑。有固定朝向（半球圓頂）就用整個面的平均法向，
+///   也就是頂點朝向目標面、軸線垂直；整顆球沒有朝向，就用點到位置的法向。錨點 = 球心 + 法向 * 半徑。
+/// - 其他曲面（圓柱側面、圓錐側面）：用點到位置的法向，讓點到的那條母線整條貼在平面上；
+///   中心取面的面積重心（在軸上），錨點 = 中心 + 法向 * h，`h` 是這個面的頂點在法向方向離中心最遠的距離。
+/// 把錨點對到目標面中心，物體的中心就正對目標中心、且剛好貼在平面上。
+pub fn curved_contact_anchor(mesh: &DisplayMesh, face: u32, model: Mat4, click_normal: Vec3) -> Option<(Vec3, Vec3)> {
+    let info = inspect_face(mesh, face, model)?;
+    let fr = mesh.faces.get(face as usize)?;
+    let nmat = model.inverse().transpose();
+    let mut area_sum = 0.0f32;
+    let mut n_sum = Vec3::ZERO;
+    // 每個頂點的（位置，法向）
+    let mut pn: Vec<(Vec3, Vec3)> = Vec::new();
+    for ti in fr.start..(fr.start + fr.count) {
+        let k = ti as usize * 3;
+        if k + 2 >= mesh.indices.len() {
+            break;
+        }
+        let idx = [mesh.indices[k] as usize, mesh.indices[k + 1] as usize, mesh.indices[k + 2] as usize];
+        let p = idx.map(|i| {
+            model.transform_point3(Vec3::new(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]))
+        });
+        let area = (p[1] - p[0]).cross(p[2] - p[0]).length() * 0.5;
+        area_sum += area;
+        for (j, i) in idx.iter().enumerate() {
+            if i * 3 + 2 < mesh.normals.len() {
+                let n = nmat
+                    .transform_vector3(Vec3::new(mesh.normals[i * 3], mesh.normals[i * 3 + 1], mesh.normals[i * 3 + 2]))
+                    .normalize_or_zero();
+                n_sum += n * area;
+                pn.push((p[j], n));
+            }
+        }
+    }
+    if area_sum <= 1e-9 || pn.is_empty() {
+        return None;
+    }
+    let click = click_normal.normalize_or_zero();
+
+    // 球面擬合：每個頂點 p = c + r * n，最小平方解；殘差很小才當作球面
+    let cnt = pn.len() as f32;
+    let p_mean = pn.iter().map(|(p, _)| *p).sum::<Vec3>() / cnt;
+    let n_mean = pn.iter().map(|(_, n)| *n).sum::<Vec3>() / cnt;
+    let den: f32 = pn.iter().map(|(_, n)| (*n - n_mean).length_squared()).sum();
+    if den > 1e-6 {
+        let num: f32 = pn.iter().map(|(p, n)| (*p - p_mean).dot(*n - n_mean)).sum();
+        let r = num / den;
+        if r > 1e-4 {
+            let c = p_mean - n_mean * r;
+            let resid = (pn.iter().map(|(p, n)| (*p - *n * r - c).length_squared()).sum::<f32>() / cnt).sqrt();
+            if resid <= 0.01 * r {
+                // 球面：有固定朝向（平均法向夠長）就用朝向，否則用點到位置的法向
+                let avg = n_sum / (area_sum * 3.0);
+                let n = if avg.length() >= 0.15 { avg.normalize() } else { click };
+                if n != Vec3::ZERO {
+                    return Some((c + n * r, n));
+                }
+            }
+        }
+    }
+
+    // 其他曲面：用點到位置的法向（母線貼平）
+    if click == Vec3::ZERO {
+        return None;
+    }
+    let h = pn.iter().map(|(p, _)| (*p - info.center).dot(click)).fold(f32::NEG_INFINITY, f32::max);
+    h.is_finite().then(|| (info.center + click * h.max(0.0), click))
 }
 
 /// 邊的折線頂點（世界座標，依序）。
@@ -289,6 +408,21 @@ pub fn straight_edge_ends(mesh: &DisplayMesh, edge_index: u32, model: Mat4) -> O
     segs.iter().all(|(p, q)| [p, q].iter().all(|v| (**v - a).cross(dir).length() <= tol)).then_some((a, b))
 }
 
+/// 實體所有直線邊的中點（世界座標，去重）。曲線邊沒有明確的中點，不收。
+pub fn solid_edge_midpoints(mesh: &DisplayMesh, model: Mat4) -> Vec<Vec3> {
+    let mut seen: HashSet<(i64, i64, i64)> = HashSet::new();
+    let q = |v: f32| (v * 1000.0).round() as i64;
+    let mut out = Vec::new();
+    for i in 0..mesh.edge_ranges.len() as u32 {
+        let Some((a, b)) = straight_edge_ends(mesh, i, model) else { continue };
+        let m = (a + b) * 0.5;
+        if seen.insert((q(m.x), q(m.y), q(m.z))) {
+            out.push(m);
+        }
+    }
+    out
+}
+
 /// B-rep 拓撲端點（頂點）拾取結果。
 #[derive(Clone, Debug)]
 pub struct VertexPick {
@@ -317,6 +451,77 @@ pub fn solid_vertices(mesh: &DisplayMesh, model: Mat4) -> Vec<Vec3> {
             let key = (q(p.x), q(p.y), q(p.z));
             if seen.insert(key) {
                 out.push(p);
+            }
+        }
+    }
+    // 圓錐尖端、球極點這類奇異點的縫線邊常被省略，不會出現在邊端點裡，另外補進來
+    for local in singular_points(mesh) {
+        let p = model.transform_point3(local);
+        let key = (q(p.x), q(p.y), q(p.z));
+        if seen.insert(key) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+thread_local! {
+    /// 奇異點的快取：滑鼠每動一下都會拾取端點，不能每次都掃過全部三角形。
+    /// 以網格緩衝區位址、長度與幾個取樣值當鍵，幾何一變（重新生成網格）就自然對不上。
+    static SINGULAR_CACHE: RefCell<HashMap<(usize, usize, usize, u64), Vec<Vec3>>> = RefCell::new(HashMap::new());
+}
+
+/// 同一個面裡、位置相同但頂點法向差很大的點（圓錐尖端、球與半球的極點）。
+/// 平滑曲面上同位置的頂點法向一致、平面與銳邊（法向不同但屬於不同的面）也不會誤判，
+/// 所以分面比對。回傳網格本地座標。
+fn singular_points(mesh: &DisplayMesh) -> Vec<Vec3> {
+    let n = mesh.positions.len();
+    let mut sum = 0u64;
+    for k in 0..16 {
+        let i = (n.max(1) - 1) * k / 15;
+        sum = sum.wrapping_mul(1_000_003).wrapping_add(mesh.positions.get(i).map_or(0, |v| v.to_bits() as u64));
+    }
+    let key = (mesh.positions.as_ptr() as usize, n, mesh.indices.len(), sum);
+    if let Some(hit) = SINGULAR_CACHE.with(|c| c.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let found = compute_singular_points(mesh);
+    SINGULAR_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= 64 {
+            c.clear();
+        }
+        c.insert(key, found.clone());
+    });
+    found
+}
+
+fn compute_singular_points(mesh: &DisplayMesh) -> Vec<Vec3> {
+    let q = |v: f32| (v * 1000.0).round() as i64;
+    let mut out: Vec<Vec3> = Vec::new();
+    let mut found: HashSet<(i64, i64, i64)> = HashSet::new();
+    for fr in &mesh.faces {
+        let mut groups: HashMap<(i64, i64, i64), (Vec3, Vec3)> = HashMap::new();
+        for ti in fr.start..(fr.start + fr.count) {
+            let k = ti as usize * 3;
+            if k + 2 >= mesh.indices.len() {
+                break;
+            }
+            for off in 0..3 {
+                let i = mesh.indices[k + off] as usize;
+                if i * 3 + 2 >= mesh.positions.len() || i * 3 + 2 >= mesh.normals.len() {
+                    continue;
+                }
+                let p = Vec3::new(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]);
+                let nrm = Vec3::new(mesh.normals[i * 3], mesh.normals[i * 3 + 1], mesh.normals[i * 3 + 2]).normalize_or_zero();
+                let key = (q(p.x), q(p.y), q(p.z));
+                match groups.get(&key) {
+                    None => {
+                        groups.insert(key, (p, nrm));
+                    }
+                    Some((gp, g0)) if g0.dot(nrm) < 0.8 && found.insert(key) => out.push(*gp),
+                    Some(_) => {}
+                }
             }
         }
     }

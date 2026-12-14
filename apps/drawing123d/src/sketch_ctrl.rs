@@ -272,6 +272,7 @@ impl SketchSession {
         entities: &[SketchEntity],
         world_per_px: f32,
         alt_no_snap: bool,
+        solid_snaps: &[geom::sketch::SketchSnapPoint],
     ) {
         let Some(lp) = ray_to_sketch_local(orig, dir, world) else {
             self.hover_snap = None;
@@ -280,7 +281,21 @@ impl SketchSession {
         };
         let raw = [lp.x as f64, lp.y as f64];
         if self.snap_enabled && !alt_no_snap && self.tool != SketchTool::Project {
-            self.hover_snap = Some(sketch_snap(entities, world, raw, world_per_px, self.grid_step_mm));
+            let mut hit = sketch_snap(entities, world, raw, world_per_px, self.grid_step_mm);
+            // 草圖畫在實體面上時，也要能吸到實體的角點、邊中點、圓心與面中心（和打孔一致）
+            let pt_tol = (world_per_px as f64 * 12.0).max(1.0);
+            let own_d = matches!(hit.kind, SketchSnapKind::End | SketchSnapKind::Mid | SketchSnapKind::Center)
+                .then(|| dist2(raw, hit.local));
+            if let Some(sp) = solid_snaps
+                .iter()
+                .filter(|sp| dist2(raw, sp.p) <= pt_tol)
+                .min_by(|a, b| dist2(raw, a.p).total_cmp(&dist2(raw, b.p)))
+                && own_d.is_none_or(|d| dist2(raw, sp.p) < d)
+            {
+                let wp = world.transform_point3(DVec3::new(sp.p[0], sp.p[1], 0.0)).as_vec3();
+                hit = SketchSnapHit { local: sp.p, world: wp, kind: sp.kind };
+            }
+            self.hover_snap = Some(hit);
         } else {
             let wp = world.transform_point3(DVec3::new(raw[0], raw[1], 0.0)).as_vec3();
             self.hover_snap = Some(SketchSnapHit { local: raw, world: wp, kind: SketchSnapKind::Free });

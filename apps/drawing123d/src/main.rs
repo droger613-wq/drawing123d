@@ -192,6 +192,8 @@ struct App {
     hover_sub: Option<HoverSub>,
     /// 打孔／共用孔／面貼齊時游標下的面特徵吸附點（0.24.1，見 face_snap.rs）。
     face_snap_hover: Option<viewport::facesnap::FaceSnapPoint>,
+    /// 草圖畫在實體面上時的實體特徵點快取：鍵為（草圖 id、文件版次、網格數、爆炸百分比）。
+    sketch_solid_snap_cache: Option<((String, u64, usize, u64), Vec<geom::sketch::SketchSnapPoint>)>,
     /// 左右停靠面板狀態（0.24.1，見 dock.rs）。
     dock: dock::DockState,
     sketch_regions: HashMap<String, Vec<SketchRegion>>,
@@ -265,6 +267,7 @@ impl App {
             hole_props: Default::default(),
             hover_sub: None,
             face_snap_hover: None,
+            sketch_solid_snap_cache: None,
             dock: dock::DockState::default(),
             sketch_regions: HashMap::new(),
             requested_regions: HashSet::new(),
@@ -727,7 +730,16 @@ impl App {
         any.then_some(vol)
     }
 
+    /// Gizmo 的中心：使用者拖中心球指定過就用那個點，否則是選取物體的外框中心。
     fn gizmo_base_center(&self) -> glam::Vec3 {
+        match self.gizmo.custom_pivot_for(&self.session.selection, self.doc_rev) {
+            Some(p) => p.as_vec3(),
+            None => self.selection_center(),
+        }
+    }
+
+    /// 選取物體的外框中心（和使用者指定的 Gizmo 中心無關）。
+    fn selection_center(&self) -> glam::Vec3 {
         if let Some(b) = self.bbox_for_ids(Some(&self.session.selection)) {
             glam::Vec3::new(
                 ((b.min[0] + b.max[0]) * 0.5) as f32,
@@ -1136,21 +1148,36 @@ impl App {
         self.set_ok(self.tr(key).to_owned());
     }
 
+    /// 沒有選面時的預設草圖平面：水平面（Z = 0）。
+    fn default_sketch_transform() -> Transform {
+        Transform { p: [GRID_SIZE as f64 * 0.5, GRID_SIZE as f64 * 0.5, 0.0], q: [0.0, 0.0, 0.0, 1.0], s: [1.0, 1.0, 1.0] }
+    }
+
+    /// 預設平面的草圖矩陣：水平面（XY）、正面（XZ，法向朝前）、側面（YZ，法向朝右）。
+    /// 起點位置和水平面一致，落在網格範圍內。
+    fn default_sketch_transform_for(choice: input::SketchPlaneChoice) -> Transform {
+        let half = GRID_SIZE as f32 * 0.5;
+        let (origin, normal) = match choice {
+            input::SketchPlaneChoice::Ground => return Self::default_sketch_transform(),
+            input::SketchPlaneChoice::Front => (Vec3::new(half, 0.0, 0.0), Vec3::NEG_Y),
+            input::SketchPlaneChoice::Side => (Vec3::new(0.0, half, 0.0), Vec3::X),
+        };
+        mat_to_t(DMat4::from_cols_array(&frame_from_face(origin, normal)))
+    }
+
     fn start_new_sketch(&mut self, now_sec: f64) {
         let (t, host_id) = match &self.sub_sel {
             Some(SubSelection::Faces { solid_id, last_planar: true, last_point, last_normal, .. }) => {
                 let m = DMat4::from_cols_array(&frame_from_face(*last_point, *last_normal));
                 (mat_to_t(m), Some(solid_id.clone()))
             }
-            _ => (
-                Transform {
-                    p: [GRID_SIZE as f64 * 0.5, GRID_SIZE as f64 * 0.5, 0.0],
-                    q: [0.0, 0.0, 0.0, 1.0],
-                    s: [1.0, 1.0, 1.0],
-                },
-                None,
-            ),
+            _ => (Self::default_sketch_transform(), None),
         };
+        self.start_sketch_at(t, host_id, now_sec);
+    }
+
+    /// 在指定平面新增草圖並進入。
+    fn start_sketch_at(&mut self, t: Transform, host_id: Option<String>, now_sec: f64) {
         self.exec(Command::AddSketch {
             t,
             host_id,
@@ -1342,7 +1369,7 @@ impl App {
         if self.session.selection.len() == 1
             && let Some(SceneNode::Solid(sol)) = self.session.doc.get(&self.session.selection[0])
         {
-            let center = self.gizmo_base_center();
+            let center = self.selection_center();
             self.sketch_session = None;
             self.feature_session = Some(FeatureSession::new(FeatureKind::Shell {
                 solid_id: sol.id.clone(),
@@ -1410,7 +1437,7 @@ impl App {
         {
             return p;
         }
-        self.gizmo_base_center()
+        self.selection_center()
     }
 
     fn commit_feature_session(&mut self) {
@@ -2268,6 +2295,7 @@ impl eframe::App for App {
                 },
             );
             self.draw_face_snap_label(ui, rect);
+            self.draw_sketch_plane_chooser(ui, rect);
 
             for ev in events {
                 match ev {
@@ -2316,11 +2344,16 @@ impl eframe::App for App {
                             local_y,
                             width,
                             height,
-                            ids,
+                            ids.clone(),
                             base_transforms,
                         );
+                        if matches!(handle, viewport::gizmo::GizmoHandle::Move(_) | viewport::gizmo::GizmoHandle::Plane(_)) {
+                            let (src, dst) = self.gizmo_snap_sets(&ids);
+                            self.gizmo.set_snap_sets(src, dst);
+                        }
                     }
                     ViewportEvent::GizmoDragMove { local_x, local_y, width, height, alt } => {
+                        let pivot_drag = self.gizmo.drag.as_ref().is_some_and(|d| d.handle == viewport::gizmo::GizmoHandle::Pivot);
                         let drag_ids = self.gizmo.dragging_top_ids();
                         let candidates: Vec<(DMat4, &DisplayMesh)> = self
                             .session
@@ -2340,9 +2373,19 @@ impl eframe::App for App {
                             &self.snap_cfg,
                             &candidates,
                         );
+                        drop(candidates);
+                        if pivot_drag {
+                            let (orig, dir) = self.camera.ray_from_screen(local_x, local_y, width, height);
+                            let target = self.pivot_drag_point(orig, dir, local_x, local_y, width, height, alt);
+                            self.gizmo.set_pivot_target(target.map(|p| p.as_dvec3()));
+                        } else {
+                            // 移動時吸到其他物體的特徵點：標出吸到的點
+                            self.face_snap_hover = self.gizmo.drag.as_ref().and_then(|d| d.feature_snap);
+                        }
                     }
                     ViewportEvent::GizmoDragEnd => {
-                        if let Some(cmd) = self.gizmo.end_drag() {
+                        self.face_snap_hover = None;
+                        if let Some(cmd) = self.gizmo.end_drag(self.doc_rev) {
                             self.exec_gizmo(cmd);
                         }
                     }
@@ -2359,6 +2402,11 @@ impl eframe::App for App {
                         let (orig, dir) = self.camera.ray_from_screen(local_x, local_y, width, height);
                         let alt_no_snap = ctx.input(|i| i.modifiers.alt);
                         self.face_snap_hover = None;
+                        // 草圖模式下，實體面的特徵點要先算好（內部有快取），下面才能一併交給草圖吸附
+                        let solid_snaps = match self.sketch_session.as_ref().map(|ss| ss.sketch_id.clone()) {
+                            Some(id) => self.sketch_solid_snaps(&id),
+                            None => Vec::new(),
+                        };
                         if self.panels.place.is_some() {
                             self.place_hover(orig, dir, alt_no_snap);
                             self.hovered_top_id = None;
@@ -2367,7 +2415,7 @@ impl eframe::App for App {
                             self.arrange_hover(orig, dir, local_x, local_y, width, height);
                         } else if self.picking_revolve_axis() {
                             self.revolve_axis_hover(orig, dir, local_x, local_y, width, height);
-                        } else if (self.holes.armed || self.shared.armed) && self.sketch_session.is_none() {
+                        } else if self.face_snap_hover_wanted() && self.sketch_session.is_none() {
                             self.face_snap_hover_update(orig, dir, local_x, local_y, width, height);
                         } else if let Some(ss) = &mut self.sketch_session {
                             // v0.18 Stage 5：拖曳中不更新 hover，免得 hover_snap 蓋掉拖曳位置。
@@ -2377,7 +2425,7 @@ impl eframe::App for App {
                             {
                                 let origin_w = world.transform_point3(DVec3::ZERO).as_vec3();
                                 let wpp = self.camera.world_per_px(origin_w, height);
-                                ss.update_hover(orig, dir, world, &sk.entities, wpp, alt_no_snap);
+                                ss.update_hover(orig, dir, world, &sk.entities, wpp, alt_no_snap, &solid_snaps);
                                 self.hovered_top_id = None;
                                 self.hover_sub = None;
                             }
@@ -2585,9 +2633,12 @@ impl eframe::App for App {
                                     SketchClickAction::None | SketchClickAction::RequestProjectFace => {}
                                 }
                             }
+                        } else if let Some(input::Armed::SketchPlane(tool)) = self.input.armed {
+                            // 草圖待選面：點實體的平面或空白處（水平面）後才進入草圖
+                            self.sketch_plane_click(orig, dir, tool, ctx.input(|i| i.time), local_x, local_y, width, height);
                         } else if self.input.armed == Some(input::Armed::Text) {
                             // 文字待定位：點平面以命中點為錨點開面板（點空地落地面）
-                            self.text_place_click(orig, dir);
+                            self.text_place_click(orig, dir, local_x, local_y, width, height);
                         } else if self.shared.armed {
                             // 共用孔待挖：點實體／Instance 的面就用草圖外型挖洞
                             // （fallback 拾取：同面連打不必等新網格算完）

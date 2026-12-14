@@ -632,7 +632,7 @@ scale = "縮放：選擇等比或非等比、輸入倍率，或拖拉物體上�
 edge_selected = "已選取實體邊：可點擊浮動列的「微調拉伸」、「圓角」或「倒角」，按住 {mod} 可複選；Esc 取消。"
 vertex_selected = "已選取端點；Esc 取消。"
 idle = "從上方工具列選一個形體開始。左鍵選取、空白處拖拉框選、右鍵拖拉旋轉視角、中鍵平移、滾輪縮放、F1 說明。"
-gizmo = "拖拉箭頭移動、拖拉圓鈕旋轉、拖拉小方塊在平面上移動；點一下箭頭可直接輸入距離。"
+gizmo = "拖拉箭頭移動、拖拉圓鈕旋轉、拖拉小方塊在平面上移動；點一下箭頭可直接輸入距離；拖拉中心球可改變旋轉中心，點一下還原。"
 context = "用下方的情境工具列操作；{mod}+T 移動／旋轉；直接拖拉物體可沿格面移動。"
 place_cursor = "點格面或物體表面放置{name}"
 feature_extrude = "拖拉箭頭或輸入距離；Enter 確認、Esc 取消"
@@ -651,6 +651,7 @@ armed_fillet = "圓角：點選要圓角的實體邊"
 armed_chamfer = "倒角：點選要倒角的實體邊"
 armed_shell = "薄殼：點要開口的面"
 armed_text = "文字：點平面任意位置定位（點空地放在地面），Esc 取消"
+armed_sketch_plane = "草圖：先點要畫圖的面（實體的平面，或點空白處用上方選的預設平面），Esc 取消"
 dragging = "移動中：X {x} mm、Y {y} mm（按住 Alt 不吸附格點）"
 box_crossing = "框選：由右往左——碰到的物體都會選取。"
 box_enclosing = "框選：由左往右——只選取完全框住的物體。"
@@ -878,14 +879,14 @@ missing_path = "請先點一條邊當路徑"
 missing_dir = "請先點一條邊指定方向"
 
 [panel.arrange]
-stage_first = "步驟 1／2：點選「要移動的物體」上的一個面"
-stage_second = "步驟 2／2：點選「目標物體」上的一個面"
+stage_first = "步驟 1／2：點選「要移動的物體」上的一個面或端點"
+stage_second = "步驟 2／2：點選「目標物體」上的一個面或端點"
 align_cursor = "點黑點對齊（點空白處結束）"
-snap_cursor_source = "點「要移動的物體」上的一個面"
-snap_cursor_target = "點目標物體上的一個面"
+snap_cursor_source = "點「要移動的物體」上的面或端點"
+snap_cursor_target = "點目標物體上的面或端點"
 status_align = "對齊：點選物體旁的黑點沿 X／Y／Z 軸對齊（滑鼠移上可預覽）；點空白處或按 Esc 結束。"
-status_snap_source = "貼齊：點選要移動的物體上的一個面；Esc 取消。"
-status_snap_target = "貼齊：再點選目標物體上的一個面；Esc 取消。"
+status_snap_source = "貼齊：點選要移動的物體上的面或端點；Esc 取消。"
+status_snap_target = "貼齊：再點選目標物體上的面或端點（有端點時只平移、不旋轉）；Esc 取消。"
 click_dots = "點黑點或按鈕對齊"
 aligned_already = "在此方向已經對齊"
 done = "完成"
@@ -931,7 +932,7 @@ count_min = "數量至少要 2 才會產生複本"
 [err.arrange]
 align_need_two = "對齊需要選取至少兩個實體或群組"
 snap_need_two = "貼齊需要至少兩個物體"
-snap_need_other = "請點選另一個物體的面"
+snap_need_other = "請點選另一個物體的面或端點"
 
 [err.resize]
 need_selection = "請先選取要修改尺寸的物體"
@@ -942,7 +943,7 @@ size_positive = "尺寸必須大於 0"
 sketch_empty = "草圖沒有可縮放的圖元（先畫好圖元再智慧縮放）"
 
 [msg.arrange]
-snap_source_picked = "已選取來源面，請點目標物體上的面"
+snap_source_picked = "已選取來源，請點目標物體上的面或端點"
 
 [msg.resize]
 unchanged = "尺寸沒有改變"
@@ -1116,6 +1117,7 @@ context_none = "沒有可加的關係；量尺寸請用智慧尺寸（D）"
 context_existing = "已有："
 
 [err.sketch]
+need_plane = "草圖只能畫在平面上，請點一個平面（或點空白處用水平面）"
 rect_zero = "矩形寬高不可為零"
 circle_small = "圓形半徑過小"
 arc3_collinear = "三點幾乎共線，無法構成圓弧"
@@ -2327,6 +2329,12 @@ need_face = "請點在實體或零件的面上挖共用孔"
 need_select = "請先選定共用孔"
 need_capture_target = "請先選取已用草圖擠出差集挖孔的實體，或一張草圖"
 edit_busy = "正在編輯零件或共用孔草圖，請先完成或取消編輯"
+
+[panel.sketch_plane]
+title = "點空白處使用"
+ground = "水平面"
+front = "正面"
+side = "側面"
 
 [panel.face_snap]
 corner = "角點"

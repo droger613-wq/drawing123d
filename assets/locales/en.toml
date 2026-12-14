@@ -632,7 +632,7 @@ scale = "Scale: choose uniform or non-uniform, enter a factor, or drag an arrow 
 edge_selected = "Solid edges selected: click Tweak stretch, Fillet or Chamfer on the floating bar; hold {mod} to select more; Esc to cancel."
 vertex_selected = "Vertex selected; Esc to cancel."
 idle = "Pick a shape from the toolbar to start. Left-click to select, drag on empty space for a box selection, right-drag to orbit, middle-drag to pan, wheel to zoom, F1 for help."
-gizmo = "Drag the arrows to move, the round handle to rotate, the small square to move on the plane; click an arrow to type a distance directly."
+gizmo = "Drag the arrows to move, the round handle to rotate, the small square to move on the plane; click an arrow to type a distance directly; drag the center ball to change the rotation center, click it to reset."
 context = "Use the context bar below; {mod}+T to move/rotate; drag an object directly to move it along the grid."
 place_cursor = "Click a grid face or object surface to place {name}"
 feature_extrude = "Drag the arrow or type a distance; Enter to confirm, Esc to cancel"
@@ -651,6 +651,7 @@ armed_fillet = "Fillet: click the solid edge to round"
 armed_chamfer = "Chamfer: click the solid edge to chamfer"
 armed_shell = "Shell: click the face to open"
 armed_text = "Text: click anywhere on a face to place it (or on empty ground), Esc to cancel"
+armed_sketch_plane = "Sketch: first click the face to draw on (a flat face of a solid, or empty space for the default plane chosen above), Esc to cancel"
 dragging = "Moving: X {x} mm, Y {y} mm (hold Alt to skip grid snapping)"
 box_crossing = "Box select: right to left, every object touched is selected."
 box_enclosing = "Box select: left to right, only fully enclosed objects are selected."
@@ -878,14 +879,14 @@ missing_path = "Click an edge as the path first"
 missing_dir = "Click an edge for the direction first"
 
 [panel.arrange]
-stage_first = "Step 1/2: click a face on the object to move"
-stage_second = "Step 2/2: click a face on the target object"
+stage_first = "Step 1/2: click a face or vertex on the object to move"
+stage_second = "Step 2/2: click a face or vertex on the target object"
 align_cursor = "Click a dot to align (click empty space to finish)"
-snap_cursor_source = "Click a face on the object to move"
-snap_cursor_target = "Click a face on the target object"
+snap_cursor_source = "Click a face or vertex on the object to move"
+snap_cursor_target = "Click a face or vertex on the target object"
 status_align = "Align: click a dot beside an object to align along X/Y/Z (hover to preview); click empty space or press Esc to finish."
-status_snap_source = "Snap: click a face on the object to move; Esc to cancel."
-status_snap_target = "Snap: now click a face on the target object; Esc to cancel."
+status_snap_source = "Snap: click a face or vertex on the object to move; Esc to cancel."
+status_snap_target = "Snap: now click a face or vertex on the target object (a vertex only moves, no rotation); Esc to cancel."
 click_dots = "Click a dot or button to align"
 aligned_already = "Already aligned in this direction"
 done = "Done"
@@ -931,7 +932,7 @@ count_min = "Count must be at least 2 to create copies"
 [err.arrange]
 align_need_two = "Align needs at least two solids or groups selected"
 snap_need_two = "Snap needs at least two objects"
-snap_need_other = "Click a face on another object"
+snap_need_other = "Click a face or vertex on another object"
 
 [err.resize]
 need_selection = "Select the object to resize first"
@@ -942,7 +943,7 @@ size_positive = "Size must be greater than 0"
 sketch_empty = "The sketch has no entities to scale (draw something first)"
 
 [msg.arrange]
-snap_source_picked = "Source face selected; now click a face on the target object"
+snap_source_picked = "Source selected; now click a face or vertex on the target object"
 
 [msg.resize]
 unchanged = "Size unchanged"
@@ -1116,6 +1117,7 @@ context_none = "No relations to add; use Smart dimension (D) for sizes"
 context_existing = "Existing:"
 
 [err.sketch]
+need_plane = "Sketches can only go on a flat face: click a flat face (or empty space for the ground plane)"
 rect_zero = "Rectangle width and height cannot be zero"
 circle_small = "Circle radius is too small"
 arc3_collinear = "The three points are nearly collinear and cannot form an arc"
@@ -2327,6 +2329,12 @@ need_face = "Click on a face of a solid or instance to cut the shared hole"
 need_select = "Select a shared hole first"
 need_capture_target = "Select a solid cut with a sketch extrude, or a sketch, first"
 edit_busy = "A part or shared-hole sketch edit is in progress; finish or cancel it first"
+
+[panel.sketch_plane]
+title = "Empty space uses"
+ground = "Ground"
+front = "Front"
+side = "Side"
 
 [panel.face_snap]
 corner = "Corner"
