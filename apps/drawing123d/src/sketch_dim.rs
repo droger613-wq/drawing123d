@@ -81,7 +81,7 @@ fn set_value(c: &mut SketchConstraint, v: f64) {
 }
 
 /// 顯示值（mm 或度；直徑顯示兩倍）。
-fn shown_value(c: &SketchConstraint, diameter: bool) -> f64 {
+pub(crate) fn shown_value(c: &SketchConstraint, diameter: bool) -> f64 {
     let (v, _) = dim_display(c).unwrap_or((0.0, ""));
     if diameter { v * 2.0 } else { v }
 }
@@ -95,11 +95,11 @@ fn new_dim_id(cons: &[SketchConstraint]) -> String {
 }
 
 /// 約束的短名（衝突卡片的「停用「距離 62.00」」用）。
-pub fn short_name(c: &SketchConstraint, i18n: &I18n) -> String {
+pub fn short_name(c: &SketchConstraint, i18n: &I18n, unit: geom::LengthUnit) -> String {
     let label = constraint_label(constraint_kind(c), i18n);
     match dim_display(c) {
         Some((v, "°")) => format!("{label} {v:.1}°"),
-        Some((v, _)) => format!("{label} {v:.2}"),
+        Some((v, _)) => format!("{label} {}", unit.format_mm(v)),
         None => label.to_owned(),
     }
 }
@@ -253,7 +253,7 @@ impl SketchSession {
         set_value(&mut c, m);
         let conflict = overconstraint(ents, cons, &c);
         self.pending_dim = Some(PendingDim {
-            buf: format!("{:.2}", shown_value(&c, diameter)),
+            buf: if matches!(c, SketchConstraint::Angle { .. }) { format!("{:.2}", shown_value(&c, diameter)) } else { self.unit.format_mm(shown_value(&c, diameter)) },
             constraint: c,
             line,
             diameter,
@@ -282,7 +282,7 @@ impl SketchSession {
             if let Some(m) = measure(ents, &c).filter(|m| *m > 1e-9) {
                 set_value(&mut c, m);
                 pd.conflict = overconstraint(ents, cons, &c);
-                pd.buf = format!("{:.2}", shown_value(&c, pd.diameter));
+                pd.buf = self.unit.format_mm(shown_value(&c, pd.diameter));
                 pd.constraint = c;
                 pd.focus = true;
                 return;
@@ -291,13 +291,13 @@ impl SketchSession {
     }
 
     /// 輸入框的值換成約束值（直徑除 2、角度轉弧度）；不合法回 `None`。
-    fn pending_value(pd: &PendingDim) -> Option<f64> {
-        let v = pd
-            .buf
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite() && *v > 0.0)?;
+    fn pending_value(&self, pd: &PendingDim) -> Option<f64> {
+        let v = if matches!(pd.constraint, SketchConstraint::Angle { .. }) {
+            pd.buf.trim().parse::<f64>().ok()
+        } else {
+            geom::units::parse_length(&pd.buf, self.unit)
+        }
+        .filter(|v| v.is_finite() && *v > 0.0)?;
         match pd.constraint {
             SketchConstraint::Angle { .. } => {
                 Some(v.to_radians()).filter(|r| *r <= std::f64::consts::PI)
@@ -334,10 +334,11 @@ impl SketchSession {
         let Some(pd) = self.pending_dim.as_mut() else {
             return act;
         };
+        let unit_code = self.unit.code();
         let (prefix, unit, axis_key) = match &pd.constraint {
             SketchConstraint::Distance { axis, .. } => (
                 "",
-                "mm",
+                unit_code,
                 match axis {
                     DimAxis::Aligned => "panel.sketch.dim_axis_aligned",
                     DimAxis::Horizontal => "panel.sketch.dim_axis_h",
@@ -345,8 +346,8 @@ impl SketchSession {
                 },
             ),
             SketchConstraint::Angle { .. } => ("∠", "°", "panel.sketch.constraint_angle"),
-            _ if pd.diameter => ("Ø", "mm", "panel.sketch.dim_diameter"),
-            _ => ("R", "mm", "panel.sketch.constraint_radius"),
+            _ if pd.diameter => ("Ø", unit_code, "panel.sketch.dim_diameter"),
+            _ => ("R", unit_code, "panel.sketch.constraint_radius"),
         };
         let conflict = pd.conflict.is_some();
         let mut enter = false;
@@ -384,6 +385,9 @@ impl SketchSession {
                         resp.request_focus();
                         pd.focus = false;
                     }
+                    if resp.changed() {
+                        pd.buf = ui_kit::normalize_length_input(&pd.buf);
+                    }
                     ui.label(unit);
                     if resp.lost_focus() {
                         enter = ui.input(|i| i.key_pressed(Key::Enter));
@@ -414,7 +418,7 @@ impl SketchSession {
                         _ => String::new(),
                     };
                     ui.label(egui::RichText::new(target).strong().color(COLOR_CONFLICT));
-                    let measured = format!("{:.2}", shown_value(&pd.constraint, pd.diameter));
+                    let measured = if matches!(pd.constraint, SketchConstraint::Angle { .. }) { format!("{:.2}", shown_value(&pd.constraint, pd.diameter)) } else { self.unit.format_mm(shown_value(&pd.constraint, pd.diameter)) };
                     ui.label(
                         egui::RichText::new(i18n.t_args(
                             "panel.sketch.conflict_body",
@@ -437,12 +441,12 @@ impl SketchSession {
                     if let Some(partner) = preferred_partner(partners, cons)
                         && let Some(pc) = cons.iter().find(|c| c.id() == partner)
                     {
-                        let name = short_name(pc, i18n);
+                        let name = short_name(pc, i18n, self.unit);
                         if btn(
                             ui,
                             i18n.t_args("panel.sketch.conflict_replace", &[("name", &name)]),
                         ) {
-                            match Self::pending_value(pd) {
+                            match self.pending_value(pd) {
                                 Some(v) => {
                                     let mut c = pd.constraint.clone();
                                     set_value(&mut c, v);
@@ -461,7 +465,7 @@ impl SketchSession {
                 }
             });
         if enter && !conflict {
-            match Self::pending_value(pd) {
+            match self.pending_value(pd) {
                 Some(v) => {
                     let mut c = pd.constraint.clone();
                     set_value(&mut c, v);
@@ -702,7 +706,7 @@ impl SketchSession {
                             let mut text = egui::RichText::new(format!(
                                 "{} {}",
                                 crate::sketch_ctrl::constraint_glyph(constraint_kind(c)),
-                                crate::sketch_ctrl::constraint_summary(c, i18n)
+                                crate::sketch_ctrl::constraint_summary(c, i18n, self.unit)
                             ))
                             .size(11.5);
                             if !c.is_enabled() {
@@ -907,7 +911,7 @@ mod tests {
         let mut ss = session();
         ss.dim_click(&ents, &cons, [90.0, 0.0], 1.0, &i18n());
         let pd = ss.pending_dim.as_ref().expect("線長");
-        assert_eq!(pd.buf, "58.00");
+        assert_eq!(pd.buf, "58");
         assert_eq!(pd.line.as_deref(), Some("e_2"));
         let partners = pd.conflict.as_ref().expect("右段已被總寬與左段決定");
         assert_eq!(
@@ -915,8 +919,8 @@ mod tests {
             Some("d_left")
         );
         assert_eq!(
-            short_name(cons.iter().find(|c| c.id() == "d_left").unwrap(), &i18n()),
-            format!("{} 62.00", i18n().t("panel.sketch.constraint_distance"))
+            short_name(cons.iter().find(|c| c.id() == "d_left").unwrap(), &i18n(), geom::LengthUnit::Mm),
+            format!("{} 62", i18n().t("panel.sketch.constraint_distance"))
         );
     }
 
@@ -930,20 +934,20 @@ mod tests {
         ));
         assert!(ss.dim_first.is_some());
         ss.dim_click(&ents, &[], [30.0, 40.0], 1.0, &i18n());
-        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "50.00");
+        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "50");
         ss.dim_cycle_axis(&ents, &[]);
-        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "30.00");
+        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "30");
         ss.dim_cycle_axis(&ents, &[]);
-        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "40.00");
+        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "40");
         ss.dim_cycle_axis(&ents, &[]);
-        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "50.00");
+        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "50");
         // 水平線量不出垂直距：直接跳過。
         let flat = vec![line("e_1", [0.0, 0.0], [30.0, 0.0])];
         let mut ss = session();
         ss.dim_click(&flat, &[], [15.0, 0.0], 1.0, &i18n());
         ss.dim_cycle_axis(&flat, &[]);
         ss.dim_cycle_axis(&flat, &[]);
-        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "30.00");
+        assert_eq!(ss.pending_dim.as_ref().unwrap().buf, "30");
     }
 
     #[test]
@@ -966,10 +970,10 @@ mod tests {
         ss.dim_click(&ents, &[], [108.0, 100.0], 1.0, &i18n());
         let pd = ss.pending_dim.as_ref().unwrap();
         assert!(pd.diameter);
-        assert_eq!(pd.buf, "16.00");
+        assert_eq!(pd.buf, "16");
         let mut pd = pd.clone();
         pd.buf = "20".into();
-        assert_eq!(SketchSession::pending_value(&pd), Some(10.0));
+        assert_eq!(ss.pending_value(&pd), Some(10.0));
     }
 
     #[test]

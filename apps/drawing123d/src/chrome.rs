@@ -16,7 +16,7 @@ use geom::{BoolOp, PrimKind};
 use session::Command;
 use std::sync::{Arc, Mutex};
 use ui_kit::icons::{icon_button, menu_row, tool_tile, Icons, Tile};
-use ui_kit::num_field_unit;
+use ui_kit::{num_field_length, num_field_unit};
 use viewport_egui::NavMode;
 use viewport::gizmo::GizmoMode;
 use viewport::DisplayMode;
@@ -1027,7 +1027,7 @@ impl App {
                     // 比照 V16：數值欄位帶外框
                     ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(159, 176, 195));
                     ui.horizontal(|ui| {
-                        let (g, _) = num_field_unit(ui, self.i18n.t("panel.snap.grid"), &mut self.snap_grid_buf, 44.0, "mm");
+                        let (g, _) = num_field_length(ui, self.i18n.t("panel.snap.grid"), &mut self.snap_grid_buf, 44.0, self.unit());
                         if let Some(v) = g
                             && v > 0.0
                         {

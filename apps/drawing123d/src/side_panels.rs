@@ -9,7 +9,7 @@
 
 use crate::App;
 use crate::chrome::{NAVBAR_TOP_OFFSET, floating_frame};
-use crate::holes::{collect_hole_uses, trim_num};
+use crate::holes::collect_hole_uses;
 use doc::HoleSpec;
 use eframe::egui::{
     self, Color32, Context, CornerRadius, Frame, Id, Margin, Order,
@@ -177,7 +177,7 @@ impl App {
                                         }) {
                                             let current = s.id == spec.id;
                                             let count = self.session.doc.hole_spec_ref_count(&s.id);
-                                            let summary = short_spec_summary(s);
+                                            let summary = short_spec_summary(s, self.unit());
                                             let text = format!(
                                                 "{}  {}  ·  {}{}",
                                                 s.name,
@@ -215,7 +215,7 @@ impl App {
                                             None => self.tr("panel.props.through").to_owned(),
                                             Some(d) => self.tr_args(
                                                 "panel.props.blind",
-                                                &[("depth", &trim_num(d))],
+                                                &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
                                             ),
                                         };
                                         let thread_text = if spec.thread_profile().is_some() {
@@ -225,7 +225,7 @@ impl App {
                                         };
                                         let bore = self.tr_args(
                                             "panel.props.bore",
-                                            &[("diameter", &trim_num(spec.diameter))],
+                                            &[("diameter", &self.unit().format_mm(spec.diameter))],
                                         );
                                         ui.label(
                                             RichText::new(self.tr_args(
@@ -244,9 +244,10 @@ impl App {
                                                 RichText::new(self.tr_args(
                                                     "panel.props.position",
                                                     &[
-                                                        ("x", &format!("{:.1}", p.x)),
-                                                        ("y", &format!("{:.1}", p.y)),
-                                                        ("z", &format!("{:.1}", p.z)),
+                                                        ("x", &self.unit().format_mm(p.x)),
+                                                        ("y", &self.unit().format_mm(p.y)),
+                                                        ("z", &self.unit().format_mm(p.z)),
+                                                        ("unit", self.unit().code()),
                                                     ],
                                                 ))
                                                 .size(12.0)
@@ -396,19 +397,15 @@ impl App {
 }
 
 /// 規格下拉每列的簡短摘要：「Ø5.0 · P1.0」（底孔徑、螺距）。
-fn short_spec_summary(spec: &HoleSpec) -> String {
-    let mut s = format!("Ø{}", one_decimal(spec.diameter));
+fn short_spec_summary(spec: &HoleSpec, unit: geom::LengthUnit) -> String {
+    // 規格名不轉換；底孔徑／螺距數值跟隨顯示單位
+    let mut s = format!("Ø{}", unit.format_mm(spec.diameter));
     if let Some(p) = spec.pitch {
-        s.push_str(&format!(" · P{}", one_decimal(p)));
+        s.push_str(&format!(" · P{}", unit.format_mm(p)));
     }
     s
 }
 
-/// 至少一位小數：5 → "5.0"、1.25 → "1.25"。
-fn one_decimal(v: f64) -> String {
-    let t = trim_num(v);
-    if t.contains('.') { t } else { format!("{t}.0") }
-}
 
 #[cfg(test)]
 mod tests {
@@ -434,10 +431,10 @@ mod tests {
             profile: None,
             left_hand: false,
         };
-        assert_eq!(short_spec_summary(&spec), "Ø5.0 · P1.0");
+        assert_eq!(short_spec_summary(&spec, geom::LengthUnit::Mm), "Ø5 · P1");
         spec.pitch = Some(1.25);
-        assert_eq!(short_spec_summary(&spec), "Ø5.0 · P1.25");
+        assert_eq!(short_spec_summary(&spec, geom::LengthUnit::Mm), "Ø5 · P1.25");
         spec.pitch = None;
-        assert_eq!(short_spec_summary(&spec), "Ø5.0");
+        assert_eq!(short_spec_summary(&spec, geom::LengthUnit::Mm), "Ø5");
     }
 }

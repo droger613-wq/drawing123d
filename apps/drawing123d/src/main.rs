@@ -340,6 +340,12 @@ impl App {
         self.unit_rev = self.unit_rev.wrapping_add(1);
         self.snap_grid_buf = unit.format_mm(self.snap_cfg.grid_step_mm);
         self.inspector.force_resync();
+        if let Some(fs) = &mut self.feature_session {
+            fs.sync_unit(unit);
+        }
+        if let Some(ss) = &mut self.sketch_session {
+            ss.sync_unit(unit);
+        }
         save_unit(unit);
     }
 
@@ -1177,7 +1183,9 @@ impl App {
             self.session.doc.find(sketch_id),
             Some(SceneNode::Sketch(sk)) if !sk.entities.is_empty()
         );
-        self.sketch_session = Some(SketchSession::enter(sketch_id.to_owned(), self.snap_cfg.grid_step_mm, has_entities));
+        let mut ss = SketchSession::enter(sketch_id.to_owned(), self.snap_cfg.grid_step_mm, has_entities);
+        ss.sync_unit(self.unit());
+        self.sketch_session = Some(ss);
         let origin = world.transform_point3(DVec3::ZERO).as_vec3();
         let normal = world.transform_vector3(DVec3::Z).as_vec3().normalize_or(Vec3::Z);
         self.camera.animate_to_plane(origin, normal, 110.0, now_sec);
@@ -2281,7 +2289,7 @@ impl eframe::App for App {
             let mut instances = self.build_render_instances();
             instances.extend(self.place_preview_instance());
             let snap_hit = self.gizmo.drag.as_ref().and_then(|d| d.snap_hit.clone());
-            let dim_overlay = self.gizmo.dim_overlay(gizmo_center, g_scale, &self.i18n);
+            let dim_overlay = self.gizmo.dim_overlay(gizmo_center, g_scale, &self.i18n, self.unit());
             let feature_arrow = self
                 .feature_session
                 .as_ref()
@@ -2853,7 +2861,7 @@ impl eframe::App for App {
             // 右上方，不擋端點拖曳；同錨點多個符號依 stack 橫向排開。
             // 按鈕至少 32×30，手機觸控點得到。
             if let Some(world) = self.session.doc.world_of(&ss.sketch_id) {
-                for badge in constraint_badges(&all_ents, &cons, &self.i18n) {
+                for badge in constraint_badges(&all_ents, &cons, &self.i18n, self.unit()) {
                     if !sketch_dim::badge_visible(
                         ss.symbol_mode,
                         &badge,
@@ -3015,7 +3023,7 @@ impl eframe::App for App {
                 .constrain_to(vp_rect)
                 .show(&ctx, |ui| {
                     if let Some(fs) = &mut self.feature_session {
-                        act = fs.panel_ui(ui, busy, &self.i18n);
+                        act = fs.panel_ui(ui, busy, &self.i18n, self.unit());
                     }
                 });
             match act {
@@ -3036,7 +3044,7 @@ impl eframe::App for App {
         // 若使用者剛點一下 Gizmo 把手，於把手旁顯示精準數值輸入框
         let replace_rev = self.gizmo.prompt.as_ref().and_then(|p| p.replace_rev);
         if let (Some(vp_rect), Some((g_center, g_scale))) = (vp_rect_for_prompt, gizmo_draw_info)
-            && let Some(cmd) = self.gizmo.show_numeric_prompt(&ctx, vp_rect, &self.camera, g_center, g_scale, &self.i18n)
+            && let Some(cmd) = self.gizmo.show_numeric_prompt(&ctx, vp_rect, &self.camera, g_center, g_scale, &self.i18n, self.unit())
         {
             if replace_rev == Some(self.doc_rev) {
                 self.exec(Command::Undo);

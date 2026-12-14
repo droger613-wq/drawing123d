@@ -4,11 +4,11 @@ use i18n::I18n;
 use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Ui};
 use crate::platform;
 use geom::text::text_contours;
-use geom::{Axis3D, Transform, Vec2, Vec3};
+use geom::{Axis3D, LengthUnit, Transform, Vec2, Vec3};
 use glam::{DMat4, DVec3, Vec3 as GVec3};
 use session::{Command, FeatureBoolMode, Session, ShellDir};
 use std::sync::Arc;
-use ui_kit::{num_field_unit, toolbar_button, LIGHT_CAD};
+use ui_kit::{num_field_length, num_field_unit, toolbar_button, LIGHT_CAD};
 use viewport::gizmo::gizmo_line_param;
 use viewport::Camera;
 use viewport_egui::DimOverlay;
@@ -186,6 +186,10 @@ pub struct FeatureSession {
     pub tweak_bufs: [String; 3],
     pub text_buf: String,
     pub text_size_buf: String,
+    /// 字高數值（mm）；buffer 為顯示單位字串，單位切換時由此重填。
+    pub text_size: f64,
+    /// 目前顯示單位（0.26.0）：buffer 皆為此單位字串，數值欄位永遠是 mm。
+    pub unit: LengthUnit,
     /// 字高仍是依面尺寸自動估算的預設值；使用者改過字高欄後為 `false`，
     /// 之後再點面移位不再覆寫字高。
     pub text_size_auto: bool,
@@ -228,6 +232,8 @@ impl FeatureSession {
             tweak_bufs: ["0".into(), "0".into(), "5".into()],
             text_buf: "Drawing123D".into(),
             text_size_buf: "20".into(),
+            text_size: 20.0,
+            unit: LengthUnit::Mm,
             text_size_auto: true,
             text_font: 0,
             arrow_hovered: None,
@@ -258,7 +264,21 @@ impl FeatureSession {
             Some((w, fh)) => suggested_text_height(w, fh, &self.text_buf),
             None => TEXT_HEIGHT_DEFAULT,
         };
-        self.text_size_buf = format!("{h:.1}").trim_end_matches('0').trim_end_matches('.').to_owned();
+        self.text_size = h;
+        self.text_size_buf = self.unit.format_mm(h);
+    }
+
+    /// 單位切換／面板開啟時同步：以新單位重填所有長度 buffer，mm 數值不變。
+    pub fn sync_unit(&mut self, unit: LengthUnit) {
+        if self.unit == unit {
+            return;
+        }
+        self.unit = unit;
+        self.dist_buf = unit.format_mm(self.dist);
+        self.radius_buf = unit.format_mm(self.radius);
+        self.thick_buf = unit.format_mm(self.thickness);
+        self.tweak_bufs = self.tweak_delta.map(|v| unit.format_mm(v));
+        self.text_size_buf = unit.format_mm(self.text_size);
     }
 
     pub fn title<'a>(&self, i18n: &'a I18n) -> &'a str {
@@ -376,7 +396,7 @@ impl FeatureSession {
                 if txt.is_empty() {
                     return Err(i18n.t("err.feature.text_empty").into());
                 }
-                let size_mm: f64 = self.text_size_buf.trim().parse().unwrap_or(20.0);
+                let size_mm: f64 = geom::units::parse_length(&self.text_size_buf, self.unit).unwrap_or(self.text_size);
                 if !(size_mm > 0.5) {
                     return Err(i18n.t("err.feature.text_height_min").into());
                 }
@@ -531,7 +551,7 @@ impl FeatureSession {
                     from: tip - AXIS_DIRS[a] * self.tweak_delta[a] as f32,
                     to: tip,
                     anchor: tip + draws[a].dir * draws[a].scale * 0.6,
-                    text: format!("d{} {:.1} mm", ["X", "Y", "Z"][a], self.tweak_delta[a]),
+                    text: format!("d{} {} {}", ["X", "Y", "Z"][a], self.unit.format_mm(self.tweak_delta[a]), self.unit.code()),
                 })
                 .collect();
         }
@@ -541,10 +561,10 @@ impl FeatureSession {
         let (base_p, text) = match &self.kind {
             FeatureKind::ExtrudeSketch { anchor_world, .. }
             | FeatureKind::FaceExtrude { anchor_world, .. }
-            | FeatureKind::TextExtrude { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.depth_hint", &[("v", &format!("{:.1}", self.dist))])),
-            FeatureKind::Shell { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.thick_hint", &[("v", &format!("{:.1}", self.thickness))])),
-            FeatureKind::Fillet { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.radius_hint", &[("v", &format!("{:.1}", self.radius))])),
-            FeatureKind::Chamfer { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.chamfer_hint", &[("v", &format!("{:.1}", self.radius))])),
+            | FeatureKind::TextExtrude { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.depth_hint", &[("v", &self.unit.format_mm(self.dist)), ("unit", self.unit.code())])),
+            FeatureKind::Shell { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.thick_hint", &[("v", &self.unit.format_mm(self.thickness)), ("unit", self.unit.code())])),
+            FeatureKind::Fillet { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.radius_hint", &[("v", &self.unit.format_mm(self.radius)), ("unit", self.unit.code())])),
+            FeatureKind::Chamfer { anchor_world, .. } => (*anchor_world, i18n.t_args("panel.feature.chamfer_hint", &[("v", &self.unit.format_mm(self.radius)), ("unit", self.unit.code())])),
             FeatureKind::EdgeTweak { .. } => unreachable!("微調邊緣已在上方處理"),
             FeatureKind::RevolveSketch { .. } => return Vec::new(),
         };
@@ -574,7 +594,7 @@ impl FeatureSession {
             return false;
         }
         self.tweak_delta[axis] = v;
-        self.tweak_bufs[axis] = format!("{v:.1}").trim_end_matches('0').trim_end_matches('.').into();
+        self.tweak_bufs[axis] = self.unit.format_mm(v);
         true
     }
 
@@ -626,7 +646,7 @@ impl FeatureSession {
                 let next = if v.abs() < 0.5 { if v >= 0.0 { 1.0 } else { -1.0 } } else { v };
                 if (next - self.dist).abs() > 1e-4 {
                     self.dist = next;
-                    self.dist_buf = format!("{next:.1}").trim_end_matches('0').trim_end_matches('.').into();
+                    self.dist_buf = self.unit.format_mm(next);
                     return true;
                 }
             }
@@ -634,7 +654,7 @@ impl FeatureSession {
                 let next = v.max(0.2);
                 if (next - self.thickness).abs() > 1e-4 {
                     self.thickness = next;
-                    self.thick_buf = format!("{next:.1}").trim_end_matches('0').trim_end_matches('.').into();
+                    self.thick_buf = self.unit.format_mm(next);
                     return true;
                 }
             }
@@ -642,7 +662,7 @@ impl FeatureSession {
                 let next = v.max(0.2);
                 if (next - self.radius).abs() > 1e-4 {
                     self.radius = next;
-                    self.radius_buf = format!("{next:.1}").trim_end_matches('0').trim_end_matches('.').into();
+                    self.radius_buf = self.unit.format_mm(next);
                     return true;
                 }
             }
@@ -660,7 +680,8 @@ impl FeatureSession {
     }
 
     /// 繪製參數化特徵面板，回傳是否需重算預覽／確認／取消。
-    pub fn panel_ui(&mut self, ui: &mut Ui, busy: bool, i18n: &I18n) -> FeaturePanelAction {
+    pub fn panel_ui(&mut self, ui: &mut Ui, busy: bool, i18n: &I18n, unit: LengthUnit) -> FeaturePanelAction {
+        self.sync_unit(unit);
         let mut act = FeaturePanelAction::None;
         let mut entered = false;
         Frame::new()
@@ -681,7 +702,7 @@ impl FeatureSession {
 
                 match &self.kind {
                     FeatureKind::ExtrudeSketch { .. } | FeatureKind::FaceExtrude { .. } => {
-                        let (d_opt, r) = num_field_unit(ui, i18n.t("panel.feature.dist"), &mut self.dist_buf, 74.0, "mm");
+                        let (d_opt, r) = num_field_length(ui, i18n.t("panel.feature.dist"), &mut self.dist_buf, 74.0, self.unit);
                         main_field(ui, &r, &self.dist_buf, &mut self.focus_main, &mut entered);
                         if let Some(v) = d_opt && v.abs() > 1e-5 {
                             self.dist = v;
@@ -723,7 +744,7 @@ impl FeatureSession {
                     }
                     FeatureKind::Fillet { edges, .. } => {
                         ui.label(egui::RichText::new(i18n.t_args("panel.feature.edges_selected", &[("count", &edges.len().to_string())])).size(11.5).color(LIGHT_CAD.muted));
-                        let (r_opt, r) = num_field_unit(ui, i18n.t("panel.feature.radius"), &mut self.radius_buf, 74.0, "mm");
+                        let (r_opt, r) = num_field_length(ui, i18n.t("panel.feature.radius"), &mut self.radius_buf, 74.0, self.unit);
                         main_field(ui, &r, &self.radius_buf, &mut self.focus_main, &mut entered);
                         if let Some(v) = r_opt && v > 0.05 {
                             self.radius = v;
@@ -732,7 +753,7 @@ impl FeatureSession {
                     }
                     FeatureKind::Chamfer { edges, .. } => {
                         ui.label(egui::RichText::new(i18n.t_args("panel.feature.edges_selected", &[("count", &edges.len().to_string())])).size(11.5).color(LIGHT_CAD.muted));
-                        let (d_opt, r) = num_field_unit(ui, i18n.t("panel.feature.chamfer_dist"), &mut self.radius_buf, 74.0, "mm");
+                        let (d_opt, r) = num_field_length(ui, i18n.t("panel.feature.chamfer_dist"), &mut self.radius_buf, 74.0, self.unit);
                         main_field(ui, &r, &self.radius_buf, &mut self.focus_main, &mut entered);
                         if let Some(v) = d_opt && v > 0.05 {
                             self.radius = v;
@@ -741,7 +762,7 @@ impl FeatureSession {
                     }
                     FeatureKind::Shell { faces, .. } => {
                         ui.label(egui::RichText::new(i18n.t_args("panel.feature.faces_removed", &[("count", &faces.len().to_string())])).size(11.5).color(LIGHT_CAD.muted));
-                        let (t_opt, r) = num_field_unit(ui, i18n.t("panel.feature.thickness"), &mut self.thick_buf, 74.0, "mm");
+                        let (t_opt, r) = num_field_length(ui, i18n.t("panel.feature.thickness"), &mut self.thick_buf, 74.0, self.unit);
                         main_field(ui, &r, &self.thick_buf, &mut self.focus_main, &mut entered);
                         if let Some(v) = t_opt && v > 0.05 {
                             self.thickness = v;
@@ -767,7 +788,7 @@ impl FeatureSession {
                         };
                         ui.label(egui::RichText::new(label).size(11.5).color(LIGHT_CAD.muted));
                         for (ax, lbl) in [(0, "ΔX"), (1, "ΔY"), (2, "ΔZ")] {
-                            let (v_opt, r) = num_field_unit(ui, lbl, &mut self.tweak_bufs[ax], 66.0, "mm");
+                            let (v_opt, r) = num_field_length(ui, lbl, &mut self.tweak_bufs[ax], 66.0, self.unit);
                             if ax == 0 {
                                 main_field(ui, &r, &self.tweak_bufs[0], &mut self.focus_main, &mut entered);
                             } else {
@@ -802,11 +823,12 @@ impl FeatureSession {
                                 act = FeaturePanelAction::LoadFont;
                             }
                         });
-                        if num_field_unit(ui, i18n.t("panel.feature.text_size"), &mut self.text_size_buf, 68.0, "mm").0.is_some() {
+                        if let Some(v) = num_field_length(ui, i18n.t("panel.feature.text_size"), &mut self.text_size_buf, 68.0, self.unit).0 {
+                            self.text_size = v;
                             self.text_size_auto = false;
                             act = FeaturePanelAction::Changed;
                         }
-                        let (d_opt, r) = num_field_unit(ui, i18n.t("panel.feature.extrude_depth"), &mut self.dist_buf, 68.0, "mm");
+                        let (d_opt, r) = num_field_length(ui, i18n.t("panel.feature.extrude_depth"), &mut self.dist_buf, 68.0, self.unit);
                         main_field(ui, &r, &self.dist_buf, &mut self.focus_main, &mut entered);
                         if let Some(v) = d_opt && v.abs() > 1e-5 {
                             self.dist = v;
@@ -1005,7 +1027,7 @@ mod tests {
                 let resp = egui::Area::new(egui::Id::unique("feature_panel_test"))
                     .fixed_pos(egui::pos2(12.0, 12.0))
                     .show(ui.ctx(), |ui| {
-                        let _ = fs.panel_ui(ui, false, &i18n);
+                        let _ = fs.panel_ui(ui, false, &i18n, LengthUnit::Mm);
                     });
                 sizes.push(resp.response.rect.size());
             });

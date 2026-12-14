@@ -235,6 +235,31 @@ pub fn num_field_unit(
     (committed, edit_resp.unwrap())
 }
 
+/// 長度 DragValue（0.26.0）：`mm` 永遠是內部 mm，顯示目前單位值，
+/// 拖曳速度與範圍依單位縮放；`suffix` 為真時欄位內帶單位代號。
+pub fn drag_value_length(
+    ui: &mut egui::Ui,
+    mm: &mut f64,
+    speed_mm: f64,
+    range_mm: std::ops::RangeInclusive<f64>,
+    unit: geom::LengthUnit,
+    suffix: bool,
+) -> egui::Response {
+    let mut shown = unit.from_mm(*mm);
+    let mut dv = egui::DragValue::new(&mut shown)
+        .speed(speed_mm / unit.mm_per_unit())
+        .range(unit.from_mm(*range_mm.start())..=unit.from_mm(*range_mm.end()))
+        .max_decimals(unit.decimals());
+    if suffix {
+        dv = dv.suffix(format!(" {}", unit.code()));
+    }
+    let resp = ui.add(dv);
+    if resp.changed() {
+        *mm = unit.to_mm(shown);
+    }
+    resp
+}
+
 pub fn toolbar_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
     let text = egui::RichText::new(label).size(13.0).color(if active { LIGHT_CAD.accent } else { LIGHT_CAD.text });
     let btn = egui::Button::new(text)

@@ -423,7 +423,7 @@ impl App {
             lines.extend(segments.iter().map(|s| ThickLineSegment { a: v(s[0]), b: v(s[1]), color, width_px, depth_test: false }));
         };
         if self.annotation_prefs.visible {
-            for shape in self.session.doc.annotations.iter().filter_map(|x| x.kind.shape()) {
+            for shape in self.session.doc.annotations.iter().filter_map(|x| x.kind.shape_with_unit(self.unit())) {
                 draw(&shape.segments, ANN_LINE, 1.6);
                 if let Some(p) = shape.dot {
                     points.push(dot(p, ANN_LINE, 8.0));
@@ -431,7 +431,7 @@ impl App {
             }
         }
         let Some(Arrange::Measure(t)) = &self.arrange else { return };
-        match t.preview(&self.annotation_prefs).and_then(|k| k.shape()) {
+        match t.preview(&self.annotation_prefs).and_then(|k| k.shape_with_unit(self.unit())) {
             Some(shape) => draw(&shape.segments, ACTIVE_LINE, 2.2),
             // 角度的第一邊還沒有夾角，只拉一條線
             None => {
@@ -461,7 +461,7 @@ impl App {
         let mut remove = None;
         if self.annotation_prefs.visible {
             for x in &self.session.doc.annotations {
-                let Some(shape) = x.kind.shape() else { continue };
+                let Some(shape) = x.kind.shape_with_unit(self.unit()) else { continue };
                 let Some(at) = screen(shape.label) else { continue };
                 label_area(ctx, Id::unique(("annotation", x.id.as_str())), at, TITLE, true, |ui| {
                     ui.label(RichText::new(&shape.text).size(12.5).color(TITLE));
@@ -472,7 +472,7 @@ impl App {
             }
         }
         if let Some(Arrange::Measure(t)) = &self.arrange
-            && let Some(shape) = t.preview(&self.annotation_prefs).and_then(|k| k.shape())
+            && let Some(shape) = t.preview(&self.annotation_prefs).and_then(|k| k.shape_with_unit(self.unit()))
             && let Some(at) = screen(shape.label)
         {
             label_area(ctx, Id::unique("measure_badge"), at, ACTIVE, false, |ui| {
@@ -498,7 +498,7 @@ impl App {
             .show(ctx, |ui| {
                 floating_frame().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     if t.mode == MeasureMode::Measure
-                        && let Some(text) = result_text(t, i18n)
+                        && let Some(text) = result_text(t, i18n, self.unit())
                     {
                         ui.horizontal(|ui| ui.label(RichText::new(text).color(TITLE)));
                     }
@@ -581,14 +581,14 @@ fn snap_hint_key(snap: MeasureSnap) -> &'static str {
     }
 }
 
-fn result_text(t: &MeasureTool, i18n: &I18n) -> Option<String> {
+fn result_text(t: &MeasureTool, i18n: &I18n, unit: geom::LengthUnit) -> Option<String> {
     match (t.points.as_slice(), t.circle) {
         ([a, b], _) => {
-            let d = [0, 1, 2].map(|i| annot::fmt_mm((b.p[i] - a.p[i]).abs()));
-            let dist = annot::fmt_mm(annot::distance(a.p, b.p));
+            let d = [0, 1, 2].map(|i| unit.format_mm((b.p[i] - a.p[i]).abs()));
+            let dist = unit.format_mm(annot::distance(a.p, b.p));
             let mut text = i18n.t_args(
                 "panel.measure.result_dist",
-                &[("dist", &dist), ("dx", &d[0]), ("dy", &d[1]), ("dz", &d[2])],
+                &[("dist", &dist), ("dx", &d[0]), ("dy", &d[1]), ("dz", &d[2]), ("unit", unit.code())],
             );
             if let (Some(n1), Some(n2)) = (a.normal, b.normal) {
                 let angle = annot::fmt_deg(annot::angle_between_deg(n1, n2));
@@ -598,7 +598,7 @@ fn result_text(t: &MeasureTool, i18n: &I18n) -> Option<String> {
         }
         ([_], Some(c)) => Some(i18n.t_args(
             "panel.measure.result_radius",
-            &[("radius", &annot::fmt_mm(c.radius)), ("diameter", &annot::fmt_mm(c.radius * 2.0))],
+            &[("radius", &unit.format_mm(c.radius)), ("diameter", &unit.format_mm(c.radius * 2.0)), ("unit", unit.code())],
         )),
         _ => None,
     }

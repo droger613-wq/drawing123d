@@ -11,7 +11,6 @@ use geom::{geom_key, BBox};
 use glam::{DMat4, DQuat, DVec3, Vec3};
 use session::Command;
 use ui_kit::icons::Icons;
-use ui_kit::normalize_ime_digits;
 use viewport::resize::{axis_param, dim_line, handle_side, pick_handle_side, HandleId};
 use viewport_egui::{PointMarker, ThickLineSegment};
 
@@ -370,7 +369,7 @@ impl App {
         let mut commit = None;
         for (axis, at) in anchors.into_iter().enumerate() {
             let Some(at) = at else { continue };
-            let value = format!("{:.2}", t.state.size(axis));
+            let value = self.unit().format_mm(t.state.size(axis));
             egui::Area::new(Id::unique(("resize_dim", axis)))
                 .order(Order::Middle)
                 .pivot(Align2::CENTER_CENTER)
@@ -385,12 +384,12 @@ impl App {
                                 }
                                 ui_kit::disable_ime_while_focused(ui, &r);
                                 if r.changed() {
-                                    e.buf = normalize_ime_digits(&e.buf);
+                                    e.buf = ui_kit::normalize_length_input(&e.buf);
                                 }
-                                ui.label(RichText::new("mm").size(11.5).weak());
+                                ui.label(RichText::new(self.unit().code()).size(11.5).weak());
                                 if r.lost_focus() {
                                     let enter = ui.input(|i| i.key_pressed(Key::Enter));
-                                    commit = Some(enter.then(|| (axis, e.buf.trim().parse::<f64>().ok())));
+                                    commit = Some(enter.then(|| (axis, geom::units::parse_length(&e.buf, self.unit()))));
                                 }
                             }
                             _ => {

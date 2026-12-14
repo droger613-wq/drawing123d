@@ -11,10 +11,10 @@ use geom::sketch_constraints::{
     auto_coincident, auto_orientation, find_point_near, solve, solve_pinned, stretch_line,
     would_conflict, EndPoint, PointRef, SketchConstraint,
 };
-use geom::SketchEntity;
+use geom::{LengthUnit, SketchEntity};
 use i18n::I18n;
 use glam::{DMat4, DVec3, Vec3};
-use ui_kit::{num_field_unit, toolbar_button, LIGHT_CAD};
+use ui_kit::{num_field_length, num_field_unit, toolbar_button, LIGHT_CAD};
 use viewport::subpick::{ray_to_sketch_local, sketch_snap, SketchSnapHit};
 use viewport_egui::{DimOverlay, PointMarker, ThickLineSegment};
 
@@ -166,6 +166,8 @@ pub struct SketchSession {
     pub offset_pending_id: Option<String>,
     pub snap_enabled: bool,
     pub grid_step_mm: f64,
+    /// 目前顯示單位（0.26.0）：長度 buffer 為此單位字串，數值永遠是 mm。
+    pub unit: LengthUnit,
     /// v0.18 Stage 5：進行中的草圖拖曳（端點／本體）。拖曳中間態只存在這裡
     /// （`last_good` 當預覽），不寫 doc、不進 Session，undo 歷史不受影響。
     pub drag: Option<SketchDrag>,
@@ -213,6 +215,7 @@ impl SketchSession {
             offset_pending_id: None,
             snap_enabled: true,
             grid_step_mm: grid_step_mm.max(0.5),
+            unit: LengthUnit::Mm,
             drag: None,
             constraint_popup: None,
             edge_len_buf: String::new(),
@@ -236,6 +239,26 @@ impl SketchSession {
         // 換工具就清掉圖元選取，免得對舊選取誤加約束。
         self.selected_entity_id = None;
         self.selected_entity_ids.clear();
+    }
+
+    /// 單位切換／進入草圖時同步：重填長度 buffer，mm 數值不變。
+    pub fn sync_unit(&mut self, unit: LengthUnit) {
+        if self.unit == unit {
+            return;
+        }
+        self.unit = unit;
+        self.fillet_buf = unit.format_mm(self.fillet_radius);
+        self.offset_buf = unit.format_mm(self.offset_dist);
+        self.dim_bufs.clear();
+        self.edge_len_id = None;
+        if let Some(pd) = &mut self.pending_dim {
+            let v = crate::sketch_dim::shown_value(&pd.constraint, pd.diameter);
+            pd.buf = if matches!(pd.constraint, SketchConstraint::Angle { .. }) {
+                format!("{v:.2}")
+            } else {
+                unit.format_mm(v)
+            };
+        }
     }
 
     pub fn cancel_step(&mut self) -> bool {
@@ -710,7 +733,7 @@ impl SketchSession {
                         from: to_w(p0),
                         to: to_w(cur),
                         anchor: to_w([(p0[0] + cur[0]) * 0.5, cur[1]]),
-                        text: format!("{w:.1} × {h:.1} mm"),
+                        text: format!("{} × {} {}", self.unit.format_mm(w), self.unit.format_mm(h), self.unit.code()),
                     });
                 }
             }
@@ -730,7 +753,7 @@ impl SketchSession {
                             from: to_w(c),
                             to: to_w(cur),
                             anchor: to_w(add2(c, mul_half(sub2(cur, c)))),
-                            text: format!("R {r:.2} mm (Ø {:.2})", r * 2.0),
+                            text: format!("R {} {} (Ø {})", self.unit.format_mm(r), self.unit.code(), self.unit.format_mm(r * 2.0)),
                         });
                     }
                 }
@@ -750,7 +773,7 @@ impl SketchSession {
                             from: to_w(prev),
                             to: to_w(cur),
                             anchor: to_w(add2(prev, mul_half(sub2(cur, prev)))),
-                            text: format!("{d:.2} mm"),
+                            text: format!("{} {}", self.unit.format_mm(d), self.unit.code()),
                         });
                     }
                 }
@@ -772,7 +795,7 @@ impl SketchSession {
                                 from: to_w(self.draft_pts[0]),
                                 to: to_w(cur),
                                 anchor: to_w(cur),
-                                text: format!("R {r:.2} mm"),
+                                text: format!("R {} {}", self.unit.format_mm(r), self.unit.code()),
                             });
                         }
                     }
@@ -924,14 +947,14 @@ impl SketchSession {
                         }
                         SketchTool::Fillet => {
                             ui.separator();
-                            let (v, _) = num_field_unit(ui, i18n.t("panel.sketch.radius"), &mut self.fillet_buf, 44.0, "mm");
+                            let (v, _) = num_field_length(ui, i18n.t("panel.sketch.radius"), &mut self.fillet_buf, 44.0, self.unit);
                             if let Some(r) = v && r > 0.05 {
                                 self.fillet_radius = r;
                             }
                         }
                         SketchTool::Offset => {
                             ui.separator();
-                            let (v, _) = num_field_unit(ui, i18n.t("panel.sketch.offset"), &mut self.offset_buf, 44.0, "mm");
+                            let (v, _) = num_field_length(ui, i18n.t("panel.sketch.offset"), &mut self.offset_buf, 44.0, self.unit);
                             if let Some(d) = v && d > 0.05 {
                                 self.offset_dist = d;
                             }
@@ -1002,15 +1025,15 @@ impl SketchSession {
                     let cur_len = dist2(*a, *b);
                     if self.edge_len_id.as_deref() != Some(id.as_str()) {
                         self.edge_len_id = Some(id.clone());
-                        self.edge_len_buf = format!("{cur_len:.2}");
+                        self.edge_len_buf = self.unit.format_mm(cur_len);
                     }
                     ui.horizontal_wrapped(|ui| {
-                        let (v, resp) = num_field_unit(
+                        let (v, resp) = num_field_length(
                             ui,
                             i18n.t("panel.sketch.edge_length"),
                             &mut self.edge_len_buf,
                             56.0,
-                            "mm",
+                            self.unit,
                         );
                         if let Some(length) = v {
                             if length > 0.0 {
@@ -1020,13 +1043,10 @@ impl SketchSession {
                                 };
                             }
                         } else if !resp.has_focus()
-                            && self
-                                .edge_len_buf
-                                .trim()
-                                .parse::<f64>()
-                                .is_ok_and(|cur| (cur - cur_len).abs() > 1e-9)
+                            && geom::units::parse_length(&self.edge_len_buf, self.unit)
+                                .is_some_and(|cur| (cur - cur_len).abs() > 1e-9)
                         {
-                            self.edge_len_buf = format!("{cur_len:.2}");
+                            self.edge_len_buf = self.unit.format_mm(cur_len);
                         }
                         ui.label(
                             egui::RichText::new(i18n.t("panel.sketch.edge_stretch_hint"))
@@ -1055,12 +1075,12 @@ impl SketchSession {
                                 .show(ui, |ui| {
                                     ui.horizontal_wrapped(|ui| {
                                         let mut summary =
-                                            egui::RichText::new(constraint_summary(&c, i18n)).size(12.5);
+                                            egui::RichText::new(constraint_summary(&c, i18n, self.unit)).size(12.5);
                                         if !c.is_enabled() {
                                             summary = summary.strikethrough().weak();
                                         }
                                         ui.label(summary);
-                                        if let Some(a) = dim_field_ui(&mut self.dim_bufs, ui, &c) {
+                                        if let Some(a) = dim_field_ui(&mut self.dim_bufs, ui, &c, self.unit) {
                                             act = a;
                                         }
                                         if c.is_dimension() {
@@ -1137,7 +1157,7 @@ impl SketchSession {
                                         enabled,
                                     };
                                 }
-                                let mut summary = egui::RichText::new(constraint_summary(c, i18n))
+                                let mut summary = egui::RichText::new(constraint_summary(c, i18n, self.unit))
                                     .size(11.5)
                                     .color(LIGHT_CAD.muted);
                                 if !c.is_enabled() {
@@ -1150,7 +1170,7 @@ impl SketchSession {
                                     }
                                     act = SketchUiAction::RemoveConstraint(c.id().to_owned());
                                 }
-                                if let Some(a) = dim_field_ui(&mut self.dim_bufs, ui, c) {
+                                if let Some(a) = dim_field_ui(&mut self.dim_bufs, ui, c, self.unit) {
                                     act = a;
                                 }
                             });
@@ -1779,21 +1799,35 @@ pub(crate) fn dim_field_ui(
     bufs: &mut std::collections::HashMap<String, String>,
     ui: &mut Ui,
     c: &SketchConstraint,
+    unit: LengthUnit,
 ) -> Option<SketchUiAction> {
-    let (display, unit) = dim_display(c)?;
-    let buf = bufs.entry(c.id().to_owned()).or_insert_with(|| format!("{display:.2}"));
+    let (display, _) = dim_display(c)?;
+    let is_angle = matches!(c, SketchConstraint::Angle { .. });
+    let buf = bufs.entry(c.id().to_owned()).or_insert_with(|| {
+        if is_angle { format!("{display:.2}") } else { unit.format_mm(display) }
+    });
     let (v, resp) = ui
-        .add_enabled_ui(c.is_driving(), |ui| num_field_unit(ui, "", buf, 44.0, unit))
+        .add_enabled_ui(c.is_driving(), |ui| {
+            if is_angle {
+                num_field_unit(ui, "", buf, 44.0, "°")
+            } else {
+                num_field_length(ui, "", buf, 44.0, unit)
+            }
+        })
         .inner;
     if let Some(v) = v {
-        let value = if matches!(c, SketchConstraint::Angle { .. }) { v.to_radians() } else { v };
+        let value = if is_angle { v.to_radians() } else { v };
         return Some(SketchUiAction::UpdateDimension { constraint_id: c.id().to_owned(), value });
     }
-    if !resp.has_focus()
-        && let Ok(cur) = buf.trim().parse::<f64>()
-        && (cur - display).abs() > 1e-9
-    {
-        *buf = format!("{display:.2}");
+    if !resp.has_focus() {
+        let cur = if is_angle {
+            buf.trim().parse::<f64>().ok()
+        } else {
+            geom::units::parse_length(buf, unit)
+        };
+        if cur.is_some_and(|cur| (cur - display).abs() > 1e-9) {
+            *buf = if is_angle { format!("{display:.2}") } else { unit.format_mm(display) };
+        }
     }
     None
 }
@@ -1849,6 +1883,7 @@ pub fn constraint_badges(
     entities: &[SketchEntity],
     constraints: &[SketchConstraint],
     i18n: &I18n,
+    unit: LengthUnit,
 ) -> Vec<ConstraintBadge> {
     let mut out: Vec<ConstraintBadge> = Vec::new();
     for c in constraints {
@@ -1859,13 +1894,13 @@ pub fn constraint_badges(
         let text = match (c, shown) {
             (SketchConstraint::Distance { axis, .. }, Some(v)) => {
                 let g = if *axis == geom::DimAxis::Vertical { "↕" } else { glyph };
-                if c.is_reference() { format!("({v:.2})") } else { format!("{g}{v:.2}") }
+                if c.is_reference() { format!("({})", unit.format_mm(v)) } else { format!("{g}{}", unit.format_mm(v)) }
             }
             (SketchConstraint::Angle { .. }, Some(v)) => {
                 if c.is_reference() { format!("({:.1}°)", v.to_degrees()) } else { format!("{glyph}{:.1}°", v.to_degrees()) }
             }
             (SketchConstraint::Radius { circle, .. }, Some(v)) => {
-                let t = if is_circle(circle) { format!("Ø{:.2}", v * 2.0) } else { format!("{glyph}{v:.2}") };
+                let t = if is_circle(circle) { format!("Ø{}", unit.format_mm(v * 2.0)) } else { format!("{glyph}{}", unit.format_mm(v)) };
                 if c.is_reference() { format!("({t})") } else { t }
             }
             _ => glyph.to_owned(),
@@ -1908,7 +1943,7 @@ pub fn constraint_badges(
                 text: text.clone(),
                 enabled: c.is_enabled(),
                 stack,
-                summary: constraint_summary(c, i18n),
+                summary: constraint_summary(c, i18n, unit),
                 dimension: c.is_dimension(),
                 reference: c.is_reference(),
                 entities: c.entity_ids().into_iter().map(str::to_owned).collect(),
@@ -1936,12 +1971,12 @@ pub(crate) fn constraint_label<'a>(kind: &str, i18n: &'a I18n) -> &'a str {
 }
 
 /// 約束清單上的一行摘要（種類＋參照＋尺寸值；Angle 顯示度；參考尺寸加註）。
-pub(crate) fn constraint_summary(c: &SketchConstraint, i18n: &I18n) -> String {
-    let base = constraint_summary_base(c, i18n);
+pub(crate) fn constraint_summary(c: &SketchConstraint, i18n: &I18n, unit: LengthUnit) -> String {
+    let base = constraint_summary_base(c, i18n, unit);
     if c.is_reference() { format!("{base} {}", i18n.t("panel.sketch.reference_suffix")) } else { base }
 }
 
-fn constraint_summary_base(c: &SketchConstraint, i18n: &I18n) -> String {
+fn constraint_summary_base(c: &SketchConstraint, i18n: &I18n, unit: LengthUnit) -> String {
     match c {
         SketchConstraint::Coincident { a, b, .. } => format!(
             "{} {}.{} ↔ {}.{}",
@@ -1949,7 +1984,9 @@ fn constraint_summary_base(c: &SketchConstraint, i18n: &I18n) -> String {
             a.entity,
             point_str(a.point),
             b.entity,
-            point_str(b.point)
+            point_str(b.point),
+            unit.format_mm(*value),
+            unit.code()
         ),
         SketchConstraint::Horizontal { line, .. } => {
             format!("{} {line}", i18n.t("panel.sketch.constraint_horizontal"))
@@ -1976,7 +2013,7 @@ fn constraint_summary_base(c: &SketchConstraint, i18n: &I18n) -> String {
             point_str(point.point)
         ),
         SketchConstraint::Distance { a, b, value, .. } => format!(
-            "{} {}.{}–{}.{} = {value:.2} mm",
+            "{} {}.{}–{}.{} = {} {}",
             i18n.t("panel.sketch.constraint_distance"),
             a.entity,
             point_str(a.point),
@@ -1989,8 +2026,10 @@ fn constraint_summary_base(c: &SketchConstraint, i18n: &I18n) -> String {
             value.to_degrees()
         ),
         SketchConstraint::Radius { circle, value, .. } => format!(
-            "{} {circle} = {value:.2} mm",
-            i18n.t("panel.sketch.constraint_radius")
+            "{} {circle} = {} {}",
+            i18n.t("panel.sketch.constraint_radius"),
+            unit.format_mm(*value),
+            unit.code()
         ),
     }
 }
@@ -2211,7 +2250,7 @@ mod constraint_ui_tests {
             },
             SketchConstraint::Horizontal { id: "c3".into(), line: "e_1".into(), enabled: false },
         ];
-        let badges = constraint_badges(&ents, &cons, &i18n());
+        let badges = constraint_badges(&ents, &cons, &i18n(), LengthUnit::Mm);
         assert_eq!(badges.len(), 3);
         assert_eq!(badges[0].local, [20.0, 0.0]);
         assert_eq!(badges[0].text, "⊙");
@@ -2230,7 +2269,7 @@ mod constraint_ui_tests {
             SketchConstraint::Equal { id: "q1".into(), a: "e_1".into(), b: "e_2".into(), enabled: true },
             SketchConstraint::Horizontal { id: "gone".into(), line: "e_99".into(), enabled: true },
         ];
-        let badges = constraint_badges(&ents, &cons, &i18n());
+        let badges = constraint_badges(&ents, &cons, &i18n(), LengthUnit::Mm);
         // 成對約束兩個圖元旁各一個；參照遺失的不放。
         assert_eq!(badges.len(), 4);
         assert_eq!(badges.iter().filter(|b| b.constraint_id == "p1").count(), 2);
@@ -2257,7 +2296,7 @@ mod constraint_ui_tests {
             },
             SketchConstraint::Radius { id: "r1".into(), circle: "e_2".into(), value: 5.0, enabled: true, reference: false },
         ];
-        let badges = constraint_badges(&ents, &cons, &i18n());
+        let badges = constraint_badges(&ents, &cons, &i18n(), LengthUnit::Mm);
         assert_eq!(badges[0].text, "↔20.00");
         assert_eq!(badges[0].local, [10.0, 0.0]);
         // v0.24：圓顯示直徑。
@@ -2269,10 +2308,10 @@ mod constraint_ui_tests {
         if let SketchConstraint::Distance { value, .. } = &mut cons[0] {
             *value = 99.0;
         }
-        let badges = constraint_badges(&ents, &cons, &i18n());
+        let badges = constraint_badges(&ents, &cons, &i18n(), LengthUnit::Mm);
         assert_eq!(badges[0].text, "(20.00)");
         assert!(badges[0].reference);
-        assert!(constraint_summary(&cons[0], &i18n()).ends_with(i18n().t("panel.sketch.reference_suffix")));
+        assert!(constraint_summary(&cons[0], &i18n(), LengthUnit::Mm).ends_with(i18n().t("panel.sketch.reference_suffix")));
     }
 
     #[test]

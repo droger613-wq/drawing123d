@@ -13,7 +13,7 @@ use geom::{geom_key, SketchEntity};
 use glam::{DMat4, DVec3, Vec3};
 use session::Command;
 use ui_kit::icons::Icons;
-use ui_kit::num_field_unit;
+use ui_kit::{num_field_length, num_field_unit};
 use viewport::subpick::{
     edge_circle, edge_points, face_triangle_positions, pick_edge, pick_scene_solid, ray_to_sketch_local, straight_edge_ends,
 };
@@ -65,6 +65,7 @@ pub(crate) struct PatternTool {
     /// 欄位值：矩形＝[間距, 數量, 間距 2, 數量 2]；環狀＝[數量, 總角度]；路徑＝[數量, 間距]。
     vals: [f64; 4],
     bufs: [String; 4],
+    unit_rev: u64,
     /// 下一幀讓第一個欄位取得焦點；值表示是否全選舊值。
     focus_first: Option<bool>,
     hover_lines: Vec<(Vec3, Vec3)>,
@@ -99,6 +100,7 @@ impl PatternTool {
             plane: None,
             vals,
             bufs: vals.map(fmt),
+            unit_rev: u64::MAX,
             focus_first: None,
             hover_lines: Vec::new(),
             hover_face: None,
@@ -475,6 +477,15 @@ impl App {
     pub(crate) fn pattern_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let preview = self.pattern_tool().map(|t| t.matrices(&self.i18n));
         let Some(Arrange::Pattern(t)) = &mut self.arrange else { return };
+        let unit = self.unit();
+        if t.unit_rev != self.unit_rev {
+            t.unit_rev = self.unit_rev;
+            for (i, (_, u)) in t.fields().iter().enumerate() {
+                if *u == "mm" {
+                    t.bufs[i] = unit.format_mm(t.vals[i]);
+                }
+            }
+        }
         let (mut commit, mut close) = (false, false);
         egui::Area::new(Id::unique("pattern_panel"))
             .order(Order::Middle)
@@ -487,10 +498,21 @@ impl App {
                         let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
                         icons.paint(ui, r, t.kind.icon(), 1.0);
                         ui.label(RichText::new(self.i18n.t(t.kind.title_key())).strong().color(TITLE));
-                        for (i, (label, unit)) in t.fields().iter().enumerate() {
-                            let (committed, r) = num_field_unit(ui, self.i18n.t(label), &mut t.bufs[i], 56.0, unit);
+                        for (i, (label, field_unit)) in t.fields().iter().enumerate() {
+                            let is_length = *field_unit == "mm";
+                            let (committed, r) = if is_length {
+                                num_field_length(ui, self.i18n.t(label), &mut t.bufs[i], 56.0, unit)
+                            } else {
+                                num_field_unit(ui, self.i18n.t(label), &mut t.bufs[i], 56.0, field_unit)
+                            };
                             // 打字中就更新預覽
-                            let typed = r.changed().then(|| t.bufs[i].trim().parse::<f64>().ok()).flatten();
+                            let typed = r.changed().then(|| {
+                                if is_length {
+                                    geom::units::parse_length(&t.bufs[i], unit)
+                                } else {
+                                    t.bufs[i].trim().parse::<f64>().ok()
+                                }
+                            }).flatten();
                             if let Some(v) = typed.or(committed) {
                                 t.set_value(i, v);
                             }
@@ -498,7 +520,7 @@ impl App {
                                 ui_kit::focus_field(ui.ctx(), &r, t.bufs[0].chars().count(), select_all);
                             }
                             if r.lost_focus() {
-                                t.bufs[i] = fmt(t.vals[i]);
+                                t.bufs[i] = if is_length { unit.format_mm(t.vals[i]) } else { fmt(t.vals[i]) };
                                 commit |= ui.input(|inp| inp.key_pressed(Key::Enter));
                             }
                         }

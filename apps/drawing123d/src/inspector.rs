@@ -7,7 +7,7 @@ use geom::{sketch_entities_sig, BBox, Geom, SketchRegion, Transform};
 use session::Command;
 use std::collections::{BTreeMap, HashMap};
 use ui_kit::material_ui::{palette_swatches, MaterialNames};
-use ui_kit::{num_field_unit, LIGHT_CAD};
+use ui_kit::{num_field_length, num_field_unit, LIGHT_CAD};
 
 /// 檢閱器針對選中草圖觸發的快捷動作。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,11 +110,12 @@ impl InspectorState {
         self.synced_rev = doc_rev;
         self.synced_bbox_sig = sig;
 
+        let unit = doc.display_unit;
         if let Some(b) = bbox {
             self.size_bufs = [
-                fmt_num((b.max[0] - b.min[0]).max(0.0), 2),
-                fmt_num((b.max[1] - b.min[1]).max(0.0), 2),
-                fmt_num((b.max[2] - b.min[2]).max(0.0), 2),
+                unit.format_mm((b.max[0] - b.min[0]).max(0.0)),
+                unit.format_mm((b.max[1] - b.min[1]).max(0.0)),
+                unit.format_mm((b.max[2] - b.min[2]).max(0.0)),
             ];
         } else {
             self.size_bufs = ["-".into(), "-".into(), "-".into()];
@@ -125,7 +126,7 @@ impl InspectorState {
         {
             self.name_buf = node.name().to_owned();
             let t = node.transform();
-            self.pos_bufs = [fmt_num(t.p[0], 2), fmt_num(t.p[1], 2), fmt_num(t.p[2], 2)];
+            self.pos_bufs = [unit.format_mm(t.p[0]), unit.format_mm(t.p[1]), unit.format_mm(t.p[2])];
             let deg = quat_to_euler_deg(t.q);
             self.rot_bufs = [fmt_num(deg[0], 1), fmt_num(deg[1], 1), fmt_num(deg[2], 1)];
             self.scale_bufs = [fmt_num(t.s[0], 3), fmt_num(t.s[1], 3), fmt_num(t.s[2], 3)];
@@ -136,7 +137,7 @@ impl InspectorState {
                     let defs = kind.default_params();
                     for (k, _, is_int) in kind.param_fields() {
                         let v = params.get(*k).or_else(|| defs.get(*k)).copied().unwrap_or(0.0);
-                        self.prim_bufs.insert((*k).to_owned(), fmt_num(v, if *is_int { 0 } else { 2 }));
+                        self.prim_bufs.insert((*k).to_owned(), if *is_int { fmt_num(v, 0) } else { unit.format_mm(v) });
                     }
                 }
                 self.hex_buf = sol.color.clone();
@@ -273,7 +274,7 @@ impl InspectorState {
                 b.min[2], // 底面中心固定（同 V16 智慧縮放）
             ];
             for (ax, lbl) in [(0usize, i18n.t("panel.scale.len_x")), (1, i18n.t("panel.scale.len_y")), (2, i18n.t("panel.scale.len_z"))] {
-                let (val_opt, _) = num_field_unit(ui, lbl, &mut self.size_bufs[ax], 72.0, "mm");
+                let (val_opt, _) = num_field_length(ui, lbl, &mut self.size_bufs[ax], 72.0, doc.display_unit);
                 if let Some(new_sz) = val_opt
                     && new_sz > 1e-4
                     && cur_sizes[ax] > 1e-4
@@ -300,7 +301,7 @@ impl InspectorState {
                 && vol > 0.0
             {
                 ui.label(
-                    egui::RichText::new(i18n.t_args("panel.inspector.volume", &[("mm3", &format!("{:.1}", vol)), ("cm3", &format!("{:.2}", vol / 1000.0))]))
+                    egui::RichText::new(i18n.t_args("panel.inspector.volume", &[("vol", &format!("{:.3}", vol / doc.display_unit.mm_per_unit().powi(3))), ("unit", doc.display_unit.code()), ("cm3", &format!("{:.2}", vol / 1000.0))]))
                         .size(11.0)
                         .color(LIGHT_CAD.muted),
                 );
@@ -316,9 +317,12 @@ impl InspectorState {
             let defs = kind.default_params();
             for (key, label, is_int) in kind.param_fields() {
                 let buf = self.prim_bufs.entry((*key).to_owned()).or_default();
-                let unit = if *is_int { i18n.t("panel.inspector.edge_unit") } else { "mm" };
                 let shown = crate::panels::param_label_key(label).map_or(*label, |k| i18n.t(k));
-                let (val_opt, _) = num_field_unit(ui, shown, buf, 72.0, unit);
+                let (val_opt, _) = if *is_int {
+                    num_field_unit(ui, shown, buf, 72.0, i18n.t("panel.inspector.edge_unit"))
+                } else {
+                    num_field_length(ui, shown, buf, 72.0, doc.display_unit)
+                };
                 if let Some(mut v) = val_opt {
                     if *is_int {
                         v = v.round();
@@ -348,7 +352,7 @@ impl InspectorState {
 
                     ui.label(egui::RichText::new(i18n.t("panel.inspector.position")).size(11.5).color(LIGHT_CAD.muted));
                     for (ax, lbl) in [(0, "X"), (1, "Y"), (2, "Z")] {
-                        let (val_opt, _) = num_field_unit(ui, lbl, &mut self.pos_bufs[ax], 72.0, "mm");
+                        let (val_opt, _) = num_field_length(ui, lbl, &mut self.pos_bufs[ax], 72.0, doc.display_unit);
                         if let Some(v) = val_opt && (v - cur_t.p[ax]).abs() > 1e-6 {
                             let mut t = cur_t.clone();
                             t.p[ax] = v;

@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use web_time::Instant;
 use ui_kit::icons::{tool_tile, Icons, Tile};
-use ui_kit::{normalize_ime_digits, LIGHT_CAD};
+use ui_kit::{normalize_ime_digits, normalize_length_input, LIGHT_CAD};
 use viewport::gizmo::GizmoMode;
 use viewport_egui::{NavMode, PointMarker, SketchFillOverlay, ThickLineSegment};
 use viewport_gpu::RenderInstance;
@@ -31,6 +31,7 @@ const TITLE: Color32 = Color32::from_rgb(29, 79, 148);
 /// 正在放置基本形體：下方面板的欄位與滑鼠下的預覽位置。
 pub struct PlaceState {
     pub kind: PlaceKind,
+    unit_rev: u64,
     params: BTreeMap<String, f64>,
     bufs: Vec<(&'static str, &'static str, bool, String)>,
     pose: Option<Transform>,
@@ -189,6 +190,31 @@ fn live_field(ui: &mut Ui, buf: &mut String, width: f32, focus: bool) -> (Option
     (value, out.response.response)
 }
 
+/// 長度版 live_field（0.26.0）：buffer 為顯示單位字串，即時回傳 mm，
+/// 支援後綴覆寫；輸入中不重寫 buffer。
+fn live_field_length(ui: &mut Ui, buf: &mut String, width: f32, focus: bool, unit: LengthUnit) -> (Option<f64>, egui::Response) {
+    let mut out = egui::TextEdit::singleline(buf).desired_width(width).align(egui::Align2::RIGHT_CENTER).show(ui);
+    if focus {
+        out.response.request_focus();
+    }
+    if focus || out.response.gained_focus() {
+        let end = egui::text::CCursor::new(buf.chars().count());
+        out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+        out.state.clone().store(ui.ctx(), out.response.id);
+        ui.ctx().request_repaint();
+    }
+    ui_kit::disable_ime_while_focused(ui, &out.response);
+    let mut value = None;
+    if out.response.changed() {
+        let norm = normalize_length_input(buf);
+        if norm != *buf {
+            *buf = norm;
+        }
+        value = geom::units::parse_length(buf, unit);
+    }
+    (value, out.response.response)
+}
+
 pub(crate) fn panel_title(ui: &mut Ui, icons: &Icons, icon: &str, text: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
     icons.paint(ui, r, icon, 1.0);
@@ -339,12 +365,16 @@ impl App {
         self.gizmo.cancel();
         self.chrome.nav = None;
         let params = self.panels.dims.get(&kind).cloned().unwrap_or_else(|| kind.default_params());
+        let unit = self.unit();
         let bufs = kind
             .param_fields()
             .iter()
-            .map(|(k, label, int)| (*k, *label, *int, fmt(params.get(*k).copied().unwrap_or(0.0))))
+            .map(|(k, label, int)| {
+                let v = params.get(*k).copied().unwrap_or(0.0);
+                (*k, *label, *int, if *int { fmt(v) } else { unit.format_mm(v) })
+            })
             .collect();
-        self.panels.place = Some(PlaceState { kind, params, bufs, pose: None, host: None, focus: Some(0) });
+        self.panels.place = Some(PlaceState { kind, unit_rev: self.unit_rev, params, bufs, pose: None, host: None, focus: Some(0) });
     }
 
     pub(crate) fn cancel_place(&mut self) {
@@ -453,6 +483,16 @@ impl App {
 
     fn place_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let Some(mut p) = self.panels.place.take() else { return };
+        let unit = self.unit();
+        if p.unit_rev != self.unit_rev {
+            // 單位切換後以新單位重填 buffer，params（mm）不變
+            p.unit_rev = self.unit_rev;
+            for (key, _, is_int, buf) in p.bufs.iter_mut() {
+                if !*is_int {
+                    *buf = unit.format_mm(p.params.get(*key).copied().unwrap_or(0.0));
+                }
+            }
+        }
         let mut cancel = false;
         let focus = p.focus.take();
         bottom_area(ctx, "place_panel", stage, |ui| {
@@ -464,10 +504,14 @@ impl App {
             let count = p.bufs.len();
             for (i, (key, label, is_int, buf)) in p.bufs.iter_mut().enumerate() {
                 if preset_applied && matches!(*key, "d" | "pitch") {
-                    *buf = fmt(p.params.get(*key).copied().unwrap_or(0.0));
+                    *buf = unit.format_mm(p.params.get(*key).copied().unwrap_or(0.0));
                 }
                 ui.label(param_label_key(label).map_or(*label, |k| self.i18n.t(k)));
-                let (v, resp) = live_field(ui, buf, 52.0, focus == Some(i));
+                let (v, resp) = if *is_int {
+                    live_field(ui, buf, 52.0, focus == Some(i))
+                } else {
+                    live_field_length(ui, buf, 52.0, focus == Some(i), unit)
+                };
                 if let Some(v) = v {
                     p.params.insert((*key).to_owned(), if *is_int { v.round() } else { v });
                 }
@@ -475,7 +519,7 @@ impl App {
                     p.focus = Some((i + 1) % count);
                 }
                 if !*is_int {
-                    hint_text(ui, "mm");
+                    hint_text(ui, unit.code());
                 }
             }
             hint_text(ui, match p.kind {
@@ -510,19 +554,20 @@ impl App {
             return;
         }
         let ids = self.session.selection.clone();
-        let stale = self.panels.scale.as_ref().is_none_or(|s| s.ids != ids || s.rev != self.doc_rev);
+        let rev = self.doc_rev ^ self.unit_rev.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let stale = self.panels.scale.as_ref().is_none_or(|s| s.ids != ids || s.rev != rev);
         if stale {
             let Some(b) = self.bbox_for_ids(Some(&ids)) else { return };
             let size = [0, 1, 2].map(|a| (b.max[a] - b.min[a]).max(0.0));
             self.panels.scale = Some(ScaleState {
                 ids,
-                rev: self.doc_rev,
+                rev,
                 size,
                 pivot: [(b.min[0] + b.max[0]) * 0.5, (b.min[1] + b.max[1]) * 0.5, b.min[2]],
                 uniform: !self.panels.scale_uniform_off,
                 factor: [1.0; 3],
                 factor_bufs: ["1".into(), "1".into(), "1".into()],
-                size_bufs: size.map(fmt),
+                size_bufs: size.map(|v| self.unit().format_mm(v)),
                 focus: true,
             });
         }
@@ -542,7 +587,7 @@ impl App {
             if before != s.uniform {
                 s.factor = [1.0; 3];
                 s.factor_bufs = ["1".into(), "1".into(), "1".into()];
-                s.size_bufs = s.size.map(fmt);
+                s.size_bufs = s.size.map(|v| self.unit().format_mm(v));
                 s.focus = true;
             }
             // 等比時只顯示一組（以高度代表）
@@ -560,12 +605,12 @@ impl App {
                     });
                     ui.horizontal(|ui| {
                         ui.label(self.i18n.t(["panel.scale.len_x", "panel.scale.len_y", "panel.scale.len_z"][a]));
-                        let (v, r) = live_field(ui, &mut s.size_bufs[a], 52.0, false);
+                        let (v, r) = live_field_length(ui, &mut s.size_bufs[a], 52.0, false, self.unit());
                         if let Some(v) = v.filter(|v| *v > 0.0 && s.size[a] > 1e-6) {
                             changed = Some((v / s.size[a], true));
                         }
                         apply |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        hint_text(ui, "mm");
+                        hint_text(ui, self.unit().code());
                     });
                     if let Some((k, from_size)) = changed {
                         if s.uniform {
@@ -576,12 +621,12 @@ impl App {
                         if from_size {
                             s.factor_bufs[a] = fmt(k);
                         } else {
-                            s.size_bufs[a] = fmt(s.size[a] * k);
+                            s.size_bufs[a] = self.unit().format_mm(s.size[a] * k);
                         }
                     }
                 });
             }
-            hint_text(ui, self.i18n.t_args("panel.scale.orig_size", &[("x", &fmt(s.size[0])), ("y", &fmt(s.size[1])), ("z", &fmt(s.size[2]))]));
+            hint_text(ui, self.i18n.t_args("panel.scale.orig_size", &[("x", &self.unit().format_mm(s.size[0])), ("y", &self.unit().format_mm(s.size[1])), ("z", &self.unit().format_mm(s.size[2])), ("unit", self.unit().code())]));
             apply |= ui
                 .add(egui::Button::new(RichText::new(self.i18n.t("panel.button.apply")).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208)))
                 .clicked();

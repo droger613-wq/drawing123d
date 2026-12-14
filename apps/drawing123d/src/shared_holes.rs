@@ -514,12 +514,7 @@ impl App {
             ui.radio_value(&mut self.shared.through, false, blind_label.as_str());
             if !self.shared.through {
                 ui.label(RichText::new(depth_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
-                ui.add(
-                    egui::DragValue::new(&mut self.shared.depth)
-                        .speed(0.5)
-                        .range(0.1..=10000.0)
-                        .suffix(" mm"),
-                );
+                ui_kit::drag_value_length(ui, &mut self.shared.depth, 0.5, 0.1..=10000.0, self.unit(), true);
             }
         });
         let hint = self
@@ -552,7 +547,7 @@ impl App {
                 .unwrap_or_else(|| missing_label.clone());
             let depth_text = match hole.depth {
                 None => through_word.clone(),
-                Some(d) => format!("{d:.1} mm"),
+                Some(d) => format!("{} {}", self.unit().format_mm(d), self.unit().code()),
             };
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(format!("{} · {} · {}", idx + 1, name, depth_text)).size(11.5));

@@ -538,9 +538,10 @@ impl App {
                     pos: self.tr_args(
                         "panel.assembly.position",
                         &[
-                            ("x", &format!("{:.1}", inst.matrix[12])),
-                            ("y", &format!("{:.1}", inst.matrix[13])),
-                            ("z", &format!("{:.1}", inst.matrix[14])),
+                            ("x", &self.unit().format_mm(inst.matrix[12])),
+                            ("y", &self.unit().format_mm(inst.matrix[13])),
+                            ("z", &self.unit().format_mm(inst.matrix[14])),
+                            ("unit", self.unit().code()),
                         ],
                     ),
                     hidden: inst.hidden,
@@ -799,8 +800,19 @@ impl App {
             });
             ui.horizontal(|ui| {
                 ui.label(RichText::new(dist_label.as_str()).size(11.5));
-                ui.add(egui::DragValue::new(&mut edit.dist).speed(0.5).range(0.0..=10000.0));
-                ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
+                // edit.dist 永遠是 mm；DragValue 顯示目前單位值，拖曳速度依單位縮放
+                let unit = self.unit();
+                let mut shown = unit.from_mm(edit.dist);
+                let resp = ui.add(
+                    egui::DragValue::new(&mut shown)
+                        .speed(0.5 / unit.mm_per_unit())
+                        .range(0.0..=(10000.0 / unit.mm_per_unit()))
+                        .max_decimals(unit.decimals()),
+                );
+                if resp.changed() {
+                    edit.dist = unit.to_mm(shown);
+                }
+                ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
             });
             ui.horizontal(|ui| {
                 apply = ui.small_button(apply_label.as_str()).clicked();
