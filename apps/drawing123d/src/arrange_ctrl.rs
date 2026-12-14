@@ -340,6 +340,8 @@ impl App {
             let t = targets.iter().find(|t| t.solid_id == p.solid_id && t.top_id == p.top_id)?;
             viewport::subpick::curved_contact_anchor(t.mesh, p.face_index, t.model, p.normal)
         });
+        let curved_normal = curved_anchor.map(|(_, n)| n);
+        let curved_anchor = curved_anchor.map(|(a, _)| a);
         let rev = self.doc_rev;
         let Some(Arrange::Snap { source, .. }) = &mut self.arrange else { return };
         let Some(src) = source else {
@@ -351,7 +353,7 @@ impl App {
                     solid_id: p.solid_id,
                     face: p.face_index,
                     point: v64(point),
-                    normal: v64(p.normal),
+                    normal: v64(curved_normal.unwrap_or(p.normal)),
                     planar: p.planar,
                     rev,
                 });
@@ -369,7 +371,7 @@ impl App {
             from_normal: src.normal,
             // 目標是曲面體時也一樣：用它的中心沿法向推到最外緣，兩邊的中心就會互相對齊
             to_point: v64(curved_anchor.unwrap_or_else(|| snapped.unwrap_or(p.point))),
-            to_normal: v64(p.normal),
+            to_normal: v64(curved_normal.unwrap_or(p.normal)),
         };
         self.arrange = None;
         self.exec(cmd);

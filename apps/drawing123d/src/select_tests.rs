@@ -384,3 +384,45 @@ fn snapping_a_cylinder_side_onto_a_box_face_aligns_centers_and_touches() {
     assert!(((bb.min[1] + bb.max[1]) / 2.0).abs() < 0.5, "柱心 y 應對到面中心 0");
     assert!(((bb.min[2] + bb.max[2]) / 2.0 - cz_c).abs() < 0.5, "柱心高度應對到面中心");
 }
+
+/// 方塊（0,0 為中心、頂面 z = 20）加一個放在遠處的曲面體，回傳曲面體 id。
+fn box_and_far_body(kind: PrimKind) -> (App, String) {
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    app.exec(Command::AddPrim { kind, params: Default::default(), t: Transform { p: [100.0, 0.0, 0.0], ..Transform::default() } });
+    let id = app.session.selection.first().cloned().expect("曲面體");
+    fill_display_meshes(&mut app);
+    app.session.selection.clear();
+    (app, id)
+}
+
+#[test]
+fn snapping_a_hemisphere_dome_puts_the_dome_tip_on_the_face_center_upright() {
+    let (mut app, id) = box_and_far_body(PrimKind::Hemisphere);
+    let before = app.bbox_for_ids(Some(&[id.clone()])).expect("外框");
+    let top = app.bbox_for_ids(None).map(|b| b.max[2]).unwrap_or(0.0).min(20.0);
+    app.toggle_snap_face();
+    // 點圓頂偏離頂點的位置（法向是歪的）；再點方塊頂面偏離中心處
+    app.snap_click(Vec3::new(104.0, 2.0, 80.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
+    app.snap_click(Vec3::new(6.0, -5.0, 80.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
+    let bb = app.bbox_for_ids(Some(&[id])).expect("貼齊後外框");
+    let height = before.max[2] - before.min[2];
+    // 圓頂朝下：頂點切在方塊頂面（z = 20），圓盤朝上、軸線垂直；中心對到面中心
+    assert!((bb.min[2] - top).abs() < 0.6, "圓頂頂點 {} 應貼在 {top}", bb.min[2]);
+    assert!((bb.max[2] - bb.min[2] - height).abs() < 0.6, "高度應維持 {height}，實際 {}", bb.max[2] - bb.min[2]);
+    assert!(((bb.min[0] + bb.max[0]) / 2.0).abs() < 0.6 && ((bb.min[1] + bb.max[1]) / 2.0).abs() < 0.6, "中心應在面中心");
+}
+
+#[test]
+fn snapping_a_cone_side_puts_the_tip_on_the_face_center_axis_vertical() {
+    let (mut app, id) = box_and_far_body(PrimKind::Cone);
+    let before = app.bbox_for_ids(Some(&[id.clone()])).expect("外框");
+    let mid = (before.min[2] + before.max[2]) as f32 / 2.0;
+    app.toggle_snap_face();
+    app.snap_click(Vec3::new(50.0, 0.0, mid), Vec3::X, 0.0, 0.0, W, H);
+    app.snap_click(Vec3::new(6.0, -5.0, 80.0), Vec3::NEG_Z, 0.0, 0.0, W, H);
+    let bb = app.bbox_for_ids(Some(&[id])).expect("貼齊後外框");
+    assert!((bb.min[2] - 20.0).abs() < 0.6, "錐尖 {} 應貼在頂面", bb.min[2]);
+    assert!(((bb.min[0] + bb.max[0]) / 2.0).abs() < 0.8 && ((bb.min[1] + bb.max[1]) / 2.0).abs() < 0.8, "軸線應通過面中心");
+    assert!(((bb.max[2] - bb.min[2]) - (before.max[2] - before.min[2])).abs() < 0.6, "高度不變，軸線垂直");
+}

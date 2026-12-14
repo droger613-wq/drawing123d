@@ -134,32 +134,54 @@ pub fn smooth_normal_at(mesh: &DisplayMesh, face: u32, model: Mat4, point: Vec3)
     (n != Vec3::ZERO).then_some(n)
 }
 
-/// 曲面貼齊用的錨點（世界座標）：曲面體的中心，沿 `normal`（朝向要貼的那一側）推到曲面最外緣。
+/// 曲面貼齊用的錨點與代表法向（世界座標）：回傳 `(錨點, 法向)`。
 ///
 /// 規則和 123D Design 一致：曲面體的「中心」去對目標平面的中心，曲面本身只是切到平面上。
-/// 中心取這個面的面積重心（球是球心，圓柱側面和圓錐側面在軸上）；
-/// `h` 是這個面的頂點在 `normal` 方向離中心最遠的距離（球就是半徑）。
-/// 回傳 `中心 + normal * h`：把它對到目標面中心，物體就會中心正對目標中心、且剛好貼在平面上。
-pub fn curved_contact_anchor(mesh: &DisplayMesh, face: u32, model: Mat4, normal: Vec3) -> Option<Vec3> {
+/// - 中心取這個面的面積重心（球是球心，半球圓頂、圓柱與圓錐側面在軸上）。
+/// - 法向取整個面頂點法向的面積加權平均，也就是曲面「朝哪一邊」：半球圓頂朝向頂點、圓錐側面朝向錐尖，
+///   貼上去就是頂點／錐尖切在平面上，軸線垂直平面。球和圓柱側面繞一圈互相抵消、沒有固定朝向，
+///   這時改用點到位置的法向（`click_normal`），圓柱會維持原本的軸向躺在面上。
+/// - 錨點 = 中心 + 法向 * h，`h` 是這個面的頂點在法向方向離中心最遠的距離（球就是半徑）。
+///   把錨點對到目標面中心，物體的中心就正對目標中心、且剛好貼在平面上。
+pub fn curved_contact_anchor(mesh: &DisplayMesh, face: u32, model: Mat4, click_normal: Vec3) -> Option<(Vec3, Vec3)> {
     let info = inspect_face(mesh, face, model)?;
-    let n = normal.normalize_or_zero();
-    if n == Vec3::ZERO {
-        return None;
-    }
     let fr = mesh.faces.get(face as usize)?;
-    let mut h = f32::NEG_INFINITY;
+    let nmat = model.inverse().transpose();
+    let mut area_sum = 0.0f32;
+    let mut n_sum = Vec3::ZERO;
+    let mut verts: Vec<Vec3> = Vec::new();
     for ti in fr.start..(fr.start + fr.count) {
         let k = ti as usize * 3;
         if k + 2 >= mesh.indices.len() {
             break;
         }
-        for j in 0..3 {
-            let i = mesh.indices[k + j] as usize * 3;
-            let p = model.transform_point3(Vec3::new(mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]));
-            h = h.max((p - info.center).dot(n));
+        let idx = [mesh.indices[k] as usize, mesh.indices[k + 1] as usize, mesh.indices[k + 2] as usize];
+        let p = idx.map(|i| {
+            model.transform_point3(Vec3::new(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]))
+        });
+        let area = (p[1] - p[0]).cross(p[2] - p[0]).length() * 0.5;
+        area_sum += area;
+        for (j, i) in idx.iter().enumerate() {
+            verts.push(p[j]);
+            if i * 3 + 2 < mesh.normals.len() {
+                let n = nmat
+                    .transform_vector3(Vec3::new(mesh.normals[i * 3], mesh.normals[i * 3 + 1], mesh.normals[i * 3 + 2]))
+                    .normalize_or_zero();
+                n_sum += n * area;
+            }
         }
     }
-    h.is_finite().then(|| info.center + n * h.max(0.0))
+    if area_sum <= 1e-9 {
+        return None;
+    }
+    // 三個頂點各加一次，所以平均要再除以 3
+    let avg = n_sum / (area_sum * 3.0);
+    let n = if avg.length() >= 0.15 { avg.normalize() } else { click_normal.normalize_or_zero() };
+    if n == Vec3::ZERO {
+        return None;
+    }
+    let h = verts.iter().map(|v| (*v - info.center).dot(n)).fold(f32::NEG_INFINITY, f32::max);
+    h.is_finite().then(|| (info.center + n * h.max(0.0), n))
 }
 
 /// 邊的折線頂點（世界座標，依序）。
