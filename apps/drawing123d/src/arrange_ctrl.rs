@@ -335,11 +335,17 @@ impl App {
                 None => p.point,
             }
         });
+        let curved_anchor = hit.as_ref().filter(|p| !p.planar).and_then(|p| {
+            let targets = self.collect_solid_pick_targets();
+            let t = targets.iter().find(|t| t.solid_id == p.solid_id && t.top_id == p.top_id)?;
+            viewport::subpick::curved_contact_anchor(t.mesh, p.face_index, t.model, p.normal)
+        });
         let rev = self.doc_rev;
         let Some(Arrange::Snap { source, .. }) = &mut self.arrange else { return };
         let Some(src) = source else {
             if let Some(p) = hit {
-                let point = snapped.unwrap_or(p.point);
+                // 曲面體：用「曲面中心沿法向推到最外緣」當貼齊點，之後中心會對到目標面的中心
+                let point = curved_anchor.unwrap_or_else(|| snapped.unwrap_or(p.point));
                 *source = Some(SnapSource {
                     top_id: p.top_id,
                     solid_id: p.solid_id,
@@ -361,7 +367,8 @@ impl App {
             id: src.top_id.clone(),
             from_point: src.point,
             from_normal: src.normal,
-            to_point: v64(snapped.unwrap_or(p.point)),
+            // 目標是曲面體時也一樣：用它的中心沿法向推到最外緣，兩邊的中心就會互相對齊
+            to_point: v64(curved_anchor.unwrap_or_else(|| snapped.unwrap_or(p.point))),
             to_normal: v64(p.normal),
         };
         self.arrange = None;

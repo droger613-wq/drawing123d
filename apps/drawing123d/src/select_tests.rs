@@ -352,3 +352,35 @@ fn snapping_a_sphere_onto_a_box_face_centers_it_on_the_face() {
     assert!((bb.min[2] - top).abs() < 0.5, "球底 {} 應貼在頂面高度 {top}", bb.min[2]);
     assert!(((bb.max[0] - bb.min[0]) / 2.0 - radius).abs() < 0.5, "球大小不該變");
 }
+
+#[test]
+fn snapping_a_cylinder_side_onto_a_box_face_aligns_centers_and_touches() {
+    let mut app = App::new();
+    app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+    fill_display_meshes(&mut app);
+    app.exec(Command::AddPrim {
+        kind: PrimKind::Cylinder,
+        params: Default::default(),
+        t: Transform { p: [100.0, 0.0, 0.0], ..Transform::default() },
+    });
+    let cyl_id = app.session.selection.first().cloned().expect("圓柱");
+    fill_display_meshes(&mut app);
+    app.session.selection.clear();
+    let cyl_before = app.bbox_for_ids(Some(&[cyl_id.clone()])).expect("圓柱外框");
+    let (cy_c, cz_c) = ((cyl_before.min[1] + cyl_before.max[1]) / 2.0, (cyl_before.min[2] + cyl_before.max[2]) / 2.0);
+    let box_bb = {
+        let all = app.bbox_for_ids(None).expect("外框");
+        all
+    };
+    let _ = box_bb;
+
+    app.toggle_snap_face();
+    // 第一步點圓柱側面（朝 -X 的那一側），第二步點方塊 +X 面偏離中心的位置
+    app.snap_click(Vec3::new(50.0, cy_c as f32, cz_c as f32), Vec3::X, 0.0, 0.0, W, H);
+    app.snap_click(Vec3::new(50.0, 3.0, (cz_c + 2.0) as f32), Vec3::NEG_X, 0.0, 0.0, W, H);
+    let bb = app.bbox_for_ids(Some(&[cyl_id])).expect("貼齊後的圓柱外框");
+    // 方塊 +X 面在 x = 10：圓柱側面切在這個平面上（只在外側），柱軸中心正對面中心 (y = 0)
+    assert!((bb.min[0] - 10.0).abs() < 0.5, "圓柱最近點 {} 應貼在 x = 10", bb.min[0]);
+    assert!(((bb.min[1] + bb.max[1]) / 2.0).abs() < 0.5, "柱心 y 應對到面中心 0");
+    assert!(((bb.min[2] + bb.max[2]) / 2.0 - cz_c).abs() < 0.5, "柱心高度應對到面中心");
+}

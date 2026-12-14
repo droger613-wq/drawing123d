@@ -134,6 +134,34 @@ pub fn smooth_normal_at(mesh: &DisplayMesh, face: u32, model: Mat4, point: Vec3)
     (n != Vec3::ZERO).then_some(n)
 }
 
+/// 曲面貼齊用的錨點（世界座標）：曲面體的中心，沿 `normal`（朝向要貼的那一側）推到曲面最外緣。
+///
+/// 規則和 123D Design 一致：曲面體的「中心」去對目標平面的中心，曲面本身只是切到平面上。
+/// 中心取這個面的面積重心（球是球心，圓柱側面和圓錐側面在軸上）；
+/// `h` 是這個面的頂點在 `normal` 方向離中心最遠的距離（球就是半徑）。
+/// 回傳 `中心 + normal * h`：把它對到目標面中心，物體就會中心正對目標中心、且剛好貼在平面上。
+pub fn curved_contact_anchor(mesh: &DisplayMesh, face: u32, model: Mat4, normal: Vec3) -> Option<Vec3> {
+    let info = inspect_face(mesh, face, model)?;
+    let n = normal.normalize_or_zero();
+    if n == Vec3::ZERO {
+        return None;
+    }
+    let fr = mesh.faces.get(face as usize)?;
+    let mut h = f32::NEG_INFINITY;
+    for ti in fr.start..(fr.start + fr.count) {
+        let k = ti as usize * 3;
+        if k + 2 >= mesh.indices.len() {
+            break;
+        }
+        for j in 0..3 {
+            let i = mesh.indices[k + j] as usize * 3;
+            let p = model.transform_point3(Vec3::new(mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]));
+            h = h.max((p - info.center).dot(n));
+        }
+    }
+    h.is_finite().then(|| info.center + n * h.max(0.0))
+}
+
 /// 邊的折線頂點（世界座標，依序）。
 pub fn edge_points(mesh: &DisplayMesh, edge_index: u32, model: Mat4) -> Vec<Vec3> {
     let mut out: Vec<Vec3> = Vec::new();
