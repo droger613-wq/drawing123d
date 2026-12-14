@@ -1038,16 +1038,19 @@ impl App {
         let imperial = self.i18n.t("panel.unit.imperial").to_owned();
         let web = self.i18n.t("panel.unit.web").to_owned();
         let mut picked_unit: Option<LengthUnit> = None;
+        // 手機窄寬：優先保留單位按鈕（最右側）與提示，隱藏吸附/核心狀態
+        // 與選取尺寸文字，避免單位按鈕被擠出畫面或點不到。
+        let narrow = ui.available_width() < 640.0;
         egui::Panel::bottom("statusbar").frame(frame).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 16.0;
+                ui.spacing_mut().item_spacing.x = if narrow { 8.0 } else { 16.0 };
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let muted = Color32::from_rgb(91, 107, 125);
                     // 單位按鈕常駐狀態列右側、直接顯示目前單位（0.26.0）；
                     // 只顯示代號控制寬度，不擠掉既有項目，手機也可點。
                     egui::ComboBox::from_id_salt("unit_menu")
                         .selected_text(current_unit.code())
-                        .width(56.0)
+                        .width(if narrow { 68.0 } else { 56.0 })
                         .show_ui(ui, |ui| {
                             ui.label(RichText::new(&metric).size(11.0).color(muted));
                             for u in [LengthUnit::Mm, LengthUnit::Cm, LengthUnit::M, LengthUnit::Km] {
@@ -1069,8 +1072,10 @@ impl App {
                         })
                         .response
                         .on_hover_text(&unit_tip);
-                    ui.label(RichText::new(units).size(12.0).color(muted));
-                    ui.label(RichText::new(sel_text).size(12.0).color(TITLE));
+                    if !narrow {
+                        ui.label(RichText::new(units).size(12.0).color(muted));
+                        ui.label(RichText::new(sel_text).size(12.0).color(TITLE));
+                    }
                     if busy {
                         ui.add(egui::Spinner::new().size(12.0));
                     }

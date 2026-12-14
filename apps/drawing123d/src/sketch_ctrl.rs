@@ -1984,9 +1984,7 @@ fn constraint_summary_base(c: &SketchConstraint, i18n: &I18n, unit: LengthUnit) 
             a.entity,
             point_str(a.point),
             b.entity,
-            point_str(b.point),
-            unit.format_mm(*value),
-            unit.code()
+            point_str(b.point)
         ),
         SketchConstraint::Horizontal { line, .. } => {
             format!("{} {line}", i18n.t("panel.sketch.constraint_horizontal"))
@@ -2018,7 +2016,9 @@ fn constraint_summary_base(c: &SketchConstraint, i18n: &I18n, unit: LengthUnit) 
             a.entity,
             point_str(a.point),
             b.entity,
-            point_str(b.point)
+            point_str(b.point),
+            unit.format_mm(*value),
+            unit.code()
         ),
         SketchConstraint::Angle { a, b, value, .. } => format!(
             "{} {a}–{b} = {:.1}°",

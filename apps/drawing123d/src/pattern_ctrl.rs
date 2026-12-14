@@ -476,8 +476,8 @@ impl App {
 
     pub(crate) fn pattern_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let preview = self.pattern_tool().map(|t| t.matrices(&self.i18n));
-        let Some(Arrange::Pattern(t)) = &mut self.arrange else { return };
         let unit = self.unit();
+        let Some(Arrange::Pattern(t)) = &mut self.arrange else { return };
         if t.unit_rev != self.unit_rev {
             t.unit_rev = self.unit_rev;
             for (i, (_, u)) in t.fields().iter().enumerate() {

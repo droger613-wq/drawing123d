@@ -1015,6 +1015,7 @@ impl App {
     }
 
     fn snap_fields_ui(&mut self, ctx: &Context, stage: Rect) {
+        let unit = self.unit();
         egui::Area::new(Id::unique("snapfields"))
             .order(Order::Middle)
             .pivot(egui::Align2::RIGHT_BOTTOM)
@@ -1027,7 +1028,7 @@ impl App {
                     // 比照 V16：數值欄位帶外框
                     ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(159, 176, 195));
                     ui.horizontal(|ui| {
-                        let (g, _) = num_field_length(ui, self.i18n.t("panel.snap.grid"), &mut self.snap_grid_buf, 44.0, self.unit());
+                        let (g, _) = num_field_length(ui, self.i18n.t("panel.snap.grid"), &mut self.snap_grid_buf, 44.0, unit);
                         if let Some(v) = g
                             && v > 0.0
                         {

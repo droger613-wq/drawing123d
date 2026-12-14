@@ -1126,12 +1126,13 @@ impl App {
         let through_label = self.tr("panel.shared.through").to_owned();
         let blind_label = self.tr("panel.shared.blind").to_owned();
         let depth_label = self.tr("panel.shared.depth").to_owned();
+        let unit = self.unit();
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(&mut self.holes.drill_through, true, through_label.as_str());
             ui.radio_value(&mut self.holes.drill_through, false, blind_label.as_str());
             if !self.holes.drill_through {
                 ui.label(RichText::new(depth_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
-                drag_value_length(ui, &mut self.holes.drill_depth, 0.5, 0.1..=10000.0, self.unit(), true);
+                drag_value_length(ui, &mut self.holes.drill_depth, 0.5, 0.1..=10000.0, unit, true);
             }
         });
 

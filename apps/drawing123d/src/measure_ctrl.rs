@@ -486,6 +486,7 @@ impl App {
 
     pub(crate) fn measure_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let has_annotations = !self.session.doc.annotations.is_empty();
+        let unit = self.unit();
         let prefs = &mut self.annotation_prefs;
         let Some(Arrange::Measure(t)) = &mut self.arrange else { return };
         let i18n = &self.i18n;
@@ -498,7 +499,7 @@ impl App {
             .show(ctx, |ui| {
                 floating_frame().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     if t.mode == MeasureMode::Measure
-                        && let Some(text) = result_text(t, i18n, self.unit())
+                        && let Some(text) = result_text(t, i18n, unit)
                     {
                         ui.horizontal(|ui| ui.label(RichText::new(text).color(TITLE)));
                     }

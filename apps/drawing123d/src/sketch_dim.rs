@@ -266,6 +266,7 @@ impl SketchSession {
 
     /// Tab：距離在 長度／水平距／垂直距 之間切換（量出來是 0 的方向跳過）。
     pub fn dim_cycle_axis(&mut self, ents: &[SketchEntity], cons: &[SketchConstraint]) {
+        let unit = self.unit;
         let Some(pd) = self.pending_dim.as_mut() else {
             return;
         };
@@ -282,7 +283,7 @@ impl SketchSession {
             if let Some(m) = measure(ents, &c).filter(|m| *m > 1e-9) {
                 set_value(&mut c, m);
                 pd.conflict = overconstraint(ents, cons, &c);
-                pd.buf = self.unit.format_mm(shown_value(&c, pd.diameter));
+                pd.buf = unit.format_mm(shown_value(&c, pd.diameter));
                 pd.constraint = c;
                 pd.focus = true;
                 return;
@@ -292,10 +293,14 @@ impl SketchSession {
 
     /// 輸入框的值換成約束值（直徑除 2、角度轉弧度）；不合法回 `None`。
     fn pending_value(&self, pd: &PendingDim) -> Option<f64> {
+        Self::pending_value_with_unit(pd, self.unit)
+    }
+
+    fn pending_value_with_unit(pd: &PendingDim, unit: geom::LengthUnit) -> Option<f64> {
         let v = if matches!(pd.constraint, SketchConstraint::Angle { .. }) {
             pd.buf.trim().parse::<f64>().ok()
         } else {
-            geom::units::parse_length(&pd.buf, self.unit)
+            geom::units::parse_length(&pd.buf, unit)
         }
         .filter(|v| v.is_finite() && *v > 0.0)?;
         match pd.constraint {
@@ -331,10 +336,11 @@ impl SketchSession {
         if tab {
             self.dim_cycle_axis(ents, cons);
         }
+        let unit = self.unit;
         let Some(pd) = self.pending_dim.as_mut() else {
             return act;
         };
-        let unit_code = self.unit.code();
+        let unit_code = unit.code();
         let (prefix, unit, axis_key) = match &pd.constraint {
             SketchConstraint::Distance { axis, .. } => (
                 "",
@@ -418,7 +424,7 @@ impl SketchSession {
                         _ => String::new(),
                     };
                     ui.label(egui::RichText::new(target).strong().color(COLOR_CONFLICT));
-                    let measured = if matches!(pd.constraint, SketchConstraint::Angle { .. }) { format!("{:.2}", shown_value(&pd.constraint, pd.diameter)) } else { self.unit.format_mm(shown_value(&pd.constraint, pd.diameter)) };
+                    let measured = if matches!(pd.constraint, SketchConstraint::Angle { .. }) { format!("{:.2}", shown_value(&pd.constraint, pd.diameter)) } else { unit.format_mm(shown_value(&pd.constraint, pd.diameter)) };
                     ui.label(
                         egui::RichText::new(i18n.t_args(
                             "panel.sketch.conflict_body",
@@ -441,12 +447,12 @@ impl SketchSession {
                     if let Some(partner) = preferred_partner(partners, cons)
                         && let Some(pc) = cons.iter().find(|c| c.id() == partner)
                     {
-                        let name = short_name(pc, i18n, self.unit);
+                        let name = short_name(pc, i18n, unit);
                         if btn(
                             ui,
                             i18n.t_args("panel.sketch.conflict_replace", &[("name", &name)]),
                         ) {
-                            match self.pending_value(pd) {
+                            match Self::pending_value_with_unit(pd, unit) {
                                 Some(v) => {
                                     let mut c = pd.constraint.clone();
                                     set_value(&mut c, v);
@@ -465,7 +471,7 @@ impl SketchSession {
                 }
             });
         if enter && !conflict {
-            match self.pending_value(pd) {
+            match Self::pending_value_with_unit(pd, unit) {
                 Some(v) => {
                     let mut c = pd.constraint.clone();
                     set_value(&mut c, v);

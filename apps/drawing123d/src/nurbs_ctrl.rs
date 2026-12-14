@@ -438,9 +438,10 @@ impl App {
         let Some((i, j)) = self.nurbs_pick(t, &surface, x, y, w, h, true) else { return };
         let start_world = t.world.transform_point3(DVec3::from_array(surface.point(i, j)));
         let plane_normal = (self.camera.target - self.camera.pos).as_dvec3().normalize_or_zero();
+        let unit = self.unit();
         let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
         t.selected = Some((i, j));
-        t.coord_buf = coord_strings(&surface, i, j, self.unit());
+        t.coord_buf = coord_strings(&surface, i, j, unit);
         t.error = None;
         t.drag = Some(CvDrag { start_world, plane_normal, original: surface, moved: false });
     }

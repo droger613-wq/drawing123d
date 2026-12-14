@@ -790,6 +790,7 @@ impl App {
         let default_label = self.tr("panel.assembly.explode_default").to_owned();
         let mut apply = false;
         let mut restore = false;
+        let unit = self.unit();
         if let Some(edit) = &mut self.assembly.explode_edit {
             ui.label(RichText::new(title.as_str()).size(11.5).color(LIGHT_CAD.muted));
             ui.horizontal(|ui| {
@@ -801,7 +802,6 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(dist_label.as_str()).size(11.5));
                 // edit.dist 永遠是 mm；DragValue 顯示目前單位值，拖曳速度依單位縮放
-                let unit = self.unit();
                 let mut shown = unit.from_mm(edit.dist);
                 let resp = ui.add(
                     egui::DragValue::new(&mut shown)
