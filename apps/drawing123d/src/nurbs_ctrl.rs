@@ -120,9 +120,9 @@ fn movable_group(s: &NurbsSurfaceData, capped: bool, i: usize, j: usize) -> Opti
 }
 
 /// 控制點的局部座標文字；用 `{}`（最短可還原的寫法），不會因為四捨五入產生假的位移。
-fn coord_strings(s: &NurbsSurfaceData, i: usize, j: usize) -> [String; 3] {
+fn coord_strings(s: &NurbsSurfaceData, i: usize, j: usize, unit: geom::LengthUnit) -> [String; 3] {
     let p = s.point(i, j);
-    std::array::from_fn(|k| format!("{}", p[k]))
+    std::array::from_fn(|k| unit.format_mm(p[k]))
 }
 
 impl App {
@@ -438,9 +438,10 @@ impl App {
         let Some((i, j)) = self.nurbs_pick(t, &surface, x, y, w, h, true) else { return };
         let start_world = t.world.transform_point3(DVec3::from_array(surface.point(i, j)));
         let plane_normal = (self.camera.target - self.camera.pos).as_dvec3().normalize_or_zero();
+        let unit = self.unit();
         let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
         t.selected = Some((i, j));
-        t.coord_buf = coord_strings(&surface, i, j);
+        t.coord_buf = coord_strings(&surface, i, j, unit);
         t.error = None;
         t.drag = Some(CvDrag { start_world, plane_normal, original: surface, moved: false });
     }
@@ -532,7 +533,7 @@ impl App {
         let Some(surface) = t.surface.clone() else { return };
         let Some((i, j)) = self.nurbs_pick(t, &surface, x, y, w, h, false) else { return };
         let movable = movable_group(&surface, t.capped, i, j).is_some();
-        let coords = coord_strings(&surface, i, j);
+        let coords = coord_strings(&surface, i, j, self.unit());
         let locked = self.i18n.t("err.nurbs.locked_point").to_owned();
         let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
         if movable {
@@ -549,7 +550,8 @@ impl App {
         let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
         let (Some((i, j)), Some(surface)) = (t.selected, &t.surface) else { return };
         let cur = surface.point(i, j);
-        let parsed: Result<Vec<f64>, ()> = t.coord_buf.iter().map(|s| s.trim().parse::<f64>().map_err(|_| ())).collect();
+        let unit = self.unit();
+        let parsed: Result<Vec<f64>, ()> = t.coord_buf.iter().map(|s| geom::units::parse_length(s, unit).ok_or(())).collect();
         let values = match parsed {
             Ok(v) => v,
             Err(()) => {
@@ -637,12 +639,13 @@ impl App {
                             let r = ui.add(egui::TextEdit::singleline(&mut t.coord_buf[k]).desired_width(72.0));
                             ui_kit::disable_ime_while_focused(ui, &r);
                             if r.changed() {
-                                t.coord_buf[k] = ui_kit::normalize_ime_digits(&t.coord_buf[k]);
+                                t.coord_buf[k] = ui_kit::normalize_length_input(&t.coord_buf[k]);
                             }
                             if r.lost_focus() && ui.input(|inp| inp.key_pressed(egui::Key::Enter)) {
                                 apply = true;
                             }
                         }
+                        ui.label(self.unit().code());
                     }
                 }
             }

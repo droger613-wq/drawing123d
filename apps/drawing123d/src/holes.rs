@@ -31,7 +31,7 @@ use eframe::egui::{self, Context, Key, RichText};
 use glam::{DMat4, DVec3};
 use session::{Command, HoleSpecScope};
 use std::collections::HashMap;
-use ui_kit::LIGHT_CAD;
+use ui_kit::{drag_value_length, LIGHT_CAD};
 
 /// App 內的挖孔 UI 狀態（掛在 `App::holes`，作法比照 `PartsLibraryState`）。
 pub(crate) struct HoleState {
@@ -317,13 +317,14 @@ impl App {
         let mut detail = match spec.depth {
             None => self.tr_args(
                 "panel.holes.detail_through",
-                &[("diameter", &trim_num(spec.diameter))],
+                &[("diameter", &self.unit().format_mm(spec.diameter))],
             ),
             Some(depth) => self.tr_args(
                 "panel.holes.detail_blind",
                 &[
-                    ("diameter", &trim_num(spec.diameter)),
-                    ("depth", &trim_num(depth)),
+                    ("diameter", &self.unit().format_mm(spec.diameter)),
+                    ("depth", &self.unit().format_mm(depth)),
+                    ("unit", self.unit().code()),
                 ],
             ),
         };
@@ -336,7 +337,7 @@ impl App {
             detail.push_str(" · ");
             detail.push_str(&self.tr_args(
                 "panel.holes.detail_pitch",
-                &[("pitch", &trim_num(pitch))],
+                &[("pitch", &self.unit().format_mm(pitch)), ("unit", self.unit().code())],
             ));
         }
         // 真牙型狀態：切到公稱徑，或退回僅底孔（原因打孔時提示）
@@ -344,7 +345,7 @@ impl App {
         match spec.thread_profile() {
             Some(cut) => detail.push_str(&self.tr_args(
                 "panel.holes.detail_thread_modeled",
-                &[("nominal", &trim_num(cut.nominal_diameter))],
+                &[("nominal", &self.unit().format_mm(cut.nominal_diameter))],
             )),
             None => detail.push_str(self.tr("panel.holes.detail_tap_only")),
         }
@@ -374,8 +375,9 @@ impl App {
             detail.push_str(&self.tr_args(
                 key,
                 &[
-                    ("diameter", &trim_num(cs.diameter)),
-                    ("depth", &trim_num(cs.depth)),
+                    ("diameter", &self.unit().format_mm(cs.diameter)),
+                    ("depth", &self.unit().format_mm(cs.depth)),
+                    ("unit", self.unit().code()),
                 ],
             ));
         }
@@ -623,7 +625,7 @@ impl App {
                     "dialog.holes.preset_option",
                     &[
                         ("label", &p.label()),
-                        ("diameter", &trim_num(p.tap_drill_diameter)),
+                        ("diameter", &self.unit().format_mm(p.tap_drill_diameter)),
                     ],
                 )
             })
@@ -669,8 +671,9 @@ impl App {
                 "dialog.holes.max_turns_suggested",
                 &[
                     ("turns", &trim_num(turns)),
-                    ("length", &trim_num(length)),
-                    ("pitch", &trim_num(d.pitch)),
+                    ("length", &self.unit().format_mm(length)),
+                    ("pitch", &self.unit().format_mm(d.pitch)),
+                    ("unit", self.unit().code()),
                 ],
             )
         });
@@ -681,6 +684,7 @@ impl App {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             action = DialogAction::Cancel;
         }
+        let unit = self.unit();
         egui::Modal::new(egui::Id::unique("hole_spec_dialog")).show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(RichText::new(title.as_str()).strong().size(15.0));
@@ -739,14 +743,14 @@ impl App {
             });
             ui.horizontal(|ui| {
                 ui.label(RichText::new(diameter_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
-                ui.add(egui::DragValue::new(&mut d.diameter).speed(0.1).range(0.01..=1000.0));
-                ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
+                drag_value_length(ui, &mut d.diameter, 0.1, 0.01..=1000.0, unit, false);
+                ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
                 ui.checkbox(&mut d.pitch_enabled, pitch_label.as_str());
                 if ui
-                    .add_enabled(
-                        d.pitch_enabled,
-                        egui::DragValue::new(&mut d.pitch).speed(0.05).range(0.01..=100.0),
-                    )
+                    .add_enabled_ui(d.pitch_enabled, |ui| {
+                        drag_value_length(ui, &mut d.pitch, 0.05, 0.01..=100.0, unit, false)
+                    })
+                    .inner
                     .changed()
                     && d.thread_auto
                     && let Some(preset) = d.preset.map(|i| THREAD_PRESETS[i])
@@ -754,7 +758,7 @@ impl App {
                     // 改螺距時自動標示跟著改（M6 × 1.0 → M6 × 0.75）
                     d.thread = preset.label_with_pitch(d.pitch);
                 }
-                ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
+                ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
             });
             // 牙型與旋向：與實體螺紋同一組選項（上下導角不適用
             // 螺孔，入口倒角用下方沉孔／埋頭）
@@ -781,8 +785,8 @@ impl App {
                 ui.checkbox(&mut d.through, through_label.as_str());
                 if !d.through {
                     ui.label(RichText::new(depth_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
-                    ui.add(egui::DragValue::new(&mut d.depth).speed(0.5).range(0.01..=10000.0));
-                    ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
+                    drag_value_length(ui, &mut d.depth, 0.5, 0.01..=10000.0, unit, false);
+                    ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
                 }
             });
             // 牙型圈數上限：預設自動＝建議圈數；勾選自訂，超過
@@ -823,22 +827,14 @@ impl App {
                             .size(12.0)
                             .color(LIGHT_CAD.muted),
                     );
-                    ui.add(
-                        egui::DragValue::new(&mut d.countersink_diameter)
-                            .speed(0.1)
-                            .range(0.01..=1000.0),
-                    );
+                    drag_value_length(ui, &mut d.countersink_diameter, 0.1, 0.01..=1000.0, unit, false);
                     ui.label(
                         RichText::new(cs_depth_label.as_str())
                             .size(12.0)
                             .color(LIGHT_CAD.muted),
                     );
-                    ui.add(
-                        egui::DragValue::new(&mut d.countersink_depth)
-                            .speed(0.1)
-                            .range(0.01..=10000.0),
-                    );
-                    ui.label(RichText::new("mm").size(11.5).color(LIGHT_CAD.muted));
+                    drag_value_length(ui, &mut d.countersink_depth, 0.1, 0.01..=10000.0, unit, false);
+                    ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
                 });
                 ui.horizontal(|ui| {
                     ui.add_space(18.0);
@@ -1130,17 +1126,13 @@ impl App {
         let through_label = self.tr("panel.shared.through").to_owned();
         let blind_label = self.tr("panel.shared.blind").to_owned();
         let depth_label = self.tr("panel.shared.depth").to_owned();
+        let unit = self.unit();
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(&mut self.holes.drill_through, true, through_label.as_str());
             ui.radio_value(&mut self.holes.drill_through, false, blind_label.as_str());
             if !self.holes.drill_through {
                 ui.label(RichText::new(depth_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
-                ui.add(
-                    egui::DragValue::new(&mut self.holes.drill_depth)
-                        .speed(0.5)
-                        .range(0.1..=10000.0)
-                        .suffix(" mm"),
-                );
+                drag_value_length(ui, &mut self.holes.drill_depth, 0.5, 0.1..=10000.0, unit, true);
             }
         });
 
@@ -1163,8 +1155,9 @@ impl App {
                 "panel.holes.turns_suggested",
                 &[
                     ("turns", &trim_num(turns)),
-                    ("length", &trim_num(length)),
-                    ("pitch", &trim_num(spec.pitch.unwrap_or(0.0))),
+                    ("length", &self.unit().format_mm(length)),
+                    ("pitch", &self.unit().format_mm(spec.pitch.unwrap_or(0.0))),
+                    ("unit", self.unit().code()),
                 ],
             );
             ui.label(RichText::new(label.as_str()).size(11.5).color(LIGHT_CAD.muted));
@@ -1232,13 +1225,13 @@ impl App {
                     None => through_word.clone(),
                     Some(d) => self.tr_args(
                         "panel.shared.blind_depth",
-                        &[("depth", &format!("{d:.1}"))],
+                        &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
                     ),
                 },
                 None => match hole.depth_override {
                     Some(HoleDepth::Blind(d)) => self.tr_args(
                         "panel.shared.blind_depth",
-                        &[("depth", &format!("{d:.1}"))],
+                        &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
                     ),
                     _ => through_word.clone(),
                 },

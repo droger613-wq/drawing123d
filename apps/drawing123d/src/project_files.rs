@@ -80,6 +80,8 @@ impl App {
         match action {
             DocumentAction::New => {
                 self.exec(Command::NewDoc);
+                // 新文件套用 App 預設顯示單位（0.26.0）
+                self.apply_default_unit();
                 self.current_file = None;
             }
             DocumentAction::Open => self.open_d123(),

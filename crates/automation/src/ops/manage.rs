@@ -119,7 +119,7 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::Revolve { sketch, axis, angle_deg, mode, point } => {
             feature::revolve(session, kernel, sketch, *axis, *angle_deg, *mode, *point)
         }
-        Op::Import { path } => import::import(session, kernel, paths, path),
+        Op::Import { path, unit } => import::import(session, kernel, paths, path, unit.as_deref()),
         Op::ConvertMesh { ids, mode } => import::convert_mesh(session, kernel, ids, *mode),
         Op::Boolean { kind, ids } => combine::boolean(session, kernel, *kind, ids),
         Op::Pattern { ids, pattern } => combine::pattern(session, kernel, ids, pattern),

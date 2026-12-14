@@ -4,8 +4,8 @@ pub mod pattern;
 
 use annot::{Annotation, AnnotationKind};
 use geom::{
-    sketch_constraints::SketchConstraint, BoolOp, Geom, MaterialSpec, Operand, PrimKind, ProfileRef, Quat,
-    SketchEntity, Transform, Vec2, Vec3,
+    sketch_constraints::SketchConstraint, BoolOp, Geom, LengthUnit, MaterialSpec, Operand, PrimKind,
+    ProfileRef, Quat, SketchEntity, Transform, Vec2, Vec3,
 };
 use glam::{DMat4, DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -1380,6 +1380,10 @@ pub struct DocData {
     /// 舊檔沒有此欄位時為空，空時不寫入檔案。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub explode_ids: Vec<String>,
+    /// 顯示單位（0.26.0）：只影響顯示與輸入解讀，內部座標永遠是 mm。
+    /// 舊檔沒有此欄位時為 mm；mm 時不寫入檔案，舊版程式讀新檔不受影響。
+    #[serde(default, skip_serializing_if = "LengthUnit::is_mm")]
+    pub display_unit: LengthUnit,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1429,6 +1433,8 @@ pub struct Doc {
     pub explode_percent: f64,
     /// 參與爆炸的一般物件 id，見 `DocData::explode_ids`。
     pub explode_ids: Vec<String>,
+    /// 顯示單位（0.26.0），見 `DocData::display_unit`。
+    pub display_unit: LengthUnit,
     counters: HashMap<String, u32>,
 }
 
@@ -3960,6 +3966,7 @@ impl Doc {
             hole_specs: self.hole_specs.clone(),
             explode_percent: self.explode_percent,
             explode_ids: self.explode_ids.clone(),
+            display_unit: self.display_unit,
         }
     }
 
@@ -3982,6 +3989,8 @@ impl Doc {
         };
         self.explode_ids = data.explode_ids;
         self.explode_ids.retain(|id| self.nodes.iter().any(|n| n.id() == id));
+        // 顯示單位無條件覆寫：載入哪個檔案就用哪個檔案的單位（舊檔為 mm）
+        self.display_unit = data.display_unit;
         reserve_ids(&self.nodes);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -4131,6 +4140,11 @@ impl Doc {
         }
         if p.version > 8 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
+        }
+        // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
+        // units 不是 mm 的檔案無法正確解讀，明確拒絕而不是默默縮放錯。
+        if p.units != "mm" {
+            return Err(format!("這個專案檔的單位是 {}，不是 mm，無法開啟", p.units));
         }
         Ok(p.doc)
     }
@@ -4613,6 +4627,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn display_unit_roundtrips_and_old_files_default_mm() {
+        // mm 不寫入檔案（舊版程式讀新檔不受影響），舊檔無欄位預設 mm
+        let mut doc = Doc::default();
+        assert_eq!(doc.display_unit, LengthUnit::Mm);
+        let json = doc.to_project_json().unwrap();
+        assert!(!json.contains("display_unit"), "{json}");
+        let mut back = Doc::default();
+        back.display_unit = LengthUnit::In;
+        back.load_data(Doc::parse_project_json(&json).unwrap());
+        assert_eq!(back.display_unit, LengthUnit::Mm, "載入舊檔要覆寫回 mm");
+
+        // 非 mm 寫入並往返保留
+        doc.display_unit = LengthUnit::In;
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"display_unit\":\"in\""), "{json}");
+        assert!(json.contains("\"units\":\"mm\""), "檔案座標單位永遠是 mm：{json}");
+        let mut back = Doc::default();
+        back.load_data(Doc::parse_project_json(&json).unwrap());
+        assert_eq!(back.display_unit, LengthUnit::In);
+
+        // units 不是 mm 的檔案明確拒絕
+        let bad = json.replace("\"units\":\"mm\"", "\"units\":\"inch\"");
+        assert!(Doc::parse_project_json(&bad).is_err());
+    }
+
+    #[test]
     fn sketch_world_bbox_follows_transform_and_scale() {
         let mut doc = Doc::default();
         let mut t = Transform::default();
@@ -4708,7 +4748,7 @@ mod tests {
     fn old_file_names_keep_numbering_after_auto_names() {
         // 舊版存的檔沒有 auto 欄位，只有中文名稱「方塊 1」
         let mut doc = Doc::default();
-        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new() });
+        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
     }
@@ -4889,7 +4929,7 @@ mod tests {
             Annotation { id: "a_900".into(), kind: dim.clone() },
         ];
         // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
-        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new() }), 1);
+        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm }), 1);
         let ids: Vec<String> = doc.annotations.iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids.len(), 2);
         assert_ne!(ids[0], ids[1]);
@@ -4914,7 +4954,7 @@ mod tests {
         // V16 格式與異常大的號碼都不可讓流水號出錯
         nodes.push(solid("slx2k9a1b7q"));
         nodes.push(solid(&format!("s_{}", u64::MAX)));
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new() }), 0);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm }), 0);
         let added = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
         let n: u64 = added.rsplit_once('_').unwrap().1.parse().unwrap();
         assert!(n > base + 500 && n < u64::MAX / 2, "{added}");
@@ -4943,7 +4983,7 @@ mod tests {
             hidden: false,
         });
         let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new() }), 3);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm }), 3);
         let mut ids = Vec::new();
         all_ids(&doc.nodes, &mut ids);
         // 第一個出現者保留原 id（草圖宿主仍指向它）

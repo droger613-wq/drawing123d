@@ -85,7 +85,7 @@ pub enum Op {
     Boolean { kind: geom::BoolOp, ids: Vec<String> },
     Pattern { ids: Vec<String>, pattern: combine::PatternSpec },
     Align { ids: Vec<String>, axis: AxisName, mode: combine::AlignTo },
-    Import { path: String },
+    Import { path: String, #[serde(default)] unit: Option<String> },
     ConvertMesh { #[serde(default)] ids: Vec<String>, #[serde(default)] mode: import::ConvertMode },
     Fillet { id: String, edges: Pick, r: f64 },
     Chamfer { id: String, edges: Pick, d: f64 },

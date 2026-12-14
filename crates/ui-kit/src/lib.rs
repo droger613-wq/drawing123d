@@ -100,6 +100,65 @@ pub fn num_field(ui: &mut egui::Ui, label: &str, buf: &mut String, width: f32) -
     num_field_unit(ui, label, buf, width, "").0
 }
 
+/// 長度輸入專用 normalize（0.26.0）：全形轉半形，並保留單位字母與 `'`、`"`
+/// 讓 `2in`、`5cm`、`3"` 這類後綴覆寫打得進去；其餘字元剔除。
+pub fn normalize_length_input(s: &str) -> String {
+    s.chars()
+        .filter_map(|ch| match ch {
+            '０'..='９' => char::from_u32(('0' as u32) + (ch as u32 - '０' as u32)),
+            '．' | '。' => Some('.'),
+            '－' | '−' => Some('-'),
+            '＋' => Some('+'),
+            '0'..='9' | '.' | '-' | '+' | 'a'..='z' | 'A'..='Z' | '\'' | '"' | ' ' => Some(ch),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 長度欄位（0.26.0）：buffer 存「目前顯示單位」的字串，確認時回傳內部 mm。
+/// 輸入中不重寫 buffer（避免捨入寫回與游標跳動）；呼叫端在單位切換或
+/// 外部值同步時，以 `unit.format_mm(mm)` 重填 buffer。標籤旁顯示單位代號。
+/// 輸入可帶後綴覆寫（`2in`、`5cm`），不帶後綴以目前單位解讀。
+pub fn num_field_length(
+    ui: &mut egui::Ui,
+    label: &str,
+    buf: &mut String,
+    width: f32,
+    unit: geom::LengthUnit,
+) -> (Option<f64>, egui::Response) {
+    let mut committed = None;
+    let mut edit_resp = None;
+    ui.horizontal(|ui| {
+        let label_id = (!label.is_empty()).then(|| {
+            ui.label(egui::RichText::new(label).color(LIGHT_CAD.muted).size(12.0)).id
+        });
+        let mut resp = ui.add_sized([width, 22.0], egui::TextEdit::singleline(buf));
+        if let Some(id) = label_id {
+            resp = resp.labelled_by(id);
+        }
+        disable_ime_while_focused(ui, &resp);
+        if resp.changed() {
+            let norm = normalize_length_input(buf);
+            if norm != *buf {
+                *buf = norm;
+            }
+        }
+        let focus_id = resp.id.with("num_field_length_focus");
+        let focused = resp.has_focus();
+        let was_focused = ui.data_mut(|data| {
+            let previous = data.get_temp::<bool>(focus_id).unwrap_or(false);
+            data.insert_temp(focus_id, focused);
+            previous
+        });
+        if was_focused && !focused && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            committed = geom::units::parse_length(buf, unit);
+        }
+        ui.label(egui::RichText::new(unit.code()).color(LIGHT_CAD.muted).size(11.5));
+        edit_resp = Some(resp);
+    });
+    (committed, edit_resp.unwrap())
+}
+
 /// 數值欄位取得焦點時關閉輸入法（比照 V16「不受輸入法影響的數值欄位」），
 /// 否則中文輸入法的組字事件會清掉欄位內容。需在該欄位繪製之後呼叫。
 ///
@@ -176,6 +235,31 @@ pub fn num_field_unit(
     (committed, edit_resp.unwrap())
 }
 
+/// 長度 DragValue（0.26.0）：`mm` 永遠是內部 mm，顯示目前單位值，
+/// 拖曳速度與範圍依單位縮放；`suffix` 為真時欄位內帶單位代號。
+pub fn drag_value_length(
+    ui: &mut egui::Ui,
+    mm: &mut f64,
+    speed_mm: f64,
+    range_mm: std::ops::RangeInclusive<f64>,
+    unit: geom::LengthUnit,
+    suffix: bool,
+) -> egui::Response {
+    let mut shown = unit.from_mm(*mm);
+    let mut dv = egui::DragValue::new(&mut shown)
+        .speed(speed_mm / unit.mm_per_unit())
+        .range(unit.from_mm(*range_mm.start())..=unit.from_mm(*range_mm.end()))
+        .max_decimals(unit.decimals());
+    if suffix {
+        dv = dv.suffix(format!(" {}", unit.code()));
+    }
+    let resp = ui.add(dv);
+    if resp.changed() {
+        *mm = unit.to_mm(shown);
+    }
+    resp
+}
+
 pub fn toolbar_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
     let text = egui::RichText::new(label).size(13.0).color(if active { LIGHT_CAD.accent } else { LIGHT_CAD.text });
     let btn = egui::Button::new(text)
@@ -187,6 +271,14 @@ pub fn toolbar_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn length_normalization_keeps_unit_suffix() {
+        assert_eq!(normalize_length_input("２in"), "2in");
+        assert_eq!(normalize_length_input("5 cm"), "5 cm");
+        assert_eq!(normalize_length_input("3\""), "3\"");
+        assert_eq!(normalize_length_input("－１．５ft"), "-1.5ft");
+    }
 
     #[test]
     fn ime_fullwidth_normalization() {

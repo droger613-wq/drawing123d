@@ -1,11 +1,11 @@
 //! 3D Gizmo 拖拉狀態、幾何吸附整合、即時矩陣預覽與浮動精準數值輸入邏輯。
 use doc::{t_to_mat, SceneNode};
-use geom::{BBox, DisplayMesh, Transform};
+use geom::{BBox, DisplayMesh, LengthUnit, Transform};
 use glam::{DMat4, DQuat, DVec3, Vec3};
 use i18n::I18n;
 use session::Command;
 use std::collections::{HashMap, HashSet};
-use ui_kit::{num_field_unit, LIGHT_CAD};
+use ui_kit::{num_field_length, num_field_unit, LIGHT_CAD};
 use viewport::gizmo::{
     gizmo_angle_deg, gizmo_line_param, gizmo_plane_point, gizmo_tip_local, wrap_angle_delta_deg,
     GizmoHandle, GizmoMode, AXIS_DIRS,
@@ -500,7 +500,7 @@ impl GizmoController {
         base_center
     }
 
-    pub fn dim_overlay(&self, gizmo_center: Vec3, gizmo_scale: f32, i18n: &I18n) -> Option<DimOverlay> {
+    pub fn dim_overlay(&self, gizmo_center: Vec3, gizmo_scale: f32, i18n: &I18n, unit: LengthUnit) -> Option<DimOverlay> {
         let d = self.drag.as_ref()?;
         if !d.moved {
             return None;
@@ -515,7 +515,7 @@ impl GizmoController {
                     from: d.pivot.as_vec3(),
                     to: gizmo_center,
                     anchor: tip,
-                    text: format!("Δ{ax_name}: {val:.2} mm"),
+                    text: format!("Δ{ax_name}: {} {}", unit.format_mm(val), unit.code()),
                 })
             }
             GizmoHandle::Plane(a) => {
@@ -526,11 +526,12 @@ impl GizmoController {
                     to: gizmo_center,
                     anchor: tip,
                     text: format!(
-                        "Δ{}: {:.2}, Δ{}: {:.2} mm",
+                        "Δ{}: {}, Δ{}: {} {}",
                         GizmoHandle::axis_label(u as u8),
-                        d.delta_vec[u],
+                        unit.format_mm(d.delta_vec[u]),
                         GizmoHandle::axis_label(v as u8),
-                        d.delta_vec[v]
+                        unit.format_mm(d.delta_vec[v]),
+                        unit.code()
                     ),
                 })
             }
@@ -574,6 +575,7 @@ impl GizmoController {
         gizmo_center: Vec3,
         gizmo_scale: f32,
         i18n: &I18n,
+        unit: LengthUnit,
     ) -> Option<Command> {
         let p = self.prompt.as_mut()?;
         let tip = gizmo_center + gizmo_tip_local(p.handle) * gizmo_scale;
@@ -592,7 +594,7 @@ impl GizmoController {
             GizmoHandle::ScaleUniform => i18n.t("panel.gizmo.uniform_title").to_owned(),
             GizmoHandle::Plane(_) | GizmoHandle::Pivot => i18n.t("panel.gizmo.plane_title").to_owned(),
         };
-        let unit = p.handle.unit_label();
+        let unit_label = p.handle.unit_label();
 
         let mut cmd = None;
         let mut close = false;
@@ -606,7 +608,12 @@ impl GizmoController {
                     .stroke(egui::Stroke::new(1.5, LIGHT_CAD.accent))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let (val_opt, resp) = num_field_unit(ui, &title, &mut p.buf, 68.0, unit);
+                            let is_move = matches!(p.handle, GizmoHandle::Move(_));
+                            let (val_opt, resp) = if is_move {
+                                num_field_length(ui, &title, &mut p.buf, 68.0, unit)
+                            } else {
+                                num_field_unit(ui, &title, &mut p.buf, 68.0, unit_label)
+                            };
                             if p.focus_requested {
                                 ui_kit::focus_field(ui.ctx(), &resp, p.buf.chars().count(), p.select_all);
                                 p.focus_requested = false;
@@ -616,8 +623,11 @@ impl GizmoController {
                             if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                                 close = true;
                             } else if enter_or_apply
-                                && let Ok(v) = p.buf.trim().parse::<f64>()
-                                && v.is_finite()
+                                && let Some(v) = if matches!(p.handle, GizmoHandle::Move(_)) {
+                                    geom::units::parse_length(&p.buf, unit)
+                                } else {
+                                    p.buf.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+                                }
                             {
                                 cmd = match p.handle {
                                     GizmoHandle::Move(a) if v.abs() > 1e-9 => {

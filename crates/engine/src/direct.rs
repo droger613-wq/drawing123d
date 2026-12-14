@@ -2,7 +2,7 @@
 use crate::{mesh_bool, mesh_volume, prim, CACHE_LIMIT, HEAVY_FACES};
 use cadrum::d123::Shape;
 use geom::sketch::{arc_from_3, classify_contours, dist2, encode_loops};
-use geom::stl::{fill_small_holes, mesh_display_data, write_binary_stl};
+use geom::stl::{fill_small_holes, mesh_display_data, write_binary_stl_unit};
 use geom::{
     decode_mesh_b64, geom_key, hash_text, rgb_to_hex, BBox, BoolOp, DisplayMesh, FaceRange, Geom,
     MeshBoolResult, SketchEntity, SketchRegion, StepAssembly, StepAssemblyInstance, StepImport,
@@ -107,6 +107,7 @@ impl OcctManifoldKernel {
         sketches: &[geom::view2d::ViewSketch],
         cam: ([f64; 3], [f64; 3], [f64; 3]),
         dxf: bool,
+        unit: geom::LengthUnit,
     ) -> Result<(String, [f64; 2]), String> {
         let mut meshes = Vec::with_capacity(solids.len());
         for (world, g) in solids {
@@ -117,7 +118,7 @@ impl OcctManifoldKernel {
         if p.is_empty() {
             return Err("目前視角沒有可投影的線段".into());
         }
-        let text = if dxf { geom::view2d::format_view_dxf(&p) } else { geom::view2d::format_view_svg(&p, 2.0) };
+        let text = if dxf { geom::view2d::format_view_dxf(&p, unit) } else { geom::view2d::format_view_svg(&p, 2.0, unit) };
         Ok((text, p.size))
     }
 
@@ -938,6 +939,7 @@ pub enum WorkerTask {
     Export2dView {
         path: PathBuf,
         dxf: bool,
+        unit: geom::LengthUnit,
         solids: Vec<([f64; 16], Geom)>,
         sketches: Vec<geom::view2d::ViewSketch>,
         cam: ([f64; 3], [f64; 3], [f64; 3]),
@@ -949,7 +951,7 @@ pub enum WorkerTask {
     /// 之後加入的 Instance 從原點開始）；零件編輯存回時 matrix 是編輯
     /// 實體的世界擺放（移動／智慧縮放都烘進零件幾何）。
     SolidPartStep { request_id: u64, geom: Geom, matrix: [f64; 16] },
-    ExportStl { path: PathBuf, items: Vec<([f64; 16], Geom)>, linear: f64 },
+    ExportStl { path: PathBuf, items: Vec<([f64; 16], Geom)>, linear: f64, unit: geom::LengthUnit },
 }
 
 pub enum WorkerDone {
@@ -1034,12 +1036,12 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
             let result = kernel.import_123dx(&bytes, &base);
             WorkerDone::Import123dx { file, result }
         }
-        WorkerTask::Export2dView { path, dxf, solids, sketches, cam } => {
+        WorkerTask::Export2dView { path, dxf, unit, solids, sketches, cam } => {
             let kind = if dxf { "DXF" } else { "SVG" };
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let message = kernel
-                    .export_view_2d(&solids, &sketches, cam, dxf)
+                    .export_view_2d(&solids, &sketches, cam, dxf, unit)
                     .and_then(|(text, size)| {
                         std::fs::write(&path, text).map_err(|e| format!("寫入 {kind} 失敗：{e}"))?;
                         Ok(format!("已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{}", size[0], size[1], path.display()))
@@ -1049,7 +1051,7 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
             #[cfg(target_arch = "wasm32")]
             {
                 let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or(if dxf { "view.dxf" } else { "view.svg" }).to_owned();
-                match kernel.export_view_2d(&solids, &sketches, cam, dxf) {
+                match kernel.export_view_2d(&solids, &sketches, cam, dxf, unit) {
                     Ok((text, size)) => WorkerDone::ExportBytes {
                         message: format!("已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{filename}", size[0], size[1]),
                         filename,
@@ -1097,12 +1099,12 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 });
             WorkerDone::SolidPartStep { request_id, result }
         }
-        WorkerTask::ExportStl { path, items, linear } => {
+        WorkerTask::ExportStl { path, items, linear, unit } => {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let message = kernel
                     .export_stl(&items, linear)
-                    .map(|tris| write_binary_stl(&tris))
+                    .map(|tris| write_binary_stl_unit(&tris, unit))
                     .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 STL 失敗：{e}")))
                     .map(|()| format!("已匯出 STL：{}", path.display()));
                 WorkerDone::ExportFinished { message }
@@ -1110,7 +1112,7 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
             #[cfg(target_arch = "wasm32")]
             {
                 let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.stl").to_owned();
-                match kernel.export_stl(&items, linear).map(|tris| write_binary_stl(&tris)) {
+                match kernel.export_stl(&items, linear).map(|tris| write_binary_stl_unit(&tris, unit)) {
                     Ok(bytes) => WorkerDone::ExportBytes {
                         message: format!("已匯出 STL：{filename}"),
                         filename,
@@ -1198,16 +1200,16 @@ mod direct_tests {
         let mut k = OcctManifoldKernel::new();
         let cyl = Geom::Prim { kind: geom::PrimKind::Cylinder, params: [("r".into(), 5.0), ("h".into(), 12.0)].into() };
         let top = ([0.0, 0.0, 100.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
-        let (svg, size) = k.export_view_2d(&[(ID, cyl.clone())], &[], top, false).unwrap();
+        let (svg, size) = k.export_view_2d(&[(ID, cyl.clone())], &[], top, false, geom::LengthUnit::Mm).unwrap();
         // 正上方看圓柱：直徑 10 的圓，1:1 mm
         assert!((size[0] - 10.0).abs() < 0.05 && (size[1] - 10.0).abs() < 0.05, "{size:?}");
         assert!(svg.contains("<g id=\"VISIBLE\">"));
         // 側面看：寬 10、高 12 的長方形，虛線（頂底圓邊）不重複輸出
         let front = ([0.0, -100.0, 6.0], [0.0, 0.0, 6.0], [0.0, 0.0, 1.0]);
-        let (dxf, size) = k.export_view_2d(&[(ID, cyl)], &[], front, true).unwrap();
+        let (dxf, size) = k.export_view_2d(&[(ID, cyl)], &[], front, true, geom::LengthUnit::Mm).unwrap();
         assert!((size[0] - 10.0).abs() < 0.05 && (size[1] - 12.0).abs() < 0.05, "{size:?}");
         assert!(dxf.contains("$INSUNITS") && dxf.ends_with("EOF"));
-        assert!(k.export_view_2d(&[], &[], top, false).is_err());
+        assert!(k.export_view_2d(&[], &[], top, false, geom::LengthUnit::Mm).is_err());
     }
 
     #[test]

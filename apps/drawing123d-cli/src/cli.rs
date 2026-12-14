@@ -73,6 +73,12 @@ pub fn command() -> Command {
                         .help("SVG／DXF 的視角：front、back、left、right、top、bottom、iso，預設 front"),
                 )
                 .arg(
+                    Arg::new("unit")
+                        .long("unit")
+                        .value_name("單位")
+                        .help("匯出單位 mm/cm/m/km/in/ft/mi：STL/SVG/DXF 縮放座標（省略時 STL 用 mm、SVG/DXF 跟隨文件顯示單位）；STEP 維持 mm 宣告"),
+                )
+                .arg(
                     Arg::new("linear")
                         .long("linear")
                         .value_parser(clap::value_parser!(f64))

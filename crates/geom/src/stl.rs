@@ -1,5 +1,5 @@
 //! 純 Rust STL 讀寫、快速頂點焊接、顯示網格建構（平滑法向與銳邊）與水密檢查。
-use crate::{BBox, DisplayMesh, FaceRange, WeldedMesh};
+use crate::{BBox, DisplayMesh, FaceRange, LengthUnit, WeldedMesh};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
@@ -326,6 +326,28 @@ fn fill_once(m: &WeldedMesh) -> HoleFill {
     HoleFill { mesh, filled, remaining_open: remaining }
 }
 
+/// STL 不宣告單位：匯出時把座標由內部 mm 縮放到目標單位（法向量只正規化、不縮放）。
+/// `unit` 為 mm 時與 `write_binary_stl` 相同。
+pub fn write_binary_stl_unit(tris: &[f32], unit: LengthUnit) -> Vec<u8> {
+    if unit.is_mm() {
+        return write_binary_stl(tris);
+    }
+    let k = (1.0 / unit.mm_per_unit()) as f32;
+    let scaled: Vec<f32> = tris.iter().map(|v| v * k).collect();
+    write_binary_stl(&scaled)
+}
+
+/// STL 匯入假設單位：把座標由假設單位換算成內部 mm（parse 後、weld 前呼叫）。
+pub fn scale_tris_to_mm(tris: &mut [f32], assumed: LengthUnit) {
+    if assumed.is_mm() {
+        return;
+    }
+    let k = assumed.mm_per_unit() as f32;
+    for v in tris.iter_mut() {
+        *v *= k;
+    }
+}
+
 pub fn write_binary_stl(tris: &[f32]) -> Vec<u8> {
     let n = tris.len() / 9;
     let mut out = Vec::with_capacity(84 + n * 50);
@@ -431,6 +453,25 @@ mod tests {
         let disp = mesh_display_data(&welded, 35.0);
         assert!((disp.volume - 1000.0).abs() < 1e-3);
         assert_eq!(disp.edge_ranges[0].count, 12);
+    }
+
+    #[test]
+    fn stl_unit_export_and_import_scale() {
+        // 25.4mm 的邊以 in 匯出應為 1；以 m 匯出應為 0.0254
+        let tri = [0.0f32, 0.0, 0.0, 25.4, 0.0, 0.0, 0.0, 25.4, 0.0];
+        let parsed = parse_stl_any(&write_binary_stl_unit(&tri, LengthUnit::In)).unwrap();
+        assert!((parsed[3] - 1.0).abs() < 1e-6, "{parsed:?}");
+        let parsed = parse_stl_any(&write_binary_stl_unit(&tri, LengthUnit::M)).unwrap();
+        assert!((parsed[3] - 0.0254).abs() < 1e-7, "{parsed:?}");
+        // mm 匯出不縮放
+        let parsed = parse_stl_any(&write_binary_stl_unit(&tri, LengthUnit::Mm)).unwrap();
+        assert!((parsed[3] - 25.4).abs() < 1e-5);
+        // 匯入假設 in：1 → 25.4mm；假設 mm 不變
+        let mut t = vec![1.0f32, 2.0, 3.0];
+        scale_tris_to_mm(&mut t, LengthUnit::In);
+        assert!((t[0] - 25.4).abs() < 1e-5 && (t[2] - 76.2).abs() < 1e-4);
+        scale_tris_to_mm(&mut t, LengthUnit::Mm);
+        assert!((t[0] - 25.4).abs() < 1e-5);
     }
 
     #[test]

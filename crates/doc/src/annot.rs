@@ -1,7 +1,7 @@
 //! 3D 永久標註的資料型別與測量／引線幾何（檔案格式與行為對齊 V16 `measureMath.ts`、`measureLayer.ts`）。
 //! 標註座標是世界座標的固定值，不會跟著物體移動。
 
-use geom::Vec3;
+use geom::{LengthUnit, Vec3};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
@@ -77,9 +77,9 @@ fn trimmed(s: String) -> String {
     if s == "-0" { "0".into() } else { s.to_owned() }
 }
 
-/// 長度顯示文字（最多兩位小數）。
+/// 長度顯示文字（mm，最多兩位小數）。新程式請用 `LengthUnit::format_mm`。
 pub fn fmt_mm(x: f64) -> String {
-    trimmed(format!("{x:.2}"))
+    LengthUnit::Mm.format_mm(x)
 }
 
 /// 角度顯示文字（最多一位小數）。
@@ -278,8 +278,13 @@ impl AnnotationKind {
         }
     }
 
-    /// 畫面上的線段與文字；不認得的標註回傳 `None`。
+    /// 畫面上的線段與文字（mm 顯示）；不認得的標註回傳 `None`。
     pub fn shape(&self) -> Option<Shape> {
+        self.shape_with_unit(LengthUnit::Mm)
+    }
+
+    /// 同 `shape`，但長度文字以指定顯示單位呈現（座標仍是 mm）。
+    pub fn shape_with_unit(&self, unit: LengthUnit) -> Option<Shape> {
         Some(match self {
             Self::Dim { a: from, b: to, offset, label } => {
                 let (p1, p2, mid) = dim_geometry(*from, *to, offset.unwrap_or(DIM_OFFSET));
@@ -288,14 +293,18 @@ impl AnnotationKind {
                     segments: vec![[*from, p1], [*to, p2], [p1, p2]],
                     dot: None,
                     label: mid,
-                    text: format!("{prefix}{} mm", fmt_mm(distance(*from, *to))),
+                    text: format!("{prefix}{} {}", unit.format_mm(distance(*from, *to)), unit.code()),
                 }
             }
             Self::Radius { center, rim, label_pos, radius, diameter, normal } => Shape {
                 segments: radial_segments(v(*center), v(*rim), v(*label_pos), *normal, *diameter),
                 dot: Some(*center),
                 label: *label_pos,
-                text: if *diameter { format!("Ø {} mm", fmt_mm(radius * 2.0)) } else { format!("R {} mm", fmt_mm(*radius)) },
+                text: if *diameter {
+                    format!("Ø {} {}", unit.format_mm(radius * 2.0), unit.code())
+                } else {
+                    format!("R {} {}", unit.format_mm(*radius), unit.code())
+                },
             },
             Self::Angle { vertex, arm1, arm2, arc_radius } => {
                 let (deg, segments, label) = angle_arc(*vertex, *arm1, *arm2, *arc_radius);
@@ -361,6 +370,9 @@ mod tests {
         assert_eq!(back[1]["labelPos"][0], 20.0);
         assert_eq!(back[2]["arcRadius"], 8.0);
         assert_eq!(back[4], serde_json::json!({"id":"a5","kind":"future","x":1}));
+        // 顯示單位只換文字，座標不變
+        assert_eq!(list[0].kind.shape_with_unit(LengthUnit::Cm).unwrap().text, "總長 0.5 cm");
+        assert_eq!(list[1].kind.shape_with_unit(LengthUnit::In).unwrap().text, "Ø 0.7874 in");
         assert!(list[4].kind.validate().is_err());
         assert!(AnnotationKind::Dim { a: [1.0; 3], b: [1.0; 3], offset: None, label: None }.validate().is_err());
     }

@@ -2389,15 +2389,21 @@ impl Session {
                 self.dirty = true;
                 Ok("已更新控制點".into())
             }
-            Command::Undo => {                let prev = self.history.undo(&self.doc.to_data()).ok_or("沒有可復原的操作")?;
+            Command::Undo => {
+                let prev = self.history.undo(&self.doc.to_data()).ok_or("沒有可復原的操作")?;
+                // 顯示單位不進 Undo：復原幾何時保留目前單位，不被快照改掉
+                let unit = self.doc.display_unit;
                 self.doc.load_data(prev);
+                self.doc.display_unit = unit;
                 self.selection.retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
                 self.dirty = true;
                 Ok("已復原".into())
             }
             Command::Redo => {
                 let next = self.history.redo(&self.doc.to_data()).ok_or("沒有可重做的操作")?;
+                let unit = self.doc.display_unit;
                 self.doc.load_data(next);
+                self.doc.display_unit = unit;
                 self.selection.retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
                 self.dirty = true;
                 Ok("已重做".into())
@@ -2467,6 +2473,20 @@ impl Session {
 mod tests {
     use super::*;
     use drawing123d_engine::direct::OcctManifoldKernel;
+
+    #[test]
+    fn undo_redo_keep_current_display_unit() {
+        let mut s = Session::default();
+        s.execute(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() }).unwrap();
+        // 快照裡是 mm，切換顯示單位不進 history
+        s.doc.display_unit = geom::LengthUnit::In;
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.nodes.is_empty());
+        assert_eq!(s.doc.display_unit, geom::LengthUnit::In, "undo 不可把單位改回快照的 mm");
+        s.execute(Command::Redo).unwrap();
+        assert_eq!(s.doc.nodes.len(), 1);
+        assert_eq!(s.doc.display_unit, geom::LengthUnit::In);
+    }
 
     #[test]
     fn prim_and_face_prim_get_auto_names_and_undo_restores() {

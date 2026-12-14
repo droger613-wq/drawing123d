@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.25.1). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.26.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -27,6 +27,7 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - SVG and DXF import; STEP, STL, SVG, and DXF export
 - Legacy `.123dx` file import
 - Measurement and dimensioning
+- Unit switching: status-bar button for mm/cm/m/km/in/ft/mi (internal geometry always mm, per-document unit memory, input suffixes like `2in`); STL assumed/export units, SVG/DXF export follows the display unit, STEP stays declared in mm
 - Traditional Chinese and English UI
 - Command-line tool `drawing123d-cli`
 
@@ -63,6 +64,7 @@ drawing123d-cli new sample.d123
 drawing123d-cli run sample.d123 --ops ops.json --out result.d123
 drawing123d-cli info result.d123
 drawing123d-cli export result.d123 --out result.stl
+drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF export unit (ops values are always mm)
 ```
 
 Run `drawing123d-cli ops` to list all operations, or `drawing123d-cli --help` for full usage.

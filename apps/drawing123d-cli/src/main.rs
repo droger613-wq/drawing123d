@@ -56,6 +56,7 @@ fn main() -> ExitCode {
             ids: m.get_many::<String>("id").map(|v| v.cloned().collect()).unwrap_or_default(),
             view: m.get_one::<String>("view").cloned(),
             linear: m.get_one::<f64>("linear").copied(),
+            unit: m.get_one::<String>("unit").cloned(),
             force: m.get_flag("force"),
         }),
         "snapshot" => parse_size(&text("size")).and_then(|(width, height)| {

@@ -1288,9 +1288,9 @@ impl App {
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(i18n.t(label)).size(12.0));
-                                // 焦點中的欄位不再跟著滑鼠改值
+                                // 焦點中的欄位不再跟著滑鼠改值；長度以顯示單位呈現
                                 if !dim.typed[i] && !dim.focused[i] {
-                                    dim.bufs[i] = num(live[i]);
+                                    dim.bufs[i] = if *unit == "mm" { self.unit().format_mm(live[i]) } else { num(live[i]) };
                                 }
                                 let r = ui.add_sized([58.0, 20.0], egui::TextEdit::singleline(&mut dim.bufs[i]));
                                 ui_kit::disable_ime_while_focused(ui, &r);
@@ -1302,14 +1302,18 @@ impl App {
                                 }
                                 dim.focused[i] = r.has_focus();
                                 if r.changed() {
-                                    dim.bufs[i] = normalize_ime_digits(&dim.bufs[i]);
+                                    dim.bufs[i] = if *unit == "mm" {
+                                        ui_kit::normalize_length_input(&dim.bufs[i])
+                                    } else {
+                                        normalize_ime_digits(&dim.bufs[i])
+                                    };
                                     dim.typed[i] = true;
                                 }
                                 if r.lost_focus() {
                                     enter |= ui.input(|inp| inp.key_pressed(Key::Enter));
                                     cancel |= ui.input(|inp| inp.key_pressed(Key::Escape));
                                 }
-                                ui.label(RichText::new(*unit).size(11.5).weak());
+                                ui.label(RichText::new(if *unit == "mm" { self.unit().code() } else { *unit }).size(11.5).weak());
                             });
                         });
                 }
@@ -1319,7 +1323,18 @@ impl App {
                 ss.cancel_step();
             }
         } else if enter {
-            let value = |i: usize| dim.typed[i].then(|| dim.bufs[i].trim().parse::<f64>().ok()).flatten().filter(|v| v.is_finite());
+            let value = |i: usize| {
+                dim.typed[i]
+                    .then(|| {
+                        if labels.get(i).is_some_and(|(_, u)| *u == "mm") {
+                            geom::units::parse_length(&dim.bufs[i], self.unit())
+                        } else {
+                            dim.bufs[i].trim().parse::<f64>().ok()
+                        }
+                    })
+                    .flatten()
+                    .filter(|v| v.is_finite())
+            };
             let point = typed_point(tool, &pts, cur, [value(0), value(1)]);
             if let Some(ss) = &mut self.sketch_session
                 && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id).cloned()
@@ -1397,7 +1412,7 @@ impl App {
         let union = self.tr("tool.union.label");
         let cut = self.tr("tool.cut.label");
         let common = self.tr("tool.common.label");
-        let rows: [(&str, Cow<str>); 28] = [
+        let rows: [(&str, Cow<str>); 29] = [
             (self.tr("help.toolbar.title"), Cow::Borrowed(self.tr("help.toolbar.body"))),
             (self.tr("help.place.title"), Cow::Borrowed(self.tr("help.place.body"))),
             (self.tr("help.select.title"), Cow::Borrowed(self.tr("help.select.body"))),
@@ -1417,6 +1432,7 @@ impl App {
             (self.tr("help.exploded.title"), Cow::Borrowed(self.tr("help.exploded.body"))),
             (self.tr("help.step_assembly.title"), Cow::Borrowed(self.tr("help.step_assembly.body"))),
             (self.tr("help.file.title"), Cow::Borrowed(self.tr("help.file.body"))),
+            (self.tr("help.units.title"), Cow::Borrowed(self.tr("help.units.body"))),
             (self.tr("help.view.title"), Cow::Borrowed(self.tr("help.view.body"))),
             (self.tr("help.touch.title"), Cow::Borrowed(self.tr("help.touch.body"))),
             (self.tr("help.snap.title"), Cow::Borrowed(self.tr("help.snap.body"))),

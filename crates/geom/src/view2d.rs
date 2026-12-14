@@ -1,6 +1,6 @@
 //! 目前視圖匯出為平面 2D（SVG／DXF）：相機正交／透視投影＋輪廓線＋隱藏線（工程虛線）。
 //! 移植自 V16 `core/export2dView.ts`。純 L0：輸入網格與世界矩陣（欄主序），不依賴任何 GUI／核心。
-use crate::{DisplayMesh, Vec2};
+use crate::{DisplayMesh, LengthUnit, Vec2};
 use std::collections::{HashMap, HashSet};
 
 type V3 = [f64; 3];
@@ -501,15 +501,27 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
 
 /// 四捨五入到 4 位小數的數字文字（不輸出 `-0`、不用科學記號）。
 fn fmt4(n: f64) -> String {
-    let r = round_js(n * 1e4) / 1e4;
+    fmt_dec(n, 4)
+}
+
+/// 四捨五入到 `dec` 位小數（不輸出 `-0`）。單位越大（km/mi）需要越多位，
+/// 否則一般零件的座標會被捨入成 0。
+fn fmt_dec(n: f64, dec: usize) -> String {
+    let k = 10f64.powi(dec as i32);
+    let r = round_js(n * k) / k;
     if r == 0.0 { "0".into() } else { r.to_string() }
+}
+
+/// 某單位匯出座標需要的小數位數：mm 基準 4 位，再補單位倍率的位數。
+fn unit_decimals(unit: LengthUnit) -> usize {
+    4 + unit.mm_per_unit().log10().ceil().max(0.0) as usize
 }
 
 fn is_closed(poly: &[Vec2]) -> bool {
     poly.len() >= 4 && (poly[0][0] - poly[poly.len() - 1][0]).hypot(poly[0][1] - poly[poly.len() - 1][1]) < 1e-2
 }
 
-fn svg_path(list: &[Vec<Vec2>], h: f64, margin: f64) -> String {
+fn svg_path(list: &[Vec<Vec2>], h: f64, margin: f64, dec: usize) -> String {
     list.iter()
         .filter(|p| p.len() >= 2)
         .map(|poly| {
@@ -518,7 +530,7 @@ fn svg_path(list: &[Vec<Vec2>], h: f64, margin: f64) -> String {
             let mut cmds: Vec<String> = pts
                 .iter()
                 .enumerate()
-                .map(|(i, p)| format!("{}{},{}", if i == 0 { 'M' } else { 'L' }, fmt4(p[0] + margin), fmt4(h - p[1] + margin)))
+                .map(|(i, p)| format!("{}{},{}", if i == 0 { 'M' } else { 'L' }, fmt_dec(p[0] + margin, dec), fmt_dec(h - p[1] + margin, dec)))
                 .collect();
             if closed {
                 cmds.push("Z".into());
@@ -535,41 +547,68 @@ fn dash_gap(span: f64) -> (f64, f64) {
     (dash, round_js(dash * 55.0) / 100.0)
 }
 
-/// 標準 1:1 mm 平面 SVG（可見實線＋被遮蔽工程虛線）。
-pub fn format_view_svg(view: &Projected2d, margin_mm: f64) -> String {
+/// 把投影（mm）縮放到目標單位的副本，供 SVG/DXF 匯出全縮放
+/// （座標、尺寸、邊界、線寬與虛線間距都跟著縮放）。
+fn scaled_view(view: &Projected2d, unit: LengthUnit) -> Projected2d {
+    if unit.is_mm() {
+        return view.clone();
+    }
+    let k = 1.0 / unit.mm_per_unit();
+    let scale = |list: &[Vec<Vec2>]| -> Vec<Vec<Vec2>> {
+        list.iter().map(|poly| poly.iter().map(|p| [p[0] * k, p[1] * k]).collect()).collect()
+    };
+    Projected2d { polylines: scale(&view.polylines), hidden_polylines: scale(&view.hidden_polylines), size: [view.size[0] * k, view.size[1] * k] }
+}
+
+/// 平面 SVG（可見實線＋被遮蔽工程虛線）。座標與 width/height 以 `unit` 宣告；
+/// SVG 後綴只支援 mm/cm/in，不支援的單位退回 mm（呼叫端應先說明）。
+pub fn format_view_svg(view: &Projected2d, margin_mm: f64, unit: LengthUnit) -> String {
+    let unit = if unit.svg_supported() { unit } else { LengthUnit::Mm };
+    let scaled = scaled_view(view, unit);
+    let view = &scaled;
+    let margin_mm = margin_mm / unit.mm_per_unit();
+    let code = unit.code();
     let [w, h] = view.size;
-    let (ww, hh) = ((w + margin_mm * 2.0).max(1.0), (h + margin_mm * 2.0).max(1.0));
-    let (dash, gap) = dash_gap(w.max(h));
+    let min_size = 1.0 / unit.mm_per_unit();
+    let (ww, hh) = ((w + margin_mm * 2.0).max(min_size), (h + margin_mm * 2.0).max(min_size));
+    // 虛線間距與線寬先以 mm 決定再縮放，避免 clamp 門檻在小單位下失真
+    let (dash_mm, gap_mm) = dash_gap(w.max(h) * unit.mm_per_unit());
+    let (dash, gap) = (dash_mm / unit.mm_per_unit(), gap_mm / unit.mm_per_unit());
+    let dec = unit_decimals(unit);
+    let stroke_hidden = fmt_dec(0.2 / unit.mm_per_unit(), dec);
+    let stroke_visible = fmt_dec(0.3 / unit.mm_per_unit(), dec);
     let mut lines = vec![
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>".to_owned(),
         "<!-- Generator: Drawing123D 2D View Export -->".to_owned(),
         format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" data-generator=\"Drawing123D\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">",
-            fmt4(ww),
-            fmt4(hh),
-            fmt4(ww),
-            fmt4(hh)
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" data-generator=\"Drawing123D\" width=\"{}{}\" height=\"{}{}\" viewBox=\"0 0 {} {}\">",
+            fmt_dec(ww, dec),
+            code,
+            fmt_dec(hh, dec),
+            code,
+            fmt_dec(ww, dec),
+            fmt_dec(hh, dec)
         ),
     ];
-    let hid = svg_path(&view.hidden_polylines, h, margin_mm);
+    let hid = svg_path(&view.hidden_polylines, h, margin_mm, dec);
     if !hid.is_empty() {
         lines.push("  <g id=\"HIDDEN\">".into());
         lines.push(format!(
-            "    <path fill=\"none\" stroke=\"#666666\" stroke-width=\"0.2\" stroke-dasharray=\"{dash},{gap}\" stroke-linecap=\"butt\" stroke-linejoin=\"round\" d=\"{hid}\"/>"
+            "    <path fill=\"none\" stroke=\"#666666\" stroke-width=\"{stroke_hidden}\" stroke-dasharray=\"{dash},{gap}\" stroke-linecap=\"butt\" stroke-linejoin=\"round\" d=\"{hid}\"/>"
         ));
         lines.push("  </g>".into());
     }
-    let vis = svg_path(&view.polylines, h, margin_mm);
+    let vis = svg_path(&view.polylines, h, margin_mm, dec);
     if !vis.is_empty() {
         lines.push("  <g id=\"VISIBLE\">".into());
-        lines.push(format!("    <path fill=\"none\" stroke=\"#000000\" stroke-width=\"0.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"{vis}\"/>"));
+        lines.push(format!("    <path fill=\"none\" stroke=\"#000000\" stroke-width=\"{stroke_visible}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"{vis}\"/>"));
         lines.push("  </g>".into());
     }
     lines.push("</svg>".into());
     lines.join("\n")
 }
 
-fn dxf_entities(lines: &mut Vec<String>, list: &[Vec<Vec2>], layer: &str, ltype: &str) {
+fn dxf_entities(lines: &mut Vec<String>, list: &[Vec<Vec2>], layer: &str, ltype: &str, dec: usize) {
     let mut push = |items: &[&str]| lines.extend(items.iter().map(|s| (*s).to_owned()));
     for poly in list {
         if poly.len() < 2 {
@@ -578,26 +617,32 @@ fn dxf_entities(lines: &mut Vec<String>, list: &[Vec<Vec2>], layer: &str, ltype:
         if poly.len() == 2 {
             push(&["0", "LINE", "8", layer, "6", ltype]);
             for (code, v) in [("10", poly[0][0]), ("20", poly[0][1]), ("11", poly[1][0]), ("21", poly[1][1])] {
-                push(&[code, &fmt4(v)]);
+                push(&[code, &fmt_dec(v, dec)]);
             }
         } else {
             let closed = (poly[0][0] - poly[poly.len() - 1][0]).hypot(poly[0][1] - poly[poly.len() - 1][1]) < 1e-2;
             let pts = if closed { &poly[..poly.len() - 1] } else { &poly[..] };
             push(&["0", "LWPOLYLINE", "8", layer, "6", ltype, "90", &pts.len().to_string(), "70", if closed { "1" } else { "0" }]);
             for p in pts {
-                push(&["10", &fmt4(p[0]), "20", &fmt4(p[1])]);
+                push(&["10", &fmt_dec(p[0], dec), "20", &fmt_dec(p[1], dec)]);
             }
         }
     }
 }
 
-/// 標準 mm（`$INSUNITS`=4）平面 DXF，含 CONTINUOUS 實線與 HIDDEN 虛線圖層。
-pub fn format_view_dxf(view: &Projected2d) -> String {
-    let (dash, gap) = dash_gap(view.size[0].max(view.size[1]).max(10.0));
-    let pattern = round_js((dash + gap) * 100.0) / 100.0;
-    let (pattern, dash_s, gap_s) = (fmt4(pattern), fmt4(dash), fmt4(-gap));
+/// 平面 DXF，含 CONTINUOUS 實線與 HIDDEN 虛線圖層；座標以 `unit` 縮放並
+/// 以 `$INSUNITS` 宣告（七種單位全支援）。
+pub fn format_view_dxf(view: &Projected2d, unit: LengthUnit) -> String {
+    let scaled = scaled_view(view, unit);
+    let view = &scaled;
+    let insunits = unit.dxf_insunits().to_string();
+    let (dash_mm, gap_mm) = dash_gap((view.size[0].max(view.size[1]) * unit.mm_per_unit()).max(10.0));
+    let (dash, gap) = (dash_mm / unit.mm_per_unit(), gap_mm / unit.mm_per_unit());
+    let pattern = dash + gap;
+    let dec = unit_decimals(unit);
+    let (pattern, dash_s, gap_s) = (fmt_dec(pattern, dec), fmt_dec(dash, dec), fmt_dec(-gap, dec));
     let mut lines: Vec<String> = [
-        "0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LTYPE", "70", "2", "0", "LTYPE", "2", "CONTINUOUS", "70", "0", "3",
+        "0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", &insunits, "0", "ENDSEC", "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LTYPE", "70", "2", "0", "LTYPE", "2", "CONTINUOUS", "70", "0", "3",
         "Solid line", "72", "65", "73", "0", "40", "0.0", "0", "LTYPE", "2", "HIDDEN", "70", "0", "3", "Hidden __ __", "72", "65", "73", "2", "40", &pattern, "49", &dash_s, "49", &gap_s, "0", "ENDTAB", "0",
         "TABLE", "2", "LAYER", "70", "2", "0", "LAYER", "2", "0", "70", "0", "62", "7", "6", "CONTINUOUS", "0", "LAYER", "2", "HIDDEN", "70", "0", "62", "8", "6", "HIDDEN", "0", "ENDTAB", "0", "ENDSEC", "0",
         "SECTION", "2", "ENTITIES",
@@ -605,8 +650,8 @@ pub fn format_view_dxf(view: &Projected2d) -> String {
     .iter()
     .map(|s| (*s).to_owned())
     .collect();
-    dxf_entities(&mut lines, &view.hidden_polylines, "HIDDEN", "HIDDEN");
-    dxf_entities(&mut lines, &view.polylines, "0", "CONTINUOUS");
+    dxf_entities(&mut lines, &view.hidden_polylines, "HIDDEN", "HIDDEN", dec);
+    dxf_entities(&mut lines, &view.polylines, "0", "CONTINUOUS", dec);
     lines.extend(["0", "ENDSEC", "0", "EOF"].map(str::to_owned));
     lines.join("\n")
 }
@@ -656,9 +701,9 @@ mod tests {
         assert!(!p.polylines.is_empty() && !p.hidden_polylines.is_empty(), "vis {} hid {}", p.polylines.len(), p.hidden_polylines.len());
         let no_hidden = project_view_2d(&solids, &[], [60.0, -80.0, 50.0], [10.0, 5.0, 2.5], [0.0, 0.0, 1.0], ProjectOpts { include_hidden: false, ..Default::default() });
         assert!(no_hidden.hidden_polylines.is_empty());
-        let svg = format_view_svg(&p, 2.0);
+        let svg = format_view_svg(&p, 2.0, LengthUnit::Mm);
         assert!(svg.contains("<g id=\"HIDDEN\">") && svg.contains("<g id=\"VISIBLE\">") && svg.contains("mm\" height=\""));
-        let dxf = format_view_dxf(&p);
+        let dxf = format_view_dxf(&p, LengthUnit::Mm);
         assert!(dxf.contains("$INSUNITS") && dxf.ends_with("EOF") && dxf.contains("HIDDEN"));
     }
 
@@ -675,8 +720,30 @@ mod tests {
         assert_eq!(p.polylines.len(), 1);
         assert!((p.size[0] - 30.0).abs() < 1e-6 && (p.size[1] - 15.0).abs() < 1e-6);
         assert!(p.hidden_polylines.is_empty());
-        let svg = format_view_svg(&p, 2.0);
+        let svg = format_view_svg(&p, 2.0, LengthUnit::Mm);
         assert!(svg.contains("width=\"34mm\" height=\"19mm\"") && svg.contains("Z"), "{svg}");
+    }
+
+    #[test]
+    fn svg_dxf_units_scale_and_declare() {
+        let sk = ViewSketch { polylines: vec![vec![[0.0, 0.0], [25.4, 0.0], [25.4, 12.7], [0.0, 12.7], [0.0, 0.0]]], world: ID };
+        let p = project_view_2d(&[], &[sk], [12.7, 6.35, 100.0], [12.7, 6.35, 0.0], [0.0, 1.0, 0.0], ProjectOpts::default());
+        // in：25.4mm 寬 + 兩側 2mm 邊界 = 29.4mm = 1.15748in
+        let svg = format_view_svg(&p, 2.0, LengthUnit::In);
+        assert!(svg.contains("width=\"1.15748in\""), "{svg}");
+        // cm
+        let svg = format_view_svg(&p, 2.0, LengthUnit::Cm);
+        assert!(svg.contains("width=\"2.94cm\""), "{svg}");
+        // m 不支援 SVG 後綴，退回 mm
+        let svg = format_view_svg(&p, 2.0, LengthUnit::M);
+        assert!(svg.contains("width=\"29.4mm\""), "{svg}");
+        // DXF 七種單位宣告與座標縮放
+        for (unit, code) in [(LengthUnit::In, "1"), (LengthUnit::Ft, "2"), (LengthUnit::Mi, "3"), (LengthUnit::Mm, "4"), (LengthUnit::Cm, "5"), (LengthUnit::M, "6"), (LengthUnit::Km, "7")] {
+            let dxf = format_view_dxf(&p, unit);
+            assert!(dxf.contains(&format!("$INSUNITS\n70\n{code}")), "{unit:?} {dxf}");
+        }
+        let dxf = format_view_dxf(&p, LengthUnit::In);
+        assert!(dxf.contains("\n1\n") || dxf.contains("1.0"), "{dxf}");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! 操作說明表：每個 `Op` 變體一筆，給代理與使用者查用法，不用看原始碼。
 //!
-//! 通用規則：長度單位 mm、角度單位度、Z 朝上；沒有特別說明時，旋轉中心是世界原點。
+//! 通用規則：長度單位 mm（ops 數值永遠是 mm，不受文件顯示單位影響；info 另回 display_unit）、角度單位度、Z 朝上；沒有特別說明時，旋轉中心是世界原點。
 //! 物件引用可以寫 id、`$別名`，或 `$last`（上一個新建的物件）；
 //! `sketch_id`、`constraint_id` 等以 `_id` 結尾的欄位同樣可以用別名，
 //! 新建的約束／零件／孔規格／孔 id 也會出現在 created，可用 `as` 綁定。
@@ -220,7 +220,10 @@ pub const OPS: &[OpDoc] = &[
     OpDoc {
         name: "import",
         summary: "匯入 STL、STEP（.step／.stp）、123dx、SVG、DXF 檔案。路徑相對於工作資料夾。STEP 多實例走舊群組路徑；要保留組裝結構（實例共用原型、可納入零件庫、打孔、爆炸）請用 import_assembly。",
-        params: &[p("path", "string", true, "檔案路徑，副檔名決定格式")],
+        params: &[
+            p("path", "string", true, "檔案路徑，副檔名決定格式"),
+            p("unit", "string", false, "STL 假設單位（mm/cm/m/km/in/ft/mi，預設 mm）；STEP/SVG/DXF 依檔案宣告，不可指定"),
+        ],
         example: r#"{"op":"import","path":"零件.step","as":"零件"}"#,
     },
     OpDoc {
