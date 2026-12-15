@@ -41,6 +41,8 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 | macOS (Intel x86_64) | `.app.zip` available (Release) |
 | Linux (x86_64) | Built and tested, `.tar.gz` available (Release) |
 
+> **System requirements (Windows)**: install the Microsoft Visual C++ Redistributable ([vc_redist.x64.exe, official Microsoft download](https://aka.ms/vs/17/release/vc_redist.x64.exe)) before running, otherwise you may get a "VCRUNTIME140_1.dll was not found" error.
+
 ## Build from Source
 
 Requires stable Rust and a C++ compiler (Visual Studio 2022 C++ tools on Windows, Xcode Command Line Tools on macOS).
