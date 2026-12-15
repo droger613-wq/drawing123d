@@ -43,6 +43,8 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 
 > **System requirements (Windows)**: install the Microsoft Visual C++ Redistributable ([vc_redist.x64.exe, official Microsoft download](https://aka.ms/vs/17/release/vc_redist.x64.exe)) before running, otherwise you may get a "VCRUNTIME140_1.dll was not found" error.
 
+**Download**: [https://github.com/droger613-wq/drawing123d/releases](https://github.com/droger613-wq/drawing123d/releases) (installers for each platform)
+
 ## Build from Source
 
 Requires stable Rust and a C++ compiler (Visual Studio 2022 C++ tools on Windows, Xcode Command Line Tools on macOS).
