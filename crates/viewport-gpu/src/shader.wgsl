@@ -26,16 +26,19 @@ struct InstanceUniform {
 @group(2) @binding(1) var env_samp: sampler;
 @group(1) @binding(0) var env_sky_tex: texture_cube<f32>;
 @group(1) @binding(1) var env_sky_samp: sampler;
-// 陰影貼圖：mesh 綁 group3、sky（地面）綁 group2（同一貼圖）
-@group(3) @binding(0) var shadow_mesh_tex: texture_depth_2d;
-// 材質貼圖五槽位（0.3 階段 C，mesh group4）
-@group(4) @binding(0) var mat_base_tex: texture_2d<f32>;
-@group(4) @binding(1) var mat_mr_tex: texture_2d<f32>;
-@group(4) @binding(2) var mat_normal_tex: texture_2d<f32>;
-@group(4) @binding(3) var mat_emissive_tex: texture_2d<f32>;
-@group(4) @binding(4) var mat_occlusion_tex: texture_2d<f32>;
-@group(4) @binding(5) var mat_samp: sampler;
-@group(2) @binding(0) var shadow_sky_tex: texture_depth_2d;
+// 陰影貼圖與 IBL 同一 bind group（binding2）：Web 的 downlevel limits
+// max_bind_groups 只有 4，mesh 管線 cam/inst/env+shadow/mat 剛好四組；
+// 階段 C 若把材質貼圖另開 group4 會變五組，WASM 啟動即 validation 失敗。
+// mesh 綁 group2、sky（地面）綁 group1（同一貼圖）
+@group(2) @binding(2) var shadow_mesh_tex: texture_depth_2d;
+// 材質貼圖五槽位（0.3 階段 C，mesh group3）
+@group(3) @binding(0) var mat_base_tex: texture_2d<f32>;
+@group(3) @binding(1) var mat_mr_tex: texture_2d<f32>;
+@group(3) @binding(2) var mat_normal_tex: texture_2d<f32>;
+@group(3) @binding(3) var mat_emissive_tex: texture_2d<f32>;
+@group(3) @binding(4) var mat_occlusion_tex: texture_2d<f32>;
+@group(3) @binding(5) var mat_samp: sampler;
+@group(1) @binding(2) var shadow_sky_tex: texture_depth_2d;
 // SSAO G-buffer（group1，fs_ssao 專用）
 @group(1) @binding(0) var g_normal_tex: texture_2d<f32>;
 @group(1) @binding(1) var g_samp: sampler;

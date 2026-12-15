@@ -323,7 +323,6 @@ pub struct GpuViewport {
     env_bg: wgpu::BindGroup,
     env_current: Option<RenderEnvironment>,
     shadow_view: wgpu::TextureView,
-    shadow_bg: wgpu::BindGroup,
     /// 材質貼圖（0.3 階段 C）：五槽位 bind group 快取（key 見 RenderInstance）。
     mat_bgl: wgpu::BindGroupLayout,
     mat_sampler: wgpu::Sampler,
@@ -621,24 +620,23 @@ impl GpuViewport {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // 陰影貼圖（階段 B）併入同一 bind group binding2：Web 的
+                // downlevel limits max_bind_groups 只有 4，mesh 管線
+                // cam/inst/env+shadow/mat 剛好四組。深度貼圖以
+                // textureLoad 取樣＋手寫 PCF，不需 comparison sampler。
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                    count: None,
+                },
             ],
         });
-        // 陰影貼圖（階段 B）：深度貼圖以 textureLoad 取樣＋手寫 PCF，
-        // 不需 comparison sampler，WebGL2 相容。
-        let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("d123_shadow_bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    multisampled: false,
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                },
-                count: None,
-            }],
-        });
-        // 材質貼圖五槽位（0.3 階段 C，group4）：base/metallic-roughness/
+        // 材質貼圖五槽位（0.3 階段 C，group3）：base/metallic-roughness/
         // normal/emissive/occlusion＋共用取樣器（repeat 平鋪）
         let mat_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("d123_mat_bgl"),
@@ -707,14 +705,13 @@ impl GpuViewport {
                 Some(&cam_bgl),
                 Some(&inst_bgl),
                 Some(&env_bgl),
-                Some(&shadow_bgl),
                 Some(&mat_bgl),
             ],
             immediate_size: 0,
         });
         let sky_env_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d123_sky_env_layout"),
-            bind_group_layouts: &[Some(&cam_bgl), Some(&env_bgl), Some(&shadow_bgl)],
+            bind_group_layouts: &[Some(&cam_bgl), Some(&env_bgl)],
             immediate_size: 0,
         });
 
@@ -1426,14 +1423,6 @@ impl GpuViewport {
             view_formats: &[],
         });
         let shadow_view = shadow_tex.create_view(&Default::default());
-        let shadow_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("d123_shadow_bg"),
-            layout: &shadow_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&shadow_view),
-            }],
-        });
 
         let env_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d123_env_cube"),
@@ -1472,6 +1461,10 @@ impl GpuViewport {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&env_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
                 },
             ],
         });
@@ -1573,7 +1566,6 @@ impl GpuViewport {
             env_bg,
             env_current: None,
             shadow_view,
-            shadow_bg,
             mat_bgl,
             mat_sampler,
             mat_dummy_bg,
@@ -2442,7 +2434,6 @@ impl GpuViewport {
             rpass.set_pipeline(&self.sky_pipeline);
             rpass.set_bind_group(0, &self.cam_bg, &[]);
             rpass.set_bind_group(1, &self.env_bg, &[]);
-            rpass.set_bind_group(2, &self.shadow_bg, &[]);
             rpass.draw(0..3, 0..1);
 
             if params.mode != DisplayMode::Wire {
@@ -2450,7 +2441,6 @@ impl GpuViewport {
                 rpass.set_pipeline(&self.mesh_pipeline);
                 rpass.set_bind_group(0, &self.cam_bg, &[]);
                 rpass.set_bind_group(2, &self.env_bg, &[]);
-                rpass.set_bind_group(3, &self.shadow_bg, &[]);
                 let mut transparent_idx: Vec<(usize, f32)> = Vec::new();
                 for (i, inst) in params.instances.iter().enumerate() {
                     if inst.opacity < 0.99 {
@@ -2467,7 +2457,7 @@ impl GpuViewport {
                             .as_ref()
                             .and_then(|set| self.mat_cache.get(&set.0))
                             .unwrap_or(&self.mat_dummy_bg);
-                        rpass.set_bind_group(4, mat_bg, &[]);
+                        rpass.set_bind_group(3, mat_bg, &[]);
                         rpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
                         rpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                         rpass.draw_indexed(0..m.index_count, 0, 0..1);
@@ -2479,7 +2469,6 @@ impl GpuViewport {
                     rpass.set_pipeline(&self.trans_mesh_pipeline);
                     rpass.set_bind_group(0, &self.cam_bg, &[]);
                     rpass.set_bind_group(2, &self.env_bg, &[]);
-                    rpass.set_bind_group(3, &self.shadow_bg, &[]);
                     for (i, _) in transparent_idx {
                         let inst = &params.instances[i];
                         if let Some(m) = self.meshes.get(&inst.geom_key) {
@@ -2490,7 +2479,7 @@ impl GpuViewport {
                                 .as_ref()
                                 .and_then(|set| self.mat_cache.get(&set.0))
                                 .unwrap_or(&self.mat_dummy_bg);
-                            rpass.set_bind_group(4, mat_bg, &[]);
+                            rpass.set_bind_group(3, mat_bg, &[]);
                             rpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
                             rpass
                                 .set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
@@ -2756,5 +2745,24 @@ mod env_tests {
         let d0 = (vp * center.extend(1.0)).z;
         let d1 = (vp * toward.extend(1.0)).z;
         assert!(d1 < d0);
+    }
+
+    #[test]
+    fn shader_bind_groups_within_web_downlevel_limit() {
+        // Web（WebGPU downlevel / WebGL2）max_bind_groups 只有 4；
+        // shader 出現 @group(4) 會讓 WASM 版啟動 validation 失敗、
+        // 卡在載入畫面（0.3.0 階段 C 材質貼圖曾踩到）。
+        let shader = include_str!("shader.wgsl");
+        for line in shader.lines() {
+            let line = line.trim();
+            if let Some(rest) = line.strip_prefix("@group(") {
+                let group: u32 = rest
+                    .split(')')
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .expect("group index");
+                assert!(group < 4, "shader bind group {group} exceeds web limit 4");
+            }
+        }
     }
 }
