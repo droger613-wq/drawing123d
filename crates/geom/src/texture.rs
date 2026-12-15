@@ -144,6 +144,19 @@ fn noise(u: f32, v: f32, cells: i32) -> f32 {
     top + (bot - top) * sy
 }
 
+/// 矩形格點可平鋪 noise（拉絲：u 低頻、v 高頻）。
+fn noise_rect(u: f32, v: f32, cx: i32, cy: i32) -> f32 {
+    let (x, y) = (u * cx as f32, v * cy as f32);
+    let (x0, y0) = (x.floor() as i32, y.floor() as i32);
+    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+    let sx = fx * fx * (3.0 - 2.0 * fx);
+    let sy = fy * fy * (3.0 - 2.0 * fy);
+    let at = |dx: i32, dy: i32| hash2((x0 + dx).rem_euclid(cx), (y0 + dy).rem_euclid(cy));
+    let top = at(0, 0) + (at(1, 0) - at(0, 0)) * sx;
+    let bot = at(0, 1) + (at(1, 1) - at(0, 1)) * sx;
+    top + (bot - top) * sy
+}
+
 fn fbm(u: f32, v: f32) -> f32 {
     noise(u, v, 4) * 0.5 + noise(u, v, 8) * 0.3 + noise(u, v, 16) * 0.2
 }
@@ -159,7 +172,7 @@ fn builtin_field(id: &str, u: f32, v: f32) -> (f32, f32) {
         }
         "brushed" => {
             // 拉絲：沿 u 拉長的細條紋（v 高頻、u 低頻）
-            let streak = noise(u * 0.06, v, 96);
+            let streak = noise_rect(u, v, 3, 96);
             (streak, 0.88 + streak * 0.2)
         }
         "leather" => {
