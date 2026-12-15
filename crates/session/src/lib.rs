@@ -274,6 +274,8 @@ pub enum Command {
     SetPrimParams { id: String, params: BTreeMap<String, f64> },
     SetColor { ids: Vec<String>, color: String },
     SetMaterial { ids: Vec<String>, mat: MaterialSpec, color: Option<String> },
+    /// 刪除自訂材質定義（0.29.0）；仍被實體引用時擋下，單筆 Undo。
+    DeleteCustomMaterial { id: String },
     SetHidden { ids: Vec<String>, hidden: bool },
     ShowAll,
     Rename { id: String, name: String },
@@ -677,6 +679,7 @@ impl Session {
                     | Command::RenamePart { .. }
                     | Command::SetPartColor { .. }
                     | Command::DeletePart { .. }
+                    | Command::DeleteCustomMaterial { .. }
                     | Command::AddInstance { .. }
                     | Command::ReimportPart { .. }
                     | Command::BeginPartEdit { .. }
@@ -701,6 +704,7 @@ impl Session {
                     | Command::RenamePart { .. }
                     | Command::SetPartColor { .. }
                     | Command::DeletePart { .. }
+                    | Command::DeleteCustomMaterial { .. }
                     | Command::AddInstance { .. }
                     | Command::ReimportPart { .. }
                     | Command::BeginPartEdit { .. }
@@ -745,7 +749,7 @@ impl Session {
             }
             Command::AddMesh { data, hash, name } => {
                 self.history.push(&self.doc.to_data());
-                let geom = Geom::Mesh { data, hash, name: Some(name.clone()) };
+                let geom = Geom::Mesh { data, hash, name: Some(name.clone()), uv: None };
                 let id = self.doc.add_solid(geom, Transform::default(), &name, None);
                 self.selection = vec![id];
                 self.dirty = true;
@@ -1693,6 +1697,22 @@ impl Session {
                 self.doc.set_material(&ids, mat, norm_color.as_deref());
                 self.dirty = true;
                 Ok("已套用材質設定".into())
+            }
+            Command::DeleteCustomMaterial { id } => {
+                let Some(name) = self.doc.custom_material(&id).map(|m| m.name.clone()) else {
+                    return Err("找不到這個自訂材質".into());
+                };
+                let count = self.doc.custom_material_ref_count(&id);
+                if count > 0 {
+                    return Err(format!("仍有 {count} 個物體使用自訂材質「{name}」，無法刪除"));
+                }
+                let prev = self.doc.to_data();
+                self.doc
+                    .delete_custom_material(&id)
+                    .map_err(|n| format!("仍有 {n} 個物體使用自訂材質「{name}」，無法刪除"))?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已刪除自訂材質「{name}」"))
             }
             Command::SetHidden { ids, hidden } => {
                 if ids.is_empty() {
@@ -2715,7 +2735,7 @@ mod tests {
         .unwrap();
         s.execute(Command::SetMaterial {
             ids: vec![id.clone()],
-            mat: MaterialSpec { preset: "polished-gold".into(), overlay: false },
+            mat: MaterialSpec { preset: "polished-gold".into(), overlay: false, custom: None },
             color: Some("#112233".into()),
         })
         .unwrap();

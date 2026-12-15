@@ -5,7 +5,7 @@ use bytemuck::{Pod, Zeroable};
 use egui_wgpu::wgpu;
 use egui_wgpu::wgpu::util::DeviceExt;
 use geom::material::{effective_color, material_preset, parse_hex_color as geom_parse_hex};
-use geom::{DisplayMesh, MaterialSpec};
+use geom::{CustomMaterial, DisplayMesh, MaterialSpec};
 use gizmo_mesh::{build_gizmo_draw_calls, GizmoDrawCall, GizmoMeshKind, GizmoMeshSet, GizmoVertex};
 pub use gizmo_mesh::AXIS_COLORS;
 use glam::{Mat4, Quat, Vec3};
@@ -145,9 +145,26 @@ impl RenderInstance {
         model: Mat4,
         base_hex: &str,
         mat: Option<&MaterialSpec>,
+        custom: Option<&CustomMaterial>,
         selected: bool,
         hovered: bool,
     ) -> Self {
+        // 自訂材質（0.29.0）：數值立即渲染，顏色取 base_color 轉 sRGB 顯示值
+        // （現行管線 hex/255 直接用，比照之）；貼圖 0.29 不渲染（0.3）。
+        if let Some(c) = custom {
+            return Self {
+                geom_key,
+                model,
+                color: geom_parse_hex(&c.display_hex()),
+                selected,
+                hovered,
+                metalness: c.metallic.clamp(0.0, 1.0),
+                roughness: c.roughness.clamp(0.0, 1.0),
+                opacity: c.opacity(),
+                clearcoat: c.clearcoat.clamp(0.0, 1.0),
+                texture_kind: 0,
+            };
+        }
         let preset_id = mat.map(|m| m.preset.as_str());
         let overlay = mat.is_some_and(|m| m.overlay);
         let eff_hex = effective_color(preset_id, overlay, base_hex);

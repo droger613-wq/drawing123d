@@ -4,8 +4,8 @@ pub mod pattern;
 
 use annot::{Annotation, AnnotationKind};
 use geom::{
-    sketch_constraints::SketchConstraint, BoolOp, Geom, LengthUnit, MaterialSpec, Operand, PrimKind,
-    ProfileRef, Quat, SketchEntity, Transform, Vec2, Vec3,
+    sketch_constraints::SketchConstraint, BoolOp, CustomMaterial, Geom, LengthUnit, MaterialSpec,
+    Operand, PrimKind, ProfileRef, Quat, SketchEntity, StoredTexture, Transform, Vec2, Vec3,
 };
 use glam::{DMat4, DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -1384,6 +1384,13 @@ pub struct DocData {
     /// 舊檔沒有此欄位時為 mm；mm 時不寫入檔案，舊版程式讀新檔不受影響。
     #[serde(default, skip_serializing_if = "LengthUnit::is_mm")]
     pub display_unit: LengthUnit,
+    /// 自訂材質定義（0.29.0，GLB 匯入 PBR）：文件級、多物件共用 id。
+    /// 舊檔沒有此欄位時為空；空時不寫入。含此資料升版 9 保護。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_materials: Vec<CustomMaterial>,
+    /// 保留貼圖本體（0.29.0，base64 原樣）：自訂材質槽位以 id 引用。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub textures: Vec<StoredTexture>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1438,6 +1445,10 @@ pub struct Doc {
     pub explode_ids: Vec<String>,
     /// 顯示單位（0.26.0），見 `DocData::display_unit`。
     pub display_unit: LengthUnit,
+    /// 自訂材質定義（0.29.0），見 `DocData::custom_materials`。
+    pub custom_materials: Vec<CustomMaterial>,
+    /// 保留貼圖本體（0.29.0），見 `DocData::textures`。
+    pub textures: Vec<StoredTexture>,
     counters: HashMap<String, u32>,
 }
 
@@ -3194,6 +3205,78 @@ impl Doc {
         }
     }
 
+    /// 以 id 查自訂材質定義（0.29.0）。
+    pub fn custom_material(&self, id: &str) -> Option<&CustomMaterial> {
+        self.custom_materials.iter().find(|m| m.id == id)
+    }
+
+    /// 節點材質引用解析成自訂材質定義（沒有引用或定義不存在時 None）。
+    pub fn resolve_custom<'a>(&'a self, mat: Option<&MaterialSpec>) -> Option<&'a CustomMaterial> {
+        mat.and_then(|m| m.custom.as_deref()).and_then(|id| self.custom_material(id))
+    }
+
+    /// 引用某自訂材質的實體數（刪除前檢查用）。
+    pub fn custom_material_ref_count(&self, id: &str) -> usize {
+        fn walk(nodes: &[SceneNode], id: &str) -> usize {
+            nodes
+                .iter()
+                .map(|n| match n {
+                    SceneNode::Solid(s) => {
+                        usize::from(s.mat.as_ref().is_some_and(|m| m.custom.as_deref() == Some(id)))
+                    }
+                    SceneNode::Group(g) => walk(&g.children, id),
+                    _ => 0,
+                })
+                .sum()
+        }
+        walk(&self.nodes, id)
+    }
+
+    /// 刪除自訂材質定義；仍被引用時回 Err(引用數)（存在性由呼叫端先查）。
+    /// 連帶清掉不再被任何材質引用的保留貼圖。
+    pub fn delete_custom_material(&mut self, id: &str) -> Result<(), usize> {
+        let count = self.custom_material_ref_count(id);
+        if count > 0 {
+            return Err(count);
+        }
+        self.custom_materials.retain(|m| m.id != id);
+        let used: HashSet<&str> = self
+            .custom_materials
+            .iter()
+            .flat_map(|m| {
+                [
+                    m.textures.base_color.as_ref(),
+                    m.textures.metallic_roughness.as_ref(),
+                    m.textures.normal.as_ref(),
+                    m.textures.emissive.as_ref(),
+                    m.textures.occlusion.as_ref(),
+                ]
+            })
+            .flatten()
+            .map(|r| r.texture.as_str())
+            .collect();
+        self.textures.retain(|t| used.contains(t.id.as_str()));
+        Ok(())
+    }
+
+    /// 是否有舊版認不得的自訂材質資料（決定 `.d123` 是否寫版本 9，0.29.0）：
+    /// 自訂材質定義、保留貼圖、節點引用自訂材質、或網格含 UV。
+    pub fn has_custom_material_data(&self) -> bool {
+        if !self.custom_materials.is_empty() || !self.textures.is_empty() {
+            return true;
+        }
+        fn walk(nodes: &[SceneNode]) -> bool {
+            nodes.iter().any(|n| match n {
+                SceneNode::Solid(s) => {
+                    s.mat.as_ref().is_some_and(|m| m.custom.is_some()) || s.geom.has_uv()
+                }
+                SceneNode::Group(g) => walk(&g.children),
+                _ => false,
+            })
+        }
+        walk(&self.nodes)
+    }
+
     pub fn set_prim_params(&mut self, id: &str, params: BTreeMap<String, f64>) -> Result<(), String> {
         let Some(SceneNode::Solid(s)) = self.find_mut(id) else {
             return Err("找不到對應的基本形體實體".into());
@@ -3982,6 +4065,8 @@ impl Doc {
             explode_percent: self.explode_percent,
             explode_ids: self.explode_ids.clone(),
             display_unit: self.display_unit,
+            custom_materials: self.custom_materials.clone(),
+            textures: self.textures.clone(),
         }
     }
 
@@ -4006,6 +4091,8 @@ impl Doc {
         self.explode_ids.retain(|id| self.nodes.iter().any(|n| n.id() == id));
         // 顯示單位無條件覆寫：載入哪個檔案就用哪個檔案的單位（舊檔為 mm）
         self.display_unit = data.display_unit;
+        self.custom_materials = data.custom_materials;
+        self.textures = data.textures;
         reserve_ids(&self.nodes);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -4024,6 +4111,12 @@ impl Doc {
         }
         for x in &self.annotations {
             reserve_id(&x.id);
+        }
+        for m in &self.custom_materials {
+            reserve_id(&m.id);
+        }
+        for t in &self.textures {
+            reserve_id(&t.id);
         }
         let mut fixed = dedupe_ids(&mut self.nodes, &mut HashSet::new());
         // 零件模板的孔／已挖洞 id 比照節點：重複或空白換新號
@@ -4055,6 +4148,23 @@ impl Doc {
             if x.id.is_empty() || !seen.insert(x.id.clone()) {
                 x.id = new_id("a");
                 seen.insert(x.id.clone());
+                fixed += 1;
+            }
+        }
+        // 自訂材質／貼圖 id 重複或空白時換新號（引用仍指向第一個保留原 id 者）
+        let mut seen_cm = HashSet::new();
+        for m in &mut self.custom_materials {
+            if m.id.is_empty() || !seen_cm.insert(m.id.clone()) {
+                m.id = new_id("cm");
+                seen_cm.insert(m.id.clone());
+                fixed += 1;
+            }
+        }
+        let mut seen_tex = HashSet::new();
+        for t in &mut self.textures {
+            if t.id.is_empty() || !seen_tex.insert(t.id.clone()) {
+                t.id = new_id("tex");
+                seen_tex.insert(t.id.clone());
                 fixed += 1;
             }
         }
@@ -4123,7 +4233,12 @@ impl Doc {
         // 所以含共用孔資料必須升 7 讓舊版明確拒絕（比照版本 6 的孔）。
         // 版本 8 才認得一般實體螺孔／零件模板螺孔／逐顆深度覆寫
         // （見 `has_solid_hole_data`），含這類資料升 8。
-        let version = if self.has_solid_hole_data() {
+        // 版本 9 才認得自訂材質／保留貼圖／UV（0.29.0）：舊版讀到會忽略
+        // custom_materials 與 uv、存回遺失，所以含這類資料升 9 讓舊版
+        // 明確拒絕（比照版本 6/7/8）。
+        let version = if self.has_custom_material_data() {
+            9
+        } else if self.has_solid_hole_data() {
             8
         } else if self.has_shared_hole_data() {
             7
@@ -4153,7 +4268,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 8 {
+        if p.version > 9 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
@@ -4763,7 +4878,7 @@ mod tests {
     fn old_file_names_keep_numbering_after_auto_names() {
         // 舊版存的檔沒有 auto 欄位，只有中文名稱「方塊 1」
         let mut doc = Doc::default();
-        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm });
+        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm, custom_materials: Vec::new(), textures: Vec::new() });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
     }
@@ -4944,7 +5059,7 @@ mod tests {
             Annotation { id: "a_900".into(), kind: dim.clone() },
         ];
         // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
-        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm }), 1);
+        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm, custom_materials: Vec::new(), textures: Vec::new() }), 1);
         let ids: Vec<String> = doc.annotations.iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids.len(), 2);
         assert_ne!(ids[0], ids[1]);
@@ -4969,7 +5084,7 @@ mod tests {
         // V16 格式與異常大的號碼都不可讓流水號出錯
         nodes.push(solid("slx2k9a1b7q"));
         nodes.push(solid(&format!("s_{}", u64::MAX)));
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm }), 0);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm, custom_materials: Vec::new(), textures: Vec::new() }), 0);
         let added = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
         let n: u64 = added.rsplit_once('_').unwrap().1.parse().unwrap();
         assert!(n > base + 500 && n < u64::MAX / 2, "{added}");
@@ -4998,13 +5113,104 @@ mod tests {
             hidden: false,
         });
         let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm }), 3);
+        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm, custom_materials: Vec::new(), textures: Vec::new() }), 3);
         let mut ids = Vec::new();
         all_ids(&doc.nodes, &mut ids);
         // 第一個出現者保留原 id（草圖宿主仍指向它）
         assert_eq!(&ids[..3], ["g_7", "s_5", "s_6"]);
         assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "{ids:?}");
         assert!(matches!(doc.find("k_8"), Some(SceneNode::Sketch(k)) if k.host_id.as_deref() == Some("s_5")));
+    }
+
+    #[test]
+    fn custom_material_roundtrip_uses_version_9_and_old_file_defaults() {
+        let mut doc = Doc::default();
+        let b = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: geom::PrimKind::Box.default_params(),
+        };
+        let id = doc.add_solid(b, Transform::default(), "方塊", None);
+        // 無自訂材質時維持舊版號、欄位不寫入（舊版照開）
+        let plain = doc.to_project_json().unwrap();
+        assert!(plain.contains("\"version\":2"), "{plain}");
+        assert!(!plain.contains("custom_materials"), "{plain}");
+        let parsed_plain = Doc::parse_project_json(&plain).unwrap();
+        assert!(parsed_plain.custom_materials.is_empty() && parsed_plain.textures.is_empty());
+
+        doc.textures.push(geom::StoredTexture {
+            id: "tex_1".into(),
+            mime: "image/png".into(),
+            data: "aGVsbG8=".into(),
+            name: Some("wood".into()),
+        });
+        doc.custom_materials.push(geom::CustomMaterial {
+            id: "cm_1".into(),
+            name: "Imported Oak".into(),
+            base_color: [0.5, 0.25, 0.1, 0.8],
+            metallic: 0.1,
+            roughness: 0.6,
+            emissive: [0.01, 0.0, 0.0],
+            double_sided: true,
+            alpha_mode: geom::AlphaMode::Blend,
+            clearcoat: 0.4,
+            clearcoat_roughness: 0.2,
+            textures: geom::MaterialTextures {
+                base_color: Some(geom::TextureRef {
+                    texture: "tex_1".into(),
+                    tex_coord: 0,
+                    transform: None,
+                }),
+                ..Default::default()
+            },
+        });
+        doc.set_material(
+            std::slice::from_ref(&id),
+            MaterialSpec { preset: "default".into(), overlay: false, custom: Some("cm_1".into()) },
+            None,
+        );
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":9"), "含自訂材質須升 9：{json}");
+        let parsed = Doc::parse_project_json(&json).unwrap();
+        assert_eq!(parsed.custom_materials.len(), 1);
+        assert_eq!(parsed.custom_materials[0].name, "Imported Oak");
+        assert_eq!(parsed.custom_materials[0].base_color, [0.5, 0.25, 0.1, 0.8]);
+        assert_eq!(parsed.textures[0].data, "aGVsbG8=");
+        // 版本 10（未來）明確拒絕
+        let future = json.replace("\"version\":9", "\"version\":10");
+        assert!(Doc::parse_project_json(&future).is_err());
+
+        // 刪除保護：仍被引用擋下；解除引用後可刪且孤兒貼圖一併清掉
+        assert_eq!(doc.delete_custom_material("cm_1"), Err(1));
+        doc.set_material(
+            std::slice::from_ref(&id),
+            MaterialSpec { preset: "default".into(), overlay: false, custom: None },
+            None,
+        );
+        assert_eq!(doc.delete_custom_material("cm_1"), Ok(()));
+        assert!(doc.custom_materials.is_empty() && doc.textures.is_empty());
+        assert!(!doc.has_custom_material_data());
+    }
+
+    #[test]
+    fn mesh_uv_roundtrip_uses_version_9() {
+        let mut doc = Doc::default();
+        let mesh = Geom::Mesh {
+            data: "AAAA".into(),
+            hash: "h".into(),
+            name: Some("m".into()),
+            uv: Some("AAAAAA==".into()),
+        };
+        doc.add_solid(mesh, Transform::default(), "網格", None);
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":9"), "含 UV 須升 9：{json}");
+        let parsed = Doc::parse_project_json(&json).unwrap();
+        match &parsed.nodes[0] {
+            SceneNode::Solid(s) => match &s.geom {
+                Geom::Mesh { uv, .. } => assert_eq!(uv.as_deref(), Some("AAAAAA==")),
+                other => panic!("expected mesh, got {other:?}"),
+            },
+            other => panic!("expected solid, got {other:?}"),
+        }
     }
 
     #[test]
@@ -5065,7 +5271,7 @@ mod tests {
 
         doc.set_material(
             std::slice::from_ref(&id),
-            MaterialSpec { preset: "brushed-aluminum".into(), overlay: false },
+            MaterialSpec { preset: "brushed-aluminum".into(), overlay: false, custom: None },
             Some("#ff5500"),
         );
         if let SceneNode::Solid(s) = doc.get(&id).unwrap() {
@@ -5157,7 +5363,7 @@ mod tests {
         assert!(json.contains("\"version\":2"), "{json}");
         assert_eq!(Doc::parse_project_json(&json).unwrap().nodes.len(), 1);
         // 比 7 更新的版本拒絕開啟
-        let newer = json.replace("\"version\":2", "\"version\":9");
+        let newer = json.replace("\"version\":2", "\"version\":10");
         assert!(Doc::parse_project_json(&newer).is_err());
     }
 
@@ -6433,7 +6639,7 @@ mod tests {
         assert_eq!(back.part_library.shared_holes.len(), 1);
         assert_eq!(back.shared_hole_ref_count(&shared_id), 3);
         // 版本 9（未來版）明確拒絕；舊檔（無 shared_holes）照常開啟
-        let future = json.replace("\"version\":7", "\"version\":9");
+        let future = json.replace("\"version\":7", "\"version\":10");
         assert!(Doc::parse_project_json(&future).is_err());
         let (plain, _) = doc_with_assembly();
         let json = plain.to_project_json().unwrap();
@@ -6914,7 +7120,7 @@ mod tests {
         assert_eq!(holes[0].depth_override, Some(HoleDepth::Blind(6.0)));
         assert_eq!(back.hole_spec_ref_count(&spec), 1);
         // 未來版（9）明確拒絕
-        let future = json.replace("\"version\":8", "\"version\":9");
+        let future = json.replace("\"version\":8", "\"version\":10");
         assert!(Doc::parse_project_json(&future).is_err());
 
         // 舊檔（實體沒有 holes 欄位）照常開啟、孔清單為空、版本不升

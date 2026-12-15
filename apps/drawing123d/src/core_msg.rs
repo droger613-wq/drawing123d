@@ -444,6 +444,10 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已設定零件「", "」的預設顏色為 ", ""], "msg.core_session.part_color_set"),
     (&["已清除零件「", "」的預設顏色"], "msg.core_session.part_color_cleared"),
     (&["已刪除零件「", "」"], "msg.core_session.part_deleted"),
+    // 0.29.0 自訂材質
+    (&["已刪除自訂材質「", "」"], "msg.core_session.custom_material_deleted"),
+    (&["仍有 ", " 個物體使用自訂材質「", "」，無法刪除"], "err.core_session.custom_material_in_use"),
+    (&["找不到這個自訂材質"], "err.core_session.custom_material_not_found"),
     (&["已加入「", "」零件"], "msg.core_session.instance_added"),
     (&["已重新匯入零件「", "」（全部連結的零件已更新）"], "msg.core_session.part_reimported"),
     (&["正在編輯零件「", "」：改完按「完成編輯」存回零件庫，全部零件一起更新"], "msg.core_session.part_edit_begin"),

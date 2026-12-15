@@ -38,6 +38,7 @@ impl Api {
                 geom: f.geom.clone().into_owned(),
                 color: f.color.clone().into_owned(),
                 mat: f.mat.cloned(),
+                custom: session.doc.resolve_custom(f.mat).cloned(),
             })
             .collect();
         let pairs = export_pairs(&items);
@@ -151,6 +152,7 @@ impl Api {
                         name: &item.name,
                         color: color.as_str(),
                         mat: item.mat.as_ref(),
+                        custom: item.custom.as_ref(),
                         double_sided: matches!(&item.geom, geom::Geom::Nurbs { capped: false, .. }),
                     })
                     .collect();

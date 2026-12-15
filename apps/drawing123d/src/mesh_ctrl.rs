@@ -608,7 +608,7 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{file}：{e}"));
         let mesh = geom::stl::weld_mesh(&geom::stl::parse_stl_any(&bytes).unwrap(), 1e-4);
         let data = geom::encode_mesh_b64(&mesh);
-        let geom = Geom::Mesh { hash: geom::hash_text(&data), data, name: Some(file.to_owned()) };
+        let geom = Geom::Mesh { hash: geom::hash_text(&data), data, name: Some(file.to_owned()), uv: None };
         let info = MeshInfo::of(&geom).unwrap_or_else(|_| panic!("{file}：讀不到網格資訊"));
         Item { id: file.to_owned(), name: file.to_owned(), geom, info, result: None }
     }

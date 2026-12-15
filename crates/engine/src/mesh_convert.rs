@@ -379,7 +379,7 @@ mod tests {
         welded.indices.drain(..skip_triangles * 3);
         let data = encode_mesh_b64(&welded);
         let hash = hash_text(&data);
-        Geom::Mesh { data, hash, name: Some("m".into()) }
+        Geom::Mesh { data, hash, name: Some("m".into()), uv: None }
     }
 
     #[test]

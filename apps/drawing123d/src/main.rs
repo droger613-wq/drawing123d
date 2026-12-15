@@ -55,7 +55,10 @@ use session::{Command, Session};
 use sketch_ctrl::{constraint_badges, SketchClickAction, SketchSession, SketchTool, SketchUiAction};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use ui_kit::material_ui::{material_window_ui, MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts};
+use ui_kit::material_ui::{
+    material_window_ui, CustomMaterialItem, MaterialNames, MaterialPickerAction, MaterialPickerState,
+    MaterialTexts,
+};
 use ui_kit::configure_style_and_fonts;
 use viewport::gizmo::gizmo_scale;
 use viewport::snap::SnapConfig;
@@ -513,6 +516,7 @@ impl App {
                                 data,
                                 hash,
                                 name: Some(op.display_name().into()),
+                                uv: None,
                             };
                             self.exec(Command::CommitBooleanMesh { op, ids, t, geom, color });
                         }
@@ -1110,6 +1114,7 @@ impl App {
                 geom: s.geom.clone().into_owned(),
                 color: s.color.clone().into_owned(),
                 mat: s.mat.cloned(),
+                custom: self.session.doc.resolve_custom(s.mat).cloned(),
             })
             .collect()
     }
@@ -2172,6 +2177,7 @@ impl App {
                     (*m * flat.world).as_mat4(),
                     &flat.color,
                     flat.mat,
+                    self.session.doc.resolve_custom(flat.mat),
                     false,
                     false,
                 );
@@ -2225,6 +2231,7 @@ impl App {
                     moved_world.as_mat4(),
                     eff_color,
                     eff_mat,
+                    self.session.doc.resolve_custom(eff_mat),
                     selected,
                     false,
                 ));
@@ -2238,6 +2245,7 @@ impl App {
                     world.as_mat4(),
                     eff_color,
                     eff_mat,
+                    self.session.doc.resolve_custom(eff_mat),
                     selected,
                     hovered,
                 ));
@@ -2392,8 +2400,25 @@ impl eframe::App for App {
             palette_label: self.i18n.t("panel.material.palette"),
             current_fmt: self.i18n.t("panel.material.current"),
             preset_hover_fmt: self.i18n.t("panel.material.preset_hover"),
+            custom_title: self.i18n.t("panel.material.custom_title"),
+            custom_delete: self.i18n.t("panel.material.custom_delete"),
         };
-        match material_window_ui(&ctx, &mut self.mat_picker, !self.session.selection.is_empty(), &mat_texts, &self.mat_names) {
+        // 自訂材質清單（0.29.0）：名稱＋色票＋使用中標記，供套用/刪除
+        let custom_items: Vec<CustomMaterialItem> = self
+            .session
+            .doc
+            .custom_materials
+            .iter()
+            .map(|m| CustomMaterialItem {
+                id: m.id.clone(),
+                name: m.name.clone(),
+                hex: m.display_hex(),
+                metallic: m.metallic,
+                roughness: m.roughness,
+                used: self.session.doc.custom_material_ref_count(&m.id) > 0,
+            })
+            .collect();
+        match material_window_ui(&ctx, &mut self.mat_picker, !self.session.selection.is_empty(), &mat_texts, &self.mat_names, &custom_items) {
             MaterialPickerAction::Preview { mat, color } => {
                 if !self.session.selection.is_empty() {
                     self.mat_live_preview = Some((self.session.selection.clone(), mat, color));
@@ -2409,6 +2434,10 @@ impl eframe::App for App {
                         color: Some(color),
                     });
                 }
+            }
+            MaterialPickerAction::DeleteCustom { id } => {
+                self.mat_live_preview = None;
+                self.exec(Command::DeleteCustomMaterial { id });
             }
             MaterialPickerAction::None => {}
         }
@@ -3544,6 +3573,8 @@ mod i18n_tests {
             "panel.ai.preview_title",
             "panel.ai.wasm_unsupported",
             "panel.ai.privacy_note",
+            "panel.material.custom_title",
+            "panel.material.custom_delete",
             "lint.title",
             "lint.check",
             "lint.empty_document.label",

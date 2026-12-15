@@ -12,7 +12,7 @@
 
 use crate::material::{material_preset, parse_hex_color};
 use crate::stl::weld_mesh;
-use crate::MaterialSpec;
+use crate::{AlphaMode, CustomMaterial, MaterialSpec};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -25,6 +25,9 @@ pub struct GlbItem<'a> {
     /// 實際顯示色（effective color）hex，如 "#8aa4c2"。
     pub color: &'a str,
     pub mat: Option<&'a MaterialSpec>,
+    /// 已解析的自訂材質定義（0.29.0）；有值時 PBR 數值以此為準
+    /// （貼圖寫回在步驟 5 匯入往返時補）。
+    pub custom: Option<&'a CustomMaterial>,
     /// 開放曲面（NURBS capped=false）寫 doubleSided，其餘 false。
     pub double_sided: bool,
 }
@@ -54,6 +57,8 @@ struct MaterialKey {
     opacity: u32,
     clearcoat: u32,
     double_sided: bool,
+    /// 自訂材質 id（有值時數值已含在上列欄位，id 區分同數值不同名）。
+    custom_id: Option<String>,
 }
 
 impl PartialEq for MaterialKey {
@@ -64,6 +69,7 @@ impl PartialEq for MaterialKey {
             && self.opacity == other.opacity
             && self.clearcoat == other.clearcoat
             && self.double_sided == other.double_sided
+            && self.custom_id == other.custom_id
     }
 }
 impl Eq for MaterialKey {}
@@ -75,6 +81,7 @@ impl std::hash::Hash for MaterialKey {
         self.opacity.hash(state);
         self.clearcoat.hash(state);
         self.double_sided.hash(state);
+        self.custom_id.hash(state);
     }
 }
 
@@ -86,6 +93,56 @@ fn num(v: f32) -> f64 {
 }
 
 fn resolve_material(item: &GlbItem) -> (MaterialKey, Value) {
+    if let Some(c) = item.custom {
+        let key = MaterialKey {
+            color: c.display_hex(),
+            metallic: c.metallic.to_bits(),
+            roughness: c.roughness.to_bits(),
+            opacity: c.opacity().to_bits(),
+            clearcoat: c.clearcoat.to_bits(),
+            double_sided: c.double_sided || item.double_sided,
+            custom_id: Some(c.id.clone()),
+        };
+        let mut mat = Map::new();
+        mat.insert("name".into(), json!(c.name));
+        mat.insert(
+            "pbrMetallicRoughness".into(),
+            json!({
+                "baseColorFactor": [num(c.base_color[0]), num(c.base_color[1]), num(c.base_color[2]), num(c.base_color[3])],
+                "metallicFactor": num(c.metallic),
+                "roughnessFactor": num(c.roughness),
+            }),
+        );
+        match c.alpha_mode {
+            AlphaMode::Blend => {
+                mat.insert("alphaMode".into(), json!("BLEND"));
+            }
+            AlphaMode::Mask { cutoff } => {
+                mat.insert("alphaMode".into(), json!("MASK"));
+                mat.insert("alphaCutoff".into(), json!(num(cutoff)));
+            }
+            AlphaMode::Opaque => {}
+        }
+        if c.emissive.iter().any(|v| *v != 0.0) {
+            mat.insert(
+                "emissiveFactor".into(),
+                json!([num(c.emissive[0]), num(c.emissive[1]), num(c.emissive[2])]),
+            );
+        }
+        if c.double_sided || item.double_sided {
+            mat.insert("doubleSided".into(), json!(true));
+        }
+        if c.clearcoat > 0.0 {
+            mat.insert(
+                "extensions".into(),
+                json!({ "KHR_materials_clearcoat": {
+                    "clearcoatFactor": num(c.clearcoat),
+                    "clearcoatRoughnessFactor": num(c.clearcoat_roughness),
+                } }),
+            );
+        }
+        return (key, Value::Object(mat));
+    }
     let preset = match item.mat {
         Some(m) => material_preset(&m.preset),
         None => material_preset("default"),
@@ -97,6 +154,7 @@ fn resolve_material(item: &GlbItem) -> (MaterialKey, Value) {
         opacity: preset.opacity.to_bits(),
         clearcoat: preset.clearcoat.to_bits(),
         double_sided: item.double_sided,
+        custom_id: None,
     };
     let [r, g, b] = parse_hex_color(item.color);
     let mut mat = Map::new();
@@ -385,7 +443,7 @@ mod tests {
     #[test]
     fn glb_結構與座標轉換() {
         let tris = box_tris();
-        let item = GlbItem { tris: &tris, name: "方塊", color: "#8aa4c2", mat: None, double_sided: false };
+        let item = GlbItem { tris: &tris, name: "方塊", color: "#8aa4c2", mat: None, custom: None, double_sided: false };
         let bytes = write_glb(&[item]).unwrap();
         let (root, bin) = parse(&bytes);
         assert_eq!(root["asset"]["version"], "2.0");
@@ -414,7 +472,7 @@ mod tests {
         assert!((srgb_to_linear(128.0 / 255.0) - 0.2158).abs() < 1e-3);
         assert!((linear_to_srgb(srgb_to_linear(0.3)) - 0.3).abs() < 1e-6);
         let tris = box_tris();
-        let item = GlbItem { tris: &tris, name: "灰", color: "#808080", mat: None, double_sided: false };
+        let item = GlbItem { tris: &tris, name: "灰", color: "#808080", mat: None, custom: None, double_sided: false };
         let (root, _) = parse(&write_glb(&[item]).unwrap());
         let f = &root["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"];
         assert!((f[0].as_f64().unwrap() - 0.2158).abs() < 1e-3, "{f}");
@@ -437,16 +495,16 @@ mod tests {
             .flat_map(|c| c.items.iter())
             .find(|p| p.clearcoat > 0.0);
         let mut items = vec![
-            GlbItem { tris: &tris, name: "甲", color: "#ff0000", mat: None, double_sided: false },
-            GlbItem { tris: &tris, name: "乙", color: "#FF0000", mat: None, double_sided: false },
+            GlbItem { tris: &tris, name: "甲", color: "#ff0000", mat: None, custom: None, double_sided: false },
+            GlbItem { tris: &tris, name: "乙", color: "#FF0000", mat: None, custom: None, double_sided: false },
         ];
-        let glass_spec = glass.map(|p| MaterialSpec { preset: p.id.into(), overlay: false });
-        let gloss_spec = gloss.map(|p| MaterialSpec { preset: p.id.into(), overlay: false });
+        let glass_spec = glass.map(|p| MaterialSpec { preset: p.id.into(), overlay: false, custom: None });
+        let gloss_spec = gloss.map(|p| MaterialSpec { preset: p.id.into(), overlay: false, custom: None });
         if let Some(s) = &glass_spec {
-            items.push(GlbItem { tris: &tris, name: "丙", color: "#00ff00", mat: Some(s), double_sided: true });
+            items.push(GlbItem { tris: &tris, name: "丙", color: "#00ff00", mat: Some(s), custom: None, double_sided: true });
         }
         if let Some(s) = &gloss_spec {
-            items.push(GlbItem { tris: &tris, name: "丁", color: "#0000ff", mat: Some(s), double_sided: false });
+            items.push(GlbItem { tris: &tris, name: "丁", color: "#0000ff", mat: Some(s), custom: None, double_sided: false });
         }
         let (root, _) = parse(&write_glb(&items).unwrap());
         // 甲乙同色同材質去重
@@ -466,13 +524,13 @@ mod tests {
         let tris = box_tris();
         let empty: &[f32] = &[];
         let items = [
-            GlbItem { tris: empty, name: "空", color: "#ffffff", mat: None, double_sided: false },
-            GlbItem { tris: &tris, name: "實", color: "#ffffff", mat: None, double_sided: false },
+            GlbItem { tris: empty, name: "空", color: "#ffffff", mat: None, custom: None, double_sided: false },
+            GlbItem { tris: &tris, name: "實", color: "#ffffff", mat: None, custom: None, double_sided: false },
         ];
         let (root, _) = parse(&write_glb(&items).unwrap());
         assert_eq!(root["nodes"].as_array().unwrap().len(), 1);
         assert_eq!(root["nodes"][0]["name"], "實");
-        let only_empty = [GlbItem { tris: empty, name: "空", color: "#ffffff", mat: None, double_sided: false }];
+        let only_empty = [GlbItem { tris: empty, name: "空", color: "#ffffff", mat: None, custom: None, double_sided: false }];
         assert!(write_glb(&only_empty).is_err());
     }
 }

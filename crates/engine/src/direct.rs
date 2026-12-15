@@ -1197,6 +1197,7 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                         name: &item.name,
                         color: color.as_str(),
                         mat: item.mat.as_ref(),
+                        custom: item.custom.as_ref(),
                         double_sided: matches!(&item.geom, Geom::Nurbs { capped: false, .. }),
                     })
                     .collect();
@@ -1326,7 +1327,7 @@ mod direct_tests {
             positions: vec![-5.0, -5.0, 0.0, 5.0, -5.0, 0.0, 5.0, 5.0, 0.0, -5.0, 5.0, 0.0, -5.0, -5.0, 10.0, 5.0, -5.0, 10.0, 5.0, 5.0, 10.0, -5.0, 5.0, 10.0],
             indices: vec![0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 1, 2, 6, 1, 6, 5],
         });
-        let m_geom = Geom::Mesh { data: cube_data.clone(), hash: hash_text(&cube_data), name: Some("box".into()) };
+        let m_geom = Geom::Mesh { data: cube_data.clone(), hash: hash_text(&cube_data), name: Some("box".into()), uv: None };
         let cyl = Geom::Prim {
             kind: geom::PrimKind::Cylinder,
             params: [("r".into(), 2.0), ("h".into(), 12.0)].into(),

@@ -1310,7 +1310,7 @@ mod tests {
             name: "Mad_Hellbender_baseless_0".into(),
             auto: None,
             t: Transform::default(),
-            geom: Geom::Mesh { data: String::new(), hash: "h".into(), name: None },
+            geom: Geom::Mesh { data: String::new(), hash: "h".into(), name: None, uv: None },
             color: "#8aa4c2".into(),
             mat: None,
             hidden: false,

@@ -156,7 +156,7 @@ pub fn set_material(
         kernel,
         Command::SetMaterial {
             ids: ids.to_vec(),
-            mat: MaterialSpec { preset: preset.to_owned(), overlay },
+            mat: MaterialSpec { preset: preset.to_owned(), overlay, custom: None },
             color: color.map(str::to_owned),
         },
     )
