@@ -5,7 +5,7 @@ use crate::views::{view, VIEW_NAMES};
 use crate::{project, Api, ApiError, ApiResult, Code};
 use geom::sketch::sample_entity;
 use geom::view2d::{format_view_dxf, format_view_svg, project_view_2d, ProjectOpts, ViewSketch, ViewSolid};
-use geom::{DisplayMesh, Geom, LengthUnit};
+use geom::{export_pairs, DisplayMesh, ExportItem, LengthUnit};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Map};
 
@@ -29,11 +29,18 @@ impl Api {
             }
         }
         let picked = |top: &str, id: &str| a.ids.is_empty() || a.ids.iter().any(|s| s.as_str() == top || s.as_str() == id);
-        let items: Vec<([f64; 16], Geom)> = flat
+        let items: Vec<ExportItem> = flat
             .iter()
             .filter(|f| picked(f.top_id, f.id))
-            .map(|f| (f.world.to_cols_array(), f.geom.clone().into_owned()))
+            .map(|f| ExportItem {
+                name: f.name.clone().into_owned(),
+                world: f.world.to_cols_array(),
+                geom: f.geom.clone().into_owned(),
+                color: f.color.clone().into_owned(),
+                mat: f.mat.cloned(),
+            })
             .collect();
+        let pairs = export_pairs(&items);
 
         // 匯出單位：未指定時 STL/3MF 用 mm（切片軟體預期）、SVG/DXF 跟隨文件顯示單位
         let unit_arg = match &a.unit {
@@ -56,7 +63,7 @@ impl Api {
                 if items.is_empty() {
                     return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
                 }
-                self.kernel.export_step(&items).map_err(|e| ApiError::new(Code::Kernel, e))?
+                self.kernel.export_step(&pairs).map_err(|e| ApiError::new(Code::Kernel, e))?
             }
             "stl" => {
                 if items.is_empty() {
@@ -66,7 +73,7 @@ impl Api {
                 if !(linear > 0.0) {
                     return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
                 }
-                let tris = self.kernel.export_stl(&items, linear).map_err(|e| ApiError::new(Code::Kernel, e))?;
+                let tris = self.kernel.export_stl(&pairs, linear).map_err(|e| ApiError::new(Code::Kernel, e))?;
                 let unit = unit_arg.unwrap_or(LengthUnit::Mm);
                 extra.insert("unit".into(), json!(unit.code()));
                 geom::stl::write_binary_stl_unit(&tris, unit)
@@ -87,8 +94,27 @@ impl Api {
                 if !(linear > 0.0) {
                     return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
                 }
-                let tris = self.kernel.export_stl(&items, linear).map_err(|e| ApiError::new(Code::Kernel, e))?;
-                geom::mesh3mf::write_3mf(&tris).map_err(|e| ApiError::new(Code::Op, e))?
+                // 逐物件網格＋名稱＋實際顯示色（多物件 3MF，切片軟體可分辨）
+                let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+                for item in &items {
+                    let tris = self
+                        .kernel
+                        .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
+                        .map_err(|e| ApiError::new(Code::Kernel, e))?;
+                    tris_list.push(tris);
+                }
+                let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
+                let mf_items: Vec<geom::mesh3mf::ThreeMfItem<'_>> = items
+                    .iter()
+                    .zip(&tris_list)
+                    .zip(&colors)
+                    .map(|((item, tris), color)| geom::mesh3mf::ThreeMfItem {
+                        tris,
+                        name: &item.name,
+                        color: Some(color.as_str()),
+                    })
+                    .collect();
+                geom::mesh3mf::write_3mf_items(&mf_items).map_err(|e| ApiError::new(Code::Op, e))?
             }
             "svg" | "dxf" => {
                 let name = a.view.as_deref().unwrap_or("front");
@@ -96,9 +122,9 @@ impl Api {
                     ApiError::new(Code::Usage, format!("不認得的視圖「{name}」，可用：{}", VIEW_NAMES.join("、")))
                 })?;
                 let mut meshes: Vec<(DisplayMesh, [f64; 16])> = Vec::with_capacity(items.len());
-                for (world, geom) in &items {
-                    let out = self.kernel.mesh(geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
-                    meshes.push((out.mesh, *world));
+                for item in &items {
+                    let out = self.kernel.mesh(&item.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
+                    meshes.push((out.mesh, item.world));
                 }
                 let solids: Vec<ViewSolid> = meshes.iter().map(|(mesh, world)| ViewSolid { mesh, world: *world }).collect();
                 let sketches: Vec<ViewSketch> = session

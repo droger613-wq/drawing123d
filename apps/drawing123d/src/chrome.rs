@@ -91,8 +91,8 @@ pub(crate) enum Act {
     Exploded,
     /// 開啟物件樹與屬性（與爆炸圖同一視窗下半，入口名稱對齊任務）
     ObjectTree,
-    /// 3D 列印（原只有下方情境列，檔案選單也放一份）
-    Print3d,
+    /// 匯出 3MF（0.29.0 取代 3D 列印；情境列與檔案選單各一份）
+    Export3mf,
     SelectAll,
     Help,
     /// 內建 AI 面板（0.28.0）
@@ -136,7 +136,7 @@ impl Act {
                 | Act::ExportStep
                 | Act::Export2dSvg
                 | Act::Export2dDxf
-                | Act::Print3d
+                | Act::Export3mf
                 | Act::AiPanel
         )
     }
@@ -566,7 +566,7 @@ impl App {
                     | Act::ExportStep
                     | Act::Export2dSvg
                     | Act::Export2dDxf
-                    | Act::Print3d
+                    | Act::Export3mf
             )
         {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
@@ -693,7 +693,7 @@ impl App {
             Act::ThreadHoles => self.holes.open = !self.holes.open,
             Act::Exploded => self.show_exploded = !self.show_exploded,
             Act::ObjectTree => self.show_exploded = true,
-            Act::Print3d => self.print_3d(),
+            Act::Export3mf => self.export_3mf(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
             Act::AiPanel => self.toggle_ai_panel(),
@@ -1081,7 +1081,7 @@ impl App {
                                 ("export", "menu.file.export_step", "", Act::ExportStep),
                                 ("export", "menu.file.export_2d_svg", "", Act::Export2dSvg),
                                 ("export", "menu.file.export_2d_dxf", "", Act::Export2dDxf),
-                                ("print3d", "menu.file.print", "", Act::Print3d),
+                                ("print3d", "menu.file.export_3mf", "", Act::Export3mf),
                             ] {
                                 if matches!(act, Act::ImportStl | Act::ExportStl) {
                                     ui.separator();
@@ -1131,6 +1131,7 @@ impl App {
                                 ("export", "menu.file.export_step", Act::ExportStep),
                                 ("export", "menu.file.export_2d_svg", Act::Export2dSvg),
                                 ("export", "menu.file.export_2d_dxf", Act::Export2dDxf),
+                                ("print3d", "menu.file.export_3mf", Act::Export3mf),
                             ] {
                                 if menu_row(ui, icons, icon, self.tr(label), "", false, true).clicked() {
                                     fired = Some(act);

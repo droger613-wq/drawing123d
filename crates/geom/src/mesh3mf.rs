@@ -1,8 +1,8 @@
-//! 3MF 匯出（P5R-13 選做）：把三角形寫成 3MF 容器。
+//! 3MF 匯出：把三角形寫成 3MF 容器（0.29.0 起多物件＋名稱＋顏色）。
 //!
 //! 3MF 本質是 ZIP 包著 XML。這裡用「只儲存、不壓縮」的 ZIP，不需要 deflate：
 //! 網格本身已經很大，壓縮的收益有限，而手寫 stored ZIP 比引入新依賴簡單得多。
-//! 介面（選單）另開卡，這裡只提供純函式，方便單元測試。
+//! 純函式，方便單元測試；GUI 選單與 CLI 共用。
 
 use std::collections::HashMap;
 
@@ -25,10 +25,25 @@ const BAD_COORD: &str = "網格含有無效座標（NaN 或無限大）";
 const BAD_LENGTH: &str = "三角形資料長度不是 9 的倍數";
 const TOO_LARGE: &str = "3MF 內容超過 4 GB，無法寫成標準 ZIP";
 
-/// 把三角形（每個三角形 9 個 f32，單位 mm）寫成 3MF 位元組。
+/// 一個 3MF 物件：三角形（每個三角形 9 個 f32，單位 mm，世界座標已烘入）、
+/// 名稱與顏色 hex（`#rrggbb`；無效顏色視為不指定）。
+pub struct ThreeMfItem<'a> {
+    pub tris: &'a [f32],
+    pub name: &'a str,
+    pub color: Option<&'a str>,
+}
+
+/// 把三角形（每個三角形 9 個 f32，單位 mm）寫成單物件 3MF 位元組。
 /// 相同座標的頂點會合併，檔案比逐三角形寫三個頂點小很多。
 pub fn write_3mf(tris: &[f32]) -> Result<Vec<u8>, String> {
-    let model = model_xml(tris)?;
+    write_3mf_items(&[ThreeMfItem { tris, name: "", color: None }])
+}
+
+/// 多物件 3MF：每物件一個 `<object>`（帶 name 與 basematerials 顏色），
+/// build 逐一參照；切片軟體（Bambu/Prusa）可分辨物件與顏色。
+/// 沒有三角形的物件跳過；全部都沒有才報錯。
+pub fn write_3mf_items(items: &[ThreeMfItem<'_>]) -> Result<Vec<u8>, String> {
+    let model = model_xml(items)?;
     zip_stored(&[
         ("[Content_Types].xml", CONTENT_TYPES.as_bytes()),
         ("_rels/.rels", RELS.as_bytes()),
@@ -36,49 +51,116 @@ pub fn write_3mf(tris: &[f32]) -> Result<Vec<u8>, String> {
     ])
 }
 
-fn model_xml(tris: &[f32]) -> Result<String, String> {
-    if tris.is_empty() {
+fn xml_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c if (c as u32) < 0x20 && c != '\t' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// 顏色正規化成 3MF displaycolor（`#RRGGBB` 大寫）；無效回 None。
+fn display_color(color: Option<&str>) -> Option<String> {
+    let norm = crate::material::normalize_hex(color?)?;
+    Some(norm.to_ascii_uppercase())
+}
+
+fn model_xml(items: &[ThreeMfItem<'_>]) -> Result<String, String> {
+    // 先驗證與合併頂點，順便收集顏色（去重，basematerials 每色一筆）
+    struct Prepared {
+        name: String,
+        color_idx: Option<usize>,
+        verts: Vec<[f32; 3]>,
+        faces: Vec<[u32; 3]>,
+    }
+    let mut colors: Vec<String> = Vec::new();
+    let mut prepared: Vec<Prepared> = Vec::new();
+    for item in items {
+        if item.tris.is_empty() {
+            continue;
+        }
+        if item.tris.len() % 9 != 0 {
+            return Err(BAD_LENGTH.into());
+        }
+        // 以位元組為鍵合併頂點；-0.0 與 0.0 位元不同，會各留一個頂點，不影響形狀
+        let mut index: HashMap<[u32; 3], u32> = HashMap::new();
+        let mut verts: Vec<[f32; 3]> = Vec::new();
+        let mut faces: Vec<[u32; 3]> = Vec::with_capacity(item.tris.len() / 9);
+        for t in item.tris.chunks_exact(9) {
+            let mut ids = [0u32; 3];
+            for (c, id) in ids.iter_mut().enumerate() {
+                let p = [t[c * 3], t[c * 3 + 1], t[c * 3 + 2]];
+                if !p.iter().all(|v| v.is_finite()) {
+                    return Err(BAD_COORD.into());
+                }
+                *id = *index.entry(p.map(f32::to_bits)).or_insert_with(|| {
+                    verts.push(p);
+                    (verts.len() - 1) as u32
+                });
+            }
+            faces.push(ids);
+        }
+        let color_idx = display_color(item.color).map(|c| match colors.iter().position(|x| *x == c) {
+            Some(i) => i,
+            None => {
+                colors.push(c);
+                colors.len() - 1
+            }
+        });
+        prepared.push(Prepared { name: item.name.to_owned(), color_idx, verts, faces });
+    }
+    if prepared.is_empty() {
         return Err(NO_TRIANGLES.into());
     }
-    if tris.len() % 9 != 0 {
-        return Err(BAD_LENGTH.into());
-    }
-    // 以位元組為鍵合併頂點；-0.0 與 0.0 位元不同，會各留一個頂點，不影響形狀
-    let mut index: HashMap<[u32; 3], u32> = HashMap::new();
-    let mut verts: Vec<[f32; 3]> = Vec::new();
-    let mut faces: Vec<[u32; 3]> = Vec::with_capacity(tris.len() / 9);
-    for t in tris.chunks_exact(9) {
-        let mut ids = [0u32; 3];
-        for (c, id) in ids.iter_mut().enumerate() {
-            let p = [t[c * 3], t[c * 3 + 1], t[c * 3 + 2]];
-            if !p.iter().all(|v| v.is_finite()) {
-                return Err(BAD_COORD.into());
-            }
-            *id = *index.entry(p.map(f32::to_bits)).or_insert_with(|| {
-                verts.push(p);
-                (verts.len() - 1) as u32
-            });
-        }
-        faces.push(ids);
-    }
 
-    let mut xml = String::with_capacity(verts.len() * 48 + faces.len() * 40 + 512);
+    let cap: usize = prepared.iter().map(|p| p.verts.len() * 48 + p.faces.len() * 40 + 256).sum();
+    let mut xml = String::with_capacity(cap + 512);
     xml.push_str(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <model unit=\"millimeter\" xml:lang=\"zh-TW\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n\
-         <resources>\n\
-         <object id=\"1\" type=\"model\">\n\
-         <mesh>\n\
-         <vertices>\n",
+         <resources>\n",
     );
-    for v in &verts {
-        xml.push_str(&format!("<vertex x=\"{}\" y=\"{}\" z=\"{}\"/>\n", v[0], v[1], v[2]));
+    // basematerials 佔 id 1（有顏色時）；物件 id 從其後開始
+    let first_object_id = if colors.is_empty() { 1 } else { 2 };
+    if !colors.is_empty() {
+        xml.push_str("<basematerials id=\"1\">\n");
+        for c in &colors {
+            xml.push_str(&format!("<base name=\"{c}\" displaycolor=\"{c}\"/>\n"));
+        }
+        xml.push_str("</basematerials>\n");
     }
-    xml.push_str("</vertices>\n<triangles>\n");
-    for f in &faces {
-        xml.push_str(&format!("<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>\n", f[0], f[1], f[2]));
+    for (i, p) in prepared.iter().enumerate() {
+        let oid = first_object_id + i;
+        xml.push_str(&format!("<object id=\"{oid}\" type=\"model\""));
+        if !p.name.is_empty() {
+            xml.push_str(&format!(" name=\"{}\"", xml_escape(&p.name)));
+        }
+        if let Some(ci) = p.color_idx {
+            xml.push_str(&format!(" pid=\"1\" pindex=\"{ci}\""));
+        }
+        xml.push_str(">\n<mesh>\n<vertices>\n");
+        for v in &p.verts {
+            xml.push_str(&format!("<vertex x=\"{}\" y=\"{}\" z=\"{}\"/>\n", v[0], v[1], v[2]));
+        }
+        xml.push_str("</vertices>\n<triangles>\n");
+        for f in &p.faces {
+            xml.push_str(&format!("<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>\n", f[0], f[1], f[2]));
+        }
+        xml.push_str("</triangles>\n</mesh>\n</object>\n");
     }
-    xml.push_str("</triangles>\n</mesh>\n</object>\n</resources>\n<build>\n<item objectid=\"1\"/>\n</build>\n</model>\n");
+    xml.push_str("</resources>\n<build>\n");
+    for i in 0..prepared.len() {
+        xml.push_str(&format!("<item objectid=\"{}\"/>\n", first_object_id + i));
+    }
+    xml.push_str("</build>\n</model>\n");
     Ok(xml)
 }
 
@@ -215,6 +297,32 @@ mod tests {
                 assert_eq!(verts[f[c]], [t[c * 3], t[c * 3 + 1], t[c * 3 + 2]]);
             }
         }
+    }
+
+    #[test]
+    fn multi_object_names_and_colors() {
+        let a = cube_tris(10.0);
+        let b = cube_tris(5.0);
+        let bytes = write_3mf_items(&[
+            ThreeMfItem { tris: &a, name: "底座 <A>", color: Some("#ff0000") },
+            ThreeMfItem { tris: &b, name: "蓋子", color: Some("#00ff00") },
+            ThreeMfItem { tris: &a, name: "同色件", color: Some("#FF0000") },
+            ThreeMfItem { tris: &[], name: "空物件", color: None },
+        ])
+        .unwrap();
+        let entries = read_zip(&bytes).unwrap();
+        let model = std::str::from_utf8(entry(&entries, MODEL_PATH)).unwrap();
+        assert!(model.contains("<basematerials id=\"1\">"));
+        assert_eq!(model.matches("displaycolor=").count(), 2, "同色去重");
+        assert!(model.contains("displaycolor=\"#FF0000\""));
+        assert!(model.contains("name=\"底座 &lt;A&gt;\" pid=\"1\" pindex=\"0\""));
+        assert!(model.contains("name=\"蓋子\" pid=\"1\" pindex=\"1\""));
+        assert!(model.contains("name=\"同色件\" pid=\"1\" pindex=\"0\""));
+        assert!(!model.contains("空物件"), "空物件跳過");
+        assert_eq!(model.matches("<object ").count(), 3);
+        assert_eq!(model.matches("<item objectid=").count(), 3);
+        assert!(model.contains("<item objectid=\"2\"/>"));
+        assert!(model.contains("<item objectid=\"4\"/>"));
     }
 
     #[test]

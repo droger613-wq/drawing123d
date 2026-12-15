@@ -4,9 +4,9 @@ use cadrum::d123::Shape;
 use geom::sketch::{arc_from_3, classify_contours, dist2, encode_loops};
 use geom::stl::{fill_small_holes, mesh_display_data, write_binary_stl_unit};
 use geom::{
-    decode_mesh_b64, geom_key, hash_text, rgb_to_hex, BBox, BoolOp, DisplayMesh, FaceRange, Geom,
-    MeshBoolResult, SketchEntity, SketchRegion, StepAssembly, StepAssemblyInstance, StepImport,
-    Transform, Vec2, WeldedMesh,
+    decode_mesh_b64, export_pairs, geom_key, hash_text, rgb_to_hex, BBox, BoolOp, DisplayMesh,
+    ExportItem, FaceRange, Geom, MeshBoolResult, SketchEntity, SketchRegion, StepAssembly,
+    StepAssemblyInstance, StepImport, Transform, Vec2, WeldedMesh,
 };
 use kernel_api::{GeometryKernel, MeshOutput, MeshToStepResult};
 use std::collections::{HashMap, HashSet};
@@ -952,6 +952,8 @@ pub enum WorkerTask {
     /// 實體的世界擺放（移動／智慧縮放都烘進零件幾何）。
     SolidPartStep { request_id: u64, geom: Geom, matrix: [f64; 16] },
     ExportStl { path: PathBuf, items: Vec<([f64; 16], Geom)>, linear: f64, unit: geom::LengthUnit },
+    /// 匯出 3MF（0.29.0）：逐物件網格＋名稱＋顏色，mm 宣告、無單位對話框。
+    Export3mf { path: PathBuf, items: Vec<ExportItem>, linear: f64 },
 }
 
 pub enum WorkerDone {
@@ -1115,6 +1117,53 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 match kernel.export_stl(&items, linear).map(|tris| write_binary_stl_unit(&tris, unit)) {
                     Ok(bytes) => WorkerDone::ExportBytes {
                         message: format!("已匯出 STL：{filename}"),
+                        filename,
+                        bytes,
+                    },
+                    Err(e) => WorkerDone::ExportFinished { message: Err(e) },
+                }
+            }
+        }
+        WorkerTask::Export3mf { path, items, linear } => {
+            // 逐物件取三角形（世界座標烘入），名稱與實際顯示色一起寫入
+            let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+            let mut result: Result<Vec<u8>, String> = Ok(Vec::new());
+            for item in &items {
+                match kernel.export_stl(&export_pairs(std::slice::from_ref(item)), linear) {
+                    Ok(tris) => tris_list.push(tris),
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+            }
+            if result.is_ok() {
+                let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
+                let mf_items: Vec<geom::mesh3mf::ThreeMfItem<'_>> = items
+                    .iter()
+                    .zip(&tris_list)
+                    .zip(&colors)
+                    .map(|((item, tris), color)| geom::mesh3mf::ThreeMfItem {
+                        tris,
+                        name: &item.name,
+                        color: Some(color.as_str()),
+                    })
+                    .collect();
+                result = geom::mesh3mf::write_3mf_items(&mf_items);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let message = result
+                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 3MF 失敗：{e}")))
+                    .map(|()| format!("已匯出 3MF：{}", path.display()));
+                WorkerDone::ExportFinished { message }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.3mf").to_owned();
+                match result {
+                    Ok(bytes) => WorkerDone::ExportBytes {
+                        message: format!("已匯出 3MF：{filename}"),
                         filename,
                         bytes,
                     },

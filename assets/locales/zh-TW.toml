@@ -34,7 +34,7 @@ redo = "重做"
 undo = "復原"
 
 [menu.file]
-print = "3D 列印（所選物件）"
+export_3mf = "匯出 3MF（所選物件）…"
 export_2d_dxf = "匯出目前視圖為 2D DXF…"
 export_2d_svg = "匯出目前視圖為 2D SVG…"
 export_step = "匯出 STEP…"
@@ -49,7 +49,7 @@ new = "開新檔案"
 open = "開啟專案…"
 save = "儲存專案"
 save_as = "另存新檔…"
-tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF，匯出 STL／STEP／目前視圖 2D"
+tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF，匯出 STL／STEP／3MF／目前視圖 2D"
 
 [menu.lang]
 reload = "重新載入語系"
@@ -516,11 +516,11 @@ tip = "材質與顏色"
 
 [tool.ctx_export]
 label = "匯出"
-tip = "匯出所選物件（STL／STEP）"
+tip = "匯出所選物件（STL／STEP／3MF／2D）"
 
-[tool.ctx_print3d]
-label = "3D 列印"
-tip = "把所選物件存成暫存 STL，用電腦預設的切片軟體開啟"
+[tool.ctx_export_3mf]
+label = "匯出 3MF"
+tip = "把所選物件匯出成 3MF（多物件＋名稱＋顏色，mm），用切片軟體開啟列印"
 
 [tool.ctx_snap]
 label = "貼齊"
@@ -683,14 +683,6 @@ export_note = "匯出時座標會換算成所選單位。STL 預設 mm（切片�
 svg_note = "SVG 只支援 mm、cm、in。預設跟隨目前顯示單位；顯示單位不支援時預選 mm。"
 display_suffix = "（目前顯示單位）"
 web_suffix = "（Web）"
-
-[err.print]
-none = "沒有可列印的實體"
-open_failed = "無法開啟 {path}：{e}"
-
-[msg.print]
-preparing = "正在準備 3D 列印檔…"
-opened = "已用預設程式開啟列印檔"
 
 [panel.tree]
 title = "場景物件與屬性"
@@ -1192,6 +1184,7 @@ drag_cancelled = "已取消拖曳"
 project = "Drawing123D 專案"
 stl = "STL 網格"
 step = "STEP 實體檔"
+"3mf" = "3MF 列印檔"
 dx123 = ".123dx 檔"
 vector_2d = "{kind} 2D 向量檔"
 font = "字型檔 (TTF / OTF / TTC)"
@@ -1554,6 +1547,7 @@ save_failed = "儲存失敗：{e}"
 view_2d_running = "正在將目前視圖轉為 2D {kind}…"
 step_running = "正在匯出 STEP…"
 stl_running = "正在匯出 STL…"
+"3mf_running" = "正在匯出 3MF…"
 
 [err.export]
 no_2d = "沒有可匯出的 2D 幾何"
@@ -1632,8 +1626,8 @@ title = "STEP 組裝匯入"
 body = "• 匯入 STEP 組裝會建立 Assembly 節點：幾何只存一份，各實例引用同一份。\n• 重新匯入會保留你改過的隱藏／顏色／名稱。\n• 目前名稱是扁平清單加「零件 #n」顯示名，原始檔的名稱／階層還沒讀進來。\n• 組裝實例可以配合爆炸圖滑桿散開看。"
 
 [help.file]
-title = "檔案與列印"
-body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx／2D（SVG、DXF）、匯出 STL／STEP／目前視圖為 2D SVG、DXF；「3D 列印」（檔案選單或下方情境列）會把所選物件存成暫存 STL，用電腦預設的切片軟體開啟。"
+title = "檔案與匯出"
+body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx／2D（SVG、DXF）、匯出 STL／STEP／3MF／目前視圖為 2D SVG、DXF。「匯出 3MF」（檔案選單、下方情境列或情境列「匯出」子選單）把所選物件（未選取時全部）匯出成 3MF：每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印。"
 
 [help.units]
 title = "單位切換"

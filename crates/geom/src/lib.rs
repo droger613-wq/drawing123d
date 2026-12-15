@@ -238,6 +238,34 @@ pub struct MaterialSpec {
     pub overlay: bool,
 }
 
+/// 匯出用的一個物件（0.29.0）：世界矩陣＋幾何之外帶名稱、節點顏色與材質引用，
+/// 供 3MF（多物件＋顏色）與 GLB（名稱＋PBR）共用；STEP/STL 只取矩陣與幾何。
+#[derive(Clone, Debug)]
+pub struct ExportItem {
+    pub name: String,
+    pub world: [f64; 16],
+    pub geom: Geom,
+    /// 節點顏色 hex（未套材質預設色）。
+    pub color: String,
+    pub mat: Option<MaterialSpec>,
+}
+
+impl ExportItem {
+    /// 實際顯示色：有材質預設且未疊加時用預設色，否則用節點色。
+    pub fn effective_color(&self) -> String {
+        let (preset, overlay) = match &self.mat {
+            Some(m) => (Some(m.preset.as_str()), m.overlay),
+            None => (None, false),
+        };
+        material::effective_color(preset, overlay, &self.color)
+    }
+}
+
+/// ExportItem 清單轉成 kernel 匯出介面用的 (世界矩陣, 幾何) 清單。
+pub fn export_pairs(items: &[ExportItem]) -> Vec<([f64; 16], Geom)> {
+    items.iter().map(|i| (i.world, i.geom.clone())).collect()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum SketchEntity {

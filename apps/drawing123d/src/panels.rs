@@ -243,7 +243,6 @@ pub(crate) fn bottom_area(ctx: &Context, id: &'static str, stage: Rect, add: imp
 enum Ctx {
     Run(Act),
     ExportMenu,
-    Print,
     EditSketch,
     FaceSketch,
     FaceToSketch,
@@ -714,7 +713,7 @@ impl App {
         v.push(Some(item("visibility", "tool.ctx_hide.label", "tool.ctx_hide.tip", run(Act::Hide))));
         v.push(Some(item("material", "tool.ctx_material.label", "tool.ctx_material.tip", run(Act::Material)).active(self.mat_picker.open)));
         v.push(Some(item("export", "tool.ctx_export.label", "tool.ctx_export.tip", Ctx::ExportMenu)));
-        v.push(Some(item("print3d", "tool.ctx_print3d.label", "tool.ctx_print3d.tip", Ctx::Print)));
+        v.push(Some(item("print3d", "tool.ctx_export_3mf.label", "tool.ctx_export_3mf.tip", run(Act::Export3mf))));
         v.push(None);
         v.push(Some(item("snap", "tool.ctx_snap.label", "tool.ctx_snap.tip", run(Act::Snap))));
         if n >= 2 {
@@ -832,7 +831,6 @@ impl App {
             // 顏色快選以外的指令沿用上方工具列的執行入口
             Ctx::Run(a) => self.run_act(a, rect, ctx),
             Ctx::ExportMenu => self.chrome.open_menu(Menu::Export, pos2(rect.left(), rect.top() - 76.0)),
-            Ctx::Print => self.print_3d(),
             Ctx::EditSketch => {
                 if let Some(id) = self.session.selection.first().cloned() {
                     self.enter_sketch_by_id(&id, ctx.input(|i| i.time));
@@ -912,20 +910,6 @@ impl App {
         if let Some((act, rect)) = fired {
             self.run_act(act, rect, ctx);
         }
-    }
-
-    /// 3D 列印：把所選物件存成暫存 STL，匯出完成後交給系統預設程式開啟。
-    pub(crate) fn print_3d(&mut self) {
-        let items = self.export_items();
-        if items.is_empty() {
-            self.set_err(self.i18n.t("err.print.none").to_owned());
-            return;
-        }
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let path = std::env::temp_dir().join(format!("Drawing123D-print-{stamp}.stl"));
-        self.pending_print = Some(path.clone());
-        self.worker.submit(drawing123d_engine::direct::WorkerTask::ExportStl { path, items, linear: 0.05, unit: geom::LengthUnit::Mm });
-        self.set_ok(self.i18n.t("msg.print.preparing").to_owned());
     }
 
     // ---------- 狀態列與訊息 ----------

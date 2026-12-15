@@ -34,7 +34,7 @@ redo = "Redo"
 undo = "Undo"
 
 [menu.file]
-print = "3D print (selected objects)"
+export_3mf = "Export 3MF (selected objects)…"
 export_2d_dxf = "Export 2D DXF…"
 export_2d_svg = "Export 2D SVG…"
 export_step = "Export STEP…"
@@ -49,7 +49,7 @@ new = "New Document"
 open = "Open Project…"
 save = "Save Project"
 save_as = "Save As…"
-tip = "New, open and save projects; import STL, STEP, .123dx, SVG or DXF; export STL, STEP or the current view as 2D"
+tip = "New, open and save projects; import STL, STEP, .123dx, SVG or DXF; export STL, STEP, 3MF or the current view as 2D"
 
 [menu.lang]
 reload = "Reload languages"
@@ -516,11 +516,11 @@ tip = "Material and color"
 
 [tool.ctx_export]
 label = "Export"
-tip = "Export the selected objects (STL / STEP)"
+tip = "Export the selected objects (STL / STEP / 3MF / 2D)"
 
-[tool.ctx_print3d]
-label = "3D print"
-tip = "Save the selected objects as a temporary STL and open it in the default slicer"
+[tool.ctx_export_3mf]
+label = "Export 3MF"
+tip = "Export the selected objects as 3MF (separate objects with names and colors, mm) for your slicer"
 
 [tool.ctx_snap]
 label = "Snap"
@@ -683,14 +683,6 @@ export_note = "Coordinates are converted to the chosen unit on export. STL defau
 svg_note = "SVG only supports mm, cm, and in. Defaults to the current display unit; mm is preselected when the display unit is unsupported."
 display_suffix = " (current display unit)"
 web_suffix = " (Web)"
-
-[err.print]
-none = "No solid to print"
-open_failed = "Could not open {path}: {e}"
-
-[msg.print]
-preparing = "Preparing the 3D print file…"
-opened = "Opened the print file in the default app"
 
 [panel.tree]
 title = "Scene objects and properties"
@@ -1192,6 +1184,7 @@ drag_cancelled = "Drag cancelled"
 project = "Drawing123D Project"
 stl = "STL mesh"
 step = "STEP solid file"
+"3mf" = "3MF print file"
 dx123 = ".123dx file"
 vector_2d = "{kind} 2D vector file"
 font = "Font file (TTF / OTF / TTC)"
@@ -1554,6 +1547,7 @@ save_failed = "Save failed: {e}"
 view_2d_running = "Converting the current view to 2D {kind}…"
 step_running = "Exporting STEP…"
 stl_running = "Exporting STL…"
+"3mf_running" = "Exporting 3MF…"
 
 [err.export]
 no_2d = "No 2D geometry to export"
@@ -1632,8 +1626,8 @@ title = "STEP assembly import"
 body = "• Importing a STEP assembly creates an Assembly node: geometry is stored once and instances reference it.\n• Re-importing preserves your hidden/color/name changes.\n• Names are currently a flat list shown as “Part #n”; original names/hierarchy are not read yet.\n• Assembly instances work with the exploded-view slider."
 
 [help.file]
-title = "File and print"
-body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF), and export STL / STEP / the current view as 2D SVG or DXF. “3D print” (File menu or the bottom context bar) saves the selected objects as a temporary STL and opens it in the computer's default slicer."
+title = "File and export"
+body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF), and export STL / STEP / 3MF / the current view as 2D SVG or DXF. “Export 3MF” (File menu, the bottom context bar, or the context bar Export submenu) exports the selected objects (all of them when nothing is selected) as 3MF: separate objects with names and colors, declared in mm. Open the saved file in your slicer (Bambu, Prusa, …) to print."
 
 [help.units]
 title = "Units"

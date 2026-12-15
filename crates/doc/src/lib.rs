@@ -1403,6 +1403,9 @@ pub struct ProjectFile {
 pub struct FlatSolid<'a> {
     /// Solid 節點 id，或組裝實例 id。
     pub id: &'a str,
+    /// 物件名稱（匯出 3MF/GLB 用）：一般 Solid/Instance 用節點名；
+    /// 組裝實例用實例名、原型名，缺則「零件 #n」。
+    pub name: std::borrow::Cow<'a, str>,
     pub geom: std::borrow::Cow<'a, Geom>,
     pub color: std::borrow::Cow<'a, str>,
     pub mat: Option<&'a MaterialSpec>,
@@ -3463,6 +3466,7 @@ impl Doc {
             match n {
                 SceneNode::Solid(s) => out.push(FlatSolid {
                     id: &s.id,
+                    name: std::borrow::Cow::Borrowed(&s.name),
                     // 有螺孔／共用孔已挖洞時現組差集刀具（改規格／定義
                     // 即重挖）；都沒有時借用原幾何
                     geom: if s.holes.is_empty() && s.shared_holes.is_empty() {
@@ -3529,8 +3533,18 @@ impl Doc {
                             .or(entry_color)
                             .or(proto_color)
                             .unwrap_or(DEFAULT_COLOR);
+                        let proto_name = a
+                            .protos
+                            .iter()
+                            .find(|p| p.proto_id == inst.proto_id)
+                            .and_then(|p| p.name.as_deref());
+                        let name: std::borrow::Cow<'a, str> = match inst.name.as_deref().or(proto_name) {
+                            Some(n) => std::borrow::Cow::Borrowed(n),
+                            None => std::borrow::Cow::Owned(format!("零件 #{}", inst.proto_id + 1)),
+                        };
                         out.push(FlatSolid {
                             id: &inst.id,
+                            name,
                             geom: std::borrow::Cow::Owned(geom),
                             color: std::borrow::Cow::Borrowed(color),
                             mat: None,
@@ -3556,6 +3570,7 @@ impl Doc {
                         let color: &str = i.color.as_deref().or(e.color.as_deref()).unwrap_or(DEFAULT_COLOR);
                         out.push(FlatSolid {
                             id: &i.id,
+                            name: std::borrow::Cow::Borrowed(&i.name),
                             geom: std::borrow::Cow::Owned(geom),
                             color: std::borrow::Cow::Borrowed(color),
                             mat: None,
