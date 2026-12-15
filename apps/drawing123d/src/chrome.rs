@@ -775,6 +775,7 @@ impl App {
                         enabled,
                         icon_size: 32.0,
                         min_width: 50.0,
+                        font_size: 12.0,
                     };
                     let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
                     let r = tool_tile(ui, &icons, tile("file", self.tr("menu.file.label"), true, file_open, true))
@@ -927,6 +928,7 @@ impl App {
                                         enabled: t.enabled,
                                         icon_size: 32.0,
                                         min_width: 54.0,
+                                        font_size: 12.0,
                                     },
                                 )
                                 .on_hover_text(self.tr(t.tip));

@@ -188,16 +188,18 @@ pub struct Tile<'a> {
     pub enabled: bool,
     pub icon_size: f32,
     pub min_width: f32,
+    /// 標籤字體大小；窄寬情境列縮小以塞下全部 tile（預設 12）。
+    pub font_size: f32,
 }
 
 /// 上方圖示、下方文字的工具按鈕。停用時仍可顯示提示文字。
 pub fn tool_tile(ui: &mut Ui, icons: &Icons, t: Tile<'_>) -> Response {
-    let font = FontId::proportional(12.0);
+    let font = FontId::proportional(t.font_size);
     let color = if t.enabled { TEXT } else { TEXT.gamma_multiply(0.38) };
     let galley = ui.painter().layout_no_wrap(t.label.to_owned(), font, color);
     let caret_w = if t.caret { 9.0 } else { 0.0 };
     let width = (galley.size().x + caret_w + 8.0).max(t.min_width);
-    let height = t.icon_size + 22.0;
+    let height = t.icon_size + t.font_size + 10.0;
     let sense = if t.enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), sense);
 
