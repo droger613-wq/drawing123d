@@ -502,7 +502,11 @@ pub fn resolve_faces(
         "horizontal_faces" => plural(filter(&|f| f.planar && f.normal[2].abs() >= cos_tol)),
         "faces_by_normal" => {
             let n = unit(p.normal.expect("params 已驗必填"));
-            plural(filter(&|f| dot(f.normal, n) >= cos_tol))
+            // 零法向（曲面平均法向互相抵消）夾角無定義，任何容差都不含入；
+            // 否則 dot=0 在容差 >90 度時會被誤選。
+            plural(filter(&|f| {
+                dot(f.normal, f.normal) > 0.0 && dot(unit(f.normal), n) >= cos_tol
+            }))
         }
         "planar_faces" => plural(filter(&|f| f.planar)),
         "curved_faces" => plural(filter(&|f| !f.planar)),
