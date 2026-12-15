@@ -185,7 +185,7 @@ pub fn tools_list() -> Value {
             "description": "Run a batch of modeling operations (ops array, see the ops tool for the catalog). All-or-nothing: on failure the file is unchanged and the error carries op_index/op_name/field plus completed results. Exactly one of out / in_place / dry_run. dry_run previews in memory and returns the post-run info summary.",
             "inputSchema": schema(json!({
                 "file": s(FILE),
-                "ops": { "type": "array", "items": { "type": "object" }, "description": "Operation objects, e.g. {\"op\":\"add_prim\",\"kind\":\"box\",\"size\":[10,10,10]}. Call ops with detail=true for the full catalog and rules." },
+                "ops": { "type": "array", "items": { "type": "object" }, "description": "Operation objects, e.g. {\"op\":\"add_prim\",\"kind\":\"box\",\"params\":{\"w\":10,\"d\":10,\"h\":10}}. Call ops with detail=true for the full catalog and rules." },
                 "out": s("Save result to this file"),
                 "in_place": b("Overwrite the input file (keeps a .bak)"),
                 "dry_run": b("Preview only, do not save"),
@@ -319,6 +319,7 @@ mod tests {
             let end = body.find("\n}\n").unwrap();
             let mut fields: Vec<&str> = body[..end]
                 .lines()
+                .skip(1) // 跳過 pub struct 開頭行
                 .filter_map(|l| l.trim().strip_prefix("pub "))
                 .filter_map(|l| l.split(':').next())
                 .collect();
@@ -341,7 +342,7 @@ mod tests {
         assert_eq!(r["isError"], false, "{r}");
         let r = tool(&mut api, "run", json!({
             "file": "a.d123", "in_place": true,
-            "ops": [{ "op": "add_prim", "kind": "box", "size": [20, 20, 10], "as": "b" }],
+            "ops": [{ "op": "add_prim", "kind": "box", "params": { "w": 20, "d": 20, "h": 10 }, "as": "b" }],
         }));
         assert_eq!(r["isError"], false, "{r}");
         assert_eq!(r["structuredContent"]["ok"], true);
