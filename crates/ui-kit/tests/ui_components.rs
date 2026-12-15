@@ -200,6 +200,7 @@ fn toolbar_and_palette_render_active_disabled_and_selected_states() {
                                 enabled,
                                 icon_size: 20.0,
                                 min_width: 52.0,
+                                font_size: 12.0,
                             },
                         );
                         state.tool_centers[index] = tile.rect.center();
