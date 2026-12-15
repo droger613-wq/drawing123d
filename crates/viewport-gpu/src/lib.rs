@@ -459,8 +459,8 @@ fn light_view_proj(center: Vec3, radius: f32) -> Mat4 {
     let proj = Mat4::from_cols(
         glam::Vec4::new(1.0 / half, 0.0, 0.0, 0.0),
         glam::Vec4::new(0.0, 1.0 / half, 0.0, 0.0),
-        glam::Vec4::new(0.0, 0.0, far * nf, 0.0),
-        glam::Vec4::new(0.0, 0.0, far * near * nf, 1.0),
+        glam::Vec4::new(0.0, 0.0, nf, 0.0),
+        glam::Vec4::new(0.0, 0.0, near * nf, 1.0),
     );
     proj * view
 }
