@@ -6,6 +6,7 @@ pub mod error;
 pub mod export;
 pub mod info;
 pub mod lint;
+pub mod mcp;
 pub mod paths;
 pub mod project;
 pub mod raster;

@@ -25,10 +25,13 @@ fn main() -> ExitCode {
         }
     };
     let json = matches.get_flag("json");
-    let mut api = Api::new(Paths::unrestricted());
     let Some((name, m)) = matches.subcommand() else {
         return ExitCode::from(Code::Usage.exit_code());
     };
+    if name == "mcp" {
+        return run_mcp(m.get_one::<String>("root").cloned());
+    }
+    let mut api = Api::new(Paths::unrestricted());
     let text = |key: &str| m.get_one::<String>(key).cloned().unwrap_or_default();
     let result = match name {
         "new" => api.create(&NewArgs { file: text("file"), force: m.get_flag("force") }),
@@ -134,5 +137,38 @@ fn read_ops(source: &str) -> Result<Vec<serde_json::Value>, ApiError> {
     match value {
         serde_json::Value::Array(items) => Ok(items),
         _ => Err(ApiError::new(Code::Schema, "操作清單必須是 JSON 陣列")),
+    }
+}
+
+/// MCP server（stdio）：stdout 只出 protocol 訊息，診斷走 stderr。
+/// root 省略用目前工作目錄；所有檔案路徑限制在 root 內（Paths::rooted）。
+fn run_mcp(root: Option<String>) -> ExitCode {
+    let root = match root {
+        Some(r) => std::path::PathBuf::from(r),
+        None => match std::env::current_dir() {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("drawing123d mcp：取不到目前工作目錄：{e}");
+                return ExitCode::from(Code::Io.exit_code());
+            }
+        },
+    };
+    let paths = match Paths::rooted(&root) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("drawing123d mcp：root 不可用（{}）：{}", root.display(), e.message);
+            return ExitCode::from(e.code.exit_code());
+        }
+    };
+    eprintln!("drawing123d mcp：root={}", root.display());
+    let mut api = Api::new(paths);
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+    match automation::mcp::serve_stdio(&mut api, stdin.lock(), &mut stdout) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("drawing123d mcp：stdio 錯誤：{e}");
+            ExitCode::from(Code::Io.exit_code())
+        }
     }
 }

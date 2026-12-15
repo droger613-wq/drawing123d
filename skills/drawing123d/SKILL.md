@@ -168,6 +168,34 @@ excluded from interference pairs. Touching vs separated cannot be
 distinguished by the boolean, so near-zero intersection volume is
 not reported.
 
+## MCP server
+
+`drawing123d-cli mcp [--root DIR]` runs an MCP server over stdio with
+8 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
+`ops`, `export`, `snapshot`, `lint`. Arguments match the CLI flags
+(`run` takes the `ops` array directly, no file needed). All file paths
+are confined to the root directory (default: the working directory the
+server was started in); escaping it is an error. Tool failures return
+`isError` with the same envelope in `structuredContent`
+(`code`/`op_index`/`hint` for self-correction); `snapshot` returns the
+PNG as image content. There is no cross-call state — every call reads
+the file fresh.
+
+Claude Code: `claude mcp add drawing123d -- /path/to/drawing123d-cli mcp --root .`
+
+Claude Desktop / other clients (`mcpServers` JSON):
+
+```json
+{
+  "mcpServers": {
+    "drawing123d": {
+      "command": "/path/to/drawing123d-cli",
+      "args": ["mcp", "--root", "/path/to/project-folder"]
+    }
+  }
+}
+```
+
 ## Aliases: `as` and `$name`
 
 Any op that creates something can bind a name with `"as": "plate"`.
@@ -234,7 +262,7 @@ the closest one and adapt:
 `cargo build --release -p drawing123d-cli` 建置）。子命令：`new` 建專案、
 `run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
 `info` 列物件、`query` 量尺寸體積與面邊、`lint` 幾何檢查（薄壁／干涉／小特徵／水密，只報告不阻擋，error 級結束碼非 0、`--strict` 時 warning 也非 0，門檻可覆寫、0 停用）、`ops` 查操作目錄、
-`export` 輸出 STEP／STL／SVG／DXF、`snapshot` 產 PNG。寫 ops 前先
+`export` 輸出 STEP／STL／SVG／DXF、`snapshot` 產 PNG、`mcp [--root DIR]` 是 MCP server（stdio，8 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）。寫 ops 前先
 `ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
 `new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
 `info`／`query`／`snapshot` 驗證，並跑 `lint`：error 級必須修、warning 級須向使用者報告。數值永遠是 mm、角度是度、Z 朝上；

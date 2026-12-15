@@ -135,6 +135,16 @@ pub fn command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("mcp")
+                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/lint")
+                .arg(
+                    Arg::new("root")
+                        .long("root")
+                        .value_name("資料夾")
+                        .help("檔案沙箱根目錄，所有路徑限制在此內；省略用目前工作目錄"),
+                ),
+        )
+        .subcommand(
             Command::new("snapshot")
                 .about("不需要顯示卡，把目前視角畫成 PNG")
                 .arg(file_arg())
