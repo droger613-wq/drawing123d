@@ -4891,6 +4891,8 @@ mod i18n_tests {
             "menu.display.env_indoor",
             "menu.display.ssao",
             "menu.display.view_tip",
+            "help.render.title",
+            "help.render.body",
             "dialog.shot.filter",
             "err.shot.empty",
             "msg.shot.saved",

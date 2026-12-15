@@ -1658,6 +1658,10 @@ body = "Drawing123D can be driven by an AI agent (such as Muse or Codex) through
 title = "View"
 body = "Right-drag to orbit, middle-drag to pan, scroll to zoom. View cube in the top-right corner. Right-hand column: pan, orbit, zoom, fit all, display mode, show / hide, grid, screenshot, snap toggle."
 
+[help.render]
+title = "Materials and rendering"
+body = "Switch between General / Render preview / Wireframe at the right of the status bar (the Display menu has the same entries). Render preview hides the grid and edges and shows PBR material response: metalness, roughness, clearcoat, and environment reflections. In the Display menu you can adjust exposure, pick an environment (Studio / Outdoor / Indoor), and toggle ambient occlusion (SSAO); shadows and the ground contact shadow appear only in render preview. The material window applies preset materials, built-in textures (wood / brushed metal / leather / stone), or an uploaded custom texture (PNG / JPEG); textures and UVs kept from GLB import render directly, faces without UVs use triplanar projection, and texture scale is in mm. With a custom material selected you can adjust metalness / roughness / clearcoat / texture scale; editing the definition updates every applied object. CLI snapshot --render outputs the same style."
+
 [help.touch]
 title = "Touch / phone controls"
 body = "• Orbit: tap the “Orbit” button in the right-hand column, then drag with one finger. You can also drag the view cube at the top right; tap a cube face for a straight-on view, tap the house icon to return to the default view.\n• Zoom: pinch with two fingers. Pan: drag with two fingers.\n• There is no two-finger rotation. One-finger drag selects by default; it does not orbit.\n• Tapping a text field (e.g. sketch width/height) opens the on-screen keyboard."

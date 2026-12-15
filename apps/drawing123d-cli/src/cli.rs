@@ -157,6 +157,12 @@ pub fn command() -> Command {
                         .help("視角：front、back、left、right、top、bottom、iso，預設 iso"),
                 )
                 .arg(Arg::new("size").long("size").value_name("寬x高").help("圖片尺寸，預設 800x600；每邊 64 到 4096"))
+                .arg(
+                    Arg::new("render")
+                        .long("render")
+                        .action(ArgAction::SetTrue)
+                        .help("渲染預覽風格：PBR 材質＋環境背景、無邊線（對齊 GUI 渲染預覽）"),
+                )
                 .arg(force_arg()),
         )
 }

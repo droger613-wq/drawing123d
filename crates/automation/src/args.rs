@@ -77,6 +77,9 @@ pub struct SnapshotArgs {
     pub view: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// 渲染預覽風格（0.3）：PBR＋ACES、環境背景、無邊線；省略＝一般模式。
+    #[serde(default)]
+    pub render: bool,
     #[serde(default)]
     pub force: bool,
 }

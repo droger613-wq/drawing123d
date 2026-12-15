@@ -236,6 +236,7 @@ pub fn tools_list() -> Value {
                 "view": s("front/back/left/right/top/bottom/iso, default iso"),
                 "width": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Image width, default 800" },
                 "height": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Image height, default 600" },
+                "render": b("Render-preview style: PBR materials, environment background, no edges"),
                 "force": b(FORCE),
             }), &["file"]),
         },

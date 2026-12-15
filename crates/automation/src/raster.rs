@@ -1,9 +1,23 @@
 //! CPU 光柵化：把三角形與線段畫到影像上，不需要顯示卡。純函式，方便單元測試。
 
+/// 三角形材質（渲染模式用；一般模式只用顏色）。
+#[derive(Clone, Copy, Debug)]
+pub struct TriMat {
+    pub metalness: f32,
+    pub roughness: f32,
+    /// 自發光（linear RGB）。
+    pub emissive: [f32; 3],
+}
+impl Default for TriMat {
+    fn default() -> Self { Self { metalness: 0.0, roughness: 0.5, emissive: [0.0; 3] } }
+}
+
 /// 世界座標的三角形與線段，各自帶顏色。
+/// `render` 為真時走渲染預覽風格：PBR＋ACES、環境漸層背景、不畫線段。
 pub struct Scene {
-    pub triangles: Vec<([[f64; 3]; 3], [u8; 3])>,
+    pub triangles: Vec<([[f64; 3]; 3], [u8; 3], TriMat)>,
     pub lines: Vec<([[f64; 3]; 2], [u8; 3])>,
+    pub render: bool,
 }
 
 type P3 = [f64; 3];
@@ -38,10 +52,62 @@ fn put(rgba: &mut [u8], idx: usize, c: [u8; 3]) {
     rgba[i + 3] = 255;
 }
 
+
+fn srgb_to_linear(c: f64) -> f64 { if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } }
+fn linear_to_srgb(c: f64) -> f64 { let c = c.clamp(0.0, 1.0); if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 } }
+fn aces(x: f64) -> f64 { (x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0) }
+
+/// CPU 版 PBR 近似（對齊 GPU 渲染預覽）：GGX 直接光＋環境漫反射/鏡面＋ACES。
+fn pbr_shade(color: [u8; 3], mat: TriMat, n: P3, dir: P3, light: P3) -> [u8; 3] {
+    let base = color.map(|ch| srgb_to_linear(ch as f64 / 255.0));
+    let metal = (mat.metalness as f64).clamp(0.0, 1.0);
+    let rough = (mat.roughness as f64).clamp(0.04, 1.0);
+    let v = normalize(dir);
+    let l = normalize(light);
+    let hv = normalize([v[0] + l[0], v[1] + l[1], v[2] + l[2]]);
+    let ndl = dot(n, l).max(0.0);
+    let ndv = dot(n, v).max(0.001);
+    let ndh = dot(n, hv).max(0.0);
+    let vdh = dot(v, hv).max(0.0);
+    let alpha = rough * rough;
+    let a2 = alpha * alpha;
+    let d = a2 / (std::f64::consts::PI * (ndh * ndh * (a2 - 1.0) + 1.0).powi(2));
+    let g1 = |x: f64| 2.0 * x / (x + (a2 + (1.0 - a2) * x * x).sqrt());
+    let g = g1(ndl.max(0.001)) * g1(ndv);
+    let f0 = base.map(|c| 0.04 + (c - 0.04) * metal);
+    let fres = f0.map(|f| f + (1.0 - f) * (1.0 - vdh).powi(5));
+    // 環境：天頂亮、地面暖的半球近似
+    let hemi = 0.5 + 0.5 * n[2];
+    let env = [0.55 + 0.35 * hemi, 0.58 + 0.34 * hemi, 0.62 + 0.32 * hemi];
+    let refl = [2.0 * ndv * n[0] - v[0], 2.0 * ndv * n[1] - v[1], 2.0 * ndv * n[2] - v[2]];
+    let r_hemi = 0.5 + 0.5 * refl[2];
+    let env_spec = [0.45 + 0.55 * r_hemi, 0.48 + 0.54 * r_hemi, 0.52 + 0.52 * r_hemi];
+    let spec_env_k = (1.0 - rough * 0.75) * (0.25 + 0.75 * (1.0 - ndv).powi(3).max(0.15));
+    let mut out = [0u8; 3];
+    for i in 0..3 {
+        let diffuse = base[i] * (1.0 - metal) * (env[i] * 0.55 + ndl * 1.15);
+        let spec_direct = d * g * fres[i] / (4.0 * ndl.max(0.001) * ndv) * ndl * 1.15;
+        let spec_env = env_spec[i] * (f0[i] + (1.0 - f0[i]) * spec_env_k) * (1.0 - rough * 0.6);
+        let lin = diffuse + spec_direct + spec_env + mat.emissive[i] as f64;
+        out[i] = (linear_to_srgb(aces(lin * 1.05)) * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+    out
+}
+
 /// 回傳 RGBA，長度 width*height*4。`dir` 是從目標指向相機的單位向量，`up` 是畫面上方。
 pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8> {
     let (w, h) = (width as usize, height as usize);
     let mut rgba = vec![255u8; w * h * 4];
+    if scene.render {
+        // 環境漸層背景（工作室：上方偏亮、下方地面偏暖灰）
+        for y in 0..h {
+            let t = if h > 1 { y as f64 / (h - 1) as f64 } else { 0.0 };
+            let top = [196.0, 205.0, 214.0];
+            let bot = [128.0, 122.0, 114.0];
+            let c = [0, 1, 2].map(|i| (top[i] + (bot[i] - top[i]) * t).round() as u8);
+            for x in 0..w { put(&mut rgba, y * w + x, c); }
+        }
+    }
     if w == 0 || h == 0 || (scene.triangles.is_empty() && scene.lines.is_empty()) {
         return rgba;
     }
@@ -59,13 +125,20 @@ pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8
     ]);
 
     // 三角形的明暗在世界座標算法線；位置投影到相機座標
-    let tris: Vec<([P3; 3], [u8; 3], f64)> = scene
+    let tris: Vec<([P3; 3], [u8; 3])> = scene
         .triangles
         .iter()
-        .map(|(v, c)| {
+        .map(|(v, c, mat)| {
             let n = normalize(cross(sub(v[1], v[0]), sub(v[2], v[0])));
-            let k = 0.35 + 0.65 * dot(n, light).abs();
-            ([proj(v[0]), proj(v[1]), proj(v[2])], *c, k)
+            // 法線朝向相機（雙面著色與舊行為一致）
+            let n = if dot(n, dir) < 0.0 { [-n[0], -n[1], -n[2]] } else { n };
+            let k = if scene.render {
+                pbr_shade(*c, *mat, n, dir, light)
+            } else {
+                let k = 0.35 + 0.65 * dot(n, light).abs();
+                c.map(|ch| (ch as f64 * k).round().clamp(0.0, 255.0) as u8)
+            };
+            ([proj(v[0]), proj(v[1]), proj(v[2])], k)
         })
         .collect();
     let lines: Vec<([P3; 2], [u8; 3])> = scene.lines.iter().map(|(v, c)| ([proj(v[0]), proj(v[1])], *c)).collect();
@@ -74,7 +147,7 @@ pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
     let (mut dlo, mut dhi) = (f64::INFINITY, f64::NEG_INFINITY);
-    let pts = tris.iter().flat_map(|(v, _, _)| v.iter()).chain(lines.iter().flat_map(|(v, _)| v.iter()));
+    let pts = tris.iter().flat_map(|(v, _)| v.iter()).chain(lines.iter().flat_map(|(v, _)| v.iter()));
     for p in pts {
         for k in 0..2 {
             lo[k] = lo[k].min(p[k]);
@@ -91,12 +164,12 @@ pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8
     let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
     // 影像 y 向下，所以翻轉
     let to_px = |p: P3| [(p[0] - center[0]) * scale + w as f64 / 2.0, h as f64 / 2.0 - (p[1] - center[1]) * scale, p[2]];
-    let tris_px: Vec<([P3; 3], [u8; 3], f64)> = tris.iter().map(|(v, c, k)| ([to_px(v[0]), to_px(v[1]), to_px(v[2])], *c, *k)).collect();
+    let tris_px: Vec<([P3; 3], [u8; 3])> = tris.iter().map(|(v, c)| ([to_px(v[0]), to_px(v[1]), to_px(v[2])], *c)).collect();
     let lines_px: Vec<([P3; 2], [u8; 3])> = lines.iter().map(|(v, c)| ([to_px(v[0]), to_px(v[1])], *c)).collect();
     let bias = 0.005 * (dhi - dlo).max(0.0);
 
     let mut zbuf = vec![f64::INFINITY; w * h];
-    for (v, color, k) in tris_px.iter() {
+    for (v, color) in tris_px.iter() {
         let (a, b, c) = (v[0], v[1], v[2]);
         let area = edge(a, b, c);
         if area.abs() < 1e-12 {
@@ -109,7 +182,7 @@ pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8
         if minx > maxx || miny > maxy {
             continue;
         }
-        let shade = color.map(|ch| (ch as f64 * *k).round().clamp(0.0, 255.0) as u8);
+        let shade = *color;
         for py in miny as usize..=maxy as usize {
             for px in minx as usize..=maxx as usize {
                 let p = [px as f64 + 0.5, py as f64 + 0.5, 0.0];
@@ -130,7 +203,8 @@ pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8
         }
     }
 
-    // 線：被實體遮住的部分不畫（深度比緩衝大於容差）
+    // 線：被實體遮住的部分不畫（深度比緩衝大於容差）；渲染模式不畫線
+    if scene.render { return rgba; }
     for (v, color) in lines_px.iter() {
         let (a, b) = (v[0], v[1]);
         let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
@@ -157,6 +231,7 @@ mod tests {
     use super::*;
 
     const RED: [u8; 3] = [255, 0, 0];
+    fn tri(v: [[f64;3];3], c: [u8;3]) -> ([[f64;3];3], [u8;3], TriMat) { (v, c, TriMat::default()) }
     const BLUE: [u8; 3] = [0, 0, 255];
 
     /// 從 +Z 往下看、上方為 +Y 的相機。
@@ -176,7 +251,7 @@ mod tests {
 
     #[test]
     fn 單一三角形_中心有顏色_四角是白色() {
-        let scene = Scene { triangles: vec![(big_tri(0.0), RED)], lines: vec![] };
+        let scene = Scene { triangles: vec![tri(big_tri(0.0), RED)], lines: vec![], render: false };
         let (dir, up) = top_cam();
         let rgba = render(&scene, dir, up, 100, 100);
         let c = pixel(&rgba, 100, 50, 50);
@@ -188,11 +263,11 @@ mod tests {
 
     #[test]
     fn 近的紅色蓋住遠的藍色_加入順序不影響結果() {
-        let near = (big_tri(5.0), RED);
-        let far = (big_tri(-5.0), BLUE);
+        let near = tri(big_tri(5.0), RED);
+        let far = tri(big_tri(-5.0), BLUE);
         let (dir, up) = top_cam();
-        let a = render(&Scene { triangles: vec![near, far], lines: vec![] }, dir, up, 100, 100);
-        let b = render(&Scene { triangles: vec![far, near], lines: vec![] }, dir, up, 100, 100);
+        let a = render(&Scene { triangles: vec![near, far], lines: vec![], render: false }, dir, up, 100, 100);
+        let b = render(&Scene { triangles: vec![far, near], lines: vec![], render: false }, dir, up, 100, 100);
         let c = pixel(&a, 100, 50, 50);
         assert!(c[0] > 150 && c[2] < 80, "中心應偏紅，實際 {c:?}");
         assert_eq!(a, b, "加入順序不同，結果應相同");
@@ -200,10 +275,20 @@ mod tests {
 
     #[test]
     fn 空場景全白() {
-        let scene = Scene { triangles: vec![], lines: vec![] };
+        let scene = Scene { triangles: vec![], lines: vec![], render: false };
         let (dir, up) = top_cam();
         let rgba = render(&scene, dir, up, 8, 8);
         assert!(rgba.iter().all(|&v| v == 255));
         assert_eq!(rgba.len(), 8 * 8 * 4);
+    }
+
+    #[test]
+    fn 渲染模式_環境背景且無線() {
+        let scene = Scene { triangles: vec![tri(big_tri(0.0), RED)], lines: vec![([[-10.0,0.0,1.0],[10.0,0.0,1.0]], [0,0,0])], render: true };
+        let (dir, up) = top_cam();
+        let rgba = render(&scene, dir, up, 100, 100);
+        assert_ne!(pixel(&rgba, 100, 0, 0), [255,255,255], "渲染背景不應全白");
+        let c = pixel(&rgba, 100, 50, 50);
+        assert!(c[0] > c[1] && c[0] > c[2], "中心應偏紅，實際 {c:?}");
     }
 }

@@ -1,7 +1,7 @@
 //! `snapshot`：不需要顯示卡，把文件的目前視角畫成 PNG。
 
 use crate::args::SnapshotArgs;
-use crate::raster::{render, Scene};
+use crate::raster::{render, Scene, TriMat};
 use crate::views::view;
 use crate::{project, Api, ApiError, Code};
 use geom::sketch::sample_entity;
@@ -45,7 +45,7 @@ impl Api {
                 return Err(ApiError::new(Code::NotFound, format!("找不到物件：{id}")));
             }
         }
-        let mut scene = Scene { triangles: Vec::new(), lines: Vec::new() };
+        let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: a.render };
         let mut objects = 0usize;
 
         // 顯示用攤平：套爆炸位移（set_explode 的百分比）；query／export 維持模型座標
@@ -55,13 +55,22 @@ impl Api {
             let m = &out.mesh;
             let world = f.world.to_cols_array();
             let color = parse_color(&f.color);
+            // 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設
+            let mat = match session.doc.resolve_custom(f.mat) {
+                Some(c) => TriMat { metalness: c.metallic, roughness: c.roughness, emissive: c.emissive },
+                None => match f.mat {
+                    Some(m) => { let p = geom::material::material_preset(&m.preset); TriMat { metalness: p.metalness, roughness: p.roughness, emissive: [0.0; 3] } }
+                    None => TriMat::default(),
+                },
+            };
             let pos = |i: u32| {
                 let i = i as usize * 3;
                 xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])
             };
             for t in m.indices.chunks_exact(3) {
-                scene.triangles.push(([pos(t[0]), pos(t[1]), pos(t[2])], color));
+                scene.triangles.push(([pos(t[0]), pos(t[1]), pos(t[2])], color, mat));
             }
+            if a.render { continue; }
             for seg in m.edges.chunks_exact(6) {
                 let p = |k: usize| xform(&world, [seg[k] as f64, seg[k + 1] as f64, seg[k + 2] as f64]);
                 scene.lines.push(([p(0), p(3)], EDGE_COLOR));
@@ -101,6 +110,7 @@ impl Api {
             "view": name,
             "objects": objects,
             "explode_percent": session.doc.explode_percent,
+            "render": a.render,
         });
         Ok((result, png))
     }
@@ -194,5 +204,15 @@ mod tests {
     fn 顏色格式錯誤時用灰色() {
         assert_eq!(super::parse_color("#ff0000"), [255, 0, 0]);
         assert_eq!(super::parse_color("zz"), super::FALLBACK_COLOR);
+    }
+
+    #[test]
+    fn snapshot_render_模式() {
+        let dir = test_dir("snapshot-render");
+        box_project(&dir);
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let (v, data) = api.snapshot(&SnapshotArgs { file: "box.d123".into(), render: true, ..Default::default() }).unwrap();
+        assert_eq!(v["render"], true);
+        assert_eq!(&data[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
     }
 }
