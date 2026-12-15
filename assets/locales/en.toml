@@ -10,6 +10,9 @@ filter = "PNG image"
 [err]
 no_selection = "Select an object first"
 
+[err.material]
+texture_format = "Unsupported texture format (PNG/JPEG only)"
+
 [err.copy]
 no_selection = "Select the objects to copy first"
 
@@ -1702,6 +1705,12 @@ current = "Current: {name} (metal {metal}% / roughness {rough}%)"
 preset_hover = "{category}: {name}"
 custom_title = "Custom Materials"
 custom_delete = "Delete"
+builtin_title = "Built-in Textures"
+upload_texture = "Upload Texture (PNG/JPEG)…"
+metallic = "Metallic"
+roughness = "Roughness"
+clearcoat = "Clearcoat"
+texture_scale = "Texture Scale (mm/tile)"
 
 [tool.view_home]
 tip = "Home view (back to default view)"
@@ -1732,6 +1741,12 @@ bottom = "Bottom"
 
 [tool.viewcube]
 tip = "Click to switch view; drag to orbit"
+
+[panel.material.builtin]
+wood = "Wood Grain"
+brushed = "Brushed Metal"
+leather = "Leather"
+stone = "Stone"
 
 [panel.material.cat]
 default = "Default"

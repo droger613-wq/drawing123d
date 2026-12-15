@@ -16,6 +16,7 @@ struct InstanceUniform {
     mat_params: vec4<f32>, // x = metalness, y = roughness, z = opacity, w = clearcoat
     mat_extra: vec4<f32>,  // x = texture_kind (0..3), y = hover (0/1), z = 0, w = 0
     emissive: vec4<f32>,   // rgb = 自發光 (linear)
+    tex_params: vec4<f32>, // x = triplanar 比例 mm, y = 用 UV, z = 槽位旗標, w = alpha cutoff
 };
 
 @group(0) @binding(0) var<uniform> cam: CameraUniform;
@@ -27,6 +28,13 @@ struct InstanceUniform {
 @group(1) @binding(1) var env_sky_samp: sampler;
 // 陰影貼圖：mesh 綁 group3、sky（地面）綁 group2（同一貼圖）
 @group(3) @binding(0) var shadow_mesh_tex: texture_depth_2d;
+// 材質貼圖五槽位（0.3 階段 C，mesh group4）
+@group(4) @binding(0) var mat_base_tex: texture_2d<f32>;
+@group(4) @binding(1) var mat_mr_tex: texture_2d<f32>;
+@group(4) @binding(2) var mat_normal_tex: texture_2d<f32>;
+@group(4) @binding(3) var mat_emissive_tex: texture_2d<f32>;
+@group(4) @binding(4) var mat_occlusion_tex: texture_2d<f32>;
+@group(4) @binding(5) var mat_samp: sampler;
 @group(2) @binding(0) var shadow_sky_tex: texture_depth_2d;
 // SSAO G-buffer（group1，fs_ssao 專用）
 @group(1) @binding(0) var g_normal_tex: texture_2d<f32>;
@@ -200,6 +208,12 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
 struct MeshIn {
     @location(0) pos: vec3<f32>,
     @location(1) norm: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+};
+
+struct GizmoIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) norm: vec3<f32>,
 };
 
 struct MeshOut {
@@ -208,6 +222,7 @@ struct MeshOut {
     @location(1) world_norm: vec3<f32>,
     @location(2) local_pos: vec3<f32>,
     @location(3) local_norm: vec3<f32>,
+    @location(4) uv: vec2<f32>,
 };
 
 @vertex
@@ -220,6 +235,7 @@ fn vs_mesh(in: MeshIn) -> MeshOut {
     out.world_norm = wn;
     out.local_pos = in.pos;
     out.local_norm = in.norm;
+    out.uv = in.uv;
     return out;
 }
 
@@ -261,7 +277,7 @@ fn env_sample(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
 }
 
 /// 渲染預覽 PBR（0.3）：GGX 直接光＋程序 IBL＋ACES 曝光。
-fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world_pos: vec3<f32>, metalness: f32, roughness_in: f32, clearcoat: f32) -> vec3<f32> {
+fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world_pos: vec3<f32>, metalness: f32, roughness_in: f32, clearcoat: f32, occlusion: f32, emissive_tex: vec3<f32>) -> vec3<f32> {
     let albedo = srgb_to_linear(base_srgb);
     let roughness = clamp(roughness_in, 0.04, 1.0);
     let ndotv = max(dot(n, v), 1e-4);
@@ -315,7 +331,7 @@ fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world_pos: vec3<f
 
     // IBL：漫反射取最高 mip 近似 irradiance；鏡面依 roughness 取預濾波 mip
     let irradiance = env_sample(n, 1.0);
-    lit += albedo * (1.0 - metalness) * irradiance * 0.85;
+    lit += albedo * (1.0 - metalness) * irradiance * 0.85 * occlusion;
     let refl = reflect(-v, n);
     let prefiltered = env_sample(refl, roughness);
     let f_env = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - ndotv, 5.0);
@@ -324,8 +340,27 @@ fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world_pos: vec3<f
         let cf = fresnel_schlick(ndotv, vec3<f32>(0.04));
         lit += env_sample(refl, 0.08) * cf * clearcoat;
     }
-    lit += inst.emissive.rgb;
+    lit += inst.emissive.rgb + emissive_tex;
     return linear_to_srgb(aces_tonemap(lit * cam.render.y));
+}
+
+fn tex_flag(bit: u32) -> bool {
+    return (u32(inst.tex_params.z + 0.5) & bit) != 0u;
+}
+
+/// triplanar 取樣（世界座標、法向權重混合，比例 mm／張）或 UV 取樣。
+/// 衍生量（fwidth）無條件先算，分支只決定用哪組座標（Tint uniform flow）。
+fn sample_mat(tex: texture_2d<f32>, world_pos: vec3<f32>, world_norm: vec3<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let scale = max(inst.tex_params.x, 0.01);
+    let p = world_pos / scale;
+    let w = pow(abs(normalize(world_norm)), vec3<f32>(4.0));
+    let wn = w / max(w.x + w.y + w.z, 1e-5);
+    let cx = textureSample(tex, mat_samp, p.yz);
+    let cy = textureSample(tex, mat_samp, p.xz);
+    let cz = textureSample(tex, mat_samp, p.xy);
+    let tri = cx * wn.x + cy * wn.y + cz * wn.z;
+    let uvs = textureSample(tex, mat_samp, uv);
+    return select(tri, uvs, inst.tex_params.y > 0.5);
 }
 
 @fragment
@@ -363,8 +398,42 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         base = clamp(base + vec3<f32>(sparkle), vec3<f32>(0.0), vec3<f32>(1.0));
     }
 
+    // 貼圖槽位（0.3 階段 C）：base 乘底色、mr 改金屬/粗糙、
+    // normal 擾動法向、emissive/occlusion 進 PBR；一般模式也套 base
+    var eff_metalness = metalness;
+    var occlusion = 1.0;
+    var emissive_tex = vec3<f32>(0.0);
+    var alpha = opacity;
+    if tex_flag(1u) {
+        let t = sample_mat(mat_base_tex, in.world_pos, n, in.uv);
+        base *= t.rgb;
+        alpha *= t.a;
+    }
+    if inst.tex_params.w > 0.0 && alpha < inst.tex_params.w {
+        discard;
+    }
+    if tex_flag(2u) {
+        let mr = sample_mat(mat_mr_tex, in.world_pos, n, in.uv);
+        roughness = clamp(roughness * mr.g, 0.03, 1.0);
+        eff_metalness = clamp(metalness * mr.b, 0.0, 1.0);
+    }
+    if tex_flag(4u) {
+        let nt = sample_mat(mat_normal_tex, in.world_pos, n, in.uv).rgb * 2.0 - 1.0;
+        // 切線基底（世界空間近似；triplanar/UV 共用，強度保守）
+        let helper = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.z) > 0.9);
+        let tangent = normalize(helper - n * dot(helper, n));
+        let bitangent = cross(n, tangent);
+        n = normalize(tangent * nt.x + bitangent * nt.y + n * max(nt.z, 0.05));
+    }
+    if tex_flag(8u) {
+        emissive_tex = sample_mat(mat_emissive_tex, in.world_pos, n, in.uv).rgb;
+    }
+    if tex_flag(16u) {
+        occlusion = sample_mat(mat_occlusion_tex, in.world_pos, n, in.uv).r;
+    }
+
     if cam.render.x > 0.5 {
-        var lit = pbr_shade(base, n, v, in.world_pos, metalness, roughness, clearcoat);
+        var lit = pbr_shade(base, n, v, in.world_pos, eff_metalness, roughness, clearcoat, occlusion, emissive_tex);
         if inst.mat_extra.y > 0.5 && inst.color_sel.w < 0.5 {
             lit = mix(lit, vec3<f32>(0.16, 0.45, 0.24), 0.14);
         }
@@ -372,7 +441,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
             let rim = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.2);
             lit = mix(lit, vec3<f32>(0.13, 0.88, 0.23), 0.08 + 0.28 * rim);
         }
-        return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), opacity);
+        return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
     }
 
     let ndotv = max(dot(n, v), 0.0);
@@ -386,14 +455,14 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let hemi = 0.5 + 0.5 * abs(n.z);
 
     // 漫反射項（金屬物質漫反射極低，主要反映環境光與高光）
-    let kd = base * (1.0 - metalness * 0.86);
+    let kd = base * (1.0 - eff_metalness * 0.86);
     let diffuse = kd * (0.34 + 0.22 * hemi + 0.54 * diff1 + 0.20 * diff2 + 0.38 * diff_under);
 
     // 環境反射模擬（讓金屬呈現立體天空／地面反射感）
     let refl = reflect(-v, n);
     let env_t = clamp(refl.z * 0.5 + 0.5, 0.0, 1.0);
     let env_col = mix(vec3<f32>(0.36, 0.42, 0.50), vec3<f32>(0.96, 0.98, 1.0), pow(env_t, 0.7));
-    let f0 = mix(vec3<f32>(0.04), base, metalness);
+    let f0 = mix(vec3<f32>(0.04), base, eff_metalness);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndotv, 4.2);
 
     let shininess = mix(140.0, 8.0, roughness * roughness);
@@ -401,7 +470,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let h2 = normalize(rim_dir + v);
     let spec1 = pow(max(dot(n, h1), 0.0), shininess) * mix(0.85, 0.16, roughness);
     let spec2 = pow(max(dot(n, h2), 0.0), shininess * 0.6) * mix(0.35, 0.06, roughness);
-    let specular = fresnel * (env_col * (0.35 + 0.55 * metalness) * (1.0 - roughness * 0.65) + vec3<f32>(spec1 + spec2));
+    let specular = fresnel * (env_col * (0.35 + 0.55 * eff_metalness) * (1.0 - roughness * 0.65) + vec3<f32>(spec1 + spec2));
 
     let coat_spec = clearcoat * pow(max(dot(n, h1), 0.0), 96.0) * 0.45;
     var lit = diffuse + specular + vec3<f32>(coat_spec);
@@ -414,7 +483,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         let sel_green = vec3<f32>(0.13, 0.88, 0.23);
         lit = mix(lit, sel_green, 0.08 + 0.28 * rim);
     }
-    return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), opacity);
+    return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
 }
 
 // ---------- 3. 銳邊線段管線 ----------
@@ -465,7 +534,7 @@ struct GizmoOut {
 };
 
 @vertex
-fn vs_gizmo(in: MeshIn) -> GizmoOut {
+fn vs_gizmo(in: GizmoIn) -> GizmoOut {
     let wp = inst.model * vec4<f32>(in.pos, 1.0);
     let wn = (inst.normal_mat * vec4<f32>(in.norm, 0.0)).xyz;
     var out: GizmoOut;

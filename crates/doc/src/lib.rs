@@ -4,8 +4,8 @@ pub mod pattern;
 
 use annot::{Annotation, AnnotationKind};
 use geom::{
-    sketch_constraints::SketchConstraint, BoolOp, CustomMaterial, Geom, LengthUnit, MaterialSpec,
-    Operand, PrimKind, ProfileRef, Quat, SketchEntity, StoredTexture, Transform, Vec2, Vec3,
+    BoolOp, CustomMaterial, Geom, LengthUnit, MaterialSpec, Operand, PrimKind, ProfileRef, Quat,
+    SketchEntity, StoredTexture, Transform, Vec2, Vec3, sketch_constraints::SketchConstraint,
 };
 use glam::{DMat4, DQuat, DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
@@ -150,7 +150,13 @@ pub fn t_to_mat(t: &Transform) -> DMat4 {
 
 pub fn mat_to_t(m: DMat4) -> Transform {
     let (s, q, p) = m.to_scale_rotation_translation();
-    let rnd = |v: f64| if (v - v.round()).abs() < 1e-9 { v.round() } else { v };
+    let rnd = |v: f64| {
+        if (v - v.round()).abs() < 1e-9 {
+            v.round()
+        } else {
+            v
+        }
+    };
     Transform {
         p: [rnd(p.x), rnd(p.y), rnd(p.z)],
         q: [q.x, q.y, q.z, q.w] as Quat,
@@ -160,7 +166,13 @@ pub fn mat_to_t(m: DMat4) -> Transform {
 
 /// 面貼齊：旋轉使來源面外法向 `from_normal` 與目標面外法向 `to_normal` 相反，
 /// 再平移使來源點與目標點重合（行為對齊 V16 `snapFaceToFace`）。
-pub fn snap_face_to_face(t: &Transform, from_point: Vec3, from_normal: Vec3, to_point: Vec3, to_normal: Vec3) -> Transform {
+pub fn snap_face_to_face(
+    t: &Transform,
+    from_point: Vec3,
+    from_normal: Vec3,
+    to_point: Vec3,
+    to_normal: Vec3,
+) -> Transform {
     let from = DVec3::from_array(from_normal).normalize_or(DVec3::Z);
     let to = -DVec3::from_array(to_normal).normalize_or(DVec3::Z);
     let w = from.dot(to) + 1.0;
@@ -176,9 +188,14 @@ pub fn snap_face_to_face(t: &Transform, from_point: Vec3, from_normal: Vec3, to_
         let c = from.cross(to);
         DQuat::from_xyzw(c.x, c.y, c.z, w).normalize()
     };
-    let p = r * (DVec3::from_array(t.p) - DVec3::from_array(from_point)) + DVec3::from_array(to_point);
+    let p =
+        r * (DVec3::from_array(t.p) - DVec3::from_array(from_point)) + DVec3::from_array(to_point);
     let q = (r * DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize()).normalize();
-    Transform { p: p.to_array(), q: [q.x, q.y, q.z, q.w], s: t.s }
+    Transform {
+        p: p.to_array(),
+        q: [q.x, q.y, q.z, q.w],
+        s: t.s,
+    }
 }
 
 pub fn euler_deg_to_quat(deg: Vec3) -> Quat {
@@ -197,7 +214,11 @@ pub fn quat_to_euler_deg(q: Quat) -> Vec3 {
     let (rx, ry, rz) = dq.to_euler(EulerRot::XYZ);
     let clean = |v: f64| {
         let d = v.to_degrees();
-        if d.abs() < 1e-6 { 0.0 } else { (d * 1000.0).round() / 1000.0 }
+        if d.abs() < 1e-6 {
+            0.0
+        } else {
+            (d * 1000.0).round() / 1000.0
+        }
     };
     [clean(rx), clean(ry), clean(rz)]
 }
@@ -214,7 +235,10 @@ pub struct AutoName {
 
 impl AutoName {
     pub fn new(key: &str, index: u32) -> Self {
-        Self { key: key.to_owned(), index }
+        Self {
+            key: key.to_owned(),
+            index,
+        }
     }
 }
 
@@ -311,7 +335,11 @@ pub struct SketchNode {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<SketchConstraint>,
     /// 匯入的「2D 面」封閉輪廓（可直接拉伸）；編輯圖元後即轉為一般草圖。
-    #[serde(default, skip_serializing_if = "Option::is_none", rename = "faceContours")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "faceContours"
+    )]
     pub face_contours: Option<Vec<Vec<Vec2>>>,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "hostId")]
     pub host_id: Option<String>,
@@ -497,14 +525,22 @@ impl SharedHole {
 fn entities_finite(entities: &[SketchEntity]) -> bool {
     entities.iter().all(|e| match e {
         SketchEntity::Line { a, b, .. } => a.iter().chain(b).all(|v| v.is_finite()),
-        SketchEntity::Circle { c, r, .. } => c.iter().all(|v| v.is_finite()) && r.is_finite() && *r > 0.0,
+        SketchEntity::Circle { c, r, .. } => {
+            c.iter().all(|v| v.is_finite()) && r.is_finite() && *r > 0.0
+        }
         SketchEntity::Arc { c, r, a0, a1, .. } => {
-            c.iter().all(|v| v.is_finite()) && r.is_finite() && *r > 0.0 && a0.is_finite() && a1.is_finite()
+            c.iter().all(|v| v.is_finite())
+                && r.is_finite()
+                && *r > 0.0
+                && a0.is_finite()
+                && a1.is_finite()
         }
         SketchEntity::Ellipse { c, rx, ry, rot, .. } => {
             c.iter().all(|v| v.is_finite())
-                && rx.is_finite() && *rx > 0.0
-                && ry.is_finite() && *ry > 0.0
+                && rx.is_finite()
+                && *rx > 0.0
+                && ry.is_finite()
+                && *ry > 0.0
                 && rot.is_finite()
         }
         SketchEntity::Spline { pts, .. } => {
@@ -582,20 +618,28 @@ fn entities_bbox_half_extent(entities: &[SketchEntity]) -> Option<f64> {
     for e in entities {
         let (c, r) = match e {
             SketchEntity::Line { a, b, .. } => {
-                extent = extent.max((a[0] - center[0]).abs()).max((a[1] - center[1]).abs());
-                extent = extent.max((b[0] - center[0]).abs()).max((b[1] - center[1]).abs());
+                extent = extent
+                    .max((a[0] - center[0]).abs())
+                    .max((a[1] - center[1]).abs());
+                extent = extent
+                    .max((b[0] - center[0]).abs())
+                    .max((b[1] - center[1]).abs());
                 continue;
             }
             SketchEntity::Circle { c, r, .. } | SketchEntity::Arc { c, r, .. } => (*c, *r),
             SketchEntity::Ellipse { c, rx, ry, .. } => (*c, rx.max(*ry)),
             SketchEntity::Spline { pts, .. } => {
                 for p in pts {
-                    extent = extent.max((p[0] - center[0]).abs()).max((p[1] - center[1]).abs());
+                    extent = extent
+                        .max((p[0] - center[0]).abs())
+                        .max((p[1] - center[1]).abs());
                 }
                 continue;
             }
         };
-        extent = extent.max((c[0] - center[0]).abs() + r).max((c[1] - center[1]).abs() + r);
+        extent = extent
+            .max((c[0] - center[0]).abs() + r)
+            .max((c[1] - center[1]).abs() + r);
     }
     Some(extent)
 }
@@ -623,7 +667,10 @@ pub struct SharedHoleFeature {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SharedHoleTarget {
     Solid(String),
-    Instance { assembly_id: Option<String>, instance_id: String },
+    Instance {
+        assembly_id: Option<String>,
+        instance_id: String,
+    },
 }
 
 /// 螺紋孔的宿主（V0.21.2）：一般實體、Instance 節點、或組裝內實例，
@@ -632,7 +679,10 @@ pub enum SharedHoleTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HoleTarget {
     Solid(String),
-    Instance { assembly_id: Option<String>, instance_id: String },
+    Instance {
+        assembly_id: Option<String>,
+        instance_id: String,
+    },
 }
 
 impl HoleTarget {
@@ -748,7 +798,11 @@ impl ThreadPreset {
 fn trim_pitch(v: f64) -> String {
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0');
-    let s = if s.ends_with('.') { format!("{s}0") } else { s.to_owned() };
+    let s = if s.ends_with('.') {
+        format!("{s}0")
+    } else {
+        s.to_owned()
+    };
     s
 }
 
@@ -764,29 +818,190 @@ fn trim_pitch(v: f64) -> String {
 /// 5/16-18→6.53、3/8-16→7.94、1/2-13→10.72、1/4-28→5.41、
 /// 3/8-24→8.43）。
 pub const THREAD_PRESETS: [ThreadPreset; 23] = [
-    ThreadPreset { designation: "M3", label: "M3 × 0.5", nominal_diameter: 3.0, pitch: 0.5, tap_drill_diameter: 2.5, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M4", label: "M4 × 0.7", nominal_diameter: 4.0, pitch: 0.7, tap_drill_diameter: 3.3, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M5", label: "M5 × 0.8", nominal_diameter: 5.0, pitch: 0.8, tap_drill_diameter: 4.2, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M6", label: "M6 × 1.0", nominal_diameter: 6.0, pitch: 1.0, tap_drill_diameter: 5.0, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M8", label: "M8 × 1.25", nominal_diameter: 8.0, pitch: 1.25, tap_drill_diameter: 6.8, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M10", label: "M10 × 1.5", nominal_diameter: 10.0, pitch: 1.5, tap_drill_diameter: 8.5, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M12", label: "M12 × 1.75", nominal_diameter: 12.0, pitch: 1.75, tap_drill_diameter: 10.2, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M14", label: "M14 × 2.0", nominal_diameter: 14.0, pitch: 2.0, tap_drill_diameter: 12.0, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M16", label: "M16 × 2.0", nominal_diameter: 16.0, pitch: 2.0, tap_drill_diameter: 14.0, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "M20", label: "M20 × 2.5", nominal_diameter: 20.0, pitch: 2.5, tap_drill_diameter: 17.5, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "Tr8", label: "Tr8 × 2", nominal_diameter: 8.0, pitch: 2.0, tap_drill_diameter: 6.0, profile: ThreadProfile::Trapezoid },
-    ThreadPreset { designation: "Tr10", label: "Tr10 × 2", nominal_diameter: 10.0, pitch: 2.0, tap_drill_diameter: 8.0, profile: ThreadProfile::Trapezoid },
-    ThreadPreset { designation: "Tr12", label: "Tr12 × 3", nominal_diameter: 12.0, pitch: 3.0, tap_drill_diameter: 9.0, profile: ThreadProfile::Trapezoid },
-    ThreadPreset { designation: "Tr16", label: "Tr16 × 4", nominal_diameter: 16.0, pitch: 4.0, tap_drill_diameter: 12.0, profile: ThreadProfile::Trapezoid },
-    ThreadPreset { designation: "Tr20", label: "Tr20 × 4", nominal_diameter: 20.0, pitch: 4.0, tap_drill_diameter: 16.0, profile: ThreadProfile::Trapezoid },
-    ThreadPreset { designation: "#8-32", label: "#8-32 UNC (4.17mm)", nominal_diameter: 4.166, pitch: 0.794, tap_drill_diameter: 3.45, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "#10-24", label: "#10-24 UNC (4.83mm)", nominal_diameter: 4.826, pitch: 1.058, tap_drill_diameter: 3.80, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "1/4-20", label: "1/4\"-20 UNC (6.35mm)", nominal_diameter: 6.35, pitch: 1.27, tap_drill_diameter: 5.11, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "5/16-18", label: "5/16\"-18 UNC (7.94mm)", nominal_diameter: 7.938, pitch: 1.411, tap_drill_diameter: 6.53, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "3/8-16", label: "3/8\"-16 UNC (9.53mm)", nominal_diameter: 9.525, pitch: 1.588, tap_drill_diameter: 7.94, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "1/2-13", label: "1/2\"-13 UNC (12.7mm)", nominal_diameter: 12.7, pitch: 1.954, tap_drill_diameter: 10.72, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "1/4-28", label: "1/4\"-28 UNF (6.35mm)", nominal_diameter: 6.35, pitch: 0.907, tap_drill_diameter: 5.41, profile: ThreadProfile::Triangle },
-    ThreadPreset { designation: "3/8-24", label: "3/8\"-24 UNF (9.53mm)", nominal_diameter: 9.525, pitch: 1.058, tap_drill_diameter: 8.43, profile: ThreadProfile::Triangle },
+    ThreadPreset {
+        designation: "M3",
+        label: "M3 × 0.5",
+        nominal_diameter: 3.0,
+        pitch: 0.5,
+        tap_drill_diameter: 2.5,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M4",
+        label: "M4 × 0.7",
+        nominal_diameter: 4.0,
+        pitch: 0.7,
+        tap_drill_diameter: 3.3,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M5",
+        label: "M5 × 0.8",
+        nominal_diameter: 5.0,
+        pitch: 0.8,
+        tap_drill_diameter: 4.2,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M6",
+        label: "M6 × 1.0",
+        nominal_diameter: 6.0,
+        pitch: 1.0,
+        tap_drill_diameter: 5.0,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M8",
+        label: "M8 × 1.25",
+        nominal_diameter: 8.0,
+        pitch: 1.25,
+        tap_drill_diameter: 6.8,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M10",
+        label: "M10 × 1.5",
+        nominal_diameter: 10.0,
+        pitch: 1.5,
+        tap_drill_diameter: 8.5,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M12",
+        label: "M12 × 1.75",
+        nominal_diameter: 12.0,
+        pitch: 1.75,
+        tap_drill_diameter: 10.2,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M14",
+        label: "M14 × 2.0",
+        nominal_diameter: 14.0,
+        pitch: 2.0,
+        tap_drill_diameter: 12.0,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M16",
+        label: "M16 × 2.0",
+        nominal_diameter: 16.0,
+        pitch: 2.0,
+        tap_drill_diameter: 14.0,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "M20",
+        label: "M20 × 2.5",
+        nominal_diameter: 20.0,
+        pitch: 2.5,
+        tap_drill_diameter: 17.5,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "Tr8",
+        label: "Tr8 × 2",
+        nominal_diameter: 8.0,
+        pitch: 2.0,
+        tap_drill_diameter: 6.0,
+        profile: ThreadProfile::Trapezoid,
+    },
+    ThreadPreset {
+        designation: "Tr10",
+        label: "Tr10 × 2",
+        nominal_diameter: 10.0,
+        pitch: 2.0,
+        tap_drill_diameter: 8.0,
+        profile: ThreadProfile::Trapezoid,
+    },
+    ThreadPreset {
+        designation: "Tr12",
+        label: "Tr12 × 3",
+        nominal_diameter: 12.0,
+        pitch: 3.0,
+        tap_drill_diameter: 9.0,
+        profile: ThreadProfile::Trapezoid,
+    },
+    ThreadPreset {
+        designation: "Tr16",
+        label: "Tr16 × 4",
+        nominal_diameter: 16.0,
+        pitch: 4.0,
+        tap_drill_diameter: 12.0,
+        profile: ThreadProfile::Trapezoid,
+    },
+    ThreadPreset {
+        designation: "Tr20",
+        label: "Tr20 × 4",
+        nominal_diameter: 20.0,
+        pitch: 4.0,
+        tap_drill_diameter: 16.0,
+        profile: ThreadProfile::Trapezoid,
+    },
+    ThreadPreset {
+        designation: "#8-32",
+        label: "#8-32 UNC (4.17mm)",
+        nominal_diameter: 4.166,
+        pitch: 0.794,
+        tap_drill_diameter: 3.45,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "#10-24",
+        label: "#10-24 UNC (4.83mm)",
+        nominal_diameter: 4.826,
+        pitch: 1.058,
+        tap_drill_diameter: 3.80,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "1/4-20",
+        label: "1/4\"-20 UNC (6.35mm)",
+        nominal_diameter: 6.35,
+        pitch: 1.27,
+        tap_drill_diameter: 5.11,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "5/16-18",
+        label: "5/16\"-18 UNC (7.94mm)",
+        nominal_diameter: 7.938,
+        pitch: 1.411,
+        tap_drill_diameter: 6.53,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "3/8-16",
+        label: "3/8\"-16 UNC (9.53mm)",
+        nominal_diameter: 9.525,
+        pitch: 1.588,
+        tap_drill_diameter: 7.94,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "1/2-13",
+        label: "1/2\"-13 UNC (12.7mm)",
+        nominal_diameter: 12.7,
+        pitch: 1.954,
+        tap_drill_diameter: 10.72,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "1/4-28",
+        label: "1/4\"-28 UNF (6.35mm)",
+        nominal_diameter: 6.35,
+        pitch: 0.907,
+        tap_drill_diameter: 5.41,
+        profile: ThreadProfile::Triangle,
+    },
+    ThreadPreset {
+        designation: "3/8-24",
+        label: "3/8\"-24 UNF (9.53mm)",
+        nominal_diameter: 9.525,
+        pitch: 1.058,
+        tap_drill_diameter: 8.43,
+        profile: ThreadProfile::Triangle,
+    },
 ];
 
 /// 以代號或完整標示查內建規格（大小寫不敏感，`m6`、`Tr12`、
@@ -963,11 +1178,7 @@ impl HoleSpec {
         let pitch = self.pitch.filter(|p| p.is_finite() && *p > 0.0)?;
         let nominal = self.nominal_diameter()?;
         let height = (nominal - self.diameter) / 2.0;
-        if height <= 0.01
-            || height > 0.7 * pitch
-            || pitch > self.diameter
-            || self.diameter <= 0.4
-        {
+        if height <= 0.01 || height > 0.7 * pitch || pitch > self.diameter || self.diameter <= 0.4 {
             return None;
         }
         Some(ThreadCut {
@@ -1082,7 +1293,11 @@ impl HoleSpec {
             .thread
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty());
-        if let Some(canonical) = self.thread.as_deref().and_then(Self::canonical_custom_label) {
+        if let Some(canonical) = self
+            .thread
+            .as_deref()
+            .and_then(Self::canonical_custom_label)
+        {
             self.thread = Some(canonical);
         }
         if self.thread.is_none() {
@@ -1097,8 +1312,10 @@ impl HoleSpec {
     pub(crate) fn migrate_legacy(&mut self) {
         if self.thread.as_deref().is_none_or(|t| t.trim().is_empty()) {
             self.thread = Some(self.custom_label());
-        } else if let Some(canonical) =
-            self.thread.as_deref().and_then(Self::canonical_custom_label)
+        } else if let Some(canonical) = self
+            .thread
+            .as_deref()
+            .and_then(Self::canonical_custom_label)
         {
             // 舊檔存的中文客製標示轉語言中立 token，顯示時依語系組字
             self.thread = Some(canonical);
@@ -1117,7 +1334,9 @@ fn transform_hole(hole: &HoleFeature, m: DMat4) -> HoleFeature {
     let dir = m.transform_vector3(DVec3::from_array(hole.direction));
     let scale = dir.length();
     HoleFeature {
-        position: m.transform_point3(DVec3::from_array(hole.position)).to_array(),
+        position: m
+            .transform_point3(DVec3::from_array(hole.position))
+            .to_array(),
         direction: dir.normalize_or_zero().to_array(),
         depth_override: hole.depth_override.map(|d| match d {
             HoleDepth::Through => HoleDepth::Through,
@@ -1139,9 +1358,15 @@ fn transform_shared_hole(hole: &SharedHoleFeature, m: DMat4) -> SharedHoleFeatur
     let x = m.transform_vector3(DVec3::from_array(hole.x_dir));
     let x_dir = (x - direction * x.dot(direction)).normalize_or_zero();
     SharedHoleFeature {
-        position: m.transform_point3(DVec3::from_array(hole.position)).to_array(),
+        position: m
+            .transform_point3(DVec3::from_array(hole.position))
+            .to_array(),
         direction: direction.to_array(),
-        x_dir: if x_dir.length_squared() > 1e-18 { x_dir.to_array() } else { hole.x_dir },
+        x_dir: if x_dir.length_squared() > 1e-18 {
+            x_dir.to_array()
+        } else {
+            hole.x_dir
+        },
         depth: hole.depth.map(|v| v * scale),
         ..hole.clone()
     }
@@ -1152,7 +1377,10 @@ fn transform_shared_hole(hole: &SharedHoleFeature, m: DMat4) -> SharedHoleFeatur
 fn clone_holes_fresh(holes: &[HoleFeature]) -> Vec<HoleFeature> {
     holes
         .iter()
-        .map(|h| HoleFeature { id: new_id("hole"), ..h.clone() })
+        .map(|h| HoleFeature {
+            id: new_id("hole"),
+            ..h.clone()
+        })
         .collect()
 }
 
@@ -1161,7 +1389,10 @@ fn clone_holes_fresh(holes: &[HoleFeature]) -> Vec<HoleFeature> {
 fn clone_shared_holes_fresh(holes: &[SharedHoleFeature]) -> Vec<SharedHoleFeature> {
     holes
         .iter()
-        .map(|h| SharedHoleFeature { id: new_id("shole"), ..h.clone() })
+        .map(|h| SharedHoleFeature {
+            id: new_id("shole"),
+            ..h.clone()
+        })
         .collect()
 }
 
@@ -1462,7 +1693,13 @@ impl Doc {
     /// 自動名稱的編號。同時參考 key 與文字基底的計數並同步寫回，
     /// 讓舊檔裡已有的「方塊 5」之後產生的是「方塊 6」，不會重號。
     pub fn next_auto(&mut self, key: &str, base: &str) -> (String, AutoName) {
-        let n = self.counters.get(key).copied().unwrap_or(0).max(self.counters.get(base).copied().unwrap_or(0)) + 1;
+        let n = self
+            .counters
+            .get(key)
+            .copied()
+            .unwrap_or(0)
+            .max(self.counters.get(base).copied().unwrap_or(0))
+            + 1;
         self.counters.insert(key.to_owned(), n);
         self.counters.insert(base.to_owned(), n);
         (format!("{base} {n}"), AutoName::new(key, n))
@@ -1550,18 +1787,38 @@ impl Doc {
     }
 
     /// 非自動名稱的物體（匯入的檔名等）。
-    pub fn add_solid(&mut self, geom: Geom, t: Transform, base_name: &str, color: Option<&str>) -> String {
+    pub fn add_solid(
+        &mut self,
+        geom: Geom,
+        t: Transform,
+        base_name: &str,
+        color: Option<&str>,
+    ) -> String {
         let name = self.next_name(base_name);
         self.push_solid(name, None, geom, t, color)
     }
 
     /// 自動名稱的物體（基本形體、草圖拉伸等）：`key` 是翻譯 key，`base_name` 是產生當下的文字。
-    pub fn add_auto_solid(&mut self, geom: Geom, t: Transform, key: &str, base_name: &str, color: Option<&str>) -> String {
+    pub fn add_auto_solid(
+        &mut self,
+        geom: Geom,
+        t: Transform,
+        key: &str,
+        base_name: &str,
+        color: Option<&str>,
+    ) -> String {
         let (name, auto) = self.next_auto(key, base_name);
         self.push_solid(name, Some(auto), geom, t, color)
     }
 
-    fn push_solid(&mut self, name: String, auto: Option<AutoName>, geom: Geom, t: Transform, color: Option<&str>) -> String {
+    fn push_solid(
+        &mut self,
+        name: String,
+        auto: Option<AutoName>,
+        geom: Geom,
+        t: Transform,
+        color: Option<&str>,
+    ) -> String {
         let id = new_id("s");
         self.nodes.push(SceneNode::Solid(SolidNode {
             id: id.clone(),
@@ -1579,7 +1836,13 @@ impl Doc {
     }
 
     /// `custom_name` 有值時用它（非自動）；沒有值時用自動的「草圖」名稱。
-    pub fn add_sketch(&mut self, t: Transform, host_id: Option<String>, custom_name: Option<&str>, entities: Vec<SketchEntity>) -> String {
+    pub fn add_sketch(
+        &mut self,
+        t: Transform,
+        host_id: Option<String>,
+        custom_name: Option<&str>,
+        entities: Vec<SketchEntity>,
+    ) -> String {
         match custom_name {
             Some(name) => self.push_sketch(name.to_owned(), None, t, host_id, entities),
             None => self.add_auto_sketch(t, host_id, "panel.node.sketch", "草圖", entities),
@@ -1587,12 +1850,26 @@ impl Doc {
     }
 
     /// 自動名稱的草圖（平面基本形體等）。
-    pub fn add_auto_sketch(&mut self, t: Transform, host_id: Option<String>, key: &str, base_name: &str, entities: Vec<SketchEntity>) -> String {
+    pub fn add_auto_sketch(
+        &mut self,
+        t: Transform,
+        host_id: Option<String>,
+        key: &str,
+        base_name: &str,
+        entities: Vec<SketchEntity>,
+    ) -> String {
         let (name, auto) = self.next_auto(key, base_name);
         self.push_sketch(name, Some(auto), t, host_id, entities)
     }
 
-    fn push_sketch(&mut self, name: String, auto: Option<AutoName>, t: Transform, host_id: Option<String>, entities: Vec<SketchEntity>) -> String {
+    fn push_sketch(
+        &mut self,
+        name: String,
+        auto: Option<AutoName>,
+        t: Transform,
+        host_id: Option<String>,
+        entities: Vec<SketchEntity>,
+    ) -> String {
         let id = new_id("k");
         self.nodes.push(SceneNode::Sketch(SketchNode {
             id: id.clone(),
@@ -1707,7 +1984,12 @@ impl Doc {
     }
 
     /// 設定單一組裝實例的隱藏狀態；組裝或實例不存在回 `false`。
-    pub fn set_instance_hidden(&mut self, assembly_id: &str, instance_id: &str, hidden: bool) -> bool {
+    pub fn set_instance_hidden(
+        &mut self,
+        assembly_id: &str,
+        instance_id: &str,
+        hidden: bool,
+    ) -> bool {
         let Some(SceneNode::Assembly(a)) = self.find_mut(assembly_id) else {
             return false;
         };
@@ -1732,7 +2014,11 @@ impl Doc {
     }
 
     /// 以來源 STEP 雜湊＋原型編號查零件庫（判斷這個原型是否已納入零件庫）。
-    pub fn part_for_proto(&self, source_step_hash: &str, proto_id: u32) -> Option<&PartLibraryEntry> {
+    pub fn part_for_proto(
+        &self,
+        source_step_hash: &str,
+        proto_id: u32,
+    ) -> Option<&PartLibraryEntry> {
         self.part_library
             .parts
             .iter()
@@ -1747,9 +2033,11 @@ impl Doc {
                 .iter()
                 .map(|n| match n {
                     SceneNode::Instance(i) => usize::from(i.part_id == part_id),
-                    SceneNode::Assembly(a) => {
-                        a.instances.iter().filter(|i| i.part_id.as_deref() == Some(part_id)).count()
-                    }
+                    SceneNode::Assembly(a) => a
+                        .instances
+                        .iter()
+                        .filter(|i| i.part_id.as_deref() == Some(part_id))
+                        .count(),
                     SceneNode::Group(g) => walk(&g.children, part_id),
                     _ => 0,
                 })
@@ -1761,7 +2049,12 @@ impl Doc {
     /// 把組裝的一個原型納入零件庫，並把所有組裝（遞迴群組）中同來源雜湊、
     /// 同原型的實例連結到新條目（一改全變的關鍵）；回傳新 `part_id`。
     /// 名稱空白、組裝／原型不存在、或已在零件庫中時回 `Err`（不改文件）。
-    pub fn add_part_from_assembly(&mut self, assembly_id: &str, proto_id: u32, name: &str) -> Result<String, String> {
+    pub fn add_part_from_assembly(
+        &mut self,
+        assembly_id: &str,
+        proto_id: u32,
+        name: &str,
+    ) -> Result<String, String> {
         let name = name.trim();
         if name.is_empty() {
             return Err("零件名稱不可空白".into());
@@ -1855,12 +2148,17 @@ impl Doc {
                 let part_id = entry.part_id.clone();
                 // 既有條目還沒有模板時補上這顆實體的螺孔／共用孔已挖洞，
                 // 之後新增的 Instance 才繼得到孔
-                let hole_template =
-                    (entry.holes.is_empty() && !holes.is_empty()).then(|| clone_holes_fresh(&holes));
+                let hole_template = (entry.holes.is_empty() && !holes.is_empty())
+                    .then(|| clone_holes_fresh(&holes));
                 let shared_template = (entry.shared_holes.is_empty() && !shared_holes.is_empty())
                     .then(|| clone_shared_holes_fresh(&shared_holes));
                 if hole_template.is_some() || shared_template.is_some() {
-                    if let Some(e) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) {
+                    if let Some(e) = self
+                        .part_library
+                        .parts
+                        .iter_mut()
+                        .find(|p| p.part_id == part_id)
+                    {
                         if let Some(template) = hole_template {
                             e.holes = template;
                         }
@@ -1917,7 +2215,12 @@ impl Doc {
         if name.is_empty() {
             return false;
         }
-        let Some(entry) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) else {
+        let Some(entry) = self
+            .part_library
+            .parts
+            .iter_mut()
+            .find(|p| p.part_id == part_id)
+        else {
             return false;
         };
         entry.name = name.to_owned();
@@ -1927,7 +2230,12 @@ impl Doc {
     /// 設定零件預設顏色（`None` 清除，沿用原型／預設色）；
     /// 未設顏色覆寫的 Instance 跟著變，已覆寫的不受影響。零件不存在回 `false`。
     pub fn set_part_color(&mut self, part_id: &str, color: Option<String>) -> bool {
-        let Some(entry) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) else {
+        let Some(entry) = self
+            .part_library
+            .parts
+            .iter_mut()
+            .find(|p| p.part_id == part_id)
+        else {
             return false;
         };
         entry.color = color;
@@ -1948,7 +2256,12 @@ impl Doc {
         proto_id: u32,
         color: Option<String>,
     ) -> bool {
-        let Some(entry) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) else {
+        let Some(entry) = self
+            .part_library
+            .parts
+            .iter_mut()
+            .find(|p| p.part_id == part_id)
+        else {
             return false;
         };
         entry.data = data;
@@ -1988,7 +2301,9 @@ impl Doc {
         fn find_shared(nodes: &[SceneNode], part_id: &str) -> Option<Vec<SharedHoleFeature>> {
             for n in nodes {
                 match n {
-                    SceneNode::Instance(i) if i.part_id == part_id && !i.shared_holes.is_empty() => {
+                    SceneNode::Instance(i)
+                        if i.part_id == part_id && !i.shared_holes.is_empty() =>
+                    {
                         return Some(i.shared_holes.clone());
                     }
                     SceneNode::Group(g) => {
@@ -2041,7 +2356,12 @@ impl Doc {
             }
         }
         for def in shared {
-            match self.part_library.shared_holes.iter_mut().find(|h| h.id == def.id) {
+            match self
+                .part_library
+                .shared_holes
+                .iter_mut()
+                .find(|h| h.id == def.id)
+            {
                 Some(slot) => *slot = def,
                 None => self.part_library.shared_holes.push(def),
             }
@@ -2113,7 +2433,10 @@ impl Doc {
                             let id = h.id.clone();
                             *h = HoleFeature { id, ..n.clone() };
                         } else if !list.iter().any(|h| same_hole(h, n)) {
-                            list.push(HoleFeature { id: new_id("hole"), ..n.clone() });
+                            list.push(HoleFeature {
+                                id: new_id("hole"),
+                                ..n.clone()
+                            });
                         }
                     }
                     Some(_) => {}
@@ -2122,7 +2445,10 @@ impl Doc {
             // 編輯場景新打的孔：每個連結零件補一份
             for n in new.iter().filter(|n| !old.iter().any(|o| o.id == n.id)) {
                 if !list.iter().any(|h| same_hole(h, n)) {
-                    list.push(HoleFeature { id: new_id("hole"), ..n.clone() });
+                    list.push(HoleFeature {
+                        id: new_id("hole"),
+                        ..n.clone()
+                    });
                 }
             }
             for h in list.iter_mut() {
@@ -2147,7 +2473,10 @@ impl Doc {
                             let id = h.id.clone();
                             *h = SharedHoleFeature { id, ..n.clone() };
                         } else if !list.iter().any(|h| same_shared(h, n)) {
-                            list.push(SharedHoleFeature { id: new_id("shole"), ..n.clone() });
+                            list.push(SharedHoleFeature {
+                                id: new_id("shole"),
+                                ..n.clone()
+                            });
                         }
                     }
                     Some(_) => {}
@@ -2155,7 +2484,10 @@ impl Doc {
             }
             for n in new.iter().filter(|n| !old.iter().any(|o| o.id == n.id)) {
                 if !list.iter().any(|h| same_shared(h, n)) {
-                    list.push(SharedHoleFeature { id: new_id("shole"), ..n.clone() });
+                    list.push(SharedHoleFeature {
+                        id: new_id("shole"),
+                        ..n.clone()
+                    });
                 }
             }
             for h in list.iter_mut() {
@@ -2185,18 +2517,39 @@ impl Doc {
                             }
                         }
                     }
-                    SceneNode::Group(g) => {
-                        walk(&mut g.children, part_id, old_holes, old_shared, new_holes, new_shared, world)
-                    }
+                    SceneNode::Group(g) => walk(
+                        &mut g.children,
+                        part_id,
+                        old_holes,
+                        old_shared,
+                        new_holes,
+                        new_shared,
+                        world,
+                    ),
                     _ => {}
                 }
             }
         }
-        walk(&mut self.nodes, part_id, old_holes, old_shared, new_holes, new_shared, world);
-        if let Some(entry) = self.part_library.parts.iter_mut().find(|p| p.part_id == part_id) {
+        walk(
+            &mut self.nodes,
+            part_id,
+            old_holes,
+            old_shared,
+            new_holes,
+            new_shared,
+            world,
+        );
+        if let Some(entry) = self
+            .part_library
+            .parts
+            .iter_mut()
+            .find(|p| p.part_id == part_id)
+        {
             entry.holes = new_holes.iter().map(|h| transform_hole(h, world)).collect();
-            entry.shared_holes =
-                new_shared.iter().map(|h| transform_shared_hole(h, world)).collect();
+            entry.shared_holes = new_shared
+                .iter()
+                .map(|h| transform_shared_hole(h, world))
+                .collect();
         }
         true
     }
@@ -2256,7 +2609,17 @@ impl Doc {
         countersink: Option<HoleCountersink>,
         max_turns: Option<f64>,
     ) -> Result<String, String> {
-        self.add_hole_spec_full(name, diameter, thread, pitch, depth, countersink, max_turns, None, false)
+        self.add_hole_spec_full(
+            name,
+            diameter,
+            thread,
+            pitch,
+            depth,
+            countersink,
+            max_turns,
+            None,
+            false,
+        )
     }
 
     /// 新增螺紋孔規格（含牙型 `profile` 與旋向 `left_hand`，
@@ -2309,7 +2672,16 @@ impl Doc {
         max_turns: Option<f64>,
     ) -> Result<(), String> {
         self.update_hole_spec_full(
-            spec_id, name, diameter, thread, pitch, depth, countersink, max_turns, None, false,
+            spec_id,
+            name,
+            diameter,
+            thread,
+            pitch,
+            depth,
+            countersink,
+            max_turns,
+            None,
+            false,
         )
     }
 
@@ -2372,7 +2744,10 @@ impl Doc {
                 Some(SceneNode::Solid(sol)) => Some(sol.holes.as_slice()),
                 _ => None,
             },
-            HoleTarget::Instance { assembly_id, instance_id } => match assembly_id {
+            HoleTarget::Instance {
+                assembly_id,
+                instance_id,
+            } => match assembly_id {
                 Some(aid) => self
                     .assembly(aid)?
                     .instances
@@ -2393,7 +2768,10 @@ impl Doc {
                 Some(SceneNode::Solid(sol)) => Some(&mut sol.holes),
                 _ => None,
             },
-            HoleTarget::Instance { assembly_id, instance_id } => match assembly_id {
+            HoleTarget::Instance {
+                assembly_id,
+                instance_id,
+            } => match assembly_id {
                 Some(aid) => match self.find_mut(aid) {
                     Some(SceneNode::Assembly(a)) => a
                         .instances
@@ -2609,12 +2987,10 @@ impl Doc {
         to_spec_id: &str,
         scope: Option<(Option<&str>, &str)>,
     ) -> Result<usize, String> {
-        let target = scope.map(|(assembly_id, instance_id)| {
-            HoleTarget::instance(assembly_id, instance_id)
-        });
+        let target =
+            scope.map(|(assembly_id, instance_id)| HoleTarget::instance(assembly_id, instance_id));
         self.replace_hole_spec_target(from_spec_id, to_spec_id, target.as_ref())
     }
-
 
     // ---------- 共用孔（V0.21 草圖外型） ----------
 
@@ -2629,18 +3005,22 @@ impl Doc {
             nodes
                 .iter()
                 .map(|n| match n {
-                    SceneNode::Solid(sol) => {
-                        sol.shared_holes.iter().filter(|h| h.shared_id == shared_id).count()
-                    }
+                    SceneNode::Solid(sol) => sol
+                        .shared_holes
+                        .iter()
+                        .filter(|h| h.shared_id == shared_id)
+                        .count(),
                     SceneNode::Assembly(a) => a
                         .instances
                         .iter()
                         .flat_map(|i| &i.shared_holes)
                         .filter(|h| h.shared_id == shared_id)
                         .count(),
-                    SceneNode::Instance(i) => {
-                        i.shared_holes.iter().filter(|h| h.shared_id == shared_id).count()
-                    }
+                    SceneNode::Instance(i) => i
+                        .shared_holes
+                        .iter()
+                        .filter(|h| h.shared_id == shared_id)
+                        .count(),
                     SceneNode::Group(g) => walk(&g.children, shared_id),
                     SceneNode::Sketch(_) => 0,
                 })
@@ -2685,7 +3065,11 @@ impl Doc {
     /// 從一張草圖擷取共用孔外型：圖元＋約束整份複製，外框中心正規化為
     /// 原點（約束不引用原點，平移不影響）。原草圖不動、不產生已挖洞。
     /// 這是來源不是草圖擠出差集時的替代擷取方式。回傳新共用孔 id。
-    pub fn add_shared_hole_from_sketch(&mut self, sketch_id: &str, name: &str) -> Result<String, String> {
+    pub fn add_shared_hole_from_sketch(
+        &mut self,
+        sketch_id: &str,
+        name: &str,
+    ) -> Result<String, String> {
         let (mut entities, constraints) = match self.find(sketch_id) {
             Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
             Some(_) => return Err("請選取一張草圖，或選取已用草圖擠出差集挖孔的實體".into()),
@@ -2694,8 +3078,8 @@ impl Doc {
         if entities.is_empty() {
             return Err("這張草圖沒有圖元，無法擷取共用孔外型".into());
         }
-        let center = entities_bbox_center(&entities)
-            .ok_or_else(|| "共用孔草圖外型不正確".to_owned())?;
+        let center =
+            entities_bbox_center(&entities).ok_or_else(|| "共用孔草圖外型不正確".to_owned())?;
         translate_entities(&mut entities, [-center[0], -center[1]]);
         self.add_shared_hole(name.to_owned(), entities, constraints, [0.0, 0.0], 0.0)
     }
@@ -2706,7 +3090,11 @@ impl Doc {
     /// 重挖。深度沿用原擠出距離（盲孔；貫穿與否原幾何看不出來，使用者
     /// 之後挖新洞時再選）。來源不是草圖擠出差集（布林差集實體、面推拉、
     /// 基本形體等）回明確提示，請改選草圖擷取。回傳 `(共用孔 id, 已挖洞 id)`。
-    pub fn capture_shared_hole(&mut self, solid_id: &str, name: &str) -> Result<(String, String), String> {
+    pub fn capture_shared_hole(
+        &mut self,
+        solid_id: &str,
+        name: &str,
+    ) -> Result<(String, String), String> {
         if name.trim().is_empty() {
             return Err("共用孔名稱不可空白".into());
         }
@@ -2718,7 +3106,11 @@ impl Doc {
             Some(_) => return Err("請選取已用草圖擠出差集挖孔的一般實體".into()),
             None => return Err("找不到要擷取共用孔的實體".into()),
         };
-        let Geom::Bool { op: BoolOp::Cut, groups } = &geom else {
+        let Geom::Bool {
+            op: BoolOp::Cut,
+            groups,
+        } = &geom
+        else {
             return Err(
                 "這個實體最近一次操作不是草圖擠出差集，擷取不到孔外型；請先用草圖擠出差集挖孔，或選取草圖擷取外型"
                     .into(),
@@ -2740,12 +3132,18 @@ impl Doc {
             );
         };
         let operand = groups[gi][oi].clone();
-        let Geom::Extrude { profile, dist, draft } = &operand.geom else {
+        let Geom::Extrude {
+            profile,
+            dist,
+            draft,
+        } = &operand.geom
+        else {
             unreachable!("已確認是擠出刀具");
         };
         if !dist.is_finite() || *dist >= -1e-9 {
             return Err(
-                "這個差集擠出的方向不是往實體內挖（距離須為負），無法擷取；請改選草圖擷取外型".into(),
+                "這個差集擠出的方向不是往實體內挖（距離須為負），無法擷取；請改選草圖擷取外型"
+                    .into(),
             );
         }
         // 刀具矩陣欄向量：X/Y 是草圖面內方向、Z 是草圖法向（外法線），
@@ -2766,19 +3164,32 @@ impl Doc {
         let mut entities = profile.entities.clone();
         translate_entities(&mut entities, [-profile.point[0], -profile.point[1]]);
         // 先建定義（驗證失敗不改實體），再把原刀具換成連結的已挖洞
-        let shared_id = self.add_shared_hole(name.to_owned(), entities, Vec::new(), [0.0, 0.0], *draft)?;
+        let shared_id =
+            self.add_shared_hole(name.to_owned(), entities, Vec::new(), [0.0, 0.0], *draft)?;
         let mut groups = groups.clone();
         groups[gi].remove(oi);
         groups.retain(|g| !g.is_empty());
         let base_geom = if groups.len() == 1 && groups[0].len() == 1 {
-            let only = groups.into_iter().next().unwrap().into_iter().next().unwrap();
+            let only = groups
+                .into_iter()
+                .next()
+                .unwrap()
+                .into_iter()
+                .next()
+                .unwrap();
             if only.m == DMat4::IDENTITY.to_cols_array() {
                 only.geom
             } else {
-                Geom::Bool { op: BoolOp::Union, groups: vec![vec![only]] }
+                Geom::Bool {
+                    op: BoolOp::Union,
+                    groups: vec![vec![only]],
+                }
             }
         } else {
-            Geom::Bool { op: BoolOp::Cut, groups }
+            Geom::Bool {
+                op: BoolOp::Cut,
+                groups,
+            }
         };
         let feature_id = new_id("shole");
         let Some(SceneNode::Solid(sol)) = self.find_mut(solid_id) else {
@@ -2802,7 +3213,12 @@ impl Doc {
         if name.is_empty() {
             return false;
         }
-        let Some(def) = self.part_library.shared_holes.iter_mut().find(|h| h.id == shared_id) else {
+        let Some(def) = self
+            .part_library
+            .shared_holes
+            .iter_mut()
+            .find(|h| h.id == shared_id)
+        else {
             return false;
         };
         def.name = name.to_owned();
@@ -2820,9 +3236,18 @@ impl Doc {
         let Some(old) = self.shared_hole(shared_id).cloned() else {
             return Err("找不到共用孔".into());
         };
-        let next = SharedHole { entities, constraints, ..old };
+        let next = SharedHole {
+            entities,
+            constraints,
+            ..old
+        };
         next.validate()?;
-        let Some(def) = self.part_library.shared_holes.iter_mut().find(|h| h.id == shared_id) else {
+        let Some(def) = self
+            .part_library
+            .shared_holes
+            .iter_mut()
+            .find(|h| h.id == shared_id)
+        else {
             return Err("找不到共用孔".into());
         };
         *def = next;
@@ -2849,7 +3274,10 @@ impl Doc {
                 Some(SceneNode::Solid(sol)) => Some(sol.shared_holes.as_slice()),
                 _ => None,
             },
-            SharedHoleTarget::Instance { assembly_id, instance_id } => match assembly_id {
+            SharedHoleTarget::Instance {
+                assembly_id,
+                instance_id,
+            } => match assembly_id {
                 Some(aid) => self
                     .assembly(aid)?
                     .instances
@@ -2864,13 +3292,19 @@ impl Doc {
         }
     }
 
-    fn shared_hole_list_mut(&mut self, target: &SharedHoleTarget) -> Option<&mut Vec<SharedHoleFeature>> {
+    fn shared_hole_list_mut(
+        &mut self,
+        target: &SharedHoleTarget,
+    ) -> Option<&mut Vec<SharedHoleFeature>> {
         match target {
             SharedHoleTarget::Solid(id) => match self.find_mut(id) {
                 Some(SceneNode::Solid(sol)) => Some(&mut sol.shared_holes),
                 _ => None,
             },
-            SharedHoleTarget::Instance { assembly_id, instance_id } => match assembly_id {
+            SharedHoleTarget::Instance {
+                assembly_id,
+                instance_id,
+            } => match assembly_id {
                 Some(aid) => match self.find_mut(aid) {
                     Some(SceneNode::Assembly(a)) => a
                         .instances
@@ -2889,7 +3323,8 @@ impl Doc {
 
     /// 某宿主的共用孔已挖洞清單（複本，UI 顯示用）；宿主不存在回 `None`。
     pub fn shared_holes_for(&self, target: &SharedHoleTarget) -> Option<Vec<SharedHoleFeature>> {
-        self.shared_hole_list(target).map(<[SharedHoleFeature]>::to_vec)
+        self.shared_hole_list(target)
+            .map(<[SharedHoleFeature]>::to_vec)
     }
 
     /// 用共用孔外型在宿主上挖一個洞：位置／方向／面內基準是宿主局部
@@ -2922,7 +3357,9 @@ impl Doc {
         // 面內基準：x_dir 投影到打孔面；退化（與法線平行）時取任意垂直軸
         let mut x_dir = (x - direction * x.dot(direction)).normalize_or_zero();
         if x_dir.length_squared() <= 1e-18 {
-            let helper = if direction.x.abs() <= direction.y.abs() && direction.x.abs() <= direction.z.abs() {
+            let helper = if direction.x.abs() <= direction.y.abs()
+                && direction.x.abs() <= direction.z.abs()
+            {
                 DVec3::X
             } else if direction.y.abs() <= direction.z.abs() {
                 DVec3::Y
@@ -2959,7 +3396,11 @@ impl Doc {
     /// 是否有共用孔定義或任何已挖洞（決定 `.d123` 是否需要寫版本 7）。
     pub fn has_shared_hole_data(&self) -> bool {
         if !self.part_library.shared_holes.is_empty()
-            || self.part_library.parts.iter().any(|p| !p.shared_holes.is_empty())
+            || self
+                .part_library
+                .parts
+                .iter()
+                .any(|p| !p.shared_holes.is_empty())
         {
             return true;
         }
@@ -3000,12 +3441,7 @@ impl Doc {
     /// 覆寫深度變回規格深度），存回就遺失，所以必須升 8 讓舊版
     /// 明確拒絕（比照版本 6 的孔、版本 7 的共用孔）。
     pub fn has_solid_hole_data(&self) -> bool {
-        if self
-            .part_library
-            .parts
-            .iter()
-            .any(|p| !p.holes.is_empty())
-        {
+        if self.part_library.parts.iter().any(|p| !p.holes.is_empty()) {
             return true;
         }
         fn any_override(holes: &[HoleFeature]) -> bool {
@@ -3014,9 +3450,7 @@ impl Doc {
         fn walk(nodes: &[SceneNode]) -> bool {
             nodes.iter().any(|n| match n {
                 SceneNode::Solid(sol) => !sol.holes.is_empty(),
-                SceneNode::Assembly(a) => {
-                    a.instances.iter().any(|i| any_override(&i.holes))
-                }
+                SceneNode::Assembly(a) => a.instances.iter().any(|i| any_override(&i.holes)),
                 SceneNode::Instance(i) => any_override(&i.holes),
                 SceneNode::Group(g) => walk(&g.children),
                 SceneNode::Sketch(_) => false,
@@ -3107,7 +3541,8 @@ impl Doc {
             if let Some(n) = self.get_mut(id) {
                 let t = n.transform_mut();
                 let p = pv + q * (DVec3::from_array(t.p) - pv);
-                let nq = (q * DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize()).normalize();
+                let nq =
+                    (q * DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize()).normalize();
                 t.p = [p.x, p.y, p.z];
                 t.q = [nq.x, nq.y, nq.z, nq.w];
             }
@@ -3135,7 +3570,9 @@ impl Doc {
 
     /// 智慧縮放：在最上層物體自身座標（不含縮放）中套用 `x' = factor * x + offset`。
     pub fn resize(&mut self, id: &str, factor: Vec3, offset: Vec3) -> bool {
-        let Some(n) = self.get_mut(id) else { return false };
+        let Some(n) = self.get_mut(id) else {
+            return false;
+        };
         let t = n.transform_mut();
         let q = DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize();
         t.p = (DVec3::from_array(t.p) + q * DVec3::from_array(offset)).to_array();
@@ -3212,7 +3649,8 @@ impl Doc {
 
     /// 節點材質引用解析成自訂材質定義（沒有引用或定義不存在時 None）。
     pub fn resolve_custom<'a>(&'a self, mat: Option<&MaterialSpec>) -> Option<&'a CustomMaterial> {
-        mat.and_then(|m| m.custom.as_deref()).and_then(|id| self.custom_material(id))
+        mat.and_then(|m| m.custom.as_deref())
+            .and_then(|id| self.custom_material(id))
     }
 
     /// 引用某自訂材質的實體數（刪除前檢查用）。
@@ -3221,9 +3659,11 @@ impl Doc {
             nodes
                 .iter()
                 .map(|n| match n {
-                    SceneNode::Solid(s) => {
-                        usize::from(s.mat.as_ref().is_some_and(|m| m.custom.as_deref() == Some(id)))
-                    }
+                    SceneNode::Solid(s) => usize::from(
+                        s.mat
+                            .as_ref()
+                            .is_some_and(|m| m.custom.as_deref() == Some(id)),
+                    ),
                     SceneNode::Group(g) => walk(&g.children, id),
                     _ => 0,
                 })
@@ -3277,7 +3717,11 @@ impl Doc {
         walk(&self.nodes)
     }
 
-    pub fn set_prim_params(&mut self, id: &str, params: BTreeMap<String, f64>) -> Result<(), String> {
+    pub fn set_prim_params(
+        &mut self,
+        id: &str,
+        params: BTreeMap<String, f64>,
+    ) -> Result<(), String> {
         let Some(SceneNode::Solid(s)) = self.find_mut(id) else {
             return Err("找不到對應的基本形體實體".into());
         };
@@ -3342,7 +3786,9 @@ impl Doc {
         let mut sum = [0.0; 3];
         for m in &members {
             let p = m.transform().p;
-            sum[0] += p[0]; sum[1] += p[1]; sum[2] += p[2];
+            sum[0] += p[0];
+            sum[1] += p[1];
+            sum[2] += p[2];
         }
         let k = members.len() as f64;
         let c = [sum[0] / k, sum[1] / k, sum[2] / k];
@@ -3365,7 +3811,11 @@ impl Doc {
             id: gid.clone(),
             name,
             auto,
-            t: Transform { p: c, q: [0.0, 0.0, 0.0, 1.0], s: [1.0, 1.0, 1.0] },
+            t: Transform {
+                p: c,
+                q: [0.0, 0.0, 0.0, 1.0],
+                s: [1.0, 1.0, 1.0],
+            },
             children: members,
             hidden: false,
         });
@@ -3483,7 +3933,11 @@ impl Doc {
         }
         for n in &mut out {
             rehost(n, &map);
-            let trimmed = n.name().trim_end_matches(|c: char| c.is_ascii_digit()).trim_end().to_owned();
+            let trimmed = n
+                .name()
+                .trim_end_matches(|c: char| c.is_ascii_digit())
+                .trim_end()
+                .to_owned();
             match n.auto().map(|a| a.key.clone()) {
                 // 自動名稱的副本沿用同一個 key，編號接在後面
                 Some(key) => {
@@ -3602,7 +4056,11 @@ impl Doc {
                                 part: Some(inst.proto_id),
                             },
                         };
-                        let geom = apply_shared_holes(apply_holes(geom, &inst.holes, specs), &inst.shared_holes, shared);
+                        let geom = apply_shared_holes(
+                            apply_holes(geom, &inst.holes, specs),
+                            &inst.shared_holes,
+                            shared,
+                        );
                         let proto_color = a
                             .protos
                             .iter()
@@ -3621,10 +4079,13 @@ impl Doc {
                             .iter()
                             .find(|p| p.proto_id == inst.proto_id)
                             .and_then(|p| p.name.as_deref());
-                        let name: std::borrow::Cow<'a, str> = match inst.name.as_deref().or(proto_name) {
-                            Some(n) => std::borrow::Cow::Borrowed(n),
-                            None => std::borrow::Cow::Owned(format!("零件 #{}", inst.proto_id + 1)),
-                        };
+                        let name: std::borrow::Cow<'a, str> =
+                            match inst.name.as_deref().or(proto_name) {
+                                Some(n) => std::borrow::Cow::Borrowed(n),
+                                None => {
+                                    std::borrow::Cow::Owned(format!("零件 #{}", inst.proto_id + 1))
+                                }
+                            };
                         out.push(FlatSolid {
                             id: &inst.id,
                             name,
@@ -3649,8 +4110,16 @@ impl Doc {
                             part: Some(e.proto_id),
                         };
                         // 顏色優先序：Instance 覆寫 → 零件預設色 → 預設色
-                        let geom = apply_shared_holes(apply_holes(geom, &i.holes, specs), &i.shared_holes, shared);
-                        let color: &str = i.color.as_deref().or(e.color.as_deref()).unwrap_or(DEFAULT_COLOR);
+                        let geom = apply_shared_holes(
+                            apply_holes(geom, &i.holes, specs),
+                            &i.shared_holes,
+                            shared,
+                        );
+                        let color: &str = i
+                            .color
+                            .as_deref()
+                            .or(e.color.as_deref())
+                            .unwrap_or(DEFAULT_COLOR);
                         out.push(FlatSolid {
                             id: &i.id,
                             name: std::borrow::Cow::Borrowed(&i.name),
@@ -3670,7 +4139,17 @@ impl Doc {
         }
         let mut out = Vec::new();
         for n in &self.nodes {
-            walk(n, &self.part_library, &self.hole_specs, &self.part_library.shared_holes, DMat4::IDENTITY, n.id(), false, include_hidden, &mut out);
+            walk(
+                n,
+                &self.part_library,
+                &self.hole_specs,
+                &self.part_library.shared_holes,
+                DMat4::IDENTITY,
+                n.id(),
+                false,
+                include_hidden,
+                &mut out,
+            );
         }
         out
     }
@@ -3791,12 +4270,7 @@ impl Doc {
     /// 世界位置。隱藏中的也收集，讓爆炸中心不因隱藏／顯示而跳動；
     /// 孤兒 Instance（零件庫條目遺失、flatten 不輸出）不收集。
     fn explode_items(&self) -> Vec<ExplodeItem> {
-        fn walk(
-            nodes: &[SceneNode],
-            lib: &PartLibrary,
-            parent: DMat4,
-            out: &mut Vec<ExplodeItem>,
-        ) {
+        fn walk(nodes: &[SceneNode], lib: &PartLibrary, parent: DMat4, out: &mut Vec<ExplodeItem>) {
             for n in nodes {
                 let w = parent * t_to_mat(n.transform());
                 match n {
@@ -3835,7 +4309,10 @@ impl Doc {
             if !self.explode_ids.iter().any(|id| id == n.id()) {
                 continue;
             }
-            if matches!(n, SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Group(_)) {
+            if matches!(
+                n,
+                SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Group(_)
+            ) {
                 out.push(ExplodeItem {
                     id: n.id().to_owned(),
                     assembly_id: None,
@@ -3930,7 +4407,12 @@ impl Doc {
                 for p in contours.iter().flatten() {
                     bbox = Some(match bbox {
                         None => [p[0], p[1], p[0], p[1]],
-                        Some(b) => [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])],
+                        Some(b) => [
+                            b[0].min(p[0]),
+                            b[1].min(p[1]),
+                            b[2].max(p[0]),
+                            b[3].max(p[1]),
+                        ],
                     });
                 }
             }
@@ -3948,14 +4430,25 @@ impl Doc {
     }
 
     pub fn sketches(&self, include_hidden: bool) -> Vec<FlatSketch<'_>> {
-        fn walk<'a>(n: &'a SceneNode, parent: DMat4, top_id: &'a str, hidden: bool, include_hidden: bool, out: &mut Vec<FlatSketch<'a>>) {
+        fn walk<'a>(
+            n: &'a SceneNode,
+            parent: DMat4,
+            top_id: &'a str,
+            hidden: bool,
+            include_hidden: bool,
+            out: &mut Vec<FlatSketch<'a>>,
+        ) {
             let h = hidden || n.hidden();
             if h && !include_hidden {
                 return;
             }
             let w = parent * t_to_mat(n.transform());
             match n {
-                SceneNode::Sketch(sk) => out.push(FlatSketch { node: sk, world: w, top_id }),
+                SceneNode::Sketch(sk) => out.push(FlatSketch {
+                    node: sk,
+                    world: w,
+                    top_id,
+                }),
                 SceneNode::Group(g) => {
                     for c in &g.children {
                         walk(c, w, top_id, h, include_hidden, out);
@@ -3971,7 +4464,11 @@ impl Doc {
         out
     }
 
-    pub fn make_boolean(&self, op: BoolOp, ids: &[String]) -> Result<(Geom, Transform, String, Option<MaterialSpec>), String> {
+    pub fn make_boolean(
+        &self,
+        op: BoolOp,
+        ids: &[String],
+    ) -> Result<(Geom, Transform, String, Option<MaterialSpec>), String> {
         if ids.len() < 2 {
             return Err("請至少選取兩個物體".into());
         }
@@ -4011,7 +4508,10 @@ impl Doc {
                         mat = f.mat.cloned();
                     }
                     let m = (inv * f.world).to_cols_array();
-                    Operand { geom: f.geom.clone().into_owned(), m }
+                    Operand {
+                        geom: f.geom.clone().into_owned(),
+                        m,
+                    }
                 })
                 .collect();
             if grp.is_empty() {
@@ -4021,13 +4521,25 @@ impl Doc {
         }
         Ok((
             Geom::Bool { op, groups },
-            Transform { p: tgt_t.p, q: tgt_t.q, s: [1.0, 1.0, 1.0] },
+            Transform {
+                p: tgt_t.p,
+                q: tgt_t.q,
+                s: [1.0, 1.0, 1.0],
+            },
             color,
             mat,
         ))
     }
 
-    pub fn commit_boolean(&mut self, op: BoolOp, ids: &[String], geom: Geom, t: Transform, color: String, mat: Option<MaterialSpec>) -> String {
+    pub fn commit_boolean(
+        &mut self,
+        op: BoolOp,
+        ids: &[String],
+        geom: Geom,
+        t: Transform,
+        color: String,
+        mat: Option<MaterialSpec>,
+    ) -> String {
         let first_idx = self
             .nodes
             .iter()
@@ -4039,14 +4551,28 @@ impl Doc {
         let pos = first_idx.min(self.nodes.len());
         self.nodes.insert(
             pos,
-            SceneNode::Solid(SolidNode { id: sid.clone(), name, auto: Some(auto), t, geom, color, mat, hidden: false, holes: Vec::new(), shared_holes: Vec::new() }),
+            SceneNode::Solid(SolidNode {
+                id: sid.clone(),
+                name,
+                auto: Some(auto),
+                t,
+                geom,
+                color,
+                mat,
+                hidden: false,
+                holes: Vec::new(),
+                shared_holes: Vec::new(),
+            }),
         );
         sid
     }
 
     pub fn add_annotation(&mut self, kind: AnnotationKind) -> String {
         let id = new_id("a");
-        self.annotations.push(Annotation { id: id.clone(), kind });
+        self.annotations.push(Annotation {
+            id: id.clone(),
+            kind,
+        });
         id
     }
 
@@ -4088,7 +4614,8 @@ impl Doc {
             0.0
         };
         self.explode_ids = data.explode_ids;
-        self.explode_ids.retain(|id| self.nodes.iter().any(|n| n.id() == id));
+        self.explode_ids
+            .retain(|id| self.nodes.iter().any(|n| n.id() == id));
         // 顯示單位無條件覆寫：載入哪個檔案就用哪個檔案的單位（舊檔為 mm）
         self.display_unit = data.display_unit;
         self.custom_materials = data.custom_materials;
@@ -4175,7 +4702,9 @@ impl Doc {
         // 已被忽略的 arg），在這裡清掉、保留 name 文字，顯示與存檔
         // 都回到原格式。既有節點 auto（方塊／差集實體等）不動。
         fn strip_foreign_auto(n: &mut SceneNode) {
-            if n.auto().is_some_and(|a| !NODE_AUTO_KEYS.contains(&a.key.as_str())) {
+            if n.auto()
+                .is_some_and(|a| !NODE_AUTO_KEYS.contains(&a.key.as_str()))
+            {
                 n.set_auto(None);
             }
             if let SceneNode::Group(g) = n {
@@ -4264,7 +4793,8 @@ impl Doc {
     }
 
     pub fn parse_project_json(text: &str) -> Result<DocData, String> {
-        let p: ProjectFile = serde_json::from_str(text).map_err(|_| "檔案格式不正確（不是 Drawing123D 專案檔）".to_owned())?;
+        let p: ProjectFile = serde_json::from_str(text)
+            .map_err(|_| "檔案格式不正確（不是 Drawing123D 專案檔）".to_owned())?;
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
@@ -4322,7 +4852,13 @@ fn geom_bounds(g: &Geom) -> Option<(DVec3, DVec3)> {
     match g {
         Geom::Prim { kind, params } => {
             let defs = kind.default_params();
-            let get = |k: &str| params.get(k).or_else(|| defs.get(k)).copied().unwrap_or(0.0);
+            let get = |k: &str| {
+                params
+                    .get(k)
+                    .or_else(|| defs.get(k))
+                    .copied()
+                    .unwrap_or(0.0)
+            };
             let (lo, hi) = match kind {
                 PrimKind::Box | PrimKind::Wedge => (
                     DVec3::new(-get("w") / 2.0, -get("d") / 2.0, 0.0),
@@ -4366,7 +4902,11 @@ fn geom_bounds(g: &Geom) -> Option<(DVec3, DVec3)> {
             }
             acc
         }
-        Geom::Extrude { profile, dist, draft } => {
+        Geom::Extrude {
+            profile,
+            dist,
+            draft,
+        } => {
             let c = entities_bbox_center(&profile.entities)?;
             let e = entities_bbox_half_extent(&profile.entities)? + draft.abs() * dist.abs();
             Some((
@@ -4388,12 +4928,21 @@ fn geom_bounds(g: &Geom) -> Option<(DVec3, DVec3)> {
         Geom::Fillet { base, .. } | Geom::Chamfer { base, .. } | Geom::Shell { base, .. } => {
             geom_bounds(base)
         }
-        Geom::EdgeTweak { base, delta, .. } => geom_bounds(base)
-            .map(|b| expand(b, DVec3::from_array(*delta).abs())),
-        Geom::TextExtrude { contours, dist, embed, .. } => {
+        Geom::EdgeTweak { base, delta, .. } => {
+            geom_bounds(base).map(|b| expand(b, DVec3::from_array(*delta).abs()))
+        }
+        Geom::TextExtrude {
+            contours,
+            dist,
+            embed,
+            ..
+        } => {
             let mut acc = None;
             for p in contours.iter().flatten() {
-                grow(&mut acc, DVec3::new(p[0], p[1], embed.map_or(0.0, |e| -e.abs())));
+                grow(
+                    &mut acc,
+                    DVec3::new(p[0], p[1], embed.map_or(0.0, |e| -e.abs())),
+                );
                 grow(&mut acc, DVec3::new(p[0], p[1], *dist));
             }
             acc
@@ -4447,9 +4996,7 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
             continue;
         }
         let outward = DVec3::from_array(hole.direction);
-        if outward.to_array().iter().any(|v| !v.is_finite())
-            || outward.length_squared() <= 1e-18
-        {
+        if outward.to_array().iter().any(|v| !v.is_finite()) || outward.length_squared() <= 1e-18 {
             continue;
         }
         let outward = outward.normalize();
@@ -4478,7 +5025,12 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
             // FALLBACK_THREAD_TURNS。貫穿先估宿主厚度只切需要的
             // 牙長：薄宿主切滿固定上限是螺孔顯示慢的主因之一。
             // 超過上限的其餘孔壁由底孔圓柱刀具補切。
-            Some(ThreadCut { nominal_diameter: nominal, pitch, profile, left_hand }) => {
+            Some(ThreadCut {
+                nominal_diameter: nominal,
+                pitch,
+                profile,
+                left_hand,
+            }) => {
                 let needed = match depth {
                     Some(d) => Some(d),
                     None => through_thread_depth(&base, hole.position, outward),
@@ -4533,11 +5085,7 @@ fn apply_holes(base: Geom, holes: &[HoleFeature], specs: &[HoleSpec]) -> Geom {
             } else {
                 Geom::Prim {
                     kind: PrimKind::Cylinder,
-                    params: [
-                        ("r".into(), cs.diameter / 2.0),
-                        ("h".into(), cs_length),
-                    ]
-                    .into(),
+                    params: [("r".into(), cs.diameter / 2.0), ("h".into(), cs_length)].into(),
                 }
             };
             cutters.push(Operand { geom, m });
@@ -4582,10 +5130,7 @@ fn apply_shared_holes(base: Geom, holes: &[SharedHoleFeature], defs: &[SharedHol
         }
         let outward = DVec3::from_array(hole.direction);
         let x_in = DVec3::from_array(hole.x_dir);
-        if !outward.is_finite()
-            || outward.length_squared() <= 1e-18
-            || !x_in.is_finite()
-        {
+        if !outward.is_finite() || outward.length_squared() <= 1e-18 || !x_in.is_finite() {
             continue;
         }
         let z = outward.normalize();
@@ -4606,12 +5151,20 @@ fn apply_shared_holes(base: Geom, holes: &[SharedHoleFeature], defs: &[SharedHol
         let size = entities_bbox_half_extent(&def.entities).unwrap_or(1.0);
         let margin = (size * 0.1).clamp(0.1, 2.0);
         let origin = DVec3::from_array(hole.position) + z * margin;
-        let m = DMat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), origin.extend(1.0))
-            .to_cols_array();
+        let m = DMat4::from_cols(
+            x.extend(0.0),
+            y.extend(0.0),
+            z.extend(0.0),
+            origin.extend(1.0),
+        )
+        .to_cols_array();
         let length = margin + hole.depth.unwrap_or(10_000.0);
         cutters.push(Operand {
             geom: Geom::Extrude {
-                profile: ProfileRef { entities: def.entities.clone(), point: def.point },
+                profile: ProfileRef {
+                    entities: def.entities.clone(),
+                    point: def.point,
+                },
                 dist: -length,
                 draft: def.draft,
             },
@@ -4624,7 +5177,10 @@ fn apply_shared_holes(base: Geom, holes: &[SharedHoleFeature], defs: &[SharedHol
     Geom::Bool {
         op: BoolOp::Cut,
         groups: vec![
-            vec![Operand { geom: base, m: DMat4::IDENTITY.to_cols_array() }],
+            vec![Operand {
+                geom: base,
+                m: DMat4::IDENTITY.to_cols_array(),
+            }],
             cutters,
         ],
     }
@@ -4649,7 +5205,13 @@ impl ExplodeItem {
     /// （預設距離 0，除非使用者自己設了覆寫）。
     /// 預設距離：全部實例到中心的最大距離（100% 時每顆往外移這麼多）；
     /// 全部重合時最大距離為 0，改用 50mm，否則滑桿拉了也不動。
-    fn effective(&self, center: DVec3, default_dist: f64, idx: usize, count: usize) -> (DVec3, f64) {
+    fn effective(
+        &self,
+        center: DVec3,
+        default_dist: f64,
+        idx: usize,
+        count: usize,
+    ) -> (DVec3, f64) {
         let dir = match self.dir {
             Some(d) => {
                 let v = DVec3::from_array(d);
@@ -4692,7 +5254,10 @@ fn explode_center(items: &[ExplodeItem]) -> (DVec3, f64) {
         return (DVec3::ZERO, 0.0);
     }
     let center = items.iter().fold(DVec3::ZERO, |acc, it| acc + it.pos) / items.len() as f64;
-    let max_r = items.iter().map(|it| (it.pos - center).length()).fold(0.0_f64, f64::max);
+    let max_r = items
+        .iter()
+        .map(|it| (it.pos - center).length())
+        .fold(0.0_f64, f64::max);
     let default_dist = if max_r > 1e-9 { max_r } else { 50.0 };
     (center, default_dist)
 }
@@ -4705,7 +5270,11 @@ pub struct History {
 
 impl Default for History {
     fn default() -> Self {
-        Self { undo_stack: Vec::new(), redo_stack: Vec::new(), limit: 200 }
+        Self {
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            limit: 200,
+        }
     }
 }
 
@@ -4750,7 +5319,9 @@ impl History {
     }
 }
 
-pub fn vec2_zero() -> Vec2 { [0.0, 0.0] }
+pub fn vec2_zero() -> Vec2 {
+    [0.0, 0.0]
+}
 
 #[cfg(test)]
 mod tests {
@@ -4772,7 +5343,10 @@ mod tests {
         doc.display_unit = LengthUnit::In;
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"display_unit\":\"in\""), "{json}");
-        assert!(json.contains("\"units\":\"mm\""), "檔案座標單位永遠是 mm：{json}");
+        assert!(
+            json.contains("\"units\":\"mm\""),
+            "檔案座標單位永遠是 mm：{json}"
+        );
         let mut back = Doc::default();
         back.load_data(Doc::parse_project_json(&json).unwrap());
         assert_eq!(back.display_unit, LengthUnit::In);
@@ -4793,8 +5367,16 @@ mod tests {
             None,
             Some("矩形面"),
             vec![
-                SketchEntity::Line { id: "a".into(), a: [0.0, 0.0], b: [10.0, 0.0] },
-                SketchEntity::Line { id: "b".into(), a: [10.0, 0.0], b: [10.0, 4.0] },
+                SketchEntity::Line {
+                    id: "a".into(),
+                    a: [0.0, 0.0],
+                    b: [10.0, 0.0],
+                },
+                SketchEntity::Line {
+                    id: "b".into(),
+                    a: [10.0, 0.0],
+                    b: [10.0, 4.0],
+                },
             ],
         );
         let b = doc.sketch_world_bbox(&id).unwrap();
@@ -4818,7 +5400,10 @@ mod tests {
             name: "方塊 1".into(),
             auto: None,
             t: Transform::default(),
-            geom: Geom::Prim { kind: geom::PrimKind::Box, params: [("w".into(), 10.0)].into() },
+            geom: Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: [("w".into(), 10.0)].into(),
+            },
             color: DEFAULT_COLOR.into(),
             mat: None,
             hidden: false,
@@ -4828,7 +5413,16 @@ mod tests {
     }
 
     fn auto_solid(doc: &mut Doc, key: &str, base: &str) -> String {
-        doc.add_auto_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), key, base, None)
+        doc.add_auto_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            key,
+            base,
+            None,
+        )
     }
 
     #[test]
@@ -4860,7 +5454,10 @@ mod tests {
         let clip = vec![doc.get(&id).unwrap().clone()];
         let copy = doc.clone_fresh(&clip);
         assert_eq!(copy[0].name(), "方塊 2");
-        assert_eq!(copy[0].auto(), Some(&AutoName::new("tool.prim_box.label", 2)));
+        assert_eq!(
+            copy[0].auto(),
+            Some(&AutoName::new("tool.prim_box.label", 2))
+        );
     }
 
     #[test]
@@ -4878,7 +5475,17 @@ mod tests {
     fn old_file_names_keep_numbering_after_auto_names() {
         // 舊版存的檔沒有 auto 欄位，只有中文名稱「方塊 1」
         let mut doc = Doc::default();
-        doc.load_data(DocData { nodes: vec![solid("s_1")], annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm, custom_materials: Vec::new(), textures: Vec::new() });
+        doc.load_data(DocData {
+            nodes: vec![solid("s_1")],
+            annotations: Vec::new(),
+            part_library: PartLibrary::default(),
+            hole_specs: Vec::new(),
+            explode_percent: 0.0,
+            explode_ids: Vec::new(),
+            display_unit: LengthUnit::Mm,
+            custom_materials: Vec::new(),
+            textures: Vec::new(),
+        });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
     }
@@ -4890,7 +5497,13 @@ mod tests {
         let mut doc = Doc::default();
         let id = auto_solid(&mut doc, "panel.node.cut_solid", "差集實體");
         let (part_id, created) = doc
-            .add_part_from_solid(&id, "差集實體 1", "ISO-10303-21;".into(), "h".into(), "x.step".into())
+            .add_part_from_solid(
+                &id,
+                "差集實體 1",
+                "ISO-10303-21;".into(),
+                "h".into(),
+                "x.step".into(),
+            )
             .unwrap();
         assert!(created);
         assert_eq!(doc.part(&part_id).unwrap().name, "差集實體 1");
@@ -4902,7 +5515,11 @@ mod tests {
         assert!(doc.rename_part(&part_id, "底座"));
         assert_eq!(doc.part(&part_id).unwrap().name, "底座");
 
-        let circle = vec![geom::SketchEntity::Circle { id: "e_1".into(), c: [0.0, 0.0], r: 2.0 }];
+        let circle = vec![geom::SketchEntity::Circle {
+            id: "e_1".into(),
+            c: [0.0, 0.0],
+            r: 2.0,
+        }];
         let shared = doc
             .add_shared_hole("共用孔 1".into(), circle, Vec::new(), [0.0, 0.0], 0.0)
             .unwrap();
@@ -4911,11 +5528,28 @@ mod tests {
         assert_eq!(doc.shared_hole(&shared).unwrap().name, "圓孔");
 
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
+            .add_hole_spec(
+                "M6 螺孔".into(),
+                5.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                None,
+                None,
+                None,
+            )
             .unwrap();
         assert_eq!(doc.hole_spec(&spec).unwrap().name, "M6 螺孔");
-        doc.update_hole_spec(&spec, "配底座的孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
-            .unwrap();
+        doc.update_hole_spec(
+            &spec,
+            "配底座的孔".into(),
+            5.0,
+            Some("M6 × 1.0".into()),
+            Some(1.0),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(doc.hole_spec(&spec).unwrap().name, "配底座的孔");
 
         // 存檔不出現零件庫／共用孔／孔規格的 auto token，往返名稱不變
@@ -5000,7 +5634,15 @@ mod tests {
     fn auto_field_is_omitted_when_empty_and_optional_on_read() {
         // 沒有自動名稱的物體存檔時不出現 auto 欄位，舊版存的檔也能讀入
         let mut doc = Doc::default();
-        let id = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let id = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         let mut v = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
         assert!(v.get("auto").is_none(), "{v}");
         v["auto"] = serde_json::json!({"key": "tool.prim_box.label", "index": 1});
@@ -5022,13 +5664,21 @@ mod tests {
             Transform::default(),
             None,
             Some("草圖 1"),
-            vec![geom::SketchEntity::Line { id: "e_1".into(), a: [0.0, 0.0], b: [10.0, 0.0] }],
+            vec![geom::SketchEntity::Line {
+                id: "e_1".into(),
+                a: [0.0, 0.0],
+                b: [10.0, 0.0],
+            }],
         );
         let v = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
         assert!(v.get("constraints").is_none(), "{v}");
         let old: SceneNode = serde_json::from_value(v).unwrap();
         assert!(matches!(&old, SceneNode::Sketch(sk) if sk.constraints.is_empty()));
-        let c = SketchConstraint::Horizontal { enabled: true, id: "c_1".into(), line: "e_1".into() };
+        let c = SketchConstraint::Horizontal {
+            enabled: true,
+            id: "c_1".into(),
+            line: "e_1".into(),
+        };
         assert!(doc.set_sketch_constraints(&id, vec![c.clone()]));
         let v = serde_json::to_value(doc.get(&id).unwrap()).unwrap();
         assert_eq!(v["constraints"].as_array().unwrap().len(), 1);
@@ -5043,7 +5693,15 @@ mod tests {
     #[test]
     fn ungroup_leaves_non_group_untouched() {
         let mut doc = Doc::default();
-        let id = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let id = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         assert!(doc.ungroup(&id).is_empty());
         assert_eq!(doc.nodes.len(), 1);
         assert_eq!(doc.nodes[0].id(), id);
@@ -5053,13 +5711,37 @@ mod tests {
     fn load_registers_annotation_ids_from_new_list() {
         use crate::annot::{Annotation, AnnotationKind};
         let mut doc = Doc::default();
-        let dim = AnnotationKind::Dim { a: [0.0; 3], b: [1.0, 0.0, 0.0], offset: None, label: None };
+        let dim = AnnotationKind::Dim {
+            a: [0.0; 3],
+            b: [1.0, 0.0, 0.0],
+            offset: None,
+            label: None,
+        };
         let annotations = vec![
-            Annotation { id: "a_900".into(), kind: dim.clone() },
-            Annotation { id: "a_900".into(), kind: dim.clone() },
+            Annotation {
+                id: "a_900".into(),
+                kind: dim.clone(),
+            },
+            Annotation {
+                id: "a_900".into(),
+                kind: dim.clone(),
+            },
         ];
         // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
-        assert_eq!(doc.load_data(DocData { nodes: Vec::new(), annotations, part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm, custom_materials: Vec::new(), textures: Vec::new() }), 1);
+        assert_eq!(
+            doc.load_data(DocData {
+                nodes: Vec::new(),
+                annotations,
+                part_library: PartLibrary::default(),
+                hole_specs: Vec::new(),
+                explode_percent: 0.0,
+                explode_ids: Vec::new(),
+                display_unit: LengthUnit::Mm,
+                custom_materials: Vec::new(),
+                textures: Vec::new()
+            }),
+            1
+        );
         let ids: Vec<String> = doc.annotations.iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids.len(), 2);
         assert_ne!(ids[0], ids[1]);
@@ -5072,7 +5754,9 @@ mod tests {
         // 模擬開啟另一次執行時存的檔：id 流水號比目前的大
         let base = ID_SEQ.load(Ordering::Relaxed) + 1000;
         let mut doc = Doc::default();
-        let loaded: Vec<SceneNode> = (base..base + 20).map(|n| solid(&format!("s_{n}"))).collect();
+        let loaded: Vec<SceneNode> = (base..base + 20)
+            .map(|n| solid(&format!("s_{n}")))
+            .collect();
         let mut nodes = vec![SceneNode::Group(GroupNode {
             id: format!("g_{}", base + 500),
             name: "群組 1".into(),
@@ -5084,8 +5768,29 @@ mod tests {
         // V16 格式與異常大的號碼都不可讓流水號出錯
         nodes.push(solid("slx2k9a1b7q"));
         nodes.push(solid(&format!("s_{}", u64::MAX)));
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm, custom_materials: Vec::new(), textures: Vec::new() }), 0);
-        let added = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        assert_eq!(
+            doc.load_data(DocData {
+                nodes,
+                annotations: Vec::new(),
+                part_library: PartLibrary::default(),
+                hole_specs: Vec::new(),
+                explode_percent: 0.0,
+                explode_ids: Vec::new(),
+                display_unit: LengthUnit::Mm,
+                custom_materials: Vec::new(),
+                textures: Vec::new()
+            }),
+            0
+        );
+        let added = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         let n: u64 = added.rsplit_once('_').unwrap().1.parse().unwrap();
         assert!(n > base + 500 && n < u64::MAX / 2, "{added}");
     }
@@ -5113,13 +5818,32 @@ mod tests {
             hidden: false,
         });
         let nodes = vec![group, solid("s_5"), solid("s_6"), solid("s_5"), sketch];
-        assert_eq!(doc.load_data(DocData { nodes, annotations: Vec::new(), part_library: PartLibrary::default(), hole_specs: Vec::new(), explode_percent: 0.0, explode_ids: Vec::new(), display_unit: LengthUnit::Mm, custom_materials: Vec::new(), textures: Vec::new() }), 3);
+        assert_eq!(
+            doc.load_data(DocData {
+                nodes,
+                annotations: Vec::new(),
+                part_library: PartLibrary::default(),
+                hole_specs: Vec::new(),
+                explode_percent: 0.0,
+                explode_ids: Vec::new(),
+                display_unit: LengthUnit::Mm,
+                custom_materials: Vec::new(),
+                textures: Vec::new()
+            }),
+            3
+        );
         let mut ids = Vec::new();
         all_ids(&doc.nodes, &mut ids);
         // 第一個出現者保留原 id（草圖宿主仍指向它）
         assert_eq!(&ids[..3], ["g_7", "s_5", "s_6"]);
-        assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "{ids:?}");
-        assert!(matches!(doc.find("k_8"), Some(SceneNode::Sketch(k)) if k.host_id.as_deref() == Some("s_5")));
+        assert_eq!(
+            ids.iter().collect::<std::collections::HashSet<_>>().len(),
+            ids.len(),
+            "{ids:?}"
+        );
+        assert!(
+            matches!(doc.find("k_8"), Some(SceneNode::Sketch(k)) if k.host_id.as_deref() == Some("s_5"))
+        );
     }
 
     #[test]
@@ -5162,10 +5886,15 @@ mod tests {
                 }),
                 ..Default::default()
             },
+            ..Default::default()
         });
         doc.set_material(
             std::slice::from_ref(&id),
-            MaterialSpec { preset: "default".into(), overlay: false, custom: Some("cm_1".into()) },
+            MaterialSpec {
+                preset: "default".into(),
+                overlay: false,
+                custom: Some("cm_1".into()),
+            },
             None,
         );
         let json = doc.to_project_json().unwrap();
@@ -5183,7 +5912,11 @@ mod tests {
         assert_eq!(doc.delete_custom_material("cm_1"), Err(1));
         doc.set_material(
             std::slice::from_ref(&id),
-            MaterialSpec { preset: "default".into(), overlay: false, custom: None },
+            MaterialSpec {
+                preset: "default".into(),
+                overlay: false,
+                custom: None,
+            },
             None,
         );
         assert_eq!(doc.delete_custom_material("cm_1"), Ok(()));
@@ -5239,11 +5972,23 @@ mod tests {
 
     #[test]
     fn snap_face_makes_normals_opposite_and_points_coincide() {
-        let t = Transform { p: [5.0, 6.0, 7.0], ..Default::default() };
+        let t = Transform {
+            p: [5.0, 6.0, 7.0],
+            ..Default::default()
+        };
         let local = t_to_mat(&t).inverse();
         // 一般角度，以及兩法向相同（需翻轉 180°）
-        for to_normal in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.6, 0.0, 0.8]] {
-            let (ps, ns, pt) = (DVec3::new(5.0, 6.0, 17.0), DVec3::Z, DVec3::new(40.0, 2.0, 3.0));
+        for to_normal in [
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+            [0.6, 0.0, 0.8],
+        ] {
+            let (ps, ns, pt) = (
+                DVec3::new(5.0, 6.0, 17.0),
+                DVec3::Z,
+                DVec3::new(40.0, 2.0, 3.0),
+            );
             let out = snap_face_to_face(&t, ps.to_array(), ns.to_array(), pt.to_array(), to_normal);
             let m = t_to_mat(&out);
             let moved = m.transform_point3(local.transform_point3(ps));
@@ -5260,18 +6005,39 @@ mod tests {
             kind: geom::PrimKind::Box,
             params: geom::PrimKind::Box.default_params(),
         };
-        let id = doc.add_solid(b, Transform { p: [10.0, 0.0, 0.0], ..Default::default() }, "方塊", None);
-        doc.rotate(std::slice::from_ref(&id), [0.0, 0.0, 1.0], std::f64::consts::FRAC_PI_2, [0.0, 0.0, 0.0]);
+        let id = doc.add_solid(
+            b,
+            Transform {
+                p: [10.0, 0.0, 0.0],
+                ..Default::default()
+            },
+            "方塊",
+            None,
+        );
+        doc.rotate(
+            std::slice::from_ref(&id),
+            [0.0, 0.0, 1.0],
+            std::f64::consts::FRAC_PI_2,
+            [0.0, 0.0, 0.0],
+        );
         let t = doc.get(&id).unwrap().transform();
         assert!(t.p[0].abs() < 1e-6 && (t.p[1] - 10.0).abs() < 1e-6);
 
-        doc.scale(std::slice::from_ref(&id), [2.0, 1.0, 0.5], Some([0.0, 0.0, 0.0]));
+        doc.scale(
+            std::slice::from_ref(&id),
+            [2.0, 1.0, 0.5],
+            Some([0.0, 0.0, 0.0]),
+        );
         let t2 = doc.get(&id).unwrap().transform();
         assert_eq!(t2.s, [2.0, 1.0, 0.5]);
 
         doc.set_material(
             std::slice::from_ref(&id),
-            MaterialSpec { preset: "brushed-aluminum".into(), overlay: false, custom: None },
+            MaterialSpec {
+                preset: "brushed-aluminum".into(),
+                overlay: false,
+                custom: None,
+            },
             Some("#ff5500"),
         );
         if let SceneNode::Solid(s) = doc.get(&id).unwrap() {
@@ -5281,8 +6047,12 @@ mod tests {
             panic!("expected solid");
         }
 
-        doc.set_prim_params(&id, [("w".into(), 35.0)].into()).unwrap();
-        assert!(doc.set_prim_params(&id, [("w".into(), -5.0)].into()).is_err());
+        doc.set_prim_params(&id, [("w".into(), 35.0)].into())
+            .unwrap();
+        assert!(
+            doc.set_prim_params(&id, [("w".into(), -5.0)].into())
+                .is_err()
+        );
 
         let deg = quat_to_euler_deg(euler_deg_to_quat([15.0, -30.0, 45.0]));
         assert!((deg[0] - 15.0).abs() < 1e-2);
@@ -5324,10 +6094,22 @@ mod tests {
             Some("/tmp/motor.step".into()),
             "ISO-10303-21;".into(),
             vec![
-                AssemblyProto { proto_id: 0, name: None, color: Some("#00ff00".into()) },
-                AssemblyProto { proto_id: 1, name: None, color: None },
+                AssemblyProto {
+                    proto_id: 0,
+                    name: None,
+                    color: Some("#00ff00".into()),
+                },
+                AssemblyProto {
+                    proto_id: 1,
+                    name: None,
+                    color: None,
+                },
             ],
-            vec![assembly_instance("", 0, 0.0), second, assembly_instance("", 0, 40.0)],
+            vec![
+                assembly_instance("", 0, 0.0),
+                second,
+                assembly_instance("", 0, 40.0),
+            ],
         );
         (doc, id)
     }
@@ -5358,7 +6140,15 @@ mod tests {
 
         // 沒有組裝時仍寫版本 2，舊檔（無組裝節點）照常可讀
         let mut plain = Doc::default();
-        plain.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        plain.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         let json = plain.to_project_json().unwrap();
         assert!(json.contains("\"version\":2"), "{json}");
         assert_eq!(Doc::parse_project_json(&json).unwrap().nodes.len(), 1);
@@ -5372,8 +6162,13 @@ mod tests {
         let (mut doc, id) = doc_with_assembly();
         let flat = doc.flatten(false);
         assert_eq!(flat.len(), 3);
-        assert!(flat.iter().all(|f| f.top_id == id && f.instance_id == Some(f.id)));
-        assert!(matches!(&*flat[0].geom, Geom::Imported { part: Some(0), hash, .. } if hash == "hash1"));
+        assert!(
+            flat.iter()
+                .all(|f| f.top_id == id && f.instance_id == Some(f.id))
+        );
+        assert!(
+            matches!(&*flat[0].geom, Geom::Imported { part: Some(0), hash, .. } if hash == "hash1")
+        );
         // 顏色：實例色優先，其次原型色
         assert_eq!(&*flat[0].color, "#00ff00");
         assert_eq!(&*flat[1].color, "#ff0000");
@@ -5411,9 +6206,17 @@ mod tests {
             "hash2".into(),
             None,
             "ISO-10303-21;v2".into(),
-            vec![AssemblyProto { proto_id: 0, name: None, color: None }],
+            vec![AssemblyProto {
+                proto_id: 0,
+                name: None,
+                color: None,
+            }],
             // index 0/1 同 proto；index 2 換了 proto，不保留舊狀態
-            vec![assembly_instance("", 0, 1.0), assembly_instance("", 1, 2.0), assembly_instance("", 1, 3.0)],
+            vec![
+                assembly_instance("", 0, 1.0),
+                assembly_instance("", 1, 2.0),
+                assembly_instance("", 1, 3.0),
+            ],
         );
         assert!(ok);
         let asm = doc.assembly(&id).unwrap();
@@ -5426,7 +6229,15 @@ mod tests {
         assert_eq!(asm.instances[1].color.as_deref(), Some("#123456"));
         assert!(!asm.instances[2].hidden);
         assert_eq!(asm.instances[2].color, None);
-        assert!(!doc.reimport_assembly("asm_nope", "x".into(), "h".into(), None, "d".into(), Vec::new(), Vec::new()));
+        assert!(!doc.reimport_assembly(
+            "asm_nope",
+            "x".into(),
+            "h".into(),
+            None,
+            "d".into(),
+            Vec::new(),
+            Vec::new()
+        ));
     }
 
     #[test]
@@ -5442,7 +6253,11 @@ mod tests {
             "h".into(),
             None,
             "data".into(),
-            vec![AssemblyProto { proto_id: 0, name: None, color: None }],
+            vec![AssemblyProto {
+                proto_id: 0,
+                name: None,
+                color: None,
+            }],
             vec![assembly_instance("i_root", 0, 0.0), child, orphan],
         );
         // parent 指向不存在實例的在 add_assembly 時已清掉
@@ -5450,9 +6265,22 @@ mod tests {
         let clip = doc.copy_nodes(std::slice::from_ref(&id));
         let pasted = doc.paste(&clip, [0.0, 0.0, 0.0]);
         let copy = doc.assembly(&pasted[0]).unwrap();
-        let old_ids: Vec<&str> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.as_str()).collect();
-        assert!(copy.instances.iter().all(|i| !old_ids.contains(&i.id.as_str())));
-        assert_eq!(copy.instances[1].parent.as_deref(), Some(copy.instances[0].id.as_str()));
+        let old_ids: Vec<&str> = doc
+            .assembly(&id)
+            .unwrap()
+            .instances
+            .iter()
+            .map(|i| i.id.as_str())
+            .collect();
+        assert!(
+            copy.instances
+                .iter()
+                .all(|i| !old_ids.contains(&i.id.as_str()))
+        );
+        assert_eq!(
+            copy.instances[1].parent.as_deref(),
+            Some(copy.instances[0].id.as_str())
+        );
         assert_eq!(copy.instances[2].parent, None);
     }
 
@@ -5472,7 +6300,11 @@ mod tests {
         };
         let mut ids: Vec<&str> = vec![asm.id.as_str()];
         ids.extend(asm.instances.iter().map(|i| i.id.as_str()));
-        assert_eq!(ids.iter().collect::<HashSet<_>>().len(), ids.len(), "{ids:?}");
+        assert_eq!(
+            ids.iter().collect::<HashSet<_>>().len(),
+            ids.len(),
+            "{ids:?}"
+        );
     }
 
     #[test]
@@ -5484,18 +6316,36 @@ mod tests {
             knots_v: vec![0.0, 0.0, 1.0, 1.0],
             count_u: 2,
             count_v: 2,
-            points: vec![[0.0, 0.0, 0.0], [0.0, 20.0, 0.0], [10.0, 0.0, 0.0], [10.0, 20.0, 0.0]],
+            points: vec![
+                [0.0, 0.0, 0.0],
+                [0.0, 20.0, 0.0],
+                [10.0, 0.0, 0.0],
+                [10.0, 20.0, 0.0],
+            ],
             weights: vec![1.0; 4],
         };
         let mut doc = Doc::default();
-        doc.add_solid(Geom::nurbs(surface, false), Transform::default(), "自由曲面", None);
+        doc.add_solid(
+            Geom::nurbs(surface, false),
+            Transform::default(),
+            "自由曲面",
+            None,
+        );
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"version\":4"));
         let data = Doc::parse_project_json(&json).unwrap();
         assert_eq!(data.nodes.len(), 1);
 
         let mut plain = Doc::default();
-        plain.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        plain.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         assert!(plain.to_project_json().unwrap().contains("\"version\":2"));
     }
 
@@ -5518,9 +6368,15 @@ mod tests {
         let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
         assert!(part_id.starts_with("part_"));
         // 重複納入被擋
-        assert_eq!(doc.add_part_from_assembly(&id, 0, "螺絲").unwrap_err(), "已在零件庫中");
+        assert_eq!(
+            doc.add_part_from_assembly(&id, 0, "螺絲").unwrap_err(),
+            "已在零件庫中"
+        );
         assert_eq!(doc.part_library.parts.len(), 1);
-        assert_eq!(doc.part_for_proto("hash1", 0).map(|p| p.part_id.as_str()), Some(part_id.as_str()));
+        assert_eq!(
+            doc.part_for_proto("hash1", 0).map(|p| p.part_id.as_str()),
+            Some(part_id.as_str())
+        );
         // proto 0 的兩顆實例被連結，proto 1 的沒有
         let asm = doc.assembly(&id).unwrap();
         assert_eq!(asm.instances[0].part_id.as_deref(), Some(part_id.as_str()));
@@ -5528,7 +6384,10 @@ mod tests {
         assert_eq!(asm.instances[2].part_id.as_deref(), Some(part_id.as_str()));
         assert_eq!(doc.part_ref_count(&part_id), 2);
         // 條目預設色取原型色
-        assert_eq!(doc.part(&part_id).unwrap().color.as_deref(), Some("#00ff00"));
+        assert_eq!(
+            doc.part(&part_id).unwrap().color.as_deref(),
+            Some("#00ff00")
+        );
 
         // 改零件預設色：未覆寫的連結實例跟著變；先給第一顆覆寫色，它就不跟著變
         if let Some(SceneNode::Assembly(a)) = doc.find_mut(&id) {
@@ -5551,22 +6410,39 @@ mod tests {
             0,
             None,
         ));
-        assert_eq!(doc.part(&part_id).unwrap().color.as_deref(), Some("#0000ff"));
+        assert_eq!(
+            doc.part(&part_id).unwrap().color.as_deref(),
+            Some("#0000ff")
+        );
         let flat = doc.flatten(false);
         assert_eq!(flat_imported(&flat[0]), ("hash-screw-v2".into(), Some(0)));
         assert_eq!(flat_imported(&flat[1]), ("hash1".into(), Some(1)));
         assert_eq!(flat_imported(&flat[2]), ("hash-screw-v2".into(), Some(0)));
         assert_eq!(&*flat[2].color, "#0000ff");
-        assert!(!doc.reimport_part("part_nope", "d".into(), "h".into(), "n".into(), None, 0, None));
+        assert!(!doc.reimport_part(
+            "part_nope",
+            "d".into(),
+            "h".into(),
+            "n".into(),
+            None,
+            0,
+            None
+        ));
     }
 
     #[test]
     fn add_instance_shares_part_and_delete_part_is_blocked_while_referenced() {
         let (mut doc, id) = doc_with_assembly();
         let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
-        assert!(doc.add_instance("part_nope", Transform::default()).is_none());
+        assert!(
+            doc.add_instance("part_nope", Transform::default())
+                .is_none()
+        );
 
-        let t = Transform { p: [100.0, 0.0, 0.0], ..Default::default() };
+        let t = Transform {
+            p: [100.0, 0.0, 0.0],
+            ..Default::default()
+        };
         let node_id = doc.add_instance(&part_id, t).unwrap();
         assert_eq!(doc.get(&node_id).unwrap().name(), "螺絲 1");
         assert_eq!(doc.part_ref_count(&part_id), 3);
@@ -5677,22 +6553,44 @@ mod tests {
     #[test]
     fn solid_to_part_library_converts_node_and_shares_geometry() {
         let mut doc = Doc::default();
-        let t = Transform { p: [10.0, 20.0, 0.0], s: [2.0, 1.0, 1.0], ..Default::default() };
+        let t = Transform {
+            p: [10.0, 20.0, 0.0],
+            s: [2.0, 1.0, 1.0],
+            ..Default::default()
+        };
         let solid_id = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             t.clone(),
             "底座",
             Some("#123456"),
         );
         // 失敗不留殘留：名稱空白、節點不存在、blob 空白
-        assert!(doc.add_part_from_solid(&solid_id, "  ", "STEP".into(), "h".into(), "x.step".into()).is_err());
-        assert!(doc.add_part_from_solid("s_nope", "底座", "STEP".into(), "h".into(), "x.step".into()).is_err());
-        assert!(doc.add_part_from_solid(&solid_id, "底座", " ".into(), "h".into(), "x.step".into()).is_err());
+        assert!(
+            doc.add_part_from_solid(&solid_id, "  ", "STEP".into(), "h".into(), "x.step".into())
+                .is_err()
+        );
+        assert!(
+            doc.add_part_from_solid("s_nope", "底座", "STEP".into(), "h".into(), "x.step".into())
+                .is_err()
+        );
+        assert!(
+            doc.add_part_from_solid(&solid_id, "底座", " ".into(), "h".into(), "x.step".into())
+                .is_err()
+        );
         assert!(doc.part_library.is_empty());
         assert!(matches!(doc.get(&solid_id), Some(SceneNode::Solid(_))));
 
         let (part_id, created) = doc
-            .add_part_from_solid(&solid_id, "底座零件", "ISO-10303-21;base".into(), "hash-base".into(), "底座零件.step".into())
+            .add_part_from_solid(
+                &solid_id,
+                "底座零件",
+                "ISO-10303-21;base".into(),
+                "hash-base".into(),
+                "底座零件.step".into(),
+            )
             .unwrap();
         assert!(created);
         // 原節點就地轉 Instance：id／名稱／擺放保留，顏色進零件預設色
@@ -5717,12 +6615,32 @@ mod tests {
         assert_eq!(&*flat[0].color, "#123456");
 
         // 第二個 Instance 共用同一幾何；改預設色／重新匯入全部一起變
-        let second = doc.add_instance(&part_id, Transform { p: [50.0, 0.0, 0.0], ..Default::default() }).unwrap();
+        let second = doc
+            .add_instance(
+                &part_id,
+                Transform {
+                    p: [50.0, 0.0, 0.0],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         assert_eq!(doc.part_ref_count(&part_id), 2);
         assert!(doc.set_part_color(&part_id, Some("#00ff00".into())));
         assert!(doc.flatten(false).iter().all(|f| &*f.color == "#00ff00"));
-        assert!(doc.reimport_part(&part_id, "ISO-10303-21;base-v2".into(), "hash-base-v2".into(), "base-v2.step".into(), None, 0, None));
-        assert!(doc.flatten(false).iter().all(|f| flat_imported(f) == ("hash-base-v2".into(), Some(0))));
+        assert!(doc.reimport_part(
+            &part_id,
+            "ISO-10303-21;base-v2".into(),
+            "hash-base-v2".into(),
+            "base-v2.step".into(),
+            None,
+            0,
+            None
+        ));
+        assert!(
+            doc.flatten(false)
+                .iter()
+                .all(|f| flat_imported(f) == ("hash-base-v2".into(), Some(0)))
+        );
 
         // 隱藏保留：藏起轉換後的 Instance，flatten 排除、含隱藏時仍在
         doc.set_hidden(std::slice::from_ref(&solid_id), true);
@@ -5740,13 +6658,22 @@ mod tests {
 
         // 同 STEP 雜湊的第二顆實體直接連結既有條目，不重複建
         let other = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "底座",
             None,
         );
         let (again, created) = doc
-            .add_part_from_solid(&other, "別的名字", "ISO-10303-21;base-v2".into(), "hash-base-v2".into(), "x.step".into())
+            .add_part_from_solid(
+                &other,
+                "別的名字",
+                "ISO-10303-21;base-v2".into(),
+                "hash-base-v2".into(),
+                "x.step".into(),
+            )
             .unwrap();
         assert_eq!(again, part_id);
         assert!(!created);
@@ -5757,19 +6684,50 @@ mod tests {
     #[test]
     fn solid_in_group_converts_in_place_and_group_itself_is_rejected() {
         let mut doc = Doc::default();
-        let a = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "甲", None);
+        let a = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "甲",
+            None,
+        );
         let b = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Cylinder, params: Default::default() },
-            Transform { p: [30.0, 0.0, 0.0], ..Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Cylinder,
+                params: Default::default(),
+            },
+            Transform {
+                p: [30.0, 0.0, 0.0],
+                ..Default::default()
+            },
             "乙",
             None,
         );
         let group_id = doc.group(&[a.clone(), b.clone()], Some("組")).unwrap();
         // 群組本身不能整組納入，失敗不留殘留
-        assert!(doc.add_part_from_solid(&group_id, "組零件", "STEP".into(), "h".into(), "g.step".into()).is_err());
+        assert!(
+            doc.add_part_from_solid(
+                &group_id,
+                "組零件",
+                "STEP".into(),
+                "h".into(),
+                "g.step".into()
+            )
+            .is_err()
+        );
         assert!(doc.part_library.is_empty());
         // 群組內的實體可以，就地轉 Instance、群組結構不變
-        let (part_id, _) = doc.add_part_from_solid(&a, "甲零件", "ISO-10303-21;a".into(), "hash-a".into(), "甲零件.step".into()).unwrap();
+        let (part_id, _) = doc
+            .add_part_from_solid(
+                &a,
+                "甲零件",
+                "ISO-10303-21;a".into(),
+                "hash-a".into(),
+                "甲零件.step".into(),
+            )
+            .unwrap();
         assert!(matches!(doc.find(&a), Some(SceneNode::Instance(i)) if i.part_id == part_id));
         assert!(matches!(doc.get(&group_id), Some(SceneNode::Group(g)) if g.children.len() == 2));
         assert_eq!(doc.flatten(false).len(), 2);
@@ -5801,7 +6759,15 @@ mod tests {
 
         // 舊檔 JSON 沒有 part_library 欄位：可讀且零件庫為空
         let mut plain = Doc::default();
-        plain.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        plain.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         let json = plain.to_project_json().unwrap();
         assert!(!json.contains("part_library"), "{json}");
         let data = Doc::parse_project_json(&json).unwrap();
@@ -5843,10 +6809,22 @@ mod tests {
             None,
             "ISO-10303-21;v2".into(),
             vec![
-                AssemblyProto { proto_id: 0, name: None, color: None },
-                AssemblyProto { proto_id: 1, name: None, color: None },
+                AssemblyProto {
+                    proto_id: 0,
+                    name: None,
+                    color: None,
+                },
+                AssemblyProto {
+                    proto_id: 1,
+                    name: None,
+                    color: None,
+                },
             ],
-            vec![assembly_instance("", 0, 0.0), assembly_instance("", 1, 20.0), assembly_instance("", 0, 40.0)],
+            vec![
+                assembly_instance("", 0, 0.0),
+                assembly_instance("", 1, 20.0),
+                assembly_instance("", 0, 40.0),
+            ],
         );
         assert!(ok);
         let asm = doc.assembly(&id).unwrap();
@@ -5859,12 +6837,19 @@ mod tests {
 
     fn hole_cutter_radius(f: &FlatSolid) -> f64 {
         match &*f.geom {
-            Geom::Bool { op: BoolOp::Cut, groups } => match &groups[1][0].geom {
-                Geom::Prim { kind: geom::PrimKind::Cylinder, params } => params["r"],
+            Geom::Bool {
+                op: BoolOp::Cut,
+                groups,
+            } => match &groups[1][0].geom {
+                Geom::Prim {
+                    kind: geom::PrimKind::Cylinder,
+                    params,
+                } => params["r"],
                 // 真牙型刀具：小徑半徑 = 公稱徑/2 − 牙高（clearance）
-                Geom::Prim { kind: geom::PrimKind::Thread, params } => {
-                    params["d"] / 2.0 - params["clearance"]
-                }
+                Geom::Prim {
+                    kind: geom::PrimKind::Thread,
+                    params,
+                } => params["d"] / 2.0 - params["clearance"],
                 other => panic!("expected hole cutter, got {other:?}"),
             },
             other => panic!("expected hole boolean, got {other:?}"),
@@ -5874,30 +6859,76 @@ mod tests {
     #[test]
     fn hole_is_instance_local_and_spec_edit_updates_all_referencing_holes() {
         let (mut doc, id) = doc_with_assembly();
-        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        let ids: Vec<String> = doc
+            .assembly(&id)
+            .unwrap()
+            .instances
+            .iter()
+            .map(|i| i.id.clone())
+            .collect();
         let spec_a = doc
-            .add_hole_spec("孔 A：配 M6 螺絲".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
+            .add_hole_spec(
+                "孔 A：配 M6 螺絲".into(),
+                6.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                None,
+                None,
+                None,
+            )
             .unwrap();
         // 只在 proto 0 的兩顆實例打孔；proto 1 那顆不打
-        doc.add_hole(Some(&id), &ids[0], [1.0, 2.0, 10.0], [0.0, 0.0, 2.0], &spec_a).unwrap();
-        doc.add_hole(Some(&id), &ids[2], [1.0, 2.0, 10.0], [0.0, 0.0, 1.0], &spec_a).unwrap();
+        doc.add_hole(
+            Some(&id),
+            &ids[0],
+            [1.0, 2.0, 10.0],
+            [0.0, 0.0, 2.0],
+            &spec_a,
+        )
+        .unwrap();
+        doc.add_hole(
+            Some(&id),
+            &ids[2],
+            [1.0, 2.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec_a,
+        )
+        .unwrap();
         // 方向正規化存入
-        assert_eq!(doc.holes_for(Some(&id), &ids[0]).unwrap()[0].direction, [0.0, 0.0, 1.0]);
+        assert_eq!(
+            doc.holes_for(Some(&id), &ids[0]).unwrap()[0].direction,
+            [0.0, 0.0, 1.0]
+        );
         let flat = doc.flatten(false);
         assert_eq!(hole_cutter_radius(&flat[0]), 3.0);
         // 沒打孔的實例維持共用 Imported 幾何，不受影響
-        assert!(matches!(&*flat[1].geom, Geom::Imported { part: Some(1), .. }));
+        assert!(matches!(
+            &*flat[1].geom,
+            Geom::Imported { part: Some(1), .. }
+        ));
         assert_eq!(hole_cutter_radius(&flat[2]), 3.0);
         let before = flat[0].geom.clone().into_owned();
 
         // 改規格內容：全部引用孔 A 的孔一起變徑，幾何（與 geom_key 輸入）跟著變
-        doc.update_hole_spec(&spec_a, "孔 A：配 M6 螺絲".into(), 10.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
-            .unwrap();
+        doc.update_hole_spec(
+            &spec_a,
+            "孔 A：配 M6 螺絲".into(),
+            10.0,
+            Some("M6 × 1.0".into()),
+            Some(1.0),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
         let flat = doc.flatten(false);
         assert_eq!(hole_cutter_radius(&flat[0]), 5.0);
         assert_eq!(hole_cutter_radius(&flat[2]), 5.0);
         assert_ne!(before, flat[0].geom.clone().into_owned());
-        assert!(matches!(&*flat[1].geom, Geom::Imported { part: Some(1), .. }));
+        assert!(matches!(
+            &*flat[1].geom,
+            Geom::Imported { part: Some(1), .. }
+        ));
         assert_eq!(doc.hole_spec_ref_count(&spec_a), 2);
     }
 
@@ -5906,25 +6937,50 @@ mod tests {
         let (mut doc, id) = doc_with_assembly();
         let part_id = doc.add_part_from_assembly(&id, 0, "螺絲").unwrap();
         let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
-        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
-        let spec_a = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None).unwrap();
-        let spec_b = doc.add_hole_spec("孔 B".into(), 8.0, None, None, None, None, None).unwrap();
-        let hole0 = doc.add_hole(Some(&id), &ids[0], [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
-        doc.add_hole(Some(&id), &ids[2], [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
-        doc.add_hole(None, &node_id, [0.0; 3], [0.0, 0.0, 1.0], &spec_a).unwrap();
+        let ids: Vec<String> = doc
+            .assembly(&id)
+            .unwrap()
+            .instances
+            .iter()
+            .map(|i| i.id.clone())
+            .collect();
+        let spec_a = doc
+            .add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None)
+            .unwrap();
+        let spec_b = doc
+            .add_hole_spec("孔 B".into(), 8.0, None, None, None, None, None)
+            .unwrap();
+        let hole0 = doc
+            .add_hole(Some(&id), &ids[0], [0.0; 3], [0.0, 0.0, 1.0], &spec_a)
+            .unwrap();
+        doc.add_hole(Some(&id), &ids[2], [0.0; 3], [0.0, 0.0, 1.0], &spec_a)
+            .unwrap();
+        doc.add_hole(None, &node_id, [0.0; 3], [0.0, 0.0, 1.0], &spec_a)
+            .unwrap();
 
         // 單顆改規格只影響那一顆
-        doc.set_hole_spec(Some(&id), &ids[0], &hole0, &spec_b).unwrap();
-        assert_eq!(doc.holes_for(Some(&id), &ids[0]).unwrap()[0].spec_id, spec_b);
-        assert_eq!(doc.holes_for(Some(&id), &ids[2]).unwrap()[0].spec_id, spec_a);
+        doc.set_hole_spec(Some(&id), &ids[0], &hole0, &spec_b)
+            .unwrap();
+        assert_eq!(
+            doc.holes_for(Some(&id), &ids[0]).unwrap()[0].spec_id,
+            spec_b
+        );
+        assert_eq!(
+            doc.holes_for(Some(&id), &ids[2]).unwrap()[0].spec_id,
+            spec_a
+        );
         assert_eq!(doc.holes_for(None, &node_id).unwrap()[0].spec_id, spec_a);
 
         // 單一 Instance 內批次換規格：只改該 Instance
         assert_eq!(
-            doc.replace_hole_spec(&spec_a, &spec_b, Some((Some(&id), &ids[2]))).unwrap(),
+            doc.replace_hole_spec(&spec_a, &spec_b, Some((Some(&id), &ids[2])))
+                .unwrap(),
             1
         );
-        assert_eq!(doc.holes_for(Some(&id), &ids[2]).unwrap()[0].spec_id, spec_b);
+        assert_eq!(
+            doc.holes_for(Some(&id), &ids[2]).unwrap()[0].spec_id,
+            spec_b
+        );
         assert_eq!(doc.holes_for(None, &node_id).unwrap()[0].spec_id, spec_a);
 
         // 全檔案批次換規格：剩下的孔 A 一次改完
@@ -5957,19 +7013,38 @@ mod tests {
                 Some("M6 × 1.0".into()),
                 Some(1.0),
                 Some(12.0),
-                Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: true }), None)
+                Some(HoleCountersink {
+                    diameter: 11.0,
+                    depth: 4.0,
+                    conical: true,
+                }),
+                None,
+            )
             .unwrap();
-        doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
+        doc.add_hole(
+            Some(&id),
+            &inst_id,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+        )
+        .unwrap();
         let flat = doc.flatten(false);
         let Geom::Bool { groups, .. } = &*flat[0].geom else {
             panic!("expected hole boolean");
         };
         assert_eq!(groups[1].len(), 2, "主孔刀具＋沉孔刀具");
         // margin = clamp(6*0.1, 0.1, 2) = 0.6；盲孔刀具長 = margin + 孔深
-        let Geom::Prim { params, .. } = &groups[1][0].geom else { panic!("cylinder") };
+        let Geom::Prim { params, .. } = &groups[1][0].geom else {
+            panic!("cylinder")
+        };
         assert!((params["h"] - 12.6).abs() < 1e-9);
         // 錐形埋頭收斂到孔半徑，底半徑大於表面開口半徑（外推 margin）
-        let Geom::Prim { kind: geom::PrimKind::Cone, params } = &groups[1][1].geom else {
+        let Geom::Prim {
+            kind: geom::PrimKind::Cone,
+            params,
+        } = &groups[1][1].geom
+        else {
             panic!("cone countersink");
         };
         assert_eq!(params["r2"], 3.0);
@@ -5984,11 +7059,23 @@ mod tests {
             None,
             None,
             Some(12.0),
-            Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }), None)
+            Some(HoleCountersink {
+                diameter: 11.0,
+                depth: 4.0,
+                conical: false,
+            }),
+            None,
+        )
         .unwrap();
         let flat = doc.flatten(false);
-        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
-        let Geom::Prim { kind: geom::PrimKind::Cylinder, params } = &groups[1][1].geom else {
+        let Geom::Bool { groups, .. } = &*flat[0].geom else {
+            panic!("boolean")
+        };
+        let Geom::Prim {
+            kind: geom::PrimKind::Cylinder,
+            params,
+        } = &groups[1][1].geom
+        else {
             panic!("counterbore cylinder");
         };
         assert_eq!(params["r"], 5.5);
@@ -5998,36 +7085,73 @@ mod tests {
     fn hole_spec_validation_and_bad_hole_leave_no_residue() {
         let (mut doc, id) = doc_with_assembly();
         let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
-        assert!(doc.add_hole_spec("  ".into(), 6.0, None, None, None, None, None).is_err());
-        assert!(doc.add_hole_spec("孔".into(), 0.0, None, None, None, None, None).is_err());
-        assert!(doc.add_hole_spec("孔".into(), 6.0, None, None, Some(-1.0), None, None).is_err());
-        assert!(doc
-            .add_hole_spec(
+        assert!(
+            doc.add_hole_spec("  ".into(), 6.0, None, None, None, None, None)
+                .is_err()
+        );
+        assert!(
+            doc.add_hole_spec("孔".into(), 0.0, None, None, None, None, None)
+                .is_err()
+        );
+        assert!(
+            doc.add_hole_spec("孔".into(), 6.0, None, None, Some(-1.0), None, None)
+                .is_err()
+        );
+        assert!(
+            doc.add_hole_spec(
                 "孔".into(),
                 6.0,
                 None,
                 None,
                 Some(5.0),
-                Some(HoleCountersink { diameter: 6.0, depth: 2.0, conical: false }), None)
-            .is_err());
-        assert!(doc
-            .add_hole_spec(
+                Some(HoleCountersink {
+                    diameter: 6.0,
+                    depth: 2.0,
+                    conical: false
+                }),
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            doc.add_hole_spec(
                 "孔".into(),
                 6.0,
                 None,
                 None,
                 Some(5.0),
-                Some(HoleCountersink { diameter: 10.0, depth: 5.0, conical: false }), None)
-            .is_err());
+                Some(HoleCountersink {
+                    diameter: 10.0,
+                    depth: 5.0,
+                    conical: false
+                }),
+                None
+            )
+            .is_err()
+        );
         assert!(doc.hole_specs.is_empty());
 
-        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None).unwrap();
-        assert!(doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0; 3], &spec).is_err());
-        assert!(doc.add_hole(Some(&id), "i_nope", [0.0; 3], [0.0, 0.0, 1.0], &spec).is_err());
-        assert!(doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0, 0.0, 1.0], "spec_nope").is_err());
+        let spec = doc
+            .add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None)
+            .unwrap();
+        assert!(
+            doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0; 3], &spec)
+                .is_err()
+        );
+        assert!(
+            doc.add_hole(Some(&id), "i_nope", [0.0; 3], [0.0, 0.0, 1.0], &spec)
+                .is_err()
+        );
+        assert!(
+            doc.add_hole(Some(&id), &inst_id, [0.0; 3], [0.0, 0.0, 1.0], "spec_nope")
+                .is_err()
+        );
         assert!(doc.holes_for(Some(&id), &inst_id).unwrap().is_empty());
         // 更新成不正確內容不改原規格
-        assert!(doc.update_hole_spec(&spec, "孔 A".into(), -1.0, None, None, None, None, None).is_err());
+        assert!(
+            doc.update_hole_spec(&spec, "孔 A".into(), -1.0, None, None, None, None, None)
+                .is_err()
+        );
         assert_eq!(doc.hole_spec(&spec).unwrap().diameter, 6.0);
     }
 
@@ -6043,10 +7167,23 @@ mod tests {
                 Some("M6 × 1.0".into()),
                 Some(1.0),
                 Some(15.0),
-                Some(HoleCountersink { diameter: 11.0, depth: 4.0, conical: false }), None)
+                Some(HoleCountersink {
+                    diameter: 11.0,
+                    depth: 4.0,
+                    conical: false,
+                }),
+                None,
+            )
             .unwrap();
         assert!(doc.to_project_json().unwrap().contains("\"version\":6"));
-        doc.add_hole(Some(&id), &inst_id, [1.0, 2.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
+        doc.add_hole(
+            Some(&id),
+            &inst_id,
+            [1.0, 2.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+        )
+        .unwrap();
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"version\":6"), "{json}");
         assert!(json.contains("\"hole_specs\""), "{json}");
@@ -6076,7 +7213,16 @@ mod tests {
         // （實體外徑）、螺距、攻牙底孔徑、牙型。順序即兩邊下拉順序。
         let table: Vec<(&str, &str, f64, f64, f64, ThreadProfile)> = THREAD_PRESETS
             .iter()
-            .map(|p| (p.designation, p.label, p.nominal_diameter, p.pitch, p.tap_drill_diameter, p.profile))
+            .map(|p| {
+                (
+                    p.designation,
+                    p.label,
+                    p.nominal_diameter,
+                    p.pitch,
+                    p.tap_drill_diameter,
+                    p.profile,
+                )
+            })
             .collect();
         use ThreadProfile::{Trapezoid, Triangle};
         assert_eq!(
@@ -6098,13 +7244,62 @@ mod tests {
                 ("Tr16", "Tr16 × 4", 16.0, 4.0, 12.0, Trapezoid),
                 ("Tr20", "Tr20 × 4", 20.0, 4.0, 16.0, Trapezoid),
                 ("#8-32", "#8-32 UNC (4.17mm)", 4.166, 0.794, 3.45, Triangle),
-                ("#10-24", "#10-24 UNC (4.83mm)", 4.826, 1.058, 3.80, Triangle),
-                ("1/4-20", "1/4\"-20 UNC (6.35mm)", 6.35, 1.27, 5.11, Triangle),
-                ("5/16-18", "5/16\"-18 UNC (7.94mm)", 7.938, 1.411, 6.53, Triangle),
-                ("3/8-16", "3/8\"-16 UNC (9.53mm)", 9.525, 1.588, 7.94, Triangle),
-                ("1/2-13", "1/2\"-13 UNC (12.7mm)", 12.7, 1.954, 10.72, Triangle),
-                ("1/4-28", "1/4\"-28 UNF (6.35mm)", 6.35, 0.907, 5.41, Triangle),
-                ("3/8-24", "3/8\"-24 UNF (9.53mm)", 9.525, 1.058, 8.43, Triangle),
+                (
+                    "#10-24",
+                    "#10-24 UNC (4.83mm)",
+                    4.826,
+                    1.058,
+                    3.80,
+                    Triangle
+                ),
+                (
+                    "1/4-20",
+                    "1/4\"-20 UNC (6.35mm)",
+                    6.35,
+                    1.27,
+                    5.11,
+                    Triangle
+                ),
+                (
+                    "5/16-18",
+                    "5/16\"-18 UNC (7.94mm)",
+                    7.938,
+                    1.411,
+                    6.53,
+                    Triangle
+                ),
+                (
+                    "3/8-16",
+                    "3/8\"-16 UNC (9.53mm)",
+                    9.525,
+                    1.588,
+                    7.94,
+                    Triangle
+                ),
+                (
+                    "1/2-13",
+                    "1/2\"-13 UNC (12.7mm)",
+                    12.7,
+                    1.954,
+                    10.72,
+                    Triangle
+                ),
+                (
+                    "1/4-28",
+                    "1/4\"-28 UNF (6.35mm)",
+                    6.35,
+                    0.907,
+                    5.41,
+                    Triangle
+                ),
+                (
+                    "3/8-24",
+                    "3/8\"-24 UNF (9.53mm)",
+                    9.525,
+                    1.058,
+                    8.43,
+                    Triangle
+                ),
             ]
         );
         assert_eq!(thread_preset("M6").unwrap().label(), "M6 × 1.0");
@@ -6115,8 +7310,14 @@ mod tests {
         assert!(thread_preset("M7").is_none());
         assert!(thread_preset("").is_none());
         // 改螺距標示跟著改；預設螺距保留完整標示
-        assert_eq!(thread_preset("M6").unwrap().label_with_pitch(0.75), "M6 × 0.75");
-        assert_eq!(thread_preset("#8-32").unwrap().label_with_pitch(0.794), "#8-32 UNC (4.17mm)");
+        assert_eq!(
+            thread_preset("M6").unwrap().label_with_pitch(0.75),
+            "M6 × 0.75"
+        );
+        assert_eq!(
+            thread_preset("#8-32").unwrap().label_with_pitch(0.794),
+            "#8-32 UNC (4.17mm)"
+        );
     }
 
     #[test]
@@ -6132,13 +7333,30 @@ mod tests {
                 Some(preset.label()),
                 Some(preset.pitch),
                 None,
-                None, None)
+                None,
+                None,
+            )
             .unwrap();
-        doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
+        doc.add_hole(
+            Some(&id),
+            &inst_id,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+        )
+        .unwrap();
         assert_eq!(hole_cutter_radius(&doc.flatten(false)[0]), 2.5);
         // 客製規格：孔徑／螺距自填，沒給標示自動補客製標示
         let custom = doc
-            .add_hole_spec("客製細牙".into(), 4.5, None, Some(0.75), Some(8.0), None, None)
+            .add_hole_spec(
+                "客製細牙".into(),
+                4.5,
+                None,
+                Some(0.75),
+                Some(8.0),
+                None,
+                None,
+            )
             .unwrap();
         let custom = doc.hole_spec(&custom).unwrap();
         assert_eq!(custom.thread.as_deref(), Some("custom × 0.75"));
@@ -6146,8 +7364,14 @@ mod tests {
         assert_eq!(custom.depth, Some(8.0));
         // 螺距不合法擋下且不留殘留
         let before = doc.hole_specs.len();
-        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(0.0), None, None, None).is_err());
-        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(-0.5), None, None, None).is_err());
+        assert!(
+            doc.add_hole_spec("壞".into(), 5.0, None, Some(0.0), None, None, None)
+                .is_err()
+        );
+        assert!(
+            doc.add_hole_spec("壞".into(), 5.0, None, Some(-0.5), None, None, None)
+                .is_err()
+        );
         assert_eq!(doc.hole_specs.len(), before);
     }
 
@@ -6193,12 +7417,22 @@ mod tests {
             profile: None,
             left_hand: false,
         });
-        doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], "spec_legacy")
-            .unwrap();
+        doc.add_hole(
+            Some(&id),
+            &inst_id,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            "spec_legacy",
+        )
+        .unwrap();
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"version\":6"), "{json}");
         // 只有本來就有螺距的 spec_legacy3 寫 pitch；無 pitch 的舊規格不寫欄位
-        assert_eq!(json.matches("\"pitch\"").count(), 1, "舊規格沒有 pitch 欄位：{json}");
+        assert_eq!(
+            json.matches("\"pitch\"").count(),
+            1,
+            "舊規格沒有 pitch 欄位：{json}"
+        );
         let mut back = Doc::default();
         back.load_data(Doc::parse_project_json(&json).unwrap());
         let migrated = back.hole_spec("spec_legacy").unwrap();
@@ -6240,7 +7474,13 @@ mod tests {
     fn explode_moves_instances_outward_and_back() {
         // 三顆實例在 x = 0 / 20 / 40，中心 x=20，預設距離 = 最大半徑 20
         let (mut doc, id) = doc_with_assembly();
-        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        let ids: Vec<String> = doc
+            .assembly(&id)
+            .unwrap()
+            .instances
+            .iter()
+            .map(|i| i.id.clone())
+            .collect();
         assert!(doc.has_explodable());
         assert_eq!(doc.explode_percent, 0.0);
 
@@ -6282,7 +7522,13 @@ mod tests {
     #[test]
     fn explode_override_changes_only_that_instance() {
         let (mut doc, id) = doc_with_assembly();
-        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        let ids: Vec<String> = doc
+            .assembly(&id)
+            .unwrap()
+            .instances
+            .iter()
+            .map(|i| i.id.clone())
+            .collect();
         doc.set_explode_percent(100.0);
         // 改第一顆距離為 5：只它變，其他不動
         assert!(doc.set_explode_override(Some(&id), &ids[0], None, Some(5.0)));
@@ -6329,7 +7575,13 @@ mod tests {
         assert!(doc.set_explode_override(None, &node_id, None, None));
 
         // 隱藏一顆不改變中心：其他顆位置不跳，隱藏顆不輸出
-        let ids: Vec<String> = doc.assembly(&id).unwrap().instances.iter().map(|i| i.id.clone()).collect();
+        let ids: Vec<String> = doc
+            .assembly(&id)
+            .unwrap()
+            .instances
+            .iter()
+            .map(|i| i.id.clone())
+            .collect();
         let before = flat_x(&doc, &ids[0]);
         assert!(doc.set_instance_hidden(&id, &ids[2], true));
         assert!((flat_x(&doc, &ids[0]) - before).abs() < 1e-9);
@@ -6340,16 +7592,59 @@ mod tests {
     #[test]
     fn explode_moves_selected_free_objects_apart_and_back() {
         let mut doc = Doc::default();
-        let at = |x: f64| Transform { p: [x, 0.0, 0.0], ..Default::default() };
-        let a = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, at(-10.0), "方塊", None);
-        let b = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, at(10.0), "方塊", None);
-        let c = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, at(100.0), "方塊", None);
+        let at = |x: f64| Transform {
+            p: [x, 0.0, 0.0],
+            ..Default::default()
+        };
+        let a = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            at(-10.0),
+            "方塊",
+            None,
+        );
+        let b = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            at(10.0),
+            "方塊",
+            None,
+        );
+        let c = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            at(100.0),
+            "方塊",
+            None,
+        );
         // 沒設定爆炸對象：滑桿拉到 100% 也不動
-        assert!(doc.flatten_display_at(false, 100.0).iter().all(|f| f.world.w_axis.y.abs() < 1e-9 && (f.world.w_axis.x - doc.get(f.id).unwrap().transform().p[0]).abs() < 1e-9));
+        assert!(
+            doc.flatten_display_at(false, 100.0)
+                .iter()
+                .all(|f| f.world.w_axis.y.abs() < 1e-9
+                    && (f.world.w_axis.x - doc.get(f.id).unwrap().transform().p[0]).abs() < 1e-9)
+        );
         assert!(doc.set_explode_ids(&[a.clone(), b.clone(), "nope".into(), a.clone()]));
         assert_eq!(doc.explode_ids, vec![a.clone(), b.clone()]);
-        assert!(!doc.set_explode_ids(&[a.clone(), b.clone()]), "內容相同不算變更");
-        let x_of = |doc: &Doc, id: &str, pct: f64| doc.flatten_display_at(false, pct).iter().find(|f| f.id == id).unwrap().world.w_axis.x;
+        assert!(
+            !doc.set_explode_ids(&[a.clone(), b.clone()]),
+            "內容相同不算變更"
+        );
+        let x_of = |doc: &Doc, id: &str, pct: f64| {
+            doc.flatten_display_at(false, pct)
+                .iter()
+                .find(|f| f.id == id)
+                .unwrap()
+                .world
+                .w_axis
+                .x
+        };
         // 兩個物件往中心的反方向分開，未選取的 c 不動
         assert!(x_of(&doc, &a, 100.0) < -10.0 - 1.0);
         assert!(x_of(&doc, &b, 100.0) > 10.0 + 1.0);
@@ -6365,12 +7660,23 @@ mod tests {
     #[test]
     fn explode_free_objects_include_sketches_and_roundtrip() {
         let mut doc = Doc::default();
-        let s = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let s = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         doc.nodes.push(SceneNode::Sketch(SketchNode {
             id: "sk_1".into(),
             name: "草圖 1".into(),
             auto: None,
-            t: Transform { p: [40.0, 0.0, 0.0], ..Default::default() },
+            t: Transform {
+                p: [40.0, 0.0, 0.0],
+                ..Default::default()
+            },
             entities: Vec::new(),
             constraints: Vec::new(),
             face_contours: None,
@@ -6380,7 +7686,10 @@ mod tests {
         assert!(doc.set_explode_ids(&[s.clone(), "sk_1".into()]));
         let moved = doc.sketches_display_at(true, 100.0);
         let base = doc.sketches(true);
-        assert!(moved[0].world.w_axis.x > base[0].world.w_axis.x + 1.0, "草圖也要被推開");
+        assert!(
+            moved[0].world.w_axis.x > base[0].world.w_axis.x + 1.0,
+            "草圖也要被推開"
+        );
         // 存檔往返與舊檔預設
         let json = serde_json::to_string(&doc.to_data()).unwrap();
         assert!(json.contains("explode_ids"), "{json}");
@@ -6388,7 +7697,11 @@ mod tests {
         back.load_data(serde_json::from_str(&json).unwrap());
         assert_eq!(back.explode_ids.len(), 2);
         doc.set_explode_ids(&[]);
-        assert!(!serde_json::to_string(&doc.to_data()).unwrap().contains("explode_ids"));
+        assert!(
+            !serde_json::to_string(&doc.to_data())
+                .unwrap()
+                .contains("explode_ids")
+        );
     }
 
     #[test]
@@ -6401,15 +7714,33 @@ mod tests {
         // 只留這兩顆 Instance（刪組裝）：兩顆都在原點
         doc.remove(&[id]);
         doc.set_explode_percent(100.0);
-        let pa = doc.flatten_display(false).into_iter().find(|f| f.id == a).unwrap().world.transform_point3(DVec3::ZERO);
-        let pb = doc.flatten_display(false).into_iter().find(|f| f.id == b).unwrap().world.transform_point3(DVec3::ZERO);
+        let pa = doc
+            .flatten_display(false)
+            .into_iter()
+            .find(|f| f.id == a)
+            .unwrap()
+            .world
+            .transform_point3(DVec3::ZERO);
+        let pb = doc
+            .flatten_display(false)
+            .into_iter()
+            .find(|f| f.id == b)
+            .unwrap()
+            .world
+            .transform_point3(DVec3::ZERO);
         assert!((pa.length() - 50.0).abs() < 1e-9);
         assert!((pb.length() - 50.0).abs() < 1e-9);
         assert!((pa - pb).length() > 1.0);
 
         // 只有一顆：預設不移動（中心就是自己）
         doc.remove(&[b]);
-        let pa = doc.flatten_display(false).into_iter().find(|f| f.id == a).unwrap().world.transform_point3(DVec3::ZERO);
+        let pa = doc
+            .flatten_display(false)
+            .into_iter()
+            .find(|f| f.id == a)
+            .unwrap()
+            .world
+            .transform_point3(DVec3::ZERO);
         assert!(pa.length() < 1e-9);
     }
 
@@ -6444,10 +7775,26 @@ mod tests {
     fn rect_entities(cx: f64, cy: f64, w: f64, h: f64) -> Vec<SketchEntity> {
         let (x0, x1, y0, y1) = (cx - w / 2.0, cx + w / 2.0, cy - h / 2.0, cy + h / 2.0);
         vec![
-            SketchEntity::Line { id: "e1".into(), a: [x0, y0], b: [x1, y0] },
-            SketchEntity::Line { id: "e2".into(), a: [x1, y0], b: [x1, y1] },
-            SketchEntity::Line { id: "e3".into(), a: [x1, y1], b: [x0, y1] },
-            SketchEntity::Line { id: "e4".into(), a: [x0, y1], b: [x0, y0] },
+            SketchEntity::Line {
+                id: "e1".into(),
+                a: [x0, y0],
+                b: [x1, y0],
+            },
+            SketchEntity::Line {
+                id: "e2".into(),
+                a: [x1, y0],
+                b: [x1, y1],
+            },
+            SketchEntity::Line {
+                id: "e3".into(),
+                a: [x1, y1],
+                b: [x0, y1],
+            },
+            SketchEntity::Line {
+                id: "e4".into(),
+                a: [x0, y1],
+                b: [x0, y0],
+            },
         ]
     }
 
@@ -6460,11 +7807,18 @@ mod tests {
             op: BoolOp::Cut,
             groups: vec![
                 vec![Operand {
-                    geom: Geom::Prim { kind: geom::PrimKind::Box, params: [("w".into(), 20.0)].into() },
+                    geom: Geom::Prim {
+                        kind: geom::PrimKind::Box,
+                        params: [("w".into(), 20.0)].into(),
+                    },
                     m: DMat4::IDENTITY.to_cols_array(),
                 }],
                 vec![Operand {
-                    geom: Geom::Extrude { profile: ProfileRef { entities, point }, dist: -6.0, draft: 0.0 },
+                    geom: Geom::Extrude {
+                        profile: ProfileRef { entities, point },
+                        dist: -6.0,
+                        draft: 0.0,
+                    },
                     m,
                 }],
             ],
@@ -6472,7 +7826,11 @@ mod tests {
     }
 
     fn shared_cutter(flat: &FlatSolid<'_>) -> (Vec<SketchEntity>, f64, [f64; 16]) {
-        let Geom::Bool { op: BoolOp::Cut, groups } = &*flat.geom else {
+        let Geom::Bool {
+            op: BoolOp::Cut,
+            groups,
+        } = &*flat.geom
+        else {
             panic!("expected shared-hole boolean, got {:?}", flat.geom);
         };
         let operand = groups[1].last().unwrap();
@@ -6485,15 +7843,24 @@ mod tests {
     #[test]
     fn capture_shared_hole_from_rect_cut_links_original_hole() {
         let mut doc = Doc::default();
-        let solid_id = doc.add_solid(cut_box_geom(rect_entities(2.0, 3.0, 8.0, 4.0), [2.0, 3.0]), Transform::default(), "方塊", None);
+        let solid_id = doc.add_solid(
+            cut_box_geom(rect_entities(2.0, 3.0, 8.0, 4.0), [2.0, 3.0]),
+            Transform::default(),
+            "方塊",
+            None,
+        );
         let (shared_id, hole_id) = doc.capture_shared_hole(&solid_id, "矩形孔").unwrap();
         // 定義：外型正規化到區域點為原點（矩形中心移到 0,0）
         let def = doc.shared_hole(&shared_id).unwrap();
         assert_eq!(def.point, [0.0, 0.0]);
-        let SketchEntity::Line { a, b, .. } = &def.entities[0] else { panic!("line") };
+        let SketchEntity::Line { a, b, .. } = &def.entities[0] else {
+            panic!("line")
+        };
         assert_eq!((*a, *b), ([-4.0, -2.0], [4.0, -2.0]));
         // 原孔納入連結：刀具從幾何移除、改記已挖洞（位置=區域點、深=原擠出距離）
-        let holes = doc.shared_holes_for(&SharedHoleTarget::Solid(solid_id.clone())).unwrap();
+        let holes = doc
+            .shared_holes_for(&SharedHoleTarget::Solid(solid_id.clone()))
+            .unwrap();
         assert_eq!(holes.len(), 1);
         assert_eq!(holes[0].id, hole_id);
         assert_eq!(holes[0].position, [2.0, 3.0, 10.0]);
@@ -6512,26 +7879,57 @@ mod tests {
     #[test]
     fn capture_shared_hole_circle_and_reject_non_sketch_cut() {
         let mut doc = Doc::default();
-        let circle = vec![SketchEntity::Circle { id: "e1".into(), c: [5.0, 5.0], r: 3.0 }];
-        let solid_id = doc.add_solid(cut_box_geom(circle, [5.0, 5.0]), Transform::default(), "方塊", None);
+        let circle = vec![SketchEntity::Circle {
+            id: "e1".into(),
+            c: [5.0, 5.0],
+            r: 3.0,
+        }];
+        let solid_id = doc.add_solid(
+            cut_box_geom(circle, [5.0, 5.0]),
+            Transform::default(),
+            "方塊",
+            None,
+        );
         let (shared_id, _) = doc.capture_shared_hole(&solid_id, "圓孔").unwrap();
         let def = doc.shared_hole(&shared_id).unwrap();
-        let SketchEntity::Circle { c, r, .. } = &def.entities[0] else { panic!("circle") };
+        let SketchEntity::Circle { c, r, .. } = &def.entities[0] else {
+            panic!("circle")
+        };
         assert_eq!((*c, *r), ([0.0, 0.0], 3.0));
 
         // 布林差集實體（刀具是基本形體）：擷取不到，給明確提示且不留殘留
         let bool_cut = Geom::Bool {
             op: BoolOp::Cut,
             groups: vec![
-                vec![Operand { geom: Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, m: DMat4::IDENTITY.to_cols_array() }],
-                vec![Operand { geom: Geom::Prim { kind: geom::PrimKind::Cylinder, params: Default::default() }, m: DMat4::IDENTITY.to_cols_array() }],
+                vec![Operand {
+                    geom: Geom::Prim {
+                        kind: geom::PrimKind::Box,
+                        params: Default::default(),
+                    },
+                    m: DMat4::IDENTITY.to_cols_array(),
+                }],
+                vec![Operand {
+                    geom: Geom::Prim {
+                        kind: geom::PrimKind::Cylinder,
+                        params: Default::default(),
+                    },
+                    m: DMat4::IDENTITY.to_cols_array(),
+                }],
             ],
         };
         let other = doc.add_solid(bool_cut, Transform::default(), "方塊", None);
         let err = doc.capture_shared_hole(&other, "x").unwrap_err();
         assert!(err.contains("不是草圖擠出差集"), "{err}");
         // 一般實體（沒挖孔）也擷取不到
-        let plain = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let plain = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         assert!(doc.capture_shared_hole(&plain, "x").is_err());
         assert_eq!(doc.part_library.shared_holes.len(), 1);
     }
@@ -6539,15 +7937,26 @@ mod tests {
     #[test]
     fn capture_shared_hole_from_sketch_keeps_constraints() {
         let mut doc = Doc::default();
-        let sketch_id = doc.add_sketch(Transform::default(), None, None, rect_entities(10.0, 10.0, 8.0, 4.0));
+        let sketch_id = doc.add_sketch(
+            Transform::default(),
+            None,
+            None,
+            rect_entities(10.0, 10.0, 8.0, 4.0),
+        );
         doc.set_sketch_constraints(
             &sketch_id,
-            vec![SketchConstraint::Horizontal { id: "c1".into(), line: "e1".into(), enabled: true }],
+            vec![SketchConstraint::Horizontal {
+                id: "c1".into(),
+                line: "e1".into(),
+                enabled: true,
+            }],
         );
         let shared_id = doc.add_shared_hole_from_sketch(&sketch_id, "方孔").unwrap();
         let def = doc.shared_hole(&shared_id).unwrap();
         assert_eq!(def.constraints.len(), 1);
-        let SketchEntity::Line { a, .. } = &def.entities[0] else { panic!("line") };
+        let SketchEntity::Line { a, .. } = &def.entities[0] else {
+            panic!("line")
+        };
         assert_eq!(*a, [-4.0, -2.0], "外框中心正規化為原點");
         // 草圖擷取不產生已挖洞
         assert_eq!(doc.shared_hole_ref_count(&shared_id), 0);
@@ -6558,13 +7967,51 @@ mod tests {
     fn apply_shared_hole_through_blind_and_edit_redigs_all() {
         let mut doc = Doc::default();
         let shared_id = doc
-            .add_shared_hole("矩形孔".into(), rect_entities(0.0, 0.0, 8.0, 4.0), Vec::new(), [0.0, 0.0], 0.0)
+            .add_shared_hole(
+                "矩形孔".into(),
+                rect_entities(0.0, 0.0, 8.0, 4.0),
+                Vec::new(),
+                [0.0, 0.0],
+                0.0,
+            )
             .unwrap();
-        let a = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
-        let b = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let a = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
+        let b = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         // 貫穿與盲孔各一；x_dir 給面內方向
-        doc.add_shared_hole_use(&SharedHoleTarget::Solid(a.clone()), &shared_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], None).unwrap();
-        doc.add_shared_hole_use(&SharedHoleTarget::Solid(b.clone()), &shared_id, [1.0, 1.0, 10.0], [0.0, 0.0, 2.0], [0.0, 1.0, 0.0], Some(5.0)).unwrap();
+        doc.add_shared_hole_use(
+            &SharedHoleTarget::Solid(a.clone()),
+            &shared_id,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            None,
+        )
+        .unwrap();
+        doc.add_shared_hole_use(
+            &SharedHoleTarget::Solid(b.clone()),
+            &shared_id,
+            [1.0, 1.0, 10.0],
+            [0.0, 0.0, 2.0],
+            [0.0, 1.0, 0.0],
+            Some(5.0),
+        )
+        .unwrap();
         assert_eq!(doc.shared_hole_ref_count(&shared_id), 2);
         let flat = doc.flatten(false);
         let (_, dist_a, _) = shared_cutter(&flat[0]);
@@ -6572,13 +8019,20 @@ mod tests {
         let (_, dist_b, m_b) = shared_cutter(&flat[1]);
         assert!((dist_b + 5.4).abs() < 1e-9, "盲孔 dist={dist_b}");
         // x_dir=[0,1,0]：刀具 X 欄向量沿 +Y（面內旋轉基準生效）
-        assert!((m_b[1] - 1.0).abs() < 1e-9 && m_b[0].abs() < 1e-9, "m={m_b:?}");
+        assert!(
+            (m_b[1] - 1.0).abs() < 1e-9 && m_b[0].abs() < 1e-9,
+            "m={m_b:?}"
+        );
         let before = flat[0].geom.clone().into_owned();
 
         // 編輯定義外型（改成圓）：全部已挖洞一起重挖，幾何跟著變
         doc.update_shared_hole(
             &shared_id,
-            vec![SketchEntity::Circle { id: "e1".into(), c: [0.0, 0.0], r: 2.0 }],
+            vec![SketchEntity::Circle {
+                id: "e1".into(),
+                c: [0.0, 0.0],
+                r: 2.0,
+            }],
             Vec::new(),
         )
         .unwrap();
@@ -6589,10 +8043,17 @@ mod tests {
         }
         assert_ne!(before, flat[0].geom.clone().into_owned());
         // 空外型編輯被擋、不留殘留
-        assert!(doc.update_shared_hole(&shared_id, Vec::new(), Vec::new()).is_err());
+        assert!(
+            doc.update_shared_hole(&shared_id, Vec::new(), Vec::new())
+                .is_err()
+        );
         assert_eq!(doc.shared_hole(&shared_id).unwrap().entities.len(), 1);
         // 刪洞後引用數下降；全刪完才能刪定義
-        let hole_a = doc.shared_holes_for(&SharedHoleTarget::Solid(a.clone())).unwrap()[0].id.clone();
+        let hole_a = doc
+            .shared_holes_for(&SharedHoleTarget::Solid(a.clone()))
+            .unwrap()[0]
+            .id
+            .clone();
         assert!(doc.delete_shared_hole_use(&SharedHoleTarget::Solid(a), &hole_a));
         assert_eq!(doc.delete_shared_hole(&shared_id), Err(1));
     }
@@ -6604,31 +8065,75 @@ mod tests {
         let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
         let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
         let shared_id = doc
-            .add_shared_hole("圓孔".into(), vec![SketchEntity::Circle { id: "e1".into(), c: [0.0, 0.0], r: 3.0 }], Vec::new(), [0.0, 0.0], 0.0)
+            .add_shared_hole(
+                "圓孔".into(),
+                vec![SketchEntity::Circle {
+                    id: "e1".into(),
+                    c: [0.0, 0.0],
+                    r: 3.0,
+                }],
+                Vec::new(),
+                [0.0, 0.0],
+                0.0,
+            )
             .unwrap();
         doc.add_shared_hole_use(
-            &SharedHoleTarget::Instance { assembly_id: Some(id.clone()), instance_id: inst_id },
-            &shared_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], None,
-        ).unwrap();
+            &SharedHoleTarget::Instance {
+                assembly_id: Some(id.clone()),
+                instance_id: inst_id,
+            },
+            &shared_id,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            None,
+        )
+        .unwrap();
         doc.add_shared_hole_use(
-            &SharedHoleTarget::Instance { assembly_id: None, instance_id: node_id.clone() },
-            &shared_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], Some(4.0),
-        ).unwrap();
+            &SharedHoleTarget::Instance {
+                assembly_id: None,
+                instance_id: node_id.clone(),
+            },
+            &shared_id,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            Some(4.0),
+        )
+        .unwrap();
         // 同一個 Instance 同一面再挖第二個（連打）：引用數 3，
         // flatten 的刀具組有兩支刀具
         doc.add_shared_hole_use(
-            &SharedHoleTarget::Instance { assembly_id: None, instance_id: node_id.clone() },
-            &shared_id, [5.0, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], Some(4.0),
-        ).unwrap();
+            &SharedHoleTarget::Instance {
+                assembly_id: None,
+                instance_id: node_id.clone(),
+            },
+            &shared_id,
+            [5.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            Some(4.0),
+        )
+        .unwrap();
         assert_eq!(doc.shared_hole_ref_count(&shared_id), 3);
-        let cutters = doc.flatten(false).iter().filter_map(|f| match &*f.geom {
-            Geom::Bool { groups, .. } if groups.len() > 1 => Some(groups[1].len()),
-            _ => None,
-        }).max().unwrap_or(0);
+        let cutters = doc
+            .flatten(false)
+            .iter()
+            .filter_map(|f| match &*f.geom {
+                Geom::Bool { groups, .. } if groups.len() > 1 => Some(groups[1].len()),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
         assert_eq!(cutters, 2, "同一 Instance 兩洞要有兩支刀具");
         // flatten：組裝實例與 Instance 都切了外型刀具
         let flat = doc.flatten(false);
-        assert!(flat.iter().filter(|f| matches!(&*f.geom, Geom::Bool { .. })).count() >= 2);
+        assert!(
+            flat.iter()
+                .filter(|f| matches!(&*f.geom, Geom::Bool { .. }))
+                .count()
+                >= 2
+        );
 
         // 存檔：含共用孔寫版本 7，roundtrip 定義與已挖洞都在
         let json = doc.to_project_json().unwrap();
@@ -6655,31 +8160,85 @@ mod tests {
         // 就繼承不到。變零件要把已挖洞存成零件模板，新增 Instance 複製。
         let mut doc = Doc::default();
         let shared_id = doc
-            .add_shared_hole("圓孔".into(), vec![SketchEntity::Circle { id: "e1".into(), c: [0.0, 0.0], r: 1.5 }], Vec::new(), [0.0, 0.0], 0.0)
+            .add_shared_hole(
+                "圓孔".into(),
+                vec![SketchEntity::Circle {
+                    id: "e1".into(),
+                    c: [0.0, 0.0],
+                    r: 1.5,
+                }],
+                Vec::new(),
+                [0.0, 0.0],
+                0.0,
+            )
             .unwrap();
-        let solid_id = doc.add_solid(Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() }, Transform::default(), "方塊", None);
+        let solid_id = doc.add_solid(
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
+            Transform::default(),
+            "方塊",
+            None,
+        );
         for x in [-5.0, 0.0, 5.0] {
-            doc.add_shared_hole_use(&SharedHoleTarget::Solid(solid_id.clone()), &shared_id, [x, 0.0, 10.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], None).unwrap();
+            doc.add_shared_hole_use(
+                &SharedHoleTarget::Solid(solid_id.clone()),
+                &shared_id,
+                [x, 0.0, 10.0],
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 0.0],
+                None,
+            )
+            .unwrap();
         }
         let (part_id, created) = doc
-            .add_part_from_solid(&solid_id, "多孔零件", "ISO-10303-21;".into(), "hash-multi".into(), "多孔零件.step".into())
+            .add_part_from_solid(
+                &solid_id,
+                "多孔零件",
+                "ISO-10303-21;".into(),
+                "hash-multi".into(),
+                "多孔零件.step".into(),
+            )
             .unwrap();
         assert!(created);
-        assert_eq!(doc.part(&part_id).unwrap().shared_holes.len(), 3, "模板要存變零件當下的已挖洞");
+        assert_eq!(
+            doc.part(&part_id).unwrap().shared_holes.len(),
+            3,
+            "模板要存變零件當下的已挖洞"
+        );
 
         // 新 Instance 繼承全部 3 孔（位置相同、id 換新），flatten 切 3 支刀具
         let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
-        let holes = doc.shared_holes_for(&SharedHoleTarget::Instance { assembly_id: None, instance_id: node_id.clone() }).unwrap();
+        let holes = doc
+            .shared_holes_for(&SharedHoleTarget::Instance {
+                assembly_id: None,
+                instance_id: node_id.clone(),
+            })
+            .unwrap();
         assert_eq!(holes.len(), 3);
         let mut xs: Vec<f64> = holes.iter().map(|h| h.position[0]).collect();
         xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
         assert_eq!(xs, vec![-5.0, 0.0, 5.0]);
-        let orig = doc.shared_holes_for(&SharedHoleTarget::Instance { assembly_id: None, instance_id: solid_id.clone() }).unwrap();
-        assert!(holes.iter().all(|h| orig.iter().all(|o| o.id != h.id)), "繼承的洞要換新 id");
-        let cutters = doc.flatten(false).iter().filter_map(|f| match &*f.geom {
-            Geom::Bool { groups, .. } if groups.len() > 1 => Some(groups[1].len()),
-            _ => None,
-        }).max().unwrap_or(0);
+        let orig = doc
+            .shared_holes_for(&SharedHoleTarget::Instance {
+                assembly_id: None,
+                instance_id: solid_id.clone(),
+            })
+            .unwrap();
+        assert!(
+            holes.iter().all(|h| orig.iter().all(|o| o.id != h.id)),
+            "繼承的洞要換新 id"
+        );
+        let cutters = doc
+            .flatten(false)
+            .iter()
+            .filter_map(|f| match &*f.geom {
+                Geom::Bool { groups, .. } if groups.len() > 1 => Some(groups[1].len()),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
         assert_eq!(cutters, 3, "新 Instance 要切 3 支共用孔刀具");
         // 模板引用定義：定義刪不掉
         assert!(doc.delete_shared_hole(&shared_id).is_err());
@@ -6692,7 +8251,12 @@ mod tests {
         assert_eq!(back.part(&part_id).unwrap().shared_holes.len(), 3);
         let node2 = back.add_instance(&part_id, Transform::default()).unwrap();
         assert_eq!(
-            back.shared_holes_for(&SharedHoleTarget::Instance { assembly_id: None, instance_id: node2 }).unwrap().len(),
+            back.shared_holes_for(&SharedHoleTarget::Instance {
+                assembly_id: None,
+                instance_id: node2
+            })
+            .unwrap()
+            .len(),
             3
         );
 
@@ -6700,7 +8264,12 @@ mod tests {
         back.part_library.parts[0].shared_holes.clear();
         let node3 = back.add_instance(&part_id, Transform::default()).unwrap();
         assert_eq!(
-            back.shared_holes_for(&SharedHoleTarget::Instance { assembly_id: None, instance_id: node3 }).unwrap().len(),
+            back.shared_holes_for(&SharedHoleTarget::Instance {
+                assembly_id: None,
+                instance_id: node3
+            })
+            .unwrap()
+            .len(),
             3,
             "舊檔無模板也要從原 Instance 繼承"
         );
@@ -6711,18 +8280,44 @@ mod tests {
         // 打三顆，深度逐顆選——貫穿覆寫、盲孔覆寫、無覆寫用規格深
         let mut doc = Doc::default();
         let solid_id = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "方塊",
             None,
         );
         let target = HoleTarget::Solid(solid_id.clone());
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), Some(12.0), None, None)
+            .add_hole_spec(
+                "M6 螺孔".into(),
+                6.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                Some(12.0),
+                None,
+                None,
+            )
             .unwrap();
-        doc.add_hole_target(&target, [-5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Through)).unwrap();
-        doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(5.0))).unwrap();
-        doc.add_hole_target(&target, [5.0, 0.0, 10.0], [0.0, 0.0, 2.0], &spec, None).unwrap();
+        doc.add_hole_target(
+            &target,
+            [-5.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Through),
+        )
+        .unwrap();
+        doc.add_hole_target(
+            &target,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Blind(5.0)),
+        )
+        .unwrap();
+        doc.add_hole_target(&target, [5.0, 0.0, 10.0], [0.0, 0.0, 2.0], &spec, None)
+            .unwrap();
         assert_eq!(doc.hole_spec_ref_count(&spec), 3, "實體上的孔也計入引用數");
         assert_eq!(doc.delete_hole_spec(&spec), Err(3));
         let holes = doc.holes_for_target(&target).unwrap();
@@ -6730,26 +8325,52 @@ mod tests {
 
         // flatten 現組三支刀具：margin = clamp(6*0.1, 0.1, 2) = 0.6
         let flat = doc.flatten(false);
-        let Geom::Bool { op: BoolOp::Cut, groups } = &*flat[0].geom else {
+        let Geom::Bool {
+            op: BoolOp::Cut,
+            groups,
+        } = &*flat[0].geom
+        else {
             panic!("expected hole boolean, got {:?}", flat[0].geom);
         };
         assert_eq!(groups[1].len(), 3);
         let heights: Vec<f64> = groups[1]
             .iter()
             .map(|op| match &op.geom {
-                Geom::Prim { kind: geom::PrimKind::Cylinder, params } => params["h"],
+                Geom::Prim {
+                    kind: geom::PrimKind::Cylinder,
+                    params,
+                } => params["h"],
                 other => panic!("expected cylinder cutter, got {other:?}"),
             })
             .collect();
         assert!(heights[0] > 10_000.0, "貫穿覆寫刀具夠長：{}", heights[0]);
-        assert!((heights[1] - 5.6).abs() < 1e-9, "盲孔覆寫深 5：{}", heights[1]);
-        assert!((heights[2] - 12.6).abs() < 1e-9, "無覆寫用規格深 12：{}", heights[2]);
+        assert!(
+            (heights[1] - 5.6).abs() < 1e-9,
+            "盲孔覆寫深 5：{}",
+            heights[1]
+        );
+        assert!(
+            (heights[2] - 12.6).abs() < 1e-9,
+            "無覆寫用規格深 12：{}",
+            heights[2]
+        );
 
         // 改規格深度只影響無覆寫的那顆，覆寫的兩顆不變
-        doc.update_hole_spec(&spec, "M6 螺孔".into(), 6.0, Some("M6 × 1.0".into()), Some(1.0), Some(8.0), None, None)
-            .unwrap();
+        doc.update_hole_spec(
+            &spec,
+            "M6 螺孔".into(),
+            6.0,
+            Some("M6 × 1.0".into()),
+            Some(1.0),
+            Some(8.0),
+            None,
+            None,
+        )
+        .unwrap();
         let flat = doc.flatten(false);
-        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let Geom::Bool { groups, .. } = &*flat[0].geom else {
+            panic!("boolean")
+        };
         let heights: Vec<f64> = groups[1]
             .iter()
             .map(|op| match &op.geom {
@@ -6758,16 +8379,28 @@ mod tests {
             })
             .collect();
         assert!(heights[0] > 10_000.0 && (heights[1] - 5.6).abs() < 1e-9);
-        assert!((heights[2] - 8.6).abs() < 1e-9, "規格深改 8：{}", heights[2]);
+        assert!(
+            (heights[2] - 8.6).abs() < 1e-9,
+            "規格深改 8：{}",
+            heights[2]
+        );
 
         // 單顆換規格（覆寫保留）、此宿主批次換規格、刪孔
-        let spec_b = doc.add_hole_spec("孔 B".into(), 4.0, None, None, None, None, None).unwrap();
-        doc.set_hole_spec_target(&target, &holes[1].id, &spec_b).unwrap();
+        let spec_b = doc
+            .add_hole_spec("孔 B".into(), 4.0, None, None, None, None, None)
+            .unwrap();
+        doc.set_hole_spec_target(&target, &holes[1].id, &spec_b)
+            .unwrap();
         let holes = doc.holes_for_target(&target).unwrap();
         assert_eq!(holes[1].spec_id, spec_b);
-        assert_eq!(holes[1].depth_override, Some(HoleDepth::Blind(5.0)), "換規格保留深度覆寫");
         assert_eq!(
-            doc.replace_hole_spec_target(&spec, &spec_b, Some(&target)).unwrap(),
+            holes[1].depth_override,
+            Some(HoleDepth::Blind(5.0)),
+            "換規格保留深度覆寫"
+        );
+        assert_eq!(
+            doc.replace_hole_spec_target(&spec, &spec_b, Some(&target))
+                .unwrap(),
             2,
             "只改此實體內引用舊規格的兩顆"
         );
@@ -6775,8 +8408,26 @@ mod tests {
         assert!(doc.delete_hole_target(&target, &holes[0].id));
         assert_eq!(doc.holes_for_target(&target).unwrap().len(), 2);
         // 不正確的深度覆寫／宿主被擋、不留殘留
-        assert!(doc.add_hole_target(&target, [0.0; 3], [0.0, 0.0, 1.0], &spec_b, Some(HoleDepth::Blind(0.0))).is_err());
-        assert!(doc.add_hole_target(&HoleTarget::Solid("s_nope".into()), [0.0; 3], [0.0, 0.0, 1.0], &spec_b, None).is_err());
+        assert!(
+            doc.add_hole_target(
+                &target,
+                [0.0; 3],
+                [0.0, 0.0, 1.0],
+                &spec_b,
+                Some(HoleDepth::Blind(0.0))
+            )
+            .is_err()
+        );
+        assert!(
+            doc.add_hole_target(
+                &HoleTarget::Solid("s_nope".into()),
+                [0.0; 3],
+                [0.0, 0.0, 1.0],
+                &spec_b,
+                None
+            )
+            .is_err()
+        );
         assert_eq!(doc.holes_for_target(&target).unwrap().len(), 2);
     }
 
@@ -6797,7 +8448,12 @@ mod tests {
         // 內建粗牙：標示解析公稱徑，牙高約半個螺距，全部可切真牙
         for p in THREAD_PRESETS {
             let s = spec(p.tap_drill_diameter, Some(&p.label()), Some(p.pitch));
-            assert_eq!(s.nominal_diameter(), Some(p.nominal_diameter), "{}", p.designation);
+            assert_eq!(
+                s.nominal_diameter(),
+                Some(p.nominal_diameter),
+                "{}",
+                p.designation
+            );
             assert_eq!(
                 s.thread_profile(),
                 Some(ThreadCut {
@@ -6816,19 +8472,32 @@ mod tests {
         assert_eq!(custom.nominal_diameter(), Some(5.0));
         assert_eq!(
             custom.thread_profile(),
-            Some(ThreadCut { nominal_diameter: 5.0, pitch: 0.75, profile: ThreadProfile::Triangle, left_hand: false })
+            Some(ThreadCut {
+                nominal_diameter: 5.0,
+                pitch: 0.75,
+                profile: ThreadProfile::Triangle,
+                left_hand: false
+            })
         );
         // 舊檔遷移客製規格（螺距未知）：退回底孔並提示補螺距
         let legacy = spec(5.0, Some("custom Ø5"), None);
         assert_eq!(legacy.thread_profile(), None);
         assert!(legacy.thread_notice(None).unwrap().contains("螺距未知"));
         // 底孔徑等於公稱徑（牙高 0）或底孔太小（牙高 > 0.7 螺距）：退回底孔
-        assert_eq!(spec(6.0, Some("M6 × 1.0"), Some(1.0)).thread_profile(), None);
-        assert_eq!(spec(3.0, Some("M6 × 1.0"), Some(1.0)).thread_profile(), None);
-        assert!(spec(6.0, Some("M6 × 1.0"), Some(1.0))
-            .thread_notice(None)
-            .unwrap()
-            .contains("僅切底孔"));
+        assert_eq!(
+            spec(6.0, Some("M6 × 1.0"), Some(1.0)).thread_profile(),
+            None
+        );
+        assert_eq!(
+            spec(3.0, Some("M6 × 1.0"), Some(1.0)).thread_profile(),
+            None
+        );
+        assert!(
+            spec(6.0, Some("M6 × 1.0"), Some(1.0))
+                .thread_notice(None)
+                .unwrap()
+                .contains("僅切底孔")
+        );
         // 自動上限＝建議圈數：盲孔再深都切滿、不提示
         let m6 = spec(5.0, Some("M6 × 1.0"), Some(1.0));
         assert_eq!(m6.thread_notice(Some(500.0)), None);
@@ -6836,32 +8505,71 @@ mod tests {
         let mut capped = m6.clone();
         capped.max_turns = Some(10.0);
         assert_eq!(capped.thread_notice(Some(10.0)), None);
-        assert!(capped.thread_notice(Some(11.0)).unwrap().contains("牙數超過上限"));
+        assert!(
+            capped
+                .thread_notice(Some(11.0))
+                .unwrap()
+                .contains("牙數超過上限")
+        );
     }
 
     #[test]
     fn thread_cutters_blind_through_and_cap() {
         let mut doc = Doc::default();
         let solid_id = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "方塊",
             None,
         );
         let target = HoleTarget::Solid(solid_id);
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
+            .add_hole_spec(
+                "M6 螺孔".into(),
+                5.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                None,
+                None,
+                None,
+            )
             .unwrap();
         // 盲孔 6（上限內）：一支真牙型刀具，長 = margin 0.5 + 6
-        doc.add_hole_target(&target, [-5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(6.0))).unwrap();
+        doc.add_hole_target(
+            &target,
+            [-5.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Blind(6.0)),
+        )
+        .unwrap();
         // 貫穿（宿主高 20、孔在 z=10）：估厚度 10，自動上限＝
         // 建議 10 圈，只切需要的牙長；底孔圓柱補確保打通
-        doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Through)).unwrap();
+        doc.add_hole_target(
+            &target,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Through),
+        )
+        .unwrap();
         // 盲孔 200（自動上限＝建議 200 圈，不再被固定 160 封頂）：
         // 牙型切滿 200mm，不必底孔圓柱補切
-        doc.add_hole_target(&target, [5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(200.0))).unwrap();
+        doc.add_hole_target(
+            &target,
+            [5.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Blind(200.0)),
+        )
+        .unwrap();
         let flat = doc.flatten(false);
-        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let Geom::Bool { groups, .. } = &*flat[0].geom else {
+            panic!("boolean")
+        };
         let kinds: Vec<(geom::PrimKind, f64)> = groups[1]
             .iter()
             .map(|op| match &op.geom {
@@ -6871,11 +8579,24 @@ mod tests {
             .collect();
         assert_eq!(kinds.len(), 4, "{kinds:?}");
         assert_eq!(kinds[0], (geom::PrimKind::Thread, 6.5), "盲孔真牙型刀具");
-        assert_eq!(kinds[1], (geom::PrimKind::Thread, 10.5), "貫穿只切估計厚度牙長");
-        assert!(kinds[2].0 == geom::PrimKind::Cylinder && kinds[2].1 > 10_000.0, "貫穿底孔補切");
-        assert_eq!(kinds[3], (geom::PrimKind::Thread, 200.5), "自動上限依深度算，超深盲孔切滿");
+        assert_eq!(
+            kinds[1],
+            (geom::PrimKind::Thread, 10.5),
+            "貫穿只切估計厚度牙長"
+        );
+        assert!(
+            kinds[2].0 == geom::PrimKind::Cylinder && kinds[2].1 > 10_000.0,
+            "貫穿底孔補切"
+        );
+        assert_eq!(
+            kinds[3],
+            (geom::PrimKind::Thread, 200.5),
+            "自動上限依深度算，超深盲孔切滿"
+        );
         // 牙型刀具參數：d=公稱徑、clearance=牙高、profile=2 內螺紋
-        let Geom::Prim { params, .. } = &groups[1][0].geom else { panic!("thread prim") };
+        let Geom::Prim { params, .. } = &groups[1][0].geom else {
+            panic!("thread prim")
+        };
         assert_eq!(params["d"], 6.0);
         assert_eq!(params["pitch"], 1.0);
         assert_eq!(params["clearance"], 0.5);
@@ -6888,7 +8609,10 @@ mod tests {
         // d=公稱徑 12、clearance=牙高 (12-9)/2=1.5
         let mut doc = Doc::default();
         let solid_id = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "方塊",
             None,
@@ -6916,8 +8640,12 @@ mod tests {
         )
         .unwrap();
         let flat = doc.flatten(false);
-        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
-        let Geom::Prim { kind, params } = &groups[1][0].geom else { panic!("thread prim") };
+        let Geom::Bool { groups, .. } = &*flat[0].geom else {
+            panic!("boolean")
+        };
+        let Geom::Prim { kind, params } = &groups[1][0].geom else {
+            panic!("thread prim")
+        };
         assert_eq!(*kind, geom::PrimKind::Thread);
         assert_eq!(params["d"], 12.0);
         assert_eq!(params["pitch"], 3.0);
@@ -6962,14 +8690,27 @@ mod tests {
         let solid_id = doc.add_solid(
             Geom::Prim {
                 kind: geom::PrimKind::Box,
-                params: [("w".into(), 100.0), ("d".into(), 100.0), ("h".into(), 100.0)].into(),
+                params: [
+                    ("w".into(), 100.0),
+                    ("d".into(), 100.0),
+                    ("h".into(), 100.0),
+                ]
+                .into(),
             },
             Transform::default(),
             "方塊",
             None,
         );
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
+            .add_hole_spec(
+                "M6 螺孔".into(),
+                5.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                None,
+                None,
+                None,
+            )
             .unwrap();
         doc.add_hole_target(
             &HoleTarget::Solid(solid_id),
@@ -6980,11 +8721,16 @@ mod tests {
         )
         .unwrap();
         let flat = doc.flatten(false);
-        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let Geom::Bool { groups, .. } = &*flat[0].geom else {
+            panic!("boolean")
+        };
         let thread_h = groups[1]
             .iter()
             .find_map(|op| match &op.geom {
-                Geom::Prim { kind: geom::PrimKind::Thread, params } => Some(params["h"]),
+                Geom::Prim {
+                    kind: geom::PrimKind::Thread,
+                    params,
+                } => Some(params["h"]),
                 _ => None,
             })
             .expect("thread cutter");
@@ -7005,28 +8751,64 @@ mod tests {
         // 自動預設：上限＝建議值；需要長度未知退回 160；自訂優先
         let mut doc = Doc::default();
         let solid_id = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "方塊",
             None,
         );
         let target = HoleTarget::Solid(solid_id);
         let auto = doc
-            .add_hole_spec("M6 自動".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
+            .add_hole_spec(
+                "M6 自動".into(),
+                5.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                None,
+                None,
+                None,
+            )
             .unwrap();
         let auto_spec = doc.hole_spec(&auto).unwrap().clone();
         assert_eq!(auto_spec.max_turns, None, "預設自動");
         assert_eq!(auto_spec.effective_max_turns(Some(100.0), 1.0), 100.0);
-        assert_eq!(auto_spec.effective_max_turns(None, 1.0), FALLBACK_THREAD_TURNS);
+        assert_eq!(
+            auto_spec.effective_max_turns(None, 1.0),
+            FALLBACK_THREAD_TURNS
+        );
 
         // 自訂上限生效：實際圈數 = min(需要, 上限)，其餘底孔補切
         let capped = doc
-            .add_hole_spec("M6 上限10".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, Some(10.0))
+            .add_hole_spec(
+                "M6 上限10".into(),
+                5.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                None,
+                None,
+                Some(10.0),
+            )
             .unwrap();
-        assert_eq!(doc.hole_spec(&capped).unwrap().effective_max_turns(Some(100.0), 1.0), 10.0);
-        doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &capped, Some(HoleDepth::Blind(200.0))).unwrap();
+        assert_eq!(
+            doc.hole_spec(&capped)
+                .unwrap()
+                .effective_max_turns(Some(100.0), 1.0),
+            10.0
+        );
+        doc.add_hole_target(
+            &target,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &capped,
+            Some(HoleDepth::Blind(200.0)),
+        )
+        .unwrap();
         let flat = doc.flatten(false);
-        let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+        let Geom::Bool { groups, .. } = &*flat[0].geom else {
+            panic!("boolean")
+        };
         let kinds: Vec<(geom::PrimKind, f64)> = groups[1]
             .iter()
             .map(|op| match &op.geom {
@@ -7034,10 +8816,31 @@ mod tests {
                 other => panic!("prim cutter: {other:?}"),
             })
             .collect();
-        assert_eq!(kinds, vec![(geom::PrimKind::Thread, 10.5), (geom::PrimKind::Cylinder, 200.5)], "自訂 10 圈＋底孔補到孔底");
+        assert_eq!(
+            kinds,
+            vec![
+                (geom::PrimKind::Thread, 10.5),
+                (geom::PrimKind::Cylinder, 200.5)
+            ],
+            "自訂 10 圈＋底孔補到孔底"
+        );
         // 上限不合法擋下
-        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(1.0), None, None, Some(0.0)).is_err());
-        assert!(doc.add_hole_spec("壞".into(), 5.0, None, Some(1.0), None, None, Some(f64::INFINITY)).is_err());
+        assert!(
+            doc.add_hole_spec("壞".into(), 5.0, None, Some(1.0), None, None, Some(0.0))
+                .is_err()
+        );
+        assert!(
+            doc.add_hole_spec(
+                "壞".into(),
+                5.0,
+                None,
+                Some(1.0),
+                None,
+                None,
+                Some(f64::INFINITY)
+            )
+            .is_err()
+        );
 
         // 舊檔相容：沒有 max_turns 欄位的規格 JSON 載入為自動；
         // 自訂值存檔往返保留，自動不寫欄位
@@ -7047,7 +8850,10 @@ mod tests {
         .unwrap();
         assert_eq!(legacy.max_turns, None, "舊檔＝自動");
         let auto_json = serde_json::to_string(&legacy).unwrap();
-        assert!(!auto_json.contains("max_turns"), "自動不寫欄位：{auto_json}");
+        assert!(
+            !auto_json.contains("max_turns"),
+            "自動不寫欄位：{auto_json}"
+        );
         let custom_json = serde_json::to_string(doc.hole_spec(&capped).unwrap()).unwrap();
         assert!(custom_json.contains("\"max_turns\":10.0"), "{custom_json}");
         let back: HoleSpec = serde_json::from_str(&custom_json).unwrap();
@@ -7061,13 +8867,24 @@ mod tests {
         let build = |pitch: Option<f64>| {
             let mut doc = Doc::default();
             let solid_id = doc.add_solid(
-                Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+                Geom::Prim {
+                    kind: geom::PrimKind::Box,
+                    params: Default::default(),
+                },
                 Transform::default(),
                 "方塊",
                 None,
             );
             let spec = doc
-                .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), pitch, Some(6.0), None, None)
+                .add_hole_spec(
+                    "M6 螺孔".into(),
+                    5.0,
+                    Some("M6 × 1.0".into()),
+                    pitch,
+                    Some(6.0),
+                    None,
+                    None,
+                )
                 .unwrap();
             doc.add_hole_target(
                 &HoleTarget::Solid(solid_id),
@@ -7082,7 +8899,9 @@ mod tests {
             let mut back = Doc::default();
             back.load_data(Doc::parse_project_json(&json).unwrap());
             let flat = back.flatten(false);
-            let Geom::Bool { groups, .. } = &*flat[0].geom else { panic!("boolean") };
+            let Geom::Bool { groups, .. } = &*flat[0].geom else {
+                panic!("boolean")
+            };
             groups[1]
                 .iter()
                 .map(|op| match &op.geom {
@@ -7091,28 +8910,57 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(build(Some(1.0)), vec![geom::PrimKind::Thread], "有螺距的舊孔變真牙");
-        assert_eq!(build(None), vec![geom::PrimKind::Cylinder], "螺距未知的舊孔僅底孔");
+        assert_eq!(
+            build(Some(1.0)),
+            vec![geom::PrimKind::Thread],
+            "有螺距的舊孔變真牙"
+        );
+        assert_eq!(
+            build(None),
+            vec![geom::PrimKind::Cylinder],
+            "螺距未知的舊孔僅底孔"
+        );
     }
 
     #[test]
     fn solid_hole_roundtrip_version_8_and_old_file_defaults() {
         let mut doc = Doc::default();
         let solid_id = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "方塊",
             None,
         );
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
+            .add_hole_spec(
+                "M6 螺孔".into(),
+                5.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                None,
+                None,
+                None,
+            )
             .unwrap();
         let target = HoleTarget::Solid(solid_id.clone());
-        doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(6.0))).unwrap();
+        doc.add_hole_target(
+            &target,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Blind(6.0)),
+        )
+        .unwrap();
         // 一般實體螺孔是舊版認不得的欄位，含它必須寫版本 8
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"version\":8"), "{json}");
-        assert!(json.contains("\"depth_override\":{\"blind\":6.0}"), "{json}");
+        assert!(
+            json.contains("\"depth_override\":{\"blind\":6.0}"),
+            "{json}"
+        );
         let mut back = Doc::default();
         back.load_data(Doc::parse_project_json(&json).unwrap());
         let holes = back.holes_for_target(&target).unwrap();
@@ -7126,7 +8974,10 @@ mod tests {
         // 舊檔（實體沒有 holes 欄位）照常開啟、孔清單為空、版本不升
         let mut plain = Doc::default();
         let plain_id = plain.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "方塊",
             None,
@@ -7136,13 +8987,26 @@ mod tests {
         assert!(!json.contains("\"holes\""), "空孔清單不寫入：{json}");
         let mut back = Doc::default();
         back.load_data(Doc::parse_project_json(&json).unwrap());
-        assert!(back.holes_for_target(&HoleTarget::Solid(plain_id)).unwrap().is_empty());
+        assert!(
+            back.holes_for_target(&HoleTarget::Solid(plain_id))
+                .unwrap()
+                .is_empty()
+        );
 
         // 舊檔的 Instance 孔沒有 depth_override：用規格深度、版本維持 6
         let (mut doc, id) = doc_with_assembly();
         let inst_id = doc.assembly(&id).unwrap().instances[0].id.clone();
-        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, Some(9.0), None, None).unwrap();
-        doc.add_hole(Some(&id), &inst_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
+        let spec = doc
+            .add_hole_spec("孔 A".into(), 6.0, None, None, Some(9.0), None, None)
+            .unwrap();
+        doc.add_hole(
+            Some(&id),
+            &inst_id,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+        )
+        .unwrap();
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"version\":6"), "{json}");
         assert!(!json.contains("depth_override"), "{json}");
@@ -7150,7 +9014,10 @@ mod tests {
         back.load_data(Doc::parse_project_json(&json).unwrap());
         let hole = &back.holes_for(Some(&id), &inst_id).unwrap()[0];
         assert_eq!(hole.depth_override, None);
-        assert_eq!(hole.effective_depth(back.hole_spec(&spec).unwrap()), Some(9.0));
+        assert_eq!(
+            hole.effective_depth(back.hole_spec(&spec).unwrap()),
+            Some(9.0)
+        );
     }
 
     #[test]
@@ -7160,36 +9027,84 @@ mod tests {
         // 孔是 instance-local，不被下一個新 Instance 繼承
         let mut doc = Doc::default();
         let solid_id = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "方塊",
             None,
         );
         let spec = doc
-            .add_hole_spec("M6 螺孔".into(), 5.0, Some("M6 × 1.0".into()), Some(1.0), None, None, None)
+            .add_hole_spec(
+                "M6 螺孔".into(),
+                5.0,
+                Some("M6 × 1.0".into()),
+                Some(1.0),
+                None,
+                None,
+                None,
+            )
             .unwrap();
         let target = HoleTarget::Solid(solid_id.clone());
-        doc.add_hole_target(&target, [-5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Through)).unwrap();
-        doc.add_hole_target(&target, [5.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(4.0))).unwrap();
-        let orig_ids: Vec<String> =
-            doc.holes_for_target(&target).unwrap().iter().map(|h| h.id.clone()).collect();
+        doc.add_hole_target(
+            &target,
+            [-5.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Through),
+        )
+        .unwrap();
+        doc.add_hole_target(
+            &target,
+            [5.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Blind(4.0)),
+        )
+        .unwrap();
+        let orig_ids: Vec<String> = doc
+            .holes_for_target(&target)
+            .unwrap()
+            .iter()
+            .map(|h| h.id.clone())
+            .collect();
 
         let (part_id, created) = doc
-            .add_part_from_solid(&solid_id, "多孔零件", "ISO-10303-21;".into(), "hash-holes".into(), "多孔零件.step".into())
+            .add_part_from_solid(
+                &solid_id,
+                "多孔零件",
+                "ISO-10303-21;".into(),
+                "hash-holes".into(),
+                "多孔零件.step".into(),
+            )
             .unwrap();
         assert!(created);
-        assert_eq!(doc.part(&part_id).unwrap().holes.len(), 2, "模板要存變零件當下的螺孔");
+        assert_eq!(
+            doc.part(&part_id).unwrap().holes.len(),
+            2,
+            "模板要存變零件當下的螺孔"
+        );
         // 原實體就地轉 Instance，孔保留（id 不變）
         let orig = doc
-            .holes_for_target(&HoleTarget::Instance { assembly_id: None, instance_id: solid_id.clone() })
+            .holes_for_target(&HoleTarget::Instance {
+                assembly_id: None,
+                instance_id: solid_id.clone(),
+            })
             .unwrap();
-        assert_eq!(orig.iter().map(|h| h.id.clone()).collect::<Vec<_>>(), orig_ids);
+        assert_eq!(
+            orig.iter().map(|h| h.id.clone()).collect::<Vec<_>>(),
+            orig_ids
+        );
 
         // 新 Instance 繼承模板兩孔（位置／深度相同、id 換新）
         let node_id = doc.add_instance(&part_id, Transform::default()).unwrap();
         let holes = doc.holes_for(None, &node_id).unwrap();
         assert_eq!(holes.len(), 2);
-        assert!(holes.iter().all(|h| !orig_ids.contains(&h.id)), "繼承的孔要換新 id");
+        assert!(
+            holes.iter().all(|h| !orig_ids.contains(&h.id)),
+            "繼承的孔要換新 id"
+        );
         assert_eq!(holes[0].depth_override, Some(HoleDepth::Through));
         assert_eq!(holes[1].depth_override, Some(HoleDepth::Blind(4.0)));
         // 引用數含模板：模板 2＋原 Instance 2＋新 Instance 2
@@ -7197,17 +9112,29 @@ mod tests {
         assert_eq!(doc.delete_hole_spec(&spec), Err(6));
 
         // 在新 Instance 上另外打一顆，下一個新 Instance 只繼承模板兩顆
-        doc.add_hole(None, &node_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec).unwrap();
+        doc.add_hole(None, &node_id, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec)
+            .unwrap();
         let node2 = doc.add_instance(&part_id, Transform::default()).unwrap();
-        assert_eq!(doc.holes_for(None, &node2).unwrap().len(), 2, "instance-local 孔不進模板");
+        assert_eq!(
+            doc.holes_for(None, &node2).unwrap().len(),
+            2,
+            "instance-local 孔不進模板"
+        );
 
         // 全檔案批次換規格含模板：之後新增的 Instance 繼承到的也是新規格
-        let spec_b = doc.add_hole_spec("孔 B".into(), 4.0, None, None, None, None, None).unwrap();
+        let spec_b = doc
+            .add_hole_spec("孔 B".into(), 4.0, None, None, None, None, None)
+            .unwrap();
         let changed = doc.replace_hole_spec(&spec, &spec_b, None).unwrap();
         assert_eq!(changed, doc.hole_spec_ref_count(&spec_b));
         assert_eq!(doc.hole_spec_ref_count(&spec), 0);
         let node3 = doc.add_instance(&part_id, Transform::default()).unwrap();
-        assert!(doc.holes_for(None, &node3).unwrap().iter().all(|h| h.spec_id == spec_b));
+        assert!(
+            doc.holes_for(None, &node3)
+                .unwrap()
+                .iter()
+                .all(|h| h.spec_id == spec_b)
+        );
 
         // 存檔往返（版本 8）後模板還在，新 Instance 一樣繼承
         let json = doc.to_project_json().unwrap();
@@ -7223,20 +9150,34 @@ mod tests {
     fn duplicate_solid_reids_holes_and_load_dedupes_solid_hole_ids() {
         let mut doc = Doc::default();
         let solid_id = doc.add_solid(
-            Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() },
+            Geom::Prim {
+                kind: geom::PrimKind::Box,
+                params: Default::default(),
+            },
             Transform::default(),
             "方塊",
             None,
         );
-        let spec = doc.add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None).unwrap();
+        let spec = doc
+            .add_hole_spec("孔 A".into(), 6.0, None, None, None, None, None)
+            .unwrap();
         let target = HoleTarget::Solid(solid_id.clone());
-        doc.add_hole_target(&target, [0.0, 0.0, 10.0], [0.0, 0.0, 1.0], &spec, Some(HoleDepth::Blind(3.0))).unwrap();
+        doc.add_hole_target(
+            &target,
+            [0.0, 0.0, 10.0],
+            [0.0, 0.0, 1.0],
+            &spec,
+            Some(HoleDepth::Blind(3.0)),
+        )
+        .unwrap();
         let orig_id = doc.holes_for_target(&target).unwrap()[0].id.clone();
 
         // 複製實體：副本的孔換新 id，規格引用保留
         let clip = doc.copy_nodes(std::slice::from_ref(&solid_id));
         let pasted = doc.paste(&clip, [20.0, 0.0, 0.0]);
-        let copy_holes = doc.holes_for_target(&HoleTarget::Solid(pasted[0].clone())).unwrap();
+        let copy_holes = doc
+            .holes_for_target(&HoleTarget::Solid(pasted[0].clone()))
+            .unwrap();
         assert_eq!(copy_holes.len(), 1);
         assert_ne!(copy_holes[0].id, orig_id);
         assert_eq!(copy_holes[0].spec_id, spec);
@@ -7254,8 +9195,11 @@ mod tests {
         let fixed = back.load_data(data);
         assert!(fixed >= 1, "重複孔 id 要換號");
         let a = back.holes_for_target(&target).unwrap()[0].id.clone();
-        let b = back.holes_for_target(&HoleTarget::Solid(pasted[0].clone())).unwrap()[0].id.clone();
+        let b = back
+            .holes_for_target(&HoleTarget::Solid(pasted[0].clone()))
+            .unwrap()[0]
+            .id
+            .clone();
         assert_ne!(a, b);
     }
-
 }

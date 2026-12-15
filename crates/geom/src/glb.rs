@@ -13,7 +13,7 @@
 use crate::material::{material_preset, parse_hex_color};
 use crate::stl::weld_mesh;
 use crate::{AlphaMode, CustomMaterial, ExportItem, Geom, MaterialSpec, StoredTexture, TextureRef};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 /// 匯出 GLB 的一個物件：世界座標三角形 soup（mm，每 9 個 f32 一個三角形，
@@ -41,7 +41,14 @@ pub struct GlbItem<'a> {
 /// 網格物件（Geom::Mesh）含 UV 時的 soup＋UV：套世界矩陣烘頂點，
 /// 鏡像矩陣（det<0）翻繞向。非網格或無 UV 回 None（呼叫端走 kernel）。
 pub fn mesh_uv_soup(item: &ExportItem) -> Option<(Vec<f32>, Vec<f32>)> {
-    let Geom::Mesh { data, uv: Some(uv_b64), .. } = &item.geom else { return None };
+    let Geom::Mesh {
+        data,
+        uv: Some(uv_b64),
+        ..
+    } = &item.geom
+    else {
+        return None;
+    };
     let mesh = crate::decode_mesh_b64(data).ok()?;
     let uv_bytes = crate::b64::decode(uv_b64).ok()?;
     if uv_bytes.len() < mesh.positions.len() / 3 * 8 {
@@ -57,7 +64,11 @@ pub fn mesh_uv_soup(item: &ExportItem) -> Option<(Vec<f32>, Vec<f32>)> {
     let mut tris = Vec::with_capacity(mesh.indices.len() * 3);
     let mut uv = Vec::with_capacity(mesh.indices.len() * 2);
     for tri in mesh.indices.chunks_exact(3) {
-        let order = if det < 0.0 { [tri[0], tri[2], tri[1]] } else { [tri[0], tri[1], tri[2]] };
+        let order = if det < 0.0 {
+            [tri[0], tri[2], tri[1]]
+        } else {
+            [tri[0], tri[1], tri[2]]
+        };
         for &vid in &order {
             let (x, y, z) = (
                 f64::from(mesh.positions[vid as usize * 3]),
@@ -230,37 +241,45 @@ fn weld_with_normals(tris: &[f32], uv: Option<&[f32]>) -> (Vec<f32>, Vec<f32>, V
     // 有 UV 時焊接鍵含 UV（接縫不合併）；soup 來自索引網格展開，
     // 位置位元完全相同，用位元鍵即可。無 UV 走既有容差焊接。
     let (welded_pos, welded_uv, welded_idx);
-    let (p, idx): (&Vec<f32>, &Vec<u32>) = if let Some(uv) = uv.filter(|u| u.len() * 3 >= tris.len() * 2) {
-        let mut map: HashMap<([u32; 3], [u32; 2]), u32> = HashMap::new();
-        let mut pos: Vec<f32> = Vec::new();
-        let mut uvs: Vec<f32> = Vec::new();
-        let mut indices: Vec<u32> = Vec::with_capacity(tris.len() / 3);
-        for (i, v) in tris.chunks_exact(3).enumerate() {
-            let key = ([v[0].to_bits(), v[1].to_bits(), v[2].to_bits()], [uv[i * 2].to_bits(), uv[i * 2 + 1].to_bits()]);
-            let id = *map.entry(key).or_insert_with(|| {
-                let id = (pos.len() / 3) as u32;
-                pos.extend_from_slice(v);
-                uvs.extend_from_slice(&uv[i * 2..i * 2 + 2]);
-                id
-            });
-            indices.push(id);
-        }
-        welded_pos = pos;
-        welded_uv = uvs;
-        welded_idx = indices;
-        (&welded_pos, &welded_idx)
-    } else {
-        let welded = weld_mesh(tris, 1e-6);
-        welded_pos = welded.positions;
-        welded_uv = Vec::new();
-        welded_idx = welded.indices;
-        (&welded_pos, &welded_idx)
-    };
+    let (p, idx): (&Vec<f32>, &Vec<u32>) =
+        if let Some(uv) = uv.filter(|u| u.len() * 3 >= tris.len() * 2) {
+            let mut map: HashMap<([u32; 3], [u32; 2]), u32> = HashMap::new();
+            let mut pos: Vec<f32> = Vec::new();
+            let mut uvs: Vec<f32> = Vec::new();
+            let mut indices: Vec<u32> = Vec::with_capacity(tris.len() / 3);
+            for (i, v) in tris.chunks_exact(3).enumerate() {
+                let key = (
+                    [v[0].to_bits(), v[1].to_bits(), v[2].to_bits()],
+                    [uv[i * 2].to_bits(), uv[i * 2 + 1].to_bits()],
+                );
+                let id = *map.entry(key).or_insert_with(|| {
+                    let id = (pos.len() / 3) as u32;
+                    pos.extend_from_slice(v);
+                    uvs.extend_from_slice(&uv[i * 2..i * 2 + 2]);
+                    id
+                });
+                indices.push(id);
+            }
+            welded_pos = pos;
+            welded_uv = uvs;
+            welded_idx = indices;
+            (&welded_pos, &welded_idx)
+        } else {
+            let welded = weld_mesh(tris, 1e-6);
+            welded_pos = welded.positions;
+            welded_uv = Vec::new();
+            welded_idx = welded.indices;
+            (&welded_pos, &welded_idx)
+        };
     let nt = idx.len() / 3;
     let nv = p.len() / 3;
     let mut face_normals = vec![0.0f32; nt * 3];
     for (t, tri) in idx.chunks_exact(3).enumerate() {
-        let (a, b, c) = (tri[0] as usize * 3, tri[1] as usize * 3, tri[2] as usize * 3);
+        let (a, b, c) = (
+            tri[0] as usize * 3,
+            tri[1] as usize * 3,
+            tri[2] as usize * 3,
+        );
         let (ux, uy, uz) = (p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]);
         let (vx, vy, vz) = (p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]);
         let (mut nx, mut ny, mut nz) = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
@@ -286,11 +305,19 @@ fn weld_with_normals(tris: &[f32], uv: Option<&[f32]>) -> (Vec<f32>, Vec<f32>, V
     // (焊接頂點, 法向量化) → 輸出頂點，銳邊兩側法向不同自然拆開
     let mut cache: HashMap<(u32, [i32; 3]), u32> = HashMap::new();
     for (t, tri) in idx.chunks_exact(3).enumerate() {
-        let n0 = [face_normals[t * 3], face_normals[t * 3 + 1], face_normals[t * 3 + 2]];
+        let n0 = [
+            face_normals[t * 3],
+            face_normals[t * 3 + 1],
+            face_normals[t * 3 + 2],
+        ];
         for &vid in tri {
             let mut s = [0.0f32; 3];
             for &t2 in &adj[vid as usize] {
-                let n1 = [face_normals[t2 * 3], face_normals[t2 * 3 + 1], face_normals[t2 * 3 + 2]];
+                let n1 = [
+                    face_normals[t2 * 3],
+                    face_normals[t2 * 3 + 1],
+                    face_normals[t2 * 3 + 2],
+                ];
                 if n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] >= cos_thr {
                     s[0] += n1[0];
                     s[1] += n1[1];
@@ -298,7 +325,11 @@ fn weld_with_normals(tris: &[f32], uv: Option<&[f32]>) -> (Vec<f32>, Vec<f32>, V
                 }
             }
             let l = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
-            let n = if l > 1e-12 { [s[0] / l, s[1] / l, s[2] / l] } else { n0 };
+            let n = if l > 1e-12 {
+                [s[0] / l, s[1] / l, s[2] / l]
+            } else {
+                n0
+            };
             let q = [
                 (n[0] * 4096.0).round() as i32,
                 (n[1] * 4096.0).round() as i32,
@@ -334,7 +365,12 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
     let mut textures_json: Vec<Value> = Vec::new();
     let mut image_ids: HashMap<String, usize> = HashMap::new();
 
-    fn push_view(bin: &mut Vec<u8>, views: &mut Vec<Value>, bytes: &[u8], target: Option<u32>) -> usize {
+    fn push_view(
+        bin: &mut Vec<u8>,
+        views: &mut Vec<Value>,
+        bytes: &[u8],
+        target: Option<u32>,
+    ) -> usize {
         while bin.len() % 4 != 0 {
             bin.push(0);
         }
@@ -423,17 +459,24 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
                 if let Some(custom) = item.custom {
                     let slots: [(&str, bool, &Option<TextureRef>); 5] = [
                         ("baseColorTexture", true, &custom.textures.base_color),
-                        ("metallicRoughnessTexture", true, &custom.textures.metallic_roughness),
+                        (
+                            "metallicRoughnessTexture",
+                            true,
+                            &custom.textures.metallic_roughness,
+                        ),
                         ("normalTexture", false, &custom.textures.normal),
                         ("emissiveTexture", false, &custom.textures.emissive),
                         ("occlusionTexture", false, &custom.textures.occlusion),
                     ];
                     for (slot, in_pbr, tref) in slots {
                         let Some(tref) = tref else { continue };
-                        let Some(stored) = item.textures.iter().find(|t| t.id == tref.texture) else {
+                        let Some(stored) = item.textures.iter().find(|t| t.id == tref.texture)
+                        else {
                             continue;
                         };
-                        let Ok(bytes) = crate::b64::decode(&stored.data) else { continue };
+                        let Ok(bytes) = crate::b64::decode(&stored.data) else {
+                            continue;
+                        };
                         let image_id = match image_ids.get(&stored.id) {
                             Some(&id) => id,
                             None => {
@@ -556,7 +599,6 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-
 // ===== GLB 匯入（0.29.0 步驟 5）=====
 
 /// GLB 匯入的一個物件：已烘世界座標（mm、Z-up）的網格幾何＋名稱＋
@@ -581,7 +623,10 @@ pub struct GlbImport {
 }
 
 fn get_arr<'a>(root: &'a Value, key: &str) -> &'a [Value] {
-    root.get(key).and_then(|v| v.as_array()).map(|a| a.as_slice()).unwrap_or(&[])
+    root.get(key)
+        .and_then(|v| v.as_array())
+        .map(|a| a.as_slice())
+        .unwrap_or(&[])
 }
 
 fn get_usize(v: &Value, key: &str) -> Option<usize> {
@@ -589,26 +634,44 @@ fn get_usize(v: &Value, key: &str) -> Option<usize> {
 }
 
 fn get_f32(v: &Value, key: &str, default: f32) -> f32 {
-    v.get(key).and_then(|x| x.as_f64()).map(|x| x as f32).unwrap_or(default)
+    v.get(key)
+        .and_then(|x| x.as_f64())
+        .map(|x| x as f32)
+        .unwrap_or(default)
 }
 
 fn get_name(v: &Value) -> Option<String> {
-    v.get("name").and_then(|x| x.as_str()).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+    v.get("name")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
 }
 
 /// 讀 accessor 為 f32 清單（支援 normalized 整數、interleaved byteStride）。
-fn read_accessor_f32(root: &Value, bin: &[u8], acc_idx: usize, comps: usize) -> Result<Vec<f32>, String> {
-    let acc = get_arr(root, "accessors").get(acc_idx).ok_or("GLB accessor 索引超出範圍")?;
+fn read_accessor_f32(
+    root: &Value,
+    bin: &[u8],
+    acc_idx: usize,
+    comps: usize,
+) -> Result<Vec<f32>, String> {
+    let acc = get_arr(root, "accessors")
+        .get(acc_idx)
+        .ok_or("GLB accessor 索引超出範圍")?;
     if acc.get("sparse").is_some() {
         return Err("不支援 sparse accessor 的 GLB".into());
     }
     let count = get_usize(acc, "count").unwrap_or(0);
     let comp_type = get_usize(acc, "componentType").unwrap_or(0);
-    let normalized = acc.get("normalized").and_then(|v| v.as_bool()).unwrap_or(false);
+    let normalized = acc
+        .get("normalized")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let Some(view_idx) = get_usize(acc, "bufferView") else {
         return Ok(vec![0.0; count * comps]); // 無 bufferView = 全零（glTF 規格）
     };
-    let view = get_arr(root, "bufferViews").get(view_idx).ok_or("GLB bufferView 索引超出範圍")?;
+    let view = get_arr(root, "bufferViews")
+        .get(view_idx)
+        .ok_or("GLB bufferView 索引超出範圍")?;
     if get_usize(view, "buffer").unwrap_or(0) != 0 {
         return Err("不支援外部 buffer 的 GLB（只收 .glb 內嵌）".into());
     }
@@ -644,7 +707,11 @@ fn read_accessor_f32(root: &Value, bin: &[u8], acc_idx: usize, comps: usize) -> 
                 }
                 5122 => {
                     let x = i16::from_le_bytes(b.try_into().unwrap()) as f32;
-                    if normalized { (x / 32767.0).max(-1.0) } else { x }
+                    if normalized {
+                        (x / 32767.0).max(-1.0)
+                    } else {
+                        x
+                    }
                 }
                 5121 => {
                     let x = b[0] as f32;
@@ -662,7 +729,9 @@ fn read_accessor_f32(root: &Value, bin: &[u8], acc_idx: usize, comps: usize) -> 
 }
 
 fn read_indices(root: &Value, bin: &[u8], acc_idx: usize) -> Result<Vec<u32>, String> {
-    let acc = get_arr(root, "accessors").get(acc_idx).ok_or("GLB accessor 索引超出範圍")?;
+    let acc = get_arr(root, "accessors")
+        .get(acc_idx)
+        .ok_or("GLB accessor 索引超出範圍")?;
     let count = get_usize(acc, "count").unwrap_or(0);
     let vals = read_accessor_f32(root, bin, acc_idx, 1)?;
     if vals.len() != count {
@@ -695,9 +764,21 @@ fn node_matrix(node: &Value) -> [f64; 16] {
     let t = node.get("translation").and_then(|v| v.as_array());
     let r = node.get("rotation").and_then(|v| v.as_array());
     let s = node.get("scale").and_then(|v| v.as_array());
-    let tv = |i: usize, d: f64| t.and_then(|a| a.get(i)).and_then(|v| v.as_f64()).unwrap_or(d);
-    let rv = |i: usize, d: f64| r.and_then(|a| a.get(i)).and_then(|v| v.as_f64()).unwrap_or(d);
-    let sv = |i: usize| s.and_then(|a| a.get(i)).and_then(|v| v.as_f64()).unwrap_or(1.0);
+    let tv = |i: usize, d: f64| {
+        t.and_then(|a| a.get(i))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(d)
+    };
+    let rv = |i: usize, d: f64| {
+        r.and_then(|a| a.get(i))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(d)
+    };
+    let sv = |i: usize| {
+        s.and_then(|a| a.get(i))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0)
+    };
     let (x, y, z, w) = (rv(0, 0.0), rv(1, 0.0), rv(2, 0.0), rv(3, 1.0));
     let (sx, sy, sz) = (sv(0), sv(1), sv(2));
     // 四元數旋轉矩陣（column-major）× 縮放，平移放最後一欄
@@ -772,13 +853,25 @@ fn parse_texture_ref(
         .and_then(|e| e.get("KHR_texture_transform"))
         .map(|tr| crate::TextureTransform {
             offset: [
-                tr.get("offset").and_then(|a| a.get(0)).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
-                tr.get("offset").and_then(|a| a.get(1)).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                tr.get("offset")
+                    .and_then(|a| a.get(0))
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32,
+                tr.get("offset")
+                    .and_then(|a| a.get(1))
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32,
             ],
             rotation: get_f32(tr, "rotation", 0.0),
             scale: [
-                tr.get("scale").and_then(|a| a.get(0)).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32,
-                tr.get("scale").and_then(|a| a.get(1)).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32,
+                tr.get("scale")
+                    .and_then(|a| a.get(0))
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.0) as f32,
+                tr.get("scale")
+                    .and_then(|a| a.get(1))
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1.0) as f32,
             ],
         });
     Some(TextureRef {
@@ -811,7 +904,10 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
         }
         match kind {
             b"JSON" => {
-                json = Some(serde_json::from_slice(&bytes[start..start + len]).map_err(|e| format!("GLB JSON 解析失敗：{e}"))?);
+                json = Some(
+                    serde_json::from_slice(&bytes[start..start + len])
+                        .map_err(|e| format!("GLB JSON 解析失敗：{e}"))?,
+                );
             }
             b"BIN\0" => bin = &bytes[start..start + len],
             _ => {}
@@ -819,21 +915,27 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
         off = start + len;
     }
     let root = json.ok_or("GLB 缺少 JSON chunk")?;
-    if get_arr(&root, "buffers").iter().any(|b| b.get("uri").is_some()) {
+    if get_arr(&root, "buffers")
+        .iter()
+        .any(|b| b.get("uri").is_some())
+    {
         return Err("不支援外部 buffer 的 glTF（只收 .glb）".into());
     }
 
     let mut out = GlbImport::default();
     if !get_arr(&root, "animations").is_empty() {
-        out.warnings.push("GLB 含動畫，已忽略（只匯入靜態幾何）".into());
+        out.warnings
+            .push("GLB 含動畫，已忽略（只匯入靜態幾何）".into());
     }
     if !get_arr(&root, "skins").is_empty() {
-        out.warnings.push("GLB 含骨骼（skin），已忽略（只匯入靜態幾何）".into());
+        out.warnings
+            .push("GLB 含骨骼（skin），已忽略（只匯入靜態幾何）".into());
     }
     for ext in get_arr(&root, "extensionsUsed") {
         if let Some(name) = ext.as_str() {
             if name != "KHR_materials_clearcoat" && name != "KHR_texture_transform" {
-                out.warnings.push(format!("GLB 使用不支援的擴充 {name}，相關效果已忽略"));
+                out.warnings
+                    .push(format!("GLB 使用不支援的擴充 {name}，相關效果已忽略"));
             }
         }
     }
@@ -841,16 +943,21 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
     // 貼圖本體預抽：image index → (mime, base64, name)
     let mut image_data: HashMap<usize, (String, String, Option<String>)> = HashMap::new();
     for (i, image) in get_arr(&root, "images").iter().enumerate() {
-        if let (Some(view_idx), Some(mime)) =
-            (get_usize(image, "bufferView"), image.get("mimeType").and_then(|v| v.as_str()))
-        {
+        if let (Some(view_idx), Some(mime)) = (
+            get_usize(image, "bufferView"),
+            image.get("mimeType").and_then(|v| v.as_str()),
+        ) {
             if let Some(view) = get_arr(&root, "bufferViews").get(view_idx) {
                 let voff = get_usize(view, "byteOffset").unwrap_or(0);
                 let vlen = get_usize(view, "byteLength").unwrap_or(0);
                 if voff + vlen <= bin.len() {
                     image_data.insert(
                         i,
-                        (mime.to_owned(), crate::b64::encode(&bin[voff..voff + vlen]), get_name(image)),
+                        (
+                            mime.to_owned(),
+                            crate::b64::encode(&bin[voff..voff + vlen]),
+                            get_name(image),
+                        ),
                     );
                 }
             }
@@ -871,14 +978,31 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
             return Some(id);
         }
         let m = get_arr(root, "materials").get(mat_idx)?;
-        let pbr = m.get("pbrMetallicRoughness").cloned().unwrap_or(Value::Null);
+        let pbr = m
+            .get("pbrMetallicRoughness")
+            .cloned()
+            .unwrap_or(Value::Null);
         let bc = pbr.get("baseColorFactor").and_then(|v| v.as_array());
-        let bcv = |i: usize| bc.and_then(|a| a.get(i)).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+        let bcv = |i: usize| {
+            bc.and_then(|a| a.get(i))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1.0) as f32
+        };
         let em = m.get("emissiveFactor").and_then(|v| v.as_array());
-        let emv = |i: usize| em.and_then(|a| a.get(i)).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-        let alpha_mode = match m.get("alphaMode").and_then(|v| v.as_str()).unwrap_or("OPAQUE") {
+        let emv = |i: usize| {
+            em.and_then(|a| a.get(i))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32
+        };
+        let alpha_mode = match m
+            .get("alphaMode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("OPAQUE")
+        {
             "BLEND" => AlphaMode::Blend,
-            "MASK" => AlphaMode::Mask { cutoff: get_f32(m, "alphaCutoff", 0.5) },
+            "MASK" => AlphaMode::Mask {
+                cutoff: get_f32(m, "alphaCutoff", 0.5),
+            },
             _ => AlphaMode::Opaque,
         };
         let clearcoat = m
@@ -887,12 +1011,46 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
             .cloned()
             .unwrap_or(Value::Null);
         let mut textures = crate::MaterialTextures::default();
-        textures.base_color = parse_texture_ref(root, image_data, pbr.get("baseColorTexture"), &mut out.textures, tex_map, &mut out.warnings);
-        textures.metallic_roughness =
-            parse_texture_ref(root, image_data, pbr.get("metallicRoughnessTexture"), &mut out.textures, tex_map, &mut out.warnings);
-        textures.normal = parse_texture_ref(root, image_data, m.get("normalTexture"), &mut out.textures, tex_map, &mut out.warnings);
-        textures.emissive = parse_texture_ref(root, image_data, m.get("emissiveTexture"), &mut out.textures, tex_map, &mut out.warnings);
-        textures.occlusion = parse_texture_ref(root, image_data, m.get("occlusionTexture"), &mut out.textures, tex_map, &mut out.warnings);
+        textures.base_color = parse_texture_ref(
+            root,
+            image_data,
+            pbr.get("baseColorTexture"),
+            &mut out.textures,
+            tex_map,
+            &mut out.warnings,
+        );
+        textures.metallic_roughness = parse_texture_ref(
+            root,
+            image_data,
+            pbr.get("metallicRoughnessTexture"),
+            &mut out.textures,
+            tex_map,
+            &mut out.warnings,
+        );
+        textures.normal = parse_texture_ref(
+            root,
+            image_data,
+            m.get("normalTexture"),
+            &mut out.textures,
+            tex_map,
+            &mut out.warnings,
+        );
+        textures.emissive = parse_texture_ref(
+            root,
+            image_data,
+            m.get("emissiveTexture"),
+            &mut out.textures,
+            tex_map,
+            &mut out.warnings,
+        );
+        textures.occlusion = parse_texture_ref(
+            root,
+            image_data,
+            m.get("occlusionTexture"),
+            &mut out.textures,
+            tex_map,
+            &mut out.warnings,
+        );
         let id = out.materials.len();
         out.materials.push(CustomMaterial {
             id: format!("cm_glb{id}"),
@@ -901,11 +1059,15 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
             metallic: get_f32(&pbr, "metallicFactor", 1.0),
             roughness: get_f32(&pbr, "roughnessFactor", 1.0),
             emissive: [emv(0), emv(1), emv(2)],
-            double_sided: m.get("doubleSided").and_then(|v| v.as_bool()).unwrap_or(false),
+            double_sided: m
+                .get("doubleSided")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
             alpha_mode,
             clearcoat: get_f32(&clearcoat, "clearcoatFactor", 0.0),
             clearcoat_roughness: get_f32(&clearcoat, "clearcoatRoughnessFactor", 0.0),
             textures,
+            ..Default::default()
         });
         mat_map.insert(mat_idx, id);
         Some(id)
@@ -919,18 +1081,29 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
         .get(scene_idx)
         .and_then(|s| s.get("nodes"))
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_u64().map(|x| x as usize)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_u64().map(|x| x as usize))
+                .collect()
+        })
         .unwrap_or_else(|| (0..nodes.len()).collect());
-    let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    let identity = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
     // (node index, 父矩陣, 路徑防循環)
-    let mut stack: Vec<(usize, [f64; 16], Vec<usize>)> =
-        roots.iter().rev().map(|&i| (i, identity, Vec::new())).collect();
+    let mut stack: Vec<(usize, [f64; 16], Vec<usize>)> = roots
+        .iter()
+        .rev()
+        .map(|&i| (i, identity, Vec::new()))
+        .collect();
     while let Some((node_idx, parent, path)) = stack.pop() {
         if path.contains(&node_idx) || path.len() > 64 {
             out.warnings.push("GLB 節點階層有循環，已略過該分支".into());
             continue;
         }
-        let Some(node) = nodes.get(node_idx) else { continue };
+        let Some(node) = nodes.get(node_idx) else {
+            continue;
+        };
         let world = mat_mul(&parent, &node_matrix(node));
         if node.get("skin").is_some() || node.get("weights").is_some() {
             // skin/morph 已在上方提示，幾何照靜態匯入
@@ -944,11 +1117,15 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
                     }
                     let mode = get_usize(prim, "mode").unwrap_or(4);
                     if !(4..=6).contains(&mode) {
-                        out.warnings.push(format!("略過不支援的 primitive mode {mode}（只支援三角形）"));
+                        out.warnings.push(format!(
+                            "略過不支援的 primitive mode {mode}（只支援三角形）"
+                        ));
                         continue;
                     }
                     let attrs = prim.get("attributes").cloned().unwrap_or(Value::Null);
-                    let Some(pos_acc) = get_usize(&attrs, "POSITION") else { continue };
+                    let Some(pos_acc) = get_usize(&attrs, "POSITION") else {
+                        continue;
+                    };
                     let positions_m = read_accessor_f32(&root, bin, pos_acc, 3)?;
                     let nv = positions_m.len() / 3;
                     let mut indices: Vec<u32> = match get_usize(prim, "indices") {
@@ -1009,8 +1186,9 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
                             }
                             crate::b64::encode(&b)
                         });
-                    let material = get_usize(prim, "material")
-                        .and_then(|mi| material_for(&root, &mut out, &mut mat_map, &mut tex_map, &image_data, mi));
+                    let material = get_usize(prim, "material").and_then(|mi| {
+                        material_for(&root, &mut out, &mut mat_map, &mut tex_map, &image_data, mi)
+                    });
                     let color = material
                         .and_then(|mi| out.materials.get(mi))
                         .map(|m| m.display_hex())
@@ -1028,7 +1206,12 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
                     let hash = crate::hash_text(&data);
                     out.items.push(GlbImportItem {
                         name: name.clone(),
-                        geom: Geom::Mesh { data, hash, name: Some(name), uv },
+                        geom: Geom::Mesh {
+                            data,
+                            hash,
+                            name: Some(name),
+                            uv,
+                        },
                         color,
                         material,
                     });
@@ -1050,7 +1233,6 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
     }
     Ok(out)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1089,7 +1271,10 @@ mod tests {
     fn parse(bytes: &[u8]) -> (Value, &[u8]) {
         assert_eq!(&bytes[0..4], b"glTF");
         assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
-        assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize, bytes.len());
+        assert_eq!(
+            u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+            bytes.len()
+        );
         let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
         assert_eq!(&bytes[16..20], b"JSON");
         let root: Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
@@ -1113,7 +1298,16 @@ mod tests {
     #[test]
     fn glb_結構與座標轉換() {
         let tris = box_tris();
-        let item = GlbItem { tris: &tris, name: "方塊", color: "#8aa4c2", mat: None, custom: None, double_sided: false, uv: None, textures: &[] };
+        let item = GlbItem {
+            tris: &tris,
+            name: "方塊",
+            color: "#8aa4c2",
+            mat: None,
+            custom: None,
+            double_sided: false,
+            uv: None,
+            textures: &[],
+        };
         let bytes = write_glb(&[item]).unwrap();
         let (root, bin) = parse(&bytes);
         assert_eq!(root["asset"]["version"], "2.0");
@@ -1121,18 +1315,44 @@ mod tests {
         assert_eq!(root["meshes"][0]["name"], "方塊");
         // POSITION accessor min/max：x -0.005..0.005、y（原 z）0..0.03、z（原 -y）-0.01..0.01
         let acc = &root["accessors"][0];
-        let min: Vec<f64> = acc["min"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-        let max: Vec<f64> = acc["max"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-        assert!((min[0] + 0.005).abs() < 1e-6 && (max[0] - 0.005).abs() < 1e-6, "{min:?} {max:?}");
-        assert!(min[1].abs() < 1e-6 && (max[1] - 0.03).abs() < 1e-6, "{min:?} {max:?}");
-        assert!((min[2] + 0.01).abs() < 1e-6 && (max[2] - 0.01).abs() < 1e-6, "{min:?} {max:?}");
+        let min: Vec<f64> = acc["min"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        let max: Vec<f64> = acc["max"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        assert!(
+            (min[0] + 0.005).abs() < 1e-6 && (max[0] - 0.005).abs() < 1e-6,
+            "{min:?} {max:?}"
+        );
+        assert!(
+            min[1].abs() < 1e-6 && (max[1] - 0.03).abs() < 1e-6,
+            "{min:?} {max:?}"
+        );
+        assert!(
+            (min[2] + 0.01).abs() < 1e-6 && (max[2] - 0.01).abs() < 1e-6,
+            "{min:?} {max:?}"
+        );
         // 銳邊拆頂點：方塊 24 頂點、36 index
         assert_eq!(acc["count"], 24);
         assert_eq!(root["accessors"][2]["count"], 36);
         // 頂面法向原 +z → glTF +y
         let normals = accessor_f32s(&root, bin, 1);
-        assert!(normals.chunks_exact(3).any(|n| (n[1] - 1.0).abs() < 1e-6), "應有 +y 法向");
-        assert!(normals.chunks_exact(3).all(|n| (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0).abs() < 1e-5));
+        assert!(
+            normals.chunks_exact(3).any(|n| (n[1] - 1.0).abs() < 1e-6),
+            "應有 +y 法向"
+        );
+        assert!(
+            normals
+                .chunks_exact(3)
+                .all(|n| (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0).abs() < 1e-5)
+        );
     }
 
     #[test]
@@ -1142,14 +1362,29 @@ mod tests {
         assert!((srgb_to_linear(128.0 / 255.0) - 0.2158).abs() < 1e-3);
         assert!((linear_to_srgb(srgb_to_linear(0.3)) - 0.3).abs() < 1e-6);
         let tris = box_tris();
-        let item = GlbItem { tris: &tris, name: "灰", color: "#808080", mat: None, custom: None, double_sided: false, uv: None, textures: &[] };
+        let item = GlbItem {
+            tris: &tris,
+            name: "灰",
+            color: "#808080",
+            mat: None,
+            custom: None,
+            double_sided: false,
+            uv: None,
+            textures: &[],
+        };
         let (root, _) = parse(&write_glb(&[item]).unwrap());
         let f = &root["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"];
         assert!((f[0].as_f64().unwrap() - 0.2158).abs() < 1e-3, "{f}");
         assert_eq!(f[3], 1.0);
         // 無材質引用：default 預設 metalness/roughness 明寫（glTF 預設 metallic=1）
-        assert_eq!(root["materials"][0]["pbrMetallicRoughness"]["metallicFactor"], 0.05);
-        assert_eq!(root["materials"][0]["pbrMetallicRoughness"]["roughnessFactor"], 0.55);
+        assert_eq!(
+            root["materials"][0]["pbrMetallicRoughness"]["metallicFactor"],
+            0.05
+        );
+        assert_eq!(
+            root["materials"][0]["pbrMetallicRoughness"]["roughnessFactor"],
+            0.55
+        );
     }
 
     #[test]
@@ -1165,27 +1400,83 @@ mod tests {
             .flat_map(|c| c.items.iter())
             .find(|p| p.clearcoat > 0.0);
         let mut items = vec![
-            GlbItem { tris: &tris, name: "甲", color: "#ff0000", mat: None, custom: None, double_sided: false, uv: None, textures: &[] },
-            GlbItem { tris: &tris, name: "乙", color: "#FF0000", mat: None, custom: None, double_sided: false, uv: None, textures: &[] },
+            GlbItem {
+                tris: &tris,
+                name: "甲",
+                color: "#ff0000",
+                mat: None,
+                custom: None,
+                double_sided: false,
+                uv: None,
+                textures: &[],
+            },
+            GlbItem {
+                tris: &tris,
+                name: "乙",
+                color: "#FF0000",
+                mat: None,
+                custom: None,
+                double_sided: false,
+                uv: None,
+                textures: &[],
+            },
         ];
-        let glass_spec = glass.map(|p| MaterialSpec { preset: p.id.into(), overlay: false, custom: None });
-        let gloss_spec = gloss.map(|p| MaterialSpec { preset: p.id.into(), overlay: false, custom: None });
+        let glass_spec = glass.map(|p| MaterialSpec {
+            preset: p.id.into(),
+            overlay: false,
+            custom: None,
+        });
+        let gloss_spec = gloss.map(|p| MaterialSpec {
+            preset: p.id.into(),
+            overlay: false,
+            custom: None,
+        });
         if let Some(s) = &glass_spec {
-            items.push(GlbItem { tris: &tris, name: "丙", color: "#00ff00", mat: Some(s), custom: None, double_sided: true, uv: None, textures: &[] });
+            items.push(GlbItem {
+                tris: &tris,
+                name: "丙",
+                color: "#00ff00",
+                mat: Some(s),
+                custom: None,
+                double_sided: true,
+                uv: None,
+                textures: &[],
+            });
         }
         if let Some(s) = &gloss_spec {
-            items.push(GlbItem { tris: &tris, name: "丁", color: "#0000ff", mat: Some(s), custom: None, double_sided: false, uv: None, textures: &[] });
+            items.push(GlbItem {
+                tris: &tris,
+                name: "丁",
+                color: "#0000ff",
+                mat: Some(s),
+                custom: None,
+                double_sided: false,
+                uv: None,
+                textures: &[],
+            });
         }
         let (root, _) = parse(&write_glb(&items).unwrap());
         // 甲乙同色同材質去重
-        assert_eq!(root["meshes"][0]["primitives"][0]["material"], root["meshes"][1]["primitives"][0]["material"]);
+        assert_eq!(
+            root["meshes"][0]["primitives"][0]["material"],
+            root["meshes"][1]["primitives"][0]["material"]
+        );
         let mats = root["materials"].as_array().unwrap();
         if glass.is_some() {
-            assert!(mats.iter().any(|m| m["alphaMode"] == "BLEND" && m["doubleSided"] == true), "{mats:?}");
+            assert!(
+                mats.iter()
+                    .any(|m| m["alphaMode"] == "BLEND" && m["doubleSided"] == true),
+                "{mats:?}"
+            );
         }
         if gloss.is_some() {
             assert_eq!(root["extensionsUsed"][0], "KHR_materials_clearcoat");
-            assert!(mats.iter().any(|m| m["extensions"]["KHR_materials_clearcoat"]["clearcoatFactor"].as_f64().unwrap_or(0.0) > 0.0));
+            assert!(mats.iter().any(|m| {
+                m["extensions"]["KHR_materials_clearcoat"]["clearcoatFactor"]
+                    .as_f64()
+                    .unwrap_or(0.0)
+                    > 0.0
+            }));
         }
     }
 
@@ -1194,13 +1485,40 @@ mod tests {
         let tris = box_tris();
         let empty: &[f32] = &[];
         let items = [
-            GlbItem { tris: empty, name: "空", color: "#ffffff", mat: None, custom: None, double_sided: false, uv: None, textures: &[] },
-            GlbItem { tris: &tris, name: "實", color: "#ffffff", mat: None, custom: None, double_sided: false, uv: None, textures: &[] },
+            GlbItem {
+                tris: empty,
+                name: "空",
+                color: "#ffffff",
+                mat: None,
+                custom: None,
+                double_sided: false,
+                uv: None,
+                textures: &[],
+            },
+            GlbItem {
+                tris: &tris,
+                name: "實",
+                color: "#ffffff",
+                mat: None,
+                custom: None,
+                double_sided: false,
+                uv: None,
+                textures: &[],
+            },
         ];
         let (root, _) = parse(&write_glb(&items).unwrap());
         assert_eq!(root["nodes"].as_array().unwrap().len(), 1);
         assert_eq!(root["nodes"][0]["name"], "實");
-        let only_empty = [GlbItem { tris: empty, name: "空", color: "#ffffff", mat: None, custom: None, double_sided: false, uv: None, textures: &[] }];
+        let only_empty = [GlbItem {
+            tris: empty,
+            name: "空",
+            color: "#ffffff",
+            mat: None,
+            custom: None,
+            double_sided: false,
+            uv: None,
+            textures: &[],
+        }];
         assert!(write_glb(&only_empty).is_err());
     }
 
@@ -1208,9 +1526,16 @@ mod tests {
     fn glb_往返_材質貼圖_uv_保留() {
         // 方塊 soup＋每頂點 UV＋自訂材質（含貼圖）→ write → parse → 再 write → parse
         let tris = box_tris();
-        let uv: Vec<f32> = (0..tris.len() / 3).flat_map(|i| [(i % 4) as f32 * 0.25, (i % 3) as f32 * 0.5]).collect();
+        let uv: Vec<f32> = (0..tris.len() / 3)
+            .flat_map(|i| [(i % 4) as f32 * 0.25, (i % 3) as f32 * 0.5])
+            .collect();
         let png = crate::b64::encode(b"\x89PNG-fake-image-bytes");
-        let stored = StoredTexture { id: "tex_1".into(), mime: "image/png".into(), data: png.clone(), name: Some("oak".into()) };
+        let stored = StoredTexture {
+            id: "tex_1".into(),
+            mime: "image/png".into(),
+            data: png.clone(),
+            name: Some("oak".into()),
+        };
         let custom = CustomMaterial {
             id: "cm_1".into(),
             name: "橡木".into(),
@@ -1223,9 +1548,14 @@ mod tests {
             clearcoat: 0.6,
             clearcoat_roughness: 0.3,
             textures: crate::MaterialTextures {
-                base_color: Some(TextureRef { texture: "tex_1".into(), tex_coord: 0, transform: None }),
+                base_color: Some(TextureRef {
+                    texture: "tex_1".into(),
+                    tex_coord: 0,
+                    transform: None,
+                }),
                 ..Default::default()
             },
+            ..Default::default()
         };
         let textures = [stored];
         let item = GlbItem {
@@ -1259,9 +1589,17 @@ mod tests {
         assert_eq!(m.clearcoat, 0.6);
         assert_eq!(imported.textures.len(), 1);
         assert_eq!(imported.textures[0].data, png, "貼圖原樣保留");
-        assert_eq!(m.textures.base_color.as_ref().unwrap().texture, imported.textures[0].id);
+        assert_eq!(
+            m.textures.base_color.as_ref().unwrap().texture,
+            imported.textures[0].id
+        );
         // 座標往返：mm Z-up 尺寸 10×20×30
-        let Geom::Mesh { data, uv: Some(uv_b64), .. } = &imported.items[0].geom else {
+        let Geom::Mesh {
+            data,
+            uv: Some(uv_b64),
+            ..
+        } = &imported.items[0].geom
+        else {
             panic!("應為含 UV 的網格");
         };
         let mesh = crate::decode_mesh_b64(data).unwrap();
@@ -1281,7 +1619,10 @@ mod tests {
         // 再匯出：soup＋UV＋材質＋貼圖寫回，第二次解析仍完整
         let mut soup: Vec<f32> = Vec::new();
         let mut soup_uv: Vec<f32> = Vec::new();
-        let uv_all: Vec<f32> = uv_back.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+        let uv_all: Vec<f32> = uv_back
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+            .collect();
         for &i in &mesh.indices {
             soup.extend_from_slice(&mesh.positions[i as usize * 3..i as usize * 3 + 3]);
             soup_uv.extend_from_slice(&uv_all[i as usize * 2..i as usize * 2 + 2]);
@@ -1371,7 +1712,9 @@ mod tests {
         assert_eq!(imported.items.len(), 1);
         assert_eq!(imported.items[0].name, "三角");
         assert_eq!(imported.items[0].color, "#ff0000");
-        let Geom::Mesh { data, .. } = &imported.items[0].geom else { panic!("網格") };
+        let Geom::Mesh { data, .. } = &imported.items[0].geom else {
+            panic!("網格")
+        };
         let mesh = crate::decode_mesh_b64(data).unwrap();
         // (0.01,0,0)m ×縮放2 ＋平移1m → x=1020mm；(0,0.01,0) → z=20mm
         let xs: Vec<f32> = mesh.positions.chunks_exact(3).map(|p| p[0]).collect();

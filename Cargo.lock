@@ -1959,6 +1959,7 @@ dependencies = [
 name = "geom"
 version = "0.29.0"
 dependencies = [
+ "image",
  "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
@@ -2489,6 +2490,8 @@ dependencies = [
  "num-traits",
  "png 0.18.1",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

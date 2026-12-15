@@ -3,8 +3,8 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Theme, vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ui_kit::icons::{Icons, Tile, tool_tile};
 use ui_kit::material_ui::{
-    MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts, material_picker_contents,
-    palette_swatches,
+    MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts,
+    material_picker_contents, palette_swatches,
 };
 use ui_kit::{configure_style_and_fonts, num_field_unit, toolbar_button};
 
@@ -20,6 +20,12 @@ const ZH_TEXTS: MaterialTexts<'static> = MaterialTexts {
     preset_hover_fmt: "{category}：{name}",
     custom_title: "自訂材質",
     custom_delete: "刪除",
+    builtin_title: "內建貼圖",
+    upload_texture: "上傳貼圖（PNG/JPEG）…",
+    metallic_label: "金屬度",
+    roughness_label: "粗糙度",
+    clearcoat_label: "清漆",
+    texture_scale_label: "貼圖比例（mm／張）",
 };
 
 #[derive(Default)]
@@ -104,9 +110,15 @@ fn material_picker_normalizes_hex_and_commits_overlay() {
         .with_context_setup(configure_style_and_fonts)
         .build_ui_state(
             |ui, state: &mut MaterialPanel| {
-                if let MaterialPickerAction::Commit { mat, color } =
-                    material_picker_contents(ui, &mut state.picker, true, &ZH_TEXTS, &MaterialNames::default(), &[])
-                {
+                if let MaterialPickerAction::Commit { mat, color } = material_picker_contents(
+                    ui,
+                    &mut state.picker,
+                    true,
+                    &ZH_TEXTS,
+                    &MaterialNames::default(),
+                    &[],
+                    &[],
+                ) {
                     state.commits.push((mat.preset, mat.overlay, color));
                 }
             },
