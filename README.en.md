@@ -103,6 +103,7 @@ The command-line tool ships with the desktop app. Its name is always `drawing123
 On macOS, to run it as plain `drawing123d-cli`, create a shortcut (after moving the app to Applications; the `*` matches the version):
 
 ```sh
+sudo mkdir -p /usr/local/bin
 sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/local/bin/drawing123d-cli
 ```
 
