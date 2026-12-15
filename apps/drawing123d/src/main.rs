@@ -1237,6 +1237,28 @@ impl App {
         self.set_ok(self.tr("msg.export.3mf_running").to_owned());
     }
 
+    /// 匯出 GLB（0.29.0）：多物件＋名稱＋PBR 材質，glTF 固定公尺 Y-up
+    /// 故無單位對話框；精度 0.1（比照 STL 匯出）。
+    pub(crate) fn export_glb(&mut self) {
+        let items = self.export_items();
+        if items.is_empty() {
+            self.set_err(self.tr("err.export.no_solid").to_owned());
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+            .set_file_name("model.glb")
+            .save_file()
+        else {
+            return;
+        };
+        #[cfg(target_arch = "wasm32")]
+        let path = PathBuf::from("model.glb");
+        self.worker.submit(WorkerTask::ExportGlb { path, items, linear: 0.1 });
+        self.set_ok(self.tr("msg.export.glb_running").to_owned());
+    }
+
     /// 匯入/匯出單位選擇對話框（Enter 確定、Esc 取消）。
     fn unit_dialog_ui(&mut self, ctx: &egui::Context) {
         let display = self.unit();
@@ -3496,6 +3518,7 @@ mod i18n_tests {
             "tool.object_tree.label",
             "tool.object_tree.tip",
             "menu.file.export_3mf",
+            "menu.file.export_glb",
             "tool.ctx_export_3mf.label",
             "panel.assembly.explode_window_title",
             "tool.ctx_face_sketch.tip_curved",

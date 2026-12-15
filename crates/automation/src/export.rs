@@ -1,4 +1,4 @@
-//! `export`：把文件裡的實體輸出成 STEP、STL、3MF，或把目前視角投影成 2D 的 SVG、DXF。
+//! `export`：把文件裡的實體輸出成 STEP、STL、3MF、GLB，或把目前視角投影成 2D 的 SVG、DXF。
 
 use crate::args::ExportArgs;
 use crate::views::{view, VIEW_NAMES};
@@ -9,7 +9,7 @@ use geom::{export_pairs, DisplayMesh, ExportItem, LengthUnit};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Map};
 
-const EXTS: &[&str] = &["step", "stp", "stl", "3mf", "svg", "dxf"];
+const EXTS: &[&str] = &["step", "stp", "stl", "3mf", "glb", "svg", "dxf"];
 /// 平行投影下相機距離不影響結果，取大一點避免近裁切。
 const CAMERA_DISTANCE: f64 = 10_000.0;
 /// 與 engine 的 `export_view_2d` 相同的 SVG 邊界（mm）。
@@ -115,6 +115,46 @@ impl Api {
                     })
                     .collect();
                 geom::mesh3mf::write_3mf_items(&mf_items).map_err(|e| ApiError::new(Code::Op, e))?
+            }
+            "glb" => {
+                // GLB 固定公尺 Y-up（glTF 規格），比照 STEP/3MF：非 mm --unit 報錯
+                if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
+                    return Err(ApiError::new(
+                        Code::Usage,
+                        format!("GLB 匯出固定公尺宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
+                    ));
+                }
+                extra.insert("unit".into(), json!("m"));
+                if items.is_empty() {
+                    return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
+                }
+                let linear = a.linear.unwrap_or(0.1);
+                if !(linear > 0.0) {
+                    return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
+                }
+                // 逐物件網格＋名稱＋PBR 材質（顏色/金屬度/粗糙度/透明度/清漆）
+                let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+                for item in &items {
+                    let tris = self
+                        .kernel
+                        .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
+                        .map_err(|e| ApiError::new(Code::Kernel, e))?;
+                    tris_list.push(tris);
+                }
+                let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
+                let glb_items: Vec<geom::glb::GlbItem<'_>> = items
+                    .iter()
+                    .zip(&tris_list)
+                    .zip(&colors)
+                    .map(|((item, tris), color)| geom::glb::GlbItem {
+                        tris,
+                        name: &item.name,
+                        color: color.as_str(),
+                        mat: item.mat.as_ref(),
+                        double_sided: matches!(&item.geom, geom::Geom::Nurbs { capped: false, .. }),
+                    })
+                    .collect();
+                geom::glb::write_glb(&glb_items).map_err(|e| ApiError::new(Code::Op, e))?
             }
             "svg" | "dxf" => {
                 let name = a.view.as_deref().unwrap_or("front");
@@ -291,6 +331,28 @@ mod tests {
         let mut api = Api::new(Paths::rooted(&dir).unwrap());
         let err = api
             .export(&ExportArgs { file: "box.d123".into(), out: "b.3mf".into(), unit: Some("in".into()), ..Default::default() })
+            .unwrap_err();
+        assert_eq!(err.code, Code::Usage);
+    }
+
+    #[test]
+    fn 匯出_glb_是_gltf_且非_mm_單位報錯() {
+        let dir = test_dir("export-glb");
+        box_project(&dir);
+        let v = export(&dir, "a.glb", None).unwrap();
+        assert_eq!(v["format"], "glb");
+        assert_eq!(v["unit"], "m");
+        let bytes = std::fs::read(dir.join("a.glb")).unwrap();
+        assert_eq!(&bytes[..4], b"glTF");
+        assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize, bytes.len());
+        let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let root: serde_json::Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
+        // 10×20×30mm 方塊 → 公尺 Y-up：y（原 z）0..0.03
+        let max = &root["accessors"][0]["max"];
+        assert!((max[1].as_f64().unwrap() - 0.03).abs() < 1e-6, "{max}");
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let err = api
+            .export(&ExportArgs { file: "box.d123".into(), out: "b.glb".into(), unit: Some("in".into()), ..Default::default() })
             .unwrap_err();
         assert_eq!(err.code, Code::Usage);
     }

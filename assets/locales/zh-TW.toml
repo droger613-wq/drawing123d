@@ -35,6 +35,7 @@ undo = "復原"
 
 [menu.file]
 export_3mf = "匯出 3MF（所選物件）…"
+export_glb = "匯出 GLB（所選物件）…"
 export_2d_dxf = "匯出目前視圖為 2D DXF…"
 export_2d_svg = "匯出目前視圖為 2D SVG…"
 export_step = "匯出 STEP…"
@@ -49,7 +50,7 @@ new = "開新檔案"
 open = "開啟專案…"
 save = "儲存專案"
 save_as = "另存新檔…"
-tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF，匯出 STL／STEP／3MF／目前視圖 2D"
+tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF，匯出 STL／STEP／3MF／GLB／目前視圖 2D"
 
 [menu.lang]
 reload = "重新載入語系"
@@ -516,7 +517,7 @@ tip = "材質與顏色"
 
 [tool.ctx_export]
 label = "匯出"
-tip = "匯出所選物件（STL／STEP／3MF／2D）"
+tip = "匯出所選物件（STL／STEP／3MF／GLB／2D）"
 
 [tool.ctx_export_3mf]
 label = "匯出 3MF"
@@ -1185,6 +1186,7 @@ project = "Drawing123D 專案"
 stl = "STL 網格"
 step = "STEP 實體檔"
 "3mf" = "3MF 列印檔"
+glb = "GLB 模型檔"
 dx123 = ".123dx 檔"
 vector_2d = "{kind} 2D 向量檔"
 font = "字型檔 (TTF / OTF / TTC)"
@@ -1548,6 +1550,7 @@ view_2d_running = "正在將目前視圖轉為 2D {kind}…"
 step_running = "正在匯出 STEP…"
 stl_running = "正在匯出 STL…"
 "3mf_running" = "正在匯出 3MF…"
+glb_running = "正在匯出 GLB…"
 
 [err.export]
 no_2d = "沒有可匯出的 2D 幾何"
@@ -1627,11 +1630,11 @@ body = "• 匯入 STEP 組裝會建立 Assembly 節點：幾何只存一份，�
 
 [help.file]
 title = "檔案與匯出"
-body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx／2D（SVG、DXF）、匯出 STL／STEP／3MF／目前視圖為 2D SVG、DXF。「匯出 3MF」（檔案選單、下方情境列或情境列「匯出」子選單）把所選物件（未選取時全部）匯出成 3MF：每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印。"
+body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx／2D（SVG、DXF）、匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF。「匯出 3MF」（檔案選單、下方情境列或情境列「匯出」子選單）把所選物件（未選取時全部）匯出成 3MF：每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印。「匯出 GLB」（檔案選單或情境列「匯出」子選單）把所選物件匯出成 GLB（glTF 2.0）：每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具。"
 
 [help.units]
 title = "單位切換"
-body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m；GLB 匯出排在 0.29.0）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
+body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m）；GLB 固定公尺 Y 朝上（glTF 規格，帶名稱與 PBR 材質）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
 
 [help.ai_drawing]
 title = "AI 畫圖"

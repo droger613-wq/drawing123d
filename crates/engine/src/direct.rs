@@ -954,6 +954,8 @@ pub enum WorkerTask {
     ExportStl { path: PathBuf, items: Vec<([f64; 16], Geom)>, linear: f64, unit: geom::LengthUnit },
     /// 匯出 3MF（0.29.0）：逐物件網格＋名稱＋顏色，mm 宣告、無單位對話框。
     Export3mf { path: PathBuf, items: Vec<ExportItem>, linear: f64 },
+    /// 匯出 GLB（0.29.0）：逐物件網格＋名稱＋PBR 材質，公尺 Y-up 宣告、無單位對話框。
+    ExportGlb { path: PathBuf, items: Vec<ExportItem>, linear: f64 },
 }
 
 pub enum WorkerDone {
@@ -1164,6 +1166,55 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 match result {
                     Ok(bytes) => WorkerDone::ExportBytes {
                         message: format!("已匯出 3MF：{filename}"),
+                        filename,
+                        bytes,
+                    },
+                    Err(e) => WorkerDone::ExportFinished { message: Err(e) },
+                }
+            }
+        }
+        WorkerTask::ExportGlb { path, items, linear } => {
+            // 逐物件取三角形（世界座標烘入），名稱與 PBR 材質一起寫入
+            let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+            let mut result: Result<Vec<u8>, String> = Ok(Vec::new());
+            for item in &items {
+                match kernel.export_stl(&export_pairs(std::slice::from_ref(item)), linear) {
+                    Ok(tris) => tris_list.push(tris),
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+            }
+            if result.is_ok() {
+                let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
+                let glb_items: Vec<geom::glb::GlbItem<'_>> = items
+                    .iter()
+                    .zip(&tris_list)
+                    .zip(&colors)
+                    .map(|((item, tris), color)| geom::glb::GlbItem {
+                        tris,
+                        name: &item.name,
+                        color: color.as_str(),
+                        mat: item.mat.as_ref(),
+                        double_sided: matches!(&item.geom, Geom::Nurbs { capped: false, .. }),
+                    })
+                    .collect();
+                result = geom::glb::write_glb(&glb_items);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let message = result
+                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 GLB 失敗：{e}")))
+                    .map(|()| format!("已匯出 GLB：{}", path.display()));
+                WorkerDone::ExportFinished { message }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.glb").to_owned();
+                match result {
+                    Ok(bytes) => WorkerDone::ExportBytes {
+                        message: format!("已匯出 GLB：{filename}"),
                         filename,
                         bytes,
                     },

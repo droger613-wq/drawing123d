@@ -59,7 +59,7 @@ pub struct ExportArgs {
     pub view: Option<String>,
     pub linear: Option<f64>,
     /// 匯出單位代號（mm/cm/m/km/in/ft/mi）：STL/SVG/DXF 縮放座標；
-    /// STEP/3MF 維持 mm 宣告，指定非 mm 會報錯。省略時 STL/3MF 用 mm、
+    /// STEP/3MF 維持 mm 宣告、GLB 固定公尺，指定非 mm 會報錯。省略時 STL/3MF 用 mm、
     /// SVG/DXF 跟隨文件顯示單位。
     #[serde(default)]
     pub unit: Option<String>,
