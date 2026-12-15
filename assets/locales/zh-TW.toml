@@ -1637,11 +1637,11 @@ body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx�
 
 [help.units]
 title = "單位切換"
-body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m；GLB 匯出排在 0.28.0）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
+body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m；GLB 匯出排在 0.29.0）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
 
 [help.ai_drawing]
 title = "AI 畫圖"
-body = "Drawing123D 可讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖：把 repo 裡的 skills/drawing123d/ 資料夾交給 AI，裡面有操作說明（SKILL.md）與範例（examples/）。AI 會先跑 drawing123d-cli ops --detail 讀全部操作的參數、預設值與範例，再寫一份 ops JSON，先用 run --dry-run 試跑驗證（不存檔，回傳執行後的物件摘要；出錯會指出是哪個操作、哪個欄位），修正到通過後才正式執行存成 .d123，之後可用 info／query 量測、snapshot 截圖檢查。產出的 .d123 是一般專案檔，可在這裡開啟繼續手動編輯。ops 數值永遠是 mm、角度是度、Z 朝上。"
+body = "Drawing123D 可讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖：把 repo 裡的 skills/drawing123d/ 資料夾交給 AI，裡面有操作說明（SKILL.md）與範例（examples/）。AI 會先跑 drawing123d-cli ops --detail 讀全部操作的參數、預設值與範例，再寫一份 ops JSON，先用 run --dry-run 試跑驗證（不存檔，回傳執行後的物件摘要；出錯會指出是哪個操作、哪個欄位），修正到通過後才正式執行存成 .d123，之後可用 info／query 量測、snapshot 截圖檢查。產出的 .d123 是一般專案檔，可在這裡開啟繼續手動編輯。ops 數值永遠是 mm、角度是度、Z 朝上。\n• 內建 AI 面板（桌面版）：工具列「AI 畫圖」開啟右側面板，先在「AI 服務設定」選協定（OpenAI 相容自訂網址，可接 OpenAI／Gemini 相容端點／DeepSeek／Groq／OpenRouter／本機 Ollama 等，或 Anthropic 原生）、填服務網址與模型名稱、存 API key（存入作業系統鑰匙圈，不寫入專案檔；本機服務可留空）。描述想要的模型後送出，AI 產生的操作會先試跑並顯示預覽（摘要、幾何檢查、預覽圖），按「套用」才寫入文件，整批可用一次復原退回；出錯會自動回饋 AI 修正重試。你的描述與文件摘要會送往你設定的服務，本機服務則不出機。網頁版第一期不支援面板，請改用桌面版或外部 AI。\n• MCP：drawing123d-cli mcp 啟動 MCP server（stdio），讓 Claude Code／Claude Desktop 等 MCP 用戶端直接呼叫 new／info／run／query／ops／export／snapshot／lint 八個工具；--root 指定可存取的資料夾（預設目前目錄），路徑逃逸會被拒絕。\n• 語意選擇器：圓角／倒角／薄殼／推拉面／邊微調可用 top_face、vertical_edges 等語意名稱選面選邊，不必猜編號；同分無法區分時會報錯請 AI 改用 face_near 等更精確的選擇器。\n• 幾何檢查（lint）：面板的檢查按鈕或 drawing123d-cli lint 會報告薄壁、干涉、小圓角／小孔、非水密、重名等問題（只報告、不阻擋存檔匯出）。"
 
 [help.view]
 title = "視角"
