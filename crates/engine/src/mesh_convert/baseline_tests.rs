@@ -107,7 +107,7 @@ fn sample_table() {
         let tris = parse_stl_any(&bytes).unwrap_or_else(|e| panic!("{file}：{e}"));
         let welded = weld_mesh(&tris, 1e-4);
         let data = encode_mesh_b64(&welded);
-        let source = Geom::Mesh { hash: hash_text(&data), data, name: Some(file) };
+        let source = Geom::Mesh { hash: hash_text(&data), data, name: Some(file), uv: None };
         let tri_count = welded.indices.len() / 3;
         for mode in 1..=3 {
             let t0 = Instant::now();
@@ -174,7 +174,7 @@ fn compare_with_baseline() {
         let tris = parse_stl_any(&bytes).unwrap_or_else(|e| panic!("{file}：{e}"));
         let welded = weld_mesh(&tris, 1e-4);
         let data = encode_mesh_b64(&welded);
-        let source = Geom::Mesh { hash: hash_text(&data), data, name: Some(file) };
+        let source = Geom::Mesh { hash: hash_text(&data), data, name: Some(file), uv: None };
         for mode in 1..=3 {
             // P5R-07 之後的新樣本沒有 PCL 時代的基準列：不判定，但要列出來，免得被漏掉
             let Some(old) = base.iter().find(|r| r.name == stem && r.mode == mode) else {

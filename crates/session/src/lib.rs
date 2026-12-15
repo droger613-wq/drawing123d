@@ -112,6 +112,9 @@ pub enum Command {
     NewDoc,
     AddPrim { kind: PrimKind, params: BTreeMap<String, f64>, t: Transform },
     AddMesh { data: String, hash: String, name: String },
+    /// 批次匯入 GLB（0.29.0）：每 primitive 一網格物件＋自訂材質/貼圖
+    /// 定義，整批單筆 Undo、選取全部新物件。
+    ImportGlb { import: geom::glb::GlbImport },
     ImportStepSingle { data: String, hash: String, name: String, color: Option<String> },
     ImportStepAssembly { data: String, hash: String, name: String, asm: StepAssembly },
     /// 匯入 STEP 組裝成 Assembly 節點（V0.19）：STEP 資料只存一份、實例共用原型，單筆 Undo。
@@ -274,6 +277,8 @@ pub enum Command {
     SetPrimParams { id: String, params: BTreeMap<String, f64> },
     SetColor { ids: Vec<String>, color: String },
     SetMaterial { ids: Vec<String>, mat: MaterialSpec, color: Option<String> },
+    /// 刪除自訂材質定義（0.29.0）；仍被實體引用時擋下，單筆 Undo。
+    DeleteCustomMaterial { id: String },
     SetHidden { ids: Vec<String>, hidden: bool },
     ShowAll,
     Rename { id: String, name: String },
@@ -677,6 +682,7 @@ impl Session {
                     | Command::RenamePart { .. }
                     | Command::SetPartColor { .. }
                     | Command::DeletePart { .. }
+                    | Command::DeleteCustomMaterial { .. }
                     | Command::AddInstance { .. }
                     | Command::ReimportPart { .. }
                     | Command::BeginPartEdit { .. }
@@ -701,6 +707,7 @@ impl Session {
                     | Command::RenamePart { .. }
                     | Command::SetPartColor { .. }
                     | Command::DeletePart { .. }
+                    | Command::DeleteCustomMaterial { .. }
                     | Command::AddInstance { .. }
                     | Command::ReimportPart { .. }
                     | Command::BeginPartEdit { .. }
@@ -745,11 +752,94 @@ impl Session {
             }
             Command::AddMesh { data, hash, name } => {
                 self.history.push(&self.doc.to_data());
-                let geom = Geom::Mesh { data, hash, name: Some(name.clone()) };
+                let geom = Geom::Mesh { data, hash, name: Some(name.clone()), uv: None };
                 let id = self.doc.add_solid(geom, Transform::default(), &name, None);
                 self.selection = vec![id];
                 self.dirty = true;
                 Ok(format!("已匯入網格「{name}」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"))
+            }
+            Command::ImportGlb { import } => {
+                if import.items.is_empty() {
+                    return Err("GLB 裡沒有可匯入的物件".into());
+                }
+                self.history.push(&self.doc.to_data());
+                // 材質/貼圖 id 換成不衝突的新 id 並重映射引用
+                let mut tex_ids: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+                for tex in &import.textures {
+                    let mut n = self.doc.textures.len() + tex_ids.len() + 1;
+                    let mut id = format!("tex_{n}");
+                    while self.doc.textures.iter().any(|t| t.id == id) || tex_ids.values().any(|v| v == &id) {
+                        n += 1;
+                        id = format!("tex_{n}");
+                    }
+                    tex_ids.insert(tex.id.clone(), id.clone());
+                    let mut stored = tex.clone();
+                    stored.id = id;
+                    self.doc.textures.push(stored);
+                }
+                let mut mat_ids: Vec<String> = Vec::with_capacity(import.materials.len());
+                for mat in &import.materials {
+                    let mut n = self.doc.custom_materials.len() + mat_ids.len() + 1;
+                    let mut id = format!("cm_{n}");
+                    while self.doc.custom_materials.iter().any(|m| m.id == id) || mat_ids.contains(&id) {
+                        n += 1;
+                        id = format!("cm_{n}");
+                    }
+                    let mut def = mat.clone();
+                    def.id = id.clone();
+                    for slot in [
+                        &mut def.textures.base_color,
+                        &mut def.textures.metallic_roughness,
+                        &mut def.textures.normal,
+                        &mut def.textures.emissive,
+                        &mut def.textures.occlusion,
+                    ] {
+                        if let Some(tref) = slot {
+                            match tex_ids.get(&tref.texture) {
+                                Some(new_id) => tref.texture = new_id.clone(),
+                                None => *slot = None,
+                            }
+                        }
+                    }
+                    self.doc.custom_materials.push(def);
+                    mat_ids.push(id);
+                }
+                let count = import.items.len();
+                let mut ids: Vec<String> = Vec::with_capacity(count);
+                for item in import.items {
+                    let id = self.doc.add_solid(item.geom, Transform::default(), &item.name, Some(&item.color));
+                    // 名稱保留 GLB 原名；與既有物件重名時加序號
+                    let mut name = item.name.clone();
+                    let mut suffix = 2;
+                    while self.doc.nodes.iter().any(|n| n.id() != id && n.name() == name) {
+                        name = format!("{} {suffix}", item.name);
+                        suffix += 1;
+                    }
+                    if let Some(SceneNode::Solid(solid)) = self.doc.find_mut(&id) {
+                        solid.name = name;
+                        if let Some(mi) = item.material {
+                            if let Some(cm_id) = mat_ids.get(mi) {
+                                solid.mat = Some(MaterialSpec {
+                                    preset: "default".into(),
+                                    overlay: false,
+                                    custom: Some(cm_id.clone()),
+                                });
+                            }
+                        }
+                    }
+                    ids.push(id);
+                }
+                self.selection = ids;
+                self.dirty = true;
+                let warn = if import.warnings.is_empty() {
+                    String::new()
+                } else {
+                    format!("；{}", import.warnings.join("；"))
+                };
+                Ok(format!(
+                    "已匯入 GLB（{count} 個物件、{} 個材質）。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」{warn}",
+                    mat_ids.len()
+                ))
             }
             Command::ConvertMeshes { items } => {
                 if items.is_empty() {
@@ -1693,6 +1783,22 @@ impl Session {
                 self.doc.set_material(&ids, mat, norm_color.as_deref());
                 self.dirty = true;
                 Ok("已套用材質設定".into())
+            }
+            Command::DeleteCustomMaterial { id } => {
+                let Some(name) = self.doc.custom_material(&id).map(|m| m.name.clone()) else {
+                    return Err("找不到這個自訂材質".into());
+                };
+                let count = self.doc.custom_material_ref_count(&id);
+                if count > 0 {
+                    return Err(format!("仍有 {count} 個物體使用自訂材質「{name}」，無法刪除"));
+                }
+                let prev = self.doc.to_data();
+                self.doc
+                    .delete_custom_material(&id)
+                    .map_err(|n| format!("仍有 {n} 個物體使用自訂材質「{name}」，無法刪除"))?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已刪除自訂材質「{name}」"))
             }
             Command::SetHidden { ids, hidden } => {
                 if ids.is_empty() {
@@ -2715,7 +2821,7 @@ mod tests {
         .unwrap();
         s.execute(Command::SetMaterial {
             ids: vec![id.clone()],
-            mat: MaterialSpec { preset: "polished-gold".into(), overlay: false },
+            mat: MaterialSpec { preset: "polished-gold".into(), overlay: false, custom: None },
             color: Some("#112233".into()),
         })
         .unwrap();

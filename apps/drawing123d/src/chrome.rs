@@ -56,6 +56,8 @@ pub(crate) enum Act {
     ImportStepAssembly,
     Import123dx,
     Import2d,
+    /// 匯入 GLB（0.29.0）
+    ImportGlb,
     ExportStl,
     ExportStep,
     Export2dSvg,
@@ -91,8 +93,10 @@ pub(crate) enum Act {
     Exploded,
     /// 開啟物件樹與屬性（與爆炸圖同一視窗下半，入口名稱對齊任務）
     ObjectTree,
-    /// 3D 列印（原只有下方情境列，檔案選單也放一份）
-    Print3d,
+    /// 匯出 3MF（0.29.0 取代 3D 列印；情境列與檔案選單各一份）
+    Export3mf,
+    /// 匯出 GLB（0.29.0；檔案選單與情境列匯出子選單）
+    ExportGlb,
     SelectAll,
     Help,
     /// 內建 AI 面板（0.28.0）
@@ -132,11 +136,13 @@ impl Act {
                 | Act::ImportStepAssembly
                 | Act::Import123dx
                 | Act::Import2d
+                | Act::ImportGlb
                 | Act::ExportStl
                 | Act::ExportStep
                 | Act::Export2dSvg
                 | Act::Export2dDxf
-                | Act::Print3d
+                | Act::Export3mf
+                | Act::ExportGlb
                 | Act::AiPanel
         )
     }
@@ -562,11 +568,13 @@ impl App {
                     | Act::ImportStepAssembly
                     | Act::Import123dx
                     | Act::Import2d
+                    | Act::ImportGlb
                     | Act::ExportStl
                     | Act::ExportStep
                     | Act::Export2dSvg
                     | Act::Export2dDxf
-                    | Act::Print3d
+                    | Act::Export3mf
+                    | Act::ExportGlb
             )
         {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
@@ -606,6 +614,7 @@ impl App {
             Act::ImportStepAssembly => self.import_step_assembly(),
             Act::Import123dx => self.import_123dx(),
             Act::Import2d => self.import_2d(),
+            Act::ImportGlb => self.import_glb(),
             Act::ExportStl => self.export_stl(),
             Act::ExportStep => self.export_step(),
             Act::Export2dSvg => self.export_2d_view(false),
@@ -693,7 +702,8 @@ impl App {
             Act::ThreadHoles => self.holes.open = !self.holes.open,
             Act::Exploded => self.show_exploded = !self.show_exploded,
             Act::ObjectTree => self.show_exploded = true,
-            Act::Print3d => self.print_3d(),
+            Act::Export3mf => self.export_3mf(),
+            Act::ExportGlb => self.export_glb(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
             Act::AiPanel => self.toggle_ai_panel(),
@@ -775,6 +785,7 @@ impl App {
                         enabled,
                         icon_size: 32.0,
                         min_width: 50.0,
+                        font_size: 12.0,
                     };
                     let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
                     let r = tool_tile(ui, &icons, tile("file", self.tr("menu.file.label"), true, file_open, true))
@@ -927,6 +938,7 @@ impl App {
                                         enabled: t.enabled,
                                         icon_size: 32.0,
                                         min_width: 54.0,
+                                        font_size: 12.0,
                                     },
                                 )
                                 .on_hover_text(self.tr(t.tip));
@@ -1077,11 +1089,13 @@ impl App {
                                 ("import", "menu.file.import_step_assembly", "", Act::ImportStepAssembly),
                                 ("import", "menu.file.import_123dx", "", Act::Import123dx),
                                 ("import", "menu.file.import_2d", "", Act::Import2d),
+                                ("import", "menu.file.import_glb", "", Act::ImportGlb),
                                 ("stl", "menu.file.export_stl", "", Act::ExportStl),
                                 ("export", "menu.file.export_step", "", Act::ExportStep),
                                 ("export", "menu.file.export_2d_svg", "", Act::Export2dSvg),
                                 ("export", "menu.file.export_2d_dxf", "", Act::Export2dDxf),
-                                ("print3d", "menu.file.print", "", Act::Print3d),
+                                ("print3d", "menu.file.export_3mf", "", Act::Export3mf),
+                                ("export", "menu.file.export_glb", "", Act::ExportGlb),
                             ] {
                                 if matches!(act, Act::ImportStl | Act::ExportStl) {
                                     ui.separator();
@@ -1131,6 +1145,8 @@ impl App {
                                 ("export", "menu.file.export_step", Act::ExportStep),
                                 ("export", "menu.file.export_2d_svg", Act::Export2dSvg),
                                 ("export", "menu.file.export_2d_dxf", Act::Export2dDxf),
+                                ("print3d", "menu.file.export_3mf", Act::Export3mf),
+                                ("export", "menu.file.export_glb", Act::ExportGlb),
                             ] {
                                 if menu_row(ui, icons, icon, self.tr(label), "", false, true).clicked() {
                                     fired = Some(act);

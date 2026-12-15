@@ -4,9 +4,9 @@ use cadrum::d123::Shape;
 use geom::sketch::{arc_from_3, classify_contours, dist2, encode_loops};
 use geom::stl::{fill_small_holes, mesh_display_data, write_binary_stl_unit};
 use geom::{
-    decode_mesh_b64, geom_key, hash_text, rgb_to_hex, BBox, BoolOp, DisplayMesh, FaceRange, Geom,
-    MeshBoolResult, SketchEntity, SketchRegion, StepAssembly, StepAssemblyInstance, StepImport,
-    Transform, Vec2, WeldedMesh,
+    decode_mesh_b64, export_pairs, geom_key, hash_text, rgb_to_hex, BBox, BoolOp, DisplayMesh,
+    ExportItem, FaceRange, Geom, MeshBoolResult, SketchEntity, SketchRegion, StepAssembly,
+    StepAssemblyInstance, StepImport, Transform, Vec2, WeldedMesh,
 };
 use kernel_api::{GeometryKernel, MeshOutput, MeshToStepResult};
 use std::collections::{HashMap, HashSet};
@@ -952,6 +952,10 @@ pub enum WorkerTask {
     /// 實體的世界擺放（移動／智慧縮放都烘進零件幾何）。
     SolidPartStep { request_id: u64, geom: Geom, matrix: [f64; 16] },
     ExportStl { path: PathBuf, items: Vec<([f64; 16], Geom)>, linear: f64, unit: geom::LengthUnit },
+    /// 匯出 3MF（0.29.0）：逐物件網格＋名稱＋顏色，mm 宣告、無單位對話框。
+    Export3mf { path: PathBuf, items: Vec<ExportItem>, linear: f64 },
+    /// 匯出 GLB（0.29.0）：逐物件網格＋名稱＋PBR 材質，公尺 Y-up 宣告、無單位對話框。
+    ExportGlb { path: PathBuf, items: Vec<ExportItem>, linear: f64 },
 }
 
 pub enum WorkerDone {
@@ -1122,6 +1126,116 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 }
             }
         }
+        WorkerTask::Export3mf { path, items, linear } => {
+            // 逐物件取三角形（世界座標烘入），名稱與實際顯示色一起寫入
+            let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+            let mut result: Result<Vec<u8>, String> = Ok(Vec::new());
+            for item in &items {
+                match kernel.export_stl(&export_pairs(std::slice::from_ref(item)), linear) {
+                    Ok(tris) => tris_list.push(tris),
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+            }
+            if result.is_ok() {
+                let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
+                let mf_items: Vec<geom::mesh3mf::ThreeMfItem<'_>> = items
+                    .iter()
+                    .zip(&tris_list)
+                    .zip(&colors)
+                    .map(|((item, tris), color)| geom::mesh3mf::ThreeMfItem {
+                        tris,
+                        name: &item.name,
+                        color: Some(color.as_str()),
+                    })
+                    .collect();
+                result = geom::mesh3mf::write_3mf_items(&mf_items);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let message = result
+                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 3MF 失敗：{e}")))
+                    .map(|()| format!("已匯出 3MF：{}", path.display()));
+                WorkerDone::ExportFinished { message }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.3mf").to_owned();
+                match result {
+                    Ok(bytes) => WorkerDone::ExportBytes {
+                        message: format!("已匯出 3MF：{filename}"),
+                        filename,
+                        bytes,
+                    },
+                    Err(e) => WorkerDone::ExportFinished { message: Err(e) },
+                }
+            }
+        }
+        WorkerTask::ExportGlb { path, items, linear } => {
+            // 逐物件取三角形（世界座標烘入），名稱與 PBR 材質一起寫入
+            let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+            let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(items.len());
+            let mut result: Result<Vec<u8>, String> = Ok(Vec::new());
+            for item in &items {
+                // 含 UV 的網格走 soup＋UV 路徑保留 TEXCOORD_0，其餘走 kernel
+                if let Some((tris, uv)) = geom::glb::mesh_uv_soup(item) {
+                    tris_list.push(tris);
+                    uv_list.push(Some(uv));
+                    continue;
+                }
+                match kernel.export_stl(&export_pairs(std::slice::from_ref(item)), linear) {
+                    Ok(tris) => {
+                        tris_list.push(tris);
+                        uv_list.push(None);
+                    }
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+            }
+            if result.is_ok() {
+                let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
+                let glb_items: Vec<geom::glb::GlbItem<'_>> = items
+                    .iter()
+                    .zip(&tris_list)
+                    .zip(&uv_list)
+                    .zip(&colors)
+                    .map(|(((item, tris), uv), color)| geom::glb::GlbItem {
+                        tris,
+                        name: &item.name,
+                        color: color.as_str(),
+                        mat: item.mat.as_ref(),
+                        custom: item.custom.as_ref(),
+                        double_sided: matches!(&item.geom, Geom::Nurbs { capped: false, .. }),
+                        uv: uv.as_deref(),
+                        textures: &item.textures,
+                    })
+                    .collect();
+                result = geom::glb::write_glb(&glb_items);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let message = result
+                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 GLB 失敗：{e}")))
+                    .map(|()| format!("已匯出 GLB：{}", path.display()));
+                WorkerDone::ExportFinished { message }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.glb").to_owned();
+                match result {
+                    Ok(bytes) => WorkerDone::ExportBytes {
+                        message: format!("已匯出 GLB：{filename}"),
+                        filename,
+                        bytes,
+                    },
+                    Err(e) => WorkerDone::ExportFinished { message: Err(e) },
+                }
+            }
+        }
     }
 }
 
@@ -1226,7 +1340,7 @@ mod direct_tests {
             positions: vec![-5.0, -5.0, 0.0, 5.0, -5.0, 0.0, 5.0, 5.0, 0.0, -5.0, 5.0, 0.0, -5.0, -5.0, 10.0, 5.0, -5.0, 10.0, 5.0, 5.0, 10.0, -5.0, 5.0, 10.0],
             indices: vec![0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 1, 2, 6, 1, 6, 5],
         });
-        let m_geom = Geom::Mesh { data: cube_data.clone(), hash: hash_text(&cube_data), name: Some("box".into()) };
+        let m_geom = Geom::Mesh { data: cube_data.clone(), hash: hash_text(&cube_data), name: Some("box".into()), uv: None };
         let cyl = Geom::Prim {
             kind: geom::PrimKind::Cylinder,
             params: [("r".into(), 2.0), ("h".into(), 12.0)].into(),

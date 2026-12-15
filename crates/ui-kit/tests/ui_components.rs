@@ -18,6 +18,8 @@ const ZH_TEXTS: MaterialTexts<'static> = MaterialTexts {
     palette_label: "常用色盤",
     current_fmt: "目前：{name}（金屬 {metal}% / 粗糙 {rough}%）",
     preset_hover_fmt: "{category}：{name}",
+    custom_title: "自訂材質",
+    custom_delete: "刪除",
 };
 
 #[derive(Default)]
@@ -103,7 +105,7 @@ fn material_picker_normalizes_hex_and_commits_overlay() {
         .build_ui_state(
             |ui, state: &mut MaterialPanel| {
                 if let MaterialPickerAction::Commit { mat, color } =
-                    material_picker_contents(ui, &mut state.picker, true, &ZH_TEXTS, &MaterialNames::default())
+                    material_picker_contents(ui, &mut state.picker, true, &ZH_TEXTS, &MaterialNames::default(), &[])
                 {
                     state.commits.push((mat.preset, mat.overlay, color));
                 }
@@ -200,6 +202,7 @@ fn toolbar_and_palette_render_active_disabled_and_selected_states() {
                                 enabled,
                                 icon_size: 20.0,
                                 min_width: 52.0,
+                                font_size: 12.0,
                             },
                         );
                         state.tool_centers[index] = tile.rect.center();

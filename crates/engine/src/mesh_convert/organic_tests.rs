@@ -13,7 +13,7 @@ fn load(file: &str) -> WeldedMesh {
 
 fn source(file: &str) -> Geom {
     let data = encode_mesh_b64(&load(file));
-    Geom::Mesh { hash: hash_text(&data), data, name: Some(file.to_owned()) }
+    Geom::Mesh { hash: hash_text(&data), data, name: Some(file.to_owned()), uv: None }
 }
 
 fn check_smooth(file: &str, target: u32) {

@@ -34,12 +34,14 @@ redo = "Redo"
 undo = "Undo"
 
 [menu.file]
-print = "3D print (selected objects)"
+export_3mf = "Export 3MF (selected objects)…"
+export_glb = "Export GLB (selected objects)…"
 export_2d_dxf = "Export 2D DXF…"
 export_2d_svg = "Export 2D SVG…"
 export_step = "Export STEP…"
 export_stl = "Export STL…"
 import_123dx = "Import .123dx…"
+import_glb = "Import GLB…"
 import_2d = "Import 2D (SVG / DXF)…"
 import_step = "Import STEP…"
 import_step_assembly = "Import STEP Assembly…"
@@ -49,7 +51,7 @@ new = "New Document"
 open = "Open Project…"
 save = "Save Project"
 save_as = "Save As…"
-tip = "New, open and save projects; import STL, STEP, .123dx, SVG or DXF; export STL, STEP or the current view as 2D"
+tip = "New, open and save projects; import STL, STEP, .123dx, SVG, DXF or GLB; export STL, STEP, 3MF, GLB or the current view as 2D"
 
 [menu.lang]
 reload = "Reload languages"
@@ -516,11 +518,11 @@ tip = "Material and color"
 
 [tool.ctx_export]
 label = "Export"
-tip = "Export the selected objects (STL / STEP)"
+tip = "Export the selected objects (STL / STEP / 3MF / GLB / 2D)"
 
-[tool.ctx_print3d]
-label = "3D print"
-tip = "Save the selected objects as a temporary STL and open it in the default slicer"
+[tool.ctx_export_3mf]
+label = "Export 3MF"
+tip = "Export the selected objects as 3MF (separate objects with names and colors, mm) for your slicer"
 
 [tool.ctx_snap]
 label = "Snap"
@@ -683,14 +685,6 @@ export_note = "Coordinates are converted to the chosen unit on export. STL defau
 svg_note = "SVG only supports mm, cm, and in. Defaults to the current display unit; mm is preselected when the display unit is unsupported."
 display_suffix = " (current display unit)"
 web_suffix = " (Web)"
-
-[err.print]
-none = "No solid to print"
-open_failed = "Could not open {path}: {e}"
-
-[msg.print]
-preparing = "Preparing the 3D print file…"
-opened = "Opened the print file in the default app"
 
 [panel.tree]
 title = "Scene objects and properties"
@@ -1192,6 +1186,8 @@ drag_cancelled = "Drag cancelled"
 project = "Drawing123D Project"
 stl = "STL mesh"
 step = "STEP solid file"
+"3mf" = "3MF print file"
+glb = "GLB model file"
 dx123 = ".123dx file"
 vector_2d = "{kind} 2D vector file"
 font = "Font file (TTF / OTF / TTC)"
@@ -1496,6 +1492,7 @@ dx123_running = "Importing .123dx file…"
 [err.import]
 failed = "Import failed: {e}"
 read_failed = "Import failed: cannot read the file ({e})"
+glb_failed = "Failed to import GLB: {e}"
 stl_failed = "Failed to read STL: {e}"
 step_failed = "Failed to read STEP: {e}"
 
@@ -1554,6 +1551,8 @@ save_failed = "Save failed: {e}"
 view_2d_running = "Converting the current view to 2D {kind}…"
 step_running = "Exporting STEP…"
 stl_running = "Exporting STL…"
+"3mf_running" = "Exporting 3MF…"
+glb_running = "Exporting GLB…"
 
 [err.export]
 no_2d = "No 2D geometry to export"
@@ -1632,12 +1631,12 @@ title = "STEP assembly import"
 body = "• Importing a STEP assembly creates an Assembly node: geometry is stored once and instances reference it.\n• Re-importing preserves your hidden/color/name changes.\n• Names are currently a flat list shown as “Part #n”; original names/hierarchy are not read yet.\n• Assembly instances work with the exploded-view slider."
 
 [help.file]
-title = "File and print"
-body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF), and export STL / STEP / the current view as 2D SVG or DXF. “3D print” (File menu or the bottom context bar) saves the selected objects as a temporary STL and opens it in the computer's default slicer."
+title = "File and export"
+body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF) / GLB, and export STL / STEP / 3MF / GLB / the current view as 2D SVG or DXF. “Export 3MF” (File menu, the bottom context bar, or the context bar Export submenu) exports the selected objects (all of them when nothing is selected) as 3MF: separate objects with names and colors, declared in mm. Open the saved file in your slicer (Bambu, Prusa, …) to print. “Export GLB” (File menu or the context bar Export submenu) exports the selected objects as GLB (glTF 2.0): separate objects with names and PBR materials (color / metalness / roughness / opacity / clearcoat), in meters with Y up, ready to load into three.js and other Web 3D tools. “Import GLB” turns each GLB primitive into a mesh object (meters Y-up converted to mm Z-up automatically); PBR materials, textures and UVs are kept as custom materials (apply them to other objects from the material window) and round-trip losslessly on GLB export; animation and skins are not imported."
 
 [help.units]
 title = "Units"
-body = "The unit button at the right of the status bar switches the display unit: metric mm/cm/m/km, imperial in/ft/mi, plus Web (m). Internal geometry is always mm; switching only changes display and input interpretation, never scales geometry. Each document remembers its unit in the .d123 file; old files default to mm. Length fields accept a unit suffix override such as 2in, 5cm, or 1ft regardless of the display unit. Import/export: STL declares no unit, so pick an assumed unit on import and a unit on export (mm by default for slicers, m for Web/three.js; GLB export is planned for 0.29.0); SVG/DXF export follows the display unit (SVG supports only mm/cm/in); STEP stays declared in mm and readers convert from the declaration. CLI ops values are always mm; export accepts --unit."
+body = "The unit button at the right of the status bar switches the display unit: metric mm/cm/m/km, imperial in/ft/mi, plus Web (m). Internal geometry is always mm; switching only changes display and input interpretation, never scales geometry. Each document remembers its unit in the .d123 file; old files default to mm. Length fields accept a unit suffix override such as 2in, 5cm, or 1ft regardless of the display unit. Import/export: STL declares no unit, so pick an assumed unit on import and a unit on export (mm by default for slicers, m for Web/three.js); GLB is always meters with Y up (glTF spec, with names and PBR materials); SVG/DXF export follows the display unit (SVG supports only mm/cm/in); STEP stays declared in mm and readers convert from the declaration. CLI ops values are always mm; export accepts --unit."
 
 [help.ai_drawing]
 title = "AI drawing"
@@ -1692,6 +1691,8 @@ overlay_hint = "When checked, the color above overrides the material. The defaul
 palette = "Quick palette"
 current = "Current: {name} (metal {metal}% / roughness {rough}%)"
 preset_hover = "{category}: {name}"
+custom_title = "Custom Materials"
+custom_delete = "Delete"
 
 [tool.view_home]
 tip = "Home view (back to default view)"
@@ -1934,6 +1935,7 @@ part_renamed = "Part renamed to \"{a}\""
 part_color_set = "Default color of part \"{a}\" set to {b}"
 part_color_cleared = "Default color of part \"{a}\" cleared"
 part_deleted = "Deleted part \"{a}\""
+custom_material_deleted = "Deleted custom material \"{a}\""
 instance_added = "Added an instance of \"{a}\""
 part_reimported = "Reimported part \"{a}\" (all linked instances updated)"
 part_edit_begin = "Editing part \"{a}\": press \"Finish Editing\" to save back to the part library; all instances update together"
@@ -2048,6 +2050,8 @@ assembly_instance_missing = "The assembly instance to hide or show was not found
 part_already = "This part is already in the part library"
 part_already_short = "Already in the part library"
 part_in_use = "{a} instances still use this part, so it cannot be deleted"
+custom_material_in_use = "{a} objects still use custom material \"{b}\"; cannot delete"
+custom_material_not_found = "Custom material not found"
 part_missing = "This part was not found in the part library"
 part_assembly_missing = "The assembly to add to the part library was not found"
 part_proto_missing = "The part prototype to add to the part library was not found"

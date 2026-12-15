@@ -13,6 +13,8 @@ pub struct MaterialPickerState {
     pub open: bool,
     pub preset: String,
     pub overlay: bool,
+    /// 目前選取物體的自訂材質 id（0.29.0）；點 preset/改色時清除。
+    pub custom: Option<String>,
     pub color_hex: String,
     pub hex_buf: String,
     pub h: f32,
@@ -36,6 +38,7 @@ impl Default for MaterialPickerState {
             open: false,
             preset: "default".into(),
             overlay: false,
+            custom: None,
             color_hex: hex.clone(),
             hex_buf: hex,
             h,
@@ -51,6 +54,21 @@ pub enum MaterialPickerAction {
     None,
     Preview { mat: MaterialSpec, color: String },
     Commit { mat: MaterialSpec, color: String },
+    /// 刪除未被使用的自訂材質定義（0.29.0）。
+    DeleteCustom { id: String },
+}
+
+/// 自訂材質清單一列（0.29.0，呼叫端由文件定義組裝；ui-kit 不依賴 doc）。
+#[derive(Clone, Debug)]
+pub struct CustomMaterialItem {
+    pub id: String,
+    pub name: String,
+    /// 顯示色 hex（色票）。
+    pub hex: String,
+    pub metallic: f32,
+    pub roughness: f32,
+    /// 仍被物體引用時不可刪除。
+    pub used: bool,
 }
 
 /// 材質視窗的固定文字，由呼叫端翻譯後傳入（ui-kit 不依賴 i18n）。
@@ -65,6 +83,10 @@ pub struct MaterialTexts<'a> {
     pub palette_label: &'a str,
     pub current_fmt: &'a str,
     pub preset_hover_fmt: &'a str,
+    /// 自訂材質清單標題（0.29.0）。
+    pub custom_title: &'a str,
+    /// 刪除自訂材質按鈕文字。
+    pub custom_delete: &'a str,
 }
 
 /// 材質分類與材質名稱的翻譯表，由呼叫端依目前語系建立（ui-kit 不依賴 i18n）。
@@ -96,10 +118,16 @@ impl MaterialPickerState {
         }
         let next_preset = mat.map_or("default", |m| m.preset.as_str());
         let next_overlay = mat.is_some_and(|m| m.overlay);
+        let next_custom = mat.and_then(|m| m.custom.clone());
         let norm_color = normalize_hex(color).unwrap_or_else(|| "#8aa4c2".into());
-        if self.preset != next_preset || self.overlay != next_overlay || self.color_hex != norm_color {
+        if self.preset != next_preset
+            || self.overlay != next_overlay
+            || self.custom != next_custom
+            || self.color_hex != norm_color
+        {
             self.preset = next_preset.to_owned();
             self.overlay = next_overlay;
+            self.custom = next_custom;
             self.color_hex = norm_color.clone();
             self.hex_buf = norm_color.clone();
             let (h, s, v) = hex_to_hsv(&norm_color);
@@ -113,10 +141,13 @@ impl MaterialPickerState {
         MaterialSpec {
             preset: self.preset.clone(),
             overlay: self.overlay,
+            custom: self.custom.clone(),
         }
     }
 
     fn set_hsv(&mut self, h: f32, s: f32, v: f32) {
+        // 改色即離開自訂材質（數值編輯不在 0.29 範圍，D-G5）
+        self.custom = None;
         self.h = h.rem_euclid(360.0);
         self.s = s.clamp(0.0, 1.0);
         self.v = v.clamp(0.0, 1.0);
@@ -383,6 +414,7 @@ pub fn material_picker_contents(
     enabled: bool,
     texts: &MaterialTexts<'_>,
     names: &MaterialNames,
+    customs: &[CustomMaterialItem],
 ) -> MaterialPickerAction {
     let mut action = MaterialPickerAction::None;
 
@@ -400,7 +432,7 @@ pub fn material_picker_contents(
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                             for item in cat.items {
-                                let selected = state.preset == item.id;
+                                let selected = state.custom.is_none() && state.preset == item.id;
                                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(66.0, 52.0), Sense::click());
                                 let bg = if selected {
                                     LIGHT_CAD.accent_bg
@@ -447,6 +479,7 @@ pub fn material_picker_contents(
                                     resp
                                 };
                                 if resp.clicked() {
+                                    state.custom = None;
                                     state.preset = item.id.to_owned();
                                     if item.id == "default" {
                                         state.overlay = false;
@@ -459,6 +492,67 @@ pub fn material_picker_contents(
                             }
                         });
                         ui.add_space(4.0);
+                    }
+                    // 自訂材質清單（0.29.0，D-G5 只清單套用/刪除未使用者）
+                    if !customs.is_empty() {
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new(texts.custom_title)
+                                .strong()
+                                .size(12.0)
+                                .color(LIGHT_CAD.text),
+                        );
+                        for item in customs {
+                            let selected = state.custom.as_deref() == Some(item.id.as_str());
+                            ui.horizontal(|ui| {
+                                let sw = color32_from_rgb_f32(parse_hex_color(&item.hex));
+                                let (sw_rect, _) =
+                                    ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::hover());
+                                ui.painter().rect(
+                                    sw_rect,
+                                    CornerRadius::same(4),
+                                    sw,
+                                    Stroke::new(1.0, LIGHT_CAD.panel_stroke),
+                                    egui::StrokeKind::Inside,
+                                );
+                                let label = if selected {
+                                    egui::RichText::new(&item.name).strong().color(LIGHT_CAD.accent)
+                                } else {
+                                    egui::RichText::new(&item.name).color(LIGHT_CAD.text)
+                                };
+                                if ui
+                                    .add(egui::Button::new(label).frame(selected))
+                                    .on_hover_text(format!(
+                                        "{} / {:.0}% / {:.0}%",
+                                        item.hex,
+                                        item.metallic * 100.0,
+                                        item.roughness * 100.0
+                                    ))
+                                    .clicked()
+                                {
+                                    state.custom = Some(item.id.clone());
+                                    state.preset = "default".into();
+                                    state.overlay = false;
+                                    state.color_hex = item.hex.clone();
+                                    state.hex_buf = item.hex.clone();
+                                    let (h, s, v) = hex_to_hsv(&item.hex);
+                                    state.h = h;
+                                    state.s = s;
+                                    state.v = v;
+                                    action = MaterialPickerAction::Commit {
+                                        mat: state.current_spec(),
+                                        color: item.hex.clone(),
+                                    };
+                                }
+                                if !item.used
+                                    && ui.small_button(texts.custom_delete).clicked()
+                                {
+                                    action = MaterialPickerAction::DeleteCustom {
+                                        id: item.id.clone(),
+                                    };
+                                }
+                            });
+                        }
                     }
                 }));
 
@@ -486,6 +580,7 @@ pub fn material_picker_contents(
                     let resp = ui.add_sized([74.0, 22.0], egui::TextEdit::singleline(&mut state.hex_buf)).labelled_by(label.id);
                     if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         if let Some(norm) = normalize_hex(&state.hex_buf) {
+                            state.custom = None;
                             state.color_hex = norm.clone();
                             state.hex_buf = norm.clone();
                             let (h, s, v) = hex_to_hsv(&norm);
@@ -515,6 +610,7 @@ pub fn material_picker_contents(
                 });
 
                 if ui.checkbox(&mut state.overlay, texts.overlay_label).changed() {
+                    state.custom = None;
                     action = MaterialPickerAction::Commit {
                         mat: state.current_spec(),
                         color: state.color_hex.clone(),
@@ -528,6 +624,7 @@ pub fn material_picker_contents(
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(texts.palette_label).size(11.5).color(LIGHT_CAD.muted));
                 if let Some(hex) = palette_swatches(ui, &state.color_hex) {
+                    state.custom = None;
                     state.color_hex = hex.clone();
                     state.hex_buf = hex.clone();
                     let (h, s, v) = hex_to_hsv(&hex);
@@ -545,11 +642,22 @@ pub fn material_picker_contents(
 
                 let cur_p = material_preset(&state.preset);
                 ui.add_space(2.0);
-                let current = texts
-                    .current_fmt
-                    .replace("{name}", names.preset_name(cur_p))
-                    .replace("{metal}", &format!("{:.0}", cur_p.metalness * 100.0))
-                    .replace("{rough}", &format!("{:.0}", cur_p.roughness * 100.0));
+                let cur_custom = state
+                    .custom
+                    .as_deref()
+                    .and_then(|id| customs.iter().find(|c| c.id == id));
+                let current = match cur_custom {
+                    Some(c) => texts
+                        .current_fmt
+                        .replace("{name}", &c.name)
+                        .replace("{metal}", &format!("{:.0}", c.metallic * 100.0))
+                        .replace("{rough}", &format!("{:.0}", c.roughness * 100.0)),
+                    None => texts
+                        .current_fmt
+                        .replace("{name}", names.preset_name(cur_p))
+                        .replace("{metal}", &format!("{:.0}", cur_p.metalness * 100.0))
+                        .replace("{rough}", &format!("{:.0}", cur_p.roughness * 100.0)),
+                };
                 ui.label(
                     egui::RichText::new(current)
                     .size(11.0)
@@ -569,6 +677,7 @@ pub fn material_window_ui(
     has_selection: bool,
     texts: &MaterialTexts<'_>,
     names: &MaterialNames,
+    customs: &[CustomMaterialItem],
 ) -> MaterialPickerAction {
     if !state.open {
         return MaterialPickerAction::None;
@@ -585,7 +694,7 @@ pub fn material_window_ui(
                 ui.colored_label(LIGHT_CAD.muted, texts.need_selection);
                 ui.add_space(4.0);
             }
-            action = material_picker_contents(ui, state, has_selection, texts, names);
+            action = material_picker_contents(ui, state, has_selection, texts, names, customs);
         });
     state.open = open;
     action

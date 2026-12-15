@@ -42,8 +42,9 @@ use geom::sketch::{sample_entity, sorted_unique_u32, tangent_edge_chain, tangent
 use geom::import2d::in_face;
 use geom::stl::{parse_stl_any, weld_mesh};
 use geom::{
-    encode_mesh_b64, geom_key, hash_bytes, hash_text, sketch_entities_sig, BBox, BoolOp,
-    DisplayMesh, Geom, LengthUnit, MaterialSpec, SketchEntity, SketchRegion, Transform, WeldedMesh,
+    encode_mesh_b64, export_pairs, geom_key, hash_bytes, hash_text, sketch_entities_sig, BBox,
+    BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity, SketchRegion,
+    Transform, WeldedMesh,
 };
 use gizmo_ctrl::GizmoController;
 use glam::{DMat4, DVec3, Vec3};
@@ -54,7 +55,10 @@ use session::{Command, Session};
 use sketch_ctrl::{constraint_badges, SketchClickAction, SketchSession, SketchTool, SketchUiAction};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use ui_kit::material_ui::{material_window_ui, MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts};
+use ui_kit::material_ui::{
+    material_window_ui, CustomMaterialItem, MaterialNames, MaterialPickerAction, MaterialPickerState,
+    MaterialTexts,
+};
 use ui_kit::configure_style_and_fonts;
 use viewport::gizmo::gizmo_scale;
 use viewport::snap::SnapConfig;
@@ -222,7 +226,6 @@ struct App {
     pending_verify: Option<(u64, Command)>,
     chrome: chrome::ChromeState,
     panels: panels::PanelState,
-    pending_print: Option<PathBuf>,
     input: input::InputState,
     arrange: Option<arrange_ctrl::Arrange>,
     annotation_prefs: measure_ctrl::AnnotationPrefs,
@@ -306,7 +309,6 @@ impl App {
             pending_verify: None,
             chrome: Default::default(),
             panels: Default::default(),
-            pending_print: None,
             input: Default::default(),
             arrange: None,
             annotation_prefs: Default::default(),
@@ -514,6 +516,7 @@ impl App {
                                 data,
                                 hash,
                                 name: Some(op.display_name().into()),
+                                uv: None,
                             };
                             self.exec(Command::CommitBooleanMesh { op, ids, t, geom, color });
                         }
@@ -575,17 +578,8 @@ impl App {
                     Err(e) => self.set_err(self.tr_args("err.import.failed", &[("e", &e.to_string())])),
                 },
                 WorkerDone::ExportFinished { message } => match message {
-                    Ok(m) => match self.pending_print.take_if(|p| p.is_file()) {
-                        Some(path) => match open_with_default_app(&path) {
-                            Ok(()) => self.set_ok(self.tr("msg.print.opened").to_owned()),
-                            Err(e) => self.set_err(self.tr_args("err.print.open_failed", &[("path", &path.display().to_string()), ("e", &e.to_string())])),
-                        },
-                        None => self.set_ok(m),
-                    },
-                    Err(e) => {
-                        self.pending_print = None;
-                        self.set_err(e);
-                    }
+                    Ok(m) => self.set_ok(m),
+                    Err(e) => self.set_err(e),
                 },
                 #[cfg(target_arch = "wasm32")]
                 WorkerDone::ExportBytes { filename, bytes, message } => {
@@ -1105,16 +1099,64 @@ impl App {
         }
     }
 
-    fn export_items(&self) -> Vec<([f64; 16], Geom)> {
-        let all = self.session.doc.flatten(false);
-        if self.session.selection.is_empty() {
-            all.into_iter().map(|s| (s.world.to_cols_array(), s.geom.clone().into_owned())).collect()
-        } else {
-            all.into_iter()
-                .filter(|s| self.session.selection.iter().any(|sel| sel == s.top_id || sel == s.id))
-                .map(|s| (s.world.to_cols_array(), s.geom.clone().into_owned()))
-                .collect()
+    fn import_glb(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"]).pick_file() else {
+                return;
+            };
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.set_err(self.tr_args("err.import.glb_failed", &[("e", &e.to_string())]));
+                    return;
+                }
+            };
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("GLB").to_owned();
+            self.apply_import_glb_bytes(&stem, &bytes);
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            let filter = self.tr("dialog.filter.glb").to_owned();
+            web::pick_file(ctx, filter, vec!["glb"], |name, bytes| {
+                web::WebAction::ImportGlb { name, bytes }
+            });
+        }
+    }
+
+    fn apply_import_glb_bytes(&mut self, name: &str, bytes: &[u8]) {
+        match geom::glb::parse_glb(bytes, name) {
+            Ok(import) => {
+                self.exec(Command::ImportGlb { import });
+                self.pending_fit = true;
+            }
+            Err(e) => self.set_err(self.tr_args("err.import.glb_failed", &[("e", &e)])),
+        }
+    }
+
+    /// 匯出物件清單（0.29.0）：帶名稱／顏色／材質，供 3MF/GLB；
+    /// 選取非空時只匯出選取，隱藏物件由 flatten(false) 排除。
+    fn export_items(&self) -> Vec<ExportItem> {
+        let sel = &self.session.selection;
+        self.session
+            .doc
+            .flatten(false)
+            .into_iter()
+            .filter(|s| sel.is_empty() || sel.iter().any(|id| id == s.top_id || id == s.id))
+            .map(|s| {
+                let custom = self.session.doc.resolve_custom(s.mat).cloned();
+                let textures = geom::referenced_textures(&self.session.doc.textures, custom.as_ref());
+                ExportItem {
+                    name: s.name.clone().into_owned(),
+                    world: s.world.to_cols_array(),
+                    geom: s.geom.clone().into_owned(),
+                    color: s.color.clone().into_owned(),
+                    mat: s.mat.cloned(),
+                    custom,
+                    textures,
+                }
+            })
+            .collect()
     }
 
     /// 將目前視圖（選取物件，未選取時為整個專案的實體與草圖）匯出為 2D SVG／DXF。
@@ -1132,7 +1174,7 @@ impl App {
         let kind = if dxf { "DXF" } else { "SVG" };
         let sel = &self.session.selection;
         let picked = |top: &str, id: &str| sel.is_empty() || sel.iter().any(|s| s == top || s == id);
-        let solids = self.export_items();
+        let solids = export_pairs(&self.export_items());
         let sketches: Vec<geom::view2d::ViewSketch> = self
             .session
             .doc
@@ -1188,7 +1230,7 @@ impl App {
         };
         #[cfg(target_arch = "wasm32")]
         let path = PathBuf::from("model.step");
-        self.worker.submit(WorkerTask::ExportStep { path, items });
+        self.worker.submit(WorkerTask::ExportStep { path, items: export_pairs(&items) });
         self.set_ok(self.tr("msg.export.step_running").to_owned());
     }
 
@@ -1214,8 +1256,52 @@ impl App {
         };
         #[cfg(target_arch = "wasm32")]
         let path = PathBuf::from("model.stl");
-        self.worker.submit(WorkerTask::ExportStl { path, items, linear: 0.1, unit });
+        self.worker.submit(WorkerTask::ExportStl { path, items: export_pairs(&items), linear: 0.1, unit });
         self.set_ok(self.tr("msg.export.stl_running").to_owned());
+    }
+
+    /// 匯出 3MF（0.29.0，取代舊「3D 列印」）：多物件＋名稱＋顏色，
+    /// mm 已宣告故無單位對話框；精度沿用列印的 0.05（比 STL 匯出細）。
+    pub(crate) fn export_3mf(&mut self) {
+        let items = self.export_items();
+        if items.is_empty() {
+            self.set_err(self.tr("err.export.no_solid").to_owned());
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr("dialog.filter.3mf").to_owned(), &["3mf"])
+            .set_file_name("model.3mf")
+            .save_file()
+        else {
+            return;
+        };
+        #[cfg(target_arch = "wasm32")]
+        let path = PathBuf::from("model.3mf");
+        self.worker.submit(WorkerTask::Export3mf { path, items, linear: 0.05 });
+        self.set_ok(self.tr("msg.export.3mf_running").to_owned());
+    }
+
+    /// 匯出 GLB（0.29.0）：多物件＋名稱＋PBR 材質，glTF 固定公尺 Y-up
+    /// 故無單位對話框；精度 0.1（比照 STL 匯出）。
+    pub(crate) fn export_glb(&mut self) {
+        let items = self.export_items();
+        if items.is_empty() {
+            self.set_err(self.tr("err.export.no_solid").to_owned());
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+            .set_file_name("model.glb")
+            .save_file()
+        else {
+            return;
+        };
+        #[cfg(target_arch = "wasm32")]
+        let path = PathBuf::from("model.glb");
+        self.worker.submit(WorkerTask::ExportGlb { path, items, linear: 0.1 });
+        self.set_ok(self.tr("msg.export.glb_running").to_owned());
     }
 
     /// 匯入/匯出單位選擇對話框（Enter 確定、Esc 取消）。
@@ -2131,6 +2217,7 @@ impl App {
                     (*m * flat.world).as_mat4(),
                     &flat.color,
                     flat.mat,
+                    self.session.doc.resolve_custom(flat.mat),
                     false,
                     false,
                 );
@@ -2184,6 +2271,7 @@ impl App {
                     moved_world.as_mat4(),
                     eff_color,
                     eff_mat,
+                    self.session.doc.resolve_custom(eff_mat),
                     selected,
                     false,
                 ));
@@ -2197,6 +2285,7 @@ impl App {
                     world.as_mat4(),
                     eff_color,
                     eff_mat,
+                    self.session.doc.resolve_custom(eff_mat),
                     selected,
                     hovered,
                 ));
@@ -2284,6 +2373,10 @@ impl eframe::App for App {
                     web::WebAction::SaveCancelled { project } => {
                         self.web_save_cancelled(project);
                     }
+                    web::WebAction::ImportGlb { name, bytes } => {
+                        let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_owned();
+                        self.apply_import_glb_bytes(&stem, &bytes);
+                    }
                     web::WebAction::Import123dx { name, bytes } => {
                         let base = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
                         self.worker.submit(WorkerTask::Import123dx { file: name, base, bytes });
@@ -2351,8 +2444,25 @@ impl eframe::App for App {
             palette_label: self.i18n.t("panel.material.palette"),
             current_fmt: self.i18n.t("panel.material.current"),
             preset_hover_fmt: self.i18n.t("panel.material.preset_hover"),
+            custom_title: self.i18n.t("panel.material.custom_title"),
+            custom_delete: self.i18n.t("panel.material.custom_delete"),
         };
-        match material_window_ui(&ctx, &mut self.mat_picker, !self.session.selection.is_empty(), &mat_texts, &self.mat_names) {
+        // 自訂材質清單（0.29.0）：名稱＋色票＋使用中標記，供套用/刪除
+        let custom_items: Vec<CustomMaterialItem> = self
+            .session
+            .doc
+            .custom_materials
+            .iter()
+            .map(|m| CustomMaterialItem {
+                id: m.id.clone(),
+                name: m.name.clone(),
+                hex: m.display_hex(),
+                metallic: m.metallic,
+                roughness: m.roughness,
+                used: self.session.doc.custom_material_ref_count(&m.id) > 0,
+            })
+            .collect();
+        match material_window_ui(&ctx, &mut self.mat_picker, !self.session.selection.is_empty(), &mat_texts, &self.mat_names, &custom_items) {
             MaterialPickerAction::Preview { mat, color } => {
                 if !self.session.selection.is_empty() {
                     self.mat_live_preview = Some((self.session.selection.clone(), mat, color));
@@ -2368,6 +2478,10 @@ impl eframe::App for App {
                         color: Some(color),
                     });
                 }
+            }
+            MaterialPickerAction::DeleteCustom { id } => {
+                self.mat_live_preview = None;
+                self.exec(Command::DeleteCustomMaterial { id });
             }
             MaterialPickerAction::None => {}
         }
@@ -3331,19 +3445,6 @@ fn save_unit(unit: LengthUnit) {
     save_setting("unit", unit.code());
 }
 
-fn open_with_default_app(path: &std::path::Path) -> std::io::Result<()> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-        std::process::Command::new(program).arg(path).spawn().map(drop)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = path;
-        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "not supported on wasm"))
-    }
-}
-
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
@@ -3489,7 +3590,10 @@ mod i18n_tests {
             "tool.select_all.tip",
             "tool.object_tree.label",
             "tool.object_tree.tip",
-            "menu.file.print",
+            "menu.file.export_3mf",
+            "menu.file.export_glb",
+            "menu.file.import_glb",
+            "tool.ctx_export_3mf.label",
             "panel.assembly.explode_window_title",
             "tool.ctx_face_sketch.tip_curved",
             "tool.ctx_pushpull.tip_unavailable",
@@ -3514,6 +3618,8 @@ mod i18n_tests {
             "panel.ai.preview_title",
             "panel.ai.wasm_unsupported",
             "panel.ai.privacy_note",
+            "panel.material.custom_title",
+            "panel.material.custom_delete",
             "lint.title",
             "lint.check",
             "lint.empty_document.label",

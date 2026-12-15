@@ -68,9 +68,9 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("export")
-                .about("把實體輸出成 STEP／STL／3MF，或把視角投影成 SVG／DXF")
+                .about("把實體輸出成 STEP／STL／3MF／GLB，或把視角投影成 SVG／DXF")
                 .arg(file_arg())
-                .arg(Arg::new("out").long("out").required(true).value_name("檔案").help("輸出檔，副檔名決定格式（step、stp、stl、3mf、svg、dxf）"))
+                .arg(Arg::new("out").long("out").required(true).value_name("檔案").help("輸出檔，副檔名決定格式（step、stp、stl、3mf、glb、svg、dxf）"))
                 .arg(Arg::new("id").long("id").action(ArgAction::Append).value_name("ID").help("只輸出指定物件（可重複）"))
                 .arg(
                     Arg::new("view")
@@ -82,7 +82,7 @@ pub fn command() -> Command {
                     Arg::new("unit")
                         .long("unit")
                         .value_name("單位")
-                        .help("匯出單位 mm/cm/m/km/in/ft/mi：STL/SVG/DXF 縮放座標（省略時 STL/3MF 用 mm、SVG/DXF 跟隨文件顯示單位）；STEP/3MF 維持 mm 宣告，指定非 mm 報錯"),
+                        .help("匯出單位 mm/cm/m/km/in/ft/mi：STL/SVG/DXF 縮放座標（省略時 STL/3MF 用 mm、SVG/DXF 跟隨文件顯示單位）；STEP/3MF 維持 mm 宣告、GLB 固定公尺，指定非 mm 報錯"),
                 )
                 .arg(
                     Arg::new("linear")

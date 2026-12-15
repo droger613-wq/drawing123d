@@ -218,7 +218,7 @@ pub fn tools_list() -> Value {
             "description": "Export solids to STEP/STL/3MF, or a view projection to SVG/DXF (format from the out extension).",
             "inputSchema": schema(json!({
                 "file": s(FILE),
-                "out": s("Output file path (step/stp/stl/3mf/svg/dxf)"),
+                "out": s("Output file path (step/stp/stl/3mf/glb/svg/dxf)"),
                 "ids": ids("Only export these object ids/aliases"),
                 "view": s("SVG/DXF view: front/back/left/right/top/bottom/iso, default front"),
                 "linear": num("STL/3MF chord tolerance mm, default 0.1"),

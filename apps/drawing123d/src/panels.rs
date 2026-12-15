@@ -24,6 +24,37 @@ use viewport_gpu::RenderInstance;
 
 const TITLE: Color32 = Color32::from_rgb(29, 79, 148);
 
+/// 情境列／邊浮動列的尺寸分級（0.29 D-G8：窄寬先縮 tile，
+/// 仍塞不下就換行，全部入口保持可見可點，不做水平捲動）。
+#[derive(Clone, Copy)]
+struct BarMetrics {
+    type_min_width: f32,
+    type_icon: f32,
+    tile_min_width: f32,
+    tile_icon: f32,
+    font_size: f32,
+}
+
+fn bar_metrics(stage_width: f32) -> BarMetrics {
+    if stage_width >= 700.0 {
+        BarMetrics { type_min_width: 52.0, type_icon: 26.0, tile_min_width: 44.0, tile_icon: 24.0, font_size: 12.0 }
+    } else if stage_width >= 520.0 {
+        BarMetrics { type_min_width: 44.0, type_icon: 22.0, tile_min_width: 36.0, tile_icon: 20.0, font_size: 11.0 }
+    } else {
+        BarMetrics { type_min_width: 40.0, type_icon: 20.0, tile_min_width: 34.0, tile_icon: 18.0, font_size: 10.5 }
+    }
+}
+
+/// 粗估標籤寬（CJK 約一個字級寬、ASCII 約 0.55 字級），
+/// 只用來決定要不要換行，不需精確。
+fn est_tile_width(label: &str, min_width: f32, font_size: f32) -> f32 {
+    let text: f32 = label
+        .chars()
+        .map(|c| if c.is_ascii() { font_size * 0.55 } else { font_size })
+        .sum();
+    (text + 8.0).max(min_width)
+}
+
 /// 螺紋規格預設表與螺紋孔共用 `doc::THREAD_PRESETS`
 /// （名稱、外徑＝公稱徑、螺距、攻牙底孔徑、牙型），
 /// 實體螺紋下拉與螺孔下拉項目一致。
@@ -243,7 +274,6 @@ pub(crate) fn bottom_area(ctx: &Context, id: &'static str, stage: Rect, add: imp
 enum Ctx {
     Run(Act),
     ExportMenu,
-    Print,
     EditSketch,
     FaceSketch,
     FaceToSketch,
@@ -714,7 +744,7 @@ impl App {
         v.push(Some(item("visibility", "tool.ctx_hide.label", "tool.ctx_hide.tip", run(Act::Hide))));
         v.push(Some(item("material", "tool.ctx_material.label", "tool.ctx_material.tip", run(Act::Material)).active(self.mat_picker.open)));
         v.push(Some(item("export", "tool.ctx_export.label", "tool.ctx_export.tip", Ctx::ExportMenu)));
-        v.push(Some(item("print3d", "tool.ctx_print3d.label", "tool.ctx_print3d.tip", Ctx::Print)));
+        v.push(Some(item("print3d", "tool.ctx_export_3mf.label", "tool.ctx_export_3mf.tip", run(Act::Export3mf))));
         v.push(None);
         v.push(Some(item("snap", "tool.ctx_snap.label", "tool.ctx_snap.tip", run(Act::Snap))));
         if n >= 2 {
@@ -779,6 +809,18 @@ impl App {
                 self.i18n.t_args("panel.sel.count", &[("count", &n.to_string())]),
             ),
         };
+        let m = bar_metrics(stage.width());
+        let sep_h = m.tile_icon + m.font_size + 10.0;
+        // 估總寬：超過可用寬就換行（窄寬手機兩列全可見，不裁切）
+        let avail = (stage.width() - 20.0).max(200.0);
+        let mut total = est_tile_width(&type_label, m.type_min_width, m.font_size) + 8.0;
+        for it in &items {
+            total += match it {
+                Some(it) => est_tile_width(self.i18n.t(it.label), m.tile_min_width, m.font_size) + 1.0,
+                None => 8.0,
+            };
+        }
+        let wrap = total > avail;
         let mut fired = None;
         egui::Area::new(Id::unique("context_bar"))
             .order(Order::Middle)
@@ -787,16 +829,20 @@ impl App {
             .constrain_to(stage)
             .show(ctx, |ui| {
                 floating_frame().inner_margin(Margin::same(3)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 1.0;
+                    if wrap {
+                        ui.set_max_width(avail);
+                    }
+                    let mut draw = |ui: &mut Ui| {
+                        ui.spacing_mut().item_spacing = vec2(1.0, 2.0);
                         let type_tile = Tile {
                             icon: type_icon,
                             label: &type_label,
                             caret: false,
                             active: false,
                             enabled: true,
-                            icon_size: 26.0,
-                            min_width: 52.0,
+                            icon_size: m.type_icon,
+                            min_width: m.type_min_width,
+                            font_size: m.font_size,
                         };
                         if tool_tile(ui, icons, type_tile)
                             .on_hover_text(self.i18n.t_args("panel.sel.tip", &[("name", &name)]))
@@ -804,10 +850,10 @@ impl App {
                         {
                             fired = Some((Ctx::Run(Act::Exploded), Rect::NOTHING));
                         }
-                        group_separator(ui, 46.0);
+                        group_separator(ui, sep_h);
                         for it in &items {
                             let Some(it) = it else {
-                                group_separator(ui, 46.0);
+                                group_separator(ui, sep_h);
                                 continue;
                             };
                             let tile = Tile {
@@ -816,15 +862,21 @@ impl App {
                                 caret: false,
                                 active: it.active,
                                 enabled: it.enabled,
-                                icon_size: 24.0,
-                                min_width: 44.0,
+                                icon_size: m.tile_icon,
+                                min_width: m.tile_min_width,
+                                font_size: m.font_size,
                             };
                             let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(it.tip));
                             if r.clicked() {
                                 fired = Some((it.act, r.rect));
                             }
                         }
-                    });
+                    };
+                    if wrap {
+                        ui.horizontal_wrapped(&mut draw);
+                    } else {
+                        ui.horizontal(&mut draw);
+                    }
                 });
             });
         let Some((act, rect)) = fired else { return };
@@ -832,7 +884,6 @@ impl App {
             // 顏色快選以外的指令沿用上方工具列的執行入口
             Ctx::Run(a) => self.run_act(a, rect, ctx),
             Ctx::ExportMenu => self.chrome.open_menu(Menu::Export, pos2(rect.left(), rect.top() - 76.0)),
-            Ctx::Print => self.print_3d(),
             Ctx::EditSketch => {
                 if let Some(id) = self.session.selection.first().cloned() {
                     self.enter_sketch_by_id(&id, ctx.input(|i| i.time));
@@ -866,6 +917,12 @@ impl App {
             _ => return,
         };
         let Some(screen) = anchor.and_then(|a| self.camera.world_to_screen(a, stage.width(), stage.height())) else { return };
+        let m = bar_metrics(stage.width());
+        let sep_h = m.tile_icon + m.font_size + 10.0;
+        // 標籤＋7 顆 tile＋2 分隔線估總寬，窄寬同樣縮 tile＋換行
+        let avail = (stage.width() - 20.0).max(200.0);
+        let total = est_tile_width(&tag, 0.0, 11.0) + 16.0 + 7.0 * (m.tile_min_width + 14.0);
+        let wrap = total > avail;
         let mut fired = None;
         egui::Area::new(Id::unique("edge_bar"))
             .order(Order::Middle)
@@ -874,10 +931,13 @@ impl App {
             .constrain_to(stage)
             .show(ctx, |ui| {
                 floating_frame().inner_margin(Margin::symmetric(4, 3)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
+                    if wrap {
+                        ui.set_max_width(avail);
+                    }
+                    let mut draw = |ui: &mut Ui| {
+                        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
                         ui.label(RichText::new(&tag).size(11.0).strong().color(TITLE));
-                        group_separator(ui, 44.0);
+                        group_separator(ui, sep_h);
                         for (icon, label, tip, act) in [
                             ("edgetweak", "tool.ctx_edgetweak.label", "tool.ctx_edgetweak.tip", Act::EdgeTweak),
                             ("fillet", "tool.ctx_fillet.label", "tool.ctx_fillet.tip", Act::Fillet),
@@ -885,7 +945,7 @@ impl App {
                         ] {
                             // 端點選取只能微調拉伸；圓角／倒角需要選邊
                             let enabled = has_edges || act == Act::EdgeTweak;
-                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled, icon_size: 22.0, min_width: 48.0 };
+                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled, icon_size: m.tile_icon, min_width: m.tile_min_width + 4.0, font_size: m.font_size };
                             let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(tip));
                             if r.clicked() {
                                 fired = Some((act, r.rect));
@@ -893,39 +953,30 @@ impl App {
                         }
                         // 邊／端點浮動列取代下方情境列期間，常用物體操作
                         // 也要在這裡找得到，不必先 Esc 取消邊選取
-                        group_separator(ui, 44.0);
+                        group_separator(ui, sep_h);
                         for (icon, label, tip, act) in [
                             ("move", "tool.ctx_move.label", "tool.ctx_move.tip", Act::ToggleGizmo),
                             ("visibility", "tool.ctx_hide.label", "tool.ctx_hide.tip", Act::Hide),
                             ("copy", "tool.ctx_copy.label", "tool.ctx_copy.tip", Act::Duplicate),
                             ("delete", "tool.ctx_delete.label", "tool.ctx_delete_body.tip", Act::Delete),
                         ] {
-                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled: true, icon_size: 22.0, min_width: 48.0 };
+                            let tile = Tile { icon, label: self.i18n.t(label), caret: false, active: false, enabled: true, icon_size: m.tile_icon, min_width: m.tile_min_width + 4.0, font_size: m.font_size };
                             let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(tip));
                             if r.clicked() {
                                 fired = Some((act, r.rect));
                             }
                         }
-                    });
+                    };
+                    if wrap {
+                        ui.horizontal_wrapped(&mut draw);
+                    } else {
+                        ui.horizontal(&mut draw);
+                    }
                 });
             });
         if let Some((act, rect)) = fired {
             self.run_act(act, rect, ctx);
         }
-    }
-
-    /// 3D 列印：把所選物件存成暫存 STL，匯出完成後交給系統預設程式開啟。
-    pub(crate) fn print_3d(&mut self) {
-        let items = self.export_items();
-        if items.is_empty() {
-            self.set_err(self.i18n.t("err.print.none").to_owned());
-            return;
-        }
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let path = std::env::temp_dir().join(format!("Drawing123D-print-{stamp}.stl"));
-        self.pending_print = Some(path.clone());
-        self.worker.submit(drawing123d_engine::direct::WorkerTask::ExportStl { path, items, linear: 0.05, unit: geom::LengthUnit::Mm });
-        self.set_ok(self.i18n.t("msg.print.preparing").to_owned());
     }
 
     // ---------- 狀態列與訊息 ----------
@@ -1182,6 +1233,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bar_metrics_shrink_on_narrow_stage() {
+        // 桌機維持原尺寸；窄寬逐級縮 tile／icon／字體
+        let wide = bar_metrics(1280.0);
+        assert_eq!((wide.tile_min_width, wide.tile_icon, wide.font_size), (44.0, 24.0, 12.0));
+        let mid = bar_metrics(600.0);
+        assert!(mid.tile_min_width < wide.tile_min_width && mid.font_size < wide.font_size);
+        let phone = bar_metrics(390.0);
+        assert!(phone.tile_min_width < mid.tile_min_width && phone.tile_icon < mid.tile_icon);
+        // 手機寬：14 顆 tile 估寬超過可用寬（觸發換行），兩列塞得下
+        let total = 14.0 * est_tile_width("匯出3MF", phone.tile_min_width, phone.font_size);
+        assert!(total > 390.0 - 20.0 && total <= 2.0 * (390.0 - 20.0), "total={total}");
+        // 桌機寬：同樣顆數不需換行
+        let total_wide = 14.0 * est_tile_width("匯出3MF", wide.tile_min_width, wide.font_size);
+        assert!(total_wide <= 1280.0 - 20.0);
+    }
+
+    #[test]
     fn placement_aligns_up_axis_to_normal() {
         for n in [DVec3::Z, -DVec3::Z, DVec3::X, DVec3::new(1.0, 1.0, 0.5).normalize()] {
             let t = placement_transform(DVec3::new(1.2, 2.7, 3.0), n, 1.0);
@@ -1242,7 +1310,7 @@ mod tests {
             name: "Mad_Hellbender_baseless_0".into(),
             auto: None,
             t: Transform::default(),
-            geom: Geom::Mesh { data: String::new(), hash: "h".into(), name: None },
+            geom: Geom::Mesh { data: String::new(), hash: "h".into(), name: None, uv: None },
             color: "#8aa4c2".into(),
             mat: None,
             hidden: false,

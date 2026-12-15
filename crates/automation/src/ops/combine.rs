@@ -102,7 +102,7 @@ pub fn boolean<K: GeometryKernel>(session: &mut Session, kernel: &mut K, kind: B
         }
         let data = encode_mesh_b64(&WeldedMesh { positions: res.positions, indices: res.indices });
         let hash = hash_text(&data);
-        Geom::Mesh { data, hash, name: Some(kind.display_name().into()) }
+        Geom::Mesh { data, hash, name: Some(kind.display_name().into()), uv: None }
     } else {
         let out = kernel.mesh(&geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
         if out.mesh.indices.is_empty() {

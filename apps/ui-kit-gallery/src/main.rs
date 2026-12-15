@@ -13,6 +13,8 @@ const MATERIAL_TEXTS: MaterialTexts<'static> = MaterialTexts {
     palette_label: "常用色盤",
     current_fmt: "目前：{name}（金屬 {metal}% / 粗糙 {rough}%）",
     preset_hover_fmt: "{category}：{name}",
+    custom_title: "自訂材質",
+    custom_delete: "刪除",
 };
 
 struct GalleryApp {
@@ -57,13 +59,14 @@ impl eframe::App for GalleryApp {
             }
             ui.separator();
             ui.strong("材質球與 HSV 色環元件預覽");
-            match material_picker_contents(ui, &mut self.mat_picker, true, &MATERIAL_TEXTS, &MaterialNames::default()) {
+            match material_picker_contents(ui, &mut self.mat_picker, true, &MATERIAL_TEXTS, &MaterialNames::default(), &[]) {
                 MaterialPickerAction::Commit { mat, color } => {
                     self.mat_status = format!("已套用：{} / {}（疊加：{}）", mat.preset, color, mat.overlay);
                 }
                 MaterialPickerAction::Preview { mat, color } => {
                     self.mat_status = format!("預覽中：{} / {}", mat.preset, color);
                 }
+                MaterialPickerAction::DeleteCustom { .. } => {}
                 MaterialPickerAction::None => {}
             }
             ui.label(egui::RichText::new(&self.mat_status).color(LIGHT_CAD.accent));

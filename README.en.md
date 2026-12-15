@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.28.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.29.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -24,7 +24,10 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - 3D text: place at any point on a face, desktop builds scan the full system font folders (Windows Fonts + user fonts, macOS/Linux system and user fonts); custom font files can also be loaded (TTF/OTF/TTC, including on the web)
 - Boolean operations, rectangular/circular/path patterns, mirror, align
 - STL mesh import and mesh-to-solid conversion
-- SVG and DXF import; STEP, STL, 3MF, SVG, and DXF export
+- SVG, DXF, and GLB import; STEP, STL, 3MF, GLB, SVG, and DXF export
+- GLB (glTF 2.0) export and import: meters, Y up, separate named objects with PBR materials (color / metalness / roughness / opacity / clearcoat), ready for three.js; imported PBR materials, textures, and UVs are kept as custom materials (apply them to other objects from the material window) and round-trip losslessly on export
+- Export 3MF: the context-bar "Export 3MF" button writes the selected objects as a multi-object 3MF with names and colors (declared in mm) for your slicer (replaces the old 3D-print entry)
+- The context bar shrinks and wraps on narrow screens, so every tool stays visible and tappable in phone portrait
 - Legacy `.123dx` file import
 - Measurement and dimensioning
 - Unit switching: status-bar button for mm/cm/m/km/in/ft/mi (internal geometry always mm, per-document unit memory, input suffixes like `2in`); STL assumed/export units, SVG/DXF export follows the display unit, STEP stays declared in mm
