@@ -5,6 +5,7 @@ edition = "2024"
 
 # Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
 [dependencies]
+automation = { workspace = true }
 doc = { workspace = true }
 drawing123d-engine = { workspace = true }
 eframe = { workspace = true }
@@ -22,6 +23,12 @@ viewport = { workspace = true }
 viewport-egui = { workspace = true }
 viewport-gpu = { workspace = true }
 web-time = { workspace = true }
+serde_json = { workspace = true }
+
+# AI 面板 HTTP 與 OS 鑰匙圈僅桌面（WASM 面板顯示不支援，見 ai_panel.rs）
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { workspace = true }
+keyring = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1"

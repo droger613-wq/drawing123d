@@ -95,6 +95,8 @@ pub(crate) enum Act {
     Print3d,
     SelectAll,
     Help,
+    /// 內建 AI 面板（0.28.0）
+    AiPanel,
 }
 
 impl Act {
@@ -135,6 +137,7 @@ impl Act {
                 | Act::Export2dSvg
                 | Act::Export2dDxf
                 | Act::Print3d
+                | Act::AiPanel
         )
     }
 }
@@ -570,13 +573,13 @@ impl App {
             return;
         }
         let now = ctx.input(|i| i.time);
-        if !matches!(act, Act::Prim(_) | Act::Face(_) | Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree) {
+        if !matches!(act, Act::Prim(_) | Act::Face(_) | Act::Help | Act::AiPanel | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree) {
             self.cancel_place();
         }
-        if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu) {
+        if !matches!(act, Act::Help | Act::AiPanel | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu) {
             self.input.armed = None;
         }
-        if !matches!(act, Act::Help | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu | Act::Undo | Act::Redo | Act::Align | Act::Snap | Act::Pattern(_) | Act::Measure(_) | Act::SmartScale | Act::MeshToSolid | Act::Nurbs(_)) {
+        if !matches!(act, Act::Help | Act::AiPanel | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu | Act::Undo | Act::Redo | Act::Align | Act::Snap | Act::Pattern(_) | Act::Measure(_) | Act::SmartScale | Act::MeshToSolid | Act::Nurbs(_)) {
             self.arrange = None;
         }
         // 切到別的功能就收起物件樹兩側面板（工具列「物件樹」不再維持按下）
@@ -693,6 +696,7 @@ impl App {
             Act::Print3d => self.print_3d(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
+            Act::AiPanel => self.toggle_ai_panel(),
         }
     }
 
@@ -809,6 +813,10 @@ impl App {
                         }
                     }
                     group_separator(ui, h);
+                    let r = tool_tile(ui, &icons, tile("ai-draw", self.tr("tool.ai.label"), false, self.ai.open, true)).on_hover_text(self.tr("tool.ai.tip"));
+                    if r.clicked() {
+                        fired = Some((Act::AiPanel, r.rect));
+                    }
                     let r = tool_tile(ui, &icons, tile("help", self.tr("tool.help.label"), false, self.chrome.help_open, true)).on_hover_text(self.tr("tool.help.tip"));
                     if r.clicked() {
                         fired = Some((Act::Help, r.rect));
