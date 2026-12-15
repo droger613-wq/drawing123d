@@ -128,7 +128,7 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::Chamfer { id, edges, d } => feature::chamfer(session, kernel, id, edges, *d),
         Op::Shell { id, faces, thickness, dir } => feature::shell(session, kernel, id, faces, *thickness, *dir),
         Op::FaceExtrude { id, face, dist, draft_deg, mode } => {
-            feature::face_extrude(session, kernel, id, *face, *dist, *draft_deg, *mode)
+            feature::face_extrude(session, kernel, id, face, *dist, *draft_deg, *mode)
         }
         Op::AddConstraint { sketch_id, constraint } => {
             sketch::add_constraint(session, kernel, sketch_id, constraint)

@@ -48,6 +48,7 @@ fn main() -> ExitCode {
             edges: m.get_flag("edges"),
             limit: m.get_one::<usize>("limit").copied(),
             offset: m.get_one::<usize>("offset").copied().unwrap_or(0),
+            select: m.get_one::<String>("select").map(|s| parse_select(s)),
         }),
         "ops" => api.ops(&OpsArgs { name: m.get_one::<String>("name").cloned(), detail: m.get_flag("detail") }),
         "export" => api.export(&ExportArgs {
@@ -74,6 +75,12 @@ fn main() -> ExitCode {
         other => Err(ApiError::new(Code::Unsupported, format!("尚未支援的指令：{other}"))),
     };
     output::finish(json, name, result)
+}
+
+/// 解析 `--select`：合法 JSON 就用 JSON 值（物件形式或帶引號字串），
+/// 不是 JSON 就當選擇器名稱簡寫（`--select top_face`）。
+fn parse_select(s: &str) -> serde_json::Value {
+    serde_json::from_str(s).unwrap_or_else(|_| serde_json::Value::String(s.to_owned()))
 }
 
 /// 解析 `寬x高`；沒給就用 800x600。格式錯誤是用法錯誤（結束碼 2）。

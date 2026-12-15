@@ -17,9 +17,7 @@
   {
     "op": "shell",
     "id": "$box",
-    "faces": [
-      5
-    ],
+    "faces": "top_face",
     "thickness": 2,
     "dir": "in"
   },

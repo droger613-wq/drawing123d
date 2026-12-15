@@ -1,9 +1,9 @@
 //! 草圖與實體特徵：拉伸、旋轉、倒角、圓角、抽殼、面拉伸。
 
-use super::{check_index_list, require_node, resolve_pick, run_checked, Dir, Mode, Pick, RevolveAxis};
+use super::{require_node, run_checked, solid_mesh_world, Dir, Mode, RevolveAxis};
+use crate::selector::{resolve_edge_pick, resolve_face_one, resolve_face_pick, EdgePick, FaceOne, FacePick};
 use crate::{ApiError, Code};
 use doc::{SceneNode, SketchNode};
-use geom::DisplayMesh;
 use kernel_api::GeometryKernel;
 use session::{Command, Session};
 
@@ -101,25 +101,15 @@ pub fn revolve<K: GeometryKernel>(
     )
 }
 
-/// 實體的網格（用來取得邊與面的數量，並驗算特徵做得出來）。
-fn mesh_of<K: GeometryKernel>(session: &Session, kernel: &mut K, id: &str) -> Result<DisplayMesh, ApiError> {
-    require_node(&session.doc, id)?;
-    let geom = match session.doc.find(id) {
-        Some(SceneNode::Solid(s)) => s.geom.clone(),
-        _ => return Err(ApiError::new(Code::Op, format!("物件 {id} 不是實體"))),
-    };
-    Ok(kernel.mesh(&geom).map_err(|e| ApiError::new(Code::Kernel, e))?.mesh)
-}
-
-pub fn fillet<K: GeometryKernel>(session: &mut Session, kernel: &mut K, id: &str, edges: &Pick, r: f64) -> Result<String, ApiError> {
-    let mesh = mesh_of(session, kernel, id)?;
-    let edges = resolve_pick(edges, mesh.edge_ranges.len(), "邊")?;
+pub fn fillet<K: GeometryKernel>(session: &mut Session, kernel: &mut K, id: &str, edges: &EdgePick, r: f64) -> Result<String, ApiError> {
+    let (mesh, world) = solid_mesh_world(session, kernel, id)?;
+    let edges = resolve_edge_pick(edges, &crate::topology::edges(&mesh, &world), id, "edges", false)?;
     run_checked(session, kernel, Command::Fillet { id: id.to_owned(), edges, r })
 }
 
-pub fn chamfer<K: GeometryKernel>(session: &mut Session, kernel: &mut K, id: &str, edges: &Pick, d: f64) -> Result<String, ApiError> {
-    let mesh = mesh_of(session, kernel, id)?;
-    let edges = resolve_pick(edges, mesh.edge_ranges.len(), "邊")?;
+pub fn chamfer<K: GeometryKernel>(session: &mut Session, kernel: &mut K, id: &str, edges: &EdgePick, d: f64) -> Result<String, ApiError> {
+    let (mesh, world) = solid_mesh_world(session, kernel, id)?;
+    let edges = resolve_edge_pick(edges, &crate::topology::edges(&mesh, &world), id, "edges", false)?;
     run_checked(session, kernel, Command::Chamfer { id: id.to_owned(), edges, d })
 }
 
@@ -127,16 +117,16 @@ pub fn shell<K: GeometryKernel>(
     session: &mut Session,
     kernel: &mut K,
     id: &str,
-    faces: &[u32],
+    faces: &FacePick,
     thickness: f64,
     dir: Dir,
 ) -> Result<String, ApiError> {
-    let mesh = mesh_of(session, kernel, id)?;
-    check_index_list(faces, mesh.faces.len(), "面")?;
+    let (mesh, world) = solid_mesh_world(session, kernel, id)?;
+    let faces = resolve_face_pick(faces, &crate::topology::faces(&mesh, &world), id, "faces")?;
     run_checked(
         session,
         kernel,
-        Command::Shell { id: id.to_owned(), faces: faces.to_vec(), t: thickness, dir: dir.to_session() },
+        Command::Shell { id: id.to_owned(), faces, t: thickness, dir: dir.to_session() },
     )
 }
 
@@ -144,13 +134,13 @@ pub fn face_extrude<K: GeometryKernel>(
     session: &mut Session,
     kernel: &mut K,
     id: &str,
-    face: u32,
+    face: &FaceOne,
     dist: f64,
     draft_deg: f64,
     mode: Mode,
 ) -> Result<String, ApiError> {
-    let mesh = mesh_of(session, kernel, id)?;
-    check_index_list(&[face], mesh.faces.len(), "面")?;
+    let (mesh, world) = solid_mesh_world(session, kernel, id)?;
+    let face = resolve_face_one(face, &crate::topology::faces(&mesh, &world), id, "face")?;
     // 群組內的物件只能建立新實體，不能和群組外的實體做布林
     let top_level = session.doc.get(id).is_some();
     if !top_level && !matches!(mode, Mode::New) {
@@ -286,6 +276,95 @@ mod tests {
         let after = solid_volume(&dir, "shell.d123").unwrap();
         assert!(after < before, "抽殼後體積應變小：{before} → {after}");
         assert!(after > 0.0);
+    }
+
+    #[test]
+    fn 抽殼用_top_face_選擇器_與編號同結果() {
+        let dir = test_dir("feat-shell-selector");
+        new_project(&dir);
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 10, "h": 10}, "as": "b"}),
+            json!({"op": "shell", "id": "$b", "faces": "top_face", "thickness": 1}),
+        ];
+        run_on(&dir, "p.d123", ops, "out.d123").unwrap();
+        let vol = solid_volume(&dir, "out.d123").unwrap();
+        // 10³ − 8×8×9 = 424
+        assert!((vol - 424.0).abs() < 1.0, "體積應約 424，實際 {vol}");
+    }
+
+    #[test]
+    fn 旋轉後_top_face_以世界座標解析() {
+        let dir = test_dir("feat-selector-world");
+        new_project(&dir);
+        // 方塊繞 X 軸轉 90 度：世界頂面是原本的側面，抽殼開口朝上
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 10, "h": 5},
+                   "rot_deg": [90, 0, 0], "as": "b"}),
+            json!({"op": "shell", "id": "$b", "faces": "top_face", "thickness": 1}),
+        ];
+        run_on(&dir, "p.d123", ops, "out.d123").unwrap();
+        let vol = solid_volume(&dir, "out.d123").unwrap();
+        assert!(vol > 0.0 && vol < 1000.0, "抽殼後體積應小於 1000，實際 {vol}");
+    }
+
+    #[test]
+    fn 圓角用_vertical_edges_面拉伸用_top_face() {
+        let dir = test_dir("feat-selector-fillet");
+        new_project(&dir);
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 20, "h": 10}, "as": "b"}),
+            json!({"op": "fillet", "id": "$b", "edges": "vertical_edges", "r": 2}),
+            json!({"op": "face_extrude", "id": "$b", "face": "top_face", "dist": 5}),
+        ];
+        run_on(&dir, "p.d123", ops, "out.d123").unwrap();
+        let vol = solid_volume(&dir, "out.d123").unwrap();
+        assert!(vol > 4000.0, "面拉伸後體積應大於 4000，實際 {vol}");
+    }
+
+    #[test]
+    fn 選擇器歧義與零筆與未知名稱() {
+        let dir = test_dir("feat-selector-errors");
+        new_project(&dir);
+        // 正方體 largest_face 六面平局
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 10, "h": 10}, "as": "b"}),
+            json!({"op": "shell", "id": "$b", "faces": "largest_face", "thickness": 1}),
+        ];
+        let err = run_on(&dir, "p.d123", ops, "out.d123").unwrap_err();
+        assert_eq!(err.code, Code::Ambiguous);
+        assert_eq!(err.field.as_deref(), Some("faces"));
+        // 方塊沒有曲面
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "as": "b"}),
+            json!({"op": "shell", "id": "$b", "faces": "curved_faces", "thickness": 1}),
+        ];
+        let err = run_on(&dir, "p.d123", ops, "out.d123").unwrap_err();
+        assert_eq!(err.code, Code::NotFound);
+        // 未知選擇器名
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "as": "b"}),
+            json!({"op": "fillet", "id": "$b", "edges": "top_fce", "r": 1}),
+        ];
+        let err = run_on(&dir, "p.d123", ops, "out.d123").unwrap_err();
+        assert_eq!(err.code, Code::Schema);
+        assert!(!dir.join("out.d123").exists());
+    }
+
+    #[test]
+    fn edge_tweak_邊編號超界回_not_found_選擇器可用() {
+        let dir = test_dir("feat-edge-tweak-selector");
+        new_project(&dir);
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 10, "h": 10}, "as": "b"}),
+            json!({"op": "edge_tweak", "id": "$b", "edges": [99], "delta": [0, 0, 2]}),
+        ];
+        let err = run_on(&dir, "p.d123", ops, "out.d123").unwrap_err();
+        assert_eq!(err.code, Code::NotFound);
+        let ops = vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 10, "h": 5}, "as": "b"}),
+            json!({"op": "edge_tweak", "id": "$b", "edges": "top_edges", "delta": [0, 0, 2]}),
+        ];
+        run_on(&dir, "p.d123", ops, "out.d123").unwrap();
     }
 
     #[test]

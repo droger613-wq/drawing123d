@@ -1,7 +1,8 @@
 //! 補齊桌面程式有、指令列原本沒有的操作：貼齊、智慧縮放、3D 文字、面轉草圖、邊微調、
 //! 材質、顯示全部、取代草圖圖元、爆炸對象、尺寸標註。每個都直接對應一個 `session::Command`。
 
-use super::{require_any, require_top, run_checked, to_entities, EntitySpec, Factor, Mode};
+use super::{require_any, require_top, run_checked, solid_mesh_world, to_entities, EntitySpec, Factor, Mode};
+use crate::selector::{resolve_edge_pick, EdgePick};
 use crate::{ApiError, Code, Kernel};
 use doc::annot::AnnotationKind;
 use doc::{euler_deg_to_quat, SceneNode};
@@ -97,28 +98,36 @@ pub fn face_to_sketch(session: &mut Session, kernel: &mut Kernel, id: &str) -> R
     run_checked(session, kernel, Command::FaceToSketch { id: id.to_owned() })
 }
 
-/// 邊微調：`edges` 是實體局部拓撲邊編號，`points` 是要移動的頂點（實體局部座標），
+/// 邊微調：`edges` 是實體拓撲邊（編號、`"all"` 或語意選擇器，選擇器
+/// 以世界座標解析），`points` 是要移動的頂點（實體局部座標），
 /// `delta` 是實體局部座標位移。
 pub fn edge_tweak(
     session: &mut Session,
     kernel: &mut Kernel,
     id: &str,
-    edges: &[u32],
+    edges: &EdgePick,
     points: &[[f64; 3]],
     delta: [f64; 3],
 ) -> Result<String, ApiError> {
     require_top(&session.doc, &[id.to_owned()])?;
-    if edges.is_empty() && points.is_empty() {
+    if edges.is_empty_indices() && points.is_empty() {
         return Err(ApiError::new(Code::Schema, "edges 與 points 至少要給一個"));
     }
     finite3(delta, "delta")?;
     for p in points {
         finite3(*p, "points")?;
     }
+    // 有給 edges 就解析並驗編號範圍（舊版不驗，超界會交給指令層）
+    let edges = if edges.is_empty_indices() {
+        Vec::new()
+    } else {
+        let (mesh, world) = solid_mesh_world(session, kernel, id)?;
+        resolve_edge_pick(edges, &crate::topology::edges(&mesh, &world), id, "edges", true)?
+    };
     run_checked(
         session,
         kernel,
-        Command::EdgeTweak { id: id.to_owned(), edges: edges.to_vec(), points: points.to_vec(), delta },
+        Command::EdgeTweak { id: id.to_owned(), edges, points: points.to_vec(), delta },
     )
 }
 

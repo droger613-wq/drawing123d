@@ -31,7 +31,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `new <file>` | Create an empty project (`--force` overwrites) |
 | `run <file> --ops <ops.json\|->` | Apply a JSON ops array; exactly one of `--out <file>`, `--in-place` (keeps a `.bak`), or `--dry-run` (trial run, saves nothing) |
 | `info <file>` | List objects, counts, hole specs, thread presets |
-| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page |
+| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`) |
@@ -86,10 +86,50 @@ drawing123d-cli snapshot part-out.d123 --out part.png --view iso
   (`union` / `cut` / `common`). The result is a new object; inputs are
   consumed. For cut tools, overshoot the target (e.g. a hole cylinder
   starting below the plate and ending above it) for a clean cut.
-- **Face/edge indices** (`shell.faces`, `fillet.edges`, `face_extrude.face`)
-  refer to the current topology and change after feature ops. Get them
-  from `query <file> --faces` / `--edges` (match by normal/centre/length)
-  instead of assuming; `fillet`/`chamfer` also accept `edges: "all"`.
+- **Face/edge references** (`shell.faces`, `fillet`/`chamfer`/`edge_tweak`
+  `.edges`, `face_extrude.face`) accept index lists, `"all"` (not for
+  `face`), or **semantic selectors** (next section). Prefer selectors:
+  indices change after feature ops, selectors re-resolve at execution
+  time. If you do use indices, get them from `query <file> --faces` /
+  `--edges` (match by normal/centre/length), never assume them.
+
+## Semantic selectors
+
+Wherever a face/edge reference is accepted, you can write a selector
+instead of indices: a shorthand string (`"top_face"`) or a parameterised
+object (`{"select":"faces_by_normal","normal":[0,0,1],"angle_deg":5}`).
+Selectors resolve in **world coordinates** against the geometry as it is
+when that op runs — including earlier ops in the same batch — so they
+survive index churn. Singular selectors must match exactly one face/edge:
+a tie is `E_AMBIGUOUS` with the candidates listed (never a silent pick);
+a plural selector matching nothing is `E_NOT_FOUND`; unknown names or
+parameters are `E_SCHEMA`. Verify a selector first with
+`query <file> --select top_face --json` (or `--select '<json object>'`);
+each solid returns `selection` with the resolved `indices` and face/edge
+info, or `selection.error`. Selectors apply to plain solid nodes only
+(assembly instances / part instances cannot take feature ops directly).
+
+Faces: `top_face` / `bottom_face` (planar, normal ≈ ±Z, highest/lowest;
+`angle_deg` default 5), `largest_face` / `smallest_face`,
+`vertical_faces` / `horizontal_faces` (planar; `angle_deg` default 5),
+`faces_by_normal` (`normal` required), `planar_faces` / `curved_faces`,
+`face_near` (`point` required, `max_dist` optional; nearest centre).
+
+Edges: `longest_edge` / `shortest_edge`, `vertical_edges` /
+`horizontal_edges` (straight edges; `angle_deg` default 5),
+`edges_by_dir` (`dir` required, either direction counts),
+`closed_edges` / `open_edges` (closed curves like circles vs the rest),
+`top_edges` / `bottom_edges` (midpoint height within `tol`, default
+0.01 mm, of the extreme), `edge_near` (`point` required, `max_dist`
+optional; nearest midpoint).
+
+```json
+[
+  {"op": "add_prim", "kind": "box", "params": {"w": 80, "d": 50, "h": 30}, "as": "box"},
+  {"op": "shell", "id": "$box", "faces": "top_face", "thickness": 2},
+  {"op": "fillet", "id": "$box", "edges": "vertical_edges", "r": 2}
+]
+```
 
 ## Aliases: `as` and `$name`
 
@@ -145,7 +185,7 @@ the closest one and adapt:
 | Example | Shows | Expected result |
 |---|---|---|
 | `examples/bracket.json` | plate + wall union, two cut holes | 1 solid, 60×40×40 mm, ≈26,301 mm³ |
-| `examples/enclosure.json` | `shell` open-top box + all-edge `fillet` | 1 solid, 80×50×30 mm, ≈22,000 mm³ |
+| `examples/enclosure.json` | `shell` with `top_face` selector open-top box + all-edge `fillet` | 1 solid, 80×50×30 mm, ≈22,000 mm³ |
 | `examples/flange.json` | disc, centre bore, circular `pattern` bolt holes | 1 solid, 80×80×10 mm, ≈42,726 mm³ |
 | `examples/sketch-extrude.json` | L-profile `add_sketch` + `extrude` | 1 solid + 1 sketch, 50×30×12 mm, ≈15,600 mm³ |
 | `examples/threaded-part.json` | named M6 hole spec, two `add_hole` | 1 solid, 40×30×15 mm, ≈17,450 mm³ |
@@ -165,6 +205,12 @@ the closest one and adapt:
 `"as": "名稱"` 綁別名，之後以 `$名稱`（或 `$last`）引用；`shell`／
 `fillet` 等不新建物件的操作不能加 `as`。`run` 整批原子執行，失敗不寫檔；
 錯誤 JSON 帶 `code`、`op_index`、`op_name`、`field`、`results`，
-依此修正該操作後整批重跑即可。`examples/` 內有五個可直接執行的範例
+依此修正該操作後整批重跑即可。面／邊欄位（`shell.faces`、
+`fillet`／`chamfer`／`edge_tweak` 的 `edges`、`face_extrude.face`）
+除了編號與 `"all"`，也可用語意選擇器（`"top_face"`、
+`"vertical_edges"`、`{"select":"faces_by_normal","normal":[0,0,1]}`
+等面 10 種、邊 10 種），以世界座標在執行當下解析，不受編號變動
+影響；單數選擇器平局回 `E_AMBIGUOUS`、複數選到 0 筆回
+`E_NOT_FOUND`。先用 `query --select top_face` 驗證選到哪些編號。`examples/` 內有五個可直接執行的範例
 （支架、盒體、法蘭、草圖擠出、螺紋孔），同名 `.md` 有預期物件數、
 外框尺寸與手算約略體積。

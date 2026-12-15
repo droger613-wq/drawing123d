@@ -8,6 +8,7 @@ pub mod info;
 pub mod paths;
 pub mod project;
 pub mod raster;
+pub mod selector;
 pub mod snapshot;
 pub mod ops;
 pub mod query;

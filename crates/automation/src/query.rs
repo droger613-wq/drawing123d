@@ -3,6 +3,7 @@
 
 use crate::args::QueryArgs;
 use crate::project;
+use crate::selector::{resolve_edges, resolve_faces, Selector, SelectorKind};
 use crate::topology::{self, round6};
 use crate::{Api, ApiError, ApiResult, Code};
 use doc::{Doc, FlatSketch, FlatSolid, HoleFeature, SceneNode, SharedHoleFeature};
@@ -18,6 +19,20 @@ impl Api {
         if limit == 0 {
             return Err(ApiError::new(Code::Usage, "limit 必須大於 0"));
         }
+        // 語意選擇器先解析與驗名（未知名稱整體報錯；單一物件選不到
+        // 則記在該物件的 selection_error，其他物件照常回傳）
+        let select = match &a.select {
+            None => None,
+            Some(v) => {
+                let sel: Selector = serde_json::from_value(v.clone()).map_err(|e| {
+                    ApiError::new(Code::Schema, format!("select 格式錯誤：{e}"))
+                        .with_hint("寫法：\"top_face\" 或 {\"select\":\"faces_by_normal\",\"normal\":[0,0,1]}")
+                        .with_field("select")
+                })?;
+                sel.kind("select")?;
+                Some(sel)
+            }
+        };
         let loaded = project::load(&self.paths, &a.file)?;
         let doc = &loaded.session.doc;
 
@@ -41,7 +56,7 @@ impl Api {
         let mut objects = Vec::new();
         for flat in doc.flatten(true) {
             if wanted.contains(flat.id) {
-                objects.push(solid_entry(&mut self.kernel, &flat, a, limit, sources.get(flat.id)));
+                objects.push(solid_entry(&mut self.kernel, &flat, a, limit, sources.get(flat.id), select.as_ref()));
             }
         }
         for flat in doc.sketches(true) {
@@ -189,6 +204,7 @@ fn solid_entry<K: GeometryKernel>(
     a: &QueryArgs,
     limit: usize,
     source: Option<&Value>,
+    select: Option<&Selector>,
 ) -> Value {
     let mut entry = match kernel.mesh(&f.geom) {
         Err(msg) => json!({
@@ -231,6 +247,9 @@ fn solid_entry<K: GeometryKernel>(
                 entry["edges"] = json!(page);
             }
             entry["truncated"] = json!(truncated);
+            if let Some(sel) = select {
+                entry["selection"] = selection_json(sel, mesh, &f.world, f.id);
+            }
             entry
         }
     };
@@ -242,6 +261,54 @@ fn solid_entry<K: GeometryKernel>(
         }
     }
     entry
+}
+
+/// 語意選擇器解析結果（只解析不修改）：成功回編號清單與每筆面／邊
+/// 資訊；選不到或歧義回 `error` 物件（code／message／hint），不讓
+/// 整個 query 失敗。座標與面／邊清單同為世界座標。
+fn selection_json(sel: &Selector, mesh: &geom::DisplayMesh, world: &glam::DMat4, id: &str) -> Value {
+    let base = json!({ "selector": sel.name() });
+    let mut out = base;
+    let result = match sel.kind("select") {
+        Ok(SelectorKind::Faces) => {
+            let faces = topology::faces(mesh, world);
+            resolve_faces(sel, &faces, id, "select").map(|indices| {
+                let infos: Vec<Value> = indices
+                    .iter()
+                    .filter_map(|&i| faces.get(i as usize))
+                    .map(|f| json!(f))
+                    .collect();
+                ("faces", indices, infos)
+            })
+        }
+        Ok(SelectorKind::Edges) => {
+            let edges = topology::edges(mesh, world);
+            resolve_edges(sel, &edges, id, "select").map(|indices| {
+                let infos: Vec<Value> = indices
+                    .iter()
+                    .filter_map(|&i| edges.get(i as usize))
+                    .map(|e| json!(e))
+                    .collect();
+                ("edges", indices, infos)
+            })
+        }
+        Err(e) => Err(e),
+    };
+    match result {
+        Ok((kind, indices, infos)) => {
+            out["kind"] = json!(kind);
+            out["indices"] = json!(indices);
+            out[kind] = json!(infos);
+        }
+        Err(e) => {
+            out["error"] = json!({
+                "code": e.code.as_str(),
+                "message": e.message,
+                "hint": e.hint,
+            });
+        }
+    }
+    out
 }
 
 /// 草圖：`face` 為真表示整個面一起拉伸，不需要選區域，`regions` 給空陣列。
@@ -358,6 +425,54 @@ mod tests {
         let dir = box_project("query-limit0");
         let err = query_box(&dir, false, false, Some(0), 0).unwrap_err();
         assert_eq!(err.code, Code::Usage);
+    }
+
+    #[test]
+    fn select_解析頂面與垂直邊() {
+        let dir = box_project("query-select");
+        let mut api = Api::new(crate::Paths::rooted(&dir).unwrap());
+        let v = api
+            .query(&QueryArgs {
+                file: "box.d123".into(),
+                select: Some(json!("top_face")),
+                ..Default::default()
+            })
+            .unwrap();
+        let sel = &v["objects"][0]["selection"];
+        assert_eq!(sel["kind"], "faces");
+        assert_eq!(sel["indices"].as_array().unwrap().len(), 1);
+        assert!(near(sel["faces"][0]["center"][2].as_f64().unwrap(), 30.0, 1e-6));
+
+        let v = api
+            .query(&QueryArgs {
+                file: "box.d123".into(),
+                select: Some(json!("vertical_edges")),
+                ..Default::default()
+            })
+            .unwrap();
+        let sel = &v["objects"][0]["selection"];
+        assert_eq!(sel["kind"], "edges");
+        assert_eq!(sel["indices"].as_array().unwrap().len(), 4);
+
+        // 選不到：記在 selection.error，query 本身成功
+        let v = api
+            .query(&QueryArgs {
+                file: "box.d123".into(),
+                select: Some(json!("curved_faces")),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(v["objects"][0]["selection"]["error"]["code"], "E_NOT_FOUND");
+
+        // 未知名稱：整體 E_SCHEMA
+        let err = api
+            .query(&QueryArgs {
+                file: "box.d123".into(),
+                select: Some(json!("top_fce")),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert_eq!(err.code, Code::Schema);
     }
 
     #[test]

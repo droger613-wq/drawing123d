@@ -53,6 +53,12 @@ pub fn command() -> Command {
                         .help("每份清單最多幾筆，預設 100"),
                 )
                 .arg(
+                    Arg::new("select")
+                        .long("select")
+                        .value_name("選擇器")
+                        .help("語意選擇器，只解析不修改：top_face、vertical_edges 等名稱，或帶參數 JSON 如 {\"select\":\"faces_by_normal\",\"normal\":[0,0,1]}；每個實體回 selection（編號與面／邊資訊）"),
+                )
+                .arg(
                     Arg::new("offset")
                         .long("offset")
                         .value_parser(clap::value_parser!(usize))

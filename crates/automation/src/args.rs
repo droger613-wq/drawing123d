@@ -29,6 +29,10 @@ pub struct QueryArgs {
     pub limit: Option<usize>,
     #[serde(default)]
     pub offset: usize,
+    /// 語意選擇器（字串簡寫或帶參數物件，同 ops 的面／邊欄位）：
+    /// 只解析不修改，每個實體回 `selection`（編號＋面／邊資訊）。
+    #[serde(default)]
+    pub select: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
