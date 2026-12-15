@@ -22,8 +22,10 @@ impl Api {
     }
 }
 
-/// 文件的 info JSON（`info` 指令與 `run --dry-run` 的執行後摘要共用）。
-pub(crate) fn info_json(doc: &Doc, file: &str) -> Value {
+/// 文件的 info JSON（`info` 指令、`run --dry-run` 與 in-memory 批次
+/// 的執行後摘要共用；AI 面板組文件摘要給模型時也用這份）。
+/// `file` 只是回報用的標籤，in-memory 情境傳 `"in-memory"`。
+pub fn info_json(doc: &Doc, file: &str) -> Value {
     let mut counts = Counts::default();
     for n in &doc.nodes {
         counts.add(n);

@@ -813,6 +813,61 @@ fn op_json(doc: &OpDoc) -> Value {
     })
 }
 
+/// 精簡 catalog：每 op 一行（名稱＋參數名/型別/必填/預設/enum＋摘要），
+/// 由同一份 `OPS` 資料產生、與完整版同源防脫節。AI 面板每輪把這份
+/// 送進 prompt（完整 `--detail` 太大）；模型參數寫錯時靠批次錯誤的
+/// field／hint 自我修正。`policy` 決定列哪些 op（面板不列檔案存取 op，
+/// 模型就不會想用）。格式範例：
+/// `add_prim(kind:string![box|sphere|...], params:object?, pos:[f64;3]?=[0,0,0]) — 新增基本實體…`
+/// （`!` 必填、`?` 可省略、`=值` 是省略時的預設）。
+pub fn compact_catalog(policy: crate::OpPolicy) -> String {
+    let mut out = String::new();
+    for doc in OPS.iter().filter(|o| policy.allows(o.name)) {
+        out.push_str(doc.name);
+        out.push('(');
+        for (i, p) in doc.params.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(p.name);
+            out.push(':');
+            out.push_str(p.ty);
+            out.push(if p.required { '!' } else { '?' });
+            if !p.enum_values.is_empty() {
+                out.push('[');
+                out.push_str(&p.enum_values.join("|"));
+                out.push(']');
+            }
+            if let Some(d) = p.default {
+                out.push('=');
+                out.push_str(d);
+            }
+        }
+        out.push_str(") — ");
+        out.push_str(doc.summary);
+        out.push('\n');
+    }
+    out
+}
+
+/// 粗估文字的 token 數（面板顯示預估成本用，不是計費依據）：
+/// CJK 字元約 1 token／字，其餘約 4 字元／token。
+pub fn estimate_tokens(text: &str) -> usize {
+    let mut cjk = 0usize;
+    let mut other = 0usize;
+    for c in text.chars() {
+        if ('\u{4e00}'..='\u{9fff}').contains(&c)
+            || ('\u{3400}'..='\u{4dbf}').contains(&c)
+            || ('\u{f900}'..='\u{faff}').contains(&c)
+        {
+            cjk += 1;
+        } else {
+            other += 1;
+        }
+    }
+    cjk + other.div_ceil(4)
+}
+
 /// 通用規則（機器可讀）：長度、座標、別名與執行語義。給 AI 代理一次讀完，
 /// 不必從原始碼註解猜。
 fn rules_json() -> Value {
@@ -1023,6 +1078,69 @@ mod tests {
         let api = Api::new(Paths::unrestricted());
         let err = api.ops(&OpsArgs { name: Some("nope".into()), detail: false }).unwrap_err();
         assert_eq!(err.code, Code::NotFound);
+    }
+
+    #[test]
+    fn 精簡_catalog_含全部_op_且遠小於完整版() {
+        let all = super::compact_catalog(crate::OpPolicy::All);
+        for doc in super::OPS {
+            assert!(
+                all.lines().any(|l| l.starts_with(&format!("{}(", doc.name))),
+                "精簡 catalog 缺 {}",
+                doc.name
+            );
+        }
+        // 面板版不列檔案存取 op，其餘照列
+        let panel = super::compact_catalog(crate::OpPolicy::Panel);
+        for name in crate::PANEL_FORBIDDEN_OPS {
+            assert!(
+                !panel.lines().any(|l| l.starts_with(&format!("{name}("))),
+                "面板 catalog 不應列 {name}"
+            );
+        }
+        assert_eq!(panel.lines().count(), super::OPS.len() - crate::PANEL_FORBIDDEN_OPS.len());
+        // 大小：精簡版應在完整 detail JSON 的 1/3 以下（面板每輪送出成本）
+        let api = Api::new(Paths::unrestricted());
+        let detail = api.ops(&OpsArgs { name: None, detail: true }).unwrap().to_string();
+        assert!(
+            panel.len() * 3 < detail.len(),
+            "精簡 catalog {} bytes，完整版 {} bytes，未壓到 1/3 以下",
+            panel.len(),
+            detail.len()
+        );
+        // 參數格式：必填 !、可省略 ?、預設 =值、enum [a|b]
+        let add_prim = all.lines().find(|l| l.starts_with("add_prim(")).unwrap();
+        assert!(add_prim.contains("kind:string![box|"), "{add_prim}");
+        assert!(add_prim.contains("pos:[f64;3]?=[0,0,0]"), "{add_prim}");
+    }
+
+    #[test]
+    fn 有_path_參數的_op_必須在面板禁用表() {
+        // 防脫節守門：日後新增檔案存取 op（參數叫 path）若忘了登記
+        // PANEL_FORBIDDEN_OPS，AI 面板白名單就會漏放，CI 直接爆。
+        for doc in super::OPS {
+            if doc.params.iter().any(|p| p.name == "path") {
+                assert!(
+                    crate::PANEL_FORBIDDEN_OPS.contains(&doc.name),
+                    "{} 有 path 參數但不在 PANEL_FORBIDDEN_OPS",
+                    doc.name
+                );
+            }
+        }
+        // 反向：禁用表裡的名字都必須是真實 op
+        for name in crate::PANEL_FORBIDDEN_OPS {
+            assert!(super::OPS.iter().any(|o| o.name == *name), "禁用表有不存在的 op：{name}");
+        }
+    }
+
+    #[test]
+    fn token_估計粗略合理() {
+        assert_eq!(super::estimate_tokens(""), 0);
+        assert_eq!(super::estimate_tokens(&"a".repeat(400)), 100);
+        assert_eq!(super::estimate_tokens(&"盒".repeat(50)), 50);
+        let panel = super::compact_catalog(crate::OpPolicy::Panel);
+        let est = super::estimate_tokens(&panel);
+        assert!(est > 500 && est < 20000, "面板 catalog 預估 token 應在合理範圍，實際 {est}");
     }
 
     /// `skills/drawing123d/examples/` 的範例庫：每個範例都要能反序列化成
