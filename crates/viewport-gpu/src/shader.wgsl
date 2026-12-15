@@ -3,6 +3,7 @@ struct CameraUniform {
     inv_view_proj: mat4x4<f32>,
     cam_pos: vec4<f32>,
     flags: vec4<f32>, // x = show_grid, y = target_w, z = target_h, w = has_selection
+    render: vec4<f32>, // x = 渲染預覽 (0/1), y = 曝光
 };
 
 struct InstanceUniform {
@@ -11,10 +12,31 @@ struct InstanceUniform {
     color_sel: vec4<f32>,  // rgb = 底色 / Gizmo 顏色, a = 選取狀態或透明度
     mat_params: vec4<f32>, // x = metalness, y = roughness, z = opacity, w = clearcoat
     mat_extra: vec4<f32>,  // x = texture_kind (0..3), y = hover (0/1), z = 0, w = 0
+    emissive: vec4<f32>,   // rgb = 自發光 (linear)
 };
 
 @group(0) @binding(0) var<uniform> cam: CameraUniform;
 @group(1) @binding(0) var<uniform> inst: InstanceUniform;
+// 程序 IBL cubemap：mesh 管線綁 group2、sky 背景綁 group1（同一貼圖）
+@group(2) @binding(0) var env_tex: texture_cube<f32>;
+@group(2) @binding(1) var env_samp: sampler;
+@group(1) @binding(0) var env_sky_tex: texture_cube<f32>;
+@group(1) @binding(1) var env_sky_samp: sampler;
+
+const ENV_SCALE: f32 = 4.0;
+const ENV_MAX_LOD: f32 = 6.0;
+
+fn aces_tonemap(x: vec3<f32>) -> vec3<f32> {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
+    return pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
+}
 
 // ---------- 1. 背景漸層＋無限毫米格線＋工作區底板＋XY 軸 ----------
 struct SkyOut {
@@ -80,6 +102,13 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
     let px_y = abs(p.x) / max(fwidth(p.x), 1e-4);
     let axis_fade = 1.0 - smoothstep(cam_d * 1.8, cam_d * 5.0, dist);
 
+    if cam.render.x > 0.5 {
+        // 渲染預覽背景＝程序環境本身（與 IBL 同一 cubemap），ACES＋曝光
+        let env = textureSampleLevel(env_sky_tex, env_sky_samp, normalize(dir), 0.0).rgb * ENV_SCALE;
+        col = linear_to_srgb(aces_tonemap(env * cam.render.y));
+        out.color = vec4<f32>(col, 1.0);
+        return out;
+    }
     if cam.flags.x > 0.5 && abs(dir.z) > 1e-6 && hit_t > 0.0 && hit_t < 1.0 {
         // 格面深度往後推一點：實體底面常與格面共面（z=0），
         // 不推會 z-fighting 成黑白條紋（下視圖最明顯）
@@ -147,6 +176,84 @@ fn triplanar_uv(pos: vec3<f32>, norm: vec3<f32>) -> vec2<f32> {
     return pos.xz;
 }
 
+fn ggx_d(ndoth: f32, roughness: f32) -> f32 {
+    let a = roughness * roughness;
+    let a2 = a * a;
+    let d = ndoth * ndoth * (a2 - 1.0) + 1.0;
+    return a2 / max(3.14159265 * d * d, 1e-7);
+}
+
+fn smith_g(ndotv: f32, ndotl: f32, roughness: f32) -> f32 {
+    let k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+    let gv = ndotv / max(ndotv * (1.0 - k) + k, 1e-7);
+    let gl = ndotl / max(ndotl * (1.0 - k) + k, 1e-7);
+    return gv * gl;
+}
+
+fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
+    return f0 + (vec3<f32>(1.0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+}
+
+fn env_sample(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
+    return textureSampleLevel(env_tex, env_samp, dir, roughness * ENV_MAX_LOD).rgb * ENV_SCALE;
+}
+
+/// 渲染預覽 PBR（0.3）：GGX 直接光＋程序 IBL＋ACES 曝光。
+fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, metalness: f32, roughness_in: f32, clearcoat: f32) -> vec3<f32> {
+    let albedo = srgb_to_linear(base_srgb);
+    let roughness = clamp(roughness_in, 0.04, 1.0);
+    let ndotv = max(dot(n, v), 1e-4);
+    let f0 = mix(vec3<f32>(0.04), albedo, metalness);
+    var lit = vec3<f32>(0.0);
+
+    // 直接光（主窗／副窗／輪廓，與環境窗光方向一致）
+    let light_dirs = array<vec3<f32>, 3>(
+        normalize(vec3<f32>(0.45, -0.55, 0.70)),
+        normalize(vec3<f32>(-0.60, 0.50, 0.35)),
+        normalize(vec3<f32>(-0.20, 0.70, 0.65)),
+    );
+    let light_cols = array<vec3<f32>, 3>(
+        vec3<f32>(1.0, 0.96, 0.90) * 2.0,
+        vec3<f32>(0.75, 0.85, 1.0) * 0.45,
+        vec3<f32>(0.9, 0.95, 1.0) * 0.55,
+    );
+    for (var i = 0; i < 3; i = i + 1) {
+        let l = light_dirs[i];
+        let ndotl = max(dot(n, l), 0.0);
+        if ndotl <= 0.0 {
+            continue;
+        }
+        let h = normalize(l + v);
+        let ndoth = max(dot(n, h), 0.0);
+        let f = fresnel_schlick(max(dot(h, v), 0.0), f0);
+        let spec = ggx_d(ndoth, roughness) * smith_g(ndotv, ndotl, roughness) * f
+            / max(4.0 * ndotv * ndotl, 1e-7);
+        let kd = (vec3<f32>(1.0) - f) * (1.0 - metalness);
+        lit += (kd * albedo / 3.14159265 + spec) * light_cols[i] * ndotl;
+        // 清漆層（固定低粗糙 GGX）
+        if clearcoat > 0.0 {
+            let cf = fresnel_schlick(max(dot(h, v), 0.0), vec3<f32>(0.04));
+            let cspec = ggx_d(ndoth, 0.08) * smith_g(ndotv, ndotl, 0.08) * cf
+                / max(4.0 * ndotv * ndotl, 1e-7);
+            lit += cspec * clearcoat * light_cols[i] * ndotl;
+        }
+    }
+
+    // IBL：漫反射取最高 mip 近似 irradiance；鏡面依 roughness 取預濾波 mip
+    let irradiance = env_sample(n, 1.0);
+    lit += albedo * (1.0 - metalness) * irradiance * 0.85;
+    let refl = reflect(-v, n);
+    let prefiltered = env_sample(refl, roughness);
+    let f_env = f0 + (max(vec3<f32>(1.0 - roughness), f0) - f0) * pow(1.0 - ndotv, 5.0);
+    lit += prefiltered * f_env * (1.0 - roughness * 0.45);
+    if clearcoat > 0.0 {
+        let cf = fresnel_schlick(ndotv, vec3<f32>(0.04));
+        lit += env_sample(refl, 0.08) * cf * clearcoat;
+    }
+    lit += inst.emissive.rgb;
+    return linear_to_srgb(aces_tonemap(lit * cam.render.y));
+}
+
 @fragment
 fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var n = normalize(in.world_norm);
@@ -180,6 +287,18 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         // 磨砂玻璃微粒
         let sparkle = hash21(floor(uv * 8.0)) * 0.08;
         base = clamp(base + vec3<f32>(sparkle), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+
+    if cam.render.x > 0.5 {
+        var lit = pbr_shade(base, n, v, metalness, roughness, clearcoat);
+        if inst.mat_extra.y > 0.5 && inst.color_sel.w < 0.5 {
+            lit = mix(lit, vec3<f32>(0.16, 0.45, 0.24), 0.14);
+        }
+        if inst.color_sel.w > 0.5 {
+            let rim = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.2);
+            lit = mix(lit, vec3<f32>(0.13, 0.88, 0.23), 0.08 + 0.28 * rim);
+        }
+        return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), opacity);
     }
 
     let ndotv = max(dot(n, v), 0.0);

@@ -36,6 +36,7 @@ struct CameraUniform {
     inv_view_proj: [[f32; 4]; 4],
     cam_pos: [f32; 4],
     flags: [f32; 4], // x = show_grid, y = w, z = h, w = has_selection
+    render: [f32; 4], // x = 渲染預覽 (0/1), y = 曝光, z/w 保留
 }
 
 #[repr(C)]
@@ -46,6 +47,7 @@ struct InstanceUniform {
     color_sel: [f32; 4],
     mat_params: [f32; 4],
     mat_extra: [f32; 4],
+    emissive: [f32; 4], // rgb = 自訂材質自發光（linear）, a 保留
 }
 
 #[repr(C)]
@@ -137,6 +139,8 @@ pub struct RenderInstance {
     pub opacity: f32,
     pub clearcoat: f32,
     pub texture_kind: u8,
+    /// 自訂材質自發光（linear RGB）；preset 與一般物件為 0。
+    pub emissive: [f32; 3],
 }
 
 impl RenderInstance {
@@ -163,6 +167,7 @@ impl RenderInstance {
                 opacity: c.opacity(),
                 clearcoat: c.clearcoat.clamp(0.0, 1.0),
                 texture_kind: 0,
+                emissive: c.emissive,
             };
         }
         let preset_id = mat.map(|m| m.preset.as_str());
@@ -180,6 +185,7 @@ impl RenderInstance {
             opacity: preset.opacity,
             clearcoat: preset.clearcoat,
             texture_kind: preset.texture as u8,
+            emissive: [0.0; 3],
         }
     }
 }
@@ -200,6 +206,8 @@ pub struct ViewportRenderParams<'a> {
     pub camera: &'a Camera,
     pub mode: DisplayMode,
     pub show_grid: bool,
+    /// 渲染預覽曝光（ACES 前乘數，預設 1.0）。
+    pub exposure: f32,
     pub instances: &'a [RenderInstance],
     pub gizmo: Option<GizmoDrawState>,
     pub face_highlights: &'a [FaceHighlight],
@@ -259,6 +267,9 @@ pub struct GpuViewport {
     point_cap: usize,
     blit_bgl: wgpu::BindGroupLayout,
     blit_sampler: wgpu::Sampler,
+    env_tex: wgpu::Texture,
+    env_bg: wgpu::BindGroup,
+    env_uploaded: bool,
     gizmo_meshes: GizmoMeshSet,
     targets: Option<RenderTargets>,
     meshes: HashMap<String, GpuMeshEntry>,
@@ -274,6 +285,97 @@ fn normal_matrix(model: Mat4) -> Mat4 {
     } else {
         Mat4::IDENTITY
     }
+}
+
+// ---------- 程序 IBL 環境（0.3 階段 A，D-R1） ----------
+// CPU 生成 cubemap：天空漸層＋兩面窗光 softbox＋地面反彈；
+// 每個 mip 以 roughness 錐角積分預濾波，shader 以 roughness 取 lod。
+// 8-bit 儲存、值除以 ENV_SCALE 編碼（窗光峰值 >1 不被截斷），
+// 相容 WebGL2（不需 float 線性過濾）。
+pub const ENV_SIZE: u32 = 64;
+pub const ENV_MIPS: u32 = 7; // 64..1
+pub const ENV_SCALE: f32 = 4.0;
+
+fn env_radiance(dir: Vec3) -> Vec3 {
+    let d = dir.normalize_or(Vec3::Z);
+    let horizon = Vec3::new(0.85, 0.90, 0.97);
+    let zenith = Vec3::new(0.38, 0.55, 0.92);
+    let ground = Vec3::new(0.24, 0.22, 0.20);
+    let mut col = if d.z >= 0.0 {
+        horizon.lerp(zenith, d.z.powf(0.65))
+    } else {
+        horizon.lerp(ground, (-d.z).powf(0.6))
+    };
+    // 主窗光（暖白 softbox＋亮核）與副窗光（冷色），方向與直接光一致
+    let key = Vec3::new(0.45, -0.55, 0.70).normalize();
+    let kd = d.dot(key).max(0.0);
+    col += Vec3::new(1.0, 0.96, 0.90) * (kd.powf(14.0) * 2.4 + kd.powf(220.0) * 5.0);
+    let fill = Vec3::new(-0.60, 0.50, 0.35).normalize();
+    let fd = d.dot(fill).max(0.0);
+    col += Vec3::new(0.75, 0.85, 1.0) * fd.powf(10.0) * 0.9;
+    // 地面反彈
+    col += Vec3::new(0.30, 0.27, 0.23) * (-d.z).max(0.0).powf(1.5) * 0.5;
+    col
+}
+
+/// roughness 錐角積分近似預濾波（黃金螺旋取樣，確定性、無亂數）。
+fn env_prefilter(dir: Vec3, roughness: f32) -> Vec3 {
+    if roughness < 0.04 {
+        return env_radiance(dir);
+    }
+    let n = dir.normalize_or(Vec3::Z);
+    let tangent = if n.z.abs() < 0.9 { Vec3::Z.cross(n).normalize() } else { Vec3::X.cross(n).normalize() };
+    let bitangent = n.cross(tangent);
+    let spread = roughness * 1.25; // 錐半角（弧度）上限約 72°
+    let samples = 48;
+    let mut sum = Vec3::ZERO;
+    let mut wsum = 0.0f32;
+    for i in 0..samples {
+        let fi = (i as f32 + 0.5) / samples as f32;
+        let theta = spread * fi.sqrt();
+        let phi = i as f32 * 2.399_963; // 黃金角
+        let local = Vec3::new(theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos());
+        let sdir = (tangent * local.x + bitangent * local.y + n * local.z).normalize();
+        let w = local.z.max(0.0);
+        sum += env_radiance(sdir) * w;
+        wsum += w;
+    }
+    sum / wsum.max(1e-6)
+}
+
+fn env_face_dir(face: u32, u: f32, v: f32) -> Vec3 {
+    let sc = u * 2.0 - 1.0;
+    let tc = v * 2.0 - 1.0;
+    let d = match face {
+        0 => Vec3::new(1.0, -tc, -sc),
+        1 => Vec3::new(-1.0, -tc, sc),
+        2 => Vec3::new(sc, 1.0, tc),
+        3 => Vec3::new(sc, -1.0, -tc),
+        4 => Vec3::new(sc, -tc, 1.0),
+        _ => Vec3::new(-sc, -tc, -1.0),
+    };
+    d.normalize()
+}
+
+/// 產生單一 mip 的六面 RGBA8 資料（face-major），值以 ENV_SCALE 編碼。
+fn env_mip_data(mip: u32) -> Vec<u8> {
+    let size = (ENV_SIZE >> mip).max(1);
+    let roughness = mip as f32 / (ENV_MIPS - 1) as f32;
+    let mut data = Vec::with_capacity((size * size * 6 * 4) as usize);
+    for face in 0..6 {
+        for y in 0..size {
+            for x in 0..size {
+                let u = (x as f32 + 0.5) / size as f32;
+                let v = (y as f32 + 0.5) / size as f32;
+                let c = env_prefilter(env_face_dir(face, u, v), roughness) / ENV_SCALE;
+                for ch in [c.x, c.y, c.z] {
+                    data.push((ch.clamp(0.0, 1.0) * 255.0).round() as u8);
+                }
+                data.push(255);
+            }
+        }
+    }
+    data
 }
 
 impl GpuViewport {
@@ -347,6 +449,38 @@ impl GpuViewport {
             bind_group_layouts: &[Some(&cam_bgl), Some(&inst_bgl)],
             immediate_size: 0,
         });
+        // 程序 IBL cubemap（group2 給 mesh、group1 給 sky 背景）
+        let env_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("d123_env_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d123_mesh_layout"),
+            bind_group_layouts: &[Some(&cam_bgl), Some(&inst_bgl), Some(&env_bgl)],
+            immediate_size: 0,
+        });
+        let sky_env_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d123_sky_env_layout"),
+            bind_group_layouts: &[Some(&cam_bgl), Some(&env_bgl)],
+            immediate_size: 0,
+        });
 
         let offscreen_depth = wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
@@ -369,7 +503,7 @@ impl GpuViewport {
 
         let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_sky_pipeline"),
-            layout: Some(&sky_layout),
+            layout: Some(&sky_env_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_sky"),
@@ -395,7 +529,7 @@ impl GpuViewport {
 
         let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_mesh_pipeline"),
-            layout: Some(&scene_layout),
+            layout: Some(&mesh_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_mesh"),
@@ -425,7 +559,7 @@ impl GpuViewport {
 
         let trans_mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_trans_mesh_pipeline"),
-            layout: Some(&scene_layout),
+            layout: Some(&mesh_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_mesh"),
@@ -843,6 +977,37 @@ impl GpuViewport {
             cache: None,
         });
 
+        let env_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("d123_env_cube"),
+            size: wgpu::Extent3d { width: ENV_SIZE, height: ENV_SIZE, depth_or_array_layers: 6 },
+            mip_level_count: ENV_MIPS,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let env_view = env_tex.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("d123_env_cube_view"),
+            dimension: Some(wgpu::TextureViewDimension::Cube),
+            ..Default::default()
+        });
+        let env_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("d123_env_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let env_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d123_env_bg"),
+            layout: &env_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&env_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&env_sampler) },
+            ],
+        });
+
         let gizmo_meshes = GizmoMeshSet::new(device);
 
         Self {
@@ -876,6 +1041,9 @@ impl GpuViewport {
             point_cap,
             blit_bgl,
             blit_sampler,
+            env_tex,
+            env_bg,
+            env_uploaded: false,
             gizmo_meshes,
             targets: None,
             meshes: HashMap::new(),
@@ -1026,6 +1194,32 @@ impl GpuViewport {
         encoder: &mut wgpu::CommandEncoder,
         params: &ViewportRenderParams<'_>,
     ) {
+        // 程序 IBL cubemap 首次 prepare 時上傳（new 只有 device、無 queue）
+        if !self.env_uploaded {
+            for mip in 0..ENV_MIPS {
+                let size = (ENV_SIZE >> mip).max(1);
+                let data = env_mip_data(mip);
+                let face_bytes = (size * size * 4) as usize;
+                for face in 0..6u32 {
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &self.env_tex,
+                            mip_level: mip,
+                            origin: wgpu::Origin3d { x: 0, y: 0, z: face },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        &data[face as usize * face_bytes..(face as usize + 1) * face_bytes],
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(size * 4),
+                            rows_per_image: Some(size),
+                        },
+                        wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+                    );
+                }
+            }
+            self.env_uploaded = true;
+        }
         let aspect = params.width.max(1) as f32 / params.height.max(1) as f32;
         let vp = params.camera.view_proj(aspect);
         let any_selected = params.instances.iter().any(|i| i.selected && self.meshes.contains_key(&i.geom_key));
@@ -1034,10 +1228,16 @@ impl GpuViewport {
             inv_view_proj: vp.inverse().to_cols_array_2d(),
             cam_pos: [params.camera.pos.x, params.camera.pos.y, params.camera.pos.z, 1.0],
             flags: [
-                if params.show_grid { 1.0 } else { 0.0 },
+                if params.show_grid && !params.mode.hides_grid() { 1.0 } else { 0.0 },
                 params.width.max(1) as f32,
                 params.height.max(1) as f32,
                 if any_selected { 1.0 } else { 0.0 },
+            ],
+            render: [
+                if params.mode.is_render_preview() { 1.0 } else { 0.0 },
+                params.exposure.clamp(0.05, 8.0),
+                0.0,
+                0.0,
             ],
         };
         queue.write_buffer(&self.cam_buf, 0, bytemuck::bytes_of(&cam_u));
@@ -1145,6 +1345,7 @@ impl GpuViewport {
                     color_sel: [inst.color[0], inst.color[1], inst.color[2], if inst.selected { 1.0 } else { 0.0 }],
                     mat_params: [inst.metalness, inst.roughness, inst.opacity, inst.clearcoat],
                     mat_extra: [inst.texture_kind as f32, if inst.hovered { 1.0 } else { 0.0 }, 0.0, 0.0],
+                    emissive: [inst.emissive[0], inst.emissive[1], inst.emissive[2], 0.0],
                 };
                 let b = bytemuck::bytes_of(&u);
                 staging[i * stride..i * stride + b.len()].copy_from_slice(b);
@@ -1158,6 +1359,7 @@ impl GpuViewport {
                     color_sel: [g.color[0], g.color[1], g.color[2], g.opacity],
                     mat_params: [0.0, 0.4, g.opacity, 0.0],
                     mat_extra: [0.0, if g.highlighted { 1.0 } else { 0.0 }, 0.0, 0.0],
+                    emissive: [0.0; 4],
                 };
                 let b = bytemuck::bytes_of(&u);
                 staging[idx * stride..idx * stride + b.len()].copy_from_slice(b);
@@ -1197,12 +1399,14 @@ impl GpuViewport {
 
             rpass.set_pipeline(&self.sky_pipeline);
             rpass.set_bind_group(0, &self.cam_bg, &[]);
+            rpass.set_bind_group(1, &self.env_bg, &[]);
             rpass.draw(0..3, 0..1);
 
             if params.mode != DisplayMode::Wire {
                 // 不透明實體先畫
                 rpass.set_pipeline(&self.mesh_pipeline);
                 rpass.set_bind_group(0, &self.cam_bg, &[]);
+                rpass.set_bind_group(2, &self.env_bg, &[]);
                 let mut transparent_idx: Vec<(usize, f32)> = Vec::new();
                 for (i, inst) in params.instances.iter().enumerate() {
                     if inst.opacity < 0.99 {
@@ -1223,6 +1427,7 @@ impl GpuViewport {
                     transparent_idx.sort_by(|a, b| b.1.total_cmp(&a.1));
                     rpass.set_pipeline(&self.trans_mesh_pipeline);
                     rpass.set_bind_group(0, &self.cam_bg, &[]);
+                    rpass.set_bind_group(2, &self.env_bg, &[]);
                     for (i, _) in transparent_idx {
                         let inst = &params.instances[i];
                         if let Some(m) = self.meshes.get(&inst.geom_key) {
@@ -1239,7 +1444,7 @@ impl GpuViewport {
             rpass.set_pipeline(&self.edge_pipeline);
             rpass.set_bind_group(0, &self.cam_bg, &[]);
             for (i, inst) in params.instances.iter().enumerate() {
-                if params.mode == DisplayMode::Shaded && !inst.selected {
+                if params.mode.hides_edges() && !inst.selected {
                     continue;
                 }
                 if let Some(m) = self.meshes.get(&inst.geom_key)
@@ -1400,5 +1605,38 @@ impl GpuViewport {
             render_pass.set_bind_group(1, &t.blit_bg, &[]);
             render_pass.draw(0..3, 0..1);
         }
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn env_window_brighter_than_opposite_and_ground() {
+        let key = Vec3::new(0.45, -0.55, 0.70).normalize();
+        let win = env_radiance(key).length();
+        assert!(win > env_radiance(-key).length() * 2.0);
+        assert!(env_radiance(Vec3::Z).length() > env_radiance(Vec3::NEG_Z).length());
+    }
+
+    #[test]
+    fn env_prefilter_blurs_peak_with_roughness() {
+        let key = Vec3::new(0.45, -0.55, 0.70).normalize();
+        let sharp = env_prefilter(key, 0.0).length();
+        let rough = env_prefilter(key, 1.0).length();
+        assert!(rough < sharp, "rough {rough} should blur below sharp {sharp}");
+        assert!(rough > 0.1);
+    }
+
+    #[test]
+    fn env_mip_data_sizes_and_encoding() {
+        for mip in 0..ENV_MIPS {
+            let size = (ENV_SIZE >> mip).max(1);
+            assert_eq!(env_mip_data(mip).len(), (size * size * 6 * 4) as usize);
+        }
+        // 窗光峰值經 ENV_SCALE 編碼後不截斷（< 255 至少一通道未飽和或接近）
+        let data = env_mip_data(0);
+        assert!(data.iter().step_by(4).any(|&r| r > 200));
     }
 }

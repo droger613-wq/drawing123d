@@ -18,6 +18,10 @@ empty = "畫面範圍是空的"
 failed = "截圖儲存失敗：{error}"
 
 [menu.display]
+general = "一般"
+render_preview = "渲染預覽"
+exposure = "曝光"
+view_tip = "視圖模式：一般／渲染預覽／線框"
 geom_snap = "端點／中點／邊線吸附"
 pick_filter = "  拾取過濾"
 shaded = "只有實體"

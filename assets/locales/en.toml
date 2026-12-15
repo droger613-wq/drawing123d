@@ -18,6 +18,10 @@ empty = "The capture area is empty"
 failed = "Screenshot failed: {error}"
 
 [menu.display]
+general = "Normal"
+render_preview = "Render Preview"
+exposure = "Exposure"
+view_tip = "View mode: Normal / Render Preview / Wireframe"
 geom_snap = "Object Snap"
 pick_filter = "  Pick Filter"
 shaded = "Shaded Only"

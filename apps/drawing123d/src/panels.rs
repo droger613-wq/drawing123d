@@ -19,6 +19,7 @@ use web_time::Instant;
 use ui_kit::icons::{tool_tile, Icons, Tile};
 use ui_kit::{normalize_ime_digits, normalize_length_input, LIGHT_CAD};
 use viewport::gizmo::GizmoMode;
+use viewport::DisplayMode;
 use viewport_egui::{NavMode, PointMarker, SketchFillOverlay, ThickLineSegment};
 use viewport_gpu::RenderInstance;
 
@@ -508,6 +509,7 @@ impl App {
             opacity: 0.6,
             clearcoat: 0.0,
             texture_kind: 0,
+            emissive: [0.0; 3],
         })
     }
 
@@ -1089,6 +1091,17 @@ impl App {
         let imperial = self.i18n.t("panel.unit.imperial").to_owned();
         let web = self.i18n.t("panel.unit.web").to_owned();
         let mut picked_unit: Option<LengthUnit> = None;
+        let view_tip = self.i18n.t("menu.display.view_tip").to_owned();
+        let view_label = self.i18n.t(match self.display_mode {
+            DisplayMode::RenderPreview => "menu.display.render_preview",
+            DisplayMode::Wire => "menu.display.wire",
+            DisplayMode::Shaded => "menu.display.shaded",
+            DisplayMode::ShadedEdges => "menu.display.general",
+        }).to_owned();
+        let view_general = self.i18n.t("menu.display.general").to_owned();
+        let view_render = self.i18n.t("menu.display.render_preview").to_owned();
+        let view_wire = self.i18n.t("menu.display.wire").to_owned();
+        let mut picked_view: Option<DisplayMode> = None;
         // 手機窄寬：優先保留單位按鈕（最右側）與提示，隱藏吸附/核心狀態
         // 與選取尺寸文字，避免單位按鈕被擠出畫面或點不到。
         let narrow = ui.available_width() < 640.0;
@@ -1123,6 +1136,24 @@ impl App {
                         })
                         .response
                         .on_hover_text(&unit_tip);
+                    // 視圖切換常駐狀態列（0.3）：一般／渲染預覽／線框一鍵切，
+                    // 舊顯示選單（含只有實體）保留不消失。
+                    egui::ComboBox::from_id_salt("view_mode_menu")
+                        .selected_text(view_label)
+                        .width(if narrow { 76.0 } else { 92.0 })
+                        .show_ui(ui, |ui| {
+                            for (label, mode) in [
+                                (&view_general, DisplayMode::ShadedEdges),
+                                (&view_render, DisplayMode::RenderPreview),
+                                (&view_wire, DisplayMode::Wire),
+                            ] {
+                                if ui.selectable_label(self.display_mode == mode, label).clicked() {
+                                    picked_view = Some(mode);
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(&view_tip);
                     if !narrow {
                         ui.label(RichText::new(units).size(12.0).color(muted));
                         ui.label(RichText::new(sel_text).size(12.0).color(TITLE));
@@ -1138,6 +1169,9 @@ impl App {
         });
         if let Some(u) = picked_unit {
             self.set_display_unit(u);
+        }
+        if let Some(mode) = picked_view {
+            self.display_mode = mode;
         }
     }
 

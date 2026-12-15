@@ -1107,7 +1107,8 @@ impl App {
                         }
                         Menu::Display => {
                             for (label, mode) in [
-                                ("menu.display.shaded_edges", DisplayMode::ShadedEdges),
+                                ("menu.display.general", DisplayMode::ShadedEdges),
+                                ("menu.display.render_preview", DisplayMode::RenderPreview),
                                 ("menu.display.shaded", DisplayMode::Shaded),
                                 ("menu.display.wire", DisplayMode::Wire),
                             ] {
@@ -1116,6 +1117,17 @@ impl App {
                                     close = true;
                                 }
                             }
+                            ui.separator();
+                            // 曝光滑桿（D-R10）：只影響渲染預覽，變更即持久化
+                            let exposure_label = self.tr("menu.display.exposure").to_owned();
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(exposure_label).size(11.0).weak());
+                                let mut exposure = self.render_exposure;
+                                if ui.add(egui::Slider::new(&mut exposure, 0.2..=3.0).show_value(true)).changed() {
+                                    self.render_exposure = exposure;
+                                    crate::save_exposure(exposure);
+                                }
+                            });
                             ui.separator();
                             ui.label(egui::RichText::new(self.tr("menu.display.pick_filter")).size(11.0).weak());
                             for pf in [PickFilter::Auto, PickFilter::Face, PickFilter::Edge, PickFilter::Vertex, PickFilter::Solid] {

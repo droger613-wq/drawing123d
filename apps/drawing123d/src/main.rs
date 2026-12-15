@@ -164,6 +164,8 @@ struct App {
     camera: Camera,
     display_mode: DisplayMode,
     show_grid: bool,
+    /// 渲染預覽曝光（0.3，D-R10 設定滑桿，持久化）。
+    render_exposure: f32,
     status: String,
     status_err: bool,
     current_file: Option<PathBuf>,
@@ -262,6 +264,7 @@ impl App {
             camera: Camera::default(),
             display_mode: DisplayMode::ShadedEdges,
             show_grid: true,
+            render_exposure: 1.0,
             status: i18n.t("msg.status.ready_engine").to_owned(),
             status_err: false,
             current_file: None,
@@ -2264,6 +2267,7 @@ impl App {
                     opacity: 0.24,
                     clearcoat: 0.0,
                     texture_kind: 0,
+                    emissive: [0.0; 3],
                 });
                 let moved_world = *delta_m * flat.world;
                 instances.push(RenderInstance::from_material(
@@ -2307,6 +2311,7 @@ impl App {
                 opacity: 0.82,
                 clearcoat: 0.0,
                 texture_kind: 0,
+                emissive: [0.0; 3],
             });
         }
         if let Some((pkey, _, world)) = &self.feature_preview {
@@ -2321,6 +2326,7 @@ impl App {
                 opacity: 0.82,
                 clearcoat: 0.0,
                 texture_kind: 0,
+                emissive: [0.0; 3],
             });
         }
         instances
@@ -2537,6 +2543,7 @@ impl eframe::App for App {
                     rect,
                     mode: self.display_mode,
                     show_grid: self.show_grid,
+                    exposure: self.render_exposure,
                     instances,
                     meshes: &self.meshes,
                     uploaded: &mut self.uploaded_gpu,
@@ -3445,6 +3452,20 @@ fn save_unit(unit: LengthUnit) {
     save_setting("unit", unit.code());
 }
 
+/// 渲染預覽曝光：預設 1.0，範圍 0.2..=3.0（壞值當沒設定）。
+fn parse_exposure(text: &str) -> Option<f32> {
+    let v: f32 = text.trim().parse().ok()?;
+    v.is_finite().then(|| v.clamp(0.2, 3.0))
+}
+
+fn load_saved_exposure() -> Option<f32> {
+    parse_exposure(&load_setting("render_exposure")?)
+}
+
+pub(crate) fn save_exposure(v: f32) {
+    save_setting("render_exposure", &format!("{:.3}", v.clamp(0.2, 3.0)));
+}
+
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
@@ -3485,6 +3506,9 @@ fn main() -> eframe::Result<()> {
             if let Some(unit) = load_saved_unit() {
                 app.default_unit = unit;
                 app.apply_default_unit();
+            }
+            if let Some(exposure) = load_saved_exposure() {
+                app.render_exposure = exposure;
             }
             Ok(Box::new(app))
         }),
@@ -3528,6 +3552,9 @@ fn main() {
                         app.default_unit = unit;
                         app.apply_default_unit();
                     }
+                    if let Some(exposure) = load_saved_exposure() {
+                        app.render_exposure = exposure;
+                    }
                     Ok(Box::new(app))
                 }),
             )
@@ -3569,6 +3596,15 @@ mod i18n_tests {
     use super::*;
 
     #[test]
+    fn exposure_parse_clamps_and_rejects_bad() {
+        assert_eq!(parse_exposure("1.5"), Some(1.5));
+        assert_eq!(parse_exposure("99"), Some(3.0));
+        assert_eq!(parse_exposure("0"), Some(0.2));
+        assert_eq!(parse_exposure("abc"), None);
+        assert_eq!(parse_exposure("inf"), None);
+    }
+
+    #[test]
     fn chrome_keys_resolve_in_both_languages() {
         // 工具列、選單、訊息用到的 key：每個語系都必須有值，否則會顯示 key 本身。
         let keys = [
@@ -3580,6 +3616,10 @@ mod i18n_tests {
             "tool.prim_box.label",
             "tool.face_rect.label",
             "menu.display.pick_filter",
+            "menu.display.general",
+            "menu.display.render_preview",
+            "menu.display.exposure",
+            "menu.display.view_tip",
             "dialog.shot.filter",
             "err.shot.empty",
             "msg.shot.saved",
