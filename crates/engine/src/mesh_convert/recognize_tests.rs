@@ -41,7 +41,7 @@ pub(super) fn combine(op: BoolOp, groups: Vec<Vec<(Geom, [f64; 16])>>) -> Geom {
 pub(super) fn mesh_geom(welded: &WeldedMesh) -> Geom {
     let data = encode_mesh_b64(welded);
     let hash = hash_text(&data);
-    Geom::Mesh { data, hash, name: Some("m".into()) }
+    Geom::Mesh { data, hash, name: Some("m".into()), uv: None }
 }
 
 pub(super) fn tessellate(k: &mut OcctManifoldKernel, geom: Geom, m: [f64; 16], linear: f64) -> Geom {

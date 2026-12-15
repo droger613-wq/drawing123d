@@ -24,7 +24,7 @@ fn q1_probe() {
         let welded = weld_mesh(&tris, 1e-4);
         let raw = welded.indices.len() / 3;
         let data = encode_mesh_b64(&welded);
-        let source = Geom::Mesh { hash: hash_text(&data), data, name: Some(name.clone()) };
+        let source = Geom::Mesh { hash: hash_text(&data), data, name: Some(name.clone()), uv: None };
         for (label, mode) in [("native", NATIVE_MODE), ("smart", SMART_MODE)] {
             let t0 = Instant::now();
             let r = convert_mesh(&mut k, &source, mode);

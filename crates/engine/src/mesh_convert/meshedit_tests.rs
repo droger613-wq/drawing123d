@@ -16,7 +16,7 @@ fn load(file: &str) -> WeldedMesh {
 
 fn source(file: &str) -> Geom {
     let data = encode_mesh_b64(&load(file));
-    Geom::Mesh { hash: hash_text(&data), data, name: Some(file.to_owned()) }
+    Geom::Mesh { hash: hash_text(&data), data, name: Some(file.to_owned()), uv: None }
 }
 
 fn translate(x: f64, y: f64, z: f64) -> [f64; 16] {
@@ -130,7 +130,7 @@ fn stl_export_after_boolean() {
     let mut k = OcctManifoldKernel::new();
     let (pos, idx, _) = drilled_blob(&mut k);
     let data = encode_mesh_b64(&WeldedMesh { positions: pos.clone(), indices: idx.clone() });
-    let geom = Geom::Mesh { hash: hash_text(&data), data, name: None };
+    let geom = Geom::Mesh { hash: hash_text(&data), data, name: None, uv: None };
     let tris = k.export_stl(&[(IDENT, geom)], 0.1).unwrap();
     assert_eq!(tris.len(), idx.len() * 3, "三角形數應和布林結果相同");
     assert_eq!(tris, to_tris(&pos, &idx));
