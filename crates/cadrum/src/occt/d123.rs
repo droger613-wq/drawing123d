@@ -137,7 +137,7 @@ impl Shape {
 		if !m.success {
 			return Err("網格化失敗".into());
 		}
-		Ok(DisplayMesh { positions: m.positions, normals: m.normals, indices: m.indices, face_tris: m.face_tris, edge_points: m.edge_points, edge_segs: m.edge_segs, bad_faces: m.bad_faces, repaired_faces: m.repaired_faces, uv: Vec::new() })
+		Ok(DisplayMesh { positions: m.positions, normals: m.normals, indices: m.indices, face_tris: m.face_tris, edge_points: m.edge_points, edge_segs: m.edge_segs, bad_faces: m.bad_faces, repaired_faces: m.repaired_faces })
 	}
 	pub fn write_step(&self) -> R<Vec<u8>> {
 		ffi::d123_write_step(&self.0).map_err(|e| e.what().to_string())
