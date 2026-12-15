@@ -43,6 +43,8 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 
 > **系統需求（Windows）**：執行前請先安裝 Microsoft Visual C++ 可轉散發套件（[vc_redist.x64.exe，微軟官方下載](https://aka.ms/vs/17/release/vc_redist.x64.exe)），否則可能出現找不到 VCRUNTIME140_1.dll 的錯誤。
 
+**下載**：[https://github.com/droger613-wq/drawing123d/releases](https://github.com/droger613-wq/drawing123d/releases)（各平台安裝檔）
+
 ## 從原始碼建置
 
 需要 Rust 穩定版與 C++ 編譯器（Windows 用 Visual Studio 2022 的 C++ 工具，macOS 用 Xcode Command Line Tools）。
