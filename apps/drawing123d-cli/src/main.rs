@@ -1,7 +1,9 @@
 mod cli;
 mod output;
 
-use automation::{Api, ApiError, Code, ExportArgs, InfoArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs};
+use automation::{
+    Api, ApiError, Code, ExportArgs, InfoArgs, LintArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
+};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -50,6 +52,23 @@ fn main() -> ExitCode {
             offset: m.get_one::<usize>("offset").copied().unwrap_or(0),
             select: m.get_one::<String>("select").map(|s| parse_select(s)),
         }),
+        "lint" => api.lint(&LintArgs {
+            file: text("file"),
+            min_wall: m.get_one::<f64>("min_wall").copied(),
+            min_hole_d: m.get_one::<f64>("min_hole_d").copied(),
+            min_fillet_r: m.get_one::<f64>("min_fillet_r").copied(),
+            min_chamfer_d: m.get_one::<f64>("min_chamfer_d").copied(),
+            tiny_face_area: m.get_one::<f64>("tiny_face_area").copied(),
+            short_edge: m.get_one::<f64>("short_edge").copied(),
+            interference: if m.get_flag("interference") {
+                Some(true)
+            } else if m.get_flag("no_interference") {
+                Some(false)
+            } else {
+                None
+            },
+            strict: m.get_flag("strict"),
+        }),
         "ops" => api.ops(&OpsArgs { name: m.get_one::<String>("name").cloned(), detail: m.get_flag("detail") }),
         "export" => api.export(&ExportArgs {
             file: text("file"),
@@ -74,7 +93,16 @@ fn main() -> ExitCode {
         }),
         other => Err(ApiError::new(Code::Unsupported, format!("尚未支援的指令：{other}"))),
     };
-    output::finish(json, name, result)
+    // lint 的結束碼看報告內容：error 級非 0，--strict 時 warning 也非 0。
+    // 報告本身照常輸出（JSON 外殼 ok 仍為 true，問題在 data.summary）。
+    let lint_failed = name == "lint"
+        && result.as_ref().is_ok_and(|data| {
+            let errors = data["summary"]["errors"].as_u64().unwrap_or(0);
+            let warnings = data["summary"]["warnings"].as_u64().unwrap_or(0);
+            errors > 0 || (m.get_flag("strict") && warnings > 0)
+        });
+    let code = output::finish(json, name, result);
+    if lint_failed { ExitCode::from(1) } else { code }
 }
 
 /// 解析 `--select`：合法 JSON 就用 JSON 值（物件形式或帶引號字串），

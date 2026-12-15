@@ -831,6 +831,11 @@ fn rules_json() -> Value {
             "faces": "top_face／bottom_face（平面法向朝 ±Z 中最高／最低，angle_deg 預設 5）、largest_face／smallest_face（面積最大／最小）、vertical_faces／horizontal_faces（平面法向水平／垂直，angle_deg 預設 5）、faces_by_normal（normal 必填、angle_deg 預設 5）、planar_faces／curved_faces、face_near（point 必填、max_dist 可選，選中心最近的面）",
             "edges": "longest_edge／shortest_edge、vertical_edges／horizontal_edges（直線邊方向垂直／水平，angle_deg 預設 5）、edges_by_dir（dir 必填、正反向皆算、angle_deg 預設 5）、closed_edges／open_edges（封閉曲線邊如圓邊／一般邊）、top_edges／bottom_edges（中點高度在最高／最低 tol 內，tol 預設 0.01mm）、edge_near（point 必填、max_dist 可選，選中點最近的邊）",
         },
+        "lint": {
+            "note": "幾何檢查（CLI 子命令 lint <file> [--json]，不是 op）：只報告、不阻擋存檔或匯出。run 後跑 lint，error 級必須修、warning 級須向使用者報告。結束碼：有 error 級問題非 0，--strict 時 warning 也非 0。報告 data 含 summary{errors,warnings,infos}、issues[{rule,severity,object_id,object_name,message,measured,threshold,hint}]（message/hint 英文）、checked_objects、skipped[{check,reason}]、options。量測值來自網格、是近似值。",
+            "rules": "error：empty_document、mesh_failed。warning：sketch_no_region、sketch_under_defined（衝突約束）、not_single_solid、bad_faces、not_watertight、tiny_volume、flat_bbox、small_fillet、small_chamfer、thin_shell、small_hole、thin_wall（射線量測真壁厚）、interference（布林交集體積）。info：sketch_under_defined（自由度未滿）、tiny_face、short_edge、hidden_objects、duplicate_name、unnamed、no_material、bbox_overlap（僅包圍盒重疊、未確認干涉）。",
+            "thresholds": "門檻 mm、預設以 FDM 列印為假設，皆可覆寫、設 0 停用：--min-wall 1.2、--min-hole-d 1.0、--min-fillet-r 0.2、--min-chamfer-d 0.2、--tiny-face-area 0.01、--short-edge 0.05。干涉布林預設實體數 ≤16 自動跑，--interference 一律跑、--no-interference 只做 bbox 提示；隱藏實體不參與干涉配對。接觸與分離在布林路徑無法區分，交集體積近零不報。",
+        },
     })
 }
 

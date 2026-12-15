@@ -2388,3 +2388,73 @@ shared_prefix = "共用孔"
 shared_none = "場景裡還沒有挖共用孔"
 holes_prefix = "螺紋孔"
 holes_none = "場景裡還沒有打螺紋孔"
+
+[lint]
+title = "幾何檢查"
+check = "檢查"
+
+[lint.empty_document]
+label = "文件沒有實體"
+
+[lint.sketch_no_region]
+label = "草圖沒有封閉區域"
+
+[lint.sketch_under_defined]
+label = "草圖未完全定義"
+
+[lint.mesh_failed]
+label = "網格化失敗"
+
+[lint.not_single_solid]
+label = "不是單一實體"
+
+[lint.bad_faces]
+label = "壞面"
+
+[lint.not_watertight]
+label = "網格不水密"
+
+[lint.tiny_volume]
+label = "體積極小"
+
+[lint.flat_bbox]
+label = "外框近乎扁平"
+
+[lint.tiny_face]
+label = "碎面"
+
+[lint.short_edge]
+label = "短邊"
+
+[lint.small_fillet]
+label = "圓角太小"
+
+[lint.small_chamfer]
+label = "倒角太小"
+
+[lint.thin_shell]
+label = "抽殼壁厚太薄"
+
+[lint.small_hole]
+label = "孔徑太小"
+
+[lint.hidden_objects]
+label = "隱藏物件"
+
+[lint.duplicate_name]
+label = "名稱重複"
+
+[lint.unnamed]
+label = "未命名"
+
+[lint.no_material]
+label = "未設定材質"
+
+[lint.bbox_overlap]
+label = "外框重疊（疑似干涉）"
+
+[lint.thin_wall]
+label = "壁厚太薄"
+
+[lint.interference]
+label = "實體干涉"

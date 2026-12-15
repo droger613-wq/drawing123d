@@ -162,3 +162,34 @@ fn run_帶_bom_的_ops_json_可以讀() {
     assert_eq!(code, 0, "stderr: {stderr}");
     assert!(stdout.contains("試跑"));
 }
+
+#[test]
+fn lint_空專案_error_結束碼非_0_乾淨方塊_0_strict_warning_非_0() {
+    let dir = test_dir("lint");
+    assert_eq!(run(&["new", "a.d123"], &dir).0, 0);
+    // 空專案：empty_document 是 error 級
+    let (code, stdout, _) = run(&["--json", "lint", "a.d123"], &dir);
+    assert_eq!(code, 1, "stdout: {stdout}");
+    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(v["ok"], true);
+    assert!(v["data"]["summary"]["errors"].as_u64().unwrap() >= 1);
+    assert!(
+        v["data"]["issues"].as_array().unwrap().iter().any(|i| i["rule"] == "empty_document"),
+        "{v}"
+    );
+
+    // 薄板：thin_wall warning，預設結束碼 0、--strict 非 0
+    let ops = r#"[{"op":"add_prim","kind":"box","params":{"w":60,"d":40,"h":0.8}}]"#;
+    std::fs::write(dir.join("ops.json"), ops).unwrap();
+    assert_eq!(run(&["run", "a.d123", "--ops", "ops.json", "--in-place"], &dir).0, 0);
+    let (code, stdout, _) = run(&["--json", "lint", "a.d123"], &dir);
+    assert_eq!(code, 0, "stdout: {stdout}");
+    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(v["data"]["summary"]["errors"], 0);
+    assert!(v["data"]["summary"]["warnings"].as_u64().unwrap() >= 1);
+    let (code, _, _) = run(&["lint", "a.d123", "--strict"], &dir);
+    assert_eq!(code, 1);
+    // 門檻覆寫放寬後 strict 也通過（no_material 只是 info）
+    let (code, stdout, _) = run(&["lint", "a.d123", "--strict", "--min-wall", "0.5"], &dir);
+    assert_eq!(code, 0, "stdout: {stdout}");
+}

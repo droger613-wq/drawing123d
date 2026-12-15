@@ -2388,3 +2388,73 @@ shared_prefix = "Shared hole"
 shared_none = "No shared holes have been cut yet"
 holes_prefix = "Threaded hole"
 holes_none = "No threaded holes have been drilled yet"
+
+[lint]
+title = "Geometry check"
+check = "Check"
+
+[lint.empty_document]
+label = "Document has no solids"
+
+[lint.sketch_no_region]
+label = "Sketch has no closed region"
+
+[lint.sketch_under_defined]
+label = "Sketch not fully defined"
+
+[lint.mesh_failed]
+label = "Meshing failed"
+
+[lint.not_single_solid]
+label = "Not a single solid"
+
+[lint.bad_faces]
+label = "Bad faces"
+
+[lint.not_watertight]
+label = "Mesh not watertight"
+
+[lint.tiny_volume]
+label = "Near-zero volume"
+
+[lint.flat_bbox]
+label = "Nearly flat bounding box"
+
+[lint.tiny_face]
+label = "Sliver faces"
+
+[lint.short_edge]
+label = "Short edges"
+
+[lint.small_fillet]
+label = "Fillet radius too small"
+
+[lint.small_chamfer]
+label = "Chamfer too small"
+
+[lint.thin_shell]
+label = "Shell wall too thin"
+
+[lint.small_hole]
+label = "Hole diameter too small"
+
+[lint.hidden_objects]
+label = "Hidden objects"
+
+[lint.duplicate_name]
+label = "Duplicate name"
+
+[lint.unnamed]
+label = "Unnamed object"
+
+[lint.no_material]
+label = "No material assigned"
+
+[lint.bbox_overlap]
+label = "Bounding boxes overlap (possible interference)"
+
+[lint.thin_wall]
+label = "Wall too thin"
+
+[lint.interference]
+label = "Solids interfere"

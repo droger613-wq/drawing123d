@@ -32,6 +32,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `run <file> --ops <ops.json\|->` | Apply a JSON ops array; exactly one of `--out <file>`, `--in-place` (keeps a `.bak`), or `--dry-run` (trial run, saves nothing) |
 | `info <file>` | List objects, counts, hole specs, thread presets |
 | `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying |
+| `lint <file>` | Geometry checks (report only, never blocks): thin walls, interference, small features, watertightness; threshold flags, `--strict`; non-zero exit on error-level issues |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`) |
@@ -58,6 +59,7 @@ drawing123d-cli run part.d123 --ops ops.json --dry-run --json
 drawing123d-cli run part.d123 --ops ops.json --out part-out.d123 --json
 drawing123d-cli info part-out.d123 --json
 drawing123d-cli query part-out.d123 --json
+drawing123d-cli lint part-out.d123 --json
 drawing123d-cli snapshot part-out.d123 --out part.png --view iso
 ```
 
@@ -71,6 +73,9 @@ drawing123d-cli snapshot part-out.d123 --out part.png --view iso
 - Verify after the real run: `info` for object counts and ids, `query`
   for bbox size and volume against your hand calculation, `snapshot`
   for a visual check. Export only after these match.
+- Run `lint` after every successful `run`: fix error-level issues, and
+  report warning-level issues to the user instead of silently shipping
+  them (next section).
 
 ## Conventions
 
@@ -130,6 +135,38 @@ optional; nearest midpoint).
   {"op": "fillet", "id": "$box", "edges": "vertical_edges", "r": 2}
 ]
 ```
+
+## Lint: geometry checks
+
+`drawing123d-cli lint <file> --json` checks the document and only
+reports — it never blocks saving or exporting. The report's `data`
+has `summary` (`errors`/`warnings`/`infos` counts), `issues` (each
+with `rule`, `severity`, `object_id`, `object_name`, English
+`message`/`hint`, and `measured` vs `threshold` when applicable),
+`checked_objects`, `skipped` (checks that did not run, with reasons),
+and the `options` used. Measurements are mesh-based approximations.
+Exit code is non-zero when error-level issues exist; `--strict` also
+fails on warnings (for CI / agent loops).
+
+Rules — error: `empty_document`, `mesh_failed`. Warning:
+`sketch_no_region`, `sketch_under_defined` (conflicting constraints),
+`not_single_solid`, `bad_faces`, `not_watertight`, `tiny_volume`,
+`flat_bbox`, `small_fillet`, `small_chamfer`, `thin_shell`,
+`small_hole`, `thin_wall` (raycast-measured wall thickness),
+`interference` (boolean intersection volume). Info:
+`sketch_under_defined` (DOF left), `tiny_face`, `short_edge`,
+`hidden_objects`, `duplicate_name`, `unnamed`, `no_material`,
+`bbox_overlap` (bounding boxes overlap, interference unconfirmed).
+
+Thresholds are mm, default to FDM-printing assumptions, and can be
+overridden (0 disables a check): `--min-wall 1.2`, `--min-hole-d 1.0`,
+`--min-fillet-r 0.2`, `--min-chamfer-d 0.2`, `--tiny-face-area 0.01`,
+`--short-edge 0.05`. The interference boolean runs automatically
+when there are at most 16 visible solids; `--interference` forces it,
+`--no-interference` leaves only the bbox hint. Hidden solids are
+excluded from interference pairs. Touching vs separated cannot be
+distinguished by the boolean, so near-zero intersection volume is
+not reported.
 
 ## Aliases: `as` and `$name`
 
@@ -196,11 +233,11 @@ the closest one and adapt:
 同資料夾，macOS 在 app 套件的 `Contents/MacOS/` 內；原始碼用
 `cargo build --release -p drawing123d-cli` 建置）。子命令：`new` 建專案、
 `run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
-`info` 列物件、`query` 量尺寸體積與面邊、`ops` 查操作目錄、
+`info` 列物件、`query` 量尺寸體積與面邊、`lint` 幾何檢查（薄壁／干涉／小特徵／水密，只報告不阻擋，error 級結束碼非 0、`--strict` 時 warning 也非 0，門檻可覆寫、0 停用）、`ops` 查操作目錄、
 `export` 輸出 STEP／STL／SVG／DXF、`snapshot` 產 PNG。寫 ops 前先
 `ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
 `new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
-`info`／`query`／`snapshot` 驗證。數值永遠是 mm、角度是度、Z 朝上；
+`info`／`query`／`snapshot` 驗證，並跑 `lint`：error 級必須修、warning 級須向使用者報告。數值永遠是 mm、角度是度、Z 朝上；
 基本實體原點依形狀不同（box XY 置中底面 z=0 等）。新建物件用
 `"as": "名稱"` 綁別名，之後以 `$名稱`（或 `$last`）引用；`shell`／
 `fillet` 等不新建物件的操作不能加 `as`。`run` 整批原子執行，失敗不寫檔；

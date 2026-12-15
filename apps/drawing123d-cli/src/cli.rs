@@ -94,6 +94,36 @@ pub fn command() -> Command {
                 .arg(force_arg()),
         )
         .subcommand(
+            Command::new("lint")
+                .about("幾何檢查（只報告不阻擋）：薄壁、干涉、小特徵、水密等；有 error 級問題結束碼非 0")
+                .arg(file_arg())
+                .arg(num_arg("min_wall", "min-wall", "最小壁厚 mm，預設 1.2（0 停用）"))
+                .arg(num_arg("min_hole_d", "min-hole-d", "最小孔徑（攻牙底孔徑）mm，預設 1.0（0 停用）"))
+                .arg(num_arg("min_fillet_r", "min-fillet-r", "最小圓角半徑 mm，預設 0.2（0 停用）"))
+                .arg(num_arg("min_chamfer_d", "min-chamfer-d", "最小倒角距離 mm，預設 0.2（0 停用）"))
+                .arg(num_arg("tiny_face_area", "tiny-face-area", "碎面面積門檻 mm²，預設 0.01（0 停用）"))
+                .arg(num_arg("short_edge", "short-edge", "短邊長度門檻 mm，預設 0.05（0 停用）"))
+                .arg(
+                    Arg::new("interference")
+                        .long("interference")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("no_interference")
+                        .help("一律跑干涉布林確認（預設實體數 ≤16 才自動跑）"),
+                )
+                .arg(
+                    Arg::new("no_interference")
+                        .long("no-interference")
+                        .action(ArgAction::SetTrue)
+                        .help("不跑干涉布林，只做 bbox 重疊提示"),
+                )
+                .arg(
+                    Arg::new("strict")
+                        .long("strict")
+                        .action(ArgAction::SetTrue)
+                        .help("warning 級問題也讓結束碼非 0（給 CI／AI 迴圈用）"),
+                ),
+        )
+        .subcommand(
             Command::new("ops")
                 .about("列出所有操作，或查某個操作的參數與範例")
                 .arg(Arg::new("name").value_name("操作名稱").required(false).help("要查的操作，省略則列出全部"))
@@ -123,6 +153,10 @@ pub fn command() -> Command {
 
 fn file_arg() -> Arg {
     Arg::new("file").required(true).value_name("檔案")
+}
+
+fn num_arg(name: &'static str, long: &'static str, help: &'static str) -> Arg {
+    Arg::new(name).long(long).value_parser(clap::value_parser!(f64)).value_name("MM").help(help)
 }
 
 fn force_arg() -> Arg {
