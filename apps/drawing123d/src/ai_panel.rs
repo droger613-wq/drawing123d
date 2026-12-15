@@ -727,6 +727,7 @@ impl App {
         let mut scene = automation::raster::Scene {
             triangles: Vec::new(),
             lines: Vec::new(),
+            render: false,
         };
         for f in scratch.doc.flatten_display(false) {
             let out = api.kernel.mesh(&f.geom).ok()?;
@@ -747,7 +748,7 @@ impl App {
             for t in m.indices.chunks_exact(3) {
                 scene
                     .triangles
-                    .push(([pos(t[0]), pos(t[1]), pos(t[2])], color));
+                    .push(([pos(t[0]), pos(t[1]), pos(t[2])], color, Default::default()));
             }
             for seg in m.edges.chunks_exact(6) {
                 let p = |k: usize| {
@@ -907,7 +908,10 @@ impl App {
                             ui.label(RichText::new(self.tr("panel.ai.preview_title")).strong());
                             if let Some(tex) = &preview.image {
                                 let w = ui.available_width().min(460.0);
-                                ui.image(egui::load::SizedTexture::new(tex.id(), egui::vec2(w, w * 0.75)));
+                                ui.image(egui::load::SizedTexture::new(
+                                    tex.id(),
+                                    egui::vec2(w, w * 0.75),
+                                ));
                             }
                             for line in &preview.lines {
                                 ui.label(RichText::new(format!("• {line}")).size(12.0).monospace());

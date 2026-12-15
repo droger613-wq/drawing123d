@@ -2,11 +2,10 @@
 pub mod align;
 pub mod b64;
 pub mod dx123;
-pub mod view2d;
 pub mod face_prim;
+pub mod glb;
 pub mod import2d;
 pub mod material;
-pub mod glb;
 pub mod mesh3mf;
 pub mod mesh_prep;
 pub mod msg;
@@ -15,9 +14,11 @@ pub mod resize;
 pub mod sketch;
 pub mod sketch_constraints;
 pub mod sketch_diagnosis;
+pub mod view2d;
 pub use sketch_constraints::{DimAxis, EndPoint, PointRef, SketchConstraint, SolveResult};
 pub mod stl;
 pub mod text;
+pub mod texture;
 pub mod units;
 pub use units::LengthUnit;
 pub mod nurbs;
@@ -39,7 +40,11 @@ pub struct Transform {
 
 impl Default for Transform {
     fn default() -> Self {
-        Self { p: [0.0, 0.0, 0.0], q: [0.0, 0.0, 0.0, 1.0], s: [1.0, 1.0, 1.0] }
+        Self {
+            p: [0.0, 0.0, 0.0],
+            q: [0.0, 0.0, 0.0, 1.0],
+            s: [1.0, 1.0, 1.0],
+        }
     }
 }
 
@@ -104,19 +109,42 @@ impl PrimKind {
     /// 屬性面板用的繁體中文欄位中繼資料（鍵名、標籤、是否整數）。
     pub fn param_fields(self) -> &'static [(&'static str, &'static str, bool)] {
         match self {
-            Self::Box | Self::Wedge => &[("w", "長 (X)", false), ("d", "寬 (Y)", false), ("h", "高 (Z)", false)],
+            Self::Box | Self::Wedge => &[
+                ("w", "長 (X)", false),
+                ("d", "寬 (Y)", false),
+                ("h", "高 (Z)", false),
+            ],
             Self::Sphere | Self::Hemisphere => &[("r", "半徑", false)],
             Self::Cylinder => &[("r", "半徑", false), ("h", "高度", false)],
-            Self::Cone => &[("r1", "底半徑", false), ("r2", "頂半徑", false), ("h", "高度", false)],
+            Self::Cone => &[
+                ("r1", "底半徑", false),
+                ("r2", "頂半徑", false),
+                ("h", "高度", false),
+            ],
             Self::Torus => &[("R", "環半徑", false), ("r", "管半徑", false)],
-            Self::Prism | Self::Pyramid => &[("n", "邊數", true), ("r", "半徑", false), ("h", "高度", false)],
-            Self::Thread => &[("d", "外徑", false), ("pitch", "螺距", false), ("h", "高度", false), ("clearance", "間隙", false)],
+            Self::Prism | Self::Pyramid => &[
+                ("n", "邊數", true),
+                ("r", "半徑", false),
+                ("h", "高度", false),
+            ],
+            Self::Thread => &[
+                ("d", "外徑", false),
+                ("pitch", "螺距", false),
+                ("h", "高度", false),
+                ("clearance", "間隙", false),
+            ],
         }
     }
 
     pub fn validate_params(self, params: &BTreeMap<String, f64>) -> Result<(), String> {
         let defs = self.default_params();
-        let get = |k: &str| params.get(k).or_else(|| defs.get(k)).copied().unwrap_or(0.0);
+        let get = |k: &str| {
+            params
+                .get(k)
+                .or_else(|| defs.get(k))
+                .copied()
+                .unwrap_or(0.0)
+        };
         for (k, _, _) in self.param_fields() {
             let v = get(k);
             if !v.is_finite() {
@@ -169,21 +197,43 @@ impl PrimKind {
                 }
             }
             Self::Thread => {
-                let (d, pitch, h, clr, prof) = (get("d"), get("pitch"), get("h"), get("clearance"), get("profile"));
+                let (d, pitch, h, clr, prof) = (
+                    get("d"),
+                    get("pitch"),
+                    get("h"),
+                    get("clearance"),
+                    get("profile"),
+                );
                 if (prof - 2.0).abs() < 1e-6 || (prof - 3.0).abs() < 1e-6 {
                     // profile=2/3：內螺紋牙溝刀具（2 三角／3 梯形，
                     // 螺紋孔真牙型切削，doc 組裝、
                     // 非使用者基本形體）。d=公稱徑（大徑）、clearance=牙高
                     // （(公稱徑−底孔徑)/2），小徑半徑 = d/2 − clearance。
                     let minor_r = d / 2.0 - clr;
-                    if d <= 0.0 || pitch <= 0.0 || h <= 0.0 || clr <= 0.01 || clr > 0.7 * pitch
-                        || h / pitch > 200.0 || minor_r <= 0.1 || pitch > minor_r * 2.0
+                    if d <= 0.0
+                        || pitch <= 0.0
+                        || h <= 0.0
+                        || clr <= 0.01
+                        || clr > 0.7 * pitch
+                        || h / pitch > 200.0
+                        || minor_r <= 0.1
+                        || pitch > minor_r * 2.0
                     {
                         return Err("螺紋參數不正確（請檢查外徑、螺距、高度與間隙）".into());
                     }
                 } else {
-                    let depth = if (prof - 1.0).abs() < 1e-6 { 0.5 } else { 0.6134 } * pitch;
-                    if d <= 0.0 || pitch <= 0.0 || h <= 0.0 || clr < 0.0 || h / pitch > 200.0 || d / 2.0 - clr - depth <= 0.1 {
+                    let depth = if (prof - 1.0).abs() < 1e-6 {
+                        0.5
+                    } else {
+                        0.6134
+                    } * pitch;
+                    if d <= 0.0
+                        || pitch <= 0.0
+                        || h <= 0.0
+                        || clr < 0.0
+                        || h / pitch > 200.0
+                        || d / 2.0 - clr - depth <= 0.1
+                    {
                         return Err("螺紋參數不正確（請檢查外徑、螺距、高度與間隙）".into());
                     }
                 }
@@ -201,7 +251,15 @@ impl PrimKind {
             Self::Torus => &[("R", 10.0), ("r", 3.0)],
             Self::Prism => &[("n", 6.0), ("r", 10.0), ("h", 20.0)],
             Self::Pyramid => &[("n", 4.0), ("r", 10.0), ("h", 20.0)],
-            Self::Thread => &[("d", 10.0), ("pitch", 1.5), ("h", 20.0), ("clearance", 0.0), ("profile", 0.0), ("hand", 1.0), ("leadIn", 1.0)],
+            Self::Thread => &[
+                ("d", 10.0),
+                ("pitch", 1.5),
+                ("h", 20.0),
+                ("clearance", 0.0),
+                ("profile", 0.0),
+                ("hand", 1.0),
+                ("leadIn", 1.0),
+            ],
         };
         pairs.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect()
     }
@@ -250,7 +308,9 @@ pub struct MaterialSpec {
 pub enum AlphaMode {
     #[default]
     Opaque,
-    Mask { cutoff: f32 },
+    Mask {
+        cutoff: f32,
+    },
     Blend,
 }
 
@@ -335,6 +395,44 @@ pub struct CustomMaterial {
     pub clearcoat_roughness: f32,
     #[serde(default, skip_serializing_if = "MaterialTextures::is_empty")]
     pub textures: MaterialTextures,
+    /// 內建程序貼圖 id（0.3 階段 C，見 `texture::BUILTIN_TEXTURES`）；
+    /// 有值時渲染以程序生成貼圖 triplanar 取樣，GLB 匯出只帶數值（D-R8）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin_texture: Option<String>,
+    /// triplanar 貼圖比例：mm／一張貼圖（連動單位系統顯示，存 mm）。
+    #[serde(
+        default = "default_texture_scale_mm",
+        skip_serializing_if = "is_default_texture_scale_mm"
+    )]
+    pub texture_scale_mm: f32,
+}
+
+fn default_texture_scale_mm() -> f32 {
+    100.0
+}
+
+fn is_default_texture_scale_mm(v: &f32) -> bool {
+    (*v - 100.0).abs() < 1e-6
+}
+
+impl Default for CustomMaterial {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            base_color: default_base_color(),
+            metallic: 0.0,
+            roughness: default_roughness(),
+            emissive: [0.0; 3],
+            double_sided: false,
+            alpha_mode: AlphaMode::Opaque,
+            clearcoat: 0.0,
+            clearcoat_roughness: 0.0,
+            textures: MaterialTextures::default(),
+            builtin_texture: None,
+            texture_scale_mm: default_texture_scale_mm(),
+        }
+    }
 }
 
 fn default_base_color() -> [f32; 4] {
@@ -349,10 +447,19 @@ impl CustomMaterial {
     /// 顯示用 sRGB hex（色票與節點 color 同步用）。
     pub fn display_hex(&self) -> String {
         fn ch(c: f32) -> u8 {
-            let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.max(0.0).powf(1.0 / 2.4) - 0.055 };
+            let s = if c <= 0.003_130_8 {
+                c * 12.92
+            } else {
+                1.055 * c.max(0.0).powf(1.0 / 2.4) - 0.055
+            };
             (s.clamp(0.0, 1.0) * 255.0).round() as u8
         }
-        format!("#{:02x}{:02x}{:02x}", ch(self.base_color[0]), ch(self.base_color[1]), ch(self.base_color[2]))
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            ch(self.base_color[0]),
+            ch(self.base_color[1]),
+            ch(self.base_color[2])
+        )
     }
 
     /// 渲染不透明度：alphaMode Opaque 時忽略 base_color alpha（glTF 語意）。
@@ -406,8 +513,13 @@ impl ExportItem {
 }
 
 /// 自訂材質槽位引用的保留貼圖（匯出 GLB 時原樣嵌入）。
-pub fn referenced_textures(all: &[StoredTexture], custom: Option<&CustomMaterial>) -> Vec<StoredTexture> {
-    let Some(custom) = custom else { return Vec::new() };
+pub fn referenced_textures(
+    all: &[StoredTexture],
+    custom: Option<&CustomMaterial>,
+) -> Vec<StoredTexture> {
+    let Some(custom) = custom else {
+        return Vec::new();
+    };
     let ids: Vec<&str> = [
         custom.textures.base_color.as_ref(),
         custom.textures.metallic_roughness.as_ref(),
@@ -419,7 +531,10 @@ pub fn referenced_textures(all: &[StoredTexture], custom: Option<&CustomMaterial
     .flatten()
     .map(|r| r.texture.as_str())
     .collect();
-    all.iter().filter(|t| ids.contains(&t.id.as_str())).cloned().collect()
+    all.iter()
+        .filter(|t| ids.contains(&t.id.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// ExportItem 清單轉成 kernel 匯出介面用的 (世界矩陣, 幾何) 清單。
@@ -430,11 +545,35 @@ pub fn export_pairs(items: &[ExportItem]) -> Vec<([f64; 16], Geom)> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum SketchEntity {
-    Line { id: String, a: Vec2, b: Vec2 },
-    Circle { id: String, c: Vec2, r: f64 },
-    Arc { id: String, c: Vec2, r: f64, a0: f64, a1: f64 },
-    Ellipse { id: String, c: Vec2, rx: f64, ry: f64, rot: f64 },
-    Spline { id: String, pts: Vec<Vec2>, closed: bool },
+    Line {
+        id: String,
+        a: Vec2,
+        b: Vec2,
+    },
+    Circle {
+        id: String,
+        c: Vec2,
+        r: f64,
+    },
+    Arc {
+        id: String,
+        c: Vec2,
+        r: f64,
+        a0: f64,
+        a1: f64,
+    },
+    Ellipse {
+        id: String,
+        c: Vec2,
+        rx: f64,
+        ry: f64,
+        rot: f64,
+    },
+    Spline {
+        id: String,
+        pts: Vec<Vec2>,
+        closed: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -563,7 +702,11 @@ impl Geom {
     /// 由曲面資料建立；雜湊一律在這裡算，避免改了控制點卻沿用舊的網格快取。
     pub fn nurbs(surface: nurbs::NurbsSurfaceData, capped: bool) -> Self {
         let hash = hash_text(&serde_json::to_string(&surface).unwrap_or_default());
-        Self::Nurbs { surface, capped, hash }
+        Self::Nurbs {
+            surface,
+            capped,
+            hash,
+        }
     }
 
     pub fn has_nurbs(&self) -> bool {
@@ -582,11 +725,21 @@ impl Geom {
     pub fn has_native_ids(&self) -> bool {
         match self {
             Self::Bool { groups, .. } => groups.iter().flatten().any(|o| o.geom.has_native_ids()),
-            Self::FaceExtrude { native_ids, base, .. }
-            | Self::Fillet { native_ids, base, .. }
-            | Self::Chamfer { native_ids, base, .. }
-            | Self::EdgeTweak { native_ids, base, .. }
-            | Self::Shell { native_ids, base, .. } => *native_ids || base.has_native_ids(),
+            Self::FaceExtrude {
+                native_ids, base, ..
+            }
+            | Self::Fillet {
+                native_ids, base, ..
+            }
+            | Self::Chamfer {
+                native_ids, base, ..
+            }
+            | Self::EdgeTweak {
+                native_ids, base, ..
+            }
+            | Self::Shell {
+                native_ids, base, ..
+            } => *native_ids || base.has_native_ids(),
             _ => false,
         }
     }
@@ -621,7 +774,11 @@ impl Geom {
     /// 該形體的面／邊編號是否在 OCCT 8 原生核心下需標記 `nativeIds`。
     pub fn is_reordered(&self) -> bool {
         match self {
-            Self::Bool { .. } | Self::Prim { kind: PrimKind::Thread, .. } => true,
+            Self::Bool { .. }
+            | Self::Prim {
+                kind: PrimKind::Thread,
+                ..
+            } => true,
             Self::FaceExtrude { base, .. }
             | Self::Fillet { base, .. }
             | Self::Chamfer { base, .. }
@@ -654,7 +811,10 @@ pub struct BBox {
 
 impl Default for BBox {
     fn default() -> Self {
-        Self { min: [0.0; 3], max: [0.0; 3] }
+        Self {
+            min: [0.0; 3],
+            max: [0.0; 3],
+        }
     }
 }
 
@@ -668,6 +828,9 @@ pub struct WeldedMesh {
 pub struct DisplayMesh {
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
+    /// 每頂點 UV（0.3 階段 C，GLB 匯入網格保留）；無 UV 時為空，
+    /// 渲染改走 triplanar。長度為頂點數×2（positions/3×2）。
+    pub uv: Vec<f32>,
     pub indices: Vec<u32>,
     pub faces: Vec<FaceRange>,
     pub edges: Vec<f32>,
@@ -729,11 +892,22 @@ pub fn geom_key(g: &Geom) -> String {
     let base = plain_key(g);
     let native = matches!(
         g,
-        Geom::FaceExtrude { native_ids: true, .. }
-            | Geom::Fillet { native_ids: true, .. }
-            | Geom::Chamfer { native_ids: true, .. }
-            | Geom::EdgeTweak { native_ids: true, .. }
-            | Geom::Shell { native_ids: true, .. }
+        Geom::FaceExtrude {
+            native_ids: true,
+            ..
+        } | Geom::Fillet {
+            native_ids: true,
+            ..
+        } | Geom::Chamfer {
+            native_ids: true,
+            ..
+        } | Geom::EdgeTweak {
+            native_ids: true,
+            ..
+        } | Geom::Shell {
+            native_ids: true,
+            ..
+        }
     );
     if native { format!("{base}#n") } else { base }
 }
@@ -745,7 +919,10 @@ fn plain_key(g: &Geom) -> String {
                 .ok()
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
-            let parts: Vec<String> = params.iter().map(|(k, v)| format!("{k}={}", fmt_num(*v))).collect();
+            let parts: Vec<String> = params
+                .iter()
+                .map(|(k, v)| format!("{k}={}", fmt_num(*v)))
+                .collect();
             format!("{kstr}({})", parts.join(","))
         }
         Geom::Bool { op, groups } => {
@@ -773,37 +950,95 @@ fn plain_key(g: &Geom) -> String {
             None => format!("step({hash})"),
         },
         Geom::Mesh { hash, .. } => format!("mesh({hash})"),
-        Geom::TextExtrude { hash, dist, embed, .. } => {
-            format!("textExtrude({hash};{};{})", fmt_num(*dist), fmt_num(embed.unwrap_or(0.0)))
+        Geom::TextExtrude {
+            hash, dist, embed, ..
+        } => {
+            format!(
+                "textExtrude({hash};{};{})",
+                fmt_num(*dist),
+                fmt_num(embed.unwrap_or(0.0))
+            )
         }
         Geom::Nurbs { hash, capped, .. } => format!("nurbs({hash};{capped})"),
-        Geom::FaceExtrude { base, face, dist, draft, .. } => {
-            format!("pushpull({};{};{};{})", geom_key(base), face, fmt_num(*dist), fmt_num(*draft))
+        Geom::FaceExtrude {
+            base,
+            face,
+            dist,
+            draft,
+            ..
+        } => {
+            format!(
+                "pushpull({};{};{};{})",
+                geom_key(base),
+                face,
+                fmt_num(*dist),
+                fmt_num(*draft)
+            )
         }
         Geom::Fillet { base, edges, r, .. } => {
             let es: Vec<String> = edges.iter().map(ToString::to_string).collect();
-            format!("fillet({};{};{})", geom_key(base), es.join(","), fmt_num(*r))
+            format!(
+                "fillet({};{};{})",
+                geom_key(base),
+                es.join(","),
+                fmt_num(*r)
+            )
         }
         Geom::Chamfer { base, edges, d, .. } => {
             let es: Vec<String> = edges.iter().map(ToString::to_string).collect();
-            format!("chamfer({};{};{})", geom_key(base), es.join(","), fmt_num(*d))
+            format!(
+                "chamfer({};{};{})",
+                geom_key(base),
+                es.join(","),
+                fmt_num(*d)
+            )
         }
-        Geom::EdgeTweak { base, edges, points, delta, .. } => {
+        Geom::EdgeTweak {
+            base,
+            edges,
+            points,
+            delta,
+            ..
+        } => {
             let es: Vec<String> = edges.iter().map(ToString::to_string).collect();
             let pts = if points.is_empty() {
                 String::new()
             } else {
-                let ps: Vec<String> = points.iter().map(|p| p.iter().map(|x| fmt_num(*x)).collect::<Vec<_>>().join(",")).collect();
+                let ps: Vec<String> = points
+                    .iter()
+                    .map(|p| p.iter().map(|x| fmt_num(*x)).collect::<Vec<_>>().join(","))
+                    .collect();
                 format!(";p={}", ps.join("|"))
             };
             let ds: Vec<String> = delta.iter().map(|x| fmt_num(*x)).collect();
-            format!("edgeTweak({};{}{pts};{})", geom_key(base), es.join(","), ds.join(","))
+            format!(
+                "edgeTweak({};{}{pts};{})",
+                geom_key(base),
+                es.join(","),
+                ds.join(",")
+            )
         }
-        Geom::Shell { base, faces, t, dir, .. } => {
+        Geom::Shell {
+            base,
+            faces,
+            t,
+            dir,
+            ..
+        } => {
             let fs: Vec<String> = faces.iter().map(ToString::to_string).collect();
-            format!("shell({};{};{};{})", geom_key(base), fs.join(","), fmt_num(*t), dir.as_deref().unwrap_or("in"))
+            format!(
+                "shell({};{};{};{})",
+                geom_key(base),
+                fs.join(","),
+                fmt_num(*t),
+                dir.as_deref().unwrap_or("in")
+            )
         }
-        Geom::Extrude { profile, dist, draft } => {
+        Geom::Extrude {
+            profile,
+            dist,
+            draft,
+        } => {
             format!(
                 "extrude({};{},{};{};{})",
                 sketch_entities_sig(&profile.entities),
@@ -813,14 +1048,26 @@ fn plain_key(g: &Geom) -> String {
                 fmt_num(*draft)
             )
         }
-        Geom::Revolve { profile, axis, angle } => {
+        Geom::Revolve {
+            profile,
+            axis,
+            angle,
+        } => {
             format!(
                 "revolve({};{},{};{};{};{})",
                 sketch_entities_sig(&profile.entities),
                 fmt_num(profile.point[0]),
                 fmt_num(profile.point[1]),
-                axis.p.iter().map(|v| fmt_num(*v)).collect::<Vec<_>>().join(","),
-                axis.d.iter().map(|v| fmt_num(*v)).collect::<Vec<_>>().join(","),
+                axis.p
+                    .iter()
+                    .map(|v| fmt_num(*v))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                axis.d
+                    .iter()
+                    .map(|v| fmt_num(*v))
+                    .collect::<Vec<_>>()
+                    .join(","),
                 fmt_num(*angle)
             )
         }
@@ -903,7 +1150,9 @@ mod tests {
     #[test]
     fn mesh_b64_and_key_roundtrip() {
         let m = WeldedMesh {
-            positions: vec![0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0],
+            positions: vec![
+                0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0,
+            ],
             indices: vec![0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3],
         };
         let b64 = encode_mesh_b64(&m);
@@ -944,7 +1193,12 @@ mod tests {
             knots_v: vec![0.0, 0.0, 1.0, 1.0],
             count_u: 2,
             count_v: 2,
-            points: vec![[0.0, 0.0, 0.0], [0.0, 20.0, 0.0], [10.0, 0.0, 0.0], [10.0, 20.0, 0.0]],
+            points: vec![
+                [0.0, 0.0, 0.0],
+                [0.0, 20.0, 0.0],
+                [10.0, 0.0, 0.0],
+                [10.0, 20.0, 0.0],
+            ],
             weights: vec![1.0; 4],
         };
         let a = Geom::nurbs(s.clone(), false);

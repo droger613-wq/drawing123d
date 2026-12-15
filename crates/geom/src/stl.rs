@@ -34,7 +34,11 @@ pub fn parse_stl_any(bytes: &[u8]) -> Result<Vec<f32>, String> {
     }
     let text = String::from_utf8_lossy(bytes);
     let trimmed = text.trim_start();
-    if !trimmed.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("solid")) || !text.contains("vertex") {
+    if !trimmed
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("solid"))
+        || !text.contains("vertex")
+    {
         return Err("不是有效的 STL 檔案（長度與格式都不符）".into());
     }
     let mut out = Vec::new();
@@ -43,7 +47,8 @@ pub fn parse_stl_any(bytes: &[u8]) -> Result<Vec<f32>, String> {
         if let Some(rest) = l.strip_prefix("vertex") {
             let mut it = rest.split_whitespace();
             if let (Some(x), Some(y), Some(z)) = (it.next(), it.next(), it.next())
-                && let (Ok(fx), Ok(fy), Ok(fz)) = (x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>())
+                && let (Ok(fx), Ok(fy), Ok(fz)) =
+                    (x.parse::<f32>(), y.parse::<f32>(), z.parse::<f32>())
             {
                 out.extend_from_slice(&[fx, fy, fz]);
             }
@@ -66,7 +71,9 @@ pub fn weld_mesh(tris: &[f32], rel_tol: f64) -> WeldedMesh {
             mx[c] = mx[c].max(v);
         }
     }
-    let diag = ((mx[0] - mn[0]).powi(2) + (mx[1] - mn[1]).powi(2) + (mx[2] - mn[2]).powi(2)).sqrt().max(1.0);
+    let diag = ((mx[0] - mn[0]).powi(2) + (mx[1] - mn[1]).powi(2) + (mx[2] - mn[2]).powi(2))
+        .sqrt()
+        .max(1.0);
     let tol = (diag * rel_tol).max(1e-9);
     let inv = 1.0 / tol;
 
@@ -75,7 +82,11 @@ pub fn weld_mesh(tris: &[f32], rel_tol: f64) -> WeldedMesh {
     let mut indices = Vec::with_capacity(tris.len() / 3);
 
     let mut intern = |x: f32, y: f32, z: f32| -> u32 {
-        let key = [(x as f64 * inv).round() as i64, (y as f64 * inv).round() as i64, (z as f64 * inv).round() as i64];
+        let key = [
+            (x as f64 * inv).round() as i64,
+            (y as f64 * inv).round() as i64,
+            (z as f64 * inv).round() as i64,
+        ];
         *map.entry(key).or_insert_with(|| {
             let id = (positions.len() / 3) as u32;
             positions.extend_from_slice(&[x, y, z]);
@@ -98,13 +109,18 @@ pub fn weld_mesh(tris: &[f32], rel_tol: f64) -> WeldedMesh {
 pub fn mesh_volume(positions: &[f32], indices: &[u32]) -> f64 {
     let at = |i: u32| -> [f64; 3] {
         let k = i as usize * 3;
-        [positions[k] as f64, positions[k + 1] as f64, positions[k + 2] as f64]
+        [
+            positions[k] as f64,
+            positions[k + 1] as f64,
+            positions[k + 2] as f64,
+        ]
     };
     let sum: f64 = indices
         .chunks_exact(3)
         .map(|t| {
             let (a, b, c) = (at(t[0]), at(t[1]), at(t[2]));
-            a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])
+            a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])
         })
         .sum();
     sum.abs() / 6.0
@@ -112,6 +128,16 @@ pub fn mesh_volume(positions: &[f32], indices: &[u32]) -> f64 {
 
 /// 依三角形面積與平滑夾角建立可直接上傳 GPU 的顯示網格與銳邊線段。
 pub fn mesh_display_data(m: &WeldedMesh, crease_deg: f32) -> DisplayMesh {
+    mesh_display_data_uv(m, crease_deg, None)
+}
+
+/// 同 `mesh_display_data`，另帶焊接頂點 UV（每頂點 2 個 f32，0.3 階段 C）：
+/// 展開到顯示頂點（每三角形三頂點），供 UV 貼圖渲染；長度不符時忽略。
+pub fn mesh_display_data_uv(
+    m: &WeldedMesh,
+    crease_deg: f32,
+    welded_uv: Option<&[f32]>,
+) -> DisplayMesh {
     let p = &m.positions;
     let idx = &m.indices;
     let nt = idx.len() / 3;
@@ -121,12 +147,18 @@ pub fn mesh_display_data(m: &WeldedMesh, crease_deg: f32) -> DisplayMesh {
     let mut mx = [f64::NEG_INFINITY; 3];
 
     for (t, tri) in idx.chunks_exact(3).enumerate() {
-        let (a, b, c) = (tri[0] as usize * 3, tri[1] as usize * 3, tri[2] as usize * 3);
+        let (a, b, c) = (
+            tri[0] as usize * 3,
+            tri[1] as usize * 3,
+            tri[2] as usize * 3,
+        );
         let (ux, uy, uz) = (p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]);
         let (vx, vy, vz) = (p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]);
         let (mut nx, mut ny, mut nz) = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
         let l = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-12);
-        nx /= l; ny /= l; nz /= l;
+        nx /= l;
+        ny /= l;
+        nz /= l;
         fn_list[t * 3] = nx;
         fn_list[t * 3 + 1] = ny;
         fn_list[t * 3 + 2] = nz;
@@ -152,6 +184,8 @@ pub fn mesh_display_data(m: &WeldedMesh, crease_deg: f32) -> DisplayMesh {
     let cos_thr = crease_deg.to_radians().cos();
     let mut positions = Vec::with_capacity(nt * 9);
     let mut normals = Vec::with_capacity(nt * 9);
+    let welded_uv = welded_uv.filter(|uv| uv.len() >= nv * 2);
+    let mut uv_out: Vec<f32> = Vec::with_capacity(if welded_uv.is_some() { nt * 6 } else { 0 });
     let mut out_indices = Vec::with_capacity(nt * 3);
 
     for (t, tri) in idx.chunks_exact(3).enumerate() {
@@ -163,7 +197,9 @@ pub fn mesh_display_data(m: &WeldedMesh, crease_deg: f32) -> DisplayMesh {
             for &t2 in &adj[vi] {
                 let (nx1, ny1, nz1) = (fn_list[t2 * 3], fn_list[t2 * 3 + 1], fn_list[t2 * 3 + 2]);
                 if nx0 * nx1 + ny0 * ny1 + nz0 * nz1 >= cos_thr {
-                    sx += nx1; sy += ny1; sz += nz1;
+                    sx += nx1;
+                    sy += ny1;
+                    sz += nz1;
                 }
             }
             let l = (sx * sx + sy * sy + sz * sz).sqrt();
@@ -171,6 +207,9 @@ pub fn mesh_display_data(m: &WeldedMesh, crease_deg: f32) -> DisplayMesh {
                 normals.extend_from_slice(&[sx / l, sy / l, sz / l]);
             } else {
                 normals.extend_from_slice(&[nx0, ny0, nz0]);
+            }
+            if let Some(uv) = welded_uv {
+                uv_out.extend_from_slice(&uv[vi * 2..vi * 2 + 2]);
             }
             out_indices.push(out_indices.len() as u32);
         }
@@ -190,7 +229,10 @@ pub fn mesh_display_data(m: &WeldedMesh, crease_deg: f32) -> DisplayMesh {
     for ((a, b), ts) in edge_tris {
         let sharp = ts.len() != 2 || {
             let (t0, t1) = (ts[0] * 3, ts[1] * 3);
-            fn_list[t0] * fn_list[t1] + fn_list[t0 + 1] * fn_list[t1 + 1] + fn_list[t0 + 2] * fn_list[t1 + 2] < cos_thr
+            fn_list[t0] * fn_list[t1]
+                + fn_list[t0 + 1] * fn_list[t1 + 1]
+                + fn_list[t0 + 2] * fn_list[t1 + 2]
+                < cos_thr
         };
         if sharp {
             edges.extend_from_slice(&p[a as usize * 3..a as usize * 3 + 3]);
@@ -203,10 +245,17 @@ pub fn mesh_display_data(m: &WeldedMesh, crease_deg: f32) -> DisplayMesh {
     DisplayMesh {
         positions,
         normals,
+        uv: uv_out,
         indices: out_indices,
-        faces: vec![FaceRange { start: 0, count: nt as u32 }],
+        faces: vec![FaceRange {
+            start: 0,
+            count: nt as u32,
+        }],
         edges,
-        edge_ranges: vec![FaceRange { start: 0, count: edge_count }],
+        edge_ranges: vec![FaceRange {
+            start: 0,
+            count: edge_count,
+        }],
         volume,
         bbox: BBox { min: mn, max: mx },
     }
@@ -215,11 +264,15 @@ pub fn mesh_display_data(m: &WeldedMesh, crease_deg: f32) -> DisplayMesh {
 /// 只被一個方向使用的邊（開放邊）數量。
 pub fn open_edge_count(indices: &[u32]) -> usize {
     let seen = edge_directions(indices);
-    directed_edges(indices).filter(|&(a, b)| seen[&undirected(a, b)] != 3).count()
+    directed_edges(indices)
+        .filter(|&(a, b)| seen[&undirected(a, b)] != 3)
+        .count()
 }
 
 fn directed_edges(indices: &[u32]) -> impl Iterator<Item = (u32, u32)> + '_ {
-    indices.chunks_exact(3).flat_map(|t| (0..3).map(move |k| (t[k], t[(k + 1) % 3])))
+    indices
+        .chunks_exact(3)
+        .flat_map(|t| (0..3).map(move |k| (t[k], t[(k + 1) % 3])))
 }
 
 fn undirected(a: u32, b: u32) -> (u32, u32) {
@@ -254,7 +307,11 @@ pub fn fill_small_holes(m: &WeldedMesh) -> HoleFill {
         total += r.filled;
         cur = r.mesh;
         if r.remaining_open == 0 || round == 3 {
-            return HoleFill { mesh: cur, filled: total, remaining_open: r.remaining_open };
+            return HoleFill {
+                mesh: cur,
+                filled: total,
+                remaining_open: r.remaining_open,
+            };
         }
         let seen = edge_directions(&cur.indices);
         cur.indices = cur
@@ -297,7 +354,9 @@ fn fill_once(m: &WeldedMesh) -> HoleFill {
         let mut in_ring = std::collections::HashSet::from([start]);
         let mut cur = start;
         let closed = loop {
-            let Some([nx]) = next.get(&cur).map(Vec::as_slice) else { break false };
+            let Some([nx]) = next.get(&cur).map(Vec::as_slice) else {
+                break false;
+            };
             let nx = *nx;
             if nx == start {
                 break true;
@@ -320,10 +379,18 @@ fn fill_once(m: &WeldedMesh) -> HoleFill {
     }
     let mut mesh = m.clone();
     if filled == 0 {
-        return HoleFill { mesh, filled, remaining_open: open };
+        return HoleFill {
+            mesh,
+            filled,
+            remaining_open: open,
+        };
     }
     mesh.indices.extend(added);
-    HoleFill { mesh, filled, remaining_open: remaining }
+    HoleFill {
+        mesh,
+        filled,
+        remaining_open: remaining,
+    }
 }
 
 /// STL 不宣告單位：匯出時把座標由內部 mm 縮放到目標單位（法向量只正規化、不縮放）。
@@ -362,10 +429,16 @@ pub fn write_binary_stl(tris: &[f32]) -> Vec<u8> {
         let (mut nx, mut ny, mut nz) = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
         let l = (nx * nx + ny * ny + nz * nz).sqrt();
         if l > 1e-12 {
-            nx /= l; ny /= l; nz /= l;
+            nx /= l;
+            ny /= l;
+            nz /= l;
         }
-        for v in [nx, ny, nz] { out.extend_from_slice(&v.to_le_bytes()); }
-        for &v in t { out.extend_from_slice(&v.to_le_bytes()); }
+        for v in [nx, ny, nz] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for &v in t {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
         out.extend_from_slice(&0u16.to_le_bytes());
     }
     out
@@ -376,7 +449,11 @@ pub fn check_watertight(tris: &[f32], tol: f32) -> WatertightReport {
     let mut vmap: HashMap<[i64; 3], u32> = HashMap::new();
     let mut ids = Vec::with_capacity(tris.len() / 3);
     for p in tris.chunks_exact(3) {
-        let key = [(p[0] * inv).round() as i64, (p[1] * inv).round() as i64, (p[2] * inv).round() as i64];
+        let key = [
+            (p[0] * inv).round() as i64,
+            (p[1] * inv).round() as i64,
+            (p[2] * inv).round() as i64,
+        ];
         let next = vmap.len() as u32;
         let id = *vmap.entry(key).or_insert(next);
         ids.push(id);
@@ -397,7 +474,8 @@ pub fn check_watertight(tris: &[f32], tol: f32) -> WatertightReport {
 
         let p = |k: usize| -> [f64; 3] { [tris[k] as f64, tris[k + 1] as f64, tris[k + 2] as f64] };
         let (va, vb, vc) = (p(t * 9), p(t * 9 + 3), p(t * 9 + 6));
-        vol6 += va[0] * (vb[1] * vc[2] - vb[2] * vc[1]) - va[1] * (vb[0] * vc[2] - vb[2] * vc[0]) + va[2] * (vb[0] * vc[1] - vb[1] * vc[0]);
+        vol6 += va[0] * (vb[1] * vc[2] - vb[2] * vc[1]) - va[1] * (vb[0] * vc[2] - vb[2] * vc[0])
+            + va[2] * (vb[0] * vc[1] - vb[1] * vc[0]);
     }
     let mut boundary_edges = 0;
     let mut non_manifold_edges = 0;
@@ -414,7 +492,12 @@ pub fn check_watertight(tris: &[f32], tol: f32) -> WatertightReport {
         }
     }
     let signed_volume = vol6 / 6.0;
-    let watertight = nt > 0 && degenerate == 0 && boundary_edges == 0 && non_manifold_edges == 0 && bad_orientation == 0 && signed_volume > 0.0;
+    let watertight = nt > 0
+        && degenerate == 0
+        && boundary_edges == 0
+        && non_manifold_edges == 0
+        && bad_orientation == 0
+        && signed_volume > 0.0;
     WatertightReport {
         triangles: nt,
         vertices: vmap.len(),
@@ -434,12 +517,13 @@ mod tests {
     #[test]
     fn weld_and_watertight_cube() {
         let box_tris: [f32; 108] = [
-            0.0,0.0,0.0, 0.0,10.0,0.0, 10.0,10.0,0.0,  0.0,0.0,0.0, 10.0,10.0,0.0, 10.0,0.0,0.0,
-            0.0,0.0,10.0, 10.0,0.0,10.0, 10.0,10.0,10.0, 0.0,0.0,10.0, 10.0,10.0,10.0, 0.0,10.0,10.0,
-            0.0,0.0,0.0, 10.0,0.0,0.0, 10.0,0.0,10.0,  0.0,0.0,0.0, 10.0,0.0,10.0, 0.0,0.0,10.0,
-            10.0,10.0,0.0, 0.0,10.0,0.0, 0.0,10.0,10.0, 10.0,10.0,0.0, 0.0,10.0,10.0, 10.0,10.0,10.0,
-            0.0,10.0,0.0, 0.0,0.0,0.0, 0.0,0.0,10.0,  0.0,10.0,0.0, 0.0,0.0,10.0, 0.0,10.0,10.0,
-            10.0,0.0,0.0, 10.0,10.0,0.0, 10.0,10.0,10.0, 10.0,0.0,0.0, 10.0,10.0,10.0, 10.0,0.0,10.0,
+            0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 0.0, 0.0, 0.0, 10.0, 10.0, 0.0, 10.0,
+            0.0, 0.0, 0.0, 0.0, 10.0, 10.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 10.0, 10.0,
+            10.0, 10.0, 0.0, 10.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 10.0, 0.0, 10.0, 0.0, 0.0,
+            0.0, 10.0, 0.0, 10.0, 0.0, 0.0, 10.0, 10.0, 10.0, 0.0, 0.0, 10.0, 0.0, 0.0, 10.0, 10.0,
+            10.0, 10.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 10.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            0.0, 10.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 10.0, 0.0, 0.0, 10.0, 10.0,
+            0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0, 10.0, 10.0, 10.0, 10.0, 0.0, 10.0,
         ];
         let stl = write_binary_stl(&box_tris);
         let parsed = parse_stl_any(&stl).unwrap();
@@ -478,12 +562,17 @@ mod tests {
     fn small_holes_are_filled_with_matching_orientation() {
         // 缺一個三角形的四面體
         let m = WeldedMesh {
-            positions: vec![0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0],
+            positions: vec![
+                0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 10.0,
+            ],
             indices: vec![0, 2, 1, 0, 1, 3, 0, 3, 2],
         };
         assert_eq!(open_edge_count(&m.indices), 3);
         let r = fill_small_holes(&m);
-        assert_eq!((r.filled, r.remaining_open, r.mesh.indices.len()), (1, 0, 12));
+        assert_eq!(
+            (r.filled, r.remaining_open, r.mesh.indices.len()),
+            (1, 0, 12)
+        );
         assert_eq!(open_edge_count(&r.mesh.indices), 0);
         assert!((mesh_volume(&r.mesh.positions, &r.mesh.indices) - 1000.0 / 6.0).abs() < 1e-6);
         let again = fill_small_holes(&r.mesh);

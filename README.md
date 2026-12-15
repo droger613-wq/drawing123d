@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.29.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.3.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -28,6 +28,7 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - GLB（glTF 2.0）匯出匯入：公尺、Y 朝上、每物件獨立帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），可直接載入 three.js；匯入的 PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出無損往返
 - 匯出 3MF：情境列「匯出 3MF」把所選物件匯出成多物件＋名稱＋顏色的 3MF（mm 宣告），用切片軟體開啟列印（取代舊的 3D 列印入口）
 - 情境列窄寬自動縮小＋換行：手機直式所有工具都看得到、點得到
+- 材質與渲染（0.3.0）：狀態列「一般／渲染預覽／線框」一鍵切換；渲染預覽有 PBR 材質（金屬度／粗糙度／清漆）、程序環境光（工作室／戶外／室內）、陰影與地面接觸陰影、環境遮蔽（SSAO，可開關）、曝光調整；貼圖材質正式渲染——內建木紋／拉絲金屬／皮革／石材、可上傳自訂貼圖（PNG／JPEG）、GLB 匯入的貼圖與 UV 直接顯示，無 UV 的 CAD 面用 triplanar 三向投影；自訂材質可在材質窗調整金屬度／粗糙度／清漆／貼圖比例，改定義全部已套用物件一起變
 - 讀取舊版 `.123dx` 檔案
 - 量測與尺寸標註
 - 單位切換：狀態列按鈕切換 mm／cm／m／km／in／ft／mi（內部幾何永遠 mm、每文件記住單位、輸入可加後綴如 `2in`）；STL 匯入假設單位與匯出單位、SVG／DXF 匯出跟隨顯示單位、STEP 維持 mm 宣告
@@ -72,6 +73,7 @@ drawing123d-cli run sample.d123 --ops ops.json --out result.d123
 drawing123d-cli info result.d123
 drawing123d-cli export result.d123 --out result.stl
 drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF 匯出單位（ops 數值永遠 mm）
+drawing123d-cli snapshot result.d123 --out result.png --render  # 渲染預覽風格截圖（PBR＋環境背景、無邊線）
 ```
 
 `drawing123d-cli ops` 會列出全部操作，`drawing123d-cli --help` 有完整說明。

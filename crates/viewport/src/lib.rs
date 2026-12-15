@@ -15,9 +15,63 @@ pub const GRID_SIZE: f32 = 200.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DisplayMode {
+    /// 一般模式（預設）：實體＋邊線，舊著色不變。
     ShadedEdges,
     Shaded,
     Wire,
+    /// 渲染預覽（0.3）：IBL＋GGX PBR＋ACES，隱藏格線與邊線。
+    RenderPreview,
+}
+
+/// 渲染預覽程序環境（0.3 階段 B）：工作室／戶外／室內三組，
+/// 設定保存、切換即時預覽（D-R1 程序生成，無檔案）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderEnvironment {
+    #[default]
+    Studio,
+    Outdoor,
+    Indoor,
+}
+
+impl RenderEnvironment {
+    pub const ALL: [Self; 3] = [Self::Studio, Self::Outdoor, Self::Indoor];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Studio => "studio",
+            Self::Outdoor => "outdoor",
+            Self::Indoor => "indoor",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|e| e.code() == code.trim())
+    }
+
+    /// shader uniform 用的序號。
+    pub fn index(self) -> f32 {
+        match self {
+            Self::Studio => 0.0,
+            Self::Outdoor => 1.0,
+            Self::Indoor => 2.0,
+        }
+    }
+}
+
+impl DisplayMode {
+    pub fn is_render_preview(self) -> bool {
+        matches!(self, DisplayMode::RenderPreview)
+    }
+
+    /// 此模式是否隱藏格線（渲染預覽乾淨呈現，D-R3）。
+    pub fn hides_grid(self) -> bool {
+        self.is_render_preview()
+    }
+
+    /// 此模式是否隱藏未選取物件的邊線（選取邊線仍顯示）。
+    pub fn hides_edges(self) -> bool {
+        matches!(self, DisplayMode::Shaded | DisplayMode::RenderPreview)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -386,6 +440,17 @@ mod tests {
         );
         let hit = pick_solid_mesh(orig, dir, DMat4::IDENTITY, "s1", "s1", &mesh);
         assert!(hit.is_some());
+    }
+
+    #[test]
+    fn display_mode_render_preview_hides_grid_and_edges() {
+        assert!(DisplayMode::RenderPreview.is_render_preview());
+        assert!(DisplayMode::RenderPreview.hides_grid());
+        assert!(DisplayMode::RenderPreview.hides_edges());
+        // 一般模式為預設外觀：格線與邊線都保留
+        assert!(!DisplayMode::ShadedEdges.hides_grid());
+        assert!(!DisplayMode::ShadedEdges.hides_edges());
+        assert!(!DisplayMode::Wire.hides_edges());
     }
 
     #[test]

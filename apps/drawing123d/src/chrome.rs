@@ -19,7 +19,7 @@ use ui_kit::icons::{icon_button, menu_row, tool_tile, Icons, Tile};
 use ui_kit::{num_field_length, num_field_unit};
 use viewport_egui::NavMode;
 use viewport::gizmo::GizmoMode;
-use viewport::DisplayMode;
+use viewport::{DisplayMode, RenderEnvironment};
 
 pub const TOOLBAR_HEIGHT: f32 = 62.0;
 
@@ -1107,7 +1107,8 @@ impl App {
                         }
                         Menu::Display => {
                             for (label, mode) in [
-                                ("menu.display.shaded_edges", DisplayMode::ShadedEdges),
+                                ("menu.display.general", DisplayMode::ShadedEdges),
+                                ("menu.display.render_preview", DisplayMode::RenderPreview),
                                 ("menu.display.shaded", DisplayMode::Shaded),
                                 ("menu.display.wire", DisplayMode::Wire),
                             ] {
@@ -1115,6 +1116,34 @@ impl App {
                                     self.display_mode = mode;
                                     close = true;
                                 }
+                            }
+                            ui.separator();
+                            // 曝光滑桿（D-R10）：只影響渲染預覽，變更即持久化
+                            let exposure_label = self.tr("menu.display.exposure").to_owned();
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new(exposure_label).size(11.0).weak());
+                                let mut exposure = self.render_exposure;
+                                if ui.add(egui::Slider::new(&mut exposure, 0.2..=3.0).show_value(true)).changed() {
+                                    self.render_exposure = exposure;
+                                    crate::save_exposure(exposure);
+                                }
+                            });
+                            ui.separator();
+                            // 環境選擇＋SSAO（0.3 階段 B）：只影響渲染預覽，即時預覽並持久化
+                            ui.label(egui::RichText::new(self.tr("menu.display.environment")).size(11.0).weak());
+                            for (label, env) in [
+                                ("menu.display.env_studio", RenderEnvironment::Studio),
+                                ("menu.display.env_outdoor", RenderEnvironment::Outdoor),
+                                ("menu.display.env_indoor", RenderEnvironment::Indoor),
+                            ] {
+                                if menu_row(ui, icons, "display", self.tr(label), "", self.render_env == env, true).clicked() {
+                                    self.render_env = env;
+                                    crate::save_env(env);
+                                }
+                            }
+                            if menu_row(ui, icons, "display", self.tr("menu.display.ssao"), "", self.render_ssao, true).clicked() {
+                                self.render_ssao = !self.render_ssao;
+                                crate::save_ssao(self.render_ssao);
                             }
                             ui.separator();
                             ui.label(egui::RichText::new(self.tr("menu.display.pick_filter")).size(11.0).weak());

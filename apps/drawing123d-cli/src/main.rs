@@ -90,6 +90,7 @@ fn main() -> ExitCode {
                 view: m.get_one::<String>("view").cloned(),
                 width: Some(width),
                 height: Some(height),
+                render: m.get_flag("render"),
                 force: m.get_flag("force"),
             })
             .map(|(data, _)| data)

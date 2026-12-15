@@ -916,6 +916,7 @@ mod tests {
         DisplayMesh {
             positions,
             normals,
+            uv: Vec::new(),
             indices,
             faces,
             edges,

@@ -9,7 +9,7 @@ use viewport::gizmo::{pick_gizmo, GizmoHandle};
 use viewport::snap::{SnapHit, SnapTargetKind};
 use viewport::subpick::{pick_feature_arrows, SketchSnapHit};
 use viewport::viewcube::{pick_viewcube, project_viewcube};
-use viewport::{Camera, DisplayMode};
+use viewport::{Camera, DisplayMode, RenderEnvironment};
 pub use viewport_gpu::{
     FaceHighlight, FeatureArrowDraw, GizmoDrawState, GpuViewport, PointMarker, RenderInstance,
     SketchFillOverlay, ThickLineSegment, ViewportRenderParams,
@@ -21,6 +21,9 @@ pub struct ViewportCallback {
     pub camera: Camera,
     pub mode: DisplayMode,
     pub show_grid: bool,
+    pub exposure: f32,
+    pub environment: RenderEnvironment,
+    pub ssao: bool,
     pub instances: Arc<Vec<RenderInstance>>,
     pub gizmo: Option<GizmoDrawState>,
     pub face_highlights: Arc<Vec<FaceHighlight>>,
@@ -58,6 +61,9 @@ impl CallbackTrait for ViewportCallback {
                 camera: &self.camera,
                 mode: self.mode,
                 show_grid: self.show_grid,
+                exposure: self.exposure,
+                environment: self.environment,
+                ssao: self.ssao,
                 instances: &self.instances,
                 gizmo: self.gizmo,
                 face_highlights: &self.face_highlights,
@@ -116,6 +122,9 @@ pub struct ViewportParams<'a> {
     pub rect: Rect,
     pub mode: DisplayMode,
     pub show_grid: bool,
+    pub exposure: f32,
+    pub environment: RenderEnvironment,
+    pub ssao: bool,
     pub instances: Vec<RenderInstance>,
     pub meshes: &'a HashMap<String, DisplayMesh>,
     pub uploaded: &'a mut HashSet<String>,
@@ -559,6 +568,9 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
             camera: camera.clone(),
             mode: params.mode,
             show_grid: params.show_grid,
+            exposure: params.exposure,
+            environment: params.environment,
+            ssao: params.ssao,
             instances: Arc::new(params.instances),
             gizmo: params.gizmo,
             face_highlights: Arc::new(params.face_highlights),

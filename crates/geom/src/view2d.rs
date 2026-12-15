@@ -41,7 +41,10 @@ pub struct ProjectOpts {
 
 impl Default for ProjectOpts {
     fn default() -> Self {
-        Self { perspective: None, include_hidden: true }
+        Self {
+            perspective: None,
+            include_hidden: true,
+        }
     }
 }
 
@@ -72,11 +75,19 @@ struct Tri {
 
 fn normalize(v: V3) -> V3 {
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if l > 1e-12 { [v[0] / l, v[1] / l, v[2] / l] } else { [0.0, 0.0, 1.0] }
+    if l > 1e-12 {
+        [v[0] / l, v[1] / l, v[2] / l]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
 }
 
 fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 fn dot(a: V3, b: V3) -> f64 {
@@ -136,10 +147,15 @@ fn chain_and_simplify(segs: &[Seg2]) -> Vec<Vec<Vec2>> {
             continue;
         }
         used[i] = true;
-        let mut chain: std::collections::VecDeque<Vec2> = [[uniq[i].ax, uniq[i].ay], [uniq[i].bx, uniq[i].by]].into();
+        let mut chain: std::collections::VecDeque<Vec2> =
+            [[uniq[i].ax, uniq[i].ay], [uniq[i].bx, uniq[i].by]].into();
         for front in [false, true] {
             loop {
-                let end = if front { chain[0] } else { chain[chain.len() - 1] };
+                let end = if front {
+                    chain[0]
+                } else {
+                    chain[chain.len() - 1]
+                };
                 let k = key2(end[0], end[1]);
                 let next = adj.get(&k).and_then(|c| {
                     c.iter().copied().filter(|&ci| !used[ci]).find_map(|ci| {
@@ -187,21 +203,48 @@ fn chain_and_simplify(segs: &[Seg2]) -> Vec<Vec<Vec2>> {
 }
 
 fn poly_len(p: &[Vec2]) -> f64 {
-    p.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum()
+    p.windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum()
 }
 
 fn poly_segs(polys: &[Vec<Vec2>]) -> Vec<Seg2> {
-    polys.iter().flat_map(|p| p.windows(2).map(|w| Seg2 { ax: w[0][0], ay: w[0][1], bx: w[1][0], by: w[1][1] })).collect()
+    polys
+        .iter()
+        .flat_map(|p| {
+            p.windows(2).map(|w| Seg2 {
+                ax: w[0][0],
+                ay: w[0][1],
+                bx: w[1][0],
+                by: w[1][1],
+            })
+        })
+        .collect()
 }
 
 /// 把目前 3D 視圖投影成平面 2D。正軸視角維持 1:1 mm 正交投影，斜向視角依 3D 透視投影；
 /// 與可見實線重合的隱藏線不輸出（工程製圖慣例）。
-pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V3, target: V3, cam_up: V3, opts: ProjectOpts) -> Projected2d {
+pub fn project_view_2d(
+    solids: &[ViewSolid],
+    sketches: &[ViewSketch],
+    cam_pos: V3,
+    target: V3,
+    cam_up: V3,
+    opts: ProjectOpts,
+) -> Projected2d {
     let empty = Projected2d::default();
-    let view = normalize([target[0] - cam_pos[0], target[1] - cam_pos[1], target[2] - cam_pos[2]]);
+    let view = normalize([
+        target[0] - cam_pos[0],
+        target[1] - cam_pos[1],
+        target[2] - cam_pos[2],
+    ]);
     let mut right = cross(view, cam_up);
     if dot(right, right).sqrt() < 1e-6 {
-        let fb = if view[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [0.0, 1.0, 0.0] };
+        let fb = if view[2].abs() < 0.9 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
         right = cross(view, fb);
     }
     let right = normalize(right);
@@ -224,7 +267,10 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
                 .positions
                 .chunks_exact(3)
                 .map(|p| {
-                    let w = apply(&s.world, [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])]);
+                    let w = apply(
+                        &s.world,
+                        [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])],
+                    );
                     grow(w);
                     w
                 })
@@ -246,8 +292,20 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
     if !lo[0].is_finite() {
         return empty;
     }
-    let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
-    let d_ref = dot([center[0] - cam_pos[0], center[1] - cam_pos[1], center[2] - cam_pos[2]], view).max(1.0);
+    let center = [
+        (lo[0] + hi[0]) / 2.0,
+        (lo[1] + hi[1]) / 2.0,
+        (lo[2] + hi[2]) / 2.0,
+    ];
+    let d_ref = dot(
+        [
+            center[0] - cam_pos[0],
+            center[1] - cam_pos[1],
+            center[2] - cam_pos[2],
+        ],
+        view,
+    )
+    .max(1.0);
 
     let proj = |w: V3| -> V3 {
         let d = [w[0] - cam_pos[0], w[1] - cam_pos[1], w[2] - cam_pos[2]];
@@ -263,7 +321,12 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
 
     let mut tris: Vec<Tri> = Vec::new();
     let mut cand: Vec<Seg3> = Vec::new();
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
     let (mut min_z, mut max_z) = (f64::INFINITY, f64::NEG_INFINITY);
     let mut extent = |p: V3| {
         min_x = min_x.min(p[0]);
@@ -273,15 +336,31 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
         min_z = min_z.min(p[2]);
         max_z = max_z.max(p[2]);
     };
-    let qkey = |p: V3| (round_js(p[0] * 1e3) as i64, round_js(p[1] * 1e3) as i64, round_js(p[2] * 1e3) as i64);
+    let qkey = |p: V3| {
+        (
+            round_js(p[0] * 1e3) as i64,
+            round_js(p[1] * 1e3) as i64,
+            round_js(p[2] * 1e3) as i64,
+        )
+    };
 
     for (s, wv) in solids.iter().zip(&world_v) {
         let pv: Vec<V3> = wv.iter().map(|&w| proj(w)).collect();
         pv.iter().for_each(|&p| extent(p));
         for e in s.mesh.edges.chunks_exact(6) {
-            let a = apply(&s.world, [f64::from(e[0]), f64::from(e[1]), f64::from(e[2])]);
-            let b = apply(&s.world, [f64::from(e[3]), f64::from(e[4]), f64::from(e[5])]);
-            cand.push(Seg3 { a, b, from_solid: true });
+            let a = apply(
+                &s.world,
+                [f64::from(e[0]), f64::from(e[1]), f64::from(e[2])],
+            );
+            let b = apply(
+                &s.world,
+                [f64::from(e[3]), f64::from(e[4]), f64::from(e[5])],
+            );
+            cand.push(Seg3 {
+                a,
+                b,
+                from_solid: true,
+            });
         }
         // 輪廓線：一邊相鄰面朝向相機、另一邊背向
         let mut order: Vec<(V3, V3, Vec<f64>)> = Vec::new();
@@ -296,7 +375,11 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
             if denom.abs() > 1e-8 {
                 tris.push(Tri {
                     p: [p0, p1, p2],
-                    inv_z: [1.0 / p0[2].max(0.1), 1.0 / p1[2].max(0.1), 1.0 / p2[2].max(0.1)],
+                    inv_z: [
+                        1.0 / p0[2].max(0.1),
+                        1.0 / p1[2].max(0.1),
+                        1.0 / p2[2].max(0.1),
+                    ],
                     min_x: p0[0].min(p1[0]).min(p2[0]),
                     max_x: p0[0].max(p1[0]).max(p2[0]),
                     min_y: p0[1].min(p1[1]).min(p2[1]),
@@ -322,13 +405,24 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
             }
         }
         for (a, b, areas) in order {
-            if areas.len() >= 2 && areas.iter().any(|&x| x > 1e-6) && areas.iter().any(|&x| x < -1e-6) {
-                cand.push(Seg3 { a, b, from_solid: true });
+            if areas.len() >= 2
+                && areas.iter().any(|&x| x > 1e-6)
+                && areas.iter().any(|&x| x < -1e-6)
+            {
+                cand.push(Seg3 {
+                    a,
+                    b,
+                    from_solid: true,
+                });
             }
         }
     }
     for &(a, b) in &sketch_segs {
-        cand.push(Seg3 { a, b, from_solid: false });
+        cand.push(Seg3 {
+            a,
+            b,
+            from_solid: false,
+        });
         extent(proj(a));
         extent(proj(b));
     }
@@ -341,7 +435,9 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
     let span_x = (max_x - min_x).max(1e-3);
     let span_y = (max_y - min_y).max(1e-3);
     let cell = |x: f64, y: f64| -> (usize, usize) {
-        let c = |v: f64, lo: f64, span: f64| (((v - lo) / span * G as f64).floor().max(0.0) as usize).min(G - 1);
+        let c = |v: f64, lo: f64, span: f64| {
+            (((v - lo) / span * G as f64).floor().max(0.0) as usize).min(G - 1)
+        };
         (c(x, min_x, span_x), c(y, min_y, span_y))
     };
     let mut grid: Vec<Vec<usize>> = vec![Vec::new(); G * G];
@@ -363,7 +459,12 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
         let (gx, gy) = cell(x, y);
         for &ti in &grid[gy * G + gx] {
             let t = &tris[ti];
-            if t.min_z >= z - eps || x < t.min_x - 1e-4 || x > t.max_x + 1e-4 || y < t.min_y - 1e-4 || y > t.max_y + 1e-4 {
+            if t.min_z >= z - eps
+                || x < t.min_x - 1e-4
+                || x > t.max_x + 1e-4
+                || y < t.min_y - 1e-4
+                || y > t.max_y + 1e-4
+            {
                 continue;
             }
             let [p0, p1, p2] = t.p;
@@ -400,12 +501,20 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
             continue;
         }
         let n = ((len2d / step).ceil() as usize).clamp(1, 64);
-        let at = |t: f64| [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t, pa[2] + (pb[2] - pa[2]) * t];
+        let at = |t: f64| {
+            [
+                pa[0] + (pb[0] - pa[0]) * t,
+                pa[1] + (pb[1] - pa[1]) * t,
+                pa[2] + (pb[2] - pa[2]) * t,
+            ]
+        };
         let vis_at = |t: f64| {
             let p = at(t);
             visible(p[0], p[1], p[2])
         };
-        let vis: Vec<bool> = (0..n).map(|i| vis_at((i as f64 + 0.5) / n as f64)).collect();
+        let vis: Vec<bool> = (0..n)
+            .map(|i| vis_at((i as f64 + 0.5) / n as f64))
+            .collect();
         // 預先求出各段交界的切換點，讓實線與虛線銜接
         let mut split = vec![0.0; n + 1];
         split[n] = 1.0;
@@ -413,7 +522,8 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
             split[i] = if vis[i - 1] == vis[i] {
                 i as f64 / n as f64
             } else {
-                let (mut lo_t, mut hi_t) = ((i as f64 - 0.5) / n as f64, (i as f64 + 0.5) / n as f64);
+                let (mut lo_t, mut hi_t) =
+                    ((i as f64 - 0.5) / n as f64, (i as f64 + 0.5) / n as f64);
                 for _ in 0..4 {
                     let mid = (lo_t + hi_t) / 2.0;
                     if vis_at(mid) == vis[i - 1] {
@@ -434,7 +544,12 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
             }
             let (p0, p1) = (at(split[start]), at(split[i]));
             if (p1[0] - p0[0]).hypot(p1[1] - p0[1]) > 1e-3 {
-                let seg = Seg2 { ax: p0[0], ay: p0[1], bx: p1[0], by: p1[1] };
+                let seg = Seg2 {
+                    ax: p0[0],
+                    ay: p0[1],
+                    bx: p1[0],
+                    by: p1[1],
+                };
                 if cur {
                     visible_segs.push(seg);
                 } else if opts.include_hidden && s.from_solid {
@@ -465,7 +580,12 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
 
     // 與可見實線重合的虛線不輸出
     let clean = poly_segs(&vis_polys);
-    let dist_vis = |x: f64, y: f64| clean.iter().map(|s| point_seg_dist(x, y, s)).fold(f64::INFINITY, f64::min);
+    let dist_vis = |x: f64, y: f64| {
+        clean
+            .iter()
+            .map(|s| point_seg_dist(x, y, s))
+            .fold(f64::INFINITY, f64::min)
+    };
     let overlap_tol = (diag * 1.2e-3).max(0.04);
     let mut hid_segs: Vec<Seg2> = Vec::new();
     for h in &raw_hidden {
@@ -478,7 +598,12 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
             let q1 = dist_vis(sx0 + (sx1 - sx0) * 0.25, sy0 + (sy1 - sy0) * 0.25);
             let q3 = dist_vis(sx0 + (sx1 - sx0) * 0.75, sy0 + (sy1 - sy0) * 0.75);
             if q1 > overlap_tol || q3 > overlap_tol {
-                hid_segs.push(Seg2 { ax: sx0, ay: sy0, bx: sx1, by: sy1 });
+                hid_segs.push(Seg2 {
+                    ax: sx0,
+                    ay: sy0,
+                    bx: sx1,
+                    by: sy1,
+                });
             }
         }
     }
@@ -486,7 +611,12 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
     if vis_polys.is_empty() && hid_polys.is_empty() {
         return empty;
     }
-    let (mut p_min_x, mut p_min_y, mut p_max_x, mut p_max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let (mut p_min_x, mut p_min_y, mut p_max_x, mut p_max_y) = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
     for p in vis_polys.iter().chain(&hid_polys).flatten() {
         p_min_x = p_min_x.min(p[0]);
         p_max_x = p_max_x.max(p[0]);
@@ -494,9 +624,19 @@ pub fn project_view_2d(solids: &[ViewSolid], sketches: &[ViewSketch], cam_pos: V
         p_max_y = p_max_y.max(p[1]);
     }
     let shift = |list: Vec<Vec<Vec2>>| -> Vec<Vec<Vec2>> {
-        list.into_iter().map(|poly| poly.into_iter().map(|p| [p[0] - p_min_x, p[1] - p_min_y]).collect()).collect()
+        list.into_iter()
+            .map(|poly| {
+                poly.into_iter()
+                    .map(|p| [p[0] - p_min_x, p[1] - p_min_y])
+                    .collect()
+            })
+            .collect()
     };
-    Projected2d { polylines: shift(vis_polys), hidden_polylines: shift(hid_polys), size: [p_max_x - p_min_x, p_max_y - p_min_y] }
+    Projected2d {
+        polylines: shift(vis_polys),
+        hidden_polylines: shift(hid_polys),
+        size: [p_max_x - p_min_x, p_max_y - p_min_y],
+    }
 }
 
 /// 四捨五入到 4 位小數的數字文字（不輸出 `-0`、不用科學記號）。
@@ -518,7 +658,8 @@ fn unit_decimals(unit: LengthUnit) -> usize {
 }
 
 fn is_closed(poly: &[Vec2]) -> bool {
-    poly.len() >= 4 && (poly[0][0] - poly[poly.len() - 1][0]).hypot(poly[0][1] - poly[poly.len() - 1][1]) < 1e-2
+    poly.len() >= 4
+        && (poly[0][0] - poly[poly.len() - 1][0]).hypot(poly[0][1] - poly[poly.len() - 1][1]) < 1e-2
 }
 
 fn svg_path(list: &[Vec<Vec2>], h: f64, margin: f64, dec: usize) -> String {
@@ -526,11 +667,22 @@ fn svg_path(list: &[Vec<Vec2>], h: f64, margin: f64, dec: usize) -> String {
         .filter(|p| p.len() >= 2)
         .map(|poly| {
             let closed = is_closed(poly);
-            let pts = if closed { &poly[..poly.len() - 1] } else { &poly[..] };
+            let pts = if closed {
+                &poly[..poly.len() - 1]
+            } else {
+                &poly[..]
+            };
             let mut cmds: Vec<String> = pts
                 .iter()
                 .enumerate()
-                .map(|(i, p)| format!("{}{},{}", if i == 0 { 'M' } else { 'L' }, fmt_dec(p[0] + margin, dec), fmt_dec(h - p[1] + margin, dec)))
+                .map(|(i, p)| {
+                    format!(
+                        "{}{},{}",
+                        if i == 0 { 'M' } else { 'L' },
+                        fmt_dec(p[0] + margin, dec),
+                        fmt_dec(h - p[1] + margin, dec)
+                    )
+                })
                 .collect();
             if closed {
                 cmds.push("Z".into());
@@ -555,22 +707,35 @@ fn scaled_view(view: &Projected2d, unit: LengthUnit) -> Projected2d {
     }
     let k = 1.0 / unit.mm_per_unit();
     let scale = |list: &[Vec<Vec2>]| -> Vec<Vec<Vec2>> {
-        list.iter().map(|poly| poly.iter().map(|p| [p[0] * k, p[1] * k]).collect()).collect()
+        list.iter()
+            .map(|poly| poly.iter().map(|p| [p[0] * k, p[1] * k]).collect())
+            .collect()
     };
-    Projected2d { polylines: scale(&view.polylines), hidden_polylines: scale(&view.hidden_polylines), size: [view.size[0] * k, view.size[1] * k] }
+    Projected2d {
+        polylines: scale(&view.polylines),
+        hidden_polylines: scale(&view.hidden_polylines),
+        size: [view.size[0] * k, view.size[1] * k],
+    }
 }
 
 /// 平面 SVG（可見實線＋被遮蔽工程虛線）。座標與 width/height 以 `unit` 宣告；
 /// SVG 後綴只支援 mm/cm/in，不支援的單位退回 mm（呼叫端應先說明）。
 pub fn format_view_svg(view: &Projected2d, margin_mm: f64, unit: LengthUnit) -> String {
-    let unit = if unit.svg_supported() { unit } else { LengthUnit::Mm };
+    let unit = if unit.svg_supported() {
+        unit
+    } else {
+        LengthUnit::Mm
+    };
     let scaled = scaled_view(view, unit);
     let view = &scaled;
     let margin_mm = margin_mm / unit.mm_per_unit();
     let code = unit.code();
     let [w, h] = view.size;
     let min_size = 1.0 / unit.mm_per_unit();
-    let (ww, hh) = ((w + margin_mm * 2.0).max(min_size), (h + margin_mm * 2.0).max(min_size));
+    let (ww, hh) = (
+        (w + margin_mm * 2.0).max(min_size),
+        (h + margin_mm * 2.0).max(min_size),
+    );
     // 虛線間距與線寬先以 mm 決定再縮放，避免 clamp 門檻在小單位下失真
     let (dash_mm, gap_mm) = dash_gap(w.max(h) * unit.mm_per_unit());
     let (dash, gap) = (dash_mm / unit.mm_per_unit(), gap_mm / unit.mm_per_unit());
@@ -616,13 +781,35 @@ fn dxf_entities(lines: &mut Vec<String>, list: &[Vec<Vec2>], layer: &str, ltype:
         }
         if poly.len() == 2 {
             push(&["0", "LINE", "8", layer, "6", ltype]);
-            for (code, v) in [("10", poly[0][0]), ("20", poly[0][1]), ("11", poly[1][0]), ("21", poly[1][1])] {
+            for (code, v) in [
+                ("10", poly[0][0]),
+                ("20", poly[0][1]),
+                ("11", poly[1][0]),
+                ("21", poly[1][1]),
+            ] {
                 push(&[code, &fmt_dec(v, dec)]);
             }
         } else {
-            let closed = (poly[0][0] - poly[poly.len() - 1][0]).hypot(poly[0][1] - poly[poly.len() - 1][1]) < 1e-2;
-            let pts = if closed { &poly[..poly.len() - 1] } else { &poly[..] };
-            push(&["0", "LWPOLYLINE", "8", layer, "6", ltype, "90", &pts.len().to_string(), "70", if closed { "1" } else { "0" }]);
+            let closed = (poly[0][0] - poly[poly.len() - 1][0])
+                .hypot(poly[0][1] - poly[poly.len() - 1][1])
+                < 1e-2;
+            let pts = if closed {
+                &poly[..poly.len() - 1]
+            } else {
+                &poly[..]
+            };
+            push(&[
+                "0",
+                "LWPOLYLINE",
+                "8",
+                layer,
+                "6",
+                ltype,
+                "90",
+                &pts.len().to_string(),
+                "70",
+                if closed { "1" } else { "0" },
+            ]);
             for p in pts {
                 push(&["10", &fmt_dec(p[0], dec), "20", &fmt_dec(p[1], dec)]);
             }
@@ -636,16 +823,105 @@ pub fn format_view_dxf(view: &Projected2d, unit: LengthUnit) -> String {
     let scaled = scaled_view(view, unit);
     let view = &scaled;
     let insunits = unit.dxf_insunits().to_string();
-    let (dash_mm, gap_mm) = dash_gap((view.size[0].max(view.size[1]) * unit.mm_per_unit()).max(10.0));
+    let (dash_mm, gap_mm) =
+        dash_gap((view.size[0].max(view.size[1]) * unit.mm_per_unit()).max(10.0));
     let (dash, gap) = (dash_mm / unit.mm_per_unit(), gap_mm / unit.mm_per_unit());
     let pattern = dash + gap;
     let dec = unit_decimals(unit);
-    let (pattern, dash_s, gap_s) = (fmt_dec(pattern, dec), fmt_dec(dash, dec), fmt_dec(-gap, dec));
+    let (pattern, dash_s, gap_s) = (
+        fmt_dec(pattern, dec),
+        fmt_dec(dash, dec),
+        fmt_dec(-gap, dec),
+    );
     let mut lines: Vec<String> = [
-        "0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", &insunits, "0", "ENDSEC", "0", "SECTION", "2", "TABLES", "0", "TABLE", "2", "LTYPE", "70", "2", "0", "LTYPE", "2", "CONTINUOUS", "70", "0", "3",
-        "Solid line", "72", "65", "73", "0", "40", "0.0", "0", "LTYPE", "2", "HIDDEN", "70", "0", "3", "Hidden __ __", "72", "65", "73", "2", "40", &pattern, "49", &dash_s, "49", &gap_s, "0", "ENDTAB", "0",
-        "TABLE", "2", "LAYER", "70", "2", "0", "LAYER", "2", "0", "70", "0", "62", "7", "6", "CONTINUOUS", "0", "LAYER", "2", "HIDDEN", "70", "0", "62", "8", "6", "HIDDEN", "0", "ENDTAB", "0", "ENDSEC", "0",
-        "SECTION", "2", "ENTITIES",
+        "0",
+        "SECTION",
+        "2",
+        "HEADER",
+        "9",
+        "$INSUNITS",
+        "70",
+        &insunits,
+        "0",
+        "ENDSEC",
+        "0",
+        "SECTION",
+        "2",
+        "TABLES",
+        "0",
+        "TABLE",
+        "2",
+        "LTYPE",
+        "70",
+        "2",
+        "0",
+        "LTYPE",
+        "2",
+        "CONTINUOUS",
+        "70",
+        "0",
+        "3",
+        "Solid line",
+        "72",
+        "65",
+        "73",
+        "0",
+        "40",
+        "0.0",
+        "0",
+        "LTYPE",
+        "2",
+        "HIDDEN",
+        "70",
+        "0",
+        "3",
+        "Hidden __ __",
+        "72",
+        "65",
+        "73",
+        "2",
+        "40",
+        &pattern,
+        "49",
+        &dash_s,
+        "49",
+        &gap_s,
+        "0",
+        "ENDTAB",
+        "0",
+        "TABLE",
+        "2",
+        "LAYER",
+        "70",
+        "2",
+        "0",
+        "LAYER",
+        "2",
+        "0",
+        "70",
+        "0",
+        "62",
+        "7",
+        "6",
+        "CONTINUOUS",
+        "0",
+        "LAYER",
+        "2",
+        "HIDDEN",
+        "70",
+        "0",
+        "62",
+        "8",
+        "6",
+        "HIDDEN",
+        "0",
+        "ENDTAB",
+        "0",
+        "ENDSEC",
+        "0",
+        "SECTION",
+        "2",
+        "ENTITIES",
     ]
     .iter()
     .map(|s| (*s).to_owned())
@@ -661,33 +937,78 @@ mod tests {
     use super::*;
     use crate::BBox;
 
-    const ID: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    const ID: [f64; 16] = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
 
     fn box_mesh(w: f32, d: f32, h: f32) -> DisplayMesh {
-        let v = [[0.0, 0.0, 0.0], [w, 0.0, 0.0], [w, d, 0.0], [0.0, d, 0.0], [0.0, 0.0, h], [w, 0.0, h], [w, d, h], [0.0, d, h]];
-        let indices = vec![0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 1, 2, 6, 1, 6, 5];
-        let edges: Vec<f32> = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
-            .iter()
-            .flat_map(|&(a, b)| [v[a], v[b]].concat())
-            .collect();
+        let v = [
+            [0.0, 0.0, 0.0],
+            [w, 0.0, 0.0],
+            [w, d, 0.0],
+            [0.0, d, 0.0],
+            [0.0, 0.0, h],
+            [w, 0.0, h],
+            [w, d, h],
+            [0.0, d, h],
+        ];
+        let indices = vec![
+            0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4,
+            7, 1, 2, 6, 1, 6, 5,
+        ];
+        let edges: Vec<f32> = [
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (3, 0),
+            (4, 5),
+            (5, 6),
+            (6, 7),
+            (7, 4),
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 7),
+        ]
+        .iter()
+        .flat_map(|&(a, b)| [v[a], v[b]].concat())
+        .collect();
         DisplayMesh {
             positions: v.concat(),
             normals: vec![],
+            uv: Vec::new(),
             indices,
             faces: vec![],
             edge_ranges: vec![],
             edges,
             volume: f64::from(w * d * h),
-            bbox: BBox { min: [0.0; 3], max: [f64::from(w), f64::from(d), f64::from(h)] },
+            bbox: BBox {
+                min: [0.0; 3],
+                max: [f64::from(w), f64::from(d), f64::from(h)],
+            },
         }
     }
 
     #[test]
     fn top_view_is_one_to_one_orthographic_rectangle() {
         let m = box_mesh(20.0, 10.0, 5.0);
-        let solids = [ViewSolid { mesh: &m, world: ID }];
-        let p = project_view_2d(&solids, &[], [10.0, 5.0, 100.0], [10.0, 5.0, 0.0], [0.0, 1.0, 0.0], ProjectOpts::default());
-        assert!((p.size[0] - 20.0).abs() < 1e-6 && (p.size[1] - 10.0).abs() < 1e-6, "{:?}", p.size);
+        let solids = [ViewSolid {
+            mesh: &m,
+            world: ID,
+        }];
+        let p = project_view_2d(
+            &solids,
+            &[],
+            [10.0, 5.0, 100.0],
+            [10.0, 5.0, 0.0],
+            [0.0, 1.0, 0.0],
+            ProjectOpts::default(),
+        );
+        assert!(
+            (p.size[0] - 20.0).abs() < 1e-6 && (p.size[1] - 10.0).abs() < 1e-6,
+            "{:?}",
+            p.size
+        );
         assert_eq!(p.polylines.len(), 1);
         assert!(p.hidden_polylines.is_empty());
         assert!(is_closed(&p.polylines[0]));
@@ -696,13 +1017,42 @@ mod tests {
     #[test]
     fn oblique_view_has_hidden_lines_and_both_formats() {
         let m = box_mesh(20.0, 10.0, 5.0);
-        let solids = [ViewSolid { mesh: &m, world: ID }];
-        let p = project_view_2d(&solids, &[], [60.0, -80.0, 50.0], [10.0, 5.0, 2.5], [0.0, 0.0, 1.0], ProjectOpts::default());
-        assert!(!p.polylines.is_empty() && !p.hidden_polylines.is_empty(), "vis {} hid {}", p.polylines.len(), p.hidden_polylines.len());
-        let no_hidden = project_view_2d(&solids, &[], [60.0, -80.0, 50.0], [10.0, 5.0, 2.5], [0.0, 0.0, 1.0], ProjectOpts { include_hidden: false, ..Default::default() });
+        let solids = [ViewSolid {
+            mesh: &m,
+            world: ID,
+        }];
+        let p = project_view_2d(
+            &solids,
+            &[],
+            [60.0, -80.0, 50.0],
+            [10.0, 5.0, 2.5],
+            [0.0, 0.0, 1.0],
+            ProjectOpts::default(),
+        );
+        assert!(
+            !p.polylines.is_empty() && !p.hidden_polylines.is_empty(),
+            "vis {} hid {}",
+            p.polylines.len(),
+            p.hidden_polylines.len()
+        );
+        let no_hidden = project_view_2d(
+            &solids,
+            &[],
+            [60.0, -80.0, 50.0],
+            [10.0, 5.0, 2.5],
+            [0.0, 0.0, 1.0],
+            ProjectOpts {
+                include_hidden: false,
+                ..Default::default()
+            },
+        );
         assert!(no_hidden.hidden_polylines.is_empty());
         let svg = format_view_svg(&p, 2.0, LengthUnit::Mm);
-        assert!(svg.contains("<g id=\"HIDDEN\">") && svg.contains("<g id=\"VISIBLE\">") && svg.contains("mm\" height=\""));
+        assert!(
+            svg.contains("<g id=\"HIDDEN\">")
+                && svg.contains("<g id=\"VISIBLE\">")
+                && svg.contains("mm\" height=\"")
+        );
         let dxf = format_view_dxf(&p, LengthUnit::Mm);
         assert!(dxf.contains("$INSUNITS") && dxf.ends_with("EOF") && dxf.contains("HIDDEN"));
     }
@@ -713,21 +1063,66 @@ mod tests {
         let mut moved = ID;
         moved[12] = 500.0;
         moved[13] = -300.0;
-        let p = project_view_2d(&[ViewSolid { mesh: &m, world: moved }], &[], [510.0, -295.0, 100.0], [510.0, -295.0, 0.0], [0.0, 1.0, 0.0], ProjectOpts::default());
+        let p = project_view_2d(
+            &[ViewSolid {
+                mesh: &m,
+                world: moved,
+            }],
+            &[],
+            [510.0, -295.0, 100.0],
+            [510.0, -295.0, 0.0],
+            [0.0, 1.0, 0.0],
+            ProjectOpts::default(),
+        );
         assert!((p.size[0] - 20.0).abs() < 1e-6 && (p.size[1] - 10.0).abs() < 1e-6);
-        let sk = ViewSketch { polylines: vec![vec![[0.0, 0.0], [30.0, 0.0], [30.0, 15.0], [0.0, 15.0], [0.0, 0.0]]], world: ID };
-        let p = project_view_2d(&[], &[sk], [15.0, 7.5, 100.0], [15.0, 7.5, 0.0], [0.0, 1.0, 0.0], ProjectOpts::default());
+        let sk = ViewSketch {
+            polylines: vec![vec![
+                [0.0, 0.0],
+                [30.0, 0.0],
+                [30.0, 15.0],
+                [0.0, 15.0],
+                [0.0, 0.0],
+            ]],
+            world: ID,
+        };
+        let p = project_view_2d(
+            &[],
+            &[sk],
+            [15.0, 7.5, 100.0],
+            [15.0, 7.5, 0.0],
+            [0.0, 1.0, 0.0],
+            ProjectOpts::default(),
+        );
         assert_eq!(p.polylines.len(), 1);
         assert!((p.size[0] - 30.0).abs() < 1e-6 && (p.size[1] - 15.0).abs() < 1e-6);
         assert!(p.hidden_polylines.is_empty());
         let svg = format_view_svg(&p, 2.0, LengthUnit::Mm);
-        assert!(svg.contains("width=\"34mm\" height=\"19mm\"") && svg.contains("Z"), "{svg}");
+        assert!(
+            svg.contains("width=\"34mm\" height=\"19mm\"") && svg.contains("Z"),
+            "{svg}"
+        );
     }
 
     #[test]
     fn svg_dxf_units_scale_and_declare() {
-        let sk = ViewSketch { polylines: vec![vec![[0.0, 0.0], [25.4, 0.0], [25.4, 12.7], [0.0, 12.7], [0.0, 0.0]]], world: ID };
-        let p = project_view_2d(&[], &[sk], [12.7, 6.35, 100.0], [12.7, 6.35, 0.0], [0.0, 1.0, 0.0], ProjectOpts::default());
+        let sk = ViewSketch {
+            polylines: vec![vec![
+                [0.0, 0.0],
+                [25.4, 0.0],
+                [25.4, 12.7],
+                [0.0, 12.7],
+                [0.0, 0.0],
+            ]],
+            world: ID,
+        };
+        let p = project_view_2d(
+            &[],
+            &[sk],
+            [12.7, 6.35, 100.0],
+            [12.7, 6.35, 0.0],
+            [0.0, 1.0, 0.0],
+            ProjectOpts::default(),
+        );
         // in：25.4mm 寬 + 兩側 2mm 邊界 = 29.4mm = 1.15748in
         let svg = format_view_svg(&p, 2.0, LengthUnit::In);
         assert!(svg.contains("width=\"1.15748in\""), "{svg}");
@@ -738,9 +1133,20 @@ mod tests {
         let svg = format_view_svg(&p, 2.0, LengthUnit::M);
         assert!(svg.contains("width=\"29.4mm\""), "{svg}");
         // DXF 七種單位宣告與座標縮放
-        for (unit, code) in [(LengthUnit::In, "1"), (LengthUnit::Ft, "2"), (LengthUnit::Mi, "3"), (LengthUnit::Mm, "4"), (LengthUnit::Cm, "5"), (LengthUnit::M, "6"), (LengthUnit::Km, "7")] {
+        for (unit, code) in [
+            (LengthUnit::In, "1"),
+            (LengthUnit::Ft, "2"),
+            (LengthUnit::Mi, "3"),
+            (LengthUnit::Mm, "4"),
+            (LengthUnit::Cm, "5"),
+            (LengthUnit::M, "6"),
+            (LengthUnit::Km, "7"),
+        ] {
             let dxf = format_view_dxf(&p, unit);
-            assert!(dxf.contains(&format!("$INSUNITS\n70\n{code}")), "{unit:?} {dxf}");
+            assert!(
+                dxf.contains(&format!("$INSUNITS\n70\n{code}")),
+                "{unit:?} {dxf}"
+            );
         }
         let dxf = format_view_dxf(&p, LengthUnit::In);
         assert!(dxf.contains("\n1\n") || dxf.contains("1.0"), "{dxf}");
@@ -748,7 +1154,14 @@ mod tests {
 
     #[test]
     fn nothing_to_project_is_empty() {
-        let p = project_view_2d(&[], &[], [0.0, 0.0, 10.0], [0.0; 3], [0.0, 1.0, 0.0], ProjectOpts::default());
+        let p = project_view_2d(
+            &[],
+            &[],
+            [0.0, 0.0, 10.0],
+            [0.0; 3],
+            [0.0, 1.0, 0.0],
+            ProjectOpts::default(),
+        );
         assert!(p.is_empty() && p.size == [0.0, 0.0]);
         assert_eq!(fmt4(-0.00001), "0");
         assert_eq!(fmt4(2.5), "2.5");

@@ -4,25 +4,66 @@ use std::sync::{Mutex, OnceLock};
 use wasm_bindgen::JsCast;
 
 pub enum WebAction {
-    OpenD123 { name: String, bytes: Vec<u8> },
-    Import2d { name: String, bytes: Vec<u8> },
-    ImportStl { name: String, bytes: Vec<u8> },
-    ImportStep { name: String, bytes: Vec<u8> },
+    OpenD123 {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    Import2d {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    ImportStl {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    ImportStep {
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// 組裝匯入；target 為 None 是新匯入，Some(id) 是重新匯入該組裝節點
-    ImportStepAssembly { name: String, bytes: Vec<u8>, target: Option<String> },
-    Import123dx { name: String, bytes: Vec<u8> },
-    ImportGlb { name: String, bytes: Vec<u8> },
+    ImportStepAssembly {
+        name: String,
+        bytes: Vec<u8>,
+        target: Option<String>,
+    },
+    Import123dx {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    ImportGlb {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    /// 自訂貼圖上傳（0.3 階段 C，png/jpeg）
+    UploadTexture {
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// 使用者上傳的字型檔（.ttf／.otf／.ttc），只存記憶體
-    LoadFont { name: String, bytes: Vec<u8> },
+    LoadFont {
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// showSaveFilePicker 寫檔完成；project=true 是存 .d123，
     /// message 是匯出完成訊息（存檔訊息由畫面端依 name 組）
-    SaveFinished { name: String, project: bool, message: Option<String> },
+    SaveFinished {
+        name: String,
+        project: bool,
+        message: Option<String>,
+    },
     /// 瀏覽器不支援 showSaveFilePicker（Firefox／Safari）或 picker
     /// 呼叫失敗（例如匯出完成時已無使用者手勢）：bytes 交回畫面端
     /// 先跳命名對話框，確認後再以該檔名下載
-    SaveNeedsName { name: String, bytes: Vec<u8>, project: bool, message: Option<String> },
+    SaveNeedsName {
+        name: String,
+        bytes: Vec<u8>,
+        project: bool,
+        message: Option<String>,
+    },
     /// 使用者在儲存視窗按取消
-    SaveCancelled { project: bool },
+    SaveCancelled {
+        project: bool,
+    },
 }
 
 fn action_queue() -> &'static Mutex<Vec<WebAction>> {
@@ -112,7 +153,9 @@ fn js_call(
     }
 }
 
-async fn js_await(v: wasm_bindgen::JsValue) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue> {
+async fn js_await(
+    v: wasm_bindgen::JsValue,
+) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue> {
     let promise = v.dyn_into::<js_sys::Promise>()?;
     wasm_bindgen_futures::JsFuture::from(promise).await
 }
@@ -126,7 +169,11 @@ enum PickerError {
 /// 副檔名類型讓使用者選位置命名，寫入後回傳實際檔名。
 async fn picker_save(filename: &str, bytes: &[u8]) -> Result<String, PickerError> {
     let window = web_sys::window().ok_or(PickerError::Failed)?;
-    let ext = filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    let ext = filename
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
     let mime = match ext.as_str() {
         "png" => "image/png",
         "svg" => "image/svg+xml",
@@ -159,15 +206,22 @@ async fn picker_save(filename: &str, bytes: &[u8]) -> Result<String, PickerError
     )
     .await
     .map_err(|e| {
-        let name = js_get(&e, "name").and_then(|v| v.as_string()).unwrap_or_default();
-        if name == "AbortError" { PickerError::Cancelled } else { PickerError::Failed }
+        let name = js_get(&e, "name")
+            .and_then(|v| v.as_string())
+            .unwrap_or_default();
+        if name == "AbortError" {
+            PickerError::Cancelled
+        } else {
+            PickerError::Failed
+        }
     })?;
     let name = js_get(&handle, "name")
         .and_then(|v| v.as_string())
         .unwrap_or_else(|| filename.to_owned());
-    let writable = js_await(js_call(&handle, "createWritable", None).map_err(|_| PickerError::Failed)?)
-        .await
-        .map_err(|_| PickerError::Failed)?;
+    let writable =
+        js_await(js_call(&handle, "createWritable", None).map_err(|_| PickerError::Failed)?)
+            .await
+            .map_err(|_| PickerError::Failed)?;
     let data = js_sys::Uint8Array::from(bytes);
     js_await(js_call(&writable, "write", Some(&data)).map_err(|_| PickerError::Failed)?)
         .await
@@ -195,17 +249,29 @@ pub fn save_bytes(
     message: Option<String>,
 ) {
     if !has_save_picker() {
-        push_action(WebAction::SaveNeedsName { name: filename, bytes, project, message });
+        push_action(WebAction::SaveNeedsName {
+            name: filename,
+            bytes,
+            project,
+            message,
+        });
         ctx.request_repaint();
         return;
     }
     wasm_bindgen_futures::spawn_local(async move {
         let action = match picker_save(&filename, &bytes).await {
-            Ok(name) => WebAction::SaveFinished { name, project, message },
+            Ok(name) => WebAction::SaveFinished {
+                name,
+                project,
+                message,
+            },
             Err(PickerError::Cancelled) => WebAction::SaveCancelled { project },
-            Err(PickerError::Failed) => {
-                WebAction::SaveNeedsName { name: filename, bytes, project, message }
-            }
+            Err(PickerError::Failed) => WebAction::SaveNeedsName {
+                name: filename,
+                bytes,
+                project,
+                message,
+            },
         };
         push_action(action);
         ctx.request_repaint();
@@ -219,14 +285,18 @@ pub async fn detect_supported_backends() -> wgpu::Backends {
     };
     let nav = window.navigator();
     let gpu = js_sys::Reflect::get(&nav, &wasm_bindgen::JsValue::from_str("gpu")).ok();
-    let has_gpu = gpu.as_ref().is_some_and(|v| !v.is_undefined() && !v.is_null());
+    let has_gpu = gpu
+        .as_ref()
+        .is_some_and(|v| !v.is_undefined() && !v.is_null());
     if !has_gpu {
         return wgpu::Backends::GL;
     }
     // 進一步確認 requestAdapter() 真的能取得 adapter（部分舊 GPU 雖有 navigator.gpu 但 adapter 為 null）
     let req_fn = gpu
         .as_ref()
-        .and_then(|g| js_sys::Reflect::get(g, &wasm_bindgen::JsValue::from_str("requestAdapter")).ok())
+        .and_then(|g| {
+            js_sys::Reflect::get(g, &wasm_bindgen::JsValue::from_str("requestAdapter")).ok()
+        })
         .and_then(|f| f.dyn_into::<js_sys::Function>().ok());
     if let (Some(g), Some(f)) = (gpu.as_ref(), req_fn)
         && let Ok(promise_val) = f.call0(g)
@@ -271,7 +341,11 @@ pub fn init_cadrum_wasm() {
 /// 瀏覽器 localStorage 讀取（偏好持久化：語系、預設單位）。
 /// 任何失敗（隱私模式、被封鎖）都靜默回 None，不影響啟動。
 pub fn local_storage_get(key: &str) -> Option<String> {
-    web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
+    web_sys::window()?
+        .local_storage()
+        .ok()??
+        .get_item(key)
+        .ok()?
 }
 
 pub fn local_storage_set(key: &str, value: &str) {

@@ -317,6 +317,7 @@ mod tests {
         DisplayMesh {
             positions: c.iter().flat_map(|p| [p[0], p[1], 0.0]).collect(),
             normals: [0.0, 0.0, 1.0].repeat(4),
+            uv: Vec::new(),
             indices: vec![0, 1, 2, 0, 2, 3],
             faces: vec![FaceRange { start: 0, count: 2 }],
             edges,

@@ -250,6 +250,7 @@ pub fn tessellate(surface: &NurbsSurfaceData, tolerance: f64) -> Result<DisplayM
     Ok(DisplayMesh {
         positions,
         normals,
+        uv: Vec::new(),
         indices,
         faces: vec![FaceRange { start: 0, count: tris as u32 }],
         edges,

@@ -190,6 +190,7 @@ mod tests {
         DisplayMesh {
             positions: vec![0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 10.0, 0.0],
             normals: vec![],
+            uv: Vec::new(),
             indices: vec![0, 1, 2, 0, 2, 3],
             faces: vec![FaceRange { start: 0, count: 2 }],
             edges: vec![
@@ -262,6 +263,7 @@ mod tests {
         let mesh = DisplayMesh {
             positions: vec![],
             normals: vec![],
+            uv: Vec::new(),
             indices: vec![],
             faces: vec![],
             edges: edges_data,
@@ -279,6 +281,7 @@ mod tests {
         let mesh = DisplayMesh {
             positions: vec![0.0, 0.0, 0.0],
             normals: vec![],
+            uv: Vec::new(),
             indices: vec![0, 1, 2],
             faces: vec![FaceRange { start: 5, count: 3 }],
             edges: vec![0.0, 0.0, 0.0],

@@ -1,7 +1,10 @@
 //! 獨立 UI 元件預覽器（零 OCCT 依賴，驗證字型、主題、材質球／色環與 IME 數值元件用）。
 use eframe::egui;
-use ui_kit::material_ui::{material_picker_contents, MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts};
-use ui_kit::{configure_style_and_fonts, num_field_unit, toolbar_button, LIGHT_CAD};
+use ui_kit::material_ui::{
+    MaterialNames, MaterialPickerAction, MaterialPickerState, MaterialTexts,
+    material_picker_contents,
+};
+use ui_kit::{LIGHT_CAD, configure_style_and_fonts, num_field_unit, toolbar_button};
 
 // 預覽器沒有語系切換，直接傳入繁體中文（與其他預覽文字一致）
 const MATERIAL_TEXTS: MaterialTexts<'static> = MaterialTexts {
@@ -15,6 +18,12 @@ const MATERIAL_TEXTS: MaterialTexts<'static> = MaterialTexts {
     preset_hover_fmt: "{category}：{name}",
     custom_title: "自訂材質",
     custom_delete: "刪除",
+    builtin_title: "內建貼圖",
+    upload_texture: "上傳貼圖（PNG/JPEG）…",
+    metallic_label: "金屬度",
+    roughness_label: "粗糙度",
+    clearcoat_label: "清漆",
+    texture_scale_label: "貼圖比例（mm／張）",
 };
 
 struct GalleryApp {
@@ -43,7 +52,10 @@ impl eframe::App for GalleryApp {
             ui.heading("Drawing123D V17 — UI Kit 預覽器（無 OCCT 快速迭代）");
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                for (idx, name) in ["方塊", "圓柱", "球體", "螺紋", "聯集", "差集"].iter().enumerate() {
+                for (idx, name) in ["方塊", "圓柱", "球體", "螺紋", "聯集", "差集"]
+                    .iter()
+                    .enumerate()
+                {
                     if toolbar_button(ui, name, self.active_tool == idx).clicked() {
                         self.active_tool = idx;
                     }
@@ -55,18 +67,36 @@ impl eframe::App for GalleryApp {
                 self.last_committed = Some(v);
             }
             if let Some(v) = self.last_committed {
-                ui.label(egui::RichText::new(format!("已確認數值：{v} mm")).color(LIGHT_CAD.ok_green));
+                ui.label(
+                    egui::RichText::new(format!("已確認數值：{v} mm")).color(LIGHT_CAD.ok_green),
+                );
             }
             ui.separator();
             ui.strong("材質球與 HSV 色環元件預覽");
-            match material_picker_contents(ui, &mut self.mat_picker, true, &MATERIAL_TEXTS, &MaterialNames::default(), &[]) {
+            match material_picker_contents(
+                ui,
+                &mut self.mat_picker,
+                true,
+                &MATERIAL_TEXTS,
+                &MaterialNames::default(),
+                &[],
+                &[],
+            ) {
                 MaterialPickerAction::Commit { mat, color } => {
-                    self.mat_status = format!("已套用：{} / {}（疊加：{}）", mat.preset, color, mat.overlay);
+                    self.mat_status = format!(
+                        "已套用：{} / {}（疊加：{}）",
+                        mat.preset, color, mat.overlay
+                    );
                 }
                 MaterialPickerAction::Preview { mat, color } => {
                     self.mat_status = format!("預覽中：{} / {}", mat.preset, color);
                 }
                 MaterialPickerAction::DeleteCustom { .. } => {}
+                MaterialPickerAction::ApplyBuiltin { builtin_id } => {
+                    self.mat_status = format!("內建貼圖：{builtin_id}");
+                }
+                MaterialPickerAction::UploadTexture => {}
+                MaterialPickerAction::EditCustom { .. } => {}
                 MaterialPickerAction::None => {}
             }
             ui.label(egui::RichText::new(&self.mat_status).color(LIGHT_CAD.accent));

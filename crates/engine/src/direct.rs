@@ -1,12 +1,12 @@
 //! V17 行程內直連幾何核心（實作 kernel_api::GeometryKernel，零 wire 編解碼負擔）與背景執行緒工作佇列。
-use crate::{mesh_bool, mesh_volume, prim, CACHE_LIMIT, HEAVY_FACES};
+use crate::{CACHE_LIMIT, HEAVY_FACES, mesh_bool, mesh_volume, prim};
 use cadrum::d123::Shape;
 use geom::sketch::{arc_from_3, classify_contours, dist2, encode_loops};
-use geom::stl::{fill_small_holes, mesh_display_data, write_binary_stl_unit};
+use geom::stl::{fill_small_holes, mesh_display_data_uv, write_binary_stl_unit};
 use geom::{
-    decode_mesh_b64, export_pairs, geom_key, hash_text, rgb_to_hex, BBox, BoolOp, DisplayMesh,
-    ExportItem, FaceRange, Geom, MeshBoolResult, SketchEntity, SketchRegion, StepAssembly,
-    StepAssemblyInstance, StepImport, Transform, Vec2, WeldedMesh,
+    BBox, BoolOp, DisplayMesh, ExportItem, FaceRange, Geom, MeshBoolResult, SketchEntity,
+    SketchRegion, StepAssembly, StepAssemblyInstance, StepImport, Transform, Vec2, WeldedMesh,
+    decode_mesh_b64, export_pairs, geom_key, hash_text, rgb_to_hex,
 };
 use kernel_api::{GeometryKernel, MeshOutput, MeshToStepResult};
 use std::collections::{HashMap, HashSet};
@@ -23,7 +23,9 @@ static PROJ_ID_SEQ: AtomicU64 = AtomicU64::new(1);
 static STEP_LOCK: Mutex<()> = Mutex::new(());
 
 pub(crate) fn step_lock() -> MutexGuard<'static, ()> {
-    STEP_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    STEP_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn read_step(data: &[u8]) -> Result<Shape, String> {
@@ -39,7 +41,8 @@ pub(crate) fn write_step(shape: &Shape) -> Result<Vec<u8>, String> {
 /// 焊接網格 → 實體（先補小洞）。回傳（形體、補洞後網格、還原的平面數、圓柱數）。
 fn solid_from_mesh(mesh: &WeldedMesh, mode: u32) -> Result<(Shape, WeldedMesh, u32, u32), String> {
     let filled = fill_small_holes(mesh).mesh;
-    let (shape, planes, cylinders) = Shape::mesh_solid(&mesh.positions, &mesh.indices, &filled.indices, mode)?;
+    let (shape, planes, cylinders) =
+        Shape::mesh_solid(&mesh.positions, &mesh.indices, &filled.indices, mode)?;
     Ok((shape, filled, planes, cylinders))
 }
 
@@ -48,7 +51,11 @@ fn next_proj_id() -> String {
     format!("p_{n}")
 }
 
-fn encode_text_data(contours: &[Vec<Vec2>], dist: f64, embed: Option<f64>) -> Result<(f64, f64, Vec<f64>), String> {
+fn encode_text_data(
+    contours: &[Vec<Vec2>],
+    dist: f64,
+    embed: Option<f64>,
+) -> Result<(f64, f64, Vec<f64>), String> {
     if dist.abs() < 1e-6 {
         return Err("拉伸距離不可為 0".into());
     }
@@ -57,7 +64,13 @@ fn encode_text_data(contours: &[Vec<Vec2>], dist: f64, embed: Option<f64>) -> Re
         return Err("文字沒有可擠出的封閉輪廓".into());
     }
     let z0 = match embed {
-        Some(e) if e.abs() > 0.0 => if dist > 0.0 { -e } else { e },
+        Some(e) if e.abs() > 0.0 => {
+            if dist > 0.0 {
+                -e
+            } else {
+                e
+            }
+        }
         _ => 0.0,
     };
     let z = z0.min(dist);
@@ -113,18 +126,39 @@ impl OcctManifoldKernel {
         for (world, g) in solids {
             meshes.push((self.mesh(g)?.mesh, *world));
         }
-        let view_solids: Vec<geom::view2d::ViewSolid> = meshes.iter().map(|(mesh, world)| geom::view2d::ViewSolid { mesh, world: *world }).collect();
-        let p = geom::view2d::project_view_2d(&view_solids, sketches, cam.0, cam.1, cam.2, geom::view2d::ProjectOpts::default());
+        let view_solids: Vec<geom::view2d::ViewSolid> = meshes
+            .iter()
+            .map(|(mesh, world)| geom::view2d::ViewSolid {
+                mesh,
+                world: *world,
+            })
+            .collect();
+        let p = geom::view2d::project_view_2d(
+            &view_solids,
+            sketches,
+            cam.0,
+            cam.1,
+            cam.2,
+            geom::view2d::ProjectOpts::default(),
+        );
         if p.is_empty() {
             return Err("目前視角沒有可投影的線段".into());
         }
-        let text = if dxf { geom::view2d::format_view_dxf(&p, unit) } else { geom::view2d::format_view_svg(&p, 2.0, unit) };
+        let text = if dxf {
+            geom::view2d::format_view_dxf(&p, unit)
+        } else {
+            geom::view2d::format_view_svg(&p, 2.0, unit)
+        };
         Ok((text, p.size))
     }
 
     fn cache_shape(&mut self, key: String, s: Shape) {
         if self.shapes.len() >= CACHE_LIMIT
-            && let Some(oldest) = self.shapes.iter().min_by_key(|(_, (_, u))| *u).map(|(k, _)| k.clone())
+            && let Some(oldest) = self
+                .shapes
+                .iter()
+                .min_by_key(|(_, (_, u))| *u)
+                .map(|(k, _)| k.clone())
         {
             self.shapes.remove(&oldest);
         }
@@ -132,7 +166,11 @@ impl OcctManifoldKernel {
         self.shapes.insert(key, (s, self.tick));
     }
 
-    fn load_assembly_protos(&mut self, data: &[u8], hash: &str) -> Result<(Vec<Shape>, Vec<StepAssemblyInstance>), String> {
+    fn load_assembly_protos(
+        &mut self,
+        data: &[u8],
+        hash: &str,
+    ) -> Result<(Vec<Shape>, Vec<StepAssemblyInstance>), String> {
         let guard = step_lock();
         let (protos, raw_instances) = Shape::read_step_assembly(data)
             .map_err(|e| format!("無法讀取這個 STEP 檔（格式不正確或已損壞）：{e}"))?;
@@ -161,7 +199,11 @@ impl OcctManifoldKernel {
     /// `degrade`：內螺紋牙溝刀具（Thread profile=2/3）退回底孔圓柱；
     /// 差集切削失敗時自動重試（比照 engine lib.rs 的 wire 路徑）。
     fn build_geom_degrade(&mut self, geom: &Geom, degrade: bool) -> Result<Shape, String> {
-        let key = if degrade { format!("{}#tap", geom_key(geom)) } else { geom_key(geom) };
+        let key = if degrade {
+            format!("{}#tap", geom_key(geom))
+        } else {
+            geom_key(geom)
+        };
         if let Some((s, used)) = self.shapes.get_mut(&key) {
             self.tick += 1;
             *used = self.tick;
@@ -182,27 +224,41 @@ impl OcctManifoldKernel {
                     let vals: Vec<f64> = kind
                         .param_names()
                         .iter()
-                        .map(|name| params.get(*name).or_else(|| defaults.get(*name)).copied().unwrap_or(0.0))
+                        .map(|name| {
+                            params
+                                .get(*name)
+                                .or_else(|| defaults.get(*name))
+                                .copied()
+                                .unwrap_or(0.0)
+                        })
                         .collect();
                     prim(kind.id(), &vals)?
                 }
             }
-            Geom::Bool { op, groups } => {
-                match self.build_bool_geom(*op, groups, degrade) {
-                    Ok(s) => s,
-                    Err(e) if *op == BoolOp::Cut && !degrade
-                        && groups.iter().flatten().any(|o| geom_has_internal_thread(&o.geom)) =>
-                    {
-                        let _ = e;
-                        self.build_bool_geom(*op, groups, true)?
-                    }
-                    Err(e) => return Err(e),
+            Geom::Bool { op, groups } => match self.build_bool_geom(*op, groups, degrade) {
+                Ok(s) => s,
+                Err(e)
+                    if *op == BoolOp::Cut
+                        && !degrade
+                        && groups
+                            .iter()
+                            .flatten()
+                            .any(|o| geom_has_internal_thread(&o.geom)) =>
+                {
+                    let _ = e;
+                    self.build_bool_geom(*op, groups, true)?
                 }
-            }
-            Geom::Imported { data, hash, part, .. } => {
+                Err(e) => return Err(e),
+            },
+            Geom::Imported {
+                data, hash, part, ..
+            } => {
                 if let Some(pid) = part {
                     let (protos, _) = self.load_assembly_protos(data.as_bytes(), hash)?;
-                    protos.get(*pid as usize).cloned().ok_or_else(|| "裝配體零件編號超出範圍".to_owned())?
+                    protos
+                        .get(*pid as usize)
+                        .cloned()
+                        .ok_or_else(|| "裝配體零件編號超出範圍".to_owned())?
                 } else {
                     read_step(data.as_bytes())?
                 }
@@ -211,41 +267,92 @@ impl OcctManifoldKernel {
                 let m = decode_mesh_b64(data)?;
                 solid_from_mesh(&m, 2)?.0
             }
-            Geom::FaceExtrude { base, face, dist, draft, .. } => self.build_geom_degrade(base, degrade)?.face_extrude(*face, *dist, *draft)?,
-            Geom::Fillet { base, edges, r, .. } => self.build_geom_degrade(base, degrade)?.blend(edges, *r, false)?,
-            Geom::Chamfer { base, edges, d, .. } => self.build_geom_degrade(base, degrade)?.blend(edges, *d, true)?,
-            Geom::Shell { base, faces, t, dir, .. } => {
+            Geom::FaceExtrude {
+                base,
+                face,
+                dist,
+                draft,
+                ..
+            } => self
+                .build_geom_degrade(base, degrade)?
+                .face_extrude(*face, *dist, *draft)?,
+            Geom::Fillet { base, edges, r, .. } => self
+                .build_geom_degrade(base, degrade)?
+                .blend(edges, *r, false)?,
+            Geom::Chamfer { base, edges, d, .. } => self
+                .build_geom_degrade(base, degrade)?
+                .blend(edges, *d, true)?,
+            Geom::Shell {
+                base,
+                faces,
+                t,
+                dir,
+                ..
+            } => {
                 let dir_code = match dir.as_deref() {
                     Some("out") => 1,
                     Some("both") => 2,
                     _ => 0,
                 };
-                self.build_geom_degrade(base, degrade)?.shell(faces, *t, dir_code)?
+                self.build_geom_degrade(base, degrade)?
+                    .shell(faces, *t, dir_code)?
             }
-            Geom::EdgeTweak { base, edges, points, delta, .. } => {
+            Geom::EdgeTweak {
+                base,
+                edges,
+                points,
+                delta,
+                ..
+            } => {
                 let pts: Vec<f64> = points.iter().flat_map(|p| p.iter().copied()).collect();
-                self.build_geom_degrade(base, degrade)?.edge_tweak(edges, &pts, *delta)?
+                self.build_geom_degrade(base, degrade)?
+                    .edge_tweak(edges, &pts, *delta)?
             }
-            Geom::Extrude { profile, dist, draft } => {
+            Geom::Extrude {
+                profile,
+                dist,
+                draft,
+            } => {
                 let loops = encode_loops(&profile.entities);
                 Shape::extrude(&loops, profile.point, *dist, *draft)?
             }
-            Geom::Revolve { profile, axis, angle } => {
-                let dlen = (axis.d[0] * axis.d[0] + axis.d[1] * axis.d[1] + axis.d[2] * axis.d[2]).sqrt();
+            Geom::Revolve {
+                profile,
+                axis,
+                angle,
+            } => {
+                let dlen =
+                    (axis.d[0] * axis.d[0] + axis.d[1] * axis.d[1] + axis.d[2] * axis.d[2]).sqrt();
                 if dlen < 1e-9 {
                     return Err("旋轉軸方向向量不可為零".into());
                 }
                 let loops = encode_loops(&profile.entities);
-                let ax6 = [axis.p[0], axis.p[1], axis.p[2], axis.d[0] / dlen, axis.d[1] / dlen, axis.d[2] / dlen];
+                let ax6 = [
+                    axis.p[0],
+                    axis.p[1],
+                    axis.p[2],
+                    axis.d[0] / dlen,
+                    axis.d[1] / dlen,
+                    axis.d[2] / dlen,
+                ];
                 Shape::revolve(&loops, profile.point, &ax6, *angle)?
             }
-            Geom::TextExtrude { contours, dist, embed, .. } => {
+            Geom::TextExtrude {
+                contours,
+                dist,
+                embed,
+                ..
+            } => {
                 let (z, height, data) = encode_text_data(contours, *dist, *embed)?;
                 Shape::text(&data, z, height)?
             }
             // 開放曲面不是實體，直接回報；封口曲面寫成 STEP 後走既有的讀取流程（同一把 STEP_LOCK）
-            Geom::Nurbs { capped: false, .. } => return Err("開放曲面不是實體，無法做布林、特徵或匯出 STEP".into()),
-            Geom::Nurbs { surface, .. } => read_step(geom::nurbs_step::solid_step(surface)?.as_bytes())?,
+            Geom::Nurbs { capped: false, .. } => {
+                return Err("開放曲面不是實體，無法做布林、特徵或匯出 STEP".into());
+            }
+            Geom::Nurbs { surface, .. } => {
+                read_step(geom::nurbs_step::solid_step(surface)?.as_bytes())?
+            }
         };
         self.cache_shape(key, s.clone());
         Ok(s)
@@ -329,7 +436,10 @@ impl OcctManifoldKernel {
                             parts.push(self.build_geom_degrade(&geom, degrade)?.transform(&m)?);
                         }
                         None => {
-                            parts.push(self.build_geom_degrade(&operand.geom, degrade)?.transform(&operand.m)?);
+                            parts.push(
+                                self.build_geom_degrade(&operand.geom, degrade)?
+                                    .transform(&operand.m)?,
+                            );
                         }
                     },
                 }
@@ -491,7 +601,13 @@ impl OcctManifoldKernel {
                     }
                 }
             }
-            parts.push(StepImport { name: p.name, data: p.step, hash, color: p.color, asm });
+            parts.push(StepImport {
+                name: p.name,
+                data: p.step,
+                hash,
+                color: p.color,
+                asm,
+            });
         }
 
         if parts.is_empty() {
@@ -501,7 +617,12 @@ impl OcctManifoldKernel {
                 skipped.join("；")
             });
         }
-        Ok(Imported123dx { parts, meshes, skipped, bad_faces })
+        Ok(Imported123dx {
+            parts,
+            meshes,
+            skipped,
+            bad_faces,
+        })
     }
 }
 
@@ -517,11 +638,13 @@ pub struct Imported123dx {
 fn geom_has_internal_thread(g: &Geom) -> bool {
     match g {
         Geom::Prim { kind, params } => {
-            *kind == geom::PrimKind::Thread && matches!(params.get("profile"), Some(&2.0) | Some(&3.0))
+            *kind == geom::PrimKind::Thread
+                && matches!(params.get("profile"), Some(&2.0) | Some(&3.0))
         }
-        Geom::Bool { groups, .. } => {
-            groups.iter().flatten().any(|o| geom_has_internal_thread(&o.geom))
-        }
+        Geom::Bool { groups, .. } => groups
+            .iter()
+            .flatten()
+            .any(|o| geom_has_internal_thread(&o.geom)),
         Geom::FaceExtrude { base, .. }
         | Geom::Fillet { base, .. }
         | Geom::Chamfer { base, .. }
@@ -535,11 +658,16 @@ fn geom_has_internal_thread(g: &Geom) -> bool {
 fn geom_internal_thread_turns(g: &Geom) -> f64 {
     match g {
         Geom::Prim { kind, params }
-            if *kind == geom::PrimKind::Thread && matches!(params.get("profile"), Some(&2.0) | Some(&3.0)) =>
+            if *kind == geom::PrimKind::Thread
+                && matches!(params.get("profile"), Some(&2.0) | Some(&3.0)) =>
         {
             let h = params.get("h").copied().unwrap_or(0.0);
             let pitch = params.get("pitch").copied().unwrap_or(0.0);
-            if pitch > 0.0 && h > 0.0 { h / pitch } else { 0.0 }
+            if pitch > 0.0 && h > 0.0 {
+                h / pitch
+            } else {
+                0.0
+            }
         }
         Geom::Bool { groups, .. } => groups
             .iter()
@@ -558,8 +686,11 @@ fn geom_internal_thread_turns(g: &Geom) -> f64 {
 /// 可分段的長牙刀資訊：頂層內螺紋 Thread prim 且圈數 > 40 時
 /// 回傳（小徑半徑, 牙長），否則 None。
 fn long_thread_info(g: &Geom) -> Option<(f64, f64)> {
-    let Geom::Prim { kind, params } = g else { return None };
-    if *kind != geom::PrimKind::Thread || !matches!(params.get("profile"), Some(&2.0) | Some(&3.0)) {
+    let Geom::Prim { kind, params } = g else {
+        return None;
+    };
+    if *kind != geom::PrimKind::Thread || !matches!(params.get("profile"), Some(&2.0) | Some(&3.0))
+    {
         return None;
     }
     let pitch = params.get("pitch").copied().unwrap_or(0.0);
@@ -579,7 +710,9 @@ fn shifted_tap(
     m: &[f64; 16],
     threads: &[([f64; 16], f64, f64)],
 ) -> Option<Option<(Geom, [f64; 16])>> {
-    let Geom::Prim { kind, params } = g else { return None };
+    let Geom::Prim { kind, params } = g else {
+        return None;
+    };
     if *kind != geom::PrimKind::Cylinder {
         return None;
     }
@@ -597,7 +730,13 @@ fn shifted_tap(
     sm[12] += thread_h * m[8];
     sm[13] += thread_h * m[9];
     sm[14] += thread_h * m[10];
-    Some(Some((Geom::Prim { kind: *kind, params: p }, sm)))
+    Some(Some((
+        Geom::Prim {
+            kind: *kind,
+            params: p,
+        },
+        sm,
+    )))
 }
 
 /// 長牙型刀具分段：頂層內螺紋 Thread prim 且圈數 > 40 時，切成
@@ -608,8 +747,11 @@ fn shifted_tap(
 /// （見 build_bool_geom）。回傳 (段幾何, 段矩陣＝原矩陣∘沿刀
 /// 具局部 +Z 平移段偏移)。不符合分段條件回 None。
 fn thread_cutter_segments(g: &Geom, m: &[f64; 16]) -> Option<Vec<(Geom, [f64; 16])>> {
-    let Geom::Prim { kind, params } = g else { return None };
-    if *kind != geom::PrimKind::Thread || !matches!(params.get("profile"), Some(&2.0) | Some(&3.0)) {
+    let Geom::Prim { kind, params } = g else {
+        return None;
+    };
+    if *kind != geom::PrimKind::Thread || !matches!(params.get("profile"), Some(&2.0) | Some(&3.0))
+    {
         return None;
     }
     let pitch = params.get("pitch").copied().unwrap_or(0.0);
@@ -628,7 +770,13 @@ fn thread_cutter_segments(g: &Geom, m: &[f64; 16]) -> Option<Vec<(Geom, [f64; 16
         sm[12] += offset * m[8];
         sm[13] += offset * m[9];
         sm[14] += offset * m[10];
-        out.push((Geom::Prim { kind: *kind, params: p }, sm));
+        out.push((
+            Geom::Prim {
+                kind: *kind,
+                params: p,
+            },
+            sm,
+        ));
         if offset + len >= h - 1e-9 {
             break;
         }
@@ -651,10 +799,20 @@ fn counts_to_ranges(counts: &[u32]) -> Vec<FaceRange> {
 
 impl GeometryKernel for OcctManifoldKernel {
     fn mesh(&mut self, geom: &Geom) -> Result<MeshOutput, String> {
-        if let Geom::Mesh { data, .. } = geom {
+        if let Geom::Mesh { data, uv, .. } = geom {
             let t0 = Instant::now();
             let welded = decode_mesh_b64(data)?;
-            let dm = mesh_display_data(&welded, 35.0);
+            // UV（0.29 保留）展開到顯示頂點供貼圖渲染（0.3 階段 C）
+            let uv_vals: Option<Vec<f32>> = uv.as_deref().and_then(|b64| {
+                let bytes = geom::b64::decode(b64).ok()?;
+                Some(
+                    bytes
+                        .chunks_exact(4)
+                        .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+                        .collect(),
+                )
+            });
+            let dm = mesh_display_data_uv(&welded, 35.0, uv_vals.as_deref());
             return Ok(MeshOutput {
                 mesh: dm,
                 solids: 1,
@@ -666,10 +824,22 @@ impl GeometryKernel for OcctManifoldKernel {
         }
 
         // 開放曲面沒有實體，OCCT 讀不進來，直接用 NURBS 網格化
-        if let Geom::Nurbs { surface, capped: false, .. } = geom {
+        if let Geom::Nurbs {
+            surface,
+            capped: false,
+            ..
+        } = geom
+        {
             let t0 = Instant::now();
             let mesh = nurbs::tessellate(surface, nurbs::DISPLAY_TOLERANCE)?;
-            return Ok(MeshOutput { mesh, solids: 0, bad_faces: 0, repaired_faces: 0, read_sec: 0.0, mesh_sec: t0.elapsed().as_secs_f64() });
+            return Ok(MeshOutput {
+                mesh,
+                solids: 0,
+                bad_faces: 0,
+                repaired_faces: 0,
+                read_sec: 0.0,
+                mesh_sec: t0.elapsed().as_secs_f64(),
+            });
         }
 
         let t_read = Instant::now();
@@ -719,6 +889,7 @@ impl GeometryKernel for OcctManifoldKernel {
             mesh: DisplayMesh {
                 positions: m.positions,
                 normals: m.normals,
+                uv: Vec::new(),
                 indices: m.indices,
                 faces,
                 edges: m.edge_points,
@@ -742,7 +913,11 @@ impl GeometryKernel for OcctManifoldKernel {
         })
     }
 
-    fn mesh_boolean(&mut self, op: BoolOp, groups: &[Vec<([f64; 16], Geom)>]) -> Result<MeshBoolResult, String> {
+    fn mesh_boolean(
+        &mut self,
+        op: BoolOp,
+        groups: &[Vec<([f64; 16], Geom)>],
+    ) -> Result<MeshBoolResult, String> {
         let mut m_groups = Vec::with_capacity(groups.len());
         for g in groups {
             let mut m_grp = Vec::with_capacity(g.len());
@@ -754,7 +929,10 @@ impl GeometryKernel for OcctManifoldKernel {
                     let shape = self.build_geom(geom)?;
                     let heavy = shape.face_count() > HEAVY_FACES;
                     let b = shape.bbox(!heavy).ok_or("無法計算外框")?;
-                    let diag = (0..3).map(|c| (b[c + 3] - b[c]).powi(2)).sum::<f64>().sqrt();
+                    let diag = (0..3)
+                        .map(|c| (b[c + 3] - b[c]).powi(2))
+                        .sum::<f64>()
+                        .sqrt();
                     let linear = (diag * 0.0015).clamp(0.005, 0.2);
                     let dm = shape.mesh(linear, 0.2, false)?;
                     mesh_bool::manifold_from_mesh(&dm.positions, &dm.indices, matrix)?
@@ -764,12 +942,20 @@ impl GeometryKernel for OcctManifoldKernel {
             m_groups.push(m_grp);
         }
         let (positions, indices, volume) = mesh_bool::mesh_boolean(op.id(), &m_groups)?;
-        Ok(MeshBoolResult { positions, indices, volume })
+        Ok(MeshBoolResult {
+            positions,
+            indices,
+            volume,
+        })
     }
 
     fn mesh_repair(&mut self, mesh: &WeldedMesh) -> Result<MeshBoolResult, String> {
         let (positions, indices, volume) = mesh_bool::mesh_repair(&mesh.positions, &mesh.indices)?;
-        Ok(MeshBoolResult { positions, indices, volume })
+        Ok(MeshBoolResult {
+            positions,
+            indices,
+            volume,
+        })
     }
 
     fn mesh_to_step(&mut self, mesh: &WeldedMesh, mode: u32) -> Result<MeshToStepResult, String> {
@@ -787,7 +973,12 @@ impl GeometryKernel for OcctManifoldKernel {
         })
     }
 
-    fn rebuild_to_step(&mut self, kind: u32, data: &[f64], matrix: &[f64; 16]) -> Result<String, String> {
+    fn rebuild_to_step(
+        &mut self,
+        kind: u32,
+        data: &[f64],
+        matrix: &[f64; 16],
+    ) -> Result<String, String> {
         let shape = Shape::rebuild(kind, data)?.transform(matrix)?;
         String::from_utf8(write_step(&shape)?).map_err(|_| "STEP 文字編碼無效".to_owned())
     }
@@ -814,28 +1005,51 @@ impl GeometryKernel for OcctManifoldKernel {
             if let Geom::Mesh { data, .. } = g {
                 let wm = decode_mesh_b64(data)?;
                 // 鏡像（行列式為負）時三角形繞向會反過來，交換第 2、3 個頂點保持朝外
-                let det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
+                let det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2])
+                    + m[8] * (m[1] * m[6] - m[5] * m[2]);
                 let mirrored = det < 0.0;
                 for t in wm.indices.chunks_exact(3) {
-                    let order = if mirrored { [t[0], t[2], t[1]] } else { [t[0], t[1], t[2]] };
+                    let order = if mirrored {
+                        [t[0], t[2], t[1]]
+                    } else {
+                        [t[0], t[1], t[2]]
+                    };
                     for &i in &order {
                         let k = i as usize * 3;
-                        let p = [f64::from(wm.positions[k]), f64::from(wm.positions[k + 1]), f64::from(wm.positions[k + 2])];
+                        let p = [
+                            f64::from(wm.positions[k]),
+                            f64::from(wm.positions[k + 1]),
+                            f64::from(wm.positions[k + 2]),
+                        ];
                         for r in 0..3 {
-                            tris.push((m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]) as f32);
+                            tris.push(
+                                (m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
+                                    as f32,
+                            );
                         }
                     }
                 }
                 continue;
             }
             // 開放曲面直接網格化後套用矩陣（欄主序），不經過 OCCT
-            if let Geom::Nurbs { surface, capped: false, .. } = g {
+            if let Geom::Nurbs {
+                surface,
+                capped: false,
+                ..
+            } = g
+            {
                 let dm = nurbs::tessellate(surface, nurbs::DISPLAY_TOLERANCE)?;
                 for &i in &dm.indices {
                     let k = i as usize * 3;
-                    let p = [f64::from(dm.positions[k]), f64::from(dm.positions[k + 1]), f64::from(dm.positions[k + 2])];
+                    let p = [
+                        f64::from(dm.positions[k]),
+                        f64::from(dm.positions[k + 1]),
+                        f64::from(dm.positions[k + 2]),
+                    ];
                     for r in 0..3 {
-                        tris.push((m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]) as f32);
+                        tris.push(
+                            (m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]) as f32,
+                        );
                     }
                 }
                 continue;
@@ -877,12 +1091,21 @@ impl GeometryKernel for OcctManifoldKernel {
             }
             let tris = raw[o..o + need].iter().map(|&v| v as f32).collect();
             o += need;
-            out.push(SketchRegion { area, point: [x, y], tris });
+            out.push(SketchRegion {
+                area,
+                point: [x, y],
+                tris,
+            });
         }
         Ok(out)
     }
 
-    fn project_face(&mut self, geom: &Geom, face: u32, matrix: &[f64; 16]) -> Result<Vec<SketchEntity>, String> {
+    fn project_face(
+        &mut self,
+        geom: &Geom,
+        face: u32,
+        matrix: &[f64; 16],
+    ) -> Result<Vec<SketchEntity>, String> {
         let shape = self.build_geom(geom)?;
         let raw = shape.project(face, matrix)?;
         if raw.is_empty() {
@@ -902,15 +1125,27 @@ impl GeometryKernel for OcctManifoldKernel {
             let full = raw[o + 4];
             let pt = |k: usize| -> Vec2 { [raw[o + 5 + k * 2], raw[o + 6 + k * 2]] };
             if (kind - 0.0).abs() < 1e-6 {
-                out.push(SketchEntity::Line { id: next_proj_id(), a: pt(0), b: pt(12) });
+                out.push(SketchEntity::Line {
+                    id: next_proj_id(),
+                    a: pt(0),
+                    b: pt(12),
+                });
             } else if (kind - 1.0).abs() < 1e-6 {
                 if full != 0.0 {
-                    out.push(SketchEntity::Circle { id: next_proj_id(), c: [cx, cy], r });
+                    out.push(SketchEntity::Circle {
+                        id: next_proj_id(),
+                        c: [cx, cy],
+                        r,
+                    });
                 } else if let Some(arc) = arc_from_3(pt(0), pt(12), pt(6), next_proj_id()) {
                     out.push(arc);
                 } else {
                     let pts: Vec<Vec2> = (0..13).map(pt).collect();
-                    out.push(SketchEntity::Spline { id: next_proj_id(), pts, closed: false });
+                    out.push(SketchEntity::Spline {
+                        id: next_proj_id(),
+                        pts,
+                        closed: false,
+                    });
                 }
             } else {
                 let mut pts: Vec<Vec2> = (0..13).map(pt).collect();
@@ -918,7 +1153,11 @@ impl GeometryKernel for OcctManifoldKernel {
                 if closed {
                     pts.pop();
                 }
-                out.push(SketchEntity::Spline { id: next_proj_id(), pts, closed });
+                out.push(SketchEntity::Spline {
+                    id: next_proj_id(),
+                    pts,
+                    closed,
+                });
             }
         }
         Ok(out)
@@ -927,15 +1166,52 @@ impl GeometryKernel for OcctManifoldKernel {
 
 /// 在專屬背景執行緒執行幾何運算與 I/O，避免阻塞 egui 繪圖迴圈。
 pub enum WorkerTask {
-    Mesh { key: String, geom: Geom },
-    FeaturePreview { request_id: u64, geom: Geom },
-    VerifyGeoms { request_id: u64, geoms: Vec<Geom> },
-    SketchRegions { sig: String, entities: Vec<SketchEntity> },
-    ProjectFace { sketch_id: String, geom: Geom, face: u32, matrix: [f64; 16] },
-    OcctBoolean { request_id: u64, op: BoolOp, ids: Vec<String>, geom: Geom, t: Transform, color: String },
-    MeshBoolean { request_id: u64, op: BoolOp, groups: Vec<Vec<([f64; 16], Geom)>>, ids: Vec<String> },
-    ImportStep { name: String, text: String, hash: String },
-    Import123dx { file: String, base: String, bytes: Vec<u8> },
+    Mesh {
+        key: String,
+        geom: Geom,
+    },
+    FeaturePreview {
+        request_id: u64,
+        geom: Geom,
+    },
+    VerifyGeoms {
+        request_id: u64,
+        geoms: Vec<Geom>,
+    },
+    SketchRegions {
+        sig: String,
+        entities: Vec<SketchEntity>,
+    },
+    ProjectFace {
+        sketch_id: String,
+        geom: Geom,
+        face: u32,
+        matrix: [f64; 16],
+    },
+    OcctBoolean {
+        request_id: u64,
+        op: BoolOp,
+        ids: Vec<String>,
+        geom: Geom,
+        t: Transform,
+        color: String,
+    },
+    MeshBoolean {
+        request_id: u64,
+        op: BoolOp,
+        groups: Vec<Vec<([f64; 16], Geom)>>,
+        ids: Vec<String>,
+    },
+    ImportStep {
+        name: String,
+        text: String,
+        hash: String,
+    },
+    Import123dx {
+        file: String,
+        base: String,
+        bytes: Vec<u8>,
+    },
     Export2dView {
         path: PathBuf,
         dxf: bool,
@@ -944,34 +1220,100 @@ pub enum WorkerTask {
         sketches: Vec<geom::view2d::ViewSketch>,
         cam: ([f64; 3], [f64; 3], [f64; 3]),
     },
-    ExportStep { path: PathBuf, items: Vec<([f64; 16], Geom)> },
+    ExportStep {
+        path: PathBuf,
+        items: Vec<([f64; 16], Geom)>,
+    },
     /// 實體存成零件庫幾何：以 `matrix` 把擺放烘進幾何後匯出 STEP，
     /// 並解析回來驗證是單一實體，回傳 (STEP 文字, 雜湊, 解析結果)。
     /// 納入零件庫時 matrix 是單位矩陣（擺放留在 Instance 的 Transform，
     /// 之後加入的 Instance 從原點開始）；零件編輯存回時 matrix 是編輯
     /// 實體的世界擺放（移動／智慧縮放都烘進零件幾何）。
-    SolidPartStep { request_id: u64, geom: Geom, matrix: [f64; 16] },
-    ExportStl { path: PathBuf, items: Vec<([f64; 16], Geom)>, linear: f64, unit: geom::LengthUnit },
+    SolidPartStep {
+        request_id: u64,
+        geom: Geom,
+        matrix: [f64; 16],
+    },
+    ExportStl {
+        path: PathBuf,
+        items: Vec<([f64; 16], Geom)>,
+        linear: f64,
+        unit: geom::LengthUnit,
+    },
     /// 匯出 3MF（0.29.0）：逐物件網格＋名稱＋顏色，mm 宣告、無單位對話框。
-    Export3mf { path: PathBuf, items: Vec<ExportItem>, linear: f64 },
+    Export3mf {
+        path: PathBuf,
+        items: Vec<ExportItem>,
+        linear: f64,
+    },
     /// 匯出 GLB（0.29.0）：逐物件網格＋名稱＋PBR 材質，公尺 Y-up 宣告、無單位對話框。
-    ExportGlb { path: PathBuf, items: Vec<ExportItem>, linear: f64 },
+    ExportGlb {
+        path: PathBuf,
+        items: Vec<ExportItem>,
+        linear: f64,
+    },
 }
 
 pub enum WorkerDone {
-    Mesh { key: String, result: Result<MeshOutput, String> },
-    FeaturePreview { request_id: u64, geom: Geom, result: Result<MeshOutput, String> },
-    VerifiedGeoms { request_id: u64, result: Result<Vec<(String, DisplayMesh)>, String> },
-    SketchRegions { sig: String, result: Result<Vec<SketchRegion>, String> },
-    ProjectFace { sketch_id: String, result: Result<Vec<SketchEntity>, String> },
-    OcctBoolean { request_id: u64, op: BoolOp, ids: Vec<String>, geom: Geom, t: Transform, color: String, result: Result<MeshOutput, String> },
-    MeshBoolean { request_id: u64, op: BoolOp, ids: Vec<String>, result: Result<MeshBoolResult, String> },
-    ImportStep { name: String, text: String, hash: String, result: Result<StepAssembly, String> },
-    Import123dx { file: String, result: Result<Imported123dx, String> },
-    ExportFinished { message: Result<String, String> },
-    SolidPartStep { request_id: u64, result: Result<(String, String, StepAssembly), String> },
+    Mesh {
+        key: String,
+        result: Result<MeshOutput, String>,
+    },
+    FeaturePreview {
+        request_id: u64,
+        geom: Geom,
+        result: Result<MeshOutput, String>,
+    },
+    VerifiedGeoms {
+        request_id: u64,
+        result: Result<Vec<(String, DisplayMesh)>, String>,
+    },
+    SketchRegions {
+        sig: String,
+        result: Result<Vec<SketchRegion>, String>,
+    },
+    ProjectFace {
+        sketch_id: String,
+        result: Result<Vec<SketchEntity>, String>,
+    },
+    OcctBoolean {
+        request_id: u64,
+        op: BoolOp,
+        ids: Vec<String>,
+        geom: Geom,
+        t: Transform,
+        color: String,
+        result: Result<MeshOutput, String>,
+    },
+    MeshBoolean {
+        request_id: u64,
+        op: BoolOp,
+        ids: Vec<String>,
+        result: Result<MeshBoolResult, String>,
+    },
+    ImportStep {
+        name: String,
+        text: String,
+        hash: String,
+        result: Result<StepAssembly, String>,
+    },
+    Import123dx {
+        file: String,
+        result: Result<Imported123dx, String>,
+    },
+    ExportFinished {
+        message: Result<String, String>,
+    },
+    SolidPartStep {
+        request_id: u64,
+        result: Result<(String, String, StepAssembly), String>,
+    },
     #[cfg(target_arch = "wasm32")]
-    ExportBytes { filename: String, bytes: Vec<u8>, message: String },
+    ExportBytes {
+        filename: String,
+        bytes: Vec<u8>,
+        message: String,
+    },
 }
 
 pub struct KernelWorker {
@@ -994,7 +1336,11 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
         },
         WorkerTask::FeaturePreview { request_id, geom } => {
             let result = kernel.mesh(&geom);
-            WorkerDone::FeaturePreview { request_id, geom, result }
+            WorkerDone::FeaturePreview {
+                request_id,
+                geom,
+                result,
+            }
         }
         WorkerTask::VerifyGeoms { request_id, geoms } => {
             let mut out = Vec::with_capacity(geoms.len());
@@ -1018,15 +1364,40 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
             sig,
             result: kernel.sketch_regions(&entities),
         },
-        WorkerTask::ProjectFace { sketch_id, geom, face, matrix } => WorkerDone::ProjectFace {
+        WorkerTask::ProjectFace {
+            sketch_id,
+            geom,
+            face,
+            matrix,
+        } => WorkerDone::ProjectFace {
             sketch_id,
             result: kernel.project_face(&geom, face, &matrix),
         },
-        WorkerTask::OcctBoolean { request_id, op, ids, geom, t, color } => {
+        WorkerTask::OcctBoolean {
+            request_id,
+            op,
+            ids,
+            geom,
+            t,
+            color,
+        } => {
             let result = kernel.mesh(&geom);
-            WorkerDone::OcctBoolean { request_id, op, ids, geom, t, color, result }
+            WorkerDone::OcctBoolean {
+                request_id,
+                op,
+                ids,
+                geom,
+                t,
+                color,
+                result,
+            }
         }
-        WorkerTask::MeshBoolean { request_id, op, groups, ids } => WorkerDone::MeshBoolean {
+        WorkerTask::MeshBoolean {
+            request_id,
+            op,
+            groups,
+            ids,
+        } => WorkerDone::MeshBoolean {
             request_id,
             op,
             ids,
@@ -1034,30 +1405,55 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
         },
         WorkerTask::ImportStep { name, text, hash } => {
             let result = kernel.step_assembly(text.as_bytes(), &hash);
-            WorkerDone::ImportStep { name, text, hash, result }
+            WorkerDone::ImportStep {
+                name,
+                text,
+                hash,
+                result,
+            }
         }
         WorkerTask::Import123dx { file, base, bytes } => {
             let result = kernel.import_123dx(&bytes, &base);
             WorkerDone::Import123dx { file, result }
         }
-        WorkerTask::Export2dView { path, dxf, unit, solids, sketches, cam } => {
+        WorkerTask::Export2dView {
+            path,
+            dxf,
+            unit,
+            solids,
+            sketches,
+            cam,
+        } => {
             let kind = if dxf { "DXF" } else { "SVG" };
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let message = kernel
                     .export_view_2d(&solids, &sketches, cam, dxf, unit)
                     .and_then(|(text, size)| {
-                        std::fs::write(&path, text).map_err(|e| format!("寫入 {kind} 失敗：{e}"))?;
-                        Ok(format!("已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{}", size[0], size[1], path.display()))
+                        std::fs::write(&path, text)
+                            .map_err(|e| format!("寫入 {kind} 失敗：{e}"))?;
+                        Ok(format!(
+                            "已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{}",
+                            size[0],
+                            size[1],
+                            path.display()
+                        ))
                     });
                 WorkerDone::ExportFinished { message }
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or(if dxf { "view.dxf" } else { "view.svg" }).to_owned();
+                let filename = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(if dxf { "view.dxf" } else { "view.svg" })
+                    .to_owned();
                 match kernel.export_view_2d(&solids, &sketches, cam, dxf, unit) {
                     Ok((text, size)) => WorkerDone::ExportBytes {
-                        message: format!("已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{filename}", size[0], size[1]),
+                        message: format!(
+                            "已匯出目前視圖為 2D {kind}（{:.1}×{:.1} mm）：{filename}",
+                            size[0], size[1]
+                        ),
                         filename,
                         bytes: text.into_bytes(),
                     },
@@ -1070,13 +1466,19 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
             {
                 let message = kernel
                     .export_step(&items)
-                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 STEP 失敗：{e}")))
+                    .and_then(|bytes| {
+                        std::fs::write(&path, bytes).map_err(|e| format!("寫入 STEP 失敗：{e}"))
+                    })
                     .map(|()| format!("已匯出 STEP：{}", path.display()));
                 WorkerDone::ExportFinished { message }
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.step").to_owned();
+                let filename = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("model.step")
+                    .to_owned();
                 match kernel.export_step(&items) {
                     Ok(bytes) => WorkerDone::ExportBytes {
                         message: format!("已匯出 STEP：{filename}"),
@@ -1087,36 +1489,59 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 }
             }
         }
-        WorkerTask::SolidPartStep { request_id, geom, matrix } => {
+        WorkerTask::SolidPartStep {
+            request_id,
+            geom,
+            matrix,
+        } => {
             // matrix 烘進幾何（export_step 內 BRepBuilderAPI_Transform copy），
             // 解析回來的實例擺放應為單位矩陣，session 才會接受
             let result = kernel
                 .export_step(&[(matrix, geom)])
-                .and_then(|bytes| String::from_utf8(bytes).map_err(|_| "STEP 文字編碼無效".to_owned()))
+                .and_then(|bytes| {
+                    String::from_utf8(bytes).map_err(|_| "STEP 文字編碼無效".to_owned())
+                })
                 .and_then(|text| {
                     let hash = hash_text(&text);
                     let asm = kernel.step_assembly(text.as_bytes(), &hash)?;
                     if asm.proto_count != 1 || asm.instances.len() != 1 {
-                        return Err("這個實體包含多個分離的實體，無法存成單一零件；請先合併成單一實體".to_owned());
+                        return Err(
+                            "這個實體包含多個分離的實體，無法存成單一零件；請先合併成單一實體"
+                                .to_owned(),
+                        );
                     }
                     Ok((text, hash, asm))
                 });
             WorkerDone::SolidPartStep { request_id, result }
         }
-        WorkerTask::ExportStl { path, items, linear, unit } => {
+        WorkerTask::ExportStl {
+            path,
+            items,
+            linear,
+            unit,
+        } => {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let message = kernel
                     .export_stl(&items, linear)
                     .map(|tris| write_binary_stl_unit(&tris, unit))
-                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 STL 失敗：{e}")))
+                    .and_then(|bytes| {
+                        std::fs::write(&path, bytes).map_err(|e| format!("寫入 STL 失敗：{e}"))
+                    })
                     .map(|()| format!("已匯出 STL：{}", path.display()));
                 WorkerDone::ExportFinished { message }
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.stl").to_owned();
-                match kernel.export_stl(&items, linear).map(|tris| write_binary_stl_unit(&tris, unit)) {
+                let filename = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("model.stl")
+                    .to_owned();
+                match kernel
+                    .export_stl(&items, linear)
+                    .map(|tris| write_binary_stl_unit(&tris, unit))
+                {
                     Ok(bytes) => WorkerDone::ExportBytes {
                         message: format!("已匯出 STL：{filename}"),
                         filename,
@@ -1126,7 +1551,11 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 }
             }
         }
-        WorkerTask::Export3mf { path, items, linear } => {
+        WorkerTask::Export3mf {
+            path,
+            items,
+            linear,
+        } => {
             // 逐物件取三角形（世界座標烘入），名稱與實際顯示色一起寫入
             let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
             let mut result: Result<Vec<u8>, String> = Ok(Vec::new());
@@ -1156,13 +1585,19 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let message = result
-                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 3MF 失敗：{e}")))
+                    .and_then(|bytes| {
+                        std::fs::write(&path, bytes).map_err(|e| format!("寫入 3MF 失敗：{e}"))
+                    })
                     .map(|()| format!("已匯出 3MF：{}", path.display()));
                 WorkerDone::ExportFinished { message }
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.3mf").to_owned();
+                let filename = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("model.3mf")
+                    .to_owned();
                 match result {
                     Ok(bytes) => WorkerDone::ExportBytes {
                         message: format!("已匯出 3MF：{filename}"),
@@ -1173,7 +1608,11 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 }
             }
         }
-        WorkerTask::ExportGlb { path, items, linear } => {
+        WorkerTask::ExportGlb {
+            path,
+            items,
+            linear,
+        } => {
             // 逐物件取三角形（世界座標烘入），名稱與 PBR 材質一起寫入
             let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
             let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(items.len());
@@ -1219,13 +1658,19 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let message = result
-                    .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| format!("寫入 GLB 失敗：{e}")))
+                    .and_then(|bytes| {
+                        std::fs::write(&path, bytes).map_err(|e| format!("寫入 GLB 失敗：{e}"))
+                    })
                     .map(|()| format!("已匯出 GLB：{}", path.display()));
                 WorkerDone::ExportFinished { message }
             }
             #[cfg(target_arch = "wasm32")]
             {
-                let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("model.glb").to_owned();
+                let filename = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("model.glb")
+                    .to_owned();
                 match result {
                     Ok(bytes) => WorkerDone::ExportBytes {
                         message: format!("已匯出 GLB：{filename}"),
@@ -1304,26 +1749,44 @@ impl KernelWorker {
 #[cfg(test)]
 mod direct_tests {
     use super::*;
-    use geom::stl::check_watertight;
     use geom::encode_mesh_b64;
+    use geom::stl::check_watertight;
 
-    const ID: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    const ID: [f64; 16] = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
 
     #[test]
     fn export_view_2d_projects_real_solid_and_rejects_empty() {
         let mut k = OcctManifoldKernel::new();
-        let cyl = Geom::Prim { kind: geom::PrimKind::Cylinder, params: [("r".into(), 5.0), ("h".into(), 12.0)].into() };
+        let cyl = Geom::Prim {
+            kind: geom::PrimKind::Cylinder,
+            params: [("r".into(), 5.0), ("h".into(), 12.0)].into(),
+        };
         let top = ([0.0, 0.0, 100.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
-        let (svg, size) = k.export_view_2d(&[(ID, cyl.clone())], &[], top, false, geom::LengthUnit::Mm).unwrap();
+        let (svg, size) = k
+            .export_view_2d(&[(ID, cyl.clone())], &[], top, false, geom::LengthUnit::Mm)
+            .unwrap();
         // 正上方看圓柱：直徑 10 的圓，1:1 mm
-        assert!((size[0] - 10.0).abs() < 0.05 && (size[1] - 10.0).abs() < 0.05, "{size:?}");
+        assert!(
+            (size[0] - 10.0).abs() < 0.05 && (size[1] - 10.0).abs() < 0.05,
+            "{size:?}"
+        );
         assert!(svg.contains("<g id=\"VISIBLE\">"));
         // 側面看：寬 10、高 12 的長方形，虛線（頂底圓邊）不重複輸出
         let front = ([0.0, -100.0, 6.0], [0.0, 0.0, 6.0], [0.0, 0.0, 1.0]);
-        let (dxf, size) = k.export_view_2d(&[(ID, cyl)], &[], front, true, geom::LengthUnit::Mm).unwrap();
-        assert!((size[0] - 10.0).abs() < 0.05 && (size[1] - 12.0).abs() < 0.05, "{size:?}");
+        let (dxf, size) = k
+            .export_view_2d(&[(ID, cyl)], &[], front, true, geom::LengthUnit::Mm)
+            .unwrap();
+        assert!(
+            (size[0] - 10.0).abs() < 0.05 && (size[1] - 12.0).abs() < 0.05,
+            "{size:?}"
+        );
         assert!(dxf.contains("$INSUNITS") && dxf.ends_with("EOF"));
-        assert!(k.export_view_2d(&[], &[], top, false, geom::LengthUnit::Mm).is_err());
+        assert!(
+            k.export_view_2d(&[], &[], top, false, geom::LengthUnit::Mm)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1337,15 +1800,28 @@ mod direct_tests {
         assert!((m.mesh.volume - 1000.0).abs() < 1e-4);
 
         let cube_data = encode_mesh_b64(&WeldedMesh {
-            positions: vec![-5.0, -5.0, 0.0, 5.0, -5.0, 0.0, 5.0, 5.0, 0.0, -5.0, 5.0, 0.0, -5.0, -5.0, 10.0, 5.0, -5.0, 10.0, 5.0, 5.0, 10.0, -5.0, 5.0, 10.0],
-            indices: vec![0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, 1, 2, 6, 1, 6, 5],
+            positions: vec![
+                -5.0, -5.0, 0.0, 5.0, -5.0, 0.0, 5.0, 5.0, 0.0, -5.0, 5.0, 0.0, -5.0, -5.0, 10.0,
+                5.0, -5.0, 10.0, 5.0, 5.0, 10.0, -5.0, 5.0, 10.0,
+            ],
+            indices: vec![
+                0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3,
+                4, 7, 1, 2, 6, 1, 6, 5,
+            ],
         });
-        let m_geom = Geom::Mesh { data: cube_data.clone(), hash: hash_text(&cube_data), name: Some("box".into()), uv: None };
+        let m_geom = Geom::Mesh {
+            data: cube_data.clone(),
+            hash: hash_text(&cube_data),
+            name: Some("box".into()),
+            uv: None,
+        };
         let cyl = Geom::Prim {
             kind: geom::PrimKind::Cylinder,
             params: [("r".into(), 2.0), ("h".into(), 12.0)].into(),
         };
-        let res = k.mesh_boolean(BoolOp::Cut, &[vec![(ID, m_geom)], vec![(ID, cyl)]]).unwrap();
+        let res = k
+            .mesh_boolean(BoolOp::Cut, &[vec![(ID, m_geom)], vec![(ID, cyl)]])
+            .unwrap();
         assert!((res.volume - (1000.0 - std::f64::consts::PI * 4.0 * 10.0)).abs() < 2.0);
         let mut tris = Vec::with_capacity(res.indices.len() * 3);
         for &i in &res.indices {
@@ -1365,11 +1841,16 @@ mod direct_tests {
             params: [("w".into(), 20.0), ("d".into(), 20.0), ("h".into(), 10.0)].into(),
         };
         // 刀具局部 +Z 朝下（繞 X 轉 180°）、原點在頂面上方 0.5
-        let m: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 10.5, 1.0];
+        let m: [f64; 16] = [
+            1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 10.5, 1.0,
+        ];
         let cut = |cutter: Geom| Geom::Bool {
             op: BoolOp::Cut,
             groups: vec![
-                vec![geom::Operand { geom: host.clone(), m: ID }],
+                vec![geom::Operand {
+                    geom: host.clone(),
+                    m: ID,
+                }],
                 vec![geom::Operand { geom: cutter, m }],
             ],
         };
@@ -1393,9 +1874,16 @@ mod direct_tests {
         let tap_mesh = k.mesh(&cut(tap)).unwrap();
         let thread_mesh = k.mesh(&cut(thread)).unwrap();
         let tap_expected = 4000.0 - std::f64::consts::PI * 2.5 * 2.5 * 6.0;
-        assert!((tap_mesh.mesh.volume - tap_expected).abs() < 1.0, "底孔體積 {}", tap_mesh.mesh.volume);
+        assert!(
+            (tap_mesh.mesh.volume - tap_expected).abs() < 1.0,
+            "底孔體積 {}",
+            tap_mesh.mesh.volume
+        );
         let extra = tap_mesh.mesh.volume - thread_mesh.mesh.volume;
-        assert!(extra > 5.0 && extra < 40.0, "牙溝多切量 {extra}（預期約 21）");
+        assert!(
+            extra > 5.0 && extra < 40.0,
+            "牙溝多切量 {extra}（預期約 21）"
+        );
         assert!(
             thread_mesh.mesh.faces.len() > tap_mesh.mesh.faces.len() + 2,
             "真牙面數 {} 應多於底孔 {}",
@@ -1418,8 +1906,16 @@ mod direct_tests {
         };
         let cm = k.mesh(&cutter_only).unwrap();
         let cyl_vol = std::f64::consts::PI * 2.5 * 2.5 * 6.5;
-        assert!(cm.mesh.volume > cyl_vol + 5.0, "刀具體積 {} vs 底孔圓柱 {cyl_vol}", cm.mesh.volume);
-        assert!((cm.mesh.bbox.max[2] - 6.5).abs() < 0.01, "刀具長即盲孔深＋margin：{:?}", cm.mesh.bbox);
+        assert!(
+            cm.mesh.volume > cyl_vol + 5.0,
+            "刀具體積 {} vs 底孔圓柱 {cyl_vol}",
+            cm.mesh.volume
+        );
+        assert!(
+            (cm.mesh.bbox.max[2] - 6.5).abs() < 0.01,
+            "刀具長即盲孔深＋margin：{:?}",
+            cm.mesh.bbox
+        );
     }
 
     #[test]
@@ -1474,14 +1970,27 @@ mod direct_tests {
         let mut k = OcctManifoldKernel::new();
         let host = Geom::Prim {
             kind: geom::PrimKind::Box,
-            params: [("w".into(), 100.0), ("d".into(), 100.0), ("h".into(), 100.0)].into(),
+            params: [
+                ("w".into(), 100.0),
+                ("d".into(), 100.0),
+                ("h".into(), 100.0),
+            ]
+            .into(),
         };
-        let m: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 100.5, 1.0];
+        let m: [f64; 16] = [
+            1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 100.5, 1.0,
+        ];
         let cut = |cutters: Vec<Geom>| Geom::Bool {
             op: BoolOp::Cut,
             groups: vec![
-                vec![geom::Operand { geom: host.clone(), m: ID }],
-                cutters.into_iter().map(|geom| geom::Operand { geom, m }).collect(),
+                vec![geom::Operand {
+                    geom: host.clone(),
+                    m: ID,
+                }],
+                cutters
+                    .into_iter()
+                    .map(|geom| geom::Operand { geom, m })
+                    .collect(),
             ],
         };
         let tap = Geom::Prim {
@@ -1504,7 +2013,10 @@ mod direct_tests {
         let tap_mesh = k.mesh(&cut(vec![tap.clone()])).unwrap();
         let thread_mesh = k.mesh(&cut(vec![thread, tap])).unwrap();
         let extra = tap_mesh.mesh.volume - thread_mesh.mesh.volume;
-        assert!(extra > 200.0 && extra < 600.0, "100 圈牙溝多切量 {extra}（預期約 350）");
+        assert!(
+            extra > 200.0 && extra < 600.0,
+            "100 圈牙溝多切量 {extra}（預期約 350）"
+        );
     }
 
     #[test]
@@ -1526,13 +2038,17 @@ mod direct_tests {
         };
         let m = k.mesh(&bad).unwrap();
         // 退回小徑圓柱 r = 3 − 2 = 1、h = 6
-        assert!((m.mesh.volume - std::f64::consts::PI * 6.0).abs() < 0.1, "{}", m.mesh.volume);
+        assert!(
+            (m.mesh.volume - std::f64::consts::PI * 6.0).abs() < 0.1,
+            "{}",
+            m.mesh.volume
+        );
     }
 
     #[test]
     fn direct_extrude_revolve_text_and_brep_features() {
         use geom::sketch::{new_entity_id, rect_entities};
-        use geom::{hash_text, Axis3D, PrimKind, ProfileRef};
+        use geom::{Axis3D, PrimKind, ProfileRef, hash_text};
 
         let mut k = OcctManifoldKernel::new();
         let mut seq = 0u64;
@@ -1540,13 +2056,24 @@ mod direct_tests {
 
         // 1. 草圖封閉區域＋擠出（含孔洞）
         let mut ents = rect_entities([-10.0, -10.0], [10.0, 10.0], &mut mk_id);
-        ents.push(SketchEntity::Circle { id: mk_id(), c: [0.0, 0.0], r: 3.0 });
+        ents.push(SketchEntity::Circle {
+            id: mk_id(),
+            c: [0.0, 0.0],
+            r: 3.0,
+        });
         let regs = k.sketch_regions(&ents).unwrap();
         assert_eq!(regs.len(), 2);
 
-        let outer_pt = regs.iter().max_by(|a, b| a.area.total_cmp(&b.area)).unwrap().point;
+        let outer_pt = regs
+            .iter()
+            .max_by(|a, b| a.area.total_cmp(&b.area))
+            .unwrap()
+            .point;
         let ext = Geom::Extrude {
-            profile: ProfileRef { entities: ents.clone(), point: outer_pt },
+            profile: ProfileRef {
+                entities: ents.clone(),
+                point: outer_pt,
+            },
             dist: 15.0,
             draft: 0.0,
         };
@@ -1559,8 +2086,14 @@ mod direct_tests {
         let rev_regs = k.sketch_regions(&rev_ents).unwrap();
         assert_eq!(rev_regs.len(), 1);
         let rev = Geom::Revolve {
-            profile: ProfileRef { entities: rev_ents, point: rev_regs[0].point },
-            axis: Axis3D { p: [0.0, 0.0, 0.0], d: [0.0, 1.0, 0.0] },
+            profile: ProfileRef {
+                entities: rev_ents,
+                point: rev_regs[0].point,
+            },
+            axis: Axis3D {
+                p: [0.0, 0.0, 0.0],
+                d: [0.0, 1.0, 0.0],
+            },
             angle: 360.0,
         };
         let rev_mesh = k.mesh(&rev).unwrap();
@@ -1581,7 +2114,10 @@ mod direct_tests {
         assert!((txt_mesh.mesh.volume - expected_txt_vol).abs() < 1e-2);
 
         // 4. B-rep 特徵：推拉面、圓角、倒角、抽殼、微調邊緣
-        let base = Geom::Prim { kind: PrimKind::Box, params: PrimKind::Box.default_params() };
+        let base = Geom::Prim {
+            kind: PrimKind::Box,
+            params: PrimKind::Box.default_params(),
+        };
         let base_mesh = k.mesh(&base).unwrap();
         let mut top_face = None;
         for (fi, fr) in base_mesh.mesh.faces.iter().enumerate() {
@@ -1593,19 +2129,41 @@ mod direct_tests {
             }
         }
         let top_face = top_face.unwrap();
-        let pushed = Geom::FaceExtrude { native_ids: false, base: Box::new(base.clone()), face: top_face, dist: 5.0, draft: 0.0 };
+        let pushed = Geom::FaceExtrude {
+            native_ids: false,
+            base: Box::new(base.clone()),
+            face: top_face,
+            dist: 5.0,
+            draft: 0.0,
+        };
         let pushed_mesh = k.mesh(&pushed).unwrap();
         assert!((pushed_mesh.mesh.volume - 2000.0).abs() < 1e-2);
 
-        let filleted = Geom::Fillet { native_ids: false, base: Box::new(base.clone()), edges: vec![0, 1], r: 2.0 };
+        let filleted = Geom::Fillet {
+            native_ids: false,
+            base: Box::new(base.clone()),
+            edges: vec![0, 1],
+            r: 2.0,
+        };
         let filleted_mesh = k.mesh(&filleted).unwrap();
         assert!(filleted_mesh.mesh.volume < 8000.0 && filleted_mesh.mesh.volume > 7000.0);
 
-        let chamfered = Geom::Chamfer { native_ids: false, base: Box::new(base.clone()), edges: vec![0], d: 2.0 };
+        let chamfered = Geom::Chamfer {
+            native_ids: false,
+            base: Box::new(base.clone()),
+            edges: vec![0],
+            d: 2.0,
+        };
         let chamfered_mesh = k.mesh(&chamfered).unwrap();
         assert!((chamfered_mesh.mesh.volume - (8000.0 - 0.5 * 2.0 * 2.0 * 20.0)).abs() < 1e-2);
 
-        let shelled = Geom::Shell { native_ids: false, base: Box::new(base.clone()), faces: vec![top_face], t: 2.0, dir: Some("in".into()) };
+        let shelled = Geom::Shell {
+            native_ids: false,
+            base: Box::new(base.clone()),
+            faces: vec![top_face],
+            t: 2.0,
+            dir: Some("in".into()),
+        };
         let shelled_mesh = k.mesh(&shelled).unwrap();
         // 內腔 16 × 16 × 18 = 4608, 剩餘體積 8000 - 4608 = 3392
         assert!((shelled_mesh.mesh.volume - 3392.0).abs() < 2.0);
@@ -1644,10 +2202,16 @@ mod direct_tests {
             delta: [0.0, 0.0, 5.0],
         };
         let edge_tweaked_mesh = k.mesh(&edge_tweaked).unwrap();
-        assert!((edge_tweaked_mesh.mesh.volume - 9000.0).abs() < 1e-2, "vol={}", edge_tweaked_mesh.mesh.volume);
+        assert!(
+            (edge_tweaked_mesh.mesh.volume - 9000.0).abs() < 1e-2,
+            "vol={}",
+            edge_tweaked_mesh.mesh.volume
+        );
 
         // 5. 面邊界投影
-        let id_mat = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let id_mat = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
         let proj = k.project_face(&base, top_face, &id_mat).unwrap();
         assert_eq!(proj.len(), 4);
     }
@@ -1692,7 +2256,10 @@ mod direct_tests {
             assert!(imp.skipped.is_empty(), "{rel}: {:?}", imp.skipped);
             let vol: f64 = imp.meshes.iter().map(|(_, m)| m.volume).sum();
             let rel_err = (vol - expected_vol).abs() / expected_vol;
-            assert!(rel_err < 1e-3, "{rel}: vol={vol}, expected={expected_vol}, rel_err={rel_err}");
+            assert!(
+                rel_err < 1e-3,
+                "{rel}: vol={vol}, expected={expected_vol}, rel_err={rel_err}"
+            );
             let mut bmin = [f64::INFINITY; 3];
             let mut bmax = [f64::NEG_INFINITY; 3];
             for (_, m) in &imp.meshes {
@@ -1725,7 +2292,10 @@ mod direct_tests {
             }
             for f in std::fs::read_dir(dir.path()).unwrap().flatten() {
                 let p = f.path();
-                if p.extension().and_then(|s| s.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("123dx")) {
+                if p.extension()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("123dx"))
+                {
                     total += 1;
                     let bytes = std::fs::read(&p).unwrap();
                     if let Ok(imp) = k.import_123dx(&bytes, "x") {
@@ -1752,7 +2322,12 @@ mod direct_tests {
             knots_v: vec![0.0, 0.0, 1.0, 1.0],
             count_u: 2,
             count_v: 2,
-            points: vec![[0.0, 0.0, 0.0], [0.0, 20.0, 0.0], [10.0, 0.0, 0.0], [10.0, 20.0, 0.0]],
+            points: vec![
+                [0.0, 0.0, 0.0],
+                [0.0, 20.0, 0.0],
+                [10.0, 0.0, 0.0],
+                [10.0, 20.0, 0.0],
+            ],
             weights: vec![1.0; 4],
         }
     }
@@ -1764,8 +2339,16 @@ mod direct_tests {
         assert_eq!(out.solids, 0);
         assert!(out.mesh.faces[0].count >= 2);
         let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
-        assert!(close(out.mesh.bbox.min[0], 0.0) && close(out.mesh.bbox.min[1], 0.0) && close(out.mesh.bbox.min[2], 0.0));
-        assert!(close(out.mesh.bbox.max[0], 10.0) && close(out.mesh.bbox.max[1], 20.0) && close(out.mesh.bbox.max[2], 0.0));
+        assert!(
+            close(out.mesh.bbox.min[0], 0.0)
+                && close(out.mesh.bbox.min[1], 0.0)
+                && close(out.mesh.bbox.min[2], 0.0)
+        );
+        assert!(
+            close(out.mesh.bbox.max[0], 10.0)
+                && close(out.mesh.bbox.max[1], 20.0)
+                && close(out.mesh.bbox.max[2], 0.0)
+        );
         assert_eq!(out.mesh.volume, 0.0);
     }
 
@@ -1774,7 +2357,9 @@ mod direct_tests {
         let mut k = OcctManifoldKernel::new();
         let mut m = ID;
         m[14] = 5.0;
-        let tris = k.export_stl(&[(m, Geom::nurbs(nurbs_plane(), false))], 0.1).unwrap();
+        let tris = k
+            .export_stl(&[(m, Geom::nurbs(nurbs_plane(), false))], 0.1)
+            .unwrap();
         assert!(!tris.is_empty());
         assert_eq!(tris.len() % 9, 0);
         for p in tris.chunks(3) {
@@ -1785,13 +2370,20 @@ mod direct_tests {
     #[test]
     fn nurbs_open_surface_rejects_step() {
         let mut k = OcctManifoldKernel::new();
-        let err = k.export_step(&[(ID, Geom::nurbs(nurbs_plane(), false))]).unwrap_err();
+        let err = k
+            .export_step(&[(ID, Geom::nurbs(nurbs_plane(), false))])
+            .unwrap_err();
         assert!(err.contains("開放曲面"), "{err}");
     }
 
     /// 圓柱或圓台：底圓半徑 r0 在 z0，頂圓半徑 r1 在 z1；用圓的有理控制點放樣（u 沿斷面、v 沿高度）。
     fn nurbs_loft(r0: f64, r1: f64, z0: f64, z1: f64) -> geom::nurbs::NurbsSurfaceData {
-        let circle = geom::nurbs::NurbsCurveData::from_entity(&geom::SketchEntity::Circle { id: "c".into(), c: [0.0, 0.0], r: r0 }).unwrap();
+        let circle = geom::nurbs::NurbsCurveData::from_entity(&geom::SketchEntity::Circle {
+            id: "c".into(),
+            c: [0.0, 0.0],
+            r: r0,
+        })
+        .unwrap();
         let n = circle.points.len();
         let s = r1 / r0;
         let (mut points, mut weights) = (Vec::with_capacity(2 * n), Vec::with_capacity(2 * n));
@@ -1815,41 +2407,68 @@ mod direct_tests {
     #[test]
     fn nurbs_cylinder_becomes_solid() {
         let mut k = OcctManifoldKernel::new();
-        let out = k.mesh(&Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true)).unwrap();
+        let out = k
+            .mesh(&Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true))
+            .unwrap();
         assert_eq!(out.solids, 1);
         assert_eq!(out.bad_faces, 0);
         assert_eq!(out.mesh.faces.len(), 3);
         let want = std::f64::consts::PI * 100.0 * 20.0;
-        assert!((out.mesh.volume - want).abs() < 10.0, "volume={}", out.mesh.volume);
+        assert!(
+            (out.mesh.volume - want).abs() < 10.0,
+            "volume={}",
+            out.mesh.volume
+        );
     }
 
     #[test]
     fn nurbs_cylinder_reversed_direction_still_positive() {
         let mut k = OcctManifoldKernel::new();
-        let out = k.mesh(&Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0).reversed_u(), true)).unwrap();
+        let out = k
+            .mesh(&Geom::nurbs(
+                nurbs_loft(10.0, 10.0, 0.0, 20.0).reversed_u(),
+                true,
+            ))
+            .unwrap();
         assert_eq!((out.solids, out.bad_faces), (1, 0));
         let want = std::f64::consts::PI * 100.0 * 20.0;
-        assert!((out.mesh.volume - want).abs() < 10.0, "volume={}", out.mesh.volume);
+        assert!(
+            (out.mesh.volume - want).abs() < 10.0,
+            "volume={}",
+            out.mesh.volume
+        );
     }
 
     #[test]
     fn nurbs_cylinder_downward_loft_still_positive() {
         let mut k = OcctManifoldKernel::new();
         // 底在上、頂在下：朝外的統一處理要讓體積仍為正
-        let out = k.mesh(&Geom::nurbs(nurbs_loft(10.0, 10.0, 20.0, 0.0), true)).unwrap();
+        let out = k
+            .mesh(&Geom::nurbs(nurbs_loft(10.0, 10.0, 20.0, 0.0), true))
+            .unwrap();
         assert_eq!((out.solids, out.bad_faces), (1, 0));
         let want = std::f64::consts::PI * 100.0 * 20.0;
-        assert!((out.mesh.volume - want).abs() < 10.0, "volume={}", out.mesh.volume);
+        assert!(
+            (out.mesh.volume - want).abs() < 10.0,
+            "volume={}",
+            out.mesh.volume
+        );
     }
 
     #[test]
     fn nurbs_cone_frustum_volume() {
         let mut k = OcctManifoldKernel::new();
-        let out = k.mesh(&Geom::nurbs(nurbs_loft(10.0, 5.0, 0.0, 20.0), true)).unwrap();
+        let out = k
+            .mesh(&Geom::nurbs(nurbs_loft(10.0, 5.0, 0.0, 20.0), true))
+            .unwrap();
         assert_eq!((out.solids, out.bad_faces), (1, 0));
         // 圓台體積 π·h/3·(R²+Rr+r²)
         let want = std::f64::consts::PI * 20.0 / 3.0 * (100.0 + 50.0 + 25.0);
-        assert!((out.mesh.volume - want).abs() < 10.0, "volume={}", out.mesh.volume);
+        assert!(
+            (out.mesh.volume - want).abs() < 10.0,
+            "volume={}",
+            out.mesh.volume
+        );
     }
 
     #[test]
@@ -1857,14 +2476,25 @@ mod direct_tests {
         // 一般實體納入零件庫的幾何路徑：局部座標匯出 STEP 再解析，
         // 必須是單一原型、單一實例、單位矩陣，session 才會接受
         let mut k = OcctManifoldKernel::new();
-        let boxed = Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let boxed = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: Default::default(),
+        };
         let bytes = k.export_step(&[(ID, boxed)]).unwrap();
         let text = String::from_utf8(bytes).unwrap();
         let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
         assert_eq!(asm.proto_count, 1);
         assert_eq!(asm.instances.len(), 1);
         assert_eq!(asm.instances[0].proto_id, 0);
-        assert!(asm.instances[0].matrix.iter().zip(ID).all(|(v, e)| (v - e).abs() < 1e-9), "{:?}", asm.instances[0].matrix);
+        assert!(
+            asm.instances[0]
+                .matrix
+                .iter()
+                .zip(ID)
+                .all(|(v, e)| (v - e).abs() < 1e-9),
+            "{:?}",
+            asm.instances[0].matrix
+        );
         // 解析回來的原型幾何可網格化且體積與原方塊一致
         let proto = Geom::Imported {
             format: "step".into(),
@@ -1883,7 +2513,10 @@ mod direct_tests {
         // 零件編輯存回：編輯實體的世界擺放（移動＋智慧縮放）烘進幾何，
         // 解析回來仍是單一實例、單位矩陣，形狀已在新位置／新尺寸
         let mut k = OcctManifoldKernel::new();
-        let boxed = Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let boxed = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: Default::default(),
+        };
         let base = k.mesh(&boxed).unwrap();
         // X 平移 100、X 放大 2 倍（column-major）
         let mut m = ID;
@@ -1895,7 +2528,11 @@ mod direct_tests {
         assert_eq!(asm.proto_count, 1);
         assert_eq!(asm.instances.len(), 1);
         assert!(
-            asm.instances[0].matrix.iter().zip(ID).all(|(v, e)| (v - e).abs() < 1e-9),
+            asm.instances[0]
+                .matrix
+                .iter()
+                .zip(ID)
+                .all(|(v, e)| (v - e).abs() < 1e-9),
             "擺放應已烘進幾何，實例矩陣為單位矩陣: {:?}",
             asm.instances[0].matrix
         );
@@ -1908,8 +2545,17 @@ mod direct_tests {
         };
         let out = k.mesh(&proto).unwrap();
         assert_eq!(out.solids, 1);
-        assert!((out.mesh.volume - base.mesh.volume * 2.0).abs() < 1.0, "volume={}", out.mesh.volume);
-        let min_x = out.mesh.positions.chunks_exact(3).map(|p| p[0]).fold(f32::INFINITY, f32::min);
+        assert!(
+            (out.mesh.volume - base.mesh.volume * 2.0).abs() < 1.0,
+            "volume={}",
+            out.mesh.volume
+        );
+        let min_x = out
+            .mesh
+            .positions
+            .chunks_exact(3)
+            .map(|p| p[0])
+            .fold(f32::INFINITY, f32::min);
         assert!(min_x > 50.0, "形狀應已平移到 x≈100 附近，min_x={min_x}");
     }
 
@@ -1918,14 +2564,23 @@ mod direct_tests {
         // 兩個不相交方塊聯集是複合體：匯出解析後多於一個實例，
         // 納入零件庫時會被擋下（只取 proto 0 會遺失另一顆）
         let mut k = OcctManifoldKernel::new();
-        let boxed = || Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let boxed = || Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: Default::default(),
+        };
         let mut shifted = ID;
         shifted[12] = 500.0;
         let union = Geom::Bool {
             op: BoolOp::Union,
             groups: vec![
-                vec![geom::Operand { geom: boxed(), m: ID }],
-                vec![geom::Operand { geom: boxed(), m: shifted }],
+                vec![geom::Operand {
+                    geom: boxed(),
+                    m: ID,
+                }],
+                vec![geom::Operand {
+                    geom: boxed(),
+                    m: shifted,
+                }],
             ],
         };
         let bytes = k.export_step(&[(ID, union)]).unwrap();
@@ -1937,13 +2592,21 @@ mod direct_tests {
     #[test]
     fn nurbs_solid_exports_step_and_boolean() {
         let mut k = OcctManifoldKernel::new();
-        let step = k.export_step(&[(ID, Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true))]).unwrap();
+        let step = k
+            .export_step(&[(ID, Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true))])
+            .unwrap();
         assert!(!step.is_empty());
-        let boxed = Geom::Prim { kind: geom::PrimKind::Box, params: Default::default() };
+        let boxed = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: Default::default(),
+        };
         let union = Geom::Bool {
             op: BoolOp::Union,
             groups: vec![
-                vec![geom::Operand { geom: Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true), m: ID }],
+                vec![geom::Operand {
+                    geom: Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true),
+                    m: ID,
+                }],
                 vec![geom::Operand { geom: boxed, m: ID }],
             ],
         };

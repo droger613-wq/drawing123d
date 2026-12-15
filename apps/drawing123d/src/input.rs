@@ -1,24 +1,30 @@
 //! V16 樣式的操作方式：快速鍵、框選與沿格面拖移、先選工具再點目標、直接打數字、
 //! 游標旁提示與 F1 操作說明。行為與文字對齊 V16 `app.ts`、`appSketch.ts`、`chrome.ts`。
 
-use std::borrow::Cow;
-use i18n::I18n;
-use crate::measure_ctrl::MeasureMode;
 use crate::arrange_ctrl::Arrange;
 use crate::chrome::Act;
-use crate::feature_ctrl::{face_text_span, FeatureKind, FeatureSession, RevolveAxisMode};
+use crate::feature_ctrl::{FeatureKind, FeatureSession, RevolveAxisMode, face_text_span};
 use crate::gizmo_ctrl::GizmoNumericPrompt;
+use crate::measure_ctrl::MeasureMode;
 use crate::sketch_ctrl::{SketchClickAction, SketchDragEnd, SketchTool};
 use crate::{App, PickFilter, SubSelection};
-use doc::{mat_to_t, SceneNode};
-use egui::{pos2, vec2, Align2, Color32, Context, Event, Id, Key, LayerId, Margin, Order, Rect, RichText, Stroke};
-use geom::sketch::{nearest_entity, sample_entity, sorted_unique_u32, SketchSnapKind};
-use geom::{sketch_entities_sig, Axis3D, SketchEntity};
+use doc::{SceneNode, mat_to_t};
+use egui::{
+    Align2, Color32, Context, Event, Id, Key, LayerId, Margin, Order, Rect, RichText, Stroke, pos2,
+    vec2,
+};
+use geom::sketch::{SketchSnapKind, nearest_entity, sample_entity, sorted_unique_u32};
+use geom::{Axis3D, SketchEntity, sketch_entities_sig};
 use glam::{DMat4, DVec3, Vec3};
+use i18n::I18n;
 use session::Command;
+use std::borrow::Cow;
 use ui_kit::normalize_ime_digits;
 use viewport::gizmo::GizmoHandle;
-use viewport::subpick::{frame_from_face, pick_edge, pick_scene_solid, pick_sketch, pick_vertex, ray_to_sketch_local, straight_edge_ends, SketchSnapHit};
+use viewport::subpick::{
+    SketchSnapHit, frame_from_face, pick_edge, pick_scene_solid, pick_sketch, pick_vertex,
+    ray_to_sketch_local, straight_edge_ends,
+};
 
 /// 已選工具、等待使用者點選目標。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -55,9 +61,19 @@ impl Armed {
 
 enum SceneDrag {
     /// 空白處拖拉：由左往右只選完全框住的物體，由右往左碰到就選。
-    Box { from: [f32; 2], to: [f32; 2], size: [f32; 2], additive: bool },
+    Box {
+        from: [f32; 2],
+        to: [f32; 2],
+        size: [f32; 2],
+        additive: bool,
+    },
     /// 拖拉物體：沿按下點高度的水平面移動。
-    Free { ids: Vec<String>, plane_z: f32, start: Vec3, delta: [f64; 3] },
+    Free {
+        ids: Vec<String>,
+        plane_z: f32,
+        start: Vec3,
+        delta: [f64; 3],
+    },
 }
 
 /// 草圖繪製中的尺寸輸入欄。
@@ -109,7 +125,9 @@ impl InputState {
 
     pub(crate) fn drag_delta(&self, top_id: &str) -> Option<DVec3> {
         match &self.drag {
-            Some(SceneDrag::Free { ids, delta, .. }) if *delta != [0.0; 3] && ids.iter().any(|i| i == top_id) => {
+            Some(SceneDrag::Free { ids, delta, .. })
+                if *delta != [0.0; 3] && ids.iter().any(|i| i == top_id) =>
+            {
                 Some(DVec3::from_array(*delta))
             }
             _ => None,
@@ -118,9 +136,10 @@ impl InputState {
 
     pub(crate) fn drag_status(&self, i18n: &I18n) -> Option<String> {
         match &self.drag {
-            Some(SceneDrag::Free { delta, .. }) => {
-                Some(i18n.t_args("panel.hint.dragging", &[("x", &num(delta[0])), ("y", &num(delta[1]))]))
-            }
+            Some(SceneDrag::Free { delta, .. }) => Some(i18n.t_args(
+                "panel.hint.dragging",
+                &[("x", &num(delta[0])), ("y", &num(delta[1]))],
+            )),
             Some(SceneDrag::Box { from, to, .. }) => Some(if to[0] < from[0] {
                 i18n.t("panel.hint.box_crossing").to_owned()
             } else {
@@ -142,7 +161,12 @@ fn take_typed_number(ctx: &Context) -> Option<String> {
     ctx.input_mut(|i| {
         let mut out = String::new();
         i.events.retain(|e| match e {
-            Event::Text(t) if !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || "０１２３４５６７８９.．-－".contains(c)) => {
+            Event::Text(t)
+                if !t.is_empty()
+                    && t.chars().all(|c| {
+                        c.is_ascii_digit() || "０１２３４５６７８９.．-－".contains(c)
+                    }) =>
+            {
                 out.push_str(&normalize_ime_digits(t));
                 false
             }
@@ -158,7 +182,10 @@ fn axis_in_sketch(sketch_world: DMat4, a: Vec3, b: Vec3) -> Option<Axis3D> {
     let clean = |v: DVec3| v.to_array().map(|c| if c.abs() < 1e-5 { 0.0 } else { c });
     let p = inv.transform_point3(a.as_dvec3());
     let d = inv.transform_point3(b.as_dvec3()) - p;
-    (d.truncate().length() > 1e-4).then(|| Axis3D { p: clean(p), d: clean(d) })
+    (d.truncate().length() > 1e-4).then(|| Axis3D {
+        p: clean(p),
+        d: clean(d),
+    })
 }
 
 // ---------- 草圖尺寸輸入的幾何 ----------
@@ -166,12 +193,23 @@ fn axis_in_sketch(sketch_world: DMat4, a: Vec3, b: Vec3) -> Option<Axis3D> {
 /// 尺寸欄的標籤 key 與單位：標籤在畫面上顯示時才翻譯，單位（mm、°）不翻譯。
 fn dim_labels(tool: SketchTool, step: usize) -> &'static [(&'static str, &'static str)] {
     match (tool, step) {
-        (SketchTool::Rect, 1) => &[("panel.sketch.dim_width", "mm"), ("panel.sketch.dim_height", "mm")],
-        (SketchTool::Circle, 1) | (SketchTool::Polygon, 1) | (SketchTool::ArcCenter, 1) => &[("panel.sketch.dim_radius", "mm")],
-        (SketchTool::Ellipse, 1) => &[("panel.sketch.dim_major_radius", "mm"), ("panel.sketch.dim_angle", "°")],
+        (SketchTool::Rect, 1) => &[
+            ("panel.sketch.dim_width", "mm"),
+            ("panel.sketch.dim_height", "mm"),
+        ],
+        (SketchTool::Circle, 1) | (SketchTool::Polygon, 1) | (SketchTool::ArcCenter, 1) => {
+            &[("panel.sketch.dim_radius", "mm")]
+        }
+        (SketchTool::Ellipse, 1) => &[
+            ("panel.sketch.dim_major_radius", "mm"),
+            ("panel.sketch.dim_angle", "°"),
+        ],
         (SketchTool::Ellipse, 2) => &[("panel.sketch.dim_minor_radius", "mm")],
         (SketchTool::ArcCenter, 2) => &[("panel.sketch.dim_angle", "°")],
-        (SketchTool::Polyline, n) if n >= 1 => &[("panel.sketch.dim_length", "mm"), ("panel.sketch.dim_angle", "°")],
+        (SketchTool::Polyline, n) if n >= 1 => &[
+            ("panel.sketch.dim_length", "mm"),
+            ("panel.sketch.dim_angle", "°"),
+        ],
         _ => &[],
     }
 }
@@ -201,9 +239,12 @@ fn live_dims(tool: SketchTool, pts: &[[f64; 2]], cur: [f64; 2]) -> [f64; 2] {
     match (tool, pts.len()) {
         (SketchTool::Rect, _) => [(cur[0] - first[0]).abs(), (cur[1] - first[1]).abs()],
         (SketchTool::Ellipse, 2) => [minor_offset(pts, cur).abs(), 0.0],
-        (SketchTool::ArcCenter, 2) => {
-            [(angle(first, cur) - angle(first, last)).to_degrees().rem_euclid(360.0), 0.0]
-        }
+        (SketchTool::ArcCenter, 2) => [
+            (angle(first, cur) - angle(first, last))
+                .to_degrees()
+                .rem_euclid(360.0),
+            0.0,
+        ],
         (SketchTool::Polyline, _) => [length(last, cur), angle(last, cur).to_degrees()],
         _ => [length(first, cur), angle(first, cur).to_degrees()],
     }
@@ -216,17 +257,31 @@ fn typed_point(tool: SketchTool, pts: &[[f64; 2]], cur: [f64; 2], v: [Option<f64
     let live = live_dims(tool, pts, cur);
     let size = |i: usize| v[i].filter(|x| *x > 0.0).unwrap_or(live[i]);
     let sign = |x: f64| if x < 0.0 { -1.0 } else { 1.0 };
-    let heading = |from: [f64; 2]| v[1].map(f64::to_radians).unwrap_or_else(|| angle(from, cur));
+    let heading = |from: [f64; 2]| {
+        v[1].map(f64::to_radians)
+            .unwrap_or_else(|| angle(from, cur))
+    };
     match (tool, pts.len()) {
-        (SketchTool::Rect, _) => [first[0] + sign(cur[0] - first[0]) * size(0), first[1] + sign(cur[1] - first[1]) * size(1)],
+        (SketchTool::Rect, _) => [
+            first[0] + sign(cur[0] - first[0]) * size(0),
+            first[1] + sign(cur[1] - first[1]) * size(1),
+        ],
         (SketchTool::Ellipse, 1) => polar(first, size(0), heading(first)),
         (SketchTool::Ellipse, _) => {
             let rot = angle(first, pts[1]);
-            polar(first, size(0), rot + sign(minor_offset(pts, cur)) * std::f64::consts::FRAC_PI_2)
+            polar(
+                first,
+                size(0),
+                rot + sign(minor_offset(pts, cur)) * std::f64::consts::FRAC_PI_2,
+            )
         }
         (SketchTool::ArcCenter, 2) => {
             let deg = v[0].filter(|x| *x > 0.0).unwrap_or(live[0]);
-            polar(first, length(first, last), angle(first, last) + deg.to_radians())
+            polar(
+                first,
+                length(first, last),
+                angle(first, last) + deg.to_radians(),
+            )
         }
         (SketchTool::Polyline, _) => polar(last, size(0), heading(last)),
         _ => polar(first, size(0), angle(first, cur)),
@@ -361,7 +416,10 @@ impl App {
     /// Esc 由內而外逐層取消（順序同 V16）。
     fn escape(&mut self) {
         // v0.18 Stage 5：草圖拖曳中的 Esc 先取消拖曳（丟掉預覽，doc 沒動過）。
-        let sketch_drag_cancelled = self.sketch_session.as_mut().is_some_and(|ss| ss.drag_cancel());
+        let sketch_drag_cancelled = self
+            .sketch_session
+            .as_mut()
+            .is_some_and(|ss| ss.drag_cancel());
         if sketch_drag_cancelled {
             self.set_ok(self.tr("msg.sketch.drag_cancelled").to_owned());
             return;
@@ -437,12 +495,20 @@ impl App {
             self.mesh_enter();
             return;
         }
-        if self.feature_session.as_ref().is_some_and(|f| f.verify_req_id.is_none()) {
+        if self
+            .feature_session
+            .as_ref()
+            .is_some_and(|f| f.verify_req_id.is_none())
+        {
             self.commit_feature_session();
             return;
         }
         // 智慧尺寸的 Enter 由圖上的輸入框自己處理。
-        if self.sketch_session.as_ref().is_some_and(|ss| ss.tool == SketchTool::Dimension) {
+        if self
+            .sketch_session
+            .as_ref()
+            .is_some_and(|ss| ss.tool == SketchTool::Dimension)
+        {
             return;
         }
         // 草圖模式中按 Enter 完成開放聚合線／樣條線
@@ -458,19 +524,28 @@ impl App {
     fn apply_sketch_action(&mut self, sketch_id: String, action: SketchClickAction) {
         match action {
             SketchClickAction::UpdateEntities(entities, msg) => {
-                self.exec(Command::SetSketchEntities { id: sketch_id, entities });
+                self.exec(Command::SetSketchEntities {
+                    id: sketch_id,
+                    entities,
+                });
                 self.set_ok(msg);
             }
             SketchClickAction::UpdateEntitiesWithConstraints(entities, constraints, msg) => {
                 // 先寫圖元，再逐條發 AddConstraint（走 session.execute 才能逐條收錯誤，
                 // 其餘記帳比照 exec：成功加 doc_rev、失敗 force_resync）。
-                match self.session.execute(Command::SetSketchEntities { id: sketch_id.clone(), entities }) {
+                match self.session.execute(Command::SetSketchEntities {
+                    id: sketch_id.clone(),
+                    entities,
+                }) {
                     Ok(_) => {
                         self.doc_rev = self.doc_rev.wrapping_add(1);
                         self.gizmo.prompt = None;
                         let mut failed: Option<String> = None;
                         for c in constraints {
-                            match self.session.execute(Command::AddConstraint { sketch_id: sketch_id.clone(), constraint: c }) {
+                            match self.session.execute(Command::AddConstraint {
+                                sketch_id: sketch_id.clone(),
+                                constraint: c,
+                            }) {
                                 Ok(_) => self.doc_rev = self.doc_rev.wrapping_add(1),
                                 Err(e) => {
                                     if failed.is_none() {
@@ -498,8 +573,14 @@ impl App {
 
     pub(crate) fn select_all(&mut self) {
         self.sub_sel = None;
-        self.session.selection =
-            self.session.doc.nodes.iter().filter(|n| !n.hidden()).map(|n| n.id().to_owned()).collect();
+        self.session.selection = self
+            .session
+            .doc
+            .nodes
+            .iter()
+            .filter(|n| !n.hidden())
+            .map(|n| n.id().to_owned())
+            .collect();
         let n = self.session.selection.len();
         self.set_ok(self.tr_args("msg.select.all", &[("count", &n.to_string())]));
     }
@@ -544,11 +625,13 @@ impl App {
             Command::Translate { ids, delta } => {
                 single(delta, 0.0).map(|a| (GizmoHandle::Move(a as _), [0.0; 3], ids.clone()))
             }
-            Command::Rotate { ids, axis, pivot, .. } => {
-                single(axis, 0.0).map(|a| (GizmoHandle::Rotate(a as _), *pivot, ids.clone()))
-            }
+            Command::Rotate {
+                ids, axis, pivot, ..
+            } => single(axis, 0.0).map(|a| (GizmoHandle::Rotate(a as _), *pivot, ids.clone())),
             Command::Scale { ids, factor, pivot } => {
-                let handle = if (factor[0] - factor[1]).abs() < 1e-9 && (factor[1] - factor[2]).abs() < 1e-9 {
+                let handle = if (factor[0] - factor[1]).abs() < 1e-9
+                    && (factor[1] - factor[2]).abs() < 1e-9
+                {
                     Some(GizmoHandle::ScaleUniform)
                 } else {
                     single(factor, 1.0).map(|a| GizmoHandle::Scale(a as _))
@@ -558,7 +641,9 @@ impl App {
             _ => None,
         };
         // 使用者指定過 Gizmo 中心時，移動後中心要跟著物體走；旋轉與縮放繞著它，它自己不動
-        let keep_pivot = self.gizmo.custom_pivot_for(&self.session.selection, self.doc_rev);
+        let keep_pivot = self
+            .gizmo
+            .custom_pivot_for(&self.session.selection, self.doc_rev);
         let shift = match &cmd {
             Command::Translate { delta, .. } => DVec3::from_array(*delta),
             _ => DVec3::ZERO,
@@ -575,7 +660,12 @@ impl App {
         }
         self.input.last_op = op.filter(|_| !self.status_err).map(|(handle, pivot, ids)| {
             self.session.selection = ids.clone();
-            LastOp { handle, pivot: DVec3::from_array(pivot), ids, rev: self.doc_rev }
+            LastOp {
+                handle,
+                pivot: DVec3::from_array(pivot),
+                ids,
+                rev: self.doc_rev,
+            }
         });
     }
 
@@ -583,7 +673,13 @@ impl App {
 
     fn armed_ready(&self, a: Armed) -> bool {
         let faces = matches!(&self.sub_sel, Some(SubSelection::Faces { .. }));
-        let planar = matches!(&self.sub_sel, Some(SubSelection::Faces { last_planar: true, .. }));
+        let planar = matches!(
+            &self.sub_sel,
+            Some(SubSelection::Faces {
+                last_planar: true,
+                ..
+            })
+        );
         let region = matches!(&self.sub_sel, Some(SubSelection::SketchRegion { .. }))
             || self.session.selection.first().is_some_and(|id| {
                 matches!(self.session.doc.find(id), Some(SceneNode::Sketch(sk))
@@ -602,8 +698,12 @@ impl App {
                     || matches!(&self.sub_sel, Some(SubSelection::Vertex { .. }))
             }
             Armed::Shell => {
-                faces || (self.session.selection.len() == 1
-                    && matches!(self.session.doc.get(&self.session.selection[0]), Some(SceneNode::Solid(_))))
+                faces
+                    || (self.session.selection.len() == 1
+                        && matches!(
+                            self.session.doc.get(&self.session.selection[0]),
+                            Some(SceneNode::Solid(_))
+                        ))
             }
             // 文字錨點必須由點擊位置決定（不是面中心），已有面選取也不直接開始
             Armed::Text => false,
@@ -660,13 +760,23 @@ impl App {
     }
 
     pub(crate) fn effective_pick_filter(&self) -> PickFilter {
-        match (self.input.armed, self.feature_session.as_ref().map(|f| &f.kind)) {
+        match (
+            self.input.armed,
+            self.feature_session.as_ref().map(|f| &f.kind),
+        ) {
             (Some(Armed::Fillet | Armed::Chamfer | Armed::EdgeTweak), _)
-            | (_, Some(FeatureKind::Fillet { .. } | FeatureKind::Chamfer { .. } | FeatureKind::EdgeTweak { .. })) => {
-                PickFilter::Edge
-            }
+            | (
+                _,
+                Some(
+                    FeatureKind::Fillet { .. }
+                    | FeatureKind::Chamfer { .. }
+                    | FeatureKind::EdgeTweak { .. },
+                ),
+            ) => PickFilter::Edge,
             (Some(Armed::PushPull | Armed::Shell | Armed::Text | Armed::SketchPlane(_)), _)
-            | (_, Some(FeatureKind::Shell { .. } | FeatureKind::TextExtrude { .. })) => PickFilter::Face,
+            | (_, Some(FeatureKind::Shell { .. } | FeatureKind::TextExtrude { .. })) => {
+                PickFilter::Face
+            }
             _ => self.pick_filter,
         }
     }
@@ -675,7 +785,17 @@ impl App {
 
     /// 草圖待選面時點場景：點實體的平面就畫在那個面上（點位吸附面的角點、中點、圓心），
     /// 點空白處用目前選的預設平面（水平面、正面或側面），點曲面提示改點平面並維持待選。選好後進入草圖並套用 `tool`。
-    pub(crate) fn sketch_plane_click(&mut self, orig: Vec3, dir: Vec3, tool: SketchTool, now: f64, x: f32, y: f32, w: f32, h: f32) {
+    pub(crate) fn sketch_plane_click(
+        &mut self,
+        orig: Vec3,
+        dir: Vec3,
+        tool: SketchTool,
+        now: f64,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) {
         let hit = {
             let targets = self.collect_solid_pick_targets();
             pick_scene_solid(orig, dir, &targets)
@@ -690,7 +810,10 @@ impl App {
                 self.set_err(self.tr("err.sketch.need_plane").to_owned());
                 return;
             }
-            None => (Self::default_sketch_transform_for(self.input.sketch_plane), None),
+            None => (
+                Self::default_sketch_transform_for(self.input.sketch_plane),
+                None,
+            ),
         };
         self.input.armed = None;
         self.start_sketch_at(t, host_id, now);
@@ -713,7 +836,13 @@ impl App {
 
     /// 在錨點開文字面板：錨點是文字中心（輪廓以原點為中心），
     /// 座標系由面法向決定；有 host 面時依面尺寸估算預設字高。
-    fn begin_text_at(&mut self, anchor: Vec3, normal: Vec3, host_id: Option<String>, face_bounds: Option<(Vec3, Vec3)>) {
+    fn begin_text_at(
+        &mut self,
+        anchor: Vec3,
+        normal: Vec3,
+        host_id: Option<String>,
+        face_bounds: Option<(Vec3, Vec3)>,
+    ) {
         let frame = DMat4::from_cols_array(&frame_from_face(anchor, normal));
         let span = face_bounds.map(|(mn, mx)| face_text_span(mn, mx, frame));
         self.sketch_session = None;
@@ -730,7 +859,15 @@ impl App {
 
     /// 文字待定位時點場景：點平面以射線命中點為錨點開面板；
     /// 點空地落在地面（無 host）；點曲面提示改點平面，保持待定位。Esc 取消。
-    pub(crate) fn text_place_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
+    pub(crate) fn text_place_click(
+        &mut self,
+        orig: Vec3,
+        dir: Vec3,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) {
         let hit = {
             let targets = self.collect_solid_pick_targets();
             pick_scene_solid(orig, dir, &targets)
@@ -740,7 +877,12 @@ impl App {
                 // 錨點吸附面的角點、邊中點、圓心與面中心（和打孔一致）
                 let hit = self.snap_hit_to_face(hit, x, y, w, h);
                 self.input.armed = None;
-                self.begin_text_at(hit.point, hit.normal, Some(hit.solid_id), Some((hit.face_min, hit.face_max)));
+                self.begin_text_at(
+                    hit.point,
+                    hit.normal,
+                    Some(hit.solid_id),
+                    Some((hit.face_min, hit.face_max)),
+                );
             }
             Some(_) => {
                 self.set_err(self.tr("err.feature.text_need_plane").to_owned());
@@ -767,7 +909,12 @@ impl App {
         let (anchor, normal, host_id, face_bounds) = match hit {
             Some(hit) if hit.planar => {
                 let hit = self.snap_hit_to_face(hit, x, y, w, h);
-                (hit.point, hit.normal, Some(hit.solid_id), Some((hit.face_min, hit.face_max)))
+                (
+                    hit.point,
+                    hit.normal,
+                    Some(hit.solid_id),
+                    Some((hit.face_min, hit.face_max)),
+                )
             }
             Some(_) => {
                 self.set_err(self.tr("err.feature.text_need_plane").to_owned());
@@ -780,9 +927,17 @@ impl App {
         };
         let frame = DMat4::from_cols_array(&frame_from_face(anchor, normal));
         let span = face_bounds.map(|(mn, mx)| face_text_span(mn, mx, frame));
-        let Some(fs) = &mut self.feature_session else { return };
+        let Some(fs) = &mut self.feature_session else {
+            return;
+        };
         {
-            let FeatureKind::TextExtrude { t, host_id: host, anchor_world, normal_world } = &mut fs.kind else {
+            let FeatureKind::TextExtrude {
+                t,
+                host_id: host,
+                anchor_world,
+                normal_world,
+            } = &mut fs.kind
+            else {
                 return;
             };
             *t = mat_to_t(frame);
@@ -796,10 +951,17 @@ impl App {
     /// 特徵編輯中點選場景：加選／取消同一實體的邊（圓角、倒角、微調）或開口面（薄殼）；
     /// 文字則是點面移位錨點。
     pub(crate) fn feature_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        if self.feature_session.as_ref().is_none_or(|f| f.verify_req_id.is_some()) {
+        if self
+            .feature_session
+            .as_ref()
+            .is_none_or(|f| f.verify_req_id.is_some())
+        {
             return;
         }
-        if matches!(self.feature_session.as_ref().map(|f| &f.kind), Some(FeatureKind::TextExtrude { .. })) {
+        if matches!(
+            self.feature_session.as_ref().map(|f| &f.kind),
+            Some(FeatureKind::TextExtrude { .. })
+        ) {
             self.text_reanchor_click(orig, dir, x, y, w, h);
             return;
         }
@@ -808,17 +970,33 @@ impl App {
             return;
         }
         let targets = self.collect_solid_pick_targets();
-        let edge = pick_edge(&self.camera, w, h, x, y, &targets, 7.5)
-            .map(|e| (e.solid_id, e.top_id, e.edge_index, [e.point.x as f64, e.point.y as f64, e.point.z as f64], e.px_dist));
+        let edge = pick_edge(&self.camera, w, h, x, y, &targets, 7.5).map(|e| {
+            (
+                e.solid_id,
+                e.top_id,
+                e.edge_index,
+                [e.point.x as f64, e.point.y as f64, e.point.z as f64],
+                e.px_dist,
+            )
+        });
         let vertex = pick_vertex(&self.camera, w, h, x, y, &targets, 7.0)
             .map(|v| (v.solid_id, v.top_id, v.point, v.px_dist));
         let edge_px = edge.as_ref().map(|e| e.4);
         let face = pick_scene_solid(orig, dir, &targets);
         drop(targets);
-        let Some(fs) = &mut self.feature_session else { return };
+        let Some(fs) = &mut self.feature_session else {
+            return;
+        };
         match &mut fs.kind {
-            FeatureKind::Fillet { solid_id, edges, .. } | FeatureKind::Chamfer { solid_id, edges, .. } => {
-                let Some((sid, top_id, edge, point, _)) = edge.filter(|e| e.0 == *solid_id) else { return };
+            FeatureKind::Fillet {
+                solid_id, edges, ..
+            }
+            | FeatureKind::Chamfer {
+                solid_id, edges, ..
+            } => {
+                let Some((sid, top_id, edge, point, _)) = edge.filter(|e| e.0 == *solid_id) else {
+                    return;
+                };
                 match edges.iter().position(|e| *e == edge) {
                     Some(i) if edges.len() > 1 => {
                         edges.remove(i);
@@ -827,29 +1005,50 @@ impl App {
                     None => edges.push(edge),
                 }
                 *edges = sorted_unique_u32(std::mem::take(edges));
-                self.sub_sel = Some(SubSelection::Edges { solid_id: sid, top_id, edges: edges.clone(), points: vec![point] });
+                self.sub_sel = Some(SubSelection::Edges {
+                    solid_id: sid,
+                    top_id,
+                    edges: edges.clone(),
+                    points: vec![point],
+                });
             }
-            FeatureKind::EdgeTweak { solid_id, edges, points, world, .. } => {
+            FeatureKind::EdgeTweak {
+                solid_id,
+                edges,
+                points,
+                world,
+                ..
+            } => {
                 // 點端點：加選／取消該頂點（points 存實體局部座標）；
                 // 點邊：加選／取消整條邊（點擊點只作浮動列錨點，不進 points）。
                 // 點擊位置明顯靠近端點才算選端點，否則走選邊
-                let vertex = vertex.filter(|v| v.0 == *solid_id && edge_px.is_none_or(|ep| v.3 <= ep + 1.0));
+                let vertex =
+                    vertex.filter(|v| v.0 == *solid_id && edge_px.is_none_or(|ep| v.3 <= ep + 1.0));
                 if let Some((sid, top_id, vp, _)) = vertex {
                     let local = world
                         .inverse()
                         .transform_point3(DVec3::new(vp.x as f64, vp.y as f64, vp.z as f64))
                         .to_array();
-                    match points.iter().position(|p| (0..3).all(|i| (p[i] - local[i]).abs() < 1e-6)) {
+                    match points
+                        .iter()
+                        .position(|p| (0..3).all(|i| (p[i] - local[i]).abs() < 1e-6))
+                    {
                         Some(i) if !(edges.is_empty() && points.len() == 1) => {
                             points.remove(i);
                         }
                         Some(_) => return,
                         None => points.push(local),
                     }
-                    self.sub_sel = Some(SubSelection::Vertex { solid_id: sid, top_id, point: vp });
+                    self.sub_sel = Some(SubSelection::Vertex {
+                        solid_id: sid,
+                        top_id,
+                        point: vp,
+                    });
                     return;
                 }
-                let Some((sid, top_id, edge, point, _)) = edge.filter(|e| e.0 == *solid_id) else { return };
+                let Some((sid, top_id, edge, point, _)) = edge.filter(|e| e.0 == *solid_id) else {
+                    return;
+                };
                 match edges.iter().position(|e| *e == edge) {
                     Some(i) if !(points.is_empty() && edges.len() == 1) => {
                         edges.remove(i);
@@ -857,10 +1056,19 @@ impl App {
                     Some(_) => return,
                     None => edges.push(edge),
                 }
-                self.sub_sel = Some(SubSelection::Edges { solid_id: sid, top_id, edges: edges.clone(), points: vec![point] });
+                self.sub_sel = Some(SubSelection::Edges {
+                    solid_id: sid,
+                    top_id,
+                    edges: edges.clone(),
+                    points: vec![point],
+                });
             }
-            FeatureKind::Shell { solid_id, faces, .. } => {
-                let Some(hit) = face.filter(|f| f.solid_id == *solid_id) else { return };
+            FeatureKind::Shell {
+                solid_id, faces, ..
+            } => {
+                let Some(hit) = face.filter(|f| f.solid_id == *solid_id) else {
+                    return;
+                };
                 match faces.iter().position(|f| *f == hit.face_index) {
                     Some(i) => {
                         faces.remove(i);
@@ -882,23 +1090,51 @@ impl App {
     // ---------- 旋轉成形：點直線當軸 ----------
 
     pub(crate) fn picking_revolve_axis(&self) -> bool {
-        self.feature_session.as_ref().is_some_and(|f| matches!(f.kind, FeatureKind::RevolveSketch { .. }))
+        self.feature_session
+            .as_ref()
+            .is_some_and(|f| matches!(f.kind, FeatureKind::RevolveSketch { .. }))
     }
 
     /// 滑鼠下可當旋轉軸的直線：輪廓草圖內的直線優先，其次是實體的直線邊。
     /// 回傳世界座標兩端點；點到曲線邊時回傳 `Err`。
-    fn axis_line_under(&self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) -> Option<Result<(Vec3, Vec3), ()>> {
-        let FeatureKind::RevolveSketch { sketch_id, sketch_world, .. } = &self.feature_session.as_ref()?.kind else {
+    fn axis_line_under(
+        &self,
+        orig: Vec3,
+        dir: Vec3,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) -> Option<Result<(Vec3, Vec3), ()>> {
+        let FeatureKind::RevolveSketch {
+            sketch_id,
+            sketch_world,
+            ..
+        } = &self.feature_session.as_ref()?.kind
+        else {
             return None;
         };
         if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(sketch_id)
             && let Some(local) = ray_to_sketch_local(orig, dir, *sketch_world)
         {
-            let at = sketch_world.transform_point3(DVec3::new(local.x as f64, local.y as f64, 0.0)).as_vec3();
+            let at = sketch_world
+                .transform_point3(DVec3::new(local.x as f64, local.y as f64, 0.0))
+                .as_vec3();
             let tol = f64::from(self.camera.world_per_px(at, h) * 8.0).max(0.5);
-            let lines: Vec<SketchEntity> = sk.entities.iter().filter(|e| matches!(e, SketchEntity::Line { .. })).cloned().collect();
-            if let Some(SketchEntity::Line { a, b, .. }) = nearest_entity(&lines, [local.x as f64, local.y as f64], tol) {
-                let world = |p: &[f64; 2]| sketch_world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3();
+            let lines: Vec<SketchEntity> = sk
+                .entities
+                .iter()
+                .filter(|e| matches!(e, SketchEntity::Line { .. }))
+                .cloned()
+                .collect();
+            if let Some(SketchEntity::Line { a, b, .. }) =
+                nearest_entity(&lines, [local.x as f64, local.y as f64], tol)
+            {
+                let world = |p: &[f64; 2]| {
+                    sketch_world
+                        .transform_point3(DVec3::new(p[0], p[1], 0.0))
+                        .as_vec3()
+                };
                 return Some(Ok((world(a), world(b))));
             }
         }
@@ -908,8 +1144,18 @@ impl App {
         Some(straight_edge_ends(target.mesh, edge.edge_index, target.model).ok_or(()))
     }
 
-    pub(crate) fn revolve_axis_hover(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        let line = self.axis_line_under(orig, dir, x, y, w, h).and_then(Result::ok);
+    pub(crate) fn revolve_axis_hover(
+        &mut self,
+        orig: Vec3,
+        dir: Vec3,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) {
+        let line = self
+            .axis_line_under(orig, dir, x, y, w, h)
+            .and_then(Result::ok);
         self.hovered_top_id = None;
         self.hover_sub = None;
         if let Some(fs) = &mut self.feature_session {
@@ -918,13 +1164,24 @@ impl App {
     }
 
     fn revolve_axis_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        let Some(line) = self.axis_line_under(orig, dir, x, y, w, h) else { return };
+        let Some(line) = self.axis_line_under(orig, dir, x, y, w, h) else {
+            return;
+        };
         let Ok((a, b)) = line else {
             self.set_err(self.tr("err.revolve.need_line").to_owned());
             return;
         };
-        let Some(fs) = &mut self.feature_session else { return };
-        let FeatureKind::RevolveSketch { sketch_world, custom_axis, .. } = &mut fs.kind else { return };
+        let Some(fs) = &mut self.feature_session else {
+            return;
+        };
+        let FeatureKind::RevolveSketch {
+            sketch_world,
+            custom_axis,
+            ..
+        } = &mut fs.kind
+        else {
+            return;
+        };
         let Some(axis) = axis_in_sketch(*sketch_world, a, b) else {
             self.set_err(self.tr("err.revolve.bad_axis").to_owned());
             return;
@@ -966,12 +1223,22 @@ impl App {
             let sketches = self.collect_sketch_pick_targets();
             let solid = pick_scene_solid(orig, dir, &solids);
             let sketch = pick_sketch(orig, dir, |p| self.camera.world_per_px(p, h), &sketches)
-                .filter(|s| solid.as_ref().is_none_or(|so| s.distance <= so.distance + 0.8));
-            let near = |p: Vec3| solid.as_ref().is_none_or(|so| (p - orig).length() <= so.distance + 2.5);
+                .filter(|s| {
+                    solid
+                        .as_ref()
+                        .is_none_or(|so| s.distance <= so.distance + 0.8)
+                });
+            let near = |p: Vec3| {
+                solid
+                    .as_ref()
+                    .is_none_or(|so| (p - orig).length() <= so.distance + 2.5)
+            };
             let on_sub = (matches!(filter, PickFilter::Auto | PickFilter::Vertex)
-                && pick_vertex(&self.camera, w, h, x, y, &solids, 7.0).is_some_and(|v| near(v.point)))
+                && pick_vertex(&self.camera, w, h, x, y, &solids, 7.0)
+                    .is_some_and(|v| near(v.point)))
                 || (matches!(filter, PickFilter::Auto | PickFilter::Edge)
-                    && pick_edge(&self.camera, w, h, x, y, &solids, 7.5).is_some_and(|e| near(e.point)));
+                    && pick_edge(&self.camera, w, h, x, y, &solids, 7.5)
+                        .is_some_and(|e| near(e.point)));
             (
                 sketch.map(|s| (s.top_id, orig + dir * s.distance)),
                 solid.map(|s| (s.top_id, orig + dir * s.distance)),
@@ -991,9 +1258,19 @@ impl App {
                 }
                 self.sub_sel = None;
                 self.gizmo.prompt = None;
-                Some(SceneDrag::Free { ids: self.session.selection.clone(), plane_z: point.z, start: point, delta: [0.0; 3] })
+                Some(SceneDrag::Free {
+                    ids: self.session.selection.clone(),
+                    plane_z: point.z,
+                    start: point,
+                    delta: [0.0; 3],
+                })
             }
-            None => Some(SceneDrag::Box { from: [x, y], to: [x, y], size: [w, h], additive }),
+            None => Some(SceneDrag::Box {
+                from: [x, y],
+                to: [x, y],
+                size: [w, h],
+                additive,
+            }),
         };
     }
 
@@ -1007,17 +1284,30 @@ impl App {
             return;
         }
         // v0.18 Stage 5：草圖拖曳中的 pointer move（端點即時求解／本體平移預覽）。
-        if self.sketch_session.as_ref().is_some_and(|ss| ss.drag_active()) {
+        if self
+            .sketch_session
+            .as_ref()
+            .is_some_and(|ss| ss.drag_active())
+        {
             self.sketch_drag_move(x, y, w, h, alt);
             return;
         }
-        let step = if self.snap_cfg.enabled && !alt { self.snap_cfg.grid_step_mm } else { 0.0 };
+        let step = if self.snap_cfg.enabled && !alt {
+            self.snap_cfg.grid_step_mm
+        } else {
+            0.0
+        };
         match &mut self.input.drag {
             Some(SceneDrag::Box { to, size, .. }) => {
                 *to = [x, y];
                 *size = [w, h];
             }
-            Some(SceneDrag::Free { plane_z, start, delta, .. }) => {
+            Some(SceneDrag::Free {
+                plane_z,
+                start,
+                delta,
+                ..
+            }) => {
                 let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
                 if dir.z.abs() < 1e-4 {
                     return;
@@ -1027,7 +1317,13 @@ impl App {
                     return;
                 }
                 let raw = (orig + dir * t - *start).as_dvec3();
-                let snap = |v: f64| if step > 0.0 { (v / step).round() * step } else { v };
+                let snap = |v: f64| {
+                    if step > 0.0 {
+                        (v / step).round() * step
+                    } else {
+                        v
+                    }
+                };
                 *delta = [snap(raw.x), snap(raw.y), 0.0];
             }
             None => {}
@@ -1040,7 +1336,11 @@ impl App {
             return;
         }
         // v0.18 Stage 5：草圖拖曳放開——只有這裡寫一個 Command。
-        if self.sketch_session.as_ref().is_some_and(|ss| ss.drag_active()) {
+        if self
+            .sketch_session
+            .as_ref()
+            .is_some_and(|ss| ss.drag_active())
+        {
             self.sketch_drag_end();
             return;
         }
@@ -1050,11 +1350,19 @@ impl App {
                 if delta != [0.0; 3] {
                     self.exec(Command::Translate { ids, delta });
                     if !self.status_err {
-                        self.set_ok(self.tr_args("msg.move.done", &[("x", &num(delta[0])), ("y", &num(delta[1]))]));
+                        self.set_ok(self.tr_args(
+                            "msg.move.done",
+                            &[("x", &num(delta[0])), ("y", &num(delta[1]))],
+                        ));
                     }
                 }
             }
-            Some(SceneDrag::Box { from, to, size, additive }) => {
+            Some(SceneDrag::Box {
+                from,
+                to,
+                size,
+                additive,
+            }) => {
                 let area = Rect::from_two_pos(pos2(from[0], from[1]), pos2(to[0], to[1]));
                 let crossing = to[0] < from[0];
                 let ids: Vec<String> = self
@@ -1065,7 +1373,11 @@ impl App {
                     .filter(|n| !n.hidden())
                     .filter(|n| {
                         self.screen_rect_of(n.id(), size).is_some_and(|r| {
-                            if crossing { area.intersects(r) } else { area.contains_rect(r) }
+                            if crossing {
+                                area.intersects(r)
+                            } else {
+                                area.contains_rect(r)
+                            }
                         })
                     })
                     .map(|n| n.id().to_owned())
@@ -1096,7 +1408,9 @@ impl App {
     /// 回傳 true 表示已開始草圖拖曳，呼叫端不要再走場景拖曳。
     /// 畫圖工具（Rect／Circle／Polyline 等）的點擊流程完全不動。
     fn try_sketch_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32) -> bool {
-        let Some(ss) = &self.sketch_session else { return false };
+        let Some(ss) = &self.sketch_session else {
+            return false;
+        };
         if ss.tool != SketchTool::Select
             || self.panels.place.is_some()
             || self.feature_session.is_some()
@@ -1107,18 +1421,25 @@ impl App {
             return false;
         }
         let sid = ss.sketch_id.clone();
-        let (Some(world), Some(SceneNode::Sketch(sk))) =
-            (self.session.doc.world_of(&sid), self.session.doc.find(&sid).cloned())
-        else {
+        let (Some(world), Some(SceneNode::Sketch(sk))) = (
+            self.session.doc.world_of(&sid),
+            self.session.doc.find(&sid).cloned(),
+        ) else {
             return false;
         };
         let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
-        let Some(lp) = ray_to_sketch_local(orig, dir, world) else { return false };
+        let Some(lp) = ray_to_sketch_local(orig, dir, world) else {
+            return false;
+        };
         let local = [lp.x as f64, lp.y as f64];
         // 命中容差與 `on_click` 的 Select 判定一致（10px，下限 1mm）。
-        let wpp = self.camera.world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
+        let wpp = self
+            .camera
+            .world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
         let tol = (f64::from(wpp) * 10.0).max(1.0);
-        let Some(ss) = &mut self.sketch_session else { return false };
+        let Some(ss) = &mut self.sketch_session else {
+            return false;
+        };
         ss.drag_start(&sk.entities, local, tol)
     }
 
@@ -1128,20 +1449,29 @@ impl App {
     /// `drag_move` 內處理，這裡只把 ray 轉出的局部座標、草圖世界矩陣、
     /// world_per_px 與 Alt 傳進去）。
     fn sketch_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
-        let Some(ss) = &self.sketch_session else { return };
+        let Some(ss) = &self.sketch_session else {
+            return;
+        };
         let sid = ss.sketch_id.clone();
-        let (Some(world), Some(SceneNode::Sketch(sk))) =
-            (self.session.doc.world_of(&sid), self.session.doc.find(&sid).cloned())
-        else {
+        let (Some(world), Some(SceneNode::Sketch(sk))) = (
+            self.session.doc.world_of(&sid),
+            self.session.doc.find(&sid).cloned(),
+        ) else {
             return;
         };
         let cons = sk.constraints.clone();
         let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
-        let Some(lp) = ray_to_sketch_local(orig, dir, world) else { return };
+        let Some(lp) = ray_to_sketch_local(orig, dir, world) else {
+            return;
+        };
         let local = [lp.x as f64, lp.y as f64];
-        let wpp = self.camera.world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
+        let wpp = self
+            .camera
+            .world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
         let toast = {
-            let Some(ss) = &mut self.sketch_session else { return };
+            let Some(ss) = &mut self.sketch_session else {
+                return;
+            };
             ss.drag_move(&cons, local, world, wpp, alt, &self.i18n)
         };
         if let Some(msg) = toast {
@@ -1153,14 +1483,18 @@ impl App {
     /// （undo 一次回到拖動前）；端點拖曳寫 `last_good`，本體拖曳先 `solve()`
     /// 一次，失敗還原＋toast，不寫半成品。
     fn sketch_drag_end(&mut self) {
-        let Some(ss) = &self.sketch_session else { return };
+        let Some(ss) = &self.sketch_session else {
+            return;
+        };
         let sid = ss.sketch_id.clone();
         let cons = match self.session.doc.find(&sid).cloned() {
             Some(SceneNode::Sketch(sk)) => sk.constraints,
             _ => return,
         };
         let end = {
-            let Some(ss) = &mut self.sketch_session else { return };
+            let Some(ss) = &mut self.sketch_session else {
+                return;
+            };
             ss.drag_end(&cons, &self.i18n)
         };
         match end {
@@ -1171,7 +1505,11 @@ impl App {
                     self.set_ok(self.tr("msg.sketch.drag_done").to_owned());
                 }
             }
-            SketchDragEnd::CommitEdge { entity_id, length, moving } => {
+            SketchDragEnd::CommitEdge {
+                entity_id,
+                length,
+                moving,
+            } => {
                 self.exec(Command::StretchSketchEdge {
                     sketch_id: sid,
                     entity_id,
@@ -1196,20 +1534,45 @@ impl App {
             let clip = vp * glam::Vec4::new(p.x, p.y, p.z, 1.0);
             if clip.w > 1e-5 {
                 let ndc = clip.truncate() / clip.w;
-                rect.extend_with(pos2((ndc.x * 0.5 + 0.5) * size[0], (0.5 - ndc.y * 0.5) * size[1]));
+                rect.extend_with(pos2(
+                    (ndc.x * 0.5 + 0.5) * size[0],
+                    (0.5 - ndc.y * 0.5) * size[1],
+                ));
             }
         };
-        for flat in self.session.doc.flatten_display_at(false, self.explode_percent()).into_iter().filter(|f| f.top_id == top_id) {
+        for flat in self
+            .session
+            .doc
+            .flatten_display_at(false, self.explode_percent())
+            .into_iter()
+            .filter(|f| f.top_id == top_id)
+        {
             if let Some(dm) = self.meshes.get(&geom::geom_key(&flat.geom)) {
                 for p in dm.positions.chunks_exact(3) {
-                    add(flat.world.transform_point3(DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]))).as_vec3());
+                    add(flat
+                        .world
+                        .transform_point3(DVec3::new(
+                            f64::from(p[0]),
+                            f64::from(p[1]),
+                            f64::from(p[2]),
+                        ))
+                        .as_vec3());
                 }
             }
         }
-        for sk in self.session.doc.sketches_display_at(false, self.explode_percent()).into_iter().filter(|s| s.top_id == top_id) {
+        for sk in self
+            .session
+            .doc
+            .sketches_display_at(false, self.explode_percent())
+            .into_iter()
+            .filter(|s| s.top_id == top_id)
+        {
             for e in &sk.node.entities {
                 for p in sample_entity(e, 24) {
-                    add(sk.world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3());
+                    add(sk
+                        .world
+                        .transform_point3(DVec3::new(p[0], p[1], 0.0))
+                        .as_vec3());
                 }
             }
         }
@@ -1231,17 +1594,40 @@ impl App {
     }
 
     fn selection_box_ui(&self, ctx: &Context, stage: Rect) {
-        let Some(SceneDrag::Box { from, to, .. }) = &self.input.drag else { return };
-        let area = Rect::from_two_pos(stage.min + vec2(from[0], from[1]), stage.min + vec2(to[0], to[1]));
-        let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("selection_box"))).with_clip_rect(stage);
+        let Some(SceneDrag::Box { from, to, .. }) = &self.input.drag else {
+            return;
+        };
+        let area = Rect::from_two_pos(
+            stage.min + vec2(from[0], from[1]),
+            stage.min + vec2(to[0], to[1]),
+        );
+        let painter = ctx
+            .layer_painter(LayerId::new(Order::Foreground, Id::unique("selection_box")))
+            .with_clip_rect(stage);
         if to[0] < from[0] {
             let edge = Color32::from_rgb(44, 140, 60);
             painter.rect_filled(area, 0.0, Color32::from_rgba_unmultiplied(63, 163, 77, 30));
-            let corners = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom(), area.left_top()];
-            painter.extend(egui::Shape::dashed_line(&corners, Stroke::new(1.0, edge), 5.0, 3.0));
+            let corners = [
+                area.left_top(),
+                area.right_top(),
+                area.right_bottom(),
+                area.left_bottom(),
+                area.left_top(),
+            ];
+            painter.extend(egui::Shape::dashed_line(
+                &corners,
+                Stroke::new(1.0, edge),
+                5.0,
+                3.0,
+            ));
         } else {
             painter.rect_filled(area, 0.0, Color32::from_rgba_unmultiplied(47, 116, 208, 30));
-            painter.rect_stroke(area, 0.0, Stroke::new(1.0, Color32::from_rgb(47, 116, 208)), egui::StrokeKind::Inside);
+            painter.rect_stroke(
+                area,
+                0.0,
+                Stroke::new(1.0, Color32::from_rgb(47, 116, 208)),
+                egui::StrokeKind::Inside,
+            );
         }
     }
 
@@ -1252,7 +1638,10 @@ impl App {
         };
         let (tool, pts) = (ss.tool, ss.draft_pts.clone());
         let labels = dim_labels(tool, pts.len());
-        let (Some(cur), Some(world)) = (ss.hover_snap.as_ref().map(|h| h.local), self.session.doc.world_of(&ss.sketch_id)) else {
+        let (Some(cur), Some(world)) = (
+            ss.hover_snap.as_ref().map(|h| h.local),
+            self.session.doc.world_of(&ss.sketch_id),
+        ) else {
             return;
         };
         if labels.is_empty() || pts.is_empty() {
@@ -1262,12 +1651,23 @@ impl App {
         let key = (tool, pts.len());
         let mut dim = match self.input.dim.take() {
             Some(d) if d.key == key => d,
-            _ => SketchDim { key, bufs: Default::default(), typed: [false; 2], focused: [false; 2], take_focus: false },
+            _ => SketchDim {
+                key,
+                bufs: Default::default(),
+                typed: [false; 2],
+                focused: [false; 2],
+                take_focus: false,
+            },
         };
         let live = live_dims(tool, &pts, cur);
         let anchor = pts[pts.len() - 1];
-        let anchor = world.transform_point3(DVec3::new(anchor[0], anchor[1], 0.0)).as_vec3();
-        let Some(screen) = self.camera.world_to_screen(anchor, stage.width(), stage.height()) else {
+        let anchor = world
+            .transform_point3(DVec3::new(anchor[0], anchor[1], 0.0))
+            .as_vec3();
+        let Some(screen) = self
+            .camera
+            .world_to_screen(anchor, stage.width(), stage.height())
+        else {
             self.input.dim = Some(dim);
             return;
         };
@@ -1290,15 +1690,32 @@ impl App {
                                 ui.label(RichText::new(i18n.t(label)).size(12.0));
                                 // 焦點中的欄位不再跟著滑鼠改值；長度以顯示單位呈現
                                 if !dim.typed[i] && !dim.focused[i] {
-                                    dim.bufs[i] = if *unit == "mm" { self.unit().format_mm(live[i]) } else { num(live[i]) };
+                                    dim.bufs[i] = if *unit == "mm" {
+                                        self.unit().format_mm(live[i])
+                                    } else {
+                                        num(live[i])
+                                    };
                                 }
-                                let r = ui.add_sized([58.0, 20.0], egui::TextEdit::singleline(&mut dim.bufs[i]));
+                                let r = ui.add_sized(
+                                    [58.0, 20.0],
+                                    egui::TextEdit::singleline(&mut dim.bufs[i]),
+                                );
                                 ui_kit::disable_ime_while_focused(ui, &r);
                                 if i == 0 && take_focus {
-                                    ui_kit::focus_field(ui.ctx(), &r, dim.bufs[i].chars().count(), false);
+                                    ui_kit::focus_field(
+                                        ui.ctx(),
+                                        &r,
+                                        dim.bufs[i].chars().count(),
+                                        false,
+                                    );
                                 } else if r.gained_focus() {
                                     // Tab／點擊進入欄位時全選，直接打字即取代
-                                    ui_kit::focus_field(ui.ctx(), &r, dim.bufs[i].chars().count(), true);
+                                    ui_kit::focus_field(
+                                        ui.ctx(),
+                                        &r,
+                                        dim.bufs[i].chars().count(),
+                                        true,
+                                    );
                                 }
                                 dim.focused[i] = r.has_focus();
                                 if r.changed() {
@@ -1313,7 +1730,15 @@ impl App {
                                     enter |= ui.input(|inp| inp.key_pressed(Key::Enter));
                                     cancel |= ui.input(|inp| inp.key_pressed(Key::Escape));
                                 }
-                                ui.label(RichText::new(if *unit == "mm" { self.unit().code() } else { *unit }).size(11.5).weak());
+                                ui.label(
+                                    RichText::new(if *unit == "mm" {
+                                        self.unit().code()
+                                    } else {
+                                        *unit
+                                    })
+                                    .size(11.5)
+                                    .weak(),
+                                );
                             });
                         });
                 }
@@ -1339,8 +1764,14 @@ impl App {
             if let Some(ss) = &mut self.sketch_session
                 && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id).cloned()
             {
-                let at = world.transform_point3(DVec3::new(point[0], point[1], 0.0)).as_vec3();
-                ss.hover_snap = Some(SketchSnapHit { local: point, world: at, kind: SketchSnapKind::Free });
+                let at = world
+                    .transform_point3(DVec3::new(point[0], point[1], 0.0))
+                    .as_vec3();
+                ss.hover_snap = Some(SketchSnapHit {
+                    local: point,
+                    world: at,
+                    kind: SketchSnapKind::Free,
+                });
                 let sid = ss.sketch_id.clone();
                 // 輸入值是精確座標：容差給 0，避免被吸到起點
                 let action = ss.on_click(&sk, 0.0, &self.i18n, false);
@@ -1353,7 +1784,10 @@ impl App {
 
     fn cursor_hint_text(&self) -> Option<String> {
         if let Some(p) = &self.panels.place {
-            return Some(self.tr_args("panel.hint.place_cursor", &[("name", self.i18n.t(p.kind.label_key()))]));
+            return Some(self.tr_args(
+                "panel.hint.place_cursor",
+                &[("name", self.i18n.t(p.kind.label_key()))],
+            ));
         }
         if let Some(a) = self.input.armed {
             return Some(a.prompt(&self.i18n).to_owned());
@@ -1362,11 +1796,14 @@ impl App {
             return Some(h.to_owned());
         }
         if let Some(ss) = &self.sketch_session {
-            return (ss.tool != SketchTool::Select).then(|| ss.tool.hint(ss.hint_step(), &self.i18n).to_owned());
+            return (ss.tool != SketchTool::Select)
+                .then(|| ss.tool.hint(ss.hint_step(), &self.i18n).to_owned());
         }
         if let Some(fs) = &self.feature_session {
             let key = match fs.kind {
-                FeatureKind::ExtrudeSketch { .. } | FeatureKind::FaceExtrude { .. } => "panel.hint.feature_extrude",
+                FeatureKind::ExtrudeSketch { .. } | FeatureKind::FaceExtrude { .. } => {
+                    "panel.hint.feature_extrude"
+                }
                 FeatureKind::RevolveSketch { .. } => "panel.hint.feature_revolve",
                 FeatureKind::Fillet { .. } => "panel.hint.feature_fillet",
                 FeatureKind::Chamfer { .. } => "panel.hint.feature_chamfer",
@@ -1376,15 +1813,23 @@ impl App {
             };
             return Some(self.tr(key).to_owned());
         }
-        self.scale_panel_open().then(|| self.tr("panel.hint.scale_input").to_owned())
+        self.scale_panel_open()
+            .then(|| self.tr("panel.hint.scale_input").to_owned())
     }
 
     fn cursor_hint_ui(&self, ctx: &Context, stage: Rect) {
         if !self.input.pointer_on_stage || self.chrome.nav.is_some() {
             return;
         }
-        let Some(pos) = ctx.input(|i| i.pointer.hover_pos()).filter(|p| stage.contains(*p)) else { return };
-        let Some(text) = self.cursor_hint_text() else { return };
+        let Some(pos) = ctx
+            .input(|i| i.pointer.hover_pos())
+            .filter(|p| stage.contains(*p))
+        else {
+            return;
+        };
+        let Some(text) = self.cursor_hint_text() else {
+            return;
+        };
         egui::Area::new(Id::unique("cursor_hint"))
             .order(Order::Tooltip)
             .interactable(false)
@@ -1398,7 +1843,14 @@ impl App {
                     .corner_radius(6.0)
                     .inner_margin(Margin::symmetric(10, 4))
                     .show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(text).size(12.0).color(Color32::from_rgb(29, 94, 43))).extend());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text)
+                                    .size(12.0)
+                                    .color(Color32::from_rgb(29, 94, 43)),
+                            )
+                            .extend(),
+                        );
                     });
             });
     }
@@ -1412,37 +1864,134 @@ impl App {
         let union = self.tr("tool.union.label");
         let cut = self.tr("tool.cut.label");
         let common = self.tr("tool.common.label");
-        let rows: [(&str, Cow<str>); 30] = [
-            (self.tr("help.toolbar.title"), Cow::Borrowed(self.tr("help.toolbar.body"))),
-            (self.tr("help.place.title"), Cow::Borrowed(self.tr("help.place.body"))),
-            (self.tr("help.select.title"), Cow::Borrowed(self.tr("help.select.body"))),
-            (self.tr("help.move.title"), Cow::Borrowed(self.tr("help.move.body"))),
-            (self.tr("help.scale.title"), Cow::Borrowed(self.tr("help.scale.body"))),
-            (self.tr("help.align.title"), Cow::Borrowed(self.tr("help.align.body"))),
-            (self.tr("help.merge.title"), Cow::Owned(self.tr_args("help.merge.body", &[("union", union), ("cut", cut), ("common", common)]))),
-            (self.tr("help.sketch.title"), Cow::Borrowed(self.tr("help.sketch.body"))),
-            (self.tr("help.constraints.title"), Cow::Borrowed(self.tr("help.constraints.body"))),
-            (self.tr("help.extrude.title"), Cow::Borrowed(self.tr("help.extrude.body"))),
-            (self.tr("help.modify.title"), Cow::Borrowed(self.tr("help.modify.body"))),
-            (self.tr("help.text.title"), Cow::Borrowed(self.tr("help.text.body"))),
-            (self.tr("help.object_tree.title"), Cow::Borrowed(self.tr("help.object_tree.body"))),
-            (self.tr("help.part_library.title"), Cow::Borrowed(self.tr("help.part_library.body"))),
-            (self.tr("help.shared_holes.title"), Cow::Borrowed(self.tr("help.shared_holes.body"))),
-            (self.tr("help.thread_holes.title"), Cow::Borrowed(self.tr("help.thread_holes.body"))),
-            (self.tr("help.exploded.title"), Cow::Borrowed(self.tr("help.exploded.body"))),
-            (self.tr("help.step_assembly.title"), Cow::Borrowed(self.tr("help.step_assembly.body"))),
-            (self.tr("help.file.title"), Cow::Borrowed(self.tr("help.file.body"))),
-            (self.tr("help.units.title"), Cow::Borrowed(self.tr("help.units.body"))),
-            (self.tr("help.ai_drawing.title"), Cow::Borrowed(self.tr("help.ai_drawing.body"))),
-            (self.tr("help.view.title"), Cow::Borrowed(self.tr("help.view.body"))),
-            (self.tr("help.touch.title"), Cow::Borrowed(self.tr("help.touch.body"))),
-            (self.tr("help.snap.title"), Cow::Borrowed(self.tr("help.snap.body"))),
-            (self.tr("help.shortcuts.title"), Cow::Borrowed(self.tr("help.shortcuts.body"))),
-            (self.tr("help.copy_pattern.title"), Cow::Borrowed(self.tr("help.copy_pattern.body"))),
-            (self.tr("help.measure.title"), Cow::Borrowed(self.tr("help.measure.body"))),
-            (self.tr("help.smart_scale.title"), Cow::Borrowed(self.tr("help.smart_scale.body"))),
-            (self.tr("help.import2d.title"), Cow::Borrowed(self.tr("help.import2d.body"))),
-            (self.tr("help.mesh.title"), Cow::Borrowed(self.tr("help.mesh.body"))),
+        let rows: [(&str, Cow<str>); 31] = [
+            (
+                self.tr("help.toolbar.title"),
+                Cow::Borrowed(self.tr("help.toolbar.body")),
+            ),
+            (
+                self.tr("help.place.title"),
+                Cow::Borrowed(self.tr("help.place.body")),
+            ),
+            (
+                self.tr("help.select.title"),
+                Cow::Borrowed(self.tr("help.select.body")),
+            ),
+            (
+                self.tr("help.move.title"),
+                Cow::Borrowed(self.tr("help.move.body")),
+            ),
+            (
+                self.tr("help.scale.title"),
+                Cow::Borrowed(self.tr("help.scale.body")),
+            ),
+            (
+                self.tr("help.align.title"),
+                Cow::Borrowed(self.tr("help.align.body")),
+            ),
+            (
+                self.tr("help.merge.title"),
+                Cow::Owned(self.tr_args(
+                    "help.merge.body",
+                    &[("union", union), ("cut", cut), ("common", common)],
+                )),
+            ),
+            (
+                self.tr("help.sketch.title"),
+                Cow::Borrowed(self.tr("help.sketch.body")),
+            ),
+            (
+                self.tr("help.constraints.title"),
+                Cow::Borrowed(self.tr("help.constraints.body")),
+            ),
+            (
+                self.tr("help.extrude.title"),
+                Cow::Borrowed(self.tr("help.extrude.body")),
+            ),
+            (
+                self.tr("help.modify.title"),
+                Cow::Borrowed(self.tr("help.modify.body")),
+            ),
+            (
+                self.tr("help.text.title"),
+                Cow::Borrowed(self.tr("help.text.body")),
+            ),
+            (
+                self.tr("help.object_tree.title"),
+                Cow::Borrowed(self.tr("help.object_tree.body")),
+            ),
+            (
+                self.tr("help.part_library.title"),
+                Cow::Borrowed(self.tr("help.part_library.body")),
+            ),
+            (
+                self.tr("help.shared_holes.title"),
+                Cow::Borrowed(self.tr("help.shared_holes.body")),
+            ),
+            (
+                self.tr("help.thread_holes.title"),
+                Cow::Borrowed(self.tr("help.thread_holes.body")),
+            ),
+            (
+                self.tr("help.exploded.title"),
+                Cow::Borrowed(self.tr("help.exploded.body")),
+            ),
+            (
+                self.tr("help.step_assembly.title"),
+                Cow::Borrowed(self.tr("help.step_assembly.body")),
+            ),
+            (
+                self.tr("help.file.title"),
+                Cow::Borrowed(self.tr("help.file.body")),
+            ),
+            (
+                self.tr("help.units.title"),
+                Cow::Borrowed(self.tr("help.units.body")),
+            ),
+            (
+                self.tr("help.ai_drawing.title"),
+                Cow::Borrowed(self.tr("help.ai_drawing.body")),
+            ),
+            (
+                self.tr("help.view.title"),
+                Cow::Borrowed(self.tr("help.view.body")),
+            ),
+            (
+                self.tr("help.render.title"),
+                Cow::Borrowed(self.tr("help.render.body")),
+            ),
+            (
+                self.tr("help.touch.title"),
+                Cow::Borrowed(self.tr("help.touch.body")),
+            ),
+            (
+                self.tr("help.snap.title"),
+                Cow::Borrowed(self.tr("help.snap.body")),
+            ),
+            (
+                self.tr("help.shortcuts.title"),
+                Cow::Borrowed(self.tr("help.shortcuts.body")),
+            ),
+            (
+                self.tr("help.copy_pattern.title"),
+                Cow::Borrowed(self.tr("help.copy_pattern.body")),
+            ),
+            (
+                self.tr("help.measure.title"),
+                Cow::Borrowed(self.tr("help.measure.body")),
+            ),
+            (
+                self.tr("help.smart_scale.title"),
+                Cow::Borrowed(self.tr("help.smart_scale.body")),
+            ),
+            (
+                self.tr("help.import2d.title"),
+                Cow::Borrowed(self.tr("help.import2d.body")),
+            ),
+            (
+                self.tr("help.mesh.title"),
+                Cow::Borrowed(self.tr("help.mesh.body")),
+            ),
         ];
         let mut open = true;
         let width = (stage.width() - 80.0).clamp(320.0, 760.0);
@@ -1454,18 +2003,24 @@ impl App {
             .default_pos(stage.center())
             .show(ctx, |ui| {
                 ui.set_width(width);
-                egui::ScrollArea::vertical().max_height((stage.height() - 80.0).max(160.0)).show(ui, |ui| {
-                    egui::Grid::new("help").num_columns(2).striped(true).spacing([14.0, 7.0]).show(ui, |ui| {
-                        for (k, v) in rows {
-                            ui.strong(k);
-                            ui.scope(|ui| {
-                                ui.set_max_width(width - 180.0);
-                                ui.add(egui::Label::new(&*v).wrap());
+                egui::ScrollArea::vertical()
+                    .max_height((stage.height() - 80.0).max(160.0))
+                    .show(ui, |ui| {
+                        egui::Grid::new("help")
+                            .num_columns(2)
+                            .striped(true)
+                            .spacing([14.0, 7.0])
+                            .show(ui, |ui| {
+                                for (k, v) in rows {
+                                    ui.strong(k);
+                                    ui.scope(|ui| {
+                                        ui.set_max_width(width - 180.0);
+                                        ui.add(egui::Label::new(&*v).wrap());
+                                    });
+                                    ui.end_row();
+                                }
                             });
-                            ui.end_row();
-                        }
                     });
-                });
             });
         self.chrome.help_open = open;
     }
@@ -1483,7 +2038,8 @@ mod tests {
     fn axis_converts_to_sketch_local() {
         // 草圖平面平移到 (10, 20, 30)
         let w = DMat4::from_translation(DVec3::new(10.0, 20.0, 30.0));
-        let ax = axis_in_sketch(w, Vec3::new(10.0, 20.0, 30.0), Vec3::new(10.0, 45.0, 30.0)).unwrap();
+        let ax =
+            axis_in_sketch(w, Vec3::new(10.0, 20.0, 30.0), Vec3::new(10.0, 45.0, 30.0)).unwrap();
         assert_eq!((ax.p, ax.d), ([0.0; 3], [0.0, 25.0, 0.0]));
         assert!(axis_in_sketch(w, Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, 1.0, 9.0)).is_none());
     }
@@ -1491,11 +2047,59 @@ mod tests {
     #[test]
     fn typed_sketch_dimensions() {
         // 矩形：輸入值沿用滑鼠所在象限
-        near(typed_point(SketchTool::Rect, &[[0.0, 0.0]], [-3.0, 4.0], [Some(30.0), Some(20.0)]), [-30.0, 20.0]);
-        near(typed_point(SketchTool::Rect, &[[0.0, 0.0]], [3.0, 4.0], [Some(30.0), None]), [30.0, 4.0]);
-        near(typed_point(SketchTool::Circle, &[[1.0, 1.0]], [4.0, 1.0], [Some(10.0), None]), [11.0, 1.0]);
-        near(typed_point(SketchTool::Polyline, &[[0.0, 0.0], [10.0, 0.0]], [12.0, 0.0], [Some(5.0), Some(90.0)]), [10.0, 5.0]);
-        near(typed_point(SketchTool::Ellipse, &[[0.0, 0.0], [10.0, 0.0]], [1.0, -2.0], [Some(4.0), None]), [0.0, -4.0]);
-        near(typed_point(SketchTool::ArcCenter, &[[0.0, 0.0], [5.0, 0.0]], [1.0, 1.0], [Some(90.0), None]), [0.0, 5.0]);
+        near(
+            typed_point(
+                SketchTool::Rect,
+                &[[0.0, 0.0]],
+                [-3.0, 4.0],
+                [Some(30.0), Some(20.0)],
+            ),
+            [-30.0, 20.0],
+        );
+        near(
+            typed_point(
+                SketchTool::Rect,
+                &[[0.0, 0.0]],
+                [3.0, 4.0],
+                [Some(30.0), None],
+            ),
+            [30.0, 4.0],
+        );
+        near(
+            typed_point(
+                SketchTool::Circle,
+                &[[1.0, 1.0]],
+                [4.0, 1.0],
+                [Some(10.0), None],
+            ),
+            [11.0, 1.0],
+        );
+        near(
+            typed_point(
+                SketchTool::Polyline,
+                &[[0.0, 0.0], [10.0, 0.0]],
+                [12.0, 0.0],
+                [Some(5.0), Some(90.0)],
+            ),
+            [10.0, 5.0],
+        );
+        near(
+            typed_point(
+                SketchTool::Ellipse,
+                &[[0.0, 0.0], [10.0, 0.0]],
+                [1.0, -2.0],
+                [Some(4.0), None],
+            ),
+            [0.0, -4.0],
+        );
+        near(
+            typed_point(
+                SketchTool::ArcCenter,
+                &[[0.0, 0.0], [5.0, 0.0]],
+                [1.0, 1.0],
+                [Some(90.0), None],
+            ),
+            [0.0, 5.0],
+        );
     }
 }

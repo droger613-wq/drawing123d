@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.29.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.3.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -28,6 +28,7 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - GLB (glTF 2.0) export and import: meters, Y up, separate named objects with PBR materials (color / metalness / roughness / opacity / clearcoat), ready for three.js; imported PBR materials, textures, and UVs are kept as custom materials (apply them to other objects from the material window) and round-trip losslessly on export
 - Export 3MF: the context-bar "Export 3MF" button writes the selected objects as a multi-object 3MF with names and colors (declared in mm) for your slicer (replaces the old 3D-print entry)
 - The context bar shrinks and wraps on narrow screens, so every tool stays visible and tappable in phone portrait
+- Materials and rendering (0.3.0): one-tap General / Render preview / Wireframe switching in the status bar; render preview has PBR materials (metalness / roughness / clearcoat), procedural environment lighting (Studio / Outdoor / Indoor), shadows with ground contact shadow, ambient occlusion (SSAO, toggleable), and exposure control; textured materials now render for real — built-in wood / brushed metal / leather / stone, custom texture upload (PNG / JPEG), GLB-imported textures and UVs shown directly, and triplanar projection for CAD faces without UVs; custom material metalness / roughness / clearcoat / texture scale are editable in the material window and update every applied object
 - Legacy `.123dx` file import
 - Measurement and dimensioning
 - Unit switching: status-bar button for mm/cm/m/km/in/ft/mi (internal geometry always mm, per-document unit memory, input suffixes like `2in`); STL assumed/export units, SVG/DXF export follows the display unit, STEP stays declared in mm
@@ -72,6 +73,7 @@ drawing123d-cli run sample.d123 --ops ops.json --out result.d123
 drawing123d-cli info result.d123
 drawing123d-cli export result.d123 --out result.stl
 drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF export unit (ops values are always mm)
+drawing123d-cli snapshot result.d123 --out result.png --render  # render-preview style snapshot (PBR + environment background, no edges)
 ```
 
 Run `drawing123d-cli ops` to list all operations, or `drawing123d-cli --help` for full usage.
