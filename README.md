@@ -103,6 +103,7 @@ Drawing123D 有三種 AI 畫圖方式：桌面版內建 AI 面板、MCP server�
 macOS 要直接打 `drawing123d-cli`，可以建一個捷徑（把 app 放進「應用程式」後執行一次；路徑裡的 `*` 會自動對到版號）：
 
 ```sh
+sudo mkdir -p /usr/local/bin
 sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/local/bin/drawing123d-cli
 ```
 
