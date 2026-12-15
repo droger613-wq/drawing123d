@@ -1099,6 +1099,41 @@ impl App {
         }
     }
 
+    fn import_glb(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"]).pick_file() else {
+                return;
+            };
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => {
+                    self.set_err(self.tr_args("err.import.glb_failed", &[("e", &e.to_string())]));
+                    return;
+                }
+            };
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("GLB").to_owned();
+            self.apply_import_glb_bytes(&stem, &bytes);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            let filter = self.tr("dialog.filter.glb").to_owned();
+            web::pick_file(ctx, filter, vec!["glb"], |name, bytes| {
+                web::WebAction::ImportGlb { name, bytes }
+            });
+        }
+    }
+
+    fn apply_import_glb_bytes(&mut self, name: &str, bytes: &[u8]) {
+        match geom::glb::parse_glb(bytes, name) {
+            Ok(import) => {
+                self.exec(Command::ImportGlb { import });
+                self.pending_fit = true;
+            }
+            Err(e) => self.set_err(self.tr_args("err.import.glb_failed", &[("e", &e)])),
+        }
+    }
+
     /// 匯出物件清單（0.29.0）：帶名稱／顏色／材質，供 3MF/GLB；
     /// 選取非空時只匯出選取，隱藏物件由 flatten(false) 排除。
     fn export_items(&self) -> Vec<ExportItem> {
@@ -1108,13 +1143,18 @@ impl App {
             .flatten(false)
             .into_iter()
             .filter(|s| sel.is_empty() || sel.iter().any(|id| id == s.top_id || id == s.id))
-            .map(|s| ExportItem {
-                name: s.name.clone().into_owned(),
-                world: s.world.to_cols_array(),
-                geom: s.geom.clone().into_owned(),
-                color: s.color.clone().into_owned(),
-                mat: s.mat.cloned(),
-                custom: self.session.doc.resolve_custom(s.mat).cloned(),
+            .map(|s| {
+                let custom = self.session.doc.resolve_custom(s.mat).cloned();
+                let textures = geom::referenced_textures(&self.session.doc.textures, custom.as_ref());
+                ExportItem {
+                    name: s.name.clone().into_owned(),
+                    world: s.world.to_cols_array(),
+                    geom: s.geom.clone().into_owned(),
+                    color: s.color.clone().into_owned(),
+                    mat: s.mat.cloned(),
+                    custom,
+                    textures,
+                }
             })
             .collect()
     }
@@ -2333,6 +2373,10 @@ impl eframe::App for App {
                     web::WebAction::SaveCancelled { project } => {
                         self.web_save_cancelled(project);
                     }
+                    web::WebAction::ImportGlb { name, bytes } => {
+                        let stem = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_owned();
+                        self.apply_import_glb_bytes(&stem, &bytes);
+                    }
                     web::WebAction::Import123dx { name, bytes } => {
                         let base = std::path::Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("123D").to_owned();
                         self.worker.submit(WorkerTask::Import123dx { file: name, base, bytes });
@@ -3548,6 +3592,7 @@ mod i18n_tests {
             "tool.object_tree.tip",
             "menu.file.export_3mf",
             "menu.file.export_glb",
+            "menu.file.import_glb",
             "tool.ctx_export_3mf.label",
             "panel.assembly.explode_window_title",
             "tool.ctx_face_sketch.tip_curved",

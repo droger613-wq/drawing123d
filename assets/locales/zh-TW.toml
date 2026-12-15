@@ -41,6 +41,7 @@ export_2d_svg = "匯出目前視圖為 2D SVG…"
 export_step = "匯出 STEP…"
 export_stl = "匯出 STL…"
 import_123dx = "匯入 .123dx…"
+import_glb = "匯入 GLB…"
 import_2d = "匯入 2D（SVG／DXF）…"
 import_step = "匯入 STEP…"
 import_step_assembly = "匯入 STEP 組裝…"
@@ -50,7 +51,7 @@ new = "開新檔案"
 open = "開啟專案…"
 save = "儲存專案"
 save_as = "另存新檔…"
-tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF，匯出 STL／STEP／3MF／GLB／目前視圖 2D"
+tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF／GLB，匯出 STL／STEP／3MF／GLB／目前視圖 2D"
 
 [menu.lang]
 reload = "重新載入語系"
@@ -1491,6 +1492,7 @@ dx123_running = "正在匯入 .123dx 檔…"
 [err.import]
 failed = "匯入失敗：{e}"
 read_failed = "匯入失敗：無法讀取檔案（{e}）"
+glb_failed = "匯入 GLB 失敗：{e}"
 stl_failed = "讀取 STL 失敗：{e}"
 step_failed = "讀取 STEP 失敗：{e}"
 
@@ -1630,7 +1632,7 @@ body = "• 匯入 STEP 組裝會建立 Assembly 節點：幾何只存一份，�
 
 [help.file]
 title = "檔案與匯出"
-body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx／2D（SVG、DXF）、匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF。「匯出 3MF」（檔案選單、下方情境列或情境列「匯出」子選單）把所選物件（未選取時全部）匯出成 3MF：每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印。「匯出 GLB」（檔案選單或情境列「匯出」子選單）把所選物件匯出成 GLB（glTF 2.0）：每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具。"
+body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx／2D（SVG、DXF）／GLB、匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF。「匯出 3MF」（檔案選單、下方情境列或情境列「匯出」子選單）把所選物件（未選取時全部）匯出成 3MF：每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印。「匯出 GLB」（檔案選單或情境列「匯出」子選單）把所選物件匯出成 GLB（glTF 2.0）：每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具。「匯入 GLB」把 GLB 每個 primitive 變成一個網格物件（公尺 Y 朝上自動換算 mm Z 朝上），PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出 GLB 無損往返；動畫與骨骼不匯入。"
 
 [help.units]
 title = "單位切換"

@@ -236,10 +236,10 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "import",
-        summary: "匯入 STL、STEP（.step／.stp）、123dx、SVG、DXF 檔案。路徑相對於工作資料夾。STEP 多實例走舊群組路徑；要保留組裝結構（實例共用原型、可納入零件庫、打孔、爆炸）請用 import_assembly。",
+        summary: "匯入 STL、STEP（.step／.stp）、123dx、SVG、DXF、GLB 檔案。GLB（glTF 2.0 binary）每 primitive 一網格物件，PBR 材質/貼圖/UV 保留為自訂材質。路徑相對於工作資料夾。STEP 多實例走舊群組路徑；要保留組裝結構（實例共用原型、可納入零件庫、打孔、爆炸）請用 import_assembly。",
         params: &[
             p("path", "string", true, "檔案路徑，副檔名決定格式"),
-            p("unit", "string", false, "STL 假設單位（mm/cm/m/km/in/ft/mi，預設 mm）；STEP/SVG/DXF 依檔案宣告，不可指定").default("\"mm\"").values(&["mm", "cm", "m", "km", "in", "ft", "mi"]),
+            p("unit", "string", false, "STL 假設單位（mm/cm/m/km/in/ft/mi，預設 mm）；STEP/SVG/DXF/GLB 依檔案宣告，不可指定").default("\"mm\"").values(&["mm", "cm", "m", "km", "in", "ft", "mi"]),
         ],
         example: r#"{"op":"import","path":"零件.step","as":"零件"}"#,
     },

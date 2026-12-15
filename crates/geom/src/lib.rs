@@ -390,6 +390,8 @@ pub struct ExportItem {
     /// 已解析的自訂材質定義（0.29.0，mat.custom 查表結果）；GLB 匯出
     /// 以此數值為準，沒有時退回 preset。
     pub custom: Option<CustomMaterial>,
+    /// custom 材質槽位引用的保留貼圖本體（GLB 匯出原樣嵌入）。
+    pub textures: Vec<StoredTexture>,
 }
 
 impl ExportItem {
@@ -401,6 +403,23 @@ impl ExportItem {
         };
         material::effective_color(preset, overlay, &self.color)
     }
+}
+
+/// 自訂材質槽位引用的保留貼圖（匯出 GLB 時原樣嵌入）。
+pub fn referenced_textures(all: &[StoredTexture], custom: Option<&CustomMaterial>) -> Vec<StoredTexture> {
+    let Some(custom) = custom else { return Vec::new() };
+    let ids: Vec<&str> = [
+        custom.textures.base_color.as_ref(),
+        custom.textures.metallic_roughness.as_ref(),
+        custom.textures.normal.as_ref(),
+        custom.textures.emissive.as_ref(),
+        custom.textures.occlusion.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|r| r.texture.as_str())
+    .collect();
+    all.iter().filter(|t| ids.contains(&t.id.as_str())).cloned().collect()
 }
 
 /// ExportItem 清單轉成 kernel 匯出介面用的 (世界矩陣, 幾何) 清單。

@@ -5,7 +5,7 @@ use crate::views::{view, VIEW_NAMES};
 use crate::{project, Api, ApiError, ApiResult, Code};
 use geom::sketch::sample_entity;
 use geom::view2d::{format_view_dxf, format_view_svg, project_view_2d, ProjectOpts, ViewSketch, ViewSolid};
-use geom::{export_pairs, DisplayMesh, ExportItem, LengthUnit};
+use geom::{export_pairs, referenced_textures, DisplayMesh, ExportItem, LengthUnit};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Map};
 
@@ -32,13 +32,18 @@ impl Api {
         let items: Vec<ExportItem> = flat
             .iter()
             .filter(|f| picked(f.top_id, f.id))
-            .map(|f| ExportItem {
-                name: f.name.clone().into_owned(),
-                world: f.world.to_cols_array(),
-                geom: f.geom.clone().into_owned(),
-                color: f.color.clone().into_owned(),
-                mat: f.mat.cloned(),
-                custom: session.doc.resolve_custom(f.mat).cloned(),
+            .map(|f| {
+                let custom = session.doc.resolve_custom(f.mat).cloned();
+                let textures = referenced_textures(&session.doc.textures, custom.as_ref());
+                ExportItem {
+                    name: f.name.clone().into_owned(),
+                    world: f.world.to_cols_array(),
+                    geom: f.geom.clone().into_owned(),
+                    color: f.color.clone().into_owned(),
+                    mat: f.mat.cloned(),
+                    custom,
+                    textures,
+                }
             })
             .collect();
         let pairs = export_pairs(&items);
@@ -135,25 +140,36 @@ impl Api {
                 }
                 // 逐物件網格＋名稱＋PBR 材質（顏色/金屬度/粗糙度/透明度/清漆）
                 let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+                let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(items.len());
                 for item in &items {
-                    let tris = self
-                        .kernel
-                        .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
-                        .map_err(|e| ApiError::new(Code::Kernel, e))?;
-                    tris_list.push(tris);
+                    // 含 UV 的網格走 soup＋UV 路徑保留 TEXCOORD_0，其餘走 kernel
+                    if let Some((tris, uv)) = geom::glb::mesh_uv_soup(item) {
+                        tris_list.push(tris);
+                        uv_list.push(Some(uv));
+                    } else {
+                        let tris = self
+                            .kernel
+                            .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
+                            .map_err(|e| ApiError::new(Code::Kernel, e))?;
+                        tris_list.push(tris);
+                        uv_list.push(None);
+                    }
                 }
                 let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
                 let glb_items: Vec<geom::glb::GlbItem<'_>> = items
                     .iter()
                     .zip(&tris_list)
+                    .zip(&uv_list)
                     .zip(&colors)
-                    .map(|((item, tris), color)| geom::glb::GlbItem {
+                    .map(|(((item, tris), uv), color)| geom::glb::GlbItem {
                         tris,
                         name: &item.name,
                         color: color.as_str(),
                         mat: item.mat.as_ref(),
                         custom: item.custom.as_ref(),
                         double_sided: matches!(&item.geom, geom::Geom::Nurbs { capped: false, .. }),
+                        uv: uv.as_deref(),
+                        textures: &item.textures,
                     })
                     .collect();
                 geom::glb::write_glb(&glb_items).map_err(|e| ApiError::new(Code::Op, e))?

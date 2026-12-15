@@ -41,6 +41,7 @@ export_2d_svg = "Export 2D SVG…"
 export_step = "Export STEP…"
 export_stl = "Export STL…"
 import_123dx = "Import .123dx…"
+import_glb = "Import GLB…"
 import_2d = "Import 2D (SVG / DXF)…"
 import_step = "Import STEP…"
 import_step_assembly = "Import STEP Assembly…"
@@ -50,7 +51,7 @@ new = "New Document"
 open = "Open Project…"
 save = "Save Project"
 save_as = "Save As…"
-tip = "New, open and save projects; import STL, STEP, .123dx, SVG or DXF; export STL, STEP, 3MF, GLB or the current view as 2D"
+tip = "New, open and save projects; import STL, STEP, .123dx, SVG, DXF or GLB; export STL, STEP, 3MF, GLB or the current view as 2D"
 
 [menu.lang]
 reload = "Reload languages"
@@ -1491,6 +1492,7 @@ dx123_running = "Importing .123dx file…"
 [err.import]
 failed = "Import failed: {e}"
 read_failed = "Import failed: cannot read the file ({e})"
+glb_failed = "Failed to import GLB: {e}"
 stl_failed = "Failed to read STL: {e}"
 step_failed = "Failed to read STEP: {e}"
 
@@ -1630,7 +1632,7 @@ body = "• Importing a STEP assembly creates an Assembly node: geometry is stor
 
 [help.file]
 title = "File and export"
-body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF), and export STL / STEP / 3MF / GLB / the current view as 2D SVG or DXF. “Export 3MF” (File menu, the bottom context bar, or the context bar Export submenu) exports the selected objects (all of them when nothing is selected) as 3MF: separate objects with names and colors, declared in mm. Open the saved file in your slicer (Bambu, Prusa, …) to print. “Export GLB” (File menu or the context bar Export submenu) exports the selected objects as GLB (glTF 2.0): separate objects with names and PBR materials (color / metalness / roughness / opacity / clearcoat), in meters with Y up, ready to load into three.js and other Web 3D tools."
+body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF) / GLB, and export STL / STEP / 3MF / GLB / the current view as 2D SVG or DXF. “Export 3MF” (File menu, the bottom context bar, or the context bar Export submenu) exports the selected objects (all of them when nothing is selected) as 3MF: separate objects with names and colors, declared in mm. Open the saved file in your slicer (Bambu, Prusa, …) to print. “Export GLB” (File menu or the context bar Export submenu) exports the selected objects as GLB (glTF 2.0): separate objects with names and PBR materials (color / metalness / roughness / opacity / clearcoat), in meters with Y up, ready to load into three.js and other Web 3D tools. “Import GLB” turns each GLB primitive into a mesh object (meters Y-up converted to mm Z-up automatically); PBR materials, textures and UVs are kept as custom materials (apply them to other objects from the material window) and round-trip losslessly on GLB export; animation and skins are not imported."
 
 [help.units]
 title = "Units"

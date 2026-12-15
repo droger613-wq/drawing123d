@@ -10,7 +10,7 @@ use kernel_api::GeometryKernel;
 use serde::Deserialize;
 use session::{Command, Session};
 
-const IMPORT_EXTS: &[&str] = &["stl", "step", "stp", "123dx", "svg", "dxf"];
+const IMPORT_EXTS: &[&str] = &["stl", "step", "stp", "123dx", "svg", "dxf", "glb"];
 
 pub fn import(session: &mut Session, kernel: &mut Kernel, paths: &Paths, path: &str, unit: Option<&str>) -> Result<String, ApiError> {
     // unit 只對無單位宣告的 STL 有意義（假設單位，預設 mm）；
@@ -27,13 +27,14 @@ pub fn import(session: &mut Session, kernel: &mut Kernel, paths: &Paths, path: &
     let name = full.file_stem().and_then(|s| s.to_str()).unwrap_or("import").to_owned();
     let ext = full.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
     if assumed.is_some() && ext != "stl" {
-        return Err(ApiError::new(Code::Usage, "unit 只適用於 STL 匯入（假設單位）；STEP/SVG/DXF 依檔案宣告的單位換算"));
+        return Err(ApiError::new(Code::Usage, "unit 只適用於 STL 匯入（假設單位）；STEP/SVG/DXF/GLB 依檔案宣告的單位換算"));
     }
     match ext.as_str() {
         "stl" => import_stl(session, &bytes, name, assumed.unwrap_or(LengthUnit::Mm)),
         "step" | "stp" => import_step(session, kernel, &bytes, name),
         "123dx" => import_123dx(session, kernel, &bytes, &file, &name),
         "svg" | "dxf" => import_2d(session, &bytes, &file, name),
+        "glb" => import_glb(session, &bytes, name),
         _ => Err(ApiError::new(Code::Usage, "不支援的匯入格式")),
     }
 }
@@ -67,6 +68,13 @@ fn import_stl(session: &mut Session, bytes: &[u8], name: String, assumed: Length
     session
         .execute(Command::AddMesh { data, hash, name })
         .map_err(|e| ApiError::new(Code::Op, e))
+}
+
+fn import_glb(session: &mut Session, bytes: &[u8], name: String) -> Result<String, ApiError> {
+    // GLB 固定公尺 Y-up（glTF 規格），解析時烘成 mm Z-up 網格；
+    // 材質/貼圖/UV 保留進文件級自訂材質（0.29.0）
+    let import = geom::glb::parse_glb(bytes, &name).map_err(|e| ApiError::new(Code::Format, e))?;
+    session.execute(Command::ImportGlb { import }).map_err(|e| ApiError::new(Code::Op, e))
 }
 
 fn import_step(session: &mut Session, kernel: &mut Kernel, bytes: &[u8], name: String) -> Result<String, ApiError> {
@@ -302,6 +310,23 @@ mod tests {
 
         std::fs::write(dir.join("a.txt"), "x").unwrap();
         let err = run_on(&dir, "p.d123", vec![json!({"op": "import", "path": "a.txt"})], "out2.d123").unwrap_err();
+        assert_eq!(err.code, Code::Usage);
+    }
+
+    #[test]
+    fn glb_匯入材質保留且可再匯出() {
+        let dir = test_dir("import-glb");
+        new_project(&dir);
+        // 先建方塊匯出 GLB，再匯入回來
+        run_on(&dir, "p.d123", vec![json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 20, "h": 30}, "as": "b"})], "src.d123").unwrap();
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        api.export(&crate::args::ExportArgs { file: "src.d123".into(), out: "box.glb".into(), ..Default::default() }).unwrap();
+        let v = run_on(&dir, "p.d123", vec![json!({"op": "import", "path": "box.glb", "as": "m"})], "out.d123").unwrap();
+        assert!(v["aliases"]["m"].as_array().is_some_and(|a| !a.is_empty()));
+        let loaded = project::load(&Paths::rooted(&dir).unwrap(), "out.d123").unwrap();
+        assert_eq!(loaded.session.doc.custom_materials.len(), 1, "PBR 材質保留為自訂材質");
+        // unit 對 GLB 報錯
+        let err = run_on(&dir, "p.d123", vec![json!({"op": "import", "path": "box.glb", "unit": "cm"})], "x.d123").unwrap_err();
         assert_eq!(err.code, Code::Usage);
     }
 

@@ -56,6 +56,8 @@ pub(crate) enum Act {
     ImportStepAssembly,
     Import123dx,
     Import2d,
+    /// 匯入 GLB（0.29.0）
+    ImportGlb,
     ExportStl,
     ExportStep,
     Export2dSvg,
@@ -134,6 +136,7 @@ impl Act {
                 | Act::ImportStepAssembly
                 | Act::Import123dx
                 | Act::Import2d
+                | Act::ImportGlb
                 | Act::ExportStl
                 | Act::ExportStep
                 | Act::Export2dSvg
@@ -565,6 +568,7 @@ impl App {
                     | Act::ImportStepAssembly
                     | Act::Import123dx
                     | Act::Import2d
+                    | Act::ImportGlb
                     | Act::ExportStl
                     | Act::ExportStep
                     | Act::Export2dSvg
@@ -610,6 +614,7 @@ impl App {
             Act::ImportStepAssembly => self.import_step_assembly(),
             Act::Import123dx => self.import_123dx(),
             Act::Import2d => self.import_2d(),
+            Act::ImportGlb => self.import_glb(),
             Act::ExportStl => self.export_stl(),
             Act::ExportStep => self.export_step(),
             Act::Export2dSvg => self.export_2d_view(false),
@@ -1084,6 +1089,7 @@ impl App {
                                 ("import", "menu.file.import_step_assembly", "", Act::ImportStepAssembly),
                                 ("import", "menu.file.import_123dx", "", Act::Import123dx),
                                 ("import", "menu.file.import_2d", "", Act::Import2d),
+                                ("import", "menu.file.import_glb", "", Act::ImportGlb),
                                 ("stl", "menu.file.export_stl", "", Act::ExportStl),
                                 ("export", "menu.file.export_step", "", Act::ExportStep),
                                 ("export", "menu.file.export_2d_svg", "", Act::Export2dSvg),
