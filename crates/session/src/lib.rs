@@ -7810,7 +7810,10 @@ mod tests {
         })
         .unwrap();
         let flat = s.doc.flatten(false);
-        assert_eq!(flat[0].mat.custom.as_deref(), Some("cm_builtin_wood"));
+        assert_eq!(
+            flat[0].mat.and_then(|m| m.custom.as_deref()),
+            Some("cm_builtin_wood")
+        );
         // 數值編輯：改定義、連結更新、不重複套用
         let mut edited = mat.clone();
         edited.metallic = 2.0; // 超界應 clamp
@@ -7833,6 +7836,9 @@ mod tests {
         // 再 Undo 套用消失
         s.execute(Command::Undo).unwrap();
         assert!(s.doc.custom_material("cm_builtin_wood").is_none());
-        assert!(s.doc.flatten(false)[0].mat.custom.is_none());
+        assert!(s.doc.flatten(false)[0]
+            .mat
+            .and_then(|m| m.custom.as_deref())
+            .is_none());
     }
 }
