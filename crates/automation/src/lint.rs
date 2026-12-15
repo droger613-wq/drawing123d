@@ -1259,7 +1259,7 @@ mod tests {
             DVec3::new(-5.0, 5.0, 10.0),
         ];
         let quads = [
-            [0, 2, 1, 3], // 底（法向 -Z）
+            [0, 3, 2, 1], // 底（法向 -Z）
             [4, 5, 6, 7], // 頂（+Z）
             [0, 1, 5, 4], // 前（-Y）
             [2, 3, 7, 6], // 後（+Y）
@@ -1279,7 +1279,7 @@ mod tests {
             WallMeasure::Measured(t) => assert!((t - 10.0).abs() < 1e-6, "t={t}"),
             _ => panic!("應量到壁厚"),
         }
-        // 水密檢查：完整盒水密、拿掉頂面不水密
+        // 水密檢查：完整盒水密、拿掉一面不水密
         let full = geom::stl::check_watertight(&tris_f32(&tris), 1e-4);
         assert!(full.watertight, "{full:?}");
         let open = geom::stl::check_watertight(&tris_f32(&tris[..10]), 1e-4);
