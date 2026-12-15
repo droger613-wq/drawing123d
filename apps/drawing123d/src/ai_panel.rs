@@ -79,6 +79,7 @@ struct Preview {
 }
 
 /// 背景 HTTP 執行緒回來的結果。
+#[derive(Debug)]
 struct LlmReply {
     text: String,
     usage: Option<(u64, u64)>,
