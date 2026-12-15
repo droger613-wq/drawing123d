@@ -46,7 +46,15 @@ const DEFAULT_ANGLE_DEG: f64 = 5.0;
 /// `top_edges`／`bottom_edges` 的高度容差預設值（mm）。
 const DEFAULT_TOL: f64 = 0.01;
 /// 單數選擇器平局判定容差（量測值差在此之內視為平局）。
+/// 量測值來自 f32 網格座標（面積、邊長、中心），浮點誤差隨量測值
+/// 大小放大（面積 100 的誤差量級約 1e-4），且各平台 OCCT 網格化
+/// 結果略有差異，所以用相對容差：`TIE_EPS * max(1, |最佳值|)`，
+/// 不要用絕對 1e-6，否則正方體六面面積平局在部分平台會被誤判唯一。
 const TIE_EPS: f64 = 1e-6;
+
+fn tie_eps(best: f64) -> f64 {
+    TIE_EPS * best.abs().max(1.0)
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
@@ -439,7 +447,7 @@ fn pick_one_face(
     };
     let tied: Vec<u32> = candidates
         .iter()
-        .filter(|&&i| (measure(&faces[i]) - best).abs() <= TIE_EPS)
+        .filter(|&&i| (measure(&faces[i]) - best).abs() <= tie_eps(best))
         .map(|&i| i as u32)
         .collect();
     if tied.len() > 1 {
@@ -584,7 +592,7 @@ fn pick_one_edge(
     };
     let tied: Vec<u32> = candidates
         .iter()
-        .filter(|&&i| (measure(&edges[i]) - best).abs() <= TIE_EPS)
+        .filter(|&&i| (measure(&edges[i]) - best).abs() <= tie_eps(best))
         .map(|&i| i as u32)
         .collect();
     if tied.len() > 1 {
@@ -741,8 +749,15 @@ mod tests {
         assert_eq!(err.field.as_deref(), Some("faces"));
         // 最小面積 50 有左右兩面平局
         assert_eq!(faces_of(serde_json::json!("smallest_face")).unwrap_err().code, Code::Ambiguous);
-        // 拿掉平局對手就唯一
+        // 面積差在相對容差內（200 × 1e-6 = 2e-4）仍算平局：
+        // 網格量測的浮點誤差隨面積放大，各平台結果略有差異
         let mut faces = box_faces();
+        faces[0].area = 200.0001;
+        assert_eq!(
+            resolve_faces(&sel(serde_json::json!("largest_face")), &faces, "o", "faces").unwrap_err().code,
+            Code::Ambiguous
+        );
+        // 拿掉平局對手就唯一
         faces[0].area = 199.0;
         assert_eq!(resolve_faces(&sel(serde_json::json!("largest_face")), &faces, "o", "faces").unwrap(), vec![1]);
     }

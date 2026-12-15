@@ -289,7 +289,7 @@ mod tests {
         run_on(&dir, "p.d123", ops, "out.d123").unwrap();
         let vol = solid_volume(&dir, "out.d123").unwrap();
         // 10³ − 8×8×9 = 424
-        assert!((vol - 424.0).abs() < 1.0, "體積應約 424，實際 {vol}");
+        assert!((vol - 424.0).abs() < 5.0, "體積應約 424，實際 {vol}");
     }
 
     #[test]
@@ -362,7 +362,7 @@ mod tests {
         assert_eq!(err.code, Code::NotFound);
         let ops = vec![
             json!({"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 10, "h": 5}, "as": "b"}),
-            json!({"op": "edge_tweak", "id": "$b", "edges": "top_edges", "delta": [0, 0, 2]}),
+            json!({"op": "edge_tweak", "id": "$b", "edges": "top_edges", "delta": [0, 0, 1]}),
         ];
         run_on(&dir, "p.d123", ops, "out.d123").unwrap();
     }

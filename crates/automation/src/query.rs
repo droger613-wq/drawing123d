@@ -441,7 +441,7 @@ mod tests {
         let sel = &v["objects"][0]["selection"];
         assert_eq!(sel["kind"], "faces");
         assert_eq!(sel["indices"].as_array().unwrap().len(), 1);
-        assert!(near(sel["faces"][0]["center"][2].as_f64().unwrap(), 30.0, 1e-6));
+        assert!(near(sel["faces"][0]["center"][2].as_f64().unwrap(), 30.0, 1e-4));
 
         let v = api
             .query(&QueryArgs {
