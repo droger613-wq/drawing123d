@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.27.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.28.0). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -41,6 +41,8 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 | macOS (Intel x86_64) | `.app.zip` available (Release) |
 | Linux (x86_64) | Built and tested, `.tar.gz` available (Release) |
 
+> **System requirements (Windows)**: install the Microsoft Visual C++ Redistributable ([vc_redist.x64.exe, official Microsoft download](https://aka.ms/vs/17/release/vc_redist.x64.exe)) before running, otherwise you may get a "VCRUNTIME140_1.dll was not found" error.
+
 ## Build from Source
 
 Requires stable Rust and a C++ compiler (Visual Studio 2022 C++ tools on Windows, Xcode Command Line Tools on macOS).
@@ -71,7 +73,7 @@ Run `drawing123d-cli ops` to list all operations, or `drawing123d-cli --help` fo
 
 ### AI drawing
 
-Drawing123D can be driven by an AI agent (such as Muse or Codex) through the command-line tool — no API key built into the app. Point the AI at the [`skills/drawing123d/`](skills/drawing123d/) folder in this repository: it contains `SKILL.md`, instructions written for the AI (main text in English with a Chinese summary), and example ops JSON files under `examples/` (bracket, enclosure, flange, sketch extrude, and more). The workflow is:
+Drawing123D offers three ways to draw with AI: a built-in AI panel in the desktop app, an MCP server, and driving it with an AI agent (such as Muse or Codex) through the command-line tool. Point the AI at the [`skills/drawing123d/`](skills/drawing123d/) folder in this repository: it contains `SKILL.md`, instructions written for the AI (main text in English with a Chinese summary), and example ops JSON files under `examples/` (bracket, enclosure, flange, sketch extrude, and more). The workflow is:
 
 1. Run `drawing123d-cli ops --detail` first to read every operation's parameters, defaults, enums, examples, and the general rules in one go (add `--json` for machine-readable output).
 2. Write an ops JSON file for the requested part (values are always in mm, angles in degrees, Z up).
@@ -79,6 +81,12 @@ Drawing123D can be driven by an AI agent (such as Muse or Codex) through the com
 4. Run for real to save a `.d123` file, then verify with `info` / `query` measurements and a `snapshot` image, and `export` to STEP / STL if needed.
 
 The resulting `.d123` is a regular project file (part library, shared holes, and constraints preserved) that you can open in the desktop or web app and keep editing by hand.
+
+New in 0.28.0:
+
+- **Built-in AI panel (desktop)**: the "AI Draw" toolbar button opens a panel on the right. It supports the OpenAI-compatible protocol (custom base URL — OpenAI, Gemini's compatible endpoint, DeepSeek, Groq, OpenRouter, a local Ollama / LM Studio, and so on) and the Anthropic native protocol, with no default provider: you fill in the base URL and model. The API key is stored in the OS keychain (Windows Credential Manager / macOS Keychain / Linux Secret Service), never in the project file, and can be left empty for local services. Describe a model and the AI's ops are trial-run first and shown as a preview (summary, geometry check, preview image, token usage); nothing is written until you press Apply, and the whole batch undoes in one step. Errors are fed back to the AI to fix and retry. The web version does not support the panel in this phase (the entry shows why).
+- **MCP server**: `drawing123d-cli mcp [--root DIR]` serves MCP tools over stdio (new / info / run / query / ops / export / snapshot / lint) so MCP clients such as Claude Code or Claude Desktop can draw directly; `--root` is a file sandbox (current directory by default) and path escapes are rejected. See the MCP section of `skills/drawing123d/SKILL.md` for client setup examples.
+- **Semantic selectors and geometry check (lint)**: fillet / chamfer / shell / face extrude / edge tweak can select faces and edges by meaning (`top_face`, `vertical_edges`, `face_near`, …; verify first with `query --select`). `drawing123d-cli lint <file>` (or the panel's check button) reports thin walls (raycast-measured), interference (confirmed by boolean intersection), small fillets/holes, non-watertight meshes, duplicate names, and more — report only, never blocking, with overridable thresholds and `--strict` to fail on warnings too.
 
 ### Where is the CLI
 

@@ -21,7 +21,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.27.0"
+version = "0.28.0"
 edition = "2024"
 
 [workspace.dependencies]
@@ -57,3 +57,6 @@ viewport-gpu = { path = "crates/viewport-gpu" }
 viewport-egui = { path = "crates/viewport-egui" }
 ui-kit = { path = "crates/ui-kit" }
 web-time = "1"
+# ureq 3.6 起 rustls 改 aws-lc-rs（需 cmake 建置）；釘 <3.6 維持 ring provider
+ureq = { version = ">=3.1, <3.6", default-features = false, features = ["rustls", "json", "gzip"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native-sync-persistent"] }

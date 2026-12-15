@@ -14,6 +14,7 @@ mod new_ops_tests;
 pub mod shared_holes;
  pub mod sketch;
 
+use crate::selector::{EdgePick, FaceOne, FacePick};
 use crate::{ApiError, Code};
 use doc::{AssemblyNode, Doc, HoleSpec, HoleTarget, PartLibraryEntry, SceneNode};
 use geom::{Axis3D, PrimKind, SketchEntity};
@@ -87,18 +88,18 @@ pub enum Op {
     Align { ids: Vec<String>, axis: AxisName, mode: combine::AlignTo },
     Import { path: String, #[serde(default)] unit: Option<String> },
     ConvertMesh { #[serde(default)] ids: Vec<String>, #[serde(default)] mode: import::ConvertMode },
-    Fillet { id: String, edges: Pick, r: f64 },
-    Chamfer { id: String, edges: Pick, d: f64 },
+    Fillet { id: String, edges: EdgePick, r: f64 },
+    Chamfer { id: String, edges: EdgePick, d: f64 },
     Shell {
         id: String,
-        faces: Vec<u32>,
+        faces: FacePick,
         thickness: f64,
         #[serde(default)]
         dir: Dir,
     },
     FaceExtrude {
         id: String,
-        face: u32,
+        face: FaceOne,
         dist: f64,
         #[serde(default)]
         draft_deg: f64,
@@ -294,7 +295,7 @@ pub enum Op {
     EdgeTweak {
         id: String,
         #[serde(default)]
-        edges: Vec<u32>,
+        edges: EdgePick,
         #[serde(default)]
         points: Vec<[f64; 3]>,
         delta: [f64; 3],
@@ -413,20 +414,6 @@ impl RevolveAxis {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AllWord {
-    All,
-}
-
-/// 邊或面的選取：`"all"` 或編號清單。
-#[derive(Clone, Debug, Deserialize)]
-#[serde(untagged)]
-pub enum Pick {
-    All(AllWord),
-    List(Vec<u32>),
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum EntitySpec {
@@ -488,30 +475,21 @@ pub fn check_keys(allowed: &[&str], params: &BTreeMap<String, f64>, what: &str) 
     Ok(())
 }
 
-/// 把選取換成實際的編號清單：`"all"` 展開成全部，其他要在 `count` 之內。
-pub fn resolve_pick(pick: &Pick, count: usize, what: &str) -> Result<Vec<u32>, ApiError> {
-    let list: Vec<u32> = match pick {
-        Pick::All(_) => (0..count as u32).collect(),
-        Pick::List(v) => v.clone(),
+/// 實體的網格與世界矩陣（群組累積變換含在內）：選擇器以世界座標
+/// 解析，編號對應實體自身幾何的拓撲（與特徵指令套用的編號一致）。
+pub fn solid_mesh_world<K: GeometryKernel>(
+    session: &Session,
+    kernel: &mut K,
+    id: &str,
+) -> Result<(geom::DisplayMesh, glam::DMat4), ApiError> {
+    require_node(&session.doc, id)?;
+    let geom = match session.doc.find(id) {
+        Some(SceneNode::Solid(s)) => s.geom.clone(),
+        _ => return Err(ApiError::new(Code::Op, format!("物件 {id} 不是實體"))),
     };
-    check_index_list(&list, count, what)?;
-    Ok(list)
-}
-
-pub fn check_index_list(list: &[u32], count: usize, what: &str) -> Result<(), ApiError> {
-    if list.is_empty() {
-        return Err(ApiError::new(Code::Schema, format!("{what}清單不可空")));
-    }
-    for &n in list {
-        if n as usize >= count {
-            return Err(ApiError::new(
-                Code::NotFound,
-                format!("{what}編號超出範圍：{n}，共 {count} 個"),
-            )
-            .with_hint("做過特徵後編號會改變，請重新 query"));
-        }
-    }
-    Ok(())
+    let mesh = kernel.mesh(&geom).map_err(|e| ApiError::new(Code::Kernel, e))?.mesh;
+    let world = session.doc.world_of(id).unwrap_or(glam::DMat4::IDENTITY);
+    Ok((mesh, world))
 }
 
 /// 物件存在即可（任何深度）。

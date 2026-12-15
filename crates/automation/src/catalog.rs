@@ -257,43 +257,43 @@ pub const OPS: &[OpDoc] = &[
         summary: "對實體的邊做圓角。半徑太大會失敗（E_OP 或 E_KERNEL），文件不會改變。",
         params: &[
             p("id", "string", true, "實體"),
-            p("edges", "[u32] 或 \"all\"", true, "邊的編號，特徵操作後編號會改變，要先用 query 查"),
+            p("edges", "[u32] | \"all\" | selector", true, "邊：編號清單、\"all\" 全部，或語意選擇器（vertical_edges、top_edges、closed_edges 等，見 rules.selectors）；編號特徵操作後會改變，選擇器在執行當下以世界座標重新解析"),
             p("r", "f64", true, "圓角半徑（mm）"),
         ],
-        example: r#"{"op":"fillet","id":"$底座","edges":[0,1],"r":2}"#,
+        example: r#"{"op":"fillet","id":"$底座","edges":"vertical_edges","r":2}"#,
     },
     OpDoc {
         name: "chamfer",
         summary: "對實體的邊做倒角。",
         params: &[
             p("id", "string", true, "實體"),
-            p("edges", "[u32] 或 \"all\"", true, "邊的編號，特徵操作後編號會改變"),
+            p("edges", "[u32] | \"all\" | selector", true, "邊：編號清單、\"all\" 全部，或語意選擇器（見 rules.selectors）"),
             p("d", "f64", true, "倒角距離（mm）"),
         ],
-        example: r#"{"op":"chamfer","id":"$底座","edges":[0],"d":1}"#,
+        example: r#"{"op":"chamfer","id":"$底座","edges":{"select":"top_edges"},"d":1}"#,
     },
     OpDoc {
         name: "shell",
-        summary: "抽殼：移除指定的面，剩下的壁厚為 thickness。面的編號特徵後會改變，要先用 query 查。",
+        summary: "抽殼：移除指定的面，剩下的壁厚為 thickness。可用語意選擇器指涉面（如 top_face），不必先 query 編號。",
         params: &[
             p("id", "string", true, "實體"),
-            p("faces", "[u32]", true, "要開口的面（編號）"),
+            p("faces", "[u32] | \"all\" | selector", true, "要開口的面：編號清單、\"all\" 全部，或語意選擇器（top_face、horizontal_faces 等，見 rules.selectors）"),
             p("thickness", "f64", true, "壁厚（mm）"),
             p("dir", "string", false, "in（向內，預設）、out、both").default("\"in\"").values(&["in", "out", "both"]),
         ],
-        example: r#"{"op":"shell","id":"$底座","faces":[5],"thickness":1}"#,
+        example: r#"{"op":"shell","id":"$底座","faces":"top_face","thickness":1}"#,
     },
     OpDoc {
         name: "face_extrude",
         summary: "從實體的一個面往外（或往內）拉伸。group 內部的面要用 mode new。",
         params: &[
             p("id", "string", true, "實體"),
-            p("face", "u32", true, "面的編號"),
+            p("face", "u32 | selector", true, "面：編號，或單數語意選擇器（top_face、face_near 等，解析須恰好一筆；見 rules.selectors）"),
             p("dist", "f64", true, "拉伸距離（mm），負數往內"),
             p("draft_deg", "f64", false, "拔模角（度），預設 0").default("0"),
             p("mode", "string", false, "auto、new、union、cut、common，預設 auto").default("\"auto\"").values(&["auto", "new", "union", "cut", "common"]),
         ],
-        example: r#"{"op":"face_extrude","id":"$底座","face":5,"dist":5}"#,
+        example: r#"{"op":"face_extrude","id":"$底座","face":"top_face","dist":5}"#,
     },
     OpDoc {
         name: "add_constraint",
@@ -689,11 +689,11 @@ pub const OPS: &[OpDoc] = &[
         summary: "邊微調：移動實體的邊或頂點（拉出斜面、尖角等）。edges 是拓撲邊編號（會移動它的全部端點），points 是要移動的頂點，delta 是位移；座標都是實體局部座標。",
         params: &[
             p("id", "string", true, "最上層實體"),
-            p("edges", "[u32]", false, "邊編號（用 query 查）").default("[]"),
+            p("edges", "[u32] | \"all\" | selector", false, "邊：編號清單、\"all\" 全部，或語意選擇器（見 rules.selectors）；編號會驗範圍").default("[]"),
             p("points", "[[f64;3]]", false, "頂點（須與幾何頂點重合）").default("[]"),
             p("delta", "[f64;3]", true, "位移（mm）"),
         ],
-        example: r#"{"op":"edge_tweak","id":"$底座","edges":[3],"delta":[0,0,2]}"#,
+        example: r#"{"op":"edge_tweak","id":"$底座","edges":"top_edges","delta":[0,0,2]}"#,
     },
     OpDoc {
         name: "set_material",
@@ -813,6 +813,61 @@ fn op_json(doc: &OpDoc) -> Value {
     })
 }
 
+/// 精簡 catalog：每 op 一行（名稱＋參數名/型別/必填/預設/enum＋摘要），
+/// 由同一份 `OPS` 資料產生、與完整版同源防脫節。AI 面板每輪把這份
+/// 送進 prompt（完整 `--detail` 太大）；模型參數寫錯時靠批次錯誤的
+/// field／hint 自我修正。`policy` 決定列哪些 op（面板不列檔案存取 op，
+/// 模型就不會想用）。格式範例：
+/// `add_prim(kind:string![box|sphere|...], params:object?, pos:[f64;3]?=[0,0,0]) — 新增基本實體…`
+/// （`!` 必填、`?` 可省略、`=值` 是省略時的預設）。
+pub fn compact_catalog(policy: crate::OpPolicy) -> String {
+    let mut out = String::new();
+    for doc in OPS.iter().filter(|o| policy.allows(o.name)) {
+        out.push_str(doc.name);
+        out.push('(');
+        for (i, p) in doc.params.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(p.name);
+            out.push(':');
+            out.push_str(p.ty);
+            out.push(if p.required { '!' } else { '?' });
+            if !p.enum_values.is_empty() {
+                out.push('[');
+                out.push_str(&p.enum_values.join("|"));
+                out.push(']');
+            }
+            if let Some(d) = p.default {
+                out.push('=');
+                out.push_str(d);
+            }
+        }
+        out.push_str(") — ");
+        out.push_str(doc.summary);
+        out.push('\n');
+    }
+    out
+}
+
+/// 粗估文字的 token 數（面板顯示預估成本用，不是計費依據）：
+/// CJK 字元約 1 token／字，其餘約 4 字元／token。
+pub fn estimate_tokens(text: &str) -> usize {
+    let mut cjk = 0usize;
+    let mut other = 0usize;
+    for c in text.chars() {
+        if ('\u{4e00}'..='\u{9fff}').contains(&c)
+            || ('\u{3400}'..='\u{4dbf}').contains(&c)
+            || ('\u{f900}'..='\u{faff}').contains(&c)
+        {
+            cjk += 1;
+        } else {
+            other += 1;
+        }
+    }
+    cjk + other.div_ceil(4)
+}
+
 /// 通用規則（機器可讀）：長度、座標、別名與執行語義。給 AI 代理一次讀完，
 /// 不必從原始碼註解猜。
 fn rules_json() -> Value {
@@ -826,6 +881,17 @@ fn rules_json() -> Value {
         "batch": "run 依序執行 1..=1000 個操作，全部成功才寫檔；任何一步失敗檔案完全不變，錯誤帶 op_index／op_name／field 與已完成步驟的 results，可整批修正後安全重跑",
         "dry_run": "run --dry-run 在記憶體完整試跑（含幾何驗算）不存檔，回傳附執行後的 info 摘要",
         "unknown_fields": "操作與參數多出未定義欄位直接報 E_SCHEMA，不會默默忽略",
+        "selectors": {
+            "note": "fillet／chamfer／edge_tweak 的 edges、shell 的 faces、face_extrude 的 face 除了編號與 \"all\"（face 不接受 \"all\"），也接受語意選擇器：字串簡寫如 \"top_face\"，或帶參數物件如 {\"select\":\"faces_by_normal\",\"normal\":[0,0,1],\"angle_deg\":5}。選擇器在操作執行當下對當下幾何以世界座標解析（同批次前面的操作結果算在內），不受編號變動影響。單數選擇器必須恰好一筆，平局回 E_AMBIGUOUS 列候選、不自動挑；複數選擇器選到 0 筆回 E_NOT_FOUND。未知名稱或參數錯誤回 E_SCHEMA。query --select 可先驗證選擇器選到哪些編號。選擇器只作用在一般實體節點（組裝實例／Instance 不能直接做特徵操作）。",
+            "faces": "top_face／bottom_face（平面法向朝 ±Z 中最高／最低，angle_deg 預設 5）、largest_face／smallest_face（面積最大／最小）、vertical_faces／horizontal_faces（平面法向水平／垂直，angle_deg 預設 5）、faces_by_normal（normal 必填、angle_deg 預設 5）、planar_faces／curved_faces、face_near（point 必填、max_dist 可選，選中心最近的面）",
+            "edges": "longest_edge／shortest_edge、vertical_edges／horizontal_edges（直線邊方向垂直／水平，angle_deg 預設 5）、edges_by_dir（dir 必填、正反向皆算、angle_deg 預設 5）、closed_edges／open_edges（封閉曲線邊如圓邊／一般邊）、top_edges／bottom_edges（中點高度在最高／最低 tol 內，tol 預設 0.01mm）、edge_near（point 必填、max_dist 可選，選中點最近的邊）",
+        },
+        "mcp": "drawing123d-cli mcp [--root DIR] 是 MCP server（stdio）：8 個 tool 鏡射 CLI 子命令 new/info/run/query/ops/export/snapshot/lint，參數同 args（run 的 ops 直接給陣列，不用檔案）。所有檔案路徑限制在 root 內（省略 root 用啟動時工作目錄），跳出 root 回錯誤。tool 失敗回 isError 且 structuredContent 是同一 envelope（code/op_index/hint 可自我修正）；snapshot 回 PNG image content 可直接看圖。無跨呼叫狀態，每次呼叫讀檔。",
+        "lint": {
+            "note": "幾何檢查（CLI 子命令 lint <file> [--json]，不是 op）：只報告、不阻擋存檔或匯出。run 後跑 lint，error 級必須修、warning 級須向使用者報告。結束碼：有 error 級問題非 0，--strict 時 warning 也非 0。報告 data 含 summary{errors,warnings,infos}、issues[{rule,severity,object_id,object_name,message,measured,threshold,hint}]（message/hint 英文）、checked_objects、skipped[{check,reason}]、options。量測值來自網格、是近似值。",
+            "rules": "error：empty_document、mesh_failed。warning：sketch_no_region、sketch_under_defined（衝突約束）、not_single_solid、bad_faces、not_watertight、tiny_volume、flat_bbox、small_fillet、small_chamfer、thin_shell、small_hole、thin_wall（射線量測真壁厚）、interference（布林交集體積）。info：sketch_under_defined（自由度未滿）、tiny_face、short_edge、hidden_objects、duplicate_name、unnamed、no_material、bbox_overlap（僅包圍盒重疊、未確認干涉）。",
+            "thresholds": "門檻 mm、預設以 FDM 列印為假設，皆可覆寫、設 0 停用：--min-wall 1.2、--min-hole-d 1.0、--min-fillet-r 0.2、--min-chamfer-d 0.2、--tiny-face-area 0.01、--short-edge 0.05。干涉布林預設實體數 ≤16 自動跑，--interference 一律跑、--no-interference 只做 bbox 提示；隱藏實體不參與干涉配對。接觸與分離在布林路徑無法區分，交集體積近零不報。",
+        },
     })
 }
 
@@ -1012,6 +1078,69 @@ mod tests {
         let api = Api::new(Paths::unrestricted());
         let err = api.ops(&OpsArgs { name: Some("nope".into()), detail: false }).unwrap_err();
         assert_eq!(err.code, Code::NotFound);
+    }
+
+    #[test]
+    fn 精簡_catalog_含全部_op_且遠小於完整版() {
+        let all = super::compact_catalog(crate::OpPolicy::All);
+        for doc in super::OPS {
+            assert!(
+                all.lines().any(|l| l.starts_with(&format!("{}(", doc.name))),
+                "精簡 catalog 缺 {}",
+                doc.name
+            );
+        }
+        // 面板版不列檔案存取 op，其餘照列
+        let panel = super::compact_catalog(crate::OpPolicy::Panel);
+        for name in crate::PANEL_FORBIDDEN_OPS {
+            assert!(
+                !panel.lines().any(|l| l.starts_with(&format!("{name}("))),
+                "面板 catalog 不應列 {name}"
+            );
+        }
+        assert_eq!(panel.lines().count(), super::OPS.len() - crate::PANEL_FORBIDDEN_OPS.len());
+        // 大小：精簡版應在完整 detail JSON 的 1/3 以下（面板每輪送出成本）
+        let api = Api::new(Paths::unrestricted());
+        let detail = api.ops(&OpsArgs { name: None, detail: true }).unwrap().to_string();
+        assert!(
+            panel.len() * 3 < detail.len(),
+            "精簡 catalog {} bytes，完整版 {} bytes，未壓到 1/3 以下",
+            panel.len(),
+            detail.len()
+        );
+        // 參數格式：必填 !、可省略 ?、預設 =值、enum [a|b]
+        let add_prim = all.lines().find(|l| l.starts_with("add_prim(")).unwrap();
+        assert!(add_prim.contains("kind:string![box|"), "{add_prim}");
+        assert!(add_prim.contains("pos:[f64;3]?=[0,0,0]"), "{add_prim}");
+    }
+
+    #[test]
+    fn 有_path_參數的_op_必須在面板禁用表() {
+        // 防脫節守門：日後新增檔案存取 op（參數叫 path）若忘了登記
+        // PANEL_FORBIDDEN_OPS，AI 面板白名單就會漏放，CI 直接爆。
+        for doc in super::OPS {
+            if doc.params.iter().any(|p| p.name == "path") {
+                assert!(
+                    crate::PANEL_FORBIDDEN_OPS.contains(&doc.name),
+                    "{} 有 path 參數但不在 PANEL_FORBIDDEN_OPS",
+                    doc.name
+                );
+            }
+        }
+        // 反向：禁用表裡的名字都必須是真實 op
+        for name in crate::PANEL_FORBIDDEN_OPS {
+            assert!(super::OPS.iter().any(|o| o.name == *name), "禁用表有不存在的 op：{name}");
+        }
+    }
+
+    #[test]
+    fn token_估計粗略合理() {
+        assert_eq!(super::estimate_tokens(""), 0);
+        assert_eq!(super::estimate_tokens(&"a".repeat(400)), 100);
+        assert_eq!(super::estimate_tokens(&"盒".repeat(50)), 50);
+        let panel = super::compact_catalog(crate::OpPolicy::Panel);
+        let est = super::estimate_tokens(&panel);
+        assert!(est > 500 && est < 20000, "面板 catalog 預估 token 應在合理範圍，實際 {est}");
     }
 
     /// `skills/drawing123d/examples/` 的範例庫：每個範例都要能反序列化成

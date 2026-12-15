@@ -44,6 +44,11 @@ impl Icons {
             paint_exploded(ui, rect, alpha);
             return;
         }
+        // 「AI 畫圖」同理不在圖集裡（0.28.0）：向量繪製方塊＋星芒。
+        if name == "ai-draw" {
+            paint_ai_draw(ui, rect, alpha);
+            return;
+        }
         let Some(i) = NAMES.iter().position(|n| *n == name) else { return };
         let (col, row) = ((i as u32 % COLS) as f32, (i as u32 / COLS) as f32);
         let uv = Rect::from_min_max(
@@ -126,6 +131,24 @@ fn paint_exploded(ui: &Ui, rect: Rect, alpha: f32) {
         ui.painter().line_segment([to, to + back + side], arrow);
         ui.painter().line_segment([to, to + back - side], arrow);
     }
+}
+
+fn paint_ai_draw(ui: &Ui, rect: Rect, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let outline = Color32::from_rgb(29, 58, 95).gamma_multiply(alpha);
+    let stroke = Stroke::new((u * 0.04).max(1.0), outline);
+    let rgb = |r, g, b| Color32::from_rgb(r, g, b).gamma_multiply(alpha);
+    for (pts, fill) in cube_faces(rect, 0.42, 0.58, 0.32, [rgb(207, 228, 247), rgb(185, 214, 242), rgb(165, 199, 235)]) {
+        ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+    }
+    // 右上四角星芒（橘色）：AI 產生
+    let c = pos2(rect.left() + u * 0.76, rect.top() + u * 0.24);
+    let (r, w) = (u * 0.20, u * 0.055);
+    let star = vec![
+        c + vec2(0.0, -r), c + vec2(w, -w), c + vec2(r, 0.0), c + vec2(w, w),
+        c + vec2(0.0, r), c + vec2(-w, w), c + vec2(-r, 0.0), c + vec2(-w, -w),
+    ];
+    ui.painter().add(egui::Shape::convex_polygon(star, rgb(243, 156, 44), stroke));
 }
 
 fn paint_make_part(ui: &Ui, rect: Rect, alpha: f32) {

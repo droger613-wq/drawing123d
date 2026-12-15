@@ -31,7 +31,8 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `new <file>` | Create an empty project (`--force` overwrites) |
 | `run <file> --ops <ops.json\|->` | Apply a JSON ops array; exactly one of `--out <file>`, `--in-place` (keeps a `.bak`), or `--dry-run` (trial run, saves nothing) |
 | `info <file>` | List objects, counts, hole specs, thread presets |
-| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page |
+| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying |
+| `lint <file>` | Geometry checks (report only, never blocks): thin walls, interference, small features, watertightness; threshold flags, `--strict`; non-zero exit on error-level issues |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`) |
@@ -58,6 +59,7 @@ drawing123d-cli run part.d123 --ops ops.json --dry-run --json
 drawing123d-cli run part.d123 --ops ops.json --out part-out.d123 --json
 drawing123d-cli info part-out.d123 --json
 drawing123d-cli query part-out.d123 --json
+drawing123d-cli lint part-out.d123 --json
 drawing123d-cli snapshot part-out.d123 --out part.png --view iso
 ```
 
@@ -71,6 +73,9 @@ drawing123d-cli snapshot part-out.d123 --out part.png --view iso
 - Verify after the real run: `info` for object counts and ids, `query`
   for bbox size and volume against your hand calculation, `snapshot`
   for a visual check. Export only after these match.
+- Run `lint` after every successful `run`: fix error-level issues, and
+  report warning-level issues to the user instead of silently shipping
+  them (next section).
 
 ## Conventions
 
@@ -86,10 +91,110 @@ drawing123d-cli snapshot part-out.d123 --out part.png --view iso
   (`union` / `cut` / `common`). The result is a new object; inputs are
   consumed. For cut tools, overshoot the target (e.g. a hole cylinder
   starting below the plate and ending above it) for a clean cut.
-- **Face/edge indices** (`shell.faces`, `fillet.edges`, `face_extrude.face`)
-  refer to the current topology and change after feature ops. Get them
-  from `query <file> --faces` / `--edges` (match by normal/centre/length)
-  instead of assuming; `fillet`/`chamfer` also accept `edges: "all"`.
+- **Face/edge references** (`shell.faces`, `fillet`/`chamfer`/`edge_tweak`
+  `.edges`, `face_extrude.face`) accept index lists, `"all"` (not for
+  `face`), or **semantic selectors** (next section). Prefer selectors:
+  indices change after feature ops, selectors re-resolve at execution
+  time. If you do use indices, get them from `query <file> --faces` /
+  `--edges` (match by normal/centre/length), never assume them.
+
+## Semantic selectors
+
+Wherever a face/edge reference is accepted, you can write a selector
+instead of indices: a shorthand string (`"top_face"`) or a parameterised
+object (`{"select":"faces_by_normal","normal":[0,0,1],"angle_deg":5}`).
+Selectors resolve in **world coordinates** against the geometry as it is
+when that op runs — including earlier ops in the same batch — so they
+survive index churn. Singular selectors must match exactly one face/edge:
+a tie is `E_AMBIGUOUS` with the candidates listed (never a silent pick);
+a plural selector matching nothing is `E_NOT_FOUND`; unknown names or
+parameters are `E_SCHEMA`. Verify a selector first with
+`query <file> --select top_face --json` (or `--select '<json object>'`);
+each solid returns `selection` with the resolved `indices` and face/edge
+info, or `selection.error`. Selectors apply to plain solid nodes only
+(assembly instances / part instances cannot take feature ops directly).
+
+Faces: `top_face` / `bottom_face` (planar, normal ≈ ±Z, highest/lowest;
+`angle_deg` default 5), `largest_face` / `smallest_face`,
+`vertical_faces` / `horizontal_faces` (planar; `angle_deg` default 5),
+`faces_by_normal` (`normal` required), `planar_faces` / `curved_faces`,
+`face_near` (`point` required, `max_dist` optional; nearest centre).
+
+Edges: `longest_edge` / `shortest_edge`, `vertical_edges` /
+`horizontal_edges` (straight edges; `angle_deg` default 5),
+`edges_by_dir` (`dir` required, either direction counts),
+`closed_edges` / `open_edges` (closed curves like circles vs the rest),
+`top_edges` / `bottom_edges` (midpoint height within `tol`, default
+0.01 mm, of the extreme), `edge_near` (`point` required, `max_dist`
+optional; nearest midpoint).
+
+```json
+[
+  {"op": "add_prim", "kind": "box", "params": {"w": 80, "d": 50, "h": 30}, "as": "box"},
+  {"op": "shell", "id": "$box", "faces": "top_face", "thickness": 2},
+  {"op": "fillet", "id": "$box", "edges": "vertical_edges", "r": 2}
+]
+```
+
+## Lint: geometry checks
+
+`drawing123d-cli lint <file> --json` checks the document and only
+reports — it never blocks saving or exporting. The report's `data`
+has `summary` (`errors`/`warnings`/`infos` counts), `issues` (each
+with `rule`, `severity`, `object_id`, `object_name`, English
+`message`/`hint`, and `measured` vs `threshold` when applicable),
+`checked_objects`, `skipped` (checks that did not run, with reasons),
+and the `options` used. Measurements are mesh-based approximations.
+Exit code is non-zero when error-level issues exist; `--strict` also
+fails on warnings (for CI / agent loops).
+
+Rules — error: `empty_document`, `mesh_failed`. Warning:
+`sketch_no_region`, `sketch_under_defined` (conflicting constraints),
+`not_single_solid`, `bad_faces`, `not_watertight`, `tiny_volume`,
+`flat_bbox`, `small_fillet`, `small_chamfer`, `thin_shell`,
+`small_hole`, `thin_wall` (raycast-measured wall thickness),
+`interference` (boolean intersection volume). Info:
+`sketch_under_defined` (DOF left), `tiny_face`, `short_edge`,
+`hidden_objects`, `duplicate_name`, `unnamed`, `no_material`,
+`bbox_overlap` (bounding boxes overlap, interference unconfirmed).
+
+Thresholds are mm, default to FDM-printing assumptions, and can be
+overridden (0 disables a check): `--min-wall 1.2`, `--min-hole-d 1.0`,
+`--min-fillet-r 0.2`, `--min-chamfer-d 0.2`, `--tiny-face-area 0.01`,
+`--short-edge 0.05`. The interference boolean runs automatically
+when there are at most 16 visible solids; `--interference` forces it,
+`--no-interference` leaves only the bbox hint. Hidden solids are
+excluded from interference pairs. Touching vs separated cannot be
+distinguished by the boolean, so near-zero intersection volume is
+not reported.
+
+## MCP server
+
+`drawing123d-cli mcp [--root DIR]` runs an MCP server over stdio with
+8 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
+`ops`, `export`, `snapshot`, `lint`. Arguments match the CLI flags
+(`run` takes the `ops` array directly, no file needed). All file paths
+are confined to the root directory (default: the working directory the
+server was started in); escaping it is an error. Tool failures return
+`isError` with the same envelope in `structuredContent`
+(`code`/`op_index`/`hint` for self-correction); `snapshot` returns the
+PNG as image content. There is no cross-call state — every call reads
+the file fresh.
+
+Claude Code: `claude mcp add drawing123d -- /path/to/drawing123d-cli mcp --root .`
+
+Claude Desktop / other clients (`mcpServers` JSON):
+
+```json
+{
+  "mcpServers": {
+    "drawing123d": {
+      "command": "/path/to/drawing123d-cli",
+      "args": ["mcp", "--root", "/path/to/project-folder"]
+    }
+  }
+}
+```
 
 ## Aliases: `as` and `$name`
 
@@ -145,7 +250,7 @@ the closest one and adapt:
 | Example | Shows | Expected result |
 |---|---|---|
 | `examples/bracket.json` | plate + wall union, two cut holes | 1 solid, 60×40×40 mm, ≈26,301 mm³ |
-| `examples/enclosure.json` | `shell` open-top box + all-edge `fillet` | 1 solid, 80×50×30 mm, ≈22,000 mm³ |
+| `examples/enclosure.json` | `shell` with `top_face` selector open-top box + all-edge `fillet` | 1 solid, 80×50×30 mm, ≈22,000 mm³ |
 | `examples/flange.json` | disc, centre bore, circular `pattern` bolt holes | 1 solid, 80×80×10 mm, ≈42,726 mm³ |
 | `examples/sketch-extrude.json` | L-profile `add_sketch` + `extrude` | 1 solid + 1 sketch, 50×30×12 mm, ≈15,600 mm³ |
 | `examples/threaded-part.json` | named M6 hole spec, two `add_hole` | 1 solid, 40×30×15 mm, ≈17,450 mm³ |
@@ -156,15 +261,21 @@ the closest one and adapt:
 同資料夾，macOS 在 app 套件的 `Contents/MacOS/` 內；原始碼用
 `cargo build --release -p drawing123d-cli` 建置）。子命令：`new` 建專案、
 `run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
-`info` 列物件、`query` 量尺寸體積與面邊、`ops` 查操作目錄、
-`export` 輸出 STEP／STL／SVG／DXF、`snapshot` 產 PNG。寫 ops 前先
+`info` 列物件、`query` 量尺寸體積與面邊、`lint` 幾何檢查（薄壁／干涉／小特徵／水密，只報告不阻擋，error 級結束碼非 0、`--strict` 時 warning 也非 0，門檻可覆寫、0 停用）、`ops` 查操作目錄、
+`export` 輸出 STEP／STL／SVG／DXF、`snapshot` 產 PNG、`mcp [--root DIR]` 是 MCP server（stdio，8 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）。寫 ops 前先
 `ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
 `new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
-`info`／`query`／`snapshot` 驗證。數值永遠是 mm、角度是度、Z 朝上；
+`info`／`query`／`snapshot` 驗證，並跑 `lint`：error 級必須修、warning 級須向使用者報告。數值永遠是 mm、角度是度、Z 朝上；
 基本實體原點依形狀不同（box XY 置中底面 z=0 等）。新建物件用
 `"as": "名稱"` 綁別名，之後以 `$名稱`（或 `$last`）引用；`shell`／
 `fillet` 等不新建物件的操作不能加 `as`。`run` 整批原子執行，失敗不寫檔；
 錯誤 JSON 帶 `code`、`op_index`、`op_name`、`field`、`results`，
-依此修正該操作後整批重跑即可。`examples/` 內有五個可直接執行的範例
+依此修正該操作後整批重跑即可。面／邊欄位（`shell.faces`、
+`fillet`／`chamfer`／`edge_tweak` 的 `edges`、`face_extrude.face`）
+除了編號與 `"all"`，也可用語意選擇器（`"top_face"`、
+`"vertical_edges"`、`{"select":"faces_by_normal","normal":[0,0,1]}`
+等面 10 種、邊 10 種），以世界座標在執行當下解析，不受編號變動
+影響；單數選擇器平局回 `E_AMBIGUOUS`、複數選到 0 筆回
+`E_NOT_FOUND`。先用 `query --select top_face` 驗證選到哪些編號。`examples/` 內有五個可直接執行的範例
 （支架、盒體、法蘭、草圖擠出、螺紋孔），同名 `.md` 有預期物件數、
 外框尺寸與手算約略體積。

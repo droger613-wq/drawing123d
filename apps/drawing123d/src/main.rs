@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
 
+mod ai_panel;
 mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;
@@ -238,6 +239,8 @@ struct App {
     /// 單位切換計數：各面板 buffer 同步條件納入此值，切換後強制重填顯示字串，
     /// 避免舊數值被新單位誤讀。
     unit_rev: u64,
+    /// 內建 AI 面板狀態（0.28.0，見 ai_panel.rs）。
+    ai: ai_panel::AiState,
 }
 
 impl App {
@@ -313,6 +316,7 @@ impl App {
             stl_import_unit: LengthUnit::Mm,
             stl_export_unit: LengthUnit::Mm,
             unit_rev: 0,
+            ai: ai_panel::AiState::default(),
         }
     }
 
@@ -2289,6 +2293,7 @@ impl eframe::App for App {
             }
         }
         self.poll_worker(&ctx);
+        self.ai_poll(&ctx);
         self.validate_selected_instance();
         self.validate_picked_hole();
         self.validate_hole_state();
@@ -2328,6 +2333,7 @@ impl eframe::App for App {
         self.status_bar_ui(ui);
         // 左右停靠面板要在 CentralPanel 之前加入，視口才會讓出位置
         self.dock_ui(ui);
+        self.ai_panel_ui(ui);
 
         // 浮動材質與顏色視窗
         // 語系改變時重建材質名稱表（與 inspector 各自一份，只在語系不同時重建）
@@ -3488,6 +3494,31 @@ mod i18n_tests {
             "tool.ctx_face_sketch.tip_curved",
             "tool.ctx_pushpull.tip_unavailable",
             "tool.ctx_make_part.tip_not_solid",
+            "tool.ai.label",
+            "tool.ai.tip",
+            "panel.ai.title",
+            "panel.ai.settings",
+            "panel.ai.provider_openai",
+            "panel.ai.provider_anthropic",
+            "panel.ai.base_url",
+            "panel.ai.model",
+            "panel.ai.api_key",
+            "panel.ai.save_key",
+            "panel.ai.delete_key",
+            "panel.ai.key_status_saved",
+            "panel.ai.key_status_memory",
+            "panel.ai.key_status_none",
+            "panel.ai.send",
+            "panel.ai.apply",
+            "panel.ai.discard",
+            "panel.ai.preview_title",
+            "panel.ai.wasm_unsupported",
+            "panel.ai.privacy_note",
+            "lint.title",
+            "lint.check",
+            "lint.empty_document.label",
+            "lint.thin_wall.label",
+            "lint.interference.label",
         ];
         let mut app = App::new();
         for lang in ["zh-TW", "en"] {

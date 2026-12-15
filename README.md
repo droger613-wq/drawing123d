@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.27.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.28.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -41,6 +41,8 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 | macOS（Intel x86_64） | 已提供 `.app.zip`（Release） |
 | Linux（x86_64） | 已通過建置與測試，提供 `.tar.gz`（Release） |
 
+> **系統需求（Windows）**：執行前請先安裝 Microsoft Visual C++ 可轉散發套件（[vc_redist.x64.exe，微軟官方下載](https://aka.ms/vs/17/release/vc_redist.x64.exe)），否則可能出現找不到 VCRUNTIME140_1.dll 的錯誤。
+
 ## 從原始碼建置
 
 需要 Rust 穩定版與 C++ 編譯器（Windows 用 Visual Studio 2022 的 C++ 工具，macOS 用 Xcode Command Line Tools）。
@@ -71,7 +73,7 @@ drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF 匯
 
 ### AI 畫圖
 
-Drawing123D 可以讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖，不需要 App 內建 API key。把 repo 裡的 [`skills/drawing123d/`](skills/drawing123d/) 資料夾交給 AI：裡面有給 AI 讀的操作說明 `SKILL.md`（英文主文＋中文摘要），以及 `examples/` 範例 ops JSON（支架、盒體、法蘭、草圖擠出等）。AI 的工作流程是：
+Drawing123D 有三種 AI 畫圖方式：桌面版內建 AI 面板、MCP server、以及讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖。把 repo 裡的 [`skills/drawing123d/`](skills/drawing123d/) 資料夾交給 AI：裡面有給 AI 讀的操作說明 `SKILL.md`（英文主文＋中文摘要），以及 `examples/` 範例 ops JSON（支架、盒體、法蘭、草圖擠出等）。AI 的工作流程是：
 
 1. 先跑 `drawing123d-cli ops --detail`，一次讀完全部操作的參數、預設值、enum、範例與通用規則（加 `--json` 取得機器可讀輸出）。
 2. 依需求寫一份 ops JSON（數值永遠是 mm、角度是度、Z 朝上）。
@@ -79,6 +81,12 @@ Drawing123D 可以讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖
 4. 正式執行存成 `.d123`，再用 `info`／`query` 量測尺寸與體積、`snapshot` 截圖檢查外觀，必要時 `export` 成 STEP／STL。
 
 產出的 `.d123` 是一般專案檔（零件庫、共用孔、約束都保留），可以在桌面版或 Web 版開啟，繼續手動編輯。
+
+另外三項 0.28.0 新增：
+
+- **內建 AI 面板（桌面版）**：工具列「AI 畫圖」開啟右側面板。支援 OpenAI 相容協定（自訂 base URL，可接 OpenAI、Gemini 相容端點、DeepSeek、Groq、OpenRouter、本機 Ollama／LM Studio 等）與 Anthropic 原生協定，無預設供應商，服務網址與模型由你填；API key 存入作業系統鑰匙圈（Windows 認證管理員／macOS 鑰匙圈／Linux Secret Service），不寫入專案檔，本機服務可留空。描述模型後，AI 產生的 ops 會先試跑並顯示預覽（摘要、幾何檢查、預覽圖與 token 用量），按「套用」才寫入，整批一次復原可退回；出錯自動回饋 AI 修正重試。網頁版第一期不支援面板（入口會顯示原因）。
+- **MCP server**：`drawing123d-cli mcp [--root DIR]` 以 stdio 提供 MCP 工具（new／info／run／query／ops／export／snapshot／lint），Claude Code、Claude Desktop 等 MCP 用戶端可直接連線畫圖；`--root` 是檔案沙箱（預設目前目錄），路徑逃逸會被拒絕。設定範例見 `skills/drawing123d/SKILL.md` 的 MCP 章節。
+- **語意選擇器與幾何檢查（lint）**：圓角／倒角／薄殼／推拉面／邊微調可用 `top_face`、`vertical_edges`、`face_near` 等語意名稱選面選邊（`query --select` 可先驗證）；`drawing123d-cli lint <file>`（或面板檢查按鈕）報告薄壁（raycast 量測）、干涉（布林交集確認）、小圓角／小孔、非水密、重名等問題，只報告不阻擋，門檻可覆寫、`--strict` 時警告也回非零結束碼。
 
 ### 指令列工具在哪裡
 

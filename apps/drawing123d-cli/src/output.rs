@@ -44,6 +44,7 @@ fn print_text(command: &str, data: &Value) {
             );
         }
         "query" => print_query(data),
+        "lint" => print_lint(data),
         "run" => print_run(data),
         "ops" => print_ops(data),
         "snapshot" => println!(
@@ -59,6 +60,48 @@ fn print_text(command: &str, data: &Value) {
             data["bytes"],
         ),
         _ => println!("{}", serde_json::to_string_pretty(data).unwrap_or_default()),
+    }
+}
+
+/// lint 報告：摘要一行、每個問題一行（嚴重度／規則／物件／英文訊息，
+/// 量測值與門檻附在後面），跳過的檢查也列出來。
+fn print_lint(data: &Value) {
+    let s = &data["summary"];
+    println!(
+        "檢查 {} 個物件：錯誤 {}、警告 {}、資訊 {}",
+        data["checked_objects"], s["errors"], s["warnings"], s["infos"],
+    );
+    for issue in data["issues"].as_array().into_iter().flatten() {
+        let severity = match issue["severity"].as_str() {
+            Some("error") => "錯誤",
+            Some("warning") => "警告",
+            _ => "資訊",
+        };
+        let object = issue["object_name"].as_str().unwrap_or_default();
+        let object = if object.is_empty() { String::new() } else { format!("（{object}）") };
+        let mut measured = String::new();
+        if !issue["measured"].is_null() {
+            measured.push_str(&format!("［量測 {}", issue["measured"]));
+            if !issue["threshold"].is_null() {
+                measured.push_str(&format!("，門檻 {}", issue["threshold"]));
+            }
+            measured.push('］');
+        }
+        println!(
+            "[{severity}] {}{object}：{}{measured}",
+            issue["rule"].as_str().unwrap_or_default(),
+            issue["message"].as_str().unwrap_or_default(),
+        );
+        if let Some(hint) = issue["hint"].as_str().filter(|h| !h.is_empty()) {
+            println!("  提示：{hint}");
+        }
+    }
+    for skipped in data["skipped"].as_array().into_iter().flatten() {
+        println!(
+            "跳過 {}：{}",
+            skipped["check"].as_str().unwrap_or_default(),
+            skipped["reason"].as_str().unwrap_or_default(),
+        );
     }
 }
 

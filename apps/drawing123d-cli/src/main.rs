@@ -1,7 +1,9 @@
 mod cli;
 mod output;
 
-use automation::{Api, ApiError, Code, ExportArgs, InfoArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs};
+use automation::{
+    Api, ApiError, Code, ExportArgs, InfoArgs, LintArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
+};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -23,10 +25,13 @@ fn main() -> ExitCode {
         }
     };
     let json = matches.get_flag("json");
-    let mut api = Api::new(Paths::unrestricted());
     let Some((name, m)) = matches.subcommand() else {
         return ExitCode::from(Code::Usage.exit_code());
     };
+    if name == "mcp" {
+        return run_mcp(m.get_one::<String>("root").cloned());
+    }
+    let mut api = Api::new(Paths::unrestricted());
     let text = |key: &str| m.get_one::<String>(key).cloned().unwrap_or_default();
     let result = match name {
         "new" => api.create(&NewArgs { file: text("file"), force: m.get_flag("force") }),
@@ -48,6 +53,24 @@ fn main() -> ExitCode {
             edges: m.get_flag("edges"),
             limit: m.get_one::<usize>("limit").copied(),
             offset: m.get_one::<usize>("offset").copied().unwrap_or(0),
+            select: m.get_one::<String>("select").map(|s| parse_select(s)),
+        }),
+        "lint" => api.lint(&LintArgs {
+            file: text("file"),
+            min_wall: m.get_one::<f64>("min_wall").copied(),
+            min_hole_d: m.get_one::<f64>("min_hole_d").copied(),
+            min_fillet_r: m.get_one::<f64>("min_fillet_r").copied(),
+            min_chamfer_d: m.get_one::<f64>("min_chamfer_d").copied(),
+            tiny_face_area: m.get_one::<f64>("tiny_face_area").copied(),
+            short_edge: m.get_one::<f64>("short_edge").copied(),
+            interference: if m.get_flag("interference") {
+                Some(true)
+            } else if m.get_flag("no_interference") {
+                Some(false)
+            } else {
+                None
+            },
+            strict: m.get_flag("strict"),
         }),
         "ops" => api.ops(&OpsArgs { name: m.get_one::<String>("name").cloned(), detail: m.get_flag("detail") }),
         "export" => api.export(&ExportArgs {
@@ -73,7 +96,22 @@ fn main() -> ExitCode {
         }),
         other => Err(ApiError::new(Code::Unsupported, format!("尚未支援的指令：{other}"))),
     };
-    output::finish(json, name, result)
+    // lint 的結束碼看報告內容：error 級非 0，--strict 時 warning 也非 0。
+    // 報告本身照常輸出（JSON 外殼 ok 仍為 true，問題在 data.summary）。
+    let lint_failed = name == "lint"
+        && result.as_ref().is_ok_and(|data| {
+            let errors = data["summary"]["errors"].as_u64().unwrap_or(0);
+            let warnings = data["summary"]["warnings"].as_u64().unwrap_or(0);
+            errors > 0 || (m.get_flag("strict") && warnings > 0)
+        });
+    let code = output::finish(json, name, result);
+    if lint_failed { ExitCode::from(1) } else { code }
+}
+
+/// 解析 `--select`：合法 JSON 就用 JSON 值（物件形式或帶引號字串），
+/// 不是 JSON 就當選擇器名稱簡寫（`--select top_face`）。
+fn parse_select(s: &str) -> serde_json::Value {
+    serde_json::from_str(s).unwrap_or_else(|_| serde_json::Value::String(s.to_owned()))
 }
 
 /// 解析 `寬x高`；沒給就用 800x600。格式錯誤是用法錯誤（結束碼 2）。
@@ -99,5 +137,38 @@ fn read_ops(source: &str) -> Result<Vec<serde_json::Value>, ApiError> {
     match value {
         serde_json::Value::Array(items) => Ok(items),
         _ => Err(ApiError::new(Code::Schema, "操作清單必須是 JSON 陣列")),
+    }
+}
+
+/// MCP server（stdio）：stdout 只出 protocol 訊息，診斷走 stderr。
+/// root 省略用目前工作目錄；所有檔案路徑限制在 root 內（Paths::rooted）。
+fn run_mcp(root: Option<String>) -> ExitCode {
+    let root = match root {
+        Some(r) => std::path::PathBuf::from(r),
+        None => match std::env::current_dir() {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("drawing123d mcp：取不到目前工作目錄：{e}");
+                return ExitCode::from(Code::Io.exit_code());
+            }
+        },
+    };
+    let paths = match Paths::rooted(&root) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("drawing123d mcp：root 不可用（{}）：{}", root.display(), e.message);
+            return ExitCode::from(e.code.exit_code());
+        }
+    };
+    eprintln!("drawing123d mcp：root={}", root.display());
+    let mut api = Api::new(paths);
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+    match automation::mcp::serve_stdio(&mut api, stdin.lock(), &mut stdout) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("drawing123d mcp：stdio 錯誤：{e}");
+            ExitCode::from(Code::Io.exit_code())
+        }
     }
 }

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use session::Session;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-const MAX_OPS: usize = 1000;
+pub(crate) const MAX_OPS: usize = 1000;
 
 impl Api {
     pub fn run(&mut self, a: &RunArgs) -> ApiResult {
@@ -30,43 +30,8 @@ impl Api {
         };
 
         let mut session = loaded.session;
-        let mut aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let mut last_created: Vec<String> = Vec::new();
-        let mut results = Vec::new();
-
-        for (i, raw) in a.ops.iter().enumerate() {
-            let raw_op_name = raw.get("op").and_then(Value::as_str).unwrap_or_default().to_owned();
-            let step = match run_one(&mut session, &mut self.kernel, &self.paths, raw, i, &aliases, &last_created) {
-                Ok(step) => step,
-                Err(e) => {
-                    return Err(e
-                        .at(i)
-                        .with_op_name(raw_op_name)
-                        .with_results(Value::Array(results)));
-                }
-            };
-            if let Some(name) = step.alias {
-                if step.created.is_empty() {
-                    return Err(ApiError::new(Code::Schema, "這個操作沒有新增物件，不能用 as")
-                        .at(i)
-                        .with_op_name(raw_op_name)
-                        .with_field("as")
-                        .with_results(Value::Array(results)));
-                }
-                aliases.insert(name, step.created.clone());
-            }
-            if !step.created.is_empty() {
-                last_created = step.created.clone();
-            }
-            results.push(json!({
-                "index": i,
-                "op": step.op,
-                "message": step.message,
-                "created": step.created,
-                "removed": step.removed,
-                "modified": step.modified,
-            }));
-        }
+        let BatchOutcome { results, aliases } =
+            run_ops(&mut session, &mut self.kernel, &self.paths, &a.ops)?;
 
         let file = loaded.path.display().to_string();
         let out_display = out_path.as_ref().map(|p| p.display().to_string());
@@ -109,6 +74,60 @@ impl Api {
         }
         Ok(data)
     }
+}
+
+/// 一批 ops 全部成功後的結果：每步 results 與 `as` 別名表。
+/// 檔案導向 `Api::run` 與 in-memory 批次（`batch::run_batch`）共用。
+pub(crate) struct BatchOutcome {
+    pub results: Vec<Value>,
+    pub aliases: BTreeMap<String, Vec<String>>,
+}
+
+/// 依序對 `session` 執行 ops（含 `$別名`／`$last` 解析與每步 diff）。
+/// 任一步失敗即回傳帶 op_index／op_name／已完成 results 的錯誤；
+/// 此時 session 可能已被前面步驟改動——需要全有全無的呼叫端
+/// （檔案版靠不寫檔、in-memory 版靠 scratch session）自行保證回滾。
+pub(crate) fn run_ops(
+    session: &mut Session,
+    kernel: &mut crate::Kernel,
+    paths: &crate::Paths,
+    ops: &[Value],
+) -> Result<BatchOutcome, ApiError> {
+    let mut aliases: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut last_created: Vec<String> = Vec::new();
+    let mut results = Vec::new();
+
+    for (i, raw) in ops.iter().enumerate() {
+        let raw_op_name = raw.get("op").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let step = match run_one(session, kernel, paths, raw, i, &aliases, &last_created) {
+            Ok(step) => step,
+            Err(e) => {
+                return Err(e.at(i).with_op_name(raw_op_name).with_results(Value::Array(results)));
+            }
+        };
+        if let Some(name) = step.alias {
+            if step.created.is_empty() {
+                return Err(ApiError::new(Code::Schema, "這個操作沒有新增物件，不能用 as")
+                    .at(i)
+                    .with_op_name(raw_op_name)
+                    .with_field("as")
+                    .with_results(Value::Array(results)));
+            }
+            aliases.insert(name, step.created.clone());
+        }
+        if !step.created.is_empty() {
+            last_created = step.created.clone();
+        }
+        results.push(json!({
+            "index": i,
+            "op": step.op,
+            "message": step.message,
+            "created": step.created,
+            "removed": step.removed,
+            "modified": step.modified,
+        }));
+    }
+    Ok(BatchOutcome { results, aliases })
 }
 
 struct Step {
@@ -251,7 +270,7 @@ fn lookup(name: &str, aliases: &BTreeMap<String, Vec<String>>, last: &[String]) 
 /// 不進 `removed`／`modified`，那兩個維持「場景節點」的語義不變。
 /// 內部鍵帶 owner（孔帶所屬 instance、約束帶所屬草圖）：約束 id 是每張草圖
 /// 各自的命名空間，兩張草圖都有 `c_1` 時，新加的那條仍要能被 diff 抓到。
-struct Snapshot {
+pub(crate) struct Snapshot {
     order: Vec<String>,
     map: HashMap<String, SceneNode>,
     /// (內部鍵, 對外 id)，依文件順序：零件庫、孔規格、再走節點樹的孔／約束。
@@ -267,7 +286,7 @@ impl Snapshot {
     }
 }
 
-fn snapshot(doc: &Doc) -> Snapshot {
+pub(crate) fn snapshot(doc: &Doc) -> Snapshot {
     fn walk(n: &SceneNode, snap: &mut Snapshot) {
         snap.order.push(n.id().to_owned());
         snap.map.insert(n.id().to_owned(), n.clone());
@@ -336,7 +355,7 @@ fn snapshot(doc: &Doc) -> Snapshot {
 
 /// 執行前後快照的差異：`created` 是新節點加上新產生的 part／spec／hole／
 /// constraint id（同一個 id 字串只出現一次）；`removed`／`modified` 只看節點。
-fn diff(before: &Snapshot, after: &Snapshot) -> (Vec<String>, Vec<String>, Vec<String>) {
+pub(crate) fn diff(before: &Snapshot, after: &Snapshot) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut seen: HashSet<String> = HashSet::new();
     let created: Vec<String> = after
         .order

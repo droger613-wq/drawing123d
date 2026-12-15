@@ -8,16 +8,16 @@ An open-top enclosure: a solid box hollowed out with `shell`
 ## Ops summary
 
 1. `add_prim` box 80×50×30 at the origin (`as: box`) — XY-centred, base at z=0.
-2. `shell` on face 5 (the top face of a fresh box, as in the `ops` catalog
-   example), thickness 2, direction `in` — removes the top and hollows the
-   box to a 76×46×28 cavity.
+2. `shell` with `faces: "top_face"` (semantic selector, resolved in world
+   coordinates when the op runs), thickness 2, direction `in` — removes
+   the top and hollows the box to a 76×46×28 cavity.
 3. `fillet` with `edges: "all"`, r=0.5. The radius is deliberately smaller
    than half the 2 mm wall so the inner and outer rim fillets do not meet.
 
-> Face and edge indices change after feature operations. Before adapting
-> this example to a different starting solid, run
-> `query <file> --faces` and confirm which index is the face whose normal
-> is (0, 0, 1); use that index in `shell.faces`.
+> Face and edge indices change after feature operations, which is why
+> this example uses the `top_face` selector instead of an index. To check
+> what a selector resolves to on your solid, run
+> `query <file> --select top_face --json`.
 
 ## Run it
 

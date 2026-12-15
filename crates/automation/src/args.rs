@@ -29,6 +29,10 @@ pub struct QueryArgs {
     pub limit: Option<usize>,
     #[serde(default)]
     pub offset: usize,
+    /// 語意選擇器（字串簡寫或帶參數物件，同 ops 的面／邊欄位）：
+    /// 只解析不修改，每個實體回 `selection`（編號＋面／邊資訊）。
+    #[serde(default)]
+    pub select: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -75,6 +79,31 @@ pub struct SnapshotArgs {
     pub height: Option<u32>,
     #[serde(default)]
     pub force: bool,
+}
+
+/// lint 參數：門檻省略用預設（FDM 假設，見 `lint::LintOptions`），
+/// 設 0 停用該檢查。`interference` 省略＝自動（實體數不多才跑布林）。
+/// `strict` 只影響 CLI 結束碼（warning 也非 0），Api 本身忽略。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LintArgs {
+    pub file: String,
+    #[serde(default)]
+    pub min_wall: Option<f64>,
+    #[serde(default)]
+    pub min_hole_d: Option<f64>,
+    #[serde(default)]
+    pub min_fillet_r: Option<f64>,
+    #[serde(default)]
+    pub min_chamfer_d: Option<f64>,
+    #[serde(default)]
+    pub tiny_face_area: Option<f64>,
+    #[serde(default)]
+    pub short_edge: Option<f64>,
+    #[serde(default)]
+    pub interference: Option<bool>,
+    #[serde(default)]
+    pub strict: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]

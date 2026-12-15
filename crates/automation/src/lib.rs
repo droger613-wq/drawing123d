@@ -1,13 +1,17 @@
 //! CLI 與 MCP 共用的程式介面。每個請求是一個方法，回傳 JSON；這裡不印任何東西。
 
 pub mod args;
+pub mod batch;
 pub mod catalog;
 pub mod error;
 pub mod export;
 pub mod info;
+pub mod lint;
+pub mod mcp;
 pub mod paths;
 pub mod project;
 pub mod raster;
+pub mod selector;
 pub mod snapshot;
 pub mod ops;
 pub mod query;
@@ -16,6 +20,8 @@ pub mod topology;
 pub mod views;
 
 pub use args::*;
+pub use batch::{run_batch, BatchOptions, OpPolicy, PANEL_FORBIDDEN_OPS};
+pub use catalog::{compact_catalog, estimate_tokens};
 pub use error::{envelope, ApiError, ApiResult, Code};
 pub use paths::Paths;
 

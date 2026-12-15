@@ -1637,11 +1637,11 @@ body = "The File menu can open and save projects, import STL / STEP / .123dx / 2
 
 [help.units]
 title = "Units"
-body = "The unit button at the right of the status bar switches the display unit: metric mm/cm/m/km, imperial in/ft/mi, plus Web (m). Internal geometry is always mm; switching only changes display and input interpretation, never scales geometry. Each document remembers its unit in the .d123 file; old files default to mm. Length fields accept a unit suffix override such as 2in, 5cm, or 1ft regardless of the display unit. Import/export: STL declares no unit, so pick an assumed unit on import and a unit on export (mm by default for slicers, m for Web/three.js; GLB export is planned for 0.28.0); SVG/DXF export follows the display unit (SVG supports only mm/cm/in); STEP stays declared in mm and readers convert from the declaration. CLI ops values are always mm; export accepts --unit."
+body = "The unit button at the right of the status bar switches the display unit: metric mm/cm/m/km, imperial in/ft/mi, plus Web (m). Internal geometry is always mm; switching only changes display and input interpretation, never scales geometry. Each document remembers its unit in the .d123 file; old files default to mm. Length fields accept a unit suffix override such as 2in, 5cm, or 1ft regardless of the display unit. Import/export: STL declares no unit, so pick an assumed unit on import and a unit on export (mm by default for slicers, m for Web/three.js; GLB export is planned for 0.29.0); SVG/DXF export follows the display unit (SVG supports only mm/cm/in); STEP stays declared in mm and readers convert from the declaration. CLI ops values are always mm; export accepts --unit."
 
 [help.ai_drawing]
 title = "AI drawing"
-body = "Drawing123D can be driven by an AI agent (such as Muse or Codex) through the command-line tool: point the AI at the skills/drawing123d/ folder in the repository, which contains instructions (SKILL.md) and examples (examples/). The AI first runs drawing123d-cli ops --detail to read every operation's parameters, defaults, and examples, then writes an ops JSON file and validates it with run --dry-run (nothing is saved; it returns a summary of the resulting objects, and errors name the failing operation and field). Once the dry run passes, it runs for real and saves a .d123 file, then checks the result with info / query measurements and a snapshot image. The resulting .d123 is a regular project file you can open here and keep editing by hand. Ops values are always in mm, angles in degrees, Z up."
+body = "Drawing123D can be driven by an AI agent (such as Muse or Codex) through the command-line tool: point the AI at the skills/drawing123d/ folder in the repository, which contains instructions (SKILL.md) and examples (examples/). The AI first runs drawing123d-cli ops --detail to read every operation's parameters, defaults, and examples, then writes an ops JSON file and validates it with run --dry-run (nothing is saved; it returns a summary of the resulting objects, and errors name the failing operation and field). Once the dry run passes, it runs for real and saves a .d123 file, then checks the result with info / query measurements and a snapshot image. The resulting .d123 is a regular project file you can open here and keep editing by hand. Ops values are always in mm, angles in degrees, Z up.\n• Built-in AI panel (desktop): the “AI Draw” toolbar button opens a panel on the right. First open “AI service settings” and pick a protocol (OpenAI-compatible with a custom base URL — OpenAI, Gemini's compatible endpoint, DeepSeek, Groq, OpenRouter, a local Ollama, and so on — or Anthropic native), fill in the base URL and model name, and save your API key (stored in the OS keychain, never written into the project file; leave it empty for local services). Describe the model you want and send; the AI's operations are trial-run first and shown as a preview (summary, geometry check, preview image), and only written to the document when you press Apply — the whole batch can be undone in one step. Errors are fed back to the AI to fix and retry automatically. Your description and a document summary are sent to the service you configured; a local service never leaves your machine. The web version does not support the panel in this phase; use the desktop app or an external AI instead.\n• MCP: drawing123d-cli mcp starts an MCP server (stdio) so MCP clients such as Claude Code or Claude Desktop can call the eight tools new / info / run / query / ops / export / snapshot / lint directly; --root sets the folder it may access (current directory by default) and path escapes are rejected.\n• Semantic selectors: fillet / chamfer / shell / face extrude / edge tweak can pick faces and edges by meaning, e.g. top_face or vertical_edges, instead of guessing indices; if a selector ties, it errors and asks the AI to use a more precise one such as face_near.\n• Geometry check (lint): the panel's check button or drawing123d-cli lint reports thin walls, interference, small fillets/holes, non-watertight meshes, duplicate names, and more (report only; it never blocks saving or exporting)."
 
 [help.view]
 title = "View"
@@ -2388,3 +2388,118 @@ shared_prefix = "Shared hole"
 shared_none = "No shared holes have been cut yet"
 holes_prefix = "Threaded hole"
 holes_none = "No threaded holes have been drilled yet"
+
+[lint]
+title = "Geometry check"
+check = "Check"
+
+[lint.empty_document]
+label = "Document has no solids"
+
+[lint.sketch_no_region]
+label = "Sketch has no closed region"
+
+[lint.sketch_under_defined]
+label = "Sketch not fully defined"
+
+[lint.mesh_failed]
+label = "Meshing failed"
+
+[lint.not_single_solid]
+label = "Not a single solid"
+
+[lint.bad_faces]
+label = "Bad faces"
+
+[lint.not_watertight]
+label = "Mesh not watertight"
+
+[lint.tiny_volume]
+label = "Near-zero volume"
+
+[lint.flat_bbox]
+label = "Nearly flat bounding box"
+
+[lint.tiny_face]
+label = "Sliver faces"
+
+[lint.short_edge]
+label = "Short edges"
+
+[lint.small_fillet]
+label = "Fillet radius too small"
+
+[lint.small_chamfer]
+label = "Chamfer too small"
+
+[lint.thin_shell]
+label = "Shell wall too thin"
+
+[lint.small_hole]
+label = "Hole diameter too small"
+
+[lint.hidden_objects]
+label = "Hidden objects"
+
+[lint.duplicate_name]
+label = "Duplicate name"
+
+[lint.unnamed]
+label = "Unnamed object"
+
+[lint.no_material]
+label = "No material assigned"
+
+[lint.bbox_overlap]
+label = "Bounding boxes overlap (possible interference)"
+
+[lint.thin_wall]
+label = "Wall too thin"
+
+[lint.interference]
+label = "Solids interfere"
+
+[tool.ai]
+label = "AI Draw"
+tip = "Describe it in words; AI proposes model operations for your confirmation"
+
+[panel.ai]
+title = "AI Draw"
+close = "Close"
+settings = "AI service settings"
+provider = "Protocol"
+provider_openai = "OpenAI-compatible (custom URL)"
+provider_anthropic = "Anthropic native"
+base_url = "Service URL (base URL)"
+base_url_hint = "e.g. https://api.openai.com/v1 or http://localhost:11434/v1"
+model = "Model name"
+model_hint = "e.g. gpt-4o, claude-sonnet-4-5, llama3.1"
+api_key = "API key"
+api_key_hint = "May be empty for local services (e.g. Ollama)"
+save_key = "Save key"
+delete_key = "Delete key"
+key_status_saved = "Key stored in the OS keychain"
+key_status_memory = "Keychain unavailable; key kept in memory only (gone when the app closes)"
+key_status_none = "No key stored yet"
+catalog_tokens = "Ops catalog sent each round is about {tokens} tokens (excluding document summary)"
+privacy_note = "Your description and a document summary go to the AI service you configured; a local service keeps them on this machine. The key is only sent to that service URL and never written into project files."
+wasm_unsupported = "The web version does not support the AI panel yet (browser CORS limits and key safety). Use the desktop app, or the CLI MCP/skill route with an external AI."
+you = "You"
+system = "System"
+thinking = "AI is thinking…"
+input_hint = "Describe the model, e.g. a 60x40x20 box with an M3 hole at each top corner"
+send = "Send"
+apply = "Apply"
+discard = "Discard preview"
+preview_title = "Preview (not applied yet)"
+preview_ready = "Preview ready. Press Apply to commit; one Undo reverts the whole batch."
+diff = "{created} created, {removed} removed, {modified} modified"
+lint_summary = "Geometry check: {errors} errors, {warnings} warnings, {infos} infos"
+lint_tip = "Check the current document for geometry issues (thin walls, interference, small features)"
+applied = "AI operations applied (one Undo reverts the whole batch)"
+usage = "Usage: {input} in / {output} out tokens"
+err_no_config = "Fill in the service URL and model name under AI service settings first."
+err_http = "AI service error: {msg}"
+retrying = "Auto-fix attempt {n} ({msg})"
+err_give_up = "AI could not fix it after retries: {msg}. Try rephrasing."
+err_apply = "Apply failed; the document was not changed: {msg}"

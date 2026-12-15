@@ -1637,11 +1637,11 @@ body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx�
 
 [help.units]
 title = "單位切換"
-body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m；GLB 匯出排在 0.28.0）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
+body = "狀態列右側的單位按鈕可切換顯示單位：公制 mm／cm／m／km、英制 in／ft／mi，另有 Web (m)。內部幾何永遠是 mm，切換只改顯示與輸入解讀，不縮放幾何；每個文件記住自己的單位並存進 .d123，舊檔預設 mm。長度欄位可加單位後綴覆寫，例如 2in、5cm、1ft，不管目前顯示單位都正確解讀。匯入匯出：STL 不宣告單位，匯入時選假設單位、匯出時選單位（預設 mm 給切片軟體，給 Web/three.js 用 m；GLB 匯出排在 0.29.0）；SVG／DXF 匯出跟隨顯示單位（SVG 只支援 mm/cm/in）；STEP 維持 mm 宣告，讀取端依宣告換算。指令列 ops 數值永遠是 mm，export 可加 --unit。"
 
 [help.ai_drawing]
 title = "AI 畫圖"
-body = "Drawing123D 可讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖：把 repo 裡的 skills/drawing123d/ 資料夾交給 AI，裡面有操作說明（SKILL.md）與範例（examples/）。AI 會先跑 drawing123d-cli ops --detail 讀全部操作的參數、預設值與範例，再寫一份 ops JSON，先用 run --dry-run 試跑驗證（不存檔，回傳執行後的物件摘要；出錯會指出是哪個操作、哪個欄位），修正到通過後才正式執行存成 .d123，之後可用 info／query 量測、snapshot 截圖檢查。產出的 .d123 是一般專案檔，可在這裡開啟繼續手動編輯。ops 數值永遠是 mm、角度是度、Z 朝上。"
+body = "Drawing123D 可讓 AI 代理（例如 Muse、Codex）用指令列工具畫圖：把 repo 裡的 skills/drawing123d/ 資料夾交給 AI，裡面有操作說明（SKILL.md）與範例（examples/）。AI 會先跑 drawing123d-cli ops --detail 讀全部操作的參數、預設值與範例，再寫一份 ops JSON，先用 run --dry-run 試跑驗證（不存檔，回傳執行後的物件摘要；出錯會指出是哪個操作、哪個欄位），修正到通過後才正式執行存成 .d123，之後可用 info／query 量測、snapshot 截圖檢查。產出的 .d123 是一般專案檔，可在這裡開啟繼續手動編輯。ops 數值永遠是 mm、角度是度、Z 朝上。\n• 內建 AI 面板（桌面版）：工具列「AI 畫圖」開啟右側面板，先在「AI 服務設定」選協定（OpenAI 相容自訂網址，可接 OpenAI／Gemini 相容端點／DeepSeek／Groq／OpenRouter／本機 Ollama 等，或 Anthropic 原生）、填服務網址與模型名稱、存 API key（存入作業系統鑰匙圈，不寫入專案檔；本機服務可留空）。描述想要的模型後送出，AI 產生的操作會先試跑並顯示預覽（摘要、幾何檢查、預覽圖），按「套用」才寫入文件，整批可用一次復原退回；出錯會自動回饋 AI 修正重試。你的描述與文件摘要會送往你設定的服務，本機服務則不出機。網頁版第一期不支援面板，請改用桌面版或外部 AI。\n• MCP：drawing123d-cli mcp 啟動 MCP server（stdio），讓 Claude Code／Claude Desktop 等 MCP 用戶端直接呼叫 new／info／run／query／ops／export／snapshot／lint 八個工具；--root 指定可存取的資料夾（預設目前目錄），路徑逃逸會被拒絕。\n• 語意選擇器：圓角／倒角／薄殼／推拉面／邊微調可用 top_face、vertical_edges 等語意名稱選面選邊，不必猜編號；同分無法區分時會報錯請 AI 改用 face_near 等更精確的選擇器。\n• 幾何檢查（lint）：面板的檢查按鈕或 drawing123d-cli lint 會報告薄壁、干涉、小圓角／小孔、非水密、重名等問題（只報告、不阻擋存檔匯出）。"
 
 [help.view]
 title = "視角"
@@ -2388,3 +2388,118 @@ shared_prefix = "共用孔"
 shared_none = "場景裡還沒有挖共用孔"
 holes_prefix = "螺紋孔"
 holes_none = "場景裡還沒有打螺紋孔"
+
+[lint]
+title = "幾何檢查"
+check = "檢查"
+
+[lint.empty_document]
+label = "文件沒有實體"
+
+[lint.sketch_no_region]
+label = "草圖沒有封閉區域"
+
+[lint.sketch_under_defined]
+label = "草圖未完全定義"
+
+[lint.mesh_failed]
+label = "網格化失敗"
+
+[lint.not_single_solid]
+label = "不是單一實體"
+
+[lint.bad_faces]
+label = "壞面"
+
+[lint.not_watertight]
+label = "網格不水密"
+
+[lint.tiny_volume]
+label = "體積極小"
+
+[lint.flat_bbox]
+label = "外框近乎扁平"
+
+[lint.tiny_face]
+label = "碎面"
+
+[lint.short_edge]
+label = "短邊"
+
+[lint.small_fillet]
+label = "圓角太小"
+
+[lint.small_chamfer]
+label = "倒角太小"
+
+[lint.thin_shell]
+label = "抽殼壁厚太薄"
+
+[lint.small_hole]
+label = "孔徑太小"
+
+[lint.hidden_objects]
+label = "隱藏物件"
+
+[lint.duplicate_name]
+label = "名稱重複"
+
+[lint.unnamed]
+label = "未命名"
+
+[lint.no_material]
+label = "未設定材質"
+
+[lint.bbox_overlap]
+label = "外框重疊（疑似干涉）"
+
+[lint.thin_wall]
+label = "壁厚太薄"
+
+[lint.interference]
+label = "實體干涉"
+
+[tool.ai]
+label = "AI 畫圖"
+tip = "用文字描述，讓 AI 產生模型操作，確認後才套用"
+
+[panel.ai]
+title = "AI 畫圖"
+close = "關閉"
+settings = "AI 服務設定"
+provider = "協定"
+provider_openai = "OpenAI 相容（自訂網址）"
+provider_anthropic = "Anthropic 原生"
+base_url = "服務網址（base URL）"
+base_url_hint = "例如 https://api.openai.com/v1 或 http://localhost:11434/v1"
+model = "模型名稱"
+model_hint = "例如 gpt-4o、claude-sonnet-4-5、llama3.1"
+api_key = "API key"
+api_key_hint = "本機服務（如 Ollama）可留空"
+save_key = "儲存 key"
+delete_key = "刪除 key"
+key_status_saved = "key 已存入系統鑰匙圈"
+key_status_memory = "鑰匙圈不可用，key 只存在記憶體（關閉程式即消失）"
+key_status_none = "尚未儲存 key"
+catalog_tokens = "每輪送出的操作目錄約 {tokens} tokens（不含文件摘要）"
+privacy_note = "你的描述與文件摘要會送往你設定的 AI 服務；本機服務則不出機。key 只送往該服務網址，不會寫入專案檔。"
+wasm_unsupported = "網頁版第一期不支援 AI 面板（瀏覽器跨域限制與 key 安全）。請改用桌面版，或用指令列的 MCP／skill 讓外部 AI 畫圖。"
+you = "你"
+system = "系統"
+thinking = "AI 思考中…"
+input_hint = "描述你想要的模型，例如：做一個 60×40×20 盒體，頂面四角各打 M3 孔"
+send = "送出"
+apply = "套用"
+discard = "取消預覽"
+preview_title = "預覽（尚未套用）"
+preview_ready = "已產生預覽，確認後按「套用」；整批可用一次復原退回。"
+diff = "新增 {created}、刪除 {removed}、修改 {modified} 個物件"
+lint_summary = "幾何檢查：錯誤 {errors}、警告 {warnings}、提示 {infos}"
+lint_tip = "檢查目前文件的幾何問題（薄壁、干涉、小特徵等）"
+applied = "AI 操作已套用（一次復原可整批退回）"
+usage = "用量：輸入 {input}／輸出 {output} tokens"
+err_no_config = "請先在「AI 服務設定」填服務網址與模型名稱。"
+err_http = "AI 服務錯誤：{msg}"
+retrying = "第 {n} 次自動修正中（{msg}）"
+err_give_up = "AI 多次修正仍失敗：{msg}。請換個描述再試。"
+err_apply = "套用失敗，文件未被修改：{msg}"
