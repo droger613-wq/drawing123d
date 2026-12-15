@@ -67,7 +67,7 @@ use viewport::subpick::{
     pick_edge, pick_scene_solid, pick_sketch, pick_vertex, selection_anchor, SketchPickKind,
     SketchPickTarget, SolidPickTarget,
 };
-use viewport::{Camera, DisplayMode, GRID_SIZE};
+use viewport::{Camera, DisplayMode, RenderEnvironment, GRID_SIZE};
 use viewport_egui::{
     init_gpu_viewport, show_viewport, DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay,
     ThickLineSegment, ViewportEvent, ViewportParams,
@@ -166,6 +166,10 @@ struct App {
     show_grid: bool,
     /// 渲染預覽曝光（0.3，D-R10 設定滑桿，持久化）。
     render_exposure: f32,
+    /// 渲染預覽環境（0.3 階段 B，持久化）。
+    render_env: RenderEnvironment,
+    /// SSAO 開關（0.3 階段 B，持久化；WASM 預設關保效能）。
+    render_ssao: bool,
     status: String,
     status_err: bool,
     current_file: Option<PathBuf>,
@@ -265,6 +269,8 @@ impl App {
             display_mode: DisplayMode::ShadedEdges,
             show_grid: true,
             render_exposure: 1.0,
+            render_env: RenderEnvironment::Studio,
+            render_ssao: !cfg!(target_arch = "wasm32"),
             status: i18n.t("msg.status.ready_engine").to_owned(),
             status_err: false,
             current_file: None,
@@ -2544,6 +2550,8 @@ impl eframe::App for App {
                     mode: self.display_mode,
                     show_grid: self.show_grid,
                     exposure: self.render_exposure,
+                    environment: self.render_env,
+                    ssao: self.render_ssao,
                     instances,
                     meshes: &self.meshes,
                     uploaded: &mut self.uploaded_gpu,
@@ -3466,6 +3474,30 @@ pub(crate) fn save_exposure(v: f32) {
     save_setting("render_exposure", &format!("{:.3}", v.clamp(0.2, 3.0)));
 }
 
+fn load_saved_env() -> Option<RenderEnvironment> {
+    RenderEnvironment::from_code(&load_setting("render_env")?)
+}
+
+pub(crate) fn save_env(env: RenderEnvironment) {
+    save_setting("render_env", env.code());
+}
+
+fn parse_ssao(text: &str) -> Option<bool> {
+    match text.trim() {
+        "1" | "true" => Some(true),
+        "0" | "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn load_saved_ssao() -> Option<bool> {
+    parse_ssao(&load_setting("render_ssao")?)
+}
+
+pub(crate) fn save_ssao(on: bool) {
+    save_setting("render_ssao", if on { "1" } else { "0" });
+}
+
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
@@ -3509,6 +3541,12 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(exposure) = load_saved_exposure() {
                 app.render_exposure = exposure;
+            }
+            if let Some(env) = load_saved_env() {
+                app.render_env = env;
+            }
+            if let Some(ssao) = load_saved_ssao() {
+                app.render_ssao = ssao;
             }
             Ok(Box::new(app))
         }),
@@ -3554,6 +3592,12 @@ fn main() {
                     }
                     if let Some(exposure) = load_saved_exposure() {
                         app.render_exposure = exposure;
+                    }
+                    if let Some(env) = load_saved_env() {
+                        app.render_env = env;
+                    }
+                    if let Some(ssao) = load_saved_ssao() {
+                        app.render_ssao = ssao;
                     }
                     Ok(Box::new(app))
                 }),
@@ -3605,6 +3649,17 @@ mod i18n_tests {
     }
 
     #[test]
+    fn ssao_and_env_parse() {
+        assert_eq!(parse_ssao("1"), Some(true));
+        assert_eq!(parse_ssao("0"), Some(false));
+        assert_eq!(parse_ssao("yes"), None);
+        for env in RenderEnvironment::ALL {
+            assert_eq!(RenderEnvironment::from_code(env.code()), Some(env));
+        }
+        assert_eq!(RenderEnvironment::from_code("nope"), None);
+    }
+
+    #[test]
     fn chrome_keys_resolve_in_both_languages() {
         // 工具列、選單、訊息用到的 key：每個語系都必須有值，否則會顯示 key 本身。
         let keys = [
@@ -3619,6 +3674,11 @@ mod i18n_tests {
             "menu.display.general",
             "menu.display.render_preview",
             "menu.display.exposure",
+            "menu.display.environment",
+            "menu.display.env_studio",
+            "menu.display.env_outdoor",
+            "menu.display.env_indoor",
+            "menu.display.ssao",
             "menu.display.view_tip",
             "dialog.shot.filter",
             "err.shot.empty",

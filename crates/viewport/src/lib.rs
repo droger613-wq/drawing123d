@@ -23,6 +23,41 @@ pub enum DisplayMode {
     RenderPreview,
 }
 
+/// 渲染預覽程序環境（0.3 階段 B）：工作室／戶外／室內三組，
+/// 設定保存、切換即時預覽（D-R1 程序生成，無檔案）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderEnvironment {
+    #[default]
+    Studio,
+    Outdoor,
+    Indoor,
+}
+
+impl RenderEnvironment {
+    pub const ALL: [Self; 3] = [Self::Studio, Self::Outdoor, Self::Indoor];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Studio => "studio",
+            Self::Outdoor => "outdoor",
+            Self::Indoor => "indoor",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|e| e.code() == code.trim())
+    }
+
+    /// shader uniform 用的序號。
+    pub fn index(self) -> f32 {
+        match self {
+            Self::Studio => 0.0,
+            Self::Outdoor => 1.0,
+            Self::Indoor => 2.0,
+        }
+    }
+}
+
 impl DisplayMode {
     pub fn is_render_preview(self) -> bool {
         matches!(self, DisplayMode::RenderPreview)

@@ -19,7 +19,7 @@ use ui_kit::icons::{icon_button, menu_row, tool_tile, Icons, Tile};
 use ui_kit::{num_field_length, num_field_unit};
 use viewport_egui::NavMode;
 use viewport::gizmo::GizmoMode;
-use viewport::DisplayMode;
+use viewport::{DisplayMode, RenderEnvironment};
 
 pub const TOOLBAR_HEIGHT: f32 = 62.0;
 
@@ -1128,6 +1128,23 @@ impl App {
                                     crate::save_exposure(exposure);
                                 }
                             });
+                            ui.separator();
+                            // 環境選擇＋SSAO（0.3 階段 B）：只影響渲染預覽，即時預覽並持久化
+                            ui.label(egui::RichText::new(self.tr("menu.display.environment")).size(11.0).weak());
+                            for (label, env) in [
+                                ("menu.display.env_studio", RenderEnvironment::Studio),
+                                ("menu.display.env_outdoor", RenderEnvironment::Outdoor),
+                                ("menu.display.env_indoor", RenderEnvironment::Indoor),
+                            ] {
+                                if menu_row(ui, icons, "display", self.tr(label), "", self.render_env == env, true).clicked() {
+                                    self.render_env = env;
+                                    crate::save_env(env);
+                                }
+                            }
+                            if menu_row(ui, icons, "display", self.tr("menu.display.ssao"), "", self.render_ssao, true).clicked() {
+                                self.render_ssao = !self.render_ssao;
+                                crate::save_ssao(self.render_ssao);
+                            }
                             ui.separator();
                             ui.label(egui::RichText::new(self.tr("menu.display.pick_filter")).size(11.0).weak());
                             for pf in [PickFilter::Auto, PickFilter::Face, PickFilter::Edge, PickFilter::Vertex, PickFilter::Solid] {

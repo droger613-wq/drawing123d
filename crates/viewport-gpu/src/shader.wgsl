@@ -4,6 +4,9 @@ struct CameraUniform {
     cam_pos: vec4<f32>,
     flags: vec4<f32>, // x = show_grid, y = target_w, z = target_h, w = has_selection
     render: vec4<f32>, // x = 渲染預覽 (0/1), y = 曝光
+    light_view_proj: mat4x4<f32>,
+    view_mat: mat4x4<f32>,
+    shadow: vec4<f32>, // x = 陰影開, y = SSAO 開, z = 環境序號, w = 地面 z
 };
 
 struct InstanceUniform {
@@ -22,6 +25,41 @@ struct InstanceUniform {
 @group(2) @binding(1) var env_samp: sampler;
 @group(1) @binding(0) var env_sky_tex: texture_cube<f32>;
 @group(1) @binding(1) var env_sky_samp: sampler;
+// 陰影貼圖：mesh 綁 group3、sky（地面）綁 group2（同一貼圖）
+@group(3) @binding(0) var shadow_mesh_tex: texture_depth_2d;
+@group(2) @binding(0) var shadow_sky_tex: texture_depth_2d;
+// SSAO G-buffer（group1，fs_ssao 專用）
+@group(1) @binding(0) var g_normal_tex: texture_2d<f32>;
+@group(1) @binding(1) var g_samp: sampler;
+@group(1) @binding(2) var g_depth_tex: texture_depth_2d;
+
+const SHADOW_SIZE: f32 = 2048.0;
+
+/// 陰影因子 0..1（1 = 全亮）：3x3 PCF，textureLoad 取深度。
+fn shadow_pcf(tex: texture_depth_2d, world_pos: vec3<f32>, bias: f32) -> f32 {
+    if cam.shadow.x < 0.5 {
+        return 1.0;
+    }
+    let clip = cam.light_view_proj * vec4<f32>(world_pos, 1.0);
+    if clip.w <= 0.0 {
+        return 1.0;
+    }
+    let ndc = clip.xyz / clip.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    if uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z > 1.0 {
+        return 1.0;
+    }
+    let center = vec2<i32>(uv * SHADOW_SIZE);
+    var lit = 0.0;
+    for (var dy = -1; dy <= 1; dy = dy + 1) {
+        for (var dx = -1; dx <= 1; dx = dx + 1) {
+            let c = clamp(center + vec2<i32>(dx, dy), vec2<i32>(0), vec2<i32>(i32(SHADOW_SIZE) - 1));
+            let d = textureLoad(tex, c, 0);
+            lit += select(0.0, 1.0, ndc.z - bias <= d);
+        }
+    }
+    return lit / 9.0;
+}
 
 const ENV_SCALE: f32 = 4.0;
 const ENV_MAX_LOD: f32 = 6.0;
@@ -106,6 +144,30 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
         // 渲染預覽背景＝程序環境本身（與 IBL 同一 cubemap），ACES＋曝光
         let env = textureSampleLevel(env_sky_tex, env_sky_samp, normalize(dir), 0.0).rgb * ENV_SCALE;
         col = linear_to_srgb(aces_tonemap(env * cam.render.y));
+        // 地面接觸陰影（階段 B）：射線打到地面平面（場景最低 z），
+        // 以環境地面色著色並乘陰影因子，遠處淡出回環境背景。
+        if cam.shadow.x > 0.5 && abs(dir.z) > 1e-6 {
+            let gt = (cam.shadow.w - near_p.z) / dir.z;
+            if gt > 0.0 {
+                let gp = near_p + dir * gt;
+                let gdist = length(gp - cam.cam_pos.xyz);
+                let fade = 1.0 - smoothstep(cam_d * 1.2, cam_d * 3.2, gdist);
+                if fade > 0.003 {
+                    var ground = vec3<f32>(0.30, 0.29, 0.27);
+                    if cam.shadow.z > 1.5 {
+                        ground = vec3<f32>(0.26, 0.19, 0.13);
+                    } else if cam.shadow.z > 0.5 {
+                        ground = vec3<f32>(0.20, 0.30, 0.16);
+                    }
+                    let sf = shadow_pcf(shadow_sky_tex, gp, 0.0006);
+                    let lit_ground = ground * (0.35 + 0.85 * sf);
+                    let gcol = linear_to_srgb(aces_tonemap(lit_ground * cam.render.y));
+                    col = mix(col, gcol, fade);
+                    let gclip = cam.view_proj * vec4<f32>(gp, 1.0);
+                    out.depth = clamp(gclip.z / gclip.w + 0.0002, 0.0, 0.9998);
+                }
+            }
+        }
         out.color = vec4<f32>(col, 1.0);
         return out;
     }
@@ -199,7 +261,7 @@ fn env_sample(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
 }
 
 /// 渲染預覽 PBR（0.3）：GGX 直接光＋程序 IBL＋ACES 曝光。
-fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, metalness: f32, roughness_in: f32, clearcoat: f32) -> vec3<f32> {
+fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world_pos: vec3<f32>, metalness: f32, roughness_in: f32, clearcoat: f32) -> vec3<f32> {
     let albedo = srgb_to_linear(base_srgb);
     let roughness = clamp(roughness_in, 0.04, 1.0);
     let ndotv = max(dot(n, v), 1e-4);
@@ -212,11 +274,22 @@ fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, metalness: f32, r
         normalize(vec3<f32>(-0.60, 0.50, 0.35)),
         normalize(vec3<f32>(-0.20, 0.70, 0.65)),
     );
-    let light_cols = array<vec3<f32>, 3>(
-        vec3<f32>(1.0, 0.96, 0.90) * 2.0,
-        vec3<f32>(0.75, 0.85, 1.0) * 0.45,
-        vec3<f32>(0.9, 0.95, 1.0) * 0.55,
-    );
+    var key_col = vec3<f32>(1.0, 0.96, 0.90) * 2.0;
+    var fill_col = vec3<f32>(0.75, 0.85, 1.0) * 0.45;
+    if cam.shadow.z > 1.5 {
+        // 室內：暖光、較弱
+        key_col = vec3<f32>(1.0, 0.90, 0.76) * 1.6;
+        fill_col = vec3<f32>(0.85, 0.75, 0.65) * 0.4;
+    } else if cam.shadow.z > 0.5 {
+        // 戶外：日光較強、天空補光偏藍
+        key_col = vec3<f32>(1.0, 0.97, 0.92) * 2.4;
+        fill_col = vec3<f32>(0.55, 0.70, 1.0) * 0.55;
+    }
+    let light_cols = array<vec3<f32>, 3>(key_col, fill_col, vec3<f32>(0.9, 0.95, 1.0) * 0.55);
+    // 主光陰影（法向偏移抗 acne）；副光不投射
+    let ndotl_key = max(dot(n, light_dirs[0]), 0.0);
+    let shadow_bias = mix(0.0022, 0.0004, ndotl_key);
+    let key_shadow = shadow_pcf(shadow_mesh_tex, world_pos + n * 0.35, shadow_bias);
     for (var i = 0; i < 3; i = i + 1) {
         let l = light_dirs[i];
         let ndotl = max(dot(n, l), 0.0);
@@ -229,13 +302,14 @@ fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, metalness: f32, r
         let spec = ggx_d(ndoth, roughness) * smith_g(ndotv, ndotl, roughness) * f
             / max(4.0 * ndotv * ndotl, 1e-7);
         let kd = (vec3<f32>(1.0) - f) * (1.0 - metalness);
-        lit += (kd * albedo / 3.14159265 + spec) * light_cols[i] * ndotl;
+        let sf = select(1.0, key_shadow, i == 0);
+        lit += (kd * albedo / 3.14159265 + spec) * light_cols[i] * ndotl * sf;
         // 清漆層（固定低粗糙 GGX）
         if clearcoat > 0.0 {
             let cf = fresnel_schlick(max(dot(h, v), 0.0), vec3<f32>(0.04));
             let cspec = ggx_d(ndoth, 0.08) * smith_g(ndotv, ndotl, 0.08) * cf
                 / max(4.0 * ndotv * ndotl, 1e-7);
-            lit += cspec * clearcoat * light_cols[i] * ndotl;
+            lit += cspec * clearcoat * light_cols[i] * ndotl * sf;
         }
     }
 
@@ -290,7 +364,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     }
 
     if cam.render.x > 0.5 {
-        var lit = pbr_shade(base, n, v, metalness, roughness, clearcoat);
+        var lit = pbr_shade(base, n, v, in.world_pos, metalness, roughness, clearcoat);
         if inst.mat_extra.y > 0.5 && inst.color_sel.w < 0.5 {
             lit = mix(lit, vec3<f32>(0.16, 0.45, 0.24), 0.14);
         }
@@ -418,6 +492,7 @@ fn fs_gizmo(in: GizmoOut) -> @location(0) vec4<f32> {
 @group(1) @binding(0) var blit_tex: texture_2d<f32>;
 @group(1) @binding(1) var blit_samp: sampler;
 @group(1) @binding(2) var sel_tex: texture_2d<f32>;
+@group(1) @binding(3) var ssao_tex: texture_2d<f32>;
 
 struct BlitOut {
     @builtin(position) pos: vec4<f32>,
@@ -441,6 +516,9 @@ fn vs_blit(@builtin(vertex_index) vid: u32) -> BlitOut {
 @fragment
 fn fs_blit(in: BlitOut) -> @location(0) vec4<f32> {
     var col = textureSampleLevel(blit_tex, blit_samp, in.uv, 0.0).rgb;
+    if cam.shadow.y > 0.5 {
+        col *= textureSampleLevel(ssao_tex, blit_samp, in.uv, 0.0).r;
+    }
     if cam.flags.w > 0.5 {
         let dims = vec2<f32>(textureDimensions(sel_tex));
         let texel = 1.0 / max(dims, vec2<f32>(1.0));
@@ -630,4 +708,112 @@ fn fs_point(in: PointOut) -> @location(0) vec4<f32> {
         discard;
     }
     return vec4<f32>(in.color.rgb, in.color.a * cov);
+}
+
+// ---------- 10. 陰影深度（階段 B，depth-only） ----------
+@vertex
+fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    let wp = inst.model * vec4<f32>(pos, 1.0);
+    return cam.light_view_proj * wp;
+}
+
+// ---------- 11. SSAO G-buffer＋AO（階段 B） ----------
+struct GBufOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) view_norm: vec3<f32>,
+};
+
+@vertex
+fn vs_gbuffer(in: MeshIn) -> GBufOut {
+    let wp = inst.model * vec4<f32>(in.pos, 1.0);
+    let wn = (inst.normal_mat * vec4<f32>(in.norm, 0.0)).xyz;
+    var out: GBufOut;
+    out.clip = cam.view_proj * wp;
+    out.view_norm = (cam.view_mat * vec4<f32>(wn, 0.0)).xyz;
+    return out;
+}
+
+@fragment
+fn fs_gbuffer(in: GBufOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    var n = normalize(in.view_norm);
+    if !front {
+        n = -n;
+    }
+    return vec4<f32>(n * 0.5 + 0.5, 1.0);
+}
+
+fn world_from_depth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+    let ndc = vec3<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth);
+    let h = cam.inv_view_proj * vec4<f32>(ndc, 1.0);
+    return h.xyz / h.w;
+}
+
+@fragment
+fn fs_ssao(in: BlitOut) -> @location(0) vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(g_depth_tex));
+    let coord = vec2<i32>(clamp(in.uv, vec2<f32>(0.0), vec2<f32>(0.9999)) * dims);
+    let depth = textureLoad(g_depth_tex, coord, 0);
+    let n_enc = textureSampleLevel(g_normal_tex, g_samp, in.uv, 0.0);
+    if depth >= 0.9999 || n_enc.a < 0.5 {
+        return vec4<f32>(1.0);
+    }
+    // 視空間法向轉回世界（view_mat 正交，轉置即逆）
+    let vn = normalize(n_enc.rgb * 2.0 - 1.0);
+    let n = normalize(vec3<f32>(
+        cam.view_mat[0].x * vn.x + cam.view_mat[0].y * vn.y + cam.view_mat[0].z * vn.z,
+        cam.view_mat[1].x * vn.x + cam.view_mat[1].y * vn.y + cam.view_mat[1].z * vn.z,
+        cam.view_mat[2].x * vn.x + cam.view_mat[2].y * vn.y + cam.view_mat[2].z * vn.z,
+    ));
+    let world = world_from_depth(in.uv, depth);
+    let dist = length(cam.cam_pos.xyz - world);
+    let radius = clamp(dist * 0.06, 2.0, 60.0);
+    // 切線基底＋像素雜湊旋轉（去條紋）
+    let helper = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(n.z) > 0.9);
+    var tangent = normalize(helper - n * dot(helper, n));
+    let bitangent0 = cross(n, tangent);
+    let ang = hash21(floor(in.uv * dims)) * 6.2831853;
+    let ca = cos(ang);
+    let sa = sin(ang);
+    let t2 = tangent * ca + bitangent0 * sa;
+    let b2 = cross(n, t2);
+    tangent = t2;
+    let bitangent = b2;
+    let kernel = array<vec3<f32>, 16>(
+        vec3<f32>(0.20, 0.10, 0.95), vec3<f32>(-0.35, 0.25, 0.90),
+        vec3<f32>(0.55, -0.30, 0.78), vec3<f32>(-0.60, -0.45, 0.66),
+        vec3<f32>(0.10, 0.70, 0.70), vec3<f32>(-0.15, -0.75, 0.64),
+        vec3<f32>(0.80, 0.35, 0.48), vec3<f32>(-0.85, 0.15, 0.50),
+        vec3<f32>(0.40, 0.80, 0.44), vec3<f32>(-0.45, -0.85, 0.28),
+        vec3<f32>(0.95, -0.20, 0.24), vec3<f32>(-0.95, -0.30, 0.18),
+        vec3<f32>(0.25, -0.95, 0.20), vec3<f32>(-0.25, 0.95, 0.16),
+        vec3<f32>(0.70, 0.65, 0.30), vec3<f32>(-0.70, 0.60, 0.38),
+    );
+    let view_z = (cam.view_mat * vec4<f32>(world, 1.0)).z;
+    var occlusion = 0.0;
+    for (var i = 0; i < 16; i = i + 1) {
+        let k = kernel[i];
+        let scale = 0.25 + 0.75 * (f32(i) / 15.0);
+        let sample_world = world + (tangent * k.x + bitangent * k.y + n * k.z) * radius * scale;
+        let clip = cam.view_proj * vec4<f32>(sample_world, 1.0);
+        if clip.w <= 0.0 {
+            continue;
+        }
+        let sndc = clip.xyz / clip.w;
+        let suv = vec2<f32>(sndc.x * 0.5 + 0.5, 0.5 - sndc.y * 0.5);
+        if suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0 {
+            continue;
+        }
+        let sdepth = textureLoad(g_depth_tex, vec2<i32>(suv * dims), 0);
+        if sdepth >= 0.9999 {
+            continue;
+        }
+        let s_world = world_from_depth(suv, sdepth);
+        let s_view_z = (cam.view_mat * vec4<f32>(s_world, 1.0)).z;
+        let sample_view_z = (cam.view_mat * vec4<f32>(sample_world, 1.0)).z;
+        let range_check = smoothstep(0.0, 1.0, radius / max(abs(view_z - s_view_z), 1e-3));
+        // 視空間 z 向前為負：遮擋物比取樣點更靠近相機（z 較大）即遮蔽
+        occlusion += select(0.0, 1.0, s_view_z >= sample_view_z + 0.08) * range_check;
+    }
+    let ao = clamp(1.0 - (occlusion / 16.0) * 0.65, 0.35, 1.0);
+    return vec4<f32>(ao, ao, ao, 1.0);
 }
