@@ -949,9 +949,10 @@ impl App {
                 });
                 // 輸入框＋送出
                 let mut send = false;
+                let input_hint = self.tr("panel.ai.input_hint").to_owned();
                 ui.add(
                     egui::TextEdit::multiline(&mut self.ai.input)
-                        .hint_text(self.tr("panel.ai.input_hint"))
+                        .hint_text(input_hint)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
                 );
@@ -1022,22 +1023,25 @@ impl App {
                     self.ai_save_settings();
                 }
                 ui.label(self.tr("panel.ai.base_url"));
+                let base_url_hint = self.tr("panel.ai.base_url_hint").to_owned();
                 ui.add(
                     egui::TextEdit::singleline(&mut self.ai.base_url)
-                        .hint_text(self.tr("panel.ai.base_url_hint"))
+                        .hint_text(base_url_hint)
                         .desired_width(f32::INFINITY),
                 );
                 ui.label(self.tr("panel.ai.model"));
+                let model_hint = self.tr("panel.ai.model_hint").to_owned();
                 ui.add(
                     egui::TextEdit::singleline(&mut self.ai.model)
-                        .hint_text(self.tr("panel.ai.model_hint"))
+                        .hint_text(model_hint)
                         .desired_width(f32::INFINITY),
                 );
                 ui.label(self.tr("panel.ai.api_key"));
+                let api_key_hint = self.tr("panel.ai.api_key_hint").to_owned();
                 ui.add(
                     egui::TextEdit::singleline(&mut self.ai.key_buf)
                         .password(true)
-                        .hint_text(self.tr("panel.ai.api_key_hint"))
+                        .hint_text(api_key_hint)
                         .desired_width(f32::INFINITY),
                 );
                 ui.horizontal(|ui| {
