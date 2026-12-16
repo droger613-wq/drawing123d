@@ -342,6 +342,57 @@ pub enum Op {
         #[serde(default)]
         reversed: bool,
     },
+    /// 修改一筆動作（含合併動作裡的子動作）；沒給的欄位不變。
+    AnimActionEdit {
+        clip_id: String,
+        action_id: String,
+        name: Option<String>,
+        targets: Option<Vec<anim::TargetSpec>>,
+        motion: Option<geom::anim::ActionKind>,
+        frame: Option<geom::anim::RefFrame>,
+        duration: Option<f64>,
+        start: Option<geom::anim::StartRule>,
+        delay: Option<f64>,
+        easing: Option<geom::anim::Easing>,
+        reversed: Option<bool>,
+        disabled: Option<bool>,
+    },
+    AnimActionDelete { clip_id: String, action_ids: Vec<String> },
+    /// 調序：移到同一層的 `index`（0 起算）。
+    AnimActionMove { clip_id: String, action_id: String, index: usize },
+    /// 一筆：翻轉反向；同層連續多筆：整串倒過來。
+    AnimActionReverse { clip_id: String, action_ids: Vec<String> },
+    /// 複製後貼到段落最後，可換段落與目標。
+    AnimActionCopy {
+        clip_id: String,
+        action_ids: Vec<String>,
+        to_clip_id: Option<String>,
+        targets: Option<Vec<anim::TargetSpec>>,
+    },
+    AnimGroup { clip_id: String, action_ids: Vec<String>, name: Option<String> },
+    AnimUngroup { clip_id: String, action_id: String },
+    AnimClipRename { clip_id: String, name: String },
+    AnimClipCopy { clip_id: String, name: Option<String> },
+    AnimClipDelete { clip_id: String },
+    AnimClipReorder { clip_id: String, index: usize },
+    /// 建立反向段落（開門→關門）。
+    AnimClipReverse { clip_id: String, name: Option<String> },
+    /// 改循環方式、匯出重複次數。
+    AnimClipPlay {
+        clip_id: String,
+        loop_mode: Option<geom::anim::LoopMode>,
+        export_repeats: Option<u32>,
+    },
+    /// 更新動畫起始姿態為目前模型位置。
+    AnimClipUpdateStart { clip_id: String },
+    /// 爆炸圖轉動畫（或重新產生由爆炸圖產生的動作）。
+    AnimFromExplode {
+        percent: Option<f64>,
+        duration: Option<f64>,
+        clip_id: Option<String>,
+        name: Option<String>,
+        action_id: Option<String>,
+    },
     /// 把段落在 `t` 秒的姿態寫回模型位置。
     ApplyAnimPose { clip_id: String, t: f64 },
     Undo {},

@@ -219,6 +219,42 @@ pub fn copy_actions(list: &[AnimAction], new_id: &mut dyn FnMut() -> String) -> 
         .collect()
 }
 
+/// 在巢狀動作清單中找出動作的路徑（每層索引）。
+pub fn action_path(list: &[AnimAction], id: &str) -> Option<Vec<usize>> {
+    for (i, a) in list.iter().enumerate() {
+        if a.id == id {
+            return Some(vec![i]);
+        }
+        if let ActionKind::Group { children } = &a.kind
+            && let Some(mut p) = action_path(children, id)
+        {
+            p.insert(0, i);
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// 依路徑前綴取得所在清單（空前綴為最上層）。路徑無效時回傳 None。
+pub fn list_at_mut<'a>(
+    list: &'a mut Vec<AnimAction>,
+    prefix: &[usize],
+) -> Option<&'a mut Vec<AnimAction>> {
+    let Some((&first, rest)) = prefix.split_first() else {
+        return Some(list);
+    };
+    match &mut list.get_mut(first)?.kind {
+        ActionKind::Group { children } => list_at_mut(children, rest),
+        _ => None,
+    }
+}
+
+/// 依路徑取得動作。
+pub fn action_at_mut<'a>(list: &'a mut Vec<AnimAction>, path: &[usize]) -> Option<&'a mut AnimAction> {
+    let (&last, prefix) = path.split_last()?;
+    list_at_mut(list, prefix)?.get_mut(last)
+}
+
 /// 複製段落（新段落 ID 與動作 ID）。
 pub fn copy_clip(
     clip: &AnimClip,
@@ -241,6 +277,7 @@ pub fn pose_from_offsets(
     name: String,
     offsets: &[(AnimTarget, Vec3)],
     duration: f64,
+    explode_percent: Option<f64>,
 ) -> AnimAction {
     let items = offsets
         .iter()
@@ -258,7 +295,10 @@ pub fn pose_from_offsets(
         name,
         targets: vec![],
         frame: RefFrame::World,
-        kind: ActionKind::Pose { items },
+        kind: ActionKind::Pose {
+            items,
+            explode_percent,
+        },
         duration,
         start: StartRule::AfterPrevious,
         delay: 0.0,
@@ -509,6 +549,7 @@ mod tests {
             "爆炸".into(),
             &[(AnimTarget::node("drawer"), [0.0, 0.0, 200.0])],
             1.0,
+            Some(100.0),
         );
         let c = AnimClip {
             id: "c".into(),
@@ -524,5 +565,21 @@ mod tests {
                 [500.0, 0.0, 200.0]
             ) < 1e-9
         );
+    }
+
+    #[test]
+    fn nested_paths_find_and_edit() {
+        let mut list = vec![
+            act("a", "drawer", ActionKind::Dwell, 1.0, StartRule::AfterPrevious, 0.0),
+            act("b", "drawer", ActionKind::Dwell, 1.0, StartRule::AfterPrevious, 0.0),
+        ];
+        assert!(group(&mut list, 0..2, "g".into(), "組".into()));
+        assert_eq!(action_path(&list, "g"), Some(vec![0]));
+        assert_eq!(action_path(&list, "b"), Some(vec![0, 1]));
+        assert_eq!(action_path(&list, "x"), None);
+        action_at_mut(&mut list, &[0, 1]).unwrap().duration = 3.0;
+        let inner = list_at_mut(&mut list, &[0]).unwrap();
+        assert_eq!(inner[1].duration, 3.0);
+        assert!(list_at_mut(&mut list, &[0, 0]).is_none());
     }
 }

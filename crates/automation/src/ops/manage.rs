@@ -347,6 +347,63 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
                 },
             )
         }
+        Op::AnimActionEdit {
+            clip_id,
+            action_id,
+            name,
+            targets,
+            motion,
+            frame,
+            duration,
+            start,
+            delay,
+            easing,
+            reversed,
+            disabled,
+        } => anim::action_edit(
+            session,
+            anim::ActionEdit {
+                clip_id,
+                action_id,
+                name: name.as_deref(),
+                targets: targets.as_deref(),
+                motion: motion.as_ref(),
+                frame: *frame,
+                duration: *duration,
+                start: *start,
+                delay: *delay,
+                easing: *easing,
+                reversed: *reversed,
+                disabled: *disabled,
+            },
+        ),
+        Op::AnimActionDelete { clip_id, action_ids } => anim::action_delete(session, clip_id, action_ids),
+        Op::AnimActionMove { clip_id, action_id, index } => anim::action_move(session, clip_id, action_id, *index),
+        Op::AnimActionReverse { clip_id, action_ids } => anim::action_reverse(session, clip_id, action_ids),
+        Op::AnimActionCopy { clip_id, action_ids, to_clip_id, targets } => {
+            anim::action_copy(session, clip_id, action_ids, to_clip_id.as_deref(), targets.as_deref())
+        }
+        Op::AnimGroup { clip_id, action_ids, name } => anim::group(session, clip_id, action_ids, name.as_deref()),
+        Op::AnimUngroup { clip_id, action_id } => anim::ungroup(session, clip_id, action_id),
+        Op::AnimClipRename { clip_id, name } => anim::clip_rename(session, clip_id, name),
+        Op::AnimClipCopy { clip_id, name } => anim::clip_copy(session, clip_id, name.as_deref()),
+        Op::AnimClipDelete { clip_id } => anim::clip_delete(session, clip_id),
+        Op::AnimClipReorder { clip_id, index } => anim::clip_reorder(session, clip_id, *index),
+        Op::AnimClipReverse { clip_id, name } => anim::clip_reverse(session, clip_id, name.as_deref()),
+        Op::AnimClipPlay { clip_id, loop_mode, export_repeats } => {
+            anim::clip_play(session, clip_id, *loop_mode, *export_repeats)
+        }
+        Op::AnimClipUpdateStart { clip_id } => anim::clip_update_start(session, clip_id),
+        Op::AnimFromExplode { percent, duration, clip_id, name, action_id } => anim::from_explode(
+            session,
+            anim::FromExplode {
+                percent: *percent,
+                duration: *duration,
+                clip_id: clip_id.as_deref(),
+                name: name.as_deref(),
+                action_id: action_id.as_deref(),
+            },
+        ),
         Op::ApplyAnimPose { clip_id, t } => anim::apply_pose(session, clip_id, *t),
         // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
         Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),

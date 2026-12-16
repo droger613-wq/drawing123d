@@ -269,6 +269,7 @@ pub fn derive_step(
                 }
             } else {
                 ActionKind::Pose {
+                    explode_percent: None,
                     items: vec![TargetMotion {
                         target: c.target.clone(),
                         motion: motion_of(&d, *s),
@@ -277,6 +278,7 @@ pub fn derive_step(
             }
         } else {
             ActionKind::Pose {
+                explode_percent: None,
                 items: vec![TargetMotion {
                     target: c.target.clone(),
                     motion: motion_of(&d, *s),
@@ -374,7 +376,7 @@ pub fn derive_step(
         next_id(),
         vec![],
         frame,
-        ActionKind::Pose { items },
+        ActionKind::Pose { items, explode_percent: None },
         duration,
     )]
 }

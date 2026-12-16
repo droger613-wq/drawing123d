@@ -93,6 +93,27 @@ impl Doc {
         out
     }
 
+    /// 爆炸圖在某百分比下各對象的世界位移，轉成動畫對象（爆炸轉動畫用）。
+    /// 組裝實例對應實例對象，其他（零件庫 Instance、選取的頂層物件）對應節點。
+    /// 依文件順序排列，零位移的也保留，交給呼叫端決定是否略過。
+    pub fn explode_anim_offsets(&self, percent: f64) -> Vec<(AnimTarget, [f64; 3])> {
+        let offsets = self.explode_offsets(percent);
+        if offsets.is_empty() {
+            return Vec::new();
+        }
+        self.explode_items()
+            .into_iter()
+            .filter_map(|it| {
+                let off = offsets.get(&it.id)?;
+                let target = match &it.assembly_id {
+                    Some(a) => AnimTarget::instance(a, &it.id),
+                    None => AnimTarget::node(&it.id),
+                };
+                Some((target, off.to_array()))
+            })
+            .collect()
+    }
+
     pub fn anim_clip(&self, id: &str) -> Option<&AnimClip> {
         self.anim_clips.iter().find(|c| c.id == id)
     }

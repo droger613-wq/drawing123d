@@ -394,7 +394,7 @@ fn motion_mats(a: &AnimAction, target: &AnimTarget, p: f64, tp: &TargetPre) -> O
                 }
             }
         }
-        ActionKind::Pose { items } => {
+        ActionKind::Pose { items, .. } => {
             let m = &items.iter().find(|it| &it.target == target)?.motion;
             let s = pow3(m.scale, p)?;
             let rot = if m.angle_deg.abs() > 0.0 {
@@ -700,6 +700,7 @@ mod tests {
             &[],
             RefFrame::Local,
             ActionKind::Pose {
+                explode_percent: None,
                 items: vec![TargetMotion {
                     target: AnimTarget::node("drawer"),
                     motion: Motion {

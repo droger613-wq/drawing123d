@@ -79,7 +79,7 @@ fn check_action(a: &AnimAction, ids: &mut HashSet<String>) -> Result<(), String>
                 return Err(format!("動作「{name}」的數值不是有限數"));
             }
         }
-        ActionKind::Pose { items } => {
+        ActionKind::Pose { items, .. } => {
             if items.is_empty() {
                 return Err(format!("動作「{name}」沒有指定物件"));
             }

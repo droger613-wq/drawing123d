@@ -240,7 +240,12 @@ pub enum ActionKind {
         pivot: Option<Vec3>,
     },
     /// 每個目標各自的變化（對齊、面貼附、屬性面板改值）。
-    Pose { items: Vec<TargetMotion> },
+    Pose {
+        items: Vec<TargetMotion>,
+        /// 由爆炸圖產生時記下的爆炸百分比，爆炸設定變了可依同一百分比重新產生。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        explode_percent: Option<f64>,
+    },
     /// 沿路徑移動（一律世界座標）。
     Path(PathMotion),
     /// 停留：期間保持前一組的末姿態。
@@ -303,7 +308,7 @@ impl AnimAction {
                     }
                 }
             }
-            ActionKind::Pose { items } => {
+            ActionKind::Pose { items, .. } => {
                 for it in items {
                     push(&it.target);
                 }
