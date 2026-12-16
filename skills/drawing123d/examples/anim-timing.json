@@ -1,0 +1,16 @@
+[
+  {"op": "add_prim", "kind": "box", "params": {"w": 564, "d": 18, "h": 600}, "pos": [0, -191, 300], "as": "door"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 560, "d": 370, "h": 90}, "pos": [0, -10, 200], "as": "drawer"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 100, "d": 100, "h": 100}, "pos": [800, 0, 0], "as": "lamp"},
+  {"op": "anim_clip_add", "name": "Open", "as": "open"},
+  {"op": "anim_action_add", "clip_id": "$open", "name": "Door", "targets": [{"id": "$door"}],
+   "motion": {"type": "rotate", "axis": [0, 0, 1], "angle_deg": -90, "pivot": [-282, -200, 0]}, "duration": 5, "as": "door_act"},
+  {"op": "anim_action_add", "clip_id": "$open", "name": "Drawer", "targets": [{"id": "$drawer"}],
+   "motion": {"type": "move", "delta": [0, -300, 0]}, "duration": 1, "start": "with_previous", "as": "drawer_act"},
+  {"op": "anim_action_add", "clip_id": "$open", "name": "Lamp", "targets": [{"id": "$lamp"}],
+   "motion": {"type": "move", "delta": [0, 0, 200]}, "duration": 0.5},
+  {"op": "anim_action_edit", "clip_id": "$open", "action_id": "$drawer_act", "delay": 1},
+  {"op": "anim_action_add", "clip_id": "$open", "name": "Hold", "targets": [],
+   "motion": {"type": "dwell"}, "duration": 1},
+  {"op": "anim_clip_reverse", "clip_id": "$open", "name": "Close", "as": "close"}
+]

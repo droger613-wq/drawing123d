@@ -78,7 +78,7 @@ pub fn spline_beziers(pts: &[Vec2], closed: bool) -> Vec<[Vec2; 4]> {
     segs
 }
 
-fn eval_bezier(b: &[Vec2; 4], t: f64) -> Vec2 {
+pub(crate) fn eval_bezier(b: &[Vec2; 4], t: f64) -> Vec2 {
     let u = 1.0 - t;
     let u2 = u * u;
     let t2 = t * t;

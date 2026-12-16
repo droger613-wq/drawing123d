@@ -33,6 +33,14 @@ pub struct QueryArgs {
     /// 只解析不修改，每個實體回 `selection`（編號＋面／邊資訊）。
     #[serde(default)]
     pub select: Option<serde_json::Value>,
+    /// 列出動畫段落、動作排程與診斷（0.32.0），不量測實體。
+    #[serde(default)]
+    pub anim: bool,
+    /// 查這個動畫段落在 `t` 秒的各物件姿態（與 `t` 一起給）。
+    #[serde(default)]
+    pub clip: Option<String>,
+    #[serde(default)]
+    pub t: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -63,6 +71,13 @@ pub struct ExportArgs {
     /// SVG/DXF 跟隨文件顯示單位。
     #[serde(default)]
     pub unit: Option<String>,
+    /// 動畫段落 id 或名稱（0.32.0）。GLB 有值時輸出含階層與動畫的 GLB；
+    /// HTML 省略時輸出全部段落。`all` 代表全部段落。
+    #[serde(default)]
+    pub clips: Vec<String>,
+    /// HTML 介面語言（zh-TW、en），預設 zh-TW。
+    #[serde(default)]
+    pub lang: Option<String>,
     #[serde(default)]
     pub force: bool,
 }
@@ -80,6 +95,29 @@ pub struct SnapshotArgs {
     /// 渲染預覽風格（0.3）：PBR＋ACES、環境背景、無邊線；省略＝一般模式。
     #[serde(default)]
     pub render: bool,
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// 逐格 PNG 輸出（0.32.0）：一段動畫依幀率畫成 `frame_0001.png`… 與 `frames.json`。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FramesArgs {
+    pub file: String,
+    /// 動畫段落 id 或名稱。
+    pub clip: String,
+    /// 輸出資料夾（不存在會建立）。
+    pub out: String,
+    /// 幀率：30、29.97 或 30000/1001，預設 30。
+    #[serde(default)]
+    pub fps: Option<serde_json::Value>,
+    pub view: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// 渲染預覽風格（同 snapshot）。
+    #[serde(default)]
+    pub render: bool,
+    /// 清掉資料夾內舊的影格與 frames.json 重新輸出；省略時同設定續做，不同設定另開資料夾。
     #[serde(default)]
     pub force: bool,
 }

@@ -1,6 +1,6 @@
 ---
 name: drawing123d
-description: Create and edit Drawing123D CAD models from the command line with drawing123d-cli. Use when asked to build, modify, measure, or export a 3D part as a .d123 project by writing a JSON ops list (primitives, booleans, sketches, extrude, shell, fillet, patterns, threaded holes), verifying it with info/query/snapshot, or exporting STEP/STL/3MF/GLB/SVG/DXF.
+description: Create and edit Drawing123D CAD models from the command line with drawing123d-cli. Use when asked to build, modify, measure, or export a 3D part as a .d123 project by writing a JSON ops list (primitives, booleans, sketches, extrude, shell, fillet, patterns, threaded holes, animation clips), verifying it with info/query/snapshot, or exporting STEP/STL/3MF/GLB/SVG/DXF and animated GLB or offline HTML players.
 ---
 
 # Drawing123D CLI skill
@@ -31,11 +31,12 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `new <file>` | Create an empty project (`--force` overwrites) |
 | `run <file> --ops <ops.json\|->` | Apply a JSON ops array; exactly one of `--out <file>`, `--in-place` (keeps a `.bak`), or `--dry-run` (trial run, saves nothing) |
 | `info <file>` | List objects (solids include `material`), counts, hole specs, thread presets, `custom_materials` (id, name, color, `used_by`) |
-| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying |
+| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying; `--anim` lists animation clips, `--clip <id> --t <s>` returns animated poses |
 | `lint <file>` | Geometry checks (report only, never blocks): thin walls, interference, small features, watertightness; threshold flags, `--strict`; non-zero exit on error-level issues |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
-| `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`) |
+| `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`); `--clip <id\|name\|all>` (repeatable) adds animation clips to a GLB, and `.html` writes one offline player file (all clips unless `--clip` picks some; `--lang zh-TW\|en`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style: PBR materials, environment background, no edges) |
+| `frames <file> --clip <id\|name> --out <dir>` | Render an animation clip as numbered PNG frames without a GPU (`--fps` default 30, also `29.97` or `30000/1001`; `--size` default 1280x720; `--view`, `--render`); writes `frame_0001.png`… and `frames.json`, keeps the camera fixed for the whole clip, resumes a matching earlier run and puts different settings in `<dir>-2`; `--force` redoes the folder |
 | `material <action>` | Personal material library, the same file the desktop app's “My Materials” uses (`--lib <file>` to use another): `list`; `check <files..>` (slot per image, suggested name, resolution advice, writes nothing to the library; `--preview p.png [--shape sphere|cube] [--force]` also renders the assembled material on a sphere or cube, like the desktop import preview); `import <files..>` (PNG/JPG, PBR zip, GLB; `--name`, `--size keep\|512\|1024\|2048` default = advice, `--scale <mm>`, `--slot file=slot`); `remove <id\|name>`; `export --out x.d123mat`; `merge <x.d123mat>`; `apply <file> --material <id\|name> --id <obj>...` with `--out` or `--in-place` (material is stored in the project); `add-from-file <file> --material <id\|name>` |
 
 ## Always check the ops catalog first
@@ -184,8 +185,8 @@ not reported.
 ## MCP server
 
 `drawing123d-cli mcp [--root DIR]` runs an MCP server over stdio with
-8 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
-`ops`, `export`, `snapshot`, `lint`. Arguments match the CLI flags
+9 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
+`ops`, `export`, `snapshot`, `frames`, `lint`. Arguments match the CLI flags
 (`run` takes the `ops` array directly, no file needed). All file paths
 are confined to the root directory (default: the working directory the
 server was started in); escaping it is an error. Tool failures return
@@ -229,6 +230,122 @@ so keep referencing the original alias. `last` is a reserved name.
 ]
 ```
 
+## Animation clips
+
+A `.d123` can hold animation clips (door swings, drawers sliding out,
+parts moving along a sequence). The desktop and web apps record them in
+the Animation tab; the CLI writes the same data directly. Clips never
+move the model: `query`, `export` and `snapshot` still see the model as
+built, unless you run `apply_anim_pose`.
+
+- `anim_clip_add` makes an empty clip (`name`, optional `loop_mode`
+  `once` / `loop` / `ping_pong`); bind it with `as`.
+- `anim_action_add` appends one action to a clip. `motion.type` is
+  `move` (`delta`), `rotate` (`axis`, `angle_deg`, `pivot`; signed, may
+  exceed 360°), `scale` (`factor`, optional `pivot`), `pose` (per-target
+  `items`) or `dwell`. Targets are `{"id": …}` for any node (solid,
+  sketch, group, library instance, whole assembly) or
+  `{"assembly_id": …, "instance_id": …}` for one part inside an imported
+  STEP assembly. Vectors and pivots are in `frame` (`parent` default,
+  `local`, `world`). `start: after_previous` (default) waits for the
+  previous group; `with_previous` runs in parallel. `duration` (s,
+  default 1), `delay`, `easing` (`linear` / `ease_in_out`), `reversed`.
+- `apply_anim_pose` writes the pose at time `t` back into the model.
+- Timing: `with_previous` joins the previous action's group and starts at
+  the group's start plus its own `delay`; `after_previous` starts when
+  every action of the previous group has finished, plus `delay`. A
+  `dwell` (no targets) holds the pose. The clip lasts until the latest
+  end. Door 5 s, drawer `with_previous` 1 s → both start at 0; a next
+  action `after_previous` starts at 5; give the drawer `delay: 1` and it
+  runs 1–2 s. Speed is set per action (`duration`, `delay`, `easing`);
+  there is no whole-clip speed factor.
+- Editing (each op is one undo step; ids come from `query --anim` or `as`):
+  `anim_action_edit` (any field of one action, including a child inside
+  a group; `targets` re-points a broken target, `disabled` pauses it,
+  `reversed` plays it backwards), `anim_action_delete`,
+  `anim_action_move` (new `index` among its siblings),
+  `anim_action_reverse` (one id flips `reversed`; several consecutive ids
+  are reversed as a block), `anim_action_copy` (to another clip and/or
+  other `targets`), `anim_group` / `anim_ungroup` (consecutive siblings
+  become one action that moves as a block).
+- Clips: `anim_clip_rename`, `anim_clip_copy`, `anim_clip_delete`,
+  `anim_clip_reorder`, `anim_clip_play` (`loop_mode`, `export_repeats`),
+  `anim_clip_reverse` (new clip that plays the original backwards, in
+  mirrored time), `anim_clip_update_start` (re-reads the start pose from
+  where the model is now).
+- `anim_from_explode` turns the explode view into a clip: `percent`
+  (default 100) and `duration`; with `clip_id` it appends to that clip,
+  with `action_id` it regenerates that explode action after you changed
+  the explode settings. It never changes the document's explode percent.
+  Needs an assembly, library instances, or `set_explode_objects` first.
+- `anim_path_add` moves targets along a path made of sketch entities,
+  which may come from several sketches on different planes. `segments`
+  lists `{"sketch_id", "entity_id"}` in travel order (add
+  `"reversed": true` to run one backwards, or let `auto_orient`, on by
+  default, pick each direction from the neighbouring ends);
+  `{"kind": "bridge"}` inserts a straight line to the next segment.
+  Segments must touch within `join_tol` (default 0.01 mm): a gap is an
+  error naming the two segments and the distance, and nothing is filled
+  in automatically. `auto_extend: true` follows touching entities after
+  the last one, across sketches, until a branch, a gap or a loop.
+  `base` (world point, default the targets' bounding-box centre) is the
+  point that rides the path; `align_start: true` moves it onto the path
+  start at t = 0, `false` keeps the current offset and moves along the
+  same shape. `orient` is `{"mode": "fixed"}` (default) or
+  `{"mode": "tangent", "forward": [..], "up": [..]}`, which turns the
+  forward axis with the path and keeps up as close as it can; tangent
+  turns are continuous across segment joins, and real corners (> 15°)
+  turn instantly. `closed_start` (0–1) picks where a closed loop
+  starts. Paths follow later sketch edits; a deleted sketch keeps the
+  action and `query --anim` reports it. `query --anim` shows each path
+  action's `path` (`length`, `start`, `end`, `closed`, `corners`, or
+  `ok: false` with the error). A sketch that moves with a target cannot
+  be its path.
+- Verify with `query <file> --anim` (clips, each action's time span,
+  diagnostics) and `query <file> --clip <id> --t <seconds>` (local and
+  world `pos`, `rot_deg`, `scale` and matrix of every animated object).
+- Export: `export <file> --out a.glb --clip <id|name|all>` writes a GLB
+  with the node tree and one glTF animation per clip (local TRS tracks,
+  meters Y-up, repeated parts share one mesh); without `--clip` a GLB stays
+  static. `export <file> --out a.html` writes a single offline HTML file
+  with the model, the clips and a three.js player (orbit, play, pause,
+  replay, timeline drag, clip switch); it opens from disk with no
+  internet. `--lang en` switches the player's labels. The JSON result
+  lists each clip's `length`, `export_length` (twice as long for
+  `ping_pong`), `keys` and `diagnostics`; a sheared pose glTF can't hold
+  is reported as `shear_not_representable` with the target. `--id`
+  limits the export to those objects, and clip targets outside it are
+  listed in `skipped`. The desktop and web apps export the same files
+  from Export… (HTML format) or the Animation tab.
+- Frames: `frames <file> --clip <id|name> --out <dir>` renders the clip
+  as PNG frames for video. Frame `i` (from 0) is taken at `i / fps` over
+  the half-open range [0, T), so a 5 s clip at 30 fps gives 150 frames and
+  1.25 s gives 38 (real length 38/30 s); `ping_pong` and `export_repeats`
+  use the exported length, with no extra end frame. Files are
+  `frame_0001.png` upward, and `frames.json` records `fps` (numerator and
+  denominator), `frame_count`, size, `job_id`, `status` and
+  `completed_file_ranges`. Each frame is written to a temp file and renamed
+  before it is recorded, so a stopped run resumes: matching settings check
+  each finished frame's size and checksum and redo only missing or broken
+  ones, while different settings go to `<dir>-2` and leave the old frames
+  alone. Make a video with
+  `ffmpeg -framerate 30 -i <dir>/frame_%04d.png -pix_fmt yuv420p out.mp4`.
+  The desktop and web apps have Export frames… in the Animation tab: it
+  renders from the real viewport with its materials and lighting at the
+  chosen size, without selection boxes, handles or hints. Desktop writes
+  to a clip-named folder and resumes the same way; the web app downloads
+  a ZIP (split above about 200 MB) and can't resume after the tab closes.
+
+```json
+[
+  {"op": "anim_clip_add", "name": "Open", "as": "open"},
+  {"op": "anim_action_add", "clip_id": "$open", "targets": [{"id": "$door"}],
+   "motion": {"type": "rotate", "axis": [0, 0, 1], "angle_deg": -90, "pivot": [-282, -200, 0]}, "duration": 1.5},
+  {"op": "anim_action_add", "clip_id": "$open", "targets": [{"id": "$drawer"}],
+   "motion": {"type": "move", "delta": [0, -300, 0]}}
+]
+```
+
 ## Fixing errors
 
 With `--json`, failures come back as
@@ -267,6 +384,9 @@ the closest one and adapt:
 | `examples/flange.json` | disc, centre bore, circular `pattern` bolt holes | 1 solid, 80×80×10 mm, ≈42,726 mm³ |
 | `examples/sketch-extrude.json` | L-profile `add_sketch` + `extrude` | 1 solid + 1 sketch, 50×30×12 mm, ≈15,600 mm³ |
 | `examples/threaded-part.json` | named M6 hole spec, two `add_hole` | 1 solid, 40×30×15 mm, ≈17,450 mm³ |
+| `examples/cabinet-animation.json` | cabinet with a clip: left door swings 90°, then drawer 3 slides out | 7 solids, 1 clip of 2.5 s; at 2.5 s door `rot_deg` z −90, drawer 3 at y −310 |
+| `examples/anim-timing.json` | parallel actions, `delay`, `dwell`, `anim_action_edit`, `anim_clip_reverse` | 3 solids, 2 clips of 6.5 s; Open: door 0–5, drawer 1–2, lamp 5–5.5; Close mirrors it |
+| `examples/anim-path.json` | `anim_path_add` across two sketches on different planes, tangent orientation, `anim_clip_reverse` | 2 solids, 2 sketches; path ≈ 357.07 mm; at 3 s both parts `rot_deg` y −90 at [310, 0, 150] and [310, 0, 50] |
 
 ## 中文摘要
 
@@ -275,7 +395,7 @@ the closest one and adapt:
 `cargo build --release -p drawing123d-cli` 建置）。子命令：`new` 建專案、
 `run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
 `info` 列物件、`query` 量尺寸體積與面邊、`lint` 幾何檢查（薄壁／干涉／小特徵／水密，只報告不阻擋，error 級結束碼非 0、`--strict` 時 warning 也非 0，門檻可覆寫、0 停用）、`ops` 查操作目錄、
-`export` 輸出 STEP／STL／3MF（多物件＋名稱＋顏色，mm）／GLB（公尺 Y 朝上，名稱＋PBR 材質）／SVG／DXF、`snapshot` 產 PNG（`--render` 為渲染預覽風格：PBR 材質＋環境背景、無邊線）、`mcp [--root DIR]` 是 MCP server（stdio，8 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）、`material` 管理個人材質庫（與桌面版「我的材質」同一個檔案：list／check 匯入前檢查貼圖用途與解析度建議（--preview 另存球或方塊的預覽圖）／import 匯入 JPG、PNG、PBR zip、GLB／remove／export 成 .d123mat／merge／apply 套用到專案物件並隨專案存檔／add-from-file 把專案材質加回材質庫；MCP 不提供，因為沙箱碰不到設定資料夾）。寫 ops 前先
+`export` 輸出 STEP／STL／3MF（多物件＋名稱＋顏色，mm）／GLB（公尺 Y 朝上，名稱＋PBR 材質；`--clip` 加動畫段落）／離線 HTML 動畫播放檔（`--lang zh-TW|en`）／SVG／DXF、`snapshot` 產 PNG（`--render` 為渲染預覽風格：PBR 材質＋環境背景、無邊線）、`mcp [--root DIR]` 是 MCP server（stdio，9 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）、`material` 管理個人材質庫（與桌面版「我的材質」同一個檔案：list／check 匯入前檢查貼圖用途與解析度建議（--preview 另存球或方塊的預覽圖）／import 匯入 JPG、PNG、PBR zip、GLB／remove／export 成 .d123mat／merge／apply 套用到專案物件並隨專案存檔／add-from-file 把專案材質加回材質庫；MCP 不提供，因為沙箱碰不到設定資料夾）。寫 ops 前先
 `ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
 `new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
 `info`／`query`／`snapshot` 驗證，並跑 `lint`：error 級必須修、warning 級須向使用者報告。數值永遠是 mm、角度是度、Z 朝上；
@@ -289,6 +409,27 @@ the closest one and adapt:
 `"vertical_edges"`、`{"select":"faces_by_normal","normal":[0,0,1]}`
 等面 10 種、邊 10 種），以世界座標在執行當下解析，不受編號變動
 影響；單數選擇器平局回 `E_AMBIGUOUS`、複數選到 0 筆回
-`E_NOT_FOUND`。先用 `query --select top_face` 驗證選到哪些編號。`examples/` 內有五個可直接執行的範例
-（支架、盒體、法蘭、草圖擠出、螺紋孔），同名 `.md` 有預期物件數、
-外框尺寸與手算約略體積。
+`E_NOT_FOUND`。先用 `query --select top_face` 驗證選到哪些編號。動畫段落（0.32.0）：
+`anim_clip_add` 建段落、`anim_action_add` 加動作（move、rotate、scale、pose、dwell；沿路徑見下；
+目標寫 `{"id":…}` 或組裝零件 `{"assembly_id":…,"instance_id":…}`），與桌面、網頁版
+動畫分頁錄製的資料相同；段落不改模型位置，`apply_anim_pose` 才把某一秒的姿態寫回模型。
+用 `query --anim` 看段落與每筆動作的時間區間，`query --clip <id> --t <秒>` 看各物件姿態。
+時間規則：`with_previous` 與上一組同時開始再加自己的 `delay`，`after_previous` 等上一組
+全部完成再加 `delay`，`dwell` 停留；速度只在每筆動作各自調（時長、延遲、速度曲線），
+沒有整段倍率。編輯指令每筆一步復原：`anim_action_edit`／`delete`／`move`／`reverse`／
+`copy`、`anim_group`／`anim_ungroup`、段落的 `anim_clip_rename`／`copy`／`delete`／
+`reorder`／`play`／`reverse`（產生倒著播的新段落）／`update_start`，
+以及 `anim_from_explode` 把爆炸圖轉成動畫（不改文件的爆炸百分比）。
+`frames <檔> --clip <段落> --out <資料夾>` 把段落輸出成 PNG 連續圖（預設 30 fps、1280x720，
+可用 29.97 或 30000/1001；第 i 格在 i/fps 秒，範圍不含結尾，5 秒 30 fps 是 150 格），
+另寫 `frames.json`；鏡頭整段固定，中斷後同設定再跑會檢查已完成的圖並補做缺的，
+設定不同另開 `<資料夾>-2`，`--force` 重做。桌面、網頁版動畫分頁的「輸出連續圖…」用實際
+3D 畫面的材質與光線輸出，不含選取框與控制把手；網頁版打包成 ZIP 下載，關掉分頁後不能接續。
+沿路徑移動用 `anim_path_add`：`segments` 依行進順序列出草圖圖元，可跨多張草圖、不同平面，
+斷開的地方回錯誤並說明第幾段、相距多少，不會自動補線，要接直線寫 `{"kind":"bridge"}`；
+`auto_extend` 自動往後串接相接的圖元，`auto_orient` 自動判斷每段走向；基準點預設是目標的
+包圍盒中心，`align_start` 決定第一格就對齊路徑起點或保留目前偏移；`orient` 可維持原方向或
+沿切線轉向（接點平順時連續轉，尖角才瞬間轉）。改草圖後路徑跟著變，刪掉草圖時動作保留並標示失效。
+`examples/` 內有八個可直接執行的範例
+（支架、盒體、法蘭、草圖擠出、螺紋孔、櫃子開門與抽屜動畫、動畫時間規則與反向、跨草圖沿路徑移動），同名 `.md` 有預期物件數、
+外框尺寸、手算約略體積或預期姿態。

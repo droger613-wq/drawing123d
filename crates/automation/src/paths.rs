@@ -81,6 +81,35 @@ impl Paths {
     }
 }
 
+impl Paths {
+    /// 輸出資料夾用（逐格 PNG）：上層資料夾要存在；資料夾本身不存在時由呼叫端建立。
+    /// 已存在但不是資料夾時報錯。
+    pub fn output_dir(&self, path: &str) -> Result<PathBuf, ApiError> {
+        let full = self.resolve(path.trim_end_matches(['/', '\\']))?;
+        if let Some(parent) = full.parent().filter(|p| !p.as_os_str().is_empty())
+            && !parent.is_dir()
+        {
+            return Err(ApiError::new(Code::Io, format!("資料夾不存在：{}", parent.display())));
+        }
+        if full.exists() && !full.is_dir() {
+            return Err(ApiError::new(Code::Usage, format!("不是資料夾：{}", full.display()))
+                .with_hint("--out 要指定輸出影格的資料夾"));
+        }
+        Ok(full)
+    }
+
+    /// 與 `output_dir` 同一層的另一個資料夾（`名稱-2` 等），一樣受範圍限制。
+    pub fn sibling_dir(&self, dir: &Path, name: &str) -> Result<PathBuf, ApiError> {
+        let sib = dir.with_file_name(name);
+        if let Some((_, real)) = &self.root
+            && !sib.starts_with(real)
+        {
+            return Err(outside_error());
+        }
+        Ok(sib)
+    }
+}
+
 fn outside_error() -> ApiError {
     ApiError::new(Code::Io, "路徑在允許的資料夾之外").with_hint("只能使用指定資料夾內的路徑")
 }

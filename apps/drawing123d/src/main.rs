@@ -2,6 +2,11 @@
 //! Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
 
 mod ai_panel;
+mod anim_ctrl;
+mod anim_export_ui;
+mod anim_frames;
+mod anim_panel;
+mod anim_path;
 mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;
@@ -193,6 +198,8 @@ enum ExportKind {
     Dxf,
     ThreeMf,
     Glb,
+    /// 離線動畫播放檔（0.32.0）：模型、動畫與 three.js 檢視器全部內嵌。
+    Html,
 }
 
 impl ExportKind {
@@ -205,6 +212,7 @@ impl ExportKind {
             Self::Dxf => "view.dxf",
             Self::ThreeMf => "model.3mf",
             Self::Glb => "model.glb",
+            Self::Html => "animation.html",
         }
     }
 }
@@ -221,6 +229,7 @@ fn export_kind_of(name: &str) -> Option<ExportKind> {
         "dxf" => Some(ExportKind::Dxf),
         "3mf" => Some(ExportKind::ThreeMf),
         "glb" => Some(ExportKind::Glb),
+        "html" | "htm" => Some(ExportKind::Html),
         _ => None,
     }
 }
@@ -343,6 +352,13 @@ struct App {
     /// 值為目前選的格式，同時記住上次選擇。
     export_format_dialog: Option<ExportKind>,
     last_export_kind: ExportKind,
+    /// 動畫 GLB／HTML 匯出對話框（選段落、播放器語言）。
+    anim_export_dialog: Option<anim_export_ui::AnimExportDialog>,
+    /// PNG 連續圖輸出的設定對話框與進行中的工作（0.32.0）。
+    frames_dialog: Option<anim_frames::FramesDialog>,
+    frames_job: Option<anim_frames::FramesJob>,
+    /// 上一幀視口的實際像素尺寸（連續圖預設尺寸）。
+    vp_px: (u32, u32),
     /// 上次選的 STL 匯入假設單位／匯出單位（預設 mm；拖放匯入也用假設單位）。
     stl_import_unit: LengthUnit,
     stl_export_unit: LengthUnit,
@@ -351,6 +367,8 @@ struct App {
     unit_rev: u64,
     /// 內建 AI 面板狀態（0.28.0，見 ai_panel.rs）。
     ai: ai_panel::AiState,
+    /// 動畫分頁、錄製與播放預覽（0.32.0，見 anim_ctrl.rs）。
+    anim: anim_ctrl::AnimState,
 }
 
 impl App {
@@ -430,11 +448,16 @@ impl App {
             unit_dialog: None,
             step_import_dialog: None,
             export_format_dialog: None,
+            anim_export_dialog: None,
+            frames_dialog: None,
+            frames_job: None,
+            vp_px: (0, 0),
             last_export_kind: ExportKind::Stl,
             stl_import_unit: LengthUnit::Mm,
             stl_export_unit: LengthUnit::Mm,
             unit_rev: 0,
             ai: ai_panel::AiState::default(),
+            anim: anim_ctrl::AnimState::default(),
         }
     }
 
@@ -502,13 +525,34 @@ impl App {
     }
 
     fn exec(&mut self, cmd: Command) {
+        // 錄製動畫中只允許擺放類指令（見 anim_ctrl.rs）
+        let cmd = match self.anim_guard(cmd) {
+            Ok(cmd) => cmd,
+            Err(err) => {
+                self.inspector.force_resync();
+                self.set_err(err);
+                return;
+            }
+        };
+        let rec_kind = match &cmd {
+            Command::Undo => anim_ctrl::RecKind::Undo,
+            Command::Redo => anim_ctrl::RecKind::Redo,
+            _ => anim_ctrl::RecKind::Other,
+        };
+        let ends_preview = anim_ctrl::ends_preview(&cmd);
         match self.session.execute(cmd) {
             Ok(msg) => {
                 self.doc_rev = self.doc_rev.wrapping_add(1);
                 self.gizmo.prompt = None;
+                if ends_preview {
+                    self.anim.previewing = false;
+                    self.anim.playing = false;
+                }
+                self.anim_after_exec(rec_kind);
                 self.set_ok(msg);
             }
             Err(err) => {
+                self.anim_exec_failed();
                 self.inspector.force_resync();
                 self.set_err(err);
             }
@@ -921,10 +965,7 @@ impl App {
         let mut has_any = false;
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
-        for flat in self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
         {
             if let Some(filter) = only_ids
                 && !filter.iter().any(|id| id == flat.top_id || id == flat.id)
@@ -1020,7 +1061,10 @@ impl App {
 
     /// 選取物體的外框中心（和使用者指定的 Gizmo 中心無關）。
     fn selection_center(&self) -> glam::Vec3 {
-        if let Some(b) = self.bbox_for_ids(Some(&self.session.selection)) {
+        // 錄製動畫時在組裝裡選了單一零件：Gizmo 放在那個零件中心
+        let inst = self.anim_rec_instance().map(|(_, iid)| vec![iid]);
+        let ids = inst.as_deref().unwrap_or(&self.session.selection);
+        if let Some(b) = self.bbox_for_ids(Some(ids)) {
             glam::Vec3::new(
                 ((b.min[0] + b.max[0]) * 0.5) as f32,
                 ((b.min[1] + b.max[1]) * 0.5) as f32,
@@ -1565,6 +1609,7 @@ impl App {
                 .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
                 .add_filter(self.tr("dialog.filter.3mf").to_owned(), &["3mf"])
                 .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+                .add_filter(self.tr("dialog.filter.html").to_owned(), &["html", "htm"])
                 .add_filter(
                     self.tr_args("dialog.filter.vector_2d", &[("kind", "SVG")]),
                     &["svg"],
@@ -1634,6 +1679,7 @@ impl App {
             ExportKind::Step => self.export_step_to(path),
             ExportKind::ThreeMf => self.export_3mf_to(path),
             ExportKind::Glb => self.export_glb_to(path),
+            ExportKind::Html => self.open_anim_export(true, path),
         }
     }
 
@@ -1663,6 +1709,7 @@ impl App {
                 (ExportKind::Step, "dialog.export_format.step"),
                 (ExportKind::ThreeMf, "dialog.export_format.3mf"),
                 (ExportKind::Glb, "dialog.export_format.glb"),
+                (ExportKind::Html, "dialog.export_format.html"),
                 (ExportKind::Svg, "dialog.export_format.svg"),
                 (ExportKind::Dxf, "dialog.export_format.dxf"),
             ] {
@@ -1745,9 +1792,18 @@ impl App {
         self.set_ok(self.tr("msg.export.3mf_running").to_owned());
     }
 
-    /// 匯出 GLB（0.29.0）：多物件＋名稱＋PBR 材質，glTF 固定公尺 Y-up
-    /// 故無單位對話框；精度 0.1（比照 STL 匯出）。
+    /// 匯出 GLB：文件有動畫段落時先問要放哪些段落（全部取消＝靜態）。
     fn export_glb_to(&mut self, path: Option<PathBuf>) {
+        if self.session.doc.anim_clips.is_empty() {
+            self.export_glb_static(path);
+        } else {
+            self.open_anim_export(false, path);
+        }
+    }
+
+    /// 匯出靜態 GLB（0.29.0）：多物件＋名稱＋PBR 材質，glTF 固定公尺 Y-up
+    /// 故無單位對話框；精度 0.1（比照 STL 匯出）。
+    pub(crate) fn export_glb_static(&mut self, path: Option<PathBuf>) {
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.tr("err.export.no_solid").to_owned());
@@ -1766,7 +1822,7 @@ impl App {
 
     /// 決定匯出路徑：統一匯出已選好就用它；舊入口桌面版開單格式
     /// 存檔對話框，WASM 用預設檔名（完成後儲存視窗再命名）。
-    fn export_path(&mut self, path: Option<PathBuf>, kind: ExportKind) -> Option<PathBuf> {
+    pub(crate) fn export_path(&mut self, path: Option<PathBuf>, kind: ExportKind) -> Option<PathBuf> {
         if let Some(path) = path {
             return Some(path);
         }
@@ -1785,6 +1841,9 @@ impl App {
                 }
                 ExportKind::Glb => {
                     dialog.add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+                }
+                ExportKind::Html => {
+                    dialog.add_filter(self.tr("dialog.filter.html").to_owned(), &["html", "htm"])
                 }
                 ExportKind::Svg => dialog.add_filter(
                     self.tr_args("dialog.filter.vector_2d", &[("kind", "SVG")]),
@@ -1886,6 +1945,10 @@ impl App {
     }
 
     fn enter_sketch_by_id(&mut self, sketch_id: &str, now_sec: f64) {
+        if self.anim.recording() {
+            self.set_err(self.tr("err.anim.rec_blocked").to_owned());
+            return;
+        }
         let Some(world) = self.session.doc.world_of(sketch_id) else {
             return;
         };
@@ -2417,10 +2480,7 @@ impl App {
 
         // 3. 場景中所有可見草圖的封閉填色區與線條繪製
         let align_preview = self.arrange_preview();
-        for mut sk in self
-            .session
-            .doc
-            .sketches_display_at(false, self.explode_percent())
+        for mut sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
         {
             if let Some(d) = self.input.drag_delta(sk.top_id) {
                 sk.world = DMat4::from_translation(d) * sk.world;
@@ -3096,10 +3156,7 @@ impl App {
         let pattern_copies = self.pattern_preview();
         let mut instances = Vec::new();
         let import_live = self.import_preview_live();
-        for flat in self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
         {
             for m in pattern_copies
                 .iter()
@@ -3157,7 +3214,13 @@ impl App {
                 }
             };
 
-            if let Some(delta_m) = preview_top_deltas.get(flat.top_id) {
+            // 錄製動畫移動組裝裡的單一零件：拖拉預覽只套在那個零件上
+            let rec_inst = self.anim_rec_instance();
+            let delta_for_flat = preview_top_deltas.get(flat.top_id).filter(|_| match &rec_inst {
+                Some((aid, iid)) if aid == flat.top_id => flat.instance_id == Some(iid.as_str()),
+                _ => true,
+            });
+            if let Some(delta_m) = delta_for_flat {
                 // 拖拉中：原位置繪製淡灰殘影，預覽位置繪製完整材質實體
                 instances.push(RenderInstance {
                     geom_key: k.clone(),
@@ -3325,6 +3388,8 @@ impl eframe::App for App {
         self.poll_worker(&ctx);
         self.ai_poll(&ctx);
         self.validate_selected_instance();
+        self.frames_tick(&ctx);
+        self.anim_tick(&ctx);
         self.validate_picked_hole();
         self.validate_hole_state();
         self.validate_shared_hole_state();
@@ -3336,6 +3401,8 @@ impl eframe::App for App {
             && !self.parts_dialog_open()
             && !self.holes_dialog_open()
             && !self.shared_dialog_open()
+            && self.frames_job.is_none()
+            && self.frames_dialog.is_none()
         {
             self.handle_shortcuts(&ctx);
         }
@@ -3346,6 +3413,9 @@ impl eframe::App for App {
             self.unit_dialog_ui(&ctx);
             self.step_import_dialog_ui(&ctx);
             self.export_format_dialog_ui(&ctx);
+            self.anim_export_dialog_ui(&ctx);
+            self.frames_dialog_ui(&ctx);
+            self.frames_progress_ui(&ctx);
             self.assembly_dialog_ui(&ctx);
             self.parts_dialogs_ui(&ctx);
             self.hole_spec_dialog_ui(&ctx);
@@ -3371,6 +3441,7 @@ impl eframe::App for App {
         // 左右停靠面板要在 CentralPanel 之前加入，視口才會讓出位置
         self.dock_ui(ui);
         self.ai_panel_ui(ui);
+        self.anim_rec_bar_ui(&ctx);
 
         // 浮動材質與顏色視窗
         // 語系改變時重建材質名稱表（與 inspector 各自一份，只在語系不同時重建）
@@ -3520,7 +3591,8 @@ impl eframe::App for App {
                     && !self.input.moving_objects()
                     && !self.session.selection.is_empty()
                     && self.sketch_session.is_none()
-                    && self.feature_session.is_none();
+                    && self.feature_session.is_none()
+                    && !self.anim.previewing;
                 let base_center = self.gizmo_base_center();
                 let gizmo_center = self.gizmo.gizmo_center_with_drag(base_center);
                 let g_scale = gizmo_scale(&self.camera, gizmo_center, rect.height());
@@ -3536,12 +3608,32 @@ impl eframe::App for App {
                     gizmo_draw_info = Some((gizmo_center, g_scale));
                 }
 
+                let ppp = ui.ctx().pixels_per_point();
+                self.vp_px = (
+                    (rect.width() * ppp).round().max(0.0) as u32,
+                    (rect.height() * ppp).round().max(0.0) as u32,
+                );
+                // 連續圖輸出中：只畫模型、材質與光線，不畫選取、懸停與提示
+                let frames_active = self.frames_job.is_some();
                 let mut instances = self.build_render_instances();
-                instances.extend(self.place_preview_instance());
-                let snap_hit = self.gizmo.drag.as_ref().and_then(|d| d.snap_hit.clone());
-                let dim_overlay =
-                    self.gizmo
-                        .dim_overlay(gizmo_center, g_scale, &self.i18n, self.unit());
+                if frames_active {
+                    for inst in &mut instances {
+                        inst.selected = false;
+                        inst.hovered = false;
+                    }
+                } else {
+                    instances.extend(self.place_preview_instance());
+                }
+                let snap_hit = self
+                    .gizmo
+                    .drag
+                    .as_ref()
+                    .and_then(|d| d.snap_hit.clone())
+                    .filter(|_| !frames_active);
+                let dim_overlay = self
+                    .gizmo
+                    .dim_overlay(gizmo_center, g_scale, &self.i18n, self.unit())
+                    .filter(|_| !frames_active);
                 let feature_arrow = self
                     .feature_session
                     .as_ref()
@@ -3551,13 +3643,19 @@ impl eframe::App for App {
                     .feature_session
                     .as_ref()
                     .is_some_and(|fs| fs.arrow_dragging);
-                let (face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays) =
+                let (mut face_highlights, sketch_fills, thick_lines, mut point_markers, mut dim_overlays) =
                     self.build_overlays(rect.height());
+                if frames_active {
+                    face_highlights.clear();
+                    point_markers.clear();
+                    dim_overlays.clear();
+                }
                 let sketch_snap_hit = self
                     .sketch_session
                     .as_ref()
                     .and_then(|s| s.hover_snap.clone());
                 let crosshair_cursor = self.holes.armed
+                    || self.anim_path_picking()
                     || self.shared.armed
                     || self.panels.place.is_some()
                     || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_)))
@@ -3722,10 +3820,7 @@ impl eframe::App for App {
                                     d.handle == viewport::gizmo::GizmoHandle::Pivot
                                 });
                             let drag_ids = self.gizmo.dragging_top_ids();
-                            let candidates: Vec<(DMat4, &DisplayMesh)> = self
-                                .session
-                                .doc
-                                .flatten_display_at(false, self.explode_percent())
+                            let candidates: Vec<(DMat4, &DisplayMesh)> = crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
                                 .into_iter()
                                 .filter(|f| !drag_ids.contains(f.top_id))
                                 .filter_map(|f| {
@@ -4181,6 +4276,9 @@ impl eframe::App for App {
                             } else if self.input.armed == Some(input::Armed::Text) {
                                 // 文字待定位：點平面以命中點為錨點開面板（點空地落地面）
                                 self.text_place_click(orig, dir, local_x, local_y, width, height);
+                            } else if self.anim_path_picking() {
+                                // 動畫沿路徑移動：點草圖線段加入路徑
+                                self.anim_path_pick(orig, dir, height);
                             } else if self.shared.armed {
                                 // 共用孔待挖：點實體／Instance 的面就用草圖外型挖洞
                                 // （fallback 拾取：同面連打不必等新網格算完）
@@ -4387,6 +4485,7 @@ impl eframe::App for App {
         // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
         if let Some(stage) = vp_rect_for_prompt {
             self.picked_hole_overlay_ui(&ctx, stage);
+            self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
             self.hole_props_ui(&ctx, stage);
             // 物件樹、屬性、零件庫、共用孔、螺紋孔都在左右停靠面板（dock.rs），
@@ -4695,9 +4794,7 @@ impl App {
     /// 共用孔／螺孔待挖連打時，剛挖完的面立刻能再點下一個位置，
     /// 不必等布林網格算完（一般選取維持嚴格，避免面編號對不上）。
     fn collect_solid_pick_targets_fallback(&self, fallback: bool) -> Vec<SolidPickTarget<'_>> {
-        self.session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .filter_map(|flat| {
                 let key = if fallback {
@@ -4716,9 +4813,7 @@ impl App {
     }
 
     fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {
-        self.session
-            .doc
-            .sketches_display_at(false, self.explode_percent())
+        crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .map(|sk| {
                 let sig = sketch_entities_sig(&sk.node.entities);
@@ -5227,6 +5322,8 @@ mod i18n_tests {
         assert_eq!(export_kind_of("model.stp"), Some(ExportKind::Step));
         assert_eq!(export_kind_of("model.3MF"), Some(ExportKind::ThreeMf));
         assert_eq!(export_kind_of("model.glb"), Some(ExportKind::Glb));
+        assert_eq!(export_kind_of("door.HTML"), Some(ExportKind::Html));
+        assert_eq!(export_kind_of("door.htm"), Some(ExportKind::Html));
         assert_eq!(export_kind_of("view.svg"), Some(ExportKind::Svg));
         assert_eq!(export_kind_of("view.dxf"), Some(ExportKind::Dxf));
         assert_eq!(export_kind_of("model"), None);

@@ -54,6 +54,21 @@ fn print_text(command: &str, data: &Value) {
             data["width"],
             data["height"],
         ),
+        "frames" => {
+            println!(
+                "已輸出 {} 格到 {}（{}x{}，{} fps；本次畫 {} 格、沿用 {} 格）",
+                data["frame_count"],
+                data["out"].as_str().unwrap_or_default(),
+                data["width"],
+                data["height"],
+                data["fps"].as_str().unwrap_or_default(),
+                data["rendered"],
+                data["reused"],
+            );
+            if let Some(d) = data["diagnostics"].as_array().filter(|d| !d.is_empty()) {
+                println!("動畫診斷 {} 項（詳見 --json 輸出）", d.len());
+            }
+        }
         "export" => println!(
             "已輸出 {}（{}，{} 位元組）",
             data["out"].as_str().unwrap_or_default(),
@@ -249,6 +264,14 @@ fn print_node(node: &Value, depth: usize) {
 
 /// 每個實體一行；有要求面或邊時，下面每筆一行。
 fn print_query(data: &Value) {
+    if let Some(clips) = data["clips"].as_array() {
+        print_anim_clips(clips);
+        return;
+    }
+    if let Some(poses) = data["poses"].as_array() {
+        print_anim_pose(data, poses);
+        return;
+    }
     let Some(objects) = data["objects"].as_array() else { return };
     if objects.is_empty() {
         println!("沒有可查的實體");
@@ -292,6 +315,63 @@ fn print_query(data: &Value) {
         if o["truncated"].as_bool().unwrap_or(false) {
             println!("  （還有更多，用 --offset 取下一頁）");
         }
+    }
+}
+
+/// `query --anim`：每段一行，下面每筆動作一行（時間區間、種類、目標）。
+fn print_anim_clips(clips: &[Value]) {
+    if clips.is_empty() {
+        println!("沒有動畫段落");
+    }
+    for c in clips {
+        println!(
+            "{}  {}  {} 秒  {}  動作 {}",
+            c["id"].as_str().unwrap_or_default(),
+            c["name"].as_str().unwrap_or_default(),
+            c["duration"],
+            c["loop_mode"].as_str().unwrap_or_default(),
+            c["actions"].as_array().map(|a| a.len()).unwrap_or(0),
+        );
+        for a in c["actions"].as_array().into_iter().flatten() {
+            let span = match (a["span"]["start"].as_f64(), a["span"]["end"].as_f64()) {
+                (Some(s), Some(e)) => format!("{s}–{e} 秒"),
+                _ => "停用".to_owned(),
+            };
+            let targets: Vec<String> = a["targets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|t| t["instance_id"].as_str().or(t["id"].as_str()).unwrap_or_default().to_owned())
+                .collect();
+            println!(
+                "  {}  {}  {span}  {}",
+                a["id"].as_str().unwrap_or_default(),
+                a["type"].as_str().unwrap_or_default(),
+                targets.join("、"),
+            );
+        }
+        for d in c["diags"].as_array().into_iter().flatten() {
+            println!("  診斷 {}  {}", d["code"].as_str().unwrap_or_default(), d["detail"].as_str().unwrap_or_default());
+        }
+    }
+}
+
+/// `query --clip --t`：每個受控物件一行（世界位置與角度）。
+fn print_anim_pose(data: &Value, poses: &[Value]) {
+    println!(
+        "{}  {} 秒（全長 {} 秒）",
+        data["clip"]["name"].as_str().unwrap_or_default(),
+        data["t"],
+        data["duration"],
+    );
+    for p in poses {
+        let t = &p["target"];
+        let id = t["instance_id"].as_str().or(t["id"].as_str()).unwrap_or_default();
+        let w = if p["world"].is_null() { &p["local"] } else { &p["world"] };
+        println!("  {id}  位置 {}  角度 {}  縮放 {}", vec3(&w["pos"]), vec3(&w["rot_deg"]), vec3(&w["scale"]));
+    }
+    for d in data["diags"].as_array().into_iter().flatten() {
+        println!("  診斷 {}  {}", d["code"].as_str().unwrap_or_default(), d["detail"].as_str().unwrap_or_default());
     }
 }
 

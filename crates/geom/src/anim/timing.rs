@@ -1,0 +1,288 @@
+//! 段落時間計算：起始規則、延遲、停留、手動合併與播放模式。
+//!
+//! 規則（規劃 5.2 建議預設）：
+//! - 第一組的原點為 0。
+//! - 「接續開始」開新的一組，原點是上一組所有平行動作的最晚結束時間。
+//! - 「與上一步同時開始」加入目前這一組。
+//! - 每筆動作的開始時間 = 所屬組原點 + 自己的延遲。
+//! - 手動合併（`Group`）的子動作在合併動作的開始時間之後，以同樣規則排程。
+//! - 整段時長 = 全部動作含停留的最晚結束時間。
+
+use super::{ActionKind, AnimAction, AnimClip, LoopMode};
+
+/// 單筆動作的排程結果（秒）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    pub start: f64,
+    pub end: f64,
+}
+
+impl Span {
+    pub fn duration(&self) -> f64 {
+        (self.end - self.start).max(0.0)
+    }
+
+    /// 在時間 `t` 的進度（0..1，未經速度曲線）。
+    pub fn progress(&self, t: f64) -> f64 {
+        let d = self.end - self.start;
+        if d <= 0.0 {
+            return if t >= self.start { 1.0 } else { 0.0 };
+        }
+        ((t - self.start) / d).clamp(0.0, 1.0)
+    }
+}
+
+/// 時長、延遲是否為有效值（有限、時長 > 0、延遲 >= 0）。
+pub fn valid_duration(d: f64) -> bool {
+    d.is_finite() && d > 0.0
+}
+
+pub fn valid_delay(d: f64) -> bool {
+    d.is_finite() && d >= 0.0
+}
+
+fn clean_delay(a: &AnimAction) -> f64 {
+    if valid_delay(a.delay) { a.delay } else { 0.0 }
+}
+
+/// 不含延遲的本身長度。
+pub fn own_length(a: &AnimAction) -> f64 {
+    match &a.kind {
+        ActionKind::Group { children } => list_length(children),
+        _ => {
+            if valid_duration(a.duration) {
+                a.duration
+            } else {
+                0.0
+            }
+        }
+    }
+}
+
+/// 一串動作從 0 起排的總長度。
+pub fn list_length(list: &[AnimAction]) -> f64 {
+    schedule_list(list, 0.0)
+        .into_iter()
+        .flatten()
+        .map(|s| s.end)
+        .fold(0.0, f64::max)
+}
+
+/// 排程一串動作（停用的動作回傳 `None`），從 `origin` 起算。
+pub fn schedule_list(list: &[AnimAction], origin: f64) -> Vec<Option<Span>> {
+    let mut out = Vec::with_capacity(list.len());
+    let mut group_origin = origin;
+    let mut group_end = origin;
+    let mut have_group = false;
+    for a in list {
+        if a.disabled {
+            out.push(None);
+            continue;
+        }
+        let join = have_group && a.start == super::StartRule::WithPrevious;
+        if !join {
+            if have_group {
+                group_origin = group_end;
+            }
+            have_group = true;
+            group_end = group_origin;
+        }
+        let start = group_origin + clean_delay(a);
+        let end = start + own_length(a);
+        group_end = group_end.max(end);
+        out.push(Some(Span { start, end }));
+    }
+    out
+}
+
+/// 整段時長。
+pub fn clip_duration(clip: &AnimClip) -> f64 {
+    list_length(&clip.actions)
+}
+
+/// 平攤後的排程：每筆葉節點動作（含合併動作內的子動作）依列表順序列出。
+#[derive(Clone, Debug)]
+pub struct FlatEntry<'a> {
+    pub action: &'a AnimAction,
+    pub span: Span,
+    /// 葉節點在列表中的路徑（頂層索引, 子索引, …）。
+    pub path: Vec<usize>,
+    /// 外層合併動作是否反向（每層反向一次即翻轉一次）。
+    pub reversed: bool,
+}
+
+/// 依列表順序平攤全部有效動作（`Group` 展開成子動作）。
+pub fn flatten_schedule(clip: &AnimClip) -> Vec<FlatEntry<'_>> {
+    let mut out = Vec::new();
+    flatten_into(&clip.actions, 0.0, &mut Vec::new(), false, &mut out);
+    out
+}
+
+fn flatten_into<'a>(
+    list: &'a [AnimAction],
+    origin: f64,
+    path: &mut Vec<usize>,
+    reversed: bool,
+    out: &mut Vec<FlatEntry<'a>>,
+) {
+    let spans = schedule_list(list, origin);
+    // 反向的合併動作：子動作的時間以合併區間鏡射，列表順序也倒過來。
+    let order: Vec<usize> = if reversed {
+        (0..list.len()).rev().collect()
+    } else {
+        (0..list.len()).collect()
+    };
+    let total_end = spans.iter().flatten().map(|s| s.end).fold(origin, f64::max);
+    for i in order {
+        let (Some(span), a) = (spans[i], &list[i]) else {
+            continue;
+        };
+        let span = if reversed {
+            Span {
+                start: origin + (total_end - span.end),
+                end: origin + (total_end - span.start),
+            }
+        } else {
+            span
+        };
+        path.push(i);
+        let rev = reversed ^ a.reversed;
+        match &a.kind {
+            ActionKind::Group { children } => {
+                flatten_into(children, span.start, path, rev, out);
+            }
+            _ => out.push(FlatEntry {
+                action: a,
+                span,
+                path: path.clone(),
+                reversed: rev,
+            }),
+        }
+        path.pop();
+    }
+}
+
+/// 播放模式下，播放時間 `t` 對應的段落時間。
+/// `Once` 夾在 `[0, T]`；`Loop` 取 `t mod T`（到達 T 的那一刻視為 T）；
+/// `PingPong` 以 `2T` 為週期，後半段倒播。
+pub fn clip_time(mode: LoopMode, total: f64, t: f64) -> f64 {
+    if total <= 0.0 || !t.is_finite() {
+        return 0.0;
+    }
+    match mode {
+        LoopMode::Once => t.clamp(0.0, total),
+        LoopMode::Loop => {
+            if t <= 0.0 {
+                0.0
+            } else {
+                let r = t.rem_euclid(total);
+                if r == 0.0 { total } else { r }
+            }
+        }
+        LoopMode::PingPong => {
+            if t <= 0.0 {
+                return 0.0;
+            }
+            let r = t.rem_euclid(2.0 * total);
+            if r <= total { r } else { 2.0 * total - r }
+        }
+    }
+}
+
+/// 匯出（有限次數）的總播放長度。
+pub fn export_length(mode: LoopMode, total: f64, repeats: u32) -> f64 {
+    let n = repeats.max(1) as f64;
+    match mode {
+        LoopMode::Once => total,
+        LoopMode::Loop => total * n,
+        LoopMode::PingPong => 2.0 * total * n,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anim::{AnimTarget, Easing, RefFrame, StartRule};
+
+    fn mv(id: &str, dur: f64, start: StartRule, delay: f64) -> AnimAction {
+        AnimAction {
+            id: id.into(),
+            name: String::new(),
+            targets: vec![AnimTarget::node("a")],
+            frame: RefFrame::Parent,
+            kind: ActionKind::Move {
+                delta: [1.0, 0.0, 0.0],
+            },
+            duration: dur,
+            start,
+            delay,
+            easing: Easing::Linear,
+            disabled: false,
+            reversed: false,
+        }
+    }
+
+    #[test]
+    fn plan_example_door_and_drawer() {
+        // 開門 5 秒；抽屜同時開始 1 秒；下一步接續 → 第 5 秒開始。
+        let list = vec![
+            mv("door", 5.0, StartRule::AfterPrevious, 0.0),
+            mv("drawer", 1.0, StartRule::WithPrevious, 0.0),
+            mv("next", 2.0, StartRule::AfterPrevious, 0.0),
+        ];
+        let s = schedule_list(&list, 0.0);
+        assert_eq!(s[1].unwrap().start, 0.0);
+        assert_eq!(s[2].unwrap().start, 5.0);
+        assert_eq!(list_length(&list), 7.0);
+        // 同組延遲 1 秒 → 第 1 秒開始
+        let list2 = vec![
+            mv("door", 5.0, StartRule::AfterPrevious, 0.0),
+            mv("drawer", 1.0, StartRule::WithPrevious, 1.0),
+        ];
+        assert_eq!(schedule_list(&list2, 0.0)[1].unwrap().start, 1.0);
+    }
+
+    #[test]
+    fn dwell_and_group_lengths() {
+        let mut dwell = mv("w", 2.0, StartRule::AfterPrevious, 0.0);
+        dwell.kind = ActionKind::Dwell;
+        let group = AnimAction {
+            kind: ActionKind::Group {
+                children: vec![
+                    mv("c1", 1.0, StartRule::AfterPrevious, 0.0),
+                    mv("c2", 1.5, StartRule::AfterPrevious, 0.5),
+                ],
+            },
+            ..mv("g", 99.0, StartRule::AfterPrevious, 0.0)
+        };
+        let list = vec![mv("a", 1.0, StartRule::AfterPrevious, 0.0), dwell, group];
+        assert!((list_length(&list) - 6.0).abs() < 1e-12);
+        let clip = AnimClip {
+            id: "c".into(),
+            name: "c".into(),
+            actions: list,
+            start_poses: vec![],
+            play: Default::default(),
+        };
+        let flat = flatten_schedule(&clip);
+        // a, dwell, c1, c2
+        assert_eq!(flat.len(), 4);
+        assert_eq!(flat[3].span.start, 4.5);
+    }
+
+    #[test]
+    fn disabled_is_skipped() {
+        let mut b = mv("b", 3.0, StartRule::AfterPrevious, 0.0);
+        b.disabled = true;
+        let list = vec![mv("a", 1.0, StartRule::AfterPrevious, 0.0), b];
+        assert_eq!(list_length(&list), 1.0);
+    }
+
+    #[test]
+    fn ping_pong_time() {
+        assert_eq!(clip_time(LoopMode::PingPong, 2.0, 3.0), 1.0);
+        assert_eq!(clip_time(LoopMode::PingPong, 2.0, 2.0), 2.0);
+        assert_eq!(clip_time(LoopMode::Loop, 2.0, 2.5), 0.5);
+        assert_eq!(clip_time(LoopMode::Once, 2.0, 9.0), 2.0);
+    }
+}

@@ -96,6 +96,8 @@ pub(crate) enum Act {
     Help,
     /// 內建 AI 面板（0.28.0）
     AiPanel,
+    /// 動畫分頁（0.32.0）：錄製、播放、編輯動畫段落
+    Animation,
 }
 
 impl Act {
@@ -110,6 +112,7 @@ impl Act {
                 | Act::ThreadHoles
                 | Act::Exploded
                 | Act::ObjectTree
+                | Act::Animation
                 | Act::Help
                 | Act::Undo
                 | Act::Redo
@@ -291,6 +294,11 @@ impl ChromeState {
 
     pub(crate) fn take_shot_request(&mut self) -> Option<CaptureRequest> {
         self.shot_request.take()
+    }
+
+    /// 連續圖輸出：送出一格的擷取請求，下一次組視口參數時取走。
+    pub(crate) fn request_capture(&mut self, req: CaptureRequest) {
+        self.shot_request = Some(req);
     }
 }
 
@@ -844,6 +852,17 @@ impl App {
                         Act::ObjectTree,
                     )
                     .active(self.show_exploded),
+                    tool(
+                        "transform",
+                        "tool.animation.label",
+                        "tool.animation.tip",
+                        Act::Animation,
+                    )
+                    .active(self.anim.open)
+                    .when(
+                        self.session.part_editing().is_none()
+                            && self.session.shared_hole_editing().is_none(),
+                    ),
                 ],
             },
         ]
@@ -888,6 +907,27 @@ impl App {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
+        // 錄製動畫中只留擺放與檢視類功能；存檔、建模、匯入匯出都先擋下
+        if self.anim.recording()
+            && !matches!(
+                act,
+                Act::Undo
+                    | Act::Redo
+                    | Act::ToggleGizmo
+                    | Act::ScaleGizmo
+                    | Act::Align
+                    | Act::Snap
+                    | Act::Help
+                    | Act::ObjectTree
+                    | Act::Animation
+                    | Act::SelectAll
+                    | Act::Measure(_)
+                    | Act::Copy
+            )
+        {
+            self.set_err(self.tr("err.anim.rec_blocked").to_owned());
+            return;
+        }
         let now = ctx.input(|i| i.time);
         if !matches!(
             act,
@@ -900,6 +940,7 @@ impl App {
                 | Act::ThreadHoles
                 | Act::Exploded
                 | Act::ObjectTree
+                | Act::Animation
         ) {
             self.cancel_place();
         }
@@ -912,6 +953,7 @@ impl App {
                 | Act::ThreadHoles
                 | Act::Exploded
                 | Act::ObjectTree
+                | Act::Animation
                 | Act::Material
                 | Act::ColorMenu
         ) {
@@ -926,6 +968,7 @@ impl App {
                 | Act::ThreadHoles
                 | Act::Exploded
                 | Act::ObjectTree
+                | Act::Animation
                 | Act::Material
                 | Act::ColorMenu
                 | Act::Undo
@@ -1055,6 +1098,7 @@ impl App {
             Act::ThreadHoles => self.holes.open = !self.holes.open,
             Act::Exploded => self.show_exploded = !self.show_exploded,
             Act::ObjectTree => self.show_exploded = true,
+            Act::Animation => self.anim.open = !self.anim.open,
             Act::Export3mf => self.export_3mf(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
@@ -2060,7 +2104,7 @@ impl App {
     }
 }
 
-fn encode_png_bytes(image: &CapturedImage, empty_msg: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png_bytes(image: &CapturedImage, empty_msg: &str) -> Result<Vec<u8>, String> {
     if image.width == 0
         || image.height == 0
         || image.rgba.len() != (image.width as usize) * (image.height as usize) * 4

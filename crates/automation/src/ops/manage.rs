@@ -1,7 +1,7 @@
 //! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
 
 use super::{
-    assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, require_any,
+    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, require_any,
     require_top, run_checked, shared_holes, sketch, Op,
 };
 use crate::{ApiError, Code, Kernel, Paths};
@@ -326,6 +326,189 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         }
         Op::AddConstraintReplacing { sketch_id, constraint, disable_ids } => {
             sketch::add_constraint_replacing(session, kernel, sketch_id, constraint, disable_ids)
+        }
+        Op::AnimClipAdd { name, loop_mode, export_repeats } => {
+            let cmd = anim::clip_add(&session.doc, name, *loop_mode, *export_repeats);
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionAdd { clip_id, motion, targets, name, frame, duration, start, delay, easing, reversed } => {
+            let cmd = anim::action_add(
+                &session.doc,
+                anim::ActionAdd {
+                    clip_id,
+                    motion,
+                    targets,
+                    name: name.as_deref(),
+                    frame: *frame,
+                    duration: *duration,
+                    start: *start,
+                    delay: *delay,
+                    easing: *easing,
+                    reversed: *reversed,
+                },
+            );
+            anim::exec(session, cmd)
+        }
+        Op::AnimPathAdd {
+            clip_id,
+            targets,
+            segments,
+            auto_extend,
+            auto_orient,
+            join_tol,
+            closed_start,
+            base,
+            align_start,
+            orient,
+            name,
+            duration,
+            start,
+            delay,
+            easing,
+            reversed,
+        } => {
+            let tgs: Vec<geom::anim::AnimTarget> = targets.iter().map(anim::TargetSpec::target).collect();
+            // 沒指定走向的段落才自動判斷：任何一段寫了 reversed 就照使用者給的
+            let explicit = segments
+                .iter()
+                .any(|s| matches!(s, anim::PathSegSpec::Entity { reversed: Some(_), .. }));
+            let base_world = match base {
+                Some(b) => *b,
+                None => anim::default_base(&session.doc, &tgs, |f| {
+                    let out = kernel_api::GeometryKernel::mesh(kernel, &f.geom).ok()?;
+                    if out.mesh.positions.is_empty() {
+                        return None;
+                    }
+                    let b = crate::topology::world_bbox(&out.mesh, &f.world);
+                    Some((b.min, b.max))
+                }),
+            };
+            let cmd = anim::path_add(
+                &session.doc,
+                anim::PathAdd {
+                    clip_id,
+                    build: anim::PathBuild {
+                        targets: &tgs,
+                        segments: segments.iter().map(anim::PathSegSpec::seg).collect(),
+                        auto_orient: auto_orient.unwrap_or(!explicit),
+                        auto_extend: *auto_extend,
+                        join_tol: *join_tol,
+                        closed_start: *closed_start,
+                        base_world,
+                        align_start: *align_start,
+                        orient: orient.clone().unwrap_or_default(),
+                    },
+                    name: name.as_deref(),
+                    duration: *duration,
+                    start: *start,
+                    delay: *delay,
+                    easing: *easing,
+                    reversed: *reversed,
+                },
+            );
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionEdit {
+            clip_id,
+            action_id,
+            name,
+            targets,
+            motion,
+            frame,
+            duration,
+            start,
+            delay,
+            easing,
+            reversed,
+            disabled,
+        } => {
+            let cmd = anim::action_edit(
+                &session.doc,
+                anim::ActionEdit {
+                    clip_id,
+                    action_id,
+                    name: name.as_deref(),
+                    targets: targets.as_deref(),
+                    motion: motion.as_ref(),
+                    frame: *frame,
+                    duration: *duration,
+                    start: *start,
+                    delay: *delay,
+                    easing: *easing,
+                    reversed: *reversed,
+                    disabled: *disabled,
+                },
+            );
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionDelete { clip_id, action_ids } => {
+            let cmd = anim::action_delete(&session.doc, clip_id, action_ids);
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionMove { clip_id, action_id, index } => {
+            let cmd = anim::action_move(&session.doc, clip_id, action_id, *index);
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionReverse { clip_id, action_ids } => {
+            let cmd = anim::action_reverse(&session.doc, clip_id, action_ids);
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionCopy { clip_id, action_ids, to_clip_id, targets } => {
+            let cmd = anim::action_copy(&session.doc, clip_id, action_ids, to_clip_id.as_deref(), targets.as_deref());
+            anim::exec(session, cmd)
+        }
+        Op::AnimGroup { clip_id, action_ids, name } => {
+            let cmd = anim::group(&session.doc, clip_id, action_ids, name.as_deref());
+            anim::exec(session, cmd)
+        }
+        Op::AnimUngroup { clip_id, action_id } => {
+            let cmd = anim::ungroup(&session.doc, clip_id, action_id);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipRename { clip_id, name } => {
+            let cmd = anim::clip_rename(&session.doc, clip_id, name);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipCopy { clip_id, name } => {
+            let cmd = anim::clip_copy(&session.doc, clip_id, name.as_deref());
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipDelete { clip_id } => {
+            let cmd = anim::clip_delete(&session.doc, clip_id);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipReorder { clip_id, index } => {
+            let cmd = anim::clip_reorder(&session.doc, clip_id, *index);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipReverse { clip_id, name } => {
+            let planned = anim::clip_reverse(&session.doc, clip_id, name.as_deref());
+            anim::exec_noted(session, planned)
+        }
+        Op::AnimClipPlay { clip_id, loop_mode, export_repeats } => {
+            let cmd = anim::clip_play(&session.doc, clip_id, *loop_mode, *export_repeats);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipUpdateStart { clip_id } => {
+            let cmd = anim::clip_update_start(&session.doc, clip_id);
+            anim::exec(session, cmd)
+        }
+        Op::AnimFromExplode { percent, duration, clip_id, name, action_id } => {
+            let cmd = anim::from_explode(
+                &session.doc,
+                anim::FromExplode {
+                    percent: *percent,
+                    duration: *duration,
+                    clip_id: clip_id.as_deref(),
+                    name: name.as_deref(),
+                    action_id: action_id.as_deref(),
+                },
+            );
+            anim::exec(session, cmd)
+        }
+        Op::ApplyAnimPose { clip_id, t } => {
+            let cmd = anim::apply_pose(&session.doc, clip_id, *t);
+            anim::exec(session, cmd)
         }
         // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
         Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),

@@ -1,0 +1,389 @@
+// Drawing123D 離線 HTML 檢視器（0.32.0，規劃 6.1）。
+// 讀取同一份 HTML 內嵌的 GLB（base64）與設定，以 three.js 顯示並播放
+// glTF animations。建置：tools/glb-viewer 下 `npm install && npm run build`，
+// 輸出 crates/geom/assets/glb_viewer.js，由 geom::viewer_html 內嵌。
+import {
+  AnimationMixer,
+  Box3,
+  Color,
+  DirectionalLight,
+  HemisphereLight,
+  LoopOnce,
+  LoopRepeat,
+  PMREMGenerator,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+  ACESFilmicToneMapping,
+  SRGBColorSpace,
+} from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+
+const LABELS = {
+  'zh-TW': {
+    play: '播放',
+    pause: '暫停',
+    replay: '重播',
+    loop: '循環',
+    clip: '段落',
+    fit: '重設視角',
+    none: '（沒有動畫）',
+    error: '無法載入模型：',
+    help: '拖曳旋轉、右鍵平移、滾輪縮放；空白鍵播放或暫停',
+  },
+  en: {
+    play: 'Play',
+    pause: 'Pause',
+    replay: 'Replay',
+    loop: 'Loop',
+    clip: 'Clip',
+    fit: 'Reset view',
+    none: '(no animation)',
+    error: 'Could not load the model: ',
+    help: 'Drag to orbit, right-drag to pan, wheel to zoom; Space plays or pauses',
+  },
+};
+
+function readConfig() {
+  const el = document.getElementById('d123-config');
+  try {
+    return el ? JSON.parse(el.textContent) : {};
+  } catch {
+    return {};
+  }
+}
+
+function readGlb() {
+  const el = document.getElementById('d123-glb');
+  const b64 = (el ? el.textContent : '').replace(/\s+/g, '');
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
+function fmt(t) {
+  return (Math.round(t * 100) / 100).toFixed(2);
+}
+
+function main() {
+  const cfg = readConfig();
+  const L = LABELS[cfg.lang] || LABELS.en;
+  const $ = (id) => document.getElementById(id);
+  const canvasHost = $('d123-view');
+  const clipSel = $('d123-clip');
+  const playBtn = $('d123-play');
+  const replayBtn = $('d123-replay');
+  const loopBox = $('d123-loop');
+  const slider = $('d123-time');
+  const timeLabel = $('d123-time-label');
+  const fitBtn = $('d123-fit');
+  $('d123-loop-label').textContent = L.loop;
+  $('d123-clip-label').textContent = L.clip;
+  replayBtn.textContent = L.replay;
+  fitBtn.textContent = L.fit;
+  $('d123-help').textContent = L.help;
+
+  const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.toneMapping = ACESFilmicToneMapping;
+  canvasHost.appendChild(renderer.domElement);
+
+  const scene = new Scene();
+  scene.background = new Color(0xeef1f5);
+  const pmrem = new PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.add(new HemisphereLight(0xffffff, 0x8899aa, 0.6));
+  const sun = new DirectionalLight(0xffffff, 1.2);
+  sun.position.set(3, 6, 4);
+  scene.add(sun);
+
+  const camera = new PerspectiveCamera(40, 1, 0.001, 1000);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+
+  const state = {
+    root: null,
+    clips: [],
+    mixer: null,
+    action: null,
+    index: -1,
+    rest: [],
+    bounds: null,
+    ready: false,
+    error: null,
+  };
+
+  function resize() {
+    const w = canvasHost.clientWidth || window.innerWidth;
+    const h = canvasHost.clientHeight || window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / Math.max(h, 1);
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+
+  function saveRest() {
+    state.rest = [];
+    state.root.traverse((o) => {
+      state.rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]);
+    });
+  }
+
+  // 換段前把上一段控制過的節點還原成靜止姿態。
+  function restoreRest() {
+    for (const [o, p, q, s] of state.rest) {
+      o.position.copy(p);
+      o.quaternion.copy(q);
+      o.scale.copy(s);
+    }
+  }
+
+  function loopDefault(clip) {
+    const mode = clip && clip.userData && clip.userData.d123_loop_mode;
+    return mode === 'loop' || mode === 'ping_pong';
+  }
+
+  function applyLoop() {
+    const a = state.action;
+    if (!a) return;
+    if (loopBox.checked) {
+      a.setLoop(LoopRepeat, Infinity);
+      a.clampWhenFinished = false;
+    } else {
+      a.setLoop(LoopOnce, 1);
+      a.clampWhenFinished = true;
+    }
+  }
+
+  function duration() {
+    return state.action ? state.action.getClip().duration : 0;
+  }
+
+  function setPlaying(on) {
+    playBtn.textContent = on ? L.pause : L.play;
+    playBtn.dataset.playing = on ? '1' : '0';
+  }
+
+  function selectClip(i, autoplay) {
+    if (!state.mixer) return;
+    if (state.action) {
+      state.action.stop();
+      state.mixer.uncacheAction(state.action.getClip());
+    }
+    restoreRest();
+    state.index = i;
+    state.action = null;
+    const clip = state.clips[i];
+    if (!clip) {
+      slider.max = '0';
+      slider.value = '0';
+      timeLabel.textContent = '0.00 / 0.00 s';
+      setPlaying(false);
+      return;
+    }
+    const a = state.mixer.clipAction(clip);
+    state.action = a;
+    loopBox.checked = loopDefault(clip);
+    applyLoop();
+    a.reset();
+    a.play();
+    a.paused = !autoplay;
+    state.mixer.update(0);
+    slider.max = String(clip.duration);
+    slider.step = String(Math.max(clip.duration / 1000, 0.001));
+    setPlaying(!!autoplay);
+    syncUi();
+  }
+
+  function setTime(t) {
+    const a = state.action;
+    if (!a) return;
+    const d = duration();
+    t = Math.min(Math.max(t, 0), d);
+    if (!a.isRunning() && !a.paused) a.play();
+    a.enabled = true;
+    a.time = t;
+    state.mixer.update(0);
+    syncUi();
+  }
+
+  function play() {
+    const a = state.action;
+    if (!a) return;
+    // 單次播放停在終點時，再按播放就從頭開始
+    if (!loopBox.checked && a.time >= duration() - 1e-6) {
+      a.reset();
+    }
+    a.enabled = true;
+    a.paused = false;
+    if (!a.isRunning()) a.play();
+    setPlaying(true);
+  }
+
+  function pause() {
+    if (state.action) state.action.paused = true;
+    setPlaying(false);
+  }
+
+  function syncUi() {
+    const d = duration();
+    const t = state.action ? Math.min(state.action.time, d) : 0;
+    slider.value = String(t);
+    timeLabel.textContent = `${fmt(t)} / ${fmt(d)} s`;
+  }
+
+  // 相機框住所有段落播放過程中的範圍。
+  function computeBounds() {
+    const box = new Box3().setFromObject(state.root);
+    for (let i = 0; i < state.clips.length; i++) {
+      const a = state.mixer.clipAction(state.clips[i]);
+      a.reset();
+      a.play();
+      a.paused = true;
+      for (let k = 0; k <= 16; k++) {
+        a.time = (state.clips[i].duration * k) / 16;
+        state.mixer.update(0);
+        state.root.updateMatrixWorld(true);
+        box.union(new Box3().setFromObject(state.root));
+      }
+      a.stop();
+      restoreRest();
+    }
+    state.bounds = box;
+  }
+
+  function fit() {
+    const box = state.bounds || new Box3().setFromObject(state.root);
+    if (box.isEmpty()) return;
+    const c = box.getCenter(new Vector3());
+    const r = Math.max(box.getSize(new Vector3()).length() * 0.5, 1e-4);
+    const dist = r / Math.sin((camera.fov * Math.PI) / 360);
+    const dir = new Vector3(1, 0.8, 1.3).normalize();
+    camera.position.copy(c).addScaledVector(dir, dist * 1.05);
+    camera.near = Math.max(dist / 1000, 1e-5);
+    camera.far = dist * 100;
+    camera.updateProjectionMatrix();
+    controls.target.copy(c);
+    controls.update();
+  }
+
+  clipSel.addEventListener('change', () => selectClip(Number(clipSel.value), false));
+  playBtn.addEventListener('click', () => (playBtn.dataset.playing === '1' ? pause() : play()));
+  replayBtn.addEventListener('click', () => {
+    if (!state.action) return;
+    state.action.reset();
+    play();
+  });
+  loopBox.addEventListener('change', applyLoop);
+  slider.addEventListener('input', () => {
+    pause();
+    setTime(Number(slider.value));
+  });
+  fitBtn.addEventListener('click', fit);
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && e.target === document.body) {
+      e.preventDefault();
+      playBtn.click();
+    }
+  });
+
+  resize();
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    if (state.mixer && state.action && !state.action.paused) {
+      state.mixer.update(dt);
+      syncUi();
+    }
+    controls.update();
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+
+  // 測試與自動化用的介面
+  window.d123Viewer = {
+    get ready() {
+      return state.ready;
+    },
+    get error() {
+      return state.error;
+    },
+    clips: () => state.clips.map((c) => ({ name: c.name, duration: c.duration, extras: c.userData })),
+    selectClip: (i) => selectClip(i, false),
+    setTime,
+    play,
+    pause,
+    time: () => (state.action ? state.action.time : 0),
+    playing: () => !!(state.action && !state.action.paused),
+    node: (name) => {
+      const o = state.root && state.root.getObjectByName(name);
+      if (!o) return null;
+      o.updateWorldMatrix(true, false);
+      const p = new Vector3().setFromMatrixPosition(o.matrixWorld);
+      return { position: p.toArray(), quaternion: o.quaternion.toArray(), scale: o.scale.toArray() };
+    },
+  };
+
+  const loader = new GLTFLoader();
+  let buffer;
+  try {
+    buffer = readGlb();
+  } catch (e) {
+    state.error = String(e);
+    $('d123-msg').textContent = L.error + e;
+    return;
+  }
+  loader.parse(
+    buffer,
+    '',
+    (gltf) => {
+      state.root = gltf.scene;
+      scene.add(gltf.scene);
+      state.clips = gltf.animations || [];
+      // GLTFLoader 不帶 animation.extras，改由設定裡依段落順序提供
+      const metas = cfg.clips || [];
+      state.clips.forEach((c, i) => {
+        c.userData = metas[i] || {};
+      });
+      saveRest();
+      state.mixer = new AnimationMixer(gltf.scene);
+      state.mixer.addEventListener('finished', () => {
+        setPlaying(false);
+        syncUi();
+      });
+      clipSel.innerHTML = '';
+      if (state.clips.length === 0) {
+        const opt = document.createElement('option');
+        opt.textContent = L.none;
+        clipSel.appendChild(opt);
+        for (const el of [clipSel, playBtn, replayBtn, loopBox, slider]) el.disabled = true;
+      } else {
+        state.clips.forEach((c, i) => {
+          const opt = document.createElement('option');
+          opt.value = String(i);
+          opt.textContent = c.name || `#${i + 1}`;
+          clipSel.appendChild(opt);
+        });
+      }
+      computeBounds();
+      fit();
+      if (state.clips.length > 0) selectClip(0, false);
+      setPlaying(false);
+      syncUi();
+      state.ready = true;
+      requestAnimationFrame(tick);
+    },
+    (err) => {
+      state.error = String(err && err.message ? err.message : err);
+      $('d123-msg').textContent = L.error + state.error;
+    },
+  );
+}
+
+main();

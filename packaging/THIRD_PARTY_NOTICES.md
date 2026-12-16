@@ -1,33 +1,67 @@
-# 第三方授權聲明
-
-本文件列出 Drawing123D 發佈檔所含第三方元件的授權。Rust 套件清單由 `tools/gen-notices.ps1` 依 `cargo metadata` 產生，請勿手改該區段。
-
-## Open CASCADE Technology 8.0.1（經修改）
-
-授權：LGPL 2.1，加 Open CASCADE 例外條款。
-
-本程式使用 Open CASCADE Technology（OCCT）。目前建置為靜態連結；修改 OCCT 的部分以 `crates/cadrum/patches/` 的修補檔（`pr1.patch`、`pr2.patch`、`pr3.patch`）提供，隨發佈檔一併附上。
-
-> 待 P3-09（OCCT 動態連結）完成後，此段要改寫為動態連結的說明，並說明使用者如何替換 OCCT 動態庫。
-
-OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位於 `OCCT_ROOT`，由打包腳本複製到發佈檔。
-
-## cadrum 0.9.2（vendored）
-
-授權：MIT。全文見 `crates/cadrum/LICENSE`。本專案把它放在 `crates/cadrum`，對 OCCT 的封裝與修補都在該目錄。
-
-## 思源黑體（子集）
-
-授權：SIL Open Font License 1.1。全文見 `crates/ui-kit/assets/fonts/SourceHanSansTC-LICENSE.txt`。
-
-本專案使用的是子集化後的修改版（`SourceHanSansTC-Regular-subset.otf`），不是原始字型檔。
-
-## egui 內建字型（epaint_default_fonts）
-
-授權：SIL Open Font License 1.1 與 Ubuntu Font License 1.0（依字型而定）。
-
-## Rust 套件
-
+# 第三方授權聲明
+
+
+
+本文件列出 Drawing123D 發佈檔所含第三方元件的授權。Rust 套件清單由 `tools/gen-notices.ps1` 依 `cargo metadata` 產生，請勿手改該區段。
+
+
+
+## Open CASCADE Technology 8.0.1（經修改）
+
+
+
+授權：LGPL 2.1，加 Open CASCADE 例外條款。
+
+
+
+本程式使用 Open CASCADE Technology（OCCT）。目前建置為靜態連結；修改 OCCT 的部分以 `crates/cadrum/patches/` 的修補檔（`pr1.patch`、`pr2.patch`、`pr3.patch`）提供，隨發佈檔一併附上。
+
+
+
+> 待 P3-09（OCCT 動態連結）完成後，此段要改寫為動態連結的說明，並說明使用者如何替換 OCCT 動態庫。
+
+
+
+OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位於 `OCCT_ROOT`，由打包腳本複製到發佈檔。
+
+
+
+## cadrum 0.9.2（vendored）
+
+
+
+授權：MIT。全文見 `crates/cadrum/LICENSE`。本專案把它放在 `crates/cadrum`，對 OCCT 的封裝與修補都在該目錄。
+
+
+
+## 思源黑體（子集）
+
+
+
+授權：SIL Open Font License 1.1。全文見 `crates/ui-kit/assets/fonts/SourceHanSansTC-LICENSE.txt`。
+
+
+
+本專案使用的是子集化後的修改版（`SourceHanSansTC-Regular-subset.otf`），不是原始字型檔。
+
+
+
+## egui 內建字型（epaint_default_fonts）
+
+
+
+授權：SIL Open Font License 1.1 與 Ubuntu Font License 1.0（依字型而定）。
+
+
+
+## three.js 0.187.0（離線 HTML 播放器）
+
+授權：MIT，Copyright 2010-2026 Three.js Authors。匯出的動畫 HTML 內嵌由 three.js（含 GLTFLoader、OrbitControls、RoomEnvironment）以 esbuild 0.28.2 打包的播放器，授權聲明保留在 `crates/geom/assets/glb_viewer.js` 檔尾，每個匯出的 HTML 也帶著這段聲明。原始碼與重建方式見 `tools/glb-viewer/README.md`。
+
+## Rust 套件
+
+
+
 <!-- BEGIN RUST PACKAGES（由 tools/gen-notices.ps1 產生，請勿手改此區段） -->
 共 528 個外部 Rust 套件（依名稱排序）。
 
@@ -561,4 +595,5 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | zvariant | 5.15.1 | MIT |
 | zvariant_derive | 5.15.1 | MIT |
 | zvariant_utils | 4.2.0 | MIT |
-<!-- END RUST PACKAGES -->
+<!-- END RUST PACKAGES -->
+

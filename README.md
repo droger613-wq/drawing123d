@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.31.2）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.32.0）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -24,13 +24,16 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 3D 文字：點面任意位置放置，桌面版全掃系統字型資料夾（Windows Fonts＋使用者字型、macOS／Linux 系統與使用者字型），也可載入自訂字型檔（TTF／OTF／TTC，含網頁版）
 - 布林運算、矩形／環狀／路徑陣列、鏡射、對齊
 - STL 網格匯入與網格轉實體
-- 檔案選單「匯入…／匯出…」：格式在檔案對話框下拉選、依副檔名自動判斷（匯入 STL／STEP 一般或組裝／.123dx／SVG／DXF／GLB；匯出 STL／STEP／3MF／GLB／目前視圖 2D SVG、DXF）
+- 檔案選單「匯入…／匯出…」：格式在檔案對話框下拉選、依副檔名自動判斷（匯入 STL／STEP 一般或組裝／.123dx／SVG／DXF／GLB；匯出 STL／STEP／3MF／GLB／離線動畫 HTML／目前視圖 2D SVG、DXF）
 - 截圖解析度：點截圖先選寬高（預設目前顯示、常用預設），以所選解析度重新計算 3D 畫面存 PNG，超過顯示解析度也清晰
 - GLB（glTF 2.0）匯出匯入：公尺、Y 朝上、每物件獨立帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），可直接載入 three.js；匯入的 PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出無損往返
 - 匯出 3MF：情境列「匯出 3MF」把所選物件匯出成多物件＋名稱＋顏色的 3MF（mm 宣告），用切片軟體開啟列印（取代舊的 3D 列印入口）
 - 情境列窄寬自動縮小＋換行：手機直式所有工具都看得到、點得到
 - 材質與渲染（0.3.0）：狀態列「一般／渲染預覽／線框」一鍵切換；渲染預覽有 PBR 材質（金屬度／粗糙度／清漆）、程序環境光（工作室／戶外／室內）、陰影與地面接觸陰影、環境遮蔽（SSAO，可開關）、曝光調整；貼圖材質正式渲染——內建木紋／拉絲金屬／皮革／石材、可上傳自訂貼圖（PNG／JPEG）、GLB 匯入的貼圖與 UV 直接顯示，無 UV 的 CAD 面用 triplanar 三向投影；自訂材質可在材質窗調整金屬度／粗糙度／清漆／貼圖比例，改定義全部已套用物件一起變
 - 個人材質庫與匯入材質（0.31）：材質窗「材質庫…」管理「我的材質」，所有檔案共用（桌面版存在這台電腦、網頁版存在瀏覽器）；「匯入材質…」收 JPG／PNG、PBR 貼圖組（多張圖或 zip）與 GLB，依檔名自動配好底色／法線／粗糙度／金屬度等用途，匯入前顯示解析度建議（超過 1024 建議縮小、偏低或非正方形會提醒），旁邊的預覽可切換球或方塊，改圖的用途或設成不使用時馬上看到效果，有選取物體時物體也跟著即時變（0.31.2）；材質窗「我的材質」點一下就套用，用到的材質跟著 `.d123` 存、在別處開啟自動帶出；整個材質庫可匯出 `.d123mat` 到別台電腦合併；指令列 `drawing123d-cli material` 有同樣功能
+- 動畫錄製（0.32）：工具列「動畫」打開動畫分頁，按「開始錄製」後照平常方式平移、旋轉、縮放、對齊、面貼附或在屬性面板改值，每一步自動記成一筆動作（旋轉保留方向與超過 360° 的角度）；停止後模型回到錄製前的位置，整段一筆復原，錄製中的復原／重做只作用在剛錄的步驟；可接續錄製、播放預覽（一次／循環／往返、拖曳時間、歸位，不改模型）、「設為目前位置」把某一秒的姿態寫回模型；STEP 組裝可只移動其中一個零件；動畫分頁有段落清單（改名、複製、刪除、排序、產生反向段落）、時間軸（點選跳到某一秒）、動作清單（多選後上下移、反向、複製、貼到選取物件、合併／解除合併、暫停、刪除）與動作編輯器（起始規則「與上一步同時／前組完成後」、延遲、時長、速度曲線、參照座標、數值），每筆動作各自調速度；目標被刪除時標示失效並可重新指定；「爆炸圖轉動畫」把爆炸圖變成可編輯的段落（不改爆炸百分比，改設定後可重新產生）；「更新動畫起始姿態」以模型目前位置為起點；「沿路徑移動」在畫面上依序點草圖的線、弧或曲線組成路徑，可跨多張草圖、不同平面，段落可調順序、反轉走向、插入直線補段或自動串接，斷開時標出第幾段、相距多少（不自動補線），可選對齊起點或保留目前偏移、維持方向或沿切線轉向，改草圖後路徑跟著變；指令列 `anim_clip_add`／`anim_action_add`／`anim_path_add` 建立同樣的段落，`anim_action_edit`、`anim_group`、`anim_clip_reverse`、`anim_from_explode` 等指令可做同樣的編輯，`query --anim`、`query --clip <id> --t <秒>` 查排程與姿態
+- 動畫輸出（0.32）：「匯出…」選 HTML，或在動畫分頁按「匯出 HTML…」，勾選要放的段落（單段或多段）與播放器語言，存成一個 HTML 檔：模型、動畫與 three.js 播放器都在檔案裡，斷網直接用瀏覽器開就能旋轉、播放、暫停、重播、拖曳時間軸與切換段落；匯出 GLB 時可勾段落輸出含 glTF 動畫的 GLB（保留父子階層、重複零件共用網格、公尺 Y 朝上），全部取消就是原本的靜態 GLB；指令列 `export --out a.html`、`export --out a.glb --clip all` 輸出同樣的檔案
+- PNG 連續圖（0.32）：動畫分頁按「輸出連續圖…」，選段落、每秒格數（30、29.97 或 30000/1001）與尺寸，用目前的 3D 畫面（同樣的鏡頭、材質與光線，不含選取框、控制把手與提示）逐格輸出 `frame_0001.png` 起的 PNG 與 `frames.json`，可再用剪輯軟體或 ffmpeg 合成影片；第 i 格在 i/fps 秒、不含結尾（5 秒 30 fps 是 150 格）；桌面版存進以段落命名的資料夾，中斷後同設定再輸出會檢查已完成的圖並補做缺的，設定不同另開新資料夾、不動舊檔；網頁版打包成 ZIP 下載（很大時分成幾包），關掉分頁後不能接續；指令列 `frames` 不用 GPU 輸出同樣的檔名與紀錄
 - 讀取舊版 `.123dx` 檔案
 - 量測與尺寸標註
 - 單位切換：狀態列按鈕切換 mm／cm／m／km／in／ft／mi（內部幾何永遠 mm、每文件記住單位、輸入可加後綴如 `2in`）；STL 匯入假設單位與匯出單位、SVG／DXF 匯出跟隨顯示單位、STEP 維持 mm 宣告
@@ -82,6 +85,11 @@ drawing123d-cli material import Brick.zip --name 紅磚                # 匯入�
 drawing123d-cli material list                                       # 列出個人材質庫
 drawing123d-cli material apply result.d123 --material 紅磚 --id s_2 --in-place  # 套用到物件，材質跟著專案存
 drawing123d-cli material export --out mine.d123mat                  # 整庫匯出；另一台用 material merge mine.d123mat
+drawing123d-cli query result.d123 --anim                             # 列出動畫段落與每筆動作的時間區間
+drawing123d-cli query result.d123 --clip clip_15 --t 2.5             # 動畫在 2.5 秒時各物件的位置與角度
+drawing123d-cli export result.d123 --out result.html                 # 離線動畫播放檔（全部段落；--lang en 英文介面）
+drawing123d-cli export result.d123 --out result.glb --clip all       # 含動畫的 GLB（--clip 可重複，填 id 或名稱）
+drawing123d-cli frames result.d123 --clip clip_15 --out frames      # PNG 連續圖（預設 30 fps、1280x720；ffmpeg -framerate 30 -i frames/frame_%04d.png out.mp4）
 ```
 
 `drawing123d-cli ops` 會列出全部操作，`drawing123d-cli --help` 有完整說明。
@@ -100,7 +108,7 @@ Drawing123D 有三種 AI 畫圖方式：桌面版內建 AI 面板、MCP server�
 另外三項 0.28.0 新增：
 
 - **內建 AI 面板（桌面版）**：工具列「AI 畫圖」開啟右側面板。支援 OpenAI 相容協定（自訂 base URL，可接 OpenAI、Gemini 相容端點、DeepSeek、Groq、OpenRouter、本機 Ollama／LM Studio 等）與 Anthropic 原生協定，無預設供應商，服務網址與模型由你填；API key 存入作業系統鑰匙圈（Windows 認證管理員／macOS 鑰匙圈／Linux Secret Service），不寫入專案檔，本機服務可留空。描述模型後，AI 產生的 ops 會先試跑並顯示預覽（摘要、幾何檢查、預覽圖與 token 用量），按「套用」才寫入，整批一次復原可退回；出錯自動回饋 AI 修正重試。網頁版第一期不支援面板（入口會顯示原因）。
-- **MCP server**：`drawing123d-cli mcp [--root DIR]` 以 stdio 提供 MCP 工具（new／info／run／query／ops／export／snapshot／lint），Claude Code、Claude Desktop 等 MCP 用戶端可直接連線畫圖；`--root` 是檔案沙箱（預設目前目錄），路徑逃逸會被拒絕。設定範例見 `skills/drawing123d/SKILL.md` 的 MCP 章節。
+- **MCP server**：`drawing123d-cli mcp [--root DIR]` 以 stdio 提供 MCP 工具（new／info／run／query／ops／export／snapshot／frames／lint），Claude Code、Claude Desktop 等 MCP 用戶端可直接連線畫圖；`--root` 是檔案沙箱（預設目前目錄），路徑逃逸會被拒絕。設定範例見 `skills/drawing123d/SKILL.md` 的 MCP 章節。
 - **語意選擇器與幾何檢查（lint）**：圓角／倒角／薄殼／推拉面／邊微調可用 `top_face`、`vertical_edges`、`face_near` 等語意名稱選面選邊（`query --select` 可先驗證）；`drawing123d-cli lint <file>`（或面板檢查按鈕）報告薄壁（raycast 量測）、干涉（布林交集確認）、小圓角／小孔、非水密、重名等問題，只報告不阻擋，門檻可覆寫、`--strict` 時警告也回非零結束碼。
 
 ### 指令列工具在哪裡

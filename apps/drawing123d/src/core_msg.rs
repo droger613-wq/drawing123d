@@ -321,6 +321,14 @@ const EXACT: &[(&str, &str)] = &[
     ("爆炸方向或距離不正確", "err.core_session.explode_bad_override"),
     ("找不到要設定爆炸方向的實例", "err.core_session.explode_missing"),
     ("爆炸狀態下不能對齊或面貼附，請先歸位（爆炸 0%）再擺放", "err.core_session.explode_blocked"),
+    // 0.32.0：動畫段落與錄製（帶名稱、數量的在 PATTERNS）
+    ("已移動零件", "msg.core_session.instance_moved"),
+    ("動畫順序沒有變更", "msg.core_session.anim_order_unchanged"),
+    ("已調整動畫順序", "msg.core_session.anim_reordered"),
+    ("這段動畫沒有帶動任何物件", "msg.core_session.anim_no_targets"),
+    ("零件擺放矩陣無效", "err.core_session.instance_matrix_bad"),
+    ("找不到組裝實例", "err.core_session.instance_missing"),
+    ("時間必須為有限數值", "err.core_session.anim_time_bad"),
     // V0.20 階段 4：挖孔與共用孔規格（session/doc 新增訊息；帶變數的在 PATTERNS）
     ("已刪除孔", "msg.core_session.hole_deleted"),
     // 真螺紋牙型：退回底孔／牙數上限提示（doc thread_notice，session 串接）
@@ -426,6 +434,8 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已匯出目前視圖為 2D ", "（", "×", " mm）：", ""], "msg.core_engine.exported_2d"),
     (&["已匯出 STEP：", ""], "msg.core_engine.exported_step"),
     (&["已匯出 STL：", ""], "msg.core_engine.exported_stl"),
+    (&["已匯出 GLB：", ""], "msg.core_engine.exported_glb"),
+    (&["已匯出 HTML：", ""], "msg.core_engine.exported_html"),
     (&["寫入 ", " 失敗：", ""], "err.core_engine.write_2d"),
     // I18N-08：布林運算、形體計算失敗
     (&["網格運算失敗（", "）"], "err.core_engine.mesh_bool_failed"),
@@ -474,6 +484,14 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["正在編輯共用孔「", "」草圖：改完按「完成編輯」存回零件庫，全部已挖洞一起重挖"], "msg.core_session.shared_edit_begin"),
     (&["已取消編輯共用孔「", "」草圖，保留原外型"], "msg.core_session.shared_edit_cancelled"),
     (&["仍有 ", " 個已挖洞使用這個共用孔，無法刪除；請先刪除那些洞"], "err.core_session.shared_in_use"),
+    // 0.32.0：動畫段落
+    (&["動畫「", "」沒有變更"], "msg.core_session.anim_unchanged"),
+    (&["已更新動畫「", "」"], "msg.core_session.anim_updated"),
+    (&["已新增動畫「", "」"], "msg.core_session.anim_added"),
+    (&["已刪除動畫「", "」"], "msg.core_session.anim_deleted"),
+    (&["找不到動畫段落 ", ""], "err.core_session.anim_clip_missing"),
+    (&["已把 ", " 個物件設為動畫在 ", " 秒的位置"], "msg.core_session.anim_pose_applied"),
+    (&["已把 ", " 個物件設為動畫在 ", " 秒的位置（", " 個含斜切，已近似）"], "msg.core_session.anim_pose_applied_approx"),
     // [PATTERNS 結尾]
 ];
 

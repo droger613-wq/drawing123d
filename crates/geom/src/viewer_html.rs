@@ -1,0 +1,140 @@
+//! 離線單檔 HTML（0.32.0，規劃 6.1）：把 GLB、檢視器與設定內嵌成一份
+//! HTML，斷網直接開本機檔即可旋轉、播放、暫停、重播、拖曳時間軸與換段。
+//!
+//! 檢視器：three.js 0.187.0（MIT）的 WebGLRenderer、GLTFLoader、
+//! OrbitControls、RoomEnvironment，加上 `tools/glb-viewer/src/viewer.js`，
+//! 以 esbuild 打包成單一 IIFE（`assets/glb_viewer.js`，授權聲明保留在檔尾）。
+//! 檢視器與 GLB 寫出器分開維護：重建檢視器只需在 `tools/glb-viewer` 執行
+//! `npm install && npm run build`。
+
+use serde_json::{Value, json};
+
+/// 打包好的檢視器（three.js 0.187.0，MIT）。
+pub const VIEWER_JS: &str = include_str!("../assets/glb_viewer.js");
+/// 檢視器使用的 three.js 版本。
+pub const THREE_VERSION: &str = "0.187.0";
+
+/// HTML 介面語言。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewerLang {
+    ZhTw,
+    En,
+}
+
+impl ViewerLang {
+    pub fn from_code(code: &str) -> Self {
+        if code.to_ascii_lowercase().starts_with("zh") {
+            ViewerLang::ZhTw
+        } else {
+            ViewerLang::En
+        }
+    }
+
+    fn tag(self) -> &'static str {
+        match self {
+            ViewerLang::ZhTw => "zh-TW",
+            ViewerLang::En => "en",
+        }
+    }
+}
+
+/// 在 `<script>` 內嵌文字時避免提早結束標籤。
+fn script_safe(s: &str) -> String {
+    s.replace("</", "<\\/")
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// 組成單檔 HTML。`clips` 依 GLB `animations` 的順序列出各段的附加資料
+/// （播放模式、原段長等；GLTFLoader 不讀 animation.extras，所以另外帶）。
+pub fn viewer_html(glb: &[u8], title: &str, lang: ViewerLang, clips: &[Value]) -> String {
+    let config = json!({
+        "lang": lang.tag(),
+        "title": title,
+        "clips": clips,
+        "three": THREE_VERSION,
+        "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
+    });
+    let glb_b64 = crate::b64::encode(glb);
+    let title = html_escape(title);
+    let mut out = String::with_capacity(VIEWER_JS.len() + glb_b64.len() + 4096);
+    out.push_str("<!DOCTYPE html>\n<html lang=\"");
+    out.push_str(lang.tag());
+    out.push_str("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"generator\" content=\"");
+    out.push_str(concat!("Drawing123D ", env!("CARGO_PKG_VERSION")));
+    out.push_str("\">\n<title>");
+    out.push_str(&title);
+    out.push_str("</title>\n<style>\n");
+    out.push_str(STYLE);
+    out.push_str("</style>\n</head>\n<body>\n<div id=\"d123-view\"></div>\n<div id=\"d123-bar\">\n<span class=\"d123-title\">");
+    out.push_str(&title);
+    out.push_str("</span>\n");
+    out.push_str(BAR);
+    out.push_str("</div>\n<div id=\"d123-help\"></div>\n<div id=\"d123-msg\"></div>\n<script id=\"d123-config\" type=\"application/json\">");
+    out.push_str(&script_safe(&config.to_string()));
+    out.push_str("</script>\n<script id=\"d123-glb\" type=\"application/octet-stream\">");
+    out.push_str(&glb_b64);
+    out.push_str("</script>\n<script>\n");
+    // 打包檔不含 `</`（測試確認），原樣內嵌
+    out.push_str(VIEWER_JS);
+    out.push_str("\n</script>\n</body>\n</html>\n");
+    out
+}
+
+const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;color:#1f2933;background:#eef1f5}
+#d123-view{position:absolute;inset:0 0 52px 0}
+#d123-view canvas{width:100%;height:100%;display:block}
+#d123-bar{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 12px;box-sizing:border-box;background:#fff;border-top:1px solid #d5dbe3}
+#d123-bar button,#d123-bar select{font:inherit;padding:5px 10px;border:1px solid #c3ccd8;border-radius:6px;background:#f7f9fb;cursor:pointer}
+#d123-bar button:disabled,#d123-bar select:disabled{opacity:.5;cursor:default}
+#d123-time{flex:1;min-width:80px}
+#d123-time-label{font-variant-numeric:tabular-nums;min-width:110px;text-align:right}
+.d123-title{font-weight:600;max-width:22%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#d123-help{position:absolute;left:12px;top:10px;font-size:12px;color:#5b6775;pointer-events:none}
+#d123-msg{position:absolute;left:12px;top:32px;color:#b42318}
+@media (max-width:640px){.d123-title,#d123-help{display:none}#d123-time-label{min-width:0}}
+"#;
+
+const BAR: &str = r#"<label><span id="d123-clip-label"></span> <select id="d123-clip"></select></label>
+<button id="d123-play" type="button"></button>
+<button id="d123-replay" type="button"></button>
+<label><input id="d123-loop" type="checkbox"> <span id="d123-loop-label"></span></label>
+<input id="d123-time" type="range" min="0" max="0" step="0.001" value="0">
+<span id="d123-time-label"></span>
+<button id="d123-fit" type="button"></button>
+"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn html_內嵌模型與檢視器_不提早結束_script() {
+        let glb = b"glTF\x02\x00\x00\x00 </script> test".to_vec();
+        let html = viewer_html(
+            &glb,
+            "門 <A&B>",
+            ViewerLang::ZhTw,
+            &[json!({"d123_loop_mode": "once"})],
+        );
+        assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(html.contains("<html lang=\"zh-TW\">"));
+        assert!(html.contains("<title>門 &lt;A&amp;B&gt;</title>"));
+        assert!(html.contains(&crate::b64::encode(&glb)));
+        // 每段 script 只有自己的結束標籤
+        assert_eq!(html.matches("</script>").count(), 3);
+        // 不需外部資源（離線）
+        assert!(!html.contains("src=\"http"));
+        assert!(!html.contains("href=\"http"));
+        assert!(html.contains("Three.js Authors"));
+        assert!(html.contains("SPDX-License-Identifier: MIT"));
+        assert!(!VIEWER_JS.contains("</"));
+        assert_eq!(ViewerLang::from_code("en-US"), ViewerLang::En);
+        assert_eq!(ViewerLang::from_code("zh-TW"), ViewerLang::ZhTw);
+    }
+}

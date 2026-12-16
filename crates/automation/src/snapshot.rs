@@ -7,6 +7,8 @@ use crate::{project, Api, ApiError, Code};
 use geom::sketch::sample_entity;
 use kernel_api::GeometryKernel;
 use serde_json::{json, Value};
+use doc::{Doc, FlatSketch, FlatSolid};
+use geom::DisplayMesh;
 
 const MIN_SIDE: u32 = 64;
 const MAX_SIDE: u32 = 4096;
@@ -52,50 +54,12 @@ impl Api {
         for f in flat.iter().filter(|f| picked(f.top_id, f.id)) {
             objects += 1;
             let out = self.kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
-            let m = &out.mesh;
-            let world = f.world.to_cols_array();
-            let color = parse_color(&f.color);
-            // 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設
-            let mat = match session.doc.resolve_custom(f.mat) {
-                Some(c) => TriMat { metalness: c.metallic, roughness: c.roughness, emissive: c.emissive },
-                None => match f.mat {
-                    Some(m) => { let p = geom::material::material_preset(&m.preset); TriMat { metalness: p.metalness, roughness: p.roughness, emissive: [0.0; 3] } }
-                    None => TriMat::default(),
-                },
-            };
-            let pos = |i: u32| {
-                let i = i as usize * 3;
-                xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])
-            };
-            for t in m.indices.chunks_exact(3) {
-                scene.triangles.push(([pos(t[0]), pos(t[1]), pos(t[2])], color, mat));
-            }
-            if a.render { continue; }
-            for seg in m.edges.chunks_exact(6) {
-                let p = |k: usize| xform(&world, [seg[k] as f64, seg[k + 1] as f64, seg[k + 2] as f64]);
-                scene.lines.push(([p(0), p(3)], EDGE_COLOR));
-            }
+            push_solid(&mut scene, &out.mesh, f, &session.doc);
         }
 
         for s in sketches.iter().filter(|s| picked(s.top_id, s.node.id.as_str())) {
             objects += 1;
-            let world = s.world.to_cols_array();
-            // 與 export 相同：2D 面取輪廓，一般草圖取樣每個實體
-            let polylines: Vec<Vec<[f64; 2]>> = match &s.node.face_contours {
-                Some(cs) => cs
-                    .iter()
-                    .filter(|c| c.len() >= 2)
-                    .map(|c| c.iter().copied().chain(std::iter::once(c[0])).collect())
-                    .collect(),
-                None => s.node.entities.iter().map(|e| sample_entity(e, 64)).filter(|p| p.len() >= 2).collect(),
-            };
-            for pl in polylines {
-                for pair in pl.windows(2) {
-                    let a = xform(&world, [pair[0][0], pair[0][1], 0.0]);
-                    let b = xform(&world, [pair[1][0], pair[1][1], 0.0]);
-                    scene.lines.push(([a, b], SKETCH_COLOR));
-                }
-            }
+            push_sketch(&mut scene, s);
         }
 
         let rgba = render(&scene, dir, up, width, height);
@@ -113,6 +77,56 @@ impl Api {
             "render": a.render,
         });
         Ok((result, png))
+    }
+}
+
+/// 實體的三角形（與邊線，渲染模式不畫）加進場景，位置套 `f.world`。
+pub(crate) fn push_solid(scene: &mut Scene, m: &DisplayMesh, f: &FlatSolid<'_>, doc: &Doc) {
+    let world = f.world.to_cols_array();
+    let color = parse_color(&f.color);
+    // 材質數值（渲染模式用）：自訂材質優先，否則 preset，否則預設
+    let mat = match doc.resolve_custom(f.mat) {
+        Some(c) => TriMat { metalness: c.metallic, roughness: c.roughness, emissive: c.emissive },
+        None => match f.mat {
+            Some(m) => { let p = geom::material::material_preset(&m.preset); TriMat { metalness: p.metalness, roughness: p.roughness, emissive: [0.0; 3] } }
+            None => TriMat::default(),
+        },
+    };
+    let pos = |i: u32| {
+        let i = i as usize * 3;
+        xform(&world, [m.positions[i] as f64, m.positions[i + 1] as f64, m.positions[i + 2] as f64])
+    };
+    for t in m.indices.chunks_exact(3) {
+        scene.triangles.push(([pos(t[0]), pos(t[1]), pos(t[2])], color, mat));
+    }
+    if scene.render { return; }
+    for seg in m.edges.chunks_exact(6) {
+        let p = |k: usize| xform(&world, [seg[k] as f64, seg[k + 1] as f64, seg[k + 2] as f64]);
+        scene.lines.push(([p(0), p(3)], EDGE_COLOR));
+    }
+}
+
+/// 草圖的取樣折線（草圖平面座標）：2D 面取輪廓，一般草圖取樣每個實體（與 export 相同）。
+pub(crate) fn sketch_polylines(s: &FlatSketch<'_>) -> Vec<Vec<[f64; 2]>> {
+    match &s.node.face_contours {
+        Some(cs) => cs
+            .iter()
+            .filter(|c| c.len() >= 2)
+            .map(|c| c.iter().copied().chain(std::iter::once(c[0])).collect())
+            .collect(),
+        None => s.node.entities.iter().map(|e| sample_entity(e, 64)).filter(|p| p.len() >= 2).collect(),
+    }
+}
+
+/// 草圖線段加進場景，位置套 `s.world`。
+pub(crate) fn push_sketch(scene: &mut Scene, s: &FlatSketch<'_>) {
+    let world = s.world.to_cols_array();
+    for pl in sketch_polylines(s) {
+        for pair in pl.windows(2) {
+            let a = xform(&world, [pair[0][0], pair[0][1], 0.0]);
+            let b = xform(&world, [pair[1][0], pair[1][1], 0.0]);
+            scene.lines.push(([a, b], SKETCH_COLOR));
+        }
     }
 }
 
@@ -143,7 +157,7 @@ fn parse_color(s: &str) -> [u8; 3] {
 }
 
 /// 世界矩陣（列主序的 glam 欄向量格式）套用到一點。
-fn xform(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
+pub(crate) fn xform(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
     [
         m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
         m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],

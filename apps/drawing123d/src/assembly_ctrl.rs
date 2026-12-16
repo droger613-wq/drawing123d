@@ -648,6 +648,10 @@ impl App {
 
     /// 目前顯示用的爆炸百分比：拖動中用預覽值，否則用文件值。
     pub(crate) fn explode_percent(&self) -> f64 {
+        // 錄製或預覽動畫時不顯示爆炸（見 anim_ctrl.rs）
+        if self.anim.suppresses_explode() {
+            return 0.0;
+        }
         self.assembly.explode_preview.unwrap_or(self.session.doc.explode_percent)
     }
 

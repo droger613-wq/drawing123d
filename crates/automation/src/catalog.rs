@@ -774,6 +774,212 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"add_constraint_replacing","sketch_id":"$草圖","constraint":{"type":"radius","circle":"e_2","value":6},"disable_ids":["c_1"]}"#,
     },
     OpDoc {
+        name: "anim_clip_add",
+        summary: "建立空的動畫段落（不改模型位置）。新段落 id 出現在 created，可用 as 綁別名，接著用 anim_action_add 加動作；桌面與網頁版的動畫分頁會列出同一份段落。段落、動作與時間用 query --anim 查，某一秒的各物件姿態用 query --clip <id> --t <秒> 查。",
+        params: &[
+            p("name", "string", true, "段落名稱，例如「開門」"),
+            p("loop_mode", "string", false, "播放方式：once 播一次、loop 循環、ping_pong 往返").default("\"once\"").values(&["once", "loop", "ping_pong"]),
+            p("export_repeats", "u32", false, "匯出循環／往返時的次數（大於 0）").default("1"),
+        ],
+        example: r#"{"op":"anim_clip_add","name":"開門","as":"開門"}"#,
+    },
+    OpDoc {
+        name: "anim_action_add",
+        summary: "在段落最後加入一筆動作，等同桌面版錄製一步（不改模型位置）。motion.type：move 平移 delta；rotate 繞 pivot、axis 轉 angle_deg（可超過 360°，正負有方向）；scale 沿物件自身三軸縮放 factor（pivot 省略＝各自原點）；pose 每個目標各自的變化 items（[{target:{kind:node,id}|{kind:instance,assembly_id,instance_id}, motion:{translate,axis,angle_deg,pivot,scale}}]）；dwell 停留（沿路徑移動用 anim_path_add）。向量與樞軸在 frame 參照系中：parent（預設，父群組或組裝座標，跟著父層走）、local（物件開始時的局部軸）、world。start：after_previous（預設，等前一組完成）或 with_previous（與上一筆同時，形成平行組）。第一次被帶動的物件以目前模型位置作為段落起始姿態。新動作 id 出現在 created。",
+        params: &[
+            p("clip_id", "string", true, "段落 id（anim_clip_add 的 created 或別名）"),
+            p("motion", "object", true, "動作內容，例如 {\"type\":\"rotate\",\"axis\":[0,0,1],\"angle_deg\":90,\"pivot\":[0,0,0]}、{\"type\":\"move\",\"delta\":[0,-300,0]}、{\"type\":\"scale\",\"factor\":[2,2,2]}、{\"type\":\"dwell\"}"),
+            p("targets", "array", false, "目標：節點寫 {\"id\":\"…\"}（實體、草圖、群組、零件庫實例、整個組裝），STEP 組裝內的零件寫 {\"assembly_id\":\"…\",\"instance_id\":\"…\"}；dwell 與 pose 可省略"),
+            p("name", "string", false, "動作名稱（顯示用）"),
+            p("frame", "string", false, "參照座標系").default("\"parent\"").values(&["parent", "local", "world"]),
+            p("duration", "f64", false, "時長（秒，大於 0）").default("1"),
+            p("start", "string", false, "起始規則").default("\"after_previous\"").values(&["after_previous", "with_previous"]),
+            p("delay", "f64", false, "延遲（秒，大於等於 0）").default("0"),
+            p("easing", "string", false, "速度曲線").default("\"linear\"").values(&["linear", "ease_in_out"]),
+            p("reversed", "bool", false, "反向播放：從終點回到起點（例如關門）").default("false"),
+        ],
+        example: r#"{"op":"anim_action_add","clip_id":"$開門","targets":[{"id":"$左門"}],"motion":{"type":"rotate","axis":[0,0,1],"angle_deg":90,"pivot":[0,0,0]},"duration":1.5}"#,
+    },
+    OpDoc {
+        name: "apply_anim_pose",
+        summary: "把段落在 t 秒的姿態寫回模型位置（桌面版「設為目前位置」），單筆復原；段落本身不變。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("t", "f64", true, "時間（秒，超出段落長度時取頭尾）"),
+        ],
+        example: r#"{"op":"apply_anim_pose","clip_id":"$開門","t":1.5}"#,
+    },
+    OpDoc {
+        name: "anim_action_edit",
+        summary: "修改一筆動作（含合併動作裡的子動作），沒給的欄位不變，單筆復原。改 targets 可重新指定失效的目標；disabled 暫停或恢復；reversed 反向。合併動作只能改名稱、起始規則、延遲、速度曲線、反向與暫停。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("action_id", "string", true, "動作 id（query --anim 查）"),
+            p("name", "string", false, "動作名稱"),
+            p("targets", "array", false, "新目標，寫法同 anim_action_add"),
+            p("motion", "object", false, "新的動作內容，寫法同 anim_action_add"),
+            p("frame", "string", false, "參照座標系").values(&["parent", "local", "world"]),
+            p("duration", "f64", false, "時長（秒，大於 0）"),
+            p("start", "string", false, "起始規則").values(&["after_previous", "with_previous"]),
+            p("delay", "f64", false, "延遲（秒，大於等於 0）"),
+            p("easing", "string", false, "速度曲線").values(&["linear", "ease_in_out"]),
+            p("reversed", "bool", false, "反向播放"),
+            p("disabled", "bool", false, "暫停這筆（播放時略過）"),
+        ],
+        example: r#"{"op":"anim_action_edit","clip_id":"$開門","action_id":"$開門動作","duration":5,"easing":"ease_in_out"}"#,
+    },
+    OpDoc {
+        name: "anim_action_delete",
+        summary: "刪除動作（可多筆、可在合併動作裡），單筆復原。不再用到的物件從段落起始姿態移除。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("action_ids", "[string]", true, "要刪的動作 id"),
+        ],
+        example: r#"{"op":"anim_action_delete","clip_id":"$開門","action_ids":["$開門動作"]}"#,
+    },
+    OpDoc {
+        name: "anim_action_move",
+        summary: "調整動作順序：移到同一層的 index（0 起算，超過就放最後），單筆復原。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("action_id", "string", true, "動作 id"),
+            p("index", "usize", true, "新位置（0 起算）"),
+        ],
+        example: r#"{"op":"anim_action_move","clip_id":"$開門","action_id":"$開門動作","index":0}"#,
+    },
+    OpDoc {
+        name: "anim_action_reverse",
+        summary: "反向：只給一筆就翻轉它的反向旗標（例如開門變關門）；給同一層連續多筆就整串倒過來，順序與時間鏡射，平行與延遲保留。單筆復原。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("action_ids", "[string]", true, "動作 id（多筆時要同一層連續）"),
+        ],
+        example: r#"{"op":"anim_action_reverse","clip_id":"$開門","action_ids":["$開門動作"]}"#,
+    },
+    OpDoc {
+        name: "anim_action_copy",
+        summary: "複製動作並貼到段落最後（同一層連續的幾筆），新動作 id 出現在 created。可貼到另一段落（to_clip_id），或改成新的目標（targets，合併動作裡的子動作一起換，姿態動作不換）。樞軸與方向不變，貼到別的零件前先確認中心是否合適。",
+        params: &[
+            p("clip_id", "string", true, "來源段落 id"),
+            p("action_ids", "[string]", true, "要複製的動作 id"),
+            p("to_clip_id", "string", false, "貼到哪個段落（省略＝同一段落）"),
+            p("targets", "array", false, "換成的新目標，寫法同 anim_action_add"),
+        ],
+        example: r#"{"op":"anim_action_copy","clip_id":"$開門","action_ids":["$開門動作"],"targets":[{"id":"$右門"}]}"#,
+    },
+    OpDoc {
+        name: "anim_group",
+        summary: "把同一層連續的幾筆動作合併成一個合併動作（盡量保持原本時間），合併動作 id 出現在 created。合併動作整組可以一起延遲、反向、暫停。單筆復原。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("action_ids", "[string]", true, "要合併的動作 id（同一層、連續）"),
+            p("name", "string", false, "合併動作名稱"),
+        ],
+        example: r#"{"op":"anim_group","clip_id":"$開門","action_ids":["$開門動作","$拉抽屜"],"name":"開櫃"}"#,
+    },
+    OpDoc {
+        name: "anim_ungroup",
+        summary: "解除合併動作，子動作放回原位置（時間不變），單筆復原。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("action_id", "string", true, "合併動作 id"),
+        ],
+        example: r#"{"op":"anim_ungroup","clip_id":"$開門","action_id":"$開櫃"}"#,
+    },
+    OpDoc {
+        name: "anim_clip_rename",
+        summary: "改動畫段落名稱，單筆復原。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("name", "string", true, "新名稱"),
+        ],
+        example: r#"{"op":"anim_clip_rename","clip_id":"$開門","name":"打開左門"}"#,
+    },
+    OpDoc {
+        name: "anim_clip_copy",
+        summary: "複製整個段落（動作換新 id），新段落 id 出現在 created。改副本不影響原段。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("name", "string", false, "副本名稱（省略＝原名加「（副本）」）"),
+        ],
+        example: r#"{"op":"anim_clip_copy","clip_id":"$開門","as":"開門副本"}"#,
+    },
+    OpDoc {
+        name: "anim_clip_delete",
+        summary: "刪除動畫段落（模型位置不變），單筆復原。",
+        params: &[p("clip_id", "string", true, "段落 id")],
+        example: r#"{"op":"anim_clip_delete","clip_id":"$開門"}"#,
+    },
+    OpDoc {
+        name: "anim_clip_reorder",
+        summary: "調整段落順序（0 起算），單筆復原。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("index", "usize", true, "新位置（0 起算）"),
+        ],
+        example: r#"{"op":"anim_clip_reorder","clip_id":"$開門","index":0}"#,
+    },
+    OpDoc {
+        name: "anim_clip_reverse",
+        summary: "建立反向段落（開門→關門）：新段落從原段的結束姿態開始，t 秒的姿態等於原段 T − t 秒（T 是總長），同時動作、延遲與停留都保留。新段落 id 出現在 created；同一物件上同時進行又不能交換的動作只能近似，訊息會註明。",
+        params: &[
+            p("clip_id", "string", true, "原段落 id"),
+            p("name", "string", false, "新段落名稱（省略＝原名加「（反向）」）"),
+        ],
+        example: r#"{"op":"anim_clip_reverse","clip_id":"$開門","name":"關門","as":"關門"}"#,
+    },
+    OpDoc {
+        name: "anim_clip_play",
+        summary: "改段落播放設定：循環方式與匯出重複次數，單筆復原。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("loop_mode", "string", false, "播放方式").values(&["once", "loop", "ping_pong"]),
+            p("export_repeats", "u32", false, "匯出循環／往返時的次數（大於 0）"),
+        ],
+        example: r#"{"op":"anim_clip_play","clip_id":"$開門","loop_mode":"ping_pong","export_repeats":2}"#,
+    },
+    OpDoc {
+        name: "anim_clip_update_start",
+        summary: "更新動畫起始姿態：段落用到的物件改以目前模型位置作為起點（整櫃移位或改擺放後用），單筆復原。",
+        params: &[p("clip_id", "string", true, "段落 id")],
+        example: r#"{"op":"anim_clip_update_start","clip_id":"$開門"}"#,
+    },
+    OpDoc {
+        name: "anim_from_explode",
+        summary: "爆炸圖轉動畫：依目前的爆炸設定（方向、距離覆寫、參與對象）產生一筆每件平行移動的姿態動作，不改文件的爆炸百分比。沒給 clip_id 就建新段落（id 出現在 created）；給 clip_id 就加到該段最後；同時給 action_id 就重新產生那筆（保留 id、名稱與時間，百分比沒給就沿用原本的）。",
+        params: &[
+            p("percent", "f64", false, "爆炸百分比（0 到 100，不含 0）").default("100"),
+            p("duration", "f64", false, "時長（秒，大於 0）").default("1"),
+            p("clip_id", "string", false, "加到哪個段落（省略＝建新段落）"),
+            p("name", "string", false, "新段落名稱（省略＝「爆炸」），或給 clip_id 時當動作名稱"),
+            p("action_id", "string", false, "要重新產生的爆炸動作 id（要同時給 clip_id）"),
+        ],
+        example: r#"{"op":"anim_from_explode","percent":100,"duration":2,"name":"爆炸展示","as":"爆炸"}"#,
+    },
+    OpDoc {
+        name: "anim_path_add",
+        summary: "沿路徑移動（加到段落最後）：依序列出草圖圖元串成一條路徑，可跨多張草圖、不同平面，所以途中可以換方向。圖元 id 用 info 查草圖的 entities。各段走向預設自動判斷（任何一段寫了 reversed 就照你給的）；兩段端點相距超過 join_tol 會回錯誤並指出段號與距離，不會自動補線，要接就在兩段之間放 {\"kind\":\"bridge\"}（只屬於動畫的直線）。多個目標共用一個基準點（預設所有目標的包圍盒中心），整組一起移動、彼此間距不變。align_start 為 true 時基準點先對齊路徑起點，false（預設）保留目前偏移、路徑形狀平移到基準點。orient 預設固定朝向；{\"mode\":\"tangent\",\"forward\":[0,1,0],\"up\":[0,0,1]} 沿切線轉向（forward 是物件的前進軸、up 是世界向上軸）。草圖之後改形狀，動畫會跟著新形狀；斷開或刪除時 query --anim 會標出。新動作 id 出現在 created。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("targets", "array", true, "目標，寫法同 anim_action_add"),
+            p("segments", "array", true, "依序的路徑段：{\"sketch_id\":…,\"entity_id\":…,\"reversed\":false} 或 {\"kind\":\"bridge\"}"),
+            p("auto_extend", "bool", false, "從最後一段往後自動串接相接的圖元（跨草圖，遇分岔、斷點或閉環停）").default("false"),
+            p("auto_orient", "bool", false, "自動判斷每段走向（省略＝沒有任何一段寫 reversed 時才自動）"),
+            p("join_tol", "f64", false, "端點接合容差（mm）").default("0.01"),
+            p("closed_start", "f64", false, "閉環路徑的起點（沿弧長比例 0 到 1）").default("0"),
+            p("base", "[f64;3]", false, "基準點（世界座標，以模型目前位置；省略＝目標包圍盒中心）"),
+            p("align_start", "bool", false, "基準點先對齊路徑起點").default("false"),
+            p("orient", "object", false, "朝向：{\"mode\":\"fixed\"} 或 {\"mode\":\"tangent\",\"forward\":[0,1,0],\"up\":[0,0,1]}"),
+            p("name", "string", false, "動作名稱"),
+            p("duration", "f64", false, "時長（秒，大於 0）").default("1"),
+            p("start", "string", false, "after_previous（預設）或 with_previous").values(&["after_previous", "with_previous"]),
+            p("delay", "f64", false, "延遲（秒）").default("0"),
+            p("easing", "string", false, "速度曲線，控制時間與行進距離的關係").values(&["linear", "ease_in_out"]),
+            p("reversed", "bool", false, "反向走（從終點走回起點）").default("false"),
+        ],
+        example: r#"{"op":"anim_path_add","clip_id":"$送料","targets":[{"id":"$盒子"}],"segments":[{"sketch_id":"$水平軌道","entity_id":"e_1"},{"sketch_id":"$垂直彎道","entity_id":"e_1"}],"align_start":true,"duration":3}"#,
+    },
+    OpDoc {
         name: "undo",
         summary: "復原上一步（一個操作一個步驟）。",
         params: &[],
@@ -1147,9 +1353,9 @@ mod tests {
     /// `Op`，而且在空白專案上 dry-run 整批通過（含幾何驗算、不寫檔），
     /// 保證 skill 文件裡的範例跟目前的操作目錄一致。
     #[test]
-    fn 範例庫五個範例都能反序列化並_dry_run_通過() {
+    fn 範例庫每個範例都能反序列化並_dry_run_通過() {
         // 路徑相對本檔（crates/automation/src/）：../../../ 回到 repo 根目錄
-        let examples: [(&str, &str); 5] = [
+        let examples: [(&str, &str); 8] = [
             (
                 "bracket",
                 include_str!("../../../skills/drawing123d/examples/bracket.json"),
@@ -1169,6 +1375,18 @@ mod tests {
             (
                 "threaded-part",
                 include_str!("../../../skills/drawing123d/examples/threaded-part.json"),
+            ),
+            (
+                "cabinet-animation",
+                include_str!("../../../skills/drawing123d/examples/cabinet-animation.json"),
+            ),
+            (
+                "anim-timing",
+                include_str!("../../../skills/drawing123d/examples/anim-timing.json"),
+            ),
+            (
+                "anim-path",
+                include_str!("../../../skills/drawing123d/examples/anim-path.json"),
             ),
         ];
         for (name, raw) in examples {

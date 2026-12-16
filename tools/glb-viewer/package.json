@@ -1,0 +1,14 @@
+{
+  "name": "drawing123d-glb-viewer",
+  "private": true,
+  "version": "0.32.0",
+  "description": "Offline single-file HTML viewer embedded in Drawing123D animated exports",
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild src/viewer.js --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=../../crates/geom/assets/glb_viewer.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
+}

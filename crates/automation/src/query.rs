@@ -33,6 +33,9 @@ impl Api {
                 Some(sel)
             }
         };
+        if a.anim || a.clip.is_some() || a.t.is_some() {
+            return self.query_anim(a);
+        }
         let loaded = project::load(&self.paths, &a.file)?;
         let doc = &loaded.session.doc;
 

@@ -1,0 +1,13 @@
+[
+  {"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 20, "h": 20}, "pos": [-50, 0, 0], "as": "a"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 20, "h": 20}, "pos": [-150, 0, 0], "as": "b"},
+  {"op": "add_sketch", "name": "Floor rail", "entities": [{"type": "line", "a": [0, 0], "b": [200, 0]}], "as": "rail"},
+  {"op": "add_sketch", "name": "Rising bend", "rot_deg": [90, 0, 0],
+   "entities": [{"type": "arc", "c": [200, 100], "r": 100, "a0_deg": -90, "a1_deg": 0}], "as": "bend"},
+  {"op": "anim_clip_add", "name": "Feed", "as": "feed"},
+  {"op": "anim_path_add", "clip_id": "$feed", "targets": [{"id": "$a"}, {"id": "$b"}],
+   "segments": [{"sketch_id": "$rail", "entity_id": "e_1"}, {"sketch_id": "$bend", "entity_id": "e_1"}],
+   "align_start": true, "orient": {"mode": "tangent", "forward": [1, 0, 0], "up": [0, 0, 1]},
+   "duration": 3, "easing": "ease_in_out"},
+  {"op": "anim_clip_reverse", "clip_id": "$feed", "name": "Return", "as": "back"}
+]

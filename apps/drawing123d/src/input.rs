@@ -430,6 +430,13 @@ impl App {
             self.set_ok(self.tr("msg.sketch.drag_cancelled").to_owned());
             return;
         }
+        // 動畫沿路徑移動正在點草圖線段：先停止點選（已選的段落保留）
+        if self.anim_path_picking() {
+            if let Some(p) = self.anim.path.as_mut() {
+                p.picking = false;
+            }
+            return;
+        }
         // 打孔／共用孔待挖工具啟用中先取消
         if self.cancel_shared_hole_tool() {
             return;
@@ -1546,10 +1553,7 @@ impl App {
                 ));
             }
         };
-        for flat in self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .filter(|f| f.top_id == top_id)
         {
@@ -1566,10 +1570,7 @@ impl App {
                 }
             }
         }
-        for sk in self
-            .session
-            .doc
-            .sketches_display_at(false, self.explode_percent())
+        for sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .filter(|s| s.top_id == top_id)
         {

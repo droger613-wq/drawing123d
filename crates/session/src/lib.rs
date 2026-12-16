@@ -185,6 +185,31 @@ pub enum Command {
         dir: Option<Vec3>,
         dist: Option<f64>,
     },
+    /// 新增或取代動畫段落（0.32.0）：停止錄製、編輯動作、反向、複製都整理成
+    /// 完整段落後送這個指令，單筆 Undo。不改模型位置。
+    UpsertAnimClip {
+        clip: geom::anim::AnimClip,
+    },
+    /// 設定單一組裝實例在組裝中的擺放矩陣（0.32.0，動畫錄製移動單一零件），單筆 Undo。
+    SetInstanceMatrix {
+        assembly_id: String,
+        instance_id: String,
+        matrix: [f64; 16],
+    },
+    /// 刪除動畫段落，單筆 Undo。
+    DeleteAnimClip {
+        id: String,
+    },
+    /// 調整動畫段落順序（`index` 超出範圍時放到最後），單筆 Undo。
+    MoveAnimClip {
+        id: String,
+        index: usize,
+    },
+    /// 把段落在時間 `t` 的姿態寫回模型位置（「設為目前位置」），單筆 Undo。
+    ApplyAnimPose {
+        clip_id: String,
+        t: f64,
+    },
     /// 把組裝的一個原型納入零件庫（V0.19 階段 2）：同來源同原型的實例全部連結，單筆 Undo。
     AddPartToLibrary {
         assembly_id: String,
@@ -1027,6 +1052,11 @@ impl Session {
                     | Command::SetExplode { .. }
                     | Command::SetExplodeObjects { .. }
                     | Command::SetExplodeOverride { .. }
+                    | Command::UpsertAnimClip { .. }
+                    | Command::SetInstanceMatrix { .. }
+                    | Command::DeleteAnimClip { .. }
+                    | Command::MoveAnimClip { .. }
+                    | Command::ApplyAnimPose { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -1053,6 +1083,11 @@ impl Session {
                     | Command::SetExplode { .. }
                     | Command::SetExplodeObjects { .. }
                     | Command::SetExplodeOverride { .. }
+                    | Command::UpsertAnimClip { .. }
+                    | Command::SetInstanceMatrix { .. }
+                    | Command::DeleteAnimClip { .. }
+                    | Command::MoveAnimClip { .. }
+                    | Command::ApplyAnimPose { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -1393,6 +1428,101 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(explode_msg(percent))
+            }
+            Command::UpsertAnimClip { clip } => {
+                geom::anim::validate::validate_clip(&clip)?;
+                let prev = self.doc.to_data();
+                if self.doc.anim_clip(&clip.id) == Some(&clip) {
+                    return Ok(format!("動畫「{}」沒有變更", clip.name));
+                }
+                let name = clip.name.clone();
+                let existed = self.doc.anim_clip(&clip.id).is_some();
+                self.doc.upsert_anim_clip(clip);
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(if existed {
+                    format!("已更新動畫「{name}」")
+                } else {
+                    format!("已新增動畫「{name}」")
+                })
+            }
+            Command::SetInstanceMatrix {
+                assembly_id,
+                instance_id,
+                matrix,
+            } => {
+                if !matrix.iter().all(|v| v.is_finite())
+                    || glam::DMat4::from_cols_array(&matrix).determinant().abs() < 1e-12
+                {
+                    return Err("零件擺放矩陣無效".into());
+                }
+                let exists = self.doc.assembly(&assembly_id).is_some_and(|a| {
+                    a.instances.iter().any(|i| i.id == instance_id)
+                });
+                if !exists {
+                    return Err("找不到組裝實例".into());
+                }
+                let prev = self.doc.to_data();
+                if let Some(SceneNode::Assembly(a)) = self.doc.find_mut(&assembly_id)
+                    && let Some(i) = a.instances.iter_mut().find(|i| i.id == instance_id)
+                {
+                    i.matrix = matrix;
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已移動零件".into())
+            }
+            Command::DeleteAnimClip { id } => {
+                let Some(name) = self.doc.anim_clip(&id).map(|c| c.name.clone()) else {
+                    return Err(format!("找不到動畫段落 {id}"));
+                };
+                let prev = self.doc.to_data();
+                self.doc.remove_anim_clip(&id);
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(format!("已刪除動畫「{name}」"))
+            }
+            Command::MoveAnimClip { id, index } => {
+                let Some(from) = self.doc.anim_clips.iter().position(|c| c.id == id) else {
+                    return Err(format!("找不到動畫段落 {id}"));
+                };
+                let to = index.min(self.doc.anim_clips.len() - 1);
+                if from == to {
+                    return Ok("動畫順序沒有變更".into());
+                }
+                let prev = self.doc.to_data();
+                let c = self.doc.anim_clips.remove(from);
+                self.doc.anim_clips.insert(to, c);
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已調整動畫順序".into())
+            }
+            Command::ApplyAnimPose { clip_id, t } => {
+                if !t.is_finite() {
+                    return Err("時間必須為有限數值".into());
+                }
+                let Some((_, poses, _)) = self.doc.anim_pose(&clip_id, t) else {
+                    return Err(format!("找不到動畫段落 {clip_id}"));
+                };
+                if poses.local.is_empty() {
+                    return Ok("這段動畫沒有帶動任何物件".into());
+                }
+                let prev = self.doc.to_data();
+                let approx = self.doc.apply_anim_pose(&poses);
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(if approx.is_empty() {
+                    format!(
+                        "已把 {} 個物件設為動畫在 {t:.2} 秒的位置",
+                        poses.local.len()
+                    )
+                } else {
+                    format!(
+                        "已把 {} 個物件設為動畫在 {t:.2} 秒的位置（{} 個含斜切，已近似）",
+                        poses.local.len(),
+                        approx.len()
+                    )
+                })
             }
             Command::SetExplodeOverride {
                 assembly_id,
@@ -7049,6 +7179,78 @@ mod tests {
             to_normal: [0.0, 0.0, 1.0],
         });
         assert!(r.is_err(), "爆炸狀態下不能面貼附");
+    }
+
+    #[test]
+    fn anim_clip_commands_undo_and_instance_pose() {
+        use geom::anim::{ActionKind, AnimAction, AnimClip, AnimTarget, RefFrame, StartRule};
+        let mut s = Session::default();
+        let asm = import_assembly(&mut s, "h1");
+        let inst = s.doc.assembly(&asm).unwrap().instances[0].id.clone();
+        let rest = s.doc.world_of(&inst).unwrap();
+        let clip = AnimClip {
+            id: "clip_t".into(),
+            name: "拉出".into(),
+            actions: vec![AnimAction {
+                id: "act_t".into(),
+                name: String::new(),
+                targets: vec![AnimTarget::instance(&asm, &inst)],
+                frame: RefFrame::World,
+                kind: ActionKind::Move {
+                    delta: [0.0, 0.0, 40.0],
+                },
+                duration: 2.0,
+                start: StartRule::AfterPrevious,
+                delay: 0.0,
+                easing: Default::default(),
+                disabled: false,
+                reversed: false,
+            }],
+            start_poses: vec![],
+            play: Default::default(),
+        };
+        let mut bad = clip.clone();
+        bad.actions[0].duration = 0.0;
+        assert!(s.execute(Command::UpsertAnimClip { clip: bad }).is_err());
+        assert!(
+            s.execute(Command::UpsertAnimClip { clip: clip.clone() })
+                .unwrap()
+                .contains("已新增")
+        );
+        // 只移動單一實例，組裝其他實例與模型位置不變
+        let (scene, poses, _) = s.doc.anim_pose("clip_t", 1.0).unwrap();
+        let flat = s.doc.flatten_posed(true, &scene, &poses);
+        let f = flat.iter().find(|f| f.id == inst).unwrap();
+        let d =
+            f.world.transform_point3(glam::DVec3::ZERO) - rest.transform_point3(glam::DVec3::ZERO);
+        assert!((d - glam::DVec3::new(0.0, 0.0, 20.0)).length() < 1e-9);
+        assert_eq!(s.doc.world_of(&inst).unwrap(), rest);
+        s.execute(Command::ApplyAnimPose {
+            clip_id: "clip_t".into(),
+            t: 2.0,
+        })
+        .unwrap();
+        let moved = s
+            .doc
+            .world_of(&inst)
+            .unwrap()
+            .transform_point3(glam::DVec3::ZERO);
+        assert!(
+            (moved - rest.transform_point3(glam::DVec3::ZERO) - glam::DVec3::new(0.0, 0.0, 40.0))
+                .length()
+                < 1e-9
+        );
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.world_of(&inst).unwrap(), rest);
+        s.execute(Command::DeleteAnimClip {
+            id: "clip_t".into(),
+        })
+        .unwrap();
+        assert!(s.doc.anim_clips.is_empty());
+        s.execute(Command::Undo).unwrap();
+        assert_eq!(s.doc.anim_clips.len(), 1);
+        s.execute(Command::Undo).unwrap();
+        assert!(s.doc.anim_clips.is_empty());
     }
 
     #[test]

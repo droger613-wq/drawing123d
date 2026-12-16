@@ -1,5 +1,6 @@
 //! 操作的 JSON 形式與共用的檢查。每個操作最後都經 `Session`，先驗算幾何核心再提交。
 
+pub mod anim;
 pub mod assembly;
 pub mod combine;
 pub mod create;
@@ -320,6 +321,102 @@ pub enum Op {
         #[serde(default)]
         disable_ids: Vec<String>,
     },
+    /// 動畫段落（0.32.0）：建立空段落，`created` 帶段落 id。
+    AnimClipAdd {
+        name: String,
+        loop_mode: Option<geom::anim::LoopMode>,
+        export_repeats: Option<u32>,
+    },
+    /// 在段落最後加入一筆動作（move、rotate、scale、pose、dwell）。
+    AnimActionAdd {
+        clip_id: String,
+        motion: geom::anim::ActionKind,
+        #[serde(default)]
+        targets: Vec<anim::TargetSpec>,
+        name: Option<String>,
+        frame: Option<geom::anim::RefFrame>,
+        duration: Option<f64>,
+        start: Option<geom::anim::StartRule>,
+        delay: Option<f64>,
+        easing: Option<geom::anim::Easing>,
+        #[serde(default)]
+        reversed: bool,
+    },
+    /// 修改一筆動作（含合併動作裡的子動作）；沒給的欄位不變。
+    AnimActionEdit {
+        clip_id: String,
+        action_id: String,
+        name: Option<String>,
+        targets: Option<Vec<anim::TargetSpec>>,
+        motion: Option<geom::anim::ActionKind>,
+        frame: Option<geom::anim::RefFrame>,
+        duration: Option<f64>,
+        start: Option<geom::anim::StartRule>,
+        delay: Option<f64>,
+        easing: Option<geom::anim::Easing>,
+        reversed: Option<bool>,
+        disabled: Option<bool>,
+    },
+    AnimActionDelete { clip_id: String, action_ids: Vec<String> },
+    /// 調序：移到同一層的 `index`（0 起算）。
+    AnimActionMove { clip_id: String, action_id: String, index: usize },
+    /// 一筆：翻轉反向；同層連續多筆：整串倒過來。
+    AnimActionReverse { clip_id: String, action_ids: Vec<String> },
+    /// 複製後貼到段落最後，可換段落與目標。
+    AnimActionCopy {
+        clip_id: String,
+        action_ids: Vec<String>,
+        to_clip_id: Option<String>,
+        targets: Option<Vec<anim::TargetSpec>>,
+    },
+    AnimGroup { clip_id: String, action_ids: Vec<String>, name: Option<String> },
+    AnimUngroup { clip_id: String, action_id: String },
+    AnimClipRename { clip_id: String, name: String },
+    AnimClipCopy { clip_id: String, name: Option<String> },
+    AnimClipDelete { clip_id: String },
+    AnimClipReorder { clip_id: String, index: usize },
+    /// 建立反向段落（開門→關門）。
+    AnimClipReverse { clip_id: String, name: Option<String> },
+    /// 改循環方式、匯出重複次數。
+    AnimClipPlay {
+        clip_id: String,
+        loop_mode: Option<geom::anim::LoopMode>,
+        export_repeats: Option<u32>,
+    },
+    /// 更新動畫起始姿態為目前模型位置。
+    AnimClipUpdateStart { clip_id: String },
+    /// 爆炸圖轉動畫（或重新產生由爆炸圖產生的動作）。
+    AnimFromExplode {
+        percent: Option<f64>,
+        duration: Option<f64>,
+        clip_id: Option<String>,
+        name: Option<String>,
+        action_id: Option<String>,
+    },
+    /// 沿路徑移動（M1c）：依序選草圖圖元串成路徑，可跨草圖、跨平面。
+    AnimPathAdd {
+        clip_id: String,
+        targets: Vec<anim::TargetSpec>,
+        segments: Vec<anim::PathSegSpec>,
+        #[serde(default)]
+        auto_extend: bool,
+        auto_orient: Option<bool>,
+        join_tol: Option<f64>,
+        closed_start: Option<f64>,
+        base: Option<[f64; 3]>,
+        #[serde(default)]
+        align_start: bool,
+        orient: Option<geom::anim::PathOrient>,
+        name: Option<String>,
+        duration: Option<f64>,
+        start: Option<geom::anim::StartRule>,
+        delay: Option<f64>,
+        easing: Option<geom::anim::Easing>,
+        #[serde(default)]
+        reversed: bool,
+    },
+    /// 把段落在 `t` 秒的姿態寫回模型位置。
+    ApplyAnimPose { clip_id: String, t: f64 },
     Undo {},
     Redo {},
 }

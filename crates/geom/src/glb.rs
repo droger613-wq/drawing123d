@@ -350,50 +350,55 @@ fn weld_with_normals(tris: &[f32], uv: Option<&[f32]>) -> (Vec<f32>, Vec<f32>, V
     (positions, normals, indices, out_uv)
 }
 
-/// 把物件清單寫成 GLB bytes。空三角形物件跳過；全部為空回錯誤。
-pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
-    let mut bin: Vec<u8> = Vec::new();
-    let mut buffer_views: Vec<Value> = Vec::new();
-    let mut accessors: Vec<Value> = Vec::new();
-    let mut meshes: Vec<Value> = Vec::new();
-    let mut nodes: Vec<Value> = Vec::new();
-    let mut materials: Vec<Value> = Vec::new();
-    let mut material_ids: HashMap<MaterialKey, usize> = HashMap::new();
-    let mut uses_clearcoat = false;
-    let mut uses_tex_transform = false;
-    let mut images: Vec<Value> = Vec::new();
-    let mut textures_json: Vec<Value> = Vec::new();
-    let mut image_ids: HashMap<String, usize> = HashMap::new();
-
-    fn push_view(
-        bin: &mut Vec<u8>,
-        views: &mut Vec<Value>,
-        bytes: &[u8],
-        target: Option<u32>,
-    ) -> usize {
-        while bin.len() % 4 != 0 {
-            bin.push(0);
-        }
-        let offset = bin.len();
-        bin.extend_from_slice(bytes);
-        let mut view = Map::new();
-        view.insert("buffer".into(), json!(0));
-        view.insert("byteOffset".into(), json!(offset));
-        view.insert("byteLength".into(), json!(bytes.len()));
-        if let Some(t) = target {
-            view.insert("target".into(), json!(t));
-        }
-        views.push(Value::Object(view));
-        views.len() - 1
+fn push_view(
+    bin: &mut Vec<u8>,
+    views: &mut Vec<Value>,
+    bytes: &[u8],
+    target: Option<u32>,
+) -> usize {
+    while bin.len() % 4 != 0 {
+        bin.push(0);
     }
+    let offset = bin.len();
+    bin.extend_from_slice(bytes);
+    let mut view = Map::new();
+    view.insert("buffer".into(), json!(0));
+    view.insert("byteOffset".into(), json!(offset));
+    view.insert("byteLength".into(), json!(bytes.len()));
+    if let Some(t) = target {
+        view.insert("target".into(), json!(t));
+    }
+    views.push(Value::Object(view));
+    views.len() - 1
+}
 
-    for item in items {
+/// GLB 寫出的共用狀態：BIN、accessor、網格與材質（同材質共用）。
+/// 靜態匯出（[`write_glb`]）與含階層動畫的匯出（[`write_glb_scene`]）共用。
+#[derive(Default)]
+struct GlbWriter {
+    bin: Vec<u8>,
+    buffer_views: Vec<Value>,
+    accessors: Vec<Value>,
+    meshes: Vec<Value>,
+    materials: Vec<Value>,
+    material_ids: HashMap<MaterialKey, usize>,
+    uses_clearcoat: bool,
+    uses_tex_transform: bool,
+    images: Vec<Value>,
+    textures_json: Vec<Value>,
+    image_ids: HashMap<String, usize>,
+}
+
+impl GlbWriter {
+    /// 加入一個網格（mm Z-up 的三角形 soup，換成公尺 Y-up），回傳 mesh 索引。
+    /// 三角形不足或焊接後為空回 `None`。
+    fn add_mesh(&mut self, item: &GlbItem) -> Option<usize> {
         if item.tris.len() < 9 {
-            continue;
+            return None;
         }
         let (positions_mm, normals_mm, indices, uvs) = weld_with_normals(item.tris, item.uv);
         if indices.is_empty() {
-            continue;
+            return None;
         }
         // mm Z-up → 公尺 Y-up：(x, y, z) → (x, z, -y) / 1000；法向同旋轉
         let mut pos_bytes: Vec<u8> = Vec::with_capacity(positions_mm.len() * 4);
@@ -417,20 +422,35 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
         for i in &indices {
             idx_bytes.extend_from_slice(&i.to_le_bytes());
         }
-        let pos_view = push_view(&mut bin, &mut buffer_views, &pos_bytes, Some(34962)); // ARRAY_BUFFER
-        let nrm_view = push_view(&mut bin, &mut buffer_views, &nrm_bytes, Some(34962));
-        let idx_view = push_view(&mut bin, &mut buffer_views, &idx_bytes, Some(34963)); // ELEMENT_ARRAY_BUFFER
-        let pos_acc = accessors.len();
-        accessors.push(json!({
+        let pos_view = push_view(
+            &mut self.bin,
+            &mut self.buffer_views,
+            &pos_bytes,
+            Some(34962),
+        ); // ARRAY_BUFFER
+        let nrm_view = push_view(
+            &mut self.bin,
+            &mut self.buffer_views,
+            &nrm_bytes,
+            Some(34962),
+        );
+        let idx_view = push_view(
+            &mut self.bin,
+            &mut self.buffer_views,
+            &idx_bytes,
+            Some(34963),
+        ); // ELEMENT_ARRAY_BUFFER
+        let pos_acc = self.accessors.len();
+        self.accessors.push(json!({
             "bufferView": pos_view, "componentType": 5126, "count": positions_mm.len() / 3,
             "type": "VEC3", "min": min, "max": max,
         }));
-        let nrm_acc = accessors.len();
-        accessors.push(json!({
+        let nrm_acc = self.accessors.len();
+        self.accessors.push(json!({
             "bufferView": nrm_view, "componentType": 5126, "count": normals_mm.len() / 3, "type": "VEC3",
         }));
-        let idx_acc = accessors.len();
-        accessors.push(json!({
+        let idx_acc = self.accessors.len();
+        self.accessors.push(json!({
             "bufferView": idx_view, "componentType": 5125, "count": indices.len(), "type": "SCALAR",
         }));
         let uv_acc = if uvs.len() * 3 == positions_mm.len() * 2 && !uvs.is_empty() {
@@ -438,9 +458,14 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
             for v in &uvs {
                 uv_bytes.extend_from_slice(&v.to_le_bytes());
             }
-            let uv_view = push_view(&mut bin, &mut buffer_views, &uv_bytes, Some(34962));
-            let acc = accessors.len();
-            accessors.push(json!({
+            let uv_view = push_view(
+                &mut self.bin,
+                &mut self.buffer_views,
+                &uv_bytes,
+                Some(34962),
+            );
+            let acc = self.accessors.len();
+            self.accessors.push(json!({
                 "bufferView": uv_view, "componentType": 5126, "count": uvs.len() / 2, "type": "VEC2",
             }));
             Some(acc)
@@ -449,11 +474,11 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
         };
 
         let (key, mut material) = resolve_material(item);
-        let material_id = match material_ids.get(&key) {
+        let material_id = match self.material_ids.get(&key) {
             Some(&id) => id,
             None => {
                 if material.get("extensions").is_some() {
-                    uses_clearcoat = true;
+                    self.uses_clearcoat = true;
                 }
                 // 自訂材質貼圖槽位：原樣嵌入 BIN（不重新編碼，無損往返）
                 if let Some(custom) = item.custom {
@@ -472,25 +497,28 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
                         let Some(tref) = tref else { continue };
                         let Some(stored) = item.textures.iter().find(|t| t.id == tref.texture)
                         else {
-                            continue;
+                            return None;
                         };
                         let Ok(bytes) = crate::b64::decode(&stored.data) else {
-                            continue;
+                            return None;
                         };
-                        let image_id = match image_ids.get(&stored.id) {
+                        let image_id = match self.image_ids.get(&stored.id) {
                             Some(&id) => id,
                             None => {
-                                let view = push_view(&mut bin, &mut buffer_views, &bytes, None);
+                                let view =
+                                    push_view(&mut self.bin, &mut self.buffer_views, &bytes, None);
                                 let mut image = Map::new();
                                 image.insert("bufferView".into(), json!(view));
                                 image.insert("mimeType".into(), json!(stored.mime));
                                 if let Some(name) = &stored.name {
                                     image.insert("name".into(), json!(name));
                                 }
-                                images.push(Value::Object(image));
-                                textures_json.push(json!({ "source": images.len() - 1 }));
-                                image_ids.insert(stored.id.clone(), textures_json.len() - 1);
-                                textures_json.len() - 1
+                                self.images.push(Value::Object(image));
+                                self.textures_json
+                                    .push(json!({ "source": self.images.len() - 1 }));
+                                self.image_ids
+                                    .insert(stored.id.clone(), self.textures_json.len() - 1);
+                                self.textures_json.len() - 1
                             }
                         };
                         let mut tex = Map::new();
@@ -499,7 +527,7 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
                             tex.insert("texCoord".into(), json!(tref.tex_coord));
                         }
                         if let Some(tr) = &tref.transform {
-                            uses_tex_transform = true;
+                            self.uses_tex_transform = true;
                             tex.insert(
                                 "extensions".into(),
                                 json!({ "KHR_texture_transform": {
@@ -522,9 +550,9 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
                         }
                     }
                 }
-                materials.push(material);
-                let id = materials.len() - 1;
-                material_ids.insert(key, id);
+                self.materials.push(material);
+                let id = self.materials.len() - 1;
+                self.material_ids.insert(key, id);
                 id
             }
         };
@@ -535,8 +563,8 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
         if let Some(acc) = uv_acc {
             attributes.insert("TEXCOORD_0".into(), json!(acc));
         }
-        let mesh_id = meshes.len();
-        meshes.push(json!({
+        let mesh_id = self.meshes.len();
+        self.meshes.push(json!({
             "name": item.name,
             "primitives": [{
                 "attributes": Value::Object(attributes),
@@ -544,59 +572,318 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
                 "material": material_id,
             }],
         }));
-        nodes.push(json!({ "name": item.name, "mesh": mesh_id }));
+        Some(mesh_id)
+    }
+
+    /// 浮點 accessor（動畫取樣器用，不設 buffer target）。
+    fn push_f32(&mut self, data: &[f32], ty: &str, count: usize, minmax: bool) -> usize {
+        let mut bytes: Vec<u8> = Vec::with_capacity(data.len() * 4);
+        for v in data {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        let view = push_view(&mut self.bin, &mut self.buffer_views, &bytes, None);
+        let mut acc = Map::new();
+        acc.insert("bufferView".into(), json!(view));
+        acc.insert("componentType".into(), json!(5126));
+        acc.insert("count".into(), json!(count));
+        acc.insert("type".into(), json!(ty));
+        if minmax && !data.is_empty() {
+            let w = data.len() / count.max(1);
+            let mut min = vec![f32::INFINITY; w];
+            let mut max = vec![f32::NEG_INFINITY; w];
+            for c in data.chunks_exact(w) {
+                for k in 0..w {
+                    min[k] = min[k].min(c[k]);
+                    max[k] = max[k].max(c[k]);
+                }
+            }
+            acc.insert("min".into(), json!(min));
+            acc.insert("max".into(), json!(max));
+        }
+        self.accessors.push(Value::Object(acc));
+        self.accessors.len() - 1
+    }
+
+    /// 組成 GLB：`nodes`、場景根節點與其他頂層欄位（如 `animations`）。
+    fn finish(
+        mut self,
+        nodes: Vec<Value>,
+        roots: Vec<usize>,
+        extra: Map<String, Value>,
+    ) -> Result<Vec<u8>, String> {
+        let mut root = Map::new();
+        root.insert(
+            "asset".into(),
+            json!({ "version": "2.0", "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")) }),
+        );
+        root.insert("scene".into(), json!(0));
+        root.insert("scenes".into(), json!([{ "nodes": roots }]));
+        root.insert("nodes".into(), Value::Array(nodes));
+        root.insert("meshes".into(), Value::Array(self.meshes));
+        root.insert("materials".into(), Value::Array(self.materials));
+        root.insert("accessors".into(), Value::Array(self.accessors));
+        root.insert("bufferViews".into(), Value::Array(self.buffer_views));
+        root.insert("buffers".into(), json!([{ "byteLength": self.bin.len() }]));
+        if !self.images.is_empty() {
+            root.insert("images".into(), Value::Array(self.images));
+            root.insert("textures".into(), Value::Array(self.textures_json));
+        }
+        let mut extensions_used: Vec<Value> = Vec::new();
+        if self.uses_clearcoat {
+            extensions_used.push(json!("KHR_materials_clearcoat"));
+        }
+        if self.uses_tex_transform {
+            extensions_used.push(json!("KHR_texture_transform"));
+        }
+        if !extensions_used.is_empty() {
+            root.insert("extensionsUsed".into(), Value::Array(extensions_used));
+        }
+        root.extend(extra);
+        let mut json_bytes = serde_json::to_vec(&Value::Object(root)).map_err(|e| e.to_string())?;
+        while json_bytes.len() % 4 != 0 {
+            json_bytes.push(b' ');
+        }
+        while self.bin.len() % 4 != 0 {
+            self.bin.push(0);
+        }
+        let bin = self.bin;
+        let total = 12 + 8 + json_bytes.len() + 8 + bin.len();
+        let mut out: Vec<u8> = Vec::with_capacity(total);
+        out.extend_from_slice(b"glTF");
+        out.extend_from_slice(&2u32.to_le_bytes());
+        out.extend_from_slice(&(total as u32).to_le_bytes());
+        out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"JSON");
+        out.extend_from_slice(&json_bytes);
+        out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"BIN\0");
+        out.extend_from_slice(&bin);
+        Ok(out)
+    }
+}
+
+/// 把物件清單寫成 GLB bytes（世界座標烘進頂點，每物件一個節點）。
+/// 空三角形物件跳過；全部為空回錯誤。
+pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
+    let mut w = GlbWriter::default();
+    let mut nodes: Vec<Value> = Vec::new();
+    for item in items {
+        if let Some(mesh_id) = w.add_mesh(item) {
+            nodes.push(json!({ "name": item.name, "mesh": mesh_id }));
+        }
     }
     if nodes.is_empty() {
         return Err("沒有可以匯出的實體".into());
     }
+    let roots: Vec<usize> = (0..nodes.len()).collect();
+    w.finish(nodes, roots, Map::new())
+}
 
-    let node_ids: Vec<usize> = (0..nodes.len()).collect();
-    let mut root = Map::new();
-    root.insert(
-        "asset".into(),
-        json!({ "version": "2.0", "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")) }),
-    );
-    root.insert("scene".into(), json!(0));
-    root.insert("scenes".into(), json!([{ "nodes": node_ids }]));
-    root.insert("nodes".into(), Value::Array(nodes));
-    root.insert("meshes".into(), Value::Array(meshes));
-    root.insert("materials".into(), Value::Array(materials));
-    root.insert("accessors".into(), Value::Array(accessors));
-    root.insert("bufferViews".into(), Value::Array(buffer_views));
-    root.insert("buffers".into(), json!([{ "byteLength": bin.len() }]));
-    if !images.is_empty() {
-        root.insert("images".into(), Value::Array(images));
-        root.insert("textures".into(), Value::Array(textures_json));
+/// 含階層與動畫的 GLB 場景的一個節點（規劃 6.1）。`local` 是父層座標中的
+/// 局部矩陣（mm、Z 向上，欄優先）；寫出時換成公尺、Y 向上。
+#[derive(Clone, Debug)]
+pub struct GlbSceneNode {
+    pub name: String,
+    pub parent: Option<usize>,
+    pub local: [f64; 16],
+    /// `write_glb_scene` 的 `meshes` 索引；同一網格可被多個節點共用。
+    pub mesh: Option<usize>,
+}
+
+/// 動畫軌道的屬性。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlbPath {
+    Translation,
+    Rotation,
+    Scale,
+}
+
+impl GlbPath {
+    fn name(self) -> &'static str {
+        match self {
+            GlbPath::Translation => "translation",
+            GlbPath::Rotation => "rotation",
+            GlbPath::Scale => "scale",
+        }
     }
-    let mut extensions_used: Vec<Value> = Vec::new();
-    if uses_clearcoat {
-        extensions_used.push(json!("KHR_materials_clearcoat"));
+
+    fn width(self) -> usize {
+        if self == GlbPath::Rotation { 4 } else { 3 }
     }
-    if uses_tex_transform {
-        extensions_used.push(json!("KHR_texture_transform"));
+}
+
+/// 一條動畫軌道（值仍是 mm、Z 向上的局部 TRS：位置 3、四元數 xyzw 4、縮放 3）。
+#[derive(Clone, Debug)]
+pub struct GlbChannel {
+    pub node: usize,
+    pub path: GlbPath,
+    pub times: Vec<f64>,
+    pub values: Vec<f64>,
+}
+
+/// glTF `animations` 的一段。
+#[derive(Clone, Debug)]
+pub struct GlbAnimation {
+    pub name: String,
+    pub channels: Vec<GlbChannel>,
+    /// 寫入 `extras`（播放模式、原段長等，檢視器讀取）。
+    pub extras: Value,
+}
+
+/// mm Z-up → 公尺 Y-up：位置 `(x, y, z) → (x, z, -y) / 1000`。
+pub fn to_gltf_translation(p: [f64; 3]) -> [f64; 3] {
+    [p[0] / 1000.0, p[2] / 1000.0, -p[1] / 1000.0]
+}
+
+/// 旋轉的軸向量跟著換軸（繞 X -90° 的共軛），`[x, y, z, w]`。
+pub fn to_gltf_rotation(q: [f64; 4]) -> [f64; 4] {
+    [q[0], q[2], -q[1], q[3]]
+}
+
+/// 沿物件軸的縮放：Y、Z 對調。
+pub fn to_gltf_scale(s: [f64; 3]) -> [f64; 3] {
+    [s[0], s[2], s[1]]
+}
+
+/// 局部矩陣換座標：`C·L·C⁻¹`，C = 繞 X -90° 再縮成公尺。
+fn to_gltf_matrix(m: &[f64; 16]) -> [f64; 16] {
+    // 欄優先；R 把 e_y → -e_z、e_z → e_y
+    let map = |v: [f64; 3]| [v[0], v[2], -v[1]];
+    let mut out = [0.0; 16];
+    // 新座標第 j 欄 = R · L · Rᵀ · e_j；Rᵀ e_j 依序是 e_x、-e_z、e_y
+    let col = |c: usize| [m[c * 4], m[c * 4 + 1], m[c * 4 + 2]];
+    let neg = |v: [f64; 3]| [-v[0], -v[1], -v[2]];
+    let cols = [map(col(0)), map(neg(col(2))), map(col(1))];
+    for (j, c) in cols.iter().enumerate() {
+        out[j * 4] = c[0];
+        out[j * 4 + 1] = c[1];
+        out[j * 4 + 2] = c[2];
     }
-    if !extensions_used.is_empty() {
-        root.insert("extensionsUsed".into(), Value::Array(extensions_used));
+    let t = to_gltf_translation([m[12], m[13], m[14]]);
+    out[12] = t[0];
+    out[13] = t[1];
+    out[14] = t[2];
+    out[15] = 1.0;
+    out
+}
+
+fn nums(v: &[f64]) -> Vec<f64> {
+    v.iter().map(|x| num(*x as f32)).collect()
+}
+
+/// 寫出含父子階層、共用網格與多段動畫的 GLB。`meshes` 的三角形是各零件
+/// 自己座標系（mm、Z 向上）；節點局部矩陣與動畫軌道同樣以 mm、Z 向上給，
+/// 這裡統一換成公尺、Y 向上。受動畫控制的節點一律寫 TRS（glTF 規定），
+/// 其他節點能精確分解成 TRS 就寫 TRS，否則寫矩陣。
+pub fn write_glb_scene(
+    meshes: &[GlbItem],
+    nodes: &[GlbSceneNode],
+    animations: &[GlbAnimation],
+    extras: Option<Value>,
+) -> Result<Vec<u8>, String> {
+    let mut w = GlbWriter::default();
+    let mesh_ids: Vec<Option<usize>> = meshes.iter().map(|m| w.add_mesh(m)).collect();
+    if mesh_ids.iter().all(Option::is_none) {
+        return Err("沒有可以匯出的實體".into());
     }
-    let mut json_bytes = serde_json::to_vec(&Value::Object(root)).map_err(|e| e.to_string())?;
-    while json_bytes.len() % 4 != 0 {
-        json_bytes.push(b' ');
+    let animated: std::collections::HashSet<usize> = animations
+        .iter()
+        .flat_map(|a| a.channels.iter().map(|c| c.node))
+        .collect();
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    let mut roots: Vec<usize> = Vec::new();
+    for (i, n) in nodes.iter().enumerate() {
+        match n.parent {
+            Some(p) if p < nodes.len() && p != i => children[p].push(i),
+            _ => roots.push(i),
+        }
     }
-    while bin.len() % 4 != 0 {
-        bin.push(0);
+    let mut out_nodes: Vec<Value> = Vec::with_capacity(nodes.len());
+    for (i, n) in nodes.iter().enumerate() {
+        let mut node = Map::new();
+        node.insert("name".into(), json!(n.name));
+        if let Some(mesh) = n.mesh.and_then(|m| mesh_ids.get(m).copied().flatten()) {
+            node.insert("mesh".into(), json!(mesh));
+        }
+        if !children[i].is_empty() {
+            node.insert("children".into(), json!(children[i]));
+        }
+        let (p, q, s, exact) = crate::anim::math::decompose(&n.local);
+        let exact = exact
+            && crate::anim::math::max_abs_diff(
+                &crate::anim::math::trs(&crate::Transform { p, q, s }),
+                &n.local,
+            ) <= 1e-6 * n.local.iter().fold(1.0f64, |a, v| a.max(v.abs()));
+        if exact || animated.contains(&i) {
+            let (t, r, sc) = (
+                to_gltf_translation(p),
+                to_gltf_rotation(q),
+                to_gltf_scale(s),
+            );
+            if t.iter().any(|v| *v != 0.0) {
+                node.insert("translation".into(), json!(nums(&t)));
+            }
+            if r[3] != 1.0 {
+                node.insert("rotation".into(), json!(nums(&r)));
+            }
+            if sc.iter().any(|v| *v != 1.0) {
+                node.insert("scale".into(), json!(nums(&sc)));
+            }
+        } else {
+            node.insert("matrix".into(), json!(nums(&to_gltf_matrix(&n.local))));
+        }
+        out_nodes.push(Value::Object(node));
     }
-    let total = 12 + 8 + json_bytes.len() + 8 + bin.len();
-    let mut out: Vec<u8> = Vec::with_capacity(total);
-    out.extend_from_slice(b"glTF");
-    out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
-    out.extend_from_slice(b"JSON");
-    out.extend_from_slice(&json_bytes);
-    out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-    out.extend_from_slice(b"BIN\0");
-    out.extend_from_slice(&bin);
-    Ok(out)
+
+    let mut anims_json: Vec<Value> = Vec::new();
+    for a in animations {
+        let mut samplers: Vec<Value> = Vec::new();
+        let mut channels: Vec<Value> = Vec::new();
+        for c in &a.channels {
+            let width = c.path.width();
+            if c.times.is_empty()
+                || c.values.len() != c.times.len() * width
+                || c.node >= nodes.len()
+            {
+                continue;
+            }
+            let times: Vec<f32> = c.times.iter().map(|t| *t as f32).collect();
+            let mut vals: Vec<f32> = Vec::with_capacity(c.values.len());
+            for k in c.values.chunks_exact(width) {
+                let conv: Vec<f64> = match c.path {
+                    GlbPath::Translation => to_gltf_translation([k[0], k[1], k[2]]).to_vec(),
+                    GlbPath::Rotation => to_gltf_rotation([k[0], k[1], k[2], k[3]]).to_vec(),
+                    GlbPath::Scale => to_gltf_scale([k[0], k[1], k[2]]).to_vec(),
+                };
+                vals.extend(conv.iter().map(|v| *v as f32));
+            }
+            let input = w.push_f32(&times, "SCALAR", times.len(), true);
+            let ty = if width == 4 { "VEC4" } else { "VEC3" };
+            let output = w.push_f32(&vals, ty, times.len(), false);
+            samplers.push(json!({ "input": input, "output": output, "interpolation": "LINEAR" }));
+            channels.push(json!({
+                "sampler": samplers.len() - 1,
+                "target": { "node": c.node, "path": c.path.name() },
+            }));
+        }
+        if channels.is_empty() {
+            continue;
+        }
+        anims_json.push(json!({
+            "name": a.name,
+            "samplers": samplers,
+            "channels": channels,
+            "extras": a.extras,
+        }));
+    }
+    let mut extra = Map::new();
+    if !anims_json.is_empty() {
+        extra.insert("animations".into(), Value::Array(anims_json));
+    }
+    if let Some(e) = extras {
+        extra.insert("extras".into(), e);
+    }
+    w.finish(out_nodes, roots, extra)
 }
 
 // ===== GLB 匯入（0.29.0 步驟 5）=====
@@ -967,7 +1254,7 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
     // 材質：用到才建定義（同 source index 共用一份）
     let mut mat_map: HashMap<usize, usize> = HashMap::new();
     let mut tex_map: HashMap<usize, Option<String>> = HashMap::new();
-    let mut material_for = |root: &Value,
+    let material_for = |root: &Value,
                             out: &mut GlbImport,
                             mat_map: &mut HashMap<usize, usize>,
                             tex_map: &mut HashMap<usize, Option<String>>,

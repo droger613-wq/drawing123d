@@ -611,10 +611,7 @@ impl App {
                 return;
             };
         // 顯示世界矩陣（含爆炸位移）求逆，命中點／法線換回局部座標
-        let Some(world) = self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        let Some(world) = crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .find(|f| f.id == hit.solid_id && f.top_id == hit.top_id)
             .map(|f| f.world)
