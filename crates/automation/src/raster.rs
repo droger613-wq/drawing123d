@@ -96,6 +96,35 @@ fn pbr_shade(color: [u8; 3], mat: TriMat, n: P3, dir: P3, light: P3) -> [u8; 3] 
 
 /// 回傳 RGBA，長度 width*height*4。`dir` 是從目標指向相機的單位向量，`up` 是畫面上方。
 pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8> {
+    render_framed(scene, dir, up, width, height, None)
+}
+
+/// 相機座標軸：右方 r、上方 u、視線 f。
+fn camera_axes(dir: P3, up: P3) -> (P3, P3, P3) {
+    let f = [-dir[0], -dir[1], -dir[2]];
+    let r = normalize(cross(f, up));
+    let u = cross(r, f);
+    (r, u, f)
+}
+
+/// 一組世界座標點在畫面平面（右、上）的範圍 `[lo, hi]`；沒有點回 `None`。
+/// 逐格輸出先掃過全部影格取聯集，再用 `render_framed` 固定構圖，避免鏡頭跟著物件跳動。
+pub fn screen_extent(points: impl IntoIterator<Item = P3>, dir: P3, up: P3) -> Option<[[f64; 2]; 2]> {
+    let (r, u, _) = camera_axes(dir, up);
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for p in points {
+        let q = [dot(p, r), dot(p, u)];
+        for k in 0..2 {
+            lo[k] = lo[k].min(q[k]);
+            hi[k] = hi[k].max(q[k]);
+        }
+    }
+    (lo[0] <= hi[0]).then_some([lo, hi])
+}
+
+/// 同 `render`，`fit` 給了就用這個畫面範圍置中縮放（不依本張內容自動取景）。
+pub fn render_framed(scene: &Scene, dir: P3, up: P3, width: u32, height: u32, fit: Option<[[f64; 2]; 2]>) -> Vec<u8> {
     let (w, h) = (width as usize, height as usize);
     let mut rgba = vec![255u8; w * h * 4];
     if scene.render {
@@ -113,9 +142,7 @@ pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8
     }
 
     // 相機座標：視線 f = -dir，右方 r = f × up，上方 u = r × f
-    let f = [-dir[0], -dir[1], -dir[2]];
-    let r = normalize(cross(f, up));
-    let u = cross(r, f);
+    let (r, u, f) = camera_axes(dir, up);
     let proj = |p: P3| [dot(p, r), dot(p, u), dot(p, f)];
     // 光源方向：偏向相機的斜前上方
     let light = normalize([
@@ -155,6 +182,10 @@ pub fn render(scene: &Scene, dir: P3, up: P3, width: u32, height: u32) -> Vec<u8
         }
         dlo = dlo.min(p[2]);
         dhi = dhi.max(p[2]);
+    }
+    if let Some([flo, fhi]) = fit {
+        lo = flo;
+        hi = fhi;
     }
     let span = |k: usize| {
         let s = hi[k] - lo[k];

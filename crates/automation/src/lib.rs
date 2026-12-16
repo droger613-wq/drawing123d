@@ -5,6 +5,7 @@ pub mod batch;
 pub mod catalog;
 pub mod error;
 pub mod export;
+pub mod frames;
 pub mod info;
 pub mod lint;
 pub mod matlib;

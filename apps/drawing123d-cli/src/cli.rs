@@ -159,7 +159,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("mcp")
-                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/lint")
+                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint")
                 .arg(
                     Arg::new("root")
                         .long("root")
@@ -187,6 +187,44 @@ pub fn command() -> Command {
                         .help("渲染預覽風格：PBR 材質＋環境背景、無邊線（對齊 GUI 渲染預覽）"),
                 )
                 .arg(force_arg()),
+        )
+        .subcommand(
+            Command::new("frames")
+                .about("把一段動畫逐格畫成 PNG 連續圖（frame_0001.png…）與 frames.json，不需要顯示卡")
+                .after_help(
+                    "影格涵蓋 [0, 片長)：第 i 格在 i/幀率 秒，共 ceil(片長×幀率) 格；往返與循環依段落的匯出次數。\n\
+                     鏡頭固定，不跟著物件移動。同樣設定重跑時檢查既有影格，只補遺失或損壞的格；\n\
+                     設定不同時另開「資料夾-2」等新資料夾，舊檔保持原狀。合成影片例：\n\
+                     ffmpeg -framerate 30 -i out/frame_%04d.png -pix_fmt yuv420p out.mp4",
+                )
+                .arg(file_arg())
+                .arg(Arg::new("clip").long("clip").required(true).value_name("段落").help("動畫段落 id 或名稱"))
+                .arg(Arg::new("out").long("out").required(true).value_name("資料夾").help("輸出資料夾（不存在會建立）"))
+                .arg(
+                    Arg::new("fps")
+                        .long("fps")
+                        .value_name("幀率")
+                        .help("每秒格數：30、29.97 或 30000/1001，預設 30，上限 240"),
+                )
+                .arg(
+                    Arg::new("view")
+                        .long("view")
+                        .value_name("視圖")
+                        .help("視角：front、back、left、right、top、bottom、iso，預設 iso"),
+                )
+                .arg(Arg::new("size").long("size").value_name("寬x高").help("圖片尺寸，預設 1280x720；每邊 64 到 4096"))
+                .arg(
+                    Arg::new("render")
+                        .long("render")
+                        .action(ArgAction::SetTrue)
+                        .help("渲染預覽風格：PBR 材質＋環境背景、無邊線"),
+                )
+                .arg(
+                    Arg::new("force")
+                        .long("force")
+                        .action(ArgAction::SetTrue)
+                        .help("刪掉資料夾裡舊的影格與 frames.json 重新輸出"),
+                ),
         )
         .subcommand(material_command())
 }

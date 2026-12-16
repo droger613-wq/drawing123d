@@ -343,7 +343,7 @@ impl Api {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::args::{ExportArgs, RunArgs};
     use crate::{project, test_dir, Api, ApiResult, Code, Paths};
     use serde_json::json;
@@ -474,7 +474,7 @@ mod tests {
         assert_eq!(err.code, Code::Usage);
     }
 
-    const ANIM_OPS: &str = r#"[
+    pub(crate) const ANIM_OPS: &str = r#"[
   {"op": "add_prim", "kind": "box", "params": {"w": 500, "d": 20, "h": 800}, "pos": [0, 0, 0], "as": "door"},
   {"op": "add_prim", "kind": "box", "params": {"w": 100, "d": 20, "h": 20}, "pos": [800, 0, 0], "as": "spinner"},
   {"op": "add_prim", "kind": "box", "params": {"w": 60, "d": 60, "h": 10}, "pos": [800, 300, 0], "as": "wheel"},

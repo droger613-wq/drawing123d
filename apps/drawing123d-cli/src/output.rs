@@ -54,6 +54,21 @@ fn print_text(command: &str, data: &Value) {
             data["width"],
             data["height"],
         ),
+        "frames" => {
+            println!(
+                "已輸出 {} 格到 {}（{}x{}，{} fps；本次畫 {} 格、沿用 {} 格）",
+                data["frame_count"],
+                data["out"].as_str().unwrap_or_default(),
+                data["width"],
+                data["height"],
+                data["fps"].as_str().unwrap_or_default(),
+                data["rendered"],
+                data["reused"],
+            );
+            if let Some(d) = data["diagnostics"].as_array().filter(|d| !d.is_empty()) {
+                println!("動畫診斷 {} 項（詳見 --json 輸出）", d.len());
+            }
+        }
         "export" => println!(
             "已輸出 {}（{}，{} 位元組）",
             data["out"].as_str().unwrap_or_default(),

@@ -99,6 +99,29 @@ pub struct SnapshotArgs {
     pub force: bool,
 }
 
+/// 逐格 PNG 輸出（0.32.0）：一段動畫依幀率畫成 `frame_0001.png`… 與 `frames.json`。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FramesArgs {
+    pub file: String,
+    /// 動畫段落 id 或名稱。
+    pub clip: String,
+    /// 輸出資料夾（不存在會建立）。
+    pub out: String,
+    /// 幀率：30、29.97 或 30000/1001，預設 30。
+    #[serde(default)]
+    pub fps: Option<serde_json::Value>,
+    pub view: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// 渲染預覽風格（同 snapshot）。
+    #[serde(default)]
+    pub render: bool,
+    /// 清掉資料夾內舊的影格與 frames.json 重新輸出；省略時同設定續做，不同設定另開資料夾。
+    #[serde(default)]
+    pub force: bool,
+}
+
 /// lint 參數：門檻省略用預設（FDM 假設，見 `lint::LintOptions`），
 /// 設 0 停用該檢查。`interference` 省略＝自動（實體數不多才跑布林）。
 /// `strict` 只影響 CLI 結束碼（warning 也非 0），Api 本身忽略。

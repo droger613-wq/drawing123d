@@ -2,7 +2,7 @@ mod cli;
 mod output;
 
 use automation::{
-    Api, ApiError, Code, ExportArgs, InfoArgs, LintArgs, MaterialAction, MaterialArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
+    Api, ApiError, Code, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction, MaterialArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
 };
 use std::process::ExitCode;
 
@@ -100,6 +100,23 @@ fn main() -> ExitCode {
             })
             .map(|(data, _)| data)
         }),
+        "frames" => {
+            let size = text("size");
+            let size = if size.is_empty() { Ok((1280, 720)) } else { parse_size(&size) };
+            size.and_then(|(width, height)| {
+                api.frames(&FramesArgs {
+                    file: text("file"),
+                    clip: text("clip"),
+                    out: text("out"),
+                    fps: m.get_one::<String>("fps").map(|f| serde_json::Value::String(f.clone())),
+                    view: m.get_one::<String>("view").cloned(),
+                    width: Some(width),
+                    height: Some(height),
+                    render: m.get_flag("render"),
+                    force: m.get_flag("force"),
+                })
+            })
+        }
         "material" => material_args(m).and_then(|a| api.material(&a)),
         other => Err(ApiError::new(Code::Unsupported, format!("尚未支援的指令：{other}"))),
     };

@@ -1254,7 +1254,7 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
     // 材質：用到才建定義（同 source index 共用一份）
     let mut mat_map: HashMap<usize, usize> = HashMap::new();
     let mut tex_map: HashMap<usize, Option<String>> = HashMap::new();
-    let mut material_for = |root: &Value,
+    let material_for = |root: &Value,
                             out: &mut GlbImport,
                             mat_map: &mut HashMap<usize, usize>,
                             tex_map: &mut HashMap<usize, Option<String>>,

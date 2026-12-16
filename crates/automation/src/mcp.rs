@@ -2,7 +2,7 @@
 //!
 //! `dispatch` 是純函式：收一個 JSON-RPC 訊息 `Value`，回回應 `Value`
 //! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 8 個：
-//! new/info/run/query/ops/export/snapshot/lint，參數即 `args.rs` 各 struct。
+//! new/info/run/query/ops/export/snapshot/frames/lint，參數即 `args.rs` 各 struct。
 //!
 //! 錯誤映射：ApiError 是給模型看的領域錯誤，回 tool result 且
 //! `isError: true`，content 為 envelope JSON 文字、`structuredContent`
@@ -84,6 +84,7 @@ fn call_tool(api: &mut Api, params: &Value) -> Result<Value, (i64, String)> {
         "ops" => Ok(tool_result(api.ops(&parse::<OpsArgs>(args)?))),
         "export" => Ok(tool_result(api.export(&parse::<ExportArgs>(args)?))),
         "lint" => Ok(tool_result(api.lint(&parse::<LintArgs>(args)?))),
+        "frames" => Ok(tool_result(api.frames(&parse::<FramesArgs>(args)?))),
         "snapshot" => Ok(match api.snapshot(&parse::<SnapshotArgs>(args)?) {
             Ok((data, png)) => {
                 let env = envelope(&Ok(data));
@@ -246,6 +247,21 @@ pub fn tools_list() -> Value {
             }), &["file"]),
         },
         {
+            "name": "frames",
+            "description": "Render one animation clip to a PNG frame sequence (frame_0001.png…) plus frames.json in the out folder, at a fixed camera. Frames cover [0, length) at the given fps; ping-pong and loop clips use their export repeat count. Re-running with the same settings verifies existing frames and only renders missing or damaged ones; different settings go to a new folder (name-2, …).",
+            "inputSchema": schema(json!({
+                "file": s(FILE),
+                "clip": s("Animation clip id or name"),
+                "out": s("Output folder (created if missing)"),
+                "fps": { "description": "Frame rate: number or text like \"29.97\" or \"30000/1001\", default 30, max 240" },
+                "view": s("front/back/left/right/top/bottom/iso, default iso"),
+                "width": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Image width, default 1280" },
+                "height": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Image height, default 720" },
+                "render": b("Render-preview style: PBR materials, environment background, no edges"),
+                "force": b("Delete old frames and frames.json in out and start again"),
+            }), &["file", "clip", "out"]),
+        },
+        {
             "name": "lint",
             "description": "Geometry checks (report only, never blocks): thin walls (raycast-measured), interference (boolean), small features, watertightness, etc. Run after run; error-severity issues must be fixed, warnings reported to the user. Thresholds in mm, 0 disables.",
             "inputSchema": schema(json!({
@@ -309,15 +325,16 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_八個且_schema_與_args_欄位防脫節() {
+    fn tools_list_九個且_schema_與_args_欄位防脫節() {
         let tools = tools_list();
         let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["new", "info", "run", "query", "ops", "export", "snapshot", "lint"]);
+        assert_eq!(names, ["new", "info", "run", "query", "ops", "export", "snapshot", "frames", "lint"]);
         // 解析 args.rs struct 欄位，與 schema properties 比對（比照 catalog 防脫節）
         let src = include_str!("args.rs").replace("\r\n", "\n");
         let structs = [
             ("new", "NewArgs"), ("info", "InfoArgs"), ("run", "RunArgs"), ("query", "QueryArgs"),
-            ("ops", "OpsArgs"), ("export", "ExportArgs"), ("snapshot", "SnapshotArgs"), ("lint", "LintArgs"),
+            ("ops", "OpsArgs"), ("export", "ExportArgs"), ("snapshot", "SnapshotArgs"), ("frames", "FramesArgs"),
+            ("lint", "LintArgs"),
         ];
         for (tool_name, struct_name) in structs {
             let start = src.find(&format!("pub struct {struct_name} {{")).unwrap_or_else(|| panic!("args.rs 找不到 {struct_name}"));
@@ -420,7 +437,7 @@ mod tests {
         assert_eq!(lines.len(), 3, "通知不回應，其餘三行各一回應：{text}");
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[1]["error"]["code"], -32700);
-        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 9);
     }
 
     #[test]
