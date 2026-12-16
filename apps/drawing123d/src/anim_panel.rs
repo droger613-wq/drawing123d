@@ -138,6 +138,16 @@ impl App {
                 self.anim.stop_preview_pub();
                 self.open_anim_export(false, None);
             }
+            if ui
+                .add_enabled(
+                    self.anim.rec.is_none() && self.frames_job.is_none(),
+                    egui::Button::new(self.tr("panel.anim.export_frames")).small(),
+                )
+                .on_hover_text(self.tr("panel.anim.export_frames_tip"))
+                .clicked()
+            {
+                self.open_frames_dialog();
+            }
         });
         let rows: Vec<(String, String, f64)> = self
             .session

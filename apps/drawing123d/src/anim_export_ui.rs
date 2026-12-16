@@ -200,12 +200,12 @@ fn core_err(app: &App, e: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use geom::{PrimKind, Transform};
     use session::Command;
 
-    fn recorded(app: &mut App) {
+    pub(crate) fn recorded(app: &mut App) {
         app.exec(Command::AddPrim {
             kind: PrimKind::Box,
             params: Default::default(),

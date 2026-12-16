@@ -2843,6 +2843,8 @@ export_html = "匯出 HTML…"
 export_html_tip = "存成離線 HTML：可旋轉、播放、暫停、重播與拖曳時間軸，不用網路"
 export_glb = "匯出 GLB…"
 export_glb_tip = "存成含 glTF 動畫的 GLB"
+export_frames = "輸出連續圖…"
+export_frames_tip = "用目前的 3D 畫面逐格輸出 PNG，可再用剪輯軟體或 ffmpeg 合成影片"
 
 [err.anim]
 rec_blocked = "錄製動畫中只能移動、旋轉、縮放、對齊與面貼附；請先停止或取消錄製"
@@ -2858,3 +2860,33 @@ rec_started = "開始錄製動畫：照平常擺放物件，完成後按「停�
 rec_cancelled = "已取消錄製，模型回到原位"
 rec_empty = "沒有錄到任何動作，模型回到原位"
 reverse_approx = "已建立反向段落；有 {count} 處同一物件同時進行的動作只能近似反向"
+
+[dialog.frames]
+title = "輸出 PNG 連續圖"
+note = "用目前的鏡頭、材質與光線逐格算圖；選取框、控制把手與提示不會出現在圖上。選一個資料夾後，圖會存進以段落命名的子資料夾，同樣設定再輸出一次會從缺的那格接著做。"
+note_web = "用目前的鏡頭、材質與光線逐格算圖，完成後打包成 ZIP 下載（很大時分成幾包）。網頁版關掉分頁後不能接續，需要重新輸出。"
+clip = "段落"
+fps = "每秒格數"
+fps_tip = "可填整數、小數（29.97）或分數（30000/1001），最多 240"
+size = "尺寸"
+current = "目前畫面 {w}×{h}"
+summary = "共 {count} 格，影片長 {seconds} 秒"
+invalid_fps = "每秒格數要大於 0、最多 240，例如 30、29.97 或 30000/1001"
+too_many = "格數超過上限 {max}，請降低每秒格數"
+start = "開始輸出"
+progress_title = "正在輸出連續圖"
+progress = "{done} / {total} 格"
+folder = "存到：{path}"
+zip_note = "完成後會下載 ZIP"
+
+[err.frames]
+no_clip = "還沒有動畫段落，先錄製一段動作"
+busy = "錄製動畫或編輯草圖、特徵時不能輸出連續圖"
+timeout = "3D 畫面沒有回傳影像"
+failed = "連續圖輸出停止：{error}。已完成的圖都保留，再輸出一次會接著做"
+
+[msg.frames]
+done = "已輸出 {count} 格到 {path}（本次畫 {rendered} 格、沿用 {reused} 格）"
+done_web = "已輸出 {count} 格，分成 {parts} 個 ZIP 下載"
+cancelled = "已取消，完成 {done} / {count} 格，存在 {path}；再輸出一次會接著做"
+cancelled_web = "已取消，已完成的 {done} / {count} 格已下載成 ZIP"

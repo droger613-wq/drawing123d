@@ -295,6 +295,11 @@ impl ChromeState {
     pub(crate) fn take_shot_request(&mut self) -> Option<CaptureRequest> {
         self.shot_request.take()
     }
+
+    /// 連續圖輸出：送出一格的擷取請求，下一次組視口參數時取走。
+    pub(crate) fn request_capture(&mut self, req: CaptureRequest) {
+        self.shot_request = Some(req);
+    }
 }
 
 pub(crate) fn floating_frame() -> Frame {
@@ -2099,7 +2104,7 @@ impl App {
     }
 }
 
-fn encode_png_bytes(image: &CapturedImage, empty_msg: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png_bytes(image: &CapturedImage, empty_msg: &str) -> Result<Vec<u8>, String> {
     if image.width == 0
         || image.height == 0
         || image.rgba.len() != (image.width as usize) * (image.height as usize) * 4

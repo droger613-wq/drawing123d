@@ -2843,6 +2843,8 @@ export_html = "Export HTML…"
 export_html_tip = "Save an offline HTML file that plays the selected clips: rotate, play, pause, replay and drag the timeline, no internet needed"
 export_glb = "Export GLB…"
 export_glb_tip = "Save a GLB with the selected clips as glTF animations"
+export_frames = "Export frames…"
+export_frames_tip = "Render the clip frame by frame from the current 3D view as PNG files, ready for a video editor or ffmpeg"
 
 [err.anim]
 rec_blocked = "While recording you can only move, rotate, scale, align and snap faces; stop or cancel the recording first"
@@ -2858,3 +2860,33 @@ rec_started = "Recording: place objects as usual, then click Stop"
 rec_cancelled = "Recording cancelled; the model is back in place"
 rec_empty = "No actions were recorded; the model is back in place"
 reverse_approx = "Reversed clip created; {count} places where one object has simultaneous actions are reversed approximately"
+
+[dialog.frames]
+title = "Export PNG Frames"
+note = "Each frame is rendered with the current camera, materials and lighting; selection boxes, handles and hints are left out. Pick a folder and the frames go into a subfolder named after the clip. Exporting again with the same settings continues from the first missing frame."
+note_web = "Each frame is rendered with the current camera, materials and lighting, then packed into a ZIP download (split into parts when large). The web version can't continue after the tab closes; export again instead."
+clip = "Clip"
+fps = "Frames per second"
+fps_tip = "Whole number, decimal (29.97) or fraction (30000/1001), up to 240"
+size = "Size"
+current = "Current view {w}×{h}"
+summary = "{count} frames, {seconds} s of video"
+invalid_fps = "Frames per second must be above 0 and at most 240, such as 30, 29.97 or 30000/1001"
+too_many = "More than {max} frames; lower the frame rate"
+start = "Start"
+progress_title = "Exporting frames"
+progress = "{done} / {total} frames"
+folder = "Saving to: {path}"
+zip_note = "A ZIP downloads when done"
+
+[err.frames]
+no_clip = "No animation clips yet; record some motion first"
+busy = "Frames can't be exported while recording or editing a sketch or feature"
+timeout = "The 3D view returned no image"
+failed = "Frame export stopped: {error}. Finished frames are kept, and exporting again continues"
+
+[msg.frames]
+done = "Exported {count} frames to {path} ({rendered} rendered, {reused} reused)"
+done_web = "Exported {count} frames in {parts} ZIP download(s)"
+cancelled = "Cancelled after {done} / {count} frames, saved in {path}; export again to continue"
+cancelled_web = "Cancelled; the {done} / {count} finished frames were downloaded as a ZIP"

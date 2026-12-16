@@ -95,7 +95,10 @@ impl Api {
         let job_id = job_digest(&[project_json.as_bytes(), &clip_json, settings.as_bytes()]);
         let generator = format!("Drawing123D CLI {}", env!("CARGO_PKG_VERSION"));
         let fresh = FramesManifest::new(clip, &plan, (width, height), RENDERER, job_id, &generator);
-        let (out_dir, mut manifest, reused) = self.pick_frames_dir(&out_dir, fresh, a.force)?;
+        let (out_dir, mut manifest, reused) =
+            choose_frames_dir(&out_dir, fresh, a.force, |b, n| {
+                self.paths.sibling_dir(b, n)
+            })?;
         std::fs::create_dir_all(&out_dir).map_err(|e| {
             ApiError::new(
                 Code::Io,
@@ -203,48 +206,49 @@ impl Api {
             "diagnostics": diags,
         }))
     }
+}
 
-    /// 選輸出資料夾：同一份工作就續做（驗證既有影格），空資料夾就開新工作，
-    /// 其他情況往 `名稱-2`、`名稱-3`… 找。`force` 清掉原資料夾的影格重做。
-    fn pick_frames_dir(
-        &self,
-        base: &Path,
-        fresh: FramesManifest,
-        force: bool,
-    ) -> Result<(PathBuf, FramesManifest, u64), ApiError> {
-        if force {
-            clear_frames(base)?;
-            return Ok((base.to_path_buf(), fresh, 0));
-        }
-        let stem = base
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "frames".to_owned());
-        for k in 1..=99u32 {
-            let dir = if k == 1 {
-                base.to_path_buf()
-            } else {
-                self.paths.sibling_dir(base, &format!("{stem}-{k}"))?
-            };
-            if !dir.exists() || !has_frame_files(&dir)? {
-                return Ok((dir, fresh, 0));
-            }
-            let Some(old) = read_manifest(&dir) else {
-                continue;
-            };
-            if old.same_job(&fresh) {
-                let mut m = old;
-                m.generator = fresh.generator.clone();
-                let reused = verify_existing(&dir, &mut m);
-                return Ok((dir, m, reused));
-            }
-        }
-        Err(ApiError::new(
-            Code::Exists,
-            format!("{} 及相鄰資料夾都有其他影格", base.display()),
-        )
-        .with_hint("換一個 --out，或加 force 清掉重做"))
+/// 選輸出資料夾：同一份工作就續做（驗證既有影格），空資料夾就開新工作，
+/// 其他情況往 `名稱-2`、`名稱-3`… 找。`force` 清掉原資料夾的影格重做。
+/// `sibling` 產生同層的另一個資料夾（MCP 用來限制範圍）。回傳 (資料夾, 紀錄, 沿用格數)。
+pub fn choose_frames_dir(
+    base: &Path,
+    fresh: FramesManifest,
+    force: bool,
+    sibling: impl Fn(&Path, &str) -> Result<PathBuf, ApiError>,
+) -> Result<(PathBuf, FramesManifest, u64), ApiError> {
+    if force {
+        clear_frames(base)?;
+        return Ok((base.to_path_buf(), fresh, 0));
     }
+    let stem = base
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "frames".to_owned());
+    for k in 1..=99u32 {
+        let dir = if k == 1 {
+            base.to_path_buf()
+        } else {
+            sibling(base, &format!("{stem}-{k}"))?
+        };
+        if !dir.exists() || !has_frame_files(&dir)? {
+            return Ok((dir, fresh, 0));
+        }
+        let Some(old) = read_manifest(&dir) else {
+            continue;
+        };
+        if old.same_job(&fresh) {
+            let mut m = old;
+            m.generator = fresh.generator.clone();
+            let reused = verify_existing(&dir, &mut m);
+            return Ok((dir, m, reused));
+        }
+    }
+    Err(ApiError::new(
+        Code::Exists,
+        format!("{} 及相鄰資料夾都有其他影格", base.display()),
+    )
+    .with_hint("換一個輸出資料夾，或清掉重做"))
 }
 
 fn aabb_corners(m: &DisplayMesh) -> Vec<[f64; 3]> {
@@ -302,12 +306,12 @@ fn clear_frames(dir: &Path) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub(crate) fn read_manifest(dir: &Path) -> Option<FramesManifest> {
+pub fn read_manifest(dir: &Path) -> Option<FramesManifest> {
     let text = std::fs::read(dir.join(MANIFEST)).ok()?;
     serde_json::from_slice(&text).ok()
 }
 
-fn write_manifest(dir: &Path, m: &FramesManifest) -> Result<(), ApiError> {
+pub fn write_manifest(dir: &Path, m: &FramesManifest) -> Result<(), ApiError> {
     let text =
         serde_json::to_vec_pretty(m).map_err(|e| ApiError::new(Code::Internal, e.to_string()))?;
     project::write_atomic(&dir.join(MANIFEST), &text)
@@ -315,7 +319,7 @@ fn write_manifest(dir: &Path, m: &FramesManifest) -> Result<(), ApiError> {
 
 /// 檢查已登記的影格：讀得到、PNG 可解碼、尺寸相符、校驗值相符；不符的取消登記重畫。
 /// 回傳沿用的格數。
-fn verify_existing(dir: &Path, m: &mut FramesManifest) -> u64 {
+pub fn verify_existing(dir: &Path, m: &mut FramesManifest) -> u64 {
     for i in 0..m.frame_count {
         if !m.is_done(i) {
             continue;
@@ -334,7 +338,7 @@ fn verify_existing(dir: &Path, m: &mut FramesManifest) -> u64 {
     m.done_count()
 }
 
-fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
         .read_info()
         .ok()?;

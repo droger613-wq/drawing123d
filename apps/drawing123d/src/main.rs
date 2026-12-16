@@ -4,6 +4,7 @@
 mod ai_panel;
 mod anim_ctrl;
 mod anim_export_ui;
+mod anim_frames;
 mod anim_panel;
 mod anim_path;
 mod arrange_ctrl;
@@ -353,6 +354,11 @@ struct App {
     last_export_kind: ExportKind,
     /// 動畫 GLB／HTML 匯出對話框（選段落、播放器語言）。
     anim_export_dialog: Option<anim_export_ui::AnimExportDialog>,
+    /// PNG 連續圖輸出的設定對話框與進行中的工作（0.32.0）。
+    frames_dialog: Option<anim_frames::FramesDialog>,
+    frames_job: Option<anim_frames::FramesJob>,
+    /// 上一幀視口的實際像素尺寸（連續圖預設尺寸）。
+    vp_px: (u32, u32),
     /// 上次選的 STL 匯入假設單位／匯出單位（預設 mm；拖放匯入也用假設單位）。
     stl_import_unit: LengthUnit,
     stl_export_unit: LengthUnit,
@@ -443,6 +449,9 @@ impl App {
             step_import_dialog: None,
             export_format_dialog: None,
             anim_export_dialog: None,
+            frames_dialog: None,
+            frames_job: None,
+            vp_px: (0, 0),
             last_export_kind: ExportKind::Stl,
             stl_import_unit: LengthUnit::Mm,
             stl_export_unit: LengthUnit::Mm,
@@ -3379,6 +3388,7 @@ impl eframe::App for App {
         self.poll_worker(&ctx);
         self.ai_poll(&ctx);
         self.validate_selected_instance();
+        self.frames_tick(&ctx);
         self.anim_tick(&ctx);
         self.validate_picked_hole();
         self.validate_hole_state();
@@ -3391,6 +3401,8 @@ impl eframe::App for App {
             && !self.parts_dialog_open()
             && !self.holes_dialog_open()
             && !self.shared_dialog_open()
+            && self.frames_job.is_none()
+            && self.frames_dialog.is_none()
         {
             self.handle_shortcuts(&ctx);
         }
@@ -3402,6 +3414,8 @@ impl eframe::App for App {
             self.step_import_dialog_ui(&ctx);
             self.export_format_dialog_ui(&ctx);
             self.anim_export_dialog_ui(&ctx);
+            self.frames_dialog_ui(&ctx);
+            self.frames_progress_ui(&ctx);
             self.assembly_dialog_ui(&ctx);
             self.parts_dialogs_ui(&ctx);
             self.hole_spec_dialog_ui(&ctx);
@@ -3594,12 +3608,32 @@ impl eframe::App for App {
                     gizmo_draw_info = Some((gizmo_center, g_scale));
                 }
 
+                let ppp = ui.ctx().pixels_per_point();
+                self.vp_px = (
+                    (rect.width() * ppp).round().max(0.0) as u32,
+                    (rect.height() * ppp).round().max(0.0) as u32,
+                );
+                // 連續圖輸出中：只畫模型、材質與光線，不畫選取、懸停與提示
+                let frames_active = self.frames_job.is_some();
                 let mut instances = self.build_render_instances();
-                instances.extend(self.place_preview_instance());
-                let snap_hit = self.gizmo.drag.as_ref().and_then(|d| d.snap_hit.clone());
-                let dim_overlay =
-                    self.gizmo
-                        .dim_overlay(gizmo_center, g_scale, &self.i18n, self.unit());
+                if frames_active {
+                    for inst in &mut instances {
+                        inst.selected = false;
+                        inst.hovered = false;
+                    }
+                } else {
+                    instances.extend(self.place_preview_instance());
+                }
+                let snap_hit = self
+                    .gizmo
+                    .drag
+                    .as_ref()
+                    .and_then(|d| d.snap_hit.clone())
+                    .filter(|_| !frames_active);
+                let dim_overlay = self
+                    .gizmo
+                    .dim_overlay(gizmo_center, g_scale, &self.i18n, self.unit())
+                    .filter(|_| !frames_active);
                 let feature_arrow = self
                     .feature_session
                     .as_ref()
@@ -3609,8 +3643,13 @@ impl eframe::App for App {
                     .feature_session
                     .as_ref()
                     .is_some_and(|fs| fs.arrow_dragging);
-                let (face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays) =
+                let (mut face_highlights, sketch_fills, thick_lines, mut point_markers, mut dim_overlays) =
                     self.build_overlays(rect.height());
+                if frames_active {
+                    face_highlights.clear();
+                    point_markers.clear();
+                    dim_overlays.clear();
+                }
                 let sketch_snap_hit = self
                     .sketch_session
                     .as_ref()
