@@ -31,6 +31,9 @@ struct InstanceUniform {
 // 階段 C 若把材質貼圖另開 group4 會變五組，WASM 啟動即 validation 失敗。
 // mesh 綁 group2、sky（地面）綁 group1（同一貼圖）
 @group(2) @binding(2) var shadow_mesh_tex: texture_depth_2d;
+// 深度取樣器（nearest/non-filtering）：GLSL（WebGL2）不支援
+// textureLoad（texelFetch）讀 depth texture，必須用 textureSampleLevel。
+@group(2) @binding(3) var shadow_mesh_samp: sampler;
 // 材質貼圖五槽位（0.3 階段 C，mesh group3）
 @group(3) @binding(0) var mat_base_tex: texture_2d<f32>;
 @group(3) @binding(1) var mat_mr_tex: texture_2d<f32>;
@@ -39,15 +42,18 @@ struct InstanceUniform {
 @group(3) @binding(4) var mat_occlusion_tex: texture_2d<f32>;
 @group(3) @binding(5) var mat_samp: sampler;
 @group(1) @binding(2) var shadow_sky_tex: texture_depth_2d;
+@group(1) @binding(3) var shadow_sky_samp: sampler;
 // SSAO G-buffer（group1，fs_ssao 專用）
 @group(1) @binding(0) var g_normal_tex: texture_2d<f32>;
 @group(1) @binding(1) var g_samp: sampler;
 @group(1) @binding(2) var g_depth_tex: texture_depth_2d;
+@group(1) @binding(3) var g_depth_samp: sampler;
 
 const SHADOW_SIZE: f32 = 2048.0;
 
-/// 陰影因子 0..1（1 = 全亮）：3x3 PCF，textureLoad 取深度。
-fn shadow_pcf(tex: texture_depth_2d, world_pos: vec3<f32>, bias: f32) -> f32 {
+/// 陰影因子 0..1（1 = 全亮）：3x3 PCF，textureSampleLevel 取深度
+/// （textureLoad 讀 depth 在 GLSL/WebGL2 不支援，WASM 啟動即失敗）。
+fn shadow_pcf(tex: texture_depth_2d, samp: sampler, world_pos: vec3<f32>, bias: f32) -> f32 {
     if cam.shadow.x < 0.5 {
         return 1.0;
     }
@@ -65,7 +71,7 @@ fn shadow_pcf(tex: texture_depth_2d, world_pos: vec3<f32>, bias: f32) -> f32 {
     for (var dy = -1; dy <= 1; dy = dy + 1) {
         for (var dx = -1; dx <= 1; dx = dx + 1) {
             let c = clamp(center + vec2<i32>(dx, dy), vec2<i32>(0), vec2<i32>(i32(SHADOW_SIZE) - 1));
-            let d = textureLoad(tex, c, 0);
+            let d = textureSampleLevel(tex, samp, (vec2<f32>(c) + 0.5) / SHADOW_SIZE, 0.0);
             lit += select(0.0, 1.0, ndc.z - bias <= d);
         }
     }
@@ -170,7 +176,7 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
                     } else if cam.shadow.z > 0.5 {
                         ground = vec3<f32>(0.20, 0.30, 0.16);
                     }
-                    let sf = shadow_pcf(shadow_sky_tex, gp, 0.0006);
+                    let sf = shadow_pcf(shadow_sky_tex, shadow_sky_samp, gp, 0.0006);
                     let lit_ground = ground * (0.35 + 0.85 * sf);
                     let gcol = linear_to_srgb(aces_tonemap(lit_ground * cam.render.y));
                     col = mix(col, gcol, fade);
@@ -308,7 +314,7 @@ fn pbr_shade(base_srgb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, world_pos: vec3<f
     // 主光陰影（法向偏移抗 acne）；副光不投射
     let ndotl_key = max(dot(n, light_dirs[0]), 0.0);
     let shadow_bias = mix(0.0022, 0.0004, ndotl_key);
-    let key_shadow = shadow_pcf(shadow_mesh_tex, world_pos + n * 0.35, shadow_bias);
+    let key_shadow = shadow_pcf(shadow_mesh_tex, shadow_mesh_samp, world_pos + n * 0.35, shadow_bias);
     for (var i = 0; i < 3; i = i + 1) {
         let l = light_dirs[i];
         let ndotl = max(dot(n, l), 0.0);
@@ -827,8 +833,7 @@ fn world_from_depth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
 @fragment
 fn fs_ssao(in: BlitOut) -> @location(0) vec4<f32> {
     let dims = vec2<f32>(textureDimensions(g_depth_tex));
-    let coord = vec2<i32>(clamp(in.uv, vec2<f32>(0.0), vec2<f32>(0.9999)) * dims);
-    let depth = textureLoad(g_depth_tex, coord, 0);
+    let depth = textureSampleLevel(g_depth_tex, g_depth_samp, clamp(in.uv, vec2<f32>(0.0), vec2<f32>(0.9999)), 0.0);
     let n_enc = textureSampleLevel(g_normal_tex, g_samp, in.uv, 0.0);
     if depth >= 0.9999 || n_enc.a < 0.5 {
         return vec4<f32>(1.0);
@@ -879,7 +884,7 @@ fn fs_ssao(in: BlitOut) -> @location(0) vec4<f32> {
         if suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0 {
             continue;
         }
-        let sdepth = textureLoad(g_depth_tex, vec2<i32>(suv * dims), 0);
+        let sdepth = textureSampleLevel(g_depth_tex, g_depth_samp, clamp(suv, vec2<f32>(0.0), vec2<f32>(0.9999)), 0.0);
         if sdepth >= 0.9999 {
             continue;
         }
