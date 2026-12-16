@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.31.1). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.31.2). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -30,7 +30,7 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - Export 3MF: the context-bar "Export 3MF" button writes the selected objects as a multi-object 3MF with names and colors (declared in mm) for your slicer (replaces the old 3D-print entry)
 - The context bar shrinks and wraps on narrow screens, so every tool stays visible and tappable in phone portrait
 - Materials and rendering (0.3.0): one-tap General / Render preview / Wireframe switching in the status bar; render preview has PBR materials (metalness / roughness / clearcoat), procedural environment lighting (Studio / Outdoor / Indoor), shadows with ground contact shadow, ambient occlusion (SSAO, toggleable), and exposure control; textured materials now render for real — built-in wood / brushed metal / leather / stone, custom texture upload (PNG / JPEG), GLB-imported textures and UVs shown directly, and triplanar projection for CAD faces without UVs; custom material metalness / roughness / clearcoat / texture scale are editable in the material window and update every applied object
-- Personal material library and material import (0.31): “Material Library…” in the material window manages My Materials, shared by every file (on this computer in the desktop app, in the browser on the web); “Import Material…” takes JPG / PNG, PBR texture sets (several images or a zip), and GLB, assigns base color / normal / roughness / metalness and other uses from file names, and shows resolution advice before importing (downscale suggested above 1024, warnings for low-resolution or non-square images); click a tile under My Materials to apply it, used materials are saved in the `.d123` file and load automatically elsewhere; export the whole library as `.d123mat` to merge on another computer; the CLI `drawing123d-cli material` does the same
+- Personal material library and material import (0.31): “Material Library…” in the material window manages My Materials, shared by every file (on this computer in the desktop app, in the browser on the web); “Import Material…” takes JPG / PNG, PBR texture sets (several images or a zip), and GLB, assigns base color / normal / roughness / metalness and other uses from file names, and shows resolution advice before importing (downscale suggested above 1024, warnings for low-resolution or non-square images), with a sphere or cube preview beside it that updates as soon as you change an image’s use or set it to unused, and selected objects update live too (0.31.2); click a tile under My Materials to apply it, used materials are saved in the `.d123` file and load automatically elsewhere; export the whole library as `.d123mat` to merge on another computer; the CLI `drawing123d-cli material` does the same
 - Legacy `.123dx` file import
 - Measurement and dimensioning
 - Unit switching: status-bar button for mm/cm/m/km/in/ft/mi (internal geometry always mm, per-document unit memory, input suffixes like `2in`); STL assumed/export units, SVG/DXF export follows the display unit, STEP stays declared in mm
@@ -77,6 +77,7 @@ drawing123d-cli export result.d123 --out result.stl
 drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF export unit (ops values are always mm)
 drawing123d-cli snapshot result.d123 --out result.png --render  # render-preview style snapshot (PBR + environment background, no edges)
 drawing123d-cli material check Brick_*.jpg                         # texture uses and resolution advice before import (writes nothing)
+drawing123d-cli material check Brick.zip --preview p.png --shape cube  # also save a preview of the material on a cube (or sphere)
 drawing123d-cli material import Brick.zip --name Brick               # import into the personal library (shared with the desktop app); --size keep|512|1024|2048
 drawing123d-cli material list                                       # list the personal library
 drawing123d-cli material apply result.d123 --material Brick --id s_2 --in-place  # apply to objects; the material is saved in the project

@@ -1687,7 +1687,7 @@ body = "Switch between General / Render preview / Wireframe at the right of the 
 
 [help.material_library]
 title = "My Materials and material import"
-body = "In the material window, “Material Library…” opens My Materials, shared by every file (stored on this computer in the desktop app, in this browser on the web). “Import Material…” takes JPG, PNG, a PBR texture set (several images or a zip), or GLB: each image’s use (base color, normal, roughness, metalness, …) is guessed from its file name and can be changed, and the largest resolution and a suggested downscale size are shown before importing. Click a tile under My Materials in the material window to apply it; applied materials are saved inside the .d123 file so they show up on other computers, while unused ones are not saved. “Export Library…” saves the whole library as .d123mat; merge it on another computer with “Import Library File…”. The CLI command drawing123d-cli material does the same (list, check, import, remove, export, merge, apply, add-from-file) and shares the desktop library."
+body = "In the material window, “Material Library…” opens My Materials, shared by every file (stored on this computer in the desktop app, in this browser on the web). “Import Material…” takes JPG, PNG, a PBR texture set (several images or a zip), or GLB: each image’s use (base color, normal, roughness, metalness, …) is guessed from its file name and can be changed, and the largest resolution and a suggested downscale size are shown before importing. The preview next to it switches between a sphere and a cube and updates as soon as you change an image’s use or set it to unused; with objects selected and “apply” on, they update live too. Click a tile under My Materials in the material window to apply it; applied materials are saved inside the .d123 file so they show up on other computers, while unused ones are not saved. “Export Library…” saves the whole library as .d123mat; merge it on another computer with “Import Library File…”. The CLI command drawing123d-cli material does the same (list, check, import, remove, export, merge, apply, add-from-file) and shares the desktop library."
 
 [help.touch]
 title = "Touch / phone controls"
@@ -2620,6 +2620,13 @@ size_suggested = "{size} (suggested)"
 skipped = "Skipped {count} unsupported files"
 apply_selection = "Apply to selected objects after import"
 ok = "Import"
+preview = "Preview"
+preview_sphere = "Sphere"
+preview_cube = "Cube"
+preview_preparing = "Preparing preview…"
+preview_none = "No maps in use yet"
+preview_hint = "Drag to rotate. With “apply to selected objects” on, those objects change too."
+preview_images = "Material from the images"
 
 [dialog.mat_import.slot]
 base_color = "Base color"

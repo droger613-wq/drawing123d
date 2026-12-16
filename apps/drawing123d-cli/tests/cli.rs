@@ -223,6 +223,23 @@ fn material_匯入_列出_匯出_合併_刪除() {
     assert_eq!(d["advice"]["low"], true);
     assert!(!dir.join("lib.json").exists());
 
+    // 檢查順便畫預覽：方塊，存成 PNG；已存在時要 --force
+    let args = ["--json", "material", "--lib", "lib.json", "check", "Brick_Color.png", "Brick_Roughness.png", "--preview", "p.png", "--shape", "cube"];
+    let (code, stdout, stderr) = run(&args, &dir);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    let d = json_of(&stdout);
+    assert_eq!(d["preview"]["shape"], "cube");
+    assert_eq!(d["preview"]["size"], 512);
+    let png = std::fs::read(dir.join("p.png")).unwrap();
+    assert_eq!(&png[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+    assert!(!dir.join("lib.json").exists());
+    let (code, _, _) = run(&args, &dir);
+    assert_ne!(code, 0, "預覽圖已存在、沒加 --force 不應覆寫");
+    let mut forced = args.to_vec();
+    forced.push("--force");
+    let (code, _, stderr) = run(&forced, &dir);
+    assert_eq!(code, 0, "stderr: {stderr}");
+
     // 匯入：合成一個材質
     let (code, stdout, stderr) = run(
         &["--json", "material", "--lib", "lib.json", "import", "Brick_Color.png", "Brick_Roughness.png", "--name", "紅磚"],

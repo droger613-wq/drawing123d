@@ -8,6 +8,7 @@ use crate::{Api, ApiError, ApiResult, Code};
 use geom::material_lib::{
     self, ImportImage, ImportOptions, LIBRARY_EXT, LibraryMaterial, MaterialLibrary, PbrSlot,
 };
+use geom::material_preview::{self, PreviewShape};
 use serde_json::{Value, json};
 use session::Command;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,10 @@ pub enum MaterialAction {
     Check {
         files: Vec<String>,
         slots: Vec<String>,
+        /// 0.31.2：把組好的材質畫在球或方塊上存成 PNG（和桌面版匯入預覽同一套畫法）。
+        preview: Option<String>,
+        shape: PreviewShape,
+        force: bool,
     },
     /// 匯入貼圖組（png／jpg／zip）與 GLB 內的材質。
     Import {
@@ -301,6 +306,44 @@ fn advice_text(a: &material_lib::ResolutionAdvice) -> String {
     parts.join("；")
 }
 
+/// `check --preview` 的圖邊長（像素）。
+const PREVIEW_PX: u32 = 512;
+
+/// 畫 `check --preview` 的圖：有用到的貼圖就畫貼圖組成的材質，
+/// 沒有就畫第一個 GLB 材質。貼圖先縮到 512 再組，和桌面版預覽一樣。
+fn render_check_preview(p: &Prepared, shape: PreviewShape) -> Result<(String, Vec<u8>), ApiError> {
+    let fmt = |e: String| ApiError::new(Code::Format, e);
+    let item = if p.images.iter().any(|(.., s)| s.is_used()) {
+        let mut images = Vec::new();
+        for (n, bytes, _, slot) in p.images.iter().filter(|(.., s)| s.is_used()) {
+            images.push(ImportImage {
+                name: n.clone(),
+                bytes: material_lib::preview_image_bytes(bytes, 512)
+                    .map_err(|e| fmt(format!("{n}：{e}")))?,
+                slot: *slot,
+            });
+        }
+        let opts = ImportOptions {
+            name: p.name.clone(),
+            max_dim: 0,
+            texture_scale_mm: 100.0,
+        };
+        material_lib::build_material(&images, &opts).map_err(fmt)?
+    } else if let Some((_, g)) = p.glbs.first() {
+        let mut item = g.item.clone();
+        material_lib::fit_library_material(&mut item, 512).map_err(fmt)?;
+        item
+    } else {
+        return Err(ApiError::new(Code::Format, "沒有會用到的貼圖，畫不出預覽"));
+    };
+    let slots = material_lib::texture_slots(&item);
+    let (yaw, pitch) = shape.default_view();
+    let rgba =
+        material_preview::render_preview(&item.material, &slots, shape, PREVIEW_PX, yaw, pitch);
+    let png = crate::snapshot::encode_png(&rgba, PREVIEW_PX, PREVIEW_PX)?;
+    Ok((item.material.name, png))
+}
+
 fn prepared_json(p: &Prepared) -> Value {
     json!({
         "suggested_name": p.name,
@@ -325,10 +368,27 @@ impl Api {
                     "materials": lib.materials.iter().map(item_json).collect::<Vec<_>>(),
                 }))
             }
-            MaterialAction::Check { files, slots } => {
+            MaterialAction::Check {
+                files,
+                slots,
+                preview,
+                shape,
+                force,
+            } => {
                 let p = prepare(files, slots)?;
                 let mut data = prepared_json(&p);
                 data["action"] = json!("check");
+                if let Some(out) = preview {
+                    let out_path = self.paths.output(out, &["png"], *force)?;
+                    let (label, png) = render_check_preview(&p, *shape)?;
+                    project::write_atomic(&out_path, &png)?;
+                    data["preview"] = json!({
+                        "out": out_path.display().to_string(),
+                        "shape": match shape { PreviewShape::Sphere => "sphere", PreviewShape::Cube => "cube" },
+                        "material": label,
+                        "size": PREVIEW_PX,
+                    });
+                }
                 Ok(data)
             }
             MaterialAction::Import {

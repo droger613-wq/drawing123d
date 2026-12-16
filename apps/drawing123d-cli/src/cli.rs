@@ -202,9 +202,23 @@ fn material_command() -> Command {
         .subcommand(Command::new("list").about("列出材質庫裡的材質"))
         .subcommand(
             Command::new("check")
-                .about("只檢查要匯入的檔案：自動配槽位、建議名稱、解析度建議，不寫入")
+                .about("只檢查要匯入的檔案：自動配槽位、建議名稱、解析度建議，不寫入材質庫")
                 .arg(files_arg())
-                .arg(slot_arg()),
+                .arg(slot_arg())
+                .arg(
+                    Arg::new("preview")
+                        .long("preview")
+                        .value_name("PNG")
+                        .help("把組好的材質畫在球或方塊上存成 PNG（和桌面版匯入預覽一樣）"),
+                )
+                .arg(
+                    Arg::new("shape")
+                        .long("shape")
+                        .value_parser(["sphere", "cube"])
+                        .default_value("sphere")
+                        .help("預覽形狀：sphere 球、cube 方塊"),
+                )
+                .arg(Arg::new("force").long("force").action(ArgAction::SetTrue).help("預覽圖已存在時覆寫")),
         )
         .subcommand(
             Command::new("import")

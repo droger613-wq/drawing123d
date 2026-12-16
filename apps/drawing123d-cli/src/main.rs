@@ -119,7 +119,16 @@ fn material_args(m: &clap::ArgMatches) -> Result<MaterialArgs, ApiError> {
     let many = |key: &str| s.get_many::<String>(key).map(|v| v.cloned().collect()).unwrap_or_default();
     let action = match sub {
         "list" => MaterialAction::List,
-        "check" => MaterialAction::Check { files: many("files"), slots: many("slot") },
+        "check" => MaterialAction::Check {
+            files: many("files"),
+            slots: many("slot"),
+            preview: s.get_one::<String>("preview").cloned(),
+            shape: match s.get_one::<String>("shape").map(String::as_str) {
+                Some("cube") => automation::PreviewShape::Cube,
+                _ => automation::PreviewShape::Sphere,
+            },
+            force: s.get_flag("force"),
+        },
         "import" => MaterialAction::Import {
             files: many("files"),
             name: s.get_one::<String>("name").cloned(),

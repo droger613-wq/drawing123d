@@ -8,6 +8,7 @@ pub mod glb;
 pub mod import2d;
 pub mod material;
 pub mod material_lib;
+pub mod material_preview;
 pub mod mesh3mf;
 pub mod mesh_prep;
 pub mod msg;

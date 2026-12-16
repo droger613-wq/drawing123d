@@ -109,7 +109,14 @@ fn print_material(data: &Value) {
                 }
             }
         }
-        "check" => print_check(data),
+        "check" => {
+            print_check(data);
+            let p = &data["preview"];
+            if p.is_object() {
+                let shape = if s(&p["shape"]) == "cube" { "方塊" } else { "球" };
+                println!("預覽（{shape}，「{}」）存到 {}", s(&p["material"]), s(&p["out"]));
+            }
+        }
         "import" => {
             print_check(data);
             let size = data["max_size"].as_u64().unwrap_or(0);

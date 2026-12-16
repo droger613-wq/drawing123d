@@ -17,11 +17,13 @@
 
 use crate::App;
 use crate::library_panel::{DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefView};
+use crate::mat_import_preview::{Candidate, ImportPreview, PreviewInputs, VIEW_PT};
 use eframe::egui::{self, RichText};
 use geom::material_lib::{
     self, ImportImage, ImportOptions, LibraryMaterial, MaterialLibrary, PbrSlot, ResolutionAdvice,
     SIZE_CHOICES,
 };
+use geom::material_preview::PreviewShape;
 use session::Command;
 use std::collections::HashMap;
 use ui_kit::LIGHT_CAD;
@@ -88,6 +90,8 @@ struct ImportDialog {
     apply_to_selection: bool,
     skipped: usize,
     error: Option<String>,
+    /// 0.31.2 即時預覽（球／方塊，選取物體跟著變）。
+    preview: ImportPreview,
 }
 
 impl ImportDialog {
@@ -356,7 +360,12 @@ impl App {
                 }
             }
         }
+        let preview = ImportPreview::new(
+            list.iter().map(|f| f.bytes.clone()).collect(),
+            glb.iter().map(|g| g.item.clone()).collect(),
+        );
         let mut dlg = ImportDialog {
+            preview,
             files: list,
             glb,
             name,
@@ -1121,6 +1130,15 @@ impl App {
                 format!("{} · {}", g.file, size)
             })
             .collect();
+        let pv = PreviewLabels {
+            title: t("dialog.mat_import.preview"),
+            sphere: t("dialog.mat_import.preview_sphere"),
+            cube: t("dialog.mat_import.preview_cube"),
+            preparing: t("dialog.mat_import.preview_preparing"),
+            none: t("dialog.mat_import.preview_none"),
+            hint: t("dialog.mat_import.preview_hint"),
+            images: t("dialog.mat_import.preview_images"),
+        };
         let mut ok = false;
         let mut cancel = false;
         let mut slot_changed = false;
@@ -1128,96 +1146,127 @@ impl App {
             .id(egui::Id::unique("mat_import_dialog"))
             .collapsible(false)
             .resizable(false)
-            .default_width(420.0)
+            .default_width(660.0)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                if !d.files.is_empty() {
-                    ui.horizontal(|ui| {
-                        ui.label(&name_l);
-                        ui.text_edit_singleline(&mut d.name);
-                    });
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(&files_l).strong());
-                    egui::Grid::new("mat_import_files")
-                        .num_columns(3)
-                        .spacing([8.0, 4.0])
-                        .striped(true)
-                        .show(ui, |ui| {
-                            for (i, f) in d.files.iter_mut().enumerate() {
-                                ui.label(&f.name);
-                                let advice = material_lib::resolution_advice(f.size.0, f.size.1);
-                                let size_text = format!("{}×{}", f.size.0, f.size.1);
-                                let warn = advice.over_limit || advice.low;
-                                ui.label(RichText::new(size_text).color(if warn {
-                                    WARN
-                                } else {
-                                    LIGHT_CAD.text
-                                }));
-                                egui::ComboBox::from_id_salt(("mat_slot", i))
-                                    .selected_text(slot_label(f.slot))
-                                    .width(130.0)
-                                    .show_ui(ui, |ui| {
-                                        for (s, n) in &slot_names {
-                                            if ui.selectable_value(&mut f.slot, *s, n).changed() {
-                                                slot_changed = true;
-                                            }
-                                        }
-                                    });
-                                ui.end_row();
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_max_width(430.0);
+                        if !d.files.is_empty() {
+                            ui.horizontal(|ui| {
+                                ui.label(&name_l);
+                                ui.text_edit_singleline(&mut d.name);
+                            });
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(&files_l).strong());
+                            egui::Grid::new("mat_import_files")
+                                .num_columns(3)
+                                .spacing([8.0, 4.0])
+                                .striped(true)
+                                .show(ui, |ui| {
+                                    for (i, f) in d.files.iter_mut().enumerate() {
+                                        ui.label(&f.name);
+                                        let advice =
+                                            material_lib::resolution_advice(f.size.0, f.size.1);
+                                        let size_text = format!("{}×{}", f.size.0, f.size.1);
+                                        let warn = advice.over_limit || advice.low;
+                                        ui.label(RichText::new(size_text).color(if warn {
+                                            WARN
+                                        } else {
+                                            LIGHT_CAD.text
+                                        }));
+                                        egui::ComboBox::from_id_salt(("mat_slot", i))
+                                            .selected_text(slot_label(f.slot))
+                                            .width(130.0)
+                                            .show_ui(ui, |ui| {
+                                                for (s, n) in &slot_names {
+                                                    if ui
+                                                        .selectable_value(&mut f.slot, *s, n)
+                                                        .changed()
+                                                    {
+                                                        slot_changed = true;
+                                                    }
+                                                }
+                                            });
+                                        ui.end_row();
+                                    }
+                                });
+                        }
+                        if !d.glb.is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(&glb_l).strong());
+                            for (g, detail) in d.glb.iter_mut().zip(&glb_detail) {
+                                ui.horizontal(|ui| {
+                                    if ui.checkbox(&mut g.keep, &g.item.material.name).changed() {
+                                        slot_changed = true;
+                                    }
+                                    ui.label(
+                                        RichText::new(detail).size(11.0).color(LIGHT_CAD.muted),
+                                    );
+                                });
+                            }
+                        }
+                        if let Some(s) = &skipped {
+                            ui.label(RichText::new(s).size(11.0).color(LIGHT_CAD.muted));
+                        }
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(&res_l).strong());
+                        for (line, warn) in &advice_lines {
+                            ui.label(RichText::new(line).size(11.5).color(if *warn {
+                                WARN
+                            } else {
+                                LIGHT_CAD.muted
+                            }));
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for (n, label) in &size_labels {
+                                ui.radio_value(&mut d.max_dim, *n, label);
                             }
                         });
-                }
-                if !d.glb.is_empty() {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(&glb_l).strong());
-                    for (g, detail) in d.glb.iter_mut().zip(&glb_detail) {
+                        ui.add_space(4.0);
+                        if !d.files.is_empty() {
+                            ui.horizontal(|ui| {
+                                ui.label(&scale_l);
+                                ui.add(
+                                    egui::Slider::new(&mut d.scale_mm, 5.0..=1000.0)
+                                        .logarithmic(true),
+                                );
+                            });
+                        }
+                        ui.add_enabled(
+                            has_sel,
+                            egui::Checkbox::new(&mut d.apply_to_selection, &apply_l),
+                        );
+                        if let Some(e) = &d.error {
+                            ui.colored_label(LIGHT_CAD.err_red, e);
+                        }
+                        ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            if ui.checkbox(&mut g.keep, &g.item.material.name).changed() {
-                                slot_changed = true;
+                            if ui.button(RichText::new(&ok_l).strong()).clicked() {
+                                ok = true;
                             }
-                            ui.label(RichText::new(detail).size(11.0).color(LIGHT_CAD.muted));
+                            if ui.button(&cancel_l).clicked() {
+                                cancel = true;
+                            }
                         });
-                    }
-                }
-                if let Some(s) = &skipped {
-                    ui.label(RichText::new(s).size(11.0).color(LIGHT_CAD.muted));
-                }
-                ui.add_space(6.0);
-                ui.label(RichText::new(&res_l).strong());
-                for (line, warn) in &advice_lines {
-                    ui.label(RichText::new(line).size(11.5).color(if *warn {
-                        WARN
-                    } else {
-                        LIGHT_CAD.muted
-                    }));
-                }
-                ui.horizontal_wrapped(|ui| {
-                    for (n, label) in &size_labels {
-                        ui.radio_value(&mut d.max_dim, *n, label);
-                    }
-                });
-                ui.add_space(4.0);
-                if !d.files.is_empty() {
-                    ui.horizontal(|ui| {
-                        ui.label(&scale_l);
-                        ui.add(egui::Slider::new(&mut d.scale_mm, 5.0..=1000.0).logarithmic(true));
                     });
-                }
-                ui.add_enabled(
-                    has_sel,
-                    egui::Checkbox::new(&mut d.apply_to_selection, &apply_l),
-                );
-                if let Some(e) = &d.error {
-                    ui.colored_label(LIGHT_CAD.err_red, e);
-                }
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    if ui.button(RichText::new(&ok_l).strong()).clicked() {
-                        ok = true;
-                    }
-                    if ui.button(&cancel_l).clicked() {
-                        cancel = true;
-                    }
+                    ui.separator();
+                    ui.vertical(|ui| {
+                        ui.set_width(VIEW_PT + 8.0);
+                        if slot_changed {
+                            d.preview.mark_dirty();
+                        }
+                        let files: Vec<(String, PbrSlot)> =
+                            d.files.iter().map(|f| (f.name.clone(), f.slot)).collect();
+                        let keep: Vec<bool> = d.glb.iter().map(|g| g.keep).collect();
+                        let inputs = PreviewInputs {
+                            files: &files,
+                            glb_keep: &keep,
+                            name: &d.name,
+                            scale_mm: d.scale_mm,
+                        };
+                        preview_column(ui, &mut d.preview, &inputs, &d.glb, &pv);
+                    });
                 });
             });
         if slot_changed {
@@ -1234,9 +1283,169 @@ impl App {
     }
 }
 
+impl App {
+    /// 0.31.2：匯入對話框開著、勾選套用到選取的物體時，選取的物體
+    /// 畫的時候換成預覽材質（文件不變，關掉對話框就恢復）。
+    pub(crate) fn import_preview_live(
+        &self,
+    ) -> Option<(
+        &geom::CustomMaterial,
+        Option<std::sync::Arc<(String, geom::texture::TextureSlots)>>,
+    )> {
+        let d = self.matlib.import.as_ref()?;
+        if !d.apply_to_selection || self.session.selection.is_empty() {
+            return None;
+        }
+        d.preview.live()
+    }
+}
+
+struct PreviewLabels {
+    title: String,
+    sphere: String,
+    cube: String,
+    preparing: String,
+    none: String,
+    hint: String,
+    images: String,
+}
+
+/// 匯入對話框右側的預覽欄：形狀切換、預覽對象、預覽圖（可拖曳轉動）。
+fn preview_column(
+    ui: &mut egui::Ui,
+    p: &mut ImportPreview,
+    inputs: &PreviewInputs,
+    glb: &[GlbEntry],
+    l: &PreviewLabels,
+) {
+    ui.label(RichText::new(&l.title).strong());
+    ui.horizontal(|ui| {
+        let mut shape = p.shape;
+        ui.selectable_value(&mut shape, PreviewShape::Sphere, &l.sphere);
+        ui.selectable_value(&mut shape, PreviewShape::Cube, &l.cube);
+        p.set_shape(shape);
+    });
+    let cands = inputs.candidates();
+    if cands.len() > 1 {
+        let label = |c: Candidate| match c {
+            Candidate::Images => {
+                if inputs.name.trim().is_empty() {
+                    l.images.clone()
+                } else {
+                    inputs.name.trim().to_owned()
+                }
+            }
+            Candidate::Glb(i) => glb
+                .get(i)
+                .map(|g| g.item.material.name.clone())
+                .unwrap_or_default(),
+        };
+        let cur = p.current(inputs);
+        egui::ComboBox::from_id_salt("mat_import_preview_pick")
+            .selected_text(cur.map(label).unwrap_or_default())
+            .width(VIEW_PT)
+            .show_ui(ui, |ui| {
+                for c in &cands {
+                    if ui.selectable_label(cur == Some(*c), label(*c)).clicked() {
+                        p.pick = Some(*c);
+                    }
+                }
+            });
+    }
+    p.update(ui.ctx(), inputs);
+    let size = egui::vec2(VIEW_PT, VIEW_PT);
+    if p.preparing() {
+        ui.allocate_ui(size, |ui| {
+            ui.centered_and_justified(|ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(&l.preparing).color(LIGHT_CAD.muted));
+                });
+            });
+        });
+    } else if let Some(tex) = p.image() {
+        let resp = ui
+            .add(
+                egui::Image::new(tex)
+                    .fit_to_exact_size(size)
+                    .sense(egui::Sense::drag()),
+            )
+            .on_hover_cursor(egui::CursorIcon::Grab);
+        if resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            p.rotate(resp.drag_delta());
+            ui.ctx().request_repaint();
+        }
+    } else {
+        ui.allocate_ui(size, |ui| {
+            ui.centered_and_justified(|ui| {
+                ui.label(RichText::new(&l.none).color(LIGHT_CAD.muted));
+            });
+        });
+    }
+    ui.label(RichText::new(&l.hint).size(11.0).color(LIGHT_CAD.muted));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 4×4 的紅色 PNG。
+    const TINY_PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 4, 8, 2,
+        0, 0, 0, 38, 147, 9, 41, 0, 0, 0, 16, 73, 68, 65, 84, 120, 156, 99, 56, 97, 100, 4, 71, 12,
+        196, 113, 0, 241, 35, 18, 193, 155, 181, 36, 192, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96,
+        130,
+    ];
+
+    /// 選取的物體畫的時候用的貼圖 key。
+    fn preview_key_of(app: &App) -> Option<String> {
+        let inst = app.build_render_instances();
+        assert_eq!(inst.iter().filter(|i| i.selected).count(), 1);
+        inst.into_iter()
+            .find(|i| i.selected)
+            .and_then(|i| i.texture_set.map(|t| t.0.clone()))
+    }
+
+    #[test]
+    fn 匯入預覽_選取物體即時換材質_取消就恢復() {
+        let mut app = App::new();
+        app.exec(Command::AddPrim {
+            kind: geom::PrimKind::Box,
+            params: Default::default(),
+            t: geom::Transform::default(),
+        });
+        assert_eq!(preview_key_of(&app), None);
+        app.start_material_import(vec![("brick_color.png".into(), TINY_PNG.to_vec())]);
+        assert!(app.matlib.import.as_ref().unwrap().apply_to_selection);
+        let ctx = egui::Context::default();
+        for _ in 0..400 {
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                app.material_import_dialog_ui(ui.ctx())
+            });
+            out.textures_delta.clear();
+            if app.import_preview_live().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (m, _) = app.import_preview_live().expect("預覽材質應該組好");
+        assert!(m.textures.base_color.is_some());
+        let key = preview_key_of(&app).expect("選取的物體應換成預覽材質");
+        assert!(key.starts_with("mat-import-preview|"), "{key}");
+        // 文件本身沒有被改
+        assert!(app.session.doc.custom_materials.is_empty());
+
+        // 取消勾選套用：物體恢復
+        app.matlib.import.as_mut().unwrap().apply_to_selection = false;
+        assert_eq!(preview_key_of(&app), None);
+        app.matlib.import.as_mut().unwrap().apply_to_selection = true;
+        assert!(preview_key_of(&app).is_some());
+
+        // 關掉對話框：物體恢復
+        app.matlib.import = None;
+        assert_eq!(preview_key_of(&app), None);
+    }
 
     #[test]
     fn human_bytes_formats() {
