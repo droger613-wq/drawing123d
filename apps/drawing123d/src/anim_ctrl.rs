@@ -96,6 +96,16 @@ pub(crate) struct AnimState {
     pub(crate) explode: Option<(f64, f64)>,
     /// 沿路徑移動的編輯狀態（M1c）。
     pub(crate) path: Option<crate::anim_path::PathEdit>,
+    /// 碰撞檢查（0.33.0 P1）：接觸容差 mm、碰到就停、忽略配對文字。
+    pub(crate) collision_tol: f64,
+    pub(crate) collision_stop: bool,
+    pub(crate) collision_ignore: String,
+    /// 檢查結果（已格式化成顯示行）與首次接觸時間。
+    pub(crate) collision_lines: Option<Vec<String>>,
+    pub(crate) collision_first: Option<f64>,
+    /// 背景檢查中的接收端（桌面）；WASM 同步算完直接填結果。
+    pub(crate) collision_job:
+        Option<std::sync::mpsc::Receiver<Result<automation::collision::CollisionReport, String>>>,
 }
 
 impl AnimState {
@@ -132,7 +142,11 @@ impl AnimState {
 }
 
 /// 顯示用的實體攤平：預覽中套動畫姿態，否則照爆炸百分比。
-pub(crate) fn display_solids<'a>(doc: &'a Doc, anim: &AnimState, explode: f64) -> Vec<FlatSolid<'a>> {
+pub(crate) fn display_solids<'a>(
+    doc: &'a Doc,
+    anim: &AnimState,
+    explode: f64,
+) -> Vec<FlatSolid<'a>> {
     match anim.active_pose() {
         Some(p) => doc.flatten_posed(false, &p.scene, &p.poses),
         None => doc.flatten_display_at(false, explode),
@@ -140,7 +154,11 @@ pub(crate) fn display_solids<'a>(doc: &'a Doc, anim: &AnimState, explode: f64) -
 }
 
 /// 顯示用的草圖攤平：預覽中套動畫姿態，否則照爆炸百分比。
-pub(crate) fn display_sketches<'a>(doc: &'a Doc, anim: &AnimState, explode: f64) -> Vec<FlatSketch<'a>> {
+pub(crate) fn display_sketches<'a>(
+    doc: &'a Doc,
+    anim: &AnimState,
+    explode: f64,
+) -> Vec<FlatSketch<'a>> {
     match anim.active_pose() {
         Some(p) => doc.sketches_posed(false, &p.scene, &p.poses),
         None => doc.sketches_display_at(false, explode),
@@ -175,7 +193,8 @@ impl App {
     pub(crate) fn anim_rec_instance(&self) -> Option<(String, String)> {
         self.anim.rec.as_ref()?;
         let (aid, iid) = self.assembly.selected_instance.clone()?;
-        (self.session.selection.len() == 1 && self.session.selection[0] == aid).then_some((aid, iid))
+        (self.session.selection.len() == 1 && self.session.selection[0] == aid)
+            .then_some((aid, iid))
     }
 
     /// 錄製中送指令前的檢查：只允許擺放類指令；組裝裡選了單一零件時把移動、
@@ -210,13 +229,18 @@ impl App {
             Command::Undo | Command::Redo => cmd,
             Command::Translate { ids, delta } => match &inst {
                 Some((aid, iid)) if ids.len() == 1 && &ids[0] == aid => {
-                    let (Some(aw), Some(m)) = (asm_world(self, aid), inst_matrix(self, aid, iid)) else {
+                    let (Some(aw), Some(m)) = (asm_world(self, aid), inst_matrix(self, aid, iid))
+                    else {
                         return Err(self.tr("err.anim.rec_instance").to_owned());
                     };
                     Command::SetInstanceMatrix {
                         assembly_id: aid.clone(),
                         instance_id: iid.clone(),
-                        matrix: instance_after(aw, &m, DMat4::from_translation(DVec3::from_array(delta))),
+                        matrix: instance_after(
+                            aw,
+                            &m,
+                            DMat4::from_translation(DVec3::from_array(delta)),
+                        ),
                     }
                 }
                 _ => Command::Translate { ids, delta },
@@ -227,7 +251,8 @@ impl App {
                 angle_deg,
                 pivot,
             } => {
-                let on_instance = matches!(&inst, Some((aid, _)) if ids.len() == 1 && &ids[0] == aid);
+                let on_instance =
+                    matches!(&inst, Some((aid, _)) if ids.len() == 1 && &ids[0] == aid);
                 let targets = match (&inst, on_instance) {
                     (Some((aid, iid)), true) => vec![AnimTarget::instance(aid, iid)],
                     _ => ids.iter().map(AnimTarget::node).collect(),
@@ -240,7 +265,8 @@ impl App {
                 });
                 match (&inst, on_instance) {
                     (Some((aid, iid)), true) => {
-                        let (Some(aw), Some(m)) = (asm_world(self, aid), inst_matrix(self, aid, iid))
+                        let (Some(aw), Some(m)) =
+                            (asm_world(self, aid), inst_matrix(self, aid, iid))
                         else {
                             return Err(self.tr("err.anim.rec_instance").to_owned());
                         };
@@ -266,8 +292,7 @@ impl App {
                     },
                 }
             }
-            Command::Scale { ids, .. }
-                if matches!(&inst, Some((aid, _)) if ids.len() == 1 && &ids[0] == aid) =>
+            Command::Scale { ids, .. } if matches!(&inst, Some((aid, _)) if ids.len() == 1 && &ids[0] == aid) =>
             {
                 return Err(self.tr("err.anim.rec_instance_scale").to_owned());
             }
@@ -307,7 +332,13 @@ impl App {
                 if pushes != rec.last_pushes {
                     let after = self.session.doc.anim_scene_nodes();
                     let mut next = || doc::new_id("act");
-                    let actions = derive_step(rec.current(), &after, hint.as_ref(), &mut next, STEP_SECONDS);
+                    let actions = derive_step(
+                        rec.current(),
+                        &after,
+                        hint.as_ref(),
+                        &mut next,
+                        STEP_SECONDS,
+                    );
                     rec.steps.push(RecStep { after, actions });
                     rec.redo.clear();
                 }
@@ -414,7 +445,11 @@ impl App {
             return;
         }
         let scene = self.session.doc.anim_scene_nodes();
-        let clip = match rec.append_to.as_deref().and_then(|id| self.session.doc.anim_clip(id)) {
+        let clip = match rec
+            .append_to
+            .as_deref()
+            .and_then(|id| self.session.doc.anim_clip(id))
+        {
             Some(old) => {
                 let mut clip = old.clone();
                 let new_targets: Vec<AnimTarget> = actions
@@ -473,7 +508,12 @@ impl App {
             self.anim.t = 0.0;
             self.anim.clock = 0.0;
         }
-        let Some(clip) = self.anim.clip.as_ref().and_then(|id| self.session.doc.anim_clip(id)) else {
+        let Some(clip) = self
+            .anim
+            .clip
+            .as_ref()
+            .and_then(|id| self.session.doc.anim_clip(id))
+        else {
             self.anim.stop_preview();
             return;
         };
@@ -550,7 +590,10 @@ impl App {
         if self.anim.rec.is_some() {
             ui.label(RichText::new(self.tr("panel.anim.rec_in_panel")).color(LIGHT_CAD.muted));
             ui.horizontal(|ui| {
-                if ui.button(RichText::new(self.tr("panel.anim.stop")).strong()).clicked() {
+                if ui
+                    .button(RichText::new(self.tr("panel.anim.stop")).strong())
+                    .clicked()
+                {
                     self.anim_stop_recording();
                 }
                 if ui.button(self.tr("panel.anim.cancel")).clicked() {
@@ -575,7 +618,10 @@ impl App {
                     }
                     let can_append = self.anim.clip.is_some();
                     if ui
-                        .add_enabled(can_append, egui::Button::new(self.tr("panel.anim.record_append")))
+                        .add_enabled(
+                            can_append,
+                            egui::Button::new(self.tr("panel.anim.record_append")),
+                        )
                         .on_hover_text(self.tr("panel.anim.record_append_tip"))
                         .clicked()
                     {
@@ -598,12 +644,22 @@ impl App {
     }
 
     fn anim_playback_ui(&mut self, ui: &mut Ui) {
-        let Some(clip) = self.anim.clip.as_ref().and_then(|id| self.session.doc.anim_clip(id)).cloned() else {
+        let Some(clip) = self
+            .anim
+            .clip
+            .as_ref()
+            .and_then(|id| self.session.doc.anim_clip(id))
+            .cloned()
+        else {
             return;
         };
         let total = clip_duration(&clip);
         ui.horizontal(|ui| {
-            let play_label = if self.anim.playing { "panel.anim.pause" } else { "panel.anim.play" };
+            let play_label = if self.anim.playing {
+                "panel.anim.pause"
+            } else {
+                "panel.anim.play"
+            };
             if ui.button(self.tr(play_label)).clicked() {
                 if self.anim.playing {
                     self.anim.playing = false;
@@ -634,7 +690,9 @@ impl App {
             let cur = clip.play.loop_mode;
             let mut picked = cur;
             egui::ComboBox::from_id_salt("anim_loop_mode")
-                .selected_text(self.tr(modes.iter().find(|m| m.0 == cur).map(|m| m.1).unwrap_or("")))
+                .selected_text(
+                    self.tr(modes.iter().find(|m| m.0 == cur).map(|m| m.1).unwrap_or("")),
+                )
                 .show_ui(ui, |ui| {
                     for (m, key) in modes {
                         ui.selectable_value(&mut picked, m, self.tr(key));
@@ -680,10 +738,12 @@ impl App {
             .clicked()
         {
             let t = self.anim.t;
-            self.exec(Command::ApplyAnimPose { clip_id: clip.id.clone(), t });
+            self.exec(Command::ApplyAnimPose {
+                clip_id: clip.id.clone(),
+                t,
+            });
         }
     }
-
 }
 
 /// 補上新受控目標的起始姿態（錄製起點的局部矩陣）。
@@ -739,8 +799,16 @@ mod tests {
     use geom::{PrimKind, Transform};
 
     fn add_box(app: &mut App) -> String {
-        app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
-        app.session.selection.first().cloned().expect("放置後應自動選取新物件")
+        app.exec(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: Default::default(),
+            t: Transform::default(),
+        });
+        app.session
+            .selection
+            .first()
+            .cloned()
+            .expect("放置後應自動選取新物件")
     }
 
     fn pos(app: &App, id: &str) -> [f64; 3] {
@@ -764,29 +832,50 @@ mod tests {
         let undo_before = app.session.history.undo_len();
         app.anim_start_recording(false);
         assert!(app.anim.recording());
-        app.exec(Command::Translate { ids: vec![id.clone()], delta: [100.0, 0.0, 0.0] });
+        app.exec(Command::Translate {
+            ids: vec![id.clone()],
+            delta: [100.0, 0.0, 0.0],
+        });
         assert!(!app.status_err, "{}", app.status);
-        assert!((pos(&app, &id)[0] - 100.0).abs() < 1e-9, "錄製中模型照常移動");
-        app.exec(Command::Rotate { ids: vec![id.clone()], axis: [0.0, 0.0, 1.0], angle_deg: 270.0, pivot: [100.0, 0.0, 0.0] });
+        assert!(
+            (pos(&app, &id)[0] - 100.0).abs() < 1e-9,
+            "錄製中模型照常移動"
+        );
+        app.exec(Command::Rotate {
+            ids: vec![id.clone()],
+            axis: [0.0, 0.0, 1.0],
+            angle_deg: 270.0,
+            pivot: [100.0, 0.0, 0.0],
+        });
         assert!(!app.status_err, "{}", app.status);
         app.anim_stop_recording();
         assert!(!app.anim.recording());
         assert!(!app.status_err, "{}", app.status);
         // 歸位：模型回到開始錄製前
         assert!(pos(&app, &id)[0].abs() < 1e-9);
-        assert_eq!(app.session.history.undo_len(), undo_before + 1, "整段錄製只佔一步復原");
+        assert_eq!(
+            app.session.history.undo_len(),
+            undo_before + 1,
+            "整段錄製只佔一步復原"
+        );
         let clip = only_clip(&app);
         assert_eq!(clip.actions.len(), 2);
         assert!(matches!(clip.actions[0].kind, ActionKind::Move { .. }));
         match &clip.actions[1].kind {
-            ActionKind::Rotate { angle_deg, .. } => assert!((angle_deg.abs() - 270.0).abs() < 1e-6, "保留 270°，不縮成 -90°"),
+            ActionKind::Rotate { angle_deg, .. } => assert!(
+                (angle_deg.abs() - 270.0).abs() < 1e-6,
+                "保留 270°，不縮成 -90°"
+            ),
             k => panic!("第二步應為旋轉：{k:?}"),
         }
         // 播到終點：在 100 處、轉了 270°
         let end = clip_duration(&clip);
         let m = local_at(&app, &clip.id, end, &AnimTarget::node(&id));
         assert!((m.w_axis.x - 100.0).abs() < 1e-6, "{m:?}");
-        assert!((m.x_axis.y - (-1.0)).abs() < 1e-6, "270° 後 X 軸指向 -Y：{m:?}");
+        assert!(
+            (m.x_axis.y - (-1.0)).abs() < 1e-6,
+            "270° 後 X 軸指向 -Y：{m:?}"
+        );
         // 復原一步：段落消失，模型仍在原位
         app.exec(Command::Undo);
         assert!(app.session.doc.anim_clips.is_empty());
@@ -801,21 +890,33 @@ mod tests {
         app.exec(Command::Undo);
         assert!(app.status_err, "開始前的步驟不能復原");
         assert_eq!(app.session.doc.flatten(true).len(), 1);
-        app.exec(Command::Translate { ids: vec![id.clone()], delta: [10.0, 0.0, 0.0] });
-        app.exec(Command::Translate { ids: vec![id.clone()], delta: [0.0, 20.0, 0.0] });
+        app.exec(Command::Translate {
+            ids: vec![id.clone()],
+            delta: [10.0, 0.0, 0.0],
+        });
+        app.exec(Command::Translate {
+            ids: vec![id.clone()],
+            delta: [0.0, 20.0, 0.0],
+        });
         app.exec(Command::Undo);
         assert!(!app.status_err, "{}", app.status);
         app.exec(Command::Redo);
         assert!(!app.status_err, "{}", app.status);
         app.exec(Command::Undo);
         // 改值：復原再做一次（屬性面板直接打數字的流程）
-        app.exec(Command::Translate { ids: vec![id.clone()], delta: [0.0, 0.0, 30.0] });
+        app.exec(Command::Translate {
+            ids: vec![id.clone()],
+            delta: [0.0, 0.0, 30.0],
+        });
         app.anim_stop_recording();
         let clip = only_clip(&app);
         assert_eq!(clip.actions.len(), 2);
         let end = clip_duration(&clip);
         let m = local_at(&app, &clip.id, end, &AnimTarget::node(&id));
-        assert!((m.w_axis - glam::DVec4::new(10.0, 0.0, 30.0, 1.0)).length() < 1e-6, "{m:?}");
+        assert!(
+            (m.w_axis - glam::DVec4::new(10.0, 0.0, 30.0, 1.0)).length() < 1e-6,
+            "{m:?}"
+        );
     }
 
     #[test]
@@ -823,10 +924,17 @@ mod tests {
         let mut app = App::new();
         let id = add_box(&mut app);
         app.anim_start_recording(false);
-        app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+        app.exec(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: Default::default(),
+            t: Transform::default(),
+        });
         assert!(app.status_err);
         assert_eq!(app.session.doc.flatten(true).len(), 1);
-        app.exec(Command::Translate { ids: vec![id.clone()], delta: [5.0, 0.0, 0.0] });
+        app.exec(Command::Translate {
+            ids: vec![id.clone()],
+            delta: [5.0, 0.0, 0.0],
+        });
         app.anim_cancel_recording();
         assert!(!app.anim.recording());
         assert!(app.session.doc.anim_clips.is_empty());
@@ -848,23 +956,52 @@ mod tests {
         let a = add_box(&mut app);
         let b = add_box(&mut app);
         app.anim_start_recording(false);
-        app.exec(Command::Translate { ids: vec![a.clone()], delta: [50.0, 0.0, 0.0] });
+        app.exec(Command::Translate {
+            ids: vec![a.clone()],
+            delta: [50.0, 0.0, 0.0],
+        });
         app.anim_stop_recording();
         let clip_id = only_clip(&app).id;
         app.anim.clip = Some(clip_id.clone());
         app.anim_start_recording(true);
-        assert!((pos(&app, &a)[0] - 50.0).abs() < 1e-9, "接續錄製從段落終點開始");
-        app.exec(Command::Translate { ids: vec![b.clone()], delta: [0.0, 0.0, 40.0] });
+        assert!(
+            (pos(&app, &a)[0] - 50.0).abs() < 1e-9,
+            "接續錄製從段落終點開始"
+        );
+        app.exec(Command::Translate {
+            ids: vec![b.clone()],
+            delta: [0.0, 0.0, 40.0],
+        });
         app.anim_stop_recording();
         assert!(pos(&app, &a)[0].abs() < 1e-9, "停止後歸位");
         let clip = only_clip(&app);
         assert_eq!(clip.id, clip_id);
         assert_eq!(clip.actions.len(), 2);
         let end = clip_duration(&clip);
-        assert!((local_at(&app, &clip.id, end, &AnimTarget::node(&a)).w_axis.x - 50.0).abs() < 1e-6);
-        assert!((local_at(&app, &clip.id, end, &AnimTarget::node(&b)).w_axis.z - 40.0).abs() < 1e-6);
+        assert!(
+            (local_at(&app, &clip.id, end, &AnimTarget::node(&a))
+                .w_axis
+                .x
+                - 50.0)
+                .abs()
+                < 1e-6
+        );
+        assert!(
+            (local_at(&app, &clip.id, end, &AnimTarget::node(&b))
+                .w_axis
+                .z
+                - 40.0)
+                .abs()
+                < 1e-6
+        );
         // 前半段 b 還沒動
-        assert!(local_at(&app, &clip.id, 0.5, &AnimTarget::node(&b)).w_axis.z.abs() < 1e-6);
+        assert!(
+            local_at(&app, &clip.id, 0.5, &AnimTarget::node(&b))
+                .w_axis
+                .z
+                .abs()
+                < 1e-6
+        );
     }
 
     #[test]
@@ -872,7 +1009,10 @@ mod tests {
         let mut app = App::new();
         let id = add_box(&mut app);
         app.anim_start_recording(false);
-        app.exec(Command::Translate { ids: vec![id.clone()], delta: [80.0, 0.0, 0.0] });
+        app.exec(Command::Translate {
+            ids: vec![id.clone()],
+            delta: [80.0, 0.0, 0.0],
+        });
         app.anim_stop_recording();
         let ctx = egui::Context::default();
         app.anim_tick(&ctx);
@@ -886,10 +1026,16 @@ mod tests {
         assert!((w.w_axis.x - 80.0).abs() < 1e-6, "預覽顯示動畫終點");
         assert!(pos(&app, &id)[0].abs() < 1e-9, "模型本身沒動");
         assert_eq!(app.explode_percent(), 0.0);
-        app.exec(Command::Translate { ids: vec![id.clone()], delta: [1.0, 0.0, 0.0] });
+        app.exec(Command::Translate {
+            ids: vec![id.clone()],
+            delta: [1.0, 0.0, 0.0],
+        });
         assert!(!app.anim.previewing, "改模型就結束預覽");
         // 設為目前位置
-        app.exec(Command::ApplyAnimPose { clip_id: clip.id.clone(), t: clip_duration(&clip) });
+        app.exec(Command::ApplyAnimPose {
+            clip_id: clip.id.clone(),
+            t: clip_duration(&clip),
+        });
         assert!((pos(&app, &id)[0] - 80.0).abs() < 1e-6);
     }
 
@@ -919,11 +1065,23 @@ mod tests {
         app.session.selection = vec![aid.clone()];
         app.assembly.selected_instance = Some((aid.clone(), i1.clone()));
         app.anim_start_recording(false);
-        app.exec(Command::Translate { ids: vec![aid.clone()], delta: [30.0, 0.0, 0.0] });
+        app.exec(Command::Translate {
+            ids: vec![aid.clone()],
+            delta: [30.0, 0.0, 0.0],
+        });
         assert!(!app.status_err, "{}", app.status);
-        app.exec(Command::Rotate { ids: vec![aid.clone()], axis: [0.0, 0.0, 1.0], angle_deg: 90.0, pivot: [30.0, 0.0, 0.0] });
+        app.exec(Command::Rotate {
+            ids: vec![aid.clone()],
+            axis: [0.0, 0.0, 1.0],
+            angle_deg: 90.0,
+            pivot: [30.0, 0.0, 0.0],
+        });
         assert!(!app.status_err, "{}", app.status);
-        app.exec(Command::Scale { ids: vec![aid.clone()], factor: [2.0; 3], pivot: None });
+        app.exec(Command::Scale {
+            ids: vec![aid.clone()],
+            factor: [2.0; 3],
+            pivot: None,
+        });
         assert!(app.status_err, "組裝裡的零件不能單獨縮放");
         app.anim_stop_recording();
         let clip = only_clip(&app);
@@ -932,8 +1090,14 @@ mod tests {
         assert!((m1.w_axis.x - 30.0).abs() < 1e-6, "{m1:?}");
         assert!((m1.x_axis.y - 1.0).abs() < 1e-6, "{m1:?}");
         let (_, poses, _) = app.session.doc.anim_pose(&clip.id, end).unwrap();
-        assert!(!poses.local.contains_key(&AnimTarget::instance(&aid, &i2)), "另一個零件不受影響");
-        assert!(!poses.local.contains_key(&AnimTarget::node(&aid)), "組裝本身不受影響");
+        assert!(
+            !poses.local.contains_key(&AnimTarget::instance(&aid, &i2)),
+            "另一個零件不受影響"
+        );
+        assert!(
+            !poses.local.contains_key(&AnimTarget::node(&aid)),
+            "組裝本身不受影響"
+        );
         // 歸位
         let a = app.session.doc.assembly(&aid).unwrap();
         assert_eq!(a.instances[0].matrix, DMat4::IDENTITY.to_cols_array());

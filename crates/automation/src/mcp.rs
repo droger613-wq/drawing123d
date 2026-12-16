@@ -2,7 +2,7 @@
 //!
 //! `dispatch` 是純函式：收一個 JSON-RPC 訊息 `Value`，回回應 `Value`
 //! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 8 個：
-//! new/info/run/query/ops/export/snapshot/frames/lint，參數即 `args.rs` 各 struct。
+//! new/info/run/query/ops/export/snapshot/frames/lint/collision，參數即 `args.rs` 各 struct。
 //!
 //! 錯誤映射：ApiError 是給模型看的領域錯誤，回 tool result 且
 //! `isError: true`，content 為 envelope JSON 文字、`structuredContent`
@@ -11,11 +11,11 @@
 //!
 //! stdout 紀律：stdio 迴圈只寫 protocol 訊息，診斷一律走 stderr。
 
-use crate::args::*;
-use crate::error::{envelope, ApiResult};
 use crate::Api;
+use crate::args::*;
+use crate::error::{ApiResult, envelope};
 use serde::de::DeserializeOwned;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 
 /// 支援的 MCP protocol 版本（新到舊）。initialize 時 client 版本在清單內
@@ -27,10 +27,18 @@ const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 pub fn dispatch(api: &mut Api, msg: &Value) -> Option<Value> {
     if let Some(batch) = msg.as_array() {
         if batch.is_empty() {
-            return Some(rpc_error(Value::Null, -32600, "Invalid Request: empty batch"));
+            return Some(rpc_error(
+                Value::Null,
+                -32600,
+                "Invalid Request: empty batch",
+            ));
         }
         let out: Vec<Value> = batch.iter().filter_map(|m| dispatch(api, m)).collect();
-        return if out.is_empty() { None } else { Some(Value::Array(out)) };
+        return if out.is_empty() {
+            None
+        } else {
+            Some(Value::Array(out))
+        };
     }
     let id = msg.get("id").cloned();
     let Some(method) = msg.get("method").and_then(Value::as_str) else {
@@ -58,8 +66,15 @@ fn rpc_error(id: Value, code: i64, message: &str) -> Value {
 }
 
 fn initialize(params: &Value) -> Value {
-    let want = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
-    let version = if PROTOCOL_VERSIONS.contains(&want) { want } else { PROTOCOL_VERSIONS[0] };
+    let want = params
+        .get("protocolVersion")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let version = if PROTOCOL_VERSIONS.contains(&want) {
+        want
+    } else {
+        PROTOCOL_VERSIONS[0]
+    };
     json!({
         "protocolVersion": version,
         "capabilities": { "tools": { "listChanged": false } },
@@ -72,7 +87,10 @@ fn initialize(params: &Value) -> Value {
 /// ApiError 包成 isError tool result。
 fn call_tool(api: &mut Api, params: &Value) -> Result<Value, (i64, String)> {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-    let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
     fn parse<T: DeserializeOwned>(args: Value) -> Result<T, (i64, String)> {
         serde_json::from_value(args).map_err(|e| (-32602, format!("Invalid params: {e}")))
     }
@@ -84,6 +102,7 @@ fn call_tool(api: &mut Api, params: &Value) -> Result<Value, (i64, String)> {
         "ops" => Ok(tool_result(api.ops(&parse::<OpsArgs>(args)?))),
         "export" => Ok(tool_result(api.export(&parse::<ExportArgs>(args)?))),
         "lint" => Ok(tool_result(api.lint(&parse::<LintArgs>(args)?))),
+        "collision" => Ok(tool_result(api.collision(&parse::<CollisionArgs>(args)?))),
         "frames" => Ok(tool_result(api.frames(&parse::<FramesArgs>(args)?))),
         "snapshot" => Ok(match api.snapshot(&parse::<SnapshotArgs>(args)?) {
             Ok((data, png)) => {
@@ -117,19 +136,35 @@ pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
 
 /// stdio 迴圈：逐行讀、逐行回。空行跳過；解析失敗回 -32700。
 /// 只寫 protocol 訊息到 writer，診斷走 stderr。
-pub fn serve_stdio<R: BufRead, W: Write>(api: &mut Api, reader: R, writer: &mut W) -> std::io::Result<()> {
+pub fn serve_stdio<R: BufRead, W: Write>(
+    api: &mut Api,
+    reader: R,
+    writer: &mut W,
+) -> std::io::Result<()> {
     for line in reader.lines() {
         let line = line?;
         let line = line.trim();
@@ -276,6 +311,20 @@ pub fn tools_list() -> Value {
                 "strict": b("CLI exit-code flag; ignored over MCP"),
             }), &["file"]),
         },
+        {
+            "name": "collision",
+            "description": "Collision preview and interference check (report only). With clip: first-contact time/angle per pair over the animation (Parry) plus OCCT boolean interference recheck at time t. Without clip: static interference check. Undetermined pairs are reported explicitly, never as clear.",
+            "inputSchema": schema(json!({
+                "file": s(FILE),
+                "clip": s("Animation clip id or name; omit for static check only"),
+                "t": num("Pose time in seconds for the interference recheck, default 0"),
+                "tolerance_mm": num("Contact tolerance mm, default 0"),
+                "volume_tolerance_mm3": num("Overlap volume tolerance mm^3, default 1e-6"),
+                "ignore": ids("Ignored pairs as \"idA:idB\" (names also work)"),
+                "stop_at_contact": b("Stop preview after the first contact found"),
+                "strict": b("CLI exit-code flag; ignored over MCP"),
+            }), &["file"]),
+        },
     ])
 }
 
@@ -290,24 +339,43 @@ mod tests {
     }
 
     fn call(api: &mut Api, id: u64, method: &str, params: Value) -> Value {
-        dispatch(api, &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .expect("有 id 應有回應")
+        dispatch(
+            api,
+            &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
+        )
+        .expect("有 id 應有回應")
     }
 
     fn tool(api: &mut Api, name: &str, args: Value) -> Value {
-        call(api, 1, "tools/call", json!({ "name": name, "arguments": args }))["result"].clone()
+        call(
+            api,
+            1,
+            "tools/call",
+            json!({ "name": name, "arguments": args }),
+        )["result"]
+            .clone()
     }
 
     #[test]
     fn initialize_協商版本與_server_info() {
         let dir = crate::test_dir("mcp-init");
         let mut api = rooted_api(&dir);
-        let r = call(&mut api, 1, "initialize", json!({ "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }));
+        let r = call(
+            &mut api,
+            1,
+            "initialize",
+            json!({ "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }),
+        );
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
         assert_eq!(r["result"]["serverInfo"]["name"], "drawing123d");
         assert!(r["result"]["capabilities"]["tools"].is_object());
         // 不支援的版本回最新版
-        let r = call(&mut api, 2, "initialize", json!({ "protocolVersion": "1999-01-01" }));
+        let r = call(
+            &mut api,
+            2,
+            "initialize",
+            json!({ "protocolVersion": "1999-01-01" }),
+        );
         assert_eq!(r["result"]["protocolVersion"], PROTOCOL_VERSIONS[0]);
         // ping
         assert_eq!(call(&mut api, 3, "ping", json!({}))["result"], json!({}));
@@ -317,8 +385,20 @@ mod tests {
     fn 通知無回應_未知_method_回_32601() {
         let dir = crate::test_dir("mcp-notif");
         let mut api = rooted_api(&dir);
-        assert!(dispatch(&mut api, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
-        assert!(dispatch(&mut api, &json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": {} })).is_none());
+        assert!(
+            dispatch(
+                &mut api,
+                &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })
+            )
+            .is_none()
+        );
+        assert!(
+            dispatch(
+                &mut api,
+                &json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": {} })
+            )
+            .is_none()
+        );
         let r = call(&mut api, 9, "resources/list", json!({}));
         assert_eq!(r["error"]["code"], -32601);
         assert_eq!(r["id"], 9);
@@ -327,17 +407,45 @@ mod tests {
     #[test]
     fn tools_list_九個且_schema_與_args_欄位防脫節() {
         let tools = tools_list();
-        let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["new", "info", "run", "query", "ops", "export", "snapshot", "frames", "lint"]);
+        let names: Vec<&str> = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "new",
+                "info",
+                "run",
+                "query",
+                "ops",
+                "export",
+                "snapshot",
+                "frames",
+                "lint",
+                "collision"
+            ]
+        );
         // 解析 args.rs struct 欄位，與 schema properties 比對（比照 catalog 防脫節）
         let src = include_str!("args.rs").replace("\r\n", "\n");
         let structs = [
-            ("new", "NewArgs"), ("info", "InfoArgs"), ("run", "RunArgs"), ("query", "QueryArgs"),
-            ("ops", "OpsArgs"), ("export", "ExportArgs"), ("snapshot", "SnapshotArgs"), ("frames", "FramesArgs"),
+            ("new", "NewArgs"),
+            ("info", "InfoArgs"),
+            ("run", "RunArgs"),
+            ("query", "QueryArgs"),
+            ("ops", "OpsArgs"),
+            ("export", "ExportArgs"),
+            ("snapshot", "SnapshotArgs"),
+            ("frames", "FramesArgs"),
             ("lint", "LintArgs"),
+            ("collision", "CollisionArgs"),
         ];
         for (tool_name, struct_name) in structs {
-            let start = src.find(&format!("pub struct {struct_name} {{")).unwrap_or_else(|| panic!("args.rs 找不到 {struct_name}"));
+            let start = src
+                .find(&format!("pub struct {struct_name} {{"))
+                .unwrap_or_else(|| panic!("args.rs 找不到 {struct_name}"));
             let body = &src[start..];
             let end = body.find("\n}\n").unwrap();
             let mut fields: Vec<&str> = body[..end]
@@ -347,12 +455,28 @@ mod tests {
                 .filter_map(|l| l.split(':').next())
                 .collect();
             fields.sort_unstable();
-            let tool = tools.as_array().unwrap().iter().find(|t| t["name"] == tool_name).unwrap();
-            let mut props: Vec<&str> = tool["inputSchema"]["properties"].as_object().unwrap().keys().map(String::as_str).collect();
+            let tool = tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == tool_name)
+                .unwrap();
+            let mut props: Vec<&str> = tool["inputSchema"]["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
             props.sort_unstable();
-            assert_eq!(props, fields, "{tool_name} schema 與 {struct_name} 欄位不一致");
+            assert_eq!(
+                props, fields,
+                "{tool_name} schema 與 {struct_name} 欄位不一致"
+            );
             for req in tool["inputSchema"]["required"].as_array().unwrap() {
-                assert!(props.contains(&req.as_str().unwrap()), "{tool_name} required 不在 properties");
+                assert!(
+                    props.contains(&req.as_str().unwrap()),
+                    "{tool_name} required 不在 properties"
+                );
             }
         }
     }
@@ -363,29 +487,49 @@ mod tests {
         let mut api = rooted_api(&dir);
         let r = tool(&mut api, "new", json!({ "file": "a.d123" }));
         assert_eq!(r["isError"], false, "{r}");
-        let r = tool(&mut api, "run", json!({
-            "file": "a.d123", "in_place": true,
-            "ops": [{ "op": "add_prim", "kind": "box", "params": { "w": 20, "d": 20, "h": 10 }, "as": "b" }],
-        }));
+        let r = tool(
+            &mut api,
+            "run",
+            json!({
+                "file": "a.d123", "in_place": true,
+                "ops": [{ "op": "add_prim", "kind": "box", "params": { "w": 20, "d": 20, "h": 10 }, "as": "b" }],
+            }),
+        );
         assert_eq!(r["isError"], false, "{r}");
         assert_eq!(r["structuredContent"]["ok"], true);
         let r = tool(&mut api, "info", json!({ "file": "a.d123" }));
         assert_eq!(r["isError"], false, "{r}");
-        let r = tool(&mut api, "query", json!({ "file": "a.d123", "select": "top_face" }));
+        let r = tool(
+            &mut api,
+            "query",
+            json!({ "file": "a.d123", "select": "top_face" }),
+        );
         assert_eq!(r["isError"], false, "{r}");
         let r = tool(&mut api, "lint", json!({ "file": "a.d123" }));
         assert_eq!(r["isError"], false, "{r}");
         assert!(r["structuredContent"]["data"]["summary"].is_object());
-        let r = tool(&mut api, "export", json!({ "file": "a.d123", "out": "a.stl" }));
+        let r = tool(
+            &mut api,
+            "export",
+            json!({ "file": "a.d123", "out": "a.stl" }),
+        );
         assert_eq!(r["isError"], false, "{r}");
         assert!(dir.join("a.stl").exists());
-        let r = tool(&mut api, "snapshot", json!({ "file": "a.d123", "width": 128, "height": 128 }));
+        let r = tool(
+            &mut api,
+            "snapshot",
+            json!({ "file": "a.d123", "width": 128, "height": 128 }),
+        );
         assert_eq!(r["isError"], false, "{r}");
         assert_eq!(r["content"][1]["type"], "image");
         assert_eq!(r["content"][1]["mimeType"], "image/png");
         // base64 解回 PNG magic（手寫解碼驗證前幾字元即可）
         let data = r["content"][1]["data"].as_str().unwrap();
-        assert!(data.starts_with("iVBORw0KGgo"), "PNG base64 開頭不符：{}", &data[..16.min(data.len())]);
+        assert!(
+            data.starts_with("iVBORw0KGgo"),
+            "PNG base64 開頭不符：{}",
+            &data[..16.min(data.len())]
+        );
         let r = tool(&mut api, "ops", json!({}));
         assert_eq!(r["isError"], false);
         assert!(r["structuredContent"]["data"]["count"].as_u64().unwrap() > 0);
@@ -398,15 +542,35 @@ mod tests {
         // 領域錯誤：檔案不存在 → isError + envelope code
         let r = tool(&mut api, "info", json!({ "file": "nope.d123" }));
         assert_eq!(r["isError"], true);
-        assert!(r["structuredContent"]["error"]["code"].as_str().unwrap().starts_with("E_"));
+        assert!(
+            r["structuredContent"]["error"]["code"]
+                .as_str()
+                .unwrap()
+                .starts_with("E_")
+        );
         // 未知 tool → JSON-RPC -32602
-        let r = call(&mut api, 5, "tools/call", json!({ "name": "bogus", "arguments": {} }));
+        let r = call(
+            &mut api,
+            5,
+            "tools/call",
+            json!({ "name": "bogus", "arguments": {} }),
+        );
         assert_eq!(r["error"]["code"], -32602);
         // 參數型別錯 → -32602
-        let r = call(&mut api, 6, "tools/call", json!({ "name": "info", "arguments": { "file": 123 } }));
+        let r = call(
+            &mut api,
+            6,
+            "tools/call",
+            json!({ "name": "info", "arguments": { "file": 123 } }),
+        );
         assert_eq!(r["error"]["code"], -32602);
         // 多出欄位（deny_unknown_fields）→ -32602
-        let r = call(&mut api, 7, "tools/call", json!({ "name": "info", "arguments": { "file": "a.d123", "bogus": 1 } }));
+        let r = call(
+            &mut api,
+            7,
+            "tools/call",
+            json!({ "name": "info", "arguments": { "file": "a.d123", "bogus": 1 } }),
+        );
         assert_eq!(r["error"]["code"], -32602);
     }
 
@@ -433,7 +597,10 @@ mod tests {
         let mut out: Vec<u8> = Vec::new();
         serve_stdio(&mut api, std::io::Cursor::new(input.as_bytes()), &mut out).unwrap();
         let text = String::from_utf8(out).unwrap();
-        let lines: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).expect("每行須為合法 JSON")).collect();
+        let lines: Vec<Value> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("每行須為合法 JSON"))
+            .collect();
         assert_eq!(lines.len(), 3, "通知不回應，其餘三行各一回應：{text}");
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[1]["error"]["code"], -32700);
@@ -444,11 +611,15 @@ mod tests {
     fn 批次陣列逐筆回應() {
         let dir = crate::test_dir("mcp-batch");
         let mut api = rooted_api(&dir);
-        let r = dispatch(&mut api, &json!([
-            { "jsonrpc": "2.0", "id": 1, "method": "ping" },
-            { "jsonrpc": "2.0", "method": "notifications/initialized" },
-            { "jsonrpc": "2.0", "id": 2, "method": "bogus" },
-        ])).unwrap();
+        let r = dispatch(
+            &mut api,
+            &json!([
+                { "jsonrpc": "2.0", "id": 1, "method": "ping" },
+                { "jsonrpc": "2.0", "method": "notifications/initialized" },
+                { "jsonrpc": "2.0", "id": 2, "method": "bogus" },
+            ]),
+        )
+        .unwrap();
         let arr = r.as_array().unwrap();
         assert_eq!(arr.len(), 2);
         assert_eq!(arr[1]["error"]["code"], -32601);

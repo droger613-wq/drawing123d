@@ -156,3 +156,27 @@ pub struct OpsArgs {
     #[serde(default)]
     pub detail: bool,
 }
+
+/// collision 參數（0.33.0 P1）：有 clip 時做動畫首次接觸預覽＋在 t 秒
+/// 做干涉複核；沒 clip 只做靜態干涉檢查。容差省略用預設。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollisionArgs {
+    pub file: String,
+    #[serde(default)]
+    pub clip: Option<String>,
+    #[serde(default)]
+    pub t: Option<f64>,
+    #[serde(default)]
+    pub tolerance_mm: Option<f64>,
+    #[serde(default)]
+    pub volume_tolerance_mm3: Option<f64>,
+    /// 忽略配對 "idA:idB"（可重複，名稱也可以）。
+    #[serde(default)]
+    pub ignore: Vec<String>,
+    #[serde(default)]
+    pub stop_at_contact: bool,
+    /// 只影響 CLI 結束碼（有接觸／干涉／無法判定時非 0）。
+    #[serde(default)]
+    pub strict: bool,
+}
