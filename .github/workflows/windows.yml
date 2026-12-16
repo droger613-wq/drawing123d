@@ -95,5 +95,12 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ZIP_PATH" --clobber
           else
-            gh release create "$TAG" "$ZIP_PATH" --title "Drawing123D ${VERSION}" --generate-notes
+            gh release create "$TAG" "$ZIP_PATH" --title "Drawing123D ${VERSION}" --generate-notes --notes-file .github/release-notes-header.md
+          fi
+
+          # 發布頁可能由其他平台先建立：確認一定有 Windows 系統需求那段，沒有就補在最前面
+          BODY="$(gh release view "$TAG" --json body --jq .body)"
+          if ! grep -q "vc_redist" <<<"$BODY"; then
+            { cat .github/release-notes-header.md; echo; printf '%s\n' "$BODY"; } > release-notes.md
+            gh release edit "$TAG" --notes-file release-notes.md
           fi
