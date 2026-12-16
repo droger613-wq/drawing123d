@@ -318,6 +318,8 @@ pub struct GpuViewport {
     point_cap: usize,
     blit_bgl: wgpu::BindGroupLayout,
     blit_sampler: wgpu::Sampler,
+    /// 深度貼圖 nearest 取樣器（陰影/SSAO；GLSL 不支援 textureLoad 讀 depth）。
+    depth_sampler: wgpu::Sampler,
     ssao_bgl: wgpu::BindGroupLayout,
     env_tex: wgpu::Texture,
     env_bg: wgpu::BindGroup,
@@ -623,7 +625,8 @@ impl GpuViewport {
                 // 陰影貼圖（階段 B）併入同一 bind group binding2：Web 的
                 // downlevel limits max_bind_groups 只有 4，mesh 管線
                 // cam/inst/env+shadow/mat 剛好四組。深度貼圖以
-                // textureLoad 取樣＋手寫 PCF，不需 comparison sampler。
+                // textureSampleLevel＋手寫 PCF（textureLoad 讀 depth 在
+                // GLSL/WebGL2 不支援，WASM 啟動即失敗），不需 comparison。
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -632,6 +635,12 @@ impl GpuViewport {
                         sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2,
                     },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
                     count: None,
                 },
             ],
@@ -1249,6 +1258,12 @@ impl GpuViewport {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let depth_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("d123_depth_sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
         let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d123_blit_layout"),
             bind_group_layouts: &[Some(&cam_bgl), Some(&blit_bgl)],
@@ -1308,6 +1323,12 @@ impl GpuViewport {
                         sample_type: wgpu::TextureSampleType::Depth,
                         view_dimension: wgpu::TextureViewDimension::D2,
                     },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
                     count: None,
                 },
             ],
@@ -1466,6 +1487,10 @@ impl GpuViewport {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(&shadow_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&depth_sampler),
+                },
             ],
         });
 
@@ -1561,6 +1586,7 @@ impl GpuViewport {
             point_cap,
             blit_bgl,
             blit_sampler,
+            depth_sampler,
             ssao_bgl,
             env_tex,
             env_bg,
@@ -1733,6 +1759,10 @@ impl GpuViewport {
                     wgpu::BindGroupEntry {
                         binding: 2,
                         resource: wgpu::BindingResource::TextureView(&g_depth_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::Sampler(&self.depth_sampler),
                     },
                 ],
             });
@@ -2785,6 +2815,22 @@ mod env_tests {
             assert!(
                 discard > last_sample,
                 "discard must come after all sample_mat calls in fs_mesh"
+            );
+        }
+    }
+
+    #[test]
+    fn shader_no_texture_load_on_depth() {
+        // GLSL（WebGL2）不支援 textureLoad（texelFetch）讀 depth texture：
+        // sky/mesh 陰影 PCF 與 SSAO 深度曾用 textureLoad，WASM 啟動建
+        // sky pipeline 即失敗（0.3.2 實測畫面顯示）。深度一律
+        // textureSampleLevel＋nearest 取樣器；全 shader 禁 textureLoad。
+        let shader = include_str!("shader.wgsl");
+        for line in shader.lines() {
+            let code = line.split("//").next().unwrap_or("");
+            assert!(
+                !code.contains("textureLoad("),
+                "textureLoad not supported on depth in GLSL: {line}"
             );
         }
     }
