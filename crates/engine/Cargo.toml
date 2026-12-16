@@ -11,4 +11,5 @@ kernel-api = { workspace = true }
 manifold-rust = { workspace = true }
 meshfit = { workspace = true }
 nurbs = { workspace = true }
+serde_json = { workspace = true }
 web-time = { workspace = true }

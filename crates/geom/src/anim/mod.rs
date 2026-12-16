@@ -7,6 +7,7 @@
 //!
 //! 單位：長度 mm、時間秒、角度存度數（可超過 360°，保留圈數與方向）。
 
+pub mod bake;
 pub mod edit;
 pub mod eval;
 pub mod frames;

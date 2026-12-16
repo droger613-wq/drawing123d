@@ -1,5 +1,6 @@
 //! L2 文件模型：節點樹、.d123 v1/v2/v3 存讀檔、Undo/Redo、群組與實體運算建立（純 Rust，不依賴核心）。
 pub mod anim;
+pub mod anim_export;
 pub mod annot;
 pub mod pattern;
 

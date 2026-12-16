@@ -71,6 +71,13 @@ pub struct ExportArgs {
     /// SVG/DXF 跟隨文件顯示單位。
     #[serde(default)]
     pub unit: Option<String>,
+    /// 動畫段落 id 或名稱（0.32.0）。GLB 有值時輸出含階層與動畫的 GLB；
+    /// HTML 省略時輸出全部段落。`all` 代表全部段落。
+    #[serde(default)]
+    pub clips: Vec<String>,
+    /// HTML 介面語言（zh-TW、en），預設 zh-TW。
+    #[serde(default)]
+    pub lang: Option<String>,
     #[serde(default)]
     pub force: bool,
 }

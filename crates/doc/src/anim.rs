@@ -169,7 +169,7 @@ impl Doc {
     }
 
     /// 組裝實例 id → 組裝節點 id（FlatSolid 只帶實例 id）。
-    fn instance_owner(&self) -> HashMap<String, String> {
+    pub(crate) fn instance_owner(&self) -> HashMap<String, String> {
         fn walk(list: &[SceneNode], out: &mut HashMap<String, String>) {
             for n in list {
                 match n {

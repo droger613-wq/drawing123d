@@ -6,10 +6,13 @@ use crate::{project, Api, ApiError, ApiResult, Code};
 use geom::sketch::sample_entity;
 use geom::view2d::{format_view_dxf, format_view_svg, project_view_2d, ProjectOpts, ViewSketch, ViewSolid};
 use geom::{export_pairs, referenced_textures, DisplayMesh, ExportItem, LengthUnit};
+use drawing123d_engine::anim_export::HtmlOpts;
+use geom::anim::bake::BakeOpts;
+use geom::viewer_html::ViewerLang;
 use kernel_api::GeometryKernel;
 use serde_json::{json, Map};
 
-const EXTS: &[&str] = &["step", "stp", "stl", "3mf", "glb", "svg", "dxf"];
+const EXTS: &[&str] = &["step", "stp", "stl", "3mf", "glb", "svg", "dxf", "html", "htm"];
 /// 平行投影下相機距離不影響結果，取大一點避免近裁切。
 const CAMERA_DISTANCE: f64 = 10_000.0;
 /// 與 engine 的 `export_view_2d` 相同的 SVG 邊界（mm）。
@@ -56,6 +59,13 @@ impl Api {
             None => None,
         };
         let mut extra = Map::new();
+        let animated = matches!(ext.as_str(), "html" | "htm") || (ext == "glb" && !a.clips.is_empty());
+        if !a.clips.is_empty() && !matches!(ext.as_str(), "glb" | "html" | "htm") {
+            return Err(ApiError::new(Code::Usage, "--clip 只用於 GLB 或 HTML 匯出"));
+        }
+        if animated {
+            return self.export_animated(a, &path, &ext, &session.doc, &picked, unit_arg);
+        }
         let bytes: Vec<u8> = match ext.as_str() {
             "step" | "stp" => {
                 // STEP 維持 mm 宣告（檔案內有單位宣告，讀取端自行換算）
@@ -243,6 +253,95 @@ impl Api {
     }
 }
 
+impl Api {
+    /// 含階層與動畫的 GLB，或離線單檔 HTML（0.32.0，規劃 6.1）。
+    fn export_animated(
+        &mut self,
+        a: &ExportArgs,
+        path: &std::path::Path,
+        ext: &str,
+        doc: &doc::Doc,
+        picked: &dyn Fn(&str, &str) -> bool,
+        unit_arg: Option<LengthUnit>,
+    ) -> ApiResult {
+        if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
+            return Err(ApiError::new(
+                Code::Usage,
+                format!("GLB／HTML 匯出固定公尺宣告，不支援 --unit {}；請省略 --unit", u.code()),
+            ));
+        }
+        let html = ext != "glb";
+        let lang = match a.lang.as_deref() {
+            None => ViewerLang::ZhTw,
+            Some(l) if l.eq_ignore_ascii_case("zh-tw") || l.eq_ignore_ascii_case("zh") => ViewerLang::ZhTw,
+            Some(l) if l.eq_ignore_ascii_case("en") => ViewerLang::En,
+            Some(l) => return Err(ApiError::new(Code::Usage, format!("不認得的語言「{l}」，可用：zh-TW、en"))),
+        };
+        if a.lang.is_some() && !html {
+            return Err(ApiError::new(Code::Usage, "--lang 只用於 HTML 匯出"));
+        }
+        let clip_ids: Vec<String> = if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
+            doc.anim_clips.iter().map(|c| c.id.clone()).collect()
+        } else {
+            a.clips.clone()
+        };
+        let linear = a.linear.unwrap_or(0.1);
+        if !(linear > 0.0) {
+            return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
+        }
+        let plan = doc.anim_export_plan(&clip_ids, picked, &BakeOpts::default()).map_err(|e| {
+            let code = if e.starts_with("找不到動畫段落") { Code::NotFound } else { Code::Op };
+            ApiError::new(code, e)
+        })?;
+        let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
+        let html_opts = html.then(|| HtmlOpts {
+            title,
+            lang,
+            clips: plan.animations.iter().map(|x| x.extras.clone()).collect(),
+        });
+        let bytes = drawing123d_engine::anim_export::scene_export(
+            &mut self.kernel,
+            &plan.meshes,
+            &plan.nodes,
+            &plan.animations,
+            linear,
+            html_opts.as_ref(),
+        )
+        .map_err(|e| ApiError::new(Code::Kernel, e))?;
+        project::write_atomic(path, &bytes)?;
+        let clips: Vec<serde_json::Value> = plan
+            .clips
+            .iter()
+            .map(|c| {
+                json!({
+                    "id": c.id,
+                    "name": c.name,
+                    "length": c.source_length,
+                    "export_length": c.length,
+                    "loop_mode": c.loop_mode,
+                    "keys": c.keys,
+                    "skipped": c.skipped,
+                })
+            })
+            .collect();
+        let mut out = json!({
+            "out": path.display().to_string(),
+            "format": ext,
+            "bytes": bytes.len(),
+            "unit": "m",
+            "nodes": plan.nodes.len(),
+            "meshes": plan.meshes.len(),
+            "clips": clips,
+            "diagnostics": plan.diags,
+        });
+        if html && let Some(obj) = out.as_object_mut() {
+            obj.insert("viewer".into(), json!(format!("three.js {}", geom::viewer_html::THREE_VERSION)));
+            obj.insert("lang".into(), json!(if lang == ViewerLang::ZhTw { "zh-TW" } else { "en" }));
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::args::{ExportArgs, RunArgs};
@@ -373,6 +472,211 @@ mod tests {
             .export(&ExportArgs { file: "box.d123".into(), out: "b.glb".into(), unit: Some("in".into()), ..Default::default() })
             .unwrap_err();
         assert_eq!(err.code, Code::Usage);
+    }
+
+    const ANIM_OPS: &str = r#"[
+  {"op": "add_prim", "kind": "box", "params": {"w": 500, "d": 20, "h": 800}, "pos": [0, 0, 0], "as": "door"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 100, "d": 20, "h": 20}, "pos": [800, 0, 0], "as": "spinner"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 60, "d": 60, "h": 10}, "pos": [800, 300, 0], "as": "wheel"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 120, "d": 40, "h": 30}, "pos": [0, 600, 0], "as": "mirror"},
+  {"op": "set_transform", "id": "$mirror", "scale": [-1, 1, 1]},
+  {"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 20, "h": 20}, "pos": [-300, -400, 0], "as": "cart"},
+  {"op": "add_sketch", "name": "Rail", "pos": [-300, -400, 0], "entities": [{"type": "line", "a": [0, 0], "b": [200, 0]}], "as": "rail"},
+  {"op": "add_sketch", "name": "Bend", "pos": [-300, -400, 0], "rot_deg": [90, 0, 0],
+   "entities": [{"type": "arc", "c": [200, 100], "r": 100, "a0_deg": -90, "a1_deg": 0}], "as": "bend"},
+  {"op": "anim_clip_add", "name": "Door", "as": "c_door"},
+  {"op": "anim_action_add", "clip_id": "$c_door", "targets": [{"id": "$door"}],
+   "motion": {"type": "rotate", "axis": [0, 0, 1], "angle_deg": -90, "pivot": [-250, -10, 0]}, "duration": 1.5, "easing": "ease_in_out"},
+  {"op": "anim_clip_add", "name": "Spin", "as": "c_spin"},
+  {"op": "anim_action_add", "clip_id": "$c_spin", "targets": [{"id": "$spinner"}],
+   "motion": {"type": "rotate", "axis": [0, 0, 1], "angle_deg": 720, "pivot": [760, 0, 0]}, "duration": 2},
+  {"op": "anim_action_add", "clip_id": "$c_spin", "targets": [{"id": "$wheel"}], "start": "with_previous",
+   "motion": {"type": "rotate", "axis": [1, 0, 0], "angle_deg": 360, "pivot": [800, 300, 0]}, "duration": 1},
+  {"op": "anim_action_add", "clip_id": "$c_spin", "targets": [{"id": "$mirror"}], "start": "with_previous",
+   "motion": {"type": "rotate", "axis": [0, 0, 1], "angle_deg": 180, "pivot": [0, 600, 0]}, "duration": 2},
+  {"op": "anim_clip_add", "name": "Path", "as": "c_path"},
+  {"op": "anim_path_add", "clip_id": "$c_path", "targets": [{"id": "$cart"}],
+   "segments": [{"sketch_id": "$rail", "entity_id": "e_1"}, {"sketch_id": "$bend", "entity_id": "e_1"}],
+   "align_start": true, "orient": {"mode": "tangent", "forward": [1, 0, 0], "up": [0, 0, 1]}, "duration": 3, "easing": "ease_in_out"}
+]"#;
+
+    /// 讀 GLB 的 JSON 與 BIN。
+    fn glb_parts(bytes: &[u8]) -> (serde_json::Value, Vec<u8>) {
+        assert_eq!(&bytes[..4], b"glTF");
+        let jl = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let root: serde_json::Value = serde_json::from_slice(&bytes[20..20 + jl]).unwrap();
+        let bo = 20 + jl;
+        let bl = u32::from_le_bytes(bytes[bo..bo + 4].try_into().unwrap()) as usize;
+        (root, bytes[bo + 8..bo + 8 + bl].to_vec())
+    }
+
+    fn floats(root: &serde_json::Value, bin: &[u8], acc: usize) -> Vec<f64> {
+        let a = &root["accessors"][acc];
+        let v = &root["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        let off = v["byteOffset"].as_u64().unwrap() as usize;
+        let len = v["byteLength"].as_u64().unwrap() as usize;
+        bin[off..off + len].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap()) as f64).collect()
+    }
+
+    /// 獨立的 glTF 取樣：節點 TRS 套上動畫軌道（LINEAR），回傳世界矩陣（公尺 Y-up）。
+    fn gltf_world(root: &serde_json::Value, bin: &[u8], anim: usize, t: f64, node: usize) -> glam::DMat4 {
+        use glam::{DMat4, DQuat, DVec3};
+        let nodes = root["nodes"].as_array().unwrap();
+        let mut parent = vec![None; nodes.len()];
+        for (i, n) in nodes.iter().enumerate() {
+            for c in n["children"].as_array().into_iter().flatten() {
+                parent[c.as_u64().unwrap() as usize] = Some(i);
+            }
+        }
+        let arr = |v: &serde_json::Value, d: &[f64]| -> Vec<f64> {
+            v.as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap()).collect()).unwrap_or_else(|| d.to_vec())
+        };
+        let local = |i: usize| -> DMat4 {
+            let n = &nodes[i];
+            if let Some(m) = n["matrix"].as_array() {
+                let m: Vec<f64> = m.iter().map(|x| x.as_f64().unwrap()).collect();
+                return DMat4::from_cols_slice(&m);
+            }
+            let mut tr = arr(&n["translation"], &[0.0; 3]);
+            let mut rot = arr(&n["rotation"], &[0.0, 0.0, 0.0, 1.0]);
+            let mut sc = arr(&n["scale"], &[1.0; 3]);
+            let a = &root["animations"][anim];
+            for ch in a["channels"].as_array().unwrap() {
+                if ch["target"]["node"].as_u64().unwrap() as usize != i {
+                    continue;
+                }
+                let smp = &a["samplers"][ch["sampler"].as_u64().unwrap() as usize];
+                let times = floats(root, bin, smp["input"].as_u64().unwrap() as usize);
+                let vals = floats(root, bin, smp["output"].as_u64().unwrap() as usize);
+                let path = ch["target"]["path"].as_str().unwrap();
+                let w = if path == "rotation" { 4 } else { 3 };
+                let k = times.partition_point(|x| *x <= t).clamp(1, times.len().max(1)) - 1;
+                let k1 = (k + 1).min(times.len() - 1);
+                let u = if k1 > k && t > times[k] { ((t - times[k]) / (times[k1] - times[k])).min(1.0) } else { 0.0 };
+                let a0 = &vals[k * w..k * w + w];
+                let a1 = &vals[k1 * w..k1 * w + w];
+                let out: Vec<f64> = if w == 4 {
+                    let q0 = DQuat::from_xyzw(a0[0], a0[1], a0[2], a0[3]);
+                    let q1 = DQuat::from_xyzw(a1[0], a1[1], a1[2], a1[3]);
+                    let q = q0.slerp(q1, u);
+                    vec![q.x, q.y, q.z, q.w]
+                } else {
+                    (0..3).map(|c| a0[c] + (a1[c] - a0[c]) * u).collect()
+                };
+                match path {
+                    "translation" => tr = out,
+                    "rotation" => rot = out,
+                    _ => sc = out,
+                }
+            }
+            DMat4::from_scale_rotation_translation(
+                DVec3::new(sc[0], sc[1], sc[2]),
+                DQuat::from_xyzw(rot[0], rot[1], rot[2], rot[3]).normalize(),
+                DVec3::new(tr[0], tr[1], tr[2]),
+            )
+        };
+        let mut m = local(node);
+        let mut cur = parent[node];
+        while let Some(p) = cur {
+            m = local(p) * m;
+            cur = parent[p];
+        }
+        m
+    }
+
+    #[test]
+    fn 動畫_glb_偏心門軸_多圈_鏡射_曲線路徑_中途姿態與總時間對得上() {
+        let dir = test_dir("export-anim");
+        project::save(&session::Session::default(), &dir.join("p.d123")).unwrap();
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let ops: Vec<serde_json::Value> = serde_json::from_str(ANIM_OPS).unwrap();
+        api.run(&RunArgs { file: "p.d123".into(), ops, out: Some("v.d123".into()), ..Default::default() }).unwrap();
+        let v = api
+            .export(&ExportArgs { file: "v.d123".into(), out: "v.glb".into(), clips: vec!["all".into()], ..Default::default() })
+            .unwrap();
+        assert_eq!(v["format"], "glb");
+        assert_eq!(v["clips"].as_array().unwrap().len(), 3);
+        assert_eq!(v["meshes"], 5);
+        assert!(v["diagnostics"].as_array().unwrap().is_empty(), "{v}");
+        let bytes = std::fs::read(dir.join("v.glb")).unwrap();
+        let (root, bin) = glb_parts(&bytes);
+        let loaded = project::load(&Paths::rooted(&dir).unwrap(), "v.d123").unwrap();
+        let doc = &loaded.session.doc;
+        let conv = |p: glam::DVec3| glam::DVec3::new(p.x / 1000.0, p.z / 1000.0, -p.y / 1000.0);
+        let probes = [[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 0.0, 100.0], [250.0, -10.0, 400.0]];
+        let mut worst = 0.0f64;
+        for (ai, clip) in doc.anim_clips.iter().enumerate() {
+            let anim = &root["animations"][ai];
+            assert_eq!(anim["name"], clip.name.as_str());
+            // 總時間：每段最大關鍵影格時間 = 段長
+            let total = geom::anim::timing::clip_duration(clip);
+            let mut max_t = 0.0f64;
+            for smp in anim["samplers"].as_array().unwrap() {
+                let acc = &root["accessors"][smp["input"].as_u64().unwrap() as usize];
+                max_t = max_t.max(acc["max"][0].as_f64().unwrap());
+            }
+            assert!((max_t - total).abs() < 1e-6, "{} {max_t} {total}", clip.name);
+            for f in [0.0, 0.13, 0.37, 0.5, 0.71, 0.93, 1.0] {
+                let t = total * f;
+                let (scene, poses, _) = doc.anim_pose(&clip.id, t).unwrap();
+                for target in poses.local.keys() {
+                    let name = &scene.nodes[target].name;
+                    let node = root["nodes"].as_array().unwrap().iter().position(|n| n["name"] == name.as_str()).unwrap();
+                    let want = glam::DMat4::from_cols_array(&poses.world(&scene, target).unwrap());
+                    let got = gltf_world(&root, &bin, ai, t, node);
+                    for p in probes {
+                        let p = glam::DVec3::from_array(p);
+                        let e = (conv(want.transform_point3(p)) - got.transform_point3(conv(p))).length() * 1000.0;
+                        worst = worst.max(e);
+                        assert!(e < 0.1, "{} t={t} {name} 誤差 {e} mm", clip.name);
+                    }
+                }
+            }
+        }
+        assert!(worst > 0.0);
+
+        // HTML：同一份 GLB 內嵌，英文介面，離線（無外部資源）
+        let v = api
+            .export(&ExportArgs { file: "v.d123".into(), out: "v.html".into(), lang: Some("en".into()), ..Default::default() })
+            .unwrap();
+        assert_eq!(v["format"], "html");
+        assert_eq!(v["lang"], "en");
+        assert_eq!(v["clips"].as_array().unwrap().len(), 3);
+        let html = std::fs::read_to_string(dir.join("v.html")).unwrap();
+        let tag = "type=\"application/octet-stream\">";
+        let start = html.find(tag).unwrap() + tag.len();
+        let end = start + html[start..].find("</script>").unwrap();
+        let embedded = geom::b64::decode(&html[start..end]).unwrap();
+        let (eroot, _) = glb_parts(&embedded);
+        assert_eq!(eroot["animations"].as_array().unwrap().len(), 3);
+        assert!(html.contains("\"d123_loop_mode\":\"once\""));
+        assert!(!html.contains("src=\"http"));
+
+        // 錯誤：段落只用於 GLB/HTML、找不到段落、--lang 只用於 HTML
+        let e = api
+            .export(&ExportArgs { file: "v.d123".into(), out: "v.stl".into(), clips: vec!["all".into()], ..Default::default() })
+            .unwrap_err();
+        assert_eq!(e.code, Code::Usage);
+        let e = api
+            .export(&ExportArgs { file: "v.d123".into(), out: "w.glb".into(), clips: vec!["nope".into()], ..Default::default() })
+            .unwrap_err();
+        assert_eq!(e.code, Code::NotFound);
+        let e = api
+            .export(&ExportArgs {
+                file: "v.d123".into(),
+                out: "w.glb".into(),
+                clips: vec!["Door".into()],
+                lang: Some("en".into()),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert_eq!(e.code, Code::Usage);
+        // 依名稱選一段
+        let v = api
+            .export(&ExportArgs { file: "v.d123".into(), out: "door.glb".into(), clips: vec!["Door".into()], ..Default::default() })
+            .unwrap();
+        assert_eq!(v["clips"][0]["name"], "Door");
+        assert_eq!(v["clips"].as_array().unwrap().len(), 1);
     }
 
     #[test]

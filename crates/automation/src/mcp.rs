@@ -218,14 +218,16 @@ pub fn tools_list() -> Value {
         },
         {
             "name": "export",
-            "description": "Export solids to STEP/STL/3MF, or a view projection to SVG/DXF (format from the out extension).",
+            "description": "Export solids to STEP/STL/3MF/GLB, an animated GLB or an offline single-file HTML viewer, or a view projection to SVG/DXF (format from the out extension).",
             "inputSchema": schema(json!({
                 "file": s(FILE),
-                "out": s("Output file path (step/stp/stl/3mf/glb/svg/dxf)"),
+                "out": s("Output file path (step/stp/stl/3mf/glb/html/svg/dxf)"),
                 "ids": ids("Only export these object ids/aliases"),
                 "view": s("SVG/DXF view: front/back/left/right/top/bottom/iso, default front"),
                 "linear": num("STL/3MF chord tolerance mm, default 0.1"),
                 "unit": s("Export unit mm/cm/m/km/in/ft/mi for STL/SVG/DXF; STEP/3MF stay mm"),
+                "clips": ids("Animation clip ids or names (\"all\" for every clip). With .glb: write node hierarchy plus glTF animations. With .html: default is every clip"),
+                "lang": s("HTML viewer language: zh-TW (default) or en"),
                 "force": b(FORCE),
             }), &["file", "out"]),
         },

@@ -6,6 +6,7 @@ pub mod b64;
 pub mod dx123;
 pub mod face_prim;
 pub mod glb;
+pub mod viewer_html;
 pub mod import2d;
 pub mod material;
 pub mod material_lib;

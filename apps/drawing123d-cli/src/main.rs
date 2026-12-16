@@ -83,6 +83,8 @@ fn main() -> ExitCode {
             view: m.get_one::<String>("view").cloned(),
             linear: m.get_one::<f64>("linear").copied(),
             unit: m.get_one::<String>("unit").cloned(),
+            clips: m.get_many::<String>("clip").map(|v| v.cloned().collect()).unwrap_or_default(),
+            lang: m.get_one::<String>("lang").cloned(),
             force: m.get_flag("force"),
         }),
         "snapshot" => parse_size(&text("size")).and_then(|(width, height)| {

@@ -2,6 +2,7 @@
 //!   2＝建形體並網格化；3＝匯出 STEP；4＝匯出 STL 用的三角形；5＝草圖區域；6＝面邊界投影。
 //! 每個要求開頭是匯入檔／網格資料：u32 n，n×(hash 字串、u32 長度、內容)。
 //! 引擎沒有某個匯入檔時回傳錯誤 "NEED_BLOB <hash>"，畫面端附上資料重送。
+pub mod anim_export;
 pub mod direct;
 mod bezier_solid;
 mod mesh_bool;
