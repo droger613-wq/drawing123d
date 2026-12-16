@@ -172,10 +172,8 @@ impl App {
                     .fixed_decimals(2)
                     .suffix(" mm"),
             );
-            ui.checkbox(
-                &mut self.anim.collision_stop,
-                self.tr("panel.anim.collision_stop"),
-            );
+            let collision_stop_label = self.tr("panel.anim.collision_stop").to_owned();
+            ui.checkbox(&mut self.anim.collision_stop, collision_stop_label);
         });
         ui.horizontal(|ui| {
             ui.label(self.tr("panel.anim.collision_ignore"));
