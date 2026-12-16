@@ -36,6 +36,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`); `--clip <id\|name\|all>` (repeatable) adds animation clips to a GLB, and `.html` writes one offline player file (all clips unless `--clip` picks some; `--lang zh-TW\|en`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style: PBR materials, environment background, no edges) |
+| `frames <file> --clip <id\|name> --out <dir>` | Render an animation clip as numbered PNG frames without a GPU (`--fps` default 30, also `29.97` or `30000/1001`; `--size` default 1280x720; `--view`, `--render`); writes `frame_0001.png`… and `frames.json`, keeps the camera fixed for the whole clip, resumes a matching earlier run and puts different settings in `<dir>-2`; `--force` redoes the folder |
 | `material <action>` | Personal material library, the same file the desktop app's “My Materials” uses (`--lib <file>` to use another): `list`; `check <files..>` (slot per image, suggested name, resolution advice, writes nothing to the library; `--preview p.png [--shape sphere|cube] [--force]` also renders the assembled material on a sphere or cube, like the desktop import preview); `import <files..>` (PNG/JPG, PBR zip, GLB; `--name`, `--size keep\|512\|1024\|2048` default = advice, `--scale <mm>`, `--slot file=slot`); `remove <id\|name>`; `export --out x.d123mat`; `merge <x.d123mat>`; `apply <file> --material <id\|name> --id <obj>...` with `--out` or `--in-place` (material is stored in the project); `add-from-file <file> --material <id\|name>` |
 
 ## Always check the ops catalog first
@@ -184,8 +185,8 @@ not reported.
 ## MCP server
 
 `drawing123d-cli mcp [--root DIR]` runs an MCP server over stdio with
-8 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
-`ops`, `export`, `snapshot`, `lint`. Arguments match the CLI flags
+9 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
+`ops`, `export`, `snapshot`, `frames`, `lint`. Arguments match the CLI flags
 (`run` takes the `ops` array directly, no file needed). All file paths
 are confined to the root directory (default: the working directory the
 server was started in); escaping it is an error. Tool failures return
@@ -316,6 +317,24 @@ built, unless you run `apply_anim_pose`.
   limits the export to those objects, and clip targets outside it are
   listed in `skipped`. The desktop and web apps export the same files
   from Export… (HTML format) or the Animation tab.
+- Frames: `frames <file> --clip <id|name> --out <dir>` renders the clip
+  as PNG frames for video. Frame `i` (from 0) is taken at `i / fps` over
+  the half-open range [0, T), so a 5 s clip at 30 fps gives 150 frames and
+  1.25 s gives 38 (real length 38/30 s); `ping_pong` and `export_repeats`
+  use the exported length, with no extra end frame. Files are
+  `frame_0001.png` upward, and `frames.json` records `fps` (numerator and
+  denominator), `frame_count`, size, `job_id`, `status` and
+  `completed_file_ranges`. Each frame is written to a temp file and renamed
+  before it is recorded, so a stopped run resumes: matching settings check
+  each finished frame's size and checksum and redo only missing or broken
+  ones, while different settings go to `<dir>-2` and leave the old frames
+  alone. Make a video with
+  `ffmpeg -framerate 30 -i <dir>/frame_%04d.png -pix_fmt yuv420p out.mp4`.
+  The desktop and web apps have Export frames… in the Animation tab: it
+  renders from the real viewport with its materials and lighting at the
+  chosen size, without selection boxes, handles or hints. Desktop writes
+  to a clip-named folder and resumes the same way; the web app downloads
+  a ZIP (split above about 200 MB) and can't resume after the tab closes.
 
 ```json
 [
@@ -376,7 +395,7 @@ the closest one and adapt:
 `cargo build --release -p drawing123d-cli` 建置）。子命令：`new` 建專案、
 `run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
 `info` 列物件、`query` 量尺寸體積與面邊、`lint` 幾何檢查（薄壁／干涉／小特徵／水密，只報告不阻擋，error 級結束碼非 0、`--strict` 時 warning 也非 0，門檻可覆寫、0 停用）、`ops` 查操作目錄、
-`export` 輸出 STEP／STL／3MF（多物件＋名稱＋顏色，mm）／GLB（公尺 Y 朝上，名稱＋PBR 材質；`--clip` 加動畫段落）／離線 HTML 動畫播放檔（`--lang zh-TW|en`）／SVG／DXF、`snapshot` 產 PNG（`--render` 為渲染預覽風格：PBR 材質＋環境背景、無邊線）、`mcp [--root DIR]` 是 MCP server（stdio，8 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）、`material` 管理個人材質庫（與桌面版「我的材質」同一個檔案：list／check 匯入前檢查貼圖用途與解析度建議（--preview 另存球或方塊的預覽圖）／import 匯入 JPG、PNG、PBR zip、GLB／remove／export 成 .d123mat／merge／apply 套用到專案物件並隨專案存檔／add-from-file 把專案材質加回材質庫；MCP 不提供，因為沙箱碰不到設定資料夾）。寫 ops 前先
+`export` 輸出 STEP／STL／3MF（多物件＋名稱＋顏色，mm）／GLB（公尺 Y 朝上，名稱＋PBR 材質；`--clip` 加動畫段落）／離線 HTML 動畫播放檔（`--lang zh-TW|en`）／SVG／DXF、`snapshot` 產 PNG（`--render` 為渲染預覽風格：PBR 材質＋環境背景、無邊線）、`mcp [--root DIR]` 是 MCP server（stdio，9 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）、`material` 管理個人材質庫（與桌面版「我的材質」同一個檔案：list／check 匯入前檢查貼圖用途與解析度建議（--preview 另存球或方塊的預覽圖）／import 匯入 JPG、PNG、PBR zip、GLB／remove／export 成 .d123mat／merge／apply 套用到專案物件並隨專案存檔／add-from-file 把專案材質加回材質庫；MCP 不提供，因為沙箱碰不到設定資料夾）。寫 ops 前先
 `ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
 `new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
 `info`／`query`／`snapshot` 驗證，並跑 `lint`：error 級必須修、warning 級須向使用者報告。數值永遠是 mm、角度是度、Z 朝上；
@@ -401,6 +420,11 @@ the closest one and adapt:
 `copy`、`anim_group`／`anim_ungroup`、段落的 `anim_clip_rename`／`copy`／`delete`／
 `reorder`／`play`／`reverse`（產生倒著播的新段落）／`update_start`，
 以及 `anim_from_explode` 把爆炸圖轉成動畫（不改文件的爆炸百分比）。
+`frames <檔> --clip <段落> --out <資料夾>` 把段落輸出成 PNG 連續圖（預設 30 fps、1280x720，
+可用 29.97 或 30000/1001；第 i 格在 i/fps 秒，範圍不含結尾，5 秒 30 fps 是 150 格），
+另寫 `frames.json`；鏡頭整段固定，中斷後同設定再跑會檢查已完成的圖並補做缺的，
+設定不同另開 `<資料夾>-2`，`--force` 重做。桌面、網頁版動畫分頁的「輸出連續圖…」用實際
+3D 畫面的材質與光線輸出，不含選取框與控制把手；網頁版打包成 ZIP 下載，關掉分頁後不能接續。
 沿路徑移動用 `anim_path_add`：`segments` 依行進順序列出草圖圖元，可跨多張草圖、不同平面，
 斷開的地方回錯誤並說明第幾段、相距多少，不會自動補線，要接直線寫 `{"kind":"bridge"}`；
 `auto_extend` 自動往後串接相接的圖元，`auto_orient` 自動判斷每段走向；基準點預設是目標的
