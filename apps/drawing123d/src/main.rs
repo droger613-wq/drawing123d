@@ -4769,6 +4769,27 @@ fn main() {
     use wasm_bindgen::JsCast;
 
     console_error_panic_hook::set_once();
+    // 啟動期 panic（例如 GPU validation 失敗）要顯示在 #loading 上，
+    // 不要靜默卡在載入畫面（0.3.0/0.3.1 WASM 載入故障的教訓）。
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        prev_hook(info);
+        if let Some(loading) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("loading"))
+        {
+            let msg = format!("{info}")
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            loading.set_class_name("error");
+            loading.set_inner_html(&format!(
+                "<div class=\"box\"><div class=\"title\">Drawing123D 啟動失敗</div>\
+                 <div>請重新整理頁面再試一次；如果一直失敗，請把下面的訊息回報給開發者。</div>\
+                 <div class=\"detail\">{msg}</div></div>"
+            ));
+        }
+    }));
     web::init_cadrum_wasm();
 
     wasm_bindgen_futures::spawn_local(async {
