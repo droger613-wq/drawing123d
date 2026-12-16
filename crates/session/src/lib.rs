@@ -1478,7 +1478,10 @@ impl Session {
                 self.history.push(&prev);
                 self.dirty = true;
                 Ok(if approx.is_empty() {
-                    format!("已把 {} 個物件設為動畫在 {t:.2} 秒的位置", poses.local.len())
+                    format!(
+                        "已把 {} 個物件設為動畫在 {t:.2} 秒的位置",
+                        poses.local.len()
+                    )
                 } else {
                     format!(
                         "已把 {} 個物件設為動畫在 {t:.2} 秒的位置（{} 個含斜切，已近似）",
@@ -7159,7 +7162,9 @@ mod tests {
                 name: String::new(),
                 targets: vec![AnimTarget::instance(&asm, &inst)],
                 frame: RefFrame::World,
-                kind: ActionKind::Move { delta: [0.0, 0.0, 40.0] },
+                kind: ActionKind::Move {
+                    delta: [0.0, 0.0, 40.0],
+                },
                 duration: 2.0,
                 start: StartRule::AfterPrevious,
                 delay: 0.0,
@@ -7173,20 +7178,40 @@ mod tests {
         let mut bad = clip.clone();
         bad.actions[0].duration = 0.0;
         assert!(s.execute(Command::UpsertAnimClip { clip: bad }).is_err());
-        assert!(s.execute(Command::UpsertAnimClip { clip: clip.clone() }).unwrap().contains("已新增"));
+        assert!(
+            s.execute(Command::UpsertAnimClip { clip: clip.clone() })
+                .unwrap()
+                .contains("已新增")
+        );
         // 只移動單一實例，組裝其他實例與模型位置不變
         let (scene, poses, _) = s.doc.anim_pose("clip_t", 1.0).unwrap();
         let flat = s.doc.flatten_posed(true, &scene, &poses);
         let f = flat.iter().find(|f| f.id == inst).unwrap();
-        let d = f.world.transform_point3(glam::DVec3::ZERO) - rest.transform_point3(glam::DVec3::ZERO);
+        let d =
+            f.world.transform_point3(glam::DVec3::ZERO) - rest.transform_point3(glam::DVec3::ZERO);
         assert!((d - glam::DVec3::new(0.0, 0.0, 20.0)).length() < 1e-9);
         assert_eq!(s.doc.world_of(&inst).unwrap(), rest);
-        s.execute(Command::ApplyAnimPose { clip_id: "clip_t".into(), t: 2.0 }).unwrap();
-        let moved = s.doc.world_of(&inst).unwrap().transform_point3(glam::DVec3::ZERO);
-        assert!((moved - rest.transform_point3(glam::DVec3::ZERO) - glam::DVec3::new(0.0, 0.0, 40.0)).length() < 1e-9);
+        s.execute(Command::ApplyAnimPose {
+            clip_id: "clip_t".into(),
+            t: 2.0,
+        })
+        .unwrap();
+        let moved = s
+            .doc
+            .world_of(&inst)
+            .unwrap()
+            .transform_point3(glam::DVec3::ZERO);
+        assert!(
+            (moved - rest.transform_point3(glam::DVec3::ZERO) - glam::DVec3::new(0.0, 0.0, 40.0))
+                .length()
+                < 1e-9
+        );
         s.execute(Command::Undo).unwrap();
         assert_eq!(s.doc.world_of(&inst).unwrap(), rest);
-        s.execute(Command::DeleteAnimClip { id: "clip_t".into() }).unwrap();
+        s.execute(Command::DeleteAnimClip {
+            id: "clip_t".into(),
+        })
+        .unwrap();
         assert!(s.doc.anim_clips.is_empty());
         s.execute(Command::Undo).unwrap();
         assert_eq!(s.doc.anim_clips.len(), 1);
