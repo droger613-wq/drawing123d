@@ -186,8 +186,8 @@ not reported.
 ## MCP server
 
 `drawing123d-cli mcp [--root DIR]` runs an MCP server over stdio with
-9 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
-`ops`, `export`, `snapshot`, `frames`, `lint`. Arguments match the CLI flags
+10 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
+`ops`, `export`, `snapshot`, `frames`, `lint`, `collision`. Arguments match the CLI flags
 (`run` takes the `ops` array directly, no file needed). All file paths
 are confined to the root directory (default: the working directory the
 server was started in); escaping it is an error. Tool failures return
