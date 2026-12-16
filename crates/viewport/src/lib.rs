@@ -58,6 +58,30 @@ impl RenderEnvironment {
     }
 }
 
+/// 渲染預覽背景：環境天空地板（預設）／全白（地面陰影保留）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderBackground {
+    #[default]
+    Environment,
+    White,
+}
+
+impl RenderBackground {
+    pub const ALL: [Self; 2] = [Self::Environment, Self::White];
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Environment => "environment",
+            Self::White => "white",
+        }
+    }
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.code() == code.trim())
+    }
+    pub fn is_white(self) -> bool {
+        matches!(self, Self::White)
+    }
+}
+
 impl DisplayMode {
     pub fn is_render_preview(self) -> bool {
         matches!(self, DisplayMode::RenderPreview)

@@ -69,7 +69,7 @@ use viewport::subpick::{
     face_triangle_positions, frame_from_face, pick_edge, pick_scene_solid, pick_sketch,
     pick_vertex, selection_anchor,
 };
-use viewport::{Camera, DisplayMode, GRID_SIZE, RenderEnvironment};
+use viewport::{Camera, DisplayMode, GRID_SIZE, RenderBackground, RenderEnvironment};
 use viewport_egui::{
     DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
     ViewportParams, init_gpu_viewport, show_viewport,
@@ -170,6 +170,8 @@ struct App {
     render_exposure: f32,
     /// 渲染預覽環境（0.3 階段 B，持久化）。
     render_env: RenderEnvironment,
+    /// 渲染預覽背景（環境／全白，持久化）。
+    render_bg: RenderBackground,
     /// SSAO 開關（0.3 階段 B，持久化；WASM 預設關保效能）。
     render_ssao: bool,
     status: String,
@@ -278,6 +280,7 @@ impl App {
             show_grid: true,
             render_exposure: 1.0,
             render_env: RenderEnvironment::Studio,
+            render_bg: RenderBackground::Environment,
             render_ssao: !cfg!(target_arch = "wasm32"),
             status: i18n.t("msg.status.ready_engine").to_owned(),
             status_err: false,
@@ -3403,6 +3406,7 @@ impl eframe::App for App {
                         show_grid: self.show_grid,
                         exposure: self.render_exposure,
                         environment: self.render_env,
+                        background: self.render_bg,
                         ssao: self.render_ssao,
                         instances,
                         meshes: &self.meshes,
@@ -4695,6 +4699,14 @@ pub(crate) fn save_env(env: RenderEnvironment) {
     save_setting("render_env", env.code());
 }
 
+fn load_saved_bg() -> Option<RenderBackground> {
+    RenderBackground::from_code(&load_setting("render_bg")?)
+}
+
+pub(crate) fn save_bg(bg: RenderBackground) {
+    save_setting("render_bg", bg.code());
+}
+
 fn parse_ssao(text: &str) -> Option<bool> {
     match text.trim() {
         "1" | "true" => Some(true),
@@ -4755,6 +4767,9 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(env) = load_saved_env() {
                 app.render_env = env;
+            }
+            if let Some(bg) = load_saved_bg() {
+                app.render_bg = bg;
             }
             if let Some(ssao) = load_saved_ssao() {
                 app.render_ssao = ssao;
@@ -4828,6 +4843,9 @@ fn main() {
                     if let Some(env) = load_saved_env() {
                         app.render_env = env;
                     }
+                    if let Some(bg) = load_saved_bg() {
+                        app.render_bg = bg;
+                    }
                     if let Some(ssao) = load_saved_ssao() {
                         app.render_ssao = ssao;
                     }
@@ -4889,6 +4907,10 @@ mod i18n_tests {
             assert_eq!(RenderEnvironment::from_code(env.code()), Some(env));
         }
         assert_eq!(RenderEnvironment::from_code("nope"), None);
+        for bg in RenderBackground::ALL {
+            assert_eq!(RenderBackground::from_code(bg.code()), Some(bg));
+        }
+        assert_eq!(RenderBackground::from_code("nope"), None);
     }
 
     #[test]
@@ -4910,6 +4932,9 @@ mod i18n_tests {
             "menu.display.env_studio",
             "menu.display.env_outdoor",
             "menu.display.env_indoor",
+            "menu.display.background",
+            "menu.display.bg_environment",
+            "menu.display.bg_white",
             "menu.display.ssao",
             "menu.display.view_tip",
             "help.render.title",

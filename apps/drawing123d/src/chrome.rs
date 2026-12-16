@@ -1,25 +1,27 @@
 //! V16 樣式的介面外框：上方分類工具列（停留展開子工具）、右側視角控制列、右下角吸附欄位、彈出選單與截圖。
 //! 版面、名稱與圖示對齊 V16 `chrome.ts`；尚未移植的工具以停用狀態保留位置。
 
-use crate::measure_ctrl::MeasureMode;
-use crate::nurbs_ctrl::NurbsKind;
 use crate::arrange_ctrl::Arrange;
-use crate::panels::PlaceKind;
-use geom::face_prim::FacePrimKind;
 use crate::feature_ctrl::FeatureKind;
 use crate::input::Armed;
+use crate::measure_ctrl::MeasureMode;
+use crate::nurbs_ctrl::NurbsKind;
+use crate::panels::PlaceKind;
 use crate::pattern_ctrl::PatKind;
 use crate::sketch_ctrl::SketchTool;
 use crate::{App, PickFilter};
-use egui::{pos2, vec2, Color32, Context, CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, Stroke, Ui};
+use egui::{
+    Color32, Context, CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, Stroke, Ui, pos2, vec2,
+};
+use geom::face_prim::FacePrimKind;
 use geom::{BoolOp, PrimKind};
 use session::Command;
 use std::sync::{Arc, Mutex};
-use ui_kit::icons::{icon_button, menu_row, tool_tile, Icons, Tile};
+use ui_kit::icons::{Icons, Tile, icon_button, menu_row, tool_tile};
 use ui_kit::{num_field_length, num_field_unit};
-use viewport_egui::NavMode;
 use viewport::gizmo::GizmoMode;
-use viewport::{DisplayMode, RenderEnvironment};
+use viewport::{DisplayMode, RenderBackground, RenderEnvironment};
+use viewport_egui::NavMode;
 
 pub const TOOLBAR_HEIGHT: f32 = 62.0;
 
@@ -31,8 +33,8 @@ const SNAP_FIELDS_RESERVE: f32 = 60.0;
 const NAVBAR_MIN_HEIGHT: f32 = 60.0;
 
 const PALETTE: [&str; 15] = [
-    "#8aa4c2", "#d9534f", "#f0ad4e", "#f7e463", "#5cb85c", "#3fb6b2", "#428bca", "#8e6bc4", "#e57fb1", "#7f8c8d",
-    "#ffffff", "#4a4a4a", "#b5835a", "#c0d860", "#2c3e50",
+    "#8aa4c2", "#d9534f", "#f0ad4e", "#f7e463", "#5cb85c", "#3fb6b2", "#428bca", "#8e6bc4",
+    "#e57fb1", "#7f8c8d", "#ffffff", "#4a4a4a", "#b5835a", "#c0d860", "#2c3e50",
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -160,7 +162,15 @@ struct Tool {
 }
 
 fn tool(icon: &'static str, label: &'static str, tip: &'static str, act: Act) -> Tool {
-    Tool { icon, label, tip, act, enabled: true, active: false, sep_before: false }
+    Tool {
+        icon,
+        label,
+        tip,
+        act,
+        enabled: true,
+        active: false,
+        sep_before: false,
+    }
 }
 
 impl Tool {
@@ -277,7 +287,12 @@ pub(crate) fn floating_frame() -> Frame {
         .stroke(Stroke::new(1.0, Color32::from_rgb(159, 176, 195)))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::same(4))
-        .shadow(egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(45) })
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 4],
+            blur: 14,
+            spread: 0,
+            color: Color32::from_black_alpha(45),
+        })
 }
 
 fn vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
@@ -294,24 +309,35 @@ fn vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
 pub(crate) fn group_separator(ui: &mut Ui, height: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(7.0, height), egui::Sense::hover());
     let x = rect.center().x;
-    ui.painter().line_segment([pos2(x, rect.top() + 2.0), pos2(x, rect.bottom() - 2.0)], Stroke::new(1.0, Color32::from_rgb(200, 209, 220)));
+    ui.painter().line_segment(
+        [pos2(x, rect.top() + 2.0), pos2(x, rect.bottom() - 2.0)],
+        Stroke::new(1.0, Color32::from_rgb(200, 209, 220)),
+    );
 }
 
 impl App {
     fn categories(&self) -> Vec<Category> {
         let sel = self.session.selection.len();
-        let can_ungroup = sel == 1 && matches!(self.session.doc.get(&self.session.selection[0]), Some(doc::SceneNode::Group(_)));
+        let can_ungroup = sel == 1
+            && matches!(
+                self.session.doc.get(&self.session.selection[0]),
+                Some(doc::SceneNode::Group(_))
+            );
         let has_hidden = self.session.doc.nodes.iter().any(|n| n.hidden());
         let kind = self.feature_session.as_ref().map(|f| &f.kind);
         let measure_is = |m| matches!(&self.arrange, Some(Arrange::Measure(t)) if t.mode == m);
         let pattern_is = |k| matches!(&self.arrange, Some(Arrange::Pattern(t)) if t.kind == k);
-        let nurbs_is = |k: NurbsKind| matches!(&self.arrange, Some(Arrange::Nurbs(t)) if t.kind == k);
+        let nurbs_is =
+            |k: NurbsKind| matches!(&self.arrange, Some(Arrange::Nurbs(t)) if t.kind == k);
         let sk = self.sketch_session.as_ref().map(|s| s.tool);
         let gz = |m: GizmoMode| self.gizmo.enabled && self.gizmo.mode == m;
-        let skt = |icon, label, tip, t: SketchTool| tool(icon, label, tip, Act::Sketch(t)).active(sk == Some(t));
+        let skt = |icon, label, tip, t: SketchTool| {
+            tool(icon, label, tip, Act::Sketch(t)).active(sk == Some(t))
+        };
         let placing = self.panels.place.as_ref().map(|p| p.kind);
         let prim = |icon, k: PrimKind| {
-            tool(icon, prim_key(k), "tool.prim.tip", Act::Prim(k)).active(placing == Some(PlaceKind::Prim(k)))
+            tool(icon, prim_key(k), "tool.prim.tip", Act::Prim(k))
+                .active(placing == Some(PlaceKind::Prim(k)))
         };
         let face = |icon, k: FacePrimKind| {
             tool(icon, face_key(k), "tool.face.tip", Act::Face(k))
@@ -330,10 +356,21 @@ impl App {
                     tool("align", "tool.align.label", "tool.align.tip", Act::Align)
                         .active(matches!(self.arrange, Some(Arrange::Align { .. })))
                         .when(sel >= 2),
-                    tool("smartscale", "tool.smartscale.label", "tool.smartscale.tip", Act::SmartScale)
-                        .active(matches!(self.arrange, Some(Arrange::Resize(_))))
-                        .when(sel == 1),
-                    tool("scale", "tool.scale.label", "tool.scale.tip", Act::ScaleGizmo).active(gz(GizmoMode::Scale)),
+                    tool(
+                        "smartscale",
+                        "tool.smartscale.label",
+                        "tool.smartscale.tip",
+                        Act::SmartScale,
+                    )
+                    .active(matches!(self.arrange, Some(Arrange::Resize(_))))
+                    .when(sel == 1),
+                    tool(
+                        "scale",
+                        "tool.scale.label",
+                        "tool.scale.tip",
+                        Act::ScaleGizmo,
+                    )
+                    .active(gz(GizmoMode::Scale)),
                 ],
             },
             Category {
@@ -364,19 +401,86 @@ impl App {
                 label: "tool.cat.sketch.label",
                 tip: "tool.cat.sketch.tip",
                 tools: vec![
-                    skt("sk-rect", "tool.sk_rect.label", "tool.sk_rect.tip", SketchTool::Rect),
-                    skt("sk-circle", "tool.sk_circle.label", "tool.sk_circle.tip", SketchTool::Circle),
-                    skt("sk-ellipse", "tool.sk_ellipse.label", "tool.sk_ellipse.tip", SketchTool::Ellipse),
-                    skt("sk-polygon", "tool.sk_polygon.label", "tool.sk_polygon.tip", SketchTool::Polygon),
-                    skt("sk-polyline", "tool.sk_polyline.label", "tool.sk_polyline.tip", SketchTool::Polyline).sep(),
-                    skt("sk-spline", "tool.sk_spline.label", "tool.sk_spline.tip", SketchTool::Spline),
-                    skt("sk-arcc", "tool.sk_arcc.label", "tool.sk_arcc.tip", SketchTool::ArcCenter),
-                    skt("sk-arc3", "tool.sk_arc3.label", "tool.sk_arc3.label", SketchTool::Arc3),
-                    skt("sk-sfillet", "tool.sk_fillet.label", "tool.sk_fillet.label", SketchTool::Fillet).sep(),
-                    skt("sk-trim", "tool.sk_trim.label", "tool.sk_trim.tip", SketchTool::Trim),
-                    skt("sk-extend", "tool.sk_extend.label", "tool.sk_extend.tip", SketchTool::Extend),
-                    skt("sk-offset", "tool.sk_offset.label", "tool.sk_offset.tip", SketchTool::Offset),
-                    skt("sk-project", "tool.sk_project.label", "tool.sk_project.tip", SketchTool::Project),
+                    skt(
+                        "sk-rect",
+                        "tool.sk_rect.label",
+                        "tool.sk_rect.tip",
+                        SketchTool::Rect,
+                    ),
+                    skt(
+                        "sk-circle",
+                        "tool.sk_circle.label",
+                        "tool.sk_circle.tip",
+                        SketchTool::Circle,
+                    ),
+                    skt(
+                        "sk-ellipse",
+                        "tool.sk_ellipse.label",
+                        "tool.sk_ellipse.tip",
+                        SketchTool::Ellipse,
+                    ),
+                    skt(
+                        "sk-polygon",
+                        "tool.sk_polygon.label",
+                        "tool.sk_polygon.tip",
+                        SketchTool::Polygon,
+                    ),
+                    skt(
+                        "sk-polyline",
+                        "tool.sk_polyline.label",
+                        "tool.sk_polyline.tip",
+                        SketchTool::Polyline,
+                    )
+                    .sep(),
+                    skt(
+                        "sk-spline",
+                        "tool.sk_spline.label",
+                        "tool.sk_spline.tip",
+                        SketchTool::Spline,
+                    ),
+                    skt(
+                        "sk-arcc",
+                        "tool.sk_arcc.label",
+                        "tool.sk_arcc.tip",
+                        SketchTool::ArcCenter,
+                    ),
+                    skt(
+                        "sk-arc3",
+                        "tool.sk_arc3.label",
+                        "tool.sk_arc3.label",
+                        SketchTool::Arc3,
+                    ),
+                    skt(
+                        "sk-sfillet",
+                        "tool.sk_fillet.label",
+                        "tool.sk_fillet.label",
+                        SketchTool::Fillet,
+                    )
+                    .sep(),
+                    skt(
+                        "sk-trim",
+                        "tool.sk_trim.label",
+                        "tool.sk_trim.tip",
+                        SketchTool::Trim,
+                    ),
+                    skt(
+                        "sk-extend",
+                        "tool.sk_extend.label",
+                        "tool.sk_extend.tip",
+                        SketchTool::Extend,
+                    ),
+                    skt(
+                        "sk-offset",
+                        "tool.sk_offset.label",
+                        "tool.sk_offset.tip",
+                        SketchTool::Offset,
+                    ),
+                    skt(
+                        "sk-project",
+                        "tool.sk_project.label",
+                        "tool.sk_project.tip",
+                        SketchTool::Project,
+                    ),
                 ],
             },
             Category {
@@ -385,14 +489,42 @@ impl App {
                 label: "tool.cat.construct.label",
                 tip: "tool.cat.construct.tip",
                 tools: vec![
-                    tool("extrude", "tool.extrude.label", "tool.extrude.tip", Act::Extrude)
-                        .active(matches!(kind, Some(FeatureKind::ExtrudeSketch { .. }))),
-                    tool("revolve", "tool.revolve.label", "tool.revolve.tip", Act::Revolve)
-                        .active(matches!(kind, Some(FeatureKind::RevolveSketch { .. })))
-                        .sep(),
-                    tool("extrude", "tool.nurbs_loft.label", "tool.nurbs_loft.tip", Act::Nurbs(NurbsKind::Loft)).active(nurbs_is(NurbsKind::Loft)),
-                    tool("revolve", "tool.nurbs_revolve.label", "tool.nurbs_revolve.tip", Act::Nurbs(NurbsKind::Revolve)).active(nurbs_is(NurbsKind::Revolve)),
-                    tool("pat-path", "tool.nurbs_sweep.label", "tool.nurbs_sweep.tip", Act::Nurbs(NurbsKind::Sweep)).active(nurbs_is(NurbsKind::Sweep)),
+                    tool(
+                        "extrude",
+                        "tool.extrude.label",
+                        "tool.extrude.tip",
+                        Act::Extrude,
+                    )
+                    .active(matches!(kind, Some(FeatureKind::ExtrudeSketch { .. }))),
+                    tool(
+                        "revolve",
+                        "tool.revolve.label",
+                        "tool.revolve.tip",
+                        Act::Revolve,
+                    )
+                    .active(matches!(kind, Some(FeatureKind::RevolveSketch { .. })))
+                    .sep(),
+                    tool(
+                        "extrude",
+                        "tool.nurbs_loft.label",
+                        "tool.nurbs_loft.tip",
+                        Act::Nurbs(NurbsKind::Loft),
+                    )
+                    .active(nurbs_is(NurbsKind::Loft)),
+                    tool(
+                        "revolve",
+                        "tool.nurbs_revolve.label",
+                        "tool.nurbs_revolve.tip",
+                        Act::Nurbs(NurbsKind::Revolve),
+                    )
+                    .active(nurbs_is(NurbsKind::Revolve)),
+                    tool(
+                        "pat-path",
+                        "tool.nurbs_sweep.label",
+                        "tool.nurbs_sweep.tip",
+                        Act::Nurbs(NurbsKind::Sweep),
+                    )
+                    .active(nurbs_is(NurbsKind::Sweep)),
                 ],
             },
             Category {
@@ -401,20 +533,50 @@ impl App {
                 label: "tool.cat.modify.label",
                 tip: "tool.cat.modify.tip",
                 tools: vec![
-                    tool("pushpull", "tool.pushpull.label", "tool.pushpull.tip", Act::PushPull)
-                        .active(matches!(kind, Some(FeatureKind::FaceExtrude { .. }))),
-                    tool("edgetweak", "tool.edgetweak.label", "tool.edgetweak.tip", Act::EdgeTweak)
-                        .active(matches!(kind, Some(FeatureKind::EdgeTweak { .. }))),
-                    tool("fillet", "tool.fillet.label", "tool.fillet.tip", Act::Fillet)
-                        .active(matches!(kind, Some(FeatureKind::Fillet { .. })))
-                        .sep(),
-                    tool("chamfer", "tool.chamfer.label", "tool.chamfer.tip", Act::Chamfer)
-                        .active(matches!(kind, Some(FeatureKind::Chamfer { .. }))),
-                    tool("import", "tool.import.label", "tool.import.tip", Act::MeshToSolid)
-                        .active(matches!(self.arrange, Some(Arrange::Mesh(_)))),
-                    tool("edgetweak", "tool.nurbs_edit.label", "tool.nurbs_edit.tip", Act::Nurbs(NurbsKind::Edit))
-                        .active(nurbs_is(NurbsKind::Edit))
-                        .when(sel == 1),
+                    tool(
+                        "pushpull",
+                        "tool.pushpull.label",
+                        "tool.pushpull.tip",
+                        Act::PushPull,
+                    )
+                    .active(matches!(kind, Some(FeatureKind::FaceExtrude { .. }))),
+                    tool(
+                        "edgetweak",
+                        "tool.edgetweak.label",
+                        "tool.edgetweak.tip",
+                        Act::EdgeTweak,
+                    )
+                    .active(matches!(kind, Some(FeatureKind::EdgeTweak { .. }))),
+                    tool(
+                        "fillet",
+                        "tool.fillet.label",
+                        "tool.fillet.tip",
+                        Act::Fillet,
+                    )
+                    .active(matches!(kind, Some(FeatureKind::Fillet { .. })))
+                    .sep(),
+                    tool(
+                        "chamfer",
+                        "tool.chamfer.label",
+                        "tool.chamfer.tip",
+                        Act::Chamfer,
+                    )
+                    .active(matches!(kind, Some(FeatureKind::Chamfer { .. }))),
+                    tool(
+                        "import",
+                        "tool.import.label",
+                        "tool.import.tip",
+                        Act::MeshToSolid,
+                    )
+                    .active(matches!(self.arrange, Some(Arrange::Mesh(_)))),
+                    tool(
+                        "edgetweak",
+                        "tool.nurbs_edit.label",
+                        "tool.nurbs_edit.tip",
+                        Act::Nurbs(NurbsKind::Edit),
+                    )
+                    .active(nurbs_is(NurbsKind::Edit))
+                    .when(sel == 1),
                     tool("shell", "tool.shell.label", "tool.shell.tip", Act::Shell)
                         .active(matches!(kind, Some(FeatureKind::Shell { .. })))
                         .sep(),
@@ -426,14 +588,34 @@ impl App {
                 label: "tool.cat.pattern.label",
                 tip: "tool.cat.pattern.tip",
                 tools: vec![
-                    tool("pat-rect", "tool.pat_rect.label", "tool.pat_rect.tip", Act::Pattern(PatKind::Rect))
-                        .active(pattern_is(PatKind::Rect)),
-                    tool("pat-circ", "tool.pat_circ.label", "tool.pat_circ.tip", Act::Pattern(PatKind::Circ))
-                        .active(pattern_is(PatKind::Circ)),
-                    tool("pat-path", "tool.pat_path.label", "tool.pat_path.tip", Act::Pattern(PatKind::Path))
-                        .active(pattern_is(PatKind::Path)),
-                    tool("pat-mirror", "tool.mirror.label", "tool.mirror.tip", Act::Pattern(PatKind::Mirror))
-                        .active(pattern_is(PatKind::Mirror)),
+                    tool(
+                        "pat-rect",
+                        "tool.pat_rect.label",
+                        "tool.pat_rect.tip",
+                        Act::Pattern(PatKind::Rect),
+                    )
+                    .active(pattern_is(PatKind::Rect)),
+                    tool(
+                        "pat-circ",
+                        "tool.pat_circ.label",
+                        "tool.pat_circ.tip",
+                        Act::Pattern(PatKind::Circ),
+                    )
+                    .active(pattern_is(PatKind::Circ)),
+                    tool(
+                        "pat-path",
+                        "tool.pat_path.label",
+                        "tool.pat_path.tip",
+                        Act::Pattern(PatKind::Path),
+                    )
+                    .active(pattern_is(PatKind::Path)),
+                    tool(
+                        "pat-mirror",
+                        "tool.mirror.label",
+                        "tool.mirror.tip",
+                        Act::Pattern(PatKind::Mirror),
+                    )
+                    .active(pattern_is(PatKind::Mirror)),
                 ],
             },
             Category {
@@ -443,7 +625,13 @@ impl App {
                 tip: "tool.cat.group.tip",
                 tools: vec![
                     tool("group", "tool.group.label", "tool.group.tip", Act::Group).when(sel >= 2),
-                    tool("ungroup", "tool.ungroup.label", "tool.ungroup.tip", Act::Ungroup).when(can_ungroup),
+                    tool(
+                        "ungroup",
+                        "tool.ungroup.label",
+                        "tool.ungroup.tip",
+                        Act::Ungroup,
+                    )
+                    .when(can_ungroup),
                 ],
             },
             Category {
@@ -452,9 +640,27 @@ impl App {
                 label: "tool.cat.combine.label",
                 tip: "tool.cat.combine.tip",
                 tools: vec![
-                    tool("union", "tool.union.label", "tool.union.tip", Act::Boolean(BoolOp::Union)).when(sel >= 2),
-                    tool("cut", "tool.cut.label", "tool.cut.tip", Act::Boolean(BoolOp::Cut)).when(sel >= 2),
-                    tool("common", "tool.common.label", "tool.common.tip", Act::Boolean(BoolOp::Common)).when(sel >= 2),
+                    tool(
+                        "union",
+                        "tool.union.label",
+                        "tool.union.tip",
+                        Act::Boolean(BoolOp::Union),
+                    )
+                    .when(sel >= 2),
+                    tool(
+                        "cut",
+                        "tool.cut.label",
+                        "tool.cut.tip",
+                        Act::Boolean(BoolOp::Cut),
+                    )
+                    .when(sel >= 2),
+                    tool(
+                        "common",
+                        "tool.common.label",
+                        "tool.common.tip",
+                        Act::Boolean(BoolOp::Common),
+                    )
+                    .when(sel >= 2),
                 ],
             },
             Category {
@@ -462,8 +668,12 @@ impl App {
                 icon: "text",
                 label: "tool.text.label",
                 tip: "tool.text.tip",
-                tools: vec![tool("text", "tool.text.label", "tool.text.tip", Act::Text)
-                    .active(matches!(kind, Some(FeatureKind::TextExtrude { .. })) || self.input.armed == Some(Armed::Text))],
+                tools: vec![
+                    tool("text", "tool.text.label", "tool.text.tip", Act::Text).active(
+                        matches!(kind, Some(FeatureKind::TextExtrude { .. }))
+                            || self.input.armed == Some(Armed::Text),
+                    ),
+                ],
             },
             Category {
                 id: "measure",
@@ -471,16 +681,41 @@ impl App {
                 label: "tool.cat.measure.label",
                 tip: "tool.cat.measure.tip",
                 tools: vec![
-                    tool("measure", "tool.measure.label", "tool.measure.tip", Act::Measure(MeasureMode::Measure))
-                        .active(measure_is(MeasureMode::Measure)),
-                    tool("measure", "tool.dim.label", "tool.dim.tip", Act::Measure(MeasureMode::Dim))
-                        .active(measure_is(MeasureMode::Dim)),
-                    tool("measure", "tool.radius.label", "tool.radius.tip", Act::Measure(MeasureMode::Radius))
-                        .active(measure_is(MeasureMode::Radius)),
-                    tool("measure", "tool.angle.label", "tool.angle.tip", Act::Measure(MeasureMode::Angle))
-                        .active(measure_is(MeasureMode::Angle)),
-                    tool("annotate", "tool.note.label", "tool.note.tip", Act::Measure(MeasureMode::Note))
-                        .active(measure_is(MeasureMode::Note)),
+                    tool(
+                        "measure",
+                        "tool.measure.label",
+                        "tool.measure.tip",
+                        Act::Measure(MeasureMode::Measure),
+                    )
+                    .active(measure_is(MeasureMode::Measure)),
+                    tool(
+                        "measure",
+                        "tool.dim.label",
+                        "tool.dim.tip",
+                        Act::Measure(MeasureMode::Dim),
+                    )
+                    .active(measure_is(MeasureMode::Dim)),
+                    tool(
+                        "measure",
+                        "tool.radius.label",
+                        "tool.radius.tip",
+                        Act::Measure(MeasureMode::Radius),
+                    )
+                    .active(measure_is(MeasureMode::Radius)),
+                    tool(
+                        "measure",
+                        "tool.angle.label",
+                        "tool.angle.tip",
+                        Act::Measure(MeasureMode::Angle),
+                    )
+                    .active(measure_is(MeasureMode::Angle)),
+                    tool(
+                        "annotate",
+                        "tool.note.label",
+                        "tool.note.tip",
+                        Act::Measure(MeasureMode::Note),
+                    )
+                    .active(measure_is(MeasureMode::Note)),
                 ],
             },
             Category {
@@ -488,8 +723,10 @@ impl App {
                 icon: "snap",
                 label: "tool.snap.label",
                 tip: "tool.cat.snap.tip",
-                tools: vec![tool("snap", "tool.snap.label", "tool.snap.tip", Act::Snap)
-                    .active(matches!(self.arrange, Some(Arrange::Snap { .. })))],
+                tools: vec![
+                    tool("snap", "tool.snap.label", "tool.snap.tip", Act::Snap)
+                        .active(matches!(self.arrange, Some(Arrange::Snap { .. }))),
+                ],
             },
             Category {
                 id: "edit",
@@ -498,14 +735,53 @@ impl App {
                 tip: "tool.cat.edit.tip",
                 tools: vec![
                     tool("copy", "tool.copy.label", "tool.copy.tip", Act::Copy).when(sel > 0),
-                    tool("paste", "tool.paste.label", "tool.paste.tip", Act::Paste).when(!self.session.clipboard.is_empty()),
-                    tool("copy", "tool.duplicate.label", "tool.duplicate.tip", Act::Duplicate).when(sel > 0 && self.sketch_session.is_none() && self.feature_session.is_none()),
-                    tool("select", "tool.select_all.label", "tool.select_all.tip", Act::SelectAll).when(self.sketch_session.is_none() && self.feature_session.is_none()),
-                    tool("delete", "tool.delete.label", "tool.delete.tip", Act::Delete).when(sel > 0),
+                    tool("paste", "tool.paste.label", "tool.paste.tip", Act::Paste)
+                        .when(!self.session.clipboard.is_empty()),
+                    tool(
+                        "copy",
+                        "tool.duplicate.label",
+                        "tool.duplicate.tip",
+                        Act::Duplicate,
+                    )
+                    .when(
+                        sel > 0 && self.sketch_session.is_none() && self.feature_session.is_none(),
+                    ),
+                    tool(
+                        "select",
+                        "tool.select_all.label",
+                        "tool.select_all.tip",
+                        Act::SelectAll,
+                    )
+                    .when(self.sketch_session.is_none() && self.feature_session.is_none()),
+                    tool(
+                        "delete",
+                        "tool.delete.label",
+                        "tool.delete.tip",
+                        Act::Delete,
+                    )
+                    .when(sel > 0),
                     tool("hide", "tool.hide.label", "tool.hide.tip", Act::Hide).when(sel > 0),
-                    tool("show", "menu.visibility.show_all", "tool.show.tip", Act::ShowAll).when(has_hidden),
-                    tool("material", "tool.material.label", "tool.material.tip", Act::Material).active(self.mat_picker.open),
-                    tool("color", "tool.color.label", "tool.color.tip", Act::ColorMenu).when(sel > 0),
+                    tool(
+                        "show",
+                        "menu.visibility.show_all",
+                        "tool.show.tip",
+                        Act::ShowAll,
+                    )
+                    .when(has_hidden),
+                    tool(
+                        "material",
+                        "tool.material.label",
+                        "tool.material.tip",
+                        Act::Material,
+                    )
+                    .active(self.mat_picker.open),
+                    tool(
+                        "color",
+                        "tool.color.label",
+                        "tool.color.tip",
+                        Act::ColorMenu,
+                    )
+                    .when(sel > 0),
                 ],
             },
             // 物件樹：比照基本形體的下拉分類，四個功能各自獨立視窗
@@ -520,18 +796,41 @@ impl App {
                 label: "tool.select.label",
                 tip: "tool.select.tip",
                 tools: vec![
-                    tool("box", "tool.parts_library.label", "tool.parts_library.tip", Act::PartsLibrary)
-                        .active(self.parts.open)
-                        .when(self.session.part_editing().is_none() && self.session.shared_hole_editing().is_none()),
-                    tool("face-circle", "tool.shared_holes.label", "tool.shared_holes.tip", Act::SharedHoles)
-                        .active(self.shared.open)
-                        .when(self.session.shared_hole_editing().is_none()),
-                    tool("thread", "tool.thread_holes.label", "tool.thread_holes.tip", Act::ThreadHoles)
-                        .active(self.holes.open)
-                        .when(self.session.shared_hole_editing().is_none()),
+                    tool(
+                        "box",
+                        "tool.parts_library.label",
+                        "tool.parts_library.tip",
+                        Act::PartsLibrary,
+                    )
+                    .active(self.parts.open)
+                    .when(
+                        self.session.part_editing().is_none()
+                            && self.session.shared_hole_editing().is_none(),
+                    ),
+                    tool(
+                        "face-circle",
+                        "tool.shared_holes.label",
+                        "tool.shared_holes.tip",
+                        Act::SharedHoles,
+                    )
+                    .active(self.shared.open)
+                    .when(self.session.shared_hole_editing().is_none()),
+                    tool(
+                        "thread",
+                        "tool.thread_holes.label",
+                        "tool.thread_holes.tip",
+                        Act::ThreadHoles,
+                    )
+                    .active(self.holes.open)
+                    .when(self.session.shared_hole_editing().is_none()),
                     // 0.24.1：第二層不再放「爆炸圖」按鈕，爆炸滑桿仍在物件樹視窗內。
-                    tool("select", "tool.object_tree.label", "tool.object_tree.tip", Act::ObjectTree)
-                        .active(self.show_exploded),
+                    tool(
+                        "select",
+                        "tool.object_tree.label",
+                        "tool.object_tree.tip",
+                        Act::ObjectTree,
+                    )
+                    .active(self.show_exploded),
                 ],
             },
         ]
@@ -546,7 +845,11 @@ impl App {
             return;
         }
         ctx.copy_text("Drawing123D 物件".to_owned());
-        self.exec(if duplicate { Command::Duplicate { ids } } else { Command::Copy { ids } });
+        self.exec(if duplicate {
+            Command::Duplicate { ids }
+        } else {
+            Command::Copy { ids }
+        });
     }
 
     pub(crate) fn run_act(&mut self, act: Act, anchor: Rect, ctx: &Context) {
@@ -581,13 +884,55 @@ impl App {
             return;
         }
         let now = ctx.input(|i| i.time);
-        if !matches!(act, Act::Prim(_) | Act::Face(_) | Act::Help | Act::AiPanel | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree) {
+        if !matches!(
+            act,
+            Act::Prim(_)
+                | Act::Face(_)
+                | Act::Help
+                | Act::AiPanel
+                | Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+        ) {
             self.cancel_place();
         }
-        if !matches!(act, Act::Help | Act::AiPanel | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu) {
+        if !matches!(
+            act,
+            Act::Help
+                | Act::AiPanel
+                | Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+                | Act::Material
+                | Act::ColorMenu
+        ) {
             self.input.armed = None;
         }
-        if !matches!(act, Act::Help | Act::AiPanel | Act::PartsLibrary | Act::SharedHoles | Act::ThreadHoles | Act::Exploded | Act::ObjectTree | Act::Material | Act::ColorMenu | Act::Undo | Act::Redo | Act::Align | Act::Snap | Act::Pattern(_) | Act::Measure(_) | Act::SmartScale | Act::MeshToSolid | Act::Nurbs(_)) {
+        if !matches!(
+            act,
+            Act::Help
+                | Act::AiPanel
+                | Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+                | Act::Material
+                | Act::ColorMenu
+                | Act::Undo
+                | Act::Redo
+                | Act::Align
+                | Act::Snap
+                | Act::Pattern(_)
+                | Act::Measure(_)
+                | Act::SmartScale
+                | Act::MeshToSolid
+                | Act::Nurbs(_)
+        ) {
             self.arrange = None;
         }
         // 切到別的功能就收起物件樹兩側面板（工具列「物件樹」不再維持按下）
@@ -602,8 +947,12 @@ impl App {
             Act::Pattern(kind) => self.toggle_pattern(kind),
             Act::Undo => self.exec(Command::Undo),
             Act::Redo => self.exec(Command::Redo),
-            Act::NewDoc => self.request_document_action(crate::project_files::DocumentAction::New, ctx),
-            Act::Open => self.request_document_action(crate::project_files::DocumentAction::Open, ctx),
+            Act::NewDoc => {
+                self.request_document_action(crate::project_files::DocumentAction::New, ctx)
+            }
+            Act::Open => {
+                self.request_document_action(crate::project_files::DocumentAction::Open, ctx)
+            }
             Act::Save | Act::SaveAs => {
                 if let Err(err) = self.save_d123(matches!(act, Act::SaveAs)) {
                     self.set_err(err);
@@ -640,16 +989,20 @@ impl App {
             Act::Nurbs(k) => self.toggle_nurbs(k),
             Act::Sketch(t) => {
                 if self.sketch_session.is_none() {
-                    let selected = self
-                        .session
-                        .selection
-                        .first()
-                        .cloned()
-                        .filter(|id| matches!(self.session.doc.find(id), Some(doc::SceneNode::Sketch(_))));
+                    let selected = self.session.selection.first().cloned().filter(|id| {
+                        matches!(self.session.doc.find(id), Some(doc::SceneNode::Sketch(_)))
+                    });
                     match selected {
                         Some(id) => self.enter_sketch_by_id(&id, now),
                         // 已選好實體平面：直接畫在那個面上
-                        None if matches!(&self.sub_sel, Some(crate::SubSelection::Faces { last_planar: true, .. })) => {
+                        None if matches!(
+                            &self.sub_sel,
+                            Some(crate::SubSelection::Faces {
+                                last_planar: true,
+                                ..
+                            })
+                        ) =>
+                        {
                             self.start_new_sketch(now)
                         }
                         // 否則先讓使用者選面（實體平面或水平面），選好才進入草圖
@@ -696,7 +1049,9 @@ impl App {
             }
             Act::ShowAll => self.exec(Command::ShowAll),
             Act::Material => self.mat_picker.open = !self.mat_picker.open,
-            Act::ColorMenu => self.chrome.menu = Some((Menu::Color, anchor.left_bottom() + vec2(0.0, 4.0), true)),
+            Act::ColorMenu => {
+                self.chrome.menu = Some((Menu::Color, anchor.left_bottom() + vec2(0.0, 4.0), true))
+            }
             Act::PartsLibrary => self.parts.open = !self.parts.open,
             Act::SharedHoles => self.shared.open = !self.shared.open,
             Act::ThreadHoles => self.holes.open = !self.holes.open,
@@ -727,7 +1082,10 @@ impl App {
             .width(92.0)
             .show_ui(ui, |ui| {
                 for code in self.i18n.available_langs() {
-                    if ui.selectable_label(code == current, lang_label(&code)).clicked() {
+                    if ui
+                        .selectable_label(code == current, lang_label(&code))
+                        .clicked()
+                    {
                         picked = Some(code);
                     }
                 }
@@ -736,7 +1094,10 @@ impl App {
             self.set_language(&code);
         }
         if cfg!(debug_assertions)
-            && ui.button(self.tr("menu.lang.reload")).on_hover_text(self.tr("menu.lang.reload_tip")).clicked()
+            && ui
+                .button(self.tr("menu.lang.reload"))
+                .on_hover_text(self.tr("menu.lang.reload_tip"))
+                .clicked()
         {
             match self.i18n.reload_external() {
                 Ok(n) => {
@@ -764,78 +1125,159 @@ impl App {
         let mut file_clicked: Option<Rect> = None;
 
         let frame = Frame::NONE.inner_margin(Margin::symmetric(8, 3));
-        egui::Panel::top("toolbar").exact_size(TOOLBAR_HEIGHT).frame(frame).show(ui, |ui| {
-            let bg = ui.max_rect().expand2(vec2(8.0, 3.0));
-            vertical_gradient(ui, bg, Color32::from_rgb(253, 254, 254), Color32::from_rgb(228, 234, 241));
-            ui.painter().line_segment([bg.left_bottom(), bg.right_bottom()], Stroke::new(1.0, Color32::from_rgb(170, 182, 196)));
+        egui::Panel::top("toolbar")
+            .exact_size(TOOLBAR_HEIGHT)
+            .frame(frame)
+            .show(ui, |ui| {
+                let bg = ui.max_rect().expand2(vec2(8.0, 3.0));
+                vertical_gradient(
+                    ui,
+                    bg,
+                    Color32::from_rgb(253, 254, 254),
+                    Color32::from_rgb(228, 234, 241),
+                );
+                ui.painter().line_segment(
+                    [bg.left_bottom(), bg.right_bottom()],
+                    Stroke::new(1.0, Color32::from_rgb(170, 182, 196)),
+                );
 
-            egui::ScrollArea::horizontal().id_salt("toolbar_scroll").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let h = 54.0;
-                    let (logo, _) = ui.allocate_exact_size(vec2(36.0, h), egui::Sense::hover());
-                    icons.paint(ui, Rect::from_center_size(logo.center(), vec2(30.0, 30.0)), "logo", 1.0);
-                    ui.add_space(6.0);
+                egui::ScrollArea::horizontal()
+                    .id_salt("toolbar_scroll")
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            let h = 54.0;
+                            let (logo, _) =
+                                ui.allocate_exact_size(vec2(36.0, h), egui::Sense::hover());
+                            icons.paint(
+                                ui,
+                                Rect::from_center_size(logo.center(), vec2(30.0, 30.0)),
+                                "logo",
+                                1.0,
+                            );
+                            ui.add_space(6.0);
 
-                    let tile = |icon, label, caret, active, enabled| Tile {
-                        icon,
-                        label,
-                        caret,
-                        active,
-                        enabled,
-                        icon_size: 32.0,
-                        min_width: 50.0,
-                        font_size: 12.0,
-                    };
-                    let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
-                    let r = tool_tile(ui, &icons, tile("file", self.tr("menu.file.label"), true, file_open, true))
-                        .on_hover_text(self.tr("menu.file.tip"));
-                    if r.clicked() {
-                        file_clicked = Some(r.rect);
-                    }
-                    let r = tool_tile(ui, &icons, tile("undo", self.tr("menu.edit.undo"), false, false, self.session.history.can_undo()))
-                        .on_hover_text(self.tr("tool.undo.tip"));
-                    if r.clicked() {
-                        fired = Some((Act::Undo, r.rect));
-                    }
-                    let r = tool_tile(ui, &icons, tile("redo", self.tr("menu.edit.redo"), false, false, self.session.history.can_redo()))
-                        .on_hover_text(self.tr("tool.redo.tip"));
-                    if r.clicked() {
-                        fired = Some((Act::Redo, r.rect));
-                    }
-                    group_separator(ui, h);
-
-                    for c in &cats {
-                        let single = c.tools.len() == 1;
-                        let active = c.tools.iter().any(|t| t.active && matches!(c.id, "construct" | "modify" | "text" | "sketch" | "tree"));
-                        let open = self.chrome.flyout.is_some_and(|(id, _)| id == c.id);
-                        let enabled = !single || c.tools[0].enabled;
-                        let mut r = tool_tile(ui, &icons, tile(c.icon, self.tr(c.label), !single, active || open, enabled));
-                        if single {
-                            r = r.on_hover_text(self.tr(c.tip));
+                            let tile = |icon, label, caret, active, enabled| Tile {
+                                icon,
+                                label,
+                                caret,
+                                active,
+                                enabled,
+                                icon_size: 32.0,
+                                min_width: 50.0,
+                                font_size: 12.0,
+                            };
+                            let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile("file", self.tr("menu.file.label"), true, file_open, true),
+                            )
+                            .on_hover_text(self.tr("menu.file.tip"));
                             if r.clicked() {
-                                fired = Some((c.tools[0].act, r.rect));
+                                file_clicked = Some(r.rect);
                             }
-                        } else if r.clicked() {
-                            // 點按分類：釘住子選單（觸控點一下停住、再點收起）
-                            cat_clicked = Some((c.id, r.rect));
-                        } else if r.hovered() {
-                            hovered_cat = Some((c.id, r.rect));
-                        }
-                    }
-                    group_separator(ui, h);
-                    let r = tool_tile(ui, &icons, tile("ai-draw", self.tr("tool.ai.label"), false, self.ai.open, true)).on_hover_text(self.tr("tool.ai.tip"));
-                    if r.clicked() {
-                        fired = Some((Act::AiPanel, r.rect));
-                    }
-                    let r = tool_tile(ui, &icons, tile("help", self.tr("tool.help.label"), false, self.chrome.help_open, true)).on_hover_text(self.tr("tool.help.tip"));
-                    if r.clicked() {
-                        fired = Some((Act::Help, r.rect));
-                    }
-                    self.language_menu_ui(ui);
-                });
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile(
+                                    "undo",
+                                    self.tr("menu.edit.undo"),
+                                    false,
+                                    false,
+                                    self.session.history.can_undo(),
+                                ),
+                            )
+                            .on_hover_text(self.tr("tool.undo.tip"));
+                            if r.clicked() {
+                                fired = Some((Act::Undo, r.rect));
+                            }
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile(
+                                    "redo",
+                                    self.tr("menu.edit.redo"),
+                                    false,
+                                    false,
+                                    self.session.history.can_redo(),
+                                ),
+                            )
+                            .on_hover_text(self.tr("tool.redo.tip"));
+                            if r.clicked() {
+                                fired = Some((Act::Redo, r.rect));
+                            }
+                            group_separator(ui, h);
+
+                            for c in &cats {
+                                let single = c.tools.len() == 1;
+                                let active = c.tools.iter().any(|t| {
+                                    t.active
+                                        && matches!(
+                                            c.id,
+                                            "construct" | "modify" | "text" | "sketch" | "tree"
+                                        )
+                                });
+                                let open = self.chrome.flyout.is_some_and(|(id, _)| id == c.id);
+                                let enabled = !single || c.tools[0].enabled;
+                                let mut r = tool_tile(
+                                    ui,
+                                    &icons,
+                                    tile(
+                                        c.icon,
+                                        self.tr(c.label),
+                                        !single,
+                                        active || open,
+                                        enabled,
+                                    ),
+                                );
+                                if single {
+                                    r = r.on_hover_text(self.tr(c.tip));
+                                    if r.clicked() {
+                                        fired = Some((c.tools[0].act, r.rect));
+                                    }
+                                } else if r.clicked() {
+                                    // 點按分類：釘住子選單（觸控點一下停住、再點收起）
+                                    cat_clicked = Some((c.id, r.rect));
+                                } else if r.hovered() {
+                                    hovered_cat = Some((c.id, r.rect));
+                                }
+                            }
+                            group_separator(ui, h);
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile(
+                                    "ai-draw",
+                                    self.tr("tool.ai.label"),
+                                    false,
+                                    self.ai.open,
+                                    true,
+                                ),
+                            )
+                            .on_hover_text(self.tr("tool.ai.tip"));
+                            if r.clicked() {
+                                fired = Some((Act::AiPanel, r.rect));
+                            }
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile(
+                                    "help",
+                                    self.tr("tool.help.label"),
+                                    false,
+                                    self.chrome.help_open,
+                                    true,
+                                ),
+                            )
+                            .on_hover_text(self.tr("tool.help.tip"));
+                            if r.clicked() {
+                                fired = Some((Act::Help, r.rect));
+                            }
+                            self.language_menu_ui(ui);
+                        });
+                    });
             });
-        });
 
         // 點按分類：釘住子選單（觸控點一下停住、再點一次收起；已釘住時點同一分類收起，
         // 點另一分類改釘那一個；只處理點按，不動 hover 的行為）
@@ -869,7 +1311,10 @@ impl App {
                     i.pointer.any_click()
                         && i.pointer.interact_pos().is_some_and(|p| {
                             !cat_rect.expand(3.0).contains(p)
-                                && !self.chrome.flyout_rect.is_some_and(|r| r.expand(4.0).contains(p))
+                                && !self
+                                    .chrome
+                                    .flyout_rect
+                                    .is_some_and(|r| r.expand(4.0).contains(p))
                         })
                 });
                 let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
@@ -897,7 +1342,11 @@ impl App {
         } else if let Some((_, cat_rect)) = self.chrome.flyout {
             // 沒釘住時：移出按鈕與子工具列 0.28 秒後收起
             let inside = pointer.is_some_and(|p| {
-                cat_rect.expand(3.0).contains(p) || self.chrome.flyout_rect.is_some_and(|r| r.expand(4.0).contains(p))
+                cat_rect.expand(3.0).contains(p)
+                    || self
+                        .chrome
+                        .flyout_rect
+                        .is_some_and(|r| r.expand(4.0).contains(p))
             });
             if inside {
                 self.chrome.flyout_close_at = None;
@@ -982,54 +1431,92 @@ impl App {
         let now = ctx.input(|i| i.time);
         // 矮視窗時右側列改為可捲動：高度上限 ＝ 畫面高度扣掉頂部偏移與右下吸附欄位的空間，
         // 避免兩者重疊而蓋住按鈕（視窗夠高時內容不超過上限，外觀與原來相同）。
-        let max_h = (stage.height() - NAVBAR_TOP_OFFSET - SNAP_FIELDS_RESERVE).max(NAVBAR_MIN_HEIGHT);
+        let max_h =
+            (stage.height() - NAVBAR_TOP_OFFSET - SNAP_FIELDS_RESERVE).max(NAVBAR_MIN_HEIGHT);
         egui::Area::new(Id::unique("navbar"))
             .order(Order::Middle)
             .fixed_pos(pos2(stage.right() - 56.0, stage.top() + NAVBAR_TOP_OFFSET))
             .show(ctx, |ui| {
                 floating_frame().show(ui, |ui| {
-                  egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    for (mode, icon, tip) in [
-                        (NavMode::Pan, "pan", "tool.nav_pan.tip"),
-                        (NavMode::Orbit, "orbit", "tool.nav_orbit.tip"),
-                        (NavMode::Zoom, "zoom", "tool.nav_zoom.tip"),
-                    ] {
-                        if icon_button(ui, icons, icon, self.chrome.nav == Some(mode)).on_hover_text(self.tr(tip)).clicked() {
-                            self.chrome.nav = (self.chrome.nav != Some(mode)).then_some(mode);
-                        }
-                    }
-                    if icon_button(ui, icons, "fit", false).on_hover_text(self.tr("tool.fit.tip")).clicked() {
-                        self.fit_all(now);
-                        ctx.request_repaint();
-                    }
-                    let r = icon_button(ui, icons, "display", matches!(self.chrome.menu, Some((Menu::Display, ..))))
-                        .on_hover_text(self.tr("tool.display.tip"));
-                    if r.clicked() {
-                        self.toggle_menu(Menu::Display, r.rect.left_top() + vec2(-232.0, 0.0));
-                    }
-                    let r = icon_button(ui, icons, "visibility", matches!(self.chrome.menu, Some((Menu::Visibility, ..))))
-                        .on_hover_text(self.tr("tool.visibility.tip"));
-                    if r.clicked() {
-                        self.toggle_menu(Menu::Visibility, r.rect.left_top() + vec2(-232.0, 0.0));
-                    }
-                    if icon_button(ui, icons, "grid", self.show_grid).on_hover_text(self.tr("tool.grid.tip")).clicked() {
-                        self.show_grid = !self.show_grid;
-                    }
-                    if icon_button(ui, icons, "screenshot", false).on_hover_text(self.tr("tool.screenshot.tip")).clicked() {
-                        self.chrome.menu = None;
-                        self.chrome.shot = Shot::Requested;
-                        ctx.request_repaint();
-                    }
-                    if icon_button(ui, icons, "snapon", self.snap_cfg.enabled)
-                        .on_hover_text(self.tr("tool.snapon.tip"))
-                        .clicked()
-                    {
-                        self.snap_cfg.enabled = !self.snap_cfg.enabled;
-                        let msg = self.tr(if self.snap_cfg.enabled { "msg.snap.on" } else { "msg.snap.off" }).to_owned();
-                        self.set_ok(msg);
-                    }
-                  });
+                    egui::ScrollArea::vertical()
+                        .max_height(max_h)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            for (mode, icon, tip) in [
+                                (NavMode::Pan, "pan", "tool.nav_pan.tip"),
+                                (NavMode::Orbit, "orbit", "tool.nav_orbit.tip"),
+                                (NavMode::Zoom, "zoom", "tool.nav_zoom.tip"),
+                            ] {
+                                if icon_button(ui, icons, icon, self.chrome.nav == Some(mode))
+                                    .on_hover_text(self.tr(tip))
+                                    .clicked()
+                                {
+                                    self.chrome.nav =
+                                        (self.chrome.nav != Some(mode)).then_some(mode);
+                                }
+                            }
+                            if icon_button(ui, icons, "fit", false)
+                                .on_hover_text(self.tr("tool.fit.tip"))
+                                .clicked()
+                            {
+                                self.fit_all(now);
+                                ctx.request_repaint();
+                            }
+                            let r = icon_button(
+                                ui,
+                                icons,
+                                "display",
+                                matches!(self.chrome.menu, Some((Menu::Display, ..))),
+                            )
+                            .on_hover_text(self.tr("tool.display.tip"));
+                            if r.clicked() {
+                                self.toggle_menu(
+                                    Menu::Display,
+                                    r.rect.left_top() + vec2(-232.0, 0.0),
+                                );
+                            }
+                            let r = icon_button(
+                                ui,
+                                icons,
+                                "visibility",
+                                matches!(self.chrome.menu, Some((Menu::Visibility, ..))),
+                            )
+                            .on_hover_text(self.tr("tool.visibility.tip"));
+                            if r.clicked() {
+                                self.toggle_menu(
+                                    Menu::Visibility,
+                                    r.rect.left_top() + vec2(-232.0, 0.0),
+                                );
+                            }
+                            if icon_button(ui, icons, "grid", self.show_grid)
+                                .on_hover_text(self.tr("tool.grid.tip"))
+                                .clicked()
+                            {
+                                self.show_grid = !self.show_grid;
+                            }
+                            if icon_button(ui, icons, "screenshot", false)
+                                .on_hover_text(self.tr("tool.screenshot.tip"))
+                                .clicked()
+                            {
+                                self.chrome.menu = None;
+                                self.chrome.shot = Shot::Requested;
+                                ctx.request_repaint();
+                            }
+                            if icon_button(ui, icons, "snapon", self.snap_cfg.enabled)
+                                .on_hover_text(self.tr("tool.snapon.tip"))
+                                .clicked()
+                            {
+                                self.snap_cfg.enabled = !self.snap_cfg.enabled;
+                                let msg = self
+                                    .tr(if self.snap_cfg.enabled {
+                                        "msg.snap.on"
+                                    } else {
+                                        "msg.snap.off"
+                                    })
+                                    .to_owned();
+                                self.set_ok(msg);
+                            }
+                        });
                 });
             });
     }
@@ -1041,33 +1528,50 @@ impl App {
             .pivot(egui::Align2::RIGHT_BOTTOM)
             .fixed_pos(stage.right_bottom() - vec2(10.0, 10.0))
             .show(ctx, |ui| {
-                floating_frame().inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
-                    if !self.snap_cfg.enabled {
-                        ui.set_opacity(0.5);
-                    }
-                    // 比照 V16：數值欄位帶外框
-                    ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(159, 176, 195));
-                    ui.horizontal(|ui| {
-                        let (g, _) = num_field_length(ui, self.i18n.t("panel.snap.grid"), &mut self.snap_grid_buf, 44.0, unit);
-                        if let Some(v) = g
-                            && v > 0.0
-                        {
-                            self.snap_cfg.grid_step_mm = v;
+                floating_frame()
+                    .inner_margin(Margin::symmetric(10, 5))
+                    .show(ui, |ui| {
+                        if !self.snap_cfg.enabled {
+                            ui.set_opacity(0.5);
                         }
-                        ui.add_space(6.0);
-                        let (a, _) = num_field_unit(ui, self.i18n.t("panel.snap.angle"), &mut self.snap_angle_buf, 40.0, "°");
-                        if let Some(v) = a
-                            && v > 0.0
-                        {
-                            self.snap_cfg.angle_step_deg = v;
-                        }
+                        // 比照 V16：數值欄位帶外框
+                        ui.visuals_mut().widgets.inactive.bg_stroke =
+                            Stroke::new(1.0, Color32::from_rgb(159, 176, 195));
+                        ui.horizontal(|ui| {
+                            let (g, _) = num_field_length(
+                                ui,
+                                self.i18n.t("panel.snap.grid"),
+                                &mut self.snap_grid_buf,
+                                44.0,
+                                unit,
+                            );
+                            if let Some(v) = g
+                                && v > 0.0
+                            {
+                                self.snap_cfg.grid_step_mm = v;
+                            }
+                            ui.add_space(6.0);
+                            let (a, _) = num_field_unit(
+                                ui,
+                                self.i18n.t("panel.snap.angle"),
+                                &mut self.snap_angle_buf,
+                                40.0,
+                                "°",
+                            );
+                            if let Some(v) = a
+                                && v > 0.0
+                            {
+                                self.snap_cfg.angle_step_deg = v;
+                            }
+                        });
                     });
-                });
             });
     }
 
     fn menu_ui(&mut self, ctx: &Context, icons: &Icons) {
-        let Some((kind, pos, just_opened)) = self.chrome.menu else { return };
+        let Some((kind, pos, just_opened)) = self.chrome.menu else {
+            return;
+        };
         let mut fired: Option<Act> = None;
         let mut close = false;
         let shown = egui::Area::new(Id::unique(("chrome_menu", kind as u8)))
@@ -1086,7 +1590,12 @@ impl App {
                                 ("saveas", "menu.file.save_as", "", Act::SaveAs),
                                 ("import", "menu.file.import_stl", "", Act::ImportStl),
                                 ("import", "menu.file.import_step", "", Act::ImportStep),
-                                ("import", "menu.file.import_step_assembly", "", Act::ImportStepAssembly),
+                                (
+                                    "import",
+                                    "menu.file.import_step_assembly",
+                                    "",
+                                    Act::ImportStepAssembly,
+                                ),
                                 ("import", "menu.file.import_123dx", "", Act::Import123dx),
                                 ("import", "menu.file.import_2d", "", Act::Import2d),
                                 ("import", "menu.file.import_glb", "", Act::ImportGlb),
@@ -1100,7 +1609,9 @@ impl App {
                                 if matches!(act, Act::ImportStl | Act::ExportStl) {
                                     ui.separator();
                                 }
-                                if menu_row(ui, icons, icon, self.tr(label), hint, false, true).clicked() {
+                                if menu_row(ui, icons, icon, self.tr(label), hint, false, true)
+                                    .clicked()
+                                {
                                     fired = Some(act);
                                 }
                             }
@@ -1112,7 +1623,17 @@ impl App {
                                 ("menu.display.shaded", DisplayMode::Shaded),
                                 ("menu.display.wire", DisplayMode::Wire),
                             ] {
-                                if menu_row(ui, icons, "display", self.tr(label), "", self.display_mode == mode, true).clicked() {
+                                if menu_row(
+                                    ui,
+                                    icons,
+                                    "display",
+                                    self.tr(label),
+                                    "",
+                                    self.display_mode == mode,
+                                    true,
+                                )
+                                .clicked()
+                                {
                                     self.display_mode = mode;
                                     close = true;
                                 }
@@ -1123,48 +1644,152 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.label(egui::RichText::new(exposure_label).size(11.0).weak());
                                 let mut exposure = self.render_exposure;
-                                if ui.add(egui::Slider::new(&mut exposure, 0.2..=3.0).show_value(true)).changed() {
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut exposure, 0.2..=3.0)
+                                            .show_value(true),
+                                    )
+                                    .changed()
+                                {
                                     self.render_exposure = exposure;
                                     crate::save_exposure(exposure);
                                 }
                             });
                             ui.separator();
                             // 環境選擇＋SSAO（0.3 階段 B）：只影響渲染預覽，即時預覽並持久化
-                            ui.label(egui::RichText::new(self.tr("menu.display.environment")).size(11.0).weak());
+                            ui.label(
+                                egui::RichText::new(self.tr("menu.display.environment"))
+                                    .size(11.0)
+                                    .weak(),
+                            );
                             for (label, env) in [
                                 ("menu.display.env_studio", RenderEnvironment::Studio),
                                 ("menu.display.env_outdoor", RenderEnvironment::Outdoor),
                                 ("menu.display.env_indoor", RenderEnvironment::Indoor),
                             ] {
-                                if menu_row(ui, icons, "display", self.tr(label), "", self.render_env == env, true).clicked() {
+                                if menu_row(
+                                    ui,
+                                    icons,
+                                    "display",
+                                    self.tr(label),
+                                    "",
+                                    self.render_env == env,
+                                    true,
+                                )
+                                .clicked()
+                                {
                                     self.render_env = env;
                                     crate::save_env(env);
                                 }
                             }
-                            if menu_row(ui, icons, "display", self.tr("menu.display.ssao"), "", self.render_ssao, true).clicked() {
+                            ui.label(
+                                egui::RichText::new(self.tr("menu.display.background"))
+                                    .size(11.0)
+                                    .weak(),
+                            );
+                            for (label, bg) in [
+                                ("menu.display.bg_environment", RenderBackground::Environment),
+                                ("menu.display.bg_white", RenderBackground::White),
+                            ] {
+                                if menu_row(
+                                    ui,
+                                    icons,
+                                    "display",
+                                    self.tr(label),
+                                    "",
+                                    self.render_bg == bg,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    self.render_bg = bg;
+                                    crate::save_bg(bg);
+                                }
+                            }
+                            if menu_row(
+                                ui,
+                                icons,
+                                "display",
+                                self.tr("menu.display.ssao"),
+                                "",
+                                self.render_ssao,
+                                true,
+                            )
+                            .clicked()
+                            {
                                 self.render_ssao = !self.render_ssao;
                                 crate::save_ssao(self.render_ssao);
                             }
                             ui.separator();
-                            ui.label(egui::RichText::new(self.tr("menu.display.pick_filter")).size(11.0).weak());
-                            for pf in [PickFilter::Auto, PickFilter::Face, PickFilter::Edge, PickFilter::Vertex, PickFilter::Solid] {
-                                if menu_row(ui, icons, "select", pf.label(&self.i18n), "", self.pick_filter == pf, true).clicked() {
+                            ui.label(
+                                egui::RichText::new(self.tr("menu.display.pick_filter"))
+                                    .size(11.0)
+                                    .weak(),
+                            );
+                            for pf in [
+                                PickFilter::Auto,
+                                PickFilter::Face,
+                                PickFilter::Edge,
+                                PickFilter::Vertex,
+                                PickFilter::Solid,
+                            ] {
+                                if menu_row(
+                                    ui,
+                                    icons,
+                                    "select",
+                                    pf.label(&self.i18n),
+                                    "",
+                                    self.pick_filter == pf,
+                                    true,
+                                )
+                                .clicked()
+                                {
                                     self.pick_filter = pf;
                                     close = true;
                                 }
                             }
                             ui.separator();
-                            if menu_row(ui, icons, "snapon", self.tr("menu.display.geom_snap"), "", self.snap_cfg.geom_snap, true).clicked() {
+                            if menu_row(
+                                ui,
+                                icons,
+                                "snapon",
+                                self.tr("menu.display.geom_snap"),
+                                "",
+                                self.snap_cfg.geom_snap,
+                                true,
+                            )
+                            .clicked()
+                            {
                                 self.snap_cfg.geom_snap = !self.snap_cfg.geom_snap;
                             }
                         }
                         Menu::Visibility => {
                             let has_sel = !self.session.selection.is_empty();
                             let has_hidden = self.session.doc.nodes.iter().any(|n| n.hidden());
-                            if menu_row(ui, icons, "hide", self.tr("menu.visibility.hide_selected"), "", false, has_sel).clicked() {
+                            if menu_row(
+                                ui,
+                                icons,
+                                "hide",
+                                self.tr("menu.visibility.hide_selected"),
+                                "",
+                                false,
+                                has_sel,
+                            )
+                            .clicked()
+                            {
                                 fired = Some(Act::Hide);
                             }
-                            if menu_row(ui, icons, "show", self.tr("menu.visibility.show_all"), "Shift+H", false, has_hidden).clicked() {
+                            if menu_row(
+                                ui,
+                                icons,
+                                "show",
+                                self.tr("menu.visibility.show_all"),
+                                "Shift+H",
+                                false,
+                                has_hidden,
+                            )
+                            .clicked()
+                            {
                                 fired = Some(Act::ShowAll);
                             }
                         }
@@ -1177,35 +1802,57 @@ impl App {
                                 ("print3d", "menu.file.export_3mf", Act::Export3mf),
                                 ("export", "menu.file.export_glb", Act::ExportGlb),
                             ] {
-                                if menu_row(ui, icons, icon, self.tr(label), "", false, true).clicked() {
+                                if menu_row(ui, icons, icon, self.tr(label), "", false, true)
+                                    .clicked()
+                                {
                                     fired = Some(act);
                                 }
                             }
                         }
                         Menu::Color => {
-                            egui::Grid::new("palette").spacing([5.0, 5.0]).show(ui, |ui| {
-                                for (i, hex) in PALETTE.iter().enumerate() {
-                                    let c = Color32::from_hex(hex).unwrap_or(Color32::GRAY);
-                                    let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::click());
-                                    let edge = if resp.hovered() { Color32::from_rgb(47, 116, 208) } else { Color32::from_black_alpha(64) };
-                                    ui.painter().rect(r, CornerRadius::same(5), c, Stroke::new(1.5, edge), egui::StrokeKind::Inside);
-                                    if resp.on_hover_text(*hex).clicked() {
-                                        let ids = self.session.selection.clone();
-                                        self.exec(Command::SetColor { ids, color: (*hex).to_owned() });
-                                        close = true;
+                            egui::Grid::new("palette")
+                                .spacing([5.0, 5.0])
+                                .show(ui, |ui| {
+                                    for (i, hex) in PALETTE.iter().enumerate() {
+                                        let c = Color32::from_hex(hex).unwrap_or(Color32::GRAY);
+                                        let (r, resp) = ui.allocate_exact_size(
+                                            vec2(26.0, 26.0),
+                                            egui::Sense::click(),
+                                        );
+                                        let edge = if resp.hovered() {
+                                            Color32::from_rgb(47, 116, 208)
+                                        } else {
+                                            Color32::from_black_alpha(64)
+                                        };
+                                        ui.painter().rect(
+                                            r,
+                                            CornerRadius::same(5),
+                                            c,
+                                            Stroke::new(1.5, edge),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                        if resp.on_hover_text(*hex).clicked() {
+                                            let ids = self.session.selection.clone();
+                                            self.exec(Command::SetColor {
+                                                ids,
+                                                color: (*hex).to_owned(),
+                                            });
+                                            close = true;
+                                        }
+                                        if i % 5 == 4 {
+                                            ui.end_row();
+                                        }
                                     }
-                                    if i % 5 == 4 {
-                                        ui.end_row();
-                                    }
-                                }
-                            });
+                                });
                         }
                     }
                 });
             });
         let rect = shown.response.rect;
         let clicked_outside = !just_opened
-            && ctx.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p)));
+            && ctx.input(|i| {
+                i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p))
+            });
         let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if close || escaped || fired.is_some() || clicked_outside {
             self.chrome.menu = None;
@@ -1234,7 +1881,12 @@ impl App {
                 ctx.request_repaint();
             }
             Shot::Waiting => {
-                let image = self.chrome.shot_image.lock().ok().and_then(|mut s| s.take());
+                let image = self
+                    .chrome
+                    .shot_image
+                    .lock()
+                    .ok()
+                    .and_then(|mut s| s.take());
                 let Some(image) = image else {
                     ctx.request_repaint();
                     return;
@@ -1243,7 +1895,10 @@ impl App {
                 let empty = self.tr("err.shot.empty");
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    let Some(path) = rfd::FileDialog::new().add_filter(self.tr("dialog.shot.filter"), &["png"]).set_file_name("Drawing123D.png").save_file()
+                    let Some(path) = rfd::FileDialog::new()
+                        .add_filter(self.tr("dialog.shot.filter"), &["png"])
+                        .set_file_name("Drawing123D.png")
+                        .save_file()
                     else {
                         return;
                     };
@@ -1263,7 +1918,8 @@ impl App {
                 {
                     match encode_png_bytes(&image, stage, ctx.pixels_per_point(), empty) {
                         Ok(bytes) => {
-                            let msg = self.tr_args("msg.shot.saved", &[("path", "Drawing123D.png")]);
+                            let msg =
+                                self.tr_args("msg.shot.saved", &[("path", "Drawing123D.png")]);
                             crate::web::save_bytes(
                                 ctx.clone(),
                                 "Drawing123D.png".into(),
@@ -1283,7 +1939,12 @@ impl App {
     }
 }
 
-fn encode_png_bytes(image: &egui::ColorImage, stage: Rect, ppp: f32, empty_msg: &str) -> Result<Vec<u8>, String> {
+fn encode_png_bytes(
+    image: &egui::ColorImage,
+    stage: Rect,
+    ppp: f32,
+    empty_msg: &str,
+) -> Result<Vec<u8>, String> {
     let [iw, ih] = image.resolution();
     let x0 = ((stage.left() * ppp).round().max(0.0) as usize).min(iw);
     let y0 = ((stage.top() * ppp).round().max(0.0) as usize).min(ih);
@@ -1303,13 +1964,21 @@ fn encode_png_bytes(image: &egui::ColorImage, stage: Rect, ppp: f32, empty_msg: 
         let mut enc = png::Encoder::new(&mut out, (x1 - x0) as u32, (y1 - y0) as u32);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
-        enc.write_header().and_then(|mut w| w.write_image_data(&data)).map_err(|e| e.to_string())?;
+        enc.write_header()
+            .and_then(|mut w| w.write_image_data(&data))
+            .map_err(|e| e.to_string())?;
     }
     Ok(out)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn save_png(path: &std::path::Path, image: &egui::ColorImage, stage: Rect, ppp: f32, empty_msg: &str) -> Result<(), String> {
+fn save_png(
+    path: &std::path::Path,
+    image: &egui::ColorImage,
+    stage: Rect,
+    ppp: f32,
+    empty_msg: &str,
+) -> Result<(), String> {
     let out = encode_png_bytes(image, stage, ppp, empty_msg)?;
     std::fs::write(path, out).map_err(|e| e.to_string())
 }
