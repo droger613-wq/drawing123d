@@ -250,6 +250,33 @@ built, unless you run `apply_anim_pose`.
   previous group; `with_previous` runs in parallel. `duration` (s,
   default 1), `delay`, `easing` (`linear` / `ease_in_out`), `reversed`.
 - `apply_anim_pose` writes the pose at time `t` back into the model.
+- Timing: `with_previous` joins the previous action's group and starts at
+  the group's start plus its own `delay`; `after_previous` starts when
+  every action of the previous group has finished, plus `delay`. A
+  `dwell` (no targets) holds the pose. The clip lasts until the latest
+  end. Door 5 s, drawer `with_previous` 1 s → both start at 0; a next
+  action `after_previous` starts at 5; give the drawer `delay: 1` and it
+  runs 1–2 s. Speed is set per action (`duration`, `delay`, `easing`);
+  there is no whole-clip speed factor.
+- Editing (each op is one undo step; ids come from `query --anim` or `as`):
+  `anim_action_edit` (any field of one action, including a child inside
+  a group; `targets` re-points a broken target, `disabled` pauses it,
+  `reversed` plays it backwards), `anim_action_delete`,
+  `anim_action_move` (new `index` among its siblings),
+  `anim_action_reverse` (one id flips `reversed`; several consecutive ids
+  are reversed as a block), `anim_action_copy` (to another clip and/or
+  other `targets`), `anim_group` / `anim_ungroup` (consecutive siblings
+  become one action that moves as a block).
+- Clips: `anim_clip_rename`, `anim_clip_copy`, `anim_clip_delete`,
+  `anim_clip_reorder`, `anim_clip_play` (`loop_mode`, `export_repeats`),
+  `anim_clip_reverse` (new clip that plays the original backwards, in
+  mirrored time), `anim_clip_update_start` (re-reads the start pose from
+  where the model is now).
+- `anim_from_explode` turns the explode view into a clip: `percent`
+  (default 100) and `duration`; with `clip_id` it appends to that clip,
+  with `action_id` it regenerates that explode action after you changed
+  the explode settings. It never changes the document's explode percent.
+  Needs an assembly, library instances, or `set_explode_objects` first.
 - Verify with `query <file> --anim` (clips, each action's time span,
   diagnostics) and `query <file> --clip <id> --t <seconds>` (local and
   world `pos`, `rot_deg`, `scale` and matrix of every animated object).
@@ -303,6 +330,7 @@ the closest one and adapt:
 | `examples/sketch-extrude.json` | L-profile `add_sketch` + `extrude` | 1 solid + 1 sketch, 50×30×12 mm, ≈15,600 mm³ |
 | `examples/threaded-part.json` | named M6 hole spec, two `add_hole` | 1 solid, 40×30×15 mm, ≈17,450 mm³ |
 | `examples/cabinet-animation.json` | cabinet with a clip: left door swings 90°, then drawer 3 slides out | 7 solids, 1 clip of 2.5 s; at 2.5 s door `rot_deg` z −90, drawer 3 at y −310 |
+| `examples/anim-timing.json` | parallel actions, `delay`, `dwell`, `anim_action_edit`, `anim_clip_reverse` | 3 solids, 2 clips of 6.5 s; Open: door 0–5, drawer 1–2, lamp 5–5.5; Close mirrors it |
 
 ## 中文摘要
 
@@ -330,6 +358,12 @@ the closest one and adapt:
 目標寫 `{"id":…}` 或組裝零件 `{"assembly_id":…,"instance_id":…}`），與桌面、網頁版
 動畫分頁錄製的資料相同；段落不改模型位置，`apply_anim_pose` 才把某一秒的姿態寫回模型。
 用 `query --anim` 看段落與每筆動作的時間區間，`query --clip <id> --t <秒>` 看各物件姿態。
-`examples/` 內有六個可直接執行的範例
-（支架、盒體、法蘭、草圖擠出、螺紋孔、櫃子開門與抽屜動畫），同名 `.md` 有預期物件數、
+時間規則：`with_previous` 與上一組同時開始再加自己的 `delay`，`after_previous` 等上一組
+全部完成再加 `delay`，`dwell` 停留；速度只在每筆動作各自調（時長、延遲、速度曲線），
+沒有整段倍率。編輯指令每筆一步復原：`anim_action_edit`／`delete`／`move`／`reverse`／
+`copy`、`anim_group`／`anim_ungroup`、段落的 `anim_clip_rename`／`copy`／`delete`／
+`reorder`／`play`／`reverse`（產生倒著播的新段落）／`update_start`，
+以及 `anim_from_explode` 把爆炸圖轉成動畫（不改文件的爆炸百分比）。
+`examples/` 內有七個可直接執行的範例
+（支架、盒體、法蘭、草圖擠出、螺紋孔、櫃子開門與抽屜動畫、動畫時間規則與反向），同名 `.md` 有預期物件數、
 外框尺寸、手算約略體積或預期姿態。

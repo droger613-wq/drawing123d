@@ -1332,7 +1332,7 @@ mod tests {
     #[test]
     fn 範例庫每個範例都能反序列化並_dry_run_通過() {
         // 路徑相對本檔（crates/automation/src/）：../../../ 回到 repo 根目錄
-        let examples: [(&str, &str); 6] = [
+        let examples: [(&str, &str); 7] = [
             (
                 "bracket",
                 include_str!("../../../skills/drawing123d/examples/bracket.json"),
@@ -1356,6 +1356,10 @@ mod tests {
             (
                 "cabinet-animation",
                 include_str!("../../../skills/drawing123d/examples/cabinet-animation.json"),
+            ),
+            (
+                "anim-timing",
+                include_str!("../../../skills/drawing123d/examples/anim-timing.json"),
             ),
         ];
         for (name, raw) in examples {
