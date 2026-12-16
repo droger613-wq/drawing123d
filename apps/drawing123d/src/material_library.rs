@@ -235,7 +235,7 @@ impl App {
     }
 
     /// 把材質庫項目複製進文件並套用到選取（選取空時只複製定義）。
-    fn apply_library_material(&mut self, id: &str, to_selection: bool) {
+    pub(crate) fn apply_library_material(&mut self, id: &str, to_selection: bool) {
         let Some(item) = self.matlib.lib.get(id).cloned() else {
             return;
         };
@@ -572,6 +572,36 @@ impl App {
         } else {
             self.set_ok(self.tr_args("msg.matlib.saved", &[("name", &material.name)]));
         }
+    }
+
+    /// 材質視窗「我的材質」分類用的清單（名稱、色、縮圖）。
+    /// 縮圖第一次才解碼，之後用快取，不複製整個材質庫。
+    pub(crate) fn material_library_items(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Vec<ui_kit::material_ui::LibraryMaterialItem> {
+        let n = self.matlib.lib.materials.len();
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let (id, name, hex) = {
+                let m = &self.matlib.lib.materials[i].material;
+                (m.id.clone(), m.name.clone(), m.display_hex())
+            };
+            let thumb = match self.matlib.thumbs.get(&id) {
+                Some(t) => t.clone(),
+                None => {
+                    let item = self.matlib.lib.materials[i].clone();
+                    self.thumb_for(ctx, &item)
+                }
+            };
+            out.push(ui_kit::material_ui::LibraryMaterialItem {
+                id,
+                name,
+                hex,
+                thumb,
+            });
+        }
+        out
     }
 
     fn thumb_for(

@@ -3369,6 +3369,11 @@ impl eframe::App for App {
             self.mat_names_lang = self.i18n.current_lang().to_owned();
         }
         // 材質視窗文字每幀由 i18n 借出（&str，不配置字串）
+        // 個人材質庫顯示在材質球清單的「預設」下方（0.31.0）
+        if self.mat_picker.open {
+            self.ensure_material_library();
+            self.mat_picker.library = self.material_library_items(&ctx);
+        }
         let mat_texts = MaterialTexts {
             window_title: self.i18n.t("dialog.material.title"),
             need_selection: self.i18n.t("dialog.material.need_selection"),
@@ -3382,6 +3387,7 @@ impl eframe::App for App {
             custom_delete: self.i18n.t("panel.material.custom_delete"),
             builtin_title: self.i18n.t("panel.material.builtin_title"),
             open_library: self.i18n.t("panel.material.open_library"),
+            library_title: self.i18n.t("panel.material.library_title"),
             import_material: self.i18n.t("panel.material.import_material"),
             metallic_label: self.i18n.t("panel.material.metallic"),
             roughness_label: self.i18n.t("panel.material.roughness"),
@@ -3456,6 +3462,10 @@ impl eframe::App for App {
             MaterialPickerAction::OpenLibrary => {
                 self.mat_live_preview = None;
                 self.matlib.open = true;
+            }
+            MaterialPickerAction::ApplyLibrary { id } => {
+                self.mat_live_preview = None;
+                self.apply_library_material(&id, true);
             }
             MaterialPickerAction::ImportMaterial => {
                 self.mat_live_preview = None;
@@ -5149,6 +5159,7 @@ mod i18n_tests {
             "panel.material.custom_delete",
             "panel.material.builtin_title",
             "panel.material.open_library",
+            "panel.material.library_title",
             "panel.material.import_material",
             "panel.matlib.import",
             "panel.matlib.apply",

@@ -22,6 +22,7 @@ const ZH_TEXTS: MaterialTexts<'static> = MaterialTexts {
     custom_delete: "刪除",
     builtin_title: "內建貼圖",
     open_library: "材質庫…",
+    library_title: "我的材質",
     import_material: "匯入材質…",
     metallic_label: "金屬度",
     roughness_label: "粗糙度",
