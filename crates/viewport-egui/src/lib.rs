@@ -9,7 +9,7 @@ use viewport::gizmo::{pick_gizmo, GizmoHandle};
 use viewport::snap::{SnapHit, SnapTargetKind};
 use viewport::subpick::{pick_feature_arrows, SketchSnapHit};
 use viewport::viewcube::{pick_viewcube, project_viewcube};
-use viewport::{Camera, DisplayMode, RenderEnvironment};
+use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
 pub use viewport_gpu::{
     FaceHighlight, FeatureArrowDraw, GizmoDrawState, GpuViewport, PointMarker, RenderInstance,
     SketchFillOverlay, ThickLineSegment, ViewportRenderParams,
@@ -23,6 +23,7 @@ pub struct ViewportCallback {
     pub show_grid: bool,
     pub exposure: f32,
     pub environment: RenderEnvironment,
+    pub background: RenderBackground,
     pub ssao: bool,
     pub instances: Arc<Vec<RenderInstance>>,
     pub gizmo: Option<GizmoDrawState>,
@@ -63,6 +64,7 @@ impl CallbackTrait for ViewportCallback {
                 show_grid: self.show_grid,
                 exposure: self.exposure,
                 environment: self.environment,
+                background: self.background,
                 ssao: self.ssao,
                 instances: &self.instances,
                 gizmo: self.gizmo,
@@ -124,6 +126,7 @@ pub struct ViewportParams<'a> {
     pub show_grid: bool,
     pub exposure: f32,
     pub environment: RenderEnvironment,
+    pub background: RenderBackground,
     pub ssao: bool,
     pub instances: Vec<RenderInstance>,
     pub meshes: &'a HashMap<String, DisplayMesh>,
@@ -570,6 +573,7 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
             show_grid: params.show_grid,
             exposure: params.exposure,
             environment: params.environment,
+            background: params.background,
             ssao: params.ssao,
             instances: Arc::new(params.instances),
             gizmo: params.gizmo,

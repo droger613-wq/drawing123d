@@ -13,7 +13,7 @@ use glam::{Mat4, Quat, Vec3};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use viewport::gizmo::{GizmoHandle, GizmoMode};
-use viewport::{Camera, DisplayMode, RenderEnvironment};
+use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
 
 pub const MSAA_SAMPLES: u32 = 4;
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -246,6 +246,8 @@ pub struct ViewportRenderParams<'a> {
     pub exposure: f32,
     /// 渲染預覽程序環境（工作室／戶外／室內，階段 B）。
     pub environment: RenderEnvironment,
+    /// 渲染預覽背景（環境／全白，地面陰影保留）。
+    pub background: RenderBackground,
     /// SSAO 開關（只在渲染預覽生效，階段 B）。
     pub ssao: bool,
     pub instances: &'a [RenderInstance],
@@ -2111,7 +2113,7 @@ impl GpuViewport {
             render: [
                 if render_preview { 1.0 } else { 0.0 },
                 params.exposure.clamp(0.05, 8.0),
-                0.0,
+                if params.background.is_white() { 1.0 } else { 0.0 },
                 0.0,
             ],
             light_view_proj: light_vp.to_cols_array_2d(),

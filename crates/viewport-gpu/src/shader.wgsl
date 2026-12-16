@@ -3,7 +3,7 @@ struct CameraUniform {
     inv_view_proj: mat4x4<f32>,
     cam_pos: vec4<f32>,
     flags: vec4<f32>, // x = show_grid, y = target_w, z = target_h, w = has_selection
-    render: vec4<f32>, // x = 渲染預覽 (0/1), y = 曝光
+    render: vec4<f32>, // x = 渲染預覽 (0/1), y = 曝光, z = 全白背景 (0/1)
     light_view_proj: mat4x4<f32>,
     view_mat: mat4x4<f32>,
     shadow: vec4<f32>, // x = 陰影開, y = SSAO 開, z = 環境序號, w = 地面 z
@@ -161,6 +161,9 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
         // 渲染預覽背景＝程序環境本身（與 IBL 同一 cubemap），ACES＋曝光
         let env = textureSampleLevel(env_sky_tex, env_sky_samp, normalize(dir), 0.0).rgb * ENV_SCALE;
         col = linear_to_srgb(aces_tonemap(env * cam.render.y));
+        if cam.render.z > 0.5 {
+            col = vec3<f32>(1.0);
+        }
         // 地面接觸陰影（階段 B）：射線打到地面平面（場景最低 z），
         // 以環境地面色著色並乘陰影因子，遠處淡出回環境背景。
         if cam.shadow.x > 0.5 && abs(dir.z) > 1e-6 {
@@ -178,7 +181,11 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
                     }
                     let sf = shadow_pcf(shadow_sky_tex, shadow_sky_samp, gp, 0.0006);
                     let lit_ground = ground * (0.35 + 0.85 * sf);
-                    let gcol = linear_to_srgb(aces_tonemap(lit_ground * cam.render.y));
+                    var gcol = linear_to_srgb(aces_tonemap(lit_ground * cam.render.y));
+                    if cam.render.z > 0.5 {
+                        // 全白背景：白地板只留陰影（亮處純白、影處灰）
+                        gcol = vec3<f32>(0.55 + 0.45 * sf);
+                    }
                     col = mix(col, gcol, fade);
                     let gclip = cam.view_proj * vec4<f32>(gp, 1.0);
                     out.depth = clamp(gclip.z / gclip.w + 0.0002, 0.0, 0.9998);
