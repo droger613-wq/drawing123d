@@ -149,6 +149,87 @@ enum UnitDialogKind {
 struct UnitDialog {
     kind: UnitDialogKind,
     unit: LengthUnit,
+    /// 統一「匯出…」已在存檔對話框選好的路徑（WASM 為建議檔名路徑）；
+    /// `None` 是快捷鍵等舊入口，單位確認後再開存檔對話框。
+    path: Option<PathBuf>,
+    /// 統一「匯入…」選到的 STL（名稱、內容）：選檔後才問假設單位。
+    pending_stl: Option<(String, Vec<u8>)>,
+}
+
+/// 統一「匯入…」依副檔名判斷的格式（0.30.6）。STEP 一般／組裝
+/// 同副檔名，選檔後另開對話框分流，兩種舊流程都保留。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ImportKind {
+    Stl,
+    Step,
+    Dx123,
+    Vector2d,
+    Glb,
+}
+
+fn import_kind_of(name: &str) -> Option<ImportKind> {
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())?
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "stl" => Some(ImportKind::Stl),
+        "step" | "stp" => Some(ImportKind::Step),
+        "123dx" => Some(ImportKind::Dx123),
+        "svg" | "dxf" => Some(ImportKind::Vector2d),
+        "glb" => Some(ImportKind::Glb),
+        _ => None,
+    }
+}
+
+/// 統一「匯出…」依存檔副檔名判斷的格式（0.30.6）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExportKind {
+    Stl,
+    Step,
+    Svg,
+    Dxf,
+    ThreeMf,
+    Glb,
+}
+
+impl ExportKind {
+    /// WASM 無存檔對話框先行選格式時的預設檔名（沿用舊固定檔名）。
+    fn default_file_name(self) -> &'static str {
+        match self {
+            Self::Stl => "model.stl",
+            Self::Step => "model.step",
+            Self::Svg => "view.svg",
+            Self::Dxf => "view.dxf",
+            Self::ThreeMf => "model.3mf",
+            Self::Glb => "model.glb",
+        }
+    }
+}
+
+fn export_kind_of(name: &str) -> Option<ExportKind> {
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())?
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "stl" => Some(ExportKind::Stl),
+        "step" | "stp" => Some(ExportKind::Step),
+        "svg" => Some(ExportKind::Svg),
+        "dxf" => Some(ExportKind::Dxf),
+        "3mf" => Some(ExportKind::ThreeMf),
+        "glb" => Some(ExportKind::Glb),
+        _ => None,
+    }
+}
+
+/// STEP 選檔後的一般／組裝分流對話框狀態。
+struct StepImportDialog {
+    file: String,
+    bytes: Vec<u8>,
+    /// 桌面版完整路徑（組裝節點 source_path 用）；WASM 為 None。
+    path: Option<String>,
+    assembly: bool,
 }
 
 struct App {
@@ -252,6 +333,12 @@ struct App {
     default_unit: LengthUnit,
     /// 匯入/匯出單位對話框（選檔前先選單位，桌面與 WASM 共用）。
     unit_dialog: Option<UnitDialog>,
+    /// STEP 匯入分流對話框（一般／組裝）。
+    step_import_dialog: Option<StepImportDialog>,
+    /// WASM 統一匯出的格式選擇對話框（桌面版在存檔對話框下拉選）；
+    /// 值為目前選的格式，同時記住上次選擇。
+    export_format_dialog: Option<ExportKind>,
+    last_export_kind: ExportKind,
     /// 上次選的 STL 匯入假設單位／匯出單位（預設 mm；拖放匯入也用假設單位）。
     stl_import_unit: LengthUnit,
     stl_export_unit: LengthUnit,
@@ -336,6 +423,9 @@ impl App {
             i18n,
             default_unit: LengthUnit::Mm,
             unit_dialog: None,
+            step_import_dialog: None,
+            export_format_dialog: None,
+            last_export_kind: ExportKind::Stl,
             stl_import_unit: LengthUnit::Mm,
             stl_export_unit: LengthUnit::Mm,
             unit_rev: 0,
@@ -1142,20 +1232,26 @@ impl App {
         }
     }
 
-    fn import_stl(&mut self) {
-        // STL 不宣告單位：選檔前先選假設單位（預設 mm）
-        self.unit_dialog = Some(UnitDialog {
-            kind: UnitDialogKind::ImportStl,
-            unit: self.stl_import_unit,
-        });
-    }
-
-    fn import_stl_with_unit(&mut self, unit: LengthUnit) {
-        self.stl_import_unit = unit;
+    /// 統一「匯入…」（0.30.6）：一個選檔對話框，格式下拉選或直接選檔，
+    /// 依副檔名自動走既有流程（STL 問單位、STEP 分流一般／組裝、
+    /// .123dx、2D SVG／DXF、GLB）。rfd 不回傳所選 filter，故一律以
+    /// 副檔名判斷；STEP 兩種模式同副檔名，選檔後開分流對話框。
+    pub(crate) fn import_any(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Some(path) = rfd::FileDialog::new()
+                .add_filter(
+                    self.tr("dialog.filter.all_import").to_owned(),
+                    &["stl", "step", "stp", "123dx", "svg", "dxf", "glb"],
+                )
                 .add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"])
+                .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
+                .add_filter(self.tr("dialog.filter.dx123").to_owned(), &["123dx"])
+                .add_filter(
+                    self.tr("dialog.import2d.filter").to_owned(),
+                    &["svg", "dxf"],
+                )
+                .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
                 .pick_file()
             else {
                 return;
@@ -1163,23 +1259,146 @@ impl App {
             let bytes = match std::fs::read(&path) {
                 Ok(b) => b,
                 Err(e) => {
-                    self.set_err(self.tr_args("err.import.stl_failed", &[("e", &e.to_string())]));
+                    self.set_err(self.tr_args("err.import.read_failed", &[("e", &e.to_string())]));
                     return;
                 }
             };
-            let stem = path
-                .file_stem()
+            let file = path
+                .file_name()
                 .and_then(|s| s.to_str())
-                .unwrap_or(self.tr("panel.node.mesh"))
+                .unwrap_or("import")
                 .to_owned();
-            self.apply_import_stl_bytes(&stem, &bytes);
+            let shown = path.display().to_string();
+            self.apply_import_any_bytes(&file, &bytes, Some(shown));
         }
         #[cfg(target_arch = "wasm32")]
         if let Some(ctx) = self.last_ctx.clone() {
-            let filter = self.tr("dialog.filter.stl").to_owned();
-            web::pick_file(ctx, filter, vec!["stl"], |name, bytes| {
-                web::WebAction::ImportStl { name, bytes }
+            let filters = vec![
+                (
+                    self.tr("dialog.filter.all_import").to_owned(),
+                    vec!["stl", "step", "stp", "123dx", "svg", "dxf", "glb"],
+                ),
+                (self.tr("dialog.filter.stl").to_owned(), vec!["stl"]),
+                (
+                    self.tr("dialog.filter.step").to_owned(),
+                    vec!["step", "stp"],
+                ),
+                (self.tr("dialog.filter.dx123").to_owned(), vec!["123dx"]),
+                (
+                    self.tr("dialog.import2d.filter").to_owned(),
+                    vec!["svg", "dxf"],
+                ),
+                (self.tr("dialog.filter.glb").to_owned(), vec!["glb"]),
+            ];
+            web::pick_file_multi(ctx, filters, |name, bytes| web::WebAction::ImportAny {
+                name,
+                bytes,
             });
+        }
+    }
+
+    /// 統一匯入選到的檔案進來：依副檔名分流到既有流程。
+    /// `path` 桌面版為完整路徑（STEP 組裝 source_path 用），WASM 為 None。
+    pub(crate) fn apply_import_any_bytes(
+        &mut self,
+        file: &str,
+        bytes: &[u8],
+        path: Option<String>,
+    ) {
+        let stem = std::path::Path::new(file)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(file)
+            .to_owned();
+        match import_kind_of(file) {
+            Some(ImportKind::Stl) => {
+                // STL 不宣告單位：選檔後先選假設單位（預設上次選擇）
+                self.unit_dialog = Some(UnitDialog {
+                    kind: UnitDialogKind::ImportStl,
+                    unit: self.stl_import_unit,
+                    path: None,
+                    pending_stl: Some((stem, bytes.to_vec())),
+                });
+            }
+            Some(ImportKind::Step) => {
+                self.step_import_dialog = Some(StepImportDialog {
+                    file: file.to_owned(),
+                    bytes: bytes.to_vec(),
+                    path,
+                    assembly: false,
+                });
+            }
+            Some(ImportKind::Dx123) => {
+                self.worker.submit(WorkerTask::Import123dx {
+                    file: file.to_owned(),
+                    base: stem,
+                    bytes: bytes.to_vec(),
+                });
+                self.set_ok(self.tr("msg.import.dx123_running").to_owned());
+            }
+            Some(ImportKind::Vector2d) => self.apply_import_2d_bytes(file, bytes),
+            Some(ImportKind::Glb) => self.apply_import_glb_bytes(&stem, bytes),
+            None => {
+                self.set_err(self.tr_args("err.import.unsupported", &[("file", file)]));
+            }
+        }
+    }
+
+    /// STEP 一般／組裝分流對話框（Enter 確定、Esc 取消）。
+    fn step_import_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(d) = &mut self.step_import_dialog else {
+            return;
+        };
+        let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let i18n = &self.i18n;
+        egui::Modal::new(egui::Id::unique("step_import_dialog")).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.label(
+                egui::RichText::new(i18n.t("dialog.step_import.title"))
+                    .strong()
+                    .size(15.0),
+            );
+            ui.label(
+                egui::RichText::new(i18n.t_args("dialog.step_import.prompt", &[("file", &d.file)]))
+                    .size(12.0),
+            );
+            ui.add_space(4.0);
+            ui.radio_value(&mut d.assembly, false, i18n.t("dialog.step_import.general"));
+            ui.indent("step_general", |ui| {
+                ui.label(
+                    egui::RichText::new(i18n.t("dialog.step_import.general_sub"))
+                        .size(11.0)
+                        .color(ui_kit::LIGHT_CAD.muted),
+                );
+            });
+            ui.radio_value(&mut d.assembly, true, i18n.t("dialog.step_import.assembly"));
+            ui.indent("step_assembly", |ui| {
+                ui.label(
+                    egui::RichText::new(i18n.t("dialog.step_import.assembly_sub"))
+                        .size(11.0)
+                        .color(ui_kit::LIGHT_CAD.muted),
+                );
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                confirm |= ui.button(i18n.t("dialog.confirm.ok")).clicked();
+                cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
+            });
+        });
+        if cancel {
+            self.step_import_dialog = None;
+        } else if confirm && let Some(d) = self.step_import_dialog.take() {
+            if d.assembly {
+                self.apply_assembly_step_bytes(&d.file, &d.bytes, d.path, None);
+            } else {
+                let stem = std::path::Path::new(&d.file)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&d.file)
+                    .to_owned();
+                self.apply_import_step_bytes(&stem, &d.bytes);
+            }
         }
     }
 
@@ -1204,38 +1423,6 @@ impl App {
         self.pending_fit = true;
     }
 
-    fn import_step(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
-                .pick_file()
-            else {
-                return;
-            };
-            let bytes = match std::fs::read(&path) {
-                Ok(b) => b,
-                Err(e) => {
-                    self.set_err(self.tr_args("err.import.step_failed", &[("e", &e.to_string())]));
-                    return;
-                }
-            };
-            let name = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(self.tr("panel.node.step_part"))
-                .to_owned();
-            self.apply_import_step_bytes(&name, &bytes);
-        }
-        #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
-            let filter = self.tr("dialog.filter.step").to_owned();
-            web::pick_file(ctx, filter, vec!["step", "stp"], |name, bytes| {
-                web::WebAction::ImportStep { name, bytes }
-            });
-        }
-    }
-
     fn apply_import_step_bytes(&mut self, name: &str, bytes: &[u8]) {
         if self.assembly.pending.is_some() || self.step_parsing {
             self.set_ok(self.tr("msg.import.step_parsing").to_owned());
@@ -1250,77 +1437,6 @@ impl App {
             hash,
         });
         self.set_ok(self.tr("msg.import.step_parsing").to_owned());
-    }
-
-    fn import_123dx(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter(self.tr("dialog.filter.dx123").to_owned(), &["123dx"])
-                .pick_file()
-            else {
-                return;
-            };
-            let bytes = match std::fs::read(&path) {
-                Ok(b) => b,
-                Err(e) => {
-                    self.set_err(self.tr_args("err.import.read_failed", &[("e", &e.to_string())]));
-                    return;
-                }
-            };
-            let file = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("123D.123dx")
-                .to_owned();
-            let base = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("123D")
-                .to_owned();
-            self.worker
-                .submit(WorkerTask::Import123dx { file, base, bytes });
-            self.set_ok(self.tr("msg.import.dx123_running").to_owned());
-        }
-        #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
-            let filter = self.tr("dialog.filter.dx123").to_owned();
-            web::pick_file(ctx, filter, vec!["123dx"], |name, bytes| {
-                web::WebAction::Import123dx { name, bytes }
-            });
-        }
-    }
-
-    fn import_glb(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
-                .pick_file()
-            else {
-                return;
-            };
-            let bytes = match std::fs::read(&path) {
-                Ok(b) => b,
-                Err(e) => {
-                    self.set_err(self.tr_args("err.import.glb_failed", &[("e", &e.to_string())]));
-                    return;
-                }
-            };
-            let stem = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("GLB")
-                .to_owned();
-            self.apply_import_glb_bytes(&stem, &bytes);
-        }
-        #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
-            let filter = self.tr("dialog.filter.glb").to_owned();
-            web::pick_file(ctx, filter, vec!["glb"], |name, bytes| {
-                web::WebAction::ImportGlb { name, bytes }
-            });
-        }
     }
 
     fn apply_import_glb_bytes(&mut self, name: &str, bytes: &[u8]) {
@@ -1359,26 +1475,7 @@ impl App {
             .collect()
     }
 
-    /// 將目前視圖（選取物件，未選取時為整個專案的實體與草圖）匯出為 2D SVG／DXF。
-    fn export_2d_view(&mut self, dxf: bool) {
-        // 預設跟隨文件顯示單位；SVG 只支援 mm/cm/in，不支援時預選 mm
-        let display = self.unit();
-        let unit = if !dxf && !display.svg_supported() {
-            LengthUnit::Mm
-        } else {
-            display
-        };
-        self.unit_dialog = Some(UnitDialog {
-            kind: if dxf {
-                UnitDialogKind::ExportDxf
-            } else {
-                UnitDialogKind::ExportSvg
-            },
-            unit,
-        });
-    }
-
-    fn export_2d_view_with_unit(&mut self, dxf: bool, unit: LengthUnit) {
+    fn export_2d_view_with_unit(&mut self, dxf: bool, unit: LengthUnit, path: Option<PathBuf>) {
         let kind = if dxf { "DXF" } else { "SVG" };
         let sel = &self.session.selection;
         let picked =
@@ -1415,19 +1512,16 @@ impl App {
             self.set_err(self.tr("err.export.no_2d").to_owned());
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(
-                self.tr_args("dialog.filter.vector_2d", &[("kind", &kind.to_string())]),
-                &[if dxf { "dxf" } else { "svg" }],
-            )
-            .set_file_name(if dxf { "view.dxf" } else { "view.svg" })
-            .save_file()
-        else {
+        let Some(path) = self.export_path(
+            path,
+            if dxf {
+                ExportKind::Dxf
+            } else {
+                ExportKind::Svg
+            },
+        ) else {
             return;
         };
-        #[cfg(target_arch = "wasm32")]
-        let path = PathBuf::from(if dxf { "view.dxf" } else { "view.svg" });
         // 與 view_matrix 相同的相機座標：前向、右、上
         let (pos, target) = (self.camera.pos, self.camera.target);
         let f = (target - pos).normalize_or(Vec3::Y);
@@ -1450,54 +1544,153 @@ impl App {
         self.set_ok(self.tr_args("msg.export.view_2d_running", &[("kind", &kind.to_string())]));
     }
 
-    fn export_step(&mut self) {
-        let items = self.export_items();
-        if items.is_empty() {
+    /// 統一「匯出…」（0.30.6）：桌面版在存檔對話框下拉選格式，依所選
+    /// 副檔名走既有流程（STL／STEP／2D SVG／DXF／3MF／GLB，選取物件
+    /// 語意與單位對話框不變）；WASM 沒有先行存檔對話框，先開格式
+    /// 選擇對話框，產生後再走既有儲存視窗命名。
+    pub(crate) fn export_any(&mut self) {
+        if self.export_items().is_empty() && self.session.doc.sketches(false).is_empty() {
             self.set_err(self.tr("err.export.no_solid").to_owned());
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
-            .set_file_name("model.step")
-            .save_file()
-        else {
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"])
+                .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
+                .add_filter(self.tr("dialog.filter.3mf").to_owned(), &["3mf"])
+                .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+                .add_filter(
+                    self.tr_args("dialog.filter.vector_2d", &[("kind", "SVG")]),
+                    &["svg"],
+                )
+                .add_filter(
+                    self.tr_args("dialog.filter.vector_2d", &[("kind", "DXF")]),
+                    &["dxf"],
+                )
+                .set_file_name("model.stl")
+                .save_file()
+            else {
+                return;
+            };
+            let file = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_owned();
+            match export_kind_of(&file) {
+                Some(kind) => self.export_as(kind, Some(path)),
+                None => {
+                    self.set_err(self.tr_args("err.export.bad_ext", &[("file", &file)]));
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.export_format_dialog = Some(self.last_export_kind);
+        }
+    }
+
+    /// 依格式走既有匯出流程。`path` 為統一匯出已選好的路徑；
+    /// `None` 是快捷鍵／情境列舊入口，之後再開單格式存檔對話框
+    /// （WASM 用預設檔名，儲存視窗再命名）。
+    fn export_as(&mut self, kind: ExportKind, path: Option<PathBuf>) {
+        self.last_export_kind = kind;
+        match kind {
+            ExportKind::Stl => {
+                // STL 不宣告單位：匯出前選單位（預設 mm 給切片軟體）
+                self.unit_dialog = Some(UnitDialog {
+                    kind: UnitDialogKind::ExportStl,
+                    unit: self.stl_export_unit,
+                    path,
+                    pending_stl: None,
+                });
+            }
+            ExportKind::Svg | ExportKind::Dxf => {
+                let dxf = kind == ExportKind::Dxf;
+                // 預設跟隨文件顯示單位；SVG 只支援 mm/cm/in，不支援時預選 mm
+                let display = self.unit();
+                let unit = if !dxf && !display.svg_supported() {
+                    LengthUnit::Mm
+                } else {
+                    display
+                };
+                self.unit_dialog = Some(UnitDialog {
+                    kind: if dxf {
+                        UnitDialogKind::ExportDxf
+                    } else {
+                        UnitDialogKind::ExportSvg
+                    },
+                    unit,
+                    path,
+                    pending_stl: None,
+                });
+            }
+            ExportKind::Step => self.export_step_to(path),
+            ExportKind::ThreeMf => self.export_3mf_to(path),
+            ExportKind::Glb => self.export_glb_to(path),
+        }
+    }
+
+    /// WASM 統一匯出的格式選擇對話框（Enter 確定、Esc 取消）。
+    fn export_format_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(kind) = &mut self.export_format_dialog else {
             return;
         };
-        #[cfg(target_arch = "wasm32")]
-        let path = PathBuf::from("model.step");
-        self.worker.submit(WorkerTask::ExportStep {
-            path,
-            items: export_pairs(&items),
+        let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let i18n = &self.i18n;
+        egui::Modal::new(egui::Id::unique("export_format_dialog")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.label(
+                egui::RichText::new(i18n.t("dialog.export_format.title"))
+                    .strong()
+                    .size(15.0),
+            );
+            ui.label(
+                egui::RichText::new(i18n.t("dialog.export_format.note"))
+                    .size(11.5)
+                    .color(ui_kit::LIGHT_CAD.muted),
+            );
+            ui.add_space(4.0);
+            for (k, label) in [
+                (ExportKind::Stl, "dialog.export_format.stl"),
+                (ExportKind::Step, "dialog.export_format.step"),
+                (ExportKind::ThreeMf, "dialog.export_format.3mf"),
+                (ExportKind::Glb, "dialog.export_format.glb"),
+                (ExportKind::Svg, "dialog.export_format.svg"),
+                (ExportKind::Dxf, "dialog.export_format.dxf"),
+            ] {
+                ui.radio_value(kind, k, i18n.t(label));
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                confirm |= ui.button(i18n.t("dialog.confirm.ok")).clicked();
+                cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
+            });
         });
-        self.set_ok(self.tr("msg.export.step_running").to_owned());
+        if cancel {
+            self.export_format_dialog = None;
+        } else if confirm && let Some(kind) = self.export_format_dialog.take() {
+            self.export_as(kind, None);
+        }
     }
 
+    /// 快捷鍵 Ctrl/Cmd+E：直接匯出 STL（舊入口保留）。
     fn export_stl(&mut self) {
-        // STL 不宣告單位：匯出前選單位（預設 mm 給切片軟體）
-        self.unit_dialog = Some(UnitDialog {
-            kind: UnitDialogKind::ExportStl,
-            unit: self.stl_export_unit,
-        });
+        self.export_as(ExportKind::Stl, None);
     }
 
-    fn export_stl_with_unit(&mut self, unit: LengthUnit) {
+    fn export_stl_with_unit(&mut self, unit: LengthUnit, path: Option<PathBuf>) {
         self.stl_export_unit = unit;
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.tr("err.export.no_solid").to_owned());
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"])
-            .set_file_name("model.stl")
-            .save_file()
-        else {
+        let Some(path) = self.export_path(path, ExportKind::Stl) else {
             return;
         };
-        #[cfg(target_arch = "wasm32")]
-        let path = PathBuf::from("model.stl");
         self.worker.submit(WorkerTask::ExportStl {
             path,
             items: export_pairs(&items),
@@ -1507,24 +1700,38 @@ impl App {
         self.set_ok(self.tr("msg.export.stl_running").to_owned());
     }
 
-    /// 匯出 3MF（0.29.0，取代舊「3D 列印」）：多物件＋名稱＋顏色，
-    /// mm 已宣告故無單位對話框；精度沿用列印的 0.05（比 STL 匯出細）。
-    pub(crate) fn export_3mf(&mut self) {
+    fn export_step_to(&mut self, path: Option<PathBuf>) {
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.tr("err.export.no_solid").to_owned());
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.tr("dialog.filter.3mf").to_owned(), &["3mf"])
-            .set_file_name("model.3mf")
-            .save_file()
-        else {
+        let Some(path) = self.export_path(path, ExportKind::Step) else {
             return;
         };
-        #[cfg(target_arch = "wasm32")]
-        let path = PathBuf::from("model.3mf");
+        self.worker.submit(WorkerTask::ExportStep {
+            path,
+            items: export_pairs(&items),
+        });
+        self.set_ok(self.tr("msg.export.step_running").to_owned());
+    }
+
+    /// 情境列「匯出 3MF」直接入口（舊功能保留）。
+    pub(crate) fn export_3mf(&mut self) {
+        self.export_as(ExportKind::ThreeMf, None);
+    }
+
+    /// 匯出 3MF（0.29.0，取代舊「3D 列印」）：多物件＋名稱＋顏色，
+    /// mm 已宣告故無單位對話框；精度沿用列印的 0.05（比 STL 匯出細）。
+    fn export_3mf_to(&mut self, path: Option<PathBuf>) {
+        let items = self.export_items();
+        if items.is_empty() {
+            self.set_err(self.tr("err.export.no_solid").to_owned());
+            return;
+        }
+        let Some(path) = self.export_path(path, ExportKind::ThreeMf) else {
+            return;
+        };
         self.worker.submit(WorkerTask::Export3mf {
             path,
             items,
@@ -1535,22 +1742,15 @@ impl App {
 
     /// 匯出 GLB（0.29.0）：多物件＋名稱＋PBR 材質，glTF 固定公尺 Y-up
     /// 故無單位對話框；精度 0.1（比照 STL 匯出）。
-    pub(crate) fn export_glb(&mut self) {
+    fn export_glb_to(&mut self, path: Option<PathBuf>) {
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.tr("err.export.no_solid").to_owned());
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
-            .set_file_name("model.glb")
-            .save_file()
-        else {
+        let Some(path) = self.export_path(path, ExportKind::Glb) else {
             return;
         };
-        #[cfg(target_arch = "wasm32")]
-        let path = PathBuf::from("model.glb");
         self.worker.submit(WorkerTask::ExportGlb {
             path,
             items,
@@ -1559,7 +1759,45 @@ impl App {
         self.set_ok(self.tr("msg.export.glb_running").to_owned());
     }
 
-    /// 匯入/匯出單位選擇對話框（Enter 確定、Esc 取消）。
+    /// 決定匯出路徑：統一匯出已選好就用它；舊入口桌面版開單格式
+    /// 存檔對話框，WASM 用預設檔名（完成後儲存視窗再命名）。
+    fn export_path(&mut self, path: Option<PathBuf>, kind: ExportKind) -> Option<PathBuf> {
+        if let Some(path) = path {
+            return Some(path);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut dialog = rfd::FileDialog::new().set_file_name(kind.default_file_name());
+            dialog = match kind {
+                ExportKind::Stl => {
+                    dialog.add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"])
+                }
+                ExportKind::Step => {
+                    dialog.add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
+                }
+                ExportKind::ThreeMf => {
+                    dialog.add_filter(self.tr("dialog.filter.3mf").to_owned(), &["3mf"])
+                }
+                ExportKind::Glb => {
+                    dialog.add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+                }
+                ExportKind::Svg => dialog.add_filter(
+                    self.tr_args("dialog.filter.vector_2d", &[("kind", "SVG")]),
+                    &["svg"],
+                ),
+                ExportKind::Dxf => dialog.add_filter(
+                    self.tr_args("dialog.filter.vector_2d", &[("kind", "DXF")]),
+                    &["dxf"],
+                ),
+            };
+            dialog.save_file()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Some(PathBuf::from(kind.default_file_name()))
+        }
+    }
+
     fn unit_dialog_ui(&mut self, ctx: &egui::Context) {
         let display = self.unit();
         let Some(d) = &mut self.unit_dialog else {
@@ -1624,10 +1862,19 @@ impl App {
         } else if confirm {
             if let Some(d) = self.unit_dialog.take() {
                 match d.kind {
-                    UnitDialogKind::ImportStl => self.import_stl_with_unit(d.unit),
-                    UnitDialogKind::ExportStl => self.export_stl_with_unit(d.unit),
-                    UnitDialogKind::ExportSvg => self.export_2d_view_with_unit(false, d.unit),
-                    UnitDialogKind::ExportDxf => self.export_2d_view_with_unit(true, d.unit),
+                    UnitDialogKind::ImportStl => {
+                        self.stl_import_unit = d.unit;
+                        if let Some((name, bytes)) = d.pending_stl {
+                            self.apply_import_stl_bytes(&name, &bytes);
+                        }
+                    }
+                    UnitDialogKind::ExportStl => self.export_stl_with_unit(d.unit, d.path),
+                    UnitDialogKind::ExportSvg => {
+                        self.export_2d_view_with_unit(false, d.unit, d.path)
+                    }
+                    UnitDialogKind::ExportDxf => {
+                        self.export_2d_view_with_unit(true, d.unit, d.path)
+                    }
                 }
             }
         }
@@ -3087,24 +3334,8 @@ impl eframe::App for App {
                         let text = String::from_utf8(bytes).map_err(|e| e.to_string());
                         self.apply_open_d123_text(text, Some(PathBuf::from(&name)), &name);
                     }
-                    web::WebAction::Import2d { name, bytes } => {
-                        self.apply_import_2d_bytes(&name, &bytes)
-                    }
-                    web::WebAction::ImportStl { name, bytes } => {
-                        let stem = std::path::Path::new(&name)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or(&name)
-                            .to_owned();
-                        self.apply_import_stl_bytes(&stem, &bytes);
-                    }
-                    web::WebAction::ImportStep { name, bytes } => {
-                        let stem = std::path::Path::new(&name)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or(&name)
-                            .to_owned();
-                        self.apply_import_step_bytes(&stem, &bytes);
+                    web::WebAction::ImportAny { name, bytes } => {
+                        self.apply_import_any_bytes(&name, &bytes, None);
                     }
                     web::WebAction::ImportStepAssembly {
                         name,
@@ -3148,27 +3379,6 @@ impl eframe::App for App {
                             .to_owned();
                         self.apply_upload_texture_bytes(&stem, &bytes);
                     }
-                    web::WebAction::ImportGlb { name, bytes } => {
-                        let stem = std::path::Path::new(&name)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or(&name)
-                            .to_owned();
-                        self.apply_import_glb_bytes(&stem, &bytes);
-                    }
-                    web::WebAction::Import123dx { name, bytes } => {
-                        let base = std::path::Path::new(&name)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("123D")
-                            .to_owned();
-                        self.worker.submit(WorkerTask::Import123dx {
-                            file: name,
-                            base,
-                            bytes,
-                        });
-                        self.set_ok(self.tr("msg.import.dx123_running").to_owned());
-                    }
                 }
             }
         }
@@ -3194,6 +3404,8 @@ impl eframe::App for App {
         if self.unsaved_prompt.is_none() {
             self.svg_dialog_ui(&ctx);
             self.unit_dialog_ui(&ctx);
+            self.step_import_dialog_ui(&ctx);
+            self.export_format_dialog_ui(&ctx);
             self.assembly_dialog_ui(&ctx);
             self.parts_dialogs_ui(&ctx);
             self.hole_spec_dialog_ui(&ctx);
@@ -3429,6 +3641,7 @@ impl eframe::App for App {
                         snap_labels: snap_labels(&self.i18n),
                         cube_tip: self.i18n.t("tool.viewcube.tip"),
                         // 順序與 viewport::VIEWCUBE_FACES 的 index 相同
+                        capture: self.chrome.take_shot_request(),
                         cube_labels: [
                             self.i18n.t("panel.viewcube.right"),
                             self.i18n.t("panel.viewcube.left"),
@@ -4949,9 +5162,27 @@ mod i18n_tests {
             "tool.select_all.tip",
             "tool.object_tree.label",
             "tool.object_tree.tip",
-            "menu.file.export_3mf",
-            "menu.file.export_glb",
-            "menu.file.import_glb",
+            "menu.file.import",
+            "menu.file.export",
+            "dialog.filter.all_import",
+            "dialog.step_import.title",
+            "dialog.step_import.prompt",
+            "dialog.step_import.general",
+            "dialog.step_import.assembly",
+            "dialog.export_format.title",
+            "dialog.export_format.stl",
+            "dialog.export_format.3mf",
+            "dialog.shot.title",
+            "dialog.shot.note",
+            "dialog.shot.width",
+            "dialog.shot.height",
+            "dialog.shot.keep_aspect",
+            "dialog.shot.presets",
+            "dialog.shot.current",
+            "dialog.shot.invalid",
+            "err.shot.timeout",
+            "err.import.unsupported",
+            "err.export.bad_ext",
             "tool.ctx_export_3mf.label",
             "panel.assembly.explode_window_title",
             "tool.ctx_face_sketch.tip_curved",
@@ -5006,10 +5237,43 @@ mod i18n_tests {
     }
 
     #[test]
+    fn import_export_kind_by_extension() {
+        // 統一匯入／匯出依副檔名分流（大小寫不敏感）
+        assert_eq!(import_kind_of("a.STL"), Some(ImportKind::Stl));
+        assert_eq!(import_kind_of("a.step"), Some(ImportKind::Step));
+        assert_eq!(import_kind_of("a.STP"), Some(ImportKind::Step));
+        assert_eq!(import_kind_of("a.123dx"), Some(ImportKind::Dx123));
+        assert_eq!(import_kind_of("a.svg"), Some(ImportKind::Vector2d));
+        assert_eq!(import_kind_of("a.DXF"), Some(ImportKind::Vector2d));
+        assert_eq!(import_kind_of("a.glb"), Some(ImportKind::Glb));
+        assert_eq!(import_kind_of("a.d123"), None);
+        assert_eq!(import_kind_of("noext"), None);
+        assert_eq!(export_kind_of("model.stl"), Some(ExportKind::Stl));
+        assert_eq!(export_kind_of("model.stp"), Some(ExportKind::Step));
+        assert_eq!(export_kind_of("model.3MF"), Some(ExportKind::ThreeMf));
+        assert_eq!(export_kind_of("model.glb"), Some(ExportKind::Glb));
+        assert_eq!(export_kind_of("view.svg"), Some(ExportKind::Svg));
+        assert_eq!(export_kind_of("view.dxf"), Some(ExportKind::Dxf));
+        assert_eq!(export_kind_of("model"), None);
+        assert_eq!(export_kind_of("model.png"), None);
+    }
+
+    #[test]
+    fn shot_size_validation() {
+        use crate::chrome::shot_size_valid;
+        assert!(shot_size_valid(1920, 1080));
+        assert!(shot_size_valid(3840, 2160));
+        assert!(shot_size_valid(7680, 4320));
+        assert!(!shot_size_valid(15, 1080));
+        assert!(!shot_size_valid(8193, 100));
+        assert!(!shot_size_valid(8192, 8192));
+    }
+
+    #[test]
     fn assembly_keys_resolve_in_both_languages() {
         // V0.19 組裝匯入 UI 用到的 key：每個語系都必須有值
         let keys = [
-            "menu.file.import_step_assembly",
+            "dialog.step_import.assembly",
             "dialog.assembly_import.title",
             "dialog.assembly_import.prompt",
             "dialog.assembly_import.preview",

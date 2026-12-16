@@ -1,6 +1,6 @@
 //! V0.19 階段 1：STEP 組裝匯入 UI。
 //!
-//! 流程：File 選單「匯入 STEP 組裝」或組裝節點列「重新匯入」選檔（只接受
+//! 流程：File 選單「匯入…」選 STEP 後分流為組裝、或組裝節點列「重新匯入」選檔（只接受
 //! .step/.stp）→ 沿用既有 `WorkerTask::ImportStep` 背景解析 → 依
 //! `AssemblyState::pending` 的模式分流：組裝匯入先開預覽對話框確認才
 //! `exec(Command::ImportAssembly)`；重新匯入結構相同直接
@@ -103,17 +103,12 @@ fn is_step_file(file: &str) -> bool {
 impl App {
     // ---------- 選檔 ----------
 
-    /// File 選單「匯入 STEP 組裝」入口。
-    pub(crate) fn import_step_assembly(&mut self) {
-        self.pick_assembly_file(None);
-    }
-
     /// 組裝節點列「重新匯入」入口（`id` 為 assembly id）。
     pub(crate) fn reimport_assembly(&mut self, id: String) {
         self.pick_assembly_file(Some(id));
     }
 
-    /// 選 STEP 檔：桌面 rfd、WASM `web::pick_file`，比照既有 `import_step`。
+    /// 選 STEP 檔：桌面 rfd、WASM `web::pick_file`（重新匯入入口）。
     /// `target` 為 `None` 是新匯入，`Some(id)` 是重新匯入該組裝。
     /// `target` 編碼：`None` 新匯入、`Some(assembly_id)` 重新匯入組裝、
     /// `Some("part:<part_id>")` 重新匯入零件庫零件（組裝 id 不會以 `part:` 開頭）。

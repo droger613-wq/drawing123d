@@ -8,15 +8,8 @@ pub enum WebAction {
         name: String,
         bytes: Vec<u8>,
     },
-    Import2d {
-        name: String,
-        bytes: Vec<u8>,
-    },
-    ImportStl {
-        name: String,
-        bytes: Vec<u8>,
-    },
-    ImportStep {
+    /// 統一「匯入…」（0.30.6）：依副檔名在畫面端分流既有流程
+    ImportAny {
         name: String,
         bytes: Vec<u8>,
     },
@@ -25,14 +18,6 @@ pub enum WebAction {
         name: String,
         bytes: Vec<u8>,
         target: Option<String>,
-    },
-    Import123dx {
-        name: String,
-        bytes: Vec<u8>,
-    },
-    ImportGlb {
-        name: String,
-        bytes: Vec<u8>,
     },
     /// 自訂貼圖上傳（0.3 階段 C，png/jpeg）
     UploadTexture {
@@ -91,8 +76,21 @@ pub fn pick_file(
     extensions: Vec<&'static str>,
     make_action: impl FnOnce(String, Vec<u8>) -> WebAction + 'static,
 ) {
+    pick_file_multi(ctx, vec![(filter_name, extensions)], make_action);
+}
+
+/// 多格式選檔（0.30.6 統一匯入）：每個 filter 是檔案對話框下拉的一個
+/// 選項；rfd 不回傳所選 filter，格式由畫面端依副檔名判斷。
+pub fn pick_file_multi(
+    ctx: egui::Context,
+    filters: Vec<(String, Vec<&'static str>)>,
+    make_action: impl FnOnce(String, Vec<u8>) -> WebAction + 'static,
+) {
     wasm_bindgen_futures::spawn_local(async move {
-        let dialog = rfd::AsyncFileDialog::new().add_filter(filter_name, &extensions);
+        let mut dialog = rfd::AsyncFileDialog::new();
+        for (name, extensions) in &filters {
+            dialog = dialog.add_filter(name.clone(), extensions);
+        }
         let Some(file) = dialog.pick_file().await else {
             return;
         };

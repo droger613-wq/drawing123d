@@ -296,8 +296,14 @@ impl App {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F1)) {
             self.chrome.help_open = !self.chrome.help_open;
         }
-        // 匯入對話框自行處理 Enter／Esc
-        if self.svg_dialog.is_some() || ctx.egui_wants_keyboard_input() {
+        // 匯入／單位／STEP 分流／匯出格式／截圖對話框自行處理 Enter／Esc
+        if self.svg_dialog.is_some()
+            || self.unit_dialog.is_some()
+            || self.step_import_dialog.is_some()
+            || self.export_format_dialog.is_some()
+            || self.chrome.shot_dialog_open()
+            || ctx.egui_wants_keyboard_input()
+        {
             return;
         }
         let pressed = |key: Key| ctx.input(|i| i.key_pressed(key));

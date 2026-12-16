@@ -2,7 +2,7 @@
 //! 狀態列、訊息浮窗，以及爆炸圖浮動視窗（滑桿＋場景物件樹與屬性）。
 //! 版面與文字對齊 V16 `appBase.ts`、`appTools.ts`、`appScale.ts`。
 
-use crate::chrome::{Act, Menu, floating_frame, group_separator};
+use crate::chrome::{Act, floating_frame, group_separator};
 use crate::feature_ctrl::FeatureKind;
 use crate::{App, SubSelection};
 use doc::{SceneNode, THREAD_PRESETS};
@@ -332,7 +332,6 @@ pub(crate) fn bottom_area(ctx: &Context, id: &'static str, stage: Rect, add: imp
 #[derive(Clone, Copy, PartialEq)]
 enum Ctx {
     Run(Act),
-    ExportMenu,
     EditSketch,
     FaceSketch,
     FaceToSketch,
@@ -991,7 +990,7 @@ impl App {
                 "export",
                 "tool.ctx_export.label",
                 "tool.ctx_export.tip",
-                Ctx::ExportMenu,
+                run(Act::Export),
             )));
             v.push(None);
             v.push(Some(item(
@@ -1116,7 +1115,7 @@ impl App {
             "export",
             "tool.ctx_export.label",
             "tool.ctx_export.tip",
-            Ctx::ExportMenu,
+            run(Act::Export),
         )));
         v.push(Some(item(
             "print3d",
@@ -1328,9 +1327,6 @@ impl App {
         match act {
             // 顏色快選以外的指令沿用上方工具列的執行入口
             Ctx::Run(a) => self.run_act(a, rect, ctx),
-            Ctx::ExportMenu => self
-                .chrome
-                .open_menu(Menu::Export, pos2(rect.left(), rect.top() - 76.0)),
             Ctx::EditSketch => {
                 if let Some(id) = self.session.selection.first().cloned() {
                     self.enter_sketch_by_id(&id, ctx.input(|i| i.time));
