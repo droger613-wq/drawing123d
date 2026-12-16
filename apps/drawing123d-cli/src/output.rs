@@ -47,6 +47,7 @@ fn print_text(command: &str, data: &Value) {
         "lint" => print_lint(data),
         "run" => print_run(data),
         "ops" => print_ops(data),
+        "material" => print_material(data),
         "snapshot" => println!(
             "已輸出 {}（{}x{}）",
             data["out"].as_str().unwrap_or_default(),
@@ -60,6 +61,87 @@ fn print_text(command: &str, data: &Value) {
             data["bytes"],
         ),
         _ => println!("{}", serde_json::to_string_pretty(data).unwrap_or_default()),
+    }
+}
+
+/// 材質庫指令的文字輸出。
+fn print_material(data: &Value) {
+    let s = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    let line = |m: &Value| {
+        let textures: Vec<String> =
+            m["textures"].as_array().into_iter().flatten().map(|t| s(t)).collect();
+        let tex = if textures.is_empty() {
+            "無貼圖".to_owned()
+        } else {
+            format!("貼圖 {}，{}", textures.join("、"), human_bytes(m["texture_bytes"].as_u64().unwrap_or(0)))
+        };
+        format!("{}  {}  {}（{}）", s(&m["id"]), s(&m["name"]), s(&m["color"]), tex)
+    };
+    let print_check = |data: &Value| {
+        if data["images"].as_array().is_some_and(|a| !a.is_empty()) {
+            println!("建議名稱：{}", s(&data["suggested_name"]));
+        }
+        for img in data["images"].as_array().into_iter().flatten() {
+            println!("  {}  {}x{}  → {}", s(&img["file"]), img["size"][0], img["size"][1], s(&img["slot"]));
+        }
+        for g in data["glb_materials"].as_array().into_iter().flatten() {
+            println!("  {}：GLB 材質「{}」", s(&g["file"]), s(&g["name"]));
+        }
+        for e in data["glb_errors"].as_array().into_iter().flatten() {
+            println!("  無法讀取 {}", s(e));
+        }
+        if data["skipped"].as_u64().unwrap_or(0) > 0 {
+            println!("  略過 {} 個不支援的檔案", data["skipped"]);
+        }
+        if let Some(msg) = data["advice"]["message"].as_str() {
+            println!("解析度建議：{msg}");
+        }
+    };
+    match data["action"].as_str().unwrap_or_default() {
+        "list" => {
+            let list = data["materials"].as_array().cloned().unwrap_or_default();
+            if list.is_empty() {
+                println!("材質庫是空的（{}）", s(&data["library"]));
+            } else {
+                println!("材質庫 {}：{} 個材質", s(&data["library"]), list.len());
+                for m in &list {
+                    println!("  {}", line(m));
+                }
+            }
+        }
+        "check" => print_check(data),
+        "import" => {
+            print_check(data);
+            let size = data["max_size"].as_u64().unwrap_or(0);
+            let size = if size == 0 { "保留原圖".to_owned() } else { format!("最長邊 {size}") };
+            for m in data["imported"].as_array().into_iter().flatten() {
+                println!("已匯入（{size}）：{}", line(m));
+            }
+        }
+        "remove" => println!("已刪除：{}", line(&data["removed"])),
+        "export" => println!("已匯出 {} 個材質到 {}", data["count"], s(&data["out"])),
+        "merge" => println!("已合併 {}：新增 {} 個，材質庫共 {} 個", s(&data["file"]), data["added"], data["total"]),
+        "apply" => println!(
+            "已把「{}」套用到 {} 個物件，存到 {}",
+            s(&data["material"]["name"]),
+            data["ids"].as_array().map_or(0, Vec::len),
+            s(&data["out"]),
+        ),
+        "add_from_file" => println!(
+            "{}：{}",
+            if data["added"].as_bool().unwrap_or(false) { "已加入材質庫" } else { "已更新材質庫裡的同一個材質" },
+            line(&data["material"]),
+        ),
+        _ => println!("{}", serde_json::to_string_pretty(data).unwrap_or_default()),
+    }
+}
+
+/// 位元組轉成好讀的大小（與桌面版相同：1 MB 以上用 MB，否則 KB）。
+fn human_bytes(n: u64) -> String {
+    if n >= 1024 * 1024 {
+        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
+    } else {
+        format!("{} KB", n.div_ceil(1024))
     }
 }
 

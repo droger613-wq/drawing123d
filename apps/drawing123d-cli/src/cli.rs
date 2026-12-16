@@ -165,6 +165,111 @@ pub fn command() -> Command {
                 )
                 .arg(force_arg()),
         )
+        .subcommand(material_command())
+}
+
+/// 個人材質庫：與桌面版「材質」視窗的「我的材質」是同一個檔案。
+fn material_command() -> Command {
+    let lib_arg = || {
+        Arg::new("lib")
+            .long("lib")
+            .global(true)
+            .value_name("檔案")
+            .help("材質庫檔；省略時用桌面版的個人材質庫")
+    };
+    let files_arg = || {
+        Arg::new("files")
+            .required(true)
+            .num_args(1..)
+            .value_name("檔案")
+            .help("貼圖（png、jpg）、PBR 材質包（zip）或 GLB")
+    };
+    let slot_arg = || {
+        Arg::new("slot")
+            .long("slot")
+            .action(ArgAction::Append)
+            .value_name("檔名=槽位")
+            .help("手動指定貼圖用途，例：rough.png=roughness（可重複）；槽位見 material check 的輸出")
+    };
+    Command::new("material")
+        .about("個人材質庫：列出、匯入（貼圖／PBR zip／GLB）、刪除、匯出、合併、套用到專案")
+        .after_help(
+            "材質庫與桌面版「材質」視窗的「我的材質」共用同一個檔案。\n\
+             匯入前可先用 material check 看自動配好的槽位與解析度建議。",
+        )
+        .subcommand_required(true)
+        .arg(lib_arg())
+        .subcommand(Command::new("list").about("列出材質庫裡的材質"))
+        .subcommand(
+            Command::new("check")
+                .about("只檢查要匯入的檔案：自動配槽位、建議名稱、解析度建議，不寫入")
+                .arg(files_arg())
+                .arg(slot_arg()),
+        )
+        .subcommand(
+            Command::new("import")
+                .about("匯入到材質庫（同一組貼圖合成一個材質；GLB 裡每個材質各一個）")
+                .arg(files_arg())
+                .arg(Arg::new("name").long("name").value_name("名稱").help("材質名稱；省略時從檔名推測"))
+                .arg(
+                    Arg::new("size")
+                        .long("size")
+                        .value_name("keep|512|1024|2048")
+                        .help("貼圖最長邊；省略時照解析度建議，keep 保留原圖"),
+                )
+                .arg(
+                    Arg::new("scale")
+                        .long("scale")
+                        .value_parser(clap::value_parser!(f32))
+                        .value_name("MM")
+                        .help("貼圖一格對應的實際尺寸，預設 100"),
+                )
+                .arg(slot_arg()),
+        )
+        .subcommand(
+            Command::new("remove")
+                .about("從材質庫刪除一個材質")
+                .arg(Arg::new("material").required(true).value_name("ID或名稱")),
+        )
+        .subcommand(
+            Command::new("export")
+                .about("把整個材質庫匯出成 .d123mat，可拿到別台電腦合併")
+                .arg(Arg::new("out").long("out").required(true).value_name("檔案").help("輸出的 .d123mat 檔"))
+                .arg(force_arg()),
+        )
+        .subcommand(
+            Command::new("merge")
+                .about("把 .d123mat 材質庫檔合併進來（同 id 以檔案裡的為準）")
+                .arg(Arg::new("file").required(true).value_name("檔案")),
+        )
+        .subcommand(
+            Command::new("apply")
+                .about("把材質庫的材質套用到專案裡的物件；材質會一起存進專案")
+                .arg(file_arg())
+                .arg(Arg::new("material").long("material").required(true).value_name("ID或名稱"))
+                .arg(
+                    Arg::new("id")
+                        .long("id")
+                        .required(true)
+                        .action(ArgAction::Append)
+                        .value_name("ID")
+                        .help("要套用的物件（可重複）"),
+                )
+                .arg(Arg::new("out").long("out").value_name("檔案").help("另存到此檔"))
+                .arg(
+                    Arg::new("in_place")
+                        .long("in-place")
+                        .action(ArgAction::SetTrue)
+                        .help("直接覆蓋原檔（會先留 .bak）"),
+                )
+                .arg(force_arg()),
+        )
+        .subcommand(
+            Command::new("add-from-file")
+                .about("把專案裡的自訂材質加入材質庫")
+                .arg(file_arg())
+                .arg(Arg::new("material").long("material").required(true).value_name("ID或名稱")),
+        )
 }
 
 fn file_arg() -> Arg {

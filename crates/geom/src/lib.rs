@@ -1,5 +1,6 @@
 //! L0 基礎幾何型別、雜湊鍵與純資料結構（相容 V16 .d123 檔案格式）。
 pub mod align;
+pub mod app_dirs;
 pub mod b64;
 pub mod dx123;
 pub mod face_prim;

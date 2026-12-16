@@ -2,7 +2,7 @@ mod cli;
 mod output;
 
 use automation::{
-    Api, ApiError, Code, ExportArgs, InfoArgs, LintArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
+    Api, ApiError, Code, ExportArgs, InfoArgs, LintArgs, MaterialAction, MaterialArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
 };
 use std::process::ExitCode;
 
@@ -95,6 +95,7 @@ fn main() -> ExitCode {
             })
             .map(|(data, _)| data)
         }),
+        "material" => material_args(m).and_then(|a| api.material(&a)),
         other => Err(ApiError::new(Code::Unsupported, format!("尚未支援的指令：{other}"))),
     };
     // lint 的結束碼看報告內容：error 級非 0，--strict 時 warning 也非 0。
@@ -107,6 +108,47 @@ fn main() -> ExitCode {
         });
     let code = output::finish(json, name, result);
     if lint_failed { ExitCode::from(1) } else { code }
+}
+
+/// `material` 的子指令轉成參數。
+fn material_args(m: &clap::ArgMatches) -> Result<MaterialArgs, ApiError> {
+    let Some((sub, s)) = m.subcommand() else {
+        return Err(ApiError::new(Code::Usage, "請指定 material 的子指令"));
+    };
+    let text = |key: &str| s.get_one::<String>(key).cloned().unwrap_or_default();
+    let many = |key: &str| s.get_many::<String>(key).map(|v| v.cloned().collect()).unwrap_or_default();
+    let action = match sub {
+        "list" => MaterialAction::List,
+        "check" => MaterialAction::Check { files: many("files"), slots: many("slot") },
+        "import" => MaterialAction::Import {
+            files: many("files"),
+            name: s.get_one::<String>("name").cloned(),
+            size: match s.get_one::<String>("size") {
+                None => None,
+                Some(v) if v == "keep" || v == "0" => Some(0),
+                Some(v) => Some(v.parse::<u32>().ok().filter(|n| *n > 0).ok_or_else(|| {
+                    ApiError::new(Code::Usage, format!("--size 應為 keep 或正整數（收到：{v}）"))
+                })?),
+            },
+            scale_mm: s.get_one::<f32>("scale").copied(),
+            slots: many("slot"),
+        },
+        "remove" => MaterialAction::Remove { material: text("material") },
+        "export" => MaterialAction::Export { out: text("out"), force: s.get_flag("force") },
+        "merge" => MaterialAction::Merge { file: text("file") },
+        "apply" => MaterialAction::Apply {
+            file: text("file"),
+            material: text("material"),
+            ids: many("id"),
+            out: s.get_one::<String>("out").cloned(),
+            in_place: s.get_flag("in_place"),
+            force: s.get_flag("force"),
+        },
+        "add-from-file" => MaterialAction::AddFromFile { file: text("file"), material: text("material") },
+        other => return Err(ApiError::new(Code::Usage, format!("material 沒有這個子指令：{other}"))),
+    };
+    let lib = s.get_one::<String>("lib").or_else(|| m.get_one::<String>("lib")).cloned();
+    Ok(MaterialArgs { action, lib })
 }
 
 /// 解析 `--select`：合法 JSON 就用 JSON 值（物件形式或帶引號字串），

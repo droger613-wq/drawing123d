@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use ui_kit::LIGHT_CAD;
 
 /// 材質庫檔（匯出／合併）副檔名。
-pub(crate) const LIBRARY_EXT: &str = "d123mat";
+pub(crate) const LIBRARY_EXT: &str = geom::material_lib::LIBRARY_EXT;
 
 /// 解析度提醒的琥珀色（主題沒有警告色）。
 const WARN: egui::Color32 = egui::Color32::from_rgb(180, 110, 20);
@@ -117,8 +117,7 @@ fn human_bytes(n: usize) -> String {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn library_file() -> Option<std::path::PathBuf> {
-    crate::platform::config_dir(crate::platform::current_os(), |k| std::env::var_os(k))
-        .map(|d| d.join("material_library.json"))
+    geom::app_dirs::material_library_file(crate::platform::current_os(), |k| std::env::var_os(k))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
