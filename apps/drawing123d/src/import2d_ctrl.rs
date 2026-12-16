@@ -23,34 +23,6 @@ pub(crate) struct Svg2dDialog {
 }
 
 impl App {
-    pub(crate) fn import_2d(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = rfd::FileDialog::new().add_filter(self.i18n.t("dialog.import2d.filter"), &["svg", "dxf"]).pick_file() else {
-                return;
-            };
-            let bytes = match std::fs::read(&path) {
-                Ok(b) => b,
-                Err(e) => {
-                    self.import_failed(e);
-                    return;
-                }
-            };
-            let file = path.file_name().and_then(|s| s.to_str()).unwrap_or("2D").to_owned();
-            self.apply_import_2d_bytes(&file, &bytes);
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let filter = self.i18n.t("dialog.import2d.filter").to_owned();
-            let ctx = self.last_ctx.clone();
-            if let Some(ctx) = ctx {
-                crate::web::pick_file(ctx, filter, vec!["svg", "dxf"], |name, bytes| {
-                    crate::web::WebAction::Import2d { name, bytes }
-                });
-            }
-        }
-    }
-
     pub(crate) fn apply_import_2d_bytes(&mut self, file: &str, bytes: &[u8]) {
         let text = String::from_utf8_lossy(bytes).into_owned();
         let name = std::path::Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or("2D").to_owned();

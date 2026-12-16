@@ -6,6 +6,14 @@ ok = "OK"
 
 [dialog.shot]
 filter = "PNG image"
+title = "Screenshot Resolution"
+note = "The 3D view is re-rendered at the chosen resolution and saved as PNG, so sizes above the current display stay sharp. A different aspect ratio changes the framing."
+width = "Width"
+height = "Height"
+keep_aspect = "Keep current aspect ratio"
+presets = "Common resolutions"
+current = "Current display {w}×{h}"
+invalid = "Each side must be 16 to 8192, with at most 33554432 total pixels (about 32 MP)"
 
 [err]
 no_selection = "Select an object first"
@@ -19,6 +27,7 @@ no_selection = "Select the objects to copy first"
 [err.shot]
 empty = "The capture area is empty"
 failed = "Screenshot failed: {error}"
+timeout = "timed out waiting for GPU readback"
 
 [menu.display]
 general = "Normal"
@@ -49,18 +58,8 @@ redo = "Redo"
 undo = "Undo"
 
 [menu.file]
-export_3mf = "Export 3MF (selected objects)…"
-export_glb = "Export GLB (selected objects)…"
-export_2d_dxf = "Export 2D DXF…"
-export_2d_svg = "Export 2D SVG…"
-export_step = "Export STEP…"
-export_stl = "Export STL…"
-import_123dx = "Import .123dx…"
-import_glb = "Import GLB…"
-import_2d = "Import 2D (SVG / DXF)…"
-import_step = "Import STEP…"
-import_step_assembly = "Import STEP Assembly…"
-import_stl = "Import STL…"
+export = "Export…"
+import = "Import…"
 label = "File"
 new = "New Document"
 open = "Open Project…"
@@ -339,7 +338,7 @@ label = "Scale"
 tip = "Scale (S)"
 
 [tool.screenshot]
-tip = "Screenshot: save the current 3D view as PNG"
+tip = "Screenshot: choose a resolution and save the 3D view as PNG (can exceed the display resolution)"
 
 [tool.select]
 label = "Object tree"
@@ -1198,6 +1197,7 @@ drag_body_solve_failed = "Solve on release did not converge; restored the pre-dr
 drag_cancelled = "Drag cancelled"
 
 [dialog.filter]
+all_import = "All supported formats (STL / STEP / .123dx / SVG / DXF / GLB)"
 project = "Drawing123D Project"
 stl = "STL mesh"
 step = "STEP solid file"
@@ -1209,6 +1209,24 @@ font = "Font file (TTF / OTF / TTC)"
 
 [dialog.import2d]
 filter = "2D vector file (SVG / DXF)"
+
+[dialog.step_import]
+title = "Import STEP"
+prompt = "How should \"{file}\" be imported?"
+general = "Import as solids"
+general_sub = "Each part becomes an ordinary solid you can edit directly"
+assembly = "Import as assembly"
+assembly_sub = "Creates an assembly node; instances share part prototypes and can be spread with the exploded view"
+
+[dialog.export_format]
+title = "Export Format"
+note = "Exports the selected objects (all of them when nothing is selected); 2D SVG / DXF export the current view. You choose the save location and file name afterwards."
+stl = "STL (mesh, for slicers)"
+step = "STEP (solids)"
+"3mf" = "3MF (separate objects with names and colors, for slicers)"
+glb = "GLB (separate objects with PBR materials, for Web 3D)"
+svg = "2D SVG (current view)"
+dxf = "2D DXF (current view)"
 
 [dialog.svg_source]
 title = "Choose SVG source"
@@ -1510,6 +1528,7 @@ read_failed = "Import failed: cannot read the file ({e})"
 glb_failed = "Failed to import GLB: {e}"
 stl_failed = "Failed to read STL: {e}"
 step_failed = "Failed to read STEP: {e}"
+unsupported = "\"{file}\" is not a supported import format (STL / STEP / .123dx / SVG / DXF / GLB)"
 
 [msg.assembly]
 cancelled = "Assembly import cancelled"
@@ -1572,6 +1591,7 @@ glb_running = "Exporting GLB…"
 [err.export]
 no_2d = "No 2D geometry to export"
 no_solid = "No solids to export"
+bad_ext = "\"{file}\" has no recognized export extension: pick a format in the file type dropdown, or add an extension (.stl / .step / .3mf / .glb / .svg / .dxf)"
 
 [help.toolbar]
 title = "Toolbar"
@@ -1643,11 +1663,11 @@ body = "• Open the window from “Object tree” on the top toolbar, then “E
 
 [help.step_assembly]
 title = "STEP assembly import"
-body = "• Importing a STEP assembly creates an Assembly node: geometry is stored once and instances reference it.\n• Re-importing preserves your hidden/color/name changes.\n• Names are currently a flat list shown as “Part #n”; original names/hierarchy are not read yet.\n• Assembly instances work with the exploded-view slider."
+body = "• File → “Import…”, pick a STEP file, then choose “Import as assembly” in the dialog to create an Assembly node: geometry is stored once and instances reference it. Choosing “Import as solids” turns each part into an ordinary solid.\n• Re-importing preserves your hidden/color/name changes.\n• Names are currently a flat list shown as “Part #n”; original names/hierarchy are not read yet.\n• Assembly instances work with the exploded-view slider."
 
 [help.file]
 title = "File and export"
-body = "The File menu can open and save projects, import STL / STEP / .123dx / 2D (SVG, DXF) / GLB, and export STL / STEP / 3MF / GLB / the current view as 2D SVG or DXF. “Export 3MF” (File menu, the bottom context bar, or the context bar Export submenu) exports the selected objects (all of them when nothing is selected) as 3MF: separate objects with names and colors, declared in mm. Open the saved file in your slicer (Bambu, Prusa, …) to print. “Export GLB” (File menu or the context bar Export submenu) exports the selected objects as GLB (glTF 2.0): separate objects with names and PBR materials (color / metalness / roughness / opacity / clearcoat), in meters with Y up, ready to load into three.js and other Web 3D tools. “Import GLB” turns each GLB primitive into a mesh object (meters Y-up converted to mm Z-up automatically); PBR materials, textures and UVs are kept as custom materials (apply them to other objects from the material window) and round-trip losslessly on GLB export; animation and skins are not imported."
+body = "The File menu opens and saves projects. “Import…” picks the format in the file dialog dropdown (or just pick a file) and imports STL / STEP / .123dx / 2D (SVG, DXF) / GLB by extension; STL asks for the assumed unit after picking, and STEP asks whether to import as solids or as an assembly. “Export…” picks the format in the save dialog dropdown and exports STL / STEP / 3MF / GLB / the current view as 2D SVG or DXF by extension (on the web you choose the format first, then the save location), exporting the selected objects, or all of them when nothing is selected. 3MF keeps separate objects with names and colors, declared in mm; open the saved file in your slicer (Bambu, Prusa, …) to print, and the bottom context bar also has a direct “Export 3MF” button. GLB (glTF 2.0) keeps separate objects with names and PBR materials (color / metalness / roughness / opacity / clearcoat), in meters with Y up, ready to load into three.js and other Web 3D tools. Importing a GLB turns each primitive into a mesh object (meters/Y-up converted to mm/Z-up), preserving PBR materials, textures and UVs as custom materials you can apply to other objects in the material window, so a GLB round trip is lossless; animations and skeletons are not imported."
 
 [help.units]
 title = "Units"
@@ -1659,7 +1679,7 @@ body = "Drawing123D can be driven by an AI agent (such as Muse or Codex) through
 
 [help.view]
 title = "View"
-body = "Right-drag to orbit, middle-drag to pan, scroll to zoom. View cube in the top-right corner. Right-hand column: pan, orbit, zoom, fit all, display mode, show / hide, grid, screenshot, snap toggle."
+body = "Right-drag to orbit, middle-drag to pan, scroll to zoom. View cube in the top-right corner. Right-hand column: pan, orbit, zoom, fit all, display mode, show / hide, grid, screenshot, snap toggle. Screenshot first opens a resolution dialog (editable width/height, defaulting to the current display size, with common presets), then re-renders the 3D view at that resolution and saves a PNG, sharp even above the display resolution; the view cube, dimension text and other interface overlays are not included."
 
 [help.render]
 title = "Materials and rendering"
@@ -1691,7 +1711,7 @@ body = "Select one solid, group or sketch and press “Smart scale”: length, w
 
 [help.import2d]
 title = "Import 2D"
-body = "File → “Import 2D (SVG / DXF)”. If all outlines are closed, the file is imported as a “2D face” that can be directly extruded or converted to a sketch; if it contains open segments, it is imported as a normal sketch. For SVG you will be asked which program created it, to decide the size scale."
+body = "File → “Import…” and pick an SVG / DXF file. If all outlines are closed, the file is imported as a “2D face” that can be directly extruded or converted to a sketch; if it contains open segments, it is imported as a normal sketch. For SVG you will be asked which program created it, to decide the size scale."
 
 [help.mesh]
 title = "Mesh to solid"

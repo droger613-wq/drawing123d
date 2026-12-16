@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.3.5）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.30.6）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -24,7 +24,8 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 3D 文字：點面任意位置放置，桌面版全掃系統字型資料夾（Windows Fonts＋使用者字型、macOS／Linux 系統與使用者字型），也可載入自訂字型檔（TTF／OTF／TTC，含網頁版）
 - 布林運算、矩形／環狀／路徑陣列、鏡射、對齊
 - STL 網格匯入與網格轉實體
-- SVG、DXF、GLB 匯入；STEP、STL、3MF、GLB、SVG、DXF 匯出
+- 檔案選單「匯入…／匯出…」：格式在檔案對話框下拉選、依副檔名自動判斷（匯入 STL／STEP 一般或組裝／.123dx／SVG／DXF／GLB；匯出 STL／STEP／3MF／GLB／目前視圖 2D SVG、DXF）
+- 截圖解析度：點截圖先選寬高（預設目前顯示、常用預設），以所選解析度重新計算 3D 畫面存 PNG，超過顯示解析度也清晰
 - GLB（glTF 2.0）匯出匯入：公尺、Y 朝上、每物件獨立帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），可直接載入 three.js；匯入的 PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出無損往返
 - 匯出 3MF：情境列「匯出 3MF」把所選物件匯出成多物件＋名稱＋顏色的 3MF（mm 宣告），用切片軟體開啟列印（取代舊的 3D 列印入口）
 - 情境列窄寬自動縮小＋換行：手機直式所有工具都看得到、點得到

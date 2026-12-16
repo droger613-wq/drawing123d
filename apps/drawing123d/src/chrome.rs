@@ -21,7 +21,7 @@ use ui_kit::icons::{Icons, Tile, icon_button, menu_row, tool_tile};
 use ui_kit::{num_field_length, num_field_unit};
 use viewport::gizmo::GizmoMode;
 use viewport::{DisplayMode, RenderBackground, RenderEnvironment};
-use viewport_egui::NavMode;
+use viewport_egui::{CaptureRequest, CaptureSink, CapturedImage, NavMode};
 
 pub const TOOLBAR_HEIGHT: f32 = 62.0;
 
@@ -53,17 +53,12 @@ pub(crate) enum Act {
     Open,
     Save,
     SaveAs,
-    ImportStl,
-    ImportStep,
-    ImportStepAssembly,
-    Import123dx,
-    Import2d,
-    /// 匯入 GLB（0.29.0）
-    ImportGlb,
+    /// 統一「匯入…」（0.30.6）：格式在選檔對話框下拉選，依副檔名分流
+    Import,
+    /// 統一「匯出…」（0.30.6）：格式在存檔對話框下拉選，依副檔名分流
+    Export,
+    /// 快捷鍵 Ctrl/Cmd+E 直接匯出 STL（舊入口保留）
     ExportStl,
-    ExportStep,
-    Export2dSvg,
-    Export2dDxf,
     ToggleGizmo,
     ScaleGizmo,
     SmartScale,
@@ -95,10 +90,8 @@ pub(crate) enum Act {
     Exploded,
     /// 開啟物件樹與屬性（與爆炸圖同一視窗下半，入口名稱對齊任務）
     ObjectTree,
-    /// 匯出 3MF（0.29.0 取代 3D 列印；情境列與檔案選單各一份）
+    /// 情境列「匯出 3MF」直接入口（0.29.0 取代 3D 列印，舊入口保留）
     Export3mf,
-    /// 匯出 GLB（0.29.0；檔案選單與情境列匯出子選單）
-    ExportGlb,
     SelectAll,
     Help,
     /// 內建 AI 面板（0.28.0）
@@ -133,18 +126,10 @@ impl Act {
                 | Act::Open
                 | Act::Save
                 | Act::SaveAs
-                | Act::ImportStl
-                | Act::ImportStep
-                | Act::ImportStepAssembly
-                | Act::Import123dx
-                | Act::Import2d
-                | Act::ImportGlb
+                | Act::Import
+                | Act::Export
                 | Act::ExportStl
-                | Act::ExportStep
-                | Act::Export2dSvg
-                | Act::Export2dDxf
                 | Act::Export3mf
-                | Act::ExportGlb
                 | Act::AiPanel
         )
     }
@@ -237,16 +222,35 @@ pub(crate) enum Menu {
     Display,
     Visibility,
     Color,
-    Export,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Shot {
     #[default]
     Idle,
-    /// 下一幀隱藏浮動控制項並要求截圖。
-    Requested,
+    /// 已確認解析度，等離屏擷取讀回（期間隱藏浮動控制項）。
     Waiting,
+}
+
+/// 截圖解析度對話框狀態（0.30.6）。
+struct ShotDialog {
+    width: u32,
+    height: u32,
+    /// 開對話框時的目前顯示解析度（實體像素），預設值與比例基準。
+    current: (u32, u32),
+    keep_aspect: bool,
+}
+
+const SHOT_MIN: u32 = 16;
+const SHOT_MAX: u32 = 8192;
+/// 總像素上限（32MP，含 7680×4320）：MSAA 離屏目標記憶體考量，
+/// 實際還受 GPU max_texture_dimension_2d 限制（擷取時再檢查）。
+const SHOT_MAX_PIXELS: u64 = 33_554_432;
+
+pub(crate) fn shot_size_valid(width: u32, height: u32) -> bool {
+    (SHOT_MIN..=SHOT_MAX).contains(&width)
+        && (SHOT_MIN..=SHOT_MAX).contains(&height)
+        && u64::from(width) * u64::from(height) <= SHOT_MAX_PIXELS
 }
 
 #[derive(Default)]
@@ -264,7 +268,11 @@ pub struct ChromeState {
     pub nav: Option<NavMode>,
     pub(crate) help_open: bool,
     shot: Shot,
-    shot_image: Arc<Mutex<Option<Arc<egui::ColorImage>>>>,
+    shot_dialog: Option<ShotDialog>,
+    /// 待下一幀視口 callback 消費的離屏擷取請求。
+    shot_request: Option<CaptureRequest>,
+    shot_sink: Option<CaptureSink>,
+    shot_wait_frames: u32,
 }
 
 impl ChromeState {
@@ -272,12 +280,17 @@ impl ChromeState {
         self.icons.get_or_insert_with(|| Icons::load(ctx)).clone()
     }
 
-    pub(crate) fn open_menu(&mut self, kind: Menu, pos: Pos2) {
-        self.menu = Some((kind, pos, true));
-    }
-
     pub fn capturing(&self) -> bool {
         self.shot != Shot::Idle
+    }
+
+    /// 取走待擷取請求（視口參數組裝時呼叫，消費一次）。
+    pub(crate) fn shot_dialog_open(&self) -> bool {
+        self.shot_dialog.is_some()
+    }
+
+    pub(crate) fn take_shot_request(&mut self) -> Option<CaptureRequest> {
+        self.shot_request.take()
     }
 }
 
@@ -866,18 +879,10 @@ impl App {
                     | Act::Open
                     | Act::Save
                     | Act::SaveAs
-                    | Act::ImportStl
-                    | Act::ImportStep
-                    | Act::ImportStepAssembly
-                    | Act::Import123dx
-                    | Act::Import2d
-                    | Act::ImportGlb
+                    | Act::Import
+                    | Act::Export
                     | Act::ExportStl
-                    | Act::ExportStep
-                    | Act::Export2dSvg
-                    | Act::Export2dDxf
                     | Act::Export3mf
-                    | Act::ExportGlb
             )
         {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
@@ -958,16 +963,9 @@ impl App {
                     self.set_err(err);
                 }
             }
-            Act::ImportStl => self.import_stl(),
-            Act::ImportStep => self.import_step(),
-            Act::ImportStepAssembly => self.import_step_assembly(),
-            Act::Import123dx => self.import_123dx(),
-            Act::Import2d => self.import_2d(),
-            Act::ImportGlb => self.import_glb(),
+            Act::Import => self.import_any(),
+            Act::Export => self.export_any(),
             Act::ExportStl => self.export_stl(),
-            Act::ExportStep => self.export_step(),
-            Act::Export2dSvg => self.export_2d_view(false),
-            Act::Export2dDxf => self.export_2d_view(true),
             Act::ToggleGizmo => {
                 let was_move = self.gizmo.enabled && self.gizmo.mode != GizmoMode::Scale;
                 self.gizmo.enabled = !was_move;
@@ -1058,7 +1056,6 @@ impl App {
             Act::Exploded => self.show_exploded = !self.show_exploded,
             Act::ObjectTree => self.show_exploded = true,
             Act::Export3mf => self.export_3mf(),
-            Act::ExportGlb => self.export_glb(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
             Act::AiPanel => self.toggle_ai_panel(),
@@ -1499,7 +1496,19 @@ impl App {
                                 .clicked()
                             {
                                 self.chrome.menu = None;
-                                self.chrome.shot = Shot::Requested;
+                                let ppp = ctx.pixels_per_point();
+                                let current = (
+                                    ((stage.width() * ppp).round() as u32)
+                                        .clamp(SHOT_MIN, SHOT_MAX),
+                                    ((stage.height() * ppp).round() as u32)
+                                        .clamp(SHOT_MIN, SHOT_MAX),
+                                );
+                                self.chrome.shot_dialog = Some(ShotDialog {
+                                    width: current.0,
+                                    height: current.1,
+                                    current,
+                                    keep_aspect: true,
+                                });
                                 ctx.request_repaint();
                             }
                             if icon_button(ui, icons, "snapon", self.snap_cfg.enabled)
@@ -1588,25 +1597,10 @@ impl App {
                                 ("open", "menu.file.open", "", Act::Open),
                                 ("save", "menu.file.save", "", Act::Save),
                                 ("saveas", "menu.file.save_as", "", Act::SaveAs),
-                                ("import", "menu.file.import_stl", "", Act::ImportStl),
-                                ("import", "menu.file.import_step", "", Act::ImportStep),
-                                (
-                                    "import",
-                                    "menu.file.import_step_assembly",
-                                    "",
-                                    Act::ImportStepAssembly,
-                                ),
-                                ("import", "menu.file.import_123dx", "", Act::Import123dx),
-                                ("import", "menu.file.import_2d", "", Act::Import2d),
-                                ("import", "menu.file.import_glb", "", Act::ImportGlb),
-                                ("stl", "menu.file.export_stl", "", Act::ExportStl),
-                                ("export", "menu.file.export_step", "", Act::ExportStep),
-                                ("export", "menu.file.export_2d_svg", "", Act::Export2dSvg),
-                                ("export", "menu.file.export_2d_dxf", "", Act::Export2dDxf),
-                                ("print3d", "menu.file.export_3mf", "", Act::Export3mf),
-                                ("export", "menu.file.export_glb", "", Act::ExportGlb),
+                                ("import", "menu.file.import", "", Act::Import),
+                                ("export", "menu.file.export", "", Act::Export),
                             ] {
-                                if matches!(act, Act::ImportStl | Act::ExportStl) {
+                                if matches!(act, Act::Import) {
                                     ui.separator();
                                 }
                                 if menu_row(ui, icons, icon, self.tr(label), hint, false, true)
@@ -1793,22 +1787,6 @@ impl App {
                                 fired = Some(Act::ShowAll);
                             }
                         }
-                        Menu::Export => {
-                            for (icon, label, act) in [
-                                ("stl", "menu.file.export_stl", Act::ExportStl),
-                                ("export", "menu.file.export_step", Act::ExportStep),
-                                ("export", "menu.file.export_2d_svg", Act::Export2dSvg),
-                                ("export", "menu.file.export_2d_dxf", Act::Export2dDxf),
-                                ("print3d", "menu.file.export_3mf", Act::Export3mf),
-                                ("export", "menu.file.export_glb", Act::ExportGlb),
-                            ] {
-                                if menu_row(ui, icons, icon, self.tr(label), "", false, true)
-                                    .clicked()
-                                {
-                                    fired = Some(act);
-                                }
-                            }
-                        }
                         Menu::Color => {
                             egui::Grid::new("palette")
                                 .spacing([5.0, 5.0])
@@ -1864,121 +1842,228 @@ impl App {
         }
     }
 
-    /// 截圖流程：要求畫面、收到影像後裁切 3D 區域並存成 PNG。
+    /// 截圖流程（0.30.6）：解析度對話框 → 離屏重算擷取 → 存 PNG。
+    /// 對話框開著時只畫對話框；確認後把請求交給下一幀視口 callback
+    /// 以請求解析度重算（超過顯示解析度也清晰），讀回完成再存檔。
     pub(crate) fn drive_screenshot(&mut self, ctx: &Context, stage: Rect) {
-        match self.chrome.shot {
-            Shot::Idle => {}
-            Shot::Requested => {
-                let slot = self.chrome.shot_image.clone();
-                let repaint = ctx.clone();
-                ctx.request_screenshot(move |image| {
-                    if let Ok(mut s) = slot.lock() {
-                        *s = Some(image);
-                    }
-                    repaint.request_repaint();
-                });
-                self.chrome.shot = Shot::Waiting;
+        if self.chrome.shot_dialog.is_some() {
+            self.shot_dialog_ui(ctx);
+            return;
+        }
+        if self.chrome.shot != Shot::Waiting {
+            return;
+        }
+        let result = self
+            .chrome
+            .shot_sink
+            .as_ref()
+            .and_then(|sink| sink.lock().ok().and_then(|mut s| s.take()));
+        let Some(result) = result else {
+            // WASM 讀回是非同步 callback；等太久（GPU 遺失等）就報錯，
+            // 不要永遠卡在隱藏浮動控制項的狀態。
+            self.chrome.shot_wait_frames += 1;
+            if self.chrome.shot_wait_frames > 900 {
+                self.chrome.shot = Shot::Idle;
+                self.chrome.shot_sink = None;
+                let msg =
+                    self.tr_args("err.shot.failed", &[("error", self.tr("err.shot.timeout"))]);
+                self.set_err(msg);
+            } else {
                 ctx.request_repaint();
             }
-            Shot::Waiting => {
-                let image = self
-                    .chrome
-                    .shot_image
-                    .lock()
-                    .ok()
-                    .and_then(|mut s| s.take());
-                let Some(image) = image else {
-                    ctx.request_repaint();
-                    return;
-                };
-                self.chrome.shot = Shot::Idle;
-                let empty = self.tr("err.shot.empty");
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let Some(path) = rfd::FileDialog::new()
-                        .add_filter(self.tr("dialog.shot.filter"), &["png"])
-                        .set_file_name("Drawing123D.png")
-                        .save_file()
-                    else {
-                        return;
-                    };
-                    match save_png(&path, &image, stage, ctx.pixels_per_point(), empty) {
-                        Ok(()) => {
-                            let shown = path.display().to_string();
-                            let msg = self.tr_args("msg.shot.saved", &[("path", &shown)]);
-                            self.set_ok(msg);
-                        }
-                        Err(e) => {
-                            let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
-                            self.set_err(msg);
-                        }
-                    }
+            return;
+        };
+        self.chrome.shot = Shot::Idle;
+        self.chrome.shot_sink = None;
+        let image = match result {
+            Ok(image) => image,
+            Err(e) => {
+                let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
+                self.set_err(msg);
+                return;
+            }
+        };
+        let empty = self.tr("err.shot.empty");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(self.tr("dialog.shot.filter"), &["png"])
+                .set_file_name("Drawing123D.png")
+                .save_file()
+            else {
+                return;
+            };
+            match encode_png_bytes(&image, empty)
+                .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()))
+            {
+                Ok(()) => {
+                    let shown = path.display().to_string();
+                    let msg = self.tr_args("msg.shot.saved", &[("path", &shown)]);
+                    self.set_ok(msg);
                 }
-                #[cfg(target_arch = "wasm32")]
-                {
-                    match encode_png_bytes(&image, stage, ctx.pixels_per_point(), empty) {
-                        Ok(bytes) => {
-                            let msg =
-                                self.tr_args("msg.shot.saved", &[("path", "Drawing123D.png")]);
-                            crate::web::save_bytes(
-                                ctx.clone(),
-                                "Drawing123D.png".into(),
-                                bytes,
-                                false,
-                                Some(msg),
-                            );
-                        }
-                        Err(e) => {
-                            let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
-                            self.set_err(msg);
-                        }
-                    }
+                Err(e) => {
+                    let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
+                    self.set_err(msg);
                 }
             }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            match encode_png_bytes(&image, empty) {
+                Ok(bytes) => {
+                    let msg = self.tr_args("msg.shot.saved", &[("path", "Drawing123D.png")]);
+                    crate::web::save_bytes(
+                        ctx.clone(),
+                        "Drawing123D.png".into(),
+                        bytes,
+                        false,
+                        Some(msg),
+                    );
+                }
+                Err(e) => {
+                    let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
+                    self.set_err(msg);
+                }
+            }
+        }
+        let _ = stage;
+    }
+
+    /// 截圖解析度對話框：寬高可改、預設目前顯示解析度、常用預設。
+    fn shot_dialog_ui(&mut self, ctx: &Context) {
+        let Some(d) = &mut self.chrome.shot_dialog else {
+            return;
+        };
+        let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let valid = shot_size_valid(d.width, d.height);
+        let i18n = &self.i18n;
+        egui::Modal::new(egui::Id::unique("shot_dialog")).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.label(
+                egui::RichText::new(i18n.t("dialog.shot.title"))
+                    .strong()
+                    .size(15.0),
+            );
+            ui.label(
+                egui::RichText::new(i18n.t("dialog.shot.note"))
+                    .size(11.5)
+                    .color(ui_kit::LIGHT_CAD.muted),
+            );
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(i18n.t("dialog.shot.width"));
+                let w_resp = ui.add(
+                    egui::DragValue::new(&mut d.width)
+                        .range(SHOT_MIN..=SHOT_MAX)
+                        .speed(4.0),
+                );
+                ui.label("×");
+                ui.label(i18n.t("dialog.shot.height"));
+                let h_resp = ui.add(
+                    egui::DragValue::new(&mut d.height)
+                        .range(SHOT_MIN..=SHOT_MAX)
+                        .speed(4.0),
+                );
+                ui.label("px");
+                if d.keep_aspect && d.current.0 > 0 && d.current.1 > 0 {
+                    let aspect = d.current.0 as f32 / d.current.1 as f32;
+                    if w_resp.changed() {
+                        d.height =
+                            ((d.width as f32 / aspect).round() as u32).clamp(SHOT_MIN, SHOT_MAX);
+                    } else if h_resp.changed() {
+                        d.width =
+                            ((d.height as f32 * aspect).round() as u32).clamp(SHOT_MIN, SHOT_MAX);
+                    }
+                }
+            });
+            ui.checkbox(&mut d.keep_aspect, i18n.t("dialog.shot.keep_aspect"));
+            ui.add_space(2.0);
+            ui.label(
+                egui::RichText::new(i18n.t("dialog.shot.presets"))
+                    .size(11.0)
+                    .weak(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                let (cw, ch) = d.current;
+                if ui
+                    .button(i18n.t_args(
+                        "dialog.shot.current",
+                        &[("w", &cw.to_string()), ("h", &ch.to_string())],
+                    ))
+                    .clicked()
+                {
+                    d.width = cw;
+                    d.height = ch;
+                }
+                for (w, h) in [
+                    (1280, 720),
+                    (1920, 1080),
+                    (2560, 1440),
+                    (3840, 2160),
+                    (1080, 1080),
+                ] {
+                    if ui.button(format!("{w}×{h}")).clicked() {
+                        d.width = w;
+                        d.height = h;
+                    }
+                }
+            });
+            if !valid {
+                ui.label(
+                    egui::RichText::new(i18n.t("dialog.shot.invalid"))
+                        .size(11.5)
+                        .color(Color32::from_rgb(190, 40, 40)),
+                );
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                confirm |= ui
+                    .add_enabled(valid, egui::Button::new(i18n.t("dialog.confirm.ok")))
+                    .clicked();
+                cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
+            });
+        });
+        let valid = self
+            .chrome
+            .shot_dialog
+            .as_ref()
+            .is_some_and(|d| shot_size_valid(d.width, d.height));
+        if cancel {
+            self.chrome.shot_dialog = None;
+        } else if confirm
+            && valid
+            && let Some(d) = self.chrome.shot_dialog.take()
+        {
+            let sink: CaptureSink = Arc::new(Mutex::new(None));
+            self.chrome.shot_sink = Some(sink.clone());
+            self.chrome.shot_request = Some(CaptureRequest {
+                width: d.width,
+                height: d.height,
+                sink,
+            });
+            self.chrome.shot = Shot::Waiting;
+            self.chrome.shot_wait_frames = 0;
+            ctx.request_repaint();
         }
     }
 }
 
-fn encode_png_bytes(
-    image: &egui::ColorImage,
-    stage: Rect,
-    ppp: f32,
-    empty_msg: &str,
-) -> Result<Vec<u8>, String> {
-    let [iw, ih] = image.resolution();
-    let x0 = ((stage.left() * ppp).round().max(0.0) as usize).min(iw);
-    let y0 = ((stage.top() * ppp).round().max(0.0) as usize).min(ih);
-    let x1 = ((stage.right() * ppp).round().max(0.0) as usize).min(iw);
-    let y1 = ((stage.bottom() * ppp).round().max(0.0) as usize).min(ih);
-    if x1 <= x0 || y1 <= y0 {
+fn encode_png_bytes(image: &CapturedImage, empty_msg: &str) -> Result<Vec<u8>, String> {
+    if image.width == 0
+        || image.height == 0
+        || image.rgba.len() != (image.width as usize) * (image.height as usize) * 4
+    {
         return Err(empty_msg.to_owned());
-    }
-    let mut data = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
-    for y in y0..y1 {
-        for px in &image.pixels()[y * iw + x0..y * iw + x1] {
-            data.extend_from_slice(&[px.r(), px.g(), px.b(), 255]);
-        }
     }
     let mut out = Vec::new();
     {
-        let mut enc = png::Encoder::new(&mut out, (x1 - x0) as u32, (y1 - y0) as u32);
+        let mut enc = png::Encoder::new(&mut out, image.width, image.height);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         enc.write_header()
-            .and_then(|mut w| w.write_image_data(&data))
+            .and_then(|mut w| w.write_image_data(&image.rgba))
             .map_err(|e| e.to_string())?;
     }
     Ok(out)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn save_png(
-    path: &std::path::Path,
-    image: &egui::ColorImage,
-    stage: Rect,
-    ppp: f32,
-    empty_msg: &str,
-) -> Result<(), String> {
-    let out = encode_png_bytes(image, stage, ppp, empty_msg)?;
-    std::fs::write(path, out).map_err(|e| e.to_string())
 }

@@ -11,8 +11,9 @@ use viewport::subpick::{pick_feature_arrows, SketchSnapHit};
 use viewport::viewcube::{pick_viewcube, project_viewcube};
 use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
 pub use viewport_gpu::{
-    FaceHighlight, FeatureArrowDraw, GizmoDrawState, GpuViewport, PointMarker, RenderInstance,
-    SketchFillOverlay, ThickLineSegment, ViewportRenderParams,
+    CaptureRequest, CaptureSink, CapturedImage, FaceHighlight, FeatureArrowDraw, GizmoDrawState,
+    GpuViewport, PointMarker, RenderInstance, SketchFillOverlay, ThickLineSegment,
+    ViewportRenderParams,
 };
 
 pub struct ViewportCallback {
@@ -34,6 +35,8 @@ pub struct ViewportCallback {
     pub feature_arrow: Vec<FeatureArrowDraw>,
     pub new_meshes: Arc<Vec<(String, DisplayMesh)>>,
     pub active_keys: Arc<HashSet<String>>,
+    /// 任意解析度離屏截圖請求（0.30.6）；有值時先擷取再畫顯示幀。
+    pub capture: Option<CaptureRequest>,
 }
 
 impl CallbackTrait for ViewportCallback {
@@ -52,29 +55,30 @@ impl CallbackTrait for ViewportCallback {
             gpu.upload_mesh(device, k, dm);
         }
         gpu.retain_meshes(&self.active_keys);
-        gpu.prepare(
-            device,
-            queue,
-            egui_encoder,
-            &ViewportRenderParams {
-                width: self.width_px,
-                height: self.height_px,
-                camera: &self.camera,
-                mode: self.mode,
-                show_grid: self.show_grid,
-                exposure: self.exposure,
-                environment: self.environment,
-                background: self.background,
-                ssao: self.ssao,
-                instances: &self.instances,
-                gizmo: self.gizmo,
-                face_highlights: &self.face_highlights,
-                sketch_fills: &self.sketch_fills,
-                thick_lines: &self.thick_lines,
-                point_markers: &self.point_markers,
-                feature_arrow: &self.feature_arrow,
-            },
-        );
+        let params = ViewportRenderParams {
+            width: self.width_px,
+            height: self.height_px,
+            camera: &self.camera,
+            mode: self.mode,
+            show_grid: self.show_grid,
+            exposure: self.exposure,
+            environment: self.environment,
+            background: self.background,
+            ssao: self.ssao,
+            instances: &self.instances,
+            gizmo: self.gizmo,
+            face_highlights: &self.face_highlights,
+            sketch_fills: &self.sketch_fills,
+            thick_lines: &self.thick_lines,
+            point_markers: &self.point_markers,
+            feature_arrow: &self.feature_arrow,
+        };
+        // 截圖先以請求解析度離屏重算並 submit，之後才排顯示幀，
+        // 兩幀的 camera uniform 寫入依佇列順序互不干擾。
+        if let Some(req) = &self.capture {
+            gpu.capture(device, queue, &params, req);
+        }
+        gpu.prepare(device, queue, egui_encoder, &params);
         Vec::new()
     }
 
@@ -153,6 +157,8 @@ pub struct ViewportParams<'a> {
     pub cube_labels: [&'a str; 6],
     /// 吸附標示的文字
     pub snap_labels: SnapLabels<'a>,
+    /// 任意解析度離屏截圖請求（0.30.6），消費一次。
+    pub capture: Option<CaptureRequest>,
 }
 
 pub enum ViewportEvent {
@@ -584,6 +590,7 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
             feature_arrow: params.feature_arrow,
             new_meshes: Arc::new(new_meshes),
             active_keys: Arc::new(active_keys),
+            capture: params.capture,
         },
     );
     ui.painter().add(cb);

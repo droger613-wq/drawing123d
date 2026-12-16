@@ -6,6 +6,14 @@ ok = "確定"
 
 [dialog.shot]
 filter = "PNG 圖片"
+title = "截圖解析度"
+note = "以所選解析度重新計算 3D 畫面後存成 PNG，超過目前顯示解析度也會清晰；寬高比例與畫面不同時，取景範圍會跟著改變。"
+width = "寬"
+height = "高"
+keep_aspect = "維持目前畫面比例"
+presets = "常用解析度"
+current = "目前顯示 {w}×{h}"
+invalid = "每邊需在 16 到 8192 之間，總像素不超過 33554432（約 32MP）"
 
 [err]
 no_selection = "請先選取物件"
@@ -19,6 +27,7 @@ no_selection = "請先選取要複製的物體"
 [err.shot]
 empty = "畫面範圍是空的"
 failed = "截圖儲存失敗：{error}"
+timeout = "等待 GPU 讀回逾時"
 
 [menu.display]
 general = "一般"
@@ -49,18 +58,8 @@ redo = "重做"
 undo = "復原"
 
 [menu.file]
-export_3mf = "匯出 3MF（所選物件）…"
-export_glb = "匯出 GLB（所選物件）…"
-export_2d_dxf = "匯出目前視圖為 2D DXF…"
-export_2d_svg = "匯出目前視圖為 2D SVG…"
-export_step = "匯出 STEP…"
-export_stl = "匯出 STL…"
-import_123dx = "匯入 .123dx…"
-import_glb = "匯入 GLB…"
-import_2d = "匯入 2D（SVG／DXF）…"
-import_step = "匯入 STEP…"
-import_step_assembly = "匯入 STEP 組裝…"
-import_stl = "匯入 STL…"
+export = "匯出…"
+import = "匯入…"
 label = "檔案"
 new = "開新檔案"
 open = "開啟專案…"
@@ -339,7 +338,7 @@ label = "縮放"
 tip = "縮放（S）"
 
 [tool.screenshot]
-tip = "截圖：把目前 3D 畫面存成 PNG"
+tip = "截圖：選解析度後把 3D 畫面存成 PNG（可超過顯示解析度）"
 
 [tool.select]
 label = "物件樹"
@@ -1198,6 +1197,7 @@ drag_body_solve_failed = "放開時求解不收斂，已還原拖曳前狀態"
 drag_cancelled = "已取消拖曳"
 
 [dialog.filter]
+all_import = "所有支援格式 (STL / STEP / .123dx / SVG / DXF / GLB)"
 project = "Drawing123D 專案"
 stl = "STL 網格"
 step = "STEP 實體檔"
@@ -1209,6 +1209,24 @@ font = "字型檔 (TTF / OTF / TTC)"
 
 [dialog.import2d]
 filter = "2D 向量檔 (SVG / DXF)"
+
+[dialog.step_import]
+title = "匯入 STEP"
+prompt = "「{file}」要以哪種方式匯入？"
+general = "一般匯入"
+general_sub = "每個零件變成一般實體，可直接編輯"
+assembly = "組裝匯入"
+assembly_sub = "建立組裝節點，實例共用零件原型，可用爆炸圖散開看"
+
+[dialog.export_format]
+title = "匯出格式"
+note = "匯出所選物件（未選取時全部）；2D SVG／DXF 匯出目前視圖。產生後再選儲存位置與檔名。"
+stl = "STL（網格，給切片軟體）"
+step = "STEP（實體）"
+"3mf" = "3MF（多物件＋名稱＋顏色，給切片軟體）"
+glb = "GLB（多物件＋PBR 材質，給 Web 3D）"
+svg = "2D SVG（目前視圖）"
+dxf = "2D DXF（目前視圖）"
 
 [dialog.svg_source]
 title = "選擇 SVG 檔案來源"
@@ -1510,6 +1528,7 @@ read_failed = "匯入失敗：無法讀取檔案（{e}）"
 glb_failed = "匯入 GLB 失敗：{e}"
 stl_failed = "讀取 STL 失敗：{e}"
 step_failed = "讀取 STEP 失敗：{e}"
+unsupported = "「{file}」不是支援的匯入格式（STL／STEP／.123dx／SVG／DXF／GLB）"
 
 [msg.assembly]
 cancelled = "已取消匯入組裝"
@@ -1572,6 +1591,7 @@ glb_running = "正在匯出 GLB…"
 [err.export]
 no_2d = "沒有可匯出的 2D 幾何"
 no_solid = "沒有可匯出的實體"
+bad_ext = "「{file}」沒有可辨識的匯出副檔名：請在檔案類型下拉選格式，或在檔名加上副檔名（.stl／.step／.3mf／.glb／.svg／.dxf）"
 
 [help.toolbar]
 title = "工具列"
@@ -1643,11 +1663,11 @@ body = "• 從上方工具列「物件樹」下拉選「爆炸圖」開視窗�
 
 [help.step_assembly]
 title = "STEP 組裝匯入"
-body = "• 匯入 STEP 組裝會建立 Assembly 節點：幾何只存一份，各實例引用同一份。\n• 重新匯入會保留你改過的隱藏／顏色／名稱。\n• 目前名稱是扁平清單加「零件 #n」顯示名，原始檔的名稱／階層還沒讀進來。\n• 組裝實例可以配合爆炸圖滑桿散開看。"
+body = "• 「檔案」→「匯入…」選 STEP 檔後，在分流對話框選「組裝匯入」會建立 Assembly 節點：幾何只存一份，各實例引用同一份；選「一般匯入」則每個零件變成一般實體。\n• 重新匯入會保留你改過的隱藏／顏色／名稱。\n• 目前名稱是扁平清單加「零件 #n」顯示名，原始檔的名稱／階層還沒讀進來。\n• 組裝實例可以配合爆炸圖滑桿散開看。"
 
 [help.file]
 title = "檔案與匯出"
-body = "「檔案」選單可開啟／儲存專案、匯入 STL／STEP／.123dx／2D（SVG、DXF）／GLB、匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF。「匯出 3MF」（檔案選單、下方情境列或情境列「匯出」子選單）把所選物件（未選取時全部）匯出成 3MF：每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印。「匯出 GLB」（檔案選單或情境列「匯出」子選單）把所選物件匯出成 GLB（glTF 2.0）：每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具。「匯入 GLB」把 GLB 每個 primitive 變成一個網格物件（公尺 Y 朝上自動換算 mm Z 朝上），PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出 GLB 無損往返；動畫與骨骼不匯入。"
+body = "「檔案」選單可開啟／儲存專案；「匯入…」在選檔對話框下拉選格式（或直接選檔），依副檔名自動匯入 STL／STEP／.123dx／2D（SVG、DXF）／GLB，其中 STL 選檔後問假設單位、STEP 選檔後選一般匯入或組裝匯入；「匯出…」在存檔對話框下拉選格式，依副檔名匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF（網頁版先選格式再選儲存位置），匯出所選物件、未選取時全部。3MF 每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印，下方情境列也有「匯出 3MF」直接入口。GLB（glTF 2.0）每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具；匯入 GLB 把每個 primitive 變成一個網格物件（公尺 Y 朝上自動換算 mm Z 朝上），PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出 GLB 無損往返，動畫與骨骼不匯入。"
 
 [help.units]
 title = "單位切換"
@@ -1659,7 +1679,7 @@ body = "Drawing123D 可讓 AI 代理（例如 Muse、Codex）用指令列工具�
 
 [help.view]
 title = "視角"
-body = "右鍵拖拉旋轉、中鍵拖拉平移、滾輪縮放；右上角視角方塊；右側直列：平移、環繞、縮放、全部置中、顯示模式、顯示／隱藏、格線、截圖、貼齊開關。"
+body = "右鍵拖拉旋轉、中鍵拖拉平移、滾輪縮放；右上角視角方塊；右側直列：平移、環繞、縮放、全部置中、顯示模式、顯示／隱藏、格線、截圖、貼齊開關。截圖先跳解析度對話框（寬高可改、預設目前顯示解析度、常用預設），確認後以所選解析度重新計算 3D 畫面存成 PNG，超過顯示解析度也清晰；截圖不含視角方塊與尺寸文字等介面疊加。"
 
 [help.render]
 title = "材質與渲染"
@@ -1691,7 +1711,7 @@ body = "選一個實體、群組或草圖後按「智慧縮放」：物體上顯
 
 [help.import2d]
 title = "匯入 2D"
-body = "「檔案」→「匯入 2D（SVG／DXF）」。輪廓全部封閉時匯入為「2D 面」，可直接「拉伸面」或「轉為草圖」；含開放線段時匯入為一般草圖。SVG 會詢問來源軟體以決定尺寸比例。"
+body = "「檔案」→「匯入…」選 SVG／DXF 檔。輪廓全部封閉時匯入為「2D 面」，可直接「拉伸面」或「轉為草圖」；含開放線段時匯入為一般草圖。SVG 會詢問來源軟體以決定尺寸比例。"
 
 [help.mesh]
 title = "網格轉實體"
