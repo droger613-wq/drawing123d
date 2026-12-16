@@ -355,6 +355,16 @@ mod tests {
     use geom::anim::frames::FramesManifest;
     use serde_json::json;
 
+    /// 比對回傳的輸出資料夾（macOS 的暫存目錄 /var 實際是 /private/var）。
+    fn assert_same_dir(v: &serde_json::Value, expected: &std::path::Path) {
+        let got = std::path::PathBuf::from(v["out"].as_str().unwrap());
+        assert_eq!(
+            got.canonicalize().unwrap(),
+            expected.canonicalize().unwrap(),
+            "{v}"
+        );
+    }
+
     fn anim_project(dir: &std::path::Path) {
         project::save(&session::Session::default(), &dir.join("p.d123")).unwrap();
         let mut api = Api::new(Paths::rooted(dir).unwrap());
@@ -444,7 +454,7 @@ mod tests {
         let v = api.frames(&args("Door", "door")).unwrap();
         assert_eq!(v["reused"], 13, "{v}");
         assert_eq!(v["rendered"], 2);
-        assert_eq!(v["out"], out.display().to_string());
+        assert_same_dir(&v, &out);
         assert_eq!(pngs(&out).len(), 15);
         assert_eq!(std::fs::read(out.join("frame_0001.png")).unwrap(), keep);
 
@@ -452,7 +462,7 @@ mod tests {
         let mut b = args("Door", "door");
         b.fps = Some(json!("20"));
         let v = api.frames(&b).unwrap();
-        assert_eq!(v["out"], dir.join("door-2").display().to_string(), "{v}");
+        assert_same_dir(&v, &dir.join("door-2"));
         assert_eq!(v["frame_count"], 30);
         assert_eq!(pngs(&out).len(), 15);
 
@@ -461,7 +471,7 @@ mod tests {
         c.fps = Some(json!("5"));
         c.force = true;
         let v = api.frames(&c).unwrap();
-        assert_eq!(v["out"], out.display().to_string());
+        assert_same_dir(&v, &out);
         assert_eq!(pngs(&out).len(), 8);
     }
 
