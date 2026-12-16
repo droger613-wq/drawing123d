@@ -78,12 +78,12 @@ fn clip_json(scene: &AnimScene, clip: &AnimClip) -> Value {
         "duration": round6(total),
         "export_length": round6(export_length(clip.play.loop_mode, total, clip.play.export_repeats)),
         "controlled": clip.controlled(),
-        "actions": actions_json(&clip.actions, 0.0),
+        "actions": actions_json(scene, &clip.actions, 0.0),
         "diags": diags_json(&ev.diags),
     })
 }
 
-fn actions_json(list: &[AnimAction], origin: f64) -> Vec<Value> {
+fn actions_json(scene: &AnimScene, list: &[AnimAction], origin: f64) -> Vec<Value> {
     let spans = schedule_list(list, origin);
     list.iter()
         .zip(spans)
@@ -105,7 +105,10 @@ fn actions_json(list: &[AnimAction], origin: f64) -> Vec<Value> {
             });
             if let (ActionKind::Group { children }, Some(s)) = (&a.kind, span) {
                 v["motion"] = json!({ "type": "group" });
-                v["children"] = Value::Array(actions_json(children, s.start));
+                v["children"] = Value::Array(actions_json(scene, children, s.start));
+            }
+            if let ActionKind::Path(pm) = &a.kind {
+                v["path"] = crate::ops::anim::path_info(scene, pm);
             }
             v
         })

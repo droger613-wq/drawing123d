@@ -349,6 +349,65 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             );
             anim::exec(session, cmd)
         }
+        Op::AnimPathAdd {
+            clip_id,
+            targets,
+            segments,
+            auto_extend,
+            auto_orient,
+            join_tol,
+            closed_start,
+            base,
+            align_start,
+            orient,
+            name,
+            duration,
+            start,
+            delay,
+            easing,
+            reversed,
+        } => {
+            let tgs: Vec<geom::anim::AnimTarget> = targets.iter().map(anim::TargetSpec::target).collect();
+            // 沒指定走向的段落才自動判斷：任何一段寫了 reversed 就照使用者給的
+            let explicit = segments
+                .iter()
+                .any(|s| matches!(s, anim::PathSegSpec::Entity { reversed: Some(_), .. }));
+            let base_world = match base {
+                Some(b) => *b,
+                None => anim::default_base(&session.doc, &tgs, |f| {
+                    let out = kernel_api::GeometryKernel::mesh(kernel, &f.geom).ok()?;
+                    if out.mesh.positions.is_empty() {
+                        return None;
+                    }
+                    let b = crate::topology::world_bbox(&out.mesh, &f.world);
+                    Some((b.min, b.max))
+                }),
+            };
+            let cmd = anim::path_add(
+                &session.doc,
+                anim::PathAdd {
+                    clip_id,
+                    build: anim::PathBuild {
+                        targets: &tgs,
+                        segments: segments.iter().map(anim::PathSegSpec::seg).collect(),
+                        auto_orient: auto_orient.unwrap_or(!explicit),
+                        auto_extend: *auto_extend,
+                        join_tol: *join_tol,
+                        closed_start: *closed_start,
+                        base_world,
+                        align_start: *align_start,
+                        orient: orient.clone().unwrap_or_default(),
+                    },
+                    name: name.as_deref(),
+                    duration: *duration,
+                    start: *start,
+                    delay: *delay,
+                    easing: *easing,
+                    reversed: *reversed,
+                },
+            );
+            anim::exec(session, cmd)
+        }
         Op::AnimActionEdit {
             clip_id,
             action_id,

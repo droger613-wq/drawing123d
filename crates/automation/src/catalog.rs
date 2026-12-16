@@ -785,7 +785,7 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "anim_action_add",
-        summary: "在段落最後加入一筆動作，等同桌面版錄製一步（不改模型位置）。motion.type：move 平移 delta；rotate 繞 pivot、axis 轉 angle_deg（可超過 360°，正負有方向）；scale 沿物件自身三軸縮放 factor（pivot 省略＝各自原點）；pose 每個目標各自的變化 items（[{target:{kind:node,id}|{kind:instance,assembly_id,instance_id}, motion:{translate,axis,angle_deg,pivot,scale}}]）；dwell 停留。向量與樞軸在 frame 參照系中：parent（預設，父群組或組裝座標，跟著父層走）、local（物件開始時的局部軸）、world。start：after_previous（預設，等前一組完成）或 with_previous（與上一筆同時，形成平行組）。第一次被帶動的物件以目前模型位置作為段落起始姿態。新動作 id 出現在 created。",
+        summary: "在段落最後加入一筆動作，等同桌面版錄製一步（不改模型位置）。motion.type：move 平移 delta；rotate 繞 pivot、axis 轉 angle_deg（可超過 360°，正負有方向）；scale 沿物件自身三軸縮放 factor（pivot 省略＝各自原點）；pose 每個目標各自的變化 items（[{target:{kind:node,id}|{kind:instance,assembly_id,instance_id}, motion:{translate,axis,angle_deg,pivot,scale}}]）；dwell 停留（沿路徑移動用 anim_path_add）。向量與樞軸在 frame 參照系中：parent（預設，父群組或組裝座標，跟著父層走）、local（物件開始時的局部軸）、world。start：after_previous（預設，等前一組完成）或 with_previous（與上一筆同時，形成平行組）。第一次被帶動的物件以目前模型位置作為段落起始姿態。新動作 id 出現在 created。",
         params: &[
             p("clip_id", "string", true, "段落 id（anim_clip_add 的 created 或別名）"),
             p("motion", "object", true, "動作內容，例如 {\"type\":\"rotate\",\"axis\":[0,0,1],\"angle_deg\":90,\"pivot\":[0,0,0]}、{\"type\":\"move\",\"delta\":[0,-300,0]}、{\"type\":\"scale\",\"factor\":[2,2,2]}、{\"type\":\"dwell\"}"),
@@ -955,6 +955,29 @@ pub const OPS: &[OpDoc] = &[
             p("action_id", "string", false, "要重新產生的爆炸動作 id（要同時給 clip_id）"),
         ],
         example: r#"{"op":"anim_from_explode","percent":100,"duration":2,"name":"爆炸展示","as":"爆炸"}"#,
+    },
+    OpDoc {
+        name: "anim_path_add",
+        summary: "沿路徑移動（加到段落最後）：依序列出草圖圖元串成一條路徑，可跨多張草圖、不同平面，所以途中可以換方向。圖元 id 用 info 查草圖的 entities。各段走向預設自動判斷（任何一段寫了 reversed 就照你給的）；兩段端點相距超過 join_tol 會回錯誤並指出段號與距離，不會自動補線，要接就在兩段之間放 {\"kind\":\"bridge\"}（只屬於動畫的直線）。多個目標共用一個基準點（預設所有目標的包圍盒中心），整組一起移動、彼此間距不變。align_start 為 true 時基準點先對齊路徑起點，false（預設）保留目前偏移、路徑形狀平移到基準點。orient 預設固定朝向；{\"mode\":\"tangent\",\"forward\":[0,1,0],\"up\":[0,0,1]} 沿切線轉向（forward 是物件的前進軸、up 是世界向上軸）。草圖之後改形狀，動畫會跟著新形狀；斷開或刪除時 query --anim 會標出。新動作 id 出現在 created。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("targets", "array", true, "目標，寫法同 anim_action_add"),
+            p("segments", "array", true, "依序的路徑段：{\"sketch_id\":…,\"entity_id\":…,\"reversed\":false} 或 {\"kind\":\"bridge\"}"),
+            p("auto_extend", "bool", false, "從最後一段往後自動串接相接的圖元（跨草圖，遇分岔、斷點或閉環停）").default("false"),
+            p("auto_orient", "bool", false, "自動判斷每段走向（省略＝沒有任何一段寫 reversed 時才自動）"),
+            p("join_tol", "f64", false, "端點接合容差（mm）").default("0.01"),
+            p("closed_start", "f64", false, "閉環路徑的起點（沿弧長比例 0 到 1）").default("0"),
+            p("base", "[f64;3]", false, "基準點（世界座標，以模型目前位置；省略＝目標包圍盒中心）"),
+            p("align_start", "bool", false, "基準點先對齊路徑起點").default("false"),
+            p("orient", "object", false, "朝向：{\"mode\":\"fixed\"} 或 {\"mode\":\"tangent\",\"forward\":[0,1,0],\"up\":[0,0,1]}"),
+            p("name", "string", false, "動作名稱"),
+            p("duration", "f64", false, "時長（秒，大於 0）").default("1"),
+            p("start", "string", false, "after_previous（預設）或 with_previous").values(&["after_previous", "with_previous"]),
+            p("delay", "f64", false, "延遲（秒）").default("0"),
+            p("easing", "string", false, "速度曲線，控制時間與行進距離的關係").values(&["linear", "ease_in_out"]),
+            p("reversed", "bool", false, "反向走（從終點走回起點）").default("false"),
+        ],
+        example: r#"{"op":"anim_path_add","clip_id":"$送料","targets":[{"id":"$盒子"}],"segments":[{"sketch_id":"$水平軌道","entity_id":"e1"},{"sketch_id":"$垂直彎道","entity_id":"e1"}],"align_start":true,"duration":3}"#,
     },
     OpDoc {
         name: "undo",

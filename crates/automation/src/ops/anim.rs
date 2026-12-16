@@ -7,10 +7,12 @@
 //! 例外，它就是把姿態寫回模型）。
 
 use crate::{ApiError, Code};
+use geom::Vec3;
 use geom::anim::edit;
 use geom::anim::{
-    ActionKind, AnimAction, AnimClip, AnimScene, AnimTarget, Easing, LoopMode, PlaySettings,
-    RefFrame, StartPose, StartRule,
+    ActionKind, AnimAction, AnimClip, AnimDiag, AnimScene, AnimTarget, DiagCode, Easing, LoopMode,
+    PathMotion, PathOrient, PathSeg, PlaySettings, RefFrame, StartPose, StartRule,
+    default_chord_tol, default_join_tol, math, path,
 };
 use serde::Deserialize;
 use doc::Doc;
@@ -123,6 +125,7 @@ pub fn action_add(doc: &Doc, a: ActionAdd<'_>) -> Result<Command, ApiError> {
     };
     let scene = doc.anim_scene_nodes();
     check_exists(&scene, &action)?;
+    check_path(doc, &action)?;
     clip.actions.push(action);
     sync_start_poses(&mut clip, &scene);
     Ok(Command::UpsertAnimClip { clip })
@@ -130,11 +133,6 @@ pub fn action_add(doc: &Doc, a: ActionAdd<'_>) -> Result<Command, ApiError> {
 
 fn check_motion(kind: &ActionKind) -> Result<(), ApiError> {
     match kind {
-        ActionKind::Path(_) => Err(ApiError::new(
-            Code::Schema,
-            "沿路徑移動要用 anim_path_add（之後版本），這裡支援 move、rotate、scale、pose、dwell",
-        )
-        .with_field("motion")),
         ActionKind::Group { .. } => {
             Err(ApiError::new(Code::Schema, "合併動作要用 anim_group，不能直接加入").with_field("motion"))
         }
@@ -322,6 +320,7 @@ pub fn action_edit(doc: &Doc, e: ActionEdit<'_>) -> Result<Command, ApiError> {
     let scene = doc.anim_scene_nodes();
     if e.targets.is_some() || e.motion.is_some() {
         check_exists(&scene, &a)?;
+        check_path(doc, &a)?;
     }
     commit(doc, clip)
 }
@@ -336,7 +335,11 @@ pub fn replace_action(doc: &Doc, clip_id: &str, action: AnimAction) -> Result<Co
     check_delay(action.delay)?;
     check_targets_needed(&action.kind, &action.targets)?;
     check_exists(&doc.anim_scene_nodes(), &action)?;
-    *edit::action_at_mut(&mut clip.actions, &path).expect("path checked") = action;
+    let old = edit::action_at_mut(&mut clip.actions, &path).expect("path checked");
+    if old.kind != action.kind || old.targets != action.targets {
+        check_path(doc, &action)?;
+    }
+    *old = action;
     commit(doc, clip)
 }
 
@@ -506,7 +509,7 @@ pub fn clip_reorder(doc: &Doc, clip_id: &str, index: usize) -> Result<Command, A
 /// 建立反向段落（開門→關門）：從原段末姿態開始，時間對應 `T − t`。
 pub fn clip_reverse(doc: &Doc, clip_id: &str, name: Option<&str>) -> Result<(Command, Vec<String>), ApiError> {
     let clip = get_clip(doc, clip_id)?;
-    let scene = doc.anim_scene_nodes();
+    let scene = doc.anim_scene();
     let (mut rev, diags) = edit::reverse_clip(&scene, &clip);
     rev.id = doc::new_id("clip");
     rev.name = name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| copy_name(&clip.name, "（反向）"));
@@ -615,6 +618,296 @@ pub fn apply_pose(doc: &Doc, clip_id: &str, t: f64) -> Result<Command, ApiError>
         return Err(not_found(clip_id));
     }
     Ok(Command::ApplyAnimPose { clip_id: clip_id.to_owned(), t })
+}
+
+// ───────────────────────── 沿路徑移動（M1c） ─────────────────────────
+
+/// `anim_path_add` 的一段：草圖圖元，或 `{"kind":"bridge"}`（只屬於動畫的直線）。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum PathSegSpec {
+    Bridge { kind: BridgeKind },
+    Entity {
+        sketch_id: String,
+        entity_id: String,
+        #[serde(default)]
+        reversed: Option<bool>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BridgeKind {
+    Bridge,
+}
+
+impl PathSegSpec {
+    pub fn seg(&self) -> PathSeg {
+        match self {
+            Self::Bridge { .. } => PathSeg::Bridge,
+            Self::Entity { sketch_id, entity_id, reversed } => PathSeg::Entity {
+                sketch_id: sketch_id.clone(),
+                entity_id: entity_id.clone(),
+                reversed: reversed.unwrap_or(false),
+            },
+        }
+    }
+}
+
+/// 組出路徑的設定。`base_world` 是基準點（世界座標，模型目前位置）；
+/// 呼叫端沒指定時用 [`default_base`] 算目標的包圍盒中心。
+pub struct PathBuild<'a> {
+    pub targets: &'a [AnimTarget],
+    pub segments: Vec<PathSeg>,
+    /// 自動判斷每段走向（依點選順序與相接端點）。
+    pub auto_orient: bool,
+    /// 從最後一段往後自動串接（跨草圖找相接端點，遇分岔、斷點或閉環停）。
+    pub auto_extend: bool,
+    pub join_tol: Option<f64>,
+    pub closed_start: Option<f64>,
+    pub base_world: Vec3,
+    pub align_start: bool,
+    pub orient: PathOrient,
+}
+
+/// 目標的預設基準點：所有目標實體的世界包圍盒中心（多件共用一點）。
+/// `bbox` 回傳單一實體的世界外框；拿不到外框（例如只有草圖）時用第一個目標的原點。
+pub fn default_base(
+    doc: &Doc,
+    targets: &[AnimTarget],
+    mut bbox: impl FnMut(&doc::FlatSolid<'_>) -> Option<([f64; 3], [f64; 3])>,
+) -> Vec3 {
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    let mut any = false;
+    for f in doc.anim_target_flats(targets) {
+        if let Some((a, b)) = bbox(&f) {
+            any = true;
+            for i in 0..3 {
+                min[i] = min[i].min(a[i]);
+                max[i] = max[i].max(b[i]);
+            }
+        }
+    }
+    if any {
+        return [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0, (min[2] + max[2]) / 2.0];
+    }
+    let scene = doc.anim_scene_nodes();
+    targets
+        .first()
+        .and_then(|t| scene.rest_world(t))
+        .map(|m| math::origin(&m))
+        .unwrap_or([0.0; 3])
+}
+
+/// 依設定組出路徑動作內容（自動走向、自動串接、基準點換成第一個目標的局部座標），
+/// 並檢查能否串成一條路徑。
+pub fn build_path(doc: &Doc, b: PathBuild<'_>) -> Result<PathMotion, ApiError> {
+    let Some(first) = b.targets.first() else {
+        return Err(ApiError::new(Code::Schema, "沿路徑移動至少要有一個目標").with_field("targets"));
+    };
+    if b.segments.is_empty() {
+        return Err(ApiError::new(Code::Schema, "路徑至少要有一段草圖圖元").with_field("segments"));
+    }
+    let join_tol = b.join_tol.unwrap_or_else(default_join_tol);
+    if !join_tol.is_finite() || join_tol < 0.0 {
+        return Err(ApiError::new(Code::Schema, "接合容差 join_tol 必須大於等於 0 mm").with_field("join_tol"));
+    }
+    let closed_start = b.closed_start.unwrap_or(0.0);
+    if !(0.0..1.0).contains(&closed_start) {
+        return Err(ApiError::new(Code::Schema, "閉環起點 closed_start 是 0 到 1 之間的比例").with_field("closed_start"));
+    }
+    if let PathOrient::Tangent { forward, up, .. } = &b.orient
+        && (math::normalize(*forward).is_none() || math::normalize(*up).is_none())
+    {
+        return Err(ApiError::new(Code::Schema, "前進軸與向上軸不能是零向量").with_field("orient"));
+    }
+    let scene = doc.anim_scene();
+    let mut segs = b.segments;
+    if b.auto_extend {
+        path::auto_extend(&mut segs, &scene, join_tol);
+    }
+    if b.auto_orient {
+        // 插入直線兩邊各自串接：每一串分開判斷走向
+        let mut start = 0;
+        for i in 0..=segs.len() {
+            if i == segs.len() || matches!(segs[i], PathSeg::Bridge) {
+                if start < i {
+                    path::orient_segments(&mut segs[start..i], &scene);
+                }
+                start = i + 1;
+            }
+        }
+    }
+    let rest = scene.rest_world(first).ok_or_else(|| {
+        ApiError::new(Code::NotFound, "找不到動畫目標物件").with_field("targets")
+    })?;
+    let inv = math::inverse(&rest).ok_or_else(|| {
+        ApiError::new(Code::Op, "第一個目標的位置矩陣無法反轉（縮放為 0？）").with_field("targets")
+    })?;
+    let pm = PathMotion {
+        segments: segs,
+        closed_start,
+        join_tol,
+        chord_tol: default_chord_tol(),
+        base_local: math::transform_point(&inv, b.base_world),
+        align_start: b.align_start,
+        orient: b.orient,
+    };
+    check_path_motion(doc, &scene, b.targets, &pm)?;
+    Ok(pm)
+}
+
+/// 路徑動作的檢查：圖元存在、相接（不自動補線）、不是零長度、沒有循環參照。
+fn check_path(doc: &Doc, action: &AnimAction) -> Result<(), ApiError> {
+    let ActionKind::Path(pm) = &action.kind else {
+        return Ok(());
+    };
+    if action.targets.is_empty() {
+        return Err(ApiError::new(Code::Schema, "沿路徑移動至少要有一個目標").with_field("targets"));
+    }
+    check_path_motion(doc, &doc.anim_scene(), &action.targets, pm)
+}
+
+fn check_path_motion(doc: &Doc, scene: &AnimScene, targets: &[AnimTarget], pm: &PathMotion) -> Result<(), ApiError> {
+    let _ = doc;
+    let (resolved, diags) = path::resolve_path(pm, scene, "");
+    if let Some(d) = diags.iter().find(|d| d.code != DiagCode::SharpCorner) {
+        return Err(path_error(d, pm));
+    }
+    if resolved.is_none() {
+        return Err(ApiError::new(Code::Op, "路徑無法求值").with_field("segments"));
+    }
+    for seg in &pm.segments {
+        if let PathSeg::Entity { sketch_id, .. } = seg
+            && let Some(owner) = scene.sketches.get(sketch_id).and_then(|s| s.owner.clone())
+            && targets.iter().any(|t| scene.is_ancestor_or_self(t, &owner))
+        {
+            return Err(ApiError::new(
+                Code::Op,
+                format!("路徑草圖 {sketch_id} 會被目標本身帶動，形成循環參照"),
+            )
+            .with_hint("改選不在目標底下的草圖當路徑")
+            .with_field("segments"));
+        }
+    }
+    Ok(())
+}
+
+/// 路徑診斷轉成錯誤（段號從 1 起算，與介面一致）。
+pub fn path_error(d: &AnimDiag, pm: &PathMotion) -> ApiError {
+    match d.code {
+        DiagCode::PathGap => {
+            let parts: Vec<&str> = d.detail.split('|').collect();
+            let (a, b, gap) = (
+                parts.first().copied().unwrap_or("?"),
+                parts.get(1).copied().unwrap_or("?"),
+                parts.get(2).copied().unwrap_or("?"),
+            );
+            ApiError::new(
+                Code::Op,
+                format!("路徑在第 {a} 段與第 {b} 段之間斷開，相距 {gap} mm，超過接合容差 {} mm", pm.join_tol),
+            )
+            .with_hint("可調整順序、把某段 reversed 反向，或在兩段之間插入 {\"kind\":\"bridge\"}（只屬於動畫的直線）；不會自動補線")
+            .with_field("segments")
+        }
+        DiagCode::MissingPathEntity => {
+            let mut it = d.detail.splitn(2, ' ');
+            let n = it.next().unwrap_or("?");
+            let what = it.next().unwrap_or("");
+            ApiError::new(Code::NotFound, format!("路徑第 {n} 段找不到草圖圖元：{what}"))
+                .with_hint("用 info 查草圖的 entities 取得圖元 id")
+                .with_field("segments")
+        }
+        _ if d.detail.starts_with("bridge") => ApiError::new(
+            Code::Schema,
+            "插入的直線（bridge）要放在兩段草圖圖元之間，且不能連續兩段",
+        )
+        .with_field("segments"),
+        _ => ApiError::new(Code::Op, "路徑長度為零").with_field("segments"),
+    }
+}
+
+/// 路徑資訊（query --anim 與桌面版用）：長度、是否閉環、尖角位置，或斷開的原因。
+pub fn path_info(scene: &AnimScene, pm: &PathMotion) -> serde_json::Value {
+    let (resolved, diags) = path::resolve_path(pm, scene, "");
+    match resolved {
+        Some(p) => serde_json::json!({
+            "ok": true,
+            "length": crate::topology::round6(p.length),
+            "closed": p.closed,
+            "segments": pm.segments.len(),
+            "start": p.pts.first().map(|v| v.map(crate::topology::round6)),
+            "end": p.pts.last().map(|v| v.map(crate::topology::round6)),
+            "corners": p.corners.iter().map(|c| crate::topology::round6(*c)).collect::<Vec<_>>(),
+        }),
+        None => {
+            let msg = diags.first().map(|d| path_error(d, pm).message).unwrap_or_default();
+            serde_json::json!({ "ok": false, "segments": pm.segments.len(), "error": msg })
+        }
+    }
+}
+
+/// `anim_path_add`：組出路徑並加到段落最後。
+pub struct PathAdd<'a> {
+    pub clip_id: &'a str,
+    pub build: PathBuild<'a>,
+    pub name: Option<&'a str>,
+    pub duration: Option<f64>,
+    pub start: Option<StartRule>,
+    pub delay: Option<f64>,
+    pub easing: Option<Easing>,
+    pub reversed: bool,
+}
+
+pub fn path_add(doc: &Doc, a: PathAdd<'_>) -> Result<Command, ApiError> {
+    if doc.anim_clip(a.clip_id).is_none() {
+        return Err(not_found(a.clip_id));
+    }
+    let specs: Vec<TargetSpec> = a
+        .build
+        .targets
+        .iter()
+        .map(|t| match t {
+            AnimTarget::Node { id } => TargetSpec::Node { id: id.clone() },
+            AnimTarget::Instance { assembly_id, instance_id } => TargetSpec::Instance {
+                assembly_id: assembly_id.clone(),
+                instance_id: instance_id.clone(),
+            },
+        })
+        .collect();
+    check_exists(
+        &doc.anim_scene_nodes(),
+        &AnimAction {
+            id: String::new(),
+            name: String::new(),
+            targets: a.build.targets.to_vec(),
+            frame: RefFrame::World,
+            kind: ActionKind::Dwell,
+            duration: 1.0,
+            start: StartRule::default(),
+            delay: 0.0,
+            easing: Easing::default(),
+            disabled: false,
+            reversed: false,
+        },
+    )?;
+    let pm = build_path(doc, a.build)?;
+    action_add(
+        doc,
+        ActionAdd {
+            clip_id: a.clip_id,
+            motion: &ActionKind::Path(pm),
+            targets: &specs,
+            name: a.name,
+            frame: Some(RefFrame::World),
+            duration: a.duration,
+            start: a.start,
+            delay: a.delay,
+            easing: a.easing,
+            reversed: a.reversed,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -1011,5 +1304,173 @@ mod tests {
         project::save(&session::Session::default(), &dir.join("e.d123")).unwrap();
         let e = run(&dir, "e.d123", vec![json!({"op": "anim_from_explode"})]).unwrap_err();
         assert_eq!(e.code, Code::Op);
+    }
+
+    /// 規劃 5.4 驗收：兩個相距 100 mm 的零件沿水平直線進入另一張垂直草圖的圓弧。
+    fn path_scene(dir: &Path) -> [String; 5] {
+        project::save(&session::Session::default(), &dir.join("p.d123")).unwrap();
+        let r = run(
+            dir,
+            "p.d123",
+            vec![
+                json!({"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 20, "h": 20}, "pos": [-50, 0, 0], "as": "a"}),
+                json!({"op": "add_prim", "kind": "box", "params": {"w": 20, "d": 20, "h": 20}, "pos": [-150, 0, 0], "as": "b"}),
+                json!({"op": "add_sketch", "name": "水平軌道", "entities": [{"type": "line", "a": [0, 0], "b": [200, 0]}], "as": "h"}),
+                json!({"op": "add_sketch", "name": "垂直彎道", "rot_deg": [90, 0, 0],
+                    "entities": [{"type": "arc", "c": [200, 100], "r": 100, "a0_deg": -90, "a1_deg": 0}], "as": "v"}),
+                json!({"op": "anim_clip_add", "name": "送料", "as": "c"}),
+                json!({"op": "anim_path_add", "clip_id": "$c", "targets": [{"id": "$a"}, {"id": "$b"}],
+                    "segments": [{"sketch_id": "$h", "entity_id": "e_1"}, {"sketch_id": "$v", "entity_id": "e_1"}],
+                    "align_start": true, "orient": {"mode": "tangent", "forward": [1, 0, 0], "up": [0, 0, 1]},
+                    "duration": 3, "as": "p"}),
+            ],
+        )
+        .unwrap();
+        let al = |k: &str| r["aliases"][k][0].as_str().unwrap().to_owned();
+        [al("c"), al("a"), al("b"), al("h"), al("v")]
+    }
+
+    /// 在目前結果上試跑一批指令，預期失敗，不影響 out.d123。
+    fn fails(dir: &Path, ops: Vec<Value>) -> crate::ApiError {
+        std::fs::copy(dir.join("out.d123"), dir.join("t.d123")).unwrap();
+        api(dir)
+            .run(&RunArgs { file: "t.d123".into(), ops, out: Some("t2.d123".into()), force: true, ..Default::default() })
+            .unwrap_err()
+    }
+
+    fn pos(v: &Value, id: &str) -> [f64; 3] {
+        let p = &world_of(v, id)["pos"];
+        [p[0].as_f64().unwrap(), p[1].as_f64().unwrap(), p[2].as_f64().unwrap()]
+    }
+
+    fn rot(v: &Value, id: &str) -> [f64; 3] {
+        let p = &world_of(v, id)["rot_deg"];
+        [p[0].as_f64().unwrap(), p[1].as_f64().unwrap(), p[2].as_f64().unwrap()]
+    }
+
+    fn near(a: [f64; 3], b: [f64; 3], tol: f64) -> bool {
+        (0..3).all(|i| (a[i] - b[i]).abs() < tol)
+    }
+
+    #[test]
+    fn 沿路徑移動_兩件跨平面_間距不變_不翻面_反向與跳播一致() {
+        let dir = test_dir("anim-path");
+        let [clip, ia, ib, _, _] = path_scene(&dir);
+        let ids = [ia.as_str(), ib.as_str()];
+        let a = |v: &Value| pos(v, ids[0]);
+        let b = |v: &Value| pos(v, ids[1]);
+        // 對齊起點：第一格就在路徑起點（兩件共同包圍盒中心在 (-100,0,10)）
+        let v0 = pose(&dir, &clip, 0.0);
+        assert!(near(a(&v0), [50.0, 0.0, -10.0], 1e-6), "{:?}", a(&v0));
+        assert!(near(b(&v0), [-50.0, 0.0, -10.0], 1e-6));
+        let mut prev_rot = 0.0;
+        for k in 0..=60 {
+            let t = 3.0 * k as f64 / 60.0;
+            let v = pose(&dir, &clip, t);
+            let d = ((0..3).map(|i| (a(&v)[i] - b(&v)[i]).powi(2)).sum::<f64>()).sqrt();
+            assert!((d - 100.0).abs() < 1e-6, "t={t} 間距 {d}");
+            // 繞 Y 的角度從 0 單調轉到 -90，沒有突然翻面
+            let ry = rot(&v, ids[0])[1];
+            assert!(ry <= prev_rot + 1e-6 && prev_rot - ry < 10.0, "t={t} {prev_rot} → {ry}");
+            prev_rot = ry;
+        }
+        let end = pose(&dir, &clip, 3.0);
+        assert!((rot(&end, ids[0])[1] + 90.0).abs() < 1e-3);
+        // 基準點到達弧終點 (300,0,100)；a 在基準點前方 50 mm（轉向後朝 +Z）、下方 10 mm（轉向後朝 +X）
+        assert!(near(a(&end), [310.0, 0.0, 150.0], 1e-3), "{:?}", a(&end));
+        // 反向段落在 t 秒的姿態等於原段落在 3−t 秒（跳播與順播都是同一個函式）
+        let r = more(&dir, vec![json!({"op": "anim_clip_reverse", "clip_id": clip, "name": "退料", "as": "r"})]).unwrap();
+        let rev = r["aliases"]["r"][0].as_str().unwrap().to_owned();
+        for t in [0.0, 0.4, 1.5, 2.2, 3.0] {
+            let f = pose(&dir, &clip, 3.0 - t);
+            let g = pose(&dir, &rev, t);
+            for id in ids {
+                assert!(near(pos(&f, id), pos(&g, id), 1e-6), "t={t} {id} {:?} {:?}", pos(&f, id), pos(&g, id));
+                assert!(near(rot(&f, id), rot(&g, id), 1e-6), "t={t} {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn 沿路徑移動_改草圖跟著變_斷開報段號與距離_刪除標示失效() {
+        let dir = test_dir("anim-path-edit");
+        let [clip, ia, _, kh, kv] = path_scene(&dir);
+        // 改第二張草圖：路徑跟著新形狀
+        more(&dir, vec![json!({"op": "set_sketch_entities", "id": kv,
+            "entities": [{"type": "arc", "c": [200, 50], "r": 50, "a0_deg": -90, "a1_deg": 0}]})])
+        .unwrap();
+        let c = &clip_list(&dir)["clips"][0];
+        assert_eq!(c["actions"][0]["path"]["ok"], true);
+        assert_eq!(c["actions"][0]["path"]["end"], json!([250.0, 0.0, 50.0]));
+        let end = pose(&dir, &clip, 3.0);
+        assert!(near(pos(&end, &ia), [260.0, 0.0, 100.0], 1e-3), "{:?}", pos(&end, &ia));
+        // 把弧移開 0.5 mm：段落保留，query 標出斷在第 1、2 段
+        more(&dir, vec![json!({"op": "set_sketch_entities", "id": kv,
+            "entities": [{"type": "arc", "c": [200.5, 50], "r": 50, "a0_deg": -90, "a1_deg": 0}]})])
+        .unwrap();
+        let c = &clip_list(&dir)["clips"][0];
+        let info = &c["actions"][0]["path"];
+        assert_eq!(info["ok"], false);
+        let msg = info["error"].as_str().unwrap();
+        assert!(msg.contains("第 1 段與第 2 段") && msg.contains("0.5"), "{msg}");
+        assert_eq!(c["diags"][0]["code"], "path_gap");
+        // 新加的路徑斷開時直接回錯誤，不會自動補線；插入直線就能用
+        let seg = |s: &str| json!({"sketch_id": s, "entity_id": "e_1"});
+        let e = fails(&dir, vec![json!({"op": "anim_path_add", "clip_id": clip, "targets": [{"id": ia}],
+            "segments": [seg(&kh), seg(&kv)]})]);
+        assert_eq!(e.code, Code::Op);
+        assert!(e.message.contains("相距 0.5"), "{}", e.message);
+        more(&dir, vec![json!({"op": "anim_path_add", "clip_id": clip, "targets": [{"id": ia}],
+            "segments": [seg(&kh), {"kind": "bridge"}, seg(&kv)]})])
+        .unwrap();
+        // 刪除草圖：動作保留，標示失效
+        more(&dir, vec![json!({"op": "delete", "ids": [kv]})]).unwrap();
+        let c = &clip_list(&dir)["clips"][0];
+        assert_eq!(c["actions"].as_array().unwrap().len(), 2);
+        assert!(c["actions"][1]["path"]["error"].as_str().unwrap().contains("找不到草圖圖元"));
+        // 找不到圖元、循環參照
+        let e = fails(&dir, vec![json!({"op": "anim_path_add", "clip_id": clip, "targets": [{"id": ia}],
+            "segments": [seg("k_99")]})]);
+        assert_eq!(e.code, Code::NotFound);
+        let e = fails(&dir, vec![json!({"op": "anim_path_add", "clip_id": clip, "targets": [{"id": kh}],
+            "segments": [seg(&kh)]})]);
+        assert!(e.message.contains("循環參照"), "{}", e.message);
+    }
+
+    #[test]
+    fn 沿路徑移動_自動串接與保留目前偏移() {
+        let dir = test_dir("anim-path-auto");
+        project::save(&session::Session::default(), &dir.join("p.d123")).unwrap();
+        let r = run(
+            &dir,
+            "p.d123",
+            vec![
+                json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 10, "h": 10}, "pos": [0, 0, 50], "as": "a"}),
+                // 三段折線分在兩張草圖：第二段畫成反方向，自動判斷走向
+                json!({"op": "add_sketch", "entities": [{"type": "line", "a": [0, 0], "b": [100, 0]},
+                    {"type": "line", "a": [100, 100], "b": [100, 0]}], "as": "s1"}),
+                json!({"op": "add_sketch", "pos": [0, 0, 0], "rot_deg": [90, 0, 0],
+                    "entities": [{"type": "line", "a": [0, 0], "b": [0, 80]}], "as": "s2"}),
+                json!({"op": "anim_clip_add", "name": "走", "as": "c"}),
+            ],
+        )
+        .unwrap();
+        let clip = r["aliases"]["c"][0].as_str().unwrap().to_owned();
+        let s1 = r["aliases"]["s1"][0].as_str().unwrap().to_owned();
+        let a = r["aliases"]["a"][0].as_str().unwrap().to_owned();
+        // 只給第一段，auto_extend 串到第二段（第三段在 x=0 起點，不相接就停）
+        more(&dir, vec![json!({"op": "anim_path_add", "clip_id": clip, "targets": [{"id": a}],
+            "segments": [{"sketch_id": s1, "entity_id": "e_1"}], "auto_extend": true, "duration": 2})])
+        .unwrap();
+        let c = &clip_list(&dir)["clips"][0];
+        let m = &c["actions"][0]["motion"];
+        assert_eq!(m["segments"].as_array().unwrap().len(), 2);
+        assert_eq!(m["segments"][1]["reversed"], true);
+        assert_eq!(c["actions"][0]["path"]["length"], 200.0);
+        // 保留目前偏移：形狀平移到基準點，起點不跳
+        let v0 = pose(&dir, &clip, 0.0);
+        let v1 = pose(&dir, &clip, 2.0);
+        let p0 = pos(&v0, &a);
+        assert!(near(pos(&v1, &a), [p0[0] + 100.0, p0[1] + 100.0, p0[2]], 1e-6));
     }
 }

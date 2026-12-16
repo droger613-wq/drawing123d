@@ -258,7 +258,10 @@ impl<'a> Evaluator<'a> {
             return;
         };
         let u = e.span.progress(t);
-        if !e.reversed && u <= 0.0 {
+        // 對齊起點的路徑在開始那一刻就已經在路徑起點（第一格不會停在原位）
+        let aligned_at_start =
+            matches!(&e.action.kind, ActionKind::Path(pm) if pm.align_start) && t >= e.span.start;
+        if !e.reversed && u <= 0.0 && !aligned_at_start {
             return;
         }
         let a = e.action;

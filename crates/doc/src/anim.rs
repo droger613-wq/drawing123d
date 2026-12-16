@@ -151,6 +151,23 @@ impl Doc {
         Some((scene, poses, diags))
     }
 
+    /// 動畫目標底下的實體（含隱藏），位置是目前模型（不套動畫與爆炸）。
+    /// 沿路徑移動用來算基準點（包圍盒中心）。
+    pub fn anim_target_flats(&self, targets: &[AnimTarget]) -> Vec<FlatSolid<'_>> {
+        let scene = self.anim_scene_nodes();
+        let owners = self.instance_owner();
+        self.flatten(true)
+            .into_iter()
+            .filter(|f| {
+                let leaf = match f.instance_id.and_then(|i| owners.get(i).map(|a| (a, i))) {
+                    Some((a, i)) => AnimTarget::instance(a, i),
+                    None => AnimTarget::node(f.id),
+                };
+                targets.iter().any(|t| scene.is_ancestor_or_self(t, &leaf))
+            })
+            .collect()
+    }
+
     /// 組裝實例 id → 組裝節點 id（FlatSolid 只帶實例 id）。
     fn instance_owner(&self) -> HashMap<String, String> {
         fn walk(list: &[SceneNode], out: &mut HashMap<String, String>) {

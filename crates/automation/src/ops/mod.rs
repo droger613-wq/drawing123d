@@ -393,6 +393,28 @@ pub enum Op {
         name: Option<String>,
         action_id: Option<String>,
     },
+    /// 沿路徑移動（M1c）：依序選草圖圖元串成路徑，可跨草圖、跨平面。
+    AnimPathAdd {
+        clip_id: String,
+        targets: Vec<anim::TargetSpec>,
+        segments: Vec<anim::PathSegSpec>,
+        #[serde(default)]
+        auto_extend: bool,
+        auto_orient: Option<bool>,
+        join_tol: Option<f64>,
+        closed_start: Option<f64>,
+        base: Option<[f64; 3]>,
+        #[serde(default)]
+        align_start: bool,
+        orient: Option<geom::anim::PathOrient>,
+        name: Option<String>,
+        duration: Option<f64>,
+        start: Option<geom::anim::StartRule>,
+        delay: Option<f64>,
+        easing: Option<geom::anim::Easing>,
+        #[serde(default)]
+        reversed: bool,
+    },
     /// 把段落在 `t` 秒的姿態寫回模型位置。
     ApplyAnimPose { clip_id: String, t: f64 },
     Undo {},

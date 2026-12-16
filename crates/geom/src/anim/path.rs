@@ -219,7 +219,7 @@ pub fn resolve_path(
         diags.push(diag(DiagCode::PathInvalid, "empty".into()));
         return (None, diags);
     }
-    // 各段點列
+    // 各段點列（去除段內零長度）
     let mut parts: Vec<Option<Vec<Vec3>>> = Vec::new();
     for (i, seg) in spec.segments.iter().enumerate() {
         match seg {
@@ -249,7 +249,7 @@ pub fn resolve_path(
                     ));
                     return (None, diags);
                 };
-                let mut pts = pts.clone();
+                let mut pts = dedup(pts);
                 if *reversed {
                     pts.reverse();
                 }
@@ -257,54 +257,71 @@ pub fn resolve_path(
             }
         }
     }
-    let mut pts: Vec<Vec3> = Vec::new();
+    // 串接：頂點各自帶進入與離開的切線，段與段的接點保留兩側各自的切線。
+    let mut verts: Vec<Vert> = Vec::new();
     let mut pending_bridge = false;
     for (i, part) in parts.iter().enumerate() {
-        match part {
-            None => pending_bridge = true,
-            Some(p) => {
-                if p.is_empty() {
-                    continue;
-                }
-                if pts.is_empty() {
-                    pts.extend_from_slice(p);
-                } else if pending_bridge {
-                    pts.extend_from_slice(p);
-                    pending_bridge = false;
-                } else {
-                    let last = *pts.last().unwrap_or(&p[0]);
-                    let gap = math::dist(last, p[0]);
-                    if gap > join_tol {
-                        diags.push(diag(DiagCode::PathGap, format!("{}|{}|{gap:.4}", i, i + 1)));
-                        return (None, diags);
+        let Some(p) = part else {
+            pending_bridge = true;
+            continue;
+        };
+        if p.len() < 2 {
+            continue;
+        }
+        let pv = part_verts(p);
+        if let Some(last) = verts.last().copied() {
+            if pending_bridge {
+                // 插入的直線：上一段終點 → 這一段起點
+                if let Some(d) = math::normalize(math::sub(pv[0].p, last.p)) {
+                    if let Some(l) = verts.last_mut() {
+                        l.tout = d;
                     }
-                    pts.extend_from_slice(&p[1..]);
+                    verts.push(Vert {
+                        p: pv[0].p,
+                        tin: d,
+                        tout: pv[0].tout,
+                    });
+                } else if let Some(l) = verts.last_mut() {
+                    l.tout = pv[0].tout;
                 }
+                verts.extend_from_slice(&pv[1..]);
+                pending_bridge = false;
+            } else {
+                let gap = math::dist(last.p, pv[0].p);
+                if gap > join_tol {
+                    diags.push(diag(DiagCode::PathGap, format!("{}|{}|{gap:.4}", i, i + 1)));
+                    return (None, diags);
+                }
+                if let Some(l) = verts.last_mut() {
+                    l.tout = pv[0].tout;
+                }
+                verts.extend_from_slice(&pv[1..]);
             }
+        } else {
+            verts.extend_from_slice(&pv);
         }
     }
-    // 去除零長段
-    let mut clean: Vec<Vec3> = Vec::with_capacity(pts.len());
-    for p in pts {
-        if clean.last().is_none_or(|q| math::dist(*q, p) > 1e-9) {
-            clean.push(p);
-        }
-    }
-    if clean.len() < 2 {
+    if verts.len() < 2 {
         diags.push(diag(DiagCode::PathInvalid, "zero length".into()));
         return (None, diags);
     }
-    let closed = math::dist(clean[0], *clean.last().unwrap_or(&clean[0])) <= join_tol.max(1e-9);
+    let first = verts[0];
+    let n = verts.len();
+    let closed = n > 2 && math::dist(first.p, verts[n - 1].p) <= join_tol.max(1e-9);
     if closed {
-        let n = clean.len();
-        clean[n - 1] = clean[0];
-        if spec.closed_start > 0.0 && spec.closed_start < 1.0 {
-            clean = rotate_closed(&clean, spec.closed_start);
-        }
+        // 閉環接縫：終點與起點合為同一點，切線照一般接點處理
+        let tin = verts[n - 1].tin;
+        verts[n - 1].p = first.p;
+        verts[n - 1].tout = first.tout;
+        verts[0].tin = tin;
     }
-    let mut cum = vec![0.0; clean.len()];
-    for i in 1..clean.len() {
-        cum[i] = cum[i - 1] + math::dist(clean[i - 1], clean[i]);
+    smooth_joints(&mut verts);
+    if closed && spec.closed_start > 0.0 && spec.closed_start < 1.0 {
+        verts = rotate_closed(&verts, spec.closed_start);
+    }
+    let mut cum = vec![0.0; verts.len()];
+    for i in 1..verts.len() {
+        cum[i] = cum[i - 1] + math::dist(verts[i - 1].p, verts[i].p);
     }
     let length = *cum.last().unwrap_or(&0.0);
     if length <= 1e-9 {
@@ -312,7 +329,7 @@ pub fn resolve_path(
         return (None, diags);
     }
     let mut path = ResolvedPath {
-        pts: clean,
+        pts: verts.iter().map(|v| v.p).collect(),
         cum,
         length,
         closed,
@@ -320,7 +337,7 @@ pub fn resolve_path(
         corners: Vec::new(),
     };
     if let PathOrient::Tangent { up, .. } = &spec.orient {
-        build_frames(&mut path, *up);
+        build_frames(&mut path, &verts, *up);
         if !path.corners.is_empty() {
             diags.push(diag(
                 DiagCode::SharpCorner,
@@ -335,69 +352,159 @@ pub fn resolve_path(
     (Some(path), diags)
 }
 
+/// 路徑頂點：位置與進入、離開的單位切線（平滑處兩者相同，尖角處不同）。
+#[derive(Clone, Copy, Debug)]
+struct Vert {
+    p: Vec3,
+    tin: Vec3,
+    tout: Vec3,
+}
+
+fn dedup(pts: &[Vec3]) -> Vec<Vec3> {
+    let mut out: Vec<Vec3> = Vec::with_capacity(pts.len());
+    for p in pts {
+        if out.last().is_none_or(|q| math::dist(*q, *p) > 1e-9) {
+            out.push(*p);
+        }
+    }
+    out
+}
+
+/// 一段曲線取樣點的切線：內部取相鄰兩弦的角平分方向（圓弧上即真切線），
+/// 兩端由前兩弦外推（直線則就是弦方向）。段內尖角保留兩側弦方向。
+fn part_verts(p: &[Vec3]) -> Vec<Vert> {
+    let n = p.len();
+    let d: Vec<Vec3> = (0..n - 1)
+        .map(|i| math::normalize(math::sub(p[i + 1], p[i])).unwrap_or([0.0, 1.0, 0.0]))
+        .collect();
+    let cos_corner = CORNER_DEG.to_radians().cos();
+    let bis = |a: Vec3, b: Vec3| math::normalize(math::add(a, b));
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let v = if i == 0 {
+            let t = if d.len() >= 2 && math::dot(d[0], d[1]) >= cos_corner {
+                bis(d[0], d[1])
+                    .and_then(|b| math::normalize(math::sub(math::scale3(d[0], 2.0), b)))
+                    .unwrap_or(d[0])
+            } else {
+                d[0]
+            };
+            Vert {
+                p: p[0],
+                tin: t,
+                tout: t,
+            }
+        } else if i == n - 1 {
+            let k = d.len() - 1;
+            let t = if k >= 1 && math::dot(d[k - 1], d[k]) >= cos_corner {
+                bis(d[k - 1], d[k])
+                    .and_then(|b| math::normalize(math::sub(math::scale3(d[k], 2.0), b)))
+                    .unwrap_or(d[k])
+            } else {
+                d[k]
+            };
+            Vert {
+                p: p[i],
+                tin: t,
+                tout: t,
+            }
+        } else if math::dot(d[i - 1], d[i]) >= cos_corner
+            && let Some(t) = bis(d[i - 1], d[i])
+        {
+            Vert {
+                p: p[i],
+                tin: t,
+                tout: t,
+            }
+        } else {
+            Vert {
+                p: p[i],
+                tin: d[i - 1],
+                tout: d[i],
+            }
+        };
+        out.push(v);
+    }
+    out
+}
+
+/// 接點兩側切線夾角小於尖角門檻就取平均（平滑通過），否則保留瞬時轉向。
+fn smooth_joints(verts: &mut [Vert]) {
+    let cos_corner = CORNER_DEG.to_radians().cos();
+    for v in verts.iter_mut() {
+        if math::dot(v.tin, v.tout) >= cos_corner
+            && let Some(t) = math::normalize(math::add(v.tin, v.tout))
+        {
+            v.tin = t;
+            v.tout = t;
+        }
+    }
+}
+
 /// 閉環從弧長比例 `frac` 處開始。
-fn rotate_closed(pts: &[Vec3], frac: f64) -> Vec<Vec3> {
-    let n = pts.len();
+fn rotate_closed(verts: &[Vert], frac: f64) -> Vec<Vert> {
+    let n = verts.len();
     let mut cum = vec![0.0; n];
     for i in 1..n {
-        cum[i] = cum[i - 1] + math::dist(pts[i - 1], pts[i]);
+        cum[i] = cum[i - 1] + math::dist(verts[i - 1].p, verts[i].p);
     }
     let s0 = cum[n - 1] * frac;
     let i = cum.iter().rposition(|c| *c <= s0).unwrap_or(0).min(n - 2);
     let seg = cum[i + 1] - cum[i];
     let u = if seg > 0.0 { (s0 - cum[i]) / seg } else { 0.0 };
-    let start = math::lerp3(pts[i], pts[i + 1], u);
+    let t =
+        math::normalize(math::lerp3(verts[i].tout, verts[i + 1].tin, u)).unwrap_or(verts[i].tout);
+    let start = Vert {
+        p: math::lerp3(verts[i].p, verts[i + 1].p, u),
+        tin: t,
+        tout: t,
+    };
+    // 原本的接縫（首尾同一點）變成內部頂點：進入取尾端、離開取首端
+    let mut joint = verts[0];
+    joint.tin = verts[n - 1].tin;
     let mut out = vec![start];
-    out.extend_from_slice(&pts[i + 1..n - 1]);
-    out.extend_from_slice(&pts[..=i]);
+    out.extend_from_slice(&verts[i + 1..n - 1]);
+    out.push(joint);
+    out.extend_from_slice(&verts[1..=i]);
     out.push(start);
     out
 }
 
-fn build_frames(path: &mut ResolvedPath, up: Vec3) {
-    let n = path.pts.len();
+/// 沿切線的連續朝向：沿路徑平行移動法向量，每段起訖各一個框架；
+/// 尖角處兩側框架不同（瞬時轉向），記下弧長位置。
+fn build_frames(path: &mut ResolvedPath, verts: &[Vert], up: Vec3) {
+    let n = verts.len();
     let segs = n - 1;
-    let tangents: Vec<Vec3> = (0..segs)
-        .map(|i| {
-            math::normalize(math::sub(path.pts[i + 1], path.pts[i])).unwrap_or([0.0, 1.0, 0.0])
-        })
-        .collect();
-    // 每段一個平行移動框架。
-    let mut seg_q: Vec<Quat> = Vec::with_capacity(segs);
-    let first = tangent_frame(tangents[0], up).unwrap_or([0.0, 0.0, 0.0, 1.0]);
-    seg_q.push(first);
-    let mut normal = math::column(&math::quat_to_mat(first), 2);
-    for i in 1..segs {
-        let (a, b) = (tangents[i - 1], tangents[i]);
-        normal = min_rotate(normal, a, b, normal);
-        // 重新正交化
-        let n2 = math::normalize(math::sub(normal, math::scale3(b, math::dot(normal, b))))
-            .unwrap_or(normal);
-        normal = n2;
-        let x = math::cross(b, n2);
-        seg_q.push(math::mat_to_quat(&basis(x, b, n2)));
-    }
-    // 頂點：平滑處取兩側平均，尖角處保持兩側各自的框架（瞬時轉向）。
     let cos_corner = CORNER_DEG.to_radians().cos();
-    let sharp = |i: usize| -> bool { math::dot(tangents[i - 1], tangents[i]) < cos_corner };
+    let first = tangent_frame(verts[0].tout, up).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let mut normal = math::column(&math::quat_to_mat(first), 2);
+    let frame = |t: Vec3, normal: Vec3| -> (Quat, Vec3) {
+        let n2 = math::normalize(math::sub(normal, math::scale3(t, math::dot(normal, t))))
+            .unwrap_or(normal);
+        let x = math::cross(t, n2);
+        (math::mat_to_quat(&basis(x, t, n2)), n2)
+    };
     let mut frames = Vec::with_capacity(segs);
+    let mut corners = Vec::new();
+    let mut cur_t = verts[0].tout;
     for i in 0..segs {
-        let start = if i == 0 || sharp(i) {
-            seg_q[i]
-        } else {
-            math::quat_slerp(seg_q[i - 1], seg_q[i], 0.5)
-        };
-        let end = if i + 1 == segs || sharp(i + 1) {
-            seg_q[i]
-        } else {
-            math::quat_slerp(seg_q[i], seg_q[i + 1], 0.5)
-        };
-        frames.push((start, end));
+        // 頂點 i 的離開切線
+        let to = verts[i].tout;
+        normal = min_rotate(normal, cur_t, to, normal);
+        let (qa, na) = frame(to, normal);
+        normal = na;
+        // 頂點 i+1 的進入切線
+        let ti = verts[i + 1].tin;
+        normal = min_rotate(normal, to, ti, normal);
+        let (qb, nb) = frame(ti, normal);
+        normal = nb;
+        cur_t = ti;
+        frames.push((qa, qb));
+        if i + 1 < segs && math::dot(verts[i + 1].tin, verts[i + 1].tout) < cos_corner {
+            corners.push(path.cum[i + 1]);
+        }
     }
-    path.corners = (1..segs)
-        .filter(|&i| sharp(i))
-        .map(|i| path.cum[i])
-        .collect();
+    path.corners = corners;
     path.frames = Some(frames);
 }
 
@@ -710,21 +817,41 @@ mod tests {
             },
             0.01,
         );
-        let mut pts: Vec<Vec3> = vec![[-100.0, -50.0, 0.0]];
-        pts.extend(arc.iter().map(|p| [p[0], p[1], 0.0]));
-        pts.push([50.0, 100.0, 0.0]);
         scene.sketches.insert(
             "s".into(),
             SketchSource {
                 owner: None,
-                entities: vec![("e".into(), pts, false)],
+                entities: vec![
+                    (
+                        "l".into(),
+                        vec![[-100.0, -50.0, 0.0], [0.0, -50.0, 0.0]],
+                        false,
+                    ),
+                    (
+                        "a".into(),
+                        arc.iter().map(|p| [p[0], p[1], 0.0]).collect(),
+                        false,
+                    ),
+                    (
+                        "m".into(),
+                        vec![[50.0, 0.0, 0.0], [50.0, 100.0, 0.0]],
+                        false,
+                    ),
+                    // 尖角：直接往 -X 折回
+                    (
+                        "k".into(),
+                        vec![[50.0, 100.0, 0.0], [0.0, 100.0, 0.0]],
+                        false,
+                    ),
+                ],
             },
         );
-        let mut sp = spec(vec![PathSeg::Entity {
+        let ent = |id: &str| PathSeg::Entity {
             sketch_id: "s".into(),
-            entity_id: "e".into(),
+            entity_id: id.into(),
             reversed: false,
-        }]);
+        };
+        let mut sp = spec(vec![ent("l"), ent("a"), ent("m")]);
         sp.orient = PathOrient::Tangent {
             forward: [0.0, 1.0, 0.0],
             up: [0.0, 0.0, 1.0],
@@ -741,8 +868,137 @@ mod tests {
             assert!(math::quat_angle_between(prev, q) < 0.02, "jump at {i}");
             prev = q;
         }
-        // 終點的切線方向是 +Y
-        let m = math::quat_to_mat(p.frame_at(p.length));
-        assert!(math::dist(math::column(&m, 1), [0.0, 1.0, 0.0]) < 1e-6);
+        let tangent = |s: f64| math::column(&math::quat_to_mat(p.frame_at(s)), 1);
+        // 直線上切線就是 +X，不受後面圓弧取樣影響（舊做法偏約 0.4°）
+        for s in [0.0, 50.0, 99.0] {
+            assert!(
+                math::dist(tangent(s), [1.0, 0.0, 0.0]) < 1e-4,
+                "line tangent at {s}"
+            );
+        }
+        // 弧的中點切線是 45°；終點切線是 +Y
+        let mid = 100.0 + 50.0 * std::f64::consts::FRAC_PI_4;
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        assert!(math::dist(tangent(mid), [h, h, 0.0]) < 1e-3);
+        assert!(math::dist(tangent(p.length), [0.0, 1.0, 0.0]) < 1e-9);
+        // 再接一段折回的直線：記下尖角位置
+        sp.segments.push(ent("k"));
+        let (p, d) = resolve_path(&sp, &scene, "a");
+        let p = p.unwrap();
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].code, DiagCode::SharpCorner);
+        assert_eq!(p.corners.len(), 1);
+        assert!(
+            (p.corners[0] - (200.0 + 25.0 * std::f64::consts::PI)).abs() < 0.01,
+            "{:?}",
+            p.corners
+        );
+    }
+
+    #[test]
+    fn line_into_vertical_arc_has_exact_end_tangents_and_closed_start() {
+        let mut scene = AnimScene::default();
+        // 水平線（XY 平面）接垂直平面（XZ）上的四分之一圓弧
+        let arc = sample_entity_adaptive(
+            &SketchEntity::Arc {
+                id: "a".into(),
+                c: [200.0, 100.0],
+                r: 100.0,
+                a0: -std::f64::consts::FRAC_PI_2,
+                a1: 0.0,
+            },
+            0.01,
+        );
+        scene.sketches.insert(
+            "h".into(),
+            SketchSource {
+                owner: None,
+                entities: vec![("l".into(), vec![[0.0, 0.0, 0.0], [200.0, 0.0, 0.0]], false)],
+            },
+        );
+        scene.sketches.insert(
+            "v".into(),
+            SketchSource {
+                owner: None,
+                entities: vec![(
+                    "a".into(),
+                    arc.iter().map(|p| [p[0], 0.0, p[1]]).collect(),
+                    false,
+                )],
+            },
+        );
+        let mut sp = spec(vec![
+            PathSeg::Entity {
+                sketch_id: "h".into(),
+                entity_id: "l".into(),
+                reversed: false,
+            },
+            PathSeg::Entity {
+                sketch_id: "v".into(),
+                entity_id: "a".into(),
+                reversed: false,
+            },
+        ]);
+        sp.orient = PathOrient::Tangent {
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            relative: false,
+        };
+        let (p, d) = resolve_path(&sp, &scene, "x");
+        let p = p.unwrap();
+        assert!(d.is_empty(), "{d:?}");
+        let tangent = |s: f64| math::column(&math::quat_to_mat(p.frame_at(s)), 1);
+        assert!(math::dist(tangent(100.0), [1.0, 0.0, 0.0]) < 1e-5);
+        assert!(math::dist(tangent(200.0), [1.0, 0.0, 0.0]) < 1e-5);
+        assert!(math::dist(tangent(p.length), [0.0, 0.0, 1.0]) < 1e-5);
+
+        // 閉環（整圓）指定起點：起點落在 1/4 處，長度不變
+        let circle = sample_entity_adaptive(
+            &SketchEntity::Circle {
+                id: "c".into(),
+                c: [0.0, 0.0],
+                r: 50.0,
+            },
+            0.01,
+        );
+        scene.sketches.insert(
+            "c".into(),
+            SketchSource {
+                owner: None,
+                entities: vec![(
+                    "c".into(),
+                    circle.iter().map(|p| [p[0], p[1], 0.0]).collect(),
+                    true,
+                )],
+            },
+        );
+        let mut sc = spec(vec![PathSeg::Entity {
+            sketch_id: "c".into(),
+            entity_id: "c".into(),
+            reversed: false,
+        }]);
+        sc.orient = PathOrient::Tangent {
+            forward: [0.0, 1.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            relative: false,
+        };
+        let (p0, _) = resolve_path(&sc, &scene, "x");
+        let p0 = p0.unwrap();
+        assert!(p0.closed);
+        sc.closed_start = 0.25;
+        let (p1, d1) = resolve_path(&sc, &scene, "x");
+        let p1 = p1.unwrap();
+        assert!(d1.is_empty(), "{d1:?}");
+        assert!((p0.length - p1.length).abs() < 1e-9);
+        assert!(math::dist(p1.point_at(0.0), p0.point_at(p0.length * 0.25)) < 1e-6);
+        assert!(math::dist(p1.point_at(p1.length), p1.point_at(0.0)) < 1e-9);
+        // 閉環接縫處切線連續
+        let t = |p: &ResolvedPath, s: f64| math::column(&math::quat_to_mat(p.frame_at(s)), 1);
+        assert!(
+            math::dist(
+                t(&p1, p1.length * 0.75 - 0.01),
+                t(&p1, p1.length * 0.75 + 0.01)
+            ) < 1e-3
+        );
     }
 }
