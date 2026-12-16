@@ -77,10 +77,15 @@ fn decompose(m: &[f64; 16]) -> (DVec3, DQuat, DVec3) {
     (t, q.normalize(), s)
 }
 
+/// 專案 glam（0.34）與 parry glamx 內含的 glam（0.33）是不同 crate 版本，
+/// DQuat 型別不互通；以分量重建 glamx 的 DQuat 再交給 Parry。
+fn parry_quat(q: DQuat) -> parry3d_f64::glamx::DQuat {
+    parry3d_f64::glamx::DQuat::from_xyzw(q.x, q.y, q.z, q.w)
+}
+
 fn pose_of(m: &[f64; 16]) -> (Pose, DVec3) {
     let (t, q, s) = decompose(m);
-    // Parry 的 Rotation 就是 glam DQuat（glamx Pose）。
-    (Pose::from_parts(Vector::new(t.x, t.y, t.z), q), s)
+    (Pose::from_parts(Vector::new(t.x, t.y, t.z), parry_quat(q)), s)
 }
 
 /// 兩形狀在指定世界姿態下的最小距離（mm）；接觸或穿插回 0。
@@ -302,7 +307,7 @@ fn cast_leaf<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
         let linvel = (t1 - t0) / dt;
         (
             NonlinearRigidMotion::new(
-                Pose::from_parts(Vector::new(t0.x, t0.y, t0.z), q0),
+                Pose::from_parts(Vector::new(t0.x, t0.y, t0.z), parry_quat(q0)),
                 Vector::ZERO,
                 Vector::new(linvel.x, linvel.y, linvel.z),
                 Vector::new(angvel.x, angvel.y, angvel.z),
