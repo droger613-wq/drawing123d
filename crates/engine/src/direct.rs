@@ -1252,6 +1252,16 @@ pub enum WorkerTask {
         items: Vec<ExportItem>,
         linear: f64,
     },
+    /// 含動畫的 GLB，或包成離線單檔 HTML（0.32.0）。節點階層與關鍵
+    /// 影格由文件層 `Doc::anim_export_plan` 先算好。
+    ExportAnim {
+        path: PathBuf,
+        meshes: Vec<ExportItem>,
+        nodes: Vec<geom::glb::GlbSceneNode>,
+        animations: Vec<geom::glb::GlbAnimation>,
+        linear: f64,
+        html: Option<crate::anim_export::HtmlOpts>,
+    },
 }
 
 pub enum WorkerDone {
@@ -1674,6 +1684,55 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 match result {
                     Ok(bytes) => WorkerDone::ExportBytes {
                         message: format!("已匯出 GLB：{filename}"),
+                        filename,
+                        bytes,
+                    },
+                    Err(e) => WorkerDone::ExportFinished { message: Err(e) },
+                }
+            }
+        }
+        WorkerTask::ExportAnim {
+            path,
+            meshes,
+            nodes,
+            animations,
+            linear,
+            html,
+        } => {
+            let result = crate::anim_export::scene_export(
+                kernel,
+                &meshes,
+                &nodes,
+                &animations,
+                linear,
+                html.as_ref(),
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let kind = if html.is_some() { "HTML" } else { "GLB" };
+                let message = result
+                    .and_then(|bytes| {
+                        std::fs::write(&path, bytes).map_err(|e| format!("寫入 {kind} 失敗：{e}"))
+                    })
+                    .map(|()| match html {
+                        Some(_) => format!("已匯出 HTML：{}", path.display()),
+                        None => format!("已匯出 GLB：{}", path.display()),
+                    });
+                WorkerDone::ExportFinished { message }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let filename = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(if html.is_some() { "animation.html" } else { "model.glb" })
+                    .to_owned();
+                match result {
+                    Ok(bytes) => WorkerDone::ExportBytes {
+                        message: match html {
+                            Some(_) => format!("已匯出 HTML：{filename}"),
+                            None => format!("已匯出 GLB：{filename}"),
+                        },
                         filename,
                         bytes,
                     },

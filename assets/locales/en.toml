@@ -1206,6 +1206,7 @@ glb = "GLB model file"
 dx123 = ".123dx file"
 vector_2d = "{kind} 2D vector file"
 font = "Font file (TTF / OTF / TTC)"
+html = "Offline animation HTML"
 
 [dialog.import2d]
 filter = "2D vector file (SVG / DXF)"
@@ -1227,6 +1228,18 @@ step = "STEP (solids)"
 glb = "GLB (separate objects with PBR materials, for Web 3D)"
 svg = "2D SVG (current view)"
 dxf = "2D DXF (current view)"
+html = "HTML (offline animation player that opens in any browser without internet)"
+
+[dialog.anim_export]
+title_html = "Export Animation HTML"
+title_glb = "Export GLB"
+note_html = "One file holds the model, the animation and the player, so it plays offline in a browser. Exports the selected objects (all of them when nothing is selected)."
+note_glb = "Tick the clips to include as glTF animations; untick all for a static model."
+clips = "Clips"
+all = "All"
+none = "None"
+no_clips = "This project has no animation clips; the file shows the model only."
+lang = "Player language"
 
 [dialog.svg_source]
 title = "Choose SVG source"
@@ -1587,11 +1600,15 @@ step_running = "Exporting STEP…"
 stl_running = "Exporting STL…"
 "3mf_running" = "Exporting 3MF…"
 glb_running = "Exporting GLB…"
+html_running = "Exporting animation HTML…"
+anim_glb_running = "Exporting animated GLB…"
+anim_shear = "{count} object(s) use a sheared pose that glTF can only approximate."
 
 [err.export]
 no_2d = "No 2D geometry to export"
 no_solid = "No solids to export"
-bad_ext = "\"{file}\" has no recognized export extension: pick a format in the file type dropdown, or add an extension (.stl / .step / .3mf / .glb / .svg / .dxf)"
+bad_ext = "\"{file}\" has no recognized export extension: pick a format in the file type dropdown, or add an extension (.stl / .step / .3mf / .glb / .html / .svg / .dxf)"
+clip_missing = "Animation clip not found: {id}"
 
 [help.toolbar]
 title = "Toolbar"
@@ -2316,6 +2333,8 @@ all_open = "open segments: {a}, imported as a sketch"
 exported_2d = "Exported the current view as 2D {a} ({b}×{c} mm): {d}"
 exported_step = "Exported STEP: {a}"
 exported_stl = "Exported STL: {a}"
+exported_glb = "Exported GLB: {a}"
+exported_html = "Exported HTML: {a}"
 
 [err.core_engine]
 write_2d = "Failed to write {a}: {b}"
@@ -2820,6 +2839,11 @@ path_invalid = "The path cannot be used: a segment has zero length or a bridge h
 path_add = "Add to clip"
 path_apply = "Update action"
 path_cancel = "Cancel"
+export_html = "Export HTML…"
+export_html_tip = "Save an offline HTML file that plays the selected clips: rotate, play, pause, replay and drag the timeline, no internet needed"
+export_glb = "Export GLB…"
+export_glb_tip = "Save a GLB with the selected clips as glTF animations"
+
 [err.anim]
 rec_blocked = "While recording you can only move, rotate, scale, align and snap faces; stop or cancel the recording first"
 rec_undo_start = "Steps made before recording started can't be undone while recording"

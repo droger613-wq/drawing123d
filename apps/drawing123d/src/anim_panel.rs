@@ -121,6 +121,24 @@ impl App {
             ui.label(RichText::new(self.tr("panel.anim.empty")).size(11.5).color(LIGHT_CAD.muted));
             return;
         }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .small_button(self.tr("panel.anim.export_html"))
+                .on_hover_text(self.tr("panel.anim.export_html_tip"))
+                .clicked()
+            {
+                self.anim.stop_preview_pub();
+                self.open_anim_export(true, None);
+            }
+            if ui
+                .small_button(self.tr("panel.anim.export_glb"))
+                .on_hover_text(self.tr("panel.anim.export_glb_tip"))
+                .clicked()
+            {
+                self.anim.stop_preview_pub();
+                self.open_anim_export(false, None);
+            }
+        });
         let rows: Vec<(String, String, f64)> = self
             .session
             .doc

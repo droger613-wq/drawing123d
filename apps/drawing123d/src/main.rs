@@ -3,6 +3,7 @@
 
 mod ai_panel;
 mod anim_ctrl;
+mod anim_export_ui;
 mod anim_panel;
 mod anim_path;
 mod arrange_ctrl;
@@ -196,6 +197,8 @@ enum ExportKind {
     Dxf,
     ThreeMf,
     Glb,
+    /// 離線動畫播放檔（0.32.0）：模型、動畫與 three.js 檢視器全部內嵌。
+    Html,
 }
 
 impl ExportKind {
@@ -208,6 +211,7 @@ impl ExportKind {
             Self::Dxf => "view.dxf",
             Self::ThreeMf => "model.3mf",
             Self::Glb => "model.glb",
+            Self::Html => "animation.html",
         }
     }
 }
@@ -224,6 +228,7 @@ fn export_kind_of(name: &str) -> Option<ExportKind> {
         "dxf" => Some(ExportKind::Dxf),
         "3mf" => Some(ExportKind::ThreeMf),
         "glb" => Some(ExportKind::Glb),
+        "html" | "htm" => Some(ExportKind::Html),
         _ => None,
     }
 }
@@ -346,6 +351,8 @@ struct App {
     /// 值為目前選的格式，同時記住上次選擇。
     export_format_dialog: Option<ExportKind>,
     last_export_kind: ExportKind,
+    /// 動畫 GLB／HTML 匯出對話框（選段落、播放器語言）。
+    anim_export_dialog: Option<anim_export_ui::AnimExportDialog>,
     /// 上次選的 STL 匯入假設單位／匯出單位（預設 mm；拖放匯入也用假設單位）。
     stl_import_unit: LengthUnit,
     stl_export_unit: LengthUnit,
@@ -435,6 +442,7 @@ impl App {
             unit_dialog: None,
             step_import_dialog: None,
             export_format_dialog: None,
+            anim_export_dialog: None,
             last_export_kind: ExportKind::Stl,
             stl_import_unit: LengthUnit::Mm,
             stl_export_unit: LengthUnit::Mm,
@@ -1592,6 +1600,7 @@ impl App {
                 .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
                 .add_filter(self.tr("dialog.filter.3mf").to_owned(), &["3mf"])
                 .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+                .add_filter(self.tr("dialog.filter.html").to_owned(), &["html", "htm"])
                 .add_filter(
                     self.tr_args("dialog.filter.vector_2d", &[("kind", "SVG")]),
                     &["svg"],
@@ -1661,6 +1670,7 @@ impl App {
             ExportKind::Step => self.export_step_to(path),
             ExportKind::ThreeMf => self.export_3mf_to(path),
             ExportKind::Glb => self.export_glb_to(path),
+            ExportKind::Html => self.open_anim_export(true, path),
         }
     }
 
@@ -1690,6 +1700,7 @@ impl App {
                 (ExportKind::Step, "dialog.export_format.step"),
                 (ExportKind::ThreeMf, "dialog.export_format.3mf"),
                 (ExportKind::Glb, "dialog.export_format.glb"),
+                (ExportKind::Html, "dialog.export_format.html"),
                 (ExportKind::Svg, "dialog.export_format.svg"),
                 (ExportKind::Dxf, "dialog.export_format.dxf"),
             ] {
@@ -1772,9 +1783,18 @@ impl App {
         self.set_ok(self.tr("msg.export.3mf_running").to_owned());
     }
 
-    /// 匯出 GLB（0.29.0）：多物件＋名稱＋PBR 材質，glTF 固定公尺 Y-up
-    /// 故無單位對話框；精度 0.1（比照 STL 匯出）。
+    /// 匯出 GLB：文件有動畫段落時先問要放哪些段落（全部取消＝靜態）。
     fn export_glb_to(&mut self, path: Option<PathBuf>) {
+        if self.session.doc.anim_clips.is_empty() {
+            self.export_glb_static(path);
+        } else {
+            self.open_anim_export(false, path);
+        }
+    }
+
+    /// 匯出靜態 GLB（0.29.0）：多物件＋名稱＋PBR 材質，glTF 固定公尺 Y-up
+    /// 故無單位對話框；精度 0.1（比照 STL 匯出）。
+    pub(crate) fn export_glb_static(&mut self, path: Option<PathBuf>) {
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.tr("err.export.no_solid").to_owned());
@@ -1793,7 +1813,7 @@ impl App {
 
     /// 決定匯出路徑：統一匯出已選好就用它；舊入口桌面版開單格式
     /// 存檔對話框，WASM 用預設檔名（完成後儲存視窗再命名）。
-    fn export_path(&mut self, path: Option<PathBuf>, kind: ExportKind) -> Option<PathBuf> {
+    pub(crate) fn export_path(&mut self, path: Option<PathBuf>, kind: ExportKind) -> Option<PathBuf> {
         if let Some(path) = path {
             return Some(path);
         }
@@ -1812,6 +1832,9 @@ impl App {
                 }
                 ExportKind::Glb => {
                     dialog.add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+                }
+                ExportKind::Html => {
+                    dialog.add_filter(self.tr("dialog.filter.html").to_owned(), &["html", "htm"])
                 }
                 ExportKind::Svg => dialog.add_filter(
                     self.tr_args("dialog.filter.vector_2d", &[("kind", "SVG")]),
@@ -3378,6 +3401,7 @@ impl eframe::App for App {
             self.unit_dialog_ui(&ctx);
             self.step_import_dialog_ui(&ctx);
             self.export_format_dialog_ui(&ctx);
+            self.anim_export_dialog_ui(&ctx);
             self.assembly_dialog_ui(&ctx);
             self.parts_dialogs_ui(&ctx);
             self.hole_spec_dialog_ui(&ctx);
@@ -5259,6 +5283,8 @@ mod i18n_tests {
         assert_eq!(export_kind_of("model.stp"), Some(ExportKind::Step));
         assert_eq!(export_kind_of("model.3MF"), Some(ExportKind::ThreeMf));
         assert_eq!(export_kind_of("model.glb"), Some(ExportKind::Glb));
+        assert_eq!(export_kind_of("door.HTML"), Some(ExportKind::Html));
+        assert_eq!(export_kind_of("door.htm"), Some(ExportKind::Html));
         assert_eq!(export_kind_of("view.svg"), Some(ExportKind::Svg));
         assert_eq!(export_kind_of("view.dxf"), Some(ExportKind::Dxf));
         assert_eq!(export_kind_of("model"), None);
