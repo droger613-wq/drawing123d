@@ -5379,6 +5379,17 @@ impl History {
     pub fn can_redo(&self) -> bool {
         !self.redo_stack.is_empty()
     }
+
+    /// 可復原的步數（動畫錄製用來對應錄下的動作）。
+    pub fn undo_len(&self) -> usize {
+        self.undo_stack.len()
+    }
+
+    /// 丟掉第 `len` 步之後的歷程與重做（動畫錄製結束時收回錄製中的步驟）。
+    pub fn truncate(&mut self, len: usize) {
+        self.undo_stack.truncate(len);
+        self.redo_stack.clear();
+    }
 }
 
 pub fn vec2_zero() -> Vec2 {

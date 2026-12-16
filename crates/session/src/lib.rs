@@ -190,6 +190,12 @@ pub enum Command {
     UpsertAnimClip {
         clip: geom::anim::AnimClip,
     },
+    /// 設定單一組裝實例在組裝中的擺放矩陣（0.32.0，動畫錄製移動單一零件），單筆 Undo。
+    SetInstanceMatrix {
+        assembly_id: String,
+        instance_id: String,
+        matrix: [f64; 16],
+    },
     /// 刪除動畫段落，單筆 Undo。
     DeleteAnimClip {
         id: String,
@@ -1047,6 +1053,7 @@ impl Session {
                     | Command::SetExplodeObjects { .. }
                     | Command::SetExplodeOverride { .. }
                     | Command::UpsertAnimClip { .. }
+                    | Command::SetInstanceMatrix { .. }
                     | Command::DeleteAnimClip { .. }
                     | Command::MoveAnimClip { .. }
                     | Command::ApplyAnimPose { .. }
@@ -1077,6 +1084,7 @@ impl Session {
                     | Command::SetExplodeObjects { .. }
                     | Command::SetExplodeOverride { .. }
                     | Command::UpsertAnimClip { .. }
+                    | Command::SetInstanceMatrix { .. }
                     | Command::DeleteAnimClip { .. }
                     | Command::MoveAnimClip { .. }
                     | Command::ApplyAnimPose { .. }
@@ -1437,6 +1445,32 @@ impl Session {
                 } else {
                     format!("已新增動畫「{name}」")
                 })
+            }
+            Command::SetInstanceMatrix {
+                assembly_id,
+                instance_id,
+                matrix,
+            } => {
+                if !matrix.iter().all(|v| v.is_finite())
+                    || glam::DMat4::from_cols_array(&matrix).determinant().abs() < 1e-12
+                {
+                    return Err("零件擺放矩陣無效".into());
+                }
+                let exists = self.doc.assembly(&assembly_id).is_some_and(|a| {
+                    a.instances.iter().any(|i| i.id == instance_id)
+                });
+                if !exists {
+                    return Err("找不到組裝實例".into());
+                }
+                let prev = self.doc.to_data();
+                if let Some(SceneNode::Assembly(a)) = self.doc.find_mut(&assembly_id)
+                    && let Some(i) = a.instances.iter_mut().find(|i| i.id == instance_id)
+                {
+                    i.matrix = matrix;
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已移動零件".into())
             }
             Command::DeleteAnimClip { id } => {
                 let Some(name) = self.doc.anim_clip(&id).map(|c| c.name.clone()) else {

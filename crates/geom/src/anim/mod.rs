@@ -12,6 +12,7 @@ pub mod eval;
 pub mod frames;
 pub mod math;
 pub mod path;
+pub mod record;
 pub mod timing;
 pub mod validate;
 
