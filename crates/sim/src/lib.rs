@@ -7,13 +7,59 @@
 use glam::{DMat4, DQuat, DVec3};
 use parry3d_f64::math::{Pose, Vector};
 use parry3d_f64::query::{self, NonlinearRigidMotion};
-use parry3d_f64::shape::TriMesh;
+use parry3d_f64::shape::{SharedShape, TriMesh};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+/// 碰撞形狀策略（移植自 feature/collision-physics 的 ShapeMode）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShapeMode {
+    /// 三角網格（預設）：照外形，孔、槽與薄壁不會被填滿。
+    #[default]
+    Mesh,
+    /// 單一凸包：最快，但會填滿孔與槽，可能誤報。
+    Hull,
+    /// 多個凸形組合（體素分解）：可表示部分凹形，細小間隙仍可能被填滿。
+    Convex,
+}
+
+impl ShapeMode {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "mesh" => Some(Self::Mesh),
+            "hull" => Some(Self::Hull),
+            "convex" => Some(Self::Convex),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Mesh => "mesh",
+            Self::Hull => "hull",
+            Self::Convex => "convex",
+        }
+    }
+}
+
+/// 中途取消與進度回報（配對數）。
+#[derive(Debug, Default)]
+pub struct Control {
+    pub cancel: AtomicBool,
+    pub done: AtomicUsize,
+    pub total: AtomicUsize,
+}
+
+impl Control {
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+}
 
 /// 一個實體的碰撞形狀：局部座標三角網格（mm）。
 #[derive(Clone, Debug)]
 pub struct MeshShape {
     pub positions: Vec<[f64; 3]>,
     pub indices: Vec<[u32; 3]>,
+    pub mode: ShapeMode,
 }
 
 impl MeshShape {
@@ -29,7 +75,7 @@ impl MeshShape {
             .map(|t| [t[0], t[1], t[2]])
             .filter(|t| t.iter().all(|&i| i < n) && t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
             .collect();
-        Self { positions, indices }
+        Self { positions, indices, mode: ShapeMode::Mesh }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -57,7 +103,12 @@ impl MeshShape {
             .fold(0.0, f64::max)
     }
 
-    fn trimesh(&self, scale: DVec3) -> Result<TriMesh, String> {
+    pub fn with_mode(mut self, mode: ShapeMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    fn shape(&self, scale: DVec3) -> Result<SharedShape, String> {
         if self.is_empty() {
             return Err("empty mesh".into());
         }
@@ -66,7 +117,70 @@ impl MeshShape {
             .iter()
             .map(|p| Vector::new(p[0] * scale.x, p[1] * scale.y, p[2] * scale.z))
             .collect();
-        TriMesh::new(verts, self.indices.clone()).map_err(|e| format!("trimesh: {e:?}"))
+        // 鏡射（負縮放）翻三角形朝向，維持法線朝外。
+        let mirrored = scale.x * scale.y * scale.z < 0.0;
+        let idx: Vec<[u32; 3]> = self
+            .indices
+            .iter()
+            .map(|t| if mirrored { [t[0], t[2], t[1]] } else { *t })
+            .collect();
+        match self.mode {
+            ShapeMode::Mesh => TriMesh::new(verts, idx)
+                .map(SharedShape::new)
+                .map_err(|e| format!("trimesh: {e:?}")),
+            ShapeMode::Hull => {
+                SharedShape::convex_hull(&verts).ok_or_else(|| "convex hull failed".to_string())
+            }
+            ShapeMode::Convex => Ok(SharedShape::convex_decomposition(&verts, &idx)),
+        }
+    }
+
+    /// 表面取樣點（頂點＋三角形細分格點），起始重疊深度判斷用；
+    /// 只用頂點時邊對齊的重疊找不到深入的點。
+    fn surface_samples(&self, scale: DVec3) -> Vec<Vector> {
+        const CAP: usize = 20_000;
+        let verts: Vec<Vector> = self
+            .positions
+            .iter()
+            .map(|p| Vector::new(p[0] * scale.x, p[1] * scale.y, p[2] * scale.z))
+            .collect();
+        let (lo, hi) = self.bbox();
+        let diag = ((hi[0] - lo[0]).powi(2) + (hi[1] - lo[1]).powi(2) + (hi[2] - lo[2]).powi(2))
+            .sqrt()
+            .max(1e-9);
+        let divs = |t: &[u32; 3], spacing: f64| -> usize {
+            let [a, b, c] = t.map(|i| verts[i as usize]);
+            let l = (b - a).length().max((c - b).length()).max((a - c).length());
+            ((l / spacing).ceil() as usize).clamp(1, 64)
+        };
+        let mut spacing = diag / 32.0;
+        loop {
+            let mut n = verts.len();
+            for t in &self.indices {
+                let k = divs(t, spacing);
+                n += (k + 1) * (k + 2) / 2;
+            }
+            if n <= CAP || spacing > diag {
+                break;
+            }
+            spacing *= 1.5;
+        }
+        let mut out = verts.clone();
+        for t in &self.indices {
+            let k = divs(t, spacing);
+            let [a, b, c] = t.map(|i| verts[i as usize]);
+            for i in 0..=k {
+                for j in 0..=(k - i) {
+                    let (u, v) = (i as f64 / k as f64, j as f64 / k as f64);
+                    out.push(a + (b - a) * u + (c - a) * v);
+                }
+            }
+        }
+        if out.len() > CAP {
+            let step = out.len().div_ceil(CAP);
+            out = out.into_iter().step_by(step).collect();
+        }
+        out
     }
 }
 
@@ -97,9 +211,9 @@ pub fn distance_at(
 ) -> Result<f64, String> {
     let (pa, sa) = pose_of(ma);
     let (pb, sb) = pose_of(mb);
-    let ga = a.trimesh(sa)?;
-    let gb = b.trimesh(sb)?;
-    query::distance(&pa, &ga, &pb, &gb)
+    let ga = a.shape(sa)?;
+    let gb = b.shape(sb)?;
+    query::distance(&pa, ga.as_ref(), &pb, gb.as_ref())
         .map(|d| d.distance)
         .map_err(|_| "distance query unsupported for this shape pair".to_string())
 }
@@ -113,9 +227,9 @@ pub fn intersects_at(
 ) -> Result<bool, String> {
     let (pa, sa) = pose_of(ma);
     let (pb, sb) = pose_of(mb);
-    let ga = a.trimesh(sa)?;
-    let gb = b.trimesh(sb)?;
-    query::intersection_test(&pa, &ga, &pb, &gb)
+    let ga = a.shape(sa)?;
+    let gb = b.shape(sb)?;
+    query::intersection_test(&pa, ga.as_ref(), &pb, gb.as_ref())
         .map(|r| r.intersecting)
         .map_err(|_| "intersection query unsupported for this shape pair".to_string())
 }
@@ -127,8 +241,13 @@ pub struct Contact {
     pub time: f64,
     /// 接觸點（世界座標 mm，近似）。
     pub point: [f64; 3],
-    /// 起始姿態就已重疊／接觸。
+    /// 起始姿態就已體積重疊（深度超過容差）。
     pub initial_overlap: bool,
+    /// 起始姿態已貼合（距離在容差內、無體積重疊；可能是允許的配合面）。
+    /// 與 initial_overlap 區分：貼合不算碰撞，運動中分開後再碰到才算接觸。
+    pub initial_touch: bool,
+    /// 起始重疊的估計深度（mm）。
+    pub depth_mm: Option<f64>,
     /// 判定方式："cast"（Parry 連續掃掠）或 "bisect"（區間細分＋相交測試）。
     pub method: &'static str,
 }
@@ -148,6 +267,68 @@ pub fn first_contact<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
     t1: f64,
     tol_mm: f64,
 ) -> Result<Option<Contact>, String> {
+    first_contact_ctl(a, b, pose_at, t0, t1, tol_mm, None)
+}
+
+/// 起始狀態分類：體積重疊（深度 > 容差）／貼合（距離 ≤ 容差）／分離。
+/// 深度以表面取樣點深入另一形狀的距離估計（涵蓋完全包覆）。
+pub fn initial_state(
+    a: &MeshShape,
+    ma: &[f64; 16],
+    b: &MeshShape,
+    mb: &[f64; 16],
+    tol_mm: f64,
+) -> Result<Option<(bool, f64)>, String> {
+    // 回 (是否重疊, 深度)；None 表示分離。
+    let (pa, sa) = pose_of(ma);
+    let (pb, sb) = pose_of(mb);
+    let ga = a.shape(sa)?;
+    let gb = b.shape(sb)?;
+    let mut depth = 0.0f64;
+    for (shape, samples, pose_s, other, pose_o) in [
+        (a, a.surface_samples(sa), &pa, gb.as_ref(), &pb),
+        (b, b.surface_samples(sb), &pb, ga.as_ref(), &pa),
+    ] {
+        let _ = shape;
+        for v in &samples {
+            let p = *pose_s * *v;
+            let proj = other.project_point(pose_o, p, true);
+            if proj.is_inside {
+                let surf = other.project_point(pose_o, p, false);
+                depth = depth.max((surf.point - p).length());
+            }
+        }
+    }
+    if depth > tol_mm {
+        return Ok(Some((true, depth)));
+    }
+    // 凸形可直接取穿透深度（取樣可能漏掉薄穿透）。
+    if a.mode != ShapeMode::Mesh && b.mode != ShapeMode::Mesh {
+        if let Ok(Some(c)) = query::contact(&pa, ga.as_ref(), &pb, gb.as_ref(), tol_mm) {
+            if c.dist < -tol_mm {
+                return Ok(Some((true, -c.dist)));
+            }
+        }
+    }
+    let dist = query::distance(&pa, ga.as_ref(), &pb, gb.as_ref())
+        .map(|d| d.distance)
+        .map_err(|_| "distance query unsupported for this shape pair".to_string())?;
+    if dist <= tol_mm || depth > 0.0 {
+        Ok(Some((false, depth)))
+    } else {
+        Ok(None)
+    }
+}
+
+pub fn first_contact_ctl<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
+    a: &MeshShape,
+    b: &MeshShape,
+    pose_at: &F,
+    t0: f64,
+    t1: f64,
+    tol_mm: f64,
+    ctl: Option<&Control>,
+) -> Result<Option<Contact>, String> {
     if a.is_empty() || b.is_empty() {
         return Err("empty mesh".into());
     }
@@ -155,16 +336,91 @@ pub fn first_contact<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
         return Err("empty time interval".into());
     }
     let (ma, mb) = pose_at(t0);
-    if intersects_at(a, &ma, b, &mb)? || distance_at(a, &ma, b, &mb)? <= tol_mm {
-        return Ok(Some(Contact {
-            time: t0,
-            point: midpoint(&ma, &mb),
-            initial_overlap: true,
-            method: "bisect",
-        }));
+    match initial_state(a, &ma, b, &mb, tol_mm)? {
+        Some((true, depth)) => {
+            return Ok(Some(Contact {
+                time: t0,
+                point: midpoint(&ma, &mb),
+                initial_overlap: true,
+                initial_touch: false,
+                depth_mm: Some(depth),
+                method: "initial",
+            }));
+        }
+        Some((false, _)) => {
+            // 起始貼合（允許的配合面）：先找分開的時刻，之後再碰到才算接觸；
+            // 若全程貼合、或貼合直接發展成重疊，分別回報。
+            return initial_touch_search(a, b, pose_at, t0, t1, tol_mm, ctl);
+        }
+        None => {}
     }
     let mut budget = 4096usize;
-    search(a, b, pose_at, t0, t1, tol_mm, &mut budget)
+    search(a, b, pose_at, t0, t1, tol_mm, &mut budget, ctl)
+}
+
+/// 起始貼合時掃描狀態變化：貼合→重疊（接觸）、貼合→分離→再接觸（接觸）、
+/// 全程貼合（回 initial_touch，不算碰撞）。
+fn initial_touch_search<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
+    a: &MeshShape,
+    b: &MeshShape,
+    pose_at: &F,
+    t0: f64,
+    t1: f64,
+    tol_mm: f64,
+    ctl: Option<&Control>,
+) -> Result<Option<Contact>, String> {
+    const N: usize = 200;
+    let mut separated_at: Option<f64> = None;
+    for i in 1..=N {
+        if ctl.is_some_and(|c| c.cancelled()) {
+            return Err("cancelled".into());
+        }
+        let t = t0 + (t1 - t0) * i as f64 / N as f64;
+        let (ma, mb) = pose_at(t);
+        match initial_state(a, &ma, b, &mb, tol_mm)? {
+            Some((true, depth)) => {
+                if separated_at.is_none() {
+                    // 貼合直接變重疊：接觸時間在前一取樣點與 t 之間，二分收斂。
+                    let prev = t0 + (t1 - t0) * (i - 1) as f64 / N as f64;
+                    let mut c = bisect(a, b, pose_at, prev, t, tol_mm)?;
+                    if let Some(c) = &mut c {
+                        c.depth_mm = Some(depth);
+                    }
+                    return Ok(c);
+                }
+                // 已分開後又重疊，交給一般搜尋從分離時刻找首次接觸。
+                break;
+            }
+            Some((false, _)) => {
+                if separated_at.is_some() {
+                    break;
+                }
+            }
+            None => {
+                if separated_at.is_none() {
+                    separated_at = Some(t);
+                }
+            }
+        }
+        if i == N && separated_at.is_none() {
+            let (ma, mb) = pose_at(t0);
+            return Ok(Some(Contact {
+                time: t0,
+                point: midpoint(&ma, &mb),
+                initial_overlap: false,
+                initial_touch: true,
+                depth_mm: None,
+                method: "initial",
+            }));
+        }
+    }
+    match separated_at {
+        Some(ts) => {
+            let mut budget = 4096usize;
+            search(a, b, pose_at, ts, t1, tol_mm, &mut budget, ctl)
+        }
+        None => Ok(None),
+    }
 }
 
 fn midpoint(ma: &[f64; 16], mb: &[f64; 16]) -> [f64; 3] {
@@ -202,7 +458,11 @@ fn search<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
     tb: f64,
     tol_mm: f64,
     budget: &mut usize,
+    ctl: Option<&Control>,
 ) -> Result<Option<Contact>, String> {
+    if ctl.is_some_and(|c| c.cancelled()) {
+        return Err("cancelled".into());
+    }
     if *budget == 0 {
         return Err("collision search budget exhausted; interval unverified".into());
     }
@@ -219,10 +479,10 @@ fn search<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
         return leaf(a, b, pose_at, ta, tb, tol_mm);
     }
     let tm = (ta + tb) / 2.0;
-    if let Some(c) = search(a, b, pose_at, ta, tm, tol_mm, budget)? {
+    if let Some(c) = search(a, b, pose_at, ta, tm, tol_mm, budget, ctl)? {
         return Ok(Some(c));
     }
-    search(a, b, pose_at, tm, tb, tol_mm, budget)
+    search(a, b, pose_at, tm, tb, tol_mm, budget, ctl)
 }
 
 fn leaf<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
@@ -278,6 +538,8 @@ fn bisect<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
         time: hi,
         point: midpoint(&ma, &mb),
         initial_overlap: false,
+        initial_touch: false,
+        depth_mm: None,
         method: "bisect",
     }))
 }
@@ -319,15 +581,17 @@ fn cast_leaf<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
     let (ma1, mb1) = pose_at(tb);
     let (motion_a, sa) = motion(&ma0, &ma1);
     let (motion_b, sb) = motion(&mb0, &mb1);
-    let ga = a.trimesh(sa).ok()?;
-    let gb = b.trimesh(sb).ok()?;
+    let ga = a.shape(sa).ok()?;
+    let gb = b.shape(sb).ok()?;
     let hit =
-        query::cast_shapes_nonlinear(&motion_a, &ga, &motion_b, &gb, 0.0, dt, true).ok()??;
+        query::cast_shapes_nonlinear(&motion_a, ga.as_ref(), &motion_b, gb.as_ref(), 0.0, dt, true).ok()??;
     let time = ta + hit.time_of_impact.clamp(0.0, dt);
     Some(Contact {
         time,
         point: [hit.witness1.x, hit.witness1.y, hit.witness1.z],
         initial_overlap: false,
+        initial_touch: false,
+        depth_mm: None,
         method: "cast",
     })
 }
@@ -360,7 +624,7 @@ mod tests {
             indices.push([q[0], q[1], q[2]]);
             indices.push([q[0], q[2], q[3]]);
         }
-        MeshShape { positions, indices }
+        MeshShape { positions, indices, mode: ShapeMode::Mesh }
     }
 
     fn translate(x: f64, y: f64, z: f64) -> [f64; 16] {
@@ -453,5 +717,49 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(c.initial_overlap && c.time == 0.0);
+        assert!(c.depth_mm.unwrap() > 0.0);
+    }
+
+    #[test]
+    fn initial_touch_is_not_overlap() {
+        // 兩方塊面貼面（a 在 0、b 在 x=10，邊長 10）：貼合不是重疊。
+        let a = cube(10.0);
+        let b = cube(10.0);
+        let pose = |_t: f64| (translate(0.0, 0.0, 0.0), translate(10.0, 0.0, 0.0));
+        let c = first_contact(&a, &b, &pose, 0.0, 1.0, 0.01)
+            .unwrap()
+            .unwrap();
+        assert!(c.initial_touch && !c.initial_overlap);
+        // 貼合後分開再撞回來：算運動中的接觸。
+        let pose2 = |t: f64| {
+            let x = if t < 0.5 { -20.0 * t } else { -10.0 + 40.0 * (t - 0.5) };
+            (translate(x, 0.0, 0.0), translate(10.0, 0.0, 0.0))
+        };
+        let c2 = first_contact(&a, &b, &pose2, 0.0, 1.0, 0.01)
+            .unwrap()
+            .unwrap();
+        assert!(!c2.initial_touch && !c2.initial_overlap, "{c2:?}");
+        assert!((c2.time - 0.75).abs() < 0.05, "t={}", c2.time);
+    }
+
+    #[test]
+    fn shape_modes_and_cancel() {
+        for mode in [ShapeMode::Mesh, ShapeMode::Hull, ShapeMode::Convex] {
+            let a = cube(10.0).with_mode(mode);
+            let b = cube(10.0).with_mode(mode);
+            let d = distance_at(&a, &translate(0.0, 0.0, 0.0), &b, &translate(30.0, 0.0, 0.0))
+                .unwrap();
+            assert!((d - 20.0).abs() < 1e-6, "{mode:?} d={d}");
+            assert_eq!(ShapeMode::parse(mode.name()), Some(mode));
+        }
+        let ctl = Control::default();
+        ctl.cancel.store(true, Ordering::Relaxed);
+        let a = cube(10.0);
+        let b = cube(10.0);
+        let pose = |t: f64| (translate(10.0 * t, 0.0, 0.0), translate(30.0, 0.0, 0.0));
+        assert_eq!(
+            first_contact_ctl(&a, &b, &pose, 0.0, 5.0, 0.0, Some(&ctl)).unwrap_err(),
+            "cancelled"
+        );
     }
 }

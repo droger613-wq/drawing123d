@@ -4485,6 +4485,7 @@ impl eframe::App for App {
         // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
         if let Some(stage) = vp_rect_for_prompt {
             self.picked_hole_overlay_ui(&ctx, stage);
+            self.anim_collision_overlay_ui(&ctx, stage);
             self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
             self.hole_props_ui(&ctx, stage);

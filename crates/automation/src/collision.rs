@@ -21,6 +21,8 @@ use kernel_api::GeometryKernel;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sim::MeshShape;
+pub use sim::{Control, ShapeMode};
+use std::sync::Arc;
 use std::collections::{HashMap, HashSet};
 
 /// 碰撞檢查選項。
@@ -38,6 +40,10 @@ pub struct CollisionOptions {
     pub ignore: Vec<String>,
     /// 只找首次接觸就停（P1a 找到最早一筆後不再查其他配對）。
     pub stop_at_contact: bool,
+    /// 碰撞形狀策略：mesh（預設）／hull 凸包／convex 凸形組合。
+    pub shape_mode: ShapeMode,
+    /// 取消與進度（桌面背景工作用；CLI／MCP 不給）。
+    pub control: Option<Arc<sim::Control>>,
 }
 
 impl Default for CollisionOptions {
@@ -49,6 +55,8 @@ impl Default for CollisionOptions {
             volume_tolerance_mm3: 1e-6,
             ignore: Vec::new(),
             stop_at_contact: false,
+            shape_mode: ShapeMode::Mesh,
+            control: None,
         }
     }
 }
@@ -63,6 +71,17 @@ impl CollisionOptions {
             volume_tolerance_mm3: a.volume_tolerance_mm3.unwrap_or(d.volume_tolerance_mm3),
             ignore: a.ignore.clone(),
             stop_at_contact: a.stop_at_contact,
+            shape_mode: match &a.shape_mode {
+                Some(m) => ShapeMode::parse(m).ok_or_else(|| {
+                    ApiError::new(
+                        Code::Usage,
+                        format!("shape_mode must be mesh, hull or convex, got {m}"),
+                    )
+                    .with_field("shape_mode")
+                })?,
+                None => d.shape_mode,
+            },
+            control: None,
         };
         for (field, v) in [
             ("tolerance_mm", opts.tolerance_mm),
@@ -120,7 +139,11 @@ pub struct ContactReport {
     /// 接觸時 a 相對段落起點轉過的角度（度，近似）。
     pub angle_deg: f64,
     pub point: [f64; 3],
+    /// 起始就體積重疊（深度超過容差）。
     pub initial_overlap: bool,
+    /// 起始已貼合（允許的配合面，不算碰撞）。
+    pub initial_touch: bool,
+    pub depth_mm: Option<f64>,
     pub method: String,
 }
 
@@ -136,6 +159,8 @@ pub struct CollisionReport {
     pub contacts: Vec<ContactReport>,
     pub first_contact: Option<ContactReport>,
     pub undetermined: Vec<String>,
+    pub shape_mode: String,
+    pub cancelled: bool,
     pub summary: Value,
 }
 
@@ -216,7 +241,7 @@ pub fn check_doc<K: GeometryKernel>(
             id: flat.id.to_owned(),
             name: flat.name.clone().into_owned(),
             geom: geom_owned,
-            shape,
+            shape: shape.map(|sh| sh.with_mode(opts.shape_mode)),
             mesh_problem,
             rest_world: flat.world.to_cols_array(),
         });
@@ -270,8 +295,24 @@ pub fn check_doc<K: GeometryKernel>(
     let mut contacts: Vec<ContactReport> = Vec::new();
     let mut undetermined: Vec<String> = Vec::new();
 
-    for i in 0..solids.len() {
+    let total_pairs = solids.len() * solids.len().saturating_sub(1) / 2;
+    if let Some(ctl) = &opts.control {
+        ctl.total
+            .store(total_pairs, std::sync::atomic::Ordering::Relaxed);
+        ctl.done.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+    let mut cancelled = false;
+    'pairs: for i in 0..solids.len() {
         for j in (i + 1)..solids.len() {
+            if opts.control.as_ref().is_some_and(|c| c.cancelled()) {
+                cancelled = true;
+                undetermined.push("collision check cancelled by user".to_string());
+                break 'pairs;
+            }
+            if let Some(ctl) = &opts.control {
+                ctl.done
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             let (a, b) = (&solids[i], &solids[j]);
             if is_ignored(a, b) {
                 continue;
@@ -284,7 +325,7 @@ pub fn check_doc<K: GeometryKernel>(
             if let Some(dur) = duration
                 && dur > 0.0
             {
-                if opts.stop_at_contact && !contacts.is_empty() {
+                if opts.stop_at_contact && contacts.iter().any(|c| !c.initial_touch) {
                     continue;
                 }
                 match (&a.shape, &b.shape) {
@@ -296,7 +337,7 @@ pub fn check_doc<K: GeometryKernel>(
                                 w.get(&b.key).copied().unwrap_or(b.rest_world),
                             )
                         };
-                        match sim::first_contact(sa, sb, &pose_at, 0.0, dur, opts.tolerance_mm) {
+                        match sim::first_contact_ctl(sa, sb, &pose_at, 0.0, dur, opts.tolerance_mm, opts.control.as_deref()) {
                             Ok(Some(c)) => {
                                 let w0 = worlds_at(0.0);
                                 let wc = worlds_at(c.time);
@@ -313,10 +354,18 @@ pub fn check_doc<K: GeometryKernel>(
                                     angle_deg: round6(angle),
                                     point: c.point.map(round6),
                                     initial_overlap: c.initial_overlap,
+                                    initial_touch: c.initial_touch,
+                                    depth_mm: c.depth_mm.map(round6),
                                     method: c.method.to_owned(),
                                 });
                             }
                             Ok(None) => {}
+                            Err(e) if e == "cancelled" => {
+                                cancelled = true;
+                                undetermined
+                                    .push("collision check cancelled by user".to_string());
+                                break 'pairs;
+                            }
                             Err(e) => undetermined.push(format!(
                                 "collision preview '{}' / '{}': {e}",
                                 a.name, b.name
@@ -333,7 +382,7 @@ pub fn check_doc<K: GeometryKernel>(
     }
 
     contacts.sort_by(|x, y| x.time.total_cmp(&y.time));
-    let first_contact = contacts.first().cloned();
+    let first_contact = contacts.iter().find(|c| !c.initial_touch).cloned();
     let interference = pairs.iter().filter(|p| p.status == "interference").count();
     let touching = pairs.iter().filter(|p| p.status == "touching").count();
     let undet_pairs = pairs.iter().filter(|p| p.status == "undetermined").count();
@@ -342,8 +391,10 @@ pub fn check_doc<K: GeometryKernel>(
         "interference": interference,
         "touching": touching,
         "undetermined_pairs": undet_pairs,
-        "contacts": contacts.len(),
+        "contacts": contacts.iter().filter(|c| !c.initial_touch).count(),
+        "initial_touch": contacts.iter().filter(|c| c.initial_touch).count(),
         "undetermined": undetermined.len(),
+        "cancelled": cancelled,
     });
     Ok(CollisionReport {
         clip: clip.map(|c| json!({ "id": c.id, "name": c.name })),
@@ -356,6 +407,8 @@ pub fn check_doc<K: GeometryKernel>(
         contacts,
         first_contact,
         undetermined,
+        shape_mode: opts.shape_mode.name().to_owned(),
+        cancelled,
         summary,
     })
 }

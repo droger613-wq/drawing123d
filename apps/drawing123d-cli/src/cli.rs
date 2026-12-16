@@ -236,6 +236,7 @@ pub fn command() -> Command {
                 .arg(num_arg("volume_tolerance_mm3", "volume-tolerance-mm3", "重疊體積容差 mm³，預設 0.000001"))
                 .arg(Arg::new("ignore").long("ignore").action(ArgAction::Append).value_name("idA:idB").help("忽略配對（可重複，名稱也可以）"))
                 .arg(Arg::new("stop_at_contact").long("stop-at-contact").action(ArgAction::SetTrue).help("找到首次接觸就停"))
+                .arg(Arg::new("shape_mode").long("shape-mode").value_parser(["mesh", "hull", "convex"]).value_name("形狀").help("碰撞形狀：mesh 三角網格（預設）、hull 凸包、convex 凸形組合"))
                 .arg(Arg::new("strict").long("strict").action(ArgAction::SetTrue).help("有接觸／干涉／無法判定時結束碼非 0")),
         )
         .subcommand(material_command())

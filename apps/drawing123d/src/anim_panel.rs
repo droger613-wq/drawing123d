@@ -144,14 +144,17 @@ impl App {
             match rx.try_recv() {
                 Ok(Ok(report)) => {
                     self.anim.collision_job = None;
+                    self.anim.collision_ctl = None;
                     self.anim_collision_apply(report);
                 }
                 Ok(Err(e)) => {
                     self.anim.collision_job = None;
+                    self.anim.collision_ctl = None;
                     self.set_err(e);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.anim.collision_job = None;
+                    self.anim.collision_ctl = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -183,7 +186,69 @@ impl App {
                     .hint_text("idA:idB"),
             );
         });
+        ui.horizontal(|ui| {
+            ui.label(self.tr("panel.anim.collision_shape"));
+            let mut shape = self.anim.collision_shape;
+            let shape_label = self
+                .tr(match shape {
+                    automation::collision::ShapeMode::Mesh => "panel.anim.collision_shape_mesh",
+                    automation::collision::ShapeMode::Hull => "panel.anim.collision_shape_hull",
+                    automation::collision::ShapeMode::Convex => {
+                        "panel.anim.collision_shape_convex"
+                    }
+                })
+                .to_owned();
+            egui::ComboBox::from_id_salt("anim_collision_shape")
+                .selected_text(shape_label)
+                .show_ui(ui, |ui| {
+                    for (mode, key) in [
+                        (
+                            automation::collision::ShapeMode::Mesh,
+                            "panel.anim.collision_shape_mesh",
+                        ),
+                        (
+                            automation::collision::ShapeMode::Hull,
+                            "panel.anim.collision_shape_hull",
+                        ),
+                        (
+                            automation::collision::ShapeMode::Convex,
+                            "panel.anim.collision_shape_convex",
+                        ),
+                    ] {
+                        let label = self.tr(key).to_owned();
+                        ui.selectable_value(&mut shape, mode, label);
+                    }
+                });
+            self.anim.collision_shape = shape;
+        });
         let running = self.anim.collision_job.is_some();
+        if running {
+            ui.horizontal(|ui| {
+                if let Some(ctl) = &self.anim.collision_ctl {
+                    let done = ctl.done.load(std::sync::atomic::Ordering::Relaxed);
+                    let total = ctl.total.load(std::sync::atomic::Ordering::Relaxed);
+                    let frac = if total > 0 {
+                        done as f32 / total as f32
+                    } else {
+                        0.0
+                    };
+                    ui.add(
+                        egui::ProgressBar::new(frac)
+                            .desired_width(120.0)
+                            .text(format!("{done}/{total}")),
+                    );
+                }
+                let cancel_label = self.tr("panel.anim.collision_cancel").to_owned();
+                if ui.button(cancel_label).clicked()
+                    && let Some(ctl) = &self.anim.collision_ctl
+                {
+                    ctl.cancel
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+            });
+        }
         let label = if running {
             self.tr("panel.anim.collision_running")
         } else {
@@ -202,6 +267,15 @@ impl App {
                     .filter(|s| !s.is_empty())
                     .collect(),
                 stop_at_contact: self.anim.collision_stop,
+                shape_mode: self.anim.collision_shape,
+                control: Some(
+                    self.anim
+                        .collision_ctl
+                        .insert(std::sync::Arc::new(
+                            automation::collision::Control::default(),
+                        ))
+                        .clone(),
+                ),
                 ..Default::default()
             };
             let doc = self.session.doc.clone();
@@ -238,7 +312,17 @@ impl App {
         if report.contacts.is_empty() && report.clip.is_some() {
             lines.push(self.tr("panel.anim.collision_none").to_owned());
         }
+        if report.cancelled {
+            lines.push(self.tr("panel.anim.collision_cancelled").to_owned());
+        }
         for c in &report.contacts {
+            if c.initial_touch {
+                lines.push(self.tr_args(
+                    "panel.anim.collision_initial_touch",
+                    &[("a", &c.a_name), ("b", &c.b_name)],
+                ));
+                continue;
+            }
             lines.push(self.tr_args(
                 "panel.anim.collision_contact",
                 &[
@@ -277,6 +361,10 @@ impl App {
             lines.push(self.tr("panel.anim.collision_clear").to_owned());
         }
         self.anim.collision_first = report.first_contact.as_ref().map(|c| c.time);
+        self.anim.collision_marker = report
+            .first_contact
+            .as_ref()
+            .map(|c| (c.time, c.point, format!("{} \u{2194} {}", c.a_name, c.b_name)));
         self.anim.collision_lines = Some(lines);
         // 碰到就停：跳到首次接觸時間並停在該姿態。
         if self.anim.collision_stop
@@ -287,6 +375,40 @@ impl App {
             self.anim.previewing = true;
             self.anim.playing = false;
         }
+    }
+
+    /// 接觸點 overlay：在畫面上標出首次接觸位置與兩件名稱（時間軸停在該時刻附近時）。
+    pub(crate) fn anim_collision_overlay_ui(&self, ctx: &egui::Context, stage: egui::Rect) {
+        let Some((t, point, label)) = &self.anim.collision_marker else {
+            return;
+        };
+        if !self.anim.previewing || (self.anim.t - t).abs() > 1e-3 {
+            return;
+        }
+        let Some([x, y]) = self.camera.world_to_screen(
+            glam::Vec3::new(point[0] as f32, point[1] as f32, point[2] as f32),
+            stage.width(),
+            stage.height(),
+        ) else {
+            return;
+        };
+        let at = stage.min + egui::vec2(x, y);
+        let bad = Color32::from_rgb(0xD9, 0x3A, 0x2B);
+        let painter = ctx
+            .layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("anim_collision_overlay"),
+            ))
+            .with_clip_rect(stage);
+        painter.circle_stroke(at, 9.0, egui::Stroke::new(2.5, bad));
+        painter.circle_filled(at, 3.0, bad);
+        painter.text(
+            at + egui::vec2(12.0, -12.0),
+            egui::Align2::LEFT_BOTTOM,
+            label,
+            egui::FontId::proportional(12.0),
+            bad,
+        );
     }
 
     /// 段落列表：選取、改名、複製、反向、排序、刪除。

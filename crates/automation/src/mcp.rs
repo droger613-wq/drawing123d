@@ -322,6 +322,7 @@ pub fn tools_list() -> Value {
                 "volume_tolerance_mm3": num("Overlap volume tolerance mm^3, default 1e-6"),
                 "ignore": ids("Ignored pairs as \"idA:idB\" (names also work)"),
                 "stop_at_contact": b("Stop preview after the first contact found"),
+                "shape_mode": s("Collision shape: mesh (default), hull (single convex hull, may fill holes), or convex (convex decomposition)"),
                 "strict": b("CLI exit-code flag; ignored over MCP"),
             }), &["file"]),
         },

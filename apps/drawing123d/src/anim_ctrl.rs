@@ -100,6 +100,12 @@ pub(crate) struct AnimState {
     pub(crate) collision_tol: f64,
     pub(crate) collision_stop: bool,
     pub(crate) collision_ignore: String,
+    /// 碰撞形狀策略（mesh／hull／convex）。
+    pub(crate) collision_shape: automation::collision::ShapeMode,
+    /// 背景檢查的取消與進度控制。
+    pub(crate) collision_ctl: Option<std::sync::Arc<automation::collision::Control>>,
+    /// 接觸點 overlay 標記：(時間, 世界座標, 標籤)。
+    pub(crate) collision_marker: Option<(f64, [f64; 3], String)>,
     /// 檢查結果（已格式化成顯示行）與首次接觸時間。
     pub(crate) collision_lines: Option<Vec<String>>,
     pub(crate) collision_first: Option<f64>,

@@ -153,6 +153,7 @@ fn main() -> ExitCode {
                 .map(|v| v.cloned().collect())
                 .unwrap_or_default(),
             stop_at_contact: m.get_flag("stop_at_contact"),
+            shape_mode: m.get_one::<String>("shape_mode").cloned(),
             strict: m.get_flag("strict"),
         }),
         "material" => material_args(m).and_then(|a| api.material(&a)),

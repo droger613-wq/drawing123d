@@ -176,6 +176,9 @@ pub struct CollisionArgs {
     pub ignore: Vec<String>,
     #[serde(default)]
     pub stop_at_contact: bool,
+    /// 碰撞形狀：mesh（預設）／hull 凸包／convex 凸形組合。
+    #[serde(default)]
+    pub shape_mode: Option<String>,
     /// 只影響 CLI 結束碼（有接觸／干涉／無法判定時非 0）。
     #[serde(default)]
     pub strict: bool,
