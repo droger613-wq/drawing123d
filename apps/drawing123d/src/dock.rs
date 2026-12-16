@@ -1,12 +1,12 @@
 //! 左右停靠面板（0.24.1，雙翼停靠・左右連動篩選）。
 //!
-//! 左側固定「物件樹」，右側四個分頁：屬性、零件庫、共用孔、螺紋孔。右側切換分頁時，
+//! 左側固定「物件樹」，右側五個分頁：屬性、零件庫、共用孔、螺紋孔、動畫（0.32.0）。右側切換分頁時，
 //! 左側物件樹跟著篩選：屬性顯示完整場景；零件庫只列零件；共用孔與螺紋孔只列各自的孔，
 //! 並以所屬宿主分組。零件庫、共用孔、螺紋孔的資料與指令仍各自獨立（見
 //! `parts_library.rs`、`shared_holes.rs`、`holes.rs`），這裡只決定它們畫在哪裡。
 //!
 //! 開關沿用原本四個浮動視窗的旗標（`show_exploded`、`parts.open`、`shared.open`、
-//! `holes.open`）：舊程式碼仍可把旗標設成 true 來「打開某個面板」，`dock_sync` 每幀把
+//! `holes.open`），動畫分頁用 `anim.open`：舊程式碼仍可把旗標設成 true 來「打開某個面板」，`dock_sync` 每幀把
 //! 旗標的變化換算成目前分頁，再把旗標寫回「只有目前分頁為 true」。工具列「物件樹」
 //! 分類的按鈕因此維持原本的切換行為：再按一次目前分頁就收起停靠面板。
 
@@ -23,10 +23,14 @@ pub(crate) enum DockTab {
     Parts,
     Shared,
     Holes,
+    Anim,
 }
 
+/// 分頁數。
+const N: usize = 5;
+
 impl DockTab {
-    pub(crate) const ALL: [DockTab; 4] = [DockTab::Props, DockTab::Parts, DockTab::Shared, DockTab::Holes];
+    pub(crate) const ALL: [DockTab; N] = [DockTab::Props, DockTab::Parts, DockTab::Shared, DockTab::Holes, DockTab::Anim];
 
     fn index(self) -> usize {
         Self::ALL.iter().position(|t| *t == self).unwrap_or(0)
@@ -38,13 +42,14 @@ impl DockTab {
             DockTab::Parts => "panel.dock.tab_parts",
             DockTab::Shared => "panel.dock.tab_shared",
             DockTab::Holes => "panel.dock.tab_holes",
+            DockTab::Anim => "panel.dock.tab_anim",
         }
     }
 
     /// 左側物件樹的篩選徽章文字 key；屬性分頁是「全部」。
     fn filter_key(self) -> &'static str {
         match self {
-            DockTab::Props => "panel.dock.filter_all",
+            DockTab::Props | DockTab::Anim => "panel.dock.filter_all",
             DockTab::Parts => "panel.dock.filter_parts",
             DockTab::Shared => "panel.dock.filter_shared",
             DockTab::Holes => "panel.dock.filter_holes",
@@ -54,7 +59,7 @@ impl DockTab {
     /// 左側底部提示：說明目前只顯示哪一類（屬性分頁不需要）。
     fn footer_key(self) -> Option<&'static str> {
         match self {
-            DockTab::Props => None,
+            DockTab::Props | DockTab::Anim => None,
             DockTab::Parts => Some("panel.dock.footer_parts"),
             DockTab::Shared => Some("panel.dock.footer_shared"),
             DockTab::Holes => Some("panel.dock.footer_holes"),
@@ -67,22 +72,22 @@ pub(crate) struct DockState {
     /// 兩側面板是否顯示（預設否）。
     pub(crate) visible: bool,
     pub(crate) tab: DockTab,
-    /// 上一幀寫回旗標的值（屬性、零件庫、共用孔、螺紋孔），用來偵測旗標被誰改了。
-    prev: [bool; 4],
+    /// 上一幀寫回旗標的值（屬性、零件庫、共用孔、螺紋孔、動畫），用來偵測旗標被誰改了。
+    prev: [bool; N],
 }
 
 impl Default for DockState {
     fn default() -> Self {
         // 預設收起：只有按下工具列「物件樹」分類的功能，兩側面板才出現
-        Self { visible: false, tab: DockTab::Props, prev: [false; 4] }
+        Self { visible: false, tab: DockTab::Props, prev: [false; N] }
     }
 }
 
 impl DockState {
     /// 旗標變化換算成顯示狀態：新變成 true 的旗標成為目前分頁並顯示面板；
     /// 目前分頁的旗標被關掉就收起面板。同一幀多個旗標變化時，變成 true 的優先。
-    fn apply_flags(&mut self, cur: [bool; 4]) {
-        if let Some(i) = (0..4).find(|&i| cur[i] && !self.prev[i]) {
+    fn apply_flags(&mut self, cur: [bool; N]) {
+        if let Some(i) = (0..N).find(|&i| cur[i] && !self.prev[i]) {
             self.tab = DockTab::ALL[i];
             self.visible = true;
         } else if self.visible && !cur[self.tab.index()] && self.prev[self.tab.index()] {
@@ -91,8 +96,8 @@ impl DockState {
     }
 
     /// 寫回旗標的值：只有顯示中的目前分頁為 true。
-    fn mirrored(&self) -> [bool; 4] {
-        let mut out = [false; 4];
+    fn mirrored(&self) -> [bool; N] {
+        let mut out = [false; N];
         if self.visible {
             out[self.tab.index()] = true;
         }
@@ -104,13 +109,14 @@ impl App {
     /// 每幀開頭呼叫：把旗標變化換算成停靠狀態，再把旗標寫回一致的值。
     /// 要在工具列繪製前呼叫，工具列按鈕的選取外觀才會跟上。
     pub(crate) fn dock_sync(&mut self) {
-        let cur = [self.show_exploded, self.parts.open, self.shared.open, self.holes.open];
+        let cur = [self.show_exploded, self.parts.open, self.shared.open, self.holes.open, self.anim.open];
         self.dock.apply_flags(cur);
         let m = self.dock.mirrored();
         self.show_exploded = m[0];
         self.parts.open = m[1];
         self.shared.open = m[2];
         self.holes.open = m[3];
+        self.anim.open = m[4];
         self.dock.prev = m;
     }
 
@@ -123,6 +129,7 @@ impl App {
         self.parts.open = m[1];
         self.shared.open = m[2];
         self.holes.open = m[3];
+        self.anim.open = m[4];
         self.dock.prev = m;
     }
 
@@ -137,7 +144,8 @@ impl App {
         self.parts.open = false;
         self.shared.open = false;
         self.holes.open = false;
-        self.dock.prev = [false; 4];
+        self.anim.open = false;
+        self.dock.prev = [false; N];
     }
 
     fn dock_frame() -> Frame {
@@ -199,7 +207,7 @@ impl App {
             .max_height(body_h)
             .auto_shrink([false, false])
             .show(ui, |ui| match tab {
-                DockTab::Props => {
+                DockTab::Props | DockTab::Anim => {
                     let nodes = self.session.doc.nodes.clone();
                     if nodes.is_empty() {
                         ui.weak(self.tr("panel.tree.empty"));
@@ -248,6 +256,7 @@ impl App {
             DockTab::Parts => self.parts_panel_ui(ui, DefView::Defs),
             DockTab::Shared => self.shared_holes_window_ui(ui, DefView::Defs),
             DockTab::Holes => self.holes_panel_ui(ui, DefView::Defs),
+            DockTab::Anim => self.anim_panel_ui(ui),
         }
         if let Some(t) = picked {
             self.dock_select(t);
@@ -299,10 +308,10 @@ mod tests {
     fn dock_is_hidden_until_an_object_tree_function_is_used() {
         let mut d = DockState::default();
         assert!(!d.visible);
-        d.apply_flags([false; 4]);
+        d.apply_flags([false; N]);
         assert!(!d.visible);
-        assert_eq!(d.mirrored(), [false; 4]);
-        d.apply_flags([true, false, false, false]);
+        assert_eq!(d.mirrored(), [false; N]);
+        d.apply_flags([true, false, false, false, false]);
         assert!(d.visible);
     }
 
@@ -319,36 +328,46 @@ mod tests {
 
     #[test]
     fn rising_flag_selects_tab_and_shows_panel() {
-        let mut d = DockState { visible: false, tab: DockTab::Props, prev: [false; 4] };
-        d.apply_flags([false, false, true, false]);
+        let mut d = DockState { visible: false, tab: DockTab::Props, prev: [false; N] };
+        d.apply_flags([false, false, true, false, false]);
         assert!(d.visible);
         assert_eq!(d.tab, DockTab::Shared);
-        assert_eq!(d.mirrored(), [false, false, true, false]);
+        assert_eq!(d.mirrored(), [false, false, true, false, false]);
     }
 
     #[test]
     fn closing_the_active_tab_hides_the_panel() {
-        let mut d = DockState { visible: true, tab: DockTab::Parts, prev: [false, true, false, false] };
-        d.apply_flags([false, false, false, false]);
+        let mut d = DockState { visible: true, tab: DockTab::Parts, prev: [false, true, false, false, false] };
+        d.apply_flags([false, false, false, false, false]);
         assert!(!d.visible);
-        assert_eq!(d.mirrored(), [false; 4]);
+        assert_eq!(d.mirrored(), [false; N]);
     }
 
     #[test]
     fn switching_tab_while_old_flag_is_still_set_follows_the_new_one() {
-        let mut d = DockState { visible: true, tab: DockTab::Parts, prev: [false, true, false, false] };
+        let mut d = DockState { visible: true, tab: DockTab::Parts, prev: [false, true, false, false, false] };
         // 螺紋孔旗標被打開，零件庫旗標還沒被寫回
-        d.apply_flags([false, true, false, true]);
+        d.apply_flags([false, true, false, true, false]);
         assert_eq!(d.tab, DockTab::Holes);
         assert!(d.visible);
-        assert_eq!(d.mirrored(), [false, false, false, true]);
+        assert_eq!(d.mirrored(), [false, false, false, true, false]);
     }
 
     #[test]
     fn unrelated_flag_falling_does_not_hide() {
-        let mut d = DockState { visible: true, tab: DockTab::Props, prev: [true, false, false, false] };
-        d.apply_flags([true, false, false, false]);
+        let mut d = DockState { visible: true, tab: DockTab::Props, prev: [true, false, false, false, false] };
+        d.apply_flags([true, false, false, false, false]);
         assert!(d.visible);
         assert_eq!(d.tab, DockTab::Props);
+    }
+
+    #[test]
+    fn animation_flag_opens_the_animation_tab() {
+        let mut d = DockState::default();
+        d.apply_flags([false, false, false, false, true]);
+        assert!(d.visible);
+        assert_eq!(d.tab, DockTab::Anim);
+        assert_eq!(d.mirrored(), [false, false, false, false, true]);
+        assert!(crate::chrome::Act::Animation.keeps_dock());
     }
 }

@@ -5324,10 +5324,13 @@ fn explode_center(items: &[ExplodeItem]) -> (DVec3, f64) {
     (center, default_dist)
 }
 
+#[derive(Clone)]
 pub struct History {
     undo_stack: Vec<String>,
     redo_stack: Vec<String>,
     limit: usize,
+    /// 累計新增過幾步（到上限時 `undo_len` 不再增加，動畫錄製用這個判斷有沒有新步驟）。
+    pushes: u64,
 }
 
 impl Default for History {
@@ -5336,6 +5339,7 @@ impl Default for History {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             limit: 200,
+            pushes: 0,
         }
     }
 }
@@ -5348,6 +5352,7 @@ impl History {
                 self.undo_stack.remove(0);
             }
             self.redo_stack.clear();
+            self.pushes += 1;
         }
     }
 
@@ -5383,6 +5388,11 @@ impl History {
     /// 可復原的步數（動畫錄製用來對應錄下的動作）。
     pub fn undo_len(&self) -> usize {
         self.undo_stack.len()
+    }
+
+    /// 累計新增過的步數（只增不減，復原與重做不算）。
+    pub fn pushes(&self) -> u64 {
+        self.pushes
     }
 
     /// 丟掉第 `len` 步之後的歷程與重做（動畫錄製結束時收回錄製中的步驟）。

@@ -105,9 +105,7 @@ impl App {
 
     /// 顯示用世界矩陣（含爆炸位移）。
     pub(crate) fn display_world(&self, top_id: &str, solid_id: &str) -> Option<DMat4> {
-        self.session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .find(|f| f.id == solid_id && f.top_id == top_id)
             .map(|f| f.world)
@@ -242,10 +240,7 @@ impl App {
             .with_clip_rect(stage);
         let orange = Color32::from_rgb(0xE8, 0x7A, 0x1E);
         let radius = wall_radius(spec, 0.0);
-        for flat in self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
         {
             let Some((target, _)) = self.hole_target_for_pick(flat.top_id, flat.id) else {
                 continue;

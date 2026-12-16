@@ -2,6 +2,7 @@
 //! Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
 
 mod ai_panel;
+mod anim_ctrl;
 mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;
@@ -351,6 +352,8 @@ struct App {
     unit_rev: u64,
     /// 內建 AI 面板狀態（0.28.0，見 ai_panel.rs）。
     ai: ai_panel::AiState,
+    /// 動畫分頁、錄製與播放預覽（0.32.0，見 anim_ctrl.rs）。
+    anim: anim_ctrl::AnimState,
 }
 
 impl App {
@@ -435,6 +438,7 @@ impl App {
             stl_export_unit: LengthUnit::Mm,
             unit_rev: 0,
             ai: ai_panel::AiState::default(),
+            anim: anim_ctrl::AnimState::default(),
         }
     }
 
@@ -502,13 +506,34 @@ impl App {
     }
 
     fn exec(&mut self, cmd: Command) {
+        // 錄製動畫中只允許擺放類指令（見 anim_ctrl.rs）
+        let cmd = match self.anim_guard(cmd) {
+            Ok(cmd) => cmd,
+            Err(err) => {
+                self.inspector.force_resync();
+                self.set_err(err);
+                return;
+            }
+        };
+        let rec_kind = match &cmd {
+            Command::Undo => anim_ctrl::RecKind::Undo,
+            Command::Redo => anim_ctrl::RecKind::Redo,
+            _ => anim_ctrl::RecKind::Other,
+        };
+        let ends_preview = anim_ctrl::ends_preview(&cmd);
         match self.session.execute(cmd) {
             Ok(msg) => {
                 self.doc_rev = self.doc_rev.wrapping_add(1);
                 self.gizmo.prompt = None;
+                if ends_preview {
+                    self.anim.previewing = false;
+                    self.anim.playing = false;
+                }
+                self.anim_after_exec(rec_kind);
                 self.set_ok(msg);
             }
             Err(err) => {
+                self.anim_exec_failed();
                 self.inspector.force_resync();
                 self.set_err(err);
             }
@@ -921,10 +946,7 @@ impl App {
         let mut has_any = false;
         let mut min = [f64::INFINITY; 3];
         let mut max = [f64::NEG_INFINITY; 3];
-        for flat in self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
         {
             if let Some(filter) = only_ids
                 && !filter.iter().any(|id| id == flat.top_id || id == flat.id)
@@ -1020,7 +1042,10 @@ impl App {
 
     /// 選取物體的外框中心（和使用者指定的 Gizmo 中心無關）。
     fn selection_center(&self) -> glam::Vec3 {
-        if let Some(b) = self.bbox_for_ids(Some(&self.session.selection)) {
+        // 錄製動畫時在組裝裡選了單一零件：Gizmo 放在那個零件中心
+        let inst = self.anim_rec_instance().map(|(_, iid)| vec![iid]);
+        let ids = inst.as_deref().unwrap_or(&self.session.selection);
+        if let Some(b) = self.bbox_for_ids(Some(ids)) {
             glam::Vec3::new(
                 ((b.min[0] + b.max[0]) * 0.5) as f32,
                 ((b.min[1] + b.max[1]) * 0.5) as f32,
@@ -1886,6 +1911,10 @@ impl App {
     }
 
     fn enter_sketch_by_id(&mut self, sketch_id: &str, now_sec: f64) {
+        if self.anim.recording() {
+            self.set_err(self.tr("err.anim.rec_blocked").to_owned());
+            return;
+        }
         let Some(world) = self.session.doc.world_of(sketch_id) else {
             return;
         };
@@ -2417,10 +2446,7 @@ impl App {
 
         // 3. 場景中所有可見草圖的封閉填色區與線條繪製
         let align_preview = self.arrange_preview();
-        for mut sk in self
-            .session
-            .doc
-            .sketches_display_at(false, self.explode_percent())
+        for mut sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
         {
             if let Some(d) = self.input.drag_delta(sk.top_id) {
                 sk.world = DMat4::from_translation(d) * sk.world;
@@ -3096,10 +3122,7 @@ impl App {
         let pattern_copies = self.pattern_preview();
         let mut instances = Vec::new();
         let import_live = self.import_preview_live();
-        for flat in self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
         {
             for m in pattern_copies
                 .iter()
@@ -3157,7 +3180,13 @@ impl App {
                 }
             };
 
-            if let Some(delta_m) = preview_top_deltas.get(flat.top_id) {
+            // 錄製動畫移動組裝裡的單一零件：拖拉預覽只套在那個零件上
+            let rec_inst = self.anim_rec_instance();
+            let delta_for_flat = preview_top_deltas.get(flat.top_id).filter(|_| match &rec_inst {
+                Some((aid, iid)) if aid == flat.top_id => flat.instance_id == Some(iid.as_str()),
+                _ => true,
+            });
+            if let Some(delta_m) = delta_for_flat {
                 // 拖拉中：原位置繪製淡灰殘影，預覽位置繪製完整材質實體
                 instances.push(RenderInstance {
                     geom_key: k.clone(),
@@ -3325,6 +3354,7 @@ impl eframe::App for App {
         self.poll_worker(&ctx);
         self.ai_poll(&ctx);
         self.validate_selected_instance();
+        self.anim_tick(&ctx);
         self.validate_picked_hole();
         self.validate_hole_state();
         self.validate_shared_hole_state();
@@ -3371,6 +3401,7 @@ impl eframe::App for App {
         // 左右停靠面板要在 CentralPanel 之前加入，視口才會讓出位置
         self.dock_ui(ui);
         self.ai_panel_ui(ui);
+        self.anim_rec_bar_ui(&ctx);
 
         // 浮動材質與顏色視窗
         // 語系改變時重建材質名稱表（與 inspector 各自一份，只在語系不同時重建）
@@ -3520,7 +3551,8 @@ impl eframe::App for App {
                     && !self.input.moving_objects()
                     && !self.session.selection.is_empty()
                     && self.sketch_session.is_none()
-                    && self.feature_session.is_none();
+                    && self.feature_session.is_none()
+                    && !self.anim.previewing;
                 let base_center = self.gizmo_base_center();
                 let gizmo_center = self.gizmo.gizmo_center_with_drag(base_center);
                 let g_scale = gizmo_scale(&self.camera, gizmo_center, rect.height());
@@ -3722,10 +3754,7 @@ impl eframe::App for App {
                                     d.handle == viewport::gizmo::GizmoHandle::Pivot
                                 });
                             let drag_ids = self.gizmo.dragging_top_ids();
-                            let candidates: Vec<(DMat4, &DisplayMesh)> = self
-                                .session
-                                .doc
-                                .flatten_display_at(false, self.explode_percent())
+                            let candidates: Vec<(DMat4, &DisplayMesh)> = crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
                                 .into_iter()
                                 .filter(|f| !drag_ids.contains(f.top_id))
                                 .filter_map(|f| {
@@ -4695,9 +4724,7 @@ impl App {
     /// 共用孔／螺孔待挖連打時，剛挖完的面立刻能再點下一個位置，
     /// 不必等布林網格算完（一般選取維持嚴格，避免面編號對不上）。
     fn collect_solid_pick_targets_fallback(&self, fallback: bool) -> Vec<SolidPickTarget<'_>> {
-        self.session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .filter_map(|flat| {
                 let key = if fallback {
@@ -4716,9 +4743,7 @@ impl App {
     }
 
     fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {
-        self.session
-            .doc
-            .sketches_display_at(false, self.explode_percent())
+        crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .map(|sk| {
                 let sig = sketch_entities_sig(&sk.node.entities);

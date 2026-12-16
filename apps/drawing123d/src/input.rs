@@ -1546,10 +1546,7 @@ impl App {
                 ));
             }
         };
-        for flat in self
-            .session
-            .doc
-            .flatten_display_at(false, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .filter(|f| f.top_id == top_id)
         {
@@ -1566,10 +1563,7 @@ impl App {
                 }
             }
         }
-        for sk in self
-            .session
-            .doc
-            .sketches_display_at(false, self.explode_percent())
+        for sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
             .into_iter()
             .filter(|s| s.top_id == top_id)
         {

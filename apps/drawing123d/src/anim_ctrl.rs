@@ -1,0 +1,1036 @@
+//! 動畫分頁、錄製與播放預覽（0.32.0 M1a）。
+//!
+//! 錄製不另做一套工具：使用者照平常用 Gizmo、對齊、面貼附、屬性面板擺放物件，
+//! 每一步照常進 Undo；這裡比較每一步前後的局部矩陣，用
+//! `geom::anim::record::derive_step` 換算成動作。停止時把文件與歷程還原到開始錄製前，
+//! 再以一筆 `UpsertAnimClip` 存成段落，所以整段錄製在 Undo 裡只佔一步，模型也回到原位。
+//!
+//! 播放預覽只改顯示：`display_solids`／`display_sketches` 在預覽中改用動畫姿態，
+//! 模型位置不變；任何修改模型的指令都會先結束預覽。
+
+use crate::App;
+use doc::{Doc, DocData, FlatSketch, FlatSolid, History};
+use eframe::egui::{self, Color32, RichText, Ui};
+use geom::anim::eval::{Evaluator, Poses};
+use geom::anim::math::M4;
+use geom::anim::record::{StepHint, derive_step};
+use geom::anim::timing::{clip_duration, clip_time};
+use geom::anim::{
+    ActionKind, AnimAction, AnimClip, AnimDiag, AnimScene, AnimTarget, LoopMode, PlaySettings,
+    StartPose,
+};
+use glam::{DMat4, DQuat, DVec3};
+use session::Command;
+use std::rc::Rc;
+use ui_kit::LIGHT_CAD;
+
+/// 錄下一步操作的預設時長（秒）。
+const STEP_SECONDS: f64 = 1.0;
+
+/// 錄製中的一步：做完後的場景與換算出的動作。
+struct RecStep {
+    after: AnimScene,
+    actions: Vec<AnimAction>,
+}
+
+/// 錄製狀態。
+pub(crate) struct Recorder {
+    /// 接續錄製的段落 id；新段落為 `None`。
+    append_to: Option<String>,
+    /// 開始錄製前的文件與歷程，停止或取消時整份還原。
+    start_data: DocData,
+    start_history: History,
+    start_dirty: bool,
+    /// 錄製起點的場景（接續錄製時已套上原段落的終點姿態）。
+    base: AnimScene,
+    steps: Vec<RecStep>,
+    /// 錄製中按「復原」收起的步驟，供「重做」放回。
+    redo: Vec<RecStep>,
+    /// 上一次看到的歷程累計步數。
+    last_pushes: u64,
+    /// 這一步的操作內容（旋轉角度），執行成功後換算時用。
+    hint: Option<StepHint>,
+}
+
+impl Recorder {
+    fn current(&self) -> &AnimScene {
+        self.steps.last().map(|s| &s.after).unwrap_or(&self.base)
+    }
+
+    fn action_count(&self) -> usize {
+        self.steps.iter().map(|s| s.actions.len()).sum()
+    }
+}
+
+/// 預覽中的姿態快取。
+pub(crate) struct PoseCache {
+    key: (u64, String, u64),
+    pub(crate) scene: Rc<AnimScene>,
+    pub(crate) poses: Rc<Poses>,
+    pub(crate) diags: Vec<AnimDiag>,
+}
+
+#[derive(Default)]
+pub(crate) struct AnimState {
+    /// 停靠面板「動畫」分頁的開關旗標（見 dock.rs）。
+    pub(crate) open: bool,
+    /// 目前選的段落 id。
+    pub(crate) clip: Option<String>,
+    /// 段落時間（秒），時間軸滑桿的值。
+    pub(crate) t: f64,
+    /// 播放用時鐘（循環、往返時會超過段落長度）。
+    clock: f64,
+    pub(crate) playing: bool,
+    /// 是否以動畫姿態顯示（播放、拖時間軸時為真；「歸位」或改模型後回到模型位置）。
+    pub(crate) previewing: bool,
+    pub(crate) rec: Option<Recorder>,
+    pose: Option<PoseCache>,
+    last_time: Option<f64>,
+    /// 改名中的段落：(段落 id, 輸入框文字)。
+    rename: Option<(String, String)>,
+}
+
+impl AnimState {
+    /// 預覽中且有算好的姿態時回傳；錄製中一律顯示模型本身。
+    pub(crate) fn active_pose(&self) -> Option<&PoseCache> {
+        if self.previewing && self.rec.is_none() {
+            self.pose.as_ref()
+        } else {
+            None
+        }
+    }
+
+    /// 錄製或預覽時不顯示爆炸（錄製要比對真實位置，預覽改由動畫控制位置）。
+    pub(crate) fn suppresses_explode(&self) -> bool {
+        self.rec.is_some() || self.previewing
+    }
+
+    pub(crate) fn recording(&self) -> bool {
+        self.rec.is_some()
+    }
+
+    fn stop_preview(&mut self) {
+        self.previewing = false;
+        self.playing = false;
+    }
+}
+
+/// 顯示用的實體攤平：預覽中套動畫姿態，否則照爆炸百分比。
+pub(crate) fn display_solids<'a>(doc: &'a Doc, anim: &AnimState, explode: f64) -> Vec<FlatSolid<'a>> {
+    match anim.active_pose() {
+        Some(p) => doc.flatten_posed(false, &p.scene, &p.poses),
+        None => doc.flatten_display_at(false, explode),
+    }
+}
+
+/// 顯示用的草圖攤平：預覽中套動畫姿態，否則照爆炸百分比。
+pub(crate) fn display_sketches<'a>(doc: &'a Doc, anim: &AnimState, explode: f64) -> Vec<FlatSketch<'a>> {
+    match anim.active_pose() {
+        Some(p) => doc.sketches_posed(false, &p.scene, &p.poses),
+        None => doc.sketches_display_at(false, explode),
+    }
+}
+
+/// 指令會不會改到模型（動畫段落的增刪改不算，預覽可以繼續）。
+pub(crate) fn ends_preview(cmd: &Command) -> bool {
+    !matches!(
+        cmd,
+        Command::UpsertAnimClip { .. }
+            | Command::DeleteAnimClip { .. }
+            | Command::MoveAnimClip { .. }
+            | Command::Copy { .. }
+    )
+}
+
+/// 一步執行前需要記下的事。
+pub(crate) enum RecKind {
+    Undo,
+    Redo,
+    Other,
+}
+
+/// 世界座標中的變換 `delta` 作用在組裝實例上：新的實例矩陣 `A⁻¹·Δ·A·M`。
+fn instance_after(asm_world: DMat4, inst: &M4, delta: DMat4) -> M4 {
+    (asm_world.inverse() * delta * asm_world * DMat4::from_cols_array(inst)).to_cols_array()
+}
+
+impl App {
+    /// 錄製中選到的組裝實例：選取只有一個組裝、樹狀選了其中一個實例時。
+    pub(crate) fn anim_rec_instance(&self) -> Option<(String, String)> {
+        self.anim.rec.as_ref()?;
+        let (aid, iid) = self.assembly.selected_instance.clone()?;
+        (self.session.selection.len() == 1 && self.session.selection[0] == aid).then_some((aid, iid))
+    }
+
+    /// 錄製中送指令前的檢查：只允許擺放類指令；組裝裡選了單一零件時把移動、
+    /// 旋轉改成只動那個零件。回傳要實際執行的指令。
+    pub(crate) fn anim_guard(&mut self, cmd: Command) -> Result<Command, String> {
+        let Some(rec) = self.anim.rec.as_ref() else {
+            return Ok(cmd);
+        };
+        let inst = self.anim_rec_instance();
+        let asm_world = |app: &App, aid: &str| {
+            app.session
+                .doc
+                .anim_scene_nodes()
+                .rest_world(&AnimTarget::node(aid))
+                .map(|m| DMat4::from_cols_array(&m))
+        };
+        let inst_matrix = |app: &App, aid: &str, iid: &str| {
+            app.session
+                .doc
+                .assembly(aid)
+                .and_then(|a| a.instances.iter().find(|i| i.id == iid))
+                .map(|i| i.matrix)
+        };
+        let mut hint = None;
+        let out = match cmd {
+            Command::Undo if rec.steps.is_empty() => {
+                return Err(self.tr("err.anim.rec_undo_start").to_owned());
+            }
+            Command::Redo if rec.redo.is_empty() => {
+                return Err(self.tr("err.anim.rec_redo").to_owned());
+            }
+            Command::Undo | Command::Redo => cmd,
+            Command::Translate { ids, delta } => match &inst {
+                Some((aid, iid)) if ids.len() == 1 && &ids[0] == aid => {
+                    let (Some(aw), Some(m)) = (asm_world(self, aid), inst_matrix(self, aid, iid)) else {
+                        return Err(self.tr("err.anim.rec_instance").to_owned());
+                    };
+                    Command::SetInstanceMatrix {
+                        assembly_id: aid.clone(),
+                        instance_id: iid.clone(),
+                        matrix: instance_after(aw, &m, DMat4::from_translation(DVec3::from_array(delta))),
+                    }
+                }
+                _ => Command::Translate { ids, delta },
+            },
+            Command::Rotate {
+                ids,
+                axis,
+                angle_deg,
+                pivot,
+            } => {
+                let on_instance = matches!(&inst, Some((aid, _)) if ids.len() == 1 && &ids[0] == aid);
+                let targets = match (&inst, on_instance) {
+                    (Some((aid, iid)), true) => vec![AnimTarget::instance(aid, iid)],
+                    _ => ids.iter().map(AnimTarget::node).collect(),
+                };
+                hint = Some(StepHint::Rotate {
+                    axis_world: axis,
+                    angle_deg,
+                    pivot_world: pivot,
+                    targets,
+                });
+                match (&inst, on_instance) {
+                    (Some((aid, iid)), true) => {
+                        let (Some(aw), Some(m)) = (asm_world(self, aid), inst_matrix(self, aid, iid))
+                        else {
+                            return Err(self.tr("err.anim.rec_instance").to_owned());
+                        };
+                        let ax = DVec3::from_array(axis).normalize_or_zero();
+                        if ax == DVec3::ZERO {
+                            return Err(self.tr("err.anim.rec_instance").to_owned());
+                        }
+                        let p = DVec3::from_array(pivot);
+                        let delta = DMat4::from_translation(p)
+                            * DMat4::from_quat(DQuat::from_axis_angle(ax, angle_deg.to_radians()))
+                            * DMat4::from_translation(-p);
+                        Command::SetInstanceMatrix {
+                            assembly_id: aid.clone(),
+                            instance_id: iid.clone(),
+                            matrix: instance_after(aw, &m, delta),
+                        }
+                    }
+                    _ => Command::Rotate {
+                        ids,
+                        axis,
+                        angle_deg,
+                        pivot,
+                    },
+                }
+            }
+            Command::Scale { ids, .. }
+                if matches!(&inst, Some((aid, _)) if ids.len() == 1 && &ids[0] == aid) =>
+            {
+                return Err(self.tr("err.anim.rec_instance_scale").to_owned());
+            }
+            c @ (Command::Scale { .. }
+            | Command::SetTransform { .. }
+            | Command::Align { .. }
+            | Command::SnapFace { .. }
+            | Command::SetInstanceMatrix { .. }
+            | Command::Copy { .. }) => c,
+            _ => return Err(self.tr("err.anim.rec_blocked").to_owned()),
+        };
+        if let Some(rec) = self.anim.rec.as_mut() {
+            rec.hint = hint;
+        }
+        Ok(out)
+    }
+
+    /// 指令執行成功後更新錄製步驟。
+    pub(crate) fn anim_after_exec(&mut self, kind: RecKind) {
+        let pushes = self.session.history.pushes();
+        let Some(rec) = self.anim.rec.as_mut() else {
+            return;
+        };
+        let hint = rec.hint.take();
+        match kind {
+            RecKind::Undo => {
+                if let Some(s) = rec.steps.pop() {
+                    rec.redo.push(s);
+                }
+            }
+            RecKind::Redo => {
+                if let Some(s) = rec.redo.pop() {
+                    rec.steps.push(s);
+                }
+            }
+            RecKind::Other => {
+                if pushes != rec.last_pushes {
+                    let after = self.session.doc.anim_scene_nodes();
+                    let mut next = || doc::new_id("act");
+                    let actions = derive_step(rec.current(), &after, hint.as_ref(), &mut next, STEP_SECONDS);
+                    rec.steps.push(RecStep { after, actions });
+                    rec.redo.clear();
+                }
+            }
+        }
+        rec.last_pushes = pushes;
+    }
+
+    /// 指令失敗時丟掉這一步的操作內容。
+    pub(crate) fn anim_exec_failed(&mut self) {
+        if let Some(rec) = self.anim.rec.as_mut() {
+            rec.hint = None;
+        }
+    }
+
+    /// 開始錄製。`append` 為真時接在目前段落後面：先把模型擺到段落終點再錄。
+    pub(crate) fn anim_start_recording(&mut self, append: bool) {
+        if self.anim.rec.is_some() {
+            return;
+        }
+        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
+        self.cancel_modes_for_recording();
+        let start_data = self.session.doc.to_data();
+        let start_history = self.session.history.clone();
+        let start_dirty = self.session.dirty;
+        let mut append_to = None;
+        if append {
+            let Some(id) = self.anim.clip.clone() else {
+                return;
+            };
+            let Some(clip) = self.session.doc.anim_clip(&id).cloned() else {
+                return;
+            };
+            let end = clip_duration(&clip);
+            if let Some((_, poses, _)) = self.session.doc.anim_pose(&id, end) {
+                // 擺到終點：不進歷程，停止或取消時整份還原
+                self.session.doc.apply_anim_pose(&poses);
+            }
+            append_to = Some(clip.id);
+        }
+        self.anim.stop_preview();
+        self.anim.rec = Some(Recorder {
+            append_to,
+            start_data,
+            start_history,
+            start_dirty,
+            base: self.session.doc.anim_scene_nodes(),
+            steps: Vec::new(),
+            redo: Vec::new(),
+            last_pushes: self.session.history.pushes(),
+            hint: None,
+        });
+        self.doc_rev = self.doc_rev.wrapping_add(1);
+        self.set_ok(self.tr("msg.anim.rec_started").to_owned());
+    }
+
+    /// 錄製前收起進行中的工具（草圖、特徵、排列、待放置形體）。
+    fn cancel_modes_for_recording(&mut self) {
+        self.cancel_place();
+        self.input.armed = None;
+        self.arrange = None;
+        self.feature_session = None;
+        self.feature_preview = None;
+        if self.sketch_session.is_some() {
+            self.sketch_session = None;
+        }
+    }
+
+    /// 還原到開始錄製前的文件與歷程，回傳錄到的資料。
+    fn anim_restore(&mut self) -> Option<Recorder> {
+        let rec = self.anim.rec.take()?;
+        let unit = self.session.doc.display_unit;
+        self.session.doc.load_data(rec.start_data.clone());
+        self.session.doc.display_unit = unit;
+        self.session.history = rec.start_history.clone();
+        self.session.dirty = rec.start_dirty;
+        let doc = &self.session.doc;
+        self.session
+            .selection
+            .retain(|id| doc.get(id).is_some_and(|n| !n.hidden()));
+        self.gizmo.drag = None;
+        self.doc_rev = self.doc_rev.wrapping_add(1);
+        Some(rec)
+    }
+
+    /// 取消錄製：模型回到原位，不存段落。
+    pub(crate) fn anim_cancel_recording(&mut self) {
+        if self.anim_restore().is_some() {
+            self.set_ok(self.tr("msg.anim.rec_cancelled").to_owned());
+        }
+    }
+
+    /// 停止錄製：模型回到原位，錄到的動作存成段落（單筆 Undo）。
+    pub(crate) fn anim_stop_recording(&mut self) {
+        let Some(rec) = self.anim_restore() else {
+            return;
+        };
+        let actions: Vec<AnimAction> = rec.steps.into_iter().flat_map(|s| s.actions).collect();
+        if actions.is_empty() {
+            self.set_err(self.tr("msg.anim.rec_empty").to_owned());
+            return;
+        }
+        let scene = self.session.doc.anim_scene_nodes();
+        let clip = match rec.append_to.as_deref().and_then(|id| self.session.doc.anim_clip(id)) {
+            Some(old) => {
+                let mut clip = old.clone();
+                let new_targets: Vec<AnimTarget> = actions
+                    .iter()
+                    .flat_map(|a| a.all_targets())
+                    .filter(|t| clip.start_pose(t).is_none())
+                    .collect();
+                clip.actions.extend(actions);
+                add_start_poses(&mut clip, &rec.base, &new_targets);
+                clip
+            }
+            None => {
+                let n = self.session.doc.anim_clips.len() + 1;
+                let mut clip = AnimClip {
+                    id: doc::new_id("clip"),
+                    name: self.tr_args("panel.anim.default_name", &[("n", &n.to_string())]),
+                    actions,
+                    start_poses: Vec::new(),
+                    play: PlaySettings::default(),
+                };
+                let targets = clip.controlled();
+                add_start_poses(&mut clip, &scene, &targets);
+                clip
+            }
+        };
+        let id = clip.id.clone();
+        self.exec(Command::UpsertAnimClip { clip });
+        if !self.status_err {
+            self.anim.clip = Some(id);
+            self.anim.t = 0.0;
+            self.anim.clock = 0.0;
+        }
+    }
+
+    /// 每幀開頭：推進播放時間、更新預覽姿態。
+    pub(crate) fn anim_tick(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let dt = self
+            .anim
+            .last_time
+            .map(|l| (now - l).clamp(0.0, 0.25))
+            .unwrap_or(0.0);
+        self.anim.last_time = Some(now);
+        // 段落被刪掉（復原、開新檔）：清掉選取
+        if let Some(id) = &self.anim.clip
+            && self.session.doc.anim_clip(id).is_none()
+        {
+            self.anim.clip = None;
+            self.anim.stop_preview();
+            self.anim.pose = None;
+        }
+        if self.anim.clip.is_none()
+            && let Some(first) = self.session.doc.anim_clips.first()
+        {
+            self.anim.clip = Some(first.id.clone());
+            self.anim.t = 0.0;
+            self.anim.clock = 0.0;
+        }
+        let Some(clip) = self.anim.clip.as_ref().and_then(|id| self.session.doc.anim_clip(id)) else {
+            self.anim.stop_preview();
+            return;
+        };
+        let total = clip_duration(clip);
+        if self.anim.playing {
+            self.anim.clock += dt;
+            let mode = clip.play.loop_mode;
+            self.anim.t = clip_time(mode, total, self.anim.clock);
+            if mode == LoopMode::Once && self.anim.clock >= total {
+                self.anim.playing = false;
+                self.anim.t = total;
+            }
+            ctx.request_repaint();
+        }
+        if self.anim.previewing && self.anim.rec.is_none() {
+            let key = (self.doc_rev, clip.id.clone(), self.anim.t.to_bits());
+            if self.anim.pose.as_ref().map(|p| &p.key) != Some(&key) {
+                let scene = self.session.doc.anim_scene();
+                let (poses, diags) = {
+                    let ev = Evaluator::new(&scene, clip);
+                    (ev.eval(self.anim.t), ev.diags)
+                };
+                self.anim.pose = Some(PoseCache {
+                    key,
+                    scene: Rc::new(scene),
+                    poses: Rc::new(poses),
+                    diags,
+                });
+            }
+        }
+    }
+
+    /// 錄製中的浮動控制列（停靠面板收起時也看得到）。
+    pub(crate) fn anim_rec_bar_ui(&mut self, ctx: &egui::Context) {
+        let Some(rec) = self.anim.rec.as_ref() else {
+            return;
+        };
+        let count = rec.action_count();
+        let label = self.tr_args("panel.anim.rec_bar", &[("count", &count.to_string())]);
+        let hint = self.tr("panel.anim.rec_hint").to_owned();
+        let stop = self.tr("panel.anim.stop").to_owned();
+        let cancel = self.tr("panel.anim.cancel").to_owned();
+        let mut act = None;
+        egui::Area::new(egui::Id::unique("anim_rec_bar"))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 96.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style())
+                    .fill(Color32::from_rgb(0xFF, 0xF4, 0xF2))
+                    .stroke(egui::Stroke::new(1.5, Color32::from_rgb(0xD9, 0x3A, 0x2B)))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("●").color(Color32::from_rgb(0xD9, 0x3A, 0x2B)));
+                            ui.label(RichText::new(label).strong());
+                            if ui.button(RichText::new(stop).strong()).clicked() {
+                                act = Some(true);
+                            }
+                            if ui.button(cancel).clicked() {
+                                act = Some(false);
+                            }
+                        });
+                        ui.label(RichText::new(hint).size(11.0).color(LIGHT_CAD.muted));
+                    });
+            });
+        match act {
+            Some(true) => self.anim_stop_recording(),
+            Some(false) => self.anim_cancel_recording(),
+            None => {}
+        }
+    }
+
+    /// 停靠面板右側「動畫」分頁。
+    pub(crate) fn anim_panel_ui(&mut self, ui: &mut Ui) {
+        if self.anim.rec.is_some() {
+            ui.label(RichText::new(self.tr("panel.anim.rec_in_panel")).color(LIGHT_CAD.muted));
+            ui.horizontal(|ui| {
+                if ui.button(RichText::new(self.tr("panel.anim.stop")).strong()).clicked() {
+                    self.anim_stop_recording();
+                }
+                if ui.button(self.tr("panel.anim.cancel")).clicked() {
+                    self.anim_cancel_recording();
+                }
+            });
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("anim_panel_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                self.anim_clip_list_ui(ui);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new(self.tr("panel.anim.record")).strong())
+                        .on_hover_text(self.tr("panel.anim.record_tip"))
+                        .clicked()
+                    {
+                        self.anim_start_recording(false);
+                    }
+                    let can_append = self.anim.clip.is_some();
+                    if ui
+                        .add_enabled(can_append, egui::Button::new(self.tr("panel.anim.record_append")))
+                        .on_hover_text(self.tr("panel.anim.record_append_tip"))
+                        .clicked()
+                    {
+                        self.anim_start_recording(true);
+                    }
+                });
+                if self.anim.clip.is_some() {
+                    ui.separator();
+                    self.anim_playback_ui(ui);
+                    ui.separator();
+                    self.anim_actions_ui(ui);
+                }
+            });
+    }
+
+    fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(self.tr("panel.anim.clips")).strong());
+        if self.session.doc.anim_clips.is_empty() {
+            ui.label(RichText::new(self.tr("panel.anim.empty")).size(11.5).color(LIGHT_CAD.muted));
+            return;
+        }
+        let rows: Vec<(String, String, f64)> = self
+            .session
+            .doc
+            .anim_clips
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone(), clip_duration(c)))
+            .collect();
+        let mut pick = None;
+        let mut delete = None;
+        let mut commit_rename = None;
+        let sec = self.tr("panel.anim.seconds").to_owned();
+        for (id, name, dur) in &rows {
+            let selected = self.anim.clip.as_deref() == Some(id.as_str());
+            ui.horizontal(|ui| {
+                let renaming = matches!(&self.anim.rename, Some((rid, _)) if rid == id);
+                if renaming {
+                    let Some((_, buf)) = self.anim.rename.as_mut() else {
+                        return;
+                    };
+                    let resp = ui.add(egui::TextEdit::singleline(buf).desired_width(150.0));
+                    if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        commit_rename = Some((id.clone(), buf.trim().to_owned()));
+                    } else {
+                        resp.request_focus();
+                    }
+                } else if ui
+                    .selectable_label(selected, format!("{name}　{dur:.2} {sec}"))
+                    .clicked()
+                {
+                    pick = Some(id.clone());
+                }
+                if selected && !renaming {
+                    if ui
+                        .small_button(self.tr("panel.anim.rename"))
+                        .clicked()
+                    {
+                        self.anim.rename = Some((id.clone(), name.clone()));
+                    }
+                    if ui.small_button(self.tr("panel.anim.delete")).clicked() {
+                        delete = Some(id.clone());
+                    }
+                }
+            });
+        }
+        if let Some(id) = pick {
+            self.anim.clip = Some(id);
+            self.anim.t = 0.0;
+            self.anim.clock = 0.0;
+            self.anim.stop_preview();
+        }
+        if let Some((id, name)) = commit_rename {
+            self.anim.rename = None;
+            if !name.is_empty()
+                && let Some(mut clip) = self.session.doc.anim_clip(&id).cloned()
+                && clip.name != name
+            {
+                clip.name = name;
+                self.exec(Command::UpsertAnimClip { clip });
+            }
+        }
+        if let Some(id) = delete {
+            self.anim.stop_preview();
+            self.exec(Command::DeleteAnimClip { id });
+        }
+    }
+
+    fn anim_playback_ui(&mut self, ui: &mut Ui) {
+        let Some(clip) = self.anim.clip.as_ref().and_then(|id| self.session.doc.anim_clip(id)).cloned() else {
+            return;
+        };
+        let total = clip_duration(&clip);
+        ui.horizontal(|ui| {
+            let play_label = if self.anim.playing { "panel.anim.pause" } else { "panel.anim.play" };
+            if ui.button(self.tr(play_label)).clicked() {
+                if self.anim.playing {
+                    self.anim.playing = false;
+                } else {
+                    // 停在終點（播一次）時從頭播
+                    if clip.play.loop_mode == LoopMode::Once && self.anim.t >= total - 1e-9 {
+                        self.anim.t = 0.0;
+                    }
+                    self.anim.clock = self.anim.t;
+                    self.anim.playing = true;
+                    self.anim.previewing = true;
+                }
+            }
+            if ui
+                .button(self.tr("panel.anim.home"))
+                .on_hover_text(self.tr("panel.anim.home_tip"))
+                .clicked()
+            {
+                self.anim.stop_preview();
+                self.anim.t = 0.0;
+                self.anim.clock = 0.0;
+            }
+            let modes = [
+                (LoopMode::Once, "panel.anim.loop_once"),
+                (LoopMode::Loop, "panel.anim.loop_loop"),
+                (LoopMode::PingPong, "panel.anim.loop_pingpong"),
+            ];
+            let cur = clip.play.loop_mode;
+            let mut picked = cur;
+            egui::ComboBox::from_id_salt("anim_loop_mode")
+                .selected_text(self.tr(modes.iter().find(|m| m.0 == cur).map(|m| m.1).unwrap_or("")))
+                .show_ui(ui, |ui| {
+                    for (m, key) in modes {
+                        ui.selectable_value(&mut picked, m, self.tr(key));
+                    }
+                });
+            if picked != cur {
+                let mut c = clip.clone();
+                c.play.loop_mode = picked;
+                self.exec(Command::UpsertAnimClip { clip: c });
+            }
+        });
+        let mut t = self.anim.t;
+        let resp = ui.add(
+            egui::Slider::new(&mut t, 0.0..=total.max(1e-6))
+                .text(self.tr("panel.anim.seconds"))
+                .fixed_decimals(2),
+        );
+        if resp.changed() {
+            self.anim.t = t;
+            self.anim.clock = t;
+            self.anim.playing = false;
+            self.anim.previewing = true;
+        }
+        let status = if self.anim.previewing {
+            self.tr("panel.anim.state_preview")
+        } else {
+            self.tr("panel.anim.state_model")
+        };
+        ui.label(RichText::new(status).size(11.0).color(LIGHT_CAD.muted));
+        if let Some(p) = self.anim.active_pose()
+            && !p.diags.is_empty()
+        {
+            let n = p.diags.len().to_string();
+            ui.label(
+                RichText::new(self.tr_args("panel.anim.diags", &[("count", &n)]))
+                    .size(11.0)
+                    .color(Color32::from_rgb(0xB4, 0x53, 0x09)),
+            );
+        }
+        if ui
+            .button(self.tr("panel.anim.apply_pose"))
+            .on_hover_text(self.tr("panel.anim.apply_pose_tip"))
+            .clicked()
+        {
+            let t = self.anim.t;
+            self.exec(Command::ApplyAnimPose { clip_id: clip.id.clone(), t });
+        }
+    }
+
+    fn anim_actions_ui(&mut self, ui: &mut Ui) {
+        let Some(clip) = self.anim.clip.as_ref().and_then(|id| self.session.doc.anim_clip(id)).cloned() else {
+            return;
+        };
+        ui.label(RichText::new(self.tr("panel.anim.actions")).strong());
+        let scene = self.session.doc.anim_scene_nodes();
+        let mut edit: Option<AnimClip> = None;
+        for (i, a) in clip.actions.iter().enumerate() {
+            let kind = self.tr(kind_key(&a.kind)).to_owned();
+            let names = target_names(&scene, a);
+            ui.horizontal(|ui| {
+                ui.label(format!("{}. {kind}", i + 1));
+                ui.label(RichText::new(names).size(11.5).color(LIGHT_CAD.muted));
+            });
+            ui.horizontal(|ui| {
+                if !matches!(a.kind, ActionKind::Group { .. }) {
+                    let mut d = a.duration;
+                    let r = ui.add(
+                        egui::DragValue::new(&mut d)
+                            .range(0.05..=600.0)
+                            .speed(0.05)
+                            .fixed_decimals(2)
+                            .suffix(format!(" {}", self.tr("panel.anim.seconds"))),
+                    );
+                    if r.changed() && d > 0.0 && (d - a.duration).abs() > 1e-9 {
+                        let mut c = clip.clone();
+                        c.actions[i].duration = d;
+                        edit = Some(c);
+                    }
+                }
+                if ui.small_button(self.tr("panel.anim.delete")).clicked() {
+                    let mut c = clip.clone();
+                    c.actions.remove(i);
+                    edit = Some(c);
+                }
+            });
+        }
+        if let Some(c) = edit {
+            if c.actions.is_empty() {
+                self.exec(Command::DeleteAnimClip { id: c.id });
+            } else {
+                self.exec(Command::UpsertAnimClip { clip: c });
+            }
+        }
+    }
+}
+
+/// 補上新受控目標的起始姿態（錄製起點的局部矩陣）。
+fn add_start_poses(clip: &mut AnimClip, scene: &AnimScene, targets: &[AnimTarget]) {
+    for t in targets {
+        if clip.start_pose(t).is_some() {
+            continue;
+        }
+        if let Some(n) = scene.nodes.get(t) {
+            clip.start_poses.push(StartPose {
+                target: t.clone(),
+                local: n.rest_local,
+            });
+        }
+    }
+}
+
+fn kind_key(kind: &ActionKind) -> &'static str {
+    match kind {
+        ActionKind::Move { .. } => "panel.anim.kind_move",
+        ActionKind::Rotate { .. } => "panel.anim.kind_rotate",
+        ActionKind::Scale { .. } => "panel.anim.kind_scale",
+        ActionKind::Pose { .. } => "panel.anim.kind_pose",
+        ActionKind::Path(_) => "panel.anim.kind_path",
+        ActionKind::Dwell => "panel.anim.kind_dwell",
+        ActionKind::Group { .. } => "panel.anim.kind_group",
+    }
+}
+
+fn target_names(scene: &AnimScene, a: &AnimAction) -> String {
+    let names: Vec<String> = a
+        .all_targets()
+        .iter()
+        .map(|t| {
+            scene
+                .nodes
+                .get(t)
+                .map(|n| n.name.clone())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| t.leaf_id().to_owned())
+        })
+        .collect();
+    let mut s = names.iter().take(3).cloned().collect::<Vec<_>>().join("、");
+    if names.len() > 3 {
+        s.push_str(&format!(" +{}", names.len() - 3));
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geom::{PrimKind, Transform};
+
+    fn add_box(app: &mut App) -> String {
+        app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+        app.session.selection.first().cloned().expect("放置後應自動選取新物件")
+    }
+
+    fn pos(app: &App, id: &str) -> [f64; 3] {
+        app.session.doc.get(id).expect("物件存在").transform().p
+    }
+
+    fn only_clip(app: &App) -> AnimClip {
+        assert_eq!(app.session.doc.anim_clips.len(), 1);
+        app.session.doc.anim_clips[0].clone()
+    }
+
+    fn local_at(app: &App, clip: &str, t: f64, target: &AnimTarget) -> DMat4 {
+        let (_, poses, _) = app.session.doc.anim_pose(clip, t).expect("段落存在");
+        DMat4::from_cols_array(&poses.local[target])
+    }
+
+    #[test]
+    fn stop_restores_the_model_and_saves_one_undo_step() {
+        let mut app = App::new();
+        let id = add_box(&mut app);
+        let undo_before = app.session.history.undo_len();
+        app.anim_start_recording(false);
+        assert!(app.anim.recording());
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [100.0, 0.0, 0.0] });
+        assert!(!app.status_err, "{}", app.status);
+        assert!((pos(&app, &id)[0] - 100.0).abs() < 1e-9, "錄製中模型照常移動");
+        app.exec(Command::Rotate { ids: vec![id.clone()], axis: [0.0, 0.0, 1.0], angle_deg: 270.0, pivot: [100.0, 0.0, 0.0] });
+        assert!(!app.status_err, "{}", app.status);
+        app.anim_stop_recording();
+        assert!(!app.anim.recording());
+        assert!(!app.status_err, "{}", app.status);
+        // 歸位：模型回到開始錄製前
+        assert!(pos(&app, &id)[0].abs() < 1e-9);
+        assert_eq!(app.session.history.undo_len(), undo_before + 1, "整段錄製只佔一步復原");
+        let clip = only_clip(&app);
+        assert_eq!(clip.actions.len(), 2);
+        assert!(matches!(clip.actions[0].kind, ActionKind::Move { .. }));
+        match &clip.actions[1].kind {
+            ActionKind::Rotate { angle_deg, .. } => assert!((angle_deg.abs() - 270.0).abs() < 1e-6, "保留 270°，不縮成 -90°"),
+            k => panic!("第二步應為旋轉：{k:?}"),
+        }
+        // 播到終點：在 100 處、轉了 270°
+        let end = clip_duration(&clip);
+        let m = local_at(&app, &clip.id, end, &AnimTarget::node(&id));
+        assert!((m.w_axis.x - 100.0).abs() < 1e-6, "{m:?}");
+        assert!((m.x_axis.y - (-1.0)).abs() < 1e-6, "270° 後 X 軸指向 -Y：{m:?}");
+        // 復原一步：段落消失，模型仍在原位
+        app.exec(Command::Undo);
+        assert!(app.session.doc.anim_clips.is_empty());
+        assert!(pos(&app, &id)[0].abs() < 1e-9);
+    }
+
+    #[test]
+    fn undo_while_recording_drops_the_last_step_and_cannot_go_past_start() {
+        let mut app = App::new();
+        let id = add_box(&mut app);
+        app.anim_start_recording(false);
+        app.exec(Command::Undo);
+        assert!(app.status_err, "開始前的步驟不能復原");
+        assert_eq!(app.session.doc.flatten(true).len(), 1);
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [10.0, 0.0, 0.0] });
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [0.0, 20.0, 0.0] });
+        app.exec(Command::Undo);
+        assert!(!app.status_err, "{}", app.status);
+        app.exec(Command::Redo);
+        assert!(!app.status_err, "{}", app.status);
+        app.exec(Command::Undo);
+        // 改值：復原再做一次（屬性面板直接打數字的流程）
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [0.0, 0.0, 30.0] });
+        app.anim_stop_recording();
+        let clip = only_clip(&app);
+        assert_eq!(clip.actions.len(), 2);
+        let end = clip_duration(&clip);
+        let m = local_at(&app, &clip.id, end, &AnimTarget::node(&id));
+        assert!((m.w_axis - glam::DVec4::new(10.0, 0.0, 30.0, 1.0)).length() < 1e-6, "{m:?}");
+    }
+
+    #[test]
+    fn modelling_is_blocked_while_recording_and_cancel_restores() {
+        let mut app = App::new();
+        let id = add_box(&mut app);
+        app.anim_start_recording(false);
+        app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+        assert!(app.status_err);
+        assert_eq!(app.session.doc.flatten(true).len(), 1);
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [5.0, 0.0, 0.0] });
+        app.anim_cancel_recording();
+        assert!(!app.anim.recording());
+        assert!(app.session.doc.anim_clips.is_empty());
+        assert!(pos(&app, &id)[0].abs() < 1e-9);
+    }
+
+    #[test]
+    fn empty_recording_saves_nothing() {
+        let mut app = App::new();
+        add_box(&mut app);
+        app.anim_start_recording(false);
+        app.anim_stop_recording();
+        assert!(app.session.doc.anim_clips.is_empty());
+    }
+
+    #[test]
+    fn continue_recording_starts_from_the_end_pose_and_appends() {
+        let mut app = App::new();
+        let a = add_box(&mut app);
+        let b = add_box(&mut app);
+        app.anim_start_recording(false);
+        app.exec(Command::Translate { ids: vec![a.clone()], delta: [50.0, 0.0, 0.0] });
+        app.anim_stop_recording();
+        let clip_id = only_clip(&app).id;
+        app.anim.clip = Some(clip_id.clone());
+        app.anim_start_recording(true);
+        assert!((pos(&app, &a)[0] - 50.0).abs() < 1e-9, "接續錄製從段落終點開始");
+        app.exec(Command::Translate { ids: vec![b.clone()], delta: [0.0, 0.0, 40.0] });
+        app.anim_stop_recording();
+        assert!(pos(&app, &a)[0].abs() < 1e-9, "停止後歸位");
+        let clip = only_clip(&app);
+        assert_eq!(clip.id, clip_id);
+        assert_eq!(clip.actions.len(), 2);
+        let end = clip_duration(&clip);
+        assert!((local_at(&app, &clip.id, end, &AnimTarget::node(&a)).w_axis.x - 50.0).abs() < 1e-6);
+        assert!((local_at(&app, &clip.id, end, &AnimTarget::node(&b)).w_axis.z - 40.0).abs() < 1e-6);
+        // 前半段 b 還沒動
+        assert!(local_at(&app, &clip.id, 0.5, &AnimTarget::node(&b)).w_axis.z.abs() < 1e-6);
+    }
+
+    #[test]
+    fn preview_shows_pose_without_moving_the_model_and_editing_ends_it() {
+        let mut app = App::new();
+        let id = add_box(&mut app);
+        app.anim_start_recording(false);
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [80.0, 0.0, 0.0] });
+        app.anim_stop_recording();
+        let ctx = egui::Context::default();
+        app.anim_tick(&ctx);
+        let clip = only_clip(&app);
+        app.anim.clip = Some(clip.id.clone());
+        app.anim.t = clip_duration(&clip);
+        app.anim.previewing = true;
+        app.anim_tick(&ctx);
+        let shown = display_solids(&app.session.doc, &app.anim, 0.0);
+        let w = shown.iter().find(|f| f.id == id).expect("顯示中").world;
+        assert!((w.w_axis.x - 80.0).abs() < 1e-6, "預覽顯示動畫終點");
+        assert!(pos(&app, &id)[0].abs() < 1e-9, "模型本身沒動");
+        assert_eq!(app.explode_percent(), 0.0);
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [1.0, 0.0, 0.0] });
+        assert!(!app.anim.previewing, "改模型就結束預覽");
+        // 設為目前位置
+        app.exec(Command::ApplyAnimPose { clip_id: clip.id.clone(), t: clip_duration(&clip) });
+        assert!((pos(&app, &id)[0] - 80.0).abs() < 1e-6);
+    }
+
+    fn add_assembly(app: &mut App) -> (String, String, String) {
+        let node: doc::AssemblyNode = serde_json::from_value(serde_json::json!({
+            "id": "asm_t1",
+            "name": "櫃子",
+            "t": serde_json::to_value(Transform::default()).unwrap(),
+            "source_name": "x.step",
+            "source_hash": "0",
+            "data": "",
+            "protos": [{"proto_id": 0}],
+            "instances": [
+                {"id": "inst_t1", "proto_id": 0, "matrix": DMat4::IDENTITY.to_cols_array()},
+                {"id": "inst_t2", "proto_id": 0, "matrix": DMat4::from_translation(DVec3::new(0.0, 50.0, 0.0)).to_cols_array()}
+            ]
+        }))
+        .expect("組裝節點");
+        app.session.doc.nodes.push(doc::SceneNode::Assembly(node));
+        ("asm_t1".into(), "inst_t1".into(), "inst_t2".into())
+    }
+
+    #[test]
+    fn recording_a_part_inside_an_assembly_moves_only_that_part() {
+        let mut app = App::new();
+        let (aid, i1, i2) = add_assembly(&mut app);
+        app.session.selection = vec![aid.clone()];
+        app.assembly.selected_instance = Some((aid.clone(), i1.clone()));
+        app.anim_start_recording(false);
+        app.exec(Command::Translate { ids: vec![aid.clone()], delta: [30.0, 0.0, 0.0] });
+        assert!(!app.status_err, "{}", app.status);
+        app.exec(Command::Rotate { ids: vec![aid.clone()], axis: [0.0, 0.0, 1.0], angle_deg: 90.0, pivot: [30.0, 0.0, 0.0] });
+        assert!(!app.status_err, "{}", app.status);
+        app.exec(Command::Scale { ids: vec![aid.clone()], factor: [2.0; 3], pivot: None });
+        assert!(app.status_err, "組裝裡的零件不能單獨縮放");
+        app.anim_stop_recording();
+        let clip = only_clip(&app);
+        let end = clip_duration(&clip);
+        let m1 = local_at(&app, &clip.id, end, &AnimTarget::instance(&aid, &i1));
+        assert!((m1.w_axis.x - 30.0).abs() < 1e-6, "{m1:?}");
+        assert!((m1.x_axis.y - 1.0).abs() < 1e-6, "{m1:?}");
+        let (_, poses, _) = app.session.doc.anim_pose(&clip.id, end).unwrap();
+        assert!(!poses.local.contains_key(&AnimTarget::instance(&aid, &i2)), "另一個零件不受影響");
+        assert!(!poses.local.contains_key(&AnimTarget::node(&aid)), "組裝本身不受影響");
+        // 歸位
+        let a = app.session.doc.assembly(&aid).unwrap();
+        assert_eq!(a.instances[0].matrix, DMat4::IDENTITY.to_cols_array());
+    }
+}

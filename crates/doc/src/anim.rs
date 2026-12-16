@@ -13,10 +13,20 @@ use std::collections::HashMap;
 impl Doc {
     /// 由目前文件建立動畫用的場景資料（節點階層、靜止姿態、可當路徑的草圖圖元）。
     pub fn anim_scene(&self) -> AnimScene {
+        self.anim_scene_with(true)
+    }
+
+    /// 只含節點階層與靜止姿態，不取樣草圖（錄製時每一步比對用，比較快）。
+    pub fn anim_scene_nodes(&self) -> AnimScene {
+        self.anim_scene_with(false)
+    }
+
+    fn anim_scene_with(&self, sketches: bool) -> AnimScene {
         fn walk(
             list: &[SceneNode],
             parent: Option<&AnimTarget>,
             parent_world: DMat4,
+            sketches: bool,
             out: &mut AnimScene,
         ) {
             for n in list {
@@ -32,7 +42,7 @@ impl Doc {
                     },
                 );
                 match n {
-                    SceneNode::Group(g) => walk(&g.children, Some(&me), world, out),
+                    SceneNode::Group(g) => walk(&g.children, Some(&me), world, sketches, out),
                     SceneNode::Assembly(a) => {
                         for inst in &a.instances {
                             out.nodes.insert(
@@ -45,7 +55,7 @@ impl Doc {
                             );
                         }
                     }
-                    SceneNode::Sketch(sk) => {
+                    SceneNode::Sketch(sk) if sketches => {
                         let tol = default_chord_tol();
                         let entities = sk
                             .entities
@@ -79,7 +89,7 @@ impl Doc {
             }
         }
         let mut out = AnimScene::default();
-        walk(&self.nodes, None, DMat4::IDENTITY, &mut out);
+        walk(&self.nodes, None, DMat4::IDENTITY, sketches, &mut out);
         out
     }
 
