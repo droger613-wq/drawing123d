@@ -686,6 +686,7 @@ mod tests {
                 [0.0, 1.0, 50.0],
             ],
             indices: cube(2.0).indices,
+            mode: ShapeMode::Mesh,
         };
         let wall = cube(10.0);
         let pose = |t: f64| {
