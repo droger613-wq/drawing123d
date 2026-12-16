@@ -328,11 +328,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             sketch::add_constraint_replacing(session, kernel, sketch_id, constraint, disable_ids)
         }
         Op::AnimClipAdd { name, loop_mode, export_repeats } => {
-            anim::clip_add(session, name, *loop_mode, *export_repeats)
+            let cmd = anim::clip_add(&session.doc, name, *loop_mode, *export_repeats);
+            anim::exec(session, cmd)
         }
         Op::AnimActionAdd { clip_id, motion, targets, name, frame, duration, start, delay, easing, reversed } => {
-            anim::action_add(
-                session,
+            let cmd = anim::action_add(
+                &session.doc,
                 anim::ActionAdd {
                     clip_id,
                     motion,
@@ -345,7 +346,8 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
                     easing: *easing,
                     reversed: *reversed,
                 },
-            )
+            );
+            anim::exec(session, cmd)
         }
         Op::AnimActionEdit {
             clip_id,
@@ -360,51 +362,95 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             easing,
             reversed,
             disabled,
-        } => anim::action_edit(
-            session,
-            anim::ActionEdit {
-                clip_id,
-                action_id,
-                name: name.as_deref(),
-                targets: targets.as_deref(),
-                motion: motion.as_ref(),
-                frame: *frame,
-                duration: *duration,
-                start: *start,
-                delay: *delay,
-                easing: *easing,
-                reversed: *reversed,
-                disabled: *disabled,
-            },
-        ),
-        Op::AnimActionDelete { clip_id, action_ids } => anim::action_delete(session, clip_id, action_ids),
-        Op::AnimActionMove { clip_id, action_id, index } => anim::action_move(session, clip_id, action_id, *index),
-        Op::AnimActionReverse { clip_id, action_ids } => anim::action_reverse(session, clip_id, action_ids),
+        } => {
+            let cmd = anim::action_edit(
+                &session.doc,
+                anim::ActionEdit {
+                    clip_id,
+                    action_id,
+                    name: name.as_deref(),
+                    targets: targets.as_deref(),
+                    motion: motion.as_ref(),
+                    frame: *frame,
+                    duration: *duration,
+                    start: *start,
+                    delay: *delay,
+                    easing: *easing,
+                    reversed: *reversed,
+                    disabled: *disabled,
+                },
+            );
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionDelete { clip_id, action_ids } => {
+            let cmd = anim::action_delete(&session.doc, clip_id, action_ids);
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionMove { clip_id, action_id, index } => {
+            let cmd = anim::action_move(&session.doc, clip_id, action_id, *index);
+            anim::exec(session, cmd)
+        }
+        Op::AnimActionReverse { clip_id, action_ids } => {
+            let cmd = anim::action_reverse(&session.doc, clip_id, action_ids);
+            anim::exec(session, cmd)
+        }
         Op::AnimActionCopy { clip_id, action_ids, to_clip_id, targets } => {
-            anim::action_copy(session, clip_id, action_ids, to_clip_id.as_deref(), targets.as_deref())
+            let cmd = anim::action_copy(&session.doc, clip_id, action_ids, to_clip_id.as_deref(), targets.as_deref());
+            anim::exec(session, cmd)
         }
-        Op::AnimGroup { clip_id, action_ids, name } => anim::group(session, clip_id, action_ids, name.as_deref()),
-        Op::AnimUngroup { clip_id, action_id } => anim::ungroup(session, clip_id, action_id),
-        Op::AnimClipRename { clip_id, name } => anim::clip_rename(session, clip_id, name),
-        Op::AnimClipCopy { clip_id, name } => anim::clip_copy(session, clip_id, name.as_deref()),
-        Op::AnimClipDelete { clip_id } => anim::clip_delete(session, clip_id),
-        Op::AnimClipReorder { clip_id, index } => anim::clip_reorder(session, clip_id, *index),
-        Op::AnimClipReverse { clip_id, name } => anim::clip_reverse(session, clip_id, name.as_deref()),
+        Op::AnimGroup { clip_id, action_ids, name } => {
+            let cmd = anim::group(&session.doc, clip_id, action_ids, name.as_deref());
+            anim::exec(session, cmd)
+        }
+        Op::AnimUngroup { clip_id, action_id } => {
+            let cmd = anim::ungroup(&session.doc, clip_id, action_id);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipRename { clip_id, name } => {
+            let cmd = anim::clip_rename(&session.doc, clip_id, name);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipCopy { clip_id, name } => {
+            let cmd = anim::clip_copy(&session.doc, clip_id, name.as_deref());
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipDelete { clip_id } => {
+            let cmd = anim::clip_delete(&session.doc, clip_id);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipReorder { clip_id, index } => {
+            let cmd = anim::clip_reorder(&session.doc, clip_id, *index);
+            anim::exec(session, cmd)
+        }
+        Op::AnimClipReverse { clip_id, name } => {
+            let planned = anim::clip_reverse(&session.doc, clip_id, name.as_deref());
+            anim::exec_noted(session, planned)
+        }
         Op::AnimClipPlay { clip_id, loop_mode, export_repeats } => {
-            anim::clip_play(session, clip_id, *loop_mode, *export_repeats)
+            let cmd = anim::clip_play(&session.doc, clip_id, *loop_mode, *export_repeats);
+            anim::exec(session, cmd)
         }
-        Op::AnimClipUpdateStart { clip_id } => anim::clip_update_start(session, clip_id),
-        Op::AnimFromExplode { percent, duration, clip_id, name, action_id } => anim::from_explode(
-            session,
-            anim::FromExplode {
-                percent: *percent,
-                duration: *duration,
-                clip_id: clip_id.as_deref(),
-                name: name.as_deref(),
-                action_id: action_id.as_deref(),
-            },
-        ),
-        Op::ApplyAnimPose { clip_id, t } => anim::apply_pose(session, clip_id, *t),
+        Op::AnimClipUpdateStart { clip_id } => {
+            let cmd = anim::clip_update_start(&session.doc, clip_id);
+            anim::exec(session, cmd)
+        }
+        Op::AnimFromExplode { percent, duration, clip_id, name, action_id } => {
+            let cmd = anim::from_explode(
+                &session.doc,
+                anim::FromExplode {
+                    percent: *percent,
+                    duration: *duration,
+                    clip_id: clip_id.as_deref(),
+                    name: name.as_deref(),
+                    action_id: action_id.as_deref(),
+                },
+            );
+            anim::exec(session, cmd)
+        }
+        Op::ApplyAnimPose { clip_id, t } => {
+            let cmd = anim::apply_pose(&session.doc, clip_id, *t);
+            anim::exec(session, cmd)
+        }
         // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
         Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),
         Op::Redo {} => session.execute(Command::Redo).map_err(|e| ApiError::new(Code::Op, e)),

@@ -2,7 +2,8 @@
 //! 以及把某個時間的姿態設為目前位置。
 //!
 //! 桌面版用錄製產生動作；CLI／MCP 以等效指令直接寫入同一份段落資料，
-//! 兩邊存出的 `.d123` 完全相同。段落與動作都不改模型位置（`apply_anim_pose`
+//! 兩邊存出的 `.d123` 完全相同。每個函式只依文件內容規劃出一筆 `Command`
+//! （單步復原），CLI 用 `exec` 執行，桌面與網頁版用同一批函式再經 `App::exec`。段落與動作都不改模型位置（`apply_anim_pose`
 //! 例外，它就是把姿態寫回模型）。
 
 use crate::{ApiError, Code};
@@ -12,6 +13,7 @@ use geom::anim::{
     RefFrame, StartPose, StartRule,
 };
 use serde::Deserialize;
+use doc::Doc;
 use session::{Command, Session};
 
 /// 動作目標：一般節點用 `{"id": …}`，組裝內實例用
@@ -32,8 +34,20 @@ impl TargetSpec {
     }
 }
 
-fn clip_err(e: String) -> ApiError {
-    ApiError::new(Code::Op, e)
+/// 執行由下面各函式規劃好的指令（CLI／MCP 用；桌面版走 `App::exec`）。
+pub fn exec(session: &mut Session, cmd: Result<Command, ApiError>) -> Result<String, ApiError> {
+    session.execute(cmd?).map_err(|e| ApiError::new(Code::Op, e))
+}
+
+/// 同 `exec`，並把注意事項接在訊息後面。
+pub fn exec_noted(session: &mut Session, planned: Result<(Command, Vec<String>), ApiError>) -> Result<String, ApiError> {
+    let (cmd, notes) = planned?;
+    let mut msg = exec(session, Ok(cmd))?;
+    for n in notes {
+        msg.push_str("；注意：");
+        msg.push_str(&n);
+    }
+    Ok(msg)
 }
 
 fn not_found(clip_id: &str) -> ApiError {
@@ -42,11 +56,11 @@ fn not_found(clip_id: &str) -> ApiError {
 
 /// 建立一個空的動畫段落。`created` 會帶新的段落 id，可用 `as` 綁別名。
 pub fn clip_add(
-    session: &mut Session,
+    doc: &Doc,
     name: &str,
     loop_mode: Option<LoopMode>,
     export_repeats: Option<u32>,
-) -> Result<String, ApiError> {
+) -> Result<Command, ApiError> {
     if name.trim().is_empty() {
         return Err(ApiError::new(Code::Schema, "動畫段落需要名稱").with_field("name"));
     }
@@ -64,7 +78,7 @@ pub fn clip_add(
             export_repeats: export_repeats.unwrap_or(defaults.export_repeats),
         },
     };
-    session.execute(Command::UpsertAnimClip { clip }).map_err(clip_err)
+    Ok(Command::UpsertAnimClip { clip })
 }
 
 /// `anim_action_add` 的全部欄位（JSON 端見 `Op::AnimActionAdd`）。
@@ -83,8 +97,8 @@ pub struct ActionAdd<'a> {
 
 /// 在段落最後加入一筆動作。第一次被帶動的目標以目前模型位置作為
 /// 段落起始姿態（與桌面版錄製相同）。
-pub fn action_add(session: &mut Session, a: ActionAdd<'_>) -> Result<String, ApiError> {
-    let Some(mut clip) = session.doc.anim_clip(a.clip_id).cloned() else {
+pub fn action_add(doc: &Doc, a: ActionAdd<'_>) -> Result<Command, ApiError> {
+    let Some(mut clip) = doc.anim_clip(a.clip_id).cloned() else {
         return Err(not_found(a.clip_id));
     };
     check_motion(a.motion)?;
@@ -107,11 +121,11 @@ pub fn action_add(session: &mut Session, a: ActionAdd<'_>) -> Result<String, Api
         disabled: false,
         reversed: a.reversed,
     };
-    let scene = session.doc.anim_scene_nodes();
+    let scene = doc.anim_scene_nodes();
     check_exists(&scene, &action)?;
     clip.actions.push(action);
     sync_start_poses(&mut clip, &scene);
-    session.execute(Command::UpsertAnimClip { clip }).map_err(clip_err)
+    Ok(Command::UpsertAnimClip { clip })
 }
 
 fn check_motion(kind: &ActionKind) -> Result<(), ApiError> {
@@ -192,8 +206,8 @@ fn sync_start_poses(clip: &mut AnimClip, scene: &AnimScene) {
     }
 }
 
-fn get_clip(session: &Session, clip_id: &str) -> Result<AnimClip, ApiError> {
-    session.doc.anim_clip(clip_id).cloned().ok_or_else(|| not_found(clip_id))
+fn get_clip(doc: &Doc, clip_id: &str) -> Result<AnimClip, ApiError> {
+    doc.anim_clip(clip_id).cloned().ok_or_else(|| not_found(clip_id))
 }
 
 fn action_not_found(clip: &AnimClip, id: &str) -> ApiError {
@@ -233,10 +247,10 @@ fn sibling_range(clip: &AnimClip, ids: &[String]) -> Result<(Vec<usize>, std::op
     Ok((prefix.unwrap_or_default(), idx[0]..idx[idx.len() - 1] + 1))
 }
 
-fn commit(session: &mut Session, mut clip: AnimClip) -> Result<String, ApiError> {
-    let scene = session.doc.anim_scene_nodes();
+fn commit(doc: &Doc, mut clip: AnimClip) -> Result<Command, ApiError> {
+    let scene = doc.anim_scene_nodes();
     sync_start_poses(&mut clip, &scene);
-    session.execute(Command::UpsertAnimClip { clip }).map_err(clip_err)
+    Ok(Command::UpsertAnimClip { clip })
 }
 
 /// `anim_action_edit` 的欄位；沒給的不變。
@@ -256,8 +270,8 @@ pub struct ActionEdit<'a> {
 }
 
 /// 修改一筆動作（含合併動作裡的子動作）。也用來重新指定失效的目標或暫停動作。
-pub fn action_edit(session: &mut Session, e: ActionEdit<'_>) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, e.clip_id)?;
+pub fn action_edit(doc: &Doc, e: ActionEdit<'_>) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, e.clip_id)?;
     let path = path_of(&clip, e.action_id)?;
     let a = edit::action_at_mut(&mut clip.actions, &path).expect("path checked");
     let is_group = matches!(a.kind, ActionKind::Group { .. });
@@ -305,16 +319,16 @@ pub fn action_edit(session: &mut Session, e: ActionEdit<'_>) -> Result<String, A
     }
     check_targets_needed(&a.kind, &a.targets)?;
     let a = a.clone();
-    let scene = session.doc.anim_scene_nodes();
+    let scene = doc.anim_scene_nodes();
     if e.targets.is_some() || e.motion.is_some() {
         check_exists(&scene, &a)?;
     }
-    commit(session, clip)
+    commit(doc, clip)
 }
 
 /// 刪除動作（可多筆、可在合併動作裡）。
-pub fn action_delete(session: &mut Session, clip_id: &str, ids: &[String]) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, clip_id)?;
+pub fn action_delete(doc: &Doc, clip_id: &str, ids: &[String]) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
     if ids.is_empty() {
         return Err(ApiError::new(Code::Schema, "至少要指定一筆動作").with_field("action_ids"));
     }
@@ -325,24 +339,24 @@ pub fn action_delete(session: &mut Session, clip_id: &str, ids: &[String]) -> Re
             l.remove(i);
         }
     }
-    commit(session, clip)
+    commit(doc, clip)
 }
 
 /// 調整動作順序：移到同一層的 `index`（0 起算，超過就放最後）。
-pub fn action_move(session: &mut Session, clip_id: &str, id: &str, index: usize) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, clip_id)?;
+pub fn action_move(doc: &Doc, clip_id: &str, id: &str, index: usize) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
     let mut p = path_of(&clip, id)?;
     let i = p.pop().unwrap_or(0);
     let l = edit::list_at_mut(&mut clip.actions, &p).expect("path checked");
     let a = l.remove(i);
     let to = index.min(l.len());
     l.insert(to, a);
-    commit(session, clip)
+    commit(doc, clip)
 }
 
 /// 反向：一筆就翻轉它的反向旗標；同一層連續多筆就整串倒過來（順序與時間鏡射）。
-pub fn action_reverse(session: &mut Session, clip_id: &str, ids: &[String]) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, clip_id)?;
+pub fn action_reverse(doc: &Doc, clip_id: &str, ids: &[String]) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
     let (prefix, range) = sibling_range(&clip, ids)?;
     let l = edit::list_at_mut(&mut clip.actions, &prefix).expect("path checked");
     if range.len() == 1 {
@@ -356,18 +370,18 @@ pub fn action_reverse(session: &mut Session, clip_id: &str, ids: &[String]) -> R
         }
         l.splice(range, rev);
     }
-    commit(session, clip)
+    commit(doc, clip)
 }
 
 /// 複製動作並貼到段落最後（可另指定段落與新目標）。新動作與子動作都換新 id。
 pub fn action_copy(
-    session: &mut Session,
+    doc: &Doc,
     clip_id: &str,
     ids: &[String],
     to_clip_id: Option<&str>,
     targets: Option<&[TargetSpec]>,
-) -> Result<String, ApiError> {
-    let src = get_clip(session, clip_id)?;
+) -> Result<Command, ApiError> {
+    let src = get_clip(doc, clip_id)?;
     let (prefix, range) = sibling_range(&src, ids)?;
     let mut src_actions = src.actions.clone();
     let list = edit::list_at_mut(&mut src_actions, &prefix).expect("path checked");
@@ -389,56 +403,56 @@ pub fn action_copy(
         retarget(&mut copies, &ts);
     }
     let mut dst = match to_clip_id {
-        Some(id) if id != clip_id => get_clip(session, id)?,
+        Some(id) if id != clip_id => get_clip(doc, id)?,
         _ => src,
     };
-    let scene = session.doc.anim_scene_nodes();
+    let scene = doc.anim_scene_nodes();
     for a in &copies {
         check_exists(&scene, a)?;
     }
     dst.actions.extend(copies);
-    commit(session, dst)
+    commit(doc, dst)
 }
 
 /// 把同一層連續的幾筆動作合併成一個合併動作。
-pub fn group(session: &mut Session, clip_id: &str, ids: &[String], name: Option<&str>) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, clip_id)?;
+pub fn group(doc: &Doc, clip_id: &str, ids: &[String], name: Option<&str>) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
     let (prefix, range) = sibling_range(&clip, ids)?;
     let l = edit::list_at_mut(&mut clip.actions, &prefix).expect("path checked");
     edit::group(l, range, doc::new_id("act"), name.map(|s| s.trim().to_owned()).unwrap_or_default());
-    commit(session, clip)
+    commit(doc, clip)
 }
 
 /// 解除合併動作，子動作放回原位置。
-pub fn ungroup(session: &mut Session, clip_id: &str, id: &str) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, clip_id)?;
+pub fn ungroup(doc: &Doc, clip_id: &str, id: &str) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
     let mut p = path_of(&clip, id)?;
     let i = p.pop().unwrap_or(0);
     let l = edit::list_at_mut(&mut clip.actions, &p).expect("path checked");
     if !edit::ungroup(l, i) {
         return Err(ApiError::new(Code::Op, "這筆不是合併動作").with_field("action_id"));
     }
-    commit(session, clip)
+    commit(doc, clip)
 }
 
 /// 改段落名稱。
-pub fn clip_rename(session: &mut Session, clip_id: &str, name: &str) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, clip_id)?;
+pub fn clip_rename(doc: &Doc, clip_id: &str, name: &str) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
     if name.trim().is_empty() {
         return Err(ApiError::new(Code::Schema, "動畫段落需要名稱").with_field("name"));
     }
     clip.name = name.trim().to_owned();
-    session.execute(Command::UpsertAnimClip { clip }).map_err(clip_err)
+    Ok(Command::UpsertAnimClip { clip })
 }
 
 /// 改段落播放設定（循環方式、匯出重複次數）。
 pub fn clip_play(
-    session: &mut Session,
+    doc: &Doc,
     clip_id: &str,
     loop_mode: Option<LoopMode>,
     export_repeats: Option<u32>,
-) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, clip_id)?;
+) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
     if export_repeats == Some(0) {
         return Err(ApiError::new(Code::Schema, "export_repeats 必須大於 0").with_field("export_repeats"));
     }
@@ -448,7 +462,7 @@ pub fn clip_play(
     if let Some(r) = export_repeats {
         clip.play.export_repeats = r;
     }
-    session.execute(Command::UpsertAnimClip { clip }).map_err(clip_err)
+    Ok(Command::UpsertAnimClip { clip })
 }
 
 fn copy_name(name: &str, suffix: &str) -> String {
@@ -456,53 +470,47 @@ fn copy_name(name: &str, suffix: &str) -> String {
 }
 
 /// 複製整個段落（動作換新 id）。改副本不影響原段。
-pub fn clip_copy(session: &mut Session, clip_id: &str, name: Option<&str>) -> Result<String, ApiError> {
-    let clip = get_clip(session, clip_id)?;
+pub fn clip_copy(doc: &Doc, clip_id: &str, name: Option<&str>) -> Result<Command, ApiError> {
+    let clip = get_clip(doc, clip_id)?;
     let name = name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| copy_name(&clip.name, "（副本）"));
     let copy = edit::copy_clip(&clip, doc::new_id("clip"), name, &mut || doc::new_id("act"));
-    session.execute(Command::UpsertAnimClip { clip: copy }).map_err(clip_err)
+    Ok(Command::UpsertAnimClip { clip: copy })
 }
 
 /// 刪除段落。
-pub fn clip_delete(session: &mut Session, clip_id: &str) -> Result<String, ApiError> {
-    get_clip(session, clip_id)?;
-    session.execute(Command::DeleteAnimClip { id: clip_id.to_owned() }).map_err(clip_err)
+pub fn clip_delete(doc: &Doc, clip_id: &str) -> Result<Command, ApiError> {
+    get_clip(doc, clip_id)?;
+    Ok(Command::DeleteAnimClip { id: clip_id.to_owned() })
 }
 
 /// 調整段落順序（0 起算）。
-pub fn clip_reorder(session: &mut Session, clip_id: &str, index: usize) -> Result<String, ApiError> {
-    get_clip(session, clip_id)?;
-    session
-        .execute(Command::MoveAnimClip { id: clip_id.to_owned(), index })
-        .map_err(clip_err)
+pub fn clip_reorder(doc: &Doc, clip_id: &str, index: usize) -> Result<Command, ApiError> {
+    get_clip(doc, clip_id)?;
+    Ok(Command::MoveAnimClip { id: clip_id.to_owned(), index })
 }
 
 /// 建立反向段落（開門→關門）：從原段末姿態開始，時間對應 `T − t`。
-pub fn clip_reverse(session: &mut Session, clip_id: &str, name: Option<&str>) -> Result<String, ApiError> {
-    let clip = get_clip(session, clip_id)?;
-    let scene = session.doc.anim_scene_nodes();
+pub fn clip_reverse(doc: &Doc, clip_id: &str, name: Option<&str>) -> Result<(Command, Vec<String>), ApiError> {
+    let clip = get_clip(doc, clip_id)?;
+    let scene = doc.anim_scene_nodes();
     let (mut rev, diags) = edit::reverse_clip(&scene, &clip);
     rev.id = doc::new_id("clip");
     rev.name = name.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| copy_name(&clip.name, "（反向）"));
     rev.actions = edit::copy_actions(&rev.actions, &mut || doc::new_id("act"));
-    let mut msg = session.execute(Command::UpsertAnimClip { clip: rev }).map_err(clip_err)?;
-    for d in diags {
-        msg.push_str(&format!(
-            "；注意：動作 {} 和 {} 在同一物件上同時進行，反向只能近似",
-            d.detail,
-            d.action_id.unwrap_or_default()
-        ));
-    }
-    Ok(msg)
+    let notes = diags
+        .into_iter()
+        .map(|d| format!("動作 {} 和 {} 在同一物件上同時進行，反向只能近似", d.detail, d.action_id.unwrap_or_default()))
+        .collect();
+    Ok((Command::UpsertAnimClip { clip: rev }, notes))
 }
 
 /// 更新動畫起始姿態：段落用到的物件改以目前模型位置為起點（整櫃移位後用）。
-pub fn clip_update_start(session: &mut Session, clip_id: &str) -> Result<String, ApiError> {
-    let mut clip = get_clip(session, clip_id)?;
-    let scene = session.doc.anim_scene_nodes();
+pub fn clip_update_start(doc: &Doc, clip_id: &str) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
+    let scene = doc.anim_scene_nodes();
     clip.start_poses.clear();
     sync_start_poses(&mut clip, &scene);
-    session.execute(Command::UpsertAnimClip { clip }).map_err(clip_err)
+    Ok(Command::UpsertAnimClip { clip })
 }
 
 /// 爆炸圖轉動畫的欄位。
@@ -518,9 +526,9 @@ pub struct FromExplode<'a> {
 /// 「每件平行移動」的姿態動作。不改文件的爆炸百分比。
 /// - 沒給 `clip_id`：建新段落。
 /// - 給 `action_id`：重新產生那筆動作（保留 id、名稱與時間，百分比沒給就沿用）。
-pub fn from_explode(session: &mut Session, x: FromExplode<'_>) -> Result<String, ApiError> {
+pub fn from_explode(doc: &Doc, x: FromExplode<'_>) -> Result<Command, ApiError> {
     let mut clip = match x.clip_id {
-        Some(id) => get_clip(session, id)?,
+        Some(id) => get_clip(doc, id)?,
         None => {
             if x.action_id.is_some() {
                 return Err(ApiError::new(Code::Usage, "重新產生要同時給 clip_id 與 action_id").with_field("clip_id"));
@@ -555,7 +563,7 @@ pub fn from_explode(session: &mut Session, x: FromExplode<'_>) -> Result<String,
     if !percent.is_finite() || percent <= 0.0 || percent > 100.0 {
         return Err(ApiError::new(Code::Schema, "爆炸百分比要在 0 到 100 之間（不含 0）").with_field("percent"));
     }
-    let offsets = session.doc.explode_anim_offsets(percent);
+    let offsets = doc.explode_anim_offsets(percent);
     if offsets.iter().all(|(_, v)| v.iter().all(|c| c.abs() < 1e-12)) {
         return Err(ApiError::new(Code::Op, "目前沒有會移動的爆炸對象")
             .with_hint("模型要有組裝或零件庫實例，或先用 set_explode_objects 指定物件"));
@@ -581,20 +589,18 @@ pub fn from_explode(session: &mut Session, x: FromExplode<'_>) -> Result<String,
         }
         None => clip.actions.push(a),
     }
-    commit(session, clip)
+    commit(doc, clip)
 }
 
 /// 把段落在 `t` 秒的姿態寫回模型位置（桌面版「設為目前位置」）。
-pub fn apply_pose(session: &mut Session, clip_id: &str, t: f64) -> Result<String, ApiError> {
+pub fn apply_pose(doc: &Doc, clip_id: &str, t: f64) -> Result<Command, ApiError> {
     if !t.is_finite() {
         return Err(ApiError::new(Code::Schema, "時間 t 必須為有限數值").with_field("t"));
     }
-    if session.doc.anim_clip(clip_id).is_none() {
+    if doc.anim_clip(clip_id).is_none() {
         return Err(not_found(clip_id));
     }
-    session
-        .execute(Command::ApplyAnimPose { clip_id: clip_id.to_owned(), t })
-        .map_err(clip_err)
+    Ok(Command::ApplyAnimPose { clip_id: clip_id.to_owned(), t })
 }
 
 #[cfg(test)]
