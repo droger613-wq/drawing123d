@@ -87,7 +87,13 @@ pub(crate) struct AnimState {
     pose: Option<PoseCache>,
     last_time: Option<f64>,
     /// 改名中的段落：(段落 id, 輸入框文字)。
-    rename: Option<(String, String)>,
+    pub(crate) rename: Option<(String, String)>,
+    /// 動作列表中選取的動作 id（Ctrl／Shift 點選可多選）。
+    pub(crate) sel: Vec<String>,
+    /// 單一動作的編輯草稿。
+    pub(crate) draft: Option<crate::anim_panel::Draft>,
+    /// 爆炸轉動畫的百分比與時長。
+    pub(crate) explode: Option<(f64, f64)>,
 }
 
 impl AnimState {
@@ -112,6 +118,14 @@ impl AnimState {
     fn stop_preview(&mut self) {
         self.previewing = false;
         self.playing = false;
+    }
+
+    pub(crate) fn stop_preview_pub(&mut self) {
+        self.stop_preview();
+    }
+
+    pub(crate) fn set_clock(&mut self, t: f64) {
+        self.clock = t;
     }
 }
 
@@ -568,83 +582,15 @@ impl App {
                 });
                 if self.anim.clip.is_some() {
                     ui.separator();
+                    self.anim_refs_ui(ui);
                     self.anim_playback_ui(ui);
+                    self.anim_timeline_ui(ui);
                     ui.separator();
                     self.anim_actions_ui(ui);
                 }
+                ui.separator();
+                self.anim_tools_ui(ui);
             });
-    }
-
-    fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new(self.tr("panel.anim.clips")).strong());
-        if self.session.doc.anim_clips.is_empty() {
-            ui.label(RichText::new(self.tr("panel.anim.empty")).size(11.5).color(LIGHT_CAD.muted));
-            return;
-        }
-        let rows: Vec<(String, String, f64)> = self
-            .session
-            .doc
-            .anim_clips
-            .iter()
-            .map(|c| (c.id.clone(), c.name.clone(), clip_duration(c)))
-            .collect();
-        let mut pick = None;
-        let mut delete = None;
-        let mut commit_rename = None;
-        let sec = self.tr("panel.anim.seconds").to_owned();
-        for (id, name, dur) in &rows {
-            let selected = self.anim.clip.as_deref() == Some(id.as_str());
-            ui.horizontal(|ui| {
-                let renaming = matches!(&self.anim.rename, Some((rid, _)) if rid == id);
-                if renaming {
-                    let Some((_, buf)) = self.anim.rename.as_mut() else {
-                        return;
-                    };
-                    let resp = ui.add(egui::TextEdit::singleline(buf).desired_width(150.0));
-                    if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        commit_rename = Some((id.clone(), buf.trim().to_owned()));
-                    } else {
-                        resp.request_focus();
-                    }
-                } else if ui
-                    .selectable_label(selected, format!("{name}　{dur:.2} {sec}"))
-                    .clicked()
-                {
-                    pick = Some(id.clone());
-                }
-                if selected && !renaming {
-                    if ui
-                        .small_button(self.tr("panel.anim.rename"))
-                        .clicked()
-                    {
-                        self.anim.rename = Some((id.clone(), name.clone()));
-                    }
-                    if ui.small_button(self.tr("panel.anim.delete")).clicked() {
-                        delete = Some(id.clone());
-                    }
-                }
-            });
-        }
-        if let Some(id) = pick {
-            self.anim.clip = Some(id);
-            self.anim.t = 0.0;
-            self.anim.clock = 0.0;
-            self.anim.stop_preview();
-        }
-        if let Some((id, name)) = commit_rename {
-            self.anim.rename = None;
-            if !name.is_empty()
-                && let Some(mut clip) = self.session.doc.anim_clip(&id).cloned()
-                && clip.name != name
-            {
-                clip.name = name;
-                self.exec(Command::UpsertAnimClip { clip });
-            }
-        }
-        if let Some(id) = delete {
-            self.anim.stop_preview();
-            self.exec(Command::DeleteAnimClip { id });
-        }
     }
 
     fn anim_playback_ui(&mut self, ui: &mut Ui) {
@@ -734,51 +680,6 @@ impl App {
         }
     }
 
-    fn anim_actions_ui(&mut self, ui: &mut Ui) {
-        let Some(clip) = self.anim.clip.as_ref().and_then(|id| self.session.doc.anim_clip(id)).cloned() else {
-            return;
-        };
-        ui.label(RichText::new(self.tr("panel.anim.actions")).strong());
-        let scene = self.session.doc.anim_scene_nodes();
-        let mut edit: Option<AnimClip> = None;
-        for (i, a) in clip.actions.iter().enumerate() {
-            let kind = self.tr(kind_key(&a.kind)).to_owned();
-            let names = target_names(&scene, a);
-            ui.horizontal(|ui| {
-                ui.label(format!("{}. {kind}", i + 1));
-                ui.label(RichText::new(names).size(11.5).color(LIGHT_CAD.muted));
-            });
-            ui.horizontal(|ui| {
-                if !matches!(a.kind, ActionKind::Group { .. }) {
-                    let mut d = a.duration;
-                    let r = ui.add(
-                        egui::DragValue::new(&mut d)
-                            .range(0.05..=600.0)
-                            .speed(0.05)
-                            .fixed_decimals(2)
-                            .suffix(format!(" {}", self.tr("panel.anim.seconds"))),
-                    );
-                    if r.changed() && d > 0.0 && (d - a.duration).abs() > 1e-9 {
-                        let mut c = clip.clone();
-                        c.actions[i].duration = d;
-                        edit = Some(c);
-                    }
-                }
-                if ui.small_button(self.tr("panel.anim.delete")).clicked() {
-                    let mut c = clip.clone();
-                    c.actions.remove(i);
-                    edit = Some(c);
-                }
-            });
-        }
-        if let Some(c) = edit {
-            if c.actions.is_empty() {
-                self.exec(Command::DeleteAnimClip { id: c.id });
-            } else {
-                self.exec(Command::UpsertAnimClip { clip: c });
-            }
-        }
-    }
 }
 
 /// 補上新受控目標的起始姿態（錄製起點的局部矩陣）。
@@ -796,7 +697,7 @@ fn add_start_poses(clip: &mut AnimClip, scene: &AnimScene, targets: &[AnimTarget
     }
 }
 
-fn kind_key(kind: &ActionKind) -> &'static str {
+pub(crate) fn kind_key(kind: &ActionKind) -> &'static str {
     match kind {
         ActionKind::Move { .. } => "panel.anim.kind_move",
         ActionKind::Rotate { .. } => "panel.anim.kind_rotate",
@@ -808,7 +709,7 @@ fn kind_key(kind: &ActionKind) -> &'static str {
     }
 }
 
-fn target_names(scene: &AnimScene, a: &AnimAction) -> String {
+pub(crate) fn target_names(scene: &AnimScene, a: &AnimAction) -> String {
     let names: Vec<String> = a
         .all_targets()
         .iter()

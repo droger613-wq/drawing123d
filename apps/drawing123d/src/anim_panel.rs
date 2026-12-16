@@ -1,0 +1,1027 @@
+//! 動畫分頁的段落管理、時間軸、動作列表與編輯（0.32.0 M1b）。
+//!
+//! 所有修改都經 `automation::ops::anim` 規劃成一筆 `Command` 再走 `App::exec`，
+//! 所以 CLI／MCP 與桌面、網頁版的行為與存檔一致，每次確認都是一個復原步驟。
+//! 數值欄位先改編輯草稿，拖曳放開、按 Enter 或離開欄位才寫回文件。
+
+use crate::App;
+use automation::ops::anim as ops;
+use automation::ApiError;
+use eframe::egui::{self, Color32, RichText, Sense, Ui};
+use geom::anim::eval::Evaluator;
+use geom::anim::timing::{Span, clip_duration, schedule_list};
+use geom::anim::{
+    ActionKind, AnimAction, AnimClip, AnimScene, AnimTarget, DiagCode, Easing, RefFrame, StartRule,
+};
+use session::Command;
+use ui_kit::LIGHT_CAD;
+
+/// 動作列表的一列（合併動作的子動作縮排顯示）。
+struct Row {
+    id: String,
+    depth: usize,
+    kind: &'static str,
+    name: String,
+    targets: String,
+    span: Option<Span>,
+    disabled: bool,
+    reversed: bool,
+    is_group: bool,
+}
+
+fn rows(scene: &AnimScene, list: &[AnimAction], origin: f64, depth: usize, out: &mut Vec<Row>) {
+    for (a, span) in list.iter().zip(schedule_list(list, origin)) {
+        out.push(Row {
+            id: a.id.clone(),
+            depth,
+            kind: crate::anim_ctrl::kind_key(&a.kind),
+            name: a.name.clone(),
+            targets: crate::anim_ctrl::target_names(scene, a),
+            span,
+            disabled: a.disabled,
+            reversed: a.reversed,
+            is_group: matches!(a.kind, ActionKind::Group { .. }),
+        });
+        if let ActionKind::Group { children } = &a.kind {
+            rows(scene, children, span.map(|s| s.start).unwrap_or(origin), depth + 1, out);
+        }
+    }
+}
+
+/// 拖曳放開、按 Enter 或離開欄位時才算確認（拖曳中只改草稿）。
+fn confirmed(r: &egui::Response) -> bool {
+    r.drag_stopped() || r.lost_focus() || (r.changed() && !r.dragged() && !r.has_focus())
+}
+
+/// 編輯草稿：`base` 是開始編輯時文件裡的版本，文件被復原等改掉時重來。
+pub(crate) struct Draft {
+    clip: String,
+    base: AnimAction,
+    edit: AnimAction,
+}
+
+const WARN: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
+
+impl App {
+    fn anim_zh(&self) -> bool {
+        self.i18n.current_lang() == "zh-TW"
+    }
+
+    /// 執行規劃好的動畫指令；規劃失敗時顯示原因。
+    pub(crate) fn anim_run(&mut self, planned: Result<Command, ApiError>) {
+        match planned {
+            Ok(cmd) => self.exec(cmd),
+            Err(e) => {
+                let msg = if self.anim_zh() { e.message } else { self.tr("err.anim.edit_failed").to_owned() };
+                self.set_err(msg);
+            }
+        }
+    }
+
+    fn anim_clip(&self) -> Option<AnimClip> {
+        self.anim.clip.as_ref().and_then(|id| self.session.doc.anim_clip(id)).cloned()
+    }
+
+    /// 目前選取的物件當動畫目標：樹狀選了組裝裡的零件時是那個零件。
+    pub(crate) fn anim_selection_targets(&self) -> Vec<AnimTarget> {
+        if let Some((aid, iid)) = &self.assembly.selected_instance
+            && self.session.selection.len() == 1
+            && self.session.selection[0] == *aid
+        {
+            return vec![AnimTarget::instance(aid, iid)];
+        }
+        self.session.selection.iter().map(AnimTarget::node).collect()
+    }
+
+    fn anim_target_specs(&self) -> Vec<ops::TargetSpec> {
+        self.anim_selection_targets()
+            .into_iter()
+            .map(|t| match t {
+                AnimTarget::Node { id } => ops::TargetSpec::Node { id },
+                AnimTarget::Instance { assembly_id, instance_id } => {
+                    ops::TargetSpec::Instance { assembly_id, instance_id }
+                }
+            })
+            .collect()
+    }
+
+    /// 選段落並回到起點。
+    fn anim_pick_clip(&mut self, id: String) {
+        self.anim.clip = Some(id);
+        self.anim.t = 0.0;
+        self.anim.sel.clear();
+        self.anim.draft = None;
+        self.anim.stop_preview_pub();
+    }
+
+    /// 段落列表：選取、改名、複製、反向、排序、刪除。
+    pub(crate) fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(self.tr("panel.anim.clips")).strong());
+        if self.session.doc.anim_clips.is_empty() {
+            ui.label(RichText::new(self.tr("panel.anim.empty")).size(11.5).color(LIGHT_CAD.muted));
+            return;
+        }
+        let rows: Vec<(String, String, f64)> = self
+            .session
+            .doc
+            .anim_clips
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone(), clip_duration(c)))
+            .collect();
+        let count = rows.len();
+        let sec = self.tr("panel.anim.seconds").to_owned();
+        let mut pick = None;
+        let mut commit_rename = None;
+        let mut planned: Option<Result<Command, ApiError>> = None;
+        let mut reverse = None;
+        let mut start_rename = None;
+        let mut deleting = false;
+        for (i, (id, name, dur)) in rows.iter().enumerate() {
+            let selected = self.anim.clip.as_deref() == Some(id.as_str());
+            let renaming = matches!(&self.anim.rename, Some((rid, _)) if rid == id);
+            ui.horizontal(|ui| {
+                if renaming {
+                    let Some((_, buf)) = self.anim.rename.as_mut() else {
+                        return;
+                    };
+                    let resp = ui.add(egui::TextEdit::singleline(buf).desired_width(150.0));
+                    if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        commit_rename = Some((id.clone(), buf.trim().to_owned()));
+                    } else {
+                        resp.request_focus();
+                    }
+                } else if ui.selectable_label(selected, format!("{name}　{dur:.2} {sec}")).clicked() {
+                    pick = Some(id.clone());
+                }
+            });
+            if selected && !renaming {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.small_button(self.tr("panel.anim.rename")).clicked() {
+                        start_rename = Some((id.clone(), name.clone()));
+                    }
+                    if ui
+                        .small_button(self.tr("panel.anim.copy_clip"))
+                        .on_hover_text(self.tr("panel.anim.copy_clip_tip"))
+                        .clicked()
+                    {
+                        let copy_name = self.tr_args("panel.anim.copy_name", &[("name", name)]);
+                        planned = Some(ops::clip_copy(&self.session.doc, id, Some(&copy_name)));
+                    }
+                    if ui
+                        .small_button(self.tr("panel.anim.reverse_clip"))
+                        .on_hover_text(self.tr("panel.anim.reverse_clip_tip"))
+                        .clicked()
+                    {
+                        reverse = Some((id.clone(), self.tr_args("panel.anim.reverse_name", &[("name", name)])));
+                    }
+                    if ui.add_enabled(i > 0, egui::Button::new("↑").small()).clicked() {
+                        planned = Some(ops::clip_reorder(&self.session.doc, id, i - 1));
+                    }
+                    if ui.add_enabled(i + 1 < count, egui::Button::new("↓").small()).clicked() {
+                        planned = Some(ops::clip_reorder(&self.session.doc, id, i + 1));
+                    }
+                    if ui.small_button(self.tr("panel.anim.delete")).clicked() {
+                        deleting = true;
+                        planned = Some(ops::clip_delete(&self.session.doc, id));
+                    }
+                });
+            }
+        }
+        if let Some(id) = pick {
+            self.anim_pick_clip(id);
+        }
+        if start_rename.is_some() {
+            self.anim.rename = start_rename;
+        }
+        if deleting {
+            self.anim.stop_preview_pub();
+        }
+        if let Some((id, name)) = commit_rename {
+            self.anim.rename = None;
+            if !name.is_empty() && self.session.doc.anim_clip(&id).is_some_and(|c| c.name != name) {
+                planned = Some(ops::clip_rename(&self.session.doc, &id, &name));
+            }
+        }
+        if let Some((id, name)) = reverse {
+            match ops::clip_reverse(&self.session.doc, &id, Some(&name)) {
+                Ok((cmd, notes)) => {
+                    let new_id = match &cmd {
+                        Command::UpsertAnimClip { clip } => Some(clip.id.clone()),
+                        _ => None,
+                    };
+                    self.exec(cmd);
+                    if let Some(new_id) = new_id.filter(|n| self.session.doc.anim_clip(n).is_some()) {
+                        self.anim_pick_clip(new_id);
+                    }
+                    if !notes.is_empty() {
+                        let n = notes.len().to_string();
+                        self.set_ok(self.tr_args("msg.anim.reverse_approx", &[("count", &n)]));
+                    }
+                }
+                Err(e) => self.anim_run(Err(e)),
+            }
+        }
+        if let Some(p) = planned {
+            let before: Vec<String> = self.session.doc.anim_clips.iter().map(|c| c.id.clone()).collect();
+            self.anim_run(p);
+            // 新複製的段落直接選起來
+            let added = self.session.doc.anim_clips.iter().find(|c| !before.contains(&c.id)).map(|c| c.id.clone());
+            if let Some(id) = added {
+                self.anim_pick_clip(id);
+            }
+        }
+    }
+
+    /// 時間軸：每個動作一條，紅線是目前時間。點空白處跳到該時間，點動作條選取並跳到起點。
+    pub(crate) fn anim_timeline_ui(&mut self, ui: &mut Ui) {
+        let Some(clip) = self.anim_clip() else {
+            return;
+        };
+        let scene = self.session.doc.anim_scene_nodes();
+        let mut list = Vec::new();
+        rows(&scene, &clip.actions, 0.0, 0, &mut list);
+        let total = clip_duration(&clip).max(1e-6);
+        let lane = 12.0;
+        let height = (list.len() as f32 * lane + 18.0).clamp(30.0, 220.0);
+        let width = ui.available_width().max(120.0);
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click_and_drag());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 3.0, Color32::from_gray(0xF4));
+        let x_of = |t: f64| rect.left() + 4.0 + (t / total) as f32 * (rect.width() - 8.0);
+        let t_of = |x: f32| (((x - rect.left() - 4.0) / (rect.width() - 8.0)) as f64 * total).clamp(0.0, total);
+        // 每秒刻度
+        let step = if total > 20.0 { 5.0 } else { 1.0 };
+        let mut s = 0.0;
+        while s <= total + 1e-9 {
+            let x = x_of(s);
+            p.line_segment(
+                [egui::pos2(x, rect.bottom() - 12.0), egui::pos2(x, rect.bottom())],
+                egui::Stroke::new(1.0, Color32::from_gray(0xB0)),
+            );
+            p.text(
+                egui::pos2(x + 2.0, rect.bottom() - 1.0),
+                egui::Align2::LEFT_BOTTOM,
+                format!("{s:.0}"),
+                egui::FontId::proportional(9.0),
+                LIGHT_CAD.muted,
+            );
+            s += step;
+        }
+        let mut hit = None;
+        let pointer = resp.interact_pointer_pos();
+        for (k, r) in list.iter().enumerate() {
+            let Some(span) = r.span else { continue };
+            let y = rect.top() + 3.0 + k as f32 * lane;
+            let x0 = x_of(span.start);
+            let x1 = x_of(span.end).max(x0 + 3.0);
+            let bar = egui::Rect::from_min_max(egui::pos2(x0, y), egui::pos2(x1, y + lane - 3.0));
+            let selected = self.anim.sel.contains(&r.id);
+            let fill = if r.is_group {
+                Color32::from_rgb(0xC7, 0xD2, 0xFE)
+            } else if selected {
+                Color32::from_rgb(0x25, 0x63, 0xEB)
+            } else {
+                Color32::from_rgb(0x93, 0xC5, 0xFD)
+            };
+            p.rect_filled(bar, 2.0, fill);
+            if resp.clicked()
+                && let Some(pt) = pointer
+                && bar.contains(pt)
+                && !r.is_group
+            {
+                hit = Some((r.id.clone(), span.start));
+            }
+        }
+        let x = x_of(self.anim.t);
+        p.line_segment(
+            [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+            egui::Stroke::new(1.5, Color32::from_rgb(0xD9, 0x3A, 0x2B)),
+        );
+        if let Some((id, t)) = hit {
+            self.anim.sel = vec![id];
+            self.anim_seek(t);
+        } else if (resp.clicked() || resp.dragged())
+            && let Some(pt) = pointer
+        {
+            self.anim_seek(t_of(pt.x));
+        }
+    }
+
+    fn anim_seek(&mut self, t: f64) {
+        self.anim.t = t;
+        self.anim.set_clock(t);
+        self.anim.playing = false;
+        self.anim.previewing = true;
+    }
+
+    /// 動作列表與選取動作的工具列。
+    pub(crate) fn anim_actions_ui(&mut self, ui: &mut Ui) {
+        let Some(clip) = self.anim_clip() else {
+            return;
+        };
+        ui.label(RichText::new(self.tr("panel.anim.actions")).strong());
+        let scene = self.session.doc.anim_scene_nodes();
+        let mut list = Vec::new();
+        rows(&scene, &clip.actions, 0.0, 0, &mut list);
+        self.anim.sel.retain(|id| clip.find_action(id).is_some());
+        let sec = self.tr("panel.anim.seconds").to_owned();
+        let mut clicked: Option<(String, bool, Option<f64>)> = None;
+        let mut n = 0;
+        for r in &list {
+            if r.depth == 0 {
+                n += 1;
+            }
+            let selected = self.anim.sel.contains(&r.id);
+            let mut text = format!(
+                "{}{} {}",
+                "　".repeat(r.depth),
+                if r.depth == 0 { format!("{n}.") } else { "·".to_owned() },
+                self.tr(r.kind)
+            );
+            if !r.name.is_empty() {
+                text.push_str(&format!("「{}」", r.name));
+            }
+            if r.reversed {
+                text.push_str(" ↺");
+            }
+            let span = match r.span {
+                Some(s) => format!("{:.2}–{:.2} {sec}", s.start, s.end),
+                None => self.tr("panel.anim.paused").to_owned(),
+            };
+            let mut rich = RichText::new(text);
+            if r.disabled {
+                rich = rich.color(LIGHT_CAD.muted).strikethrough();
+            }
+            ui.horizontal(|ui| {
+                let resp = ui.selectable_label(selected, rich);
+                ui.label(RichText::new(format!("{}　{span}", r.targets)).size(11.0).color(LIGHT_CAD.muted));
+                if resp.clicked() {
+                    let multi = ui.input(|i| i.modifiers.command || i.modifiers.shift);
+                    clicked = Some((r.id.clone(), multi, r.span.map(|s| s.start)));
+                }
+            });
+        }
+        if let Some((id, multi, start)) = clicked {
+            if multi {
+                if let Some(k) = self.anim.sel.iter().position(|s| *s == id) {
+                    self.anim.sel.remove(k);
+                } else {
+                    self.anim.sel.push(id);
+                }
+            } else {
+                self.anim.sel = vec![id];
+                if let Some(t) = start {
+                    self.anim_seek(t);
+                }
+            }
+        }
+        ui.label(RichText::new(self.tr("panel.anim.select_hint")).size(10.5).color(LIGHT_CAD.muted));
+        self.anim_action_toolbar_ui(ui, &clip);
+        if self.anim.sel.len() == 1 {
+            ui.separator();
+            self.anim_action_editor_ui(ui, &clip, &scene);
+        } else {
+            self.anim.draft = None;
+        }
+    }
+
+    fn anim_action_toolbar_ui(&mut self, ui: &mut Ui, clip: &AnimClip) {
+        let sel = self.anim.sel.clone();
+        if sel.is_empty() {
+            return;
+        }
+        // 選取在列表中的順序（合併、反向需要同層連續）
+        let mut ordered = sel.clone();
+        ordered.sort_by_key(|id| geom::anim::edit::action_path(&clip.actions, id).unwrap_or_default());
+        let single = (sel.len() == 1).then(|| sel[0].clone());
+        let single_path = single.as_ref().and_then(|id| geom::anim::edit::action_path(&clip.actions, id));
+        let is_group = single
+            .as_ref()
+            .and_then(|id| clip.find_action(id))
+            .is_some_and(|a| matches!(a.kind, ActionKind::Group { .. }));
+        let any_enabled = sel.iter().filter_map(|id| clip.find_action(id)).any(|a| !a.disabled);
+        let has_targets = !self.anim_selection_targets().is_empty();
+        let doc = &self.session.doc;
+        let mut planned: Option<Result<Command, ApiError>> = None;
+        ui.horizontal_wrapped(|ui| {
+            if let (Some(id), Some(path)) = (&single, &single_path) {
+                let idx = *path.last().unwrap_or(&0);
+                if ui.add_enabled(idx > 0, egui::Button::new("↑").small()).clicked() {
+                    planned = Some(ops::action_move(doc, &clip.id, id, idx - 1));
+                }
+                if ui.small_button("↓").clicked() {
+                    planned = Some(ops::action_move(doc, &clip.id, id, idx + 1));
+                }
+            }
+            if ui
+                .small_button(self.tr("panel.anim.reverse"))
+                .on_hover_text(self.tr("panel.anim.reverse_tip"))
+                .clicked()
+            {
+                planned = Some(ops::action_reverse(doc, &clip.id, &ordered));
+            }
+            if ui
+                .small_button(self.tr("panel.anim.copy"))
+                .on_hover_text(self.tr("panel.anim.copy_tip"))
+                .clicked()
+            {
+                planned = Some(ops::action_copy(doc, &clip.id, &ordered, None, None));
+            }
+            if ui
+                .add_enabled(has_targets, egui::Button::new(self.tr("panel.anim.paste_to_sel")).small())
+                .on_hover_text(self.tr("panel.anim.paste_to_sel_tip"))
+                .clicked()
+            {
+                let specs = self.anim_target_specs();
+                planned = Some(ops::action_copy(doc, &clip.id, &ordered, None, Some(&specs)));
+            }
+            if sel.len() > 1
+                && ui
+                    .small_button(self.tr("panel.anim.group"))
+                    .on_hover_text(self.tr("panel.anim.group_tip"))
+                    .clicked()
+            {
+                planned = Some(ops::group(doc, &clip.id, &ordered, None));
+            }
+            if is_group
+                && let Some(id) = &single
+                && ui.small_button(self.tr("panel.anim.ungroup")).clicked()
+            {
+                planned = Some(ops::ungroup(doc, &clip.id, id));
+            }
+            let pause_key = if any_enabled { "panel.anim.pause_action" } else { "panel.anim.resume_action" };
+            if ui.small_button(self.tr(pause_key)).clicked() {
+                let mut c = clip.clone();
+                for id in &sel {
+                    if let Some(p) = geom::anim::edit::action_path(&c.actions, id)
+                        && let Some(a) = geom::anim::edit::action_at_mut(&mut c.actions, &p)
+                    {
+                        a.disabled = any_enabled;
+                    }
+                }
+                planned = Some(Ok(Command::UpsertAnimClip { clip: c }));
+            }
+            if ui.small_button(self.tr("panel.anim.delete")).clicked() {
+                planned = Some(ops::action_delete(doc, &clip.id, &ordered));
+            }
+        });
+        if let Some(p) = planned {
+            self.anim.draft = None;
+            let ids_before: Vec<String> = self.anim_clip().map(|c| all_ids(&c.actions)).unwrap_or_default();
+            self.anim_run(p);
+            // 合併或複製後選新的動作
+            if let Some(c) = self.anim_clip() {
+                let added: Vec<String> = all_ids(&c.actions).into_iter().filter(|id| !ids_before.contains(id)).collect();
+                if !added.is_empty() {
+                    self.anim.sel = added.into_iter().take(1).collect();
+                }
+            }
+        }
+    }
+
+    /// 單一動作的編輯欄位。
+    fn anim_action_editor_ui(&mut self, ui: &mut Ui, clip: &AnimClip, scene: &AnimScene) {
+        let id = self.anim.sel[0].clone();
+        let Some(cur) = clip.find_action(&id).cloned() else {
+            return;
+        };
+        let stale = self
+            .anim
+            .draft
+            .as_ref()
+            .is_none_or(|d| d.clip != clip.id || d.base != cur);
+        if stale {
+            self.anim.draft = Some(Draft { clip: clip.id.clone(), base: cur.clone(), edit: cur.clone() });
+        }
+        let Some(draft) = self.anim.draft.as_mut() else {
+            return;
+        };
+        let tr = |k: &str| self.i18n.t(k).to_owned();
+        let sec = tr("panel.anim.seconds");
+        let mut commit = false;
+        let mut retarget = false;
+        let a = &mut draft.edit;
+        let is_group = matches!(a.kind, ActionKind::Group { .. });
+        egui::Grid::new("anim_action_editor").num_columns(2).spacing([6.0, 4.0]).show(ui, |ui| {
+            ui.label(tr("panel.anim.f_name"));
+            commit |= confirmed(&ui.add(egui::TextEdit::singleline(&mut a.name).desired_width(140.0)));
+            ui.end_row();
+
+            ui.label(tr("panel.anim.f_start"));
+            let starts = [
+                (StartRule::AfterPrevious, "panel.anim.start_after"),
+                (StartRule::WithPrevious, "panel.anim.start_with"),
+            ];
+            let before = a.start;
+            egui::ComboBox::from_id_salt("anim_f_start")
+                .selected_text(tr(starts.iter().find(|s| s.0 == a.start).map(|s| s.1).unwrap_or("")))
+                .show_ui(ui, |ui| {
+                    for (v, k) in starts {
+                        ui.selectable_value(&mut a.start, v, tr(k));
+                    }
+                });
+            commit |= before != a.start;
+            ui.end_row();
+
+            ui.label(tr("panel.anim.f_delay"));
+            commit |= confirmed(&ui.add(
+                egui::DragValue::new(&mut a.delay).range(0.0..=600.0).speed(0.05).fixed_decimals(2).suffix(format!(" {sec}")),
+            ));
+            ui.end_row();
+
+            if !is_group {
+                ui.label(tr("panel.anim.f_duration"));
+                commit |= confirmed(&ui.add(
+                    egui::DragValue::new(&mut a.duration)
+                        .range(0.05..=600.0)
+                        .speed(0.05)
+                        .fixed_decimals(2)
+                        .suffix(format!(" {sec}")),
+                ));
+                ui.end_row();
+            }
+
+            ui.label(tr("panel.anim.f_easing"));
+            let eases = [(Easing::Linear, "panel.anim.ease_linear"), (Easing::EaseInOut, "panel.anim.ease_in_out")];
+            let before = a.easing;
+            egui::ComboBox::from_id_salt("anim_f_easing")
+                .selected_text(tr(eases.iter().find(|s| s.0 == a.easing).map(|s| s.1).unwrap_or("")))
+                .show_ui(ui, |ui| {
+                    for (v, k) in eases {
+                        ui.selectable_value(&mut a.easing, v, tr(k));
+                    }
+                });
+            commit |= before != a.easing;
+            ui.end_row();
+
+            let has_vectors = matches!(a.kind, ActionKind::Move { .. } | ActionKind::Rotate { .. } | ActionKind::Scale { .. });
+            if has_vectors {
+                ui.label(tr("panel.anim.f_frame"));
+                let frames = [
+                    (RefFrame::Parent, "panel.anim.frame_parent"),
+                    (RefFrame::Local, "panel.anim.frame_local"),
+                    (RefFrame::World, "panel.anim.frame_world"),
+                ];
+                let before = a.frame;
+                egui::ComboBox::from_id_salt("anim_f_frame")
+                    .selected_text(tr(frames.iter().find(|s| s.0 == a.frame).map(|s| s.1).unwrap_or("")))
+                    .show_ui(ui, |ui| {
+                        for (v, k) in frames {
+                            ui.selectable_value(&mut a.frame, v, tr(k));
+                        }
+                    })
+                    .response
+                    .on_hover_text(tr("panel.anim.frame_tip"));
+                commit |= before != a.frame;
+                ui.end_row();
+            }
+
+            match &mut a.kind {
+                ActionKind::Move { delta } => {
+                    ui.label(tr("panel.anim.f_delta"));
+                    commit |= vec3_ui(ui, delta, 1.0, " mm");
+                    ui.end_row();
+                }
+                ActionKind::Rotate { axis, angle_deg, pivot } => {
+                    ui.label(tr("panel.anim.f_angle"));
+                    commit |= confirmed(&ui.add(egui::DragValue::new(angle_deg).speed(1.0).fixed_decimals(1).suffix("°")));
+                    ui.end_row();
+                    ui.label(tr("panel.anim.f_axis"));
+                    ui.horizontal(|ui| {
+                        for (label, v) in [("X", [1.0, 0.0, 0.0]), ("Y", [0.0, 1.0, 0.0]), ("Z", [0.0, 0.0, 1.0])] {
+                            if ui.selectable_label(*axis == v, label).clicked() && *axis != v {
+                                *axis = v;
+                                commit = true;
+                            }
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(tr("panel.anim.f_pivot"));
+                    commit |= vec3_ui(ui, pivot, 1.0, " mm");
+                    ui.end_row();
+                }
+                ActionKind::Scale { factor, .. } => {
+                    ui.label(tr("panel.anim.f_factor"));
+                    let before = *factor;
+                    let c = vec3_ui(ui, factor, 0.01, "");
+                    for f in factor.iter_mut() {
+                        if *f <= 1e-6 {
+                            *f = 1e-3;
+                        }
+                    }
+                    commit |= c && *factor != before;
+                    ui.end_row();
+                }
+                _ => {}
+            }
+
+            ui.label(tr("panel.anim.f_flags"));
+            ui.horizontal(|ui| {
+                commit |= ui.checkbox(&mut a.reversed, tr("panel.anim.f_reversed")).changed();
+                commit |= ui.checkbox(&mut a.disabled, tr("panel.anim.f_disabled")).changed();
+            });
+            ui.end_row();
+        });
+        let needs_targets = !matches!(a.kind, ActionKind::Group { .. } | ActionKind::Pose { .. } | ActionKind::Dwell);
+        let explode_info = match &a.kind {
+            ActionKind::Pose { explode_percent: Some(p), items } => Some((*p, items.len())),
+            _ => None,
+        };
+        if let Some((p, n_items)) = explode_info {
+            ui.label(
+                RichText::new(self.tr_args(
+                    "panel.anim.explode_action",
+                    &[("percent", &format!("{p}")), ("count", &n_items.to_string())],
+                ))
+                .size(11.0)
+                .color(LIGHT_CAD.muted),
+            );
+        }
+        if needs_targets {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(crate::anim_ctrl::target_names(scene, &cur)).size(11.0).color(LIGHT_CAD.muted));
+                if ui
+                    .small_button(self.tr("panel.anim.retarget"))
+                    .on_hover_text(self.tr("panel.anim.retarget_tip"))
+                    .clicked()
+                {
+                    retarget = true;
+                }
+            });
+        }
+        if retarget {
+            let ts = self.anim_selection_targets();
+            if ts.is_empty() {
+                let msg = self.tr("err.anim.no_selection").to_owned();
+                self.set_err(msg);
+                return;
+            }
+            if let Some(d) = self.anim.draft.as_mut() {
+                d.edit.targets = ts;
+            }
+            commit = true;
+        }
+        let Some(draft) = self.anim.draft.as_mut() else {
+            return;
+        };
+        if commit && draft.edit != draft.base {
+            let edited = draft.edit.clone();
+            let clip_id = draft.clip.clone();
+            let planned = ops::replace_action(&self.session.doc, &clip_id, edited);
+            self.anim_run(planned);
+            // 失敗或成功都以文件版本重來
+            self.anim.draft = None;
+        }
+    }
+
+    /// 參照失效：列出找不到物件的動作，可改成目前選取、暫停或刪除。
+    pub(crate) fn anim_refs_ui(&mut self, ui: &mut Ui) {
+        let Some(clip) = self.anim_clip() else {
+            return;
+        };
+        let scene = self.session.doc.anim_scene_nodes();
+        let diags = Evaluator::new(&scene, &clip).diags;
+        let mut broken: Vec<(String, String)> = Vec::new();
+        for d in diags.iter().filter(|d| d.code == DiagCode::MissingTarget) {
+            let Some(aid) = d.action_id.clone() else { continue };
+            if broken.iter().any(|(a, _)| *a == aid) {
+                continue;
+            }
+            let what = d.target.as_ref().map(|t| t.leaf_id().to_owned()).unwrap_or_default();
+            broken.push((aid, what));
+        }
+        if broken.is_empty() {
+            return;
+        }
+        ui.label(
+            RichText::new(self.tr_args("panel.anim.broken", &[("count", &broken.len().to_string())]))
+                .strong()
+                .color(WARN),
+        );
+        let has_targets = !self.anim_selection_targets().is_empty();
+        let mut planned = None;
+        for (aid, what) in &broken {
+            let label = clip
+                .find_action(aid)
+                .map(|a| {
+                    let k = self.tr(crate::anim_ctrl::kind_key(&a.kind)).to_owned();
+                    if a.name.is_empty() { k } else { format!("{k}「{}」", a.name) }
+                })
+                .unwrap_or_default();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(self.tr_args("panel.anim.broken_row", &[("action", &label), ("target", what)]))
+                        .size(11.0),
+                );
+                if ui.add_enabled(has_targets, egui::Button::new(self.tr("panel.anim.retarget")).small()).clicked() {
+                    let specs = self.anim_target_specs();
+                    planned = Some(self.anim_retarget_missing(&clip, aid, &specs));
+                }
+                if ui.small_button(self.tr("panel.anim.pause_action")).clicked() {
+                    planned = Some(ops::action_edit(&self.session.doc, edit_only(&clip.id, aid, |e| e.disabled = Some(true))));
+                }
+                if ui.small_button(self.tr("panel.anim.delete")).clicked() {
+                    planned = Some(ops::action_delete(&self.session.doc, &clip.id, std::slice::from_ref(aid)));
+                }
+            });
+        }
+        if let Some(p) = planned {
+            self.anim_run(p);
+        }
+    }
+
+    /// 把失效的目標換成目前選取（其餘仍存在的目標保留）。
+    fn anim_retarget_missing(
+        &self,
+        clip: &AnimClip,
+        aid: &str,
+        specs: &[ops::TargetSpec],
+    ) -> Result<Command, ApiError> {
+        let scene = self.session.doc.anim_scene_nodes();
+        let Some(mut a) = clip.find_action(aid).cloned() else {
+            return ops::action_delete(&self.session.doc, &clip.id, &[aid.to_owned()]);
+        };
+        a.targets.retain(|t| scene.nodes.contains_key(t));
+        for s in specs {
+            let t = s.target();
+            if !a.targets.contains(&t) {
+                a.targets.push(t);
+            }
+        }
+        ops::replace_action(&self.session.doc, &clip.id, a)
+    }
+
+    /// 爆炸圖轉動畫、更新動畫起始姿態。
+    pub(crate) fn anim_tools_ui(&mut self, ui: &mut Ui) {
+        let (mut pct, mut dur) = self.anim.explode.unwrap_or((100.0, 1.0));
+        let clip = self.anim_clip();
+        // 選到的是爆炸產生的動作：可依新設定重新產生，先顯示會變的件數
+        let regen = clip.as_ref().and_then(|c| {
+            let id = self.anim.sel.first()?;
+            let a = c.find_action(id)?;
+            match &a.kind {
+                ActionKind::Pose { explode_percent: Some(_), items } => Some((c.id.clone(), a.id.clone(), items.clone())),
+                _ => None,
+            }
+        });
+        let sec = self.tr("panel.anim.seconds").to_owned();
+        let title = self.tr("panel.anim.explode_title").to_owned();
+        #[derive(PartialEq)]
+        enum Act {
+            New,
+            Append,
+            Regen,
+        }
+        let mut act = None;
+        egui::CollapsingHeader::new(title).id_salt("anim_explode_tools").show(ui, |ui| {
+            ui.label(RichText::new(self.tr("panel.anim.explode_tip")).size(11.0).color(LIGHT_CAD.muted));
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut pct).range(1.0..=100.0).speed(1.0).suffix(" %"));
+                ui.add(egui::DragValue::new(&mut dur).range(0.05..=600.0).speed(0.05).fixed_decimals(2).suffix(format!(" {sec}")));
+            });
+            let now = self.session.doc.explode_anim_offsets(pct);
+            let movers = now.iter().filter(|(_, v)| v.iter().any(|c| c.abs() > 1e-9)).count();
+            if movers == 0 {
+                ui.label(RichText::new(self.tr("panel.anim.explode_none")).size(11.0).color(LIGHT_CAD.muted));
+                return;
+            }
+            ui.label(
+                RichText::new(self.tr_args("panel.anim.explode_count", &[("count", &movers.to_string())]))
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(self.tr("panel.anim.explode_new")).clicked() {
+                    act = Some(Act::New);
+                }
+                if clip.is_some() && ui.button(self.tr("panel.anim.explode_append")).clicked() {
+                    act = Some(Act::Append);
+                }
+            });
+            if let Some((_, _, items)) = &regen {
+                let changed = now
+                    .iter()
+                    .filter(|(t, v)| {
+                        let old = items.iter().find(|i| &i.target == t).map(|i| i.motion.translate).unwrap_or([0.0; 3]);
+                        (0..3).any(|k| (old[k] - v[k]).abs() > 1e-6)
+                    })
+                    .count()
+                    + items.iter().filter(|i| !now.iter().any(|(t, _)| *t == i.target)).count();
+                ui.label(
+                    RichText::new(self.tr_args("panel.anim.explode_regen_preview", &[("count", &changed.to_string())]))
+                        .size(11.0)
+                        .color(LIGHT_CAD.muted),
+                );
+                if ui.add_enabled(changed > 0, egui::Button::new(self.tr("panel.anim.explode_regen"))).clicked() {
+                    act = Some(Act::Regen);
+                }
+            }
+        });
+        self.anim.explode = Some((pct, dur));
+        if let Some(act) = act {
+            let doc = &self.session.doc;
+            let name = self.tr("panel.anim.explode_name").to_owned();
+            let planned = match act {
+                Act::New => ops::from_explode(
+                    doc,
+                    ops::FromExplode { percent: Some(pct), duration: Some(dur), clip_id: None, name: Some(&name), action_id: None },
+                ),
+                Act::Append => ops::from_explode(
+                    doc,
+                    ops::FromExplode {
+                        percent: Some(pct),
+                        duration: Some(dur),
+                        clip_id: clip.as_ref().map(|c| c.id.as_str()),
+                        name: None,
+                        action_id: None,
+                    },
+                ),
+                Act::Regen => {
+                    let (cid, aid, _) = regen.as_ref().expect("regen shown");
+                    ops::from_explode(
+                        doc,
+                        ops::FromExplode { percent: Some(pct), duration: None, clip_id: Some(cid), name: None, action_id: Some(aid) },
+                    )
+                }
+            };
+            let before: Vec<String> = doc.anim_clips.iter().map(|c| c.id.clone()).collect();
+            let is_new = act == Act::New;
+            self.anim_run(planned);
+            if is_new
+                && let Some(id) = self.session.doc.anim_clips.iter().find(|c| !before.contains(&c.id)).map(|c| c.id.clone())
+            {
+                self.anim_pick_clip(id);
+            }
+        }
+        let Some(clip) = self.anim_clip() else {
+            return;
+        };
+        // 起始姿態和目前模型位置不同的物件（整櫃移位、改擺放後）
+        let scene = self.session.doc.anim_scene_nodes();
+        let differ: Vec<String> = clip
+            .start_poses
+            .iter()
+            .filter(|p| {
+                scene
+                    .nodes
+                    .get(&p.target)
+                    .is_some_and(|n| (0..16).any(|k| (n.rest_local[k] - p.local[k]).abs() > 1e-9))
+            })
+            .map(|p| {
+                scene
+                    .nodes
+                    .get(&p.target)
+                    .map(|n| n.name.clone())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| p.target.leaf_id().to_owned())
+            })
+            .collect();
+        if differ.is_empty() {
+            return;
+        }
+        let mut names = differ.iter().take(3).cloned().collect::<Vec<_>>().join("、");
+        if differ.len() > 3 {
+            names.push_str(&format!(" +{}", differ.len() - 3));
+        }
+        ui.label(
+            RichText::new(self.tr_args("panel.anim.start_differs", &[("count", &differ.len().to_string()), ("names", &names)]))
+                .size(11.0)
+                .color(WARN),
+        );
+        if ui
+            .button(self.tr("panel.anim.update_start"))
+            .on_hover_text(self.tr("panel.anim.update_start_tip"))
+            .clicked()
+        {
+            let planned = ops::clip_update_start(&self.session.doc, &clip.id);
+            self.anim_run(planned);
+        }
+    }
+}
+
+fn all_ids(list: &[AnimAction]) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in list {
+        out.push(a.id.clone());
+        if let ActionKind::Group { children } = &a.kind {
+            out.extend(all_ids(children));
+        }
+    }
+    out
+}
+
+/// 只改一兩個欄位的 `ActionEdit`。
+fn edit_only<'a>(clip_id: &'a str, action_id: &'a str, f: impl FnOnce(&mut ops::ActionEdit<'a>)) -> ops::ActionEdit<'a> {
+    let mut e = ops::ActionEdit {
+        clip_id,
+        action_id,
+        name: None,
+        targets: None,
+        motion: None,
+        frame: None,
+        duration: None,
+        start: None,
+        delay: None,
+        easing: None,
+        reversed: None,
+        disabled: None,
+    };
+    f(&mut e);
+    e
+}
+
+/// 三個數值欄位；任一個確認就回傳 true。
+fn vec3_ui(ui: &mut Ui, v: &mut [f64; 3], speed: f64, suffix: &str) -> bool {
+    let mut commit = false;
+    ui.horizontal(|ui| {
+        for c in v.iter_mut() {
+            commit |= confirmed(&ui.add(egui::DragValue::new(c).speed(speed).max_decimals(3).suffix(suffix.to_owned())));
+        }
+    });
+    commit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geom::{PrimKind, Transform};
+
+    fn recorded(app: &mut App) -> (String, AnimClip) {
+        app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
+        let id = app.session.selection[0].clone();
+        app.anim_start_recording(false);
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [80.0, 0.0, 0.0] });
+        app.exec(Command::Translate { ids: vec![id.clone()], delta: [0.0, 50.0, 0.0] });
+        app.anim_stop_recording();
+        let clip = app.session.doc.anim_clips[0].clone();
+        app.anim.clip = Some(clip.id.clone());
+        (id, clip)
+    }
+
+    fn frame(app: &mut App) {
+        let ctx = egui::Context::default();
+        app.anim_tick(&ctx);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| app.anim_panel_ui(ui));
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn panel_draws_with_selection_editor_and_tools() {
+        let mut app = App::new();
+        let (_, clip) = recorded(&mut app);
+        app.anim.sel = vec![clip.actions[0].id.clone()];
+        frame(&mut app);
+        assert!(app.anim.draft.is_some(), "選一筆動作時建立編輯草稿");
+        app.anim.sel = clip.actions.iter().map(|a| a.id.clone()).collect();
+        frame(&mut app);
+        assert!(app.anim.draft.is_none());
+    }
+
+    #[test]
+    fn edits_from_the_panel_are_single_undo_steps() {
+        let mut app = App::new();
+        let (_, clip) = recorded(&mut app);
+        let mut a = clip.actions[0].clone();
+        a.duration = 3.0;
+        a.start = StartRule::WithPrevious;
+        let planned = ops::replace_action(&app.session.doc, &clip.id, a);
+        app.anim_run(planned);
+        let now = app.session.doc.anim_clip(&clip.id).unwrap().clone();
+        assert_eq!(now.actions[0].duration, 3.0);
+        app.exec(Command::Undo);
+        assert_eq!(app.session.doc.anim_clip(&clip.id).unwrap(), &clip);
+
+        let ids: Vec<String> = clip.actions.iter().map(|a| a.id.clone()).collect();
+        let planned = ops::group(&app.session.doc, &clip.id, &ids, None);
+        app.anim_run(planned);
+        assert_eq!(app.session.doc.anim_clip(&clip.id).unwrap().actions.len(), 1);
+        assert_eq!(clip_duration(app.session.doc.anim_clip(&clip.id).unwrap()), clip_duration(&clip));
+        app.exec(Command::Undo);
+        assert_eq!(app.session.doc.anim_clip(&clip.id).unwrap(), &clip);
+
+        // 數值不正確時不改文件
+        let mut bad = clip.actions[0].clone();
+        bad.duration = 0.0;
+        let planned = ops::replace_action(&app.session.doc, &clip.id, bad);
+        app.anim_run(planned);
+        assert_eq!(app.session.doc.anim_clip(&clip.id).unwrap(), &clip);
+    }
+
+    #[test]
+    fn reverse_clip_from_the_panel_selects_the_new_clip() {
+        let mut app = App::new();
+        let (id, clip) = recorded(&mut app);
+        let (cmd, _) = ops::clip_reverse(&app.session.doc, &clip.id, Some("關")).unwrap();
+        app.exec(cmd);
+        let rev = app.session.doc.anim_clips[1].clone();
+        let total = clip_duration(&clip);
+        let target = AnimTarget::node(&id);
+        for t in [0.0, 0.4, 1.0, 1.7, total] {
+            let (_, a, _) = app.session.doc.anim_pose(&rev.id, t).unwrap();
+            let (_, b, _) = app.session.doc.anim_pose(&clip.id, total - t).unwrap();
+            for k in 0..16 {
+                assert!((a.local[&target][k] - b.local[&target][k]).abs() < 1e-9);
+            }
+        }
+    }
+}

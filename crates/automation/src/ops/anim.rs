@@ -56,7 +56,7 @@ fn not_found(clip_id: &str) -> ApiError {
 
 /// 建立一個空的動畫段落。`created` 會帶新的段落 id，可用 `as` 綁別名。
 pub fn clip_add(
-    doc: &Doc,
+    _doc: &Doc,
     name: &str,
     loop_mode: Option<LoopMode>,
     export_repeats: Option<u32>,
@@ -323,6 +323,20 @@ pub fn action_edit(doc: &Doc, e: ActionEdit<'_>) -> Result<Command, ApiError> {
     if e.targets.is_some() || e.motion.is_some() {
         check_exists(&scene, &a)?;
     }
+    commit(doc, clip)
+}
+
+/// 用整筆動作取代同 id 的動作（桌面版編輯面板用）：檢查數值與目標，補起始姿態。
+pub fn replace_action(doc: &Doc, clip_id: &str, action: AnimAction) -> Result<Command, ApiError> {
+    let mut clip = get_clip(doc, clip_id)?;
+    let path = path_of(&clip, &action.id)?;
+    if !matches!(action.kind, ActionKind::Group { .. }) {
+        check_duration(action.duration)?;
+    }
+    check_delay(action.delay)?;
+    check_targets_needed(&action.kind, &action.targets)?;
+    check_exists(&doc.anim_scene_nodes(), &action)?;
+    *edit::action_at_mut(&mut clip.actions, &path).expect("path checked") = action;
     commit(doc, clip)
 }
 

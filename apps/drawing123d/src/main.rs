@@ -3,6 +3,7 @@
 
 mod ai_panel;
 mod anim_ctrl;
+mod anim_panel;
 mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;
