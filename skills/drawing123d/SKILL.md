@@ -277,6 +277,29 @@ built, unless you run `apply_anim_pose`.
   with `action_id` it regenerates that explode action after you changed
   the explode settings. It never changes the document's explode percent.
   Needs an assembly, library instances, or `set_explode_objects` first.
+- `anim_path_add` moves targets along a path made of sketch entities,
+  which may come from several sketches on different planes. `segments`
+  lists `{"sketch_id", "entity_id"}` in travel order (add
+  `"reversed": true` to run one backwards, or let `auto_orient`, on by
+  default, pick each direction from the neighbouring ends);
+  `{"kind": "bridge"}` inserts a straight line to the next segment.
+  Segments must touch within `join_tol` (default 0.01 mm): a gap is an
+  error naming the two segments and the distance, and nothing is filled
+  in automatically. `auto_extend: true` follows touching entities after
+  the last one, across sketches, until a branch, a gap or a loop.
+  `base` (world point, default the targets' bounding-box centre) is the
+  point that rides the path; `align_start: true` moves it onto the path
+  start at t = 0, `false` keeps the current offset and moves along the
+  same shape. `orient` is `{"mode": "fixed"}` (default) or
+  `{"mode": "tangent", "forward": [..], "up": [..]}`, which turns the
+  forward axis with the path and keeps up as close as it can; tangent
+  turns are continuous across segment joins, and real corners (> 15°)
+  turn instantly. `closed_start` (0–1) picks where a closed loop
+  starts. Paths follow later sketch edits; a deleted sketch keeps the
+  action and `query --anim` reports it. `query --anim` shows each path
+  action's `path` (`length`, `start`, `end`, `closed`, `corners`, or
+  `ok: false` with the error). A sketch that moves with a target cannot
+  be its path.
 - Verify with `query <file> --anim` (clips, each action's time span,
   diagnostics) and `query <file> --clip <id> --t <seconds>` (local and
   world `pos`, `rot_deg`, `scale` and matrix of every animated object).
@@ -331,6 +354,7 @@ the closest one and adapt:
 | `examples/threaded-part.json` | named M6 hole spec, two `add_hole` | 1 solid, 40×30×15 mm, ≈17,450 mm³ |
 | `examples/cabinet-animation.json` | cabinet with a clip: left door swings 90°, then drawer 3 slides out | 7 solids, 1 clip of 2.5 s; at 2.5 s door `rot_deg` z −90, drawer 3 at y −310 |
 | `examples/anim-timing.json` | parallel actions, `delay`, `dwell`, `anim_action_edit`, `anim_clip_reverse` | 3 solids, 2 clips of 6.5 s; Open: door 0–5, drawer 1–2, lamp 5–5.5; Close mirrors it |
+| `examples/anim-path.json` | `anim_path_add` across two sketches on different planes, tangent orientation, `anim_clip_reverse` | 2 solids, 2 sketches; path ≈ 357.07 mm; at 3 s both parts `rot_deg` y −90 at [310, 0, 150] and [310, 0, 50] |
 
 ## 中文摘要
 
@@ -354,7 +378,7 @@ the closest one and adapt:
 等面 10 種、邊 10 種），以世界座標在執行當下解析，不受編號變動
 影響；單數選擇器平局回 `E_AMBIGUOUS`、複數選到 0 筆回
 `E_NOT_FOUND`。先用 `query --select top_face` 驗證選到哪些編號。動畫段落（0.32.0）：
-`anim_clip_add` 建段落、`anim_action_add` 加動作（move、rotate、scale、pose、dwell；
+`anim_clip_add` 建段落、`anim_action_add` 加動作（move、rotate、scale、pose、dwell；沿路徑見下；
 目標寫 `{"id":…}` 或組裝零件 `{"assembly_id":…,"instance_id":…}`），與桌面、網頁版
 動畫分頁錄製的資料相同；段落不改模型位置，`apply_anim_pose` 才把某一秒的姿態寫回模型。
 用 `query --anim` 看段落與每筆動作的時間區間，`query --clip <id> --t <秒>` 看各物件姿態。
@@ -364,6 +388,11 @@ the closest one and adapt:
 `copy`、`anim_group`／`anim_ungroup`、段落的 `anim_clip_rename`／`copy`／`delete`／
 `reorder`／`play`／`reverse`（產生倒著播的新段落）／`update_start`，
 以及 `anim_from_explode` 把爆炸圖轉成動畫（不改文件的爆炸百分比）。
-`examples/` 內有七個可直接執行的範例
-（支架、盒體、法蘭、草圖擠出、螺紋孔、櫃子開門與抽屜動畫、動畫時間規則與反向），同名 `.md` 有預期物件數、
+沿路徑移動用 `anim_path_add`：`segments` 依行進順序列出草圖圖元，可跨多張草圖、不同平面，
+斷開的地方回錯誤並說明第幾段、相距多少，不會自動補線，要接直線寫 `{"kind":"bridge"}`；
+`auto_extend` 自動往後串接相接的圖元，`auto_orient` 自動判斷每段走向；基準點預設是目標的
+包圍盒中心，`align_start` 決定第一格就對齊路徑起點或保留目前偏移；`orient` 可維持原方向或
+沿切線轉向（接點平順時連續轉，尖角才瞬間轉）。改草圖後路徑跟著變，刪掉草圖時動作保留並標示失效。
+`examples/` 內有八個可直接執行的範例
+（支架、盒體、法蘭、草圖擠出、螺紋孔、櫃子開門與抽屜動畫、動畫時間規則與反向、跨草圖沿路徑移動），同名 `.md` 有預期物件數、
 外框尺寸、手算約略體積或預期姿態。

@@ -977,7 +977,7 @@ pub const OPS: &[OpDoc] = &[
             p("easing", "string", false, "速度曲線，控制時間與行進距離的關係").values(&["linear", "ease_in_out"]),
             p("reversed", "bool", false, "反向走（從終點走回起點）").default("false"),
         ],
-        example: r#"{"op":"anim_path_add","clip_id":"$送料","targets":[{"id":"$盒子"}],"segments":[{"sketch_id":"$水平軌道","entity_id":"e1"},{"sketch_id":"$垂直彎道","entity_id":"e1"}],"align_start":true,"duration":3}"#,
+        example: r#"{"op":"anim_path_add","clip_id":"$送料","targets":[{"id":"$盒子"}],"segments":[{"sketch_id":"$水平軌道","entity_id":"e_1"},{"sketch_id":"$垂直彎道","entity_id":"e_1"}],"align_start":true,"duration":3}"#,
     },
     OpDoc {
         name: "undo",
@@ -1355,7 +1355,7 @@ mod tests {
     #[test]
     fn 範例庫每個範例都能反序列化並_dry_run_通過() {
         // 路徑相對本檔（crates/automation/src/）：../../../ 回到 repo 根目錄
-        let examples: [(&str, &str); 7] = [
+        let examples: [(&str, &str); 8] = [
             (
                 "bracket",
                 include_str!("../../../skills/drawing123d/examples/bracket.json"),
@@ -1383,6 +1383,10 @@ mod tests {
             (
                 "anim-timing",
                 include_str!("../../../skills/drawing123d/examples/anim-timing.json"),
+            ),
+            (
+                "anim-path",
+                include_str!("../../../skills/drawing123d/examples/anim-path.json"),
             ),
         ];
         for (name, raw) in examples {

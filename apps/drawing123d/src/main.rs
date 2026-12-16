@@ -4,6 +4,7 @@
 mod ai_panel;
 mod anim_ctrl;
 mod anim_panel;
+mod anim_path;
 mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;
@@ -3591,6 +3592,7 @@ impl eframe::App for App {
                     .as_ref()
                     .and_then(|s| s.hover_snap.clone());
                 let crosshair_cursor = self.holes.armed
+                    || self.anim_path_picking()
                     || self.shared.armed
                     || self.panels.place.is_some()
                     || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_)))
@@ -4211,6 +4213,9 @@ impl eframe::App for App {
                             } else if self.input.armed == Some(input::Armed::Text) {
                                 // 文字待定位：點平面以命中點為錨點開面板（點空地落地面）
                                 self.text_place_click(orig, dir, local_x, local_y, width, height);
+                            } else if self.anim_path_picking() {
+                                // 動畫沿路徑移動：點草圖線段加入路徑
+                                self.anim_path_pick(orig, dir, height);
                             } else if self.shared.armed {
                                 // 共用孔待挖：點實體／Instance 的面就用草圖外型挖洞
                                 // （fallback 拾取：同面連打不必等新網格算完）
@@ -4417,6 +4422,7 @@ impl eframe::App for App {
         // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
         if let Some(stage) = vp_rect_for_prompt {
             self.picked_hole_overlay_ui(&ctx, stage);
+            self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
             self.hole_props_ui(&ctx, stage);
             // 物件樹、屬性、零件庫、共用孔、螺紋孔都在左右停靠面板（dock.rs），

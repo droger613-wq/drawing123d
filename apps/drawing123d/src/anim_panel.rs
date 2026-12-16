@@ -63,7 +63,7 @@ pub(crate) struct Draft {
 const WARN: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
 
 impl App {
-    fn anim_zh(&self) -> bool {
+    pub(crate) fn anim_zh(&self) -> bool {
         self.i18n.current_lang() == "zh-TW"
     }
 
@@ -636,6 +636,32 @@ impl App {
                 .size(11.0)
                 .color(LIGHT_CAD.muted),
             );
+        }
+        let mut edit_path = false;
+        if let ActionKind::Path(pm) = &cur.kind {
+            let full = self.session.doc.anim_scene();
+            let (path, diags) = geom::anim::path::resolve_path(pm, &full, &cur.id);
+            let (text, color) = match path {
+                Some(p) => (
+                    self.tr_args(
+                        "panel.anim.path_ok",
+                        &[("length", &format!("{:.1}", p.length)), ("count", &pm.segments.len().to_string())],
+                    ),
+                    LIGHT_CAD.muted,
+                ),
+                None if diags.iter().any(|d| d.code == DiagCode::MissingPathEntity) => {
+                    (self.tr("panel.anim.path_missing").to_owned(), WARN)
+                }
+                None => (self.tr("panel.anim.path_invalid").to_owned(), WARN),
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(text).size(11.0).color(color));
+                edit_path = ui.small_button(self.tr("panel.anim.path_edit")).clicked();
+            });
+        }
+        if edit_path {
+            let cid = clip.id.clone();
+            self.anim_path_edit_existing(&cid, &id);
         }
         if needs_targets {
             ui.horizontal_wrapped(|ui| {

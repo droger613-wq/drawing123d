@@ -28,4 +28,4 @@
 - 內建：`crates/i18n` 以 `include_str!` 直接內嵌 `assets/locales/zh-TW.toml` 與 `en.toml`（T1.3 起；`crates/i18n/src/builtin/` 已刪除）。
 - 工具列分類用 `tool.cat.<分類>.label` / `.tip`；基本形體與基本平面名稱用 `tool.prim_<名稱>.label`、`tool.face_<名稱>.label`（T1.4 起）。
 - 外部覆蓋：執行檔旁 `locales/` 內同名 `*.toml` 會合併覆蓋，新檔名即新語系（見 T1.1）。
-- 動畫（0.32.0）：工具列 `tool.animation`、停駐分頁 `panel.dock.tab_anim`、動畫分頁 `panel.anim.*`、錄製提示 `msg.anim.*`、錄製限制與編輯失敗 `err.anim.*`（`err.anim.edit_failed` 用在非中文介面，中文直接顯示指令的錯誤訊息）；M1b 的段落管理、時間軸、動作編輯器與爆炸轉動畫都在 `panel.anim.*`（`f_*` 是編輯器欄位名稱、`explode_*` 是爆炸轉動畫區）；核心工作階段的動畫訊息是 `msg.core_session.anim_*`、`err.core_session.anim_*`（由 `core_msg.rs` 對照中文原文翻譯）。
+- 動畫（0.32.0）：工具列 `tool.animation`、停駐分頁 `panel.dock.tab_anim`、動畫分頁 `panel.anim.*`、錄製提示 `msg.anim.*`、錄製限制與編輯失敗 `err.anim.*`（`err.anim.edit_failed` 用在非中文介面，中文直接顯示指令的錯誤訊息）；M1b 的段落管理、時間軸、動作編輯器與爆炸轉動畫都在 `panel.anim.*`（`f_*` 是編輯器欄位名稱、`explode_*` 是爆炸轉動畫區、M1c 沿路徑移動是 `path_*`）；核心工作階段的動畫訊息是 `msg.core_session.anim_*`、`err.core_session.anim_*`（由 `core_msg.rs` 對照中文原文翻譯）。

@@ -94,6 +94,8 @@ pub(crate) struct AnimState {
     pub(crate) draft: Option<crate::anim_panel::Draft>,
     /// 爆炸轉動畫的百分比與時長。
     pub(crate) explode: Option<(f64, f64)>,
+    /// 沿路徑移動的編輯狀態（M1c）。
+    pub(crate) path: Option<crate::anim_path::PathEdit>,
 }
 
 impl AnimState {
@@ -590,6 +592,8 @@ impl App {
                 }
                 ui.separator();
                 self.anim_tools_ui(ui);
+                ui.separator();
+                self.anim_path_ui(ui);
             });
     }
 
