@@ -1,0 +1,1274 @@
+//! 0.31.0 個人材質庫：管理介面、匯入（JPG／PNG／PBR 貼圖組）、本機存放。
+//!
+//! - 材質庫存在本機，所有檔案共用：桌面版是設定資料夾下的
+//!   `material_library.json`，網頁版是瀏覽器 IndexedDB（見 `web.rs`）。
+//!   資料模型與匯入邏輯在 `geom::material_lib`，這裡只有介面與存放。
+//! - 套用：把材質庫項目（定義＋貼圖）以 `Command::UpsertCustomMaterial`
+//!   複製進文件並套到選取物體；檔案因此自帶材質，存檔時只帶仍被物體
+//!   用到的自訂材質（`Doc::used_custom_material_data`），在別台電腦打開
+//!   照樣看得到，視窗的「這個檔案的材質」可一鍵加入那台的材質庫。
+//! - 編輯材質庫項目時，若目前文件也有同 id 的定義，一併更新（全部
+//!   套用的物體跟著變，比照零件庫「改定義全更新」）。
+//! - 匯入：選檔（可多選、可 zip）→ 依檔名自動配槽 → 顯示每張圖的
+//!   尺寸與解析度建議 → 確認後縮圖／打包、存進材質庫，有選取時可順便套用。
+//!
+//! 網頁版的材質庫要等 IndexedDB 讀回來才能改（`loaded`），避免以空庫
+//! 蓋掉已存的資料。
+
+use crate::App;
+use crate::library_panel::{DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefView};
+use eframe::egui::{self, RichText};
+use geom::material_lib::{
+    self, ImportImage, ImportOptions, LibraryMaterial, MaterialLibrary, PbrSlot, ResolutionAdvice,
+    SIZE_CHOICES,
+};
+use session::Command;
+use std::collections::HashMap;
+use ui_kit::LIGHT_CAD;
+
+/// 材質庫檔（匯出／合併）副檔名。
+pub(crate) const LIBRARY_EXT: &str = "d123mat";
+
+/// 解析度提醒的琥珀色（主題沒有警告色）。
+const WARN: egui::Color32 = egui::Color32::from_rgb(180, 110, 20);
+
+#[derive(Default)]
+pub(crate) struct MaterialLibraryState {
+    /// 材質庫視窗是否開著。
+    pub(crate) open: bool,
+    pub(crate) lib: MaterialLibrary,
+    /// 已從本機讀回（網頁版非同步；沒讀回前不可修改）。
+    pub(crate) loaded: bool,
+    /// 網頁版讀取中。
+    loading: bool,
+    /// 桌面版讀取失敗（檔案壞掉）時不覆寫，避免毀掉原檔。
+    load_failed: bool,
+    search: String,
+    file_search: String,
+    edit: Option<EditDialog>,
+    import: Option<ImportDialog>,
+    confirm_delete: Option<String>,
+    /// 底色貼圖縮圖快取（材質 id → 縮圖）。
+    thumbs: HashMap<String, Option<egui::TextureHandle>>,
+}
+
+struct EditDialog {
+    id: String,
+    name: String,
+    color_hex: String,
+    metallic: f32,
+    roughness: f32,
+    clearcoat: f32,
+    scale_mm: f32,
+}
+
+struct ImportFile {
+    name: String,
+    bytes: Vec<u8>,
+    size: (u32, u32),
+    slot: PbrSlot,
+}
+
+/// GLB 裡找到的材質（匯入對話框可勾選要收哪些）。
+struct GlbEntry {
+    file: String,
+    item: LibraryMaterial,
+    largest: Option<(u32, u32)>,
+    keep: bool,
+}
+
+struct ImportDialog {
+    files: Vec<ImportFile>,
+    glb: Vec<GlbEntry>,
+    name: String,
+    /// 最長邊上限（0＝保留原圖）。
+    max_dim: u32,
+    advice: Option<ResolutionAdvice>,
+    scale_mm: f32,
+    apply_to_selection: bool,
+    skipped: usize,
+    error: Option<String>,
+}
+
+impl ImportDialog {
+    fn used_sizes(&self) -> Vec<(u32, u32)> {
+        self.files
+            .iter()
+            .filter(|f| f.slot.is_used())
+            .map(|f| f.size)
+            .chain(self.glb.iter().filter(|g| g.keep).filter_map(|g| g.largest))
+            .collect()
+    }
+
+    fn refresh_advice(&mut self) {
+        self.advice = material_lib::set_advice(&self.used_sizes());
+    }
+}
+
+fn human_bytes(n: usize) -> String {
+    if n >= 1 << 20 {
+        format!("{:.1} MB", n as f64 / (1u64 << 20) as f64)
+    } else {
+        format!("{} KB", n.div_ceil(1024))
+    }
+}
+
+// ───── 本機存放（桌面）─────
+
+#[cfg(not(target_arch = "wasm32"))]
+fn library_file() -> Option<std::path::PathBuf> {
+    crate::platform::config_dir(crate::platform::current_os(), |k| std::env::var_os(k))
+        .map(|d| d.join("material_library.json"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_library_file(path: &std::path::Path) -> Result<MaterialLibrary, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => MaterialLibrary::from_json(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(MaterialLibrary::default()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// 先寫暫存檔再改名，寫到一半當掉也不會留下半個檔。
+#[cfg(not(target_arch = "wasm32"))]
+fn write_library_file(path: &std::path::Path, json: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+impl App {
+    /// 第一次需要材質庫時讀進來（桌面同步、網頁非同步）。
+    pub(crate) fn ensure_material_library(&mut self) {
+        if self.matlib.loaded || self.matlib.loading || self.matlib.load_failed {
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = library_file() else {
+                // 找不到設定資料夾：只能用記憶體裡的空庫
+                self.matlib.loaded = true;
+                return;
+            };
+            match read_library_file(&path) {
+                Ok(lib) => {
+                    self.matlib.lib = lib;
+                    self.matlib.loaded = true;
+                }
+                Err(e) => {
+                    self.matlib.load_failed = true;
+                    self.set_err(self.tr_args("err.matlib.load", &[("error", &e)]));
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            self.matlib.loading = true;
+            crate::web::load_material_library(ctx);
+        }
+    }
+
+    /// 網頁版 IndexedDB 讀回。
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn material_library_loaded(&mut self, result: Result<Option<String>, String>) {
+        self.matlib.loading = false;
+        match result {
+            Ok(None) => {
+                self.matlib.loaded = true;
+                if !self.matlib.lib.materials.is_empty() {
+                    self.save_material_library();
+                }
+            }
+            Ok(Some(text)) => match MaterialLibrary::from_json(&text) {
+                Ok(lib) => {
+                    // 讀回前就匯入的材質（匯入不等讀取）合併進來再存
+                    let pending = std::mem::replace(&mut self.matlib.lib, lib);
+                    let had_pending = !pending.materials.is_empty();
+                    self.matlib.lib.merge(pending);
+                    self.matlib.loaded = true;
+                    if had_pending {
+                        self.save_material_library();
+                    }
+                }
+                Err(e) => {
+                    self.matlib.load_failed = true;
+                    self.set_err(self.tr_args("err.matlib.load", &[("error", &e)]));
+                }
+            },
+            Err(e) => {
+                self.matlib.load_failed = true;
+                self.set_err(self.tr_args("err.matlib.load", &[("error", &e)]));
+            }
+        }
+    }
+
+    /// 把目前材質庫寫回本機。
+    fn save_material_library(&mut self) {
+        if !self.matlib.loaded {
+            return;
+        }
+        let json = match self.matlib.lib.to_json() {
+            Ok(j) => j,
+            Err(e) => {
+                self.set_err(self.tr_args("err.matlib.save", &[("error", &e)]));
+                return;
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = library_file() {
+            if let Err(e) = write_library_file(&path, &json) {
+                self.set_err(self.tr_args("err.matlib.save", &[("error", &e)]));
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            crate::web::save_material_library(ctx, json);
+        }
+    }
+
+    fn matlib_can_edit(&self) -> bool {
+        self.matlib.loaded
+    }
+
+    /// 把材質庫項目複製進文件並套用到選取（選取空時只複製定義）。
+    pub(crate) fn apply_library_material(&mut self, id: &str, to_selection: bool) {
+        let Some(item) = self.matlib.lib.get(id).cloned() else {
+            return;
+        };
+        let apply_ids = if to_selection {
+            self.session.selection.clone()
+        } else {
+            Vec::new()
+        };
+        self.exec(Command::UpsertCustomMaterial {
+            material: item.material,
+            textures: item.textures,
+            apply_ids,
+        });
+    }
+
+    /// 文件裡的自訂材質加入材質庫。
+    fn add_doc_material_to_library(&mut self, id: &str) {
+        if !self.matlib_can_edit() {
+            return;
+        }
+        let Some(m) = self.session.doc.custom_material(id) else {
+            return;
+        };
+        let item = material_lib::library_item_from(m, &self.session.doc.textures);
+        let name = item.material.name.clone();
+        self.matlib.lib.upsert(item);
+        self.matlib.thumbs.remove(id);
+        self.save_material_library();
+        self.set_ok(self.tr_args("msg.matlib.added", &[("name", &name)]));
+    }
+
+    /// 「匯入材質…」：桌面 rfd 多選、網頁 pick_files。
+    pub(crate) fn pick_material_import_files(&mut self) {
+        self.ensure_material_library();
+        let filter = self.tr("dialog.mat_import.filter").to_owned();
+        let exts = vec!["png", "jpg", "jpeg", "glb", "zip"];
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(paths) = rfd::FileDialog::new()
+                .add_filter(filter, &exts)
+                .pick_files()
+            else {
+                return;
+            };
+            let mut files = Vec::new();
+            for p in paths {
+                match std::fs::read(&p) {
+                    Ok(bytes) => {
+                        let name = p
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("texture")
+                            .to_owned();
+                        files.push((name, bytes));
+                    }
+                    Err(e) => {
+                        self.set_err(e.to_string());
+                        return;
+                    }
+                }
+            }
+            self.start_material_import(files);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            crate::web::pick_files(ctx, filter, exts, |files| {
+                crate::web::WebAction::ImportMaterialFiles { files }
+            });
+        }
+    }
+
+    /// 選好檔案：展開 zip、讀尺寸、自動配槽、取出 GLB 內的材質，
+    /// 開匯入對話框（解析度建議）。
+    pub(crate) fn start_material_import(&mut self, files: Vec<(String, Vec<u8>)>) {
+        let expanded = match material_lib::expand_import_files(files) {
+            Ok(v) => v,
+            Err(e) => {
+                self.set_err(e);
+                return;
+            }
+        };
+        let mut glb = Vec::new();
+        let mut glb_errors = Vec::new();
+        for (file, bytes) in &expanded.glbs {
+            match material_lib::materials_from_glb(bytes, file) {
+                Ok(found) => glb.extend(found.into_iter().map(|g| GlbEntry {
+                    file: file.clone(),
+                    item: g.item,
+                    largest: g.largest,
+                    keep: true,
+                })),
+                Err(e) => glb_errors
+                    .push(self.tr_args("err.matlib.glb", &[("name", file), ("error", &e)])),
+            }
+        }
+        let images = expanded.images;
+        if images.is_empty() && glb.is_empty() {
+            match glb_errors.into_iter().next() {
+                Some(e) => self.set_err(e),
+                None => self.set_err(self.tr("err.matlib.nothing").to_owned()),
+            }
+            return;
+        }
+        let names: Vec<&str> = images.iter().map(|(n, _)| n.as_str()).collect();
+        let slots = material_lib::auto_assign(&names);
+        let name = material_lib::suggest_material_name(&names);
+        let mut list = Vec::new();
+        for ((n, bytes), slot) in images.into_iter().zip(slots) {
+            match material_lib::image_size(&bytes) {
+                Ok(size) => list.push(ImportFile {
+                    name: n,
+                    bytes,
+                    size,
+                    slot,
+                }),
+                Err(_) => {
+                    self.set_err(self.tr_args("err.matlib.bad_image", &[("name", &n)]));
+                    return;
+                }
+            }
+        }
+        let mut dlg = ImportDialog {
+            files: list,
+            glb,
+            name,
+            max_dim: 0,
+            advice: None,
+            scale_mm: 100.0,
+            apply_to_selection: !self.session.selection.is_empty(),
+            skipped: expanded.skipped,
+            error: (!glb_errors.is_empty()).then(|| glb_errors.join("\n")),
+        };
+        dlg.refresh_advice();
+        dlg.max_dim = dlg.advice.map_or(0, |a| a.suggested);
+        self.matlib.import = Some(dlg);
+    }
+
+    /// 匯入對話框按「匯入」：貼圖組成一個材質、GLB 勾選的材質各一個，
+    /// 都依選的解析度縮圖後存進材質庫。
+    fn finish_material_import(&mut self) {
+        let Some(dlg) = self.matlib.import.as_ref() else {
+            return;
+        };
+        let mut items: Vec<LibraryMaterial> = Vec::new();
+        let mut failure = None;
+        if !dlg.files.is_empty() {
+            let images: Vec<ImportImage> = dlg
+                .files
+                .iter()
+                .map(|f| ImportImage {
+                    name: f.name.clone(),
+                    bytes: f.bytes.clone(),
+                    slot: f.slot,
+                })
+                .collect();
+            let opts = ImportOptions {
+                name: dlg.name.clone(),
+                max_dim: dlg.max_dim,
+                texture_scale_mm: dlg.scale_mm,
+            };
+            match material_lib::build_material(&images, &opts) {
+                Ok(item) => items.push(item),
+                Err(e) => failure = Some(e),
+            }
+        }
+        if failure.is_none() {
+            for g in dlg.glb.iter().filter(|g| g.keep) {
+                let mut item = g.item.clone();
+                match material_lib::fit_library_material(&mut item, dlg.max_dim) {
+                    Ok(()) => items.push(item),
+                    Err(e) => {
+                        failure = Some(e);
+                        break;
+                    }
+                }
+            }
+        }
+        if failure.is_none() && items.is_empty() {
+            failure = Some(self.tr("err.matlib.nothing_selected").to_owned());
+        }
+        if let Some(e) = failure {
+            let msg = self.tr_args("err.matlib.import", &[("error", &e)]);
+            if let Some(dlg) = self.matlib.import.as_mut() {
+                dlg.error = Some(msg);
+            }
+            return;
+        }
+        let apply = dlg.apply_to_selection && !self.session.selection.is_empty();
+        self.matlib.import = None;
+        let first = items[0].material.id.clone();
+        let count = items.len();
+        let first_name = items[0].material.name.clone();
+        let size = human_bytes(items.iter().map(|i| i.texture_bytes()).sum());
+        for item in items {
+            self.matlib.thumbs.remove(&item.material.id);
+            self.matlib.lib.upsert(item);
+        }
+        self.save_material_library();
+        if apply {
+            self.apply_library_material(&first, true);
+        } else if count == 1 {
+            self.set_ok(self.tr_args(
+                "msg.matlib.imported",
+                &[("name", &first_name), ("size", &size)],
+            ));
+        } else {
+            self.set_ok(self.tr_args(
+                "msg.matlib.imported_many",
+                &[("count", &count.to_string()), ("size", &size)],
+            ));
+        }
+        self.matlib.open = true;
+    }
+
+    /// 匯出整個材質庫成檔案（備份或帶到別台電腦）。
+    fn export_material_library(&mut self) {
+        let json = match self.matlib.lib.to_json() {
+            Ok(j) => j,
+            Err(e) => {
+                self.set_err(e);
+                return;
+            }
+        };
+        let filename = format!("materials.{LIBRARY_EXT}");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .set_file_name(&filename)
+                .add_filter(
+                    self.tr("dialog.matlib.file_filter").to_owned(),
+                    &[LIBRARY_EXT],
+                )
+                .save_file()
+            else {
+                return;
+            };
+            match std::fs::write(&path, json) {
+                Ok(()) => self.set_ok(self.tr("msg.matlib.exported").to_owned()),
+                Err(e) => self.set_err(e.to_string()),
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::web::download_bytes(&filename, json.as_bytes());
+            self.set_ok(self.tr("msg.matlib.exported").to_owned());
+        }
+    }
+
+    fn pick_library_file_to_merge(&mut self) {
+        let filter = self.tr("dialog.matlib.file_filter").to_owned();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(filter, &[LIBRARY_EXT, "json"])
+                .pick_file()
+            else {
+                return;
+            };
+            match std::fs::read(&path) {
+                Ok(bytes) => self.merge_material_library_bytes(&bytes),
+                Err(e) => self.set_err(e.to_string()),
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(ctx) = self.last_ctx.clone() {
+            crate::web::pick_file(ctx, filter, vec![LIBRARY_EXT, "json"], |name, bytes| {
+                crate::web::WebAction::MergeMaterialLibrary { name, bytes }
+            });
+        }
+    }
+
+    pub(crate) fn merge_material_library_bytes(&mut self, bytes: &[u8]) {
+        if !self.matlib_can_edit() {
+            return;
+        }
+        let text = String::from_utf8_lossy(bytes);
+        match MaterialLibrary::from_json(&text) {
+            Ok(other) => {
+                let total = other.materials.len();
+                let added = self.matlib.lib.merge(other);
+                self.matlib.thumbs.clear();
+                self.save_material_library();
+                self.set_ok(self.tr_args(
+                    "msg.matlib.merged",
+                    &[
+                        ("added", &added.to_string()),
+                        ("updated", &(total - added).to_string()),
+                    ],
+                ));
+            }
+            Err(e) => self.set_err(self.tr_args("err.matlib.load", &[("error", &e)])),
+        }
+    }
+
+    fn save_edit_dialog(&mut self) {
+        let Some(d) = self.matlib.edit.take() else {
+            return;
+        };
+        if d.name.trim().is_empty() {
+            self.set_err(self.tr("err.matlib.empty_name").to_owned());
+            self.matlib.edit = Some(d);
+            return;
+        }
+        let Some(mut item) = self.matlib.lib.get(&d.id).cloned() else {
+            return;
+        };
+        let m = &mut item.material;
+        m.name = d.name.trim().to_owned();
+        if let Some(hex) = geom::material::normalize_hex(&d.color_hex) {
+            let srgb = geom::material::parse_hex_color(&hex);
+            let lin = |c: f32| {
+                if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            m.base_color = [lin(srgb[0]), lin(srgb[1]), lin(srgb[2]), m.base_color[3]];
+        }
+        m.metallic = d.metallic.clamp(0.0, 1.0);
+        m.roughness = d.roughness.clamp(0.03, 1.0);
+        m.clearcoat = d.clearcoat.clamp(0.0, 1.0);
+        m.texture_scale_mm = d.scale_mm.clamp(1.0, 100_000.0);
+        let material = m.clone();
+        self.matlib.lib.upsert(item);
+        self.save_material_library();
+        // 目前文件也有這個定義：一併更新（已套用的物體跟著變）
+        if self.session.doc.custom_material(&material.id).is_some() {
+            self.exec(Command::UpsertCustomMaterial {
+                material,
+                textures: Vec::new(),
+                apply_ids: Vec::new(),
+            });
+        } else {
+            self.set_ok(self.tr_args("msg.matlib.saved", &[("name", &material.name)]));
+        }
+    }
+
+    /// 材質視窗「我的材質」分類用的清單（名稱、色、縮圖）。
+    /// 縮圖第一次才解碼，之後用快取，不複製整個材質庫。
+    pub(crate) fn material_library_items(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Vec<ui_kit::material_ui::LibraryMaterialItem> {
+        let n = self.matlib.lib.materials.len();
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let (id, name, hex) = {
+                let m = &self.matlib.lib.materials[i].material;
+                (m.id.clone(), m.name.clone(), m.display_hex())
+            };
+            let thumb = match self.matlib.thumbs.get(&id) {
+                Some(t) => t.clone(),
+                None => {
+                    let item = self.matlib.lib.materials[i].clone();
+                    self.thumb_for(ctx, &item)
+                }
+            };
+            out.push(ui_kit::material_ui::LibraryMaterialItem {
+                id,
+                name,
+                hex,
+                thumb,
+            });
+        }
+        out
+    }
+
+    fn thumb_for(
+        &mut self,
+        ctx: &egui::Context,
+        item: &LibraryMaterial,
+    ) -> Option<egui::TextureHandle> {
+        let id = item.material.id.clone();
+        if let Some(t) = self.matlib.thumbs.get(&id) {
+            return t.clone();
+        }
+        let tex = item
+            .material
+            .textures
+            .base_color
+            .as_ref()
+            .and_then(|r| item.textures.iter().find(|t| t.id == r.texture))
+            .and_then(|t| geom::b64::decode(&t.data).ok())
+            .and_then(|b| material_lib::thumbnail_rgba(&b, 40))
+            .map(|(w, h, rgba)| {
+                let ci = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                ctx.load_texture(
+                    format!("matlib_thumb_{id}"),
+                    ci,
+                    egui::TextureOptions::LINEAR,
+                )
+            });
+        self.matlib.thumbs.insert(id, tex.clone());
+        tex
+    }
+
+    /// 材質庫視窗與匯入／編輯對話框（每幀呼叫）。
+    pub(crate) fn material_library_ui(&mut self, ctx: &egui::Context) {
+        self.material_import_dialog_ui(ctx);
+        self.material_edit_dialog_ui(ctx);
+        self.material_delete_confirm_ui(ctx);
+        if !self.matlib.open {
+            return;
+        }
+        self.ensure_material_library();
+        let mut open = true;
+        let has_sel = !self.session.selection.is_empty();
+        let can_edit = self.matlib_can_edit();
+
+        // 先算好顯示資料，視窗 closure 內只收集點擊
+        let lib_rows: Vec<DefRow> = self
+            .matlib
+            .lib
+            .materials
+            .iter()
+            .map(|it| {
+                let m = &it.material;
+                let in_doc = self.session.doc.custom_material(&m.id).is_some();
+                let mut apply = DefButton::new(self.tr("panel.matlib.apply"));
+                if !has_sel {
+                    apply = apply.hover(self.tr("panel.matlib.apply_need_sel"));
+                }
+                let slots = [
+                    (
+                        m.textures.base_color.is_some(),
+                        "dialog.mat_import.slot.base_color",
+                    ),
+                    (m.textures.normal.is_some(), "dialog.mat_import.slot.normal"),
+                    (m.textures.metallic_roughness.is_some(), "panel.matlib.mr"),
+                    (
+                        m.textures.occlusion.is_some(),
+                        "dialog.mat_import.slot.occlusion",
+                    ),
+                    (
+                        m.textures.emissive.is_some(),
+                        "dialog.mat_import.slot.emissive",
+                    ),
+                ];
+                let maps: Vec<&str> = slots
+                    .iter()
+                    .filter(|(on, _)| *on)
+                    .map(|(_, k)| self.tr(k))
+                    .collect();
+                let mut detail = if maps.is_empty() {
+                    self.tr("panel.matlib.no_maps").to_owned()
+                } else {
+                    self.tr_args(
+                        "panel.matlib.maps",
+                        &[
+                            ("maps", &maps.join(self.tr("panel.matlib.list_sep"))),
+                            ("size", &human_bytes(it.texture_bytes())),
+                        ],
+                    )
+                };
+                if in_doc {
+                    detail.push_str(" · ");
+                    detail.push_str(self.tr("panel.matlib.in_file"));
+                }
+                DefRow {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    badge: DefBadge::None,
+                    buttons: vec![
+                        apply,
+                        DefButton::new(self.tr("panel.matlib.edit")),
+                        DefButton::new(self.tr("panel.matlib.delete")),
+                    ],
+                    detail,
+                    uses_header: String::new(),
+                    uses: Vec::new(),
+                }
+            })
+            .collect();
+        let file_rows: Vec<DefRow> = self
+            .session
+            .doc
+            .custom_materials
+            .iter()
+            .map(|m| {
+                let in_lib = self.matlib.lib.contains(&m.id);
+                let used = self.session.doc.custom_material_ref_count(&m.id);
+                let mut buttons = Vec::new();
+                if !in_lib {
+                    buttons.push(DefButton::new(self.tr("panel.matlib.add_to_lib")));
+                }
+                DefRow {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    badge: DefBadge::Swatch {
+                        color: Some(m.display_hex()),
+                        hover: m.display_hex(),
+                    },
+                    buttons,
+                    detail: if in_lib {
+                        format!(
+                            "{} · {}",
+                            self.tr_args("panel.matlib.used_by", &[("count", &used.to_string())]),
+                            self.tr("panel.matlib.in_lib")
+                        )
+                    } else {
+                        self.tr_args("panel.matlib.used_by", &[("count", &used.to_string())])
+                    },
+                    uses_header: String::new(),
+                    uses: Vec::new(),
+                }
+            })
+            .collect();
+        let lib_texts = DefTexts {
+            heading: None,
+            empty: self.tr("panel.matlib.empty").to_owned(),
+            empty_hint: self.tr("panel.matlib.empty_hint").to_owned(),
+            delete_use: String::new(),
+            use_prefix: None,
+            uses_empty: String::new(),
+        };
+        let file_texts = DefTexts {
+            heading: Some(self.tr("panel.matlib.file_title").to_owned()),
+            empty: self.tr("panel.matlib.file_empty").to_owned(),
+            empty_hint: self.tr("panel.matlib.file_hint").to_owned(),
+            delete_use: String::new(),
+            use_prefix: None,
+            uses_empty: String::new(),
+        };
+
+        // 縮圖（底色貼圖），在 closure 外先準備
+        let items: Vec<LibraryMaterial> = self.matlib.lib.materials.clone();
+        let thumbs: Vec<Option<egui::TextureHandle>> =
+            items.iter().map(|it| self.thumb_for(ctx, it)).collect();
+
+        let mut search = std::mem::take(&mut self.matlib.search);
+        let mut file_search = std::mem::take(&mut self.matlib.file_search);
+        let mut lib_event = None;
+        let mut file_event = None;
+        let mut want_import = false;
+        let mut want_export = false;
+        let mut want_merge = false;
+        let title = self.tr("dialog.matlib.title").to_owned();
+        let loading_text = self.tr("panel.matlib.loading").to_owned();
+        let load_failed_text = self.tr("panel.matlib.load_failed").to_owned();
+        let need_sel = self.tr("panel.matlib.apply_need_sel").to_owned();
+        let where_text = if cfg!(target_arch = "wasm32") {
+            self.tr("panel.matlib.where_web").to_owned()
+        } else {
+            self.tr("panel.matlib.where_desktop").to_owned()
+        };
+        let (import_label, export_label, merge_label) = (
+            self.tr("panel.matlib.import").to_owned(),
+            self.tr("panel.matlib.export").to_owned(),
+            self.tr("panel.matlib.merge").to_owned(),
+        );
+        egui::Window::new(title)
+            .id(egui::Id::unique("material_library_window"))
+            .open(&mut open)
+            .default_width(360.0)
+            .default_height(460.0)
+            .resizable(true)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                if !can_edit {
+                    ui.label(
+                        RichText::new(if self.matlib.load_failed {
+                            &load_failed_text
+                        } else {
+                            &loading_text
+                        })
+                        .color(LIGHT_CAD.muted),
+                    );
+                }
+                ui.add_enabled_ui(can_edit, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(RichText::new(&import_label).strong()).clicked() {
+                            want_import = true;
+                        }
+                        if ui.button(&export_label).clicked() {
+                            want_export = true;
+                        }
+                        if ui.button(&merge_label).clicked() {
+                            want_merge = true;
+                        }
+                    });
+                });
+                ui.label(RichText::new(&where_text).size(11.0).color(LIGHT_CAD.muted));
+                if !has_sel {
+                    ui.label(RichText::new(&need_sel).size(11.0).color(LIGHT_CAD.muted));
+                }
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt("matlib_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add_enabled_ui(can_edit, |ui| {
+                            lib_event = self.def_list_ui(
+                                ui,
+                                &lib_texts,
+                                &lib_rows,
+                                &mut search,
+                                DefView::Defs,
+                                |ui, i| {
+                                    if let Some(Some(t)) = thumbs.get(i) {
+                                        ui.add(
+                                            egui::Image::new(t)
+                                                .fit_to_exact_size(egui::vec2(40.0, 40.0)),
+                                        );
+                                    }
+                                },
+                            );
+                        });
+                        file_event = self.def_list_ui(
+                            ui,
+                            &file_texts,
+                            &file_rows,
+                            &mut file_search,
+                            DefView::Defs,
+                            |_, _| {},
+                        );
+                    });
+            });
+        self.matlib.search = search;
+        self.matlib.file_search = file_search;
+        self.matlib.open = open;
+
+        if want_import {
+            self.pick_material_import_files();
+        }
+        if want_export {
+            self.export_material_library();
+        }
+        if want_merge {
+            self.pick_library_file_to_merge();
+        }
+        if let Some(DefEvent::Button { row, button }) = lib_event {
+            let Some(item) = items.get(row) else { return };
+            let id = item.material.id.clone();
+            match button {
+                0 => {
+                    if has_sel {
+                        self.apply_library_material(&id, true);
+                    } else {
+                        self.set_err(self.tr("panel.matlib.apply_need_sel").to_owned());
+                    }
+                }
+                1 => {
+                    let m = &item.material;
+                    self.matlib.edit = Some(EditDialog {
+                        id,
+                        name: m.name.clone(),
+                        color_hex: m.display_hex(),
+                        metallic: m.metallic,
+                        roughness: m.roughness,
+                        clearcoat: m.clearcoat,
+                        scale_mm: m.texture_scale_mm,
+                    });
+                }
+                _ => self.matlib.confirm_delete = Some(id),
+            }
+        }
+        if let Some(DefEvent::Button { row, .. }) = file_event {
+            if let Some(id) = file_rows.get(row).map(|r| r.id.clone()) {
+                self.add_doc_material_to_library(&id);
+            }
+        }
+    }
+
+    fn material_delete_confirm_ui(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.matlib.confirm_delete.clone() else {
+            return;
+        };
+        let Some(item) = self.matlib.lib.get(&id) else {
+            self.matlib.confirm_delete = None;
+            return;
+        };
+        let text = self.tr_args(
+            "dialog.matlib.delete_text",
+            &[("name", &item.material.name)],
+        );
+        let note = self.tr("dialog.matlib.delete_note").to_owned();
+        let (ok, cancel) = (
+            self.tr("panel.matlib.delete").to_owned(),
+            self.tr("dialog.matlib.cancel").to_owned(),
+        );
+        let mut decision = None;
+        egui::Window::new(self.tr("dialog.matlib.delete_title").to_owned())
+            .id(egui::Id::unique("matlib_delete_confirm"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(text);
+                ui.label(RichText::new(note).size(11.0).color(LIGHT_CAD.muted));
+                ui.horizontal(|ui| {
+                    if ui.button(ok).clicked() {
+                        decision = Some(true);
+                    }
+                    if ui.button(cancel).clicked() {
+                        decision = Some(false);
+                    }
+                });
+            });
+        match decision {
+            Some(true) => {
+                self.matlib.confirm_delete = None;
+                if self.matlib.lib.remove(&id) {
+                    self.matlib.thumbs.remove(&id);
+                    self.save_material_library();
+                    self.set_ok(self.tr("msg.matlib.deleted").to_owned());
+                }
+            }
+            Some(false) => self.matlib.confirm_delete = None,
+            None => {}
+        }
+    }
+
+    fn material_edit_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.matlib.edit.take() else {
+            return;
+        };
+        let labels = (
+            self.tr("dialog.matlib.name").to_owned(),
+            self.tr("dialog.matlib.base_color").to_owned(),
+            self.tr("panel.material.metallic").to_owned(),
+            self.tr("panel.material.roughness").to_owned(),
+            self.tr("panel.material.clearcoat").to_owned(),
+            self.tr("panel.material.texture_scale").to_owned(),
+            self.tr("dialog.matlib.save").to_owned(),
+            self.tr("dialog.matlib.cancel").to_owned(),
+            self.tr("dialog.matlib.color_hint").to_owned(),
+        );
+        let mut save = false;
+        let mut cancel = false;
+        egui::Window::new(self.tr("dialog.matlib.edit_title").to_owned())
+            .id(egui::Id::unique("matlib_edit"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                egui::Grid::new("matlib_edit_grid")
+                    .num_columns(2)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label(&labels.0);
+                        ui.text_edit_singleline(&mut d.name);
+                        ui.end_row();
+                        ui.label(&labels.1);
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut d.color_hex).desired_width(80.0),
+                            );
+                            if let Some(hex) = geom::material::normalize_hex(&d.color_hex) {
+                                crate::library_panel::color_swatch(ui, Some(&hex), &hex);
+                            }
+                        });
+                        ui.end_row();
+                        ui.label("");
+                        ui.label(RichText::new(&labels.8).size(11.0).color(LIGHT_CAD.muted));
+                        ui.end_row();
+                        ui.label(&labels.2);
+                        ui.add(egui::Slider::new(&mut d.metallic, 0.0..=1.0));
+                        ui.end_row();
+                        ui.label(&labels.3);
+                        ui.add(egui::Slider::new(&mut d.roughness, 0.03..=1.0));
+                        ui.end_row();
+                        ui.label(&labels.4);
+                        ui.add(egui::Slider::new(&mut d.clearcoat, 0.0..=1.0));
+                        ui.end_row();
+                        ui.label(&labels.5);
+                        ui.add(egui::Slider::new(&mut d.scale_mm, 5.0..=1000.0).logarithmic(true));
+                        ui.end_row();
+                    });
+                ui.horizontal(|ui| {
+                    if ui.button(RichText::new(&labels.6).strong()).clicked() {
+                        save = true;
+                    }
+                    if ui.button(&labels.7).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel {
+            return;
+        }
+        self.matlib.edit = Some(d);
+        if save {
+            self.save_edit_dialog();
+        }
+    }
+
+    fn material_import_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.matlib.import.take() else {
+            return;
+        };
+        let has_sel = !self.session.selection.is_empty();
+        let slot_names: Vec<(PbrSlot, String)> = PbrSlot::ALL
+            .iter()
+            .map(|s| {
+                (
+                    *s,
+                    self.tr(&format!("dialog.mat_import.slot.{}", s.key()))
+                        .to_owned(),
+                )
+            })
+            .collect();
+        let slot_label = |s: PbrSlot| {
+            slot_names
+                .iter()
+                .find(|(x, _)| *x == s)
+                .map(|(_, n)| n.clone())
+                .unwrap_or_default()
+        };
+        let max = geom::texture::MAX_TEXTURE_DIM.to_string();
+        let advice_lines: Vec<(String, bool)> = match d.advice {
+            Some(a) => {
+                let mut v = vec![(
+                    self.tr_args(
+                        "dialog.mat_import.largest",
+                        &[("w", &a.width.to_string()), ("h", &a.height.to_string())],
+                    ),
+                    false,
+                )];
+                if a.over_limit {
+                    v.push((
+                        self.tr_args("dialog.mat_import.advice_over", &[("max", &max)]),
+                        true,
+                    ));
+                } else {
+                    v.push((
+                        self.tr_args("dialog.mat_import.advice_ok", &[("max", &max)]),
+                        false,
+                    ));
+                }
+                if a.low {
+                    v.push((self.tr("dialog.mat_import.advice_low").to_owned(), true));
+                }
+                if a.non_square {
+                    v.push((
+                        self.tr("dialog.mat_import.advice_non_square").to_owned(),
+                        true,
+                    ));
+                }
+                v
+            }
+            None => Vec::new(),
+        };
+        let size_label = |n: u32| -> String {
+            let base = if n == 0 {
+                self.tr("dialog.mat_import.size_keep").to_owned()
+            } else {
+                format!("{n} px")
+            };
+            if d.advice.is_some_and(|a| a.suggested == n) {
+                self.tr_args("dialog.mat_import.size_suggested", &[("size", &base)])
+            } else {
+                base
+            }
+        };
+        let size_labels: Vec<(u32, String)> =
+            SIZE_CHOICES.iter().map(|n| (*n, size_label(*n))).collect();
+        let t = |k: &str| self.tr(k).to_owned();
+        let (title, name_l, files_l, res_l, scale_l, apply_l, ok_l, cancel_l, skipped) = (
+            t("dialog.mat_import.title"),
+            t("dialog.matlib.name"),
+            t("dialog.mat_import.files"),
+            t("dialog.mat_import.resolution"),
+            t("panel.material.texture_scale"),
+            t("dialog.mat_import.apply_selection"),
+            t("dialog.mat_import.ok"),
+            t("dialog.matlib.cancel"),
+            (d.skipped > 0).then(|| {
+                self.tr_args(
+                    "dialog.mat_import.skipped",
+                    &[("count", &d.skipped.to_string())],
+                )
+            }),
+        );
+        let glb_l = t("dialog.mat_import.glb_materials");
+        let glb_detail: Vec<String> = d
+            .glb
+            .iter()
+            .map(|g| {
+                let size = g
+                    .largest
+                    .map(|(w, h)| format!("{w}×{h}"))
+                    .unwrap_or_else(|| t("panel.matlib.no_maps"));
+                format!("{} · {}", g.file, size)
+            })
+            .collect();
+        let mut ok = false;
+        let mut cancel = false;
+        let mut slot_changed = false;
+        egui::Window::new(title)
+            .id(egui::Id::unique("mat_import_dialog"))
+            .collapsible(false)
+            .resizable(false)
+            .default_width(420.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                if !d.files.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label(&name_l);
+                        ui.text_edit_singleline(&mut d.name);
+                    });
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(&files_l).strong());
+                    egui::Grid::new("mat_import_files")
+                        .num_columns(3)
+                        .spacing([8.0, 4.0])
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for (i, f) in d.files.iter_mut().enumerate() {
+                                ui.label(&f.name);
+                                let advice = material_lib::resolution_advice(f.size.0, f.size.1);
+                                let size_text = format!("{}×{}", f.size.0, f.size.1);
+                                let warn = advice.over_limit || advice.low;
+                                ui.label(RichText::new(size_text).color(if warn {
+                                    WARN
+                                } else {
+                                    LIGHT_CAD.text
+                                }));
+                                egui::ComboBox::from_id_salt(("mat_slot", i))
+                                    .selected_text(slot_label(f.slot))
+                                    .width(130.0)
+                                    .show_ui(ui, |ui| {
+                                        for (s, n) in &slot_names {
+                                            if ui.selectable_value(&mut f.slot, *s, n).changed() {
+                                                slot_changed = true;
+                                            }
+                                        }
+                                    });
+                                ui.end_row();
+                            }
+                        });
+                }
+                if !d.glb.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(&glb_l).strong());
+                    for (g, detail) in d.glb.iter_mut().zip(&glb_detail) {
+                        ui.horizontal(|ui| {
+                            if ui.checkbox(&mut g.keep, &g.item.material.name).changed() {
+                                slot_changed = true;
+                            }
+                            ui.label(RichText::new(detail).size(11.0).color(LIGHT_CAD.muted));
+                        });
+                    }
+                }
+                if let Some(s) = &skipped {
+                    ui.label(RichText::new(s).size(11.0).color(LIGHT_CAD.muted));
+                }
+                ui.add_space(6.0);
+                ui.label(RichText::new(&res_l).strong());
+                for (line, warn) in &advice_lines {
+                    ui.label(RichText::new(line).size(11.5).color(if *warn {
+                        WARN
+                    } else {
+                        LIGHT_CAD.muted
+                    }));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    for (n, label) in &size_labels {
+                        ui.radio_value(&mut d.max_dim, *n, label);
+                    }
+                });
+                ui.add_space(4.0);
+                if !d.files.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label(&scale_l);
+                        ui.add(egui::Slider::new(&mut d.scale_mm, 5.0..=1000.0).logarithmic(true));
+                    });
+                }
+                ui.add_enabled(
+                    has_sel,
+                    egui::Checkbox::new(&mut d.apply_to_selection, &apply_l),
+                );
+                if let Some(e) = &d.error {
+                    ui.colored_label(LIGHT_CAD.err_red, e);
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.button(RichText::new(&ok_l).strong()).clicked() {
+                        ok = true;
+                    }
+                    if ui.button(&cancel_l).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if slot_changed {
+            // 用到的圖變了：重算解析度建議（使用者已選的尺寸不動）
+            d.refresh_advice();
+        }
+        if cancel {
+            return;
+        }
+        self.matlib.import = Some(d);
+        if ok {
+            self.finish_material_import();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn human_bytes_formats() {
+        assert_eq!(human_bytes(10), "1 KB");
+        assert_eq!(human_bytes(2048), "2 KB");
+        assert_eq!(human_bytes(3 << 20), "3.0 MB");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn library_file_roundtrip_atomic() {
+        let dir = std::env::temp_dir().join(format!("d123_matlib_{}", std::process::id()));
+        let path = dir.join("material_library.json");
+        assert_eq!(
+            read_library_file(&path).unwrap(),
+            MaterialLibrary::default()
+        );
+        let mut lib = MaterialLibrary::default();
+        lib.upsert(LibraryMaterial {
+            material: geom::CustomMaterial {
+                id: "cm_lib_x".into(),
+                name: "X".into(),
+                ..Default::default()
+            },
+            textures: Vec::new(),
+        });
+        write_library_file(&path, &lib.to_json().unwrap()).unwrap();
+        assert_eq!(read_library_file(&path).unwrap(), lib);
+        assert!(!path.with_extension("json.tmp").exists());
+        std::fs::write(&path, "broken").unwrap();
+        assert!(read_library_file(&path).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

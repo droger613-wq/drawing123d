@@ -6,6 +6,7 @@ pub mod face_prim;
 pub mod glb;
 pub mod import2d;
 pub mod material;
+pub mod material_lib;
 pub mod mesh3mf;
 pub mod mesh_prep;
 pub mod msg;

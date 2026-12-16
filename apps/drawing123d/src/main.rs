@@ -16,6 +16,7 @@ mod import2d_ctrl;
 mod input;
 mod inspector;
 mod library_panel;
+mod material_library;
 mod measure_ctrl;
 mod mesh_ctrl;
 mod mesh_msg;
@@ -291,6 +292,8 @@ struct App {
     snap_angle_buf: String,
     inspector: InspectorState,
     mat_picker: MaterialPickerState,
+    /// 個人材質庫（0.31.0）。
+    matlib: material_library::MaterialLibraryState,
     mat_live_preview: Option<(Vec<String>, MaterialSpec, String)>,
     /// 已解碼材質貼圖快取（0.3 階段 C）：key → 槽位組，build 時查表。
     mat_tex_cache:
@@ -396,6 +399,7 @@ impl App {
             snap_cfg,
             inspector: InspectorState::default(),
             mat_picker: MaterialPickerState::default(),
+            matlib: material_library::MaterialLibraryState::default(),
             mat_live_preview: None,
             mat_tex_cache: std::cell::RefCell::new(HashMap::new()),
             mat_names: MaterialNames::default(),
@@ -2982,84 +2986,6 @@ impl App {
         });
     }
 
-    /// 上傳自訂貼圖（png/jpeg，D-R6）：桌面 rfd、WASM pick_file。
-    fn upload_texture(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let Some(path) = rfd::FileDialog::new()
-                .add_filter(
-                    self.tr("panel.material.upload_texture").to_owned(),
-                    &["png", "jpg", "jpeg"],
-                )
-                .pick_file()
-            else {
-                return;
-            };
-            match std::fs::read(&path) {
-                Ok(bytes) => {
-                    let stem = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("texture")
-                        .to_owned();
-                    self.apply_upload_texture_bytes(&stem, &bytes);
-                }
-                Err(e) => self.set_err(e.to_string()),
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
-            let filter = self.tr("panel.material.upload_texture").to_owned();
-            web::pick_file(ctx, filter, vec!["png", "jpg", "jpeg"], |name, bytes| {
-                web::WebAction::UploadTexture { name, bytes }
-            });
-        }
-    }
-
-    fn apply_upload_texture_bytes(&mut self, name: &str, bytes: &[u8]) {
-        if self.session.selection.is_empty() {
-            return;
-        }
-        let Some(mime) = geom::texture::image_mime(bytes) else {
-            self.set_err(self.tr("err.material.texture_format").to_owned());
-            return;
-        };
-        if geom::texture::decode_image_bytes(bytes).is_err() {
-            self.set_err(self.tr("err.material.texture_format").to_owned());
-            return;
-        }
-        let tex_id = format!("tex_{}", geom::hash_bytes(bytes));
-        let stored = geom::StoredTexture {
-            id: tex_id.clone(),
-            mime: mime.to_owned(),
-            data: geom::b64::encode(bytes),
-            name: Some(name.to_owned()),
-        };
-        let material = geom::CustomMaterial {
-            id: format!("cm_tex_{}", geom::hash_bytes(bytes)),
-            name: name.to_owned(),
-            base_color: [1.0, 1.0, 1.0, 1.0],
-            metallic: 0.0,
-            roughness: 0.8,
-            textures: geom::MaterialTextures {
-                base_color: Some(geom::TextureRef {
-                    texture: tex_id,
-                    tex_coord: 0,
-                    transform: None,
-                }),
-                ..Default::default()
-            },
-            texture_scale_mm: 100.0,
-            ..Default::default()
-        };
-        let ids = self.session.selection.clone();
-        self.exec(Command::UpsertCustomMaterial {
-            material,
-            textures: vec![stored],
-            apply_ids: ids,
-        });
-    }
-
     /// 自訂材質的貼圖槽位組（0.3 階段 C）：內建程序生成＋保留貼圖解碼，
     /// 快取避免每幀解碼。無貼圖回 None。
     fn texture_set_for(
@@ -3371,13 +3297,17 @@ impl eframe::App for App {
                     web::WebAction::SaveCancelled { project } => {
                         self.web_save_cancelled(project);
                     }
-                    web::WebAction::UploadTexture { name, bytes } => {
-                        let stem = std::path::Path::new(&name)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or(&name)
-                            .to_owned();
-                        self.apply_upload_texture_bytes(&stem, &bytes);
+                    web::WebAction::ImportMaterialFiles { files } => {
+                        self.start_material_import(files);
+                    }
+                    web::WebAction::MergeMaterialLibrary { bytes, .. } => {
+                        self.merge_material_library_bytes(&bytes);
+                    }
+                    web::WebAction::MaterialLibraryLoaded { result } => {
+                        self.material_library_loaded(result);
+                    }
+                    web::WebAction::MaterialLibrarySaveFailed { error } => {
+                        self.set_err(self.tr_args("err.matlib.save", &[("error", &error)]));
                     }
                 }
             }
@@ -3439,6 +3369,11 @@ impl eframe::App for App {
             self.mat_names_lang = self.i18n.current_lang().to_owned();
         }
         // 材質視窗文字每幀由 i18n 借出（&str，不配置字串）
+        // 個人材質庫顯示在材質球清單的「預設」下方（0.31.0）
+        if self.mat_picker.open {
+            self.ensure_material_library();
+            self.mat_picker.library = self.material_library_items(&ctx);
+        }
         let mat_texts = MaterialTexts {
             window_title: self.i18n.t("dialog.material.title"),
             need_selection: self.i18n.t("dialog.material.need_selection"),
@@ -3451,7 +3386,9 @@ impl eframe::App for App {
             custom_title: self.i18n.t("panel.material.custom_title"),
             custom_delete: self.i18n.t("panel.material.custom_delete"),
             builtin_title: self.i18n.t("panel.material.builtin_title"),
-            upload_texture: self.i18n.t("panel.material.upload_texture"),
+            open_library: self.i18n.t("panel.material.open_library"),
+            library_title: self.i18n.t("panel.material.library_title"),
+            import_material: self.i18n.t("panel.material.import_material"),
             metallic_label: self.i18n.t("panel.material.metallic"),
             roughness_label: self.i18n.t("panel.material.roughness"),
             clearcoat_label: self.i18n.t("panel.material.clearcoat"),
@@ -3522,9 +3459,17 @@ impl eframe::App for App {
                 self.mat_live_preview = None;
                 self.apply_builtin_texture(&builtin_id);
             }
-            MaterialPickerAction::UploadTexture => {
+            MaterialPickerAction::OpenLibrary => {
                 self.mat_live_preview = None;
-                self.upload_texture();
+                self.matlib.open = true;
+            }
+            MaterialPickerAction::ApplyLibrary { id } => {
+                self.mat_live_preview = None;
+                self.apply_library_material(&id, true);
+            }
+            MaterialPickerAction::ImportMaterial => {
+                self.mat_live_preview = None;
+                self.pick_material_import_files();
             }
             MaterialPickerAction::EditCustom {
                 id,
@@ -3547,6 +3492,8 @@ impl eframe::App for App {
             }
             MaterialPickerAction::None => {}
         }
+        // 個人材質庫視窗與匯入對話框（0.31.0）
+        self.material_library_ui(&ctx);
 
         let mut vp_rect_for_prompt = None;
         let mut gizmo_draw_info = None;
@@ -5211,7 +5158,16 @@ mod i18n_tests {
             "panel.material.custom_title",
             "panel.material.custom_delete",
             "panel.material.builtin_title",
-            "panel.material.upload_texture",
+            "panel.material.open_library",
+            "panel.material.library_title",
+            "panel.material.import_material",
+            "panel.matlib.import",
+            "panel.matlib.apply",
+            "panel.matlib.add_to_lib",
+            "dialog.matlib.title",
+            "dialog.mat_import.title",
+            "dialog.mat_import.advice_over",
+            "dialog.mat_import.size_suggested",
             "panel.material.metallic",
             "panel.material.roughness",
             "panel.material.clearcoat",

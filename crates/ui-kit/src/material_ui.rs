@@ -23,8 +23,21 @@ pub struct MaterialPickerState {
     pub h: f32,
     pub s: f32,
     pub v: f32,
+    /// 個人材質庫（0.31.0）：呼叫端每幀填入，顯示在「預設」下方。
+    pub library: Vec<LibraryMaterialItem>,
     drag_mode: Option<HsvDrag>,
     wheel_tex: Option<(f32, TextureHandle)>,
+}
+
+/// 個人材質庫一列（0.31.0，呼叫端由材質庫組裝；ui-kit 不依賴材質庫格式）。
+#[derive(Clone)]
+pub struct LibraryMaterialItem {
+    pub id: String,
+    pub name: String,
+    /// 沒有縮圖時畫的底色 hex。
+    pub hex: String,
+    /// 底色貼圖縮圖。
+    pub thumb: Option<TextureHandle>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +60,7 @@ impl Default for MaterialPickerState {
             h,
             s,
             v,
+            library: Vec::new(),
             drag_mode: None,
             wheel_tex: None,
         }
@@ -71,8 +85,14 @@ pub enum MaterialPickerAction {
     ApplyBuiltin {
         builtin_id: String,
     },
-    /// 上傳自訂貼圖（png/jpeg）：呼叫端開選檔對話框。
-    UploadTexture,
+    /// 開個人材質庫視窗（0.31.0）。
+    OpenLibrary,
+    /// 套用個人材質庫裡的材質到選取物體（0.31.0）。
+    ApplyLibrary {
+        id: String,
+    },
+    /// 匯入材質（JPG／PNG／PBR 貼圖組／GLB，0.31.0）：呼叫端開選檔對話框。
+    ImportMaterial,
     /// 編輯自訂材質數值（滑桿放開時送出，連結更新全部已套用物體）。
     EditCustom {
         id: String,
@@ -124,8 +144,12 @@ pub struct MaterialTexts<'a> {
     pub custom_delete: &'a str,
     /// 內建貼圖庫標題（0.3 階段 C）。
     pub builtin_title: &'a str,
-    /// 上傳貼圖按鈕文字。
-    pub upload_texture: &'a str,
+    /// 開材質庫按鈕文字（0.31.0）。
+    pub open_library: &'a str,
+    /// 材質球清單裡「我的材質」分類標題（0.31.0）。
+    pub library_title: &'a str,
+    /// 匯入材質按鈕文字（0.31.0）。
+    pub import_material: &'a str,
     pub metallic_label: &'a str,
     pub roughness_label: &'a str,
     pub clearcoat_label: &'a str,
@@ -503,6 +527,104 @@ fn hsv_wheel_widget(ui: &mut Ui, state: &mut MaterialPickerState) -> (bool, bool
     (live, commit)
 }
 
+/// 「我的材質」分類：個人材質庫的縮圖格（0.31.0），點一下套用到選取物體。
+fn library_tiles(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    texts: &MaterialTexts<'_>,
+    action: &mut MaterialPickerAction,
+) {
+    if state.library.is_empty() {
+        return;
+    }
+    ui.label(
+        egui::RichText::new(texts.library_title)
+            .strong()
+            .size(12.0)
+            .color(LIGHT_CAD.text),
+    );
+    let mut picked = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+        for item in &state.library {
+            let selected = state.custom.as_deref() == Some(item.id.as_str());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(66.0, 52.0), Sense::click());
+            let bg = if selected {
+                LIGHT_CAD.accent_bg
+            } else if resp.hovered() {
+                Color32::from_rgb(238, 244, 252)
+            } else {
+                Color32::WHITE
+            };
+            let stroke = Stroke::new(
+                if selected { 1.5 } else { 1.0 },
+                if selected {
+                    LIGHT_CAD.accent
+                } else {
+                    LIGHT_CAD.panel_stroke
+                },
+            );
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(6),
+                bg,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+            let thumb_rect = Rect::from_center_size(
+                Pos2::new(rect.center().x, rect.top() + 18.0),
+                Vec2::splat(26.0),
+            );
+            match &item.thumb {
+                Some(tex) => {
+                    ui.painter().image(
+                        tex.id(),
+                        thumb_rect,
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+                None => {
+                    ui.painter().rect_filled(
+                        thumb_rect,
+                        CornerRadius::same(4),
+                        color32_from_rgb_f32(parse_hex_color(&item.hex)),
+                    );
+                }
+            }
+            ui.painter().rect_stroke(
+                thumb_rect,
+                CornerRadius::same(4),
+                Stroke::new(1.0, LIGHT_CAD.panel_stroke),
+                egui::StrokeKind::Inside,
+            );
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                item.name.clone(),
+                egui::FontId::proportional(10.5),
+                LIGHT_CAD.text,
+            );
+            job.wrap = egui::text::TextWrapping {
+                max_width: rect.width() - 4.0,
+                max_rows: 1,
+                break_anywhere: true,
+                overflow_character: Some('…'),
+            };
+            let galley = ui.painter().layout_job(job);
+            let center = Pos2::new(rect.center().x, rect.bottom() - 10.0);
+            ui.painter()
+                .galley(center - galley.size() / 2.0, galley, LIGHT_CAD.text);
+            let resp = resp.on_hover_text(&item.name);
+            if resp.clicked() {
+                picked = Some(item.id.clone());
+            }
+        }
+    });
+    ui.add_space(4.0);
+    if let Some(id) = picked {
+        *action = MaterialPickerAction::ApplyLibrary { id };
+    }
+}
+
 /// 嵌入面板或浮動視窗內的材質球與色彩選擇器內容。
 pub fn material_picker_contents(
     ui: &mut Ui,
@@ -611,6 +733,9 @@ pub fn material_picker_contents(
                                 }
                             });
                             ui.add_space(4.0);
+                            if cat.id == "default" {
+                                library_tiles(ui, state, texts, &mut action);
+                            }
                         }
                         // 自訂材質清單（0.29.0，D-G5 只清單套用/刪除未使用者）
                         if !customs.is_empty() {
@@ -708,9 +833,6 @@ pub fn material_picker_contents(
                                     };
                                 }
                             });
-                        }
-                        if ui.button(texts.upload_texture).clicked() {
-                            action = MaterialPickerAction::UploadTexture;
                         }
                     })
                 });
@@ -899,12 +1021,26 @@ pub fn material_window_ui(
         .collapsible(false)
         .default_width(418.0)
         .show(ctx, |ui| {
+            // 材質庫與匯入不需要選取（0.31.0）
+            let mut lib_action = MaterialPickerAction::None;
+            ui.horizontal(|ui| {
+                if ui.button(texts.open_library).clicked() {
+                    lib_action = MaterialPickerAction::OpenLibrary;
+                }
+                if ui.button(texts.import_material).clicked() {
+                    lib_action = MaterialPickerAction::ImportMaterial;
+                }
+            });
+            ui.add_space(2.0);
             if !has_selection {
                 ui.colored_label(LIGHT_CAD.muted, texts.need_selection);
                 ui.add_space(4.0);
             }
             action =
                 material_picker_contents(ui, state, has_selection, texts, names, customs, builtins);
+            if !matches!(lib_action, MaterialPickerAction::None) {
+                action = lib_action;
+            }
         });
     state.open = open;
     action
