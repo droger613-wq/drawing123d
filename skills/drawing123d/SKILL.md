@@ -30,12 +30,13 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 |---|---|
 | `new <file>` | Create an empty project (`--force` overwrites) |
 | `run <file> --ops <ops.json\|->` | Apply a JSON ops array; exactly one of `--out <file>`, `--in-place` (keeps a `.bak`), or `--dry-run` (trial run, saves nothing) |
-| `info <file>` | List objects, counts, hole specs, thread presets |
+| `info <file>` | List objects (solids include `material`), counts, hole specs, thread presets, `custom_materials` (id, name, color, `used_by`) |
 | `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying |
 | `lint <file>` | Geometry checks (report only, never blocks): thin walls, interference, small features, watertightness; threshold flags, `--strict`; non-zero exit on error-level issues |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style: PBR materials, environment background, no edges) |
+| `material <action>` | Personal material library, the same file the desktop app's “My Materials” uses (`--lib <file>` to use another): `list`; `check <files..>` (slot per image, suggested name, resolution advice, writes nothing); `import <files..>` (PNG/JPG, PBR zip, GLB; `--name`, `--size keep\|512\|1024\|2048` default = advice, `--scale <mm>`, `--slot file=slot`); `remove <id\|name>`; `export --out x.d123mat`; `merge <x.d123mat>`; `apply <file> --material <id\|name> --id <obj>...` with `--out` or `--in-place` (material is stored in the project); `add-from-file <file> --material <id\|name>` |
 
 ## Always check the ops catalog first
 
@@ -135,6 +136,18 @@ optional; nearest midpoint).
   {"op": "fillet", "id": "$box", "edges": "vertical_edges", "r": 2}
 ]
 ```
+
+## Materials from the personal library
+
+Typical flow: `material check <files..>` to confirm each image's slot
+and the resolution advice (override with `--slot file=slot`; slot keys
+are `base_color`, `normal`, `normal_dx`, `roughness`, `gloss`,
+`metallic`, `occlusion`, `packed`, `emissive`, `height`, `ignore`), then
+`material import`, `material list` for the id, and `material apply`
+onto solid ids from `info`. Applied materials (and their textures) are
+stored in the `.d123`, so the file opens with them anywhere; `info`
+shows them under `custom_materials`. The library commands are CLI-only:
+the MCP server's file sandbox cannot reach the user's settings folder.
 
 ## Lint: geometry checks
 
@@ -262,7 +275,7 @@ the closest one and adapt:
 `cargo build --release -p drawing123d-cli` 建置）。子命令：`new` 建專案、
 `run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
 `info` 列物件、`query` 量尺寸體積與面邊、`lint` 幾何檢查（薄壁／干涉／小特徵／水密，只報告不阻擋，error 級結束碼非 0、`--strict` 時 warning 也非 0，門檻可覆寫、0 停用）、`ops` 查操作目錄、
-`export` 輸出 STEP／STL／3MF（多物件＋名稱＋顏色，mm）／GLB（公尺 Y 朝上，名稱＋PBR 材質）／SVG／DXF、`snapshot` 產 PNG（`--render` 為渲染預覽風格：PBR 材質＋環境背景、無邊線）、`mcp [--root DIR]` 是 MCP server（stdio，8 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）。寫 ops 前先
+`export` 輸出 STEP／STL／3MF（多物件＋名稱＋顏色，mm）／GLB（公尺 Y 朝上，名稱＋PBR 材質）／SVG／DXF、`snapshot` 產 PNG（`--render` 為渲染預覽風格：PBR 材質＋環境背景、無邊線）、`mcp [--root DIR]` 是 MCP server（stdio，8 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）、`material` 管理個人材質庫（與桌面版「我的材質」同一個檔案：list／check 匯入前檢查貼圖用途與解析度建議／import 匯入 JPG、PNG、PBR zip、GLB／remove／export 成 .d123mat／merge／apply 套用到專案物件並隨專案存檔／add-from-file 把專案材質加回材質庫；MCP 不提供，因為沙箱碰不到設定資料夾）。寫 ops 前先
 `ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
 `new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
 `info`／`query`／`snapshot` 驗證，並跑 `lint`：error 級必須修、warning 級須向使用者報告。數值永遠是 mm、角度是度、Z 朝上；

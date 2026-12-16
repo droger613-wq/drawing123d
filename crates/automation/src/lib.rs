@@ -7,6 +7,7 @@ pub mod error;
 pub mod export;
 pub mod info;
 pub mod lint;
+pub mod matlib;
 pub mod mcp;
 pub mod paths;
 pub mod project;
@@ -23,6 +24,7 @@ pub use args::*;
 pub use batch::{run_batch, BatchOptions, OpPolicy, PANEL_FORBIDDEN_OPS};
 pub use catalog::{compact_catalog, estimate_tokens};
 pub use error::{envelope, ApiError, ApiResult, Code};
+pub use matlib::{MaterialAction, MaterialArgs};
 pub use paths::Paths;
 
 use drawing123d_engine::direct::OcctManifoldKernel;

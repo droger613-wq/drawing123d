@@ -5099,6 +5099,8 @@ mod i18n_tests {
             "menu.display.view_tip",
             "help.render.title",
             "help.render.body",
+            "help.material_library.title",
+            "help.material_library.body",
             "dialog.shot.filter",
             "err.shot.empty",
             "msg.shot.saved",

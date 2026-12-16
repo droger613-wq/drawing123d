@@ -43,7 +43,25 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "hole_specs": hole_specs_json(doc),
         "shared_holes": shared_holes_json(doc),
         "thread_presets": thread_presets_json(),
+        "custom_materials": custom_materials_json(doc),
     })
+}
+
+/// 專案裡的自訂材質（匯入的 PBR／材質庫套用的），存檔時會跟著專案走。
+fn custom_materials_json(doc: &Doc) -> Value {
+    Value::Array(
+        doc.custom_materials
+            .iter()
+            .map(|m| {
+                json!({
+                    "id": m.id,
+                    "name": m.name,
+                    "color": m.display_hex(),
+                    "used_by": doc.custom_material_ref_count(&m.id),
+                })
+            })
+            .collect(),
+    )
 }
 
 /// 物件數量。群組內的子物件也要算進去。
@@ -115,6 +133,11 @@ pub fn node_json(n: &SceneNode) -> Value {
     // 一般實體揭露螺孔與共用孔已挖洞（欄位與 add_hole／
     // apply_shared_hole 輸入一致）。
     if let SceneNode::Solid(sol) = n {
+        // 材質：preset 名稱與自訂材質 id（見 custom_materials）；沒設過為 null
+        v["material"] = match &sol.mat {
+            Some(mat) => json!({"preset": mat.preset, "custom": mat.custom}),
+            None => Value::Null,
+        };
         v["holes"] = holes_json(&sol.holes);
         v["shared_holes"] = shared_hole_uses_json(&sol.shared_holes);
     }

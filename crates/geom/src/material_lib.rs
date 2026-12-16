@@ -18,6 +18,10 @@ use crate::texture::MAX_TEXTURE_DIM;
 use crate::{CustomMaterial, MaterialTextures, StoredTexture, TextureRef};
 use serde::{Deserialize, Serialize};
 
+/// 個人材質庫在設定資料夾裡的檔名。
+pub const LIBRARY_FILE: &str = "material_library.json";
+/// 材質庫匯出檔的副檔名。
+pub const LIBRARY_EXT: &str = "d123mat";
 /// 材質庫檔案格式名稱（`format` 欄位）。
 pub const LIBRARY_FORMAT: &str = "Drawing123D-MaterialLibrary";
 /// 材質庫檔案格式版本。
@@ -203,6 +207,11 @@ impl PbrSlot {
             PbrSlot::Height => "height",
             PbrSlot::Ignore => "ignore",
         }
+    }
+
+    /// 由 `key()` 的字串找回槽位（命令列 `--slot` 用）。
+    pub fn from_key(key: &str) -> Option<PbrSlot> {
+        PbrSlot::ALL.iter().copied().find(|s| s.key() == key)
     }
 
     /// 會進渲染的槽位（Height／Ignore 不會）。
@@ -927,6 +936,15 @@ pub fn auto_assign(names: &[&str]) -> Vec<PbrSlot> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn 槽位_key_可以找回() {
+        for &s in PbrSlot::ALL {
+            assert_eq!(PbrSlot::from_key(s.key()), Some(s));
+        }
+        assert_eq!(PbrSlot::from_key("nope"), None);
+    }
+
     use super::*;
 
     fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {

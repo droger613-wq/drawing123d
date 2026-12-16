@@ -434,7 +434,11 @@ async fn idb_open() -> Result<wasm_bindgen::JsValue, String> {
         .and_then(|v| v.dyn_into::<js_sys::Function>().ok())
         .ok_or("IndexedDB unavailable")?;
     let req = open
-        .call2(&factory, &IDB_NAME.into(), &wasm_bindgen::JsValue::from_f64(1.0))
+        .call2(
+            &factory,
+            &IDB_NAME.into(),
+            &wasm_bindgen::JsValue::from_f64(1.0),
+        )
         .map_err(|e| js_err_text(&e))?;
     let r = req.clone();
     let upgrade = Closure::once_into_js(move |_e: wasm_bindgen::JsValue| {
@@ -455,14 +459,42 @@ async fn idb_open() -> Result<wasm_bindgen::JsValue, String> {
         .map_err(|e| js_err_text(&e))
 }
 
-fn idb_store(db: &wasm_bindgen::JsValue, mode: &str) -> Result<wasm_bindgen::JsValue, String> {
+/// 開交易並取出 store；回傳 (交易, store)。
+fn idb_store(
+    db: &wasm_bindgen::JsValue,
+    mode: &str,
+) -> Result<(wasm_bindgen::JsValue, wasm_bindgen::JsValue), String> {
     let tx_fn = js_get(db, "transaction")
         .and_then(|v| v.dyn_into::<js_sys::Function>().ok())
         .ok_or("IndexedDB transaction")?;
     let tx = tx_fn
         .call2(db, &IDB_STORE.into(), &mode.into())
         .map_err(|e| js_err_text(&e))?;
-    js_call(&tx, "objectStore", Some(&IDB_STORE.into())).map_err(|e| js_err_text(&e))
+    let store =
+        js_call(&tx, "objectStore", Some(&IDB_STORE.into())).map_err(|e| js_err_text(&e))?;
+    Ok((tx, store))
+}
+
+/// 等交易真正寫入（complete）。put 的 success 只代表排入交易，
+/// 空間不足等錯誤會在交易 abort 時才出現，要等這一步才算存好。
+fn idb_tx_done(tx: &wasm_bindgen::JsValue) -> js_sys::Promise {
+    use wasm_bindgen::closure::Closure;
+    let tx = tx.clone();
+    js_sys::Promise::new(&mut |resolve, reject| {
+        let ok = Closure::once_into_js(move |_e: wasm_bindgen::JsValue| {
+            let _ = resolve.call0(&wasm_bindgen::JsValue::NULL);
+        });
+        let t = tx.clone();
+        let rej = reject.clone();
+        let bad = Closure::once_into_js(move |_e: wasm_bindgen::JsValue| {
+            let v = js_get(&t, "error")
+                .filter(|v| !v.is_null() && !v.is_undefined())
+                .unwrap_or_else(|| "IndexedDB transaction aborted".into());
+            let _ = rej.call1(&wasm_bindgen::JsValue::NULL, &v);
+        });
+        let _ = js_sys::Reflect::set(&tx, &"oncomplete".into(), &ok);
+        let _ = js_sys::Reflect::set(&tx, &"onabort".into(), &bad);
+    })
 }
 
 /// 讀個人材質庫；讀完推 `MaterialLibraryLoaded`。
@@ -470,12 +502,19 @@ pub fn load_material_library(ctx: egui::Context) {
     wasm_bindgen_futures::spawn_local(async move {
         let result = async {
             let db = idb_open().await?;
-            let store = idb_store(&db, "readonly")?;
-            let req = js_call(&store, "get", Some(&IDB_LIBRARY_KEY.into())).map_err(|e| js_err_text(&e))?;
-            let v = wasm_bindgen_futures::JsFuture::from(idb_promise(req))
-                .await
-                .map_err(|e| js_err_text(&e))?;
-            Ok::<_, String>(v.as_string())
+            let read = async {
+                let (_tx, store) = idb_store(&db, "readonly")?;
+                let req = js_call(&store, "get", Some(&IDB_LIBRARY_KEY.into()))
+                    .map_err(|e| js_err_text(&e))?;
+                let v = wasm_bindgen_futures::JsFuture::from(idb_promise(req))
+                    .await
+                    .map_err(|e| js_err_text(&e))?;
+                Ok::<_, String>(v.as_string())
+            }
+            .await;
+            // 每次都開新連線，用完關掉，不留一堆開著的連線
+            let _ = js_call(&db, "close", None);
+            read
         }
         .await;
         push_action(WebAction::MaterialLibraryLoaded { result });
@@ -488,17 +527,26 @@ pub fn save_material_library(ctx: egui::Context, json: String) {
     wasm_bindgen_futures::spawn_local(async move {
         let result = async {
             let db = idb_open().await?;
-            let store = idb_store(&db, "readwrite")?;
-            let put = js_get(&store, "put")
-                .and_then(|v| v.dyn_into::<js_sys::Function>().ok())
-                .ok_or("IndexedDB put")?;
-            let req = put
-                .call2(&store, &json.into(), &IDB_LIBRARY_KEY.into())
-                .map_err(|e| js_err_text(&e))?;
-            wasm_bindgen_futures::JsFuture::from(idb_promise(req))
-                .await
-                .map_err(|e| js_err_text(&e))?;
-            Ok::<_, String>(())
+            let write = async {
+                let (tx, store) = idb_store(&db, "readwrite")?;
+                let done = idb_tx_done(&tx);
+                let put = js_get(&store, "put")
+                    .and_then(|v| v.dyn_into::<js_sys::Function>().ok())
+                    .ok_or("IndexedDB put")?;
+                let req = put
+                    .call2(&store, &json.into(), &IDB_LIBRARY_KEY.into())
+                    .map_err(|e| js_err_text(&e))?;
+                wasm_bindgen_futures::JsFuture::from(idb_promise(req))
+                    .await
+                    .map_err(|e| js_err_text(&e))?;
+                wasm_bindgen_futures::JsFuture::from(done)
+                    .await
+                    .map_err(|e| js_err_text(&e))?;
+                Ok::<_, String>(())
+            }
+            .await;
+            let _ = js_call(&db, "close", None);
+            write
         }
         .await;
         if let Err(error) = result {
