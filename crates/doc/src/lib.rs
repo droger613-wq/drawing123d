@@ -3705,6 +3705,34 @@ impl Doc {
         if !self.custom_materials.is_empty() || !self.textures.is_empty() {
             return true;
         }
+        self.nodes_need_custom_material_format()
+    }
+
+    /// 存檔要帶的自訂材質與貼圖（0.31.0）：只留仍被物體引用的定義，
+    /// 以及這些定義引用的貼圖。沒用到的定義留在個人材質庫，不塞進檔案。
+    /// 記憶體裡的文件不動（復原歷史照舊）。
+    pub fn used_custom_material_data(&self) -> (Vec<CustomMaterial>, Vec<StoredTexture>) {
+        let materials: Vec<CustomMaterial> = self
+            .custom_materials
+            .iter()
+            .filter(|m| self.custom_material_ref_count(&m.id) > 0)
+            .cloned()
+            .collect();
+        let used: HashSet<&str> = materials
+            .iter()
+            .flat_map(geom::material_lib::referenced_texture_ids)
+            .collect();
+        let textures = self
+            .textures
+            .iter()
+            .filter(|t| used.contains(t.id.as_str()))
+            .cloned()
+            .collect();
+        (materials, textures)
+    }
+
+    /// 節點引用自訂材質或網格帶 UV（版本 9 判斷的一半）。
+    fn nodes_need_custom_material_format(&self) -> bool {
         fn walk(nodes: &[SceneNode]) -> bool {
             nodes.iter().any(|n| match n {
                 SceneNode::Solid(s) => {
@@ -4765,7 +4793,12 @@ impl Doc {
         // 版本 9 才認得自訂材質／保留貼圖／UV（0.29.0）：舊版讀到會忽略
         // custom_materials 與 uv、存回遺失，所以含這類資料升 9 讓舊版
         // 明確拒絕（比照版本 6/7/8）。
-        let version = if self.has_custom_material_data() {
+        // 0.31.0：只帶有用到的自訂材質（其餘在個人材質庫）
+        let (used_materials, used_textures) = self.used_custom_material_data();
+        let custom_data = !used_materials.is_empty()
+            || !used_textures.is_empty()
+            || self.nodes_need_custom_material_format();
+        let version = if custom_data {
             9
         } else if self.has_solid_hole_data() {
             8
@@ -4787,7 +4820,11 @@ impl Doc {
             version,
             units: "mm".into(),
             created: None,
-            doc: self.to_data(),
+            doc: DocData {
+                custom_materials: used_materials,
+                textures: used_textures,
+                ..self.to_data()
+            },
         };
         serde_json::to_string(&proj).map_err(|e| format!("專案檔序列化失敗：{e}"))
     }
@@ -5844,6 +5881,58 @@ mod tests {
         assert!(
             matches!(doc.find("k_8"), Some(SceneNode::Sketch(k)) if k.host_id.as_deref() == Some("s_5"))
         );
+    }
+
+    #[test]
+    fn save_keeps_only_custom_materials_in_use() {
+        let mut doc = Doc::default();
+        let b = Geom::Prim {
+            kind: geom::PrimKind::Box,
+            params: geom::PrimKind::Box.default_params(),
+        };
+        let id = doc.add_solid(b, Transform::default(), "方塊", None);
+        let tex = |id: &str| geom::StoredTexture {
+            id: id.into(),
+            mime: "image/png".into(),
+            data: "aGVsbG8=".into(),
+            name: None,
+        };
+        doc.textures.push(tex("tex_used"));
+        doc.textures.push(tex("tex_unused"));
+        let mat = |id: &str, t: &str| geom::CustomMaterial {
+            id: id.into(),
+            name: id.into(),
+            textures: geom::MaterialTextures {
+                base_color: Some(geom::TextureRef {
+                    texture: t.into(),
+                    tex_coord: 0,
+                    transform: None,
+                }),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        doc.custom_materials.push(mat("cm_used", "tex_used"));
+        doc.custom_materials.push(mat("cm_unused", "tex_unused"));
+        // 都沒用到：檔案不帶自訂材質，版本維持舊版號
+        let json = doc.to_project_json().unwrap();
+        assert!(!json.contains("custom_materials") && json.contains("\"version\":2"), "{json}");
+        doc.set_material(
+            std::slice::from_ref(&id),
+            MaterialSpec {
+                preset: "default".into(),
+                overlay: false,
+                custom: Some("cm_used".into()),
+            },
+            None,
+        );
+        let parsed = Doc::parse_project_json(&doc.to_project_json().unwrap()).unwrap();
+        let ids: Vec<_> = parsed.custom_materials.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["cm_used"]);
+        let tids: Vec<_> = parsed.textures.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(tids, ["tex_used"]);
+        // 記憶體裡的文件不動
+        assert_eq!(doc.custom_materials.len(), 2);
     }
 
     #[test]

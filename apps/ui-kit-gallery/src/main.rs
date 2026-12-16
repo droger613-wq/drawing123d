@@ -19,7 +19,8 @@ const MATERIAL_TEXTS: MaterialTexts<'static> = MaterialTexts {
     custom_title: "自訂材質",
     custom_delete: "刪除",
     builtin_title: "內建貼圖",
-    upload_texture: "上傳貼圖（PNG/JPEG）…",
+    open_library: "材質庫…",
+    import_material: "匯入材質…",
     metallic_label: "金屬度",
     roughness_label: "粗糙度",
     clearcoat_label: "清漆",
@@ -95,7 +96,7 @@ impl eframe::App for GalleryApp {
                 MaterialPickerAction::ApplyBuiltin { builtin_id } => {
                     self.mat_status = format!("內建貼圖：{builtin_id}");
                 }
-                MaterialPickerAction::UploadTexture => {}
+                MaterialPickerAction::OpenLibrary | MaterialPickerAction::ImportMaterial => {}
                 MaterialPickerAction::EditCustom { .. } => {}
                 MaterialPickerAction::None => {}
             }

@@ -19,11 +19,6 @@ pub enum WebAction {
         bytes: Vec<u8>,
         target: Option<String>,
     },
-    /// 自訂貼圖上傳（0.3 階段 C，png/jpeg）
-    UploadTexture {
-        name: String,
-        bytes: Vec<u8>,
-    },
     /// 使用者上傳的字型檔（.ttf／.otf／.ttc），只存記憶體
     LoadFont {
         name: String,
@@ -48,6 +43,23 @@ pub enum WebAction {
     /// 使用者在儲存視窗按取消
     SaveCancelled {
         project: bool,
+    },
+    /// 材質匯入（0.31.0）：一次多選的貼圖或 zip
+    ImportMaterialFiles {
+        files: Vec<(String, Vec<u8>)>,
+    },
+    /// 選了材質庫檔（.d123mat）要合併進個人材質庫
+    MergeMaterialLibrary {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    /// IndexedDB 讀回個人材質庫：Ok(None) 是還沒存過
+    MaterialLibraryLoaded {
+        result: Result<Option<String>, String>,
+    },
+    /// IndexedDB 寫入個人材質庫失敗
+    MaterialLibrarySaveFailed {
+        error: String,
     },
 }
 
@@ -350,4 +362,148 @@ pub fn local_storage_set(key: &str, value: &str) {
     if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
         let _ = storage.set_item(key, value);
     }
+}
+
+/// 多選檔案（0.31.0 材質匯入）：一次讀回所有檔案再交給畫面端。
+pub fn pick_files(
+    ctx: egui::Context,
+    filter_name: String,
+    extensions: Vec<&'static str>,
+    make_action: impl FnOnce(Vec<(String, Vec<u8>)>) -> WebAction + 'static,
+) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let Some(files) = rfd::AsyncFileDialog::new()
+            .add_filter(filter_name, &extensions)
+            .pick_files()
+            .await
+        else {
+            return;
+        };
+        let mut out = Vec::with_capacity(files.len());
+        for f in files {
+            let name = f.file_name();
+            out.push((name, f.read().await));
+        }
+        push_action(make_action(out));
+        ctx.request_repaint();
+    });
+}
+
+// ───── IndexedDB：個人材質庫（0.31.0）─────
+// localStorage 只有約 5 MB，裝不下幾張貼圖，所以材質庫改存 IndexedDB
+// （資料庫 drawing123d、store kv、key material_library，值是整份 JSON 字串）。
+// 用 Reflect 呼叫，不增加 web-sys feature。
+
+const IDB_NAME: &str = "drawing123d";
+const IDB_STORE: &str = "kv";
+const IDB_LIBRARY_KEY: &str = "material_library";
+
+fn js_err_text(e: &wasm_bindgen::JsValue) -> String {
+    e.as_string()
+        .or_else(|| js_get(e, "message").and_then(|m| m.as_string()))
+        .unwrap_or_else(|| "IndexedDB error".into())
+}
+
+/// 把 IDBRequest 包成 Promise：success 回 result，error 回 error。
+fn idb_promise(req: wasm_bindgen::JsValue) -> js_sys::Promise {
+    use wasm_bindgen::closure::Closure;
+    js_sys::Promise::new(&mut |resolve, reject| {
+        let r1 = req.clone();
+        let ok = Closure::once_into_js(move |_e: wasm_bindgen::JsValue| {
+            let v = js_get(&r1, "result").unwrap_or(wasm_bindgen::JsValue::UNDEFINED);
+            let _ = resolve.call1(&wasm_bindgen::JsValue::NULL, &v);
+        });
+        let r2 = req.clone();
+        let rej = reject.clone();
+        let bad = Closure::once_into_js(move |_e: wasm_bindgen::JsValue| {
+            let v = js_get(&r2, "error").unwrap_or(wasm_bindgen::JsValue::UNDEFINED);
+            let _ = rej.call1(&wasm_bindgen::JsValue::NULL, &v);
+        });
+        let _ = js_sys::Reflect::set(&req, &"onsuccess".into(), &ok);
+        let _ = js_sys::Reflect::set(&req, &"onerror".into(), &bad);
+    })
+}
+
+async fn idb_open() -> Result<wasm_bindgen::JsValue, String> {
+    use wasm_bindgen::closure::Closure;
+    let window = web_sys::window().ok_or("no window")?;
+    let factory = js_get(&window, "indexedDB")
+        .filter(|v| !v.is_undefined() && !v.is_null())
+        .ok_or("IndexedDB unavailable")?;
+    let open = js_get(&factory, "open")
+        .and_then(|v| v.dyn_into::<js_sys::Function>().ok())
+        .ok_or("IndexedDB unavailable")?;
+    let req = open
+        .call2(&factory, &IDB_NAME.into(), &wasm_bindgen::JsValue::from_f64(1.0))
+        .map_err(|e| js_err_text(&e))?;
+    let r = req.clone();
+    let upgrade = Closure::once_into_js(move |_e: wasm_bindgen::JsValue| {
+        if let Some(db) = js_get(&r, "result") {
+            let names = js_get(&db, "objectStoreNames");
+            let has = names
+                .and_then(|n| js_call(&n, "contains", Some(&IDB_STORE.into())).ok())
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if !has {
+                let _ = js_call(&db, "createObjectStore", Some(&IDB_STORE.into()));
+            }
+        }
+    });
+    let _ = js_sys::Reflect::set(&req, &"onupgradeneeded".into(), &upgrade);
+    wasm_bindgen_futures::JsFuture::from(idb_promise(req))
+        .await
+        .map_err(|e| js_err_text(&e))
+}
+
+fn idb_store(db: &wasm_bindgen::JsValue, mode: &str) -> Result<wasm_bindgen::JsValue, String> {
+    let tx_fn = js_get(db, "transaction")
+        .and_then(|v| v.dyn_into::<js_sys::Function>().ok())
+        .ok_or("IndexedDB transaction")?;
+    let tx = tx_fn
+        .call2(db, &IDB_STORE.into(), &mode.into())
+        .map_err(|e| js_err_text(&e))?;
+    js_call(&tx, "objectStore", Some(&IDB_STORE.into())).map_err(|e| js_err_text(&e))
+}
+
+/// 讀個人材質庫；讀完推 `MaterialLibraryLoaded`。
+pub fn load_material_library(ctx: egui::Context) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let result = async {
+            let db = idb_open().await?;
+            let store = idb_store(&db, "readonly")?;
+            let req = js_call(&store, "get", Some(&IDB_LIBRARY_KEY.into())).map_err(|e| js_err_text(&e))?;
+            let v = wasm_bindgen_futures::JsFuture::from(idb_promise(req))
+                .await
+                .map_err(|e| js_err_text(&e))?;
+            Ok::<_, String>(v.as_string())
+        }
+        .await;
+        push_action(WebAction::MaterialLibraryLoaded { result });
+        ctx.request_repaint();
+    });
+}
+
+/// 寫個人材質庫（整份 JSON）；失敗推 `MaterialLibrarySaveFailed`。
+pub fn save_material_library(ctx: egui::Context, json: String) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let result = async {
+            let db = idb_open().await?;
+            let store = idb_store(&db, "readwrite")?;
+            let put = js_get(&store, "put")
+                .and_then(|v| v.dyn_into::<js_sys::Function>().ok())
+                .ok_or("IndexedDB put")?;
+            let req = put
+                .call2(&store, &json.into(), &IDB_LIBRARY_KEY.into())
+                .map_err(|e| js_err_text(&e))?;
+            wasm_bindgen_futures::JsFuture::from(idb_promise(req))
+                .await
+                .map_err(|e| js_err_text(&e))?;
+            Ok::<_, String>(())
+        }
+        .await;
+        if let Err(error) = result {
+            push_action(WebAction::MaterialLibrarySaveFailed { error });
+            ctx.request_repaint();
+        }
+    });
 }

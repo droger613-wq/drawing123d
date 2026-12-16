@@ -71,8 +71,10 @@ pub enum MaterialPickerAction {
     ApplyBuiltin {
         builtin_id: String,
     },
-    /// 上傳自訂貼圖（png/jpeg）：呼叫端開選檔對話框。
-    UploadTexture,
+    /// 開個人材質庫視窗（0.31.0）。
+    OpenLibrary,
+    /// 匯入材質（JPG／PNG／PBR 貼圖組／GLB，0.31.0）：呼叫端開選檔對話框。
+    ImportMaterial,
     /// 編輯自訂材質數值（滑桿放開時送出，連結更新全部已套用物體）。
     EditCustom {
         id: String,
@@ -124,8 +126,10 @@ pub struct MaterialTexts<'a> {
     pub custom_delete: &'a str,
     /// 內建貼圖庫標題（0.3 階段 C）。
     pub builtin_title: &'a str,
-    /// 上傳貼圖按鈕文字。
-    pub upload_texture: &'a str,
+    /// 開材質庫按鈕文字（0.31.0）。
+    pub open_library: &'a str,
+    /// 匯入材質按鈕文字（0.31.0）。
+    pub import_material: &'a str,
     pub metallic_label: &'a str,
     pub roughness_label: &'a str,
     pub clearcoat_label: &'a str,
@@ -709,9 +713,6 @@ pub fn material_picker_contents(
                                 }
                             });
                         }
-                        if ui.button(texts.upload_texture).clicked() {
-                            action = MaterialPickerAction::UploadTexture;
-                        }
                     })
                 });
 
@@ -899,12 +900,26 @@ pub fn material_window_ui(
         .collapsible(false)
         .default_width(418.0)
         .show(ctx, |ui| {
+            // 材質庫與匯入不需要選取（0.31.0）
+            let mut lib_action = MaterialPickerAction::None;
+            ui.horizontal(|ui| {
+                if ui.button(texts.open_library).clicked() {
+                    lib_action = MaterialPickerAction::OpenLibrary;
+                }
+                if ui.button(texts.import_material).clicked() {
+                    lib_action = MaterialPickerAction::ImportMaterial;
+                }
+            });
+            ui.add_space(2.0);
             if !has_selection {
                 ui.colored_label(LIGHT_CAD.muted, texts.need_selection);
                 ui.add_space(4.0);
             }
             action =
                 material_picker_contents(ui, state, has_selection, texts, names, customs, builtins);
+            if !matches!(lib_action, MaterialPickerAction::None) {
+                action = lib_action;
+            }
         });
     state.open = open;
     action

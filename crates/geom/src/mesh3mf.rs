@@ -165,7 +165,7 @@ fn model_xml(items: &[ThreeMfItem<'_>]) -> Result<String, String> {
 }
 
 /// 只儲存（method 0）的 ZIP。日期固定為 1980-01-01，讓同樣的輸入永遠得到同樣的位元組。
-fn zip_stored(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
+pub(crate) fn zip_stored(entries: &[(&str, &[u8])]) -> Result<Vec<u8>, String> {
     const DOS_DATE_1980: u16 = 0x0021;
     let mut out = Vec::new();
     let mut central = Vec::new();
