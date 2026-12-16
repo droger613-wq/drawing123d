@@ -1490,6 +1490,12 @@ impl App {
                                 .clicked()
                             {
                                 self.show_grid = !self.show_grid;
+                                // 渲染預覽背景跟著格線：隱藏＝全白，顯示＝環境天空地板
+                                self.render_bg = RenderBackground::effective(
+                                    DisplayMode::RenderPreview,
+                                    self.show_grid,
+                                );
+                                crate::save_bg(self.render_bg);
                             }
                             if icon_button(ui, icons, "screenshot", false)
                                 .on_hover_text(self.tr("tool.screenshot.tip"))
@@ -1691,11 +1697,16 @@ impl App {
                                     "display",
                                     self.tr(label),
                                     "",
-                                    self.render_bg == bg,
+                                    RenderBackground::effective(
+                                        DisplayMode::RenderPreview,
+                                        self.show_grid,
+                                    ) == bg,
                                     true,
                                 )
                                 .clicked()
                                 {
+                                    // 背景與格線連動：全白＝隱藏格線，環境＝顯示格線
+                                    self.show_grid = !bg.is_white();
                                     self.render_bg = bg;
                                     crate::save_bg(bg);
                                 }

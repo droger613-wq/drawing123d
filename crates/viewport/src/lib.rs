@@ -80,6 +80,16 @@ impl RenderBackground {
     pub fn is_white(self) -> bool {
         matches!(self, Self::White)
     }
+
+    /// 實際背景（使用者拍板）：渲染預覽隱藏格線＝全白（地面陰影保留），
+    /// 顯示格線＝環境天空地板；其他模式一律環境（背景只在渲染預覽生效）。
+    pub fn effective(mode: DisplayMode, show_grid: bool) -> Self {
+        if mode.is_render_preview() && !show_grid {
+            Self::White
+        } else {
+            Self::Environment
+        }
+    }
 }
 
 impl DisplayMode {
@@ -475,6 +485,24 @@ mod tests {
         assert!(!DisplayMode::ShadedEdges.hides_grid());
         assert!(!DisplayMode::ShadedEdges.hides_edges());
         assert!(!DisplayMode::Wire.hides_edges());
+    }
+
+    #[test]
+    fn render_background_follows_grid_toggle() {
+        // 渲染預覽：隱藏格線＝全白，顯示格線＝環境天空地板
+        assert_eq!(
+            RenderBackground::effective(DisplayMode::RenderPreview, false),
+            RenderBackground::White
+        );
+        assert_eq!(
+            RenderBackground::effective(DisplayMode::RenderPreview, true),
+            RenderBackground::Environment
+        );
+        // 一般模式不受格線開關影響
+        assert_eq!(
+            RenderBackground::effective(DisplayMode::ShadedEdges, false),
+            RenderBackground::Environment
+        );
     }
 
     #[test]

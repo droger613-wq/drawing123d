@@ -222,7 +222,7 @@ tip = "Select edges, then set the radius"
 tip = "Fit all (F)"
 
 [tool.grid]
-tip = "Show / hide grid"
+tip = "Show / hide grid (in render preview, hiding the grid gives a white background; showing it restores the environment sky & floor)"
 
 [tool.group]
 label = "Group"
@@ -1683,7 +1683,7 @@ body = "Right-drag to orbit, middle-drag to pan, scroll to zoom. View cube in th
 
 [help.render]
 title = "Materials and rendering"
-body = "Switch between General / Render preview / Wireframe at the right of the status bar (the Display menu has the same entries). Render preview hides the grid and edges and shows PBR material response: metalness, roughness, clearcoat, and environment reflections. In the Display menu you can adjust exposure, pick an environment (Studio / Outdoor / Indoor), and toggle ambient occlusion (SSAO); shadows and the ground contact shadow appear only in render preview. The material window applies preset materials, built-in textures (wood / brushed metal / leather / stone), or an uploaded custom texture (PNG / JPEG); textures and UVs kept from GLB import render directly, faces without UVs use triplanar projection, and texture scale is in mm. With a custom material selected you can adjust metalness / roughness / clearcoat / texture scale; editing the definition updates every applied object. CLI snapshot --render outputs the same style."
+body = "Switch between General / Render preview / Wireframe at the right of the status bar (the Display menu has the same entries). Render preview hides edges and shows PBR material response; its background follows the grid toggle: hiding the grid gives a white background (ground shadow kept), showing it restores the environment sky & floor: metalness, roughness, clearcoat, and environment reflections. In the Display menu you can adjust exposure, pick an environment (Studio / Outdoor / Indoor), and toggle ambient occlusion (SSAO); shadows and the ground contact shadow appear only in render preview. The material window applies preset materials, built-in textures (wood / brushed metal / leather / stone), or an uploaded custom texture (PNG / JPEG); textures and UVs kept from GLB import render directly, faces without UVs use triplanar projection, and texture scale is in mm. With a custom material selected you can adjust metalness / roughness / clearcoat / texture scale; editing the definition updates every applied object. CLI snapshot --render outputs the same style."
 
 [help.touch]
 title = "Touch / phone controls"
