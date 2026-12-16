@@ -412,9 +412,10 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         base *= t.rgb;
         alpha *= t.a;
     }
-    if inst.tex_params.w > 0.0 && alpha < inst.tex_params.w {
-        discard;
-    }
+    // 注意：alpha cutoff 的 discard 必須放在所有 sample_mat 之後。
+    // textureSample 用隱含衍生量，只能在 uniform control flow 呼叫；
+    // discard 之後控制流變 non-uniform，Tint/naga 會讓整個 shader
+    // module invalid，WASM 啟動即 panic 卡在載入畫面（0.3.1 實測）。
     if tex_flag(2u) {
         let mr = sample_mat(mat_mr_tex, in.world_pos, n, in.uv);
         roughness = clamp(roughness * mr.g, 0.03, 1.0);
@@ -433,6 +434,9 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     }
     if tex_flag(16u) {
         occlusion = sample_mat(mat_occlusion_tex, in.world_pos, n, in.uv).r;
+    }
+    if inst.tex_params.w > 0.0 && alpha < inst.tex_params.w {
+        discard;
     }
 
     if cam.render.x > 0.5 {

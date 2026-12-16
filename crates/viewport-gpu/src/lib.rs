@@ -2765,4 +2765,27 @@ mod env_tests {
             }
         }
     }
+
+    #[test]
+    fn shader_no_texture_sample_after_discard_in_fs_mesh() {
+        // textureSample（隱含衍生量）只能在 uniform control flow 呼叫；
+        // fs_mesh 的 alpha cutoff discard 若排在 sample_mat 之前，
+        // Tint/naga uniformity 驗證會讓 shader module invalid，
+        // WASM 啟動 panic 卡在載入畫面（0.3.1 實測，雲端＋手機皆然）。
+        let shader = include_str!("shader.wgsl");
+        let fs_mesh = shader
+            .split("fn fs_mesh")
+            .nth(1)
+            .expect("fs_mesh exists")
+            .split("\n// ---------- 3.")
+            .next()
+            .expect("fs_mesh body");
+        let last_sample = fs_mesh.rfind("sample_mat(").expect("sample_mat calls");
+        if let Some(discard) = fs_mesh.find("discard;") {
+            assert!(
+                discard > last_sample,
+                "discard must come after all sample_mat calls in fs_mesh"
+            );
+        }
+    }
 }
