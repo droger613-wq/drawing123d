@@ -13,6 +13,7 @@ pub mod frames;
 pub mod math;
 pub mod path;
 pub mod timing;
+pub mod validate;
 
 use crate::Vec3;
 use math::M4;

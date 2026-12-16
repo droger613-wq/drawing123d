@@ -1,4 +1,5 @@
 //! L2 文件模型：節點樹、.d123 v1/v2/v3 存讀檔、Undo/Redo、群組與實體運算建立（純 Rust，不依賴核心）。
+pub mod anim;
 pub mod annot;
 pub mod pattern;
 
@@ -1622,6 +1623,10 @@ pub struct DocData {
     /// 保留貼圖本體（0.29.0，base64 原樣）：自訂材質槽位以 id 引用。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub textures: Vec<StoredTexture>,
+    /// 動畫段落（0.32.0）：錄下的動作與起始姿態，不改模型位置。
+    /// 舊檔沒有此欄位時為空；空時不寫入。含此資料升版 10 保護。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anim_clips: Vec<geom::anim::AnimClip>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1680,6 +1685,8 @@ pub struct Doc {
     pub custom_materials: Vec<CustomMaterial>,
     /// 保留貼圖本體（0.29.0），見 `DocData::textures`。
     pub textures: Vec<StoredTexture>,
+    /// 動畫段落（0.32.0），見 `DocData::anim_clips`。
+    pub anim_clips: Vec<geom::anim::AnimClip>,
     counters: HashMap<String, u32>,
 }
 
@@ -4621,6 +4628,7 @@ impl Doc {
             display_unit: self.display_unit,
             custom_materials: self.custom_materials.clone(),
             textures: self.textures.clone(),
+            anim_clips: self.anim_clips.clone(),
         }
     }
 
@@ -4648,6 +4656,7 @@ impl Doc {
         self.display_unit = data.display_unit;
         self.custom_materials = data.custom_materials;
         self.textures = data.textures;
+        self.anim_clips = data.anim_clips;
         reserve_ids(&self.nodes);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -4672,6 +4681,18 @@ impl Doc {
         }
         for t in &self.textures {
             reserve_id(&t.id);
+        }
+        fn reserve_actions(list: &[geom::anim::AnimAction]) {
+            for a in list {
+                reserve_id(&a.id);
+                if let geom::anim::ActionKind::Group { children } = &a.kind {
+                    reserve_actions(children);
+                }
+            }
+        }
+        for c in &self.anim_clips {
+            reserve_id(&c.id);
+            reserve_actions(&c.actions);
         }
         let mut fixed = dedupe_ids(&mut self.nodes, &mut HashSet::new());
         // 零件模板的孔／已挖洞 id 比照節點：重複或空白換新號
@@ -4798,7 +4819,11 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
-        let version = if custom_data {
+        // 版本 10 才認得動畫段落（0.32.0）：舊版讀到會忽略 anim_clips、
+        // 存回遺失錄下的動作，所以含段落升 10 讓舊版明確拒絕。
+        let version = if !self.anim_clips.is_empty() {
+            10
+        } else if custom_data {
             9
         } else if self.has_solid_hole_data() {
             8
@@ -4835,7 +4860,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 9 {
+        if p.version > 10 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
@@ -5522,6 +5547,7 @@ mod tests {
             display_unit: LengthUnit::Mm,
             custom_materials: Vec::new(),
             textures: Vec::new(),
+            anim_clips: Vec::new(),
         });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
@@ -5775,7 +5801,8 @@ mod tests {
                 explode_ids: Vec::new(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
-                textures: Vec::new()
+                textures: Vec::new(),
+                anim_clips: Vec::new(),
             }),
             1
         );
@@ -5815,7 +5842,8 @@ mod tests {
                 explode_ids: Vec::new(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
-                textures: Vec::new()
+                textures: Vec::new(),
+                anim_clips: Vec::new(),
             }),
             0
         );
@@ -5865,7 +5893,8 @@ mod tests {
                 explode_ids: Vec::new(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
-                textures: Vec::new()
+                textures: Vec::new(),
+                anim_clips: Vec::new(),
             }),
             3
         );
@@ -5994,7 +6023,7 @@ mod tests {
         assert_eq!(parsed.custom_materials[0].base_color, [0.5, 0.25, 0.1, 0.8]);
         assert_eq!(parsed.textures[0].data, "aGVsbG8=");
         // 版本 10（未來）明確拒絕
-        let future = json.replace("\"version\":9", "\"version\":10");
+        let future = json.replace("\"version\":9", "\"version\":11");
         assert!(Doc::parse_project_json(&future).is_err());
 
         // 刪除保護：仍被引用擋下；解除引用後可刪且孤兒貼圖一併清掉
@@ -6241,8 +6270,8 @@ mod tests {
         let json = plain.to_project_json().unwrap();
         assert!(json.contains("\"version\":2"), "{json}");
         assert_eq!(Doc::parse_project_json(&json).unwrap().nodes.len(), 1);
-        // 比 7 更新的版本拒絕開啟
-        let newer = json.replace("\"version\":2", "\"version\":10");
+        // 比 10 更新的版本拒絕開啟
+        let newer = json.replace("\"version\":2", "\"version\":11");
         assert!(Doc::parse_project_json(&newer).is_err());
     }
 
@@ -8233,7 +8262,7 @@ mod tests {
         assert_eq!(back.part_library.shared_holes.len(), 1);
         assert_eq!(back.shared_hole_ref_count(&shared_id), 3);
         // 版本 9（未來版）明確拒絕；舊檔（無 shared_holes）照常開啟
-        let future = json.replace("\"version\":7", "\"version\":10");
+        let future = json.replace("\"version\":7", "\"version\":11");
         assert!(Doc::parse_project_json(&future).is_err());
         let (plain, _) = doc_with_assembly();
         let json = plain.to_project_json().unwrap();
@@ -9057,7 +9086,7 @@ mod tests {
         assert_eq!(holes[0].depth_override, Some(HoleDepth::Blind(6.0)));
         assert_eq!(back.hole_spec_ref_count(&spec), 1);
         // 未來版（9）明確拒絕
-        let future = json.replace("\"version\":8", "\"version\":10");
+        let future = json.replace("\"version\":8", "\"version\":11");
         assert!(Doc::parse_project_json(&future).is_err());
 
         // 舊檔（實體沒有 holes 欄位）照常開啟、孔清單為空、版本不升
