@@ -31,9 +31,10 @@ struct InstanceUniform {
 // 階段 C 若把材質貼圖另開 group4 會變五組，WASM 啟動即 validation 失敗。
 // mesh 綁 group2、sky（地面）綁 group1（同一貼圖）
 @group(2) @binding(2) var shadow_mesh_tex: texture_depth_2d;
-// 深度取樣器（nearest/non-filtering）：GLSL（WebGL2）不支援
-// textureLoad（texelFetch）讀 depth texture，必須用 textureSampleLevel。
-@group(2) @binding(3) var shadow_mesh_samp: sampler;
+// 陰影比較取樣器：depth texture 只能用 textureSampleCompareLevel 取樣
+// （textureLoad 讀 depth 在 GLSL/WebGL2 不支援、textureSampleLevel 對
+// depth 是 naga invalid type，兩者都讓 WASM 啟動即失敗）。
+@group(2) @binding(3) var shadow_mesh_samp: sampler_comparison;
 // 材質貼圖五槽位（0.3 階段 C，mesh group3）
 @group(3) @binding(0) var mat_base_tex: texture_2d<f32>;
 @group(3) @binding(1) var mat_mr_tex: texture_2d<f32>;
@@ -42,18 +43,18 @@ struct InstanceUniform {
 @group(3) @binding(4) var mat_occlusion_tex: texture_2d<f32>;
 @group(3) @binding(5) var mat_samp: sampler;
 @group(1) @binding(2) var shadow_sky_tex: texture_depth_2d;
-@group(1) @binding(3) var shadow_sky_samp: sampler;
-// SSAO G-buffer（group1，fs_ssao 專用）
+@group(1) @binding(3) var shadow_sky_samp: sampler_comparison;
+// SSAO G-buffer（group1，fs_ssao 專用）：rg = 八面體編碼視空間法向、
+// ba = 16-bit 深度（+1 偏移，0 = 背景）。depth texture 無法合法取樣
+// 讀值（見上），深度改編碼進顏色通道，nearest 取樣避免插值污染。
 @group(1) @binding(0) var g_normal_tex: texture_2d<f32>;
 @group(1) @binding(1) var g_samp: sampler;
-@group(1) @binding(2) var g_depth_tex: texture_depth_2d;
-@group(1) @binding(3) var g_depth_samp: sampler;
 
 const SHADOW_SIZE: f32 = 2048.0;
 
-/// 陰影因子 0..1（1 = 全亮）：3x3 PCF，textureSampleLevel 取深度
-/// （textureLoad 讀 depth 在 GLSL/WebGL2 不支援，WASM 啟動即失敗）。
-fn shadow_pcf(tex: texture_depth_2d, samp: sampler, world_pos: vec3<f32>, bias: f32) -> f32 {
+/// 陰影因子 0..1（1 = 全亮）：3x3 PCF，textureSampleCompareLevel
+/// 硬體比較（ref <= 陰影深度回 1），無衍生量、任何控制流可呼叫。
+fn shadow_pcf(tex: texture_depth_2d, samp: sampler_comparison, world_pos: vec3<f32>, bias: f32) -> f32 {
     if cam.shadow.x < 0.5 {
         return 1.0;
     }
@@ -71,8 +72,7 @@ fn shadow_pcf(tex: texture_depth_2d, samp: sampler, world_pos: vec3<f32>, bias: 
     for (var dy = -1; dy <= 1; dy = dy + 1) {
         for (var dx = -1; dx <= 1; dx = dx + 1) {
             let c = clamp(center + vec2<i32>(dx, dy), vec2<i32>(0), vec2<i32>(i32(SHADOW_SIZE) - 1));
-            let d = textureSampleLevel(tex, samp, (vec2<f32>(c) + 0.5) / SHADOW_SIZE, 0.0);
-            lit += select(0.0, 1.0, ndc.z - bias <= d);
+            lit += textureSampleCompareLevel(tex, samp, (vec2<f32>(c) + 0.5) / SHADOW_SIZE, ndc.z - bias);
         }
     }
     return lit / 9.0;
@@ -815,13 +815,44 @@ fn vs_gbuffer(in: MeshIn) -> GBufOut {
     return out;
 }
 
+fn oct_encode(n: vec3<f32>) -> vec2<f32> {
+    let p = n / (abs(n.x) + abs(n.y) + abs(n.z));
+    var xy = p.xy;
+    if p.z < 0.0 {
+        xy = (vec2<f32>(1.0) - abs(p.yx)) * sign(p.xy);
+    }
+    return xy * 0.5 + 0.5;
+}
+
+fn oct_decode(e: vec2<f32>) -> vec3<f32> {
+    let f = e * 2.0 - 1.0;
+    var n = vec3<f32>(f.x, f.y, 1.0 - abs(f.x) - abs(f.y));
+    if n.z < 0.0 {
+        let xy = (vec2<f32>(1.0) - abs(n.yx)) * sign(n.xy);
+        n = vec3<f32>(xy.x, xy.y, n.z);
+    }
+    return normalize(n);
+}
+
+/// G-buffer ba 通道解 16-bit 深度；回傳 -1 表示背景（編碼 0）。
+fn gbuf_depth(enc: vec4<f32>) -> f32 {
+    let v = floor(enc.b * 255.0 + 0.5) * 256.0 + floor(enc.a * 255.0 + 0.5);
+    if v < 0.5 {
+        return -1.0;
+    }
+    return (v - 1.0) / 65534.0;
+}
+
 @fragment
-fn fs_gbuffer(in: GBufOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_gbuffer(in: GBufOut, @builtin(front_facing) front: bool, @builtin(position) frag_pos: vec4<f32>) -> @location(0) vec4<f32> {
     var n = normalize(in.view_norm);
     if !front {
         n = -n;
     }
-    return vec4<f32>(n * 0.5 + 0.5, 1.0);
+    let v = clamp(frag_pos.z, 0.0, 1.0) * 65534.0 + 1.0;
+    let hi = floor(v / 256.0);
+    let lo = v - hi * 256.0;
+    return vec4<f32>(oct_encode(n), hi / 255.0, lo / 255.0);
 }
 
 fn world_from_depth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
@@ -832,14 +863,14 @@ fn world_from_depth(uv: vec2<f32>, depth: f32) -> vec3<f32> {
 
 @fragment
 fn fs_ssao(in: BlitOut) -> @location(0) vec4<f32> {
-    let dims = vec2<f32>(textureDimensions(g_depth_tex));
-    let depth = textureSampleLevel(g_depth_tex, g_depth_samp, clamp(in.uv, vec2<f32>(0.0), vec2<f32>(0.9999)), 0.0);
+    let dims = vec2<f32>(textureDimensions(g_normal_tex));
     let n_enc = textureSampleLevel(g_normal_tex, g_samp, in.uv, 0.0);
-    if depth >= 0.9999 || n_enc.a < 0.5 {
+    let depth = gbuf_depth(n_enc);
+    if depth < 0.0 {
         return vec4<f32>(1.0);
     }
     // 視空間法向轉回世界（view_mat 正交，轉置即逆）
-    let vn = normalize(n_enc.rgb * 2.0 - 1.0);
+    let vn = oct_decode(n_enc.rg);
     let n = normalize(vec3<f32>(
         cam.view_mat[0].x * vn.x + cam.view_mat[0].y * vn.y + cam.view_mat[0].z * vn.z,
         cam.view_mat[1].x * vn.x + cam.view_mat[1].y * vn.y + cam.view_mat[1].z * vn.z,
@@ -884,8 +915,8 @@ fn fs_ssao(in: BlitOut) -> @location(0) vec4<f32> {
         if suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0 {
             continue;
         }
-        let sdepth = textureSampleLevel(g_depth_tex, g_depth_samp, clamp(suv, vec2<f32>(0.0), vec2<f32>(0.9999)), 0.0);
-        if sdepth >= 0.9999 {
+        let sdepth = gbuf_depth(textureSampleLevel(g_normal_tex, g_samp, clamp(suv, vec2<f32>(0.0), vec2<f32>(0.9999)), 0.0));
+        if sdepth < 0.0 {
             continue;
         }
         let s_world = world_from_depth(suv, sdepth);

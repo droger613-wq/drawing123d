@@ -318,8 +318,10 @@ pub struct GpuViewport {
     point_cap: usize,
     blit_bgl: wgpu::BindGroupLayout,
     blit_sampler: wgpu::Sampler,
-    /// 深度貼圖 nearest 取樣器（陰影/SSAO；GLSL 不支援 textureLoad 讀 depth）。
+    /// SSAO G-buffer nearest 取樣器（編碼資料不可線性插值）。
     depth_sampler: wgpu::Sampler,
+    /// 陰影比較取樣器（textureSampleCompareLevel；depth texture 唯一合法取樣）。
+    shadow_sampler: wgpu::Sampler,
     ssao_bgl: wgpu::BindGroupLayout,
     env_tex: wgpu::Texture,
     env_bg: wgpu::BindGroup,
@@ -624,9 +626,10 @@ impl GpuViewport {
                 },
                 // 陰影貼圖（階段 B）併入同一 bind group binding2：Web 的
                 // downlevel limits max_bind_groups 只有 4，mesh 管線
-                // cam/inst/env+shadow/mat 剛好四組。深度貼圖以
-                // textureSampleLevel＋手寫 PCF（textureLoad 讀 depth 在
-                // GLSL/WebGL2 不支援，WASM 啟動即失敗），不需 comparison。
+                // cam/inst/env+shadow/mat 剛好四組。陰影以
+                // textureSampleCompareLevel＋comparison sampler 手寫 PCF
+                // （textureLoad/textureSampleLevel 讀 depth 在 GLSL/naga
+                // 皆不合法，WASM 啟動即失敗）。
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -640,7 +643,7 @@ impl GpuViewport {
                 wgpu::BindGroupLayoutEntry {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
             ],
@@ -1264,6 +1267,13 @@ impl GpuViewport {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("d123_shadow_sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
         let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d123_blit_layout"),
             bind_group_layouts: &[Some(&cam_bgl), Some(&blit_bgl)],
@@ -1295,7 +1305,8 @@ impl GpuViewport {
             cache: None,
         });
 
-        // SSAO（階段 B）：G-buffer 法向/深度（group1）→ 全螢幕 AO
+        // SSAO（階段 B）：G-buffer（group1，rg 八面體法向＋ba 16-bit
+        // 深度編碼進顏色通道；depth texture 無法合法取樣讀值）→ AO
         let ssao_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("d123_ssao_bgl"),
             entries: &[
@@ -1311,22 +1322,6 @@ impl GpuViewport {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        multisampled: false,
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
                     count: None,
@@ -1489,7 +1484,7 @@ impl GpuViewport {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&depth_sampler),
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
                 },
             ],
         });
@@ -1587,6 +1582,7 @@ impl GpuViewport {
             blit_bgl,
             blit_sampler,
             depth_sampler,
+            shadow_sampler,
             ssao_bgl,
             env_tex,
             env_bg,
@@ -1732,10 +1728,12 @@ impl GpuViewport {
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             )
             .create_view(&Default::default());
+            // 只作 G-buffer pass 的深度附件（遮擋），不再綁定取樣：
+            // 深度值由 fs_gbuffer 編碼進 g_normal 的 ba 通道。
             let g_depth_view = mk_half(
                 "d123_g_depth",
                 wgpu::TextureFormat::Depth32Float,
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
             )
             .create_view(&Default::default());
             let ssao_view = mk_half(
@@ -1754,14 +1752,6 @@ impl GpuViewport {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.blit_sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(&g_depth_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
                         resource: wgpu::BindingResource::Sampler(&self.depth_sampler),
                     },
                 ],
@@ -2821,10 +2811,11 @@ mod env_tests {
 
     #[test]
     fn shader_no_texture_load_on_depth() {
-        // GLSL（WebGL2）不支援 textureLoad（texelFetch）讀 depth texture：
-        // sky/mesh 陰影 PCF 與 SSAO 深度曾用 textureLoad，WASM 啟動建
-        // sky pipeline 即失敗（0.3.2 實測畫面顯示）。深度一律
-        // textureSampleLevel＋nearest 取樣器；全 shader 禁 textureLoad。
+        // depth texture 取樣三連坑（WASM 啟動即失敗）：textureLoad
+        // （texelFetch）GLSL 不支援（0.3.2）、textureSampleLevel 對
+        // depth 是 naga invalid type（0.3.3）。陰影只能
+        // textureSampleCompareLevel＋sampler_comparison；SSAO 深度改
+        // 編碼進 G-buffer 顏色通道，不再綁定 depth texture 取樣。
         let shader = include_str!("shader.wgsl");
         for line in shader.lines() {
             let code = line.split("//").next().unwrap_or("");
@@ -2832,6 +2823,13 @@ mod env_tests {
                 !code.contains("textureLoad("),
                 "textureLoad not supported on depth in GLSL: {line}"
             );
+            assert!(
+                !code.contains("textureSampleLevel(tex")
+                    && !code.contains("g_depth_tex"),
+                "depth texture must only be sampled via compare: {line}"
+            );
         }
+        assert!(shader.contains("textureSampleCompareLevel("));
+        assert!(shader.contains("sampler_comparison"));
     }
 }
