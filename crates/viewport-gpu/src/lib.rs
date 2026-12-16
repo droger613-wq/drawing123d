@@ -3048,4 +3048,39 @@ mod env_tests {
         assert!(shader.contains("textureSampleCompareLevel("));
         assert!(shader.contains("sampler_comparison"));
     }
+
+    #[test]
+    fn shader_no_duplicate_builtin_position_in_fragment() {
+        // fragment 輸入 struct 已含 @builtin(position) 時，函式參數
+        // 再加一處會 Built-in Position present more than once，
+        // WASM 啟動 validation 失敗（fs_gbuffer 曾踩到：GBufOut.clip
+        // ＋參數 frag_pos）。要用深度就讀 struct 裡那個欄位。
+        let shader = include_str!("shader.wgsl");
+        // 收集含 @builtin(position) 的 struct 名稱
+        let mut pos_structs: Vec<&str> = Vec::new();
+        for chunk in shader.split("struct ").skip(1) {
+            let name = chunk.split_whitespace().next().unwrap_or("");
+            let body = chunk.split("};").next().unwrap_or("");
+            if body.contains("@builtin(position)") {
+                pos_structs.push(name);
+            }
+        }
+        assert!(!pos_structs.is_empty());
+        for line in shader.lines() {
+            let line = line.trim();
+            if !line.starts_with("fn fs_") {
+                continue;
+            }
+            let sig = line.split("->").next().unwrap_or(line);
+            let takes_pos_struct = pos_structs
+                .iter()
+                .any(|name| sig.contains(&format!(": {name}")));
+            if takes_pos_struct {
+                assert!(
+                    !sig.contains("@builtin(position)"),
+                    "duplicate @builtin(position) in fragment signature: {line}"
+                );
+            }
+        }
+    }
 }

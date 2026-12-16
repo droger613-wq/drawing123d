@@ -851,12 +851,15 @@ fn gbuf_depth(enc: vec4<f32>) -> f32 {
 }
 
 @fragment
-fn fs_gbuffer(in: GBufOut, @builtin(front_facing) front: bool, @builtin(position) frag_pos: vec4<f32>) -> @location(0) vec4<f32> {
+fn fs_gbuffer(in: GBufOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var n = normalize(in.view_norm);
     if !front {
         n = -n;
     }
-    let v = clamp(frag_pos.z, 0.0, 1.0) * 65534.0 + 1.0;
+    // in.clip 即 fragment 的 @builtin(position)（GBufOut 已宣告，
+    // 參數再加一處會 Built-in Position present more than once，
+    // WASM 啟動 validation 失敗）；.z 為視窗深度。
+    let v = clamp(in.clip.z, 0.0, 1.0) * 65534.0 + 1.0;
     let hi = floor(v / 256.0);
     let lo = v - hi * 256.0;
     return vec4<f32>(oct_encode(n), hi / 255.0, lo / 255.0);
