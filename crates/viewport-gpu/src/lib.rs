@@ -2863,8 +2863,11 @@ impl GpuViewport {
         let sink = req.sink.clone();
         let readback = buf.clone();
         buf.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let out = result.map_err(|e| e.to_string()).map(|()| {
-                let mapped = readback.slice(..).get_mapped_range();
+            let out = result.map_err(|e| e.to_string()).and_then(|()| {
+                let mapped = readback
+                    .slice(..)
+                    .get_mapped_range()
+                    .map_err(|e| e.to_string())?;
                 let row = (w * 4) as usize;
                 let mut rgba = Vec::with_capacity(row * h as usize);
                 for y in 0..h as usize {
@@ -2881,11 +2884,11 @@ impl GpuViewport {
                 for px in rgba.chunks_exact_mut(4) {
                     px[3] = 255;
                 }
-                CapturedImage {
+                Ok(CapturedImage {
                     width: w,
                     height: h,
                     rgba,
-                }
+                })
             });
             if let Ok(mut s) = sink.lock() {
                 *s = Some(out);
