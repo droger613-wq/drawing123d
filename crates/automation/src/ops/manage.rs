@@ -1,7 +1,7 @@
 //! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
 
 use super::{
-    assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, require_any,
+    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, require_any,
     require_top, run_checked, shared_holes, sketch, Op,
 };
 use crate::{ApiError, Code, Kernel, Paths};
@@ -327,6 +327,27 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::AddConstraintReplacing { sketch_id, constraint, disable_ids } => {
             sketch::add_constraint_replacing(session, kernel, sketch_id, constraint, disable_ids)
         }
+        Op::AnimClipAdd { name, loop_mode, export_repeats } => {
+            anim::clip_add(session, name, *loop_mode, *export_repeats)
+        }
+        Op::AnimActionAdd { clip_id, motion, targets, name, frame, duration, start, delay, easing, reversed } => {
+            anim::action_add(
+                session,
+                anim::ActionAdd {
+                    clip_id,
+                    motion,
+                    targets,
+                    name: name.as_deref(),
+                    frame: *frame,
+                    duration: *duration,
+                    start: *start,
+                    delay: *delay,
+                    easing: *easing,
+                    reversed: *reversed,
+                },
+            )
+        }
+        Op::ApplyAnimPose { clip_id, t } => anim::apply_pose(session, clip_id, *t),
         // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
         Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),
         Op::Redo {} => session.execute(Command::Redo).map_err(|e| ApiError::new(Code::Op, e)),

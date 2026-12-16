@@ -16,6 +16,7 @@ pub mod selector;
 pub mod snapshot;
 pub mod ops;
 pub mod query;
+pub mod query_anim;
 pub mod run;
 pub mod topology;
 pub mod views;

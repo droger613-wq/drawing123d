@@ -33,6 +33,14 @@ pub struct QueryArgs {
     /// 只解析不修改，每個實體回 `selection`（編號＋面／邊資訊）。
     #[serde(default)]
     pub select: Option<serde_json::Value>,
+    /// 列出動畫段落、動作排程與診斷（0.32.0），不量測實體。
+    #[serde(default)]
+    pub anim: bool,
+    /// 查這個動畫段落在 `t` 秒的各物件姿態（與 `t` 一起給）。
+    #[serde(default)]
+    pub clip: Option<String>,
+    #[serde(default)]
+    pub t: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]

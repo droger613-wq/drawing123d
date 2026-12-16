@@ -1,0 +1,15 @@
+[
+  {"op": "add_prim", "kind": "box", "params": {"w": 18, "d": 400, "h": 900}, "pos": [-291, 0, 0], "as": "left_side"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 18, "d": 400, "h": 900}, "pos": [291, 0, 0], "as": "right_side"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 564, "d": 18, "h": 900}, "pos": [0, 191, 0], "as": "back"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 560, "d": 370, "h": 90}, "pos": [0, -10, 10], "as": "drawer_1"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 560, "d": 370, "h": 90}, "pos": [0, -10, 105], "as": "drawer_2"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 560, "d": 370, "h": 90}, "pos": [0, -10, 200], "as": "drawer_3"},
+  {"op": "add_prim", "kind": "box", "params": {"w": 564, "d": 18, "h": 600}, "pos": [0, -191, 300], "as": "left_door"},
+  {"op": "anim_clip_add", "name": "Open door and drawer 3", "as": "open"},
+  {"op": "anim_action_add", "clip_id": "$open", "name": "Left door 90°", "targets": [{"id": "$left_door"}],
+   "motion": {"type": "rotate", "axis": [0, 0, 1], "angle_deg": -90, "pivot": [-282, -200, 0]},
+   "duration": 1.5, "easing": "ease_in_out"},
+  {"op": "anim_action_add", "clip_id": "$open", "name": "Drawer 3 out", "targets": [{"id": "$drawer_3"}],
+   "motion": {"type": "move", "delta": [0, -300, 0]}, "duration": 1}
+]

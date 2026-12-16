@@ -1,5 +1,6 @@
 //! 操作的 JSON 形式與共用的檢查。每個操作最後都經 `Session`，先驗算幾何核心再提交。
 
+pub mod anim;
 pub mod assembly;
 pub mod combine;
 pub mod create;
@@ -320,6 +321,29 @@ pub enum Op {
         #[serde(default)]
         disable_ids: Vec<String>,
     },
+    /// 動畫段落（0.32.0）：建立空段落，`created` 帶段落 id。
+    AnimClipAdd {
+        name: String,
+        loop_mode: Option<geom::anim::LoopMode>,
+        export_repeats: Option<u32>,
+    },
+    /// 在段落最後加入一筆動作（move、rotate、scale、pose、dwell）。
+    AnimActionAdd {
+        clip_id: String,
+        motion: geom::anim::ActionKind,
+        #[serde(default)]
+        targets: Vec<anim::TargetSpec>,
+        name: Option<String>,
+        frame: Option<geom::anim::RefFrame>,
+        duration: Option<f64>,
+        start: Option<geom::anim::StartRule>,
+        delay: Option<f64>,
+        easing: Option<geom::anim::Easing>,
+        #[serde(default)]
+        reversed: bool,
+    },
+    /// 把段落在 `t` 秒的姿態寫回模型位置。
+    ApplyAnimPose { clip_id: String, t: f64 },
     Undo {},
     Redo {},
 }

@@ -54,6 +54,9 @@ fn main() -> ExitCode {
             limit: m.get_one::<usize>("limit").copied(),
             offset: m.get_one::<usize>("offset").copied().unwrap_or(0),
             select: m.get_one::<String>("select").map(|s| parse_select(s)),
+            anim: m.get_flag("anim"),
+            clip: m.get_one::<String>("clip").cloned(),
+            t: m.get_one::<f64>("t").copied(),
         }),
         "lint" => api.lint(&LintArgs {
             file: text("file"),

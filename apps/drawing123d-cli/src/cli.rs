@@ -40,7 +40,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("query")
-                .about("量測實體的尺寸、體積，可選列出面與邊")
+                .about("量測實體的尺寸、體積，可選列出面與邊；--anim 列動畫段落，--clip --t 查某一秒的姿態")
                 .arg(file_arg())
                 .arg(Arg::new("id").long("id").action(ArgAction::Append).value_name("ID").help("只查指定物件（可重複）"))
                 .arg(Arg::new("faces").long("faces").action(ArgAction::SetTrue).help("列出每個面"))
@@ -64,6 +64,21 @@ pub fn command() -> Command {
                         .value_parser(clap::value_parser!(usize))
                         .value_name("N")
                         .help("從第幾筆開始，預設 0"),
+                )
+                .arg(
+                    Arg::new("anim")
+                        .long("anim")
+                        .action(ArgAction::SetTrue)
+                        .help("列出動畫段落、每筆動作的時間區間與診斷（不量測實體）"),
+                )
+                .arg(Arg::new("clip").long("clip").value_name("段落ID").help("查這個動畫段落的姿態（與 --t 一起給）"))
+                .arg(
+                    Arg::new("t")
+                        .long("t")
+                        .value_parser(clap::value_parser!(f64))
+                        .value_name("秒")
+                        .allow_negative_numbers(true)
+                        .help("姿態的時間（秒）：回傳每個受控物件的局部與世界位置、角度、縮放"),
                 ),
         )
         .subcommand(

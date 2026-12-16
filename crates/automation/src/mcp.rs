@@ -194,7 +194,7 @@ pub fn tools_list() -> Value {
         },
         {
             "name": "query",
-            "description": "Measure solids (size, volume, area); optionally list faces/edges, or resolve a semantic selector (top_face, vertical_edges, ...) to face/edge indices without modifying.",
+            "description": "Measure solids (size, volume, area); optionally list faces/edges, or resolve a semantic selector (top_face, vertical_edges, ...) to face/edge indices without modifying. anim=true lists animation clips; clip+t returns animated poses at that time.",
             "inputSchema": schema(json!({
                 "file": s(FILE),
                 "ids": ids("Only query these object ids/aliases"),
@@ -203,6 +203,9 @@ pub fn tools_list() -> Value {
                 "limit": { "type": "integer", "minimum": 0, "description": "Max entries per list, default 100" },
                 "offset": { "type": "integer", "minimum": 0, "description": "List offset, default 0" },
                 "select": { "description": "Semantic selector: name string like \"top_face\" or object like {\"select\":\"faces_by_normal\",\"normal\":[0,0,1]}" },
+                "anim": b("List animation clips, each action's time span and diagnostics instead of measuring solids"),
+                "clip": s("Animation clip id; with t, return every animated object's local and world pose at that time"),
+                "t": { "type": "number", "description": "Time in seconds for the clip pose" },
             }), &["file"]),
         },
         {

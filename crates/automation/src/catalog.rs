@@ -774,6 +774,42 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"add_constraint_replacing","sketch_id":"$草圖","constraint":{"type":"radius","circle":"e_2","value":6},"disable_ids":["c_1"]}"#,
     },
     OpDoc {
+        name: "anim_clip_add",
+        summary: "建立空的動畫段落（不改模型位置）。新段落 id 出現在 created，可用 as 綁別名，接著用 anim_action_add 加動作；桌面與網頁版的動畫分頁會列出同一份段落。段落、動作與時間用 query --anim 查，某一秒的各物件姿態用 query --clip <id> --t <秒> 查。",
+        params: &[
+            p("name", "string", true, "段落名稱，例如「開門」"),
+            p("loop_mode", "string", false, "播放方式：once 播一次、loop 循環、ping_pong 往返").default("\"once\"").values(&["once", "loop", "ping_pong"]),
+            p("export_repeats", "u32", false, "匯出循環／往返時的次數（大於 0）").default("1"),
+        ],
+        example: r#"{"op":"anim_clip_add","name":"開門","as":"開門"}"#,
+    },
+    OpDoc {
+        name: "anim_action_add",
+        summary: "在段落最後加入一筆動作，等同桌面版錄製一步（不改模型位置）。motion.type：move 平移 delta；rotate 繞 pivot、axis 轉 angle_deg（可超過 360°，正負有方向）；scale 沿物件自身三軸縮放 factor（pivot 省略＝各自原點）；pose 每個目標各自的變化 items（[{target:{kind:node,id}|{kind:instance,assembly_id,instance_id}, motion:{translate,axis,angle_deg,pivot,scale}}]）；dwell 停留。向量與樞軸在 frame 參照系中：parent（預設，父群組或組裝座標，跟著父層走）、local（物件開始時的局部軸）、world。start：after_previous（預設，等前一組完成）或 with_previous（與上一筆同時，形成平行組）。第一次被帶動的物件以目前模型位置作為段落起始姿態。新動作 id 出現在 created。",
+        params: &[
+            p("clip_id", "string", true, "段落 id（anim_clip_add 的 created 或別名）"),
+            p("motion", "object", true, "動作內容，例如 {\"type\":\"rotate\",\"axis\":[0,0,1],\"angle_deg\":90,\"pivot\":[0,0,0]}、{\"type\":\"move\",\"delta\":[0,-300,0]}、{\"type\":\"scale\",\"factor\":[2,2,2]}、{\"type\":\"dwell\"}"),
+            p("targets", "array", false, "目標：節點寫 {\"id\":\"…\"}（實體、草圖、群組、零件庫實例、整個組裝），STEP 組裝內的零件寫 {\"assembly_id\":\"…\",\"instance_id\":\"…\"}；dwell 與 pose 可省略"),
+            p("name", "string", false, "動作名稱（顯示用）"),
+            p("frame", "string", false, "參照座標系").default("\"parent\"").values(&["parent", "local", "world"]),
+            p("duration", "f64", false, "時長（秒，大於 0）").default("1"),
+            p("start", "string", false, "起始規則").default("\"after_previous\"").values(&["after_previous", "with_previous"]),
+            p("delay", "f64", false, "延遲（秒，大於等於 0）").default("0"),
+            p("easing", "string", false, "速度曲線").default("\"linear\"").values(&["linear", "ease_in_out"]),
+            p("reversed", "bool", false, "反向播放：從終點回到起點（例如關門）").default("false"),
+        ],
+        example: r#"{"op":"anim_action_add","clip_id":"$開門","targets":[{"id":"$左門"}],"motion":{"type":"rotate","axis":[0,0,1],"angle_deg":90,"pivot":[0,0,0]},"duration":1.5}"#,
+    },
+    OpDoc {
+        name: "apply_anim_pose",
+        summary: "把段落在 t 秒的姿態寫回模型位置（桌面版「設為目前位置」），單筆復原；段落本身不變。",
+        params: &[
+            p("clip_id", "string", true, "段落 id"),
+            p("t", "f64", true, "時間（秒，超出段落長度時取頭尾）"),
+        ],
+        example: r#"{"op":"apply_anim_pose","clip_id":"$開門","t":1.5}"#,
+    },
+    OpDoc {
         name: "undo",
         summary: "復原上一步（一個操作一個步驟）。",
         params: &[],
@@ -1147,9 +1183,9 @@ mod tests {
     /// `Op`，而且在空白專案上 dry-run 整批通過（含幾何驗算、不寫檔），
     /// 保證 skill 文件裡的範例跟目前的操作目錄一致。
     #[test]
-    fn 範例庫五個範例都能反序列化並_dry_run_通過() {
+    fn 範例庫每個範例都能反序列化並_dry_run_通過() {
         // 路徑相對本檔（crates/automation/src/）：../../../ 回到 repo 根目錄
-        let examples: [(&str, &str); 5] = [
+        let examples: [(&str, &str); 6] = [
             (
                 "bracket",
                 include_str!("../../../skills/drawing123d/examples/bracket.json"),
@@ -1169,6 +1205,10 @@ mod tests {
             (
                 "threaded-part",
                 include_str!("../../../skills/drawing123d/examples/threaded-part.json"),
+            ),
+            (
+                "cabinet-animation",
+                include_str!("../../../skills/drawing123d/examples/cabinet-animation.json"),
             ),
         ];
         for (name, raw) in examples {

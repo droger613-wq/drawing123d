@@ -1,6 +1,6 @@
 ---
 name: drawing123d
-description: Create and edit Drawing123D CAD models from the command line with drawing123d-cli. Use when asked to build, modify, measure, or export a 3D part as a .d123 project by writing a JSON ops list (primitives, booleans, sketches, extrude, shell, fillet, patterns, threaded holes), verifying it with info/query/snapshot, or exporting STEP/STL/3MF/GLB/SVG/DXF.
+description: Create and edit Drawing123D CAD models from the command line with drawing123d-cli. Use when asked to build, modify, measure, or export a 3D part as a .d123 project by writing a JSON ops list (primitives, booleans, sketches, extrude, shell, fillet, patterns, threaded holes, animation clips), verifying it with info/query/snapshot, or exporting STEP/STL/3MF/GLB/SVG/DXF.
 ---
 
 # Drawing123D CLI skill
@@ -31,7 +31,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `new <file>` | Create an empty project (`--force` overwrites) |
 | `run <file> --ops <ops.json\|->` | Apply a JSON ops array; exactly one of `--out <file>`, `--in-place` (keeps a `.bak`), or `--dry-run` (trial run, saves nothing) |
 | `info <file>` | List objects (solids include `material`), counts, hole specs, thread presets, `custom_materials` (id, name, color, `used_by`) |
-| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying |
+| `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying; `--anim` lists animation clips, `--clip <id> --t <s>` returns animated poses |
 | `lint <file>` | Geometry checks (report only, never blocks): thin walls, interference, small features, watertightness; threshold flags, `--strict`; non-zero exit on error-level issues |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`) |
@@ -229,6 +229,41 @@ so keep referencing the original alias. `last` is a reserved name.
 ]
 ```
 
+## Animation clips
+
+A `.d123` can hold animation clips (door swings, drawers sliding out,
+parts moving along a sequence). The desktop and web apps record them in
+the Animation tab; the CLI writes the same data directly. Clips never
+move the model: `query`, `export` and `snapshot` still see the model as
+built, unless you run `apply_anim_pose`.
+
+- `anim_clip_add` makes an empty clip (`name`, optional `loop_mode`
+  `once` / `loop` / `ping_pong`); bind it with `as`.
+- `anim_action_add` appends one action to a clip. `motion.type` is
+  `move` (`delta`), `rotate` (`axis`, `angle_deg`, `pivot`; signed, may
+  exceed 360°), `scale` (`factor`, optional `pivot`), `pose` (per-target
+  `items`) or `dwell`. Targets are `{"id": …}` for any node (solid,
+  sketch, group, library instance, whole assembly) or
+  `{"assembly_id": …, "instance_id": …}` for one part inside an imported
+  STEP assembly. Vectors and pivots are in `frame` (`parent` default,
+  `local`, `world`). `start: after_previous` (default) waits for the
+  previous group; `with_previous` runs in parallel. `duration` (s,
+  default 1), `delay`, `easing` (`linear` / `ease_in_out`), `reversed`.
+- `apply_anim_pose` writes the pose at time `t` back into the model.
+- Verify with `query <file> --anim` (clips, each action's time span,
+  diagnostics) and `query <file> --clip <id> --t <seconds>` (local and
+  world `pos`, `rot_deg`, `scale` and matrix of every animated object).
+
+```json
+[
+  {"op": "anim_clip_add", "name": "Open", "as": "open"},
+  {"op": "anim_action_add", "clip_id": "$open", "targets": [{"id": "$door"}],
+   "motion": {"type": "rotate", "axis": [0, 0, 1], "angle_deg": -90, "pivot": [-282, -200, 0]}, "duration": 1.5},
+  {"op": "anim_action_add", "clip_id": "$open", "targets": [{"id": "$drawer"}],
+   "motion": {"type": "move", "delta": [0, -300, 0]}}
+]
+```
+
 ## Fixing errors
 
 With `--json`, failures come back as
@@ -267,6 +302,7 @@ the closest one and adapt:
 | `examples/flange.json` | disc, centre bore, circular `pattern` bolt holes | 1 solid, 80×80×10 mm, ≈42,726 mm³ |
 | `examples/sketch-extrude.json` | L-profile `add_sketch` + `extrude` | 1 solid + 1 sketch, 50×30×12 mm, ≈15,600 mm³ |
 | `examples/threaded-part.json` | named M6 hole spec, two `add_hole` | 1 solid, 40×30×15 mm, ≈17,450 mm³ |
+| `examples/cabinet-animation.json` | cabinet with a clip: left door swings 90°, then drawer 3 slides out | 7 solids, 1 clip of 2.5 s; at 2.5 s door `rot_deg` z −90, drawer 3 at y −310 |
 
 ## 中文摘要
 
@@ -289,6 +325,11 @@ the closest one and adapt:
 `"vertical_edges"`、`{"select":"faces_by_normal","normal":[0,0,1]}`
 等面 10 種、邊 10 種），以世界座標在執行當下解析，不受編號變動
 影響；單數選擇器平局回 `E_AMBIGUOUS`、複數選到 0 筆回
-`E_NOT_FOUND`。先用 `query --select top_face` 驗證選到哪些編號。`examples/` 內有五個可直接執行的範例
-（支架、盒體、法蘭、草圖擠出、螺紋孔），同名 `.md` 有預期物件數、
-外框尺寸與手算約略體積。
+`E_NOT_FOUND`。先用 `query --select top_face` 驗證選到哪些編號。動畫段落（0.32.0）：
+`anim_clip_add` 建段落、`anim_action_add` 加動作（move、rotate、scale、pose、dwell；
+目標寫 `{"id":…}` 或組裝零件 `{"assembly_id":…,"instance_id":…}`），與桌面、網頁版
+動畫分頁錄製的資料相同；段落不改模型位置，`apply_anim_pose` 才把某一秒的姿態寫回模型。
+用 `query --anim` 看段落與每筆動作的時間區間，`query --clip <id> --t <秒>` 看各物件姿態。
+`examples/` 內有六個可直接執行的範例
+（支架、盒體、法蘭、草圖擠出、螺紋孔、櫃子開門與抽屜動畫），同名 `.md` 有預期物件數、
+外框尺寸、手算約略體積或預期姿態。

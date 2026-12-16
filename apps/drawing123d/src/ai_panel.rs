@@ -772,6 +772,12 @@ impl App {
 
     /// 套用預覽：對活 session 執行同一批次，整批一筆 Undo。
     fn ai_apply_preview(&mut self) {
+        // 動畫錄製中只接受移動類指令；整批套用會繞過錄製
+        if self.anim.recording() {
+            let msg = self.tr("err.anim.rec_blocked").to_owned();
+            self.set_err(msg);
+            return;
+        }
         let Some(preview) = self.ai.preview.take() else {
             return;
         };
