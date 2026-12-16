@@ -96,6 +96,8 @@ pub(crate) struct AnimState {
     pub(crate) explode: Option<(f64, f64)>,
     /// 沿路徑移動的編輯狀態（M1c）。
     pub(crate) path: Option<crate::anim_path::PathEdit>,
+    /// 碰撞預覽的選項與最近一次結果（0.50.0 P1a）。
+    pub(crate) collide: crate::anim_collide::CollideUi,
 }
 
 impl AnimState {
@@ -479,12 +481,28 @@ impl App {
         };
         let total = clip_duration(clip);
         if self.anim.playing {
+            let before = self.anim.t;
             self.anim.clock += dt;
             let mode = clip.play.loop_mode;
             self.anim.t = clip_time(mode, total, self.anim.clock);
             if mode == LoopMode::Once && self.anim.clock >= total {
                 self.anim.playing = false;
                 self.anim.t = total;
+            }
+            // 碰到就停：這一幀越過最早接觸時間就停在那一刻
+            if let Some(tc) = self.anim.collide.stop_time(&clip.id, self.doc_rev) {
+                let (lo, hi) = (before.min(self.anim.t), before.max(self.anim.t));
+                if lo < tc - 1e-9 && tc <= hi + 1e-9 {
+                    self.anim.t = tc;
+                    self.anim.clock = tc;
+                    self.anim.playing = false;
+                    self.anim.collide.focus = self
+                        .anim
+                        .collide
+                        .result
+                        .as_ref()
+                        .and_then(|r| r.report.events.iter().position(|e| (e.t - tc).abs() < 1e-12));
+                }
             }
             ctx.request_repaint();
         }
@@ -589,6 +607,8 @@ impl App {
                     self.anim_timeline_ui(ui);
                     ui.separator();
                     self.anim_actions_ui(ui);
+                    ui.separator();
+                    self.anim_collide_ui(ui);
                 }
                 ui.separator();
                 self.anim_tools_ui(ui);

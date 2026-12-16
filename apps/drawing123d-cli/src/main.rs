@@ -2,7 +2,7 @@ mod cli;
 mod output;
 
 use automation::{
-    Api, ApiError, Code, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction, MaterialArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
+    Api, ApiError, CollideArgs, Code, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction, MaterialArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
 };
 use std::process::ExitCode;
 
@@ -116,6 +116,31 @@ fn main() -> ExitCode {
                     force: m.get_flag("force"),
                 })
             })
+        }
+        "collide" => {
+            let mut ignore = Vec::new();
+            let mut bad = None;
+            for p in m.get_many::<String>("ignore").into_iter().flatten() {
+                match p.split_once(':') {
+                    Some((a, b)) if !a.is_empty() && !b.is_empty() => ignore.push(vec![a.to_owned(), b.to_owned()]),
+                    _ => bad = Some(p.clone()),
+                }
+            }
+            match bad {
+                Some(p) => Err(ApiError::new(Code::Usage, format!("--ignore 寫法要是 A:B：{p}"))),
+                None => api.collide(&CollideArgs {
+                    file: text("file"),
+                    clip: text("clip"),
+                    ids: m.get_many::<String>("id").into_iter().flatten().cloned().collect(),
+                    from: m.get_one::<f64>("from").copied(),
+                    to: m.get_one::<f64>("to").copied(),
+                    tol: m.get_one::<f64>("tol").copied(),
+                    path_tol: m.get_one::<f64>("path_tol").copied(),
+                    shape: m.get_one::<String>("shape").cloned(),
+                    ignore,
+                    stop: m.get_flag("stop"),
+                }),
+            }
         }
         "material" => material_args(m).and_then(|a| api.material(&a)),
         other => Err(ApiError::new(Code::Unsupported, format!("尚未支援的指令：{other}"))),

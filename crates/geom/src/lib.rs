@@ -3,6 +3,7 @@ pub mod align;
 pub mod anim;
 pub mod app_dirs;
 pub mod b64;
+pub mod collide_plan;
 pub mod dx123;
 pub mod face_prim;
 pub mod glb;

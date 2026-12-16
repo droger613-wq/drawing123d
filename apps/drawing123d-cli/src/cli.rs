@@ -159,7 +159,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("mcp")
-                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint")
+                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/collide/lint")
                 .arg(
                     Arg::new("root")
                         .long("root")
@@ -225,6 +225,44 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("刪掉資料夾裡舊的影格與 frames.json 重新輸出"),
                 ),
+        )
+        .subcommand(
+            Command::new("collide")
+                .about("動畫碰撞預覽：沿一段動畫找每對零件的首次接觸時間、角度與位置")
+                .after_help(
+                    "計算與播放幀率無關：依路徑誤差細分，再收斂到接觸容差以內。\n\
+                     起始已重疊、起始貼合（允許的配合面）與運動中新接觸分開標示。\n\
+                     縮放改變、矩陣不是剛體、網格不封閉或中途取消的區間列為未驗證，不算安全通過。\n\
+                     全程相對靜止的配對不在這裡檢查，請用 lint 的干涉檢查。\n\
+                     例：drawing123d-cli collide cab.d123 --clip 開門 --ignore 門:門框 --stop",
+                )
+                .arg(file_arg())
+                .arg(Arg::new("clip").long("clip").required(true).value_name("段落").help("動畫段落 id 或名稱"))
+                .arg(Arg::new("id").long("id").action(ArgAction::Append).value_name("ID").help("只檢查這些實體（可重複）；省略＝全部可見實體"))
+                .arg(Arg::new("from").long("from").value_parser(clap::value_parser!(f64)).value_name("秒").help("查詢起點，預設 0"))
+                .arg(Arg::new("to").long("to").value_parser(clap::value_parser!(f64)).value_name("秒").help("查詢終點，預設段落長度"))
+                .arg(Arg::new("tol").long("tol").value_parser(clap::value_parser!(f64)).value_name("mm").help("接觸容差，預設 0.01"))
+                .arg(
+                    Arg::new("path_tol")
+                        .long("path-tol")
+                        .value_parser(clap::value_parser!(f64))
+                        .value_name("mm")
+                        .help("路徑細分容差，預設 0.01"),
+                )
+                .arg(
+                    Arg::new("shape")
+                        .long("shape")
+                        .value_parser(["mesh", "hull", "convex"])
+                        .help("碰撞形狀：mesh（預設，照外形，孔槽不會被填滿）、hull（凸包，較快但會填滿孔槽）、convex（多個凸形）"),
+                )
+                .arg(
+                    Arg::new("ignore")
+                        .long("ignore")
+                        .action(ArgAction::Append)
+                        .value_name("A:B")
+                        .help("忽略這對實體（可重複），只作用於這次查詢"),
+                )
+                .arg(Arg::new("stop").long("stop").action(ArgAction::SetTrue).help("碰到就停：只回報最早的接觸")),
         )
         .subcommand(material_command())
 }

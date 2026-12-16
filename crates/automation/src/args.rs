@@ -122,6 +122,34 @@ pub struct FramesArgs {
     pub force: bool,
 }
 
+/// 動畫碰撞預覽（0.50.0，P1a）：沿一段動畫找每對零件的首次接觸。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollideArgs {
+    pub file: String,
+    /// 動畫段落 id 或名稱。
+    pub clip: String,
+    /// 只檢查這些實體（最上層或內部 id）；省略＝全部可見實體。
+    #[serde(default)]
+    pub ids: Vec<String>,
+    /// 查詢起點（秒），預設 0。
+    pub from: Option<f64>,
+    /// 查詢終點（秒），預設段落長度。
+    pub to: Option<f64>,
+    /// 接觸容差 mm，預設 0.01。
+    pub tol: Option<f64>,
+    /// 路徑細分容差 mm，預設 0.01。
+    pub path_tol: Option<f64>,
+    /// 碰撞形狀：mesh（預設）、hull、convex。
+    pub shape: Option<String>,
+    /// 忽略的配對：[["門","牆"], …]，只作用於這次查詢。
+    #[serde(default)]
+    pub ignore: Vec<Vec<String>>,
+    /// 碰到就停：只回報最早的接觸。
+    #[serde(default)]
+    pub stop: bool,
+}
+
 /// lint 參數：門檻省略用預設（FDM 假設，見 `lint::LintOptions`），
 /// 設 0 停用該檢查。`interference` 省略＝自動（實體數不多才跑布林）。
 /// `strict` 只影響 CLI 結束碼（warning 也非 0），Api 本身忽略。

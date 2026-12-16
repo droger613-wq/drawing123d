@@ -69,6 +69,7 @@ fn print_text(command: &str, data: &Value) {
                 println!("動畫診斷 {} 項（詳見 --json 輸出）", d.len());
             }
         }
+        "collide" => print_collide(data),
         "export" => println!(
             "已輸出 {}（{}，{} 位元組）",
             data["out"].as_str().unwrap_or_default(),
@@ -420,4 +421,71 @@ fn print_error(e: &ApiError) {
     if let Some(hint) = &e.hint {
         eprintln!("提示：{hint}");
     }
+}
+
+/// 碰撞預覽的文字輸出：結論、各筆接觸與未驗證區間。
+fn print_collide(data: &Value) {
+    let f = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+    let name = |b: &Value| {
+        let n = b["name"].as_str().unwrap_or_default();
+        if n.is_empty() { b["id"].as_str().unwrap_or_default().to_owned() } else { n.to_owned() }
+    };
+    let verdict = match data["verdict"].as_str().unwrap_or_default() {
+        "contact" => "有接觸",
+        "no_contact" => "播放中沒有碰到",
+        _ => "未完全驗證（不算安全通過）",
+    };
+    println!(
+        "段落「{}」{:.3}–{:.3} 秒：{verdict}（{} 對零件、{} 段、{:.0} ms）",
+        data["clip"]["name"].as_str().unwrap_or_default(),
+        f(&data["t0"]),
+        f(&data["t1"]),
+        data["stats"]["pairs"],
+        data["stats"]["segments"],
+        f(&data["stats"]["elapsed_ms"]),
+    );
+    for e in data["events"].as_array().into_iter().flatten() {
+        let kind = match e["kind"].as_str().unwrap_or_default() {
+            "initial_overlap" => "起始重疊",
+            "initial_touch" => "起始貼合",
+            _ => "接觸",
+        };
+        let mut line = format!(
+            "  {:.4} 秒 {kind}：{} ↔ {}（{} 轉 {:.3}°、移 {:.3} mm）",
+            f(&e["t"]),
+            name(&e["a"]),
+            name(&e["b"]),
+            name(&e["a"]),
+            f(&e["a_motion"]["angle_deg"]),
+            f(&e["a_motion"]["travel_mm"]),
+        );
+        if let Some(p) = e["point"].as_array() {
+            line.push_str(&format!(" 位置 ({:.2}, {:.2}, {:.2})", f(&p[0]), f(&p[1]), f(&p[2])));
+        }
+        if let Some(d) = e["depth"].as_f64() {
+            line.push_str(&format!(" 深 {d:.3} mm"));
+        }
+        println!("{line}");
+    }
+    for l in data["limitations"].as_array().into_iter().flatten() {
+        let why = match l["code"].as_str().unwrap_or_default() {
+            "scale_change" => "縮放改變",
+            "not_rigid" => "矩陣不是剛體",
+            "open_mesh" => "網格不封閉，只檢查表面",
+            "no_mesh" => "沒有可用網格",
+            "unsupported" => "形狀組合不支援",
+            "cancelled" => "已取消",
+            other => other,
+        };
+        let who = if l["body"].is_object() { name(&l["body"]) } else { String::new() };
+        println!("  未驗證 {:.3}–{:.3} 秒 {who}：{why}", f(&l["t0"]), f(&l["t1"]));
+    }
+    println!(
+        "  方法：{}，形狀 {}，接觸容差 {} mm，路徑容差 {} mm，三角化弦高 {} mm",
+        data["method"]["engine"].as_str().unwrap_or_default(),
+        data["method"]["shape"].as_str().unwrap_or_default(),
+        data["method"]["contact_tol"],
+        data["method"]["path_tol"],
+        data["method"]["linear"],
+    );
 }

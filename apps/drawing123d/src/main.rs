@@ -2,6 +2,7 @@
 //! Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
 
 mod ai_panel;
+mod anim_collide;
 mod anim_ctrl;
 mod anim_export_ui;
 mod anim_frames;
@@ -823,6 +824,9 @@ impl App {
                 }
                 WorkerDone::SolidPartStep { request_id, result } => {
                     self.solid_part_step_done(request_id, result);
+                }
+                WorkerDone::Collide { request_id, result } => {
+                    self.anim_collide_done(request_id, result);
                 }
                 WorkerDone::SketchRegions { sig, result } => {
                     self.requested_regions.remove(&sig);
@@ -4486,6 +4490,7 @@ impl eframe::App for App {
         if let Some(stage) = vp_rect_for_prompt {
             self.picked_hole_overlay_ui(&ctx, stage);
             self.anim_path_overlay_ui(&ctx, stage);
+            self.anim_collide_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
             self.hole_props_ui(&ctx, stage);
             // 物件樹、屬性、零件庫、共用孔、螺紋孔都在左右停靠面板（dock.rs），

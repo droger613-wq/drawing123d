@@ -34,6 +34,7 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 動畫錄製（0.32）：工具列「動畫」打開動畫分頁，按「開始錄製」後照平常方式平移、旋轉、縮放、對齊、面貼附或在屬性面板改值，每一步自動記成一筆動作（旋轉保留方向與超過 360° 的角度）；停止後模型回到錄製前的位置，整段一筆復原，錄製中的復原／重做只作用在剛錄的步驟；可接續錄製、播放預覽（一次／循環／往返、拖曳時間、歸位，不改模型）、「設為目前位置」把某一秒的姿態寫回模型；STEP 組裝可只移動其中一個零件；動畫分頁有段落清單（改名、複製、刪除、排序、產生反向段落）、時間軸（點選跳到某一秒）、動作清單（多選後上下移、反向、複製、貼到選取物件、合併／解除合併、暫停、刪除）與動作編輯器（起始規則「與上一步同時／前組完成後」、延遲、時長、速度曲線、參照座標、數值），每筆動作各自調速度；目標被刪除時標示失效並可重新指定；「爆炸圖轉動畫」把爆炸圖變成可編輯的段落（不改爆炸百分比，改設定後可重新產生）；「更新動畫起始姿態」以模型目前位置為起點；「沿路徑移動」在畫面上依序點草圖的線、弧或曲線組成路徑，可跨多張草圖、不同平面，段落可調順序、反轉走向、插入直線補段或自動串接，斷開時標出第幾段、相距多少（不自動補線），可選對齊起點或保留目前偏移、維持方向或沿切線轉向，改草圖後路徑跟著變；指令列 `anim_clip_add`／`anim_action_add`／`anim_path_add` 建立同樣的段落，`anim_action_edit`、`anim_group`、`anim_clip_reverse`、`anim_from_explode` 等指令可做同樣的編輯，`query --anim`、`query --clip <id> --t <秒>` 查排程與姿態
 - 動畫輸出（0.32）：「匯出…」選 HTML，或在動畫分頁按「匯出 HTML…」，勾選要放的段落（單段或多段）與播放器語言，存成一個 HTML 檔：模型、動畫與 three.js 播放器都在檔案裡，斷網直接用瀏覽器開就能旋轉、播放、暫停、重播、拖曳時間軸與切換段落；匯出 GLB 時可勾段落輸出含 glTF 動畫的 GLB（保留父子階層、重複零件共用網格、公尺 Y 朝上），全部取消就是原本的靜態 GLB；指令列 `export --out a.html`、`export --out a.glb --clip all` 輸出同樣的檔案
 - PNG 連續圖（0.32）：動畫分頁按「輸出連續圖…」，選段落、每秒格數（30、29.97 或 30000/1001）與尺寸，用目前的 3D 畫面（同樣的鏡頭、材質與光線，不含選取框、控制把手與提示）逐格輸出 `frame_0001.png` 起的 PNG 與 `frames.json`，可再用剪輯軟體或 ffmpeg 合成影片；第 i 格在 i/fps 秒、不含結尾（5 秒 30 fps 是 150 格）；桌面版存進以段落命名的資料夾，中斷後同設定再輸出會檢查已完成的圖並補做缺的，設定不同另開新資料夾、不動舊檔；網頁版打包成 ZIP 下載（很大時分成幾包），關掉分頁後不能接續；指令列 `frames` 不用 GPU 輸出同樣的檔名與紀錄
+- 動畫碰撞檢查：動畫分頁「碰撞檢查」沿選中的段落找零件第一次碰到的時間、旋轉角度、移動距離與接觸位置（門開到幾度會撞牆、抽屜拉多遠會卡到），點結果跳到那一刻並在畫面標出接觸點；接觸距離可調（預設 0.01 mm），「碰到就停」只找最早的接觸、播放經過時自動停下；起始就重疊、起始貼合（像鉸鏈）和播放中新的接觸分開列出，可逐對忽略；形狀預設三角網格（精確，銷穿過槽口不誤報），凸包較快但會誤報；過程有縮放或不是純移動旋轉的區段列為「未驗證」、取消也一樣，不會當成安全通過；結果和每秒格數無關（不是逐格取樣）；在背景執行可取消；網頁版只有單一執行緒，按下後畫面會停到算完；指令列 `collide` 與 MCP 工具 `collide` 輸出同樣的 JSON
 - 讀取舊版 `.123dx` 檔案
 - 量測與尺寸標註
 - 單位切換：狀態列按鈕切換 mm／cm／m／km／in／ft／mi（內部幾何永遠 mm、每文件記住單位、輸入可加後綴如 `2in`）；STL 匯入假設單位與匯出單位、SVG／DXF 匯出跟隨顯示單位、STEP 維持 mm 宣告
@@ -90,6 +91,7 @@ drawing123d-cli query result.d123 --clip clip_15 --t 2.5             # 動畫在
 drawing123d-cli export result.d123 --out result.html                 # 離線動畫播放檔（全部段落；--lang en 英文介面）
 drawing123d-cli export result.d123 --out result.glb --clip all       # 含動畫的 GLB（--clip 可重複，填 id 或名稱）
 drawing123d-cli frames result.d123 --clip clip_15 --out frames      # PNG 連續圖（預設 30 fps、1280x720；ffmpeg -framerate 30 -i frames/frame_%04d.png out.mp4）
+drawing123d-cli collide result.d123 --clip 開門                     # 動畫碰撞檢查：第一次接觸的時間、角度、位置（--tol、--ignore A:B、--stop、--json）
 ```
 
 `drawing123d-cli ops` 會列出全部操作，`drawing123d-cli --help` 有完整說明。
@@ -108,7 +110,7 @@ Drawing123D 有三種 AI 畫圖方式：桌面版內建 AI 面板、MCP server�
 另外三項 0.28.0 新增：
 
 - **內建 AI 面板（桌面版）**：工具列「AI 畫圖」開啟右側面板。支援 OpenAI 相容協定（自訂 base URL，可接 OpenAI、Gemini 相容端點、DeepSeek、Groq、OpenRouter、本機 Ollama／LM Studio 等）與 Anthropic 原生協定，無預設供應商，服務網址與模型由你填；API key 存入作業系統鑰匙圈（Windows 認證管理員／macOS 鑰匙圈／Linux Secret Service），不寫入專案檔，本機服務可留空。描述模型後，AI 產生的 ops 會先試跑並顯示預覽（摘要、幾何檢查、預覽圖與 token 用量），按「套用」才寫入，整批一次復原可退回；出錯自動回饋 AI 修正重試。網頁版第一期不支援面板（入口會顯示原因）。
-- **MCP server**：`drawing123d-cli mcp [--root DIR]` 以 stdio 提供 MCP 工具（new／info／run／query／ops／export／snapshot／frames／lint），Claude Code、Claude Desktop 等 MCP 用戶端可直接連線畫圖；`--root` 是檔案沙箱（預設目前目錄），路徑逃逸會被拒絕。設定範例見 `skills/drawing123d/SKILL.md` 的 MCP 章節。
+- **MCP server**：`drawing123d-cli mcp [--root DIR]` 以 stdio 提供 MCP 工具（new／info／run／query／ops／export／snapshot／frames／collide／lint），Claude Code、Claude Desktop 等 MCP 用戶端可直接連線畫圖；`--root` 是檔案沙箱（預設目前目錄），路徑逃逸會被拒絕。設定範例見 `skills/drawing123d/SKILL.md` 的 MCP 章節。
 - **語意選擇器與幾何檢查（lint）**：圓角／倒角／薄殼／推拉面／邊微調可用 `top_face`、`vertical_edges`、`face_near` 等語意名稱選面選邊（`query --select` 可先驗證）；`drawing123d-cli lint <file>`（或面板檢查按鈕）報告薄壁（raycast 量測）、干涉（布林交集確認）、小圓角／小孔、非水密、重名等問題，只報告不阻擋，門檻可覆寫、`--strict` 時警告也回非零結束碼。
 
 ### 指令列工具在哪裡

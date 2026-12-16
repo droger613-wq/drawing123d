@@ -63,7 +63,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 
 
 <!-- BEGIN RUST PACKAGES（由 tools/gen-notices.ps1 產生，請勿手改此區段） -->
-共 528 個外部 Rust 套件（依名稱排序）。
+共 606 個外部 Rust 套件（依名稱排序）。
 
 | 套件 | 版本 | 授權 |
 |---|---|---|
@@ -78,11 +78,12 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | accesskit_windows | 0.35.2 | MIT OR Apache-2.0 |
 | accesskit_winit | 0.34.2 | Apache-2.0 |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| aes | 0.8.4 | MIT OR Apache-2.0 |
 | ahash | 0.8.15 | MIT OR Apache-2.0 |
 | allocator-api2 | 0.2.22 | MIT OR Apache-2.0 |
-| android_system_properties | 0.1.7 | MIT OR Apache-2.0 |
 | android-activity | 0.6.1 | MIT OR Apache-2.0 |
 | android-properties | 0.2.2 | MIT |
+| android_system_properties | 0.1.7 | MIT OR Apache-2.0 |
 | anstyle | 1.0.15 | MIT OR Apache-2.0 |
 | anyhow | 1.0.105 | MIT OR Apache-2.0 |
 | approx | 0.5.1 | Apache-2.0 |
@@ -110,11 +111,14 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | autocfg | 1.5.1 | Apache-2.0 OR MIT |
 | aws-lc-rs | 1.19.0 | ISC AND (Apache-2.0 OR ISC) |
 | aws-lc-sys | 0.47.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) |
+| base64 | 0.23.1 | MIT OR Apache-2.0 |
 | bit-set | 0.10.0 | Apache-2.0 OR MIT |
 | bit-vec | 0.9.1 | Apache-2.0 OR MIT |
 | bitflags | 1.3.2 | MIT/Apache-2.0 |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
+| block-buffer | 0.10.4 | MIT OR Apache-2.0 |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 |
+| block-padding | 0.3.3 | MIT OR Apache-2.0 |
 | block2 | 0.5.1 | MIT |
 | block2 | 0.6.2 | MIT |
 | blocking | 1.7.0 | Apache-2.0 OR MIT |
@@ -128,10 +132,12 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | calloop | 0.14.5 | MIT |
 | calloop-wayland-source | 0.3.0 | MIT |
 | calloop-wayland-source | 0.4.1 | MIT |
+| cbc | 0.1.2 | MIT OR Apache-2.0 |
 | cc | 1.12.0 | MIT OR Apache-2.0 |
-| cfg_aliases | 0.2.2 | MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
+| cfg_aliases | 0.2.2 | MIT |
 | cgl | 0.3.2 | MIT / Apache-2.0 |
+| cipher | 0.4.4 | MIT OR Apache-2.0 |
 | clap | 4.6.10 | MIT OR Apache-2.0 |
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 |
 | clap_lex | 1.1.2 | MIT OR Apache-2.0 |
@@ -142,15 +148,21 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | color | 0.3.3 | Apache-2.0 OR MIT |
 | combine | 4.6.9 | MIT |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
+| console_error_panic_hook | 0.1.7 | Apache-2.0/MIT |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT |
+| cookie | 0.18.4 | MIT OR Apache-2.0 |
+| cookie_store | 0.22.1 | MIT OR Apache-2.0 |
 | core-foundation | 0.9.4 | MIT OR Apache-2.0 |
+| core-foundation | 0.10.1 | MIT OR Apache-2.0 |
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | core-graphics | 0.23.2 | MIT OR Apache-2.0 |
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 |
+| cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crunchy | 0.2.4 | MIT |
+| crypto-common | 0.1.7 | MIT OR Apache-2.0 |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib |
 | curvo | 0.3.3 | MIT |
@@ -161,6 +173,10 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | dashu-base | 0.5.1 | MIT OR Apache-2.0 |
 | dashu-int | 0.5.1 | MIT OR Apache-2.0 |
 | dashu-ratio | 0.5.1 | MIT OR Apache-2.0 |
+| dbus | 0.9.12 | Apache-2.0/MIT |
+| dbus-secret-service | 4.2.1 | MIT OR Apache-2.0 |
+| deranged | 0.5.9 | MIT OR Apache-2.0 |
+| digest | 0.10.7 | MIT OR Apache-2.0 |
 | digest | 0.11.3 | MIT OR Apache-2.0 |
 | dispatch | 0.2.0 | MIT |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT |
@@ -168,17 +184,19 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | dlib | 0.5.3 | MIT |
 | document-features | 0.2.12 | MIT OR Apache-2.0 |
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 |
+| downcast-rs | 2.0.2 | MIT OR Apache-2.0 |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | ecolor | 0.38.0 | MIT OR Apache-2.0 |
 | eframe | 0.38.0 | MIT OR Apache-2.0 |
 | egui | 0.38.0 | MIT OR Apache-2.0 |
-| egui_glow | 0.38.0 | MIT OR Apache-2.0 |
-| egui_system_font_provider | 0.38.0 | MIT OR Apache-2.0 |
 | egui-wgpu | 0.38.0 | MIT OR Apache-2.0 |
 | egui-winit | 0.38.0 | MIT OR Apache-2.0 |
+| egui_glow | 0.38.0 | MIT OR Apache-2.0 |
+| egui_system_font_provider | 0.38.0 | MIT OR Apache-2.0 |
 | either | 1.19.0 | MIT OR Apache-2.0 |
 | emath | 0.38.0 | MIT OR Apache-2.0 |
+| ena | 0.14.4 | MIT OR Apache-2.0 |
 | endi | 1.1.1 | MIT |
 | enumflags2 | 0.7.12 | MIT OR Apache-2.0 |
 | enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 |
@@ -204,8 +222,10 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | foldhash | 0.2.0 | Zlib |
 | font-types | 0.12.7 | MIT OR Apache-2.0 |
 | fontique | 0.13.0 | Apache-2.0 OR MIT |
+| foreign-types | 0.3.2 | MIT/Apache-2.0 |
 | foreign-types | 0.5.0 | MIT/Apache-2.0 |
 | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 |
+| foreign-types-shared | 0.1.1 | MIT/Apache-2.0 |
 | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
 | fs_extra | 1.3.0 | MIT |
@@ -213,9 +233,11 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | futures-io | 0.3.34 | MIT OR Apache-2.0 |
 | futures-lite | 2.7.0 | Apache-2.0 OR MIT |
 | futures-macro | 0.3.34 | MIT OR Apache-2.0 |
+| futures-sink | 0.3.34 | MIT OR Apache-2.0 |
 | futures-task | 0.3.34 | MIT OR Apache-2.0 |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 |
 | gauss-quad | 0.3.2 | MIT OR Apache-2.0 |
+| generic-array | 0.14.7 | MIT |
 | geo | 0.33.1 | MIT OR Apache-2.0 |
 | geo-types | 0.7.21 | MIT OR Apache-2.0 |
 | geographiclib-rs | 0.2.7 | MIT |
@@ -229,13 +251,14 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | glam | 0.32.1 | MIT OR Apache-2.0 |
 | glam | 0.33.12 | MIT OR Apache-2.0 |
 | glam | 0.34.3 | MIT OR Apache-2.0 |
+| glamx | 0.3.1 | MIT OR Apache-2.0 |
 | glifo | 0.5.0 | Apache-2.0 OR MIT |
 | glow | 0.17.0 | MIT OR Apache-2.0 OR Zlib |
 | glutin | 0.32.3 | Apache-2.0 |
+| glutin-winit | 0.5.0 | MIT |
 | glutin_egl_sys | 0.7.1 | Apache-2.0 |
 | glutin_glx_sys | 0.6.1 | Apache-2.0 |
 | glutin_wgl_sys | 0.6.1 | Apache-2.0 |
-| glutin-winit | 0.5.0 | MIT |
 | gpu-allocator | 0.28.0 | MIT OR Apache-2.0 |
 | guillotiere | 0.7.0 | MIT/Apache-2.0 |
 | half | 2.7.1 | MIT OR Apache-2.0 |
@@ -247,6 +270,10 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | heapless | 0.8.0 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
+| hkdf | 0.12.4 | MIT OR Apache-2.0 |
+| hmac | 0.12.1 | MIT OR Apache-2.0 |
+| http | 1.6.0 | MIT OR Apache-2.0 |
+| httparse | 1.10.1 | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
 | i_float | 1.16.0 | MIT |
 | i_key_sort | 0.10.3 | MIT |
@@ -264,6 +291,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT |
 | image | 0.25.10 | MIT OR Apache-2.0 |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
+| inout | 0.1.4 | MIT OR Apache-2.0 |
 | itertools | 0.15.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | jni | 0.22.4 | MIT OR Apache-2.0 |
@@ -273,17 +301,20 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 |
 | jobserver | 0.1.35 | MIT OR Apache-2.0 |
 | js-sys | 0.3.107 | MIT OR Apache-2.0 |
-| khronos_api | 3.1.0 | Apache-2.0 |
+| keyring | 3.6.3 | MIT OR Apache-2.0 |
 | khronos-egl | 6.0.0 | MIT/Apache-2.0 |
+| khronos_api | 3.1.0 | Apache-2.0 |
 | kurbo | 0.13.1 | Apache-2.0 OR MIT |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
+| libdbus-sys | 0.2.7 | Apache-2.0/MIT |
 | libloading | 0.8.9 | ISC |
 | libm | 0.2.16 | MIT |
 | libredox | 0.1.25 | MIT |
 | linebender_resource_handle | 0.1.1 | Apache-2.0 OR MIT |
 | link-cplusplus | 1.0.12 | MIT OR Apache-2.0 |
-| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| linux-keyutils | 0.2.6 | Apache-2.0 OR MIT |
 | linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
+| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | litemap | 0.8.3 | Unicode-3.0 |
 | litrs | 1.1.0 | MIT OR Apache-2.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
@@ -305,16 +336,21 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | ndk | 0.9.0 | MIT OR Apache-2.0 |
 | ndk-context | 0.1.1 | MIT OR Apache-2.0 |
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
+| nix | 0.29.0 | MIT |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
 | nom | 8.0.0 | MIT |
-| num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
-| num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
+| num | 0.4.3 | MIT OR Apache-2.0 |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |
+| num-conv | 0.2.2 | MIT OR Apache-2.0 |
+| num-derive | 0.5.1 | MIT OR Apache-2.0 |
 | num-integer | 0.1.47 | MIT OR Apache-2.0 |
+| num-iter | 0.1.46 | MIT OR Apache-2.0 |
 | num-modular | 0.6.5 | Apache-2.0 |
 | num-rational | 0.4.2 | MIT OR Apache-2.0 |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 |
+| num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
+| num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | objc-sys | 0.3.5 | MIT |
 | objc2 | 0.5.3 | MIT |
 | objc2 | 0.6.5 | MIT |
@@ -344,6 +380,10 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-user-notifications | 0.2.2 | MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
+| openssl | 0.10.82 | Apache-2.0 |
+| openssl-macros | 0.1.2 | MIT OR Apache-2.0 |
+| openssl-src | 300.6.1+3.6.3 | MIT/Apache-2.0 |
+| openssl-sys | 0.9.118 | MIT |
 | orbclient | 0.3.55 | MIT |
 | ordered-float | 5.5.1 | MIT |
 | ordered-stream | 0.2.0 | MIT OR Apache-2.0 |
@@ -353,6 +393,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
 | parlance | 0.1.2 | Apache-2.0 OR MIT |
+| parry3d-f64 | 0.31.1 | Apache-2.0 |
 | paste | 1.0.15 | MIT OR Apache-2.0 |
 | peniko | 0.6.1 | Apache-2.0 OR MIT |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
@@ -376,6 +417,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT |
 | portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT |
 | potential_utf | 0.1.6 | Unicode-3.0 |
+| powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 |
 | presser | 0.3.1 | MIT OR Apache-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
@@ -387,11 +429,14 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | r-efi | 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
-| rand | 0.10.4 | MIT OR Apache-2.0 |
+| rand | 0.8.8 | MIT OR Apache-2.0 |
 | rand | 0.9.5 | MIT OR Apache-2.0 |
+| rand | 0.10.4 | MIT OR Apache-2.0 |
+| rand_chacha | 0.3.1 | MIT OR Apache-2.0 |
 | rand_chacha | 0.9.0 | MIT OR Apache-2.0 |
-| rand_core | 0.10.1 | MIT OR Apache-2.0 |
+| rand_core | 0.6.4 | MIT OR Apache-2.0 |
 | rand_core | 0.9.5 | MIT OR Apache-2.0 |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 |
 | rand_pcg | 0.10.3 | MIT OR Apache-2.0 |
 | rand_xoshiro | 0.7.0 | MIT OR Apache-2.0 |
 | range-alloc | 0.1.5 | MIT OR Apache-2.0 |
@@ -406,11 +451,12 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | rfd | 0.18.0 | MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
 | robust | 1.2.0 | MIT OR Apache-2.0 |
-| roxmltree | 0.21.2 | MIT OR Apache-2.0 |
+| roxmltree | 0.21.3 | MIT OR Apache-2.0 |
 | rstar | 0.12.2 | MIT OR Apache-2.0 |
-| rustc_version | 0.4.1 | MIT OR Apache-2.0 |
+| rstar | 0.13.1 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |
+| rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | rustls | 0.23.48 | Apache-2.0 OR ISC OR MIT |
@@ -423,6 +469,10 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
 | scratch | 1.0.9 | MIT OR Apache-2.0 |
 | sctk-adwaita | 0.10.1 | MIT |
+| secret-service | 4.0.0 | MIT OR Apache-2.0 |
+| security-framework | 2.11.1 | MIT OR Apache-2.0 |
+| security-framework | 3.7.0 | MIT OR Apache-2.0 |
+| security-framework-sys | 2.17.0 | MIT OR Apache-2.0 |
 | self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only |
 | semver | 1.0.28 | MIT OR Apache-2.0 |
 | send_wrapper | 0.6.0 | MIT/Apache-2.0 |
@@ -432,13 +482,15 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | serde_json | 1.0.154 | MIT OR Apache-2.0 |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 |
 | serde_spanned | 1.1.3 | MIT OR Apache-2.0 |
+| sha1 | 0.10.7 | MIT OR Apache-2.0 |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | sha2 | 0.11.3 | MIT OR Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
 | sif-itree | 0.4.1 | MIT OR Apache-2.0 |
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 |
 | simba | 0.10.2 | Apache-2.0 |
-| simd_cesu8 | 1.2.0 | Apache-2.0 OR MIT |
 | simd-adler32 | 0.3.10 | MIT |
+| simd_cesu8 | 1.2.0 | Apache-2.0 OR MIT |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | skrifa | 0.49.0 | MIT OR Apache-2.0 |
@@ -468,6 +520,9 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | thiserror-impl | 1.0.69 | MIT OR Apache-2.0 |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
 | tiff | 0.11.3 | MIT |
+| time | 0.3.55 | MIT OR Apache-2.0 |
+| time-core | 0.1.9 | MIT OR Apache-2.0 |
+| time-macros | 0.2.32 | MIT OR Apache-2.0 |
 | tiny-skia | 0.11.4 | BSD-3-Clause |
 | tiny-skia-path | 0.11.4 | BSD-3-Clause |
 | tinystr | 0.8.5 | Unicode-3.0 |
@@ -491,10 +546,14 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
 | untrusted | 0.9.0 | ISC |
+| ureq | 3.5.2 | MIT OR Apache-2.0 |
+| ureq-proto | 0.7.2 | MIT OR Apache-2.0 |
 | url | 2.5.9 | MIT OR Apache-2.0 |
-| utf_types | 1.0.0 | Apache-2.0 OR MIT |
+| utf8-zero | 0.8.1 | MIT OR Apache-2.0 |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT |
 | uuid | 1.29.3 | Apache-2.0 OR MIT |
+| vcpkg | 0.2.15 | MIT/Apache-2.0 |
 | vello_common | 0.4.0 | Apache-2.0 OR MIT |
 | vello_cpu | 0.4.0 | Apache-2.0 OR MIT |
 | version_check | 0.9.5 | MIT/Apache-2.0 |
@@ -534,29 +593,40 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | wide | 1.7.1 | Zlib OR Apache-2.0 OR MIT |
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.62.2 | MIT OR Apache-2.0 |
-| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
-| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 |
-| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 |
-| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
-| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 |
-| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 |
-| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
-| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 |
 | windows-collections | 0.3.2 | MIT OR Apache-2.0 |
 | windows-core | 0.62.2 | MIT OR Apache-2.0 |
 | windows-future | 0.3.2 | MIT OR Apache-2.0 |
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |
-| windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
-| windows-sys | 0.101.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.52.0 | MIT OR Apache-2.0 |
+| windows-sys | 0.59.0 | MIT OR Apache-2.0 |
+| windows-sys | 0.60.2 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 |
 | windows-targets | 0.52.6 | MIT OR Apache-2.0 |
+| windows-targets | 0.53.5 | MIT OR Apache-2.0 |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 |
+| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
+| windows_aarch64_gnullvm | 0.53.1 | MIT OR Apache-2.0 |
+| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 |
+| windows_aarch64_msvc | 0.53.1 | MIT OR Apache-2.0 |
+| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 |
+| windows_i686_gnu | 0.53.1 | MIT OR Apache-2.0 |
+| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
+| windows_i686_gnullvm | 0.53.1 | MIT OR Apache-2.0 |
+| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 |
+| windows_i686_msvc | 0.53.1 | MIT OR Apache-2.0 |
+| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 |
+| windows_x86_64_gnu | 0.53.1 | MIT OR Apache-2.0 |
+| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
+| windows_x86_64_gnullvm | 0.53.1 | MIT OR Apache-2.0 |
+| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 |
+| windows_x86_64_msvc | 0.53.1 | MIT OR Apache-2.0 |
 | winit | 0.30.13 | Apache-2.0 |
 | winnow | 1.0.5 | MIT |
 | wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -567,24 +637,29 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 |
 | xattr | 1.7.0 | MIT OR Apache-2.0 |
 | xcursor | 0.3.12 | MIT |
+| xdg-home | 1.3.0 | MIT |
 | xkbcommon-dl | 0.4.2 | MIT |
 | xkeysym | 0.2.1 | MIT OR Apache-2.0 OR Zlib |
 | xml-rs | 0.8.29 | MIT |
 | yeslogic-fontconfig-sys | 6.0.2 | MIT |
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
+| zbus | 4.4.0 | MIT |
 | zbus | 5.19.0 | MIT |
-| zbus_macros | 5.19.0 | MIT |
-| zbus_names | 4.3.5 | MIT |
-| zbus_xml | 5.2.1 | MIT |
 | zbus-lockstep | 0.5.2 | MIT |
 | zbus-lockstep-macros | 0.5.2 | MIT |
+| zbus_macros | 4.4.0 | MIT |
+| zbus_macros | 5.19.0 | MIT |
+| zbus_names | 3.0.0 | MIT |
+| zbus_names | 4.3.5 | MIT |
+| zbus_xml | 5.2.1 | MIT |
 | zcheapstr | 1.4.0 | MIT |
 | zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zerofrom | 0.1.8 | Unicode-3.0 |
 | zerofrom-derive | 0.1.8 | Unicode-3.0 |
 | zeroize | 1.9.2 | Apache-2.0 OR MIT |
+| zeroize_derive | 1.5.0 | Apache-2.0 OR MIT |
 | zerotrie | 0.2.5 | Unicode-3.0 |
 | zerovec | 0.11.9 | Unicode-3.0 |
 | zerovec-derive | 0.11.7 | Unicode-3.0 |
@@ -592,8 +667,11 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | zmij | 1.0.23 | MIT |
 | zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib |
+| zvariant | 4.2.0 | MIT |
 | zvariant | 5.15.1 | MIT |
+| zvariant_derive | 4.2.0 | MIT |
 | zvariant_derive | 5.15.1 | MIT |
+| zvariant_utils | 2.1.0 | MIT |
 | zvariant_utils | 4.2.0 | MIT |
 <!-- END RUST PACKAGES -->
 

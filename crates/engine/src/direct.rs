@@ -1262,6 +1262,14 @@ pub enum WorkerTask {
         linear: f64,
         html: Option<crate::anim_export::HtmlOpts>,
     },
+    /// 動畫碰撞預覽（0.50.0 P1a）。三角化在背景工作做，沿時間軸的搜尋
+    /// 桌面版另開執行緒跑，不擋後面的三角化；網頁版在同一處依序跑。
+    Collide {
+        request_id: u64,
+        plan: std::sync::Arc<geom::collide_plan::CollidePlan>,
+        opts: collide::CollideOpts,
+        ctl: std::sync::Arc<collide::Control>,
+    },
 }
 
 pub enum WorkerDone {
@@ -1324,6 +1332,10 @@ pub enum WorkerDone {
         bytes: Vec<u8>,
         message: String,
     },
+    Collide {
+        request_id: u64,
+        result: Result<collide::CollideReport, String>,
+    },
 }
 
 pub struct KernelWorker {
@@ -1335,7 +1347,30 @@ pub struct KernelWorker {
     kernel: OcctManifoldKernel,
     #[cfg(target_arch = "wasm32")]
     queue: std::collections::VecDeque<WorkerDone>,
+    #[cfg(target_arch = "wasm32")]
+    shapes: collide::run::ShapeCache,
     pending: usize,
+}
+
+/// 碰撞預覽的第一步（三角化、建形狀），需要幾何核心；回傳之後在別處跑的搜尋。
+fn collide_prepare(
+    kernel: &mut OcctManifoldKernel,
+    cache: &mut collide::run::ShapeCache,
+    request_id: u64,
+    plan: std::sync::Arc<geom::collide_plan::CollidePlan>,
+    opts: collide::CollideOpts,
+    ctl: std::sync::Arc<collide::Control>,
+) -> Result<impl FnOnce() -> WorkerDone + Send + 'static, WorkerDone> {
+    match collide::run::prepare(kernel, &plan, &opts, &ctl, cache) {
+        Ok(prep) => Ok(move || WorkerDone::Collide {
+            request_id,
+            result: Ok(collide::run::run_prepared(&plan, prep, &opts, &ctl)),
+        }),
+        Err(e) => Err(WorkerDone::Collide {
+            request_id,
+            result: Err(e),
+        }),
+    }
 }
 
 fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerDone {
@@ -1740,6 +1775,20 @@ fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerD
                 }
             }
         }
+        // 正常由 `KernelWorker` 先攔下（要長期快取、桌面另開執行緒）；這裡只是讓
+        // 直接呼叫也能得到結果。
+        WorkerTask::Collide {
+            request_id,
+            plan,
+            opts,
+            ctl,
+        } => {
+            let mut cache = collide::run::ShapeCache::default();
+            match collide_prepare(kernel, &mut cache, request_id, plan, opts, ctl) {
+                Ok(run) => run(),
+                Err(done) => done,
+            }
+        }
     }
 }
 
@@ -1751,8 +1800,33 @@ impl KernelWorker {
             let (res_tx, rx) = mpsc::channel::<WorkerDone>();
             std::thread::spawn(move || {
                 let mut kernel = OcctManifoldKernel::new();
+                let mut shapes = collide::run::ShapeCache::default();
                 while let Ok(task) = req_rx.recv() {
-                    let done = run_worker_task(&mut kernel, task);
+                    let done = match task {
+                        WorkerTask::Collide {
+                            request_id,
+                            plan,
+                            opts,
+                            ctl,
+                        } => match collide_prepare(
+                            &mut kernel,
+                            &mut shapes,
+                            request_id,
+                            plan,
+                            opts,
+                            ctl,
+                        ) {
+                            Ok(run) => {
+                                let tx = res_tx.clone();
+                                std::thread::spawn(move || {
+                                    let _ = tx.send(run());
+                                });
+                                continue;
+                            }
+                            Err(done) => done,
+                        },
+                        task => run_worker_task(&mut kernel, task),
+                    };
                     if res_tx.send(done).is_err() {
                         break;
                     }
@@ -1765,6 +1839,7 @@ impl KernelWorker {
             Self {
                 kernel: OcctManifoldKernel::new(),
                 queue: std::collections::VecDeque::new(),
+                shapes: collide::run::ShapeCache::default(),
                 pending: 0,
             }
         }
@@ -1777,7 +1852,25 @@ impl KernelWorker {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let done = run_worker_task(&mut self.kernel, task);
+            let done = match task {
+                WorkerTask::Collide {
+                    request_id,
+                    plan,
+                    opts,
+                    ctl,
+                } => match collide_prepare(
+                    &mut self.kernel,
+                    &mut self.shapes,
+                    request_id,
+                    plan,
+                    opts,
+                    ctl,
+                ) {
+                    Ok(run) => run(),
+                    Err(done) => done,
+                },
+                task => run_worker_task(&mut self.kernel, task),
+            };
             self.queue.push_back(done);
             self.pending += 1;
         }

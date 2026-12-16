@@ -1,0 +1,13 @@
+[package]
+name = "collide"
+version = "0.32.0"
+edition = "2024"
+
+# 碰撞預覽與干涉檢查（0.50.0，規劃 P1）：以 Parry 做連續碰撞與距離查詢，
+# 三角化交給幾何核心。純 Rust，桌面與網頁共用。
+[dependencies]
+geom = { workspace = true }
+kernel-api = { workspace = true }
+parry3d-f64 = { workspace = true }
+serde = { workspace = true }
+web-time = { workspace = true }

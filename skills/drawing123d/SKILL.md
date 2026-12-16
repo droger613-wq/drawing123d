@@ -37,6 +37,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`); `--clip <id\|name\|all>` (repeatable) adds animation clips to a GLB, and `.html` writes one offline player file (all clips unless `--clip` picks some; `--lang zh-TW\|en`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style: PBR materials, environment background, no edges) |
 | `frames <file> --clip <id\|name> --out <dir>` | Render an animation clip as numbered PNG frames without a GPU (`--fps` default 30, also `29.97` or `30000/1001`; `--size` default 1280x720; `--view`, `--render`); writes `frame_0001.png`… and `frames.json`, keeps the camera fixed for the whole clip, resumes a matching earlier run and puts different settings in `<dir>-2`; `--force` redoes the folder |
+| `collide <file> --clip <id\|name>` | Animation collision check: finds when parts first touch while the clip plays, with time, angle, travel and contact point; `--tol` contact distance in mm (default 0.01), `--shape mesh\|hull\|convex` (default `mesh`, exact), `--ignore A:B` (repeatable), `--id` (repeatable) limits the parts, `--from`/`--to` limit the time, `--stop` keeps only the earliest contact; read-only |
 | `material <action>` | Personal material library, the same file the desktop app's “My Materials” uses (`--lib <file>` to use another): `list`; `check <files..>` (slot per image, suggested name, resolution advice, writes nothing to the library; `--preview p.png [--shape sphere|cube] [--force]` also renders the assembled material on a sphere or cube, like the desktop import preview); `import <files..>` (PNG/JPG, PBR zip, GLB; `--name`, `--size keep\|512\|1024\|2048` default = advice, `--scale <mm>`, `--slot file=slot`); `remove <id\|name>`; `export --out x.d123mat`; `merge <x.d123mat>`; `apply <file> --material <id\|name> --id <obj>...` with `--out` or `--in-place` (material is stored in the project); `add-from-file <file> --material <id\|name>` |
 
 ## Always check the ops catalog first
@@ -185,8 +186,8 @@ not reported.
 ## MCP server
 
 `drawing123d-cli mcp [--root DIR]` runs an MCP server over stdio with
-9 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
-`ops`, `export`, `snapshot`, `frames`, `lint`. Arguments match the CLI flags
+10 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
+`ops`, `export`, `snapshot`, `frames`, `collide`, `lint`. Arguments match the CLI flags
 (`run` takes the `ops` array directly, no file needed). All file paths
 are confined to the root directory (default: the working directory the
 server was started in); escaping it is an error. Tool failures return
@@ -335,6 +336,30 @@ built, unless you run `apply_anim_pose`.
   chosen size, without selection boxes, handles or hints. Desktop writes
   to a clip-named folder and resumes the same way; the web app downloads
   a ZIP (split above about 200 MB) and can't resume after the tab closes.
+- Collisions: `collide <file> --clip <id|name>` checks the clip for the
+  first time each pair of parts touches. It solves the motion between
+  poses exactly instead of sampling frames, so the answer does not depend
+  on fps and a fast part cannot pass through a thin plate unseen. The JSON
+  has `verdict` (`contact`, `no_contact`, or `unverified`), `events` (each
+  with `kind`, `a`/`b` (`id`, `name`), `t`, `point`, `normal`, `depth`, and
+  `a_motion`/`b_motion` with `angle_deg` and `travel_mm` since the start),
+  `limitations`, `method` (engine, shape, tolerances), and `stats`. Event
+  kinds keep three cases apart: `initial_overlap` (already intersecting at
+  the start, with `depth`), `initial_touch` (flush at the start, such as a
+  hinge; only re-contact after they separate is reported again), and
+  `contact` (new contact while playing). A pair within `--tol` counts as
+  touching. Parts that move together, or never move relative to each
+  other, are not compared. `unverified` means some span could not be
+  checked: a part scales or shears (`scale_change`, `not_rigid`), has no
+  mesh, or the check was cancelled; never read it as a pass. An open mesh
+  (`open_mesh`) is checked by its surface only. `--shape hull` is faster
+  but fills slots and holes, so a pin through a slot reports contact;
+  keep the default `mesh` for real clearances. Ignored pairs
+  (`--ignore A:B`, ids of solids or their groups) apply to this run only.
+  The desktop and web apps have Collision check in the Animation tab with
+  the same options; clicking a result jumps to that moment and marks the
+  contact point, and Stop at first contact also stops playback there. The
+  web app runs it on one thread, so the page waits until it finishes.
 
 ```json
 [
@@ -425,6 +450,14 @@ the closest one and adapt:
 另寫 `frames.json`；鏡頭整段固定，中斷後同設定再跑會檢查已完成的圖並補做缺的，
 設定不同另開 `<資料夾>-2`，`--force` 重做。桌面、網頁版動畫分頁的「輸出連續圖…」用實際
 3D 畫面的材質與光線輸出，不含選取框與控制把手；網頁版打包成 ZIP 下載，關掉分頁後不能接續。
+`collide <檔> --clip <段落>` 檢查動畫中零件第一次碰到的時間、角度、移動距離與接觸位置；
+在動作之間精確求解，不是逐格取樣，結果和每秒格數無關，薄板也不會被快速穿過而漏掉。
+`--tol` 接觸距離（mm，預設 0.01）、`--shape mesh|hull|convex`（預設 mesh 精確；hull 快但會
+把槽口填滿而誤報）、`--ignore A:B` 這次忽略的配對、`--id` 只檢查部分零件、`--from`／`--to`
+時間範圍、`--stop` 只留最早的接觸。`initial_overlap`（起始就重疊）、`initial_touch`（起始貼合，
+如鉸鏈）與 `contact`（播放中新的接觸）分開列；有縮放、不是純移動旋轉或被取消的區段列在
+`limitations`，結論是 `unverified`，不能當成安全通過。桌面、網頁版動畫分頁有同樣的「碰撞檢查」，
+點結果跳到那一刻並標出接觸點，「碰到就停」也會讓播放停在那裡；網頁版單執行緒，按下後畫面會停到算完。
 沿路徑移動用 `anim_path_add`：`segments` 依行進順序列出草圖圖元，可跨多張草圖、不同平面，
 斷開的地方回錯誤並說明第幾段、相距多少，不會自動補線，要接直線寫 `{"kind":"bridge"}`；
 `auto_extend` 自動往後串接相接的圖元，`auto_orient` 自動判斷每段走向；基準點預設是目標的

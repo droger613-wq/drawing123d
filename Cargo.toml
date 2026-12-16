@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/geom",
+  "crates/collide",
   "crates/kernel-api",
   "crates/cadrum",
   "crates/engine",
@@ -44,11 +45,14 @@ toml = { version = "1.2.3", default-features = false, features = ["parse", "serd
 i18n = { path = "crates/i18n" }
 curvo = "=0.3.3"
 nalgebra = "0.35"
+# 碰撞查詢（0.50.0 規劃 P1）；與 rapier3d-f64 0.36.1 用同一版
+parry3d-f64 = "0.31.1"
 fastrand = "2.5"
 meshfit = { path = "crates/meshfit" }
 nurbs = { path = "crates/nurbs" }
 cadrum = { path = "crates/cadrum", default-features = false }
 geom = { path = "crates/geom" }
+collide = { path = "crates/collide" }
 kernel-api = { path = "crates/kernel-api" }
 drawing123d-engine = { path = "crates/engine" }
 doc = { path = "crates/doc" }

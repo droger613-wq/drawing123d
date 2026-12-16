@@ -1,8 +1,8 @@
 //! MCP server（stdio、逐行 JSON-RPC 2.0，手寫零新依賴）。
 //!
 //! `dispatch` 是純函式：收一個 JSON-RPC 訊息 `Value`，回回應 `Value`
-//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 8 個：
-//! new/info/run/query/ops/export/snapshot/frames/lint，參數即 `args.rs` 各 struct。
+//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 10 個：
+//! new/info/run/query/ops/export/snapshot/frames/collide/lint，參數即 `args.rs` 各 struct。
 //!
 //! 錯誤映射：ApiError 是給模型看的領域錯誤，回 tool result 且
 //! `isError: true`，content 為 envelope JSON 文字、`structuredContent`
@@ -85,6 +85,7 @@ fn call_tool(api: &mut Api, params: &Value) -> Result<Value, (i64, String)> {
         "export" => Ok(tool_result(api.export(&parse::<ExportArgs>(args)?))),
         "lint" => Ok(tool_result(api.lint(&parse::<LintArgs>(args)?))),
         "frames" => Ok(tool_result(api.frames(&parse::<FramesArgs>(args)?))),
+        "collide" => Ok(tool_result(api.collide(&parse::<CollideArgs>(args)?))),
         "snapshot" => Ok(match api.snapshot(&parse::<SnapshotArgs>(args)?) {
             Ok((data, png)) => {
                 let env = envelope(&Ok(data));
@@ -262,6 +263,22 @@ pub fn tools_list() -> Value {
             }), &["file", "clip", "out"]),
         },
         {
+            "name": "collide",
+            "description": "Animation collision preview: for one clip, find each pair of solids' first contact (time in clip seconds, rotation angle and travel of each part since the query start, contact point and normal). Independent of playback fps: motion is subdivided by path error and refined to the contact tolerance. Reports initial_overlap, initial_touch (allowed mating) and contact separately. verdict is contact, no_contact, or unverified (scale changes, non-rigid matrices, open meshes or cancellation leave unchecked intervals; never treat unverified as safe). Pairs that never move relative to each other are skipped; check those with lint interference.",
+            "inputSchema": schema(json!({
+                "file": s(FILE),
+                "clip": s("Animation clip id or name"),
+                "ids": ids("Only check these solids (top-level or nested ids); default all visible solids"),
+                "from": num("Query start in clip seconds, default 0"),
+                "to": num("Query end in clip seconds, default clip length"),
+                "tol": num("Contact tolerance mm, default 0.01"),
+                "path_tol": num("Path subdivision tolerance mm, default 0.01"),
+                "shape": { "type": "string", "enum": ["mesh", "hull", "convex"], "description": "Collision shape: mesh (default, follows holes and slots), hull (fast, fills holes and slots), convex (convex decomposition)" },
+                "ignore": { "type": "array", "items": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 }, "description": "Pairs of solid ids to ignore for this query only, e.g. [[\"door\",\"frame\"]]" },
+                "stop": b("Stop at first contact: report only the earliest contact"),
+            }), &["file", "clip"]),
+        },
+        {
             "name": "lint",
             "description": "Geometry checks (report only, never blocks): thin walls (raycast-measured), interference (boolean), small features, watertightness, etc. Run after run; error-severity issues must be fixed, warnings reported to the user. Thresholds in mm, 0 disables.",
             "inputSchema": schema(json!({
@@ -325,16 +342,16 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_九個且_schema_與_args_欄位防脫節() {
+    fn tools_list_十個且_schema_與_args_欄位防脫節() {
         let tools = tools_list();
         let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["new", "info", "run", "query", "ops", "export", "snapshot", "frames", "lint"]);
+        assert_eq!(names, ["new", "info", "run", "query", "ops", "export", "snapshot", "frames", "collide", "lint"]);
         // 解析 args.rs struct 欄位，與 schema properties 比對（比照 catalog 防脫節）
         let src = include_str!("args.rs").replace("\r\n", "\n");
         let structs = [
             ("new", "NewArgs"), ("info", "InfoArgs"), ("run", "RunArgs"), ("query", "QueryArgs"),
             ("ops", "OpsArgs"), ("export", "ExportArgs"), ("snapshot", "SnapshotArgs"), ("frames", "FramesArgs"),
-            ("lint", "LintArgs"),
+            ("collide", "CollideArgs"), ("lint", "LintArgs"),
         ];
         for (tool_name, struct_name) in structs {
             let start = src.find(&format!("pub struct {struct_name} {{")).unwrap_or_else(|| panic!("args.rs 找不到 {struct_name}"));
@@ -437,7 +454,7 @@ mod tests {
         assert_eq!(lines.len(), 3, "通知不回應，其餘三行各一回應：{text}");
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[1]["error"]["code"], -32700);
-        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 9);
+        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 10);
     }
 
     #[test]
