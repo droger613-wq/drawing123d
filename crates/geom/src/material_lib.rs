@@ -838,6 +838,52 @@ pub fn thumbnail_rgba(bytes: &[u8], max_dim: u32) -> Option<(u32, u32, Vec<u8>)>
     Some((img.width(), img.height(), img.into_raw()))
 }
 
+/// 匯入預覽用的小圖：解碼後縮到最長邊 `max_dim`，存成 PNG。
+/// 預覽時拿這些小圖代替原圖組材質，改槽位才不會每次都重新解碼大圖。
+pub fn preview_image_bytes(bytes: &[u8], max_dim: u32) -> Result<Vec<u8>, String> {
+    let img = load(bytes)?;
+    // 預覽不需要 Lanczos 的銳利度，用快速的區域平均縮圖
+    let img = if max_dim > 0 && img.width().max(img.height()) > max_dim {
+        img.thumbnail(max_dim, max_dim)
+    } else {
+        img
+    };
+    encode_png(&img)
+}
+
+/// 把材質庫項目的貼圖解成渲染用的槽位（內建貼圖也算進去）。
+/// 解不開的貼圖略過，不讓整個預覽失敗。
+pub fn texture_slots(item: &LibraryMaterial) -> crate::texture::TextureSlots {
+    let m = &item.material;
+    let mut slots = m
+        .builtin_texture
+        .as_deref()
+        .map(crate::texture::builtin_texture_slots)
+        .unwrap_or_default();
+    let decode = |r: Option<&TextureRef>| {
+        let r = r?;
+        let t = item.textures.iter().find(|t| t.id == r.texture)?;
+        let bytes = crate::b64::decode(&t.data).ok()?;
+        crate::texture::decode_image_bytes(&bytes).ok()
+    };
+    if let Some(t) = decode(m.textures.base_color.as_ref()) {
+        slots.base_color = Some(t);
+    }
+    if let Some(t) = decode(m.textures.metallic_roughness.as_ref()) {
+        slots.metallic_roughness = Some(t);
+    }
+    if let Some(t) = decode(m.textures.normal.as_ref()) {
+        slots.normal = Some(t);
+    }
+    if let Some(t) = decode(m.textures.emissive.as_ref()) {
+        slots.emissive = Some(t);
+    }
+    if let Some(t) = decode(m.textures.occlusion.as_ref()) {
+        slots.occlusion = Some(t);
+    }
+    slots
+}
+
 /// 把材質庫項目的貼圖縮到最長邊不超過 `max_dim`（0＝不動）。
 /// 縮圖後貼圖 id 跟著換（內容雜湊），定義的引用一併更新。
 pub fn fit_library_material(item: &mut LibraryMaterial, max_dim: u32) -> Result<(), String> {
@@ -950,6 +996,39 @@ mod tests {
     fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
         let img = image::RgbImage::from_pixel(w, h, image::Rgb(rgb));
         encode_png(&image::DynamicImage::ImageRgb8(img)).unwrap()
+    }
+
+    #[test]
+    fn 預覽小圖_縮小後組出材質_解得開槽位() {
+        let big = png(600, 300, [200, 10, 10]);
+        let small = preview_image_bytes(&big, 256).unwrap();
+        assert_eq!(image_size(&small).unwrap(), (256, 128));
+        let rough = preview_image_bytes(&png(64, 64, [90, 90, 90]), 256).unwrap();
+        assert_eq!(image_size(&rough).unwrap(), (64, 64));
+        let images = [
+            ImportImage {
+                name: "a_color.png".into(),
+                bytes: small,
+                slot: PbrSlot::BaseColor,
+            },
+            ImportImage {
+                name: "a_rough.png".into(),
+                bytes: rough,
+                slot: PbrSlot::Roughness,
+            },
+        ];
+        let opts = ImportOptions {
+            name: "a".into(),
+            max_dim: 0,
+            texture_scale_mm: 100.0,
+        };
+        let item = build_material(&images, &opts).unwrap();
+        let slots = texture_slots(&item);
+        let base = slots.base_color.unwrap();
+        assert_eq!((base.width, base.height), (256, 128));
+        assert_eq!(base.rgba[0], 200);
+        assert!(slots.metallic_roughness.is_some());
+        assert!(slots.normal.is_none());
     }
 
     #[test]

@@ -105,5 +105,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$TAR_PATH" --clobber
           else
-            gh release create "$TAG" "$TAR_PATH" --title "Drawing123D ${VERSION}" --generate-notes
+            gh release create "$TAG" "$TAR_PATH" --title "Drawing123D ${VERSION}" --generate-notes --notes-file .github/release-notes-header.md
           fi

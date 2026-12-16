@@ -158,7 +158,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$DMG_PATH" --clobber
           else
-            gh release create "$TAG" "$DMG_PATH" --title "Drawing123D ${VERSION}" --generate-notes
+            gh release create "$TAG" "$DMG_PATH" --title "Drawing123D ${VERSION}" --generate-notes --notes-file .github/release-notes-header.md
           fi
 
   build-x86_64:
@@ -288,5 +288,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ZIP_PATH" --clobber
           else
-            gh release create "$TAG" "$ZIP_PATH" --title "Drawing123D ${VERSION}" --generate-notes
+            gh release create "$TAG" "$ZIP_PATH" --title "Drawing123D ${VERSION}" --generate-notes --notes-file .github/release-notes-header.md
           fi

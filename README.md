@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.31.1）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.31.2）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -30,7 +30,7 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 匯出 3MF：情境列「匯出 3MF」把所選物件匯出成多物件＋名稱＋顏色的 3MF（mm 宣告），用切片軟體開啟列印（取代舊的 3D 列印入口）
 - 情境列窄寬自動縮小＋換行：手機直式所有工具都看得到、點得到
 - 材質與渲染（0.3.0）：狀態列「一般／渲染預覽／線框」一鍵切換；渲染預覽有 PBR 材質（金屬度／粗糙度／清漆）、程序環境光（工作室／戶外／室內）、陰影與地面接觸陰影、環境遮蔽（SSAO，可開關）、曝光調整；貼圖材質正式渲染——內建木紋／拉絲金屬／皮革／石材、可上傳自訂貼圖（PNG／JPEG）、GLB 匯入的貼圖與 UV 直接顯示，無 UV 的 CAD 面用 triplanar 三向投影；自訂材質可在材質窗調整金屬度／粗糙度／清漆／貼圖比例，改定義全部已套用物件一起變
-- 個人材質庫與匯入材質（0.31）：材質窗「材質庫…」管理「我的材質」，所有檔案共用（桌面版存在這台電腦、網頁版存在瀏覽器）；「匯入材質…」收 JPG／PNG、PBR 貼圖組（多張圖或 zip）與 GLB，依檔名自動配好底色／法線／粗糙度／金屬度等用途，匯入前顯示解析度建議（超過 1024 建議縮小、偏低或非正方形會提醒）；材質窗「我的材質」點一下就套用，用到的材質跟著 `.d123` 存、在別處開啟自動帶出；整個材質庫可匯出 `.d123mat` 到別台電腦合併；指令列 `drawing123d-cli material` 有同樣功能
+- 個人材質庫與匯入材質（0.31）：材質窗「材質庫…」管理「我的材質」，所有檔案共用（桌面版存在這台電腦、網頁版存在瀏覽器）；「匯入材質…」收 JPG／PNG、PBR 貼圖組（多張圖或 zip）與 GLB，依檔名自動配好底色／法線／粗糙度／金屬度等用途，匯入前顯示解析度建議（超過 1024 建議縮小、偏低或非正方形會提醒），旁邊的預覽可切換球或方塊，改圖的用途或設成不使用時馬上看到效果，有選取物體時物體也跟著即時變（0.31.2）；材質窗「我的材質」點一下就套用，用到的材質跟著 `.d123` 存、在別處開啟自動帶出；整個材質庫可匯出 `.d123mat` 到別台電腦合併；指令列 `drawing123d-cli material` 有同樣功能
 - 讀取舊版 `.123dx` 檔案
 - 量測與尺寸標註
 - 單位切換：狀態列按鈕切換 mm／cm／m／km／in／ft／mi（內部幾何永遠 mm、每文件記住單位、輸入可加後綴如 `2in`）；STL 匯入假設單位與匯出單位、SVG／DXF 匯出跟隨顯示單位、STEP 維持 mm 宣告
@@ -77,6 +77,7 @@ drawing123d-cli export result.d123 --out result.stl
 drawing123d-cli export result.d123 --out result.stl --unit m   # STL/SVG/DXF 匯出單位（ops 數值永遠 mm）
 drawing123d-cli snapshot result.d123 --out result.png --render  # 渲染預覽風格截圖（PBR＋環境背景、無邊線）
 drawing123d-cli material check Brick_*.jpg                         # 匯入前先看貼圖用途與解析度建議（不寫入）
+drawing123d-cli material check Brick.zip --preview p.png --shape cube  # 另存材質畫在方塊（或球）上的預覽圖
 drawing123d-cli material import Brick.zip --name 紅磚                # 匯入到個人材質庫（與桌面版共用）；--size keep|512|1024|2048
 drawing123d-cli material list                                       # 列出個人材質庫
 drawing123d-cli material apply result.d123 --material 紅磚 --id s_2 --in-place  # 套用到物件，材質跟著專案存

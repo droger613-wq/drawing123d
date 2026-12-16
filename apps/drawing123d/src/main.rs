@@ -16,6 +16,7 @@ mod import2d_ctrl;
 mod input;
 mod inspector;
 mod library_panel;
+mod mat_import_preview;
 mod material_library;
 mod measure_ctrl;
 mod mesh_ctrl;
@@ -3094,6 +3095,7 @@ impl App {
         let resize = self.resize_preview();
         let pattern_copies = self.pattern_preview();
         let mut instances = Vec::new();
+        let import_live = self.import_preview_live();
         for flat in self
             .session
             .doc
@@ -3146,6 +3148,14 @@ impl App {
             } else {
                 (&*flat.color, flat.mat)
             };
+            // 0.31.2 匯入對話框的即時預覽：選取的物體換成預覽材質
+            let (custom, tex_set) = match &import_live {
+                Some((m, t)) if top_selected => (Some(*m), t.clone()),
+                _ => {
+                    let c = self.session.doc.resolve_custom(eff_mat);
+                    (c, self.texture_set_for(c))
+                }
+            };
 
             if let Some(delta_m) = preview_top_deltas.get(flat.top_id) {
                 // 拖拉中：原位置繪製淡灰殘影，預覽位置繪製完整材質實體
@@ -3172,11 +3182,11 @@ impl App {
                     moved_world.as_mat4(),
                     eff_color,
                     eff_mat,
-                    self.session.doc.resolve_custom(eff_mat),
+                    custom,
                     selected,
                     false,
                 );
-                inst.texture_set = self.texture_set_for(self.session.doc.resolve_custom(eff_mat));
+                inst.texture_set = tex_set.clone();
                 inst.use_uv = flat.geom.has_uv();
                 instances.push(inst);
             } else {
@@ -3189,11 +3199,11 @@ impl App {
                     world.as_mat4(),
                     eff_color,
                     eff_mat,
-                    self.session.doc.resolve_custom(eff_mat),
+                    custom,
                     selected,
                     hovered,
                 );
-                inst.texture_set = self.texture_set_for(self.session.doc.resolve_custom(eff_mat));
+                inst.texture_set = tex_set.clone();
                 inst.use_uv = flat.geom.has_uv();
                 instances.push(inst);
             }
@@ -5170,6 +5180,13 @@ mod i18n_tests {
             "dialog.mat_import.title",
             "dialog.mat_import.advice_over",
             "dialog.mat_import.size_suggested",
+            "dialog.mat_import.preview",
+            "dialog.mat_import.preview_sphere",
+            "dialog.mat_import.preview_cube",
+            "dialog.mat_import.preview_preparing",
+            "dialog.mat_import.preview_none",
+            "dialog.mat_import.preview_hint",
+            "dialog.mat_import.preview_images",
             "panel.material.metallic",
             "panel.material.roughness",
             "panel.material.clearcoat",

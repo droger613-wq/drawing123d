@@ -1687,7 +1687,7 @@ body = "狀態列右側可切換「一般／渲染預覽／線框」（顯示選
 
 [help.material_library]
 title = "我的材質庫與匯入材質"
-body = "材質窗按「材質庫…」開啟我的材質庫，所有檔案共用（桌面版存在這台電腦，網頁版存在這個瀏覽器）。「匯入材質…」可選 JPG、PNG、PBR 貼圖組（多張圖或 zip）或 GLB：依檔名自動判斷每張圖的用途（底色、法線、粗糙度、金屬度等，可手動改），匯入前會顯示最大解析度與建議縮小的尺寸。材質窗的「我的材質」直接點就能套用；套用後材質會跟著 .d123 檔一起存，在別台電腦開啟也看得到，只有沒用到的材質不會存進檔案。「匯出材質庫…」把整個材質庫存成 .d123mat，在別台電腦用「匯入材質庫檔…」合併。指令列 drawing123d-cli material 有同樣的功能（list、check、import、remove、export、merge、apply、add-from-file），與桌面版共用同一個材質庫。"
+body = "材質窗按「材質庫…」開啟我的材質庫，所有檔案共用（桌面版存在這台電腦，網頁版存在這個瀏覽器）。「匯入材質…」可選 JPG、PNG、PBR 貼圖組（多張圖或 zip）或 GLB：依檔名自動判斷每張圖的用途（底色、法線、粗糙度、金屬度等，可手動改），匯入前會顯示最大解析度與建議縮小的尺寸，旁邊的預覽可切換球或方塊，改圖的用途或設成不使用時馬上看到效果；有選取物體並勾選套用時，物體也會跟著即時變。材質窗的「我的材質」直接點就能套用；套用後材質會跟著 .d123 檔一起存，在別台電腦開啟也看得到，只有沒用到的材質不會存進檔案。「匯出材質庫…」把整個材質庫存成 .d123mat，在別台電腦用「匯入材質庫檔…」合併。指令列 drawing123d-cli material 有同樣的功能（list、check、import、remove、export、merge、apply、add-from-file），與桌面版共用同一個材質庫。"
 
 [help.touch]
 title = "手機／觸控操作"
@@ -2620,6 +2620,13 @@ size_suggested = "{size}（建議）"
 skipped = "略過 {count} 個不支援的檔案"
 apply_selection = "匯入後套用到選取的物體"
 ok = "匯入"
+preview = "預覽"
+preview_sphere = "球"
+preview_cube = "方塊"
+preview_preparing = "正在準備預覽…"
+preview_none = "還沒有會用到的貼圖"
+preview_hint = "拖曳可轉動。勾選套用到選取的物體時，物體也會跟著變。"
+preview_images = "貼圖組成的材質"
 
 [dialog.mat_import.slot]
 base_color = "底色"

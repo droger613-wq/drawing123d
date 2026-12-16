@@ -116,7 +116,7 @@ impl Api {
     }
 }
 
-fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, ApiError> {
+pub(crate) fn encode_png(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, ApiError> {
     let mut data = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut data, width, height);

@@ -24,6 +24,7 @@ pub use args::*;
 pub use batch::{run_batch, BatchOptions, OpPolicy, PANEL_FORBIDDEN_OPS};
 pub use catalog::{compact_catalog, estimate_tokens};
 pub use error::{envelope, ApiError, ApiResult, Code};
+pub use geom::material_preview::PreviewShape;
 pub use matlib::{MaterialAction, MaterialArgs};
 pub use paths::Paths;
 
