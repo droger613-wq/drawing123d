@@ -4486,6 +4486,7 @@ impl eframe::App for App {
         if let Some(stage) = vp_rect_for_prompt {
             self.picked_hole_overlay_ui(&ctx, stage);
             self.anim_collision_overlay_ui(&ctx, stage);
+            self.explode_arrows_overlay_ui(&ctx, stage);
             self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
             self.hole_props_ui(&ctx, stage);

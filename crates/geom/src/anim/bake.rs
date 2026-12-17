@@ -443,6 +443,7 @@ mod tests {
             play: PlaySettings {
                 loop_mode: mode,
                 export_repeats: 1,
+                stop_at: None,
             },
         }
     }

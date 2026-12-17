@@ -1591,6 +1591,18 @@ impl SceneNode {
     }
 }
 
+/// 一般物件（實體／草圖／群組）的爆炸方向覆寫（0.33.5）：方向單位向量與
+/// 最大距離 mm（`None` = 用預設距離）。組裝實例／零件的覆寫存在實例本身。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExplodeOverride {
+    pub dir: Vec3,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dist: Option<f64>,
+}
+
+/// 爆炸百分比上限（0.33.5 起可超過 100% 放大爆炸範圍）。
+pub const EXPLODE_PERCENT_MAX: f64 = 300.0;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct DocData {
     #[serde(default)]
@@ -1613,6 +1625,9 @@ pub struct DocData {
     /// 舊檔沒有此欄位時為空，空時不寫入檔案。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub explode_ids: Vec<String>,
+    /// 一般物件的爆炸方向覆寫（0.33.5），key 是物件 id。空時不寫入。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub explode_overrides: BTreeMap<String, ExplodeOverride>,
     /// 顯示單位（0.26.0）：只影響顯示與輸入解讀，內部座標永遠是 mm。
     /// 舊檔沒有此欄位時為 mm；mm 時不寫入檔案，舊版程式讀新檔不受影響。
     #[serde(default, skip_serializing_if = "LengthUnit::is_mm")]
@@ -1680,6 +1695,8 @@ pub struct Doc {
     pub explode_percent: f64,
     /// 參與爆炸的一般物件 id，見 `DocData::explode_ids`。
     pub explode_ids: Vec<String>,
+    /// 一般物件的爆炸方向覆寫，見 `DocData::explode_overrides`。
+    pub explode_overrides: BTreeMap<String, ExplodeOverride>,
     /// 顯示單位（0.26.0），見 `DocData::display_unit`。
     pub display_unit: LengthUnit,
     /// 自訂材質定義（0.29.0），見 `DocData::custom_materials`。
@@ -4212,7 +4229,7 @@ impl Doc {
         if !percent.is_finite() {
             return false;
         }
-        self.explode_percent = percent.clamp(0.0, 100.0);
+        self.explode_percent = percent.clamp(0.0, EXPLODE_PERCENT_MAX);
         true
     }
 
@@ -4273,11 +4290,30 @@ impl Doc {
                 true
             }
             None => {
-                let Some(SceneNode::Instance(i)) = self.find_mut(instance_id) else {
+                if matches!(self.get(instance_id), Some(SceneNode::Instance(_))) {
+                    let Some(SceneNode::Instance(i)) = self.find_mut(instance_id) else {
+                        return false;
+                    };
+                    i.explode_dir = dir;
+                    i.explode_dist = dist;
+                    return true;
+                }
+                // 一般物件（實體／草圖／群組，0.33.5）：覆寫存文件層 map。
+                if !matches!(
+                    self.get(instance_id),
+                    Some(SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Group(_))
+                ) {
                     return false;
-                };
-                i.explode_dir = dir;
-                i.explode_dist = dist;
+                }
+                match dir {
+                    Some(dir) => {
+                        self.explode_overrides
+                            .insert(instance_id.to_owned(), ExplodeOverride { dir, dist });
+                    }
+                    None => {
+                        self.explode_overrides.remove(instance_id);
+                    }
+                }
                 true
             }
         }
@@ -4300,6 +4336,40 @@ impl Doc {
                 let (dir, dist) = it.effective(center, default_dist, idx, items.len());
                 (dir.to_array(), dist, it.dir.is_some() || it.dist.is_some())
             })
+    }
+
+    /// 全部爆炸對象的生效方向（顯示方向箭頭用，0.33.5）：
+    /// (組裝 id, 物件 id, 名稱, 世界位置, 單位方向, 最大距離 mm, 是否覆寫)。
+    pub fn explode_arrows(&self) -> Vec<(Option<String>, String, String, Vec3, Vec3, f64, bool)> {
+        let items = self.explode_items();
+        let (center, default_dist) = explode_center(&items);
+        items
+            .iter()
+            .enumerate()
+            .map(|(idx, it)| {
+                let (dir, dist) = it.effective(center, default_dist, idx, items.len());
+                let name = match &it.assembly_id {
+                    Some(aid) => self
+                        .assembly(aid)
+                        .and_then(|a| a.instances.iter().find(|i| i.id == it.id))
+                        .and_then(|i| i.name.clone())
+                        .unwrap_or_else(|| it.id.clone()),
+                    None => self
+                        .get(&it.id)
+                        .map(|n| n.name().to_owned())
+                        .unwrap_or_else(|| it.id.clone()),
+                };
+                (
+                    it.assembly_id.clone(),
+                    it.id.clone(),
+                    name,
+                    it.pos.to_array(),
+                    dir.to_array(),
+                    dist,
+                    it.dir.is_some() || it.dist.is_some(),
+                )
+            })
+            .collect()
     }
 
     /// 收集全部可爆炸實例（組裝實例＋零件庫 Instance，遞迴群組）與其
@@ -4349,12 +4419,13 @@ impl Doc {
                 n,
                 SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Group(_)
             ) {
+                let ov = self.explode_overrides.get(n.id());
                 out.push(ExplodeItem {
                     id: n.id().to_owned(),
                     assembly_id: None,
                     pos: t_to_mat(n.transform()).transform_point3(DVec3::ZERO),
-                    dir: None,
-                    dist: None,
+                    dir: ov.map(|o| o.dir),
+                    dist: ov.and_then(|o| o.dist),
                 });
             }
         }
@@ -4366,7 +4437,7 @@ impl Doc {
         if !percent.is_finite() || percent <= 0.0 {
             return HashMap::new();
         }
-        let percent = percent.min(100.0);
+        let percent = percent.min(EXPLODE_PERCENT_MAX);
         let items = self.explode_items();
         if items.is_empty() {
             return HashMap::new();
@@ -4626,6 +4697,7 @@ impl Doc {
             hole_specs: self.hole_specs.clone(),
             explode_percent: self.explode_percent,
             explode_ids: self.explode_ids.clone(),
+            explode_overrides: self.explode_overrides.clone(),
             display_unit: self.display_unit,
             custom_materials: self.custom_materials.clone(),
             textures: self.textures.clone(),
@@ -4646,13 +4718,16 @@ impl Doc {
         }
         // 爆炸百分比夾在 0..=100；非有限值（壞檔）視為未爆炸
         self.explode_percent = if data.explode_percent.is_finite() {
-            data.explode_percent.clamp(0.0, 100.0)
+            data.explode_percent.clamp(0.0, EXPLODE_PERCENT_MAX)
         } else {
             0.0
         };
         self.explode_ids = data.explode_ids;
         self.explode_ids
             .retain(|id| self.nodes.iter().any(|n| n.id() == id));
+        self.explode_overrides = data.explode_overrides;
+        self.explode_overrides
+            .retain(|id, _| self.nodes.iter().any(|n| n.id() == id));
         // 顯示單位無條件覆寫：載入哪個檔案就用哪個檔案的單位（舊檔為 mm）
         self.display_unit = data.display_unit;
         self.custom_materials = data.custom_materials;
@@ -5566,6 +5641,7 @@ mod tests {
             hole_specs: Vec::new(),
             explode_percent: 0.0,
             explode_ids: Vec::new(),
+            explode_overrides: Default::default(),
             display_unit: LengthUnit::Mm,
             custom_materials: Vec::new(),
             textures: Vec::new(),
@@ -5821,6 +5897,7 @@ mod tests {
                 hole_specs: Vec::new(),
                 explode_percent: 0.0,
                 explode_ids: Vec::new(),
+            explode_overrides: Default::default(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
                 textures: Vec::new(),
@@ -5862,6 +5939,7 @@ mod tests {
                 hole_specs: Vec::new(),
                 explode_percent: 0.0,
                 explode_ids: Vec::new(),
+            explode_overrides: Default::default(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
                 textures: Vec::new(),
@@ -5913,6 +5991,7 @@ mod tests {
                 hole_specs: Vec::new(),
                 explode_percent: 0.0,
                 explode_ids: Vec::new(),
+            explode_overrides: Default::default(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
                 textures: Vec::new(),
@@ -7654,9 +7733,11 @@ mod tests {
         assert!(doc.set_explode_percent(0.0));
         assert!((flat_x(&doc, &ids[0]) - 0.0).abs() < 1e-9);
         assert!(doc.set_explode_percent(150.0));
-        assert_eq!(doc.explode_percent, 100.0);
+        assert_eq!(doc.explode_percent, 150.0, "0.33.5 起可超過 100%");
+        assert!(doc.set_explode_percent(999.0));
+        assert_eq!(doc.explode_percent, EXPLODE_PERCENT_MAX);
         assert!(!doc.set_explode_percent(f64::NAN));
-        assert_eq!(doc.explode_percent, 100.0);
+        assert_eq!(doc.explode_percent, EXPLODE_PERCENT_MAX);
     }
 
     #[test]

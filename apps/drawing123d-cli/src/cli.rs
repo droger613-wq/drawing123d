@@ -114,6 +114,7 @@ pub fn command() -> Command {
                         .help("動畫段落 id 或名稱（可重複，all 代表全部）：GLB 加上後輸出含階層與動畫的 GLB；HTML 省略時輸出全部段落"),
                 )
                 .arg(Arg::new("lang").long("lang").value_name("語言").help("HTML 介面語言 zh-TW 或 en，預設 zh-TW"))
+                .arg(Arg::new("style").long("style").value_name("樣式").help("HTML 匯出樣式 normal 一般模式（格線＋邊線）或 render 渲染樣式（預設）"))
                 .arg(force_arg()),
         )
         .subcommand(

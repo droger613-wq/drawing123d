@@ -97,7 +97,13 @@ pub fn schedule_list(list: &[AnimAction], origin: f64) -> Vec<Option<Span>> {
 
 /// 整段時長。
 pub fn clip_duration(clip: &AnimClip) -> f64 {
-    list_length(&clip.actions)
+    let total = list_length(&clip.actions);
+    // 碰撞「碰到就停」停點（0.33.5）：播放、時間軸與匯出（HTML／GLB／PNG
+    // 都經這裡算長度）一律只到停點為止。
+    match clip.play.stop_at {
+        Some(stop) if stop.is_finite() && stop > 0.0 => total.min(stop),
+        _ => total,
+    }
 }
 
 /// 平攤後的排程：每筆葉節點動作（含合併動作內的子動作）依列表順序列出。
@@ -284,5 +290,21 @@ mod tests {
         assert_eq!(clip_time(LoopMode::PingPong, 2.0, 2.0), 2.0);
         assert_eq!(clip_time(LoopMode::Loop, 2.0, 2.5), 0.5);
         assert_eq!(clip_time(LoopMode::Once, 2.0, 9.0), 2.0);
+    }
+
+    #[test]
+    fn stop_at_truncates_duration() {
+        let mut clip = AnimClip {
+            id: "c".into(),
+            name: "c".into(),
+            actions: vec![mv("a", 2.0, StartRule::AfterPrevious, 0.0)],
+            start_poses: vec![],
+            play: Default::default(),
+        };
+        assert_eq!(clip_duration(&clip), 2.0);
+        clip.play.stop_at = Some(0.42);
+        assert_eq!(clip_duration(&clip), 0.42);
+        clip.play.stop_at = Some(9.0);
+        assert_eq!(clip_duration(&clip), 2.0, "停點超過全長不延長");
     }
 }

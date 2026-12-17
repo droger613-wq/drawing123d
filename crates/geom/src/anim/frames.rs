@@ -440,6 +440,7 @@ mod tests {
             play: PlaySettings {
                 loop_mode,
                 export_repeats: repeats,
+                stop_at: None,
             },
         }
     }

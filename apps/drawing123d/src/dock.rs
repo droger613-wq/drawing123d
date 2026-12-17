@@ -193,12 +193,7 @@ impl App {
                 });
         });
         ui.separator();
-        // 爆炸圖入口永遠可見：沒有組裝或零件時滑桿位置顯示條件說明，不整區隱藏
-        if tab == DockTab::Props {
-            ui.label(RichText::new(self.tr("panel.assembly.explode")).strong());
-            self.explode_controls_ui(ui);
-            ui.separator();
-        }
+        // 爆炸圖面板 0.33.5 起移到右側「動畫」分頁的「爆炸圖轉動畫」區。
         let footer = tab.footer_key().map(|k| self.tr(k).to_owned());
         let reserve = if footer.is_some() { 44.0 } else { 0.0 };
         let body_h = (ui.available_height() - reserve).max(60.0);

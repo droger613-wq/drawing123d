@@ -351,6 +351,11 @@ pub struct PlaySettings {
     /// 匯出往返／循環時的有限次數（預覽可無限循環）。
     #[serde(default = "one_u32")]
     pub export_repeats: u32,
+    /// 碰撞「碰到就停」的停點（秒，0.33.5）：播放與匯出（HTML／GLB／PNG）
+    /// 都只播到這個時間。碰撞檢查勾選「碰到就停」且找到接觸時寫入，
+    /// 取消勾選或檢查無接觸時清除。舊檔沒有此欄位 = 不停。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_at: Option<f64>,
 }
 
 fn one_u32() -> u32 {
@@ -362,6 +367,7 @@ impl Default for PlaySettings {
         Self {
             loop_mode: LoopMode::Once,
             export_repeats: 1,
+            stop_at: None,
         }
     }
 }

@@ -8,7 +8,8 @@ use drawing123d_engine::direct::WorkerTask;
 use eframe::egui;
 use geom::anim::DiagCode;
 use geom::anim::bake::BakeOpts;
-use geom::viewer_html::ViewerLang;
+use geom::viewer_html::{ViewerLang, ViewerStyle};
+use viewport::DisplayMode;
 use std::path::PathBuf;
 use ui_kit::LIGHT_CAD;
 
@@ -20,6 +21,8 @@ pub(crate) struct AnimExportDialog {
     /// 段落 id、名稱、是否放進檔案。
     pub clips: Vec<(String, String, bool)>,
     pub lang: ViewerLang,
+    /// HTML 匯出樣式：一般模式／渲染樣式（0.33.5），預設跟隨目前顯示模式。
+    pub style: ViewerStyle,
 }
 
 impl App {
@@ -34,11 +37,17 @@ impl App {
             .map(|c| (c.id.clone(), c.name.clone(), true))
             .collect();
         let lang = ViewerLang::from_code(self.i18n.current_lang());
+        let style = if self.display_mode == DisplayMode::RenderPreview {
+            ViewerStyle::Render
+        } else {
+            ViewerStyle::Normal
+        };
         self.anim_export_dialog = Some(AnimExportDialog {
             html,
             path,
             clips,
             lang,
+            style,
         });
     }
 
@@ -94,6 +103,19 @@ impl App {
                 });
             if d.html {
                 ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(i18n.t("dialog.anim_export.style"));
+                    ui.radio_value(
+                        &mut d.style,
+                        ViewerStyle::Normal,
+                        i18n.t("dialog.anim_export.style_normal"),
+                    );
+                    ui.radio_value(
+                        &mut d.style,
+                        ViewerStyle::Render,
+                        i18n.t("dialog.anim_export.style_render"),
+                    );
+                });
                 ui.horizontal(|ui| {
                     ui.label(i18n.t("dialog.anim_export.lang"));
                     ui.radio_value(&mut d.lang, ViewerLang::ZhTw, "繁體中文");
@@ -154,6 +176,7 @@ impl App {
                 .unwrap_or("Drawing123D")
                 .to_owned(),
             lang: d.lang,
+            style: d.style,
             clips: plan.animations.iter().map(|a| a.extras.clone()).collect(),
         });
         let sheared = plan
@@ -258,6 +281,8 @@ pub(crate) mod tests {
         let html = std::fs::read_to_string(dir.join("a.html")).unwrap();
         assert!(html.contains("<html lang=\"en\""), "播放器語言跟對話框選擇");
         assert!(html.contains("d123-glb"));
+        // 預設一般模式（顯示模式非渲染預覽）→ style normal 寫進設定
+        assert!(html.contains("\"style\":\"normal\""), "匯出樣式跟對話框選擇");
 
         app.status.clear();
         app.open_anim_export(false, Some(dir.join("a.glb")));

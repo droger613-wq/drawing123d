@@ -78,6 +78,10 @@ pub struct ExportArgs {
     /// HTML 介面語言（zh-TW、en），預設 zh-TW。
     #[serde(default)]
     pub lang: Option<String>,
+    /// HTML 匯出樣式（0.33.5）：normal 一般模式（格線＋邊線）或
+    /// render 渲染樣式（環境光、無格線邊線，預設）。
+    #[serde(default)]
+    pub style: Option<String>,
     #[serde(default)]
     pub force: bool,
 }

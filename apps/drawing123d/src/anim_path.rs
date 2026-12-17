@@ -1,12 +1,13 @@
-//! 動畫分頁的「沿路徑移動」（0.32.0 M1c）：在畫面上點草圖線段組成路徑，
-//! 可跨多張草圖、不同平面，段落清單可調順序、走向、插入直線補段，
-//! 畫面上標出段號、方向與基準點。新增與修改都經 `automation::ops::anim`
+//! 動畫分頁的「沿路徑移動」（0.32.0 M1c，0.33.5 簡化）：選物件後在畫面上
+//! 點草圖線段組成路徑，可跨多張草圖、不同平面；路徑不需碰到物件（保留
+//! 目前偏移），段與段斷開自動以直線補段接上，面板只留時長與速度。
+//! 新增與修改都經 `automation::ops::anim`
 //! 規劃成一筆指令（CLI 的 `anim_path_add` 用同一套檢查），每次確認一個復原步驟。
 
 use crate::App;
 use automation::ops::anim as ops;
 use eframe::egui::{self, Color32, Context, Id, LayerId, Order, RichText, Stroke, Ui};
-use geom::anim::path::{auto_extend, orient_segments, resolve_path, reverse_segments};
+use geom::anim::path::{orient_segments, resolve_path};
 use geom::anim::{
     ActionKind, AnimScene, AnimTarget, DiagCode, Easing, PathMotion, PathOrient, PathSeg, math,
 };
@@ -16,14 +17,6 @@ use viewport::subpick::{SketchPickKind, pick_sketch};
 
 const PATH_COLOR: Color32 = Color32::from_rgb(0x0E, 0x7C, 0x86);
 const BAD: Color32 = Color32::from_rgb(0xC0, 0x26, 0x26);
-const AXES: [(&str, [f64; 3]); 6] = [
-    ("+X", [1.0, 0.0, 0.0]),
-    ("−X", [-1.0, 0.0, 0.0]),
-    ("+Y", [0.0, 1.0, 0.0]),
-    ("−Y", [0.0, -1.0, 0.0]),
-    ("+Z", [0.0, 0.0, 1.0]),
-    ("−Z", [0.0, 0.0, -1.0]),
-];
 
 /// 沿路徑移動的編輯狀態（新增或修改一個動作）。
 pub(crate) struct PathEdit {
@@ -58,7 +51,8 @@ impl PathEdit {
             join_tol: geom::anim::default_join_tol(),
             closed_start: 0.0,
             base: None,
-            align_start: true,
+            // 路徑只要接近物件即可：保留目前偏移，不要求碰到。
+            align_start: false,
             tangent: false,
             forward: [0.0, 1.0, 0.0],
             up: [0.0, 0.0, 1.0],
@@ -93,6 +87,40 @@ impl PathEdit {
                 start = i + 1;
             }
         }
+    }
+    /// 段與段斷開時自動插入直線補段，使用者選完物件與路徑即可加入。
+    fn bridged_segments(&self, scene: &AnimScene) -> Vec<PathSeg> {
+        let mut out: Vec<PathSeg> = Vec::new();
+        let mut prev_end: Option<[f64; 3]> = None;
+        for seg in &self.segs {
+            match seg {
+                PathSeg::Bridge => {
+                    if prev_end.is_some() {
+                        out.push(PathSeg::Bridge);
+                    }
+                }
+                PathSeg::Entity { .. } => {
+                    if let (Some(end), Some(pts)) = (prev_end, seg_points(scene, seg)) {
+                        if let Some(first) = pts.first() {
+                            let gap = math::dist(*first, end);
+                            if gap > self.join_tol.max(1e-6)
+                                && !matches!(out.last(), Some(PathSeg::Bridge))
+                            {
+                                out.push(PathSeg::Bridge);
+                            }
+                        }
+                    }
+                    out.push(seg.clone());
+                    if let Some(pts) = seg_points(scene, seg) {
+                        prev_end = pts.last().copied();
+                    }
+                }
+            }
+        }
+        while matches!(out.last(), Some(PathSeg::Bridge)) {
+            out.pop();
+        }
+        out
     }
 }
 
@@ -204,7 +232,7 @@ impl App {
             &self.session.doc,
             ops::PathBuild {
                 targets: &pe.targets,
-                segments: pe.segs.clone(),
+                segments: pe.bridged_segments(&self.session.doc.anim_scene()),
                 auto_orient: false,
                 auto_extend: false,
                 join_tol: Some(pe.join_tol),
@@ -377,7 +405,6 @@ impl App {
     }
 
     fn anim_path_editor_ui(&mut self, ui: &mut Ui) {
-        let scene_full = self.session.doc.anim_scene();
         let scene_nodes = self.session.doc.anim_scene_nodes();
         let Some(mut pe) = self.anim.path.take() else {
             return;
@@ -407,86 +434,15 @@ impl App {
             ui.toggle_value(&mut pe.picking, tr("panel.anim.path_pick"))
                 .on_hover_text(tr("panel.anim.path_pick_tip"));
             if ui
-                .button(tr("panel.anim.path_bridge"))
-                .on_hover_text(tr("panel.anim.path_bridge_tip"))
-                .clicked()
-            {
-                pe.segs.push(PathSeg::Bridge);
-            }
-            if ui
                 .add_enabled(
                     !pe.segs.is_empty(),
-                    egui::Button::new(tr("panel.anim.path_extend")),
-                )
-                .on_hover_text(tr("panel.anim.path_extend_tip"))
-                .clicked()
-            {
-                auto_extend(&mut pe.segs, &scene_full, pe.join_tol);
-                pe.reorient(&scene_full);
-            }
-            if ui
-                .add_enabled(
-                    pe.segs.len() > 1,
-                    egui::Button::new(tr("panel.anim.path_reverse_all")),
+                    egui::Button::new(tr("panel.anim.path_remove_last")),
                 )
                 .clicked()
             {
-                pe.segs = reverse_segments(&pe.segs);
+                pe.segs.pop();
             }
         });
-        // 段落清單
-        let mut action: Option<(usize, i8)> = None; // -1 上移、1 下移、0 反轉、2 刪除
-        for (i, seg) in pe.segs.iter().enumerate() {
-            ui.horizontal(|ui| {
-                let label = match seg {
-                    PathSeg::Entity {
-                        sketch_id,
-                        entity_id,
-                        reversed,
-                    } => {
-                        let name = self
-                            .session
-                            .doc
-                            .find(sketch_id)
-                            .map(|n| n.name().to_owned())
-                            .filter(|n| !n.is_empty())
-                            .unwrap_or_else(|| sketch_id.clone());
-                        let ok = seg_points(&scene_full, seg).is_some();
-                        let text = format!(
-                            "{}. {name} · {entity_id} {}",
-                            i + 1,
-                            if *reversed { "←" } else { "→" }
-                        );
-                        if ok {
-                            RichText::new(text)
-                        } else {
-                            RichText::new(text).color(BAD)
-                        }
-                    }
-                    PathSeg::Bridge => {
-                        RichText::new(format!("{}. {}", i + 1, tr("panel.anim.path_bridge_row")))
-                    }
-                };
-                ui.label(label.size(11.5));
-                if ui.small_button("↑").clicked() && i > 0 {
-                    action = Some((i, -1));
-                }
-                if ui.small_button("↓").clicked() && i + 1 < pe.segs.len() {
-                    action = Some((i, 1));
-                }
-                if matches!(seg, PathSeg::Entity { .. })
-                    && ui
-                        .small_button("⇄")
-                        .on_hover_text(tr("panel.anim.path_flip"))
-                        .clicked()
-                {
-                    action = Some((i, 0));
-                }
-                if ui.small_button("✕").clicked() {
-                    action = Some((i, 2));
-                }
-            });
-        }
         if pe.segs.is_empty() {
             ui.label(
                 RichText::new(tr("panel.anim.path_empty"))
@@ -494,103 +450,10 @@ impl App {
                     .color(LIGHT_CAD.muted),
             );
         }
-        match action {
-            Some((i, -1)) => pe.segs.swap(i, i - 1),
-            Some((i, 1)) => pe.segs.swap(i, i + 1),
-            Some((i, 0)) => {
-                if let PathSeg::Entity { reversed, .. } = &mut pe.segs[i] {
-                    *reversed = !*reversed;
-                }
-                pe.auto_orient = false;
-            }
-            Some((i, _)) => {
-                pe.segs.remove(i);
-            }
-            None => {}
-        }
-
-        // 選項
-        let default_base = self.anim_path_default_base(&pe.targets);
         egui::Grid::new("anim_path_opts")
             .num_columns(2)
             .spacing([6.0, 4.0])
             .show(ui, |ui| {
-                ui.label(tr("panel.anim.path_start"));
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut pe.align_start, true, tr("panel.anim.path_align"))
-                        .on_hover_text(tr("panel.anim.path_align_tip"));
-                    ui.radio_value(&mut pe.align_start, false, tr("panel.anim.path_keep"))
-                        .on_hover_text(tr("panel.anim.path_keep_tip"));
-                });
-                ui.end_row();
-
-                ui.label(tr("panel.anim.path_base"));
-                ui.vertical(|ui| {
-                    let mut custom = pe.base.is_some();
-                    ui.horizontal(|ui| {
-                        ui.radio_value(&mut custom, false, tr("panel.anim.path_base_bbox"));
-                        ui.radio_value(&mut custom, true, tr("panel.anim.path_base_custom"));
-                    });
-                    if custom && pe.base.is_none() {
-                        pe.base = Some(default_base);
-                    } else if !custom {
-                        pe.base = None;
-                    }
-                    if let Some(b) = pe.base.as_mut() {
-                        ui.horizontal(|ui| {
-                            for c in b.iter_mut() {
-                                ui.add(
-                                    egui::DragValue::new(c)
-                                        .speed(1.0)
-                                        .max_decimals(3)
-                                        .suffix(" mm"),
-                                );
-                            }
-                        });
-                    }
-                });
-                ui.end_row();
-
-                ui.label(tr("panel.anim.path_orient"));
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut pe.tangent, false, tr("panel.anim.path_fixed"));
-                    ui.radio_value(&mut pe.tangent, true, tr("panel.anim.path_tangent"))
-                        .on_hover_text(tr("panel.anim.path_tangent_tip"));
-                });
-                ui.end_row();
-                if pe.tangent {
-                    for (label, v) in [
-                        ("panel.anim.path_forward", &mut pe.forward),
-                        ("panel.anim.path_up", &mut pe.up),
-                    ] {
-                        ui.label(tr(label));
-                        ui.horizontal(|ui| {
-                            for (name, a) in AXES {
-                                if ui.selectable_label(*v == a, name).clicked() {
-                                    *v = a;
-                                }
-                            }
-                        });
-                        ui.end_row();
-                    }
-                }
-
-                ui.label(tr("panel.anim.path_tol"));
-                ui.add(
-                    egui::DragValue::new(&mut pe.join_tol)
-                        .range(0.0..=10.0)
-                        .speed(0.01)
-                        .max_decimals(3)
-                        .suffix(" mm"),
-                )
-                .on_hover_text(tr("panel.anim.path_tol_tip"));
-                ui.end_row();
-
-                ui.label(tr("panel.anim.path_closed_start"));
-                ui.add(egui::Slider::new(&mut pe.closed_start, 0.0..=0.999).fixed_decimals(3))
-                    .on_hover_text(tr("panel.anim.path_closed_start_tip"));
-                ui.end_row();
-
                 ui.label(tr("panel.anim.f_duration"));
                 ui.add(
                     egui::DragValue::new(&mut pe.duration)
@@ -600,7 +463,6 @@ impl App {
                         .suffix(format!(" {sec}")),
                 );
                 ui.end_row();
-
                 ui.label(tr("panel.anim.f_easing"));
                 ui.horizontal(|ui| {
                     ui.radio_value(&mut pe.easing, Easing::Linear, tr("panel.anim.ease_linear"));
@@ -688,7 +550,7 @@ impl App {
                         clip_id: &cid,
                         build: ops::PathBuild {
                             targets: &pe.targets,
-                            segments: pe.segs.clone(),
+                            segments: pe.bridged_segments(&self.session.doc.anim_scene()),
                             auto_orient: false,
                             auto_extend: false,
                             join_tol: Some(pe.join_tol),
@@ -769,16 +631,14 @@ impl App {
             if let Some(pe) = prev_end {
                 let gap = math::dist(first, pe);
                 if let (Some(a), Some(b)) = (to_screen(pe), to_screen(first)) {
-                    if pending_bridge.is_some() {
+                    // 斷開處自動以直線補段接上，畫虛線示意
+                    if pending_bridge.is_some() || gap > 1e-6 {
                         painter.extend(egui::Shape::dashed_line(
                             &[a, b],
                             Stroke::new(2.0, PATH_COLOR),
                             6.0,
                             4.0,
                         ));
-                    } else if gap > 1e-6 {
-                        painter.circle_stroke(a, 6.0, Stroke::new(2.0, BAD));
-                        painter.circle_stroke(b, 6.0, Stroke::new(2.0, BAD));
                     }
                 }
             }
@@ -940,7 +800,7 @@ mod tests {
         let ActionKind::Path(pm) = &c.actions[0].kind else {
             panic!("不是沿路徑動作")
         };
-        assert!(pm.align_start);
+        assert!(!pm.align_start, "路徑不需碰到物件，保留偏移");
         // 終點：基準點在弧終點，方塊轉 −90°（繞 Y）
         let (_, poses, diags) = app.session.doc.anim_pose(&clip, 3.0).unwrap();
         assert!(diags.is_empty(), "{diags:?}");
@@ -951,19 +811,18 @@ mod tests {
             "{m:?}"
         );
 
-        // 斷開：反轉第二段後接不上，不能加入
+        // 斷開：反轉第二段後接不上，自動插入直線補段即可加入
         let mut bad = PathEdit::new(app.anim_selection_targets());
         bad.segs = pm.segments.clone();
         if let PathSeg::Entity { reversed, .. } = &mut bad.segs[1] {
             *reversed = true;
         }
-        let err = app.anim_path_build(&bad).unwrap_err();
-        assert!(err.message.contains("第 1 段與第 2 段"), "{}", err.message);
-        assert!(!app.anim_path_commit(&bad));
-        assert_eq!(app.session.doc.anim_clip(&clip).unwrap().actions.len(), 1);
-        // 插入直線補段就能用
-        bad.segs.insert(1, PathSeg::Bridge);
-        assert!(app.anim_path_build(&bad).is_ok());
+        let built = app.anim_path_build(&bad).unwrap();
+        assert!(
+            built.segments.iter().any(|s| matches!(s, PathSeg::Bridge)),
+            "斷開處自動補直線：{:?}",
+            built.segments
+        );
 
         // 修改既有動作：改時長並只留第一段，一個復原步驟
         let aid = c.actions[0].id.clone();

@@ -8,7 +8,7 @@ use geom::view2d::{format_view_dxf, format_view_svg, project_view_2d, ProjectOpt
 use geom::{export_pairs, referenced_textures, DisplayMesh, ExportItem, LengthUnit};
 use drawing123d_engine::anim_export::HtmlOpts;
 use geom::anim::bake::BakeOpts;
-use geom::viewer_html::ViewerLang;
+use geom::viewer_html::{ViewerLang, ViewerStyle};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Map};
 
@@ -280,6 +280,15 @@ impl Api {
         if a.lang.is_some() && !html {
             return Err(ApiError::new(Code::Usage, "--lang 只用於 HTML 匯出"));
         }
+        let style = match a.style.as_deref() {
+            None => ViewerStyle::Render,
+            Some(s) => ViewerStyle::from_code(s).ok_or_else(|| {
+                ApiError::new(Code::Usage, format!("不認得的匯出樣式「{s}」，可用：normal、render"))
+            })?,
+        };
+        if a.style.is_some() && !html {
+            return Err(ApiError::new(Code::Usage, "--style 只用於 HTML 匯出"));
+        }
         let clip_ids: Vec<String> = if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
             doc.anim_clips.iter().map(|c| c.id.clone()).collect()
         } else {
@@ -297,6 +306,7 @@ impl Api {
         let html_opts = html.then(|| HtmlOpts {
             title,
             lang,
+            style,
             clips: plan.animations.iter().map(|x| x.extras.clone()).collect(),
         });
         let bytes = drawing123d_engine::anim_export::scene_export(
@@ -337,6 +347,7 @@ impl Api {
         if html && let Some(obj) = out.as_object_mut() {
             obj.insert("viewer".into(), json!(format!("three.js {}", geom::viewer_html::THREE_VERSION)));
             obj.insert("lang".into(), json!(if lang == ViewerLang::ZhTw { "zh-TW" } else { "en" }));
+            obj.insert("style".into(), json!(style.code()));
         }
         Ok(out)
     }
@@ -637,10 +648,11 @@ pub(crate) mod tests {
 
         // HTML：同一份 GLB 內嵌，英文介面，離線（無外部資源）
         let v = api
-            .export(&ExportArgs { file: "v.d123".into(), out: "v.html".into(), lang: Some("en".into()), ..Default::default() })
+            .export(&ExportArgs { file: "v.d123".into(), out: "v.html".into(), lang: Some("en".into()), style: Some("normal".into()), ..Default::default() })
             .unwrap();
         assert_eq!(v["format"], "html");
         assert_eq!(v["lang"], "en");
+        assert_eq!(v["style"], "normal");
         assert_eq!(v["clips"].as_array().unwrap().len(), 3);
         let html = std::fs::read_to_string(dir.join("v.html")).unwrap();
         let tag = "type=\"application/octet-stream\">";
@@ -650,6 +662,7 @@ pub(crate) mod tests {
         let (eroot, _) = glb_parts(&embedded);
         assert_eq!(eroot["animations"].as_array().unwrap().len(), 3);
         assert!(html.contains("\"d123_loop_mode\":\"once\""));
+        assert!(html.contains("\"style\":\"normal\""), "匯出樣式寫進 HTML 設定");
         assert!(!html.contains("src=\"http"));
 
         // 錯誤：段落只用於 GLB/HTML、找不到段落、--lang 只用於 HTML

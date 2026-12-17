@@ -176,7 +176,14 @@ impl App {
                     .suffix(" mm"),
             );
             let collision_stop_label = self.tr("panel.anim.collision_stop").to_owned();
-            ui.checkbox(&mut self.anim.collision_stop, collision_stop_label);
+            if ui
+                .checkbox(&mut self.anim.collision_stop, collision_stop_label)
+                .changed()
+                && !self.anim.collision_stop
+            {
+                // 取消「碰到就停」：清掉段落裡存的停點，播放／匯出回到全長。
+                self.anim_set_clip_stop(None);
+            }
         });
         ui.horizontal(|ui| {
             ui.label(self.tr("panel.anim.collision_ignore"));
@@ -306,6 +313,18 @@ impl App {
         }
     }
 
+    /// 把碰撞停點寫進目前段落（播放與匯出 HTML／GLB／PNG 都繼承，0.33.5）。
+    fn anim_set_clip_stop(&mut self, stop_at: Option<f64>) {
+        let Some(mut clip) = self.anim_clip() else {
+            return;
+        };
+        if clip.play.stop_at == stop_at {
+            return;
+        }
+        clip.play.stop_at = stop_at;
+        self.exec(Command::UpsertAnimClip { clip });
+    }
+
     fn anim_collision_apply(&mut self, report: automation::collision::CollisionReport) {
         let sec = self.tr("panel.anim.seconds").to_owned();
         let mut lines = Vec::new();
@@ -366,14 +385,17 @@ impl App {
             .as_ref()
             .map(|c| (c.time, c.point, format!("{} \u{2194} {}", c.a_name, c.b_name)));
         self.anim.collision_lines = Some(lines);
-        // 碰到就停：跳到首次接觸時間並停在該姿態。
-        if self.anim.collision_stop
-            && let Some(t) = self.anim.collision_first
-        {
-            self.anim.t = t;
-            self.anim.set_clock(t);
-            self.anim.previewing = true;
-            self.anim.playing = false;
+        // 碰到就停：停點存進段落（播放／匯出繼承），並跳到首次接觸時間停住。
+        // 勾了但沒接觸：清掉舊停點。
+        if self.anim.collision_stop {
+            let stop = self.anim.collision_first;
+            self.anim_set_clip_stop(stop);
+            if let Some(t) = stop {
+                self.anim.t = t;
+                self.anim.set_clock(t);
+                self.anim.previewing = true;
+                self.anim.playing = false;
+            }
         }
     }
 
@@ -1286,6 +1308,222 @@ impl App {
         ops::replace_action(&self.session.doc, &clip.id, a)
     }
 
+    /// 爆炸方向箭頭開關與清單（0.33.5）：顯示每件的移動方向，點選後可在
+    /// 畫面上點原點用三軸環改方向，或在這裡用 XYZ 欄位改。
+    fn explode_arrows_ui(&mut self, ui: &mut Ui) {
+        let label = self.tr("panel.anim.explode_arrows").to_owned();
+        ui.checkbox(&mut self.anim.explode_arrows, label);
+        if !self.anim.explode_arrows {
+            return;
+        }
+        ui.label(
+            RichText::new(self.tr("panel.anim.explode_arrows_hint"))
+                .size(11.0)
+                .color(LIGHT_CAD.muted),
+        );
+        let arrows = self.session.doc.explode_arrows();
+        if arrows.is_empty() {
+            ui.label(
+                RichText::new(self.tr("panel.anim.explode_none"))
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
+            return;
+        }
+        for (aid, id, name, _pos, dir, _dist, is_override) in &arrows {
+            let selected = self.anim.explode_arrow_sel.as_ref()
+                == Some(&(aid.clone(), id.clone()));
+            let text = format!(
+                "{}  ({:.2}, {:.2}, {:.2}){}",
+                name,
+                dir[0],
+                dir[1],
+                dir[2],
+                if *is_override { " *" } else { "" }
+            );
+            if ui.selectable_label(selected, text).clicked() {
+                self.anim.explode_arrow_sel = Some((aid.clone(), id.clone()));
+            }
+        }
+        // 選取箭頭的 XYZ 方向欄位（套用才寫入，恢復預設清除覆寫）。
+        let Some((aid, id)) = self.anim.explode_arrow_sel.clone() else {
+            return;
+        };
+        let Some((_, _, _, _, dir, dist, _)) = arrows
+            .iter()
+            .find(|(a, i, ..)| *a == aid && *i == id)
+            .cloned()
+        else {
+            return;
+        };
+        let mut edit = dir;
+        ui.horizontal(|ui| {
+            ui.label(self.tr("panel.assembly.explode_dir"));
+            for v in &mut edit {
+                ui.add(egui::DragValue::new(v).speed(0.01).range(-1.0..=1.0));
+            }
+        });
+        ui.horizontal(|ui| {
+            let apply = self.tr("panel.assembly.explode_apply").to_owned();
+            if ui.small_button(apply).clicked() {
+                self.exec(Command::SetExplodeOverride {
+                    assembly_id: aid.clone(),
+                    instance_id: id.clone(),
+                    dir: Some(edit),
+                    dist: Some(dist),
+                });
+            }
+            let restore = self.tr("panel.assembly.explode_default").to_owned();
+            if ui.small_button(restore).clicked() {
+                self.exec(Command::SetExplodeOverride {
+                    assembly_id: aid.clone(),
+                    instance_id: id.clone(),
+                    dir: None,
+                    dist: None,
+                });
+            }
+        });
+    }
+
+    /// 爆炸方向箭頭 overlay（0.33.5）：每件畫移動方向箭頭，箭頭底部原點
+    /// 可點選；選取後原點出現三軸旋轉環（紅 X／綠 Y／藍 Z），拖環繞該軸
+    /// 旋轉方向，放開寫入。點箭頭本身也選取該件。
+    pub(crate) fn explode_arrows_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        if !self.anim.explode_arrows {
+            return;
+        }
+        let percent = self.explode_percent();
+        let arrows = self.session.doc.explode_arrows();
+        if arrows.is_empty() {
+            return;
+        }
+        let painter = ctx
+            .layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("explode_arrows_overlay"),
+            ))
+            .with_clip_rect(stage);
+        let to_screen = |app: &Self, p: [f64; 3]| -> Option<egui::Pos2> {
+            app.camera
+                .world_to_screen(
+                    glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
+                    stage.width(),
+                    stage.height(),
+                )
+                .map(|[x, y]| stage.min + egui::vec2(x, y))
+        };
+        let pointer = ctx.input(|i| i.pointer.clone());
+        let mut clicked_sel: Option<(Option<String>, String)> = None;
+        let mut ring_center: Option<egui::Pos2> = None;
+        let mut ring_dir: Option<([f64; 3], f64, Option<String>, String)> = None;
+        for (aid, id, name, pos, dir, dist, _) in &arrows {
+            let off = [
+                pos[0] + dir[0] * dist * percent / 100.0,
+                pos[1] + dir[1] * dist * percent / 100.0,
+                pos[2] + dir[2] * dist * percent / 100.0,
+            ];
+            let len = (dist * 0.6).clamp(15.0, 120.0);
+            let tip = [
+                off[0] + dir[0] * len,
+                off[1] + dir[1] * len,
+                off[2] + dir[2] * len,
+            ];
+            let (Some(a), Some(b)) = (to_screen(self, off), to_screen(self, tip)) else {
+                continue;
+            };
+            let selected = self.anim.explode_arrow_sel.as_ref()
+                == Some(&(aid.clone(), id.clone()));
+            let color = if selected {
+                Color32::from_rgb(0xD9, 0x3A, 0x2B)
+            } else {
+                Color32::from_rgb(0xE8, 0x8B, 0x0C)
+            };
+            painter.arrow(a, b - a, egui::Stroke::new(2.5, color));
+            // 底部原點
+            painter.circle_filled(a, 5.0, color);
+            painter.circle_stroke(a, 5.0, egui::Stroke::new(1.5, Color32::WHITE));
+            painter.text(
+                b + egui::vec2(6.0, -6.0),
+                egui::Align2::LEFT_BOTTOM,
+                name,
+                egui::FontId::proportional(11.5),
+                color,
+            );
+            if selected {
+                ring_center = Some(a);
+                ring_dir = Some((*dir, *dist, aid.clone(), id.clone()));
+            }
+            if pointer.primary_clicked()
+                && let Some(p) = pointer.interact_pos()
+                && (p.distance(a) <= 10.0 || seg_dist(p, a, b) <= 6.0)
+            {
+                clicked_sel = Some((aid.clone(), id.clone()));
+            }
+        }
+        if let Some(sel) = clicked_sel {
+            self.anim.explode_arrow_sel = Some(sel);
+            ctx.request_repaint();
+            return;
+        }
+        // 三軸旋轉環：選取箭頭的原點周圍三個圓環，拖曳繞軸旋轉方向。
+        let (Some(center), Some((dir, dist, aid, id))) = (ring_center, ring_dir) else {
+            return;
+        };
+        let axes = [
+            (0usize, Color32::from_rgb(0xD9, 0x3A, 0x2B), "X"),
+            (1usize, Color32::from_rgb(0x1E, 0x9E, 0x4A), "Y"),
+            (2usize, Color32::from_rgb(0x2B, 0x6C, 0xD9), "Z"),
+        ];
+        for (axis, color, label) in axes {
+            let radius = 34.0f32 + axis as f32 * 12.0;
+            // 三個同心環由內而外 X／Y／Z，拖曳角度換算繞該軸的旋轉。
+            painter.circle_stroke(center, radius, egui::Stroke::new(2.0, color));
+            let at = center + egui::vec2(radius * (axis as f32 * 0.7).cos(), -radius * (axis as f32 * 0.7).sin());
+            painter.text(at, egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.0), color);
+        }
+        // 拖曳判定：按下位置最接近哪個環就繞哪個軸，角度差換算旋轉。
+        if pointer.primary_pressed()
+            && let Some(p) = pointer.interact_pos()
+        {
+            let d = p.distance(center);
+            let axis = (0..3).min_by_key(|a| ((d - (34.0 + *a as f32 * 12.0)).abs() * 100.0) as i32);
+            if let Some(axis) = axis
+                && (d - (34.0 + axis as f32 * 12.0)).abs() <= 8.0
+            {
+                let ang = (p.y - center.y).atan2(p.x - center.x);
+                self.anim.explode_ring_drag = Some((axis, ang, dir));
+            }
+        }
+        if let Some((axis, last_ang, draft)) = self.anim.explode_ring_drag {
+            if pointer.primary_down()
+                && let Some(p) = pointer.interact_pos()
+            {
+                let ang = (p.y - center.y).atan2(p.x - center.x);
+                let mut delta = (ang - last_ang) as f64;
+                while delta > std::f64::consts::PI {
+                    delta -= std::f64::consts::TAU;
+                }
+                while delta < -std::f64::consts::PI {
+                    delta += std::f64::consts::TAU;
+                }
+                let rotated = rotate_around_axis(draft, axis, delta);
+                self.anim.explode_ring_drag = Some((axis, ang, rotated));
+                ctx.request_repaint();
+            } else {
+                // 放開：寫入新方向（單筆 Undo）。
+                self.anim.explode_ring_drag = None;
+                if draft != dir {
+                    self.exec(Command::SetExplodeOverride {
+                        assembly_id: aid,
+                        instance_id: id,
+                        dir: Some(draft),
+                        dist: Some(dist),
+                    });
+                }
+            }
+        }
+    }
+
     /// 爆炸圖轉動畫、更新動畫起始姿態。
     pub(crate) fn anim_tools_ui(&mut self, ui: &mut Ui) {
         let (mut pct, mut dur) = self.anim.explode.unwrap_or((100.0, 1.0));
@@ -1314,6 +1552,11 @@ impl App {
         egui::CollapsingHeader::new(title)
             .id_salt("anim_explode_tools")
             .show(ui, |ui| {
+                // 爆炸圖面板（0.33.5 起移到這裡，原在物件樹頂部）。
+                self.explode_controls_ui(ui);
+                ui.separator();
+                self.explode_arrows_ui(ui);
+                ui.separator();
                 ui.label(
                     RichText::new(self.tr("panel.anim.explode_tip"))
                         .size(11.0)
@@ -1322,7 +1565,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::DragValue::new(&mut pct)
-                            .range(1.0..=100.0)
+                            .range(1.0..=300.0)
                             .speed(1.0)
                             .suffix(" %"),
                     );
@@ -1656,5 +1899,32 @@ mod tests {
                 assert!((a.local[&target][k] - b.local[&target][k]).abs() < 1e-9);
             }
         }
+    }
+}
+
+/// 點到線段的距離（箭頭點選判定）。
+fn seg_dist(p: egui::Pos2, a: egui::Pos2, b: egui::Pos2) -> f32 {
+    let ab = b - a;
+    let t = if ab.length_sq() <= 0.0 {
+        0.0
+    } else {
+        ((p - a).dot(ab) / ab.length_sq()).clamp(0.0, 1.0)
+    };
+    p.distance(a + ab * t)
+}
+
+/// 向量繞座標軸（0=X、1=Y、2=Z）旋轉 `angle` 弧度，回傳單位向量。
+fn rotate_around_axis(v: [f64; 3], axis: usize, angle: f64) -> [f64; 3] {
+    let (s, c) = angle.sin_cos();
+    let out = match axis {
+        0 => [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c],
+        1 => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c],
+        _ => [v[0] * c - v[1] * s, v[0] * s + v[1] * c, v[2]],
+    };
+    let len = (out[0] * out[0] + out[1] * out[1] + out[2] * out[2]).sqrt();
+    if len > 1e-12 {
+        [out[0] / len, out[1] / len, out[2] / len]
+    } else {
+        v
     }
 }
