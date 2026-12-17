@@ -334,11 +334,20 @@ pub fn simulate(
                     .local_anchor2(anchor2)
                     .contacts_enabled(j.contacts_enabled);
                 builder.0.data.set_local_axis2(axis2);
-                if let Some(limits) = j.limits {
-                    builder = builder.limits(limits);
+                // Rapier 滑軌座標是 (anchor2 − anchor1)·axis1：物件 a 沿
+                // +axis 滑出時座標為負。公開介面的限位／馬達目標以 a 的
+                // 滑出位移為正，進引擎前取負並交換上下限，否則 [0, 0.4]
+                // 會把抽屜擋在原地（CI 抽屜測試 x≈0 的根因）。
+                if let Some([lo, hi]) = j.limits {
+                    builder = builder.limits([-hi, -lo]);
                 }
                 if let Some(m) = &j.motor {
-                    builder = apply_motor_slide(builder, m);
+                    let negated = PhysMotor {
+                        target_pos: m.target_pos.map(|v| -v),
+                        target_vel: m.target_vel.map(|v| -v),
+                        ..*m
+                    };
+                    builder = apply_motor_slide(builder, &negated);
                 }
                 impulse_joints.insert(handles[j.a], handle_b, builder.build(), true);
             }

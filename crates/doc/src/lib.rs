@@ -6151,8 +6151,8 @@ mod tests {
         assert_eq!(parsed.custom_materials[0].name, "Imported Oak");
         assert_eq!(parsed.custom_materials[0].base_color, [0.5, 0.25, 0.1, 0.8]);
         assert_eq!(parsed.textures[0].data, "aGVsbG8=");
-        // 版本 10（未來）明確拒絕
-        let future = json.replace("\"version\":9", "\"version\":11");
+        // 版本 12（未來）明確拒絕
+        let future = json.replace("\"version\":9", "\"version\":12");
         assert!(Doc::parse_project_json(&future).is_err());
 
         // 刪除保護：仍被引用擋下；解除引用後可刪且孤兒貼圖一併清掉
@@ -6399,8 +6399,8 @@ mod tests {
         let json = plain.to_project_json().unwrap();
         assert!(json.contains("\"version\":2"), "{json}");
         assert_eq!(Doc::parse_project_json(&json).unwrap().nodes.len(), 1);
-        // 比 10 更新的版本拒絕開啟
-        let newer = json.replace("\"version\":2", "\"version\":11");
+        // 比 11 更新的版本拒絕開啟
+        let newer = json.replace("\"version\":2", "\"version\":12");
         assert!(Doc::parse_project_json(&newer).is_err());
     }
 
@@ -8392,8 +8392,8 @@ mod tests {
         back.load_data(Doc::parse_project_json(&json).unwrap());
         assert_eq!(back.part_library.shared_holes.len(), 1);
         assert_eq!(back.shared_hole_ref_count(&shared_id), 3);
-        // 版本 9（未來版）明確拒絕；舊檔（無 shared_holes）照常開啟
-        let future = json.replace("\"version\":7", "\"version\":11");
+        // 版本 12（未來版）明確拒絕；舊檔（無 shared_holes）照常開啟
+        let future = json.replace("\"version\":7", "\"version\":12");
         assert!(Doc::parse_project_json(&future).is_err());
         let (plain, _) = doc_with_assembly();
         let json = plain.to_project_json().unwrap();
@@ -9216,8 +9216,8 @@ mod tests {
         assert_eq!(holes.len(), 1);
         assert_eq!(holes[0].depth_override, Some(HoleDepth::Blind(6.0)));
         assert_eq!(back.hole_spec_ref_count(&spec), 1);
-        // 未來版（9）明確拒絕
-        let future = json.replace("\"version\":8", "\"version\":11");
+        // 未來版（12）明確拒絕
+        let future = json.replace("\"version\":8", "\"version\":12");
         assert!(Doc::parse_project_json(&future).is_err());
 
         // 舊檔（實體沒有 holes 欄位）照常開啟、孔清單為空、版本不升

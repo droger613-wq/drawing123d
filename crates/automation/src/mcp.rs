@@ -624,7 +624,7 @@ mod tests {
         assert_eq!(lines.len(), 3, "通知不回應，其餘三行各一回應：{text}");
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[1]["error"]["code"], -32700);
-        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 11);
     }
 
     #[test]
