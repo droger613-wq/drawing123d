@@ -670,7 +670,7 @@ impl App {
             .collect()
     }
 
-    /// 爆炸控制區（左側物件樹頂部）：滑桿 0~100%、歸位按鈕；選取了組裝實例／零件時
+    /// 爆炸控制區（動畫分頁「爆炸圖轉動畫」區，0.33.5 起）：滑桿 0~300%（超過 100% 放大範圍）、歸位按鈕；選取了組裝實例／零件時
     /// 多方向與距離編輯欄位。爆炸對象有三種：組裝實例、零件，以及使用者選取的
     /// 兩個以上一般物件（實體、草圖都算一個）。三種都沒有時滑桿位置改顯示條件說明，
     /// 不整區隱藏讓使用者找不到。
@@ -685,7 +685,7 @@ impl App {
         let mut percent = self.explode_percent();
         let label = self.tr("panel.assembly.explode").to_owned();
         let resp = ui.add(
-            egui::Slider::new(&mut percent, 0.0..=100.0)
+            egui::Slider::new(&mut percent, 0.0..=300.0)
                 .suffix("%")
                 .text(label.as_str()),
         );

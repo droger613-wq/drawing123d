@@ -112,6 +112,11 @@ pub(crate) struct AnimState {
     /// 背景檢查中的接收端（桌面）；WASM 同步算完直接填結果。
     pub(crate) collision_job:
         Option<std::sync::mpsc::Receiver<Result<automation::collision::CollisionReport, String>>>,
+    /// 爆炸方向箭頭顯示開關（0.33.5）與選取的箭頭 (組裝 id, 物件 id)。
+    pub(crate) explode_arrows: bool,
+    pub(crate) explode_arrow_sel: Option<(Option<String>, String)>,
+    /// 原點三軸環拖曳中：(軸 0/1/2, 上一幀螢幕角度, 目前方向草稿)。
+    pub(crate) explode_ring_drag: Option<(usize, f32, [f64; 3])>,
 }
 
 impl AnimState {

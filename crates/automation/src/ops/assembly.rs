@@ -549,14 +549,14 @@ mod tests {
         let (v, _png) = api.snapshot(&SnapshotArgs { file: "boom.d123".into(), ..Default::default() }).unwrap();
         assert_eq!(v["explode_percent"], 50.0);
 
-        // 恢復預設（dir/dist 都省略）＋百分比 clamp 到 100
+        // 恢復預設（dir/dist 都省略）＋百分比可超過 100
         let ops = vec![
             json!({"op": "set_explode_override", "assembly_id": asm_id, "instance_id": inst_id}),
             json!({"op": "set_explode", "percent": 150}),
         ];
         run_on(&dir, "boom.d123", ops, "boom2.d123").unwrap();
         let info = info_of(&dir, "boom2.d123");
-        assert_eq!(info["explode_percent"], 100.0, "超出範圍 clamp");
+        assert_eq!(info["explode_percent"], 150.0, "0.33.5 起可超過 100%");
         assert_eq!(info["objects"][0]["instances"][0]["explode_dir"], Value::Null);
         assert_eq!(info["objects"][0]["instances"][0]["explode_dist"], Value::Null);
 

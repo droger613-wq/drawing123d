@@ -1,6 +1,6 @@
 [package]
 name = "sim"
-version = "0.33.1"
+version = "0.33.5"
 edition = "2024"
 
 # P1 碰撞（0.33.0）：Parry 只關在這個 crate，公開介面只有 f64 與 [f64; 16] 矩陣，

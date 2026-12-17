@@ -1402,7 +1402,7 @@ impl Session {
                 if !percent.is_finite() {
                     return Err("爆炸百分比必須為有限數值".into());
                 }
-                let percent = percent.clamp(0.0, 100.0);
+                let percent = percent.clamp(0.0, doc::EXPLODE_PERCENT_MAX);
                 if (percent - self.doc.explode_percent).abs() < 1e-9 {
                     // 沒改變就不記歷程（滑桿點一下又放回原值）
                     return Ok(explode_msg(percent));
@@ -1417,7 +1417,7 @@ impl Session {
                 if !percent.is_finite() {
                     return Err("爆炸百分比必須為有限數值".into());
                 }
-                let percent = percent.clamp(0.0, 100.0);
+                let percent = percent.clamp(0.0, doc::EXPLODE_PERCENT_MAX);
                 let prev = self.doc.to_data();
                 let ids_changed = self.doc.set_explode_ids(&ids);
                 let percent_changed = (percent - self.doc.explode_percent).abs() >= 1e-9;
