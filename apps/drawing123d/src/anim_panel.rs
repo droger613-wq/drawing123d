@@ -168,29 +168,16 @@ impl App {
         }
         ui.separator();
         ui.label(RichText::new(self.tr("panel.anim.collision")).strong());
-        ui.label(
-            RichText::new(self.tr("panel.anim.collision_hint"))
-                .size(11.5)
-                .color(LIGHT_CAD.muted),
-        );
+        // 面板精簡（0.34.0）：只留「碰到就停」＋「開始碰撞檢查」；
+        // 接觸容差／忽略配對／碰撞形狀欄位隱藏，維持既有預設值。
         let mut stop_toggled: Option<bool> = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(self.tr("panel.anim.collision_tol"));
-            ui.add(
-                egui::DragValue::new(&mut self.anim.collision_tol)
-                    .range(0.0..=100.0)
-                    .speed(0.05)
-                    .fixed_decimals(2)
-                    .suffix(" mm"),
-            );
-            let collision_stop_label = self.tr("panel.anim.collision_stop").to_owned();
-            if ui
-                .checkbox(&mut self.anim.collision_stop, collision_stop_label)
-                .changed()
-            {
-                stop_toggled = Some(self.anim.collision_stop);
-            }
-        });
+        let collision_stop_label = self.tr("panel.anim.collision_stop").to_owned();
+        if ui
+            .checkbox(&mut self.anim.collision_stop, collision_stop_label)
+            .changed()
+        {
+            stop_toggled = Some(self.anim.collision_stop);
+        }
         match stop_toggled {
             // 勾起「碰到就停」立刻跑檢查算停點：以前只勾選不按「開始碰撞
             // 檢查」的話段落裡沒有停點，播放照樣穿過去（0.33.9 修）。
@@ -201,49 +188,6 @@ impl App {
             }
             _ => {}
         }
-        ui.horizontal(|ui| {
-            ui.label(self.tr("panel.anim.collision_ignore"));
-            ui.add(
-                egui::TextEdit::singleline(&mut self.anim.collision_ignore)
-                    .desired_width(140.0)
-                    .hint_text("idA:idB"),
-            );
-        });
-        ui.horizontal(|ui| {
-            ui.label(self.tr("panel.anim.collision_shape"));
-            let mut shape = self.anim.collision_shape;
-            let shape_label = self
-                .tr(match shape {
-                    automation::collision::ShapeMode::Mesh => "panel.anim.collision_shape_mesh",
-                    automation::collision::ShapeMode::Hull => "panel.anim.collision_shape_hull",
-                    automation::collision::ShapeMode::Convex => {
-                        "panel.anim.collision_shape_convex"
-                    }
-                })
-                .to_owned();
-            egui::ComboBox::from_id_salt("anim_collision_shape")
-                .selected_text(shape_label)
-                .show_ui(ui, |ui| {
-                    for (mode, key) in [
-                        (
-                            automation::collision::ShapeMode::Mesh,
-                            "panel.anim.collision_shape_mesh",
-                        ),
-                        (
-                            automation::collision::ShapeMode::Hull,
-                            "panel.anim.collision_shape_hull",
-                        ),
-                        (
-                            automation::collision::ShapeMode::Convex,
-                            "panel.anim.collision_shape_convex",
-                        ),
-                    ] {
-                        let label = self.tr(key).to_owned();
-                        ui.selectable_value(&mut shape, mode, label);
-                    }
-                });
-            self.anim.collision_shape = shape;
-        });
         let running = self.anim.collision_job.is_some();
         if running {
             ui.horizontal(|ui| {
