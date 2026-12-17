@@ -549,7 +549,14 @@ impl App {
         });
         let cancelled = pe.targets.is_empty();
         if done && built.as_ref().is_some_and(|b| b.is_ok()) && self.anim_path_commit(&pe) {
-            return; // 完成：關閉編輯
+            // 加入後不關閉：保留移動物件、清掉已加入的路徑段，
+            // 可馬上再選下一段路徑一直追加到同一段落。
+            self.anim.collision_stop = false;
+            pe.segs.clear();
+            pe.picking = false;
+            pe.editing = None;
+            self.anim.path = Some(pe);
+            return;
         }
         if !cancelled {
             self.anim.path = Some(pe);
