@@ -320,11 +320,20 @@ pub fn simulate(
                     .contacts_enabled(j.contacts_enabled);
                 // 兩端局部軸不同（物件初始朝向不同）時直接改 joint frame。
                 builder.0.data.set_local_axis2(axis2);
-                if let Some(limits) = j.limits {
-                    builder = builder.limits(limits);
+                // Rapier 鉸鏈座標與物件 a 繞 +axis 的轉角反號（同滑軌）：
+                // 公開介面的限位／馬達目標以 a 繞 +axis 轉動為正，進引擎
+                // 前取負並交換上下限，否則馬達目標 +90° 會把門轉到 -90°
+                //（CI hinge 測試 pos≈(2.5,-100) 的根因）。
+                if let Some([lo, hi]) = j.limits {
+                    builder = builder.limits([-hi, -lo]);
                 }
                 if let Some(m) = &j.motor {
-                    builder = apply_motor_hinge(builder, m);
+                    let negated = PhysMotor {
+                        target_pos: m.target_pos.map(|v| -v),
+                        target_vel: m.target_vel.map(|v| -v),
+                        ..*m
+                    };
+                    builder = apply_motor_hinge(builder, &negated);
                 }
                 impulse_joints.insert(handles[j.a], handle_b, builder.build(), true);
             }
