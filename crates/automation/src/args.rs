@@ -162,8 +162,27 @@ pub struct LintArgs {
     pub short_edge: Option<f64>,
     #[serde(default)]
     pub interference: Option<bool>,
+    /// 接觸圖 NEAR_GAP 門檻 mm（預設 1.0）。
+    #[serde(default)]
+    pub near_gap: Option<f64>,
+    /// 接觸圖 CONTACT 距離容差 mm（預設 0.01）。
+    #[serde(default)]
+    pub contact_tol: Option<f64>,
     #[serde(default)]
     pub strict: bool,
+}
+
+/// section 剖面查詢參數（0.37.0）：軸向平面切面 loop 與面積。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SectionArgs {
+    pub file: String,
+    /// 剖面軸 x／y／z（預設 z，即指定高度）。
+    #[serde(default)]
+    pub axis: Option<String>,
+    /// 平面在該軸的座標 mm（預設 0）。
+    #[serde(default)]
+    pub offset: f64,
 }
 
 #[derive(Debug, Default, Deserialize)]

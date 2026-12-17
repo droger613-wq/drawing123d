@@ -1,8 +1,8 @@
 //! MCP server（stdio、逐行 JSON-RPC 2.0，手寫零新依賴）。
 //!
 //! `dispatch` 是純函式：收一個 JSON-RPC 訊息 `Value`，回回應 `Value`
-//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 11 個：
-//! new/info/run/query/ops/export/snapshot/frames/lint/collision/physics，參數即 `args.rs` 各 struct。
+//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 12 個：
+//! new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section，參數即 `args.rs` 各 struct。
 //!
 //! 錯誤映射：ApiError 是給模型看的領域錯誤，回 tool result 且
 //! `isError: true`，content 為 envelope JSON 文字、`structuredContent`
@@ -104,6 +104,7 @@ fn call_tool(api: &mut Api, params: &Value) -> Result<Value, (i64, String)> {
         "lint" => Ok(tool_result(api.lint(&parse::<LintArgs>(args)?))),
         "collision" => Ok(tool_result(api.collision(&parse::<CollisionArgs>(args)?))),
         "physics" => Ok(tool_result(api.physics(&parse::<PhysicsArgs>(args)?))),
+        "section" => Ok(tool_result(api.section(&parse::<SectionArgs>(args)?))),
         "frames" => Ok(tool_result(api.frames(&parse::<FramesArgs>(args)?))),
         "snapshot" => Ok(match api.snapshot(&parse::<SnapshotArgs>(args)?) {
             Ok((data, png)) => {
@@ -315,6 +316,8 @@ pub fn tools_list() -> Value {
                 "tiny_face_area": num("Tiny face area mm^2, default 0.01"),
                 "short_edge": num("Short edge length, default 0.05"),
                 "interference": b("Force interference boolean on/off; omit for auto (<=16 solids)"),
+                "near_gap": num("Contact graph NEAR_GAP threshold mm, default 1.0"),
+                "contact_tol": num("Contact graph CONTACT distance tolerance mm, default 0.01"),
                 "strict": b("CLI exit-code flag; ignored over MCP"),
             }), &["file"]),
         },
@@ -346,6 +349,15 @@ pub fn tools_list() -> Value {
                 "out": s("Output .d123 path when baking"),
                 "in_place": b("Bake into the input file (keeps a .bak)"),
                 "force": b(FORCE),
+            }), &["file"]),
+        },
+        {
+            "name": "section",
+            "description": "Section query (0.37.0): intersect an axis plane (default z = height) with visible solids, returning closed loops (2D points), net area (holes subtracted) and perimeter per object plus totals. Mesh-based, approximate.",
+            "inputSchema": schema(json!({
+                "file": s(FILE),
+                "axis": s("Section axis x, y or z (default z)"),
+                "offset": num("Plane coordinate on that axis in mm (default 0)"),
             }), &["file"]),
         },
     ])
@@ -428,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_十一個且_schema_與_args_欄位防脫節() {
+    fn tools_list_十二個且_schema_與_args_欄位防脫節() {
         let tools = tools_list();
         let names: Vec<&str> = tools
             .as_array()
@@ -449,7 +461,8 @@ mod tests {
                 "frames",
                 "lint",
                 "collision",
-                "physics"
+                "physics",
+                "section"
             ]
         );
         // 解析 args.rs struct 欄位，與 schema properties 比對（比照 catalog 防脫節）
@@ -466,6 +479,7 @@ mod tests {
             ("lint", "LintArgs"),
             ("collision", "CollisionArgs"),
             ("physics", "PhysicsArgs"),
+            ("section", "SectionArgs"),
         ];
         for (tool_name, struct_name) in structs {
             let start = src
@@ -629,7 +643,7 @@ mod tests {
         assert_eq!(lines.len(), 3, "通知不回應，其餘三行各一回應：{text}");
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[1]["error"]["code"], -32700);
-        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 12);
     }
 
     #[test]

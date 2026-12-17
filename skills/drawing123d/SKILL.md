@@ -35,6 +35,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `lint <file>` | Geometry checks (report only, never blocks): thin walls, interference, small features, watertightness; threshold flags, `--strict`; non-zero exit on error-level issues |
 | `collision <file> [--clip <id\|name>]` | Collision preview + interference check (report only): with `--clip`, first-contact time/angle per pair over the animation plus OCCT boolean interference recheck at `--t`; `--tolerance-mm`, `--volume-tolerance-mm3`, `--ignore idA:idB`, `--stop-at-contact`, `--shape-mode mesh|hull|convex`, `--strict`; contacts carry `initial_touch` (allowed mating, not a collision) vs `initial_overlap` with `depth_mm` |
 | `physics <file>` | Rigid-body physics (Rapier, fixed timestep): setup from the document or `--setup <JSON\|@file>` (bodies fixed/kinematic/dynamic, hinge/slide joints with limits and motors; hinge units degrees, slide units mm; dynamic bodies need density or mass, or `--density` default). Report only by default, including `suggested_joints` inferred from recorded rotate/move actions (candidates only — include one in the setup to confirm it, never auto-applied); `--duration` overrides. `--bake --out <file>` or `--bake --in-place` writes the setup plus a baked sampled-pose clip (`--clip-name`, default 物理模擬) that replays and exports without the engine |
+| `section <file>` | Section query (0.37.0): axis plane cut (default z height, `--axis x\|y\|z --offset mm`), per-object closed loops, net area (holes subtracted), perimeter; mesh-based approximate. `lint` report also includes `contacts` contact graph (INTERSECTING/CONTACT/NEAR_GAP/DISJOINT, `--near-gap`/`--contact-tol`). Boolean ops are strict: out-of-bounds approximate results roll back |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`); `--clip <id\|name\|all>` (repeatable) adds animation clips to a GLB, and `.html` writes one offline player file (all clips unless `--clip` picks some; `--lang zh-TW\|en`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style; `--engine cpu --spp N` for CPU path-traced realistic single PNG) |
@@ -188,7 +189,7 @@ not reported.
 
 `drawing123d-cli mcp [--root DIR]` runs an MCP server over stdio with
 11 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
-`ops`, `export`, `snapshot`, `frames`, `lint`, `collision`, `physics`. Arguments match the CLI flags
+`ops`, `export`, `snapshot`, `frames`, `lint`, `collision`, `physics`, `section`. Arguments match the CLI flags
 (`run` takes the `ops` array directly, no file needed). All file paths
 are confined to the root directory (default: the working directory the
 server was started in); escaping it is an error. Tool failures return

@@ -3008,3 +3008,11 @@ no_asset = "這個平台沒有可自動下載的安裝檔，請到 Releases 頁�
 save_first = "文件還沒存檔，請先存檔再更新。"
 up_to_date = "已是最新版本 {version}。"
 check_failed = "檢查更新失敗：{error}"
+
+[analysis]
+section = "剖面查詢"
+section_z = "剖面高度 Z (mm)"
+section_result = "剖面：{objects} 個物件，總面積 {area} mm²，總周長 {perimeter} mm"
+
+[err.boolean]
+strict_rollback = "嚴格布林：結果不合規（非實體／壞面／空體積），已回滾，文件未變更"
