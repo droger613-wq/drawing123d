@@ -1165,11 +1165,29 @@ impl App {
         let mut cat_clicked: Option<(&'static str, Rect)> = None;
         let mut file_clicked: Option<Rect> = None;
 
-        // AI 磚在 language_menu_ui(&mut self) 之後，先把標籤/提示/開啟狀態取出，
-        // 避免 closure 內可變借用與 self.tr 不可變借用衝突（E0502）
+        // language_menu_ui(&mut self) 在工具列 closure 內，closure 會可變借用 self；
+        // 先把 closure 內要用的標籤/提示/狀態全部取出，避免與 self.tr 等
+        // 不可變借用衝突（E0502）。先前只取 AI 磚不夠，closure 仍借用 self。
         let ai_label = self.tr("tool.ai.label").to_owned();
         let ai_tip = self.tr("tool.ai.tip").to_owned();
         let ai_open = self.ai.open;
+        let file_label = self.tr("menu.file.label").to_owned();
+        let file_tip = self.tr("menu.file.tip").to_owned();
+        let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
+        let undo_label = self.tr("menu.edit.undo").to_owned();
+        let undo_tip = self.tr("tool.undo.tip").to_owned();
+        let can_undo = self.session.history.can_undo();
+        let redo_label = self.tr("menu.edit.redo").to_owned();
+        let redo_tip = self.tr("tool.redo.tip").to_owned();
+        let can_redo = self.session.history.can_redo();
+        let help_label = self.tr("tool.help.label").to_owned();
+        let help_tip = self.tr("tool.help.tip").to_owned();
+        let help_open = self.chrome.help_open;
+        let flyout_id = self.chrome.flyout.map(|(id, _)| id);
+        let cat_texts: Vec<(String, String)> = cats
+            .iter()
+            .map(|c| (self.tr(c.label).to_owned(), self.tr(c.tip).to_owned()))
+            .collect();
         let frame = Frame::NONE.inner_margin(Margin::symmetric(8, 3));
         egui::Panel::top("toolbar")
             .exact_size(TOOLBAR_HEIGHT)
@@ -1213,13 +1231,12 @@ impl App {
                                 min_width: 50.0,
                                 font_size: 12.0,
                             };
-                            let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
                             let r = tool_tile(
                                 ui,
                                 &icons,
-                                tile("file", self.tr("menu.file.label"), true, file_open, true),
+                                tile("file", &file_label, true, file_open, true),
                             )
-                            .on_hover_text(self.tr("menu.file.tip"));
+                            .on_hover_text(&file_tip);
                             if r.clicked() {
                                 file_clicked = Some(r.rect);
                             }
@@ -1228,13 +1245,13 @@ impl App {
                                 &icons,
                                 tile(
                                     "undo",
-                                    self.tr("menu.edit.undo"),
+                                    &undo_label,
                                     false,
                                     false,
-                                    self.session.history.can_undo(),
+                                    can_undo,
                                 ),
                             )
-                            .on_hover_text(self.tr("tool.undo.tip"));
+                            .on_hover_text(&undo_tip);
                             if r.clicked() {
                                 fired = Some((Act::Undo, r.rect));
                             }
@@ -1243,19 +1260,19 @@ impl App {
                                 &icons,
                                 tile(
                                     "redo",
-                                    self.tr("menu.edit.redo"),
+                                    &redo_label,
                                     false,
                                     false,
-                                    self.session.history.can_redo(),
+                                    can_redo,
                                 ),
                             )
-                            .on_hover_text(self.tr("tool.redo.tip"));
+                            .on_hover_text(&redo_tip);
                             if r.clicked() {
                                 fired = Some((Act::Redo, r.rect));
                             }
                             group_separator(ui, h);
 
-                            for c in &cats {
+                            for (c, (cat_label, cat_tip)) in cats.iter().zip(&cat_texts) {
                                 let single = c.tools.len() == 1;
                                 let active = c.tools.iter().any(|t| {
                                     t.active
@@ -1264,21 +1281,21 @@ impl App {
                                             "construct" | "modify" | "text" | "sketch" | "tree"
                                         )
                                 });
-                                let open = self.chrome.flyout.is_some_and(|(id, _)| id == c.id);
+                                let open = flyout_id == Some(c.id);
                                 let enabled = !single || c.tools[0].enabled;
                                 let mut r = tool_tile(
                                     ui,
                                     &icons,
                                     tile(
                                         c.icon,
-                                        self.tr(c.label),
+                                        cat_label,
                                         !single,
                                         active || open,
                                         enabled,
                                     ),
                                 );
                                 if single {
-                                    r = r.on_hover_text(self.tr(c.tip));
+                                    r = r.on_hover_text(cat_tip);
                                     if r.clicked() {
                                         fired = Some((c.tools[0].act, r.rect));
                                     }
@@ -1295,13 +1312,13 @@ impl App {
                                 &icons,
                                 tile(
                                     "help",
-                                    self.tr("tool.help.label"),
+                                    &help_label,
                                     false,
-                                    self.chrome.help_open,
+                                    help_open,
                                     true,
                                 ),
                             )
-                            .on_hover_text(self.tr("tool.help.tip"));
+                            .on_hover_text(&help_tip);
                             if r.clicked() {
                                 fired = Some((Act::Help, r.rect));
                             }
