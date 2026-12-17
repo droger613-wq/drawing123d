@@ -38,6 +38,7 @@ mod shared_holes;
 mod side_panels;
 mod sketch_ctrl;
 mod sketch_dim;
+mod update;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -369,6 +370,8 @@ struct App {
     ai: ai_panel::AiState,
     /// 動畫分頁、錄製與播放預覽（0.32.0，見 anim_ctrl.rs）。
     anim: anim_ctrl::AnimState,
+    /// 自動更新（0.33.8，見 update.rs）。
+    update: update::UpdateState,
 }
 
 impl App {
@@ -458,6 +461,7 @@ impl App {
             unit_rev: 0,
             ai: ai_panel::AiState::default(),
             anim: anim_ctrl::AnimState::default(),
+            update: update::UpdateState::default(),
         }
     }
 
@@ -3382,9 +3386,14 @@ impl eframe::App for App {
                     web::WebAction::MaterialLibrarySaveFailed { error } => {
                         self.set_err(self.tr_args("err.matlib.save", &[("error", &error)]));
                     }
+                    web::WebAction::UpdateChecked { result } => {
+                        self.update_checked_web(result);
+                    }
                 }
             }
         }
+        self.update_startup_tick(&ctx);
+        self.update_poll(&ctx);
         self.poll_worker(&ctx);
         self.ai_poll(&ctx);
         self.validate_selected_instance();
@@ -3420,6 +3429,7 @@ impl eframe::App for App {
             self.parts_dialogs_ui(&ctx);
             self.hole_spec_dialog_ui(&ctx);
             self.shared_dialog_ui(&ctx);
+            self.update_dialog_ui(&ctx);
         }
 
         // 同步材質面板狀態

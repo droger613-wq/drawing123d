@@ -61,6 +61,10 @@ pub enum WebAction {
     MaterialLibrarySaveFailed {
         error: String,
     },
+    /// 自動更新檢查結果（0.33.8）：Ok 是 releases/latest 的 JSON 文字
+    UpdateChecked {
+        result: Result<String, String>,
+    },
 }
 
 fn action_queue() -> &'static Mutex<Vec<WebAction>> {
@@ -554,4 +558,52 @@ pub fn save_material_library(ctx: egui::Context, json: String) {
             ctx.request_repaint();
         }
     });
+}
+
+
+/// 自動更新檢查（0.33.8）：fetch GitHub 最新 Release JSON，
+/// 結果推 `UpdateChecked`。用 Reflect 呼叫，不增加 web-sys feature。
+pub fn fetch_latest_release(ctx: egui::Context, url: &'static str) {
+    wasm_bindgen_futures::spawn_local(async move {
+        let result = async {
+            let window = web_sys::window().ok_or("no window")?;
+            let promise = js_call(&window, "fetch", Some(&url.into()))
+                .map_err(|e| js_err_text(&e))?;
+            let promise = promise
+                .dyn_into::<js_sys::Promise>()
+                .map_err(|_| "fetch promise".to_string())?;
+            let resp = wasm_bindgen_futures::JsFuture::from(promise)
+                .await
+                .map_err(|e| js_err_text(&e))?;
+            let ok = js_get(&resp, "ok")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if !ok {
+                let status = js_get(&resp, "status")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0);
+                return Err(format!("HTTP {}", status as u32));
+            }
+            let text_promise = js_call(&resp, "text", None)
+                .map_err(|e| js_err_text(&e))?
+                .dyn_into::<js_sys::Promise>()
+                .map_err(|_| "text promise".to_string())?;
+            let text = wasm_bindgen_futures::JsFuture::from(text_promise)
+                .await
+                .map_err(|e| js_err_text(&e))?;
+            text.as_string().ok_or_else(|| "response text".to_string())
+        }
+        .await;
+        push_action(WebAction::UpdateChecked { result });
+        ctx.request_repaint();
+    });
+}
+
+/// 重新載入頁面套用新版（service worker 已換新快取）。
+pub fn reload_page() {
+    if let Some(window) = web_sys::window() {
+        if let Some(location) = js_get(&window, "location") {
+            let _ = js_call(&location, "reload", None);
+        }
+    }
 }
