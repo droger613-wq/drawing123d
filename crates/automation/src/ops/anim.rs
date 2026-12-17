@@ -78,6 +78,7 @@ pub fn clip_add(
         play: PlaySettings {
             loop_mode: loop_mode.unwrap_or(defaults.loop_mode),
             export_repeats: export_repeats.unwrap_or(defaults.export_repeats),
+            stop_at: None,
         },
     };
     Ok(Command::UpsertAnimClip { clip })
