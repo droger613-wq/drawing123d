@@ -13,6 +13,7 @@ pub mod matlib;
 pub mod mcp;
 pub mod ops;
 pub mod paths;
+pub mod pathtrace;
 pub mod physics;
 pub mod project;
 pub mod query;

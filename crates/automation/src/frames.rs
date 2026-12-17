@@ -5,6 +5,7 @@
 //! 並只補缺的格。設定不同時另開 `資料夾-2` 等新資料夾，舊檔保持原狀。
 
 use crate::args::FramesArgs;
+use crate::pathtrace::render_pathtraced;
 use crate::raster::{Scene, render_framed, screen_extent};
 use crate::snapshot::{encode_png, push_sketch, push_solid, sketch_polylines, xform};
 use crate::views::view;
@@ -154,6 +155,48 @@ impl Api {
             return Err(ApiError::new(Code::Usage, "沒有可見的物件可以畫"));
         }
 
+        // MP4：逐格算繪（CPU 路徑追蹤或光柵）後封裝成影片（0.36.0）
+        if a.format.as_deref() == Some("mp4") {
+            let engine = a.engine.as_deref().unwrap_or("cpu");
+            if !matches!(engine, "cpu" | "raster") {
+                return Err(ApiError::new(Code::Usage, format!("不認得的算繪引擎「{engine}」"))
+                    .with_hint("可用 cpu（路徑追蹤）或 raster（光柵）"));
+            }
+            let spp = a.spp.unwrap_or(16).clamp(1, 256);
+            let mut jpegs = Vec::new();
+            for i in 0..plan.frame_count {
+                let poses = ev.eval(plan.clip_time(i));
+                let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: true };
+                for f in doc.flatten_posed(false, &scene_info, &poses) {
+                    if let Some(m) = meshes.get(f.id) { push_solid(&mut scene, m, &f, doc); }
+                }
+                let rgba = if engine == "cpu" {
+                    render_pathtraced(&scene, dir, up, width, height, fit, spp)
+                } else {
+                    render_framed(&scene, dir, up, width, height, fit)
+                };
+                jpegs.push(geom::mp4::encode_jpeg(&rgba, width, height)
+                    .map_err(|e| ApiError::new(Code::Internal, e))?);
+            }
+            let mp4 = geom::mp4::mux_mjpeg_mp4(&jpegs, width, height, fps.num, fps.den);
+            let name = format!("{}.mp4", clip.name.replace(['/', '\\'], "_"));
+            let path = out_dir.join(&name);
+            project::write_atomic(&path, &mp4)?;
+            return Ok(json!({
+                "out": path.display().to_string(),
+                "format": "mp4", "engine": engine, "spp": spp,
+                "clip_id": clip.id, "clip_name": clip.name, "fps": fps.label(),
+                "frame_count": plan.frame_count, "width": width, "height": height,
+                "view": view_name, "bytes": mp4.len(),
+                "duration_seconds": plan.duration,
+                "output_duration_seconds": plan.output_duration(),
+                "diagnostics": diags,
+            }));
+        }
+        if a.format.as_deref().is_some_and(|f| f != "png") {
+            return Err(ApiError::new(Code::Usage, "不認得的輸出格式").with_hint("可用 png 或 mp4"));
+        }
+
         // 第二輪：補畫缺的格
         let mut rendered = 0u64;
         manifest.status = FramesStatus::Running;
@@ -173,7 +216,11 @@ impl Api {
             for s in doc.sketches_posed(false, &scene_info, &poses) {
                 push_sketch(&mut scene, &s);
             }
-            let rgba = render_framed(&scene, dir, up, width, height, fit);
+            let rgba = if a.engine.as_deref() == Some("cpu") {
+                render_pathtraced(&scene, dir, up, width, height, fit, a.spp.unwrap_or(16).clamp(1, 256))
+            } else {
+                render_framed(&scene, dir, up, width, height, fit)
+            };
             let png = encode_png(&rgba, width, height)?;
             project::write_atomic(&out_dir.join(manifest.file_name(i)), &png)?;
             manifest.mark_done(i, checksum(&png));

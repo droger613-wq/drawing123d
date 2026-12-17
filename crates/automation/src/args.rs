@@ -8,6 +8,15 @@ pub struct NewArgs {
     pub file: String,
     #[serde(default)]
     pub force: bool,
+    /// 輸出格式：png 連續圖（預設）或 mp4 影片（0.36.0）。
+    #[serde(default)]
+    pub format: Option<String>,
+    /// 算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪（0.36.0）。
+    #[serde(default)]
+    pub engine: Option<String>,
+    /// CPU 路徑追蹤每像素取樣數，預設 16，上限 256。
+    #[serde(default)]
+    pub spp: Option<u32>,
 }
 
 #[derive(Debug, Default, Deserialize)]

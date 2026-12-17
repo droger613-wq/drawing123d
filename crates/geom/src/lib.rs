@@ -8,6 +8,7 @@ pub mod face_prim;
 pub mod glb;
 pub mod import2d;
 pub mod material;
+pub mod mp4;
 pub mod material_lib;
 pub mod material_preview;
 pub mod mesh3mf;

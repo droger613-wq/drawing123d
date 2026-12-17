@@ -437,3 +437,5 @@ the closest one and adapt:
 外框尺寸、手算約略體積或預期姿態。
 
 `drawing123d-cli update --check` reports the current and latest released versions (`update_available`, `release_url`) without downloading anything.
+
+- frames: `--format mp4` exports MP4 video; `--engine cpu --spp N` uses CPU path-traced realistic rendering (0.36.0).
