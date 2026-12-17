@@ -90,8 +90,6 @@ pub(crate) struct AnimState {
     pub(crate) rename: Option<(String, String)>,
     /// 動作列表中選取的動作 id（Ctrl／Shift 點選可多選）。
     pub(crate) sel: Vec<String>,
-    /// 單一動作的編輯草稿。
-    pub(crate) draft: Option<crate::anim_panel::Draft>,
     /// 爆炸轉動畫的百分比與時長。
     pub(crate) explode: Option<(f64, f64)>,
     /// 沿路徑移動的編輯狀態（M1c）。
@@ -644,13 +642,12 @@ impl App {
                     self.anim_refs_ui(ui);
                     self.anim_playback_ui(ui);
                     self.anim_timeline_ui(ui);
-                    ui.separator();
-                    self.anim_actions_ui(ui);
                 }
-                ui.separator();
-                self.anim_tools_ui(ui);
+                // 沿路徑移動在前，爆炸圖移到最下方（0.33.6）。
                 ui.separator();
                 self.anim_path_ui(ui);
+                ui.separator();
+                self.anim_tools_ui(ui);
             });
     }
 

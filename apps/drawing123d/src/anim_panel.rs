@@ -1,4 +1,4 @@
-//! 動畫分頁的段落管理、時間軸、動作列表與編輯（0.32.0 M1b）。
+//! 動畫分頁的段落管理、時間軸與工具（0.33.6 起無動作編輯面板）。
 //!
 //! 所有修改都經 `automation::ops::anim` 規劃成一筆 `Command` 再走 `App::exec`，
 //! 所以 CLI／MCP 與桌面、網頁版的行為與存檔一致，每次確認都是一個復原步驟。
@@ -9,14 +9,14 @@ use automation::ApiError;
 use automation::ops::anim as ops;
 use eframe::egui::{self, Color32, RichText, Sense, Ui};
 use geom::anim::eval::Evaluator;
-use geom::anim::timing::{Span, clip_duration, schedule_list};
+use geom::anim::timing::{Span, clip_duration, scale_clip_to_duration, schedule_list};
 use geom::anim::{
-    ActionKind, AnimAction, AnimClip, AnimScene, AnimTarget, DiagCode, Easing, RefFrame, StartRule,
+    ActionKind, AnimAction, AnimClip, AnimScene, AnimTarget, DiagCode,
 };
 use session::Command;
 use ui_kit::LIGHT_CAD;
 
-/// 動作列表的一列（合併動作的子動作縮排顯示）。
+/// 時間軸的一列（合併動作的子動作縮排顯示）。
 struct Row {
     id: String,
     depth: usize,
@@ -57,13 +57,6 @@ fn rows(scene: &AnimScene, list: &[AnimAction], origin: f64, depth: usize, out: 
 /// 拖曳放開、按 Enter 或離開欄位時才算確認（拖曳中只改草稿）。
 fn confirmed(r: &egui::Response) -> bool {
     r.drag_stopped() || r.lost_focus() || (r.changed() && !r.dragged() && !r.has_focus())
-}
-
-/// 編輯草稿：`base` 是開始編輯時文件裡的版本，文件被復原等改掉時重來。
-pub(crate) struct Draft {
-    clip: String,
-    base: AnimAction,
-    edit: AnimAction,
 }
 
 const WARN: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
@@ -132,7 +125,6 @@ impl App {
         self.anim.clip = Some(id);
         self.anim.t = 0.0;
         self.anim.sel.clear();
-        self.anim.draft = None;
         self.anim.stop_preview_pub();
     }
 
@@ -489,6 +481,7 @@ impl App {
         let mut reverse = None;
         let mut start_rename = None;
         let mut deleting = false;
+        let mut set_duration: Option<(String, f64)> = None;
         for (i, (id, name, dur)) in rows.iter().enumerate() {
             let selected = self.anim.clip.as_deref() == Some(id.as_str());
             let renaming = matches!(&self.anim.rename, Some((rid, _)) if rid == id);
@@ -503,11 +496,28 @@ impl App {
                     } else {
                         resp.request_focus();
                     }
-                } else if ui
-                    .selectable_label(selected, format!("{name}　{dur:.2} {sec}"))
-                    .clicked()
-                {
-                    pick = Some(id.clone());
+                } else {
+                    if ui.selectable_label(selected, name).clicked() {
+                        pick = Some(id.clone());
+                    }
+                    if selected {
+                        // 秒數可直接改：整段等比例變快／變慢（0.33.6）。
+                        let mut new_dur = *dur;
+                        let resp = ui
+                            .add(
+                                egui::DragValue::new(&mut new_dur)
+                                    .range(0.05..=3600.0)
+                                    .speed(0.05)
+                                    .fixed_decimals(2)
+                                    .suffix(format!(" {sec}")),
+                            )
+                            .on_hover_text(self.tr("panel.anim.clip_duration_tip"));
+                        if confirmed(&resp) && (new_dur - dur).abs() > 1e-9 {
+                            set_duration = Some((id.clone(), new_dur));
+                        }
+                    } else {
+                        ui.label(format!("{dur:.2} {sec}"));
+                    }
                 }
             });
             if selected && !renaming {
@@ -592,6 +602,15 @@ impl App {
                 }
                 Err(e) => self.anim_run(Err(e)),
             }
+        }
+        if let Some((id, new_dur)) = set_duration
+            && let Some(mut clip) = self.session.doc.anim_clip(&id).cloned()
+            && scale_clip_to_duration(&mut clip, new_dur)
+        {
+            self.exec(Command::UpsertAnimClip { clip });
+            let total = self.anim_clip().map(|c| clip_duration(&c)).unwrap_or(0.0);
+            self.anim.t = self.anim.t.min(total);
+            self.anim.set_clock(self.anim.t);
         }
         if let Some(p) = planned {
             let before: Vec<String> = self
@@ -702,502 +721,6 @@ impl App {
         self.anim.set_clock(t);
         self.anim.playing = false;
         self.anim.previewing = true;
-    }
-
-    /// 動作列表與選取動作的工具列。
-    pub(crate) fn anim_actions_ui(&mut self, ui: &mut Ui) {
-        let Some(clip) = self.anim_clip() else {
-            return;
-        };
-        ui.label(RichText::new(self.tr("panel.anim.actions")).strong());
-        let scene = self.session.doc.anim_scene_nodes();
-        let mut list = Vec::new();
-        rows(&scene, &clip.actions, 0.0, 0, &mut list);
-        self.anim.sel.retain(|id| clip.find_action(id).is_some());
-        let sec = self.tr("panel.anim.seconds").to_owned();
-        let mut clicked: Option<(String, bool, Option<f64>)> = None;
-        let mut n = 0;
-        for r in &list {
-            if r.depth == 0 {
-                n += 1;
-            }
-            let selected = self.anim.sel.contains(&r.id);
-            let mut text = format!(
-                "{}{} {}",
-                "　".repeat(r.depth),
-                if r.depth == 0 {
-                    format!("{n}.")
-                } else {
-                    "·".to_owned()
-                },
-                self.tr(r.kind)
-            );
-            if !r.name.is_empty() {
-                text.push_str(&format!("「{}」", r.name));
-            }
-            if r.reversed {
-                text.push_str(" ↺");
-            }
-            let span = match r.span {
-                Some(s) => format!("{:.2}–{:.2} {sec}", s.start, s.end),
-                None => self.tr("panel.anim.paused").to_owned(),
-            };
-            let mut rich = RichText::new(text);
-            if r.disabled {
-                rich = rich.color(LIGHT_CAD.muted).strikethrough();
-            }
-            ui.horizontal(|ui| {
-                let resp = ui.selectable_label(selected, rich);
-                ui.label(
-                    RichText::new(format!("{}　{span}", r.targets))
-                        .size(11.0)
-                        .color(LIGHT_CAD.muted),
-                );
-                if resp.clicked() {
-                    let multi = ui.input(|i| i.modifiers.command || i.modifiers.shift);
-                    clicked = Some((r.id.clone(), multi, r.span.map(|s| s.start)));
-                }
-            });
-        }
-        if let Some((id, multi, start)) = clicked {
-            if multi {
-                if let Some(k) = self.anim.sel.iter().position(|s| *s == id) {
-                    self.anim.sel.remove(k);
-                } else {
-                    self.anim.sel.push(id);
-                }
-            } else {
-                self.anim.sel = vec![id];
-                if let Some(t) = start {
-                    self.anim_seek(t);
-                }
-            }
-        }
-        ui.label(
-            RichText::new(self.tr("panel.anim.select_hint"))
-                .size(10.5)
-                .color(LIGHT_CAD.muted),
-        );
-        self.anim_action_toolbar_ui(ui, &clip);
-        if self.anim.sel.len() == 1 {
-            ui.separator();
-            self.anim_action_editor_ui(ui, &clip, &scene);
-        } else {
-            self.anim.draft = None;
-        }
-    }
-
-    fn anim_action_toolbar_ui(&mut self, ui: &mut Ui, clip: &AnimClip) {
-        let sel = self.anim.sel.clone();
-        if sel.is_empty() {
-            return;
-        }
-        // 選取在列表中的順序（合併、反向需要同層連續）
-        let mut ordered = sel.clone();
-        ordered
-            .sort_by_key(|id| geom::anim::edit::action_path(&clip.actions, id).unwrap_or_default());
-        let single = (sel.len() == 1).then(|| sel[0].clone());
-        let single_path = single
-            .as_ref()
-            .and_then(|id| geom::anim::edit::action_path(&clip.actions, id));
-        let is_group = single
-            .as_ref()
-            .and_then(|id| clip.find_action(id))
-            .is_some_and(|a| matches!(a.kind, ActionKind::Group { .. }));
-        let any_enabled = sel
-            .iter()
-            .filter_map(|id| clip.find_action(id))
-            .any(|a| !a.disabled);
-        let has_targets = !self.anim_selection_targets().is_empty();
-        let doc = &self.session.doc;
-        let mut planned: Option<Result<Command, ApiError>> = None;
-        ui.horizontal_wrapped(|ui| {
-            if let (Some(id), Some(path)) = (&single, &single_path) {
-                let idx = *path.last().unwrap_or(&0);
-                if ui
-                    .add_enabled(idx > 0, egui::Button::new("↑").small())
-                    .clicked()
-                {
-                    planned = Some(ops::action_move(doc, &clip.id, id, idx - 1));
-                }
-                if ui.small_button("↓").clicked() {
-                    planned = Some(ops::action_move(doc, &clip.id, id, idx + 1));
-                }
-            }
-            if ui
-                .small_button(self.tr("panel.anim.reverse"))
-                .on_hover_text(self.tr("panel.anim.reverse_tip"))
-                .clicked()
-            {
-                planned = Some(ops::action_reverse(doc, &clip.id, &ordered));
-            }
-            if ui
-                .small_button(self.tr("panel.anim.copy"))
-                .on_hover_text(self.tr("panel.anim.copy_tip"))
-                .clicked()
-            {
-                planned = Some(ops::action_copy(doc, &clip.id, &ordered, None, None));
-            }
-            if ui
-                .add_enabled(
-                    has_targets,
-                    egui::Button::new(self.tr("panel.anim.paste_to_sel")).small(),
-                )
-                .on_hover_text(self.tr("panel.anim.paste_to_sel_tip"))
-                .clicked()
-            {
-                let specs = self.anim_target_specs();
-                planned = Some(ops::action_copy(
-                    doc,
-                    &clip.id,
-                    &ordered,
-                    None,
-                    Some(&specs),
-                ));
-            }
-            if sel.len() > 1
-                && ui
-                    .small_button(self.tr("panel.anim.group"))
-                    .on_hover_text(self.tr("panel.anim.group_tip"))
-                    .clicked()
-            {
-                planned = Some(ops::group(doc, &clip.id, &ordered, None));
-            }
-            if is_group
-                && let Some(id) = &single
-                && ui.small_button(self.tr("panel.anim.ungroup")).clicked()
-            {
-                planned = Some(ops::ungroup(doc, &clip.id, id));
-            }
-            let pause_key = if any_enabled {
-                "panel.anim.pause_action"
-            } else {
-                "panel.anim.resume_action"
-            };
-            if ui.small_button(self.tr(pause_key)).clicked() {
-                let mut c = clip.clone();
-                for id in &sel {
-                    if let Some(p) = geom::anim::edit::action_path(&c.actions, id)
-                        && let Some(a) = geom::anim::edit::action_at_mut(&mut c.actions, &p)
-                    {
-                        a.disabled = any_enabled;
-                    }
-                }
-                planned = Some(Ok(Command::UpsertAnimClip { clip: c }));
-            }
-            if ui.small_button(self.tr("panel.anim.delete")).clicked() {
-                planned = Some(ops::action_delete(doc, &clip.id, &ordered));
-            }
-        });
-        if let Some(p) = planned {
-            self.anim.draft = None;
-            let ids_before: Vec<String> = self
-                .anim_clip()
-                .map(|c| all_ids(&c.actions))
-                .unwrap_or_default();
-            self.anim_run(p);
-            // 合併或複製後選新的動作
-            if let Some(c) = self.anim_clip() {
-                let added: Vec<String> = all_ids(&c.actions)
-                    .into_iter()
-                    .filter(|id| !ids_before.contains(id))
-                    .collect();
-                if !added.is_empty() {
-                    self.anim.sel = added.into_iter().take(1).collect();
-                }
-            }
-        }
-    }
-
-    /// 單一動作的編輯欄位。
-    fn anim_action_editor_ui(&mut self, ui: &mut Ui, clip: &AnimClip, scene: &AnimScene) {
-        let id = self.anim.sel[0].clone();
-        let Some(cur) = clip.find_action(&id).cloned() else {
-            return;
-        };
-        let stale = self
-            .anim
-            .draft
-            .as_ref()
-            .is_none_or(|d| d.clip != clip.id || d.base != cur);
-        if stale {
-            self.anim.draft = Some(Draft {
-                clip: clip.id.clone(),
-                base: cur.clone(),
-                edit: cur.clone(),
-            });
-        }
-        let Some(draft) = self.anim.draft.as_mut() else {
-            return;
-        };
-        let tr = |k: &str| self.i18n.t(k).to_owned();
-        let sec = tr("panel.anim.seconds");
-        let mut commit = false;
-        let mut retarget = false;
-        let a = &mut draft.edit;
-        let is_group = matches!(a.kind, ActionKind::Group { .. });
-        egui::Grid::new("anim_action_editor")
-            .num_columns(2)
-            .spacing([6.0, 4.0])
-            .show(ui, |ui| {
-                ui.label(tr("panel.anim.f_name"));
-                commit |= confirmed(
-                    &ui.add(egui::TextEdit::singleline(&mut a.name).desired_width(140.0)),
-                );
-                ui.end_row();
-
-                ui.label(tr("panel.anim.f_start"));
-                let starts = [
-                    (StartRule::AfterPrevious, "panel.anim.start_after"),
-                    (StartRule::WithPrevious, "panel.anim.start_with"),
-                ];
-                let before = a.start;
-                egui::ComboBox::from_id_salt("anim_f_start")
-                    .selected_text(tr(starts
-                        .iter()
-                        .find(|s| s.0 == a.start)
-                        .map(|s| s.1)
-                        .unwrap_or("")))
-                    .show_ui(ui, |ui| {
-                        for (v, k) in starts {
-                            ui.selectable_value(&mut a.start, v, tr(k));
-                        }
-                    });
-                commit |= before != a.start;
-                ui.end_row();
-
-                ui.label(tr("panel.anim.f_delay"));
-                commit |= confirmed(
-                    &ui.add(
-                        egui::DragValue::new(&mut a.delay)
-                            .range(0.0..=600.0)
-                            .speed(0.05)
-                            .fixed_decimals(2)
-                            .suffix(format!(" {sec}")),
-                    ),
-                );
-                ui.end_row();
-
-                if !is_group {
-                    ui.label(tr("panel.anim.f_duration"));
-                    commit |= confirmed(
-                        &ui.add(
-                            egui::DragValue::new(&mut a.duration)
-                                .range(0.05..=600.0)
-                                .speed(0.05)
-                                .fixed_decimals(2)
-                                .suffix(format!(" {sec}")),
-                        ),
-                    );
-                    ui.end_row();
-                }
-
-                ui.label(tr("panel.anim.f_easing"));
-                let eases = [
-                    (Easing::Linear, "panel.anim.ease_linear"),
-                    (Easing::EaseInOut, "panel.anim.ease_in_out"),
-                ];
-                let before = a.easing;
-                egui::ComboBox::from_id_salt("anim_f_easing")
-                    .selected_text(tr(eases
-                        .iter()
-                        .find(|s| s.0 == a.easing)
-                        .map(|s| s.1)
-                        .unwrap_or("")))
-                    .show_ui(ui, |ui| {
-                        for (v, k) in eases {
-                            ui.selectable_value(&mut a.easing, v, tr(k));
-                        }
-                    });
-                commit |= before != a.easing;
-                ui.end_row();
-
-                let has_vectors = matches!(
-                    a.kind,
-                    ActionKind::Move { .. } | ActionKind::Rotate { .. } | ActionKind::Scale { .. }
-                );
-                if has_vectors {
-                    ui.label(tr("panel.anim.f_frame"));
-                    let frames = [
-                        (RefFrame::Parent, "panel.anim.frame_parent"),
-                        (RefFrame::Local, "panel.anim.frame_local"),
-                        (RefFrame::World, "panel.anim.frame_world"),
-                    ];
-                    let before = a.frame;
-                    egui::ComboBox::from_id_salt("anim_f_frame")
-                        .selected_text(tr(frames
-                            .iter()
-                            .find(|s| s.0 == a.frame)
-                            .map(|s| s.1)
-                            .unwrap_or("")))
-                        .show_ui(ui, |ui| {
-                            for (v, k) in frames {
-                                ui.selectable_value(&mut a.frame, v, tr(k));
-                            }
-                        })
-                        .response
-                        .on_hover_text(tr("panel.anim.frame_tip"));
-                    commit |= before != a.frame;
-                    ui.end_row();
-                }
-
-                match &mut a.kind {
-                    ActionKind::Move { delta } => {
-                        ui.label(tr("panel.anim.f_delta"));
-                        commit |= vec3_ui(ui, delta, 1.0, " mm");
-                        ui.end_row();
-                    }
-                    ActionKind::Rotate {
-                        axis,
-                        angle_deg,
-                        pivot,
-                    } => {
-                        ui.label(tr("panel.anim.f_angle"));
-                        commit |= confirmed(
-                            &ui.add(
-                                egui::DragValue::new(angle_deg)
-                                    .speed(1.0)
-                                    .fixed_decimals(1)
-                                    .suffix("°"),
-                            ),
-                        );
-                        ui.end_row();
-                        ui.label(tr("panel.anim.f_axis"));
-                        ui.horizontal(|ui| {
-                            for (label, v) in [
-                                ("X", [1.0, 0.0, 0.0]),
-                                ("Y", [0.0, 1.0, 0.0]),
-                                ("Z", [0.0, 0.0, 1.0]),
-                            ] {
-                                if ui.selectable_label(*axis == v, label).clicked() && *axis != v {
-                                    *axis = v;
-                                    commit = true;
-                                }
-                            }
-                        });
-                        ui.end_row();
-                        ui.label(tr("panel.anim.f_pivot"));
-                        commit |= vec3_ui(ui, pivot, 1.0, " mm");
-                        ui.end_row();
-                    }
-                    ActionKind::Scale { factor, .. } => {
-                        ui.label(tr("panel.anim.f_factor"));
-                        let before = *factor;
-                        let c = vec3_ui(ui, factor, 0.01, "");
-                        for f in factor.iter_mut() {
-                            if *f <= 1e-6 {
-                                *f = 1e-3;
-                            }
-                        }
-                        commit |= c && *factor != before;
-                        ui.end_row();
-                    }
-                    _ => {}
-                }
-
-                ui.label(tr("panel.anim.f_flags"));
-                ui.horizontal(|ui| {
-                    commit |= ui
-                        .checkbox(&mut a.reversed, tr("panel.anim.f_reversed"))
-                        .changed();
-                    commit |= ui
-                        .checkbox(&mut a.disabled, tr("panel.anim.f_disabled"))
-                        .changed();
-                });
-                ui.end_row();
-            });
-        let needs_targets = !matches!(
-            a.kind,
-            ActionKind::Group { .. } | ActionKind::Pose { .. } | ActionKind::Dwell
-        );
-        let explode_info = match &a.kind {
-            ActionKind::Pose {
-                explode_percent: Some(p),
-                items,
-            } => Some((*p, items.len())),
-            _ => None,
-        };
-        if let Some((p, n_items)) = explode_info {
-            ui.label(
-                RichText::new(self.tr_args(
-                    "panel.anim.explode_action",
-                    &[
-                        ("percent", &format!("{p}")),
-                        ("count", &n_items.to_string()),
-                    ],
-                ))
-                .size(11.0)
-                .color(LIGHT_CAD.muted),
-            );
-        }
-        let mut edit_path = false;
-        if let ActionKind::Path(pm) = &cur.kind {
-            let full = self.session.doc.anim_scene();
-            let (path, diags) = geom::anim::path::resolve_path(pm, &full, &cur.id);
-            let (text, color) = match path {
-                Some(p) => (
-                    self.tr_args(
-                        "panel.anim.path_ok",
-                        &[
-                            ("length", &format!("{:.1}", p.length)),
-                            ("count", &pm.segments.len().to_string()),
-                        ],
-                    ),
-                    LIGHT_CAD.muted,
-                ),
-                None if diags.iter().any(|d| d.code == DiagCode::MissingPathEntity) => {
-                    (self.tr("panel.anim.path_missing").to_owned(), WARN)
-                }
-                None => (self.tr("panel.anim.path_invalid").to_owned(), WARN),
-            };
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(text).size(11.0).color(color));
-                edit_path = ui.small_button(self.tr("panel.anim.path_edit")).clicked();
-            });
-        }
-        if edit_path {
-            let cid = clip.id.clone();
-            self.anim_path_edit_existing(&cid, &id);
-        }
-        if needs_targets {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new(crate::anim_ctrl::target_names(scene, &cur))
-                        .size(11.0)
-                        .color(LIGHT_CAD.muted),
-                );
-                if ui
-                    .small_button(self.tr("panel.anim.retarget"))
-                    .on_hover_text(self.tr("panel.anim.retarget_tip"))
-                    .clicked()
-                {
-                    retarget = true;
-                }
-            });
-        }
-        if retarget {
-            let ts = self.anim_selection_targets();
-            if ts.is_empty() {
-                let msg = self.tr("err.anim.no_selection").to_owned();
-                self.set_err(msg);
-                return;
-            }
-            if let Some(d) = self.anim.draft.as_mut() {
-                d.edit.targets = ts;
-            }
-            commit = true;
-        }
-        let Some(draft) = self.anim.draft.as_mut() else {
-            return;
-        };
-        if commit && draft.edit != draft.base {
-            let edited = draft.edit.clone();
-            let clip_id = draft.clip.clone();
-            let planned = ops::replace_action(&self.session.doc, &clip_id, edited);
-            self.anim_run(planned);
-            // 失敗或成功都以文件版本重來
-            self.anim.draft = None;
-        }
     }
 
     /// 參照失效：列出找不到物件的動作，可改成目前選取、暫停或刪除。
@@ -1385,9 +908,10 @@ impl App {
         });
     }
 
-    /// 爆炸方向箭頭 overlay（0.33.5）：每件畫移動方向箭頭，箭頭底部原點
-    /// 可點選；選取後原點出現三軸旋轉環（紅 X／綠 Y／藍 Z），拖環繞該軸
-    /// 旋轉方向，放開寫入。點箭頭本身也選取該件。
+    /// 爆炸方向箭頭 overlay（0.33.6 改善）：點箭頭選取該件，箭頭根部立刻
+    /// 出現三軸旋轉圖示——紅 X／綠 Y／藍 Z 是照真實 3D 平面投影的環（不是
+    /// 同心圓），環上標軸名，滑鼠靠近哪個環就加粗哪個；拖環繞該軸旋轉，
+    /// 箭頭即時跟著轉，放開寫入（單筆 Undo）。
     pub(crate) fn explode_arrows_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         if !self.anim.explode_arrows {
             return;
@@ -1413,92 +937,192 @@ impl App {
                 .map(|[x, y]| stage.min + egui::vec2(x, y))
         };
         let pointer = ctx.input(|i| i.pointer.clone());
-        let mut clicked_sel: Option<(Option<String>, String)> = None;
-        let mut ring_center: Option<egui::Pos2> = None;
-        let mut ring_dir: Option<([f64; 3], f64, Option<String>, String)> = None;
+        // 拖曳中的方向草稿：選取箭頭即時以草稿方向顯示。
+        let draft_dir = self.anim.explode_ring_drag.map(|(_, _, d)| d);
+        struct Drawn {
+            aid: Option<String>,
+            id: String,
+            name: String,
+            root: [f64; 3],
+            dir: [f64; 3],
+            dist: f64,
+            len: f64,
+            a: egui::Pos2,
+            b: egui::Pos2,
+            selected: bool,
+        }
+        let mut drawn: Vec<Drawn> = Vec::new();
         for (aid, id, name, pos, dir, dist, _) in &arrows {
-            let off = [
+            let selected =
+                self.anim.explode_arrow_sel.as_ref() == Some(&(aid.clone(), id.clone()));
+            let dir = if selected {
+                draft_dir.unwrap_or(*dir)
+            } else {
+                *dir
+            };
+            let root = [
                 pos[0] + dir[0] * dist * percent / 100.0,
                 pos[1] + dir[1] * dist * percent / 100.0,
                 pos[2] + dir[2] * dist * percent / 100.0,
             ];
             let len = (dist * 0.6).clamp(15.0, 120.0);
             let tip = [
-                off[0] + dir[0] * len,
-                off[1] + dir[1] * len,
-                off[2] + dir[2] * len,
+                root[0] + dir[0] * len,
+                root[1] + dir[1] * len,
+                root[2] + dir[2] * len,
             ];
-            let (Some(a), Some(b)) = (to_screen(self, off), to_screen(self, tip)) else {
+            let (Some(a), Some(b)) = (to_screen(self, root), to_screen(self, tip)) else {
                 continue;
             };
-            let selected = self.anim.explode_arrow_sel.as_ref()
-                == Some(&(aid.clone(), id.clone()));
-            let color = if selected {
-                Color32::from_rgb(0xD9, 0x3A, 0x2B)
-            } else {
-                Color32::from_rgb(0xE8, 0x8B, 0x0C)
-            };
-            painter.arrow(a, b - a, egui::Stroke::new(2.5, color));
-            // 底部原點
-            painter.circle_filled(a, 5.0, color);
-            painter.circle_stroke(a, 5.0, egui::Stroke::new(1.5, Color32::WHITE));
-            painter.text(
-                b + egui::vec2(6.0, -6.0),
-                egui::Align2::LEFT_BOTTOM,
-                name,
-                egui::FontId::proportional(11.5),
-                color,
-            );
-            if selected {
-                ring_center = Some(a);
-                ring_dir = Some((*dir, *dist, aid.clone(), id.clone()));
-            }
-            if pointer.primary_clicked()
-                && let Some(p) = pointer.interact_pos()
-                && (p.distance(a) <= 10.0 || seg_dist(p, a, b) <= 6.0)
-            {
-                clicked_sel = Some((aid.clone(), id.clone()));
-            }
+            drawn.push(Drawn {
+                aid: aid.clone(),
+                id: id.clone(),
+                name: name.clone(),
+                root,
+                dir,
+                dist: *dist,
+                len,
+                a,
+                b,
+                selected,
+            });
         }
-        if let Some(sel) = clicked_sel {
-            self.anim.explode_arrow_sel = Some(sel);
-            ctx.request_repaint();
-            return;
-        }
-        // 三軸旋轉環：選取箭頭的原點周圍三個圓環，拖曳繞軸旋轉方向。
-        let (Some(center), Some((dir, dist, aid, id))) = (ring_center, ring_dir) else {
-            return;
-        };
+        // 選取件的三軸環（真實平面投影）先算好，拖曳判定優先於點選箭頭。
         let axes = [
             (0usize, Color32::from_rgb(0xD9, 0x3A, 0x2B), "X"),
             (1usize, Color32::from_rgb(0x1E, 0x9E, 0x4A), "Y"),
             (2usize, Color32::from_rgb(0x2B, 0x6C, 0xD9), "Z"),
         ];
-        for (axis, color, label) in axes {
-            let radius = 34.0f32 + axis as f32 * 12.0;
-            // 三個同心環由內而外 X／Y／Z，拖曳角度換算繞該軸的旋轉。
-            painter.circle_stroke(center, radius, egui::Stroke::new(2.0, color));
-            let at = center + egui::vec2(radius * (axis as f32 * 0.7).cos(), -radius * (axis as f32 * 0.7).sin());
-            painter.text(at, egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.0), color);
-        }
-        // 拖曳判定：按下位置最接近哪個環就繞哪個軸，角度差換算旋轉。
-        if pointer.primary_pressed()
-            && let Some(p) = pointer.interact_pos()
-        {
-            let d = p.distance(center);
-            let axis = (0..3).min_by_key(|a| ((d - (34.0 + *a as f32 * 12.0)).abs() * 100.0) as i32);
-            if let Some(axis) = axis
-                && (d - (34.0 + axis as f32 * 12.0)).abs() <= 8.0
-            {
-                let ang = (p.y - center.y).atan2(p.x - center.x);
-                self.anim.explode_ring_drag = Some((axis, ang, dir));
+        let sel = drawn.iter().find(|d| d.selected);
+        let mut rings: Vec<(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)> =
+            Vec::new();
+        if let Some(sel) = sel {
+            let radius = (sel.len * 0.45).clamp(12.0, 90.0);
+            for (axis, color, label) in axes {
+                let (u, v) = match axis {
+                    0 => ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+                    1 => ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+                    _ => ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+                };
+                let mut pts = Vec::new();
+                for i in 0..=48 {
+                    let t = i as f64 / 48.0 * std::f64::consts::TAU;
+                    let p = [
+                        sel.root[0] + radius * (t.cos() * u[0] + t.sin() * v[0]),
+                        sel.root[1] + radius * (t.cos() * u[1] + t.sin() * v[1]),
+                        sel.root[2] + radius * (t.cos() * u[2] + t.sin() * v[2]),
+                    ];
+                    if let Some(sp) = to_screen(self, p) {
+                        pts.push(sp);
+                    }
+                }
+                let mut axis_vec = [0.0; 3];
+                axis_vec[axis] = 1.0;
+                let tip3 = [
+                    sel.root[0] + axis_vec[0] * radius * 1.25,
+                    sel.root[1] + axis_vec[1] * radius * 1.25,
+                    sel.root[2] + axis_vec[2] * radius * 1.25,
+                ];
+                let tip = to_screen(self, tip3).unwrap_or(sel.a);
+                if pts.len() >= 8 {
+                    rings.push((axis, color, label, pts, tip));
+                }
             }
         }
+        // 滑鼠最接近的環（按下或懸停時加粗提示）。
+        let hover_axis = pointer.interact_pos().and_then(|p| {
+            rings
+                .iter()
+                .map(|(axis, _, _, pts, _)| {
+                    let d = pts
+                        .windows(2)
+                        .map(|w| seg_dist(p, w[0], w[1]))
+                        .fold(f32::INFINITY, f32::min);
+                    (*axis, d)
+                })
+                .filter(|(_, d)| *d <= 10.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(axis, _)| axis)
+        });
+        let dragging_axis = self.anim.explode_ring_drag.map(|(a, _, _)| a);
+        // 畫箭頭與根部原點。
+        for d in &drawn {
+            let color = if d.selected {
+                Color32::from_rgb(0xD9, 0x3A, 0x2B)
+            } else {
+                Color32::from_rgb(0xE8, 0x8B, 0x0C)
+            };
+            painter.arrow(
+                d.a,
+                d.b - d.a,
+                egui::Stroke::new(if d.selected { 3.5 } else { 2.5 }, color),
+            );
+            painter.circle_filled(d.a, if d.selected { 7.0 } else { 5.0 }, color);
+            painter.circle_stroke(
+                d.a,
+                if d.selected { 7.0 } else { 5.0 },
+                egui::Stroke::new(1.5, Color32::WHITE),
+            );
+            painter.text(
+                d.b + egui::vec2(6.0, -6.0),
+                egui::Align2::LEFT_BOTTOM,
+                &d.name,
+                egui::FontId::proportional(11.5),
+                color,
+            );
+        }
+        // 畫三軸環、軸線與軸名，根部下方加一行操作提示。
+        if let Some(sel) = sel {
+            for (axis, color, label, pts, tip) in &rings {
+                let active = dragging_axis == Some(*axis) || hover_axis == Some(*axis);
+                let width = if active { 4.0 } else { 2.0 };
+                for w in pts.windows(2) {
+                    painter.line_segment([w[0], w[1]], egui::Stroke::new(width, *color));
+                }
+                painter.arrow(sel.a, *tip - sel.a, egui::Stroke::new(width, *color));
+                painter.circle_filled(*tip, 9.0, *color);
+                painter.text(
+                    *tip,
+                    egui::Align2::CENTER_CENTER,
+                    *label,
+                    egui::FontId::proportional(11.0),
+                    Color32::WHITE,
+                );
+            }
+            let hint = self.tr("panel.anim.explode_ring_hint").to_owned();
+            let at = sel.a + egui::vec2(0.0, 14.0);
+            let galley = painter.layout_no_wrap(
+                hint,
+                egui::FontId::proportional(11.5),
+                Color32::from_gray(0x33),
+            );
+            let rect = egui::Rect::from_min_size(
+                at - egui::vec2(galley.size().x / 2.0 + 6.0, 2.0),
+                galley.size() + egui::vec2(12.0, 4.0),
+            );
+            painter.rect_filled(rect, 4.0, Color32::from_rgba_unmultiplied(255, 255, 255, 220));
+            painter.galley(at - egui::vec2(galley.size().x / 2.0, 0.0), galley, Color32::BLACK);
+        }
+        // 拖環：按下最接近的環開始，角度差繞該軸旋轉（依軸朝向鏡頭與否修正正負）。
+        if let Some(sel) = sel
+            && pointer.primary_pressed()
+            && let Some(axis) = hover_axis
+            && let Some(p) = pointer.interact_pos()
+        {
+            let ang = (p.y - sel.a.y).atan2(p.x - sel.a.x);
+            self.anim.explode_ring_drag = Some((axis, ang, sel.dir));
+            ctx.request_repaint();
+            return;
+        }
         if let Some((axis, last_ang, draft)) = self.anim.explode_ring_drag {
+            let Some(sel) = sel else {
+                self.anim.explode_ring_drag = None;
+                return;
+            };
             if pointer.primary_down()
                 && let Some(p) = pointer.interact_pos()
             {
-                let ang = (p.y - center.y).atan2(p.x - center.x);
+                let ang = (p.y - sel.a.y).atan2(p.x - sel.a.x);
                 let mut delta = (ang - last_ang) as f64;
                 while delta > std::f64::consts::PI {
                     delta -= std::f64::consts::TAU;
@@ -1506,13 +1130,24 @@ impl App {
                 while delta < -std::f64::consts::PI {
                     delta += std::f64::consts::TAU;
                 }
-                let rotated = rotate_around_axis(draft, axis, delta);
+                let cam = self.camera.pos;
+                let to_cam = [
+                    cam.x as f64 - sel.root[0],
+                    cam.y as f64 - sel.root[1],
+                    cam.z as f64 - sel.root[2],
+                ];
+                let sign = if to_cam[axis] > 0.0 { -1.0 } else { 1.0 };
+                let rotated = rotate_around_axis(draft, axis, sign * delta);
                 self.anim.explode_ring_drag = Some((axis, ang, rotated));
                 ctx.request_repaint();
             } else {
-                // 放開：寫入新方向（單筆 Undo）。
                 self.anim.explode_ring_drag = None;
-                if draft != dir {
+                let orig = arrows
+                    .iter()
+                    .find(|(a, i, ..)| *a == sel.aid && *i == sel.id)
+                    .map(|(_, _, _, _, d, _, _)| *d);
+                if orig.is_some_and(|d| d != draft) {
+                    let (aid, id, dist) = (sel.aid.clone(), sel.id.clone(), sel.dist);
                     self.exec(Command::SetExplodeOverride {
                         assembly_id: aid,
                         instance_id: id,
@@ -1521,6 +1156,17 @@ impl App {
                     });
                 }
             }
+            return;
+        }
+        // 點箭頭或根部選取該件（三軸環隨即出現在根部）。
+        if pointer.primary_clicked()
+            && let Some(p) = pointer.interact_pos()
+            && let Some(d) = drawn
+                .iter()
+                .find(|d| p.distance(d.a) <= 12.0 || seg_dist(p, d.a, d.b) <= 6.0)
+        {
+            self.anim.explode_arrow_sel = Some((d.aid.clone(), d.id.clone()));
+            ctx.request_repaint();
         }
     }
 
@@ -1599,11 +1245,21 @@ impl App {
                     .color(LIGHT_CAD.muted),
                 );
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button(self.tr("panel.anim.explode_new")).clicked() {
-                        act = Some(Act::New);
+                    // 「加入段落」：加到目前段落最後（例如撞到之後爆炸）；
+                    // 還沒有段落時直接產生新段落。
+                    if ui
+                        .button(RichText::new(self.tr("panel.anim.explode_append")).strong())
+                        .on_hover_text(self.tr("panel.anim.explode_append_tip"))
+                        .clicked()
+                    {
+                        act = Some(if clip.is_some() {
+                            Act::Append
+                        } else {
+                            Act::New
+                        });
                     }
-                    if clip.is_some() && ui.button(self.tr("panel.anim.explode_append")).clicked() {
-                        act = Some(Act::Append);
+                    if clip.is_some() && ui.button(self.tr("panel.anim.explode_new")).clicked() {
+                        act = Some(Act::New);
                     }
                 });
                 if let Some((_, _, items)) = &regen {
@@ -1748,17 +1404,6 @@ impl App {
     }
 }
 
-fn all_ids(list: &[AnimAction]) -> Vec<String> {
-    let mut out = Vec::new();
-    for a in list {
-        out.push(a.id.clone());
-        if let ActionKind::Group { children } = &a.kind {
-            out.extend(all_ids(children));
-        }
-    }
-    out
-}
-
 /// 只改一兩個欄位的 `ActionEdit`。
 fn edit_only<'a>(
     clip_id: &'a str,
@@ -1781,24 +1426,6 @@ fn edit_only<'a>(
     };
     f(&mut e);
     e
-}
-
-/// 三個數值欄位；任一個確認就回傳 true。
-fn vec3_ui(ui: &mut Ui, v: &mut [f64; 3], speed: f64, suffix: &str) -> bool {
-    let mut commit = false;
-    ui.horizontal(|ui| {
-        for c in v.iter_mut() {
-            commit |= confirmed(
-                &ui.add(
-                    egui::DragValue::new(c)
-                        .speed(speed)
-                        .max_decimals(3)
-                        .suffix(suffix.to_owned()),
-                ),
-            );
-        }
-    });
-    commit
 }
 
 #[cfg(test)]
@@ -1836,15 +1463,11 @@ mod tests {
     }
 
     #[test]
-    fn panel_draws_with_selection_editor_and_tools() {
+    fn panel_draws_without_action_editor() {
+        // 0.33.6：動作編輯面板已移除，面板照常畫出（段落／播放／時間軸／工具）。
         let mut app = App::new();
-        let (_, clip) = recorded(&mut app);
-        app.anim.sel = vec![clip.actions[0].id.clone()];
+        let (_, _clip) = recorded(&mut app);
         frame(&mut app);
-        assert!(app.anim.draft.is_some(), "選一筆動作時建立編輯草稿");
-        app.anim.sel = clip.actions.iter().map(|a| a.id.clone()).collect();
-        frame(&mut app);
-        assert!(app.anim.draft.is_none());
     }
 
     #[test]
@@ -1853,7 +1476,7 @@ mod tests {
         let (_, clip) = recorded(&mut app);
         let mut a = clip.actions[0].clone();
         a.duration = 3.0;
-        a.start = StartRule::WithPrevious;
+        a.start = geom::anim::StartRule::WithPrevious;
         let planned = ops::replace_action(&app.session.doc, &clip.id, a);
         app.anim_run(planned);
         let now = app.session.doc.anim_clip(&clip.id).unwrap().clone();
