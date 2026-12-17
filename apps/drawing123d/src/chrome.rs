@@ -1289,21 +1289,6 @@ impl App {
                                 ui,
                                 &icons,
                                 tile(
-                                    "ai-draw",
-                                    self.tr("tool.ai.label"),
-                                    false,
-                                    self.ai.open,
-                                    true,
-                                ),
-                            )
-                            .on_hover_text(self.tr("tool.ai.tip"));
-                            if r.clicked() {
-                                fired = Some((Act::AiPanel, r.rect));
-                            }
-                            let r = tool_tile(
-                                ui,
-                                &icons,
-                                tile(
                                     "help",
                                     self.tr("tool.help.label"),
                                     false,
@@ -1316,6 +1301,22 @@ impl App {
                                 fired = Some((Act::Help, r.rect));
                             }
                             self.language_menu_ui(ui);
+                            // 「AI 畫圖」放工具列最後，避免按物件樹時誤按（0.33.5）
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile(
+                                    "ai-draw",
+                                    self.tr("tool.ai.label"),
+                                    false,
+                                    self.ai.open,
+                                    true,
+                                ),
+                            )
+                            .on_hover_text(self.tr("tool.ai.tip"));
+                            if r.clicked() {
+                                fired = Some((Act::AiPanel, r.rect));
+                            }
                         });
                     });
             });
