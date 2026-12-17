@@ -7268,9 +7268,11 @@ mod tests {
         assert_eq!(s.doc.explode_percent, 0.0);
         s.execute(Command::Redo).unwrap();
         assert_eq!(s.doc.explode_percent, 50.0);
-        // 夾範圍與非有限值
+        // 超過 100% 放大範圍（上限 300%）；夾範圍與非有限值
         s.execute(Command::SetExplode { percent: 120.0 }).unwrap();
-        assert_eq!(s.doc.explode_percent, 100.0);
+        assert_eq!(s.doc.explode_percent, 120.0);
+        s.execute(Command::SetExplode { percent: 400.0 }).unwrap();
+        assert_eq!(s.doc.explode_percent, 300.0);
         assert!(
             s.execute(Command::SetExplode {
                 percent: f64::INFINITY
