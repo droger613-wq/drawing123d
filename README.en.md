@@ -150,4 +150,4 @@ Drawing123D is led by Droger, with implementation assistance from Claude, Gemini
 
 ## 0.36.0 CPU realistic rendering and MP4 export
 
-Animation clips can be rendered frame by frame with CPU path tracing (BVH, shadows, reflection bounces, ACES) and exported as MP4 video: `drawing123d-cli frames <file> --clip <clip> --out <folder> --format mp4 --engine cpu --spp 16`. `--format png --engine cpu` writes path-traced PNG frames. GPU render preview remains the interactive path. MP4 uses Motion JPEG packaging (all keyframes), playable in VLC/ffmpeg, larger than H.264.
+Animation clips can be rendered frame by frame with CPU path tracing (BVH, shadows, reflection bounces, ACES) and exported as MP4 video: the "Export MP4 (CPU realistic)" button in the animation panel (clip, frame rate, size, samples; background rendering with cancel on desktop), or via CLI `drawing123d-cli frames <file> --clip <clip> --out <folder> --format mp4 --engine cpu --spp 16`. `--format png --engine cpu` writes path-traced PNG frames. GPU render preview remains the interactive path. MP4 uses Motion JPEG packaging (all keyframes), playable in VLC/ffmpeg, larger than H.264.

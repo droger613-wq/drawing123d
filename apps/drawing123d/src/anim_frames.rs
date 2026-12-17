@@ -1,4 +1,5 @@
 //! PNG 連續圖輸出（0.32.0，規劃 6.2、6.3）：用目前的 wgpu 視口逐格離屏擷取。
+//! MP4 匯出（0.36.0）共用同一個設定對話框，改走 CPU 路徑追蹤擬真算繪。
 //!
 //! 每格先設好段落時間，送出一個指定尺寸的擷取請求，收到同一格的影像才編碼、
 //! 寫檔、登記完成，再排下一格。鏡頭固定在開始時的視角，選取與懸停的標示
@@ -29,6 +30,19 @@ pub(crate) struct FramesDialog {
     height: u32,
     /// 開對話框時的視口實際像素。
     current: (u32, u32),
+    /// true = 匯出 MP4（CPU 擬真算繪，0.36.0）；false = PNG 連續圖。
+    mp4: bool,
+    /// CPU 路徑追蹤每像素取樣數（MP4 用）。
+    spp: u32,
+}
+
+/// MP4 背景算繪工作（桌面；WASM 同步算完直接下載，不建工作）。
+pub(crate) struct Mp4Job {
+    pub(crate) rx: std::sync::mpsc::Receiver<Result<automation::frames::Mp4Outcome, String>>,
+    pub(crate) ctl: Arc<automation::collision::Control>,
+    pub(crate) clip_name: String,
+    /// 使用者先選好的存檔路徑（桌面）。
+    pub(crate) path: Option<std::path::PathBuf>,
 }
 
 /// 輸出前的狀態，結束後還原。
@@ -122,7 +136,33 @@ impl App {
             width: current.0,
             height: current.1,
             current,
+            mp4: false,
+            spp: 16,
         });
+    }
+
+    /// 動畫面板「匯出 MP4（CPU 擬真）」：預設目前選的段落、30 fps。
+    /// CPU 算繪慢，預設尺寸保守一點（桌面 1280×720、網頁 640×360）。
+    pub(crate) fn open_mp4_dialog(&mut self) {
+        if self.frames_job.is_some() || self.anim.mp4_job.is_some() {
+            return;
+        }
+        self.open_frames_dialog();
+        if let Some(d) = &mut self.frames_dialog {
+            d.mp4 = true;
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                d.width = 1280;
+                d.height = 720;
+                d.spp = 16;
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                d.width = 640;
+                d.height = 360;
+                d.spp = 4;
+            }
+        }
     }
 
     pub(crate) fn frames_dialog_ui(&mut self, ctx: &egui::Context) {
@@ -139,17 +179,28 @@ impl App {
                 .anim_clip(&d.clip)
                 .map(|c| FramePlan::new(c, f))
         });
-        let size_ok = crate::chrome::shot_size_valid(d.width, d.height);
+        let size_ok = crate::chrome::shot_size_valid(d.width, d.height)
+            && (!d.mp4 || (d.width <= 4096 && d.height <= 4096));
         let too_many = plan.is_some_and(|p| p.frame_count > automation::frames::MAX_FRAMES);
         let valid = plan.is_some_and(|p| p.duration > 0.0) && size_ok && !too_many;
         egui::Modal::new(egui::Id::unique("frames_dialog")).show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(
-                egui::RichText::new(i18n.t("dialog.frames.title"))
-                    .strong()
-                    .size(15.0),
+                egui::RichText::new(i18n.t(if d.mp4 {
+                    "dialog.mp4.title"
+                } else {
+                    "dialog.frames.title"
+                }))
+                .strong()
+                .size(15.0),
             );
-            let note = if cfg!(target_arch = "wasm32") {
+            let note = if d.mp4 {
+                if cfg!(target_arch = "wasm32") {
+                    "dialog.mp4.note_web"
+                } else {
+                    "dialog.mp4.note"
+                }
+            } else if cfg!(target_arch = "wasm32") {
                 "dialog.frames.note_web"
             } else {
                 "dialog.frames.note"
@@ -209,6 +260,24 @@ impl App {
                         ui.label("px");
                     });
                     ui.end_row();
+
+                    if d.mp4 {
+                        ui.label(i18n.t("dialog.mp4.spp"));
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::DragValue::new(&mut d.spp)
+                                    .range(1..=256)
+                                    .speed(1.0),
+                            )
+                            .on_hover_text(i18n.t("dialog.mp4.spp_tip"));
+                            for p in [4u32, 16, 64] {
+                                if ui.small_button(p.to_string()).clicked() {
+                                    d.spp = p;
+                                }
+                            }
+                        });
+                        ui.end_row();
+                    }
                 });
             ui.horizontal_wrapped(|ui| {
                 let (cw, ch) = d.current;
@@ -268,7 +337,14 @@ impl App {
             ui.horizontal(|ui| {
                 confirm &= valid;
                 confirm |= ui
-                    .add_enabled(valid, egui::Button::new(i18n.t("dialog.frames.start")))
+                    .add_enabled(
+                        valid,
+                        egui::Button::new(i18n.t(if d.mp4 {
+                            "dialog.mp4.start"
+                        } else {
+                            "dialog.frames.start"
+                        })),
+                    )
                     .clicked();
                 cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
             });
@@ -276,7 +352,11 @@ impl App {
         if cancel {
             self.frames_dialog = None;
         } else if confirm && let Some(d) = self.frames_dialog.take() {
-            self.start_frames(d);
+            if d.mp4 {
+                self.start_mp4(d, ctx);
+            } else {
+                self.start_frames(d);
+            }
         }
     }
 
@@ -389,6 +469,169 @@ impl App {
             cancel: false,
             restore,
         });
+    }
+
+/// 匯出 MP4（CPU 擬真，0.36.0）：用目前鏡頭方向、文件副本算繪，
+    /// 不需要先存檔。桌面先選存檔路徑再背景算繪（可取消、看進度），
+    /// 網頁版同步算完直接下載（算繪期間畫面會停住，對話框已提醒）。
+    fn start_mp4(&mut self, d: FramesDialog, ctx: &egui::Context) {
+        if self.anim.rec.is_some()
+            || self.sketch_session.is_some()
+            || self.feature_session.is_some()
+            || self.frames_job.is_some()
+            || self.anim.mp4_job.is_some()
+        {
+            let m = self.tr("err.frames.busy").to_owned();
+            self.set_err(m);
+            return;
+        }
+        let (Some(fps), Some(clip)) =
+            (Fps::parse(&d.fps_text), self.session.doc.anim_clip(&d.clip))
+        else {
+            return;
+        };
+        let clip_name = clip.name.clone();
+        let (dir, up) = camera_dir_up(&self.camera);
+        let ctl = Arc::new(automation::collision::Control::default());
+        let opts = automation::frames::Mp4Options {
+            clip_id: d.clip.clone(),
+            fps,
+            width: d.width,
+            height: d.height,
+            spp: d.spp,
+            dir,
+            up,
+            control: Some(ctl.clone()),
+        };
+        let doc = self.session.doc.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = ctx;
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("MP4", &["mp4"])
+                .set_file_name(format!("{}.mp4", safe_name(&clip_name)))
+                .save_file()
+            else {
+                return;
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.anim.mp4_job = Some(Mp4Job {
+                rx,
+                ctl,
+                clip_name,
+                path: Some(path),
+            });
+            std::thread::spawn(move || {
+                let mut api = automation::Api::new(automation::Paths::unrestricted());
+                let r = automation::frames::render_mp4_doc(&doc, &mut api.kernel, &opts)
+                    .map_err(|e| e.message);
+                let _ = tx.send(r);
+            });
+            let m = self.tr("msg.mp4.running").to_owned();
+            self.set_ok(m);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut api = automation::Api::new(automation::Paths::unrestricted());
+            match automation::frames::render_mp4_doc(&doc, &mut api.kernel, &opts) {
+                Ok(out) => {
+                    let name = format!("{}.mp4", safe_name(&out.clip_name));
+                    let count = out.frame_count.to_string();
+                    let msg = self.tr_args(
+                        "msg.mp4.done_web",
+                        &[("count", &count), ("path", &name)],
+                    );
+                    crate::web::save_bytes(ctx.clone(), name, out.bytes, false, Some(msg));
+                }
+                Err(e) => {
+                    let msg = self.tr_args("err.mp4.failed", &[("error", &e.message)]);
+                    self.set_err(msg);
+                }
+            }
+        }
+    }
+
+    /// MP4 進度視窗與完成處理（桌面背景工作）；有工作時回 true。
+    fn mp4_progress_ui(&mut self, ctx: &egui::Context) -> bool {
+        let Some(job) = &self.anim.mp4_job else {
+            return false;
+        };
+        match job.rx.try_recv() {
+            Ok(result) => {
+                let job = self.anim.mp4_job.take().unwrap();
+                match result {
+                    Ok(out) => {
+                        let path = job.path.clone().unwrap_or_default();
+                        match std::fs::write(&path, &out.bytes) {
+                            Ok(()) => {
+                                let count = out.frame_count.to_string();
+                                let shown = path.display().to_string();
+                                let msg = self.tr_args(
+                                    "msg.mp4.done",
+                                    &[("count", &count), ("path", &shown)],
+                                );
+                                self.set_ok(msg);
+                            }
+                            Err(e) => {
+                                let msg = self.tr_args(
+                                    "err.mp4.failed",
+                                    &[("error", &e.to_string())],
+                                );
+                                self.set_err(msg);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if job.ctl.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                            let m = self.tr("msg.mp4.cancelled").to_owned();
+                            self.set_ok(m);
+                        } else {
+                            let msg =
+                                self.tr_args("err.mp4.failed", &[("error", &e)]);
+                            self.set_err(msg);
+                        }
+                    }
+                }
+                ctx.request_repaint();
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.anim.mp4_job = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                let done = job.ctl.done.load(std::sync::atomic::Ordering::Relaxed);
+                let total = job.ctl.total.load(std::sync::atomic::Ordering::Relaxed);
+                let clip_name = job.clip_name.clone();
+                let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                let i18n = &self.i18n;
+                egui::Modal::new(egui::Id::unique("mp4_progress")).show(ctx, |ui| {
+                    ui.set_width(380.0);
+                    ui.label(
+                        egui::RichText::new(i18n.t("dialog.mp4.progress_title"))
+                            .strong()
+                            .size(15.0),
+                    );
+                    ui.label(clip_name.as_str());
+                    let frac = if total > 0 {
+                        done as f32 / total as f32
+                    } else {
+                        0.0
+                    };
+                    ui.add(egui::ProgressBar::new(frac).text(i18n.t_args(
+                        "dialog.frames.progress",
+                        &[("done", &done.to_string()), ("total", &total.to_string())],
+                    )));
+                    ui.add_space(4.0);
+                    cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
+                });
+                if cancel && let Some(job) = &self.anim.mp4_job {
+                    job.ctl
+                        .cancel
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
+        true
     }
 
     /// 每個畫面幀在 `anim_tick` 之前呼叫：收上一格的影像、排下一格。
@@ -566,6 +809,9 @@ impl App {
 
     /// 進度視窗：完成格數、總格數與取消。
     pub(crate) fn frames_progress_ui(&mut self, ctx: &egui::Context) {
+        if self.mp4_progress_ui(ctx) {
+            return;
+        }
         let Some(job) = &self.frames_job else {
             return;
         };
@@ -613,6 +859,44 @@ impl App {
             ctx.request_repaint();
         }
     }
+}
+
+/// 目前鏡頭的方向（目標→相機）與畫面上方，供 CPU 算繪取景。
+fn camera_dir_up(camera: &Camera) -> ([f64; 3], [f64; 3]) {
+    let d = camera.pos - camera.target;
+    let len = d.length() as f64;
+    let dir = if len > 1e-9 {
+        [
+            d.x as f64 / len,
+            d.y as f64 / len,
+            d.z as f64 / len,
+        ]
+    } else {
+        [0.0, -1.0, 0.0]
+    };
+    let f = [-dir[0], -dir[1], -dir[2]];
+    let z = if dir[2].abs() < 0.99 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let norm = |v: [f64; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if l > 1e-12 {
+            [v[0] / l, v[1] / l, v[2] / l]
+        } else {
+            v
+        }
+    };
+    let r = norm(cross(f, z));
+    (dir, norm(cross(r, f)))
 }
 
 #[cfg(test)]
@@ -726,4 +1010,20 @@ mod tests {
         out.textures_delta.clear();
         assert!(app.frames_dialog.is_some());
     }
+    #[test]
+    fn mp4_對話框畫得出來() {
+        let mut app = App::new();
+        recorded(&mut app);
+        app.open_mp4_dialog();
+        let d = app.frames_dialog.as_ref().expect("MP4 對話框要開得出來");
+        assert!(d.mp4);
+        assert_eq!((d.width, d.height, d.spp), (1280, 720, 16));
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            app.frames_dialog_ui(ui.ctx());
+        });
+        out.textures_delta.clear();
+        assert!(app.frames_dialog.is_some());
+    }
+
 }

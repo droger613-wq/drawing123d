@@ -129,6 +129,8 @@ pub(crate) struct AnimState {
     pub(crate) explode_arrow_sel: Option<(Option<String>, String)>,
     /// 原點三軸環拖曳中：(軸 0/1/2, 上一幀螢幕角度, 目前方向草稿)。
     pub(crate) explode_ring_drag: Option<(usize, f32, [f64; 3])>,
+    /// MP4（CPU 擬真）背景算繪工作（0.36.0，桌面）；WASM 同步算完直接下載。
+    pub(crate) mp4_job: Option<crate::anim_frames::Mp4Job>,
 }
 
 impl AnimState {
