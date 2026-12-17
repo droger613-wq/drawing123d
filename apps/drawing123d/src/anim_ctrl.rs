@@ -107,6 +107,8 @@ pub(crate) struct AnimState {
     /// 檢查結果（已格式化成顯示行）與首次接觸時間。
     pub(crate) collision_lines: Option<Vec<String>>,
     pub(crate) collision_first: Option<f64>,
+    /// 上次檢查對應的段落內容簽名（0.33.9）：內容改了就重查。
+    pub(crate) collision_checked: Option<u64>,
     /// 背景檢查中的接收端（桌面）；WASM 同步算完直接填結果。
     pub(crate) collision_job:
         Option<std::sync::mpsc::Receiver<Result<automation::collision::CollisionReport, String>>>,
@@ -668,6 +670,7 @@ impl App {
             if ui
                 .add_enabled(!self.anim.playing, egui::Button::new(self.tr("panel.anim.play")))
                 .clicked()
+                && !self.anim_collision_gate_play()
             {
                 // 停在終點（播一次）時從頭播
                 if clip.play.loop_mode == LoopMode::Once && self.anim.t >= total - 1e-9 {

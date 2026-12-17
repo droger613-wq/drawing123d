@@ -360,6 +360,8 @@ pub fn action_delete(doc: &Doc, clip_id: &str, ids: &[String]) -> Result<Command
             l.remove(i);
         }
     }
+    // 內容改了，舊碰撞停點失效（0.33.9）：清除後重新檢查才會再停。
+    clip.play.stop_at = None;
     commit(doc, clip)
 }
 
@@ -372,6 +374,8 @@ pub fn action_move(doc: &Doc, clip_id: &str, id: &str, index: usize) -> Result<C
     let a = l.remove(i);
     let to = index.min(l.len());
     l.insert(to, a);
+    // 順序改了，舊碰撞停點失效（0.33.9）：清除後重新檢查才會再停。
+    clip.play.stop_at = None;
     commit(doc, clip)
 }
 
@@ -1502,5 +1506,46 @@ mod tests {
         let c = &clip_list(&dir)["clips"][0];
         assert_eq!(c["actions"].as_array().unwrap().len(), 2);
         assert_eq!(c["duration"], 3.0, "追加後停點清除、總長完整");
+    }
+
+    #[test]
+    fn 刪除或移動片段清除碰撞停點() {
+        let dir = test_dir("anim-fragment-stop");
+        project::save(&session::Session::default(), &dir.join("p.d123")).unwrap();
+        let r = run(&dir, "p.d123", vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 10, "h": 10}, "as": "a"}),
+            json!({"op": "anim_clip_add", "name": "段", "as": "c"}),
+        ]).unwrap();
+        let clip = id_of(&r, "c");
+        let a = id_of(&r, "a");
+        for _ in 0..2 {
+            more(&dir, vec![json!({"op": "anim_action_add", "clip_id": clip, "targets": [{"id": a}],
+                "motion": {"type": "move", "delta": [10, 0, 0]}, "duration": 1})]).unwrap();
+        }
+        let first = clip_list(&dir)["clips"][0]["actions"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let set_stop = |dir: &std::path::Path| {
+            let mut v: Value =
+                serde_json::from_str(&std::fs::read_to_string(dir.join("out.d123")).unwrap())
+                    .unwrap();
+            v["doc"]["anim_clips"][0]["play"]["stop_at"] = json!(0.5);
+            std::fs::write(dir.join("out.d123"), v.to_string()).unwrap();
+        };
+        // 移動片段：停點清除、總長完整
+        set_stop(&dir);
+        more(&dir, vec![json!({"op": "anim_action_move", "clip_id": clip,
+            "action_id": first, "index": 1})])
+        .unwrap();
+        assert_eq!(clip_list(&dir)["clips"][0]["duration"], 2.0);
+        // 刪除片段：停點清除、只剩一筆
+        set_stop(&dir);
+        more(&dir, vec![json!({"op": "anim_action_delete", "clip_id": clip,
+            "action_ids": [first]})])
+        .unwrap();
+        let c = &clip_list(&dir)["clips"][0];
+        assert_eq!(c["actions"].as_array().unwrap().len(), 1);
+        assert_eq!(c["duration"], 1.0);
     }
 }
