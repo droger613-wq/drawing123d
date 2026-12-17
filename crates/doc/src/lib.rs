@@ -1591,7 +1591,6 @@ impl SceneNode {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 /// 一般物件（實體／草圖／群組）的爆炸方向覆寫（0.33.5）：方向單位向量與
 /// 最大距離 mm（`None` = 用預設距離）。組裝實例／零件的覆寫存在實例本身。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -1604,6 +1603,7 @@ pub struct ExplodeOverride {
 /// 爆炸百分比上限（0.33.5 起可超過 100% 放大爆炸範圍）。
 pub const EXPLODE_PERCENT_MAX: f64 = 300.0;
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct DocData {
     #[serde(default)]
     pub nodes: Vec<SceneNode>,
