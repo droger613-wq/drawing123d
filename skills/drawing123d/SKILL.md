@@ -33,6 +33,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `info <file>` | List objects (solids include `material`), counts, hole specs, thread presets, `custom_materials` (id, name, color, `used_by`) |
 | `query <file>` | Measure solids: bbox size, volume, face/edge counts; `--id` (repeatable) filters, `--faces` / `--edges` list topology, `--limit` / `--offset` page, `--select <selector>` resolves a semantic selector without modifying; `--anim` lists animation clips, `--clip <id> --t <s>` returns animated poses |
 | `lint <file>` | Geometry checks (report only, never blocks): thin walls, interference, small features, watertightness; threshold flags, `--strict`; non-zero exit on error-level issues |
+| `collision <file> [--clip <id\|name>]` | Collision preview + interference check (report only): with `--clip`, first-contact time/angle per pair over the animation plus OCCT boolean interference recheck at `--t`; `--tolerance-mm`, `--volume-tolerance-mm3`, `--ignore idA:idB`, `--stop-at-contact`, `--shape-mode mesh|hull|convex`, `--strict`; contacts carry `initial_touch` (allowed mating, not a collision) vs `initial_overlap` with `depth_mm` |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`); `--clip <id\|name\|all>` (repeatable) adds animation clips to a GLB, and `.html` writes one offline player file (all clips unless `--clip` picks some; `--lang zh-TW\|en`) |
 | `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style: PBR materials, environment background, no edges) |
@@ -185,8 +186,8 @@ not reported.
 ## MCP server
 
 `drawing123d-cli mcp [--root DIR]` runs an MCP server over stdio with
-9 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
-`ops`, `export`, `snapshot`, `frames`, `lint`. Arguments match the CLI flags
+10 tools mirroring the CLI subcommands: `new`, `info`, `run`, `query`,
+`ops`, `export`, `snapshot`, `frames`, `lint`, `collision`. Arguments match the CLI flags
 (`run` takes the `ops` array directly, no file needed). All file paths
 are confined to the root directory (default: the working directory the
 server was started in); escaping it is an error. Tool failures return

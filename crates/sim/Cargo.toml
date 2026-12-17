@@ -1,0 +1,10 @@
+[package]
+name = "sim"
+version = "0.33.0"
+edition = "2024"
+
+# P1 碰撞（0.33.0）：Parry 只關在這個 crate，公開介面只有 f64 與 [f64; 16] 矩陣，
+# 不外洩 parry／glamx 型別。之後 P2 物理（Rapier）也放這裡。
+[dependencies]
+glam = { workspace = true }
+parry3d-f64 = "=0.31.1"

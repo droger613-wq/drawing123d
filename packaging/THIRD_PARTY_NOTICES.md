@@ -63,7 +63,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 
 
 <!-- BEGIN RUST PACKAGES（由 tools/gen-notices.ps1 產生，請勿手改此區段） -->
-共 528 個外部 Rust 套件（依名稱排序）。
+共 534 個外部 Rust 套件（依名稱排序）。
 
 | 套件 | 版本 | 授權 |
 |---|---|---|
@@ -168,6 +168,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | dlib | 0.5.3 | MIT |
 | document-features | 0.2.12 | MIT OR Apache-2.0 |
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 |
+| downcast-rs | 2.0.2 | MIT OR Apache-2.0 |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | ecolor | 0.38.0 | MIT OR Apache-2.0 |
@@ -179,6 +180,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | egui-winit | 0.38.0 | MIT OR Apache-2.0 |
 | either | 1.19.0 | MIT OR Apache-2.0 |
 | emath | 0.38.0 | MIT OR Apache-2.0 |
+| ena | 0.14.4 | MIT OR Apache-2.0 |
 | endi | 1.1.1 | MIT |
 | enumflags2 | 0.7.12 | MIT OR Apache-2.0 |
 | enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 |
@@ -229,6 +231,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | glam | 0.32.1 | MIT OR Apache-2.0 |
 | glam | 0.33.12 | MIT OR Apache-2.0 |
 | glam | 0.34.3 | MIT OR Apache-2.0 |
+| glamx | 0.3.1 | MIT OR Apache-2.0 |
 | glifo | 0.5.0 | Apache-2.0 OR MIT |
 | glow | 0.17.0 | MIT OR Apache-2.0 OR Zlib |
 | glutin | 0.32.3 | Apache-2.0 |
@@ -307,6 +310,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
 | nom | 8.0.0 | MIT |
+| num-derive | 0.5.1 | MIT OR Apache-2.0 |
 | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
@@ -353,6 +357,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
 | parlance | 0.1.2 | Apache-2.0 OR MIT |
+| parry3d-f64 | 0.31.1 | Apache-2.0 |
 | paste | 1.0.15 | MIT OR Apache-2.0 |
 | peniko | 0.6.1 | Apache-2.0 OR MIT |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
@@ -408,6 +413,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 | robust | 1.2.0 | MIT OR Apache-2.0 |
 | roxmltree | 0.21.2 | MIT OR Apache-2.0 |
 | rstar | 0.12.2 | MIT OR Apache-2.0 |
+| rstar | 0.13.1 | MIT OR Apache-2.0 |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT |

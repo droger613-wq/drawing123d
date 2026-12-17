@@ -159,7 +159,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("mcp")
-                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint")
+                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision")
                 .arg(
                     Arg::new("root")
                         .long("root")
@@ -226,6 +226,19 @@ pub fn command() -> Command {
                         .help("刪掉資料夾裡舊的影格與 frames.json 重新輸出"),
                 ),
         )
+        .subcommand(
+            Command::new("collision")
+                .about("碰撞預覽與干涉檢查（只報告）：--clip 查動畫首次接觸時間，干涉以布林複核")
+                .arg(file_arg())
+                .arg(Arg::new("clip").long("clip").value_name("段落").help("動畫段落 id 或名稱；省略只做靜態干涉檢查"))
+                .arg(Arg::new("t").long("t").value_parser(clap::value_parser!(f64)).value_name("秒").allow_negative_numbers(true).help("干涉複核的姿態時間，預設 0"))
+                .arg(num_arg("tolerance_mm", "tolerance-mm", "接觸容差 mm，預設 0"))
+                .arg(num_arg("volume_tolerance_mm3", "volume-tolerance-mm3", "重疊體積容差 mm³，預設 0.000001"))
+                .arg(Arg::new("ignore").long("ignore").action(ArgAction::Append).value_name("idA:idB").help("忽略配對（可重複，名稱也可以）"))
+                .arg(Arg::new("stop_at_contact").long("stop-at-contact").action(ArgAction::SetTrue).help("找到首次接觸就停"))
+                .arg(Arg::new("shape_mode").long("shape-mode").value_parser(["mesh", "hull", "convex"]).value_name("形狀").help("碰撞形狀：mesh 三角網格（預設）、hull 凸包、convex 凸形組合"))
+                .arg(Arg::new("strict").long("strict").action(ArgAction::SetTrue).help("有接觸／干涉／無法判定時結束碼非 0")),
+        )
         .subcommand(material_command())
 }
 
@@ -250,7 +263,9 @@ fn material_command() -> Command {
             .long("slot")
             .action(ArgAction::Append)
             .value_name("檔名=槽位")
-            .help("手動指定貼圖用途，例：rough.png=roughness（可重複）；槽位見 material check 的輸出")
+            .help(
+                "手動指定貼圖用途，例：rough.png=roughness（可重複）；槽位見 material check 的輸出",
+            )
     };
     Command::new("material")
         .about("個人材質庫：列出、匯入（貼圖／PBR zip／GLB）、刪除、匯出、合併、套用到專案")
@@ -279,13 +294,23 @@ fn material_command() -> Command {
                         .default_value("sphere")
                         .help("預覽形狀：sphere 球、cube 方塊"),
                 )
-                .arg(Arg::new("force").long("force").action(ArgAction::SetTrue).help("預覽圖已存在時覆寫")),
+                .arg(
+                    Arg::new("force")
+                        .long("force")
+                        .action(ArgAction::SetTrue)
+                        .help("預覽圖已存在時覆寫"),
+                ),
         )
         .subcommand(
             Command::new("import")
                 .about("匯入到材質庫（同一組貼圖合成一個材質；GLB 裡每個材質各一個）")
                 .arg(files_arg())
-                .arg(Arg::new("name").long("name").value_name("名稱").help("材質名稱；省略時從檔名推測"))
+                .arg(
+                    Arg::new("name")
+                        .long("name")
+                        .value_name("名稱")
+                        .help("材質名稱；省略時從檔名推測"),
+                )
                 .arg(
                     Arg::new("size")
                         .long("size")
@@ -309,7 +334,13 @@ fn material_command() -> Command {
         .subcommand(
             Command::new("export")
                 .about("把整個材質庫匯出成 .d123mat，可拿到別台電腦合併")
-                .arg(Arg::new("out").long("out").required(true).value_name("檔案").help("輸出的 .d123mat 檔"))
+                .arg(
+                    Arg::new("out")
+                        .long("out")
+                        .required(true)
+                        .value_name("檔案")
+                        .help("輸出的 .d123mat 檔"),
+                )
                 .arg(force_arg()),
         )
         .subcommand(
@@ -321,7 +352,12 @@ fn material_command() -> Command {
             Command::new("apply")
                 .about("把材質庫的材質套用到專案裡的物件；材質會一起存進專案")
                 .arg(file_arg())
-                .arg(Arg::new("material").long("material").required(true).value_name("ID或名稱"))
+                .arg(
+                    Arg::new("material")
+                        .long("material")
+                        .required(true)
+                        .value_name("ID或名稱"),
+                )
                 .arg(
                     Arg::new("id")
                         .long("id")
@@ -330,7 +366,12 @@ fn material_command() -> Command {
                         .value_name("ID")
                         .help("要套用的物件（可重複）"),
                 )
-                .arg(Arg::new("out").long("out").value_name("檔案").help("另存到此檔"))
+                .arg(
+                    Arg::new("out")
+                        .long("out")
+                        .value_name("檔案")
+                        .help("另存到此檔"),
+                )
                 .arg(
                     Arg::new("in_place")
                         .long("in-place")
@@ -343,7 +384,12 @@ fn material_command() -> Command {
             Command::new("add-from-file")
                 .about("把專案裡的自訂材質加入材質庫")
                 .arg(file_arg())
-                .arg(Arg::new("material").long("material").required(true).value_name("ID或名稱")),
+                .arg(
+                    Arg::new("material")
+                        .long("material")
+                        .required(true)
+                        .value_name("ID或名稱"),
+                ),
         )
 }
 
@@ -352,9 +398,16 @@ fn file_arg() -> Arg {
 }
 
 fn num_arg(name: &'static str, long: &'static str, help: &'static str) -> Arg {
-    Arg::new(name).long(long).value_parser(clap::value_parser!(f64)).value_name("MM").help(help)
+    Arg::new(name)
+        .long(long)
+        .value_parser(clap::value_parser!(f64))
+        .value_name("MM")
+        .help(help)
 }
 
 fn force_arg() -> Arg {
-    Arg::new("force").long("force").action(ArgAction::SetTrue).help("覆蓋既有檔案")
+    Arg::new("force")
+        .long("force")
+        .action(ArgAction::SetTrue)
+        .help("覆蓋既有檔案")
 }

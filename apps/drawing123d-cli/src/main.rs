@@ -2,7 +2,8 @@ mod cli;
 mod output;
 
 use automation::{
-    Api, ApiError, Code, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction, MaterialArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
+    Api, ApiError, Code, CollisionArgs, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction,
+    MaterialArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
 };
 use std::process::ExitCode;
 
@@ -34,7 +35,10 @@ fn main() -> ExitCode {
     let mut api = Api::new(Paths::unrestricted());
     let text = |key: &str| m.get_one::<String>(key).cloned().unwrap_or_default();
     let result = match name {
-        "new" => api.create(&NewArgs { file: text("file"), force: m.get_flag("force") }),
+        "new" => api.create(&NewArgs {
+            file: text("file"),
+            force: m.get_flag("force"),
+        }),
         "info" => api.info(&InfoArgs { file: text("file") }),
         "run" => read_ops(&text("ops")).and_then(|ops| {
             api.run(&RunArgs {
@@ -48,7 +52,10 @@ fn main() -> ExitCode {
         }),
         "query" => api.query(&QueryArgs {
             file: text("file"),
-            ids: m.get_many::<String>("id").map(|v| v.cloned().collect()).unwrap_or_default(),
+            ids: m
+                .get_many::<String>("id")
+                .map(|v| v.cloned().collect())
+                .unwrap_or_default(),
             faces: m.get_flag("faces"),
             edges: m.get_flag("edges"),
             limit: m.get_one::<usize>("limit").copied(),
@@ -75,15 +82,24 @@ fn main() -> ExitCode {
             },
             strict: m.get_flag("strict"),
         }),
-        "ops" => api.ops(&OpsArgs { name: m.get_one::<String>("name").cloned(), detail: m.get_flag("detail") }),
+        "ops" => api.ops(&OpsArgs {
+            name: m.get_one::<String>("name").cloned(),
+            detail: m.get_flag("detail"),
+        }),
         "export" => api.export(&ExportArgs {
             file: text("file"),
             out: text("out"),
-            ids: m.get_many::<String>("id").map(|v| v.cloned().collect()).unwrap_or_default(),
+            ids: m
+                .get_many::<String>("id")
+                .map(|v| v.cloned().collect())
+                .unwrap_or_default(),
             view: m.get_one::<String>("view").cloned(),
             linear: m.get_one::<f64>("linear").copied(),
             unit: m.get_one::<String>("unit").cloned(),
-            clips: m.get_many::<String>("clip").map(|v| v.cloned().collect()).unwrap_or_default(),
+            clips: m
+                .get_many::<String>("clip")
+                .map(|v| v.cloned().collect())
+                .unwrap_or_default(),
             lang: m.get_one::<String>("lang").cloned(),
             force: m.get_flag("force"),
         }),
@@ -91,7 +107,10 @@ fn main() -> ExitCode {
             api.snapshot(&SnapshotArgs {
                 file: text("file"),
                 out: m.get_one::<String>("out").cloned(),
-                ids: m.get_many::<String>("id").map(|v| v.cloned().collect()).unwrap_or_default(),
+                ids: m
+                    .get_many::<String>("id")
+                    .map(|v| v.cloned().collect())
+                    .unwrap_or_default(),
                 view: m.get_one::<String>("view").cloned(),
                 width: Some(width),
                 height: Some(height),
@@ -102,13 +121,19 @@ fn main() -> ExitCode {
         }),
         "frames" => {
             let size = text("size");
-            let size = if size.is_empty() { Ok((1280, 720)) } else { parse_size(&size) };
+            let size = if size.is_empty() {
+                Ok((1280, 720))
+            } else {
+                parse_size(&size)
+            };
             size.and_then(|(width, height)| {
                 api.frames(&FramesArgs {
                     file: text("file"),
                     clip: text("clip"),
                     out: text("out"),
-                    fps: m.get_one::<String>("fps").map(|f| serde_json::Value::String(f.clone())),
+                    fps: m
+                        .get_one::<String>("fps")
+                        .map(|f| serde_json::Value::String(f.clone())),
                     view: m.get_one::<String>("view").cloned(),
                     width: Some(width),
                     height: Some(height),
@@ -117,8 +142,25 @@ fn main() -> ExitCode {
                 })
             })
         }
+        "collision" => api.collision(&CollisionArgs {
+            file: text("file"),
+            clip: m.get_one::<String>("clip").cloned(),
+            t: m.get_one::<f64>("t").copied(),
+            tolerance_mm: m.get_one::<f64>("tolerance_mm").copied(),
+            volume_tolerance_mm3: m.get_one::<f64>("volume_tolerance_mm3").copied(),
+            ignore: m
+                .get_many::<String>("ignore")
+                .map(|v| v.cloned().collect())
+                .unwrap_or_default(),
+            stop_at_contact: m.get_flag("stop_at_contact"),
+            shape_mode: m.get_one::<String>("shape_mode").cloned(),
+            strict: m.get_flag("strict"),
+        }),
         "material" => material_args(m).and_then(|a| api.material(&a)),
-        other => Err(ApiError::new(Code::Unsupported, format!("尚未支援的指令：{other}"))),
+        other => Err(ApiError::new(
+            Code::Unsupported,
+            format!("尚未支援的指令：{other}"),
+        )),
     };
     // lint 的結束碼看報告內容：error 級非 0，--strict 時 warning 也非 0。
     // 報告本身照常輸出（JSON 外殼 ok 仍為 true，問題在 data.summary）。
@@ -128,8 +170,19 @@ fn main() -> ExitCode {
             let warnings = data["summary"]["warnings"].as_u64().unwrap_or(0);
             errors > 0 || (m.get_flag("strict") && warnings > 0)
         });
+    let collision_failed = name == "collision"
+        && m.get_flag("strict")
+        && result.as_ref().is_ok_and(|data| {
+            data["summary"]["interference"].as_u64().unwrap_or(0) > 0
+                || data["summary"]["contacts"].as_u64().unwrap_or(0) > 0
+                || data["summary"]["undetermined"].as_u64().unwrap_or(0) > 0
+        });
     let code = output::finish(json, name, result);
-    if lint_failed { ExitCode::from(1) } else { code }
+    if lint_failed || collision_failed {
+        ExitCode::from(1)
+    } else {
+        code
+    }
 }
 
 /// `material` 的子指令轉成參數。
@@ -138,7 +191,11 @@ fn material_args(m: &clap::ArgMatches) -> Result<MaterialArgs, ApiError> {
         return Err(ApiError::new(Code::Usage, "請指定 material 的子指令"));
     };
     let text = |key: &str| s.get_one::<String>(key).cloned().unwrap_or_default();
-    let many = |key: &str| s.get_many::<String>(key).map(|v| v.cloned().collect()).unwrap_or_default();
+    let many = |key: &str| {
+        s.get_many::<String>(key)
+            .map(|v| v.cloned().collect())
+            .unwrap_or_default()
+    };
     let action = match sub {
         "list" => MaterialAction::List,
         "check" => MaterialAction::Check {
@@ -158,14 +215,22 @@ fn material_args(m: &clap::ArgMatches) -> Result<MaterialArgs, ApiError> {
                 None => None,
                 Some(v) if v == "keep" || v == "0" => Some(0),
                 Some(v) => Some(v.parse::<u32>().ok().filter(|n| *n > 0).ok_or_else(|| {
-                    ApiError::new(Code::Usage, format!("--size 應為 keep 或正整數（收到：{v}）"))
+                    ApiError::new(
+                        Code::Usage,
+                        format!("--size 應為 keep 或正整數（收到：{v}）"),
+                    )
                 })?),
             },
             scale_mm: s.get_one::<f32>("scale").copied(),
             slots: many("slot"),
         },
-        "remove" => MaterialAction::Remove { material: text("material") },
-        "export" => MaterialAction::Export { out: text("out"), force: s.get_flag("force") },
+        "remove" => MaterialAction::Remove {
+            material: text("material"),
+        },
+        "export" => MaterialAction::Export {
+            out: text("out"),
+            force: s.get_flag("force"),
+        },
         "merge" => MaterialAction::Merge { file: text("file") },
         "apply" => MaterialAction::Apply {
             file: text("file"),
@@ -175,10 +240,21 @@ fn material_args(m: &clap::ArgMatches) -> Result<MaterialArgs, ApiError> {
             in_place: s.get_flag("in_place"),
             force: s.get_flag("force"),
         },
-        "add-from-file" => MaterialAction::AddFromFile { file: text("file"), material: text("material") },
-        other => return Err(ApiError::new(Code::Usage, format!("material 沒有這個子指令：{other}"))),
+        "add-from-file" => MaterialAction::AddFromFile {
+            file: text("file"),
+            material: text("material"),
+        },
+        other => {
+            return Err(ApiError::new(
+                Code::Usage,
+                format!("material 沒有這個子指令：{other}"),
+            ));
+        }
     };
-    let lib = s.get_one::<String>("lib").or_else(|| m.get_one::<String>("lib")).cloned();
+    let lib = s
+        .get_one::<String>("lib")
+        .or_else(|| m.get_one::<String>("lib"))
+        .cloned();
     Ok(MaterialArgs { action, lib })
 }
 
@@ -194,8 +270,15 @@ fn parse_size(s: &str) -> Result<(u32, u32), ApiError> {
         return Ok((800, 600));
     }
     let lower = s.to_ascii_lowercase();
-    let parsed = lower.split_once('x').and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)));
-    parsed.ok_or_else(|| ApiError::new(Code::Usage, format!("尺寸格式應為 寬x高，例如 800x600（收到：{s}）")))
+    let parsed = lower
+        .split_once('x')
+        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)));
+    parsed.ok_or_else(|| {
+        ApiError::new(
+            Code::Usage,
+            format!("尺寸格式應為 寬x高，例如 800x600（收到：{s}）"),
+        )
+    })
 }
 
 /// 讀操作清單。`-` 從標準輸入讀；不接受直接寫在命令列上的 JSON，因為 PowerShell 的引號規則會弄壞它。
@@ -204,7 +287,8 @@ fn read_ops(source: &str) -> Result<Vec<serde_json::Value>, ApiError> {
         std::io::read_to_string(std::io::stdin())
             .map_err(|e| ApiError::new(Code::Io, format!("讀取標準輸入失敗：{e}")))?
     } else {
-        std::fs::read_to_string(source).map_err(|e| ApiError::new(Code::Io, format!("讀取 {source} 失敗：{e}")))?
+        std::fs::read_to_string(source)
+            .map_err(|e| ApiError::new(Code::Io, format!("讀取 {source} 失敗：{e}")))?
     };
     let value: serde_json::Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
         .map_err(|_| ApiError::new(Code::Schema, "操作清單必須是 JSON 陣列"))?;
@@ -230,7 +314,11 @@ fn run_mcp(root: Option<String>) -> ExitCode {
     let paths = match Paths::rooted(&root) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("drawing123d mcp：root 不可用（{}）：{}", root.display(), e.message);
+            eprintln!(
+                "drawing123d mcp：root 不可用（{}）：{}",
+                root.display(),
+                e.message
+            );
             return ExitCode::from(e.code.exit_code());
         }
     };

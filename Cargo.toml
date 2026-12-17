@@ -7,6 +7,7 @@ members = [
   "crates/engine",
   "crates/doc",
   "crates/session",
+  "crates/sim",
   "crates/automation",
   "crates/viewport",
   "crates/viewport-gpu",
@@ -21,7 +22,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.32.0"
+version = "0.33.0"
 edition = "2024"
 
 [workspace.dependencies]
@@ -53,6 +54,7 @@ kernel-api = { path = "crates/kernel-api" }
 drawing123d-engine = { path = "crates/engine" }
 doc = { path = "crates/doc" }
 session = { path = "crates/session" }
+sim = { path = "crates/sim" }
 automation = { path = "crates/automation" }
 viewport = { path = "crates/viewport" }
 viewport-gpu = { path = "crates/viewport-gpu" }
