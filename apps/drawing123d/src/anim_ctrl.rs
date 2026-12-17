@@ -661,23 +661,24 @@ impl App {
         };
         let total = clip_duration(&clip);
         ui.horizontal(|ui| {
-            let play_label = if self.anim.playing {
-                "panel.anim.pause"
-            } else {
-                "panel.anim.play"
-            };
-            if ui.button(self.tr(play_label)).clicked() {
-                if self.anim.playing {
-                    self.anim.playing = false;
-                } else {
-                    // 停在終點（播一次）時從頭播
-                    if clip.play.loop_mode == LoopMode::Once && self.anim.t >= total - 1e-9 {
-                        self.anim.t = 0.0;
-                    }
-                    self.anim.clock = self.anim.t;
-                    self.anim.playing = true;
-                    self.anim.previewing = true;
+            // 開始與暫停分開常駐顯示，不用同一個按鈕切換文字。
+            if ui
+                .add_enabled(!self.anim.playing, egui::Button::new(self.tr("panel.anim.play")))
+                .clicked()
+            {
+                // 停在終點（播一次）時從頭播
+                if clip.play.loop_mode == LoopMode::Once && self.anim.t >= total - 1e-9 {
+                    self.anim.t = 0.0;
                 }
+                self.anim.clock = self.anim.t;
+                self.anim.playing = true;
+                self.anim.previewing = true;
+            }
+            if ui
+                .add_enabled(self.anim.playing, egui::Button::new(self.tr("panel.anim.pause")))
+                .clicked()
+            {
+                self.anim.playing = false;
             }
             if ui
                 .button(self.tr("panel.anim.home"))
@@ -716,7 +717,11 @@ impl App {
                 .text(self.tr("panel.anim.seconds"))
                 .fixed_decimals(2),
         );
-        if resp.changed() {
+        // 不能用 resp.changed() 判斷使用者拖曳：fixed_decimals(2) 會把播放中的
+        // t 四捨五入到小數第二位，egui 因此標成 changed，播放第一幀就被自己暫停（定格）。
+        // 只認使用者實際操作：拖曳、點按，或聚焦後用鍵盤／輸入改值。
+        let scrubbed = resp.dragged() || resp.clicked() || (resp.changed() && resp.has_focus());
+        if scrubbed {
             self.anim.t = t;
             self.anim.clock = t;
             self.anim.playing = false;
@@ -1043,6 +1048,30 @@ mod tests {
             t: clip_duration(&clip),
         });
         assert!((pos(&app, &id)[0] - 80.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn playback_slider_rounding_does_not_pause_playback() {
+        // 迴歸：fixed_decimals(2) 滑桿會把播放中的 t 四捨五入並標 changed，
+        // 舊碼因此在播放第一幀就把自己暫停（畫面定格、按鈕跳回「播放」）。
+        let mut app = App::new();
+        let id = add_box(&mut app);
+        app.anim_start_recording(false);
+        app.exec(Command::Translate {
+            ids: vec![id],
+            delta: [80.0, 0.0, 0.0],
+        });
+        app.anim_stop_recording();
+        let clip = only_clip(&app);
+        app.anim.clip = Some(clip.id.clone());
+        app.anim.t = 0.123_456;
+        app.anim.clock = app.anim.t;
+        app.anim.playing = true;
+        app.anim.previewing = true;
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| app.anim_playback_ui(ui));
+        out.textures_delta.clear();
+        assert!(app.anim.playing, "滑桿四捨五入不能暫停播放");
     }
 
     fn add_assembly(app: &mut App) -> (String, String, String) {
