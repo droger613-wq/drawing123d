@@ -1,4 +1,4 @@
-//! 動畫分頁的「沿路徑移動」（0.32.0 M1c，0.33.5 簡化）：選物件後在畫面上
+//! 動畫分頁的「沿路徑移動」（0.33.6 簡化）：[選取移動物件]→[選取移動路徑]，在畫面上
 //! 點草圖線段組成路徑，可跨多張草圖、不同平面；路徑不需碰到物件（保留
 //! 目前偏移），段與段斷開自動以直線補段接上，面板只留時長與速度。
 //! 新增與修改都經 `automation::ops::anim`
@@ -361,9 +361,10 @@ impl App {
         }
     }
 
-    /// 動畫分頁的「沿路徑移動」區塊。
+    /// 動畫分頁的「沿路徑移動」區塊（0.33.6 簡化）：
+    /// [選取移動物件] → [選取移動路徑] → 時長／速度 → [加入段落]。
+    /// 還沒有段落時，加入段落會自動先建立一個段落。
     pub(crate) fn anim_path_ui(&mut self, ui: &mut Ui) {
-        let clip = self.anim.clip.clone();
         let title = self.tr("panel.anim.path_title").to_owned();
         egui::CollapsingHeader::new(title)
             .id_salt("anim_path_tools")
@@ -376,28 +377,18 @@ impl App {
                 );
                 if self.anim.path.is_none() {
                     let sel = self.anim_selection_targets();
-                    ui.horizontal_wrapped(|ui| {
-                        let can = clip.is_some() && !sel.is_empty();
-                        if ui
-                            .add_enabled(can, egui::Button::new(self.tr("panel.anim.path_new")))
-                            .on_disabled_hover_text(self.tr("panel.anim.path_new_need"))
-                            .clicked()
-                        {
-                            self.anim.path = Some(PathEdit::new(sel.clone()));
-                        }
-                        // 選到的是沿路徑動作：可以修改路徑
-                        let existing = clip.as_ref().and_then(|cid| {
-                            let aid = self.anim.sel.first()?;
-                            let c = self.session.doc.anim_clip(cid)?;
-                            matches!(c.find_action(aid)?.kind, ActionKind::Path(_))
-                                .then(|| (cid.clone(), aid.clone()))
-                        });
-                        if let Some((cid, aid)) = existing
-                            && ui.button(self.tr("panel.anim.path_edit")).clicked()
-                        {
-                            self.anim_path_edit_existing(&cid, &aid);
-                        }
-                    });
+                    if ui
+                        .add_enabled(
+                            !sel.is_empty(),
+                            egui::Button::new(self.tr("panel.anim.path_pick_object")),
+                        )
+                        .on_disabled_hover_text(self.tr("panel.anim.path_pick_object_need"))
+                        .clicked()
+                    {
+                        let mut pe = PathEdit::new(sel);
+                        pe.picking = false;
+                        self.anim.path = Some(pe);
+                    }
                     return;
                 }
                 self.anim_path_editor_ui(ui);
@@ -427,11 +418,27 @@ impl App {
                 reversed: false,
             },
         );
-        ui.label(
-            RichText::new(self.tr_args("panel.anim.path_targets", &[("names", &names)])).size(11.0),
-        );
+        // 1. 選取移動物件（可重新選取覆蓋）。
         ui.horizontal_wrapped(|ui| {
-            ui.toggle_value(&mut pe.picking, tr("panel.anim.path_pick"))
+            let sel = self.anim_selection_targets();
+            if ui
+                .add_enabled(
+                    !sel.is_empty(),
+                    egui::Button::new(tr("panel.anim.path_pick_object")),
+                )
+                .on_disabled_hover_text(tr("panel.anim.path_pick_object_need"))
+                .clicked()
+            {
+                pe.targets = sel;
+            }
+            ui.label(
+                RichText::new(self.tr_args("panel.anim.path_targets", &[("names", &names)]))
+                    .size(11.0),
+            );
+        });
+        // 2. 選取移動路徑（在畫面上點草圖線段）。
+        ui.horizontal_wrapped(|ui| {
+            ui.toggle_value(&mut pe.picking, tr("panel.anim.path_pick_path"))
                 .on_hover_text(tr("panel.anim.path_pick_tip"));
             if ui
                 .add_enabled(
@@ -442,6 +449,20 @@ impl App {
             {
                 pe.segs.pop();
             }
+            let n = pe
+                .segs
+                .iter()
+                .filter(|s| matches!(s, PathSeg::Entity { .. }))
+                .count();
+            if n > 0 {
+                ui.label(
+                    RichText::new(
+                        self.tr_args("panel.anim.path_seg_count", &[("n", &n.to_string())]),
+                    )
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+                );
+            }
         });
         if pe.segs.is_empty() {
             ui.label(
@@ -450,6 +471,22 @@ impl App {
                     .color(LIGHT_CAD.muted),
             );
         }
+        // 路徑草圖本身被選成移動物件會形成循環參照，先擋下並講清楚。
+        let self_ref = pe.segs.iter().any(|s| match s {
+            PathSeg::Entity { sketch_id, .. } => pe
+                .targets
+                .iter()
+                .any(|t| t.leaf_id() == sketch_id.as_str()),
+            PathSeg::Bridge => false,
+        });
+        if self_ref {
+            ui.label(
+                RichText::new(tr("panel.anim.path_self_ref"))
+                    .size(11.0)
+                    .color(BAD),
+            );
+        }
+        // 3. 時長與速度。
         egui::Grid::new("anim_path_opts")
             .num_columns(2)
             .spacing([6.0, 4.0])
@@ -475,7 +512,7 @@ impl App {
                 ui.end_row();
             });
 
-        let built = if pe.segs.is_empty() {
+        let built = if pe.segs.is_empty() || self_ref {
             None
         } else {
             Some(self.anim_path_build(&pe))
@@ -488,9 +525,10 @@ impl App {
                     .color(if ok { LIGHT_CAD.muted } else { BAD }),
             );
         }
+        // 4. 加入段落（沒有段落時自動建立）。
         let mut done = false;
         ui.horizontal(|ui| {
-            let ok = built.as_ref().is_some_and(|b| b.is_ok());
+            let ok = built.as_ref().is_some_and(|b| b.is_ok()) && !pe.targets.is_empty();
             let key = if pe.editing.is_some() {
                 "panel.anim.path_apply"
             } else {
@@ -540,7 +578,39 @@ impl App {
                 )),
             },
             None => {
-                let cid = self.anim.clip.clone().unwrap_or_default();
+                // 還沒有段落：先自動建立一個，再把路徑動作加入（0.33.6）。
+                let cid = match self.anim.clip.clone() {
+                    Some(cid) => cid,
+                    None => {
+                        let name = self.tr("panel.anim.path_clip_name").to_owned();
+                        let before: Vec<String> = self
+                            .session
+                            .doc
+                            .anim_clips
+                            .iter()
+                            .map(|c| c.id.clone())
+                            .collect();
+                        match ops::clip_add(&self.session.doc, &name, None, None) {
+                            Ok(cmd) => self.exec(cmd),
+                            Err(e) => {
+                                self.anim_run(Err(e));
+                                return false;
+                            }
+                        }
+                        let Some(cid) = self
+                            .session
+                            .doc
+                            .anim_clips
+                            .iter()
+                            .find(|c| !before.contains(&c.id))
+                            .map(|c| c.id.clone())
+                        else {
+                            return false;
+                        };
+                        self.anim.clip = Some(cid.clone());
+                        cid
+                    }
+                };
                 let base = pe
                     .base
                     .unwrap_or_else(|| self.anim_path_default_base(&pe.targets));

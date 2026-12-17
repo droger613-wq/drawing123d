@@ -106,6 +106,38 @@ pub fn clip_duration(clip: &AnimClip) -> f64 {
     }
 }
 
+/// 把整段等比例縮放到 `new_total` 秒（改秒數變快慢，0.33.6）：
+/// 每筆動作的時長與延遲（含合併子動作）同乘比例，碰撞停點也跟著縮放，
+/// 動作的相對先後與比例不變。總長或目標無效時不改、回傳 false。
+pub fn scale_clip_to_duration(clip: &mut AnimClip, new_total: f64) -> bool {
+    let total = clip_duration(clip);
+    if !valid_duration(total) || !valid_duration(new_total) {
+        return false;
+    }
+    let k = new_total / total;
+    if (k - 1.0).abs() < 1e-12 {
+        return false;
+    }
+    fn scale_list(list: &mut [AnimAction], k: f64) {
+        for a in list {
+            if valid_duration(a.duration) {
+                a.duration *= k;
+            }
+            if valid_delay(a.delay) {
+                a.delay *= k;
+            }
+            if let ActionKind::Group { children } = &mut a.kind {
+                scale_list(children, k);
+            }
+        }
+    }
+    scale_list(&mut clip.actions, k);
+    if let Some(stop) = &mut clip.play.stop_at {
+        *stop *= k;
+    }
+    true
+}
+
 /// 平攤後的排程：每筆葉節點動作（含合併動作內的子動作）依列表順序列出。
 #[derive(Clone, Debug)]
 pub struct FlatEntry<'a> {
@@ -306,5 +338,26 @@ mod tests {
         assert_eq!(clip_duration(&clip), 0.42);
         clip.play.stop_at = Some(9.0);
         assert_eq!(clip_duration(&clip), 2.0, "停點超過全長不延長");
+    }
+
+    #[test]
+    fn scale_clip_changes_speed_proportionally() {
+        let mut clip = AnimClip {
+            id: "c".into(),
+            name: "c".into(),
+            actions: vec![
+                mv("a", 1.0, StartRule::AfterPrevious, 0.0),
+                mv("b", 2.0, StartRule::AfterPrevious, 1.0),
+            ],
+            start_poses: vec![],
+            play: Default::default(),
+        };
+        assert_eq!(clip_duration(&clip), 4.0);
+        assert!(scale_clip_to_duration(&mut clip, 2.0));
+        assert_eq!(clip_duration(&clip), 2.0);
+        assert_eq!(clip.actions[0].duration, 0.5);
+        assert_eq!(clip.actions[1].delay, 0.5);
+        assert!(!scale_clip_to_duration(&mut clip, 0.0));
+        assert_eq!(clip_duration(&clip), 2.0);
     }
 }
