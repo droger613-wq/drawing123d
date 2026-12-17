@@ -1,0 +1,660 @@
+//! P2 剛體物理（0.35.0）：封裝 Rapier（rapier3d-f64）。
+//!
+//! 公開介面只用 `f64`、頂點陣列與 column-major `[f64; 16]` 世界矩陣（mm），
+//! Rapier／glamx 型別不外洩（規劃 MOTION_PHYSICS_PLAN 第 9 節）。
+//! 進引擎邊界換 SI：長度 mm→m（×10⁻³）、體積 mm³→m³（×10⁻⁹）、
+//! 重力 mm/s²→m/s²、角速度 rad/s。專案 glam（0.34）與 Rapier 內含的
+//! glamx（glam 0.33）型別不互通，一律以分量重建（同 P1 的 `parry_quat`）。
+//!
+//! 固定時間步長、建立順序照輸入順序、不用平行求解：同機同版本同設定重跑
+//! 結果一致。跨平台未實測的組合不承諾逐位元一致。
+
+use super::{Control, MeshShape, ShapeMode, decompose, parry_quat};
+use glam::{DMat4, DQuat, DVec3};
+use rapier3d_f64::dynamics::{
+    CCDSolver, ImpulseJointSet, IntegrationParameters, IslandManager, MultibodyJointSet,
+    PrismaticJointBuilder, RevoluteJointBuilder, RigidBodyBuilder, RigidBodySet,
+};
+use rapier3d_f64::geometry::{ColliderBuilder, ColliderSet, DefaultBroadPhase, NarrowPhase};
+use rapier3d_f64::math::{Pose, Vector};
+use rapier3d_f64::pipeline::PhysicsPipeline;
+use rapier3d_f64::prelude::SoftBodySet;
+use std::sync::atomic::Ordering;
+
+/// 引擎版本字串（記錄進設定與報告，重跑比對用）。
+pub const ENGINE_VERSION: &str = "rapier3d-f64 0.36.1";
+
+const MM: f64 = 0.001; // mm → m
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PhysBodyKind {
+    #[default]
+    Fixed,
+    Kinematic,
+    Dynamic,
+}
+
+/// 一個剛體：形狀（局部 mm）＋初始世界矩陣（mm）＋物性。
+#[derive(Clone, Debug)]
+pub struct PhysBody {
+    pub shape: MeshShape,
+    pub world: [f64; 16],
+    pub kind: PhysBodyKind,
+    /// 密度 kg/m³（質量 = 體積 × 密度）。動態物件必填（或給 `mass`）。
+    pub density: Option<f64>,
+    /// 直接指定質量 kg（優先；慣量以等密度分布估計）。
+    pub mass: Option<f64>,
+    /// 有效實體體積 mm³（呼叫端量測；給質量換算與缺項檢查）。
+    pub volume_mm3: Option<f64>,
+    pub friction: f64,
+    pub restitution: f64,
+    /// 初始線速度 mm/s、角速度 rad/s（世界座標）。
+    pub linvel: [f64; 3],
+    pub angvel: [f64; 3],
+    /// 運動學物件的軌跡：(時間秒, 世界矩陣 mm)，依時間遞增；每步取插值姿態。
+    pub kinematic_track: Vec<(f64, [f64; 16])>,
+}
+
+impl PhysBody {
+    pub fn new(shape: MeshShape, world: [f64; 16], kind: PhysBodyKind) -> Self {
+        Self {
+            shape,
+            world,
+            kind,
+            density: None,
+            mass: None,
+            volume_mm3: None,
+            friction: 0.5,
+            restitution: 0.0,
+            linvel: [0.0; 3],
+            angvel: [0.0; 3],
+            kinematic_track: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhysJointKind {
+    Hinge,
+    Slide,
+}
+
+/// 關節馬達（SI 已換算前的值：鉸鏈 rad／rad/s、滑軌 m／m/s 由呼叫端給，
+/// 見 `PhysJoint` 說明；這裡直接收 SI，避免邊界外再換一次）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PhysMotor {
+    pub target_pos: Option<f64>,
+    pub target_vel: Option<f64>,
+    pub stiffness: f64,
+    pub damping: f64,
+    pub max_force: Option<f64>,
+}
+
+/// 一個關節：`a`／`b` 是 `bodies` 索引，`b = None` 接固定世界錨點。
+/// `anchor_mm`／`axis` 世界座標。`limits` 與馬達目標用 SI：
+/// 鉸鏈 rad／rad/s、滑軌 m／m/s，相對初始姿態量測。
+#[derive(Clone, Debug)]
+pub struct PhysJoint {
+    pub kind: PhysJointKind,
+    pub a: usize,
+    pub b: Option<usize>,
+    pub anchor_mm: [f64; 3],
+    pub axis: [f64; 3],
+    pub limits: Option<[f64; 2]>,
+    pub motor: Option<PhysMotor>,
+    pub contacts_enabled: bool,
+}
+
+/// 模擬設定：固定步長獨立於視口幀率。
+#[derive(Clone, Copy, Debug)]
+pub struct PhysSettings {
+    /// 重力 mm/s²。
+    pub gravity_mm_s2: [f64; 3],
+    pub duration: f64,
+    pub dt: f64,
+    /// 取樣間隔秒（預覽／烘焙）；實際取樣點對齊步長整數倍。
+    pub sample_dt: f64,
+}
+
+impl Default for PhysSettings {
+    fn default() -> Self {
+        Self {
+            gravity_mm_s2: [0.0, 0.0, -9810.0],
+            duration: 2.0,
+            dt: 1.0 / 240.0,
+            sample_dt: 1.0 / 30.0,
+        }
+    }
+}
+
+/// 模擬結果：每個取樣時刻、每個物件的世界矩陣（mm）。
+#[derive(Clone, Debug)]
+pub struct PhysResult {
+    pub times: Vec<f64>,
+    /// `poses[取樣][物件]` 世界矩陣（mm，column-major）。
+    pub poses: Vec<Vec<[f64; 16]>>,
+    /// 實際跑的固定步數。
+    pub steps: usize,
+    pub cancelled: bool,
+    pub engine: &'static str,
+}
+
+fn vec_m(v: [f64; 3]) -> Vector {
+    Vector::new(v[0] * MM, v[1] * MM, v[2] * MM)
+}
+
+fn pose_m(world: &[f64; 16]) -> (Pose, DVec3) {
+    let (t, q, s) = decompose(world);
+    (
+        Pose::from_parts(Vector::new(t.x * MM, t.y * MM, t.z * MM), parry_quat(q)),
+        s,
+    )
+}
+
+/// 世界矩陣（mm）→ 引擎姿態（m），軌跡插值用（平移線性、旋轉 slerp）。
+fn track_pose(track: &[(f64, [f64; 16])], t: f64, fallback: &[f64; 16]) -> Pose {
+    if track.is_empty() {
+        return pose_m(fallback).0;
+    }
+    if t <= track[0].0 {
+        return pose_m(&track[0].1).0;
+    }
+    let last = track[track.len() - 1];
+    if t >= last.0 {
+        return pose_m(&last.1).0;
+    }
+    let i = track.partition_point(|(kt, _)| *kt <= t);
+    let (ta, ma) = track[i - 1];
+    let (tb, mb) = track[i];
+    let u = if tb > ta { (t - ta) / (tb - ta) } else { 1.0 };
+    let (pa, qa, _) = decompose(&ma);
+    let (pb, qb, _) = decompose(&mb);
+    let p = pa.lerp(pb, u);
+    let q: DQuat = qa.slerp(qb, u).normalize();
+    Pose::from_parts(Vector::new(p.x * MM, p.y * MM, p.z * MM), parry_quat(q))
+}
+
+/// 引擎姿態（m）＋原始縮放 → 世界矩陣（mm）。
+fn world_mm(pose: &Pose, scale: DVec3) -> [f64; 16] {
+    let t = pose.translation;
+    let q = pose.rotation;
+    let rot = DMat4::from_quat(DQuat::from_xyzw(q.x, q.y, q.z, q.w));
+    let m = DMat4::from_translation(DVec3::new(t.x / MM, t.y / MM, t.z / MM))
+        * rot
+        * DMat4::from_scale(scale);
+    m.to_cols_array()
+}
+
+/// 跑一段剛體物理模擬。回 `Err` 表示設定缺項或形狀無法建立（訊息指出物件索引），
+/// 不會假裝模擬成功。取消時回已取樣的部分結果並標 `cancelled`。
+pub fn simulate(
+    bodies: &[PhysBody],
+    joints: &[PhysJoint],
+    settings: &PhysSettings,
+    ctl: Option<&Control>,
+) -> Result<PhysResult, String> {
+    if bodies.is_empty() {
+        return Err("沒有物理物件".into());
+    }
+    if !(settings.duration.is_finite() && settings.duration > 0.0) {
+        return Err("模擬時長必須大於 0".into());
+    }
+    if !(settings.dt.is_finite() && settings.dt > 0.0 && settings.dt <= settings.duration) {
+        return Err("固定步長無效".into());
+    }
+    if !(settings.sample_dt.is_finite() && settings.sample_dt > 0.0) {
+        return Err("取樣間隔無效".into());
+    }
+    let steps = (settings.duration / settings.dt).round() as usize;
+    if steps == 0 || steps > 2_000_000 {
+        return Err("模擬步數超出範圍".into());
+    }
+    let sample_every = ((settings.sample_dt / settings.dt).round() as usize).max(1);
+
+    let mut rb_set = RigidBodySet::new();
+    let mut collider_set = ColliderSet::new();
+    let mut handles = Vec::with_capacity(bodies.len());
+    let mut scales = Vec::with_capacity(bodies.len());
+
+    for (i, b) in bodies.iter().enumerate() {
+        if b.shape.is_empty() {
+            return Err(format!("物件 {i} 沒有可用碰撞形狀（網格為空）"));
+        }
+        let (pose, scale) = pose_m(&b.world);
+        scales.push(scale);
+        // 動態／運動學物件不能用三角網格（無體積、接觸不穩）：
+        // mesh 策略自動改凸形分解，hull 維持凸包；固定物件照原策略。
+        let mut shape = b.shape.clone();
+        if b.kind != PhysBodyKind::Fixed && shape.mode == ShapeMode::Mesh {
+            shape.mode = ShapeMode::Convex;
+        }
+        let shared = shape
+            .shape(scale * MM)
+            .map_err(|e| format!("物件 {i} 碰撞形狀建立失敗：{e}"))?;
+
+        let builder = match b.kind {
+            PhysBodyKind::Fixed => RigidBodyBuilder::fixed(),
+            PhysBodyKind::Kinematic => RigidBodyBuilder::kinematic_position_based(),
+            PhysBodyKind::Dynamic => RigidBodyBuilder::dynamic(),
+        };
+        let rb = builder
+            .position(pose)
+            .linvel(vec_m(b.linvel))
+            .angvel(Vector::new(b.angvel[0], b.angvel[1], b.angvel[2]))
+            .ccd_enabled(b.kind == PhysBodyKind::Dynamic)
+            .build();
+        let handle = rb_set.insert(rb);
+
+        // 質量：指定質量優先（以密度分布估慣量），否則體積 × 密度。
+        // 缺密度又缺質量（或缺體積）明確報錯，不猜測。
+        let density = if b.kind == PhysBodyKind::Dynamic {
+            match (b.mass, b.density, b.volume_mm3) {
+                (Some(m), _, Some(v)) if m > 0.0 && v > 0.0 => m / (v * 1e-9),
+                (Some(m), _, _) if m > 0.0 => {
+                    // 沒有體積：用形狀包圍盒體積估密度分布（慣量近似）。
+                    let (lo, hi) = b.shape.bbox();
+                    let v = ((hi[0] - lo[0]) * scale.x.abs())
+                        * ((hi[1] - lo[1]) * scale.y.abs())
+                        * ((hi[2] - lo[2]) * scale.z.abs());
+                    if v <= 0.0 {
+                        return Err(format!("物件 {i} 無法估計體積，請填密度"));
+                    }
+                    m / (v * 1e-9)
+                }
+                (None, Some(d), _) if d > 0.0 => d,
+                _ => {
+                    return Err(format!("物件 {i} 是動態剛體但缺密度／質量，請先填物性"));
+                }
+            }
+        } else {
+            0.0
+        };
+        let collider = ColliderBuilder::new(shared)
+            .friction(b.friction.max(0.0))
+            .restitution(b.restitution.clamp(0.0, 1.0))
+            .density(density)
+            .build();
+        collider_set.insert_with_parent(collider, handle, &mut rb_set);
+        handles.push(handle);
+    }
+
+    // 關節（建立順序照輸入，重跑一致）。
+    let mut impulse_joints = ImpulseJointSet::new();
+    for (ji, j) in joints.iter().enumerate() {
+        if j.a >= bodies.len() || j.b.is_some_and(|b| b >= bodies.len()) {
+            return Err(format!("關節 {ji} 的物件索引超出範圍"));
+        }
+        let axis_len = (j.axis[0].powi(2) + j.axis[1].powi(2) + j.axis[2].powi(2)).sqrt();
+        if axis_len <= 1e-12 {
+            return Err(format!("關節 {ji} 的軸向是零向量"));
+        }
+        let axis_world = Vector::new(
+            j.axis[0] / axis_len,
+            j.axis[1] / axis_len,
+            j.axis[2] / axis_len,
+        );
+        let anchor_world = vec_m(j.anchor_mm);
+        // 錨點／軸向換到兩端物件的局部座標（初始姿態）。
+        let local = |idx: usize| -> (Vector, Vector) {
+            let (pose, _) = pose_m(&bodies[idx].world);
+            let inv = pose.inverse();
+            (inv * anchor_world, inv.rotation * axis_world)
+        };
+        let (anchor1, axis1) = local(j.a);
+        // b 省略：隱形固定錨點剛體，姿態即世界原點，局部座標 = 世界座標。
+        let (handle_b, anchor2, axis2) = match j.b {
+            Some(bi) => {
+                let (a2, ax2) = local(bi);
+                (handles[bi], a2, ax2)
+            }
+            None => {
+                let h = rb_set.insert(RigidBodyBuilder::fixed().build());
+                (h, anchor_world, axis_world)
+            }
+        };
+        match j.kind {
+            PhysJointKind::Hinge => {
+                let mut builder = RevoluteJointBuilder::new(axis1)
+                    .local_anchor1(anchor1)
+                    .local_anchor2(anchor2)
+                    .contacts_enabled(j.contacts_enabled);
+                // 兩端局部軸不同（物件初始朝向不同）時直接改 joint frame。
+                builder.0.data.set_local_axis2(axis2);
+                // Rapier 鉸鏈座標與物件 a 繞 +axis 的轉角反號（同滑軌）：
+                // 公開介面的限位／馬達目標以 a 繞 +axis 轉動為正，進引擎
+                // 前取負並交換上下限，否則馬達目標 +90° 會把門轉到 -90°
+                //（CI hinge 測試 pos≈(2.5,-100) 的根因）。
+                if let Some([lo, hi]) = j.limits {
+                    builder = builder.limits([-hi, -lo]);
+                }
+                if let Some(m) = &j.motor {
+                    let negated = PhysMotor {
+                        target_pos: m.target_pos.map(|v| -v),
+                        target_vel: m.target_vel.map(|v| -v),
+                        ..*m
+                    };
+                    builder = apply_motor_hinge(builder, &negated);
+                }
+                impulse_joints.insert(handles[j.a], handle_b, builder.build(), true);
+            }
+            PhysJointKind::Slide => {
+                let mut builder = PrismaticJointBuilder::new(axis1)
+                    .local_anchor1(anchor1)
+                    .local_anchor2(anchor2)
+                    .contacts_enabled(j.contacts_enabled);
+                builder.0.data.set_local_axis2(axis2);
+                // Rapier 滑軌座標是 (anchor2 − anchor1)·axis1：物件 a 沿
+                // +axis 滑出時座標為負。公開介面的限位／馬達目標以 a 的
+                // 滑出位移為正，進引擎前取負並交換上下限，否則 [0, 0.4]
+                // 會把抽屜擋在原地（CI 抽屜測試 x≈0 的根因）。
+                if let Some([lo, hi]) = j.limits {
+                    builder = builder.limits([-hi, -lo]);
+                }
+                if let Some(m) = &j.motor {
+                    let negated = PhysMotor {
+                        target_pos: m.target_pos.map(|v| -v),
+                        target_vel: m.target_vel.map(|v| -v),
+                        ..*m
+                    };
+                    builder = apply_motor_slide(builder, &negated);
+                }
+                impulse_joints.insert(handles[j.a], handle_b, builder.build(), true);
+            }
+        }
+    }
+
+    let gravity = vec_m(settings.gravity_mm_s2);
+    let params = IntegrationParameters {
+        dt: settings.dt,
+        ..Default::default()
+    };
+    let mut pipeline = PhysicsPipeline::new();
+    let mut islands = IslandManager::new();
+    let mut broad_phase = DefaultBroadPhase::new();
+    let mut narrow_phase = NarrowPhase::new();
+    let mut multibody_joints = MultibodyJointSet::new();
+    let mut soft_bodies = SoftBodySet::new();
+    let mut ccd = CCDSolver::new();
+
+    if let Some(ctl) = ctl {
+        ctl.total.store(steps, Ordering::Relaxed);
+        ctl.done.store(0, Ordering::Relaxed);
+    }
+    let sample = |rb_set: &RigidBodySet| -> Vec<[f64; 16]> {
+        handles
+            .iter()
+            .enumerate()
+            .map(|(i, h)| world_mm(rb_set[*h].position(), scales[i]))
+            .collect()
+    };
+    let mut times = vec![0.0];
+    let mut poses = vec![sample(&rb_set)];
+    let mut cancelled = false;
+    let mut done_steps = 0usize;
+    for step in 1..=steps {
+        if ctl.is_some_and(|c| c.cancelled()) {
+            cancelled = true;
+            break;
+        }
+        let t_next = step as f64 * settings.dt;
+        // 運動學物件：先給下一步姿態，引擎據此估速度並推擠動態物件。
+        for (i, b) in bodies.iter().enumerate() {
+            if b.kind == PhysBodyKind::Kinematic {
+                let pose = track_pose(&b.kinematic_track, t_next, &b.world);
+                rb_set[handles[i]].set_next_kinematic_position(pose);
+            }
+        }
+        pipeline.step(
+            gravity,
+            &params,
+            &mut islands,
+            &mut broad_phase,
+            &mut narrow_phase,
+            &mut rb_set,
+            &mut collider_set,
+            &mut impulse_joints,
+            &mut multibody_joints,
+            &mut soft_bodies,
+            &mut ccd,
+            &(),
+            &(),
+        );
+        done_steps = step;
+        if let Some(ctl) = ctl {
+            ctl.done.store(step, Ordering::Relaxed);
+        }
+        if step % sample_every == 0 || step == steps {
+            times.push(t_next);
+            poses.push(sample(&rb_set));
+        }
+    }
+    Ok(PhysResult {
+        times,
+        poses,
+        steps: done_steps,
+        cancelled,
+        engine: ENGINE_VERSION,
+    })
+}
+
+fn apply_motor_hinge(mut builder: RevoluteJointBuilder, m: &PhysMotor) -> RevoluteJointBuilder {
+    builder = match (m.target_pos, m.target_vel) {
+        (Some(pos), Some(vel)) => builder.motor(pos, vel, m.stiffness, m.damping),
+        (Some(pos), None) => builder.motor_position(pos, m.stiffness, m.damping),
+        (None, Some(vel)) => builder.motor_velocity(vel, m.damping),
+        (None, None) => builder,
+    };
+    if let Some(f) = m.max_force {
+        builder = builder.motor_max_force(f);
+    }
+    builder
+}
+
+fn apply_motor_slide(mut builder: PrismaticJointBuilder, m: &PhysMotor) -> PrismaticJointBuilder {
+    builder = match (m.target_pos, m.target_vel) {
+        (Some(pos), Some(vel)) => builder.set_motor(pos, vel, m.stiffness, m.damping),
+        (Some(pos), None) => builder.motor_position(pos, m.stiffness, m.damping),
+        (None, Some(vel)) => builder.motor_velocity(vel, m.damping),
+        (None, None) => builder,
+    };
+    if let Some(f) = m.max_force {
+        builder = builder.motor_max_force(f);
+    }
+    builder
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ShapeMode;
+
+    fn cube(size: f64) -> MeshShape {
+        let h = size / 2.0;
+        let mut positions = Vec::new();
+        for z in [-h, h] {
+            for y in [-h, h] {
+                for x in [-h, h] {
+                    positions.push([x, y, z]);
+                }
+            }
+        }
+        let quads = [
+            [0, 1, 3, 2],
+            [4, 6, 7, 5],
+            [0, 4, 5, 1],
+            [2, 3, 7, 6],
+            [0, 2, 6, 4],
+            [1, 5, 7, 3],
+        ];
+        let mut indices = Vec::new();
+        for q in quads {
+            indices.push([q[0], q[1], q[2]]);
+            indices.push([q[0], q[2], q[3]]);
+        }
+        MeshShape {
+            positions,
+            indices,
+            mode: ShapeMode::Mesh,
+        }
+    }
+
+    fn translate(x: f64, y: f64, z: f64) -> [f64; 16] {
+        DMat4::from_translation(DVec3::new(x, y, z)).to_cols_array()
+    }
+
+    fn dynamic_cube(at: [f64; 16]) -> PhysBody {
+        let mut b = PhysBody::new(cube(100.0), at, PhysBodyKind::Dynamic);
+        b.density = Some(1000.0);
+        b.volume_mm3 = Some(1_000_000.0);
+        b
+    }
+
+    #[test]
+    fn free_fall_lands_on_fixed_floor() {
+        // 地板頂面 z=0（2000×2000×100 方塊中心 z=-50 用縮放矩陣表示不便，
+        // 直接用大方塊網格：邊長 2000，中心 (0,0,-1000) 頂面 z=0）。
+        let floor = PhysBody::new(
+            cube(2000.0),
+            translate(0.0, 0.0, -1000.0),
+            PhysBodyKind::Fixed,
+        );
+        let ball = dynamic_cube(translate(0.0, 0.0, 500.0));
+        let settings = PhysSettings {
+            duration: 2.0,
+            ..Default::default()
+        };
+        let r = simulate(&[floor, ball], &[], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[1];
+        // 邊長 100 方塊停在地板上：中心 z≈50。
+        assert!((last[14] - 50.0).abs() < 5.0, "z={}", last[14]);
+        assert_eq!(r.engine, ENGINE_VERSION);
+    }
+
+    #[test]
+    fn missing_density_is_an_error() {
+        let mut b = PhysBody::new(
+            cube(100.0),
+            translate(0.0, 0.0, 500.0),
+            PhysBodyKind::Dynamic,
+        );
+        b.volume_mm3 = Some(1_000_000.0);
+        let err = simulate(&[b], &[], &PhysSettings::default(), None).unwrap_err();
+        assert!(err.contains("缺密度"), "{err}");
+    }
+
+    #[test]
+    fn drawer_slides_under_gravity_and_stops_at_limit() {
+        // 驗收例：斜放櫃體中的抽屜沿滑軌滑出並停於限位。
+        // 滑軌軸沿 +X 並帶下坡分量由重力驅動：軸 (1,0,-0.2) 正規化，
+        // 限位 0..0.4 m；抽屜應滑到限位附近停住。
+        let drawer = dynamic_cube(translate(0.0, 0.0, 500.0));
+        let joint = PhysJoint {
+            kind: PhysJointKind::Slide,
+            a: 0,
+            b: None,
+            anchor_mm: [0.0, 0.0, 500.0],
+            axis: [1.0, 0.0, -0.2],
+            limits: Some([0.0, 0.4]),
+            motor: None,
+            contacts_enabled: false,
+        };
+        let settings = PhysSettings {
+            duration: 3.0,
+            ..Default::default()
+        };
+        let r = simulate(&[drawer], &[joint], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[0];
+        let axis = DVec3::new(1.0, 0.0, -0.2).normalize();
+        let moved = DVec3::new(last[12], last[13], last[14]) - DVec3::new(0.0, 0.0, 500.0);
+        let along = moved.dot(axis);
+        assert!((along - 400.0).abs() < 20.0, "along={along} pos={moved:?}");
+        // 重跑一致（同機同設定）。
+        let drawer2 = dynamic_cube(translate(0.0, 0.0, 500.0));
+        let joint2 = PhysJoint {
+            kind: PhysJointKind::Slide,
+            a: 0,
+            b: None,
+            anchor_mm: [0.0, 0.0, 500.0],
+            axis: [1.0, 0.0, -0.2],
+            limits: Some([0.0, 0.4]),
+            motor: None,
+            contacts_enabled: false,
+        };
+        let r2 = simulate(&[drawer2], &[joint2], &settings, None).unwrap();
+        assert_eq!(r.poses, r2.poses);
+    }
+
+    #[test]
+    fn hinge_motor_rotates_to_target() {
+        // 門繞 Z 軸鉸鏈，馬達目標 90°（π/2 rad），無重力。
+        let mut door = dynamic_cube(translate(100.0, 0.0, 0.0));
+        door.friction = 0.0;
+        let joint = PhysJoint {
+            kind: PhysJointKind::Hinge,
+            a: 0,
+            b: None,
+            anchor_mm: [0.0, 0.0, 0.0],
+            axis: [0.0, 0.0, 1.0],
+            limits: Some([0.0, std::f64::consts::PI]),
+            motor: Some(PhysMotor {
+                target_pos: Some(std::f64::consts::FRAC_PI_2),
+                target_vel: None,
+                stiffness: 50.0,
+                damping: 5.0,
+                max_force: None,
+            }),
+            contacts_enabled: false,
+        };
+        let settings = PhysSettings {
+            gravity_mm_s2: [0.0; 3],
+            duration: 3.0,
+            ..Default::default()
+        };
+        let r = simulate(&[door], &[joint], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[0];
+        // 中心應轉到 (0,100,0) 附近。
+        assert!(
+            last[12].abs() < 15.0 && (last[13] - 100.0).abs() < 15.0,
+            "pos=({},{})",
+            last[12],
+            last[13]
+        );
+    }
+
+    #[test]
+    fn kinematic_body_pushes_dynamic() {
+        // 運動學推板沿 +X 移動，把動態方塊推走。
+        let mut pusher = PhysBody::new(
+            cube(100.0),
+            translate(-200.0, 0.0, 50.0),
+            PhysBodyKind::Kinematic,
+        );
+        pusher.kinematic_track = vec![
+            (0.0, translate(-200.0, 0.0, 50.0)),
+            (1.0, translate(200.0, 0.0, 50.0)),
+        ];
+        let floor = PhysBody::new(
+            cube(2000.0),
+            translate(0.0, 0.0, -1000.0),
+            PhysBodyKind::Fixed,
+        );
+        let block = dynamic_cube(translate(0.0, 0.0, 50.0));
+        let settings = PhysSettings {
+            duration: 1.5,
+            ..Default::default()
+        };
+        let r = simulate(&[pusher, floor, block], &[], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[2];
+        assert!(last[12] > 150.0, "x={}", last[12]);
+    }
+
+    #[test]
+    fn cancel_returns_partial() {
+        let ctl = Control::default();
+        ctl.cancel.store(true, Ordering::Relaxed);
+        let b = dynamic_cube(translate(0.0, 0.0, 500.0));
+        let r = simulate(&[b], &[], &PhysSettings::default(), Some(&ctl)).unwrap();
+        assert!(r.cancelled);
+        assert_eq!(r.times.len(), 1);
+    }
+}

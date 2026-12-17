@@ -7,10 +7,10 @@ use crate::project;
 use crate::topology::round6;
 use crate::{Api, ApiError, ApiResult, Code};
 use doc::quat_to_euler_deg;
+use geom::anim::eval::Evaluator;
 use geom::anim::math::{M4, decompose};
 use geom::anim::timing::{clip_duration, export_length, schedule_list};
 use geom::anim::{ActionKind, AnimAction, AnimClip, AnimDiag, AnimScene, AnimTarget};
-use geom::anim::eval::Evaluator;
 use serde_json::{Value, json};
 
 impl Api {
@@ -21,7 +21,9 @@ impl Api {
         match (&a.clip, a.t) {
             (Some(clip_id), Some(t)) => {
                 if !t.is_finite() {
-                    return Err(ApiError::new(Code::Schema, "時間 t 必須為有限數值").with_field("t"));
+                    return Err(
+                        ApiError::new(Code::Schema, "時間 t 必須為有限數值").with_field("t")
+                    );
                 }
                 let clip = doc.anim_clip(clip_id).ok_or_else(|| {
                     ApiError::new(Code::NotFound, format!("找不到動畫段落：{clip_id}"))
@@ -56,11 +58,19 @@ impl Api {
                     "diags": diags_json(&diags),
                 }))
             }
-            (Some(_), None) => Err(ApiError::new(Code::Usage, "查姿態要同時給 clip 與 t（秒）").with_field("t")),
-            (None, Some(_)) => Err(ApiError::new(Code::Usage, "查姿態要同時給 clip 與 t（秒）").with_field("clip")),
+            (Some(_), None) => {
+                Err(ApiError::new(Code::Usage, "查姿態要同時給 clip 與 t（秒）").with_field("t"))
+            }
+            (None, Some(_)) => {
+                Err(ApiError::new(Code::Usage, "查姿態要同時給 clip 與 t（秒）").with_field("clip"))
+            }
             (None, None) => {
                 let scene = doc.anim_scene();
-                let clips: Vec<Value> = doc.anim_clips.iter().map(|c| clip_json(&scene, c)).collect();
+                let clips: Vec<Value> = doc
+                    .anim_clips
+                    .iter()
+                    .map(|c| clip_json(&scene, c))
+                    .collect();
                 Ok(json!({ "file": file, "clips": clips }))
             }
         }
@@ -122,6 +132,7 @@ fn kind_name(k: &ActionKind) -> &'static str {
         ActionKind::Scale { .. } => "scale",
         ActionKind::Pose { .. } => "pose",
         ActionKind::Path(_) => "path",
+        ActionKind::Sampled { .. } => "sampled",
         ActionKind::Dwell => "dwell",
         ActionKind::Group { .. } => "group",
     }

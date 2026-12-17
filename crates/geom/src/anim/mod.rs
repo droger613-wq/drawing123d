@@ -249,10 +249,28 @@ pub enum ActionKind {
     },
     /// 沿路徑移動（一律世界座標）。
     Path(PathMotion),
+    /// 取樣姿態軌（0.35.0 物理烘焙）：每條軌是某物件在各取樣時刻的
+    /// 世界矩陣（mm），求值時在鍵之間插值（平移線性、旋轉 slerp、縮放線性）
+    /// 再換回父層局部。重播不需要物理引擎；HTML／PNG／GLB 匯出照常。
+    Sampled { tracks: Vec<SampledTrack> },
     /// 停留：期間保持前一組的末姿態。
     Dwell,
     /// 手動合併：子動作依序播放、各自保留時長與延遲，可解除合併。
     Group { children: Vec<AnimAction> },
+}
+
+/// 取樣姿態軌的一鍵：動作開始後 `t` 秒時物件的世界矩陣。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SampledKey {
+    pub t: f64,
+    pub world: M4,
+}
+
+/// 一個物件的取樣姿態軌（鍵依 `t` 遞增，首鍵通常在 0）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SampledTrack {
+    pub target: AnimTarget,
+    pub keys: Vec<SampledKey>,
 }
 
 /// 動畫段落中的一筆動作。
@@ -312,6 +330,14 @@ impl AnimAction {
             ActionKind::Pose { items, .. } => {
                 for it in items {
                     push(&it.target);
+                }
+                for t in &self.targets {
+                    push(t);
+                }
+            }
+            ActionKind::Sampled { tracks } => {
+                for tr in tracks {
+                    push(&tr.target);
                 }
                 for t in &self.targets {
                     push(t);

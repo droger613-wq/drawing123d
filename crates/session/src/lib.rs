@@ -210,6 +210,11 @@ pub enum Command {
         clip_id: String,
         t: f64,
     },
+    /// 取代整份剛體物理設定（0.35.0）：角色、關節、限位、馬達一次寫入，
+    /// 單筆 Undo。不改模型位置；驗證失敗文件不變。
+    SetPhysics {
+        setup: geom::physics::PhysicsSetup,
+    },
     /// 把組裝的一個原型納入零件庫（V0.19 階段 2）：同來源同原型的實例全部連結，單筆 Undo。
     AddPartToLibrary {
         assembly_id: String,
@@ -1057,6 +1062,7 @@ impl Session {
                     | Command::DeleteAnimClip { .. }
                     | Command::MoveAnimClip { .. }
                     | Command::ApplyAnimPose { .. }
+                    | Command::SetPhysics { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -1088,6 +1094,7 @@ impl Session {
                     | Command::DeleteAnimClip { .. }
                     | Command::MoveAnimClip { .. }
                     | Command::ApplyAnimPose { .. }
+                    | Command::SetPhysics { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -1456,9 +1463,10 @@ impl Session {
                 {
                     return Err("零件擺放矩陣無效".into());
                 }
-                let exists = self.doc.assembly(&assembly_id).is_some_and(|a| {
-                    a.instances.iter().any(|i| i.id == instance_id)
-                });
+                let exists = self
+                    .doc
+                    .assembly(&assembly_id)
+                    .is_some_and(|a| a.instances.iter().any(|i| i.id == instance_id));
                 if !exists {
                     return Err("找不到組裝實例".into());
                 }
@@ -1523,6 +1531,17 @@ impl Session {
                         approx.len()
                     )
                 })
+            }
+            Command::SetPhysics { setup } => {
+                setup.validate()?;
+                if self.doc.physics == setup {
+                    return Ok("物理設定沒有變更".into());
+                }
+                let prev = self.doc.to_data();
+                self.doc.physics = setup;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已更新物理設定".into())
             }
             Command::SetExplodeOverride {
                 assembly_id,
@@ -8040,9 +8059,11 @@ mod tests {
         // 再 Undo 套用消失
         s.execute(Command::Undo).unwrap();
         assert!(s.doc.custom_material("cm_builtin_wood").is_none());
-        assert!(s.doc.flatten(false)[0]
-            .mat
-            .and_then(|m| m.custom.as_deref())
-            .is_none());
+        assert!(
+            s.doc.flatten(false)[0]
+                .mat
+                .and_then(|m| m.custom.as_deref())
+                .is_none()
+        );
     }
 }

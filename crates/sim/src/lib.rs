@@ -4,6 +4,8 @@
 //! Parry／glamx 型別不外洩到上層（規劃 MOTION_PHYSICS_PLAN 第 8 節）。
 //! 單位一律 mm、秒。形狀是三角網格；縮放烘進頂點，姿態只留平移＋旋轉。
 
+pub mod physics;
+
 use glam::{DMat4, DQuat, DVec3};
 use parry3d_f64::math::{Pose, Vector};
 use parry3d_f64::query::{self, NonlinearRigidMotion};
@@ -75,7 +77,11 @@ impl MeshShape {
             .map(|t| [t[0], t[1], t[2]])
             .filter(|t| t.iter().all(|&i| i < n) && t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
             .collect();
-        Self { positions, indices, mode: ShapeMode::Mesh }
+        Self {
+            positions,
+            indices,
+            mode: ShapeMode::Mesh,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -199,7 +205,10 @@ fn parry_quat(q: DQuat) -> parry3d_f64::glamx::DQuat {
 
 fn pose_of(m: &[f64; 16]) -> (Pose, DVec3) {
     let (t, q, s) = decompose(m);
-    (Pose::from_parts(Vector::new(t.x, t.y, t.z), parry_quat(q)), s)
+    (
+        Pose::from_parts(Vector::new(t.x, t.y, t.z), parry_quat(q)),
+        s,
+    )
 }
 
 /// 兩形狀在指定世界姿態下的最小距離（mm）；接觸或穿插回 0。
@@ -583,8 +592,16 @@ fn cast_leaf<F: Fn(f64) -> ([f64; 16], [f64; 16])>(
     let (motion_b, sb) = motion(&mb0, &mb1);
     let ga = a.shape(sa).ok()?;
     let gb = b.shape(sb).ok()?;
-    let hit =
-        query::cast_shapes_nonlinear(&motion_a, ga.as_ref(), &motion_b, gb.as_ref(), 0.0, dt, true).ok()??;
+    let hit = query::cast_shapes_nonlinear(
+        &motion_a,
+        ga.as_ref(),
+        &motion_b,
+        gb.as_ref(),
+        0.0,
+        dt,
+        true,
+    )
+    .ok()??;
     let time = ta + hit.time_of_impact.clamp(0.0, dt);
     Some(Contact {
         time,
@@ -624,7 +641,11 @@ mod tests {
             indices.push([q[0], q[1], q[2]]);
             indices.push([q[0], q[2], q[3]]);
         }
-        MeshShape { positions, indices, mode: ShapeMode::Mesh }
+        MeshShape {
+            positions,
+            indices,
+            mode: ShapeMode::Mesh,
+        }
     }
 
     fn translate(x: f64, y: f64, z: f64) -> [f64; 16] {
@@ -737,7 +758,11 @@ mod tests {
         assert!(c.initial_touch && !c.initial_overlap);
         // 貼合後分開再撞回來：算運動中的接觸。
         let pose2 = |t: f64| {
-            let x = if t < 0.5 { -20.0 * t } else { -10.0 + 40.0 * (t - 0.5) };
+            let x = if t < 0.5 {
+                -20.0 * t
+            } else {
+                -10.0 + 40.0 * (t - 0.5)
+            };
             (translate(x, 0.0, 0.0), translate(10.0, 0.0, 0.0))
         };
         let c2 = first_contact(&a, &b, &pose2, 0.0, 1.0, 0.01)
@@ -752,8 +777,13 @@ mod tests {
         for mode in [ShapeMode::Mesh, ShapeMode::Hull, ShapeMode::Convex] {
             let a = cube(10.0).with_mode(mode);
             let b = cube(10.0).with_mode(mode);
-            let d = distance_at(&a, &translate(0.0, 0.0, 0.0), &b, &translate(30.0, 0.0, 0.0))
-                .unwrap();
+            let d = distance_at(
+                &a,
+                &translate(0.0, 0.0, 0.0),
+                &b,
+                &translate(30.0, 0.0, 0.0),
+            )
+            .unwrap();
             assert!((d - 20.0).abs() < 1e-6, "{mode:?} d={d}");
             assert_eq!(ShapeMode::parse(mode.name()), Some(mode));
         }

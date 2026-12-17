@@ -160,7 +160,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("mcp")
-                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision")
+                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision/physics")
                 .arg(
                     Arg::new("root")
                         .long("root")
@@ -249,6 +249,23 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("檢查新版（預設行為）"),
                 ),
+        )
+        .subcommand(
+            Command::new("physics")
+                .about("剛體物理模擬（Rapier）：預設只回報告，--bake 把設定與烘焙段落寫檔")
+                .after_help("設定預設用文件內存的物理設定（GUI 動畫分頁「物理模擬」），或以 --setup 給完整 JSON。\n\
+                     物件角色 fixed 固定／kinematic 由動畫驅動／dynamic 動態；關節 hinge 鉸鏈（限位與馬達用度）\n\
+                     或 slide 滑軌（用 mm）。報告含由錄製動作推測的建議關節，只是候選、不會自動建立。\n\
+                     烘焙段落是取樣姿態動畫，重播與匯出 HTML／PNG／GLB 不需要物理引擎。")
+                .arg(file_arg())
+                .arg(Arg::new("setup").long("setup").value_name("JSON或@檔案").help("完整物理設定 JSON，或 @檔案讀入；省略用文件內設定"))
+                .arg(num_arg("duration", "duration", "覆寫模擬時長（秒）"))
+                .arg(num_arg("density", "density", "動態物件缺密度時的預設密度 kg/m³"))
+                .arg(Arg::new("bake").long("bake").action(ArgAction::SetTrue).help("把設定與烘焙段落寫檔（需 --out 或 --in-place）"))
+                .arg(Arg::new("clip_name").long("clip-name").value_name("名稱").help("烘焙段落名稱，預設「物理模擬」（同名取代）"))
+                .arg(Arg::new("out").long("out").value_name("檔案").help("烘焙輸出 .d123"))
+                .arg(Arg::new("in_place").long("in-place").action(ArgAction::SetTrue).help("烘焙寫回原檔（先備份 .bak）"))
+                .arg(force_arg()),
         )
         .subcommand(material_command())
 }

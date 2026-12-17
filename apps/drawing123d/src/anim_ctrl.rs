@@ -112,6 +112,18 @@ pub(crate) struct AnimState {
     /// 背景檢查中的接收端（桌面）；WASM 同步算完直接填結果。
     pub(crate) collision_job:
         Option<std::sync::mpsc::Receiver<Result<automation::collision::CollisionReport, String>>>,
+    /// 物理模擬（0.35.0）：預設密度／摩擦／彈性欄位（0 表示未初始化）。
+    pub(crate) physics_density: f64,
+    pub(crate) physics_friction: f64,
+    pub(crate) physics_restitution: f64,
+    pub(crate) physics_lines: Option<Vec<String>>,
+    pub(crate) physics_ctl: Option<std::sync::Arc<automation::collision::Control>>,
+    pub(crate) physics_job:
+        Option<std::sync::mpsc::Receiver<Result<automation::physics::PhysicsOutcome, String>>>,
+    /// 這次模擬完成後是否烘焙寫入（false = 只預覽）。
+    pub(crate) physics_bake_pending: bool,
+    /// 預覽中的烘焙段落（in-memory，未存入文件）。
+    pub(crate) physics_preview: Option<AnimClip>,
     /// 爆炸方向箭頭顯示開關（0.33.5）與選取的箭頭 (組裝 id, 物件 id)。
     pub(crate) explode_arrows: bool,
     pub(crate) explode_arrow_sel: Option<(Option<String>, String)>,
@@ -183,6 +195,7 @@ pub(crate) fn ends_preview(cmd: &Command) -> bool {
         Command::UpsertAnimClip { .. }
             | Command::DeleteAnimClip { .. }
             | Command::MoveAnimClip { .. }
+            | Command::SetPhysics { .. }
             | Command::Copy { .. }
     )
 }
@@ -505,6 +518,40 @@ impl App {
             .map(|l| (now - l).clamp(0.0, 0.25))
             .unwrap_or(0.0);
         self.anim.last_time = Some(now);
+        // 物理預覽段落（in-memory）：優先於文件段落播放，播完停在終點。
+        if let Some(clip) = self.anim.physics_preview.clone() {
+            let total = clip_duration(&clip);
+            if self.anim.playing {
+                self.anim.clock += dt;
+                self.anim.t = self.anim.clock.min(total);
+                if self.anim.clock >= total {
+                    self.anim.playing = false;
+                    self.anim.t = total;
+                }
+                ctx.request_repaint();
+            }
+            if self.anim.previewing && self.anim.rec.is_none() {
+                let key = (
+                    self.doc_rev,
+                    format!("{}#physics-preview", clip.id),
+                    self.anim.t.to_bits(),
+                );
+                if self.anim.pose.as_ref().map(|p| &p.key) != Some(&key) {
+                    let scene = self.session.doc.anim_scene();
+                    let (poses, diags) = {
+                        let ev = Evaluator::new(&scene, &clip);
+                        (ev.eval(self.anim.t), ev.diags)
+                    };
+                    self.anim.pose = Some(PoseCache {
+                        key,
+                        scene: Rc::new(scene),
+                        poses: Rc::new(poses),
+                        diags,
+                    });
+                }
+            }
+            return;
+        }
         // 段落被刪掉（復原、開新檔）：清掉選取
         if let Some(id) = &self.anim.clip
             && self.session.doc.anim_clip(id).is_none()
@@ -668,7 +715,10 @@ impl App {
         ui.horizontal(|ui| {
             // 開始與暫停分開常駐顯示，不用同一個按鈕切換文字。
             if ui
-                .add_enabled(!self.anim.playing, egui::Button::new(self.tr("panel.anim.play")))
+                .add_enabled(
+                    !self.anim.playing,
+                    egui::Button::new(self.tr("panel.anim.play")),
+                )
                 .clicked()
                 && !self.anim_collision_gate_play()
             {
@@ -681,7 +731,10 @@ impl App {
                 self.anim.previewing = true;
             }
             if ui
-                .add_enabled(self.anim.playing, egui::Button::new(self.tr("panel.anim.pause")))
+                .add_enabled(
+                    self.anim.playing,
+                    egui::Button::new(self.tr("panel.anim.pause")),
+                )
                 .clicked()
             {
                 self.anim.playing = false;
@@ -785,6 +838,7 @@ pub(crate) fn kind_key(kind: &ActionKind) -> &'static str {
         ActionKind::Scale { .. } => "panel.anim.kind_scale",
         ActionKind::Pose { .. } => "panel.anim.kind_pose",
         ActionKind::Path(_) => "panel.anim.kind_path",
+        ActionKind::Sampled { .. } => "panel.anim.kind_sampled",
         ActionKind::Dwell => "panel.anim.kind_dwell",
         ActionKind::Group { .. } => "panel.anim.kind_group",
     }

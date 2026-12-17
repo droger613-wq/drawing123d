@@ -1,0 +1,850 @@
+//! `physics`：P2 剛體物理模擬與烘焙（0.35.0）。
+//!
+//! 設定來自文件內的 `physics`（GUI 面板寫入）或呼叫端給的 setup JSON。
+//! 未列入設定的實體視為固定物件。模擬在 `sim` crate（Rapier，固定步長、
+//! SI 換算在邊界）；結果烘焙成一段取樣姿態動畫（`ActionKind::Sampled`），
+//! 重播與 HTML／PNG／GLB 匯出不需要物理引擎。預設只報告不寫檔；
+//! `bake` 才把設定與烘焙段落一起寫回（out 或 in_place）。
+//! 建議關節由已錄製的旋轉／平移動作推測，只是候選：必須由使用者確認
+//! （GUI 勾選或把建議寫進 setup）才會建立，模擬不會自動採用。
+
+use crate::args::PhysicsArgs;
+use crate::project::{self, PROJECT_EXTS};
+use crate::{Api, ApiError, ApiResult, Code};
+use doc::Doc;
+use geom::anim::eval::Evaluator;
+use geom::anim::{
+    ActionKind, AnimAction, AnimClip, AnimScene, AnimTarget, PlaySettings, RefFrame, SampledKey,
+    SampledTrack, StartPose,
+};
+use geom::physics::{BodyKind, JointKind, JointSetup, PhysicsSetup};
+use glam::{DMat4, DVec3};
+use kernel_api::GeometryKernel;
+use serde_json::{Value, json};
+use session::Command;
+use sim::MeshShape;
+use sim::physics::{
+    ENGINE_VERSION, PhysBody, PhysBodyKind, PhysJoint, PhysJointKind, PhysMotor, PhysSettings,
+    simulate,
+};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+#[derive(Clone, Default)]
+pub struct PhysicsOptions {
+    /// 覆寫文件內設定；`None` 用文件存的設定。
+    pub setup: Option<PhysicsSetup>,
+    pub duration: Option<f64>,
+    /// 動態物件缺密度時的預設密度 kg/m³（GUI 欄位預設 1000）。
+    pub density: Option<f64>,
+    pub clip_name: Option<String>,
+    pub control: Option<Arc<sim::Control>>,
+}
+
+pub struct PhysicsOutcome {
+    pub report: Value,
+    /// 烘焙好的取樣段落（預覽用 in-memory；bake 才寫入文件）。
+    pub clip: AnimClip,
+    /// 實際使用的設定（engine 已填引擎版本）。
+    pub setup: PhysicsSetup,
+}
+
+impl Api {
+    pub fn physics(&mut self, a: &PhysicsArgs) -> ApiResult {
+        if a.bake && a.out.is_some() == a.in_place {
+            return Err(ApiError::new(
+                Code::Usage,
+                "bake 需要 out 或 in_place 其中一個",
+            ));
+        }
+        if !a.bake && (a.out.is_some() || a.in_place) {
+            return Err(ApiError::new(
+                Code::Usage,
+                "out／in_place 只在 bake 時使用；不 bake 只回報告",
+            ));
+        }
+        let setup = match &a.setup {
+            Some(v) => Some(
+                serde_json::from_value::<PhysicsSetup>(v.clone()).map_err(|e| {
+                    ApiError::new(Code::Schema, format!("setup 格式不正確：{e}"))
+                        .with_field("setup")
+                })?,
+            ),
+            None => None,
+        };
+        let loaded = project::load(&self.paths, &a.file)?;
+        let out_path = match &a.out {
+            Some(out) => Some(self.paths.output(out, &PROJECT_EXTS, a.force)?),
+            None => None,
+        };
+        let opts = PhysicsOptions {
+            setup,
+            duration: a.duration,
+            density: a.density,
+            clip_name: a.clip_name.clone(),
+            control: None,
+        };
+        let outcome = simulate_doc(&loaded.session.doc, &mut self.kernel, &opts)?;
+        let mut session = loaded.session;
+        let mut report = outcome.report;
+        report["file"] = json!(loaded.path.display().to_string());
+        report["baked"] = json!(a.bake);
+        if a.bake {
+            session
+                .execute(Command::SetPhysics {
+                    setup: outcome.setup.clone(),
+                })
+                .map_err(|e| ApiError::new(Code::Usage, e))?;
+            session
+                .execute(Command::UpsertAnimClip {
+                    clip: outcome.clip.clone(),
+                })
+                .map_err(|e| ApiError::new(Code::Usage, e))?;
+            if let Some(out) = &out_path {
+                project::save(&session, out)?;
+                report["out"] = json!(out.display().to_string());
+            } else {
+                let current = std::fs::read(&loaded.path).map_err(|e| {
+                    ApiError::new(
+                        Code::Io,
+                        format!("讀取 {} 失敗：{e}", loaded.path.display()),
+                    )
+                })?;
+                if geom::hash_bytes(&current) != loaded.hash {
+                    return Err(
+                        ApiError::new(Code::Conflict, "原檔在讀入後已被改動，未寫入")
+                            .with_hint("請用 out 另存新檔，或重新執行"),
+                    );
+                }
+                let mut bak = loaded.path.as_os_str().to_owned();
+                bak.push(".bak");
+                std::fs::copy(&loaded.path, &bak)
+                    .map_err(|e| ApiError::new(Code::Io, format!("建立備份失敗：{e}")))?;
+                project::save(&session, &loaded.path)?;
+                report["out"] = json!(loaded.path.display().to_string());
+            }
+        }
+        Ok(report)
+    }
+}
+
+struct BodyMeta {
+    key: String,
+    id: String,
+    name: String,
+    target: AnimTarget,
+    occurrence: usize,
+    kind: BodyKind,
+    volume_mm3: f64,
+    density: Option<f64>,
+    mass: Option<f64>,
+}
+
+fn flat_target(scene: &AnimScene, flat: &doc::FlatSolid<'_>) -> AnimTarget {
+    match flat.instance_id {
+        Some(inst) => scene
+            .nodes
+            .keys()
+            .find(|t| matches!(t, AnimTarget::Instance { .. }) && t.leaf_id() == inst)
+            .cloned()
+            .unwrap_or_else(|| AnimTarget::node(flat.id)),
+        None => AnimTarget::node(flat.id),
+    }
+}
+
+fn mesh_volume_mm3(shape: &MeshShape) -> f64 {
+    let mut v = 0.0;
+    for t in &shape.indices {
+        let a = DVec3::from_array(shape.positions[t[0] as usize]);
+        let b = DVec3::from_array(shape.positions[t[1] as usize]);
+        let c = DVec3::from_array(shape.positions[t[2] as usize]);
+        v += a.dot(b.cross(c)) / 6.0;
+    }
+    v.abs()
+}
+
+fn scene_world(scene: &AnimScene, target: &AnimTarget) -> DMat4 {
+    let mut m = DMat4::IDENTITY;
+    for t in scene
+        .ancestors(target)
+        .iter()
+        .chain(std::iter::once(target))
+    {
+        if let Some(info) = scene.nodes.get(t) {
+            m *= DMat4::from_cols_array(&info.rest_local);
+        }
+    }
+    m
+}
+
+/// 由已錄製動作推測的建議關節（候選，未確認不建立）。
+pub fn suggest_joints(doc: &Doc, scene: &AnimScene, setup: &PhysicsSetup) -> Vec<JointSetup> {
+    fn collect<'a>(actions: &'a [AnimAction], out: &mut Vec<&'a AnimAction>) {
+        for a in actions {
+            if a.disabled {
+                continue;
+            }
+            if let ActionKind::Group { children } = &a.kind {
+                collect(children, out);
+            } else {
+                out.push(a);
+            }
+        }
+    }
+    let mut out: Vec<JointSetup> = Vec::new();
+    for clip in &doc.anim_clips {
+        let mut actions = Vec::new();
+        collect(&clip.actions, &mut actions);
+        for action in actions {
+            for target in &action.targets {
+                if !scene.nodes.contains_key(target) {
+                    continue;
+                }
+                let basis = match action.frame {
+                    RefFrame::World => DMat4::IDENTITY,
+                    RefFrame::Local => scene_world(scene, target),
+                    RefFrame::Parent => scene
+                        .ancestors(target)
+                        .last()
+                        .map(|p| scene_world(scene, p))
+                        .unwrap_or(DMat4::IDENTITY),
+                };
+                let (kind, anchor, axis, limits) = match &action.kind {
+                    ActionKind::Rotate {
+                        axis,
+                        angle_deg,
+                        pivot,
+                    } => {
+                        let ax = basis.transform_vector3(DVec3::from_array(*axis));
+                        if ax.length() < 1e-12 || angle_deg.abs() < 1e-9 {
+                            continue;
+                        }
+                        (
+                            JointKind::Hinge,
+                            basis.transform_point3(DVec3::from_array(*pivot)),
+                            ax.normalize(),
+                            [0.0f64.min(*angle_deg), 0.0f64.max(*angle_deg)],
+                        )
+                    }
+                    ActionKind::Move { delta } => {
+                        let d = basis.transform_vector3(DVec3::from_array(*delta));
+                        if d.length() < 1e-9 {
+                            continue;
+                        }
+                        (
+                            JointKind::Slide,
+                            scene_world(scene, target).transform_point3(DVec3::ZERO),
+                            d.normalize(),
+                            [0.0, d.length()],
+                        )
+                    }
+                    _ => continue,
+                };
+                let dup = setup
+                    .joints
+                    .iter()
+                    .chain(out.iter())
+                    .any(|j| j.kind == kind && &j.a == target);
+                if dup {
+                    continue;
+                }
+                let n = out.len() + 1;
+                out.push(JointSetup {
+                    id: format!("suggestion-{n}"),
+                    name: format!(
+                        "{}：{}",
+                        clip.name,
+                        if action.name.is_empty() {
+                            kind.name()
+                        } else {
+                            action.name.as_str()
+                        }
+                    ),
+                    kind,
+                    a: target.clone(),
+                    b: None,
+                    anchor: anchor.to_array(),
+                    axis: axis.to_array(),
+                    limits: Some(limits),
+                    motor: None,
+                    contacts_enabled: false,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// 核心模擬（只讀 doc、借 kernel 量測）。面板與 CLI／MCP 共用。
+pub fn simulate_doc<K: GeometryKernel>(
+    doc: &Doc,
+    kernel: &mut K,
+    opts: &PhysicsOptions,
+) -> Result<PhysicsOutcome, ApiError> {
+    let mut setup = opts.setup.clone().unwrap_or_else(|| doc.physics.clone());
+    if let Some(d) = opts.duration {
+        setup.duration = d;
+    }
+    setup
+        .validate()
+        .map_err(|e| ApiError::new(Code::Usage, e).with_field("setup"))?;
+    if setup.is_empty() {
+        return Err(ApiError::new(
+            Code::Usage,
+            "物理設定是空的：還沒有指定固定／運動學／動態物件",
+        )
+        .with_hint("在動畫分頁「物理模擬」設定角色與關節，或以 setup JSON 給設定")
+        .with_field("setup"));
+    }
+    if let Some(d) = opts.density
+        && !(d.is_finite() && d > 0.0)
+    {
+        return Err(ApiError::new(Code::Usage, "density 必須大於 0").with_field("density"));
+    }
+
+    let scene = doc.anim_scene();
+    let flats = doc.flatten(false);
+    if flats.is_empty() {
+        return Err(ApiError::new(Code::Usage, "文件裡沒有可見實體可模擬"));
+    }
+    let mut mesh_cache: HashMap<String, Result<(MeshShape, Option<String>), String>> =
+        HashMap::new();
+    let mut occurrence: HashMap<AnimTarget, usize> = HashMap::new();
+    let mut metas: Vec<BodyMeta> = Vec::new();
+    let mut bodies: Vec<PhysBody> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    for flat in &flats {
+        let target = flat_target(&scene, flat);
+        let occ = {
+            let e = occurrence.entry(target.clone()).or_insert(0);
+            let v = *e;
+            *e += 1;
+            v
+        };
+        let geom_owned = flat.geom.clone().into_owned();
+        let cache_key = geom::geom_key(&geom_owned);
+        let entry = mesh_cache.entry(cache_key).or_insert_with(|| {
+            kernel.mesh(&geom_owned).map(|out| {
+                let problem = if out.solids != 1 {
+                    Some(format!(
+                        "meshes as {} solids (open or disjoint)",
+                        out.solids
+                    ))
+                } else if out.bad_faces > 0 {
+                    Some(format!("{} bad faces", out.bad_faces))
+                } else {
+                    None
+                };
+                (
+                    MeshShape::from_flat(&out.mesh.positions, &out.mesh.indices),
+                    problem,
+                )
+            })
+        });
+        let (shape, problem) = match entry {
+            Ok((shape, problem)) => (shape.clone(), problem.clone()),
+            Err(e) => {
+                return Err(ApiError::new(
+                    Code::Internal,
+                    format!("物件「{}」網格建立失敗：{e}", flat.name),
+                ));
+            }
+        };
+        if shape.is_empty() {
+            return Err(ApiError::new(
+                Code::Usage,
+                format!("物件「{}」沒有可用碰撞形狀（網格為空）", flat.name),
+            ));
+        }
+        let bs = setup.body(&target);
+        let kind = bs.map(|b| b.kind).unwrap_or_default();
+        if let Some(p) = &problem
+            && kind != BodyKind::Fixed
+        {
+            warnings.push(format!(
+                "物件「{}」網格不完整（{p}），動態形狀以凸形分解近似",
+                flat.name
+            ));
+        }
+        let volume = mesh_volume_mm3(&shape) * flat.world.determinant().abs();
+        let density = bs.and_then(|b| b.density).or(if kind == BodyKind::Dynamic {
+            opts.density
+        } else {
+            None
+        });
+        let mass = bs.and_then(|b| b.mass);
+        let mut body = PhysBody::new(
+            shape,
+            flat.world.to_cols_array(),
+            match kind {
+                BodyKind::Fixed => PhysBodyKind::Fixed,
+                BodyKind::Kinematic => PhysBodyKind::Kinematic,
+                BodyKind::Dynamic => PhysBodyKind::Dynamic,
+            },
+        );
+        body.density = density;
+        body.mass = mass;
+        body.volume_mm3 = Some(volume);
+        if let Some(bs) = bs {
+            body.friction = bs.friction;
+            body.restitution = bs.restitution;
+            body.linvel = bs.linvel;
+            body.angvel = bs.angvel;
+        }
+        bodies.push(body);
+        metas.push(BodyMeta {
+            key: format!("{}#{}", target.leaf_id(), occ),
+            id: flat.id.to_owned(),
+            name: flat.name.clone().into_owned(),
+            target,
+            occurrence: occ,
+            kind,
+            volume_mm3: volume,
+            density,
+            mass,
+        });
+    }
+
+    // 運動學軌跡：由指定段落（省略用第一段）取樣世界姿態。
+    let mut tracks_by_clip: HashMap<String, Vec<(f64, HashMap<(AnimTarget, usize), [f64; 16]>)>> =
+        HashMap::new();
+    for (i, meta) in metas.iter().enumerate() {
+        if meta.kind != BodyKind::Kinematic {
+            continue;
+        }
+        let clip_ref = setup
+            .body(&meta.target)
+            .and_then(|b| b.clip.clone())
+            .or_else(|| doc.anim_clips.first().map(|c| c.id.clone()))
+            .ok_or_else(|| {
+                ApiError::new(
+                    Code::Usage,
+                    format!("運動學物件「{}」沒有可跟隨的動畫段落", meta.name),
+                )
+                .with_field("setup")
+            })?;
+        if !tracks_by_clip.contains_key(&clip_ref) {
+            let clip = doc
+                .anim_clips
+                .iter()
+                .find(|c| c.id == clip_ref || c.name == clip_ref)
+                .ok_or_else(|| {
+                    ApiError::new(Code::NotFound, format!("找不到動畫段落：{clip_ref}"))
+                        .with_field("setup")
+                })?;
+            let ev = Evaluator::new(&scene, clip);
+            let track_dt = setup.dt.max(setup.duration / 2000.0);
+            let n = (setup.duration / track_dt).ceil() as usize;
+            let mut samples = Vec::with_capacity(n + 1);
+            for k in 0..=n {
+                let t = (k as f64 * track_dt).min(setup.duration);
+                let poses = ev.eval(t);
+                let posed = doc.flatten_posed(false, &scene, &poses);
+                let mut occ: HashMap<AnimTarget, usize> = HashMap::new();
+                let mut map = HashMap::new();
+                for flat in &posed {
+                    let target = flat_target(&scene, flat);
+                    let e = occ.entry(target.clone()).or_insert(0);
+                    map.insert((target, *e), flat.world.to_cols_array());
+                    *e += 1;
+                }
+                samples.push((t, map));
+            }
+            tracks_by_clip.insert(clip_ref.clone(), samples);
+        }
+        let samples = &tracks_by_clip[&clip_ref];
+        bodies[i].kinematic_track = samples
+            .iter()
+            .filter_map(|(t, map)| {
+                map.get(&(meta.target.clone(), meta.occurrence))
+                    .map(|w| (*t, *w))
+            })
+            .collect();
+    }
+
+    // 關節：目標換成第一個對應實體索引；限位／馬達換 SI。
+    let first_index = |target: &AnimTarget| metas.iter().position(|m| &m.target == target);
+    let mut joints: Vec<PhysJoint> = Vec::new();
+    for j in &setup.joints {
+        let a = first_index(&j.a).ok_or_else(|| {
+            ApiError::new(
+                Code::NotFound,
+                format!(
+                    "關節「{}」的物件 {} 已不存在，文件未變更",
+                    j.name,
+                    j.a.leaf_id()
+                ),
+            )
+            .with_field("setup")
+        })?;
+        let b = match &j.b {
+            Some(bt) => Some(first_index(bt).ok_or_else(|| {
+                ApiError::new(
+                    Code::NotFound,
+                    format!(
+                        "關節「{}」的物件 {} 已不存在，文件未變更",
+                        j.name,
+                        bt.leaf_id()
+                    ),
+                )
+                .with_field("setup")
+            })?),
+            None => None,
+        };
+        let (pos_scale, vel_scale) = match j.kind {
+            JointKind::Hinge => (std::f64::consts::PI / 180.0, std::f64::consts::PI / 180.0),
+            JointKind::Slide => (0.001, 0.001),
+        };
+        joints.push(PhysJoint {
+            kind: match j.kind {
+                JointKind::Hinge => PhysJointKind::Hinge,
+                JointKind::Slide => PhysJointKind::Slide,
+            },
+            a,
+            b,
+            anchor_mm: j.anchor,
+            axis: j.axis,
+            limits: j.limits.map(|l| [l[0] * pos_scale, l[1] * pos_scale]),
+            motor: j.motor.as_ref().map(|m| PhysMotor {
+                target_pos: m.target_pos.map(|v| v * pos_scale),
+                target_vel: m.target_vel.map(|v| v * vel_scale),
+                stiffness: m.stiffness,
+                damping: m.damping,
+                max_force: m.max_force,
+            }),
+            contacts_enabled: j.contacts_enabled,
+        });
+    }
+
+    let settings = PhysSettings {
+        gravity_mm_s2: setup.gravity,
+        duration: setup.duration,
+        dt: setup.dt,
+        sample_dt: 1.0 / setup.sample_fps,
+    };
+    let result = simulate(&bodies, &joints, &settings, opts.control.as_deref())
+        .map_err(|e| ApiError::new(Code::Usage, e).with_field("setup"))?;
+
+    // 烘焙成取樣段落（同名段落取代，保留 id）。
+    let clip_name = opts
+        .clip_name
+        .clone()
+        .unwrap_or_else(|| "物理模擬".to_owned());
+    let clip_id = doc
+        .anim_clips
+        .iter()
+        .find(|c| c.name == clip_name)
+        .map(|c| c.id.clone())
+        .unwrap_or_else(|| {
+            let mut n = doc.anim_clips.len() + 1;
+            loop {
+                let id = format!("physics-{n}");
+                if doc.anim_clips.iter().all(|c| c.id != id) {
+                    break id;
+                }
+                n += 1;
+            }
+        });
+    let mut seen_targets: Vec<AnimTarget> = Vec::new();
+    let mut tracks: Vec<SampledTrack> = Vec::new();
+    for (i, meta) in metas.iter().enumerate() {
+        if meta.kind == BodyKind::Fixed || seen_targets.contains(&meta.target) {
+            continue;
+        }
+        seen_targets.push(meta.target.clone());
+        tracks.push(SampledTrack {
+            target: meta.target.clone(),
+            keys: result
+                .times
+                .iter()
+                .zip(result.poses.iter())
+                .map(|(t, poses)| SampledKey {
+                    t: *t,
+                    world: poses[i],
+                })
+                .collect(),
+        });
+    }
+    let bake_duration = result
+        .times
+        .last()
+        .copied()
+        .unwrap_or(setup.duration)
+        .max(setup.dt);
+    let action = AnimAction {
+        id: format!("{clip_id}-sampled"),
+        name: "物理烘焙".into(),
+        targets: seen_targets.clone(),
+        frame: RefFrame::World,
+        kind: if tracks.is_empty() {
+            ActionKind::Dwell
+        } else {
+            ActionKind::Sampled { tracks }
+        },
+        duration: bake_duration,
+        start: Default::default(),
+        delay: 0.0,
+        easing: Default::default(),
+        disabled: false,
+        reversed: false,
+    };
+    let clip = AnimClip {
+        id: clip_id,
+        name: clip_name,
+        actions: vec![action],
+        start_poses: seen_targets
+            .iter()
+            .filter_map(|t| {
+                scene.nodes.get(t).map(|info| StartPose {
+                    target: t.clone(),
+                    local: info.rest_local,
+                })
+            })
+            .collect(),
+        play: PlaySettings::default(),
+    };
+    geom::anim::validate::validate_clip(&clip)
+        .map_err(|e| ApiError::new(Code::Internal, format!("烘焙段落驗證失敗：{e}")))?;
+
+    setup.engine = ENGINE_VERSION.to_owned();
+    let suggestions = suggest_joints(doc, &scene, &setup);
+    let final_poses: Vec<Value> = metas
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let w = result.poses.last().map(|p| p[i]).unwrap_or(bodies[i].world);
+            json!({
+                "key": m.key, "id": m.id, "name": m.name,
+                "translation": [w[12], w[13], w[14]],
+            })
+        })
+        .collect();
+    let report = json!({
+        "engine": ENGINE_VERSION,
+        "duration": setup.duration,
+        "dt": setup.dt,
+        "sample_fps": setup.sample_fps,
+        "steps": result.steps,
+        "cancelled": result.cancelled,
+        "times": result.times,
+        "bodies": metas.iter().map(|m| json!({
+            "key": m.key, "id": m.id, "name": m.name,
+            "target": serde_json::to_value(&m.target).unwrap_or(Value::Null),
+            "kind": m.kind.name(),
+            "volume_mm3": m.volume_mm3,
+            "density": m.density,
+            "mass_kg": m.mass.or_else(|| m.density.map(|d| d * m.volume_mm3 * 1e-9)),
+        })).collect::<Vec<_>>(),
+        "joints": serde_json::to_value(&setup.joints).unwrap_or(Value::Null),
+        "suggested_joints": serde_json::to_value(&suggestions).unwrap_or(Value::Null),
+        "final_poses": final_poses,
+        "clip": { "id": clip.id, "name": clip.name, "duration": bake_duration },
+        "warnings": warnings,
+    });
+    Ok(PhysicsOutcome {
+        report,
+        clip,
+        setup,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Paths;
+    use geom::physics::BodySetup;
+
+    fn doc_with(name: &str, ops: &[Value]) -> (Api, Doc, std::path::PathBuf) {
+        let mut api = Api::new(Paths::unrestricted());
+        let dir = crate::test_dir(name);
+        let file = dir.join("a.d123");
+        api.create(&crate::NewArgs {
+            file: file.display().to_string(),
+            force: true,
+        })
+        .unwrap();
+        api.run(&crate::RunArgs {
+            file: file.display().to_string(),
+            ops: ops.to_vec(),
+            out: None,
+            in_place: true,
+            dry_run: false,
+            force: false,
+        })
+        .unwrap();
+        let loaded = project::load(&api.paths, &file.display().to_string()).unwrap();
+        (api, loaded.session.doc, file)
+    }
+
+    fn setup_for(doc: &Doc, kinds: &[BodyKind]) -> PhysicsSetup {
+        let mut setup = PhysicsSetup::default();
+        for (node, kind) in doc.nodes.iter().zip(kinds.iter()) {
+            let mut b = BodySetup::new(AnimTarget::node(node.id()), *kind);
+            if *kind == BodyKind::Dynamic {
+                b.density = Some(1000.0);
+            }
+            setup.bodies.push(b);
+        }
+        setup
+    }
+
+    #[test]
+    fn falling_cube_lands_and_bakes_sampled_clip() {
+        let (mut api, doc, _file) = doc_with(
+            "physics-fall",
+            &[
+                json!({"op":"add_prim","kind":"box","params":{"w":400,"d":400,"h":10},"pos":[0,0,0],"as":"floor"}),
+                json!({"op":"add_prim","kind":"box","params":{"w":50,"d":50,"h":50},"pos":[0,0,200],"as":"cube"}),
+            ],
+        );
+        let setup = setup_for(&doc, &[BodyKind::Fixed, BodyKind::Dynamic]);
+        let out = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let z = out.report["final_poses"][1]["translation"][2]
+            .as_f64()
+            .unwrap();
+        assert!(z < 40.0 && z > -10.0, "cube should rest on floor, z={z}");
+        assert!(matches!(
+            out.clip.actions[0].kind,
+            ActionKind::Sampled { .. }
+        ));
+        assert_eq!(out.setup.engine, ENGINE_VERSION);
+    }
+
+    #[test]
+    fn missing_density_and_deleted_joint_target_error_without_mutating() {
+        let (mut api, doc, _file) = doc_with(
+            "physics-errors",
+            &[
+                json!({"op":"add_prim","kind":"box","params":{"w":50,"d":50,"h":50},"pos":[0,0,200],"as":"cube"}),
+            ],
+        );
+        let mut setup = setup_for(&doc, &[BodyKind::Dynamic]);
+        setup.bodies[0].density = None;
+        let err = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup.clone()),
+                ..Default::default()
+            },
+        )
+        .err()
+        .unwrap();
+        assert!(err.message.contains("密度"), "{}", err.message);
+
+        setup.bodies[0].density = Some(1000.0);
+        setup.joints.push(JointSetup {
+            id: "j1".into(),
+            name: "gone".into(),
+            kind: JointKind::Slide,
+            a: AnimTarget::node("deleted-id"),
+            b: None,
+            anchor: [0.0; 3],
+            axis: [1.0, 0.0, 0.0],
+            limits: Some([0.0, 100.0]),
+            motor: None,
+            contacts_enabled: false,
+        });
+        let before = doc.physics.clone();
+        let err = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup),
+                ..Default::default()
+            },
+        )
+        .err()
+        .unwrap();
+        assert!(err.message.contains("已不存在"), "{}", err.message);
+        assert_eq!(doc.physics, before);
+    }
+
+    #[test]
+    fn slide_joint_stops_at_limit_under_gravity() {
+        let (mut api, doc, _file) = doc_with(
+            "physics-slide",
+            &[
+                json!({"op":"add_prim","kind":"box","params":{"w":50,"d":50,"h":50},"pos":[0,0,0],"as":"drawer"}),
+            ],
+        );
+        let mut setup = setup_for(&doc, &[BodyKind::Dynamic]);
+        setup.gravity = [9810.0, 0.0, 0.0];
+        setup.duration = 2.0;
+        setup.joints.push(JointSetup {
+            id: "j1".into(),
+            name: "slide".into(),
+            kind: JointKind::Slide,
+            a: AnimTarget::node(doc.nodes[0].id()),
+            b: None,
+            anchor: [0.0; 3],
+            axis: [1.0, 0.0, 0.0],
+            limits: Some([0.0, 100.0]),
+            motor: None,
+            contacts_enabled: false,
+        });
+        let out = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let x = out.report["final_poses"][0]["translation"][0]
+            .as_f64()
+            .unwrap();
+        assert!(
+            (x - 100.0).abs() < 5.0,
+            "drawer should stop at limit, x={x}"
+        );
+    }
+
+    #[test]
+    fn bake_writes_setup_and_clip_reopenable() {
+        let (mut api, doc, file) = doc_with(
+            "physics-bake",
+            &[
+                json!({"op":"add_prim","kind":"box","params":{"w":400,"d":400,"h":10},"pos":[0,0,0],"as":"floor"}),
+                json!({"op":"add_prim","kind":"box","params":{"w":50,"d":50,"h":50},"pos":[0,0,200],"as":"cube"}),
+            ],
+        );
+        let setup = setup_for(&doc, &[BodyKind::Fixed, BodyKind::Dynamic]);
+        let out_file = file.with_file_name("baked.d123");
+        let report = api
+            .physics(&PhysicsArgs {
+                file: file.display().to_string(),
+                setup: Some(serde_json::to_value(&setup).unwrap()),
+                duration: None,
+                density: None,
+                bake: true,
+                clip_name: Some("物理模擬".into()),
+                out: Some(out_file.display().to_string()),
+                in_place: false,
+                force: true,
+            })
+            .unwrap();
+        assert_eq!(report["baked"], json!(true));
+        let text = std::fs::read_to_string(&out_file).unwrap();
+        assert!(
+            text.contains("\"version\":11"),
+            "format version 11 expected"
+        );
+        let loaded = project::load(&api.paths, &out_file.display().to_string()).unwrap();
+        assert!(!loaded.session.doc.physics.is_empty());
+        assert_eq!(loaded.session.doc.anim_clips.len(), 1);
+        assert!(matches!(
+            loaded.session.doc.anim_clips[0].actions[0].kind,
+            ActionKind::Sampled { .. }
+        ));
+    }
+}

@@ -187,3 +187,33 @@ pub struct CollisionArgs {
     #[serde(default)]
     pub strict: bool,
 }
+
+/// physics 參數（0.35.0 P2）：設定預設用文件內存的物理設定，
+/// `setup` 可給完整 JSON 覆寫。預設只回報告；`bake` 才把設定與
+/// 烘焙段落寫到 `out` 或原檔（`in_place`，先備份 .bak）。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhysicsArgs {
+    pub file: String,
+    /// 完整物理設定 JSON（bodies／joints／gravity／duration／dt／sample_fps）。
+    #[serde(default)]
+    pub setup: Option<serde_json::Value>,
+    /// 覆寫模擬時長（秒）。
+    #[serde(default)]
+    pub duration: Option<f64>,
+    /// 動態物件缺密度時的預設密度 kg/m³。
+    #[serde(default)]
+    pub density: Option<f64>,
+    /// 把設定與烘焙段落寫檔（需 out 或 in_place）。
+    #[serde(default)]
+    pub bake: bool,
+    /// 烘焙段落名稱，預設「物理模擬」（同名段落取代）。
+    #[serde(default)]
+    pub clip_name: Option<String>,
+    #[serde(default)]
+    pub out: Option<String>,
+    #[serde(default)]
+    pub in_place: bool,
+    #[serde(default)]
+    pub force: bool,
+}

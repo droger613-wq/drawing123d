@@ -285,6 +285,23 @@ impl<'a> Evaluator<'a> {
         let cur = *st.get(target).unwrap_or(&tp.start_local);
         let next = match &a.kind {
             ActionKind::Dwell | ActionKind::Group { .. } => return,
+            ActionKind::Sampled { tracks } => {
+                // 取樣軌存世界矩陣：依進度換算軌內時間（反向時 p 已鏡射），
+                // 插值後換回父層局部。父層若也被同一段帶動，用目前的父層姿態。
+                let Some(track) = tracks.iter().find(|tr| &tr.target == target) else {
+                    return;
+                };
+                let Some(world) = sampled_world(track, p * a.duration) else {
+                    return;
+                };
+                let parent = self.scene.nodes.get(target).and_then(|n| n.parent.clone());
+                let pw = match parent {
+                    Some(par) => world_with(self.scene, st, &par),
+                    None => Some(IDENTITY),
+                };
+                pw.and_then(|pw| math::inverse(&pw))
+                    .map(|pinv| math::mul(&pinv, &world))
+            }
             ActionKind::Path(pm) => {
                 let Some(path) = &pre.path else { return };
                 let d = path_delta(pm, path, pre, e.reversed, p);
@@ -423,8 +440,38 @@ fn motion_mats(a: &AnimAction, target: &AnimTarget, p: f64, tp: &TargetPre) -> O
                 math::diag_scale(s),
             ))
         }
-        ActionKind::Path(_) | ActionKind::Dwell | ActionKind::Group { .. } => None,
+        ActionKind::Path(_)
+        | ActionKind::Sampled { .. }
+        | ActionKind::Dwell
+        | ActionKind::Group { .. } => None,
     }
+}
+
+/// 取樣軌在軌內時間 `t` 的世界矩陣：鍵間平移線性、旋轉 slerp、縮放線性；
+/// 超出首末鍵時夾住端點。
+fn sampled_world(track: &super::SampledTrack, t: f64) -> Option<M4> {
+    let keys = &track.keys;
+    let first = keys.first()?;
+    if t <= first.t || keys.len() == 1 {
+        return Some(first.world);
+    }
+    let last = keys.last()?;
+    if t >= last.t {
+        return Some(last.world);
+    }
+    let i = keys.partition_point(|k| k.t <= t);
+    let (a, b) = (&keys[i - 1], &keys[i]);
+    let span = b.t - a.t;
+    if span <= 0.0 {
+        return Some(b.world);
+    }
+    let u = ((t - a.t) / span).clamp(0.0, 1.0);
+    let (ta, qa, sa, _) = math::decompose(&a.world);
+    let (tb, qb, sb, _) = math::decompose(&b.world);
+    let pos = math::lerp3(ta, tb, u);
+    let rot = math::quat_to_mat(math::quat_slerp(qa, qb, u));
+    let scale = math::diag_scale(math::lerp3(sa, sb, u));
+    Some(math::mul3(&math::translation(pos), &rot, &scale))
 }
 
 /// 沿路徑的世界座標剛體變化。
@@ -922,5 +969,40 @@ mod tests {
         assert!((x(1.0) - 5.0).abs() < 1e-9, "第一片段凍結、第二片段未開始");
         assert!((x(1.5) - 10.0).abs() < 1e-9, "第二片段繼續播");
         assert!((x(2.0) - 15.0).abs() < 1e-9);
+    }
+    #[test]
+    fn sampled_track_interpolates_world_pose() {
+        use crate::anim::{SampledKey, SampledTrack};
+        // 物理烘焙軌：抽屜世界位置 0 秒在 z=300、1 秒滑到 x=400。
+        let sampled = act(
+            "phys",
+            &[],
+            RefFrame::World,
+            ActionKind::Sampled {
+                tracks: vec![SampledTrack {
+                    target: AnimTarget::node("drawer"),
+                    keys: vec![
+                        SampledKey {
+                            t: 0.0,
+                            world: math::translation([0.0, 0.0, 300.0]),
+                        },
+                        SampledKey {
+                            t: 1.0,
+                            world: math::translation([400.0, 0.0, 300.0]),
+                        },
+                    ],
+                }],
+            },
+            1.0,
+            StartRule::AfterPrevious,
+        );
+        // 櫃體移位後，世界軌仍是烘焙當下的世界位置（不跟著櫃體走）。
+        let s = cabinet(math::translation([1000.0, 0.0, 0.0]));
+        let c = clip(vec![sampled]);
+        let d = AnimTarget::node("drawer");
+        let mid = evaluate(&s, &c, 0.5).0.world(&s, &d).unwrap();
+        assert!(math::dist(math::origin(&mid), [200.0, 0.0, 300.0]) < 1e-9);
+        let end = evaluate(&s, &c, 1.0).0.world(&s, &d).unwrap();
+        assert!(math::dist(math::origin(&end), [400.0, 0.0, 300.0]) < 1e-9);
     }
 }

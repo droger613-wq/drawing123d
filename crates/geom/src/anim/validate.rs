@@ -48,7 +48,10 @@ fn check_action(a: &AnimAction, ids: &mut HashSet<String>) -> Result<(), String>
     }
     let needs_targets = !matches!(
         a.kind,
-        ActionKind::Group { .. } | ActionKind::Dwell | ActionKind::Pose { .. }
+        ActionKind::Group { .. }
+            | ActionKind::Dwell
+            | ActionKind::Pose { .. }
+            | ActionKind::Sampled { .. }
     );
     if needs_targets && a.targets.is_empty() {
         return Err(format!("動作「{name}」沒有指定物件"));
@@ -93,6 +96,26 @@ fn check_action(a: &AnimAction, ids: &mut HashSet<String>) -> Result<(), String>
             }
             if !(p.closed_start.is_finite() && finite3(&p.base_local)) {
                 return Err(format!("動作「{name}」的數值不是有限數"));
+            }
+        }
+        ActionKind::Sampled { tracks } => {
+            if tracks.is_empty() {
+                return Err(format!("動作「{name}」沒有取樣軌"));
+            }
+            for tr in tracks {
+                if tr.keys.is_empty() {
+                    return Err(format!("動作「{name}」有空的取樣軌"));
+                }
+                let mut prev = f64::NEG_INFINITY;
+                for k in &tr.keys {
+                    if !k.t.is_finite() || k.t < prev || k.t < 0.0 || k.t > a.duration + 1e-9 {
+                        return Err(format!("動作「{name}」的取樣時間無效或未遞增"));
+                    }
+                    if !k.world.iter().all(|v| v.is_finite()) {
+                        return Err(format!("動作「{name}」的取樣姿態含有非有限數值"));
+                    }
+                    prev = k.t;
+                }
             }
         }
         ActionKind::Dwell => {}
