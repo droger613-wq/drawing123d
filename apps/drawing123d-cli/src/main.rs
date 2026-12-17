@@ -3,7 +3,7 @@ mod output;
 
 use automation::{
     Api, ApiError, Code, CollisionArgs, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction,
-    MaterialArgs, NewArgs, OpsArgs, Paths, QueryArgs, RunArgs, SnapshotArgs,
+    MaterialArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs, SnapshotArgs,
 };
 use std::process::ExitCode;
 
@@ -157,6 +157,19 @@ fn main() -> ExitCode {
             shape_mode: m.get_one::<String>("shape_mode").cloned(),
             strict: m.get_flag("strict"),
         }),
+        "physics" => read_setup(m.get_one::<String>("setup")).and_then(|setup| {
+            api.physics(&PhysicsArgs {
+                file: text("file"),
+                setup,
+                duration: m.get_one::<f64>("duration").copied(),
+                density: m.get_one::<f64>("density").copied(),
+                bake: m.get_flag("bake"),
+                clip_name: m.get_one::<String>("clip_name").cloned(),
+                out: m.get_one::<String>("out").cloned(),
+                in_place: m.get_flag("in_place"),
+                force: m.get_flag("force"),
+            })
+        }),
         "material" => material_args(m).and_then(|a| api.material(&a)),
         "update" => update_check(),
         other => Err(ApiError::new(
@@ -281,6 +294,19 @@ fn parse_size(s: &str) -> Result<(u32, u32), ApiError> {
             format!("尺寸格式應為 寬x高，例如 800x600（收到：{s}）"),
         )
     })
+}
+
+/// `--setup`：JSON 字串，或 `@檔案` 讀入。
+fn read_setup(v: Option<&String>) -> Result<Option<serde_json::Value>, ApiError> {
+    let Some(v) = v else { return Ok(None) };
+    let text = match v.strip_prefix('@') {
+        Some(path) => std::fs::read_to_string(path)
+            .map_err(|e| ApiError::new(Code::Io, format!("讀取 setup 檔案 {path} 失敗：{e}")))?,
+        None => v.clone(),
+    };
+    serde_json::from_str(&text)
+        .map(Some)
+        .map_err(|e| ApiError::new(Code::Schema, format!("setup 不是有效 JSON：{e}")))
 }
 
 /// 讀操作清單。`-` 從標準輸入讀；不接受直接寫在命令列上的 JSON，因為 PowerShell 的引號規則會弄壞它。

@@ -1,8 +1,8 @@
 //! MCP server（stdio、逐行 JSON-RPC 2.0，手寫零新依賴）。
 //!
 //! `dispatch` 是純函式：收一個 JSON-RPC 訊息 `Value`，回回應 `Value`
-//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 8 個：
-//! new/info/run/query/ops/export/snapshot/frames/lint/collision，參數即 `args.rs` 各 struct。
+//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 11 個：
+//! new/info/run/query/ops/export/snapshot/frames/lint/collision/physics，參數即 `args.rs` 各 struct。
 //!
 //! 錯誤映射：ApiError 是給模型看的領域錯誤，回 tool result 且
 //! `isError: true`，content 為 envelope JSON 文字、`structuredContent`
@@ -103,6 +103,7 @@ fn call_tool(api: &mut Api, params: &Value) -> Result<Value, (i64, String)> {
         "export" => Ok(tool_result(api.export(&parse::<ExportArgs>(args)?))),
         "lint" => Ok(tool_result(api.lint(&parse::<LintArgs>(args)?))),
         "collision" => Ok(tool_result(api.collision(&parse::<CollisionArgs>(args)?))),
+        "physics" => Ok(tool_result(api.physics(&parse::<PhysicsArgs>(args)?))),
         "frames" => Ok(tool_result(api.frames(&parse::<FramesArgs>(args)?))),
         "snapshot" => Ok(match api.snapshot(&parse::<SnapshotArgs>(args)?) {
             Ok((data, png)) => {
@@ -327,6 +328,21 @@ pub fn tools_list() -> Value {
                 "strict": b("CLI exit-code flag; ignored over MCP"),
             }), &["file"]),
         },
+        {
+            "name": "physics",
+            "description": "Rigid-body physics simulation (Rapier, fixed timestep). Setup comes from the document (GUI physics panel) or the setup JSON (bodies with fixed/kinematic/dynamic roles, hinge/slide joints with limits and motors; hinge units degrees, slide units mm). Report only by default, including suggested joints inferred from recorded rotate/move actions (candidates only, never auto-applied). With bake plus out or in_place, writes the setup and a baked sampled-pose animation clip that replays and exports without the physics engine.",
+            "inputSchema": schema(json!({
+                "file": s(FILE),
+                "setup": { "type": "object", "description": "Full physics setup JSON overriding the document setup" },
+                "duration": num("Override simulation duration in seconds"),
+                "density": num("Default density kg/m^3 for dynamic bodies missing density"),
+                "bake": b("Write setup and baked clip (needs out or in_place)"),
+                "clip_name": s("Baked clip name, default 物理模擬; same-name clip is replaced"),
+                "out": s("Output .d123 path when baking"),
+                "in_place": b("Bake into the input file (keeps a .bak)"),
+                "force": b(FORCE),
+            }), &["file"]),
+        },
     ])
 }
 
@@ -407,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_九個且_schema_與_args_欄位防脫節() {
+    fn tools_list_十一個且_schema_與_args_欄位防脫節() {
         let tools = tools_list();
         let names: Vec<&str> = tools
             .as_array()
@@ -427,7 +443,8 @@ mod tests {
                 "snapshot",
                 "frames",
                 "lint",
-                "collision"
+                "collision",
+                "physics"
             ]
         );
         // 解析 args.rs struct 欄位，與 schema properties 比對（比照 catalog 防脫節）
@@ -443,6 +460,7 @@ mod tests {
             ("frames", "FramesArgs"),
             ("lint", "LintArgs"),
             ("collision", "CollisionArgs"),
+            ("physics", "PhysicsArgs"),
         ];
         for (tool_name, struct_name) in structs {
             let start = src

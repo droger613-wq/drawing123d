@@ -13,6 +13,7 @@ use geom::anim::timing::{Span, clip_duration, scale_clip_to_duration, schedule_l
 use geom::anim::{
     ActionKind, AnimAction, AnimClip, AnimScene, AnimTarget, DiagCode,
 };
+use geom::physics::{BodyKind, BodySetup, JointKind, JointSetup};
 use session::Command;
 use ui_kit::LIGHT_CAD;
 
@@ -137,6 +138,7 @@ impl App {
 
     /// 選段落並回到起點。
     fn anim_pick_clip(&mut self, id: String) {
+        self.anim.physics_preview = None;
         self.anim.clip = Some(id);
         self.anim.t = 0.0;
         self.anim.sel.clear();
@@ -209,8 +211,7 @@ impl App {
                 if ui.button(cancel_label).clicked()
                     && let Some(ctl) = &self.anim.collision_ctl
                 {
-                    ctl.cancel
-                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                    ctl.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(100));
@@ -390,10 +391,13 @@ impl App {
             lines.push(self.tr("panel.anim.collision_clear").to_owned());
         }
         self.anim.collision_first = report.first_contact.as_ref().map(|c| c.time);
-        self.anim.collision_marker = report
-            .first_contact
-            .as_ref()
-            .map(|c| (c.time, c.point, format!("{} \u{2194} {}", c.a_name, c.b_name)));
+        self.anim.collision_marker = report.first_contact.as_ref().map(|c| {
+            (
+                c.time,
+                c.point,
+                format!("{} \u{2194} {}", c.a_name, c.b_name),
+            )
+        });
         self.anim.collision_lines = Some(lines);
         // 碰到就停：停點存進段落（播放／匯出繼承），並跳到首次接觸時間停住。
         // 勾了但沒接觸：清掉舊停點。
@@ -443,6 +447,476 @@ impl App {
         );
     }
 
+    /// 物理模擬（0.35.0 P2）：角色／關節設定、建議關節確認、預覽與烘焙。
+    /// 設定寫入文件（單筆 Undo）；預覽段落只在記憶體，烘焙才存成段落。
+    fn anim_physics_ui(&mut self, ui: &mut Ui) {
+        if let Some(rx) = &self.anim.physics_job {
+            match rx.try_recv() {
+                Ok(Ok(outcome)) => {
+                    self.anim.physics_job = None;
+                    self.anim.physics_ctl = None;
+                    self.anim_physics_apply(outcome);
+                }
+                Ok(Err(e)) => {
+                    self.anim.physics_job = None;
+                    self.anim.physics_ctl = None;
+                    self.set_err(e);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.anim.physics_job = None;
+                    self.anim.physics_ctl = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if self.anim.physics_density == 0.0 {
+            self.anim.physics_density = 1000.0;
+            self.anim.physics_friction = 0.5;
+        }
+        ui.separator();
+        ui.label(RichText::new(self.tr("panel.anim.physics")).strong());
+        ui.label(
+            RichText::new(self.tr("panel.anim.physics_hint"))
+                .size(11.5)
+                .color(LIGHT_CAD.muted),
+        );
+        let setup = self.session.doc.physics.clone();
+        let mut new_setup: Option<geom::physics::PhysicsSetup> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(self.tr("panel.anim.physics_duration"));
+            let mut dur = setup.duration;
+            let r = ui.add(
+                egui::DragValue::new(&mut dur)
+                    .range(0.1..=600.0)
+                    .speed(0.1)
+                    .fixed_decimals(2)
+                    .suffix(" s"),
+            );
+            if confirmed(&r) && (dur - setup.duration).abs() > 1e-9 {
+                let mut s2 = setup.clone();
+                s2.duration = dur;
+                new_setup = Some(s2);
+            }
+            ui.label(self.tr("panel.anim.physics_gravity_z"));
+            let mut gz = setup.gravity[2];
+            let r = ui.add(
+                egui::DragValue::new(&mut gz)
+                    .range(-100000.0..=100000.0)
+                    .speed(10.0)
+                    .fixed_decimals(0)
+                    .suffix(" mm/s²"),
+            );
+            if confirmed(&r) && (gz - setup.gravity[2]).abs() > 1e-9 {
+                let mut s2 = setup.clone();
+                s2.gravity[2] = gz;
+                new_setup = Some(s2);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(self.tr("panel.anim.physics_density"));
+            ui.add(
+                egui::DragValue::new(&mut self.anim.physics_density)
+                    .range(1.0..=30000.0)
+                    .speed(10.0)
+                    .fixed_decimals(0)
+                    .suffix(" kg/m³"),
+            );
+            ui.label(self.tr("panel.anim.physics_friction"));
+            ui.add(
+                egui::DragValue::new(&mut self.anim.physics_friction)
+                    .range(0.0..=5.0)
+                    .speed(0.05)
+                    .fixed_decimals(2),
+            );
+            ui.label(self.tr("panel.anim.physics_restitution"));
+            ui.add(
+                egui::DragValue::new(&mut self.anim.physics_restitution)
+                    .range(0.0..=1.0)
+                    .speed(0.05)
+                    .fixed_decimals(2),
+            );
+        });
+        // 物件角色列表（攤平實體去重複目標）。
+        let scene = self.session.doc.anim_scene();
+        let mut rows: Vec<(AnimTarget, String, BodyKind)> = Vec::new();
+        for flat in self.session.doc.flatten(false) {
+            let target = match flat.instance_id {
+                Some(inst) => scene
+                    .nodes
+                    .keys()
+                    .find(|t| matches!(t, AnimTarget::Instance { .. }) && t.leaf_id() == inst)
+                    .cloned()
+                    .unwrap_or_else(|| AnimTarget::node(flat.id)),
+                None => AnimTarget::node(flat.id),
+            };
+            if rows.iter().any(|(t, _, _)| t == &target) {
+                continue;
+            }
+            let kind = setup.body(&target).map(|b| b.kind).unwrap_or_default();
+            rows.push((target, flat.name.clone().into_owned(), kind));
+        }
+        let kind_labels: Vec<(BodyKind, String)> = [
+            (BodyKind::Fixed, "panel.anim.physics_fixed"),
+            (BodyKind::Kinematic, "panel.anim.physics_kinematic"),
+            (BodyKind::Dynamic, "panel.anim.physics_dynamic"),
+        ]
+        .into_iter()
+        .map(|(k, key)| (k, self.tr(key).to_owned()))
+        .collect();
+        let mut kind_change: Option<(AnimTarget, BodyKind)> = None;
+        for (i, (target, name, kind)) in rows.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(name);
+                let mut k = *kind;
+                let label = kind_labels
+                    .iter()
+                    .find(|(kk, _)| kk == &k)
+                    .map(|(_, l)| l.clone())
+                    .unwrap_or_default();
+                egui::ComboBox::from_id_salt(format!("anim_physics_kind_{i}"))
+                    .selected_text(label)
+                    .show_ui(ui, |ui| {
+                        for (kk, l) in &kind_labels {
+                            ui.selectable_value(&mut k, *kk, l);
+                        }
+                    });
+                if k != *kind {
+                    kind_change = Some((target.clone(), k));
+                }
+            });
+        }
+        // 關節列表與新增。
+        ui.label(RichText::new(self.tr("panel.anim.physics_joints")).strong());
+        let hinge_label = self.tr("panel.anim.physics_hinge").to_owned();
+        let slide_label = self.tr("panel.anim.physics_slide").to_owned();
+        let world_label = self.tr("panel.anim.physics_world").to_owned();
+        let limits_label = self.tr("panel.anim.physics_limits").to_owned();
+        let delete_label = self.tr("panel.anim.physics_delete_joint").to_owned();
+        let target_name = |t: &AnimTarget| {
+            scene
+                .nodes
+                .get(t)
+                .map(|n| n.name.clone())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| t.leaf_id().to_owned())
+        };
+        let mut delete_joint: Option<usize> = None;
+        let mut limit_change: Option<(usize, [f64; 2])> = None;
+        for (ji, j) in setup.joints.iter().enumerate() {
+            let kind_label = match j.kind {
+                JointKind::Hinge => &hinge_label,
+                JointKind::Slide => &slide_label,
+            };
+            let b_name =
+                j.b.as_ref()
+                    .map(&target_name)
+                    .unwrap_or_else(|| world_label.clone());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!(
+                    "{}（{}）：{} → {}",
+                    j.name,
+                    kind_label,
+                    target_name(&j.a),
+                    b_name
+                ));
+                if let Some(limits) = j.limits {
+                    ui.label(&limits_label);
+                    let mut lo = limits[0];
+                    let mut hi = limits[1];
+                    let r1 = ui.add(egui::DragValue::new(&mut lo).speed(1.0).fixed_decimals(1));
+                    let r2 = ui.add(egui::DragValue::new(&mut hi).speed(1.0).fixed_decimals(1));
+                    if (confirmed(&r1) || confirmed(&r2)) && [lo, hi] != limits {
+                        limit_change = Some((ji, [lo, hi]));
+                    }
+                }
+                if ui.small_button(&delete_label).clicked() {
+                    delete_joint = Some(ji);
+                }
+            });
+        }
+        ui.label(
+            RichText::new(self.tr("panel.anim.physics_joint_tip"))
+                .size(11.5)
+                .color(LIGHT_CAD.muted),
+        );
+        let mut add_joint: Option<JointKind> = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(self.tr("panel.anim.physics_add_hinge")).clicked() {
+                add_joint = Some(JointKind::Hinge);
+            }
+            if ui.button(self.tr("panel.anim.physics_add_slide")).clicked() {
+                add_joint = Some(JointKind::Slide);
+            }
+        });
+        // 建議關節：勾選才建立（使用者確認）。
+        let suggestions = automation::physics::suggest_joints(&self.session.doc, &scene, &setup);
+        let mut accept: Option<JointSetup> = None;
+        if !suggestions.is_empty() {
+            ui.label(RichText::new(self.tr("panel.anim.physics_suggested")).strong());
+            for j in &suggestions {
+                let mut checked = false;
+                let kind_label = match j.kind {
+                    JointKind::Hinge => &hinge_label,
+                    JointKind::Slide => &slide_label,
+                };
+                if ui
+                    .checkbox(&mut checked, format!("{}（{}）", j.name, kind_label))
+                    .clicked()
+                    && checked
+                {
+                    accept = Some(j.clone());
+                }
+            }
+        }
+        // 預覽／烘焙與進度。
+        let running = self.anim.physics_job.is_some();
+        if running {
+            ui.horizontal(|ui| {
+                if let Some(ctl) = &self.anim.physics_ctl {
+                    let done = ctl.done.load(std::sync::atomic::Ordering::Relaxed);
+                    let total = ctl.total.load(std::sync::atomic::Ordering::Relaxed);
+                    let frac = if total > 0 {
+                        done as f32 / total as f32
+                    } else {
+                        0.0
+                    };
+                    ui.add(
+                        egui::ProgressBar::new(frac)
+                            .desired_width(120.0)
+                            .text(format!("{done}/{total}")),
+                    );
+                }
+                let cancel_label = self.tr("panel.anim.physics_cancel").to_owned();
+                if ui.button(cancel_label).clicked()
+                    && let Some(ctl) = &self.anim.physics_ctl
+                {
+                    ctl.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+            });
+        }
+        let mut start: Option<bool> = None;
+        ui.horizontal_wrapped(|ui| {
+            let preview_label = if running {
+                self.tr("panel.anim.physics_running")
+            } else {
+                self.tr("panel.anim.physics_preview")
+            };
+            if ui
+                .add_enabled(!running, egui::Button::new(preview_label))
+                .clicked()
+            {
+                start = Some(false);
+            }
+            if ui
+                .add_enabled(
+                    !running,
+                    egui::Button::new(self.tr("panel.anim.physics_bake")),
+                )
+                .clicked()
+            {
+                start = Some(true);
+            }
+        });
+        if let Some(lines) = &self.anim.physics_lines {
+            for line in lines {
+                ui.label(RichText::new(line).size(11.5));
+            }
+        }
+        // 套用收集到的修改（每項一筆 Undo）。
+        if let Some(s2) = new_setup {
+            self.exec(Command::SetPhysics { setup: s2 });
+        }
+        if let Some((target, kind)) = kind_change {
+            let mut s2 = self.session.doc.physics.clone();
+            match s2.bodies.iter_mut().find(|b| b.target == target) {
+                Some(b) => b.kind = kind,
+                None => s2.bodies.push(BodySetup::new(target, kind)),
+            }
+            self.exec(Command::SetPhysics { setup: s2 });
+        }
+        if let Some(ji) = delete_joint {
+            let mut s2 = self.session.doc.physics.clone();
+            if ji < s2.joints.len() {
+                s2.joints.remove(ji);
+                self.exec(Command::SetPhysics { setup: s2 });
+            }
+        }
+        if let Some((ji, limits)) = limit_change {
+            let mut s2 = self.session.doc.physics.clone();
+            if let Some(j) = s2.joints.get_mut(ji) {
+                j.limits = Some(limits);
+                self.exec(Command::SetPhysics { setup: s2 });
+            }
+        }
+        if let Some(j) = accept {
+            let mut s2 = self.session.doc.physics.clone();
+            let mut j = j;
+            j.id = format!("joint-{}", s2.joints.len() + 1);
+            while s2.joints.iter().any(|x| x.id == j.id) {
+                j.id = format!("{}-x", j.id);
+            }
+            // 建議關節的物件設為動態（除非已是運動學）。
+            match s2.bodies.iter_mut().find(|b| b.target == j.a) {
+                Some(b) if b.kind == BodyKind::Fixed => b.kind = BodyKind::Dynamic,
+                Some(_) => {}
+                None => s2
+                    .bodies
+                    .push(BodySetup::new(j.a.clone(), BodyKind::Dynamic)),
+            }
+            s2.joints.push(j);
+            self.exec(Command::SetPhysics { setup: s2 });
+        }
+        if let Some(kind) = add_joint {
+            self.anim_physics_add_joint(kind);
+        }
+        if let Some(bake) = start {
+            self.anim_physics_start(bake);
+        }
+    }
+
+    fn anim_physics_add_joint(&mut self, kind: JointKind) {
+        let targets = self.anim_selection_targets();
+        if targets.is_empty() || targets.len() > 2 {
+            self.set_err(self.tr("panel.anim.physics_select_first").to_owned());
+            return;
+        }
+        let scene = self.session.doc.anim_scene();
+        let translation = |t: &AnimTarget| {
+            scene
+                .rest_world(t)
+                .map(|m| [m[12], m[13], m[14]])
+                .unwrap_or([0.0; 3])
+        };
+        let a = targets[0].clone();
+        let b = targets.get(1).cloned();
+        let anchor = match &b {
+            Some(bt) => {
+                let (pa, pb) = (translation(&a), translation(bt));
+                [
+                    (pa[0] + pb[0]) / 2.0,
+                    (pa[1] + pb[1]) / 2.0,
+                    (pa[2] + pb[2]) / 2.0,
+                ]
+            }
+            None => translation(&a),
+        };
+        let mut s2 = self.session.doc.physics.clone();
+        match s2.bodies.iter_mut().find(|x| x.target == a) {
+            Some(x) if x.kind == BodyKind::Fixed => x.kind = BodyKind::Dynamic,
+            Some(_) => {}
+            None => s2.bodies.push(BodySetup::new(a.clone(), BodyKind::Dynamic)),
+        }
+        let mut id = format!("joint-{}", s2.joints.len() + 1);
+        while s2.joints.iter().any(|x| x.id == id) {
+            id = format!("{id}-x");
+        }
+        let name = self
+            .tr(match kind {
+                JointKind::Hinge => "panel.anim.physics_hinge",
+                JointKind::Slide => "panel.anim.physics_slide",
+            })
+            .to_owned();
+        s2.joints.push(JointSetup {
+            id,
+            name,
+            kind,
+            a,
+            b,
+            anchor,
+            axis: match kind {
+                JointKind::Hinge => [0.0, 0.0, 1.0],
+                JointKind::Slide => [1.0, 0.0, 0.0],
+            },
+            limits: Some(match kind {
+                JointKind::Hinge => [0.0, 90.0],
+                JointKind::Slide => [0.0, 100.0],
+            }),
+            motor: None,
+            contacts_enabled: false,
+        });
+        self.exec(Command::SetPhysics { setup: s2 });
+    }
+
+    fn anim_physics_start(&mut self, bake: bool) {
+        let mut setup = self.session.doc.physics.clone();
+        for b in &mut setup.bodies {
+            b.friction = self.anim.physics_friction;
+            b.restitution = self.anim.physics_restitution;
+        }
+        let ctl = std::sync::Arc::new(automation::collision::Control::default());
+        self.anim.physics_ctl = Some(ctl.clone());
+        self.anim.physics_bake_pending = bake;
+        let opts = automation::physics::PhysicsOptions {
+            setup: Some(setup),
+            duration: None,
+            density: Some(self.anim.physics_density),
+            clip_name: Some(self.tr("panel.anim.physics").to_owned()),
+            control: Some(ctl),
+        };
+        let doc = self.session.doc.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.anim.physics_job = Some(rx);
+            std::thread::spawn(move || {
+                let mut api = automation::Api::new(automation::Paths::unrestricted());
+                let r = automation::physics::simulate_doc(&doc, &mut api.kernel, &opts)
+                    .map_err(|e| e.message);
+                let _ = tx.send(r);
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut api = automation::Api::new(automation::Paths::unrestricted());
+            match automation::physics::simulate_doc(&doc, &mut api.kernel, &opts) {
+                Ok(outcome) => self.anim_physics_apply(outcome),
+                Err(e) => self.set_err(e.message),
+            }
+        }
+    }
+
+    fn anim_physics_apply(&mut self, outcome: automation::physics::PhysicsOutcome) {
+        let mut lines = Vec::new();
+        if outcome.report["cancelled"].as_bool() == Some(true) {
+            lines.push(self.tr("panel.anim.physics_cancelled").to_owned());
+        }
+        lines.push(self.tr_args(
+            "panel.anim.physics_done",
+            &[
+                (
+                    "steps",
+                    &outcome.report["steps"].as_u64().unwrap_or(0).to_string(),
+                ),
+                ("name", &outcome.clip.name),
+            ],
+        ));
+        if let Some(warnings) = outcome.report["warnings"].as_array() {
+            for w in warnings {
+                if let Some(w) = w.as_str() {
+                    lines.push(w.to_owned());
+                }
+            }
+        }
+        self.anim.physics_lines = Some(lines);
+        self.anim.t = 0.0;
+        self.anim.set_clock(0.0);
+        self.anim.previewing = true;
+        self.anim.playing = true;
+        if self.anim.physics_bake_pending {
+            self.anim.physics_preview = None;
+            let clip_id = outcome.clip.id.clone();
+            self.exec(Command::SetPhysics {
+                setup: outcome.setup,
+            });
+            self.exec(Command::UpsertAnimClip { clip: outcome.clip });
+            self.anim.clip = Some(clip_id);
+        } else {
+            self.anim.physics_preview = Some(outcome.clip);
+        }
+    }
+
     /// 段落列表：選取、改名、複製、反向、排序、刪除。
     pub(crate) fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
         ui.label(RichText::new(self.tr("panel.anim.clips")).strong());
@@ -453,6 +927,7 @@ impl App {
                     .color(LIGHT_CAD.muted),
             );
             self.anim_collision_ui(ui);
+            self.anim_physics_ui(ui);
             return;
         }
         ui.horizontal_wrapped(|ui| {
@@ -484,6 +959,7 @@ impl App {
             }
         });
         self.anim_collision_ui(ui);
+        self.anim_physics_ui(ui);
         let rows: Vec<(String, String, f64)> = self
             .session
             .doc
@@ -956,8 +1432,7 @@ impl App {
             return;
         }
         for (aid, id, name, _pos, dir, _dist, is_override) in &arrows {
-            let selected = self.anim.explode_arrow_sel.as_ref()
-                == Some(&(aid.clone(), id.clone()));
+            let selected = self.anim.explode_arrow_sel.as_ref() == Some(&(aid.clone(), id.clone()));
             let text = format!(
                 "{}  ({:.2}, {:.2}, {:.2}){}",
                 name,

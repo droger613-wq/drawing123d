@@ -1643,6 +1643,10 @@ pub struct DocData {
     /// 舊檔沒有此欄位時為空；空時不寫入。含此資料升版 10 保護。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anim_clips: Vec<geom::anim::AnimClip>,
+    /// 剛體物理設定（0.35.0）：固定／運動學／動態角色、關節限位與馬達。
+    /// 舊檔沒有此欄位時為空；空時不寫入。含此資料或取樣烘焙段落升版 11。
+    #[serde(default, skip_serializing_if = "geom::physics::PhysicsSetup::is_empty")]
+    pub physics: geom::physics::PhysicsSetup,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1705,6 +1709,8 @@ pub struct Doc {
     pub textures: Vec<StoredTexture>,
     /// 動畫段落（0.32.0），見 `DocData::anim_clips`。
     pub anim_clips: Vec<geom::anim::AnimClip>,
+    /// 剛體物理設定（0.35.0），見 `DocData::physics`。
+    pub physics: geom::physics::PhysicsSetup,
     counters: HashMap<String, u32>,
 }
 
@@ -4702,6 +4708,7 @@ impl Doc {
             custom_materials: self.custom_materials.clone(),
             textures: self.textures.clone(),
             anim_clips: self.anim_clips.clone(),
+            physics: self.physics.clone(),
         }
     }
 
@@ -4733,6 +4740,7 @@ impl Doc {
         self.custom_materials = data.custom_materials;
         self.textures = data.textures;
         self.anim_clips = data.anim_clips;
+        self.physics = data.physics;
         reserve_ids(&self.nodes);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -4895,9 +4903,18 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
+        // 版本 11 才認得物理設定與取樣烘焙動作（0.35.0）：舊版讀到
+        // physics 會忽略、Sampled 動作無法解析，所以含任一升 11。
         // 版本 10 才認得動畫段落（0.32.0）：舊版讀到會忽略 anim_clips、
         // 存回遺失錄下的動作，所以含段落升 10 讓舊版明確拒絕。
-        let version = if !self.anim_clips.is_empty() {
+        let has_sampled = self.anim_clips.iter().any(|c| {
+            c.actions
+                .iter()
+                .any(|a| matches!(a.kind, geom::anim::ActionKind::Sampled { .. }))
+        });
+        let version = if !self.physics.is_empty() || has_sampled {
+            11
+        } else if !self.anim_clips.is_empty() {
             10
         } else if custom_data {
             9
@@ -4936,7 +4953,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 10 {
+        if p.version > 11 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
@@ -5646,6 +5663,7 @@ mod tests {
             custom_materials: Vec::new(),
             textures: Vec::new(),
             anim_clips: Vec::new(),
+            physics: Default::default(),
         });
         let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
         assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
@@ -5897,11 +5915,12 @@ mod tests {
                 hole_specs: Vec::new(),
                 explode_percent: 0.0,
                 explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
+                explode_overrides: Default::default(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
                 textures: Vec::new(),
                 anim_clips: Vec::new(),
+                physics: Default::default(),
             }),
             1
         );
@@ -5939,11 +5958,12 @@ mod tests {
                 hole_specs: Vec::new(),
                 explode_percent: 0.0,
                 explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
+                explode_overrides: Default::default(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
                 textures: Vec::new(),
                 anim_clips: Vec::new(),
+                physics: Default::default(),
             }),
             0
         );
@@ -5991,11 +6011,12 @@ mod tests {
                 hole_specs: Vec::new(),
                 explode_percent: 0.0,
                 explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
+                explode_overrides: Default::default(),
                 display_unit: LengthUnit::Mm,
                 custom_materials: Vec::new(),
                 textures: Vec::new(),
                 anim_clips: Vec::new(),
+                physics: Default::default(),
             }),
             3
         );
@@ -6046,7 +6067,10 @@ mod tests {
         doc.custom_materials.push(mat("cm_unused", "tex_unused"));
         // 都沒用到：檔案不帶自訂材質，版本維持舊版號
         let json = doc.to_project_json().unwrap();
-        assert!(!json.contains("custom_materials") && json.contains("\"version\":2"), "{json}");
+        assert!(
+            !json.contains("custom_materials") && json.contains("\"version\":2"),
+            "{json}"
+        );
         doc.set_material(
             std::slice::from_ref(&id),
             MaterialSpec {
@@ -6057,7 +6081,11 @@ mod tests {
             None,
         );
         let parsed = Doc::parse_project_json(&doc.to_project_json().unwrap()).unwrap();
-        let ids: Vec<_> = parsed.custom_materials.iter().map(|m| m.id.as_str()).collect();
+        let ids: Vec<_> = parsed
+            .custom_materials
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect();
         assert_eq!(ids, ["cm_used"]);
         let tids: Vec<_> = parsed.textures.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(tids, ["tex_used"]);

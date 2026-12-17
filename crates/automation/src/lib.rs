@@ -11,22 +11,23 @@ pub mod info;
 pub mod lint;
 pub mod matlib;
 pub mod mcp;
-pub mod paths;
-pub mod project;
-pub mod raster;
-pub mod selector;
-pub mod snapshot;
 pub mod ops;
+pub mod paths;
+pub mod physics;
+pub mod project;
 pub mod query;
 pub mod query_anim;
+pub mod raster;
 pub mod run;
+pub mod selector;
+pub mod snapshot;
 pub mod topology;
 pub mod views;
 
 pub use args::*;
-pub use batch::{run_batch, BatchOptions, OpPolicy, PANEL_FORBIDDEN_OPS};
+pub use batch::{BatchOptions, OpPolicy, PANEL_FORBIDDEN_OPS, run_batch};
 pub use catalog::{compact_catalog, estimate_tokens};
-pub use error::{envelope, ApiError, ApiResult, Code};
+pub use error::{ApiError, ApiResult, Code, envelope};
 pub use geom::material_preview::PreviewShape;
 pub use matlib::{MaterialAction, MaterialArgs};
 pub use paths::Paths;
@@ -43,7 +44,10 @@ pub struct Api {
 
 impl Api {
     pub fn new(paths: Paths) -> Self {
-        Self { kernel: OcctManifoldKernel::new(), paths }
+        Self {
+            kernel: OcctManifoldKernel::new(),
+            paths,
+        }
     }
 }
 
