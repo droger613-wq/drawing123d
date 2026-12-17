@@ -14,6 +14,12 @@ keep_aspect = "維持目前畫面比例"
 presets = "常用解析度"
 current = "目前顯示 {w}×{h}"
 invalid = "每邊需在 16 到 8192 之間，總像素不超過 33554432（約 32MP）"
+cpu = "單張圖 CPU 擬真渲染（PNG）"
+cpu_tip = "用 CPU 路徑追蹤算繪目前畫面成單張 PNG：真實陰影、反射與光線反彈；比 GPU 截圖慢很多"
+cpu_note = "桌面版在背景算繪，尺寸與取樣數越大越慢；CPU 渲染每邊限 64 到 4096。"
+cpu_note_web = "網頁版算繪期間畫面會停住，請先用小尺寸、低取樣數；CPU 渲染每邊限 64 到 4096。"
+cpu_start = "開始渲染 PNG"
+cpu_progress = "正在 CPU 擬真渲染單張圖"
 
 [err]
 no_selection = "請先選取物件"
@@ -85,6 +91,7 @@ reloaded = "已重新載入外部語系檔 {count} 個"
 
 [msg.shot]
 saved = "已儲存截圖 {path}"
+cpu_running = "單張圖 CPU 擬真渲染中，完成後會存到選好的檔案"
 
 [msg.snap]
 off = "已關閉吸附"

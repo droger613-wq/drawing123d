@@ -187,6 +187,8 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("渲染預覽風格：PBR 材質＋環境背景、無邊線（對齊 GUI 渲染預覽）"),
                 )
+                .arg(Arg::new("engine").long("engine").value_parser(["raster", "cpu"]).help("算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪單張 PNG"))
+                .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("CPU 路徑追蹤每像素取樣數，預設 16，上限 256"))
                 .arg(force_arg()),
         )
         .subcommand(

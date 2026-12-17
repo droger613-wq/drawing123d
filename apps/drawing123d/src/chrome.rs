@@ -242,6 +242,15 @@ struct ShotDialog {
     /// 開對話框時的目前顯示解析度（實體像素），預設值與比例基準。
     current: (u32, u32),
     keep_aspect: bool,
+    /// true = 單張圖 CPU 路徑追蹤擬真渲染（0.36.0）；false = GPU 截圖。
+    cpu: bool,
+    spp: u32,
+}
+
+/// 單張 CPU 擬真渲染背景工作（桌面；WASM 同步算完直接下載）。
+struct StillJob {
+    rx: std::sync::mpsc::Receiver<Result<Vec<u8>, String>>,
+    path: std::path::PathBuf,
 }
 
 const SHOT_MIN: u32 = 16;
@@ -276,6 +285,7 @@ pub struct ChromeState {
     shot_request: Option<CaptureRequest>,
     shot_sink: Option<CaptureSink>,
     shot_wait_frames: u32,
+    still_job: Option<StillJob>,
 }
 
 impl ChromeState {
@@ -1588,6 +1598,8 @@ impl App {
                                     height: current.1,
                                     current,
                                     keep_aspect: true,
+                                    cpu: false,
+                                    spp: 16,
                                 });
                                 ctx.request_repaint();
                             }
@@ -1931,6 +1943,9 @@ impl App {
     /// 對話框開著時只畫對話框；確認後把請求交給下一幀視口 callback
     /// 以請求解析度重算（超過顯示解析度也清晰），讀回完成再存檔。
     pub(crate) fn drive_screenshot(&mut self, ctx: &Context, stage: Rect) {
+        if self.still_progress_ui(ctx) {
+            return;
+        }
         if self.chrome.shot_dialog.is_some() {
             self.shot_dialog_ui(ctx);
             return;
@@ -2021,7 +2036,8 @@ impl App {
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let valid = shot_size_valid(d.width, d.height);
+        let valid = shot_size_valid(d.width, d.height)
+            && (!d.cpu || (d.width <= 4096 && d.height <= 4096 && d.width >= 64 && d.height >= 64));
         let i18n = &self.i18n;
         egui::Modal::new(egui::Id::unique("shot_dialog")).show(ctx, |ui| {
             ui.set_width(400.0);
@@ -2064,6 +2080,50 @@ impl App {
             });
             ui.checkbox(&mut d.keep_aspect, i18n.t("dialog.shot.keep_aspect"));
             ui.add_space(2.0);
+            // 可見按鈕：切換成單張 CPU 擬真渲染（再按一次回 GPU 截圖）
+            if ui
+                .selectable_label(d.cpu, i18n.t("dialog.shot.cpu"))
+                .on_hover_text(i18n.t("dialog.shot.cpu_tip"))
+                .clicked()
+            {
+                d.cpu = !d.cpu;
+                if d.cpu {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        d.width = d.width.min(1920);
+                        d.height = d.height.min(1080);
+                        d.spp = 16;
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        d.width = d.width.min(640);
+                        d.height = d.height.min(360);
+                        d.spp = 4;
+                    }
+                }
+            }
+            if d.cpu {
+                ui.horizontal(|ui| {
+                    ui.label(i18n.t("dialog.mp4.spp"));
+                    ui.add(egui::DragValue::new(&mut d.spp).range(1..=256).speed(1.0))
+                        .on_hover_text(i18n.t("dialog.mp4.spp_tip"));
+                    for p in [4u32, 16, 64] {
+                        if ui.small_button(p.to_string()).clicked() {
+                            d.spp = p;
+                        }
+                    }
+                });
+                ui.label(
+                    egui::RichText::new(i18n.t(if cfg!(target_arch = "wasm32") {
+                        "dialog.shot.cpu_note_web"
+                    } else {
+                        "dialog.shot.cpu_note"
+                    }))
+                    .size(11.5)
+                    .color(ui_kit::LIGHT_CAD.muted),
+                );
+            }
+            ui.add_space(2.0);
             ui.label(
                 egui::RichText::new(i18n.t("dialog.shot.presets"))
                     .size(11.0)
@@ -2104,22 +2164,33 @@ impl App {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 confirm |= ui
-                    .add_enabled(valid, egui::Button::new(i18n.t("dialog.confirm.ok")))
+                    .add_enabled(
+                        valid,
+                        egui::Button::new(i18n.t(if d.cpu {
+                            "dialog.shot.cpu_start"
+                        } else {
+                            "dialog.confirm.ok"
+                        })),
+                    )
                     .clicked();
                 cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
             });
         });
-        let valid = self
-            .chrome
-            .shot_dialog
-            .as_ref()
-            .is_some_and(|d| shot_size_valid(d.width, d.height));
+        let valid = self.chrome.shot_dialog.as_ref().is_some_and(|d| {
+            shot_size_valid(d.width, d.height)
+                && (!d.cpu
+                    || (d.width <= 4096 && d.height <= 4096 && d.width >= 64 && d.height >= 64))
+        });
         if cancel {
             self.chrome.shot_dialog = None;
         } else if confirm
             && valid
             && let Some(d) = self.chrome.shot_dialog.take()
         {
+            if d.cpu {
+                self.start_still(d, ctx);
+                return;
+            }
             let sink: CaptureSink = Arc::new(Mutex::new(None));
             self.chrome.shot_sink = Some(sink.clone());
             self.chrome.shot_request = Some(CaptureRequest {
@@ -2131,6 +2202,110 @@ impl App {
             self.chrome.shot_wait_frames = 0;
             ctx.request_repaint();
         }
+    }
+}
+
+impl App {
+    /// 單張圖 CPU 擬真渲染（0.36.0）：目前鏡頭方向、文件副本，匯出 PNG。
+    fn start_still(&mut self, d: ShotDialog, ctx: &Context) {
+        if self.chrome.still_job.is_some() {
+            return;
+        }
+        let (dir, up) = crate::anim_frames::camera_dir_up(&self.camera);
+        let opts = automation::snapshot::StillOptions {
+            width: d.width,
+            height: d.height,
+            spp: d.spp,
+            dir,
+            up,
+        };
+        let doc = self.session.doc.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = ctx;
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(self.tr("dialog.shot.filter"), &["png"])
+                .set_file_name("Drawing123D-render.png")
+                .save_file()
+            else {
+                return;
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.chrome.still_job = Some(StillJob { rx, path });
+            std::thread::spawn(move || {
+                let mut api = automation::Api::new(automation::Paths::unrestricted());
+                let r = automation::snapshot::render_png_doc(&doc, &mut api.kernel, &opts)
+                    .map_err(|e| e.message);
+                let _ = tx.send(r);
+            });
+            let m = self.tr("msg.shot.cpu_running").to_owned();
+            self.set_ok(m);
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut api = automation::Api::new(automation::Paths::unrestricted());
+            match automation::snapshot::render_png_doc(&doc, &mut api.kernel, &opts) {
+                Ok(bytes) => {
+                    let msg = self.tr_args(
+                        "msg.shot.saved",
+                        &[("path", "Drawing123D-render.png")],
+                    );
+                    crate::web::save_bytes(
+                        ctx.clone(),
+                        "Drawing123D-render.png".into(),
+                        bytes,
+                        false,
+                        Some(msg),
+                    );
+                }
+                Err(e) => {
+                    let msg = self.tr_args("err.shot.failed", &[("error", &e.message)]);
+                    self.set_err(msg);
+                }
+            }
+        }
+    }
+
+    fn still_progress_ui(&mut self, ctx: &Context) -> bool {
+        let Some(job) = &self.chrome.still_job else {
+            return false;
+        };
+        match job.rx.try_recv() {
+            Ok(result) => {
+                let job = self.chrome.still_job.take().unwrap();
+                match result.and_then(|bytes| {
+                    std::fs::write(&job.path, bytes).map_err(|e| e.to_string())
+                }) {
+                    Ok(()) => {
+                        let shown = job.path.display().to_string();
+                        let msg = self.tr_args("msg.shot.saved", &[("path", &shown)]);
+                        self.set_ok(msg);
+                    }
+                    Err(e) => {
+                        let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
+                        self.set_err(msg);
+                    }
+                }
+                ctx.request_repaint();
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.chrome.still_job = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                let i18n = &self.i18n;
+                egui::Modal::new(egui::Id::unique("still_progress")).show(ctx, |ui| {
+                    ui.set_width(360.0);
+                    ui.label(
+                        egui::RichText::new(i18n.t("dialog.shot.cpu_progress"))
+                            .strong()
+                            .size(15.0),
+                    );
+                    ui.add(egui::ProgressBar::new(0.0).animate(true));
+                });
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
+        true
     }
 }
 

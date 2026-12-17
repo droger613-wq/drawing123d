@@ -14,6 +14,12 @@ keep_aspect = "Keep current aspect ratio"
 presets = "Common resolutions"
 current = "Current display {w}×{h}"
 invalid = "Each side must be 16 to 8192, with at most 33554432 total pixels (about 32 MP)"
+cpu = "Single-image CPU realistic render (PNG)"
+cpu_tip = "Path-trace the current view on the CPU into one PNG: real shadows, reflections and light bounces; much slower than a GPU screenshot"
+cpu_note = "Desktop renders in the background; larger size and samples take longer. CPU render sides are limited to 64-4096."
+cpu_note_web = "The web version freezes while rendering; start small with few samples. CPU render sides are limited to 64-4096."
+cpu_start = "Render PNG"
+cpu_progress = "CPU realistic rendering (single image)"
 
 [err]
 no_selection = "Select an object first"
@@ -85,6 +91,7 @@ reloaded = "Reloaded {count} external language file(s)"
 
 [msg.shot]
 saved = "Screenshot saved: {path}"
+cpu_running = "CPU realistic rendering in progress; it will save to the chosen file when done"
 
 [msg.snap]
 off = "Snapping off"

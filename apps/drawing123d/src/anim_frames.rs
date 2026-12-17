@@ -862,7 +862,7 @@ impl App {
 }
 
 /// 目前鏡頭的方向（目標→相機）與畫面上方，供 CPU 算繪取景。
-fn camera_dir_up(camera: &Camera) -> ([f64; 3], [f64; 3]) {
+pub(crate) fn camera_dir_up(camera: &Camera) -> ([f64; 3], [f64; 3]) {
     let d = camera.pos - camera.target;
     let len = d.length() as f64;
     let dir = if len > 1e-9 {
