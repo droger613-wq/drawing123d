@@ -85,6 +85,8 @@ pub struct Evaluator<'a> {
     order: Vec<AnimTarget>,
     start: HashMap<AnimTarget, M4>,
     pub duration: f64,
+    /// 碰撞停點：當下進行中的片段凍結在此時刻，後續片段繼續（0.34.0）。
+    stop_at: Option<f64>,
     pub diags: Vec<AnimDiag>,
 }
 
@@ -142,6 +144,10 @@ impl<'a> Evaluator<'a> {
             order,
             start,
             duration: clip_duration(clip),
+            stop_at: clip
+                .play
+                .stop_at
+                .filter(|s| s.is_finite() && *s > 0.0),
             diags,
         };
         // 依序預先計算每筆動作開始時的框架。
@@ -256,6 +262,12 @@ impl<'a> Evaluator<'a> {
         let pre = &self.pre[i];
         let Some(tp) = pre.per.get(target) else {
             return;
+        };
+        // 碰到就停只停該片段：跨越停點的片段凍結在接觸時刻；
+        // 停點之後才開始的後續片段照常播（0.34.0，多段動畫可共存）。
+        let t = match self.stop_at {
+            Some(stop) if e.span.start < stop && e.span.end > stop => t.min(stop),
+            _ => t,
         };
         let u = e.span.progress(t);
         // 對齊起點的路徑在開始那一刻就已經在路徑起點（第一格不會停在原位）
@@ -869,5 +881,46 @@ mod tests {
         let end = ev.eval(3.0);
         let wa = math::origin(&end.world(&s, &AnimTarget::node("a")).unwrap());
         assert!(math::dist(wa, [300.0, 0.0, 100.0]) < 1e-6);
+    }
+
+    #[test]
+    fn stop_at_freezes_only_containing_fragment() {
+        // 第一段 0–1 秒移 +10（停點 0.5 凍結在 +5），第二段 1–2 秒再移 +10：
+        // 整段長 2 秒不截斷，第二段照播、從凍結姿態接續。
+        let mut s = AnimScene::default();
+        s.nodes
+            .insert(AnimTarget::node("a"), node(None, IDENTITY));
+        let mut c = clip(vec![
+            act(
+                "m1",
+                &["a"],
+                RefFrame::Parent,
+                ActionKind::Move {
+                    delta: [10.0, 0.0, 0.0],
+                },
+                1.0,
+                StartRule::AfterPrevious,
+            ),
+            act(
+                "m2",
+                &["a"],
+                RefFrame::Parent,
+                ActionKind::Move {
+                    delta: [10.0, 0.0, 0.0],
+                },
+                1.0,
+                StartRule::AfterPrevious,
+            ),
+        ]);
+        c.play.stop_at = Some(0.5);
+        let ev = Evaluator::new(&s, &c);
+        assert_eq!(ev.duration, 2.0);
+        let x = |t: f64| {
+            ev.eval(t).local[&AnimTarget::node("a")][12]
+        };
+        assert!((x(0.5) - 5.0).abs() < 1e-9);
+        assert!((x(1.0) - 5.0).abs() < 1e-9, "第一片段凍結、第二片段未開始");
+        assert!((x(1.5) - 10.0).abs() < 1e-9, "第二片段繼續播");
+        assert!((x(2.0) - 15.0).abs() < 1e-9);
     }
 }

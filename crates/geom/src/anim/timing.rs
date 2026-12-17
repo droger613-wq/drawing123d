@@ -97,13 +97,9 @@ pub fn schedule_list(list: &[AnimAction], origin: f64) -> Vec<Option<Span>> {
 
 /// 整段時長。
 pub fn clip_duration(clip: &AnimClip) -> f64 {
-    let total = list_length(&clip.actions);
-    // 碰撞「碰到就停」停點（0.33.5）：播放、時間軸與匯出（HTML／GLB／PNG
-    // 都經這裡算長度）一律只到停點為止。
-    match clip.play.stop_at {
-        Some(stop) if stop.is_finite() && stop > 0.0 => total.min(stop),
-        _ => total,
-    }
+    // 碰撞「碰到就停」停點（0.34.0 改）：只凍結停點當下進行中的片段，
+    // 後續片段照原排程繼續播，整段時長不截斷（見 eval::Evaluator）。
+    list_length(&clip.actions)
 }
 
 /// 把整段等比例縮放到 `new_total` 秒（改秒數變快慢，0.33.6）：
@@ -325,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn stop_at_truncates_duration() {
+    fn stop_at_does_not_truncate_duration() {
         let mut clip = AnimClip {
             id: "c".into(),
             name: "c".into(),
@@ -335,9 +331,14 @@ mod tests {
         };
         assert_eq!(clip_duration(&clip), 2.0);
         clip.play.stop_at = Some(0.42);
-        assert_eq!(clip_duration(&clip), 0.42);
+        assert_eq!(clip_duration(&clip), 2.0, "停點不截斷整段");
         clip.play.stop_at = Some(9.0);
         assert_eq!(clip_duration(&clip), 2.0, "停點超過全長不延長");
+        // 多片段：停點在第一片段，後面片段的長度照算。
+        clip.actions
+            .push(mv("b", 2.0, StartRule::AfterPrevious, 0.0));
+        clip.play.stop_at = Some(0.72);
+        assert_eq!(clip_duration(&clip), 4.0);
     }
 
     #[test]
