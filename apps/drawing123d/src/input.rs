@@ -444,11 +444,7 @@ impl App {
         if self.cancel_hole_tool() {
             return;
         }
-        // 物件樹功能開著（兩側面板顯示中）：Esc 收起面板，工具列「物件樹」跟著恢復
-        if self.dock.visible {
-            self.dock_hide();
-            return;
-        }
+        // 物件樹兩側面板不由 Esc 收起：按工具列其他功能按鈕才切換（使用者要求）。
         // 放置與縮放面板自行處理 Esc
         if self.panels.place.is_some() || self.scale_panel_open() {
             return;

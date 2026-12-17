@@ -467,6 +467,7 @@ impl App {
                     .filter(|t| clip.start_pose(t).is_none())
                     .collect();
                 clip.actions.extend(actions);
+                clip.play.stop_at = None; // 接續錄製追加後清除舊碰撞停點
                 add_start_poses(&mut clip, &rec.base, &new_targets);
                 clip
             }

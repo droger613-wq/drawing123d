@@ -128,6 +128,9 @@ pub fn action_add(doc: &Doc, a: ActionAdd<'_>) -> Result<Command, ApiError> {
     check_exists(&scene, &action)?;
     check_path(doc, &action)?;
     clip.actions.push(action);
+    // 追加新動作後，舊的碰撞停點會把新動作截掉（段落秒數停在停點、播不到後面），
+    // 所以追加時清除停點；要碰到就停請重新跑碰撞檢查。
+    clip.play.stop_at = None;
     sync_start_poses(&mut clip, &scene);
     Ok(Command::UpsertAnimClip { clip })
 }
@@ -605,7 +608,10 @@ pub fn from_explode(doc: &Doc, x: FromExplode<'_>) -> Result<Command, ApiError> 
             a.reversed = o.reversed;
             *edit::action_at_mut(&mut clip.actions, &p).expect("path checked") = a;
         }
-        None => clip.actions.push(a),
+        None => {
+            clip.actions.push(a);
+            clip.play.stop_at = None; // 追加爆炸動作同樣清除舊碰撞停點
+        }
     }
     commit(doc, clip)
 }
@@ -1473,5 +1479,28 @@ mod tests {
         let v1 = pose(&dir, &clip, 2.0);
         let p0 = pos(&v0, &a);
         assert!(near(pos(&v1, &a), [p0[0] + 100.0, p0[1] + 100.0, p0[2]], 1e-6));
+    }
+
+    #[test]
+    fn 追加動作清除碰撞停點_可一直追加() {
+        let dir = test_dir("anim-append-stop");
+        project::save(&session::Session::default(), &dir.join("p.d123")).unwrap();
+        let r = run(&dir, "p.d123", vec![
+            json!({"op": "add_prim", "kind": "box", "params": {"w": 10, "d": 10, "h": 10}, "as": "a"}),
+            json!({"op": "anim_clip_add", "name": "段", "as": "c"}),
+        ]).unwrap();
+        let clip = id_of(&r, "c");
+        let a = id_of(&r, "a");
+        more(&dir, vec![json!({"op": "anim_action_add", "clip_id": clip, "targets": [{"id": a}],
+            "motion": {"type": "move", "delta": [10, 0, 0]}, "duration": 1})]).unwrap();
+        // 模擬碰撞檢查留下的停點（0.69 秒截斷）
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("out.d123")).unwrap()).unwrap();
+        v["doc"]["anim_clips"][0]["play"]["stop_at"] = json!(0.69);
+        std::fs::write(dir.join("out.d123"), v.to_string()).unwrap();
+        more(&dir, vec![json!({"op": "anim_action_add", "clip_id": clip, "targets": [{"id": a}],
+            "motion": {"type": "move", "delta": [10, 0, 0]}, "duration": 2})]).unwrap();
+        let c = &clip_list(&dir)["clips"][0];
+        assert_eq!(c["actions"].as_array().unwrap().len(), 2);
+        assert_eq!(c["duration"], 3.0, "追加後停點清除、總長完整");
     }
 }
