@@ -2925,3 +2925,26 @@ done = "已輸出 {count} 格到 {path}（本次畫 {rendered} 格、沿用 {reu
 done_web = "已輸出 {count} 格，分成 {parts} 個 ZIP 下載"
 cancelled = "已取消，完成 {done} / {count} 格，存在 {path}；再輸出一次會接著做"
 cancelled_web = "已取消，已完成的 {done} / {count} 格已下載成 ZIP"
+
+[tool.update]
+label = "檢查更新"
+tip = "檢查是否有新版本（啟動時也會自動檢查）"
+
+[dialog.update]
+title = "軟體更新"
+available = "有新版本 {version}（目前 {current}）。要自動更新嗎？"
+release_notes = "查看更新說明"
+update_now = "立即自動更新"
+reload = "重新載入套用新版"
+later = "稍後"
+skip = "略過此版"
+auto_check = "啟動時自動檢查更新"
+downloading = "正在下載新版本…"
+ready = "新版本已下載完成。重新啟動後會自動替換並開啟新版。"
+restart_install = "重新啟動並安裝"
+failed = "更新失敗：{error}"
+install_failed = "自動替換失敗：{error}。下載檔在 {path}，可手動安裝。"
+no_asset = "這個平台沒有可自動下載的安裝檔，請到 Releases 頁面下載。"
+save_first = "文件還沒存檔，請先存檔再更新。"
+up_to_date = "已是最新版本 {version}。"
+check_failed = "檢查更新失敗：{error}"

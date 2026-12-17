@@ -158,6 +158,7 @@ fn main() -> ExitCode {
             strict: m.get_flag("strict"),
         }),
         "material" => material_args(m).and_then(|a| api.material(&a)),
+        "update" => update_check(),
         other => Err(ApiError::new(
             Code::Unsupported,
             format!("尚未支援的指令：{other}"),
@@ -334,4 +335,57 @@ fn run_mcp(root: Option<String>) -> ExitCode {
             ExitCode::from(Code::Io.exit_code())
         }
     }
+}
+
+
+/// `update --check`：查 GitHub 最新 Release，與目前版號比較（只報告）。
+fn update_check() -> Result<serde_json::Value, ApiError> {
+    let current = env!("CARGO_PKG_VERSION");
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut resp = agent
+        .get("https://api.github.com/repos/droger613-wq/drawing123d/releases/latest")
+        .header("accept", "application/vnd.github+json")
+        .header("user-agent", &format!("Drawing123D-CLI/{current}"))
+        .call()
+        .map_err(|e| ApiError::new(Code::Unsupported, format!("檢查更新失敗：{e}")))?;
+    let status = resp.status().as_u16();
+    let text = resp
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| ApiError::new(Code::Unsupported, format!("檢查更新失敗：{e}")))?;
+    if !(200..300).contains(&status) {
+        return Err(ApiError::new(
+            Code::Unsupported,
+            format!("檢查更新失敗：HTTP {status}"),
+        ));
+    }
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| ApiError::new(Code::Unsupported, format!("檢查更新失敗：{e}")))?;
+    let tag = value
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let latest = tag.trim_start_matches(['v', 'V']);
+    let parse = |t: &str| -> Option<(u64, u64, u64)> {
+        let mut it = t.split('.');
+        Some((
+            it.next()?.parse().ok()?,
+            it.next()?.parse().ok()?,
+            it.next()?.split(['-', '+']).next()?.parse().ok()?,
+        ))
+    };
+    let update_available = match (parse(latest), parse(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    };
+    Ok(serde_json::json!({
+        "current_version": current,
+        "latest_version": latest,
+        "update_available": update_available,
+        "release_url": value.get("html_url").and_then(|v| v.as_str()).unwrap_or(""),
+    }))
 }

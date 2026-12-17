@@ -1164,6 +1164,7 @@ impl App {
         let mut hovered_cat: Option<(&'static str, Rect)> = None;
         let mut cat_clicked: Option<(&'static str, Rect)> = None;
         let mut file_clicked: Option<Rect> = None;
+        let mut update_clicked = false;
 
         // language_menu_ui(&mut self) 在工具列 closure 內，closure 會可變借用 self；
         // 先把 closure 內要用的標籤/提示/狀態全部取出，避免與 self.tr 等
@@ -1183,6 +1184,8 @@ impl App {
         let help_label = self.tr("tool.help.label").to_owned();
         let help_tip = self.tr("tool.help.tip").to_owned();
         let help_open = self.chrome.help_open;
+        let update_label = self.tr("tool.update.label").to_owned();
+        let update_tip = self.tr("tool.update.tip").to_owned();
         let flyout_id = self.chrome.flyout.map(|(id, _)| id);
         let cat_texts: Vec<(String, String)> = cats
             .iter()
@@ -1323,6 +1326,13 @@ impl App {
                                 fired = Some((Act::Help, r.rect));
                             }
                             self.language_menu_ui(ui);
+                            if ui
+                                .add_sized([64.0, h], egui::Button::new(&update_label))
+                                .on_hover_text(&update_tip)
+                                .clicked()
+                            {
+                                update_clicked = true;
+                            }
                             // 「AI 畫圖」放工具列最後，避免按物件樹時誤按（0.33.5）
                             let r = tool_tile(
                                 ui,
@@ -1337,6 +1347,9 @@ impl App {
                     });
             });
 
+        if update_clicked {
+            self.start_update_check(&ctx, true);
+        }
         // 點按分類：釘住子選單（觸控點一下停住、再點一次收起；已釘住時點同一分類收起，
         // 點另一分類改釘那一個；只處理點按，不動 hover 的行為）
         if let Some((id, rect)) = cat_clicked {

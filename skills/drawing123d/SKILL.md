@@ -434,3 +434,5 @@ the closest one and adapt:
 `examples/` 內有八個可直接執行的範例
 （支架、盒體、法蘭、草圖擠出、螺紋孔、櫃子開門與抽屜動畫、動畫時間規則與反向、跨草圖沿路徑移動），同名 `.md` 有預期物件數、
 外框尺寸、手算約略體積或預期姿態。
+
+`drawing123d-cli update --check` reports the current and latest released versions (`update_available`, `release_url`) without downloading anything.

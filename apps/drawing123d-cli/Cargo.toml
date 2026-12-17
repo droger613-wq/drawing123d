@@ -1,9 +1,10 @@
 [package]
 name = "drawing123d-cli"
-version = "0.33.7"
+version = "0.33.8"
 edition = "2024"
 
 [dependencies]
 automation = { workspace = true }
 clap = { workspace = true }
 serde_json = { workspace = true }
+ureq = { workspace = true }

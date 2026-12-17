@@ -2925,3 +2925,26 @@ done = "Exported {count} frames to {path} ({rendered} rendered, {reused} reused)
 done_web = "Exported {count} frames in {parts} ZIP download(s)"
 cancelled = "Cancelled after {done} / {count} frames, saved in {path}; export again to continue"
 cancelled_web = "Cancelled; the {done} / {count} finished frames were downloaded as a ZIP"
+
+[tool.update]
+label = "Check for updates"
+tip = "Check for a new version (also checked automatically at startup)"
+
+[dialog.update]
+title = "Software update"
+available = "Version {version} is available (you have {current}). Update automatically?"
+release_notes = "View release notes"
+update_now = "Update now"
+reload = "Reload to apply"
+later = "Later"
+skip = "Skip this version"
+auto_check = "Check for updates at startup"
+downloading = "Downloading the new version…"
+ready = "Download complete. Restarting will replace the app and open the new version."
+restart_install = "Restart and install"
+failed = "Update failed: {error}"
+install_failed = "Automatic replacement failed: {error}. The download is at {path}; install it manually."
+no_asset = "No downloadable package for this platform; get it from the Releases page."
+save_first = "You have unsaved changes. Save first, then update."
+up_to_date = "You are on the latest version {version}."
+check_failed = "Update check failed: {error}"
