@@ -280,6 +280,8 @@ pub fn tools_list() -> Value {
                 "width": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Image width, default 800" },
                 "height": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Image height, default 600" },
                 "render": b("Render-preview style: PBR materials, environment background, no edges"),
+                "engine": s("raster (default) or cpu path-traced realistic rendering of a single PNG"),
+                "spp": { "type": "integer", "minimum": 1, "maximum": 256, "description": "CPU path tracing samples per pixel, default 16" },
                 "force": b(FORCE),
             }), &["file"]),
         },
@@ -296,6 +298,9 @@ pub fn tools_list() -> Value {
                 "height": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "Image height, default 720" },
                 "render": b("Render-preview style: PBR materials, environment background, no edges"),
                 "force": b("Delete old frames and frames.json in out and start again"),
+                "format": s("png (default) or mp4 video export"),
+                "engine": s("raster (default) or cpu path-traced realistic rendering; mp4 defaults to cpu"),
+                "spp": { "type": "integer", "minimum": 1, "maximum": 256, "description": "CPU path tracing samples per pixel, default 16" },
             }), &["file", "clip", "out"]),
         },
         {

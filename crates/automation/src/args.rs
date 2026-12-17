@@ -99,6 +99,12 @@ pub struct SnapshotArgs {
     /// 渲染預覽風格（0.3）：PBR＋ACES、環境背景、無邊線；省略＝一般模式。
     #[serde(default)]
     pub render: bool,
+    /// 算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪單張 PNG（0.36.0）。
+    #[serde(default)]
+    pub engine: Option<String>,
+    /// CPU 路徑追蹤每像素取樣數，預設 16，上限 256。
+    #[serde(default)]
+    pub spp: Option<u32>,
     #[serde(default)]
     pub force: bool,
 }
@@ -124,6 +130,15 @@ pub struct FramesArgs {
     /// 清掉資料夾內舊的影格與 frames.json 重新輸出；省略時同設定續做，不同設定另開資料夾。
     #[serde(default)]
     pub force: bool,
+    /// 輸出格式：png 連續圖（預設）或 mp4 影片（0.36.0）。
+    #[serde(default)]
+    pub format: Option<String>,
+    /// 算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪（0.36.0）。
+    #[serde(default)]
+    pub engine: Option<String>,
+    /// CPU 路徑追蹤每像素取樣數，預設 16，上限 256。
+    #[serde(default)]
+    pub spp: Option<u32>,
 }
 
 /// lint 參數：門檻省略用預設（FDM 假設，見 `lint::LintOptions`），

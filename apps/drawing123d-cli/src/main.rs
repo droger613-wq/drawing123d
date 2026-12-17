@@ -116,6 +116,8 @@ fn main() -> ExitCode {
                 width: Some(width),
                 height: Some(height),
                 render: m.get_flag("render"),
+                engine: m.get_one::<String>("engine").cloned(),
+                spp: m.get_one::<u32>("spp").copied(),
                 force: m.get_flag("force"),
             })
             .map(|(data, _)| data)
@@ -140,6 +142,9 @@ fn main() -> ExitCode {
                     height: Some(height),
                     render: m.get_flag("render"),
                     force: m.get_flag("force"),
+                    format: m.get_one::<String>("format").cloned(),
+                    engine: m.get_one::<String>("engine").cloned(),
+                    spp: m.get_one::<u32>("spp").copied(),
                 })
             })
         }

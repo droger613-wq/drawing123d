@@ -5,6 +5,7 @@
 //! 並只補缺的格。設定不同時另開 `資料夾-2` 等新資料夾，舊檔保持原狀。
 
 use crate::args::FramesArgs;
+use crate::pathtrace::render_pathtraced;
 use crate::raster::{Scene, render_framed, screen_extent};
 use crate::snapshot::{encode_png, push_sketch, push_solid, sketch_polylines, xform};
 use crate::views::view;
@@ -13,8 +14,11 @@ use geom::DisplayMesh;
 use geom::anim::eval::Evaluator;
 use geom::anim::frames::{Fps, FramePlan, FramesManifest, FramesStatus, checksum, job_digest};
 use kernel_api::GeometryKernel;
+use doc::Doc;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::path::{Path, PathBuf};
 
 const MIN_SIDE: u32 = 64;
@@ -154,6 +158,48 @@ impl Api {
             return Err(ApiError::new(Code::Usage, "沒有可見的物件可以畫"));
         }
 
+        // MP4：逐格算繪（CPU 路徑追蹤或光柵）後封裝成影片（0.36.0）
+        if a.format.as_deref() == Some("mp4") {
+            let engine = a.engine.as_deref().unwrap_or("cpu");
+            if !matches!(engine, "cpu" | "raster") {
+                return Err(ApiError::new(Code::Usage, format!("不認得的算繪引擎「{engine}」"))
+                    .with_hint("可用 cpu（路徑追蹤）或 raster（光柵）"));
+            }
+            let spp = a.spp.unwrap_or(16).clamp(1, 256);
+            let mut jpegs = Vec::new();
+            for i in 0..plan.frame_count {
+                let poses = ev.eval(plan.clip_time(i));
+                let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: true };
+                for f in doc.flatten_posed(false, &scene_info, &poses) {
+                    if let Some(m) = meshes.get(f.id) { push_solid(&mut scene, m, &f, doc); }
+                }
+                let rgba = if engine == "cpu" {
+                    render_pathtraced(&scene, dir, up, width, height, fit, spp)
+                } else {
+                    render_framed(&scene, dir, up, width, height, fit)
+                };
+                jpegs.push(geom::mp4::encode_jpeg(&rgba, width, height)
+                    .map_err(|e| ApiError::new(Code::Internal, e))?);
+            }
+            let mp4 = geom::mp4::mux_mjpeg_mp4(&jpegs, width, height, fps.num, fps.den);
+            let name = format!("{}.mp4", clip.name.replace(['/', '\\'], "_"));
+            let path = out_dir.join(&name);
+            project::write_atomic(&path, &mp4)?;
+            return Ok(json!({
+                "out": path.display().to_string(),
+                "format": "mp4", "engine": engine, "spp": spp,
+                "clip_id": clip.id, "clip_name": clip.name, "fps": fps.label(),
+                "frame_count": plan.frame_count, "width": width, "height": height,
+                "view": view_name, "bytes": mp4.len(),
+                "duration_seconds": plan.duration,
+                "output_duration_seconds": plan.output_duration(),
+                "diagnostics": diags,
+            }));
+        }
+        if a.format.as_deref().is_some_and(|f| f != "png") {
+            return Err(ApiError::new(Code::Usage, "不認得的輸出格式").with_hint("可用 png 或 mp4"));
+        }
+
         // 第二輪：補畫缺的格
         let mut rendered = 0u64;
         manifest.status = FramesStatus::Running;
@@ -173,7 +219,11 @@ impl Api {
             for s in doc.sketches_posed(false, &scene_info, &poses) {
                 push_sketch(&mut scene, &s);
             }
-            let rgba = render_framed(&scene, dir, up, width, height, fit);
+            let rgba = if a.engine.as_deref() == Some("cpu") {
+                render_pathtraced(&scene, dir, up, width, height, fit, a.spp.unwrap_or(16).clamp(1, 256))
+            } else {
+                render_framed(&scene, dir, up, width, height, fit)
+            };
             let png = encode_png(&rgba, width, height)?;
             project::write_atomic(&out_dir.join(manifest.file_name(i)), &png)?;
             manifest.mark_done(i, checksum(&png));
@@ -206,6 +256,137 @@ impl Api {
             "diagnostics": diags,
         }))
     }
+}
+
+/// GUI「匯出 MP4（CPU 擬真）」的參數（0.36.0）：直接用文件副本算繪，
+/// 不需要先存檔；鏡頭方向由呼叫端給（目前視角）。
+pub struct Mp4Options {
+    pub clip_id: String,
+    pub fps: Fps,
+    pub width: u32,
+    pub height: u32,
+    /// CPU 路徑追蹤每像素取樣數（1..=256）。
+    pub spp: u32,
+    /// 從目標指向相機的方向與畫面上方（同 `views::view`）。
+    pub dir: [f64; 3],
+    pub up: [f64; 3],
+    pub control: Option<Arc<crate::collision::Control>>,
+}
+
+pub struct Mp4Outcome {
+    pub bytes: Vec<u8>,
+    pub clip_name: String,
+    pub frame_count: u64,
+}
+
+/// 把一段動畫用 CPU 路徑追蹤逐格算繪並封裝成 MP4（Motion JPEG）。
+/// 構圖先掃全部影格固定；進度與取消走 `control`（done／total 以格計）。
+pub fn render_mp4_doc<K: GeometryKernel>(
+    doc: &Doc,
+    kernel: &mut K,
+    opts: &Mp4Options,
+) -> Result<Mp4Outcome, ApiError> {
+    let (width, height) = (opts.width, opts.height);
+    let side_ok = |s: u32| (MIN_SIDE..=MAX_SIDE).contains(&s);
+    if !side_ok(width) || !side_ok(height) {
+        return Err(ApiError::new(
+            Code::Usage,
+            format!("圖片尺寸每邊必須在 {MIN_SIDE} 到 {MAX_SIDE} 之間"),
+        ));
+    }
+    let clip = doc
+        .anim_clip(&opts.clip_id)
+        .ok_or_else(|| ApiError::new(Code::NotFound, format!("找不到動畫段落：{}", opts.clip_id)))?;
+    let plan = FramePlan::new(clip, opts.fps);
+    if plan.duration <= 0.0 {
+        return Err(ApiError::new(
+            Code::Usage,
+            format!("段落「{}」沒有可播放的動作", clip.name),
+        ));
+    }
+    if plan.frame_count > MAX_FRAMES {
+        return Err(ApiError::new(
+            Code::Usage,
+            format!("影格數 {} 超過上限 {MAX_FRAMES}", plan.frame_count),
+        )
+        .with_hint("降低幀率或縮短段落、減少重複次數"));
+    }
+    let cancelled = || {
+        opts.control
+            .as_ref()
+            .is_some_and(|c| c.cancel.load(Ordering::Relaxed))
+    };
+    if let Some(c) = &opts.control {
+        c.total.store(plan.frame_count as usize, Ordering::Relaxed);
+        c.done.store(0, Ordering::Relaxed);
+    }
+
+    let scene_info = doc.anim_scene();
+    let ev = Evaluator::new(&scene_info, clip);
+    let mut meshes: HashMap<String, DisplayMesh> = HashMap::new();
+    let mut corners: HashMap<String, Vec<[f64; 3]>> = HashMap::new();
+    let mut fit: Option<[[f64; 2]; 2]> = None;
+    for i in 0..plan.frame_count {
+        if cancelled() {
+            return Err(ApiError::new(Code::Usage, "已取消"));
+        }
+        let poses = ev.eval(plan.clip_time(i));
+        let flats = doc.flatten_posed(false, &scene_info, &poses);
+        let mut pts: Vec<[f64; 3]> = Vec::new();
+        for f in &flats {
+            if !meshes.contains_key(f.id) {
+                let out = kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
+                corners.insert(f.id.to_owned(), aabb_corners(&out.mesh));
+                meshes.insert(f.id.to_owned(), out.mesh);
+            }
+            let w = f.world.to_cols_array();
+            pts.extend(corners[f.id].iter().map(|p| xform(&w, *p)));
+        }
+        if let Some([lo, hi]) = screen_extent(pts, opts.dir, opts.up) {
+            fit = Some(match fit {
+                None => [lo, hi],
+                Some([a, b]) => [
+                    [a[0].min(lo[0]), a[1].min(lo[1])],
+                    [b[0].max(hi[0]), b[1].max(hi[1])],
+                ],
+            });
+        }
+    }
+    if fit.is_none() {
+        return Err(ApiError::new(Code::Usage, "沒有可見的物件可以畫"));
+    }
+
+    let spp = opts.spp.clamp(1, 256);
+    let mut jpegs = Vec::new();
+    for i in 0..plan.frame_count {
+        if cancelled() {
+            return Err(ApiError::new(Code::Usage, "已取消"));
+        }
+        let poses = ev.eval(plan.clip_time(i));
+        let mut scene = Scene {
+            triangles: Vec::new(),
+            lines: Vec::new(),
+            render: true,
+        };
+        for f in doc.flatten_posed(false, &scene_info, &poses) {
+            if let Some(m) = meshes.get(f.id) {
+                push_solid(&mut scene, m, &f, doc);
+            }
+        }
+        let rgba = render_pathtraced(&scene, opts.dir, opts.up, width, height, fit, spp);
+        jpegs.push(
+            geom::mp4::encode_jpeg(&rgba, width, height)
+                .map_err(|e| ApiError::new(Code::Internal, e))?,
+        );
+        if let Some(c) = &opts.control {
+            c.done.store((i + 1) as usize, Ordering::Relaxed);
+        }
+    }
+    Ok(Mp4Outcome {
+        bytes: geom::mp4::mux_mjpeg_mp4(&jpegs, width, height, opts.fps.num, opts.fps.den),
+        clip_name: clip.name.clone(),
+        frame_count: plan.frame_count,
+    })
 }
 
 /// 選輸出資料夾：同一份工作就續做（驗證既有影格），空資料夾就開新工作，
@@ -535,4 +716,41 @@ mod tests {
             Code::Io
         );
     }
+    #[test]
+    fn 文件副本直接算繪_mp4() {
+        let dir = test_dir("frames-mp4-doc");
+        anim_project(&dir);
+        let doc = project::load(&Paths::rooted(&dir).unwrap(), "v.d123")
+            .unwrap()
+            .session
+            .doc;
+        let clip_id = doc
+            .anim_clips
+            .iter()
+            .find(|c| c.name == "Door")
+            .unwrap()
+            .id
+            .clone();
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let (dir_v, up) = crate::views::view("iso").unwrap();
+        let out = super::render_mp4_doc(
+            &doc,
+            &mut api.kernel,
+            &super::Mp4Options {
+                clip_id,
+                fps: geom::anim::frames::Fps::parse("10").unwrap(),
+                width: 160,
+                height: 120,
+                spp: 1,
+                dir: dir_v,
+                up,
+                control: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(out.clip_name, "Door");
+        assert_eq!(out.frame_count, 15);
+        assert_eq!(&out.bytes[4..8], b"ftyp", "MP4 檔頭");
+    }
+
 }

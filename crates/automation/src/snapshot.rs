@@ -1,6 +1,7 @@
 //! `snapshot`：不需要顯示卡，把文件的目前視角畫成 PNG。
 
 use crate::args::SnapshotArgs;
+use crate::pathtrace::render_pathtraced;
 use crate::raster::{render, Scene, TriMat};
 use crate::views::view;
 use crate::{project, Api, ApiError, Code};
@@ -47,7 +48,13 @@ impl Api {
                 return Err(ApiError::new(Code::NotFound, format!("找不到物件：{id}")));
             }
         }
-        let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: a.render };
+        let engine = a.engine.as_deref().unwrap_or("raster");
+        if !matches!(engine, "raster" | "cpu") {
+            return Err(ApiError::new(Code::Usage, "不認得的算繪引擎").with_hint("可用 raster 或 cpu"));
+        }
+        let cpu = engine == "cpu";
+        let spp = a.spp.unwrap_or(16).clamp(1, 256);
+        let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: a.render || cpu };
         let mut objects = 0usize;
 
         // 顯示用攤平：套爆炸位移（set_explode 的百分比）；query／export 維持模型座標
@@ -62,7 +69,11 @@ impl Api {
             push_sketch(&mut scene, s);
         }
 
-        let rgba = render(&scene, dir, up, width, height);
+        let rgba = if cpu {
+            render_pathtraced(&scene, dir, up, width, height, None, spp)
+        } else {
+            render(&scene, dir, up, width, height)
+        };
         let png = encode_png(&rgba, width, height)?;
         if let Some(path) = &out_path {
             project::write_atomic(path, &png)?;
@@ -74,10 +85,54 @@ impl Api {
             "view": name,
             "objects": objects,
             "explode_percent": session.doc.explode_percent,
-            "render": a.render,
+            "render": a.render || cpu,
+            "engine": engine,
+            "spp": if cpu { Some(spp) } else { None },
         });
         Ok((result, png))
     }
+}
+
+/// GUI「單張圖 CPU 擬真渲染」的參數（0.36.0）：文件副本、目前鏡頭方向。
+pub struct StillOptions {
+    pub width: u32,
+    pub height: u32,
+    pub spp: u32,
+    pub dir: [f64; 3],
+    pub up: [f64; 3],
+}
+
+/// 把目前文件姿態用 CPU 路徑追蹤算繪成單張 PNG，不需要先存檔。
+pub fn render_png_doc<K: GeometryKernel>(
+    doc: &Doc,
+    kernel: &mut K,
+    opts: &StillOptions,
+) -> Result<Vec<u8>, ApiError> {
+    let side_ok = |s: u32| (MIN_SIDE..=MAX_SIDE).contains(&s);
+    if !side_ok(opts.width) || !side_ok(opts.height) {
+        return Err(ApiError::new(
+            Code::Usage,
+            format!("圖片尺寸每邊必須在 {MIN_SIDE} 到 {MAX_SIDE} 之間"),
+        ));
+    }
+    let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: true };
+    for f in doc.flatten_display(false).iter() {
+        let out = kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
+        push_solid(&mut scene, &out.mesh, f, doc);
+    }
+    if scene.triangles.is_empty() {
+        return Err(ApiError::new(Code::Usage, "沒有可見的物件可以畫"));
+    }
+    let rgba = render_pathtraced(
+        &scene,
+        opts.dir,
+        opts.up,
+        opts.width,
+        opts.height,
+        None,
+        opts.spp.clamp(1, 256),
+    );
+    encode_png(&rgba, opts.width, opts.height)
 }
 
 /// 實體的三角形（與邊線，渲染模式不畫）加進場景，位置套 `f.world`。
@@ -218,6 +273,34 @@ mod tests {
     fn 顏色格式錯誤時用灰色() {
         assert_eq!(super::parse_color("#ff0000"), [255, 0, 0]);
         assert_eq!(super::parse_color("zz"), super::FALLBACK_COLOR);
+    }
+
+    #[test]
+    fn snapshot_cpu_單張擬真() {
+        let dir = test_dir("snapshot-cpu");
+        box_project(&dir);
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let (v, data) = api
+            .snapshot(&SnapshotArgs {
+                file: "box.d123".into(),
+                width: Some(64),
+                height: Some(64),
+                engine: Some("cpu".into()),
+                spp: Some(2),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(v["engine"], "cpu");
+        assert_eq!(v["spp"], 2);
+        assert_eq!(&data[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+        let err = api
+            .snapshot(&SnapshotArgs {
+                file: "box.d123".into(),
+                engine: Some("gpu".into()),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert_eq!(err.code, Code::Usage);
     }
 
     #[test]

@@ -957,6 +957,19 @@ impl App {
             {
                 self.open_frames_dialog();
             }
+            if ui
+                .add_enabled(
+                    self.anim.rec.is_none()
+                        && self.frames_job.is_none()
+                        && self.anim.mp4_job.is_none(),
+                    egui::Button::new(self.tr("panel.anim.export_mp4")).small(),
+                )
+                .on_hover_text(self.tr("panel.anim.export_mp4_tip"))
+                .clicked()
+            {
+                self.anim.stop_preview_pub();
+                self.open_mp4_dialog();
+            }
         });
         self.anim_collision_ui(ui);
         self.anim_physics_ui(ui);

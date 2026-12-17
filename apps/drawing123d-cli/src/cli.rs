@@ -187,11 +187,13 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("渲染預覽風格：PBR 材質＋環境背景、無邊線（對齊 GUI 渲染預覽）"),
                 )
+                .arg(Arg::new("engine").long("engine").value_parser(["raster", "cpu"]).help("算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪單張 PNG"))
+                .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("CPU 路徑追蹤每像素取樣數，預設 16，上限 256"))
                 .arg(force_arg()),
         )
         .subcommand(
             Command::new("frames")
-                .about("把一段動畫逐格畫成 PNG 連續圖（frame_0001.png…）與 frames.json，不需要顯示卡")
+                .about("把一段動畫逐格算繪成 PNG 連續圖或 MP4 影片；CPU 路徑追蹤擬真算繪不需要顯示卡（0.36.0）")
                 .after_help(
                     "影格涵蓋 [0, 片長)：第 i 格在 i/幀率 秒，共 ceil(片長×幀率) 格；往返與循環依段落的匯出次數。\n\
                      鏡頭固定，不跟著物件移動。同樣設定重跑時檢查既有影格，只補遺失或損壞的格；\n\
@@ -225,7 +227,10 @@ pub fn command() -> Command {
                         .long("force")
                         .action(ArgAction::SetTrue)
                         .help("刪掉資料夾裡舊的影格與 frames.json 重新輸出"),
-                ),
+                )
+                .arg(Arg::new("format").long("format").value_parser(["png", "mp4"]).help("輸出格式：png 連續圖（預設）或 mp4 影片"))
+                .arg(Arg::new("engine").long("engine").value_parser(["raster", "cpu"]).help("算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪；mp4 預設 cpu"))
+                .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("CPU 路徑追蹤每像素取樣數，預設 16，上限 256")),
         )
         .subcommand(
             Command::new("collision")
