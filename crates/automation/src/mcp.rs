@@ -264,6 +264,7 @@ pub fn tools_list() -> Value {
                 "unit": s("Export unit mm/cm/m/km/in/ft/mi for STL/SVG/DXF; STEP/3MF stay mm"),
                 "clips": ids("Animation clip ids or names (\"all\" for every clip). With .glb: write node hierarchy plus glTF animations. With .html: default is every clip"),
                 "lang": s("HTML viewer language: zh-TW (default) or en"),
+                "style": s("HTML export style: normal (grid + edges) or render (environment lighting, default)"),
                 "force": b(FORCE),
             }), &["file", "out"]),
         },

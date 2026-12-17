@@ -1240,6 +1240,9 @@ all = "All"
 none = "None"
 no_clips = "This project has no animation clips; the file shows the model only."
 lang = "Player language"
+style = "Export style"
+style_normal = "Normal (grid + edges)"
+style_render = "Render style"
 
 [dialog.svg_source]
 title = "Choose SVG source"

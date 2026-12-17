@@ -3,7 +3,7 @@
 //! 桌面、網頁（背景工作）與 CLI／MCP 共用這一份。
 
 use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_scene};
-use geom::viewer_html::{ViewerLang, viewer_html};
+use geom::viewer_html::{ViewerLang, ViewerStyle, viewer_html};
 use geom::{ExportItem, Geom, export_pairs};
 use kernel_api::GeometryKernel;
 use serde_json::Value;
@@ -13,6 +13,8 @@ use serde_json::Value;
 pub struct HtmlOpts {
     pub title: String,
     pub lang: ViewerLang,
+    /// 一般模式／渲染樣式（0.33.5）。
+    pub style: ViewerStyle,
     /// 依 `animations` 順序的各段附加資料。
     pub clips: Vec<Value>,
 }
@@ -67,7 +69,7 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
 ) -> Result<Vec<u8>, String> {
     let glb = scene_glb(kernel, meshes, nodes, animations, linear)?;
     Ok(match html {
-        Some(h) => viewer_html(&glb, &h.title, h.lang, &h.clips).into_bytes(),
+        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips).into_bytes(),
         None => glb,
     })
 }

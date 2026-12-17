@@ -5,9 +5,13 @@
 import {
   AnimationMixer,
   Box3,
+  BufferAttribute,
+  BufferGeometry,
   Color,
   DirectionalLight,
   HemisphereLight,
+  LineBasicMaterial,
+  LineSegments,
   LoopOnce,
   LoopRepeat,
   PMREMGenerator,
@@ -16,6 +20,7 @@ import {
   Vector3,
   WebGLRenderer,
   ACESFilmicToneMapping,
+  NoToneMapping,
   SRGBColorSpace,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -90,15 +95,20 @@ function main() {
   const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.toneMapping = ACESFilmicToneMapping;
+  // 匯出樣式（0.33.5）：normal 一般模式（格線＋邊線、無環境反射），
+  // render 渲染樣式（原本固定樣式，預設）。
+  const normal = cfg.style === 'normal';
+  renderer.toneMapping = normal ? NoToneMapping : ACESFilmicToneMapping;
   canvasHost.appendChild(renderer.domElement);
 
   const scene = new Scene();
-  scene.background = new Color(0xeef1f5);
-  const pmrem = new PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.add(new HemisphereLight(0xffffff, 0x8899aa, 0.6));
-  const sun = new DirectionalLight(0xffffff, 1.2);
+  scene.background = new Color(normal ? 0xf4f7fa : 0xeef1f5);
+  if (!normal) {
+    const pmrem = new PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  }
+  scene.add(new HemisphereLight(0xffffff, 0x8899aa, normal ? 1.1 : 0.6));
+  const sun = new DirectionalLight(0xffffff, normal ? 1.6 : 1.2);
   sun.position.set(3, 6, 4);
   scene.add(sun);
 
@@ -272,6 +282,72 @@ function main() {
     controls.update();
   }
 
+
+  // 一般模式 overlay：地面格線＋物件邊線（面夾角 > 30° 的邊）。
+  function addNormalOverlay(root, box) {
+    const lineMat = new LineBasicMaterial({ color: 0x44586e });
+    root.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      const pos = o.geometry.attributes.position;
+      const idx = o.geometry.index;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+      if (triCount > 200000) return;
+      const edges = new Map();
+      const pt = (i) => [pos.getX(i), pos.getY(i), pos.getZ(i)];
+      const key = (a) => a.map((v) => Math.round(v * 1e5)).join(',');
+      for (let f = 0; f < triCount; f++) {
+        const ids = [0, 1, 2].map((k) => (idx ? idx.getX(f * 3 + k) : f * 3 + k));
+        const [a, b, c] = ids.map(pt);
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        const len = Math.hypot(n[0], n[1], n[2]) || 1;
+        n = n.map((x) => x / len);
+        const pts = [a, b, c];
+        for (let e = 0; e < 3; e++) {
+          const p1 = pts[e];
+          const p2 = pts[(e + 1) % 3];
+          const k1 = key(p1);
+          const k2 = key(p2);
+          const ek = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
+          const rec = edges.get(ek);
+          if (rec) rec.normals.push(n);
+          else edges.set(ek, { p1, p2, normals: [n] });
+        }
+      }
+      const out = [];
+      for (const { p1, p2, normals } of edges.values()) {
+        const sharp =
+          normals.length === 1 ||
+          normals.some(
+            (n) =>
+              n[0] * normals[0][0] + n[1] * normals[0][1] + n[2] * normals[0][2] < 0.866,
+          );
+        if (sharp) out.push(...p1, ...p2);
+      }
+      if (out.length === 0) return;
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new BufferAttribute(new Float32Array(out), 3));
+      o.add(new LineSegments(geo, lineMat));
+    });
+    if (box && !box.isEmpty()) {
+      const size = box.getSize(new Vector3());
+      const center = box.getCenter(new Vector3());
+      const span = Math.max(size.x, size.z, 0.01) * 1.6;
+      const step = span / 20;
+      const y = box.min.y;
+      const grid = [];
+      for (let i = 0; i <= 20; i++) {
+        const t = -span / 2 + i * step;
+        grid.push(center.x + t, y, center.z - span / 2, center.x + t, y, center.z + span / 2);
+        grid.push(center.x - span / 2, y, center.z + t, center.x + span / 2, y, center.z + t);
+      }
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new BufferAttribute(new Float32Array(grid), 3));
+      scene.add(new LineSegments(geo, new LineBasicMaterial({ color: 0xb9c6d4 })));
+    }
+  }
+
   clipSel.addEventListener('change', () => selectClip(Number(clipSel.value), false));
   playBtn.addEventListener('click', () => (playBtn.dataset.playing === '1' ? pause() : play()));
   replayBtn.addEventListener('click', () => {
@@ -372,6 +448,7 @@ function main() {
         });
       }
       computeBounds();
+      if (normal) addNormalOverlay(gltf.scene, state.bounds);
       fit();
       if (state.clips.length > 0) selectClip(0, false);
       setPlaying(false);

@@ -101,6 +101,7 @@ fn main() -> ExitCode {
                 .map(|v| v.cloned().collect())
                 .unwrap_or_default(),
             lang: m.get_one::<String>("lang").cloned(),
+            style: m.get_one::<String>("style").cloned(),
             force: m.get_flag("force"),
         }),
         "snapshot" => parse_size(&text("size")).and_then(|(width, height)| {

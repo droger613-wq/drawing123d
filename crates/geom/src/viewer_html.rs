@@ -21,6 +21,32 @@ pub enum ViewerLang {
     En,
 }
 
+/// HTML 匯出樣式（0.33.5）：一般模式（格線＋邊線、無環境反射）或
+/// 渲染樣式（環境光＋PBR 質感、無格線邊線，0.32 原本的固定樣式）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewerStyle {
+    Normal,
+    #[default]
+    Render,
+}
+
+impl ViewerStyle {
+    pub fn code(self) -> &'static str {
+        match self {
+            ViewerStyle::Normal => "normal",
+            ViewerStyle::Render => "render",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code.trim().to_ascii_lowercase().as_str() {
+            "normal" | "general" => Some(ViewerStyle::Normal),
+            "render" => Some(ViewerStyle::Render),
+            _ => None,
+        }
+    }
+}
+
 impl ViewerLang {
     pub fn from_code(code: &str) -> Self {
         if code.to_ascii_lowercase().starts_with("zh") {
@@ -52,9 +78,10 @@ fn html_escape(s: &str) -> String {
 
 /// 組成單檔 HTML。`clips` 依 GLB `animations` 的順序列出各段的附加資料
 /// （播放模式、原段長等；GLTFLoader 不讀 animation.extras，所以另外帶）。
-pub fn viewer_html(glb: &[u8], title: &str, lang: ViewerLang, clips: &[Value]) -> String {
+pub fn viewer_html(glb: &[u8], title: &str, lang: ViewerLang, style: ViewerStyle, clips: &[Value]) -> String {
     let config = json!({
         "lang": lang.tag(),
+        "style": style.code(),
         "title": title,
         "clips": clips,
         "three": THREE_VERSION,
@@ -70,7 +97,13 @@ pub fn viewer_html(glb: &[u8], title: &str, lang: ViewerLang, clips: &[Value]) -
     out.push_str("\">\n<title>");
     out.push_str(&title);
     out.push_str("</title>\n<style>\n");
-    out.push_str(STYLE);
+    // 一般模式背景較白（近似程式內一般模式），渲染樣式維持原淺灰
+    let style_css = if style == ViewerStyle::Normal {
+        STYLE.replace("background:#eef1f5", "background:#f4f7fa")
+    } else {
+        STYLE.to_owned()
+    };
+    out.push_str(&style_css);
     out.push_str("</style>\n</head>\n<body>\n<div id=\"d123-view\"></div>\n<div id=\"d123-bar\">\n<span class=\"d123-title\">");
     out.push_str(&title);
     out.push_str("</span>\n");
@@ -120,6 +153,7 @@ mod tests {
             &glb,
             "門 <A&B>",
             ViewerLang::ZhTw,
+            ViewerStyle::Render,
             &[json!({"d123_loop_mode": "once"})],
         );
         assert!(html.starts_with("<!DOCTYPE html>"));
@@ -136,5 +170,12 @@ mod tests {
         assert!(!VIEWER_JS.contains("</"));
         assert_eq!(ViewerLang::from_code("en-US"), ViewerLang::En);
         assert_eq!(ViewerLang::from_code("zh-TW"), ViewerLang::ZhTw);
+        assert!(html.contains("\"style\":\"render\""));
+        let normal = viewer_html(&glb, "門", ViewerLang::ZhTw, ViewerStyle::Normal, &[]);
+        assert!(normal.contains("\"style\":\"normal\""));
+        assert!(normal.contains("background:#f4f7fa"));
+        assert_eq!(ViewerStyle::from_code("normal"), Some(ViewerStyle::Normal));
+        assert_eq!(ViewerStyle::from_code("render"), Some(ViewerStyle::Render));
+        assert_eq!(ViewerStyle::from_code("x"), None);
     }
 }
