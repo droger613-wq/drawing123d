@@ -1165,6 +1165,11 @@ impl App {
         let mut cat_clicked: Option<(&'static str, Rect)> = None;
         let mut file_clicked: Option<Rect> = None;
 
+        // AI 磚在 language_menu_ui(&mut self) 之後，先把標籤/提示/開啟狀態取出，
+        // 避免 closure 內可變借用與 self.tr 不可變借用衝突（E0502）
+        let ai_label = self.tr("tool.ai.label").to_owned();
+        let ai_tip = self.tr("tool.ai.tip").to_owned();
+        let ai_open = self.ai.open;
         let frame = Frame::NONE.inner_margin(Margin::symmetric(8, 3));
         egui::Panel::top("toolbar")
             .exact_size(TOOLBAR_HEIGHT)
@@ -1305,15 +1310,9 @@ impl App {
                             let r = tool_tile(
                                 ui,
                                 &icons,
-                                tile(
-                                    "ai-draw",
-                                    self.tr("tool.ai.label"),
-                                    false,
-                                    self.ai.open,
-                                    true,
-                                ),
+                                tile("ai-draw", &ai_label, false, ai_open, true),
                             )
-                            .on_hover_text(self.tr("tool.ai.tip"));
+                            .on_hover_text(&ai_tip);
                             if r.clicked() {
                                 fired = Some((Act::AiPanel, r.rect));
                             }
