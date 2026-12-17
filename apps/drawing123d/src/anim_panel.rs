@@ -54,6 +54,21 @@ fn rows(scene: &AnimScene, list: &[AnimAction], origin: f64, depth: usize, out: 
     }
 }
 
+/// 動作在同層清單的位置與同層總數（時間軸片段前移／後移用，0.33.9）。
+fn sibling_pos(list: &[AnimAction], id: &str) -> Option<(usize, usize)> {
+    for (i, a) in list.iter().enumerate() {
+        if a.id == id {
+            return Some((i, list.len()));
+        }
+        if let ActionKind::Group { children } = &a.kind
+            && let Some(p) = sibling_pos(children, id)
+        {
+            return Some(p);
+        }
+    }
+    None
+}
+
 /// 拖曳放開、按 Enter 或離開欄位時才算確認（拖曳中只改草稿）。
 fn confirmed(r: &egui::Response) -> bool {
     r.drag_stopped() || r.lost_focus() || (r.changed() && !r.dragged() && !r.has_focus())
@@ -158,6 +173,7 @@ impl App {
                 .size(11.5)
                 .color(LIGHT_CAD.muted),
         );
+        let mut stop_toggled: Option<bool> = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(self.tr("panel.anim.collision_tol"));
             ui.add(
@@ -171,12 +187,20 @@ impl App {
             if ui
                 .checkbox(&mut self.anim.collision_stop, collision_stop_label)
                 .changed()
-                && !self.anim.collision_stop
             {
+                stop_toggled = Some(self.anim.collision_stop);
+            }
+        });
+        match stop_toggled {
+            // 勾起「碰到就停」立刻跑檢查算停點：以前只勾選不按「開始碰撞
+            // 檢查」的話段落裡沒有停點，播放照樣穿過去（0.33.9 修）。
+            Some(true) if self.anim.clip.is_some() => self.anim_collision_run(),
+            Some(false) => {
                 // 取消「碰到就停」：清掉段落裡存的停點，播放／匯出回到全長。
                 self.anim_set_clip_stop(None);
             }
-        });
+            _ => {}
+        }
         ui.horizontal(|ui| {
             ui.label(self.tr("panel.anim.collision_ignore"));
             ui.add(
@@ -254,53 +278,99 @@ impl App {
             self.tr("panel.anim.collision_run")
         };
         if ui.add_enabled(!running, egui::Button::new(label)).clicked() {
-            let opts = automation::collision::CollisionOptions {
-                clip: self.anim.clip.clone(),
-                t: Some(self.anim.t),
-                tolerance_mm: self.anim.collision_tol,
-                ignore: self
-                    .anim
-                    .collision_ignore
-                    .split(',')
-                    .map(|s| s.trim().to_owned())
-                    .filter(|s| !s.is_empty())
-                    .collect(),
-                stop_at_contact: self.anim.collision_stop,
-                shape_mode: self.anim.collision_shape,
-                control: Some(
-                    self.anim
-                        .collision_ctl
-                        .insert(std::sync::Arc::new(
-                            automation::collision::Control::default(),
-                        ))
-                        .clone(),
-                ),
-                ..Default::default()
-            };
-            let doc = self.session.doc.clone();
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let (tx, rx) = std::sync::mpsc::channel();
-                self.anim.collision_job = Some(rx);
-                std::thread::spawn(move || {
-                    let mut api = automation::Api::new(automation::Paths::unrestricted());
-                    let r = automation::collision::check_doc(&doc, &mut api.kernel, &opts)
-                        .map_err(|e| e.message);
-                    let _ = tx.send(r);
-                });
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                let mut api = automation::Api::new(automation::Paths::unrestricted());
-                match automation::collision::check_doc(&doc, &mut api.kernel, &opts) {
-                    Ok(report) => self.anim_collision_apply(report),
-                    Err(e) => self.set_err(e.message),
-                }
-            }
+            self.anim_collision_run();
         }
         if let Some(lines) = &self.anim.collision_lines {
             for line in lines {
                 ui.label(RichText::new(line).size(11.5));
+            }
+        }
+    }
+
+    /// 目前段落＋檢查參數的簽名：段落內容或參數改了，舊檢查結果就不算數。
+    fn anim_collision_signature(&self) -> Option<u64> {
+        let clip = self.anim_clip()?;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        use std::hash::{Hash, Hasher};
+        clip.id.hash(&mut h);
+        format!("{:?}", clip.actions).hash(&mut h);
+        format!("{:?}", clip.start_poses).hash(&mut h);
+        self.anim.collision_tol.to_bits().hash(&mut h);
+        self.anim.collision_ignore.hash(&mut h);
+        (self.anim.collision_shape as u8).hash(&mut h);
+        Some(h.finish())
+    }
+
+    /// 「碰到就停」勾著、段落卻還沒有停點、且目前內容還沒檢查過時，
+    /// 播放前先跑檢查（0.33.9）：回傳 true 表示已啟動檢查、這次先不播。
+    pub(crate) fn anim_collision_gate_play(&mut self) -> bool {
+        if !self.anim.collision_stop {
+            return false;
+        }
+        let Some(clip) = self.anim_clip() else {
+            return false;
+        };
+        if clip.play.stop_at.is_some() {
+            return false;
+        }
+        if self.anim.collision_job.is_some() {
+            // 檢查還在跑（桌面背景）：等結果出來再播，不然會先穿過去。
+            return true;
+        }
+        if self.anim_collision_signature() == self.anim.collision_checked {
+            // 已檢查過且沒有接觸，照常播完全長。
+            return false;
+        }
+        self.anim_collision_run();
+        true
+    }
+
+    /// 跑一次碰撞檢查：桌面背景執行緒、WASM 同步。結果走 anim_collision_apply。
+    fn anim_collision_run(&mut self) {
+        if self.anim.collision_job.is_some() {
+            return;
+        }
+        let opts = automation::collision::CollisionOptions {
+            clip: self.anim.clip.clone(),
+            t: Some(self.anim.t),
+            tolerance_mm: self.anim.collision_tol,
+            ignore: self
+                .anim
+                .collision_ignore
+                .split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect(),
+            stop_at_contact: self.anim.collision_stop,
+            shape_mode: self.anim.collision_shape,
+            control: Some(
+                self.anim
+                    .collision_ctl
+                    .insert(std::sync::Arc::new(
+                        automation::collision::Control::default(),
+                    ))
+                    .clone(),
+            ),
+            ..Default::default()
+        };
+        let doc = self.session.doc.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.anim.collision_job = Some(rx);
+            std::thread::spawn(move || {
+                let mut api = automation::Api::new(automation::Paths::unrestricted());
+                let r = automation::collision::check_doc(&doc, &mut api.kernel, &opts)
+                    .map_err(|e| e.message);
+                let _ = tx.send(r);
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut api = automation::Api::new(automation::Paths::unrestricted());
+            match automation::collision::check_doc(&doc, &mut api.kernel, &opts) {
+                Ok(report) => self.anim_collision_apply(report),
+                Err(e) => self.set_err(e.message),
             }
         }
     }
@@ -318,6 +388,10 @@ impl App {
     }
 
     fn anim_collision_apply(&mut self, report: automation::collision::CollisionReport) {
+        // 記下這次檢查對應的段落內容：播放前用它判斷要不要重查（0.33.9）。
+        if report.clip.is_some() && !report.cancelled {
+            self.anim.collision_checked = self.anim_collision_signature();
+        }
         let sec = self.tr("panel.anim.seconds").to_owned();
         let mut lines = Vec::new();
         if report.contacts.is_empty() && report.clip.is_some() {
@@ -713,6 +787,90 @@ impl App {
             && let Some(pt) = pointer
         {
             self.anim_seek(t_of(pt.x));
+        }
+        self.anim_fragment_ui(ui, &clip, &list);
+    }
+
+    /// 時間軸下方：點選的片段可刪除或調整順序（0.33.9，動作面板移除後補回）。
+    fn anim_fragment_ui(&mut self, ui: &mut Ui, clip: &AnimClip, list: &[Row]) {
+        let Some(row) = list.iter().find(|r| self.anim.sel.contains(&r.id)) else {
+            ui.label(
+                RichText::new(self.tr("panel.anim.fragment_hint"))
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
+            return;
+        };
+        let Some((index, siblings)) = sibling_pos(&clip.actions, &row.id) else {
+            return;
+        };
+        let kind = self.tr(row.kind).to_owned();
+        let label = if row.name.is_empty() {
+            format!("{}：{kind} {}", self.tr("panel.anim.fragment"), row.targets)
+        } else {
+            format!(
+                "{}：{kind}「{}」{}",
+                self.tr("panel.anim.fragment"),
+                row.name,
+                row.targets
+            )
+        };
+        let mut planned: Option<Result<Command, ApiError>> = None;
+        let mut deleted = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(label).size(11.5));
+            if ui
+                .add_enabled(
+                    index > 0,
+                    egui::Button::new(self.tr("panel.anim.fragment_earlier")).small(),
+                )
+                .clicked()
+            {
+                planned = Some(ops::action_move(
+                    &self.session.doc,
+                    &clip.id,
+                    &row.id,
+                    index - 1,
+                ));
+            }
+            if ui
+                .add_enabled(
+                    index + 1 < siblings,
+                    egui::Button::new(self.tr("panel.anim.fragment_later")).small(),
+                )
+                .clicked()
+            {
+                planned = Some(ops::action_move(
+                    &self.session.doc,
+                    &clip.id,
+                    &row.id,
+                    index + 1,
+                ));
+            }
+            if ui
+                .small_button(self.tr("panel.anim.fragment_delete"))
+                .clicked()
+            {
+                deleted = true;
+                planned = Some(ops::action_delete(
+                    &self.session.doc,
+                    &clip.id,
+                    std::slice::from_ref(&row.id),
+                ));
+            }
+        });
+        if let Some(p) = planned {
+            let ok = p.is_ok();
+            self.anim_run(p);
+            if ok {
+                if deleted {
+                    self.anim.sel.clear();
+                }
+                // 順序／內容改了：舊碰撞停點已在 ops 清除，時間夾回新總長。
+                let total = self.anim_clip().map(|c| clip_duration(&c)).unwrap_or(0.0);
+                self.anim.t = self.anim.t.min(total);
+                self.anim.set_clock(self.anim.t);
+            }
         }
     }
 
