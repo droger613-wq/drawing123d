@@ -140,12 +140,21 @@ pub fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("不跑干涉布林，只做 bbox 重疊提示"),
                 )
+                .arg(num_arg("near_gap", "near-gap", "接觸圖 NEAR_GAP 門檻 mm，預設 1.0"))
+                .arg(num_arg("contact_tol", "contact-tol", "接觸圖 CONTACT 距離容差 mm，預設 0.01"))
                 .arg(
                     Arg::new("strict")
                         .long("strict")
                         .action(ArgAction::SetTrue)
                         .help("warning 級問題也讓結束碼非 0（給 CI／AI 迴圈用）"),
                 ),
+        )
+        .subcommand(
+            Command::new("section")
+                .about("剖面查詢（0.37.0）：指定軸向平面切面的 loop、面積與周長（網格近似）")
+                .arg(file_arg())
+                .arg(Arg::new("axis").long("axis").value_parser(["x", "y", "z"]).help("剖面軸，預設 z（指定高度）"))
+                .arg(num_arg("offset", "offset", "平面在該軸座標 mm，預設 0")),
         )
         .subcommand(
             Command::new("ops")
@@ -160,7 +169,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("mcp")
-                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision/physics")
+                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section")
                 .arg(
                     Arg::new("root")
                         .long("root")

@@ -673,6 +673,10 @@ impl App {
                     color,
                     result,
                 } => match result {
+                    // 嚴格布林（0.37.0）：結果非實體／有壞面／空體積就回滾不提交。
+                    Ok(out) if out.solids == 0 || out.bad_faces > 0 || out.mesh.volume.abs() <= 1e-9 => {
+                        self.set_err(self.tr("err.boolean.strict_rollback").to_owned());
+                    }
                     Ok(out) => {
                         let k = geom_key(&geom);
                         self.meshes.insert(k, out.mesh);
@@ -697,6 +701,9 @@ impl App {
                 } => {
                     let meta = self.pending_bools.remove(&request_id);
                     match result {
+                        Ok(res) if !res.volume.is_finite() || res.volume <= 1e-9 => {
+                            self.set_err(self.tr("err.boolean.strict_rollback").to_owned());
+                        }
                         Ok(res) => {
                             let (t, color) =
                                 meta.unwrap_or((Transform::default(), "#5897d6".into()));

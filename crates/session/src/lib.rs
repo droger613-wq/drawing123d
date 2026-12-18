@@ -3655,7 +3655,30 @@ impl Session {
         if geom.has_mesh() {
             return Err("含網格物件請走 mesh_boolean 路徑".into());
         }
-        let _ = kernel.mesh(&geom)?;
+        // 嚴格布林（0.37.0）：結果超出運算元體積界限就回滾，文件不變。
+        let operand_volumes: Vec<f64> = match &geom {
+            Geom::Bool { groups, .. } => {
+                let mut vols = Vec::with_capacity(groups.len());
+                for g in groups {
+                    let mut sum = 0.0;
+                    for o in g {
+                        let det = glam::DMat4::from_cols_array(&o.m).determinant().abs();
+                        sum += kernel.mesh(&o.geom)?.mesh.volume.abs() * det;
+                    }
+                    vols.push(sum);
+                }
+                vols
+            }
+            _ => Vec::new(),
+        };
+        let out = kernel.mesh(&geom)?;
+        geom::strict_boolean_check(
+            op,
+            &operand_volumes,
+            out.mesh.volume.abs(),
+            out.solids,
+            out.bad_faces,
+        )?;
         self.history.push(&self.doc.to_data());
         let nid = self.doc.commit_boolean(op, &ids, geom, t, color, mat);
         self.selection = vec![nid];

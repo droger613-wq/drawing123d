@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.36.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.37.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -151,3 +151,9 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 ## 0.36.0 CPU 擬真算繪與 MP4 匯出
 
 動畫可逐格以 CPU 路徑追蹤算繪（BVH、陰影、反射反彈、ACES）並匯出 MP4 影片：動畫面板「匯出 MP4（CPU 擬真）」按鈕（選段落、幀率、尺寸、取樣數，桌面背景算繪可取消），或 CLI `drawing123d-cli frames <file> --clip <段落> --out <資料夾> --format mp4 --engine cpu --spp 16`；`--format png --engine cpu` 則輸出擬真 PNG 連續圖。單張圖也可以 CPU 擬真渲染：截圖對話框按「單張圖 CPU 擬真渲染（PNG）」選尺寸與取樣數（桌面背景算繪），或 CLI `drawing123d-cli snapshot <file> --out <png> --engine cpu --spp 16`（MCP `snapshot` 同步 `engine`／`spp`）。GPU 渲染預覽維持即時互動出圖。MP4 為 Motion JPEG 封裝（全關鍵格），VLC／ffmpeg 可播，檔案較 H.264 大。
+
+## 0.37.0 分析三項
+
+- **剖面查詢 section**：指定高度（或 X／Y 軸平面）切面，逐物件回閉合 loop 頂點、扣洞淨面積與周長（網格近似）。AI 面板「剖面查詢」按鈕（填高度 Z），或 CLI `drawing123d-cli section <file> --axis z --offset <mm>`（MCP `section` 工具同步）。
+- **嚴格布林回滾**：布林結果必須落在運算元體積界限內、是實體且無壞面；超出界限（疑似核心移動工具的近似結果）直接失敗回滾，文件不變，不產生近似結果。
+- **接觸圖 lint**：`lint` 報告新增 `contacts`，可見實體兩兩分類 INTERSECTING（交集體積）／CONTACT（距離 ≤ contact_tol，預設 0.01mm）／NEAR_GAP（≤ near_gap，預設 1.0mm）／DISJOINT，附最小距離與交集體積；CLI `--near-gap`／`--contact-tol` 可調，AI 面板檢查結果同步顯示。

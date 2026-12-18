@@ -3,7 +3,7 @@ mod output;
 
 use automation::{
     Api, ApiError, Code, CollisionArgs, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction,
-    MaterialArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs, SnapshotArgs,
+    MaterialArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs, SectionArgs, SnapshotArgs,
 };
 use std::process::ExitCode;
 
@@ -80,7 +80,14 @@ fn main() -> ExitCode {
             } else {
                 None
             },
+            near_gap: m.get_one::<f64>("near_gap").copied(),
+            contact_tol: m.get_one::<f64>("contact_tol").copied(),
             strict: m.get_flag("strict"),
+        }),
+        "section" => api.section(&SectionArgs {
+            file: text("file"),
+            axis: m.get_one::<String>("axis").cloned(),
+            offset: m.get_one::<f64>("offset").copied().unwrap_or(0.0),
         }),
         "ops" => api.ops(&OpsArgs {
             name: m.get_one::<String>("name").cloned(),

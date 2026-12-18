@@ -7,6 +7,7 @@
 //! 與 ApiError 訊息一致）；面板顯示時以 `lint.<rule>.label`
 //! i18n key 在地化（見 assets/locales）。
 
+use crate::analysis::{classify_contact, mesh_distance, ContactPair};
 use crate::args::LintArgs;
 use crate::project;
 use crate::topology::{self, round6, FaceInfo};
@@ -68,6 +69,10 @@ pub struct LintOptions {
     /// 干涉布林：`None` 自動（實體數 ≤ INTERFERENCE_AUTO_MAX 才跑）、
     /// `Some(true)` 一律跑、`Some(false)` 不跑（只做 bbox 提示）。
     pub interference: Option<bool>,
+    /// 接觸圖 NEAR_GAP 門檻（mm）。
+    pub near_gap: f64,
+    /// 接觸圖 CONTACT 距離容差（mm）。
+    pub contact_tol: f64,
 }
 
 impl Default for LintOptions {
@@ -80,6 +85,8 @@ impl Default for LintOptions {
             tiny_face_area: 0.01,
             short_edge: 0.05,
             interference: None,
+            near_gap: 1.0,
+            contact_tol: 0.01,
         }
     }
 }
@@ -95,6 +102,8 @@ impl LintOptions {
             tiny_face_area: a.tiny_face_area.unwrap_or(d.tiny_face_area),
             short_edge: a.short_edge.unwrap_or(d.short_edge),
             interference: a.interference,
+            near_gap: a.near_gap.unwrap_or(d.near_gap),
+            contact_tol: a.contact_tol.unwrap_or(d.contact_tol),
         };
         for (field, v) in [
             ("min_wall", opts.min_wall),
@@ -103,6 +112,8 @@ impl LintOptions {
             ("min_chamfer_d", opts.min_chamfer_d),
             ("tiny_face_area", opts.tiny_face_area),
             ("short_edge", opts.short_edge),
+            ("near_gap", opts.near_gap),
+            ("contact_tol", opts.contact_tol),
         ] {
             if !v.is_finite() || v < 0.0 {
                 return Err(ApiError::new(
@@ -124,6 +135,8 @@ impl LintOptions {
             "tiny_face_area": self.tiny_face_area,
             "short_edge": self.short_edge,
             "interference": self.interference,
+            "near_gap": self.near_gap,
+            "contact_tol": self.contact_tol,
         })
     }
 }
@@ -184,6 +197,8 @@ pub struct LintReport {
     /// 沒跑的檢查與原因，讓呼叫端知道檢查範圍。
     pub skipped: Vec<LintSkipped>,
     pub options: Value,
+    /// 接觸圖（0.37.0）：可見實體兩兩分類。
+    pub contacts: Vec<ContactPair>,
     pub note: &'static str,
 }
 
@@ -246,6 +261,7 @@ struct CheckedSolid {
     geom: Geom,
     world: DMat4,
     bbox: Option<geom::BBox>,
+    tris: Vec<[DVec3; 3]>,
 }
 
 /// 核心檢查（純函式式：只讀 doc、借 kernel 量測）。
@@ -359,6 +375,7 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
         check_geom_params(&geom_owned, opts, obj, &name, &mut sink);
 
         let mut bbox = None;
+        let mut solid_tris: Vec<[DVec3; 3]> = Vec::new();
         match kernel.mesh(&flat.geom) {
             Err(msg) => sink.push(
                 "mesh_failed",
@@ -423,6 +440,7 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
                 }
 
                 let tris = world_triangles(mesh, &flat.world);
+                solid_tris = tris.clone();
                 if out.solids >= 1 && volume > 0.0 && !tris.is_empty() {
                     let report = geom::stl::check_watertight(&tris_f32(&tris), watertight_tol(&tris));
                     if !report.watertight {
@@ -509,6 +527,7 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
             geom: geom_owned,
             world: flat.world,
             bbox,
+            tris: solid_tris,
         });
     }
 
@@ -533,7 +552,7 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
     }
 
     // ---- bbox 重疊＋干涉（第二期）----
-    check_pairs(&solids, kernel, opts, &mut sink, &mut skipped);
+    let contacts = check_pairs(&solids, kernel, opts, &mut sink, &mut skipped);
 
     sink.issues.sort_by_key(|i| i.severity.rank());
     let summary = LintSummary {
@@ -547,6 +566,7 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
         checked_objects,
         skipped,
         options: opts.to_json(),
+        contacts,
         note: "Measurements are approximate (mesh-based). Lint only reports; it never blocks saving or exporting.",
     }
 }
@@ -712,25 +732,92 @@ fn check_pairs<K: GeometryKernel>(
     opts: &LintOptions,
     sink: &mut IssueSink,
     skipped: &mut Vec<LintSkipped>,
-) {
+) -> Vec<ContactPair> {
     let visible: Vec<&CheckedSolid> =
         solids.iter().filter(|s| !s.hidden && s.bbox.is_some()).collect();
-    let mut overlapping: Vec<(&CheckedSolid, &CheckedSolid)> = Vec::new();
+    let enabled = opts.interference.unwrap_or(visible.len() <= INTERFERENCE_AUTO_MAX);
+    let mut contacts = Vec::new();
+    let mut any_overlap = false;
     for i in 0..visible.len() {
         for j in (i + 1)..visible.len() {
             let (a, b) = (visible[i], visible[j]);
             let (ba, bb) = (a.bbox.unwrap(), b.bbox.unwrap());
             let overlaps = (0..3).all(|k| ba.min[k].max(bb.min[k]) < ba.max[k].min(bb.max[k]) - 1e-6);
+            let bbox_gap = (0..3)
+                .map(|k| (ba.min[k] - bb.max[k]).max(bb.min[k] - ba.max[k]).max(0.0))
+                .fold(0.0f64, |acc, g| acc + g * g)
+                .sqrt();
+            // 距離：bbox 間隙已超過 NEAR_GAP 時用它當下界（DISJOINT 夠用），
+            // 其餘算網格最小距離。
+            let distance = if bbox_gap > opts.near_gap {
+                bbox_gap
+            } else {
+                mesh_distance(&a.tris, &b.tris, opts.near_gap.max(opts.contact_tol))
+            };
+            let mut volume: Option<f64> = None;
             if overlaps {
-                overlapping.push((a, b));
+                any_overlap = true;
+                let obj = Some((a.id.as_str(), a.name.as_str()));
+                if !enabled {
+                    sink.push(
+                        "bbox_overlap",
+                        Severity::Info,
+                        obj,
+                        format!("Bounding boxes of '{}' and '{}' overlap (possible interference)", a.name, b.name),
+                        None,
+                        None,
+                        "Enable the interference check to confirm whether the solids actually intersect.",
+                    );
+                } else {
+                    let groups = vec![
+                        vec![(a.world.to_cols_array(), a.geom.clone())],
+                        vec![(b.world.to_cols_array(), b.geom.clone())],
+                    ];
+                    match kernel.mesh_boolean(BoolOp::Common, &groups) {
+                        Ok(res) => {
+                            volume = Some(round6(res.volume));
+                            if res.volume > 1e-6 {
+                                sink.push(
+                                    "interference",
+                                    Severity::Warning,
+                                    obj,
+                                    format!(
+                                        "Solids '{}' and '{}' interfere (intersection volume approximately {:.3} mm^3)",
+                                        a.name, b.name, res.volume
+                                    ),
+                                    Some(res.volume),
+                                    Some(0.0),
+                                    "Move, resize, or boolean-merge the solids if the overlap is not intentional.",
+                                );
+                            }
+                        }
+                        Err(_) => sink.push(
+                            "bbox_overlap",
+                            Severity::Info,
+                            obj,
+                            format!(
+                                "Bounding boxes of '{}' and '{}' overlap; interference could not be confirmed (boolean failed, e.g. touching or non-watertight)",
+                                a.name, b.name
+                            ),
+                            None,
+                            None,
+                            "Inspect the pair visually or with query; touching faces and separated solids look the same to the boolean.",
+                        ),
+                    }
+                }
             }
+            contacts.push(ContactPair {
+                a_id: a.id.clone(),
+                a_name: a.name.clone(),
+                b_id: b.id.clone(),
+                b_name: b.name.clone(),
+                class: classify_contact(volume, distance, opts.contact_tol, opts.near_gap),
+                distance_mm: round6(distance),
+                overlap_volume_mm3: volume,
+            });
         }
     }
-    if overlapping.is_empty() {
-        return;
-    }
-    let enabled = opts.interference.unwrap_or(visible.len() <= INTERFERENCE_AUTO_MAX);
-    if !enabled {
+    if any_overlap && !enabled {
         skipped.push(LintSkipped {
             check: "interference",
             reason: match opts.interference {
@@ -743,52 +830,7 @@ fn check_pairs<K: GeometryKernel>(
             },
         });
     }
-    for (a, b) in overlapping {
-        let obj = Some((a.id.as_str(), a.name.as_str()));
-        if !enabled {
-            sink.push(
-                "bbox_overlap",
-                Severity::Info,
-                obj,
-                format!("Bounding boxes of '{}' and '{}' overlap (possible interference)", a.name, b.name),
-                None,
-                None,
-                "Enable the interference check to confirm whether the solids actually intersect.",
-            );
-            continue;
-        }
-        let groups = vec![
-            vec![(a.world.to_cols_array(), a.geom.clone())],
-            vec![(b.world.to_cols_array(), b.geom.clone())],
-        ];
-        match kernel.mesh_boolean(BoolOp::Common, &groups) {
-            Ok(res) if res.volume > 1e-6 => sink.push(
-                "interference",
-                Severity::Warning,
-                obj,
-                format!(
-                    "Solids '{}' and '{}' interfere (intersection volume approximately {:.3} mm^3)",
-                    a.name, b.name, res.volume
-                ),
-                Some(res.volume),
-                Some(0.0),
-                "Move, resize, or boolean-merge the solids if the overlap is not intentional.",
-            ),
-            Ok(_) => {} // 交集體積近零：接觸或僅 bbox 重疊，不報
-            Err(_) => sink.push(
-                "bbox_overlap",
-                Severity::Info,
-                obj,
-                format!(
-                    "Bounding boxes of '{}' and '{}' overlap; interference could not be confirmed (boolean failed, e.g. touching or non-watertight)",
-                    a.name, b.name
-                ),
-                None,
-                None,
-                "Inspect the pair visually or with query; touching faces and separated solids look the same to the boolean.",
-            ),
-        }
-    }
+    contacts
 }
 
 /// 世界座標三角形清單。

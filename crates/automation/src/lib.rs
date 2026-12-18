@@ -1,5 +1,6 @@
 //! CLI 與 MCP 共用的程式介面。每個請求是一個方法，回傳 JSON；這裡不印任何東西。
 
+pub mod analysis;
 pub mod args;
 pub mod batch;
 pub mod catalog;

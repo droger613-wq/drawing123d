@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.36.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.37.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -151,3 +151,9 @@ Drawing123D is led by Droger, with implementation assistance from Claude, Gemini
 ## 0.36.0 CPU realistic rendering and MP4 export
 
 Animation clips can be rendered frame by frame with CPU path tracing (BVH, shadows, reflection bounces, ACES) and exported as MP4 video: the "Export MP4 (CPU realistic)" button in the animation panel (clip, frame rate, size, samples; background rendering with cancel on desktop), or via CLI `drawing123d-cli frames <file> --clip <clip> --out <folder> --format mp4 --engine cpu --spp 16`. `--format png --engine cpu` writes path-traced PNG frames. A single image can also be CPU-rendered: in the screenshot dialog choose "Single-image CPU realistic render (PNG)" and set size/samples (background on desktop), or CLI `drawing123d-cli snapshot <file> --out <png> --engine cpu --spp 16` (MCP `snapshot` mirrors `engine`/`spp`). GPU render preview remains the interactive path. MP4 uses Motion JPEG packaging (all keyframes), playable in VLC/ffmpeg, larger than H.264.
+
+## 0.37.0 Analysis trio
+
+- **Section query**: cut with an axis plane (default z = height); per object, closed loops, net area (holes subtracted) and perimeter (mesh-based, approximate). AI panel "Section query" button, or CLI `drawing123d-cli section <file> --axis z --offset <mm>` (MCP `section` tool in sync).
+- **Strict boolean rollback**: boolean results must stay within operand volume bounds, be a solid, and have no bad faces; out-of-bounds (likely tool-shifted approximate) results fail and roll back, leaving the document unchanged.
+- **Contact-graph lint**: the `lint` report gains `contacts`, classifying visible solid pairs as INTERSECTING / CONTACT (distance <= contact_tol, default 0.01mm) / NEAR_GAP (<= near_gap, default 1.0mm) / DISJOINT, with min distance and overlap volume; CLI `--near-gap` / `--contact-tol` tune it.

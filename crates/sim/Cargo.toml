@@ -1,6 +1,6 @@
 [package]
 name = "sim"
-version = "0.36.0"
+version = "0.37.0"
 edition = "2024"
 
 # P1 碰撞（0.33.0）：Parry 只關在這個 crate，公開介面只有 f64 與 [f64; 16] 矩陣，
@@ -8,5 +8,5 @@ edition = "2024"
 [dependencies]
 glam = { workspace = true }
 parry3d-f64 = "=0.31.1"
-# P2 物理（0.36.0）：Rapier 剛體引擎，同樣只關在這個 crate。
+# P2 物理（0.37.0）：Rapier 剛體引擎，同樣只關在這個 crate。
 rapier3d-f64 = "=0.36.1"
