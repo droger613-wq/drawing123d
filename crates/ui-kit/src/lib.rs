@@ -295,8 +295,8 @@ pub fn num_field_value(
     let mut edit_resp = None;
     ui.push_id(salt, |ui| {
         ui.horizontal(|ui| {
-            let buf_id = ui.id().with("num_field_value_buf");
-            let focus_id = ui.id().with("num_field_value_focus");
+            let buf_id = ui.scope_id().with("num_field_value_buf");
+            let focus_id = ui.scope_id().with("num_field_value_focus");
             let was_focused = ui.data_mut(|d| d.get_temp::<bool>(focus_id).unwrap_or(false));
             // 焦點中保留使用者輸入；未焦點（或剛取消／確認完）顯示目前值。
             let mut buf = if was_focused {
