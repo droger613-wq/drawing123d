@@ -6,7 +6,6 @@ mod anim;
 mod anim_ctrl;
 mod anim_export_ui;
 mod anim_frames;
-mod anim_path;
 mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;

@@ -4,11 +4,12 @@
 //! 所以 CLI／MCP 與桌面、網頁版的行為與存檔一致，每次確認都是一個復原步驟。
 //! 數值欄位先改編輯草稿，拖曳放開、按 Enter 或離開欄位才寫回文件。
 //! 本模組只放子模組宣告與跨檔共用的小工具；面板本體在 `panel`，
-//! 時間軸在 `timeline`，碰撞／物理／爆炸分別在同名子模組。
+//! 時間軸在 `timeline`，碰撞／物理／爆炸／路徑分別在同名子模組。
 
 mod collision_ui;
 mod explode_ui;
 mod panel;
+pub(crate) mod path_ui;
 mod physics_ui;
 mod timeline;
 
