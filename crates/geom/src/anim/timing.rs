@@ -122,8 +122,20 @@ pub fn scale_clip_to_duration(clip: &mut AnimClip, new_total: f64) -> bool {
             if valid_delay(a.delay) {
                 a.delay *= k;
             }
-            if let ActionKind::Group { children } = &mut a.kind {
-                scale_list(children, k);
+            match &mut a.kind {
+                ActionKind::Group { children } => scale_list(children, k),
+                // 物理烘焙的取樣軌：鍵時刻也要同比例縮放，否則求值用
+                // p*duration 查原鍵時刻，動作會提早結束或被夾在末鍵（0.38.1）。
+                ActionKind::Sampled { tracks } => {
+                    for tr in tracks {
+                        for key in &mut tr.keys {
+                            if key.t.is_finite() {
+                                key.t *= k;
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -360,5 +372,45 @@ mod tests {
         assert_eq!(clip.actions[1].delay, 0.5);
         assert!(!scale_clip_to_duration(&mut clip, 0.0));
         assert_eq!(clip_duration(&clip), 2.0);
+    }
+
+    #[test]
+    fn scale_clip_scales_sampled_key_times() {
+        // 物理烘焙段落改秒數（0.38.1）：取樣鍵時刻跟著等比例縮放。
+        use crate::anim::{SampledKey, SampledTrack};
+        let mut sampled = mv("phys", 2.0, StartRule::AfterPrevious, 0.0);
+        sampled.kind = ActionKind::Sampled {
+            tracks: vec![SampledTrack {
+                target: AnimTarget::node("a"),
+                keys: vec![
+                    SampledKey {
+                        t: 0.0,
+                        world: crate::anim::math::IDENTITY,
+                    },
+                    SampledKey {
+                        t: 1.0,
+                        world: crate::anim::math::IDENTITY,
+                    },
+                    SampledKey {
+                        t: 2.0,
+                        world: crate::anim::math::IDENTITY,
+                    },
+                ],
+            }],
+        };
+        let mut clip = AnimClip {
+            id: "c".into(),
+            name: "c".into(),
+            actions: vec![sampled],
+            start_poses: vec![],
+            play: Default::default(),
+        };
+        assert!(scale_clip_to_duration(&mut clip, 4.0));
+        assert_eq!(clip_duration(&clip), 4.0);
+        let ActionKind::Sampled { tracks } = &clip.actions[0].kind else {
+            panic!("應為 sampled");
+        };
+        let times: Vec<f64> = tracks[0].keys.iter().map(|k| k.t).collect();
+        assert_eq!(times, vec![0.0, 2.0, 4.0]);
     }
 }

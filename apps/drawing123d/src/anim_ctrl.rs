@@ -81,6 +81,9 @@ pub(crate) struct AnimState {
     /// 播放用時鐘（循環、往返時會超過段落長度）。
     clock: f64,
     pub(crate) playing: bool,
+    /// 關閉「接續播放下一段」時為真（0.38.1）；預設 false＝接續播放開啟，
+    /// 段落播完（播一次模式）自動依清單順序播下一段、跳過 0 秒空段落。
+    pub(crate) play_next_off: bool,
     /// 是否以動畫姿態顯示（播放、拖時間軸時為真；「歸位」或改模型後回到模型位置）。
     pub(crate) previewing: bool,
     pub(crate) rec: Option<Recorder>,
@@ -591,8 +594,37 @@ impl App {
             let mode = clip.play.loop_mode;
             self.anim.t = clip_time(mode, total, self.anim.clock);
             if mode == LoopMode::Once && self.anim.clock >= total {
-                self.anim.playing = false;
-                self.anim.t = total;
+                // 接續播放下一段（0.38.1，預設開啟）：依段落清單順序找
+                // 下一段非空段落直接接著播（跳過 0 秒空段落），例如物理
+                // 烘焙段播完自動接下一段；沒有下一段才停在終點。
+                let next = if self.anim.play_next_off {
+                    None
+                } else {
+                    let clips = &self.session.doc.anim_clips;
+                    clips
+                        .iter()
+                        .position(|c| c.id == clip.id)
+                        .and_then(|i| {
+                            clips[i + 1..]
+                                .iter()
+                                .find(|c| clip_duration(c) > 1e-9)
+                                .map(|c| c.id.clone())
+                        })
+                };
+                match next {
+                    Some(next_id) => {
+                        let overflow = (self.anim.clock - total).max(0.0);
+                        self.anim.clip = Some(next_id);
+                        self.anim.sel.clear();
+                        self.anim.clock = overflow;
+                        self.anim.t = overflow;
+                        self.anim.previewing = true;
+                    }
+                    None => {
+                        self.anim.playing = false;
+                        self.anim.t = total;
+                    }
+                }
             }
             ctx.request_repaint();
         }
@@ -779,6 +811,15 @@ impl App {
                 self.exec(Command::UpsertAnimClip { clip: c });
             }
         });
+        // 接續播放下一段（0.38.1）：預設開啟，入口常駐可見。
+        let mut play_next = !self.anim.play_next_off;
+        if ui
+            .checkbox(&mut play_next, self.tr("panel.anim.play_next"))
+            .on_hover_text(self.tr("panel.anim.play_next_tip"))
+            .changed()
+        {
+            self.anim.play_next_off = !play_next;
+        }
         let mut t = self.anim.t;
         let resp = ui.add(
             egui::Slider::new(&mut t, 0.0..=total.max(1e-6))
