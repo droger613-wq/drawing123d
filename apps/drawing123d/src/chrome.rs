@@ -621,7 +621,7 @@ impl App {
                     )
                     .sep(),
                     tool(
-                        "measure",
+                        "section",
                         "tool.section.label",
                         "tool.section.tip",
                         Act::SectionQuery,
