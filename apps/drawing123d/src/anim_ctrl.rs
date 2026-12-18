@@ -132,6 +132,8 @@ pub(crate) struct AnimState {
         Option<std::sync::mpsc::Receiver<Result<automation::physics::PhysicsOutcome, String>>>,
     /// 這次模擬完成後是否烘焙寫入（false = 只預覽）。
     pub(crate) physics_bake_pending: bool,
+    /// 這次烘焙是否加入目前段落最後（false = 烘焙成新段落）。
+    pub(crate) physics_append_pending: bool,
     /// 預覽中的烘焙段落（in-memory，未存入文件）。
     pub(crate) physics_preview: Option<AnimClip>,
     /// 爆炸方向箭頭顯示開關（0.33.5）與選取的箭頭 (組裝 id, 物件 id)。

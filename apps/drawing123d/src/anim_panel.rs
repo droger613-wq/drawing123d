@@ -495,13 +495,13 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.label(self.tr("panel.anim.physics_duration"));
             let mut dur = setup.duration;
-            let r = ui.add(
+            let r = ui.push_id("physics_duration", |ui| ui.add(
                 egui::DragValue::new(&mut dur)
                     .range(0.1..=600.0)
                     .speed(0.1)
                     .fixed_decimals(2)
                     .suffix(" s"),
-            );
+            )).inner;
             if confirmed(&r) && (dur - setup.duration).abs() > 1e-9 {
                 let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
                 s2.duration = dur;
@@ -514,13 +514,13 @@ impl App {
             ui.label(self.tr("panel.anim.physics_gravity"));
             let raw_pct = -setup.gravity[2] / 9810.0 * 100.0;
             let mut pct = raw_pct.clamp(0.0, 500.0);
-            let r = ui.add(
+            let r = ui.push_id("physics_gravity_pct", |ui| ui.add(
                 egui::DragValue::new(&mut pct)
                     .range(0.0..=500.0)
                     .speed(1.0)
                     .fixed_decimals(0)
                     .suffix(" %"),
-            );
+            )).inner;
             if confirmed(&r) && (pct - raw_pct).abs() > 1e-9 {
                 let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
                 s2.gravity = [0.0, 0.0, -9810.0 * pct / 100.0];
@@ -532,12 +532,12 @@ impl App {
             // `anim_physics_start`）。
             ui.label(self.tr("panel.anim.physics_restitution"));
             let mut restitution = shown_restitution;
-            let r = ui.add(
+            let r = ui.push_id("physics_restitution", |ui| ui.add(
                 egui::DragValue::new(&mut restitution)
                     .range(0.0..=1.0)
                     .speed(0.05)
                     .fixed_decimals(2),
-            );
+            )).inner;
             if confirmed(&r) && (restitution - shown_restitution).abs() > 1e-9 {
                 self.anim.physics_restitution = restitution;
                 if !setup.bodies.is_empty() {
@@ -675,7 +675,7 @@ impl App {
                     .request_repaint_after(std::time::Duration::from_millis(100));
             });
         }
-        let mut start: Option<bool> = None;
+        let mut start: Option<u8> = None;
         ui.horizontal_wrapped(|ui| {
             let preview_label = if running {
                 self.tr("panel.anim.physics_running")
@@ -686,7 +686,7 @@ impl App {
                 .add_enabled(!running, egui::Button::new(preview_label))
                 .clicked()
             {
-                start = Some(false);
+                start = Some(0);
             }
             if ui
                 .add_enabled(
@@ -695,7 +695,19 @@ impl App {
                 )
                 .clicked()
             {
-                start = Some(true);
+                start = Some(1);
+            }
+            // 「加入段落」：模擬結果接在目前段落最後（仿爆炸圖）；
+            // 還沒有段落時等同烘焙成新段落。
+            if ui
+                .add_enabled(
+                    !running,
+                    egui::Button::new(RichText::new(self.tr("panel.anim.physics_append")).strong()),
+                )
+                .on_hover_text(self.tr("panel.anim.physics_append_tip"))
+                .clicked()
+            {
+                start = Some(2);
             }
         });
         if let Some(lines) = &self.anim.physics_lines {
@@ -739,12 +751,12 @@ impl App {
             }
             self.exec(Command::SetPhysics { setup: s2 });
         }
-        if let Some(bake) = start {
-            self.anim_physics_start(bake);
+        if let Some(mode) = start {
+            self.anim_physics_start(mode);
         }
     }
 
-    fn anim_physics_start(&mut self, bake: bool) {
+    fn anim_physics_start(&mut self, mode: u8) {
         // 預覽播放時收起反彈方向箭頭，避免箭頭停在原位誤導。
         self.anim.physics_bounce_edit = None;
         self.anim.physics_bounce_ring_drag = None;
@@ -756,7 +768,8 @@ impl App {
         }
         let ctl = std::sync::Arc::new(automation::collision::Control::default());
         self.anim.physics_ctl = Some(ctl.clone());
-        self.anim.physics_bake_pending = bake;
+        self.anim.physics_bake_pending = mode != 0;
+        self.anim.physics_append_pending = mode == 2;
         let opts = automation::physics::PhysicsOptions {
             setup: Some(setup),
             duration: None,
@@ -816,12 +829,42 @@ impl App {
         self.anim.playing = true;
         if self.anim.physics_bake_pending {
             self.anim.physics_preview = None;
-            let clip_id = outcome.clip.id.clone();
             self.exec(Command::SetPhysics {
                 setup: outcome.setup,
             });
-            self.exec(Command::UpsertAnimClip { clip: outcome.clip });
-            self.anim.clip = Some(clip_id);
+            // 加入段落：把模擬動作接在目前段落最後（清舊碰撞停點，
+            // 比照追加動作）；沒有目前段落時烘焙成新段落。
+            let current = if self.anim.physics_append_pending {
+                self.anim_clip()
+            } else {
+                None
+            };
+            match current {
+                Some(mut clip) => {
+                    let clip_id = clip.id.clone();
+                    for mut a in outcome.clip.actions {
+                        // 動作 id 唯一化，避免重複加入時撞名。
+                        let base = a.id.clone();
+                        let mut n = 2;
+                        while clip.actions.iter().any(|x| x.id == a.id) {
+                            a.id = format!("{base}-{n}");
+                            n += 1;
+                        }
+                        a.start = geom::anim::StartRule::AfterPrevious;
+                        a.delay = 0.0;
+                        clip.actions.push(a);
+                    }
+                    clip.play.stop_at = None;
+                    self.exec(Command::UpsertAnimClip { clip });
+                    self.anim.clip = Some(clip_id);
+                }
+                None => {
+                    let clip_id = outcome.clip.id.clone();
+                    self.exec(Command::UpsertAnimClip { clip: outcome.clip });
+                    self.anim.clip = Some(clip_id);
+                }
+            }
+            self.anim.physics_append_pending = false;
         } else {
             self.anim.physics_preview = Some(outcome.clip);
         }
