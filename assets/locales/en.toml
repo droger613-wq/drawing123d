@@ -3002,11 +3002,28 @@ check_failed = "Update check failed: {error}"
 
 [analysis]
 section = "Section query"
-section_z = "Section height Z (mm)"
+section_z = "Section height Z"
+section_run = "Query"
 section_result = "Section: {objects} objects, total area {area} mm², total perimeter {perimeter} mm"
+contact_check = "Contact check"
+contact_run = "Run check"
+contact_hint = "Check whether each pair of objects overlaps, touches, is near, or is apart"
+contact_empty = "No object pairs to check (needs at least two visible solids)"
+contact_intersecting = "Overlapping"
+contact_touching = "Touching"
+contact_near_gap = "Near"
+contact_disjoint = "Apart"
 
 [err.boolean]
 strict_rollback = "Strict boolean: invalid result (not a solid / bad faces / empty), rolled back; document unchanged"
+
+[tool.section]
+label = "Section query"
+tip = "Section query: cut at height Z, show area and perimeter"
+
+[tool.contact]
+label = "Contact check"
+tip = "Contact check: classify each object pair as overlapping / touching / near / apart"
 
 [tool.mesh_modeling]
 label = "Mesh modeling"

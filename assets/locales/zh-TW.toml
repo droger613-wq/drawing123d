@@ -3002,11 +3002,28 @@ check_failed = "檢查更新失敗：{error}"
 
 [analysis]
 section = "剖面查詢"
-section_z = "剖面高度 Z (mm)"
+section_z = "剖面高度 Z"
+section_run = "查詢"
 section_result = "剖面：{objects} 個物件，總面積 {area} mm²，總周長 {perimeter} mm"
+contact_check = "接觸檢查"
+contact_run = "開始檢查"
+contact_hint = "檢查每兩個物件是重疊、碰到、接近還是有分開"
+contact_empty = "沒有可檢查的物件配對（需要至少兩個可見實體）"
+contact_intersecting = "重疊"
+contact_touching = "碰到"
+contact_near_gap = "接近"
+contact_disjoint = "分開"
 
 [err.boolean]
 strict_rollback = "嚴格布林：結果不合規（非實體／壞面／空體積），已回滾，文件未變更"
+
+[tool.section]
+label = "剖面查詢"
+tip = "剖面查詢：指定高度 Z 切面，顯示面積與周長"
+
+[tool.contact]
+label = "接觸檢查"
+tip = "接觸檢查：每兩個物件重疊／碰到／接近／分開分類"
 
 [tool.mesh_modeling]
 label = "網格造型"
