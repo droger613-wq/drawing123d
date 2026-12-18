@@ -155,7 +155,9 @@ pub fn command() -> Command {
                 .about("剖面查詢（0.37.0）：指定軸向平面切面的 loop、面積與周長（網格近似）")
                 .arg(file_arg())
                 .arg(Arg::new("axis").long("axis").value_parser(["x", "y", "z"]).help("剖面軸，預設 z（指定高度）"))
-                .arg(num_arg("offset", "offset", "平面在該軸座標 mm，預設 0")),
+                .arg(num_arg("offset", "offset", "平面在該軸座標 mm，預設 0"))
+                .arg(Arg::new("out").long("out").value_name("檔案").help("匯出剖面 2D 圖檔 .svg／.dxf（mm，含孔洞）"))
+                .arg(force_arg()),
         )
         .subcommand(
             Command::new("model")

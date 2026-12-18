@@ -56,6 +56,13 @@ impl Icons {
             paint_mesh_modeling(ui, rect, alpha);
             return;
         }
+        // 「剖面顯示」同理不在圖集裡（0.38.2）：原本借用測量尺
+        // "measure" 圖示，看不出剖面；改向量繪製方塊被平面切開、
+        // 橘紅矩形剖面輪廓（比照剖面顯示的截面填色與外框）。
+        if name == "section" {
+            paint_section(ui, rect, alpha);
+            return;
+        }
         let Some(i) = NAMES.iter().position(|n| *n == name) else { return };
         let (col, row) = ((i as u32 % COLS) as f32, (i as u32 / COLS) as f32);
         let uv = Rect::from_min_max(
@@ -205,6 +212,36 @@ fn paint_mesh_modeling(ui: &Ui, rect: Rect, alpha: f32) {
     };
     badge(0.58, Color32::from_rgb(243, 156, 44), true);
     badge(0.86, Color32::from_rgb(95, 125, 158), false);
+}
+
+/// 「剖面顯示」圖示的面：等角方塊（被剖切的物件）。
+fn section_faces(rect: Rect, alpha: f32) -> Vec<(Vec<egui::Pos2>, Color32)> {
+    let rgb = |r, g, b| Color32::from_rgb(r, g, b).gamma_multiply(alpha);
+    cube_faces(rect, 0.50, 0.52, 0.38, [rgb(207, 228, 247), rgb(106, 169, 224), rgb(74, 134, 197)])
+}
+
+/// 剖切平面：穿過方塊的直立矩形（透視下為平行四邊形），
+/// 頂點落在 `rect` 內，上下超出方塊表示切面。
+fn section_plane(rect: Rect) -> Vec<egui::Pos2> {
+    let u = rect.width().min(rect.height());
+    let at = |x: f32, y: f32| pos2(rect.left() + x * u, rect.top() + y * u);
+    vec![at(0.36, 0.10), at(0.66, 0.24), at(0.66, 0.90), at(0.36, 0.76)]
+}
+
+fn paint_section(ui: &Ui, rect: Rect, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let outline = Color32::from_rgb(29, 58, 95).gamma_multiply(alpha);
+    let stroke = Stroke::new((u * 0.04).max(1.0), outline);
+    for (pts, fill) in section_faces(rect, alpha) {
+        ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+    }
+    // 橘紅矩形剖面：半透明橘填色＋粗橘紅外框，比照剖面顯示畫面
+    let fill = Color32::from_rgba_unmultiplied(243, 130, 44, 110).gamma_multiply(alpha);
+    let edge = Stroke::new(
+        (u * 0.075).max(1.5),
+        Color32::from_rgb(232, 84, 32).gamma_multiply(alpha),
+    );
+    ui.painter().add(egui::Shape::convex_polygon(section_plane(rect), fill, edge));
 }
 
 fn paint_make_part(ui: &Ui, rect: Rect, alpha: f32) {
@@ -364,6 +401,24 @@ mod tests {
             for p in seg {
                 assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
             }
+        }
+    }
+
+    #[test]
+    fn section_faces_and_plane_stay_inside_rect() {
+        // 向量圖示在工具列以 24px 繪製，方塊與剖面矩形不得溢出圖示矩形
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(24.0, 24.0));
+        let faces = section_faces(rect, 1.0);
+        assert_eq!(faces.len(), 3, "等角方塊三面");
+        for (pts, _) in &faces {
+            for p in pts {
+                assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
+            }
+        }
+        let plane = section_plane(rect);
+        assert_eq!(plane.len(), 4, "矩形剖面四頂點");
+        for p in &plane {
+            assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
         }
     }
 

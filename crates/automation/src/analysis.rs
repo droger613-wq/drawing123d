@@ -475,6 +475,61 @@ pub fn section_doc<K: GeometryKernel>(
     }
 }
 
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// 剖面輪廓 SVG（單位 mm；閉合 loop 以 evenodd 填色含孔洞，開放 loop 只描邊）。
+pub fn section_svg(report: &SectionReport) -> String {
+    let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for obj in &report.objects {
+        for lp in &obj.loops {
+            for p in &lp.points {
+                for k in 0..2 { min[k] = min[k].min(p[k]); max[k] = max[k].max(p[k]); }
+            }
+        }
+    }
+    if !min[0].is_finite() { min = [0.0, 0.0]; max = [1.0, 1.0]; }
+    let (w, h) = ((max[0]-min[0]).max(1e-6), (max[1]-min[1]).max(1e-6));
+    let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w:.3}mm\" height=\"{h:.3}mm\" viewBox=\"{:.3} {:.3} {w:.3} {h:.3}\">\n<title>Section {} = {:.3} mm</title>\n", min[0], -max[1], report.axis, report.offset_mm);
+    for obj in &report.objects {
+        s += &format!("<g id=\"{}\" data-name=\"{}\">\n", xml_escape(&obj.object_id), xml_escape(&obj.object_name));
+        let mut d = String::new();
+        for lp in obj.loops.iter().filter(|l| l.closed && l.points.len() >= 3) {
+            for (i, p) in lp.points.iter().enumerate() {
+                d += &format!("{}{:.3} {:.3}", if i == 0 { "M" } else { "L" }, p[0], -p[1]);
+            }
+            d += "Z";
+        }
+        if !d.is_empty() {
+            s += &format!("<path d=\"{d}\" fill=\"#f27329\" fill-opacity=\"0.55\" fill-rule=\"evenodd\" stroke=\"#c2410c\" stroke-width=\"0.2\"/>\n");
+        }
+        for lp in obj.loops.iter().filter(|l| !l.closed && l.points.len() >= 2) {
+            let pts: Vec<String> = lp.points.iter().map(|p| format!("{:.3},{:.3}", p[0], -p[1])).collect();
+            s += &format!("<polyline points=\"{}\" fill=\"none\" stroke=\"#c2410c\" stroke-width=\"0.2\"/>\n", pts.join(" "));
+        }
+        s += "</g>\n";
+    }
+    s + "</svg>\n"
+}
+
+/// 剖面輪廓 DXF（單位 mm，INSUNITS=4；每物件一圖層，閉合 loop 為閉合 LWPOLYLINE 含孔洞）。
+pub fn section_dxf(report: &SectionReport) -> String {
+    let mut s = String::from("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
+    for obj in &report.objects {
+        let layer: String = obj.object_name.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        let layer = if layer.is_empty() { "section".to_owned() } else { layer };
+        for lp in &obj.loops {
+            if lp.points.len() < 2 { continue; }
+            s += &format!("0\nLWPOLYLINE\n8\n{layer}\n90\n{}\n70\n{}\n", lp.points.len(), if lp.closed { 1 } else { 0 });
+            for p in &lp.points {
+                s += &format!("10\n{:.3}\n20\n{:.3}\n", p[0], p[1]);
+            }
+        }
+    }
+    s + "0\nENDSEC\n0\nEOF\n"
+}
+
 impl Api {
     pub fn section(&mut self, a: &SectionArgs) -> ApiResult {
         let axis = match a.axis.as_deref().unwrap_or("z") {
@@ -501,6 +556,18 @@ impl Api {
             ApiError::new(Code::Internal, format!("section report serialization failed: {e}"))
         })?;
         value["file"] = json!(loaded.path.display().to_string());
+        if let Some(out) = &a.out {
+            let path = self.paths.output(out, &["svg", "dxf"], a.force)?;
+            let text = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dxf")) {
+                section_dxf(&report)
+            } else {
+                section_svg(&report)
+            };
+            std::fs::write(&path, text).map_err(|e| {
+                ApiError::new(Code::Internal, format!("write section export failed: {e}"))
+            })?;
+            value["out"] = json!(path.display().to_string());
+        }
         Ok(value)
     }
 }
@@ -571,6 +638,26 @@ mod tests {
         let (area, per) = loop_area_perimeter(pts, true);
         assert!((area - 100.0).abs() < 1e-6, "area={area}");
         assert!((per - 40.0).abs() < 1e-6, "per={per}");
+    }
+
+    #[test]
+    fn section_svg_dxf_contain_loops_and_holes() {
+        let report = SectionReport {
+            axis: "z".into(), offset_mm: 5.0,
+            objects: vec![SectionObject {
+                object_id: "a".into(), object_name: "box 1".into(),
+                loops: vec![
+                    SectionLoop { points: vec![[0.0,0.0],[10.0,0.0],[10.0,10.0],[0.0,10.0]], area_mm2: 100.0, perimeter_mm: 40.0, closed: true },
+                    SectionLoop { points: vec![[3.0,3.0],[6.0,3.0],[6.0,6.0],[3.0,6.0]], area_mm2: 9.0, perimeter_mm: 12.0, closed: true },
+                ],
+                area_mm2: 91.0, perimeter_mm: 52.0,
+            }],
+            total_area_mm2: 91.0, total_perimeter_mm: 52.0, note: "",
+        };
+        let svg = section_svg(&report);
+        assert!(svg.contains("10.000mm") && svg.contains("evenodd") && svg.matches('M').count() >= 2, "{svg}");
+        let dxf = section_dxf(&report);
+        assert!(dxf.contains("$INSUNITS") && dxf.matches("LWPOLYLINE").count() == 2 && dxf.contains("box_1") && dxf.ends_with("EOF\n"), "{dxf}");
     }
 
     #[test]
