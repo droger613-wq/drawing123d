@@ -75,6 +75,10 @@ pub struct ExportArgs {
     /// HTML 省略時輸出全部段落。`all` 代表全部段落。
     #[serde(default)]
     pub clips: Vec<String>,
+    /// 全部段落接續匯出（0.38.1）：選取段落依清單順序合併成一段
+    /// （跳過 0 秒空段落）再匯出，HTML／GLB 只含一條接續動畫。
+    #[serde(default)]
+    pub sequence: bool,
     /// HTML 介面語言（zh-TW、en），預設 zh-TW。
     #[serde(default)]
     pub lang: Option<String>,
@@ -139,6 +143,10 @@ pub struct FramesArgs {
     /// CPU 路徑追蹤每像素取樣數，預設 16，上限 256。
     #[serde(default)]
     pub spp: Option<u32>,
+    /// 全部段落接續匯出（0.38.1）：全部段落依清單順序合併成一段
+    /// （跳過 0 秒空段落）逐格輸出，`clip` 可給 all。
+    #[serde(default)]
+    pub sequence: bool,
 }
 
 /// lint 參數：門檻省略用預設（FDM 假設，見 `lint::LintOptions`），

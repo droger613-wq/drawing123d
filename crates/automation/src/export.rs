@@ -59,9 +59,9 @@ impl Api {
             None => None,
         };
         let mut extra = Map::new();
-        let animated = matches!(ext.as_str(), "html" | "htm") || (ext == "glb" && !a.clips.is_empty());
-        if !a.clips.is_empty() && !matches!(ext.as_str(), "glb" | "html" | "htm") {
-            return Err(ApiError::new(Code::Usage, "--clip 只用於 GLB 或 HTML 匯出"));
+        let animated = matches!(ext.as_str(), "html" | "htm") || (ext == "glb" && (!a.clips.is_empty() || a.sequence));
+        if (!a.clips.is_empty() || a.sequence) && !matches!(ext.as_str(), "glb" | "html" | "htm") {
+            return Err(ApiError::new(Code::Usage, "--clip／--sequence 只用於 GLB 或 HTML 匯出"));
         }
         if animated {
             return self.export_animated(a, &path, &ext, &session.doc, &picked, unit_arg);
@@ -293,6 +293,42 @@ impl Api {
             doc.anim_clips.iter().map(|c| c.id.clone()).collect()
         } else {
             a.clips.clone()
+        };
+        // 全部段落接續匯出（0.38.1）：選取段落依清單順序合併成一段，
+        // 跳過 0 秒空段落，匯出只含一條接續動畫。
+        let merged_doc;
+        let (doc, clip_ids) = if a.sequence {
+            let selected: Vec<geom::anim::AnimClip> = doc
+                .anim_clips
+                .iter()
+                .filter(|c| clip_ids.iter().any(|id| id == &c.id || id == &c.name))
+                .cloned()
+                .collect();
+            if selected.len() != clip_ids.len() {
+                let missing = clip_ids
+                    .iter()
+                    .find(|id| !doc.anim_clips.iter().any(|c| &c.id == *id || &c.name == *id))
+                    .cloned()
+                    .unwrap_or_default();
+                return Err(ApiError::new(
+                    Code::NotFound,
+                    format!("找不到動畫段落：{missing}"),
+                ));
+            }
+            let merged = geom::anim::timing::merge_clips_sequential(
+                &selected,
+                "sequence",
+                "全部段落接續",
+            )
+            .ok_or_else(|| {
+                ApiError::new(Code::Usage, "沒有可接續匯出的段落（全部是 0 秒空段落）")
+            })?;
+            let mut d = doc.clone();
+            d.anim_clips.push(merged);
+            merged_doc = d;
+            (&merged_doc, vec!["sequence".to_owned()])
+        } else {
+            (doc, clip_ids)
         };
         let linear = a.linear.unwrap_or(0.1);
         if !(linear > 0.0) {

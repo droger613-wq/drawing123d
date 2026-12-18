@@ -123,6 +123,7 @@ fn main() -> ExitCode {
                 .get_many::<String>("clip")
                 .map(|v| v.cloned().collect())
                 .unwrap_or_default(),
+            sequence: m.get_flag("sequence"),
             lang: m.get_one::<String>("lang").cloned(),
             style: m.get_one::<String>("style").cloned(),
             force: m.get_flag("force"),
@@ -168,6 +169,7 @@ fn main() -> ExitCode {
                     format: m.get_one::<String>("format").cloned(),
                     engine: m.get_one::<String>("engine").cloned(),
                     spp: m.get_one::<u32>("spp").copied(),
+                    sequence: m.get_flag("sequence"),
                 })
             })
         }

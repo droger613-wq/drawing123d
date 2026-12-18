@@ -8,7 +8,7 @@
 //! - 手動合併（`Group`）的子動作在合併動作的開始時間之後，以同樣規則排程。
 //! - 整段時長 = 全部動作含停留的最晚結束時間。
 
-use super::{ActionKind, AnimAction, AnimClip, LoopMode};
+use super::{ActionKind, AnimAction, AnimClip, LoopMode, PlaySettings, StartRule};
 
 /// 單筆動作的排程結果（秒）。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -144,6 +144,56 @@ pub fn scale_clip_to_duration(clip: &mut AnimClip, new_total: f64) -> bool {
         *stop *= k;
     }
     true
+}
+
+/// 把多段依清單順序合併成一段接續播放（0.38.1 匯出用）：跳過 0 秒
+/// 空段落，每段第一筆動作強制「接續開始」；起始姿態取各段第一次出現
+/// 的目標（後段目標從前段終點姿態接續）；碰撞停點取第一個有停點的段
+/// 並加上前面段落的總長。合併段一律播一次（各段循環／往返次數不套用）。
+/// 全部是空段落時回傳 `None`。
+pub fn merge_clips_sequential(clips: &[AnimClip], id: &str, name: &str) -> Option<AnimClip> {
+    let mut actions: Vec<AnimAction> = Vec::new();
+    let mut start_poses = Vec::new();
+    let mut stop_at: Option<f64> = None;
+    let mut offset = 0.0;
+    for clip in clips {
+        let dur = clip_duration(clip);
+        if dur <= 1e-9 {
+            continue;
+        }
+        if stop_at.is_none() {
+            stop_at = clip.play.stop_at.map(|s| offset + s);
+        }
+        for sp in &clip.start_poses {
+            if !start_poses.iter().any(|s: &super::StartPose| s.target == sp.target) {
+                start_poses.push(sp.clone());
+            }
+        }
+        let mut first = true;
+        for a in &clip.actions {
+            let mut a = a.clone();
+            if first && !a.disabled {
+                a.start = StartRule::AfterPrevious;
+                first = false;
+            }
+            actions.push(a);
+        }
+        offset += dur;
+    }
+    if actions.is_empty() || offset <= 1e-9 {
+        return None;
+    }
+    Some(AnimClip {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        actions,
+        start_poses,
+        play: PlaySettings {
+            loop_mode: LoopMode::Once,
+            export_repeats: 1,
+            stop_at,
+        },
+    })
 }
 
 /// 平攤後的排程：每筆葉節點動作（含合併動作內的子動作）依列表順序列出。
@@ -412,5 +462,30 @@ mod tests {
         };
         let times: Vec<f64> = tracks[0].keys.iter().map(|k| k.t).collect();
         assert_eq!(times, vec![0.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn merge_clips_sequential_skips_empty_and_offsets_stop() {
+        let mk = |id: &str, actions: Vec<AnimAction>| AnimClip {
+            id: id.into(),
+            name: id.into(),
+            actions,
+            start_poses: vec![],
+            play: Default::default(),
+        };
+        let empty = mk("empty", vec![]);
+        let phys = mk("phys", vec![mv("p", 2.0, StartRule::AfterPrevious, 0.0)]);
+        let mut next = mk(
+            "next",
+            vec![mv("n", 2.0, StartRule::WithPrevious, 0.0)],
+        );
+        next.play.stop_at = Some(1.47);
+        let merged =
+            merge_clips_sequential(&[empty, phys, next], "seq", "全部段落接續").unwrap();
+        assert_eq!(clip_duration(&merged), 4.0);
+        assert_eq!(merged.actions.len(), 2);
+        assert_eq!(merged.actions[1].start, StartRule::AfterPrevious);
+        assert_eq!(merged.play.stop_at, Some(3.47));
+        assert!(merge_clips_sequential(&[mk("e", vec![])], "s", "s").is_none());
     }
 }

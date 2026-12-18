@@ -23,6 +23,8 @@ pub(crate) struct AnimExportDialog {
     pub lang: ViewerLang,
     /// HTML 匯出樣式：一般模式／渲染樣式（0.33.5），預設跟隨目前顯示模式。
     pub style: ViewerStyle,
+    /// 全部段落接續匯出（0.38.1）：勾選段落依清單順序合併成一段。
+    pub sequence: bool,
 }
 
 impl App {
@@ -48,6 +50,7 @@ impl App {
             clips,
             lang,
             style,
+            sequence: !self.anim.play_next_off,
         });
     }
 
@@ -101,6 +104,8 @@ impl App {
                         ui.checkbox(on, name.as_str());
                     }
                 });
+            ui.checkbox(&mut d.sequence, i18n.t("dialog.frames.sequence"))
+                .on_hover_text(i18n.t("dialog.frames.sequence_tip"));
             if d.html {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -150,11 +155,36 @@ impl App {
         let sel = self.session.selection.clone();
         let picked =
             |top: &str, id: &str| sel.is_empty() || sel.iter().any(|s| s == top || s == id);
-        let plan = match self
-            .session
-            .doc
-            .anim_export_plan(&ids, &picked, &BakeOpts::default())
-        {
+        // 全部段落接續匯出（0.38.1）：勾選段落依清單順序合併成一段
+        // （跳過 0 秒空段落），只匯出一條接續動畫。
+        let merged_doc;
+        let (doc, ids) = if d.sequence {
+            let selected: Vec<geom::anim::AnimClip> = self
+                .session
+                .doc
+                .anim_clips
+                .iter()
+                .filter(|c| ids.contains(&c.id))
+                .cloned()
+                .collect();
+            let seq_name = self.tr("dialog.frames.sequence").to_owned();
+            match geom::anim::timing::merge_clips_sequential(&selected, "sequence", &seq_name) {
+                Some(merged) => {
+                    let mut doc = self.session.doc.clone();
+                    doc.anim_clips.push(merged);
+                    merged_doc = doc;
+                    (&merged_doc, vec!["sequence".to_owned()])
+                }
+                None => {
+                    let m = self.tr("err.frames.no_clip").to_owned();
+                    self.set_err(m);
+                    return;
+                }
+            }
+        } else {
+            (&self.session.doc, ids)
+        };
+        let plan = match doc.anim_export_plan(&ids, &picked, &BakeOpts::default()) {
             Ok(p) => p,
             Err(e) => {
                 self.set_err(core_err(self, &e));

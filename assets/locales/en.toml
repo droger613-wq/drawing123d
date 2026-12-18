@@ -2932,6 +2932,8 @@ rec_empty = "No actions were recorded; the model is back in place"
 reverse_approx = "Reversed clip created; {count} places where one object has simultaneous actions are reversed approximately"
 
 [dialog.frames]
+sequence = "Export all clips in sequence"
+sequence_tip = "Merge all clips in list order into one sequential export, skipping empty 0-second clips"
 title = "Export PNG Frames"
 note = "Each frame is rendered with the current camera, materials and lighting; selection boxes, handles and hints are left out. Pick a folder and the frames go into a subfolder named after the clip. Exporting again with the same settings continues from the first missing frame."
 note_web = "Each frame is rendered with the current camera, materials and lighting, then packed into a ZIP download (split into parts when large). The web version can't continue after the tab closes; export again instead."
