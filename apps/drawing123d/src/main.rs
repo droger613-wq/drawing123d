@@ -2732,6 +2732,7 @@ impl App {
             }
         }
 
+        self.section_overlay(&mut sketch_fills, &mut thick_lines);
         self.place_face_overlays(&mut sketch_fills, &mut thick_lines, &mut point_markers);
         self.annotation_overlays(&mut thick_lines, &mut point_markers);
         self.arrange_overlays(
@@ -3231,6 +3232,24 @@ impl App {
                 }
             };
 
+            // 剖面顯示（0.38.1）：裁切網格已在世界座標，模型矩陣用單位矩陣
+            if self.analysis.section_view
+                && let Some(ck) = self.analysis.clipped.get(flat.id)
+            {
+                let mut inst = RenderInstance::from_material(
+                    ck.clone(),
+                    DMat4::IDENTITY.as_mat4(),
+                    eff_color,
+                    eff_mat,
+                    custom,
+                    selected,
+                    hovered,
+                );
+                inst.texture_set = tex_set.clone();
+                inst.use_uv = flat.geom.has_uv();
+                instances.push(inst);
+                continue;
+            }
             // 錄製動畫移動組裝裡的單一零件：拖拉預覽只套在那個零件上
             let rec_inst = self.anim_rec_instance();
             let delta_for_flat = preview_top_deltas.get(flat.top_id).filter(|_| match &rec_inst {

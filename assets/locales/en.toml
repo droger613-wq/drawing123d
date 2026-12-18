@@ -2775,6 +2775,8 @@ home_tip = "Stop the preview and show the model where it actually is"
 loop_once = "Once"
 loop_loop = "Loop"
 loop_pingpong = "Ping-pong"
+play_next = "Play next clip"
+play_next_tip = "When a clip ends, automatically play the next clip in list order, skipping empty 0-second clips"
 state_preview = "Showing the animation pose (the model itself has not moved)"
 state_model = "Showing the model position"
 diags = "{count} warnings: some objects are missing or a path has problems"
@@ -2930,6 +2932,8 @@ rec_empty = "No actions were recorded; the model is back in place"
 reverse_approx = "Reversed clip created; {count} places where one object has simultaneous actions are reversed approximately"
 
 [dialog.frames]
+sequence = "Export all clips in sequence"
+sequence_tip = "Merge all clips in list order into one sequential export, skipping empty 0-second clips"
 title = "Export PNG Frames"
 note = "Each frame is rendered with the current camera, materials and lighting; selection boxes, handles and hints are left out. Pick a folder and the frames go into a subfolder named after the clip. Exporting again with the same settings continues from the first missing frame."
 note_web = "Each frame is rendered with the current camera, materials and lighting, then packed into a ZIP download (split into parts when large). The web version can't continue after the tab closes; export again instead."
@@ -3001,8 +3005,10 @@ up_to_date = "You are on the latest version {version}."
 check_failed = "Update check failed: {error}"
 
 [analysis]
-section = "Section query"
-section_z = "Section height Z"
+section = "Section view"
+section_z = "Section position"
+section_axis = "Section axis"
+section_view = "Show section (cut objects)"
 section_run = "Query"
 section_result = "Section: {objects} objects, total area {area} mm², total perimeter {perimeter} mm"
 contact_check = "Contact check"
@@ -3018,8 +3024,8 @@ contact_disjoint = "Apart"
 strict_rollback = "Strict boolean: invalid result (not a solid / bad faces / empty), rolled back; document unchanged"
 
 [tool.section]
-label = "Section query"
-tip = "Section query: cut at height Z, show area and perimeter"
+label = "Section view"
+tip = "Section view: slider cuts objects to show the cross-section, with area and perimeter"
 
 [tool.contact]
 label = "Contact check"

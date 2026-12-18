@@ -268,6 +268,7 @@ pub fn tools_list() -> Value {
                 "clips": ids("Animation clip ids or names (\"all\" for every clip). With .glb: write node hierarchy plus glTF animations. With .html: default is every clip"),
                 "lang": s("HTML viewer language: zh-TW (default) or en"),
                 "style": s("HTML export style: normal (grid + edges) or render (environment lighting, default)"),
+                "sequence": b("Merge the selected clips in list order into one sequential animation (skipping empty 0-second clips); HTML/GLB then contain a single animation"),
                 "force": b(FORCE),
             }), &["file", "out"]),
         },
@@ -303,6 +304,7 @@ pub fn tools_list() -> Value {
                 "format": s("png (default) or mp4 video export"),
                 "engine": s("raster (default) or cpu path-traced realistic rendering; mp4 defaults to cpu"),
                 "spp": { "type": "integer", "minimum": 1, "maximum": 256, "description": "CPU path tracing samples per pixel, default 16" },
+                "sequence": b("Merge all clips in list order into one sequential clip (skipping empty 0-second clips) and render that; clip may be \"all\""),
             }), &["file", "clip", "out"]),
         },
         {

@@ -34,6 +34,8 @@ pub(crate) struct FramesDialog {
     mp4: bool,
     /// CPU 路徑追蹤每像素取樣數（MP4 用）。
     spp: u32,
+    /// 全部段落接續匯出（0.38.1），預設跟接續播放一致。
+    sequence: bool,
 }
 
 /// MP4 背景算繪工作（桌面；WASM 同步算完直接下載，不建工作）。
@@ -53,11 +55,14 @@ struct Restore {
     camera: Camera,
     selection: Vec<String>,
     selected_instance: Option<(String, String)>,
+    physics_preview: Option<geom::anim::AnimClip>,
 }
 
 /// 進行中的工作。
 pub(crate) struct FramesJob {
     clip_id: String,
+    /// 接續匯出的合併段落（不在文件裡，逐格用預覽通道顯示）。
+    sequence_clip: Option<geom::anim::AnimClip>,
     clip_name: String,
     plan: FramePlan,
     manifest: FramesManifest,
@@ -138,6 +143,7 @@ impl App {
             current,
             mp4: false,
             spp: 16,
+            sequence: !self.anim.play_next_off,
         });
     }
 
@@ -174,10 +180,19 @@ impl App {
         let i18n = &self.i18n;
         let fps = Fps::parse(&d.fps_text);
         let plan = fps.and_then(|f| {
-            self.session
-                .doc
-                .anim_clip(&d.clip)
-                .map(|c| FramePlan::new(c, f))
+            if d.sequence {
+                geom::anim::timing::merge_clips_sequential(
+                    &self.session.doc.anim_clips,
+                    "sequence",
+                    "sequence",
+                )
+                .map(|c| FramePlan::new(&c, f))
+            } else {
+                self.session
+                    .doc
+                    .anim_clip(&d.clip)
+                    .map(|c| FramePlan::new(c, f))
+            }
         });
         let size_ok = crate::chrome::shot_size_valid(d.width, d.height)
             && (!d.mp4 || (d.width <= 4096 && d.height <= 4096));
@@ -230,6 +245,11 @@ impl App {
                                 ui.selectable_value(&mut d.clip, id.clone(), name.as_str());
                             }
                         });
+                    ui.end_row();
+
+                    ui.label("");
+                    ui.checkbox(&mut d.sequence, i18n.t("dialog.frames.sequence"))
+                        .on_hover_text(i18n.t("dialog.frames.sequence_tip"));
                     ui.end_row();
 
                     ui.label(i18n.t("dialog.frames.fps"));
@@ -361,14 +381,9 @@ impl App {
     }
 
     /// 工作識別：場景、段落、鏡頭、顯示設定、輸出設定與版本。
-    fn frames_job_id(&self, clip_id: &str, size: (u32, u32), fps: Fps, camera: &Camera) -> String {
+    fn frames_job_id(&self, clip: &geom::anim::AnimClip, size: (u32, u32), fps: Fps, camera: &Camera) -> String {
         let project = self.session.doc.to_project_json().unwrap_or_default();
-        let clip = self
-            .session
-            .doc
-            .anim_clip(clip_id)
-            .and_then(|c| serde_json::to_vec(c).ok())
-            .unwrap_or_default();
+        let clip = serde_json::to_vec(clip).unwrap_or_default();
         let settings = format!(
             "cam={:?},{:?},{};mode={:?};grid={};exp={};env={:?};bg={:?};ssao={};size={}x{};fps={}/{};renderer={RENDERER};version={}",
             camera.pos.to_array(),
@@ -398,17 +413,31 @@ impl App {
             self.set_err(m);
             return;
         }
-        let (Some(fps), Some(clip)) =
-            (Fps::parse(&d.fps_text), self.session.doc.anim_clip(&d.clip))
-        else {
+        let Some(fps) = Fps::parse(&d.fps_text) else {
             return;
         };
-        let clip = clip.clone();
+        let clip = if d.sequence {
+            let name = self.tr("dialog.frames.sequence").to_owned();
+            match geom::anim::timing::merge_clips_sequential(
+                &self.session.doc.anim_clips,
+                "sequence",
+                &name,
+            ) {
+                Some(c) => c,
+                None => return,
+            }
+        } else {
+            let Some(c) = self.session.doc.anim_clip(&d.clip) else {
+                return;
+            };
+            c.clone()
+        };
+        let sequence_clip = d.sequence.then(|| clip.clone());
         let plan = FramePlan::new(&clip, fps);
         let size = (d.width, d.height);
         let mut camera = self.camera.clone();
         camera.anim = None;
-        let job_id = self.frames_job_id(&clip.id, size, fps, &camera);
+        let job_id = self.frames_job_id(&clip, size, fps, &camera);
         let generator = format!("Drawing123D {}", env!("CARGO_PKG_VERSION"));
         let fresh = FramesManifest::new(&clip, &plan, size, RENDERER, job_id, &generator);
 
@@ -445,6 +474,7 @@ impl App {
             camera: self.camera.clone(),
             selection: std::mem::take(&mut self.session.selection),
             selected_instance: self.assembly.selected_instance.take(),
+            physics_preview: self.anim.physics_preview.take(),
         };
         self.anim.playing = false;
         self.sub_sel = None;
@@ -452,6 +482,7 @@ impl App {
         self.hovered_top_id = None;
         self.frames_job = Some(FramesJob {
             clip_id: clip.id.clone(),
+            sequence_clip,
             clip_name: clip.name.clone(),
             plan,
             manifest,
@@ -485,16 +516,22 @@ impl App {
             self.set_err(m);
             return;
         }
-        let (Some(fps), Some(clip)) =
-            (Fps::parse(&d.fps_text), self.session.doc.anim_clip(&d.clip))
-        else {
+        let Some(fps) = Fps::parse(&d.fps_text) else {
             return;
         };
-        let clip_name = clip.name.clone();
+        let clip_name = if d.sequence {
+            self.tr("dialog.frames.sequence").to_owned()
+        } else {
+            let Some(clip) = self.session.doc.anim_clip(&d.clip) else {
+                return;
+            };
+            clip.name.clone()
+        };
         let (dir, up) = camera_dir_up(&self.camera);
         let ctl = Arc::new(automation::collision::Control::default());
         let opts = automation::frames::Mp4Options {
             clip_id: d.clip.clone(),
+            sequence: d.sequence,
             fps,
             width: d.width,
             height: d.height,
@@ -708,6 +745,9 @@ impl App {
         // 這一格：段落時間、固定鏡頭、清掉懸停，再送出擷取請求
         let t = job.plan.clip_time(index);
         self.anim.clip = Some(job.clip_id.clone());
+        if let Some(seq) = &job.sequence_clip {
+            self.anim.physics_preview = Some(seq.clone());
+        }
         self.anim.t = t;
         self.anim.set_clock(job.plan.out_time(index));
         self.anim.previewing = true;
@@ -762,6 +802,7 @@ impl App {
         let _ = automation::frames::write_manifest(&job.dir, &job.manifest);
         let r = job.restore;
         self.anim.clip = r.clip;
+        self.anim.physics_preview = r.physics_preview;
         self.anim.t = r.t;
         self.anim.set_clock(r.t);
         self.anim.previewing = r.previewing;
@@ -929,7 +970,7 @@ mod tests {
         let plan = FramePlan::new(&clip, fps);
         let size = (32, 24);
         let camera = app.camera.clone();
-        let id = app.frames_job_id(&clip.id, size, fps, &camera);
+        let id = app.frames_job_id(&clip, size, fps, &camera);
         let manifest = FramesManifest::new(&clip, &plan, size, RENDERER, id, "test");
         let restore = Restore {
             clip: None,
@@ -938,9 +979,11 @@ mod tests {
             camera: camera.clone(),
             selection: std::mem::take(&mut app.session.selection),
             selected_instance: None,
+            physics_preview: None,
         };
         app.frames_job = Some(FramesJob {
             clip_id: clip.id.clone(),
+            sequence_clip: None,
             clip_name: clip.name.clone(),
             plan,
             manifest,

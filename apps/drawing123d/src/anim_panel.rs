@@ -1147,18 +1147,21 @@ impl App {
                     if ui.selectable_label(selected, name).clicked() {
                         pick = Some(id.clone());
                     }
-                    if selected {
-                        // 秒數可直接改：整段等比例變快／變慢（0.33.6）。
+                    if *dur > 1e-9 {
+                        // 秒數每列都可直接改（0.38.1，含物理烘焙段落）：
+                        // 整段等比例變快／變慢。push_id 讓欄位身分不隨
+                        // 選取列版面變動而跳掉，輸入才不會被重置。
                         let mut new_dur = *dur;
-                        let resp = ui
-                            .add(
+                        let resp = ui.push_id(("clip_duration", id), |ui| {
+                            ui.add(
                                 egui::DragValue::new(&mut new_dur)
                                     .range(0.05..=3600.0)
                                     .speed(0.05)
                                     .fixed_decimals(2)
                                     .suffix(format!(" {sec}")),
                             )
-                            .on_hover_text(self.tr("panel.anim.clip_duration_tip"));
+                            .on_hover_text(self.tr("panel.anim.clip_duration_tip"))
+                        }).inner;
                         if confirmed(&resp) && (new_dur - dur).abs() > 1e-9 {
                             set_duration = Some((id.clone(), new_dur));
                         }
@@ -1255,9 +1258,11 @@ impl App {
             && scale_clip_to_duration(&mut clip, new_dur)
         {
             self.exec(Command::UpsertAnimClip { clip });
-            let total = self.anim_clip().map(|c| clip_duration(&c)).unwrap_or(0.0);
-            self.anim.t = self.anim.t.min(total);
-            self.anim.set_clock(self.anim.t);
+            if self.anim.clip.as_deref() == Some(id.as_str()) {
+                let total = self.anim_clip().map(|c| clip_duration(&c)).unwrap_or(0.0);
+                self.anim.t = self.anim.t.min(total);
+                self.anim.set_clock(self.anim.t);
+            }
         }
         if let Some(p) = planned {
             let before: Vec<String> = self

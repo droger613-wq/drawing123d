@@ -56,18 +56,34 @@ impl Api {
 
         let loaded = project::load(&self.paths, &a.file)?;
         let doc = &loaded.session.doc;
-        let clip = doc
-            .anim_clip(&a.clip)
-            .or_else(|| doc.anim_clips.iter().find(|c| c.name == a.clip))
+        // 全部段落接續匯出（0.38.1）：全部段落依清單順序合併成一段，
+        // 跳過 0 秒空段落；否則照 clip 指定單段。
+        let clip_owned;
+        let clip = if a.sequence {
+            clip_owned = geom::anim::timing::merge_clips_sequential(
+                &doc.anim_clips,
+                "sequence",
+                "全部段落接續",
+            )
             .ok_or_else(|| {
-                let names: Vec<&str> = doc.anim_clips.iter().map(|c| c.name.as_str()).collect();
-                let hint = if names.is_empty() {
-                    "這個檔案沒有動畫段落".to_owned()
-                } else {
-                    format!("可用的段落：{}", names.join("、"))
-                };
-                ApiError::new(Code::NotFound, format!("找不到動畫段落：{}", a.clip)).with_hint(hint)
+                ApiError::new(Code::Usage, "沒有可接續匯出的段落（全部是 0 秒空段落）")
             })?;
+            &clip_owned
+        } else {
+            doc.anim_clip(&a.clip)
+                .or_else(|| doc.anim_clips.iter().find(|c| c.name == a.clip))
+                .ok_or_else(|| {
+                    let names: Vec<&str> =
+                        doc.anim_clips.iter().map(|c| c.name.as_str()).collect();
+                    let hint = if names.is_empty() {
+                        "這個檔案沒有動畫段落".to_owned()
+                    } else {
+                        format!("可用的段落：{}", names.join("、"))
+                    };
+                    ApiError::new(Code::NotFound, format!("找不到動畫段落：{}", a.clip))
+                        .with_hint(hint)
+                })?
+        };
         let plan = FramePlan::new(clip, fps);
         if plan.duration <= 0.0 {
             return Err(ApiError::new(
@@ -262,6 +278,8 @@ impl Api {
 /// 不需要先存檔；鏡頭方向由呼叫端給（目前視角）。
 pub struct Mp4Options {
     pub clip_id: String,
+    /// 全部段落接續匯出（0.38.1）：全部段落依清單順序合併成一段。
+    pub sequence: bool,
     pub fps: Fps,
     pub width: u32,
     pub height: u32,
@@ -294,9 +312,22 @@ pub fn render_mp4_doc<K: GeometryKernel>(
             format!("圖片尺寸每邊必須在 {MIN_SIDE} 到 {MAX_SIDE} 之間"),
         ));
     }
-    let clip = doc
-        .anim_clip(&opts.clip_id)
-        .ok_or_else(|| ApiError::new(Code::NotFound, format!("找不到動畫段落：{}", opts.clip_id)))?;
+    let clip_owned;
+    let clip = if opts.sequence {
+        clip_owned = geom::anim::timing::merge_clips_sequential(
+            &doc.anim_clips,
+            "sequence",
+            "全部段落接續",
+        )
+        .ok_or_else(|| {
+            ApiError::new(Code::Usage, "沒有可接續匯出的段落（全部是 0 秒空段落）")
+        })?;
+        &clip_owned
+    } else {
+        doc.anim_clip(&opts.clip_id).ok_or_else(|| {
+            ApiError::new(Code::NotFound, format!("找不到動畫段落：{}", opts.clip_id))
+        })?
+    };
     let plan = FramePlan::new(clip, opts.fps);
     if plan.duration <= 0.0 {
         return Err(ApiError::new(
@@ -738,6 +769,7 @@ mod tests {
             &mut api.kernel,
             &super::Mp4Options {
                 clip_id,
+                sequence: false,
                 fps: geom::anim::frames::Fps::parse("10").unwrap(),
                 width: 160,
                 height: 120,

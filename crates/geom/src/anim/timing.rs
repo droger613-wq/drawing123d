@@ -8,7 +8,7 @@
 //! - 手動合併（`Group`）的子動作在合併動作的開始時間之後，以同樣規則排程。
 //! - 整段時長 = 全部動作含停留的最晚結束時間。
 
-use super::{ActionKind, AnimAction, AnimClip, LoopMode};
+use super::{ActionKind, AnimAction, AnimClip, LoopMode, PlaySettings, StartRule};
 
 /// 單筆動作的排程結果（秒）。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,8 +122,20 @@ pub fn scale_clip_to_duration(clip: &mut AnimClip, new_total: f64) -> bool {
             if valid_delay(a.delay) {
                 a.delay *= k;
             }
-            if let ActionKind::Group { children } = &mut a.kind {
-                scale_list(children, k);
+            match &mut a.kind {
+                ActionKind::Group { children } => scale_list(children, k),
+                // 物理烘焙的取樣軌：鍵時刻也要同比例縮放，否則求值用
+                // p*duration 查原鍵時刻，動作會提早結束或被夾在末鍵（0.38.1）。
+                ActionKind::Sampled { tracks } => {
+                    for tr in tracks {
+                        for key in &mut tr.keys {
+                            if key.t.is_finite() {
+                                key.t *= k;
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -132,6 +144,56 @@ pub fn scale_clip_to_duration(clip: &mut AnimClip, new_total: f64) -> bool {
         *stop *= k;
     }
     true
+}
+
+/// 把多段依清單順序合併成一段接續播放（0.38.1 匯出用）：跳過 0 秒
+/// 空段落，每段第一筆動作強制「接續開始」；起始姿態取各段第一次出現
+/// 的目標（後段目標從前段終點姿態接續）；碰撞停點取第一個有停點的段
+/// 並加上前面段落的總長。合併段一律播一次（各段循環／往返次數不套用）。
+/// 全部是空段落時回傳 `None`。
+pub fn merge_clips_sequential(clips: &[AnimClip], id: &str, name: &str) -> Option<AnimClip> {
+    let mut actions: Vec<AnimAction> = Vec::new();
+    let mut start_poses = Vec::new();
+    let mut stop_at: Option<f64> = None;
+    let mut offset = 0.0;
+    for clip in clips {
+        let dur = clip_duration(clip);
+        if dur <= 1e-9 {
+            continue;
+        }
+        if stop_at.is_none() {
+            stop_at = clip.play.stop_at.map(|s| offset + s);
+        }
+        for sp in &clip.start_poses {
+            if !start_poses.iter().any(|s: &super::StartPose| s.target == sp.target) {
+                start_poses.push(sp.clone());
+            }
+        }
+        let mut first = true;
+        for a in &clip.actions {
+            let mut a = a.clone();
+            if first && !a.disabled {
+                a.start = StartRule::AfterPrevious;
+                first = false;
+            }
+            actions.push(a);
+        }
+        offset += dur;
+    }
+    if actions.is_empty() || offset <= 1e-9 {
+        return None;
+    }
+    Some(AnimClip {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        actions,
+        start_poses,
+        play: PlaySettings {
+            loop_mode: LoopMode::Once,
+            export_repeats: 1,
+            stop_at,
+        },
+    })
 }
 
 /// 平攤後的排程：每筆葉節點動作（含合併動作內的子動作）依列表順序列出。
@@ -360,5 +422,71 @@ mod tests {
         assert_eq!(clip.actions[1].delay, 0.5);
         assert!(!scale_clip_to_duration(&mut clip, 0.0));
         assert_eq!(clip_duration(&clip), 2.0);
+    }
+
+    #[test]
+    fn scale_clip_scales_sampled_key_times() {
+        // 物理烘焙段落改秒數（0.38.1）：取樣鍵時刻跟著等比例縮放。
+        use crate::anim::{SampledKey, SampledTrack};
+        let mut sampled = mv("phys", 2.0, StartRule::AfterPrevious, 0.0);
+        sampled.kind = ActionKind::Sampled {
+            tracks: vec![SampledTrack {
+                target: AnimTarget::node("a"),
+                keys: vec![
+                    SampledKey {
+                        t: 0.0,
+                        world: crate::anim::math::IDENTITY,
+                    },
+                    SampledKey {
+                        t: 1.0,
+                        world: crate::anim::math::IDENTITY,
+                    },
+                    SampledKey {
+                        t: 2.0,
+                        world: crate::anim::math::IDENTITY,
+                    },
+                ],
+            }],
+        };
+        let mut clip = AnimClip {
+            id: "c".into(),
+            name: "c".into(),
+            actions: vec![sampled],
+            start_poses: vec![],
+            play: Default::default(),
+        };
+        assert!(scale_clip_to_duration(&mut clip, 4.0));
+        assert_eq!(clip_duration(&clip), 4.0);
+        let ActionKind::Sampled { tracks } = &clip.actions[0].kind else {
+            panic!("應為 sampled");
+        };
+        let times: Vec<f64> = tracks[0].keys.iter().map(|k| k.t).collect();
+        assert_eq!(times, vec![0.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn merge_clips_sequential_skips_empty_and_offsets_stop() {
+        let mk = |id: &str, actions: Vec<AnimAction>| AnimClip {
+            id: id.into(),
+            name: id.into(),
+            actions,
+            start_poses: vec![],
+            play: Default::default(),
+        };
+        let empty = mk("empty", vec![]);
+        let phys = mk("phys", vec![mv("p", 2.0, StartRule::AfterPrevious, 0.0)]);
+        let mut next = mk(
+            "next",
+            vec![mv("n", 2.0, StartRule::WithPrevious, 0.0)],
+        );
+        next.play.stop_at = Some(1.47);
+        let merged =
+            merge_clips_sequential(&[empty, phys, next], "seq", "全部段落接續").unwrap();
+        assert_eq!(clip_duration(&merged), 4.0);
+        assert_eq!(merged.actions.len(), 2);
+        assert_eq!(merged.actions[1].start, StartRule::AfterPrevious);
+        let stop = merged.play.stop_at.expect("合併段應保留停點");
+        assert!((stop - 3.47).abs() < 1e-9, "stop_at={stop}");
+        assert!(merge_clips_sequential(&[mk("e", vec![])], "s", "s").is_none());
     }
 }

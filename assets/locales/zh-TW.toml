@@ -2775,6 +2775,8 @@ home_tip = "停止預覽，畫面回到模型目前的位置"
 loop_once = "播一次"
 loop_loop = "循環"
 loop_pingpong = "往返"
+play_next = "接續播放下一段"
+play_next_tip = "段落播完自動依清單順序播下一段，跳過 0 秒空段落"
 state_preview = "目前顯示動畫姿態（模型位置沒有改變）"
 state_model = "目前顯示模型位置"
 diags = "有 {count} 個提醒：部分物件找不到或路徑有問題"
@@ -2930,6 +2932,8 @@ rec_empty = "沒有錄到任何動作，模型回到原位"
 reverse_approx = "已建立反向段落；有 {count} 處同一物件同時進行的動作只能近似反向"
 
 [dialog.frames]
+sequence = "全部段落接續匯出"
+sequence_tip = "全部段落依清單順序合併成一段接續匯出，跳過 0 秒空段落"
 title = "輸出 PNG 連續圖"
 note = "用目前的鏡頭、材質與光線逐格算圖；選取框、控制把手與提示不會出現在圖上。選一個資料夾後，圖會存進以段落命名的子資料夾，同樣設定再輸出一次會從缺的那格接著做。"
 note_web = "用目前的鏡頭、材質與光線逐格算圖，完成後打包成 ZIP 下載（很大時分成幾包）。網頁版關掉分頁後不能接續，需要重新輸出。"
@@ -3001,8 +3005,10 @@ up_to_date = "已是最新版本 {version}。"
 check_failed = "檢查更新失敗：{error}"
 
 [analysis]
-section = "剖面查詢"
-section_z = "剖面高度 Z"
+section = "剖面顯示"
+section_z = "剖面位置"
+section_axis = "剖面軸向"
+section_view = "顯示剖面（切開物件）"
 section_run = "查詢"
 section_result = "剖面：{objects} 個物件，總面積 {area} mm²，總周長 {perimeter} mm"
 contact_check = "接觸檢查"
@@ -3018,8 +3024,8 @@ contact_disjoint = "分開"
 strict_rollback = "嚴格布林：結果不合規（非實體／壞面／空體積），已回滾，文件未變更"
 
 [tool.section]
-label = "剖面查詢"
-tip = "剖面查詢：指定高度 Z 切面，顯示面積與周長"
+label = "剖面顯示"
+tip = "剖面顯示：滑桿切開物件看截面，附面積與周長"
 
 [tool.contact]
 label = "接觸檢查"

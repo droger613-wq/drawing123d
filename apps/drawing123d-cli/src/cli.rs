@@ -113,6 +113,7 @@ pub fn command() -> Command {
                         .value_name("段落")
                         .help("動畫段落 id 或名稱（可重複，all 代表全部）：GLB 加上後輸出含階層與動畫的 GLB；HTML 省略時輸出全部段落"),
                 )
+                .arg(Arg::new("sequence").long("sequence").action(ArgAction::SetTrue).help("全部段落接續匯出：選取段落依清單順序合併成一段（跳過 0 秒空段落），HTML／GLB 只含一條接續動畫"))
                 .arg(Arg::new("lang").long("lang").value_name("語言").help("HTML 介面語言 zh-TW 或 en，預設 zh-TW"))
                 .arg(Arg::new("style").long("style").value_name("樣式").help("HTML 匯出樣式 normal 一般模式（格線＋邊線）或 render 渲染樣式（預設）"))
                 .arg(force_arg()),
@@ -256,7 +257,8 @@ pub fn command() -> Command {
                 )
                 .arg(Arg::new("format").long("format").value_parser(["png", "mp4"]).help("輸出格式：png 連續圖（預設）或 mp4 影片"))
                 .arg(Arg::new("engine").long("engine").value_parser(["raster", "cpu"]).help("算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪；mp4 預設 cpu"))
-                .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("CPU 路徑追蹤每像素取樣數，預設 16，上限 256")),
+                .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("CPU 路徑追蹤每像素取樣數，預設 16，上限 256"))
+                .arg(Arg::new("sequence").long("sequence").action(ArgAction::SetTrue).help("全部段落接續匯出：全部段落依清單順序合併成一段（跳過 0 秒空段落），--clip 給 all")),
         )
         .subcommand(
             Command::new("collision")
