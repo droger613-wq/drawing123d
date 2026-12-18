@@ -1650,7 +1650,7 @@ impl App {
             for (axis, v) in edit.iter_mut().enumerate() {
                 if let (Some(new), _) = num_field_value(
                     ui,
-                    ("explode_dir", aid.as_str(), id.as_str(), axis),
+                    ("explode_dir", aid.as_deref(), id.as_str(), axis),
                     *v,
                     -1.0..=1.0,
                     2,
