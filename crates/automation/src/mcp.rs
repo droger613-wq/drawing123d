@@ -1,8 +1,8 @@
 //! MCP server（stdio、逐行 JSON-RPC 2.0，手寫零新依賴）。
 //!
 //! `dispatch` 是純函式：收一個 JSON-RPC 訊息 `Value`，回回應 `Value`
-//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 12 個：
-//! new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section，參數即 `args.rs` 各 struct。
+//! （通知回 `None`），內部呼叫 [`Api`]。tool 清單鏡射 CLI 子命令共 13 個：
+//! new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section/model，參數即 `args.rs` 各 struct。
 //!
 //! 錯誤映射：ApiError 是給模型看的領域錯誤，回 tool result 且
 //! `isError: true`，content 為 envelope JSON 文字、`structuredContent`
@@ -105,6 +105,7 @@ fn call_tool(api: &mut Api, params: &Value) -> Result<Value, (i64, String)> {
         "collision" => Ok(tool_result(api.collision(&parse::<CollisionArgs>(args)?))),
         "physics" => Ok(tool_result(api.physics(&parse::<PhysicsArgs>(args)?))),
         "section" => Ok(tool_result(api.section(&parse::<SectionArgs>(args)?))),
+        "model" => Ok(tool_result(api.model(&parse::<ModelArgs>(args)?))),
         "frames" => Ok(tool_result(api.frames(&parse::<FramesArgs>(args)?))),
         "snapshot" => Ok(match api.snapshot(&parse::<SnapshotArgs>(args)?) {
             Ok((data, png)) => {
@@ -360,6 +361,25 @@ pub fn tools_list() -> Value {
                 "offset": num("Plane coordinate on that axis in mm (default 0)"),
             }), &["file"]),
         },
+        {
+            "name": "model",
+            "description": "Mesh modeling (0.38.0): QEM decimate (target_faces or ratio), shell (thickness, open_top), bevel (width), Loop subsurf (levels 1-3). Writes back to the same object as a mesh; exactly one of out, in_place, dry_run.",
+            "inputSchema": schema(json!({
+                "file": s(FILE),
+                "id": s("Solid id"),
+                "op": s("decimate, shell, bevel or subsurf"),
+                "target_faces": num("Decimate target face count"),
+                "ratio": num("Decimate keep ratio (0,1]"),
+                "thickness": num("Shell wall thickness mm"),
+                "open_top": b("Shell: remove top faces as opening"),
+                "width": num("Bevel width mm"),
+                "levels": num("Subsurf levels 1-3, default 1"),
+                "out": s("Output .d123 path"),
+                "in_place": b("Overwrite input file (keeps a .bak)"),
+                "dry_run": b("Trial run, saves nothing"),
+                "force": b(FORCE),
+            }), &["file", "id", "op"]),
+        },
     ])
 }
 
@@ -440,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_十二個且_schema_與_args_欄位防脫節() {
+    fn tools_list_十三個且_schema_與_args_欄位防脫節() {
         let tools = tools_list();
         let names: Vec<&str> = tools
             .as_array()
@@ -462,7 +482,8 @@ mod tests {
                 "lint",
                 "collision",
                 "physics",
-                "section"
+                "section",
+                "model"
             ]
         );
         // 解析 args.rs struct 欄位，與 schema properties 比對（比照 catalog 防脫節）
@@ -480,6 +501,7 @@ mod tests {
             ("collision", "CollisionArgs"),
             ("physics", "PhysicsArgs"),
             ("section", "SectionArgs"),
+            ("model", "ModelArgs"),
         ];
         for (tool_name, struct_name) in structs {
             let start = src
@@ -643,7 +665,7 @@ mod tests {
         assert_eq!(lines.len(), 3, "通知不回應，其餘三行各一回應：{text}");
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[1]["error"]["code"], -32700);
-        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 12);
+        assert_eq!(lines[2]["result"]["tools"].as_array().unwrap().len(), 13);
     }
 
     #[test]

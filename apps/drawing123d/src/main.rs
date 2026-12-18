@@ -24,6 +24,7 @@ mod library_panel;
 mod mat_import_preview;
 mod material_library;
 mod measure_ctrl;
+mod modeling_ui;
 mod mesh_ctrl;
 mod mesh_msg;
 mod nurbs_ctrl;
@@ -368,6 +369,7 @@ struct App {
     unit_rev: u64,
     /// 內建 AI 面板狀態（0.28.0，見 ai_panel.rs）。
     ai: ai_panel::AiState,
+    modeling: modeling_ui::ModelingState,
     /// 動畫分頁、錄製與播放預覽（0.32.0，見 anim_ctrl.rs）。
     anim: anim_ctrl::AnimState,
     /// 自動更新（0.33.8，見 update.rs）。
@@ -460,6 +462,7 @@ impl App {
             stl_export_unit: LengthUnit::Mm,
             unit_rev: 0,
             ai: ai_panel::AiState::default(),
+            modeling: modeling_ui::ModelingState::default(),
             anim: anim_ctrl::AnimState::default(),
             update: update::UpdateState::default(),
         }
@@ -4504,6 +4507,8 @@ impl eframe::App for App {
             self.picked_hole_overlay_ui(&ctx, stage);
             self.anim_collision_overlay_ui(&ctx, stage);
             self.explode_arrows_overlay_ui(&ctx, stage);
+            self.physics_bounce_overlay_ui(&ctx, stage);
+            self.modeling_window_ui(&ctx);
             self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
             self.hole_props_ui(&ctx, stage);

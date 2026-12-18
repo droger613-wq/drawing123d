@@ -48,6 +48,10 @@ pub struct PhysBody {
     pub volume_mm3: Option<f64>,
     pub friction: f64,
     pub restitution: f64,
+    /// 自訂反彈方向（世界座標，0.38.0）：`None` 沿接觸法線反彈；有值時
+    /// 步進後偵測速度沿此方向的分量由負轉正，就把速度改向此方向、
+    /// 大小保留（只作用於動態物件；同一物件同時吃重力與反彈）。
+    pub bounce_dir: Option<[f64; 3]>,
     /// 初始線速度 mm/s、角速度 rad/s（世界座標）。
     pub linvel: [f64; 3],
     pub angvel: [f64; 3],
@@ -66,6 +70,7 @@ impl PhysBody {
             volume_mm3: None,
             friction: 0.5,
             restitution: 0.0,
+            bounce_dir: None,
             linvel: [0.0; 3],
             angvel: [0.0; 3],
             kinematic_track: Vec::new(),
@@ -210,6 +215,22 @@ pub fn simulate(
         return Err("模擬步數超出範圍".into());
     }
     let sample_every = ((settings.sample_dt / settings.dt).round() as usize).max(1);
+
+    // 自訂反彈方向先正規化（只作用於動態物件；固定／運動學物件忽略）。
+    let mut bounce_dirs: Vec<Option<Vector>> = Vec::with_capacity(bodies.len());
+    for (i, b) in bodies.iter().enumerate() {
+        let dir = match (b.kind, b.bounce_dir) {
+            (PhysBodyKind::Dynamic, Some(d)) => {
+                let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                if !(len.is_finite() && len > 1e-12) {
+                    return Err(format!("物件 {i} 的反彈方向無效（零向量或非有限數值）"));
+                }
+                Some(Vector::new(d[0] / len, d[1] / len, d[2] / len))
+            }
+            _ => None,
+        };
+        bounce_dirs.push(dir);
+    }
 
     let mut rb_set = RigidBodySet::new();
     let mut collider_set = ColliderSet::new();
@@ -404,6 +425,12 @@ pub fn simulate(
                 rb_set[handles[i]].set_next_kinematic_position(pose);
             }
         }
+        // 自訂反彈方向：先記步進前速度，步進後比對沿方向分量的正負號。
+        let prev_vel: Vec<Option<Vector>> = bounce_dirs
+            .iter()
+            .enumerate()
+            .map(|(i, d)| d.map(|_| rb_set[handles[i]].linvel()))
+            .collect();
         pipeline.step(
             gravity,
             &params,
@@ -419,6 +446,28 @@ pub fn simulate(
             &(),
             &(),
         );
+        // 速度沿反彈方向的分量由負轉正＝這一步發生反彈：把速度改向
+        // 指定方向、大小保留（角速度不動）。反彈係數為 0 時分量只會
+        // 歸零、不轉正，不會誤觸發；改向後分量為正，之後重力再把它
+        // 拉回負值並再次反彈時會再次改向。
+        for (i, dir) in bounce_dirs.iter().enumerate() {
+            let (Some(dir), Some(prev)) = (dir, prev_vel[i]) else {
+                continue;
+            };
+            let rb = &mut rb_set[handles[i]];
+            let v = rb.linvel();
+            let prev_along = prev.x * dir.x + prev.y * dir.y + prev.z * dir.z;
+            let along = v.x * dir.x + v.y * dir.y + v.z * dir.z;
+            if prev_along < -1e-6 && along > 1e-6 {
+                let speed = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+                if speed > 1e-6 {
+                    rb.set_linvel(
+                        Vector::new(dir.x * speed, dir.y * speed, dir.z * speed),
+                        true,
+                    );
+                }
+            }
+        }
         done_steps = step;
         if let Some(ctl) = ctl {
             ctl.done.store(step, Ordering::Relaxed);
@@ -646,6 +695,42 @@ mod tests {
         let r = simulate(&[pusher, floor, block], &[], &settings, None).unwrap();
         let last = r.poses.last().unwrap()[2];
         assert!(last[12] > 150.0, "x={}", last[12]);
+    }
+
+    #[test]
+    fn bounce_dir_redirects_velocity_on_bounce() {
+        // 地板頂面 z=0；方塊自由落體撞地反彈。反彈方向設水平 +X 時，
+        // 反彈那一步速度改向 +X（大小保留），之後明顯往 +X 飛；
+        // 不設方向時沿接觸法線（+Z）反彈，x 幾乎不動。
+        let run = |dir: Option<[f64; 3]>| {
+            let mut floor = PhysBody::new(
+                cube(2000.0),
+                translate(0.0, 0.0, -1000.0),
+                PhysBodyKind::Fixed,
+            );
+            floor.friction = 0.0;
+            floor.restitution = 1.0;
+            let mut ball = dynamic_cube(translate(0.0, 0.0, 500.0));
+            ball.friction = 0.0;
+            ball.restitution = 1.0;
+            ball.bounce_dir = dir;
+            let settings = PhysSettings {
+                duration: 1.0,
+                ..Default::default()
+            };
+            simulate(&[floor, ball], &[], &settings, None).unwrap()
+        };
+        let redirected = run(Some([1.0, 0.0, 0.0]));
+        let last = redirected.poses.last().unwrap()[1];
+        assert!(last[12] > 500.0, "應往 +X 飛，x={}", last[12]);
+        let plain = run(None);
+        let last = plain.poses.last().unwrap()[1];
+        assert!(last[12].abs() < 5.0, "沿法線反彈 x 不動，x={}", last[12]);
+        // 零向量方向明確報錯，不假裝模擬。
+        let mut bad = dynamic_cube(translate(0.0, 0.0, 500.0));
+        bad.bounce_dir = Some([0.0; 3]);
+        let err = simulate(&[bad], &[], &PhysSettings::default(), None).unwrap_err();
+        assert!(err.contains("反彈方向"), "{err}");
     }
 
     #[test]

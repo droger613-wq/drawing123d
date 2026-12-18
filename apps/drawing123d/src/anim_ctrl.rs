@@ -112,10 +112,17 @@ pub(crate) struct AnimState {
     /// 背景檢查中的接收端（桌面）；WASM 同步算完直接填結果。
     pub(crate) collision_job:
         Option<std::sync::mpsc::Receiver<Result<automation::collision::CollisionReport, String>>>,
-    /// 物理模擬（0.35.0）：預設密度／摩擦／彈性欄位（0 表示未初始化）。
-    pub(crate) physics_density: f64,
-    pub(crate) physics_friction: f64,
+    /// 物理模擬（0.35.0；0.38.0 簡化）：面板只留模擬時間、重力百分比與
+    /// 反彈係數。摩擦固定 0.5、密度固定 1000 kg/m³，都不顯示欄位。
+    /// 這裡的反彈係數是「尚無物件設定時」的預設值：面板改值會寫入文件
+    /// 設定（全部物件），新設為動態的物件也套用它。
     pub(crate) physics_restitution: f64,
+    /// 正在編輯反彈方向的物件（0.38.0）；`None` 不顯示箭頭 overlay。
+    /// overlay 函式 `physics_bounce_overlay_ui` 需由 main.rs 在舞台
+    /// overlay 區呼叫（與 `explode_arrows_overlay_ui` 同處）。
+    pub(crate) physics_bounce_edit: Option<AnimTarget>,
+    /// 反彈方向三軸環拖曳中：(軸 0/1/2, 上一幀螢幕角度, 目前方向草稿)。
+    pub(crate) physics_bounce_ring_drag: Option<(usize, f32, [f64; 3])>,
     pub(crate) physics_lines: Option<Vec<String>>,
     pub(crate) physics_ctl: Option<std::sync::Arc<automation::collision::Control>>,
     pub(crate) physics_job:

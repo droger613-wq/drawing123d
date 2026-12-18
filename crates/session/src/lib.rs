@@ -126,6 +126,13 @@ pub enum Command {
         hash: String,
         name: String,
     },
+    /// 網格造型（0.38.0 簡化／抽殼／倒角／細分）結果寫回同一物件，
+    /// 保留名稱／顏色／材質／變換，單筆 Undo。UV 與孔特徵因拓撲改變清除。
+    ReplaceMesh {
+        id: String,
+        data: String,
+        hash: String,
+    },
     /// 批次匯入 GLB（0.29.0）：每 primitive 一網格物件＋自訂材質/貼圖
     /// 定義，整批單筆 Undo、選取全部新物件。
     ImportGlb {
@@ -1171,6 +1178,26 @@ impl Session {
                 Ok(format!(
                     "已匯入網格「{name}」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"
                 ))
+            }
+            Command::ReplaceMesh { id, data, hash } => {
+                let name = match self.doc.find(&id) {
+                    Some(SceneNode::Solid(sol)) => sol.name.clone(),
+                    _ => return Err(format!("找不到要套用網格造型的實體：{id}")),
+                };
+                self.history.push(&self.doc.to_data());
+                if let Some(SceneNode::Solid(sol)) = self.doc.find_mut(&id) {
+                    sol.geom = Geom::Mesh {
+                        data,
+                        hash,
+                        name: Some(name.clone()),
+                        uv: None,
+                    };
+                    sol.holes.clear();
+                    sol.shared_holes.clear();
+                }
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已套用網格造型到「{name}」"))
             }
             Command::ImportGlb { import } => {
                 if import.items.is_empty() {

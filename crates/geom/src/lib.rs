@@ -12,6 +12,7 @@ pub mod mp4;
 pub mod material_lib;
 pub mod material_preview;
 pub mod mesh3mf;
+pub mod mesh_ops;
 pub mod mesh_prep;
 pub mod msg;
 pub mod recognize;

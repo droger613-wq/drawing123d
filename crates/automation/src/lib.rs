@@ -11,6 +11,7 @@ pub mod frames;
 pub mod info;
 pub mod lint;
 pub mod matlib;
+pub mod modeling;
 pub mod mcp;
 pub mod ops;
 pub mod paths;
