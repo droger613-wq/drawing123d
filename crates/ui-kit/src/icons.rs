@@ -49,6 +49,13 @@ impl Icons {
             paint_ai_draw(ui, rect, alpha);
             return;
         }
+        // 「網格造型」同理不在圖集裡（0.38.0 入口誤用不存在的
+        // "mesh" 名稱而空白）：向量繪製網格立方體＋右下小 +／-，
+        // 表示簡化／細分等增減面數的造型操作，中英共用同一圖示。
+        if name == "mesh" {
+            paint_mesh_modeling(ui, rect, alpha);
+            return;
+        }
         let Some(i) = NAMES.iter().position(|n| *n == name) else { return };
         let (col, row) = ((i as u32 % COLS) as f32, (i as u32 / COLS) as f32);
         let uv = Rect::from_min_max(
@@ -149,6 +156,55 @@ fn paint_ai_draw(ui: &Ui, rect: Rect, alpha: f32) {
         c + vec2(0.0, r), c + vec2(-w, w), c + vec2(-r, 0.0), c + vec2(-w, -w),
     ];
     ui.painter().add(egui::Shape::convex_polygon(star, rgb(243, 156, 44), stroke));
+}
+
+/// 「網格造型」圖示的面：偏左上的等角立方體（右下留給 +／- 徽章）。
+fn mesh_modeling_faces(rect: Rect, alpha: f32) -> Vec<(Vec<egui::Pos2>, Color32)> {
+    let rgb = |r, g, b| Color32::from_rgb(r, g, b).gamma_multiply(alpha);
+    cube_faces(rect, 0.42, 0.46, 0.36, [rgb(207, 228, 247), rgb(106, 169, 224), rgb(74, 134, 197)])
+}
+
+/// 立方體三面上的網格線段（每面兩條內線，三等分），座標落在 `rect` 內。
+fn mesh_modeling_grid(rect: Rect) -> Vec<[egui::Pos2; 2]> {
+    let mut segs = Vec::new();
+    for (pts, _) in mesh_modeling_faces(rect, 1.0) {
+        // 面頂點順序為四邊形 [a, b, c, d]：內線連接對邊的 1/3、2/3 點
+        for t in [1.0 / 3.0, 2.0 / 3.0] {
+            let lerp = |p: egui::Pos2, q: egui::Pos2| p + (q - p) * t;
+            segs.push([lerp(pts[0], pts[1]), lerp(pts[3], pts[2])]);
+            segs.push([lerp(pts[0], pts[3]), lerp(pts[1], pts[2])]);
+        }
+    }
+    segs
+}
+
+fn paint_mesh_modeling(ui: &Ui, rect: Rect, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let outline = Color32::from_rgb(29, 58, 95).gamma_multiply(alpha);
+    let stroke = Stroke::new((u * 0.04).max(1.0), outline);
+    for (pts, fill) in mesh_modeling_faces(rect, alpha) {
+        ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+    }
+    // 面上的深藍網格線：與一般實體方塊區分，一看是三角網格
+    let grid = Stroke::new((u * 0.03).max(0.75), outline.gamma_multiply(0.65));
+    for seg in mesh_modeling_grid(rect) {
+        ui.painter().line_segment(seg, grid);
+    }
+    // 右下小 +／- 徽章（橘 +、灰藍 -）：增減面數（細分／簡化）
+    let badge = |cy: f32, fill: Color32, plus: bool| {
+        let c = pos2(rect.left() + u * 0.82, rect.top() + u * cy);
+        let r = u * 0.14;
+        ui.painter().circle_filled(c, r, fill.gamma_multiply(alpha));
+        ui.painter().circle_stroke(c, r, stroke);
+        let mark = Stroke::new((u * 0.055).max(1.0), Color32::WHITE.gamma_multiply(alpha));
+        let a = u * 0.07;
+        ui.painter().line_segment([c + vec2(-a, 0.0), c + vec2(a, 0.0)], mark);
+        if plus {
+            ui.painter().line_segment([c + vec2(0.0, -a), c + vec2(0.0, a)], mark);
+        }
+    };
+    badge(0.58, Color32::from_rgb(243, 156, 44), true);
+    badge(0.86, Color32::from_rgb(95, 125, 158), false);
 }
 
 fn paint_make_part(ui: &Ui, rect: Rect, alpha: f32) {
@@ -286,6 +342,26 @@ mod tests {
         for (pts, _) in &faces {
             assert_eq!(pts.len(), 4);
             for p in pts {
+                assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn mesh_modeling_faces_and_grid_stay_inside_rect() {
+        // 向量圖示在工具列以 24px 繪製，頂點與網格線不得溢出圖示矩形
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(24.0, 24.0));
+        let faces = mesh_modeling_faces(rect, 1.0);
+        assert_eq!(faces.len(), 3, "等角立方體三面");
+        for (pts, _) in &faces {
+            for p in pts {
+                assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
+            }
+        }
+        let grid = mesh_modeling_grid(rect);
+        assert_eq!(grid.len(), 12, "三面各四條內線");
+        for seg in &grid {
+            for p in seg {
                 assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
             }
         }

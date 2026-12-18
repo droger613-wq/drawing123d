@@ -154,7 +154,7 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 
 ## 0.37.0 Analysis trio
 
-- **Section query**: cut with an axis plane (default z = height); per object, closed loops, net area (holes subtracted) and perimeter (mesh-based, approximate). "Measure/Annotate" menu "Section view" (X/Y/Z axis + slider cuts objects live with a filled cross-section, works in the web version, 0.38.1), or CLI `drawing123d-cli section <file> --axis z --offset <mm>` (MCP `section` tool in sync).
+- **Section query**: cut with an axis plane (default z = height); per object, closed loops, net area (holes subtracted) and perimeter (mesh-based, approximate). "Modify" toolbar "Section view" (X/Y/Z axis + slider cuts objects live with a filled cross-section, works in the web version, 0.38.1), or CLI `drawing123d-cli section <file> --axis z --offset <mm>` (MCP `section` tool in sync).
 - **Strict boolean rollback**: boolean results must stay within operand volume bounds, be a solid, and have no bad faces; out-of-bounds (likely tool-shifted approximate) results fail and roll back, leaving the document unchanged.
 - **Contact-graph lint**: the `lint` report gains `contacts`, classifying visible solid pairs as INTERSECTING / CONTACT (distance <= contact_tol, default 0.01mm) / NEAR_GAP (<= near_gap, default 1.0mm) / DISJOINT, with min distance and overlap volume; CLI `--near-gap` / `--contact-tol` tune it; "Measure/Annotate" menu "Contact check" shows the same classification (works in the web version).
 

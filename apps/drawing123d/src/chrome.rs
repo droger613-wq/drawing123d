@@ -620,6 +620,13 @@ impl App {
                         Act::MeshModeling,
                     )
                     .sep(),
+                    tool(
+                        "measure",
+                        "tool.section.label",
+                        "tool.section.tip",
+                        Act::SectionQuery,
+                    )
+                    .active(self.analysis.section_open),
                 ],
             },
             Category {
@@ -756,12 +763,6 @@ impl App {
                         Act::Measure(MeasureMode::Note),
                     )
                     .active(measure_is(MeasureMode::Note)),
-                    tool(
-                        "measure",
-                        "tool.section.label",
-                        "tool.section.tip",
-                        Act::SectionQuery,
-                    ),
                     tool(
                         "measure",
                         "tool.contact.label",
