@@ -2,7 +2,7 @@
 //! 碰撞與物理區塊由 `anim_clip_list_ui` 呼叫同模組的
 //! `collision_ui`／`physics_ui`；時間軸與爆炸工具各自成檔。
 
-use super::{WARN, confirmed};
+use super::WARN;
 use crate::App;
 use automation::ApiError;
 use automation::ops::anim as ops;
@@ -11,7 +11,7 @@ use geom::anim::eval::Evaluator;
 use geom::anim::timing::{clip_duration, scale_clip_to_duration};
 use geom::anim::{AnimClip, AnimTarget, DiagCode};
 use session::Command;
-use ui_kit::LIGHT_CAD;
+use ui_kit::{LIGHT_CAD, num_field_value};
 
 impl App {
     pub(crate) fn anim_zh(&self) -> bool {
@@ -173,20 +173,19 @@ impl App {
                     }
                     if *dur > 1e-9 {
                         // 秒數每列都可直接改（0.38.1，含物理烘焙段落）：
-                        // 整段等比例變快／變慢。push_id 讓欄位身分不隨
-                        // 選取列版面變動而跳掉，輸入才不會被重置。
-                        let mut new_dur = *dur;
-                        let resp = ui.push_id(("clip_duration", id), |ui| {
-                            ui.add(
-                                egui::DragValue::new(&mut new_dur)
-                                    .range(0.05..=3600.0)
-                                    .speed(0.05)
-                                    .fixed_decimals(2)
-                                    .suffix(format!(" {sec}")),
-                            )
-                            .on_hover_text(self.tr("panel.anim.clip_duration_tip"))
-                        }).inner;
-                        if confirmed(&resp) && (new_dur - dur).abs() > 1e-9 {
+                        // 整段等比例變快／變慢。欄位 salt 帶段落 id，
+                        // 身分不隨選取列版面變動而跳掉，輸入才不會被重置。
+                        let (committed, resp) = num_field_value(
+                            ui,
+                            ("clip_duration", id),
+                            *dur,
+                            0.05..=3600.0,
+                            2,
+                            &sec,
+                            64.0,
+                        );
+                        resp.on_hover_text(self.tr("panel.anim.clip_duration_tip"));
+                        if let Some(new_dur) = committed && (new_dur - dur).abs() > 1e-9 {
                             set_duration = Some((id.clone(), new_dur));
                         }
                     } else {

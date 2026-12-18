@@ -7,7 +7,7 @@ use automation::ops::anim as ops;
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::ActionKind;
 use session::Command;
-use ui_kit::LIGHT_CAD;
+use ui_kit::{LIGHT_CAD, num_field_value};
 
 impl App {
     /// 爆炸方向箭頭開關與清單（0.33.5）：顯示每件的移動方向，點選後可在
@@ -60,8 +60,18 @@ impl App {
         let mut edit = dir;
         ui.horizontal(|ui| {
             ui.label(self.tr("panel.assembly.explode_dir"));
-            for v in &mut edit {
-                ui.add(egui::DragValue::new(v).speed(0.01).range(-1.0..=1.0));
+            for (axis, v) in edit.iter_mut().enumerate() {
+                if let (Some(new), _) = num_field_value(
+                    ui,
+                    ("explode_dir", aid.as_deref(), id.as_str(), axis),
+                    *v,
+                    -1.0..=1.0,
+                    2,
+                    "",
+                    52.0,
+                ) {
+                    *v = new;
+                }
             }
         });
         ui.horizontal(|ui| {
@@ -387,19 +397,16 @@ impl App {
                         .color(LIGHT_CAD.muted),
                 );
                 ui.horizontal(|ui| {
-                    ui.add(
-                        egui::DragValue::new(&mut pct)
-                            .range(1.0..=300.0)
-                            .speed(1.0)
-                            .suffix(" %"),
-                    );
-                    ui.add(
-                        egui::DragValue::new(&mut dur)
-                            .range(0.05..=600.0)
-                            .speed(0.05)
-                            .fixed_decimals(2)
-                            .suffix(format!(" {sec}")),
-                    );
+                    if let (Some(new), _) =
+                        num_field_value(ui, "explode_pct", pct, 1.0..=300.0, 0, "%", 56.0)
+                    {
+                        pct = new;
+                    }
+                    if let (Some(new), _) =
+                        num_field_value(ui, "explode_dur", dur, 0.05..=600.0, 2, &sec, 64.0)
+                    {
+                        dur = new;
+                    }
                 });
                 let now = self.session.doc.explode_anim_offsets(pct);
                 let movers = now

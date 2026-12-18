@@ -1,13 +1,13 @@
 //! 物理模擬面板與反彈方向標記：重力掉落、碰撞反彈、烘焙成段落。
 //! 參數寫入文件（單筆 Undo）；預覽段落只在記憶體。
 
-use super::{confirmed, rotate_around_axis, seg_dist};
+use super::{rotate_around_axis, seg_dist};
 use crate::App;
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::AnimTarget;
 use geom::physics::{BodyKind, BodySetup};
 use session::Command;
-use ui_kit::LIGHT_CAD;
+use ui_kit::{LIGHT_CAD, num_field_value};
 
 impl App {
     /// 物理模擬（0.38.0 簡化）：只做重力掉落與碰撞反彈。面板參數僅
@@ -57,15 +57,9 @@ impl App {
             .unwrap_or(self.anim.physics_restitution);
         ui.horizontal_wrapped(|ui| {
             ui.label(self.tr("panel.anim.physics_duration"));
-            let mut dur = setup.duration;
-            let r = ui.push_id("physics_duration", |ui| ui.add(
-                egui::DragValue::new(&mut dur)
-                    .range(0.1..=600.0)
-                    .speed(0.1)
-                    .fixed_decimals(2)
-                    .suffix(" s"),
-            )).inner;
-            if confirmed(&r) && (dur - setup.duration).abs() > 1e-9 {
+            let (committed, _) =
+                num_field_value(ui, "physics_duration", setup.duration, 0.1..=600.0, 2, "s", 64.0);
+            if let Some(dur) = committed && (dur - setup.duration).abs() > 1e-9 {
                 let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
                 s2.duration = dur;
                 new_setup = Some(s2);
@@ -76,15 +70,10 @@ impl App {
             // 改值時才寫成純 -Z，沒改就不動舊設定。
             ui.label(self.tr("panel.anim.physics_gravity"));
             let raw_pct = -setup.gravity[2] / 9810.0 * 100.0;
-            let mut pct = raw_pct.clamp(0.0, 500.0);
-            let r = ui.push_id("physics_gravity_pct", |ui| ui.add(
-                egui::DragValue::new(&mut pct)
-                    .range(0.0..=500.0)
-                    .speed(1.0)
-                    .fixed_decimals(0)
-                    .suffix(" %"),
-            )).inner;
-            if confirmed(&r) && (pct - raw_pct).abs() > 1e-9 {
+            let pct = raw_pct.clamp(0.0, 500.0);
+            let (committed, _) =
+                num_field_value(ui, "physics_gravity_pct", pct, 0.0..=500.0, 0, "%", 56.0);
+            if let Some(pct) = committed && (pct - raw_pct).abs() > 1e-9 {
                 let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
                 s2.gravity = [0.0, 0.0, -9810.0 * pct / 100.0];
                 new_setup = Some(s2);
@@ -94,14 +83,18 @@ impl App {
             // 動態的物件也套用同值。摩擦／密度不顯示（固定預設，見
             // `anim_physics_start`）。
             ui.label(self.tr("panel.anim.physics_restitution"));
-            let mut restitution = shown_restitution;
-            let r = ui.push_id("physics_restitution", |ui| ui.add(
-                egui::DragValue::new(&mut restitution)
-                    .range(0.0..=1.0)
-                    .speed(0.05)
-                    .fixed_decimals(2),
-            )).inner;
-            if confirmed(&r) && (restitution - shown_restitution).abs() > 1e-9 {
+            let (committed, _) = num_field_value(
+                ui,
+                "physics_restitution",
+                shown_restitution,
+                0.0..=1.0,
+                2,
+                "",
+                56.0,
+            );
+            if let Some(restitution) = committed
+                && (restitution - shown_restitution).abs() > 1e-9
+            {
                 self.anim.physics_restitution = restitution;
                 if !setup.bodies.is_empty() {
                     let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
