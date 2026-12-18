@@ -2,11 +2,10 @@
 //! Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
 
 mod ai_panel;
+mod anim;
 mod anim_ctrl;
 mod anim_export_ui;
 mod anim_frames;
-mod anim_panel;
-mod anim_path;
 mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;
