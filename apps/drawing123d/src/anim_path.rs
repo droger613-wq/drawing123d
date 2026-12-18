@@ -12,7 +12,7 @@ use geom::anim::{
     ActionKind, AnimScene, AnimTarget, DiagCode, Easing, PathMotion, PathOrient, PathSeg, math,
 };
 use glam::Vec3;
-use ui_kit::LIGHT_CAD;
+use ui_kit::{LIGHT_CAD, num_field_value};
 use viewport::subpick::{SketchPickKind, pick_sketch};
 
 const PATH_COLOR: Color32 = Color32::from_rgb(0x0E, 0x7C, 0x86);
@@ -492,13 +492,17 @@ impl App {
             .spacing([6.0, 4.0])
             .show(ui, |ui| {
                 ui.label(tr("panel.anim.f_duration"));
-                ui.add(
-                    egui::DragValue::new(&mut pe.duration)
-                        .range(0.05..=600.0)
-                        .speed(0.05)
-                        .fixed_decimals(2)
-                        .suffix(format!(" {sec}")),
-                );
+                if let (Some(new), _) = num_field_value(
+                    ui,
+                    "anim_path_duration",
+                    pe.duration,
+                    0.05..=600.0,
+                    2,
+                    sec,
+                    64.0,
+                ) {
+                    pe.duration = new;
+                }
                 ui.end_row();
                 ui.label(tr("panel.anim.f_easing"));
                 ui.horizontal(|ui| {

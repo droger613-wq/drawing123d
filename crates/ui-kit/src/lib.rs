@@ -268,6 +268,72 @@ pub fn toolbar_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Res
     ui.add(btn)
 }
 
+/// 解析數值欄輸入：無效或非有限回傳 None（呼叫端還原原值），有效值夾到範圍內。
+fn parse_num_field_value(buf: &str, range: &std::ops::RangeInclusive<f64>) -> Option<f64> {
+    let v = buf.trim().parse::<f64>().ok()?;
+    v.is_finite().then(|| v.clamp(*range.start(), *range.end()))
+}
+
+/// 單擊即可輸入的數值欄：給「值由文件／草稿衍生、確認才寫回」的欄位用，
+/// buffer 由 egui 暫存自管，呼叫端不必保管字串。未取得焦點時顯示格式化
+/// 的目前值；單擊取得焦點並全選，直接打字即取代；Enter 或失焦確認
+/// （回傳夾到 `range` 內的值），Esc 取消，輸入無效不回傳（顯示還原原值）。
+/// 取代 DragValue 的理由：DragValue 預設拖曳改值、雙擊才進文字編輯，
+/// 單擊打數字進不去，還會被全域數字輸入接走；TextEdit 焦點則受
+/// `egui_wants_keyboard_input` 守門保護。`salt` 須在同一面板內穩定唯一
+/// （列表列請帶列 id），否則輸入中的 buffer 會跳到別列。
+pub fn num_field_value(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash,
+    value: f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    suffix: &str,
+    width: f32,
+) -> (Option<f64>, egui::Response) {
+    let mut committed = None;
+    let mut edit_resp = None;
+    ui.push_id(salt, |ui| {
+        ui.horizontal(|ui| {
+            let buf_id = ui.id().with("num_field_value_buf");
+            let focus_id = ui.id().with("num_field_value_focus");
+            let was_focused = ui.data_mut(|d| d.get_temp::<bool>(focus_id).unwrap_or(false));
+            // 焦點中保留使用者輸入；未焦點（或剛取消／確認完）顯示目前值。
+            let mut buf = if was_focused {
+                ui.data_mut(|d| d.get_temp::<String>(buf_id))
+                    .unwrap_or_else(|| format!("{value:.decimals$}"))
+            } else {
+                format!("{value:.decimals$}")
+            };
+            let resp = ui.add_sized([width, 22.0], egui::TextEdit::singleline(&mut buf));
+            disable_ime_while_focused(ui, &resp);
+            if resp.gained_focus() {
+                // 單擊全選，直接打字即取代（比照草圖尺寸欄）。
+                focus_field(ui.ctx(), &resp, buf.chars().count(), true);
+            }
+            if resp.changed() {
+                let norm = normalize_ime_digits(&buf);
+                if norm != buf {
+                    buf = norm;
+                }
+            }
+            let focused = resp.has_focus();
+            if was_focused && !focused && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                committed = parse_num_field_value(&buf, &range);
+            }
+            ui.data_mut(|d| {
+                d.insert_temp(focus_id, focused);
+                d.insert_temp(buf_id, buf);
+            });
+            if !suffix.is_empty() {
+                ui.label(egui::RichText::new(suffix).color(LIGHT_CAD.muted).size(11.5));
+            }
+            edit_resp = Some(resp);
+        });
+    });
+    (committed, edit_resp.unwrap())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +344,16 @@ mod tests {
         assert_eq!(normalize_length_input("5 cm"), "5 cm");
         assert_eq!(normalize_length_input("3\""), "3\"");
         assert_eq!(normalize_length_input("－１．５ft"), "-1.5ft");
+    }
+
+    #[test]
+    fn num_field_value_parsing_clamps_and_rejects() {
+        assert_eq!(parse_num_field_value("4.5", &(0.1..=600.0)), Some(4.5));
+        assert_eq!(parse_num_field_value("9999", &(0.1..=600.0)), Some(600.0));
+        assert_eq!(parse_num_field_value("-3", &(0.0..=1.0)), Some(0.0));
+        assert_eq!(parse_num_field_value("", &(0.0..=1.0)), None);
+        assert_eq!(parse_num_field_value("abc", &(0.0..=1.0)), None);
+        assert_eq!(parse_num_field_value("inf", &(0.0..=1.0)), None);
     }
 
     #[test]
