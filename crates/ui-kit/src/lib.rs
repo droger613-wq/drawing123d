@@ -284,7 +284,7 @@ fn parse_num_field_value(buf: &str, range: &std::ops::RangeInclusive<f64>) -> Op
 /// （列表列請帶列 id），否則輸入中的 buffer 會跳到別列。
 pub fn num_field_value(
     ui: &mut egui::Ui,
-    salt: impl std::hash::Hash,
+    salt: impl std::hash::Hash + std::fmt::Debug,
     value: f64,
     range: std::ops::RangeInclusive<f64>,
     decimals: usize,
