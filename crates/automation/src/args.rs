@@ -191,6 +191,11 @@ pub struct SectionArgs {
     /// 平面在該軸的座標 mm（預設 0）。
     #[serde(default)]
     pub offset: f64,
+    /// 匯出剖面 2D 圖檔（.svg／.dxf，單位 mm，含孔洞）；省略只回報告。
+    #[serde(default)]
+    pub out: Option<String>,
+    #[serde(default)]
+    pub force: bool,
 }
 
 /// model 網格造型參數（0.38.0）。

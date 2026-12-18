@@ -4,7 +4,9 @@
 //! 數值同步顯示；關閉即恢復完整物件。
 
 use crate::App;
-use automation::analysis::{ContactClass, ContactPair, SectionReport, section_doc};
+use automation::analysis::{
+    ContactClass, ContactPair, SectionReport, section_doc, section_dxf, section_svg,
+};
 use automation::lint::{LintOptions, lint_doc};
 use automation::{Api, Paths};
 use eframe::egui::{self, RichText};
@@ -341,6 +343,40 @@ impl App {
         self.analysis_run_section();
     }
 
+    fn analysis_export_section(&mut self, ctx: &egui::Context, ext: &'static str) {
+        self.analysis_run_section();
+        let Some(report) = self.analysis.section_result.clone() else { return };
+        if report.objects.iter().all(|o| o.loops.is_empty()) {
+            let m = self.tr("analysis.section_export_empty").to_owned();
+            self.set_err(m);
+            return;
+        }
+        let text = if ext == "dxf" { section_dxf(&report) } else { section_svg(&report) };
+        let name = format!("section-{}-{:.0}.{ext}", report.axis, report.offset_mm);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let msg = self.tr_args("analysis.section_exported", &[("file", &name)]);
+            crate::web::save_bytes(ctx.clone(), name, text.into_bytes(), false, Some(msg));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = ctx;
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter(ext.to_uppercase(), &[ext])
+                .set_file_name(&name)
+                .save_file()
+            else { return };
+            match std::fs::write(&path, text) {
+                Ok(()) => {
+                    let p = path.display().to_string();
+                    let m = self.tr_args("analysis.section_exported", &[("file", &p)]);
+                    self.set_ok(m);
+                }
+                Err(e) => self.set_err(e.to_string()),
+            }
+        }
+    }
+
     /// 截面填色＋描邊 overlay（build_overlays 呼叫）。
     pub(crate) fn section_overlay(
         &self,
@@ -434,6 +470,9 @@ impl App {
             let z_label = self.tr("analysis.section_z").to_owned();
             let run_label = self.tr("analysis.section_run").to_owned();
             let view_label = self.tr("analysis.section_view").to_owned();
+            let svg_label = self.tr("analysis.section_export_svg").to_owned();
+            let dxf_label = self.tr("analysis.section_export_dxf").to_owned();
+            let mut export: Option<&'static str> = None;
             let (lo, hi) = self.section_axis_range();
             egui::Window::new(title)
                 .open(&mut open)
@@ -461,6 +500,14 @@ impl App {
                         &mut self.analysis.section_view,
                         &view_label,
                     );
+                    ui.horizontal(|ui| {
+                        if ui.button(&svg_label).clicked() {
+                            export = Some("svg");
+                        }
+                        if ui.button(&dxf_label).clicked() {
+                            export = Some("dxf");
+                        }
+                    });
                     if let Some(sec) = &self.analysis.section_result {
                         ui.label(
                             RichText::new(self.tr_args(
@@ -486,6 +533,9 @@ impl App {
                 });
             if run {
                 self.analysis_run_section();
+            }
+            if let Some(ext) = export {
+                self.analysis_export_section(ctx, ext);
             }
             if !open {
                 self.analysis.section_view = false;

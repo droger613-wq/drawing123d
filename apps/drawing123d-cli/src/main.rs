@@ -89,6 +89,8 @@ fn main() -> ExitCode {
             file: text("file"),
             axis: m.get_one::<String>("axis").cloned(),
             offset: m.get_one::<f64>("offset").copied().unwrap_or(0.0),
+            out: m.get_one::<String>("out").cloned(),
+            force: m.get_flag("force"),
         }),
         "model" => api.model(&ModelArgs {
             file: text("file"),

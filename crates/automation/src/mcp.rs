@@ -356,11 +356,13 @@ pub fn tools_list() -> Value {
         },
         {
             "name": "section",
-            "description": "Section query (0.37.0): intersect an axis plane (default z = height) with visible solids, returning closed loops (2D points), net area (holes subtracted) and perimeter per object plus totals. Mesh-based, approximate.",
+            "description": "Section query (0.37.0): intersect an axis plane (default z = height) with visible solids, returning closed loops (2D points), net area (holes subtracted) and perimeter per object plus totals. Mesh-based, approximate. With out (.svg or .dxf), also exports the section outline in mm including holes (0.38.2).",
             "inputSchema": schema(json!({
                 "file": s(FILE),
                 "axis": s("Section axis x, y or z (default z)"),
                 "offset": num("Plane coordinate on that axis in mm (default 0)"),
+                "out": s("Export section outline to .svg or .dxf (mm, holes included)"),
+                "force": b(FORCE),
             }), &["file"]),
         },
         {
