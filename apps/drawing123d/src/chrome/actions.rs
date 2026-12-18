@@ -1,0 +1,303 @@
+//! 工具動作執行：`run_act` 分派、複製、選單切換與語言選單。
+
+use super::{Act, lang_label, Menu};
+use crate::App;
+use crate::input::Armed;
+use crate::panels::PlaceKind;
+use egui::Context;
+use egui::Pos2;
+use egui::Rect;
+use egui::Ui;
+use egui::vec2;
+use session::Command;
+use viewport::gizmo::GizmoMode;
+
+impl App {
+    /// 複製（`duplicate` 時接著貼上）。egui 只在系統剪貼簿有文字時才送出貼上事件，因此同時寫入一段標記文字。
+    fn copy_objects(&mut self, ctx: &Context, duplicate: bool) {
+        let ids = self.session.selection.clone();
+        if ids.is_empty() {
+            let msg = self.tr("err.copy.no_selection").to_owned();
+            self.set_err(msg);
+            return;
+        }
+        ctx.copy_text("Drawing123D 物件".to_owned());
+        self.exec(if duplicate {
+            Command::Duplicate { ids }
+        } else {
+            Command::Copy { ids }
+        });
+    }
+
+    pub(crate) fn run_act(&mut self, act: Act, anchor: Rect, ctx: &Context) {
+        if self.unsaved_prompt.is_some() {
+            return;
+        }
+        // 零件編輯中原文件收起來了：存檔／開檔／匯入／匯出作用在編輯場景
+        // 都會出錯（存到編輯中的單一實體、或把原文件換掉），先擋下。
+        // 選單與快捷鍵都走這裡，一處擋全部。
+        if (self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some())
+            && matches!(
+                act,
+                Act::NewDoc
+                    | Act::Open
+                    | Act::Save
+                    | Act::SaveAs
+                    | Act::Import
+                    | Act::Export
+                    | Act::ExportStl
+                    | Act::Export3mf
+            )
+        {
+            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            return;
+        }
+        // 錄製動畫中只留擺放與檢視類功能；存檔、建模、匯入匯出都先擋下
+        if self.anim.recording()
+            && !matches!(
+                act,
+                Act::Undo
+                    | Act::Redo
+                    | Act::ToggleGizmo
+                    | Act::ScaleGizmo
+                    | Act::Align
+                    | Act::Snap
+                    | Act::Help
+                    | Act::ObjectTree
+                    | Act::Animation
+                    | Act::SelectAll
+                    | Act::Measure(_)
+                    | Act::Copy
+            )
+        {
+            self.set_err(self.tr("err.anim.rec_blocked").to_owned());
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if !matches!(
+            act,
+            Act::Prim(_)
+                | Act::Face(_)
+                | Act::Help
+                | Act::AiPanel
+                | Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+                | Act::Animation
+        ) {
+            self.cancel_place();
+        }
+        if !matches!(
+            act,
+            Act::Help
+                | Act::AiPanel
+                | Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+                | Act::Animation
+                | Act::Material
+                | Act::ColorMenu
+        ) {
+            self.input.armed = None;
+        }
+        if !matches!(
+            act,
+            Act::Help
+                | Act::AiPanel
+                | Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+                | Act::Animation
+                | Act::Material
+                | Act::ColorMenu
+                | Act::Undo
+                | Act::Redo
+                | Act::Align
+                | Act::Snap
+                | Act::Pattern(_)
+                | Act::Measure(_)
+                | Act::SmartScale
+                | Act::MeshToSolid
+                | Act::Nurbs(_)
+        ) {
+            self.arrange = None;
+        }
+        // 切到別的功能就收起物件樹兩側面板（工具列「物件樹」不再維持按下）
+        if !act.keeps_dock() {
+            self.dock_hide();
+        }
+        match act {
+            Act::Measure(mode) => self.toggle_measure(mode),
+            Act::Copy => self.copy_objects(ctx, false),
+            Act::Duplicate => self.copy_objects(ctx, true),
+            Act::Paste => self.exec(Command::Paste),
+            Act::Pattern(kind) => self.toggle_pattern(kind),
+            Act::Undo => self.exec(Command::Undo),
+            Act::Redo => self.exec(Command::Redo),
+            Act::NewDoc => {
+                self.request_document_action(crate::project_files::DocumentAction::New, ctx)
+            }
+            Act::Open => {
+                self.request_document_action(crate::project_files::DocumentAction::Open, ctx)
+            }
+            Act::Save | Act::SaveAs => {
+                if let Err(err) = self.save_d123(matches!(act, Act::SaveAs)) {
+                    self.set_err(err);
+                }
+            }
+            Act::Import => self.import_any(),
+            Act::Export => self.export_any(),
+            Act::ExportStl => self.export_stl(),
+            Act::ToggleGizmo => {
+                let was_move = self.gizmo.enabled && self.gizmo.mode != GizmoMode::Scale;
+                self.gizmo.enabled = !was_move;
+                self.gizmo.mode = GizmoMode::Combined;
+                self.gizmo.prompt = None;
+                if was_move {
+                    self.gizmo.cancel();
+                }
+            }
+            Act::ScaleGizmo => {
+                self.gizmo.enabled = true;
+                self.gizmo.mode = GizmoMode::Scale;
+                self.gizmo.prompt = None;
+            }
+            Act::Prim(k) => self.start_place(PlaceKind::Prim(k)),
+            Act::Face(k) => self.start_place(PlaceKind::Face(k)),
+            Act::SmartScale => self.toggle_smart_scale(),
+            Act::MeshToSolid => self.toggle_mesh_to_solid(),
+            Act::Nurbs(k) => self.toggle_nurbs(k),
+            Act::Sketch(t) => {
+                if self.sketch_session.is_none() {
+                    let selected = self.session.selection.first().cloned().filter(|id| {
+                        matches!(self.session.doc.find(id), Some(doc::SceneNode::Sketch(_)))
+                    });
+                    match selected {
+                        Some(id) => self.enter_sketch_by_id(&id, now),
+                        // 已選好實體平面：直接畫在那個面上
+                        None if matches!(
+                            &self.sub_sel,
+                            Some(crate::SubSelection::Faces {
+                                last_planar: true,
+                                ..
+                            })
+                        ) =>
+                        {
+                            self.start_new_sketch(now)
+                        }
+                        // 否則先讓使用者選面（實體平面或水平面），選好才進入草圖
+                        None => self.arm_or_start(Armed::SketchPlane(t)),
+                    }
+                }
+                if let Some(s) = &mut self.sketch_session {
+                    s.cancel_step();
+                    s.tool = t;
+                }
+            }
+            // 擠出與推拉面共用同一入口：依目前選取的是草圖區域或實體平面決定
+            // 尚未選好目標時改為「先選工具再點目標」（比照 V16）
+            Act::Extrude => self.arm_or_start(Armed::Extrude),
+            Act::PushPull => self.arm_or_start(Armed::PushPull),
+            Act::Revolve => self.arm_or_start(Armed::Revolve),
+            Act::EdgeTweak => self.arm_or_start(Armed::EdgeTweak),
+            Act::Fillet => self.arm_or_start(Armed::Fillet),
+            Act::Chamfer => self.arm_or_start(Armed::Chamfer),
+            Act::Shell => self.arm_or_start(Armed::Shell),
+            Act::MeshModeling => self.modeling.open = !self.modeling.open,
+            Act::SectionQuery => self.analysis.section_open = !self.analysis.section_open,
+            Act::ContactCheck => self.analysis.contact_open = !self.analysis.contact_open,
+            Act::Align => self.toggle_align(),
+            Act::Snap => self.toggle_snap_face(),
+            Act::Group => {
+                let ids = self.session.selection.clone();
+                self.exec(Command::Group { ids });
+            }
+            Act::Ungroup => {
+                if let Some(id) = self.session.selection.first().cloned() {
+                    self.exec(Command::Ungroup { id });
+                }
+            }
+            Act::Boolean(op) => self.start_boolean(op),
+            // 文字先進入待定位：點平面（命中點為錨點）或地面後才開面板
+            Act::Text => self.arm_or_start(Armed::Text),
+            Act::Delete => {
+                let ids = self.session.selection.clone();
+                self.sub_sel = None;
+                self.exec(Command::Delete { ids });
+            }
+            Act::Hide => {
+                let ids = self.session.selection.clone();
+                self.sub_sel = None;
+                self.exec(Command::SetHidden { ids, hidden: true });
+            }
+            Act::ShowAll => self.exec(Command::ShowAll),
+            Act::Material => self.mat_picker.open = !self.mat_picker.open,
+            Act::ColorMenu => {
+                self.chrome.menu = Some((Menu::Color, anchor.left_bottom() + vec2(0.0, 4.0), true))
+            }
+            Act::PartsLibrary => self.parts.open = !self.parts.open,
+            Act::SharedHoles => self.shared.open = !self.shared.open,
+            Act::ThreadHoles => self.holes.open = !self.holes.open,
+            Act::Exploded => self.show_exploded = !self.show_exploded,
+            Act::ObjectTree => self.show_exploded = true,
+            Act::Animation => self.anim.open = !self.anim.open,
+            Act::Export3mf => self.export_3mf(),
+            Act::SelectAll => self.select_all(),
+            Act::Help => self.chrome.help_open = !self.chrome.help_open,
+            Act::AiPanel => self.toggle_ai_panel(),
+        }
+    }
+
+    pub(super) fn toggle_menu(&mut self, kind: Menu, pos: Pos2) {
+        self.chrome.menu = match self.chrome.menu {
+            Some((k, ..)) if k == kind => None,
+            _ => Some((kind, pos, true)),
+        };
+    }
+
+    /// 說明按鈕旁的語系選單。debug 建置多一顆「重新載入語系」，改了外部翻譯檔後不用重開程式。
+    /// 文字走 `tr`；語言自稱（繁體中文、English）維持原樣，不隨介面語系翻譯。
+    pub(super) fn language_menu_ui(&mut self, ui: &mut Ui) {
+        let current = self.i18n.current_lang().to_string();
+        let mut picked: Option<String> = None;
+        egui::ComboBox::from_id_salt("language_menu")
+            .selected_text(lang_label(&current))
+            .width(92.0)
+            .show_ui(ui, |ui| {
+                for code in self.i18n.available_langs() {
+                    if ui
+                        .selectable_label(code == current, lang_label(&code))
+                        .clicked()
+                    {
+                        picked = Some(code);
+                    }
+                }
+            });
+        if let Some(code) = picked {
+            self.set_language(&code);
+        }
+        if cfg!(debug_assertions)
+            && ui
+                .button(self.tr("menu.lang.reload"))
+                .on_hover_text(self.tr("menu.lang.reload_tip"))
+                .clicked()
+        {
+            match self.i18n.reload_external() {
+                Ok(n) => {
+                    let msg = self.tr_args("msg.lang.reloaded", &[("count", &n.to_string())]);
+                    self.set_ok(msg);
+                }
+                Err(errs) => {
+                    let sep = self.tr("msg.lang.error_sep").to_owned();
+                    self.set_err(errs.join(&sep));
+                }
+            }
+        }
+    }
+}
