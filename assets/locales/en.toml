@@ -3001,8 +3001,10 @@ up_to_date = "You are on the latest version {version}."
 check_failed = "Update check failed: {error}"
 
 [analysis]
-section = "Section query"
-section_z = "Section height Z"
+section = "Section view"
+section_z = "Section position"
+section_axis = "Section axis"
+section_view = "Show section (cut objects)"
 section_run = "Query"
 section_result = "Section: {objects} objects, total area {area} mm², total perimeter {perimeter} mm"
 contact_check = "Contact check"
@@ -3018,8 +3020,8 @@ contact_disjoint = "Apart"
 strict_rollback = "Strict boolean: invalid result (not a solid / bad faces / empty), rolled back; document unchanged"
 
 [tool.section]
-label = "Section query"
-tip = "Section query: cut at height Z, show area and perimeter"
+label = "Section view"
+tip = "Section view: slider cuts objects to show the cross-section, with area and perimeter"
 
 [tool.contact]
 label = "Contact check"

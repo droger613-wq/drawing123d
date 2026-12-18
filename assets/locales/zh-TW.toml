@@ -3001,8 +3001,10 @@ up_to_date = "已是最新版本 {version}。"
 check_failed = "檢查更新失敗：{error}"
 
 [analysis]
-section = "剖面查詢"
-section_z = "剖面高度 Z"
+section = "剖面顯示"
+section_z = "剖面位置"
+section_axis = "剖面軸向"
+section_view = "顯示剖面（切開物件）"
 section_run = "查詢"
 section_result = "剖面：{objects} 個物件，總面積 {area} mm²，總周長 {perimeter} mm"
 contact_check = "接觸檢查"
@@ -3018,8 +3020,8 @@ contact_disjoint = "分開"
 strict_rollback = "嚴格布林：結果不合規（非實體／壞面／空體積），已回滾，文件未變更"
 
 [tool.section]
-label = "剖面查詢"
-tip = "剖面查詢：指定高度 Z 切面，顯示面積與周長"
+label = "剖面顯示"
+tip = "剖面顯示：滑桿切開物件看截面，附面積與周長"
 
 [tool.contact]
 label = "接觸檢查"

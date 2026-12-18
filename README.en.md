@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.38.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.38.1). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -154,7 +154,7 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 
 ## 0.37.0 Analysis trio
 
-- **Section query**: cut with an axis plane (default z = height); per object, closed loops, net area (holes subtracted) and perimeter (mesh-based, approximate). "Measure/Annotate" menu "Section query" (height Z, works in the web version), or CLI `drawing123d-cli section <file> --axis z --offset <mm>` (MCP `section` tool in sync).
+- **Section query**: cut with an axis plane (default z = height); per object, closed loops, net area (holes subtracted) and perimeter (mesh-based, approximate). "Measure/Annotate" menu "Section view" (X/Y/Z axis + slider cuts objects live with a filled cross-section, works in the web version, 0.38.1), or CLI `drawing123d-cli section <file> --axis z --offset <mm>` (MCP `section` tool in sync).
 - **Strict boolean rollback**: boolean results must stay within operand volume bounds, be a solid, and have no bad faces; out-of-bounds (likely tool-shifted approximate) results fail and roll back, leaving the document unchanged.
 - **Contact-graph lint**: the `lint` report gains `contacts`, classifying visible solid pairs as INTERSECTING / CONTACT (distance <= contact_tol, default 0.01mm) / NEAR_GAP (<= near_gap, default 1.0mm) / DISJOINT, with min distance and overlap volume; CLI `--near-gap` / `--contact-tol` tune it; "Measure/Annotate" menu "Contact check" shows the same classification (works in the web version).
 
