@@ -181,8 +181,8 @@ fn clip_mesh(mesh: &DisplayMesh, world: &DMat4, axis: usize, offset: f64) -> Dis
     }
     if min.x.is_finite() {
         out.bbox = BBox {
-            min: [min.x as f32, min.y as f32, min.z as f32],
-            max: [max.x as f32, max.y as f32, max.z as f32],
+            min: [min.x, min.y, min.z],
+            max: [max.x, max.y, max.z],
         };
     }
     out
