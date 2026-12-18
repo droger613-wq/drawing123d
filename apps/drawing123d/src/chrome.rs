@@ -317,7 +317,7 @@ impl ChromeState {
 
 pub(crate) fn floating_frame() -> Frame {
     Frame::NONE
-        .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 245))
+        .fill(Color32::WHITE)
         .stroke(Stroke::new(1.0, Color32::from_rgb(159, 176, 195)))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::same(4))

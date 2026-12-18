@@ -18,7 +18,7 @@ pub struct ThemeTokens {
 }
 
 pub const LIGHT_CAD: ThemeTokens = ThemeTokens {
-    panel_bg: Color32::from_rgba_premultiplied(248, 250, 253, 244),
+    panel_bg: Color32::from_rgb(248, 250, 253),
     panel_stroke: Color32::from_rgb(208, 218, 230),
     text: Color32::from_rgb(30, 41, 59),
     muted: Color32::from_rgb(100, 116, 139),
@@ -64,7 +64,8 @@ pub fn configure_style_and_fonts(ctx: &egui::Context) {
         }
     }
     ctx.set_fonts(fonts);
-    ctx.set_theme(egui::Theme::Light);
+    // 主題釘死 Light：介面是淺色 CAD 配色，不跟隨系統深色模式。
+    ctx.set_theme(egui::ThemePreference::Light);
 
     let mut style = (*ctx.style_of(egui::Theme::Light)).clone();
     style.visuals = egui::Visuals::light();
@@ -78,6 +79,10 @@ pub fn configure_style_and_fonts(ctx: &egui::Context) {
     style.visuals.selection.bg_fill = LIGHT_CAD.accent_bg;
     style.visuals.selection.stroke = Stroke::new(1.0, LIGHT_CAD.accent);
     style.spacing.item_spacing = Vec2::new(6.0, 4.0);
+    // Dark 槽同套淺色 style：即使主題偏好被系統/持久化狀態翻轉，面板也不會變黑底。
+    // 面板填色一律不透明（panel_bg alpha=255）：半透明填色在 WebGPU canvas
+    // alpha 合成異常的環境會變黑，造成黑底黑字。
+    ctx.set_style_of(egui::Theme::Dark, style.clone());
     ctx.set_style_of(egui::Theme::Light, style);
 }
 

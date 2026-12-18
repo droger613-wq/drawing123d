@@ -685,7 +685,7 @@ impl FeatureSession {
         let mut act = FeaturePanelAction::None;
         let mut entered = false;
         Frame::new()
-            .fill(Color32::from_rgba_unmultiplied(248, 250, 253, 245))
+            .fill(Color32::from_rgb(248, 250, 253))
             .stroke(Stroke::new(1.0, LIGHT_CAD.panel_stroke))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(10))
