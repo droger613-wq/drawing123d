@@ -485,7 +485,8 @@ mod tests {
         assert_eq!(clip_duration(&merged), 4.0);
         assert_eq!(merged.actions.len(), 2);
         assert_eq!(merged.actions[1].start, StartRule::AfterPrevious);
-        assert_eq!(merged.play.stop_at, Some(3.47));
+        let stop = merged.play.stop_at.expect("合併段應保留停點");
+        assert!((stop - 3.47).abs() < 1e-9, "stop_at={stop}");
         assert!(merge_clips_sequential(&[mk("e", vec![])], "s", "s").is_none());
     }
 }
