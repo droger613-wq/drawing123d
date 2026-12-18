@@ -96,7 +96,7 @@ pub(crate) struct AnimState {
     /// 爆炸轉動畫的百分比與時長。
     pub(crate) explode: Option<(f64, f64)>,
     /// 沿路徑移動的編輯狀態（M1c）。
-    pub(crate) path: Option<crate::anim_path::PathEdit>,
+    pub(crate) path: Option<crate::anim::path_ui::PathEdit>,
     /// 碰撞檢查（0.33.0 P1）：接觸容差 mm、碰到就停、忽略配對文字。
     pub(crate) collision_tol: f64,
     pub(crate) collision_stop: bool,
