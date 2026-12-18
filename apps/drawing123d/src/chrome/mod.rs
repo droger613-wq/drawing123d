@@ -7,11 +7,13 @@ mod menus;
 mod screenshot;
 mod toolbar;
 
+pub(crate) use screenshot::encode_png_bytes;
+
 use crate::measure_ctrl::MeasureMode;
 use crate::nurbs_ctrl::NurbsKind;
 use crate::pattern_ctrl::PatKind;
 use crate::sketch_ctrl::SketchTool;
-use egui::{Color32, Context, CornerRadius, Frame, Id, Margin, Order, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Context, CornerRadius, Frame, Margin, Pos2, Rect, Stroke, Ui, pos2, vec2};
 use geom::face_prim::FacePrimKind;
 use geom::{BoolOp, PrimKind};
 use ui_kit::icons::Icons;

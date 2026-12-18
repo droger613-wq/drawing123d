@@ -4,7 +4,6 @@ use super::{Shot, ShotDialog, StillJob, SHOT_MIN, SHOT_MAX, shot_size_valid};
 use crate::App;
 use egui::Color32;
 use egui::Context;
-use egui::Id;
 use egui::Rect;
 use std::sync::Arc;
 use std::sync::Mutex;
