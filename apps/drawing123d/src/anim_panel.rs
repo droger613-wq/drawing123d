@@ -13,7 +13,7 @@ use geom::anim::timing::{Span, clip_duration, scale_clip_to_duration, schedule_l
 use geom::anim::{
     ActionKind, AnimAction, AnimClip, AnimScene, AnimTarget, DiagCode,
 };
-use geom::physics::{BodyKind, BodySetup, JointKind, JointSetup};
+use geom::physics::{BodyKind, BodySetup};
 use session::Command;
 use ui_kit::LIGHT_CAD;
 
@@ -447,7 +447,13 @@ impl App {
         );
     }
 
-    /// 物理模擬（0.35.0 P2）：角色／關節設定、建議關節確認、預覽與烘焙。
+    /// 物理模擬（0.38.0 簡化）：只做重力掉落與碰撞反彈。面板參數僅
+    /// 模擬時間（秒）、重力百分比（100%＝地球重力 9810 mm/s²，可超過
+    /// 100、範圍 0..=500）、反彈係數（0..=1）；摩擦固定 0.5、密度固定
+    /// 1000 kg/m³，都不顯示。物件只分固定／動態，同一物件同時吃重力
+    /// 與反彈；動態物件可另設反彈方向（箭頭＋三軸環，見
+    /// `physics_bounce_overlay_ui`）。關節／運動學底層保留給舊檔與
+    /// CLI／MCP，GUI 不提供（鉸鏈滑軌用移動旋轉錄製即可）。
     /// 設定寫入文件（單筆 Undo）；預覽段落只在記憶體，烘焙才存成段落。
     fn anim_physics_ui(&mut self, ui: &mut Ui) {
         if let Some(rx) = &self.anim.physics_job {
@@ -469,10 +475,6 @@ impl App {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
-        if self.anim.physics_density == 0.0 {
-            self.anim.physics_density = 1000.0;
-            self.anim.physics_friction = 0.5;
-        }
         ui.separator();
         ui.label(RichText::new(self.tr("panel.anim.physics")).strong());
         ui.label(
@@ -482,6 +484,14 @@ impl App {
         );
         let setup = self.session.doc.physics.clone();
         let mut new_setup: Option<geom::physics::PhysicsSetup> = None;
+        // 面板顯示的反彈係數（文件設定優先，否則面板預設值）。
+        let shown_restitution = setup
+            .bodies
+            .iter()
+            .find(|b| b.kind == BodyKind::Dynamic)
+            .or_else(|| setup.bodies.first())
+            .map(|b| b.restitution)
+            .unwrap_or(self.anim.physics_restitution);
         ui.horizontal_wrapped(|ui| {
             ui.label(self.tr("panel.anim.physics_duration"));
             let mut dur = setup.duration;
@@ -493,52 +503,57 @@ impl App {
                     .suffix(" s"),
             );
             if confirmed(&r) && (dur - setup.duration).abs() > 1e-9 {
-                let mut s2 = setup.clone();
+                let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
                 s2.duration = dur;
                 new_setup = Some(s2);
             }
-            ui.label(self.tr("panel.anim.physics_gravity_z"));
-            let mut gz = setup.gravity[2];
+            // 重力以百分比顯示：100%＝地球重力 9810 mm/s² 向下（-Z），
+            // 可超過 100（範圍 0..=500）。文件仍存 mm/s² 向量；舊檔若
+            // 有 X／Y 分量或向上重力，顯示值會被夾在範圍內，使用者確認
+            // 改值時才寫成純 -Z，沒改就不動舊設定。
+            ui.label(self.tr("panel.anim.physics_gravity"));
+            let raw_pct = -setup.gravity[2] / 9810.0 * 100.0;
+            let mut pct = raw_pct.clamp(0.0, 500.0);
             let r = ui.add(
-                egui::DragValue::new(&mut gz)
-                    .range(-100000.0..=100000.0)
-                    .speed(10.0)
+                egui::DragValue::new(&mut pct)
+                    .range(0.0..=500.0)
+                    .speed(1.0)
                     .fixed_decimals(0)
-                    .suffix(" mm/s²"),
+                    .suffix(" %"),
             );
-            if confirmed(&r) && (gz - setup.gravity[2]).abs() > 1e-9 {
-                let mut s2 = setup.clone();
-                s2.gravity[2] = gz;
+            if confirmed(&r) && (pct - raw_pct).abs() > 1e-9 {
+                let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
+                s2.gravity = [0.0, 0.0, -9810.0 * pct / 100.0];
                 new_setup = Some(s2);
             }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(self.tr("panel.anim.physics_density"));
-            ui.add(
-                egui::DragValue::new(&mut self.anim.physics_density)
-                    .range(1.0..=30000.0)
-                    .speed(10.0)
-                    .fixed_decimals(0)
-                    .suffix(" kg/m³"),
-            );
-            ui.label(self.tr("panel.anim.physics_friction"));
-            ui.add(
-                egui::DragValue::new(&mut self.anim.physics_friction)
-                    .range(0.0..=5.0)
-                    .speed(0.05)
-                    .fixed_decimals(2),
-            );
+            // 反彈係數單一欄位：顯示文件設定（第一個動態物件，否則第一個
+            // 物件，否則面板預設值）；確認改值時寫入全部物件，之後新設為
+            // 動態的物件也套用同值。摩擦／密度不顯示（固定預設，見
+            // `anim_physics_start`）。
             ui.label(self.tr("panel.anim.physics_restitution"));
-            ui.add(
-                egui::DragValue::new(&mut self.anim.physics_restitution)
+            let mut restitution = shown_restitution;
+            let r = ui.add(
+                egui::DragValue::new(&mut restitution)
                     .range(0.0..=1.0)
                     .speed(0.05)
                     .fixed_decimals(2),
             );
+            if confirmed(&r) && (restitution - shown_restitution).abs() > 1e-9 {
+                self.anim.physics_restitution = restitution;
+                if !setup.bodies.is_empty() {
+                    let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
+                    for b in &mut s2.bodies {
+                        b.restitution = restitution;
+                    }
+                    new_setup = Some(s2);
+                }
+            }
         });
-        // 物件角色列表（攤平實體去重複目標）。
+        // 物件角色列表（攤平實體去重複目標）：只分固定／動態。
+        // 舊檔的運動學物件照原設定模擬、面板只顯示其名稱供改回固定／
+        // 動態，不再提供選項；關節同理只保留在底層設定。
         let scene = self.session.doc.anim_scene();
-        let mut rows: Vec<(AnimTarget, String, BodyKind)> = Vec::new();
+        let mut rows: Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>)> = Vec::new();
         for flat in self.session.doc.flatten(false) {
             let target = match flat.instance_id {
                 Some(inst) => scene
@@ -549,30 +564,45 @@ impl App {
                     .unwrap_or_else(|| AnimTarget::node(flat.id)),
                 None => AnimTarget::node(flat.id),
             };
-            if rows.iter().any(|(t, _, _)| t == &target) {
+            if rows.iter().any(|(t, _, _, _)| t == &target) {
                 continue;
             }
-            let kind = setup.body(&target).map(|b| b.kind).unwrap_or_default();
-            rows.push((target, flat.name.clone().into_owned(), kind));
+            let body = setup.body(&target);
+            let kind = body.map(|b| b.kind).unwrap_or_default();
+            let bounce_dir = body.and_then(|b| b.bounce_dir);
+            rows.push((target, flat.name.clone().into_owned(), kind, bounce_dir));
+        }
+        // 編輯中的反彈方向物件已改成固定／被刪：收起 overlay。
+        if let Some(edit) = &self.anim.physics_bounce_edit
+            && !rows
+                .iter()
+                .any(|(t, _, k, _)| t == edit && *k == BodyKind::Dynamic)
+        {
+            self.anim.physics_bounce_edit = None;
+            self.anim.physics_bounce_ring_drag = None;
         }
         let kind_labels: Vec<(BodyKind, String)> = [
             (BodyKind::Fixed, "panel.anim.physics_fixed"),
-            (BodyKind::Kinematic, "panel.anim.physics_kinematic"),
             (BodyKind::Dynamic, "panel.anim.physics_dynamic"),
         ]
         .into_iter()
         .map(|(k, key)| (k, self.tr(key).to_owned()))
         .collect();
         let mut kind_change: Option<(AnimTarget, BodyKind)> = None;
-        for (i, (target, name, kind)) in rows.iter().enumerate() {
-            ui.horizontal(|ui| {
+        let mut bounce_toggle: Option<AnimTarget> = None;
+        let mut bounce_clear: Option<AnimTarget> = None;
+        let bounce_label = self.tr("panel.anim.physics_bounce_dir").to_owned();
+        let bounce_clear_label = self.tr("panel.anim.physics_bounce_clear").to_owned();
+        let kinematic_label = self.tr("panel.anim.physics_kinematic").to_owned();
+        for (i, (target, name, kind, bounce_dir)) in rows.iter().enumerate() {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(name);
                 let mut k = *kind;
                 let label = kind_labels
                     .iter()
                     .find(|(kk, _)| kk == &k)
                     .map(|(_, l)| l.clone())
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| kinematic_label.clone());
                 egui::ComboBox::from_id_salt(format!("anim_physics_kind_{i}"))
                     .selected_text(label)
                     .show_ui(ui, |ui| {
@@ -583,90 +613,39 @@ impl App {
                 if k != *kind {
                     kind_change = Some((target.clone(), k));
                 }
-            });
-        }
-        // 關節列表與新增。
-        ui.label(RichText::new(self.tr("panel.anim.physics_joints")).strong());
-        let hinge_label = self.tr("panel.anim.physics_hinge").to_owned();
-        let slide_label = self.tr("panel.anim.physics_slide").to_owned();
-        let world_label = self.tr("panel.anim.physics_world").to_owned();
-        let limits_label = self.tr("panel.anim.physics_limits").to_owned();
-        let delete_label = self.tr("panel.anim.physics_delete_joint").to_owned();
-        let target_name = |t: &AnimTarget| {
-            scene
-                .nodes
-                .get(t)
-                .map(|n| n.name.clone())
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| t.leaf_id().to_owned())
-        };
-        let mut delete_joint: Option<usize> = None;
-        let mut limit_change: Option<(usize, [f64; 2])> = None;
-        for (ji, j) in setup.joints.iter().enumerate() {
-            let kind_label = match j.kind {
-                JointKind::Hinge => &hinge_label,
-                JointKind::Slide => &slide_label,
-            };
-            let b_name =
-                j.b.as_ref()
-                    .map(&target_name)
-                    .unwrap_or_else(|| world_label.clone());
-            ui.horizontal_wrapped(|ui| {
-                ui.label(format!(
-                    "{}（{}）：{} → {}",
-                    j.name,
-                    kind_label,
-                    target_name(&j.a),
-                    b_name
-                ));
-                if let Some(limits) = j.limits {
-                    ui.label(&limits_label);
-                    let mut lo = limits[0];
-                    let mut hi = limits[1];
-                    let r1 = ui.add(egui::DragValue::new(&mut lo).speed(1.0).fixed_decimals(1));
-                    let r2 = ui.add(egui::DragValue::new(&mut hi).speed(1.0).fixed_decimals(1));
-                    if (confirmed(&r1) || confirmed(&r2)) && [lo, hi] != limits {
-                        limit_change = Some((ji, [lo, hi]));
+                // 動態物件旁的「反彈方向」：切換箭頭＋三軸環編輯
+                // （overlay 在舞台上）；已設方向時另有「清除方向」恢復
+                // 沿接觸法線反彈。未設方向時箭頭先朝上（+Z），拖環
+                // 放開才寫入，不拖就不存。
+                if *kind == BodyKind::Dynamic {
+                    let editing = self.anim.physics_bounce_edit.as_ref() == Some(target);
+                    let text = if editing {
+                        RichText::new(&bounce_label).strong()
+                    } else {
+                        RichText::new(&bounce_label)
+                    };
+                    if ui.selectable_label(editing, text).clicked() {
+                        bounce_toggle = Some(target.clone());
+                    }
+                    if let Some(dir) = bounce_dir {
+                        ui.label(
+                            RichText::new(format!("({:.2}, {:.2}, {:.2})", dir[0], dir[1], dir[2]))
+                                .size(11.0)
+                                .color(LIGHT_CAD.muted),
+                        );
+                        if ui.small_button(bounce_clear_label.as_str()).clicked() {
+                            bounce_clear = Some(target.clone());
+                        }
                     }
                 }
-                if ui.small_button(&delete_label).clicked() {
-                    delete_joint = Some(ji);
-                }
             });
         }
-        ui.label(
-            RichText::new(self.tr("panel.anim.physics_joint_tip"))
-                .size(11.5)
-                .color(LIGHT_CAD.muted),
-        );
-        let mut add_joint: Option<JointKind> = None;
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(self.tr("panel.anim.physics_add_hinge")).clicked() {
-                add_joint = Some(JointKind::Hinge);
-            }
-            if ui.button(self.tr("panel.anim.physics_add_slide")).clicked() {
-                add_joint = Some(JointKind::Slide);
-            }
-        });
-        // 建議關節：勾選才建立（使用者確認）。
-        let suggestions = automation::physics::suggest_joints(&self.session.doc, &scene, &setup);
-        let mut accept: Option<JointSetup> = None;
-        if !suggestions.is_empty() {
-            ui.label(RichText::new(self.tr("panel.anim.physics_suggested")).strong());
-            for j in &suggestions {
-                let mut checked = false;
-                let kind_label = match j.kind {
-                    JointKind::Hinge => &hinge_label,
-                    JointKind::Slide => &slide_label,
-                };
-                if ui
-                    .checkbox(&mut checked, format!("{}（{}）", j.name, kind_label))
-                    .clicked()
-                    && checked
-                {
-                    accept = Some(j.clone());
-                }
-            }
+        if self.anim.physics_bounce_edit.is_some() {
+            ui.label(
+                RichText::new(self.tr("panel.anim.physics_bounce_hint"))
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
         }
         // 預覽／烘焙與進度。
         let running = self.anim.physics_job.is_some();
@@ -729,121 +708,51 @@ impl App {
             self.exec(Command::SetPhysics { setup: s2 });
         }
         if let Some((target, kind)) = kind_change {
+            if kind != BodyKind::Dynamic && self.anim.physics_bounce_edit.as_ref() == Some(&target)
+            {
+                self.anim.physics_bounce_edit = None;
+                self.anim.physics_bounce_ring_drag = None;
+            }
             let mut s2 = self.session.doc.physics.clone();
             match s2.bodies.iter_mut().find(|b| b.target == target) {
                 Some(b) => b.kind = kind,
-                None => s2.bodies.push(BodySetup::new(target, kind)),
+                None => {
+                    let mut b = BodySetup::new(target, kind);
+                    b.restitution = shown_restitution;
+                    s2.bodies.push(b);
+                }
             }
             self.exec(Command::SetPhysics { setup: s2 });
         }
-        if let Some(ji) = delete_joint {
-            let mut s2 = self.session.doc.physics.clone();
-            if ji < s2.joints.len() {
-                s2.joints.remove(ji);
-                self.exec(Command::SetPhysics { setup: s2 });
+        if let Some(target) = bounce_toggle {
+            if self.anim.physics_bounce_edit.as_ref() == Some(&target) {
+                self.anim.physics_bounce_edit = None;
+            } else {
+                self.anim.physics_bounce_edit = Some(target);
             }
+            self.anim.physics_bounce_ring_drag = None;
         }
-        if let Some((ji, limits)) = limit_change {
+        if let Some(target) = bounce_clear {
             let mut s2 = self.session.doc.physics.clone();
-            if let Some(j) = s2.joints.get_mut(ji) {
-                j.limits = Some(limits);
-                self.exec(Command::SetPhysics { setup: s2 });
+            if let Some(b) = s2.bodies.iter_mut().find(|b| b.target == target) {
+                b.bounce_dir = None;
             }
-        }
-        if let Some(j) = accept {
-            let mut s2 = self.session.doc.physics.clone();
-            let mut j = j;
-            j.id = format!("joint-{}", s2.joints.len() + 1);
-            while s2.joints.iter().any(|x| x.id == j.id) {
-                j.id = format!("{}-x", j.id);
-            }
-            // 建議關節的物件設為動態（除非已是運動學）。
-            match s2.bodies.iter_mut().find(|b| b.target == j.a) {
-                Some(b) if b.kind == BodyKind::Fixed => b.kind = BodyKind::Dynamic,
-                Some(_) => {}
-                None => s2
-                    .bodies
-                    .push(BodySetup::new(j.a.clone(), BodyKind::Dynamic)),
-            }
-            s2.joints.push(j);
             self.exec(Command::SetPhysics { setup: s2 });
-        }
-        if let Some(kind) = add_joint {
-            self.anim_physics_add_joint(kind);
         }
         if let Some(bake) = start {
             self.anim_physics_start(bake);
         }
     }
 
-    fn anim_physics_add_joint(&mut self, kind: JointKind) {
-        let targets = self.anim_selection_targets();
-        if targets.is_empty() || targets.len() > 2 {
-            self.set_err(self.tr("panel.anim.physics_select_first").to_owned());
-            return;
-        }
-        let scene = self.session.doc.anim_scene();
-        let translation = |t: &AnimTarget| {
-            scene
-                .rest_world(t)
-                .map(|m| [m[12], m[13], m[14]])
-                .unwrap_or([0.0; 3])
-        };
-        let a = targets[0].clone();
-        let b = targets.get(1).cloned();
-        let anchor = match &b {
-            Some(bt) => {
-                let (pa, pb) = (translation(&a), translation(bt));
-                [
-                    (pa[0] + pb[0]) / 2.0,
-                    (pa[1] + pb[1]) / 2.0,
-                    (pa[2] + pb[2]) / 2.0,
-                ]
-            }
-            None => translation(&a),
-        };
-        let mut s2 = self.session.doc.physics.clone();
-        match s2.bodies.iter_mut().find(|x| x.target == a) {
-            Some(x) if x.kind == BodyKind::Fixed => x.kind = BodyKind::Dynamic,
-            Some(_) => {}
-            None => s2.bodies.push(BodySetup::new(a.clone(), BodyKind::Dynamic)),
-        }
-        let mut id = format!("joint-{}", s2.joints.len() + 1);
-        while s2.joints.iter().any(|x| x.id == id) {
-            id = format!("{id}-x");
-        }
-        let name = self
-            .tr(match kind {
-                JointKind::Hinge => "panel.anim.physics_hinge",
-                JointKind::Slide => "panel.anim.physics_slide",
-            })
-            .to_owned();
-        s2.joints.push(JointSetup {
-            id,
-            name,
-            kind,
-            a,
-            b,
-            anchor,
-            axis: match kind {
-                JointKind::Hinge => [0.0, 0.0, 1.0],
-                JointKind::Slide => [1.0, 0.0, 0.0],
-            },
-            limits: Some(match kind {
-                JointKind::Hinge => [0.0, 90.0],
-                JointKind::Slide => [0.0, 100.0],
-            }),
-            motor: None,
-            contacts_enabled: false,
-        });
-        self.exec(Command::SetPhysics { setup: s2 });
-    }
-
     fn anim_physics_start(&mut self, bake: bool) {
+        // 預覽播放時收起反彈方向箭頭，避免箭頭停在原位誤導。
+        self.anim.physics_bounce_edit = None;
+        self.anim.physics_bounce_ring_drag = None;
         let mut setup = self.session.doc.physics.clone();
+        // 摩擦不顯示欄位，固定預設 0.5（烘焙時隨設定寫回文件）；
+        // 反彈係數已由面板寫入文件設定，這裡不覆寫。
         for b in &mut setup.bodies {
-            b.friction = self.anim.physics_friction;
-            b.restitution = self.anim.physics_restitution;
+            b.friction = 0.5;
         }
         let ctl = std::sync::Arc::new(automation::collision::Control::default());
         self.anim.physics_ctl = Some(ctl.clone());
@@ -851,7 +760,8 @@ impl App {
         let opts = automation::physics::PhysicsOptions {
             setup: Some(setup),
             duration: None,
-            density: Some(self.anim.physics_density),
+            // 密度不顯示欄位，固定預設 1000 kg/m³（只補缺密度者）。
+            density: Some(1000.0),
             clip_name: Some(self.tr("panel.anim.physics").to_owned()),
             control: Some(ctl),
         };
@@ -914,6 +824,236 @@ impl App {
             self.anim.clip = Some(clip_id);
         } else {
             self.anim.physics_preview = Some(outcome.clip);
+        }
+    }
+
+    /// 反彈方向箭頭 overlay（0.38.0，比照爆炸圖箭頭的簡化版）：面板點
+    /// 動態物件旁的「反彈方向」後，物件中心出現箭頭（未設方向時先朝上
+    /// +Z）與紅 X／綠 Y／藍 Z 三軸旋轉環；拖環繞該軸旋轉，箭頭即時
+    /// 跟著轉，放開寫入文件設定（單筆 Undo）。不拖就關閉不會寫入，
+    /// 仍沿接觸法線反彈；「清除方向」在面板上。
+    ///
+    /// 呼叫點：main.rs 舞台 overlay 區，與 `explode_arrows_overlay_ui`
+    /// 同處呼叫 `self.physics_bounce_overlay_ui(&ctx, stage);`。
+    /// 狀態欄位：`anim.physics_bounce_edit`（編輯中的物件）、
+    /// `anim.physics_bounce_ring_drag`（拖環草稿），見 anim_ctrl.rs。
+    pub(crate) fn physics_bounce_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        let Some(target) = self.anim.physics_bounce_edit.clone() else {
+            return;
+        };
+        let setup = self.session.doc.physics.clone();
+        let Some(body) = setup.body(&target) else {
+            self.anim.physics_bounce_edit = None;
+            self.anim.physics_bounce_ring_drag = None;
+            return;
+        };
+        if body.kind != BodyKind::Dynamic {
+            self.anim.physics_bounce_edit = None;
+            self.anim.physics_bounce_ring_drag = None;
+            return;
+        }
+        let scene = self.session.doc.anim_scene();
+        let Some(world) = scene.rest_world(&target) else {
+            return;
+        };
+        let center = [world[12], world[13], world[14]];
+        let name = scene
+            .nodes
+            .get(&target)
+            .map(|n| n.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| target.leaf_id().to_owned());
+        let normalize = |d: [f64; 3]| -> [f64; 3] {
+            let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            if len > 1e-12 {
+                [d[0] / len, d[1] / len, d[2] / len]
+            } else {
+                [0.0, 0.0, 1.0]
+            }
+        };
+        let orig_dir = normalize(body.bounce_dir.unwrap_or([0.0, 0.0, 1.0]));
+        let dir = self
+            .anim
+            .physics_bounce_ring_drag
+            .map(|(_, _, d)| d)
+            .unwrap_or(orig_dir);
+        // 箭頭長度依鏡頭距離縮放，遠近都看得清楚。
+        let cam = self.camera.pos;
+        let cam_dist = ((cam.x as f64 - center[0]).powi(2)
+            + (cam.y as f64 - center[1]).powi(2)
+            + (cam.z as f64 - center[2]).powi(2))
+        .sqrt();
+        let len = (cam_dist * 0.18).clamp(20.0, 600.0);
+        let tip = [
+            center[0] + dir[0] * len,
+            center[1] + dir[1] * len,
+            center[2] + dir[2] * len,
+        ];
+        let painter = ctx
+            .layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("physics_bounce_overlay"),
+            ))
+            .with_clip_rect(stage);
+        let to_screen = |app: &Self, p: [f64; 3]| -> Option<egui::Pos2> {
+            app.camera
+                .world_to_screen(
+                    glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
+                    stage.width(),
+                    stage.height(),
+                )
+                .map(|[x, y]| stage.min + egui::vec2(x, y))
+        };
+        let (Some(a), Some(b)) = (to_screen(self, center), to_screen(self, tip)) else {
+            return;
+        };
+        // 三軸環（真實 3D 平面投影，同爆炸圖寫法）。
+        let axes = [
+            (0usize, Color32::from_rgb(0xD9, 0x3A, 0x2B), "X"),
+            (1usize, Color32::from_rgb(0x1E, 0x9E, 0x4A), "Y"),
+            (2usize, Color32::from_rgb(0x2B, 0x6C, 0xD9), "Z"),
+        ];
+        let radius = len * 0.45;
+        let mut rings: Vec<(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)> =
+            Vec::new();
+        for (axis, color, label) in axes {
+            let (u, v) = match axis {
+                0 => ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+                1 => ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+                _ => ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            };
+            let mut pts = Vec::new();
+            for i in 0..=48 {
+                let t = i as f64 / 48.0 * std::f64::consts::TAU;
+                let p = [
+                    center[0] + radius * (t.cos() * u[0] + t.sin() * v[0]),
+                    center[1] + radius * (t.cos() * u[1] + t.sin() * v[1]),
+                    center[2] + radius * (t.cos() * u[2] + t.sin() * v[2]),
+                ];
+                if let Some(sp) = to_screen(self, p) {
+                    pts.push(sp);
+                }
+            }
+            let mut axis_vec = [0.0; 3];
+            axis_vec[axis] = 1.0;
+            let tip3 = [
+                center[0] + axis_vec[0] * radius * 1.25,
+                center[1] + axis_vec[1] * radius * 1.25,
+                center[2] + axis_vec[2] * radius * 1.25,
+            ];
+            let axis_tip = to_screen(self, tip3).unwrap_or(a);
+            if pts.len() >= 8 {
+                rings.push((axis, color, label, pts, axis_tip));
+            }
+        }
+        let pointer = ctx.input(|i| i.pointer.clone());
+        let hover_axis = pointer.interact_pos().and_then(|p| {
+            rings
+                .iter()
+                .map(|(axis, _, _, pts, _)| {
+                    let d = pts
+                        .windows(2)
+                        .map(|w| seg_dist(p, w[0], w[1]))
+                        .fold(f32::INFINITY, f32::min);
+                    (*axis, d)
+                })
+                .filter(|(_, d)| *d <= 10.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(axis, _)| axis)
+        });
+        let dragging_axis = self.anim.physics_bounce_ring_drag.map(|(axis, _, _)| axis);
+        // 畫箭頭、中心原點與物件名。
+        let color = Color32::from_rgb(0xD9, 0x3A, 0x2B);
+        painter.arrow(a, b - a, egui::Stroke::new(3.5, color));
+        painter.circle_filled(a, 7.0, color);
+        painter.circle_stroke(a, 7.0, egui::Stroke::new(1.5, Color32::WHITE));
+        painter.text(
+            b + egui::vec2(6.0, -6.0),
+            egui::Align2::LEFT_BOTTOM,
+            &name,
+            egui::FontId::proportional(11.5),
+            color,
+        );
+        // 畫三軸環、軸線與軸名，中心下方加一行操作提示。
+        for (axis, ring_color, label, pts, axis_tip) in &rings {
+            let active = dragging_axis == Some(*axis) || hover_axis == Some(*axis);
+            let width = if active { 4.0 } else { 2.0 };
+            for w in pts.windows(2) {
+                painter.line_segment([w[0], w[1]], egui::Stroke::new(width, *ring_color));
+            }
+            painter.arrow(a, *axis_tip - a, egui::Stroke::new(width, *ring_color));
+            painter.circle_filled(*axis_tip, 9.0, *ring_color);
+            painter.text(
+                *axis_tip,
+                egui::Align2::CENTER_CENTER,
+                *label,
+                egui::FontId::proportional(11.0),
+                Color32::WHITE,
+            );
+        }
+        let hint = self.tr("panel.anim.physics_bounce_ring_hint").to_owned();
+        let at = a + egui::vec2(0.0, 14.0);
+        let galley = painter.layout_no_wrap(
+            hint,
+            egui::FontId::proportional(11.5),
+            Color32::from_gray(0x33),
+        );
+        let rect = egui::Rect::from_min_size(
+            at - egui::vec2(galley.size().x / 2.0 + 6.0, 2.0),
+            galley.size() + egui::vec2(12.0, 4.0),
+        );
+        painter.rect_filled(
+            rect,
+            4.0,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 220),
+        );
+        painter.galley(
+            at - egui::vec2(galley.size().x / 2.0, 0.0),
+            galley,
+            Color32::BLACK,
+        );
+        // 拖環：按下最接近的環開始，角度差繞該軸旋轉（依軸朝向鏡頭與否
+        // 修正正負，同爆炸圖）；放開寫入 SetPhysics。
+        if pointer.primary_pressed()
+            && let Some(axis) = hover_axis
+            && let Some(p) = pointer.interact_pos()
+        {
+            let ang = (p.y - a.y).atan2(p.x - a.x);
+            self.anim.physics_bounce_ring_drag = Some((axis, ang, dir));
+            ctx.request_repaint();
+            return;
+        }
+        if let Some((axis, last_ang, draft)) = self.anim.physics_bounce_ring_drag {
+            if pointer.primary_down()
+                && let Some(p) = pointer.interact_pos()
+            {
+                let ang = (p.y - a.y).atan2(p.x - a.x);
+                let mut delta = (ang - last_ang) as f64;
+                while delta > std::f64::consts::PI {
+                    delta -= std::f64::consts::TAU;
+                }
+                while delta < -std::f64::consts::PI {
+                    delta += std::f64::consts::TAU;
+                }
+                let to_cam = [
+                    cam.x as f64 - center[0],
+                    cam.y as f64 - center[1],
+                    cam.z as f64 - center[2],
+                ];
+                let sign = if to_cam[axis] > 0.0 { -1.0 } else { 1.0 };
+                let rotated = rotate_around_axis(draft, axis, sign * delta);
+                self.anim.physics_bounce_ring_drag = Some((axis, ang, rotated));
+                ctx.request_repaint();
+            } else {
+                self.anim.physics_bounce_ring_drag = None;
+                if draft != orig_dir {
+                    let mut s2 = setup.clone();
+                    if let Some(b) = s2.bodies.iter_mut().find(|b| b.target == target) {
+                        b.bounce_dir = Some(normalize(draft));
+                    }
+                    self.exec(Command::SetPhysics { setup: s2 });
+                }
+            }
         }
     }
 

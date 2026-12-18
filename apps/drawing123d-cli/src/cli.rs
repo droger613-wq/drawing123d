@@ -157,6 +157,23 @@ pub fn command() -> Command {
                 .arg(num_arg("offset", "offset", "平面在該軸座標 mm，預設 0")),
         )
         .subcommand(
+            Command::new("model")
+                .about("網格造型（0.38.0）：QEM 簡化／抽殼／倒角／細分曲面，結果寫回同一物件")
+                .arg(file_arg())
+                .arg(Arg::new("id").long("id").required(true).value_name("ID").help("實體 id"))
+                .arg(Arg::new("op").long("op").required(true).value_parser(["decimate", "shell", "bevel", "subsurf"]).help("decimate 簡化、shell 抽殼、bevel 倒角、subsurf 細分"))
+                .arg(Arg::new("target_faces").long("target-faces").value_parser(clap::value_parser!(usize)).help("decimate 目標面數"))
+                .arg(num_arg("ratio", "ratio", "decimate 保留比例 (0,1]"))
+                .arg(num_arg("thickness", "thickness", "shell 壁厚 mm"))
+                .arg(Arg::new("open_top").long("open-top").action(ArgAction::SetTrue).help("shell 移除頂面開口"))
+                .arg(num_arg("width", "width", "bevel 倒角寬度 mm"))
+                .arg(Arg::new("levels").long("levels").value_parser(clap::value_parser!(u32)).help("subsurf 細分次數 1 到 3，預設 1"))
+                .arg(Arg::new("out").long("out").value_name("檔案").help("另存到此檔"))
+                .arg(Arg::new("in_place").long("in-place").action(ArgAction::SetTrue).help("直接覆蓋原檔（會先留 .bak）"))
+                .arg(Arg::new("dry_run").long("dry-run").action(ArgAction::SetTrue).help("只試跑，不存檔"))
+                .arg(force_arg()),
+        )
+        .subcommand(
             Command::new("ops")
                 .about("列出所有操作，或查某個操作的參數與範例")
                 .arg(Arg::new("name").value_name("操作名稱").required(false).help("要查的操作，省略則列出全部"))
@@ -169,7 +186,7 @@ pub fn command() -> Command {
         )
         .subcommand(
             Command::new("mcp")
-                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section")
+                .about("MCP server（stdio）：給 AI 客戶端呼叫 new/info/run/query/ops/export/snapshot/frames/lint/collision/physics/section/model")
                 .arg(
                     Arg::new("root")
                         .long("root")

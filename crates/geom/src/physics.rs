@@ -3,7 +3,10 @@
 //! 設定存進 `.d123`（格式版本 11）：每個實體是固定／運動學（由時間軸驅動）／
 //! 動態剛體三選一，同一物件同一時段只接受一種主要姿態來源；關節（鉸鏈／滑軌）
 //! 含限位與馬達，必須由使用者確認後才建立（建議關節只是候選，不自動寫入）。
-//! 模擬本身在 `sim` crate（Rapier），這裡不引入任何物理引擎型別。
+//! 0.38.0 起 GUI 面板只提供重力掉落＋碰撞反彈（固定／動態、模擬時間、
+//! 重力百分比、反彈係數與反彈方向）；運動學／關節等欄位保留給舊檔與
+//! CLI／MCP，面板不再提供。模擬本身在 `sim` crate（Rapier），這裡不引入
+//! 任何物理引擎型別。
 //!
 //! 單位：長度 mm、時間秒、重力 mm/s²、密度 kg/m³、質量 kg、
 //! 鉸鏈限位／馬達角度用度、滑軌限位／馬達位置用 mm、速度用 度/s 或 mm/s。
@@ -63,9 +66,15 @@ pub struct BodySetup {
     pub mass: Option<f64>,
     #[serde(default = "default_friction")]
     pub friction: f64,
-    /// 彈性（恢復係數）0..=1。
+    /// 彈性（反彈係數）0..=1。
     #[serde(default)]
     pub restitution: f64,
+    /// 自訂反彈方向（世界座標，不必是單位向量；模擬時正規化，0.38.0）。
+    /// `None`（舊檔預設）沿接觸法線反彈；有值時，速度沿此方向的分量
+    /// 由負轉正（即發生反彈）的那一步把速度改向此方向、大小保留。
+    /// 同一物件同時吃重力與反彈，不另設反彈距離。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounce_dir: Option<Vec3>,
     /// 初始線速度 mm/s（世界座標）。
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub linvel: Vec3,
@@ -90,6 +99,7 @@ impl BodySetup {
             mass: None,
             friction: default_friction(),
             restitution: 0.0,
+            bounce_dir: None,
             linvel: [0.0; 3],
             angvel: [0.0; 3],
             clip: None,
@@ -276,6 +286,12 @@ impl PhysicsSetup {
             if !(b.restitution.is_finite() && (0.0..=1.0).contains(&b.restitution)) {
                 return Err("彈性必須在 0 到 1 之間".into());
             }
+            if let Some(d) = b.bounce_dir
+                && !(d.iter().all(|v| v.is_finite())
+                    && d.iter().map(|v| v * v).sum::<f64>() > 1e-24)
+            {
+                return Err("反彈方向必須是非零的有限向量".into());
+            }
             if !b
                 .linvel
                 .iter()
@@ -365,6 +381,7 @@ mod tests {
         let mut s = PhysicsSetup::default();
         let mut b = BodySetup::new(AnimTarget::node("drawer"), BodyKind::Dynamic);
         b.density = Some(600.0);
+        b.bounce_dir = Some([1.0, 0.0, 1.0]);
         s.bodies.push(b);
         s.joints.push(JointSetup {
             id: "slide1".into(),
@@ -381,5 +398,21 @@ mod tests {
         let text = serde_json::to_string(&s).unwrap();
         let back: PhysicsSetup = serde_json::from_str(&text).unwrap();
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn bounce_dir_defaults_none_for_old_files_and_skips_serializing() {
+        // 0.38.0 前的舊檔沒有 bounce_dir 欄位：讀入為 None（沿接觸法線反彈），
+        // 寫出時不出現該欄位，舊版程式也能讀。
+        let old = r#"{"bodies":[{"target":{"kind":"node","id":"ball"},"kind":"dynamic"}]}"#;
+        let s: PhysicsSetup = serde_json::from_str(old).unwrap();
+        assert_eq!(s.bodies[0].bounce_dir, None);
+        assert!(s.validate().is_ok());
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(!text.contains("bounce_dir"), "{text}");
+        // 零向量方向無效。
+        let mut bad = s.clone();
+        bad.bodies[0].bounce_dir = Some([0.0; 3]);
+        assert!(bad.validate().is_err());
     }
 }

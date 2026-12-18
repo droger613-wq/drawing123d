@@ -72,6 +72,9 @@ pub(crate) enum Act {
     Fillet,
     Chamfer,
     Shell,
+    MeshModeling,
+    SectionQuery,
+    ContactCheck,
     Align,
     Snap,
     Group,
@@ -609,8 +612,14 @@ impl App {
                     .active(nurbs_is(NurbsKind::Edit))
                     .when(sel == 1),
                     tool("shell", "tool.shell.label", "tool.shell.tip", Act::Shell)
-                        .active(matches!(kind, Some(FeatureKind::Shell { .. })))
-                        .sep(),
+                        .active(matches!(kind, Some(FeatureKind::Shell { .. }))),
+                    tool(
+                        "mesh",
+                        "tool.mesh_modeling.label",
+                        "tool.mesh_modeling.tip",
+                        Act::MeshModeling,
+                    )
+                    .sep(),
                 ],
             },
             Category {
@@ -747,6 +756,18 @@ impl App {
                         Act::Measure(MeasureMode::Note),
                     )
                     .active(measure_is(MeasureMode::Note)),
+                    tool(
+                        "measure",
+                        "tool.section.label",
+                        "tool.section.tip",
+                        Act::SectionQuery,
+                    ),
+                    tool(
+                        "measure",
+                        "tool.contact.label",
+                        "tool.contact.tip",
+                        Act::ContactCheck,
+                    ),
                 ],
             },
             Category {
@@ -1074,6 +1095,9 @@ impl App {
             Act::Fillet => self.arm_or_start(Armed::Fillet),
             Act::Chamfer => self.arm_or_start(Armed::Chamfer),
             Act::Shell => self.arm_or_start(Armed::Shell),
+            Act::MeshModeling => self.modeling.open = !self.modeling.open,
+            Act::SectionQuery => self.analysis.section_open = !self.analysis.section_open,
+            Act::ContactCheck => self.analysis.contact_open = !self.analysis.contact_open,
             Act::Align => self.toggle_align(),
             Act::Snap => self.toggle_snap_face(),
             Act::Group => {

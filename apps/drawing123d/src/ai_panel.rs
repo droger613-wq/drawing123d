@@ -16,7 +16,6 @@
 //!   不做串流。vision 截圖回饋第二期，預覽圖只給使用者看。
 
 use crate::App;
-use automation::analysis::{section_doc, SectionReport};
 use automation::lint::{LintOptions, LintReport, Severity, lint_doc};
 use automation::{Api, BatchOptions, OpPolicy, Paths, compact_catalog, estimate_tokens};
 use eframe::egui::{self, Color32, RichText, TextureHandle, TextureOptions, Ui};
@@ -110,9 +109,6 @@ pub(crate) struct AiState {
     preview: Option<Preview>,
     /// 獨立 lint 按鈕的結果（對目前文件）。
     lint_result: Option<LintReport>,
-    /// 剖面查詢高度 Z（mm）與結果（0.37.0）。
-    section_z: f64,
-    section_result: Option<SectionReport>,
     /// 上次回應的 token 用量（供應商有回才顯示）。
     last_usage: Option<(u64, u64)>,
     /// 精簡 catalog 快取（每輪送出；先算好估 token 顯示）。
@@ -139,8 +135,6 @@ impl Default for AiState {
             last_request: String::new(),
             preview: None,
             lint_result: None,
-            section_z: 0.0,
-            section_result: None,
             last_usage: None,
             catalog: compact_catalog(OpPolicy::Panel),
         }
@@ -817,17 +811,6 @@ impl App {
         ));
     }
 
-    /// 剖面查詢（0.37.0）：指定高度 Z 切面 loop 與面積。
-    fn ai_run_section(&mut self) {
-        let mut api = Api::new(Paths::unrestricted());
-        self.ai.section_result = Some(section_doc(
-            &self.session.doc,
-            &mut api.kernel,
-            2,
-            self.ai.section_z,
-        ));
-    }
-
     fn ai_lint_ui(&self, ui: &mut Ui, report: &LintReport) {
         let summary = self.tr_args(
             "panel.ai.lint_summary",
@@ -987,27 +970,6 @@ impl App {
                         self.ai_run_lint();
                     }
                 });
-                // 剖面查詢（0.37.0）：高度＋按鈕＋結果
-                ui.horizontal(|ui| {
-                    ui.label(self.tr("analysis.section_z"));
-                    ui.add(egui::DragValue::new(&mut self.ai.section_z).speed(1.0));
-                    if ui.button(self.tr("analysis.section")).clicked() {
-                        self.ai_run_section();
-                    }
-                });
-                if let Some(sec) = &self.ai.section_result {
-                    ui.label(
-                        RichText::new(self.tr_args(
-                            "analysis.section_result",
-                            &[
-                                ("area", &format!("{:.1}", sec.total_area_mm2)),
-                                ("perimeter", &format!("{:.1}", sec.total_perimeter_mm)),
-                                ("objects", &sec.objects.len().to_string()),
-                            ],
-                        ))
-                        .size(12.0),
-                    );
-                }
                 // 輸入框＋送出
                 let mut send = false;
                 let input_hint = self.tr("panel.ai.input_hint").to_owned();

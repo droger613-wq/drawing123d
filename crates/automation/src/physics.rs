@@ -6,7 +6,9 @@
 //! 重播與 HTML／PNG／GLB 匯出不需要物理引擎。預設只報告不寫檔；
 //! `bake` 才把設定與烘焙段落一起寫回（out 或 in_place）。
 //! 建議關節由已錄製的旋轉／平移動作推測，只是候選：必須由使用者確認
-//! （GUI 勾選或把建議寫進 setup）才會建立，模擬不會自動採用。
+//! （把建議寫進 setup）才會建立，模擬不會自動採用。0.38.0 起 GUI 面板
+//! 只提供重力掉落＋碰撞反彈（含每物件的自訂反彈方向 `bounce_dir`，
+//! 經 setup 傳給 sim）；運動學／關節保留給舊檔與 CLI／MCP。
 
 use crate::args::PhysicsArgs;
 use crate::project::{self, PROJECT_EXTS};
@@ -138,6 +140,7 @@ struct BodyMeta {
     volume_mm3: f64,
     density: Option<f64>,
     mass: Option<f64>,
+    bounce_dir: Option<[f64; 3]>,
 }
 
 fn flat_target(scene: &AnimScene, flat: &doc::FlatSolid<'_>) -> AnimTarget {
@@ -293,7 +296,7 @@ pub fn simulate_doc<K: GeometryKernel>(
             Code::Usage,
             "物理設定是空的：還沒有指定固定／運動學／動態物件",
         )
-        .with_hint("在動畫分頁「物理模擬」設定角色與關節，或以 setup JSON 給設定")
+        .with_hint("在動畫分頁「物理模擬」設定固定／動態，或以 setup JSON 給設定")
         .with_field("setup"));
     }
     if let Some(d) = opts.density
@@ -388,6 +391,7 @@ pub fn simulate_doc<K: GeometryKernel>(
         if let Some(bs) = bs {
             body.friction = bs.friction;
             body.restitution = bs.restitution;
+            body.bounce_dir = bs.bounce_dir;
             body.linvel = bs.linvel;
             body.angvel = bs.angvel;
         }
@@ -402,6 +406,7 @@ pub fn simulate_doc<K: GeometryKernel>(
             volume_mm3: volume,
             density,
             mass,
+            bounce_dir: bs.and_then(|b| b.bounce_dir),
         });
     }
 
@@ -634,6 +639,7 @@ pub fn simulate_doc<K: GeometryKernel>(
             "volume_mm3": m.volume_mm3,
             "density": m.density,
             "mass_kg": m.mass.or_else(|| m.density.map(|d| d * m.volume_mm3 * 1e-9)),
+            "bounce_dir": m.bounce_dir,
         })).collect::<Vec<_>>(),
         "joints": serde_json::to_value(&setup.joints).unwrap_or(Value::Null),
         "suggested_joints": serde_json::to_value(&suggestions).unwrap_or(Value::Null),
@@ -716,6 +722,41 @@ mod tests {
             ActionKind::Sampled { .. }
         ));
         assert_eq!(out.setup.engine, ENGINE_VERSION);
+    }
+
+    #[test]
+    fn bounce_dir_passes_through_to_simulation() {
+        let (mut api, doc, _file) = doc_with(
+            "physics-bounce-dir",
+            &[
+                json!({"op":"add_prim","kind":"box","params":{"w":400,"d":400,"h":10},"pos":[0,0,0],"as":"floor"}),
+                json!({"op":"add_prim","kind":"box","params":{"w":50,"d":50,"h":50},"pos":[0,0,200],"as":"cube"}),
+            ],
+        );
+        let mut setup = setup_for(&doc, &[BodyKind::Fixed, BodyKind::Dynamic]);
+        for b in &mut setup.bodies {
+            b.friction = 0.0;
+            b.restitution = 1.0;
+        }
+        setup.bodies[1].bounce_dir = Some([1.0, 0.0, 0.0]);
+        let out = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            out.report["bodies"][1]["bounce_dir"],
+            json!([1.0, 0.0, 0.0])
+        );
+        let x = out.report["final_poses"][1]["translation"][0]
+            .as_f64()
+            .unwrap();
+        assert!(x > 100.0, "反彈改向 +X 後應飛出，x={x}");
+        assert_eq!(out.setup.bodies[1].bounce_dir, Some([1.0, 0.0, 0.0]));
     }
 
     #[test]

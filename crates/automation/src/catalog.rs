@@ -284,6 +284,44 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"shell","id":"$底座","faces":"top_face","thickness":1}"#,
     },
     OpDoc {
+        name: "mesh_decimate",
+        summary: "QEM 網格簡化（0.38.0）：把實體網格減面，給 target_faces 目標面數或 ratio 保留比例（0 到 1）。結果寫回同一物件變成網格物件，參數歷史不保留（Undo 可還原）。",
+        params: &[
+            p("id", "string", true, "實體"),
+            p("target_faces", "usize", false, "目標面數（至少 4）；與 ratio 擇一"),
+            p("ratio", "f64", false, "保留比例 (0, 1]，如 0.5 減半；與 target_faces 擇一"),
+        ],
+        example: r#"{"op":"mesh_decimate","id":"$匯入模型","ratio":0.5}"#,
+    },
+    OpDoc {
+        name: "mesh_shell",
+        summary: "網格抽殼（0.38.0）：沿法線向內偏移建內壁，壁厚 thickness；open_top 移除頂面開口。結果寫回同一物件變成網格物件（Undo 可還原）。參數實體的精確抽殼請用 shell。",
+        params: &[
+            p("id", "string", true, "實體"),
+            p("thickness", "f64", true, "壁厚（mm）"),
+            p("open_top", "bool", false, "移除頂面開口，預設 false（封閉中空）").default("false"),
+        ],
+        example: r#"{"op":"mesh_shell","id":"$盒子","thickness":2,"open_top":true}"#,
+    },
+    OpDoc {
+        name: "mesh_bevel",
+        summary: "網格倒角（0.38.0）：所有邊以 width 寬度切角。結果寫回同一物件變成網格物件（Undo 可還原）。參數實體的精確倒角請用 chamfer／fillet。",
+        params: &[
+            p("id", "string", true, "實體"),
+            p("width", "f64", true, "倒角寬度（mm），過大自動夾限"),
+        ],
+        example: r#"{"op":"mesh_bevel","id":"$盒子","width":1}"#,
+    },
+    OpDoc {
+        name: "mesh_subsurf",
+        summary: "細分曲面（0.38.0）：Loop 細分 levels 次（1 到 3，每次面數約四倍）平滑網格。結果寫回同一物件變成網格物件（Undo 可還原）。",
+        params: &[
+            p("id", "string", true, "實體"),
+            p("levels", "u32", false, "細分次數 1 到 3，預設 1").default("1"),
+        ],
+        example: r#"{"op":"mesh_subsurf","id":"$盒子","levels":2}"#,
+    },
+    OpDoc {
         name: "face_extrude",
         summary: "從實體的一個面往外（或往內）拉伸。group 內部的面要用 mode new。",
         params: &[

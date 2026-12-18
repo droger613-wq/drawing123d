@@ -3,7 +3,8 @@ mod output;
 
 use automation::{
     Api, ApiError, Code, CollisionArgs, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction,
-    MaterialArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs, SectionArgs, SnapshotArgs,
+    MaterialArgs, ModelArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs, SectionArgs,
+    SnapshotArgs,
 };
 use std::process::ExitCode;
 
@@ -88,6 +89,21 @@ fn main() -> ExitCode {
             file: text("file"),
             axis: m.get_one::<String>("axis").cloned(),
             offset: m.get_one::<f64>("offset").copied().unwrap_or(0.0),
+        }),
+        "model" => api.model(&ModelArgs {
+            file: text("file"),
+            id: text("id"),
+            op: text("op"),
+            target_faces: m.get_one::<usize>("target_faces").copied(),
+            ratio: m.get_one::<f64>("ratio").copied(),
+            thickness: m.get_one::<f64>("thickness").copied(),
+            open_top: m.get_flag("open_top"),
+            width: m.get_one::<f64>("width").copied(),
+            levels: m.get_one::<u32>("levels").copied(),
+            out: m.get_one::<String>("out").cloned(),
+            in_place: m.get_flag("in_place"),
+            dry_run: m.get_flag("dry_run"),
+            force: m.get_flag("force"),
         }),
         "ops" => api.ops(&OpsArgs {
             name: m.get_one::<String>("name").cloned(),

@@ -1,7 +1,7 @@
 //! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
 
 use super::{
-    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, require_any,
+    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, modeling, require_any,
     require_top, run_checked, shared_holes, sketch, Op,
 };
 use crate::{ApiError, Code, Kernel, Paths};
@@ -127,6 +127,14 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::Fillet { id, edges, r } => feature::fillet(session, kernel, id, edges, *r),
         Op::Chamfer { id, edges, d } => feature::chamfer(session, kernel, id, edges, *d),
         Op::Shell { id, faces, thickness, dir } => feature::shell(session, kernel, id, faces, *thickness, *dir),
+        Op::MeshDecimate { id, target_faces, ratio } => {
+            modeling::mesh_decimate(session, kernel, id, *target_faces, *ratio)
+        }
+        Op::MeshShell { id, thickness, open_top } => {
+            modeling::mesh_shell(session, kernel, id, *thickness, *open_top)
+        }
+        Op::MeshBevel { id, width } => modeling::mesh_bevel(session, kernel, id, *width),
+        Op::MeshSubsurf { id, levels } => modeling::mesh_subsurf(session, kernel, id, *levels),
         Op::FaceExtrude { id, face, dist, draft_deg, mode } => {
             feature::face_extrude(session, kernel, id, face, *dist, *draft_deg, *mode)
         }

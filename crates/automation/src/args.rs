@@ -185,6 +185,36 @@ pub struct SectionArgs {
     pub offset: f64,
 }
 
+/// model 網格造型參數（0.38.0）。
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelArgs {
+    pub file: String,
+    pub id: String,
+    /// decimate／shell／bevel／subsurf。
+    pub op: String,
+    #[serde(default)]
+    pub target_faces: Option<usize>,
+    #[serde(default)]
+    pub ratio: Option<f64>,
+    #[serde(default)]
+    pub thickness: Option<f64>,
+    #[serde(default)]
+    pub open_top: bool,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub levels: Option<u32>,
+    #[serde(default)]
+    pub out: Option<String>,
+    #[serde(default)]
+    pub in_place: bool,
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(default)]
+    pub force: bool,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OpsArgs {

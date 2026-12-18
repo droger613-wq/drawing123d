@@ -10,6 +10,7 @@ pub mod freeform;
 pub mod holes;
 pub mod import;
 pub mod manage;
+pub mod modeling;
 #[cfg(test)]
 mod new_ops_tests;
 pub mod shared_holes;
@@ -23,6 +24,8 @@ use kernel_api::GeometryKernel;
 use serde::Deserialize;
 use session::{Command, Session};
 use std::collections::BTreeMap;
+
+fn default_subsurf_levels() -> u32 { 1 }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -97,6 +100,25 @@ pub enum Op {
         thickness: f64,
         #[serde(default)]
         dir: Dir,
+    },
+    MeshDecimate {
+        id: String,
+        #[serde(default)]
+        target_faces: Option<usize>,
+        #[serde(default)]
+        ratio: Option<f64>,
+    },
+    MeshShell {
+        id: String,
+        thickness: f64,
+        #[serde(default)]
+        open_top: bool,
+    },
+    MeshBevel { id: String, width: f64 },
+    MeshSubsurf {
+        id: String,
+        #[serde(default = "default_subsurf_levels")]
+        levels: u32,
     },
     FaceExtrude {
         id: String,

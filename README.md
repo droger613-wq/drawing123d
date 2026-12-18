@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.37.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.38.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -35,7 +35,7 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 動畫輸出（0.32）：「匯出…」選 HTML，或在動畫分頁按「匯出 HTML…」，勾選要放的段落（單段或多段）、播放器語言與匯出樣式（一般模式格線＋邊線／渲染樣式，預設跟隨目前顯示模式），存成一個 HTML 檔：模型、動畫與 three.js 播放器都在檔案裡，斷網直接用瀏覽器開就能旋轉、播放、暫停、重播、拖曳時間軸與切換段落；匯出 GLB 時可勾段落輸出含 glTF 動畫的 GLB（保留父子階層、重複零件共用網格、公尺 Y 朝上），全部取消就是原本的靜態 GLB；指令列 `export --out a.html`、`export --out a.glb --clip all` 輸出同樣的檔案
 - PNG 連續圖（0.32）：動畫分頁按「輸出連續圖…」，選段落、每秒格數（30、29.97 或 30000/1001）與尺寸，用目前的 3D 畫面（同樣的鏡頭、材質與光線，不含選取框、控制把手與提示）逐格輸出 `frame_0001.png` 起的 PNG 與 `frames.json`，可再用剪輯軟體或 ffmpeg 合成影片；第 i 格在 i/fps 秒、不含結尾（5 秒 30 fps 是 150 格）；桌面版存進以段落命名的資料夾，中斷後同設定再輸出會檢查已完成的圖並補做缺的，設定不同另開新資料夾、不動舊檔；網頁版打包成 ZIP 下載（很大時分成幾包），關掉分頁後不能接續；指令列 `frames` 不用 GPU 輸出同樣的檔名與紀錄
 - 碰撞檢查（0.33）：動畫分頁「碰撞檢查」查這段動畫中零件何時碰到（首次接觸時間與角度，面板只留勾「碰到就停」與「開始碰撞檢查」（接觸容差／碰撞形狀／忽略配對用預設值，指令列仍可指定）、勾「碰到就停」會立刻檢查並停在首次接觸姿態、畫面標出接觸點，播放與匯出時該片段凍結在接觸姿態、後續片段照常繼續（整段不截斷），檢查中可看進度並取消；起始貼合（允許的配合面）與起始重疊分開報告），並複核目前姿態的干涉（重疊體積，布林交集確認；算不出來會明說無法判定，不會假裝沒事）；指令列 `collision --clip <段落>` 同樣的檢查，`--shape-mode mesh|hull|convex` 選碰撞形狀，`--strict` 有接觸／干涉／無法判定時結束碼非 0；時間軸點選片段可刪除或前移／後移調整順序
-- 物理模擬（0.35）：動畫分頁「物理模擬」把每個物件設成固定／運動學（由動畫段落驅動）／動態，動態物件受重力、碰撞、摩擦與彈性控制，密度或質量決定質量（缺了會明說、不猜測）；選一個物件新增鉸鏈或滑軌接固定世界、選兩個物件接在兩者之間，限位可改（鉸鏈用度、滑軌用 mm，馬達在設定 JSON）；由錄製的旋轉／平移動作推測的建議關節要勾選才建立，不會自動採用；「模擬預覽」只在記憶體播放不存檔，「烘焙成動畫」存成取樣姿態段落，重播與匯出 HTML／PNG／GLB 不需要物理引擎；指令列 `physics <file> [--setup <JSON|@檔案>] [--duration 秒] [--density kg/m³]` 只回報告（含建議關節），加 `--bake --out <file>` 或 `--bake --in-place` 才寫檔
+- 物理模擬（0.35）：動畫分頁「物理模擬」只做重力掉落與碰撞反彈——物件設成固定或動態，調模擬時長、重力 Z、摩擦與彈性；「模擬預覽」只在記憶體播放不存檔，「烘焙成動畫」存成取樣姿態段落，重播與匯出 HTML／PNG／GLB 不需要物理引擎。鉸鏈／滑軌這類互動用移動／旋轉錄製即可，面板不再提供關節與運動學（底層與指令列 `physics` 仍保留，舊檔相容）
 - 讀取舊版 `.123dx` 檔案
 - 量測與尺寸標註
 - 單位切換：狀態列按鈕切換 mm／cm／m／km／in／ft／mi（內部幾何永遠 mm、每文件記住單位、輸入可加後綴如 `2in`）；STL 匯入假設單位與匯出單位、SVG／DXF 匯出跟隨顯示單位、STEP 維持 mm 宣告
@@ -154,6 +154,12 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 
 ## 0.37.0 分析三項
 
-- **剖面查詢 section**：指定高度（或 X／Y 軸平面）切面，逐物件回閉合 loop 頂點、扣洞淨面積與周長（網格近似）。AI 面板「剖面查詢」按鈕（填高度 Z），或 CLI `drawing123d-cli section <file> --axis z --offset <mm>`（MCP `section` 工具同步）。
+- **剖面查詢 section**：指定高度（或 X／Y 軸平面）切面，逐物件回閉合 loop 頂點、扣洞淨面積與周長（網格近似）。「測量/標註」選單「剖面查詢」（填高度 Z，網頁版可用），或 CLI `drawing123d-cli section <file> --axis z --offset <mm>`（MCP `section` 工具同步）。
 - **嚴格布林回滾**：布林結果必須落在運算元體積界限內、是實體且無壞面；超出界限（疑似核心移動工具的近似結果）直接失敗回滾，文件不變，不產生近似結果。
-- **接觸圖 lint**：`lint` 報告新增 `contacts`，可見實體兩兩分類 INTERSECTING（交集體積）／CONTACT（距離 ≤ contact_tol，預設 0.01mm）／NEAR_GAP（≤ near_gap，預設 1.0mm）／DISJOINT，附最小距離與交集體積；CLI `--near-gap`／`--contact-tol` 可調，AI 面板檢查結果同步顯示。
+- **接觸圖 lint**：`lint` 報告新增 `contacts`，可見實體兩兩分類 INTERSECTING（交集體積）／CONTACT（距離 ≤ contact_tol，預設 0.01mm）／NEAR_GAP（≤ near_gap，預設 1.0mm）／DISJOINT，附最小距離與交集體積；CLI `--near-gap`／`--contact-tol` 可調，「測量/標註」選單「接觸檢查」同步顯示中文分類（重疊／碰到／接近／分開，網頁版可用）。
+
+
+## 0.38.0 網格造型＋物理簡化
+
+- **網格造型**（修改工具列「網格造型」）：QEM 網格簡化（保留比例減面）、網格抽殼（壁厚＋可移除頂面開口）、網格倒角（寬度）、細分曲面（Loop 1–3 次）。套用到選取實體、結果寫回同一物件（單筆 Undo 可還原）；參數實體套用後變成網格物件。CLI `drawing123d-cli model <file> --id <id> --op decimate|shell|bevel|subsurf`（參數見 `--help`，需 `--out`／`--in-place`／`--dry-run` 擇一），ops `mesh_decimate`／`mesh_shell`／`mesh_bevel`／`mesh_subsurf`（MCP `run` 同步）。
+- **物理模擬簡化**：面板只留重力掉落＋碰撞反彈。參數僅模擬時間（秒）、重力％（100%＝地球重力，可超過 100）、反彈係數；反彈方向可選（比照爆炸圖箭頭＋三軸旋轉環，清除後沿接觸法線）。關節／運動學／密度／摩擦欄移除（預設隱藏，底層引擎與舊檔相容保留）；鉸鏈滑軌用移動旋轉錄製代替。
