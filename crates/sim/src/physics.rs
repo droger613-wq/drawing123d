@@ -49,8 +49,9 @@ pub struct PhysBody {
     pub friction: f64,
     pub restitution: f64,
     /// 自訂反彈方向（世界座標，0.38.0）：`None` 沿接觸法線反彈；有值時
-    /// 步進後偵測速度沿此方向的分量由負轉正，就把速度改向此方向、
-    /// 大小保留（只作用於動態物件；同一物件同時吃重力與反彈）。
+    /// 步進後偵測到反彈（沿重力方向的速度分量由順重力轉為逆重力，
+    /// 或速度方向大幅反轉），就把速度改向此方向、大小保留（只作用於
+    /// 動態物件；同一物件同時吃重力與反彈）。
     pub bounce_dir: Option<[f64; 3]>,
     /// 初始線速度 mm/s、角速度 rad/s（世界座標）。
     pub linvel: [f64; 3],
@@ -446,26 +447,40 @@ pub fn simulate(
             &(),
             &(),
         );
-        // 速度沿反彈方向的分量由負轉正＝這一步發生反彈：把速度改向
-        // 指定方向、大小保留（角速度不動）。反彈係數為 0 時分量只會
-        // 歸零、不轉正，不會誤觸發；改向後分量為正，之後重力再把它
-        // 拉回負值並再次反彈時會再次改向。
+        // 這一步發生反彈＝速度沿重力方向的分量由順重力（掉落）轉為
+        // 逆重力（彈起），或速度方向大幅反轉（撞牆等非重力方向的
+        // 反彈）：把速度改向指定方向、大小保留（角速度不動）。
+        // 注意不能用「沿反彈方向的分量由負轉正」偵測：反彈方向設
+        // 水平（例如 +X）而掉落速度垂直時，沿方向分量前後都接近 0，
+        // 永遠不觸發（CI bounce_dir 兩測試 x≈0／飛錯邊的根因）。
+        // 反彈係數為 0 時逆重力分量只會歸零、不反轉，不會誤觸發；
+        // 改向後重力再把物件拉下並再次反彈時會再次改向。
+        let g_len = (gravity.x * gravity.x + gravity.y * gravity.y + gravity.z * gravity.z).sqrt();
         for (i, dir) in bounce_dirs.iter().enumerate() {
             let (Some(dir), Some(prev)) = (dir, prev_vel[i]) else {
                 continue;
             };
             let rb = &mut rb_set[handles[i]];
             let v = rb.linvel();
-            let prev_along = prev.x * dir.x + prev.y * dir.y + prev.z * dir.z;
-            let along = v.x * dir.x + v.y * dir.y + v.z * dir.z;
-            if prev_along < -1e-6 && along > 1e-6 {
-                let speed = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
-                if speed > 1e-6 {
-                    rb.set_linvel(
-                        Vector::new(dir.x * speed, dir.y * speed, dir.z * speed),
-                        true,
-                    );
-                }
+            let prev_speed = (prev.x * prev.x + prev.y * prev.y + prev.z * prev.z).sqrt();
+            let speed_now = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+            let gravity_flip = if g_len > 1e-9 {
+                let prev_along_g =
+                    (prev.x * gravity.x + prev.y * gravity.y + prev.z * gravity.z) / g_len;
+                let along_g = (v.x * gravity.x + v.y * gravity.y + v.z * gravity.z) / g_len;
+                prev_along_g > 0.05 && along_g < -0.01
+            } else {
+                false
+            };
+            // 速度方向大幅反轉：新速度在舊速度方向上的分量明顯為負。
+            let direction_flip = prev_speed > 0.05
+                && speed_now > 0.01
+                && (v.x * prev.x + v.y * prev.y + v.z * prev.z) / prev_speed < -0.2 * speed_now;
+            if gravity_flip || direction_flip {
+                rb.set_linvel(
+                    Vector::new(dir.x * speed_now, dir.y * speed_now, dir.z * speed_now),
+                    true,
+                );
             }
         }
         done_steps = step;
