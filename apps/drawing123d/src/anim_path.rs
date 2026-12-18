@@ -498,7 +498,7 @@ impl App {
                     pe.duration,
                     0.05..=600.0,
                     2,
-                    sec,
+                    &sec,
                     64.0,
                 ) {
                     pe.duration = new;
