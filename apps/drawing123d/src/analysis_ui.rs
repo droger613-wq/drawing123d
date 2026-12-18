@@ -430,32 +430,36 @@ impl App {
             let mut open = true;
             let mut run = false;
             let title = self.tr("analysis.section").to_owned();
+            let axis_label = self.tr("analysis.section_axis").to_owned();
+            let z_label = self.tr("analysis.section_z").to_owned();
+            let run_label = self.tr("analysis.section_run").to_owned();
+            let view_label = self.tr("analysis.section_view").to_owned();
             let (lo, hi) = self.section_axis_range();
             egui::Window::new(title)
                 .open(&mut open)
                 .resizable(false)
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(self.tr("analysis.section_axis"));
+                        ui.label(&axis_label);
                         for (i, label) in ["X", "Y", "Z"].iter().enumerate() {
                             ui.radio_value(&mut self.analysis.section_axis, i, *label);
                         }
                     });
                     ui.horizontal(|ui| {
-                        ui.label(self.tr("analysis.section_z"));
+                        ui.label(&z_label);
                         ui.add(
                             egui::DragValue::new(&mut self.analysis.section_z)
                                 .speed(1.0)
                                 .suffix(" mm"),
                         );
-                        if ui.button(self.tr("analysis.section_run")).clicked() {
+                        if ui.button(&run_label).clicked() {
                             run = true;
                         }
                     });
                     ui.add(egui::Slider::new(&mut self.analysis.section_z, lo..=hi).show_value(false));
                     ui.checkbox(
                         &mut self.analysis.section_view,
-                        self.tr("analysis.section_view"),
+                        &view_label,
                     );
                     if let Some(sec) = &self.analysis.section_result {
                         ui.label(
