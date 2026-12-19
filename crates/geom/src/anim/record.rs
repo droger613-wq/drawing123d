@@ -149,6 +149,28 @@ pub fn derive_step(
     next_id: &mut dyn FnMut() -> String,
     duration: f64,
 ) -> Vec<AnimAction> {
+    let changes = collect_changes(before, after);
+    if changes.is_empty() {
+        return full_turn_action(hint, next_id, duration);
+    }
+    let mut parts: Vec<(Change, M4, Vec3)> = Vec::new();
+    for c in changes {
+        if let Some((dl, s)) = split(&c.before, &c.after) {
+            parts.push((c, dl, s));
+        }
+    }
+    if parts.is_empty() {
+        return vec![];
+    }
+    if parts.len() == 1 {
+        derive_single(before, &parts[0], hint, next_id, duration)
+    } else {
+        derive_multi(before, &parts, hint, next_id, duration)
+    }
+}
+
+/// 比較前後場景，收集局部矩陣有變的物件。
+fn collect_changes(before: &AnimScene, after: &AnimScene) -> Vec<Change> {
     let mut changes: Vec<Change> = Vec::new();
     let mut keys: Vec<&AnimTarget> = after.nodes.keys().collect();
     keys.sort();
@@ -166,140 +188,218 @@ pub fn derive_step(
             });
         }
     }
-    if changes.is_empty() {
-        // 整圈旋轉：位置沒變，但使用者確實轉了（數值輸入 360°、720°）
-        if let Some(StepHint::Rotate {
+    changes
+}
+
+/// 位置沒變但確實轉了整圈（數值輸入 360°、720°）時，照提示錄旋轉。
+fn full_turn_action(
+    hint: Option<&StepHint>,
+    next_id: &mut dyn FnMut() -> String,
+    duration: f64,
+) -> Vec<AnimAction> {
+    if let Some(StepHint::Rotate {
+        axis_world,
+        angle_deg,
+        pivot_world,
+        targets,
+    }) = hint
+        && angle_deg.abs() >= 359.999
+        && !targets.is_empty()
+        && math::normalize(*axis_world).is_some()
+    {
+        return vec![base_action(
+            next_id(),
+            targets.clone(),
+            RefFrame::World,
+            ActionKind::Rotate {
+                axis: *axis_world,
+                angle_deg: *angle_deg,
+                pivot: *pivot_world,
+            },
+            duration,
+        )];
+    }
+    vec![]
+}
+
+/// 旋轉提示換到參照系局部軸向後套用（保留 180° 以上與多圈）。
+fn hint_rotation(
+    hint: Option<&StepHint>,
+    axis: Vec3,
+    angle: f64,
+    frame_to_world: &M4,
+) -> (Vec3, f64) {
+    match hint {
+        Some(StepHint::Rotate {
             axis_world,
             angle_deg,
-            pivot_world,
-            targets,
-        }) = hint
-            && angle_deg.abs() >= 359.999
-            && !targets.is_empty()
-            && math::normalize(*axis_world).is_some()
-        {
+            ..
+        }) => {
+            let local_axis = math::inverse(frame_to_world)
+                .map(|inv| math::transform_vector(&inv, *axis_world))
+                .and_then(math::normalize)
+                .unwrap_or(*axis_world);
+            apply_hint(axis, angle, local_axis, *angle_deg)
+        }
+        None => (axis, angle),
+    }
+}
+
+/// 只動一個物件：物件局部參照系，分類成移動／旋轉／縮放／姿態。
+fn derive_single(
+    before: &AnimScene,
+    part: &(Change, M4, Vec3),
+    hint: Option<&StepHint>,
+    next_id: &mut dyn FnMut() -> String,
+    duration: f64,
+) -> Vec<AnimAction> {
+    let (c, dl, s) = part;
+    let f = math::rigid_frame(&c.before);
+    let Some(finv) = math::inverse(&f) else {
+        return vec![];
+    };
+    let d = math::mul3(&finv, dl, &f);
+    let targets = vec![c.target.clone()];
+    let parent_world = c
+        .parent
+        .as_ref()
+        .and_then(|p| before.rest_world(p))
+        .unwrap_or(IDENTITY);
+    let frame_world = math::mul(&parent_world, &f);
+    let kind = if is_unit3(s) && is_identity_lin(&d) {
+        ActionKind::Move {
+            delta: math::origin(&d),
+        }
+    } else if is_unit3(s)
+        && let Some((axis, angle, pivot)) = as_rotation(&d)
+    {
+        let (axis, angle) = hint_rotation(hint, axis, angle, &frame_world);
+        ActionKind::Rotate {
+            axis,
+            angle_deg: angle,
+            pivot,
+        }
+    } else if !is_unit3(s) && is_identity_lin(&d) {
+            scale_kind(&c.target, &d, *s)
+    } else {
+        ActionKind::Pose {
+            explode_percent: None,
+            items: vec![TargetMotion {
+                target: c.target.clone(),
+                motion: motion_of(&d, *s),
+            }],
+        }
+    };
+    let targets = if matches!(kind, ActionKind::Pose { .. }) {
+        vec![]
+    } else {
+        targets
+    };
+    return vec![base_action(
+        next_id(),
+        targets,
+        RefFrame::Local,
+        kind,
+        duration,
+    )];
+}
+
+/// 以某點為中心的逐軸縮放；中心解不出來就退回姿態。
+fn scale_kind(target: &AnimTarget, d: &M4, s: Vec3) -> ActionKind {
+    // 以某點為中心的逐軸縮放：平移 = c − f∘c
+    let t = math::origin(d);
+    let mut pivot = [0.0; 3];
+    let mut ok = true;
+    for i in 0..3 {
+        if (s[i] - 1.0).abs() > 1e-9 {
+            pivot[i] = t[i] / (1.0 - s[i]);
+        } else if t[i].abs() > 1e-7 {
+            ok = false;
+        }
+    }
+    if ok {
+        ActionKind::Scale {
+            factor: s,
+            pivot: if math::len(pivot) < 1e-9 {
+                None
+            } else {
+                Some(pivot)
+            },
+        }
+    } else {
+        ActionKind::Pose {
+            explode_percent: None,
+            items: vec![TargetMotion {
+                target: target.clone(),
+                motion: motion_of(d, s),
+            }],
+        }
+    }
+}
+
+/// 多個物件：delta 全同且無縮放時錄一筆移動／旋轉，否則姿態。
+fn derive_multi(
+    before: &AnimScene,
+    parts: &[(Change, M4, Vec3)],
+    hint: Option<&StepHint>,
+    next_id: &mut dyn FnMut() -> String,
+    duration: f64,
+) -> Vec<AnimAction> {
+    let (frame, deltas, frame_world) = multi_frame(before, parts);
+    let all_same = deltas.iter().all(|d| approx_eq(d, &deltas[0]));
+    let all_unit = parts.iter().all(|(_, _, s)| is_unit3(s));
+    let targets: Vec<AnimTarget> = parts.iter().map(|(c, ..)| c.target.clone()).collect();
+    if all_same && all_unit {
+        let d = deltas[0];
+        if is_identity_lin(&d) {
             return vec![base_action(
                 next_id(),
-                targets.clone(),
-                RefFrame::World,
-                ActionKind::Rotate {
-                    axis: *axis_world,
-                    angle_deg: *angle_deg,
-                    pivot: *pivot_world,
+                targets,
+                frame,
+                ActionKind::Move {
+                    delta: math::origin(&d),
                 },
                 duration,
             )];
         }
-        return vec![];
-    }
-    let mut parts: Vec<(Change, M4, Vec3)> = Vec::new();
-    for c in changes {
-        if let Some((dl, s)) = split(&c.before, &c.after) {
-            parts.push((c, dl, s));
+        if let Some((axis, angle, pivot)) = as_rotation(&d) {
+            let (axis, angle) = hint_rotation(hint, axis, angle, &frame_world);
+            return vec![base_action(
+                next_id(),
+                targets,
+                frame,
+                ActionKind::Rotate {
+                    axis,
+                    angle_deg: angle,
+                    pivot,
+                },
+                duration,
+            )];
         }
     }
-    if parts.is_empty() {
-        return vec![];
-    }
-    let hint_rot = |axis: Vec3, angle: f64, frame_to_world: &M4| -> (Vec3, f64) {
-        match hint {
-            Some(StepHint::Rotate {
-                axis_world,
-                angle_deg,
-                ..
-            }) => {
-                let local_axis = math::inverse(frame_to_world)
-                    .map(|inv| math::transform_vector(&inv, *axis_world))
-                    .and_then(math::normalize)
-                    .unwrap_or(*axis_world);
-                apply_hint(axis, angle, local_axis, *angle_deg)
-            }
-            None => (axis, angle),
-        }
-    };
+    let items = parts
+        .iter()
+        .zip(&deltas)
+        .map(|((c, _, s), d)| TargetMotion {
+            target: c.target.clone(),
+            motion: motion_of(d, *s),
+        })
+        .collect();
+    vec![base_action(
+        next_id(),
+        vec![],
+        frame,
+        ActionKind::Pose { items, explode_percent: None },
+        duration,
+    )]
+}
 
-    // 只動一個物件：物件局部參照系
-    if parts.len() == 1 {
-        let (c, dl, s) = &parts[0];
-        let f = math::rigid_frame(&c.before);
-        let Some(finv) = math::inverse(&f) else {
-            return vec![];
-        };
-        let d = math::mul3(&finv, dl, &f);
-        let targets = vec![c.target.clone()];
-        let parent_world = c
-            .parent
-            .as_ref()
-            .and_then(|p| before.rest_world(p))
-            .unwrap_or(IDENTITY);
-        let frame_world = math::mul(&parent_world, &f);
-        let kind = if is_unit3(s) && is_identity_lin(&d) {
-            ActionKind::Move {
-                delta: math::origin(&d),
-            }
-        } else if is_unit3(s)
-            && let Some((axis, angle, pivot)) = as_rotation(&d)
-        {
-            let (axis, angle) = hint_rot(axis, angle, &frame_world);
-            ActionKind::Rotate {
-                axis,
-                angle_deg: angle,
-                pivot,
-            }
-        } else if !is_unit3(s) && is_identity_lin(&d) {
-            // 以某點為中心的逐軸縮放：平移 = c − f∘c
-            let t = math::origin(&d);
-            let mut pivot = [0.0; 3];
-            let mut ok = true;
-            for i in 0..3 {
-                if (s[i] - 1.0).abs() > 1e-9 {
-                    pivot[i] = t[i] / (1.0 - s[i]);
-                } else if t[i].abs() > 1e-7 {
-                    ok = false;
-                }
-            }
-            if ok {
-                ActionKind::Scale {
-                    factor: *s,
-                    pivot: if math::len(pivot) < 1e-9 {
-                        None
-                    } else {
-                        Some(pivot)
-                    },
-                }
-            } else {
-                ActionKind::Pose {
-                    explode_percent: None,
-                    items: vec![TargetMotion {
-                        target: c.target.clone(),
-                        motion: motion_of(&d, *s),
-                    }],
-                }
-            }
-        } else {
-            ActionKind::Pose {
-                explode_percent: None,
-                items: vec![TargetMotion {
-                    target: c.target.clone(),
-                    motion: motion_of(&d, *s),
-                }],
-            }
-        };
-        let targets = if matches!(kind, ActionKind::Pose { .. }) {
-            vec![]
-        } else {
-            targets
-        };
-        return vec![base_action(
-            next_id(),
-            targets,
-            RefFrame::Local,
-            kind,
-            duration,
-        )];
-    }
-
-    // 多個物件：同一父層用父層參照系，否則世界
+/// 多個物件的參照系：同一父層用父層，否則用世界；回傳各物件的 delta
+/// 與參照系到世界的矩陣（旋轉提示換軸用）。
+fn multi_frame(
+    before: &AnimScene,
+    parts: &[(Change, M4, Vec3)],
+) -> (RefFrame, Vec<M4>, M4) {
     let same_parent = parts.iter().all(|(c, ..)| c.parent == parts[0].0.parent);
     let (frame, deltas): (RefFrame, Vec<M4>) = if same_parent {
         (
@@ -333,52 +433,7 @@ pub fn derive_step(
     } else {
         IDENTITY
     };
-    let all_same = deltas.iter().all(|d| approx_eq(d, &deltas[0]));
-    let all_unit = parts.iter().all(|(_, _, s)| is_unit3(s));
-    let targets: Vec<AnimTarget> = parts.iter().map(|(c, ..)| c.target.clone()).collect();
-    if all_same && all_unit {
-        let d = deltas[0];
-        if is_identity_lin(&d) {
-            return vec![base_action(
-                next_id(),
-                targets,
-                frame,
-                ActionKind::Move {
-                    delta: math::origin(&d),
-                },
-                duration,
-            )];
-        }
-        if let Some((axis, angle, pivot)) = as_rotation(&d) {
-            let (axis, angle) = hint_rot(axis, angle, &frame_world);
-            return vec![base_action(
-                next_id(),
-                targets,
-                frame,
-                ActionKind::Rotate {
-                    axis,
-                    angle_deg: angle,
-                    pivot,
-                },
-                duration,
-            )];
-        }
-    }
-    let items = parts
-        .iter()
-        .zip(&deltas)
-        .map(|((c, _, s), d)| TargetMotion {
-            target: c.target.clone(),
-            motion: motion_of(d, *s),
-        })
-        .collect();
-    vec![base_action(
-        next_id(),
-        vec![],
-        frame,
-        ActionKind::Pose { items, explode_percent: None },
-        duration,
-    )]
+    (frame, deltas, frame_world)
 }
 
 /// 錄製前的局部矩陣快照（給起始姿態用）。

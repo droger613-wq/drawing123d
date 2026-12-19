@@ -232,7 +232,38 @@ pub fn project_view_2d(
     cam_up: V3,
     opts: ProjectOpts,
 ) -> Projected2d {
-    let empty = Projected2d::default();
+    let (view, right, up, persp) = view_basis(cam_pos, target, cam_up, opts);
+    let Some((world_v, sketch_segs, d_ref)) =
+        world_vertices(solids, sketches, cam_pos, view)
+    else {
+        return Projected2d::default();
+    };
+    let proj = Projector { cam_pos, view, right, up, persp, d_ref };
+    let mut tris: Vec<Tri> = Vec::new();
+    let mut cand: Vec<Seg3> = Vec::new();
+    let mut extent = Extent::new();
+    for (s, wv) in solids.iter().zip(&world_v) {
+        collect_solid(s, wv, &proj, &mut tris, &mut cand, &mut extent);
+    }
+    for &(a, b) in &sketch_segs {
+        cand.push(Seg3 { a, b, from_solid: false });
+        extent.grow(proj.proj(a));
+        extent.grow(proj.proj(b));
+    }
+    if cand.is_empty() || !extent.min_x.is_finite() {
+        return Projected2d::default();
+    }
+    let grid = OcclusionGrid::build(tris, &extent, persp);
+    let diag = grid.span_x.hypot(grid.span_y);
+    let (visible_segs, raw_hidden, step) =
+        classify_segments(&cand, &proj, &grid, diag, opts.include_hidden);
+    let vis_polys = drop_slivers(&visible_segs, diag);
+    let hid_polys = filter_hidden(&raw_hidden, &vis_polys, diag, step);
+    normalize_output(vis_polys, hid_polys)
+}
+
+/// 相機基底（view/right/up）與是否透視：視線接近座標軸（正軸視圖）用正交。
+fn view_basis(cam_pos: V3, target: V3, cam_up: V3, opts: ProjectOpts) -> (V3, V3, V3, bool) {
     let view = normalize([
         target[0] - cam_pos[0],
         target[1] - cam_pos[1],
@@ -251,7 +282,16 @@ pub fn project_view_2d(
     let up = normalize(cross(right, view));
     let max_axis = view.iter().map(|v| v.abs()).fold(0.0, f64::max);
     let persp = opts.perspective.unwrap_or(max_axis < 0.9995);
+    (view, right, up, persp)
+}
 
+/// 世界座標頂點與草圖線段，並求場景中心深度 d_ref；場景為空回 `None`。
+fn world_vertices(
+    solids: &[ViewSolid],
+    sketches: &[ViewSketch],
+    cam_pos: V3,
+    view: V3,
+) -> Option<(Vec<Vec<V3>>, Vec<(V3, V3)>, f64)> {
     // 世界座標頂點，並求場景中心深度 dRef
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let mut grow = |p: V3| {
@@ -290,7 +330,7 @@ pub fn project_view_2d(
         }
     }
     if !lo[0].is_finite() {
-        return empty;
+        return None;
     }
     let center = [
         (lo[0] + hi[0]) / 2.0,
@@ -306,36 +346,102 @@ pub fn project_view_2d(
         view,
     )
     .max(1.0);
+    Some((world_v, sketch_segs, d_ref))
+}
 
-    let proj = |w: V3| -> V3 {
-        let d = [w[0] - cam_pos[0], w[1] - cam_pos[1], w[2] - cam_pos[2]];
-        let depth = dot(d, view);
-        if persp {
+/// 投影器：世界點 → 投影平面座標（x, y）＋深度 z。透視時以場景中心
+/// 深度 d_ref 為基準縮放，正軸視圖維持 1:1 mm。
+struct Projector {
+    cam_pos: V3,
+    view: V3,
+    right: V3,
+    up: V3,
+    persp: bool,
+    d_ref: f64,
+}
+
+impl Projector {
+    fn proj(&self, w: V3) -> V3 {
+        let d = [w[0] - self.cam_pos[0], w[1] - self.cam_pos[1], w[2] - self.cam_pos[2]];
+        let depth = dot(d, self.view);
+        if self.persp {
             let zc = depth.max(0.1);
-            let k = d_ref / zc;
-            [dot(d, right) * k, dot(d, up) * k, zc]
+            let k = self.d_ref / zc;
+            [dot(d, self.right) * k, dot(d, self.up) * k, zc]
         } else {
-            [dot(w, right), dot(w, up), depth]
+            [dot(w, self.right), dot(w, self.up), depth]
         }
-    };
+    }
+}
 
-    let mut tris: Vec<Tri> = Vec::new();
-    let mut cand: Vec<Seg3> = Vec::new();
-    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
-        f64::INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::NEG_INFINITY,
-    );
-    let (mut min_z, mut max_z) = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut extent = |p: V3| {
-        min_x = min_x.min(p[0]);
-        max_x = max_x.max(p[0]);
-        min_y = min_y.min(p[1]);
-        max_y = max_y.max(p[1]);
-        min_z = min_z.min(p[2]);
-        max_z = max_z.max(p[2]);
-    };
+/// 投影後座標的包圍盒（x/y 定格線範圍，z 定遮蔽容差）。
+struct Extent {
+    min_x: f64,
+    min_y: f64,
+    max_x: f64,
+    max_y: f64,
+    min_z: f64,
+    max_z: f64,
+}
+
+impl Extent {
+    fn new() -> Self {
+        Self {
+            min_x: f64::INFINITY,
+            min_y: f64::INFINITY,
+            max_x: f64::NEG_INFINITY,
+            max_y: f64::NEG_INFINITY,
+            min_z: f64::INFINITY,
+            max_z: f64::NEG_INFINITY,
+        }
+    }
+
+    fn grow(&mut self, p: V3) {
+            self.min_x = self.min_x.min(p[0]);
+            self.max_x = self.max_x.max(p[0]);
+            self.min_y = self.min_y.min(p[1]);
+            self.max_y = self.max_y.max(p[1]);
+            self.min_z = self.min_z.min(p[2]);
+            self.max_z = self.max_z.max(p[2]);
+    }
+}
+
+/// 一個實體：投影頂點更新包圍盒，特徵邊與輪廓線收進候選線段。
+fn collect_solid(
+    s: &ViewSolid,
+    wv: &[V3],
+    proj: &Projector,
+    tris: &mut Vec<Tri>,
+    cand: &mut Vec<Seg3>,
+    extent: &mut Extent,
+) {
+    let pv: Vec<V3> = wv.iter().map(|&w| proj.proj(w)).collect();
+    pv.iter().for_each(|&p| extent.grow(p));
+    collect_edges(s, cand);
+    collect_tris(s, wv, &pv, tris, cand);
+}
+
+/// 實體的特徵邊（mesh.edges）收進候選線段。
+fn collect_edges(s: &ViewSolid, cand: &mut Vec<Seg3>) {
+    for e in s.mesh.edges.chunks_exact(6) {
+        let a = apply(
+            &s.world,
+            [f64::from(e[0]), f64::from(e[1]), f64::from(e[2])],
+        );
+        let b = apply(
+            &s.world,
+            [f64::from(e[3]), f64::from(e[4]), f64::from(e[5])],
+        );
+        cand.push(Seg3 {
+            a,
+            b,
+            from_solid: true,
+        });
+    }
+}
+
+/// 投影三角形（遮蔽查詢用）與輪廓線：一邊相鄰面朝向相機、另一邊背向。
+fn collect_tris(s: &ViewSolid, wv: &[V3], pv: &[V3], tris: &mut Vec<Tri>, cand: &mut Vec<Seg3>) {
     let qkey = |p: V3| {
         (
             round_js(p[0] * 1e3) as i64,
@@ -343,222 +449,245 @@ pub fn project_view_2d(
             round_js(p[2] * 1e3) as i64,
         )
     };
-
-    for (s, wv) in solids.iter().zip(&world_v) {
-        let pv: Vec<V3> = wv.iter().map(|&w| proj(w)).collect();
-        pv.iter().for_each(|&p| extent(p));
-        for e in s.mesh.edges.chunks_exact(6) {
-            let a = apply(
-                &s.world,
-                [f64::from(e[0]), f64::from(e[1]), f64::from(e[2])],
-            );
-            let b = apply(
-                &s.world,
-                [f64::from(e[3]), f64::from(e[4]), f64::from(e[5])],
-            );
+    // 輪廓線：一邊相鄰面朝向相機、另一邊背向
+    let mut order: Vec<(V3, V3, Vec<f64>)> = Vec::new();
+    let mut index: HashMap<((i64, i64, i64), (i64, i64, i64)), usize> = HashMap::new();
+    for t in s.mesh.indices.chunks_exact(3) {
+        let ids = [t[0] as usize, t[1] as usize, t[2] as usize];
+        if ids.iter().any(|&i| i >= pv.len()) {
+            continue;
+        }
+        let [p0, p1, p2] = ids.map(|i| pv[i]);
+        let denom = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
+        if denom.abs() > 1e-8 {
+            tris.push(Tri {
+                p: [p0, p1, p2],
+                inv_z: [
+                    1.0 / p0[2].max(0.1),
+                    1.0 / p1[2].max(0.1),
+                    1.0 / p2[2].max(0.1),
+                ],
+                min_x: p0[0].min(p1[0]).min(p2[0]),
+                max_x: p0[0].max(p1[0]).max(p2[0]),
+                min_y: p0[1].min(p1[1]).min(p2[1]),
+                max_y: p0[1].max(p1[1]).max(p2[1]),
+                min_z: p0[2].min(p1[2]).min(p2[2]),
+                denom,
+            });
+        }
+        for (u, v) in [(ids[0], ids[1]), (ids[1], ids[2]), (ids[2], ids[0])] {
+            let (a, b) = (wv[u], wv[v]);
+            let (ku, kv) = (qkey(a), qkey(b));
+            if ku == kv {
+                continue;
+            }
+            let key = if ku < kv { (ku, kv) } else { (kv, ku) };
+            match index.get(&key) {
+                Some(&i) => order[i].2.push(denom),
+                None => {
+                    index.insert(key, order.len());
+                    order.push((a, b, vec![denom]));
+                }
+            }
+        }
+    }
+    for (a, b, areas) in order {
+        if areas.len() >= 2
+            && areas.iter().any(|&x| x > 1e-6)
+            && areas.iter().any(|&x| x < -1e-6)
+        {
             cand.push(Seg3 {
                 a,
                 b,
                 from_solid: true,
             });
         }
-        // 輪廓線：一邊相鄰面朝向相機、另一邊背向
-        let mut order: Vec<(V3, V3, Vec<f64>)> = Vec::new();
-        let mut index: HashMap<((i64, i64, i64), (i64, i64, i64)), usize> = HashMap::new();
-        for t in s.mesh.indices.chunks_exact(3) {
-            let ids = [t[0] as usize, t[1] as usize, t[2] as usize];
-            if ids.iter().any(|&i| i >= pv.len()) {
-                continue;
+    }
+}
+
+/// 2D 格線加速遮蔽查詢的格子座標。
+const GRID_G: usize = 48;
+
+fn grid_cell(min_x: f64, min_y: f64, span_x: f64, span_y: f64, x: f64, y: f64) -> (usize, usize) {
+    let c = |v: f64, lo: f64, span: f64| {
+        (((v - lo) / span * GRID_G as f64).floor().max(0.0) as usize).min(GRID_G - 1)
+    };
+    (c(x, min_x, span_x), c(y, min_y, span_y))
+}
+
+/// 遮蔽查詢：投影三角形分進 2D 格線，點是否被更近的面擋住。
+struct OcclusionGrid {
+    tris: Vec<Tri>,
+    grid: Vec<Vec<usize>>,
+    min_x: f64,
+    min_y: f64,
+    span_x: f64,
+    span_y: f64,
+    eps: f64,
+    persp: bool,
+}
+
+impl OcclusionGrid {
+    fn build(tris: Vec<Tri>, extent: &Extent, persp: bool) -> Self {
+        let span_x = (extent.max_x - extent.min_x).max(1e-3);
+        let span_y = (extent.max_y - extent.min_y).max(1e-3);
+        let mut grid: Vec<Vec<usize>> = vec![Vec::new(); GRID_G * GRID_G];
+        for (ti, t) in tris.iter().enumerate() {
+            let (gx0, gy0) =
+                grid_cell(extent.min_x, extent.min_y, span_x, span_y, t.min_x, t.min_y);
+            let (gx1, gy1) =
+                grid_cell(extent.min_x, extent.min_y, span_x, span_y, t.max_x, t.max_y);
+            for gy in gy0..=gy1 {
+                for gx in gx0..=gx1 {
+                    grid[gy * GRID_G + gx].push(ti);
+                }
             }
-            let [p0, p1, p2] = ids.map(|i| pv[i]);
-            let denom = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
-            if denom.abs() > 1e-8 {
-                tris.push(Tri {
-                    p: [p0, p1, p2],
-                    inv_z: [
-                        1.0 / p0[2].max(0.1),
-                        1.0 / p1[2].max(0.1),
-                        1.0 / p2[2].max(0.1),
-                    ],
-                    min_x: p0[0].min(p1[0]).min(p2[0]),
-                    max_x: p0[0].max(p1[0]).max(p2[0]),
-                    min_y: p0[1].min(p1[1]).min(p2[1]),
-                    max_y: p0[1].max(p1[1]).max(p2[1]),
-                    min_z: p0[2].min(p1[2]).min(p2[2]),
-                    denom,
-                });
+        }
+        let z_span = extent.max_z - extent.min_z;
+        let eps = (if z_span.is_finite() { z_span } else { 10.0 } * 5e-4).max(0.05);
+        Self {
+            tris,
+            grid,
+            min_x: extent.min_x,
+            min_y: extent.min_y,
+            span_x,
+            span_y,
+            eps,
+            persp,
+        }
+    }
+
+    fn visible(&self, x: f64, y: f64, z: f64) -> bool {
+            if self.tris.is_empty() {
+                return true;
             }
-            for (u, v) in [(ids[0], ids[1]), (ids[1], ids[2]), (ids[2], ids[0])] {
-                let (a, b) = (wv[u], wv[v]);
-                let (ku, kv) = (qkey(a), qkey(b));
-                if ku == kv {
+            let (gx, gy) = grid_cell(self.min_x, self.min_y, self.span_x, self.span_y, x, y);
+            for &ti in &self.grid[gy * GRID_G + gx] {
+                let t = &self.tris[ti];
+                if t.min_z >= z - self.eps
+                    || x < t.min_x - 1e-4
+                    || x > t.max_x + 1e-4
+                    || y < t.min_y - 1e-4
+                    || y > t.max_y + 1e-4
+                {
                     continue;
                 }
-                let key = if ku < kv { (ku, kv) } else { (kv, ku) };
-                match index.get(&key) {
-                    Some(&i) => order[i].2.push(denom),
-                    None => {
-                        index.insert(key, order.len());
-                        order.push((a, b, vec![denom]));
-                    }
+                let [p0, p1, p2] = t.p;
+                let (dx, dy) = (x - p0[0], y - p0[1]);
+                let u = (dx * (p2[1] - p0[1]) - dy * (p2[0] - p0[0])) / t.denom;
+                if u <= 1e-4 || u >= 1.0 - 1e-4 {
+                    continue;
+                }
+                let v = ((p1[0] - p0[0]) * dy - (p1[1] - p0[1]) * dx) / t.denom;
+                if v <= 1e-4 || u + v >= 1.0 - 1e-4 {
+                    continue;
+                }
+                let z_tri = if self.persp {
+                    let iz = t.inv_z[0] + u * (t.inv_z[1] - t.inv_z[0]) + v * (t.inv_z[2] - t.inv_z[0]);
+                    if iz > 1e-9 { 1.0 / iz } else { p0[2] }
+                } else {
+                    p0[2] + u * (p1[2] - p0[2]) + v * (p2[2] - p0[2])
+                };
+                if z_tri < z - self.eps {
+                    return false;
                 }
             }
-        }
-        for (a, b, areas) in order {
-            if areas.len() >= 2
-                && areas.iter().any(|&x| x > 1e-6)
-                && areas.iter().any(|&x| x < -1e-6)
-            {
-                cand.push(Seg3 {
-                    a,
-                    b,
-                    from_solid: true,
-                });
-            }
-        }
+            true
     }
-    for &(a, b) in &sketch_segs {
-        cand.push(Seg3 {
-            a,
-            b,
-            from_solid: false,
-        });
-        extent(proj(a));
-        extent(proj(b));
-    }
-    if cand.is_empty() || !min_x.is_finite() {
-        return empty;
-    }
+}
 
-    // 2D 格線加速遮蔽查詢
-    const G: usize = 48;
-    let span_x = (max_x - min_x).max(1e-3);
-    let span_y = (max_y - min_y).max(1e-3);
-    let cell = |x: f64, y: f64| -> (usize, usize) {
-        let c = |v: f64, lo: f64, span: f64| {
-            (((v - lo) / span * G as f64).floor().max(0.0) as usize).min(G - 1)
-        };
-        (c(x, min_x, span_x), c(y, min_y, span_y))
-    };
-    let mut grid: Vec<Vec<usize>> = vec![Vec::new(); G * G];
-    for (ti, t) in tris.iter().enumerate() {
-        let (gx0, gy0) = cell(t.min_x, t.min_y);
-        let (gx1, gy1) = cell(t.max_x, t.max_y);
-        for gy in gy0..=gy1 {
-            for gx in gx0..=gx1 {
-                grid[gy * G + gx].push(ti);
-            }
-        }
-    }
-    let z_span = max_z - min_z;
-    let eps = (if z_span.is_finite() { z_span } else { 10.0 } * 5e-4).max(0.05);
-    let visible = |x: f64, y: f64, z: f64| -> bool {
-        if tris.is_empty() {
-            return true;
-        }
-        let (gx, gy) = cell(x, y);
-        for &ti in &grid[gy * G + gx] {
-            let t = &tris[ti];
-            if t.min_z >= z - eps
-                || x < t.min_x - 1e-4
-                || x > t.max_x + 1e-4
-                || y < t.min_y - 1e-4
-                || y > t.max_y + 1e-4
-            {
-                continue;
-            }
-            let [p0, p1, p2] = t.p;
-            let (dx, dy) = (x - p0[0], y - p0[1]);
-            let u = (dx * (p2[1] - p0[1]) - dy * (p2[0] - p0[0])) / t.denom;
-            if u <= 1e-4 || u >= 1.0 - 1e-4 {
-                continue;
-            }
-            let v = ((p1[0] - p0[0]) * dy - (p1[1] - p0[1]) * dx) / t.denom;
-            if v <= 1e-4 || u + v >= 1.0 - 1e-4 {
-                continue;
-            }
-            let z_tri = if persp {
-                let iz = t.inv_z[0] + u * (t.inv_z[1] - t.inv_z[0]) + v * (t.inv_z[2] - t.inv_z[0]);
-                if iz > 1e-9 { 1.0 / iz } else { p0[2] }
-            } else {
-                p0[2] + u * (p1[2] - p0[2]) + v * (p2[2] - p0[2])
-            };
-            if z_tri < z - eps {
-                return false;
-            }
-        }
-        true
-    };
-
-    let diag = span_x.hypot(span_y);
+/// 全部候選線段分類成可見實線與原始虛線；回傳取樣步長供虛線過濾用。
+fn classify_segments(
+    cand: &[Seg3],
+    proj: &Projector,
+    grid: &OcclusionGrid,
+    diag: f64,
+    include_hidden: bool,
+) -> (Vec<Seg2>, Vec<Seg2>, f64) {
     let step = (diag / 220.0).max(0.4);
     let mut visible_segs: Vec<Seg2> = Vec::new();
     let mut raw_hidden: Vec<Seg2> = Vec::new();
-    for s in &cand {
-        let (pa, pb) = (proj(s.a), proj(s.b));
-        let len2d = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
-        if len2d < 1e-4 {
-            continue;
-        }
-        let n = ((len2d / step).ceil() as usize).clamp(1, 64);
-        let at = |t: f64| {
-            [
-                pa[0] + (pb[0] - pa[0]) * t,
-                pa[1] + (pb[1] - pa[1]) * t,
-                pa[2] + (pb[2] - pa[2]) * t,
-            ]
-        };
-        let vis_at = |t: f64| {
-            let p = at(t);
-            visible(p[0], p[1], p[2])
-        };
-        let vis: Vec<bool> = (0..n)
-            .map(|i| vis_at((i as f64 + 0.5) / n as f64))
-            .collect();
-        // 預先求出各段交界的切換點，讓實線與虛線銜接
-        let mut split = vec![0.0; n + 1];
-        split[n] = 1.0;
-        for i in 1..n {
-            split[i] = if vis[i - 1] == vis[i] {
-                i as f64 / n as f64
-            } else {
-                let (mut lo_t, mut hi_t) =
-                    ((i as f64 - 0.5) / n as f64, (i as f64 + 0.5) / n as f64);
-                for _ in 0..4 {
-                    let mid = (lo_t + hi_t) / 2.0;
-                    if vis_at(mid) == vis[i - 1] {
-                        lo_t = mid;
-                    } else {
-                        hi_t = mid;
-                    }
+    for s in cand {
+        classify_one(s, proj, grid, step, include_hidden, &mut visible_segs, &mut raw_hidden);
+    }
+    (visible_segs, raw_hidden, step)
+}
+
+/// 一條候選線段沿長度取樣判可見性，切換點二分細修，實線與虛線銜接。
+fn classify_one(
+    s: &Seg3,
+    proj: &Projector,
+    grid: &OcclusionGrid,
+    step: f64,
+    include_hidden: bool,
+    visible_segs: &mut Vec<Seg2>,
+    raw_hidden: &mut Vec<Seg2>,
+) {
+    let (pa, pb) = (proj.proj(s.a), proj.proj(s.b));
+    let len2d = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
+    if len2d < 1e-4 {
+        return;
+    }
+    let n = ((len2d / step).ceil() as usize).clamp(1, 64);
+    let at = |t: f64| {
+        [
+            pa[0] + (pb[0] - pa[0]) * t,
+            pa[1] + (pb[1] - pa[1]) * t,
+            pa[2] + (pb[2] - pa[2]) * t,
+        ]
+    };
+    let vis_at = |t: f64| {
+        let p = at(t);
+        grid.visible(p[0], p[1], p[2])
+    };
+    let vis: Vec<bool> = (0..n)
+        .map(|i| vis_at((i as f64 + 0.5) / n as f64))
+        .collect();
+    // 預先求出各段交界的切換點，讓實線與虛線銜接
+    let mut split = vec![0.0; n + 1];
+    split[n] = 1.0;
+    for i in 1..n {
+        split[i] = if vis[i - 1] == vis[i] {
+            i as f64 / n as f64
+        } else {
+            let (mut lo_t, mut hi_t) =
+                ((i as f64 - 0.5) / n as f64, (i as f64 + 0.5) / n as f64);
+            for _ in 0..4 {
+                let mid = (lo_t + hi_t) / 2.0;
+                if vis_at(mid) == vis[i - 1] {
+                    lo_t = mid;
+                } else {
+                    hi_t = mid;
                 }
-                (lo_t + hi_t) / 2.0
-            };
-        }
-        let mut i = 0;
-        while i < n {
-            let cur = vis[i];
-            let start = i;
-            while i < n && vis[i] == cur {
-                i += 1;
             }
-            let (p0, p1) = (at(split[start]), at(split[i]));
-            if (p1[0] - p0[0]).hypot(p1[1] - p0[1]) > 1e-3 {
-                let seg = Seg2 {
-                    ax: p0[0],
-                    ay: p0[1],
-                    bx: p1[0],
-                    by: p1[1],
-                };
-                if cur {
-                    visible_segs.push(seg);
-                } else if opts.include_hidden && s.from_solid {
-                    raw_hidden.push(seg);
-                }
+            (lo_t + hi_t) / 2.0
+        };
+    }
+    let mut i = 0;
+    while i < n {
+        let cur = vis[i];
+        let start = i;
+        while i < n && vis[i] == cur {
+            i += 1;
+        }
+        let (p0, p1) = (at(split[start]), at(split[i]));
+        if (p1[0] - p0[0]).hypot(p1[1] - p0[1]) > 1e-3 {
+            let seg = Seg2 {
+                ax: p0[0],
+                ay: p0[1],
+                bx: p1[0],
+                by: p1[1],
+            };
+            if cur {
+                visible_segs.push(seg);
+            } else if include_hidden && s.from_solid {
+                raw_hidden.push(seg);
             }
         }
     }
+}
 
+fn drop_slivers(visible_segs: &[Seg2], diag: f64) -> Vec<Vec<Vec2>> {
     // 串接可見實線，移除貼在長外框上的微小切邊殘線
     let mut vis_polys = chain_and_simplify(&visible_segs);
     let vis_list = poly_segs(&vis_polys);
@@ -577,9 +706,17 @@ pub fn project_view_2d(
                 && point_seg_dist(last[0], last[1], seg) < sliver_tol
         })
     });
+    vis_polys
+}
 
+fn filter_hidden(
+    raw_hidden: &[Seg2],
+    vis_polys: &[Vec<Vec2>],
+    diag: f64,
+    step: f64,
+) -> Vec<Vec<Vec2>> {
     // 與可見實線重合的虛線不輸出
-    let clean = poly_segs(&vis_polys);
+    let clean = poly_segs(vis_polys);
     let dist_vis = |x: f64, y: f64| {
         clean
             .iter()
@@ -588,7 +725,7 @@ pub fn project_view_2d(
     };
     let overlap_tol = (diag * 1.2e-3).max(0.04);
     let mut hid_segs: Vec<Seg2> = Vec::new();
-    for h in &raw_hidden {
+    for h in raw_hidden {
         let hl = (h.bx - h.ax).hypot(h.by - h.ay);
         let sub = ((hl / (step * 1.5)).ceil() as usize).clamp(1, 32);
         for k in 0..sub {
@@ -608,8 +745,13 @@ pub fn project_view_2d(
         }
     }
     let hid_polys = chain_and_simplify(&hid_segs);
+    hid_polys
+}
+
+/// 平移到原點並算尺寸；兩邊都空回空結果。
+fn normalize_output(vis_polys: Vec<Vec<Vec2>>, hid_polys: Vec<Vec<Vec2>>) -> Projected2d {
     if vis_polys.is_empty() && hid_polys.is_empty() {
-        return empty;
+        return Projected2d::default();
     }
     let (mut p_min_x, mut p_min_y, mut p_max_x, mut p_max_y) = (
         f64::INFINITY,
