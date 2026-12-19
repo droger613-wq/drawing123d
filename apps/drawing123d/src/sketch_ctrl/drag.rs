@@ -1,4 +1,7 @@
-//! SketchSession 拖曳求解（端點／邊／本體）與拖曳、自動約束共用幾何 helper。
+//! SketchSession 拖曳求解（端點／邊／本體）與拖曳、自動約束共用幾何 helper。//!
+//! 拖曳期間 doc 圖元不動，預覽放在 `SketchDrag::last_good`：求解失敗或
+//! Esc 取消只要丟掉預覽就回到拖動前，不需要反向寫入還原；放開時才
+//! 回傳 `SketchDragEnd` 讓呼叫端寫一筆 Command。
 
 use geom::sketch::{add2, dist2, dot2, entity_id, nearest_entity, polar2, snap_drag_point, snap_points, sub2, SketchSnapKind};
 use geom::sketch_constraints::{auto_coincident, auto_orientation, find_point_near, solve, solve_pinned, stretch_line, would_conflict, EndPoint, PointRef, SketchConstraint};
@@ -97,6 +100,9 @@ impl SketchSession {
     /// 的 `alt_no_snap` 一致）。吸附到的點寫進 `hover_snap`，走畫圖同一套
     /// 顯示（viewport 讀它畫 marker 與標籤）；求解失敗時 marker 仍顯示
     /// 瞄準的吸附點，預覽圖元則留在 `last_good`。
+    /// 拖曳移動：端點拖曳每步即時求解（解不出就停在上一個收斂位置，
+    /// 不讓圖形跳到壞狀態）；本體拖曳只平移預覽、放開才求解，避免
+    /// 整顆圖元被約束拉著跑跟不上滑鼠。
     pub fn drag_move(
         &mut self,
         constraints: &[SketchConstraint],
@@ -401,6 +407,8 @@ pub(super) fn mul_half(v: [f64; 2]) -> [f64; 2] {
 
 /// 某個圖元上能被約束參照的點（Line 起／終點、Circle 圓心、Arc 圓心／起／終點）。
 /// Ellipse／Spline 不參與求解，回傳空。
+/// 圖元的可參照點清單（端點/圓心）：拖曳命中、預覽標記、約束參照
+/// 共用同一份定義，三處看到的「能抓的點」才一致。
 pub(crate) fn entity_points(e: &SketchEntity) -> Vec<(EndPoint, [f64; 2])> {
     match e {
         SketchEntity::Line { a, b, .. } => vec![(EndPoint::Start, *a), (EndPoint::End, *b)],
@@ -431,6 +439,8 @@ pub(crate) fn point_str(p: EndPoint) -> &'static str {
 /// - 新圖元之間端點重合 → Coincident（矩形封閉、聚合線接頭用）。
 /// - 新線接近水平／垂直（角度容差 2°，§5(j)）→ Horizontal／Vertical。
 /// 每條候選先在副本上 `would_conflict` 過一遍，打架的不要；id 重複的也不要。
+/// 收集新圖元與既有圖元之間的自動約束：只在圖元完成當下呼叫，
+/// 判定依據是落點吸附關係，不是事後幾何猜測。
 pub(super) fn collect_auto_constraints(
     before: &[SketchEntity],
     after: &[SketchEntity],

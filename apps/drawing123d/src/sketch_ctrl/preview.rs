@@ -1,4 +1,6 @@
-//! SketchSession 繪製中預覽：橡皮筋線、控制點與即時尺寸標籤。
+//! SketchSession 繪製中預覽：橡皮筋線、控制點與即時尺寸標籤。//!
+//! 預覽只讀 session 狀態、往 overlay 緩衝寫線段，不碰 Doc：拖曳與繪製
+//! 中途的每一幀都不該產生文件寫入，放開/完成時才由 action 一次 commit。
 
 use geom::sketch::{add2, ang_of, arc_center, arc_from_3, dist2, entity_id, new_entity_id, polar2, polygon_entities, rect_entities, sample_entity, sub2};
 use geom::{SketchEntity};

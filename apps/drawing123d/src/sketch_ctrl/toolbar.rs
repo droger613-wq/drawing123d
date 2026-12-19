@@ -1,4 +1,7 @@
-//! SketchSession 浮動工具條 UI（工具、約束、尺寸輸入）。
+//! SketchSession 浮動工具條 UI（工具、約束、尺寸輸入）。//!
+//! 工具列只回傳 `SketchUiAction`、不自己執行：加約束、改尺寸、結束編輯
+//! 都要走 Command 與 Undo，執行權留在呼叫端；這裡只負責入口常駐可見
+//! （不能用的約束灰掉不消失）與把選取組合翻成可用動作。
 
 use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Ui};
 use geom::sketch::{dist2, entity_id};

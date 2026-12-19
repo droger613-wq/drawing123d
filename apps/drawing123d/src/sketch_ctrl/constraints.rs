@@ -1,4 +1,8 @@
 //! 手動約束 UI helper：約束圖示／徽章／摘要、適用性判斷與約束建構。
+//!
+//! 這裡只做呈現與建構（圖示、徽章位置、摘要、選取組合能加什麼），
+//! 不求解也不寫入：約束的求解在 geom::sketch_constraints，寫入走
+//! Command::AddConstraint，UI 層因此不用懂求解細節。
 
 use egui::{Ui};
 use geom::sketch::{dist2, dot2, entity_id, norm2, polar2, sub2};
@@ -49,6 +53,8 @@ pub fn constraint_glyph(kind: &str) -> &'static str {
     }
 }
 
+/// 約束的種類字串（與 CONSTRAINT_KINDS 同一組 key）：圖示、標籤、
+/// 適用性判斷都以它為準，避免各處自己 match 出不一致的分類。
 pub(crate) fn constraint_kind(c: &SketchConstraint) -> &'static str {
     match c {
         SketchConstraint::Coincident { .. } => "coincident",
@@ -394,6 +400,8 @@ fn nearest_points(a: &SketchEntity, b: &SketchEntity) -> Option<(PointRef, Point
 
 /// 依工具列按下的約束種類與目前選取，造出一條約束（id 帶圖元，不會撞）。
 /// 距離／角度／半徑的初值取目前幾何值，之後在尺寸欄位改。
+/// 依選取組合建一條手動約束：參照點取最近的一對（使用者點哪兩顆
+/// 就約束哪兩顆的最近點）；組合不成立回傳 None，工具列不顯示該按鈕。
 pub(crate) fn build_manual_constraint(kind: &str, selected: &[SketchEntity]) -> Option<SketchConstraint> {
     match (kind, selected) {
         ("horizontal", [e]) => {

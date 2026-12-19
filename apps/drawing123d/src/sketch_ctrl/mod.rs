@@ -1,4 +1,9 @@
-//! P3-A 2D 草圖模式狀態機（圖形繪製、智慧吸附、編修、投影面邊緣與草圖工具條）。
+//! P3-A 2D 草圖模式狀態機（圖形繪製、智慧吸附、編修、投影面邊緣與草圖工具條）。//!
+//! 邊界：本模組只管編輯中的暫態（工具、草稿點、選取、拖曳預覽），
+//! 不直接寫 Doc；點擊與工具列都回傳 action enum，由呼叫端（main/input）
+//! 轉成 Command 執行，Undo 邊界因此集中在呼叫端。子檔分工：
+//! sketch_session 點擊狀態機、preview 預覽、toolbar 工具列 UI、
+//! drag 拖曳求解、constraints 手動約束 UI helper。
 
 mod constraints;
 mod drag;

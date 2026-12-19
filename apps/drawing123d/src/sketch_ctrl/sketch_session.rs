@@ -1,4 +1,7 @@
-//! SketchSession 核心：進入編輯、工具切換、hover、點擊繪製狀態機。
+//! SketchSession 核心：進入編輯、工具切換、hover、點擊繪製狀態機。//!
+//! 為什麼點擊只回傳 `SketchClickAction` 不直接改文件：繪製中途的草稿點
+//! 不是文件內容，只有圖元完成那一刻才值得寫一筆 Command（單筆 Undo）；
+//! 狀態機因此與 Doc 解耦，也能在測試裡直接驅動。
 
 use doc::SketchNode;
 use geom::sketch::{ang_of, arc_center, arc_from_3, dist2, entity_id, extend_entity, fillet_corner, nearest_entity, new_entity_id, offset_entity, polygon_entities, rect_entities, sub2, trim_entity, SketchSnapKind};
@@ -48,6 +51,8 @@ impl SketchSession {
         }
     }
 
+    /// 切換工具並清掉進行中的草稿/選取：半成品草稿點屬於舊工具的
+    /// 狀態機，留著會讓新工具的第一下點擊接到舊點上。
     pub fn set_tool(&mut self, t: SketchTool) {
         self.tool = t;
         self.draft_pts.clear();
@@ -79,6 +84,8 @@ impl SketchSession {
         }
     }
 
+    /// Esc 的分層取消：先取消進行中的尺寸/草稿，再退回選取工具；
+    /// 回傳 false 表示沒東西可取消，呼叫端才繼續處理（例如離開草圖）。
     pub fn cancel_step(&mut self) -> bool {
         if self.pending_dim.is_some() || self.dim_first.is_some() {
             self.pending_dim = None;
@@ -96,6 +103,8 @@ impl SketchSession {
         }
     }
 
+    /// 配一個不與既有圖元撞號的 id：id_seq 只在 session 內遞增，
+    /// 重進草圖會重置，所以要對現有圖元逐一檢查跳過已用號碼。
     fn alloc_id(&mut self, ents: &[SketchEntity]) -> String {
         loop {
             let cand = new_entity_id(&mut self.id_seq);
@@ -105,6 +114,8 @@ impl SketchSession {
         }
     }
 
+    /// 更新 hover 吸附與高亮（不寫文件）：吸附結果同時餵預覽 marker
+    /// 與下一次點擊的落點，兩者必須用同一份判定才不會點下去位置跳掉。
     pub fn update_hover(
         &mut self,
         orig: Vec3,
@@ -145,6 +156,9 @@ impl SketchSession {
         self.hovered_entity_id = nearest_entity(entities, raw, tol).map(|e| entity_id(e).to_owned());
     }
 
+    /// 點擊狀態機入口：依目前工具推進草稿點，圖元完成時回傳
+    /// UpdateEntities（附自動約束）讓呼叫端寫 Command；未完成只更新
+    /// 草稿狀態回傳 None。選取工具的點擊在這裡做選取/多選切換。
     pub fn on_click(
         &mut self,
         sketch: &SketchNode,
@@ -428,6 +442,8 @@ impl SketchSession {
 
     /// Stage 3：剛畫好的圖元 commit 前，先對新圖元提議自動約束（見 `collect_auto_constraints`）。
     /// 有提議就回 `UpdateEntitiesWithConstraints`，沒有就回一般的 `UpdateEntities`。
+    /// 圖元完成時順手收集自動約束（重合/水平/垂直等）：在落點當下
+    /// 判定最準，事後從幾何反推會分不清使用者是有意對齊還是剛好接近。
     fn finish_with_auto_constraints(
         &self,
         before: &[SketchEntity],
@@ -445,6 +461,8 @@ impl SketchSession {
         }
     }
 
+    /// 結束未封閉的折線/雲形線鏈：鏈還沒閉合就離開時，已畫的段落
+    /// 仍是有效圖元，照樣 commit，不要整條丟掉。
     pub fn finish_open_chain(&mut self, sketch: &SketchNode, i18n: &I18n) -> SketchClickAction {
         match self.tool {
             SketchTool::Polyline => {
