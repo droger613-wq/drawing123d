@@ -18,6 +18,7 @@ mod tests;
 
 pub(crate) use settings::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,
-    load_saved_ssao, load_saved_unit, save_setting,
+    load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
+    save_lang, save_setting, save_ssao, save_unit,
 };
 pub(crate) use state::{App, ExportKind, HoverSub, PickFilter, SubSelection};

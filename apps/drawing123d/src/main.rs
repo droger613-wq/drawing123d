@@ -46,7 +46,8 @@ mod web;
 
 pub(crate) use app::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,
-    load_saved_ssao, load_saved_unit, save_setting, App, ExportKind, HoverSub, PickFilter,
+    load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
+    save_lang, save_setting, save_ssao, save_unit, App, ExportKind, HoverSub, PickFilter,
     SubSelection,
 };
 // modeling_ui 以 crate::SceneNode 取用（原靠 main.rs 的 doc import 在 root 可見），

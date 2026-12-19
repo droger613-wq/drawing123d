@@ -36,6 +36,7 @@ impl App {
     /// 回傳視口矩形與 gizmo 資訊給浮動面板定位，不要改成全域狀態。
     pub(crate) fn viewport_panel(
         &mut self,
+        ctx: &egui::Context,
         ui: &mut egui::Ui,
     ) -> (Option<egui::Rect>, Option<(Vec3, f32)>) {
         let mut vp_rect_for_prompt = None;
