@@ -412,7 +412,7 @@ fn build_bodies<K: GeometryKernel>(
     let mut metas: Vec<BodyMeta> = Vec::new();
     let mut bodies: Vec<PhysBody> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
-    for flat in &flats {
+    for flat in flats {
         let target = flat_target(&scene, flat);
         let occ = {
             let e = occurrence.entry(target.clone()).or_insert(0);

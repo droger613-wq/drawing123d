@@ -164,7 +164,7 @@ impl Api {
         }
         // 逐物件網格＋名稱＋實際顯示色（多物件 3MF，切片軟體可分辨）
         let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
-        for item in &items {
+        for item in items {
             let tris = self
                 .kernel
                 .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
@@ -210,7 +210,7 @@ impl Api {
         // 逐物件網格＋名稱＋PBR 材質（顏色/金屬度/粗糙度/透明度/清漆）
         let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
         let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(items.len());
-        for item in &items {
+        for item in items {
             // 含 UV 的網格走 soup＋UV 路徑保留 TEXCOORD_0，其餘走 kernel
             if let Some((tris, uv)) = geom::glb::mesh_uv_soup(item) {
                 tris_list.push(tris);
@@ -260,13 +260,12 @@ impl Api {
             ApiError::new(Code::Usage, format!("不認得的視圖「{name}」，可用：{}", VIEW_NAMES.join("、")))
         })?;
         let mut meshes: Vec<(DisplayMesh, [f64; 16])> = Vec::with_capacity(items.len());
-        for item in &items {
+        for item in items {
             let out = self.kernel.mesh(&item.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
             meshes.push((out.mesh, item.world));
         }
         let solids: Vec<ViewSolid> = meshes.iter().map(|(mesh, world)| ViewSolid { mesh, world: *world }).collect();
-        let sketches: Vec<ViewSketch> = session
-            .doc
+        let sketches: Vec<ViewSketch> = doc
             .sketches(false)
             .into_iter()
             .filter(|s| picked(s.top_id, s.node.id.as_str()))

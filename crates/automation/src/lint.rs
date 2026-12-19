@@ -340,7 +340,7 @@ fn check_sketches<K: GeometryKernel>(
     sink: &mut IssueSink,
 ) {
     // ---- 草圖 ----
-    for flat in &sketches {
+    for flat in sketches {
         let node = flat.node;
         let name = name_map.get(&node.id).cloned().unwrap_or_else(|| node.name.clone());
         let obj = Some((node.id.as_str(), name.as_str()));
@@ -458,7 +458,7 @@ fn face_edge_wall_checks(
     mesh: &DisplayMesh,
     flat: &doc::FlatSolid<'_>,
     tris: &[[DVec3; 3]],
-    solids: usize,
+    solids: u32,
     volume: f64,
     opts: &LintOptions,
     obj: Option<(&str, &str)>,
@@ -599,7 +599,7 @@ fn check_one_solid<K: GeometryKernel>(
     }
 
     // 特徵參數（fillet/chamfer/shell）
-    check_geom_params(&geom_owned, opts, obj, &name, &mut sink);
+    check_geom_params(&geom_owned, opts, obj, &name, sink);
 
 
     let (bbox, solid_tris) = match kernel.mesh(&flat.geom) {

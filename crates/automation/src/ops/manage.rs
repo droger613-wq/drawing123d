@@ -696,6 +696,7 @@ fn apply_anim_b(session: &mut Session, _kernel: &mut Kernel, _paths: &Paths, op:
         // 復原與重做不經驗算：驗算用的暫存工作階段沒有復原紀錄
         Op::Undo {} => session.execute(Command::Undo).map_err(|e| ApiError::new(Code::Op, e)),
         Op::Redo {} => session.execute(Command::Redo).map_err(|e| ApiError::new(Code::Op, e)),
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
     }
 }
 
