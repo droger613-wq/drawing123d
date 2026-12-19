@@ -1,6 +1,9 @@
 //! V16 樣式的介面外框：上方分類工具列（停留展開子工具）、右側視角控制列、右下角吸附欄位、彈出選單與截圖。
 //! 版面、名稱與圖示對齊 V16 `chrome.ts`；尚未移植的工具以停用狀態保留位置。
 
+// 邊界：catalog 定義工具清單、toolbar/menus 畫入口、actions 執行、screenshot 管擷取；
+// Act 是入口與執行之間的唯一介面，新增工具先加 Act 再接兩邊。
+// 註：本檔業務型別（Act/Tool/Category/截圖型別）歸位排在解耦階段，現在不搬。
 mod actions;
 mod catalog;
 mod menus;
@@ -34,6 +37,8 @@ const PALETTE: [&str; 15] = [
 ];
 
 #[derive(Clone, Copy, PartialEq)]
+// 所有工具列/選單/情境列動作的總表：入口只產生 Act，
+// 執行集中在 actions::run_act，快捷鍵與按鈕共用同一條路。
 pub(crate) enum Act {
     MeshToSolid,
     /// 自由曲面（放樣、旋轉、掃掠）
@@ -265,6 +270,8 @@ pub(crate) fn shot_size_valid(width: u32, height: u32) -> bool {
 }
 
 #[derive(Default)]
+// 外框暫態集中一處（選單開合、截圖請求、圖示快取），
+// 不進文件、不進 Undo，關掉重開不保留。
 pub struct ChromeState {
     icons: Option<Icons>,
     /// 目前展開的分類與它的按鈕矩形。

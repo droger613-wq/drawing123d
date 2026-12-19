@@ -19,6 +19,8 @@ const PATH_COLOR: Color32 = Color32::from_rgb(0x0E, 0x7C, 0x86);
 const BAD: Color32 = Color32::from_rgb(0xC0, 0x26, 0x26);
 
 /// 沿路徑移動的編輯狀態（新增或修改一個動作）。
+// 路徑編輯的暫態：選取中的線段與目標物件，確認才寫入文件；
+// 取消不留半成品，與 panels 的放置流程同原則。
 pub(crate) struct PathEdit {
     /// 修改既有動作時是 (段落 id, 動作 id)；新增時是 None。
     editing: Option<(String, String)>,
@@ -568,6 +570,8 @@ impl App {
     }
 
     /// 新增或更新沿路徑動作；成功回傳 true（一個復原步驟）。
+    // 路徑組裝與驗證在 ops 層，面板只收集選取；
+    // 斷開的段自動直線補接，使用者不用先把路徑畫連續。
     pub(crate) fn anim_path_commit(&mut self, pe: &PathEdit) -> bool {
         let planned = match &pe.editing {
             Some((cid, aid)) => match self

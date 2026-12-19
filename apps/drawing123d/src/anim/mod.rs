@@ -6,6 +6,8 @@
 //! 本模組只放子模組宣告與跨檔共用的小工具；面板本體在 `panel`，
 //! 時間軸在 `timeline`，碰撞／物理／爆炸／路徑分別在同名子模組。
 
+// 邊界：panel 是段落列表本體，timeline/collision/physics/explode/path 各管一個工具區；
+// 跨檔共用只放這裡的 WARN 與幾何小函式，其餘狀態都在 App/文件裡。
 mod collision_ui;
 mod explode_ui;
 mod panel;

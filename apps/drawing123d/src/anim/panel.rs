@@ -19,6 +19,8 @@ impl App {
     }
 
     /// 執行規劃好的動畫指令；規劃失敗時顯示原因。
+    // 所有動畫修改的單一出口：ops 規劃成 Command 再 exec，
+    // 面板不直接改文件，Undo 粒度與 CLI/MCP 一致。
     pub(crate) fn anim_run(&mut self, planned: Result<Command, ApiError>) {
         match planned {
             Ok(cmd) => self.exec(cmd),
@@ -82,6 +84,8 @@ impl App {
     }
 
     /// 段落列表：選取、改名、複製、反向、排序、刪除。
+    // 段落列表是動畫分頁主畫面：碰撞/物理區塊掛在選中段落下，
+    // 入口常駐可見，不可用時灰顯說明，不整顆消失。
     pub(crate) fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
         ui.label(RichText::new(self.tr("panel.anim.clips")).strong());
         if self.session.doc.anim_clips.is_empty() {
@@ -311,6 +315,8 @@ impl App {
     }
 
     /// 參照失效：列出找不到物件的動作，可改成目前選取、暫停或刪除。
+    // 參照失效（物件被刪/改名）集中在這裡修復：重新指向或移除，
+    // 不讓失效段落默默留在文件裡播放時才爆。
     pub(crate) fn anim_refs_ui(&mut self, ui: &mut Ui) {
         let Some(clip) = self.anim_clip() else {
             return;

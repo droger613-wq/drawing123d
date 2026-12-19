@@ -65,6 +65,8 @@ fn sibling_pos(list: &[AnimAction], id: &str) -> Option<(usize, usize)> {
 
 impl App {
     /// 時間軸：每個動作一條，紅線是目前時間。點空白處跳到該時間，點動作條選取並跳到起點。
+    // 時間軸只負責顯示與跳轉：列資料由 rows 依排程展開，
+    // 改順序/刪除走片段列的 Command，不在這裡改文件。
     pub(crate) fn anim_timeline_ui(&mut self, ui: &mut Ui) {
         let Some(clip) = self.anim_clip() else {
             return;
@@ -229,6 +231,7 @@ impl App {
         }
     }
 
+    // 跳轉只改播放位置不改文件，所以不進 Undo。
     fn anim_seek(&mut self, t: f64) {
         self.anim.t = t;
         self.anim.set_clock(t);

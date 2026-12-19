@@ -18,6 +18,8 @@ impl App {
     /// `physics_bounce_overlay_ui`）。關節／運動學底層保留給舊檔與
     /// CLI／MCP，GUI 不提供（鉸鏈滑軌用移動旋轉錄製即可）。
     /// 設定寫入文件（單筆 Undo）；預覽段落只在記憶體，烘焙才存成段落。
+    // 參數欄單擊可輸入、即時寫入文件（單筆 Undo）；
+    // 模擬本身是預覽，烘焙成段落才成為文件內容。
     pub(super) fn anim_physics_ui(&mut self, ui: &mut Ui) {
         if let Some(rx) = &self.anim.physics_job {
             match rx.try_recv() {
@@ -356,6 +358,8 @@ impl App {
         }
     }
 
+    // 模擬結果烘焙成一般段落：之後播放/編輯/存檔都走同一條路，
+    // 不保留物理引擎的即時狀態。
     fn anim_physics_apply(&mut self, outcome: automation::physics::PhysicsOutcome) {
         let mut lines = Vec::new();
         if outcome.report["cancelled"].as_bool() == Some(true) {

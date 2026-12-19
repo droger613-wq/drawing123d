@@ -109,6 +109,8 @@ impl App {
 
     /// 「碰到就停」勾著、段落卻還沒有停點、且目前內容還沒檢查過時，
     /// 播放前先跑檢查（0.33.9）：回傳 true 表示已啟動檢查、這次先不播。
+    // 播放前守門：設定碰到就停時先確認檢查結果還有效，
+    // 簽章變了（場景改過）就要求重跑，不拿舊結果擋播放。
     pub(crate) fn anim_collision_gate_play(&mut self) -> bool {
         if !self.anim.collision_stop {
             return false;
@@ -132,6 +134,8 @@ impl App {
     }
 
     /// 跑一次碰撞檢查：桌面背景執行緒、WASM 同步。結果走 anim_collision_apply。
+    // 檢查可能跑很久：桌面丟背景執行緒、WASM 同步算，
+    // 結果回來先核對簽章，過期就丟棄不套用。
     fn anim_collision_run(&mut self) {
         if self.anim.collision_job.is_some() {
             return;
