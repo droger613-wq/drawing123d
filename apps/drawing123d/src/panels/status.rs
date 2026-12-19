@@ -325,4 +325,3 @@ impl App {
         self.toast_ui(ctx, stage);
     }
 }
-}
