@@ -2,7 +2,7 @@
 
 use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
 use eframe::egui;
-use feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
+use crate::feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
 use geom::import2d::in_face;
 use geom::sketch::{sample_entity, sorted_unique_u32, tangent_edge_chain, tangent_face_chain};
 use geom::{
@@ -12,7 +12,7 @@ use geom::{
 };
 use glam::{DMat4, DVec3, Vec3};
 use session::{Command, Session};
-use sketch_ctrl::{
+use crate::sketch_ctrl::{
     SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
 };
 use viewport::subpick::{

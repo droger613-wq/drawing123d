@@ -2,19 +2,19 @@
 
 use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
 use eframe::egui;
-use feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
+use crate::feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
 use geom::{
     BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
     SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
     hash_text, sketch_entities_sig,
 };
-use gizmo_ctrl::GizmoController;
+use crate::gizmo_ctrl::GizmoController;
 use glam::{DMat4, DVec3, Vec3};
 use i18n::I18n;
-use inspector::InspectorState;
-use project_files::{SaveNameDialog, UnsavedPrompt};
+use crate::inspector::InspectorState;
+use crate::project_files::{SaveNameDialog, UnsavedPrompt};
 use session::{Command, Session};
-use sketch_ctrl::{
+use crate::sketch_ctrl::{
     SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
 };
 use std::collections::{HashMap, HashSet};

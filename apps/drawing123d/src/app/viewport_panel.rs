@@ -11,7 +11,7 @@ use geom::{
 };
 use glam::{DMat4, DVec3, Vec3};
 use session::{Command, Session};
-use sketch_ctrl::{
+use crate::sketch_ctrl::{
     SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
 };
 use std::collections::{HashMap, HashSet};

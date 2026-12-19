@@ -1,7 +1,7 @@
 //! eframe::App 進入點：每幀組裝順序（poll→對話框→工具列/停靠→材質→視口→覆蓋層→草圖條→浮動面板），各區塊在同模組其他檔。
 
 use eframe::egui;
-use project_files::{SaveNameDialog, UnsavedPrompt};
+use crate::project_files::{SaveNameDialog, UnsavedPrompt};
 use std::path::PathBuf;
 #[cfg(target_arch = "wasm32")]
 use crate::web;

@@ -2,7 +2,7 @@
 
 use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
 use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
-use feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
+use crate::feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
 use geom::import2d::in_face;
 use geom::{
     BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
@@ -11,7 +11,7 @@ use geom::{
 };
 use glam::{DMat4, DVec3, Vec3};
 use session::{Command, Session};
-use sketch_ctrl::{
+use crate::sketch_ctrl::{
     SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
 };
 use viewport::subpick::{

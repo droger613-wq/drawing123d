@@ -1,7 +1,7 @@
 //! 特徵參數浮動面板與 gizmo 精準數值輸入框。
 
 use eframe::egui;
-use feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
+use crate::feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
 use glam::{DMat4, DVec3, Vec3};
 use session::{Command, Session};
 use super::state::{App};

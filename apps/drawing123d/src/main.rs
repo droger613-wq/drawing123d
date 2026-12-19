@@ -49,6 +49,9 @@ pub(crate) use app::{
     load_saved_ssao, load_saved_unit, save_setting, App, ExportKind, HoverSub, PickFilter,
     SubSelection,
 };
+// modeling_ui 以 crate::SceneNode 取用（原靠 main.rs 的 doc import 在 root 可見），
+// 拆檔後以重新匯出保持舊路徑，不改呼叫端。
+pub(crate) use doc::SceneNode;
 
 use eframe::egui;
 use ui_kit::configure_style_and_fonts;
