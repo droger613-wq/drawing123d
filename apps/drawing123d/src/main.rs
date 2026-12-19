@@ -54,6 +54,27 @@ pub(crate) use app::{
 // 拆檔後以重新匯出保持舊路徑，不改呼叫端。
 pub(crate) use doc::SceneNode;
 
+// flow_tests/select_tests 以 use super::*、app/tests 以 use crate::* 取用這些名稱，
+// 原本靠 main.rs 的 root import；拆檔後以 cfg(test) import 還原，不進正式建置。
+#[cfg(test)]
+use crate::feature_ctrl::FeatureKind;
+#[cfg(test)]
+use crate::sketch_ctrl::SketchTool;
+#[cfg(test)]
+use doc::Doc;
+#[cfg(test)]
+use geom::{geom_key, Geom, SketchEntity, Transform};
+#[cfg(test)]
+use glam::{DVec3, Vec3};
+#[cfg(test)]
+use i18n::I18n;
+#[cfg(test)]
+use session::Command;
+#[cfg(test)]
+use std::path::PathBuf;
+#[cfg(test)]
+use viewport::{RenderBackground, RenderEnvironment};
+
 use eframe::egui;
 use ui_kit::configure_style_and_fonts;
 use viewport_egui::init_gpu_viewport;
