@@ -196,7 +196,7 @@ impl App {
                         }
                     });
                 if k != *kind {
-                    *kind_change = Some((target.clone(), k));
+                    kind_change = Some((target.clone(), k));
                 }
                 // 動態物件旁的「反彈方向」：切換箭頭＋三軸環編輯
                 // （overlay 在舞台上）；已設方向時另有「清除方向」恢復
@@ -210,7 +210,7 @@ impl App {
                         RichText::new(&bounce_label)
                     };
                     if ui.selectable_label(editing, text).clicked() {
-                        *bounce_toggle = Some(target.clone());
+                        bounce_toggle = Some(target.clone());
                     }
                     if let Some(dir) = bounce_dir {
                         ui.label(
@@ -219,7 +219,7 @@ impl App {
                                 .color(LIGHT_CAD.muted),
                         );
                         if ui.small_button(bounce_clear_label.as_str()).clicked() {
-                            *bounce_clear = Some(target.clone());
+                            bounce_clear = Some(target.clone());
                         }
                     }
                 }
@@ -627,7 +627,7 @@ impl App {
             color,
         );
         // 畫三軸環、軸線與軸名，中心下方加一行操作提示。
-        for (axis, ring_color, label, pts, axis_tip) in &rings {
+        for (axis, ring_color, label, pts, axis_tip) in rings {
             let active = dragging_axis == Some(*axis) || hover_axis == Some(*axis);
             let width = if active { 4.0 } else { 2.0 };
             for w in pts.windows(2) {

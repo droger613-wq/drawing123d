@@ -294,7 +294,7 @@ impl App {
         }
         // 畫三軸環、軸線與軸名，根部下方加一行操作提示。
         if let Some(sel) = sel {
-            for (axis, color, label, pts, tip) in &rings {
+            for (axis, color, label, pts, tip) in rings {
                 let active = dragging_axis == Some(*axis) || hover_axis == Some(*axis);
                 let width = if active { 4.0 } else { 2.0 };
                 for w in pts.windows(2) {
@@ -484,12 +484,12 @@ impl App {
         );
         ui.horizontal(|ui| {
             if let (Some(new), _) =
-                num_field_value(ui, "explode_pct", pct, 1.0..=300.0, 0, "%", 56.0)
+                num_field_value(ui, "explode_pct", *pct, 1.0..=300.0, 0, "%", 56.0)
             {
                 *pct = new;
             }
             if let (Some(new), _) =
-                num_field_value(ui, "explode_dur", dur, 0.05..=600.0, 2, sec, 64.0)
+                num_field_value(ui, "explode_dur", *dur, 0.05..=600.0, 2, sec, 64.0)
             {
                 *dur = new;
             }

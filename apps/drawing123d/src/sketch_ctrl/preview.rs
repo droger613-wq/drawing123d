@@ -173,6 +173,7 @@ impl SketchSession {
         let to_w = |p: [f64; 2]| -> Vec3 {
             world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
         };
+        let col_draft = [0.05, 0.45, 0.92, 0.92];
         match self.tool {
             SketchTool::Arc3 => {
                 if self.draft_pts.len() == 1 {

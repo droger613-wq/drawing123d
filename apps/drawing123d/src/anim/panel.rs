@@ -223,7 +223,7 @@ impl App {
         if selected && !renaming {
             ui.horizontal_wrapped(|ui| {
                 if ui.small_button(self.tr("panel.anim.rename")).clicked() {
-                    ev.start_rename = Some((id.to_owned(), name.clone()));
+                    ev.start_rename = Some((id.to_owned(), name.to_owned()));
                 }
                 if ui
                     .small_button(self.tr("panel.anim.copy_clip"))
