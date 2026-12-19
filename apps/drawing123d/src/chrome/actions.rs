@@ -29,6 +29,8 @@ impl App {
         });
     }
 
+    // Act 的唯一執行點：改文件一律走 Command（單筆 Undo），
+    // 只切 UI 狀態的動作不進文件；新增工具在這裡接線。
     pub(crate) fn run_act(&mut self, act: Act, anchor: Rect, ctx: &Context) {
         if self.unsaved_prompt.is_some() {
             return;

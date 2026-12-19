@@ -14,6 +14,8 @@ impl App {
     /// 截圖流程（0.30.6）：解析度對話框 → 離屏重算擷取 → 存 PNG。
     /// 對話框開著時只畫對話框；確認後把請求交給下一幀視口 callback
     /// 以請求解析度重算（超過顯示解析度也清晰），讀回完成再存檔。
+    // 截圖是跨幀流程：請求先登記、下一幀擷取、再編碼存檔，
+    // drive 每幀推進一步，避免在 UI 繪製中途同步等 GPU。
     pub(crate) fn drive_screenshot(&mut self, ctx: &Context, stage: Rect) {
         if self.still_progress_ui(ctx) {
             return;
@@ -379,6 +381,8 @@ impl App {
     }
 }
 
+// PNG 編碼獨立成函式供動畫影格共用（anim_frames 經 chrome 重新匯出），
+// 兩邊輸出格式一致。
 pub(crate) fn encode_png_bytes(image: &CapturedImage, empty_msg: &str) -> Result<Vec<u8>, String> {
     if image.width == 0
         || image.height == 0

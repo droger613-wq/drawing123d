@@ -17,6 +17,9 @@ use geom::PrimKind;
 use viewport::gizmo::GizmoMode;
 
 impl App {
+    // 工具目錄的唯一來源：分類、順序、圖示、可用/啟用狀態都在這裡定，
+    // toolbar 只負責畫；未移植工具以停用保留位置，入口不消失。
+    // 本函式多半是資料表，拆小排在解耦階段。
     pub(super) fn categories(&self) -> Vec<Category> {
         let sel = self.session.selection.len();
         let can_ungroup = sel == 1

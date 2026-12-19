@@ -25,6 +25,8 @@ use viewport_egui::NavMode;
 
 impl App {
     /// 上方工具列。
+    // 上方工具列只畫 catalog 的清單並回報點選，
+    // 不在這裡判斷工具能不能用（狀態由 catalog 給）。
     pub(crate) fn toolbar_ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let icons = self.chrome.icons(&ctx);
@@ -483,6 +485,7 @@ impl App {
             });
     }
 
+    // 右下角吸附欄位：數值單擊可輸入，與草圖/放置的吸附設定同源。
     fn snap_fields_ui(&mut self, ctx: &Context, stage: Rect) {
         let unit = self.unit();
         egui::Area::new(Id::unique("snapfields"))

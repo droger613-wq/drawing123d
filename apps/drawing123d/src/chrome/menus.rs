@@ -18,6 +18,8 @@ use viewport::RenderBackground;
 use viewport::RenderEnvironment;
 
 impl App {
+    // 彈出選單共用一個入口依 Menu 種類分派，
+    // 開合狀態在 ChromeState，點外面關閉由 toolbar 的守門處理。
     pub(super) fn menu_ui(&mut self, ctx: &Context, icons: &Icons) {
         let Some((kind, pos, just_opened)) = self.chrome.menu else {
             return;
