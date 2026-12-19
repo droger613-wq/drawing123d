@@ -1,0 +1,533 @@
+//! .d123 存讀檔：DocData/ProjectFile、版本遷移與 id 去重、
+//! Undo/Redo 的 History。格式演進只動這裡。
+use crate::annot::Annotation;
+use geom::{CustomMaterial, LengthUnit, StoredTexture};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::Ordering;
+use crate::{new_id, HoleFeature, SharedHoleFeature, HoleSpec, PartLibrary, SceneNode, ExplodeOverride, EXPLODE_PERCENT_MAX, Doc, is_zero};
+
+/// 把流水號推到檔內所有 `前綴_號碼` 之後，之後的 `new_id` 不會撞到已載入的物體。
+fn reserve_ids(nodes: &[SceneNode]) {
+    for n in nodes {
+        reserve_id(n.id());
+        match n {
+            SceneNode::Group(g) => reserve_ids(&g.children),
+            SceneNode::Assembly(a) => {
+                for inst in &a.instances {
+                    reserve_id(&inst.id);
+                    for hole in &inst.holes {
+                        reserve_id(&hole.id);
+                    }
+                    for hole in &inst.shared_holes {
+                        reserve_id(&hole.id);
+                    }
+                }
+            }
+            SceneNode::Instance(i) => {
+                for hole in &i.holes {
+                    reserve_id(&hole.id);
+                }
+                for hole in &i.shared_holes {
+                    reserve_id(&hole.id);
+                }
+            }
+            SceneNode::Solid(sol) => {
+                for hole in &sol.holes {
+                    reserve_id(&hole.id);
+                }
+                for hole in &sol.shared_holes {
+                    reserve_id(&hole.id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn reserve_id(id: &str) {
+    // 異常大的號碼流水號永遠走不到，忽略以免溢位
+    if let Some((_, num)) = id.rsplit_once('_')
+        && let Ok(v) = num.parse::<u64>()
+        && v < u64::MAX / 2
+    {
+        ID_SEQ.fetch_max(v + 1, Ordering::Relaxed);
+    }
+}
+
+/// 孔 id 與節點 id 共用同一命名空間：重複或空白的孔換新號；回傳換號數量。
+fn dedupe_hole_ids(holes: &mut [HoleFeature], seen: &mut HashSet<String>) -> usize {
+    let mut fixed = 0;
+    for hole in holes {
+        if hole.id.is_empty() || !seen.insert(hole.id.clone()) {
+            hole.id = new_id("hole");
+            seen.insert(hole.id.clone());
+            fixed += 1;
+        }
+    }
+    fixed
+}
+
+/// 共用孔已挖洞 id 比照孔 id：重複或空白換新號；回傳換號數量。
+fn dedupe_shared_hole_ids(holes: &mut [SharedHoleFeature], seen: &mut HashSet<String>) -> usize {
+    let mut fixed = 0;
+    for hole in holes {
+        if hole.id.is_empty() || !seen.insert(hole.id.clone()) {
+            hole.id = new_id("shole");
+            seen.insert(hole.id.clone());
+            fixed += 1;
+        }
+    }
+    fixed
+}
+
+/// 重複的 id 只保留第一個（依樹的先序，草圖宿主仍指向它），其餘換新號；回傳換號數量。
+fn dedupe_ids(nodes: &mut [SceneNode], seen: &mut HashSet<String>) -> usize {
+    let mut fixed = 0;
+    for n in nodes {
+        let (id, prefix) = match n {
+            SceneNode::Solid(s) => (&mut s.id, "s"),
+            SceneNode::Group(g) => (&mut g.id, "g"),
+            SceneNode::Sketch(k) => (&mut k.id, "k"),
+            SceneNode::Assembly(a) => (&mut a.id, "asm"),
+            SceneNode::Instance(i) => (&mut i.id, "i"),
+        };
+        if !seen.insert(id.clone()) {
+            *id = new_id(prefix);
+            seen.insert(id.clone());
+            fixed += 1;
+        }
+        match n {
+            SceneNode::Group(g) => fixed += dedupe_ids(&mut g.children, seen),
+            SceneNode::Assembly(a) => {
+                // 實例 id 與節點 id 共用同一命名空間：重複或空白的實例換新號。
+                // parent 指向舊 id 時仍指向第一個保留原 id 的實例，不需改寫。
+                for inst in &mut a.instances {
+                    if inst.id.is_empty() || !seen.insert(inst.id.clone()) {
+                        inst.id = new_id("i");
+                        seen.insert(inst.id.clone());
+                        fixed += 1;
+                    }
+                    fixed += dedupe_hole_ids(&mut inst.holes, seen);
+                    fixed += dedupe_shared_hole_ids(&mut inst.shared_holes, seen);
+                }
+            }
+            SceneNode::Instance(i) => {
+                fixed += dedupe_hole_ids(&mut i.holes, seen);
+                fixed += dedupe_shared_hole_ids(&mut i.shared_holes, seen);
+            }
+            SceneNode::Solid(sol) => {
+                fixed += dedupe_hole_ids(&mut sol.holes, seen);
+                fixed += dedupe_shared_hole_ids(&mut sol.shared_holes, seen);
+            }
+            _ => {}
+        }
+    }
+    fixed
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct DocData {
+    #[serde(default)]
+    pub nodes: Vec<SceneNode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<Annotation>,
+    /// 零件庫（V0.19 階段 2）。舊檔沒有此欄位時為空；空零件庫不寫入檔案。
+    #[serde(default, skip_serializing_if = "PartLibrary::is_empty")]
+    pub part_library: PartLibrary,
+    /// 共用孔規格庫（V0.20 階段 4）。舊檔沒有此欄位時為空；空庫不寫入檔案。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hole_specs: Vec<HoleSpec>,
+    /// 爆炸百分比（V0.19 階段 3）：0 = 組裝位置，100 = 最大爆炸距離。
+    /// 全文件共用一條滑桿，組裝實例與零件庫 Instance 一起爆炸；
+    /// 舊檔沒有此欄位時為 0（不突然炸開），0 時不寫入檔案。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub explode_percent: f64,
+    /// 參與爆炸的一般物件（頂層實體、草圖或群組的 id，0.24.1）：除了組裝實例與
+    /// 零件，使用者選取兩個以上物件也能爆炸。空 = 只有組裝實例與零件爆炸；
+    /// 舊檔沒有此欄位時為空，空時不寫入檔案。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explode_ids: Vec<String>,
+    /// 一般物件的爆炸方向覆寫（0.33.5），key 是物件 id。空時不寫入。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub explode_overrides: BTreeMap<String, ExplodeOverride>,
+    /// 顯示單位（0.26.0）：只影響顯示與輸入解讀，內部座標永遠是 mm。
+    /// 舊檔沒有此欄位時為 mm；mm 時不寫入檔案，舊版程式讀新檔不受影響。
+    #[serde(default, skip_serializing_if = "LengthUnit::is_mm")]
+    pub display_unit: LengthUnit,
+    /// 自訂材質定義（0.29.0，GLB 匯入 PBR）：文件級、多物件共用 id。
+    /// 舊檔沒有此欄位時為空；空時不寫入。含此資料升版 9 保護。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_materials: Vec<CustomMaterial>,
+    /// 保留貼圖本體（0.29.0，base64 原樣）：自訂材質槽位以 id 引用。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub textures: Vec<StoredTexture>,
+    /// 動畫段落（0.32.0）：錄下的動作與起始姿態，不改模型位置。
+    /// 舊檔沒有此欄位時為空；空時不寫入。含此資料升版 10 保護。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anim_clips: Vec<geom::anim::AnimClip>,
+    /// 剛體物理設定（0.35.0）：固定／運動學／動態角色、關節限位與馬達。
+    /// 舊檔沒有此欄位時為空；空時不寫入。含此資料或取樣烘焙段落升版 11。
+    #[serde(default, skip_serializing_if = "geom::physics::PhysicsSetup::is_empty")]
+    pub physics: geom::physics::PhysicsSetup,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProjectFile {
+    pub format: String,
+    pub version: u32,
+    pub units: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    pub doc: DocData,
+}
+
+
+impl Doc {
+    pub fn to_data(&self) -> DocData {
+        DocData {
+            nodes: self.nodes.clone(),
+            annotations: self.annotations.clone(),
+            part_library: self.part_library.clone(),
+            hole_specs: self.hole_specs.clone(),
+            explode_percent: self.explode_percent,
+            explode_ids: self.explode_ids.clone(),
+            explode_overrides: self.explode_overrides.clone(),
+            display_unit: self.display_unit,
+            custom_materials: self.custom_materials.clone(),
+            textures: self.textures.clone(),
+            anim_clips: self.anim_clips.clone(),
+            physics: self.physics.clone(),
+        }
+    }
+
+    /// 載入文件內容；回傳因 id 重複而換號的物體與標註數（舊版存出的檔可能有重複）。
+    pub fn load_data(&mut self, data: DocData) -> usize {
+        self.nodes = data.nodes;
+        // 先換成新的標註清單再整理編號；原本整理的是載入前的舊清單，重複的編號沒被修掉
+        self.annotations = data.annotations;
+        self.part_library = data.part_library;
+        self.hole_specs = data.hole_specs;
+        // 舊檔一般孔規格遷移為客製螺紋規格（補標示，幾何不變，見 HoleSpec）
+        for spec in &mut self.hole_specs {
+            spec.migrate_legacy();
+        }
+        // 爆炸百分比夾在 0..=100；非有限值（壞檔）視為未爆炸
+        self.explode_percent = if data.explode_percent.is_finite() {
+            data.explode_percent.clamp(0.0, EXPLODE_PERCENT_MAX)
+        } else {
+            0.0
+        };
+        self.explode_ids = data.explode_ids;
+        self.explode_ids
+            .retain(|id| self.nodes.iter().any(|n| n.id() == id));
+        self.explode_overrides = data.explode_overrides;
+        self.explode_overrides
+            .retain(|id, _| self.nodes.iter().any(|n| n.id() == id));
+        // 顯示單位無條件覆寫：載入哪個檔案就用哪個檔案的單位（舊檔為 mm）
+        self.display_unit = data.display_unit;
+        self.custom_materials = data.custom_materials;
+        self.textures = data.textures;
+        self.anim_clips = data.anim_clips;
+        self.physics = data.physics;
+        reserve_ids(&self.nodes);
+        for part in &self.part_library.parts {
+            reserve_id(&part.part_id);
+            for hole in &part.holes {
+                reserve_id(&hole.id);
+            }
+            for hole in &part.shared_holes {
+                reserve_id(&hole.id);
+            }
+        }
+        for spec in &self.hole_specs {
+            reserve_id(&spec.id);
+        }
+        for hole in &self.part_library.shared_holes {
+            reserve_id(&hole.id);
+        }
+        for x in &self.annotations {
+            reserve_id(&x.id);
+        }
+        for m in &self.custom_materials {
+            reserve_id(&m.id);
+        }
+        for t in &self.textures {
+            reserve_id(&t.id);
+        }
+        fn reserve_actions(list: &[geom::anim::AnimAction]) {
+            for a in list {
+                reserve_id(&a.id);
+                if let geom::anim::ActionKind::Group { children } = &a.kind {
+                    reserve_actions(children);
+                }
+            }
+        }
+        for c in &self.anim_clips {
+            reserve_id(&c.id);
+            reserve_actions(&c.actions);
+        }
+        let mut fixed = dedupe_ids(&mut self.nodes, &mut HashSet::new());
+        // 零件模板的孔／已挖洞 id 比照節點：重複或空白換新號
+        let mut seen_template = HashSet::new();
+        for part in &mut self.part_library.parts {
+            fixed += dedupe_hole_ids(&mut part.holes, &mut seen_template);
+            fixed += dedupe_shared_hole_ids(&mut part.shared_holes, &mut seen_template);
+        }
+        // 孔規格 id 重複或空白時換新號（孔引用仍指向第一個保留原 id 的規格）
+        let mut seen_specs = HashSet::new();
+        for spec in &mut self.hole_specs {
+            if spec.id.is_empty() || !seen_specs.insert(spec.id.clone()) {
+                spec.id = new_id("spec");
+                seen_specs.insert(spec.id.clone());
+                fixed += 1;
+            }
+        }
+        // 共用孔定義 id 重複或空白時換新號（已挖洞引用仍指向第一個保留原 id 的定義）
+        let mut seen_shared = HashSet::new();
+        for hole in &mut self.part_library.shared_holes {
+            if hole.id.is_empty() || !seen_shared.insert(hole.id.clone()) {
+                hole.id = new_id("shared");
+                seen_shared.insert(hole.id.clone());
+                fixed += 1;
+            }
+        }
+        let mut seen = HashSet::new();
+        for x in &mut self.annotations {
+            if x.id.is_empty() || !seen.insert(x.id.clone()) {
+                x.id = new_id("a");
+                seen.insert(x.id.clone());
+                fixed += 1;
+            }
+        }
+        // 自訂材質／貼圖 id 重複或空白時換新號（引用仍指向第一個保留原 id 者）
+        let mut seen_cm = HashSet::new();
+        for m in &mut self.custom_materials {
+            if m.id.is_empty() || !seen_cm.insert(m.id.clone()) {
+                m.id = new_id("cm");
+                seen_cm.insert(m.id.clone());
+                fixed += 1;
+            }
+        }
+        let mut seen_tex = HashSet::new();
+        for t in &mut self.textures {
+            if t.id.is_empty() || !seen_tex.insert(t.id.clone()) {
+                t.id = new_id("tex");
+                seen_tex.insert(t.id.clone());
+                fixed += 1;
+            }
+        }
+        // 0.21.1 相容：該版把零件庫／共用孔／孔規格與 Instance 名稱
+        // 存成語言中立 auto token。還原後這些欄位已不存在，serde 讀檔
+        // 時直接忽略、只留 `name` 裡建立當下的實際名稱；場景節點若帶
+        // 非既有基底型 key 的 auto（instance_of 等 0.21.1 token，含
+        // 已被忽略的 arg），在這裡清掉、保留 name 文字，顯示與存檔
+        // 都回到原格式。既有節點 auto（方塊／差集實體等）不動。
+        fn strip_foreign_auto(n: &mut SceneNode) {
+            if n.auto()
+                .is_some_and(|a| !NODE_AUTO_KEYS.contains(&a.key.as_str()))
+            {
+                n.set_auto(None);
+            }
+            if let SceneNode::Group(g) = n {
+                for c in &mut g.children {
+                    strip_foreign_auto(c);
+                }
+            }
+        }
+        for n in &mut self.nodes {
+            strip_foreign_auto(n);
+        }
+        self.counters.clear();
+        fn walk_names(n: &SceneNode, counters: &mut HashMap<String, u32>) {
+            if let Some(a) = n.auto() {
+                let e = counters.entry(a.key.clone()).or_insert(0);
+                *e = (*e).max(a.index);
+            }
+            if let Some((base, num)) = n.name().rsplit_once(' ')
+                && let Ok(v) = num.parse::<u32>()
+            {
+                let e = counters.entry(base.to_owned()).or_insert(0);
+                *e = (*e).max(v);
+            }
+            if let SceneNode::Group(g) = n {
+                for c in &g.children {
+                    walk_names(c, counters);
+                }
+            }
+        }
+        for n in &self.nodes {
+            walk_names(n, &mut self.counters);
+        }
+        fixed
+    }
+
+    pub fn to_project_json(&self) -> Result<String, String> {
+        let solids = self.flatten(true);
+        let nurbs = solids.iter().any(|f| f.geom.has_nurbs());
+        let native = solids.iter().any(|f| f.geom.has_native_ids());
+        fn needs_v5(nodes: &[SceneNode]) -> bool {
+            nodes.iter().any(|n| match n {
+                SceneNode::Assembly(_) | SceneNode::Instance(_) => true,
+                SceneNode::Group(g) => needs_v5(&g.children),
+                _ => false,
+            })
+        }
+        // 版本 6 才認得孔與共用孔規格：0.19.1 讀到會忽略 hole_specs、
+        // flatten 也不切孔，存回就遺失，所以含孔資料必須升 6 讓舊版明確拒絕。
+        // V0.21 螺紋規格只多 pitch 可選欄位，舊版（0.20）讀新檔忽略 pitch、
+        // 標示與底孔徑照常切削，不必升版讓舊版拒絕整個檔案。
+        // 版本 5 認得組裝／Instance 節點與零件庫、4 認得自由曲面；
+        // 都沒有時仍寫 2 或 3，舊版程式照樣能開。
+        // 版本 7 才認得共用孔（草圖外型定義＋已挖洞）：舊版讀到會忽略
+        // shared_holes、flatten 也不切外型刀具，孔會消失且存回遺失定義，
+        // 所以含共用孔資料必須升 7 讓舊版明確拒絕（比照版本 6 的孔）。
+        // 版本 8 才認得一般實體螺孔／零件模板螺孔／逐顆深度覆寫
+        // （見 `has_solid_hole_data`），含這類資料升 8。
+        // 版本 9 才認得自訂材質／保留貼圖／UV（0.29.0）：舊版讀到會忽略
+        // custom_materials 與 uv、存回遺失，所以含這類資料升 9 讓舊版
+        // 明確拒絕（比照版本 6/7/8）。
+        // 0.31.0：只帶有用到的自訂材質（其餘在個人材質庫）
+        let (used_materials, used_textures) = self.used_custom_material_data();
+        let custom_data = !used_materials.is_empty()
+            || !used_textures.is_empty()
+            || self.nodes_need_custom_material_format();
+        // 版本 11 才認得物理設定與取樣烘焙動作（0.35.0）：舊版讀到
+        // physics 會忽略、Sampled 動作無法解析，所以含任一升 11。
+        // 版本 10 才認得動畫段落（0.32.0）：舊版讀到會忽略 anim_clips、
+        // 存回遺失錄下的動作，所以含段落升 10 讓舊版明確拒絕。
+        let has_sampled = self.anim_clips.iter().any(|c| {
+            c.actions
+                .iter()
+                .any(|a| matches!(a.kind, geom::anim::ActionKind::Sampled { .. }))
+        });
+        let version = if !self.physics.is_empty() || has_sampled {
+            11
+        } else if !self.anim_clips.is_empty() {
+            10
+        } else if custom_data {
+            9
+        } else if self.has_solid_hole_data() {
+            8
+        } else if self.has_shared_hole_data() {
+            7
+        } else if self.has_hole_data() {
+            6
+        } else if needs_v5(&self.nodes) || !self.part_library.is_empty() {
+            5
+        } else if nurbs {
+            4
+        } else if native {
+            3
+        } else {
+            2
+        };
+        let proj = ProjectFile {
+            format: "Drawing123D".into(),
+            version,
+            units: "mm".into(),
+            created: None,
+            doc: DocData {
+                custom_materials: used_materials,
+                textures: used_textures,
+                ..self.to_data()
+            },
+        };
+        serde_json::to_string(&proj).map_err(|e| format!("專案檔序列化失敗：{e}"))
+    }
+
+    pub fn parse_project_json(text: &str) -> Result<DocData, String> {
+        let p: ProjectFile = serde_json::from_str(text)
+            .map_err(|_| "檔案格式不正確（不是 Drawing123D 專案檔）".to_owned())?;
+        if p.format != "Drawing123D" && p.format != "Design123" {
+            return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
+        }
+        if p.version > 11 {
+            return Err("這個專案檔是較新版本建立的，無法開啟".into());
+        }
+        // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
+        // units 不是 mm 的檔案無法正確解讀，明確拒絕而不是默默縮放錯。
+        if p.units != "mm" {
+            return Err(format!("這個專案檔的單位是 {}，不是 mm，無法開啟", p.units));
+        }
+        Ok(p.doc)
+    }
+}
+
+#[derive(Clone)]
+pub struct History {
+    undo_stack: Vec<String>,
+    redo_stack: Vec<String>,
+    limit: usize,
+    /// 累計新增過幾步（到上限時 `undo_len` 不再增加，動畫錄製用這個判斷有沒有新步驟）。
+    pushes: u64,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            limit: 200,
+            pushes: 0,
+        }
+    }
+}
+
+impl History {
+    pub fn push(&mut self, doc: &DocData) {
+        if let Ok(s) = serde_json::to_string(doc) {
+            self.undo_stack.push(s);
+            if self.undo_stack.len() > self.limit {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+            self.pushes += 1;
+        }
+    }
+
+    pub fn undo(&mut self, current: &DocData) -> Option<DocData> {
+        let prev = self.undo_stack.pop()?;
+        if let Ok(cur) = serde_json::to_string(current) {
+            self.redo_stack.push(cur);
+        }
+        serde_json::from_str(&prev).ok()
+    }
+
+    pub fn redo(&mut self, current: &DocData) -> Option<DocData> {
+        let next = self.redo_stack.pop()?;
+        if let Ok(cur) = serde_json::to_string(current) {
+            self.undo_stack.push(cur);
+        }
+        serde_json::from_str(&next).ok()
+    }
+
+    pub fn clear(&mut self) {
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo_stack.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo_stack.is_empty()
+    }
+
+    /// 可復原的步數（動畫錄製用來對應錄下的動作）。
+    pub fn undo_len(&self) -> usize {
+        self.undo_stack.len()
+    }
+
+    /// 累計新增過的步數（只增不減，復原與重做不算）。
+    pub fn pushes(&self) -> u64 {
+        self.pushes
+    }
+
+    /// 丟掉第 `len` 步之後的歷程與重做（動畫錄製結束時收回錄製中的步驟）。
+    pub fn truncate(&mut self, len: usize) {
+        self.undo_stack.truncate(len);
+        self.redo_stack.clear();
+    }
+}
