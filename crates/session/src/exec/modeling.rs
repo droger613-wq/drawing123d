@@ -9,6 +9,70 @@ use super::helpers::{node_has_explodable};
 
 impl Session {
     pub(crate) fn exec_modeling(&mut self, cmd: Command) -> Result<String, String> {
+        if matches!(
+            cmd,
+            Command::Import123dx { .. } |
+            Command::Translate { .. } |
+            Command::Rotate { .. }
+        ) {
+            return self.exec_modeling_import_transform(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::Scale { .. } |
+            Command::SmartScale { .. } |
+            Command::SketchSmartScale { .. } |
+            Command::SetTransform { .. }
+        ) {
+            return self.exec_modeling_scale_transform(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::Align { .. } |
+            Command::SnapFace { .. }
+        ) {
+            return self.exec_modeling_align_snap(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::SetPrimParams { .. } |
+            Command::SetColor { .. } |
+            Command::SetMaterial { .. } |
+            Command::DeleteCustomMaterial { .. }
+        ) {
+            return self.exec_modeling_appearance(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::UpsertCustomMaterial { .. } |
+            Command::SetHidden { .. } |
+            Command::ShowAll
+        ) {
+            return self.exec_modeling_material_visibility(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::Rename { .. } |
+            Command::Delete { .. } |
+            Command::Copy { .. } |
+            Command::Paste |
+            Command::Duplicate { .. } |
+            Command::Pattern { .. }
+        ) {
+            return self.exec_modeling_tree_edit(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::Group { .. } |
+            Command::Ungroup { .. } |
+            Command::CommitBooleanMesh { .. }
+        ) {
+            return self.exec_modeling_group_boolean(cmd);
+        }
+        unreachable!("exec_modeling 只接受分派給它的指令")
+    }
+
+    fn exec_modeling_import_transform(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
             Command::Import123dx { file, parts } => {
                 if parts.is_empty() {
@@ -72,6 +136,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已旋轉 {angle_deg:.1}°"))
             }
+            _ => unreachable!("exec_modeling 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_modeling_scale_transform(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::Scale { ids, factor, pivot } => {
                 if ids.is_empty() {
                     return Err("請先選取物體".into());
@@ -135,6 +205,12 @@ impl Session {
                 self.dirty = true;
                 Ok("已更新變換屬性".into())
             }
+            _ => unreachable!("exec_modeling 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_modeling_align_snap(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::Align { items, handle } => {
                 // 爆炸只是顯示位移：爆炸狀態下不准對齊組裝／Instance，
                 // 先歸位再擺放（規劃 5.4）。一般實體對齊不受影響。
@@ -204,6 +280,12 @@ impl Session {
                 self.dirty = true;
                 Ok("已貼齊".into())
             }
+            _ => unreachable!("exec_modeling 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_modeling_appearance(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::SetPrimParams { id, params } => {
                 let prev = self.doc.to_data();
                 self.doc.set_prim_params(&id, params)?;
@@ -256,6 +338,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已刪除自訂材質「{name}」"))
             }
+            _ => unreachable!("exec_modeling 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_modeling_material_visibility(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::UpsertCustomMaterial {
                 material,
                 textures,
@@ -326,6 +414,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已顯示 {} 個隱藏物體", shown.len()))
             }
+            _ => unreachable!("exec_modeling 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_modeling_tree_edit(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::Rename { id, name } => {
                 self.history.push(&self.doc.to_data());
                 if !self.doc.rename(&id, &name) {
@@ -372,6 +466,12 @@ impl Session {
                     format!("已建立 {n} 個複本")
                 })
             }
+            _ => unreachable!("exec_modeling 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_modeling_group_boolean(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::Group { ids } => {
                 if ids.len() < 2 {
                     return Err("請選取至少兩個物體再群組".into());

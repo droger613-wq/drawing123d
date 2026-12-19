@@ -8,6 +8,66 @@ use crate::edit_state::{SharedHoleEditState};
 
 impl Session {
     pub(crate) fn exec_holes(&mut self, cmd: Command) -> Result<String, String> {
+        if matches!(
+            cmd,
+            Command::AddHoleSpec { .. }
+        ) {
+            return self.exec_hole_add_spec(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::UpdateHoleSpec { .. }
+        ) {
+            return self.exec_hole_update_spec(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::DeleteHoleSpec { .. } |
+            Command::AddHole { .. }
+        ) {
+            return self.exec_hole_delete_spec_add(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::DeleteHole { .. } |
+            Command::SetHoleSpec { .. }
+        ) {
+            return self.exec_hole_delete_set_spec(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::ReplaceHoleSpec { .. }
+        ) {
+            return self.exec_hole_replace_spec(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::CaptureSharedHole { .. } |
+            Command::RenameSharedHole { .. } |
+            Command::DeleteSharedHole { .. }
+        ) {
+            return self.exec_shared_hole_capture(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::ApplySharedHole { .. } |
+            Command::DeleteSharedHoleUse { .. } |
+            Command::UpdateSharedHole { .. }
+        ) {
+            return self.exec_shared_hole_apply(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::BeginSharedHoleEdit { .. } |
+            Command::SaveSharedHoleEdit |
+            Command::CancelSharedHoleEdit
+        ) {
+            return self.exec_shared_hole_edit(cmd);
+        }
+        unreachable!("exec_holes 只接受分派給它的指令")
+    }
+
+    fn exec_hole_add_spec(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
             Command::AddHoleSpec {
                 name,
@@ -51,6 +111,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已新增孔規格「{}」{notice}", name.trim()))
             }
+            _ => unreachable!("exec_holes 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_hole_update_spec(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::UpdateHoleSpec {
                 spec_id,
                 name,
@@ -101,6 +167,12 @@ impl Session {
                     name.trim()
                 ))
             }
+            _ => unreachable!("exec_holes 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_hole_delete_spec_add(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::DeleteHoleSpec { spec_id } => {
                 let Some(spec_name) = self.doc.hole_spec(&spec_id).map(|s| s.name.clone()) else {
                     return Err("找不到孔規格".into());
@@ -154,6 +226,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已打孔（{spec_name}）{notice}"))
             }
+            _ => unreachable!("exec_holes 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_hole_delete_set_spec(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::DeleteHole { target, hole_id } => {
                 let Some(holes) = self.doc.holes_for_target(&target) else {
                     return Err("找不到要打孔的實體或零件".into());
@@ -193,6 +271,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已將這顆孔改為「{spec_name}」"))
             }
+            _ => unreachable!("exec_holes 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_hole_replace_spec(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::ReplaceHoleSpec {
                 from_spec_id,
                 to_spec_id,
@@ -239,6 +323,12 @@ impl Session {
                 ))
             }
 
+            _ => unreachable!("exec_holes 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_shared_hole_capture(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::CaptureSharedHole { node_id, name } => {
                 if name.trim().is_empty() {
                     return Err("共用孔名稱不可空白".into());
@@ -299,6 +389,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已刪除共用孔「{shared_name}」"))
             }
+            _ => unreachable!("exec_holes 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_shared_hole_apply(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::ApplySharedHole {
                 target,
                 shared_id,
@@ -369,6 +465,12 @@ impl Session {
                     probe.name
                 ))
             }
+            _ => unreachable!("exec_holes 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_shared_hole_edit(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::BeginSharedHoleEdit { shared_id } => {
                 let Some(def) = self.doc.shared_hole(&shared_id).cloned() else {
                     return Err("找不到共用孔".into());
