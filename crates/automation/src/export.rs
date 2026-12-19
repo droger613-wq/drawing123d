@@ -67,175 +67,19 @@ impl Api {
             return self.export_animated(a, &path, &ext, &session.doc, &picked, unit_arg);
         }
         let bytes: Vec<u8> = match ext.as_str() {
-            "step" | "stp" => {
-                // STEP 維持 mm 宣告（檔案內有單位宣告，讀取端自行換算）
-                if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
-                    return Err(ApiError::new(
-                        Code::Usage,
-                        format!("STEP 匯出維持 mm 宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
-                    ));
-                }
-                extra.insert("unit".into(), json!("mm"));
-                if items.is_empty() {
-                    return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
-                }
-                self.kernel.export_step(&pairs).map_err(|e| ApiError::new(Code::Kernel, e))?
-            }
-            "stl" => {
-                if items.is_empty() {
-                    return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
-                }
-                let linear = a.linear.unwrap_or(0.1);
-                if !(linear > 0.0) {
-                    return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
-                }
-                let tris = self.kernel.export_stl(&pairs, linear).map_err(|e| ApiError::new(Code::Kernel, e))?;
-                let unit = unit_arg.unwrap_or(LengthUnit::Mm);
-                extra.insert("unit".into(), json!(unit.code()));
-                geom::stl::write_binary_stl_unit(&tris, unit)
-            }
-            "3mf" => {
-                // 3MF 維持 mm 宣告（model unit="millimeter"，讀取端自行換算），比照 STEP
-                if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
-                    return Err(ApiError::new(
-                        Code::Usage,
-                        format!("3MF 匯出維持 mm 宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
-                    ));
-                }
-                extra.insert("unit".into(), json!("mm"));
-                if items.is_empty() {
-                    return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
-                }
-                let linear = a.linear.unwrap_or(0.1);
-                if !(linear > 0.0) {
-                    return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
-                }
-                // 逐物件網格＋名稱＋實際顯示色（多物件 3MF，切片軟體可分辨）
-                let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
-                for item in &items {
-                    let tris = self
-                        .kernel
-                        .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
-                        .map_err(|e| ApiError::new(Code::Kernel, e))?;
-                    tris_list.push(tris);
-                }
-                let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
-                let mf_items: Vec<geom::mesh3mf::ThreeMfItem<'_>> = items
-                    .iter()
-                    .zip(&tris_list)
-                    .zip(&colors)
-                    .map(|((item, tris), color)| geom::mesh3mf::ThreeMfItem {
-                        tris,
-                        name: &item.name,
-                        color: Some(color.as_str()),
-                    })
-                    .collect();
-                geom::mesh3mf::write_3mf_items(&mf_items).map_err(|e| ApiError::new(Code::Op, e))?
-            }
-            "glb" => {
-                // GLB 固定公尺 Y-up（glTF 規格），比照 STEP/3MF：非 mm --unit 報錯
-                if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
-                    return Err(ApiError::new(
-                        Code::Usage,
-                        format!("GLB 匯出固定公尺宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
-                    ));
-                }
-                extra.insert("unit".into(), json!("m"));
-                if items.is_empty() {
-                    return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
-                }
-                let linear = a.linear.unwrap_or(0.1);
-                if !(linear > 0.0) {
-                    return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
-                }
-                // 逐物件網格＋名稱＋PBR 材質（顏色/金屬度/粗糙度/透明度/清漆）
-                let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
-                let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(items.len());
-                for item in &items {
-                    // 含 UV 的網格走 soup＋UV 路徑保留 TEXCOORD_0，其餘走 kernel
-                    if let Some((tris, uv)) = geom::glb::mesh_uv_soup(item) {
-                        tris_list.push(tris);
-                        uv_list.push(Some(uv));
-                    } else {
-                        let tris = self
-                            .kernel
-                            .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
-                            .map_err(|e| ApiError::new(Code::Kernel, e))?;
-                        tris_list.push(tris);
-                        uv_list.push(None);
-                    }
-                }
-                let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
-                let glb_items: Vec<geom::glb::GlbItem<'_>> = items
-                    .iter()
-                    .zip(&tris_list)
-                    .zip(&uv_list)
-                    .zip(&colors)
-                    .map(|(((item, tris), uv), color)| geom::glb::GlbItem {
-                        tris,
-                        name: &item.name,
-                        color: color.as_str(),
-                        mat: item.mat.as_ref(),
-                        custom: item.custom.as_ref(),
-                        double_sided: matches!(&item.geom, geom::Geom::Nurbs { capped: false, .. }),
-                        uv: uv.as_deref(),
-                        textures: &item.textures,
-                    })
-                    .collect();
-                geom::glb::write_glb(&glb_items).map_err(|e| ApiError::new(Code::Op, e))?
-            }
-            "svg" | "dxf" => {
-                let name = a.view.as_deref().unwrap_or("front");
-                let (dir, up) = view(name).ok_or_else(|| {
-                    ApiError::new(Code::Usage, format!("不認得的視圖「{name}」，可用：{}", VIEW_NAMES.join("、")))
-                })?;
-                let mut meshes: Vec<(DisplayMesh, [f64; 16])> = Vec::with_capacity(items.len());
-                for item in &items {
-                    let out = self.kernel.mesh(&item.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
-                    meshes.push((out.mesh, item.world));
-                }
-                let solids: Vec<ViewSolid> = meshes.iter().map(|(mesh, world)| ViewSolid { mesh, world: *world }).collect();
-                let sketches: Vec<ViewSketch> = session
-                    .doc
-                    .sketches(false)
-                    .into_iter()
-                    .filter(|s| picked(s.top_id, s.node.id.as_str()))
-                    .filter_map(|s| {
-                        // 2D 面用輪廓並把第一點接回結尾；一般草圖取樣每個實體
-                        let polylines: Vec<Vec<geom::Vec2>> = match &s.node.face_contours {
-                            Some(cs) => cs
-                                .iter()
-                                .filter(|c| c.len() >= 2)
-                                .map(|c| c.iter().copied().chain(std::iter::once(c[0])).collect())
-                                .collect(),
-                            None => s.node.entities.iter().map(|e| sample_entity(e, 64)).filter(|p| p.len() >= 2).collect(),
-                        };
-                        (!polylines.is_empty()).then(|| ViewSketch { polylines, world: s.world.to_cols_array() })
-                    })
-                    .collect();
-                if solids.is_empty() && sketches.is_empty() {
-                    return Err(ApiError::new(Code::Op, "沒有可以輸出的實體或草圖"));
-                }
-                let cam_pos = [dir[0] * CAMERA_DISTANCE, dir[1] * CAMERA_DISTANCE, dir[2] * CAMERA_DISTANCE];
-                let p = project_view_2d(
-                    &solids,
-                    &sketches,
-                    cam_pos,
-                    [0.0, 0.0, 0.0],
-                    up,
-                    ProjectOpts { perspective: Some(false), ..Default::default() },
-                );
-                if p.is_empty() {
-                    return Err(ApiError::new(Code::Op, "目前視角沒有可投影的線段"));
-                }
-                extra.insert("size_mm".into(), json!(p.size));
-                let unit = unit_arg.unwrap_or(session.doc.display_unit);
-                // SVG 後綴只支援 mm/cm/in，不支援時退回 mm 並在結果標明
-                let effective = if ext == "svg" && !unit.svg_supported() { LengthUnit::Mm } else { unit };
-                extra.insert("unit".into(), json!(effective.code()));
-                let text = if ext == "svg" { format_view_svg(&p, SVG_MARGIN_MM, unit) } else { format_view_dxf(&p, unit) };
-                text.into_bytes()
-            }
+            "step" | "stp" => self.export_step_bytes(&items, &pairs, unit_arg, &mut extra)?,
+            "stl" => self.export_stl_bytes(a, &items, &pairs, unit_arg, &mut extra)?,
+            "3mf" => self.export_3mf_bytes(a, &items, unit_arg, &mut extra)?,
+            "glb" => self.export_glb_bytes(a, &items, unit_arg, &mut extra)?,
+            "svg" | "dxf" => self.export_view2d_bytes(
+                a,
+                &ext,
+                &session.doc,
+                &items,
+                &picked,
+                unit_arg,
+                &mut extra,
+            )?,
             _ => return Err(ApiError::new(Code::Usage, "不支援的匯出格式")),
         };
 
@@ -251,6 +95,217 @@ impl Api {
         }
         Ok(out)
     }
+
+    // 各格式分開成 method：單位宣告規則各不相同（STEP/3MF 維持 mm、
+    // GLB 固定公尺、STL/SVG/DXF 可縮放），改單位規則只動該格式那支。
+    fn export_step_bytes(
+        &mut self,
+        items: &[ExportItem],
+        pairs: &[([f64; 16], geom::Geom)],
+        unit_arg: Option<LengthUnit>,
+        extra: &mut Map<String, serde_json::Value>,
+    ) -> Result<Vec<u8>, ApiError> {
+        // STEP 維持 mm 宣告（檔案內有單位宣告，讀取端自行換算）
+        if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
+            return Err(ApiError::new(
+                Code::Usage,
+                format!("STEP 匯出維持 mm 宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
+            ));
+        }
+        extra.insert("unit".into(), json!("mm"));
+        if items.is_empty() {
+            return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
+        }
+        Ok(self.kernel.export_step(&pairs).map_err(|e| ApiError::new(Code::Kernel, e))?)
+    }
+
+    fn export_stl_bytes(
+        &mut self,
+        a: &ExportArgs,
+        items: &[ExportItem],
+        pairs: &[([f64; 16], geom::Geom)],
+        unit_arg: Option<LengthUnit>,
+        extra: &mut Map<String, serde_json::Value>,
+    ) -> Result<Vec<u8>, ApiError> {
+        if items.is_empty() {
+            return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
+        }
+        let linear = a.linear.unwrap_or(0.1);
+        if !(linear > 0.0) {
+            return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
+        }
+        let tris = self.kernel.export_stl(&pairs, linear).map_err(|e| ApiError::new(Code::Kernel, e))?;
+        let unit = unit_arg.unwrap_or(LengthUnit::Mm);
+        extra.insert("unit".into(), json!(unit.code()));
+        Ok(geom::stl::write_binary_stl_unit(&tris, unit))
+    }
+
+    fn export_3mf_bytes(
+        &mut self,
+        a: &ExportArgs,
+        items: &[ExportItem],
+        unit_arg: Option<LengthUnit>,
+        extra: &mut Map<String, serde_json::Value>,
+    ) -> Result<Vec<u8>, ApiError> {
+        // 3MF 維持 mm 宣告（model unit="millimeter"，讀取端自行換算），比照 STEP
+        if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
+            return Err(ApiError::new(
+                Code::Usage,
+                format!("3MF 匯出維持 mm 宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
+            ));
+        }
+        extra.insert("unit".into(), json!("mm"));
+        if items.is_empty() {
+            return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
+        }
+        let linear = a.linear.unwrap_or(0.1);
+        if !(linear > 0.0) {
+            return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
+        }
+        // 逐物件網格＋名稱＋實際顯示色（多物件 3MF，切片軟體可分辨）
+        let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+        for item in items {
+            let tris = self
+                .kernel
+                .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
+                .map_err(|e| ApiError::new(Code::Kernel, e))?;
+            tris_list.push(tris);
+        }
+        let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
+        let mf_items: Vec<geom::mesh3mf::ThreeMfItem<'_>> = items
+            .iter()
+            .zip(&tris_list)
+            .zip(&colors)
+            .map(|((item, tris), color)| geom::mesh3mf::ThreeMfItem {
+                tris,
+                name: &item.name,
+                color: Some(color.as_str()),
+            })
+            .collect();
+        Ok(geom::mesh3mf::write_3mf_items(&mf_items).map_err(|e| ApiError::new(Code::Op, e))?)
+    }
+
+    fn export_glb_bytes(
+        &mut self,
+        a: &ExportArgs,
+        items: &[ExportItem],
+        unit_arg: Option<LengthUnit>,
+        extra: &mut Map<String, serde_json::Value>,
+    ) -> Result<Vec<u8>, ApiError> {
+        // GLB 固定公尺 Y-up（glTF 規格），比照 STEP/3MF：非 mm --unit 報錯
+        if let Some(u) = unit_arg.filter(|u| !u.is_mm()) {
+            return Err(ApiError::new(
+                Code::Usage,
+                format!("GLB 匯出固定公尺宣告，不支援 --unit {}；請省略 --unit 或改用 stl/svg/dxf", u.code()),
+            ));
+        }
+        extra.insert("unit".into(), json!("m"));
+        if items.is_empty() {
+            return Err(ApiError::new(Code::Op, "沒有可以輸出的實體"));
+        }
+        let linear = a.linear.unwrap_or(0.1);
+        if !(linear > 0.0) {
+            return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
+        }
+        // 逐物件網格＋名稱＋PBR 材質（顏色/金屬度/粗糙度/透明度/清漆）
+        let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(items.len());
+        let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(items.len());
+        for item in items {
+            // 含 UV 的網格走 soup＋UV 路徑保留 TEXCOORD_0，其餘走 kernel
+            if let Some((tris, uv)) = geom::glb::mesh_uv_soup(item) {
+                tris_list.push(tris);
+                uv_list.push(Some(uv));
+            } else {
+                let tris = self
+                    .kernel
+                    .export_stl(&export_pairs(std::slice::from_ref(item)), linear)
+                    .map_err(|e| ApiError::new(Code::Kernel, e))?;
+                tris_list.push(tris);
+                uv_list.push(None);
+            }
+        }
+        let colors: Vec<String> = items.iter().map(|i| i.effective_color()).collect();
+        let glb_items: Vec<geom::glb::GlbItem<'_>> = items
+            .iter()
+            .zip(&tris_list)
+            .zip(&uv_list)
+            .zip(&colors)
+            .map(|(((item, tris), uv), color)| geom::glb::GlbItem {
+                tris,
+                name: &item.name,
+                color: color.as_str(),
+                mat: item.mat.as_ref(),
+                custom: item.custom.as_ref(),
+                double_sided: matches!(&item.geom, geom::Geom::Nurbs { capped: false, .. }),
+                uv: uv.as_deref(),
+                textures: &item.textures,
+            })
+            .collect();
+        Ok(geom::glb::write_glb(&glb_items).map_err(|e| ApiError::new(Code::Op, e))?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn export_view2d_bytes(
+        &mut self,
+        a: &ExportArgs,
+        ext: &str,
+        doc: &doc::Doc,
+        items: &[ExportItem],
+        picked: &dyn Fn(&str, &str) -> bool,
+        unit_arg: Option<LengthUnit>,
+        extra: &mut Map<String, serde_json::Value>,
+    ) -> Result<Vec<u8>, ApiError> {
+        let name = a.view.as_deref().unwrap_or("front");
+        let (dir, up) = view(name).ok_or_else(|| {
+            ApiError::new(Code::Usage, format!("不認得的視圖「{name}」，可用：{}", VIEW_NAMES.join("、")))
+        })?;
+        let mut meshes: Vec<(DisplayMesh, [f64; 16])> = Vec::with_capacity(items.len());
+        for item in items {
+            let out = self.kernel.mesh(&item.geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
+            meshes.push((out.mesh, item.world));
+        }
+        let solids: Vec<ViewSolid> = meshes.iter().map(|(mesh, world)| ViewSolid { mesh, world: *world }).collect();
+        let sketches: Vec<ViewSketch> = doc
+            .sketches(false)
+            .into_iter()
+            .filter(|s| picked(s.top_id, s.node.id.as_str()))
+            .filter_map(|s| {
+                // 2D 面用輪廓並把第一點接回結尾；一般草圖取樣每個實體
+                let polylines: Vec<Vec<geom::Vec2>> = match &s.node.face_contours {
+                    Some(cs) => cs
+                        .iter()
+                        .filter(|c| c.len() >= 2)
+                        .map(|c| c.iter().copied().chain(std::iter::once(c[0])).collect())
+                        .collect(),
+                    None => s.node.entities.iter().map(|e| sample_entity(e, 64)).filter(|p| p.len() >= 2).collect(),
+                };
+                (!polylines.is_empty()).then(|| ViewSketch { polylines, world: s.world.to_cols_array() })
+            })
+            .collect();
+        if solids.is_empty() && sketches.is_empty() {
+            return Err(ApiError::new(Code::Op, "沒有可以輸出的實體或草圖"));
+        }
+        let cam_pos = [dir[0] * CAMERA_DISTANCE, dir[1] * CAMERA_DISTANCE, dir[2] * CAMERA_DISTANCE];
+        let p = project_view_2d(
+            &solids,
+            &sketches,
+            cam_pos,
+            [0.0, 0.0, 0.0],
+            up,
+            ProjectOpts { perspective: Some(false), ..Default::default() },
+        );
+        if p.is_empty() {
+            return Err(ApiError::new(Code::Op, "目前視角沒有可投影的線段"));
+        }
+        extra.insert("size_mm".into(), json!(p.size));
+        let unit = unit_arg.unwrap_or(doc.display_unit);
+        // SVG 後綴只支援 mm/cm/in，不支援時退回 mm 並在結果標明
+        let effective = if ext == "svg" && !unit.svg_supported() { LengthUnit::Mm } else { unit };
+        extra.insert("unit".into(), json!(effective.code()));
+        let text = if ext == "svg" { format_view_svg(&p, SVG_MARGIN_MM, unit) } else { format_view_dxf(&p, unit) };
+        Ok(text.into_bytes())
+    }
+
 }
 
 impl Api {

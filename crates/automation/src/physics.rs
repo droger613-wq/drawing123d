@@ -284,6 +284,53 @@ pub fn simulate_doc<K: GeometryKernel>(
     kernel: &mut K,
     opts: &PhysicsOptions,
 ) -> Result<PhysicsOutcome, ApiError> {
+    let mut setup = validate_setup(doc, opts)?;
+
+    let scene = doc.anim_scene();
+    let flats = doc.flatten(false);
+    if flats.is_empty() {
+        return Err(ApiError::new(Code::Usage, "文件裡沒有可見實體可模擬"));
+    }
+    let (metas, mut bodies, warnings) =
+        build_bodies(kernel, &scene, &flats, &setup, opts)?;
+
+    kinematic_tracks(doc, &scene, &setup, &metas, &mut bodies)?;
+
+    let joints = build_joints(&setup, &metas)?;
+
+    let settings = PhysSettings {
+        gravity_mm_s2: setup.gravity,
+        duration: setup.duration,
+        dt: setup.dt,
+        sample_dt: 1.0 / setup.sample_fps,
+    };
+    let result = simulate(&bodies, &joints, &settings, opts.control.as_deref())
+        .map_err(|e| ApiError::new(Code::Usage, e).with_field("setup"))?;
+
+    let (clip, bake_duration) = bake_clip(doc, &scene, &metas, &result, &setup, opts)?;
+
+    let report = physics_report(
+        doc,
+        &scene,
+        &mut setup,
+        &metas,
+        &bodies,
+        &result,
+        &clip,
+        bake_duration,
+        warnings,
+    );
+    Ok(PhysicsOutcome {
+        report,
+        clip,
+        setup,
+    })
+}
+
+fn validate_setup(
+    doc: &Doc,
+    opts: &PhysicsOptions,
+) -> Result<PhysicsSetup, ApiError> {
     let mut setup = opts.setup.clone().unwrap_or_else(|| doc.physics.clone());
     if let Some(d) = opts.duration {
         setup.duration = d;
@@ -304,19 +351,68 @@ pub fn simulate_doc<K: GeometryKernel>(
     {
         return Err(ApiError::new(Code::Usage, "density 必須大於 0").with_field("density"));
     }
+    Ok(setup)
+}
 
-    let scene = doc.anim_scene();
-    let flats = doc.flatten(false);
-    if flats.is_empty() {
-        return Err(ApiError::new(Code::Usage, "文件裡沒有可見實體可模擬"));
+fn cached_shape<K: GeometryKernel>(
+    kernel: &mut K,
+    mesh_cache: &mut HashMap<String, Result<(MeshShape, Option<String>), String>>,
+    flat: &doc::FlatSolid<'_>,
+) -> Result<(MeshShape, Option<String>), ApiError> {
+    let geom_owned = flat.geom.clone().into_owned();
+    let cache_key = geom::geom_key(&geom_owned);
+    let entry = mesh_cache.entry(cache_key).or_insert_with(|| {
+        kernel.mesh(&geom_owned).map(|out| {
+            let problem = if out.solids != 1 {
+                Some(format!(
+                    "meshes as {} solids (open or disjoint)",
+                    out.solids
+                ))
+            } else if out.bad_faces > 0 {
+                Some(format!("{} bad faces", out.bad_faces))
+            } else {
+                None
+            };
+            (
+                MeshShape::from_flat(&out.mesh.positions, &out.mesh.indices),
+                problem,
+            )
+        })
+    });
+    let (shape, problem) = match entry {
+        Ok((shape, problem)) => (shape.clone(), problem.clone()),
+        Err(e) => {
+            return Err(ApiError::new(
+                Code::Internal,
+                format!("物件「{}」網格建立失敗：{e}", flat.name),
+            ));
+        }
+    };
+    if shape.is_empty() {
+        return Err(ApiError::new(
+            Code::Usage,
+            format!("物件「{}」沒有可用碰撞形狀（網格為空）", flat.name),
+        ));
     }
+    Ok((shape, problem))
+}
+
+/// bodies 與 metas 以同索引對齊：後續運動學軌跡、關節、烘焙與報告
+/// 都靠索引對應兩邊，勿單獨排序或過濾其中一邊。
+fn build_bodies<K: GeometryKernel>(
+    kernel: &mut K,
+    scene: &AnimScene,
+    flats: &[doc::FlatSolid<'_>],
+    setup: &PhysicsSetup,
+    opts: &PhysicsOptions,
+) -> Result<(Vec<BodyMeta>, Vec<PhysBody>, Vec<String>), ApiError> {
     let mut mesh_cache: HashMap<String, Result<(MeshShape, Option<String>), String>> =
         HashMap::new();
     let mut occurrence: HashMap<AnimTarget, usize> = HashMap::new();
     let mut metas: Vec<BodyMeta> = Vec::new();
     let mut bodies: Vec<PhysBody> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
-    for flat in &flats {
+    for flat in flats {
         let target = flat_target(&scene, flat);
         let occ = {
             let e = occurrence.entry(target.clone()).or_insert(0);
@@ -324,41 +420,7 @@ pub fn simulate_doc<K: GeometryKernel>(
             *e += 1;
             v
         };
-        let geom_owned = flat.geom.clone().into_owned();
-        let cache_key = geom::geom_key(&geom_owned);
-        let entry = mesh_cache.entry(cache_key).or_insert_with(|| {
-            kernel.mesh(&geom_owned).map(|out| {
-                let problem = if out.solids != 1 {
-                    Some(format!(
-                        "meshes as {} solids (open or disjoint)",
-                        out.solids
-                    ))
-                } else if out.bad_faces > 0 {
-                    Some(format!("{} bad faces", out.bad_faces))
-                } else {
-                    None
-                };
-                (
-                    MeshShape::from_flat(&out.mesh.positions, &out.mesh.indices),
-                    problem,
-                )
-            })
-        });
-        let (shape, problem) = match entry {
-            Ok((shape, problem)) => (shape.clone(), problem.clone()),
-            Err(e) => {
-                return Err(ApiError::new(
-                    Code::Internal,
-                    format!("物件「{}」網格建立失敗：{e}", flat.name),
-                ));
-            }
-        };
-        if shape.is_empty() {
-            return Err(ApiError::new(
-                Code::Usage,
-                format!("物件「{}」沒有可用碰撞形狀（網格為空）", flat.name),
-            ));
-        }
+        let (shape, problem) = cached_shape(kernel, &mut mesh_cache, flat)?;
         let bs = setup.body(&target);
         let kind = bs.map(|b| b.kind).unwrap_or_default();
         if let Some(p) = &problem
@@ -409,7 +471,16 @@ pub fn simulate_doc<K: GeometryKernel>(
             bounce_dir: bs.and_then(|b| b.bounce_dir),
         });
     }
+    Ok((metas, bodies, warnings))
+}
 
+fn kinematic_tracks(
+    doc: &Doc,
+    scene: &AnimScene,
+    setup: &PhysicsSetup,
+    metas: &[BodyMeta],
+    bodies: &mut [PhysBody],
+) -> Result<(), ApiError> {
     // 運動學軌跡：由指定段落（省略用第一段）取樣世界姿態。
     let mut tracks_by_clip: HashMap<String, Vec<(f64, HashMap<(AnimTarget, usize), [f64; 16]>)>> =
         HashMap::new();
@@ -466,7 +537,13 @@ pub fn simulate_doc<K: GeometryKernel>(
             })
             .collect();
     }
+    Ok(())
+}
 
+fn build_joints(
+    setup: &PhysicsSetup,
+    metas: &[BodyMeta],
+) -> Result<Vec<PhysJoint>, ApiError> {
     // 關節：目標換成第一個對應實體索引；限位／馬達換 SI。
     let first_index = |target: &AnimTarget| metas.iter().position(|m| &m.target == target);
     let mut joints: Vec<PhysJoint> = Vec::new();
@@ -520,22 +597,11 @@ pub fn simulate_doc<K: GeometryKernel>(
             contacts_enabled: j.contacts_enabled,
         });
     }
+    Ok(joints)
+}
 
-    let settings = PhysSettings {
-        gravity_mm_s2: setup.gravity,
-        duration: setup.duration,
-        dt: setup.dt,
-        sample_dt: 1.0 / setup.sample_fps,
-    };
-    let result = simulate(&bodies, &joints, &settings, opts.control.as_deref())
-        .map_err(|e| ApiError::new(Code::Usage, e).with_field("setup"))?;
-
-    // 烘焙成取樣段落（同名段落取代，保留 id）。
-    let clip_name = opts
-        .clip_name
-        .clone()
-        .unwrap_or_else(|| "物理模擬".to_owned());
-    let clip_id = doc
+fn bake_clip_id(doc: &Doc, clip_name: &str) -> String {
+    doc
         .anim_clips
         .iter()
         .find(|c| c.name == clip_name)
@@ -549,7 +615,23 @@ pub fn simulate_doc<K: GeometryKernel>(
                 }
                 n += 1;
             }
-        });
+        })
+}
+
+fn bake_clip(
+    doc: &Doc,
+    scene: &AnimScene,
+    metas: &[BodyMeta],
+    result: &sim::physics::PhysResult,
+    setup: &PhysicsSetup,
+    opts: &PhysicsOptions,
+) -> Result<(AnimClip, f64), ApiError> {
+    // 烘焙成取樣段落（同名段落取代，保留 id）。
+    let clip_name = opts
+        .clip_name
+        .clone()
+        .unwrap_or_else(|| "物理模擬".to_owned());
+    let clip_id = bake_clip_id(doc, &clip_name);
     let mut seen_targets: Vec<AnimTarget> = Vec::new();
     let mut tracks: Vec<SampledTrack> = Vec::new();
     for (i, meta) in metas.iter().enumerate() {
@@ -610,7 +692,21 @@ pub fn simulate_doc<K: GeometryKernel>(
     };
     geom::anim::validate::validate_clip(&clip)
         .map_err(|e| ApiError::new(Code::Internal, format!("烘焙段落驗證失敗：{e}")))?;
+    Ok((clip, bake_duration))
+}
 
+#[allow(clippy::too_many_arguments)]
+fn physics_report(
+    doc: &Doc,
+    scene: &AnimScene,
+    setup: &mut PhysicsSetup,
+    metas: &[BodyMeta],
+    bodies: &[PhysBody],
+    result: &sim::physics::PhysResult,
+    clip: &AnimClip,
+    bake_duration: f64,
+    warnings: Vec<String>,
+) -> Value {
     setup.engine = ENGINE_VERSION.to_owned();
     let suggestions = suggest_joints(doc, &scene, &setup);
     let final_poses: Vec<Value> = metas
@@ -647,11 +743,7 @@ pub fn simulate_doc<K: GeometryKernel>(
         "clip": { "id": clip.id, "name": clip.name, "duration": bake_duration },
         "warnings": warnings,
     });
-    Ok(PhysicsOutcome {
-        report,
-        clip,
-        setup,
-    })
+    report
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ mod output;
 
 use automation::{
     Api, ApiError, Code, CollisionArgs, ExportArgs, FramesArgs, InfoArgs, LintArgs, MaterialAction,
-    MaterialArgs, ModelArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs, SectionArgs,
+    ApiResult, MaterialArgs, ModelArgs, NewArgs, OpsArgs, Paths, PhysicsArgs, QueryArgs, RunArgs, SectionArgs,
     SnapshotArgs,
 };
 use std::process::ExitCode;
@@ -34,8 +34,61 @@ fn main() -> ExitCode {
         return run_mcp(m.get_one::<String>("root").cloned());
     }
     let mut api = Api::new(Paths::unrestricted());
+    let result = if is_basic_command(name) {
+        dispatch_basic(&mut api, m, name)
+    } else if is_check_command(name) {
+        dispatch_check(&mut api, m, name)
+    } else if is_output_command(name) {
+        dispatch_output(&mut api, m, name)
+    } else if is_anim_command(name) {
+        dispatch_anim(&mut api, m, name)
+    } else {
+        dispatch_rest(&mut api, m, name)
+    };
+    // lint 的結束碼看報告內容：error 級非 0，--strict 時 warning 也非 0。
+    // 報告本身照常輸出（JSON 外殼 ok 仍為 true，問題在 data.summary）。
+    let lint_failed = name == "lint"
+        && result.as_ref().is_ok_and(|data| {
+            let errors = data["summary"]["errors"].as_u64().unwrap_or(0);
+            let warnings = data["summary"]["warnings"].as_u64().unwrap_or(0);
+            errors > 0 || (m.get_flag("strict") && warnings > 0)
+        });
+    let collision_failed = name == "collision"
+        && m.get_flag("strict")
+        && result.as_ref().is_ok_and(|data| {
+            data["summary"]["interference"].as_u64().unwrap_or(0) > 0
+                || data["summary"]["contacts"].as_u64().unwrap_or(0) > 0
+                || data["summary"]["undetermined"].as_u64().unwrap_or(0) > 0
+        });
+    let code = output::finish(json, name, result);
+    if lint_failed || collision_failed {
+        ExitCode::from(1)
+    } else {
+        code
+    }
+}
+
+// 指令分派依群組拆分；predicate 清單必須與對應 dispatch 的 arm 同步，
+// 漏加的指令會落到 dispatch_rest 回 unsupported，不會默默被吞掉。
+fn is_basic_command(name: &str) -> bool {
+    matches!(name, "new" | "info" | "run" | "query")
+}
+
+fn is_check_command(name: &str) -> bool {
+    matches!(name, "lint" | "section" | "model" | "ops")
+}
+
+fn is_output_command(name: &str) -> bool {
+    matches!(name, "export" | "snapshot")
+}
+
+fn is_anim_command(name: &str) -> bool {
+    matches!(name, "frames" | "collision")
+}
+
+fn dispatch_basic(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult {
     let text = |key: &str| m.get_one::<String>(key).cloned().unwrap_or_default();
-    let result = match name {
+    match name {
         "new" => api.create(&NewArgs {
             file: text("file"),
             force: m.get_flag("force"),
@@ -66,6 +119,13 @@ fn main() -> ExitCode {
             clip: m.get_one::<String>("clip").cloned(),
             t: m.get_one::<f64>("t").copied(),
         }),
+        _ => unreachable!("dispatch predicate 與 arm 清單不一致"),
+    }
+}
+
+fn dispatch_check(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult {
+    let text = |key: &str| m.get_one::<String>(key).cloned().unwrap_or_default();
+    match name {
         "lint" => api.lint(&LintArgs {
             file: text("file"),
             min_wall: m.get_one::<f64>("min_wall").copied(),
@@ -111,6 +171,13 @@ fn main() -> ExitCode {
             name: m.get_one::<String>("name").cloned(),
             detail: m.get_flag("detail"),
         }),
+        _ => unreachable!("dispatch predicate 與 arm 清單不一致"),
+    }
+}
+
+fn dispatch_output(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult {
+    let text = |key: &str| m.get_one::<String>(key).cloned().unwrap_or_default();
+    match name {
         "export" => api.export(&ExportArgs {
             file: text("file"),
             out: text("out"),
@@ -148,6 +215,13 @@ fn main() -> ExitCode {
             })
             .map(|(data, _)| data)
         }),
+        _ => unreachable!("dispatch predicate 與 arm 清單不一致"),
+    }
+}
+
+fn dispatch_anim(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult {
+    let text = |key: &str| m.get_one::<String>(key).cloned().unwrap_or_default();
+    match name {
         "frames" => {
             let size = text("size");
             let size = if size.is_empty() {
@@ -189,6 +263,13 @@ fn main() -> ExitCode {
             shape_mode: m.get_one::<String>("shape_mode").cloned(),
             strict: m.get_flag("strict"),
         }),
+        _ => unreachable!("dispatch predicate 與 arm 清單不一致"),
+    }
+}
+
+fn dispatch_rest(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult {
+    let text = |key: &str| m.get_one::<String>(key).cloned().unwrap_or_default();
+    match name {
         "physics" => read_setup(m.get_one::<String>("setup")).and_then(|setup| {
             api.physics(&PhysicsArgs {
                 file: text("file"),
@@ -208,27 +289,6 @@ fn main() -> ExitCode {
             Code::Unsupported,
             format!("尚未支援的指令：{other}"),
         )),
-    };
-    // lint 的結束碼看報告內容：error 級非 0，--strict 時 warning 也非 0。
-    // 報告本身照常輸出（JSON 外殼 ok 仍為 true，問題在 data.summary）。
-    let lint_failed = name == "lint"
-        && result.as_ref().is_ok_and(|data| {
-            let errors = data["summary"]["errors"].as_u64().unwrap_or(0);
-            let warnings = data["summary"]["warnings"].as_u64().unwrap_or(0);
-            errors > 0 || (m.get_flag("strict") && warnings > 0)
-        });
-    let collision_failed = name == "collision"
-        && m.get_flag("strict")
-        && result.as_ref().is_ok_and(|data| {
-            data["summary"]["interference"].as_u64().unwrap_or(0) > 0
-                || data["summary"]["contacts"].as_u64().unwrap_or(0) > 0
-                || data["summary"]["undetermined"].as_u64().unwrap_or(0) > 0
-        });
-    let code = output::finish(json, name, result);
-    if lint_failed || collision_failed {
-        ExitCode::from(1)
-    } else {
-        code
     }
 }
 
