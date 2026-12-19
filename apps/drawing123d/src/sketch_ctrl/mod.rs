@@ -3,7 +3,7 @@
 mod constraints;
 mod drag;
 mod preview;
-mod session;
+mod sketch_session;
 mod toolbar;
 
 pub(crate) use constraints::{
