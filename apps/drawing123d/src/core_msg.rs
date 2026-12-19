@@ -588,6 +588,17 @@ mod tests {
     /// 中文原文的出處。底層改了字，下面的測試就會指出哪一列要跟著改。
     const SOURCES: &[&str] = &[
         include_str!("../../../crates/session/src/lib.rs"),
+        include_str!("../../../crates/session/src/command.rs"),
+        include_str!("../../../crates/session/src/edit_state.rs"),
+        include_str!("../../../crates/session/src/exec/mod.rs"),
+        include_str!("../../../crates/session/src/exec/helpers.rs"),
+        include_str!("../../../crates/session/src/exec/io.rs"),
+        include_str!("../../../crates/session/src/exec/assembly.rs"),
+        include_str!("../../../crates/session/src/exec/library.rs"),
+        include_str!("../../../crates/session/src/exec/holes.rs"),
+        include_str!("../../../crates/session/src/exec/modeling.rs"),
+        include_str!("../../../crates/session/src/exec/sketch.rs"),
+        include_str!("../../../crates/session/src/exec/feature.rs"),
         include_str!("../../../crates/doc/src/lib.rs"),
         include_str!("../../../crates/doc/src/annot.rs"),
         include_str!("../../../crates/doc/src/pattern.rs"),
