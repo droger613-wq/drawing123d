@@ -847,6 +847,8 @@ impl App {
         }
     }
 
+    /// 材質庫兩組列資料（庫內項目／檔案內材質）先組裝好，
+    /// Window closure 只繪製與收集事件，事件在視窗關閉後處理。
     fn matlib_rows(&self, has_sel: bool) -> Vec<DefRow> {
         // 先算好顯示資料，視窗 closure 內只收集點擊
         self
@@ -1124,6 +1126,8 @@ impl App {
         }
     }
 
+    /// 匯入對話框標籤預取（含解析度建議文字）；表單與預覽欄
+    /// 共用同一份，避免兩處取字不一致。
     fn mat_import_labels(&self, d: &ImportDialog) -> ImportLabels {
         let slot_names: Vec<(PbrSlot, String)> = PbrSlot::ALL
             .iter()

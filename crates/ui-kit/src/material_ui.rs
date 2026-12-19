@@ -648,6 +648,8 @@ pub fn material_picker_contents(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// 材質選擇器左欄：預設分類＋自訂＋內建清單。動作一律經
+/// `action` 回傳給呼叫端執行，選擇器本身不改文件（ui-kit 不碰 session）。
 fn picker_preset_column(
     ui: &mut Ui,
     state: &mut MaterialPickerState,
@@ -894,6 +896,7 @@ for item in builtins {
 }
 }
 
+/// 右欄顏色編輯：hex／色盤／目前材質微調，預覽與套用同樣經 action 回傳。
 fn picker_color_column(
     ui: &mut Ui,
     state: &mut MaterialPickerState,

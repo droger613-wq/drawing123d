@@ -124,6 +124,8 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// 孔屬性面板的資料準備：使用數統計與世界座標先算好，
+    /// 面板 closure 內只做繪製與旗標收集，動作在 closure 外執行。
     fn hole_props_prepare(
         &mut self, hole_id: &str, target: &doc::HoleTarget, top_id: &str,
         solid_id: &str, feature: &doc::HoleFeature, spec: &HoleSpec,

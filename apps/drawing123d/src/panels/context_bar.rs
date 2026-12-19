@@ -167,6 +167,8 @@ impl App {
         v
     }
 
+    /// 情境列項目依選取型態分段組裝（草圖／面／主選取＋操作）；
+    /// 項目順序與灰顯條件是使用者肌肉記憶，拆段不得更動。
     fn context_items_sketch(
         &self,
         single: Option<&SceneNode>,

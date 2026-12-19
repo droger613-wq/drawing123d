@@ -630,6 +630,8 @@ impl App {
         }
     }
 
+    /// 規格對話框標籤全數預取：Modal closure 借 &mut 對話框狀態，
+    /// 不能再借 self 取字，所以先收成 struct 傳入表單。
     fn hole_dialog_labels(&self, d: &HoleSpecDialog) -> HoleDialogLabels {
         let title = self
             .tr(if d.spec_id.is_some() {
@@ -995,6 +997,8 @@ impl App {
         self.apply_hole_control_action(action, Some(target));
     }
 
+    /// 螺孔控制區設定段：規格下拉與深度同步；打孔鈕與孔清單在主體，
+    /// 因為目標宿主守門決定清單是否顯示。
     fn hole_controls_setup(&mut self, ui: &mut egui::Ui, options: &[(String, String)]) {
         // 命名螺孔的「打這個螺孔」在上方規格清單（按下去直接待鑽，
         // 再按一次停止），這裡不再重複一排按鈕

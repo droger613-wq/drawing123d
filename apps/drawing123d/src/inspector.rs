@@ -193,6 +193,8 @@ impl InspectorState {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// 檢閱器分段繪製（標頭／外框／基本形／變換／顏色材質）；
+    /// 每段只收集 Command 到 out_cmd，執行與 Undo 邊界在呼叫端。
     fn inspector_single_header(
         &mut self, ui: &mut Ui, i18n: &I18n, node: &SceneNode,
         sketch_regions: &HashMap<String, Vec<SketchRegion>>,
