@@ -165,6 +165,7 @@ impl App {
         self.explode_drag_click(ctx, &pointer, sel, hover_axis, &arrows, &drawn);
     }
 
+    /// 世界座標轉舞台座標（與反彈方向箭頭同一套投影）。
     fn explode_to_screen(&self, stage: egui::Rect, p: [f64; 3]) -> Option<egui::Pos2> {
         self.camera
             .world_to_screen(
@@ -175,6 +176,7 @@ impl App {
             .map(|[x, y]| stage.min + egui::vec2(x, y))
     }
 
+    /// 算每支爆炸箭頭本幀的根部/尖端（百分比位置＋拖曳草稿方向）。
     fn explode_drawn(&self, stage: egui::Rect, arrows: &[(Option<String>, String, String, [f64; 3], [f64; 3], f64, bool)], percent: f64, draft_dir: Option<[f64; 3]>) -> Vec<ExplodeDrawn> {
         let mut drawn: Vec<ExplodeDrawn> = Vec::new();
         for (aid, id, name, pos, dir, dist, _) in arrows {
@@ -215,6 +217,7 @@ impl App {
         drawn
     }
 
+    /// 選取件三軸環的投影點列；拖曳判定優先於點選箭頭。
     fn explode_rings(&self, stage: egui::Rect, sel: Option<&ExplodeDrawn>) -> Vec<(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)> {
         // 選取件的三軸環（真實平面投影）先算好，拖曳判定優先於點選箭頭。
         let axes = [
@@ -260,6 +263,7 @@ impl App {
         rings
     }
 
+    /// 畫爆炸箭頭、選取件三軸環與操作提示。
     fn explode_draw(&self, painter: &egui::Painter, drawn: &[ExplodeDrawn], sel: Option<&ExplodeDrawn>,
         rings: &[(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)], hover_axis: Option<usize>, dragging_axis: Option<usize>) {
         // 畫箭頭與根部原點。
@@ -322,6 +326,7 @@ impl App {
         }
     }
 
+    /// 拖環改方向（放開寫入）與點箭頭選取；拖曳中不處理點選。
     fn explode_drag_click(&mut self, ctx: &egui::Context, pointer: &egui::PointerState, sel: Option<&ExplodeDrawn>, hover_axis: Option<usize>,
         arrows: &[(Option<String>, String, String, [f64; 3], [f64; 3], f64, bool)], drawn: &[ExplodeDrawn]) {
         // 拖環：按下最接近的環開始，角度差繞該軸旋轉（依軸朝向鏡頭與否修正正負）。
@@ -465,6 +470,7 @@ impl App {
         self.anim_update_start_ui(ui);
     }
 
+    /// 爆炸工具區前半：爆炸控制、方向箭頭清單、百分比/秒數欄。
     fn explode_tools_head(&mut self, ui: &mut Ui, pct: &mut f64, dur: &mut f64, sec: &str) {
         // 爆炸圖面板（0.33.5 起移到這裡，原在物件樹頂部）。
         self.explode_controls_ui(ui);
@@ -490,6 +496,7 @@ impl App {
         });
     }
 
+    /// 「加入段落/新段落」按鈕；只收集動作，摺疊區外統一執行。
     fn explode_tools_buttons(&mut self, ui: &mut Ui, has_clip: bool, act: &mut Option<ExplodeToolAct>) {
         ui.horizontal_wrapped(|ui| {
             // 「加入段落」：加到目前段落最後（例如撞到之後爆炸）；
@@ -511,6 +518,7 @@ impl App {
         });
     }
 
+    /// 重新產生預覽件數與按鈕（無變化時灰掉）。
     fn explode_regen_button(&mut self, ui: &mut Ui, changed: usize, act: &mut Option<ExplodeToolAct>) {
         ui.label(
             RichText::new(self.tr_args(
@@ -531,6 +539,7 @@ impl App {
         }
     }
 
+    /// 執行爆炸轉動畫規劃（新段落/加入/重新產生），新段落自動選取。
     fn explode_tools_exec(&mut self, act: ExplodeToolAct, pct: f64, dur: f64, clip_id: Option<&str>, regen_ids: Option<(&str, &str)>) {
         let doc = &self.session.doc;
         let name = self.tr("panel.anim.explode_name").to_owned();
@@ -585,6 +594,7 @@ impl App {
         }
     }
 
+    /// 起始姿態與目前模型不同時提示並提供「更新起始姿態」。
     fn anim_update_start_ui(&mut self, ui: &mut Ui) {
         let Some(clip) = self.anim_clip() else {
             return;

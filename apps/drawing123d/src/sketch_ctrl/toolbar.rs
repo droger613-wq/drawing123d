@@ -58,6 +58,7 @@ impl SketchSession {
         act
     }
 
+    /// 工具列第一列前半：標題、圖元/區域計數與工具按鈕（入口常駐，順序不變）。
     fn toolbar_title_tools(&mut self, ui: &mut Ui, entity_count: usize, region_count: usize, i18n: &I18n) {
         ui.strong(i18n.t("panel.sketch.title"));
         ui.label(
@@ -91,6 +92,7 @@ impl SketchSession {
         }
     }
 
+    /// 依工具顯示的參數欄（多邊形邊數/圓角半徑/偏移距離），只在該工具出現。
     fn toolbar_tool_params(&mut self, ui: &mut Ui, i18n: &I18n) {
         match self.tool {
             SketchTool::Polygon => {
@@ -118,6 +120,7 @@ impl SketchSession {
         }
     }
 
+    /// 第一列後半：吸附、對齊視圖、擠出/旋轉/智慧縮放/完成，動作只回傳不執行。
     fn toolbar_actions(&mut self, ui: &mut Ui, region_count: usize, i18n: &I18n, act: &mut SketchUiAction) {
         ui.separator();
         ui.checkbox(&mut self.snap_enabled, i18n.t("panel.sketch.snap"));
@@ -143,6 +146,7 @@ impl SketchSession {
         }
     }
 
+    /// 約束狀態列、選取情境列與進階約束按鈕（不能用的灰掉不消失）。
     fn toolbar_constraint_rows(&mut self, ui: &mut Ui, selected: &[SketchEntity], constraints: &[SketchConstraint], i18n: &I18n, act: &mut SketchUiAction) {
         // ---- v0.24 約束區（交接文件階段 2）：第二列是約束狀態、符號顯示模式、
         // 推斷的關係與「進階約束」；選取圖元時多一列情境列（可加的關係＋已有的）。
@@ -179,6 +183,7 @@ impl SketchSession {
         }
     }
 
+    /// 單選線段的邊長欄與進階約束提示；邊長寫入走 StretchEdge 動作。
     fn toolbar_edge_len(&mut self, ui: &mut Ui, selected: &[SketchEntity], i18n: &I18n, act: &mut SketchUiAction) {
         // ---- 邊長拉伸列（單選一條線段時）：輸入邊長套用
         // （起點固定、終點沿邊移動；有尺寸約束同步改值），
@@ -226,6 +231,7 @@ impl SketchSession {
         }
     }
 
+    /// 點約束符號後的小窗：摘要、尺寸、驅動/參照切換、停用、刪除。
     fn toolbar_constraint_popup(&mut self, ui: &mut Ui, constraints: &[SketchConstraint], i18n: &I18n, act: &mut SketchUiAction) {
         // ---- 點草圖上約束符號後的小窗：停用／啟用、刪除、改尺寸 ----
         if let Some(popup_id) = self.constraint_popup.clone() {
@@ -306,6 +312,7 @@ impl SketchSession {
         }
     }
 
+    /// 已有約束清單（限高捲動）：啟用勾選、摘要、刪除與尺寸欄。
     fn toolbar_constraint_list(&mut self, ui: &mut Ui, constraints: &[SketchConstraint], i18n: &I18n, act: &mut SketchUiAction) {
         // ---- 已有約束清單（備用總覽）：預設收合，展開也限高捲動，
         // 不再像舊版十幾列常駐蓋住整個畫面。 ----

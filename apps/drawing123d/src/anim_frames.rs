@@ -738,6 +738,7 @@ impl App {
     }
 }
 
+/// 連續圖/MP4 對話框標題與說明（依模式與平台換文案）。
 fn frames_dialog_head(ui: &mut egui::Ui, d: &FramesDialog, i18n: &i18n::I18n) {
         ui.set_width(420.0);
         ui.label(
@@ -768,6 +769,7 @@ fn frames_dialog_head(ui: &mut egui::Ui, d: &FramesDialog, i18n: &i18n::I18n) {
         ui.add_space(4.0);
 }
 
+/// 對話框表單：段落、接續匯出、fps、尺寸、MP4 取樣數。
 fn frames_dialog_grid(ui: &mut egui::Ui, d: &mut FramesDialog, i18n: &i18n::I18n) {
         egui::Grid::new("frames_grid")
             .num_columns(2)
@@ -844,6 +846,7 @@ fn frames_dialog_grid(ui: &mut egui::Ui, d: &mut FramesDialog, i18n: &i18n::I18n
             });
 }
 
+/// 尺寸預設列（目前視口與常用解析度）。
 fn frames_dialog_presets(ui: &mut egui::Ui, d: &mut FramesDialog, i18n: &i18n::I18n) {
         ui.horizontal_wrapped(|ui| {
             let (cw, ch) = d.current;
@@ -866,6 +869,7 @@ fn frames_dialog_presets(ui: &mut egui::Ui, d: &mut FramesDialog, i18n: &i18n::I
         });
 }
 
+/// 對話框狀態列：fps/尺寸/格數錯誤或輸出摘要。
 fn frames_dialog_status(ui: &mut egui::Ui, i18n: &i18n::I18n, fps: Option<Fps>, plan: Option<FramePlan>, size_ok: bool, too_many: bool) {
         ui.add_space(2.0);
         let red = egui::Color32::from_rgb(190, 40, 40);
@@ -904,6 +908,7 @@ fn frames_dialog_status(ui: &mut egui::Ui, i18n: &i18n::I18n, fps: Option<Fps>, 
         }
 }
 
+/// 開始/取消按鈕；Enter 確認受 valid 閘門控制。
 fn frames_dialog_buttons(ui: &mut egui::Ui, d: &FramesDialog, i18n: &i18n::I18n, valid: bool, confirm: &mut bool, cancel: &mut bool) {
         ui.add_space(4.0);
         ui.horizontal(|ui| {

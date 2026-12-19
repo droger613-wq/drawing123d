@@ -132,6 +132,7 @@ impl App {
         self.anim_clip_apply(ev);
     }
 
+    /// 匯出列（HTML/GLB/連續圖/MP4），工作進行中灰掉對應入口。
     fn anim_export_row(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -176,6 +177,7 @@ impl App {
         });
     }
 
+    /// 段落列本體：選取、改名輸入、秒數欄；操作收集到 ev。
     fn anim_clip_row(&mut self, ui: &mut Ui, id: &str, name: &str, dur: f64, sec: &str, selected: bool, renaming: bool, ev: &mut ClipRowEvents) {
         ui.horizontal(|ui| {
             if renaming {
@@ -216,6 +218,7 @@ impl App {
         });
     }
 
+    /// 選中段落的操作列（改名/複製/反向/排序/刪除），入口常駐。
     fn anim_clip_row_actions(&mut self, ui: &mut Ui, i: usize, id: &str, name: &str, count: usize, selected: bool, renaming: bool, ev: &mut ClipRowEvents) {
         if selected && !renaming {
             ui.horizontal_wrapped(|ui| {
@@ -260,6 +263,7 @@ impl App {
         }
     }
 
+    /// 套用段落列收集的操作；複製出的新段落直接選起來。
     fn anim_clip_apply(&mut self, ev: ClipRowEvents) {
         let ClipRowEvents { pick, commit_rename, mut planned, reverse, start_rename, deleting, set_duration } = ev;
         if let Some(id) = pick {

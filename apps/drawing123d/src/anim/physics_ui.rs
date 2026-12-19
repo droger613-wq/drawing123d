@@ -49,6 +49,7 @@ impl App {
         self.physics_apply_panel(new_setup, kind_change, bounce_toggle, bounce_clear, start, shown_restitution);
     }
 
+    /// 收背景模擬結果：成功套用、失敗顯示錯誤、斷線清狀態。
     fn physics_poll_job(&mut self) {
         if let Some(rx) = &self.anim.physics_job {
             match rx.try_recv() {
@@ -71,6 +72,7 @@ impl App {
         }
     }
 
+    /// 物理參數列（時間/重力%/反彈係數）：改值收集成 new_setup，統一寫入。
     fn physics_params_ui(&mut self, ui: &mut Ui, setup: &geom::physics::PhysicsSetup, shown_restitution: f64, new_setup: &mut Option<geom::physics::PhysicsSetup>) {
         ui.horizontal_wrapped(|ui| {
             ui.label(self.tr("panel.anim.physics_duration"));
@@ -124,6 +126,7 @@ impl App {
         });
     }
 
+    /// 物件角色列資料（攤平去重）；編輯中的反彈方向物件失效時收起 overlay。
     fn physics_body_rows(&mut self, setup: &geom::physics::PhysicsSetup) -> Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>)> {
         // 物件角色列表（攤平實體去重複目標）：只分固定／動態。
         // 舊檔的運動學物件照原設定模擬、面板只顯示其名稱供改回固定／
@@ -160,6 +163,7 @@ impl App {
         rows
     }
 
+    /// 每件的固定/動態下拉與反彈方向入口；修改只收集、迴圈後套用。
     fn physics_rows_ui(&mut self, ui: &mut Ui, rows: &[(AnimTarget, String, BodyKind, Option<[f64; 3]>)],
         kind_change: &mut Option<(AnimTarget, BodyKind)>, bounce_toggle: &mut Option<AnimTarget>, bounce_clear: &mut Option<AnimTarget>) {
         let kind_labels: Vec<(BodyKind, String)> = [
@@ -230,6 +234,7 @@ impl App {
         }
     }
 
+    /// 預覽/烘焙/加入段落按鈕與進度列；回傳啟動模式（0/1/2）。
     fn physics_run_ui(&mut self, ui: &mut Ui) -> Option<u8> {
         // 預覽／烘焙與進度。
         let running = self.anim.physics_job.is_some();
@@ -302,6 +307,7 @@ impl App {
         start
     }
 
+    /// 套用面板收集的修改（每項一筆 Undo），最後依模式啟動模擬。
     fn physics_apply_panel(&mut self, new_setup: Option<geom::physics::PhysicsSetup>, kind_change: Option<(AnimTarget, BodyKind)>,
         bounce_toggle: Option<AnimTarget>, bounce_clear: Option<AnimTarget>, start: Option<u8>, shown_restitution: f64) {
         // 套用收集到的修改（每項一筆 Undo）。
@@ -534,6 +540,7 @@ impl App {
         self.bounce_drag(ctx, &pointer, hover_axis, a, dir, to_cam, orig_dir, &setup, &target);
     }
 
+    /// 世界座標轉舞台座標（與爆炸圖箭頭同一套投影）。
     fn bounce_to_screen(&self, stage: egui::Rect, p: [f64; 3]) -> Option<egui::Pos2> {
         self.camera
             .world_to_screen(
@@ -544,6 +551,7 @@ impl App {
             .map(|[x, y]| stage.min + egui::vec2(x, y))
     }
 
+    /// 反彈方向三軸環的投影點列（真實 3D 平面投影）。
     fn bounce_rings(&self, stage: egui::Rect, center: [f64; 3], len: f64, a: egui::Pos2) -> Vec<(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)> {
         // 三軸環（真實 3D 平面投影，同爆炸圖寫法）。
         let axes = [
@@ -587,6 +595,7 @@ impl App {
         rings
     }
 
+    /// 畫反彈箭頭、三軸環與提示；回傳 pointer 與最接近的環供拖曳判定。
     fn bounce_draw(&self, ctx: &egui::Context, painter: &egui::Painter, a: egui::Pos2, b: egui::Pos2, name: &str,
         rings: &[(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)]) -> (egui::PointerState, Option<usize>) {
         let pointer = ctx.input(|i| i.pointer.clone());
@@ -658,6 +667,7 @@ impl App {
         (pointer, hover_axis)
     }
 
+    /// 拖環旋轉反彈方向草稿，放開寫入 SetPhysics（單筆 Undo）。
     fn bounce_drag(&mut self, ctx: &egui::Context, pointer: &egui::PointerState, hover_axis: Option<usize>, a: egui::Pos2,
         dir: [f64; 3], to_cam: [f64; 3], orig_dir: [f64; 3], setup: &geom::physics::PhysicsSetup, target: &AnimTarget) {
         // 拖環：按下最接近的環開始，角度差繞該軸旋轉（依軸朝向鏡頭與否

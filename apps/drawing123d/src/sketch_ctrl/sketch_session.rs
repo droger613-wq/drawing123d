@@ -373,6 +373,7 @@ impl SketchSession {
         }
     }
 
+    /// 選取工具點擊：單選取代、加選切換，結果只改 session 選取狀態。
     fn click_select(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, add_select: bool) -> SketchClickAction {
         let ents = &sketch.entities;
         let hit = nearest_entity(ents, p, tol).map(|e| entity_id(e).to_owned());
@@ -393,6 +394,7 @@ impl SketchSession {
         SketchClickAction::None
     }
 
+    /// Rect/Circle/Polyline 點擊狀態機：草稿點推進，圖元完成才回傳 commit 動作。
     fn click_shapes_a(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, i18n: &I18n) -> SketchClickAction {
         let ents = &sketch.entities;
         match self.tool {
@@ -466,6 +468,7 @@ impl SketchSession {
         }
     }
 
+    /// Arc3/ArcCenter/Polygon 點擊狀態機（草稿未滿只回提示訊息）。
     fn click_shapes_b(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, i18n: &I18n) -> SketchClickAction {
         let ents = &sketch.entities;
         match self.tool {
@@ -545,6 +548,7 @@ impl SketchSession {
         }
     }
 
+    /// Ellipse/Spline/Trim 點擊狀態機；Trim 直接回傳修剪後圖元集。
     fn click_shapes_c(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, i18n: &I18n) -> SketchClickAction {
         let ents = &sketch.entities;
         match self.tool {
@@ -609,6 +613,7 @@ impl SketchSession {
         }
     }
 
+    /// Extend/Fillet/Offset 編修工具點擊；Offset 兩段式（先選邊再點側）。
     fn click_edit(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, i18n: &I18n) -> SketchClickAction {
         let ents = &sketch.entities;
         match self.tool {

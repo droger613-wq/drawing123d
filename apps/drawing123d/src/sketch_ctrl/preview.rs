@@ -49,6 +49,7 @@ impl SketchSession {
         self.preview_shapes_c(world, cur, out_lines, out_dims, i18n);
     }
 
+    /// 選取工具下標出可拖端點/圓心，選中圖元的點放大（與 drag 判定同組點）。
     fn preview_select_pts(&self, world: DMat4, entities: &[SketchEntity], out_pts: &mut Vec<PointMarker>) {
         let to_w = |p: [f64; 2]| -> Vec3 {
             world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
@@ -81,6 +82,7 @@ impl SketchSession {
         }
     }
 
+    /// 把預覽圖元取樣成橡皮筋線段寫入 overlay 緩衝，不碰文件。
     fn preview_push_ent(&self, world: DMat4, e: &SketchEntity, lines: &mut Vec<ThickLineSegment>) {
         let to_w = |p: [f64; 2]| -> Vec3 {
             world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
@@ -98,6 +100,7 @@ impl SketchSession {
         }
     }
 
+    /// 繪製中預覽（Rect/Circle/Polyline）：橡皮筋與即時尺寸標籤。
     fn preview_shapes_a(&self, world: DMat4, cur: [f64; 2], out_lines: &mut Vec<ThickLineSegment>, out_dims: &mut Vec<DimOverlay>) {
         let to_w = |p: [f64; 2]| -> Vec3 {
             world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
@@ -165,6 +168,7 @@ impl SketchSession {
         }
     }
 
+    /// 繪製中預覽（Arc3/ArcCenter/Polygon）：橡皮筋與即時尺寸標籤。
     fn preview_shapes_b(&self, world: DMat4, cur: [f64; 2], out_lines: &mut Vec<ThickLineSegment>, out_dims: &mut Vec<DimOverlay>, i18n: &I18n) {
         let to_w = |p: [f64; 2]| -> Vec3 {
             world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
@@ -236,6 +240,7 @@ impl SketchSession {
         }
     }
 
+    /// 繪製中預覽（Ellipse/Spline）：橡皮筋與即時尺寸標籤。
     fn preview_shapes_c(&self, world: DMat4, cur: [f64; 2], out_lines: &mut Vec<ThickLineSegment>, out_dims: &mut Vec<DimOverlay>, i18n: &I18n) {
         let to_w = |p: [f64; 2]| -> Vec3 {
             world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
