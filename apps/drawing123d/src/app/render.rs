@@ -237,7 +237,6 @@ impl App {
         }
         instances
     }
-}
 
     pub(crate) fn collect_solid_pick_targets(&self) -> Vec<SolidPickTarget<'_>> {
         self.collect_solid_pick_targets_fallback(false)
@@ -285,5 +284,4 @@ impl App {
             })
             .collect()
     }
-}
 }
