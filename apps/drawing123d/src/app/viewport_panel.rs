@@ -659,11 +659,11 @@ impl App {
     ) {
         let (orig, dir) =
             self.camera.ray_from_screen(local_x, local_y, width, height);
+        if !self.viewport_double_click_edge(
+            pick_filter, local_x, local_y, width, height,
+        ) {
         let solids = self.collect_solid_pick_targets();
         let sketches = self.collect_sketch_pick_targets();
-        if !self.viewport_double_click_edge(
-            pick_filter, local_x, local_y, width, height, &solids,
-        ) {
         if let Some(sh) = pick_sketch(
             orig,
             dir,
@@ -699,8 +699,8 @@ impl App {
         &mut self,
         pick_filter: PickFilter,
         local_x: f32, local_y: f32, width: f32, height: f32,
-        solids: &[SolidPickTarget<'_>],
     ) -> bool {
+        let solids = self.collect_solid_pick_targets();
         if let Some(ep) =
             matches!(pick_filter, PickFilter::Auto | PickFilter::Edge)
                 .then(|| {
@@ -961,7 +961,7 @@ impl App {
         } else {
             self.viewport_click_solid_hit(
                 orig, pick_filter, local_x, local_y, width, height, shift, ctrl,
-                &solids, solid_hit,
+                solid_hit,
             );
         }
         self.fire_armed();
@@ -1003,9 +1003,9 @@ impl App {
         &mut self, orig: Vec3, pick_filter: PickFilter,
         local_x: f32, local_y: f32, width: f32, height: f32,
         shift: bool, ctrl: bool,
-        solids: &[SolidPickTarget<'_>],
         solid_hit: Option<viewport::PickHit>,
     ) {
+        let solids = self.collect_solid_pick_targets();
             let v_hit = matches!(
                 pick_filter,
                 PickFilter::Auto | PickFilter::Vertex
@@ -1052,7 +1052,6 @@ impl App {
 
             if let Some(ph) = hole_hit {
                 self.select_picked_hole(ph);
-            } else if let Some(vp) = v_hit
         } else if let Some(vp) = v_hit
             && (pick_filter == PickFilter::Vertex
                 || solid_hit.as_ref().is_none_or(|so| {
@@ -1079,74 +1078,69 @@ impl App {
     }
 
     fn viewport_click_vertex_hit(&mut self, vp: viewport::subpick::VertexPick) {
-            && (pick_filter == PickFilter::Vertex
-                || solid_hit.as_ref().is_none_or(|so| {
-                    (vp.point - orig).length() <= so.distance + 2.5
-                }))
-        {
-            self.toggle_select(&vp.top_id, false);
-            self.sub_sel = Some(SubSelection::Vertex {
-                solid_id: vp.solid_id,
-                top_id: vp.top_id,
-                point: vp.point,
-            });
-            self.set_ok(self.tr_args(
-                "msg.select.vertex",
-                &[
-                    ("x", &format!("{:.1}", vp.point.x)),
-                    ("y", &format!("{:.1}", vp.point.y)),
-                    ("z", &format!("{:.1}", vp.point.z)),
-                ],
-            ));
+        self.toggle_select(&vp.top_id, false);
+        self.sub_sel = Some(SubSelection::Vertex {
+            solid_id: vp.solid_id,
+            top_id: vp.top_id,
+            point: vp.point,
+        });
+        self.set_ok(self.tr_args(
+            "msg.select.vertex",
+            &[
+                ("x", &format!("{:.1}", vp.point.x)),
+                ("y", &format!("{:.1}", vp.point.y)),
+                ("z", &format!("{:.1}", vp.point.z)),
+            ],
+        ));
     }
 
     fn viewport_click_edge_hit(&mut self, ep: viewport::subpick::EdgePick, shift: bool) {
-            let p3 = [
-                ep.point.x as f64,
-                ep.point.y as f64,
-                ep.point.z as f64,
-            ];
-            if shift
-                && let Some(SubSelection::Edges {
-                    solid_id,
-                    top_id,
-                    edges,
-                    points,
-                }) = &mut self.sub_sel
-                && *solid_id == ep.solid_id
+        let p3 = [
+            ep.point.x as f64,
+            ep.point.y as f64,
+            ep.point.z as f64,
+        ];
+        if shift
+            && let Some(SubSelection::Edges {
+                solid_id,
+                top_id,
+                edges,
+                points,
+            }) = &mut self.sub_sel
+            && *solid_id == ep.solid_id
+        {
+            if let Some(pos) =
+                edges.iter().position(|x| *x == ep.edge_index)
             {
-                if let Some(pos) =
-                    edges.iter().position(|x| *x == ep.edge_index)
-                {
-                    edges.remove(pos);
-                    if pos < points.len() {
-                        points.remove(pos);
-                    }
-                } else {
-                    edges.push(ep.edge_index);
-                    points.push(p3);
+                edges.remove(pos);
+                if pos < points.len() {
+                    points.remove(pos);
                 }
-                let sorted = sorted_unique_u32(std::mem::take(edges));
-                let msg = self.i18n.t_args(
-                    "msg.select.edges",
-                    &[("count", &sorted.len().to_string())],
-                );
-                *edges = sorted;
-                let _ = top_id;
-                self.set_ok(msg);
             } else {
-                self.toggle_select(&ep.top_id, false);
-                self.sub_sel = Some(SubSelection::Edges {
-                    solid_id: ep.solid_id,
-                    top_id: ep.top_id,
-                    edges: vec![ep.edge_index],
-                    points: vec![p3],
-                });
-                self.set_ok(self.tr_args(
-                    "msg.select.edge",
-                    &[("index", &ep.edge_index.to_string())],
-                ));
+                edges.push(ep.edge_index);
+                points.push(p3);
             }
+            let sorted = sorted_unique_u32(std::mem::take(edges));
+            let msg = self.i18n.t_args(
+                "msg.select.edges",
+                &[("count", &sorted.len().to_string())],
+            );
+            *edges = sorted;
+            let _ = top_id;
+            self.set_ok(msg);
+        } else {
+            self.toggle_select(&ep.top_id, false);
+            self.sub_sel = Some(SubSelection::Edges {
+                solid_id: ep.solid_id,
+                top_id: ep.top_id,
+                edges: vec![ep.edge_index],
+                points: vec![p3],
+            });
+            self.set_ok(self.tr_args(
+                "msg.select.edge",
+                &[("index", &ep.edge_index.to_string())],
+            ));
+        }
     }
 }
 

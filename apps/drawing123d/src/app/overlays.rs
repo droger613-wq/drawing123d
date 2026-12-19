@@ -366,9 +366,9 @@ impl App {
             ss.build_preview(
                 world,
                 shown,
-                &mut thick_lines,
-                &mut point_markers,
-                &mut dim_overlays,
+                thick_lines,
+                point_markers,
+                dim_overlays,
                 &self.i18n,
             );
         }
@@ -849,5 +849,5 @@ fn overlay_entity_color(
             ([0.08, 0.38, 0.86, 0.96], 2.4)
         } else {
             ([0.16, 0.44, 0.78, 0.88], 1.8)
-        };
+        }
 }
