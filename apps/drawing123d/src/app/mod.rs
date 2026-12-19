@@ -1,5 +1,7 @@
 //! App 模組：狀態（state）與依領域分檔的 impl App。
 //! main.rs 只留進入點與組裝；外部路徑 crate::App 等由 main.rs 重新匯出保持不變。
+//! 各檔檔頭 import 只留該檔實際用到的名稱：import 清單就是相依邊界，
+//! 不要再貼整包 root import，否則 warning 噪音會掩蓋真正的未用相依。
 
 mod feature;
 mod files;
