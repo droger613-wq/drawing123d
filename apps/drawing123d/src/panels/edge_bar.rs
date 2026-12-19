@@ -9,6 +9,8 @@ use glam::Vec3;
 use ui_kit::icons::{tool_tile, Icons, Tile};
 
 impl App {
+    // 邊／頂點子選取時的浮動列；與情境列互斥顯示，
+    // 網格體不進這裡（三角邊不是 B-rep 邊，見 is_mesh_node）。
     pub(super) fn edge_bar_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let (anchor, tag, has_edges) = match &self.sub_sel {
             Some(SubSelection::Edges { edges, points, .. }) => (

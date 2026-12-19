@@ -19,6 +19,8 @@ impl App {
             && self.feature_session.is_none()
     }
 
+    // 縮放是暫態預覽：欄位改動即時套到畫面，確認才寫回 Command；
+    // 取消要還原原尺寸，所以 ScaleState 留著原始 size/pivot。
     pub(super) fn scale_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         if !self.scale_panel_open() {
             self.panels.scale = None;

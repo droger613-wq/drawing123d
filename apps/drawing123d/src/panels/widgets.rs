@@ -16,6 +16,8 @@ pub(super) fn fmt(v: f64) -> String {
 
 
 /// 面板內的數值欄位：輸入當下即生效，中文輸入法的全形數字自動轉半形。
+// 即時欄位與 ui-kit 的 num_field 不同：這裡輸入當下就生效（預覽即時變），
+// 不等 Enter；解析失敗就維持舊值，不跳錯誤。
 pub(super) fn live_field(
     ui: &mut Ui,
     buf: &mut String,
@@ -102,6 +104,8 @@ pub(crate) fn hint_text(ui: &mut Ui, text: impl Into<String>) {
     ui.label(RichText::new(text.into()).size(12.0).color(LIGHT_CAD.muted));
 }
 
+// 所有下方面板共用同一個浮動容器，位置與邊距一致，
+// 面板之間切換時不會跳位。
 pub(crate) fn bottom_area(ctx: &Context, id: &'static str, stage: Rect, add: impl FnOnce(&mut Ui)) {
     egui::Area::new(Id::unique(id))
         .order(Order::Middle)

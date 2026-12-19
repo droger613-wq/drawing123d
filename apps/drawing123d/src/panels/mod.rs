@@ -2,6 +2,8 @@
 //! 狀態列、訊息浮窗，以及爆炸圖浮動視窗（滑桿＋場景物件樹與屬性）。
 //! 版面與文字對齊 V16 `appBase.ts`、`appTools.ts`、`appScale.ts`。
 
+// 邊界：state 放型別、widgets/labels 放共用小件，其餘一檔一個下方介面；
+// 對外路徑（crate::panels::*）由下方重新匯出維持，main.rs 不用改。
 mod context_bar;
 mod edge_bar;
 mod labels;

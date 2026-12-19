@@ -13,6 +13,8 @@ pub(crate) fn node_label(node: &SceneNode, i18n: &I18n) -> String {
     }
 }
 
+// 圖示與種類文字的對應集中一處，情境列與物件樹共用，
+// 新增幾何種類時只改這裡。
 pub(super) fn node_icon<'a>(node: &SceneNode, i18n: &'a I18n) -> (&'static str, &'a str) {
     match node {
         SceneNode::Group(_) => ("group", i18n.t("panel.node.group")),

@@ -65,6 +65,8 @@ pub(super) fn est_tile_width(label: &str, min_width: f32, font_size: f32) -> f32
 }
 
 #[derive(Clone, Copy, PartialEq)]
+// 情境列動作分兩類：Run 直接執行 chrome 的 Act，其餘是需要本模組
+// 狀態判斷的特殊流程（編輯草圖、變零件）。
 enum Ctx {
     Run(Act),
     EditSketch,
@@ -129,6 +131,8 @@ pub(super) fn is_mesh_node(single: Option<&SceneNode>) -> bool {
 impl App {
     // ---------- 情境工具列與實體邊浮動列 ----------
 
+    // 入口清單的唯一來源：依選取狀態組裝，不可用的項目灰顯保留，
+    // 不整顆消失（UI 入口常駐原則）；順序即畫面順序。
     fn context_items(&self) -> Vec<Option<Item>> {
         let sel = &self.session.selection;
         let n = sel.len();
@@ -450,6 +454,7 @@ impl App {
         v
     }
 
+    // 窄寬先縮 tile、再換行，全部入口保持可見可點，不做水平捲動。
     pub(super) fn context_bar_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         if self.session.selection.is_empty()
             || self.sketch_session.is_some()

@@ -15,6 +15,7 @@ use viewport_egui::NavMode;
 impl App {
     // ---------- 狀態列與訊息 ----------
 
+    // 狀態列提示依目前模式組裝：放置、草圖、選取各給下一步操作說明。
     fn status_hint(&self) -> String {
         if let Some(a) = self.input.armed {
             return self.i18n.t_args(
@@ -307,6 +308,8 @@ impl App {
     }
 
     /// 畫面下方的所有浮動控制項。
+    // 下方介面總組裝：放置／縮放／情境列／排列／浮窗的顯示順序與互斥在這裡定，
+    // 進入草圖或特徵編輯時先結束放置，避免兩套暫態打架。
     pub(crate) fn bottom_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         // 進入草圖或特徵編輯時結束放置
         if self.sketch_session.is_some()

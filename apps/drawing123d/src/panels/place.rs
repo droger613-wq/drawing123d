@@ -42,6 +42,8 @@ pub(super) fn placement_transform(point: DVec3, normal: DVec3, grid: f64) -> Tra
 impl App {
     // ---------- 放置基本形體 ----------
 
+    // 進入放置：帶入上次尺寸（dims），滑鼠移動只更新預覽姿態，
+    // 點下才建實體；Esc 或切工具取消，不留半成品。
     pub(crate) fn start_place(&mut self, kind: PlaceKind) {
         self.session.selection.clear();
         self.sub_sel = None;
@@ -138,6 +140,8 @@ impl App {
         }
     }
 
+    // 落點確認：參數先驗證，過了才走 Command（單一 Undo 步），
+    // 失敗只跳訊息、保留放置狀態讓使用者改欄位。
     pub(crate) fn place_commit(&mut self) {
         let Some(p) = &self.panels.place else { return };
         if let Err(e) = p.kind.validate_params(&p.params) {
@@ -251,6 +255,7 @@ impl App {
         })
     }
 
+    // 參數面板與預覽同源（同一份 params），欄位改動即時反映在滑鼠下預覽。
     pub(super) fn place_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let Some(mut p) = self.panels.place.take() else {
             return;

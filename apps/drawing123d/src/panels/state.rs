@@ -11,6 +11,8 @@ use web_time::Instant;
 /// 實體螺紋下拉與螺孔下拉項目一致。
 
 /// 正在放置基本形體：下方面板的欄位與滑鼠下的預覽位置。
+// 放置中的暫態：參數與輸入 buffer 分開存，buffer 是顯示字串、params 是數值，
+// 改欄位即時更新預覽，確認落點才走 Command 建實體（可 Undo）。
 pub struct PlaceState {
     pub kind: PlaceKind,
     pub(super) unit_rev: u64,
@@ -49,6 +51,7 @@ pub(crate) fn param_label_key(zh: &str) -> Option<&'static str> {
 
 /// 下方面板正在放置的東西：基本形體或基本平面。
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+// 形體與基本平面共用同一套放置流程，差異只在參數定義與落點後的建構方式。
 pub enum PlaceKind {
     Prim(PrimKind),
     Face(FacePrimKind),
@@ -108,6 +111,8 @@ pub(super) struct ScaleState {
 }
 
 #[derive(Default)]
+// 下方介面的全部暫態集中一處；dims 記住每種形體上次用的尺寸，
+// 下次放置沿用，不必重打。
 pub struct PanelState {
     pub place: Option<PlaceState>,
     pub(super) dims: HashMap<PlaceKind, BTreeMap<String, f64>>,
