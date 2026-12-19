@@ -538,8 +538,7 @@ pub enum NavMode {
     Orbit,
     Zoom,
 }
-
-pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_>) -> Vec<ViewportEvent> {
+pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, mut params: ViewportParams<'_>) -> Vec<ViewportEvent> {
     let mut events = Vec::new();
     let now_sec = ui.input(|i| i.time);
     if camera.step_anim(now_sec) {
@@ -549,6 +548,32 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
     let rect = params.rect;
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
 
+    let (new_meshes, active_keys) = sync_new_meshes(&mut params);
+    let (arrow_tuples, arrow_axes) =
+        add_paint_callback(ui, camera, &mut params, rect, new_meshes, active_keys);
+    let pointer_in_cube = handle_viewcube(ui, camera, rect, now_sec, &params);
+    paint_overlays(ui, camera, rect, &params);
+    let has_multi_touch = handle_camera_ops(ui, camera, rect, &resp, pointer_in_cube);
+    if let Some(nav) = &params.nav {
+        handle_nav(ui, camera, rect, &resp, pointer_in_cube, !has_multi_touch, nav);
+        return events;
+    }
+    let (suppress_scene_click, alt_held) = handle_pointer_events(
+        ui, camera, rect, &resp, &params, pointer_in_cube, has_multi_touch,
+        &arrow_tuples, &arrow_axes, &mut events,
+    );
+    if !suppress_scene_click {
+        scene_drag_events(ui, rect, &resp, pointer_in_cube, alt_held, &mut events);
+    }
+    if !suppress_scene_click && !pointer_in_cube {
+        click_events(ui, rect, &resp, &mut events);
+    }
+    events
+}
+
+fn sync_new_meshes(
+    params: &mut ViewportParams<'_>,
+) -> (Vec<(String, DisplayMesh)>, HashSet<String>) {
     let mut new_meshes = Vec::new();
     let mut active_keys = HashSet::new();
     for inst in &params.instances {
@@ -561,7 +586,17 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         }
     }
     params.uploaded.retain(|k| active_keys.contains(k));
+    (new_meshes, active_keys)
+}
 
+fn add_paint_callback(
+    ui: &mut Ui,
+    camera: &Camera,
+    params: &mut ViewportParams<'_>,
+    rect: Rect,
+    new_meshes: Vec<(String, DisplayMesh)>,
+    active_keys: HashSet<String>,
+) -> (Vec<(glam::Vec3, glam::Vec3, f32)>, Vec<Option<usize>>) {
     let ppp = ui.ctx().pixels_per_point();
     let w_px = (rect.width() * ppp).round().max(1.0) as u32;
     let h_px = (rect.height() * ppp).round().max(1.0) as u32;
@@ -581,20 +616,29 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
             environment: params.environment,
             background: params.background,
             ssao: params.ssao,
-            instances: Arc::new(params.instances),
+            instances: Arc::new(std::mem::take(&mut params.instances)),
             gizmo: params.gizmo,
-            face_highlights: Arc::new(params.face_highlights),
-            sketch_fills: Arc::new(params.sketch_fills),
-            thick_lines: Arc::new(params.thick_lines),
-            point_markers: Arc::new(params.point_markers),
-            feature_arrow: params.feature_arrow,
+            face_highlights: Arc::new(std::mem::take(&mut params.face_highlights)),
+            sketch_fills: Arc::new(std::mem::take(&mut params.sketch_fills)),
+            thick_lines: Arc::new(std::mem::take(&mut params.thick_lines)),
+            point_markers: Arc::new(std::mem::take(&mut params.point_markers)),
+            feature_arrow: std::mem::take(&mut params.feature_arrow),
             new_meshes: Arc::new(new_meshes),
             active_keys: Arc::new(active_keys),
-            capture: params.capture,
+            capture: params.capture.take(),
         },
     );
     ui.painter().add(cb);
+    (arrow_tuples, arrow_axes)
+}
 
+fn handle_viewcube(
+    ui: &mut Ui,
+    camera: &mut Camera,
+    rect: Rect,
+    now_sec: f64,
+    params: &ViewportParams<'_>,
+) -> bool {
     // 右上角 3D ViewCube 與主視圖按鈕（分配於視口之後，確保優先接收指標事件）
     let mut pointer_in_cube = false;
     if rect.width() > 165.0 && rect.height() > 150.0 {
@@ -645,7 +689,10 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         paint_home_button(ui.painter(), home_rect, home_hovered);
         paint_viewcube(ui.painter(), cube_rect, camera, hover_quad, hover_face, &params.cube_labels);
     }
+    pointer_in_cube
+}
 
+fn paint_overlays(ui: &mut Ui, camera: &Camera, rect: Rect, params: &ViewportParams<'_>) {
     // 尺寸輔助線與吸附標記
     for dim in params.dim_overlays {
         paint_dim_overlay(ui.painter(), rect, camera, dim);
@@ -659,7 +706,15 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
     if let Some(hit) = params.snap_hit {
         paint_snap_marker(ui.painter(), rect, hit, &params.snap_labels);
     }
+}
 
+fn handle_camera_ops(
+    ui: &mut Ui,
+    camera: &mut Camera,
+    rect: Rect,
+    resp: &egui::Response,
+    pointer_in_cube: bool,
+) -> bool {
     // 視口相機操作與 Gizmo / 物件點選互動
     let multi_touch = ui.input(|i| i.multi_touch());
     if let Some(mt) = multi_touch
@@ -688,9 +743,19 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         let d = resp.drag_delta();
         camera.pan(d.x, d.y, rect.height());
     }
+    multi_touch.is_some()
+}
 
-    if let Some(nav) = params.nav {
-        if multi_touch.is_none() && resp.dragged_by(PointerButton::Primary) && !pointer_in_cube {
+fn handle_nav(
+    ui: &mut Ui,
+    camera: &mut Camera,
+    rect: Rect,
+    resp: &egui::Response,
+    pointer_in_cube: bool,
+    no_multi_touch: bool,
+    nav: &NavMode,
+) {
+        if no_multi_touch && resp.dragged_by(PointerButton::Primary) && !pointer_in_cube {
             let d = resp.drag_delta();
             match nav {
                 NavMode::Pan => camera.pan(d.x, d.y, rect.height()),
@@ -705,16 +770,49 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
                 NavMode::Zoom => CursorIcon::ZoomIn,
             });
         }
-        return events;
-    }
+}
 
-    let mut suppress_scene_click = params.gizmo_dragging || params.feature_arrow_dragging || multi_touch.is_some();
+fn handle_pointer_events(
+    ui: &mut Ui,
+    camera: &Camera,
+    rect: Rect,
+    resp: &egui::Response,
+    params: &ViewportParams<'_>,
+    pointer_in_cube: bool,
+    has_multi_touch: bool,
+    arrow_tuples: &[(glam::Vec3, glam::Vec3, f32)],
+    arrow_axes: &[Option<usize>],
+    events: &mut Vec<ViewportEvent>,
+) -> (bool, bool) {
+    let mut suppress_scene_click = params.gizmo_dragging || params.feature_arrow_dragging || has_multi_touch;
     let primary_pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Primary));
     let primary_down = ui.input(|i| i.pointer.primary_down());
     let primary_released = ui.input(|i| i.pointer.button_released(PointerButton::Primary));
     let alt_held = ui.input(|i| i.modifiers.alt);
     let hover_pos = ui.input(|i| i.pointer.hover_pos());
+    let dragging = drag_move_events(
+        ui, rect, params, primary_down, primary_released, alt_held, events);
+    if !dragging && !pointer_in_cube {
+        if press_pick(
+            camera, rect, resp, params, primary_pressed, hover_pos,
+            arrow_tuples, arrow_axes, events,
+        ) {
+            suppress_scene_click = true;
+        }
+        hover_events(ui, camera, rect, resp, params, hover_pos, arrow_tuples, events);
+    }
+    (suppress_scene_click, alt_held)
+}
 
+fn drag_move_events(
+    ui: &mut Ui,
+    rect: Rect,
+    params: &ViewportParams<'_>,
+    primary_down: bool,
+    primary_released: bool,
+    alt_held: bool,
+    events: &mut Vec<ViewportEvent>,
+) -> bool {
     if params.feature_arrow_dragging {
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         if primary_down
@@ -730,6 +828,7 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         if primary_released || !primary_down {
             events.push(ViewportEvent::FeatureArrowDragEnd);
         }
+        true
     } else if params.gizmo_dragging {
         if primary_down
             && let Some(pos) = ui.input(|i| i.pointer.latest_pos())
@@ -745,124 +844,162 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, params: ViewportParams<'_
         if primary_released || !primary_down {
             events.push(ViewportEvent::GizmoDragEnd);
         }
-    } else if !pointer_in_cube {
-        if primary_pressed
-            && resp.hovered()
-            && let Some(pos) = resp.interact_pointer_pos().or(hover_pos)
-            && rect.contains(pos)
+        true
+    } else {
+        false
+    }
+}
+
+fn press_pick(
+    camera: &Camera,
+    rect: Rect,
+    resp: &egui::Response,
+    params: &ViewportParams<'_>,
+    primary_pressed: bool,
+    hover_pos: Option<Pos2>,
+    arrow_tuples: &[(glam::Vec3, glam::Vec3, f32)],
+    arrow_axes: &[Option<usize>],
+    events: &mut Vec<ViewportEvent>,
+) -> bool {
+    let mut picked = false;
+    if primary_pressed
+        && resp.hovered()
+        && let Some(pos) = resp.interact_pointer_pos().or(hover_pos)
+        && rect.contains(pos)
+    {
+        let lx = pos.x - rect.left();
+        let ly = pos.y - rect.top();
+        if let Some(idx) = pick_feature_arrows(camera, rect.width(), rect.height(), lx, ly, arrow_tuples) {
+            picked = true;
+            events.push(ViewportEvent::FeatureArrowPress {
+                axis: arrow_axes[idx],
+                local_x: lx,
+                local_y: ly,
+                width: rect.width(),
+                height: rect.height(),
+            });
+        } else if let Some(g) = params.gizmo
+            && g.visible
         {
-            let lx = pos.x - rect.left();
-            let ly = pos.y - rect.top();
-            if let Some(idx) = pick_feature_arrows(camera, rect.width(), rect.height(), lx, ly, &arrow_tuples) {
-                suppress_scene_click = true;
-                events.push(ViewportEvent::FeatureArrowPress {
-                    axis: arrow_axes[idx],
+            let (orig, dir) = camera.ray_from_screen(lx, ly, rect.width(), rect.height());
+            if let Some(handle) = pick_gizmo(orig, dir, g.center, g.scale, g.mode) {
+                picked = true;
+                events.push(ViewportEvent::GizmoPress {
+                    handle,
                     local_x: lx,
                     local_y: ly,
                     width: rect.width(),
                     height: rect.height(),
                 });
-            } else if let Some(g) = params.gizmo
-                && g.visible
-            {
-                let (orig, dir) = camera.ray_from_screen(lx, ly, rect.width(), rect.height());
-                if let Some(handle) = pick_gizmo(orig, dir, g.center, g.scale, g.mode) {
-                    suppress_scene_click = true;
-                    events.push(ViewportEvent::GizmoPress {
-                        handle,
-                        local_x: lx,
-                        local_y: ly,
-                        width: rect.width(),
-                        height: rect.height(),
-                    });
-                }
             }
         }
+    }
+    picked
+}
 
-        if let Some(pos) = hover_pos
-            && rect.contains(pos)
-            && resp.hovered()
+fn hover_events(
+    ui: &mut Ui,
+    camera: &Camera,
+    rect: Rect,
+    resp: &egui::Response,
+    params: &ViewportParams<'_>,
+    hover_pos: Option<Pos2>,
+    arrow_tuples: &[(glam::Vec3, glam::Vec3, f32)],
+    events: &mut Vec<ViewportEvent>,
+) {
+    if let Some(pos) = hover_pos
+        && rect.contains(pos)
+        && resp.hovered()
+    {
+        let lx = pos.x - rect.left();
+        let ly = pos.y - rect.top();
+        let hover_arrow = pick_feature_arrows(camera, rect.width(), rect.height(), lx, ly, arrow_tuples);
+        let hit_arrow = hover_arrow.is_some();
+        events.push(ViewportEvent::FeatureArrowHover(hover_arrow));
+        let mut hit_handle = None;
+        if !hit_arrow
+            && let Some(g) = params.gizmo
+            && g.visible
         {
-            let lx = pos.x - rect.left();
-            let ly = pos.y - rect.top();
-            let hover_arrow = pick_feature_arrows(camera, rect.width(), rect.height(), lx, ly, &arrow_tuples);
-            let hit_arrow = hover_arrow.is_some();
-            events.push(ViewportEvent::FeatureArrowHover(hover_arrow));
-            let mut hit_handle = None;
-            if !hit_arrow
-                && let Some(g) = params.gizmo
-                && g.visible
-            {
-                let (orig, dir) = camera.ray_from_screen(lx, ly, rect.width(), rect.height());
-                hit_handle = pick_gizmo(orig, dir, g.center, g.scale, g.mode);
-            }
-            events.push(ViewportEvent::GizmoHover(hit_handle));
-            if hit_arrow || hit_handle.is_some() {
-                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-            } else {
-                if params.crosshair_cursor {
-                    ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
-                }
-                events.push(ViewportEvent::HoverMove {
-                    local_x: lx,
-                    local_y: ly,
-                    width: rect.width(),
-                    height: rect.height(),
-                });
-            }
+            let (orig, dir) = camera.ray_from_screen(lx, ly, rect.width(), rect.height());
+            hit_handle = pick_gizmo(orig, dir, g.center, g.scale, g.mode);
+        }
+        events.push(ViewportEvent::GizmoHover(hit_handle));
+        if hit_arrow || hit_handle.is_some() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         } else {
-            events.push(ViewportEvent::FeatureArrowHover(None));
-            events.push(ViewportEvent::GizmoHover(None));
-            events.push(ViewportEvent::HoverLeave);
-        }
-    }
-
-    if !suppress_scene_click {
-        let local = |p: Pos2| (p.x - rect.left(), p.y - rect.top());
-        if !pointer_in_cube
-            && resp.drag_started_by(PointerButton::Primary)
-            && let Some(origin) = ui.input(|i| i.pointer.press_origin())
-        {
-            let (local_x, local_y) = local(origin);
-            let additive = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-            events.push(ViewportEvent::SceneDragStart { local_x, local_y, width: rect.width(), height: rect.height(), additive });
-        }
-        if resp.dragged_by(PointerButton::Primary)
-            && let Some(p) = ui.input(|i| i.pointer.latest_pos())
-        {
-            let (local_x, local_y) = local(p);
-            events.push(ViewportEvent::SceneDragMove { local_x, local_y, width: rect.width(), height: rect.height(), alt: alt_held });
-        }
-        if resp.drag_stopped_by(PointerButton::Primary) {
-            events.push(ViewportEvent::SceneDragEnd);
-        }
-    }
-
-    if !suppress_scene_click && !pointer_in_cube {
-        if resp.double_clicked_by(PointerButton::Primary)
-            && let Some(pos) = resp.interact_pointer_pos()
-        {
-            events.push(ViewportEvent::DoubleClicked {
-                local_x: pos.x - rect.left(),
-                local_y: pos.y - rect.top(),
+            if params.crosshair_cursor {
+                ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            }
+            events.push(ViewportEvent::HoverMove {
+                local_x: lx,
+                local_y: ly,
                 width: rect.width(),
                 height: rect.height(),
             });
-        } else if resp.clicked_by(PointerButton::Primary)
-            && let Some(pos) = resp.interact_pointer_pos()
-        {
-            let shift = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-            events.push(ViewportEvent::Clicked {
-                local_x: pos.x - rect.left(),
-                local_y: pos.y - rect.top(),
-                width: rect.width(),
-                height: rect.height(),
-                shift,
-            });
         }
+    } else {
+        events.push(ViewportEvent::FeatureArrowHover(None));
+        events.push(ViewportEvent::GizmoHover(None));
+        events.push(ViewportEvent::HoverLeave);
     }
+}
 
-    events
+fn scene_drag_events(
+    ui: &mut Ui,
+    rect: Rect,
+    resp: &egui::Response,
+    pointer_in_cube: bool,
+    alt_held: bool,
+    events: &mut Vec<ViewportEvent>,
+) {
+    let local = |p: Pos2| (p.x - rect.left(), p.y - rect.top());
+    if !pointer_in_cube
+        && resp.drag_started_by(PointerButton::Primary)
+        && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+    {
+        let (local_x, local_y) = local(origin);
+        let additive = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+        events.push(ViewportEvent::SceneDragStart { local_x, local_y, width: rect.width(), height: rect.height(), additive });
+    }
+    if resp.dragged_by(PointerButton::Primary)
+        && let Some(p) = ui.input(|i| i.pointer.latest_pos())
+    {
+        let (local_x, local_y) = local(p);
+        events.push(ViewportEvent::SceneDragMove { local_x, local_y, width: rect.width(), height: rect.height(), alt: alt_held });
+    }
+    if resp.drag_stopped_by(PointerButton::Primary) {
+        events.push(ViewportEvent::SceneDragEnd);
+    }
+}
+
+fn click_events(
+    ui: &mut Ui,
+    rect: Rect,
+    resp: &egui::Response,
+    events: &mut Vec<ViewportEvent>,
+) {
+    if resp.double_clicked_by(PointerButton::Primary)
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        events.push(ViewportEvent::DoubleClicked {
+            local_x: pos.x - rect.left(),
+            local_y: pos.y - rect.top(),
+            width: rect.width(),
+            height: rect.height(),
+        });
+    } else if resp.clicked_by(PointerButton::Primary)
+        && let Some(pos) = resp.interact_pointer_pos()
+    {
+        let shift = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+        events.push(ViewportEvent::Clicked {
+            local_x: pos.x - rect.left(),
+            local_y: pos.y - rect.top(),
+            width: rect.width(),
+            height: rect.height(),
+            shift,
+        });
+    }
 }
 
 #[cfg(test)]
