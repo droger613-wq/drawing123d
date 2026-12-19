@@ -1,3 +1,7 @@
+//! Session 整合測試：以 Command 驅動完整建模流程，驗證 Undo/Redo、
+//! 選取與文件狀態的一致性。用 `use super::*` 是因為要檢查 history、
+//! selection 等 crate 內部狀態，不只公開 API 的回傳值。
+
 use super::*;
 use drawing123d_engine::direct::OcctManifoldKernel;
 

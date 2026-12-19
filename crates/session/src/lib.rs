@@ -1,5 +1,7 @@
 //! L4 中央指令註冊表與工作階段（Everything is a Command）。
 //! 所有建模修改一律經由 Command 執行並記錄 Undo/Redo，支援 GUI、CLI 與未來的無頭／AI 驅動。
+//! 測試獨立成 `tests.rs`（佔原檔一半以上）：先搬走，後續 exec 拆分
+//! 的 diff 才只剩本體搬移、可逐行核對。lib 本體仍待下一批拆分。
 use doc::annot::AnnotationKind;
 use doc::pattern::Pattern;
 use doc::{
