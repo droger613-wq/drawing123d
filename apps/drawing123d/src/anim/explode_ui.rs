@@ -9,6 +9,28 @@ use geom::anim::ActionKind;
 use session::Command;
 use ui_kit::{LIGHT_CAD, num_field_value};
 
+/// 爆炸箭頭 overlay 一幀的繪製資料（根部/方向已含目前百分比與拖曳草稿）。
+struct ExplodeDrawn {
+    aid: Option<String>,
+    id: String,
+    name: String,
+    root: [f64; 3],
+    dir: [f64; 3],
+    dist: f64,
+    len: f64,
+    a: egui::Pos2,
+    b: egui::Pos2,
+    selected: bool,
+}
+
+/// 爆炸轉動畫的產生方式（新段落／加入目前段落／依新設定重新產生）。
+#[derive(PartialEq)]
+enum ExplodeToolAct {
+    New,
+    Append,
+    Regen,
+}
+
 impl App {
     /// 爆炸方向箭頭開關與清單（0.33.5）：顯示每件的移動方向，點選後可在
     /// 畫面上點原點用三軸環改方向，或在這裡用 XYZ 欄位改。
@@ -117,32 +139,47 @@ impl App {
                 egui::Id::new("explode_arrows_overlay"),
             ))
             .with_clip_rect(stage);
-        let to_screen = |app: &Self, p: [f64; 3]| -> Option<egui::Pos2> {
-            app.camera
-                .world_to_screen(
-                    glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
-                    stage.width(),
-                    stage.height(),
-                )
-                .map(|[x, y]| stage.min + egui::vec2(x, y))
-        };
         let pointer = ctx.input(|i| i.pointer.clone());
         // 拖曳中的方向草稿：選取箭頭即時以草稿方向顯示。
         let draft_dir = self.anim.explode_ring_drag.map(|(_, _, d)| d);
-        struct Drawn {
-            aid: Option<String>,
-            id: String,
-            name: String,
-            root: [f64; 3],
-            dir: [f64; 3],
-            dist: f64,
-            len: f64,
-            a: egui::Pos2,
-            b: egui::Pos2,
-            selected: bool,
-        }
-        let mut drawn: Vec<Drawn> = Vec::new();
-        for (aid, id, name, pos, dir, dist, _) in &arrows {
+        let drawn = self.explode_drawn(stage, &arrows, percent, draft_dir);
+        let sel = drawn.iter().find(|d| d.selected);
+        let rings = self.explode_rings(stage, sel);
+        // 滑鼠最接近的環（按下或懸停時加粗提示）。
+        let hover_axis = pointer.interact_pos().and_then(|p| {
+            rings
+                .iter()
+                .map(|(axis, _, _, pts, _)| {
+                    let d = pts
+                        .windows(2)
+                        .map(|w| seg_dist(p, w[0], w[1]))
+                        .fold(f32::INFINITY, f32::min);
+                    (*axis, d)
+                })
+                .filter(|(_, d)| *d <= 10.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(axis, _)| axis)
+        });
+        let dragging_axis = self.anim.explode_ring_drag.map(|(a, _, _)| a);
+        self.explode_draw(&painter, &drawn, sel, &rings, hover_axis, dragging_axis);
+        self.explode_drag_click(ctx, &pointer, sel, hover_axis, &arrows, &drawn);
+    }
+
+    /// 世界座標轉舞台座標（與反彈方向箭頭同一套投影）。
+    fn explode_to_screen(&self, stage: egui::Rect, p: [f64; 3]) -> Option<egui::Pos2> {
+        self.camera
+            .world_to_screen(
+                glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
+                stage.width(),
+                stage.height(),
+            )
+            .map(|[x, y]| stage.min + egui::vec2(x, y))
+    }
+
+    /// 算每支爆炸箭頭本幀的根部/尖端（百分比位置＋拖曳草稿方向）。
+    fn explode_drawn(&self, stage: egui::Rect, arrows: &[(Option<String>, String, String, [f64; 3], [f64; 3], f64, bool)], percent: f64, draft_dir: Option<[f64; 3]>) -> Vec<ExplodeDrawn> {
+        let mut drawn: Vec<ExplodeDrawn> = Vec::new();
+        for (aid, id, name, pos, dir, dist, _) in arrows {
             let selected =
                 self.anim.explode_arrow_sel.as_ref() == Some(&(aid.clone(), id.clone()));
             let dir = if selected {
@@ -161,10 +198,10 @@ impl App {
                 root[1] + dir[1] * len,
                 root[2] + dir[2] * len,
             ];
-            let (Some(a), Some(b)) = (to_screen(self, root), to_screen(self, tip)) else {
+            let (Some(a), Some(b)) = (self.explode_to_screen(stage, root), self.explode_to_screen(stage, tip)) else {
                 continue;
             };
-            drawn.push(Drawn {
+            drawn.push(ExplodeDrawn {
                 aid: aid.clone(),
                 id: id.clone(),
                 name: name.clone(),
@@ -177,13 +214,17 @@ impl App {
                 selected,
             });
         }
+        drawn
+    }
+
+    /// 選取件三軸環的投影點列；拖曳判定優先於點選箭頭。
+    fn explode_rings(&self, stage: egui::Rect, sel: Option<&ExplodeDrawn>) -> Vec<(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)> {
         // 選取件的三軸環（真實平面投影）先算好，拖曳判定優先於點選箭頭。
         let axes = [
             (0usize, Color32::from_rgb(0xD9, 0x3A, 0x2B), "X"),
             (1usize, Color32::from_rgb(0x1E, 0x9E, 0x4A), "Y"),
             (2usize, Color32::from_rgb(0x2B, 0x6C, 0xD9), "Z"),
         ];
-        let sel = drawn.iter().find(|d| d.selected);
         let mut rings: Vec<(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)> =
             Vec::new();
         if let Some(sel) = sel {
@@ -202,7 +243,7 @@ impl App {
                         sel.root[1] + radius * (t.cos() * u[1] + t.sin() * v[1]),
                         sel.root[2] + radius * (t.cos() * u[2] + t.sin() * v[2]),
                     ];
-                    if let Some(sp) = to_screen(self, p) {
+                    if let Some(sp) = self.explode_to_screen(stage, p) {
                         pts.push(sp);
                     }
                 }
@@ -213,30 +254,20 @@ impl App {
                     sel.root[1] + axis_vec[1] * radius * 1.25,
                     sel.root[2] + axis_vec[2] * radius * 1.25,
                 ];
-                let tip = to_screen(self, tip3).unwrap_or(sel.a);
+                let tip = self.explode_to_screen(stage, tip3).unwrap_or(sel.a);
                 if pts.len() >= 8 {
                     rings.push((axis, color, label, pts, tip));
                 }
             }
         }
-        // 滑鼠最接近的環（按下或懸停時加粗提示）。
-        let hover_axis = pointer.interact_pos().and_then(|p| {
-            rings
-                .iter()
-                .map(|(axis, _, _, pts, _)| {
-                    let d = pts
-                        .windows(2)
-                        .map(|w| seg_dist(p, w[0], w[1]))
-                        .fold(f32::INFINITY, f32::min);
-                    (*axis, d)
-                })
-                .filter(|(_, d)| *d <= 10.0)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(axis, _)| axis)
-        });
-        let dragging_axis = self.anim.explode_ring_drag.map(|(a, _, _)| a);
+        rings
+    }
+
+    /// 畫爆炸箭頭、選取件三軸環與操作提示。
+    fn explode_draw(&self, painter: &egui::Painter, drawn: &[ExplodeDrawn], sel: Option<&ExplodeDrawn>,
+        rings: &[(usize, Color32, &'static str, Vec<egui::Pos2>, egui::Pos2)], hover_axis: Option<usize>, dragging_axis: Option<usize>) {
         // 畫箭頭與根部原點。
-        for d in &drawn {
+        for d in drawn {
             let color = if d.selected {
                 Color32::from_rgb(0xD9, 0x3A, 0x2B)
             } else {
@@ -263,7 +294,7 @@ impl App {
         }
         // 畫三軸環、軸線與軸名，根部下方加一行操作提示。
         if let Some(sel) = sel {
-            for (axis, color, label, pts, tip) in &rings {
+            for (axis, color, label, pts, tip) in rings {
                 let active = dragging_axis == Some(*axis) || hover_axis == Some(*axis);
                 let width = if active { 4.0 } else { 2.0 };
                 for w in pts.windows(2) {
@@ -293,6 +324,11 @@ impl App {
             painter.rect_filled(rect, 4.0, Color32::from_rgba_unmultiplied(255, 255, 255, 220));
             painter.galley(at - egui::vec2(galley.size().x / 2.0, 0.0), galley, Color32::BLACK);
         }
+    }
+
+    /// 拖環改方向（放開寫入）與點箭頭選取；拖曳中不處理點選。
+    fn explode_drag_click(&mut self, ctx: &egui::Context, pointer: &egui::PointerState, sel: Option<&ExplodeDrawn>, hover_axis: Option<usize>,
+        arrows: &[(Option<String>, String, String, [f64; 3], [f64; 3], f64, bool)], drawn: &[ExplodeDrawn]) {
         // 拖環：按下最接近的環開始，角度差繞該軸旋轉（依軸朝向鏡頭與否修正正負）。
         if let Some(sel) = sel
             && pointer.primary_pressed()
@@ -359,7 +395,6 @@ impl App {
             ctx.request_repaint();
         }
     }
-
     /// 爆炸圖轉動畫、更新動畫起始姿態。
     // 工具區只放跨段落的操作（爆炸轉動畫、更新起始姿態），
     // 單段落編輯留在 panel/timeline。
@@ -380,38 +415,11 @@ impl App {
         });
         let sec = self.tr("panel.anim.seconds").to_owned();
         let title = self.tr("panel.anim.explode_title").to_owned();
-        #[derive(PartialEq)]
-        enum Act {
-            New,
-            Append,
-            Regen,
-        }
         let mut act = None;
         egui::CollapsingHeader::new(title)
             .id_salt("anim_explode_tools")
             .show(ui, |ui| {
-                // 爆炸圖面板（0.33.5 起移到這裡，原在物件樹頂部）。
-                self.explode_controls_ui(ui);
-                ui.separator();
-                self.explode_arrows_ui(ui);
-                ui.separator();
-                ui.label(
-                    RichText::new(self.tr("panel.anim.explode_tip"))
-                        .size(11.0)
-                        .color(LIGHT_CAD.muted),
-                );
-                ui.horizontal(|ui| {
-                    if let (Some(new), _) =
-                        num_field_value(ui, "explode_pct", pct, 1.0..=300.0, 0, "%", 56.0)
-                    {
-                        pct = new;
-                    }
-                    if let (Some(new), _) =
-                        num_field_value(ui, "explode_dur", dur, 0.05..=600.0, 2, &sec, 64.0)
-                    {
-                        dur = new;
-                    }
-                });
+                self.explode_tools_head(ui, &mut pct, &mut dur, &sec);
                 let now = self.session.doc.explode_anim_offsets(pct);
                 let movers = now
                     .iter()
@@ -433,24 +441,7 @@ impl App {
                     .size(11.0)
                     .color(LIGHT_CAD.muted),
                 );
-                ui.horizontal_wrapped(|ui| {
-                    // 「加入段落」：加到目前段落最後（例如撞到之後爆炸）；
-                    // 還沒有段落時直接產生新段落。
-                    if ui
-                        .button(RichText::new(self.tr("panel.anim.explode_append")).strong())
-                        .on_hover_text(self.tr("panel.anim.explode_append_tip"))
-                        .clicked()
-                    {
-                        act = Some(if clip.is_some() {
-                            Act::Append
-                        } else {
-                            Act::New
-                        });
-                    }
-                    if clip.is_some() && ui.button(self.tr("panel.anim.explode_new")).clicked() {
-                        act = Some(Act::New);
-                    }
-                });
+                self.explode_tools_buttons(ui, clip.is_some(), &mut act);
                 if let Some((_, _, items)) = &regen {
                     let changed = now
                         .iter()
@@ -467,79 +458,144 @@ impl App {
                             .iter()
                             .filter(|i| !now.iter().any(|(t, _)| *t == i.target))
                             .count();
-                    ui.label(
-                        RichText::new(self.tr_args(
-                            "panel.anim.explode_regen_preview",
-                            &[("count", &changed.to_string())],
-                        ))
-                        .size(11.0)
-                        .color(LIGHT_CAD.muted),
-                    );
-                    if ui
-                        .add_enabled(
-                            changed > 0,
-                            egui::Button::new(self.tr("panel.anim.explode_regen")),
-                        )
-                        .clicked()
-                    {
-                        act = Some(Act::Regen);
-                    }
+                    self.explode_regen_button(ui, changed, &mut act);
                 }
             });
         self.anim.explode = Some((pct, dur));
         if let Some(act) = act {
-            let doc = &self.session.doc;
-            let name = self.tr("panel.anim.explode_name").to_owned();
-            let planned = match act {
-                Act::New => ops::from_explode(
-                    doc,
-                    ops::FromExplode {
-                        percent: Some(pct),
-                        duration: Some(dur),
-                        clip_id: None,
-                        name: Some(&name),
-                        action_id: None,
-                    },
-                ),
-                Act::Append => ops::from_explode(
-                    doc,
-                    ops::FromExplode {
-                        percent: Some(pct),
-                        duration: Some(dur),
-                        clip_id: clip.as_ref().map(|c| c.id.as_str()),
-                        name: None,
-                        action_id: None,
-                    },
-                ),
-                Act::Regen => {
-                    let (cid, aid, _) = regen.as_ref().expect("regen shown");
-                    ops::from_explode(
-                        doc,
-                        ops::FromExplode {
-                            percent: Some(pct),
-                            duration: None,
-                            clip_id: Some(cid),
-                            name: None,
-                            action_id: Some(aid),
-                        },
-                    )
-                }
-            };
-            let before: Vec<String> = doc.anim_clips.iter().map(|c| c.id.clone()).collect();
-            let is_new = act == Act::New;
-            self.anim_run(planned);
-            if is_new
-                && let Some(id) = self
-                    .session
-                    .doc
-                    .anim_clips
-                    .iter()
-                    .find(|c| !before.contains(&c.id))
-                    .map(|c| c.id.clone())
-            {
-                self.anim_pick_clip(id);
-            }
+            let clip_id = clip.as_ref().map(|c| c.id.as_str());
+            let regen_ids = regen.as_ref().map(|(cid, aid, _)| (cid.as_str(), aid.as_str()));
+            self.explode_tools_exec(act, pct, dur, clip_id, regen_ids);
         }
+        self.anim_update_start_ui(ui);
+    }
+
+    /// 爆炸工具區前半：爆炸控制、方向箭頭清單、百分比/秒數欄。
+    fn explode_tools_head(&mut self, ui: &mut Ui, pct: &mut f64, dur: &mut f64, sec: &str) {
+        // 爆炸圖面板（0.33.5 起移到這裡，原在物件樹頂部）。
+        self.explode_controls_ui(ui);
+        ui.separator();
+        self.explode_arrows_ui(ui);
+        ui.separator();
+        ui.label(
+            RichText::new(self.tr("panel.anim.explode_tip"))
+                .size(11.0)
+                .color(LIGHT_CAD.muted),
+        );
+        ui.horizontal(|ui| {
+            if let (Some(new), _) =
+                num_field_value(ui, "explode_pct", *pct, 1.0..=300.0, 0, "%", 56.0)
+            {
+                *pct = new;
+            }
+            if let (Some(new), _) =
+                num_field_value(ui, "explode_dur", *dur, 0.05..=600.0, 2, sec, 64.0)
+            {
+                *dur = new;
+            }
+        });
+    }
+
+    /// 「加入段落/新段落」按鈕；只收集動作，摺疊區外統一執行。
+    fn explode_tools_buttons(&mut self, ui: &mut Ui, has_clip: bool, act: &mut Option<ExplodeToolAct>) {
+        ui.horizontal_wrapped(|ui| {
+            // 「加入段落」：加到目前段落最後（例如撞到之後爆炸）；
+            // 還沒有段落時直接產生新段落。
+            if ui
+                .button(RichText::new(self.tr("panel.anim.explode_append")).strong())
+                .on_hover_text(self.tr("panel.anim.explode_append_tip"))
+                .clicked()
+            {
+                *act = Some(if has_clip {
+                    ExplodeToolAct::Append
+                } else {
+                    ExplodeToolAct::New
+                });
+            }
+            if has_clip && ui.button(self.tr("panel.anim.explode_new")).clicked() {
+                *act = Some(ExplodeToolAct::New);
+            }
+        });
+    }
+
+    /// 重新產生預覽件數與按鈕（無變化時灰掉）。
+    fn explode_regen_button(&mut self, ui: &mut Ui, changed: usize, act: &mut Option<ExplodeToolAct>) {
+        ui.label(
+            RichText::new(self.tr_args(
+                "panel.anim.explode_regen_preview",
+                &[("count", &changed.to_string())],
+            ))
+            .size(11.0)
+            .color(LIGHT_CAD.muted),
+        );
+        if ui
+            .add_enabled(
+                changed > 0,
+                egui::Button::new(self.tr("panel.anim.explode_regen")),
+            )
+            .clicked()
+        {
+            *act = Some(ExplodeToolAct::Regen);
+        }
+    }
+
+    /// 執行爆炸轉動畫規劃（新段落/加入/重新產生），新段落自動選取。
+    fn explode_tools_exec(&mut self, act: ExplodeToolAct, pct: f64, dur: f64, clip_id: Option<&str>, regen_ids: Option<(&str, &str)>) {
+        let doc = &self.session.doc;
+        let name = self.tr("panel.anim.explode_name").to_owned();
+        let planned = match act {
+            ExplodeToolAct::New => ops::from_explode(
+                doc,
+                ops::FromExplode {
+                    percent: Some(pct),
+                    duration: Some(dur),
+                    clip_id: None,
+                    name: Some(&name),
+                    action_id: None,
+                },
+            ),
+            ExplodeToolAct::Append => ops::from_explode(
+                doc,
+                ops::FromExplode {
+                    percent: Some(pct),
+                    duration: Some(dur),
+                    clip_id,
+                    name: None,
+                    action_id: None,
+                },
+            ),
+            ExplodeToolAct::Regen => {
+                let (cid, aid) = regen_ids.expect("regen shown");
+                ops::from_explode(
+                    doc,
+                    ops::FromExplode {
+                        percent: Some(pct),
+                        duration: None,
+                        clip_id: Some(cid),
+                        name: None,
+                        action_id: Some(aid),
+                    },
+                )
+            }
+        };
+        let before: Vec<String> = doc.anim_clips.iter().map(|c| c.id.clone()).collect();
+        let is_new = act == ExplodeToolAct::New;
+        self.anim_run(planned);
+        if is_new
+            && let Some(id) = self
+                .session
+                .doc
+                .anim_clips
+                .iter()
+                .find(|c| !before.contains(&c.id))
+                .map(|c| c.id.clone())
+        {
+            self.anim_pick_clip(id);
+        }
+    }
+
+    /// 起始姿態與目前模型不同時提示並提供「更新起始姿態」。
+    fn anim_update_start_ui(&mut self, ui: &mut Ui) {
         let Some(clip) = self.anim_clip() else {
             return;
         };

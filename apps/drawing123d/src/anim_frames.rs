@@ -199,175 +199,11 @@ impl App {
         let too_many = plan.is_some_and(|p| p.frame_count > automation::frames::MAX_FRAMES);
         let valid = plan.is_some_and(|p| p.duration > 0.0) && size_ok && !too_many;
         egui::Modal::new(egui::Id::unique("frames_dialog")).show(ctx, |ui| {
-            ui.set_width(420.0);
-            ui.label(
-                egui::RichText::new(i18n.t(if d.mp4 {
-                    "dialog.mp4.title"
-                } else {
-                    "dialog.frames.title"
-                }))
-                .strong()
-                .size(15.0),
-            );
-            let note = if d.mp4 {
-                if cfg!(target_arch = "wasm32") {
-                    "dialog.mp4.note_web"
-                } else {
-                    "dialog.mp4.note"
-                }
-            } else if cfg!(target_arch = "wasm32") {
-                "dialog.frames.note_web"
-            } else {
-                "dialog.frames.note"
-            };
-            ui.label(
-                egui::RichText::new(i18n.t(note))
-                    .size(11.5)
-                    .color(LIGHT_CAD.muted),
-            );
-            ui.add_space(4.0);
-            egui::Grid::new("frames_grid")
-                .num_columns(2)
-                .spacing([8.0, 6.0])
-                .show(ui, |ui| {
-                    ui.label(i18n.t("dialog.frames.clip"));
-                    let shown = d
-                        .clips
-                        .iter()
-                        .find(|c| c.0 == d.clip)
-                        .map(|c| c.1.clone())
-                        .unwrap_or_default();
-                    egui::ComboBox::from_id_salt("frames_clip")
-                        .selected_text(shown)
-                        .width(240.0)
-                        .show_ui(ui, |ui| {
-                            for (id, name) in &d.clips {
-                                ui.selectable_value(&mut d.clip, id.clone(), name.as_str());
-                            }
-                        });
-                    ui.end_row();
-
-                    ui.label("");
-                    ui.checkbox(&mut d.sequence, i18n.t("dialog.frames.sequence"))
-                        .on_hover_text(i18n.t("dialog.frames.sequence_tip"));
-                    ui.end_row();
-
-                    ui.label(i18n.t("dialog.frames.fps"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut d.fps_text).desired_width(90.0))
-                            .on_hover_text(i18n.t("dialog.frames.fps_tip"));
-                        for p in ["24", "25", "30", "60"] {
-                            if ui.small_button(p).clicked() {
-                                d.fps_text = p.to_owned();
-                            }
-                        }
-                    });
-                    ui.end_row();
-
-                    ui.label(i18n.t("dialog.frames.size"));
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::DragValue::new(&mut d.width)
-                                .range(16..=8192)
-                                .speed(4.0),
-                        );
-                        ui.label("×");
-                        ui.add(
-                            egui::DragValue::new(&mut d.height)
-                                .range(16..=8192)
-                                .speed(4.0),
-                        );
-                        ui.label("px");
-                    });
-                    ui.end_row();
-
-                    if d.mp4 {
-                        ui.label(i18n.t("dialog.mp4.spp"));
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::DragValue::new(&mut d.spp)
-                                    .range(1..=256)
-                                    .speed(1.0),
-                            )
-                            .on_hover_text(i18n.t("dialog.mp4.spp_tip"));
-                            for p in [4u32, 16, 64] {
-                                if ui.small_button(p.to_string()).clicked() {
-                                    d.spp = p;
-                                }
-                            }
-                        });
-                        ui.end_row();
-                    }
-                });
-            ui.horizontal_wrapped(|ui| {
-                let (cw, ch) = d.current;
-                if ui
-                    .small_button(i18n.t_args(
-                        "dialog.frames.current",
-                        &[("w", &cw.to_string()), ("h", &ch.to_string())],
-                    ))
-                    .clicked()
-                {
-                    d.width = cw;
-                    d.height = ch;
-                }
-                for (w, h) in [(1280, 720), (1920, 1080), (3840, 2160)] {
-                    if ui.small_button(format!("{w}×{h}")).clicked() {
-                        d.width = w;
-                        d.height = h;
-                    }
-                }
-            });
-            ui.add_space(2.0);
-            let red = egui::Color32::from_rgb(190, 40, 40);
-            if fps.is_none() {
-                ui.label(
-                    egui::RichText::new(i18n.t("dialog.frames.invalid_fps"))
-                        .size(11.5)
-                        .color(red),
-                );
-            } else if !size_ok {
-                ui.label(
-                    egui::RichText::new(i18n.t("dialog.shot.invalid"))
-                        .size(11.5)
-                        .color(red),
-                );
-            } else if too_many {
-                let max = automation::frames::MAX_FRAMES.to_string();
-                ui.label(
-                    egui::RichText::new(i18n.t_args("dialog.frames.too_many", &[("max", &max)]))
-                        .size(11.5)
-                        .color(red),
-                );
-            } else if let Some(p) = plan {
-                let count = p.frame_count.to_string();
-                let seconds = format!("{:.3}", p.output_duration())
-                    .trim_end_matches('0')
-                    .trim_end_matches('.')
-                    .to_owned();
-                ui.label(
-                    egui::RichText::new(i18n.t_args(
-                        "dialog.frames.summary",
-                        &[("count", &count), ("seconds", &seconds)],
-                    ))
-                    .size(11.5),
-                );
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                confirm &= valid;
-                confirm |= ui
-                    .add_enabled(
-                        valid,
-                        egui::Button::new(i18n.t(if d.mp4 {
-                            "dialog.mp4.start"
-                        } else {
-                            "dialog.frames.start"
-                        })),
-                    )
-                    .clicked();
-                cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
-            });
+            frames_dialog_head(ui, d, i18n);
+            frames_dialog_grid(ui, d, i18n);
+            frames_dialog_presets(ui, d, i18n);
+            frames_dialog_status(ui, i18n, fps, plan, size_ok, too_many);
+            frames_dialog_buttons(ui, d, i18n, valid, &mut confirm, &mut cancel);
         });
         if cancel {
             self.frames_dialog = None;
@@ -900,6 +736,195 @@ impl App {
             ctx.request_repaint();
         }
     }
+}
+
+/// 連續圖/MP4 對話框標題與說明（依模式與平台換文案）。
+fn frames_dialog_head(ui: &mut egui::Ui, d: &FramesDialog, i18n: &i18n::I18n) {
+        ui.set_width(420.0);
+        ui.label(
+            egui::RichText::new(i18n.t(if d.mp4 {
+                "dialog.mp4.title"
+            } else {
+                "dialog.frames.title"
+            }))
+            .strong()
+            .size(15.0),
+        );
+        let note = if d.mp4 {
+            if cfg!(target_arch = "wasm32") {
+                "dialog.mp4.note_web"
+            } else {
+                "dialog.mp4.note"
+            }
+        } else if cfg!(target_arch = "wasm32") {
+            "dialog.frames.note_web"
+        } else {
+            "dialog.frames.note"
+        };
+        ui.label(
+            egui::RichText::new(i18n.t(note))
+                .size(11.5)
+                .color(LIGHT_CAD.muted),
+        );
+        ui.add_space(4.0);
+}
+
+/// 對話框表單：段落、接續匯出、fps、尺寸、MP4 取樣數。
+fn frames_dialog_grid(ui: &mut egui::Ui, d: &mut FramesDialog, i18n: &i18n::I18n) {
+        egui::Grid::new("frames_grid")
+            .num_columns(2)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                ui.label(i18n.t("dialog.frames.clip"));
+                let shown = d
+                    .clips
+                    .iter()
+                    .find(|c| c.0 == d.clip)
+                    .map(|c| c.1.clone())
+                    .unwrap_or_default();
+                egui::ComboBox::from_id_salt("frames_clip")
+                    .selected_text(shown)
+                    .width(240.0)
+                    .show_ui(ui, |ui| {
+                        for (id, name) in &d.clips {
+                            ui.selectable_value(&mut d.clip, id.clone(), name.as_str());
+                        }
+                    });
+                ui.end_row();
+
+                ui.label("");
+                ui.checkbox(&mut d.sequence, i18n.t("dialog.frames.sequence"))
+                    .on_hover_text(i18n.t("dialog.frames.sequence_tip"));
+                ui.end_row();
+
+                ui.label(i18n.t("dialog.frames.fps"));
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut d.fps_text).desired_width(90.0))
+                        .on_hover_text(i18n.t("dialog.frames.fps_tip"));
+                    for p in ["24", "25", "30", "60"] {
+                        if ui.small_button(p).clicked() {
+                            d.fps_text = p.to_owned();
+                        }
+                    }
+                });
+                ui.end_row();
+
+                ui.label(i18n.t("dialog.frames.size"));
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut d.width)
+                            .range(16..=8192)
+                            .speed(4.0),
+                    );
+                    ui.label("×");
+                    ui.add(
+                        egui::DragValue::new(&mut d.height)
+                            .range(16..=8192)
+                            .speed(4.0),
+                    );
+                    ui.label("px");
+                });
+                ui.end_row();
+
+                if d.mp4 {
+                    ui.label(i18n.t("dialog.mp4.spp"));
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut d.spp)
+                                .range(1..=256)
+                                .speed(1.0),
+                        )
+                        .on_hover_text(i18n.t("dialog.mp4.spp_tip"));
+                        for p in [4u32, 16, 64] {
+                            if ui.small_button(p.to_string()).clicked() {
+                                d.spp = p;
+                            }
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+}
+
+/// 尺寸預設列（目前視口與常用解析度）。
+fn frames_dialog_presets(ui: &mut egui::Ui, d: &mut FramesDialog, i18n: &i18n::I18n) {
+        ui.horizontal_wrapped(|ui| {
+            let (cw, ch) = d.current;
+            if ui
+                .small_button(i18n.t_args(
+                    "dialog.frames.current",
+                    &[("w", &cw.to_string()), ("h", &ch.to_string())],
+                ))
+                .clicked()
+            {
+                d.width = cw;
+                d.height = ch;
+            }
+            for (w, h) in [(1280, 720), (1920, 1080), (3840, 2160)] {
+                if ui.small_button(format!("{w}×{h}")).clicked() {
+                    d.width = w;
+                    d.height = h;
+                }
+            }
+        });
+}
+
+/// 對話框狀態列：fps/尺寸/格數錯誤或輸出摘要。
+fn frames_dialog_status(ui: &mut egui::Ui, i18n: &i18n::I18n, fps: Option<Fps>, plan: Option<FramePlan>, size_ok: bool, too_many: bool) {
+        ui.add_space(2.0);
+        let red = egui::Color32::from_rgb(190, 40, 40);
+        if fps.is_none() {
+            ui.label(
+                egui::RichText::new(i18n.t("dialog.frames.invalid_fps"))
+                    .size(11.5)
+                    .color(red),
+            );
+        } else if !size_ok {
+            ui.label(
+                egui::RichText::new(i18n.t("dialog.shot.invalid"))
+                    .size(11.5)
+                    .color(red),
+            );
+        } else if too_many {
+            let max = automation::frames::MAX_FRAMES.to_string();
+            ui.label(
+                egui::RichText::new(i18n.t_args("dialog.frames.too_many", &[("max", &max)]))
+                    .size(11.5)
+                    .color(red),
+            );
+        } else if let Some(p) = plan {
+            let count = p.frame_count.to_string();
+            let seconds = format!("{:.3}", p.output_duration())
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned();
+            ui.label(
+                egui::RichText::new(i18n.t_args(
+                    "dialog.frames.summary",
+                    &[("count", &count), ("seconds", &seconds)],
+                ))
+                .size(11.5),
+            );
+        }
+}
+
+/// 開始/取消按鈕；Enter 確認受 valid 閘門控制。
+fn frames_dialog_buttons(ui: &mut egui::Ui, d: &FramesDialog, i18n: &i18n::I18n, valid: bool, confirm: &mut bool, cancel: &mut bool) {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            *confirm &= valid;
+            *confirm |= ui
+                .add_enabled(
+                    valid,
+                    egui::Button::new(i18n.t(if d.mp4 {
+                        "dialog.mp4.start"
+                    } else {
+                        "dialog.frames.start"
+                    })),
+                )
+                .clicked();
+            *cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
+        });
 }
 
 /// 目前鏡頭的方向（目標→相機）與畫面上方，供 CPU 算繪取景。

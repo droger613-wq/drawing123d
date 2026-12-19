@@ -36,6 +36,26 @@ impl SketchSession {
             });
         }
 
+        self.preview_select_pts(world, entities, out_pts);
+
+        self.dim_preview(entities, &to_w, out_lines, out_pts);
+
+        let Some(cur) = self.hover_snap.as_ref().map(|h| h.local) else {
+            return;
+        };
+
+        self.preview_shapes_a(world, cur, out_lines, out_dims);
+        self.preview_shapes_b(world, cur, out_lines, out_dims, i18n);
+        self.preview_shapes_c(world, cur, out_lines, out_dims, i18n);
+    }
+
+    /// 選取工具下標出可拖端點/圓心，選中圖元的點放大（與 drag 判定同組點）。
+    fn preview_select_pts(&self, world: DMat4, entities: &[SketchEntity], out_pts: &mut Vec<PointMarker>) {
+        let to_w = |p: [f64; 2]| -> Vec3 {
+            world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
+        };
+        let col_pt = [0.95, 0.45, 0.10, 1.0];
+
         // 選取工具：把可拖的端點／圓心標出來（與 drag_start 的
         // find_point_near 同一組點），不然畫面上看不出哪裡能拖。
         // 選中圖元的點放大，讓邊長欄位對應哪條邊一目了然。
@@ -60,32 +80,38 @@ impl SketchSession {
                 }
             }
         }
+    }
 
-        self.dim_preview(entities, &to_w, out_lines, out_pts);
-
-        let Some(cur) = self.hover_snap.as_ref().map(|h| h.local) else {
-            return;
+    /// 把預覽圖元取樣成橡皮筋線段寫入 overlay 緩衝，不碰文件。
+    fn preview_push_ent(&self, world: DMat4, e: &SketchEntity, lines: &mut Vec<ThickLineSegment>) {
+        let to_w = |p: [f64; 2]| -> Vec3 {
+            world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
         };
+        let col_draft = [0.05, 0.45, 0.92, 0.92];
+        let pts = sample_entity(e, 48);
+        for w in pts.windows(2) {
+            lines.push(ThickLineSegment {
+                a: to_w(w[0]),
+                b: to_w(w[1]),
+                color: col_draft,
+                width_px: 2.2,
+                depth_test: false,
+            });
+        }
+    }
 
-        let push_ent = |e: &SketchEntity, lines: &mut Vec<ThickLineSegment>| {
-            let pts = sample_entity(e, 48);
-            for w in pts.windows(2) {
-                lines.push(ThickLineSegment {
-                    a: to_w(w[0]),
-                    b: to_w(w[1]),
-                    color: col_draft,
-                    width_px: 2.2,
-                    depth_test: false,
-                });
-            }
+    /// 繪製中預覽（Rect/Circle/Polyline）：橡皮筋與即時尺寸標籤。
+    fn preview_shapes_a(&self, world: DMat4, cur: [f64; 2], out_lines: &mut Vec<ThickLineSegment>, out_dims: &mut Vec<DimOverlay>) {
+        let to_w = |p: [f64; 2]| -> Vec3 {
+            world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
         };
-
+        let col_draft = [0.05, 0.45, 0.92, 0.92];
         match self.tool {
             SketchTool::Rect => {
                 if let Some(p0) = self.draft_pts.first().copied() {
                     let mut dummy = 0u64;
                     for e in rect_entities(p0, cur, &mut || new_entity_id(&mut dummy)) {
-                        push_ent(&e, out_lines);
+                        self.preview_push_ent(world, &e, out_lines);
                     }
                     let w = (cur[0] - p0[0]).abs();
                     let h = (cur[1] - p0[1]).abs();
@@ -101,7 +127,7 @@ impl SketchSession {
                 if let Some(c) = self.draft_pts.first().copied() {
                     let r = dist2(c, cur);
                     if r > 0.05 {
-                        push_ent(&SketchEntity::Circle { id: "_p".into(), c, r }, out_lines);
+                        self.preview_push_ent(world, &SketchEntity::Circle { id: "_p".into(), c, r }, out_lines);
                         out_lines.push(ThickLineSegment {
                             a: to_w(c),
                             b: to_w(cur),
@@ -138,6 +164,17 @@ impl SketchSession {
                     }
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// 繪製中預覽（Arc3/ArcCenter/Polygon）：橡皮筋與即時尺寸標籤。
+    fn preview_shapes_b(&self, world: DMat4, cur: [f64; 2], out_lines: &mut Vec<ThickLineSegment>, out_dims: &mut Vec<DimOverlay>, i18n: &I18n) {
+        let to_w = |p: [f64; 2]| -> Vec3 {
+            world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
+        };
+        let col_draft = [0.05, 0.45, 0.92, 0.92];
+        match self.tool {
             SketchTool::Arc3 => {
                 if self.draft_pts.len() == 1 {
                     out_lines.push(ThickLineSegment {
@@ -149,7 +186,7 @@ impl SketchSession {
                     });
                 } else if self.draft_pts.len() >= 2 {
                     if let Some(arc) = arc_from_3(self.draft_pts[0], cur, self.draft_pts[1], "_p".into()) {
-                        push_ent(&arc, out_lines);
+                        self.preview_push_ent(world, &arc, out_lines);
                         if let SketchEntity::Arc { r, .. } = arc {
                             out_dims.push(DimOverlay {
                                 from: to_w(self.draft_pts[0]),
@@ -172,7 +209,7 @@ impl SketchSession {
                     });
                 } else if self.draft_pts.len() >= 2 {
                     if let Some(arc) = arc_center(self.draft_pts[0], self.draft_pts[1], cur, "_p".into()) {
-                        push_ent(&arc, out_lines);
+                        self.preview_push_ent(world, &arc, out_lines);
                         if let SketchEntity::Arc { r, a0, a1, .. } = arc {
                             let deg = (a1 - a0).to_degrees();
                             out_dims.push(DimOverlay {
@@ -189,7 +226,7 @@ impl SketchSession {
                 if let Some(c) = self.draft_pts.first().copied() {
                     let mut dummy = 0u64;
                     for e in polygon_entities(c, cur, self.polygon_sides.clamp(3, 24), &mut || new_entity_id(&mut dummy)) {
-                        push_ent(&e, out_lines);
+                        self.preview_push_ent(world, &e, out_lines);
                     }
                     let r = dist2(c, cur);
                     out_dims.push(DimOverlay {
@@ -200,6 +237,17 @@ impl SketchSession {
                     });
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// 繪製中預覽（Ellipse/Spline）：橡皮筋與即時尺寸標籤。
+    fn preview_shapes_c(&self, world: DMat4, cur: [f64; 2], out_lines: &mut Vec<ThickLineSegment>, out_dims: &mut Vec<DimOverlay>, i18n: &I18n) {
+        let to_w = |p: [f64; 2]| -> Vec3 {
+            world.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3()
+        };
+        let col_draft = [0.05, 0.45, 0.92, 0.92];
+        match self.tool {
             SketchTool::Ellipse => {
                 if self.draft_pts.len() == 1 {
                     out_lines.push(ThickLineSegment {
@@ -217,7 +265,7 @@ impl SketchSession {
                     let v = sub2(cur, c);
                     let ry = (-v[0] * rot.sin() + v[1] * rot.cos()).abs().max(0.1);
                     if rx > 0.1 {
-                        push_ent(&SketchEntity::Ellipse { id: "_p".into(), c, rx, ry, rot }, out_lines);
+                        self.preview_push_ent(world, &SketchEntity::Ellipse { id: "_p".into(), c, rx, ry, rot }, out_lines);
                         out_dims.push(DimOverlay {
                             from: to_w(c),
                             to: to_w(cur),
@@ -240,7 +288,7 @@ impl SketchSession {
                             depth_test: false,
                         });
                     }
-                    push_ent(&SketchEntity::Spline { id: "_p".into(), pts, closed: false }, out_lines);
+                    self.preview_push_ent(world, &SketchEntity::Spline { id: "_p".into(), pts, closed: false }, out_lines);
                 }
             }
             _ => {}
