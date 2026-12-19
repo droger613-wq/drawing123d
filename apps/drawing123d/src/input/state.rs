@@ -43,17 +43,17 @@ impl Armed {
 pub(super) enum SceneDrag {
     /// 空白處拖拉：由左往右只選完全框住的物體，由右往左碰到就選。
     Box {
-        pub(super) from: [f32; 2],
-        pub(super) to: [f32; 2],
-        pub(super) size: [f32; 2],
-        pub(super) additive: bool,
+        from: [f32; 2],
+        to: [f32; 2],
+        size: [f32; 2],
+        additive: bool,
     },
     /// 拖拉物體：沿按下點高度的水平面移動。
     Free {
-        pub(super) ids: Vec<String>,
-        pub(super) plane_z: f32,
-        pub(super) start: Vec3,
-        pub(super) delta: [f64; 3],
+        ids: Vec<String>,
+        plane_z: f32,
+        start: Vec3,
+        delta: [f64; 3],
     },
 }
 
