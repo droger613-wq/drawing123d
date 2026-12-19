@@ -669,7 +669,6 @@ impl App {
         let mut want_import = false;
         let mut want_export = false;
         let mut want_merge = false;
-        drop(items);
         let labels = self.matlib_labels();
         self.matlib_window(ctx, can_edit, has_sel, &lib_rows, &file_rows,
             &lib_texts, &file_texts, &thumbs, &labels, &mut open,
@@ -680,7 +679,7 @@ impl App {
         self.matlib.open = open;
 
         self.matlib_handle_events(want_import, want_export, want_merge,
-            lib_event, file_event);
+            lib_event, file_event, &items, has_sel, &file_rows);
     }
 
     fn matlib_texts(&self) -> (DefTexts, DefTexts) {
@@ -804,6 +803,7 @@ impl App {
     fn matlib_handle_events(
         &mut self, want_import: bool, want_export: bool, want_merge: bool,
         lib_event: Option<DefEvent>, file_event: Option<DefEvent>,
+        items: &[LibraryMaterial], has_sel: bool, file_rows: &[DefRow],
     ) {
         if want_import {
             self.pick_material_import_files();
