@@ -582,6 +582,9 @@ pub fn stretch_line(
 
 /// 投一條約束，回傳這條約束投影前後的殘差（0 表示已滿足或不適用）。
 /// 參照遺失 / 型別不合時把約束 id 記進 `failed`，回傳 0，不中斷其他約束。
+/// 一條約束的投影分派：每種約束一個 project_* helper，殘差與
+/// failed 記錄規則一致（參照遺失記 failed 回 0，不中斷其他約束）；
+/// 釘住點（pin）的處理在各 helper 內，見 solve_pinned。
 fn project(
     ents: &mut [SketchEntity],
     c: &SketchConstraint,

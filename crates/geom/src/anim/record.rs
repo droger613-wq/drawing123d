@@ -142,6 +142,9 @@ fn apply_hint(axis: Vec3, angle: f64, hint_axis: Vec3, hint_angle: f64) -> (Vec3
 
 /// 比較 `before` 與 `after` 兩份場景，把這一步換算成動作（多半是一筆）。
 /// `next_id` 產生動作 ID；`duration` 是預設時長（秒）。
+/// 換算流程：收集變化 → 整圈旋轉提示 → 拆剛體/縮放 → 單物件走
+/// 局部參照系、多物件走父層/世界參照系。分類規則（移動/旋轉/
+/// 縮放/姿態）見檔頭說明。
 pub fn derive_step(
     before: &AnimScene,
     after: &AnimScene,

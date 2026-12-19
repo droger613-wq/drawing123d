@@ -194,6 +194,9 @@ fn world_mm(pose: &Pose, scale: DVec3) -> [f64; 16] {
 
 /// 跑一段剛體物理模擬。回 `Err` 表示設定缺項或形狀無法建立（訊息指出物件索引），
 /// 不會假裝模擬成功。取消時回已取樣的部分結果並標 `cancelled`。
+/// 流程：設定驗證 → 反彈方向正規化 → 建剛體 → 建關節 → 固定步長
+/// 步進取樣。引擎狀態全收在 SimWorld，公開介面不外洩 Rapier 型別；
+/// 建立順序照輸入順序，確保同設定重跑結果一致。
 pub fn simulate(
     bodies: &[PhysBody],
     joints: &[PhysJoint],

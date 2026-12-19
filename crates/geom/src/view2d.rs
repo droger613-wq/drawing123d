@@ -224,6 +224,9 @@ fn poly_segs(polys: &[Vec<Vec2>]) -> Vec<Seg2> {
 
 /// 把目前 3D 視圖投影成平面 2D。正軸視角維持 1:1 mm 正交投影，斜向視角依 3D 透視投影；
 /// 與可見實線重合的隱藏線不輸出（工程製圖慣例）。
+/// 管線：相機基底 → 世界頂點 → 收集特徵邊/輪廓線/投影三角 →
+/// 格線遮蔽分類（實線/虛線）→ 殘線與重合虛線過濾 → 平移正規化。
+/// 每段只吃上一段的產出，投影與遮蔽各自收在 Projector / OcclusionGrid。
 pub fn project_view_2d(
     solids: &[ViewSolid],
     sketches: &[ViewSketch],

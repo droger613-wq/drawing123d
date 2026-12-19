@@ -1171,6 +1171,9 @@ fn parse_texture_ref(
 /// 解析 GLB bytes（glTF 2.0 binary，只收 .glb 內嵌 buffer）。
 /// 公尺 Y-up → mm Z-up 烘進頂點；每 primitive 一物件；材質/貼圖/UV
 /// 完整保留（貼圖原樣 base64，不重新編碼）。
+/// 解析流程：chunk 切分 → 不支援內容提示 → 貼圖預抽 → 場景走訪
+/// （每 primitive 一物件）。材質/貼圖用到才建、共用一份，狀態收在
+/// GlbParser，避免走訪時傳一串對照表。
 pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String> {
     let (root, bin) = parse_glb_chunks(bytes)?;
     let mut parser = GlbParser {
