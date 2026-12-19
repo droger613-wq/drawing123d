@@ -1337,6 +1337,9 @@ pub struct KernelWorker {
     queue: std::collections::VecDeque<WorkerDone>,
     pending: usize,
 }
+/// worker 任務分派：匯出類（寫檔或回 bytes）走 run_export_task，
+/// 其餘計算/匯入走 run_compute_task。兩邊的 catch-all 是 unreachable，
+/// 新增 WorkerTask variant 時 matches! 清單與對應 match 要一起補。
 fn run_worker_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerDone {
     if matches!(
         task,
@@ -1431,6 +1434,9 @@ fn run_compute_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> Worker
     }
 }
 
+/// 每個匯出 helper 都有桌面/wasm 雙路徑：桌面直接寫 path 回訊息，
+/// wasm 不能寫檔，改回 ExportBytes 由瀏覽器下載；檔名取 path 的
+/// file_name，取不到時用各格式的預設名。
 fn run_export_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> WorkerDone {
     match task {
         WorkerTask::Export2dView {
