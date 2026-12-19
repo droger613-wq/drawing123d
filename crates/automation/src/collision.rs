@@ -182,7 +182,55 @@ pub fn check_doc<K: GeometryKernel>(
     kernel: &mut K,
     opts: &CollisionOptions,
 ) -> Result<CollisionReport, ApiError> {
-    let clip = match &opts.clip {
+    let clip = find_clip(doc, opts)?;
+    let duration = clip.map(clip_duration);
+    let t_check = opts.t.unwrap_or(0.0);
+
+    let solids = collect_solids(doc, kernel, opts);
+
+    // 姿態函式：有段落時依時間求值，否則靜態。
+    let scene = clip.map(|_| doc.anim_scene());
+    let evaluator = match (clip, &scene) {
+        (Some(c), Some(s)) => Some(Evaluator::new(s, c)),
+        _ => None,
+    };
+    let pose = CollisionPose {
+        doc,
+        evaluator: evaluator.as_ref(),
+        scene: scene.as_ref(),
+    };
+
+    let ignored = ignored_pairs(opts);
+
+    let worlds_check = pose.worlds_at(t_check);
+    let (pairs, contacts, undetermined, cancelled) = check_all_pairs(
+        &pose,
+        &ignored,
+        &solids,
+        &worlds_check,
+        duration,
+        opts,
+        kernel,
+    );
+
+    Ok(collision_report(
+        clip,
+        duration,
+        t_check,
+        opts,
+        solids.len(),
+        pairs,
+        contacts,
+        undetermined,
+        cancelled,
+    ))
+}
+
+fn find_clip<'a>(
+    doc: &'a Doc,
+    opts: &CollisionOptions,
+) -> Result<Option<&'a geom::anim::AnimClip>, ApiError> {
+    Ok(match &opts.clip {
         Some(id) => Some(
             doc.anim_clips
                 .iter()
@@ -194,10 +242,14 @@ pub fn check_doc<K: GeometryKernel>(
                 })?,
         ),
         None => None,
-    };
-    let duration = clip.map(clip_duration);
-    let t_check = opts.t.unwrap_or(0.0);
+    })
+}
 
+fn collect_solids<K: GeometryKernel>(
+    doc: &Doc,
+    kernel: &mut K,
+    opts: &CollisionOptions,
+) -> Vec<Solid> {
     // 實體清單（可見）＋網格（同幾何共用快取）。
     let flats = doc.flatten(false);
     let mut solids: Vec<Solid> = Vec::new();
@@ -246,21 +298,25 @@ pub fn check_doc<K: GeometryKernel>(
             rest_world: flat.world.to_cols_array(),
         });
     }
+    solids
+}
 
-    // 姿態函式：有段落時依時間求值，否則靜態。
-    let scene = clip.map(|_| doc.anim_scene());
-    let evaluator = match (clip, &scene) {
-        (Some(c), Some(s)) => Some(Evaluator::new(s, c)),
-        _ => None,
-    };
-    let worlds_at = |t: f64| -> HashMap<String, [f64; 16]> {
+/// 姿態求值上下文：有段落時依時間求值，否則靜態。
+struct CollisionPose<'a> {
+    doc: &'a Doc,
+    evaluator: Option<&'a Evaluator<'a>>,
+    scene: Option<&'a geom::anim::AnimScene>,
+}
+
+impl CollisionPose<'_> {
+    fn worlds_at(&self, t: f64) -> HashMap<String, [f64; 16]> {
         let mut out: HashMap<String, [f64; 16]> = HashMap::new();
-        let posed = match (&evaluator, &scene) {
+        let posed = match (self.evaluator, self.scene) {
             (Some(ev), Some(s)) => {
                 let poses = ev.eval(t);
-                doc.flatten_posed(false, s, &poses)
+                self.doc.flatten_posed(false, s, &poses)
             }
-            _ => doc.flatten(false),
+            _ => self.doc.flatten(false),
         };
         let mut seen: HashMap<String, usize> = HashMap::new();
         for flat in &posed {
@@ -273,24 +329,101 @@ pub fn check_doc<K: GeometryKernel>(
             *n += 1;
         }
         out
-    };
+    }
+}
 
-    let ignored: HashSet<(String, String)> = opts
+fn ignored_pairs(opts: &CollisionOptions) -> HashSet<(String, String)> {
+    opts
         .ignore
         .iter()
         .filter_map(|s| {
             let (x, y) = s.split_once(':')?;
             Some((x.trim().to_owned(), y.trim().to_owned()))
         })
-        .collect();
-    let is_ignored = |a: &Solid, b: &Solid| {
-        ignored.contains(&(a.id.clone(), b.id.clone()))
-            || ignored.contains(&(b.id.clone(), a.id.clone()))
-            || ignored.contains(&(a.name.clone(), b.name.clone()))
-            || ignored.contains(&(b.name.clone(), a.name.clone()))
-    };
+        .collect()
+}
 
-    let worlds_check = worlds_at(t_check);
+fn is_ignored(ignored: &HashSet<(String, String)>, a: &Solid, b: &Solid) -> bool {
+    ignored.contains(&(a.id.clone(), b.id.clone()))
+        || ignored.contains(&(b.id.clone(), a.id.clone()))
+        || ignored.contains(&(a.name.clone(), b.name.clone()))
+        || ignored.contains(&(b.name.clone(), a.name.clone()))
+}
+
+/// P1a 單一配對的首次接觸；回傳 true 表示已取消（呼叫端停止配對迴圈）。
+fn check_first_contact(
+    pose: &CollisionPose<'_>,
+    a: &Solid,
+    b: &Solid,
+    dur: f64,
+    opts: &CollisionOptions,
+    contacts: &mut Vec<ContactReport>,
+    undetermined: &mut Vec<String>,
+) -> bool {
+    if opts.stop_at_contact && contacts.iter().any(|c| !c.initial_touch) {
+        return false;
+    }
+    match (&a.shape, &b.shape) {
+        (Some(sa), Some(sb)) => {
+            let pose_at = |t: f64| {
+                let w = pose.worlds_at(t);
+                (
+                    w.get(&a.key).copied().unwrap_or(a.rest_world),
+                    w.get(&b.key).copied().unwrap_or(b.rest_world),
+                )
+            };
+            match sim::first_contact_ctl(sa, sb, &pose_at, 0.0, dur, opts.tolerance_mm, opts.control.as_deref()) {
+                Ok(Some(c)) => {
+                    let w0 = pose.worlds_at(0.0);
+                    let wc = pose.worlds_at(c.time);
+                    let angle = rotation_angle_deg(
+                        w0.get(&a.key).copied().unwrap_or(a.rest_world),
+                        wc.get(&a.key).copied().unwrap_or(a.rest_world),
+                    );
+                    contacts.push(ContactReport {
+                        a: a.id.clone(),
+                        a_name: a.name.clone(),
+                        b: b.id.clone(),
+                        b_name: b.name.clone(),
+                        time: round6(c.time),
+                        angle_deg: round6(angle),
+                        point: c.point.map(round6),
+                        initial_overlap: c.initial_overlap,
+                        initial_touch: c.initial_touch,
+                        depth_mm: c.depth_mm.map(round6),
+                        method: c.method.to_owned(),
+                    });
+                }
+                Ok(None) => {}
+                Err(e) if e == "cancelled" => {
+                    undetermined
+                        .push("collision check cancelled by user".to_string());
+                    return true;
+                }
+                Err(e) => undetermined.push(format!(
+                    "collision preview '{}' / '{}': {e}",
+                    a.name, b.name
+                )),
+            }
+        }
+        _ => undetermined.push(format!(
+            "collision preview '{}' / '{}': mesh unavailable",
+            a.name, b.name
+        )),
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_all_pairs<K: GeometryKernel>(
+    pose: &CollisionPose<'_>,
+    ignored: &HashSet<(String, String)>,
+    solids: &[Solid],
+    worlds_check: &HashMap<String, [f64; 16]>,
+    duration: Option<f64>,
+    opts: &CollisionOptions,
+    kernel: &mut K,
+) -> (Vec<PairReport>, Vec<ContactReport>, Vec<String>, bool) {
     let mut pairs: Vec<PairReport> = Vec::new();
     let mut contacts: Vec<ContactReport> = Vec::new();
     let mut undetermined: Vec<String> = Vec::new();
@@ -314,73 +447,47 @@ pub fn check_doc<K: GeometryKernel>(
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             let (a, b) = (&solids[i], &solids[j]);
-            if is_ignored(a, b) {
+            if is_ignored(ignored, a, b) {
                 continue;
             }
             let wa = worlds_check.get(&a.key).copied().unwrap_or(a.rest_world);
             let wb = worlds_check.get(&b.key).copied().unwrap_or(b.rest_world);
             pairs.push(check_pair(a, &wa, b, &wb, kernel, opts, &mut undetermined));
 
+
             // P1a：動畫首次接觸。
             if let Some(dur) = duration
                 && dur > 0.0
+                && check_first_contact(
+                    pose,
+                    a,
+                    b,
+                    dur,
+                    opts,
+                    &mut contacts,
+                    &mut undetermined,
+                )
             {
-                if opts.stop_at_contact && contacts.iter().any(|c| !c.initial_touch) {
-                    continue;
-                }
-                match (&a.shape, &b.shape) {
-                    (Some(sa), Some(sb)) => {
-                        let pose_at = |t: f64| {
-                            let w = worlds_at(t);
-                            (
-                                w.get(&a.key).copied().unwrap_or(a.rest_world),
-                                w.get(&b.key).copied().unwrap_or(b.rest_world),
-                            )
-                        };
-                        match sim::first_contact_ctl(sa, sb, &pose_at, 0.0, dur, opts.tolerance_mm, opts.control.as_deref()) {
-                            Ok(Some(c)) => {
-                                let w0 = worlds_at(0.0);
-                                let wc = worlds_at(c.time);
-                                let angle = rotation_angle_deg(
-                                    w0.get(&a.key).copied().unwrap_or(a.rest_world),
-                                    wc.get(&a.key).copied().unwrap_or(a.rest_world),
-                                );
-                                contacts.push(ContactReport {
-                                    a: a.id.clone(),
-                                    a_name: a.name.clone(),
-                                    b: b.id.clone(),
-                                    b_name: b.name.clone(),
-                                    time: round6(c.time),
-                                    angle_deg: round6(angle),
-                                    point: c.point.map(round6),
-                                    initial_overlap: c.initial_overlap,
-                                    initial_touch: c.initial_touch,
-                                    depth_mm: c.depth_mm.map(round6),
-                                    method: c.method.to_owned(),
-                                });
-                            }
-                            Ok(None) => {}
-                            Err(e) if e == "cancelled" => {
-                                cancelled = true;
-                                undetermined
-                                    .push("collision check cancelled by user".to_string());
-                                break 'pairs;
-                            }
-                            Err(e) => undetermined.push(format!(
-                                "collision preview '{}' / '{}': {e}",
-                                a.name, b.name
-                            )),
-                        }
-                    }
-                    _ => undetermined.push(format!(
-                        "collision preview '{}' / '{}': mesh unavailable",
-                        a.name, b.name
-                    )),
-                }
+                cancelled = true;
+                break 'pairs;
             }
         }
     }
+    (pairs, contacts, undetermined, cancelled)
+}
 
+#[allow(clippy::too_many_arguments)]
+fn collision_report(
+    clip: Option<&geom::anim::AnimClip>,
+    duration: Option<f64>,
+    t_check: f64,
+    opts: &CollisionOptions,
+    solids_count: usize,
+    pairs: Vec<PairReport>,
+    mut contacts: Vec<ContactReport>,
+    undetermined: Vec<String>,
+    cancelled: bool,
+) -> CollisionReport {
     contacts.sort_by(|x, y| x.time.total_cmp(&y.time));
     let first_contact = contacts.iter().find(|c| !c.initial_touch).cloned();
     let interference = pairs.iter().filter(|p| p.status == "interference").count();
@@ -396,13 +503,13 @@ pub fn check_doc<K: GeometryKernel>(
         "undetermined": undetermined.len(),
         "cancelled": cancelled,
     });
-    Ok(CollisionReport {
+    CollisionReport {
         clip: clip.map(|c| json!({ "id": c.id, "name": c.name })),
         duration: duration.map(round6),
         checked_at_t: round6(t_check),
         tolerance_mm: opts.tolerance_mm,
         volume_tolerance_mm3: opts.volume_tolerance_mm3,
-        solids: solids.len(),
+        solids: solids_count,
         pairs,
         contacts,
         first_contact,
@@ -410,7 +517,7 @@ pub fn check_doc<K: GeometryKernel>(
         shape_mode: opts.shape_mode.name().to_owned(),
         cancelled,
         summary,
-    })
+    }
 }
 
 /// P1b 單一配對：bbox 預篩 → Parry 距離 → OCCT 布林交集複核。

@@ -11,6 +11,118 @@ use session::{Command, Session};
 use std::collections::BTreeSet;
 
 pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    if is_basic_a_op(op) {
+        apply_basic_a(session, kernel, paths, op)
+    } else if is_basic_b_op(op) {
+        apply_basic_b(session, kernel, paths, op)
+    } else if is_create_feature_op(op) {
+        apply_create_feature(session, kernel, paths, op)
+    } else if is_sketch_op(op) {
+        apply_sketch(session, kernel, paths, op)
+    } else if is_assembly_op(op) {
+        apply_assembly(session, kernel, paths, op)
+    } else if is_holes_op(op) {
+        apply_holes(session, kernel, paths, op)
+    } else if is_shared_extra_op(op) {
+        apply_shared_extra(session, kernel, paths, op)
+    } else if is_sketch_anim_op(op) {
+        apply_sketch_anim(session, kernel, paths, op)
+    } else if is_anim_path_op(op) {
+        apply_anim_path(session, kernel, paths, op)
+    } else if is_anim_a_op(op) {
+        apply_anim_a(session, kernel, paths, op)
+    } else {
+        apply_anim_b(session, kernel, paths, op)
+    }
+}
+
+fn is_basic_a_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AddPrim { .. } | Op::Translate { .. } | Op::Rotate { .. } | Op::Scale { .. } |
+        Op::SetTransform { .. } | Op::SetParams { .. }
+    )
+}
+
+fn is_basic_b_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::SetColor { .. } | Op::SetHidden { .. } | Op::Rename { .. } | Op::Delete { .. } |
+        Op::Group { .. } | Op::Ungroup { .. } | Op::Duplicate { .. }
+    )
+}
+
+fn is_create_feature_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AddFace { .. } | Op::AddSketch { .. } | Op::Extrude { .. } | Op::Revolve { .. } |
+        Op::Import { .. } | Op::ConvertMesh { .. } | Op::Boolean { .. } | Op::Pattern { .. } |
+        Op::Align { .. } | Op::Fillet { .. } | Op::Chamfer { .. } | Op::Shell { .. } |
+        Op::MeshDecimate { .. } | Op::MeshShell { .. } | Op::MeshBevel { .. } | Op::MeshSubsurf { .. } |
+        Op::FaceExtrude { .. }
+    )
+}
+
+fn is_sketch_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AddConstraint { .. } | Op::RemoveConstraint { .. } | Op::UpdateDimension { .. } | Op::SetConstraintEnabled { .. } |
+        Op::StretchSketchEdge { .. } | Op::MoveSketchPoint { .. } | Op::SketchSmartScale { .. }
+    )
+}
+
+fn is_assembly_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::ImportAssembly { .. } | Op::ReimportAssembly { .. } | Op::SetInstanceHidden { .. } | Op::AddPartToLibrary { .. } |
+        Op::AddSolidToLibrary { .. } | Op::RenamePart { .. } | Op::SetPartColor { .. } | Op::DeletePart { .. } |
+        Op::AddInstance { .. } | Op::ReimportPart { .. } | Op::SetExplode { .. } | Op::SetExplodeOverride { .. }
+    )
+}
+
+fn is_holes_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AddHoleSpec { .. } | Op::UpdateHoleSpec { .. } | Op::DeleteHoleSpec { .. } | Op::AddHole { .. } |
+        Op::DeleteHole { .. } | Op::SetHoleSpec { .. } | Op::ReplaceHoleSpec { .. }
+    )
+}
+
+fn is_shared_extra_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::CaptureSharedHole { .. } | Op::RenameSharedHole { .. } | Op::DeleteSharedHole { .. } | Op::ApplySharedHole { .. } |
+        Op::DeleteSharedHoleUse { .. } | Op::UpdateSharedHole { .. } | Op::Nurbs { .. } | Op::SetNurbsPoints { .. } |
+        Op::SnapFace { .. } | Op::SmartScale { .. } | Op::TextExtrude { .. } | Op::FaceToSketch { .. } |
+        Op::EdgeTweak { .. } | Op::SetMaterial { .. } | Op::ShowAll { .. } | Op::SetSketchEntities { .. } |
+        Op::SetExplodeObjects { .. } | Op::AddAnnotation { .. } | Op::RemoveAnnotation { .. } | Op::ClearAnnotations { .. }
+    )
+}
+
+fn is_sketch_anim_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::SetConstraintReference { .. } | Op::AddConstraintReplacing { .. } | Op::AnimClipAdd { .. } | Op::AnimActionAdd { .. }
+    )
+}
+
+fn is_anim_path_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AnimPathAdd { .. }
+    )
+}
+
+fn is_anim_a_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AnimActionEdit { .. } | Op::AnimActionDelete { .. } | Op::AnimActionMove { .. } | Op::AnimActionReverse { .. } |
+        Op::AnimActionCopy { .. } | Op::AnimGroup { .. } | Op::AnimUngroup { .. } | Op::AnimClipRename { .. } |
+        Op::AnimClipCopy { .. }
+    )
+}
+
+fn apply_basic_a(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
     match op {
         Op::AddPrim { kind, params, pos, rot_deg } => {
             check_param_keys(*kind, params)?;
@@ -65,6 +177,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             merged.extend(params.iter().map(|(k, v)| (k.clone(), *v)));
             run_checked(session, kernel, Command::SetPrimParams { id: id.clone(), params: merged })
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_basic_b(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::SetColor { ids, color } => {
             require_top(&session.doc, ids)?;
             if !is_hex_color(color) {
@@ -107,6 +225,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             require_top(&session.doc, ids)?;
             run_checked(session, kernel, Command::Duplicate { ids: ids.clone() })
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_create_feature(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::AddFace { kind, params, pos, rot_deg, host } => {
             create::add_face(session, kernel, *kind, params, *pos, *rot_deg, host.as_deref())
         }
@@ -138,6 +262,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::FaceExtrude { id, face, dist, draft_deg, mode } => {
             feature::face_extrude(session, kernel, id, face, *dist, *draft_deg, *mode)
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_sketch(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::AddConstraint { sketch_id, constraint } => {
             sketch::add_constraint(session, kernel, sketch_id, constraint)
         }
@@ -167,6 +297,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             }
             run_checked(session, kernel, Command::SketchSmartScale { id: sketch_id.clone(), factor: f, offset: *offset })
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_assembly(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::ImportAssembly { path } => assembly::import_assembly(session, kernel, paths, path),
         Op::ReimportAssembly { id, path } => {
             assembly::reimport_assembly(session, kernel, paths, id, path)
@@ -195,6 +331,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::SetExplodeOverride { assembly_id, instance_id, dir, dist } => {
             assembly::set_explode_override(session, assembly_id.as_deref(), instance_id, *dir, *dist)
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_holes(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::AddHoleSpec { name, preset, diameter, thread, pitch, depth, countersink, max_turns, profile, left_hand } => {
             holes::add_hole_spec(
                 session,
@@ -264,6 +406,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::ReplaceHoleSpec { from_spec_id, to_spec_id, scope } => {
             holes::replace_hole_spec(session, kernel, from_spec_id, to_spec_id, scope.as_ref())
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_shared_extra(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::CaptureSharedHole { node_id, name } => {
             shared_holes::capture_shared_hole(session, kernel, node_id, name)
         }
@@ -329,6 +477,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         Op::AddAnnotation { annotation } => extra::add_annotation(session, kernel, annotation),
         Op::RemoveAnnotation { id } => extra::remove_annotation(session, kernel, id),
         Op::ClearAnnotations {} => extra::clear_annotations(session, kernel),
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_sketch_anim(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::SetConstraintReference { sketch_id, constraint_id, reference } => {
             sketch::set_constraint_reference(session, kernel, sketch_id, constraint_id, *reference)
         }
@@ -357,6 +511,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             );
             anim::exec(session, cmd)
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_anim_path(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::AnimPathAdd {
             clip_id,
             targets,
@@ -416,6 +576,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             );
             anim::exec(session, cmd)
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_anim_a(session: &mut Session, _kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::AnimActionEdit {
             clip_id,
             action_id,
@@ -481,6 +647,12 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
             let cmd = anim::clip_copy(&session.doc, clip_id, name.as_deref());
             anim::exec(session, cmd)
         }
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    }
+}
+
+fn apply_anim_b(session: &mut Session, _kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {
+    match op {
         Op::AnimClipDelete { clip_id } => {
             let cmd = anim::clip_delete(&session.doc, clip_id);
             anim::exec(session, cmd)

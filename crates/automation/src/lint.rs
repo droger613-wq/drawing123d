@@ -293,6 +293,52 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
         );
     }
 
+    check_sketches(kernel, &sketches, &name_map, &mut sink);
+
+    // ---- 實體逐一量測 ----
+    let solids: Vec<CheckedSolid> = flats
+        .iter()
+        .map(|flat| {
+            check_one_solid(
+                kernel,
+                flat,
+                &name_map,
+                &solid_node_ids,
+                opts,
+                &mut sink,
+                &mut skipped,
+            )
+        })
+        .collect();
+
+    check_hole_specs(doc, opts, &mut sink);
+
+    // ---- bbox 重疊＋干涉（第二期）----
+    let contacts = check_pairs(&solids, kernel, opts, &mut sink, &mut skipped);
+
+    sink.issues.sort_by_key(|i| i.severity.rank());
+    let summary = LintSummary {
+        errors: sink.issues.iter().filter(|i| i.severity == Severity::Error).count(),
+        warnings: sink.issues.iter().filter(|i| i.severity == Severity::Warning).count(),
+        infos: sink.issues.iter().filter(|i| i.severity == Severity::Info).count(),
+    };
+    LintReport {
+        summary,
+        issues: sink.issues,
+        checked_objects,
+        skipped,
+        options: opts.to_json(),
+        contacts,
+        note: "Measurements are approximate (mesh-based). Lint only reports; it never blocks saving or exporting.",
+    }
+}
+
+fn check_sketches<K: GeometryKernel>(
+    kernel: &mut K,
+    sketches: &[doc::FlatSketch<'_>],
+    name_map: &HashMap<String, String>,
+    sink: &mut IssueSink,
+) {
     // ---- 草圖 ----
     for flat in &sketches {
         let node = flat.node;
@@ -350,34 +396,213 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
             );
         }
     }
+}
 
-    // ---- 實體逐一量測 ----
-    let mut solids: Vec<CheckedSolid> = Vec::new();
-    for flat in &flats {
-        let name = name_map.get(flat.id).cloned().unwrap_or_else(|| flat.id.to_owned());
-        let obj = Some((flat.id, name.as_str()));
-        let geom_owned = flat.geom.clone().into_owned();
+fn mesh_basic_checks(
+    out: &kernel_api::MeshOutput,
+    size: [f64; 3],
+    volume: f64,
+    obj: Option<(&str, &str)>,
+    name: &str,
+    sink: &mut IssueSink,
+) {
+    if out.solids != 1 {
+        sink.push(
+            "not_single_solid",
+            Severity::Warning,
+            obj,
+            format!("Solid '{name}' meshes as {} solids (expected 1)", out.solids),
+            Some(out.solids as f64),
+            Some(1.0),
+            "0 usually means an open surface; more than 1 means disjoint bodies in one object.",
+        );
+    }
+    if out.bad_faces > 0 {
+        sink.push(
+            "bad_faces",
+            Severity::Warning,
+            obj,
+            format!("Solid '{name}' has {} bad faces", out.bad_faces),
+            Some(out.bad_faces as f64),
+            Some(0.0),
+            "Bad faces often come from a fillet/shell that barely succeeded; consider simplifying.",
+        );
+    }
+    if volume.abs() < 1e-3 {
+        sink.push(
+            "tiny_volume",
+            Severity::Warning,
+            obj,
+            format!("Solid '{name}' volume is approximately {volume} mm^3"),
+            Some(volume),
+            Some(1e-3),
+            "Near-zero volume usually means a degenerate or open shape.",
+        );
+    }
+    let min_axis = size.iter().copied().fold(f64::INFINITY, f64::min);
+    if min_axis < 0.05 {
+        sink.push(
+            "flat_bbox",
+            Severity::Warning,
+            obj,
+            format!("Solid '{name}' is only {min_axis:.4} mm thick on its thinnest bbox axis"),
+            Some(min_axis),
+            Some(0.05),
+            "Near-flat solids print and machine poorly; check for an accidental thin feature.",
+        );
+    }
+}
 
-        // 材質：只查一般實體節點（組裝實例／Instance 的材質在零件庫定義處）
-        if solid_node_ids.contains(flat.id) && flat.mat.is_none() {
+#[allow(clippy::too_many_arguments)]
+fn face_edge_wall_checks(
+    mesh: &DisplayMesh,
+    flat: &doc::FlatSolid<'_>,
+    tris: &[[DVec3; 3]],
+    solids: usize,
+    volume: f64,
+    opts: &LintOptions,
+    obj: Option<(&str, &str)>,
+    name: &str,
+    sink: &mut IssueSink,
+    skipped: &mut Vec<LintSkipped>,
+) {
+    let faces = topology::faces(mesh, &flat.world);
+    if opts.tiny_face_area > 0.0 {
+        let tiny: Vec<f64> =
+            faces.iter().map(|f| f.area).filter(|a| *a < opts.tiny_face_area).collect();
+        if !tiny.is_empty() {
+            let min_area = tiny.iter().copied().fold(f64::INFINITY, f64::min);
             sink.push(
-                "no_material",
+                "tiny_face",
                 Severity::Info,
                 obj,
-                format!("Solid '{name}' has no material assigned"),
-                None,
-                None,
-                "Assign a material preset if appearance or downstream material data matters.",
+                format!("Solid '{name}' has {} faces smaller than {} mm^2", tiny.len(), opts.tiny_face_area),
+                Some(min_area),
+                Some(opts.tiny_face_area),
+                "Sliver faces can cause meshing and machining trouble; check nearby features.",
             );
         }
+    }
+    if opts.short_edge > 0.0 {
+        let edges = topology::edges(mesh, &flat.world);
+        let short: Vec<f64> =
+            edges.iter().map(|e| e.length).filter(|l| *l > 0.0 && *l < opts.short_edge).collect();
+        if !short.is_empty() {
+            let min_len = short.iter().copied().fold(f64::INFINITY, f64::min);
+            sink.push(
+                "short_edge",
+                Severity::Info,
+                obj,
+                format!("Solid '{name}' has {} edges shorter than {} mm", short.len(), opts.short_edge),
+                Some(min_len),
+                Some(opts.short_edge),
+                "Very short edges often mark a feature that almost, but not quite, merged.",
+            );
+        }
+    }
 
-        // 特徵參數（fillet/chamfer/shell）
-        check_geom_params(&geom_owned, opts, obj, &name, &mut sink);
+    // 真壁厚（第二期）：面中心反向射線
+    if opts.min_wall > 0.0 && solids >= 1 && volume > 0.0 {
+        match min_wall_thickness(&tris, &faces) {
+            WallMeasure::Measured(min_t) if min_t < opts.min_wall - 1e-3 => {
+                sink.push(
+                    "thin_wall",
+                    Severity::Warning,
+                    obj,
+                    format!(
+                        "Solid '{name}' thinnest measured wall is approximately {min_t:.3} mm"
+                    ),
+                    Some(min_t),
+                    Some(opts.min_wall),
+                    "Measured by raycasting from face centres; thicken the wall or lower min_wall if intentional.",
+                );
+            }
+            WallMeasure::Skipped(reason) => skipped.push(LintSkipped {
+                check: "thin_wall",
+                reason: format!("{name}: {reason}"),
+            }),
+            _ => {}
+        }
+    }
+}
 
-        let mut bbox = None;
-        let mut solid_tris: Vec<[DVec3; 3]> = Vec::new();
-        match kernel.mesh(&flat.geom) {
-            Err(msg) => sink.push(
+#[allow(clippy::too_many_arguments)]
+fn check_solid_mesh(
+    out: &kernel_api::MeshOutput,
+    flat: &doc::FlatSolid<'_>,
+    opts: &LintOptions,
+    obj: Option<(&str, &str)>,
+    name: &str,
+    sink: &mut IssueSink,
+    skipped: &mut Vec<LintSkipped>,
+) -> (Option<geom::BBox>, Vec<[DVec3; 3]>) {
+    let mesh = &out.mesh;
+    let bb = topology::world_bbox(mesh, &flat.world);
+    let bbox = Some(bb);
+    let size = [bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]];
+    let volume = topology::world_volume(mesh, &flat.world);
+
+    mesh_basic_checks(out, size, volume, obj, name, sink);
+
+    let tris = world_triangles(mesh, &flat.world);
+    let solid_tris = tris.clone();
+    if out.solids >= 1 && volume > 0.0 && !tris.is_empty() {
+        let report = geom::stl::check_watertight(&tris_f32(&tris), watertight_tol(&tris));
+        if !report.watertight {
+            sink.push(
+                "not_watertight",
+                Severity::Warning,
+                obj,
+                format!(
+                    "Solid '{name}' mesh is not watertight ({} boundary, {} non-manifold, {} bad-orientation edges)",
+                    report.boundary_edges, report.non_manifold_edges, report.bad_orientation
+                ),
+                Some((report.boundary_edges + report.non_manifold_edges) as f64),
+                Some(0.0),
+                "Non-watertight meshes break slicing and boolean operations downstream.",
+            );
+        }
+    }
+
+    face_edge_wall_checks(
+        mesh, flat, &tris, out.solids, volume, opts, obj, name, sink, skipped,
+    );
+    (bbox, solid_tris)
+}
+
+fn check_one_solid<K: GeometryKernel>(
+    kernel: &mut K,
+    flat: &doc::FlatSolid<'_>,
+    name_map: &HashMap<String, String>,
+    solid_node_ids: &HashSet<String>,
+    opts: &LintOptions,
+    sink: &mut IssueSink,
+    skipped: &mut Vec<LintSkipped>,
+) -> CheckedSolid {
+    let name = name_map.get(flat.id).cloned().unwrap_or_else(|| flat.id.to_owned());
+    let obj = Some((flat.id, name.as_str()));
+    let geom_owned = flat.geom.clone().into_owned();
+
+    // 材質：只查一般實體節點（組裝實例／Instance 的材質在零件庫定義處）
+    if solid_node_ids.contains(flat.id) && flat.mat.is_none() {
+        sink.push(
+            "no_material",
+            Severity::Info,
+            obj,
+            format!("Solid '{name}' has no material assigned"),
+            None,
+            None,
+            "Assign a material preset if appearance or downstream material data matters.",
+        );
+    }
+
+    // 特徵參數（fillet/chamfer/shell）
+    check_geom_params(&geom_owned, opts, obj, &name, &mut sink);
+
+
+    let (bbox, solid_tris) = match kernel.mesh(&flat.geom) {
+        Err(msg) => {
+            sink.push(
                 "mesh_failed",
                 Severity::Error,
                 obj,
@@ -385,152 +610,24 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
                 None,
                 None,
                 "The geometry kernel could not build this solid; check the feature tree for invalid parameters.",
-            ),
-            Ok(out) => {
-                let mesh = &out.mesh;
-                let bb = topology::world_bbox(mesh, &flat.world);
-                bbox = Some(bb);
-                let size = [bb.max[0] - bb.min[0], bb.max[1] - bb.min[1], bb.max[2] - bb.min[2]];
-                let volume = topology::world_volume(mesh, &flat.world);
-
-                if out.solids != 1 {
-                    sink.push(
-                        "not_single_solid",
-                        Severity::Warning,
-                        obj,
-                        format!("Solid '{name}' meshes as {} solids (expected 1)", out.solids),
-                        Some(out.solids as f64),
-                        Some(1.0),
-                        "0 usually means an open surface; more than 1 means disjoint bodies in one object.",
-                    );
-                }
-                if out.bad_faces > 0 {
-                    sink.push(
-                        "bad_faces",
-                        Severity::Warning,
-                        obj,
-                        format!("Solid '{name}' has {} bad faces", out.bad_faces),
-                        Some(out.bad_faces as f64),
-                        Some(0.0),
-                        "Bad faces often come from a fillet/shell that barely succeeded; consider simplifying.",
-                    );
-                }
-                if volume.abs() < 1e-3 {
-                    sink.push(
-                        "tiny_volume",
-                        Severity::Warning,
-                        obj,
-                        format!("Solid '{name}' volume is approximately {volume} mm^3"),
-                        Some(volume),
-                        Some(1e-3),
-                        "Near-zero volume usually means a degenerate or open shape.",
-                    );
-                }
-                let min_axis = size.iter().copied().fold(f64::INFINITY, f64::min);
-                if min_axis < 0.05 {
-                    sink.push(
-                        "flat_bbox",
-                        Severity::Warning,
-                        obj,
-                        format!("Solid '{name}' is only {min_axis:.4} mm thick on its thinnest bbox axis"),
-                        Some(min_axis),
-                        Some(0.05),
-                        "Near-flat solids print and machine poorly; check for an accidental thin feature.",
-                    );
-                }
-
-                let tris = world_triangles(mesh, &flat.world);
-                solid_tris = tris.clone();
-                if out.solids >= 1 && volume > 0.0 && !tris.is_empty() {
-                    let report = geom::stl::check_watertight(&tris_f32(&tris), watertight_tol(&tris));
-                    if !report.watertight {
-                        sink.push(
-                            "not_watertight",
-                            Severity::Warning,
-                            obj,
-                            format!(
-                                "Solid '{name}' mesh is not watertight ({} boundary, {} non-manifold, {} bad-orientation edges)",
-                                report.boundary_edges, report.non_manifold_edges, report.bad_orientation
-                            ),
-                            Some((report.boundary_edges + report.non_manifold_edges) as f64),
-                            Some(0.0),
-                            "Non-watertight meshes break slicing and boolean operations downstream.",
-                        );
-                    }
-                }
-
-                let faces = topology::faces(mesh, &flat.world);
-                if opts.tiny_face_area > 0.0 {
-                    let tiny: Vec<f64> =
-                        faces.iter().map(|f| f.area).filter(|a| *a < opts.tiny_face_area).collect();
-                    if !tiny.is_empty() {
-                        let min_area = tiny.iter().copied().fold(f64::INFINITY, f64::min);
-                        sink.push(
-                            "tiny_face",
-                            Severity::Info,
-                            obj,
-                            format!("Solid '{name}' has {} faces smaller than {} mm^2", tiny.len(), opts.tiny_face_area),
-                            Some(min_area),
-                            Some(opts.tiny_face_area),
-                            "Sliver faces can cause meshing and machining trouble; check nearby features.",
-                        );
-                    }
-                }
-                if opts.short_edge > 0.0 {
-                    let edges = topology::edges(mesh, &flat.world);
-                    let short: Vec<f64> =
-                        edges.iter().map(|e| e.length).filter(|l| *l > 0.0 && *l < opts.short_edge).collect();
-                    if !short.is_empty() {
-                        let min_len = short.iter().copied().fold(f64::INFINITY, f64::min);
-                        sink.push(
-                            "short_edge",
-                            Severity::Info,
-                            obj,
-                            format!("Solid '{name}' has {} edges shorter than {} mm", short.len(), opts.short_edge),
-                            Some(min_len),
-                            Some(opts.short_edge),
-                            "Very short edges often mark a feature that almost, but not quite, merged.",
-                        );
-                    }
-                }
-
-                // 真壁厚（第二期）：面中心反向射線
-                if opts.min_wall > 0.0 && out.solids >= 1 && volume > 0.0 {
-                    match min_wall_thickness(&tris, &faces) {
-                        WallMeasure::Measured(min_t) if min_t < opts.min_wall - 1e-3 => {
-                            sink.push(
-                                "thin_wall",
-                                Severity::Warning,
-                                obj,
-                                format!(
-                                    "Solid '{name}' thinnest measured wall is approximately {min_t:.3} mm"
-                                ),
-                                Some(min_t),
-                                Some(opts.min_wall),
-                                "Measured by raycasting from face centres; thicken the wall or lower min_wall if intentional.",
-                            );
-                        }
-                        WallMeasure::Skipped(reason) => skipped.push(LintSkipped {
-                            check: "thin_wall",
-                            reason: format!("{name}: {reason}"),
-                        }),
-                        _ => {}
-                    }
-                }
-            }
+            );
+            (None, Vec::new())
         }
+        Ok(out) => check_solid_mesh(&out, flat, opts, obj, &name, sink, skipped),
+    };
 
-        solids.push(CheckedSolid {
-            id: flat.id.to_owned(),
-            name,
-            hidden: flat.hidden,
-            geom: geom_owned,
-            world: flat.world,
-            bbox,
-            tris: solid_tris,
-        });
+    CheckedSolid {
+        id: flat.id.to_owned(),
+        name,
+        hidden: flat.hidden,
+        geom: geom_owned,
+        world: flat.world,
+        bbox,
+        tris: solid_tris,
     }
+}
 
+fn check_hole_specs(doc: &Doc, opts: &LintOptions, sink: &mut IssueSink) {
     // ---- 小孔（被引用的規格才查）----
     if opts.min_hole_d > 0.0 {
         for spec in &doc.hole_specs {
@@ -549,25 +646,6 @@ pub fn lint_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K, opts: &LintOptions
                 );
             }
         }
-    }
-
-    // ---- bbox 重疊＋干涉（第二期）----
-    let contacts = check_pairs(&solids, kernel, opts, &mut sink, &mut skipped);
-
-    sink.issues.sort_by_key(|i| i.severity.rank());
-    let summary = LintSummary {
-        errors: sink.issues.iter().filter(|i| i.severity == Severity::Error).count(),
-        warnings: sink.issues.iter().filter(|i| i.severity == Severity::Warning).count(),
-        infos: sink.issues.iter().filter(|i| i.severity == Severity::Info).count(),
-    };
-    LintReport {
-        summary,
-        issues: sink.issues,
-        checked_objects,
-        skipped,
-        options: opts.to_json(),
-        contacts,
-        note: "Measurements are approximate (mesh-based). Lint only reports; it never blocks saving or exporting.",
     }
 }
 
