@@ -1,0 +1,541 @@
+//! App 狀態與共用型別：欄位按領域分組，行為在同模組其他檔的 impl App。
+
+use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
+use eframe::egui;
+use feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
+use geom::{
+    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
+    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
+    hash_text, sketch_entities_sig,
+};
+use gizmo_ctrl::GizmoController;
+use glam::{DMat4, DVec3, Vec3};
+use i18n::I18n;
+use inspector::InspectorState;
+use project_files::{SaveNameDialog, UnsavedPrompt};
+use session::{Command, Session};
+use sketch_ctrl::{
+    SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
+};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use ui_kit::material_ui::{
+    BuiltinTextureItem, CustomMaterialItem, MaterialNames, MaterialPickerAction,
+    MaterialPickerState, MaterialTexts, material_window_ui,
+};
+use viewport::snap::SnapConfig;
+use viewport::subpick::{
+    SketchPickKind, SketchPickTarget, SolidPickTarget, edge_world_ends, edge_world_segments,
+    face_triangle_positions, frame_from_face, pick_edge, pick_scene_solid, pick_sketch,
+    pick_vertex, selection_anchor,
+};
+use viewport::{Camera, DisplayMode, GRID_SIZE, RenderBackground, RenderEnvironment};
+use crate::ai_panel;
+use crate::anim_ctrl;
+use crate::anim_export_ui;
+use crate::anim_frames;
+use crate::arrange_ctrl;
+use crate::assembly_ctrl;
+use crate::chrome;
+use crate::core_msg;
+use crate::dock;
+use crate::hole_pick;
+use crate::holes;
+use crate::import2d_ctrl;
+use crate::input;
+use crate::material_library;
+use crate::measure_ctrl;
+use crate::analysis_ui;
+use crate::modeling_ui;
+use crate::panels;
+use crate::parts_library;
+use crate::project_files;
+use crate::shared_holes;
+use crate::side_panels;
+use crate::update;
+use super::settings::{DEFAULT_LANG, save_lang, save_unit};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PickFilter {
+    Auto,
+    Face,
+    Edge,
+    Vertex,
+    Solid,
+}
+
+impl PickFilter {
+    /// 拾取過濾的選單文字（已翻譯）。
+    pub(crate) fn label(self, i18n: &I18n) -> &str {
+        i18n.t(match self {
+            Self::Auto => "menu.display.pick_auto",
+            Self::Face => "menu.display.pick_face",
+            Self::Edge => "menu.display.pick_edge",
+            Self::Vertex => "menu.display.pick_vertex",
+            Self::Solid => "menu.display.pick_solid",
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum SubSelection {
+    Faces {
+        solid_id: String,
+        faces: Vec<u32>,
+        last_planar: bool,
+        last_point: Vec3,
+        last_normal: Vec3,
+    },
+    Edges {
+        solid_id: String,
+        top_id: String,
+        edges: Vec<u32>,
+        /// 每條邊的點擊位置（世界座標），只供浮動工具列定位；
+        /// 不是要移動的端點，絕不可傳給 EdgeTweak 的 points
+        /// （那是實體局部座標的頂點，點擊點通常不在頂點上）。
+        points: Vec<geom::Vec3>,
+    },
+    Vertex {
+        solid_id: String,
+        top_id: String,
+        /// 端點的世界座標（顯示／錨點用；套用時換算回實體局部座標）。
+        point: Vec3,
+    },
+    SketchRegion {
+        sketch_id: String,
+        point: [f64; 2],
+    },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum HoverSub {
+    Face { solid_id: String, face: u32 },
+    Edge { solid_id: String, edge: u32 },
+    Vertex { point: Vec3 },
+    SketchRegion { sketch_id: String, point: [f64; 2] },
+    Sketch { sketch_id: String },
+}
+
+/// 匯入/匯出前選單位的對話框種類。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnitDialogKind {
+    ImportStl,
+    ExportStl,
+    ExportSvg,
+    ExportDxf,
+}
+
+pub(crate) struct UnitDialog {
+    pub(crate) kind: UnitDialogKind,
+    pub(crate) unit: LengthUnit,
+    /// 統一「匯出…」已在存檔對話框選好的路徑（WASM 為建議檔名路徑）；
+    /// `None` 是快捷鍵等舊入口，單位確認後再開存檔對話框。
+    pub(crate) path: Option<PathBuf>,
+    /// 統一「匯入…」選到的 STL（名稱、內容）：選檔後才問假設單位。
+    pub(crate) pending_stl: Option<(String, Vec<u8>)>,
+}
+
+/// 統一「匯入…」依副檔名判斷的格式（0.30.6）。STEP 一般／組裝
+/// 同副檔名，選檔後另開對話框分流，兩種舊流程都保留。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ImportKind {
+    Stl,
+    Step,
+    Dx123,
+    Vector2d,
+    Glb,
+}
+
+pub(crate) fn import_kind_of(name: &str) -> Option<ImportKind> {
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())?
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "stl" => Some(ImportKind::Stl),
+        "step" | "stp" => Some(ImportKind::Step),
+        "123dx" => Some(ImportKind::Dx123),
+        "svg" | "dxf" => Some(ImportKind::Vector2d),
+        "glb" => Some(ImportKind::Glb),
+        _ => None,
+    }
+}
+
+/// 統一「匯出…」依存檔副檔名判斷的格式（0.30.6）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExportKind {
+    Stl,
+    Step,
+    Svg,
+    Dxf,
+    ThreeMf,
+    Glb,
+    /// 離線動畫播放檔（0.32.0）：模型、動畫與 three.js 檢視器全部內嵌。
+    Html,
+}
+
+impl ExportKind {
+    /// WASM 無存檔對話框先行選格式時的預設檔名（沿用舊固定檔名）。
+    pub(crate) fn default_file_name(self) -> &'static str {
+        match self {
+            Self::Stl => "model.stl",
+            Self::Step => "model.step",
+            Self::Svg => "view.svg",
+            Self::Dxf => "view.dxf",
+            Self::ThreeMf => "model.3mf",
+            Self::Glb => "model.glb",
+            Self::Html => "animation.html",
+        }
+    }
+}
+
+pub(crate) fn export_kind_of(name: &str) -> Option<ExportKind> {
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())?
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "stl" => Some(ExportKind::Stl),
+        "step" | "stp" => Some(ExportKind::Step),
+        "svg" => Some(ExportKind::Svg),
+        "dxf" => Some(ExportKind::Dxf),
+        "3mf" => Some(ExportKind::ThreeMf),
+        "glb" => Some(ExportKind::Glb),
+        "html" | "htm" => Some(ExportKind::Html),
+        _ => None,
+    }
+}
+
+/// STEP 選檔後的一般／組裝分流對話框狀態。
+pub(crate) struct StepImportDialog {
+    pub(crate) file: String,
+    pub(crate) bytes: Vec<u8>,
+    /// 桌面版完整路徑（組裝節點 source_path 用）；WASM 為 None。
+    pub(crate) path: Option<String>,
+    pub(crate) assembly: bool,
+}
+
+pub(crate) struct App {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) last_ctx: Option<egui::Context>,
+    pub(crate) session: Session,
+    pub(crate) worker: KernelWorker,
+    pub(crate) meshes: HashMap<String, DisplayMesh>,
+    pub(crate) requested_meshes: HashSet<String>,
+    /// 每個實體最近一次算好的網格 key：幾何改變（挖孔、布林）後新網格
+    /// 還在 worker 算的時候，先用舊網格顯示與拾取，實體不會消失、
+    /// 共用孔／螺孔待挖也能在同一面連打下一個（v0.21.1）。
+    pub(crate) last_mesh_key: HashMap<String, String>,
+    pub(crate) uploaded_gpu: HashSet<String>,
+    pub(crate) camera: Camera,
+    pub(crate) display_mode: DisplayMode,
+    pub(crate) show_grid: bool,
+    /// 渲染預覽曝光（0.3，D-R10 設定滑桿，持久化）。
+    pub(crate) render_exposure: f32,
+    /// 渲染預覽環境（0.3 階段 B，持久化）。
+    pub(crate) render_env: RenderEnvironment,
+    /// 渲染預覽背景（環境／全白，持久化）。
+    pub(crate) render_bg: RenderBackground,
+    /// SSAO 開關（0.3 階段 B，持久化；WASM 預設關保效能）。
+    pub(crate) render_ssao: bool,
+    pub(crate) status: String,
+    pub(crate) status_err: bool,
+    pub(crate) current_file: Option<PathBuf>,
+    pub(crate) unsaved_prompt: Option<UnsavedPrompt>,
+    /// WASM 命名對話框（不支援 showSaveFilePicker 時先命名再下載）
+    pub(crate) save_name_dialog: Option<SaveNameDialog>,
+    /// WASM 未存提示存檔完成後要接著做的動作（存檔是非同步的）
+    #[allow(dead_code)]
+    pub(crate) pending_after_save: Option<project_files::DocumentAction>,
+    pub(crate) close_confirmed: bool,
+    pub(crate) next_req_id: u64,
+    pub(crate) pending_bools: HashMap<u64, (Transform, String)>,
+    pub(crate) pending_fit: bool,
+    /// V0.19 組裝匯入 UI 狀態（pending 模式、對話框、展開/收合、實例選取）
+    pub(crate) assembly: assembly_ctrl::AssemblyState,
+    /// V0.19 零件庫 UI 狀態（面板開關、納入/編輯/重新匯入對話框）
+    pub(crate) parts: parts_library::PartsLibraryState,
+    /// 螺紋孔 UI 狀態（命名規格面板、待鑽工具、規格對話框）
+    pub(crate) holes: holes::HoleState,
+    /// 共用孔 UI 狀態（零件庫草圖外型、待挖工具、擷取對話框）
+    pub(crate) shared: shared_holes::SharedHoleState,
+    /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
+    pub(crate) step_parsing: bool,
+    pub(crate) svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
+    pub(crate) fit_sketch_box: Option<geom::BBox>,
+    /// 爆炸圖視窗（滑桿＋場景物件樹與屬性）是否開著
+    pub(crate) show_exploded: bool,
+    pub(crate) last_vp_aspect: f32,
+    pub(crate) doc_rev: u64,
+    pub(crate) gizmo: GizmoController,
+    pub(crate) hovered_top_id: Option<String>,
+    pub(crate) snap_cfg: SnapConfig,
+    pub(crate) snap_grid_buf: String,
+    pub(crate) snap_angle_buf: String,
+    pub(crate) inspector: InspectorState,
+    pub(crate) mat_picker: MaterialPickerState,
+    /// 個人材質庫（0.31.0）。
+    pub(crate) matlib: material_library::MaterialLibraryState,
+    pub(crate) mat_live_preview: Option<(Vec<String>, MaterialSpec, String)>,
+    /// 已解碼材質貼圖快取（0.3 階段 C）：key → 槽位組，build 時查表。
+    pub(crate) mat_tex_cache:
+        std::cell::RefCell<HashMap<String, std::sync::Arc<(String, geom::texture::TextureSlots)>>>,
+    pub(crate) mat_names: MaterialNames,
+    pub(crate) mat_names_lang: String,
+    pub(crate) pick_filter: PickFilter,
+    pub(crate) sub_sel: Option<SubSelection>,
+    /// 3D 點選的螺紋孔（宿主同時是唯一選取，見 hole_pick.rs）。
+    pub(crate) picked_hole: Option<hole_pick::PickedHole>,
+    pub(crate) hole_props: side_panels::HolePropsState,
+    pub(crate) hover_sub: Option<HoverSub>,
+    /// 打孔／共用孔／面貼齊時游標下的面特徵吸附點（0.24.1，見 face_snap.rs）。
+    pub(crate) face_snap_hover: Option<viewport::facesnap::FaceSnapPoint>,
+    /// 草圖畫在實體面上時的實體特徵點快取：鍵為（草圖 id、文件版次、網格數、爆炸百分比）。
+    pub(crate) sketch_solid_snap_cache: Option<(
+        (String, u64, usize, u64),
+        Vec<geom::sketch::SketchSnapPoint>,
+    )>,
+    /// 左右停靠面板狀態（0.24.1，見 dock.rs）。
+    pub(crate) dock: dock::DockState,
+    pub(crate) sketch_regions: HashMap<String, Vec<SketchRegion>>,
+    pub(crate) requested_regions: HashSet<String>,
+    pub(crate) sketch_session: Option<SketchSession>,
+    pub(crate) feature_session: Option<FeatureSession>,
+    pub(crate) feature_preview: Option<(String, DisplayMesh, DMat4)>,
+    /// 進行中特徵預覽的世界矩陣（session 回的 host 座標系，送 worker 時存下，
+    /// 結果回來時配對使用；不可再用草圖矩陣推算）
+    pub(crate) pending_preview_world: DMat4,
+    pub(crate) pending_verify: Option<(u64, Command)>,
+    pub(crate) chrome: chrome::ChromeState,
+    pub(crate) panels: panels::PanelState,
+    pub(crate) input: input::InputState,
+    pub(crate) arrange: Option<arrange_ctrl::Arrange>,
+    pub(crate) annotation_prefs: measure_ctrl::AnnotationPrefs,
+    /// 介面語系。預設 zh-TW；啟動時 `main` 再套用使用者上次的選擇。
+    pub(crate) i18n: I18n,
+    /// 新文件的預設顯示單位（0.26.0）：狀態列切換單位時同步更新並持久化；
+    /// 已開啟文件以其 `doc.display_unit` 為準，不受此值影響。
+    pub(crate) default_unit: LengthUnit,
+    /// 匯入/匯出單位對話框（選檔前先選單位，桌面與 WASM 共用）。
+    pub(crate) unit_dialog: Option<UnitDialog>,
+    /// STEP 匯入分流對話框（一般／組裝）。
+    pub(crate) step_import_dialog: Option<StepImportDialog>,
+    /// WASM 統一匯出的格式選擇對話框（桌面版在存檔對話框下拉選）；
+    /// 值為目前選的格式，同時記住上次選擇。
+    pub(crate) export_format_dialog: Option<ExportKind>,
+    pub(crate) last_export_kind: ExportKind,
+    /// 動畫 GLB／HTML 匯出對話框（選段落、播放器語言）。
+    pub(crate) anim_export_dialog: Option<anim_export_ui::AnimExportDialog>,
+    /// PNG 連續圖輸出的設定對話框與進行中的工作（0.32.0）。
+    pub(crate) frames_dialog: Option<anim_frames::FramesDialog>,
+    pub(crate) frames_job: Option<anim_frames::FramesJob>,
+    /// 上一幀視口的實際像素尺寸（連續圖預設尺寸）。
+    pub(crate) vp_px: (u32, u32),
+    /// 上次選的 STL 匯入假設單位／匯出單位（預設 mm；拖放匯入也用假設單位）。
+    pub(crate) stl_import_unit: LengthUnit,
+    pub(crate) stl_export_unit: LengthUnit,
+    /// 單位切換計數：各面板 buffer 同步條件納入此值，切換後強制重填顯示字串，
+    /// 避免舊數值被新單位誤讀。
+    pub(crate) unit_rev: u64,
+    /// 內建 AI 面板狀態（0.28.0，見 ai_panel.rs）。
+    pub(crate) ai: ai_panel::AiState,
+    pub(crate) modeling: modeling_ui::ModelingState,
+    pub(crate) analysis: analysis_ui::AnalysisState,
+    /// 動畫分頁、錄製與播放預覽（0.32.0，見 anim_ctrl.rs）。
+    pub(crate) anim: anim_ctrl::AnimState,
+    /// 自動更新（0.33.8，見 update.rs）。
+    pub(crate) update: update::UpdateState,
+}
+
+impl App {
+    pub(crate) fn new() -> Self {
+        let snap_cfg = SnapConfig::default();
+        let i18n = I18n::new(DEFAULT_LANG);
+        Self {
+            #[cfg(target_arch = "wasm32")]
+            last_ctx: None,
+            session: Session::default(),
+            worker: KernelWorker::spawn(),
+            meshes: HashMap::new(),
+            requested_meshes: HashSet::new(),
+            last_mesh_key: HashMap::new(),
+            uploaded_gpu: HashSet::new(),
+            camera: Camera::default(),
+            display_mode: DisplayMode::ShadedEdges,
+            show_grid: true,
+            render_exposure: 1.0,
+            render_env: RenderEnvironment::Studio,
+            render_bg: RenderBackground::Environment,
+            render_ssao: !cfg!(target_arch = "wasm32"),
+            status: i18n.t("msg.status.ready_engine").to_owned(),
+            status_err: false,
+            current_file: None,
+            unsaved_prompt: None,
+            save_name_dialog: None,
+            pending_after_save: None,
+            close_confirmed: false,
+            next_req_id: 1,
+            pending_bools: HashMap::new(),
+            pending_fit: false,
+            assembly: Default::default(),
+            parts: Default::default(),
+            holes: Default::default(),
+            shared: Default::default(),
+            step_parsing: false,
+            svg_dialog: None,
+            fit_sketch_box: None,
+            show_exploded: false,
+            last_vp_aspect: 16.0 / 9.0,
+            doc_rev: 0,
+            gizmo: GizmoController::new(),
+            hovered_top_id: None,
+            snap_grid_buf: format!("{}", snap_cfg.grid_step_mm),
+            snap_angle_buf: format!("{}", snap_cfg.angle_step_deg),
+            snap_cfg,
+            inspector: InspectorState::default(),
+            mat_picker: MaterialPickerState::default(),
+            matlib: material_library::MaterialLibraryState::default(),
+            mat_live_preview: None,
+            mat_tex_cache: std::cell::RefCell::new(HashMap::new()),
+            mat_names: MaterialNames::default(),
+            mat_names_lang: String::new(),
+            pick_filter: PickFilter::Auto,
+            sub_sel: None,
+            picked_hole: None,
+            hole_props: Default::default(),
+            hover_sub: None,
+            face_snap_hover: None,
+            sketch_solid_snap_cache: None,
+            dock: dock::DockState::default(),
+            sketch_regions: HashMap::new(),
+            requested_regions: HashSet::new(),
+            sketch_session: None,
+            feature_session: None,
+            feature_preview: None,
+            pending_preview_world: DMat4::IDENTITY,
+            pending_verify: None,
+            chrome: Default::default(),
+            panels: Default::default(),
+            input: Default::default(),
+            arrange: None,
+            annotation_prefs: Default::default(),
+            i18n,
+            default_unit: LengthUnit::Mm,
+            unit_dialog: None,
+            step_import_dialog: None,
+            export_format_dialog: None,
+            anim_export_dialog: None,
+            frames_dialog: None,
+            frames_job: None,
+            vp_px: (0, 0),
+            last_export_kind: ExportKind::Stl,
+            stl_import_unit: LengthUnit::Mm,
+            stl_export_unit: LengthUnit::Mm,
+            unit_rev: 0,
+            ai: ai_panel::AiState::default(),
+            modeling: modeling_ui::ModelingState::default(),
+            analysis: analysis_ui::AnalysisState::default(),
+            anim: anim_ctrl::AnimState::default(),
+            update: update::UpdateState::default(),
+        }
+    }
+
+    pub(crate) fn set_ok(&mut self, msg: impl Into<String>) {
+        let msg: String = msg.into();
+        self.status = core_msg::localize_all(&self.i18n, &msg);
+        self.status_err = false;
+        self.panels.toast(&self.status, false);
+    }
+
+    pub(crate) fn set_err(&mut self, msg: impl Into<String>) {
+        let msg: String = msg.into();
+        self.status = core_msg::localize_all(&self.i18n, &msg);
+        self.status_err = true;
+        self.panels.toast(&self.status, true);
+    }
+
+    /// 取字：找不到 key 時回傳 key 本身。
+    pub(crate) fn tr<'a>(&'a self, key: &'a str) -> &'a str {
+        self.i18n.t(key)
+    }
+
+    /// 取字並替換 `{name}` 佔位符。
+    pub(crate) fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.i18n.t_args(key, args)
+    }
+
+    /// 切換語系並記住選擇。只有實際切換成功才寫設定檔，不進專案檔。
+    pub(crate) fn set_language(&mut self, lang: &str) {
+        self.i18n.set_lang(lang);
+        if self.i18n.current_lang() == lang {
+            save_lang(lang);
+        }
+    }
+
+    /// 目前文件的顯示單位（內部幾何永遠是 mm，切換只改顯示與輸入解讀）。
+    pub(crate) fn unit(&self) -> LengthUnit {
+        self.session.doc.display_unit
+    }
+
+    /// 切換顯示單位：改文件單位（標記 dirty 讓存檔記住，不進 Undo）、
+    /// 同步 App 預設並持久化、遞增 unit_rev 使各面板 buffer 重填。
+    pub(crate) fn set_display_unit(&mut self, unit: LengthUnit) {
+        self.session.doc.display_unit = unit;
+        self.default_unit = unit;
+        self.session.dirty = true;
+        self.unit_rev = self.unit_rev.wrapping_add(1);
+        self.snap_grid_buf = unit.format_mm(self.snap_cfg.grid_step_mm);
+        self.inspector.force_resync();
+        if let Some(fs) = &mut self.feature_session {
+            fs.sync_unit(unit);
+        }
+        if let Some(ss) = &mut self.sketch_session {
+            ss.sync_unit(unit);
+        }
+        save_unit(unit);
+    }
+
+    /// 新文件／初始文件套用 App 預設單位（開檔不走這裡，以檔案單位為準）。
+    pub(crate) fn apply_default_unit(&mut self) {
+        self.session.doc.display_unit = self.default_unit;
+        self.unit_rev = self.unit_rev.wrapping_add(1);
+        self.snap_grid_buf = self.default_unit.format_mm(self.snap_cfg.grid_step_mm);
+        self.inspector.force_resync();
+    }
+
+    pub(crate) fn exec(&mut self, cmd: Command) {
+        // 錄製動畫中只允許擺放類指令（見 anim_ctrl.rs）
+        let cmd = match self.anim_guard(cmd) {
+            Ok(cmd) => cmd,
+            Err(err) => {
+                self.inspector.force_resync();
+                self.set_err(err);
+                return;
+            }
+        };
+        let rec_kind = match &cmd {
+            Command::Undo => anim_ctrl::RecKind::Undo,
+            Command::Redo => anim_ctrl::RecKind::Redo,
+            _ => anim_ctrl::RecKind::Other,
+        };
+        let ends_preview = anim_ctrl::ends_preview(&cmd);
+        match self.session.execute(cmd) {
+            Ok(msg) => {
+                self.doc_rev = self.doc_rev.wrapping_add(1);
+                self.gizmo.prompt = None;
+                if ends_preview {
+                    self.anim.previewing = false;
+                    self.anim.playing = false;
+                }
+                self.anim_after_exec(rec_kind);
+                self.set_ok(msg);
+            }
+            Err(err) => {
+                self.anim_exec_failed();
+                self.inspector.force_resync();
+                self.set_err(err);
+            }
+        }
+    }
+
+}
