@@ -558,7 +558,7 @@ impl Doc {
 }
 
 /// 一個可爆炸實例的計算輸入（`Doc::explode_items` 收集，僅供顯示計算）。
-struct ExplodeItem {
+pub(crate) struct ExplodeItem {
     pub(crate) id: String,
     pub(crate) assembly_id: Option<String>,
     /// 世界位置（組裝實例矩陣／Instance Transform 的原點）。
