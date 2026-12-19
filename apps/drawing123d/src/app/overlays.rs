@@ -46,7 +46,33 @@ impl App {
         let mut thick_lines = Vec::new();
         let mut point_markers = Vec::new();
         let mut dim_overlays = Vec::new();
+        self.overlay_face_highlights(&mut face_highlights);
+        self.overlay_edge_vertex(&mut thick_lines, &mut point_markers);
+        self.overlay_sketches(&mut sketch_fills, &mut thick_lines, &mut point_markers);
+        self.overlay_sketch_preview(&mut thick_lines, &mut point_markers, &mut dim_overlays);
+        self.overlay_feature_axis(vp_h, &mut thick_lines, &mut dim_overlays);
 
+        self.section_overlay(&mut sketch_fills, &mut thick_lines);
+        self.place_face_overlays(&mut sketch_fills, &mut thick_lines, &mut point_markers);
+        self.annotation_overlays(&mut thick_lines, &mut point_markers);
+        self.arrange_overlays(
+            vp_h,
+            &mut face_highlights,
+            &mut sketch_fills,
+            &mut thick_lines,
+            &mut point_markers,
+        );
+
+        (
+            face_highlights,
+            sketch_fills,
+            thick_lines,
+            point_markers,
+            dim_overlays,
+        )
+    }
+
+    fn overlay_face_highlights(&self, face_highlights: &mut Vec<FaceHighlight>) {
         // 1. 選中／懸停面的高亮三角面
         let mut push_face_hi = |solid_id: &str, faces: &[u32], color: [f32; 4]| {
             if let Some(SceneNode::Solid(sol)) = self.session.doc.find(solid_id)
@@ -68,7 +94,13 @@ impl App {
         {
             push_face_hi(solid_id, faces, [0.10, 0.50, 0.98, 0.36]);
         }
+    }
 
+    fn overlay_edge_vertex(
+        &self,
+        thick_lines: &mut Vec<ThickLineSegment>,
+        point_markers: &mut Vec<PointMarker>,
+    ) {
         // 2. 選中／懸停邊線與端點
         let mut push_edge_hi =
             |solid_id: &str, edges: &[u32], color: [f32; 4], width_px: f32, depth_test: bool| {
@@ -116,181 +148,207 @@ impl App {
                 depth_test: false,
             });
         }
+    }
 
+    fn overlay_sketches(
+        &self,
+        sketch_fills: &mut Vec<SketchFillOverlay>,
+        thick_lines: &mut Vec<ThickLineSegment>,
+        point_markers: &mut Vec<PointMarker>,
+    ) {
         // 3. 場景中所有可見草圖的封閉填色區與線條繪製
         let align_preview = self.arrange_preview();
         for mut sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
         {
-            if let Some(d) = self.input.drag_delta(sk.top_id) {
-                sk.world = DMat4::from_translation(d) * sk.world;
-            }
-            // 對齊預覽：草圖與 2D 面也跟著懸停的對齊方式移動
-            if let Some((_, d)) = align_preview.iter().find(|(id, _)| id == sk.top_id) {
-                sk.world = DMat4::from_translation(*d) * sk.world;
-            }
-            if let Some((id, m)) = self.resize_preview()
-                && id == sk.top_id
-            {
-                sk.world = m * sk.world;
-            }
-            let editing = self
-                .sketch_session
-                .as_ref()
-                .is_some_and(|s| s.sketch_id == sk.node.id);
-            let selected_sk = self
-                .session
-                .selection
+            self.overlay_one_sketch(sk, &align_preview, sketch_fills, thick_lines, point_markers);
+        }
+    }
+
+    fn overlay_one_sketch(
+        &self,
+        mut sk: doc::FlatSketch<'_>,
+        align_preview: &[(String, DVec3)],
+        sketch_fills: &mut Vec<SketchFillOverlay>,
+        thick_lines: &mut Vec<ThickLineSegment>,
+        point_markers: &mut Vec<PointMarker>,
+    ) {
+        if let Some(d) = self.input.drag_delta(sk.top_id) {
+            sk.world = DMat4::from_translation(d) * sk.world;
+        }
+        // 對齊預覽：草圖與 2D 面也跟著懸停的對齊方式移動
+        if let Some((_, d)) = align_preview.iter().find(|(id, _)| id == sk.top_id) {
+            sk.world = DMat4::from_translation(*d) * sk.world;
+        }
+        if let Some((id, m)) = self.resize_preview()
+            && id == sk.top_id
+        {
+            sk.world = m * sk.world;
+        }
+        let editing = self
+            .sketch_session
+            .as_ref()
+            .is_some_and(|s| s.sketch_id == sk.node.id);
+        let selected_sk = self
+            .session
+            .selection
+            .iter()
+            .any(|s| s == sk.top_id || s == &sk.node.id);
+        self.overlay_sketch_fills(&sk, sketch_fills);
+        self.overlay_sketch_entities(&sk, editing, selected_sk, thick_lines, point_markers);
+    }
+
+    fn overlay_sketch_fills(
+        &self,
+        sk: &doc::FlatSketch<'_>,
+        sketch_fills: &mut Vec<SketchFillOverlay>,
+    ) {
+        let sig = sketch_entities_sig(&sk.node.entities);
+        if let Some(regs) = self.sketch_regions.get(&sig) {
+            let face = sk.node.face_contours.as_ref();
+            // 「2D 面」的內孔不填色
+            for reg in regs
                 .iter()
-                .any(|s| s == sk.top_id || s == &sk.node.id);
-            let sig = sketch_entities_sig(&sk.node.entities);
-            if let Some(regs) = self.sketch_regions.get(&sig) {
-                let face = sk.node.face_contours.as_ref();
-                // 「2D 面」的內孔不填色
-                for reg in regs
-                    .iter()
-                    .filter(|r| face.is_none_or(|c| in_face(c, r.point)))
-                {
-                    let is_sel = matches!(
-                        &self.sub_sel,
-                        Some(SubSelection::SketchRegion { sketch_id, point })
-                            if sketch_id == &sk.node.id
-                                && (point[0] - reg.point[0]).abs() < 1e-4
-                                && (point[1] - reg.point[1]).abs() < 1e-4
-                    );
-                    let is_hov = matches!(
-                        &self.hover_sub,
-                        Some(HoverSub::SketchRegion { sketch_id, point })
-                            if sketch_id == &sk.node.id
-                                && (point[0] - reg.point[0]).abs() < 1e-4
-                                && (point[1] - reg.point[1]).abs() < 1e-4
-                    );
-                    let color = if is_sel {
-                        [0.08, 0.48, 0.98, 0.38]
-                    } else if is_hov {
-                        [0.18, 0.62, 0.98, 0.30]
-                    } else if face.is_some() {
-                        [0.14, 0.54, 0.92, 0.38]
-                    } else {
-                        [0.14, 0.54, 0.92, 0.16]
-                    };
-                    let mut tris = Vec::with_capacity(reg.tris.len() / 2);
-                    for xy in reg.tris.chunks_exact(2) {
-                        let wp = sk
-                            .world
-                            .transform_point3(DVec3::new(xy[0] as f64, xy[1] as f64, 0.0))
-                            .as_vec3();
-                        tris.push([wp.x, wp.y, wp.z]);
-                    }
-                    if !tris.is_empty() {
-                        sketch_fills.push(SketchFillOverlay { tris, color });
-                    }
-                }
-            }
-
-            let to_w = |p: [f64; 2]| -> Vec3 {
-                sk.world
-                    .transform_point3(DVec3::new(p[0], p[1], 0.0))
-                    .as_vec3()
-            };
-            // v0.18 Stage 5：拖曳預覽中的圖元（只存在 SketchSession.drag 裡，
-            // 不進 doc、不進 undo），在這裡取代 doc 圖元顯示；封閉填色仍用
-            // doc 的區域（拖曳中不重算，填色落後一步是可接受的）。
-            let preview = self
-                .sketch_session
-                .as_ref()
-                .filter(|s| s.sketch_id == sk.node.id)
-                .and_then(|s| s.drag_preview());
-            let shown = preview.unwrap_or(&sk.node.entities);
-            // v0.24：編輯中依約束診斷著色（黑＝已固定、藍＝還能動、紅＝衝突、橘＝選取）。
-            let states = self
-                .sketch_session
-                .as_ref()
-                .filter(|s| editing && s.sketch_id == sk.node.id)
-                .map(|s| s.entity_states(&sk.node.constraints))
-                .unwrap_or_default();
-            let rgba = |c: egui::Color32, a: f32| {
-                [
-                    c.r() as f32 / 255.0,
-                    c.g() as f32 / 255.0,
-                    c.b() as f32 / 255.0,
-                    a,
-                ]
-            };
-            for ent in shown {
-                let eid = geom::sketch::entity_id(ent);
-                let ent_sel = self
-                    .sketch_session
-                    .as_ref()
-                    .is_some_and(|s| s.selected_entity_ids.iter().any(|id| id == eid));
-                let ent_hov = self
-                    .sketch_session
-                    .as_ref()
-                    .is_some_and(|s| s.hovered_entity_id.as_deref() == Some(eid));
-                let sk_hov = matches!(&self.hover_sub, Some(HoverSub::Sketch { sketch_id }) if sketch_id == &sk.node.id);
-                let state = states.get(eid).copied();
-                let (col, wpx) = if ent_sel && editing {
-                    (rgba(sketch_dim::COLOR_SELECTED, 1.0), 3.4)
-                } else if ent_sel {
-                    ([0.05, 0.52, 0.98, 1.0], 3.4)
-                } else if ent_hov || (sk_hov && !editing) {
-                    ([0.96, 0.62, 0.20, 0.96], 3.0)
-                } else if let Some(st) = state {
-                    let c = match st {
-                        sketch_dim::EntityState::Fixed => sketch_dim::COLOR_FIXED,
-                        sketch_dim::EntityState::Free => sketch_dim::COLOR_FREE,
-                        sketch_dim::EntityState::Conflict => sketch_dim::COLOR_CONFLICT,
-                    };
-                    (
-                        rgba(c, 0.96),
-                        if st == sketch_dim::EntityState::Conflict {
-                            3.0
-                        } else {
-                            2.4
-                        },
-                    )
-                } else if editing || selected_sk {
-                    ([0.08, 0.38, 0.86, 0.96], 2.4)
+                .filter(|r| face.is_none_or(|c| in_face(c, r.point)))
+            {
+                let is_sel = matches!(
+                    &self.sub_sel,
+                    Some(SubSelection::SketchRegion { sketch_id, point })
+                        if sketch_id == &sk.node.id
+                            && (point[0] - reg.point[0]).abs() < 1e-4
+                            && (point[1] - reg.point[1]).abs() < 1e-4
+                );
+                let is_hov = matches!(
+                    &self.hover_sub,
+                    Some(HoverSub::SketchRegion { sketch_id, point })
+                        if sketch_id == &sk.node.id
+                            && (point[0] - reg.point[0]).abs() < 1e-4
+                            && (point[1] - reg.point[1]).abs() < 1e-4
+                );
+                let color = if is_sel {
+                    [0.08, 0.48, 0.98, 0.38]
+                } else if is_hov {
+                    [0.18, 0.62, 0.98, 0.30]
+                } else if face.is_some() {
+                    [0.14, 0.54, 0.92, 0.38]
                 } else {
-                    ([0.16, 0.44, 0.78, 0.88], 1.8)
+                    [0.14, 0.54, 0.92, 0.16]
                 };
-                let pts = sample_entity(ent, 64);
-                for w in pts.windows(2) {
-                    thick_lines.push(ThickLineSegment {
-                        a: to_w(w[0]),
-                        b: to_w(w[1]),
-                        color: col,
-                        width_px: wpx,
-                        depth_test: !editing,
-                    });
+                let mut tris = Vec::with_capacity(reg.tris.len() / 2);
+                for xy in reg.tris.chunks_exact(2) {
+                    let wp = sk
+                        .world
+                        .transform_point3(DVec3::new(xy[0] as f64, xy[1] as f64, 0.0))
+                        .as_vec3();
+                    tris.push([wp.x, wp.y, wp.z]);
+                }
+                if !tris.is_empty() {
+                    sketch_fills.push(SketchFillOverlay { tris, color });
                 }
             }
+        }
+    }
 
-            if editing {
-                // 繪製草圖局部座標軸提示線（紅 X / 綠 Y）
-                let o = to_w([0.0, 0.0]);
+    fn overlay_sketch_entities(
+        &self,
+        sk: &doc::FlatSketch<'_>,
+        editing: bool,
+        selected_sk: bool,
+        thick_lines: &mut Vec<ThickLineSegment>,
+        point_markers: &mut Vec<PointMarker>,
+    ) {
+        let to_w = |p: [f64; 2]| -> Vec3 {
+            sk.world
+                .transform_point3(DVec3::new(p[0], p[1], 0.0))
+                .as_vec3()
+        };
+        // v0.18 Stage 5：拖曳預覽中的圖元（只存在 SketchSession.drag 裡，
+        // 不進 doc、不進 undo），在這裡取代 doc 圖元顯示；封閉填色仍用
+        // doc 的區域（拖曳中不重算，填色落後一步是可接受的）。
+        let preview = self
+            .sketch_session
+            .as_ref()
+            .filter(|s| s.sketch_id == sk.node.id)
+            .and_then(|s| s.drag_preview());
+        let shown = preview.unwrap_or(&sk.node.entities);
+        // v0.24：編輯中依約束診斷著色（黑＝已固定、藍＝還能動、紅＝衝突、橘＝選取）。
+        let states = self
+            .sketch_session
+            .as_ref()
+            .filter(|s| editing && s.sketch_id == sk.node.id)
+            .map(|s| s.entity_states(&sk.node.constraints))
+            .unwrap_or_default();
+        for ent in shown {
+            let eid = geom::sketch::entity_id(ent);
+            let ent_sel = self
+                .sketch_session
+                .as_ref()
+                .is_some_and(|s| s.selected_entity_ids.iter().any(|id| id == eid));
+            let ent_hov = self
+                .sketch_session
+                .as_ref()
+                .is_some_and(|s| s.hovered_entity_id.as_deref() == Some(eid));
+            let sk_hov = matches!(&self.hover_sub, Some(HoverSub::Sketch { sketch_id }) if sketch_id == &sk.node.id);
+            let state = states.get(eid).copied();
+            let (col, wpx) = overlay_entity_color(
+                ent_sel, ent_hov, sk_hov, state, editing, selected_sk,
+            );
+            let pts = sample_entity(ent, 64);
+            for w in pts.windows(2) {
                 thick_lines.push(ThickLineSegment {
-                    a: o,
-                    b: to_w([22.0, 0.0]),
-                    color: [0.90, 0.24, 0.18, 0.9],
-                    width_px: 2.0,
-                    depth_test: false,
-                });
-                thick_lines.push(ThickLineSegment {
-                    a: o,
-                    b: to_w([0.0, 22.0]),
-                    color: [0.18, 0.68, 0.25, 0.9],
-                    width_px: 2.0,
-                    depth_test: false,
-                });
-                point_markers.push(PointMarker {
-                    pos: o,
-                    color: [0.15, 0.25, 0.40, 0.9],
-                    size_px: 6.5,
-                    depth_test: false,
+                    a: to_w(w[0]),
+                    b: to_w(w[1]),
+                    color: col,
+                    width_px: wpx,
+                    depth_test: !editing,
                 });
             }
         }
+        if editing {
+            self.overlay_sketch_axis(sk, thick_lines, point_markers);
+        }
+    }
 
+    fn overlay_sketch_axis(
+        &self,
+        sk: &doc::FlatSketch<'_>,
+        thick_lines: &mut Vec<ThickLineSegment>,
+        point_markers: &mut Vec<PointMarker>,
+    ) {
+        let to_w = |p: [f64; 2]| -> Vec3 {
+            sk.world
+                .transform_point3(DVec3::new(p[0], p[1], 0.0))
+                .as_vec3()
+        };
+            // 繪製草圖局部座標軸提示線（紅 X / 綠 Y）
+            let o = to_w([0.0, 0.0]);
+            thick_lines.push(ThickLineSegment {
+                a: o,
+                b: to_w([22.0, 0.0]),
+                color: [0.90, 0.24, 0.18, 0.9],
+                width_px: 2.0,
+                depth_test: false,
+            });
+            thick_lines.push(ThickLineSegment {
+                a: o,
+                b: to_w([0.0, 22.0]),
+                color: [0.18, 0.68, 0.25, 0.9],
+                width_px: 2.0,
+                depth_test: false,
+            });
+            point_markers.push(PointMarker {
+                pos: o,
+                color: [0.15, 0.25, 0.40, 0.9],
+                size_px: 6.5,
+                depth_test: false,
+            });
+    }
+
+    fn overlay_sketch_preview(
+        &self,
+        thick_lines: &mut Vec<ThickLineSegment>,
+        point_markers: &mut Vec<PointMarker>,
+        dim_overlays: &mut Vec<DimOverlay>,
+    ) {
         // 4. 草圖工具預覽橡皮筋 + 尺寸標籤
         if let Some(ss) = &self.sketch_session
             && let Some(world) = self.session.doc.world_of(&ss.sketch_id)
@@ -310,7 +368,14 @@ impl App {
                 &self.i18n,
             );
         }
+    }
 
+    fn overlay_feature_axis(
+        &self,
+        vp_h: f32,
+        thick_lines: &mut Vec<ThickLineSegment>,
+        dim_overlays: &mut Vec<DimOverlay>,
+    ) {
         // 5. 參數特徵操作箭頭尺寸標籤與旋轉軸提示
         if let Some(fs) = &self.feature_session {
             dim_overlays.extend(fs.arrow_dim_overlays(&self.camera, vp_h, &self.i18n));
@@ -353,25 +418,6 @@ impl App {
                 });
             }
         }
-
-        self.section_overlay(&mut sketch_fills, &mut thick_lines);
-        self.place_face_overlays(&mut sketch_fills, &mut thick_lines, &mut point_markers);
-        self.annotation_overlays(&mut thick_lines, &mut point_markers);
-        self.arrange_overlays(
-            vp_h,
-            &mut face_highlights,
-            &mut sketch_fills,
-            &mut thick_lines,
-            &mut point_markers,
-        );
-
-        (
-            face_highlights,
-            sketch_fills,
-            thick_lines,
-            point_markers,
-            dim_overlays,
-        )
     }
 
     pub(crate) fn draw_tree_node(&mut self, ui: &mut egui::Ui, node: &SceneNode, top_id: &str, is_top: bool) {
@@ -757,4 +803,47 @@ impl App {
         Some(arc)
     }
 
+}
+
+fn overlay_entity_color(
+    ent_sel: bool,
+    ent_hov: bool,
+    sk_hov: bool,
+    state: Option<sketch_dim::EntityState>,
+    editing: bool,
+    selected_sk: bool,
+) -> ([f32; 4], f32) {
+    let rgba = |c: egui::Color32, a: f32| {
+        [
+            c.r() as f32 / 255.0,
+            c.g() as f32 / 255.0,
+            c.b() as f32 / 255.0,
+            a,
+        ]
+    };
+        if ent_sel && editing {
+            (rgba(sketch_dim::COLOR_SELECTED, 1.0), 3.4)
+        } else if ent_sel {
+            ([0.05, 0.52, 0.98, 1.0], 3.4)
+        } else if ent_hov || (sk_hov && !editing) {
+            ([0.96, 0.62, 0.20, 0.96], 3.0)
+        } else if let Some(st) = state {
+            let c = match st {
+                sketch_dim::EntityState::Fixed => sketch_dim::COLOR_FIXED,
+                sketch_dim::EntityState::Free => sketch_dim::COLOR_FREE,
+                sketch_dim::EntityState::Conflict => sketch_dim::COLOR_CONFLICT,
+            };
+            (
+                rgba(c, 0.96),
+                if st == sketch_dim::EntityState::Conflict {
+                    3.0
+                } else {
+                    2.4
+                },
+            )
+        } else if editing || selected_sk {
+            ([0.08, 0.38, 0.86, 0.96], 2.4)
+        } else {
+            ([0.16, 0.44, 0.78, 0.88], 1.8)
+        };
 }

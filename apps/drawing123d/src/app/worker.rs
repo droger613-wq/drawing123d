@@ -110,305 +110,21 @@ impl App {
     pub(crate) fn poll_worker(&mut self, ctx: &egui::Context) {
         while let Some(done) = self.worker.try_recv() {
             match done {
-                WorkerDone::Mesh { key, result } => {
-                    self.requested_meshes.remove(&key);
-                    match result {
-                        Ok(out) => {
-                            self.meshes.insert(key, out.mesh);
-                        }
-                        Err(e) => {
-                            self.set_err(self.tr_args("err.mesh.failed", &[("e", &e.to_string())]))
-                        }
-                    }
+                WorkerDone::Mesh { .. } | WorkerDone::OcctBoolean { .. } => {
+                    self.worker_done_mesh(done)
                 }
-                WorkerDone::OcctBoolean {
-                    request_id: _,
-                    op,
-                    ids,
-                    geom,
-                    t,
-                    color,
-                    result,
-                } => match result {
-                    // 嚴格布林（0.37.0）：結果非實體／有壞面／空體積就回滾不提交。
-                    Ok(out) if out.solids == 0 || out.bad_faces > 0 || out.mesh.volume.abs() <= 1e-9 => {
-                        self.set_err(self.tr("err.boolean.strict_rollback").to_owned());
-                    }
-                    Ok(out) => {
-                        let k = geom_key(&geom);
-                        self.meshes.insert(k, out.mesh);
-                        self.exec(Command::CommitBooleanMesh {
-                            op,
-                            ids,
-                            t,
-                            geom,
-                            color,
-                        });
-                    }
-                    Err(e) => self.set_err(self.tr_args(
-                        "err.op.failed",
-                        &[("op", self.tr(bool_op_label(op))), ("e", &e.to_string())],
-                    )),
-                },
-                WorkerDone::MeshBoolean {
-                    request_id,
-                    op,
-                    ids,
-                    result,
-                } => {
-                    let meta = self.pending_bools.remove(&request_id);
-                    match result {
-                        Ok(res) if !res.volume.is_finite() || res.volume <= 1e-9 => {
-                            self.set_err(self.tr("err.boolean.strict_rollback").to_owned());
-                        }
-                        Ok(res) => {
-                            let (t, color) =
-                                meta.unwrap_or((Transform::default(), "#5897d6".into()));
-                            let data = encode_mesh_b64(&WeldedMesh {
-                                positions: res.positions,
-                                indices: res.indices,
-                            });
-                            let hash = hash_text(&data);
-                            let geom = Geom::Mesh {
-                                data,
-                                hash,
-                                name: Some(op.display_name().into()),
-                                uv: None,
-                            };
-                            self.exec(Command::CommitBooleanMesh {
-                                op,
-                                ids,
-                                t,
-                                geom,
-                                color,
-                            });
-                        }
-                        Err(e) => self.set_err(self.tr_args(
-                            "err.mesh.op_failed",
-                            &[("op", self.tr(bool_op_label(op))), ("e", &e.to_string())],
-                        )),
-                    }
-                }
-                WorkerDone::ImportStep {
-                    name,
-                    text,
-                    hash,
-                    result,
-                } => {
-                    self.step_parsing = false;
-                    // 組裝匯入（pending 有值）先預覽/比對，不直接 exec；一般匯入維持舊行為
-                    if self.assembly.pending.is_some() {
-                        self.assembly_import_done(name, text, hash, result);
-                        continue;
-                    }
-                    match result {
-                        Ok(asm) => {
-                            if asm.instances.len() > 1 {
-                                self.exec(Command::ImportStepAssembly {
-                                    data: text,
-                                    hash,
-                                    name,
-                                    asm,
-                                });
-                            } else {
-                                let color = asm.instances.first().and_then(|i| i.color.clone());
-                                self.exec(Command::ImportStepSingle {
-                                    data: text,
-                                    hash,
-                                    name,
-                                    color,
-                                });
-                            }
-                            self.pending_fit = true;
-                        }
-                        Err(e) => self.set_err(e),
-                    }
-                }
-                WorkerDone::Import123dx { file, result } => match result {
-                    Ok(imp) => {
-                        for (k, dm) in imp.meshes {
-                            self.meshes.insert(k, dm);
-                        }
-                        match self.session.execute(Command::Import123dx {
-                            file,
-                            parts: imp.parts,
-                        }) {
-                            Ok(msg) => {
-                                // 先翻譯再接後面的提示：接完才翻的話整句對不到表
-                                let mut msg = core_msg::localize_all(&self.i18n, &msg);
-                                self.doc_rev = self.doc_rev.wrapping_add(1);
-                                self.gizmo.prompt = None;
-                                self.pending_fit = true;
-                                if imp.bad_faces > 0 {
-                                    msg.push_str(&self.tr_args(
-                                        "msg.mesh.holes_warning",
-                                        &[("count", &imp.bad_faces.to_string())],
-                                    ));
-                                }
-                                if !imp.skipped.is_empty() {
-                                    let sep = self.tr("msg.list_sep");
-                                    let skipped: Vec<String> = imp
-                                        .skipped
-                                        .iter()
-                                        .map(|s| core_msg::localize_all(&self.i18n, s))
-                                        .collect();
-                                    msg.push_str(&self.tr_args(
-                                        "msg.import.skipped",
-                                        &[("items", &skipped.join(sep))],
-                                    ));
-                                }
-                                if imp.bad_faces > 0 || !imp.skipped.is_empty() {
-                                    self.set_err(msg);
-                                } else {
-                                    self.set_ok(msg);
-                                }
-                            }
-                            Err(e) => {
-                                self.inspector.force_resync();
-                                self.set_err(
-                                    self.tr_args("err.import.failed", &[("e", &e.to_string())]),
-                                );
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        self.set_err(self.tr_args("err.import.failed", &[("e", &e.to_string())]))
-                    }
-                },
-                WorkerDone::ExportFinished { message } => match message {
-                    Ok(m) => self.set_ok(m),
-                    Err(e) => self.set_err(e),
-                },
+                WorkerDone::MeshBoolean { .. } => self.worker_done_mesh_boolean(done),
+                WorkerDone::ImportStep { .. } => self.worker_done_import_step(done),
+                WorkerDone::Import123dx { .. } => self.worker_done_import_123dx(done),
+                WorkerDone::ExportFinished { .. } => self.worker_done_export(ctx, done),
                 #[cfg(target_arch = "wasm32")]
-                WorkerDone::ExportBytes {
-                    filename,
-                    bytes,
-                    message,
-                } => {
-                    // 先開儲存視窗命名（不支援的瀏覽器跳命名對話框），
-                    // 完成後經 WebAction::SaveFinished 顯示訊息
-                    web::save_bytes(ctx.clone(), filename, bytes, false, Some(message));
+                WorkerDone::ExportBytes { .. } => self.worker_done_export(ctx, done),
+                WorkerDone::SolidPartStep { .. } => self.worker_done_export(ctx, done),
+                WorkerDone::SketchRegions { .. } | WorkerDone::FeaturePreview { .. } => {
+                    self.worker_done_preview(done)
                 }
-                WorkerDone::SolidPartStep { request_id, result } => {
-                    self.solid_part_step_done(request_id, result);
-                }
-                WorkerDone::SketchRegions { sig, result } => {
-                    self.requested_regions.remove(&sig);
-                    match result {
-                        Ok(regs) => {
-                            self.sketch_regions.insert(sig, regs);
-                        }
-                        Err(e) => {
-                            self.sketch_regions.insert(sig, Vec::new());
-                            self.set_err(
-                                self.tr_args("err.sketch.region_failed", &[("e", &e.to_string())]),
-                            );
-                        }
-                    }
-                }
-                WorkerDone::FeaturePreview {
-                    request_id,
-                    geom: _,
-                    result,
-                } => {
-                    if let Some(fs) = &mut self.feature_session
-                        && fs.preview_req_id == Some(request_id)
-                    {
-                        fs.preview_req_id = None;
-                        let world = self.pending_preview_world;
-                        match result {
-                            Ok(out) => {
-                                let pkey = format!("__preview_{request_id}");
-                                self.meshes.insert(pkey.clone(), out.mesh.clone());
-                                self.feature_preview = Some((pkey, out.mesh, world));
-                                fs.err_msg = None;
-                            }
-                            Err(e) => {
-                                fs.err_msg = Some(e);
-                                self.feature_preview = None;
-                            }
-                        }
-                    }
-                }
-                WorkerDone::VerifiedGeoms { request_id, result } => {
-                    if let Some((pid, cmd)) = self.pending_verify.take() {
-                        if pid == request_id {
-                            if let Some(fs) = &mut self.feature_session {
-                                fs.verify_req_id = None;
-                            }
-                            match result {
-                                Ok(pairs) => {
-                                    for (k, dm) in pairs {
-                                        self.meshes.insert(k, dm);
-                                    }
-                                    self.feature_session = None;
-                                    self.feature_preview = None;
-                                    self.sub_sel = None;
-                                    self.exec(cmd);
-                                    // 編輯控制點若套用失敗，畫面要回到文件裡的曲面
-                                    if self.status_err {
-                                        self.nurbs_edit_reload();
-                                    }
-                                }
-                                Err(e) => {
-                                    if let Some(fs) = &mut self.feature_session {
-                                        fs.err_msg = Some(e.clone());
-                                    }
-                                    self.set_err(self.tr_args(
-                                        "err.feature.verify_failed",
-                                        &[("e", &e.to_string())],
-                                    ));
-                                    // 驗證失敗時，編輯中的曲面要回到文件裡的版本
-                                    self.nurbs_edit_reload();
-                                }
-                            }
-                        } else {
-                            self.pending_verify = Some((pid, cmd));
-                        }
-                    }
-                }
-                WorkerDone::ProjectFace { sketch_id, result } => match result {
-                    Ok(proj_ents) => {
-                        if proj_ents.is_empty() {
-                            self.set_err(self.tr("err.project.no_edges").to_owned());
-                        } else if let Some(SceneNode::Sketch(sk)) =
-                            self.session.doc.find(&sketch_id)
-                        {
-                            let mut next = sk.entities.clone();
-                            let existing: HashSet<String> = next
-                                .iter()
-                                .map(|e| geom::sketch::entity_id(e).to_owned())
-                                .collect();
-                            let mut seq = next.len() as u64 + 100;
-                            let mut added = 0usize;
-                            for mut pe in proj_ents {
-                                while existing.contains(geom::sketch::entity_id(&pe)) {
-                                    seq += 1;
-                                    let nid = format!("proj_{seq}");
-                                    match &mut pe {
-                                        SketchEntity::Line { id, .. }
-                                        | SketchEntity::Circle { id, .. }
-                                        | SketchEntity::Arc { id, .. }
-                                        | SketchEntity::Ellipse { id, .. }
-                                        | SketchEntity::Spline { id, .. } => *id = nid,
-                                    }
-                                }
-                                next.push(pe);
-                                added += 1;
-                            }
-                            self.exec(Command::SetSketchEntities {
-                                id: sketch_id,
-                                entities: next,
-                            });
-                            self.set_ok(
-                                self.tr_args("msg.project.done", &[("count", &added.to_string())]),
-                            );
-                        }
-                    }
-                    Err(e) => {
-                        self.set_err(self.tr_args("err.project.failed", &[("e", &e.to_string())]))
-                    }
-                },
+                WorkerDone::VerifiedGeoms { .. } => self.worker_done_verified(done),
+                WorkerDone::ProjectFace { .. } => self.worker_done_project(done),
             }
         }
 
@@ -426,6 +142,353 @@ impl App {
 
         if self.worker.is_busy() {
             ctx.request_repaint();
+        }
+    }
+
+    fn worker_done_mesh(&mut self, done: WorkerDone) {
+        match done {
+            WorkerDone::Mesh { key, result } => {
+                self.requested_meshes.remove(&key);
+                match result {
+                    Ok(out) => {
+                        self.meshes.insert(key, out.mesh);
+                    }
+                    Err(e) => {
+                        self.set_err(self.tr_args("err.mesh.failed", &[("e", &e.to_string())]))
+                    }
+                }
+            }
+            WorkerDone::OcctBoolean {
+                request_id: _,
+                op,
+                ids,
+                geom,
+                t,
+                color,
+                result,
+            } => match result {
+                // 嚴格布林（0.37.0）：結果非實體／有壞面／空體積就回滾不提交。
+                Ok(out) if out.solids == 0 || out.bad_faces > 0 || out.mesh.volume.abs() <= 1e-9 => {
+                    self.set_err(self.tr("err.boolean.strict_rollback").to_owned());
+                }
+                Ok(out) => {
+                    let k = geom_key(&geom);
+                    self.meshes.insert(k, out.mesh);
+                    self.exec(Command::CommitBooleanMesh {
+                        op,
+                        ids,
+                        t,
+                        geom,
+                        color,
+                    });
+                }
+                Err(e) => self.set_err(self.tr_args(
+                    "err.op.failed",
+                    &[("op", self.tr(bool_op_label(op))), ("e", &e.to_string())],
+                )),
+            },
+            _ => unreachable!("worker_done_mesh 只收對應 worker 結果"),
+        }
+    }
+
+    fn worker_done_mesh_boolean(&mut self, done: WorkerDone) {
+        match done {
+            WorkerDone::MeshBoolean {
+                request_id,
+                op,
+                ids,
+                result,
+            } => {
+                let meta = self.pending_bools.remove(&request_id);
+                match result {
+                    Ok(res) if !res.volume.is_finite() || res.volume <= 1e-9 => {
+                        self.set_err(self.tr("err.boolean.strict_rollback").to_owned());
+                    }
+                    Ok(res) => {
+                        let (t, color) =
+                            meta.unwrap_or((Transform::default(), "#5897d6".into()));
+                        let data = encode_mesh_b64(&WeldedMesh {
+                            positions: res.positions,
+                            indices: res.indices,
+                        });
+                        let hash = hash_text(&data);
+                        let geom = Geom::Mesh {
+                            data,
+                            hash,
+                            name: Some(op.display_name().into()),
+                            uv: None,
+                        };
+                        self.exec(Command::CommitBooleanMesh {
+                            op,
+                            ids,
+                            t,
+                            geom,
+                            color,
+                        });
+                    }
+                    Err(e) => self.set_err(self.tr_args(
+                        "err.mesh.op_failed",
+                        &[("op", self.tr(bool_op_label(op))), ("e", &e.to_string())],
+                    )),
+                }
+            }
+            _ => unreachable!("worker_done_mesh_boolean 只收對應 worker 結果"),
+        }
+    }
+
+    fn worker_done_import_step(&mut self, done: WorkerDone) {
+        match done {
+            WorkerDone::ImportStep {
+                name,
+                text,
+                hash,
+                result,
+            } => {
+                self.step_parsing = false;
+                // 組裝匯入（pending 有值）先預覽/比對，不直接 exec；一般匯入維持舊行為
+                if self.assembly.pending.is_some() {
+                    self.assembly_import_done(name, text, hash, result);
+                    return;
+                }
+                match result {
+                    Ok(asm) => {
+                        if asm.instances.len() > 1 {
+                            self.exec(Command::ImportStepAssembly {
+                                data: text,
+                                hash,
+                                name,
+                                asm,
+                            });
+                        } else {
+                            let color = asm.instances.first().and_then(|i| i.color.clone());
+                            self.exec(Command::ImportStepSingle {
+                                data: text,
+                                hash,
+                                name,
+                                color,
+                            });
+                        }
+                        self.pending_fit = true;
+                    }
+                    Err(e) => self.set_err(e),
+                }
+            }
+            _ => unreachable!("worker_done_import_step 只收對應 worker 結果"),
+        }
+    }
+
+    fn worker_done_import_123dx(&mut self, done: WorkerDone) {
+        match done {
+            WorkerDone::Import123dx { file, result } => match result {
+                Ok(imp) => {
+                    for (k, dm) in imp.meshes {
+                        self.meshes.insert(k, dm);
+                    }
+                    match self.session.execute(Command::Import123dx {
+                        file,
+                        parts: imp.parts,
+                    }) {
+                        Ok(msg) => {
+                            // 先翻譯再接後面的提示：接完才翻的話整句對不到表
+                            let mut msg = core_msg::localize_all(&self.i18n, &msg);
+                            self.doc_rev = self.doc_rev.wrapping_add(1);
+                            self.gizmo.prompt = None;
+                            self.pending_fit = true;
+                            if imp.bad_faces > 0 {
+                                msg.push_str(&self.tr_args(
+                                    "msg.mesh.holes_warning",
+                                    &[("count", &imp.bad_faces.to_string())],
+                                ));
+                            }
+                            if !imp.skipped.is_empty() {
+                                let sep = self.tr("msg.list_sep");
+                                let skipped: Vec<String> = imp
+                                    .skipped
+                                    .iter()
+                                    .map(|s| core_msg::localize_all(&self.i18n, s))
+                                    .collect();
+                                msg.push_str(&self.tr_args(
+                                    "msg.import.skipped",
+                                    &[("items", &skipped.join(sep))],
+                                ));
+                            }
+                            if imp.bad_faces > 0 || !imp.skipped.is_empty() {
+                                self.set_err(msg);
+                            } else {
+                                self.set_ok(msg);
+                            }
+                        }
+                        Err(e) => {
+                            self.inspector.force_resync();
+                            self.set_err(
+                                self.tr_args("err.import.failed", &[("e", &e.to_string())]),
+                            );
+                        }
+                    }
+                }
+                Err(e) => {
+                    self.set_err(self.tr_args("err.import.failed", &[("e", &e.to_string())]))
+                }
+            },
+            _ => unreachable!("worker_done_import_123dx 只收對應 worker 結果"),
+        }
+    }
+
+    fn worker_done_export(&mut self, ctx: &egui::Context, done: WorkerDone) {
+        match done {
+            WorkerDone::ExportFinished { message } => match message {
+                Ok(m) => self.set_ok(m),
+                Err(e) => self.set_err(e),
+            },
+            #[cfg(target_arch = "wasm32")]
+            WorkerDone::ExportBytes {
+                filename,
+                bytes,
+                message,
+            } => {
+                // 先開儲存視窗命名（不支援的瀏覽器跳命名對話框），
+                // 完成後經 WebAction::SaveFinished 顯示訊息
+                web::save_bytes(ctx.clone(), filename, bytes, false, Some(message));
+            }
+            WorkerDone::SolidPartStep { request_id, result } => {
+                self.solid_part_step_done(request_id, result);
+            }
+            _ => unreachable!("worker_done_export 只收對應 worker 結果"),
+        }
+    }
+
+    fn worker_done_preview(&mut self, done: WorkerDone) {
+        match done {
+            WorkerDone::SketchRegions { sig, result } => {
+                self.requested_regions.remove(&sig);
+                match result {
+                    Ok(regs) => {
+                        self.sketch_regions.insert(sig, regs);
+                    }
+                    Err(e) => {
+                        self.sketch_regions.insert(sig, Vec::new());
+                        self.set_err(
+                            self.tr_args("err.sketch.region_failed", &[("e", &e.to_string())]),
+                        );
+                    }
+                }
+            }
+            WorkerDone::FeaturePreview {
+                request_id,
+                geom: _,
+                result,
+            } => {
+                if let Some(fs) = &mut self.feature_session
+                    && fs.preview_req_id == Some(request_id)
+                {
+                    fs.preview_req_id = None;
+                    let world = self.pending_preview_world;
+                    match result {
+                        Ok(out) => {
+                            let pkey = format!("__preview_{request_id}");
+                            self.meshes.insert(pkey.clone(), out.mesh.clone());
+                            self.feature_preview = Some((pkey, out.mesh, world));
+                            fs.err_msg = None;
+                        }
+                        Err(e) => {
+                            fs.err_msg = Some(e);
+                            self.feature_preview = None;
+                        }
+                    }
+                }
+            }
+            _ => unreachable!("worker_done_preview 只收對應 worker 結果"),
+        }
+    }
+
+    fn worker_done_verified(&mut self, done: WorkerDone) {
+        match done {
+            WorkerDone::VerifiedGeoms { request_id, result } => {
+                if let Some((pid, cmd)) = self.pending_verify.take() {
+                    if pid == request_id {
+                        if let Some(fs) = &mut self.feature_session {
+                            fs.verify_req_id = None;
+                        }
+                        match result {
+                            Ok(pairs) => {
+                                for (k, dm) in pairs {
+                                    self.meshes.insert(k, dm);
+                                }
+                                self.feature_session = None;
+                                self.feature_preview = None;
+                                self.sub_sel = None;
+                                self.exec(cmd);
+                                // 編輯控制點若套用失敗，畫面要回到文件裡的曲面
+                                if self.status_err {
+                                    self.nurbs_edit_reload();
+                                }
+                            }
+                            Err(e) => {
+                                if let Some(fs) = &mut self.feature_session {
+                                    fs.err_msg = Some(e.clone());
+                                }
+                                self.set_err(self.tr_args(
+                                    "err.feature.verify_failed",
+                                    &[("e", &e.to_string())],
+                                ));
+                                // 驗證失敗時，編輯中的曲面要回到文件裡的版本
+                                self.nurbs_edit_reload();
+                            }
+                        }
+                    } else {
+                        self.pending_verify = Some((pid, cmd));
+                    }
+                }
+            }
+            _ => unreachable!("worker_done_verified 只收對應 worker 結果"),
+        }
+    }
+
+    fn worker_done_project(&mut self, done: WorkerDone) {
+        match done {
+            WorkerDone::ProjectFace { sketch_id, result } => match result {
+                Ok(proj_ents) => {
+                    if proj_ents.is_empty() {
+                        self.set_err(self.tr("err.project.no_edges").to_owned());
+                    } else if let Some(SceneNode::Sketch(sk)) =
+                        self.session.doc.find(&sketch_id)
+                    {
+                        let mut next = sk.entities.clone();
+                        let existing: HashSet<String> = next
+                            .iter()
+                            .map(|e| geom::sketch::entity_id(e).to_owned())
+                            .collect();
+                        let mut seq = next.len() as u64 + 100;
+                        let mut added = 0usize;
+                        for mut pe in proj_ents {
+                            while existing.contains(geom::sketch::entity_id(&pe)) {
+                                seq += 1;
+                                let nid = format!("proj_{seq}");
+                                match &mut pe {
+                                    SketchEntity::Line { id, .. }
+                                    | SketchEntity::Circle { id, .. }
+                                    | SketchEntity::Arc { id, .. }
+                                    | SketchEntity::Ellipse { id, .. }
+                                    | SketchEntity::Spline { id, .. } => *id = nid,
+                                }
+                            }
+                            next.push(pe);
+                            added += 1;
+                        }
+                        self.exec(Command::SetSketchEntities {
+                            id: sketch_id,
+                            entities: next,
+                        });
+                        self.set_ok(
+                            self.tr_args("msg.project.done", &[("count", &added.to_string())]),
+                        );
+                    }
+                }
+                Err(e) => {
+                    self.set_err(self.tr_args("err.project.failed", &[("e", &e.to_string())]))
+                }
+            },
+            _ => unreachable!("worker_done_project 只收對應 worker 結果"),
         }
     }
 
