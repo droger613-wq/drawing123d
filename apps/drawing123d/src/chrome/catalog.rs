@@ -195,6 +195,7 @@ impl App {
         }
     }
 
+    // 草圖工具分繪圖/編輯兩段清單，順序與分隔線位置與原 categories 一致。
     fn sketch_tools_draw(&self) -> Vec<Tool> {
         let sk = self.sketch_session.as_ref().map(|s| s.tool);
         let skt = |icon, label, tip, t: SketchTool| {

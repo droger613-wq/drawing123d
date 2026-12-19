@@ -104,6 +104,7 @@ impl App {
         None
     }
 
+    // 顯示選單分模式/環境/挑選三段，欄位順序與原選單一致。
     fn display_modes_ui(&mut self, ui: &mut egui::Ui, icons: &Icons, close: &mut bool) {
         for (label, mode) in [
             ("menu.display.general", DisplayMode::ShadedEdges),

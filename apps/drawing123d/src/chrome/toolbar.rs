@@ -160,6 +160,7 @@ impl App {
         }
     }
 
+    // 面板 closure 只畫磚並記錄點選；動作等 closure 結束、借用釋放後才執行。
     fn toolbar_panel_ui(&mut self, ui: &mut Ui, icons: &Icons, cats: &[Category], labels: &ToolbarLabels, clicks: &mut ToolbarClicks) {
         let frame = Frame::NONE.inner_margin(Margin::symmetric(8, 3));
         egui::Panel::top("toolbar")
@@ -322,6 +323,7 @@ impl App {
         }
     }
 
+    // flyout 開合：點按釘住、hover 展開、移出延遲 0.28 秒收起；三段順序不可換。
     fn toolbar_flyout_click(&mut self, ctx: &Context, cat_clicked: Option<(&'static str, Rect)>, pointer: Option<Pos2>, update_clicked: bool) {
         if update_clicked {
             self.start_update_check(&ctx, true);

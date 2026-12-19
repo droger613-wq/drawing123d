@@ -281,6 +281,8 @@ impl App {
         }
     }
 
+    // Act 分編輯檔案/建模/面板三組 dispatch；新增 variant 必須接進其中一組，
+    // 否則會落到 _ 靜默無動作（原本單一 match 有窮盡檢查，拆分後靠這條紀律）。
     fn dispatch_edit_file(&mut self, act: Act, ctx: &Context) -> bool {
         match act {
             Act::Measure(mode) => self.toggle_measure(mode),
