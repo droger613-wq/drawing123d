@@ -1,4 +1,6 @@
 //! L2 文件模型：節點樹、.d123 v1/v2/v3 存讀檔、Undo/Redo、群組與實體運算建立（純 Rust，不依賴核心）。
+//! 測試獨立成 `tests.rs`：先搬走，後續 serde 拆分的 diff 才只剩
+//! 本體搬移、可逐行核對。lib 本體仍待 doc serde 批拆分。
 pub mod anim;
 pub mod anim_export;
 pub mod annot;
