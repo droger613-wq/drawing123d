@@ -1,0 +1,136 @@
+//! 輸入狀態型別：待選目標的工具、場景拖拉、草圖尺寸欄、上一步 Gizmo 操作。
+
+use crate::sketch_ctrl::SketchTool;
+use glam::{DVec3, Vec3};
+use i18n::I18n;
+use viewport::gizmo::GizmoHandle;
+
+/// 已選工具、等待使用者點選目標。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Armed {
+    Extrude,
+    PushPull,
+    Revolve,
+    EdgeTweak,
+    Fillet,
+    Chamfer,
+    Shell,
+    /// 文字：等待使用者點平面（或地面）決定錨點，點了才開面板。
+    Text,
+    /// 草圖：先選要畫在哪個面（實體的平面，或點空白處用水平面），選好才進入草圖並套用這支工具。
+    SketchPlane(SketchTool),
+}
+
+impl Armed {
+    /// 已翻譯的操作提示（狀態列與游標提示共用），顯示時才翻譯。
+    pub(crate) fn prompt(self, i18n: &I18n) -> &str {
+        i18n.t(match self {
+            Self::Extrude => "panel.hint.armed_extrude",
+            Self::PushPull => "panel.hint.armed_pushpull",
+            Self::Revolve => "panel.hint.armed_revolve",
+            Self::EdgeTweak => "panel.hint.armed_edgetweak",
+            Self::Fillet => "panel.hint.armed_fillet",
+            Self::Chamfer => "panel.hint.armed_chamfer",
+            Self::Shell => "panel.hint.armed_shell",
+            Self::Text => "panel.hint.armed_text",
+            Self::SketchPlane(_) => "panel.hint.armed_sketch_plane",
+        })
+    }
+}
+
+pub(super) enum SceneDrag {
+    /// 空白處拖拉：由左往右只選完全框住的物體，由右往左碰到就選。
+    Box {
+        pub(super) from: [f32; 2],
+        pub(super) to: [f32; 2],
+        pub(super) size: [f32; 2],
+        pub(super) additive: bool,
+    },
+    /// 拖拉物體：沿按下點高度的水平面移動。
+    Free {
+        pub(super) ids: Vec<String>,
+        pub(super) plane_z: f32,
+        pub(super) start: Vec3,
+        pub(super) delta: [f64; 3],
+    },
+}
+
+/// 草圖繪製中的尺寸輸入欄。
+pub(super) struct SketchDim {
+    pub(super) key: (SketchTool, usize),
+    pub(super) bufs: [String; 2],
+    pub(super) typed: [bool; 2],
+    pub(super) focused: [bool; 2],
+    pub(super) take_focus: bool,
+}
+
+/// 上一次單軸 Gizmo 操作；之後直接打數字可修改它的數值。
+pub(super) struct LastOp {
+    pub(super) handle: GizmoHandle,
+    pub(super) pivot: DVec3,
+    pub(super) ids: Vec<String>,
+    pub(super) rev: u64,
+}
+
+/// 草圖待選面時，點空白處要用的預設平面。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum SketchPlaneChoice {
+    /// 水平面（XY，法向朝上）。
+    #[default]
+    Ground,
+    /// 正面（XZ，法向朝向前方使用者）。
+    Front,
+    /// 側面（YZ，法向朝右）。
+    Side,
+}
+
+#[derive(Default)]
+pub struct InputState {
+    pub(crate) armed: Option<Armed>,
+    /// 草圖待選面時目前選的預設平面；點空白處就用它。
+    pub(crate) sketch_plane: SketchPlaneChoice,
+    pub(crate) pointer_on_stage: bool,
+    pub(super) drag: Option<SceneDrag>,
+    pub(super) dim: Option<SketchDim>,
+    pub(super) last_op: Option<LastOp>,
+    /// 上一幀結束時是否有文字欄位取得焦點（egui 會在幀首就因 Esc 清掉焦點）。
+    pub(super) field_focused: bool,
+}
+
+impl InputState {
+    pub(crate) fn moving_objects(&self) -> bool {
+        matches!(self.drag, Some(SceneDrag::Free { delta, .. }) if delta != [0.0; 3])
+    }
+
+    pub(crate) fn drag_delta(&self, top_id: &str) -> Option<DVec3> {
+        match &self.drag {
+            Some(SceneDrag::Free { ids, delta, .. })
+                if *delta != [0.0; 3] && ids.iter().any(|i| i == top_id) =>
+            {
+                Some(DVec3::from_array(*delta))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn drag_status(&self, i18n: &I18n) -> Option<String> {
+        match &self.drag {
+            Some(SceneDrag::Free { delta, .. }) => Some(i18n.t_args(
+                "panel.hint.dragging",
+                &[("x", &num(delta[0])), ("y", &num(delta[1]))],
+            )),
+            Some(SceneDrag::Box { from, to, .. }) => Some(if to[0] < from[0] {
+                i18n.t("panel.hint.box_crossing").to_owned()
+            } else {
+                i18n.t("panel.hint.box_enclosing").to_owned()
+            }),
+            None => None,
+        }
+    }
+}
+
+pub(super) fn num(v: f64) -> String {
+    let s = format!("{v:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_owned() }
+}
