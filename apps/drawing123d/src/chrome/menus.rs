@@ -49,242 +49,21 @@ impl App {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     match kind {
                         Menu::File => {
-                            for (icon, label, hint, act) in [
-                                ("new", "menu.file.new", "", Act::NewDoc),
-                                ("open", "menu.file.open", "", Act::Open),
-                                ("save", "menu.file.save", "", Act::Save),
-                                ("saveas", "menu.file.save_as", "", Act::SaveAs),
-                                ("import", "menu.file.import", "", Act::Import),
-                                ("export", "menu.file.export", "", Act::Export),
-                            ] {
-                                if matches!(act, Act::Import) {
-                                    ui.separator();
-                                }
-                                if menu_row(ui, icons, icon, self.tr(label), hint, false, true)
-                                    .clicked()
-                                {
-                                    fired = Some(act);
-                                }
+                            if let Some(act) = self.file_menu_ui(ui, icons) {
+                                fired = Some(act);
                             }
                         }
                         Menu::Display => {
-                            for (label, mode) in [
-                                ("menu.display.general", DisplayMode::ShadedEdges),
-                                ("menu.display.render_preview", DisplayMode::RenderPreview),
-                                ("menu.display.shaded", DisplayMode::Shaded),
-                                ("menu.display.wire", DisplayMode::Wire),
-                            ] {
-                                if menu_row(
-                                    ui,
-                                    icons,
-                                    "display",
-                                    self.tr(label),
-                                    "",
-                                    self.display_mode == mode,
-                                    true,
-                                )
-                                .clicked()
-                                {
-                                    self.display_mode = mode;
-                                    close = true;
-                                }
-                            }
-                            ui.separator();
-                            // 曝光滑桿（D-R10）：只影響渲染預覽，變更即持久化
-                            let exposure_label = self.tr("menu.display.exposure").to_owned();
-                            ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(exposure_label).size(11.0).weak());
-                                let mut exposure = self.render_exposure;
-                                if ui
-                                    .add(
-                                        egui::Slider::new(&mut exposure, 0.2..=3.0)
-                                            .show_value(true),
-                                    )
-                                    .changed()
-                                {
-                                    self.render_exposure = exposure;
-                                    crate::save_exposure(exposure);
-                                }
-                            });
-                            ui.separator();
-                            // 環境選擇＋SSAO（0.3 階段 B）：只影響渲染預覽，即時預覽並持久化
-                            ui.label(
-                                egui::RichText::new(self.tr("menu.display.environment"))
-                                    .size(11.0)
-                                    .weak(),
-                            );
-                            for (label, env) in [
-                                ("menu.display.env_studio", RenderEnvironment::Studio),
-                                ("menu.display.env_outdoor", RenderEnvironment::Outdoor),
-                                ("menu.display.env_indoor", RenderEnvironment::Indoor),
-                            ] {
-                                if menu_row(
-                                    ui,
-                                    icons,
-                                    "display",
-                                    self.tr(label),
-                                    "",
-                                    self.render_env == env,
-                                    true,
-                                )
-                                .clicked()
-                                {
-                                    self.render_env = env;
-                                    crate::save_env(env);
-                                }
-                            }
-                            ui.label(
-                                egui::RichText::new(self.tr("menu.display.background"))
-                                    .size(11.0)
-                                    .weak(),
-                            );
-                            for (label, bg) in [
-                                ("menu.display.bg_environment", RenderBackground::Environment),
-                                ("menu.display.bg_white", RenderBackground::White),
-                            ] {
-                                if menu_row(
-                                    ui,
-                                    icons,
-                                    "display",
-                                    self.tr(label),
-                                    "",
-                                    RenderBackground::effective(
-                                        DisplayMode::RenderPreview,
-                                        self.show_grid,
-                                    ) == bg,
-                                    true,
-                                )
-                                .clicked()
-                                {
-                                    // 背景與格線連動：全白＝隱藏格線，環境＝顯示格線
-                                    self.show_grid = !bg.is_white();
-                                    self.render_bg = bg;
-                                    crate::save_bg(bg);
-                                }
-                            }
-                            if menu_row(
-                                ui,
-                                icons,
-                                "display",
-                                self.tr("menu.display.ssao"),
-                                "",
-                                self.render_ssao,
-                                true,
-                            )
-                            .clicked()
-                            {
-                                self.render_ssao = !self.render_ssao;
-                                crate::save_ssao(self.render_ssao);
-                            }
-                            ui.separator();
-                            ui.label(
-                                egui::RichText::new(self.tr("menu.display.pick_filter"))
-                                    .size(11.0)
-                                    .weak(),
-                            );
-                            for pf in [
-                                PickFilter::Auto,
-                                PickFilter::Face,
-                                PickFilter::Edge,
-                                PickFilter::Vertex,
-                                PickFilter::Solid,
-                            ] {
-                                if menu_row(
-                                    ui,
-                                    icons,
-                                    "select",
-                                    pf.label(&self.i18n),
-                                    "",
-                                    self.pick_filter == pf,
-                                    true,
-                                )
-                                .clicked()
-                                {
-                                    self.pick_filter = pf;
-                                    close = true;
-                                }
-                            }
-                            ui.separator();
-                            if menu_row(
-                                ui,
-                                icons,
-                                "snapon",
-                                self.tr("menu.display.geom_snap"),
-                                "",
-                                self.snap_cfg.geom_snap,
-                                true,
-                            )
-                            .clicked()
-                            {
-                                self.snap_cfg.geom_snap = !self.snap_cfg.geom_snap;
-                            }
+                            self.display_modes_ui(ui, icons, &mut close);
+                            self.display_env_ui(ui, icons);
+                            self.display_pick_ui(ui, icons, &mut close);
                         }
                         Menu::Visibility => {
-                            let has_sel = !self.session.selection.is_empty();
-                            let has_hidden = self.session.doc.nodes.iter().any(|n| n.hidden());
-                            if menu_row(
-                                ui,
-                                icons,
-                                "hide",
-                                self.tr("menu.visibility.hide_selected"),
-                                "",
-                                false,
-                                has_sel,
-                            )
-                            .clicked()
-                            {
-                                fired = Some(Act::Hide);
-                            }
-                            if menu_row(
-                                ui,
-                                icons,
-                                "show",
-                                self.tr("menu.visibility.show_all"),
-                                "Shift+H",
-                                false,
-                                has_hidden,
-                            )
-                            .clicked()
-                            {
-                                fired = Some(Act::ShowAll);
+                            if let Some(act) = self.visibility_menu_ui(ui, icons) {
+                                fired = Some(act);
                             }
                         }
-                        Menu::Color => {
-                            egui::Grid::new("palette")
-                                .spacing([5.0, 5.0])
-                                .show(ui, |ui| {
-                                    for (i, hex) in PALETTE.iter().enumerate() {
-                                        let c = Color32::from_hex(hex).unwrap_or(Color32::GRAY);
-                                        let (r, resp) = ui.allocate_exact_size(
-                                            vec2(26.0, 26.0),
-                                            egui::Sense::click(),
-                                        );
-                                        let edge = if resp.hovered() {
-                                            Color32::from_rgb(47, 116, 208)
-                                        } else {
-                                            Color32::from_black_alpha(64)
-                                        };
-                                        ui.painter().rect(
-                                            r,
-                                            CornerRadius::same(5),
-                                            c,
-                                            Stroke::new(1.5, edge),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                        if resp.on_hover_text(*hex).clicked() {
-                                            let ids = self.session.selection.clone();
-                                            self.exec(Command::SetColor {
-                                                ids,
-                                                color: (*hex).to_owned(),
-                                            });
-                                            close = true;
-                                        }
-                                        if i % 5 == 4 {
-                                            ui.end_row();
-                                        }
-                                    }
-                                });
-                        }
+                        Menu::Color => self.color_menu_ui(ui, &mut close),
                     }
                 });
             });
@@ -303,4 +82,255 @@ impl App {
             self.run_act(act, rect, ctx);
         }
     }
+
+    fn file_menu_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) -> Option<Act> {
+        for (icon, label, hint, act) in [
+            ("new", "menu.file.new", "", Act::NewDoc),
+            ("open", "menu.file.open", "", Act::Open),
+            ("save", "menu.file.save", "", Act::Save),
+            ("saveas", "menu.file.save_as", "", Act::SaveAs),
+            ("import", "menu.file.import", "", Act::Import),
+            ("export", "menu.file.export", "", Act::Export),
+        ] {
+            if matches!(act, Act::Import) {
+                ui.separator();
+            }
+            if menu_row(ui, icons, icon, self.tr(label), hint, false, true)
+                .clicked()
+            {
+                return Some(act);
+            }
+        }
+        None
+    }
+
+    // 顯示選單分模式/環境/挑選三段，欄位順序與原選單一致。
+    fn display_modes_ui(&mut self, ui: &mut egui::Ui, icons: &Icons, close: &mut bool) {
+        for (label, mode) in [
+            ("menu.display.general", DisplayMode::ShadedEdges),
+            ("menu.display.render_preview", DisplayMode::RenderPreview),
+            ("menu.display.shaded", DisplayMode::Shaded),
+            ("menu.display.wire", DisplayMode::Wire),
+        ] {
+            if menu_row(
+                ui,
+                icons,
+                "display",
+                self.tr(label),
+                "",
+                self.display_mode == mode,
+                true,
+            )
+            .clicked()
+            {
+                self.display_mode = mode;
+                *close = true;
+            }
+        }
+        ui.separator();
+        // 曝光滑桿（D-R10）：只影響渲染預覽，變更即持久化
+        let exposure_label = self.tr("menu.display.exposure").to_owned();
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(exposure_label).size(11.0).weak());
+            let mut exposure = self.render_exposure;
+            if ui
+                .add(
+                    egui::Slider::new(&mut exposure, 0.2..=3.0)
+                        .show_value(true),
+                )
+                .changed()
+            {
+                self.render_exposure = exposure;
+                crate::save_exposure(exposure);
+            }
+        });
+    }
+
+    fn display_env_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) {
+        ui.separator();
+        // 環境選擇＋SSAO（0.3 階段 B）：只影響渲染預覽，即時預覽並持久化
+        ui.label(
+            egui::RichText::new(self.tr("menu.display.environment"))
+                .size(11.0)
+                .weak(),
+        );
+        for (label, env) in [
+            ("menu.display.env_studio", RenderEnvironment::Studio),
+            ("menu.display.env_outdoor", RenderEnvironment::Outdoor),
+            ("menu.display.env_indoor", RenderEnvironment::Indoor),
+        ] {
+            if menu_row(
+                ui,
+                icons,
+                "display",
+                self.tr(label),
+                "",
+                self.render_env == env,
+                true,
+            )
+            .clicked()
+            {
+                self.render_env = env;
+                crate::save_env(env);
+            }
+        }
+        ui.label(
+            egui::RichText::new(self.tr("menu.display.background"))
+                .size(11.0)
+                .weak(),
+        );
+        for (label, bg) in [
+            ("menu.display.bg_environment", RenderBackground::Environment),
+            ("menu.display.bg_white", RenderBackground::White),
+        ] {
+            if menu_row(
+                ui,
+                icons,
+                "display",
+                self.tr(label),
+                "",
+                RenderBackground::effective(
+                    DisplayMode::RenderPreview,
+                    self.show_grid,
+                ) == bg,
+                true,
+            )
+            .clicked()
+            {
+                // 背景與格線連動：全白＝隱藏格線，環境＝顯示格線
+                self.show_grid = !bg.is_white();
+                self.render_bg = bg;
+                crate::save_bg(bg);
+            }
+        }
+    }
+
+    fn display_pick_ui(&mut self, ui: &mut egui::Ui, icons: &Icons, close: &mut bool) {
+        if menu_row(
+            ui,
+            icons,
+            "display",
+            self.tr("menu.display.ssao"),
+            "",
+            self.render_ssao,
+            true,
+        )
+        .clicked()
+        {
+            self.render_ssao = !self.render_ssao;
+            crate::save_ssao(self.render_ssao);
+        }
+        ui.separator();
+        ui.label(
+            egui::RichText::new(self.tr("menu.display.pick_filter"))
+                .size(11.0)
+                .weak(),
+        );
+        for pf in [
+            PickFilter::Auto,
+            PickFilter::Face,
+            PickFilter::Edge,
+            PickFilter::Vertex,
+            PickFilter::Solid,
+        ] {
+            if menu_row(
+                ui,
+                icons,
+                "select",
+                pf.label(&self.i18n),
+                "",
+                self.pick_filter == pf,
+                true,
+            )
+            .clicked()
+            {
+                self.pick_filter = pf;
+                *close = true;
+            }
+        }
+        ui.separator();
+        if menu_row(
+            ui,
+            icons,
+            "snapon",
+            self.tr("menu.display.geom_snap"),
+            "",
+            self.snap_cfg.geom_snap,
+            true,
+        )
+        .clicked()
+        {
+            self.snap_cfg.geom_snap = !self.snap_cfg.geom_snap;
+        }
+    }
+
+    fn visibility_menu_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) -> Option<Act> {
+        let has_sel = !self.session.selection.is_empty();
+        let has_hidden = self.session.doc.nodes.iter().any(|n| n.hidden());
+        if menu_row(
+            ui,
+            icons,
+            "hide",
+            self.tr("menu.visibility.hide_selected"),
+            "",
+            false,
+            has_sel,
+        )
+        .clicked()
+        {
+            return Some(Act::Hide);
+        }
+        if menu_row(
+            ui,
+            icons,
+            "show",
+            self.tr("menu.visibility.show_all"),
+            "Shift+H",
+            false,
+            has_hidden,
+        )
+        .clicked()
+        {
+            return Some(Act::ShowAll);
+        }
+        None
+    }
+
+    fn color_menu_ui(&mut self, ui: &mut egui::Ui, close: &mut bool) {
+        egui::Grid::new("palette")
+            .spacing([5.0, 5.0])
+            .show(ui, |ui| {
+                for (i, hex) in PALETTE.iter().enumerate() {
+                    let c = Color32::from_hex(hex).unwrap_or(Color32::GRAY);
+                    let (r, resp) = ui.allocate_exact_size(
+                        vec2(26.0, 26.0),
+                        egui::Sense::click(),
+                    );
+                    let edge = if resp.hovered() {
+                        Color32::from_rgb(47, 116, 208)
+                    } else {
+                        Color32::from_black_alpha(64)
+                    };
+                    ui.painter().rect(
+                        r,
+                        CornerRadius::same(5),
+                        c,
+                        Stroke::new(1.5, edge),
+                        egui::StrokeKind::Inside,
+                    );
+                    if resp.on_hover_text(*hex).clicked() {
+                        let ids = self.session.selection.clone();
+                        self.exec(Command::SetColor {
+                            ids,
+                            color: (*hex).to_owned(),
+                        });
+                        *close = true;
+                    }
+                    if i % 5 == 4 {
+                        ui.end_row();
+                    }
+                }
+            });
+    }
+
 }

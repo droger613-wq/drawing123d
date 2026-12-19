@@ -1,5 +1,6 @@
 //! 上方分類工具列、右側視角控制列與右下角吸附欄位。
 
+use super::catalog::Category;
 use super::{TOOLBAR_HEIGHT, NAVBAR_TOP_OFFSET, SNAP_FIELDS_RESERVE, NAVBAR_MIN_HEIGHT, Act, Menu, ShotDialog, SHOT_MIN, SHOT_MAX, floating_frame, group_separator};
 use crate::App;
 use egui::Color32;
@@ -8,6 +9,7 @@ use egui::Frame;
 use egui::Id;
 use egui::Margin;
 use egui::Order;
+use egui::Pos2;
 use egui::Rect;
 use egui::Stroke;
 use egui::Ui;
@@ -35,6 +37,52 @@ fn vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
 }
 
 
+/// 工具列 closure 內要用的標籤/提示/狀態預取（見 toolbar_labels）。
+struct ToolbarLabels {
+    ai_label: String,
+    ai_tip: String,
+    ai_open: bool,
+    file_label: String,
+    file_tip: String,
+    file_open: bool,
+    undo_label: String,
+    undo_tip: String,
+    can_undo: bool,
+    redo_label: String,
+    redo_tip: String,
+    can_redo: bool,
+    help_label: String,
+    help_tip: String,
+    help_open: bool,
+    update_label: String,
+    update_tip: String,
+    flyout_id: Option<&'static str>,
+    cat_texts: Vec<(String, String)>,
+}
+
+/// 工具列一幀內的點選結果，closure 結束後由 toolbar_ui 統一處理。
+#[derive(Default)]
+struct ToolbarClicks {
+    fired: Option<(Act, Rect)>,
+    hovered_cat: Option<(&'static str, Rect)>,
+    cat_clicked: Option<(&'static str, Rect)>,
+    file_clicked: Option<Rect>,
+    update_clicked: bool,
+}
+
+fn toolbar_tile<'a>(icon: &'a str, label: &'a str, caret: bool, active: bool, enabled: bool) -> Tile<'a> {
+    Tile {
+        icon,
+        label,
+        caret,
+        active,
+        enabled,
+        icon_size: 32.0,
+        min_width: 50.0,
+        font_size: 12.0,
+    }
+}
+
 impl App {
     /// 上方工具列。
     // 上方工具列只畫 catalog 的清單並回報點選，
@@ -45,12 +93,25 @@ impl App {
         let cats = self.categories();
         let now = ctx.input(|i| i.time);
         let pointer = ctx.input(|i| i.pointer.hover_pos());
-        let mut fired: Option<(Act, Rect)> = None;
-        let mut hovered_cat: Option<(&'static str, Rect)> = None;
-        let mut cat_clicked: Option<(&'static str, Rect)> = None;
-        let mut file_clicked: Option<Rect> = None;
-        let mut update_clicked = false;
+        let labels = self.toolbar_labels(&cats);
+        let mut clicks = ToolbarClicks::default();
+        self.toolbar_panel_ui(ui, &icons, &cats, &labels, &mut clicks);
+        self.toolbar_flyout_click(&ctx, clicks.cat_clicked, pointer, clicks.update_clicked);
+        self.toolbar_flyout_hover(&ctx, now, pointer, clicks.hovered_cat);
+        self.toolbar_flyout_ui(&ctx, &icons, &cats, &mut clicks.fired);
+        if let Some(r) = clicks.file_clicked {
+            self.chrome.flyout = None;
+            self.chrome.flyout_pinned = false;
+            self.toggle_menu(Menu::File, r.left_bottom() + vec2(0.0, 4.0));
+        }
+        if let Some((act, rect)) = clicks.fired {
+            self.chrome.flyout = None;
+            self.chrome.flyout_pinned = false;
+            self.run_act(act, rect, &ctx);
+        }
+    }
 
+    fn toolbar_labels(&self, cats: &[Category]) -> ToolbarLabels {
         // language_menu_ui(&mut self) 在工具列 closure 內，closure 會可變借用 self；
         // 先把 closure 內要用的標籤/提示/狀態全部取出，避免與 self.tr 等
         // 不可變借用衝突（E0502）。先前只取 AI 磚不夠，closure 仍借用 self。
@@ -76,6 +137,31 @@ impl App {
             .iter()
             .map(|c| (self.tr(c.label).to_owned(), self.tr(c.tip).to_owned()))
             .collect();
+        ToolbarLabels {
+            ai_label,
+            ai_tip,
+            ai_open,
+            file_label,
+            file_tip,
+            file_open,
+            undo_label,
+            undo_tip,
+            can_undo,
+            redo_label,
+            redo_tip,
+            can_redo,
+            help_label,
+            help_tip,
+            help_open,
+            update_label,
+            update_tip,
+            flyout_id,
+            cat_texts,
+        }
+    }
+
+    // 面板 closure 只畫磚並記錄點選；動作等 closure 結束、借用釋放後才執行。
+    fn toolbar_panel_ui(&mut self, ui: &mut Ui, icons: &Icons, cats: &[Category], labels: &ToolbarLabels, clicks: &mut ToolbarClicks) {
         let frame = Frame::NONE.inner_margin(Margin::symmetric(8, 3));
         egui::Panel::top("toolbar")
             .exact_size(TOOLBAR_HEIGHT)
@@ -109,129 +195,136 @@ impl App {
                             );
                             ui.add_space(6.0);
 
-                            let tile = |icon, label, caret, active, enabled| Tile {
-                                icon,
-                                label,
-                                caret,
-                                active,
-                                enabled,
-                                icon_size: 32.0,
-                                min_width: 50.0,
-                                font_size: 12.0,
-                            };
-                            let r = tool_tile(
-                                ui,
-                                &icons,
-                                tile("file", &file_label, true, file_open, true),
-                            )
-                            .on_hover_text(&file_tip);
-                            if r.clicked() {
-                                file_clicked = Some(r.rect);
-                            }
-                            let r = tool_tile(
-                                ui,
-                                &icons,
-                                tile(
-                                    "undo",
-                                    &undo_label,
-                                    false,
-                                    false,
-                                    can_undo,
-                                ),
-                            )
-                            .on_hover_text(&undo_tip);
-                            if r.clicked() {
-                                fired = Some((Act::Undo, r.rect));
-                            }
-                            let r = tool_tile(
-                                ui,
-                                &icons,
-                                tile(
-                                    "redo",
-                                    &redo_label,
-                                    false,
-                                    false,
-                                    can_redo,
-                                ),
-                            )
-                            .on_hover_text(&redo_tip);
-                            if r.clicked() {
-                                fired = Some((Act::Redo, r.rect));
-                            }
-                            group_separator(ui, h);
-
-                            for (c, (cat_label, cat_tip)) in cats.iter().zip(&cat_texts) {
-                                let single = c.tools.len() == 1;
-                                let active = c.tools.iter().any(|t| {
-                                    t.active
-                                        && matches!(
-                                            c.id,
-                                            "construct" | "modify" | "text" | "sketch" | "tree"
-                                        )
-                                });
-                                let open = flyout_id == Some(c.id);
-                                let enabled = !single || c.tools[0].enabled;
-                                let mut r = tool_tile(
-                                    ui,
-                                    &icons,
-                                    tile(
-                                        c.icon,
-                                        cat_label,
-                                        !single,
-                                        active || open,
-                                        enabled,
-                                    ),
-                                );
-                                if single {
-                                    r = r.on_hover_text(cat_tip);
-                                    if r.clicked() {
-                                        fired = Some((c.tools[0].act, r.rect));
-                                    }
-                                } else if r.clicked() {
-                                    // 點按分類：釘住子選單（觸控點一下停住、再點收起）
-                                    cat_clicked = Some((c.id, r.rect));
-                                } else if r.hovered() {
-                                    hovered_cat = Some((c.id, r.rect));
-                                }
-                            }
-                            group_separator(ui, h);
-                            let r = tool_tile(
-                                ui,
-                                &icons,
-                                tile(
-                                    "help",
-                                    &help_label,
-                                    false,
-                                    help_open,
-                                    true,
-                                ),
-                            )
-                            .on_hover_text(&help_tip);
-                            if r.clicked() {
-                                fired = Some((Act::Help, r.rect));
-                            }
-                            self.language_menu_ui(ui);
-                            if ui
-                                .add_sized([64.0, h], egui::Button::new(&update_label))
-                                .on_hover_text(&update_tip)
-                                .clicked()
-                            {
-                                update_clicked = true;
-                            }
-                            // 「AI 畫圖」放工具列最後，避免按物件樹時誤按（0.33.5）
-                            let r = tool_tile(
-                                ui,
-                                &icons,
-                                tile("ai-draw", &ai_label, false, ai_open, true),
-                            )
-                            .on_hover_text(&ai_tip);
-                            if r.clicked() {
-                                fired = Some((Act::AiPanel, r.rect));
-                            }
+                            self.toolbar_file_tiles(ui, icons, labels, clicks);
+                            self.toolbar_cat_tiles(ui, icons, cats, labels, clicks);
+                            self.toolbar_right_tiles(ui, icons, labels, clicks);
                         });
                     });
             });
+    }
 
+    fn toolbar_file_tiles(&mut self, ui: &mut Ui, icons: &Icons, labels: &ToolbarLabels, clicks: &mut ToolbarClicks) {
+        let h = 54.0;
+        let r = tool_tile(
+            ui,
+            &icons,
+            toolbar_tile("file", &labels.file_label, true, labels.file_open, true),
+        )
+        .on_hover_text(&labels.file_tip);
+        if r.clicked() {
+            clicks.file_clicked = Some(r.rect);
+        }
+        let r = tool_tile(
+            ui,
+            &icons,
+            toolbar_tile(
+                "undo",
+                &labels.undo_label,
+                false,
+                false,
+                labels.can_undo,
+            ),
+        )
+        .on_hover_text(&labels.undo_tip);
+        if r.clicked() {
+            clicks.fired = Some((Act::Undo, r.rect));
+        }
+        let r = tool_tile(
+            ui,
+            &icons,
+            toolbar_tile(
+                "redo",
+                &labels.redo_label,
+                false,
+                false,
+                labels.can_redo,
+            ),
+        )
+        .on_hover_text(&labels.redo_tip);
+        if r.clicked() {
+            clicks.fired = Some((Act::Redo, r.rect));
+        }
+        group_separator(ui, h);
+    }
+
+    fn toolbar_cat_tiles(&mut self, ui: &mut Ui, icons: &Icons, cats: &[Category], labels: &ToolbarLabels, clicks: &mut ToolbarClicks) {
+        let h = 54.0;
+        for (c, (cat_label, cat_tip)) in cats.iter().zip(&labels.cat_texts) {
+            let single = c.tools.len() == 1;
+            let active = c.tools.iter().any(|t| {
+                t.active
+                    && matches!(
+                        c.id,
+                        "construct" | "modify" | "text" | "sketch" | "tree"
+                    )
+            });
+            let open = labels.flyout_id == Some(c.id);
+            let enabled = !single || c.tools[0].enabled;
+            let mut r = tool_tile(
+                ui,
+                &icons,
+                toolbar_tile(
+                    c.icon,
+                    cat_label,
+                    !single,
+                    active || open,
+                    enabled,
+                ),
+            );
+            if single {
+                r = r.on_hover_text(cat_tip);
+                if r.clicked() {
+                    clicks.fired = Some((c.tools[0].act, r.rect));
+                }
+            } else if r.clicked() {
+                // 點按分類：釘住子選單（觸控點一下停住、再點收起）
+                clicks.cat_clicked = Some((c.id, r.rect));
+            } else if r.hovered() {
+                clicks.hovered_cat = Some((c.id, r.rect));
+            }
+        }
+        group_separator(ui, h);
+    }
+
+    fn toolbar_right_tiles(&mut self, ui: &mut Ui, icons: &Icons, labels: &ToolbarLabels, clicks: &mut ToolbarClicks) {
+        let h = 54.0;
+        let r = tool_tile(
+            ui,
+            &icons,
+            toolbar_tile(
+                "help",
+                &labels.help_label,
+                false,
+                labels.help_open,
+                true,
+            ),
+        )
+        .on_hover_text(&labels.help_tip);
+        if r.clicked() {
+            clicks.fired = Some((Act::Help, r.rect));
+        }
+        self.language_menu_ui(ui);
+        if ui
+            .add_sized([64.0, h], egui::Button::new(&labels.update_label))
+            .on_hover_text(&labels.update_tip)
+            .clicked()
+        {
+            clicks.update_clicked = true;
+        }
+        // 「AI 畫圖」放工具列最後，避免按物件樹時誤按（0.33.5）
+        let r = tool_tile(
+            ui,
+            &icons,
+            toolbar_tile("ai-draw", &labels.ai_label, false, labels.ai_open, true),
+        )
+        .on_hover_text(&labels.ai_tip);
+        if r.clicked() {
+            clicks.fired = Some((Act::AiPanel, r.rect));
+        }
+    }
+
+    // flyout 開合：點按釘住、hover 展開、移出延遲 0.28 秒收起；三段順序不可換。
+    fn toolbar_flyout_click(&mut self, ctx: &Context, cat_clicked: Option<(&'static str, Rect)>, pointer: Option<Pos2>, update_clicked: bool) {
         if update_clicked {
             self.start_update_check(&ctx, true);
         }
@@ -259,7 +352,9 @@ impl App {
                 self.chrome.flyout_hover_blocked = None;
             }
         }
+    }
 
+    fn toolbar_flyout_hover(&mut self, ctx: &Context, now: f64, pointer: Option<Pos2>, hovered_cat: Option<(&'static str, Rect)>) {
         if self.chrome.flyout_pinned {
             // 釘住的子選單：hover 移出不收起；點選單外面或按 Esc 才關
             if let Some((_, cat_rect)) = self.chrome.flyout {
@@ -316,7 +411,9 @@ impl App {
                 }
             }
         }
+    }
 
+    fn toolbar_flyout_ui(&mut self, ctx: &Context, icons: &Icons, cats: &[Category], fired: &mut Option<(Act, Rect)>) {
         if let Some((id, cat_rect)) = self.chrome.flyout
             && let Some(c) = cats.iter().find(|c| c.id == id)
         {
@@ -349,7 +446,7 @@ impl App {
                                 .on_hover_text(self.tr(t.tip));
                                 if r.clicked() {
                                     // 顏色選單要出現在分類按鈕下方
-                                    fired = Some((t.act, cat_rect));
+                                    *fired = Some((t.act, cat_rect));
                                 }
                             }
                         });
@@ -357,18 +454,8 @@ impl App {
                 });
             self.chrome.flyout_rect = Some(shown.response.rect);
         }
-
-        if let Some(r) = file_clicked {
-            self.chrome.flyout = None;
-            self.chrome.flyout_pinned = false;
-            self.toggle_menu(Menu::File, r.left_bottom() + vec2(0.0, 4.0));
-        }
-        if let Some((act, rect)) = fired {
-            self.chrome.flyout = None;
-            self.chrome.flyout_pinned = false;
-            self.run_act(act, rect, &ctx);
-        }
     }
+
 
     /// 浮在 3D 畫面上的控制項：右側視角列、右下角吸附欄位、彈出選單與說明。
     pub(crate) fn overlays_ui(&mut self, ctx: &Context, stage: Rect) {

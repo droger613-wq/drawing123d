@@ -157,8 +157,24 @@ impl App {
     // Act 的唯一執行點：改文件一律走 Command（單筆 Undo），
     // 只切 UI 狀態的動作不進文件；新增工具在這裡接線。
     pub(crate) fn run_act(&mut self, act: Act, anchor: Rect, ctx: &Context) {
-        if self.unsaved_prompt.is_some() {
+        if self.act_blocked(act) {
             return;
+        }
+        let now = ctx.input(|i| i.time);
+        self.act_prepare(act);
+        if self.dispatch_edit_file(act, ctx) {
+            return;
+        }
+        if self.dispatch_modeling(act, now) {
+            return;
+        }
+        self.dispatch_panels(act, anchor);
+    }
+
+    /// 守門：未存檔提示、零件編輯、錄製動畫期間擋下的動作。
+    fn act_blocked(&mut self, act: Act) -> bool {
+        if self.unsaved_prompt.is_some() {
+            return true;
         }
         // 零件編輯中原文件收起來了：存檔／開檔／匯入／匯出作用在編輯場景
         // 都會出錯（存到編輯中的單一實體、或把原文件換掉），先擋下。
@@ -177,7 +193,7 @@ impl App {
             )
         {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
-            return;
+            return true;
         }
         // 錄製動畫中只留擺放與檢視類功能；存檔、建模、匯入匯出都先擋下
         if self.anim.recording()
@@ -198,9 +214,13 @@ impl App {
             )
         {
             self.set_err(self.tr("err.anim.rec_blocked").to_owned());
-            return;
+            return true;
         }
-        let now = ctx.input(|i| i.time);
+        false
+    }
+
+    /// 切換功能前的清理：取消擺放/待定位/安排狀態，收起物件樹面板。
+    fn act_prepare(&mut self, act: Act) {
         if !matches!(
             act,
             Act::Prim(_)
@@ -259,6 +279,11 @@ impl App {
         if !act.keeps_dock() {
             self.dock_hide();
         }
+    }
+
+    // Act 分編輯檔案/建模/面板三組 dispatch；新增 variant 必須接進其中一組，
+    // 否則會落到 _ 靜默無動作（原本單一 match 有窮盡檢查，拆分後靠這條紀律）。
+    fn dispatch_edit_file(&mut self, act: Act, ctx: &Context) -> bool {
         match act {
             Act::Measure(mode) => self.toggle_measure(mode),
             Act::Copy => self.copy_objects(ctx, false),
@@ -281,6 +306,13 @@ impl App {
             Act::Import => self.import_any(),
             Act::Export => self.export_any(),
             Act::ExportStl => self.export_stl(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn dispatch_modeling(&mut self, act: Act, now: f64) -> bool {
+        match act {
             Act::ToggleGizmo => {
                 let was_move = self.gizmo.enabled && self.gizmo.mode != GizmoMode::Scale;
                 self.gizmo.enabled = !was_move;
@@ -353,6 +385,13 @@ impl App {
             Act::Boolean(op) => self.start_boolean(op),
             // 文字先進入待定位：點平面（命中點為錨點）或地面後才開面板
             Act::Text => self.arm_or_start(Armed::Text),
+            _ => return false,
+        }
+        true
+    }
+
+    fn dispatch_panels(&mut self, act: Act, anchor: Rect) -> bool {
+        match act {
             Act::Delete => {
                 let ids = self.session.selection.clone();
                 self.sub_sel = None;
@@ -378,8 +417,11 @@ impl App {
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
             Act::AiPanel => self.toggle_ai_panel(),
+            _ => return false,
         }
+        true
     }
+
 
     pub(super) fn toggle_menu(&mut self, kind: Menu, pos: Pos2) {
         self.chrome.menu = match self.chrome.menu {
