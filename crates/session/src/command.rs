@@ -102,6 +102,8 @@ impl HoleSpecScope {
     }
 }
 
+/// 全部建模修改的指令列舉（公開 API）：新增 variant 時要同步
+/// CLI／MCP／skill 的指令對照與 execute 分派，漏分派會 unreachable。
 #[derive(Clone, Debug)]
 pub enum Command {
     NewDoc,

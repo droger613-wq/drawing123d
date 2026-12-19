@@ -7,6 +7,8 @@ use crate::Session;
 /// 一般實體），原文件與其歷程／選取／剪貼簿收在這裡，完成或取消時
 /// 原樣還原。所以編輯期間原文件的 Instance、孔、零件庫都不會被動到，
 /// 取消不留殘留；存回時才對原文件做一筆可 Undo 的幾何更新。
+// saved_* 欄位為 pub(crate)：exec/ 的 Begin/Save arm 要建構與讀取，
+// 但不屬於公開 API，crate 外不應直接碰編輯場景的保存狀態。
 pub struct PartEditState {
     pub part_id: String,
     pub part_name: String,

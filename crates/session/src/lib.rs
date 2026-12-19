@@ -65,6 +65,9 @@ impl Session {
         Ok(format!("已貼上 {} 個物體", self.selection.len()))
     }
 
+    /// 指令入口：編輯場景守門集中在這裡（分派後各領域不重複檢查），
+    /// 再依領域分派到 exec/ 的 exec_* 方法。Undo/Redo 留在本函式，
+    /// 因為它們是交易邊界本身，不屬於任何建模領域。
     pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
         // 零件編輯期間：原文件收起來了，零件庫／組裝管理與開新文件
         // 不能在編輯場景裡做（做了會被丟掉或對不上原文件），先擋下。
