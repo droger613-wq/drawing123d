@@ -6,6 +6,8 @@ use crate::Session;
 use super::helpers::{prim_name_key};
 
 impl Session {
+    // 分組 helper 的 arm 與原單一 match 逐字相同；GLB 材質重映射
+    // 獨立成 helper，但 history.push 仍在 arm 內先行，整批單筆 Undo 不變。
     pub(crate) fn exec_io(&mut self, cmd: Command) -> Result<String, String> {
         if matches!(
             cmd,

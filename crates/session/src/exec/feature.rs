@@ -8,6 +8,8 @@ use crate::Session;
 use super::helpers::{commit_sketch_feature_solid, apply_solid_feature};
 
 impl Session {
+    // 特徵按 arm 分組；擠出的幾何建構（含 embed 調整）與提交分開，
+    // history.push 留在提交段，建構失敗不進 Undo 歷程。
     pub(crate) fn exec_feature(&mut self, cmd: Command) -> Result<String, String> {
         if matches!(
             cmd,

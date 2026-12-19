@@ -8,6 +8,8 @@ use crate::Session;
 use crate::edit_state::{PartEditState};
 
 impl Session {
+    // 零件編輯完成的交易邊界在 finish_edit 的 arm 內：孔先收集
+    // 驗證、失敗留在編輯場景，全部通過才還原原文件並記一筆 Undo。
     pub(crate) fn exec_library(&mut self, cmd: Command) -> Result<String, String> {
         if matches!(
             cmd,

@@ -7,6 +7,8 @@ use crate::Session;
 use super::helpers::{explode_msg};
 
 impl Session {
+    // 組裝／爆炸／動畫按 arm 分組只搬移不改順序：姿勢套用與
+    // 物理設定仍在各自 arm 內記 history，不抽共用前置。
     pub(crate) fn exec_assembly(&mut self, cmd: Command) -> Result<String, String> {
         if matches!(
             cmd,

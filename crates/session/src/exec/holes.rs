@@ -7,6 +7,8 @@ use super::helpers::{thread_notice_suffix};
 use crate::edit_state::{SharedHoleEditState};
 
 impl Session {
+    // 規格／孔／共用孔按 arm 分組；編輯場景守門集中在 execute，
+    // 這裡不重複檢查，history.push 與 dirty 由各 arm 自行負責。
     pub(crate) fn exec_holes(&mut self, cmd: Command) -> Result<String, String> {
         if matches!(
             cmd,

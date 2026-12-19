@@ -8,6 +8,8 @@ use crate::Session;
 use super::helpers::{node_has_explodable};
 
 impl Session {
+    // 變換／對齊／外觀／物件樹按 arm 分組；Copy、Paste、Duplicate
+    // 的相對順序與剪貼簿狀態不變，仍是各自獨立的交易。
     pub(crate) fn exec_modeling(&mut self, cmd: Command) -> Result<String, String> {
         if matches!(
             cmd,

@@ -329,6 +329,8 @@ impl Session {
     }
 }
 
+// 分派 predicate 與 exec/ 各檔的 match arm 一一對應：新增 Command
+// 要同步這裡與對應 exec_* 的路由清單，漏分派會在 execute unreachable。
 fn is_io_command(cmd: &Command) -> bool {
     matches!(
         cmd,

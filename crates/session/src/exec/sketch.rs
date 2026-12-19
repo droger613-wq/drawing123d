@@ -6,6 +6,8 @@ use crate::Session;
 use super::helpers::{face_name_key};
 
 impl Session {
+    // 草圖與約束按 arm 分組；尺寸更新、約束啟用與參考設定分開，
+    // 避免抽共用段落時動到約束求解與 Undo 的先後順序。
     pub(crate) fn exec_sketch(&mut self, cmd: Command) -> Result<String, String> {
         if matches!(
             cmd,
