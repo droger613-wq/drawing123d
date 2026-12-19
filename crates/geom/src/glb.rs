@@ -1587,7 +1587,7 @@ fn bake_positions(positions_m: &[f32], world: &[f64; 16], indices: &mut [u32]) -
             tri.swap(1, 2);
         }
     }
-    let mut positions: Vec<f32> = Vec::with_capacity(nv * 3);
+    let mut positions: Vec<f32> = Vec::with_capacity(positions_m.len());
     for p in positions_m.chunks_exact(3) {
         let (x, y, z) = (f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
         let wx = world[0] * x + world[4] * y + world[8] * z + world[12];
