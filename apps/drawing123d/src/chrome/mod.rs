@@ -19,7 +19,7 @@ pub(crate) use menus::Menu;
 pub(crate) use screenshot::{encode_png_bytes, shot_size_valid};
 pub use state::ChromeState;
 pub(crate) use state::{floating_frame, group_separator};
-pub(super) use screenshot::{ShotDialog, SHOT_MAX, SHOT_MIN};
+use screenshot::{ShotDialog, SHOT_MAX, SHOT_MIN};
 
 pub const TOOLBAR_HEIGHT: f32 = 62.0;
 
