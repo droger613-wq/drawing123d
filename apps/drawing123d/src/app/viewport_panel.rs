@@ -48,6 +48,8 @@ impl App {
         result
     }
 
+    // CentralPanel closure 只負責把結果帶出；本體與事件分派拆開，
+    // 讓準備資料（show）與事件收尾（event）各自可讀、順序不變。
     fn viewport_panel_body(
         &mut self,
         ctx: &egui::Context,
@@ -224,6 +226,8 @@ impl App {
         )
     }
 
+    // 事件分派順序即優先序：特徵箭頭與 gizmo 先於一般 hover/click，
+    // 分組 helper 只收自己那組 variant（兜底 unreachable）。
     fn viewport_event(&mut self, ctx: &egui::Context, ev: ViewportEvent, base_center: Vec3) {
         match ev {
             ViewportEvent::FeatureArrowHover(..)
@@ -813,6 +817,8 @@ impl App {
         }
     }
 
+    // 草圖點擊先算出 SketchClickAction 再交給動作分派，
+    // 避免 ss 借用與 exec 的 &mut self 在同一段交錯。
     fn viewport_click_sketch(
         &mut self,
         orig: Vec3,

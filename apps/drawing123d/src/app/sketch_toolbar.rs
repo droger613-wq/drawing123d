@@ -186,6 +186,8 @@ impl App {
     }
 }
 
+// 快照/符號/浮動區用 free fn 而非 method：ss 是 &mut 欄位借用，
+// camera/doc/i18n 分開傳入，避免與 &mut self 衝突。
 fn sketch_toolbar_snapshot(
     doc: &Doc,
     sketch_regions: &std::collections::HashMap<String, Vec<SketchRegion>>,

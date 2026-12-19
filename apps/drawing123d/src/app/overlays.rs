@@ -150,6 +150,8 @@ impl App {
         }
     }
 
+    // 覆蓋層組裝順序即繪製疊放順序（面→邊→草圖→預覽→特徵軸），
+    // 拆 helper 時不可調換 section 次序。
     fn overlay_sketches(
         &self,
         sketch_fills: &mut Vec<SketchFillOverlay>,
@@ -164,6 +166,8 @@ impl App {
         }
     }
 
+    // 單張草圖先套拖曳/對齊/縮放預覽位移，再組填色與圖元；
+    // 預覽只改顯示位置，不寫回 doc。
     fn overlay_one_sketch(
         &self,
         mut sk: doc::FlatSketch<'_>,

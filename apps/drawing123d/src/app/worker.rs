@@ -145,6 +145,8 @@ impl App {
         }
     }
 
+    // worker 結果依類別分組回收；每組只收自己那幾種 variant，
+    // 分派順序與原本 match arm 順序相同，過期結果仍在各 arm 內丟棄。
     fn worker_done_mesh(&mut self, done: WorkerDone) {
         match done {
             WorkerDone::Mesh { key, result } => {

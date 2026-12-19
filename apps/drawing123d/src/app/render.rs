@@ -133,6 +133,8 @@ impl App {
         }
     }
 
+    // 單一實體的選取/懸停/材質決策集中在 style，push 只負責
+    // 依剖面/拖曳預覽/一般三種情形組 RenderInstance。
     fn render_flat_style<'a>(
         &'a self,
         flat: &doc::FlatSolid<'a>,
