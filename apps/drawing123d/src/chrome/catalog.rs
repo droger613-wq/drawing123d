@@ -1,6 +1,6 @@
 //! 工具分類目錄：上方工具列各分類與子工具的定義（圖示、名稱、可用/啟用狀態）。
 
-use super::{Act, tool, Category, prim_key, face_key};
+use super::Act;
 use crate::App;
 use crate::arrange_ctrl::Arrange;
 use crate::feature_ctrl::FeatureKind;
@@ -15,6 +15,79 @@ use geom::face_prim::FacePrimKind;
 use geom::BoolOp;
 use geom::PrimKind;
 use viewport::gizmo::GizmoMode;
+
+#[derive(Clone)]
+pub(super) struct Tool {
+    pub(super) icon: &'static str,
+    pub(super) label: &'static str,
+    pub(super) tip: &'static str,
+    pub(super) act: Act,
+    pub(super) enabled: bool,
+    pub(super) active: bool,
+    pub(super) sep_before: bool,
+}
+
+pub(super) fn tool(icon: &'static str, label: &'static str, tip: &'static str, act: Act) -> Tool {
+    Tool {
+        icon,
+        label,
+        tip,
+        act,
+        enabled: true,
+        active: false,
+        sep_before: false,
+    }
+}
+
+impl Tool {
+    fn when(mut self, ok: bool) -> Self {
+        self.enabled &= ok;
+        self
+    }
+    fn active(mut self, on: bool) -> Self {
+        self.active = on;
+        self
+    }
+    fn sep(mut self) -> Self {
+        self.sep_before = true;
+        self
+    }
+}
+
+pub(super) struct Category {
+    pub(super) id: &'static str,
+    pub(super) icon: &'static str,
+    pub(super) label: &'static str,
+    pub(super) tip: &'static str,
+    pub(super) tools: Vec<Tool>,
+}
+
+/// 基本形體的工具列文字 key。名稱原本取自 `PrimKind::display_name`（geom 內寫死中文），這裡改由翻譯檔提供。
+pub(crate) fn prim_key(k: PrimKind) -> &'static str {
+    match k {
+        PrimKind::Box => "tool.prim_box.label",
+        PrimKind::Sphere => "tool.prim_sphere.label",
+        PrimKind::Cylinder => "tool.prim_cylinder.label",
+        PrimKind::Cone => "tool.prim_cone.label",
+        PrimKind::Torus => "tool.prim_torus.label",
+        PrimKind::Wedge => "tool.prim_wedge.label",
+        PrimKind::Prism => "tool.prim_prism.label",
+        PrimKind::Pyramid => "tool.prim_pyramid.label",
+        PrimKind::Hemisphere => "tool.prim_hemisphere.label",
+        PrimKind::Thread => "tool.prim_thread.label",
+    }
+}
+
+/// 基本平面的工具列文字 key（同上，名稱原本取自 `FacePrimKind::display_name`）。
+pub(crate) fn face_key(k: FacePrimKind) -> &'static str {
+    match k {
+        FacePrimKind::Rect => "tool.face_rect.label",
+        FacePrimKind::Circle => "tool.face_circle.label",
+        FacePrimKind::Ellipse => "tool.face_ellipse.label",
+        FacePrimKind::Polygon => "tool.face_polygon.label",
+    }
+}
+
 
 impl App {
     // 工具目錄的唯一來源：分類、順序、圖示、可用/啟用狀態都在這裡定，

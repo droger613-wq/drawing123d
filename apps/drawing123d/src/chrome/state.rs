@@ -1,0 +1,79 @@
+//! 外框暫態狀態（ChromeState）與浮動框共用小件。
+
+use super::menus::Menu;
+use super::screenshot::{Shot, ShotDialog, StillJob};
+use egui::{Color32, Context, CornerRadius, Frame, Margin, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use ui_kit::icons::Icons;
+use viewport_egui::{CaptureRequest, CaptureSink, NavMode};
+
+#[derive(Default)]
+// 外框暫態集中一處（選單開合、截圖請求、圖示快取），
+// 不進文件、不進 Undo，關掉重開不保留。
+pub struct ChromeState {
+    icons: Option<Icons>,
+    /// 目前展開的分類與它的按鈕矩形。
+    pub(super) flyout: Option<(&'static str, Rect)>,
+    pub(super) flyout_rect: Option<Rect>,
+    pub(super) flyout_close_at: Option<f64>,
+    /// 以點按釘住的子選單：釘住時不因 hover 移出而收起（觸控點一下停住）。
+    pub(super) flyout_pinned: bool,
+    /// 點按收起後，在指標離開該分類按鈕前不再因 hover 重新展開。
+    pub(super) flyout_hover_blocked: Option<(&'static str, Rect)>,
+    pub(super) menu: Option<(Menu, Pos2, bool)>,
+    pub nav: Option<NavMode>,
+    pub(crate) help_open: bool,
+    pub(super) shot: Shot,
+    pub(super) shot_dialog: Option<ShotDialog>,
+    /// 待下一幀視口 callback 消費的離屏擷取請求。
+    pub(super) shot_request: Option<CaptureRequest>,
+    pub(super) shot_sink: Option<CaptureSink>,
+    pub(super) shot_wait_frames: u32,
+    pub(super) still_job: Option<StillJob>,
+}
+
+impl ChromeState {
+    pub(crate) fn icons(&mut self, ctx: &Context) -> Icons {
+        self.icons.get_or_insert_with(|| Icons::load(ctx)).clone()
+    }
+
+    pub fn capturing(&self) -> bool {
+        self.shot != Shot::Idle
+    }
+
+    /// 取走待擷取請求（視口參數組裝時呼叫，消費一次）。
+    pub(crate) fn shot_dialog_open(&self) -> bool {
+        self.shot_dialog.is_some()
+    }
+
+    pub(crate) fn take_shot_request(&mut self) -> Option<CaptureRequest> {
+        self.shot_request.take()
+    }
+
+    /// 連續圖輸出：送出一格的擷取請求，下一次組視口參數時取走。
+    pub(crate) fn request_capture(&mut self, req: CaptureRequest) {
+        self.shot_request = Some(req);
+    }
+}
+
+pub(crate) fn floating_frame() -> Frame {
+    Frame::NONE
+        .fill(Color32::WHITE)
+        .stroke(Stroke::new(1.0, Color32::from_rgb(159, 176, 195)))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::same(4))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 4],
+            blur: 14,
+            spread: 0,
+            color: Color32::from_black_alpha(45),
+        })
+}
+
+pub(crate) fn group_separator(ui: &mut Ui, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(7.0, height), egui::Sense::hover());
+    let x = rect.center().x;
+    ui.painter().line_segment(
+        [pos2(x, rect.top() + 2.0), pos2(x, rect.bottom() - 2.0)],
+        Stroke::new(1.0, Color32::from_rgb(200, 209, 220)),
+    );
+}

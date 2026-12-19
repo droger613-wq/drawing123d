@@ -1,6 +1,5 @@
 //! 截圖與單張擬真渲染：解析度對話框、離屏擷取流程與 PNG 編碼。
 
-use super::{Shot, ShotDialog, StillJob, SHOT_MIN, SHOT_MAX, shot_size_valid};
 use crate::App;
 use egui::Color32;
 use egui::Context;
@@ -9,6 +8,45 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use viewport_egui::CaptureRequest;
 use viewport_egui::{CaptureSink, CapturedImage};
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Shot {
+    #[default]
+    Idle,
+    /// 已確認解析度，等離屏擷取讀回（期間隱藏浮動控制項）。
+    Waiting,
+}
+
+/// 截圖解析度對話框狀態（0.30.6）。
+pub(super) struct ShotDialog {
+    pub(super) width: u32,
+    pub(super) height: u32,
+    /// 開對話框時的目前顯示解析度（實體像素），預設值與比例基準。
+    pub(super) current: (u32, u32),
+    pub(super) keep_aspect: bool,
+    /// true = 單張圖 CPU 路徑追蹤擬真渲染（0.36.0）；false = GPU 截圖。
+    pub(super) cpu: bool,
+    pub(super) spp: u32,
+}
+
+/// 單張 CPU 擬真渲染背景工作（桌面；WASM 同步算完直接下載）。
+pub(super) struct StillJob {
+    pub(super) rx: std::sync::mpsc::Receiver<Result<Vec<u8>, String>>,
+    pub(super) path: std::path::PathBuf,
+}
+
+pub(super) const SHOT_MIN: u32 = 16;
+pub(super) const SHOT_MAX: u32 = 8192;
+/// 總像素上限（32MP，含 7680×4320）：MSAA 離屏目標記憶體考量，
+/// 實際還受 GPU max_texture_dimension_2d 限制（擷取時再檢查）。
+const SHOT_MAX_PIXELS: u64 = 33_554_432;
+
+pub(crate) fn shot_size_valid(width: u32, height: u32) -> bool {
+    (SHOT_MIN..=SHOT_MAX).contains(&width)
+        && (SHOT_MIN..=SHOT_MAX).contains(&height)
+        && u64::from(width) * u64::from(height) <= SHOT_MAX_PIXELS
+}
+
 
 impl App {
     /// 截圖流程（0.30.6）：解析度對話框 → 離屏重算擷取 → 存 PNG。

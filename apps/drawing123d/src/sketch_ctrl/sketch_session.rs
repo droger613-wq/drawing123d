@@ -5,13 +5,188 @@
 
 use doc::SketchNode;
 use geom::sketch::{ang_of, arc_center, arc_from_3, dist2, entity_id, extend_entity, fillet_corner, nearest_entity, new_entity_id, offset_entity, polygon_entities, rect_entities, sub2, trim_entity, SketchSnapKind};
-use geom::sketch_constraints::{SketchConstraint};
+use geom::sketch_constraints::{PointRef, SketchConstraint};
 use geom::{LengthUnit, SketchEntity};
 use i18n::I18n;
 use glam::{DMat4, DVec3, Vec3};
 use viewport::subpick::{ray_to_sketch_local, sketch_snap, SketchSnapHit};
-use super::{SketchTool, SketchClickAction, SketchSession};
+use super::drag::SketchDrag;
 use super::drag::collect_auto_constraints;
+
+/// 2D 草圖模式可用繪製／編修工具。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SketchTool {
+    Select,
+    /// 智慧尺寸（v0.24，快速鍵 D）：點到什麼就量什麼，見 `sketch_dim.rs`。
+    Dimension,
+    Rect,
+    Circle,
+    Polyline,
+    Arc3,
+    ArcCenter,
+    Polygon,
+    Ellipse,
+    Spline,
+    Trim,
+    Extend,
+    Fillet,
+    Offset,
+    Project,
+}
+
+impl SketchTool {
+    pub fn display_name(self, i18n: &I18n) -> &str {
+        match self {
+            Self::Select => i18n.t("panel.sketch.tool_select"),
+            Self::Dimension => i18n.t("panel.sketch.tool_dimension"),
+            Self::Rect => i18n.t("panel.sketch.tool_rect"),
+            Self::Circle => i18n.t("panel.sketch.tool_circle"),
+            Self::Polyline => i18n.t("panel.sketch.tool_polyline"),
+            Self::Arc3 => i18n.t("panel.sketch.tool_arc3"),
+            Self::ArcCenter => i18n.t("panel.sketch.tool_arc_center"),
+            Self::Polygon => i18n.t("panel.sketch.tool_polygon"),
+            Self::Ellipse => i18n.t("panel.sketch.tool_ellipse"),
+            Self::Spline => i18n.t("panel.sketch.tool_spline"),
+            Self::Trim => i18n.t("panel.sketch.tool_trim"),
+            Self::Extend => i18n.t("panel.sketch.tool_extend"),
+            Self::Fillet => i18n.t("panel.sketch.tool_fillet"),
+            Self::Offset => i18n.t("panel.sketch.offset"),
+            Self::Project => i18n.t("panel.sketch.tool_project"),
+        }
+    }
+
+    pub fn hint(self, step: usize, i18n: &I18n) -> &str {
+        match self {
+            Self::Select => i18n.t("panel.sketch.hint_select"),
+            Self::Dimension => {
+                if step == 0 { i18n.t("panel.sketch.hint_dimension") } else { i18n.t("panel.sketch.hint_dimension_second") }
+            }
+            Self::Rect => {
+                if step == 0 { i18n.t("panel.sketch.hint_rect_first") } else { i18n.t("panel.sketch.hint_rect_second") }
+            }
+            Self::Circle => {
+                if step == 0 { i18n.t("panel.sketch.hint_circle_center") } else { i18n.t("panel.sketch.hint_circle_radius") }
+            }
+            Self::Polyline => {
+                if step == 0 { i18n.t("panel.sketch.hint_polyline_start") } else { i18n.t("panel.sketch.hint_polyline_next") }
+            }
+            Self::Arc3 => match step {
+                0 => i18n.t("panel.sketch.hint_arc3_start"),
+                1 => i18n.t("panel.sketch.hint_arc3_mid"),
+                _ => i18n.t("panel.sketch.hint_arc3_end"),
+            },
+            Self::ArcCenter => match step {
+                0 => i18n.t("panel.sketch.hint_arcc_center"),
+                1 => i18n.t("panel.sketch.hint_arcc_start"),
+                _ => i18n.t("panel.sketch.hint_arcc_end"),
+            },
+            Self::Polygon => {
+                if step == 0 { i18n.t("panel.sketch.hint_polygon_center") } else { i18n.t("panel.sketch.hint_polygon_vertex") }
+            }
+            Self::Ellipse => match step {
+                0 => i18n.t("panel.sketch.hint_ellipse_center"),
+                1 => i18n.t("panel.sketch.hint_ellipse_axis"),
+                _ => i18n.t("panel.sketch.hint_ellipse_minor"),
+            },
+            Self::Spline => {
+                if step == 0 { i18n.t("panel.sketch.hint_spline_start") } else { i18n.t("panel.sketch.hint_spline_next") }
+            }
+            Self::Trim => i18n.t("panel.sketch.hint_trim"),
+            Self::Extend => i18n.t("panel.sketch.hint_extend"),
+            Self::Fillet => i18n.t("panel.sketch.hint_fillet"),
+            Self::Offset => {
+                if step == 0 { i18n.t("panel.sketch.hint_offset_pick") } else { i18n.t("panel.sketch.hint_offset_side") }
+            }
+            Self::Project => i18n.t("panel.sketch.hint_project"),
+        }
+    }
+}
+
+/// 滑鼠點擊草圖後的動作結果。
+pub enum SketchClickAction {
+    None,
+    UpdateEntities(Vec<SketchEntity>, String),
+    /// 圖元已更新，並附上自動產生的約束（v0.18 Stage 3）：呼叫端先寫圖元，
+    /// 再逐條發 `Command::AddConstraint`（失敗的那條 toast 後跳過）。
+    UpdateEntitiesWithConstraints(Vec<SketchEntity>, Vec<SketchConstraint>, String),
+    RequestProjectFace,
+    Msg(String),
+    Err(String),
+}
+
+/// 草圖浮動工具列回傳動作。
+pub enum SketchUiAction {
+    None,
+    AlignView,
+    Finish,
+    StartExtrude,
+    StartRevolve,
+    /// 手動加一條約束（工具列依選取組合產生，見 `SketchConstraint::applicable`）。
+    AddConstraint(SketchConstraint),
+    /// 刪除一條約束（點約束清單旁的 ✕）。
+    RemoveConstraint(String),
+    /// 改驅動尺寸的值（工具列的尺寸欄位；Angle 傳弧度，UI 顯示度）。
+    UpdateDimension { constraint_id: String, value: f64 },
+    /// 啟用／停用單一約束（約束清單每列的 checkbox）。
+    SetConstraintEnabled { constraint_id: String, enabled: bool },
+    /// 草圖智慧縮放（v0.21.1）：結束編輯、選取這張草圖、開智慧縮放。
+    SmartScale,
+    /// 邊長輸入（選取線段後工具列的邊長欄位）：起點固定、終點沿邊移動。
+    StretchEdge { entity_id: String, length: f64 },
+    /// 尺寸在驅動／參考之間切換（v0.24）。
+    SetReference { constraint_id: String, reference: bool },
+    /// 過度約束時「改用它」：停用 `disable`，再加 `constraint`（v0.24，單筆 Undo）。
+    AddConstraintReplacing { constraint: SketchConstraint, disable: Vec<String> },
+}
+
+/// 單次進入 2D 草圖編輯的狀態。
+pub struct SketchSession {
+    pub sketch_id: String,
+    pub tool: SketchTool,
+    pub draft_pts: Vec<[f64; 2]>,
+    pub hovered_entity_id: Option<String>,
+    pub selected_entity_id: Option<String>,
+    /// 多選的圖元 id（v0.18 Stage 4 手動約束用；單選時只有一個元素）。
+    /// `selected_entity_id` 保留為最後一次選到的圖元（渲染著色沿用它）。
+    pub selected_entity_ids: Vec<String>,
+    /// 各尺寸約束的輸入框文字（key 是約束 id；Angle 存度，寫入時再轉弧度）。
+    pub dim_bufs: std::collections::HashMap<String, String>,
+    pub hover_snap: Option<SketchSnapHit>,
+    pub polygon_sides: usize,
+    pub poly_buf: String,
+    pub fillet_radius: f64,
+    pub fillet_buf: String,
+    pub offset_dist: f64,
+    pub offset_buf: String,
+    pub offset_pending_id: Option<String>,
+    pub snap_enabled: bool,
+    pub grid_step_mm: f64,
+    /// 目前顯示單位（0.26.0）：長度 buffer 為此單位字串，數值永遠是 mm。
+    pub unit: LengthUnit,
+    /// v0.18 Stage 5：進行中的草圖拖曳（端點／本體）。拖曳中間態只存在這裡
+    /// （`last_good` 當預覽），不寫 doc、不進 Session，undo 歷史不受影響。
+    pub drag: Option<SketchDrag>,
+    /// 點草圖上的約束符號後開啟的小窗對應的約束 id（停用／啟用／刪除／改尺寸）。
+    pub constraint_popup: Option<String>,
+    /// 邊長輸入框文字與它對應的線段 id（選取換線段或邊長被拖曳改掉時，
+    /// 未聚焦就同步成目前邊長，見工具列邊長列）。
+    pub edge_len_buf: String,
+    pub edge_len_id: Option<String>,
+    /// 智慧尺寸（v0.24）：點了第一個點、等第二個點。
+    pub dim_first: Option<PointRef>,
+    /// 智慧尺寸（v0.24）：已決定量什麼、等輸入值的尺寸（圖上的輸入框）。
+    pub pending_dim: Option<crate::sketch_dim::PendingDim>,
+    /// 約束符號顯示模式（v0.24：只看選取／全部／隱藏）。
+    pub symbol_mode: crate::sketch_dim::SymbolMode,
+    /// 「進階約束」展開區（全部約束種類＋約束清單）。
+    pub show_advanced: bool,
+    /// 「推斷的關係 N 條」展開。
+    pub show_inferred: bool,
+    /// 約束診斷快取（key 是圖元＋約束的雜湊），每幀由 `refresh_diag` 更新。
+    pub diag: Option<(u64, geom::sketch_diagnosis::SketchDiagnosis)>,
+    id_seq: u64,
+}
+
 
 impl SketchSession {
     /// 進入編輯：已有圖元的草圖預設「選取」工具，進來就能拖端點／拖邊、

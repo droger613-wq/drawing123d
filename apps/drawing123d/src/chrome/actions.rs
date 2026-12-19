@@ -1,6 +1,12 @@
 //! 工具動作執行：`run_act` 分派、複製、選單切換與語言選單。
 
-use super::{Act, lang_label, Menu};
+use crate::measure_ctrl::MeasureMode;
+use crate::nurbs_ctrl::NurbsKind;
+use crate::pattern_ctrl::PatKind;
+use crate::sketch_ctrl::SketchTool;
+use geom::face_prim::FacePrimKind;
+use geom::{BoolOp, PrimKind};
+use super::Menu;
 use crate::App;
 use crate::input::Armed;
 use crate::panels::PlaceKind;
@@ -11,6 +17,122 @@ use egui::Ui;
 use egui::vec2;
 use session::Command;
 use viewport::gizmo::GizmoMode;
+
+#[derive(Clone, Copy, PartialEq)]
+// 所有工具列/選單/情境列動作的總表：入口只產生 Act，
+// 執行集中在 actions::run_act，快捷鍵與按鈕共用同一條路。
+pub(crate) enum Act {
+    MeshToSolid,
+    /// 自由曲面（放樣、旋轉、掃掠）
+    Nurbs(NurbsKind),
+    Copy,
+    Paste,
+    Duplicate,
+    Pattern(PatKind),
+    Measure(MeasureMode),
+    Undo,
+    Redo,
+    NewDoc,
+    Open,
+    Save,
+    SaveAs,
+    /// 統一「匯入…」（0.30.6）：格式在選檔對話框下拉選，依副檔名分流
+    Import,
+    /// 統一「匯出…」（0.30.6）：格式在存檔對話框下拉選，依副檔名分流
+    Export,
+    /// 快捷鍵 Ctrl/Cmd+E 直接匯出 STL（舊入口保留）
+    ExportStl,
+    ToggleGizmo,
+    ScaleGizmo,
+    SmartScale,
+    Face(FacePrimKind),
+    Prim(PrimKind),
+    Sketch(SketchTool),
+    Extrude,
+    Revolve,
+    PushPull,
+    EdgeTweak,
+    Fillet,
+    Chamfer,
+    Shell,
+    MeshModeling,
+    SectionQuery,
+    ContactCheck,
+    Align,
+    Snap,
+    Group,
+    Ungroup,
+    Boolean(BoolOp),
+    Text,
+    Delete,
+    Hide,
+    ShowAll,
+    Material,
+    ColorMenu,
+    /// 物件樹下拉四功能：各自開關自己的視窗
+    PartsLibrary,
+    SharedHoles,
+    ThreadHoles,
+    Exploded,
+    /// 開啟物件樹與屬性（與爆炸圖同一視窗下半，入口名稱對齊任務）
+    ObjectTree,
+    /// 情境列「匯出 3MF」直接入口（0.29.0 取代 3D 列印，舊入口保留）
+    Export3mf,
+    SelectAll,
+    Help,
+    /// 內建 AI 面板（0.28.0）
+    AiPanel,
+    /// 動畫分頁（0.32.0）：錄製、播放、編輯動畫段落
+    Animation,
+}
+
+impl Act {
+    /// 這個動作做完後物件樹兩側面板是否照舊留著。
+    /// 物件樹自己的四個入口、說明、復原重做、複製貼上、刪除隱藏、檔案存取這類「不是切換工具」的動作留著；
+    /// 其餘是開始某個建模或編輯功能，就收起面板。
+    pub(crate) fn keeps_dock(&self) -> bool {
+        matches!(
+            self,
+            Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+                | Act::Animation
+                | Act::Help
+                | Act::Undo
+                | Act::Redo
+                | Act::Copy
+                | Act::Paste
+                | Act::Duplicate
+                | Act::Delete
+                | Act::Hide
+                | Act::ShowAll
+                | Act::SelectAll
+                | Act::Material
+                | Act::ColorMenu
+                | Act::NewDoc
+                | Act::Open
+                | Act::Save
+                | Act::SaveAs
+                | Act::Import
+                | Act::Export
+                | Act::ExportStl
+                | Act::Export3mf
+                | Act::AiPanel
+        )
+    }
+}
+
+/// 語系選單的顯示名稱。語言的自稱不隨介面語系翻譯；外部新增的語系直接顯示代碼。
+fn lang_label(code: &str) -> &str {
+    match code {
+        "zh-TW" => "繁體中文",
+        "en" => "English",
+        other => other,
+    }
+}
+
 
 impl App {
     /// 複製（`duplicate` 時接著貼上）。egui 只在系統剪貼簿有文字時才送出貼上事件，因此同時寫入一段標記文字。
