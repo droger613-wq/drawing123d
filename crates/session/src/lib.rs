@@ -10,6 +10,8 @@ use std::collections::HashSet;
 #[cfg(test)]
 use doc::annot::AnnotationKind;
 #[cfg(test)]
+use doc::pattern::Pattern;
+#[cfg(test)]
 use doc::{HoleDepth, HoleTarget, SharedHoleTarget};
 #[cfg(test)]
 use geom::align::AlignHandle;
