@@ -13,6 +13,18 @@ use geom::anim::{AnimClip, AnimTarget, DiagCode};
 use session::Command;
 use ui_kit::{LIGHT_CAD, num_field_value};
 
+/// 段落列一幀收集到的操作，迴圈後統一套用（每項一筆 Undo）。
+#[derive(Default)]
+struct ClipRowEvents {
+    pick: Option<String>,
+    commit_rename: Option<(String, String)>,
+    planned: Option<Result<Command, ApiError>>,
+    reverse: Option<(String, String)>,
+    start_rename: Option<(String, String)>,
+    deleting: bool,
+    set_duration: Option<(String, f64)>,
+}
+
 impl App {
     pub(crate) fn anim_zh(&self) -> bool {
         self.i18n.current_lang() == "zh-TW"
@@ -98,6 +110,29 @@ impl App {
             self.anim_physics_ui(ui);
             return;
         }
+        self.anim_export_row(ui);
+        self.anim_collision_ui(ui);
+        self.anim_physics_ui(ui);
+        let rows: Vec<(String, String, f64)> = self
+            .session
+            .doc
+            .anim_clips
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone(), clip_duration(c)))
+            .collect();
+        let count = rows.len();
+        let sec = self.tr("panel.anim.seconds").to_owned();
+        let mut ev = ClipRowEvents::default();
+        for (i, (id, name, dur)) in rows.iter().enumerate() {
+            let selected = self.anim.clip.as_deref() == Some(id.as_str());
+            let renaming = matches!(&self.anim.rename, Some((rid, _)) if rid == id);
+            self.anim_clip_row(ui, id, name, *dur, &sec, selected, renaming, &mut ev);
+            self.anim_clip_row_actions(ui, i, id, name, count, selected, renaming, &mut ev);
+        }
+        self.anim_clip_apply(ev);
+    }
+
+    fn anim_export_row(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .small_button(self.tr("panel.anim.export_html"))
@@ -139,106 +174,94 @@ impl App {
                 self.open_mp4_dialog();
             }
         });
-        self.anim_collision_ui(ui);
-        self.anim_physics_ui(ui);
-        let rows: Vec<(String, String, f64)> = self
-            .session
-            .doc
-            .anim_clips
-            .iter()
-            .map(|c| (c.id.clone(), c.name.clone(), clip_duration(c)))
-            .collect();
-        let count = rows.len();
-        let sec = self.tr("panel.anim.seconds").to_owned();
-        let mut pick = None;
-        let mut commit_rename = None;
-        let mut planned: Option<Result<Command, ApiError>> = None;
-        let mut reverse = None;
-        let mut start_rename = None;
-        let mut deleting = false;
-        let mut set_duration: Option<(String, f64)> = None;
-        for (i, (id, name, dur)) in rows.iter().enumerate() {
-            let selected = self.anim.clip.as_deref() == Some(id.as_str());
-            let renaming = matches!(&self.anim.rename, Some((rid, _)) if rid == id);
-            ui.horizontal(|ui| {
-                if renaming {
-                    let Some((_, buf)) = self.anim.rename.as_mut() else {
-                        return;
-                    };
-                    let resp = ui.add(egui::TextEdit::singleline(buf).desired_width(150.0));
-                    if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        commit_rename = Some((id.clone(), buf.trim().to_owned()));
-                    } else {
-                        resp.request_focus();
+    }
+
+    fn anim_clip_row(&mut self, ui: &mut Ui, id: &str, name: &str, dur: f64, sec: &str, selected: bool, renaming: bool, ev: &mut ClipRowEvents) {
+        ui.horizontal(|ui| {
+            if renaming {
+                let Some((_, buf)) = self.anim.rename.as_mut() else {
+                    return;
+                };
+                let resp = ui.add(egui::TextEdit::singleline(buf).desired_width(150.0));
+                if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    ev.commit_rename = Some((id.to_owned(), buf.trim().to_owned()));
+                } else {
+                    resp.request_focus();
+                }
+            } else {
+                if ui.selectable_label(selected, name).clicked() {
+                    ev.pick = Some(id.to_owned());
+                }
+                if dur > 1e-9 {
+                    // 秒數每列都可直接改（0.38.1，含物理烘焙段落）：
+                    // 整段等比例變快／變慢。欄位 salt 帶段落 id，
+                    // 身分不隨選取列版面變動而跳掉，輸入才不會被重置。
+                    let (committed, resp) = num_field_value(
+                        ui,
+                        ("clip_duration", id),
+                        dur,
+                        0.05..=3600.0,
+                        2,
+                        sec,
+                        64.0,
+                    );
+                    resp.on_hover_text(self.tr("panel.anim.clip_duration_tip"));
+                    if let Some(new_dur) = committed && (new_dur - dur).abs() > 1e-9 {
+                        ev.set_duration = Some((id.to_owned(), new_dur));
                     }
                 } else {
-                    if ui.selectable_label(selected, name).clicked() {
-                        pick = Some(id.clone());
-                    }
-                    if *dur > 1e-9 {
-                        // 秒數每列都可直接改（0.38.1，含物理烘焙段落）：
-                        // 整段等比例變快／變慢。欄位 salt 帶段落 id，
-                        // 身分不隨選取列版面變動而跳掉，輸入才不會被重置。
-                        let (committed, resp) = num_field_value(
-                            ui,
-                            ("clip_duration", id),
-                            *dur,
-                            0.05..=3600.0,
-                            2,
-                            &sec,
-                            64.0,
-                        );
-                        resp.on_hover_text(self.tr("panel.anim.clip_duration_tip"));
-                        if let Some(new_dur) = committed && (new_dur - dur).abs() > 1e-9 {
-                            set_duration = Some((id.clone(), new_dur));
-                        }
-                    } else {
-                        ui.label(format!("{dur:.2} {sec}"));
-                    }
+                    ui.label(format!("{dur:.2} {sec}"));
+                }
+            }
+        });
+    }
+
+    fn anim_clip_row_actions(&mut self, ui: &mut Ui, i: usize, id: &str, name: &str, count: usize, selected: bool, renaming: bool, ev: &mut ClipRowEvents) {
+        if selected && !renaming {
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button(self.tr("panel.anim.rename")).clicked() {
+                    ev.start_rename = Some((id.to_owned(), name.clone()));
+                }
+                if ui
+                    .small_button(self.tr("panel.anim.copy_clip"))
+                    .on_hover_text(self.tr("panel.anim.copy_clip_tip"))
+                    .clicked()
+                {
+                    let copy_name = self.tr_args("panel.anim.copy_name", &[("name", name)]);
+                    ev.planned = Some(ops::clip_copy(&self.session.doc, id, Some(&copy_name)));
+                }
+                if ui
+                    .small_button(self.tr("panel.anim.reverse_clip"))
+                    .on_hover_text(self.tr("panel.anim.reverse_clip_tip"))
+                    .clicked()
+                {
+                    ev.reverse = Some((
+                        id.to_owned(),
+                        self.tr_args("panel.anim.reverse_name", &[("name", name)]),
+                    ));
+                }
+                if ui
+                    .add_enabled(i > 0, egui::Button::new("↑").small())
+                    .clicked()
+                {
+                    ev.planned = Some(ops::clip_reorder(&self.session.doc, id, i - 1));
+                }
+                if ui
+                    .add_enabled(i + 1 < count, egui::Button::new("↓").small())
+                    .clicked()
+                {
+                    ev.planned = Some(ops::clip_reorder(&self.session.doc, id, i + 1));
+                }
+                if ui.small_button(self.tr("panel.anim.delete")).clicked() {
+                    ev.deleting = true;
+                    ev.planned = Some(ops::clip_delete(&self.session.doc, id));
                 }
             });
-            if selected && !renaming {
-                ui.horizontal_wrapped(|ui| {
-                    if ui.small_button(self.tr("panel.anim.rename")).clicked() {
-                        start_rename = Some((id.clone(), name.clone()));
-                    }
-                    if ui
-                        .small_button(self.tr("panel.anim.copy_clip"))
-                        .on_hover_text(self.tr("panel.anim.copy_clip_tip"))
-                        .clicked()
-                    {
-                        let copy_name = self.tr_args("panel.anim.copy_name", &[("name", name)]);
-                        planned = Some(ops::clip_copy(&self.session.doc, id, Some(&copy_name)));
-                    }
-                    if ui
-                        .small_button(self.tr("panel.anim.reverse_clip"))
-                        .on_hover_text(self.tr("panel.anim.reverse_clip_tip"))
-                        .clicked()
-                    {
-                        reverse = Some((
-                            id.clone(),
-                            self.tr_args("panel.anim.reverse_name", &[("name", name)]),
-                        ));
-                    }
-                    if ui
-                        .add_enabled(i > 0, egui::Button::new("↑").small())
-                        .clicked()
-                    {
-                        planned = Some(ops::clip_reorder(&self.session.doc, id, i - 1));
-                    }
-                    if ui
-                        .add_enabled(i + 1 < count, egui::Button::new("↓").small())
-                        .clicked()
-                    {
-                        planned = Some(ops::clip_reorder(&self.session.doc, id, i + 1));
-                    }
-                    if ui.small_button(self.tr("panel.anim.delete")).clicked() {
-                        deleting = true;
-                        planned = Some(ops::clip_delete(&self.session.doc, id));
-                    }
-                });
-            }
         }
+    }
+
+    fn anim_clip_apply(&mut self, ev: ClipRowEvents) {
+        let ClipRowEvents { pick, commit_rename, mut planned, reverse, start_rename, deleting, set_duration } = ev;
         if let Some(id) = pick {
             self.anim_pick_clip(id);
         }

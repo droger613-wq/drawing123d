@@ -355,24 +355,47 @@ impl SketchSession {
         let tol = (world_per_px as f64 * 10.0).max(1.0);
 
         match self.tool {
-            SketchTool::Select => {
-                let hit = nearest_entity(ents, p, tol).map(|e| entity_id(e).to_owned());
-                if add_select {
-                    // Shift / Ctrl / Cmd 加選：點已選的就取消選取，否則加入。
-                    if let Some(id) = hit {
-                        if self.selected_entity_ids.contains(&id) {
-                            self.selected_entity_ids.retain(|x| *x != id);
-                        } else {
-                            self.selected_entity_ids.push(id);
-                        }
-                        self.selected_entity_id = self.selected_entity_ids.last().cloned();
-                    }
-                } else {
-                    self.selected_entity_id = hit.clone();
-                    self.selected_entity_ids = hit.into_iter().collect();
-                }
-                SketchClickAction::None
+            SketchTool::Select => self.click_select(sketch, p, tol, add_select),
+            SketchTool::Rect | SketchTool::Circle | SketchTool::Polyline => {
+                self.click_shapes_a(sketch, p, tol, i18n)
             }
+            SketchTool::Arc3 | SketchTool::ArcCenter | SketchTool::Polygon => {
+                self.click_shapes_b(sketch, p, tol, i18n)
+            }
+            SketchTool::Ellipse | SketchTool::Spline | SketchTool::Trim => {
+                self.click_shapes_c(sketch, p, tol, i18n)
+            }
+            SketchTool::Extend | SketchTool::Fillet | SketchTool::Offset => {
+                self.click_edit(sketch, p, tol, i18n)
+            }
+            SketchTool::Project => SketchClickAction::RequestProjectFace,
+            SketchTool::Dimension => self.dim_click(ents, &sketch.constraints, p, tol, i18n),
+        }
+    }
+
+    fn click_select(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, add_select: bool) -> SketchClickAction {
+        let ents = &sketch.entities;
+        let hit = nearest_entity(ents, p, tol).map(|e| entity_id(e).to_owned());
+        if add_select {
+            // Shift / Ctrl / Cmd 加選：點已選的就取消選取，否則加入。
+            if let Some(id) = hit {
+                if self.selected_entity_ids.contains(&id) {
+                    self.selected_entity_ids.retain(|x| *x != id);
+                } else {
+                    self.selected_entity_ids.push(id);
+                }
+                self.selected_entity_id = self.selected_entity_ids.last().cloned();
+            }
+        } else {
+            self.selected_entity_id = hit.clone();
+            self.selected_entity_ids = hit.into_iter().collect();
+        }
+        SketchClickAction::None
+    }
+
+    fn click_shapes_a(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, i18n: &I18n) -> SketchClickAction {
+        let ents = &sketch.entities;
+        match self.tool {
             SketchTool::Rect => {
                 if let Some(p0) = self.draft_pts.first().copied() {
                     let mut out = ents.to_vec();
@@ -439,6 +462,13 @@ impl SketchSession {
                     SketchClickAction::Msg(i18n.t("msg.sketch.polyline_next").into())
                 }
             }
+            _ => unreachable!("click_shapes_a 只處理 Rect/Circle/Polyline"),
+        }
+    }
+
+    fn click_shapes_b(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, i18n: &I18n) -> SketchClickAction {
+        let ents = &sketch.entities;
+        match self.tool {
             SketchTool::Arc3 => {
                 if self.draft_pts.len() < 2 {
                     self.draft_pts.push(p);
@@ -511,6 +541,13 @@ impl SketchSession {
                     SketchClickAction::Msg(i18n.t("msg.sketch.polygon_vertex").into())
                 }
             }
+            _ => unreachable!("click_shapes_b 只處理 Arc3/ArcCenter/Polygon"),
+        }
+    }
+
+    fn click_shapes_c(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, i18n: &I18n) -> SketchClickAction {
+        let ents = &sketch.entities;
+        match self.tool {
             SketchTool::Ellipse => {
                 if self.draft_pts.len() < 2 {
                     self.draft_pts.push(p);
@@ -568,6 +605,13 @@ impl SketchSession {
                     Err(e) => SketchClickAction::Err(e),
                 }
             }
+            _ => unreachable!("click_shapes_c 只處理 Ellipse/Spline/Trim"),
+        }
+    }
+
+    fn click_edit(&mut self, sketch: &SketchNode, p: [f64; 2], tol: f64, i18n: &I18n) -> SketchClickAction {
+        let ents = &sketch.entities;
+        match self.tool {
             SketchTool::Extend => {
                 let Some(target) = nearest_entity(ents, p, tol) else {
                     return SketchClickAction::Err(i18n.t("err.sketch.extend_pick").into());
@@ -613,10 +657,10 @@ impl SketchSession {
                     SketchClickAction::Msg(i18n.t("msg.sketch.offset_side").into())
                 }
             }
-            SketchTool::Project => SketchClickAction::RequestProjectFace,
-            SketchTool::Dimension => self.dim_click(ents, &sketch.constraints, p, tol, i18n),
+            _ => unreachable!("click_edit 只處理 Extend/Fillet/Offset"),
         }
     }
+
 
     /// Stage 3：剛畫好的圖元 commit 前，先對新圖元提議自動約束（見 `collect_auto_constraints`）。
     /// 有提議就回 `UpdateEntitiesWithConstraints`，沒有就回一般的 `UpdateEntities`。
