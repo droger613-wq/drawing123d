@@ -1,10 +1,10 @@
 //! 浮動材質視窗：由 ui() 在停靠面板之後、視口之前呼叫，順序不變。
 
 use eframe::egui;
-use session::{Command, Session};
+use session::Command;
 use ui_kit::material_ui::{
-    BuiltinTextureItem, CustomMaterialItem, MaterialNames, MaterialPickerAction,
-    MaterialPickerState, MaterialTexts, material_window_ui,
+    BuiltinTextureItem, CustomMaterialItem, MaterialPickerAction, MaterialTexts,
+    material_window_ui,
 };
 use crate::inspector;
 use super::state::{App};

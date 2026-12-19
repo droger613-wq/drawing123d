@@ -1,14 +1,8 @@
 //! 介面預設值、吸附/布林標籤與設定持久化（桌面設定檔/WASM localStorage）。
 
-use eframe::egui;
-use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
-};
-use i18n::I18n;
+use geom::{BoolOp, LengthUnit};
 use std::path::PathBuf;
-use viewport::{Camera, DisplayMode, GRID_SIZE, RenderBackground, RenderEnvironment};
+use viewport::{RenderBackground, RenderEnvironment};
 use crate::platform;
 #[cfg(target_arch = "wasm32")]
 use crate::web;

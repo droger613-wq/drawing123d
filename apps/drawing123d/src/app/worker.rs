@@ -1,16 +1,15 @@
 //! 網格/區域確保、worker 結果回收與選取幾何輔助。
 
-use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
-use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
+use doc::SceneNode;
+use drawing123d_engine::direct::{WorkerDone, WorkerTask};
 use eframe::egui;
 use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
+    BBox, Geom, SketchEntity, Transform, WeldedMesh, encode_mesh_b64, geom_key, hash_text,
+    sketch_entities_sig,
 };
-use glam::{DMat4, DVec3, Vec3};
-use session::{Command, Session};
-use std::collections::{HashMap, HashSet};
+use glam::DVec3;
+use session::Command;
+use std::collections::HashSet;
 use crate::core_msg;
 #[cfg(target_arch = "wasm32")]
 use crate::web;

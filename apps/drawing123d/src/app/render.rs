@@ -1,19 +1,11 @@
 //! 渲染實例組裝與拾取目標收集。
 
-use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
-use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
-};
-use glam::{DMat4, DVec3, Vec3};
-use std::collections::{HashMap, HashSet};
-use viewport::subpick::{
-    SketchPickKind, SketchPickTarget, SolidPickTarget, edge_world_ends, edge_world_segments,
-    face_triangle_positions, frame_from_face, pick_edge, pick_scene_solid, pick_sketch,
-    pick_vertex, selection_anchor,
-};
-use viewport_gpu::{GizmoDrawState, RenderInstance};
+use doc::t_to_mat;
+use geom::{MaterialSpec, geom_key, sketch_entities_sig};
+use glam::DMat4;
+use std::collections::HashMap;
+use viewport::subpick::{SketchPickTarget, SolidPickTarget};
+use viewport_gpu::RenderInstance;
 use crate::arrange_ctrl;
 use crate::nurbs_ctrl;
 use super::state::{App};

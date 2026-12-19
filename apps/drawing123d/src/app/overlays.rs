@@ -1,29 +1,15 @@
 //! 視口覆蓋層組裝、物件樹、點選與材質貼圖套用。
 
-use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
+use doc::SceneNode;
 use eframe::egui;
-use crate::feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
+use crate::feature_ctrl::{FeatureKind, RevolveAxisMode};
 use geom::import2d::in_face;
-use geom::sketch::{sample_entity, sorted_unique_u32, tangent_edge_chain, tangent_face_chain};
-use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
-};
+use geom::sketch::sample_entity;
+use geom::{SketchEntity, geom_key, sketch_entities_sig};
 use glam::{DMat4, DVec3, Vec3};
-use session::{Command, Session};
-use crate::sketch_ctrl::{
-    SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
-};
-use viewport::subpick::{
-    SketchPickKind, SketchPickTarget, SolidPickTarget, edge_world_ends, edge_world_segments,
-    face_triangle_positions, frame_from_face, pick_edge, pick_scene_solid, pick_sketch,
-    pick_vertex, selection_anchor,
-};
-use viewport_egui::{
-    DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
-    ViewportParams, init_gpu_viewport, show_viewport,
-};
+use session::Command;
+use viewport::subpick::{edge_world_segments, face_triangle_positions};
+use viewport_egui::{DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment};
 use crate::panels;
 use crate::sketch_dim;
 use super::state::{App, PickFilter, SubSelection, HoverSub};
