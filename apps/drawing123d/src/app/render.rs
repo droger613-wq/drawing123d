@@ -19,6 +19,8 @@ use crate::nurbs_ctrl;
 use super::state::{App};
 
 impl App {
+    /// 渲染實例每幀由文件狀態推導，不快取文件副本；
+    /// 網格未算好時用 last_mesh_key 的舊網格，實體不消失。
     pub(crate) fn build_render_instances(&self) -> Vec<RenderInstance> {
         let mut preview_top_deltas: HashMap<String, DMat4> = HashMap::new();
         let dragging = self.gizmo.drag.as_ref().is_some_and(|d| d.moved);

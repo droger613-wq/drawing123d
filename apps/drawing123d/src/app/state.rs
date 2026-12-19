@@ -215,6 +215,9 @@ pub(crate) struct StepImportDialog {
     pub(crate) assembly: bool,
 }
 
+/// App 是全域狀態總表：各領域狀態（chrome/panels/input/anim…）以子結構掛在這裡，
+/// 行為分散在同模組其他檔的 impl App。欄位 pub(crate) 是拆檔邊界的代價，
+/// 解耦階段再逐模組收斂成公開介面，現在不要再新增跨模組直接存取。
 pub(crate) struct App {
     #[cfg(target_arch = "wasm32")]
     pub(crate) last_ctx: Option<egui::Context>,
@@ -503,6 +506,8 @@ impl App {
         self.inspector.force_resync();
     }
 
+    /// UI 改文件一律走這裡送 Command（AGENTS.md 耦合規則），
+    /// Undo 粒度由 session 的交易邊界決定，不要繞過直接改 doc。
     pub(crate) fn exec(&mut self, cmd: Command) {
         // 錄製動畫中只允許擺放類指令（見 anim_ctrl.rs）
         let cmd = match self.anim_guard(cmd) {

@@ -149,6 +149,8 @@ impl App {
     /// 依副檔名自動走既有流程（STL 問單位、STEP 分流一般／組裝、
     /// .123dx、2D SVG／DXF、GLB）。rfd 不回傳所選 filter，故一律以
     /// 副檔名判斷；STEP 兩種模式同副檔名，選檔後開分流對話框。
+    /// 統一匯入入口：依副檔名分流（STEP 再分一般/組裝），
+    /// 舊的個別入口保留，姊妹流程不要只改一邊。
     pub(crate) fn import_any(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         {

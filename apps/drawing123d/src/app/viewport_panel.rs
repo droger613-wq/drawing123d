@@ -32,6 +32,8 @@ use super::state::{App, PickFilter, SubSelection, HoverSub};
 use super::settings::{snap_labels};
 
 impl App {
+    /// 中央視口：事件分派（點選/拖曳/快捷動作）都在這裡收尾，
+    /// 回傳視口矩形與 gizmo 資訊給浮動面板定位，不要改成全域狀態。
     pub(crate) fn viewport_panel(
         &mut self,
         ui: &mut egui::Ui,

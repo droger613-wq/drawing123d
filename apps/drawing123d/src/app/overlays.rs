@@ -29,6 +29,8 @@ use crate::sketch_dim;
 use super::state::{App, PickFilter, SubSelection, HoverSub};
 
 impl App {
+    /// 覆蓋層只組裝繪製資料、不改狀態；選取/懸停的視覺回饋集中在這裡，
+    /// 入口可達性由情境列與工具列負責，不要在這裡藏功能。
     pub(crate) fn build_overlays(
         &self,
         vp_h: f32,

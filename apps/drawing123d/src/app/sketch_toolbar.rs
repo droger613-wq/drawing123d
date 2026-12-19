@@ -16,6 +16,8 @@ use crate::sketch_dim;
 use super::state::{App};
 
 impl App {
+    /// 草圖工具條的動作分派：SketchUiAction 在這裡轉成 Command，
+    /// 約束/尺寸的 Undo 粒度以一次動作為一筆。
     pub(crate) fn sketch_toolbar_block(
         &mut self,
         ctx: &egui::Context,

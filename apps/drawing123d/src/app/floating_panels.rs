@@ -7,6 +7,8 @@ use session::{Command, Session};
 use super::state::{App};
 
 impl App {
+    /// 浮動面板只在對應 session 存在時顯示，入口常駐在工具列/情境列；
+    /// 不要把功能入口藏進這裡的條件顯示。
     pub(crate) fn floating_panels_block(
         &mut self,
         ctx: &egui::Context,

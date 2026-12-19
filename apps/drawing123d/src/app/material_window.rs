@@ -10,6 +10,8 @@ use crate::inspector;
 use super::state::{App};
 
 impl App {
+    /// 材質視窗文字每幀由 i18n 借出，預覽與提交分開：
+    /// Preview 只改 mat_live_preview，Commit 才送 Command，Undo 才乾淨。
     pub(crate) fn material_window_block(&mut self, ctx: &egui::Context) {
         // 浮動材質與顏色視窗
         // 語系改變時重建材質名稱表（與 inspector 各自一份，只在語系不同時重建）

@@ -12,6 +12,8 @@ impl eframe::App for App {
         self.guard_window_close(ctx);
     }
 
+    /// 每幀組裝順序是行為的一部分：poll 先行、對話框在工具列前、
+    /// 停靠面板在 CentralPanel 前讓出位置。各區塊抽到同模組其他檔，順序不要調換。
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         #[cfg(target_arch = "wasm32")]

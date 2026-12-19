@@ -87,6 +87,8 @@ pub(crate) fn load_setting(key: &str) -> Option<String> {
     }
 }
 
+/// 設定持久化的單一出口：桌面寫設定檔、WASM 寫 localStorage，
+/// 其他模組經 crate::save_setting 呼叫，不要各自寫檔。
 pub(crate) fn save_setting(key: &str, value: &str) {
     #[cfg(target_arch = "wasm32")]
     {
