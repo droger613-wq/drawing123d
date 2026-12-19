@@ -1,0 +1,380 @@
+//! 草圖與約束指令執行。
+use doc::SceneNode;
+use geom::{SketchConstraint, Transform};
+use crate::command::*;
+use crate::Session;
+use super::helpers::{face_name_key};
+
+impl Session {
+    pub(crate) fn exec_sketch(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
+            Command::AddSketch {
+                t,
+                host_id,
+                name,
+                entities,
+            } => {
+                self.history.push(&self.doc.to_data());
+                let id = self.doc.add_sketch(t, host_id, name.as_deref(), entities);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("已建立 2D 草圖".into())
+            }
+            Command::AddFacePrim {
+                kind,
+                params,
+                t,
+                host_id,
+            } => {
+                let entities = kind.entities(&params)?;
+                self.history.push(&self.doc.to_data());
+                let id = self.doc.add_auto_sketch(
+                    t,
+                    host_id,
+                    face_name_key(kind),
+                    kind.display_name(),
+                    entities,
+                );
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已建立{}", kind.display_name()))
+            }
+            Command::SetSketchEntities { id, entities } => {
+                let prev = self.doc.to_data();
+                if !self.doc.set_sketch_entities(&id, entities) {
+                    return Err("找不到要更新的草圖".into());
+                }
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已更新草圖內容".into())
+            }
+            Command::AddConstraint {
+                sketch_id,
+                constraint,
+            } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要加約束的草圖".into()),
+                };
+                if constraints.iter().any(|c| c.id() == constraint.id()) {
+                    return Err(format!("約束 {} 已存在", constraint.id()));
+                }
+                if geom::sketch_constraints::would_conflict(&entities, &constraints, &constraint) {
+                    return Err("這個約束跟現有的約束打架，已跳過".into());
+                }
+                constraints.push(constraint);
+                let r = geom::sketch_constraints::solve(&mut entities, &constraints);
+                if !r.converged {
+                    return Err("加了這個約束後求解不收斂，已跳過".into());
+                }
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要加約束的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已新增約束".into())
+            }
+            Command::RemoveConstraint {
+                sketch_id,
+                constraint_id,
+            } => {
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要刪約束的草圖".into());
+                };
+                let before = sk.constraints.len();
+                sk.constraints.retain(|c| c.id() != constraint_id);
+                if sk.constraints.len() == before {
+                    return Err(format!("找不到約束 {constraint_id}"));
+                }
+                // 刪約束不動圖元、不重解，只把約束拿掉。
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已刪除約束".into())
+            }
+            Command::UpdateDimension {
+                sketch_id,
+                constraint_id,
+                value,
+            } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要改尺寸的草圖".into()),
+                };
+                let Some(c) = constraints.iter_mut().find(|c| c.id() == constraint_id) else {
+                    return Err(format!("找不到約束 {constraint_id}"));
+                };
+                if c.is_reference() {
+                    return Err("參考尺寸只顯示量到的值，要改值請先改回驅動尺寸".into());
+                }
+                // 先擋無意義的值（求解器端也會擋一次，雙層防呆）。
+                match c {
+                    SketchConstraint::Distance { value: v, .. }
+                    | SketchConstraint::Radius { value: v, .. } => {
+                        if value <= 0.0 {
+                            return Err("尺寸必須大於 0".into());
+                        }
+                        *v = value;
+                    }
+                    SketchConstraint::Angle { value: v, .. } => {
+                        if !(0.0..=std::f64::consts::PI).contains(&value) {
+                            return Err("角度要在 0~180 度之間".into());
+                        }
+                        *v = value;
+                    }
+                    _ => return Err("這個約束不是尺寸約束".into()),
+                }
+                let r = geom::sketch_constraints::solve(&mut entities, &constraints);
+                if !r.converged {
+                    return Err("改了這個尺寸後求解不收斂，已還原".into());
+                }
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要改尺寸的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已更新尺寸".into())
+            }
+            Command::StretchSketchEdge {
+                sketch_id,
+                entity_id,
+                length,
+                moving,
+            } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要拉伸邊長的草圖".into()),
+                };
+                geom::sketch_constraints::stretch_line(
+                    &mut entities,
+                    &mut constraints,
+                    &entity_id,
+                    length,
+                    moving,
+                )?;
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要拉伸邊長的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已拉伸邊長".into())
+            }
+            Command::MoveSketchPoint {
+                sketch_id,
+                point,
+                to,
+            } => {
+                let (mut entities, constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要移動端點的草圖".into()),
+                };
+                geom::sketch_constraints::move_point_solved(
+                    &mut entities,
+                    &constraints,
+                    &point,
+                    to,
+                )?;
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要移動端點的草圖".into());
+                };
+                sk.entities = entities;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已移動草圖端點".into())
+            }
+            Command::SetConstraintEnabled {
+                sketch_id,
+                constraint_id,
+                enabled,
+            } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要設定約束的草圖".into()),
+                };
+                let Some(c) = constraints.iter_mut().find(|c| c.id() == constraint_id) else {
+                    return Err(format!("找不到約束 {constraint_id}"));
+                };
+                if c.is_enabled() == enabled {
+                    // 已經是這個狀態：不寫入、不記歷程。
+                    return Ok(if enabled {
+                        "已啟用約束".into()
+                    } else {
+                        "已停用約束".into()
+                    });
+                }
+                c.set_enabled(enabled);
+                if enabled {
+                    // 重新啟用：先在副本上試解，收斂才寫入，失敗不留殘留。
+                    let r = geom::sketch_constraints::solve(&mut entities, &constraints);
+                    if !r.converged {
+                        return Err("啟用這個約束後求解不收斂，已還原".into());
+                    }
+                }
+                // 停用不動圖元、不重解，只把開關關掉。
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要設定約束的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(if enabled {
+                    "已啟用約束".into()
+                } else {
+                    "已停用約束".into()
+                })
+            }
+            Command::SetConstraintReference {
+                sketch_id,
+                constraint_id,
+                reference,
+            } => {
+                let (entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要設定尺寸的草圖".into()),
+                };
+                let Some(idx) = constraints.iter().position(|c| c.id() == constraint_id) else {
+                    return Err(format!("找不到約束 {constraint_id}"));
+                };
+                if !constraints[idx].is_dimension() {
+                    return Err("只有尺寸約束能改成參考尺寸".into());
+                }
+                if constraints[idx].is_reference() == reference {
+                    return Ok(if reference {
+                        "已改為參考尺寸".into()
+                    } else {
+                        "已改為驅動尺寸".into()
+                    });
+                }
+                if !reference {
+                    // 改回驅動：值對齊目前量到的值，圖形不動；已被決定的就不准。
+                    let others: Vec<SketchConstraint> = constraints
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| *i != idx)
+                        .map(|(_, c)| c.clone())
+                        .collect();
+                    if constraints[idx].is_enabled()
+                        && geom::sketch_diagnosis::overconstraint(
+                            &entities,
+                            &others,
+                            &constraints[idx],
+                        )
+                        .is_some()
+                    {
+                        return Err("這個尺寸已經被其他約束決定了，只能當參考尺寸".into());
+                    }
+                    let Some(m) = geom::sketch_constraints::measure(&entities, &constraints[idx])
+                    else {
+                        return Err("量不到這個尺寸".into());
+                    };
+                    if m <= 1e-9 {
+                        return Err("尺寸必須大於 0".into());
+                    }
+                    match &mut constraints[idx] {
+                        SketchConstraint::Distance { value, .. }
+                        | SketchConstraint::Angle { value, .. }
+                        | SketchConstraint::Radius { value, .. } => *value = m,
+                        _ => {}
+                    }
+                }
+                constraints[idx].set_reference(reference);
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要設定尺寸的草圖".into());
+                };
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok(if reference {
+                    "已改為參考尺寸".into()
+                } else {
+                    "已改為驅動尺寸".into()
+                })
+            }
+            Command::AddConstraintReplacing {
+                sketch_id,
+                constraint,
+                disable,
+            } => {
+                let (mut entities, mut constraints) = match self.doc.get(&sketch_id) {
+                    Some(SceneNode::Sketch(sk)) => (sk.entities.clone(), sk.constraints.clone()),
+                    _ => return Err("找不到要加約束的草圖".into()),
+                };
+                if constraints.iter().any(|c| c.id() == constraint.id()) {
+                    return Err(format!("約束 {} 已存在", constraint.id()));
+                }
+                for id in &disable {
+                    let Some(c) = constraints.iter_mut().find(|c| c.id() == id) else {
+                        return Err(format!("找不到約束 {id}"));
+                    };
+                    c.set_enabled(false);
+                }
+                if geom::sketch_constraints::would_conflict(&entities, &constraints, &constraint) {
+                    return Err("停用之後這個約束還是跟現有的約束打架，已跳過".into());
+                }
+                constraints.push(constraint);
+                let r = geom::sketch_constraints::solve(&mut entities, &constraints);
+                if !r.converged {
+                    return Err("加了這個約束後求解不收斂，已跳過".into());
+                }
+                let prev = self.doc.to_data();
+                let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else {
+                    return Err("找不到要加約束的草圖".into());
+                };
+                sk.entities = entities;
+                sk.constraints = constraints;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已新增約束並停用衝突的約束".into())
+            }
+            Command::Import2d {
+                name,
+                entities,
+                contours,
+            } => {
+                if entities.is_empty() {
+                    return Err("檔案中沒有可匯入的 2D 幾何".into());
+                }
+                let contours = contours.filter(|c| !c.is_empty());
+                let prev = self.doc.to_data();
+                let id = self
+                    .doc
+                    .add_sketch(Transform::default(), None, Some(&name), entities);
+                if let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&id) {
+                    sk.face_contours = contours;
+                }
+                self.history.push(&prev);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok(format!("已匯入「{name}」"))
+            }
+            Command::FaceToSketch { id } => {
+                if !matches!(self.doc.find(&id), Some(SceneNode::Sketch(sk)) if sk.face_contours.is_some())
+                {
+                    return Err("請先選取 2D 面".into());
+                }
+                let prev = self.doc.to_data();
+                if let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&id) {
+                    sk.face_contours = None;
+                }
+                self.history.push(&prev);
+                self.selection = vec![id];
+                self.dirty = true;
+                Ok("已轉為可編輯草圖".into())
+            }
+            _ => unreachable!("exec_sketch 只接受分派給它的指令"),
+        }
+    }
+}
