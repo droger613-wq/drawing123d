@@ -1,0 +1,287 @@
+//! 渲染實例組裝與拾取目標收集。
+
+use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
+use geom::{
+    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
+    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
+    hash_text, sketch_entities_sig,
+};
+use glam::{DMat4, DVec3, Vec3};
+use std::collections::{HashMap, HashSet};
+use viewport::subpick::{
+    SketchPickKind, SketchPickTarget, SolidPickTarget, edge_world_ends, edge_world_segments,
+    face_triangle_positions, frame_from_face, pick_edge, pick_scene_solid, pick_sketch,
+    pick_vertex, selection_anchor,
+};
+use viewport_gpu::{GizmoDrawState, RenderInstance};
+use crate::arrange_ctrl;
+use crate::nurbs_ctrl;
+use super::state::{App};
+
+impl App {
+    /// 渲染實例每幀由文件狀態推導，不快取文件副本；
+    /// 網格未算好時用 last_mesh_key 的舊網格，實體不消失。
+    pub(crate) fn build_render_instances(&self) -> Vec<RenderInstance> {
+        let mut preview_top_deltas: HashMap<String, DMat4> = HashMap::new();
+        let dragging = self.gizmo.drag.as_ref().is_some_and(|d| d.moved);
+        if dragging {
+            for n in &self.session.doc.nodes {
+                if let Some(new_top) = self.gizmo.preview_top_matrix(n) {
+                    let old_top = t_to_mat(n.transform());
+                    preview_top_deltas.insert(n.id().to_owned(), new_top * old_top.inverse());
+                }
+            }
+        }
+
+        // 預覽取代原實體時隱藏原實體：in-place 特徵（圓角等）與布林
+        // 擠出（差集預覽是 host 子集，不隱藏會被原實體完全遮住）。
+        let hide_target_solid_id = self
+            .feature_session
+            .as_ref()
+            .filter(|_| self.feature_preview.is_some())
+            .and_then(|fs| {
+                if fs.is_in_place_solid_feature() {
+                    fs.target_solid_id().map(str::to_owned)
+                } else {
+                    fs.preview_host_id(&self.session)
+                }
+            });
+
+        for n in &self.session.doc.nodes {
+            if let Some(d) = self.input.drag_delta(n.id()) {
+                preview_top_deltas.insert(n.id().to_owned(), DMat4::from_translation(d));
+            }
+        }
+        for (id, d) in self.arrange_preview() {
+            preview_top_deltas.insert(id, DMat4::from_translation(d));
+        }
+
+        let resize = self.resize_preview();
+        let pattern_copies = self.pattern_preview();
+        let mut instances = Vec::new();
+        let import_live = self.import_preview_live();
+        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
+        {
+            for m in pattern_copies
+                .iter()
+                .filter(|(id, _)| id == flat.top_id)
+                .flat_map(|(_, m)| m)
+            {
+                let mut copy = RenderInstance::from_material(
+                    geom_key(&flat.geom),
+                    (*m * flat.world).as_mat4(),
+                    &flat.color,
+                    flat.mat,
+                    self.session.doc.resolve_custom(flat.mat),
+                    false,
+                    false,
+                );
+                copy.opacity = 0.6;
+                copy.texture_set = self.texture_set_for(self.session.doc.resolve_custom(flat.mat));
+                copy.use_uv = flat.geom.has_uv();
+                instances.push(copy);
+            }
+            if hide_target_solid_id.as_deref() == Some(flat.id) {
+                continue;
+            }
+            let top_selected = self
+                .session
+                .selection
+                .iter()
+                .any(|s| s == flat.top_id || s == flat.id);
+            // 有實例選取時只有該實例反白；否則整組（top_id）反白維持既有行為
+            let selected = match &self.assembly.selected_instance {
+                Some((aid, iid)) if aid == flat.top_id => flat.instance_id == Some(iid.as_str()),
+                _ => top_selected,
+            };
+            let hovered = !selected && self.hovered_top_id.as_deref() == Some(flat.top_id);
+            let preview_key = self
+                .mesh_preview_key(flat.id)
+                .or_else(|| self.nurbs_edit_preview_key(flat.id));
+            // 檢視轉換結果時不套選取色，才看得清楚新的面與邊線
+            let selected = selected && preview_key.is_none();
+            let k = preview_key.unwrap_or_else(|| self.display_mesh_key(flat.id, &flat.geom));
+
+            let (eff_color, eff_mat) = if let Some((ids, mat, col)) = &self.mat_live_preview
+                && ids.iter().any(|id| id == flat.top_id || id == flat.id)
+            {
+                (col.as_str(), Some(mat))
+            } else {
+                (&*flat.color, flat.mat)
+            };
+            // 0.31.2 匯入對話框的即時預覽：選取的物體換成預覽材質
+            let (custom, tex_set) = match &import_live {
+                Some((m, t)) if top_selected => (Some(*m), t.clone()),
+                _ => {
+                    let c = self.session.doc.resolve_custom(eff_mat);
+                    (c, self.texture_set_for(c))
+                }
+            };
+
+            // 剖面顯示（0.38.1）：裁切網格已在世界座標，模型矩陣用單位矩陣
+            if self.analysis.section_view
+                && let Some(ck) = self.analysis.clipped.get(flat.id)
+            {
+                let mut inst = RenderInstance::from_material(
+                    ck.clone(),
+                    DMat4::IDENTITY.as_mat4(),
+                    eff_color,
+                    eff_mat,
+                    custom,
+                    selected,
+                    hovered,
+                );
+                inst.texture_set = tex_set.clone();
+                inst.use_uv = flat.geom.has_uv();
+                instances.push(inst);
+                continue;
+            }
+            // 錄製動畫移動組裝裡的單一零件：拖拉預覽只套在那個零件上
+            let rec_inst = self.anim_rec_instance();
+            let delta_for_flat = preview_top_deltas.get(flat.top_id).filter(|_| match &rec_inst {
+                Some((aid, iid)) if aid == flat.top_id => flat.instance_id == Some(iid.as_str()),
+                _ => true,
+            });
+            if let Some(delta_m) = delta_for_flat {
+                // 拖拉中：原位置繪製淡灰殘影，預覽位置繪製完整材質實體
+                instances.push(RenderInstance {
+                    geom_key: k.clone(),
+                    model: flat.world.as_mat4(),
+                    color: [0.55, 0.60, 0.66],
+                    selected: false,
+                    hovered: false,
+                    metalness: 0.0,
+                    roughness: 0.9,
+                    opacity: 0.24,
+                    clearcoat: 0.0,
+                    texture_kind: 0,
+                    emissive: [0.0; 3],
+                    texture_set: None,
+                    texture_scale_mm: 100.0,
+                    use_uv: false,
+                    alpha_cutoff: 0.0,
+                });
+                let moved_world = *delta_m * flat.world;
+                let mut inst = RenderInstance::from_material(
+                    k,
+                    moved_world.as_mat4(),
+                    eff_color,
+                    eff_mat,
+                    custom,
+                    selected,
+                    false,
+                );
+                inst.texture_set = tex_set.clone();
+                inst.use_uv = flat.geom.has_uv();
+                instances.push(inst);
+            } else {
+                let world = match resize {
+                    Some((id, m)) if id == flat.top_id => m * flat.world,
+                    _ => flat.world,
+                };
+                let mut inst = RenderInstance::from_material(
+                    k,
+                    world.as_mat4(),
+                    eff_color,
+                    eff_mat,
+                    custom,
+                    selected,
+                    hovered,
+                );
+                inst.texture_set = tex_set.clone();
+                inst.use_uv = flat.geom.has_uv();
+                instances.push(inst);
+            }
+        }
+        // 自由曲面工具的預覽網格已在座標系內，模型矩陣用單位矩陣
+        if let Some(arrange_ctrl::Arrange::Nurbs(t)) = &self.arrange
+            && t.kind != nurbs_ctrl::NurbsKind::Edit
+            && let Some(pkey) = &t.preview_key
+        {
+            instances.push(RenderInstance {
+                geom_key: pkey.clone(),
+                model: DMat4::IDENTITY.as_mat4(),
+                color: [0.18, 0.60, 0.96],
+                selected: true,
+                hovered: false,
+                metalness: 0.12,
+                roughness: 0.42,
+                opacity: 0.82,
+                clearcoat: 0.0,
+                texture_kind: 0,
+                emissive: [0.0; 3],
+                texture_set: None,
+                texture_scale_mm: 100.0,
+                use_uv: false,
+                alpha_cutoff: 0.0,
+            });
+        }
+        if let Some((pkey, _, world)) = &self.feature_preview {
+            instances.push(RenderInstance {
+                geom_key: pkey.clone(),
+                model: world.as_mat4(),
+                color: [0.18, 0.60, 0.96],
+                selected: true,
+                hovered: false,
+                metalness: 0.12,
+                roughness: 0.42,
+                opacity: 0.82,
+                clearcoat: 0.0,
+                texture_kind: 0,
+                emissive: [0.0; 3],
+                texture_set: None,
+                texture_scale_mm: 100.0,
+                use_uv: false,
+                alpha_cutoff: 0.0,
+            });
+        }
+        instances
+    }
+
+    pub(crate) fn collect_solid_pick_targets(&self) -> Vec<SolidPickTarget<'_>> {
+        self.collect_solid_pick_targets_fallback(false)
+    }
+
+    /// `fallback` 時幾何剛改變、網格還沒算好的實體用上一次的網格拾取：
+    /// 共用孔／螺孔待挖連打時，剛挖完的面立刻能再點下一個位置，
+    /// 不必等布林網格算完（一般選取維持嚴格，避免面編號對不上）。
+    pub(crate) fn collect_solid_pick_targets_fallback(&self, fallback: bool) -> Vec<SolidPickTarget<'_>> {
+        crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
+            .into_iter()
+            .filter_map(|flat| {
+                let key = if fallback {
+                    self.display_mesh_key(flat.id, &flat.geom)
+                } else {
+                    geom_key(&flat.geom)
+                };
+                self.meshes.get(&key).map(|dm| SolidPickTarget {
+                    solid_id: flat.id,
+                    top_id: flat.top_id,
+                    mesh: dm,
+                    model: flat.world.as_mat4(),
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {
+        crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
+            .into_iter()
+            .map(|sk| {
+                let sig = sketch_entities_sig(&sk.node.entities);
+                let regs = self
+                    .sketch_regions
+                    .get(&sig)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                SketchPickTarget {
+                    sketch_id: sk.node.id.as_str(),
+                    top_id: sk.top_id,
+                    world: sk.world,
+                    entities: &sk.node.entities,
+                    regions: regs,
+                }
+            })
+            .collect()
+    }
+}
