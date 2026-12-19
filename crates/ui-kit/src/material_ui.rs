@@ -696,7 +696,7 @@ for cat in MATERIAL_CATEGORIES {
     });
     ui.add_space(4.0);
     if cat.id == "default" {
-        library_tiles(ui, state, texts, &mut action);
+        library_tiles(ui, state, texts, action);
     }
 }
 }
