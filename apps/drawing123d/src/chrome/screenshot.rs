@@ -1,4 +1,7 @@
 //! 截圖與單張擬真渲染：解析度對話框、離屏擷取流程與 PNG 編碼。
+//!
+//! Shot/ShotDialog/StillJob 與尺寸上限同檔：狀態形狀和推進它的
+//! 流程一起看，ChromeState 只持有它們。
 
 use crate::App;
 use egui::Color32;

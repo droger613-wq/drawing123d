@@ -1,4 +1,7 @@
 //! 工具動作執行：`run_act` 分派、複製、選單切換與語言選單。
+//!
+//! Act 定義在本檔：入口（toolbar/menus/快捷鍵）只產生 Act，
+//! 執行語意集中在這裡，新增工具先加 variant 再接 run_act。
 
 use crate::measure_ctrl::MeasureMode;
 use crate::nurbs_ctrl::NurbsKind;

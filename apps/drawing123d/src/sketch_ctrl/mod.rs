@@ -4,6 +4,8 @@
 //! 轉成 Command 執行，Undo 邊界因此集中在呼叫端。子檔分工：
 //! sketch_session 點擊狀態機、preview 預覽、toolbar 工具列 UI、
 //! drag 拖曳求解、constraints 手動約束 UI helper。
+//! 型別歸位（解耦第一批）：SketchTool/SketchSession/action enum 在
+//! sketch_session，拖曳型別在 drag；本檔只留宣告、重新匯出與測試。
 
 mod constraints;
 mod drag;

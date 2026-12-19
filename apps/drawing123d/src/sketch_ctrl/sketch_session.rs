@@ -2,6 +2,9 @@
 //! 為什麼點擊只回傳 `SketchClickAction` 不直接改文件：繪製中途的草稿點
 //! 不是文件內容，只有圖元完成那一刻才值得寫一筆 Command（單筆 Undo）；
 //! 狀態機因此與 Doc 解耦，也能在測試裡直接驅動。
+//!
+//! SketchSession 結構與 SketchTool/action enum 定義在本檔：
+//! 狀態形狀和推進它的點擊狀態機同處，id_seq 私有欄位因此不用放寬。
 
 use doc::SketchNode;
 use geom::sketch::{ang_of, arc_center, arc_from_3, dist2, entity_id, extend_entity, fillet_corner, nearest_entity, new_entity_id, offset_entity, polygon_entities, rect_entities, sub2, trim_entity, SketchSnapKind};

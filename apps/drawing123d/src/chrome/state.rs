@@ -1,4 +1,8 @@
 //! 外框暫態狀態（ChromeState）與浮動框共用小件。
+//!
+//! 為什麼獨立成檔：選單/截圖/flyout 狀態被 toolbar、menus、actions、
+//! screenshot 四邊共用，放 mod.rs 會讓宣告檔兼業務型別；欄位只放寬到
+//! pub(super)，chrome 外只能經方法與 pub 欄位碰。
 
 use super::menus::Menu;
 use super::screenshot::{Shot, ShotDialog, StillJob};

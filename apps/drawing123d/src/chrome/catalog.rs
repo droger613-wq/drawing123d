@@ -1,4 +1,7 @@
 //! 工具分類目錄：上方工具列各分類與子工具的定義（圖示、名稱、可用/啟用狀態）。
+//!
+//! Tool/Category 是目錄的資料形狀，與 categories() 同檔；
+//! toolbar 只讀欄位畫入口，不判斷可用性。
 
 use super::Act;
 use crate::App;

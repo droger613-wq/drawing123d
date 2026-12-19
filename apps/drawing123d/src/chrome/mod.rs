@@ -3,7 +3,9 @@
 
 // 邊界：catalog 定義工具清單、toolbar/menus 畫入口、actions 執行、screenshot 管擷取；
 // Act 是入口與執行之間的唯一介面，新增工具先加 Act 再接兩邊。
-// 註：本檔業務型別（Act/Tool/Category/截圖型別）歸位排在解耦階段，現在不搬。
+// 型別歸位（解耦第一批）：Act 在 actions、Tool/Category 在 catalog、
+// Menu/PALETTE 在 menus、截圖型別在 screenshot、ChromeState 在 state；
+// 本檔只留宣告、重新匯出與版面常數，對外路徑不變。
 mod actions;
 mod catalog;
 mod menus;

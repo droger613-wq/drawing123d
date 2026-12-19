@@ -2,6 +2,9 @@
 //! 拖曳期間 doc 圖元不動，預覽放在 `SketchDrag::last_good`：求解失敗或
 //! Esc 取消只要丟掉預覽就回到拖動前，不需要反向寫入還原；放開時才
 //! 回傳 `SketchDragEnd` 讓呼叫端寫一筆 Command。
+//!
+//! SketchDragKind/SketchDrag/SketchDragEnd 定義在本檔：
+//! 拖曳狀態形狀與求解流程同處，SketchSession 只持有 Option<SketchDrag>。
 
 use geom::sketch::{add2, dist2, dot2, entity_id, nearest_entity, polar2, snap_drag_point, snap_points, sub2, SketchSnapKind};
 use geom::sketch_constraints::{auto_coincident, auto_orientation, find_point_near, solve, solve_pinned, stretch_line, would_conflict, EndPoint, PointRef, SketchConstraint};
