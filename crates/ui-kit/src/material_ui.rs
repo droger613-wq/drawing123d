@@ -636,368 +636,453 @@ pub fn material_picker_contents(
     builtins: &[BuiltinTextureItem],
 ) -> MaterialPickerAction {
     let mut action = MaterialPickerAction::None;
-
     ui.add_enabled_ui(enabled, |ui| {
         ui.horizontal_top(|ui| {
-            // 左欄：分類材質球清單
-            egui::ScrollArea::vertical()
-                .id_salt("mat_presets_scroll")
-                .max_height(310.0)
-                .min_scrolled_width(210.0)
-                .show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(215.0);
-                        for cat in MATERIAL_CATEGORIES {
-                            ui.label(
-                                egui::RichText::new(names.category_name(cat))
-                                    .strong()
-                                    .size(12.0)
-                                    .color(LIGHT_CAD.text),
-                            );
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                                for item in cat.items {
-                                    let selected =
-                                        state.custom.is_none() && state.preset == item.id;
-                                    let (rect, resp) = ui
-                                        .allocate_exact_size(Vec2::new(66.0, 52.0), Sense::click());
-                                    let bg = if selected {
-                                        LIGHT_CAD.accent_bg
-                                    } else if resp.hovered() {
-                                        Color32::from_rgb(238, 244, 252)
-                                    } else {
-                                        Color32::WHITE
-                                    };
-                                    let stroke = Stroke::new(
-                                        if selected { 1.5 } else { 1.0 },
-                                        if selected {
-                                            LIGHT_CAD.accent
-                                        } else {
-                                            LIGHT_CAD.panel_stroke
-                                        },
-                                    );
-                                    ui.painter().rect(
-                                        rect,
-                                        CornerRadius::same(6),
-                                        bg,
-                                        stroke,
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    paint_material_ball(
-                                        ui.painter(),
-                                        Pos2::new(rect.center().x, rect.top() + 18.0),
-                                        12.0,
-                                        item,
-                                    );
-                                    // 名稱超出材質球寬度時以「…」省略（完整名稱見懸停提示）；
-                                    // 英文名稱較長，不截斷會蓋到相鄰的材質球
-                                    let mut job = egui::text::LayoutJob::simple_singleline(
-                                        names.preset_name(item).to_owned(),
-                                        egui::FontId::proportional(10.5),
-                                        LIGHT_CAD.text,
-                                    );
-                                    job.wrap = egui::text::TextWrapping {
-                                        max_width: rect.width() - 4.0,
-                                        max_rows: 1,
-                                        break_anywhere: true,
-                                        overflow_character: Some('…'),
-                                    };
-                                    let galley = ui.painter().layout_job(job);
-                                    let center = Pos2::new(rect.center().x, rect.bottom() - 10.0);
-                                    ui.painter().galley(
-                                        center - galley.size() / 2.0,
-                                        galley,
-                                        LIGHT_CAD.text,
-                                    );
-                                    // 只在懸停時才組提示字串，避免每幀為每個色票配置字串
-                                    let resp = if resp.hovered() {
-                                        let tip = texts
-                                            .preset_hover_fmt
-                                            .replace("{category}", names.category_name(cat))
-                                            .replace("{name}", names.preset_name(item));
-                                        resp.on_hover_text(tip)
-                                    } else {
-                                        resp
-                                    };
-                                    if resp.clicked() {
-                                        state.custom = None;
-                                        state.preset = item.id.to_owned();
-                                        if item.id == "default" {
-                                            state.overlay = false;
-                                        }
-                                        action = MaterialPickerAction::Commit {
-                                            mat: state.current_spec(),
-                                            color: state.color_hex.clone(),
-                                        };
-                                    }
-                                }
-                            });
-                            ui.add_space(4.0);
-                            if cat.id == "default" {
-                                library_tiles(ui, state, texts, &mut action);
-                            }
-                        }
-                        // 自訂材質清單（0.29.0，D-G5 只清單套用/刪除未使用者）
-                        if !customs.is_empty() {
-                            ui.add_space(2.0);
-                            ui.label(
-                                egui::RichText::new(texts.custom_title)
-                                    .strong()
-                                    .size(12.0)
-                                    .color(LIGHT_CAD.text),
-                            );
-                            for item in customs {
-                                let selected = state.custom.as_deref() == Some(item.id.as_str());
-                                ui.horizontal(|ui| {
-                                    let sw = color32_from_rgb_f32(parse_hex_color(&item.hex));
-                                    let (sw_rect, _) = ui
-                                        .allocate_exact_size(Vec2::new(18.0, 18.0), Sense::hover());
-                                    ui.painter().rect(
-                                        sw_rect,
-                                        CornerRadius::same(4),
-                                        sw,
-                                        Stroke::new(1.0, LIGHT_CAD.panel_stroke),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    let label = if selected {
-                                        egui::RichText::new(&item.name)
-                                            .strong()
-                                            .color(LIGHT_CAD.accent)
-                                    } else {
-                                        egui::RichText::new(&item.name).color(LIGHT_CAD.text)
-                                    };
-                                    if ui
-                                        .add(egui::Button::new(label).frame(selected))
-                                        .on_hover_text(format!(
-                                            "{} / {:.0}% / {:.0}%",
-                                            item.hex,
-                                            item.metallic * 100.0,
-                                            item.roughness * 100.0
-                                        ))
-                                        .clicked()
-                                    {
-                                        state.custom = Some(item.id.clone());
-                                        state.preset = "default".into();
-                                        state.overlay = false;
-                                        state.color_hex = item.hex.clone();
-                                        state.hex_buf = item.hex.clone();
-                                        let (h, s, v) = hex_to_hsv(&item.hex);
-                                        state.h = h;
-                                        state.s = s;
-                                        state.v = v;
-                                        action = MaterialPickerAction::Commit {
-                                            mat: state.current_spec(),
-                                            color: item.hex.clone(),
-                                        };
-                                    }
-                                    if !item.used && ui.small_button(texts.custom_delete).clicked()
-                                    {
-                                        action = MaterialPickerAction::DeleteCustom {
-                                            id: item.id.clone(),
-                                        };
-                                    }
-                                });
-                            }
-                        }
-                        // 內建貼圖庫（0.3 階段 C）：程序生成、triplanar 比例 mm
-                        ui.add_space(2.0);
-                        ui.label(
-                            egui::RichText::new(texts.builtin_title)
-                                .strong()
-                                .size(12.0)
-                                .color(LIGHT_CAD.text),
-                        );
-                        for item in builtins {
-                            ui.horizontal(|ui| {
-                                let sw = color32_from_rgb_f32(parse_hex_color(&item.hex));
-                                let (sw_rect, _) =
-                                    ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::hover());
-                                ui.painter().rect(
-                                    sw_rect,
-                                    CornerRadius::same(4),
-                                    sw,
-                                    Stroke::new(1.0, LIGHT_CAD.panel_stroke),
-                                    egui::StrokeKind::Inside,
-                                );
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            egui::RichText::new(&item.name).color(LIGHT_CAD.text),
-                                        )
-                                        .frame(false),
-                                    )
-                                    .clicked()
-                                {
-                                    action = MaterialPickerAction::ApplyBuiltin {
-                                        builtin_id: item.id.clone(),
-                                    };
-                                }
-                            });
-                        }
-                    })
-                });
-
+            picker_preset_column(ui, state, texts, names, customs, builtins, &mut action);
             ui.separator();
-
-            // 右欄：色環選色＋色碼＋疊加開關＋快速色盤
-            ui.vertical(|ui| {
-                ui.set_width(176.0);
-                let (live, commit) = hsv_wheel_widget(ui, state);
-                if commit {
-                    action = MaterialPickerAction::Commit {
-                        mat: state.current_spec(),
-                        color: state.color_hex.clone(),
-                    };
-                } else if live {
-                    action = MaterialPickerAction::Preview {
-                        mat: state.current_spec(),
-                        color: state.color_hex.clone(),
-                    };
-                }
-
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let label = ui.label(
-                        egui::RichText::new(texts.hex_label)
-                            .size(12.0)
-                            .color(LIGHT_CAD.muted),
-                    );
-                    let resp = ui
-                        .add_sized([74.0, 22.0], egui::TextEdit::singleline(&mut state.hex_buf))
-                        .labelled_by(label.id);
-                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        if let Some(norm) = normalize_hex(&state.hex_buf) {
-                            state.custom = None;
-                            state.color_hex = norm.clone();
-                            state.hex_buf = norm.clone();
-                            let (h, s, v) = hex_to_hsv(&norm);
-                            state.h = h;
-                            state.s = s;
-                            state.v = v;
-                            if state.preset != "default" {
-                                state.overlay = true;
-                            }
-                            action = MaterialPickerAction::Commit {
-                                mat: state.current_spec(),
-                                color: norm,
-                            };
-                        } else {
-                            state.hex_buf = state.color_hex.clone();
-                        }
-                    }
-                    let sw = color32_from_rgb_f32(parse_hex_color(&state.color_hex));
-                    let (sw_rect, _) =
-                        ui.allocate_exact_size(Vec2::new(26.0, 20.0), Sense::hover());
-                    ui.painter().rect(
-                        sw_rect,
-                        CornerRadius::same(4),
-                        sw,
-                        Stroke::new(1.0, LIGHT_CAD.panel_stroke),
-                        egui::StrokeKind::Inside,
-                    );
-                });
-
-                if ui
-                    .checkbox(&mut state.overlay, texts.overlay_label)
-                    .changed()
-                {
-                    state.custom = None;
-                    action = MaterialPickerAction::Commit {
-                        mat: state.current_spec(),
-                        color: state.color_hex.clone(),
-                    };
-                }
-                ui.label(
-                    egui::RichText::new(texts.overlay_hint)
-                        .size(11.0)
-                        .color(LIGHT_CAD.muted),
-                );
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(texts.palette_label)
-                        .size(11.5)
-                        .color(LIGHT_CAD.muted),
-                );
-                if let Some(hex) = palette_swatches(ui, &state.color_hex) {
-                    state.custom = None;
-                    state.color_hex = hex.clone();
-                    state.hex_buf = hex.clone();
-                    let (h, s, v) = hex_to_hsv(&hex);
-                    state.h = h;
-                    state.s = s;
-                    state.v = v;
-                    if state.preset != "default" {
-                        state.overlay = true;
-                    }
-                    action = MaterialPickerAction::Commit {
-                        mat: state.current_spec(),
-                        color: hex,
-                    };
-                }
-
-                let cur_p = material_preset(&state.preset);
-                ui.add_space(2.0);
-                let cur_custom = state
-                    .custom
-                    .as_deref()
-                    .and_then(|id| customs.iter().find(|c| c.id == id));
-                let current = match cur_custom {
-                    Some(c) => texts
-                        .current_fmt
-                        .replace("{name}", &c.name)
-                        .replace("{metal}", &format!("{:.0}", c.metallic * 100.0))
-                        .replace("{rough}", &format!("{:.0}", c.roughness * 100.0)),
-                    None => texts
-                        .current_fmt
-                        .replace("{name}", names.preset_name(cur_p))
-                        .replace("{metal}", &format!("{:.0}", cur_p.metalness * 100.0))
-                        .replace("{rough}", &format!("{:.0}", cur_p.roughness * 100.0)),
-                };
-                ui.label(
-                    egui::RichText::new(current)
-                        .size(11.0)
-                        .color(LIGHT_CAD.muted),
-                );
-                // 自訂材質數值編輯（0.3 階段 C，D-R7）：滑桿放開才送出
-                if let Some(c) = cur_custom {
-                    let (mut metal, mut rough, mut coat, mut scale) =
-                        (c.metallic, c.roughness, c.clearcoat, c.texture_scale_mm);
-                    let mut released = false;
-                    for (label, val, range) in [
-                        (texts.metallic_label, &mut metal, 0.0..=1.0),
-                        (texts.roughness_label, &mut rough, 0.03..=1.0),
-                        (texts.clearcoat_label, &mut coat, 0.0..=1.0),
-                    ] {
-                        ui.label(egui::RichText::new(label).size(11.0).color(LIGHT_CAD.muted));
-                        let resp = ui.add(egui::Slider::new(val, range).show_value(true));
-                        released |= resp.drag_stopped() || (resp.changed() && !resp.dragged());
-                    }
-                    ui.label(
-                        egui::RichText::new(texts.texture_scale_label)
-                            .size(11.0)
-                            .color(LIGHT_CAD.muted),
-                    );
-                    let resp = ui.add(
-                        egui::Slider::new(&mut scale, 5.0..=1000.0)
-                            .logarithmic(true)
-                            .show_value(true),
-                    );
-                    released |= resp.drag_stopped() || (resp.changed() && !resp.dragged());
-                    if released {
-                        action = MaterialPickerAction::EditCustom {
-                            id: c.id.clone(),
-                            metallic: metal,
-                            roughness: rough,
-                            clearcoat: coat,
-                            texture_scale_mm: scale,
-                        };
-                    }
-                }
-            });
+            picker_color_column(ui, state, texts, names, customs, &mut action);
         });
     });
 
     action
+}
+
+#[allow(clippy::too_many_arguments)]
+fn picker_preset_column(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    texts: &MaterialTexts<'_>,
+    names: &MaterialNames,
+    customs: &[CustomMaterialItem],
+    builtins: &[BuiltinTextureItem],
+    action: &mut MaterialPickerAction,
+) {
+// 左欄：分類材質球清單
+egui::ScrollArea::vertical()
+    .id_salt("mat_presets_scroll")
+    .max_height(310.0)
+    .min_scrolled_width(210.0)
+    .show(ui, |ui| {
+        ui.vertical(|ui| {
+            ui.set_width(215.0);
+                        picker_preset_categories(ui, state, texts, names, action);
+                        picker_custom_list(ui, state, texts, customs, action);
+                        picker_builtin_list(ui, texts, builtins, action);
+        })
+    });
+}
+
+fn picker_preset_categories(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    texts: &MaterialTexts<'_>,
+    names: &MaterialNames,
+    action: &mut MaterialPickerAction,
+) {
+for cat in MATERIAL_CATEGORIES {
+    ui.label(
+        egui::RichText::new(names.category_name(cat))
+            .strong()
+            .size(12.0)
+            .color(LIGHT_CAD.text),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+        for item in cat.items {
+                                picker_preset_tile(ui, state, texts, names, cat, item, action);
+        }
+    });
+    ui.add_space(4.0);
+    if cat.id == "default" {
+        library_tiles(ui, state, texts, &mut action);
+    }
+}
+}
+
+#[allow(clippy::too_many_arguments)]
+fn picker_preset_tile(
+    ui: &mut Ui, state: &mut MaterialPickerState, texts: &MaterialTexts<'_>,
+    names: &MaterialNames, cat: &MaterialCategory, item: &MaterialPreset,
+    action: &mut MaterialPickerAction,
+) {
+let selected =
+    state.custom.is_none() && state.preset == item.id;
+let (rect, resp) = ui
+    .allocate_exact_size(Vec2::new(66.0, 52.0), Sense::click());
+let bg = if selected {
+    LIGHT_CAD.accent_bg
+} else if resp.hovered() {
+    Color32::from_rgb(238, 244, 252)
+} else {
+    Color32::WHITE
+};
+let stroke = Stroke::new(
+    if selected { 1.5 } else { 1.0 },
+    if selected {
+        LIGHT_CAD.accent
+    } else {
+        LIGHT_CAD.panel_stroke
+    },
+);
+ui.painter().rect(
+    rect,
+    CornerRadius::same(6),
+    bg,
+    stroke,
+    egui::StrokeKind::Inside,
+);
+paint_material_ball(
+    ui.painter(),
+    Pos2::new(rect.center().x, rect.top() + 18.0),
+    12.0,
+    item,
+);
+// 名稱超出材質球寬度時以「…」省略（完整名稱見懸停提示）；
+// 英文名稱較長，不截斷會蓋到相鄰的材質球
+let mut job = egui::text::LayoutJob::simple_singleline(
+    names.preset_name(item).to_owned(),
+    egui::FontId::proportional(10.5),
+    LIGHT_CAD.text,
+);
+job.wrap = egui::text::TextWrapping {
+    max_width: rect.width() - 4.0,
+    max_rows: 1,
+    break_anywhere: true,
+    overflow_character: Some('…'),
+};
+let galley = ui.painter().layout_job(job);
+let center = Pos2::new(rect.center().x, rect.bottom() - 10.0);
+ui.painter().galley(
+    center - galley.size() / 2.0,
+    galley,
+    LIGHT_CAD.text,
+);
+// 只在懸停時才組提示字串，避免每幀為每個色票配置字串
+let resp = if resp.hovered() {
+    let tip = texts
+        .preset_hover_fmt
+        .replace("{category}", names.category_name(cat))
+        .replace("{name}", names.preset_name(item));
+    resp.on_hover_text(tip)
+} else {
+    resp
+};
+if resp.clicked() {
+    state.custom = None;
+    state.preset = item.id.to_owned();
+    if item.id == "default" {
+        state.overlay = false;
+    }
+    *action = MaterialPickerAction::Commit {
+        mat: state.current_spec(),
+        color: state.color_hex.clone(),
+    };
+}
+}
+
+fn picker_custom_list(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    texts: &MaterialTexts<'_>,
+    customs: &[CustomMaterialItem],
+    action: &mut MaterialPickerAction,
+) {
+// 自訂材質清單（0.29.0，D-G5 只清單套用/刪除未使用者）
+if !customs.is_empty() {
+    ui.add_space(2.0);
+    ui.label(
+        egui::RichText::new(texts.custom_title)
+            .strong()
+            .size(12.0)
+            .color(LIGHT_CAD.text),
+    );
+    for item in customs {
+        let selected = state.custom.as_deref() == Some(item.id.as_str());
+        ui.horizontal(|ui| {
+            let sw = color32_from_rgb_f32(parse_hex_color(&item.hex));
+            let (sw_rect, _) = ui
+                .allocate_exact_size(Vec2::new(18.0, 18.0), Sense::hover());
+            ui.painter().rect(
+                sw_rect,
+                CornerRadius::same(4),
+                sw,
+                Stroke::new(1.0, LIGHT_CAD.panel_stroke),
+                egui::StrokeKind::Inside,
+            );
+            let label = if selected {
+                egui::RichText::new(&item.name)
+                    .strong()
+                    .color(LIGHT_CAD.accent)
+            } else {
+                egui::RichText::new(&item.name).color(LIGHT_CAD.text)
+            };
+            if ui
+                .add(egui::Button::new(label).frame(selected))
+                .on_hover_text(format!(
+                    "{} / {:.0}% / {:.0}%",
+                    item.hex,
+                    item.metallic * 100.0,
+                    item.roughness * 100.0
+                ))
+                .clicked()
+            {
+                state.custom = Some(item.id.clone());
+                state.preset = "default".into();
+                state.overlay = false;
+                state.color_hex = item.hex.clone();
+                state.hex_buf = item.hex.clone();
+                let (h, s, v) = hex_to_hsv(&item.hex);
+                state.h = h;
+                state.s = s;
+                state.v = v;
+                *action = MaterialPickerAction::Commit {
+                    mat: state.current_spec(),
+                    color: item.hex.clone(),
+                };
+            }
+            if !item.used && ui.small_button(texts.custom_delete).clicked()
+            {
+                *action = MaterialPickerAction::DeleteCustom {
+                    id: item.id.clone(),
+                };
+            }
+        });
+    }
+}
+}
+
+fn picker_builtin_list(
+    ui: &mut Ui,
+    texts: &MaterialTexts<'_>,
+    builtins: &[BuiltinTextureItem],
+    action: &mut MaterialPickerAction,
+) {
+// 內建貼圖庫（0.3 階段 C）：程序生成、triplanar 比例 mm
+ui.add_space(2.0);
+ui.label(
+    egui::RichText::new(texts.builtin_title)
+        .strong()
+        .size(12.0)
+        .color(LIGHT_CAD.text),
+);
+for item in builtins {
+    ui.horizontal(|ui| {
+        let sw = color32_from_rgb_f32(parse_hex_color(&item.hex));
+        let (sw_rect, _) =
+            ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::hover());
+        ui.painter().rect(
+            sw_rect,
+            CornerRadius::same(4),
+            sw,
+            Stroke::new(1.0, LIGHT_CAD.panel_stroke),
+            egui::StrokeKind::Inside,
+        );
+        if ui
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(&item.name).color(LIGHT_CAD.text),
+                )
+                .frame(false),
+            )
+            .clicked()
+        {
+            *action = MaterialPickerAction::ApplyBuiltin {
+                builtin_id: item.id.clone(),
+            };
+        }
+    });
+}
+}
+
+fn picker_color_column(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    texts: &MaterialTexts<'_>,
+    names: &MaterialNames,
+    customs: &[CustomMaterialItem],
+    action: &mut MaterialPickerAction,
+) {
+// 右欄：色環選色＋色碼＋疊加開關＋快速色盤
+ui.vertical(|ui| {
+    ui.set_width(176.0);
+    let (live, commit) = hsv_wheel_widget(ui, state);
+    if commit {
+        *action = MaterialPickerAction::Commit {
+            mat: state.current_spec(),
+            color: state.color_hex.clone(),
+        };
+    } else if live {
+        *action = MaterialPickerAction::Preview {
+            mat: state.current_spec(),
+            color: state.color_hex.clone(),
+        };
+    }
+                picker_hex_row(ui, state, texts, action);
+                picker_overlay_palette(ui, state, texts, action);
+                picker_current_edit(ui, state, texts, names, customs, action);
+});
+}
+
+fn picker_hex_row(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    texts: &MaterialTexts<'_>,
+    action: &mut MaterialPickerAction,
+) {
+ui.add_space(4.0);
+ui.horizontal(|ui| {
+    let label = ui.label(
+        egui::RichText::new(texts.hex_label)
+            .size(12.0)
+            .color(LIGHT_CAD.muted),
+    );
+    let resp = ui
+        .add_sized([74.0, 22.0], egui::TextEdit::singleline(&mut state.hex_buf))
+        .labelled_by(label.id);
+    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+        if let Some(norm) = normalize_hex(&state.hex_buf) {
+            state.custom = None;
+            state.color_hex = norm.clone();
+            state.hex_buf = norm.clone();
+            let (h, s, v) = hex_to_hsv(&norm);
+            state.h = h;
+            state.s = s;
+            state.v = v;
+            if state.preset != "default" {
+                state.overlay = true;
+            }
+            *action = MaterialPickerAction::Commit {
+                mat: state.current_spec(),
+                color: norm,
+            };
+        } else {
+            state.hex_buf = state.color_hex.clone();
+        }
+    }
+    let sw = color32_from_rgb_f32(parse_hex_color(&state.color_hex));
+    let (sw_rect, _) =
+        ui.allocate_exact_size(Vec2::new(26.0, 20.0), Sense::hover());
+    ui.painter().rect(
+        sw_rect,
+        CornerRadius::same(4),
+        sw,
+        Stroke::new(1.0, LIGHT_CAD.panel_stroke),
+        egui::StrokeKind::Inside,
+    );
+});
+}
+
+fn picker_overlay_palette(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    texts: &MaterialTexts<'_>,
+    action: &mut MaterialPickerAction,
+) {
+if ui
+    .checkbox(&mut state.overlay, texts.overlay_label)
+    .changed()
+{
+    state.custom = None;
+    *action = MaterialPickerAction::Commit {
+        mat: state.current_spec(),
+        color: state.color_hex.clone(),
+    };
+}
+ui.label(
+    egui::RichText::new(texts.overlay_hint)
+        .size(11.0)
+        .color(LIGHT_CAD.muted),
+);
+ui.add_space(4.0);
+ui.label(
+    egui::RichText::new(texts.palette_label)
+        .size(11.5)
+        .color(LIGHT_CAD.muted),
+);
+if let Some(hex) = palette_swatches(ui, &state.color_hex) {
+    state.custom = None;
+    state.color_hex = hex.clone();
+    state.hex_buf = hex.clone();
+    let (h, s, v) = hex_to_hsv(&hex);
+    state.h = h;
+    state.s = s;
+    state.v = v;
+    if state.preset != "default" {
+        state.overlay = true;
+    }
+    *action = MaterialPickerAction::Commit {
+        mat: state.current_spec(),
+        color: hex,
+    };
+}
+}
+
+fn picker_current_edit(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    texts: &MaterialTexts<'_>,
+    names: &MaterialNames,
+    customs: &[CustomMaterialItem],
+    action: &mut MaterialPickerAction,
+) {
+let cur_p = material_preset(&state.preset);
+ui.add_space(2.0);
+let cur_custom = state
+    .custom
+    .as_deref()
+    .and_then(|id| customs.iter().find(|c| c.id == id));
+let current = match cur_custom {
+    Some(c) => texts
+        .current_fmt
+        .replace("{name}", &c.name)
+        .replace("{metal}", &format!("{:.0}", c.metallic * 100.0))
+        .replace("{rough}", &format!("{:.0}", c.roughness * 100.0)),
+    None => texts
+        .current_fmt
+        .replace("{name}", names.preset_name(cur_p))
+        .replace("{metal}", &format!("{:.0}", cur_p.metalness * 100.0))
+        .replace("{rough}", &format!("{:.0}", cur_p.roughness * 100.0)),
+};
+ui.label(
+    egui::RichText::new(current)
+        .size(11.0)
+        .color(LIGHT_CAD.muted),
+);
+// 自訂材質數值編輯（0.3 階段 C，D-R7）：滑桿放開才送出
+if let Some(c) = cur_custom {
+    let (mut metal, mut rough, mut coat, mut scale) =
+        (c.metallic, c.roughness, c.clearcoat, c.texture_scale_mm);
+    let mut released = false;
+    for (label, val, range) in [
+        (texts.metallic_label, &mut metal, 0.0..=1.0),
+        (texts.roughness_label, &mut rough, 0.03..=1.0),
+        (texts.clearcoat_label, &mut coat, 0.0..=1.0),
+    ] {
+        ui.label(egui::RichText::new(label).size(11.0).color(LIGHT_CAD.muted));
+        let resp = ui.add(egui::Slider::new(val, range).show_value(true));
+        released |= resp.drag_stopped() || (resp.changed() && !resp.dragged());
+    }
+    ui.label(
+        egui::RichText::new(texts.texture_scale_label)
+            .size(11.0)
+            .color(LIGHT_CAD.muted),
+    );
+    let resp = ui.add(
+        egui::Slider::new(&mut scale, 5.0..=1000.0)
+            .logarithmic(true)
+            .show_value(true),
+    );
+    released |= resp.drag_stopped() || (resp.changed() && !resp.dragged());
+    if released {
+        *action = MaterialPickerAction::EditCustom {
+            id: c.id.clone(),
+            metallic: metal,
+            roughness: rough,
+            clearcoat: coat,
+            texture_scale_mm: scale,
+        };
+    }
+}
 }
 
 /// 浮動式「材質與顏色」視窗。

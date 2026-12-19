@@ -654,8 +654,202 @@ impl App {
         let has_sel = !self.session.selection.is_empty();
         let can_edit = self.matlib_can_edit();
 
+        let lib_rows = self.matlib_rows(has_sel);
+        let file_rows = self.matlib_file_rows();
+        let (lib_texts, file_texts) = self.matlib_texts();
+        // 縮圖（底色貼圖），在 closure 外先準備
+        let items: Vec<LibraryMaterial> = self.matlib.lib.materials.clone();
+        let thumbs: Vec<Option<egui::TextureHandle>> =
+            items.iter().map(|it| self.thumb_for(ctx, it)).collect();
+
+        let mut search = std::mem::take(&mut self.matlib.search);
+        let mut file_search = std::mem::take(&mut self.matlib.file_search);
+        let mut lib_event = None;
+        let mut file_event = None;
+        let mut want_import = false;
+        let mut want_export = false;
+        let mut want_merge = false;
+        drop(items);
+        let labels = self.matlib_labels();
+        self.matlib_window(ctx, can_edit, has_sel, &lib_rows, &file_rows,
+            &lib_texts, &file_texts, &thumbs, &labels, &mut open,
+            &mut search, &mut file_search, &mut lib_event, &mut file_event,
+            &mut want_import, &mut want_export, &mut want_merge);
+        self.matlib.search = search;
+        self.matlib.file_search = file_search;
+        self.matlib.open = open;
+
+        self.matlib_handle_events(want_import, want_export, want_merge,
+            lib_event, file_event);
+    }
+
+    fn matlib_texts(&self) -> (DefTexts, DefTexts) {
+        let lib_texts = DefTexts {
+            heading: None,
+            empty: self.tr("panel.matlib.empty").to_owned(),
+            empty_hint: self.tr("panel.matlib.empty_hint").to_owned(),
+            delete_use: String::new(),
+            use_prefix: None,
+            uses_empty: String::new(),
+        };
+        let file_texts = DefTexts {
+            heading: Some(self.tr("panel.matlib.file_title").to_owned()),
+            empty: self.tr("panel.matlib.file_empty").to_owned(),
+            empty_hint: self.tr("panel.matlib.file_hint").to_owned(),
+            delete_use: String::new(),
+            use_prefix: None,
+            uses_empty: String::new(),
+        };
+        (lib_texts, file_texts)
+    }
+
+    fn matlib_labels(&self) -> MatlibLabels {
+        let title = self.tr("dialog.matlib.title").to_owned();
+        let loading_text = self.tr("panel.matlib.loading").to_owned();
+        let load_failed_text = self.tr("panel.matlib.load_failed").to_owned();
+        let need_sel = self.tr("panel.matlib.apply_need_sel").to_owned();
+        let where_text = if cfg!(target_arch = "wasm32") {
+            self.tr("panel.matlib.where_web").to_owned()
+        } else {
+            self.tr("panel.matlib.where_desktop").to_owned()
+        };
+        let (import_label, export_label, merge_label) = (
+            self.tr("panel.matlib.import").to_owned(),
+            self.tr("panel.matlib.export").to_owned(),
+            self.tr("panel.matlib.merge").to_owned(),
+        );
+        MatlibLabels { title, loading_text, load_failed_text, need_sel,
+            where_text, import_label, export_label, merge_label }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn matlib_window(
+        &mut self, ctx: &egui::Context, can_edit: bool, has_sel: bool,
+        lib_rows: &[DefRow], file_rows: &[DefRow], lib_texts: &DefTexts,
+        file_texts: &DefTexts, thumbs: &[Option<egui::TextureHandle>],
+        labels: &MatlibLabels,
+        open: &mut bool, search: &mut String, file_search: &mut String,
+        lib_event: &mut Option<DefEvent>, file_event: &mut Option<DefEvent>,
+        want_import: &mut bool, want_export: &mut bool, want_merge: &mut bool,
+    ) {
+        egui::Window::new(labels.title.clone())
+            .id(egui::Id::unique("material_library_window"))
+            .open(open)
+            .default_width(360.0)
+            .default_height(460.0)
+            .resizable(true)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                if !can_edit {
+                    ui.label(
+                        RichText::new(if self.matlib.load_failed {
+                            &labels.load_failed_text
+                        } else {
+                            &labels.loading_text
+                        })
+                        .color(LIGHT_CAD.muted),
+                    );
+                }
+                ui.add_enabled_ui(can_edit, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(RichText::new(&labels.import_label).strong()).clicked() {
+                            *want_import = true;
+                        }
+                        if ui.button(&labels.export_label).clicked() {
+                            *want_export = true;
+                        }
+                        if ui.button(&labels.merge_label).clicked() {
+                            *want_merge = true;
+                        }
+                    });
+                });
+                ui.label(RichText::new(&labels.where_text).size(11.0).color(LIGHT_CAD.muted));
+                if !has_sel {
+                    ui.label(RichText::new(&labels.need_sel).size(11.0).color(LIGHT_CAD.muted));
+                }
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt("matlib_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add_enabled_ui(can_edit, |ui| {
+                            *lib_event = self.def_list_ui(
+                                ui,
+                                lib_texts,
+                                lib_rows,
+                                search,
+                                DefView::Defs,
+                                |ui, i| {
+                                    if let Some(Some(t)) = thumbs.get(i) {
+                                        ui.add(
+                                            egui::Image::new(t)
+                                                .fit_to_exact_size(egui::vec2(40.0, 40.0)),
+                                        );
+                                    }
+                                },
+                            );
+                        });
+                        *file_event = self.def_list_ui(
+                            ui,
+                            file_texts,
+                            file_rows,
+                            file_search,
+                            DefView::Defs,
+                            |_, _| {},
+                        );
+                    });
+            });
+    }
+
+    fn matlib_handle_events(
+        &mut self, want_import: bool, want_export: bool, want_merge: bool,
+        lib_event: Option<DefEvent>, file_event: Option<DefEvent>,
+    ) {
+        if want_import {
+            self.pick_material_import_files();
+        }
+        if want_export {
+            self.export_material_library();
+        }
+        if want_merge {
+            self.pick_library_file_to_merge();
+        }
+        if let Some(DefEvent::Button { row, button }) = lib_event {
+            let Some(item) = items.get(row) else { return };
+            let id = item.material.id.clone();
+            match button {
+                0 => {
+                    if has_sel {
+                        self.apply_library_material(&id, true);
+                    } else {
+                        self.set_err(self.tr("panel.matlib.apply_need_sel").to_owned());
+                    }
+                }
+                1 => {
+                    let m = &item.material;
+                    self.matlib.edit = Some(EditDialog {
+                        id,
+                        name: m.name.clone(),
+                        color_hex: m.display_hex(),
+                        metallic: m.metallic,
+                        roughness: m.roughness,
+                        clearcoat: m.clearcoat,
+                        scale_mm: m.texture_scale_mm,
+                    });
+                }
+                _ => self.matlib.confirm_delete = Some(id),
+            }
+        }
+        if let Some(DefEvent::Button { row, .. }) = file_event {
+            if let Some(id) = file_rows.get(row).map(|r| r.id.clone()) {
+                self.add_doc_material_to_library(&id);
+            }
+        }
+    }
+
+    fn matlib_rows(&self, has_sel: bool) -> Vec<DefRow> {
         // 先算好顯示資料，視窗 closure 內只收集點擊
-        let lib_rows: Vec<DefRow> = self
+        self
             .matlib
             .lib
             .materials
@@ -717,8 +911,11 @@ impl App {
                     uses: Vec::new(),
                 }
             })
-            .collect();
-        let file_rows: Vec<DefRow> = self
+            .collect()
+    }
+
+    fn matlib_file_rows(&self) -> Vec<DefRow> {
+        self
             .session
             .doc
             .custom_materials
@@ -751,161 +948,7 @@ impl App {
                     uses: Vec::new(),
                 }
             })
-            .collect();
-        let lib_texts = DefTexts {
-            heading: None,
-            empty: self.tr("panel.matlib.empty").to_owned(),
-            empty_hint: self.tr("panel.matlib.empty_hint").to_owned(),
-            delete_use: String::new(),
-            use_prefix: None,
-            uses_empty: String::new(),
-        };
-        let file_texts = DefTexts {
-            heading: Some(self.tr("panel.matlib.file_title").to_owned()),
-            empty: self.tr("panel.matlib.file_empty").to_owned(),
-            empty_hint: self.tr("panel.matlib.file_hint").to_owned(),
-            delete_use: String::new(),
-            use_prefix: None,
-            uses_empty: String::new(),
-        };
-
-        // 縮圖（底色貼圖），在 closure 外先準備
-        let items: Vec<LibraryMaterial> = self.matlib.lib.materials.clone();
-        let thumbs: Vec<Option<egui::TextureHandle>> =
-            items.iter().map(|it| self.thumb_for(ctx, it)).collect();
-
-        let mut search = std::mem::take(&mut self.matlib.search);
-        let mut file_search = std::mem::take(&mut self.matlib.file_search);
-        let mut lib_event = None;
-        let mut file_event = None;
-        let mut want_import = false;
-        let mut want_export = false;
-        let mut want_merge = false;
-        let title = self.tr("dialog.matlib.title").to_owned();
-        let loading_text = self.tr("panel.matlib.loading").to_owned();
-        let load_failed_text = self.tr("panel.matlib.load_failed").to_owned();
-        let need_sel = self.tr("panel.matlib.apply_need_sel").to_owned();
-        let where_text = if cfg!(target_arch = "wasm32") {
-            self.tr("panel.matlib.where_web").to_owned()
-        } else {
-            self.tr("panel.matlib.where_desktop").to_owned()
-        };
-        let (import_label, export_label, merge_label) = (
-            self.tr("panel.matlib.import").to_owned(),
-            self.tr("panel.matlib.export").to_owned(),
-            self.tr("panel.matlib.merge").to_owned(),
-        );
-        egui::Window::new(title)
-            .id(egui::Id::unique("material_library_window"))
-            .open(&mut open)
-            .default_width(360.0)
-            .default_height(460.0)
-            .resizable(true)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                if !can_edit {
-                    ui.label(
-                        RichText::new(if self.matlib.load_failed {
-                            &load_failed_text
-                        } else {
-                            &loading_text
-                        })
-                        .color(LIGHT_CAD.muted),
-                    );
-                }
-                ui.add_enabled_ui(can_edit, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(RichText::new(&import_label).strong()).clicked() {
-                            want_import = true;
-                        }
-                        if ui.button(&export_label).clicked() {
-                            want_export = true;
-                        }
-                        if ui.button(&merge_label).clicked() {
-                            want_merge = true;
-                        }
-                    });
-                });
-                ui.label(RichText::new(&where_text).size(11.0).color(LIGHT_CAD.muted));
-                if !has_sel {
-                    ui.label(RichText::new(&need_sel).size(11.0).color(LIGHT_CAD.muted));
-                }
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .id_salt("matlib_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.add_enabled_ui(can_edit, |ui| {
-                            lib_event = self.def_list_ui(
-                                ui,
-                                &lib_texts,
-                                &lib_rows,
-                                &mut search,
-                                DefView::Defs,
-                                |ui, i| {
-                                    if let Some(Some(t)) = thumbs.get(i) {
-                                        ui.add(
-                                            egui::Image::new(t)
-                                                .fit_to_exact_size(egui::vec2(40.0, 40.0)),
-                                        );
-                                    }
-                                },
-                            );
-                        });
-                        file_event = self.def_list_ui(
-                            ui,
-                            &file_texts,
-                            &file_rows,
-                            &mut file_search,
-                            DefView::Defs,
-                            |_, _| {},
-                        );
-                    });
-            });
-        self.matlib.search = search;
-        self.matlib.file_search = file_search;
-        self.matlib.open = open;
-
-        if want_import {
-            self.pick_material_import_files();
-        }
-        if want_export {
-            self.export_material_library();
-        }
-        if want_merge {
-            self.pick_library_file_to_merge();
-        }
-        if let Some(DefEvent::Button { row, button }) = lib_event {
-            let Some(item) = items.get(row) else { return };
-            let id = item.material.id.clone();
-            match button {
-                0 => {
-                    if has_sel {
-                        self.apply_library_material(&id, true);
-                    } else {
-                        self.set_err(self.tr("panel.matlib.apply_need_sel").to_owned());
-                    }
-                }
-                1 => {
-                    let m = &item.material;
-                    self.matlib.edit = Some(EditDialog {
-                        id,
-                        name: m.name.clone(),
-                        color_hex: m.display_hex(),
-                        metallic: m.metallic,
-                        roughness: m.roughness,
-                        clearcoat: m.clearcoat,
-                        scale_mm: m.texture_scale_mm,
-                    });
-                }
-                _ => self.matlib.confirm_delete = Some(id),
-            }
-        }
-        if let Some(DefEvent::Button { row, .. }) = file_event {
-            if let Some(id) = file_rows.get(row).map(|r| r.id.clone()) {
-                self.add_doc_material_to_library(&id);
-            }
-        }
+            .collect()
     }
 
     fn material_delete_confirm_ui(&mut self, ctx: &egui::Context) {
@@ -1036,6 +1079,52 @@ impl App {
             return;
         };
         let has_sel = !self.session.selection.is_empty();
+        let labels = self.mat_import_labels(&d);
+        let mut ok = false;
+        let mut cancel = false;
+        let mut slot_changed = false;
+        egui::Window::new(labels.title.clone())
+            .id(egui::Id::unique("mat_import_dialog"))
+            .collapsible(false)
+            .resizable(false)
+            .default_width(660.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.horizontal_top(|ui| {
+                    mat_import_form(ui, &mut d, &labels, has_sel, &mut ok, &mut cancel, &mut slot_changed);
+                    ui.separator();
+                    ui.vertical(|ui| {
+                        ui.set_width(VIEW_PT + 8.0);
+                        if slot_changed {
+                            d.preview.mark_dirty();
+                        }
+                        let files: Vec<(String, PbrSlot)> =
+                            d.files.iter().map(|f| (f.name.clone(), f.slot)).collect();
+                        let keep: Vec<bool> = d.glb.iter().map(|g| g.keep).collect();
+                        let inputs = PreviewInputs {
+                            files: &files,
+                            glb_keep: &keep,
+                            name: &d.name,
+                            scale_mm: d.scale_mm,
+                        };
+                        preview_column(ui, &mut d.preview, &inputs, &d.glb, &labels.pv);
+                    });
+                });
+            });
+        if slot_changed {
+            // 用到的圖變了：重算解析度建議（使用者已選的尺寸不動）
+            d.refresh_advice();
+        }
+        if cancel {
+            return;
+        }
+        self.matlib.import = Some(d);
+        if ok {
+            self.finish_material_import();
+        }
+    }
+
+    fn mat_import_labels(&self, d: &ImportDialog) -> ImportLabels {
         let slot_names: Vec<(PbrSlot, String)> = PbrSlot::ALL
             .iter()
             .map(|s| {
@@ -1046,47 +1135,7 @@ impl App {
                 )
             })
             .collect();
-        let slot_label = |s: PbrSlot| {
-            slot_names
-                .iter()
-                .find(|(x, _)| *x == s)
-                .map(|(_, n)| n.clone())
-                .unwrap_or_default()
-        };
-        let max = geom::texture::MAX_TEXTURE_DIM.to_string();
-        let advice_lines: Vec<(String, bool)> = match d.advice {
-            Some(a) => {
-                let mut v = vec![(
-                    self.tr_args(
-                        "dialog.mat_import.largest",
-                        &[("w", &a.width.to_string()), ("h", &a.height.to_string())],
-                    ),
-                    false,
-                )];
-                if a.over_limit {
-                    v.push((
-                        self.tr_args("dialog.mat_import.advice_over", &[("max", &max)]),
-                        true,
-                    ));
-                } else {
-                    v.push((
-                        self.tr_args("dialog.mat_import.advice_ok", &[("max", &max)]),
-                        false,
-                    ));
-                }
-                if a.low {
-                    v.push((self.tr("dialog.mat_import.advice_low").to_owned(), true));
-                }
-                if a.non_square {
-                    v.push((
-                        self.tr("dialog.mat_import.advice_non_square").to_owned(),
-                        true,
-                    ));
-                }
-                v
-            }
-            None => Vec::new(),
-        };
+        let advice_lines = self.mat_import_advice(d);
         let size_label = |n: u32| -> String {
             let base = if n == 0 {
                 self.tr("dialog.mat_import.size_keep").to_owned()
@@ -1139,146 +1188,45 @@ impl App {
             hint: t("dialog.mat_import.preview_hint"),
             images: t("dialog.mat_import.preview_images"),
         };
-        let mut ok = false;
-        let mut cancel = false;
-        let mut slot_changed = false;
-        egui::Window::new(title)
-            .id(egui::Id::unique("mat_import_dialog"))
-            .collapsible(false)
-            .resizable(false)
-            .default_width(660.0)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_max_width(430.0);
-                        if !d.files.is_empty() {
-                            ui.horizontal(|ui| {
-                                ui.label(&name_l);
-                                ui.text_edit_singleline(&mut d.name);
-                            });
-                            ui.add_space(4.0);
-                            ui.label(RichText::new(&files_l).strong());
-                            egui::Grid::new("mat_import_files")
-                                .num_columns(3)
-                                .spacing([8.0, 4.0])
-                                .striped(true)
-                                .show(ui, |ui| {
-                                    for (i, f) in d.files.iter_mut().enumerate() {
-                                        ui.label(&f.name);
-                                        let advice =
-                                            material_lib::resolution_advice(f.size.0, f.size.1);
-                                        let size_text = format!("{}×{}", f.size.0, f.size.1);
-                                        let warn = advice.over_limit || advice.low;
-                                        ui.label(RichText::new(size_text).color(if warn {
-                                            WARN
-                                        } else {
-                                            LIGHT_CAD.text
-                                        }));
-                                        egui::ComboBox::from_id_salt(("mat_slot", i))
-                                            .selected_text(slot_label(f.slot))
-                                            .width(130.0)
-                                            .show_ui(ui, |ui| {
-                                                for (s, n) in &slot_names {
-                                                    if ui
-                                                        .selectable_value(&mut f.slot, *s, n)
-                                                        .changed()
-                                                    {
-                                                        slot_changed = true;
-                                                    }
-                                                }
-                                            });
-                                        ui.end_row();
-                                    }
-                                });
-                        }
-                        if !d.glb.is_empty() {
-                            ui.add_space(4.0);
-                            ui.label(RichText::new(&glb_l).strong());
-                            for (g, detail) in d.glb.iter_mut().zip(&glb_detail) {
-                                ui.horizontal(|ui| {
-                                    if ui.checkbox(&mut g.keep, &g.item.material.name).changed() {
-                                        slot_changed = true;
-                                    }
-                                    ui.label(
-                                        RichText::new(detail).size(11.0).color(LIGHT_CAD.muted),
-                                    );
-                                });
-                            }
-                        }
-                        if let Some(s) = &skipped {
-                            ui.label(RichText::new(s).size(11.0).color(LIGHT_CAD.muted));
-                        }
-                        ui.add_space(6.0);
-                        ui.label(RichText::new(&res_l).strong());
-                        for (line, warn) in &advice_lines {
-                            ui.label(RichText::new(line).size(11.5).color(if *warn {
-                                WARN
-                            } else {
-                                LIGHT_CAD.muted
-                            }));
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            for (n, label) in &size_labels {
-                                ui.radio_value(&mut d.max_dim, *n, label);
-                            }
-                        });
-                        ui.add_space(4.0);
-                        if !d.files.is_empty() {
-                            ui.horizontal(|ui| {
-                                ui.label(&scale_l);
-                                ui.add(
-                                    egui::Slider::new(&mut d.scale_mm, 5.0..=1000.0)
-                                        .logarithmic(true),
-                                );
-                            });
-                        }
-                        ui.add_enabled(
-                            has_sel,
-                            egui::Checkbox::new(&mut d.apply_to_selection, &apply_l),
-                        );
-                        if let Some(e) = &d.error {
-                            ui.colored_label(LIGHT_CAD.err_red, e);
-                        }
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            if ui.button(RichText::new(&ok_l).strong()).clicked() {
-                                ok = true;
-                            }
-                            if ui.button(&cancel_l).clicked() {
-                                cancel = true;
-                            }
-                        });
-                    });
-                    ui.separator();
-                    ui.vertical(|ui| {
-                        ui.set_width(VIEW_PT + 8.0);
-                        if slot_changed {
-                            d.preview.mark_dirty();
-                        }
-                        let files: Vec<(String, PbrSlot)> =
-                            d.files.iter().map(|f| (f.name.clone(), f.slot)).collect();
-                        let keep: Vec<bool> = d.glb.iter().map(|g| g.keep).collect();
-                        let inputs = PreviewInputs {
-                            files: &files,
-                            glb_keep: &keep,
-                            name: &d.name,
-                            scale_mm: d.scale_mm,
-                        };
-                        preview_column(ui, &mut d.preview, &inputs, &d.glb, &pv);
-                    });
-                });
-            });
-        if slot_changed {
-            // 用到的圖變了：重算解析度建議（使用者已選的尺寸不動）
-            d.refresh_advice();
-        }
-        if cancel {
-            return;
-        }
-        self.matlib.import = Some(d);
-        if ok {
-            self.finish_material_import();
+        ImportLabels { slot_names, advice_lines, size_labels, title, name_l,
+            files_l, res_l, scale_l, apply_l, ok_l, cancel_l, skipped, glb_l,
+            glb_detail, pv }
+    }
+
+    fn mat_import_advice(&self, d: &ImportDialog) -> Vec<(String, bool)> {
+        let max = geom::texture::MAX_TEXTURE_DIM.to_string();
+        match d.advice {
+            Some(a) => {
+                let mut v = vec![(
+                    self.tr_args(
+                        "dialog.mat_import.largest",
+                        &[("w", &a.width.to_string()), ("h", &a.height.to_string())],
+                    ),
+                    false,
+                )];
+                if a.over_limit {
+                    v.push((
+                        self.tr_args("dialog.mat_import.advice_over", &[("max", &max)]),
+                        true,
+                    ));
+                } else {
+                    v.push((
+                        self.tr_args("dialog.mat_import.advice_ok", &[("max", &max)]),
+                        false,
+                    ));
+                }
+                if a.low {
+                    v.push((self.tr("dialog.mat_import.advice_low").to_owned(), true));
+                }
+                if a.non_square {
+                    v.push((
+                        self.tr("dialog.mat_import.advice_non_square").to_owned(),
+                        true,
+                    ));
+                }
+                v
+            }
+            None => Vec::new(),
         }
     }
 }
@@ -1479,4 +1427,153 @@ mod tests {
         assert!(read_library_file(&path).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// 材質庫視窗的預取標籤（Window closure 內不借 self 取字）。
+struct MatlibLabels {
+    title: String,
+    loading_text: String,
+    load_failed_text: String,
+    need_sel: String,
+    where_text: String,
+    import_label: String,
+    export_label: String,
+    merge_label: String,
+}
+
+/// 匯入對話框的預取標籤（Window closure 內不借 self）。
+struct ImportLabels {
+    slot_names: Vec<(PbrSlot, String)>,
+    advice_lines: Vec<(String, bool)>,
+    size_labels: Vec<(u32, String)>,
+    title: String,
+    name_l: String,
+    files_l: String,
+    res_l: String,
+    scale_l: String,
+    apply_l: String,
+    ok_l: String,
+    cancel_l: String,
+    skipped: Option<String>,
+    glb_l: String,
+    glb_detail: Vec<String>,
+    pv: PreviewLabels,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mat_import_form(
+    ui: &mut egui::Ui, d: &mut ImportDialog, labels: &ImportLabels,
+    has_sel: bool, ok: &mut bool, cancel: &mut bool, slot_changed: &mut bool,
+) {
+    ui.vertical(|ui| {
+        ui.set_max_width(430.0);
+        mat_import_files(ui, d, labels, slot_changed);
+        ui.add_space(6.0);
+        ui.label(RichText::new(&labels.res_l).strong());
+        for (line, warn) in &labels.advice_lines {
+            ui.label(RichText::new(line).size(11.5).color(if *warn {
+                WARN
+            } else {
+                LIGHT_CAD.muted
+            }));
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (n, label) in &labels.size_labels {
+                ui.radio_value(&mut d.max_dim, *n, label);
+            }
+        });
+        ui.add_space(4.0);
+        if !d.files.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(&labels.scale_l);
+                ui.add(
+                    egui::Slider::new(&mut d.scale_mm, 5.0..=1000.0)
+                        .logarithmic(true),
+                );
+            });
+        }
+        ui.add_enabled(
+            has_sel,
+            egui::Checkbox::new(&mut d.apply_to_selection, &labels.apply_l),
+        );
+        if let Some(e) = &d.error {
+            ui.colored_label(LIGHT_CAD.err_red, e);
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui.button(RichText::new(&labels.ok_l).strong()).clicked() {
+                *ok = true;
+            }
+            if ui.button(&labels.cancel_l).clicked() {
+                *cancel = true;
+            }
+        });
+    });
+}
+
+fn mat_import_files(
+    ui: &mut egui::Ui, d: &mut ImportDialog, labels: &ImportLabels,
+    slot_changed: &mut bool,
+) {
+    let slot_label = |s: PbrSlot| {
+        labels.slot_names.iter().find(|(x, _)| *x == s)
+            .map(|(_, n)| n.clone()).unwrap_or_default()
+    };
+        if !d.files.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(&labels.name_l);
+                ui.text_edit_singleline(&mut d.name);
+            });
+            ui.add_space(4.0);
+            ui.label(RichText::new(&labels.files_l).strong());
+            egui::Grid::new("mat_import_files")
+                .num_columns(3)
+                .spacing([8.0, 4.0])
+                .striped(true)
+                .show(ui, |ui| {
+                    for (i, f) in d.files.iter_mut().enumerate() {
+                        ui.label(&f.name);
+                        let advice =
+                            material_lib::resolution_advice(f.size.0, f.size.1);
+                        let size_text = format!("{}×{}", f.size.0, f.size.1);
+                        let warn = advice.over_limit || advice.low;
+                        ui.label(RichText::new(size_text).color(if warn {
+                            WARN
+                        } else {
+                            LIGHT_CAD.text
+                        }));
+                        egui::ComboBox::from_id_salt(("mat_slot", i))
+                            .selected_text(slot_label(f.slot))
+                            .width(130.0)
+                            .show_ui(ui, |ui| {
+                                for (s, n) in &labels.slot_names {
+                                    if ui
+                                        .selectable_value(&mut f.slot, *s, n)
+                                        .changed()
+                                    {
+                                        *slot_changed = true;
+                                    }
+                                }
+                            });
+                        ui.end_row();
+                    }
+                });
+        }
+        if !d.glb.is_empty() {
+            ui.add_space(4.0);
+            ui.label(RichText::new(&labels.glb_l).strong());
+            for (g, detail) in d.glb.iter_mut().zip(&labels.glb_detail) {
+                ui.horizontal(|ui| {
+                    if ui.checkbox(&mut g.keep, &g.item.material.name).changed() {
+                        *slot_changed = true;
+                    }
+                    ui.label(
+                        RichText::new(detail).size(11.0).color(LIGHT_CAD.muted),
+                    );
+                });
+            }
+        }
+        if let Some(s) = &labels.skipped {
+            ui.label(RichText::new(s).size(11.0).color(LIGHT_CAD.muted));
+        }
 }
