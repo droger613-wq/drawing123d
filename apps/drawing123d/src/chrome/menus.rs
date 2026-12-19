@@ -83,7 +83,7 @@ impl App {
         }
     }
 
-    fn file_menu_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) -> Option<Act {
+    fn file_menu_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) -> Option<Act> {
         for (icon, label, hint, act) in [
             ("new", "menu.file.new", "", Act::NewDoc),
             ("open", "menu.file.open", "", Act::Open),
@@ -264,7 +264,7 @@ impl App {
         }
     }
 
-    fn visibility_menu_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) -> Option<Act {
+    fn visibility_menu_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) -> Option<Act> {
         let has_sel = !self.session.selection.is_empty();
         let has_hidden = self.session.doc.nodes.iter().any(|n| n.hidden());
         if menu_row(
