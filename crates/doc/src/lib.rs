@@ -32,7 +32,7 @@ pub(crate) use holes::{apply_holes, apply_shared_holes, clone_holes_fresh,
                        clone_shared_holes_fresh, entities_bbox_center,
                        transform_hole, transform_shared_hole,
                        translate_entities};
-pub(crate) use node::{bool_name_key, is_false, is_zero};
+pub(crate) use node::{NODE_AUTO_KEYS, bool_name_key, is_false, is_zero};
 
 use crate::annot::Annotation;
 use geom::{CustomMaterial, LengthUnit, Quat, StoredTexture, Transform, Vec2, Vec3};
@@ -50,7 +50,7 @@ use std::collections::HashSet;
 
 pub const DEFAULT_COLOR: &str = "#8aa4c2";
 
-static ID_SEQ: AtomicU64 = AtomicU64::new(1);
+pub(crate) static ID_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub fn new_id(prefix: &str) -> String {
     let n = ID_SEQ.fetch_add(1, Ordering::Relaxed);

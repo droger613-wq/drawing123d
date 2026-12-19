@@ -360,7 +360,7 @@ impl Doc {
     /// 收集全部可爆炸實例（組裝實例＋零件庫 Instance，遞迴群組）與其
     /// 世界位置。隱藏中的也收集，讓爆炸中心不因隱藏／顯示而跳動；
     /// 孤兒 Instance（零件庫條目遺失、flatten 不輸出）不收集。
-    fn explode_items(&self) -> Vec<ExplodeItem> {
+    pub(crate) fn explode_items(&self) -> Vec<ExplodeItem> {
         fn walk(nodes: &[SceneNode], lib: &PartLibrary, parent: DMat4, out: &mut Vec<ExplodeItem>) {
             for n in nodes {
                 let w = parent * t_to_mat(n.transform());
@@ -418,7 +418,7 @@ impl Doc {
     }
 
     /// 各爆炸對象在給定百分比下的位移（key 是實例 id 或一般物件的頂層 id）。
-    fn explode_offsets(&self, percent: f64) -> HashMap<String, DVec3> {
+    pub(crate) fn explode_offsets(&self, percent: f64) -> HashMap<String, DVec3> {
         if !percent.is_finite() || percent <= 0.0 {
             return HashMap::new();
         }

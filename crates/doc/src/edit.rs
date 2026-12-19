@@ -431,7 +431,7 @@ impl Doc {
     /// 以新 id 與新名稱複製節點樹；一起複製的草圖改掛到複製出的宿主上。
     // 複製一律換新 id（節點與孔都是）：id 是引用鍵，重用會讓
     // Instance/孔引用指到錯誤對象；名稱編號也跟著重新配。
-    fn clone_fresh(&mut self, src: &[SceneNode]) -> Vec<SceneNode> {
+    pub(crate) fn clone_fresh(&mut self, src: &[SceneNode]) -> Vec<SceneNode> {
         fn reid(n: &mut SceneNode, map: &mut HashMap<String, String>) {
             let prefix = match n {
                 SceneNode::Solid(_) => "s",

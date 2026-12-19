@@ -34,7 +34,7 @@ impl AutoName {
 /// 載入這類檔案時，非本清單的節點 auto 一律清掉、只留 `name` 裡
 /// 建立當下的實際名稱文字（零件庫等欄位的 `auto` 則由 serde 直接
 /// 忽略未知欄位，同樣只留 `name`），存檔後回到原格式、不壞檔。
-const NODE_AUTO_KEYS: &[&str] = &[
+pub(crate) const NODE_AUTO_KEYS: &[&str] = &[
     "tool.prim_box.label",
     "tool.prim_sphere.label",
     "tool.prim_cylinder.label",

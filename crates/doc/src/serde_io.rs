@@ -5,7 +5,7 @@ use geom::{CustomMaterial, LengthUnit, StoredTexture};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::Ordering;
-use crate::{new_id, HoleFeature, SharedHoleFeature, HoleSpec, PartLibrary, SceneNode, ExplodeOverride, EXPLODE_PERCENT_MAX, Doc, is_zero};
+use crate::{new_id, HoleFeature, SharedHoleFeature, HoleSpec, PartLibrary, SceneNode, ExplodeOverride, EXPLODE_PERCENT_MAX, Doc, is_zero, ID_SEQ, NODE_AUTO_KEYS};
 
 /// 把流水號推到檔內所有 `前綴_號碼` 之後，之後的 `new_id` 不會撞到已載入的物體。
 fn reserve_ids(nodes: &[SceneNode]) {
