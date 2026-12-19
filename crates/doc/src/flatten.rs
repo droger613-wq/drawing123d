@@ -20,6 +20,8 @@ pub const EXPLODE_PERCENT_MAX: f64 = 300.0;
 
 
 impl Doc {
+    // 攤平是唯讀投影：組裝實例現組幾何、孔即時挖好，給顯示與運算用；
+    // 不回寫 Doc，所以爆炸/隱藏等顯示狀態不污染文件本身。
     pub fn flatten(&self, include_hidden: bool) -> Vec<FlatSolid<'_>> {
         fn walk<'a>(
             n: &'a SceneNode,

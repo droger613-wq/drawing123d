@@ -207,6 +207,8 @@ pub struct AssemblyNode {
 }
 
 
+// 節點樹的單一 enum：serde 以 kind 標籤區分，.d123 格式就長這樣；
+// 新增節點種類＝新 variant＋舊檔相容處理，不另開平行樹。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SceneNode {
@@ -340,6 +342,9 @@ pub struct FlatSketch<'a> {
 }
 
 
+// Doc 方法依領域分 impl 區塊散在各檔：這裡是命名、查詢、新增節點；
+// 零件庫在 library.rs、孔在 hole_ops.rs、編輯在 edit.rs、
+// 攤平在 flatten.rs、存讀檔在 serde_io.rs。
 impl Doc {
     pub fn next_name(&mut self, base: &str) -> String {
         let n = self.counters.entry(base.to_owned()).or_insert(0);

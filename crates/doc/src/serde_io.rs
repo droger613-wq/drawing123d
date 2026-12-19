@@ -202,6 +202,8 @@ impl Doc {
     }
 
     /// 載入文件內容；回傳因 id 重複而換號的物體與標註數（舊版存出的檔可能有重複）。
+    // 讀檔的相容層：舊版欄位遷移、id 去重與流水號推進都在這裡收尾，
+    // 讓後續編輯面對的永遠是現行格式；新格式演進也只動這一帶。
     pub fn load_data(&mut self, data: DocData) -> usize {
         self.nodes = data.nodes;
         // 先換成新的標註清單再整理編號；原本整理的是載入前的舊清單，重複的編號沒被修掉
@@ -454,6 +456,8 @@ impl Doc {
     }
 }
 
+// Undo/Redo 用整份 Doc 快照而非操作反演：文件不大、正確性優先；
+// Command 執行前 push 一份，復原就是換回快照。
 #[derive(Clone)]
 pub struct History {
     undo_stack: Vec<String>,

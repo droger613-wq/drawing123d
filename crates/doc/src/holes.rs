@@ -530,6 +530,8 @@ fn through_thread_depth(base: &Geom, position: Vec3, outward: DVec3) -> Option<f
     (need.is_finite() && need > 0.0).then_some(need)
 }
 
+// 孔不烘進存檔幾何：攤平顯示/運算時才即時挖，改規格或移孔位
+// 不必重建實體；刀具形狀由 HoleSpec 推導（見 thread.rs）。
 /// 把宿主的螺孔套到基礎幾何上：`Geom::Bool(Cut, [[base], [刀具…]])`。
 /// 刀具參數與矩陣都進 `geom_key`，所以改規格、換規格、移動孔都會讓
 /// 網格快取正確失效；沒有孔的 Instance 維持原本共用 proto 的 Imported 幾何。

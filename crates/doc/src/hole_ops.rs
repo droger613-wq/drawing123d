@@ -5,6 +5,8 @@ use geom::sketch_constraints::SketchConstraint;
 use glam::{DMat4, DVec3};
 use crate::{new_id, HoleDepth, HoleFeature, SharedHole, SharedHoleFeature, SharedHoleTarget, HoleTarget, HoleCountersink, ThreadProfile, HoleSpec, SceneNode, Doc, translate_entities, entities_bbox_center, transform_hole, transform_shared_hole};
 
+// 孔分三層：HoleSpec 是共用規格定義、HoleFeature 是某實體上的一顆孔、
+// SharedHole 是跨實體共用的打孔定義；改定義會連動所有引用處。
 impl Doc {
     // ---------- 編輯零件場景的孔存回（0.23.1） ----------
 

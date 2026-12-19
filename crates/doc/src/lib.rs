@@ -142,6 +142,9 @@ pub fn quat_to_euler_deg(q: Quat) -> Vec3 {
 }
 
 
+// Doc 是文件唯一狀態根：節點樹＋零件庫＋孔規格庫＋共用孔定義＋標註。
+// 編輯一律經 session 的 Command 進來（Undo 以整份 Doc 快照為單位），
+// UI 不直接改 Doc 欄位（repo AGENTS.md 耦合規則）。
 #[derive(Clone, Default)]
 pub struct Doc {
     pub nodes: Vec<SceneNode>,

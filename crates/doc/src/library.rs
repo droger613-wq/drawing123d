@@ -42,6 +42,8 @@ pub struct PartLibraryEntry {
     pub shared_holes: Vec<SharedHoleFeature>,
 }
 
+// 零件庫是「定義」層：幾何只存一份，Instance 以 id 引用；
+// 改定義＝所有引用一起變，這是零件庫與一般複製的根本差別。
 /// 零件庫：一個 .d123 檔一份。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PartLibrary {
