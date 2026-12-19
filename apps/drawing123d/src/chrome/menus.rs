@@ -1,6 +1,6 @@
 //! 彈出選單（檔案/顯示/可見性/顏色）。
 
-use super::{PALETTE, Act, Menu, floating_frame};
+use super::{Act, floating_frame};
 use crate::App;
 use crate::PickFilter;
 use egui::Color32;
@@ -16,6 +16,20 @@ use ui_kit::icons::menu_row;
 use viewport::DisplayMode;
 use viewport::RenderBackground;
 use viewport::RenderEnvironment;
+
+const PALETTE: [&str; 15] = [
+    "#8aa4c2", "#d9534f", "#f0ad4e", "#f7e463", "#5cb85c", "#3fb6b2", "#428bca", "#8e6bc4",
+    "#e57fb1", "#7f8c8d", "#ffffff", "#4a4a4a", "#b5835a", "#c0d860", "#2c3e50",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Menu {
+    File,
+    Display,
+    Visibility,
+    Color,
+}
+
 
 impl App {
     // 彈出選單共用一個入口依 Menu 種類分派，

@@ -2,6 +2,9 @@
 //! 拖曳期間 doc 圖元不動，預覽放在 `SketchDrag::last_good`：求解失敗或
 //! Esc 取消只要丟掉預覽就回到拖動前，不需要反向寫入還原；放開時才
 //! 回傳 `SketchDragEnd` 讓呼叫端寫一筆 Command。
+//!
+//! SketchDragKind/SketchDrag/SketchDragEnd 定義在本檔：
+//! 拖曳狀態形狀與求解流程同處，SketchSession 只持有 Option<SketchDrag>。
 
 use geom::sketch::{add2, dist2, dot2, entity_id, nearest_entity, polar2, snap_drag_point, snap_points, sub2, SketchSnapKind};
 use geom::sketch_constraints::{auto_coincident, auto_orientation, find_point_near, solve, solve_pinned, stretch_line, would_conflict, EndPoint, PointRef, SketchConstraint};
@@ -9,7 +12,56 @@ use geom::{SketchEntity};
 use i18n::I18n;
 use glam::{DMat4, DVec3};
 use viewport::subpick::{SketchSnapHit};
-use super::{SketchSession, SketchDragKind, SketchDrag, SketchDragEnd};
+use super::SketchSession;
+
+// ---------------------------------------------------------------------------
+// Stage 5 拖動求解（v0.18）：拖端點即時求解（選 2）＋拖本體放開時求解（選 3）
+// ---------------------------------------------------------------------------
+
+/// 拖曳的三種手勢：抓端點（即時求解）、抓線段邊拉伸、抓其他圖元本體平移。
+#[derive(Clone, Debug)]
+pub enum SketchDragKind {
+    /// 拖某個可參照點（Line 端點、Circle／Arc 圓心、Arc 端點）。
+    Endpoint(PointRef),
+    /// 拖線段本體沿邊方向拉伸：抓取點較近的那端移動、另一端固定，
+    /// 邊長隨拖曳的沿邊位移增減（垂直位移不移動線段）。
+    Edge { entity_id: String, moving: EndPoint },
+    /// 拖某個圖元本體（非端點、非線段），整顆平移。
+    Body { entity_id: String },
+}
+
+/// 一次草圖拖曳的狀態。`backup` 是拖動前的圖元（undo 一次回到這裡）；
+/// `last_good` 是目前預覽／上一個求解收斂的狀態（端點拖曳每步都解過，
+/// 本體拖曳放開前只是平移後的預覽、還沒解過）。
+#[derive(Clone, Debug)]
+pub struct SketchDrag {
+    pub kind: SketchDragKind,
+    pub backup: Vec<SketchEntity>,
+    pub last_good: Vec<SketchEntity>,
+    pub start_local: [f64; 2],
+    /// 本體拖曳的吸附錨點（拖動起點對應的參考點）：抓到被拖圖元的端點／
+    /// 圓心／中點就用那個點，否則就是抓取點本身（`start_local`）。拖曳中錨點
+    /// 的當前位置（`body_anchor + 總位移`）過吸附，位移量以吸附後的差值為準。
+    /// 端點拖曳不用這個欄位（填 `start_local` 佔位）。
+    pub body_anchor: [f64; 2],
+    /// 同一次拖曳內求解失敗的 toast 只跳一次（成功一步後重置，可再跳）。
+    pub failed_toast_shown: bool,
+}
+
+/// 拖曳放開時的結果：只有 `Commit` 需要寫一個 Command。
+#[derive(Clone, Debug)]
+pub enum SketchDragEnd {
+    /// 沒動（或拖回原位），什麼都不寫。
+    NoChange,
+    /// 寫這一組圖元（一個 `Command::SetSketchEntities`，undo 一次回到拖動前）。
+    Commit(Vec<SketchEntity>),
+    /// 邊拉伸放開：寫一個 `Command::StretchSketchEdge`（圖元＋尺寸約束
+    /// 同步一起寫、undo 一次回到拖動前），邊長以預覽的最終長度為準。
+    CommitEdge { entity_id: String, length: f64, moving: EndPoint },
+    /// 放開時求解失敗：已還原拖動前狀態，附 toast 文字。
+    Failed(String),
+}
+
 
 impl SketchSession {
     /// 拖曳中有沒有正在顯示的預覽圖元（`build_overlays` 用它取代 doc 圖元顯示）。

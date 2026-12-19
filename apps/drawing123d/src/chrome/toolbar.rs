@@ -1,6 +1,6 @@
 //! 上方分類工具列、右側視角控制列與右下角吸附欄位。
 
-use super::{TOOLBAR_HEIGHT, NAVBAR_TOP_OFFSET, SNAP_FIELDS_RESERVE, NAVBAR_MIN_HEIGHT, Act, Menu, ShotDialog, SHOT_MIN, SHOT_MAX, floating_frame, vertical_gradient, group_separator};
+use super::{TOOLBAR_HEIGHT, NAVBAR_TOP_OFFSET, SNAP_FIELDS_RESERVE, NAVBAR_MIN_HEIGHT, Act, Menu, ShotDialog, SHOT_MIN, SHOT_MAX, floating_frame, group_separator};
 use crate::App;
 use egui::Color32;
 use egui::Context;
@@ -22,6 +22,18 @@ use ui_kit::num_field_unit;
 use viewport::DisplayMode;
 use viewport::RenderBackground;
 use viewport_egui::NavMode;
+
+fn vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    ui.painter().add(mesh);
+}
+
 
 impl App {
     /// 上方工具列。
