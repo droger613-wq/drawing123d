@@ -543,6 +543,83 @@ fn light_view_proj(center: Vec3, radius: f32) -> Mat4 {
     proj * view
 }
 
+/// `new_with_samples` 分段建立的資源群組：各 helper 回傳一組，
+/// 最後在 `new_with_samples` 組成 `Self`（建立順序與拆分前相同）。
+struct UniformParts {
+    cam_buf: wgpu::Buffer,
+    cam_bgl: wgpu::BindGroupLayout,
+    cam_bg: wgpu::BindGroup,
+    inst_stride: u32,
+    inst_buf: wgpu::Buffer,
+    inst_cap: usize,
+    inst_bg: wgpu::BindGroup,
+    inst_bgl: wgpu::BindGroupLayout,
+}
+
+struct LayoutParts {
+    sky: wgpu::PipelineLayout,
+    scene: wgpu::PipelineLayout,
+    env_bgl: wgpu::BindGroupLayout,
+    mat_bgl: wgpu::BindGroupLayout,
+    mesh: wgpu::PipelineLayout,
+    sky_env: wgpu::PipelineLayout,
+}
+
+struct ScenePipelines {
+    sky: wgpu::RenderPipeline,
+    mesh: wgpu::RenderPipeline,
+    trans_mesh: wgpu::RenderPipeline,
+    edge: wgpu::RenderPipeline,
+    mask_occluded: wgpu::RenderPipeline,
+    mask_visible: wgpu::RenderPipeline,
+    gizmo: wgpu::RenderPipeline,
+    gizmo_alpha: wgpu::RenderPipeline,
+}
+
+struct OverlayPipelines {
+    flat_hi: wgpu::RenderPipeline,
+    thick_depth: wgpu::RenderPipeline,
+    thick_overlay: wgpu::RenderPipeline,
+    point_depth: wgpu::RenderPipeline,
+    point_overlay: wgpu::RenderPipeline,
+}
+
+struct PostParts {
+    blit_bgl: wgpu::BindGroupLayout,
+    blit_sampler: wgpu::Sampler,
+    depth_sampler: wgpu::Sampler,
+    shadow_sampler: wgpu::Sampler,
+    blit_pipeline: wgpu::RenderPipeline,
+    ssao_bgl: wgpu::BindGroupLayout,
+    ssao_pipeline: wgpu::RenderPipeline,
+}
+
+struct PreviewParts {
+    shadow_pipeline: wgpu::RenderPipeline,
+    gbuffer_pipeline: wgpu::RenderPipeline,
+    shadow_view: wgpu::TextureView,
+    env_tex: wgpu::Texture,
+    env_bg: wgpu::BindGroup,
+    mat_sampler: wgpu::Sampler,
+    mat_dummy_bg: wgpu::BindGroup,
+}
+
+/// `prepare` 一幀的旗標（寫相機 uniform 時一併算好，pass 階段共用）。
+struct FrameState {
+    any_selected: bool,
+    shadow_on: bool,
+    ssao_on: bool,
+}
+
+/// `prepare` 上傳的疊加幾何數量（pass 階段 draw 範圍用）。
+struct OverlayCounts {
+    flat: u32,
+    depth_line: u32,
+    overlay_line: u32,
+    depth_pt: u32,
+    overlay_pt: u32,
+}
+
 impl GpuViewport {
     pub fn new(device: &wgpu::Device, egui_target_format: wgpu::TextureFormat) -> Self {
         Self::new_with_samples(device, egui_target_format, MSAA_SAMPLES)
@@ -562,7 +639,71 @@ impl GpuViewport {
             label: Some("d123_viewport_shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
+        let uniforms = Self::create_uniforms(device);
+        let layouts = Self::create_layouts(device, &uniforms.cam_bgl, &uniforms.inst_bgl);
+        let scene = Self::create_scene_pipelines(device, &shader, &layouts, sample_count);
+        let overlay = Self::create_overlay_pipelines(device, &shader, &layouts.sky, sample_count);
+        let (flat_buf, flat_cap, thick_buf, thick_cap, point_buf, point_cap) =
+            Self::create_dyn_buffers(device);
+        let post = Self::create_post_parts(device, &shader, &uniforms.cam_bgl, egui_target_format);
+        let preview = Self::create_preview_parts(device, &shader, &layouts, &post.shadow_sampler);
+        let gizmo_meshes = GizmoMeshSet::new(device);
 
+        Self {
+            sample_count,
+            target_format: egui_target_format,
+            sky_pipeline: scene.sky,
+            mesh_pipeline: scene.mesh,
+            trans_mesh_pipeline: scene.trans_mesh,
+            edge_pipeline: scene.edge,
+            mask_occluded_pipeline: scene.mask_occluded,
+            mask_visible_pipeline: scene.mask_visible,
+            gizmo_pipeline: scene.gizmo,
+            gizmo_alpha_pipeline: scene.gizmo_alpha,
+            flat_hi_pipeline: overlay.flat_hi,
+            thick_line_depth_pipeline: overlay.thick_depth,
+            thick_line_overlay_pipeline: overlay.thick_overlay,
+            point_depth_pipeline: overlay.point_depth,
+            point_overlay_pipeline: overlay.point_overlay,
+            blit_pipeline: post.blit_pipeline,
+            shadow_pipeline: preview.shadow_pipeline,
+            gbuffer_pipeline: preview.gbuffer_pipeline,
+            ssao_pipeline: post.ssao_pipeline,
+            cam_buf: uniforms.cam_buf,
+            cam_bg: uniforms.cam_bg,
+            inst_stride: uniforms.inst_stride,
+            inst_buf: uniforms.inst_buf,
+            inst_cap: uniforms.inst_cap,
+            inst_bg: uniforms.inst_bg,
+            inst_bgl: uniforms.inst_bgl,
+            flat_buf,
+            flat_cap,
+            thick_buf,
+            thick_cap,
+            point_buf,
+            point_cap,
+            blit_bgl: post.blit_bgl,
+            blit_sampler: post.blit_sampler,
+            depth_sampler: post.depth_sampler,
+            shadow_sampler: post.shadow_sampler,
+            ssao_bgl: post.ssao_bgl,
+            env_tex: preview.env_tex,
+            env_bg: preview.env_bg,
+            env_current: None,
+            shadow_view: preview.shadow_view,
+            mat_bgl: layouts.mat_bgl,
+            mat_sampler: preview.mat_sampler,
+            mat_dummy_bg: preview.mat_dummy_bg,
+            mat_cache: HashMap::new(),
+            gizmo_meshes,
+            targets: None,
+            meshes: HashMap::new(),
+        }
+    }
+
+    /// cam/inst uniform buffer 與 bind group：inst 用 dynamic offset，
+    /// 一個 buffer 容納所有實體與 gizmo 的 uniform，stride 對齊裝置下限。
+    fn create_uniforms(device: &wgpu::Device) -> UniformParts {
         let cam_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d123_cam_buf"),
             size: std::mem::size_of::<CameraUniform>() as u64,
@@ -618,19 +759,65 @@ impl GpuViewport {
             }],
         });
         let inst_bg = Self::make_inst_bg(device, &inst_bgl, &inst_buf);
+        UniformParts {
+            cam_buf,
+            cam_bgl,
+            cam_bg,
+            inst_stride,
+            inst_buf,
+            inst_cap,
+            inst_bg,
+            inst_bgl,
+        }
+    }
 
+    fn create_layouts(
+        device: &wgpu::Device,
+        cam_bgl: &wgpu::BindGroupLayout,
+        inst_bgl: &wgpu::BindGroupLayout,
+    ) -> LayoutParts {
         let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d123_sky_layout"),
-            bind_group_layouts: &[Some(&cam_bgl)],
+            bind_group_layouts: &[Some(cam_bgl)],
             immediate_size: 0,
         });
         let scene_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d123_scene_layout"),
-            bind_group_layouts: &[Some(&cam_bgl), Some(&inst_bgl)],
+            bind_group_layouts: &[Some(cam_bgl), Some(inst_bgl)],
             immediate_size: 0,
         });
         // 程序 IBL cubemap（group2 給 mesh、group1 給 sky 背景）
-        let env_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let env_bgl = Self::create_env_bgl(device);
+        // 材質貼圖五槽位（0.3 階段 C，group3）：base/metallic-roughness/
+        // normal/emissive/occlusion＋共用取樣器（repeat 平鋪）
+        let mat_bgl = Self::create_mat_bgl(device);
+        let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d123_mesh_layout"),
+            bind_group_layouts: &[
+                Some(cam_bgl),
+                Some(inst_bgl),
+                Some(&env_bgl),
+                Some(&mat_bgl),
+            ],
+            immediate_size: 0,
+        });
+        let sky_env_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("d123_sky_env_layout"),
+            bind_group_layouts: &[Some(cam_bgl), Some(&env_bgl)],
+            immediate_size: 0,
+        });
+        LayoutParts {
+            sky: sky_layout,
+            scene: scene_layout,
+            env_bgl,
+            mat_bgl,
+            mesh: mesh_layout,
+            sky_env: sky_env_layout,
+        }
+    }
+
+    fn create_env_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("d123_env_bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -672,10 +859,11 @@ impl GpuViewport {
                     count: None,
                 },
             ],
-        });
-        // 材質貼圖五槽位（0.3 階段 C，group3）：base/metallic-roughness/
-        // normal/emissive/occlusion＋共用取樣器（repeat 平鋪）
-        let mat_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        })
+    }
+
+    fn create_mat_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("d123_mat_bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -735,23 +923,17 @@ impl GpuViewport {
                     count: None,
                 },
             ],
-        });
-        let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("d123_mesh_layout"),
-            bind_group_layouts: &[
-                Some(&cam_bgl),
-                Some(&inst_bgl),
-                Some(&env_bgl),
-                Some(&mat_bgl),
-            ],
-            immediate_size: 0,
-        });
-        let sky_env_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("d123_sky_env_layout"),
-            bind_group_layouts: &[Some(&cam_bgl), Some(&env_bgl)],
-            immediate_size: 0,
-        });
+        })
+    }
 
+    /// 場景管線群（天空／實體／邊線／選取遮罩／gizmo）：共用同一份
+    /// offscreen depth 狀態與頂點佈局描述，差異只在 shader 入口與混合／深度比較。
+    fn create_scene_pipelines(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layouts: &LayoutParts,
+        sample_count: u32,
+    ) -> ScenePipelines {
         let offscreen_depth = wgpu::DepthStencilState {
             format: wgpu::TextureFormat::Depth32Float,
             depth_write_enabled: Some(true),
@@ -770,12 +952,46 @@ impl GpuViewport {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
         };
+        let sky = Self::sky_pipeline(
+            device, shader, &layouts.sky_env, sample_count, &offscreen_depth);
+        let mesh = Self::mesh_pipeline(
+            device, shader, &layouts.mesh, sample_count, &offscreen_depth, &mesh_vb_layout);
+        let trans_mesh = Self::trans_mesh_pipeline(
+            device, shader, &layouts.mesh, sample_count, &offscreen_depth, &mesh_vb_layout);
+        let edge = Self::edge_pipeline(
+            device, shader, &layouts.scene, sample_count, &offscreen_depth);
+        let mask_occluded = Self::mask_occluded_pipeline(
+            device, shader, &layouts.scene, sample_count, &offscreen_depth, &mesh_vb_layout);
+        let mask_visible = Self::mask_visible_pipeline(
+            device, shader, &layouts.scene, sample_count, &offscreen_depth, &mesh_vb_layout);
+        let gizmo = Self::gizmo_pipeline(
+            device, shader, &layouts.scene, sample_count, &offscreen_depth, &gizmo_vb_layout);
+        let gizmo_alpha = Self::gizmo_alpha_pipeline(
+            device, shader, &layouts.scene, sample_count, &offscreen_depth, gizmo_vb_layout);
+        ScenePipelines {
+            sky,
+            mesh,
+            trans_mesh,
+            edge,
+            mask_occluded,
+            mask_visible,
+            gizmo,
+            gizmo_alpha,
+        }
+    }
 
-        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    fn sky_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_sky_pipeline"),
-            layout: Some(&sky_env_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_sky"),
                 buffers: &[],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -788,7 +1004,7 @@ impl GpuViewport {
                 alpha_to_coverage_enabled: false,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_sky"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -799,13 +1015,22 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
 
-        let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    fn mesh_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+        mesh_vb_layout: &wgpu::VertexBufferLayout<'_>,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_mesh_pipeline"),
-            layout: Some(&mesh_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_mesh"),
                 buffers: &[Some(mesh_vb_layout.clone())],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -822,7 +1047,7 @@ impl GpuViewport {
                 alpha_to_coverage_enabled: false,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_mesh"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -833,13 +1058,22 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
 
-        let trans_mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    fn trans_mesh_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+        mesh_vb_layout: &wgpu::VertexBufferLayout<'_>,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_trans_mesh_pipeline"),
-            layout: Some(&mesh_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_mesh"),
                 buffers: &[Some(mesh_vb_layout.clone())],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -859,7 +1093,7 @@ impl GpuViewport {
                 alpha_to_coverage_enabled: false,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_mesh"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -870,13 +1104,21 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
 
-        let edge_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    fn edge_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_edge_pipeline"),
-            layout: Some(&scene_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_edge"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: 12,
@@ -900,7 +1142,7 @@ impl GpuViewport {
                 alpha_to_coverage_enabled: false,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_edge"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -911,91 +1153,116 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
 
-        let mask_occluded_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("d123_mask_occluded_pipeline"),
-                layout: Some(&scene_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_mask"),
-                    buffers: &[Some(mesh_vb_layout.clone())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    ..offscreen_depth.clone()
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_mask_occluded"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: OFFSCREEN_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::RED,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-
-        let mask_visible_pipeline =
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("d123_mask_visible_pipeline"),
-                layout: Some(&scene_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_mask"),
-                    buffers: &[Some(mesh_vb_layout.clone())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    ..offscreen_depth.clone()
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_mask_visible"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: OFFSCREEN_FORMAT,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::GREEN,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-
-        let gizmo_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("d123_gizmo_pipeline"),
-            layout: Some(&scene_layout),
+    fn mask_occluded_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+        mesh_vb_layout: &wgpu::VertexBufferLayout<'_>,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("d123_mask_occluded_pipeline"),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
+                entry_point: Some("vs_mask"),
+                buffers: &[Some(mesh_vb_layout.clone())],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                ..offscreen_depth.clone()
+            }),
+            multisample: wgpu::MultisampleState {
+                count: sample_count,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_mask_occluded"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: OFFSCREEN_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::RED,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    fn mask_visible_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+        mesh_vb_layout: &wgpu::VertexBufferLayout<'_>,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("d123_mask_visible_pipeline"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_mask"),
+                buffers: &[Some(mesh_vb_layout.clone())],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                ..offscreen_depth.clone()
+            }),
+            multisample: wgpu::MultisampleState {
+                count: sample_count,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_mask_visible"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: OFFSCREEN_FORMAT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::GREEN,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    fn gizmo_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+        gizmo_vb_layout: &wgpu::VertexBufferLayout<'_>,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("d123_gizmo_pipeline"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
                 entry_point: Some("vs_gizmo"),
                 buffers: &[Some(gizmo_vb_layout.clone())],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -1012,7 +1279,7 @@ impl GpuViewport {
                 alpha_to_coverage_enabled: false,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_gizmo"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -1023,13 +1290,22 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
 
-        let gizmo_alpha_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    fn gizmo_alpha_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+        gizmo_vb_layout: wgpu::VertexBufferLayout<'_>,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_gizmo_alpha_pipeline"),
-            layout: Some(&scene_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_gizmo"),
                 buffers: &[Some(gizmo_vb_layout)],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -1049,7 +1325,7 @@ impl GpuViewport {
                 alpha_to_coverage_enabled: false,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_gizmo"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -1060,13 +1336,72 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
 
-        let flat_hi_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    fn create_overlay_pipelines(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        sky_layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+    ) -> OverlayPipelines {
+        let offscreen_depth = wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        };
+        let flat_hi = Self::flat_hi_pipeline(
+            device, shader, sky_layout, sample_count, &offscreen_depth);
+        let thick_vb_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<ThickLineGpu>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3,
+                1 => Float32x3,
+                2 => Float32,
+                3 => Float32x4
+            ],
+        };
+        let thick_depth = Self::thick_line_pipeline(
+            device, shader, sky_layout, sample_count, &offscreen_depth, &thick_vb_layout,
+            "d123_thick_line_depth_pipeline", wgpu::CompareFunction::LessEqual);
+        let thick_overlay = Self::thick_line_pipeline(
+            device, shader, sky_layout, sample_count, &offscreen_depth, &thick_vb_layout,
+            "d123_thick_line_overlay_pipeline", wgpu::CompareFunction::Always);
+        let point_vb_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<PointGpu>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32x4],
+        };
+        let point_depth = Self::point_pipeline(
+            device, shader, sky_layout, sample_count, &offscreen_depth, &point_vb_layout,
+            "d123_point_depth_pipeline", wgpu::CompareFunction::LessEqual);
+        let point_overlay = Self::point_pipeline(
+            device, shader, sky_layout, sample_count, &offscreen_depth, &point_vb_layout,
+            "d123_point_overlay_pipeline", wgpu::CompareFunction::Always);
+        OverlayPipelines {
+            flat_hi,
+            thick_depth,
+            thick_overlay,
+            point_depth,
+            point_overlay,
+        }
+    }
+
+    fn flat_hi_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_flat_hi_pipeline"),
-            layout: Some(&sky_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_flat"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<FlatVertex>() as u64,
@@ -1095,7 +1430,7 @@ impl GpuViewport {
                 alpha_to_coverage_enabled: false,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_flat"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -1106,117 +1441,110 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
 
-        let thick_vb_layout = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<ThickLineGpu>() as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![
-                0 => Float32x3,
-                1 => Float32x3,
-                2 => Float32,
-                3 => Float32x4
-            ],
-        };
-        let make_thick_pipeline = |label: &str, depth_compare: wgpu::CompareFunction| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&sky_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_thick_line"),
-                    buffers: &[Some(thick_vb_layout.clone())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(depth_compare),
-                    ..offscreen_depth.clone()
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_thick_line"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: OFFSCREEN_FORMAT,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let thick_line_depth_pipeline = make_thick_pipeline(
-            "d123_thick_line_depth_pipeline",
-            wgpu::CompareFunction::LessEqual,
-        );
-        let thick_line_overlay_pipeline = make_thick_pipeline(
-            "d123_thick_line_overlay_pipeline",
-            wgpu::CompareFunction::Always,
-        );
+    fn thick_line_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+        thick_vb_layout: &wgpu::VertexBufferLayout<'_>,
+        label: &str,
+        depth_compare: wgpu::CompareFunction,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_thick_line"),
+                buffers: &[Some(thick_vb_layout.clone())],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                depth_write_enabled: Some(false),
+                depth_compare: Some(depth_compare),
+                ..offscreen_depth.clone()
+            }),
+            multisample: wgpu::MultisampleState {
+                count: sample_count,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_thick_line"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: OFFSCREEN_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
 
-        let point_vb_layout = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<PointGpu>() as u64,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32, 2 => Float32x4],
-        };
-        let make_point_pipeline = |label: &str, depth_compare: wgpu::CompareFunction| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&sky_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_point"),
-                    buffers: &[Some(point_vb_layout.clone())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(depth_compare),
-                    ..offscreen_depth.clone()
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_point"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: OFFSCREEN_FORMAT,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let point_depth_pipeline = make_point_pipeline(
-            "d123_point_depth_pipeline",
-            wgpu::CompareFunction::LessEqual,
-        );
-        let point_overlay_pipeline =
-            make_point_pipeline("d123_point_overlay_pipeline", wgpu::CompareFunction::Always);
+    fn point_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        sample_count: u32,
+        offscreen_depth: &wgpu::DepthStencilState,
+        point_vb_layout: &wgpu::VertexBufferLayout<'_>,
+        label: &str,
+        depth_compare: wgpu::CompareFunction,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_point"),
+                buffers: &[Some(point_vb_layout.clone())],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                depth_write_enabled: Some(false),
+                depth_compare: Some(depth_compare),
+                ..offscreen_depth.clone()
+            }),
+            multisample: wgpu::MultisampleState {
+                count: sample_count,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_point"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: OFFSCREEN_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
 
+    fn create_dyn_buffers(
+        device: &wgpu::Device,
+    ) -> (wgpu::Buffer, usize, wgpu::Buffer, usize, wgpu::Buffer, usize) {
         let flat_cap = 256usize;
         let flat_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d123_flat_buf"),
@@ -1238,8 +1566,38 @@ impl GpuViewport {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        (flat_buf, flat_cap, thick_buf, thick_cap, point_buf, point_cap)
+    }
 
-        let blit_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    /// 合成後處理資源：blit 把離屏結果（含選取遮罩與 SSAO）合成到
+    /// egui 目標格式，SSAO 管線讀 G-buffer 算 AO；兩者都不寫深度。
+    fn create_post_parts(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        cam_bgl: &wgpu::BindGroupLayout,
+        egui_target_format: wgpu::TextureFormat,
+    ) -> PostParts {
+        let blit_bgl = Self::create_blit_bgl(device);
+        let (blit_sampler, depth_sampler, shadow_sampler) = Self::create_samplers(device);
+        let blit_pipeline =
+            Self::blit_pipeline(device, shader, cam_bgl, &blit_bgl, egui_target_format);
+        // SSAO（階段 B）：G-buffer（group1，rg 八面體法向＋ba 16-bit
+        // 深度編碼進顏色通道；depth texture 無法合法取樣讀值）→ AO
+        let ssao_bgl = Self::create_ssao_bgl(device);
+        let ssao_pipeline = Self::ssao_pipeline(device, shader, cam_bgl, &ssao_bgl);
+        PostParts {
+            blit_bgl,
+            blit_sampler,
+            depth_sampler,
+            shadow_sampler,
+            blit_pipeline,
+            ssao_bgl,
+            ssao_pipeline,
+        }
+    }
+
+    fn create_blit_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("d123_blit_bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -1279,7 +1637,12 @@ impl GpuViewport {
                     count: None,
                 },
             ],
-        });
+        })
+    }
+
+    fn create_samplers(
+        device: &wgpu::Device,
+    ) -> (wgpu::Sampler, wgpu::Sampler, wgpu::Sampler) {
         let blit_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("d123_blit_sampler"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -1299,16 +1662,26 @@ impl GpuViewport {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
+        (blit_sampler, depth_sampler, shadow_sampler)
+    }
+
+    fn blit_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        cam_bgl: &wgpu::BindGroupLayout,
+        blit_bgl: &wgpu::BindGroupLayout,
+        egui_target_format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
         let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d123_blit_layout"),
-            bind_group_layouts: &[Some(&cam_bgl), Some(&blit_bgl)],
+            bind_group_layouts: &[Some(cam_bgl), Some(blit_bgl)],
             immediate_size: 0,
         });
-        let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_blit_pipeline"),
             layout: Some(&blit_layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_blit"),
                 buffers: &[],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -1317,7 +1690,7 @@ impl GpuViewport {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_blit"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: egui_target_format,
@@ -1328,11 +1701,11 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
 
-        // SSAO（階段 B）：G-buffer（group1，rg 八面體法向＋ba 16-bit
-        // 深度編碼進顏色通道；depth texture 無法合法取樣讀值）→ AO
-        let ssao_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    fn create_ssao_bgl(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("d123_ssao_bgl"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
@@ -1352,17 +1725,25 @@ impl GpuViewport {
                     count: None,
                 },
             ],
-        });
+        })
+    }
+
+    fn ssao_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        cam_bgl: &wgpu::BindGroupLayout,
+        ssao_bgl: &wgpu::BindGroupLayout,
+    ) -> wgpu::RenderPipeline {
         let ssao_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("d123_ssao_layout"),
-            bind_group_layouts: &[Some(&cam_bgl), Some(&ssao_bgl)],
+            bind_group_layouts: &[Some(cam_bgl), Some(ssao_bgl)],
             immediate_size: 0,
         });
-        let ssao_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_ssao_pipeline"),
             layout: Some(&ssao_layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_blit"),
                 buffers: &[],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -1371,7 +1752,7 @@ impl GpuViewport {
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_ssao"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -1382,13 +1763,53 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
+
+    /// 渲染預覽專用資源（陰影／G-buffer／env cubemap／材質 dummy）：
+    /// 平常編輯模式不繪製這些 pass，但資源先建好，切換預覽不卡頓。
+    fn create_preview_parts(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layouts: &LayoutParts,
+        shadow_sampler: &wgpu::Sampler,
+    ) -> PreviewParts {
         // 陰影深度管線（depth-only）與 SSAO G-buffer 管線，共用 scene_layout
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let mesh_vb_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<MeshVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+        };
+        let shadow_pipeline =
+            Self::shadow_pipeline(device, shader, &layouts.scene, &mesh_vb_layout);
+        let gbuffer_pipeline =
+            Self::gbuffer_pipeline(device, shader, &layouts.scene, &mesh_vb_layout);
+        let shadow_view = Self::create_shadow_view(device);
+        let (env_tex, env_bg) = Self::create_env_resources(
+            device, &layouts.env_bgl, &shadow_view, shadow_sampler);
+        let (mat_sampler, mat_dummy_bg) = Self::create_mat_dummy(device, &layouts.mat_bgl);
+        PreviewParts {
+            shadow_pipeline,
+            gbuffer_pipeline,
+            shadow_view,
+            env_tex,
+            env_bg,
+            mat_sampler,
+            mat_dummy_bg,
+        }
+    }
+
+    fn shadow_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        mesh_vb_layout: &wgpu::VertexBufferLayout<'_>,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_shadow_pipeline"),
-            layout: Some(&scene_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_shadow"),
                 buffers: &[Some(mesh_vb_layout.clone())],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -1413,12 +1834,20 @@ impl GpuViewport {
             fragment: None,
             multiview_mask: None,
             cache: None,
-        });
-        let gbuffer_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        })
+    }
+
+    fn gbuffer_pipeline(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        mesh_vb_layout: &wgpu::VertexBufferLayout<'_>,
+    ) -> wgpu::RenderPipeline {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("d123_gbuffer_pipeline"),
-            layout: Some(&scene_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("vs_gbuffer"),
                 buffers: &[Some(mesh_vb_layout.clone())],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -1437,7 +1866,7 @@ impl GpuViewport {
             }),
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
-                module: &shader,
+                module: shader,
                 entry_point: Some("fs_gbuffer"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: OFFSCREEN_FORMAT,
@@ -1448,7 +1877,10 @@ impl GpuViewport {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
+
+    fn create_shadow_view(device: &wgpu::Device) -> wgpu::TextureView {
         let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d123_shadow_map"),
             size: wgpu::Extent3d {
@@ -1464,7 +1896,15 @@ impl GpuViewport {
             view_formats: &[],
         });
         let shadow_view = shadow_tex.create_view(&Default::default());
+        shadow_view
+    }
 
+    fn create_env_resources(
+        device: &wgpu::Device,
+        env_bgl: &wgpu::BindGroupLayout,
+        shadow_view: &wgpu::TextureView,
+        shadow_sampler: &wgpu::Sampler,
+    ) -> (wgpu::Texture, wgpu::BindGroup) {
         let env_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("d123_env_cube"),
             size: wgpu::Extent3d {
@@ -1493,7 +1933,7 @@ impl GpuViewport {
         });
         let env_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("d123_env_bg"),
-            layout: &env_bgl,
+            layout: env_bgl,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -1505,15 +1945,21 @@ impl GpuViewport {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                    resource: wgpu::BindingResource::TextureView(shadow_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                    resource: wgpu::BindingResource::Sampler(shadow_sampler),
                 },
             ],
         });
+        (env_tex, env_bg)
+    }
 
+    fn create_mat_dummy(
+        device: &wgpu::Device,
+        mat_bgl: &wgpu::BindGroupLayout,
+    ) -> (wgpu::Sampler, wgpu::BindGroup) {
         // 無貼圖時的 dummy bind group（1x1 白，槽位旗標為 0 不取樣）
         let mat_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("d123_mat_sampler"),
@@ -1541,7 +1987,7 @@ impl GpuViewport {
         let dummy_view = dummy_tex.create_view(&Default::default());
         let mat_dummy_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("d123_mat_dummy_bg"),
-            layout: &mat_bgl,
+            layout: mat_bgl,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -1569,59 +2015,7 @@ impl GpuViewport {
                 },
             ],
         });
-
-        let gizmo_meshes = GizmoMeshSet::new(device);
-
-        Self {
-            sample_count,
-            target_format: egui_target_format,
-            sky_pipeline,
-            mesh_pipeline,
-            trans_mesh_pipeline,
-            edge_pipeline,
-            mask_occluded_pipeline,
-            mask_visible_pipeline,
-            gizmo_pipeline,
-            gizmo_alpha_pipeline,
-            flat_hi_pipeline,
-            thick_line_depth_pipeline,
-            thick_line_overlay_pipeline,
-            point_depth_pipeline,
-            point_overlay_pipeline,
-            blit_pipeline,
-            shadow_pipeline,
-            gbuffer_pipeline,
-            ssao_pipeline,
-            cam_buf,
-            cam_bg,
-            inst_stride,
-            inst_buf,
-            inst_cap,
-            inst_bg,
-            inst_bgl,
-            flat_buf,
-            flat_cap,
-            thick_buf,
-            thick_cap,
-            point_buf,
-            point_cap,
-            blit_bgl,
-            blit_sampler,
-            depth_sampler,
-            shadow_sampler,
-            ssao_bgl,
-            env_tex,
-            env_bg,
-            env_current: None,
-            shadow_view,
-            mat_bgl,
-            mat_sampler,
-            mat_dummy_bg,
-            mat_cache: HashMap::new(),
-            gizmo_meshes,
-            targets: None,
-            meshes: HashMap::new(),
-        }
+        (mat_sampler, mat_dummy_bg)
     }
 
     fn upload_dyn_vb<T: Pod>(
@@ -2025,11 +2419,47 @@ impl GpuViewport {
         encoder: &mut wgpu::CommandEncoder,
         params: &ViewportRenderParams<'_>,
     ) {
+        self.upload_env_if_needed(queue, params.environment);
+        let (scene_min, scene_max, has_opaque) = self.scene_bounds(params.instances);
+        self.sync_mat_cache(device, queue, params.instances);
+        let state = self.write_camera_uniform(queue, params, scene_min, scene_max, has_opaque);
+        let gizmo_calls = Self::build_gizmo_calls(params);
+        let counts = self.upload_overlays(device, queue, params);
+        self.upload_instance_uniforms(device, queue, params, &gizmo_calls);
+        let _ = self.ensure_targets(device, params.width, params.height);
+        let targets = self.targets.as_ref().unwrap();
+        let has_pass3 = !gizmo_calls.is_empty() || counts.overlay_line > 0 || counts.overlay_pt > 0;
+
+        // Pass 0a: 陰影深度（渲染預覽；不透明實體投射）
+        if state.shadow_on {
+            self.shadow_pass(encoder, params);
+        }
+
+        // Pass 0b: SSAO G-buffer（半解析度法向＋深度）→ AO
+        if state.ssao_on {
+            self.ssao_passes(encoder, params, targets);
+        }
+
+        // Pass 1: 背景、格線、不透明與透明實體、邊線、面高亮與深度測試草圖線／點
+        self.main_pass(encoder, params, targets, &state, &counts, has_pass3);
+
+        // Pass 2: 選取高亮輪廓遮罩（對照主 Pass 深度，區分可見邊與被遮蔽邊）
+        if state.any_selected {
+            self.selection_mask_pass(encoder, params, targets);
+        }
+
+        // Pass 3: 前景疊加線／點與 3D Gizmo／特徵箭頭繪製（清深度並疊加於景深上方）
+        if has_pass3 {
+            self.overlay_pass(encoder, params, targets, &counts, &gizmo_calls);
+        }
+    }
+
+    fn upload_env_if_needed(&mut self, queue: &wgpu::Queue, environment: RenderEnvironment) {
         // 程序 IBL cubemap 首次 prepare／環境切換時上傳（new 只有 device、無 queue）
-        if self.env_current != Some(params.environment) {
+        if self.env_current != Some(environment) {
             for mip in 0..ENV_MIPS {
                 let size = (ENV_SIZE >> mip).max(1);
-                let data = env_mip_data(mip, params.environment);
+                let data = env_mip_data(mip, environment);
                 let face_bytes = (size * size * 4) as usize;
                 for face in 0..6u32 {
                     queue.write_texture(
@@ -2057,13 +2487,16 @@ impl GpuViewport {
                     );
                 }
             }
-            self.env_current = Some(params.environment);
+            self.env_current = Some(environment);
         }
+    }
+
+    fn scene_bounds(&self, instances: &[RenderInstance]) -> (Vec3, Vec3, bool) {
         // 場景世界包圍盒（陰影相機／地面高度）；無實體時陰影關閉
         let mut scene_min = Vec3::splat(f32::INFINITY);
         let mut scene_max = Vec3::splat(f32::NEG_INFINITY);
         let mut has_opaque = false;
-        for inst in params.instances {
+        for inst in instances {
             if let Some(m) = self.meshes.get(&inst.geom_key) {
                 if inst.opacity >= 0.99 {
                     has_opaque = true;
@@ -2079,10 +2512,19 @@ impl GpuViewport {
                 }
             }
         }
+        (scene_min, scene_max, has_opaque)
+    }
+
+    fn sync_mat_cache(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        instances: &[RenderInstance],
+    ) {
         // 材質貼圖上傳（0.3 階段 C）：新 key 上傳、不用了釋放
         {
             let mut active: HashSet<String> = HashSet::new();
-            for inst in params.instances {
+            for inst in instances {
                 if let Some(set) = &inst.texture_set {
                     active.insert(set.0.clone());
                     if !self.mat_cache.contains_key(&set.0) {
@@ -2099,6 +2541,18 @@ impl GpuViewport {
             }
             self.mat_cache.retain(|k, _| active.contains(k));
         }
+    }
+
+    /// 一幀的相機 uniform 與旗標在此一次算好：陰影／SSAO 只在渲染預覽
+    /// 且有不透明實體時開，pass 階段只讀 `FrameState` 不再重算條件。
+    fn write_camera_uniform(
+        &self,
+        queue: &wgpu::Queue,
+        params: &ViewportRenderParams<'_>,
+        scene_min: Vec3,
+        scene_max: Vec3,
+        has_opaque: bool,
+    ) -> FrameState {
         let render_preview = params.mode.is_render_preview();
         let shadow_on = render_preview && has_opaque && scene_min.is_finite();
         let ssao_on = render_preview && params.ssao && has_opaque;
@@ -2155,7 +2609,14 @@ impl GpuViewport {
             ],
         };
         queue.write_buffer(&self.cam_buf, 0, bytemuck::bytes_of(&cam_u));
+        FrameState {
+            any_selected,
+            shadow_on,
+            ssao_on,
+        }
+    }
 
+    fn build_gizmo_calls(params: &ViewportRenderParams<'_>) -> Vec<GizmoDrawCall> {
         let mut gizmo_calls = match params.gizmo {
             Some(g) if g.visible => {
                 build_gizmo_draw_calls(g.mode, g.center, g.scale, g.hover, g.active)
@@ -2187,8 +2648,34 @@ impl GpuViewport {
                 });
             }
         }
+        gizmo_calls
+    }
 
+    fn upload_overlays(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: &ViewportRenderParams<'_>,
+    ) -> OverlayCounts {
         // 上傳動態疊加幾何（面高亮／草圖填色、粗線段、端點標記）
+        let flat = self.upload_flat_overlay(device, queue, params);
+        let (depth_line, overlay_line) = self.upload_thick_overlay(device, queue, params);
+        let (depth_pt, overlay_pt) = self.upload_point_overlay(device, queue, params);
+        OverlayCounts {
+            flat,
+            depth_line,
+            overlay_line,
+            depth_pt,
+            overlay_pt,
+        }
+    }
+
+    fn upload_flat_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: &ViewportRenderParams<'_>,
+    ) -> u32 {
         let mut flat_verts: Vec<FlatVertex> = Vec::new();
         for fh in params.face_highlights {
             for &p in &fh.tris {
@@ -2214,7 +2701,15 @@ impl GpuViewport {
             "d123_flat_buf",
             &flat_verts,
         );
+        flat_verts.len() as u32
+    }
 
+    fn upload_thick_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: &ViewportRenderParams<'_>,
+    ) -> (u32, u32) {
         let mut thick_depth = Vec::new();
         let mut thick_overlay = Vec::new();
         for l in params.thick_lines {
@@ -2242,7 +2737,15 @@ impl GpuViewport {
             "d123_thick_buf",
             &all_thick,
         );
+        (depth_line_count, overlay_line_count)
+    }
 
+    fn upload_point_overlay(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: &ViewportRenderParams<'_>,
+    ) -> (u32, u32) {
         let mut pts_depth = Vec::new();
         let mut pts_overlay = Vec::new();
         for p in params.point_markers {
@@ -2269,6 +2772,16 @@ impl GpuViewport {
             "d123_point_buf",
             &all_pts,
         );
+        (depth_pt_count, overlay_pt_count)
+    }
+
+    fn upload_instance_uniforms(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: &ViewportRenderParams<'_>,
+        gizmo_calls: &[GizmoDrawCall],
+    ) {
         let total_uniforms = params.instances.len() + gizmo_calls.len();
         if total_uniforms > self.inst_cap {
             self.inst_cap = total_uniforms.next_power_of_two();
@@ -2338,18 +2851,64 @@ impl GpuViewport {
             }
             queue.write_buffer(&self.inst_buf, 0, &staging);
         }
+    }
 
-        let _ = self.ensure_targets(device, params.width, params.height);
-        let targets = self.targets.as_ref().unwrap();
-        let has_pass3 = !gizmo_calls.is_empty() || overlay_line_count > 0 || overlay_pt_count > 0;
+    fn shadow_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        params: &ViewportRenderParams<'_>,
+    ) {
+        let mut spass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("d123_shadow_pass"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.shadow_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        spass.set_pipeline(&self.shadow_pipeline);
+        spass.set_bind_group(0, &self.cam_bg, &[]);
+        for (i, inst) in params.instances.iter().enumerate() {
+            if inst.opacity < 0.99 {
+                continue;
+            }
+            if let Some(m) = self.meshes.get(&inst.geom_key) {
+                let off = (i as u32) * self.inst_stride;
+                spass.set_bind_group(1, &self.inst_bg, &[off]);
+                spass.set_vertex_buffer(0, m.vertex_buf.slice(..));
+                spass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                spass.draw_indexed(0..m.index_count, 0, 0..1);
+            }
+        }
+    }
 
-        // Pass 0a: 陰影深度（渲染預覽；不透明實體投射）
-        if shadow_on {
-            let mut spass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("d123_shadow_pass"),
-                color_attachments: &[],
+    fn ssao_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        params: &ViewportRenderParams<'_>,
+        targets: &RenderTargets,
+    ) {
+        {
+            let mut gpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("d123_gbuffer_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &targets.g_normal_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.shadow_view,
+                    view: &targets.g_depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -2360,146 +2919,143 @@ impl GpuViewport {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            spass.set_pipeline(&self.shadow_pipeline);
-            spass.set_bind_group(0, &self.cam_bg, &[]);
+            gpass.set_pipeline(&self.gbuffer_pipeline);
+            gpass.set_bind_group(0, &self.cam_bg, &[]);
             for (i, inst) in params.instances.iter().enumerate() {
                 if inst.opacity < 0.99 {
                     continue;
                 }
                 if let Some(m) = self.meshes.get(&inst.geom_key) {
                     let off = (i as u32) * self.inst_stride;
-                    spass.set_bind_group(1, &self.inst_bg, &[off]);
-                    spass.set_vertex_buffer(0, m.vertex_buf.slice(..));
-                    spass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                    spass.draw_indexed(0..m.index_count, 0, 0..1);
+                    gpass.set_bind_group(1, &self.inst_bg, &[off]);
+                    gpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
+                    gpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                    gpass.draw_indexed(0..m.index_count, 0, 0..1);
                 }
             }
         }
+        let mut apass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("d123_ssao_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &targets.ssao_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        apass.set_pipeline(&self.ssao_pipeline);
+        apass.set_bind_group(0, &self.cam_bg, &[]);
+        apass.set_bind_group(1, &targets.ssao_bg, &[]);
+        apass.draw(0..3, 0..1);
+    }
 
-        // Pass 0b: SSAO G-buffer（半解析度法向＋深度）→ AO
-        if ssao_on {
-            {
-                let mut gpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("d123_gbuffer_pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &targets.g_normal_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                        depth_slice: None,
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &targets.g_depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
+    /// Pass 1 主畫面：天空→實體→邊線→深度測試疊加；有 Pass 3 時
+    /// MSAA 不 resolve，留給前景疊加畫完再 resolve。
+    fn main_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        params: &ViewportRenderParams<'_>,
+        targets: &RenderTargets,
+        state: &FrameState,
+        counts: &OverlayCounts,
+        has_pass3: bool,
+    ) {
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("d123_offscreen_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: targets.msaa_view.as_ref().unwrap_or(&targets.resolved_view),
+                resolve_target: if targets.msaa_view.is_some() && !has_pass3 {
+                    Some(&targets.resolved_view)
+                } else {
+                    None
+                },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.93,
+                        g: 0.95,
+                        b: 0.97,
+                        a: 1.0,
                     }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                gpass.set_pipeline(&self.gbuffer_pipeline);
-                gpass.set_bind_group(0, &self.cam_bg, &[]);
-                for (i, inst) in params.instances.iter().enumerate() {
-                    if inst.opacity < 0.99 {
-                        continue;
-                    }
-                    if let Some(m) = self.meshes.get(&inst.geom_key) {
-                        let off = (i as u32) * self.inst_stride;
-                        gpass.set_bind_group(1, &self.inst_bg, &[off]);
-                        gpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
-                        gpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                        gpass.draw_indexed(0..m.index_count, 0, 0..1);
-                    }
-                }
-            }
-            let mut apass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("d123_ssao_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &targets.ssao_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            apass.set_pipeline(&self.ssao_pipeline);
-            apass.set_bind_group(0, &self.cam_bg, &[]);
-            apass.set_bind_group(1, &targets.ssao_bg, &[]);
-            apass.draw(0..3, 0..1);
-        }
-
-        // Pass 1: 背景、格線、不透明與透明實體、邊線、面高亮與深度測試草圖線／點
-        {
-            let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("d123_offscreen_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets.msaa_view.as_ref().unwrap_or(&targets.resolved_view),
-                    resolve_target: if targets.msaa_view.is_some() && !has_pass3 {
-                        Some(&targets.resolved_view)
+                    store: if targets.msaa_view.is_none() || has_pass3 {
+                        wgpu::StoreOp::Store
                     } else {
-                        None
+                        wgpu::StoreOp::Discard
                     },
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.93,
-                            g: 0.95,
-                            b: 0.97,
-                            a: 1.0,
-                        }),
-                        store: if targets.msaa_view.is_none() || has_pass3 {
-                            wgpu::StoreOp::Store
-                        } else {
-                            wgpu::StoreOp::Discard
-                        },
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: if state.any_selected {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
                     },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &targets.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: if any_selected {
-                            wgpu::StoreOp::Store
-                        } else {
-                            wgpu::StoreOp::Discard
-                        },
-                    }),
-                    stencil_ops: None,
                 }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
 
-            rpass.set_pipeline(&self.sky_pipeline);
+        rpass.set_pipeline(&self.sky_pipeline);
+        rpass.set_bind_group(0, &self.cam_bg, &[]);
+        rpass.set_bind_group(1, &self.env_bg, &[]);
+        rpass.draw(0..3, 0..1);
+        self.draw_meshes(&mut rpass, params);
+        self.draw_edges_overlays(&mut rpass, params, counts);
+    }
+
+    fn draw_meshes(
+        &self,
+        rpass: &mut wgpu::RenderPass<'_>,
+        params: &ViewportRenderParams<'_>,
+    ) {
+        if params.mode != DisplayMode::Wire {
+            // 不透明實體先畫
+            rpass.set_pipeline(&self.mesh_pipeline);
             rpass.set_bind_group(0, &self.cam_bg, &[]);
-            rpass.set_bind_group(1, &self.env_bg, &[]);
-            rpass.draw(0..3, 0..1);
-
-            if params.mode != DisplayMode::Wire {
-                // 不透明實體先畫
-                rpass.set_pipeline(&self.mesh_pipeline);
+            rpass.set_bind_group(2, &self.env_bg, &[]);
+            let mut transparent_idx: Vec<(usize, f32)> = Vec::new();
+            for (i, inst) in params.instances.iter().enumerate() {
+                if inst.opacity < 0.99 {
+                    let d2 =
+                        (params.camera.pos - inst.model.w_axis.truncate()).length_squared();
+                    transparent_idx.push((i, d2));
+                    continue;
+                }
+                if let Some(m) = self.meshes.get(&inst.geom_key) {
+                    let off = (i as u32) * self.inst_stride;
+                    rpass.set_bind_group(1, &self.inst_bg, &[off]);
+                    let mat_bg = inst
+                        .texture_set
+                        .as_ref()
+                        .and_then(|set| self.mat_cache.get(&set.0))
+                        .unwrap_or(&self.mat_dummy_bg);
+                    rpass.set_bind_group(3, mat_bg, &[]);
+                    rpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
+                    rpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                    rpass.draw_indexed(0..m.index_count, 0, 0..1);
+                }
+            }
+            // 透明玻璃實體由遠到近繪製
+            if !transparent_idx.is_empty() {
+                transparent_idx.sort_by(|a, b| b.1.total_cmp(&a.1));
+                rpass.set_pipeline(&self.trans_mesh_pipeline);
                 rpass.set_bind_group(0, &self.cam_bg, &[]);
                 rpass.set_bind_group(2, &self.env_bg, &[]);
-                let mut transparent_idx: Vec<(usize, f32)> = Vec::new();
-                for (i, inst) in params.instances.iter().enumerate() {
-                    if inst.opacity < 0.99 {
-                        let d2 =
-                            (params.camera.pos - inst.model.w_axis.truncate()).length_squared();
-                        transparent_idx.push((i, d2));
-                        continue;
-                    }
+                for (i, _) in transparent_idx {
+                    let inst = &params.instances[i];
                     if let Some(m) = self.meshes.get(&inst.geom_key) {
                         let off = (i as u32) * self.inst_stride;
                         rpass.set_bind_group(1, &self.inst_bg, &[off]);
@@ -2510,207 +3066,210 @@ impl GpuViewport {
                             .unwrap_or(&self.mat_dummy_bg);
                         rpass.set_bind_group(3, mat_bg, &[]);
                         rpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
-                        rpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                        rpass
+                            .set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                         rpass.draw_indexed(0..m.index_count, 0, 0..1);
                     }
                 }
-                // 透明玻璃實體由遠到近繪製
-                if !transparent_idx.is_empty() {
-                    transparent_idx.sort_by(|a, b| b.1.total_cmp(&a.1));
-                    rpass.set_pipeline(&self.trans_mesh_pipeline);
-                    rpass.set_bind_group(0, &self.cam_bg, &[]);
-                    rpass.set_bind_group(2, &self.env_bg, &[]);
-                    for (i, _) in transparent_idx {
-                        let inst = &params.instances[i];
-                        if let Some(m) = self.meshes.get(&inst.geom_key) {
-                            let off = (i as u32) * self.inst_stride;
-                            rpass.set_bind_group(1, &self.inst_bg, &[off]);
-                            let mat_bg = inst
-                                .texture_set
-                                .as_ref()
-                                .and_then(|set| self.mat_cache.get(&set.0))
-                                .unwrap_or(&self.mat_dummy_bg);
-                            rpass.set_bind_group(3, mat_bg, &[]);
-                            rpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
-                            rpass
-                                .set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                            rpass.draw_indexed(0..m.index_count, 0, 0..1);
-                        }
-                    }
-                }
             }
+        }
+    }
 
-            rpass.set_pipeline(&self.edge_pipeline);
+    fn draw_edges_overlays(
+        &self,
+        rpass: &mut wgpu::RenderPass<'_>,
+        params: &ViewportRenderParams<'_>,
+        counts: &OverlayCounts,
+    ) {
+        rpass.set_pipeline(&self.edge_pipeline);
+        rpass.set_bind_group(0, &self.cam_bg, &[]);
+        for (i, inst) in params.instances.iter().enumerate() {
+            if params.mode.hides_edges() && !inst.selected {
+                continue;
+            }
+            if let Some(m) = self.meshes.get(&inst.geom_key)
+                && let Some(eb) = &m.edge_buf
+            {
+                let off = (i as u32) * self.inst_stride;
+                rpass.set_bind_group(1, &self.inst_bg, &[off]);
+                rpass.set_vertex_buffer(0, eb.slice(..));
+                rpass.draw(0..m.edge_vert_count, 0..1);
+            }
+        }
+
+        if counts.flat > 0 {
+            rpass.set_pipeline(&self.flat_hi_pipeline);
             rpass.set_bind_group(0, &self.cam_bg, &[]);
-            for (i, inst) in params.instances.iter().enumerate() {
-                if params.mode.hides_edges() && !inst.selected {
-                    continue;
-                }
-                if let Some(m) = self.meshes.get(&inst.geom_key)
-                    && let Some(eb) = &m.edge_buf
-                {
-                    let off = (i as u32) * self.inst_stride;
-                    rpass.set_bind_group(1, &self.inst_bg, &[off]);
-                    rpass.set_vertex_buffer(0, eb.slice(..));
-                    rpass.draw(0..m.edge_vert_count, 0..1);
-                }
-            }
+            rpass.set_vertex_buffer(0, self.flat_buf.slice(..));
+            rpass.draw(0..counts.flat, 0..1);
+        }
+        if counts.depth_line > 0 {
+            rpass.set_pipeline(&self.thick_line_depth_pipeline);
+            rpass.set_bind_group(0, &self.cam_bg, &[]);
+            rpass.set_vertex_buffer(0, self.thick_buf.slice(..));
+            rpass.draw(0..6, 0..counts.depth_line);
+        }
+        if counts.depth_pt > 0 {
+            rpass.set_pipeline(&self.point_depth_pipeline);
+            rpass.set_bind_group(0, &self.cam_bg, &[]);
+            rpass.set_vertex_buffer(0, self.point_buf.slice(..));
+            rpass.draw(0..6, 0..counts.depth_pt);
+        }
+    }
 
-            if !flat_verts.is_empty() {
-                rpass.set_pipeline(&self.flat_hi_pipeline);
-                rpass.set_bind_group(0, &self.cam_bg, &[]);
-                rpass.set_vertex_buffer(0, self.flat_buf.slice(..));
-                rpass.draw(0..(flat_verts.len() as u32), 0..1);
-            }
-            if depth_line_count > 0 {
-                rpass.set_pipeline(&self.thick_line_depth_pipeline);
-                rpass.set_bind_group(0, &self.cam_bg, &[]);
-                rpass.set_vertex_buffer(0, self.thick_buf.slice(..));
-                rpass.draw(0..6, 0..depth_line_count);
-            }
-            if depth_pt_count > 0 {
-                rpass.set_pipeline(&self.point_depth_pipeline);
-                rpass.set_bind_group(0, &self.cam_bg, &[]);
-                rpass.set_vertex_buffer(0, self.point_buf.slice(..));
-                rpass.draw(0..6, 0..depth_pt_count);
+    fn selection_mask_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        params: &ViewportRenderParams<'_>,
+        targets: &RenderTargets,
+    ) {
+        let mut mpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("d123_sel_mask_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: targets
+                    .sel_msaa_view
+                    .as_ref()
+                    .unwrap_or(&targets.sel_resolved_view),
+                resolve_target: targets
+                    .sel_msaa_view
+                    .as_ref()
+                    .map(|_| &targets.sel_resolved_view),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: if targets.sel_msaa_view.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
+                    },
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        mpass.set_pipeline(&self.mask_occluded_pipeline);
+        mpass.set_bind_group(0, &self.cam_bg, &[]);
+        for (i, inst) in params.instances.iter().enumerate() {
+            if inst.selected
+                && let Some(m) = self.meshes.get(&inst.geom_key)
+            {
+                let off = (i as u32) * self.inst_stride;
+                mpass.set_bind_group(1, &self.inst_bg, &[off]);
+                mpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
+                mpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                mpass.draw_indexed(0..m.index_count, 0, 0..1);
             }
         }
-
-        // Pass 2: 選取高亮輪廓遮罩（對照主 Pass 深度，區分可見邊與被遮蔽邊）
-        if any_selected {
-            let mut mpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("d123_sel_mask_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets
-                        .sel_msaa_view
-                        .as_ref()
-                        .unwrap_or(&targets.sel_resolved_view),
-                    resolve_target: targets
-                        .sel_msaa_view
-                        .as_ref()
-                        .map(|_| &targets.sel_resolved_view),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: if targets.sel_msaa_view.is_some() {
-                            wgpu::StoreOp::Discard
-                        } else {
-                            wgpu::StoreOp::Store
-                        },
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &targets.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            mpass.set_pipeline(&self.mask_occluded_pipeline);
-            mpass.set_bind_group(0, &self.cam_bg, &[]);
-            for (i, inst) in params.instances.iter().enumerate() {
-                if inst.selected
-                    && let Some(m) = self.meshes.get(&inst.geom_key)
-                {
-                    let off = (i as u32) * self.inst_stride;
-                    mpass.set_bind_group(1, &self.inst_bg, &[off]);
-                    mpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
-                    mpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                    mpass.draw_indexed(0..m.index_count, 0, 0..1);
-                }
-            }
-            mpass.set_pipeline(&self.mask_visible_pipeline);
-            mpass.set_bind_group(0, &self.cam_bg, &[]);
-            for (i, inst) in params.instances.iter().enumerate() {
-                if inst.selected
-                    && let Some(m) = self.meshes.get(&inst.geom_key)
-                {
-                    let off = (i as u32) * self.inst_stride;
-                    mpass.set_bind_group(1, &self.inst_bg, &[off]);
-                    mpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
-                    mpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                    mpass.draw_indexed(0..m.index_count, 0, 0..1);
-                }
+        mpass.set_pipeline(&self.mask_visible_pipeline);
+        mpass.set_bind_group(0, &self.cam_bg, &[]);
+        for (i, inst) in params.instances.iter().enumerate() {
+            if inst.selected
+                && let Some(m) = self.meshes.get(&inst.geom_key)
+            {
+                let off = (i as u32) * self.inst_stride;
+                mpass.set_bind_group(1, &self.inst_bg, &[off]);
+                mpass.set_vertex_buffer(0, m.vertex_buf.slice(..));
+                mpass.set_index_buffer(m.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+                mpass.draw_indexed(0..m.index_count, 0, 0..1);
             }
         }
+    }
 
-        // Pass 3: 前景疊加線／點與 3D Gizmo／特徵箭頭繪製（清深度並疊加於景深上方）
-        if has_pass3 {
-            let mut gpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("d123_gizmo_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: targets.msaa_view.as_ref().unwrap_or(&targets.resolved_view),
-                    resolve_target: targets.msaa_view.as_ref().map(|_| &targets.resolved_view),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: if targets.msaa_view.is_some() {
-                            wgpu::StoreOp::Discard
-                        } else {
-                            wgpu::StoreOp::Store
-                        },
+    fn overlay_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        params: &ViewportRenderParams<'_>,
+        targets: &RenderTargets,
+        counts: &OverlayCounts,
+        gizmo_calls: &[GizmoDrawCall],
+    ) {
+        let mut gpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("d123_gizmo_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: targets.msaa_view.as_ref().unwrap_or(&targets.resolved_view),
+                resolve_target: targets.msaa_view.as_ref().map(|_| &targets.resolved_view),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: if targets.msaa_view.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
                     },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &targets.depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
                 }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if overlay_line_count > 0 {
-                gpass.set_pipeline(&self.thick_line_overlay_pipeline);
-                gpass.set_bind_group(0, &self.cam_bg, &[]);
-                gpass.set_vertex_buffer(0, self.thick_buf.slice(..));
-                gpass.draw(
-                    0..6,
-                    depth_line_count..(depth_line_count + overlay_line_count),
-                );
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if counts.overlay_line > 0 {
+            gpass.set_pipeline(&self.thick_line_overlay_pipeline);
+            gpass.set_bind_group(0, &self.cam_bg, &[]);
+            gpass.set_vertex_buffer(0, self.thick_buf.slice(..));
+            gpass.draw(
+                0..6,
+                counts.depth_line..(counts.depth_line + counts.overlay_line),
+            );
+        }
+        if counts.overlay_pt > 0 {
+            gpass.set_pipeline(&self.point_overlay_pipeline);
+            gpass.set_bind_group(0, &self.cam_bg, &[]);
+            gpass.set_vertex_buffer(0, self.point_buf.slice(..));
+            gpass.draw(0..6, counts.depth_pt..(counts.depth_pt + counts.overlay_pt));
+        }
+        if !gizmo_calls.is_empty() {
+            self.draw_gizmo_calls(&mut gpass, params, gizmo_calls);
+        }
+    }
+
+    fn draw_gizmo_calls(
+        &self,
+        gpass: &mut wgpu::RenderPass<'_>,
+        params: &ViewportRenderParams<'_>,
+        gizmo_calls: &[GizmoDrawCall],
+    ) {
+        gpass.set_pipeline(&self.gizmo_pipeline);
+        gpass.set_bind_group(0, &self.cam_bg, &[]);
+        for (gi, g) in gizmo_calls.iter().enumerate() {
+            if g.opacity < 0.99 {
+                continue;
             }
-            if overlay_pt_count > 0 {
-                gpass.set_pipeline(&self.point_overlay_pipeline);
-                gpass.set_bind_group(0, &self.cam_bg, &[]);
-                gpass.set_vertex_buffer(0, self.point_buf.slice(..));
-                gpass.draw(0..6, depth_pt_count..(depth_pt_count + overlay_pt_count));
+            let sub = self.gizmo_meshes.get(g.kind);
+            let off = ((params.instances.len() + gi) as u32) * self.inst_stride;
+            gpass.set_bind_group(1, &self.inst_bg, &[off]);
+            gpass.set_vertex_buffer(0, sub.vertex_buf.slice(..));
+            gpass.set_index_buffer(sub.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+            gpass.draw_indexed(0..sub.index_count, 0, 0..1);
+        }
+        gpass.set_pipeline(&self.gizmo_alpha_pipeline);
+        gpass.set_bind_group(0, &self.cam_bg, &[]);
+        for (gi, g) in gizmo_calls.iter().enumerate() {
+            if g.opacity >= 0.99 {
+                continue;
             }
-            if !gizmo_calls.is_empty() {
-                gpass.set_pipeline(&self.gizmo_pipeline);
-                gpass.set_bind_group(0, &self.cam_bg, &[]);
-                for (gi, g) in gizmo_calls.iter().enumerate() {
-                    if g.opacity < 0.99 {
-                        continue;
-                    }
-                    let sub = self.gizmo_meshes.get(g.kind);
-                    let off = ((params.instances.len() + gi) as u32) * self.inst_stride;
-                    gpass.set_bind_group(1, &self.inst_bg, &[off]);
-                    gpass.set_vertex_buffer(0, sub.vertex_buf.slice(..));
-                    gpass.set_index_buffer(sub.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                    gpass.draw_indexed(0..sub.index_count, 0, 0..1);
-                }
-                gpass.set_pipeline(&self.gizmo_alpha_pipeline);
-                gpass.set_bind_group(0, &self.cam_bg, &[]);
-                for (gi, g) in gizmo_calls.iter().enumerate() {
-                    if g.opacity >= 0.99 {
-                        continue;
-                    }
-                    let sub = self.gizmo_meshes.get(g.kind);
-                    let off = ((params.instances.len() + gi) as u32) * self.inst_stride;
-                    gpass.set_bind_group(1, &self.inst_bg, &[off]);
-                    gpass.set_vertex_buffer(0, sub.vertex_buf.slice(..));
-                    gpass.set_index_buffer(sub.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                    gpass.draw_indexed(0..sub.index_count, 0, 0..1);
-                }
-            }
+            let sub = self.gizmo_meshes.get(g.kind);
+            let off = ((params.instances.len() + gi) as u32) * self.inst_stride;
+            gpass.set_bind_group(1, &self.inst_bg, &[off]);
+            gpass.set_vertex_buffer(0, sub.vertex_buf.slice(..));
+            gpass.set_index_buffer(sub.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+            gpass.draw_indexed(0..sub.index_count, 0, 0..1);
         }
     }
 
