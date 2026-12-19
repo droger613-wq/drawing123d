@@ -589,6 +589,8 @@ fn sync_new_meshes(
     (new_meshes, active_keys)
 }
 
+/// 把本幀渲染資料 move 進 paint callback（`mem::take` 讓 params 其餘
+/// 欄位還能給後面的互動處理用）；箭頭拾取資料先算好再 take。
 fn add_paint_callback(
     ui: &mut Ui,
     camera: &Camera,
@@ -632,6 +634,8 @@ fn add_paint_callback(
     (arrow_tuples, arrow_axes)
 }
 
+/// ViewCube 與主視圖按鈕在視口之後分配互動，確保指標事件優先於場景；
+/// 回傳指標是否在方塊區，場景互動據此讓路。
 fn handle_viewcube(
     ui: &mut Ui,
     camera: &mut Camera,
@@ -772,6 +776,8 @@ fn handle_nav(
         }
 }
 
+/// 指標事件分派：拖拉中（箭頭／gizmo）只發 drag 事件；否則先拾取
+/// 箭頭／gizmo 決定是否抑制場景點選，再發 hover 事件。
 fn handle_pointer_events(
     ui: &mut Ui,
     camera: &Camera,

@@ -701,6 +701,8 @@ impl GpuViewport {
         }
     }
 
+    /// cam/inst uniform buffer 與 bind group：inst 用 dynamic offset，
+    /// 一個 buffer 容納所有實體與 gizmo 的 uniform，stride 對齊裝置下限。
     fn create_uniforms(device: &wgpu::Device) -> UniformParts {
         let cam_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("d123_cam_buf"),
@@ -924,6 +926,8 @@ impl GpuViewport {
         })
     }
 
+    /// 場景管線群（天空／實體／邊線／選取遮罩／gizmo）：共用同一份
+    /// offscreen depth 狀態與頂點佈局描述，差異只在 shader 入口與混合／深度比較。
     fn create_scene_pipelines(
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
@@ -1565,6 +1569,8 @@ impl GpuViewport {
         (flat_buf, flat_cap, thick_buf, thick_cap, point_buf, point_cap)
     }
 
+    /// 合成後處理資源：blit 把離屏結果（含選取遮罩與 SSAO）合成到
+    /// egui 目標格式，SSAO 管線讀 G-buffer 算 AO；兩者都不寫深度。
     fn create_post_parts(
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
@@ -1760,6 +1766,8 @@ impl GpuViewport {
         })
     }
 
+    /// 渲染預覽專用資源（陰影／G-buffer／env cubemap／材質 dummy）：
+    /// 平常編輯模式不繪製這些 pass，但資源先建好，切換預覽不卡頓。
     fn create_preview_parts(
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
@@ -2535,6 +2543,8 @@ impl GpuViewport {
         }
     }
 
+    /// 一幀的相機 uniform 與旗標在此一次算好：陰影／SSAO 只在渲染預覽
+    /// 且有不透明實體時開，pass 階段只讀 `FrameState` 不再重算條件。
     fn write_camera_uniform(
         &self,
         queue: &wgpu::Queue,
@@ -2946,6 +2956,8 @@ impl GpuViewport {
         apass.draw(0..3, 0..1);
     }
 
+    /// Pass 1 主畫面：天空→實體→邊線→深度測試疊加；有 Pass 3 時
+    /// MSAA 不 resolve，留給前景疊加畫完再 resolve。
     fn main_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
