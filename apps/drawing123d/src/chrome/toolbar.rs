@@ -1,0 +1,532 @@
+//! 上方分類工具列、右側視角控制列與右下角吸附欄位。
+
+use super::{TOOLBAR_HEIGHT, NAVBAR_TOP_OFFSET, SNAP_FIELDS_RESERVE, NAVBAR_MIN_HEIGHT, Act, Menu, ShotDialog, SHOT_MIN, SHOT_MAX, floating_frame, vertical_gradient, group_separator};
+use crate::App;
+use egui::Color32;
+use egui::Context;
+use egui::Frame;
+use egui::Id;
+use egui::Margin;
+use egui::Order;
+use egui::Rect;
+use egui::Stroke;
+use egui::Ui;
+use egui::pos2;
+use egui::vec2;
+use ui_kit::icons::Icons;
+use ui_kit::icons::Tile;
+use ui_kit::icons::icon_button;
+use ui_kit::icons::tool_tile;
+use ui_kit::num_field_length;
+use ui_kit::num_field_unit;
+use viewport::DisplayMode;
+use viewport::RenderBackground;
+use viewport_egui::NavMode;
+
+impl App {
+    /// 上方工具列。
+    pub(crate) fn toolbar_ui(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        let icons = self.chrome.icons(&ctx);
+        let cats = self.categories();
+        let now = ctx.input(|i| i.time);
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        let mut fired: Option<(Act, Rect)> = None;
+        let mut hovered_cat: Option<(&'static str, Rect)> = None;
+        let mut cat_clicked: Option<(&'static str, Rect)> = None;
+        let mut file_clicked: Option<Rect> = None;
+        let mut update_clicked = false;
+
+        // language_menu_ui(&mut self) 在工具列 closure 內，closure 會可變借用 self；
+        // 先把 closure 內要用的標籤/提示/狀態全部取出，避免與 self.tr 等
+        // 不可變借用衝突（E0502）。先前只取 AI 磚不夠，closure 仍借用 self。
+        let ai_label = self.tr("tool.ai.label").to_owned();
+        let ai_tip = self.tr("tool.ai.tip").to_owned();
+        let ai_open = self.ai.open;
+        let file_label = self.tr("menu.file.label").to_owned();
+        let file_tip = self.tr("menu.file.tip").to_owned();
+        let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
+        let undo_label = self.tr("menu.edit.undo").to_owned();
+        let undo_tip = self.tr("tool.undo.tip").to_owned();
+        let can_undo = self.session.history.can_undo();
+        let redo_label = self.tr("menu.edit.redo").to_owned();
+        let redo_tip = self.tr("tool.redo.tip").to_owned();
+        let can_redo = self.session.history.can_redo();
+        let help_label = self.tr("tool.help.label").to_owned();
+        let help_tip = self.tr("tool.help.tip").to_owned();
+        let help_open = self.chrome.help_open;
+        let update_label = self.tr("tool.update.label").to_owned();
+        let update_tip = self.tr("tool.update.tip").to_owned();
+        let flyout_id = self.chrome.flyout.map(|(id, _)| id);
+        let cat_texts: Vec<(String, String)> = cats
+            .iter()
+            .map(|c| (self.tr(c.label).to_owned(), self.tr(c.tip).to_owned()))
+            .collect();
+        let frame = Frame::NONE.inner_margin(Margin::symmetric(8, 3));
+        egui::Panel::top("toolbar")
+            .exact_size(TOOLBAR_HEIGHT)
+            .frame(frame)
+            .show(ui, |ui| {
+                let bg = ui.max_rect().expand2(vec2(8.0, 3.0));
+                vertical_gradient(
+                    ui,
+                    bg,
+                    Color32::from_rgb(253, 254, 254),
+                    Color32::from_rgb(228, 234, 241),
+                );
+                ui.painter().line_segment(
+                    [bg.left_bottom(), bg.right_bottom()],
+                    Stroke::new(1.0, Color32::from_rgb(170, 182, 196)),
+                );
+
+                egui::ScrollArea::horizontal()
+                    .id_salt("toolbar_scroll")
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            let h = 54.0;
+                            let (logo, _) =
+                                ui.allocate_exact_size(vec2(36.0, h), egui::Sense::hover());
+                            icons.paint(
+                                ui,
+                                Rect::from_center_size(logo.center(), vec2(30.0, 30.0)),
+                                "logo",
+                                1.0,
+                            );
+                            ui.add_space(6.0);
+
+                            let tile = |icon, label, caret, active, enabled| Tile {
+                                icon,
+                                label,
+                                caret,
+                                active,
+                                enabled,
+                                icon_size: 32.0,
+                                min_width: 50.0,
+                                font_size: 12.0,
+                            };
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile("file", &file_label, true, file_open, true),
+                            )
+                            .on_hover_text(&file_tip);
+                            if r.clicked() {
+                                file_clicked = Some(r.rect);
+                            }
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile(
+                                    "undo",
+                                    &undo_label,
+                                    false,
+                                    false,
+                                    can_undo,
+                                ),
+                            )
+                            .on_hover_text(&undo_tip);
+                            if r.clicked() {
+                                fired = Some((Act::Undo, r.rect));
+                            }
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile(
+                                    "redo",
+                                    &redo_label,
+                                    false,
+                                    false,
+                                    can_redo,
+                                ),
+                            )
+                            .on_hover_text(&redo_tip);
+                            if r.clicked() {
+                                fired = Some((Act::Redo, r.rect));
+                            }
+                            group_separator(ui, h);
+
+                            for (c, (cat_label, cat_tip)) in cats.iter().zip(&cat_texts) {
+                                let single = c.tools.len() == 1;
+                                let active = c.tools.iter().any(|t| {
+                                    t.active
+                                        && matches!(
+                                            c.id,
+                                            "construct" | "modify" | "text" | "sketch" | "tree"
+                                        )
+                                });
+                                let open = flyout_id == Some(c.id);
+                                let enabled = !single || c.tools[0].enabled;
+                                let mut r = tool_tile(
+                                    ui,
+                                    &icons,
+                                    tile(
+                                        c.icon,
+                                        cat_label,
+                                        !single,
+                                        active || open,
+                                        enabled,
+                                    ),
+                                );
+                                if single {
+                                    r = r.on_hover_text(cat_tip);
+                                    if r.clicked() {
+                                        fired = Some((c.tools[0].act, r.rect));
+                                    }
+                                } else if r.clicked() {
+                                    // 點按分類：釘住子選單（觸控點一下停住、再點收起）
+                                    cat_clicked = Some((c.id, r.rect));
+                                } else if r.hovered() {
+                                    hovered_cat = Some((c.id, r.rect));
+                                }
+                            }
+                            group_separator(ui, h);
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile(
+                                    "help",
+                                    &help_label,
+                                    false,
+                                    help_open,
+                                    true,
+                                ),
+                            )
+                            .on_hover_text(&help_tip);
+                            if r.clicked() {
+                                fired = Some((Act::Help, r.rect));
+                            }
+                            self.language_menu_ui(ui);
+                            if ui
+                                .add_sized([64.0, h], egui::Button::new(&update_label))
+                                .on_hover_text(&update_tip)
+                                .clicked()
+                            {
+                                update_clicked = true;
+                            }
+                            // 「AI 畫圖」放工具列最後，避免按物件樹時誤按（0.33.5）
+                            let r = tool_tile(
+                                ui,
+                                &icons,
+                                tile("ai-draw", &ai_label, false, ai_open, true),
+                            )
+                            .on_hover_text(&ai_tip);
+                            if r.clicked() {
+                                fired = Some((Act::AiPanel, r.rect));
+                            }
+                        });
+                    });
+            });
+
+        if update_clicked {
+            self.start_update_check(&ctx, true);
+        }
+        // 點按分類：釘住子選單（觸控點一下停住、再點一次收起；已釘住時點同一分類收起，
+        // 點另一分類改釘那一個；只處理點按，不動 hover 的行為）
+        if let Some((id, rect)) = cat_clicked {
+            if self.chrome.flyout.is_some_and(|(fid, _)| fid == id) && self.chrome.flyout_pinned {
+                self.chrome.flyout = None;
+                self.chrome.flyout_pinned = false;
+                self.chrome.flyout_close_at = None;
+                self.chrome.flyout_hover_blocked = Some((id, rect));
+            } else {
+                self.chrome.flyout = Some((id, rect));
+                self.chrome.flyout_pinned = true;
+                self.chrome.flyout_close_at = None;
+                self.chrome.flyout_rect = None;
+                self.chrome.flyout_hover_blocked = None;
+                self.chrome.menu = None;
+            }
+        }
+
+        // 點按收起後，指標還停在該按鈕上時不再因 hover 重新展開；移出按鈕（或觸控放開）後解除
+        if let Some((_, r)) = self.chrome.flyout_hover_blocked {
+            if pointer.is_none_or(|p| !r.expand(3.0).contains(p)) {
+                self.chrome.flyout_hover_blocked = None;
+            }
+        }
+
+        if self.chrome.flyout_pinned {
+            // 釘住的子選單：hover 移出不收起；點選單外面或按 Esc 才關
+            if let Some((_, cat_rect)) = self.chrome.flyout {
+                let clicked_outside = ctx.input(|i| {
+                    i.pointer.any_click()
+                        && i.pointer.interact_pos().is_some_and(|p| {
+                            !cat_rect.expand(3.0).contains(p)
+                                && !self
+                                    .chrome
+                                    .flyout_rect
+                                    .is_some_and(|r| r.expand(4.0).contains(p))
+                        })
+                });
+                let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                if clicked_outside || escaped {
+                    self.chrome.flyout = None;
+                    self.chrome.flyout_pinned = false;
+                    self.chrome.flyout_close_at = None;
+                }
+            } else {
+                self.chrome.flyout_pinned = false;
+            }
+        } else if let Some(h) = hovered_cat {
+            // 停留展開子工具列；點按收起後還停在按鈕上時，不立刻因 hover 重新展開
+            let blocked = self.chrome.flyout_hover_blocked.is_some_and(|(id, r)| {
+                id == h.0 && pointer.is_some_and(|p| r.expand(3.0).contains(p))
+            });
+            if !blocked {
+                if self.chrome.flyout.is_none_or(|(id, _)| id != h.0) {
+                    self.chrome.flyout_rect = None;
+                    self.chrome.menu = None;
+                }
+                self.chrome.flyout = Some(h);
+                self.chrome.flyout_close_at = None;
+            }
+        } else if let Some((_, cat_rect)) = self.chrome.flyout {
+            // 沒釘住時：移出按鈕與子工具列 0.28 秒後收起
+            let inside = pointer.is_some_and(|p| {
+                cat_rect.expand(3.0).contains(p)
+                    || self
+                        .chrome
+                        .flyout_rect
+                        .is_some_and(|r| r.expand(4.0).contains(p))
+            });
+            if inside {
+                self.chrome.flyout_close_at = None;
+            } else {
+                let at = *self.chrome.flyout_close_at.get_or_insert(now + 0.28);
+                if now >= at {
+                    self.chrome.flyout = None;
+                    self.chrome.flyout_close_at = None;
+                } else {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(at - now));
+                }
+            }
+        }
+
+        if let Some((id, cat_rect)) = self.chrome.flyout
+            && let Some(c) = cats.iter().find(|c| c.id == id)
+        {
+            let shown = egui::Area::new(Id::unique(("flyout", id)))
+                .order(Order::Foreground)
+                .fixed_pos(pos2(cat_rect.left(), cat_rect.bottom() + 4.0))
+                .constrain(true)
+                .show(&ctx, |ui| {
+                    floating_frame().show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for t in &c.tools {
+                                if t.sep_before {
+                                    group_separator(ui, 54.0);
+                                }
+                                let r = tool_tile(
+                                    ui,
+                                    &icons,
+                                    Tile {
+                                        icon: t.icon,
+                                        label: self.tr(t.label),
+                                        caret: false,
+                                        active: t.active,
+                                        enabled: t.enabled,
+                                        icon_size: 32.0,
+                                        min_width: 54.0,
+                                        font_size: 12.0,
+                                    },
+                                )
+                                .on_hover_text(self.tr(t.tip));
+                                if r.clicked() {
+                                    // 顏色選單要出現在分類按鈕下方
+                                    fired = Some((t.act, cat_rect));
+                                }
+                            }
+                        });
+                    });
+                });
+            self.chrome.flyout_rect = Some(shown.response.rect);
+        }
+
+        if let Some(r) = file_clicked {
+            self.chrome.flyout = None;
+            self.chrome.flyout_pinned = false;
+            self.toggle_menu(Menu::File, r.left_bottom() + vec2(0.0, 4.0));
+        }
+        if let Some((act, rect)) = fired {
+            self.chrome.flyout = None;
+            self.chrome.flyout_pinned = false;
+            self.run_act(act, rect, &ctx);
+        }
+    }
+
+    /// 浮在 3D 畫面上的控制項：右側視角列、右下角吸附欄位、彈出選單與說明。
+    pub(crate) fn overlays_ui(&mut self, ctx: &Context, stage: Rect) {
+        let icons = self.chrome.icons(ctx);
+        if !self.chrome.capturing() {
+            self.navbar_ui(ctx, &icons, stage);
+            self.snap_fields_ui(ctx, stage);
+            self.bottom_ui(ctx, &icons, stage);
+        }
+        self.menu_ui(ctx, &icons);
+        self.help_ui(ctx, stage);
+        self.input_overlays_ui(ctx, stage);
+    }
+
+    fn navbar_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
+        let now = ctx.input(|i| i.time);
+        // 矮視窗時右側列改為可捲動：高度上限 ＝ 畫面高度扣掉頂部偏移與右下吸附欄位的空間，
+        // 避免兩者重疊而蓋住按鈕（視窗夠高時內容不超過上限，外觀與原來相同）。
+        let max_h =
+            (stage.height() - NAVBAR_TOP_OFFSET - SNAP_FIELDS_RESERVE).max(NAVBAR_MIN_HEIGHT);
+        egui::Area::new(Id::unique("navbar"))
+            .order(Order::Middle)
+            .fixed_pos(pos2(stage.right() - 56.0, stage.top() + NAVBAR_TOP_OFFSET))
+            .show(ctx, |ui| {
+                floating_frame().show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(max_h)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            for (mode, icon, tip) in [
+                                (NavMode::Pan, "pan", "tool.nav_pan.tip"),
+                                (NavMode::Orbit, "orbit", "tool.nav_orbit.tip"),
+                                (NavMode::Zoom, "zoom", "tool.nav_zoom.tip"),
+                            ] {
+                                if icon_button(ui, icons, icon, self.chrome.nav == Some(mode))
+                                    .on_hover_text(self.tr(tip))
+                                    .clicked()
+                                {
+                                    self.chrome.nav =
+                                        (self.chrome.nav != Some(mode)).then_some(mode);
+                                }
+                            }
+                            if icon_button(ui, icons, "fit", false)
+                                .on_hover_text(self.tr("tool.fit.tip"))
+                                .clicked()
+                            {
+                                self.fit_all(now);
+                                ctx.request_repaint();
+                            }
+                            let r = icon_button(
+                                ui,
+                                icons,
+                                "display",
+                                matches!(self.chrome.menu, Some((Menu::Display, ..))),
+                            )
+                            .on_hover_text(self.tr("tool.display.tip"));
+                            if r.clicked() {
+                                self.toggle_menu(
+                                    Menu::Display,
+                                    r.rect.left_top() + vec2(-232.0, 0.0),
+                                );
+                            }
+                            let r = icon_button(
+                                ui,
+                                icons,
+                                "visibility",
+                                matches!(self.chrome.menu, Some((Menu::Visibility, ..))),
+                            )
+                            .on_hover_text(self.tr("tool.visibility.tip"));
+                            if r.clicked() {
+                                self.toggle_menu(
+                                    Menu::Visibility,
+                                    r.rect.left_top() + vec2(-232.0, 0.0),
+                                );
+                            }
+                            if icon_button(ui, icons, "grid", self.show_grid)
+                                .on_hover_text(self.tr("tool.grid.tip"))
+                                .clicked()
+                            {
+                                self.show_grid = !self.show_grid;
+                                // 渲染預覽背景跟著格線：隱藏＝全白，顯示＝環境天空地板
+                                self.render_bg = RenderBackground::effective(
+                                    DisplayMode::RenderPreview,
+                                    self.show_grid,
+                                );
+                                crate::save_bg(self.render_bg);
+                            }
+                            if icon_button(ui, icons, "screenshot", false)
+                                .on_hover_text(self.tr("tool.screenshot.tip"))
+                                .clicked()
+                            {
+                                self.chrome.menu = None;
+                                let ppp = ctx.pixels_per_point();
+                                let current = (
+                                    ((stage.width() * ppp).round() as u32)
+                                        .clamp(SHOT_MIN, SHOT_MAX),
+                                    ((stage.height() * ppp).round() as u32)
+                                        .clamp(SHOT_MIN, SHOT_MAX),
+                                );
+                                self.chrome.shot_dialog = Some(ShotDialog {
+                                    width: current.0,
+                                    height: current.1,
+                                    current,
+                                    keep_aspect: true,
+                                    cpu: false,
+                                    spp: 16,
+                                });
+                                ctx.request_repaint();
+                            }
+                            if icon_button(ui, icons, "snapon", self.snap_cfg.enabled)
+                                .on_hover_text(self.tr("tool.snapon.tip"))
+                                .clicked()
+                            {
+                                self.snap_cfg.enabled = !self.snap_cfg.enabled;
+                                let msg = self
+                                    .tr(if self.snap_cfg.enabled {
+                                        "msg.snap.on"
+                                    } else {
+                                        "msg.snap.off"
+                                    })
+                                    .to_owned();
+                                self.set_ok(msg);
+                            }
+                        });
+                });
+            });
+    }
+
+    fn snap_fields_ui(&mut self, ctx: &Context, stage: Rect) {
+        let unit = self.unit();
+        egui::Area::new(Id::unique("snapfields"))
+            .order(Order::Middle)
+            .pivot(egui::Align2::RIGHT_BOTTOM)
+            .fixed_pos(stage.right_bottom() - vec2(10.0, 10.0))
+            .show(ctx, |ui| {
+                floating_frame()
+                    .inner_margin(Margin::symmetric(10, 5))
+                    .show(ui, |ui| {
+                        if !self.snap_cfg.enabled {
+                            ui.set_opacity(0.5);
+                        }
+                        // 比照 V16：數值欄位帶外框
+                        ui.visuals_mut().widgets.inactive.bg_stroke =
+                            Stroke::new(1.0, Color32::from_rgb(159, 176, 195));
+                        ui.horizontal(|ui| {
+                            let (g, _) = num_field_length(
+                                ui,
+                                self.i18n.t("panel.snap.grid"),
+                                &mut self.snap_grid_buf,
+                                44.0,
+                                unit,
+                            );
+                            if let Some(v) = g
+                                && v > 0.0
+                            {
+                                self.snap_cfg.grid_step_mm = v;
+                            }
+                            ui.add_space(6.0);
+                            let (a, _) = num_field_unit(
+                                ui,
+                                self.i18n.t("panel.snap.angle"),
+                                &mut self.snap_angle_buf,
+                                40.0,
+                                "°",
+                            );
+                            if let Some(v) = a
+                                && v > 0.0
+                            {
+                                self.snap_cfg.angle_step_deg = v;
+                            }
+                        });
+                    });
+            });
+    }
+}
