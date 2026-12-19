@@ -144,118 +144,152 @@ impl App {
         let moving = self.gizmo.enabled && self.gizmo.mode != GizmoMode::Scale;
         let run = Ctx::Run;
         let mut v: Vec<Option<Item>> = Vec::new();
-
         if sel
             .iter()
             .all(|id| matches!(self.session.doc.get(id), Some(SceneNode::Sketch(_))))
         {
-            if matches!(single, Some(SceneNode::Sketch(sk)) if sk.face_contours.is_some()) {
-                v.push(Some(item(
-                    "extrude",
-                    "tool.ctx_extrude_face.label",
-                    "tool.ctx_extrude_face.tip",
-                    run(Act::Extrude),
-                )));
-                v.push(Some(item(
-                    "sk-rect",
-                    "tool.ctx_to_sketch.label",
-                    "tool.ctx_to_sketch.tip",
-                    Ctx::FaceToSketch,
-                )));
-            } else {
-                v.push(Some(item(
-                    "extrude",
-                    "tool.ctx_extrude.label",
-                    "tool.ctx_extrude.tip",
-                    run(Act::Extrude),
-                )));
-                v.push(Some(item(
-                    "revolve",
-                    "tool.ctx_revolve.label",
-                    "tool.ctx_revolve.tip",
-                    run(Act::Revolve),
-                )));
-                v.push(Some(
-                    item(
-                        "sk-rect",
-                        "tool.ctx_edit_sketch.label",
-                        "tool.ctx_edit_sketch.tip",
-                        Ctx::EditSketch,
-                    )
-                    .when(n == 1),
-                ));
-            }
-            v.push(Some(
-                item(
-                    "move",
-                    "tool.ctx_move.label",
-                    "tool.ctx_move_sketch.tip",
-                    run(Act::ToggleGizmo),
-                )
-                .active(moving),
-            ));
-            v.push(Some(
-                item(
-                    "smartscale",
-                    "tool.ctx_smartscale.label",
-                    "tool.ctx_smartscale_sketch.tip",
-                    run(Act::SmartScale),
-                )
-                .when(n == 1)
-                .active(matches!(
-                    self.arrange,
-                    Some(crate::arrange_ctrl::Arrange::Resize(_))
-                )),
-            ));
+            return self.context_items_sketch(single, n, moving);
+        }
+        let single_mesh = is_mesh_node(single);
+        self.context_items_face(single_mesh, &mut v);
+        if single_mesh {
+            // 網格轉實體放情境列第一顆（緊鄰左側「網格」類型鈕）：這是網格
+            // 唯一能變成可布林實體的入口，埋在匯出／3D 列印後面容易被忽略
             v.push(Some(item(
-                "scale",
-                "tool.ctx_scale.label",
-                "tool.ctx_scale.tip",
-                run(Act::ScaleGizmo),
-            )));
-            if n >= 2 {
-                v.push(Some(item(
-                    "align",
-                    "tool.ctx_align.label",
-                    "tool.ctx_align.tip",
-                    run(Act::Align),
-                )));
-                v.push(Some(item(
-                    "group",
-                    "tool.ctx_group.label",
-                    "tool.ctx_group.tip",
-                    run(Act::Group),
-                )));
-            }
-            v.push(Some(item(
-                "visibility",
-                "tool.ctx_hide.label",
-                "tool.ctx_hide_sketch.tip",
-                run(Act::Hide),
-            )));
-            v.push(Some(item(
-                "export",
-                "tool.ctx_export.label",
-                "tool.ctx_export.tip",
-                run(Act::Export),
+                "import",
+                "tool.import.label",
+                "tool.import.tip",
+                run(Act::MeshToSolid),
             )));
             v.push(None);
-            v.push(Some(item(
-                "copy",
-                "tool.ctx_copy.label",
-                "tool.ctx_copy.tip",
-                run(Act::Duplicate),
-            )));
-            v.push(Some(item(
-                "delete",
-                "tool.ctx_delete.label",
-                "tool.ctx_delete_sketch.tip",
-                run(Act::Delete),
-            )));
-            return v;
         }
+        self.context_items_main(single, n, single_mesh, moving, &mut v);
+        v
+    }
 
-        let single_mesh = is_mesh_node(single);
+    /// 情境列項目依選取型態分段組裝（草圖／面／主選取＋操作）；
+    /// 項目順序與灰顯條件是使用者肌肉記憶，拆段不得更動。
+    fn context_items_sketch(
+        &self,
+        single: Option<&SceneNode>,
+        n: usize,
+        moving: bool,
+    ) -> Vec<Option<Item>> {
+        let run = Ctx::Run;
+        let mut v: Vec<Option<Item>> = Vec::new();
+        if matches!(single, Some(SceneNode::Sketch(sk)) if sk.face_contours.is_some()) {
+            v.push(Some(item(
+                "extrude",
+                "tool.ctx_extrude_face.label",
+                "tool.ctx_extrude_face.tip",
+                run(Act::Extrude),
+            )));
+            v.push(Some(item(
+                "sk-rect",
+                "tool.ctx_to_sketch.label",
+                "tool.ctx_to_sketch.tip",
+                Ctx::FaceToSketch,
+            )));
+        } else {
+            v.push(Some(item(
+                "extrude",
+                "tool.ctx_extrude.label",
+                "tool.ctx_extrude.tip",
+                run(Act::Extrude),
+            )));
+            v.push(Some(item(
+                "revolve",
+                "tool.ctx_revolve.label",
+                "tool.ctx_revolve.tip",
+                run(Act::Revolve),
+            )));
+            v.push(Some(
+                item(
+                    "sk-rect",
+                    "tool.ctx_edit_sketch.label",
+                    "tool.ctx_edit_sketch.tip",
+                    Ctx::EditSketch,
+                )
+                .when(n == 1),
+            ));
+        }
+        self.context_items_sketch_ops(n, moving, &mut v);
+        v
+    }
+
+    fn context_items_sketch_ops(&self, n: usize, moving: bool, v: &mut Vec<Option<Item>>) {
+        let run = Ctx::Run;
+        v.push(Some(
+            item(
+                "move",
+                "tool.ctx_move.label",
+                "tool.ctx_move_sketch.tip",
+                run(Act::ToggleGizmo),
+            )
+            .active(moving),
+        ));
+        v.push(Some(
+            item(
+                "smartscale",
+                "tool.ctx_smartscale.label",
+                "tool.ctx_smartscale_sketch.tip",
+                run(Act::SmartScale),
+            )
+            .when(n == 1)
+            .active(matches!(
+                self.arrange,
+                Some(crate::arrange_ctrl::Arrange::Resize(_))
+            )),
+        ));
+        v.push(Some(item(
+            "scale",
+            "tool.ctx_scale.label",
+            "tool.ctx_scale.tip",
+            run(Act::ScaleGizmo),
+        )));
+        if n >= 2 {
+            v.push(Some(item(
+                "align",
+                "tool.ctx_align.label",
+                "tool.ctx_align.tip",
+                run(Act::Align),
+            )));
+            v.push(Some(item(
+                "group",
+                "tool.ctx_group.label",
+                "tool.ctx_group.tip",
+                run(Act::Group),
+            )));
+        }
+        v.push(Some(item(
+            "visibility",
+            "tool.ctx_hide.label",
+            "tool.ctx_hide_sketch.tip",
+            run(Act::Hide),
+        )));
+        v.push(Some(item(
+            "export",
+            "tool.ctx_export.label",
+            "tool.ctx_export.tip",
+            run(Act::Export),
+        )));
+        v.push(None);
+        v.push(Some(item(
+            "copy",
+            "tool.ctx_copy.label",
+            "tool.ctx_copy.tip",
+            run(Act::Duplicate),
+        )));
+        v.push(Some(item(
+            "delete",
+            "tool.ctx_delete.label",
+            "tool.ctx_delete_sketch.tip",
+            run(Act::Delete),
+        )));
+    }
+
+    fn context_items_face(&self, single_mesh: bool, v: &mut Vec<Option<Item>>) {
+        let run = Ctx::Run;
         // 網格面不是 B-rep 面：面草圖／推拉／薄殼不適用，不顯示
         if !single_mesh
             && let Some(SubSelection::Faces {
@@ -300,17 +334,17 @@ impl App {
             )));
             v.push(None);
         }
-        if single_mesh {
-            // 網格轉實體放情境列第一顆（緊鄰左側「網格」類型鈕）：這是網格
-            // 唯一能變成可布林實體的入口，埋在匯出／3D 列印後面容易被忽略
-            v.push(Some(item(
-                "import",
-                "tool.import.label",
-                "tool.import.tip",
-                run(Act::MeshToSolid),
-            )));
-            v.push(None);
-        }
+    }
+
+    fn context_items_main(
+        &self,
+        single: Option<&SceneNode>,
+        n: usize,
+        single_mesh: bool,
+        moving: bool,
+        v: &mut Vec<Option<Item>>,
+    ) {
+        let run = Ctx::Run;
         v.push(Some(
             item(
                 "move",
@@ -370,6 +404,14 @@ impl App {
             "tool.ctx_export_3mf.tip",
             run(Act::Export3mf),
         )));
+        self.context_items_ops(single, n, single_mesh, v);
+    }
+
+    fn context_items_ops(
+        &self, single: Option<&SceneNode>, n: usize, single_mesh: bool,
+        v: &mut Vec<Option<Item>>,
+    ) {
+        let run = Ctx::Run;
         v.push(None);
         v.push(Some(item(
             "snap",
@@ -411,6 +453,25 @@ impl App {
                 run(Act::Ungroup),
             )));
         }
+        self.context_items_make_part(single, n, single_mesh, v);
+        v.push(Some(item(
+            "copy",
+            "tool.ctx_copy.label",
+            "tool.ctx_copy.tip",
+            run(Act::Duplicate),
+        )));
+        v.push(Some(item(
+            "delete",
+            "tool.ctx_delete.label",
+            "tool.ctx_delete_body.tip",
+            run(Act::Delete),
+        )));
+    }
+
+    fn context_items_make_part(
+        &self, single: Option<&SceneNode>, n: usize, single_mesh: bool,
+        v: &mut Vec<Option<Item>>,
+    ) {
         // 變零件（原物件樹實體列「納入零件庫」，0.20.5 移到下方情境工具列）：
         // 只在單選一般實體時出現。組裝 proto 不是可選取節點（一個組裝可有多個
         // proto，情境列無法指明哪一個），proto 列的納入入口保留在組裝樹；
@@ -439,19 +500,6 @@ impl App {
                 item("make-part", "tool.ctx_make_part.label", tip, Ctx::MakePart).when(false),
             ));
         }
-        v.push(Some(item(
-            "copy",
-            "tool.ctx_copy.label",
-            "tool.ctx_copy.tip",
-            run(Act::Duplicate),
-        )));
-        v.push(Some(item(
-            "delete",
-            "tool.ctx_delete.label",
-            "tool.ctx_delete_body.tip",
-            run(Act::Delete),
-        )));
-        v
     }
 
     // 窄寬先縮 tile、再換行，全部入口保持可見可點，不做水平捲動。

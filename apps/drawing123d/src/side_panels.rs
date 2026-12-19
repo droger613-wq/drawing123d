@@ -71,30 +71,9 @@ impl App {
         else {
             return;
         };
-        if self.hole_props.for_hole.as_deref() != Some(picked.hole_id.as_str()) {
-            self.hole_props = HolePropsState {
-                for_hole: Some(picked.hole_id.clone()),
-                ..Default::default()
-            };
-        }
-        let host = self.hole_host_name(&picked.target).unwrap_or_default();
-        let uses = collect_hole_uses(
-            &self.session.doc.nodes,
-            &self.session.doc.part_library.parts,
-            &spec,
-        );
-        let scene_count = uses.iter().filter(|u| u.template_part.is_none()).count();
-        let template_count = uses.len() - scene_count;
-        let groups = group_by_host(
-            uses.iter()
-                .filter(|u| u.template_part.is_none())
-                .map(|u| u.host_name.clone()),
-        );
-        let world_pos = self
-            .display_world(&picked.top_id, &picked.solid_id)
-            .map(|w| w.transform_point3(DVec3::from_array(feature.position)));
-        let depth = feature.effective_depth(&spec);
-
+        let (host, groups, scene_count, template_count, world_pos, depth) = self
+            .hole_props_prepare(&picked.hole_id, &picked.target, &picked.top_id,
+                &picked.solid_id, &feature, &spec);
         let mut pick_spec: Option<String> = None;
         let mut add_spec = false;
         let mut open_holes = false;
@@ -115,236 +94,11 @@ impl App {
                         egui::ScrollArea::vertical()
                             .max_height(max_h)
                             .show(ui, |ui| {
-                                // 標頭：類型標籤、孔序號、宿主
-                                Frame::NONE
-                                    .fill(LIGHT_CAD.accent_bg)
-                                    .corner_radius(CornerRadius::same(4))
-                                    .inner_margin(Margin::symmetric(6, 2))
-                                    .show(ui, |ui| {
-                                        ui.label(
-                                            RichText::new(self.tr("panel.props.thread_hole"))
-                                                .size(11.0)
-                                                .color(LIGHT_CAD.accent),
-                                        );
-                                    });
-                                ui.add_space(4.0);
-                                ui.label(
-                                    RichText::new(self.tr_args(
-                                        "panel.holes.hole_row",
-                                        &[("n", &(index + 1).to_string())],
-                                    ))
-                                    .size(18.0)
-                                    .strong()
-                                    .color(LIGHT_CAD.text),
-                                );
-                                ui.label(
-                                    RichText::new(
-                                        self.tr_args("panel.props.on_host", &[("host", &host)]),
-                                    )
-                                    .size(12.0)
-                                    .color(LIGHT_CAD.muted),
-                                );
-                                ui.add_space(10.0);
-
-                                // 規格下拉：搜尋、每條規格的摘要與使用數、新增
-                                let spec_label = ui.label(
-                                    RichText::new(self.tr("panel.holes.select_spec"))
-                                        .size(12.0)
-                                        .color(LIGHT_CAD.muted),
-                                );
-                                let combo = egui::ComboBox::from_id_salt("hole_props_spec")
-                                    .selected_text(spec.name.as_str())
-                                    .width(PROPS_WIDTH - 24.0)
-                                    .height(320.0)
-                                    .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-                                    .show_ui(ui, |ui| {
-                                        ui.set_min_width(PROPS_WIDTH - 40.0);
-                                        let hint = self.tr("panel.props.search_spec").to_owned();
-                                        let specs = &self.session.doc.hole_specs;
-                                        if specs.len() >= crate::library_panel::SEARCH_MIN_ROWS {
-                                            ui.add(
-                                                egui::TextEdit::singleline(
-                                                    &mut self.hole_props.search,
-                                                )
-                                                .hint_text(hint)
-                                                .desired_width(f32::INFINITY),
-                                            );
-                                        }
-                                        let query = self.hole_props.search.trim().to_lowercase();
-                                        for s in specs.iter().filter(|s| {
-                                            query.is_empty()
-                                                || s.name.to_lowercase().contains(&query)
-                                        }) {
-                                            let current = s.id == spec.id;
-                                            let count = self.session.doc.hole_spec_ref_count(&s.id);
-                                            let summary = short_spec_summary(s, self.unit());
-                                            let text = format!(
-                                                "{}  {}  ·  {}{}",
-                                                s.name,
-                                                summary,
-                                                self.tr_args(
-                                                    "panel.props.count",
-                                                    &[("count", &count.to_string())]
-                                                ),
-                                                if current { "  ✓" } else { "" },
-                                            );
-                                            if ui.selectable_label(current, text).clicked() {
-                                                if !current {
-                                                    pick_spec = Some(s.id.clone());
-                                                }
-                                                ui.close();
-                                            }
-                                        }
-                                        ui.separator();
-                                        if ui.button(self.tr("panel.props.add_spec")).clicked() {
-                                            add_spec = true;
-                                            ui.close();
-                                        }
-                                    });
-                                let _ = combo.response.labelled_by(spec_label.id);
-                                ui.add_space(8.0);
-
-                                // 這顆孔的摘要：底孔、深度、牙型、位置
-                                Frame::NONE
-                                    .fill(Color32::from_rgb(241, 245, 249))
-                                    .corner_radius(CornerRadius::same(6))
-                                    .inner_margin(Margin::same(8))
-                                    .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
-                                        let depth_text = match depth {
-                                            None => self.tr("panel.props.through").to_owned(),
-                                            Some(d) => self.tr_args(
-                                                "panel.props.blind",
-                                                &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
-                                            ),
-                                        };
-                                        let thread_text = if spec.thread_profile().is_some() {
-                                            self.tr("panel.props.thread_modeled")
-                                        } else {
-                                            self.tr("panel.holes.detail_tap_only")
-                                        };
-                                        let bore = self.tr_args(
-                                            "panel.props.bore",
-                                            &[("diameter", &self.unit().format_mm(spec.diameter))],
-                                        );
-                                        ui.label(
-                                            RichText::new(self.tr_args(
-                                                "panel.props.summary",
-                                                &[
-                                                    ("bore", &bore),
-                                                    ("depth", &depth_text),
-                                                    ("thread", thread_text),
-                                                ],
-                                            ))
-                                            .size(12.0)
-                                            .color(LIGHT_CAD.text),
-                                        );
-                                        if let Some(p) = world_pos {
-                                            ui.label(
-                                                RichText::new(self.tr_args(
-                                                    "panel.props.position",
-                                                    &[
-                                                        ("x", &self.unit().format_mm(p.x)),
-                                                        ("y", &self.unit().format_mm(p.y)),
-                                                        ("z", &self.unit().format_mm(p.z)),
-                                                        ("unit", self.unit().code()),
-                                                    ],
-                                                ))
-                                                .size(12.0)
-                                                .color(LIGHT_CAD.muted),
-                                            );
-                                        }
-                                    });
-                                ui.add_space(8.0);
-
-                                // 同規格使用數與換規格範圍
-                                Frame::NONE
-                                    .fill(ORANGE_BG)
-                                    .stroke(Stroke::new(1.0, HOLE_ORANGE.gamma_multiply(0.6)))
-                                    .corner_radius(CornerRadius::same(6))
-                                    .inner_margin(Margin::same(8))
-                                    .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
-                                        let breakdown = groups
-                                            .iter()
-                                            .map(|(n, c)| format!("{n} {c}"))
-                                            .collect::<Vec<_>>()
-                                            .join(self.tr("panel.props.host_sep"));
-                                        ui.label(
-                                            RichText::new(self.tr_args(
-                                                "panel.props.uses",
-                                                &[
-                                                    ("count", &scene_count.to_string()),
-                                                    ("hosts", &breakdown),
-                                                ],
-                                            ))
-                                            .size(12.0)
-                                            .color(LIGHT_CAD.text),
-                                        );
-                                        if scene_count + template_count >= 2 {
-                                            ui.add_space(4.0);
-                                            ui.horizontal(|ui| {
-                                                let one =
-                                                    self.tr("panel.props.scope_one").to_owned();
-                                                let all = self.tr_args(
-                                                    "panel.props.scope_all",
-                                                    &[("count", &scene_count.to_string())],
-                                                );
-                                                if ui
-                                                    .selectable_label(
-                                                        !self.hole_props.scope_all,
-                                                        one,
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.hole_props.scope_all = false;
-                                                }
-                                                if ui
-                                                    .selectable_label(
-                                                        self.hole_props.scope_all,
-                                                        all,
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.hole_props.scope_all = true;
-                                                }
-                                            });
-                                            let hint = if self.hole_props.scope_all
-                                                && template_count > 0
-                                            {
-                                                self.tr_args(
-                                                    "panel.props.scope_templates",
-                                                    &[("count", &template_count.to_string())],
-                                                )
-                                            } else {
-                                                self.tr("panel.props.scope_hint").to_owned()
-                                            };
-                                            ui.label(
-                                                RichText::new(hint)
-                                                    .size(11.0)
-                                                    .color(LIGHT_CAD.muted),
-                                            );
-                                        }
-                                    });
-                                ui.add_space(8.0);
-
-                                // 規格庫連結（開原本的管理視窗）
-                                if ui.link(self.tr("panel.props.manage_specs")).clicked() {
-                                    open_holes = true;
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(self.tr("panel.props.goto"))
-                                            .size(12.0)
-                                            .color(LIGHT_CAD.muted),
-                                    );
-                                    if ui.link(self.tr("rail.shared")).clicked() {
-                                        open_shared = true;
-                                    }
-                                    if ui.link(self.tr("rail.parts")).clicked() {
-                                        open_parts = true;
-                                    }
-                                });
+                                self.hole_props_header(ui, index, &host);
+                                self.hole_props_spec_combo(ui, &spec, &mut pick_spec, &mut add_spec);
+                                self.hole_props_summary(ui, &spec, depth, world_pos);
+                                self.hole_props_uses(ui, &groups, scene_count, template_count);
+                                self.hole_props_links(ui, &mut open_holes, &mut open_shared, &mut open_parts);
                             });
                     });
             });
@@ -367,6 +121,291 @@ impl App {
         {
             self.parts.open = true;
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    /// 孔屬性面板的資料準備：使用數統計與世界座標先算好，
+    /// 面板 closure 內只做繪製與旗標收集，動作在 closure 外執行。
+    fn hole_props_prepare(
+        &mut self, hole_id: &str, target: &doc::HoleTarget, top_id: &str,
+        solid_id: &str, feature: &doc::HoleFeature, spec: &HoleSpec,
+    ) -> (String, Vec<(String, usize)>, usize, usize, Option<DVec3>, Option<f64>) {
+        if self.hole_props.for_hole.as_deref() != Some(hole_id) {
+            self.hole_props = HolePropsState {
+                for_hole: Some(hole_id.to_owned()),
+                ..Default::default()
+            };
+        }
+        let host = self.hole_host_name(target).unwrap_or_default();
+        let uses = collect_hole_uses(
+            &self.session.doc.nodes,
+            &self.session.doc.part_library.parts,
+            spec,
+        );
+        let scene_count = uses.iter().filter(|u| u.template_part.is_none()).count();
+        let template_count = uses.len() - scene_count;
+        let groups = group_by_host(
+            uses.iter()
+                .filter(|u| u.template_part.is_none())
+                .map(|u| u.host_name.clone()),
+        );
+        let world_pos = self.display_world(top_id, solid_id)
+            .map(|w| w.transform_point3(DVec3::from_array(feature.position)));
+        let depth = feature.effective_depth(spec);
+        (host, groups, scene_count, template_count, world_pos, depth)
+    }
+
+    fn hole_props_header(&self, ui: &mut egui::Ui, index: usize, host: &str) {
+// 標頭：類型標籤、孔序號、宿主
+Frame::NONE
+    .fill(LIGHT_CAD.accent_bg)
+    .corner_radius(CornerRadius::same(4))
+    .inner_margin(Margin::symmetric(6, 2))
+    .show(ui, |ui| {
+        ui.label(
+            RichText::new(self.tr("panel.props.thread_hole"))
+                .size(11.0)
+                .color(LIGHT_CAD.accent),
+        );
+    });
+ui.add_space(4.0);
+ui.label(
+    RichText::new(self.tr_args(
+        "panel.holes.hole_row",
+        &[("n", &(index + 1).to_string())],
+    ))
+    .size(18.0)
+    .strong()
+    .color(LIGHT_CAD.text),
+);
+ui.label(
+    RichText::new(
+        self.tr_args("panel.props.on_host", &[("host", &host)]),
+    )
+    .size(12.0)
+    .color(LIGHT_CAD.muted),
+);
+ui.add_space(10.0);
+    }
+
+    fn hole_props_spec_combo(
+        &mut self, ui: &mut egui::Ui, spec: &HoleSpec,
+        pick_spec: &mut Option<String>, add_spec: &mut bool,
+    ) {
+// 規格下拉：搜尋、每條規格的摘要與使用數、新增
+let spec_label = ui.label(
+    RichText::new(self.tr("panel.holes.select_spec"))
+        .size(12.0)
+        .color(LIGHT_CAD.muted),
+);
+let combo = egui::ComboBox::from_id_salt("hole_props_spec")
+    .selected_text(spec.name.as_str())
+    .width(PROPS_WIDTH - 24.0)
+    .height(320.0)
+    .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+    .show_ui(ui, |ui| {
+        ui.set_min_width(PROPS_WIDTH - 40.0);
+        let hint = self.tr("panel.props.search_spec").to_owned();
+        let specs = &self.session.doc.hole_specs;
+        if specs.len() >= crate::library_panel::SEARCH_MIN_ROWS {
+            ui.add(
+                egui::TextEdit::singleline(
+                    &mut self.hole_props.search,
+                )
+                .hint_text(hint)
+                .desired_width(f32::INFINITY),
+            );
+        }
+        let query = self.hole_props.search.trim().to_lowercase();
+        for s in specs.iter().filter(|s| {
+            query.is_empty()
+                || s.name.to_lowercase().contains(&query)
+        }) {
+            let current = s.id == spec.id;
+            let count = self.session.doc.hole_spec_ref_count(&s.id);
+            let summary = short_spec_summary(s, self.unit());
+            let text = format!(
+                "{}  {}  ·  {}{}",
+                s.name,
+                summary,
+                self.tr_args(
+                    "panel.props.count",
+                    &[("count", &count.to_string())]
+                ),
+                if current { "  ✓" } else { "" },
+            );
+            if ui.selectable_label(current, text).clicked() {
+                if !current {
+                    *pick_spec = Some(s.id.clone());
+                }
+                ui.close();
+            }
+        }
+        ui.separator();
+        if ui.button(self.tr("panel.props.add_spec")).clicked() {
+            *add_spec = true;
+            ui.close();
+        }
+    });
+let _ = combo.response.labelled_by(spec_label.id);
+ui.add_space(8.0);
+    }
+
+    fn hole_props_summary(
+        &self, ui: &mut egui::Ui, spec: &HoleSpec,
+        depth: Option<f64>, world_pos: Option<DVec3>,
+    ) {
+// 這顆孔的摘要：底孔、深度、牙型、位置
+Frame::NONE
+    .fill(Color32::from_rgb(241, 245, 249))
+    .corner_radius(CornerRadius::same(6))
+    .inner_margin(Margin::same(8))
+    .show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let depth_text = match depth {
+            None => self.tr("panel.props.through").to_owned(),
+            Some(d) => self.tr_args(
+                "panel.props.blind",
+                &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
+            ),
+        };
+        let thread_text = if spec.thread_profile().is_some() {
+            self.tr("panel.props.thread_modeled")
+        } else {
+            self.tr("panel.holes.detail_tap_only")
+        };
+        let bore = self.tr_args(
+            "panel.props.bore",
+            &[("diameter", &self.unit().format_mm(spec.diameter))],
+        );
+        ui.label(
+            RichText::new(self.tr_args(
+                "panel.props.summary",
+                &[
+                    ("bore", &bore),
+                    ("depth", &depth_text),
+                    ("thread", thread_text),
+                ],
+            ))
+            .size(12.0)
+            .color(LIGHT_CAD.text),
+        );
+        if let Some(p) = world_pos {
+            ui.label(
+                RichText::new(self.tr_args(
+                    "panel.props.position",
+                    &[
+                        ("x", &self.unit().format_mm(p.x)),
+                        ("y", &self.unit().format_mm(p.y)),
+                        ("z", &self.unit().format_mm(p.z)),
+                        ("unit", self.unit().code()),
+                    ],
+                ))
+                .size(12.0)
+                .color(LIGHT_CAD.muted),
+            );
+        }
+    });
+ui.add_space(8.0);
+    }
+
+    fn hole_props_uses(
+        &mut self, ui: &mut egui::Ui, groups: &[(String, usize)],
+        scene_count: usize, template_count: usize,
+    ) {
+// 同規格使用數與換規格範圍
+Frame::NONE
+    .fill(ORANGE_BG)
+    .stroke(Stroke::new(1.0, HOLE_ORANGE.gamma_multiply(0.6)))
+    .corner_radius(CornerRadius::same(6))
+    .inner_margin(Margin::same(8))
+    .show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let breakdown = groups
+            .iter()
+            .map(|(n, c)| format!("{n} {c}"))
+            .collect::<Vec<_>>()
+            .join(self.tr("panel.props.host_sep"));
+        ui.label(
+            RichText::new(self.tr_args(
+                "panel.props.uses",
+                &[
+                    ("count", &scene_count.to_string()),
+                    ("hosts", &breakdown),
+                ],
+            ))
+            .size(12.0)
+            .color(LIGHT_CAD.text),
+        );
+        if scene_count + template_count >= 2 {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                let one =
+                    self.tr("panel.props.scope_one").to_owned();
+                let all = self.tr_args(
+                    "panel.props.scope_all",
+                    &[("count", &scene_count.to_string())],
+                );
+                if ui
+                    .selectable_label(
+                        !self.hole_props.scope_all,
+                        one,
+                    )
+                    .clicked()
+                {
+                    self.hole_props.scope_all = false;
+                }
+                if ui
+                    .selectable_label(
+                        self.hole_props.scope_all,
+                        all,
+                    )
+                    .clicked()
+                {
+                    self.hole_props.scope_all = true;
+                }
+            });
+            let hint = if self.hole_props.scope_all
+                && template_count > 0
+            {
+                self.tr_args(
+                    "panel.props.scope_templates",
+                    &[("count", &template_count.to_string())],
+                )
+            } else {
+                self.tr("panel.props.scope_hint").to_owned()
+            };
+            ui.label(
+                RichText::new(hint)
+                    .size(11.0)
+                    .color(LIGHT_CAD.muted),
+            );
+        }
+    });
+ui.add_space(8.0);
+    }
+
+    fn hole_props_links(
+        &self, ui: &mut egui::Ui,
+        open_holes: &mut bool, open_shared: &mut bool, open_parts: &mut bool,
+    ) {
+// 規格庫連結（開原本的管理視窗）
+if ui.link(self.tr("panel.props.manage_specs")).clicked() {
+    *open_holes = true;
+}
+ui.horizontal(|ui| {
+    ui.label(
+        RichText::new(self.tr("panel.props.goto"))
+            .size(12.0)
+            .color(LIGHT_CAD.muted),
+    );
+    if ui.link(self.tr("rail.shared")).clicked() {
+        *open_shared = true;
+    }
+    if ui.link(self.tr("rail.parts")).clicked() {
+        *open_parts = true;
+    }
+});
     }
 }
 

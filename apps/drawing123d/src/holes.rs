@@ -609,6 +609,30 @@ impl App {
         let Some(mut d) = self.holes.dialog.take() else {
             return;
         };
+        let labels = self.hole_dialog_labels(&d);
+        let suggestion = self.thread_turn_suggestion(
+            d.through,
+            d.depth,
+            d.pitch_enabled.then_some(d.pitch),
+        );
+        let mut action = DialogAction::None;
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            action = DialogAction::Cancel;
+        }
+        let unit = self.unit();
+        egui::Modal::new(egui::Id::unique("hole_spec_dialog")).show(ctx, |ui| {
+            hole_spec_dialog_form(ui, &mut d, &labels, unit, suggestion, &mut action);
+        });
+        match action {
+            DialogAction::None => self.holes.dialog = Some(d),
+            DialogAction::Cancel => {}
+            DialogAction::Save => self.hole_spec_dialog_save(d),
+        }
+    }
+
+    /// 規格對話框標籤全數預取：Modal closure 借 &mut 對話框狀態，
+    /// 不能再借 self 取字，所以先收成 struct 傳入表單。
+    fn hole_dialog_labels(&self, d: &HoleSpecDialog) -> HoleDialogLabels {
         let title = self
             .tr(if d.spec_id.is_some() {
                 "dialog.holes.edit_title"
@@ -680,229 +704,61 @@ impl App {
         let over_label = (d.max_turns_enabled
             && suggestion.is_some_and(|(turns, _)| d.max_turns > turns))
         .then(|| self.tr("dialog.holes.max_turns_over").to_owned());
-        let mut action = DialogAction::None;
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            action = DialogAction::Cancel;
-        }
-        let unit = self.unit();
-        egui::Modal::new(egui::Id::unique("hole_spec_dialog")).show(ctx, |ui| {
-            ui.set_width(420.0);
-            ui.label(RichText::new(title.as_str()).strong().size(15.0));
-            ui.add_space(4.0);
-            // 內建規格下拉：選了自動帶底孔徑／螺距／標示（名稱未改過也跟著換），
-            // 之後仍可改孔徑；選「客製」則孔徑／螺距／標示全部自填
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(preset_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
-                let selected_text = d
-                    .preset
-                    .and_then(|i| preset_options.get(i).cloned())
-                    .unwrap_or_else(|| custom_label.clone());
-                egui::ComboBox::from_id_salt("hole_thread_preset")
-                    .selected_text(selected_text)
-                    .width(240.0)
-                    .show_ui(ui, |ui| {
-                        if ui.selectable_label(d.preset.is_none(), custom_label.as_str()).clicked() {
-                            d.preset = None;
-                        }
-                        for (i, option) in preset_options.iter().enumerate() {
-                            if ui.selectable_label(d.preset == Some(i), option.as_str()).clicked()
-                                && d.preset != Some(i)
-                            {
-                                d.preset = Some(i);
-                                let preset = THREAD_PRESETS[i];
-                                d.diameter = preset.tap_drill_diameter;
-                                d.pitch = preset.pitch;
-                                d.pitch_enabled = true;
-                                d.thread = preset.label();
-                                d.thread_auto = true;
-                                d.profile = preset.profile;
-                                if d.name_auto {
-                                    d.name = preset_names[i].clone();
-                                }
-                            }
-                        }
-                    });
-            });
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(name_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
-                if ui
-                    .add_sized([260.0, 24.0], egui::TextEdit::singleline(&mut d.name))
-                    .changed()
-                {
-                    d.name_auto = false;
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(thread_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
-                if ui
-                    .add(egui::TextEdit::singleline(&mut d.thread).desired_width(160.0))
-                    .changed()
-                {
-                    d.thread_auto = false;
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(diameter_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
-                drag_value_length(ui, &mut d.diameter, 0.1, 0.01..=1000.0, unit, false);
-                ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
-                ui.checkbox(&mut d.pitch_enabled, pitch_label.as_str());
-                if ui
-                    .add_enabled_ui(d.pitch_enabled, |ui| {
-                        drag_value_length(ui, &mut d.pitch, 0.05, 0.01..=100.0, unit, false)
-                    })
-                    .inner
-                    .changed()
-                    && d.thread_auto
-                    && let Some(preset) = d.preset.map(|i| THREAD_PRESETS[i])
-                {
-                    // 改螺距時自動標示跟著改（M6 × 1.0 → M6 × 0.75）
-                    d.thread = preset.label_with_pitch(d.pitch);
-                }
-                ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
-            });
-            // 牙型與旋向：與實體螺紋同一組選項（上下導角不適用
-            // 螺孔，入口倒角用下方沉孔／埋頭）
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("hole_thread_profile")
-                    .selected_text(if d.profile == ThreadProfile::Trapezoid {
-                        trapezoid_label.as_str()
-                    } else {
-                        triangle_label.as_str()
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut d.profile, ThreadProfile::Triangle, triangle_label.as_str());
-                        ui.selectable_value(&mut d.profile, ThreadProfile::Trapezoid, trapezoid_label.as_str());
-                    });
-                egui::ComboBox::from_id_salt("hole_thread_hand")
-                    .selected_text(if d.left_hand { left_label.as_str() } else { right_label.as_str() })
-                    .width(52.0)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut d.left_hand, false, right_label.as_str());
-                        ui.selectable_value(&mut d.left_hand, true, left_label.as_str());
-                    });
-            });
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut d.through, through_label.as_str());
-                if !d.through {
-                    ui.label(RichText::new(depth_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
-                    drag_value_length(ui, &mut d.depth, 0.5, 0.01..=10000.0, unit, false);
-                    ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
-                }
-            });
-            // 牙型圈數上限：預設自動＝建議圈數；勾選自訂，超過
-            // 建議值提示效能影響（牙型不會更長、只增加切削負擔）
-            ui.horizontal(|ui| {
-                if ui.checkbox(&mut d.max_turns_enabled, max_turns_label.as_str()).changed()
-                    && d.max_turns_enabled
-                    && let Some((turns, _)) = suggestion
-                {
-                    d.max_turns = turns;
-                }
-                if d.max_turns_enabled {
-                    ui.add(egui::DragValue::new(&mut d.max_turns).speed(1.0).range(1.0..=10000.0));
-                    ui.label(RichText::new(turns_unit_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
-                }
-            });
-            match &suggested_label {
-                Some(label) => {
-                    ui.label(RichText::new(label.as_str()).size(11.5).color(LIGHT_CAD.muted));
-                }
-                None => {
-                    ui.label(
-                        RichText::new(max_turns_auto_label.as_str())
-                            .size(11.5)
-                            .color(LIGHT_CAD.muted),
-                    );
-                }
-            }
-            if let Some(label) = &over_label {
-                ui.label(RichText::new(label.as_str()).size(11.5).color(egui::Color32::from_rgb(200, 120, 40)));
-            }
-            ui.checkbox(&mut d.countersink_enabled, cs_label.as_str());
-            if d.countersink_enabled {
-                ui.horizontal(|ui| {
-                    ui.add_space(18.0);
-                    ui.label(
-                        RichText::new(cs_diameter_label.as_str())
-                            .size(12.0)
-                            .color(LIGHT_CAD.muted),
-                    );
-                    drag_value_length(ui, &mut d.countersink_diameter, 0.1, 0.01..=1000.0, unit, false);
-                    ui.label(
-                        RichText::new(cs_depth_label.as_str())
-                            .size(12.0)
-                            .color(LIGHT_CAD.muted),
-                    );
-                    drag_value_length(ui, &mut d.countersink_depth, 0.1, 0.01..=10000.0, unit, false);
-                    ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
-                });
-                ui.horizontal(|ui| {
-                    ui.add_space(18.0);
-                    ui.checkbox(&mut d.countersink_conical, cs_conical_label.as_str());
-                });
-            }
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.button(save_label.as_str()).clicked() {
-                    action = DialogAction::Save;
-                }
-                if ui.button(cancel_label.as_str()).clicked() {
-                    action = DialogAction::Cancel;
-                }
-            });
+        HoleDialogLabels { title, preset_label, custom_label, preset_options,
+            preset_names, name_label, diameter_label, thread_label, pitch_label,
+            triangle_label, trapezoid_label, right_label, left_label, through_label,
+            depth_label, max_turns_label, turns_unit_label, max_turns_auto_label,
+            cs_label, cs_diameter_label, cs_depth_label, cs_conical_label,
+            save_label, cancel_label, suggested_label, over_label }
+    }
+
+    fn hole_spec_dialog_save(&mut self, d: HoleSpecDialog) {
+        // 標示留空時 doc 補客製標示；螺距未勾選（舊檔遷移）存 None
+        let thread = Some(d.thread.trim().to_owned()).filter(|t| !t.is_empty());
+        let pitch = d.pitch_enabled.then_some(d.pitch);
+        let depth = (!d.through).then_some(d.depth);
+        let max_turns = d.max_turns_enabled.then_some(d.max_turns);
+        let countersink = d.countersink_enabled.then_some(HoleCountersink {
+            diameter: d.countersink_diameter,
+            depth: d.countersink_depth,
+            conical: d.countersink_conical,
         });
-        match action {
-            DialogAction::None => self.holes.dialog = Some(d),
-            DialogAction::Cancel => {}
-            DialogAction::Save => {
-                // 標示留空時 doc 補客製標示；螺距未勾選（舊檔遷移）存 None
-                let thread = Some(d.thread.trim().to_owned()).filter(|t| !t.is_empty());
-                let pitch = d.pitch_enabled.then_some(d.pitch);
-                let depth = (!d.through).then_some(d.depth);
-                let max_turns = d.max_turns_enabled.then_some(d.max_turns);
-                let countersink = d.countersink_enabled.then_some(HoleCountersink {
-                    diameter: d.countersink_diameter,
-                    depth: d.countersink_depth,
-                    conical: d.countersink_conical,
-                });
-                let rev = self.doc_rev;
-                match &d.spec_id {
-                    Some(spec_id) => self.exec(Command::UpdateHoleSpec {
-                        spec_id: spec_id.clone(),
-                        name: d.name.clone(),
-                        diameter: d.diameter,
-                        thread,
-                        pitch,
-                        depth,
-                        countersink,
-                        max_turns,
-                        profile: Some(d.profile),
-                        left_hand: d.left_hand,
-                    }),
-                    None => self.exec(Command::AddHoleSpec {
-                        name: d.name.clone(),
-                        diameter: d.diameter,
-                        thread,
-                        pitch,
-                        depth,
-                        countersink,
-                        max_turns,
-                        profile: Some(d.profile),
-                        left_hand: d.left_hand,
-                    }),
-                }
-                if rev != self.doc_rev {
-                    // 成功：選定這個規格並打開管理面板，讓使用者看到結果
-                    self.holes.selected_spec_id = d
-                        .spec_id
-                        .clone()
-                        .or_else(|| self.session.doc.hole_specs.last().map(|s| s.id.clone()));
-                    self.holes.open = true;
-                } else {
-                    // 失敗（例如沉孔直徑太小）保留對話框，錯誤訊息已由 exec 顯示
-                    self.holes.dialog = Some(d);
-                }
-            }
+        let rev = self.doc_rev;
+        match &d.spec_id {
+            Some(spec_id) => self.exec(Command::UpdateHoleSpec {
+                spec_id: spec_id.clone(),
+                name: d.name.clone(),
+                diameter: d.diameter,
+                thread,
+                pitch,
+                depth,
+                countersink,
+                max_turns,
+                profile: Some(d.profile),
+                left_hand: d.left_hand,
+            }),
+            None => self.exec(Command::AddHoleSpec {
+                name: d.name.clone(),
+                diameter: d.diameter,
+                thread,
+                pitch,
+                depth,
+                countersink,
+                max_turns,
+                profile: Some(d.profile),
+                left_hand: d.left_hand,
+            }),
+        }
+        if rev != self.doc_rev {
+            // 成功：選定這個規格並打開管理面板，讓使用者看到結果
+            self.holes.selected_spec_id = d
+                .spec_id
+                .clone()
+                .or_else(|| self.session.doc.hole_specs.last().map(|s| s.id.clone()));
+            self.holes.open = true;
+        } else {
+            // 失敗（例如沉孔直徑太小）保留對話框，錯誤訊息已由 exec 顯示
+            self.holes.dialog = Some(d);
         }
     }
 
@@ -1102,11 +958,51 @@ impl App {
         if options.is_empty() {
             return;
         }
+        let mut action: Option<ControlAction> = None;
+        self.hole_controls_setup(ui, &options);
+        let drill_label = self
+            .tr(if self.holes.armed {
+                "panel.holes.stop_drill"
+            } else {
+                "panel.holes.drill"
+            })
+            .to_owned();
+        let drill_hint = self
+            .tr(if self.holes.armed {
+                "panel.holes.drilling_hint"
+            } else {
+                "panel.holes.drill_hint"
+            })
+            .to_owned();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(drill_label.as_str()).clicked() {
+                action = Some(ControlAction::ToggleDrill);
+            }
+            ui.label(RichText::new(drill_hint.as_str()).size(11.0).color(LIGHT_CAD.muted));
+        });
 
+        // 孔清單目標：選取的一般實體，或 Instance 目標。沒選目標
+        // 不解除待鑽狀態，因為按命名孔後是靠點面決定目標；
+        // 只提示孔清單需要選取。
+        let Some(target) = self.hole_host_target() else {
+            if !self.holes.armed {
+                let hint = self.tr("panel.holes.need_target").to_owned();
+                ui.label(RichText::new(hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
+            }
+            self.apply_hole_control_action(action, None);
+            return;
+        };
+        self.hole_controls_list(ui, &target, &options, &mut action);
+
+        self.apply_hole_control_action(action, Some(target));
+    }
+
+    /// 螺孔控制區設定段：規格下拉與深度同步；打孔鈕與孔清單在主體，
+    /// 因為目標宿主守門決定清單是否顯示。
+    fn hole_controls_setup(&mut self, ui: &mut egui::Ui, options: &[(String, String)]) {
         // 命名螺孔的「打這個螺孔」在上方規格清單（按下去直接待鑽，
         // 再按一次停止），這裡不再重複一排按鈕
         let select_label = self.tr("panel.holes.select_spec").to_owned();
-        let mut action: Option<ControlAction> = None;
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(select_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
             spec_combo(
@@ -1117,7 +1013,6 @@ impl App {
                 150.0,
             );
         });
-
         // 規格下拉剛換過時，待鑽深度立刻帶新規格值（不等下一幀）
         self.sync_hole_drill_depth();
 
@@ -1166,40 +1061,12 @@ impl App {
                 ui.label(RichText::new(over.as_str()).size(11.5).color(egui::Color32::from_rgb(200, 120, 40)));
             }
         }
+    }
 
-        let drill_label = self
-            .tr(if self.holes.armed {
-                "panel.holes.stop_drill"
-            } else {
-                "panel.holes.drill"
-            })
-            .to_owned();
-        let drill_hint = self
-            .tr(if self.holes.armed {
-                "panel.holes.drilling_hint"
-            } else {
-                "panel.holes.drill_hint"
-            })
-            .to_owned();
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(drill_label.as_str()).clicked() {
-                action = Some(ControlAction::ToggleDrill);
-            }
-            ui.label(RichText::new(drill_hint.as_str()).size(11.0).color(LIGHT_CAD.muted));
-        });
-
-        // 孔清單目標：選取的一般實體，或 Instance 目標。沒選目標
-        // 不解除待鑽狀態，因為按命名孔後是靠點面決定目標；
-        // 只提示孔清單需要選取。
-        let Some(target) = self.hole_host_target() else {
-            if !self.holes.armed {
-                let hint = self.tr("panel.holes.need_target").to_owned();
-                ui.label(RichText::new(hint.as_str()).size(11.5).color(LIGHT_CAD.muted));
-            }
-            self.apply_hole_control_action(action, None);
-            return;
-        };
-
+    fn hole_controls_list(
+        &mut self, ui: &mut egui::Ui, target: &HoleTarget,
+        options: &[(String, String)], action: &mut Option<ControlAction>,
+    ) {
         // 這個宿主的孔清單：規格名稱下拉（單顆改規格）＋生效深度＋刪除
         let holes = self.session.doc.holes_for_target(&target).unwrap_or_default();
         let list_title = self.tr_args(
@@ -1211,69 +1078,82 @@ impl App {
             let empty = self.tr("panel.holes.hole_empty").to_owned();
             ui.label(RichText::new(empty.as_str()).size(11.5).color(LIGHT_CAD.muted));
         }
+        for (idx, hole) in holes.iter().enumerate() {
+            self.hole_controls_row(ui, idx, hole, options, action);
+        }
+        self.hole_controls_batch(ui, &holes, options, action);
+    }
+
+    fn hole_controls_row(
+        &self, ui: &mut egui::Ui, idx: usize, hole: &doc::HoleFeature,
+        options: &[(String, String)], action: &mut Option<ControlAction>,
+    ) {
         let delete_label = self.tr("panel.holes.delete_hole").to_owned();
         let missing_label = self.tr("panel.holes.missing_spec").to_owned();
         let through_word = self.tr("panel.shared.through").to_owned();
-        for (idx, hole) in holes.iter().enumerate() {
-            let row_label = self.tr_args(
-                "panel.holes.hole_row",
-                &[("n", &(idx + 1).to_string())],
-            );
-            // 生效深度：這顆孔的覆寫優先，沒有覆寫用規格深度
-            let depth_text = match self.session.doc.hole_spec(&hole.spec_id) {
-                Some(spec) => match hole.effective_depth(spec) {
-                    None => through_word.clone(),
-                    Some(d) => self.tr_args(
-                        "panel.shared.blind_depth",
-                        &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
-                    ),
-                },
-                None => match hole.depth_override {
-                    Some(HoleDepth::Blind(d)) => self.tr_args(
-                        "panel.shared.blind_depth",
-                        &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
-                    ),
-                    _ => through_word.clone(),
-                },
-            };
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(row_label.as_str()).size(11.5));
-                if options.iter().any(|(id, _)| id == &hole.spec_id) {
-                    let mut selected = Some(hole.spec_id.clone());
-                    spec_combo(
-                        ui,
-                        &format!("hole_row_spec_{}", hole.id),
-                        &options,
-                        &mut selected,
-                        150.0,
-                    );
-                    if let Some(spec_id) = selected
-                        && spec_id != hole.spec_id
-                    {
-                        action = Some(ControlAction::SetHoleSpec {
-                            hole_id: hole.id.clone(),
-                            spec_id,
-                        });
-                    }
-                } else {
-                    // 引用不存在的規格（壞檔）：顯示缺失，仍可刪除這顆孔
-                    ui.label(
-                        RichText::new(missing_label.as_str())
-                            .size(11.5)
-                            .color(LIGHT_CAD.muted),
-                    );
+        let row_label = self.tr_args(
+            "panel.holes.hole_row",
+            &[("n", &(idx + 1).to_string())],
+        );
+        // 生效深度：這顆孔的覆寫優先，沒有覆寫用規格深度
+        let depth_text = match self.session.doc.hole_spec(&hole.spec_id) {
+            Some(spec) => match hole.effective_depth(spec) {
+                None => through_word.clone(),
+                Some(d) => self.tr_args(
+                    "panel.shared.blind_depth",
+                    &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
+                ),
+            },
+            None => match hole.depth_override {
+                Some(HoleDepth::Blind(d)) => self.tr_args(
+                    "panel.shared.blind_depth",
+                    &[("depth", &self.unit().format_mm(d)), ("unit", self.unit().code())],
+                ),
+                _ => through_word.clone(),
+            },
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(row_label.as_str()).size(11.5));
+            if options.iter().any(|(id, _)| id == &hole.spec_id) {
+                let mut selected = Some(hole.spec_id.clone());
+                spec_combo(
+                    ui,
+                    &format!("hole_row_spec_{}", hole.id),
+                    &options,
+                    &mut selected,
+                    150.0,
+                );
+                if let Some(spec_id) = selected
+                    && spec_id != hole.spec_id
+                {
+                    *action = Some(ControlAction::SetHoleSpec {
+                        hole_id: hole.id.clone(),
+                        spec_id,
+                    });
                 }
+            } else {
+                // 引用不存在的規格（壞檔）：顯示缺失，仍可刪除這顆孔
                 ui.label(
-                    RichText::new(depth_text.as_str())
+                    RichText::new(missing_label.as_str())
                         .size(11.5)
                         .color(LIGHT_CAD.muted),
                 );
-                if ui.small_button(delete_label.as_str()).clicked() {
-                    action = Some(ControlAction::DeleteHole { hole_id: hole.id.clone() });
-                }
-            });
-        }
+            }
+            ui.label(
+                RichText::new(depth_text.as_str())
+                    .size(11.5)
+                    .color(LIGHT_CAD.muted),
+            );
+            if ui.small_button(delete_label.as_str()).clicked() {
+                *action = Some(ControlAction::DeleteHole { hole_id: hole.id.clone() });
+            }
+        });
+    }
 
+    fn hole_controls_batch(
+        &mut self, ui: &mut egui::Ui, holes: &[doc::HoleFeature],
+        options: &[(String, String)], action: &mut Option<ControlAction>,
+    ) {
         // 單一宿主內批次換規格
         if options.len() >= 2 && !holes.is_empty() {
             let batch_title = self.tr("panel.holes.batch_instance").to_owned();
@@ -1295,12 +1175,10 @@ impl App {
                     && let (Some(from), Some(to)) =
                         (self.holes.batch_from.clone(), self.holes.batch_to.clone())
                 {
-                    action = Some(ControlAction::BatchHost { from, to });
+                    *action = Some(ControlAction::BatchHost { from, to });
                 }
             });
         }
-
-        self.apply_hole_control_action(action, Some(target));
     }
 
     fn apply_hole_control_action(
@@ -1577,5 +1455,221 @@ mod tests {
         assert!(template.target.is_none() && template.focus_id.is_none());
         assert_eq!(template.position, [1.0, 2.0, 10.0]);
         assert_eq!(template.depth, Some(6.0));
+    }
+}
+
+/// 螺紋孔規格對話框的預取標籤（Modal closure 內不借 self）。
+struct HoleDialogLabels {
+    title: String,
+    preset_label: String,
+    custom_label: String,
+    preset_options: Vec<String>,
+    preset_names: Vec<String>,
+    name_label: String,
+    diameter_label: String,
+    thread_label: String,
+    pitch_label: String,
+    triangle_label: String,
+    trapezoid_label: String,
+    right_label: String,
+    left_label: String,
+    through_label: String,
+    depth_label: String,
+    max_turns_label: String,
+    turns_unit_label: String,
+    max_turns_auto_label: String,
+    cs_label: String,
+    cs_diameter_label: String,
+    cs_depth_label: String,
+    cs_conical_label: String,
+    save_label: String,
+    cancel_label: String,
+    suggested_label: Option<String>,
+    over_label: Option<String>,
+}
+
+fn hole_spec_dialog_form(ui: &mut egui::Ui, d: &mut HoleSpecDialog,
+    labels: &HoleDialogLabels, unit: geom::LengthUnit,
+    suggestion: Option<(f64, f64)>, action: &mut DialogAction) {
+    ui.set_width(420.0);
+    ui.label(RichText::new(labels.title.as_str()).strong().size(15.0));
+    ui.add_space(4.0);
+    // 內建規格下拉：選了自動帶底孔徑／螺距／標示（名稱未改過也跟著換），
+    // 之後仍可改孔徑；選「客製」則孔徑／螺距／標示全部自填
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(labels.preset_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
+        let selected_text = d
+            .preset
+            .and_then(|i| labels.preset_options.get(i).cloned())
+            .unwrap_or_else(|| labels.custom_label.clone());
+        egui::ComboBox::from_id_salt("hole_thread_preset")
+            .selected_text(selected_text)
+            .width(240.0)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(d.preset.is_none(), labels.custom_label.as_str()).clicked() {
+                    d.preset = None;
+                }
+                for (i, option) in labels.preset_options.iter().enumerate() {
+                    if ui.selectable_label(d.preset == Some(i), option.as_str()).clicked()
+                        && d.preset != Some(i)
+                    {
+                        d.preset = Some(i);
+                        let preset = THREAD_PRESETS[i];
+                        d.diameter = preset.tap_drill_diameter;
+                        d.pitch = preset.pitch;
+                        d.pitch_enabled = true;
+                        d.thread = preset.label();
+                        d.thread_auto = true;
+                        d.profile = preset.profile;
+                        if d.name_auto {
+                            d.name = labels.preset_names[i].clone();
+                        }
+                    }
+                }
+            });
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(labels.name_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
+        if ui
+            .add_sized([260.0, 24.0], egui::TextEdit::singleline(&mut d.name))
+            .changed()
+        {
+            d.name_auto = false;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(labels.thread_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
+        if ui
+            .add(egui::TextEdit::singleline(&mut d.thread).desired_width(160.0))
+            .changed()
+        {
+            d.thread_auto = false;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(labels.diameter_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
+        drag_value_length(ui, &mut d.diameter, 0.1, 0.01..=1000.0, unit, false);
+        ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
+        ui.checkbox(&mut d.pitch_enabled, labels.pitch_label.as_str());
+        if ui
+            .add_enabled_ui(d.pitch_enabled, |ui| {
+                drag_value_length(ui, &mut d.pitch, 0.05, 0.01..=100.0, unit, false)
+            })
+            .inner
+            .changed()
+            && d.thread_auto
+            && let Some(preset) = d.preset.map(|i| THREAD_PRESETS[i])
+        {
+            // 改螺距時自動標示跟著改（M6 × 1.0 → M6 × 0.75）
+            d.thread = preset.label_with_pitch(d.pitch);
+        }
+        ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
+    });
+    // 牙型與旋向：與實體螺紋同一組選項（上下導角不適用
+    hole_spec_dialog_form_rest(ui, d, labels, unit, suggestion, action);
+}
+
+fn hole_spec_dialog_form_rest(ui: &mut egui::Ui, d: &mut HoleSpecDialog,
+    labels: &HoleDialogLabels, unit: geom::LengthUnit,
+    suggestion: Option<(f64, f64)>, action: &mut DialogAction) {
+    hole_spec_dialog_profile(ui, d, labels, unit, suggestion);
+    hole_spec_dialog_countersink(ui, d, labels, unit);
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if ui.button(labels.save_label.as_str()).clicked() {
+            *action = DialogAction::Save;
+        }
+        if ui.button(labels.cancel_label.as_str()).clicked() {
+            *action = DialogAction::Cancel;
+        }
+    });
+}
+
+fn hole_spec_dialog_profile(ui: &mut egui::Ui, d: &mut HoleSpecDialog,
+    labels: &HoleDialogLabels, unit: geom::LengthUnit,
+    suggestion: Option<(f64, f64)>) {
+    // 螺孔，入口倒角用下方沉孔／埋頭）
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("hole_thread_profile")
+            .selected_text(if d.profile == ThreadProfile::Trapezoid {
+                labels.trapezoid_label.as_str()
+            } else {
+                labels.triangle_label.as_str()
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut d.profile, ThreadProfile::Triangle, labels.triangle_label.as_str());
+                ui.selectable_value(&mut d.profile, ThreadProfile::Trapezoid, labels.trapezoid_label.as_str());
+            });
+        egui::ComboBox::from_id_salt("hole_thread_hand")
+            .selected_text(if d.left_hand { labels.left_label.as_str() } else { labels.right_label.as_str() })
+            .width(52.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut d.left_hand, false, labels.right_label.as_str());
+                ui.selectable_value(&mut d.left_hand, true, labels.left_label.as_str());
+            });
+    });
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut d.through, labels.through_label.as_str());
+        if !d.through {
+            ui.label(RichText::new(labels.depth_label.as_str()).size(12.0).color(LIGHT_CAD.muted));
+            drag_value_length(ui, &mut d.depth, 0.5, 0.01..=10000.0, unit, false);
+            ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
+        }
+    });
+    // 牙型圈數上限：預設自動＝建議圈數；勾選自訂，超過
+    // 建議值提示效能影響（牙型不會更長、只增加切削負擔）
+    ui.horizontal(|ui| {
+        if ui.checkbox(&mut d.max_turns_enabled, labels.max_turns_label.as_str()).changed()
+            && d.max_turns_enabled
+            && let Some((turns, _)) = suggestion
+        {
+            d.max_turns = turns;
+        }
+        if d.max_turns_enabled {
+            ui.add(egui::DragValue::new(&mut d.max_turns).speed(1.0).range(1.0..=10000.0));
+            ui.label(RichText::new(labels.turns_unit_label.as_str()).size(11.5).color(LIGHT_CAD.muted));
+        }
+    });
+    match &labels.suggested_label {
+        Some(label) => {
+            ui.label(RichText::new(label.as_str()).size(11.5).color(LIGHT_CAD.muted));
+        }
+        None => {
+            ui.label(
+                RichText::new(labels.max_turns_auto_label.as_str())
+                    .size(11.5)
+                    .color(LIGHT_CAD.muted),
+            );
+        }
+    }
+    if let Some(label) = &labels.over_label {
+        ui.label(RichText::new(label.as_str()).size(11.5).color(egui::Color32::from_rgb(200, 120, 40)));
+    }
+}
+
+fn hole_spec_dialog_countersink(ui: &mut egui::Ui, d: &mut HoleSpecDialog,
+    labels: &HoleDialogLabels, unit: geom::LengthUnit) {
+    ui.checkbox(&mut d.countersink_enabled, labels.cs_label.as_str());
+    if d.countersink_enabled {
+        ui.horizontal(|ui| {
+            ui.add_space(18.0);
+            ui.label(
+                RichText::new(labels.cs_diameter_label.as_str())
+                    .size(12.0)
+                    .color(LIGHT_CAD.muted),
+            );
+            drag_value_length(ui, &mut d.countersink_diameter, 0.1, 0.01..=1000.0, unit, false);
+            ui.label(
+                RichText::new(labels.cs_depth_label.as_str())
+                    .size(12.0)
+                    .color(LIGHT_CAD.muted),
+            );
+            drag_value_length(ui, &mut d.countersink_depth, 0.1, 0.01..=10000.0, unit, false);
+            ui.label(RichText::new(unit.code()).size(11.5).color(LIGHT_CAD.muted));
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(18.0);
+            ui.checkbox(&mut d.countersink_conical, labels.cs_conical_label.as_str());
+        });
     }
 }

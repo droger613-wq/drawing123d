@@ -181,81 +181,104 @@ impl InspectorState {
 
         let single = if selection.len() == 1 { doc.get(&selection[0]) } else { None };
         if let Some(node) = single {
-            let type_label = match node {
-                SceneNode::Solid(s) => match &s.geom {
-                    Geom::Prim { kind, .. } => i18n.t(crate::chrome::prim_key(*kind)),
-                    Geom::Bool { op, .. } => i18n.t(crate::bool_op_label(*op)),
-                    Geom::Extrude { .. } => i18n.t("panel.kind.sketch_extrude"),
-                    Geom::Revolve { .. } => i18n.t("panel.kind.sketch_revolve"),
-                    Geom::FaceExtrude { .. } => i18n.t("panel.kind.pushpull"),
-                    Geom::Fillet { .. } => i18n.t("panel.kind.fillet"),
-                    Geom::Chamfer { .. } => i18n.t("panel.kind.chamfer"),
-                    Geom::Shell { .. } => i18n.t("panel.kind.shell"),
-                    Geom::EdgeTweak { .. } => i18n.t("panel.kind.edgetweak"),
-                    Geom::TextExtrude { .. } => i18n.t("panel.kind.text_extrude"),
-                    Geom::Nurbs { .. } => i18n.t("panel.kind.nurbs"),
-                    Geom::Imported { .. } => i18n.t("panel.kind.imported"),
-                    Geom::Mesh { .. } => i18n.t("panel.kind.mesh"),
-                },
-                SceneNode::Group(_) => i18n.t("panel.kind.group"),
-                SceneNode::Sketch(_) => i18n.t("panel.kind.sketch2d"),
-                SceneNode::Assembly(_) => i18n.t("panel.assembly.kind"),
-                SceneNode::Instance(_) => i18n.t("panel.kind.instance"),
-            };
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(i18n.t("panel.inspector.name")).size(12.0).color(LIGHT_CAD.muted));
-                // 自動名稱顯示目前語系的文字；沒在編輯時跟著語系更新
-                let shown = crate::panels::node_label(node, i18n);
-                let resp = ui.add_sized([125.0, 22.0], egui::TextEdit::singleline(&mut self.name_buf));
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    self.force_resync();
-                } else if resp.lost_focus() && self.name_buf.trim() != shown && !self.name_buf.trim().is_empty() {
-                    out_cmd = Some(Command::Rename {
-                        id: node.id().to_owned(),
-                        name: self.name_buf.trim().to_owned(),
-                    });
-                } else if !resp.has_focus() && self.name_buf != shown {
-                    self.name_buf = shown;
-                }
-                ui.label(egui::RichText::new(type_label).size(11.0).color(LIGHT_CAD.accent));
-            });
-
-            if let SceneNode::Sketch(sk) = node {
-                let sig = sketch_entities_sig(&sk.entities);
-                let regs = sketch_regions.get(&sig).map(Vec::len).unwrap_or(0);
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(i18n.t_args("panel.inspector.sketch_info", &[("entities", &sk.entities.len().to_string()), ("regions", &regs.to_string())]))
-                        .size(11.5)
-                        .color(LIGHT_CAD.muted),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    if sk.face_contours.is_some() {
-                        if ui.button(i18n.t("tool.ctx_extrude_face.label")).clicked() {
-                            quick = SketchQuickAction::ExtrudeSketch;
-                        }
-                        if ui.button(i18n.t("tool.ctx_to_sketch.label")).clicked() {
-                            quick = SketchQuickAction::FaceToSketch;
-                        }
-                        return;
-                    }
-                    if ui.button(i18n.t("tool.ctx_edit_sketch.label")).clicked() {
-                        quick = SketchQuickAction::EditSketch;
-                    }
-                    if regs > 0 {
-                        if ui.button(i18n.t("panel.inspector.extrude")).clicked() {
-                            quick = SketchQuickAction::ExtrudeSketch;
-                        }
-                        if ui.button(i18n.t("tool.ctx_revolve.label")).clicked() {
-                            quick = SketchQuickAction::RevolveSketch;
-                        }
-                    }
-                });
-            }
+            self.inspector_single_header(ui, i18n, node, sketch_regions, &mut out_cmd, &mut quick);
         } else {
             ui.label(egui::RichText::new(i18n.t_args("panel.inspector.selected_count", &[("count", &selection.len().to_string())])).strong().size(12.5));
         }
+        self.inspector_bbox(ui, i18n, doc, selection, bbox, volume, &mut out_cmd);
+        self.inspector_prim_params(ui, i18n, doc, single, &mut out_cmd);
+        self.inspector_transform(ui, i18n, doc, single, &mut out_cmd);
+        self.inspector_color_material(ui, i18n, doc, selection, mat_window_open, &mut out_cmd);
+        (out_cmd, quick)
+    }
 
+    #[allow(clippy::too_many_arguments)]
+    /// 檢閱器分段繪製（標頭／外框／基本形／變換／顏色材質）；
+    /// 每段只收集 Command 到 out_cmd，執行與 Undo 邊界在呼叫端。
+    fn inspector_single_header(
+        &mut self, ui: &mut Ui, i18n: &I18n, node: &SceneNode,
+        sketch_regions: &HashMap<String, Vec<SketchRegion>>,
+        out_cmd: &mut Option<Command>, quick: &mut SketchQuickAction,
+    ) {
+        let type_label = match node {
+            SceneNode::Solid(s) => match &s.geom {
+                Geom::Prim { kind, .. } => i18n.t(crate::chrome::prim_key(*kind)),
+                Geom::Bool { op, .. } => i18n.t(crate::bool_op_label(*op)),
+                Geom::Extrude { .. } => i18n.t("panel.kind.sketch_extrude"),
+                Geom::Revolve { .. } => i18n.t("panel.kind.sketch_revolve"),
+                Geom::FaceExtrude { .. } => i18n.t("panel.kind.pushpull"),
+                Geom::Fillet { .. } => i18n.t("panel.kind.fillet"),
+                Geom::Chamfer { .. } => i18n.t("panel.kind.chamfer"),
+                Geom::Shell { .. } => i18n.t("panel.kind.shell"),
+                Geom::EdgeTweak { .. } => i18n.t("panel.kind.edgetweak"),
+                Geom::TextExtrude { .. } => i18n.t("panel.kind.text_extrude"),
+                Geom::Nurbs { .. } => i18n.t("panel.kind.nurbs"),
+                Geom::Imported { .. } => i18n.t("panel.kind.imported"),
+                Geom::Mesh { .. } => i18n.t("panel.kind.mesh"),
+            },
+            SceneNode::Group(_) => i18n.t("panel.kind.group"),
+            SceneNode::Sketch(_) => i18n.t("panel.kind.sketch2d"),
+            SceneNode::Assembly(_) => i18n.t("panel.assembly.kind"),
+            SceneNode::Instance(_) => i18n.t("panel.kind.instance"),
+        };
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(i18n.t("panel.inspector.name")).size(12.0).color(LIGHT_CAD.muted));
+            // 自動名稱顯示目前語系的文字；沒在編輯時跟著語系更新
+            let shown = crate::panels::node_label(node, i18n);
+            let resp = ui.add_sized([125.0, 22.0], egui::TextEdit::singleline(&mut self.name_buf));
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.force_resync();
+            } else if resp.lost_focus() && self.name_buf.trim() != shown && !self.name_buf.trim().is_empty() {
+                *out_cmd = Some(Command::Rename {
+                    id: node.id().to_owned(),
+                    name: self.name_buf.trim().to_owned(),
+                });
+            } else if !resp.has_focus() && self.name_buf != shown {
+                self.name_buf = shown;
+            }
+            ui.label(egui::RichText::new(type_label).size(11.0).color(LIGHT_CAD.accent));
+        });
+
+        if let SceneNode::Sketch(sk) = node {
+            let sig = sketch_entities_sig(&sk.entities);
+            let regs = sketch_regions.get(&sig).map(Vec::len).unwrap_or(0);
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(i18n.t_args("panel.inspector.sketch_info", &[("entities", &sk.entities.len().to_string()), ("regions", &regs.to_string())]))
+                    .size(11.5)
+                    .color(LIGHT_CAD.muted),
+            );
+            ui.horizontal_wrapped(|ui| {
+                if sk.face_contours.is_some() {
+                    if ui.button(i18n.t("tool.ctx_extrude_face.label")).clicked() {
+                        *quick = SketchQuickAction::ExtrudeSketch;
+                    }
+                    if ui.button(i18n.t("tool.ctx_to_sketch.label")).clicked() {
+                        *quick = SketchQuickAction::FaceToSketch;
+                    }
+                    return;
+                }
+                if ui.button(i18n.t("tool.ctx_edit_sketch.label")).clicked() {
+                    *quick = SketchQuickAction::EditSketch;
+                }
+                if regs > 0 {
+                    if ui.button(i18n.t("panel.inspector.extrude")).clicked() {
+                        *quick = SketchQuickAction::ExtrudeSketch;
+                    }
+                    if ui.button(i18n.t("tool.ctx_revolve.label")).clicked() {
+                        *quick = SketchQuickAction::RevolveSketch;
+                    }
+                }
+            });
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn inspector_bbox(
+        &mut self, ui: &mut Ui, i18n: &I18n, doc: &Doc,
+        selection: &[String], bbox: Option<BBox>, volume: Option<f64>,
+        out_cmd: &mut Option<Command>,
+    ) {
         // 外框尺寸 (mm) + 直接輸入縮放
         if let Some(b) = bbox {
             ui.add_space(4.0);
@@ -290,7 +313,7 @@ impl InspectorState {
                             if ax == 2 { k } else { 1.0 },
                         ]
                     };
-                    out_cmd = Some(Command::Scale {
+                    *out_cmd = Some(Command::Scale {
                         ids: selection.to_vec(),
                         factor,
                         pivot: Some(pivot),
@@ -307,7 +330,12 @@ impl InspectorState {
                 );
             }
         }
+    }
 
+    fn inspector_prim_params(
+        &mut self, ui: &mut Ui, i18n: &I18n, doc: &Doc,
+        single: Option<&SceneNode>, out_cmd: &mut Option<Command>,
+    ) {
         // 單一基本形體參數編輯
         if let Some(SceneNode::Solid(sol)) = single
             && let Geom::Prim { kind, params } = &sol.geom
@@ -331,7 +359,7 @@ impl InspectorState {
                     if (v - cur).abs() > 1e-6 {
                         let mut next_params = BTreeMap::new();
                         next_params.insert((*key).to_owned(), v);
-                        out_cmd = Some(Command::SetPrimParams {
+                        *out_cmd = Some(Command::SetPrimParams {
                             id: sol.id.clone(),
                             params: next_params,
                         });
@@ -339,7 +367,12 @@ impl InspectorState {
                 }
             }
         }
+    }
 
+    fn inspector_transform(
+        &mut self, ui: &mut Ui, i18n: &I18n, doc: &Doc,
+        single: Option<&SceneNode>, out_cmd: &mut Option<Command>,
+    ) {
         // 單一物件精準變換（位置 / 旋轉 / 縮放倍率）
         if let Some(node) = single {
             ui.add_space(6.0);
@@ -383,14 +416,21 @@ impl InspectorState {
                     }
 
                     if let Some(t) = next_t {
-                        out_cmd = Some(Command::SetTransform {
+                        *out_cmd = Some(Command::SetTransform {
                             id: node.id().to_owned(),
                             t,
                         });
                     }
                 });
         }
+    }
 
+    #[allow(clippy::too_many_arguments)]
+    fn inspector_color_material(
+        &mut self, ui: &mut Ui, i18n: &I18n, doc: &Doc,
+        selection: &[String], mat_window_open: &mut bool,
+        out_cmd: &mut Option<Command>,
+    ) {
         // 顏色與材質區塊
         ui.add_space(6.0);
         ui.separator();
@@ -428,7 +468,7 @@ impl InspectorState {
             });
 
             if let Some(hex) = palette_swatches(ui, &flat.color) {
-                out_cmd = Some(Command::SetColor {
+                *out_cmd = Some(Command::SetColor {
                     ids: selection.to_vec(),
                     color: hex,
                 });
@@ -441,7 +481,7 @@ impl InspectorState {
                     && ui.input(|i| i.key_pressed(egui::Key::Enter))
                     && let Some(norm) = normalize_hex(&self.hex_buf)
                 {
-                    out_cmd = Some(Command::SetColor {
+                    *out_cmd = Some(Command::SetColor {
                         ids: selection.to_vec(),
                         color: norm,
                     });
@@ -451,7 +491,5 @@ impl InspectorState {
                 }
             });
         }
-
-        (out_cmd, quick)
     }
 }
