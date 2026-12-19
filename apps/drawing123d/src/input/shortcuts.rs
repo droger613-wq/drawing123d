@@ -1,5 +1,7 @@
 //! 快速鍵與直接打數字：Esc／Enter 分派、草圖點擊結果套用、Gizmo 指令執行。
 
+//! 鍵盤輸入的總分派。判斷順序即優先權：對話框與文字欄位先讓路，
+//! 再 Esc／直接打數字／Enter，最後才是一般快速鍵，避免打字觸發工具。
 use super::state::LastOp;
 use crate::arrange_ctrl::Arrange;
 use crate::chrome::Act;
@@ -166,6 +168,8 @@ impl App {
     }
 
     /// Esc 由內而外逐層取消（順序同 V16）。
+    // Esc 一次只退最上層（拖曳→待選工具→草圖→特徵→選取…），
+    // 不一次全清：使用者按錯時還能停在上一層繼續工作。
     fn escape(&mut self) {
         // v0.18 Stage 5：草圖拖曳中的 Esc 先取消拖曳（丟掉預覽，doc 沒動過）。
         let sketch_drag_cancelled = self
@@ -276,6 +280,8 @@ impl App {
         }
     }
 
+    // 草圖點擊的結果統一在這裡落成 Command：sketch_ctrl 只回傳意圖，
+    // 不直接改 doc，Undo 與 doc_rev 記帳才只有一個入口。
     pub(super) fn apply_sketch_action(&mut self, sketch_id: String, action: SketchClickAction) {
         match action {
             SketchClickAction::UpdateEntities(entities, msg) => {
@@ -370,6 +376,8 @@ impl App {
         }
     }
 
+    // 只有單軸操作才記成 LastOp：多軸變化無法用一個數字重現，
+    // 記下來反而會讓之後打的數字套錯軸。
     /// 執行 Gizmo 產生的指令，並記住單軸操作供「直接打數字修改上一步」。
     pub(crate) fn exec_gizmo(&mut self, cmd: Command) {
         let single = |v: &[f64; 3], rest: f64| {

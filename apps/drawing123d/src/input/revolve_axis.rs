@@ -1,5 +1,7 @@
 //! 旋轉成形點直線當軸：軸線偵測、hover 預覽、點擊套用。
 
+//! 旋轉軸點選獨立成檔：它同時要處理草圖內直線與實體直線邊兩種來源，
+//! 且 hover 與 click 共用同一套偵測，混在 placement 會讓兩邊都難讀。
 use crate::feature_ctrl::{FeatureKind, RevolveAxisMode};
 use crate::App;
 use doc::SceneNode;
@@ -97,6 +99,8 @@ impl App {
         }
     }
 
+    // 點到曲線邊要明確報錯而不是默默忽略：使用者以為選了軸，
+    // 之後打角度卻繞著舊軸轉，錯誤更難發現。
     pub(super) fn revolve_axis_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         let Some(line) = self.axis_line_under(orig, dir, x, y, w, h) else {
             return;

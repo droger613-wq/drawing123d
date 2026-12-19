@@ -1,5 +1,7 @@
 //! 草圖繪製中尺寸輸入的幾何：標籤、即時尺寸、依輸入值算放置點。
 
+//! 純幾何、不碰 App：浮動尺寸欄（overlays）與快速鍵共用同一套換算，
+//! 也因此能直接單元測試，不必起整個介面。
 use crate::sketch_ctrl::SketchTool;
 
 // ---------- 草圖尺寸輸入的幾何 ----------
@@ -64,6 +66,8 @@ pub(super) fn live_dims(tool: SketchTool, pts: &[[f64; 2]], cur: [f64; 2]) -> [f
     }
 }
 
+// 未輸入的維度沿用滑鼠位置、方向符號沿用滑鼠所在象限：
+// 使用者只打一個數字時，圖形仍跟著滑鼠走，不會跳到預設方向。
 /// 依輸入值（未輸入的沿用滑鼠位置）算出下一個放置點。
 pub(super) fn typed_point(tool: SketchTool, pts: &[[f64; 2]], cur: [f64; 2], v: [Option<f64>; 2]) -> [f64; 2] {
     let first = pts[0];

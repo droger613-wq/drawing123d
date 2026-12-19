@@ -1,5 +1,7 @@
 //! F1 操作說明視窗。
 
+//! F1 說明內容與快速鍵分派分開：改鍵位時兩邊都要改，
+//! 這裡只放文字表，不放任何判斷，避免說明與行為各寫一份邏輯。
 use crate::App;
 use egui::{Align2, Context, Rect};
 use std::borrow::Cow;

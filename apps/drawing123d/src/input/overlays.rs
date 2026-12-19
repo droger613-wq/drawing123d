@@ -1,5 +1,7 @@
 //! 浮在畫面上的輸入回饋：框選矩形、草圖尺寸欄、游標旁提示。
 
+//! 只負責畫面回饋與尺寸欄輸入，不直接改 doc：尺寸確認後把放置點
+//! 交回草圖點擊流程，寫入仍走 apply_sketch_action 的 Command 入口。
 use super::dim::{dim_labels, live_dims, typed_point};
 use super::state::{SceneDrag, SketchDim, num};
 use crate::feature_ctrl::FeatureKind;
@@ -67,6 +69,8 @@ impl App {
         }
     }
 
+    // 尺寸欄跟著滑鼠即時更新，但使用者打過的欄位就停住：
+    // 否則打字打到一半數值被滑鼠位置蓋掉，輸入永遠完成不了。
     fn sketch_dim_ui(&mut self, ctx: &Context, stage: Rect) {
         let Some(ss) = &self.sketch_session else {
             self.input.dim = None;
@@ -218,6 +222,8 @@ impl App {
         }
     }
 
+    // 提示優先權與輸入分派一致（放置→待選工具→草圖→特徵），
+    // 畫面上說的下一步必須是真的會被吃掉的那個操作。
     fn cursor_hint_text(&self) -> Option<String> {
         if let Some(p) = &self.panels.place {
             return Some(self.tr_args(

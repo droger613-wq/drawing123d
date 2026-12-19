@@ -1,5 +1,7 @@
 //! 框選、沿格面拖移物體、草圖拖動求解的場景端分派。
 
+//! 場景拖拉分派。拖拉過程中只記狀態與預覽，放開時才寫一個 Command，
+//! 這樣 Undo 一次就回到拖動前，不會被中間幀塞滿。
 use super::state::{SceneDrag, num};
 use crate::arrange_ctrl::Arrange;
 use crate::sketch_ctrl::{SketchDragEnd, SketchTool};
@@ -16,6 +18,8 @@ use viewport::subpick::{
 impl App {
     // ---------- 框選與沿格面拖移 ----------
 
+    // 開始順序即接管優先權：NURBS／縮放／草圖拖曳先問，
+    // 都不接管才走一般框選與物體拖移，避免編輯模式被場景拖拉搶走。
     pub(crate) fn scene_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32, additive: bool) {
         if self.nurbs_edit_active() {
             self.nurbs_drag_start(x, y, w, h);
@@ -152,6 +156,8 @@ impl App {
         }
     }
 
+    // 框選方向決定語意（左→右完全框住、右→左碰到就選），
+    // 與 selection_box_ui 的顏色提示共用同一個判斷，兩邊不可改一邊。
     pub(crate) fn scene_drag_end(&mut self) {
         if self.nurbs_edit_active() {
             self.nurbs_drag_end();

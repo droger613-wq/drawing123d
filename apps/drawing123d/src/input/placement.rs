@@ -1,5 +1,8 @@
 //! 先選工具再點目標：待選狀態、草圖選面、文字定位、特徵點擊分派。
 
+//! 「先選工具、再點目標」的待選流程。工具能不能直接開始由
+//! `armed_ready` 依目前選取判斷；不能就進入待選並顯示提示，
+//! 點選命中後由 `fire_armed` 或各 click 分派接手。
 use super::state::Armed;
 use crate::feature_ctrl::{FeatureKind, FeatureSession, face_text_span};
 use crate::sketch_ctrl::SketchTool;
@@ -13,6 +16,8 @@ use viewport::subpick::{frame_from_face, pick_edge, pick_scene_solid, pick_verte
 impl App {
     // ---------- 先選工具再點目標 ----------
 
+    // 文字與草圖平面永遠回 false：錨點／平面必須由這次點擊的位置決定，
+    // 用既有選取直接開始會落在面中心，不是使用者點的地方。
     fn armed_ready(&self, a: Armed) -> bool {
         let faces = matches!(&self.sub_sel, Some(SubSelection::Faces { .. }));
         let planar = matches!(
@@ -292,6 +297,8 @@ impl App {
 
     /// 特徵編輯中點選場景：加選／取消同一實體的邊（圓角、倒角、微調）或開口面（薄殼）；
     /// 文字則是點面移位錨點。
+    // 特徵編輯中的點擊總入口：先分流文字重定位與旋轉軸點選，
+    // 其餘才依特徵種類挑邊／面，避免同一擊被兩個流程同時吃掉。
     pub(crate) fn feature_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         if self
             .feature_session

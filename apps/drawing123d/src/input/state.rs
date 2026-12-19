@@ -1,5 +1,7 @@
 //! 輸入狀態型別：待選目標的工具、場景拖拉、草圖尺寸欄、上一步 Gizmo 操作。
 
+//! 這些狀態都要跨幀保存（待選工具、拖拉中、尺寸欄焦點），集中一處
+//! 是為了讓各輸入子模組共用同一份，而不是各自藏在 App 欄位裡。
 use crate::sketch_ctrl::SketchTool;
 use glam::{DVec3, Vec3};
 use i18n::I18n;
@@ -64,6 +66,8 @@ pub(super) struct SketchDim {
     pub(super) take_focus: bool,
 }
 
+// `rev` 記錄操作當下的 doc 版本：之後直接打數字前先比對，
+// 文件已被其他操作改過就不套用，避免數字改到不相干的舊操作上。
 /// 上一次單軸 Gizmo 操作；之後直接打數字可修改它的數值。
 pub(super) struct LastOp {
     pub(super) handle: GizmoHandle,
