@@ -100,6 +100,8 @@ impl App {
     /// 出現三軸旋轉圖示——紅 X／綠 Y／藍 Z 是照真實 3D 平面投影的環（不是
     /// 同心圓），環上標軸名，滑鼠靠近哪個環就加粗哪個；拖環繞該軸旋轉，
     /// 箭頭即時跟著轉，放開寫入（單筆 Undo）。
+    // 箭頭是舞台上的直接操作入口：點選後三軸環或 XYZ 欄位改方向，
+    // 與面板欄位同源，避免兩邊數值不一致。
     pub(crate) fn explode_arrows_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         if !self.anim.explode_arrows {
             return;
@@ -359,6 +361,8 @@ impl App {
     }
 
     /// 爆炸圖轉動畫、更新動畫起始姿態。
+    // 工具區只放跨段落的操作（爆炸轉動畫、更新起始姿態），
+    // 單段落編輯留在 panel/timeline。
     pub(crate) fn anim_tools_ui(&mut self, ui: &mut Ui) {
         let (mut pct, mut dur) = self.anim.explode.unwrap_or((100.0, 1.0));
         let clip = self.anim_clip();
