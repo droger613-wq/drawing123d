@@ -1171,7 +1171,30 @@ fn parse_texture_ref(
 /// 解析 GLB bytes（glTF 2.0 binary，只收 .glb 內嵌 buffer）。
 /// 公尺 Y-up → mm Z-up 烘進頂點；每 primitive 一物件；材質/貼圖/UV
 /// 完整保留（貼圖原樣 base64，不重新編碼）。
+/// 解析流程：chunk 切分 → 不支援內容提示 → 貼圖預抽 → 場景走訪
+/// （每 primitive 一物件）。材質/貼圖用到才建、共用一份，狀態收在
+/// GlbParser，避免走訪時傳一串對照表。
 pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String> {
+    let (root, bin) = parse_glb_chunks(bytes)?;
+    let mut parser = GlbParser {
+        root: &root,
+        bin,
+        image_data: extract_image_data(&root, bin),
+        fallback_name,
+        out: GlbImport::default(),
+        mat_map: HashMap::new(),
+        tex_map: HashMap::new(),
+    };
+    glb_warnings(&root, &mut parser.out);
+    parser.walk_scene()?;
+    if parser.out.items.is_empty() {
+        return Err("GLB 裡沒有可匯入的三角形網格".into());
+    }
+    Ok(parser.out)
+}
+
+/// GLB 容器：驗 magic／版本，切出 JSON 與 BIN chunk，擋外部 buffer。
+fn parse_glb_chunks(bytes: &[u8]) -> Result<(Value, &[u8]), String> {
     if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
         return Err("不是 GLB 檔案（magic 不符）".into());
     }
@@ -1208,17 +1231,20 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
     {
         return Err("不支援外部 buffer 的 glTF（只收 .glb）".into());
     }
+    Ok((root, bin))
+}
 
-    let mut out = GlbImport::default();
-    if !get_arr(&root, "animations").is_empty() {
+/// 不支援內容（動畫／骨骼／擴充）的提示，匯入前先講清楚。
+fn glb_warnings(root: &Value, out: &mut GlbImport) {
+    if !get_arr(root, "animations").is_empty() {
         out.warnings
             .push("GLB 含動畫，已忽略（只匯入靜態幾何）".into());
     }
-    if !get_arr(&root, "skins").is_empty() {
+    if !get_arr(root, "skins").is_empty() {
         out.warnings
             .push("GLB 含骨骼（skin），已忽略（只匯入靜態幾何）".into());
     }
-    for ext in get_arr(&root, "extensionsUsed") {
+    for ext in get_arr(root, "extensionsUsed") {
         if let Some(name) = ext.as_str() {
             if name != "KHR_materials_clearcoat" && name != "KHR_texture_transform" {
                 out.warnings
@@ -1226,15 +1252,20 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
             }
         }
     }
+}
 
+fn extract_image_data(
+    root: &Value,
+    bin: &[u8],
+) -> HashMap<usize, (String, String, Option<String>)> {
     // 貼圖本體預抽：image index → (mime, base64, name)
     let mut image_data: HashMap<usize, (String, String, Option<String>)> = HashMap::new();
-    for (i, image) in get_arr(&root, "images").iter().enumerate() {
+    for (i, image) in get_arr(root, "images").iter().enumerate() {
         if let (Some(view_idx), Some(mime)) = (
             get_usize(image, "bufferView"),
             image.get("mimeType").and_then(|v| v.as_str()),
         ) {
-            if let Some(view) = get_arr(&root, "bufferViews").get(view_idx) {
+            if let Some(view) = get_arr(root, "bufferViews").get(view_idx) {
                 let voff = get_usize(view, "byteOffset").unwrap_or(0);
                 let vlen = get_usize(view, "byteLength").unwrap_or(0);
                 if voff + vlen <= bin.len() {
@@ -1250,21 +1281,27 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
             }
         }
     }
+    image_data
+}
 
-    // 材質：用到才建定義（同 source index 共用一份）
-    let mut mat_map: HashMap<usize, usize> = HashMap::new();
-    let mut tex_map: HashMap<usize, Option<String>> = HashMap::new();
-    let material_for = |root: &Value,
-                            out: &mut GlbImport,
-                            mat_map: &mut HashMap<usize, usize>,
-                            tex_map: &mut HashMap<usize, Option<String>>,
-                            image_data: &HashMap<usize, (String, String, Option<String>)>,
-                            mat_idx: usize|
-     -> Option<usize> {
-        if let Some(&id) = mat_map.get(&mat_idx) {
+/// GLB 解析狀態：root/bin/image_data 唯讀，out 與材質/貼圖對照表累積中。
+struct GlbParser<'a> {
+    root: &'a Value,
+    bin: &'a [u8],
+    image_data: HashMap<usize, (String, String, Option<String>)>,
+    fallback_name: &'a str,
+    out: GlbImport,
+    mat_map: HashMap<usize, usize>,
+    tex_map: HashMap<usize, Option<String>>,
+}
+
+impl<'a> GlbParser<'a> {
+    /// 材質定義：用到才建（同 source index 共用一份，見 `mat_map`）。
+    fn material_for(&mut self, mat_idx: usize) -> Option<usize> {
+        if let Some(&id) = self.mat_map.get(&mat_idx) {
             return Some(id);
         }
-        let m = get_arr(root, "materials").get(mat_idx)?;
+        let m = get_arr(self.root, "materials").get(mat_idx)?;
         let pbr = m
             .get("pbrMetallicRoughness")
             .cloned()
@@ -1297,49 +1334,9 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
             .and_then(|e| e.get("KHR_materials_clearcoat"))
             .cloned()
             .unwrap_or(Value::Null);
-        let mut textures = crate::MaterialTextures::default();
-        textures.base_color = parse_texture_ref(
-            root,
-            image_data,
-            pbr.get("baseColorTexture"),
-            &mut out.textures,
-            tex_map,
-            &mut out.warnings,
-        );
-        textures.metallic_roughness = parse_texture_ref(
-            root,
-            image_data,
-            pbr.get("metallicRoughnessTexture"),
-            &mut out.textures,
-            tex_map,
-            &mut out.warnings,
-        );
-        textures.normal = parse_texture_ref(
-            root,
-            image_data,
-            m.get("normalTexture"),
-            &mut out.textures,
-            tex_map,
-            &mut out.warnings,
-        );
-        textures.emissive = parse_texture_ref(
-            root,
-            image_data,
-            m.get("emissiveTexture"),
-            &mut out.textures,
-            tex_map,
-            &mut out.warnings,
-        );
-        textures.occlusion = parse_texture_ref(
-            root,
-            image_data,
-            m.get("occlusionTexture"),
-            &mut out.textures,
-            tex_map,
-            &mut out.warnings,
-        );
-        let id = out.materials.len();
-        out.materials.push(CustomMaterial {
+        let textures = self.material_textures(m, &pbr);
+        let id = self.out.materials.len();
+        self.out.materials.push(CustomMaterial {
             id: format!("cm_glb{id}"),
             name: get_name(m).unwrap_or_else(|| format!("材質 {}", id + 1)),
             base_color: [bcv(0), bcv(1), bcv(2), bcv(3)],
@@ -1356,169 +1353,251 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
             textures,
             ..Default::default()
         });
-        mat_map.insert(mat_idx, id);
+        self.mat_map.insert(mat_idx, id);
         Some(id)
-    };
+    }
 
-    // 場景圖走訪
-    let nodes = get_arr(&root, "nodes");
-    let scenes = get_arr(&root, "scenes");
-    let scene_idx = get_usize(&root, "scene").unwrap_or(0);
-    let roots: Vec<usize> = scenes
-        .get(scene_idx)
-        .and_then(|s| s.get("nodes"))
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_u64().map(|x| x as usize))
-                .collect()
-        })
-        .unwrap_or_else(|| (0..nodes.len()).collect());
-    let identity = [
-        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-    ];
-    // (node index, 父矩陣, 路徑防循環)
-    let mut stack: Vec<(usize, [f64; 16], Vec<usize>)> = roots
-        .iter()
-        .rev()
-        .map(|&i| (i, identity, Vec::new()))
-        .collect();
-    while let Some((node_idx, parent, path)) = stack.pop() {
-        if path.contains(&node_idx) || path.len() > 64 {
-            out.warnings.push("GLB 節點階層有循環，已略過該分支".into());
-            continue;
-        }
-        let Some(node) = nodes.get(node_idx) else {
-            continue;
+    /// 材質的五個貼圖槽：用到才抽貼圖本體（同 source 共用一份）。
+    fn material_textures(
+        &mut self,
+        m: &Value,
+        pbr: &Value,
+    ) -> crate::MaterialTextures {
+        let mut textures = crate::MaterialTextures::default();
+        textures.base_color = parse_texture_ref(
+            self.root,
+            &self.image_data,
+            pbr.get("baseColorTexture"),
+            &mut self.out.textures,
+            &mut self.tex_map,
+            &mut self.out.warnings,
+        );
+        textures.metallic_roughness = parse_texture_ref(
+            self.root,
+            &self.image_data,
+            pbr.get("metallicRoughnessTexture"),
+            &mut self.out.textures,
+            &mut self.tex_map,
+            &mut self.out.warnings,
+        );
+        textures.normal = parse_texture_ref(
+            self.root,
+            &self.image_data,
+            m.get("normalTexture"),
+            &mut self.out.textures,
+            &mut self.tex_map,
+            &mut self.out.warnings,
+        );
+        textures.emissive = parse_texture_ref(
+            self.root,
+            &self.image_data,
+            m.get("emissiveTexture"),
+            &mut self.out.textures,
+            &mut self.tex_map,
+            &mut self.out.warnings,
+        );
+        textures.occlusion = parse_texture_ref(
+            self.root,
+            &self.image_data,
+            m.get("occlusionTexture"),
+            &mut self.out.textures,
+            &mut self.tex_map,
+            &mut self.out.warnings,
+        );
+        textures
+    }
+
+    /// primitive 索引：strip/fan 轉三角形清單、剔除越界；空回 `None` 跳過。
+    fn primitive_indices(
+        &self,
+        prim: &Value,
+        mode: usize,
+        nv: usize,
+    ) -> Result<Option<Vec<u32>>, String> {
+        let mut indices: Vec<u32> = match get_usize(prim, "indices") {
+            Some(acc) => read_indices(self.root, self.bin, acc)?,
+            None => (0..nv as u32).collect(),
         };
-        let world = mat_mul(&parent, &node_matrix(node));
-        if node.get("skin").is_some() || node.get("weights").is_some() {
-            // skin/morph 已在上方提示，幾何照靜態匯入
+        // strip/fan 轉三角形清單
+        if mode == 5 {
+            let src = indices.clone();
+            indices = Vec::new();
+            for i in 2..src.len() {
+                if i % 2 == 0 {
+                    indices.extend_from_slice(&[src[i - 2], src[i - 1], src[i]]);
+                } else {
+                    indices.extend_from_slice(&[src[i - 1], src[i - 2], src[i]]);
+                }
+            }
+        } else if mode == 6 {
+            let src = indices.clone();
+            indices = Vec::new();
+            for i in 2..src.len() {
+                indices.extend_from_slice(&[src[0], src[i - 1], src[i]]);
+            }
         }
-        if let Some(mesh_idx) = get_usize(node, "mesh") {
-            if let Some(mesh) = get_arr(&root, "meshes").get(mesh_idx) {
-                let prims = get_arr(mesh, "primitives");
-                for (pi, prim) in prims.iter().enumerate() {
-                    if prim.get("targets").is_some() {
-                        out.warnings.push("GLB 含 morph targets，已忽略變形".into());
+        indices.retain(|&i| (i as usize) < nv);
+        let usable = indices.len() / 3 * 3;
+        indices.truncate(usable);
+        if indices.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(indices))
+    }
+
+    /// 一個 primitive 匯成一個物件（幾何烘入世界矩陣、材質/UV 保留）。
+    fn import_primitive(
+        &mut self,
+        node: &'a Value,
+        mesh: &'a Value,
+        prim: &'a Value,
+        pi: usize,
+        prim_count: usize,
+        world: &[f64; 16],
+    ) -> Result<(), String> {
+        if prim.get("targets").is_some() {
+            self.out.warnings.push("GLB 含 morph targets，已忽略變形".into());
+        }
+        let mode = get_usize(prim, "mode").unwrap_or(4);
+        if !(4..=6).contains(&mode) {
+            self.out.warnings.push(format!(
+                "略過不支援的 primitive mode {mode}（只支援三角形）"
+            ));
+            return Ok(());
+        }
+        let attrs = prim.get("attributes").cloned().unwrap_or(Value::Null);
+        let Some(pos_acc) = get_usize(&attrs, "POSITION") else {
+            return Ok(());
+        };
+        let positions_m = read_accessor_f32(self.root, self.bin, pos_acc, 3)?;
+        let nv = positions_m.len() / 3;
+        let Some(mut indices) = self.primitive_indices(prim, mode, nv)? else {
+            return Ok(());
+        };
+        let positions = bake_positions(&positions_m, world, &mut indices);
+        let uv = get_usize(&attrs, "TEXCOORD_0")
+            .or_else(|| get_usize(&attrs, "TEXCOORD_1"))
+            .and_then(|acc| read_accessor_f32(self.root, self.bin, acc, 2).ok())
+            .filter(|u| u.len() == nv * 2)
+            .map(|u| {
+                let mut b = Vec::with_capacity(u.len() * 4);
+                for v in &u {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                crate::b64::encode(&b)
+            });
+        let material =
+            get_usize(prim, "material").and_then(|mi| self.material_for(mi));
+        let color = material
+            .and_then(|mi| self.out.materials.get(mi))
+            .map(|m| m.display_hex())
+            .unwrap_or_else(|| "#8aa4c2".into());
+        let base_name = get_name(node)
+            .or_else(|| get_name(mesh))
+            .unwrap_or_else(|| self.fallback_name.to_owned());
+        let name = if prim_count > 1 {
+            format!("{base_name} {}", pi + 1)
+        } else {
+            base_name
+        };
+        let welded = crate::WeldedMesh { positions, indices };
+        let data = crate::encode_mesh_b64(&welded);
+        let hash = crate::hash_text(&data);
+        self.out.items.push(GlbImportItem {
+            name: name.clone(),
+            geom: Geom::Mesh {
+                data,
+                hash,
+                name: Some(name),
+                uv,
+            },
+            color,
+            material,
+        });
+        Ok(())
+    }
+
+    /// 場景圖走訪：世界矩陣沿階層累乘，循環分支跳過並提示。
+    fn walk_scene(&mut self) -> Result<(), String> {
+        // 場景圖走訪
+        let nodes = get_arr(self.root, "nodes");
+        let scenes = get_arr(self.root, "scenes");
+        let scene_idx = get_usize(self.root, "scene").unwrap_or(0);
+        let roots: Vec<usize> = scenes
+            .get(scene_idx)
+            .and_then(|s| s.get("nodes"))
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_u64().map(|x| x as usize))
+                    .collect()
+            })
+            .unwrap_or_else(|| (0..nodes.len()).collect());
+        let identity = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        // (node index, 父矩陣, 路徑防循環)
+        let mut stack: Vec<(usize, [f64; 16], Vec<usize>)> = roots
+            .iter()
+            .rev()
+            .map(|&i| (i, identity, Vec::new()))
+            .collect();
+        while let Some((node_idx, parent, path)) = stack.pop() {
+            if path.contains(&node_idx) || path.len() > 64 {
+                self.out.warnings.push("GLB 節點階層有循環，已略過該分支".into());
+                continue;
+            }
+            let Some(node) = nodes.get(node_idx) else {
+                continue;
+            };
+            let world = mat_mul(&parent, &node_matrix(node));
+            if node.get("skin").is_some() || node.get("weights").is_some() {
+                // skin/morph 已在上方提示，幾何照靜態匯入
+            }
+            if let Some(mesh_idx) = get_usize(node, "mesh") {
+                if let Some(mesh) = get_arr(self.root, "meshes").get(mesh_idx) {
+                    let prims = get_arr(mesh, "primitives");
+                    for (pi, prim) in prims.iter().enumerate() {
+                        self.import_primitive(node, mesh, prim, pi, prims.len(), &world)?;
                     }
-                    let mode = get_usize(prim, "mode").unwrap_or(4);
-                    if !(4..=6).contains(&mode) {
-                        out.warnings.push(format!(
-                            "略過不支援的 primitive mode {mode}（只支援三角形）"
-                        ));
-                        continue;
+                }
+            }
+            let mut child_path = path.clone();
+            child_path.push(node_idx);
+            if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
+                for child in children.iter().rev() {
+                    if let Some(ci) = child.as_u64() {
+                        stack.push((ci as usize, world, child_path.clone()));
                     }
-                    let attrs = prim.get("attributes").cloned().unwrap_or(Value::Null);
-                    let Some(pos_acc) = get_usize(&attrs, "POSITION") else {
-                        continue;
-                    };
-                    let positions_m = read_accessor_f32(&root, bin, pos_acc, 3)?;
-                    let nv = positions_m.len() / 3;
-                    let mut indices: Vec<u32> = match get_usize(prim, "indices") {
-                        Some(acc) => read_indices(&root, bin, acc)?,
-                        None => (0..nv as u32).collect(),
-                    };
-                    // strip/fan 轉三角形清單
-                    if mode == 5 {
-                        let src = indices.clone();
-                        indices = Vec::new();
-                        for i in 2..src.len() {
-                            if i % 2 == 0 {
-                                indices.extend_from_slice(&[src[i - 2], src[i - 1], src[i]]);
-                            } else {
-                                indices.extend_from_slice(&[src[i - 1], src[i - 2], src[i]]);
-                            }
-                        }
-                    } else if mode == 6 {
-                        let src = indices.clone();
-                        indices = Vec::new();
-                        for i in 2..src.len() {
-                            indices.extend_from_slice(&[src[0], src[i - 1], src[i]]);
-                        }
-                    }
-                    indices.retain(|&i| (i as usize) < nv);
-                    let usable = indices.len() / 3 * 3;
-                    indices.truncate(usable);
-                    if indices.is_empty() {
-                        continue;
-                    }
-                    // 世界矩陣烘入＋公尺 Y-up → mm Z-up：(x,y,z) → (x,-z,y)*1000
-                    let det = world[0] * (world[5] * world[10] - world[6] * world[9])
-                        - world[4] * (world[1] * world[10] - world[2] * world[9])
-                        + world[8] * (world[1] * world[6] - world[2] * world[5]);
-                    if det < 0.0 {
-                        for tri in indices.chunks_exact_mut(3) {
-                            tri.swap(1, 2);
-                        }
-                    }
-                    let mut positions: Vec<f32> = Vec::with_capacity(nv * 3);
-                    for p in positions_m.chunks_exact(3) {
-                        let (x, y, z) = (f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
-                        let wx = world[0] * x + world[4] * y + world[8] * z + world[12];
-                        let wy = world[1] * x + world[5] * y + world[9] * z + world[13];
-                        let wz = world[2] * x + world[6] * y + world[10] * z + world[14];
-                        positions.push((wx * 1000.0) as f32);
-                        positions.push((-wz * 1000.0) as f32);
-                        positions.push((wy * 1000.0) as f32);
-                    }
-                    let uv = get_usize(&attrs, "TEXCOORD_0")
-                        .or_else(|| get_usize(&attrs, "TEXCOORD_1"))
-                        .and_then(|acc| read_accessor_f32(&root, bin, acc, 2).ok())
-                        .filter(|u| u.len() == nv * 2)
-                        .map(|u| {
-                            let mut b = Vec::with_capacity(u.len() * 4);
-                            for v in &u {
-                                b.extend_from_slice(&v.to_le_bytes());
-                            }
-                            crate::b64::encode(&b)
-                        });
-                    let material = get_usize(prim, "material").and_then(|mi| {
-                        material_for(&root, &mut out, &mut mat_map, &mut tex_map, &image_data, mi)
-                    });
-                    let color = material
-                        .and_then(|mi| out.materials.get(mi))
-                        .map(|m| m.display_hex())
-                        .unwrap_or_else(|| "#8aa4c2".into());
-                    let base_name = get_name(node)
-                        .or_else(|| get_name(mesh))
-                        .unwrap_or_else(|| fallback_name.to_owned());
-                    let name = if prims.len() > 1 {
-                        format!("{base_name} {}", pi + 1)
-                    } else {
-                        base_name
-                    };
-                    let welded = crate::WeldedMesh { positions, indices };
-                    let data = crate::encode_mesh_b64(&welded);
-                    let hash = crate::hash_text(&data);
-                    out.items.push(GlbImportItem {
-                        name: name.clone(),
-                        geom: Geom::Mesh {
-                            data,
-                            hash,
-                            name: Some(name),
-                            uv,
-                        },
-                        color,
-                        material,
-                    });
                 }
             }
         }
-        let mut child_path = path.clone();
-        child_path.push(node_idx);
-        if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
-            for child in children.iter().rev() {
-                if let Some(ci) = child.as_u64() {
-                    stack.push((ci as usize, world, child_path.clone()));
-                }
-            }
+        Ok(())
+    }
+}
+
+/// 世界矩陣烘入＋公尺 Y-up → mm Z-up：(x,y,z) → (x,-z,y)*1000；
+/// 鏡射（det<0）時翻三角形繞向。
+fn bake_positions(positions_m: &[f32], world: &[f64; 16], indices: &mut [u32]) -> Vec<f32> {
+    let det = world[0] * (world[5] * world[10] - world[6] * world[9])
+        - world[4] * (world[1] * world[10] - world[2] * world[9])
+        + world[8] * (world[1] * world[6] - world[2] * world[5]);
+    if det < 0.0 {
+        for tri in indices.chunks_exact_mut(3) {
+            tri.swap(1, 2);
         }
     }
-    if out.items.is_empty() {
-        return Err("GLB 裡沒有可匯入的三角形網格".into());
+    let mut positions: Vec<f32> = Vec::with_capacity(positions_m.len());
+    for p in positions_m.chunks_exact(3) {
+        let (x, y, z) = (f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
+        let wx = world[0] * x + world[4] * y + world[8] * z + world[12];
+        let wy = world[1] * x + world[5] * y + world[9] * z + world[13];
+        let wz = world[2] * x + world[6] * y + world[10] * z + world[14];
+        positions.push((wx * 1000.0) as f32);
+        positions.push((-wz * 1000.0) as f32);
+        positions.push((wy * 1000.0) as f32);
     }
-    Ok(out)
+    positions
 }
 
 #[cfg(test)]

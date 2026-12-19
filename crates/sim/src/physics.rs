@@ -13,7 +13,8 @@ use super::{Control, MeshShape, ShapeMode, decompose, parry_quat};
 use glam::{DMat4, DQuat, DVec3};
 use rapier3d_f64::dynamics::{
     CCDSolver, ImpulseJointSet, IntegrationParameters, IslandManager, MultibodyJointSet,
-    PrismaticJointBuilder, RevoluteJointBuilder, RigidBodyBuilder, RigidBodySet,
+    PrismaticJointBuilder, RevoluteJointBuilder, RigidBodyBuilder, RigidBodyHandle,
+    RigidBodySet,
 };
 use rapier3d_f64::geometry::{ColliderBuilder, ColliderSet, DefaultBroadPhase, NarrowPhase};
 use rapier3d_f64::math::{Pose, Vector};
@@ -193,12 +194,46 @@ fn world_mm(pose: &Pose, scale: DVec3) -> [f64; 16] {
 
 /// 跑一段剛體物理模擬。回 `Err` 表示設定缺項或形狀無法建立（訊息指出物件索引），
 /// 不會假裝模擬成功。取消時回已取樣的部分結果並標 `cancelled`。
+/// 流程：設定驗證 → 反彈方向正規化 → 建剛體 → 建關節 → 固定步長
+/// 步進取樣。引擎狀態全收在 SimWorld，公開介面不外洩 Rapier 型別；
+/// 建立順序照輸入順序，確保同設定重跑結果一致。
 pub fn simulate(
     bodies: &[PhysBody],
     joints: &[PhysJoint],
     settings: &PhysSettings,
     ctl: Option<&Control>,
 ) -> Result<PhysResult, String> {
+    let (steps, sample_every) = validate_settings(bodies, settings)?;
+    let bounce_dirs = normalized_bounce_dirs(bodies)?;
+    let mut world = SimWorld::new();
+    let mut handles = Vec::with_capacity(bodies.len());
+    let mut scales = Vec::with_capacity(bodies.len());
+    for (i, b) in bodies.iter().enumerate() {
+        let (handle, scale) = world.add_body(i, b)?;
+        handles.push(handle);
+        scales.push(scale);
+    }
+    // 關節（建立順序照輸入，重跑一致）。
+    for (ji, j) in joints.iter().enumerate() {
+        world.add_joint(ji, j, bodies, &handles)?;
+    }
+    let (times, poses, done_steps, cancelled) = world.run(
+        bodies, &handles, &scales, &bounce_dirs, settings, steps, sample_every, ctl,
+    );
+    Ok(PhysResult {
+        times,
+        poses,
+        steps: done_steps,
+        cancelled,
+        engine: ENGINE_VERSION,
+    })
+}
+
+/// 設定檢查：缺項明確報錯，不猜測。回傳（固定步數, 取樣間隔步數）。
+fn validate_settings(
+    bodies: &[PhysBody],
+    settings: &PhysSettings,
+) -> Result<(usize, usize), String> {
     if bodies.is_empty() {
         return Err("沒有物理物件".into());
     }
@@ -216,7 +251,10 @@ pub fn simulate(
         return Err("模擬步數超出範圍".into());
     }
     let sample_every = ((settings.sample_dt / settings.dt).round() as usize).max(1);
+    Ok((steps, sample_every))
+}
 
+fn normalized_bounce_dirs(bodies: &[PhysBody]) -> Result<Vec<Option<Vector>>, String> {
     // 自訂反彈方向先正規化（只作用於動態物件；固定／運動學物件忽略）。
     let mut bounce_dirs: Vec<Option<Vector>> = Vec::with_capacity(bodies.len());
     for (i, b) in bodies.iter().enumerate() {
@@ -232,18 +270,87 @@ pub fn simulate(
         };
         bounce_dirs.push(dir);
     }
+    Ok(bounce_dirs)
+}
 
-    let mut rb_set = RigidBodySet::new();
-    let mut collider_set = ColliderSet::new();
-    let mut handles = Vec::with_capacity(bodies.len());
-    let mut scales = Vec::with_capacity(bodies.len());
+/// 密度：指定質量優先（以密度分布估慣量），否則體積 × 密度。
+/// 缺密度又缺質量（或缺體積）明確報錯，不猜測。
+fn body_density(i: usize, b: &PhysBody, scale: DVec3) -> Result<f64, String> {
+    let density = if b.kind == PhysBodyKind::Dynamic {
+        match (b.mass, b.density, b.volume_mm3) {
+            (Some(m), _, Some(v)) if m > 0.0 && v > 0.0 => m / (v * 1e-9),
+            (Some(m), _, _) if m > 0.0 => {
+                // 沒有體積：用形狀包圍盒體積估密度分布（慣量近似）。
+                let (lo, hi) = b.shape.bbox();
+                let v = ((hi[0] - lo[0]) * scale.x.abs())
+                    * ((hi[1] - lo[1]) * scale.y.abs())
+                    * ((hi[2] - lo[2]) * scale.z.abs());
+                if v <= 0.0 {
+                    return Err(format!("物件 {i} 無法估計體積，請填密度"));
+                }
+                m / (v * 1e-9)
+            }
+            (None, Some(d), _) if d > 0.0 => d,
+            _ => {
+                return Err(format!("物件 {i} 是動態剛體但缺密度／質量，請先填物性"));
+            }
+        }
+    } else {
+        0.0
+    };
+    Ok(density)
+}
 
-    for (i, b) in bodies.iter().enumerate() {
+/// 取樣目前姿態：每個物件的世界矩陣（mm，含原始縮放）。
+fn sample_poses(
+    rb_set: &RigidBodySet,
+    handles: &[RigidBodyHandle],
+    scales: &[DVec3],
+) -> Vec<[f64; 16]> {
+    handles
+        .iter()
+        .enumerate()
+        .map(|(i, h)| world_mm(rb_set[*h].position(), scales[i]))
+        .collect()
+}
+
+/// Rapier 世界狀態：剛體／碰撞體／關節集合與求解管線。
+/// 建立順序照輸入順序、固定步長、不用平行求解（見檔頭）。
+struct SimWorld {
+    rb_set: RigidBodySet,
+    collider_set: ColliderSet,
+    impulse_joints: ImpulseJointSet,
+    pipeline: PhysicsPipeline,
+    islands: IslandManager,
+    broad_phase: DefaultBroadPhase,
+    narrow_phase: NarrowPhase,
+    multibody_joints: MultibodyJointSet,
+    soft_bodies: SoftBodySet,
+    ccd: CCDSolver,
+}
+
+impl SimWorld {
+    fn new() -> Self {
+        Self {
+            rb_set: RigidBodySet::new(),
+            collider_set: ColliderSet::new(),
+            impulse_joints: ImpulseJointSet::new(),
+            pipeline: PhysicsPipeline::new(),
+            islands: IslandManager::new(),
+            broad_phase: DefaultBroadPhase::new(),
+            narrow_phase: NarrowPhase::new(),
+            multibody_joints: MultibodyJointSet::new(),
+            soft_bodies: SoftBodySet::new(),
+            ccd: CCDSolver::new(),
+        }
+    }
+
+    /// 建立一個剛體與其碰撞體，回傳 handle 與原始縮放。
+    fn add_body(&mut self, i: usize, b: &PhysBody) -> Result<(RigidBodyHandle, DVec3), String> {
         if b.shape.is_empty() {
             return Err(format!("物件 {i} 沒有可用碰撞形狀（網格為空）"));
         }
         let (pose, scale) = pose_m(&b.world);
-        scales.push(scale);
         // 動態／運動學物件不能用三角網格（無體積、接觸不穩）：
         // mesh 策略自動改凸形分解，hull 維持凸包；固定物件照原策略。
         let mut shape = b.shape.clone();
@@ -265,44 +372,26 @@ pub fn simulate(
             .angvel(Vector::new(b.angvel[0], b.angvel[1], b.angvel[2]))
             .ccd_enabled(b.kind == PhysBodyKind::Dynamic)
             .build();
-        let handle = rb_set.insert(rb);
-
-        // 質量：指定質量優先（以密度分布估慣量），否則體積 × 密度。
-        // 缺密度又缺質量（或缺體積）明確報錯，不猜測。
-        let density = if b.kind == PhysBodyKind::Dynamic {
-            match (b.mass, b.density, b.volume_mm3) {
-                (Some(m), _, Some(v)) if m > 0.0 && v > 0.0 => m / (v * 1e-9),
-                (Some(m), _, _) if m > 0.0 => {
-                    // 沒有體積：用形狀包圍盒體積估密度分布（慣量近似）。
-                    let (lo, hi) = b.shape.bbox();
-                    let v = ((hi[0] - lo[0]) * scale.x.abs())
-                        * ((hi[1] - lo[1]) * scale.y.abs())
-                        * ((hi[2] - lo[2]) * scale.z.abs());
-                    if v <= 0.0 {
-                        return Err(format!("物件 {i} 無法估計體積，請填密度"));
-                    }
-                    m / (v * 1e-9)
-                }
-                (None, Some(d), _) if d > 0.0 => d,
-                _ => {
-                    return Err(format!("物件 {i} 是動態剛體但缺密度／質量，請先填物性"));
-                }
-            }
-        } else {
-            0.0
-        };
+        let handle = self.rb_set.insert(rb);
+        let density = body_density(i, b, scale)?;
         let collider = ColliderBuilder::new(shared)
             .friction(b.friction.max(0.0))
             .restitution(b.restitution.clamp(0.0, 1.0))
             .density(density)
             .build();
-        collider_set.insert_with_parent(collider, handle, &mut rb_set);
-        handles.push(handle);
+        self.collider_set
+            .insert_with_parent(collider, handle, &mut self.rb_set);
+        Ok((handle, scale))
     }
 
-    // 關節（建立順序照輸入，重跑一致）。
-    let mut impulse_joints = ImpulseJointSet::new();
-    for (ji, j) in joints.iter().enumerate() {
+    /// 建立一個關節：錨點／軸向換到兩端物件的局部座標（初始姿態）。
+    fn add_joint(
+        &mut self,
+        ji: usize,
+        j: &PhysJoint,
+        bodies: &[PhysBody],
+        handles: &[RigidBodyHandle],
+    ) -> Result<(), String> {
         if j.a >= bodies.len() || j.b.is_some_and(|b| b >= bodies.len()) {
             return Err(format!("關節 {ji} 的物件索引超出範圍"));
         }
@@ -330,123 +419,116 @@ pub fn simulate(
                 (handles[bi], a2, ax2)
             }
             None => {
-                let h = rb_set.insert(RigidBodyBuilder::fixed().build());
+                let h = self.rb_set.insert(RigidBodyBuilder::fixed().build());
                 (h, anchor_world, axis_world)
             }
         };
         match j.kind {
             PhysJointKind::Hinge => {
-                let mut builder = RevoluteJointBuilder::new(axis1)
-                    .local_anchor1(anchor1)
-                    .local_anchor2(anchor2)
-                    .contacts_enabled(j.contacts_enabled);
-                // 兩端局部軸不同（物件初始朝向不同）時直接改 joint frame。
-                builder.0.data.set_local_axis2(axis2);
-                // Rapier 鉸鏈座標與物件 a 繞 +axis 的轉角反號（同滑軌）：
-                // 公開介面的限位／馬達目標以 a 繞 +axis 轉動為正，進引擎
-                // 前取負並交換上下限，否則馬達目標 +90° 會把門轉到 -90°
-                //（CI hinge 測試 pos≈(2.5,-100) 的根因）。
-                if let Some([lo, hi]) = j.limits {
-                    builder = builder.limits([-hi, -lo]);
-                }
-                if let Some(m) = &j.motor {
-                    let negated = PhysMotor {
-                        target_pos: m.target_pos.map(|v| -v),
-                        target_vel: m.target_vel.map(|v| -v),
-                        ..*m
-                    };
-                    builder = apply_motor_hinge(builder, &negated);
-                }
-                impulse_joints.insert(handles[j.a], handle_b, builder.build(), true);
+                self.add_hinge(j, anchor1, axis1, anchor2, axis2, handles[j.a], handle_b)
             }
             PhysJointKind::Slide => {
-                let mut builder = PrismaticJointBuilder::new(axis1)
-                    .local_anchor1(anchor1)
-                    .local_anchor2(anchor2)
-                    .contacts_enabled(j.contacts_enabled);
-                builder.0.data.set_local_axis2(axis2);
-                // Rapier 滑軌座標是 (anchor2 − anchor1)·axis1：物件 a 沿
-                // +axis 滑出時座標為負。公開介面的限位／馬達目標以 a 的
-                // 滑出位移為正，進引擎前取負並交換上下限，否則 [0, 0.4]
-                // 會把抽屜擋在原地（CI 抽屜測試 x≈0 的根因）。
-                if let Some([lo, hi]) = j.limits {
-                    builder = builder.limits([-hi, -lo]);
-                }
-                if let Some(m) = &j.motor {
-                    let negated = PhysMotor {
-                        target_pos: m.target_pos.map(|v| -v),
-                        target_vel: m.target_vel.map(|v| -v),
-                        ..*m
-                    };
-                    builder = apply_motor_slide(builder, &negated);
-                }
-                impulse_joints.insert(handles[j.a], handle_b, builder.build(), true);
+                self.add_slide(j, anchor1, axis1, anchor2, axis2, handles[j.a], handle_b)
             }
         }
+        Ok(())
     }
 
-    let gravity = vec_m(settings.gravity_mm_s2);
-    let params = IntegrationParameters {
-        dt: settings.dt,
-        ..Default::default()
-    };
-    let mut pipeline = PhysicsPipeline::new();
-    let mut islands = IslandManager::new();
-    let mut broad_phase = DefaultBroadPhase::new();
-    let mut narrow_phase = NarrowPhase::new();
-    let mut multibody_joints = MultibodyJointSet::new();
-    let mut soft_bodies = SoftBodySet::new();
-    let mut ccd = CCDSolver::new();
-
-    if let Some(ctl) = ctl {
-        ctl.total.store(steps, Ordering::Relaxed);
-        ctl.done.store(0, Ordering::Relaxed);
+    fn add_hinge(
+        &mut self,
+        j: &PhysJoint,
+        anchor1: Vector,
+        axis1: Vector,
+        anchor2: Vector,
+        axis2: Vector,
+        handle_a: RigidBodyHandle,
+        handle_b: RigidBodyHandle,
+    ) {
+        let mut builder = RevoluteJointBuilder::new(axis1)
+            .local_anchor1(anchor1)
+            .local_anchor2(anchor2)
+            .contacts_enabled(j.contacts_enabled);
+        // 兩端局部軸不同（物件初始朝向不同）時直接改 joint frame。
+        builder.0.data.set_local_axis2(axis2);
+        // Rapier 鉸鏈座標與物件 a 繞 +axis 的轉角反號（同滑軌）：
+        // 公開介面的限位／馬達目標以 a 繞 +axis 轉動為正，進引擎
+        // 前取負並交換上下限，否則馬達目標 +90° 會把門轉到 -90°
+        //（CI hinge 測試 pos≈(2.5,-100) 的根因）。
+        if let Some([lo, hi]) = j.limits {
+            builder = builder.limits([-hi, -lo]);
+        }
+        if let Some(m) = &j.motor {
+            let negated = PhysMotor {
+                target_pos: m.target_pos.map(|v| -v),
+                target_vel: m.target_vel.map(|v| -v),
+                ..*m
+            };
+            builder = apply_motor_hinge(builder, &negated);
+        }
+        self.impulse_joints
+            .insert(handle_a, handle_b, builder.build(), true);
     }
-    let sample = |rb_set: &RigidBodySet| -> Vec<[f64; 16]> {
-        handles
-            .iter()
-            .enumerate()
-            .map(|(i, h)| world_mm(rb_set[*h].position(), scales[i]))
-            .collect()
-    };
-    let mut times = vec![0.0];
-    let mut poses = vec![sample(&rb_set)];
-    let mut cancelled = false;
-    let mut done_steps = 0usize;
-    for step in 1..=steps {
-        if ctl.is_some_and(|c| c.cancelled()) {
-            cancelled = true;
-            break;
+
+    fn add_slide(
+        &mut self,
+        j: &PhysJoint,
+        anchor1: Vector,
+        axis1: Vector,
+        anchor2: Vector,
+        axis2: Vector,
+        handle_a: RigidBodyHandle,
+        handle_b: RigidBodyHandle,
+    ) {
+        let mut builder = PrismaticJointBuilder::new(axis1)
+            .local_anchor1(anchor1)
+            .local_anchor2(anchor2)
+            .contacts_enabled(j.contacts_enabled);
+        builder.0.data.set_local_axis2(axis2);
+        // Rapier 滑軌座標是 (anchor2 − anchor1)·axis1：物件 a 沿
+        // +axis 滑出時座標為負。公開介面的限位／馬達目標以 a 的
+        // 滑出位移為正，進引擎前取負並交換上下限，否則 [0, 0.4]
+        // 會把抽屜擋在原地（CI 抽屜測試 x≈0 的根因）。
+        if let Some([lo, hi]) = j.limits {
+            builder = builder.limits([-hi, -lo]);
         }
-        let t_next = step as f64 * settings.dt;
-        // 運動學物件：先給下一步姿態，引擎據此估速度並推擠動態物件。
-        for (i, b) in bodies.iter().enumerate() {
-            if b.kind == PhysBodyKind::Kinematic {
-                let pose = track_pose(&b.kinematic_track, t_next, &b.world);
-                rb_set[handles[i]].set_next_kinematic_position(pose);
-            }
+        if let Some(m) = &j.motor {
+            let negated = PhysMotor {
+                target_pos: m.target_pos.map(|v| -v),
+                target_vel: m.target_vel.map(|v| -v),
+                ..*m
+            };
+            builder = apply_motor_slide(builder, &negated);
         }
-        // 自訂反彈方向：先記步進前速度，步進後比對沿方向分量的正負號。
-        let prev_vel: Vec<Option<Vector>> = bounce_dirs
-            .iter()
-            .enumerate()
-            .map(|(i, d)| d.map(|_| rb_set[handles[i]].linvel()))
-            .collect();
-        pipeline.step(
+        self.impulse_joints
+            .insert(handle_a, handle_b, builder.build(), true);
+    }
+
+    fn step(&mut self, gravity: Vector, params: &IntegrationParameters) {
+        self.pipeline.step(
             gravity,
-            &params,
-            &mut islands,
-            &mut broad_phase,
-            &mut narrow_phase,
-            &mut rb_set,
-            &mut collider_set,
-            &mut impulse_joints,
-            &mut multibody_joints,
-            &mut soft_bodies,
-            &mut ccd,
+            params,
+            &mut self.islands,
+            &mut self.broad_phase,
+            &mut self.narrow_phase,
+            &mut self.rb_set,
+            &mut self.collider_set,
+            &mut self.impulse_joints,
+            &mut self.multibody_joints,
+            &mut self.soft_bodies,
+            &mut self.ccd,
             &(),
             &(),
         );
+    }
+
+    /// 自訂反彈方向：步進後偵測到反彈就把速度改向指定方向、大小保留。
+    fn redirect_bounces(
+        &mut self,
+        handles: &[RigidBodyHandle],
+        bounce_dirs: &[Option<Vector>],
+        prev_vel: &[Option<Vector>],
+        gravity: Vector,
+    ) {
         // 這一步發生反彈＝速度沿重力方向的分量由順重力（掉落）轉為
         // 逆重力（彈起），或速度方向大幅反轉（撞牆等非重力方向的
         // 反彈）：把速度改向指定方向、大小保留（角速度不動）。
@@ -460,7 +542,7 @@ pub fn simulate(
             let (Some(dir), Some(prev)) = (dir, prev_vel[i]) else {
                 continue;
             };
-            let rb = &mut rb_set[handles[i]];
+            let rb = &mut self.rb_set[handles[i]];
             let v = rb.linvel();
             let prev_speed = (prev.x * prev.x + prev.y * prev.y + prev.z * prev.z).sqrt();
             let speed_now = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
@@ -483,22 +565,66 @@ pub fn simulate(
                 );
             }
         }
-        done_steps = step;
-        if let Some(ctl) = ctl {
-            ctl.done.store(step, Ordering::Relaxed);
-        }
-        if step % sample_every == 0 || step == steps {
-            times.push(t_next);
-            poses.push(sample(&rb_set));
-        }
     }
-    Ok(PhysResult {
-        times,
-        poses,
-        steps: done_steps,
-        cancelled,
-        engine: ENGINE_VERSION,
-    })
+
+    /// 固定步長步進＋取樣；取消時回已取樣的部分結果。
+    #[allow(clippy::too_many_arguments)]
+    fn run(
+        &mut self,
+        bodies: &[PhysBody],
+        handles: &[RigidBodyHandle],
+        scales: &[DVec3],
+        bounce_dirs: &[Option<Vector>],
+        settings: &PhysSettings,
+        steps: usize,
+        sample_every: usize,
+        ctl: Option<&Control>,
+    ) -> (Vec<f64>, Vec<Vec<[f64; 16]>>, usize, bool) {
+        let gravity = vec_m(settings.gravity_mm_s2);
+        let params = IntegrationParameters {
+            dt: settings.dt,
+            ..Default::default()
+        };
+        if let Some(ctl) = ctl {
+            ctl.total.store(steps, Ordering::Relaxed);
+            ctl.done.store(0, Ordering::Relaxed);
+        }
+        let mut times = vec![0.0];
+        let mut poses = vec![sample_poses(&self.rb_set, handles, scales)];
+        let mut cancelled = false;
+        let mut done_steps = 0usize;
+        for step in 1..=steps {
+            if ctl.is_some_and(|c| c.cancelled()) {
+                cancelled = true;
+                break;
+            }
+            let t_next = step as f64 * settings.dt;
+            // 運動學物件：先給下一步姿態，引擎據此估速度並推擠動態物件。
+            for (i, b) in bodies.iter().enumerate() {
+                if b.kind == PhysBodyKind::Kinematic {
+                    let pose = track_pose(&b.kinematic_track, t_next, &b.world);
+                    self.rb_set[handles[i]].set_next_kinematic_position(pose);
+                }
+            }
+            // 自訂反彈方向：先記步進前速度，步進後比對沿方向分量的正負號。
+            let prev_vel: Vec<Option<Vector>> = bounce_dirs
+                .iter()
+                .enumerate()
+                .map(|(i, d)| d.map(|_| self.rb_set[handles[i]].linvel()))
+                .collect();
+            self.step(gravity, &params);
+            self.redirect_bounces(handles, bounce_dirs, &prev_vel, gravity);
+            done_steps = step;
+            if let Some(ctl) = ctl {
+                ctl.done.store(step, Ordering::Relaxed);
+            }
+            if step % sample_every == 0 || step == steps {
+                times.push(t_next);
+                poses.push(sample_poses(&self.rb_set, handles, scales));
+            }
+        }
+        (times, poses, done_steps, cancelled)
+    }
 }
 
 fn apply_motor_hinge(mut builder: RevoluteJointBuilder, m: &PhysMotor) -> RevoluteJointBuilder {
