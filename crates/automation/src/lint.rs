@@ -570,6 +570,8 @@ fn check_solid_mesh(
     (bbox, solid_tris)
 }
 
+/// 逐實體檢查的執行順序就是 issue 的產生順序（報告最後只依 severity
+/// 穩定排序）；新增規則時注意插入位置會影響同級 issue 的先後。
 fn check_one_solid<K: GeometryKernel>(
     kernel: &mut K,
     flat: &doc::FlatSolid<'_>,

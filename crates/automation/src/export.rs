@@ -96,6 +96,8 @@ impl Api {
         Ok(out)
     }
 
+    // 各格式分開成 method：單位宣告規則各不相同（STEP/3MF 維持 mm、
+    // GLB 固定公尺、STL/SVG/DXF 可縮放），改單位規則只動該格式那支。
     fn export_step_bytes(
         &mut self,
         items: &[ExportItem],

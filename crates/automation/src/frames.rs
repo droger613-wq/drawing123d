@@ -315,6 +315,8 @@ impl Api {
     }
 
     #[allow(clippy::too_many_arguments)]
+    // 第一輪先掃全部影格取畫面範圍聯集定構圖；meshes/corners 快取
+    // 給第二輪算繪共用——動畫只改位置，不必逐格重算網格。
     fn frames_fit(
         &mut self,
         doc: &Doc,

@@ -68,6 +68,8 @@ fn main() -> ExitCode {
     }
 }
 
+// 指令分派依群組拆分；predicate 清單必須與對應 dispatch 的 arm 同步，
+// 漏加的指令會落到 dispatch_rest 回 unsupported，不會默默被吞掉。
 fn is_basic_command(name: &str) -> bool {
     matches!(name, "new" | "info" | "run" | "query")
 }

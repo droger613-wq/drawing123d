@@ -10,6 +10,9 @@ use geom::{Geom, Transform};
 use session::{Command, Session};
 use std::collections::BTreeSet;
 
+/// Op 分派依操作領域分組；新增 Op 要同時加進對應組的 arm 與 predicate，
+/// 漏加 predicate 會 unreachable（刻意讓漏接在測試期爆出來，而非默默忽略）。
+/// Undo/Redo 留在最後一組：復原與重做不經驗算，理由見該組 arm 註解。
 pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op) -> Result<String, ApiError> {
     if is_basic_a_op(op) {
         apply_basic_a(session, kernel, paths, op)

@@ -302,6 +302,8 @@ fn collect_solids<K: GeometryKernel>(
 }
 
 /// 姿態求值上下文：有段落時依時間求值，否則靜態。
+/// 姿態求值集中在 CollisionPose：干涉複核與首次接觸共用同一套
+/// 實體 key 對應規則，避免兩處各自組 key 而漂移不一致。
 struct CollisionPose<'a> {
     doc: &'a Doc,
     evaluator: Option<&'a Evaluator<'a>>,

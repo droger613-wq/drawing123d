@@ -2,6 +2,8 @@
 
 use clap::{Arg, ArgAction, Command};
 
+/// 子命令定義各拆一個 `*_command` builder；註冊順序就是 help 顯示順序，
+/// 新增子命令照此加 builder 並在此註冊，不要任意調換順序（help 與文件對照）。
 pub fn command() -> Command {
     Command::new("drawing123d-cli")
         .version(env!("CARGO_PKG_VERSION"))

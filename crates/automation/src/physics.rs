@@ -397,6 +397,8 @@ fn cached_shape<K: GeometryKernel>(
     Ok((shape, problem))
 }
 
+/// bodies 與 metas 以同索引對齊：後續運動學軌跡、關節、烘焙與報告
+/// 都靠索引對應兩邊，勿單獨排序或過濾其中一邊。
 fn build_bodies<K: GeometryKernel>(
     kernel: &mut K,
     scene: &AnimScene,
