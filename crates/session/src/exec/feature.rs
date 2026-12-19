@@ -8,7 +8,61 @@ use crate::Session;
 use super::helpers::{commit_sketch_feature_solid, apply_solid_feature};
 
 impl Session {
+    // 特徵按 arm 分組；擠出的幾何建構（含 embed 調整）與提交分開，
+    // history.push 留在提交段，建構失敗不進 Undo 歷程。
     pub(crate) fn exec_feature(&mut self, cmd: Command) -> Result<String, String> {
+        if matches!(
+            cmd,
+            Command::ExtrudeSketch { .. }
+        ) {
+            return self.exec_feature_extrude(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::RevolveSketch { .. }
+        ) {
+            return self.exec_feature_revolve(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::TextExtrude { .. }
+        ) {
+            return self.exec_feature_text(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::FaceExtrude { .. }
+        ) {
+            return self.exec_feature_face_extrude(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::Fillet { .. } |
+            Command::Chamfer { .. }
+        ) {
+            return self.exec_feature_edge_round(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::Shell { .. } |
+            Command::EdgeTweak { .. }
+        ) {
+            return self.exec_feature_shell_edge(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::AddAnnotation { .. } |
+            Command::RemoveAnnotation { .. } |
+            Command::ClearAnnotations |
+            Command::AddNurbs { .. } |
+            Command::SetNurbs { .. }
+        ) {
+            return self.exec_feature_annotation_nurbs(cmd);
+        }
+        unreachable!("exec_feature 只接受分派給它的指令")
+    }
+
+    fn exec_feature_extrude(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
             Command::ExtrudeSketch {
                 sketch_id,
@@ -38,61 +92,16 @@ impl Session {
                 if entities.is_empty() {
                     return Err("草圖內沒有可擠出的圖元".into());
                 }
-                // 一般草圖擠出與 host 聯集／差集時也要 embed（比照文字／2D 面／孔規格）：
-                // 貼面草圖的 f32 誤差可能讓入口落在面內側，cutter 被薄皮蓋住。
-                // 草圖原點沿法向往反方向移 embed、距離加 embed，遠端與盲孔深度不變。
-                let mut world_t = world_t;
-                let geom = match face {
-                    // 2D 面：整組輪廓一起拉伸（不套用拔模角，比照 V16）
-                    Some(contours) => {
-                        let on_host = host_id
-                            .as_deref()
-                            .is_some_and(|h| matches!(self.doc.get(h), Some(SceneNode::Solid(_))));
-                        let joins = matches!(
-                            mode.resolve(dist, on_host),
-                            Some(BoolOp::Union | BoolOp::Cut)
-                        );
-                        let embed = joins.then(|| (dist.abs() * 0.1).clamp(0.05, 0.25));
-                        let sig = serde_json::to_string(&contours).unwrap_or_default();
-                        Geom::TextExtrude {
-                            contours,
-                            dist,
-                            embed,
-                            hash: hash_text(&sig),
-                        }
-                    }
-                    None => {
-                        let on_host = host_id
-                            .as_deref()
-                            .is_some_and(|h| matches!(self.doc.get(h), Some(SceneNode::Solid(_))));
-                        let joins = matches!(
-                            mode.resolve(dist, on_host),
-                            Some(BoolOp::Union | BoolOp::Cut)
-                        );
-                        let eff_dist = if joins {
-                            let embed = (dist.abs() * 0.1).clamp(0.05, 0.25);
-                            let sign = dist.signum();
-                            let normal = DQuat::from_xyzw(
-                                world_t.q[0],
-                                world_t.q[1],
-                                world_t.q[2],
-                                world_t.q[3],
-                            )
-                            .normalize()
-                                * DVec3::Z;
-                            world_t.p =
-                                (DVec3::from_array(world_t.p) - normal * (sign * embed)).to_array();
-                            dist + sign * embed
-                        } else {
-                            dist
-                        };
-                        Geom::Extrude {
-                            profile: ProfileRef { entities, point },
-                            dist: eff_dist,
-                            draft,
-                        }
-                    }
-                };
+                let (geom, world_t) = self.extrude_sketch_geom(
+                    entities,
+                    face,
+                    host_id.as_deref(),
+                    world_t,
+                    point,
+                    dist,
+                    draft,
+                    mode,
+                );
                 let prev = self.doc.to_data();
                 let mut next_doc = self.doc.clone();
                 let (res_id, eff_op) = commit_sketch_feature_solid(
@@ -114,6 +123,12 @@ impl Session {
                     None => "擠出完成（新建實體）".into(),
                 })
             }
+            _ => unreachable!("exec_feature 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_feature_revolve(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::RevolveSketch {
                 sketch_id,
                 point,
@@ -165,6 +180,12 @@ impl Session {
                     None => "旋轉成形完成（新建實體）".into(),
                 })
             }
+            _ => unreachable!("exec_feature 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_feature_text(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::TextExtrude {
                 contours,
                 t,
@@ -207,6 +228,12 @@ impl Session {
                     None => "拉伸文字完成（新建實體）".into(),
                 })
             }
+            _ => unreachable!("exec_feature 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_feature_face_extrude(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::FaceExtrude {
                 id,
                 face,
@@ -264,6 +291,12 @@ impl Session {
                     None => "推拉面完成（新建實體）".into(),
                 })
             }
+            _ => unreachable!("exec_feature 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_feature_edge_round(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::Fillet { id, edges, r } => {
                 let edges = sorted_unique_u32(edges);
                 if edges.is_empty() {
@@ -314,6 +347,12 @@ impl Session {
                 self.dirty = true;
                 Ok("倒角完成".into())
             }
+            _ => unreachable!("exec_feature 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_feature_shell_edge(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::Shell { id, faces, t, dir } => {
                 if !t.is_finite() || t <= 0.0 {
                     return Err("薄殼厚度必須大於 0".into());
@@ -368,6 +407,12 @@ impl Session {
                 self.dirty = true;
                 Ok("微調邊緣完成".into())
             }
+            _ => unreachable!("exec_feature 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_feature_annotation_nurbs(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::AddAnnotation { kind } => {
                 kind.validate()?;
                 let name = kind.display_name();
@@ -431,5 +476,74 @@ impl Session {
             }
             _ => unreachable!("exec_feature 只接受分派給它的指令"),
         }
+    }
+
+    fn extrude_sketch_geom(
+        &self,
+        entities: Vec<geom::SketchEntity>,
+        face: Option<Vec<Vec<geom::Vec2>>>,
+        host_id: Option<&str>,
+        world_t: Transform,
+        point: geom::Vec2,
+        dist: f64,
+        draft: f64,
+        mode: FeatureBoolMode,
+    ) -> (Geom, Transform) {
+        // 一般草圖擠出與 host 聯集／差集時也要 embed（比照文字／2D 面／孔規格）：
+        // 貼面草圖的 f32 誤差可能讓入口落在面內側，cutter 被薄皮蓋住。
+        // 草圖原點沿法向往反方向移 embed、距離加 embed，遠端與盲孔深度不變。
+        let mut world_t = world_t;
+        let geom = match face {
+            // 2D 面：整組輪廓一起拉伸（不套用拔模角，比照 V16）
+            Some(contours) => {
+                let on_host = host_id
+                    .as_deref()
+                    .is_some_and(|h| matches!(self.doc.get(h), Some(SceneNode::Solid(_))));
+                let joins = matches!(
+                    mode.resolve(dist, on_host),
+                    Some(BoolOp::Union | BoolOp::Cut)
+                );
+                let embed = joins.then(|| (dist.abs() * 0.1).clamp(0.05, 0.25));
+                let sig = serde_json::to_string(&contours).unwrap_or_default();
+                Geom::TextExtrude {
+                    contours,
+                    dist,
+                    embed,
+                    hash: hash_text(&sig),
+                }
+            }
+            None => {
+                let on_host = host_id
+                    .as_deref()
+                    .is_some_and(|h| matches!(self.doc.get(h), Some(SceneNode::Solid(_))));
+                let joins = matches!(
+                    mode.resolve(dist, on_host),
+                    Some(BoolOp::Union | BoolOp::Cut)
+                );
+                let eff_dist = if joins {
+                    let embed = (dist.abs() * 0.1).clamp(0.05, 0.25);
+                    let sign = dist.signum();
+                    let normal = DQuat::from_xyzw(
+                        world_t.q[0],
+                        world_t.q[1],
+                        world_t.q[2],
+                        world_t.q[3],
+                    )
+                    .normalize()
+                        * DVec3::Z;
+                    world_t.p =
+                        (DVec3::from_array(world_t.p) - normal * (sign * embed)).to_array();
+                    dist + sign * embed
+                } else {
+                    dist
+                };
+                Geom::Extrude {
+                    profile: ProfileRef { entities, point },
+                    dist: eff_dist,
+                    draft,
+                }
+            }
+        };
+        (geom, world_t)
     }
 }

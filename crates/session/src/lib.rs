@@ -71,6 +71,62 @@ impl Session {
     /// 再依領域分派到 exec/ 的 exec_* 方法。Undo/Redo 留在本函式，
     /// 因為它們是交易邊界本身，不屬於任何建模領域。
     pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
+        self.guard_part_edit(&cmd)?;
+        self.guard_shared_hole_edit(&cmd)?;
+        if is_io_command(&cmd) {
+            return self.exec_io(cmd);
+        }
+        if is_assembly_command(&cmd) {
+            return self.exec_assembly(cmd);
+        }
+        if is_library_command(&cmd) {
+            return self.exec_library(cmd);
+        }
+        if is_holes_command(&cmd) {
+            return self.exec_holes(cmd);
+        }
+        if is_modeling_command(&cmd) {
+            return self.exec_modeling(cmd);
+        }
+        if is_sketch_command(&cmd) {
+            return self.exec_sketch(cmd);
+        }
+        if is_feature_command(&cmd) {
+            return self.exec_feature(cmd);
+        }
+        match cmd {
+            Command::Undo => {
+                let prev = self
+                    .history
+                    .undo(&self.doc.to_data())
+                    .ok_or("沒有可復原的操作")?;
+                // 顯示單位不進 Undo：復原幾何時保留目前單位，不被快照改掉
+                let unit = self.doc.display_unit;
+                self.doc.load_data(prev);
+                self.doc.display_unit = unit;
+                self.selection
+                    .retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
+                self.dirty = true;
+                Ok("已復原".into())
+            }
+            Command::Redo => {
+                let next = self
+                    .history
+                    .redo(&self.doc.to_data())
+                    .ok_or("沒有可重做的操作")?;
+                let unit = self.doc.display_unit;
+                self.doc.load_data(next);
+                self.doc.display_unit = unit;
+                self.selection
+                    .retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
+                self.dirty = true;
+                Ok("已重做".into())
+            }
+            _ => unreachable!("所有指令都應已被分派"),
+        }
+    }
+
+    fn guard_part_edit(&self, cmd: &Command) -> Result<(), String> {
         // 零件編輯期間：原文件收起來了，零件庫／組裝管理與開新文件
         // 不能在編輯場景裡做（做了會被丟掉或對不上原文件），先擋下。
         // 一般建模指令（基本形體、草圖、布林、特徵、智慧縮放、Undo…）
@@ -121,6 +177,10 @@ impl Session {
         {
             return Err("正在編輯零件，請先完成或取消零件編輯".into());
         }
+        Ok(())
+    }
+
+    fn guard_shared_hole_edit(&self, cmd: &Command) -> Result<(), String> {
         // 共用孔草圖編輯期間：原文件收起來了，零件庫／孔／組裝管理與
         // 開新文件都不能在編輯場景裡做；草圖編輯指令照常可用。
         if self.shared_hole_edit.is_some()
@@ -172,168 +232,7 @@ impl Session {
         {
             return Err("正在編輯共用孔草圖，請先完成或取消編輯".into());
         }
-        if matches!(
-            cmd,
-            Command::NewDoc |
-            Command::AddPrim { .. } |
-            Command::AddMesh { .. } |
-            Command::ReplaceMesh { .. } |
-            Command::ImportGlb { .. } |
-            Command::ConvertMeshes { .. } |
-            Command::ImportStepSingle { .. } |
-            Command::ImportStepAssembly { .. }
-        ) {
-            return self.exec_io(cmd);
-        }
-        if matches!(
-            cmd,
-            Command::ImportAssembly { .. } |
-            Command::ReimportAssembly { .. } |
-            Command::SetInstanceHidden { .. } |
-            Command::SetExplode { .. } |
-            Command::SetExplodeObjects { .. } |
-            Command::UpsertAnimClip { .. } |
-            Command::SetInstanceMatrix { .. } |
-            Command::DeleteAnimClip { .. } |
-            Command::MoveAnimClip { .. } |
-            Command::ApplyAnimPose { .. } |
-            Command::SetPhysics { .. } |
-            Command::SetExplodeOverride { .. }
-        ) {
-            return self.exec_assembly(cmd);
-        }
-        if matches!(
-            cmd,
-            Command::AddPartToLibrary { .. } |
-            Command::AddSolidToLibrary { .. } |
-            Command::RenamePart { .. } |
-            Command::SetPartColor { .. } |
-            Command::DeletePart { .. } |
-            Command::AddInstance { .. } |
-            Command::ReimportPart { .. } |
-            Command::BeginPartEdit { .. } |
-            Command::SavePartEdit { .. } |
-            Command::CancelPartEdit
-        ) {
-            return self.exec_library(cmd);
-        }
-        if matches!(
-            cmd,
-            Command::AddHoleSpec { .. } |
-            Command::UpdateHoleSpec { .. } |
-            Command::DeleteHoleSpec { .. } |
-            Command::AddHole { .. } |
-            Command::DeleteHole { .. } |
-            Command::SetHoleSpec { .. } |
-            Command::ReplaceHoleSpec { .. } |
-            Command::CaptureSharedHole { .. } |
-            Command::RenameSharedHole { .. } |
-            Command::DeleteSharedHole { .. } |
-            Command::ApplySharedHole { .. } |
-            Command::DeleteSharedHoleUse { .. } |
-            Command::UpdateSharedHole { .. } |
-            Command::BeginSharedHoleEdit { .. } |
-            Command::SaveSharedHoleEdit |
-            Command::CancelSharedHoleEdit
-        ) {
-            return self.exec_holes(cmd);
-        }
-        if matches!(
-            cmd,
-            Command::Import123dx { .. } |
-            Command::Translate { .. } |
-            Command::Rotate { .. } |
-            Command::Scale { .. } |
-            Command::SmartScale { .. } |
-            Command::SketchSmartScale { .. } |
-            Command::SetTransform { .. } |
-            Command::Align { .. } |
-            Command::SnapFace { .. } |
-            Command::SetPrimParams { .. } |
-            Command::SetColor { .. } |
-            Command::SetMaterial { .. } |
-            Command::DeleteCustomMaterial { .. } |
-            Command::UpsertCustomMaterial { .. } |
-            Command::SetHidden { .. } |
-            Command::ShowAll |
-            Command::Rename { .. } |
-            Command::Delete { .. } |
-            Command::Copy { .. } |
-            Command::Paste |
-            Command::Duplicate { .. } |
-            Command::Pattern { .. } |
-            Command::Group { .. } |
-            Command::Ungroup { .. } |
-            Command::CommitBooleanMesh { .. }
-        ) {
-            return self.exec_modeling(cmd);
-        }
-        if matches!(
-            cmd,
-            Command::AddSketch { .. } |
-            Command::AddFacePrim { .. } |
-            Command::SetSketchEntities { .. } |
-            Command::AddConstraint { .. } |
-            Command::RemoveConstraint { .. } |
-            Command::UpdateDimension { .. } |
-            Command::StretchSketchEdge { .. } |
-            Command::MoveSketchPoint { .. } |
-            Command::SetConstraintEnabled { .. } |
-            Command::SetConstraintReference { .. } |
-            Command::AddConstraintReplacing { .. } |
-            Command::Import2d { .. } |
-            Command::FaceToSketch { .. }
-        ) {
-            return self.exec_sketch(cmd);
-        }
-        if matches!(
-            cmd,
-            Command::ExtrudeSketch { .. } |
-            Command::RevolveSketch { .. } |
-            Command::TextExtrude { .. } |
-            Command::FaceExtrude { .. } |
-            Command::Fillet { .. } |
-            Command::Chamfer { .. } |
-            Command::Shell { .. } |
-            Command::EdgeTweak { .. } |
-            Command::AddAnnotation { .. } |
-            Command::RemoveAnnotation { .. } |
-            Command::ClearAnnotations |
-            Command::AddNurbs { .. } |
-            Command::SetNurbs { .. }
-        ) {
-            return self.exec_feature(cmd);
-        }
-        match cmd {
-            Command::Undo => {
-                let prev = self
-                    .history
-                    .undo(&self.doc.to_data())
-                    .ok_or("沒有可復原的操作")?;
-                // 顯示單位不進 Undo：復原幾何時保留目前單位，不被快照改掉
-                let unit = self.doc.display_unit;
-                self.doc.load_data(prev);
-                self.doc.display_unit = unit;
-                self.selection
-                    .retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
-                self.dirty = true;
-                Ok("已復原".into())
-            }
-            Command::Redo => {
-                let next = self
-                    .history
-                    .redo(&self.doc.to_data())
-                    .ok_or("沒有可重做的操作")?;
-                let unit = self.doc.display_unit;
-                self.doc.load_data(next);
-                self.doc.display_unit = unit;
-                self.selection
-                    .retain(|id| self.doc.get(id).is_some_and(|n| !n.hidden()));
-                self.dirty = true;
-                Ok("已重做".into())
-            }
-            _ => unreachable!("所有指令都應已被分派"),
-        }
+        Ok(())
     }
 
     /// 預先演練指令會產生的新增或修改幾何（不修改當前工作階段狀態）。
@@ -428,6 +327,147 @@ impl Session {
         self.dirty = true;
         Ok(format!("{}完成", op.display_name()))
     }
+}
+
+// 分派 predicate 與 exec/ 各檔的 match arm 一一對應：新增 Command
+// 要同步這裡與對應 exec_* 的路由清單，漏分派會在 execute unreachable。
+fn is_io_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::NewDoc |
+        Command::AddPrim { .. } |
+        Command::AddMesh { .. } |
+        Command::ReplaceMesh { .. } |
+        Command::ImportGlb { .. } |
+        Command::ConvertMeshes { .. } |
+        Command::ImportStepSingle { .. } |
+        Command::ImportStepAssembly { .. }
+    )
+}
+
+fn is_assembly_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::ImportAssembly { .. } |
+        Command::ReimportAssembly { .. } |
+        Command::SetInstanceHidden { .. } |
+        Command::SetExplode { .. } |
+        Command::SetExplodeObjects { .. } |
+        Command::UpsertAnimClip { .. } |
+        Command::SetInstanceMatrix { .. } |
+        Command::DeleteAnimClip { .. } |
+        Command::MoveAnimClip { .. } |
+        Command::ApplyAnimPose { .. } |
+        Command::SetPhysics { .. } |
+        Command::SetExplodeOverride { .. }
+    )
+}
+
+fn is_library_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::AddPartToLibrary { .. } |
+        Command::AddSolidToLibrary { .. } |
+        Command::RenamePart { .. } |
+        Command::SetPartColor { .. } |
+        Command::DeletePart { .. } |
+        Command::AddInstance { .. } |
+        Command::ReimportPart { .. } |
+        Command::BeginPartEdit { .. } |
+        Command::SavePartEdit { .. } |
+        Command::CancelPartEdit
+    )
+}
+
+fn is_holes_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::AddHoleSpec { .. } |
+        Command::UpdateHoleSpec { .. } |
+        Command::DeleteHoleSpec { .. } |
+        Command::AddHole { .. } |
+        Command::DeleteHole { .. } |
+        Command::SetHoleSpec { .. } |
+        Command::ReplaceHoleSpec { .. } |
+        Command::CaptureSharedHole { .. } |
+        Command::RenameSharedHole { .. } |
+        Command::DeleteSharedHole { .. } |
+        Command::ApplySharedHole { .. } |
+        Command::DeleteSharedHoleUse { .. } |
+        Command::UpdateSharedHole { .. } |
+        Command::BeginSharedHoleEdit { .. } |
+        Command::SaveSharedHoleEdit |
+        Command::CancelSharedHoleEdit
+    )
+}
+
+fn is_modeling_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::Import123dx { .. } |
+        Command::Translate { .. } |
+        Command::Rotate { .. } |
+        Command::Scale { .. } |
+        Command::SmartScale { .. } |
+        Command::SketchSmartScale { .. } |
+        Command::SetTransform { .. } |
+        Command::Align { .. } |
+        Command::SnapFace { .. } |
+        Command::SetPrimParams { .. } |
+        Command::SetColor { .. } |
+        Command::SetMaterial { .. } |
+        Command::DeleteCustomMaterial { .. } |
+        Command::UpsertCustomMaterial { .. } |
+        Command::SetHidden { .. } |
+        Command::ShowAll |
+        Command::Rename { .. } |
+        Command::Delete { .. } |
+        Command::Copy { .. } |
+        Command::Paste |
+        Command::Duplicate { .. } |
+        Command::Pattern { .. } |
+        Command::Group { .. } |
+        Command::Ungroup { .. } |
+        Command::CommitBooleanMesh { .. }
+    )
+}
+
+fn is_sketch_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::AddSketch { .. } |
+        Command::AddFacePrim { .. } |
+        Command::SetSketchEntities { .. } |
+        Command::AddConstraint { .. } |
+        Command::RemoveConstraint { .. } |
+        Command::UpdateDimension { .. } |
+        Command::StretchSketchEdge { .. } |
+        Command::MoveSketchPoint { .. } |
+        Command::SetConstraintEnabled { .. } |
+        Command::SetConstraintReference { .. } |
+        Command::AddConstraintReplacing { .. } |
+        Command::Import2d { .. } |
+        Command::FaceToSketch { .. }
+    )
+}
+
+fn is_feature_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::ExtrudeSketch { .. } |
+        Command::RevolveSketch { .. } |
+        Command::TextExtrude { .. } |
+        Command::FaceExtrude { .. } |
+        Command::Fillet { .. } |
+        Command::Chamfer { .. } |
+        Command::Shell { .. } |
+        Command::EdgeTweak { .. } |
+        Command::AddAnnotation { .. } |
+        Command::RemoveAnnotation { .. } |
+        Command::ClearAnnotations |
+        Command::AddNurbs { .. } |
+        Command::SetNurbs { .. }
+    )
 }
 
 #[cfg(test)]

@@ -7,7 +7,50 @@ use crate::Session;
 use super::helpers::{explode_msg};
 
 impl Session {
+    // 組裝／爆炸／動畫按 arm 分組只搬移不改順序：姿勢套用與
+    // 物理設定仍在各自 arm 內記 history，不抽共用前置。
     pub(crate) fn exec_assembly(&mut self, cmd: Command) -> Result<String, String> {
+        if matches!(
+            cmd,
+            Command::ImportAssembly { .. } |
+            Command::ReimportAssembly { .. }
+        ) {
+            return self.exec_assembly_import(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::SetInstanceHidden { .. } |
+            Command::SetExplode { .. } |
+            Command::SetExplodeObjects { .. }
+        ) {
+            return self.exec_assembly_visibility_explode(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::UpsertAnimClip { .. } |
+            Command::SetInstanceMatrix { .. } |
+            Command::DeleteAnimClip { .. }
+        ) {
+            return self.exec_assembly_anim_clip(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::MoveAnimClip { .. } |
+            Command::ApplyAnimPose { .. } |
+            Command::SetPhysics { .. }
+        ) {
+            return self.exec_assembly_anim_pose(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::SetExplodeOverride { .. }
+        ) {
+            return self.exec_assembly_explode_override(cmd);
+        }
+        unreachable!("exec_assembly 只接受分派給它的指令")
+    }
+
+    fn exec_assembly_import(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
             Command::ImportAssembly {
                 data,
@@ -65,6 +108,12 @@ impl Session {
                     "已重新匯入組裝「{name}」（{count} 個實例，共用 {proto_count} 個原型）"
                 ))
             }
+            _ => unreachable!("exec_assembly 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_assembly_visibility_explode(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::SetInstanceHidden {
                 assembly_id,
                 instance_id,
@@ -124,6 +173,12 @@ impl Session {
                 self.dirty = true;
                 Ok(explode_msg(percent))
             }
+            _ => unreachable!("exec_assembly 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_assembly_anim_clip(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::UpsertAnimClip { clip } => {
                 geom::anim::validate::validate_clip(&clip)?;
                 let prev = self.doc.to_data();
@@ -178,6 +233,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已刪除動畫「{name}」"))
             }
+            _ => unreachable!("exec_assembly 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_assembly_anim_pose(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::MoveAnimClip { id, index } => {
                 let Some(from) = self.doc.anim_clips.iter().position(|c| c.id == id) else {
                     return Err(format!("找不到動畫段落 {id}"));
@@ -231,6 +292,12 @@ impl Session {
                 self.dirty = true;
                 Ok("已更新物理設定".into())
             }
+            _ => unreachable!("exec_assembly 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_assembly_explode_override(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::SetExplodeOverride {
                 assembly_id,
                 instance_id,

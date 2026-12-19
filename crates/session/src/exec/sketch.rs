@@ -6,7 +6,61 @@ use crate::Session;
 use super::helpers::{face_name_key};
 
 impl Session {
+    // 草圖與約束按 arm 分組；尺寸更新、約束啟用與參考設定分開，
+    // 避免抽共用段落時動到約束求解與 Undo 的先後順序。
     pub(crate) fn exec_sketch(&mut self, cmd: Command) -> Result<String, String> {
+        if matches!(
+            cmd,
+            Command::AddSketch { .. } |
+            Command::AddFacePrim { .. } |
+            Command::SetSketchEntities { .. }
+        ) {
+            return self.exec_sketch_create(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::AddConstraint { .. } |
+            Command::RemoveConstraint { .. }
+        ) {
+            return self.exec_sketch_constraint_add_remove(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::UpdateDimension { .. }
+        ) {
+            return self.exec_sketch_update_dimension(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::StretchSketchEdge { .. } |
+            Command::MoveSketchPoint { .. }
+        ) {
+            return self.exec_sketch_move(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::SetConstraintEnabled { .. }
+        ) {
+            return self.exec_sketch_constraint_enabled(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::SetConstraintReference { .. }
+        ) {
+            return self.exec_sketch_constraint_reference(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::AddConstraintReplacing { .. } |
+            Command::Import2d { .. } |
+            Command::FaceToSketch { .. }
+        ) {
+            return self.exec_sketch_replace_import_face(cmd);
+        }
+        unreachable!("exec_sketch 只接受分派給它的指令")
+    }
+
+    fn exec_sketch_create(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
             Command::AddSketch {
                 t,
@@ -48,6 +102,12 @@ impl Session {
                 self.dirty = true;
                 Ok("已更新草圖內容".into())
             }
+            _ => unreachable!("exec_sketch 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_sketch_constraint_add_remove(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::AddConstraint {
                 sketch_id,
                 constraint,
@@ -95,6 +155,12 @@ impl Session {
                 self.dirty = true;
                 Ok("已刪除約束".into())
             }
+            _ => unreachable!("exec_sketch 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_sketch_update_dimension(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::UpdateDimension {
                 sketch_id,
                 constraint_id,
@@ -141,6 +207,12 @@ impl Session {
                 self.dirty = true;
                 Ok("已更新尺寸".into())
             }
+            _ => unreachable!("exec_sketch 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_sketch_move(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::StretchSketchEdge {
                 sketch_id,
                 entity_id,
@@ -192,6 +264,12 @@ impl Session {
                 self.dirty = true;
                 Ok("已移動草圖端點".into())
             }
+            _ => unreachable!("exec_sketch 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_sketch_constraint_enabled(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::SetConstraintEnabled {
                 sketch_id,
                 constraint_id,
@@ -235,6 +313,12 @@ impl Session {
                     "已停用約束".into()
                 })
             }
+            _ => unreachable!("exec_sketch 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_sketch_constraint_reference(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::SetConstraintReference {
                 sketch_id,
                 constraint_id,
@@ -303,6 +387,12 @@ impl Session {
                     "已改為驅動尺寸".into()
                 })
             }
+            _ => unreachable!("exec_sketch 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_sketch_replace_import_face(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::AddConstraintReplacing {
                 sketch_id,
                 constraint,

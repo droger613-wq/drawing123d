@@ -8,7 +8,53 @@ use crate::Session;
 use crate::edit_state::{PartEditState};
 
 impl Session {
+    // 零件編輯完成的交易邊界在 finish_edit 的 arm 內：孔先收集
+    // 驗證、失敗留在編輯場景，全部通過才還原原文件並記一筆 Undo。
     pub(crate) fn exec_library(&mut self, cmd: Command) -> Result<String, String> {
+        if matches!(
+            cmd,
+            Command::AddPartToLibrary { .. }
+        ) {
+            return self.exec_library_add_part(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::AddSolidToLibrary { .. }
+        ) {
+            return self.exec_library_add_solid(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::RenamePart { .. } |
+            Command::SetPartColor { .. } |
+            Command::DeletePart { .. }
+        ) {
+            return self.exec_library_part_meta(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::AddInstance { .. } |
+            Command::ReimportPart { .. }
+        ) {
+            return self.exec_library_instance(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::BeginPartEdit { .. }
+        ) {
+            return self.exec_library_begin_edit(cmd);
+        }
+        if matches!(
+            cmd,
+            Command::SavePartEdit { .. } |
+            Command::CancelPartEdit
+        ) {
+            return self.exec_library_finish_edit(cmd);
+        }
+        unreachable!("exec_library 只接受分派給它的指令")
+    }
+
+    fn exec_library_add_part(&mut self, cmd: Command) -> Result<String, String> {
         match cmd {
             Command::AddPartToLibrary {
                 assembly_id,
@@ -45,6 +91,12 @@ impl Session {
                     name.trim()
                 ))
             }
+            _ => unreachable!("exec_library 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_library_add_solid(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::AddSolidToLibrary {
                 solid_id,
                 name,
@@ -106,6 +158,12 @@ impl Session {
                     "已將「{part_name}」納入零件庫（連結 {count} 個零件）"
                 ))
             }
+            _ => unreachable!("exec_library 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_library_part_meta(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::RenamePart { part_id, name } => {
                 if self.doc.part(&part_id).is_none() {
                     return Err("找不到零件庫中的這個零件".into());
@@ -159,6 +217,12 @@ impl Session {
                 self.dirty = true;
                 Ok(format!("已刪除零件「{part_name}」"))
             }
+            _ => unreachable!("exec_library 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_library_instance(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::AddInstance { part_id, t } => {
                 // 鏡射產生的物體帶負縮放，只禁止 0（比照 SetTransform）
                 if t.s.iter().any(|&v| !v.is_finite() || v.abs() <= 1e-9)
@@ -214,6 +278,12 @@ impl Session {
                     "已重新匯入零件「{part_name}」（全部連結的零件已更新）"
                 ))
             }
+            _ => unreachable!("exec_library 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_library_begin_edit(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::BeginPartEdit { part_id } => {
                 let Some(entry) = self.doc.part(&part_id).cloned() else {
                     return Err("找不到零件庫中的這個零件".into());
@@ -264,6 +334,12 @@ impl Session {
                     "正在編輯零件「{part_name}」：改完按「完成編輯」存回零件庫，全部零件一起更新"
                 ))
             }
+            _ => unreachable!("exec_library 只接受分派給它的指令"),
+        }
+    }
+
+    fn exec_library_finish_edit(&mut self, cmd: Command) -> Result<String, String> {
+        match cmd {
             Command::SavePartEdit { data, hash, asm } => {
                 let Some(state) = &self.part_edit else {
                     return Err("目前不在零件編輯中".into());
@@ -294,51 +370,7 @@ impl Session {
                 if state.saved_doc.part(&state.part_id).is_none() {
                     return Err("找不到零件庫中的這個零件".into());
                 }
-                // 編輯場景的孔先收出來（0.23.1）：場景實體上的螺孔／
-                // 共用孔已挖洞＋種入的規格／定義，完成存回時同步回
-                // 零件定義與全部連結零件。多個實體時孔的宿主對不上
-                // 存回的單一幾何，先擋下留在編輯場景（UI 本來就擋
-                // 多實體完成，這裡是 session 層的保險）。
-                fn collect_solids<'a>(nodes: &'a [SceneNode], out: &mut Vec<&'a doc::SolidNode>) {
-                    for n in nodes {
-                        match n {
-                            SceneNode::Solid(sol) => out.push(sol),
-                            SceneNode::Group(g) => collect_solids(&g.children, out),
-                            _ => {}
-                        }
-                    }
-                }
-                let mut solids = Vec::new();
-                collect_solids(&self.doc.nodes, &mut solids);
-                if solids.len() > 1
-                    && solids
-                        .iter()
-                        .any(|sol| !sol.holes.is_empty() || !sol.shared_holes.is_empty())
-                {
-                    return Err("編輯場景有多個實體，孔無法存回零件；請先合併成單一實體".into());
-                }
-                let (new_holes, new_shared, world) = match solids.as_slice() {
-                    [sol] => (
-                        sol.holes.clone(),
-                        sol.shared_holes.clone(),
-                        self.doc.world_of(&sol.id).unwrap_or(DMat4::IDENTITY),
-                    ),
-                    _ => (Vec::new(), Vec::new(), DMat4::IDENTITY),
-                };
-                // 孔引用的規格／定義必須在編輯場景的定義清單裡
-                // （正常流程一定在；擋下是防呆，免得存回孤兒引用）
-                if new_holes
-                    .iter()
-                    .any(|h| self.doc.hole_spec(&h.spec_id).is_none())
-                {
-                    return Err("找不到孔規格".into());
-                }
-                if new_shared
-                    .iter()
-                    .any(|h| self.doc.shared_hole(&h.shared_id).is_none())
-                {
-                    return Err("找不到共用孔".into());
-                }
+                let (new_holes, new_shared, world) = self.part_edit_scene_holes()?;
                 let edit_specs = self.doc.hole_specs.clone();
                 let edit_shared_defs = self.doc.part_library.shared_holes.clone();
                 let (old_holes, old_shared) = state
@@ -383,5 +415,56 @@ impl Session {
             }
             _ => unreachable!("exec_library 只接受分派給它的指令"),
         }
+    }
+
+    fn part_edit_scene_holes(
+        &self,
+    ) -> Result<(Vec<doc::HoleFeature>, Vec<doc::SharedHoleFeature>, DMat4), String> {
+        // 編輯場景的孔先收出來（0.23.1）：場景實體上的螺孔／
+        // 共用孔已挖洞＋種入的規格／定義，完成存回時同步回
+        // 零件定義與全部連結零件。多個實體時孔的宿主對不上
+        // 存回的單一幾何，先擋下留在編輯場景（UI 本來就擋
+        // 多實體完成，這裡是 session 層的保險）。
+        fn collect_solids<'a>(nodes: &'a [SceneNode], out: &mut Vec<&'a doc::SolidNode>) {
+            for n in nodes {
+                match n {
+                    SceneNode::Solid(sol) => out.push(sol),
+                    SceneNode::Group(g) => collect_solids(&g.children, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut solids = Vec::new();
+        collect_solids(&self.doc.nodes, &mut solids);
+        if solids.len() > 1
+            && solids
+                .iter()
+                .any(|sol| !sol.holes.is_empty() || !sol.shared_holes.is_empty())
+        {
+            return Err("編輯場景有多個實體，孔無法存回零件；請先合併成單一實體".into());
+        }
+        let (new_holes, new_shared, world) = match solids.as_slice() {
+            [sol] => (
+                sol.holes.clone(),
+                sol.shared_holes.clone(),
+                self.doc.world_of(&sol.id).unwrap_or(DMat4::IDENTITY),
+            ),
+            _ => (Vec::new(), Vec::new(), DMat4::IDENTITY),
+        };
+        // 孔引用的規格／定義必須在編輯場景的定義清單裡
+        // （正常流程一定在；擋下是防呆，免得存回孤兒引用）
+        if new_holes
+            .iter()
+            .any(|h| self.doc.hole_spec(&h.spec_id).is_none())
+        {
+            return Err("找不到孔規格".into());
+        }
+        if new_shared
+            .iter()
+            .any(|h| self.doc.shared_hole(&h.shared_id).is_none())
+        {
+            return Err("找不到共用孔".into());
+        }
+        Ok((new_holes, new_shared, world))
     }
 }
