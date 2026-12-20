@@ -15,7 +15,8 @@
 //! 網頁版的材質庫要等 IndexedDB 讀回來才能改（`loaded`），避免以空庫
 //! 蓋掉已存的資料。
 
-use crate::App;
+use doc::Doc;
+use i18n::I18n;
 use crate::library_panel::{DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefView};
 use crate::mat_import_preview::{Candidate, ImportPreview, PreviewInputs, VIEW_PT};
 use eframe::egui::{self, RichText};
@@ -144,33 +145,82 @@ fn write_library_file(path: &std::path::Path, json: &str) -> Result<(), String> 
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
 
-impl App {
+
+/// 材質庫唯讀 core：文件、選取、語系（網頁版另加 egui context，
+/// IndexedDB 與選檔回呼要用）。領域不碰 App 其他欄位。
+pub(crate) struct MatlibCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) selection: &'a [String],
+    pub(crate) i18n: &'a I18n,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) last_ctx: Option<egui::Context>,
+}
+
+/// 材質庫出口：狀態列與文件指令由 adapter 依佇列順序執行，
+/// 套用/編輯同步文件的單筆 Undo 不變。
+pub(crate) enum MatlibExit {
+    SetOk(String),
+    SetErr(String),
+    Exec(Command),
+}
+
+pub(crate) struct MatlibCtx<'a> {
+    pub(crate) state: &'a mut MaterialLibraryState,
+    pub(crate) core: MatlibCore<'a>,
+    pub(crate) exits: &'a mut Vec<MatlibExit>,
+}
+
+impl<'a> MatlibCtx<'a> {
+    fn doc(&self) -> &'a Doc {
+        self.core.doc
+    }
+    fn selection(&self) -> &'a [String] {
+        self.core.selection
+    }
+    fn tr(&self, key: &'a str) -> &'a str {
+        self.core.i18n.t(key)
+    }
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    fn set_ok(&mut self, msg: impl Into<String>) {
+        self.exits.push(MatlibExit::SetOk(msg.into()));
+    }
+    fn set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(MatlibExit::SetErr(msg.into()));
+    }
+    fn exec(&mut self, cmd: Command) {
+        self.exits.push(MatlibExit::Exec(cmd));
+    }
+}
+
+impl<'a> MatlibCtx<'a> {
     /// 第一次需要材質庫時讀進來（桌面同步、網頁非同步）。
     pub(crate) fn ensure_material_library(&mut self) {
-        if self.matlib.loaded || self.matlib.loading || self.matlib.load_failed {
+        if self.state.loaded || self.state.loading || self.state.load_failed {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let Some(path) = library_file() else {
                 // 找不到設定資料夾：只能用記憶體裡的空庫
-                self.matlib.loaded = true;
+                self.state.loaded = true;
                 return;
             };
             match read_library_file(&path) {
                 Ok(lib) => {
-                    self.matlib.lib = lib;
-                    self.matlib.loaded = true;
+                    self.state.lib = lib;
+                    self.state.loaded = true;
                 }
                 Err(e) => {
-                    self.matlib.load_failed = true;
+                    self.state.load_failed = true;
                     self.set_err(self.tr_args("err.matlib.load", &[("error", &e)]));
                 }
             }
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
-            self.matlib.loading = true;
+        if let Some(ctx) = self.core.last_ctx.clone() {
+            self.state.loading = true;
             crate::web::load_material_library(ctx);
         }
     }
@@ -178,32 +228,32 @@ impl App {
     /// 網頁版 IndexedDB 讀回。
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn material_library_loaded(&mut self, result: Result<Option<String>, String>) {
-        self.matlib.loading = false;
+        self.state.loading = false;
         match result {
             Ok(None) => {
-                self.matlib.loaded = true;
-                if !self.matlib.lib.materials.is_empty() {
+                self.state.loaded = true;
+                if !self.state.lib.materials.is_empty() {
                     self.save_material_library();
                 }
             }
             Ok(Some(text)) => match MaterialLibrary::from_json(&text) {
                 Ok(lib) => {
                     // 讀回前就匯入的材質（匯入不等讀取）合併進來再存
-                    let pending = std::mem::replace(&mut self.matlib.lib, lib);
+                    let pending = std::mem::replace(&mut self.state.lib, lib);
                     let had_pending = !pending.materials.is_empty();
-                    self.matlib.lib.merge(pending);
-                    self.matlib.loaded = true;
+                    self.state.lib.merge(pending);
+                    self.state.loaded = true;
                     if had_pending {
                         self.save_material_library();
                     }
                 }
                 Err(e) => {
-                    self.matlib.load_failed = true;
+                    self.state.load_failed = true;
                     self.set_err(self.tr_args("err.matlib.load", &[("error", &e)]));
                 }
             },
             Err(e) => {
-                self.matlib.load_failed = true;
+                self.state.load_failed = true;
                 self.set_err(self.tr_args("err.matlib.load", &[("error", &e)]));
             }
         }
@@ -211,10 +261,10 @@ impl App {
 
     /// 把目前材質庫寫回本機。
     fn save_material_library(&mut self) {
-        if !self.matlib.loaded {
+        if !self.state.loaded {
             return;
         }
-        let json = match self.matlib.lib.to_json() {
+        let json = match self.state.lib.to_json() {
             Ok(j) => j,
             Err(e) => {
                 self.set_err(self.tr_args("err.matlib.save", &[("error", &e)]));
@@ -228,18 +278,18 @@ impl App {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
+        if let Some(ctx) = self.core.last_ctx.clone() {
             crate::web::save_material_library(ctx, json);
         }
     }
 
     fn matlib_can_edit(&self) -> bool {
-        self.matlib.loaded
+        self.state.loaded
     }
 
     /// 把材質庫項目複製進文件並套用到選取（選取空時只複製定義）。
     pub(crate) fn apply_library_material(&mut self, id: &str, to_selection: bool) {
-        let Some(item) = self.matlib.lib.get(id).cloned() else {
+        let Some(item) = self.state.lib.get(id).cloned() else {
             return;
         };
         let apply_ids = if to_selection {
@@ -264,8 +314,8 @@ impl App {
         };
         let item = material_lib::library_item_from(m, &self.doc().textures);
         let name = item.material.name.clone();
-        self.matlib.lib.upsert(item);
-        self.matlib.thumbs.remove(id);
+        self.state.lib.upsert(item);
+        self.state.thumbs.remove(id);
         self.save_material_library();
         self.set_ok(self.tr_args("msg.matlib.added", &[("name", &name)]));
     }
@@ -303,7 +353,7 @@ impl App {
             self.start_material_import(files);
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
+        if let Some(ctx) = self.core.last_ctx.clone() {
             crate::web::pick_files(ctx, filter, exts, |files| {
                 crate::web::WebAction::ImportMaterialFiles { files }
             });
@@ -378,13 +428,13 @@ impl App {
         };
         dlg.refresh_advice();
         dlg.max_dim = dlg.advice.map_or(0, |a| a.suggested);
-        self.matlib.import = Some(dlg);
+        self.state.import = Some(dlg);
     }
 
     /// 匯入對話框按「匯入」：貼圖組成一個材質、GLB 勾選的材質各一個，
     /// 都依選的解析度縮圖後存進材質庫。
     fn finish_material_import(&mut self) {
-        let Some(dlg) = self.matlib.import.as_ref() else {
+        let Some(dlg) = self.state.import.as_ref() else {
             return;
         };
         let mut items: Vec<LibraryMaterial> = Vec::new();
@@ -426,20 +476,20 @@ impl App {
         }
         if let Some(e) = failure {
             let msg = self.tr_args("err.matlib.import", &[("error", &e)]);
-            if let Some(dlg) = self.matlib.import.as_mut() {
+            if let Some(dlg) = self.state.import.as_mut() {
                 dlg.error = Some(msg);
             }
             return;
         }
         let apply = dlg.apply_to_selection && !self.selection().is_empty();
-        self.matlib.import = None;
+        self.state.import = None;
         let first = items[0].material.id.clone();
         let count = items.len();
         let first_name = items[0].material.name.clone();
         let size = human_bytes(items.iter().map(|i| i.texture_bytes()).sum());
         for item in items {
-            self.matlib.thumbs.remove(&item.material.id);
-            self.matlib.lib.upsert(item);
+            self.state.thumbs.remove(&item.material.id);
+            self.state.lib.upsert(item);
         }
         self.save_material_library();
         if apply {
@@ -455,12 +505,12 @@ impl App {
                 &[("count", &count.to_string()), ("size", &size)],
             ));
         }
-        self.matlib.open = true;
+        self.state.open = true;
     }
 
     /// 匯出整個材質庫成檔案（備份或帶到別台電腦）。
     fn export_material_library(&mut self) {
-        let json = match self.matlib.lib.to_json() {
+        let json = match self.state.lib.to_json() {
             Ok(j) => j,
             Err(e) => {
                 self.set_err(e);
@@ -508,7 +558,7 @@ impl App {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
+        if let Some(ctx) = self.core.last_ctx.clone() {
             crate::web::pick_file(ctx, filter, vec![LIBRARY_EXT, "json"], |name, bytes| {
                 crate::web::WebAction::MergeMaterialLibrary { name, bytes }
             });
@@ -523,8 +573,8 @@ impl App {
         match MaterialLibrary::from_json(&text) {
             Ok(other) => {
                 let total = other.materials.len();
-                let added = self.matlib.lib.merge(other);
-                self.matlib.thumbs.clear();
+                let added = self.state.lib.merge(other);
+                self.state.thumbs.clear();
                 self.save_material_library();
                 self.set_ok(self.tr_args(
                     "msg.matlib.merged",
@@ -539,15 +589,15 @@ impl App {
     }
 
     fn save_edit_dialog(&mut self) {
-        let Some(d) = self.matlib.edit.take() else {
+        let Some(d) = self.state.edit.take() else {
             return;
         };
         if d.name.trim().is_empty() {
             self.set_err(self.tr("err.matlib.empty_name").to_owned());
-            self.matlib.edit = Some(d);
+            self.state.edit = Some(d);
             return;
         }
-        let Some(mut item) = self.matlib.lib.get(&d.id).cloned() else {
+        let Some(mut item) = self.state.lib.get(&d.id).cloned() else {
             return;
         };
         let m = &mut item.material;
@@ -568,7 +618,7 @@ impl App {
         m.clearcoat = d.clearcoat.clamp(0.0, 1.0);
         m.texture_scale_mm = d.scale_mm.clamp(1.0, 100_000.0);
         let material = m.clone();
-        self.matlib.lib.upsert(item);
+        self.state.lib.upsert(item);
         self.save_material_library();
         // 目前文件也有這個定義：一併更新（已套用的物體跟著變）
         if self.doc().custom_material(&material.id).is_some() {
@@ -588,17 +638,17 @@ impl App {
         &mut self,
         ctx: &egui::Context,
     ) -> Vec<ui_kit::material_ui::LibraryMaterialItem> {
-        let n = self.matlib.lib.materials.len();
+        let n = self.state.lib.materials.len();
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
             let (id, name, hex) = {
-                let m = &self.matlib.lib.materials[i].material;
+                let m = &self.state.lib.materials[i].material;
                 (m.id.clone(), m.name.clone(), m.display_hex())
             };
-            let thumb = match self.matlib.thumbs.get(&id) {
+            let thumb = match self.state.thumbs.get(&id) {
                 Some(t) => t.clone(),
                 None => {
-                    let item = self.matlib.lib.materials[i].clone();
+                    let item = self.state.lib.materials[i].clone();
                     self.thumb_for(ctx, &item)
                 }
             };
@@ -618,7 +668,7 @@ impl App {
         item: &LibraryMaterial,
     ) -> Option<egui::TextureHandle> {
         let id = item.material.id.clone();
-        if let Some(t) = self.matlib.thumbs.get(&id) {
+        if let Some(t) = self.state.thumbs.get(&id) {
             return t.clone();
         }
         let tex = item
@@ -637,7 +687,7 @@ impl App {
                     egui::TextureOptions::LINEAR,
                 )
             });
-        self.matlib.thumbs.insert(id, tex.clone());
+        self.state.thumbs.insert(id, tex.clone());
         tex
     }
 
@@ -646,7 +696,7 @@ impl App {
         self.material_import_dialog_ui(ctx);
         self.material_edit_dialog_ui(ctx);
         self.material_delete_confirm_ui(ctx);
-        if !self.matlib.open {
+        if !self.state.open {
             return;
         }
         self.ensure_material_library();
@@ -658,12 +708,12 @@ impl App {
         let file_rows = self.matlib_file_rows();
         let (lib_texts, file_texts) = self.matlib_texts();
         // 縮圖（底色貼圖），在 closure 外先準備
-        let items: Vec<LibraryMaterial> = self.matlib.lib.materials.clone();
+        let items: Vec<LibraryMaterial> = self.state.lib.materials.clone();
         let thumbs: Vec<Option<egui::TextureHandle>> =
             items.iter().map(|it| self.thumb_for(ctx, it)).collect();
 
-        let mut search = std::mem::take(&mut self.matlib.search);
-        let mut file_search = std::mem::take(&mut self.matlib.file_search);
+        let mut search = std::mem::take(&mut self.state.search);
+        let mut file_search = std::mem::take(&mut self.state.file_search);
         let mut lib_event = None;
         let mut file_event = None;
         let mut want_import = false;
@@ -674,9 +724,9 @@ impl App {
             &lib_texts, &file_texts, &thumbs, &labels, &mut open,
             &mut search, &mut file_search, &mut lib_event, &mut file_event,
             &mut want_import, &mut want_export, &mut want_merge);
-        self.matlib.search = search;
-        self.matlib.file_search = file_search;
-        self.matlib.open = open;
+        self.state.search = search;
+        self.state.file_search = file_search;
+        self.state.open = open;
 
         self.matlib_handle_events(want_import, want_export, want_merge,
             lib_event, file_event, &items, has_sel, &file_rows);
@@ -731,6 +781,7 @@ impl App {
         lib_event: &mut Option<DefEvent>, file_event: &mut Option<DefEvent>,
         want_import: &mut bool, want_export: &mut bool, want_merge: &mut bool,
     ) {
+        let i18n = self.core.i18n;
         egui::Window::new(labels.title.clone())
             .id(egui::Id::unique("material_library_window"))
             .open(open)
@@ -741,7 +792,7 @@ impl App {
             .show(ctx, |ui| {
                 if !can_edit {
                     ui.label(
-                        RichText::new(if self.matlib.load_failed {
+                        RichText::new(if self.state.load_failed {
                             &labels.load_failed_text
                         } else {
                             &labels.loading_text
@@ -772,8 +823,8 @@ impl App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.add_enabled_ui(can_edit, |ui| {
-                            *lib_event = self.def_list_ui(
-                                ui,
+                            *lib_event = crate::library_panel::def_list_ui(
+                                i18n, ui,
                                 lib_texts,
                                 lib_rows,
                                 search,
@@ -788,8 +839,8 @@ impl App {
                                 },
                             );
                         });
-                        *file_event = self.def_list_ui(
-                            ui,
+                        *file_event = crate::library_panel::def_list_ui(
+                            i18n, ui,
                             file_texts,
                             file_rows,
                             file_search,
@@ -827,7 +878,7 @@ impl App {
                 }
                 1 => {
                     let m = &item.material;
-                    self.matlib.edit = Some(EditDialog {
+                    self.state.edit = Some(EditDialog {
                         id,
                         name: m.name.clone(),
                         color_hex: m.display_hex(),
@@ -837,7 +888,7 @@ impl App {
                         scale_mm: m.texture_scale_mm,
                     });
                 }
-                _ => self.matlib.confirm_delete = Some(id),
+                _ => self.state.confirm_delete = Some(id),
             }
         }
         if let Some(DefEvent::Button { row, .. }) = file_event {
@@ -852,7 +903,7 @@ impl App {
     fn matlib_rows(&self, has_sel: bool) -> Vec<DefRow> {
         // 先算好顯示資料，視窗 closure 內只收集點擊
         self
-            .matlib
+            .state
             .lib
             .materials
             .iter()
@@ -921,7 +972,7 @@ impl App {
             .custom_materials
             .iter()
             .map(|m| {
-                let in_lib = self.matlib.lib.contains(&m.id);
+                let in_lib = self.state.lib.contains(&m.id);
                 let used = self.doc().custom_material_ref_count(&m.id);
                 let mut buttons = Vec::new();
                 if !in_lib {
@@ -952,11 +1003,11 @@ impl App {
     }
 
     fn material_delete_confirm_ui(&mut self, ctx: &egui::Context) {
-        let Some(id) = self.matlib.confirm_delete.clone() else {
+        let Some(id) = self.state.confirm_delete.clone() else {
             return;
         };
-        let Some(item) = self.matlib.lib.get(&id) else {
-            self.matlib.confirm_delete = None;
+        let Some(item) = self.state.lib.get(&id) else {
+            self.state.confirm_delete = None;
             return;
         };
         let text = self.tr_args(
@@ -988,20 +1039,20 @@ impl App {
             });
         match decision {
             Some(true) => {
-                self.matlib.confirm_delete = None;
-                if self.matlib.lib.remove(&id) {
-                    self.matlib.thumbs.remove(&id);
+                self.state.confirm_delete = None;
+                if self.state.lib.remove(&id) {
+                    self.state.thumbs.remove(&id);
                     self.save_material_library();
                     self.set_ok(self.tr("msg.matlib.deleted").to_owned());
                 }
             }
-            Some(false) => self.matlib.confirm_delete = None,
+            Some(false) => self.state.confirm_delete = None,
             None => {}
         }
     }
 
     fn material_edit_dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut d) = self.matlib.edit.take() else {
+        let Some(mut d) = self.state.edit.take() else {
             return;
         };
         let labels = (
@@ -1068,14 +1119,14 @@ impl App {
         if cancel {
             return;
         }
-        self.matlib.edit = Some(d);
+        self.state.edit = Some(d);
         if save {
             self.save_edit_dialog();
         }
     }
 
-    fn material_import_dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut d) = self.matlib.import.take() else {
+    pub(crate) fn material_import_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut d) = self.state.import.take() else {
             return;
         };
         let has_sel = !self.selection().is_empty();
@@ -1118,7 +1169,7 @@ impl App {
         if cancel {
             return;
         }
-        self.matlib.import = Some(d);
+        self.state.import = Some(d);
         if ok {
             self.finish_material_import();
         }
@@ -1233,21 +1284,20 @@ impl App {
     }
 }
 
-impl App {
-    /// 0.31.2：匯入對話框開著、勾選套用到選取的物體時，選取的物體
-    /// 畫的時候換成預覽材質（文件不變，關掉對話框就恢復）。
-    pub(crate) fn import_preview_live(
-        &self,
-    ) -> Option<(
-        &geom::CustomMaterial,
-        Option<std::sync::Arc<(String, geom::texture::TextureSlots)>>,
-    )> {
-        let d = self.matlib.import.as_ref()?;
-        if !d.apply_to_selection || self.selection().is_empty() {
-            return None;
-        }
-        d.preview.live()
+/// 0.31.2：匯入對話框開著、勾選套用到選取的物體時，選取的物體
+/// 畫的時候換成預覽材質（文件不變，關掉對話框就恢復）。
+pub(crate) fn import_preview_live<'a>(
+    state: &'a MaterialLibraryState,
+    selection: &[String],
+) -> Option<(
+    &'a geom::CustomMaterial,
+    Option<std::sync::Arc<(String, geom::texture::TextureSlots)>>,
+)> {
+    let d = state.import.as_ref()?;
+    if !d.apply_to_selection || selection.is_empty() {
+        return None;
     }
+    d.preview.live()
 }
 
 struct PreviewLabels {
@@ -1367,7 +1417,7 @@ mod tests {
         });
         assert_eq!(preview_key_of(&app), None);
         app.start_material_import(vec![("brick_color.png".into(), TINY_PNG.to_vec())]);
-        assert!(app.matlib.import.as_ref().unwrap().apply_to_selection);
+        assert!(app.matlib_for_tests().import.as_ref().unwrap().apply_to_selection);
         let ctx = egui::Context::default();
         for _ in 0..400 {
             let mut out = ctx.run_ui(Default::default(), |ui| {
@@ -1387,13 +1437,13 @@ mod tests {
         assert!(app.doc().custom_materials.is_empty());
 
         // 取消勾選套用：物體恢復
-        app.matlib.import.as_mut().unwrap().apply_to_selection = false;
+        app.matlib_for_tests().import.as_mut().unwrap().apply_to_selection = false;
         assert_eq!(preview_key_of(&app), None);
-        app.matlib.import.as_mut().unwrap().apply_to_selection = true;
+        app.matlib_for_tests().import.as_mut().unwrap().apply_to_selection = true;
         assert!(preview_key_of(&app).is_some());
 
         // 關掉對話框：物體恢復
-        app.matlib.import = None;
+        app.matlib_for_tests().import = None;
         assert_eq!(preview_key_of(&app), None);
     }
 

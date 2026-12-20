@@ -1,4 +1,5 @@
-//! root 領域 adapter（ai／update／analysis／modeling）：組各領域 context
+//! root 領域 adapter（ai／update／analysis／modeling／matlib／library／
+//! hole_props）：組各領域 context
 //! （自己狀態＋唯讀 core＋出口佇列），段落接縫依序執行出口。
 //! 領域模組不碰 App 其他欄位；狀態欄位已收緊為 app 模組內可見，
 //! 邊界由編譯器強制。入口名稱/簽名與解耦前相同。
@@ -10,6 +11,9 @@ use super::state::App;
 use crate::ai_panel::{AiCore, AiCtx, AiExit};
 use crate::analysis_ui::{AnalysisCore, AnalysisCtx, AnalysisExit};
 use crate::modeling_ui::{ModelingCore, ModelingCtx, ModelingExit};
+use crate::library_panel::{DefEvent, DefRow, DefTexts, DefView, LibraryExit};
+use crate::material_library::{MatlibCore, MatlibCtx, MatlibExit};
+use crate::side_panels::{HolePropsCore, HolePropsCtx, HolePropsExit};
 use crate::update::{UpdateCore, UpdateCtx, UpdateExit};
 
 impl App {
@@ -219,5 +223,236 @@ impl App {
 
     pub(crate) fn toggle_modeling_window(&mut self) {
         self.modeling.open = !self.modeling.open;
+    }
+
+    // ---------- 個人材質庫 ----------
+
+    fn with_matlib_ctx<R>(&mut self, f: impl FnOnce(&mut MatlibCtx<'_>) -> R) -> R {
+        let mut exits: Vec<MatlibExit> = Vec::new();
+        let result = {
+            let mut ctx = MatlibCtx {
+                state: &mut self.matlib,
+                core: MatlibCore {
+                    doc: &self.session.doc,
+                    selection: &self.session.selection,
+                    i18n: &self.i18n,
+                    #[cfg(target_arch = "wasm32")]
+                    last_ctx: self.last_ctx.clone(),
+                },
+                exits: &mut exits,
+            };
+            f(&mut ctx)
+        };
+        for exit in exits {
+            match exit {
+                MatlibExit::SetOk(msg) => self.set_ok(msg),
+                MatlibExit::SetErr(msg) => self.set_err(msg),
+                MatlibExit::Exec(cmd) => self.exec(cmd),
+            }
+        }
+        result
+    }
+
+    pub(crate) fn ensure_material_library(&mut self) {
+        self.with_matlib_ctx(|c| c.ensure_material_library());
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn material_library_loaded(&mut self, result: Result<Option<String>, String>) {
+        self.with_matlib_ctx(|c| c.material_library_loaded(result));
+    }
+
+    pub(crate) fn apply_library_material(&mut self, id: &str, to_selection: bool) {
+        self.with_matlib_ctx(|c| c.apply_library_material(id, to_selection));
+    }
+
+    pub(crate) fn pick_material_import_files(&mut self) {
+        self.with_matlib_ctx(|c| c.pick_material_import_files());
+    }
+
+    pub(crate) fn start_material_import(&mut self, files: Vec<(String, Vec<u8>)>) {
+        self.with_matlib_ctx(|c| c.start_material_import(files));
+    }
+
+    pub(crate) fn merge_material_library_bytes(&mut self, bytes: &[u8]) {
+        self.with_matlib_ctx(|c| c.merge_material_library_bytes(bytes));
+    }
+
+    pub(crate) fn material_library_items(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Vec<ui_kit::material_ui::LibraryMaterialItem> {
+        self.with_matlib_ctx(|c| c.material_library_items(ctx))
+    }
+
+    pub(crate) fn material_library_ui(&mut self, ctx: &egui::Context) {
+        self.with_matlib_ctx(|c| c.material_library_ui(ctx));
+    }
+
+    pub(crate) fn material_import_dialog_ui(&mut self, ctx: &egui::Context) {
+        self.with_matlib_ctx(|c| c.material_import_dialog_ui(ctx));
+    }
+
+    pub(crate) fn import_preview_live(
+        &self,
+    ) -> Option<(
+        &geom::CustomMaterial,
+        Option<std::sync::Arc<(String, geom::texture::TextureSlots)>>,
+    )> {
+        crate::material_library::import_preview_live(&self.matlib, &self.session.selection)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn matlib_for_tests(
+        &mut self,
+    ) -> &mut crate::material_library::MaterialLibraryState {
+        &mut self.matlib
+    }
+
+    // ---------- 定義管理面板（零件庫／共用孔／螺紋孔共用版型） ----------
+
+    pub(crate) fn def_list_ui(
+        &self,
+        ui: &mut egui::Ui,
+        texts: &DefTexts,
+        rows: &[DefRow],
+        search: &mut String,
+        view: DefView,
+        row_extra: impl FnMut(&mut egui::Ui, usize),
+    ) -> Option<DefEvent> {
+        crate::library_panel::def_list_ui(&self.i18n, ui, texts, rows, search, view, row_extra)
+    }
+
+    pub(crate) fn hole_use_label(
+        &self,
+        template_part: Option<&str>,
+        assembly_id: Option<&str>,
+        focus_id: Option<&str>,
+        host_name: &str,
+    ) -> String {
+        crate::library_panel::hole_use_label(
+            &self.session.doc,
+            &self.i18n,
+            template_part,
+            assembly_id,
+            focus_id,
+            host_name,
+        )
+    }
+
+    pub(crate) fn hole_use_detail(&self, position: [f64; 3], depth: Option<f64>) -> String {
+        crate::library_panel::hole_use_detail(&self.i18n, position, depth)
+    }
+
+    pub(crate) fn pick_def_use(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: Option<&str>,
+        select_id: Option<&str>,
+        focus_id: Option<&str>,
+        label: &str,
+        msg_key: &str,
+        now_sec: f64,
+    ) {
+        let mut exits: Vec<LibraryExit> = Vec::new();
+        crate::library_panel::pick_def_use(
+            &self.i18n,
+            &mut exits,
+            assembly_id,
+            instance_id,
+            select_id,
+            focus_id,
+            label,
+            msg_key,
+            now_sec,
+        );
+        for exit in exits {
+            match exit {
+                LibraryExit::SelectAssemblyInstance(aid, iid) => {
+                    self.select_assembly_instance(aid, iid)
+                }
+                LibraryExit::SelectOne(id) => {
+                    *self.selection_mut() = vec![id];
+                    self.clear_selected_instance();
+                    self.sub_sel = None;
+                }
+                LibraryExit::FocusOnFlat(id, now) => {
+                    self.focus_on_flat(&id, now);
+                }
+                LibraryExit::SetOk(msg) => self.set_ok(msg),
+            }
+        }
+    }
+
+    // ---------- 螺紋孔屬性面板 ----------
+
+    fn with_hole_props_ctx<R>(&mut self, f: impl FnOnce(&mut HolePropsCtx<'_>) -> R) -> R {
+        // 點選孔、特徵、宿主名、顯示世界矩陣先蒸餾進 core；截圖中或
+        // 沒點選孔時不算（與原面板提早返回的成本一致）。
+        let capturing = self.chrome.capturing();
+        let picked = self.picked_hole.clone();
+        let feature = if capturing || picked.is_none() {
+            None
+        } else {
+            self.picked_hole_feature()
+        };
+        let (host, world) = match (&picked, &feature) {
+            (Some(p), Some(_)) => (
+                self.hole_host_name(&p.target),
+                self.display_world(&p.top_id, &p.solid_id),
+            ),
+            _ => (None, None),
+        };
+        let unit = self.unit();
+        let shared_editing = self.shared_hole_editing().is_some();
+        let part_editing = self.part_editing().is_some();
+        let mut exits: Vec<HolePropsExit> = Vec::new();
+        let result = {
+            let mut ctx = HolePropsCtx {
+                state: &mut self.hole_props,
+                core: HolePropsCore {
+                    doc: &self.session.doc,
+                    i18n: &self.i18n,
+                    unit,
+                    capturing,
+                    picked,
+                    feature,
+                    host,
+                    world,
+                    shared_editing,
+                    part_editing,
+                },
+                exits: &mut exits,
+            };
+            f(&mut ctx)
+        };
+        for exit in exits {
+            match exit {
+                HolePropsExit::Exec(cmd) => self.exec(cmd),
+                HolePropsExit::OpenAddHoleSpec => self.open_add_hole_spec_dialog(),
+                HolePropsExit::OpenHoles => self.holes.open = true,
+                HolePropsExit::OpenShared => self.shared.open = true,
+                HolePropsExit::OpenParts => self.parts.open = true,
+            }
+        }
+        result
+    }
+
+    pub(crate) fn hole_props_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        self.with_hole_props_ctx(|c| c.hole_props_ui(ctx, stage));
+    }
+
+    pub(crate) fn change_picked_hole_spec(
+        &mut self,
+        picked: &crate::hole_pick::PickedHole,
+        from: &str,
+        to: String,
+    ) {
+        self.with_hole_props_ctx(|c| c.change_picked_hole_spec(picked, from, to));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hole_props_for_tests(&mut self) -> &mut crate::side_panels::HolePropsState {
+        &mut self.hole_props
     }
 }
