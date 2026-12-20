@@ -111,6 +111,9 @@ impl App {
         )
     }
 
+    // 分段 flush 的理由：碰撞/物理結果套用會改文件（停點、烘焙段落），
+    // 若整段列表畫完才執行出口，rows 會慢一幀看到新段落。
+    // 接縫選在原呼叫順序的天然邊界，畫面順序與灰顯不變。
     /// 段落列表：head -> 物理 poll -> 物理本體 -> rows，
     /// 每段之間 flush 出口，後段看到的是前段套用後的文件。
     pub(crate) fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
@@ -175,6 +178,9 @@ impl App {
         self.with_anim_ctx(|c| c.anim_path_overlay_ui(ctx, stage));
     }
 
+    // 外框留在 adapter 的理由：爆炸控制區是 assembly 領域 UI，
+    // 與 anim 箭頭/產生按鈕在同一摺疊區交錯；composition root
+    // 負責組裝跨領域順序，anim 模組不反過來依賴 assembly。
     /// 爆炸工具區外框：摺疊區內依序是 assembly 爆炸控制區、
     /// anim 箭頭清單、百分比/秒數欄、產生按鈕；執行後 flush
     /// 再畫更新起始姿態，順序與原 anim_tools_ui 相同。

@@ -65,6 +65,12 @@ pub(crate) enum AnimExit {
     ClampAnimTime { clip_id: String },
 }
 
+// 邊界為什麼這樣切：anim UI 以前 impl App，理論上能碰 84 個欄位，
+// 實際只用 anim 狀態＋少數唯讀資料。context 把「實際用的」寫成型別，
+// 之後誰想多碰一個欄位，先要在 AnimCore 明講，邊界由編譯器守。
+// 出口佇列不是為了非同步：adapter 在段落接縫立刻依序執行，
+// 只是把「改文件/狀態列/開對話框」從 UI 繪製中分出來，
+// Undo 順序與原來逐行 exec 相同，錄製守門仍在 App::exec。
 /// anim UI context：只碰自己的 AnimState、唯讀 core 與出口佇列。
 pub(crate) struct AnimCtx<'a> {
     pub(crate) state: &'a mut AnimState,
