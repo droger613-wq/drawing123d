@@ -255,9 +255,9 @@ pub(crate) struct App {
     pub(crate) pending_bools: HashMap<u64, (Transform, String)>,
     pub(crate) pending_fit: bool,
     /// V0.19 組裝匯入 UI 狀態（pending 模式、對話框、展開/收合、實例選取）
-    pub(crate) assembly: assembly_ctrl::AssemblyState,
+    pub(super) assembly: assembly_ctrl::AssemblyState,
     /// V0.19 零件庫 UI 狀態（面板開關、納入/編輯/重新匯入對話框）
-    pub(crate) parts: parts_library::PartsLibraryState,
+    pub(super) parts: parts_library::PartsLibraryState,
     /// 螺紋孔 UI 狀態（命名規格面板、待鑽工具、規格對話框）
     pub(super) holes: holes::HoleState,
     /// 共用孔 UI 狀態（零件庫草圖外型、待挖工具、擷取對話框）

@@ -228,7 +228,7 @@ impl App {
     /// 錄製中選到的組裝實例：選取只有一個組裝、樹狀選了其中一個實例時。
     pub(crate) fn anim_rec_instance(&self) -> Option<(String, String)> {
         self.anim.rec.as_ref()?;
-        let (aid, iid) = self.assembly.selected_instance.clone()?;
+        let (aid, iid) = self.selected_instance()?;
         (self.selection().len() == 1 && self.selection()[0] == aid)
             .then_some((aid, iid))
     }
@@ -1212,7 +1212,7 @@ mod tests {
         let mut app = App::new();
         let (aid, i1, i2) = add_assembly(&mut app);
         *app.selection_mut() = vec![aid.clone()];
-        app.assembly.selected_instance = Some((aid.clone(), i1.clone()));
+        app.set_selected_instance(Some((aid.clone(), i1.clone())));
         app.anim_start_recording(false);
         app.exec(Command::Translate {
             ids: vec![aid.clone()],

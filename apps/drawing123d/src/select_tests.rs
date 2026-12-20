@@ -193,14 +193,14 @@ fn click_assembly_instance_selects_instance_only() {
     let mut h = hit(&inst_id, 0);
     h.top_id = asm_id.clone();
     app.click_solid_hit(h, PickFilter::Auto, false, false);
-    assert_eq!(app.assembly.selected_instance, Some((asm_id.clone(), inst_id)));
+    assert_eq!(app.selected_instance(), Some((asm_id.clone(), inst_id)));
     assert_eq!(selected(&app), vec![asm_id]);
     // 只有被選的實例反白（方塊＋兩個實例共 3 個 render instance）
     let renders = app.build_render_instances();
     assert_eq!(renders.iter().filter(|r| r.selected).count(), 1);
     // 點一般實體清掉實例選取
     app.click_solid_hit(hit(&box_id, 0), PickFilter::Auto, false, false);
-    assert!(app.assembly.selected_instance.is_none());
+    assert!(app.selected_instance().is_none());
     assert_eq!(selected(&app), vec![box_id]);
 }
 

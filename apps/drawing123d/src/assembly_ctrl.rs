@@ -11,7 +11,11 @@
 //! `draw_tree_node` 呼叫）；實例選取存 `selected_instance`，同時
 //! `session.selection` 保持組裝的 top_id，維持既有選取語義。
 
-use crate::App;
+// 本檔方法掛在 parts_library 的 PartsCtx 上（共用 context 的理由見
+// parts_library.rs 的 PartsCore 前註解）；App 欄位 parts／assembly 已
+// 收緊 pub(super)，root 層其他模組只能經 adapter 介面
+// （parts_open／selected_instance 等）存取。
+use crate::parts_library::{PartsAfter, PartsCtx, PartsExit};
 use doc::{AssemblyNode, Doc, SceneNode};
 use i18n::I18n;
 use drawing123d_engine::direct::WorkerTask;
@@ -84,6 +88,15 @@ pub(crate) struct AssemblyState {
     explode_edit: Option<ExplodeEdit>,
 }
 
+impl AssemblyState {
+    pub(crate) fn collapsed_remove(&mut self, id: &str) {
+        self.collapsed.remove(id);
+    }
+    pub(crate) fn collapsed_contains(&self, id: &str) -> bool {
+        self.collapsed.contains(id)
+    }
+}
+
 /// 爆炸方向／距離編輯欄位：目標實例與欄位值，目標改變時重新填入生效值。
 struct ExplodeEdit {
     /// `Some` 是組裝內實例，`None` 是 Instance 節點（值同 `instance_id` 的節點）。
@@ -101,7 +114,7 @@ fn is_step_file(file: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp"))
 }
 
-impl App {
+impl<'a> PartsCtx<'a> {
     // ---------- 選檔 ----------
 
     /// 組裝節點列「重新匯入」入口（`id` 為 assembly id）。
@@ -135,7 +148,7 @@ impl App {
             self.apply_assembly_step_bytes(&file, &bytes, shown_path, target);
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(ctx) = self.last_ctx.clone() {
+        if let Some(ctx) = self.core.last_ctx.clone() {
             let filter = self.tr("dialog.filter.step").to_owned();
             web_pick_assembly(ctx, filter, target);
         }
@@ -150,7 +163,7 @@ impl App {
         path: Option<String>,
         target: Option<String>,
     ) {
-        if self.assembly.pending.is_some() || self.step_parsing {
+        if self.assembly.pending.is_some() || self.core.step_parsing {
             self.set_ok(self.tr("msg.import.step_parsing").to_owned());
             return;
         }
@@ -258,17 +271,13 @@ impl App {
         path: Option<String>,
         asm: StepAssembly,
     ) {
-        let rev = self.doc_rev;
-        self.exec(Command::ImportAssembly { data: text, hash, name, path, asm });
-        if rev != self.doc_rev {
-            // 成功才取景並開啟爆炸圖視窗看組裝樹，展開新組裝（exec 已把 selection 設為新節點）
-            self.pending_fit = true;
-            self.show_exploded = true;
-            self.assembly.selected_instance = None;
-            if let Some(id) = self.selection().first().cloned() {
-                self.assembly.collapsed.remove(&id);
-            }
-        }
+        // 成功才取景、開爆炸圖、展開新組裝（收尾見 parts_after；
+        // exec 已把 selection 設為新節點）
+        let rev = self.core.doc_rev;
+        self.exec_then(
+            Command::ImportAssembly { data: text, hash, name, path, asm },
+            PartsAfter::ImportDone(rev),
+        );
     }
 
     fn exec_reimport_assembly(
@@ -280,12 +289,12 @@ impl App {
         path: Option<String>,
         asm: StepAssembly,
     ) {
-        let rev = self.doc_rev;
-        self.exec(Command::ReimportAssembly { id, data: text, hash, name, path, asm });
-        if rev != self.doc_rev {
-            // 實例 id 若已不存在（結構改變），清掉失效的實例選取；不強制取景
-            self.validate_selected_instance();
-        }
+        // 成功清失效實例選取、不強制取景（收尾見 parts_after）
+        let rev = self.core.doc_rev;
+        self.exec_then(
+            Command::ReimportAssembly { id, data: text, hash, name, path, asm },
+            PartsAfter::ReimportDone(rev),
+        );
     }
 
     // ---------- 對話框 ----------
@@ -645,8 +654,8 @@ impl App {
 
     /// 目前顯示用的爆炸百分比：拖動中用預覽值，否則用文件值。
     pub(crate) fn explode_percent(&self) -> f64 {
-        // 錄製或預覽動畫時不顯示爆炸（見 anim_ctrl.rs）
-        if self.anim.suppresses_explode() {
+        // 錄製或預覽動畫時不顯示爆炸（adapter 蒸餾 anim 旗標進 core）
+        if self.core.anim_suppresses_explode {
             return 0.0;
         }
         self.assembly.explode_preview.unwrap_or(self.doc().explode_percent)
@@ -746,7 +755,7 @@ impl App {
         if let Some((aid, iid)) = &self.assembly.selected_instance {
             return Some((Some(aid.clone()), iid.clone()));
         }
-        match self.selection().as_slice() {
+        match self.selection() {
             [id] if matches!(self.doc().get(id), Some(SceneNode::Instance(_))) => {
                 Some((None, id.clone()))
             }
@@ -841,11 +850,11 @@ impl App {
     /// 選取某個實例：記下 `(assembly_id, instance_id)`，selection 設為組裝 top_id。
     pub(crate) fn select_assembly_instance(&mut self, assembly_id: String, instance_id: String) {
         self.expand_assembly(&assembly_id);
-        *self.selection_mut() = vec![assembly_id.clone()];
+        self.exits.push(PartsExit::SelectOne(assembly_id.clone()));
         self.assembly.selected_instance = Some((assembly_id, instance_id));
-        self.sub_sel = None;
-        self.gizmo.prompt = None;
-        self.mat_live_preview = None;
+        self.exits.push(PartsExit::ClearSubSel);
+        self.exits.push(PartsExit::ClearGizmoPrompt);
+        self.exits.push(PartsExit::ClearMatPreview);
     }
 
     pub(crate) fn clear_selected_instance(&mut self) {

@@ -33,7 +33,6 @@
 //! 開 proto 選擇對話框，確認才 `exec(Command::ReimportPart)`。
 
 use crate::library_panel::{dock_scroll, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse, DefView};
-use crate::App;
 use doc::SceneNode;
 use drawing123d_engine::direct::WorkerTask;
 use eframe::egui::{self, Color32, Context, Key, Rect, RichText};
@@ -62,6 +61,12 @@ pub(crate) struct PartsLibraryState {
     search: String,
 }
 
+impl PartsLibraryState {
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.add_dialog.is_some() || self.edit_dialog.is_some() || self.reimport_dialog.is_some()
+    }
+}
+
 /// 零件編輯存回的背景作業：記下送出當下的 doc_rev，
 /// 回來時編輯場景已被改過就放棄存回、留在編輯中重新完成。
 struct PendingPartEditSave {
@@ -79,7 +84,7 @@ struct PendingSolidPart {
 }
 
 /// 納入確認對話框：名稱可編輯，來源說明唯讀顯示。
-struct AddPartDialog {
+pub(crate) struct AddPartDialog {
     kind: AddPartKind,
     name: String,
 }
@@ -92,7 +97,7 @@ enum AddPartKind {
 }
 
 /// 編輯對話框的編輯欄位（開啟時由零件庫條目填入）。
-struct EditPartDialog {
+pub(crate) struct EditPartDialog {
     part_id: String,
     name: String,
     hex: String,
@@ -209,7 +214,260 @@ enum ReimportAction {
     Reselect,
 }
 
-impl App {
+/// 零件庫／組裝共用 core：唯讀文件快照與蒸餾旗標。
+/// 為什麼共用一個 context：重新匯入零件走組裝匯入的 pending 分流、
+/// 零件管理樹選取要同步組裝實例、編輯零件忙碌檢查要看組裝對話框，
+/// 分兩個 context 只會把這些動作變成出口繞一圈（比照 holes 組）。
+// 解耦邊界（root 領域組 4）：parts_library 與 assembly_ctrl 共用同一個
+// PartsCtx，因為兩邊流程互相穿插（重新匯入零件走組裝匯入 pending、
+// 零件樹選取同步組裝實例、零件編輯 busy 檢查讀組裝對話框），拆成兩個
+// context 只會把互相呼叫變成 exit 往返。context 只碰自己的
+// PartsLibraryState／AssemblyState 加唯讀 PartsCore（doc／selection／
+// i18n 等蒸餾值）；改文件一律排 PartsExit::Exec／ExecThen 回 App 執行，
+// 維持單筆 Undo 與 exec 的動畫守衛、doc_rev 更新時序。
+// ExecThen 的收尾（PartsAfter）以 exec 前後 doc_rev 是否改變判斷成功，
+// 與轉換前「exec 後比對 doc_rev」的判斷方式相同：失敗保留對話框、
+// 成功才關窗／清暫態，順序不變。worker／next_req_id 是背景工作介面，
+// 明確借入而非走 exit——exit 載荷帶幾何只會更繞。
+pub(crate) struct PartsCore<'a> {
+    pub(crate) doc: &'a doc::Doc,
+    pub(crate) selection: &'a [String],
+    pub(crate) i18n: &'a i18n::I18n,
+    pub(crate) unit: geom::LengthUnit,
+    pub(crate) doc_rev: u64,
+    pub(crate) part_editing: Option<(String, String)>,
+    pub(crate) shared_editing: Option<(String, String)>,
+    pub(crate) pending_bools: bool,
+    pub(crate) pending_verify: bool,
+    pub(crate) step_parsing: bool,
+    pub(crate) holes_dialog_open: bool,
+    pub(crate) sketch_active: bool,
+    pub(crate) feature_active: bool,
+    pub(crate) arrange_active: bool,
+    pub(crate) anim_suppresses_explode: bool,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) last_ctx: Option<Context>,
+}
+
+/// 指令執行後收尾：adapter exec 後以新 core 回呼 `parts_after`，
+/// 成功／失敗以 doc_rev 是否變化判斷，時序與單筆 Undo 不變。
+pub(crate) enum PartsAfter {
+    AddPartDone(AddPartDialog, u64),
+    EditSaveDone(u64),
+    SolidDone(u64),
+    AddInstanceDone(u64),
+    DeletePartDone(String, Option<EditPartDialog>, u64),
+    RestoreEdit(EditPartDialog),
+    EditColorDone(EditPartDialog, Option<String>, u64),
+    BeginEditDone(u64),
+    CancelEditDone(u64),
+    ImportDone(u64),
+    ReimportDone(u64),
+}
+
+/// 零件庫／組裝出口：狀態列、文件指令、選取與暫態清理等由
+/// adapter 依佇列順序執行，順序與解耦前一致。
+pub(crate) enum PartsExit {
+    SetOk(String),
+    SetErr(String),
+    Exec(Command),
+    ExecThen(Command, PartsAfter),
+    PickDefUse {
+        assembly_id: Option<String>,
+        instance_id: Option<String>,
+        select_id: Option<String>,
+        focus_id: Option<String>,
+        label: String,
+        msg_key: &'static str,
+        now_sec: f64,
+    },
+    SelectOne(String),
+    ClearSubSel,
+    ClearGizmoPrompt,
+    ClearMatPreview,
+    ClearTransients,
+    ShowExploded,
+    PendingFit,
+}
+
+/// 零件庫／組裝共用 context：兩份自己狀態＋唯讀 core＋出口佇列；
+/// worker 與 request id 是明示借入的背景作業介面，不碰 App 其他欄位。
+pub(crate) struct PartsCtx<'a> {
+    pub(crate) parts: &'a mut PartsLibraryState,
+    pub(crate) assembly: &'a mut crate::assembly_ctrl::AssemblyState,
+    pub(crate) core: PartsCore<'a>,
+    pub(crate) exits: &'a mut Vec<PartsExit>,
+    pub(crate) worker: &'a mut drawing123d_engine::direct::KernelWorker,
+    pub(crate) next_req_id: &'a mut u64,
+}
+
+impl<'a> PartsCtx<'a> {
+    pub(crate) fn doc(&self) -> &'a doc::Doc {
+        self.core.doc
+    }
+    pub(crate) fn selection(&self) -> &'a [String] {
+        self.core.selection
+    }
+    pub(crate) fn i18n(&self) -> &'a i18n::I18n {
+        self.core.i18n
+    }
+    pub(crate) fn tr(&self, key: &'a str) -> &'a str {
+        self.core.i18n.t(key)
+    }
+    pub(crate) fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    pub(crate) fn unit(&self) -> geom::LengthUnit {
+        self.core.unit
+    }
+    pub(crate) fn set_ok(&mut self, msg: impl Into<String>) {
+        self.exits.push(PartsExit::SetOk(msg.into()));
+    }
+    pub(crate) fn set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(PartsExit::SetErr(msg.into()));
+    }
+    pub(crate) fn exec(&mut self, cmd: Command) {
+        self.exits.push(PartsExit::Exec(cmd));
+    }
+    pub(crate) fn exec_then(&mut self, cmd: Command, after: PartsAfter) {
+        self.exits.push(PartsExit::ExecThen(cmd, after));
+    }
+    pub(crate) fn part_editing(&self) -> Option<(&str, &str)> {
+        self.core
+            .part_editing
+            .as_ref()
+            .map(|(id, name)| (id.as_str(), name.as_str()))
+    }
+    pub(crate) fn shared_hole_editing(&self) -> Option<(&str, &str)> {
+        self.core
+            .shared_editing
+            .as_ref()
+            .map(|(id, name)| (id.as_str(), name.as_str()))
+    }
+    pub(crate) fn def_list_ui(
+        &self,
+        ui: &mut egui::Ui,
+        texts: &DefTexts,
+        rows: &[DefRow],
+        search: &mut String,
+        view: DefView,
+        row_extra: impl FnMut(&mut egui::Ui, usize),
+    ) -> Option<DefEvent> {
+        crate::library_panel::def_list_ui(self.core.i18n, ui, texts, rows, search, view, row_extra)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn pick_def_use(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: Option<&str>,
+        select_id: Option<&str>,
+        focus_id: Option<&str>,
+        label: &str,
+        msg_key: &'static str,
+        now_sec: f64,
+    ) {
+        self.exits.push(PartsExit::PickDefUse {
+            assembly_id: assembly_id.map(str::to_owned),
+            instance_id: instance_id.map(str::to_owned),
+            select_id: select_id.map(str::to_owned),
+            focus_id: focus_id.map(str::to_owned),
+            label: label.to_owned(),
+            msg_key,
+            now_sec,
+        });
+    }
+
+    /// `ExecThen` 收尾分派：adapter exec 後以新 core 呼叫，
+    /// `rev_after` 是執行後的 doc_rev；成功判斷與解耦前同一時序。
+    pub(crate) fn parts_after(&mut self, after: PartsAfter, rev_after: u64) {
+        match after {
+            PartsAfter::AddPartDone(d, rev_before) => {
+                if rev_before != rev_after {
+                    self.parts.open = true;
+                } else {
+                    self.parts.add_dialog = Some(d);
+                }
+            }
+            PartsAfter::EditSaveDone(rev_before) => {
+                if rev_before != rev_after {
+                    self.clear_part_edit_transients();
+                    self.parts.open = true;
+                }
+            }
+            PartsAfter::SolidDone(rev_before) => {
+                if rev_before != rev_after {
+                    self.parts.open = true;
+                    self.exits.push(PartsExit::ClearSubSel);
+                    self.clear_selected_instance();
+                }
+            }
+            PartsAfter::AddInstanceDone(rev_before) => {
+                if rev_before != rev_after {
+                    self.clear_selected_instance();
+                }
+            }
+            PartsAfter::DeletePartDone(part_id, dialog, rev_before) => {
+                let done = rev_before != rev_after;
+                if done
+                    && self
+                        .parts
+                        .edit_dialog
+                        .as_ref()
+                        .is_some_and(|d| d.part_id == part_id)
+                {
+                    self.parts.edit_dialog = None;
+                }
+                // 編輯對話框按刪除：刪不掉（被引用）保留對話框
+                if !done {
+                    if let Some(d) = dialog {
+                        self.parts.edit_dialog = Some(d);
+                    }
+                }
+            }
+            PartsAfter::RestoreEdit(d) => self.parts.edit_dialog = Some(d),
+            PartsAfter::EditColorDone(mut d, hex, rev_before) => {
+                if rev_before != rev_after {
+                    match hex {
+                        Some(hex) => d.hex = hex,
+                        None => d.hex.clear(),
+                    }
+                }
+                self.parts.edit_dialog = Some(d);
+            }
+            PartsAfter::BeginEditDone(rev_before) => {
+                if rev_before != rev_after {
+                    self.clear_part_edit_transients();
+                    self.parts.open = false;
+                    self.exits.push(PartsExit::ShowExploded);
+                    self.exits.push(PartsExit::PendingFit);
+                }
+            }
+            PartsAfter::CancelEditDone(rev_before) => {
+                if rev_before != rev_after {
+                    self.clear_part_edit_transients();
+                    self.parts.open = true;
+                }
+            }
+            PartsAfter::ImportDone(rev_before) => {
+                if rev_before != rev_after {
+                    self.exits.push(PartsExit::PendingFit);
+                    self.exits.push(PartsExit::ShowExploded);
+                    self.assembly.selected_instance = None;
+                    if let Some(id) = self.selection().first().cloned() {
+                        self.assembly.collapsed_remove(&id);
+                    }
+                }
+            }
+            PartsAfter::ReimportDone(rev_before) => {
+                if rev_before != rev_after {
+                    self.validate_selected_instance();
+                }
+            }
+        }
+    }
+}
+
+impl<'a> PartsCtx<'a> {
     /// 是否有零件庫對話框開著（main 用來停用快捷鍵，比照組裝對話框）。
     pub(crate) fn parts_dialog_open(&self) -> bool {
         self.parts.add_dialog.is_some()
@@ -320,19 +578,16 @@ impl App {
                 };
                 match confirm {
                 (Some((assembly_id, proto_id)), _) => {
-                    let rev = self.doc_rev;
-                    self.exec(Command::AddPartToLibrary {
-                        assembly_id,
-                        proto_id,
-                        name: d.name.clone(),
-                    });
-                    if rev != self.doc_rev {
-                        // 成功就打開零件庫面板，讓使用者看到剛納入的零件
-                        self.parts.open = true;
-                    } else {
-                        // 失敗（例如名稱空白、已在庫中）保留對話框，錯誤訊息已由 exec 顯示
-                        self.parts.add_dialog = Some(d);
-                    }
+                    // 成功就打開零件庫面板；失敗保留對話框（收尾見 parts_after）
+                    let rev = self.core.doc_rev;
+                    self.exec_then(
+                        Command::AddPartToLibrary {
+                            assembly_id,
+                            proto_id,
+                            name: d.name.clone(),
+                        },
+                        PartsAfter::AddPartDone(d, rev),
+                    );
                 }
                 (_, Some(solid_id)) => {
                     if d.name.trim().is_empty() {
@@ -351,13 +606,13 @@ impl App {
                                 return;
                             }
                         };
-                        let request_id = self.next_req_id;
-                        self.next_req_id += 1;
+                        let request_id = *self.next_req_id;
+                        *self.next_req_id += 1;
                         self.parts.pending_solid = Some(PendingSolidPart {
                             request_id,
                             solid_id,
                             name: d.name.trim().to_owned(),
-                            doc_rev: self.doc_rev,
+                            doc_rev: self.core.doc_rev,
                         });
                         self.worker.submit(WorkerTask::SolidPartStep {
                             request_id,
@@ -382,21 +637,18 @@ impl App {
     ) {
         // 零件編輯存回的結果（與納入零件庫共用 worker 任務，以 request_id 分流）
         if let Some(pending) = self.parts.pending_edit_save.take_if(|p| p.request_id == request_id) {
-            if pending.doc_rev != self.doc_rev {
+            if pending.doc_rev != self.core.doc_rev {
                 self.set_err(self.tr("err.parts.edit_changed").to_owned());
                 return;
             }
             match result {
                 Ok((data, hash, asm)) => {
-                    let rev = self.doc_rev;
-                    self.exec(Command::SavePartEdit { data, hash, asm });
-                    if rev != self.doc_rev {
-                        // 存回成功、已回到原文件：清掉編輯場景的暫態選取，
-                        // 打開零件庫面板讓使用者看到更新後的零件
-                        self.clear_part_edit_transients();
-                        self.parts.open = true;
-                    }
-                    // exec 失敗時留在編輯場景，錯誤訊息已由 exec 顯示
+                    // 存回成功清暫態並開面板；失敗留在編輯場景（收尾見 parts_after）
+                    let rev = self.core.doc_rev;
+                    self.exec_then(
+                        Command::SavePartEdit { data, hash, asm },
+                        PartsAfter::EditSaveDone(rev),
+                    );
                 }
                 Err(e) => {
                     let detail = crate::core_msg::localize_all(self.i18n(), &e);
@@ -408,27 +660,25 @@ impl App {
         let Some(pending) = self.parts.pending_solid.take_if(|p| p.request_id == request_id) else {
             return;
         };
-        if pending.doc_rev != self.doc_rev {
+        if pending.doc_rev != self.core.doc_rev {
             self.set_err(self.tr("err.parts.solid_changed").to_owned());
             return;
         }
         match result {
             Ok((data, hash, asm)) => {
-                let rev = self.doc_rev;
-                self.exec(Command::AddSolidToLibrary {
-                    solid_id: pending.solid_id.clone(),
-                    name: pending.name.clone(),
-                    data,
-                    hash,
-                    source_name: format!("{}.step", pending.name),
-                    asm,
-                });
-                if rev != self.doc_rev {
-                    // 成功：打開零件庫面板；面選取的面編號已失效，清掉
-                    self.parts.open = true;
-                    self.sub_sel = None;
-                    self.clear_selected_instance();
-                }
+                // 成功開面板並清失效面選取（收尾見 parts_after）
+                let rev = self.core.doc_rev;
+                self.exec_then(
+                    Command::AddSolidToLibrary {
+                        solid_id: pending.solid_id.clone(),
+                        name: pending.name.clone(),
+                        data,
+                        hash,
+                        source_name: format!("{}.step", pending.name),
+                        asm,
+                    },
+                    PartsAfter::SolidDone(rev),
+                );
             }
             Err(e) => {
                 let detail = crate::core_msg::localize_all(self.i18n(), &e);
@@ -523,18 +773,16 @@ impl App {
                 let part_id = rows[row].id.clone();
                 match button {
                     0 => {
-                        let rev = self.doc_rev;
-                        self.exec(Command::AddInstance { part_id, t: Transform::default() });
-                        if rev != self.doc_rev {
-                            // 新零件在原點；零件庫視窗本來就開著，管理樹會列出它
-                            self.clear_selected_instance();
-                        }
+                        // 新零件在原點；成功清實例選取（收尾見 parts_after）
+                        let rev = self.core.doc_rev;
+                        self.exec_then(
+                            Command::AddInstance { part_id, t: Transform::default() },
+                            PartsAfter::AddInstanceDone(rev),
+                        );
                     }
                     1 => self.begin_part_edit(part_id),
                     2 => self.open_edit_part_dialog(part_id),
-                    _ => {
-                        self.delete_part(part_id);
-                    }
+                    _ => self.delete_part(part_id, None),
                 }
             }
             DefEvent::PickUse { row, item } => {
@@ -594,21 +842,13 @@ impl App {
     }
 
     /// 刪除零件（面板與編輯對話框共用）：被引用時 session Err 訊息會顯示；
-    /// 成功且編輯對話框正開著這個零件就一併關掉。回傳是否成功。
-    fn delete_part(&mut self, part_id: String) -> bool {
-        let rev = self.doc_rev;
-        self.exec(Command::DeletePart { part_id: part_id.clone() });
-        let done = rev != self.doc_rev;
-        if done
-            && self
-                .parts
-                .edit_dialog
-                .as_ref()
-                .is_some_and(|d| d.part_id == part_id)
-        {
-            self.parts.edit_dialog = None;
-        }
-        done
+    /// 成功且編輯對話框正開著這個零件就一併關掉（收尾見 parts_after）。
+    fn delete_part(&mut self, part_id: String, dialog: Option<EditPartDialog>) {
+        let rev = self.core.doc_rev;
+        self.exec_then(
+            Command::DeletePart { part_id: part_id.clone() },
+            PartsAfter::DeletePartDone(part_id, dialog, rev),
+        );
     }
 
     // ---------- 編輯零件 ----------
@@ -722,33 +962,33 @@ impl App {
             EditAction::None => self.parts.edit_dialog = Some(d),
             EditAction::Close => {}
             EditAction::Rename => {
-                self.exec(Command::RenamePart {
-                    part_id: d.part_id.clone(),
-                    name: d.name.clone(),
-                });
-                self.parts.edit_dialog = Some(d);
+                self.exec_then(
+                    Command::RenamePart {
+                        part_id: d.part_id.clone(),
+                        name: d.name.clone(),
+                    },
+                    PartsAfter::RestoreEdit(d),
+                );
             }
             EditAction::SetColor(hex) => {
-                let rev = self.doc_rev;
-                self.exec(Command::SetPartColor {
-                    part_id: d.part_id.clone(),
-                    color: Some(hex.clone()),
-                });
-                if rev != self.doc_rev {
-                    d.hex = hex;
-                }
-                self.parts.edit_dialog = Some(d);
+                let rev = self.core.doc_rev;
+                self.exec_then(
+                    Command::SetPartColor {
+                        part_id: d.part_id.clone(),
+                        color: Some(hex.clone()),
+                    },
+                    PartsAfter::EditColorDone(d, Some(hex), rev),
+                );
             }
             EditAction::ClearColor => {
-                let rev = self.doc_rev;
-                self.exec(Command::SetPartColor {
-                    part_id: d.part_id.clone(),
-                    color: None,
-                });
-                if rev != self.doc_rev {
-                    d.hex.clear();
-                }
-                self.parts.edit_dialog = Some(d);
+                let rev = self.core.doc_rev;
+                self.exec_then(
+                    Command::SetPartColor {
+                        part_id: d.part_id.clone(),
+                        color: None,
+                    },
+                    PartsAfter::EditColorDone(d, None, rev),
+                );
             }
             EditAction::Reimport => {
                 // 關掉編輯對話框再選檔，避免兩個對話框疊在一起；
@@ -756,10 +996,9 @@ impl App {
                 self.pick_part_reimport_file(d.part_id.clone());
             }
             EditAction::Delete => {
-                // 刪不掉（被引用）時保留編輯對話框，錯誤訊息已由 exec 顯示
-                if !self.delete_part(d.part_id.clone()) {
-                    self.parts.edit_dialog = Some(d);
-                }
+                // 刪不掉（被引用）時保留編輯對話框（收尾見 parts_after）
+                let part_id = d.part_id.clone();
+                self.delete_part(part_id, Some(d));
             }
         }
     }
@@ -921,33 +1160,26 @@ impl App {
     /// 進入／離開編輯場景時清掉綁在舊文件上的暫態工具狀態，
     /// 避免選取／草圖／特徵預覽指向不存在的節點。
     fn clear_part_edit_transients(&mut self) {
-        self.sketch_session = None;
-        self.feature_session = None;
-        self.feature_preview = None;
-        self.arrange = None;
-        self.sub_sel = None;
-        self.hover_sub = None;
-        self.mat_live_preview = None;
-        self.gizmo.cancel();
+        // 跨領域暫態（草圖／特徵／排列／面選取／gizmo／孔工具／inspector）
+        // 走出口由 adapter 清；實例選取是自己狀態，直接清。
         self.clear_selected_instance();
-        self.disarm_hole_tools();
-        self.inspector.force_resync();
+        self.exits.push(PartsExit::ClearTransients);
     }
 
     /// 是否有非同步作業或工具狀態會和編輯場景切換打架。
     fn part_edit_busy(&self) -> bool {
-        !self.pending_bools.is_empty()
-            || self.pending_verify.is_some()
-            || self.step_parsing
+        self.core.pending_bools
+            || self.core.pending_verify
+            || self.core.step_parsing
             || self.assembly.pending.is_some()
             || self.assembly.dialog.is_some()
             || self.parts.pending_solid.is_some()
             || self.parts.pending_edit_save.is_some()
             || self.parts_dialog_open()
-            || self.holes_dialog_open()
-            || self.sketch_session.is_some()
-            || self.feature_session.is_some()
-            || self.arrange.is_some()
+            || self.core.holes_dialog_open
+            || self.core.sketch_active
+            || self.core.feature_active
+            || self.core.arrange_active
     }
 
     /// 零件庫面板「編輯幾何」入口：切到獨立編輯場景（原文件收起來）。
@@ -956,18 +1188,10 @@ impl App {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
-        let rev = self.doc_rev;
-        self.exec(Command::BeginPartEdit { part_id });
-        if rev != self.doc_rev {
-            self.clear_part_edit_transients();
-            self.parts.open = false;
-            // 共用孔／螺紋孔視窗不關：編輯場景種入了原文件規格／
-            // 定義，開著的視窗直接就能打孔（0.23.1）
-            // 爆炸圖視窗含場景物件樹與屬性，編輯場景也要能選物件
-            self.show_exploded = true;
-            // 零件在原點，網格算好後自動框住它
-            self.pending_fit = true;
-        }
+        // 成功收尾（清暫態、關零件庫、開爆炸圖、自動取景）見 parts_after；
+        // 共用孔／螺紋孔視窗不關（0.23.1，編輯場景已種入規格／定義）
+        let rev = self.core.doc_rev;
+        self.exec_then(Command::BeginPartEdit { part_id }, PartsAfter::BeginEditDone(rev));
     }
 
     /// 編輯中橫幅：顯示正在編輯哪個零件＋完成／取消（手機也好點的大按鈕）。
@@ -1033,7 +1257,7 @@ impl App {
         {
             return;
         }
-        if !self.pending_bools.is_empty() || self.pending_verify.is_some() {
+        if self.core.pending_bools || self.core.pending_verify {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
@@ -1074,11 +1298,11 @@ impl App {
             .world_of(&solid_id)
             .map(|m| m.to_cols_array())
             .unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
-        let request_id = self.next_req_id;
-        self.next_req_id += 1;
+        let request_id = *self.next_req_id;
+        *self.next_req_id += 1;
         self.parts.pending_edit_save = Some(PendingPartEditSave {
             request_id,
-            doc_rev: self.doc_rev,
+            doc_rev: self.core.doc_rev,
         });
         self.worker.submit(WorkerTask::SolidPartStep { request_id, geom, matrix });
         self.set_ok(self.tr("msg.parts.edit_saving").to_owned());
@@ -1092,16 +1316,12 @@ impl App {
         {
             return;
         }
-        if !self.pending_bools.is_empty() || self.pending_verify.is_some() {
+        if self.core.pending_bools || self.core.pending_verify {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
-        let rev = self.doc_rev;
-        self.exec(Command::CancelPartEdit);
-        if rev != self.doc_rev {
-            self.clear_part_edit_transients();
-            self.parts.open = true;
-        }
+        let rev = self.core.doc_rev;
+        self.exec_then(Command::CancelPartEdit, PartsAfter::CancelEditDone(rev));
     }
 
     /// 三個零件庫對話框（main 每幀呼叫，位置比照 assembly_dialog_ui）。

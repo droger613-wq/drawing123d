@@ -407,7 +407,7 @@ impl App {
             Act::ColorMenu => {
                 self.chrome.menu = Some((Menu::Color, anchor.left_bottom() + vec2(0.0, 4.0), true))
             }
-            Act::PartsLibrary => self.parts.open = !self.parts.open,
+            Act::PartsLibrary => self.set_parts_open(!self.parts_open()),
             Act::SharedHoles => self.toggle_shared_window(),
             Act::ThreadHoles => self.toggle_holes_window(),
             Act::Exploded => self.show_exploded = !self.show_exploded,
