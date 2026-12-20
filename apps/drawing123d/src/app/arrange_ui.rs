@@ -42,7 +42,29 @@ impl App {
     }
 
     fn with_arrange_ctx<R>(&mut self, f: impl FnOnce(&mut ArrangeCtx<'_>) -> R) -> R {
-        let core = self.arrange_core();
+        // core 逐欄位組裝（不用 arrange_core() 整體借用），才能與
+        // &mut self.arrange 並存（disjoint field borrow）。
+        let (unit, unit_rev, explode_percent) = (self.unit(), self.unit_rev(), self.explode_percent());
+        let session_active = self.sketch_session.is_some()
+            || self.feature_session.is_some()
+            || self.panels.place.is_some()
+            || self.input.armed.is_some();
+        let core = ArrangeCore {
+            doc: &self.session.doc,
+            selection: &self.session.selection,
+            i18n: &self.i18n,
+            unit,
+            unit_rev,
+            doc_rev: self.doc_rev,
+            camera: &self.camera,
+            meshes: &self.meshes,
+            anim: &self.anim,
+            explode_percent,
+            last_mesh_key: &self.last_mesh_key,
+            snap_enabled: self.snap_cfg.enabled,
+            snap_step: self.snap_cfg.grid_step_mm,
+            session_active,
+        };
         let mut exits: Vec<ArrangeExit> = Vec::new();
         let result = {
             let mut ctx = ArrangeCtx { arrange: &mut self.arrange, core, exits: &mut exits };

@@ -89,11 +89,11 @@ pub(crate) struct ArrangeCore<'a> {
 
 impl ArrangeCore<'_> {
     pub(crate) fn bbox_for_ids(&self, only_ids: Option<&[String]>) -> Option<BBox> {
-        crate::app::display::bbox_for_ids(self.doc, self.anim, self.explode_percent, self.core.meshes, only_ids)
+        crate::app::display::bbox_for_ids(self.doc, self.anim, self.explode_percent, self.meshes, only_ids)
     }
 
     pub(crate) fn solid_pick_targets(&self) -> Vec<viewport::subpick::SolidPickTarget<'_>> {
-        crate::app::display::solid_pick_targets(self.doc, self.anim, self.explode_percent, self.core.meshes)
+        crate::app::display::solid_pick_targets(self.doc, self.anim, self.explode_percent, self.meshes)
     }
 
     pub(crate) fn face_snap_for_hit(&self, hit: &PickHit, x: f32, y: f32, w: f32, h: f32) -> Option<FaceSnapPoint> {
@@ -101,9 +101,9 @@ impl ArrangeCore<'_> {
             self.doc,
             self.anim,
             self.explode_percent,
-            self.core.meshes,
+            self.meshes,
             self.last_mesh_key,
-            self.core.camera,
+            self.camera,
             hit,
             x,
             y,
@@ -132,15 +132,15 @@ impl ArrangeCtx<'_> {
         ArrangeView { arrange: self.arrange, core: self.core }
     }
 
-    fn set_ok(&mut self, msg: String) {
+    pub(crate) fn set_ok(&mut self, msg: String) {
         self.exits.push(ArrangeExit::SetOk(msg));
     }
 
-    fn set_err(&mut self, msg: String) {
+    pub(crate) fn set_err(&mut self, msg: String) {
         self.exits.push(ArrangeExit::SetErr(msg));
     }
 
-    fn exec(&mut self, cmd: Command) {
+    pub(crate) fn exec(&mut self, cmd: Command) {
         self.exits.push(ArrangeExit::Exec(cmd));
     }
 }
@@ -529,7 +529,7 @@ impl ArrangeCtx<'_> {
 
 }
 
-impl ArrangeView<'_> {
+impl<'a> ArrangeView<'a> {
     pub(crate) fn arrange_overlays(
         &self,
         vp_h: f32,
@@ -620,7 +620,7 @@ impl ArrangeView<'_> {
         }
     }
 
-    pub(crate) fn arrange_cursor_hint(&self) -> Option<&str> {
+    pub(crate) fn arrange_cursor_hint(&self) -> Option<&'a str> {
         Some(match self.arrange.as_ref()? {
             Arrange::Align { .. } => match self.align_hovered() {
                 Some(h) => AlignHandle::label(h),
@@ -635,7 +635,7 @@ impl ArrangeView<'_> {
         })
     }
 
-    pub(crate) fn arrange_status_hint(&self) -> Option<&str> {
+    pub(crate) fn arrange_status_hint(&self) -> Option<&'a str> {
         Some(match self.arrange.as_ref()? {
             Arrange::Align { .. } => self.core.i18n.t("panel.arrange.status_align"),
             Arrange::Snap { source: None, .. } => self.core.i18n.t("panel.arrange.status_snap_source"),

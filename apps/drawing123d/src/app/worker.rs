@@ -7,7 +7,6 @@ use geom::{
     BBox, Geom, SketchEntity, Transform, WeldedMesh, encode_mesh_b64, geom_key, hash_text,
     sketch_entities_sig,
 };
-use glam::DVec3;
 use session::Command;
 use std::collections::HashSet;
 use crate::core_msg;
