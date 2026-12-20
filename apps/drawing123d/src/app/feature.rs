@@ -1,25 +1,15 @@
 //! 布林、草圖與參數化特徵 session 的啟動與提交。
 
-use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
-use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
-use crate::feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
+use doc::{SceneNode, mat_to_t};
+use drawing123d_engine::direct::WorkerTask;
+use crate::feature_ctrl::{FeatureKind, FeatureSession};
 use geom::import2d::in_face;
-use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
-};
+use geom::{BoolOp, Geom, Transform, geom_key, sketch_entities_sig};
 use glam::{DMat4, DVec3, Vec3};
-use session::{Command, Session};
-use crate::sketch_ctrl::{
-    SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
-};
-use viewport::subpick::{
-    SketchPickKind, SketchPickTarget, SolidPickTarget, edge_world_ends, edge_world_segments,
-    face_triangle_positions, frame_from_face, pick_edge, pick_scene_solid, pick_sketch,
-    pick_vertex, selection_anchor,
-};
-use viewport::{Camera, DisplayMode, GRID_SIZE, RenderBackground, RenderEnvironment};
+use session::Command;
+use crate::sketch_ctrl::SketchSession;
+use viewport::subpick::{frame_from_face, selection_anchor};
+use viewport::GRID_SIZE;
 use crate::input;
 use crate::platform;
 #[cfg(target_arch = "wasm32")]

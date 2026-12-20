@@ -1,17 +1,13 @@
 //! 檔案開啟/存檔、匯入分流、匯出與單位對話框。
 
-use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
-use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
+use doc::Doc;
+use drawing123d_engine::direct::WorkerTask;
 use eframe::egui;
-use geom::sketch::{sample_entity, sorted_unique_u32, tangent_edge_chain, tangent_face_chain};
+use geom::sketch::sample_entity;
 use geom::stl::{parse_stl_any, weld_mesh};
-use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
-};
-use glam::{DMat4, DVec3, Vec3};
-use session::{Command, Session};
+use geom::{ExportItem, LengthUnit, encode_mesh_b64, export_pairs, hash_bytes, hash_text};
+use glam::Vec3;
+use session::Command;
 use std::path::PathBuf;
 #[cfg(target_arch = "wasm32")]
 use crate::web;

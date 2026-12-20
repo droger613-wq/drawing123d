@@ -1,29 +1,22 @@
 //! 中央視口面板：組裝渲染參數、處理視口事件；回傳視口矩形與 gizmo 資訊給浮動面板。
 
-use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
-use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
+use doc::SceneNode;
+use drawing123d_engine::direct::WorkerTask;
 use eframe::egui;
-use geom::sketch::{sample_entity, sorted_unique_u32, tangent_edge_chain, tangent_face_chain};
-use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
-};
+use geom::sketch::{sorted_unique_u32, tangent_edge_chain, tangent_face_chain};
+use geom::{DisplayMesh, geom_key, sketch_entities_sig};
 use glam::{DMat4, DVec3, Vec3};
-use session::{Command, Session};
-use crate::sketch_ctrl::{
-    SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
-};
-use std::collections::{HashMap, HashSet};
+use session::Command;
+use crate::sketch_ctrl::{SketchClickAction, SketchTool};
+use std::collections::HashMap;
 use viewport::gizmo::gizmo_scale;
 use viewport::subpick::{
-    SketchPickKind, SketchPickTarget, SolidPickTarget, edge_world_ends, edge_world_segments,
-    face_triangle_positions, frame_from_face, pick_edge, pick_scene_solid, pick_sketch,
-    pick_vertex, selection_anchor,
+    SketchPickKind, SolidPickTarget, edge_world_ends, pick_edge, pick_scene_solid, pick_sketch,
+    pick_vertex,
 };
 use viewport_egui::{
     DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
-    ViewportParams, init_gpu_viewport, show_viewport,
+    ViewportParams, show_viewport,
 };
 use viewport_gpu::{GizmoDrawState, RenderInstance};
 use crate::arrange_ctrl;

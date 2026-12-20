@@ -1,35 +1,22 @@
 //! App 狀態與共用型別：欄位按領域分組，行為在同模組其他檔的 impl App。
 
-use drawing123d_engine::direct::{KernelWorker, WorkerDone, WorkerTask};
+use drawing123d_engine::direct::KernelWorker;
+#[cfg(target_arch = "wasm32")]
 use eframe::egui;
-use crate::feature_ctrl::{FeatureKind, FeaturePanelAction, FeatureSession, RevolveAxisMode};
-use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
-};
+use crate::feature_ctrl::FeatureSession;
+use geom::{DisplayMesh, LengthUnit, MaterialSpec, SketchRegion, Transform};
 use crate::gizmo_ctrl::GizmoController;
-use glam::{DMat4, DVec3, Vec3};
+use glam::{DMat4, Vec3};
 use i18n::I18n;
 use crate::inspector::InspectorState;
 use crate::project_files::{SaveNameDialog, UnsavedPrompt};
 use session::{Command, Session};
-use crate::sketch_ctrl::{
-    SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
-};
+use crate::sketch_ctrl::SketchSession;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use ui_kit::material_ui::{
-    BuiltinTextureItem, CustomMaterialItem, MaterialNames, MaterialPickerAction,
-    MaterialPickerState, MaterialTexts, material_window_ui,
-};
+use ui_kit::material_ui::{MaterialNames, MaterialPickerState};
 use viewport::snap::SnapConfig;
-use viewport::subpick::{
-    SketchPickKind, SketchPickTarget, SolidPickTarget, edge_world_ends, edge_world_segments,
-    face_triangle_positions, frame_from_face, pick_edge, pick_scene_solid, pick_sketch,
-    pick_vertex, selection_anchor,
-};
-use viewport::{Camera, DisplayMode, GRID_SIZE, RenderBackground, RenderEnvironment};
+use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
 use crate::ai_panel;
 use crate::anim_ctrl;
 use crate::anim_export_ui;

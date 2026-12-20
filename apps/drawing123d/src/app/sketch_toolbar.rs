@@ -1,17 +1,11 @@
 //! 草圖模式工具條與 SketchUiAction 分派：由 ui() 在視口覆蓋層之後呼叫。
 
-use doc::{Doc, SceneNode, mat_to_t, t_to_mat};
+use doc::{Doc, SceneNode};
 use eframe::egui;
-use geom::{
-    BBox, BoolOp, DisplayMesh, ExportItem, Geom, LengthUnit, MaterialSpec, SketchEntity,
-    SketchRegion, Transform, WeldedMesh, encode_mesh_b64, export_pairs, geom_key, hash_bytes,
-    hash_text, sketch_entities_sig,
-};
-use glam::{DMat4, DVec3, Vec3};
-use session::{Command, Session};
-use crate::sketch_ctrl::{
-    SketchClickAction, SketchSession, SketchTool, SketchUiAction, constraint_badges,
-};
+use geom::{LengthUnit, SketchEntity, SketchRegion, sketch_entities_sig};
+use glam::{DVec3, Vec3};
+use session::Command;
+use crate::sketch_ctrl::{SketchSession, SketchUiAction, constraint_badges};
 use crate::sketch_dim;
 use super::state::{App};
 
