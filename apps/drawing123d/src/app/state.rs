@@ -513,6 +513,45 @@ impl App {
         Some(f(ss, &self.i18n))
     }
 
+    /// 面板唯讀 core 快照（context 模式試點，見 panels::PanelCore）。
+    pub(crate) fn panel_core(&self) -> panels::PanelCore<'_> {
+        panels::PanelCore::new(
+            &self.i18n,
+            &self.session.selection,
+            self.session.doc.display_unit,
+            self.unit_rev,
+            self.doc_rev,
+            self.gizmo.enabled,
+            self.gizmo.mode,
+            self.sketch_session.is_some(),
+            self.feature_session.is_some(),
+            &self.sub_sel,
+            &self.camera,
+        )
+    }
+
+    /// 面板狀態＋唯讀 core 同時借用：在 app 模組內用不相交欄位借用，
+    /// 面板函式拿到 &mut PanelState 與 &PanelCore，碰不到其他 App 欄位。
+    pub(crate) fn with_panels<R>(
+        &mut self,
+        f: impl FnOnce(&mut panels::PanelState, &panels::PanelCore) -> R,
+    ) -> R {
+        let core = panels::PanelCore::new(
+            &self.i18n,
+            &self.session.selection,
+            self.session.doc.display_unit,
+            self.unit_rev,
+            self.doc_rev,
+            self.gizmo.enabled,
+            self.gizmo.mode,
+            self.sketch_session.is_some(),
+            self.feature_session.is_some(),
+            &self.sub_sel,
+            &self.camera,
+        );
+        f(&mut self.panels, &core)
+    }
+
     /// 啟動時套用已儲存語系並刷新狀態列就緒訊息（不寫設定檔，
     /// 與 set_language 的差別：這是讀回上次選擇，不是新選擇）。
     pub(crate) fn apply_saved_language(&mut self, lang: &str) {

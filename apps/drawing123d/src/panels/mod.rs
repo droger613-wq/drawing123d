@@ -14,6 +14,7 @@ mod status;
 mod widgets;
 
 pub use state::{PanelState, PlaceKind};
+pub(crate) use state::PanelCore;
 pub(crate) use labels::node_label;
 pub(crate) use state::param_label_key;
 pub(crate) use widgets::{bottom_area, hint_text, panel_title};
