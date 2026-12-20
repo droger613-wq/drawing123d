@@ -1,7 +1,9 @@
 name: Check
 
-# 每次推分支 / 開 PR 都跑：純 Rust crate 的測試與檢查，不用等 WASM 完整編譯。
+# 每次推分支 / 開 PR 都跑：核心 crate 測試＋ app 層編譯檢查，不用等 WASM 完整編譯。
 # geom、doc 是純 Rust，可直接測；session 只要 cargo check（它的測試要引擎，不在這跑）。
+# app 層（drawing123d，含測試碼）也在這裡 cargo check，讓借用/型別錯誤在這裡就紅，
+# 不用等 macOS 雙架構完整編譯才發現。
 
 on:
   push:
@@ -32,3 +34,15 @@ jobs:
 
       - name: 檢查 Session（不跑需引擎的測試）
         run: cargo check -p session
+
+      - name: 安裝系統套件（eframe、winit 需要，同 linux.yml）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libssl-dev \
+            mesa-vulkan-drivers libvulkan1
+
+      - name: 檢查 app 層（含測試碼，不連結執行檔）
+        run: cargo check -p drawing123d --all-targets
