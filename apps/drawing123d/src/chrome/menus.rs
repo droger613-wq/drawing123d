@@ -1,4 +1,6 @@
 //! 彈出選單（檔案/顯示/可見性/顏色）。
+//! 顯示設定（模式/曝光/環境/背景/SSAO/挑選/吸附）走 ChromeExit
+//! 出口，持久化寫法留在 adapter，與原逐行程式相同。
 
 use super::{Act, ChromeCtx, ChromeExit, floating_frame};
 use crate::PickFilter;

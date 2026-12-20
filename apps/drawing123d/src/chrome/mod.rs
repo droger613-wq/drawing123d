@@ -6,6 +6,11 @@
 // 型別歸位（解耦第一批）：Act 在 actions、Tool/Category 在 catalog、
 // Menu/PALETTE 在 menus、截圖型別在 screenshot、ChromeState 在 state；
 // 本檔只留宣告、重新匯出與版面常數，對外路徑不變。
+// context 模式（解耦 chrome 批）：toolbar/menus/screenshot/catalog
+// 只碰 ChromeState＋ChromeCore 唯讀快照，改文件/Act/顯示設定走
+// ChromeExit 出口由 app/chrome_ui adapter 依原順序執行；
+// actions::run_act 是跨領域分派，仍 impl App 當協調者，
+// Act 仍是入口與執行之間的唯一介面。
 mod actions;
 mod catalog;
 mod menus;

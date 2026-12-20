@@ -2,6 +2,8 @@
 //!
 //! Tool/Category 是目錄的資料形狀，與 categories() 同檔；
 //! toolbar 只讀欄位畫入口，不判斷可用性。
+//! 可用/啟用狀態來自 ChromeCore 快照（adapter distilled），
+//! catalog 不再直接讀各領域狀態，灰顯條件集中可查。
 
 use super::{Act, ChromeCtx};
 use crate::measure_ctrl::MeasureMode;
