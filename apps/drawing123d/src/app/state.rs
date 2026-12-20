@@ -259,9 +259,9 @@ pub(crate) struct App {
     /// V0.19 零件庫 UI 狀態（面板開關、納入/編輯/重新匯入對話框）
     pub(crate) parts: parts_library::PartsLibraryState,
     /// 螺紋孔 UI 狀態（命名規格面板、待鑽工具、規格對話框）
-    pub(crate) holes: holes::HoleState,
+    pub(super) holes: holes::HoleState,
     /// 共用孔 UI 狀態（零件庫草圖外型、待挖工具、擷取對話框）
-    pub(crate) shared: shared_holes::SharedHoleState,
+    pub(super) shared: shared_holes::SharedHoleState,
     /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
     pub(crate) step_parsing: bool,
     pub(crate) svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
@@ -288,7 +288,7 @@ pub(crate) struct App {
     pub(crate) pick_filter: PickFilter,
     pub(crate) sub_sel: Option<SubSelection>,
     /// 3D 點選的螺紋孔（宿主同時是唯一選取，見 hole_pick.rs）。
-    pub(crate) picked_hole: Option<hole_pick::PickedHole>,
+    pub(super) picked_hole: Option<hole_pick::PickedHole>,
     pub(super) hole_props: side_panels::HolePropsState,
     pub(crate) hover_sub: Option<HoverSub>,
     /// 打孔／共用孔／面貼齊時游標下的面特徵吸附點（0.24.1，見 face_snap.rs）。

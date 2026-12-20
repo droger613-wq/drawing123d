@@ -13,6 +13,7 @@ use crate::analysis_ui::{AnalysisCore, AnalysisCtx, AnalysisExit};
 use crate::modeling_ui::{ModelingCore, ModelingCtx, ModelingExit};
 use crate::library_panel::{DefEvent, DefRow, DefTexts, DefView, LibraryExit};
 use crate::material_library::{MatlibCore, MatlibCtx, MatlibExit};
+use crate::holes::{HolesCore, HolesCtx, HolesExit};
 use crate::side_panels::{HolePropsCore, HolePropsCtx, HolePropsExit};
 use crate::update::{UpdateCore, UpdateCtx, UpdateExit};
 
@@ -456,5 +457,300 @@ impl App {
     #[cfg(test)]
     pub(crate) fn hole_props_for_tests(&mut self) -> &mut crate::side_panels::HolePropsState {
         &mut self.hole_props
+    }
+
+    // ---------- 螺紋孔／共用孔／點選孔 ----------
+
+    // 三份狀態欄位已收緊 pub(super)：領域外只剩這裡的入口與
+    // 開關／待鑽旗標介面，狀態存取被編譯器擋在 adapter 之外。
+    pub(crate) fn holes_open(&self) -> bool {
+        self.holes.open
+    }
+
+    pub(crate) fn shared_open(&self) -> bool {
+        self.shared.open
+    }
+
+    pub(crate) fn holes_armed(&self) -> bool {
+        self.holes.armed
+    }
+
+    pub(crate) fn shared_armed(&self) -> bool {
+        self.shared.armed
+    }
+
+    pub(crate) fn set_holes_open(&mut self, open: bool) {
+        self.holes.open = open;
+    }
+
+    pub(crate) fn set_shared_open(&mut self, open: bool) {
+        self.shared.open = open;
+    }
+
+    pub(crate) fn toggle_holes_window(&mut self) {
+        self.holes.open = !self.holes.open;
+    }
+
+    pub(crate) fn toggle_shared_window(&mut self) {
+        self.shared.open = !self.shared.open;
+    }
+
+    pub(crate) fn disarm_hole_tools(&mut self) {
+        self.holes.armed = false;
+        self.shared.armed = false;
+    }
+
+    pub(crate) fn clear_picked_hole(&mut self) {
+        self.picked_hole = None;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn picked_hole_for_tests(
+        &self,
+    ) -> &Option<crate::hole_pick::PickedHole> {
+        &self.picked_hole
+    }
+
+    fn run_holes_once<R>(
+        &mut self,
+        with_thickness: bool,
+        f: impl FnOnce(&mut HolesCtx<'_>) -> R,
+    ) -> (R, Vec<HolesExit>) {
+        // 選取宿主厚度估計只在規格對話框／控制區需要（建議圈數），
+        // 每幀 validate 不算，成本與原版一致。
+        let selected_thickness = if with_thickness && !self.session.selection.is_empty() {
+            self.bbox_for_ids(Some(&self.session.selection)).and_then(|bbox| {
+                let extent = (0..3)
+                    .map(|i| bbox.max[i] - bbox.min[i])
+                    .filter(|e| e.is_finite() && *e > 0.0)
+                    .fold(f64::INFINITY, f64::min);
+                extent.is_finite().then_some(extent)
+            })
+        } else {
+            None
+        };
+        let unit = self.unit();
+        let status_err = self.status_is_err();
+        let shared_editing = self
+            .shared_hole_editing()
+            .map(|(id, name)| (id.to_owned(), name.to_owned()));
+        let explode_target = self.explode_edit_target();
+        let explode_percent = self.explode_percent();
+        let mut exits: Vec<HolesExit> = Vec::new();
+        let result = {
+            let mut ctx = HolesCtx {
+                holes: &mut self.holes,
+                shared: &mut self.shared,
+                picked: &mut self.picked_hole,
+                core: HolesCore {
+                    doc: &self.session.doc,
+                    selection: &self.session.selection,
+                    i18n: &self.i18n,
+                    unit,
+                    doc_rev: self.doc_rev,
+                    status_err,
+                    shared_editing,
+                    sketch_active: self.sketch_session.is_some(),
+                    feature_active: self.feature_session.is_some(),
+                    sub_sel_present: self.sub_sel.is_some(),
+                    selected_instance: self.assembly.selected_instance.clone(),
+                    explode_target,
+                    explode_percent,
+                    anim: &self.anim,
+                    camera: &self.camera,
+                    selected_thickness,
+                },
+                exits: &mut exits,
+            };
+            f(&mut ctx)
+        };
+        (result, exits)
+    }
+
+    fn with_holes_ctx<R>(&mut self, f: impl FnOnce(&mut HolesCtx<'_>) -> R) -> R {
+        self.with_holes_ctx_thickness(false, f)
+    }
+
+    fn with_holes_ctx_thickness<R>(
+        &mut self,
+        with_thickness: bool,
+        f: impl FnOnce(&mut HolesCtx<'_>) -> R,
+    ) -> R {
+        let (result, exits) = self.run_holes_once(with_thickness, f);
+        // 出口用佇列依序處理；ExecThen 執行後以新 core 回呼收尾，
+        // 收尾產生的出口排在剩餘出口之前，與原遞迴版順序一致。
+        let mut pending: Vec<HolesExit> = exits.into_iter().rev().collect();
+        while let Some(exit) = pending.pop() {
+            match exit {
+                HolesExit::SetOk(msg) => self.set_ok(msg),
+                HolesExit::SetErr(msg) => self.set_err(msg),
+                HolesExit::Exec(cmd) => self.exec(cmd),
+                HolesExit::ExecThen(cmd, after) => {
+                    self.exec(cmd);
+                    let rev_after = self.doc_rev;
+                    let (_, finish_exits) =
+                        self.run_holes_once(false, |c| c.holes_after(after, rev_after));
+                    pending.extend(finish_exits.into_iter().rev());
+                }
+                HolesExit::SelectAssemblyInstance(aid, iid) => {
+                    self.select_assembly_instance(aid, iid)
+                }
+                HolesExit::SelectHost(id) => {
+                    *self.selection_mut() = vec![id];
+                    self.clear_selected_instance();
+                    self.sub_sel = None;
+                }
+                HolesExit::ToggleSelect(id) => self.toggle_select(&id, false),
+                HolesExit::ClearSelectedInstance => self.clear_selected_instance(),
+                HolesExit::ClearSubSel => self.sub_sel = None,
+                HolesExit::PickDefUse {
+                    assembly_id,
+                    instance_id,
+                    select_id,
+                    focus_id,
+                    label,
+                    msg_key,
+                    now_sec,
+                } => self.pick_def_use(
+                    assembly_id.as_deref(),
+                    instance_id.as_deref(),
+                    select_id.as_deref(),
+                    focus_id.as_deref(),
+                    &label,
+                    msg_key,
+                    now_sec,
+                ),
+                HolesExit::EnterSketch(id, now_sec) => self.enter_sketch_by_id(&id, now_sec),
+                HolesExit::ClearSketchSession => self.sketch_session = None,
+                HolesExit::InspectorResync => self.inspector.force_resync(),
+                HolesExit::CloseParts => self.parts.open = false,
+                HolesExit::ShowExploded => self.show_exploded = true,
+            }
+        }
+        result
+    }
+
+    pub(crate) fn holes_dialog_open(&self) -> bool {
+        self.holes.dialog_open()
+    }
+
+    pub(crate) fn validate_hole_state(&mut self) {
+        self.with_holes_ctx(|c| c.validate_hole_state());
+    }
+
+    pub(crate) fn cancel_hole_tool(&mut self) -> bool {
+        self.with_holes_ctx(|c| c.cancel_hole_tool())
+    }
+
+    pub(crate) fn open_add_hole_spec_dialog(&mut self) {
+        self.with_holes_ctx(|c| c.open_add_hole_spec_dialog());
+    }
+
+    pub(crate) fn hole_spec_dialog_ui(&mut self, ctx: &egui::Context) {
+        self.with_holes_ctx_thickness(true, |c| c.hole_spec_dialog_ui(ctx));
+    }
+
+    pub(crate) fn holes_panel_ui(&mut self, ui: &mut egui::Ui, view: DefView) {
+        self.with_holes_ctx_thickness(true, |c| c.holes_panel_ui(ui, view));
+    }
+
+    pub(crate) fn hole_controls_ui(&mut self, ui: &mut egui::Ui) {
+        self.with_holes_ctx_thickness(true, |c| c.hole_controls_ui(ui));
+    }
+
+    pub(crate) fn hole_click(&mut self, hit: viewport::PickHit) {
+        self.with_holes_ctx(|c| c.hole_click(hit));
+    }
+
+    pub(crate) fn shared_dialog_open(&self) -> bool {
+        self.shared.dialog_open()
+    }
+
+    pub(crate) fn validate_shared_hole_state(&mut self) {
+        self.with_holes_ctx(|c| c.validate_shared_hole_state());
+    }
+
+    pub(crate) fn cancel_shared_hole_tool(&mut self) -> bool {
+        self.with_holes_ctx(|c| c.cancel_shared_hole_tool())
+    }
+
+    pub(crate) fn shared_dialog_ui(&mut self, ctx: &egui::Context) {
+        self.with_holes_ctx(|c| c.shared_dialog_ui(ctx));
+    }
+
+    pub(crate) fn shared_holes_window_ui(&mut self, ui: &mut egui::Ui, view: DefView) {
+        self.with_holes_ctx(|c| c.shared_holes_window_ui(ui, view));
+    }
+
+    pub(crate) fn shared_hole_click(&mut self, hit: viewport::PickHit) {
+        self.with_holes_ctx(|c| c.shared_hole_click(hit));
+    }
+
+    pub(crate) fn shared_hole_edit_banner_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        self.with_holes_ctx(|c| c.shared_hole_edit_banner_ui(ctx, stage));
+    }
+
+    pub(crate) fn hole_target_for_pick(
+        &self,
+        top_id: &str,
+        solid_id: &str,
+    ) -> Option<(doc::HoleTarget, String)> {
+        crate::hole_pick::hole_target_for_pick(&self.session.doc, top_id, solid_id)
+    }
+
+    pub(crate) fn display_world(
+        &self,
+        top_id: &str,
+        solid_id: &str,
+    ) -> Option<glam::DMat4> {
+        crate::hole_pick::display_world(
+            &self.session.doc,
+            &self.anim,
+            self.explode_percent(),
+            top_id,
+            solid_id,
+        )
+    }
+
+    pub(crate) fn pick_hole(
+        &self,
+        hit: &viewport::PickHit,
+        world_per_px: f32,
+    ) -> Option<crate::hole_pick::PickedHole> {
+        crate::hole_pick::pick_hole(
+            &self.session.doc,
+            &self.anim,
+            self.explode_percent(),
+            hit,
+            world_per_px,
+        )
+    }
+
+    pub(crate) fn select_picked_hole(&mut self, picked: crate::hole_pick::PickedHole) {
+        self.with_holes_ctx(|c| c.select_picked_hole(picked));
+    }
+
+    pub(crate) fn picked_hole_feature(&self) -> Option<(doc::HoleFeature, usize)> {
+        crate::hole_pick::picked_hole_feature(&self.session.doc, &self.picked_hole)
+    }
+
+    pub(crate) fn hole_host_name(&self, target: &doc::HoleTarget) -> Option<String> {
+        crate::hole_pick::hole_host_name(&self.session.doc, &self.i18n, target)
+    }
+
+    pub(crate) fn validate_picked_hole(&mut self) {
+        self.with_holes_ctx(|c| c.validate_picked_hole());
+    }
+
+    pub(crate) fn picked_hole_overlay_ui(&self, ctx: &egui::Context, stage: egui::Rect) {
+        crate::hole_pick::picked_hole_overlay_ui(
+            &self.session.doc,
+            &self.anim,
+            self.explode_percent(),
+            &self.camera,
+            &self.picked_hole,
+            ctx,
+            stage,
+        );
     }
 }

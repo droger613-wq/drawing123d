@@ -930,8 +930,7 @@ impl App {
         self.mat_live_preview = None;
         self.gizmo.cancel();
         self.clear_selected_instance();
-        self.holes.armed = false;
-        self.shared.armed = false;
+        self.disarm_hole_tools();
         self.inspector.force_resync();
     }
 

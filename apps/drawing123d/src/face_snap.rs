@@ -38,8 +38,8 @@ fn kind_key(kind: FaceSnapKind) -> &'static str {
 impl App {
     /// 需要在游標移動時算面吸附點的工具：打孔、共用孔、文字定位（待定位與面板開啟中）、草圖待選面。
     pub(crate) fn face_snap_hover_wanted(&self) -> bool {
-        self.holes.armed
-            || self.shared.armed
+        self.holes_armed()
+            || self.shared_armed()
             || matches!(self.input.armed, Some(crate::input::Armed::Text | crate::input::Armed::SketchPlane(_)))
             || matches!(self.feature_session.as_ref().map(|f| &f.kind), Some(crate::feature_ctrl::FeatureKind::TextExtrude { .. }))
     }
