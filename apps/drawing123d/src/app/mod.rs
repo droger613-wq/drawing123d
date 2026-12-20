@@ -4,6 +4,9 @@
 //! 不要再貼整包 root import，否則 warning 噪音會掩蓋真正的未用相依。
 //! session 欄位只在 app 模組內可見：外部模組讀文件/選取走 App 介面、
 //! 改文件走 exec() 送 Command，Undo 邊界才不會被繞過。
+//! i18n/status/unit 欄位同理只在 app 模組內可見：外部取字走 tr/lang、
+//! 狀態列走 set_ok/set_err、單位走 unit/unit_rev，中英文字與單位
+//! 顯示只有一個入口，邊界由編譯器強制。
 
 mod feature;
 mod files;
