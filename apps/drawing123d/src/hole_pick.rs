@@ -640,7 +640,7 @@ mod tests {
         }
         let _ = harness.get_by_label_contains("這個規格共 4 顆孔使用");
         // 沒選孔時屬性面板不出現
-        harness.state_mut().picked_hole = None;
+        harness.state_mut().clear_picked_hole();
         harness.run();
         assert!(harness.query_by_label("只改這顆").is_none());
     }
