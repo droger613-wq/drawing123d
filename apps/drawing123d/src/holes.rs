@@ -295,6 +295,9 @@ fn spec_combo(
 /// 單位，加上 adapter 先蒸餾好的編輯中旗標、選取實例、爆炸目標／
 /// 百分比、選取宿主厚度估計。anim／camera 只讀借用（顯示世界矩陣
 /// 與孔圈投影用），領域不碰 App 其他欄位。
+// 為什麼三檔共用一個 context：螺紋孔與共用孔待鑽互斥、擷取後
+// 直接待挖、編輯草圖同時解除兩邊待鑽，跨狀態動作本來就綁在一起；
+// 分三個 context 只會把這些動作變成出口繞一圈。
 pub(crate) struct HolesCore<'a> {
     pub(crate) doc: &'a Doc,
     pub(crate) selection: &'a [String],
@@ -478,6 +481,9 @@ impl<'a> HolesCtx<'a> {
 
     /// `ExecThen` 收尾分派：adapter exec 後以新 core 呼叫，
     /// `rev_after` 是執行後的 doc_rev。
+    // 為什麼不用「出口全排隊、最後才 exec」：存檔失敗要保留對話框、
+    // 擷取成功要接著待挖，收尾必須看到 exec 結果；ExecThen 讓
+    // adapter 先 exec 再以新 core 回呼，時序與單筆 Undo 不變。
     pub(crate) fn holes_after(&mut self, after: HolesAfter, rev_after: u64) {
         match after {
             HolesAfter::HoleSpecSaved(d, rev_before) => {

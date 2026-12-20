@@ -180,6 +180,9 @@ pub(crate) fn collect_shared_hole_uses(
     out
 }
 
+// 共用孔與螺紋孔共用 HolesCtx（定義在 holes.rs）：待挖／待鑽
+// 互斥與編輯草圖的跨狀態收尾直接在 context 內完成，文件指令
+// 與選取同步走出口佇列。
 impl<'a> HolesCtx<'a> {
 
     /// 選定共用孔失效時（刪除、復原、開新檔）修回有效值；
