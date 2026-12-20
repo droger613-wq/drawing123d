@@ -4,7 +4,7 @@
 //! （不能用的約束灰掉不消失）與把選取組合翻成可用動作。
 
 use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Ui};
-use geom::sketch::{dist2, entity_id};
+use geom::sketch::dist2;
 use geom::sketch_constraints::{SketchConstraint};
 use geom::{SketchEntity};
 use i18n::I18n;
