@@ -27,7 +27,7 @@ struct ClipRowEvents {
 
 impl App {
     pub(crate) fn anim_zh(&self) -> bool {
-        self.i18n.current_lang() == "zh-TW"
+        self.lang() == "zh-TW"
     }
 
     /// 執行規劃好的動畫指令；規劃失敗時顯示原因。

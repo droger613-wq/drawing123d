@@ -235,7 +235,7 @@ impl App {
         }
         if self.doc().flatten(false).is_empty() {
             self.arrange = None;
-            self.set_err(self.i18n.t("err.pattern.need_items").to_owned());
+            self.set_err(self.tr("err.pattern.need_items").to_owned());
             return;
         }
         let ids: Vec<String> = self.selection().iter().filter(|id| self.doc().get(id).is_some()).cloned().collect();
@@ -301,7 +301,7 @@ impl App {
     /// 即時預覽：各來源物體要多畫的複本變換。
     pub(crate) fn pattern_preview(&self) -> Vec<(String, Vec<DMat4>)> {
         let Some(t) = self.pattern_tool() else { return Vec::new() };
-        let Ok(matrices) = t.matrices(&self.i18n) else { return Vec::new() };
+        let Ok(matrices) = t.matrices(self.i18n()) else { return Vec::new() };
         t.ids.iter().map(|id| (id.clone(), matrices.clone())).collect()
     }
 
@@ -329,7 +329,7 @@ impl App {
         if kind == PatKind::Mirror {
             let hit = pick_scene_solid(orig, dir, &self.collect_solid_pick_targets());
             let Some(hit) = hit.filter(|h| h.planar) else {
-                self.set_err(self.i18n.t("err.pattern.need_plane").to_owned());
+                self.set_err(self.tr("err.pattern.need_plane").to_owned());
                 return;
             };
             if let Some(t) = self.pattern_tool_mut() {
@@ -341,7 +341,7 @@ impl App {
         }
         let Some(hit) = self.pattern_line_under(kind == PatKind::Path, orig, dir, x, y, w, h) else {
             if kind == PatKind::Path {
-                self.set_err(self.i18n.t("err.pattern.need_path").to_owned());
+                self.set_err(self.tr("err.pattern.need_path").to_owned());
             }
             return;
         };
@@ -362,19 +362,19 @@ impl App {
         if kind == PatKind::Circ {
             let axis = circle.map(|(c, n)| (p64(c), p64(n))).or_else(|| straight.map(|(a, b)| (p64(a), p64(b - a))));
             let Some(axis) = axis else {
-                self.set_err(self.i18n.t("err.pattern.need_axis").to_owned());
+                self.set_err(self.tr("err.pattern.need_axis").to_owned());
                 return;
             };
             t.axis = Some(axis);
         } else {
             let Some((a, b)) = straight else {
-                self.set_err(self.i18n.t("err.pattern.need_line").to_owned());
+                self.set_err(self.tr("err.pattern.need_line").to_owned());
                 return;
             };
             let d = (b - a).normalize().as_dvec3();
             match t.dirs.len() {
                 1 if d.dot(DVec3::from_array(t.dirs[0])).abs() > 0.999 => {
-                    self.set_err(self.i18n.t("err.pattern.dir_same").to_owned());
+                    self.set_err(self.tr("err.pattern.dir_same").to_owned());
                     return;
                 }
                 1 => t.dirs.push(d.to_array()),
@@ -388,7 +388,7 @@ impl App {
     /// 路徑起點取離來源物體較近的那一端。
     fn pattern_set_path(&mut self, mut points: Vec<Vec3>) {
         if points.len() < 2 {
-            self.set_err(self.i18n.t("err.pattern.path_short").to_owned());
+            self.set_err(self.tr("err.pattern.path_short").to_owned());
             return;
         }
         let Some(ids) = self.pattern_tool().map(|t| t.ids.clone()) else { return };
@@ -420,15 +420,15 @@ impl App {
 
     pub(crate) fn pattern_commit(&mut self) {
         let Some(t) = self.pattern_tool() else { return };
-        match t.matrices(&self.i18n) {
-            Ok(m) if m.is_empty() => self.set_err(self.i18n.t("err.pattern.count_min").to_owned()),
+        match t.matrices(self.i18n()) {
+            Ok(m) if m.is_empty() => self.set_err(self.tr("err.pattern.count_min").to_owned()),
             Ok(_) => {
                 let (ids, Some(pattern)) = (t.ids.clone(), t.spec()) else { return };
                 self.arrange = None;
                 self.exec(Command::Pattern { ids, pattern });
             }
             Err(_) if t.spec().is_none() || t.ids.is_empty() => {
-                let msg = self.i18n.t(t.missing_key()).to_owned();
+                let msg = self.tr(t.missing_key()).to_owned();
                 self.set_err(msg);
             }
             Err(e) => self.set_err(e),
@@ -475,11 +475,11 @@ impl App {
     }
 
     pub(crate) fn pattern_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
-        let preview = self.pattern_tool().map(|t| t.matrices(&self.i18n));
+        let preview = self.pattern_tool().map(|t| t.matrices(self.i18n()));
         let unit = self.unit();
         let Some(Arrange::Pattern(t)) = &mut self.arrange else { return };
-        if t.unit_rev != self.unit_rev {
-            t.unit_rev = self.unit_rev;
+        if t.unit_rev != self.unit_rev() {
+            t.unit_rev = self.unit_rev();
             for (i, (_, u)) in t.fields().iter().enumerate() {
                 if *u == "mm" {
                     t.bufs[i] = unit.format_mm(t.vals[i]);
@@ -497,13 +497,13 @@ impl App {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
                         icons.paint(ui, r, t.kind.icon(), 1.0);
-                        ui.label(RichText::new(self.i18n.t(t.kind.title_key())).strong().color(TITLE));
+                        ui.label(RichText::new(self.tr(t.kind.title_key())).strong().color(TITLE));
                         for (i, (label, field_unit)) in t.fields().iter().enumerate() {
                             let is_length = *field_unit == "mm";
                             let (committed, r) = if is_length {
-                                num_field_length(ui, self.i18n.t(label), &mut t.bufs[i], 56.0, unit)
+                                num_field_length(ui, self.tr(label), &mut t.bufs[i], 56.0, unit)
                             } else {
-                                num_field_unit(ui, self.i18n.t(label), &mut t.bufs[i], 56.0, field_unit)
+                                num_field_unit(ui, self.tr(label), &mut t.bufs[i], 56.0, field_unit)
                             };
                             // 打字中就更新預覽
                             let typed = r.changed().then(|| {
@@ -525,19 +525,19 @@ impl App {
                             }
                         }
                         ui.add_space(4.0);
-                        ui.label(RichText::new(self.i18n.t(t.hint_key())).size(12.0).weak());
+                        ui.label(RichText::new(self.tr(t.hint_key())).size(12.0).weak());
                         match &preview {
                             Some(Err(e)) if !t.fields().is_empty() => {
-                                let e = crate::core_msg::localize_all(&self.i18n, e);
+                                let e = crate::core_msg::localize_all(self.i18n(), e);
                                 ui.label(RichText::new(e).size(12.0).color(Color32::from_rgb(176, 42, 35)));
                             }
                             Some(Ok(m)) => {
-                                ui.label(RichText::new(self.i18n.t_args("panel.pattern.copies", &[("count", &(m.len() * t.ids.len()).to_string())])).size(12.0));
+                                ui.label(RichText::new(self.tr_args("panel.pattern.copies", &[("count", &(m.len() * t.ids.len()).to_string())])).size(12.0));
                             }
                             _ => {}
                         }
-                        commit |= ui.add_enabled(matches!(&preview, Some(Ok(m)) if !m.is_empty()), egui::Button::new(self.i18n.t("dialog.confirm.ok"))).clicked();
-                        close = ui.button(self.i18n.t("panel.button.cancel")).clicked();
+                        commit |= ui.add_enabled(matches!(&preview, Some(Ok(m)) if !m.is_empty()), egui::Button::new(self.tr("dialog.confirm.ok"))).clicked();
+                        close = ui.button(self.tr("panel.button.cancel")).clicked();
                     });
                 });
             });

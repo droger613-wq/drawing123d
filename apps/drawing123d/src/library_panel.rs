@@ -293,7 +293,7 @@ impl App {
                 .unwrap_or_else(|| host_name.to_owned()),
             (None, None) => focus_id
                 .and_then(|id| self.doc().find(id))
-                .map(|n| crate::panels::node_label(n, &self.i18n))
+                .map(|n| crate::panels::node_label(n, self.i18n()))
                 .unwrap_or_else(|| host_name.to_owned()),
         }
     }

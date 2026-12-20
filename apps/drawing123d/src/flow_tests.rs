@@ -45,8 +45,8 @@ impl Drop for TempDir {
 fn flow_01_new_document_is_empty_and_ready() {
     let app = App::new();
     assert_eq!(object_count(&app), 0);
-    assert!(app.status.contains("就緒"), "狀態列應顯示「就緒」，實際為：{}", app.status);
-    assert!(!app.status_err);
+    assert!(app.status().contains("就緒"), "狀態列應顯示「就緒」，實際為：{}", app.status());
+    assert!(!app.status_is_err());
 }
 
 // ② 放方塊 → 復原 → 重做
@@ -182,7 +182,7 @@ fn flow_nurbs_loft_two_circles() {
 fn flow_nurbs_requires_sketches() {
     let mut app = App::new();
     app.toggle_nurbs(crate::nurbs_ctrl::NurbsKind::Loft);
-    assert!(app.status_err, "沒選草圖時應顯示錯誤");
+    assert!(app.status_is_err(), "沒選草圖時應顯示錯誤");
     assert!(app.arrange.is_none(), "錯誤時不應進入工具");
 }
 
@@ -242,8 +242,8 @@ fn external_three_line_file_adds_language_without_rebuild() {
     )
     .expect("寫入 xx.toml");
     let mut app = App::new();
-    app.i18n = i18n::I18n::with_external_dir("zh-TW", Some(dir.0.clone()));
-    assert!(app.i18n.available_langs().iter().any(|l| l == "xx"), "外部檔應新增 xx 語系");
+    app.replace_i18n_for_tests(i18n::I18n::with_external_dir("zh-TW", Some(dir.0.clone())));
+    assert!(app.available_langs().iter().any(|l| l == "xx"), "外部檔應新增 xx 語系");
 
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1000.0, 600.0))
@@ -263,7 +263,7 @@ fn external_three_line_file_adds_language_without_rebuild() {
     assert!(harness.query_by_label("[xx] Grid snap").is_none(), "未切換前不應出現 xx 文字");
 
     // 同一個執行程序內切換，不重新啟動、不重新編譯
-    harness.state_mut().i18n.set_lang("xx");
+    harness.state_mut().set_lang_for_tests("xx");
     harness.run();
     assert!(harness.query_by_label("[xx] Grid snap").is_some(), "切到 xx 後應顯示外部檔第 1 行");
     assert!(harness.query_by_label("[xx] Angle snap").is_some(), "切到 xx 後應顯示外部檔第 2 行");

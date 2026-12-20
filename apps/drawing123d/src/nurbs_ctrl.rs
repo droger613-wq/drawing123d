@@ -139,7 +139,7 @@ impl App {
         self.arrange = None;
         let ids = self.selection().clone();
         if !ids.iter().all(|id| matches!(self.doc().find(id), Some(SceneNode::Sketch(_)))) {
-            self.set_err(self.i18n.t("err.nurbs.not_sketch").to_owned());
+            self.set_err(self.tr("err.nurbs.not_sketch").to_owned());
             return;
         }
         let (enough, need) = match kind {
@@ -149,7 +149,7 @@ impl App {
             NurbsKind::Edit => (false, "err.nurbs.need_surface"),
         };
         if !enough {
-            self.set_err(self.i18n.t(need).to_owned());
+            self.set_err(self.tr(need).to_owned());
             return;
         }
         if let Err(e) = self.nurbs_sections(kind, &ids) {
@@ -191,7 +191,7 @@ impl App {
             _ => None,
         };
         let Some((id, surface, capped)) = target else {
-            self.set_err(self.i18n.t("err.nurbs.need_surface").to_owned());
+            self.set_err(self.tr("err.nurbs.need_surface").to_owned());
             return;
         };
         let world = self.doc().world_of(&id).unwrap_or(DMat4::IDENTITY);
@@ -219,14 +219,14 @@ impl App {
         ids.iter()
             .map(|id| {
                 let Some(SceneNode::Sketch(sk)) = self.doc().find(id) else {
-                    return Err(self.i18n.t("err.nurbs.not_sketch").to_owned());
+                    return Err(self.tr("err.nurbs.not_sketch").to_owned());
                 };
                 let curve = if matches!(kind, NurbsKind::Sweep | NurbsKind::Loft) {
                     // 掃掠與放樣的草圖可以是多個圖元首尾相接的封閉輪廓（例如矩形的四條線）；旋轉仍只接受一個圖元
                     NurbsCurveData::from_profile_entities(&sk.entities)?
                 } else {
                     let [entity] = sk.entities.as_slice() else {
-                        return Err(self.i18n.t("err.nurbs.one_entity").to_owned());
+                        return Err(self.tr("err.nurbs.one_entity").to_owned());
                     };
                     NurbsCurveData::from_entity(entity)?
                 };
@@ -247,7 +247,7 @@ impl App {
                     .parse::<f64>()
                     .ok()
                     .filter(|d| *d > 0.0 && *d <= 360.0)
-                    .ok_or_else(|| self.i18n.t("err.nurbs.angle").to_owned())?;
+                    .ok_or_else(|| self.tr("err.nurbs.angle").to_owned())?;
                 // 中心與軸都取草圖的世界座標，和曲線的座標系一致
                 let world = self.doc().world_of(&ids[0]).unwrap_or(DMat4::IDENTITY);
                 let center = world.transform_point3(DVec3::ZERO).to_array();
@@ -258,18 +258,18 @@ impl App {
                 let (p, q) = sweep_roles(sections[0].is_closed(), sections[1].is_closed());
                 // 路徑暫時只支援單一圖元：多圖元路徑會變成折線，切線框架沒有驗證過
                 if self.doc().find(&ids[q]).is_some_and(|n| matches!(n, SceneNode::Sketch(sk) if sk.entities.len() != 1)) {
-                    return Err(self.i18n.t("err.nurbs.path_one_entity").to_owned());
+                    return Err(self.tr("err.nurbs.path_one_entity").to_owned());
                 }
                 // 斷面所在的面（草圖的世界座標平面）：路徑只要有一端落在這個面上就算接觸，斷面會移到那一端
                 let world = self.doc().world_of(&ids[p]).unwrap_or(DMat4::IDENTITY);
                 let origin = world.transform_point3(DVec3::ZERO).to_array();
                 let normal = world.transform_vector3(DVec3::Z).to_array();
                 let (profile, path) = geom::nurbs::attach_sweep(&sections[p], &sections[q], origin, normal, SWEEP_TOUCH_TOL)
-                    .map_err(|_| self.i18n.t("err.nurbs.path_not_touching").to_owned())?;
+                    .map_err(|_| self.tr("err.nurbs.path_not_touching").to_owned())?;
                 nurbs::sweep(&profile, &path)
             }
             // 編輯工具不經過草圖建曲面（不會走到這裡）
-            NurbsKind::Edit => Err(self.i18n.t("err.nurbs.need_surface").to_owned()),
+            NurbsKind::Edit => Err(self.tr("err.nurbs.need_surface").to_owned()),
         }
     }
 
@@ -534,7 +534,7 @@ impl App {
         let Some((i, j)) = self.nurbs_pick(t, &surface, x, y, w, h, false) else { return };
         let movable = movable_group(&surface, t.capped, i, j).is_some();
         let coords = coord_strings(&surface, i, j, self.unit());
-        let locked = self.i18n.t("err.nurbs.locked_point").to_owned();
+        let locked = self.tr("err.nurbs.locked_point").to_owned();
         let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
         if movable {
             t.selected = Some((i, j));
@@ -555,7 +555,7 @@ impl App {
         let values = match parsed {
             Ok(v) => v,
             Err(()) => {
-                let msg = self.i18n.t("err.nurbs.bad_coord").to_owned();
+                let msg = self.tr("err.nurbs.bad_coord").to_owned();
                 if let Some(Arrange::Nurbs(t)) = &mut self.arrange {
                     t.error = Some(msg);
                 }
@@ -607,7 +607,7 @@ impl App {
     /// 自由曲面工具的下方面板：種類專用的設定、封口勾選、錯誤、建立（或完成）與取消。
     pub(crate) fn nurbs_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let Some(Arrange::Nurbs(mut t)) = self.arrange.take() else { return };
-        let i18n = &self.i18n;
+        let i18n = self.i18n();
         let (mut create, mut cancel, mut changed, mut done, mut apply) = (false, false, false, false, false);
         let can_cap = t.surface.as_ref().is_some_and(|s| s.can_cap());
         let editing = t.kind == NurbsKind::Edit;

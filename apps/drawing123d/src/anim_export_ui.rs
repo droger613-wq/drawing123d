@@ -36,7 +36,7 @@ impl App {
             .iter()
             .map(|c| (c.id.clone(), c.name.clone(), true))
             .collect();
-        let lang = ViewerLang::from_code(self.i18n.current_lang());
+        let lang = ViewerLang::from_code(self.lang());
         let style = if self.display_mode == DisplayMode::RenderPreview {
             ViewerStyle::Render
         } else {
@@ -53,12 +53,12 @@ impl App {
     }
 
     pub(crate) fn anim_export_dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(d) = &mut self.anim_export_dialog else {
+        let Some(mut d) = self.anim_export_dialog.take() else {
             return;
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let i18n = &self.i18n;
+        let i18n = self.i18n();
         egui::Modal::new(egui::Id::unique("anim_export_dialog")).show(ctx, |ui| {
             ui.set_width(400.0);
             let (title, note) = if d.html {
@@ -132,9 +132,11 @@ impl App {
             });
         });
         if cancel {
-            self.anim_export_dialog = None;
-        } else if confirm && let Some(d) = self.anim_export_dialog.take() {
+            // 對話框已 take 出來，丟棄即關閉
+        } else if confirm {
             self.run_anim_export(d);
+        } else {
+            self.anim_export_dialog = Some(d);
         }
     }
 
@@ -276,12 +278,12 @@ pub(crate) mod tests {
     fn wait_export(app: &mut App) {
         let ctx = egui::Context::default();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while !app.status.contains("已匯出") {
-            assert!(!app.status_err, "{}", app.status);
+        while !app.status().contains("已匯出") {
+            assert!(!app.status_is_err(), "{}", app.status());
             assert!(
                 std::time::Instant::now() < deadline,
                 "等待匯出逾時：{}",
-                app.status
+                app.status()
             );
             app.poll_worker(&ctx);
             std::thread::sleep(std::time::Duration::from_millis(30));
@@ -310,7 +312,7 @@ pub(crate) mod tests {
         // 預設一般模式（顯示模式非渲染預覽）→ style normal 寫進設定
         assert!(html.contains("\"style\":\"normal\""), "匯出樣式跟對話框選擇");
 
-        app.status.clear();
+        app.clear_status();
         app.open_anim_export(false, Some(dir.join("a.glb")));
         let d = app.anim_export_dialog.take().unwrap();
         app.run_anim_export(d);
@@ -318,7 +320,7 @@ pub(crate) mod tests {
         let glb = std::fs::read(dir.join("a.glb")).unwrap();
         assert!(String::from_utf8_lossy(&glb).contains("\"animations\""));
 
-        app.status.clear();
+        app.clear_status();
         app.open_anim_export(false, Some(dir.join("s.glb")));
         let mut d = app.anim_export_dialog.take().unwrap();
         d.clips.iter_mut().for_each(|c| c.2 = false);

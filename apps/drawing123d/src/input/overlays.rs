@@ -113,7 +113,7 @@ impl App {
         };
         let take_focus = std::mem::take(&mut dim.take_focus);
         let (mut enter, mut cancel) = (false, false);
-        let i18n = &self.i18n;
+        let i18n = self.i18n();
         egui::Area::new(Id::unique("sketch_dims"))
             .order(Order::Foreground)
             .fixed_pos(stage.min + vec2(screen[0] + 18.0, screen[1] + 22.0))
@@ -215,7 +215,7 @@ impl App {
                     kind: SketchSnapKind::Free,
                 });
                 // 輸入值是精確座標：容差給 0，避免被吸到起點
-                let action = ss.on_click(&sk, 0.0, &self.i18n, false);
+                let action = ss.on_click(&sk, 0.0, self.i18n(), false);
                 self.apply_sketch_action(sid, action);
             }
         } else {
@@ -229,18 +229,18 @@ impl App {
         if let Some(p) = &self.panels.place {
             return Some(self.tr_args(
                 "panel.hint.place_cursor",
-                &[("name", self.i18n.t(p.kind.label_key()))],
+                &[("name", self.tr(p.kind.label_key()))],
             ));
         }
         if let Some(a) = self.input.armed {
-            return Some(a.prompt(&self.i18n).to_owned());
+            return Some(a.prompt(self.i18n()).to_owned());
         }
         if let Some(h) = self.arrange_cursor_hint() {
             return Some(h.to_owned());
         }
         if let Some(ss) = &self.sketch_session {
             return (ss.tool != SketchTool::Select)
-                .then(|| ss.tool.hint(ss.hint_step(), &self.i18n).to_owned());
+                .then(|| ss.tool.hint(ss.hint_step(), self.i18n()).to_owned());
         }
         if let Some(fs) = &self.feature_session {
             let key = match fs.kind {

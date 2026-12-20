@@ -27,7 +27,7 @@ impl App {
             return;
         }
         let ids = self.selection().clone();
-        let rev = self.doc_rev ^ self.unit_rev.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let rev = self.doc_rev ^ self.unit_rev().wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let stale = self
             .panels
             .scale
@@ -60,21 +60,21 @@ impl App {
         let (mut apply, mut cancel) = (false, false);
         let focus = std::mem::take(&mut s.focus);
         bottom_area(ctx, "scale_panel", stage, |ui| {
-            panel_title(ui, icons, "scale", self.i18n.t("tool.ctx_scale.label"));
+            panel_title(ui, icons, "scale", self.tr("tool.ctx_scale.label"));
             let before = s.uniform;
             egui::ComboBox::from_id_salt("scale_mode")
                 .selected_text(if s.uniform {
-                    self.i18n.t("panel.scale.uniform")
+                    self.tr("panel.scale.uniform")
                 } else {
-                    self.i18n.t("panel.scale.nonuniform")
+                    self.tr("panel.scale.nonuniform")
                 })
                 .width(70.0)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut s.uniform, true, self.i18n.t("panel.scale.uniform"));
+                    ui.selectable_value(&mut s.uniform, true, self.tr("panel.scale.uniform"));
                     ui.selectable_value(
                         &mut s.uniform,
                         false,
-                        self.i18n.t("panel.scale.nonuniform"),
+                        self.tr("panel.scale.nonuniform"),
                     );
                 });
             if before != s.uniform {
@@ -90,10 +90,9 @@ impl App {
                     let mut changed = None;
                     ui.horizontal(|ui| {
                         ui.label(if s.uniform {
-                            self.i18n.t("panel.scale.factor").to_owned()
+                            self.tr("panel.scale.factor").to_owned()
                         } else {
-                            self.i18n
-                                .t_args("panel.scale.axis_factor", &[("axis", ["X", "Y", "Z"][a])])
+                            self.tr_args("panel.scale.axis_factor", &[("axis", ["X", "Y", "Z"][a])])
                         });
                         let (v, r) = live_field(ui, &mut s.factor_bufs[a], 52.0, focus && n == 0);
                         if let Some(v) = v.filter(|v| *v > 0.0) {
@@ -102,7 +101,7 @@ impl App {
                         apply |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     });
                     ui.horizontal(|ui| {
-                        ui.label(self.i18n.t([
+                        ui.label(self.tr([
                             "panel.scale.len_x",
                             "panel.scale.len_y",
                             "panel.scale.len_z",
@@ -131,7 +130,7 @@ impl App {
             }
             hint_text(
                 ui,
-                self.i18n.t_args(
+                self.tr_args(
                     "panel.scale.orig_size",
                     &[
                         ("x", &self.unit().format_mm(s.size[0])),
@@ -144,12 +143,12 @@ impl App {
             apply |= ui
                 .add(
                     egui::Button::new(
-                        RichText::new(self.i18n.t("panel.button.apply")).color(Color32::WHITE),
+                        RichText::new(self.tr("panel.button.apply")).color(Color32::WHITE),
                     )
                     .fill(Color32::from_rgb(47, 116, 208)),
                 )
                 .clicked();
-            cancel = ui.button(self.i18n.t("panel.button.cancel")).clicked();
+            cancel = ui.button(self.tr("panel.button.cancel")).clicked();
         });
         self.panels.scale_uniform_off = !s.uniform;
         cancel |= ctx.input(|i| i.key_pressed(egui::Key::Escape));

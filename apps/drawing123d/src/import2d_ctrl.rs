@@ -57,7 +57,7 @@ impl App {
         self.sub_sel = None;
         self.gizmo.cancel();
         let [w, h] = r.size;
-        let (ws, hs, reason) = (format!("{w:.1}"), format!("{h:.1}"), crate::core_msg::localize_all(&self.i18n, &r.reason));
+        let (ws, hs, reason) = (format!("{w:.1}"), format!("{h:.1}"), crate::core_msg::localize_all(self.i18n(), &r.reason));
         let message = self.tr_args("msg.import2d.done", &[("file", file), ("w", &ws), ("h", &hs), ("reason", &reason)]);
         let rev = self.doc_rev;
         let contours = r.face.then_some(r.contours);
@@ -83,34 +83,34 @@ impl App {
         let before = d.source;
         egui::Modal::new(egui::Id::unique("svg_source_dialog")).show(ctx, |ui| {
             ui.set_width(460.0);
-            ui.label(RichText::new(self.i18n.t("dialog.svg_source.title")).strong().size(15.0));
-            ui.label(RichText::new(self.i18n.t_args("dialog.svg_source.prompt", &[("file", &d.file)])).size(12.0));
+            ui.label(RichText::new(self.tr("dialog.svg_source.title")).strong().size(15.0));
+            ui.label(RichText::new(self.tr_args("dialog.svg_source.prompt", &[("file", &d.file)])).size(12.0));
             match &d.parsed {
                 Ok(r) => {
                     let (w, h) = (format!("{:.2}", r.size[0]), format!("{:.2}", r.size[1]));
                     let (closed, open) = (r.closed_count.to_string(), r.open_count.to_string());
-                    let text = self.i18n.t_args(
+                    let text = self.tr_args(
                         "dialog.svg_source.preview",
                         &[("w", &w), ("h", &h), ("closed", &closed), ("open", &open)],
                     );
                     ui.label(RichText::new(text).strong().size(12.5).color(LIGHT_CAD.accent));
                 }
                 Err(e) => {
-                    let e = crate::core_msg::localize_all(&self.i18n, e);
+                    let e = crate::core_msg::localize_all(self.i18n(), e);
                     ui.label(RichText::new(e).size(12.5).color(egui::Color32::from_rgb(190, 40, 40)));
                 }
             }
             ui.add_space(4.0);
             for (source, title, sub) in SOURCES {
-                ui.radio_value(&mut d.source, source, self.i18n.t(title));
-                ui.indent(title, |ui| ui.label(RichText::new(self.i18n.t(sub)).size(11.0).color(LIGHT_CAD.muted)));
+                ui.radio_value(&mut d.source, source, self.tr(title));
+                ui.indent(title, |ui| ui.label(RichText::new(self.tr(sub)).size(11.0).color(LIGHT_CAD.muted)));
             }
             ui.add_space(4.0);
-            ui.label(RichText::new(self.i18n.t("dialog.svg_source.note")).size(11.0).color(LIGHT_CAD.muted));
+            ui.label(RichText::new(self.tr("dialog.svg_source.note")).size(11.0).color(LIGHT_CAD.muted));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                confirm |= ui.add_enabled(d.parsed.is_ok(), egui::Button::new(self.i18n.t("dialog.confirm.ok"))).clicked();
-                cancel |= ui.button(self.i18n.t("dialog.confirm.cancel")).clicked();
+                confirm |= ui.add_enabled(d.parsed.is_ok(), egui::Button::new(self.tr("dialog.confirm.ok"))).clicked();
+                cancel |= ui.button(self.tr("dialog.confirm.cancel")).clicked();
             });
         });
         if d.source != before {
@@ -118,7 +118,7 @@ impl App {
         }
         if cancel {
             self.svg_dialog = None;
-            self.set_ok(self.i18n.t("msg.import2d.cancelled").to_owned());
+            self.set_ok(self.tr("msg.import2d.cancelled").to_owned());
         } else if confirm
             && d.parsed.is_ok()
             && let Some(Svg2dDialog { file, name, parsed: Ok(r), .. }) = self.svg_dialog.take()

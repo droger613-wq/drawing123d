@@ -604,7 +604,7 @@ impl App {
                         ui.horizontal(|ui| {
                             let (g, _) = num_field_length(
                                 ui,
-                                self.i18n.t("panel.snap.grid"),
+                                self.tr("panel.snap.grid"),
                                 &mut self.snap_grid_buf,
                                 44.0,
                                 unit,
@@ -617,7 +617,7 @@ impl App {
                             ui.add_space(6.0);
                             let (a, _) = num_field_unit(
                                 ui,
-                                self.i18n.t("panel.snap.angle"),
+                                self.tr("panel.snap.angle"),
                                 &mut self.snap_angle_buf,
                                 40.0,
                                 "°",

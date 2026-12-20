@@ -17,7 +17,7 @@ impl App {
                 points
                     .last()
                     .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)),
-                self.i18n.t_args(
+                self.tr_args(
                     "panel.sel.edge_count",
                     &[("count", &edges.len().to_string())],
                 ),
@@ -25,7 +25,7 @@ impl App {
             ),
             Some(SubSelection::Vertex { point, .. }) => (
                 Some(*point),
-                self.i18n.t_args(
+                self.tr_args(
                     "panel.sel.point",
                     &[
                         ("x", &format!("{:.2}", point.x)),
@@ -90,7 +90,7 @@ impl App {
                                 let enabled = has_edges || act == Act::EdgeTweak;
                                 let tile = Tile {
                                     icon,
-                                    label: self.i18n.t(label),
+                                    label: self.tr(label),
                                     caret: false,
                                     active: false,
                                     enabled,
@@ -98,7 +98,7 @@ impl App {
                                     min_width: m.tile_min_width + 4.0,
                                     font_size: m.font_size,
                                 };
-                                let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(tip));
+                                let r = tool_tile(ui, icons, tile).on_hover_text(self.tr(tip));
                                 if r.clicked() {
                                     fired = Some((act, r.rect));
                                 }
@@ -134,7 +134,7 @@ impl App {
                             ] {
                                 let tile = Tile {
                                     icon,
-                                    label: self.i18n.t(label),
+                                    label: self.tr(label),
                                     caret: false,
                                     active: false,
                                     enabled: true,
@@ -142,7 +142,7 @@ impl App {
                                     min_width: m.tile_min_width + 4.0,
                                     font_size: m.font_size,
                                 };
-                                let r = tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(tip));
+                                let r = tool_tile(ui, icons, tile).on_hover_text(self.tr(tip));
                                 if r.clicked() {
                                     fired = Some((act, r.rect));
                                 }

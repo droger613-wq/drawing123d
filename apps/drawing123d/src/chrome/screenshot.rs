@@ -146,14 +146,14 @@ impl App {
 
     /// 截圖解析度對話框：寬高可改、預設目前顯示解析度、常用預設。
     fn shot_dialog_ui(&mut self, ctx: &Context) {
-        let Some(d) = &mut self.chrome.shot_dialog else {
+        let Some(mut d) = self.chrome.shot_dialog.take() else {
             return;
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let valid = shot_size_valid(d.width, d.height)
             && (!d.cpu || (d.width <= 4096 && d.height <= 4096 && d.width >= 64 && d.height >= 64));
-        let i18n = &self.i18n;
+        let i18n = self.i18n();
         egui::Modal::new(egui::Id::unique("shot_dialog")).show(ctx, |ui| {
             ui.set_width(400.0);
             ui.label(
@@ -291,17 +291,12 @@ impl App {
                 cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
             });
         });
-        let valid = self.chrome.shot_dialog.as_ref().is_some_and(|d| {
-            shot_size_valid(d.width, d.height)
-                && (!d.cpu
-                    || (d.width <= 4096 && d.height <= 4096 && d.width >= 64 && d.height >= 64))
-        });
+        let valid = shot_size_valid(d.width, d.height)
+            && (!d.cpu
+                || (d.width <= 4096 && d.height <= 4096 && d.width >= 64 && d.height >= 64));
         if cancel {
-            self.chrome.shot_dialog = None;
-        } else if confirm
-            && valid
-            && let Some(d) = self.chrome.shot_dialog.take()
-        {
+            // 對話框已 take 出來，丟棄即關閉
+        } else if confirm && valid {
             if d.cpu {
                 self.start_still(d, ctx);
                 return;
@@ -316,6 +311,8 @@ impl App {
             self.chrome.shot = Shot::Waiting;
             self.chrome.shot_wait_frames = 0;
             ctx.request_repaint();
+        } else {
+            self.chrome.shot_dialog = Some(d);
         }
     }
 
@@ -405,7 +402,7 @@ impl App {
                 self.chrome.still_job = None;
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
-                let i18n = &self.i18n;
+                let i18n = self.i18n();
                 egui::Modal::new(egui::Id::unique("still_progress")).show(ctx, |ui| {
                     ui.set_width(360.0);
                     ui.label(

@@ -433,13 +433,13 @@ impl App {
     /// 說明按鈕旁的語系選單。debug 建置多一顆「重新載入語系」，改了外部翻譯檔後不用重開程式。
     /// 文字走 `tr`；語言自稱（繁體中文、English）維持原樣，不隨介面語系翻譯。
     pub(super) fn language_menu_ui(&mut self, ui: &mut Ui) {
-        let current = self.i18n.current_lang().to_string();
+        let current = self.lang().to_string();
         let mut picked: Option<String> = None;
         egui::ComboBox::from_id_salt("language_menu")
             .selected_text(lang_label(&current))
             .width(92.0)
             .show_ui(ui, |ui| {
-                for code in self.i18n.available_langs() {
+                for code in self.available_langs() {
                     if ui
                         .selectable_label(code == current, lang_label(&code))
                         .clicked()
@@ -457,7 +457,7 @@ impl App {
                 .on_hover_text(self.tr("menu.lang.reload_tip"))
                 .clicked()
         {
-            match self.i18n.reload_external() {
+            match self.reload_langs() {
                 Ok(n) => {
                     let msg = self.tr_args("msg.lang.reloaded", &[("count", &n.to_string())]);
                     self.set_ok(msg);

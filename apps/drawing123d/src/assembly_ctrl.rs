@@ -324,12 +324,12 @@ impl App {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 confirm |= ui
-                    .add_enabled(can_confirm, egui::Button::new(self.i18n.t("dialog.confirm.ok")))
+                    .add_enabled(can_confirm, egui::Button::new(self.tr("dialog.confirm.ok")))
                     .clicked();
                 if error.is_some() {
-                    reselect |= ui.button(self.i18n.t("dialog.assembly_import.reselect")).clicked();
+                    reselect |= ui.button(self.tr("dialog.assembly_import.reselect")).clicked();
                 }
-                cancel |= ui.button(self.i18n.t("dialog.confirm.cancel")).clicked();
+                cancel |= ui.button(self.tr("dialog.confirm.cancel")).clicked();
             });
         });
         if cancel {
@@ -427,7 +427,7 @@ impl App {
             }
             AssemblyDialogPayload::ParseFailed(e) => {
                 // 解析失敗（worker error）顯示中文說明加原始原因；舊組裝不動、不建半個組裝
-                let detail = crate::core_msg::localize_all(&self.i18n, e);
+                let detail = crate::core_msg::localize_all(self.i18n(), e);
                 error = Some(format!("{}\n{detail}", self.tr("err.assembly.parse_failed")));
             }
             AssemblyDialogPayload::NoInstances => {

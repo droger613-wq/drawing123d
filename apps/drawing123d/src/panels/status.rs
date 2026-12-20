@@ -18,37 +18,36 @@ impl App {
     // 狀態列提示依目前模式組裝：放置、草圖、選取各給下一步操作說明。
     fn status_hint(&self) -> String {
         if let Some(a) = self.input.armed {
-            return self.i18n.t_args(
+            return self.tr_args(
                 "panel.hint.cancel_suffix",
-                &[("prompt", a.prompt(&self.i18n))],
+                &[("prompt", a.prompt(self.i18n()))],
             );
         }
-        if let Some(h) = self.input.drag_status(&self.i18n) {
+        if let Some(h) = self.input.drag_status(self.i18n()) {
             return h;
         }
         if let Some(h) = self.arrange_status_hint() {
             return h.into();
         }
         if let Some(p) = &self.panels.place {
-            return self.i18n.t_args(
+            return self.tr_args(
                 "panel.hint.place_size",
-                &[("name", self.i18n.t(p.kind.label_key()))],
+                &[("name", self.tr(p.kind.label_key()))],
             );
         }
         if let Some(ss) = &self.sketch_session {
             // v0.24：草圖模式的狀態列顯示約束診斷（自由度、衝突），跟工具列的狀態同一份快取。
-            let mut hint = self.i18n.t("panel.hint.sketch").to_string();
+            let mut hint = self.tr("panel.hint.sketch").to_string();
             if let Some(d) = ss.diagnosis() {
                 let text = if !d.conflicting.is_empty() {
-                    self.i18n.t_args(
+                    self.tr_args(
                         "panel.sketch.status_conflict",
                         &[("count", &d.conflicting.len().to_string())],
                     )
                 } else if d.dof == 0 {
-                    self.i18n.t("panel.sketch.status_defined").to_owned()
+                    self.tr("panel.sketch.status_defined").to_owned()
                 } else {
-                    self.i18n
-                        .t_args("panel.sketch.status_dof", &[("count", &d.dof.to_string())])
+                    self.tr_args("panel.sketch.status_dof", &[("count", &d.dof.to_string())])
                 };
                 hint.push_str(" | ");
                 hint.push_str(&text);
@@ -58,47 +57,47 @@ impl App {
         if let Some(fs) = &self.feature_session {
             return match fs.kind {
                 FeatureKind::ExtrudeSketch { .. } | FeatureKind::FaceExtrude { .. } => {
-                    self.i18n.t("panel.hint.extrude")
+                    self.tr("panel.hint.extrude")
                 }
-                FeatureKind::RevolveSketch { .. } => self.i18n.t("panel.hint.revolve"),
-                FeatureKind::Fillet { .. } => self.i18n.t("panel.hint.fillet"),
-                FeatureKind::Chamfer { .. } => self.i18n.t("panel.hint.chamfer"),
-                FeatureKind::Shell { .. } => self.i18n.t("panel.hint.shell"),
-                FeatureKind::EdgeTweak { .. } => self.i18n.t("panel.hint.edgetweak"),
-                FeatureKind::TextExtrude { .. } => self.i18n.t("panel.hint.text"),
+                FeatureKind::RevolveSketch { .. } => self.tr("panel.hint.revolve"),
+                FeatureKind::Fillet { .. } => self.tr("panel.hint.fillet"),
+                FeatureKind::Chamfer { .. } => self.tr("panel.hint.chamfer"),
+                FeatureKind::Shell { .. } => self.tr("panel.hint.shell"),
+                FeatureKind::EdgeTweak { .. } => self.tr("panel.hint.edgetweak"),
+                FeatureKind::TextExtrude { .. } => self.tr("panel.hint.text"),
             }
             .into();
         }
         if let Some(nav) = self.chrome.nav {
             return match nav {
-                NavMode::Orbit => self.i18n.t("panel.hint.nav_orbit"),
-                NavMode::Pan => self.i18n.t("panel.hint.nav_pan"),
-                NavMode::Zoom => self.i18n.t("panel.hint.nav_zoom"),
+                NavMode::Orbit => self.tr("panel.hint.nav_orbit"),
+                NavMode::Pan => self.tr("panel.hint.nav_pan"),
+                NavMode::Zoom => self.tr("panel.hint.nav_zoom"),
             }
             .into();
         }
         if self.scale_panel_open() {
-            return self.i18n.t("panel.hint.scale").into();
+            return self.tr("panel.hint.scale").into();
         }
         match &self.sub_sel {
             Some(SubSelection::Edges { .. }) => {
-                return self.i18n.t("panel.hint.edge_selected").into();
+                return self.tr("panel.hint.edge_selected").into();
             }
             Some(SubSelection::Vertex { .. }) => {
-                return self.i18n.t("panel.hint.vertex_selected").into();
+                return self.tr("panel.hint.vertex_selected").into();
             }
             _ => {}
         }
         if self.selection().is_empty() {
-            self.i18n.t("panel.hint.idle").into()
+            self.tr("panel.hint.idle").into()
         } else if matches!(self.selection().as_slice(), [id] if matches!(self.doc().get(id), Some(SceneNode::Sketch(_))))
         {
             // 選到草圖（未進編輯）就講清楚端點修改在哪，免得只看到智慧縮放。
-            self.i18n.t("panel.hint.sketch_selected").into()
+            self.tr("panel.hint.sketch_selected").into()
         } else if self.gizmo.enabled {
-            self.i18n.t("panel.hint.gizmo").into()
+            self.tr("panel.hint.gizmo").into()
         } else {
-            self.i18n.t("panel.hint.context").into()
+            self.tr("panel.hint.context").into()
         }
     }
 
@@ -106,7 +105,7 @@ impl App {
         let hint = self.status_hint();
         let sel = self.selection();
         let sel_text = if sel.is_empty() {
-            self.i18n.t_args(
+            self.tr_args(
                 "panel.status.count",
                 &[("count", &self.doc().nodes.len().to_string())],
             )
@@ -114,16 +113,15 @@ impl App {
             let names: Vec<String> = sel
                 .iter()
                 .filter_map(|id| self.doc().get(id))
-                .map(|n| node_label(n, &self.i18n))
+                .map(|n| node_label(n, self.i18n()))
                 .collect();
             let name = if names.len() > 2 {
-                self.i18n
-                    .t_args("panel.sel.count", &[("count", &names.len().to_string())])
+                self.tr_args("panel.sel.count", &[("count", &names.len().to_string())])
             } else {
-                names.join(self.i18n.t("msg.sel.name_sep"))
+                names.join(self.tr("msg.sel.name_sep"))
             };
             match self.bbox_for_ids(Some(sel)) {
-                Some(b) => self.i18n.t_args(
+                Some(b) => self.tr_args(
                     "panel.status.selected_size",
                     &[
                         ("name", &name),
@@ -133,29 +131,27 @@ impl App {
                         ("unit", self.unit().code()),
                     ],
                 ),
-                None => self
-                    .i18n
-                    .t_args("panel.status.selected", &[("name", &name)]),
+                None => self.tr_args("panel.status.selected", &[("name", &name)]),
             }
         };
         let busy = self.worker.is_busy();
-        let units = self.i18n.t_args(
+        let units = self.tr_args(
             "panel.status.line",
             &[
                 (
                     "snap",
                     if self.snap_cfg.enabled {
-                        self.i18n.t("panel.status.on")
+                        self.tr("panel.status.on")
                     } else {
-                        self.i18n.t("panel.status.off")
+                        self.tr("panel.status.off")
                     },
                 ),
                 (
                     "busy",
                     if busy {
-                        self.i18n.t("panel.status.busy")
+                        self.tr("panel.status.busy")
                     } else {
-                        self.i18n.t("panel.status.ready")
+                        self.tr("panel.status.ready")
                     },
                 ),
             ],
@@ -164,24 +160,22 @@ impl App {
             .fill(Color32::from_rgb(228, 234, 241))
             .inner_margin(Margin::symmetric(10, 4));
         let current_unit = self.unit();
-        let unit_tip = self.i18n.t("panel.unit.tip").to_owned();
-        let metric = self.i18n.t("panel.unit.metric").to_owned();
-        let imperial = self.i18n.t("panel.unit.imperial").to_owned();
-        let web = self.i18n.t("panel.unit.web").to_owned();
+        let unit_tip = self.tr("panel.unit.tip").to_owned();
+        let metric = self.tr("panel.unit.metric").to_owned();
+        let imperial = self.tr("panel.unit.imperial").to_owned();
+        let web = self.tr("panel.unit.web").to_owned();
         let mut picked_unit: Option<LengthUnit> = None;
-        let view_tip = self.i18n.t("menu.display.view_tip").to_owned();
-        let view_label = self
-            .i18n
-            .t(match self.display_mode {
+        let view_tip = self.tr("menu.display.view_tip").to_owned();
+        let view_label = self.tr(match self.display_mode {
                 DisplayMode::RenderPreview => "menu.display.render_preview",
                 DisplayMode::Wire => "menu.display.wire",
                 DisplayMode::Shaded => "menu.display.shaded",
                 DisplayMode::ShadedEdges => "menu.display.general",
             })
             .to_owned();
-        let view_general = self.i18n.t("menu.display.general").to_owned();
-        let view_render = self.i18n.t("menu.display.render_preview").to_owned();
-        let view_wire = self.i18n.t("menu.display.wire").to_owned();
+        let view_general = self.tr("menu.display.general").to_owned();
+        let view_render = self.tr("menu.display.render_preview").to_owned();
+        let view_wire = self.tr("menu.display.wire").to_owned();
         let mut picked_view: Option<DisplayMode> = None;
         // 手機窄寬：優先保留單位按鈕（最右側）與提示，隱藏吸附/核心狀態
         // 與選取尺寸文字，避免單位按鈕被擠出畫面或點不到。

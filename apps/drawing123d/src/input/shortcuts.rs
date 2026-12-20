@@ -277,7 +277,7 @@ impl App {
             && let Some(SceneNode::Sketch(sk)) = self.doc().find(&sid).cloned()
             && let Some(ss) = &mut self.sketch_session
         {
-            let action = ss.finish_open_chain(&sk, &self.i18n);
+            let action = ss.finish_open_chain(&sk, self.i18n());
             self.apply_sketch_action(sid, action);
         }
     }
@@ -387,7 +387,7 @@ impl App {
             _ => DVec3::ZERO,
         };
         self.exec(cmd);
-        if !self.status_err
+        if !self.status_is_err()
             && let Some(p) = keep_pivot
         {
             self.gizmo.custom_pivot = Some(crate::gizmo_ctrl::CustomPivot {
@@ -396,7 +396,7 @@ impl App {
                 rev: self.doc_rev,
             });
         }
-        self.input.last_op = op.filter(|_| !self.status_err).map(|(handle, pivot, ids)| {
+        self.input.last_op = op.filter(|_| !self.status_is_err()).map(|(handle, pivot, ids)| {
             *self.selection_mut() = ids.clone();
             LastOp {
                 handle,

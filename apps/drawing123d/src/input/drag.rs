@@ -177,7 +177,7 @@ impl App {
             Some(SceneDrag::Free { ids, delta, .. }) => {
                 if delta != [0.0; 3] {
                     self.exec(Command::Translate { ids, delta });
-                    if !self.status_err {
+                    if !self.status_is_err() {
                         self.set_ok(self.tr_args(
                             "msg.move.done",
                             &[("x", &num(delta[0])), ("y", &num(delta[1]))],
@@ -298,7 +298,7 @@ impl App {
             let Some(ss) = &mut self.sketch_session else {
                 return;
             };
-            ss.drag_move(&cons, local, world, wpp, alt, &self.i18n)
+            ss.drag_move(&cons, local, world, wpp, alt, self.i18n())
         };
         if let Some(msg) = toast {
             self.set_err(msg);
@@ -321,13 +321,13 @@ impl App {
             let Some(ss) = &mut self.sketch_session else {
                 return;
             };
-            ss.drag_end(&cons, &self.i18n)
+            ss.drag_end(&cons, self.i18n())
         };
         match end {
             SketchDragEnd::NoChange => {}
             SketchDragEnd::Commit(entities) => {
                 self.exec(Command::SetSketchEntities { id: sid, entities });
-                if !self.status_err {
+                if !self.status_is_err() {
                     self.set_ok(self.tr("msg.sketch.drag_done").to_owned());
                 }
             }
@@ -342,7 +342,7 @@ impl App {
                     length,
                     moving,
                 });
-                if !self.status_err {
+                if !self.status_is_err() {
                     self.set_ok(self.tr("msg.sketch.edge_stretched").to_owned());
                 }
             }

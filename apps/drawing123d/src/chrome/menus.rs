@@ -237,7 +237,7 @@ impl App {
                 ui,
                 icons,
                 "select",
-                pf.label(&self.i18n),
+                pf.label(self.i18n()),
                 "",
                 self.pick_filter == pf,
                 true,
