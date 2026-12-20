@@ -7,7 +7,6 @@ use geom::{
     BBox, Geom, SketchEntity, Transform, WeldedMesh, encode_mesh_b64, geom_key, hash_text,
     sketch_entities_sig,
 };
-use glam::DVec3;
 use session::Command;
 use std::collections::HashSet;
 use crate::core_msg;
@@ -76,17 +75,8 @@ impl App {
         }
     }
 
-    /// 顯示／拾取用的網格 key：目前幾何的網格還沒算好時退回該實體
-    /// 上一次的網格（見 `last_mesh_key`），都沒有才回目前 key。
     pub(crate) fn display_mesh_key(&self, flat_id: &str, geom: &Geom) -> String {
-        let k = geom_key(geom);
-        if self.meshes.contains_key(&k) {
-            return k;
-        }
-        match self.last_mesh_key.get(flat_id) {
-            Some(prev) if self.meshes.contains_key(prev) => prev.clone(),
-            _ => k,
-        }
+        super::display::display_mesh_key(&self.meshes, &self.last_mesh_key, flat_id, geom)
     }
 
     pub(crate) fn ensure_meshes(&mut self) {
@@ -492,71 +482,13 @@ impl App {
     }
 
     pub(crate) fn bbox_for_ids(&self, only_ids: Option<&[String]>) -> Option<BBox> {
-        let mut has_any = false;
-        let mut min = [f64::INFINITY; 3];
-        let mut max = [f64::NEG_INFINITY; 3];
-        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
-        {
-            if let Some(filter) = only_ids
-                && !filter.iter().any(|id| id == flat.top_id || id == flat.id)
-            {
-                continue;
-            }
-            let k = geom_key(&flat.geom);
-            if let Some(dm) = self.meshes.get(&k) {
-                has_any = true;
-                let cols = flat.world.to_cols_array_2d();
-                let mut axis_aligned = true;
-                for c in 0..3 {
-                    let mut nz = 0;
-                    for r in 0..3 {
-                        if cols[c][r].abs() > 1e-7 {
-                            nz += 1;
-                        }
-                    }
-                    if nz != 1 {
-                        axis_aligned = false;
-                        break;
-                    }
-                }
-                if axis_aligned {
-                    let pts = [
-                        glam::DVec3::new(dm.bbox.min[0], dm.bbox.min[1], dm.bbox.min[2]),
-                        glam::DVec3::new(dm.bbox.max[0], dm.bbox.min[1], dm.bbox.min[2]),
-                        glam::DVec3::new(dm.bbox.min[0], dm.bbox.max[1], dm.bbox.min[2]),
-                        glam::DVec3::new(dm.bbox.max[0], dm.bbox.max[1], dm.bbox.min[2]),
-                        glam::DVec3::new(dm.bbox.min[0], dm.bbox.min[1], dm.bbox.max[2]),
-                        glam::DVec3::new(dm.bbox.max[0], dm.bbox.min[1], dm.bbox.max[2]),
-                        glam::DVec3::new(dm.bbox.min[0], dm.bbox.max[1], dm.bbox.max[2]),
-                        glam::DVec3::new(dm.bbox.max[0], dm.bbox.max[1], dm.bbox.max[2]),
-                    ];
-                    for p in pts {
-                        let wp = flat.world.transform_point3(p);
-                        min[0] = min[0].min(wp.x);
-                        min[1] = min[1].min(wp.y);
-                        min[2] = min[2].min(wp.z);
-                        max[0] = max[0].max(wp.x);
-                        max[1] = max[1].max(wp.y);
-                        max[2] = max[2].max(wp.z);
-                    }
-                } else {
-                    for p in dm.positions.chunks_exact(3) {
-                        let wp = flat.world.transform_point3(DVec3::new(
-                            p[0] as f64,
-                            p[1] as f64,
-                            p[2] as f64,
-                        ));
-                        min[0] = min[0].min(wp.x);
-                        min[1] = min[1].min(wp.y);
-                        min[2] = min[2].min(wp.z);
-                        max[0] = max[0].max(wp.x);
-                        max[1] = max[1].max(wp.y);
-                        max[2] = max[2].max(wp.z);
-                    }
-                }
-            }
-        }
-        has_any.then_some(BBox { min, max })
+        super::display::bbox_for_ids(
+            &self.session.doc,
+            &self.anim,
+            self.explode_percent(),
+            &self.meshes,
+            only_ids,
+        )
     }
 
     pub(crate) fn selection_volume(&self, ids: &[String]) -> Option<f64> {

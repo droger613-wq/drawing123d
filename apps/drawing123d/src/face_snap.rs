@@ -4,9 +4,14 @@
 //! 並在畫面上畫出標記與文字，讓使用者看得出吸到什麼。遠離這些點時維持原本射線命中的位置，
 //! 不影響隨手打孔。吸附點的計算在 `viewport::facesnap`（純邏輯，有單元測試）。
 
+use crate::anim_ctrl::AnimState;
 use crate::App;
+use doc::Doc;
 use eframe::egui::{self, Color32, FontId, Rect, Stroke, Ui, pos2, vec2};
+use geom::DisplayMesh;
 use glam::Vec3;
+use std::collections::HashMap;
+use viewport::Camera;
 use viewport::facesnap::{FaceSnapKind, FaceSnapPoint, face_snap_points, nearest_face_snap, plane_snap_points, sketch_snap_points};
 use viewport::subpick::pick_scene_solid;
 use viewport::PickHit;
@@ -33,6 +38,35 @@ fn kind_key(kind: FaceSnapKind) -> &'static str {
         FaceSnapKind::Midpoint => "panel.face_snap.midpoint",
         FaceSnapKind::Crossing => "panel.face_snap.crossing",
     }
+}
+
+/// 命中面上離游標最近的吸附點；非平面或附近沒有特徵點回 `None`。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn face_snap_for_hit(
+    doc: &Doc,
+    anim: &AnimState,
+    explode: f64,
+    meshes: &HashMap<String, DisplayMesh>,
+    last_mesh_key: &HashMap<String, String>,
+    camera: &Camera,
+    hit: &PickHit,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+) -> Option<FaceSnapPoint> {
+    if !hit.planar {
+        return None;
+    }
+    let targets = crate::app::display::solid_pick_targets_fallback(doc, anim, explode, meshes, last_mesh_key);
+    let t = targets.iter().find(|t| t.solid_id == hit.solid_id && t.top_id == hit.top_id)?;
+    let mut pts = face_snap_points(t.mesh, hit.face_index, t.model);
+    // 面上的草圖線條（矩形、對角線等）不是實體的邊，另外算它們的交叉點、端點與中點
+    let tol = ((hit.face_max - hit.face_min).length() * 1e-4).max(1e-3);
+    for sk in crate::anim_ctrl::display_sketches(doc, anim, explode) {
+        pts.extend(sketch_snap_points(&sk.node.entities, sk.world, hit.face_center, hit.normal, tol * 2.0));
+    }
+    nearest_face_snap(&pts, camera, w, h, [x, y], SNAP_RADIUS_PX)
 }
 
 impl App {
@@ -137,18 +171,19 @@ impl App {
 
     /// 命中面上離游標最近的吸附點；非平面或附近沒有特徵點回 `None`。
     pub(crate) fn face_snap_for_hit(&self, hit: &PickHit, x: f32, y: f32, w: f32, h: f32) -> Option<FaceSnapPoint> {
-        if !hit.planar {
-            return None;
-        }
-        let targets = self.collect_solid_pick_targets_fallback(true);
-        let t = targets.iter().find(|t| t.solid_id == hit.solid_id && t.top_id == hit.top_id)?;
-        let mut pts = face_snap_points(t.mesh, hit.face_index, t.model);
-        // 面上的草圖線條（矩形、對角線等）不是實體的邊，另外算它們的交叉點、端點與中點
-        let tol = ((hit.face_max - hit.face_min).length() * 1e-4).max(1e-3);
-        for sk in crate::anim_ctrl::display_sketches(self.doc(), &self.anim, self.explode_percent()) {
-            pts.extend(sketch_snap_points(&sk.node.entities, sk.world, hit.face_center, hit.normal, tol * 2.0));
-        }
-        nearest_face_snap(&pts, &self.camera, w, h, [x, y], SNAP_RADIUS_PX)
+        face_snap_for_hit(
+            self.doc(),
+            &self.anim,
+            self.explode_percent(),
+            &self.meshes,
+            &self.last_mesh_key,
+            &self.camera,
+            hit,
+            x,
+            y,
+            w,
+            h,
+        )
     }
 
     /// 命中點換成最近的吸附點（沒有就維持原點）。打孔與共用孔點擊時使用。
