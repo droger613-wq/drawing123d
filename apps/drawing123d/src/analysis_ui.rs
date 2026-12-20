@@ -296,7 +296,7 @@ impl<'a> AnalysisCtx<'a> {
         self.core.doc
     }
 
-    fn tr<'k>(&self, key: &'k str) -> &'k str {
+    fn tr(&self, key: &'a str) -> &'a str {
         self.core.i18n.t(key)
     }
     fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
@@ -584,7 +584,7 @@ impl<'a> AnalysisCtx<'a> {
             let mut run = false;
             let title = self.tr("analysis.contact_check").to_owned();
             let labels: Vec<String> = self
-                .analysis
+                .state
                 .contacts
                 .as_ref()
                 .map(|cs| cs.iter().map(|c| self.contact_class_label(c.class)).collect())

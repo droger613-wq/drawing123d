@@ -397,7 +397,7 @@ pub(crate) struct UpdateCtx<'a> {
 
 impl<'a> UpdateCtx<'a> {
 
-    fn tr<'k>(&self, key: &'k str) -> &'k str {
+    fn tr(&self, key: &'a str) -> &'a str {
         self.core.i18n.t(key)
     }
     fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
