@@ -44,6 +44,8 @@ mod update;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+// root 重新匯出清單只留真的有人以 crate:: 取用的名稱：沒人用的重新匯出
+// 會跳 unused import warning，也會誤導接手者以為那是對外邊界。
 pub(crate) use app::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,
     load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
