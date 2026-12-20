@@ -341,13 +341,13 @@ pub(crate) struct App {
     /// 避免舊數值被新單位誤讀。
     pub(super) unit_rev: u64,
     /// 內建 AI 面板狀態（0.28.0，見 ai_panel.rs）。
-    pub(crate) ai: ai_panel::AiState,
-    pub(crate) modeling: modeling_ui::ModelingState,
-    pub(crate) analysis: analysis_ui::AnalysisState,
+    pub(super) ai: ai_panel::AiState,
+    pub(super) modeling: modeling_ui::ModelingState,
+    pub(super) analysis: analysis_ui::AnalysisState,
     /// 動畫分頁、錄製與播放預覽（0.32.0，見 anim_ctrl.rs）。
     pub(crate) anim: anim_ctrl::AnimState,
     /// 自動更新（0.33.8，見 update.rs）。
-    pub(crate) update: update::UpdateState,
+    pub(super) update: update::UpdateState,
 }
 
 impl App {

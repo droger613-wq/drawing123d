@@ -15,7 +15,9 @@
 //! - HTTP 用 ureq 同步＋背景執行緒＋mpsc poll，不引入 async runtime、
 //!   不做串流。vision 截圖回饋第二期，預覽圖只給使用者看。
 
-use crate::App;
+use crate::dock::DockTab;
+use doc::Doc;
+use i18n::I18n;
 use automation::lint::{LintOptions, LintReport, Severity, lint_doc};
 use automation::{Api, BatchOptions, OpPolicy, Paths, compact_catalog, estimate_tokens};
 use eframe::egui::{self, Color32, RichText, TextureHandle, TextureOptions, Ui};
@@ -509,42 +511,106 @@ fn http_call(
 // App 整合
 // ---------------------------------------------------------------------------
 
-impl App {
+
+/// AI 面板唯讀 core：文件/選取/語系參照＋dock 與錄製狀態的蒸餾值。
+/// 面板只碰 AiState，跨領域效果（dock 開關、套用 ops、狀態列）走出口。
+pub(crate) struct AiCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) selection: &'a [String],
+    pub(crate) i18n: &'a I18n,
+    pub(crate) dock_visible: bool,
+    pub(crate) dock_tab: DockTab,
+    pub(crate) anim_recording: bool,
+}
+
+pub(crate) enum AiExit {
+    SetOk(String),
+    SetErr(String),
+    DockHide,
+    DockSelect(DockTab),
+    /// 套用預覽 ops：adapter 執行後以 ai_apply_finish 回報結果。
+    ApplyOps(Vec<Value>),
+}
+
+pub(crate) struct AiCtx<'a> {
+    pub(crate) state: &'a mut AiState,
+    pub(crate) core: AiCore<'a>,
+    pub(crate) exits: &'a mut Vec<AiExit>,
+}
+
+impl<'a> AiCtx<'a> {
+    fn doc(&self) -> &'a Doc {
+        self.core.doc
+    }
+    fn selection(&self) -> &'a [String] {
+        self.core.selection
+    }
+
+    fn tr(&self, key: &'a str) -> &'a str {
+        self.core.i18n.t(key)
+    }
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    fn set_ok(&mut self, msg: impl Into<String>) {
+        self.exits.push(AiExit::SetOk(msg.into()));
+    }
+    fn set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(AiExit::SetErr(msg.into()));
+    }
+
+    /// adapter 套用 ops 後的收尾：對話紀錄與狀態列（doc_rev/sub_sel 由 adapter 處理）。
+    // 為什麼分段：套用結果決定對話紀錄與狀態列，ops 先經出口由 adapter
+    // 執行（整批一筆 Undo 在 apply_ai_ops 內），結果再回來收尾，
+    // 預覽 take 時機與失敗不還原的原行為不變。
+    pub(crate) fn ai_apply_finish(&mut self, result: Result<(), String>) {
+        match result {
+            Ok(()) => {
+                let msg = self.tr("panel.ai.applied").to_owned();
+                self.ai_push_chat("system", msg.clone());
+                self.set_ok(msg);
+            }
+            Err(err) => {
+                let msg = self.tr_args("panel.ai.err_apply", &[("msg", &err)]);
+                self.ai_push_chat("system", msg);
+            }
+        }
+    }
+
     /// 工具列「AI 畫圖」磚：開關面板；開啟時自動收 dock、關閉時還原。
     pub(crate) fn toggle_ai_panel(&mut self) {
-        self.ai.open = !self.ai.open;
-        if self.ai.open {
-            self.ai.dock_was_visible = self.dock.visible;
-            self.dock_hide();
+        self.state.open = !self.state.open;
+        if self.state.open {
+            self.state.dock_was_visible = self.core.dock_visible;
+            self.exits.push(AiExit::DockHide);
             self.ai_load_settings();
-        } else if self.ai.dock_was_visible {
+        } else if self.state.dock_was_visible {
             // 還原 dock：用 dock_select 重開上次分頁
-            let tab = self.dock.tab;
-            self.dock_select(tab);
+            self.exits.push(AiExit::DockSelect(self.core.dock_tab));
         }
     }
 
     fn ai_load_settings(&mut self) {
-        if self.ai.settings_loaded {
+        if self.state.settings_loaded {
             return;
         }
-        self.ai.settings_loaded = true;
+        self.state.settings_loaded = true;
         if let Some(v) = crate::load_setting("ai_provider") {
-            self.ai.provider = AiProvider::from_code(&v);
+            self.state.provider = AiProvider::from_code(&v);
         }
         if let Some(v) = crate::load_setting("ai_base_url") {
-            self.ai.base_url = v;
+            self.state.base_url = v;
         }
         if let Some(v) = crate::load_setting("ai_model") {
-            self.ai.model = v;
+            self.state.model = v;
         }
         self.ai_refresh_key_status();
     }
 
     fn ai_refresh_key_status(&mut self) {
-        self.ai.key_status = if key_load(self.ai.provider).is_some() {
+        self.state.key_status = if key_load(self.state.provider).is_some() {
             "saved"
-        } else if !self.ai.mem_key.is_empty() {
+        } else if !self.state.mem_key.is_empty() {
             "memory"
         } else {
             "none"
@@ -552,43 +618,43 @@ impl App {
     }
 
     fn ai_save_settings(&self) {
-        crate::save_setting("ai_provider", self.ai.provider.code());
-        crate::save_setting("ai_base_url", self.ai.base_url.trim());
-        crate::save_setting("ai_model", self.ai.model.trim());
+        crate::save_setting("ai_provider", self.state.provider.code());
+        crate::save_setting("ai_base_url", self.state.base_url.trim());
+        crate::save_setting("ai_model", self.state.model.trim());
     }
 
     /// 目前可用的 key：欄位剛輸入的優先，其次記憶體，其次鑰匙圈。
     fn ai_current_key(&self) -> String {
-        if !self.ai.key_buf.trim().is_empty() {
-            return self.ai.key_buf.trim().to_string();
+        if !self.state.key_buf.trim().is_empty() {
+            return self.state.key_buf.trim().to_string();
         }
-        if !self.ai.mem_key.is_empty() {
-            return self.ai.mem_key.clone();
+        if !self.state.mem_key.is_empty() {
+            return self.state.mem_key.clone();
         }
-        key_load(self.ai.provider).unwrap_or_default()
+        key_load(self.state.provider).unwrap_or_default()
     }
 
     fn ai_push_chat(&mut self, role: &'static str, text: String) {
-        self.ai.chat.push(ChatMsg { role, text });
+        self.state.chat.push(ChatMsg { role, text });
     }
 
     /// 送出需求（或錯誤修正重送）：組 prompt、背景執行緒呼叫 LLM。
     fn ai_send(&mut self, request: String, ctx: &egui::Context) {
-        if self.ai.busy {
+        if self.state.busy {
             return;
         }
-        if self.ai.base_url.trim().is_empty() || self.ai.model.trim().is_empty() {
+        if self.state.base_url.trim().is_empty() || self.state.model.trim().is_empty() {
             let msg = self.tr("panel.ai.err_no_config").to_owned();
             self.ai_push_chat("system", msg);
             return;
         }
         self.ai_save_settings();
         let doc_text = doc_summary(self.doc(), self.selection());
-        let messages = build_messages(&self.ai.catalog, &self.ai.chat, &doc_text, &request);
+        let messages = build_messages(&self.state.catalog, &self.state.chat, &doc_text, &request);
         let (provider, base, model, key) = (
-            self.ai.provider,
-            self.ai.base_url.clone(),
-            self.ai.model.clone(),
+            self.state.provider,
+            self.state.base_url.clone(),
+            self.state.model.clone(),
             self.ai_current_key(),
         );
         let (tx, rx): (
@@ -601,13 +667,13 @@ impl App {
             let _ = tx.send(result);
             ctx2.request_repaint();
         });
-        self.ai.rx = Some(rx);
-        self.ai.busy = true;
+        self.state.rx = Some(rx);
+        self.state.busy = true;
     }
 
     /// 每幀 poll 背景結果：解析 ops → dry-run 預覽；失敗自動回饋重試。
     pub(crate) fn ai_poll(&mut self, ctx: &egui::Context) {
-        let Some(rx) = &self.ai.rx else { return };
+        let Some(rx) = &self.state.rx else { return };
         let result = match rx.try_recv() {
             Ok(r) => r,
             Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -616,8 +682,8 @@ impl App {
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("背景執行緒中斷".to_string()),
         };
-        self.ai.rx = None;
-        self.ai.busy = false;
+        self.state.rx = None;
+        self.state.busy = false;
         match result {
             Err(msg) => {
                 let text = self.tr_args("panel.ai.err_http", &[("msg", &msg)]);
@@ -625,7 +691,7 @@ impl App {
             }
             Ok(reply) => {
                 if reply.usage.is_some() {
-                    self.ai.last_usage = reply.usage;
+                    self.state.last_usage = reply.usage;
                 }
                 self.ai_handle_reply(reply.text, ctx);
             }
@@ -649,16 +715,16 @@ impl App {
         // dry-run：在文件複本上套用（白名單），成功才產生預覽，活文件未動。
         let mut scratch = Session::default();
         scratch.doc = self.doc().clone();
-        scratch.selection = self.selection().clone();
+        scratch.selection = self.selection().to_vec();
         let mut api = Api::new(Paths::unrestricted());
         match api.run_batch(&mut scratch, &ops, &BatchOptions::panel_apply()) {
             Ok(result) => {
-                self.ai.retries = 0;
+                self.state.retries = 0;
                 let lines: Vec<String> = ops.iter().map(op_line).collect();
                 let diff = self.ai_diff_text(&result);
                 let lint = lint_doc(&scratch.doc, &mut api.kernel, &LintOptions::default());
                 let image = self.ai_preview_image(ctx, &scratch, &mut api);
-                self.ai.preview = Some(Preview {
+                self.state.preview = Some(Preview {
                     ops,
                     lines,
                     diff,
@@ -684,17 +750,17 @@ impl App {
     }
 
     fn ai_retry_or_report(&mut self, feedback: String, shown: String, ctx: &egui::Context) {
-        if self.ai.retries < MAX_RETRIES {
-            self.ai.retries += 1;
+        if self.state.retries < MAX_RETRIES {
+            self.state.retries += 1;
             let msg = self.tr_args(
                 "panel.ai.retrying",
-                &[("n", &self.ai.retries.to_string()), ("msg", &shown)],
+                &[("n", &self.state.retries.to_string()), ("msg", &shown)],
             );
             self.ai_push_chat("system", msg);
-            let request = format!("{}\n\n{feedback}", self.ai.last_request);
+            let request = format!("{}\n\n{feedback}", self.state.last_request);
             self.ai_send(request, ctx);
         } else {
-            self.ai.retries = 0;
+            self.state.retries = 0;
             let msg = self.tr_args("panel.ai.err_give_up", &[("msg", &shown)]);
             self.ai_push_chat("system", msg);
         }
@@ -773,33 +839,21 @@ impl App {
     /// 套用預覽：對活 session 執行同一批次，整批一筆 Undo。
     fn ai_apply_preview(&mut self) {
         // 動畫錄製中只接受移動類指令；整批套用會繞過錄製
-        if self.anim.recording() {
+        if self.core.anim_recording {
             let msg = self.tr("err.anim.rec_blocked").to_owned();
             self.set_err(msg);
             return;
         }
-        let Some(preview) = self.ai.preview.take() else {
+        let Some(preview) = self.state.preview.take() else {
             return;
         };
-        match self.apply_ai_ops(&preview.ops) {
-            Ok(_) => {
-                self.doc_rev = self.doc_rev.wrapping_add(1);
-                self.sub_sel = None;
-                let msg = self.tr("panel.ai.applied").to_owned();
-                self.ai_push_chat("system", msg.clone());
-                self.set_ok(msg);
-            }
-            Err(err) => {
-                let msg = self.tr_args("panel.ai.err_apply", &[("msg", &err)]);
-                self.ai_push_chat("system", msg);
-            }
-        }
+        self.exits.push(AiExit::ApplyOps(preview.ops));
     }
 
     /// 獨立 lint 按鈕：對目前文件跑幾何檢查。
     fn ai_run_lint(&mut self) {
         let mut api = Api::new(Paths::unrestricted());
-        self.ai.lint_result = Some(lint_doc(
+        self.state.lint_result = Some(lint_doc(
             self.doc(),
             &mut api.kernel,
             &LintOptions::default(),
@@ -862,7 +916,7 @@ impl App {
 
     /// 右側獨立面板。要在 CentralPanel 之前呼叫。
     pub(crate) fn ai_panel_ui(&mut self, ui: &mut Ui) {
-        if !self.ai.open {
+        if !self.state.open {
             return;
         }
         let ctx = ui.ctx().clone();
@@ -893,14 +947,14 @@ impl App {
                     .auto_shrink([false, false])
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
-                        if self.ai.chat.is_empty() {
+                        if self.state.chat.is_empty() {
                             ui.label(
                                 RichText::new(self.tr("panel.ai.privacy_note"))
                                     .size(12.0)
                                     .weak(),
                             );
                         }
-                        for msg in &self.ai.chat {
+                        for msg in &self.state.chat {
                             let (who, color) = match msg.role {
                                 "user" => (self.tr("panel.ai.you"), Color32::from_rgb(30, 90, 160)),
                                 "assistant" => ("AI", Color32::from_rgb(40, 130, 70)),
@@ -910,13 +964,13 @@ impl App {
                             ui.label(&msg.text);
                             ui.add_space(4.0);
                         }
-                        if self.ai.busy {
+                        if self.state.busy {
                             ui.horizontal(|ui| {
                                 ui.spinner();
                                 ui.label(self.tr("panel.ai.thinking"));
                             });
                         }
-                        if let Some(preview) = &self.ai.preview {
+                        if let Some(preview) = &self.state.preview {
                             ui.separator();
                             ui.label(RichText::new(self.tr("panel.ai.preview_title")).strong());
                             if let Some(tex) = &preview.image {
@@ -932,7 +986,7 @@ impl App {
                             ui.label(&preview.diff);
                             self.ai_lint_ui(ui, &preview.lint);
                         }
-                        if let Some(report) = &self.ai.lint_result {
+                        if let Some(report) = &self.state.lint_result {
                             ui.separator();
                             ui.label(RichText::new(self.tr("lint.title")).strong());
                             self.ai_lint_ui(ui, report);
@@ -941,10 +995,10 @@ impl App {
                 ui.separator();
                 // 套用／取消／檢查
                 ui.horizontal(|ui| {
-                    let has_preview = self.ai.preview.is_some();
+                    let has_preview = self.state.preview.is_some();
                     if ui
                         .add_enabled(
-                            has_preview && !self.ai.busy,
+                            has_preview && !self.state.busy,
                             egui::Button::new(self.tr("panel.ai.apply")),
                         )
                         .clicked()
@@ -955,7 +1009,7 @@ impl App {
                         .add_enabled(has_preview, egui::Button::new(self.tr("panel.ai.discard")))
                         .clicked()
                     {
-                        self.ai.preview = None;
+                        self.state.preview = None;
                     }
                     if ui
                         .button(self.tr("lint.check"))
@@ -969,7 +1023,7 @@ impl App {
                 let mut send = false;
                 let input_hint = self.tr("panel.ai.input_hint").to_owned();
                 ui.add(
-                    egui::TextEdit::multiline(&mut self.ai.input)
+                    egui::TextEdit::multiline(&mut self.state.input)
                         .hint_text(input_hint)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY),
@@ -977,14 +1031,14 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(
-                            !self.ai.busy && !self.ai.input.trim().is_empty(),
+                            !self.state.busy && !self.state.input.trim().is_empty(),
                             egui::Button::new(self.tr("panel.ai.send")),
                         )
                         .clicked()
                     {
                         send = true;
                     }
-                    if let Some((input, output)) = self.ai.last_usage {
+                    if let Some((input, output)) = self.state.last_usage {
                         ui.label(
                             RichText::new(self.tr_args(
                                 "panel.ai.usage",
@@ -999,10 +1053,10 @@ impl App {
                     }
                 });
                 if send {
-                    let request = std::mem::take(&mut self.ai.input);
-                    self.ai.last_request = request.clone();
-                    self.ai.retries = 0;
-                    self.ai.preview = None;
+                    let request = std::mem::take(&mut self.state.input);
+                    self.state.last_request = request.clone();
+                    self.state.retries = 0;
+                    self.state.preview = None;
                     self.ai_push_chat("user", request.clone());
                     self.ai_send(request, &ctx);
                 }
@@ -1012,10 +1066,10 @@ impl App {
     fn ai_settings_ui(&mut self, ui: &mut Ui) {
         let title = self.tr("panel.ai.settings").to_owned();
         egui::CollapsingHeader::new(RichText::new(title).strong())
-            .default_open(self.ai.base_url.is_empty())
+            .default_open(self.state.base_url.is_empty())
             .show(ui, |ui| {
                 ui.label(self.tr("panel.ai.provider"));
-                let mut provider = self.ai.provider;
+                let mut provider = self.state.provider;
                 egui::ComboBox::from_id_salt("ai_provider")
                     .selected_text(match provider {
                         AiProvider::OpenAiCompat => self.tr("panel.ai.provider_openai"),
@@ -1033,65 +1087,65 @@ impl App {
                             self.tr("panel.ai.provider_anthropic"),
                         );
                     });
-                if provider != self.ai.provider {
-                    self.ai.provider = provider;
-                    self.ai.mem_key.clear();
-                    self.ai.key_buf.clear();
+                if provider != self.state.provider {
+                    self.state.provider = provider;
+                    self.state.mem_key.clear();
+                    self.state.key_buf.clear();
                     self.ai_refresh_key_status();
                     self.ai_save_settings();
                 }
                 ui.label(self.tr("panel.ai.base_url"));
                 let base_url_hint = self.tr("panel.ai.base_url_hint").to_owned();
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.ai.base_url)
+                    egui::TextEdit::singleline(&mut self.state.base_url)
                         .hint_text(base_url_hint)
                         .desired_width(f32::INFINITY),
                 );
                 ui.label(self.tr("panel.ai.model"));
                 let model_hint = self.tr("panel.ai.model_hint").to_owned();
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.ai.model)
+                    egui::TextEdit::singleline(&mut self.state.model)
                         .hint_text(model_hint)
                         .desired_width(f32::INFINITY),
                 );
                 ui.label(self.tr("panel.ai.api_key"));
                 let api_key_hint = self.tr("panel.ai.api_key_hint").to_owned();
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.ai.key_buf)
+                    egui::TextEdit::singleline(&mut self.state.key_buf)
                         .password(true)
                         .hint_text(api_key_hint)
                         .desired_width(f32::INFINITY),
                 );
                 ui.horizontal(|ui| {
                     if ui.button(self.tr("panel.ai.save_key")).clicked() {
-                        let key = self.ai.key_buf.trim().to_string();
+                        let key = self.state.key_buf.trim().to_string();
                         if !key.is_empty() {
-                            match key_save(self.ai.provider, &key) {
+                            match key_save(self.state.provider, &key) {
                                 Ok(()) => {
-                                    self.ai.mem_key.clear();
-                                    self.ai.key_status = "saved";
+                                    self.state.mem_key.clear();
+                                    self.state.key_status = "saved";
                                 }
                                 Err(_) => {
                                     // 鑰匙圈不可用：退回僅記憶體，不落盤
-                                    self.ai.mem_key = key;
-                                    self.ai.key_status = "memory";
+                                    self.state.mem_key = key;
+                                    self.state.key_status = "memory";
                                 }
                             }
-                            self.ai.key_buf.clear();
+                            self.state.key_buf.clear();
                         }
                         self.ai_save_settings();
                     }
                     if ui.button(self.tr("panel.ai.delete_key")).clicked() {
-                        key_delete(self.ai.provider);
-                        self.ai.mem_key.clear();
-                        self.ai.key_buf.clear();
-                        self.ai.key_status = "none";
+                        key_delete(self.state.provider);
+                        self.state.mem_key.clear();
+                        self.state.key_buf.clear();
+                        self.state.key_status = "none";
                     }
                 });
-                let status_key = format!("panel.ai.key_status_{}", self.ai.key_status);
+                let status_key = format!("panel.ai.key_status_{}", self.state.key_status);
                 ui.label(RichText::new(self.tr(&status_key)).size(11.0).weak());
                 let tokens =
-                    estimate_tokens(&self.ai.catalog) + estimate_tokens(&system_prompt(""));
+                    estimate_tokens(&self.state.catalog) + estimate_tokens(&system_prompt(""));
                 ui.label(
                     RichText::new(self.tr_args(
                         "panel.ai.catalog_tokens",

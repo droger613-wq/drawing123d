@@ -3,7 +3,8 @@
 //! 剖面平面裁切（保留平面負側），截面 loop 填色＋描邊，面積周長
 //! 數值同步顯示；關閉即恢復完整物件。
 
-use crate::App;
+use doc::Doc;
+use i18n::I18n;
 use automation::analysis::{
     ContactClass, ContactPair, SectionReport, section_doc, section_dxf, section_svg,
 };
@@ -267,31 +268,67 @@ fn point_in_loop(p: [f64; 2], pts: &[[f64; 2]]) -> bool {
     inside
 }
 
-impl App {
+
+/// 分析唯讀 core：文件/語系/網格參照＋adapter 先算好的顯示實體清單
+/// （id、網格 key、world；爆炸/動畫姿勢在 adapter 蒸餾，分析不碰 anim）。
+/// 分析只碰 AnalysisState，裁切網格寫回 App.meshes 走出口。
+pub(crate) struct AnalysisCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) i18n: &'a I18n,
+    pub(crate) meshes: &'a HashMap<String, DisplayMesh>,
+    pub(crate) flats: Vec<(String, String, DMat4)>,
+}
+
+pub(crate) enum AnalysisExit {
+    SetOk(String),
+    SetErr(String),
+    InsertMesh(String, DisplayMesh),
+}
+
+pub(crate) struct AnalysisCtx<'a> {
+    pub(crate) state: &'a mut AnalysisState,
+    pub(crate) core: AnalysisCore<'a>,
+    pub(crate) exits: &'a mut Vec<AnalysisExit>,
+}
+
+impl<'a> AnalysisCtx<'a> {
+    fn doc(&self) -> &'a Doc {
+        self.core.doc
+    }
+
+    fn tr(&self, key: &'a str) -> &'a str {
+        self.core.i18n.t(key)
+    }
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    fn set_ok(&mut self, msg: impl Into<String>) {
+        self.exits.push(AnalysisExit::SetOk(msg.into()));
+    }
+    fn set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(AnalysisExit::SetErr(msg.into()));
+    }
+
     fn analysis_run_section(&mut self) {
         let mut api = Api::new(Paths::unrestricted());
-        self.analysis.section_result = Some(section_doc(
+        self.state.section_result = Some(section_doc(
             self.doc(),
             &mut api.kernel,
-            self.analysis.section_axis,
-            self.analysis.section_z,
+            self.state.section_axis,
+            self.state.section_z,
         ));
     }
 
     /// 場景在剖面軸向的範圍（滑桿範圍用）。
     fn section_axis_range(&self) -> (f64, f64) {
-        let axis = self.analysis.section_axis;
+        let axis = self.state.section_axis;
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        for flat in
-            crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
-        {
-            let k = self.display_mesh_key(flat.id, &flat.geom);
-            if let Some(mesh) = self.meshes.get(&k) {
+        for (_, k, world) in &self.core.flats {
+            if let Some(mesh) = self.core.meshes.get(k) {
                 for cx in [mesh.bbox.min[0], mesh.bbox.max[0]] {
                     for cy in [mesh.bbox.min[1], mesh.bbox.max[1]] {
                         for cz in [mesh.bbox.min[2], mesh.bbox.max[2]] {
-                            let w = flat
-                                .world
+                            let w = world
                                 .transform_point3(DVec3::new(cx as f64, cy as f64, cz as f64));
                             lo = lo.min(w[axis]);
                             hi = hi.max(w[axis]);
@@ -308,36 +345,35 @@ impl App {
     }
 
     /// 剖面顯示開啟時，參數或場景變了就重算裁切網格與數值。
+    // flats 由 adapter 先算：爆炸/動畫姿勢屬 anim 領域，分析只拿
+    // （id, key, world）清單；裁切網格經出口寫回 meshes，
+    // 同幀 render 看得到，與原版直接 insert 時序一致。
     fn refresh_section_view(&mut self) {
-        if !self.analysis.section_view {
-            if !self.analysis.clipped.is_empty() {
-                self.analysis.clipped.clear();
-                self.analysis.clipped_sig.clear();
+        if !self.state.section_view {
+            if !self.state.clipped.is_empty() {
+                self.state.clipped.clear();
+                self.state.clipped_sig.clear();
             }
             return;
         }
-        let axis = self.analysis.section_axis;
-        let offset = self.analysis.section_z;
-        let flats: Vec<(String, String, DMat4)> =
-            crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
-                .iter()
-                .map(|f| (f.id.to_owned(), self.display_mesh_key(f.id, &f.geom), f.world))
-                .collect();
+        let axis = self.state.section_axis;
+        let offset = self.state.section_z;
+        let flats = &self.core.flats;
         let mut sig = format!("{axis}:{}:", offset.to_bits());
-        for (id, k, w) in &flats {
+        for (id, k, w) in flats {
             sig.push_str(&format!("{id}|{k}|{:?};", w.to_cols_array()));
         }
-        if sig == self.analysis.clipped_sig {
+        if sig == self.state.clipped_sig {
             return;
         }
-        self.analysis.clipped_sig = sig;
-        self.analysis.clipped.clear();
-        for (id, k, world) in &flats {
-            if let Some(mesh) = self.meshes.get(k) {
+        self.state.clipped_sig = sig;
+        self.state.clipped.clear();
+        for (id, k, world) in flats {
+            if let Some(mesh) = self.core.meshes.get(k) {
                 let clipped = clip_mesh(mesh, world, axis, offset);
                 let ck = format!("section-view:{id}");
-                self.meshes.insert(ck.clone(), clipped);
-                self.analysis.clipped.insert(id.clone(), ck);
+                self.exits.push(AnalysisExit::InsertMesh(ck.clone(), clipped));
+                self.state.clipped.insert(id.clone(), ck);
             }
         }
         self.analysis_run_section();
@@ -345,7 +381,7 @@ impl App {
 
     fn analysis_export_section(&mut self, ctx: &egui::Context, ext: &'static str) {
         self.analysis_run_section();
-        let Some(report) = self.analysis.section_result.clone() else { return };
+        let Some(report) = self.state.section_result.clone() else { return };
         if report.objects.iter().all(|o| o.loops.is_empty()) {
             let m = self.tr("analysis.section_export_empty").to_owned();
             self.set_err(m);
@@ -379,19 +415,19 @@ impl App {
 
     /// 截面填色＋描邊 overlay（build_overlays 呼叫）。
     pub(crate) fn section_overlay(
-        &self,
+        state: &AnalysisState,
         fills: &mut Vec<SketchFillOverlay>,
         lines: &mut Vec<ThickLineSegment>,
     ) {
-        if !self.analysis.section_view {
+        if !state.section_view {
             return;
         }
-        let Some(sec) = &self.analysis.section_result else {
+        let Some(sec) = &state.section_result else {
             return;
         };
-        let axis = self.analysis.section_axis;
+        let axis = state.section_axis;
         let (u, v) = plane_axes(axis);
-        let offset = self.analysis.section_z;
+        let offset = state.section_z;
         let to3 = |p: [f64; 2]| -> Vec3 {
             let mut c = [0.0f64; 3];
             c[axis] = offset;
@@ -448,7 +484,7 @@ impl App {
     fn analysis_run_contacts(&mut self) {
         let mut api = Api::new(Paths::unrestricted());
         let report = lint_doc(self.doc(), &mut api.kernel, &LintOptions::default());
-        self.analysis.contacts = Some(report.contacts);
+        self.state.contacts = Some(report.contacts);
     }
 
     fn contact_class_label(&self, class: ContactClass) -> String {
@@ -462,7 +498,7 @@ impl App {
     }
 
     pub(crate) fn analysis_windows_ui(&mut self, ctx: &egui::Context) {
-        if self.analysis.section_open {
+        if self.state.section_open {
             let mut open = true;
             let mut run = false;
             let title = self.tr("analysis.section").to_owned();
@@ -481,13 +517,13 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(&axis_label);
                         for (i, label) in ["X", "Y", "Z"].iter().enumerate() {
-                            ui.radio_value(&mut self.analysis.section_axis, i, *label);
+                            ui.radio_value(&mut self.state.section_axis, i, *label);
                         }
                     });
                     ui.horizontal(|ui| {
                         ui.label(&z_label);
                         ui.add(
-                            egui::DragValue::new(&mut self.analysis.section_z)
+                            egui::DragValue::new(&mut self.state.section_z)
                                 .speed(1.0)
                                 .suffix(" mm"),
                         );
@@ -495,9 +531,9 @@ impl App {
                             run = true;
                         }
                     });
-                    ui.add(egui::Slider::new(&mut self.analysis.section_z, lo..=hi).show_value(false));
+                    ui.add(egui::Slider::new(&mut self.state.section_z, lo..=hi).show_value(false));
                     ui.checkbox(
-                        &mut self.analysis.section_view,
+                        &mut self.state.section_view,
                         &view_label,
                     );
                     ui.horizontal(|ui| {
@@ -508,7 +544,7 @@ impl App {
                             export = Some("dxf");
                         }
                     });
-                    if let Some(sec) = &self.analysis.section_result {
+                    if let Some(sec) = &self.state.section_result {
                         ui.label(
                             RichText::new(self.tr_args(
                                 "analysis.section_result",
@@ -538,17 +574,17 @@ impl App {
                 self.analysis_export_section(ctx, ext);
             }
             if !open {
-                self.analysis.section_view = false;
+                self.state.section_view = false;
             }
-            self.analysis.section_open = open;
+            self.state.section_open = open;
         }
         self.refresh_section_view();
-        if self.analysis.contact_open {
+        if self.state.contact_open {
             let mut open = true;
             let mut run = false;
             let title = self.tr("analysis.contact_check").to_owned();
             let labels: Vec<String> = self
-                .analysis
+                .state
                 .contacts
                 .as_ref()
                 .map(|cs| cs.iter().map(|c| self.contact_class_label(c.class)).collect())
@@ -561,7 +597,7 @@ impl App {
                     if ui.button(self.tr("analysis.contact_run")).clicked() {
                         run = true;
                     }
-                    match &self.analysis.contacts {
+                    match &self.state.contacts {
                         None => {
                             ui.label(self.tr("analysis.contact_hint"));
                         }
@@ -589,7 +625,7 @@ impl App {
             if run {
                 self.analysis_run_contacts();
             }
-            self.analysis.contact_open = open;
+            self.state.contact_open = open;
         }
     }
 }
