@@ -78,16 +78,16 @@ pub(crate) struct AnimCtx<'a> {
     pub(crate) exits: &'a mut Vec<AnimExit>,
 }
 
-impl AnimCtx<'_> {
-    pub(crate) fn doc(&self) -> &Doc {
+impl<'a> AnimCtx<'a> {
+    pub(crate) fn doc(&self) -> &'a Doc {
         self.core.doc
     }
 
-    pub(crate) fn selection(&self) -> &[String] {
+    pub(crate) fn selection(&self) -> &'a [String] {
         self.core.selection
     }
 
-    pub(crate) fn tr(&self, key: &str) -> &str {
+    pub(crate) fn tr(&self, key: &str) -> &'a str {
         self.core.i18n.t(key)
     }
 
@@ -95,7 +95,7 @@ impl AnimCtx<'_> {
         self.core.i18n.t_args(key, args)
     }
 
-    pub(crate) fn lang(&self) -> &str {
+    pub(crate) fn lang(&self) -> &'a str {
         self.core.i18n.current_lang()
     }
 
