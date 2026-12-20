@@ -4,6 +4,9 @@
 
 // 邊界：state 放型別、widgets/labels 放共用小件，其餘一檔一個下方介面；
 // 對外路徑（crate::panels::*）由下方重新匯出維持，main.rs 不用改。
+// context 模式（試點 scale／edge_bar）：面板函式只拿 &mut PanelState
+// ＋ &PanelCore 唯讀快照，出口走回傳 action enum 由 App 執行；
+// 其餘面板仍 impl App，逐批轉換時 core 欄位才擴充。
 mod context_bar;
 mod edge_bar;
 mod labels;
@@ -14,6 +17,7 @@ mod status;
 mod widgets;
 
 pub use state::{PanelState, PlaceKind};
+pub(crate) use state::PanelCore;
 pub(crate) use labels::node_label;
 pub(crate) use state::param_label_key;
 pub(crate) use widgets::{bottom_area, hint_text, panel_title};

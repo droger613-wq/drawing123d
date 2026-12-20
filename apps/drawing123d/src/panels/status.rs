@@ -1,6 +1,7 @@
 //! 狀態列、訊息浮窗，以及下方介面的總組裝（bottom_ui）。
 
 use super::labels::node_label;
+use super::scale::{scale_panel_ui, stale_ids, ScaleExit};
 use super::widgets::TITLE;
 use crate::feature_ctrl::FeatureKind;
 use crate::{App, SubSelection};
@@ -313,7 +314,28 @@ impl App {
             self.cancel_place();
         }
         self.place_panel_ui(ctx, icons, stage);
-        self.scale_panel_ui(ctx, icons, stage);
+        // 縮放面板 context 試點：狀態＋唯讀 core 進、出口 enum 出，
+        // exec 與 gizmo 收尾仍由 App 做，順序與原本一致。
+        let need_bbox = self.with_panels(|state, core| stale_ids(state, core));
+        let bbox = need_bbox
+            .as_deref()
+            .and_then(|ids| self.bbox_for_ids(Some(ids)));
+        let exit = self.with_panels(|state, core| {
+            scale_panel_ui(state, core, bbox, ctx, icons, stage)
+        });
+        match exit {
+            ScaleExit::Apply(cmd) => {
+                self.exec(cmd);
+                self.gizmo.mode = viewport::gizmo::GizmoMode::Combined;
+                self.gizmo.enabled = false;
+            }
+            ScaleExit::Cancel => {
+                self.gizmo.cancel();
+                self.gizmo.mode = viewport::gizmo::GizmoMode::Combined;
+                self.gizmo.enabled = false;
+            }
+            ScaleExit::None => {}
+        }
         self.context_bar_ui(ctx, icons, stage);
         self.arrange_panel_ui(ctx, icons, stage);
         self.toast_ui(ctx, stage);

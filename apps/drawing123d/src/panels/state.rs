@@ -2,7 +2,10 @@
 
 use super::labels::prim_icon;
 use geom::face_prim::FacePrimKind;
-use geom::{PrimKind, Transform};
+use geom::{LengthUnit, PrimKind, Transform};
+use i18n::I18n;
+use viewport::gizmo::GizmoMode;
+use viewport::Camera;
 use std::collections::{BTreeMap, HashMap};
 use web_time::Instant;
 
@@ -124,5 +127,55 @@ pub struct PanelState {
 impl PanelState {
     pub fn toast(&mut self, msg: &str, error: bool) {
         self.toast = Some((msg.to_owned(), error, Instant::now()));
+    }
+}
+
+/// 面板 context 模式的唯讀 core（試點：scale／edge_bar）。
+/// 面板函式只拿 &mut PanelState（自己狀態）＋ &PanelCore（唯讀快照），
+/// 出口走回傳的 action enum 由 App 執行（Command／run_act／gizmo），
+/// 不再 impl App 直接讀寫任意欄位。欄位只加試點面板真的需要的，
+/// 後續面板轉換時再擴充，不要預先塞滿。
+pub(crate) struct PanelCore<'a> {
+    pub(crate) i18n: &'a I18n,
+    pub(crate) selection: &'a [String],
+    pub(crate) unit: LengthUnit,
+    pub(crate) unit_rev: u64,
+    pub(crate) doc_rev: u64,
+    pub(crate) gizmo_enabled: bool,
+    pub(crate) gizmo_mode: GizmoMode,
+    pub(crate) sketch_active: bool,
+    pub(crate) feature_active: bool,
+    pub(crate) sub_sel: &'a Option<crate::SubSelection>,
+    pub(crate) camera: &'a Camera,
+}
+
+impl<'a> PanelCore<'a> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        i18n: &'a I18n,
+        selection: &'a [String],
+        unit: LengthUnit,
+        unit_rev: u64,
+        doc_rev: u64,
+        gizmo_enabled: bool,
+        gizmo_mode: GizmoMode,
+        sketch_active: bool,
+        feature_active: bool,
+        sub_sel: &'a Option<crate::SubSelection>,
+        camera: &'a Camera,
+    ) -> Self {
+        Self {
+            i18n,
+            selection,
+            unit,
+            unit_rev,
+            doc_rev,
+            gizmo_enabled,
+            gizmo_mode,
+            sketch_active,
+            feature_active,
+            sub_sel,
+            camera,
+        }
     }
 }

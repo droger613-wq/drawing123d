@@ -1,5 +1,6 @@
 //! 情境工具列：依選取狀態組出下方功能表，窄寬先縮 tile 再換行。
 
+use super::edge_bar::edge_bar_ui;
 use super::labels::{node_icon, node_label};
 use crate::chrome::{floating_frame, group_separator, Act};
 use crate::{App, SubSelection};
@@ -524,7 +525,10 @@ impl App {
                 Some(SubSelection::Edges { .. } | SubSelection::Vertex { .. })
             )
         {
-            self.edge_bar_ui(ctx, icons, stage);
+            let fired = self.with_panels(|_, core| edge_bar_ui(core, ctx, icons, stage));
+            if let Some((act, rect)) = fired {
+                self.run_act(act, rect, ctx);
+            }
             return;
         }
         let items = self.context_items();
