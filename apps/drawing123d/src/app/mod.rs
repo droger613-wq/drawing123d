@@ -9,6 +9,7 @@
 //! 顯示只有一個入口，邊界由編譯器強制。
 
 mod anim_ui;
+mod chrome_ui;
 mod feature;
 mod files;
 mod floating_panels;
