@@ -87,7 +87,7 @@ impl<'a> AnimCtx<'a> {
         self.core.selection
     }
 
-    pub(crate) fn tr(&self, key: &str) -> &'a str {
+    pub(crate) fn tr(&self, key: &'a str) -> &'a str {
         self.core.i18n.t(key)
     }
 
