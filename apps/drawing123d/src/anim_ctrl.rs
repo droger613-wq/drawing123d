@@ -7,6 +7,11 @@
 //!
 //! 播放預覽只改顯示：`display_solids`／`display_sketches` 在預覽中改用動畫姿態，
 //! 模型位置不變；任何修改模型的指令都會先結束預覽。
+//!
+//! 解耦邊界（anim 控制器組）：本檔與 anim_frames／anim_export_ui 共用
+//! AnimCtrlCtx，只碰 AnimState、對話框／工作狀態與唯讀 core；
+//! 快照／還原／套姿態是 session 交易、改文件走 exec 出口，
+//! 都由 app/anim_ui.rs adapter 在原時點執行，單筆 Undo 不變。
 
 use crate::app::{HoverSub, SessionSnapshot, SubSelection};
 use geom::viewer_html::{ViewerLang, ViewerStyle};

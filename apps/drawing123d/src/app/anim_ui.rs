@@ -1,6 +1,9 @@
 //! anim UI adapter：組 AnimCtx（anim 狀態＋唯讀 core＋出口佇列），
 //! 段落接縫依序執行出口。anim 模組只碰自己狀態與 core，
 //! 改文件/狀態列/開對話框都經出口回到 App，Undo 順序不變。
+//! 控制器三檔（anim_ctrl／anim_frames／anim_export_ui）的 adapter 也在
+//! 這裡：錄製交易、播放碰撞閘門與匯出提交由 composition root 執行，
+//! context 本身不碰 session 與 worker。
 
 use automation::ApiError;
 use eframe::egui::{self, RichText, Ui};

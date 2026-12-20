@@ -1,6 +1,10 @@
 //! 動畫 GLB／離線 HTML 匯出對話框（0.32.0，規劃 6.1）：選要放進檔案的
 //! 段落（單段或多段），HTML 另選播放器語言。節點階層與關鍵影格由
 //! `Doc::anim_export_plan` 算好，三角化與寫檔交給背景工作，桌面與網頁共用。
+//!
+//! 解耦邊界：本檔是 AnimCtrlCtx 的 impl，只組匯出規劃與訊息；
+//! 選存檔路徑、送 worker 與靜態 GLB 分流是 files 領域的事，
+//! 走出口回 adapter，路徑取消時不送出也不顯示訊息。
 
 use crate::anim_ctrl::{AnimCtrlCtx, AnimCtrlExit};
 use eframe::egui;
