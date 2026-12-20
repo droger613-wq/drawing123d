@@ -2,11 +2,9 @@
 //! 曲面計算在介面執行緒做（純 Rust、不碰 OCCT，毫秒級）；建立與修改走 `Command`，
 //! 實體化前先交給 `KernelWorker` 驗證（`nurbs_submit`），與特徵工具的流程相同。
 
-use crate::arrange_ctrl::Arrange;
+use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::panels::{bottom_area, hint_text, panel_title};
-use crate::App;
 use doc::SceneNode;
-use drawing123d_engine::direct::WorkerTask;
 use egui::{Color32, Context, Rect, RichText};
 use geom::nurbs::{NurbsCurveData, NurbsSurfaceData};
 use geom::Geom;
@@ -125,22 +123,22 @@ fn coord_strings(s: &NurbsSurfaceData, i: usize, j: usize, unit: geom::LengthUni
     std::array::from_fn(|k| unit.format_mm(p[k]))
 }
 
-impl App {
+impl ArrangeCtx<'_> {
     /// 開啟或關閉自由曲面工具。選取不符合規定時只顯示錯誤，不進入工具。
-    pub(crate) fn toggle_nurbs(&mut self, kind: NurbsKind) {
-        if matches!(&self.arrange, Some(Arrange::Nurbs(t)) if t.kind == kind) {
-            self.arrange = None;
-            return;
+    pub(crate) fn toggle_nurbs(&mut self, kind: NurbsKind) -> bool {
+        if matches!(&*self.arrange, Some(Arrange::Nurbs(t)) if t.kind == kind) {
+            *self.arrange = None;
+            return false;
         }
         if kind == NurbsKind::Edit {
             self.toggle_nurbs_edit();
-            return;
+            return false;
         }
-        self.arrange = None;
-        let ids = self.selection().clone();
-        if !ids.iter().all(|id| matches!(self.doc().find(id), Some(SceneNode::Sketch(_)))) {
-            self.set_err(self.tr("err.nurbs.not_sketch").to_owned());
-            return;
+        *self.arrange = None;
+        let ids = self.core.selection.to_vec();
+        if !ids.iter().all(|id| matches!(self.core.doc.find(id), Some(SceneNode::Sketch(_)))) {
+            self.set_err(self.core.i18n.t("err.nurbs.not_sketch").to_owned());
+            return false;
         }
         let (enough, need) = match kind {
             NurbsKind::Loft => (ids.len() >= 2, "err.nurbs.need_two_sketches"),
@@ -149,16 +147,16 @@ impl App {
             NurbsKind::Edit => (false, "err.nurbs.need_surface"),
         };
         if !enough {
-            self.set_err(self.tr(need).to_owned());
-            return;
+            self.set_err(self.core.i18n.t(need).to_owned());
+            return false;
         }
         if let Err(e) = self.nurbs_sections(kind, &ids) {
             self.set_err(e);
-            return;
+            return false;
         }
         let tool = NurbsTool {
             kind,
-            rev: self.doc_rev,
+            rev: self.core.doc_rev,
             selection: ids,
             surface: None,
             capped: true,
@@ -172,16 +170,16 @@ impl App {
             drag: None,
             coord_buf: Default::default(),
         };
-        self.enter_arrange(Arrange::Nurbs(Box::new(tool)));
-        self.nurbs_rebuild();
+        self.exits.push(ArrangeExit::Enter(Arrange::Nurbs(Box::new(tool))));
+        true
     }
 
     /// 修改控制點：選取必須是剛好一個頂層的自由曲面（群組內的物件暫不支援）。
     fn toggle_nurbs_edit(&mut self) {
-        self.arrange = None;
-        let ids = self.selection().clone();
+        *self.arrange = None;
+        let ids = self.core.selection.to_vec();
         let target = match ids.as_slice() {
-            [id] if self.doc().nodes.iter().any(|n| n.id() == id.as_str()) => match self.doc().find(id) {
+            [id] if self.core.doc.nodes.iter().any(|n| n.id() == id.as_str()) => match self.core.doc.find(id) {
                 Some(SceneNode::Solid(s)) => match &s.geom {
                     Geom::Nurbs { surface, capped, .. } => Some((id.clone(), surface.clone(), *capped)),
                     _ => None,
@@ -191,13 +189,13 @@ impl App {
             _ => None,
         };
         let Some((id, surface, capped)) = target else {
-            self.set_err(self.tr("err.nurbs.need_surface").to_owned());
+            self.set_err(self.core.i18n.t("err.nurbs.need_surface").to_owned());
             return;
         };
-        let world = self.doc().world_of(&id).unwrap_or(DMat4::IDENTITY);
+        let world = self.core.doc.world_of(&id).unwrap_or(DMat4::IDENTITY);
         let tool = NurbsTool {
             kind: NurbsKind::Edit,
-            rev: self.doc_rev,
+            rev: self.core.doc_rev,
             selection: ids,
             surface: Some(surface),
             capped,
@@ -211,26 +209,26 @@ impl App {
             drag: None,
             coord_buf: Default::default(),
         };
-        self.enter_arrange(Arrange::Nurbs(Box::new(tool)));
+        self.exits.push(ArrangeExit::Enter(Arrange::Nurbs(Box::new(tool))));
     }
 
     /// 把選取的草圖換成世界座標下的曲線，順序與點選順序相同。
     fn nurbs_sections(&self, kind: NurbsKind, ids: &[String]) -> Result<Vec<NurbsCurveData>, String> {
         ids.iter()
             .map(|id| {
-                let Some(SceneNode::Sketch(sk)) = self.doc().find(id) else {
-                    return Err(self.tr("err.nurbs.not_sketch").to_owned());
+                let Some(SceneNode::Sketch(sk)) = self.core.doc.find(id) else {
+                    return Err(self.core.i18n.t("err.nurbs.not_sketch").to_owned());
                 };
                 let curve = if matches!(kind, NurbsKind::Sweep | NurbsKind::Loft) {
                     // 掃掠與放樣的草圖可以是多個圖元首尾相接的封閉輪廓（例如矩形的四條線）；旋轉仍只接受一個圖元
                     NurbsCurveData::from_profile_entities(&sk.entities)?
                 } else {
                     let [entity] = sk.entities.as_slice() else {
-                        return Err(self.tr("err.nurbs.one_entity").to_owned());
+                        return Err(self.core.i18n.t("err.nurbs.one_entity").to_owned());
                     };
                     NurbsCurveData::from_entity(entity)?
                 };
-                let world = self.doc().world_of(id).unwrap_or(DMat4::IDENTITY);
+                let world = self.core.doc.world_of(id).unwrap_or(DMat4::IDENTITY);
                 Ok(curve.transformed(&world.to_cols_array()))
             })
             .collect()
@@ -247,9 +245,9 @@ impl App {
                     .parse::<f64>()
                     .ok()
                     .filter(|d| *d > 0.0 && *d <= 360.0)
-                    .ok_or_else(|| self.tr("err.nurbs.angle").to_owned())?;
+                    .ok_or_else(|| self.core.i18n.t("err.nurbs.angle").to_owned())?;
                 // 中心與軸都取草圖的世界座標，和曲線的座標系一致
-                let world = self.doc().world_of(&ids[0]).unwrap_or(DMat4::IDENTITY);
+                let world = self.core.doc.world_of(&ids[0]).unwrap_or(DMat4::IDENTITY);
                 let center = world.transform_point3(DVec3::ZERO).to_array();
                 let axis = world.transform_vector3(if axis_x { DVec3::X } else { DVec3::Y }).normalize_or_zero().to_array();
                 nurbs::revolve(&sections[0], center, axis, deg)
@@ -257,34 +255,34 @@ impl App {
             NurbsKind::Sweep => {
                 let (p, q) = sweep_roles(sections[0].is_closed(), sections[1].is_closed());
                 // 路徑暫時只支援單一圖元：多圖元路徑會變成折線，切線框架沒有驗證過
-                if self.doc().find(&ids[q]).is_some_and(|n| matches!(n, SceneNode::Sketch(sk) if sk.entities.len() != 1)) {
-                    return Err(self.tr("err.nurbs.path_one_entity").to_owned());
+                if self.core.doc.find(&ids[q]).is_some_and(|n| matches!(n, SceneNode::Sketch(sk) if sk.entities.len() != 1)) {
+                    return Err(self.core.i18n.t("err.nurbs.path_one_entity").to_owned());
                 }
                 // 斷面所在的面（草圖的世界座標平面）：路徑只要有一端落在這個面上就算接觸，斷面會移到那一端
-                let world = self.doc().world_of(&ids[p]).unwrap_or(DMat4::IDENTITY);
+                let world = self.core.doc.world_of(&ids[p]).unwrap_or(DMat4::IDENTITY);
                 let origin = world.transform_point3(DVec3::ZERO).to_array();
                 let normal = world.transform_vector3(DVec3::Z).to_array();
                 let (profile, path) = geom::nurbs::attach_sweep(&sections[p], &sections[q], origin, normal, SWEEP_TOUCH_TOL)
-                    .map_err(|_| self.tr("err.nurbs.path_not_touching").to_owned())?;
+                    .map_err(|_| self.core.i18n.t("err.nurbs.path_not_touching").to_owned())?;
                 nurbs::sweep(&profile, &path)
             }
             // 編輯工具不經過草圖建曲面（不會走到這裡）
-            NurbsKind::Edit => Err(self.tr("err.nurbs.need_surface").to_owned()),
+            NurbsKind::Edit => Err(self.core.i18n.t("err.nurbs.need_surface").to_owned()),
         }
     }
 
     /// 重算曲面與預覽網格。失敗時預覽清掉，原因顯示在面板上。
     pub(crate) fn nurbs_rebuild(&mut self) {
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         let (kind, ids, angle, axis_x) = (t.kind, t.selection.clone(), t.angle_buf.clone(), t.axis_x);
         let built = self.nurbs_build(kind, &ids, &angle, axis_x);
-        let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &mut *self.arrange else { return };
         t.preview_key = None;
         match built.and_then(|s| nurbs::tessellate(&s, nurbs::PREVIEW_TOLERANCE).map(|m| (s, m))) {
             Ok((surface, mesh)) => {
-                let key = format!("__nurbs_{}", self.next_req_id);
-                self.next_req_id += 1;
-                self.meshes.insert(key.clone(), mesh);
+                let key = format!("__nurbs_{}", *self.next_req_id);
+                *self.next_req_id += 1;
+                self.exits.push(ArrangeExit::InsertMesh(key.clone(), mesh));
                 t.surface = Some(surface);
                 t.preview_key = Some(key);
                 t.error = None;
@@ -303,80 +301,62 @@ impl App {
             self.nurbs_edit_apply_coords();
             return;
         }
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         let Some(surface) = t.surface.clone() else { return };
         let capped = t.capped && surface.can_cap();
         self.nurbs_submit(Command::AddNurbs { surface, capped });
     }
 
-    /// 送出新增或修改：先在背景確認能否實體化，通過後由既有的驗證流程套用。
+    /// 送出新增或修改：驗證與背景提交走出口佇列（adapter 持有
+    /// pending_verify 與 worker），順序與解耦前一致。
     fn nurbs_submit(&mut self, cmd: Command) {
-        // 驗證還在進行中，不重複送出
-        if self.pending_verify.is_some() {
-            return;
-        }
-        let geoms = match self.preview_geoms_for(&cmd) {
-            Ok(g) => g,
-            Err(e) => {
-                self.set_err(e);
-                // 編輯失敗時，畫面要回到文件裡的曲面
-                self.nurbs_edit_reload();
-                return;
-            }
-        };
-        let req_id = self.next_req_id;
-        self.next_req_id += 1;
-        self.pending_verify = Some((req_id, cmd));
-        self.worker.submit(WorkerTask::VerifyGeoms { request_id: req_id, geoms });
+        self.exits.push(ArrangeExit::SubmitNurbs(cmd));
     }
 
-    /// 清掉自由曲面的預覽網格：工具已關閉，或預覽已被新的結果取代。
+    /// 清掉自由曲面的預覽網格：快取在 adapter，走出口佇列；
+    /// 保留哪個 key 由 adapter 依排空當下的 arrange 判斷。
     pub(crate) fn nurbs_gc(&mut self) {
-        let keep = match &self.arrange {
-            Some(Arrange::Nurbs(t)) => t.preview_key.clone(),
-            _ => None,
-        };
-        self.meshes.retain(|k, _| !k.starts_with("__nurbs_") || keep.as_deref() == Some(k.as_str()));
+        self.exits.push(ArrangeExit::NurbsGc);
     }
 
     /// 每幀同步：文件版本或選取改變時，編輯工具若仍選著同一個自由曲面就重新載入，其他工具則關閉。
     pub(crate) fn nurbs_sync(&mut self) {
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
-        if t.rev == self.doc_rev && *self.selection() == t.selection {
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
+        if t.rev == self.core.doc_rev && *self.core.selection == t.selection {
             return;
         }
         let keep = t.kind == NurbsKind::Edit
-            && *self.selection() == t.selection
+            && *self.core.selection == t.selection
             && t.edit_id.as_deref().is_some_and(|id| self.is_nurbs_solid(id));
         if keep {
             self.nurbs_edit_reload();
         } else {
-            self.arrange = None;
+            *self.arrange = None;
         }
     }
 
     fn is_nurbs_solid(&self, id: &str) -> bool {
-        matches!(self.doc().find(id), Some(SceneNode::Solid(s)) if matches!(s.geom, Geom::Nurbs { .. }))
+        matches!(self.core.doc.find(id), Some(SceneNode::Solid(s)) if matches!(s.geom, Geom::Nurbs { .. }))
     }
 
     /// 從文件重新載入正在編輯的曲面：文件改變、驗證失敗、或復原之後呼叫。
     pub(crate) fn nurbs_edit_reload(&mut self) {
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         let Some(id) = t.edit_id.clone() else { return };
-        let loaded = match self.doc().find(&id) {
+        let loaded = match self.core.doc.find(&id) {
             Some(SceneNode::Solid(s)) => match &s.geom {
                 Geom::Nurbs { surface, capped, .. } => Some((surface.clone(), *capped)),
                 _ => None,
             },
             _ => None,
         };
-        let world = self.doc().world_of(&id).unwrap_or(DMat4::IDENTITY);
-        let rev = self.doc_rev;
+        let world = self.core.doc.world_of(&id).unwrap_or(DMat4::IDENTITY);
+        let rev = self.core.doc_rev;
         let Some((surface, capped)) = loaded else {
-            self.arrange = None;
+            *self.arrange = None;
             return;
         };
-        let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &mut *self.arrange else { return };
         // 控制點的數量不會因為編輯而改變；選中的點若已不存在就取消選取
         let in_range = t.selected.is_some_and(|(i, j)| i < surface.count_u as usize && j < surface.count_v as usize);
         if !in_range {
@@ -392,17 +372,7 @@ impl App {
         self.nurbs_gc();
     }
 
-    /// 編輯中的物體改用預覽網格顯示（拖曳時）。
-    pub(crate) fn nurbs_edit_preview_key(&self, node_id: &str) -> Option<String> {
-        match &self.arrange {
-            Some(Arrange::Nurbs(t)) if t.kind == NurbsKind::Edit && t.edit_id.as_deref() == Some(node_id) => t.preview_key.clone(),
-            _ => None,
-        }
-    }
 
-    pub(crate) fn nurbs_edit_active(&self) -> bool {
-        matches!(&self.arrange, Some(Arrange::Nurbs(t)) if t.kind == NurbsKind::Edit)
-    }
 
     /// 螢幕上距游標最近、且在 `PICK_PX` 內的控制點。`movable_only` 時略過不可移動的點。
     fn nurbs_pick(&self, t: &NurbsTool, s: &NurbsSurfaceData, x: f32, y: f32, w: f32, h: f32, movable_only: bool) -> Option<(usize, usize)> {
@@ -418,7 +388,7 @@ impl App {
                     continue;
                 }
                 let p = t.world.transform_point3(DVec3::from_array(s.point(i, j))).as_vec3();
-                let Some(sp) = self.camera.world_to_screen(p, w, h) else { continue };
+                let Some(sp) = self.core.camera.world_to_screen(p, w, h) else { continue };
                 let d = ((sp[0] - x).powi(2) + (sp[1] - y).powi(2)).sqrt();
                 if d <= PICK_PX && best.is_none_or(|(bd, _)| d < bd) {
                     best = Some((d, (i, j)));
@@ -430,16 +400,16 @@ impl App {
 
     /// 按下：按到可移動的控制點就開始拖曳。拖曳平面取攝影機的視線方向，點不會被拖到前後去。
     pub(crate) fn nurbs_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        if self.pending_verify.is_some() {
+        if self.core.pending_verify {
             return;
         }
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         let Some(surface) = t.surface.clone() else { return };
         let Some((i, j)) = self.nurbs_pick(t, &surface, x, y, w, h, true) else { return };
         let start_world = t.world.transform_point3(DVec3::from_array(surface.point(i, j)));
-        let plane_normal = (self.camera.target - self.camera.pos).as_dvec3().normalize_or_zero();
-        let unit = self.unit();
-        let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
+        let plane_normal = (self.core.camera.target - self.core.camera.pos).as_dvec3().normalize_or_zero();
+        let unit = self.core.unit;
+        let Some(Arrange::Nurbs(t)) = &mut *self.arrange else { return };
         t.selected = Some((i, j));
         t.coord_buf = coord_strings(&surface, i, j, unit);
         t.error = None;
@@ -448,10 +418,10 @@ impl App {
 
     /// 拖曳中：游標射線與拖曳平面的交點就是新位置；吸附開啟時，位移取格點。
     pub(crate) fn nurbs_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         let (Some((i, j)), Some(drag)) = (t.selected, &t.drag) else { return };
         let (start, n, world) = (drag.start_world, drag.plane_normal, t.world);
-        let (o, d) = self.camera.ray_from_screen(x, y, w, h);
+        let (o, d) = self.core.camera.ray_from_screen(x, y, w, h);
         let (o, d) = (o.as_dvec3(), d.as_dvec3());
         let denom = d.dot(n);
         if denom.abs() < 1e-6 {
@@ -459,7 +429,7 @@ impl App {
         }
         let along = (start - o).dot(n) / denom;
         let mut delta = o + d * along - start;
-        let step = if self.snap_cfg.enabled && !alt { self.snap_cfg.grid_step_mm } else { 0.0 };
+        let step = if self.core.snap_enabled && !alt { self.core.snap_step } else { 0.0 };
         if step > 0.0 {
             let snap = |v: f64| (v / step).round() * step;
             delta = DVec3::new(snap(delta.x), snap(delta.y), snap(delta.z));
@@ -470,7 +440,7 @@ impl App {
 
     /// 放開：有實際位移才送出 `SetNurbs`（一個復原步驟）；沒有位移就只結束拖曳。
     pub(crate) fn nurbs_drag_end(&mut self) {
-        let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &mut *self.arrange else { return };
         let Some(drag) = t.drag.take() else { return };
         if drag.moved {
             self.nurbs_edit_commit();
@@ -479,7 +449,7 @@ impl App {
 
     /// 套用控制點位移（拖曳與座標輸入共用）。位移一律從拖曳開始時的曲面、或目前的曲面重算。
     pub(crate) fn nurbs_move_point(&mut self, i: usize, j: usize, local_delta: [f64; 3]) {
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         let base = match (&t.drag, &t.surface) {
             (Some(d), _) => d.original.clone(),
             (None, Some(s)) => s.clone(),
@@ -491,7 +461,7 @@ impl App {
             let p = next.point(ii, jj);
             next.set_point(ii, jj, [p[0] + local_delta[0], p[1] + local_delta[1], p[2] + local_delta[2]]);
         }
-        let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &mut *self.arrange else { return };
         if let Some(d) = &mut t.drag {
             d.moved |= local_delta != [0.0; 3];
         }
@@ -501,13 +471,13 @@ impl App {
     /// 把新曲面設為目前編輯的曲面，並以預覽網格顯示。
     fn nurbs_show(&mut self, surface: NurbsSurfaceData) {
         let mesh = nurbs::tessellate(&surface, nurbs::PREVIEW_TOLERANCE);
-        let key = format!("__nurbs_{}", self.next_req_id);
-        self.next_req_id += 1;
-        let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
+        let key = format!("__nurbs_{}", *self.next_req_id);
+        *self.next_req_id += 1;
+        let Some(Arrange::Nurbs(t)) = &mut *self.arrange else { return };
         t.preview_key = None;
         match mesh {
             Ok(m) => {
-                self.meshes.insert(key.clone(), m);
+                self.exits.push(ArrangeExit::InsertMesh(key.clone(), m));
                 t.preview_key = Some(key);
                 t.error = None;
             }
@@ -519,23 +489,23 @@ impl App {
 
     /// 把編輯中的曲面送出成 `SetNurbs`。
     pub(crate) fn nurbs_edit_commit(&mut self) {
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         let (Some(id), Some(surface)) = (t.edit_id.clone(), t.surface.clone()) else { return };
         self.nurbs_submit(Command::SetNurbs { id, surface });
     }
 
     /// 點擊控制點：選取它並把座標填進輸入欄。封口端面的點不能動，只顯示原因。
     pub(crate) fn nurbs_click(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         if t.kind != NurbsKind::Edit {
             return;
         }
         let Some(surface) = t.surface.clone() else { return };
         let Some((i, j)) = self.nurbs_pick(t, &surface, x, y, w, h, false) else { return };
         let movable = movable_group(&surface, t.capped, i, j).is_some();
-        let coords = coord_strings(&surface, i, j, self.unit());
-        let locked = self.tr("err.nurbs.locked_point").to_owned();
-        let Some(Arrange::Nurbs(t)) = &mut self.arrange else { return };
+        let coords = coord_strings(&surface, i, j, self.core.unit);
+        let locked = self.core.i18n.t("err.nurbs.locked_point").to_owned();
+        let Some(Arrange::Nurbs(t)) = &mut *self.arrange else { return };
         if movable {
             t.selected = Some((i, j));
             t.coord_buf = coords;
@@ -547,16 +517,16 @@ impl App {
 
     /// 座標輸入：把選中的點移到輸入的局部座標，然後送出。沒有改變就什麼都不做。
     pub(crate) fn nurbs_edit_apply_coords(&mut self) {
-        let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
+        let Some(Arrange::Nurbs(t)) = &*self.arrange else { return };
         let (Some((i, j)), Some(surface)) = (t.selected, &t.surface) else { return };
         let cur = surface.point(i, j);
-        let unit = self.unit();
+        let unit = self.core.unit;
         let parsed: Result<Vec<f64>, ()> = t.coord_buf.iter().map(|s| geom::units::parse_length(s, unit).ok_or(())).collect();
         let values = match parsed {
             Ok(v) => v,
             Err(()) => {
-                let msg = self.tr("err.nurbs.bad_coord").to_owned();
-                if let Some(Arrange::Nurbs(t)) = &mut self.arrange {
+                let msg = self.core.i18n.t("err.nurbs.bad_coord").to_owned();
+                if let Some(Arrange::Nurbs(t)) = &mut *self.arrange {
                     t.error = Some(msg);
                 }
                 return;
@@ -570,47 +540,15 @@ impl App {
         self.nurbs_edit_commit();
     }
 
-    /// 編輯中的控制網與控制點，畫在 3D 視圖中。接縫的重複點只畫一次。
-    pub(crate) fn nurbs_overlays(&self, t: &NurbsTool, lines: &mut Vec<ThickLineSegment>, points: &mut Vec<PointMarker>) {
-        let Some(s) = t.surface.as_ref() else { return };
-        if t.kind != NurbsKind::Edit {
-            return;
-        }
-        let (nu, nv) = (s.count_u as usize, s.count_v as usize);
-        let pos = |i: usize, j: usize| t.world.transform_point3(DVec3::from_array(s.point(i, j))).as_vec3();
-        const NET: [f32; 4] = [0.35, 0.45, 0.6, 0.8];
-        for i in 0..nu {
-            for j in 0..nv {
-                if i + 1 < nu {
-                    lines.push(ThickLineSegment { a: pos(i, j), b: pos(i + 1, j), color: NET, width_px: 1.0, depth_test: false });
-                }
-                if j + 1 < nv {
-                    lines.push(ThickLineSegment { a: pos(i, j), b: pos(i, j + 1), color: NET, width_px: 1.0, depth_test: false });
-                }
-            }
-        }
-        for i in 0..nu {
-            if s.is_closed_u() && i + 1 == nu {
-                continue;
-            }
-            for j in 0..nv {
-                let (color, size_px) = match (t.selected == Some((i, j)), movable_group(s, t.capped, i, j).is_some()) {
-                    (true, _) => ([1.0, 0.82, 0.12, 1.0], 11.0),
-                    (false, true) => ([1.0, 0.55, 0.08, 1.0], 8.0),
-                    (false, false) => ([0.55, 0.6, 0.66, 1.0], 6.0),
-                };
-                points.push(PointMarker { pos: pos(i, j), color, size_px, depth_test: false });
-            }
-        }
-    }
 
     /// 自由曲面工具的下方面板：種類專用的設定、封口勾選、錯誤、建立（或完成）與取消。
     pub(crate) fn nurbs_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let Some(Arrange::Nurbs(mut t)) = self.arrange.take() else { return };
-        let i18n = self.i18n();
+        let i18n = self.core.i18n;
         let (mut create, mut cancel, mut changed, mut done, mut apply) = (false, false, false, false, false);
         let can_cap = t.surface.as_ref().is_some_and(|s| s.can_cap());
         let editing = t.kind == NurbsKind::Edit;
+        let unit_code = self.core.unit.code();
         bottom_area(ctx, "nurbs_panel", stage, |ui| {
             panel_title(ui, icons, t.kind.icon(), i18n.t(t.kind.title_key()));
             hint_text(ui, i18n.t(t.kind.hint_key()));
@@ -645,7 +583,7 @@ impl App {
                                 apply = true;
                             }
                         }
-                        ui.label(self.unit().code());
+                        ui.label(unit_code);
                     }
                 }
             }
@@ -668,7 +606,7 @@ impl App {
         if cancel || done {
             return;
         }
-        self.arrange = Some(Arrange::Nurbs(t));
+        *self.arrange = Some(Arrange::Nurbs(t));
         if changed {
             self.nurbs_rebuild();
         }
@@ -678,6 +616,54 @@ impl App {
         if apply {
             self.nurbs_edit_apply_coords();
         }
+    }
+}
+
+impl ArrangeView<'_> {
+    /// 編輯中的控制網與控制點，畫在 3D 視圖中。接縫的重複點只畫一次。
+    pub(crate) fn nurbs_overlays(&self, t: &NurbsTool, lines: &mut Vec<ThickLineSegment>, points: &mut Vec<PointMarker>) {
+        let Some(s) = t.surface.as_ref() else { return };
+        if t.kind != NurbsKind::Edit {
+            return;
+        }
+        let (nu, nv) = (s.count_u as usize, s.count_v as usize);
+        let pos = |i: usize, j: usize| t.world.transform_point3(DVec3::from_array(s.point(i, j))).as_vec3();
+        const NET: [f32; 4] = [0.35, 0.45, 0.6, 0.8];
+        for i in 0..nu {
+            for j in 0..nv {
+                if i + 1 < nu {
+                    lines.push(ThickLineSegment { a: pos(i, j), b: pos(i + 1, j), color: NET, width_px: 1.0, depth_test: false });
+                }
+                if j + 1 < nv {
+                    lines.push(ThickLineSegment { a: pos(i, j), b: pos(i, j + 1), color: NET, width_px: 1.0, depth_test: false });
+                }
+            }
+        }
+        for i in 0..nu {
+            if s.is_closed_u() && i + 1 == nu {
+                continue;
+            }
+            for j in 0..nv {
+                let (color, size_px) = match (t.selected == Some((i, j)), movable_group(s, t.capped, i, j).is_some()) {
+                    (true, _) => ([1.0, 0.82, 0.12, 1.0], 11.0),
+                    (false, true) => ([1.0, 0.55, 0.08, 1.0], 8.0),
+                    (false, false) => ([0.55, 0.6, 0.66, 1.0], 6.0),
+                };
+                points.push(PointMarker { pos: pos(i, j), color, size_px, depth_test: false });
+            }
+        }
+    }
+
+    /// 編輯中的物體改用預覽網格顯示（拖曳時）。
+    pub(crate) fn nurbs_edit_preview_key(&self, node_id: &str) -> Option<String> {
+        match &self.arrange {
+            Some(Arrange::Nurbs(t)) if t.kind == NurbsKind::Edit && t.edit_id.as_deref() == Some(node_id) => t.preview_key.clone(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn nurbs_edit_active(&self) -> bool {
+        matches!(&self.arrange, Some(Arrange::Nurbs(t)) if t.kind == NurbsKind::Edit)
     }
 }
 

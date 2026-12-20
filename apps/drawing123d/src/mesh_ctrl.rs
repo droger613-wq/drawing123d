@@ -1,10 +1,9 @@
 //! 網格轉實體：轉換前檢視網格狀況、背景轉換、轉換後檢視結果（預覽）再套用。
 //! 轉換本身在 `drawing123d_engine::mesh_convert`，套用為 `Command::ConvertMeshes`。
 
-use crate::arrange_ctrl::Arrange;
+use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::chrome::floating_frame;
 use crate::panels::{hint_text, panel_title};
-use crate::App;
 use drawing123d_engine::mesh_convert::{suggest_track, ConvertJob, ConvertOptions, Converted, Track, NATIVE_MODE, SMART_MODE};
 use egui::{vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Ui};
 use geom::mesh_prep::shape_stats;
@@ -349,11 +348,11 @@ fn review_table(ui: &mut Ui, i18n: &I18n, items: &[Item], mode: u32) {
     });
 }
 
-impl App {
+impl ArrangeCtx<'_> {
     /// 選取範圍內（含群組子物件）的網格物件。
     fn selected_meshes(&self) -> Vec<(String, String, Geom)> {
-        let sel = self.selection();
-        self.doc()
+        let sel = self.core.selection;
+        self.core.doc
             .flatten(false)
             .into_iter()
             .filter(|f| matches!(&*f.geom, Geom::Mesh { .. }))
@@ -361,9 +360,9 @@ impl App {
             .map(|f| {
                 // 自動產生的名稱要依目前語系顯示（做法同 panels::node_label）；
                 // 網格只會是一般 Solid，名稱回 doc 查節點
-                let name = match self.doc().find(f.id) {
+                let name = match self.core.doc.find(f.id) {
                     Some(doc::SceneNode::Solid(sol)) => match &sol.auto {
-                        Some(a) => format!("{} {}", self.tr(&a.key), a.index),
+                        Some(a) => format!("{} {}", self.core.i18n.t(&a.key), a.index),
                         None => sol.name.clone(),
                     },
                     _ => f.id.to_owned(),
@@ -374,36 +373,36 @@ impl App {
     }
 
     pub(crate) fn toggle_mesh_to_solid(&mut self) {
-        if matches!(self.arrange, Some(Arrange::Mesh(_))) {
-            self.arrange = None;
+        if matches!(*self.arrange, Some(Arrange::Mesh(_))) {
+            *self.arrange = None;
             return;
         }
-        self.arrange = None;
+        *self.arrange = None;
         let mut items = Vec::new();
         for (id, name, geom) in self.selected_meshes() {
             match MeshInfo::of(&geom) {
                 Ok(info) => items.push(Item { id, name, geom, info, result: None }),
                 Err(e) => {
                     let reason = match e {
-                        InfoError::NotMesh => self.tr("err.mesh.not_mesh").to_owned(),
-                        InfoError::Decode(s) => crate::core_msg::localize_all(self.i18n(), &s),
+                        InfoError::NotMesh => self.core.i18n.t("err.mesh.not_mesh").to_owned(),
+                        InfoError::Decode(s) => crate::core_msg::localize_all(self.core.i18n, &s),
                     };
-                    let msg = self.tr_args("err.mesh.item", &[("name", &name), ("error", &reason)]);
+                    let msg = self.core.i18n.t_args("err.mesh.item", &[("name", &name), ("error", &reason)]);
                     self.set_err(msg);
                     return;
                 }
             }
         }
         if items.is_empty() {
-            self.set_err(self.tr("err.mesh.need_selection").to_owned());
+            self.set_err(self.core.i18n.t("err.mesh.need_selection").to_owned());
             return;
         }
         // 建議只在開啟時算一次：解碼與統計對大網格不便宜，不能每幀做
         let suggested = suggest_for(&items);
         let track = if suggested == Track::Organic { Choice::Organic } else { Choice::Mechanical };
         let tool = MeshTool {
-            rev: self.doc_rev,
-            selection: self.selection().clone(),
+            rev: self.core.doc_rev,
+            selection: self.core.selection.to_vec(),
             items,
             mode: SMART_MODE,
             track,
@@ -412,7 +411,7 @@ impl App {
             job: None,
             show_original: false,
         };
-        self.enter_arrange(Arrange::Mesh(Box::new(tool)));
+        self.exits.push(ArrangeExit::Enter(Arrange::Mesh(Box::new(tool))));
     }
 
     /// 接收背景轉換結果；轉換中持續要求重繪。
@@ -420,7 +419,7 @@ impl App {
         let mut t = match self.arrange.take() {
             Some(Arrange::Mesh(t)) => t,
             other => {
-                self.arrange = other;
+                *self.arrange = other;
                 return;
             }
         };
@@ -428,7 +427,7 @@ impl App {
             match job.try_recv() {
                 Ok((i, result)) => {
                     if let Ok(c) = &result {
-                        self.meshes.insert(geom_key(&c.geom), c.mesh.mesh.clone());
+                        self.exits.push(ArrangeExit::InsertMesh(geom_key(&c.geom), c.mesh.mesh.clone()));
                     }
                     if let Some(item) = t.items.get_mut(i) {
                         item.result = Some(result);
@@ -439,7 +438,7 @@ impl App {
                     t.job = None;
                     // 執行緒意外結束時，沒有回報的項目要看得出來
                     for item in t.items.iter_mut().filter(|i| i.result.is_none()) {
-                        item.result = Some(Err(self.tr("err.mesh.job_lost").to_owned()));
+                        item.result = Some(Err(self.core.i18n.t("err.mesh.job_lost").to_owned()));
                     }
                 }
             }
@@ -447,27 +446,16 @@ impl App {
         if t.job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
         }
-        self.arrange = Some(Arrange::Mesh(t));
+        *self.arrange = Some(Arrange::Mesh(t));
     }
 
-    /// 檢視結果時，以轉換後的網格取代畫面上的原物件；回傳其快取鍵。
-    pub(crate) fn mesh_preview_key(&self, node_id: &str) -> Option<String> {
-        let Some(Arrange::Mesh(t)) = &self.arrange else { return None };
-        if t.show_original || t.stage() != Stage::Review {
-            return None;
-        }
-        match &t.items.iter().find(|i| i.id == node_id)?.result {
-            Some(Ok(c)) => Some(geom_key(&c.geom)),
-            _ => None,
-        }
-    }
 
     /// Enter：尚未轉換就開始，已有結果就套用。
     pub(crate) fn mesh_enter(&mut self) {
-        let Some(Arrange::Mesh(t)) = &mut self.arrange else { return };
+        let Some(Arrange::Mesh(t)) = &mut *self.arrange else { return };
         match t.stage() {
             // 網格改模沒有可開始的轉換，Enter 當作關閉
-            Stage::Setup if t.track == Choice::MeshEdit => self.arrange = None,
+            Stage::Setup if t.track == Choice::MeshEdit => *self.arrange = None,
             Stage::Setup => t.start(),
             Stage::Running => {}
             Stage::Review => self.mesh_apply(),
@@ -475,7 +463,7 @@ impl App {
     }
 
     fn mesh_apply(&mut self) {
-        let Some(Arrange::Mesh(t)) = &self.arrange else { return };
+        let Some(Arrange::Mesh(t)) = &*self.arrange else { return };
         let items: Vec<(String, Geom)> = t
             .items
             .iter()
@@ -485,10 +473,10 @@ impl App {
             })
             .collect();
         if items.is_empty() {
-            self.set_err(self.tr("err.mesh.nothing_to_apply").to_owned());
+            self.set_err(self.core.i18n.t("err.mesh.nothing_to_apply").to_owned());
             return;
         }
-        self.arrange = None;
+        *self.arrange = None;
         self.exec(Command::ConvertMeshes { items });
     }
 
@@ -496,12 +484,12 @@ impl App {
         let mut t = match self.arrange.take() {
             Some(Arrange::Mesh(t)) => t,
             other => {
-                self.arrange = other;
+                *self.arrange = other;
                 return;
             }
         };
         let stage = t.stage();
-        let i18n = self.i18n();
+        let i18n = self.core.i18n;
         let (mut start, mut back, mut apply, mut cancel, mut close) = (false, false, false, false, false);
         let primary = |text: String| egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208));
         egui::Area::new(Id::unique("mesh_panel"))
@@ -590,19 +578,33 @@ impl App {
             });
         if start {
             t.start();
-            self.arrange = Some(Arrange::Mesh(t));
+            *self.arrange = Some(Arrange::Mesh(t));
         } else if back {
             t.back();
-            self.arrange = Some(Arrange::Mesh(t));
+            *self.arrange = Some(Arrange::Mesh(t));
         } else if close {
             // 工具已 take 出來，丟棄即關閉
         } else if cancel {
-            self.set_ok(self.tr("msg.mesh.cancelled").to_owned());
+            self.set_ok(self.core.i18n.t("msg.mesh.cancelled").to_owned());
         } else if apply {
-            self.arrange = Some(Arrange::Mesh(t));
+            *self.arrange = Some(Arrange::Mesh(t));
             self.mesh_apply();
         } else {
-            self.arrange = Some(Arrange::Mesh(t));
+            *self.arrange = Some(Arrange::Mesh(t));
+        }
+    }
+}
+
+impl ArrangeView<'_> {
+    /// 檢視結果時，以轉換後的網格取代畫面上的原物件；回傳其快取鍵。
+    pub(crate) fn mesh_preview_key(&self, node_id: &str) -> Option<String> {
+        let Some(Arrange::Mesh(t)) = &self.arrange else { return None };
+        if t.show_original || t.stage() != Stage::Review {
+            return None;
+        }
+        match &t.items.iter().find(|i| i.id == node_id)?.result {
+            Some(Ok(c)) => Some(geom_key(&c.geom)),
+            _ => None,
         }
     }
 }

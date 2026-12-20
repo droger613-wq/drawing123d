@@ -1,16 +1,17 @@
 //! 對齊（A）與面貼齊（T）的工具狀態、3D 輔助圖示與下方面板。
 //! 行為與文字對齊 V16 `appTools.ts`、`alignOverlay.ts`。
 //!
-//! 邊界：arrange／pattern／resize 共用 ArrangeCtx（寫入）與
-//! ArrangeView（唯讀預覽／疊圖／提示），因為三者本來就共用同一個
-//! `App.arrange` 狀態（Pattern／Resize 是 Arrange 的變體）；拆成
-//! 三個 context 只會重複同一份狀態借用。跨域效果（狀態列、exec、
-//! 進入工具的 session 清理、hover 標記）走 ArrangeExit 由 adapter
-//! 依序執行，Undo 邊界與執行順序和解耦前一致。Measure／Mesh／
-//! Nurbs 尚未解耦，其分派暫留 adapter，下一組收回 context。
+//! 邊界：全部 Arrange 工具（align／snap／pattern／resize／
+//! measure／mesh／nurbs）共用 ArrangeCtx（寫入）與 ArrangeView
+//! （唯讀預覽／疊圖／提示），因為它們本來就共用同一個
+//! `App.arrange` 狀態（各工具是 Arrange 的變體）；拆成多個
+//! context 只會重複同一份狀態借用。跨域效果（狀態列、exec、
+//! 進入工具的 session 清理、hover 標記、顯示網格快取、nurbs
+//! 背景驗證提交）走 ArrangeExit 由 adapter 依序執行，Undo 邊界
+//! 與執行順序和解耦前一致。
 
 use crate::chrome::floating_frame;
-use crate::measure_ctrl::MeasureTool;
+use crate::measure_ctrl::{AnnotationPrefs, MeasureTool};
 use crate::mesh_ctrl::MeshTool;
 use crate::nurbs_ctrl::NurbsTool;
 use crate::anim_ctrl::AnimState;
@@ -19,7 +20,7 @@ use crate::resize_ctrl::ResizeTool;
 use doc::{Doc, SceneNode};
 use egui::{vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText};
 use geom::align::{combined_box, is_aligned, AlignHandle, AlignMode};
-use geom::{geom_key, BBox, DisplayMesh, LengthUnit};
+use geom::{geom_key, sketch_entities_sig, BBox, DisplayMesh, LengthUnit, SketchRegion};
 use glam::{DVec3, Vec3};
 use i18n::I18n;
 use session::Command;
@@ -85,6 +86,10 @@ pub(crate) struct ArrangeCore<'a> {
     pub(crate) snap_step: f64,
     /// 草圖／特徵／放置／武裝工具進行中（sync_arrange 據此關閉工具）。
     pub(crate) session_active: bool,
+    /// 草圖區域快取（measure 取點用）。
+    pub(crate) sketch_regions: &'a HashMap<String, Vec<SketchRegion>>,
+    /// nurbs 背景驗證進行中（拖曳開始據此擋下）。
+    pub(crate) pending_verify: bool,
 }
 
 impl ArrangeCore<'_> {
@@ -94,6 +99,23 @@ impl ArrangeCore<'_> {
 
     pub(crate) fn solid_pick_targets(&self) -> Vec<viewport::subpick::SolidPickTarget<'_>> {
         crate::app::display::solid_pick_targets(self.doc, self.anim, self.explode_percent, self.meshes)
+    }
+
+    pub(crate) fn sketch_pick_targets(&self) -> Vec<viewport::subpick::SketchPickTarget<'_>> {
+        crate::anim_ctrl::display_sketches(self.doc, self.anim, self.explode_percent)
+            .into_iter()
+            .map(|sk| {
+                let sig = sketch_entities_sig(&sk.node.entities);
+                let regs = self.sketch_regions.get(&sig).map(Vec::as_slice).unwrap_or(&[]);
+                viewport::subpick::SketchPickTarget {
+                    sketch_id: sk.node.id.as_str(),
+                    top_id: sk.top_id,
+                    world: sk.world,
+                    entities: &sk.node.entities,
+                    regions: regs,
+                }
+            })
+            .collect()
     }
 
     pub(crate) fn face_snap_for_hit(&self, hit: &PickHit, x: f32, y: f32, w: f32, h: f32) -> Option<FaceSnapPoint> {
@@ -117,6 +139,8 @@ impl ArrangeCore<'_> {
 pub(crate) struct ArrangeView<'a> {
     pub(crate) arrange: &'a Option<Arrange>,
     pub(crate) core: ArrangeCore<'a>,
+    /// 標註偏好（measure 疊圖用）。
+    pub(crate) annotation_prefs: &'a AnnotationPrefs,
 }
 
 /// 寫入 context：arrange 狀態三工具共用（Pattern／Resize 是 Arrange
@@ -125,11 +149,15 @@ pub(crate) struct ArrangeCtx<'a> {
     pub(crate) arrange: &'a mut Option<Arrange>,
     pub(crate) core: ArrangeCore<'a>,
     pub(crate) exits: &'a mut Vec<ArrangeExit>,
+    /// 標註偏好（measure 工具讀寫）。
+    pub(crate) annotation_prefs: &'a mut AnnotationPrefs,
+    /// 預覽網格 key 的流水號（nurbs 預覽用）。
+    pub(crate) next_req_id: &'a mut u64,
 }
 
 impl ArrangeCtx<'_> {
     pub(crate) fn view(&self) -> ArrangeView<'_> {
-        ArrangeView { arrange: self.arrange, core: self.core }
+        ArrangeView { arrange: self.arrange, core: self.core, annotation_prefs: self.annotation_prefs }
     }
 
     pub(crate) fn set_ok(&mut self, msg: String) {
@@ -160,6 +188,12 @@ pub(crate) enum ArrangeExit {
     ClearHoverSub,
     FaceSnapHover(Option<FaceSnapPoint>),
     SetSelection(Vec<String>),
+    /// 顯示網格快取寫入（mesh 轉換結果、nurbs 預覽網格）。
+    InsertMesh(String, DisplayMesh),
+    /// 清掉 nurbs 預覽網格（保留目前工具的 preview_key）。
+    NurbsGc,
+    /// nurbs 新增／修改送背景驗證（adapter 持有 pending_verify 與 worker）。
+    SubmitNurbs(Command),
 }
 
 fn v64(v: Vec3) -> [f64; 3] {
@@ -259,8 +293,11 @@ impl ArrangeCtx<'_> {
     }
 
 
-    /// 每幀檢查工具是否仍然成立（nurbs 預覽同步在 adapter 先跑）。
+    /// 每幀檢查工具是否仍然成立。先清自由曲面預覽網格並同步
+    /// （工具已關閉時這一幀就不再需要它們），再檢查其餘工具。
     pub(crate) fn sync_arrange(&mut self) {
+        self.nurbs_gc();
+        self.nurbs_sync();
         if self.arrange.is_none() {
             return;
         }
@@ -353,11 +390,17 @@ impl ArrangeView<'_> {
 }
 
 impl ArrangeCtx<'_> {
-    /// 對齊／貼齊（與無工具、自由曲面）的懸停；Pattern／Measure／
-    /// Resize／Mesh 由 adapter 先分派。hover 標記走出口佇列：計算
-    /// 本身不讀 hovered／hover_sub，延到 context 結束後套用不改變
-    /// 任何可觀察順序。
+    /// 全部工具的懸停分派。hover 標記走出口佇列：計算本身不讀
+    /// hovered／hover_sub，延到 context 結束後套用不改變任何
+    /// 可觀察順序。
     pub(crate) fn arrange_hover(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
+        match &*self.arrange {
+            Some(Arrange::Pattern(_)) => return self.pattern_hover(orig, dir, x, y, w, h),
+            Some(Arrange::Measure(_)) => return self.measure_hover(orig, dir, x, y, w, h),
+            Some(Arrange::Resize(_)) => return self.resize_hover(x, y, w, h),
+            Some(Arrange::Mesh(_)) => return self.exits.push(ArrangeExit::ClearHover),
+            _ => {}
+        }
         self.exits.push(ArrangeExit::ClearHover);
         let dot_hit = match &*self.arrange {
             Some(Arrange::Align { .. }) => {
@@ -413,9 +456,16 @@ impl ArrangeCtx<'_> {
         }
     }
 
-    /// 對齊／貼齊的點擊；Pattern／Measure／Nurbs 由 adapter 先分派，
-    /// Resize／Mesh 點其他地方不中斷（確認、取消或 Esc 才離開）。
+    /// 全部工具的點擊分派；Resize／Mesh 點其他地方不中斷
+    /// （確認、取消或 Esc 才離開）。
     pub(crate) fn arrange_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
+        match &*self.arrange {
+            Some(Arrange::Pattern(_)) => return self.pattern_click(orig, dir, x, y, w, h),
+            Some(Arrange::Measure(_)) => return self.measure_click(orig, dir, x, y, w, h),
+            Some(Arrange::Nurbs(_)) => return self.nurbs_click(x, y, w, h),
+            Some(Arrange::Resize(_) | Arrange::Mesh(_)) => return,
+            _ => {}
+        }
         match &*self.arrange {
             Some(Arrange::Align { .. }) => {
                 let items = self.view().align_items();
@@ -613,9 +663,9 @@ impl<'a> ArrangeView<'a> {
                 }
             }
             Some(Arrange::Pattern(_)) => self.pattern_overlays(faces, lines),
-            // 量測預覽與永久標註一起在 annotation_overlays 畫；
-            // 自由曲面疊圖由 adapter 分派（nurbs 域尚未解耦）
-            Some(Arrange::Measure(_) | Arrange::Mesh(_) | Arrange::Nurbs(_)) | None => {}
+            Some(Arrange::Nurbs(t)) => self.nurbs_overlays(t, lines, points),
+            // 量測預覽與永久標註一起在 annotation_overlays 畫
+            Some(Arrange::Measure(_) | Arrange::Mesh(_)) | None => {}
             Some(Arrange::Resize(_)) => self.resize_overlays(vp_h, lines, points),
         }
     }
@@ -630,8 +680,8 @@ impl<'a> ArrangeView<'a> {
             Arrange::Snap { .. } => self.core.i18n.t("panel.arrange.snap_cursor_target"),
             Arrange::Pattern(t) => self.core.i18n.t(t.hint_key()),
             Arrange::Resize(t) => self.core.i18n.t(ArrangeView::resize_cursor_hint(t)),
-            // Measure／Mesh 提示由 adapter 分派（該域尚未解耦）
-            Arrange::Measure(_) | Arrange::Mesh(_) | Arrange::Nurbs(_) => return None,
+            Arrange::Measure(t) => t.cursor_hint(self.core.i18n),
+            Arrange::Mesh(_) | Arrange::Nurbs(_) => return None,
         })
     }
 
@@ -642,18 +692,30 @@ impl<'a> ArrangeView<'a> {
             Arrange::Snap { .. } => self.core.i18n.t("panel.arrange.status_snap_target"),
             Arrange::Pattern(t) => self.core.i18n.t(t.hint_key()),
             Arrange::Resize(t) => self.core.i18n.t(if t.is_sketch() { "panel.resize.sketch_status" } else { "panel.resize.status" }),
-            // Measure／Mesh 提示由 adapter 分派（該域尚未解耦）；
+            Arrange::Measure(t) => t.status_hint(self.core.i18n),
+            Arrange::Mesh(t) => t.status_hint(self.core.i18n),
             // 自由曲面提示放在面板裡，不在狀態列重複顯示
-            Arrange::Measure(_) | Arrange::Mesh(_) | Arrange::Nurbs(_) => return None,
+            Arrange::Nurbs(_) => return None,
         })
     }
 
 }
 
 impl ArrangeCtx<'_> {
-    /// 對齊／貼齊／陣列／智慧縮放面板；Nurbs／Measure／Mesh
-    /// 由 adapter 先分派。
+    /// 全部工具的下方面板分派。
     pub(crate) fn arrange_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
+        if matches!(*self.arrange, Some(Arrange::Nurbs(_))) {
+            self.nurbs_panel_ui(ctx, icons, stage);
+            return;
+        }
+        if matches!(*self.arrange, Some(Arrange::Measure(_))) {
+            self.measure_panel_ui(ctx, icons, stage);
+            return;
+        }
+        if matches!(*self.arrange, Some(Arrange::Mesh(_))) {
+            self.mesh_panel_ui(ctx, icons, stage);
+            return;
+        }
         if matches!(*self.arrange, Some(Arrange::Pattern(_))) {
             self.pattern_panel_ui(ctx, icons, stage);
             return;
