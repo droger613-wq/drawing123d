@@ -194,6 +194,8 @@ impl<'a> MatlibCtx<'a> {
     }
 }
 
+// 為什麼出口佇列：匯入/匯出/合併會開系統選檔對話框，狀態列與
+// 文件指令排進佇列依原順序在 adapter 執行，先後關係不因分段改變。
 impl<'a> MatlibCtx<'a> {
     /// 第一次需要材質庫時讀進來（桌面同步、網頁非同步）。
     pub(crate) fn ensure_material_library(&mut self) {

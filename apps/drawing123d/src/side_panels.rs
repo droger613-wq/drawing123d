@@ -100,6 +100,8 @@ impl<'a> HolePropsCtx<'a> {
     }
 }
 
+// 為什麼 core 蒸餾：宿主名與顯示世界矩陣要查 anim/組裝，adapter
+// 先算好放進 core，面板只畫與收集旗標，換規格指令走出口。
 impl<'a> HolePropsCtx<'a> {
     /// 右側屬性面板：只在 3D 點選到螺紋孔時顯示。
     pub(crate) fn hole_props_ui(&mut self, ctx: &Context, stage: Rect) {

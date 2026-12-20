@@ -142,6 +142,8 @@ pub(crate) enum LibraryExit {
 /// 已用位置展開）。`row_extra` 在每列明細與展開之後、分隔線之前
 /// 呼叫，給個別庫放自己的列內控制（例如螺紋孔的批次換規格）。
 /// 只需要語系取字，不碰 App 狀態。
+// 為什麼自由函式：定義清單本來就不碰文件與指令（呼叫端先算好
+// DefRow、事件回報呼叫端），只需要語系取字，不必掛在 App 上。
 pub(crate) fn def_list_ui(
     i18n: &I18n,
     ui: &mut egui::Ui,

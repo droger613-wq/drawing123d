@@ -225,6 +225,8 @@ impl App {
         self.modeling.open = !self.modeling.open;
     }
 
+    // matlib/hole_props 欄位已收緊 pub(super)：領域外只剩這裡的
+    // 入口，狀態存取被編譯器擋在 adapter 之外。
     // ---------- 個人材質庫 ----------
 
     fn with_matlib_ctx<R>(&mut self, f: impl FnOnce(&mut MatlibCtx<'_>) -> R) -> R {
