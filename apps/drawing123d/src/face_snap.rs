@@ -202,11 +202,11 @@ impl App {
             return;
         }
         let labels = [
-            (SketchPlaneChoice::Ground, self.i18n.t("panel.sketch_plane.ground").to_owned()),
-            (SketchPlaneChoice::Front, self.i18n.t("panel.sketch_plane.front").to_owned()),
-            (SketchPlaneChoice::Side, self.i18n.t("panel.sketch_plane.side").to_owned()),
+            (SketchPlaneChoice::Ground, self.tr("panel.sketch_plane.ground").to_owned()),
+            (SketchPlaneChoice::Front, self.tr("panel.sketch_plane.front").to_owned()),
+            (SketchPlaneChoice::Side, self.tr("panel.sketch_plane.side").to_owned()),
         ];
-        let title = self.i18n.t("panel.sketch_plane.title").to_owned();
+        let title = self.tr("panel.sketch_plane.title").to_owned();
         egui::Area::new(egui::Id::unique("sketch_plane_chooser"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(rect.center().x, rect.top() + 14.0))
@@ -265,7 +265,7 @@ impl App {
         let color = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
         let painter = ui.painter();
         painter.circle_stroke(anchor, 9.0, Stroke::new(2.0, color));
-        let text = self.i18n.t(kind_key(s.kind)).to_owned();
+        let text = self.tr(kind_key(s.kind)).to_owned();
         let galley = painter.layout_no_wrap(text, FontId::proportional(13.0), Color32::WHITE);
         let pos = pos2(anchor.x + 14.0, anchor.y - 8.0 - galley.size().y);
         let bg = Rect::from_min_size(pos, galley.size()).expand2(vec2(5.0, 2.0));

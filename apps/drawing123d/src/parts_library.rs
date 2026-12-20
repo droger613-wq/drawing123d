@@ -251,7 +251,7 @@ impl App {
         let Some(node @ SceneNode::Solid(_)) = self.doc().find(&solid_id) else {
             return;
         };
-        let solid_name = crate::panels::node_label(node, &self.i18n);
+        let solid_name = crate::panels::node_label(node, self.i18n());
         self.parts.add_dialog = Some(AddPartDialog {
             kind: AddPartKind::Solid { solid_id, solid_name: solid_name.clone() },
             name: solid_name,
@@ -399,7 +399,7 @@ impl App {
                     // exec 失敗時留在編輯場景，錯誤訊息已由 exec 顯示
                 }
                 Err(e) => {
-                    let detail = crate::core_msg::localize_all(&self.i18n, &e);
+                    let detail = crate::core_msg::localize_all(self.i18n(), &e);
                     self.set_err(self.tr_args("err.parts.edit_failed", &[("e", detail.as_str())]));
                 }
             }
@@ -431,7 +431,7 @@ impl App {
                 }
             }
             Err(e) => {
-                let detail = crate::core_msg::localize_all(&self.i18n, &e);
+                let detail = crate::core_msg::localize_all(self.i18n(), &e);
                 self.set_err(self.tr_args("err.parts.solid_failed", &[("e", detail.as_str())]));
             }
         }
@@ -564,7 +564,7 @@ impl App {
                 .unwrap_or_else(|| reference.name.clone()),
             None => self.doc()
                 .find(&reference.node_id)
-                .map(|n| crate::panels::node_label(n, &self.i18n))
+                .map(|n| crate::panels::node_label(n, self.i18n()))
                 .unwrap_or_else(|| reference.name.clone()),
         };
         let label = if reference.hidden {
@@ -836,7 +836,7 @@ impl App {
         let error: Option<String> = match &d.payload {
             ReimportPayload::Parsed(_) => None,
             ReimportPayload::ParseFailed(e) => {
-                let detail = crate::core_msg::localize_all(&self.i18n, e);
+                let detail = crate::core_msg::localize_all(self.i18n(), e);
                 Some(format!("{}\n{detail}", self.tr("err.assembly.parse_failed")))
             }
             ReimportPayload::NoInstances => Some(self.tr("err.parts.no_instances").to_owned()),

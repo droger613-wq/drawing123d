@@ -531,15 +531,13 @@ impl App {
         let n = self.selection().len();
         let (type_icon, type_label, name) = match self.doc().get(&self.selection()[0]) {
             Some(node) if n == 1 => {
-                let (i, l) = node_icon(node, &self.i18n);
-                (i, l.to_owned(), node_label(node, &self.i18n))
+                let (i, l) = node_icon(node, self.i18n());
+                (i, l.to_owned(), node_label(node, self.i18n()))
             }
             _ => (
                 "multi",
-                self.i18n
-                    .t_args("panel.sel.count", &[("count", &n.to_string())]),
-                self.i18n
-                    .t_args("panel.sel.count", &[("count", &n.to_string())]),
+                self.tr_args("panel.sel.count", &[("count", &n.to_string())]),
+                self.tr_args("panel.sel.count", &[("count", &n.to_string())]),
             ),
         };
         let m = bar_metrics(stage.width());
@@ -550,7 +548,7 @@ impl App {
         for it in &items {
             total += match it {
                 Some(it) => {
-                    est_tile_width(self.i18n.t(it.label), m.tile_min_width, m.font_size) + 1.0
+                    est_tile_width(self.tr(it.label), m.tile_min_width, m.font_size) + 1.0
                 }
                 None => 8.0,
             };
@@ -583,7 +581,7 @@ impl App {
                             };
                             if tool_tile(ui, icons, type_tile)
                                 .on_hover_text(
-                                    self.i18n.t_args("panel.sel.tip", &[("name", &name)]),
+                                    self.tr_args("panel.sel.tip", &[("name", &name)]),
                                 )
                                 .clicked()
                             {
@@ -597,7 +595,7 @@ impl App {
                                 };
                                 let tile = Tile {
                                     icon: it.icon,
-                                    label: self.i18n.t(it.label),
+                                    label: self.tr(it.label),
                                     caret: false,
                                     active: it.active,
                                     enabled: it.enabled,
@@ -606,7 +604,7 @@ impl App {
                                     font_size: m.font_size,
                                 };
                                 let r =
-                                    tool_tile(ui, icons, tile).on_hover_text(self.i18n.t(it.tip));
+                                    tool_tile(ui, icons, tile).on_hover_text(self.tr(it.tip));
                                 if r.clicked() {
                                     fired = Some((it.act, r.rect));
                                 }

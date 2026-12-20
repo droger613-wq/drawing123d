@@ -134,7 +134,7 @@ impl App {
         let [id] = self.selection().as_slice() else {
             let empty = self.selection().is_empty();
             let key = if empty { "err.resize.need_selection" } else { "err.resize.only_one" };
-            self.set_err(self.i18n.t(key).to_owned());
+            self.set_err(self.tr(key).to_owned());
             return;
         };
         let id = id.clone();
@@ -162,23 +162,23 @@ impl App {
         };
         let (base, sketch_scale) = if let Some(bbox) = sketch_bbox {
             let Some(b) = bbox else {
-                self.set_err(self.i18n.t("err.resize.sketch_empty").to_owned());
+                self.set_err(self.tr("err.resize.sketch_empty").to_owned());
                 return;
             };
             if t.s[0].abs() <= 1e-12 || t.s[1].abs() <= 1e-12 {
-                self.set_err(self.i18n.t("err.resize.sketch_empty").to_owned());
+                self.set_err(self.tr("err.resize.sketch_empty").to_owned());
                 return;
             }
             let lo = [(b[0] * t.s[0]).min(b[2] * t.s[0]), (b[1] * t.s[1]).min(b[3] * t.s[1])];
             let hi = [(b[0] * t.s[0]).max(b[2] * t.s[0]), (b[1] * t.s[1]).max(b[3] * t.s[1])];
             if hi[0] - lo[0] <= 1e-6 && hi[1] - lo[1] <= 1e-6 {
-                self.set_err(self.i18n.t("err.resize.sketch_empty").to_owned());
+                self.set_err(self.tr("err.resize.sketch_empty").to_owned());
                 return;
             }
             (BBox { min: [lo[0], lo[1], 0.0], max: [hi[0], hi[1], 0.0] }, Some([t.s[0], t.s[1]]))
         } else {
             let Some(base) = self.box_in_frame(&id, frame) else {
-                self.set_err(self.i18n.t("err.resize.not_ready").to_owned());
+                self.set_err(self.tr("err.resize.not_ready").to_owned());
                 return;
             };
             (base, None)
@@ -251,7 +251,7 @@ impl App {
         let (id, state, sketch_scale) = (t.id.clone(), t.state, t.sketch_scale);
         self.arrange = None;
         if state.is_identity() {
-            self.set_ok(self.i18n.t("msg.resize.unchanged").to_owned());
+            self.set_ok(self.tr("msg.resize.unchanged").to_owned());
             return;
         }
         // 草圖：倍率烘進圖元，位移從平面座標換回圖元局部座標；
@@ -268,13 +268,13 @@ impl App {
             }
             None => self.exec(Command::SmartScale { id, factor: state.factor(), offset: state.offset() }),
         }
-        if !self.status_err {
+        if !self.status_is_err() {
             let (from, to) = if sketch_scale.is_some() {
                 (dims_text_sketch(&state.base()), dims_text_sketch(&state.current()))
             } else {
                 (dims_text(&state.base()), dims_text(&state.current()))
             };
-            let msg = self.i18n.t_args("msg.resize.changed", &[("from", &from), ("to", &to)]);
+            let msg = self.tr_args("msg.resize.changed", &[("from", &from), ("to", &to)]);
             self.set_ok(msg);
         }
     }
@@ -395,7 +395,7 @@ impl App {
                             _ => {
                                 let text = RichText::new(&value).size(12.5).color(green).strong();
                                 let r = ui.add(egui::Label::new(text).sense(Sense::click()));
-                                if r.on_hover_text(self.i18n.t_args("panel.resize.edit_tip", &[("name", self.i18n.t(NAME_KEYS[axis]))])).clicked() {
+                                if r.on_hover_text(self.tr_args("panel.resize.edit_tip", &[("name", self.tr(NAME_KEYS[axis]))])).clicked() {
                                     t.edit = Some(LabelEdit { axis, buf: value.clone(), focus: true });
                                 }
                             }
@@ -407,7 +407,7 @@ impl App {
             t.edit = None;
             match done {
                 Some((axis, Some(v))) if t.state.set_size(axis, v) => {}
-                Some(_) => self.set_err(self.i18n.t("err.resize.size_positive").to_owned()),
+                Some(_) => self.set_err(self.tr("err.resize.size_positive").to_owned()),
                 None => {}
             }
         }
@@ -430,20 +430,20 @@ impl App {
                 .show(ctx, |ui| {
                     frame().show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            confirm |= tile(ui, "check", self.i18n.t("panel.resize.confirm_tip"));
-                            cancel |= tile(ui, "cross", self.i18n.t("panel.resize.cancel_tip"));
+                            confirm |= tile(ui, "check", self.tr("panel.resize.confirm_tip"));
+                            cancel |= tile(ui, "cross", self.tr("panel.resize.cancel_tip"));
                         });
                     });
                 });
         }
         let sketch = t.is_sketch();
         bottom_area(ctx, "resize_panel", stage, |ui| {
-            panel_title(ui, icons, "smartscale", self.i18n.t("tool.smartscale.label"));
-            hint_text(ui, self.i18n.t(if sketch { "panel.resize.sketch_hint" } else { "panel.resize.hint" }));
+            panel_title(ui, icons, "smartscale", self.tr("tool.smartscale.label"));
+            hint_text(ui, self.tr(if sketch { "panel.resize.sketch_hint" } else { "panel.resize.hint" }));
             confirm |= ui
-                .add(egui::Button::new(RichText::new(self.i18n.t("panel.button.confirm")).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208)))
+                .add(egui::Button::new(RichText::new(self.tr("panel.button.confirm")).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208)))
                 .clicked();
-            cancel |= ui.button(self.i18n.t("panel.button.cancel")).clicked();
+            cancel |= ui.button(self.tr("panel.button.cancel")).clicked();
         });
 
         if !cancel {

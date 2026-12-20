@@ -127,7 +127,7 @@ impl App {
         }
         if self.align_items().len() < 2 {
             self.arrange = None;
-            self.set_err(self.i18n.t("err.arrange.align_need_two").to_owned());
+            self.set_err(self.tr("err.arrange.align_need_two").to_owned());
             return;
         }
         self.enter_arrange(Arrange::Align { dot: None, button: None });
@@ -142,7 +142,7 @@ impl App {
         tops.dedup();
         if tops.len() < 2 {
             self.arrange = None;
-            self.set_err(self.i18n.t("err.arrange.snap_need_two").to_owned());
+            self.set_err(self.tr("err.arrange.snap_need_two").to_owned());
             return;
         }
         self.enter_arrange(Arrange::Snap { source: None, hover: None });
@@ -391,7 +391,7 @@ impl App {
                     vertex: true,
                     rev,
                 });
-                self.set_ok(self.i18n.t("msg.arrange.snap_source_picked").to_owned());
+                self.set_ok(self.tr("msg.arrange.snap_source_picked").to_owned());
                 return;
             }
             if let Some(p) = hit {
@@ -407,7 +407,7 @@ impl App {
                     vertex: false,
                     rev,
                 });
-                self.set_ok(self.i18n.t("msg.arrange.snap_source_picked").to_owned());
+                self.set_ok(self.tr("msg.arrange.snap_source_picked").to_owned());
             }
             return;
         };
@@ -418,7 +418,7 @@ impl App {
                 (Some(v), _) => v64(v.point),
                 (None, Some(p)) => v64(snapped.unwrap_or(p.point)),
                 (None, None) => {
-                    self.set_err(self.i18n.t("err.arrange.snap_need_other").to_owned());
+                    self.set_err(self.tr("err.arrange.snap_need_other").to_owned());
                     return;
                 }
             };
@@ -428,7 +428,7 @@ impl App {
             return;
         }
         let Some(p) = hit else {
-            self.set_err(self.i18n.t("err.arrange.snap_need_other").to_owned());
+            self.set_err(self.tr("err.arrange.snap_need_other").to_owned());
             return;
         };
         let cmd = Command::SnapFace {
@@ -537,26 +537,26 @@ impl App {
         Some(match self.arrange.as_ref()? {
             Arrange::Align { .. } => match self.align_hovered() {
                 Some(h) => AlignHandle::label(h),
-                None => self.i18n.t("panel.arrange.align_cursor"),
+                None => self.tr("panel.arrange.align_cursor"),
             },
-            Arrange::Snap { source: None, .. } => self.i18n.t("panel.arrange.snap_cursor_source"),
-            Arrange::Snap { .. } => self.i18n.t("panel.arrange.snap_cursor_target"),
-            Arrange::Pattern(t) => self.i18n.t(t.hint_key()),
-            Arrange::Measure(t) => t.cursor_hint(&self.i18n),
-            Arrange::Resize(t) => self.i18n.t(App::resize_cursor_hint(t)),
+            Arrange::Snap { source: None, .. } => self.tr("panel.arrange.snap_cursor_source"),
+            Arrange::Snap { .. } => self.tr("panel.arrange.snap_cursor_target"),
+            Arrange::Pattern(t) => self.tr(t.hint_key()),
+            Arrange::Measure(t) => t.cursor_hint(self.i18n()),
+            Arrange::Resize(t) => self.tr(App::resize_cursor_hint(t)),
             Arrange::Mesh(_) | Arrange::Nurbs(_) => return None,
         })
     }
 
     pub(crate) fn arrange_status_hint(&self) -> Option<&str> {
         Some(match self.arrange.as_ref()? {
-            Arrange::Align { .. } => self.i18n.t("panel.arrange.status_align"),
-            Arrange::Snap { source: None, .. } => self.i18n.t("panel.arrange.status_snap_source"),
-            Arrange::Snap { .. } => self.i18n.t("panel.arrange.status_snap_target"),
-            Arrange::Pattern(t) => self.i18n.t(t.hint_key()),
-            Arrange::Measure(t) => t.status_hint(&self.i18n),
-            Arrange::Resize(t) => self.i18n.t(if t.is_sketch() { "panel.resize.sketch_status" } else { "panel.resize.status" }),
-            Arrange::Mesh(t) => t.status_hint(&self.i18n),
+            Arrange::Align { .. } => self.tr("panel.arrange.status_align"),
+            Arrange::Snap { source: None, .. } => self.tr("panel.arrange.status_snap_source"),
+            Arrange::Snap { .. } => self.tr("panel.arrange.status_snap_target"),
+            Arrange::Pattern(t) => self.tr(t.hint_key()),
+            Arrange::Measure(t) => t.status_hint(self.i18n()),
+            Arrange::Resize(t) => self.tr(if t.is_sketch() { "panel.resize.sketch_status" } else { "panel.resize.status" }),
+            Arrange::Mesh(t) => t.status_hint(self.i18n()),
             // 提示放在面板裡，不在狀態列重複顯示
             Arrange::Nurbs(_) => return None,
         })
@@ -609,10 +609,10 @@ impl App {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
                         icons.paint(ui, r, icon, 1.0);
-                        ui.label(RichText::new(self.i18n.t(title)).strong().color(TITLE));
+                        ui.label(RichText::new(self.tr(title)).strong().color(TITLE));
                         if let Some(text) = stage_hint {
-                            ui.label(self.i18n.t(text));
-                            close = ui.button(self.i18n.t("panel.button.cancel")).clicked();
+                            ui.label(self.tr(text));
+                            close = ui.button(self.tr("panel.button.cancel")).clicked();
                             return;
                         }
                         for h in AlignHandle::all() {
@@ -621,8 +621,8 @@ impl App {
                                 ui.label(["X", "Y", "Z"][h.axis]);
                             }
                             let done = is_aligned(&boxes, h);
-                            let r = ui.add_enabled(!done, egui::Button::new(self.i18n.t(button_text(h))).min_size(vec2(28.0, 24.0)));
-                            let r = r.on_hover_text(self.i18n.t(hint_key(h))).on_disabled_hover_text(self.i18n.t("panel.arrange.aligned_already"));
+                            let r = ui.add_enabled(!done, egui::Button::new(self.tr(button_text(h))).min_size(vec2(28.0, 24.0)));
+                            let r = r.on_hover_text(self.tr(hint_key(h))).on_disabled_hover_text(self.tr("panel.arrange.aligned_already"));
                             if r.hovered() && !done {
                                 hovered = Some(h);
                             }
@@ -631,8 +631,8 @@ impl App {
                             }
                         }
                         ui.add_space(6.0);
-                        ui.label(RichText::new(self.i18n.t("panel.arrange.click_dots")).size(12.0).weak());
-                        close = ui.button(self.i18n.t("panel.arrange.done")).clicked();
+                        ui.label(RichText::new(self.tr("panel.arrange.click_dots")).size(12.0).weak());
+                        close = ui.button(self.tr("panel.arrange.done")).clicked();
                     });
                 });
             });

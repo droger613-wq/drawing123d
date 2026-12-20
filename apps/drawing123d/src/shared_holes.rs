@@ -667,7 +667,7 @@ impl App {
             depth,
         });
         // 工具保持待挖：同一個面可連續挖多個，Esc 才結束
-        if !self.status_err {
+        if !self.status_is_err() {
             let msg = self.tr_args("msg.shared.drilled_again", &[("name", shared_name.as_str())]);
             self.set_ok(msg);
         }

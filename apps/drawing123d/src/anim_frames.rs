@@ -206,25 +206,27 @@ impl App {
             && (!mp4 || (width <= 4096 && height <= 4096));
         let too_many = plan.is_some_and(|p| p.frame_count > automation::frames::MAX_FRAMES);
         let valid = plan.is_some_and(|p| p.duration > 0.0) && size_ok && !too_many;
-        let i18n = &self.i18n;
-        let Some(d) = &mut self.frames_dialog else {
+        let Some(mut d) = self.frames_dialog.take() else {
             return;
         };
+        let i18n = self.i18n();
         egui::Modal::new(egui::Id::unique("frames_dialog")).show(ctx, |ui| {
-            frames_dialog_head(ui, d, i18n);
-            frames_dialog_grid(ui, d, i18n);
-            frames_dialog_presets(ui, d, i18n);
+            frames_dialog_head(ui, &d, i18n);
+            frames_dialog_grid(ui, &mut d, i18n);
+            frames_dialog_presets(ui, &mut d, i18n);
             frames_dialog_status(ui, i18n, fps, plan, size_ok, too_many);
-            frames_dialog_buttons(ui, d, i18n, valid, &mut confirm, &mut cancel);
+            frames_dialog_buttons(ui, &d, i18n, valid, &mut confirm, &mut cancel);
         });
         if cancel {
-            self.frames_dialog = None;
-        } else if confirm && let Some(d) = self.frames_dialog.take() {
+            // 對話框已 take 出來，丟棄即關閉
+        } else if confirm {
             if d.mp4 {
                 self.start_mp4(d, ctx);
             } else {
                 self.start_frames(d);
             }
+        } else {
+            self.frames_dialog = Some(d);
         }
     }
 
@@ -487,7 +489,7 @@ impl App {
                 let total = job.ctl.total.load(std::sync::atomic::Ordering::Relaxed);
                 let clip_name = job.clip_name.clone();
                 let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-                let i18n = &self.i18n;
+                let i18n = self.i18n();
                 egui::Modal::new(egui::Id::unique("mp4_progress")).show(ctx, |ui| {
                     ui.set_width(380.0);
                     ui.label(
@@ -710,7 +712,7 @@ impl App {
         let total = job.manifest.frame_count;
         let done = job.done();
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let i18n = &self.i18n;
+        let i18n = self.i18n();
         egui::Modal::new(egui::Id::unique("frames_progress")).show(ctx, |ui| {
             ui.set_width(380.0);
             ui.label(
@@ -1073,7 +1075,7 @@ mod tests {
         assert_eq!(m.renderer, "viewport");
         let mut m2 = m.clone();
         assert_eq!(automation::frames::verify_existing(&dir, &mut m2), total);
-        assert!(app.status.contains(&total.to_string()), "{}", app.status);
+        assert!(app.status().contains(&total.to_string()), "{}", app.status());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

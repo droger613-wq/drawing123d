@@ -177,7 +177,7 @@ impl App {
             Some(SceneDrag::Free { ids, delta, .. }) => {
                 if delta != [0.0; 3] {
                     self.exec(Command::Translate { ids, delta });
-                    if !self.status_err {
+                    if !self.status_is_err() {
                         self.set_ok(self.tr_args(
                             "msg.move.done",
                             &[("x", &num(delta[0])), ("y", &num(delta[1]))],
@@ -294,11 +294,10 @@ impl App {
         let wpp = self
             .camera
             .world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
-        let toast = {
-            let Some(ss) = &mut self.sketch_session else {
-                return;
-            };
-            ss.drag_move(&cons, local, world, wpp, alt, &self.i18n)
+        let Some(toast) = self.with_sketch_session_i18n(|ss, i18n| {
+            ss.drag_move(&cons, local, world, wpp, alt, i18n)
+        }) else {
+            return;
         };
         if let Some(msg) = toast {
             self.set_err(msg);
@@ -317,17 +316,16 @@ impl App {
             Some(SceneNode::Sketch(sk)) => sk.constraints,
             _ => return,
         };
-        let end = {
-            let Some(ss) = &mut self.sketch_session else {
-                return;
-            };
-            ss.drag_end(&cons, &self.i18n)
+        let Some(end) =
+            self.with_sketch_session_i18n(|ss, i18n| ss.drag_end(&cons, i18n))
+        else {
+            return;
         };
         match end {
             SketchDragEnd::NoChange => {}
             SketchDragEnd::Commit(entities) => {
                 self.exec(Command::SetSketchEntities { id: sid, entities });
-                if !self.status_err {
+                if !self.status_is_err() {
                     self.set_ok(self.tr("msg.sketch.drag_done").to_owned());
                 }
             }
@@ -342,7 +340,7 @@ impl App {
                     length,
                     moving,
                 });
-                if !self.status_err {
+                if !self.status_is_err() {
                     self.set_ok(self.tr("msg.sketch.edge_stretched").to_owned());
                 }
             }

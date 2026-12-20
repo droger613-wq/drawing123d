@@ -587,6 +587,8 @@ impl App {
     // 右下角吸附欄位：數值單擊可輸入，與草圖/放置的吸附設定同源。
     fn snap_fields_ui(&mut self, ctx: &Context, stage: Rect) {
         let unit = self.unit();
+        let grid_label = self.tr("panel.snap.grid").to_owned();
+        let angle_label = self.tr("panel.snap.angle").to_owned();
         egui::Area::new(Id::unique("snapfields"))
             .order(Order::Middle)
             .pivot(egui::Align2::RIGHT_BOTTOM)
@@ -604,7 +606,7 @@ impl App {
                         ui.horizontal(|ui| {
                             let (g, _) = num_field_length(
                                 ui,
-                                self.i18n.t("panel.snap.grid"),
+                                &grid_label,
                                 &mut self.snap_grid_buf,
                                 44.0,
                                 unit,
@@ -617,7 +619,7 @@ impl App {
                             ui.add_space(6.0);
                             let (a, _) = num_field_unit(
                                 ui,
-                                self.i18n.t("panel.snap.angle"),
+                                &angle_label,
                                 &mut self.snap_angle_buf,
                                 40.0,
                                 "°",

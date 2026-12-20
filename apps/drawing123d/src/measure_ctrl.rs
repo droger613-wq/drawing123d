@@ -250,7 +250,7 @@ impl App {
             return;
         }
         if mode == MeasureMode::Note {
-            let text = self.i18n.t("panel.note_default.text").to_owned();
+            let text = self.tr("panel.note_default.text").to_owned();
             self.annotation_prefs.use_default_note(&text);
         }
         self.enter_arrange(Arrange::Measure(Box::new(MeasureTool::new(mode))));
@@ -390,7 +390,7 @@ impl App {
                     t.pull = Some(picked.p);
                     t.hover = None;
                 }
-                None => self.set_err(self.i18n.t("err.measure.need_circle").to_owned()),
+                None => self.set_err(self.tr("err.measure.need_circle").to_owned()),
             },
             MeasureMode::Angle => {
                 let problem = match t.points.as_slice() {
@@ -399,7 +399,7 @@ impl App {
                     _ => None,
                 };
                 match problem {
-                    Some(key) => self.set_err(self.i18n.t(key).to_owned()),
+                    Some(key) => self.set_err(self.tr(key).to_owned()),
                     None => t.points.push(picked),
                 }
             }
@@ -465,7 +465,7 @@ impl App {
                 let Some(at) = screen(shape.label) else { continue };
                 label_area(ctx, Id::unique(("annotation", x.id.as_str())), at, TITLE, true, |ui| {
                     ui.label(RichText::new(&shape.text).size(12.5).color(TITLE));
-                    if ui.small_button("×").on_hover_text(self.i18n.t("panel.measure.delete_tip")).clicked() {
+                    if ui.small_button("×").on_hover_text(self.tr("panel.measure.delete_tip")).clicked() {
                         remove = Some(x.id.clone());
                     }
                 });
@@ -487,9 +487,16 @@ impl App {
     pub(crate) fn measure_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let has_annotations = !self.doc().annotations.is_empty();
         let unit = self.unit();
-        let prefs = &mut self.annotation_prefs;
-        let Some(Arrange::Measure(t)) = &mut self.arrange else { return };
-        let i18n = &self.i18n;
+        let mut prefs = std::mem::take(&mut self.annotation_prefs);
+        let mut t = match self.arrange.take() {
+            Some(Arrange::Measure(t)) => t,
+            other => {
+                self.arrange = other;
+                self.annotation_prefs = prefs;
+                return;
+            }
+        };
+        let i18n = self.i18n();
         let mut action = None;
         egui::Area::new(Id::unique("measure_panel"))
             .order(Order::Middle)
@@ -499,7 +506,7 @@ impl App {
             .show(ctx, |ui| {
                 floating_frame().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     if t.mode == MeasureMode::Measure
-                        && let Some(text) = result_text(t, i18n, unit)
+                        && let Some(text) = result_text(&t, i18n, unit)
                     {
                         ui.horizontal(|ui| ui.label(RichText::new(text).color(TITLE)));
                     }
@@ -508,7 +515,7 @@ impl App {
                         icons.paint(ui, r, t.mode.icon(), 1.0);
                         ui.label(RichText::new(i18n.t(t.mode.title())).strong().color(TITLE));
                         match t.mode {
-                            MeasureMode::Measure => measure_buttons(ui, i18n, t, &mut action),
+                            MeasureMode::Measure => measure_buttons(ui, i18n, &t, &mut action),
                             MeasureMode::Dim => {
                                 ui.label(i18n.t("panel.measure.label"));
                                 ui.add(egui::TextEdit::singleline(&mut prefs.label).hint_text(i18n.t("panel.measure.label_hint")).desired_width(110.0));
@@ -545,6 +552,8 @@ impl App {
                     });
                 });
             });
+        self.annotation_prefs = prefs;
+        self.arrange = Some(Arrange::Measure(t));
         match action {
             Some(PanelAction::Place(kind)) => self.place_annotation(kind),
             Some(PanelAction::PullRadius { diameter }) => {

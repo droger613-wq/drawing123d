@@ -130,10 +130,10 @@ impl App {
     }
 
     pub(crate) fn unsaved_prompt_ui(&mut self, ctx: &Context) {
-        let Some(prompt) = &mut self.unsaved_prompt else {
+        let Some(mut prompt) = self.unsaved_prompt.take() else {
             return;
         };
-        let i18n = &self.i18n;
+        let i18n = self.i18n();
         let file = self
             .current_file
             .as_deref()
@@ -177,6 +177,7 @@ impl App {
                 }
             });
         });
+        self.unsaved_prompt = Some(prompt);
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             choice = Some(UnsavedChoice::Cancel);
         }
@@ -221,10 +222,10 @@ impl App {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let Some(dialog) = &mut self.save_name_dialog else {
+            let Some(mut dialog) = self.save_name_dialog.take() else {
                 return;
             };
-            let i18n = &self.i18n;
+            let i18n = self.i18n();
             let mut choice: Option<bool> = None;
             egui::Modal::new(egui::Id::unique("save_name")).show(ctx, |ui| {
                 ui.set_width(380.0);
@@ -260,9 +261,9 @@ impl App {
                 choice = Some(false);
             }
             let Some(confirmed) = choice else {
+                self.save_name_dialog = Some(dialog);
                 return;
             };
-            let dialog = self.save_name_dialog.take().unwrap();
             if !confirmed {
                 self.web_save_cancelled(dialog.project);
                 return;

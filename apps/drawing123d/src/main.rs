@@ -107,12 +107,10 @@ fn main() -> eframe::Result<()> {
             }
             let mut app = App::new();
             if let Some(lang) = load_saved_lang() {
-                app.i18n.set_lang(&lang);
-                app.status = app.i18n.t("msg.status.ready_engine").to_owned();
+                app.apply_saved_language(&lang);
             }
             if let Some(unit) = load_saved_unit() {
-                app.default_unit = unit;
-                app.apply_default_unit();
+                app.init_default_unit(unit);
             }
             if let Some(exposure) = load_saved_exposure() {
                 app.render_exposure = exposure;
@@ -182,12 +180,10 @@ fn main() {
                     }
                     let mut app = App::new();
                     if let Some(lang) = load_saved_lang() {
-                        app.i18n.set_lang(&lang);
-                        app.status = app.i18n.t("msg.status.ready_engine").to_owned();
+                        app.apply_saved_language(&lang);
                     }
                     if let Some(unit) = load_saved_unit() {
-                        app.default_unit = unit;
-                        app.apply_default_unit();
+                        app.init_default_unit(unit);
                     }
                     if let Some(exposure) = load_saved_exposure() {
                         app.render_exposure = exposure;

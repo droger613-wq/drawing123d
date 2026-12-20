@@ -363,7 +363,7 @@ impl App {
                 // 網格只會是一般 Solid，名稱回 doc 查節點
                 let name = match self.doc().find(f.id) {
                     Some(doc::SceneNode::Solid(sol)) => match &sol.auto {
-                        Some(a) => format!("{} {}", self.i18n.t(&a.key), a.index),
+                        Some(a) => format!("{} {}", self.tr(&a.key), a.index),
                         None => sol.name.clone(),
                     },
                     _ => f.id.to_owned(),
@@ -385,8 +385,8 @@ impl App {
                 Ok(info) => items.push(Item { id, name, geom, info, result: None }),
                 Err(e) => {
                     let reason = match e {
-                        InfoError::NotMesh => self.i18n.t("err.mesh.not_mesh").to_owned(),
-                        InfoError::Decode(s) => crate::core_msg::localize_all(&self.i18n, &s),
+                        InfoError::NotMesh => self.tr("err.mesh.not_mesh").to_owned(),
+                        InfoError::Decode(s) => crate::core_msg::localize_all(self.i18n(), &s),
                     };
                     let msg = self.tr_args("err.mesh.item", &[("name", &name), ("error", &reason)]);
                     self.set_err(msg);
@@ -395,7 +395,7 @@ impl App {
             }
         }
         if items.is_empty() {
-            self.set_err(self.i18n.t("err.mesh.need_selection").to_owned());
+            self.set_err(self.tr("err.mesh.need_selection").to_owned());
             return;
         }
         // 建議只在開啟時算一次：解碼與統計對大網格不便宜，不能每幀做
@@ -417,7 +417,13 @@ impl App {
 
     /// 接收背景轉換結果；轉換中持續要求重繪。
     pub(crate) fn poll_mesh_job(&mut self, ctx: &Context) {
-        let Some(Arrange::Mesh(t)) = &mut self.arrange else { return };
+        let mut t = match self.arrange.take() {
+            Some(Arrange::Mesh(t)) => t,
+            other => {
+                self.arrange = other;
+                return;
+            }
+        };
         while let Some(job) = &t.job {
             match job.try_recv() {
                 Ok((i, result)) => {
@@ -433,7 +439,7 @@ impl App {
                     t.job = None;
                     // 執行緒意外結束時，沒有回報的項目要看得出來
                     for item in t.items.iter_mut().filter(|i| i.result.is_none()) {
-                        item.result = Some(Err(self.i18n.t("err.mesh.job_lost").to_owned()));
+                        item.result = Some(Err(self.tr("err.mesh.job_lost").to_owned()));
                     }
                 }
             }
@@ -441,6 +447,7 @@ impl App {
         if t.job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
         }
+        self.arrange = Some(Arrange::Mesh(t));
     }
 
     /// 檢視結果時，以轉換後的網格取代畫面上的原物件；回傳其快取鍵。
@@ -478,7 +485,7 @@ impl App {
             })
             .collect();
         if items.is_empty() {
-            self.set_err(self.i18n.t("err.mesh.nothing_to_apply").to_owned());
+            self.set_err(self.tr("err.mesh.nothing_to_apply").to_owned());
             return;
         }
         self.arrange = None;
@@ -486,9 +493,15 @@ impl App {
     }
 
     pub(crate) fn mesh_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage_rect: Rect) {
-        let Some(Arrange::Mesh(t)) = &mut self.arrange else { return };
+        let mut t = match self.arrange.take() {
+            Some(Arrange::Mesh(t)) => t,
+            other => {
+                self.arrange = other;
+                return;
+            }
+        };
         let stage = t.stage();
-        let i18n = &self.i18n;
+        let i18n = self.i18n();
         let (mut start, mut back, mut apply, mut cancel, mut close) = (false, false, false, false, false);
         let primary = |text: String| egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208));
         egui::Area::new(Id::unique("mesh_panel"))
@@ -577,15 +590,19 @@ impl App {
             });
         if start {
             t.start();
+            self.arrange = Some(Arrange::Mesh(t));
         } else if back {
             t.back();
+            self.arrange = Some(Arrange::Mesh(t));
         } else if close {
-            self.arrange = None;
+            // 工具已 take 出來，丟棄即關閉
         } else if cancel {
-            self.arrange = None;
-            self.set_ok(self.i18n.t("msg.mesh.cancelled").to_owned());
+            self.set_ok(self.tr("msg.mesh.cancelled").to_owned());
         } else if apply {
+            self.arrange = Some(Arrange::Mesh(t));
             self.mesh_apply();
+        } else {
+            self.arrange = Some(Arrange::Mesh(t));
         }
     }
 }

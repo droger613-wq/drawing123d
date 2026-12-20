@@ -510,7 +510,7 @@ impl App {
         };
         let id = clip.id.clone();
         self.exec(Command::UpsertAnimClip { clip });
-        if !self.status_err {
+        if !self.status_is_err() {
             self.anim.clip = Some(id);
             self.anim.t = 0.0;
             self.anim.clock = 0.0;
@@ -961,7 +961,7 @@ mod tests {
             ids: vec![id.clone()],
             delta: [100.0, 0.0, 0.0],
         });
-        assert!(!app.status_err, "{}", app.status);
+        assert!(!app.status_is_err(), "{}", app.status());
         assert!(
             (pos(&app, &id)[0] - 100.0).abs() < 1e-9,
             "錄製中模型照常移動"
@@ -972,10 +972,10 @@ mod tests {
             angle_deg: 270.0,
             pivot: [100.0, 0.0, 0.0],
         });
-        assert!(!app.status_err, "{}", app.status);
+        assert!(!app.status_is_err(), "{}", app.status());
         app.anim_stop_recording();
         assert!(!app.anim.recording());
-        assert!(!app.status_err, "{}", app.status);
+        assert!(!app.status_is_err(), "{}", app.status());
         // 歸位：模型回到開始錄製前
         assert!(pos(&app, &id)[0].abs() < 1e-9);
         assert_eq!(
@@ -1013,7 +1013,7 @@ mod tests {
         let id = add_box(&mut app);
         app.anim_start_recording(false);
         app.exec(Command::Undo);
-        assert!(app.status_err, "開始前的步驟不能復原");
+        assert!(app.status_is_err(), "開始前的步驟不能復原");
         assert_eq!(app.doc().flatten(true).len(), 1);
         app.exec(Command::Translate {
             ids: vec![id.clone()],
@@ -1024,9 +1024,9 @@ mod tests {
             delta: [0.0, 20.0, 0.0],
         });
         app.exec(Command::Undo);
-        assert!(!app.status_err, "{}", app.status);
+        assert!(!app.status_is_err(), "{}", app.status());
         app.exec(Command::Redo);
-        assert!(!app.status_err, "{}", app.status);
+        assert!(!app.status_is_err(), "{}", app.status());
         app.exec(Command::Undo);
         // 改值：復原再做一次（屬性面板直接打數字的流程）
         app.exec(Command::Translate {
@@ -1054,7 +1054,7 @@ mod tests {
             params: Default::default(),
             t: Transform::default(),
         });
-        assert!(app.status_err);
+        assert!(app.status_is_err());
         assert_eq!(app.doc().flatten(true).len(), 1);
         app.exec(Command::Translate {
             ids: vec![id.clone()],
@@ -1218,20 +1218,20 @@ mod tests {
             ids: vec![aid.clone()],
             delta: [30.0, 0.0, 0.0],
         });
-        assert!(!app.status_err, "{}", app.status);
+        assert!(!app.status_is_err(), "{}", app.status());
         app.exec(Command::Rotate {
             ids: vec![aid.clone()],
             axis: [0.0, 0.0, 1.0],
             angle_deg: 90.0,
             pivot: [30.0, 0.0, 0.0],
         });
-        assert!(!app.status_err, "{}", app.status);
+        assert!(!app.status_is_err(), "{}", app.status());
         app.exec(Command::Scale {
             ids: vec![aid.clone()],
             factor: [2.0; 3],
             pivot: None,
         });
-        assert!(app.status_err, "組裝裡的零件不能單獨縮放");
+        assert!(app.status_is_err(), "組裝裡的零件不能單獨縮放");
         app.anim_stop_recording();
         let clip = only_clip(&app);
         let end = clip_duration(&clip);

@@ -400,7 +400,7 @@ impl App {
         let Some(mut pe) = self.anim.path.take() else {
             return;
         };
-        let tr = |k: &str| self.i18n.t(k).to_owned();
+        let tr = |k: &str| self.tr(k).to_owned();
         let sec = tr("panel.anim.seconds");
         let names = crate::anim_ctrl::target_names(
             &scene_nodes,

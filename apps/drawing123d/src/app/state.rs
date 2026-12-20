@@ -241,8 +241,8 @@ pub(crate) struct App {
     pub(crate) render_bg: RenderBackground,
     /// SSAO 開關（0.3 階段 B，持久化；WASM 預設關保效能）。
     pub(crate) render_ssao: bool,
-    pub(crate) status: String,
-    pub(crate) status_err: bool,
+    pub(super) status: String,
+    pub(super) status_err: bool,
     pub(crate) current_file: Option<PathBuf>,
     pub(crate) unsaved_prompt: Option<UnsavedPrompt>,
     /// WASM 命名對話框（不支援 showSaveFilePicker 時先命名再下載）
@@ -315,10 +315,10 @@ pub(crate) struct App {
     pub(crate) arrange: Option<arrange_ctrl::Arrange>,
     pub(crate) annotation_prefs: measure_ctrl::AnnotationPrefs,
     /// 介面語系。預設 zh-TW；啟動時 `main` 再套用使用者上次的選擇。
-    pub(crate) i18n: I18n,
+    pub(super) i18n: I18n,
     /// 新文件的預設顯示單位（0.26.0）：狀態列切換單位時同步更新並持久化；
     /// 已開啟文件以其 `doc.display_unit` 為準，不受此值影響。
-    pub(crate) default_unit: LengthUnit,
+    pub(super) default_unit: LengthUnit,
     /// 匯入/匯出單位對話框（選檔前先選單位，桌面與 WASM 共用）。
     pub(crate) unit_dialog: Option<UnitDialog>,
     /// STEP 匯入分流對話框（一般／組裝）。
@@ -335,11 +335,11 @@ pub(crate) struct App {
     /// 上一幀視口的實際像素尺寸（連續圖預設尺寸）。
     pub(crate) vp_px: (u32, u32),
     /// 上次選的 STL 匯入假設單位／匯出單位（預設 mm；拖放匯入也用假設單位）。
-    pub(crate) stl_import_unit: LengthUnit,
-    pub(crate) stl_export_unit: LengthUnit,
+    pub(super) stl_import_unit: LengthUnit,
+    pub(super) stl_export_unit: LengthUnit,
     /// 單位切換計數：各面板 buffer 同步條件納入此值，切換後強制重填顯示字串，
     /// 避免舊數值被新單位誤讀。
-    pub(crate) unit_rev: u64,
+    pub(super) unit_rev: u64,
     /// 內建 AI 面板狀態（0.28.0，見 ai_panel.rs）。
     pub(crate) ai: ai_panel::AiState,
     pub(crate) modeling: modeling_ui::ModelingState,
@@ -473,6 +473,89 @@ impl App {
         if self.i18n.current_lang() == lang {
             save_lang(lang);
         }
+    }
+
+
+    // ---- i18n/status/unit 邊界介面 ----
+    // 外部模組不直接碰 i18n/status/unit 欄位：取字走 tr/tr_args/lang，
+    // 狀態列走 status/status_is_err/set_ok/set_err，單位走 unit/unit_rev，
+    // 邊界由欄位可見性（pub(super)）強制，不靠慣例。
+
+    /// 目前語系代碼（唯讀）。切換語系走 set_language()。
+    pub(crate) fn lang(&self) -> &str {
+        self.i18n.current_lang()
+    }
+
+    /// 所有可用語系代碼（字母排序）。
+    pub(crate) fn available_langs(&self) -> Vec<String> {
+        self.i18n.available_langs()
+    }
+
+    /// 重讀外部語系檔（debug 選單用）。回傳成功載入的外部檔數。
+    pub(crate) fn reload_langs(&mut self) -> Result<usize, Vec<String>> {
+        self.i18n.reload_external()
+    }
+
+    /// 語系庫唯讀參照：給吃 &I18n 的自由函式/工具型別（node_label、
+    /// prompt、matrices 等）用。取字本身走 tr/tr_args，不要繞回來。
+    pub(crate) fn i18n(&self) -> &I18n {
+        &self.i18n
+    }
+
+    /// 草圖 session 與語系庫同時借用：i18n() 借整個 self，與
+    /// &mut sketch_session 不能在外部模組交錯；在 app 模組內用
+    /// 不相交欄位借用一次給齊。
+    pub(crate) fn with_sketch_session_i18n<R>(
+        &mut self,
+        f: impl FnOnce(&mut SketchSession, &I18n) -> R,
+    ) -> Option<R> {
+        let ss = self.sketch_session.as_mut()?;
+        Some(f(ss, &self.i18n))
+    }
+
+    /// 啟動時套用已儲存語系並刷新狀態列就緒訊息（不寫設定檔，
+    /// 與 set_language 的差別：這是讀回上次選擇，不是新選擇）。
+    pub(crate) fn apply_saved_language(&mut self, lang: &str) {
+        self.i18n.set_lang(lang);
+        self.status = self.i18n.t("msg.status.ready_engine").to_owned();
+    }
+
+    /// 狀態列目前文字（唯讀）。寫入走 set_ok/set_err（會本地化＋toast）。
+    pub(crate) fn status(&self) -> &str {
+        &self.status
+    }
+
+    /// 狀態列目前是否為錯誤訊息。
+    pub(crate) fn status_is_err(&self) -> bool {
+        self.status_err
+    }
+
+    /// 清掉狀態列文字（不動 toast）。測試重置與明確清除用。
+    pub(crate) fn clear_status(&mut self) {
+        self.status.clear();
+    }
+
+    /// 單位修訂號：切換顯示單位時遞增，各面板 buffer 靠它偵測重填。
+    pub(crate) fn unit_rev(&self) -> u64 {
+        self.unit_rev
+    }
+
+    /// 啟動時套用已儲存的預設單位（設預設＋套用到初始文件）。
+    pub(crate) fn init_default_unit(&mut self, unit: LengthUnit) {
+        self.default_unit = unit;
+        self.apply_default_unit();
+    }
+
+    /// 測試 fixture 換語系庫用（外部語系檔測試）；正式程式不編譯此入口。
+    #[cfg(test)]
+    pub(crate) fn replace_i18n_for_tests(&mut self, i18n: I18n) {
+        self.i18n = i18n;
+    }
+
+    /// 測試直接切語系用（不寫設定檔）；正式程式走 set_language()。
+    #[cfg(test)]
+    pub(crate) fn set_lang_for_tests(&mut self, lang: &str) {
+        self.i18n.set_lang(lang);
     }
 
     /// 屬性面板同步：inspector 要 &mut、doc/selection 要唯讀，

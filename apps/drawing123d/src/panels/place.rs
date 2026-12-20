@@ -74,7 +74,7 @@ impl App {
             .collect();
         self.panels.place = Some(PlaceState {
             kind,
-            unit_rev: self.unit_rev,
+            unit_rev: self.unit_rev(),
             params,
             bufs,
             pose: None,
@@ -261,9 +261,9 @@ impl App {
             return;
         };
         let unit = self.unit();
-        if p.unit_rev != self.unit_rev {
+        if p.unit_rev != self.unit_rev() {
             // 單位切換後以新單位重填 buffer，params（mm）不變
-            p.unit_rev = self.unit_rev;
+            p.unit_rev = self.unit_rev();
             for (key, _, is_int, buf) in p.bufs.iter_mut() {
                 if !*is_int {
                     *buf = unit.format_mm(p.params.get(*key).copied().unwrap_or(0.0));
@@ -273,17 +273,17 @@ impl App {
         let mut cancel = false;
         let focus = p.focus.take();
         bottom_area(ctx, "place_panel", stage, |ui| {
-            panel_title(ui, icons, p.kind.icon(), self.i18n.t(p.kind.label_key()));
+            panel_title(ui, icons, p.kind.icon(), self.tr(p.kind.label_key()));
             let mut preset_applied = false;
             if p.kind == PlaceKind::Prim(PrimKind::Thread) {
-                preset_applied = thread_options(ui, &self.i18n, &mut p.params);
+                preset_applied = thread_options(ui, self.i18n(), &mut p.params);
             }
             let count = p.bufs.len();
             for (i, (key, label, is_int, buf)) in p.bufs.iter_mut().enumerate() {
                 if preset_applied && matches!(*key, "d" | "pitch") {
                     *buf = unit.format_mm(p.params.get(*key).copied().unwrap_or(0.0));
                 }
-                ui.label(param_label_key(label).map_or(*label, |k| self.i18n.t(k)));
+                ui.label(param_label_key(label).map_or(*label, |k| self.tr(k)));
                 let (v, resp) = if *is_int {
                     live_field(ui, buf, 52.0, focus == Some(i))
                 } else {
@@ -303,15 +303,15 @@ impl App {
             hint_text(
                 ui,
                 match p.kind {
-                    PlaceKind::Prim(_) => self.i18n.t("panel.place.hint_prim"),
-                    PlaceKind::Face(_) => self.i18n.t("panel.place.hint_face"),
+                    PlaceKind::Prim(_) => self.tr("panel.place.hint_prim"),
+                    PlaceKind::Face(_) => self.tr("panel.place.hint_face"),
                 },
             );
             if let Err(e) = p.kind.validate_params(&p.params) {
-                let e = crate::core_msg::localize_all(&self.i18n, &e);
+                let e = crate::core_msg::localize_all(self.i18n(), &e);
                 ui.label(RichText::new(e).size(12.0).color(LIGHT_CAD.err_red));
             }
-            cancel = ui.button(self.i18n.t("panel.button.cancel")).clicked();
+            cancel = ui.button(self.tr("panel.button.cancel")).clicked();
         });
         self.panels.dims.insert(p.kind, p.params.clone());
         if !cancel && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {

@@ -71,11 +71,11 @@ impl App {
             // 理論上不會走到（armed_ready 永遠 false）；防禦性重新進入待定位
             Armed::Text => {
                 self.input.armed = Some(Armed::Text);
-                self.set_ok(Armed::Text.prompt(&self.i18n).to_owned());
+                self.set_ok(Armed::Text.prompt(self.i18n()).to_owned());
             }
             Armed::SketchPlane(_) => {
                 self.input.armed = Some(a);
-                self.set_ok(a.prompt(&self.i18n).to_owned());
+                self.set_ok(a.prompt(self.i18n()).to_owned());
             }
         }
     }
@@ -94,7 +94,7 @@ impl App {
         self.gizmo.cancel();
         self.chrome.nav = None;
         self.input.armed = Some(a);
-        self.set_ok(a.prompt(&self.i18n).to_owned());
+        self.set_ok(a.prompt(self.i18n()).to_owned());
     }
 
     /// 場景點選之後：等待中的工具若已取得目標就開始。
