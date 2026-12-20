@@ -4,7 +4,7 @@
 //! 新增與修改都經 `automation::ops::anim`
 //! 規劃成一筆指令（CLI 的 `anim_path_add` 用同一套檢查），每次確認一個復原步驟。
 
-use crate::App;
+use super::AnimCtx;
 use automation::ops::anim as ops;
 use eframe::egui::{self, Color32, Context, Id, LayerId, Order, RichText, Stroke, Ui};
 use geom::anim::path::{orient_segments, resolve_path};
@@ -12,6 +12,7 @@ use geom::anim::{
     ActionKind, AnimScene, AnimTarget, DiagCode, Easing, PathMotion, PathOrient, PathSeg, math,
 };
 use glam::Vec3;
+use session::Command;
 use ui_kit::{LIGHT_CAD, num_field_value};
 use viewport::subpick::{SketchPickKind, pick_sketch};
 
@@ -149,9 +150,9 @@ fn v3(p: [f64; 3]) -> Vec3 {
     Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32)
 }
 
-impl App {
+impl AnimCtx<'_> {
     pub(crate) fn anim_path_picking(&self) -> bool {
-        self.anim.path.as_ref().is_some_and(|p| p.picking) && self.anim.rec.is_none()
+        self.state.path.as_ref().is_some_and(|p| p.picking) && self.state.rec.is_none()
     }
 
     /// 點選草圖線段加入路徑；點到空白或面時提示。
@@ -160,19 +161,19 @@ impl App {
         let hit = pick_sketch(
             orig,
             dir,
-            |p| self.camera.world_per_px(p, height),
+            |p| self.core.camera.world_per_px(p, height),
             &sketches,
         );
         let Some(hit) = hit else {
-            self.set_err(self.tr("panel.anim.path_pick_miss").to_owned());
+            self.queue_set_err(self.tr("panel.anim.path_pick_miss").to_owned());
             return;
         };
         let SketchPickKind::Entity(entity_id) = hit.kind else {
-            self.set_err(self.tr("panel.anim.path_pick_miss").to_owned());
+            self.queue_set_err(self.tr("panel.anim.path_pick_miss").to_owned());
             return;
         };
         let scene = self.doc().anim_scene();
-        let Some(pe) = self.anim.path.as_mut() else {
+        let Some(pe) = self.state.path.as_mut() else {
             return;
         };
         let seg = PathSeg::Entity {
@@ -196,19 +197,19 @@ impl App {
             _ => false,
         });
         if dup {
-            self.set_err(self.tr("panel.anim.path_pick_dup").to_owned());
+            self.queue_set_err(self.tr("panel.anim.path_pick_dup").to_owned());
             return;
         }
         pe.segs.push(seg);
         pe.reorient(&scene);
         let n = pe.segs.len().to_string();
-        self.set_ok(self.tr_args("panel.anim.path_picked", &[("n", &n)]));
+        self.queue_set_ok(self.tr_args("panel.anim.path_picked", &[("n", &n)]));
     }
 
     /// 目標的包圍盒中心（用目前已算好的網格；沒有網格時用物件原點）。
     fn anim_path_default_base(&self, targets: &[AnimTarget]) -> [f64; 3] {
         ops::default_base(self.doc(), targets, |f| {
-            let dm = self.meshes.get(&geom::geom_key(&f.geom))?;
+            let dm = self.core.meshes.get(&geom::geom_key(&f.geom))?;
             let mut min = [f64::INFINITY; 3];
             let mut max = [f64::NEG_INFINITY; 3];
             for p in dm.positions.chunks_exact(3) {
@@ -226,7 +227,7 @@ impl App {
         })
     }
 
-    fn anim_path_build(&self, pe: &PathEdit) -> Result<PathMotion, automation::ApiError> {
+    pub(crate) fn anim_path_build(&self, pe: &PathEdit) -> Result<PathMotion, automation::ApiError> {
         let base = pe
             .base
             .unwrap_or_else(|| self.anim_path_default_base(&pe.targets));
@@ -282,7 +283,7 @@ impl App {
         pe.up = up;
         pe.duration = a.duration;
         pe.easing = a.easing;
-        self.anim.path = Some(pe);
+        self.state.path = Some(pe);
     }
 
     /// 診斷改成介面文字（中文直接用指令的錯誤訊息）。
@@ -368,14 +369,14 @@ impl App {
         let title = self.tr("panel.anim.path_title").to_owned();
         egui::CollapsingHeader::new(title)
             .id_salt("anim_path_tools")
-            .open(self.anim.path.is_some().then_some(true))
+            .open(self.state.path.is_some().then_some(true))
             .show(ui, |ui| {
                 ui.label(
                     RichText::new(self.tr("panel.anim.path_tip"))
                         .size(11.0)
                         .color(LIGHT_CAD.muted),
                 );
-                if self.anim.path.is_none() {
+                if self.state.path.is_none() {
                     let sel = self.anim_selection_targets();
                     if ui
                         .add_enabled(
@@ -387,7 +388,7 @@ impl App {
                     {
                         let mut pe = PathEdit::new(sel);
                         pe.picking = false;
-                        self.anim.path = Some(pe);
+                        self.state.path = Some(pe);
                     }
                     return;
                 }
@@ -397,7 +398,7 @@ impl App {
 
     fn anim_path_editor_ui(&mut self, ui: &mut Ui) {
         let scene_nodes = self.doc().anim_scene_nodes();
-        let Some(mut pe) = self.anim.path.take() else {
+        let Some(mut pe) = self.state.path.take() else {
             return;
         };
         let tr = |k: &str| self.tr(k).to_owned();
@@ -555,15 +556,15 @@ impl App {
         if done && built.as_ref().is_some_and(|b| b.is_ok()) && self.anim_path_commit(&pe) {
             // 加入後不關閉：保留移動物件、清掉已加入的路徑段，
             // 可馬上再選下一段路徑一直追加到同一段落。
-            self.anim.collision_stop = false;
+            self.state.collision_stop = false;
             pe.segs.clear();
             pe.picking = false;
             pe.editing = None;
-            self.anim.path = Some(pe);
+            self.state.path = Some(pe);
             return;
         }
         if !cancelled {
-            self.anim.path = Some(pe);
+            self.state.path = Some(pe);
         }
     }
 
@@ -590,39 +591,40 @@ impl App {
             },
             None => {
                 // 還沒有段落：先自動建立一個，再把路徑動作加入（0.33.6）。
-                let cid = match self.anim.clip.clone() {
+                // 出口佇列化後新段落還沒進文件快照：本地副本先插入
+                // 新段落再規劃 path_add，驗證與指令形狀同原行為，
+                // 兩筆 exec 依序排隊（建段落、加路徑各一筆 Undo）。
+                let mut local_doc: Option<doc::Doc> = None;
+                let cid = match self.state.clip.clone() {
                     Some(cid) => cid,
                     None => {
                         let name = self.tr("panel.anim.path_clip_name").to_owned();
-                        let before: Vec<String> = self.doc()
-                            .anim_clips
-                            .iter()
-                            .map(|c| c.id.clone())
-                            .collect();
                         match ops::clip_add(self.doc(), &name, None, None) {
-                            Ok(cmd) => self.exec(cmd),
+                            Ok(cmd) => {
+                                let Command::UpsertAnimClip { clip } = &cmd else {
+                                    return false;
+                                };
+                                let cid = clip.id.clone();
+                                let mut d = self.doc().clone();
+                                d.anim_clips.push(clip.clone());
+                                local_doc = Some(d);
+                                self.queue_exec(cmd);
+                                self.exits
+                                    .push(super::AnimExit::SetClipIfExists(cid.clone()));
+                                cid
+                            }
                             Err(e) => {
                                 self.anim_run(Err(e));
                                 return false;
                             }
                         }
-                        let Some(cid) = self.doc()
-                            .anim_clips
-                            .iter()
-                            .find(|c| !before.contains(&c.id))
-                            .map(|c| c.id.clone())
-                        else {
-                            return false;
-                        };
-                        self.anim.clip = Some(cid.clone());
-                        cid
                     }
                 };
                 let base = pe
                     .base
                     .unwrap_or_else(|| self.anim_path_default_base(&pe.targets));
                 ops::path_add(
-                    self.doc(),
+                    local_doc.as_ref().unwrap_or_else(|| self.doc()),
                     ops::PathAdd {
                         clip_id: &cid,
                         build: ops::PathBuild {
@@ -654,15 +656,15 @@ impl App {
     /// 畫面上的路徑：段號、方向箭頭、斷點、直線補段與基準點。
     pub(crate) fn anim_path_overlay_ui(&self, ctx: &Context, stage: egui::Rect) {
         // 編輯中的路徑；沒有編輯時畫選取中的沿路徑動作
-        let (segs, targets, base_local, base_world) = if let Some(pe) = &self.anim.path {
+        let (segs, targets, base_local, base_world) = if let Some(pe) = &self.state.path {
             (pe.segs.clone(), pe.targets.clone(), None, pe.base)
         } else {
             let Some(a) = self
-                .anim
+                .state
                 .clip
                 .as_ref()
                 .and_then(|c| self.doc().anim_clip(c))
-                .and_then(|c| c.find_action(self.anim.sel.first()?))
+                .and_then(|c| c.find_action(self.state.sel.first()?))
             else {
                 return;
             };
@@ -676,7 +678,7 @@ impl App {
                 None,
             )
         };
-        if segs.is_empty() || self.anim.rec.is_some() {
+        if segs.is_empty() || self.state.rec.is_some() {
             return;
         }
         let scene = self.doc().anim_scene();
@@ -687,7 +689,7 @@ impl App {
             ))
             .with_clip_rect(stage);
         let to_screen = |p: [f64; 3]| {
-            self.camera
+            self.core.camera
                 .world_to_screen(v3(p), stage.width(), stage.height())
                 .map(|[x, y]| stage.min + egui::vec2(x, y))
         };
@@ -787,6 +789,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::App;
     use geom::{PrimKind, SketchEntity, Transform};
     use session::Command;
 

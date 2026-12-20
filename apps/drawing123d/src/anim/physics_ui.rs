@@ -1,15 +1,14 @@
 //! 物理模擬面板與反彈方向標記：重力掉落、碰撞反彈、烘焙成段落。
 //! 參數寫入文件（單筆 Undo）；預覽段落只在記憶體。
 
-use super::{rotate_around_axis, seg_dist};
-use crate::App;
+use super::{AnimCtx, rotate_around_axis, seg_dist};
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::AnimTarget;
 use geom::physics::{BodyKind, BodySetup};
 use session::Command;
 use ui_kit::{LIGHT_CAD, num_field_value};
 
-impl App {
+impl AnimCtx<'_> {
     /// 物理模擬（0.38.0 簡化）：只做重力掉落與碰撞反彈。面板參數僅
     /// 模擬時間（秒）、重力百分比（100%＝地球重力 9810 mm/s²，可超過
     /// 100、範圍 0..=500）、反彈係數（0..=1）；摩擦固定 0.5、密度固定
@@ -20,8 +19,8 @@ impl App {
     /// 設定寫入文件（單筆 Undo）；預覽段落只在記憶體，烘焙才存成段落。
     // 參數欄單擊可輸入、即時寫入文件（單筆 Undo）；
     // 模擬本身是預覽，烘焙成段落才成為文件內容。
-    pub(super) fn anim_physics_ui(&mut self, ui: &mut Ui) {
-        self.physics_poll_job();
+    /// 物理區塊本體（poll 由 adapter 先呼叫並 flush 出口後再畫）。
+    pub(crate) fn anim_physics_body_ui(&mut self, ui: &mut Ui) {
         ui.separator();
         ui.label(RichText::new(self.tr("panel.anim.physics")).strong());
         ui.label(
@@ -38,7 +37,7 @@ impl App {
             .find(|b| b.kind == BodyKind::Dynamic)
             .or_else(|| setup.bodies.first())
             .map(|b| b.restitution)
-            .unwrap_or(self.anim.physics_restitution);
+            .unwrap_or(self.state.physics_restitution);
         self.physics_params_ui(ui, &setup, shown_restitution, &mut new_setup);
         let rows = self.physics_body_rows(&setup);
         let mut kind_change: Option<(AnimTarget, BodyKind)> = None;
@@ -46,26 +45,26 @@ impl App {
         let mut bounce_clear: Option<AnimTarget> = None;
         self.physics_rows_ui(ui, &rows, &mut kind_change, &mut bounce_toggle, &mut bounce_clear);
         let start = self.physics_run_ui(ui);
-        self.physics_apply_panel(new_setup, kind_change, bounce_toggle, bounce_clear, start, shown_restitution);
+        self.physics_apply_panel(new_setup, kind_change, bounce_toggle, bounce_clear, start, shown_restitution, setup);
     }
 
     /// 收背景模擬結果：成功套用、失敗顯示錯誤、斷線清狀態。
-    fn physics_poll_job(&mut self) {
-        if let Some(rx) = &self.anim.physics_job {
+    pub(crate) fn physics_poll_job(&mut self) {
+        if let Some(rx) = &self.state.physics_job {
             match rx.try_recv() {
                 Ok(Ok(outcome)) => {
-                    self.anim.physics_job = None;
-                    self.anim.physics_ctl = None;
+                    self.state.physics_job = None;
+                    self.state.physics_ctl = None;
                     self.anim_physics_apply(outcome);
                 }
                 Ok(Err(e)) => {
-                    self.anim.physics_job = None;
-                    self.anim.physics_ctl = None;
-                    self.set_err(e);
+                    self.state.physics_job = None;
+                    self.state.physics_ctl = None;
+                    self.queue_set_err(e);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.anim.physics_job = None;
-                    self.anim.physics_ctl = None;
+                    self.state.physics_job = None;
+                    self.state.physics_ctl = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -114,7 +113,7 @@ impl App {
             if let Some(restitution) = committed
                 && (restitution - shown_restitution).abs() > 1e-9
             {
-                self.anim.physics_restitution = restitution;
+                self.state.physics_restitution = restitution;
                 if !setup.bodies.is_empty() {
                     let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
                     for b in &mut s2.bodies {
@@ -152,13 +151,13 @@ impl App {
             rows.push((target, flat.name.clone().into_owned(), kind, bounce_dir));
         }
         // 編輯中的反彈方向物件已改成固定／被刪：收起 overlay。
-        if let Some(edit) = &self.anim.physics_bounce_edit
+        if let Some(edit) = &self.state.physics_bounce_edit
             && !rows
                 .iter()
                 .any(|(t, _, k, _)| t == edit && *k == BodyKind::Dynamic)
         {
-            self.anim.physics_bounce_edit = None;
-            self.anim.physics_bounce_ring_drag = None;
+            self.state.physics_bounce_edit = None;
+            self.state.physics_bounce_ring_drag = None;
         }
         rows
     }
@@ -203,7 +202,7 @@ impl App {
                 // 沿接觸法線反彈。未設方向時箭頭先朝上（+Z），拖環
                 // 放開才寫入，不拖就不存。
                 if *kind == BodyKind::Dynamic {
-                    let editing = self.anim.physics_bounce_edit.as_ref() == Some(target);
+                    let editing = self.state.physics_bounce_edit.as_ref() == Some(target);
                     let text = if editing {
                         RichText::new(&bounce_label).strong()
                     } else {
@@ -225,7 +224,7 @@ impl App {
                 }
             });
         }
-        if self.anim.physics_bounce_edit.is_some() {
+        if self.state.physics_bounce_edit.is_some() {
             ui.label(
                 RichText::new(self.tr("panel.anim.physics_bounce_hint"))
                     .size(11.0)
@@ -237,10 +236,10 @@ impl App {
     /// 預覽/烘焙/加入段落按鈕與進度列；回傳啟動模式（0/1/2）。
     fn physics_run_ui(&mut self, ui: &mut Ui) -> Option<u8> {
         // 預覽／烘焙與進度。
-        let running = self.anim.physics_job.is_some();
+        let running = self.state.physics_job.is_some();
         if running {
             ui.horizontal(|ui| {
-                if let Some(ctl) = &self.anim.physics_ctl {
+                if let Some(ctl) = &self.state.physics_ctl {
                     let done = ctl.done.load(std::sync::atomic::Ordering::Relaxed);
                     let total = ctl.total.load(std::sync::atomic::Ordering::Relaxed);
                     let frac = if total > 0 {
@@ -256,7 +255,7 @@ impl App {
                 }
                 let cancel_label = self.tr("panel.anim.physics_cancel").to_owned();
                 if ui.button(cancel_label).clicked()
-                    && let Some(ctl) = &self.anim.physics_ctl
+                    && let Some(ctl) = &self.state.physics_ctl
                 {
                     ctl.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -299,7 +298,7 @@ impl App {
                 start = Some(2);
             }
         });
-        if let Some(lines) = &self.anim.physics_lines {
+        if let Some(lines) = &self.state.physics_lines {
             for line in lines {
                 ui.label(RichText::new(line).size(11.5));
             }
@@ -309,18 +308,22 @@ impl App {
 
     /// 套用面板收集的修改（每項一筆 Undo），最後依模式啟動模擬。
     fn physics_apply_panel(&mut self, new_setup: Option<geom::physics::PhysicsSetup>, kind_change: Option<(AnimTarget, BodyKind)>,
-        bounce_toggle: Option<AnimTarget>, bounce_clear: Option<AnimTarget>, start: Option<u8>, shown_restitution: f64) {
-        // 套用收集到的修改（每項一筆 Undo）。
+        bounce_toggle: Option<AnimTarget>, bounce_clear: Option<AnimTarget>, start: Option<u8>, shown_restitution: f64, setup: geom::physics::PhysicsSetup) {
+        // 套用收集到的修改（每項一筆 Undo）。出口佇列化後文件快照
+        // 還沒更新，用 current 累積每筆 SetPhysics 後的設定，
+        // 後續修改與啟動模擬讀累積值，同原 exec 後重讀文件。
+        let mut current = setup;
         if let Some(s2) = new_setup {
-            self.exec(Command::SetPhysics { setup: s2 });
+            current = s2.clone();
+            self.queue_exec(Command::SetPhysics { setup: s2 });
         }
         if let Some((target, kind)) = kind_change {
-            if kind != BodyKind::Dynamic && self.anim.physics_bounce_edit.as_ref() == Some(&target)
+            if kind != BodyKind::Dynamic && self.state.physics_bounce_edit.as_ref() == Some(&target)
             {
-                self.anim.physics_bounce_edit = None;
-                self.anim.physics_bounce_ring_drag = None;
+                self.state.physics_bounce_edit = None;
+                self.state.physics_bounce_ring_drag = None;
             }
-            let mut s2 = self.doc().physics.clone();
+            let mut s2 = current.clone();
             match s2.bodies.iter_mut().find(|b| b.target == target) {
                 Some(b) => b.kind = kind,
                 None => {
@@ -329,42 +332,43 @@ impl App {
                     s2.bodies.push(b);
                 }
             }
-            self.exec(Command::SetPhysics { setup: s2 });
+            current = s2.clone();
+            self.queue_exec(Command::SetPhysics { setup: s2 });
         }
         if let Some(target) = bounce_toggle {
-            if self.anim.physics_bounce_edit.as_ref() == Some(&target) {
-                self.anim.physics_bounce_edit = None;
+            if self.state.physics_bounce_edit.as_ref() == Some(&target) {
+                self.state.physics_bounce_edit = None;
             } else {
-                self.anim.physics_bounce_edit = Some(target);
+                self.state.physics_bounce_edit = Some(target);
             }
-            self.anim.physics_bounce_ring_drag = None;
+            self.state.physics_bounce_ring_drag = None;
         }
         if let Some(target) = bounce_clear {
-            let mut s2 = self.doc().physics.clone();
+            let mut s2 = current.clone();
             if let Some(b) = s2.bodies.iter_mut().find(|b| b.target == target) {
                 b.bounce_dir = None;
             }
-            self.exec(Command::SetPhysics { setup: s2 });
+            current = s2.clone();
+            self.queue_exec(Command::SetPhysics { setup: s2 });
         }
         if let Some(mode) = start {
-            self.anim_physics_start(mode);
+            self.anim_physics_start(mode, current);
         }
     }
 
-    fn anim_physics_start(&mut self, mode: u8) {
+    fn anim_physics_start(&mut self, mode: u8, mut setup: geom::physics::PhysicsSetup) {
         // 預覽播放時收起反彈方向箭頭，避免箭頭停在原位誤導。
-        self.anim.physics_bounce_edit = None;
-        self.anim.physics_bounce_ring_drag = None;
-        let mut setup = self.doc().physics.clone();
+        self.state.physics_bounce_edit = None;
+        self.state.physics_bounce_ring_drag = None;
         // 摩擦不顯示欄位，固定預設 0.5（烘焙時隨設定寫回文件）；
         // 反彈係數已由面板寫入文件設定，這裡不覆寫。
         for b in &mut setup.bodies {
             b.friction = 0.5;
         }
         let ctl = std::sync::Arc::new(automation::collision::Control::default());
-        self.anim.physics_ctl = Some(ctl.clone());
-        self.anim.physics_bake_pending = mode != 0;
-        self.anim.physics_append_pending = mode == 2;
+        self.state.physics_ctl = Some(ctl.clone());
+        self.state.physics_bake_pending = mode != 0;
+        self.state.physics_append_pending = mode == 2;
         let opts = automation::physics::PhysicsOptions {
             setup: Some(setup),
             duration: None,
@@ -377,7 +381,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (tx, rx) = std::sync::mpsc::channel();
-            self.anim.physics_job = Some(rx);
+            self.state.physics_job = Some(rx);
             std::thread::spawn(move || {
                 let mut api = automation::Api::new(automation::Paths::unrestricted());
                 let r = automation::physics::simulate_doc(&doc, &mut api.kernel, &opts)
@@ -390,7 +394,7 @@ impl App {
             let mut api = automation::Api::new(automation::Paths::unrestricted());
             match automation::physics::simulate_doc(&doc, &mut api.kernel, &opts) {
                 Ok(outcome) => self.anim_physics_apply(outcome),
-                Err(e) => self.set_err(e.message),
+                Err(e) => self.queue_set_err(e.message),
             }
         }
     }
@@ -419,19 +423,19 @@ impl App {
                 }
             }
         }
-        self.anim.physics_lines = Some(lines);
-        self.anim.t = 0.0;
-        self.anim.set_clock(0.0);
-        self.anim.previewing = true;
-        self.anim.playing = true;
-        if self.anim.physics_bake_pending {
-            self.anim.physics_preview = None;
-            self.exec(Command::SetPhysics {
+        self.state.physics_lines = Some(lines);
+        self.state.t = 0.0;
+        self.state.set_clock(0.0);
+        self.state.previewing = true;
+        self.state.playing = true;
+        if self.state.physics_bake_pending {
+            self.state.physics_preview = None;
+            self.queue_exec(Command::SetPhysics {
                 setup: outcome.setup,
             });
             // 加入段落：把模擬動作接在目前段落最後（清舊碰撞停點，
             // 比照追加動作）；沒有目前段落時烘焙成新段落。
-            let current = if self.anim.physics_append_pending {
+            let current = if self.state.physics_append_pending {
                 self.anim_clip()
             } else {
                 None
@@ -452,18 +456,18 @@ impl App {
                         clip.actions.push(a);
                     }
                     clip.play.stop_at = None;
-                    self.exec(Command::UpsertAnimClip { clip });
-                    self.anim.clip = Some(clip_id);
+                    self.queue_exec(Command::UpsertAnimClip { clip });
+                    self.state.clip = Some(clip_id);
                 }
                 None => {
                     let clip_id = outcome.clip.id.clone();
-                    self.exec(Command::UpsertAnimClip { clip: outcome.clip });
-                    self.anim.clip = Some(clip_id);
+                    self.queue_exec(Command::UpsertAnimClip { clip: outcome.clip });
+                    self.state.clip = Some(clip_id);
                 }
             }
-            self.anim.physics_append_pending = false;
+            self.state.physics_append_pending = false;
         } else {
-            self.anim.physics_preview = Some(outcome.clip);
+            self.state.physics_preview = Some(outcome.clip);
         }
     }
 
@@ -478,18 +482,18 @@ impl App {
     /// 狀態欄位：`anim.physics_bounce_edit`（編輯中的物件）、
     /// `anim.physics_bounce_ring_drag`（拖環草稿），見 anim_ctrl.rs。
     pub(crate) fn physics_bounce_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
-        let Some(target) = self.anim.physics_bounce_edit.clone() else {
+        let Some(target) = self.state.physics_bounce_edit.clone() else {
             return;
         };
         let setup = self.doc().physics.clone();
         let Some(body) = setup.body(&target) else {
-            self.anim.physics_bounce_edit = None;
-            self.anim.physics_bounce_ring_drag = None;
+            self.state.physics_bounce_edit = None;
+            self.state.physics_bounce_ring_drag = None;
             return;
         };
         if body.kind != BodyKind::Dynamic {
-            self.anim.physics_bounce_edit = None;
-            self.anim.physics_bounce_ring_drag = None;
+            self.state.physics_bounce_edit = None;
+            self.state.physics_bounce_ring_drag = None;
             return;
         }
         let scene = self.doc().anim_scene();
@@ -505,12 +509,12 @@ impl App {
             .unwrap_or_else(|| target.leaf_id().to_owned());
         let orig_dir = normalize_dir(body.bounce_dir.unwrap_or([0.0, 0.0, 1.0]));
         let dir = self
-            .anim
+            .state
             .physics_bounce_ring_drag
             .map(|(_, _, d)| d)
             .unwrap_or(orig_dir);
         // 箭頭長度依鏡頭距離縮放，遠近都看得清楚。
-        let cam = self.camera.pos;
+        let cam = self.core.camera.pos;
         let cam_dist = ((cam.x as f64 - center[0]).powi(2)
             + (cam.y as f64 - center[1]).powi(2)
             + (cam.z as f64 - center[2]).powi(2))
@@ -542,7 +546,7 @@ impl App {
 
     /// 世界座標轉舞台座標（與爆炸圖箭頭同一套投影）。
     fn bounce_to_screen(&self, stage: egui::Rect, p: [f64; 3]) -> Option<egui::Pos2> {
-        self.camera
+        self.core.camera
             .world_to_screen(
                 glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
                 stage.width(),
@@ -613,7 +617,7 @@ impl App {
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(axis, _)| axis)
         });
-        let dragging_axis = self.anim.physics_bounce_ring_drag.map(|(axis, _, _)| axis);
+        let dragging_axis = self.state.physics_bounce_ring_drag.map(|(axis, _, _)| axis);
         // 畫箭頭、中心原點與物件名。
         let color = Color32::from_rgb(0xD9, 0x3A, 0x2B);
         painter.arrow(a, b - a, egui::Stroke::new(3.5, color));
@@ -677,11 +681,11 @@ impl App {
             && let Some(p) = pointer.interact_pos()
         {
             let ang = (p.y - a.y).atan2(p.x - a.x);
-            self.anim.physics_bounce_ring_drag = Some((axis, ang, dir));
+            self.state.physics_bounce_ring_drag = Some((axis, ang, dir));
             ctx.request_repaint();
             return;
         }
-        if let Some((axis, last_ang, draft)) = self.anim.physics_bounce_ring_drag {
+        if let Some((axis, last_ang, draft)) = self.state.physics_bounce_ring_drag {
             if pointer.primary_down()
                 && let Some(p) = pointer.interact_pos()
             {
@@ -695,16 +699,16 @@ impl App {
                 }
                 let sign = if to_cam[axis] > 0.0 { -1.0 } else { 1.0 };
                 let rotated = rotate_around_axis(draft, axis, sign * delta);
-                self.anim.physics_bounce_ring_drag = Some((axis, ang, rotated));
+                self.state.physics_bounce_ring_drag = Some((axis, ang, rotated));
                 ctx.request_repaint();
             } else {
-                self.anim.physics_bounce_ring_drag = None;
+                self.state.physics_bounce_ring_drag = None;
                 if draft != orig_dir {
                     let mut s2 = setup.clone();
                     if let Some(b) = s2.bodies.iter_mut().find(|b| b.target == *target) {
                         b.bounce_dir = Some(normalize_dir(draft));
                     }
-                    self.exec(Command::SetPhysics { setup: s2 });
+                    self.queue_exec(Command::SetPhysics { setup: s2 });
                 }
             }
         }

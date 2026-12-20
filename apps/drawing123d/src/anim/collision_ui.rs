@@ -1,30 +1,30 @@
 //! 碰撞檢查面板與舞台標記：首次接觸預覽、干涉複核、碰到就停。
 //! 桌面在背景執行緒算，WASM 同步算；結果套用回段落停止點。
 
-use crate::App;
+use super::AnimCtx;
 use eframe::egui::{self, Color32, RichText, Ui};
 use session::Command;
 
-impl App {
+impl AnimCtx<'_> {
     /// 碰撞檢查（0.33.0 P1）：動畫首次接觸預覽＋干涉複核，結果列在下方。
     /// 桌面在背景執行緒算（OCCT 布林不卡介面），WASM 同步算。
-    pub(super) fn anim_collision_ui(&mut self, ui: &mut Ui) {
+    pub(crate) fn anim_collision_ui(&mut self, ui: &mut Ui) {
         // 收背景結果。
-        if let Some(rx) = &self.anim.collision_job {
+        if let Some(rx) = &self.state.collision_job {
             match rx.try_recv() {
                 Ok(Ok(report)) => {
-                    self.anim.collision_job = None;
-                    self.anim.collision_ctl = None;
+                    self.state.collision_job = None;
+                    self.state.collision_ctl = None;
                     self.anim_collision_apply(report);
                 }
                 Ok(Err(e)) => {
-                    self.anim.collision_job = None;
-                    self.anim.collision_ctl = None;
-                    self.set_err(e);
+                    self.state.collision_job = None;
+                    self.state.collision_ctl = None;
+                    self.queue_set_err(e);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.anim.collision_job = None;
-                    self.anim.collision_ctl = None;
+                    self.state.collision_job = None;
+                    self.state.collision_ctl = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -36,25 +36,25 @@ impl App {
         let mut stop_toggled: Option<bool> = None;
         let collision_stop_label = self.tr("panel.anim.collision_stop").to_owned();
         if ui
-            .checkbox(&mut self.anim.collision_stop, collision_stop_label)
+            .checkbox(&mut self.state.collision_stop, collision_stop_label)
             .changed()
         {
-            stop_toggled = Some(self.anim.collision_stop);
+            stop_toggled = Some(self.state.collision_stop);
         }
         match stop_toggled {
             // 勾起「碰到就停」立刻跑檢查算停點：以前只勾選不按「開始碰撞
             // 檢查」的話段落裡沒有停點，播放照樣穿過去（0.33.9 修）。
-            Some(true) if self.anim.clip.is_some() => self.anim_collision_run(),
+            Some(true) if self.state.clip.is_some() => self.anim_collision_run(),
             Some(false) => {
                 // 取消「碰到就停」：清掉段落裡存的停點，播放／匯出回到全長。
                 self.anim_set_clip_stop(None);
             }
             _ => {}
         }
-        let running = self.anim.collision_job.is_some();
+        let running = self.state.collision_job.is_some();
         if running {
             ui.horizontal(|ui| {
-                if let Some(ctl) = &self.anim.collision_ctl {
+                if let Some(ctl) = &self.state.collision_ctl {
                     let done = ctl.done.load(std::sync::atomic::Ordering::Relaxed);
                     let total = ctl.total.load(std::sync::atomic::Ordering::Relaxed);
                     let frac = if total > 0 {
@@ -70,7 +70,7 @@ impl App {
                 }
                 let cancel_label = self.tr("panel.anim.collision_cancel").to_owned();
                 if ui.button(cancel_label).clicked()
-                    && let Some(ctl) = &self.anim.collision_ctl
+                    && let Some(ctl) = &self.state.collision_ctl
                 {
                     ctl.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -86,7 +86,7 @@ impl App {
         if ui.add_enabled(!running, egui::Button::new(label)).clicked() {
             self.anim_collision_run();
         }
-        if let Some(lines) = &self.anim.collision_lines {
+        if let Some(lines) = &self.state.collision_lines {
             for line in lines {
                 ui.label(RichText::new(line).size(11.5));
             }
@@ -101,9 +101,9 @@ impl App {
         clip.id.hash(&mut h);
         format!("{:?}", clip.actions).hash(&mut h);
         format!("{:?}", clip.start_poses).hash(&mut h);
-        self.anim.collision_tol.to_bits().hash(&mut h);
-        self.anim.collision_ignore.hash(&mut h);
-        (self.anim.collision_shape as u8).hash(&mut h);
+        self.state.collision_tol.to_bits().hash(&mut h);
+        self.state.collision_ignore.hash(&mut h);
+        (self.state.collision_shape as u8).hash(&mut h);
         Some(h.finish())
     }
 
@@ -112,7 +112,7 @@ impl App {
     // 播放前守門：設定碰到就停時先確認檢查結果還有效，
     // 簽章變了（場景改過）就要求重跑，不拿舊結果擋播放。
     pub(crate) fn anim_collision_gate_play(&mut self) -> bool {
-        if !self.anim.collision_stop {
+        if !self.state.collision_stop {
             return false;
         }
         let Some(clip) = self.anim_clip() else {
@@ -121,11 +121,11 @@ impl App {
         if clip.play.stop_at.is_some() {
             return false;
         }
-        if self.anim.collision_job.is_some() {
+        if self.state.collision_job.is_some() {
             // 檢查還在跑（桌面背景）：等結果出來再播，不然會先穿過去。
             return true;
         }
-        if self.anim_collision_signature() == self.anim.collision_checked {
+        if self.anim_collision_signature() == self.state.collision_checked {
             // 已檢查過且沒有接觸，照常播完全長。
             return false;
         }
@@ -137,24 +137,24 @@ impl App {
     // 檢查可能跑很久：桌面丟背景執行緒、WASM 同步算，
     // 結果回來先核對簽章，過期就丟棄不套用。
     fn anim_collision_run(&mut self) {
-        if self.anim.collision_job.is_some() {
+        if self.state.collision_job.is_some() {
             return;
         }
         let opts = automation::collision::CollisionOptions {
-            clip: self.anim.clip.clone(),
-            t: Some(self.anim.t),
-            tolerance_mm: self.anim.collision_tol,
+            clip: self.state.clip.clone(),
+            t: Some(self.state.t),
+            tolerance_mm: self.state.collision_tol,
             ignore: self
-                .anim
+                .state
                 .collision_ignore
                 .split(',')
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty())
                 .collect(),
-            stop_at_contact: self.anim.collision_stop,
-            shape_mode: self.anim.collision_shape,
+            stop_at_contact: self.state.collision_stop,
+            shape_mode: self.state.collision_shape,
             control: Some(
-                self.anim
+                self.state
                     .collision_ctl
                     .insert(std::sync::Arc::new(
                         automation::collision::Control::default(),
@@ -167,7 +167,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (tx, rx) = std::sync::mpsc::channel();
-            self.anim.collision_job = Some(rx);
+            self.state.collision_job = Some(rx);
             std::thread::spawn(move || {
                 let mut api = automation::Api::new(automation::Paths::unrestricted());
                 let r = automation::collision::check_doc(&doc, &mut api.kernel, &opts)
@@ -180,7 +180,7 @@ impl App {
             let mut api = automation::Api::new(automation::Paths::unrestricted());
             match automation::collision::check_doc(&doc, &mut api.kernel, &opts) {
                 Ok(report) => self.anim_collision_apply(report),
-                Err(e) => self.set_err(e.message),
+                Err(e) => self.queue_set_err(e.message),
             }
         }
     }
@@ -194,13 +194,13 @@ impl App {
             return;
         }
         clip.play.stop_at = stop_at;
-        self.exec(Command::UpsertAnimClip { clip });
+        self.queue_exec(Command::UpsertAnimClip { clip });
     }
 
     fn anim_collision_apply(&mut self, report: automation::collision::CollisionReport) {
         // 記下這次檢查對應的段落內容：播放前用它判斷要不要重查（0.33.9）。
         if report.clip.is_some() && !report.cancelled {
-            self.anim.collision_checked = self.anim_collision_signature();
+            self.state.collision_checked = self.anim_collision_signature();
         }
         let sec = self.tr("panel.anim.seconds").to_owned();
         let mut lines = Vec::new();
@@ -255,38 +255,38 @@ impl App {
         if lines.is_empty() {
             lines.push(self.tr("panel.anim.collision_clear").to_owned());
         }
-        self.anim.collision_first = report.first_contact.as_ref().map(|c| c.time);
-        self.anim.collision_marker = report.first_contact.as_ref().map(|c| {
+        self.state.collision_first = report.first_contact.as_ref().map(|c| c.time);
+        self.state.collision_marker = report.first_contact.as_ref().map(|c| {
             (
                 c.time,
                 c.point,
                 format!("{} \u{2194} {}", c.a_name, c.b_name),
             )
         });
-        self.anim.collision_lines = Some(lines);
+        self.state.collision_lines = Some(lines);
         // 碰到就停：停點存進段落（播放／匯出繼承），並跳到首次接觸時間停住。
         // 勾了但沒接觸：清掉舊停點。
-        if self.anim.collision_stop {
-            let stop = self.anim.collision_first;
+        if self.state.collision_stop {
+            let stop = self.state.collision_first;
             self.anim_set_clip_stop(stop);
             if let Some(t) = stop {
-                self.anim.t = t;
-                self.anim.set_clock(t);
-                self.anim.previewing = true;
-                self.anim.playing = false;
+                self.state.t = t;
+                self.state.set_clock(t);
+                self.state.previewing = true;
+                self.state.playing = false;
             }
         }
     }
 
     /// 接觸點 overlay：在畫面上標出首次接觸位置與兩件名稱（時間軸停在該時刻附近時）。
     pub(crate) fn anim_collision_overlay_ui(&self, ctx: &egui::Context, stage: egui::Rect) {
-        let Some((t, point, label)) = &self.anim.collision_marker else {
+        let Some((t, point, label)) = &self.state.collision_marker else {
             return;
         };
-        if !self.anim.previewing || (self.anim.t - t).abs() > 1e-3 {
+        if !self.state.previewing || (self.state.t - t).abs() > 1e-3 {
             return;
         }
-        let Some([x, y]) = self.camera.world_to_screen(
+        let Some([x, y]) = self.core.camera.world_to_screen(
             glam::Vec3::new(point[0] as f32, point[1] as f32, point[2] as f32),
             stage.width(),
             stage.height(),

@@ -8,6 +8,7 @@
 //! 狀態列走 set_ok/set_err、單位走 unit/unit_rev，中英文字與單位
 //! 顯示只有一個入口，邊界由編譯器強制。
 
+mod anim_ui;
 mod feature;
 mod files;
 mod floating_panels;

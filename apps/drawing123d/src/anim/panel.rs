@@ -2,8 +2,7 @@
 //! 碰撞與物理區塊由 `anim_clip_list_ui` 呼叫同模組的
 //! `collision_ui`／`physics_ui`；時間軸與爆炸工具各自成檔。
 
-use super::WARN;
-use crate::App;
+use super::{AnimCtx, AnimExit, WARN};
 use automation::ApiError;
 use automation::ops::anim as ops;
 use eframe::egui::{self, RichText, Ui};
@@ -25,7 +24,7 @@ struct ClipRowEvents {
     set_duration: Option<(String, f64)>,
 }
 
-impl App {
+impl AnimCtx<'_> {
     pub(crate) fn anim_zh(&self) -> bool {
         self.lang() == "zh-TW"
     }
@@ -35,20 +34,20 @@ impl App {
     // 面板不直接改文件，Undo 粒度與 CLI/MCP 一致。
     pub(crate) fn anim_run(&mut self, planned: Result<Command, ApiError>) {
         match planned {
-            Ok(cmd) => self.exec(cmd),
+            Ok(cmd) => self.queue_exec(cmd),
             Err(e) => {
                 let msg = if self.anim_zh() {
                     e.message
                 } else {
                     self.tr("err.anim.edit_failed").to_owned()
                 };
-                self.set_err(msg);
+                self.queue_set_err(msg);
             }
         }
     }
 
     pub(super) fn anim_clip(&self) -> Option<AnimClip> {
-        self.anim
+        self.state
             .clip
             .as_ref()
             .and_then(|id| self.doc().anim_clip(id))
@@ -57,16 +56,7 @@ impl App {
 
     /// 目前選取的物件當動畫目標：樹狀選了組裝裡的零件時是那個零件。
     pub(crate) fn anim_selection_targets(&self) -> Vec<AnimTarget> {
-        if let Some((aid, iid)) = &self.assembly.selected_instance
-            && self.selection().len() == 1
-            && self.selection()[0] == *aid
-        {
-            return vec![AnimTarget::instance(aid, iid)];
-        }
-        self.selection()
-            .iter()
-            .map(AnimTarget::node)
-            .collect()
+        anim_selection_targets_for(self.core.selected_instance, self.selection())
     }
 
     fn anim_target_specs(&self) -> Vec<ops::TargetSpec> {
@@ -86,18 +76,20 @@ impl App {
     }
 
     /// 選段落並回到起點。
-    pub(super) fn anim_pick_clip(&mut self, id: String) {
-        self.anim.physics_preview = None;
-        self.anim.clip = Some(id);
-        self.anim.t = 0.0;
-        self.anim.sel.clear();
-        self.anim.stop_preview_pub();
+    pub(crate) fn anim_pick_clip(&mut self, id: String) {
+        self.state.physics_preview = None;
+        self.state.clip = Some(id);
+        self.state.t = 0.0;
+        self.state.sel.clear();
+        self.state.stop_preview_pub();
     }
 
     /// 段落列表：選取、改名、複製、反向、排序、刪除。
     // 段落列表是動畫分頁主畫面：碰撞/物理區塊掛在選中段落下，
     // 入口常駐可見，不可用時灰顯說明，不整顆消失。
-    pub(crate) fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
+    /// 段落列表前段：標題、空清單提示、匯出列、碰撞區塊。
+    /// 回傳是否有段落（adapter 依此決定要不要畫 rows）。
+    pub(crate) fn anim_clip_list_head(&mut self, ui: &mut Ui) -> bool {
         ui.label(RichText::new(self.tr("panel.anim.clips")).strong());
         if self.doc().anim_clips.is_empty() {
             ui.label(
@@ -106,12 +98,15 @@ impl App {
                     .color(LIGHT_CAD.muted),
             );
             self.anim_collision_ui(ui);
-            self.anim_physics_ui(ui);
-            return;
+            return false;
         }
         self.anim_export_row(ui);
         self.anim_collision_ui(ui);
-        self.anim_physics_ui(ui);
+        true
+    }
+
+    /// 段落列表後段：段落列與操作套用（物理區塊之後，adapter 呼叫）。
+    pub(crate) fn anim_clip_list_rows(&mut self, ui: &mut Ui) {
         let rows: Vec<(String, String, f64)> = self.doc()
             .anim_clips
             .iter()
@@ -121,8 +116,8 @@ impl App {
         let sec = self.tr("panel.anim.seconds").to_owned();
         let mut ev = ClipRowEvents::default();
         for (i, (id, name, dur)) in rows.iter().enumerate() {
-            let selected = self.anim.clip.as_deref() == Some(id.as_str());
-            let renaming = matches!(&self.anim.rename, Some((rid, _)) if rid == id);
+            let selected = self.state.clip.as_deref() == Some(id.as_str());
+            let renaming = matches!(&self.state.rename, Some((rid, _)) if rid == id);
             self.anim_clip_row(ui, id, name, *dur, &sec, selected, renaming, &mut ev);
             self.anim_clip_row_actions(ui, i, id, name, count, selected, renaming, &mut ev);
         }
@@ -137,39 +132,39 @@ impl App {
                 .on_hover_text(self.tr("panel.anim.export_html_tip"))
                 .clicked()
             {
-                self.anim.stop_preview_pub();
-                self.open_anim_export(true, None);
+                self.state.stop_preview_pub();
+                self.exits.push(AnimExit::OpenAnimExport { html: true });
             }
             if ui
                 .small_button(self.tr("panel.anim.export_glb"))
                 .on_hover_text(self.tr("panel.anim.export_glb_tip"))
                 .clicked()
             {
-                self.anim.stop_preview_pub();
-                self.open_anim_export(false, None);
+                self.state.stop_preview_pub();
+                self.exits.push(AnimExit::OpenAnimExport { html: false });
             }
             if ui
                 .add_enabled(
-                    self.anim.rec.is_none() && self.frames_job.is_none(),
+                    self.state.rec.is_none() && !self.core.frames_busy,
                     egui::Button::new(self.tr("panel.anim.export_frames")).small(),
                 )
                 .on_hover_text(self.tr("panel.anim.export_frames_tip"))
                 .clicked()
             {
-                self.open_frames_dialog();
+                self.exits.push(AnimExit::OpenFramesDialog);
             }
             if ui
                 .add_enabled(
-                    self.anim.rec.is_none()
-                        && self.frames_job.is_none()
-                        && self.anim.mp4_job.is_none(),
+                    self.state.rec.is_none()
+                        && !self.core.frames_busy
+                        && self.state.mp4_job.is_none(),
                     egui::Button::new(self.tr("panel.anim.export_mp4")).small(),
                 )
                 .on_hover_text(self.tr("panel.anim.export_mp4_tip"))
                 .clicked()
             {
-                self.anim.stop_preview_pub();
-                self.open_mp4_dialog();
+                self.state.stop_preview_pub();
+                self.exits.push(AnimExit::OpenMp4Dialog);
             }
         });
     }
@@ -178,7 +173,7 @@ impl App {
     fn anim_clip_row(&mut self, ui: &mut Ui, id: &str, name: &str, dur: f64, sec: &str, selected: bool, renaming: bool, ev: &mut ClipRowEvents) {
         ui.horizontal(|ui| {
             if renaming {
-                let Some((_, buf)) = self.anim.rename.as_mut() else {
+                let Some((_, buf)) = self.state.rename.as_mut() else {
                     return;
                 };
                 let resp = ui.add(egui::TextEdit::singleline(buf).desired_width(150.0));
@@ -267,13 +262,13 @@ impl App {
             self.anim_pick_clip(id);
         }
         if start_rename.is_some() {
-            self.anim.rename = start_rename;
+            self.state.rename = start_rename;
         }
         if deleting {
-            self.anim.stop_preview_pub();
+            self.state.stop_preview_pub();
         }
         if let Some((id, name)) = commit_rename {
-            self.anim.rename = None;
+            self.state.rename = None;
             if !name.is_empty()
                 && self.doc()
                     .anim_clip(&id)
@@ -289,14 +284,13 @@ impl App {
                         Command::UpsertAnimClip { clip } => Some(clip.id.clone()),
                         _ => None,
                     };
-                    self.exec(cmd);
-                    if let Some(new_id) = new_id.filter(|n| self.doc().anim_clip(n).is_some())
-                    {
-                        self.anim_pick_clip(new_id);
+                    self.queue_exec(cmd);
+                    if let Some(new_id) = new_id {
+                        self.exits.push(AnimExit::PickClipIfExists(new_id));
                     }
                     if !notes.is_empty() {
                         let n = notes.len().to_string();
-                        self.set_ok(self.tr_args("msg.anim.reverse_approx", &[("count", &n)]));
+                        self.queue_set_ok(self.tr_args("msg.anim.reverse_approx", &[("count", &n)]));
                     }
                 }
                 Err(e) => self.anim_run(Err(e)),
@@ -306,29 +300,25 @@ impl App {
             && let Some(mut clip) = self.doc().anim_clip(&id).cloned()
             && scale_clip_to_duration(&mut clip, new_dur)
         {
-            self.exec(Command::UpsertAnimClip { clip });
-            if self.anim.clip.as_deref() == Some(id.as_str()) {
-                let total = self.anim_clip().map(|c| clip_duration(&c)).unwrap_or(0.0);
-                self.anim.t = self.anim.t.min(total);
-                self.anim.set_clock(self.anim.t);
-            }
+            self.queue_exec(Command::UpsertAnimClip { clip });
+            self.exits.push(AnimExit::ClampAnimTime { clip_id: id });
         }
         if let Some(p) = planned {
-            let before: Vec<String> = self.doc()
+            let mut before: Vec<String> = self.doc()
                 .anim_clips
                 .iter()
                 .map(|c| c.id.clone())
                 .collect();
+            // 反向段落已排在佇列裡、尚未進文件快照，先算進 before，
+            // 才不會把反向段落誤認成複製出的新段落。
+            for exit in self.exits.iter() {
+                if let AnimExit::PickClipIfExists(id) = exit {
+                    before.push(id.clone());
+                }
+            }
             self.anim_run(p);
             // 新複製的段落直接選起來
-            let added = self.doc()
-                .anim_clips
-                .iter()
-                .find(|c| !before.contains(&c.id))
-                .map(|c| c.id.clone());
-            if let Some(id) = added {
-                self.anim_pick_clip(id);
-            }
+            self.exits.push(AnimExit::PickAddedClip { before });
         }
     }
 
@@ -443,6 +433,20 @@ impl App {
     }
 }
 
+/// 目前選取的物件當動畫目標的判定本體（ctx 與 adapter 共用）。
+pub(crate) fn anim_selection_targets_for(
+    selected_instance: Option<(&str, &str)>,
+    selection: &[String],
+) -> Vec<AnimTarget> {
+    if let Some((aid, iid)) = selected_instance
+        && selection.len() == 1
+        && selection[0] == aid
+    {
+        return vec![AnimTarget::instance(aid, iid)];
+    }
+    selection.iter().map(AnimTarget::node).collect()
+}
+
 /// 只改一兩個欄位的 `ActionEdit`。
 fn edit_only<'a>(
     clip_id: &'a str,
@@ -470,6 +474,7 @@ fn edit_only<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::App;
     use geom::{PrimKind, Transform};
 
     fn recorded(app: &mut App) -> (String, AnimClip) {

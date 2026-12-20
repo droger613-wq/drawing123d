@@ -1,7 +1,7 @@
 //! 動畫時間軸：每個動作一條，點選跳到該時間，片段列可前移／後移／刪除。
 //! 列資料由 `rows` 依排程展開，合併動作的子動作縮排顯示。
 
-use crate::App;
+use super::AnimCtx;
 use automation::ApiError;
 use automation::ops::anim as ops;
 use eframe::egui::{self, Color32, RichText, Sense, Ui};
@@ -63,7 +63,7 @@ fn sibling_pos(list: &[AnimAction], id: &str) -> Option<(usize, usize)> {
     None
 }
 
-impl App {
+impl AnimCtx<'_> {
     /// 時間軸：每個動作一條，紅線是目前時間。點空白處跳到該時間，點動作條選取並跳到起點。
     // 時間軸只負責顯示與跳轉：列資料由 rows 依排程展開，
     // 改順序/刪除走片段列的 Command，不在這裡改文件。
@@ -115,7 +115,7 @@ impl App {
             let x0 = x_of(span.start);
             let x1 = x_of(span.end).max(x0 + 3.0);
             let bar = egui::Rect::from_min_max(egui::pos2(x0, y), egui::pos2(x1, y + lane - 3.0));
-            let selected = self.anim.sel.contains(&r.id);
+            let selected = self.state.sel.contains(&r.id);
             let fill = if r.is_group {
                 Color32::from_rgb(0xC7, 0xD2, 0xFE)
             } else if selected {
@@ -132,13 +132,13 @@ impl App {
                 hit = Some((r.id.clone(), span.start));
             }
         }
-        let x = x_of(self.anim.t);
+        let x = x_of(self.state.t);
         p.line_segment(
             [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
             egui::Stroke::new(1.5, Color32::from_rgb(0xD9, 0x3A, 0x2B)),
         );
         if let Some((id, t)) = hit {
-            self.anim.sel = vec![id];
+            self.state.sel = vec![id];
             self.anim_seek(t);
         } else if (resp.clicked() || resp.dragged())
             && let Some(pt) = pointer
@@ -150,7 +150,7 @@ impl App {
 
     /// 時間軸下方：點選的片段可刪除或調整順序（0.33.9，動作面板移除後補回）。
     fn anim_fragment_ui(&mut self, ui: &mut Ui, clip: &AnimClip, list: &[Row]) {
-        let Some(row) = list.iter().find(|r| self.anim.sel.contains(&r.id)) else {
+        let Some(row) = list.iter().find(|r| self.state.sel.contains(&r.id)) else {
             ui.label(
                 RichText::new(self.tr("panel.anim.fragment_hint"))
                     .size(11.0)
@@ -221,21 +221,22 @@ impl App {
             self.anim_run(p);
             if ok {
                 if deleted {
-                    self.anim.sel.clear();
+                    self.state.sel.clear();
                 }
-                // 順序／內容改了：舊碰撞停點已在 ops 清除，時間夾回新總長。
-                let total = self.anim_clip().map(|c| clip_duration(&c)).unwrap_or(0.0);
-                self.anim.t = self.anim.t.min(total);
-                self.anim.set_clock(self.anim.t);
+                // 順序／內容改了：舊碰撞停點已在 ops 清除，時間夾回新總長
+                // （出口在 exec 後執行，讀的是新文件）。
+                self.exits.push(super::AnimExit::ClampAnimTime {
+                    clip_id: clip.id.clone(),
+                });
             }
         }
     }
 
     // 跳轉只改播放位置不改文件，所以不進 Undo。
     fn anim_seek(&mut self, t: f64) {
-        self.anim.t = t;
-        self.anim.set_clock(t);
-        self.anim.playing = false;
-        self.anim.previewing = true;
+        self.state.t = t;
+        self.state.set_clock(t);
+        self.state.playing = false;
+        self.state.previewing = true;
     }
 }
