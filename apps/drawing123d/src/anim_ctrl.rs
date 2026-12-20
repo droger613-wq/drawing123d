@@ -627,7 +627,12 @@ impl App {
             }
             ctx.request_repaint();
         }
-        if self.anim.previewing && self.anim.rec.is_none() {
+        // 預覽姿態用原 clip_id 重取段落評估：推進播放時不能還借著 clip
+        // （doc() 借整個 self），借用在抽完 total/mode/clip_id 後就結束。
+        if self.anim.previewing
+            && self.anim.rec.is_none()
+            && let Some(clip) = self.doc().anim_clip(&clip_id)
+        {
             let key = (self.doc_rev, clip_id, self.anim.t.to_bits());
             if self.anim.pose.as_ref().map(|p| &p.key) != Some(&key) {
                 let scene = self.doc().anim_scene();
