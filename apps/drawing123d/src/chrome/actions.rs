@@ -9,7 +9,7 @@ use crate::pattern_ctrl::PatKind;
 use crate::sketch_ctrl::SketchTool;
 use geom::face_prim::FacePrimKind;
 use geom::{BoolOp, PrimKind};
-use super::Menu;
+use super::{ChromeCtx, ChromeExit, Menu};
 use crate::App;
 use crate::input::Armed;
 use crate::panels::PlaceKind;
@@ -423,8 +423,11 @@ impl App {
     }
 
 
+}
+
+impl ChromeCtx<'_> {
     pub(super) fn toggle_menu(&mut self, kind: Menu, pos: Pos2) {
-        self.chrome.menu = match self.chrome.menu {
+        self.state.menu = match self.state.menu {
             Some((k, ..)) if k == kind => None,
             _ => Some((kind, pos, true)),
         };
@@ -439,17 +442,17 @@ impl App {
             .selected_text(lang_label(&current))
             .width(92.0)
             .show_ui(ui, |ui| {
-                for code in self.available_langs() {
+                for code in &self.core.available_langs {
                     if ui
-                        .selectable_label(code == current, lang_label(&code))
+                        .selectable_label(*code == current, lang_label(code))
                         .clicked()
                     {
-                        picked = Some(code);
+                        picked = Some(code.clone());
                     }
                 }
             });
         if let Some(code) = picked {
-            self.set_language(&code);
+            self.exits.push(ChromeExit::SetLanguage(code));
         }
         if cfg!(debug_assertions)
             && ui
@@ -457,16 +460,7 @@ impl App {
                 .on_hover_text(self.tr("menu.lang.reload_tip"))
                 .clicked()
         {
-            match self.reload_langs() {
-                Ok(n) => {
-                    let msg = self.tr_args("msg.lang.reloaded", &[("count", &n.to_string())]);
-                    self.set_ok(msg);
-                }
-                Err(errs) => {
-                    let sep = self.tr("msg.lang.error_sep").to_owned();
-                    self.set_err(errs.join(&sep));
-                }
-            }
+            self.exits.push(ChromeExit::ReloadLangs);
         }
     }
 }

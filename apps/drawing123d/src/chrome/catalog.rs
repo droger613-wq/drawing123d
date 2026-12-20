@@ -2,12 +2,10 @@
 //!
 //! Tool/Category 是目錄的資料形狀，與 categories() 同檔；
 //! toolbar 只讀欄位畫入口，不判斷可用性。
+//! 可用/啟用狀態來自 ChromeCore 快照（adapter distilled），
+//! catalog 不再直接讀各領域狀態，灰顯條件集中可查。
 
-use super::Act;
-use crate::App;
-use crate::arrange_ctrl::Arrange;
-use crate::feature_ctrl::FeatureKind;
-use crate::input::Armed;
+use super::{Act, ChromeCtx};
 use crate::measure_ctrl::MeasureMode;
 use crate::nurbs_ctrl::NurbsKind;
 use crate::panels::PlaceKind;
@@ -91,7 +89,7 @@ pub(crate) fn face_key(k: FacePrimKind) -> &'static str {
 }
 
 
-impl App {
+impl ChromeCtx<'_> {
     // 工具目錄的唯一來源：分類、順序、圖示、可用/啟用狀態都在這裡定，
     // toolbar 只負責畫；未移植工具以停用保留位置，入口不消失。
     // 按分類一函式（cat_*），vec 順序即工具列順序，不可調換。
@@ -115,7 +113,7 @@ impl App {
 
     fn cat_transform(&self) -> Category {
         let sel = self.selection().len();
-        let gz = |m: GizmoMode| self.gizmo.enabled && self.gizmo.mode == m;
+        let gz = |m: GizmoMode| self.core.gizmo_enabled && self.core.gizmo_mode == m;
     Category {
         id: "transform",
         icon: "transform",
@@ -123,9 +121,9 @@ impl App {
         tip: "tool.cat.transform.tip",
         tools: vec![
             tool("move", "tool.move.label", "tool.move.tip", Act::ToggleGizmo)
-                .active(self.gizmo.enabled && self.gizmo.mode != GizmoMode::Scale),
+                .active(self.core.gizmo_enabled && self.core.gizmo_mode != GizmoMode::Scale),
             tool("align", "tool.align.label", "tool.align.tip", Act::Align)
-                .active(matches!(self.arrange, Some(Arrange::Align { .. })))
+                .active(self.core.arrange_align)
                 .when(sel >= 2),
             tool(
                 "smartscale",
@@ -133,7 +131,7 @@ impl App {
                 "tool.smartscale.tip",
                 Act::SmartScale,
             )
-            .active(matches!(self.arrange, Some(Arrange::Resize(_))))
+            .active(self.core.arrange_resize)
             .when(sel == 1),
             tool(
                 "scale",
@@ -147,7 +145,7 @@ impl App {
     }
 
     fn cat_prim(&self) -> Category {
-        let placing = self.panels.place.as_ref().map(|p| p.kind);
+        let placing = self.core.placing;
         let prim = |icon, k: PrimKind| {
             tool(icon, prim_key(k), "tool.prim.tip", Act::Prim(k))
                 .active(placing == Some(PlaceKind::Prim(k)))
@@ -196,7 +194,7 @@ impl App {
 
     // 草圖工具分繪圖/編輯兩段清單，順序與分隔線位置與原 categories 一致。
     fn sketch_tools_draw(&self) -> Vec<Tool> {
-        let sk = self.sketch_session.as_ref().map(|s| s.tool);
+        let sk = self.core.sketch_tool;
         let skt = |icon, label, tip, t: SketchTool| {
             tool(icon, label, tip, Act::Sketch(t)).active(sk == Some(t))
         };
@@ -248,7 +246,7 @@ impl App {
     }
 
     fn sketch_tools_edit(&self) -> Vec<Tool> {
-        let sk = self.sketch_session.as_ref().map(|s| s.tool);
+        let sk = self.core.sketch_tool;
         let skt = |icon, label, tip, t: SketchTool| {
             tool(icon, label, tip, Act::Sketch(t)).active(sk == Some(t))
         };
@@ -294,9 +292,7 @@ impl App {
     }
 
     fn cat_construct(&self) -> Category {
-        let kind = self.feature_session.as_ref().map(|f| &f.kind);
-        let nurbs_is =
-            |k: NurbsKind| matches!(&self.arrange, Some(Arrange::Nurbs(t)) if t.kind == k);
+        let nurbs_is = |k: NurbsKind| self.core.arrange_nurbs == Some(k);
     Category {
         id: "construct",
         icon: "cat-construct",
@@ -309,14 +305,14 @@ impl App {
                 "tool.extrude.tip",
                 Act::Extrude,
             )
-            .active(matches!(kind, Some(FeatureKind::ExtrudeSketch { .. }))),
+            .active(self.core.feat_extrude),
             tool(
                 "revolve",
                 "tool.revolve.label",
                 "tool.revolve.tip",
                 Act::Revolve,
             )
-            .active(matches!(kind, Some(FeatureKind::RevolveSketch { .. })))
+            .active(self.core.feat_revolve)
             .sep(),
             tool(
                 "extrude",
@@ -344,9 +340,7 @@ impl App {
     }
 
     fn cat_modify(&self) -> Category {
-        let kind = self.feature_session.as_ref().map(|f| &f.kind);
-        let nurbs_is =
-            |k: NurbsKind| matches!(&self.arrange, Some(Arrange::Nurbs(t)) if t.kind == k);
+        let nurbs_is = |k: NurbsKind| self.core.arrange_nurbs == Some(k);
         let sel = self.selection().len();
     Category {
         id: "modify",
@@ -360,21 +354,21 @@ impl App {
                 "tool.pushpull.tip",
                 Act::PushPull,
             )
-            .active(matches!(kind, Some(FeatureKind::FaceExtrude { .. }))),
+            .active(self.core.feat_face_extrude),
             tool(
                 "edgetweak",
                 "tool.edgetweak.label",
                 "tool.edgetweak.tip",
                 Act::EdgeTweak,
             )
-            .active(matches!(kind, Some(FeatureKind::EdgeTweak { .. }))),
+            .active(self.core.feat_edge_tweak),
             tool(
                 "fillet",
                 "tool.fillet.label",
                 "tool.fillet.tip",
                 Act::Fillet,
             )
-            .active(matches!(kind, Some(FeatureKind::Fillet { .. })))
+            .active(self.core.feat_fillet)
             .sep(),
             tool(
                 "chamfer",
@@ -382,14 +376,14 @@ impl App {
                 "tool.chamfer.tip",
                 Act::Chamfer,
             )
-            .active(matches!(kind, Some(FeatureKind::Chamfer { .. }))),
+            .active(self.core.feat_chamfer),
             tool(
                 "import",
                 "tool.import.label",
                 "tool.import.tip",
                 Act::MeshToSolid,
             )
-            .active(matches!(self.arrange, Some(Arrange::Mesh(_)))),
+            .active(self.core.arrange_mesh),
             tool(
                 "edgetweak",
                 "tool.nurbs_edit.label",
@@ -399,7 +393,7 @@ impl App {
             .active(nurbs_is(NurbsKind::Edit))
             .when(sel == 1),
             tool("shell", "tool.shell.label", "tool.shell.tip", Act::Shell)
-                .active(matches!(kind, Some(FeatureKind::Shell { .. }))),
+                .active(self.core.feat_shell),
             tool(
                 "mesh",
                 "tool.mesh_modeling.label",
@@ -413,13 +407,13 @@ impl App {
                 "tool.section.tip",
                 Act::SectionQuery,
             )
-            .active(self.analysis.section_open),
+            .active(self.core.analysis_section_open),
         ],
     }
     }
 
     fn cat_pattern(&self) -> Category {
-        let pattern_is = |k| matches!(&self.arrange, Some(Arrange::Pattern(t)) if t.kind == k);
+        let pattern_is = |k| self.core.arrange_pattern == Some(k);
     Category {
         id: "pattern",
         icon: "cat-pattern",
@@ -518,23 +512,21 @@ impl App {
     }
 
     fn cat_text(&self) -> Category {
-        let kind = self.feature_session.as_ref().map(|f| &f.kind);
+        
     Category {
         id: "text",
         icon: "text",
         label: "tool.text.label",
         tip: "tool.text.tip",
         tools: vec![
-            tool("text", "tool.text.label", "tool.text.tip", Act::Text).active(
-                matches!(kind, Some(FeatureKind::TextExtrude { .. }))
-                    || self.input.armed == Some(Armed::Text),
-            ),
+            tool("text", "tool.text.label", "tool.text.tip", Act::Text)
+                .active(self.core.feat_text || self.core.text_armed),
         ],
     }
     }
 
     fn cat_measure(&self) -> Category {
-        let measure_is = |m| matches!(&self.arrange, Some(Arrange::Measure(t)) if t.mode == m);
+        let measure_is = |m| self.core.arrange_measure == Some(m);
     Category {
         id: "measure",
         icon: "measure",
@@ -594,7 +586,7 @@ impl App {
         tip: "tool.cat.snap.tip",
         tools: vec![
             tool("snap", "tool.snap.label", "tool.snap.tip", Act::Snap)
-                .active(matches!(self.arrange, Some(Arrange::Snap { .. }))),
+                .active(self.core.arrange_snap),
         ],
     }
     }
@@ -610,7 +602,7 @@ impl App {
         tools: vec![
             tool("copy", "tool.copy.label", "tool.copy.tip", Act::Copy).when(sel > 0),
             tool("paste", "tool.paste.label", "tool.paste.tip", Act::Paste)
-                .when(!self.clipboard_empty()),
+                .when(!self.core.clipboard_empty),
             tool(
                 "copy",
                 "tool.duplicate.label",
@@ -618,7 +610,7 @@ impl App {
                 Act::Duplicate,
             )
             .when(
-                sel > 0 && self.sketch_session.is_none() && self.feature_session.is_none(),
+                sel > 0 && !self.core.sketch_active && !self.core.feature_active,
             ),
             tool(
                 "select",
@@ -626,7 +618,7 @@ impl App {
                 "tool.select_all.tip",
                 Act::SelectAll,
             )
-            .when(self.sketch_session.is_none() && self.feature_session.is_none()),
+            .when(!self.core.sketch_active && !self.core.feature_active),
             tool(
                 "delete",
                 "tool.delete.label",
@@ -648,7 +640,7 @@ impl App {
                 "tool.material.tip",
                 Act::Material,
             )
-            .active(self.mat_picker.open),
+            .active(self.core.mat_picker_open),
             tool(
                 "color",
                 "tool.color.label",
@@ -679,27 +671,24 @@ impl App {
                 "tool.parts_library.tip",
                 Act::PartsLibrary,
             )
-            .active(self.parts.open)
-            .when(
-                self.part_editing().is_none()
-                    && self.shared_hole_editing().is_none(),
-            ),
+            .active(self.core.parts_open)
+            .when(!self.core.part_editing && !self.core.shared_hole_editing),
             tool(
                 "face-circle",
                 "tool.shared_holes.label",
                 "tool.shared_holes.tip",
                 Act::SharedHoles,
             )
-            .active(self.shared.open)
-            .when(self.shared_hole_editing().is_none()),
+            .active(self.core.shared_open)
+            .when(!self.core.shared_hole_editing),
             tool(
                 "thread",
                 "tool.thread_holes.label",
                 "tool.thread_holes.tip",
                 Act::ThreadHoles,
             )
-            .active(self.holes.open)
-            .when(self.shared_hole_editing().is_none()),
+            .active(self.core.holes_open)
+            .when(!self.core.shared_hole_editing),
             // 0.24.1：第二層不再放「爆炸圖」按鈕，爆炸滑桿仍在物件樹視窗內。
             tool(
                 "select",
@@ -707,18 +696,15 @@ impl App {
                 "tool.object_tree.tip",
                 Act::ObjectTree,
             )
-            .active(self.show_exploded),
+            .active(self.core.show_exploded),
             tool(
                 "transform",
                 "tool.animation.label",
                 "tool.animation.tip",
                 Act::Animation,
             )
-            .active(self.anim.open)
-            .when(
-                self.part_editing().is_none()
-                    && self.shared_hole_editing().is_none(),
-            ),
+            .active(self.core.anim_open)
+            .when(!self.core.part_editing && !self.core.shared_hole_editing),
         ],
     }
     }

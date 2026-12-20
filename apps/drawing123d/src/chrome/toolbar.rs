@@ -1,8 +1,7 @@
 //! 上方分類工具列、右側視角控制列與右下角吸附欄位。
 
 use super::catalog::Category;
-use super::{TOOLBAR_HEIGHT, NAVBAR_TOP_OFFSET, SNAP_FIELDS_RESERVE, NAVBAR_MIN_HEIGHT, Act, Menu, ShotDialog, SHOT_MIN, SHOT_MAX, floating_frame, group_separator};
-use crate::App;
+use super::{TOOLBAR_HEIGHT, NAVBAR_TOP_OFFSET, SNAP_FIELDS_RESERVE, NAVBAR_MIN_HEIGHT, Act, ChromeCtx, ChromeExit, Menu, ShotDialog, SHOT_MIN, SHOT_MAX, floating_frame, group_separator};
 use egui::Color32;
 use egui::Context;
 use egui::Frame;
@@ -21,8 +20,6 @@ use ui_kit::icons::icon_button;
 use ui_kit::icons::tool_tile;
 use ui_kit::num_field_length;
 use ui_kit::num_field_unit;
-use viewport::DisplayMode;
-use viewport::RenderBackground;
 use viewport_egui::NavMode;
 
 fn vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
@@ -70,6 +67,14 @@ struct ToolbarClicks {
     update_clicked: bool,
 }
 
+/// 工具列 begin/finish 之間交接的狀態（adapter 只負責傳遞與 flush）。
+pub(crate) struct ToolbarPhase {
+    icons: Icons,
+    cats: Vec<Category>,
+    fired: Option<(Act, Rect)>,
+    file_clicked: Option<Rect>,
+}
+
 fn toolbar_tile<'a>(icon: &'a str, label: &'a str, caret: bool, active: bool, enabled: bool) -> Tile<'a> {
     Tile {
         icon,
@@ -83,31 +88,48 @@ fn toolbar_tile<'a>(icon: &'a str, label: &'a str, caret: bool, active: bool, en
     }
 }
 
-impl App {
-    /// 上方工具列。
-    // 上方工具列只畫 catalog 的清單並回報點選，
-    // 不在這裡判斷工具能不能用（狀態由 catalog 給）。
-    pub(crate) fn toolbar_ui(&mut self, ui: &mut Ui) {
+impl ChromeCtx<'_> {
+    /// 工具列前段：分類目錄、面板磚、flyout 開合判定。
+    // （上方工具列只畫 catalog 清單並回報點選的原則不變。）
+    /// adapter 在 begin/finish 之間 flush 出口，語言切換才會
+    /// 反映到同一幀的 flyout 標籤（與原逐行執行相同）。
+    pub(crate) fn toolbar_begin(&mut self, ui: &mut Ui) -> ToolbarPhase {
         let ctx = ui.ctx().clone();
-        let icons = self.chrome.icons(&ctx);
+        let icons = self.state.icons(&ctx);
         let cats = self.categories();
         let now = ctx.input(|i| i.time);
         let pointer = ctx.input(|i| i.pointer.hover_pos());
         let labels = self.toolbar_labels(&cats);
         let mut clicks = ToolbarClicks::default();
         self.toolbar_panel_ui(ui, &icons, &cats, &labels, &mut clicks);
-        self.toolbar_flyout_click(&ctx, clicks.cat_clicked, pointer, clicks.update_clicked);
+        self.toolbar_flyout_click(clicks.cat_clicked, pointer, clicks.update_clicked);
         self.toolbar_flyout_hover(&ctx, now, pointer, clicks.hovered_cat);
-        self.toolbar_flyout_ui(&ctx, &icons, &cats, &mut clicks.fired);
-        if let Some(r) = clicks.file_clicked {
-            self.chrome.flyout = None;
-            self.chrome.flyout_pinned = false;
+        ToolbarPhase {
+            icons,
+            cats,
+            fired: clicks.fired,
+            file_clicked: clicks.file_clicked,
+        }
+    }
+
+    /// 工具列後段：flyout 子工具、檔案選單切換、點到的 Act 出口。
+    pub(crate) fn toolbar_finish(&mut self, ctx: &Context, phase: ToolbarPhase) {
+        let ToolbarPhase {
+            icons,
+            cats,
+            mut fired,
+            file_clicked,
+        } = phase;
+        self.toolbar_flyout_ui(ctx, &icons, &cats, &mut fired);
+        if let Some(r) = file_clicked {
+            self.state.flyout = None;
+            self.state.flyout_pinned = false;
             self.toggle_menu(Menu::File, r.left_bottom() + vec2(0.0, 4.0));
         }
-        if let Some((act, rect)) = clicks.fired {
-            self.chrome.flyout = None;
-            self.chrome.flyout_pinned = false;
-            self.run_act(act, rect, &ctx);
+        if let Some((act, rect)) = fired {
+            self.state.flyout = None;
+            self.state.flyout_pinned = false;
+            self.exits.push(ChromeExit::RunAct { act, anchor: rect });
         }
     }
 
@@ -117,22 +139,22 @@ impl App {
         // 不可變借用衝突（E0502）。先前只取 AI 磚不夠，closure 仍借用 self。
         let ai_label = self.tr("tool.ai.label").to_owned();
         let ai_tip = self.tr("tool.ai.tip").to_owned();
-        let ai_open = self.ai.open;
+        let ai_open = self.core.ai_open;
         let file_label = self.tr("menu.file.label").to_owned();
         let file_tip = self.tr("menu.file.tip").to_owned();
-        let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
+        let file_open = matches!(self.state.menu, Some((Menu::File, ..)));
         let undo_label = self.tr("menu.edit.undo").to_owned();
         let undo_tip = self.tr("tool.undo.tip").to_owned();
-        let can_undo = self.can_undo();
+        let can_undo = self.core.can_undo;
         let redo_label = self.tr("menu.edit.redo").to_owned();
         let redo_tip = self.tr("tool.redo.tip").to_owned();
-        let can_redo = self.can_redo();
+        let can_redo = self.core.can_redo;
         let help_label = self.tr("tool.help.label").to_owned();
         let help_tip = self.tr("tool.help.tip").to_owned();
-        let help_open = self.chrome.help_open;
+        let help_open = self.state.help_open;
         let update_label = self.tr("tool.update.label").to_owned();
         let update_tip = self.tr("tool.update.tip").to_owned();
-        let flyout_id = self.chrome.flyout.map(|(id, _)| id);
+        let flyout_id = self.state.flyout.map(|(id, _)| id);
         let cat_texts: Vec<(String, String)> = cats
             .iter()
             .map(|c| (self.tr(c.label).to_owned(), self.tr(c.tip).to_owned()))
@@ -324,88 +346,88 @@ impl App {
     }
 
     // flyout 開合：點按釘住、hover 展開、移出延遲 0.28 秒收起；三段順序不可換。
-    fn toolbar_flyout_click(&mut self, ctx: &Context, cat_clicked: Option<(&'static str, Rect)>, pointer: Option<Pos2>, update_clicked: bool) {
+    fn toolbar_flyout_click(&mut self, cat_clicked: Option<(&'static str, Rect)>, pointer: Option<Pos2>, update_clicked: bool) {
         if update_clicked {
-            self.start_update_check(&ctx, true);
+            self.exits.push(ChromeExit::StartUpdateCheck);
         }
         // 點按分類：釘住子選單（觸控點一下停住、再點一次收起；已釘住時點同一分類收起，
         // 點另一分類改釘那一個；只處理點按，不動 hover 的行為）
         if let Some((id, rect)) = cat_clicked {
-            if self.chrome.flyout.is_some_and(|(fid, _)| fid == id) && self.chrome.flyout_pinned {
-                self.chrome.flyout = None;
-                self.chrome.flyout_pinned = false;
-                self.chrome.flyout_close_at = None;
-                self.chrome.flyout_hover_blocked = Some((id, rect));
+            if self.state.flyout.is_some_and(|(fid, _)| fid == id) && self.state.flyout_pinned {
+                self.state.flyout = None;
+                self.state.flyout_pinned = false;
+                self.state.flyout_close_at = None;
+                self.state.flyout_hover_blocked = Some((id, rect));
             } else {
-                self.chrome.flyout = Some((id, rect));
-                self.chrome.flyout_pinned = true;
-                self.chrome.flyout_close_at = None;
-                self.chrome.flyout_rect = None;
-                self.chrome.flyout_hover_blocked = None;
-                self.chrome.menu = None;
+                self.state.flyout = Some((id, rect));
+                self.state.flyout_pinned = true;
+                self.state.flyout_close_at = None;
+                self.state.flyout_rect = None;
+                self.state.flyout_hover_blocked = None;
+                self.state.menu = None;
             }
         }
 
         // 點按收起後，指標還停在該按鈕上時不再因 hover 重新展開；移出按鈕（或觸控放開）後解除
-        if let Some((_, r)) = self.chrome.flyout_hover_blocked {
+        if let Some((_, r)) = self.state.flyout_hover_blocked {
             if pointer.is_none_or(|p| !r.expand(3.0).contains(p)) {
-                self.chrome.flyout_hover_blocked = None;
+                self.state.flyout_hover_blocked = None;
             }
         }
     }
 
     fn toolbar_flyout_hover(&mut self, ctx: &Context, now: f64, pointer: Option<Pos2>, hovered_cat: Option<(&'static str, Rect)>) {
-        if self.chrome.flyout_pinned {
+        if self.state.flyout_pinned {
             // 釘住的子選單：hover 移出不收起；點選單外面或按 Esc 才關
-            if let Some((_, cat_rect)) = self.chrome.flyout {
+            if let Some((_, cat_rect)) = self.state.flyout {
                 let clicked_outside = ctx.input(|i| {
                     i.pointer.any_click()
                         && i.pointer.interact_pos().is_some_and(|p| {
                             !cat_rect.expand(3.0).contains(p)
                                 && !self
-                                    .chrome
+                                    .state
                                     .flyout_rect
                                     .is_some_and(|r| r.expand(4.0).contains(p))
                         })
                 });
                 let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
                 if clicked_outside || escaped {
-                    self.chrome.flyout = None;
-                    self.chrome.flyout_pinned = false;
-                    self.chrome.flyout_close_at = None;
+                    self.state.flyout = None;
+                    self.state.flyout_pinned = false;
+                    self.state.flyout_close_at = None;
                 }
             } else {
-                self.chrome.flyout_pinned = false;
+                self.state.flyout_pinned = false;
             }
         } else if let Some(h) = hovered_cat {
             // 停留展開子工具列；點按收起後還停在按鈕上時，不立刻因 hover 重新展開
-            let blocked = self.chrome.flyout_hover_blocked.is_some_and(|(id, r)| {
+            let blocked = self.state.flyout_hover_blocked.is_some_and(|(id, r)| {
                 id == h.0 && pointer.is_some_and(|p| r.expand(3.0).contains(p))
             });
             if !blocked {
-                if self.chrome.flyout.is_none_or(|(id, _)| id != h.0) {
-                    self.chrome.flyout_rect = None;
-                    self.chrome.menu = None;
+                if self.state.flyout.is_none_or(|(id, _)| id != h.0) {
+                    self.state.flyout_rect = None;
+                    self.state.menu = None;
                 }
-                self.chrome.flyout = Some(h);
-                self.chrome.flyout_close_at = None;
+                self.state.flyout = Some(h);
+                self.state.flyout_close_at = None;
             }
-        } else if let Some((_, cat_rect)) = self.chrome.flyout {
+        } else if let Some((_, cat_rect)) = self.state.flyout {
             // 沒釘住時：移出按鈕與子工具列 0.28 秒後收起
             let inside = pointer.is_some_and(|p| {
                 cat_rect.expand(3.0).contains(p)
                     || self
-                        .chrome
+                        .state
                         .flyout_rect
                         .is_some_and(|r| r.expand(4.0).contains(p))
             });
             if inside {
-                self.chrome.flyout_close_at = None;
+                self.state.flyout_close_at = None;
             } else {
-                let at = *self.chrome.flyout_close_at.get_or_insert(now + 0.28);
+                let at = *self.state.flyout_close_at.get_or_insert(now + 0.28);
                 if now >= at {
-                    self.chrome.flyout = None;
-                    self.chrome.flyout_close_at = None;
+                    self.state.flyout = None;
+                    self.state.flyout_close_at = None;
                 } else {
                     ctx.request_repaint_after(std::time::Duration::from_secs_f64(at - now));
                 }
@@ -414,7 +436,7 @@ impl App {
     }
 
     fn toolbar_flyout_ui(&mut self, ctx: &Context, icons: &Icons, cats: &[Category], fired: &mut Option<(Act, Rect)>) {
-        if let Some((id, cat_rect)) = self.chrome.flyout
+        if let Some((id, cat_rect)) = self.state.flyout
             && let Some(c) = cats.iter().find(|c| c.id == id)
         {
             let shown = egui::Area::new(Id::unique(("flyout", id)))
@@ -452,25 +474,12 @@ impl App {
                         });
                     });
                 });
-            self.chrome.flyout_rect = Some(shown.response.rect);
+            self.state.flyout_rect = Some(shown.response.rect);
         }
     }
 
 
-    /// 浮在 3D 畫面上的控制項：右側視角列、右下角吸附欄位、彈出選單與說明。
-    pub(crate) fn overlays_ui(&mut self, ctx: &Context, stage: Rect) {
-        let icons = self.chrome.icons(ctx);
-        if !self.chrome.capturing() {
-            self.navbar_ui(ctx, &icons, stage);
-            self.snap_fields_ui(ctx, stage);
-            self.bottom_ui(ctx, &icons, stage);
-        }
-        self.menu_ui(ctx, &icons);
-        self.help_ui(ctx, stage);
-        self.input_overlays_ui(ctx, stage);
-    }
-
-    fn navbar_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
+    pub(crate) fn navbar_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let now = ctx.input(|i| i.time);
         // 矮視窗時右側列改為可捲動：高度上限 ＝ 畫面高度扣掉頂部偏移與右下吸附欄位的空間，
         // 避免兩者重疊而蓋住按鈕（視窗夠高時內容不超過上限，外觀與原來相同）。
@@ -490,26 +499,26 @@ impl App {
                                 (NavMode::Orbit, "orbit", "tool.nav_orbit.tip"),
                                 (NavMode::Zoom, "zoom", "tool.nav_zoom.tip"),
                             ] {
-                                if icon_button(ui, icons, icon, self.chrome.nav == Some(mode))
+                                if icon_button(ui, icons, icon, self.state.nav == Some(mode))
                                     .on_hover_text(self.tr(tip))
                                     .clicked()
                                 {
-                                    self.chrome.nav =
-                                        (self.chrome.nav != Some(mode)).then_some(mode);
+                                    self.state.nav =
+                                        (self.state.nav != Some(mode)).then_some(mode);
                                 }
                             }
                             if icon_button(ui, icons, "fit", false)
                                 .on_hover_text(self.tr("tool.fit.tip"))
                                 .clicked()
                             {
-                                self.fit_all(now);
+                                self.exits.push(ChromeExit::FitAll { now });
                                 ctx.request_repaint();
                             }
                             let r = icon_button(
                                 ui,
                                 icons,
                                 "display",
-                                matches!(self.chrome.menu, Some((Menu::Display, ..))),
+                                matches!(self.state.menu, Some((Menu::Display, ..))),
                             )
                             .on_hover_text(self.tr("tool.display.tip"));
                             if r.clicked() {
@@ -522,7 +531,7 @@ impl App {
                                 ui,
                                 icons,
                                 "visibility",
-                                matches!(self.chrome.menu, Some((Menu::Visibility, ..))),
+                                matches!(self.state.menu, Some((Menu::Visibility, ..))),
                             )
                             .on_hover_text(self.tr("tool.visibility.tip"));
                             if r.clicked() {
@@ -531,23 +540,18 @@ impl App {
                                     r.rect.left_top() + vec2(-232.0, 0.0),
                                 );
                             }
-                            if icon_button(ui, icons, "grid", self.show_grid)
+                            if icon_button(ui, icons, "grid", self.core.show_grid)
                                 .on_hover_text(self.tr("tool.grid.tip"))
                                 .clicked()
                             {
-                                self.show_grid = !self.show_grid;
                                 // 渲染預覽背景跟著格線：隱藏＝全白，顯示＝環境天空地板
-                                self.render_bg = RenderBackground::effective(
-                                    DisplayMode::RenderPreview,
-                                    self.show_grid,
-                                );
-                                crate::save_bg(self.render_bg);
+                                self.exits.push(ChromeExit::ToggleGrid);
                             }
                             if icon_button(ui, icons, "screenshot", false)
                                 .on_hover_text(self.tr("tool.screenshot.tip"))
                                 .clicked()
                             {
-                                self.chrome.menu = None;
+                                self.state.menu = None;
                                 let ppp = ctx.pixels_per_point();
                                 let current = (
                                     ((stage.width() * ppp).round() as u32)
@@ -555,7 +559,7 @@ impl App {
                                     ((stage.height() * ppp).round() as u32)
                                         .clamp(SHOT_MIN, SHOT_MAX),
                                 );
-                                self.chrome.shot_dialog = Some(ShotDialog {
+                                self.state.shot_dialog = Some(ShotDialog {
                                     width: current.0,
                                     height: current.1,
                                     current,
@@ -565,19 +569,11 @@ impl App {
                                 });
                                 ctx.request_repaint();
                             }
-                            if icon_button(ui, icons, "snapon", self.snap_cfg.enabled)
+                            if icon_button(ui, icons, "snapon", self.core.snap_enabled)
                                 .on_hover_text(self.tr("tool.snapon.tip"))
                                 .clicked()
                             {
-                                self.snap_cfg.enabled = !self.snap_cfg.enabled;
-                                let msg = self
-                                    .tr(if self.snap_cfg.enabled {
-                                        "msg.snap.on"
-                                    } else {
-                                        "msg.snap.off"
-                                    })
-                                    .to_owned();
-                                self.set_ok(msg);
+                                self.exits.push(ChromeExit::ToggleSnapEnabled);
                             }
                         });
                 });
@@ -585,8 +581,14 @@ impl App {
     }
 
     // 右下角吸附欄位：數值單擊可輸入，與草圖/放置的吸附設定同源。
-    fn snap_fields_ui(&mut self, ctx: &Context, stage: Rect) {
-        let unit = self.unit();
+    pub(crate) fn snap_fields_ui(
+        &mut self,
+        ctx: &Context,
+        stage: Rect,
+        grid_buf: &mut String,
+        angle_buf: &mut String,
+    ) {
+        let unit = self.core.unit;
         let grid_label = self.tr("panel.snap.grid").to_owned();
         let angle_label = self.tr("panel.snap.angle").to_owned();
         egui::Area::new(Id::unique("snapfields"))
@@ -597,7 +599,7 @@ impl App {
                 floating_frame()
                     .inner_margin(Margin::symmetric(10, 5))
                     .show(ui, |ui| {
-                        if !self.snap_cfg.enabled {
+                        if !self.core.snap_enabled {
                             ui.set_opacity(0.5);
                         }
                         // 比照 V16：數值欄位帶外框
@@ -607,27 +609,27 @@ impl App {
                             let (g, _) = num_field_length(
                                 ui,
                                 &grid_label,
-                                &mut self.snap_grid_buf,
+                                grid_buf,
                                 44.0,
                                 unit,
                             );
                             if let Some(v) = g
                                 && v > 0.0
                             {
-                                self.snap_cfg.grid_step_mm = v;
+                                self.exits.push(ChromeExit::SetSnapGrid(v));
                             }
                             ui.add_space(6.0);
                             let (a, _) = num_field_unit(
                                 ui,
                                 &angle_label,
-                                &mut self.snap_angle_buf,
+                                angle_buf,
                                 40.0,
                                 "°",
                             );
                             if let Some(v) = a
                                 && v > 0.0
                             {
-                                self.snap_cfg.angle_step_deg = v;
+                                self.exits.push(ChromeExit::SetSnapAngle(v));
                             }
                         });
                     });

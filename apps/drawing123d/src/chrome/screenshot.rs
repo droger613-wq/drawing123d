@@ -3,7 +3,7 @@
 //! Shot/ShotDialog/StillJob 與尺寸上限同檔：狀態形狀和推進它的
 //! 流程一起看，ChromeState 只持有它們。
 
-use crate::App;
+use super::ChromeCtx;
 use egui::Color32;
 use egui::Context;
 use egui::Rect;
@@ -51,7 +51,7 @@ pub(crate) fn shot_size_valid(width: u32, height: u32) -> bool {
 }
 
 
-impl App {
+impl ChromeCtx<'_> {
     /// 截圖流程（0.30.6）：解析度對話框 → 離屏重算擷取 → 存 PNG。
     /// 對話框開著時只畫對話框；確認後把請求交給下一幀視口 callback
     /// 以請求解析度重算（超過顯示解析度也清晰），讀回完成再存檔。
@@ -61,40 +61,40 @@ impl App {
         if self.still_progress_ui(ctx) {
             return;
         }
-        if self.chrome.shot_dialog.is_some() {
+        if self.state.shot_dialog.is_some() {
             self.shot_dialog_ui(ctx);
             return;
         }
-        if self.chrome.shot != Shot::Waiting {
+        if self.state.shot != Shot::Waiting {
             return;
         }
         let result = self
-            .chrome
+            .state
             .shot_sink
             .as_ref()
             .and_then(|sink| sink.lock().ok().and_then(|mut s| s.take()));
         let Some(result) = result else {
             // WASM 讀回是非同步 callback；等太久（GPU 遺失等）就報錯，
             // 不要永遠卡在隱藏浮動控制項的狀態。
-            self.chrome.shot_wait_frames += 1;
-            if self.chrome.shot_wait_frames > 900 {
-                self.chrome.shot = Shot::Idle;
-                self.chrome.shot_sink = None;
+            self.state.shot_wait_frames += 1;
+            if self.state.shot_wait_frames > 900 {
+                self.state.shot = Shot::Idle;
+                self.state.shot_sink = None;
                 let msg =
                     self.tr_args("err.shot.failed", &[("error", self.tr("err.shot.timeout"))]);
-                self.set_err(msg);
+                self.queue_set_err(msg);
             } else {
                 ctx.request_repaint();
             }
             return;
         };
-        self.chrome.shot = Shot::Idle;
-        self.chrome.shot_sink = None;
+        self.state.shot = Shot::Idle;
+        self.state.shot_sink = None;
         let image = match result {
             Ok(image) => image,
             Err(e) => {
                 let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
-                self.set_err(msg);
+                self.queue_set_err(msg);
                 return;
             }
         };
@@ -114,11 +114,11 @@ impl App {
                 Ok(()) => {
                     let shown = path.display().to_string();
                     let msg = self.tr_args("msg.shot.saved", &[("path", &shown)]);
-                    self.set_ok(msg);
+                    self.queue_set_ok(msg);
                 }
                 Err(e) => {
                     let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
-                    self.set_err(msg);
+                    self.queue_set_err(msg);
                 }
             }
         }
@@ -137,7 +137,7 @@ impl App {
                 }
                 Err(e) => {
                     let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
-                    self.set_err(msg);
+                    self.queue_set_err(msg);
                 }
             }
         }
@@ -146,7 +146,7 @@ impl App {
 
     /// 截圖解析度對話框：寬高可改、預設目前顯示解析度、常用預設。
     fn shot_dialog_ui(&mut self, ctx: &Context) {
-        let Some(mut d) = self.chrome.shot_dialog.take() else {
+        let Some(mut d) = self.state.shot_dialog.take() else {
             return;
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
@@ -302,26 +302,26 @@ impl App {
                 return;
             }
             let sink: CaptureSink = Arc::new(Mutex::new(None));
-            self.chrome.shot_sink = Some(sink.clone());
-            self.chrome.shot_request = Some(CaptureRequest {
+            self.state.shot_sink = Some(sink.clone());
+            self.state.shot_request = Some(CaptureRequest {
                 width: d.width,
                 height: d.height,
                 sink,
             });
-            self.chrome.shot = Shot::Waiting;
-            self.chrome.shot_wait_frames = 0;
+            self.state.shot = Shot::Waiting;
+            self.state.shot_wait_frames = 0;
             ctx.request_repaint();
         } else {
-            self.chrome.shot_dialog = Some(d);
+            self.state.shot_dialog = Some(d);
         }
     }
 
     /// 單張圖 CPU 擬真渲染（0.36.0）：目前鏡頭方向、文件副本，匯出 PNG。
     fn start_still(&mut self, d: ShotDialog, ctx: &Context) {
-        if self.chrome.still_job.is_some() {
+        if self.state.still_job.is_some() {
             return;
         }
-        let (dir, up) = crate::anim_frames::camera_dir_up(&self.camera);
+        let (dir, up) = crate::anim_frames::camera_dir_up(self.core.camera);
         let opts = automation::snapshot::StillOptions {
             width: d.width,
             height: d.height,
@@ -341,7 +341,7 @@ impl App {
                 return;
             };
             let (tx, rx) = std::sync::mpsc::channel();
-            self.chrome.still_job = Some(StillJob { rx, path });
+            self.state.still_job = Some(StillJob { rx, path });
             std::thread::spawn(move || {
                 let mut api = automation::Api::new(automation::Paths::unrestricted());
                 let r = automation::snapshot::render_png_doc(&doc, &mut api.kernel, &opts)
@@ -349,7 +349,7 @@ impl App {
                 let _ = tx.send(r);
             });
             let m = self.tr("msg.shot.cpu_running").to_owned();
-            self.set_ok(m);
+            self.queue_set_ok(m);
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -370,36 +370,36 @@ impl App {
                 }
                 Err(e) => {
                     let msg = self.tr_args("err.shot.failed", &[("error", &e.message)]);
-                    self.set_err(msg);
+                    self.queue_set_err(msg);
                 }
             }
         }
     }
 
     fn still_progress_ui(&mut self, ctx: &Context) -> bool {
-        let Some(job) = &self.chrome.still_job else {
+        let Some(job) = &self.state.still_job else {
             return false;
         };
         match job.rx.try_recv() {
             Ok(result) => {
-                let job = self.chrome.still_job.take().unwrap();
+                let job = self.state.still_job.take().unwrap();
                 match result.and_then(|bytes| {
                     std::fs::write(&job.path, bytes).map_err(|e| e.to_string())
                 }) {
                     Ok(()) => {
                         let shown = job.path.display().to_string();
                         let msg = self.tr_args("msg.shot.saved", &[("path", &shown)]);
-                        self.set_ok(msg);
+                        self.queue_set_ok(msg);
                     }
                     Err(e) => {
                         let msg = self.tr_args("err.shot.failed", &[("error", &e)]);
-                        self.set_err(msg);
+                        self.queue_set_err(msg);
                     }
                 }
                 ctx.request_repaint();
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.chrome.still_job = None;
+                self.state.still_job = None;
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 let i18n = self.i18n();

@@ -1,7 +1,8 @@
 //! 彈出選單（檔案/顯示/可見性/顏色）。
+//! 顯示設定（模式/曝光/環境/背景/SSAO/挑選/吸附）走 ChromeExit
+//! 出口，持久化寫法留在 adapter，與原逐行程式相同。
 
-use super::{Act, floating_frame};
-use crate::App;
+use super::{Act, ChromeCtx, ChromeExit, floating_frame};
 use crate::PickFilter;
 use egui::Color32;
 use egui::Context;
@@ -31,11 +32,11 @@ pub(crate) enum Menu {
 }
 
 
-impl App {
+impl ChromeCtx<'_> {
     // 彈出選單共用一個入口依 Menu 種類分派，
     // 開合狀態在 ChromeState，點外面關閉由 toolbar 的守門處理。
-    pub(super) fn menu_ui(&mut self, ctx: &Context, icons: &Icons) {
-        let Some((kind, pos, just_opened)) = self.chrome.menu else {
+    pub(crate) fn menu_ui(&mut self, ctx: &Context, icons: &Icons) {
+        let Some((kind, pos, just_opened)) = self.state.menu else {
             return;
         };
         let mut fired: Option<Act> = None;
@@ -74,12 +75,12 @@ impl App {
             });
         let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if close || escaped || fired.is_some() || clicked_outside {
-            self.chrome.menu = None;
+            self.state.menu = None;
         } else {
-            self.chrome.menu = Some((kind, pos, false));
+            self.state.menu = Some((kind, pos, false));
         }
         if let Some(act) = fired {
-            self.run_act(act, rect, ctx);
+            self.exits.push(ChromeExit::RunAct { act, anchor: rect });
         }
     }
 
@@ -118,12 +119,12 @@ impl App {
                 "display",
                 self.tr(label),
                 "",
-                self.display_mode == mode,
+                self.core.display_mode == mode,
                 true,
             )
             .clicked()
             {
-                self.display_mode = mode;
+                self.exits.push(ChromeExit::SetDisplayMode(mode));
                 *close = true;
             }
         }
@@ -132,7 +133,7 @@ impl App {
         let exposure_label = self.tr("menu.display.exposure").to_owned();
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(exposure_label).size(11.0).weak());
-            let mut exposure = self.render_exposure;
+            let mut exposure = self.core.render_exposure;
             if ui
                 .add(
                     egui::Slider::new(&mut exposure, 0.2..=3.0)
@@ -140,8 +141,7 @@ impl App {
                 )
                 .changed()
             {
-                self.render_exposure = exposure;
-                crate::save_exposure(exposure);
+                self.exits.push(ChromeExit::SetExposure(exposure));
             }
         });
     }
@@ -165,13 +165,12 @@ impl App {
                 "display",
                 self.tr(label),
                 "",
-                self.render_env == env,
+                self.core.render_env == env,
                 true,
             )
             .clicked()
             {
-                self.render_env = env;
-                crate::save_env(env);
+                self.exits.push(ChromeExit::SetRenderEnv(env));
             }
         }
         ui.label(
@@ -191,16 +190,14 @@ impl App {
                 "",
                 RenderBackground::effective(
                     DisplayMode::RenderPreview,
-                    self.show_grid,
+                    self.core.show_grid,
                 ) == bg,
                 true,
             )
             .clicked()
             {
                 // 背景與格線連動：全白＝隱藏格線，環境＝顯示格線
-                self.show_grid = !bg.is_white();
-                self.render_bg = bg;
-                crate::save_bg(bg);
+                self.exits.push(ChromeExit::SetRenderBg(bg));
             }
         }
     }
@@ -212,13 +209,12 @@ impl App {
             "display",
             self.tr("menu.display.ssao"),
             "",
-            self.render_ssao,
+            self.core.render_ssao,
             true,
         )
         .clicked()
         {
-            self.render_ssao = !self.render_ssao;
-            crate::save_ssao(self.render_ssao);
+            self.exits.push(ChromeExit::SetSsao(!self.core.render_ssao));
         }
         ui.separator();
         ui.label(
@@ -239,12 +235,12 @@ impl App {
                 "select",
                 pf.label(self.i18n()),
                 "",
-                self.pick_filter == pf,
+                self.core.pick_filter == pf,
                 true,
             )
             .clicked()
             {
-                self.pick_filter = pf;
+                self.exits.push(ChromeExit::SetPickFilter(pf));
                 *close = true;
             }
         }
@@ -255,12 +251,12 @@ impl App {
             "snapon",
             self.tr("menu.display.geom_snap"),
             "",
-            self.snap_cfg.geom_snap,
+            self.core.snap_geom,
             true,
         )
         .clicked()
         {
-            self.snap_cfg.geom_snap = !self.snap_cfg.geom_snap;
+            self.exits.push(ChromeExit::ToggleGeomSnap);
         }
     }
 
@@ -319,8 +315,8 @@ impl App {
                         egui::StrokeKind::Inside,
                     );
                     if resp.on_hover_text(*hex).clicked() {
-                        let ids = self.selection().clone();
-                        self.exec(Command::SetColor {
+                        let ids = self.selection().to_vec();
+                        self.queue_exec(Command::SetColor {
                             ids,
                             color: (*hex).to_owned(),
                         });
