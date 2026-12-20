@@ -40,9 +40,7 @@ use glam::{DMat4, DQuat, DVec3, EulerRot};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(test)]
-use crate::annot::AnnotationKind;
-#[cfg(test)]
-use geom::{BoolOp, Geom, MaterialSpec, Operand, PrimKind, ProfileRef, SketchEntity};
+use geom::{BoolOp, Geom, MaterialSpec, Operand, ProfileRef, SketchEntity};
 #[cfg(test)]
 use geom::sketch_constraints::SketchConstraint;
 #[cfg(test)]

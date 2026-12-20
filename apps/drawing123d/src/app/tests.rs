@@ -4,8 +4,6 @@ use super::settings::*;
 use super::state::*;
 use crate::*;
 
-use super::*;
-
 #[test]
 fn exposure_parse_clamps_and_rejects_bad() {
     assert_eq!(parse_exposure("1.5"), Some(1.5));

@@ -335,7 +335,7 @@ impl App {
         }
     }
 
-    fn worker_done_export(&mut self, ctx: &egui::Context, done: WorkerDone) {
+    fn worker_done_export(&mut self, _ctx: &egui::Context, done: WorkerDone) {
         match done {
             WorkerDone::ExportFinished { message } => match message {
                 Ok(m) => self.set_ok(m),
@@ -349,7 +349,7 @@ impl App {
             } => {
                 // 先開儲存視窗命名（不支援的瀏覽器跳命名對話框），
                 // 完成後經 WebAction::SaveFinished 顯示訊息
-                web::save_bytes(ctx.clone(), filename, bytes, false, Some(message));
+                web::save_bytes(_ctx.clone(), filename, bytes, false, Some(message));
             }
             WorkerDone::SolidPartStep { request_id, result } => {
                 self.solid_part_step_done(request_id, result);

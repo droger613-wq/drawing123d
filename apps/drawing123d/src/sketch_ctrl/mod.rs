@@ -15,13 +15,15 @@ mod toolbar;
 
 pub(crate) use constraints::{
     applicable_for, build_manual_constraint, constraint_badges, constraint_glyph, constraint_kind,
-    constraint_label, constraint_summary, dim_display, dim_field_ui, entity_anchor, entity_by_id,
-    mid2, point_ref_pos, ConstraintBadge, CONSTRAINT_KINDS,
+    constraint_label, constraint_summary, dim_display, mid2, point_ref_pos, ConstraintBadge,
 };
-pub(crate) use drag::{entity_points, point_str};
-pub use drag::{SketchDrag, SketchDragEnd, SketchDragKind};
+pub use drag::SketchDragEnd;
 pub use sketch_session::{SketchClickAction, SketchSession, SketchTool, SketchUiAction};
 
+#[cfg(test)]
+use constraints::CONSTRAINT_KINDS;
+#[cfg(test)]
+use drag::SketchDragKind;
 #[cfg(test)]
 use geom::sketch_constraints::{EndPoint, PointRef, SketchConstraint};
 #[cfg(test)]

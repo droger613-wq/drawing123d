@@ -146,7 +146,7 @@ impl App {
     ) {
         // 3. 場景中所有可見草圖的封閉填色區與線條繪製
         let align_preview = self.arrange_preview();
-        for mut sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
+        for sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
         {
             self.overlay_one_sketch(sk, &align_preview, sketch_fills, thick_lines, point_markers);
         }

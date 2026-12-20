@@ -13,7 +13,6 @@ use crate::nurbs_ctrl::NurbsKind;
 use crate::panels::PlaceKind;
 use crate::pattern_ctrl::PatKind;
 use crate::sketch_ctrl::SketchTool;
-use egui::Rect;
 use geom::face_prim::FacePrimKind;
 use geom::BoolOp;
 use geom::PrimKind;

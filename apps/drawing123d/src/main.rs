@@ -44,10 +44,12 @@ mod update;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+// root 重新匯出清單只留真的有人以 crate:: 取用的名稱：沒人用的重新匯出
+// 會跳 unused import warning，也會誤導接手者以為那是對外邊界。
 pub(crate) use app::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,
     load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
-    save_lang, save_setting, save_ssao, save_unit, App, ExportKind, HoverSub, PickFilter,
+    save_setting, save_ssao, App, ExportKind, HoverSub, PickFilter,
     SubSelection,
 };
 // modeling_ui 以 crate::SceneNode 取用（原靠 main.rs 的 doc import 在 root 可見），
@@ -59,19 +61,13 @@ pub(crate) use doc::SceneNode;
 #[cfg(test)]
 use crate::feature_ctrl::FeatureKind;
 #[cfg(test)]
-use crate::sketch_ctrl::SketchTool;
-#[cfg(test)]
 use doc::Doc;
 #[cfg(test)]
-use geom::{geom_key, Geom, SketchEntity, Transform};
+use geom::geom_key;
 #[cfg(test)]
 use glam::{DVec3, Vec3};
 #[cfg(test)]
-use i18n::I18n;
-#[cfg(test)]
 use session::Command;
-#[cfg(test)]
-use std::path::PathBuf;
 #[cfg(test)]
 use viewport::{RenderBackground, RenderEnvironment};
 
