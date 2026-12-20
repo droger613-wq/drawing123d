@@ -475,6 +475,36 @@ impl App {
         }
     }
 
+    /// 屬性面板同步：inspector 要 &mut、doc/selection 要唯讀，
+    /// 在邊界內以欄位不相交借用完成，外部不用碰 session。
+    pub(crate) fn inspector_sync(&mut self, bbox: Option<geom::BBox>) {
+        self.inspector.sync_if_needed(
+            &self.session.doc,
+            &self.session.selection,
+            bbox,
+            self.doc_rev,
+        );
+    }
+
+    /// 屬性面板繪製：同上，doc/selection/i18n/mat_picker 都在邊界內借。
+    pub(crate) fn inspector_ui(
+        &mut self,
+        ui: &mut eframe::egui::Ui,
+        bbox: Option<geom::BBox>,
+        volume: Option<f64>,
+    ) -> (Option<Command>, crate::inspector::SketchQuickAction) {
+        self.inspector.ui(
+            ui,
+            &self.i18n,
+            &self.session.doc,
+            &self.session.selection,
+            bbox,
+            volume,
+            &mut self.mat_picker.open,
+            &self.sketch_regions,
+        )
+    }
+
     /// 目前文件的顯示單位（內部幾何永遠是 mm，切換只改顯示與輸入解讀）。
     pub(crate) fn unit(&self) -> LengthUnit {
         self.session.doc.display_unit

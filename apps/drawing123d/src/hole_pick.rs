@@ -460,9 +460,7 @@ mod tests {
         // 第二個方塊（x 偏 50）右邊那顆孔的孔壁，孔口下 4mm
         let hit = wall_hit(&boxes[1], Vec3::new(57.5, 0.0, 6.0));
         let picked = app.pick_hole(&hit, 0.05).expect("點孔壁應選到孔");
-        let holes = app
-            .session
-            .doc
+        let holes = app.doc()
             .holes_for_target(&HoleTarget::Solid(boxes[1].clone()))
             .unwrap();
         assert_eq!(picked.hole_id, holes[1].id);

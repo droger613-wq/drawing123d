@@ -390,9 +390,7 @@ impl App {
                 let protos = asm.proto_count.to_string();
                 let instances = asm.instances.len().to_string();
                 if let AssemblyImportMode::Reimport(id) = &d.mode {
-                    let (old_protos, old_instances) = self
-                        .session
-                        .doc
+                    let (old_protos, old_instances) = self.doc()
                         .assembly(id)
                         .map(|a| (a.protos.len(), a.instances.len()))
                         .unwrap_or((0, 0));
@@ -482,9 +480,7 @@ impl App {
                         &[("n", &(p.proto_id + 1).to_string()), ("count", &count.to_string())],
                     ),
                 };
-                let linked_name = self
-                    .session
-                    .doc
+                let linked_name = self.doc()
                     .part_for_proto(&a.source_hash, p.proto_id)
                     .map(|part| part.name.clone())
                     .or_else(|| {
@@ -860,9 +856,7 @@ impl App {
     pub(crate) fn validate_selected_instance(&mut self) {
         let stale = self.assembly.selected_instance.as_ref().is_some_and(|(aid, iid)| {
             !self.selection().iter().any(|s| s == aid)
-                || self
-                    .session
-                    .doc
+                || self.doc()
                     .assembly(aid)
                     .is_none_or(|a| !a.instances.iter().any(|i| &i.id == iid))
         });

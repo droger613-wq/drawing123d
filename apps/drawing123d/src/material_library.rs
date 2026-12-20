@@ -917,9 +917,7 @@ impl App {
     }
 
     fn matlib_file_rows(&self) -> Vec<DefRow> {
-        self
-            .session
-            .doc
+        self.doc()
             .custom_materials
             .iter()
             .map(|m| {

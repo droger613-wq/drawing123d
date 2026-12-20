@@ -248,9 +248,7 @@ impl App {
 
     /// 開始修改既有的沿路徑動作。
     pub(crate) fn anim_path_edit_existing(&mut self, clip_id: &str, action_id: &str) {
-        let Some(a) = self
-            .session
-            .doc
+        let Some(a) = self.doc()
             .anim_clip(clip_id)
             .and_then(|c| c.find_action(action_id))
             .cloned()
@@ -574,9 +572,7 @@ impl App {
     // 斷開的段自動直線補接，使用者不用先把路徑畫連續。
     pub(crate) fn anim_path_commit(&mut self, pe: &PathEdit) -> bool {
         let planned = match &pe.editing {
-            Some((cid, aid)) => match self
-                .session
-                .doc
+            Some((cid, aid)) => match self.doc()
                 .anim_clip(cid)
                 .and_then(|c| c.find_action(aid))
                 .cloned()
@@ -598,9 +594,7 @@ impl App {
                     Some(cid) => cid,
                     None => {
                         let name = self.tr("panel.anim.path_clip_name").to_owned();
-                        let before: Vec<String> = self
-                            .session
-                            .doc
+                        let before: Vec<String> = self.doc()
                             .anim_clips
                             .iter()
                             .map(|c| c.id.clone())
@@ -612,9 +606,7 @@ impl App {
                                 return false;
                             }
                         }
-                        let Some(cid) = self
-                            .session
-                            .doc
+                        let Some(cid) = self.doc()
                             .anim_clips
                             .iter()
                             .find(|c| !before.contains(&c.id))

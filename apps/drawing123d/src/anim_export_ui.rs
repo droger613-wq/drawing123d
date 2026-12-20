@@ -31,9 +31,7 @@ impl App {
     /// 開啟動畫匯出對話框。HTML 預設全部段落；GLB 也預設全部，
     /// 全部取消就是靜態 GLB。
     pub(crate) fn open_anim_export(&mut self, html: bool, path: Option<PathBuf>) {
-        let clips = self
-            .session
-            .doc
+        let clips = self.doc()
             .anim_clips
             .iter()
             .map(|c| (c.id.clone(), c.name.clone(), true))
@@ -159,9 +157,7 @@ impl App {
         // （跳過 0 秒空段落），只匯出一條接續動畫。
         let merged_doc;
         let (doc, ids) = if d.sequence {
-            let selected: Vec<geom::anim::AnimClip> = self
-                .session
-                .doc
+            let selected: Vec<geom::anim::AnimClip> = self.doc()
                 .anim_clips
                 .iter()
                 .filter(|c| ids.contains(&c.id))

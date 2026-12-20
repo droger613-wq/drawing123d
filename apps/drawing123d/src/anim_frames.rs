@@ -111,9 +111,7 @@ impl App {
         if self.frames_job.is_some() {
             return;
         }
-        let clips: Vec<(String, String)> = self
-            .session
-            .doc
+        let clips: Vec<(String, String)> = self.doc()
             .anim_clips
             .iter()
             .map(|c| (c.id.clone(), c.name.clone()))
@@ -172,15 +170,26 @@ impl App {
     }
 
     pub(crate) fn frames_dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(d) = &mut self.frames_dialog else {
+        // 先抽出算 plan 需要的值：doc() 借整個 self，不能與 &mut dialog 交錯
+        let Some((sequence, clip_id, fps_text, width, height, mp4)) =
+            self.frames_dialog.as_ref().map(|d| {
+                (
+                    d.sequence,
+                    d.clip.clone(),
+                    d.fps_text.clone(),
+                    d.width,
+                    d.height,
+                    d.mp4,
+                )
+            })
+        else {
             return;
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let i18n = &self.i18n;
-        let fps = Fps::parse(&d.fps_text);
+        let fps = Fps::parse(&fps_text);
         let plan = fps.and_then(|f| {
-            if d.sequence {
+            if sequence {
                 geom::anim::timing::merge_clips_sequential(
                     &self.doc().anim_clips,
                     "sequence",
@@ -189,14 +198,18 @@ impl App {
                 .map(|c| FramePlan::new(&c, f))
             } else {
                 self.doc()
-                    .anim_clip(&d.clip)
+                    .anim_clip(&clip_id)
                     .map(|c| FramePlan::new(c, f))
             }
         });
-        let size_ok = crate::chrome::shot_size_valid(d.width, d.height)
-            && (!d.mp4 || (d.width <= 4096 && d.height <= 4096));
+        let size_ok = crate::chrome::shot_size_valid(width, height)
+            && (!mp4 || (width <= 4096 && height <= 4096));
         let too_many = plan.is_some_and(|p| p.frame_count > automation::frames::MAX_FRAMES);
         let valid = plan.is_some_and(|p| p.duration > 0.0) && size_ok && !too_many;
+        let i18n = &self.i18n;
+        let Some(d) = &mut self.frames_dialog else {
+            return;
+        };
         egui::Modal::new(egui::Id::unique("frames_dialog")).show(ctx, |ui| {
             frames_dialog_head(ui, d, i18n);
             frames_dialog_grid(ui, d, i18n);

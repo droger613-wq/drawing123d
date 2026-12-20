@@ -582,9 +582,7 @@ impl App {
         let is_new = act == ExplodeToolAct::New;
         self.anim_run(planned);
         if is_new
-            && let Some(id) = self
-                .session
-                .doc
+            && let Some(id) = self.doc()
                 .anim_clips
                 .iter()
                 .find(|c| !before.contains(&c.id))

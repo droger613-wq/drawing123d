@@ -271,10 +271,12 @@ impl App {
             return;
         }
         // 草圖模式中按 Enter 完成開放聚合線／樣條線
-        if let Some(ss) = &mut self.sketch_session
-            && let Some(SceneNode::Sketch(sk)) = self.doc().find(&ss.sketch_id).cloned()
+        // 先取出 id 與草圖複本再借 ss：doc() 借整個 self，與 &mut ss 不能交錯
+        let sid = self.sketch_session.as_ref().map(|ss| ss.sketch_id.clone());
+        if let Some(sid) = sid
+            && let Some(SceneNode::Sketch(sk)) = self.doc().find(&sid).cloned()
+            && let Some(ss) = &mut self.sketch_session
         {
-            let sid = ss.sketch_id.clone();
             let action = ss.finish_open_chain(&sk, &self.i18n);
             self.apply_sketch_action(sid, action);
         }
@@ -335,7 +337,7 @@ impl App {
         } else if self.gizmo.enabled
             && let Some(op) = &self.input.last_op
             && op.rev == self.doc_rev
-            && op.ids == self.selection()
+            && op.ids == *self.selection()
         {
             self.gizmo.prompt = Some(GizmoNumericPrompt {
                 handle: op.handle,

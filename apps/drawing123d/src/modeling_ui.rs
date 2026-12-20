@@ -31,9 +31,7 @@ impl Default for ModelingState {
 
 impl App {
     fn modeling_selected_mesh(&self) -> Result<(String, WeldedMesh), String> {
-        let id = self
-            .session
-            .selection
+        let id = self.selection()
             .first()
             .cloned()
             .ok_or_else(|| self.tr("modeling.need_select").to_owned())?;

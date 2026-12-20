@@ -262,20 +262,11 @@ impl App {
     fn dock_props_ui(&mut self, ui: &mut Ui) {
         let sel_bbox = if self.selection().is_empty() { None } else { self.bbox_for_ids(Some(self.selection())) };
         let sel_vol = self.selection_volume(self.selection());
-        self.inspector.sync_if_needed(self.doc(), self.selection(), sel_bbox, self.doc_rev);
+        self.inspector_sync(sel_bbox);
         let mut cmd = None;
         let mut quick = SketchQuickAction::None;
         egui::ScrollArea::vertical().id_salt("dock_props_scroll").auto_shrink([false, false]).show(ui, |ui| {
-            (cmd, quick) = self.inspector.ui(
-                ui,
-                &self.i18n,
-                self.doc(),
-                self.selection(),
-                sel_bbox,
-                sel_vol,
-                &mut self.mat_picker.open,
-                &self.sketch_regions,
-            );
+            (cmd, quick) = self.inspector_ui(ui, sel_bbox, sel_vol);
         });
         if let Some(cmd) = cmd {
             self.exec(cmd);

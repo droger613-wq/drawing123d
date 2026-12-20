@@ -463,9 +463,7 @@ impl App {
         let delete_hover = self.tr("panel.parts.delete_hover").to_owned();
         let no_color = self.tr("panel.parts.no_color").to_owned();
         let mut refs: Vec<Vec<PartInstanceRef>> = Vec::new();
-        let rows: Vec<DefRow> = self
-            .session
-            .doc
+        let rows: Vec<DefRow> = self.doc()
             .part_library
             .parts
             .iter()
@@ -564,9 +562,7 @@ impl App {
             Some(aid) => self
                 .assembly_instance_label(aid, &reference.node_id)
                 .unwrap_or_else(|| reference.name.clone()),
-            None => self
-                .session
-                .doc
+            None => self.doc()
                 .find(&reference.node_id)
                 .map(|n| crate::panels::node_label(n, &self.i18n))
                 .unwrap_or_else(|| reference.name.clone()),
@@ -642,9 +638,7 @@ impl App {
         let Some(mut d) = self.parts.edit_dialog.take() else {
             return;
         };
-        let part_name = self
-            .session
-            .doc
+        let part_name = self.doc()
             .part(&d.part_id)
             .map(|p| p.name.clone())
             .unwrap_or_default();
@@ -661,9 +655,7 @@ impl App {
         let delete_hover = self.tr("panel.parts.delete_hover").to_owned();
         let close_label = self.tr("dialog.confirm.cancel").to_owned();
         let no_color = self.tr("panel.parts.no_color").to_owned();
-        let current_color = self
-            .session
-            .doc
+        let current_color = self.doc()
             .part(&d.part_id)
             .and_then(|p| p.color.clone());
 
@@ -791,9 +783,7 @@ impl App {
         hash: String,
         result: Result<StepAssembly, String>,
     ) {
-        let current_proto = self
-            .session
-            .doc
+        let current_proto = self.doc()
             .part(&part_id)
             .map(|p| p.proto_id)
             .unwrap_or(0);
@@ -823,9 +813,7 @@ impl App {
         let Some(mut d) = self.parts.reimport_dialog.take() else {
             return;
         };
-        let part_name = self
-            .session
-            .doc
+        let part_name = self.doc()
             .part(&d.part_id)
             .map(|p| p.name.clone())
             .unwrap_or_default();
@@ -1083,9 +1071,7 @@ impl App {
             return;
         };
         let geom = sol.geom.clone();
-        let matrix = self
-            .session
-            .doc
+        let matrix = self.doc()
             .world_of(&solid_id)
             .map(|m| m.to_cols_array())
             .unwrap_or([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]);

@@ -347,6 +347,19 @@ impl App {
     /// 指令執行成功後更新錄製步驟。
     pub(crate) fn anim_after_exec(&mut self, kind: RecKind) {
         let pushes = self.history_pushes();
+        // after 要讀 doc()（借整個 self），先在借 rec 之前算好
+        let after = match kind {
+            RecKind::Other
+                if self
+                    .anim
+                    .rec
+                    .as_ref()
+                    .is_some_and(|rec| pushes != rec.last_pushes) =>
+            {
+                Some(self.doc().anim_scene_nodes())
+            }
+            _ => None,
+        };
         let Some(rec) = self.anim.rec.as_mut() else {
             return;
         };
@@ -363,8 +376,7 @@ impl App {
                 }
             }
             RecKind::Other => {
-                if pushes != rec.last_pushes {
-                    let after = self.doc().anim_scene_nodes();
+                if let Some(after) = after {
                     let mut next = || doc::new_id("act");
                     let actions = derive_step(
                         rec.current(),
@@ -573,28 +585,31 @@ impl App {
             return;
         };
         let total = clip_duration(clip);
+        let mode = clip.play.loop_mode;
+        let clip_id = clip.id.clone();
+        // 接續播放的下一段先算好：改 anim 狀態時不能還借著 clip
+        // （0.38.1，預設開啟）：依段落清單順序找下一段非空段落直接
+        // 接著播（跳過 0 秒空段落），例如物理烘焙段播完自動接下一段；
+        // 沒有下一段才停在終點。
+        let next_clip = if self.anim.play_next_off {
+            None
+        } else {
+            let clips = &self.doc().anim_clips;
+            clips
+                .iter()
+                .position(|c| c.id == clip_id)
+                .and_then(|i| {
+                    clips[i + 1..]
+                        .iter()
+                        .find(|c| clip_duration(c) > 1e-9)
+                        .map(|c| c.id.clone())
+                })
+        };
         if self.anim.playing {
             self.anim.clock += dt;
-            let mode = clip.play.loop_mode;
             self.anim.t = clip_time(mode, total, self.anim.clock);
             if mode == LoopMode::Once && self.anim.clock >= total {
-                // 接續播放下一段（0.38.1，預設開啟）：依段落清單順序找
-                // 下一段非空段落直接接著播（跳過 0 秒空段落），例如物理
-                // 烘焙段播完自動接下一段；沒有下一段才停在終點。
-                let next = if self.anim.play_next_off {
-                    None
-                } else {
-                    let clips = &self.doc().anim_clips;
-                    clips
-                        .iter()
-                        .position(|c| c.id == clip.id)
-                        .and_then(|i| {
-                            clips[i + 1..]
-                                .iter()
-                                .find(|c| clip_duration(c) > 1e-9)
-                                .map(|c| c.id.clone())
-                        })
-                };
+                let next = next_clip;
                 match next {
                     Some(next_id) => {
                         let overflow = (self.anim.clock - total).max(0.0);
@@ -613,19 +628,20 @@ impl App {
             ctx.request_repaint();
         }
         if self.anim.previewing && self.anim.rec.is_none() {
-            let key = (self.doc_rev, clip.id.clone(), self.anim.t.to_bits());
+            let key = (self.doc_rev, clip_id, self.anim.t.to_bits());
             if self.anim.pose.as_ref().map(|p| &p.key) != Some(&key) {
                 let scene = self.doc().anim_scene();
                 let (poses, diags) = {
                     let ev = Evaluator::new(&scene, clip);
                     (ev.eval(self.anim.t), ev.diags)
                 };
-                self.anim.pose = Some(PoseCache {
+                let pose = PoseCache {
                     key,
                     scene: Rc::new(scene),
                     poses: Rc::new(poses),
                     diags,
-                });
+                };
+                self.anim.pose = Some(pose);
             }
         }
     }

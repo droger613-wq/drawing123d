@@ -400,21 +400,23 @@ impl App {
     /// 選定規格／批次規格失效時（刪除、復原、開新檔）修回有效值；
     /// 沒有規格時打孔工具自動解除。每幀呼叫，涵蓋所有路徑。
     pub(crate) fn validate_hole_state(&mut self) {
-        let specs = &self.doc().hole_specs;
+        // 先收集規格 id：doc() 借整個 self，修 holes 狀態時不能還借著
+        let spec_ids: Vec<String> =
+            self.doc().hole_specs.iter().map(|s| s.id.clone()).collect();
         let valid = |id: &Option<String>| {
-            id.as_deref().is_some_and(|id| specs.iter().any(|s| s.id == id))
+            id.as_deref().is_some_and(|id| spec_ids.iter().any(|s| s == id))
         };
         if !valid(&self.holes.selected_spec_id) {
-            self.holes.selected_spec_id = specs.first().map(|s| s.id.clone());
+            self.holes.selected_spec_id = spec_ids.first().cloned();
         }
         if !valid(&self.holes.batch_from) {
-            self.holes.batch_from = specs.first().map(|s| s.id.clone());
+            self.holes.batch_from = spec_ids.first().cloned();
         }
         if !valid(&self.holes.batch_to) || self.holes.batch_to == self.holes.batch_from {
-            self.holes.batch_to = specs
+            self.holes.batch_to = spec_ids
                 .iter()
-                .find(|s| Some(&s.id) != self.holes.batch_from.as_ref())
-                .map(|s| s.id.clone());
+                .find(|s| Some(*s) != self.holes.batch_from.as_ref())
+                .cloned();
         }
         if self.holes.selected_spec_id.is_none() {
             self.holes.armed = false;
@@ -426,19 +428,20 @@ impl App {
     /// 使用者手動改過的貫穿／盲孔深度在同一規格下保留（連打多顆
     /// 不必重選）。每幀由 `validate_hole_state` 呼叫。
     fn sync_hole_drill_depth(&mut self) {
-        let Some(spec) = self
+        // 先抽規格 id/深度再改 holes 狀態（doc() 借整個 self）
+        let spec = self
             .holes
             .selected_spec_id
-            .as_deref()
-            .and_then(|id| self.doc().hole_spec(id))
-        else {
+            .clone()
+            .and_then(|id| self.doc().hole_spec(&id).map(|s| (s.id.clone(), s.depth)));
+        let Some((spec_id, spec_depth)) = spec else {
             self.holes.drill_sync = None;
             return;
         };
-        let key = (spec.id.clone(), spec.depth);
+        let key = (spec_id, spec_depth);
         if self.holes.drill_sync.as_ref() != Some(&key) {
-            self.holes.drill_through = spec.depth.is_none();
-            if let Some(depth) = spec.depth {
+            self.holes.drill_through = spec_depth.is_none();
+            if let Some(depth) = spec_depth {
                 self.holes.drill_depth = depth;
             }
             self.holes.drill_sync = Some(key);
@@ -784,9 +787,7 @@ impl App {
         let edit_label = self.tr("panel.parts.edit").to_owned();
         let delete_label = self.tr("panel.parts.delete").to_owned();
         let mut refs: Vec<Vec<HoleUseRef>> = Vec::new();
-        let rows: Vec<DefRow> = self
-            .session
-            .doc
+        let rows: Vec<DefRow> = self.doc()
             .hole_specs
             .iter()
             .map(|spec| {

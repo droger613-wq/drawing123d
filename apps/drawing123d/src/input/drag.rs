@@ -193,9 +193,7 @@ impl App {
             }) => {
                 let area = Rect::from_two_pos(pos2(from[0], from[1]), pos2(to[0], to[1]));
                 let crossing = to[0] < from[0];
-                let ids: Vec<String> = self
-                    .session
-                    .doc
+                let ids: Vec<String> = self.doc()
                     .nodes
                     .iter()
                     .filter(|n| !n.hidden())

@@ -219,9 +219,7 @@ impl App {
         let delete_label = self.tr("panel.parts.delete").to_owned();
         let tag = self.tr("panel.shared.tag").to_owned();
         let mut refs = Vec::new();
-        let rows = self
-            .session
-            .doc
+        let rows = self.doc()
             .part_library
             .shared_holes
             .iter()
@@ -540,9 +538,7 @@ impl App {
         let missing_label = self.tr("panel.shared.missing").to_owned();
         let through_word = self.tr("panel.shared.through").to_owned();
         for (idx, hole) in holes.iter().enumerate() {
-            let name = self
-                .session
-                .doc
+            let name = self.doc()
                 .shared_hole(&hole.shared_id)
                 .map(|d| d.name.clone())
                 .unwrap_or_else(|| missing_label.clone());
@@ -658,9 +654,7 @@ impl App {
             }
         }
         let depth = if self.shared.through { None } else { Some(self.shared.depth) };
-        let shared_name = self
-            .session
-            .doc
+        let shared_name = self.doc()
             .shared_hole(&shared_id)
             .map(|h| h.name.clone())
             .unwrap_or_default();

@@ -201,8 +201,10 @@ impl App {
                     .filter(|v| v.is_finite())
             };
             let point = typed_point(tool, &pts, cur, [value(0), value(1)]);
-            if let Some(ss) = &mut self.sketch_session
-                && let Some(SceneNode::Sketch(sk)) = self.doc().find(&ss.sketch_id).cloned()
+            let sid = self.sketch_session.as_ref().map(|ss| ss.sketch_id.clone());
+            if let Some(sid) = sid
+                && let Some(SceneNode::Sketch(sk)) = self.doc().find(&sid).cloned()
+                && let Some(ss) = &mut self.sketch_session
             {
                 let at = world
                     .transform_point3(DVec3::new(point[0], point[1], 0.0))
@@ -212,7 +214,6 @@ impl App {
                     world: at,
                     kind: SketchSnapKind::Free,
                 });
-                let sid = ss.sketch_id.clone();
                 // 輸入值是精確座標：容差給 0，避免被吸到起點
                 let action = ss.on_click(&sk, 0.0, &self.i18n, false);
                 self.apply_sketch_action(sid, action);

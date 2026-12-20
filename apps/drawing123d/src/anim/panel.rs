@@ -112,9 +112,7 @@ impl App {
         self.anim_export_row(ui);
         self.anim_collision_ui(ui);
         self.anim_physics_ui(ui);
-        let rows: Vec<(String, String, f64)> = self
-            .session
-            .doc
+        let rows: Vec<(String, String, f64)> = self.doc()
             .anim_clips
             .iter()
             .map(|c| (c.id.clone(), c.name.clone(), clip_duration(c)))
@@ -277,9 +275,7 @@ impl App {
         if let Some((id, name)) = commit_rename {
             self.anim.rename = None;
             if !name.is_empty()
-                && self
-                    .session
-                    .doc
+                && self.doc()
                     .anim_clip(&id)
                     .is_some_and(|c| c.name != name)
             {
@@ -318,18 +314,14 @@ impl App {
             }
         }
         if let Some(p) = planned {
-            let before: Vec<String> = self
-                .session
-                .doc
+            let before: Vec<String> = self.doc()
                 .anim_clips
                 .iter()
                 .map(|c| c.id.clone())
                 .collect();
             self.anim_run(p);
             // 新複製的段落直接選起來
-            let added = self
-                .session
-                .doc
+            let added = self.doc()
                 .anim_clips
                 .iter()
                 .find(|c| !before.contains(&c.id))
