@@ -22,7 +22,8 @@
 //! 點一列選取宿主並定位，每列可刪除；零件模板孔分開標示。
 
 use crate::library_panel::{dock_scroll, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse, DefView};
-use crate::App;
+use doc::Doc;
+use i18n::I18n;
 use doc::{
     suggested_thread_turns, HoleCountersink, HoleDepth, HoleSpec, HoleTarget, PartLibraryEntry,
     SceneNode, ThreadProfile, THREAD_PRESETS,
@@ -59,6 +60,12 @@ pub(crate) struct HoleState {
     search: String,
 }
 
+impl HoleState {
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+    }
+}
+
 impl Default for HoleState {
     fn default() -> Self {
         Self {
@@ -80,7 +87,8 @@ impl Default for HoleState {
 /// 新增／編輯螺紋孔規格對話框的欄位（`spec_id=None` 是新增）。
 /// `preset` 是 `THREAD_PRESETS` 的索引，`None` 是客製規格；
 /// 選內建規格自動帶底孔徑／螺距／標示，之後仍可改孔徑與螺距。
-struct HoleSpecDialog {
+#[derive(Clone)]
+pub(crate) struct HoleSpecDialog {
     spec_id: Option<String>,
     preset: Option<usize>,
     name: String,
@@ -282,11 +290,223 @@ fn spec_combo(
         });
 }
 
-impl App {
-    /// 是否有孔規格對話框開著（main 用來停用快捷鍵，比照零件庫對話框）。
-    pub(crate) fn holes_dialog_open(&self) -> bool {
-        self.holes.dialog.is_some()
+
+/// 孔領域（螺紋孔／共用孔／點選孔）唯讀 core：文件、選取、語系、
+/// 單位，加上 adapter 先蒸餾好的編輯中旗標、選取實例、爆炸目標／
+/// 百分比、選取宿主厚度估計。anim／camera 只讀借用（顯示世界矩陣
+/// 與孔圈投影用），領域不碰 App 其他欄位。
+// 為什麼三檔共用一個 context：螺紋孔與共用孔待鑽互斥、擷取後
+// 直接待挖、編輯草圖同時解除兩邊待鑽，跨狀態動作本來就綁在一起；
+// 分三個 context 只會把這些動作變成出口繞一圈。
+pub(crate) struct HolesCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) selection: &'a [String],
+    pub(crate) i18n: &'a I18n,
+    pub(crate) unit: geom::LengthUnit,
+    pub(crate) doc_rev: u64,
+    pub(crate) status_err: bool,
+    pub(crate) shared_editing: Option<(String, String)>,
+    pub(crate) sketch_active: bool,
+    pub(crate) feature_active: bool,
+    pub(crate) sub_sel_present: bool,
+    pub(crate) selected_instance: Option<(String, String)>,
+    pub(crate) explode_target: Option<(Option<String>, String)>,
+    pub(crate) explode_percent: f64,
+    pub(crate) anim: &'a crate::anim_ctrl::AnimState,
+    pub(crate) camera: &'a viewport::Camera,
+    pub(crate) selected_thickness: Option<f64>,
+}
+
+/// 指令執行後要接著做的收尾：adapter exec 後以新 core 回呼
+/// `holes_after`，成功／失敗判斷（doc_rev 是否變化、狀態是否錯誤）
+/// 與解耦前同一時序，單筆 Undo 不變。
+pub(crate) enum HolesAfter {
+    HoleSpecSaved(HoleSpecDialog, u64),
+    SharedDialogDone(crate::shared_holes::SharedDialog, u64),
+    BeginSharedEdit(u64, f64),
+    FinishSharedEdit(u64, f64),
+    CancelSharedEdit(u64),
+    SharedDrilled(String),
+}
+
+/// 孔領域出口：狀態列、文件指令、選取同步、開關其他視窗等由
+/// adapter 依佇列順序執行，順序與解耦前一致。
+pub(crate) enum HolesExit {
+    SetOk(String),
+    SetErr(String),
+    Exec(Command),
+    ExecThen(Command, HolesAfter),
+    SelectAssemblyInstance(String, String),
+    SelectHost(String),
+    ToggleSelect(String),
+    ClearSelectedInstance,
+    ClearSubSel,
+    PickDefUse {
+        assembly_id: Option<String>,
+        instance_id: Option<String>,
+        select_id: Option<String>,
+        focus_id: Option<String>,
+        label: String,
+        msg_key: &'static str,
+        now_sec: f64,
+    },
+    EnterSketch(String, f64),
+    ClearSketchSession,
+    InspectorResync,
+    CloseParts,
+    ShowExploded,
+}
+
+/// 螺紋孔／共用孔／點選孔共用 context：三份自己狀態（互斥待鑽、
+/// 擷取後待挖等跨狀態動作直接在這裡完成）＋唯讀 core＋出口佇列。
+pub(crate) struct HolesCtx<'a> {
+    pub(crate) holes: &'a mut HoleState,
+    pub(crate) shared: &'a mut crate::shared_holes::SharedHoleState,
+    pub(crate) picked: &'a mut Option<crate::hole_pick::PickedHole>,
+    pub(crate) core: HolesCore<'a>,
+    pub(crate) exits: &'a mut Vec<HolesExit>,
+}
+
+impl<'a> HolesCtx<'a> {
+    pub(crate) fn doc(&self) -> &'a Doc {
+        self.core.doc
     }
+    pub(crate) fn selection(&self) -> &'a [String] {
+        self.core.selection
+    }
+    pub(crate) fn tr(&self, key: &'a str) -> &'a str {
+        self.core.i18n.t(key)
+    }
+    pub(crate) fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    pub(crate) fn unit(&self) -> geom::LengthUnit {
+        self.core.unit
+    }
+    pub(crate) fn set_ok(&mut self, msg: impl Into<String>) {
+        self.exits.push(HolesExit::SetOk(msg.into()));
+    }
+    pub(crate) fn set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(HolesExit::SetErr(msg.into()));
+    }
+    pub(crate) fn exec(&mut self, cmd: Command) {
+        self.exits.push(HolesExit::Exec(cmd));
+    }
+    pub(crate) fn exec_then(&mut self, cmd: Command, after: HolesAfter) {
+        self.exits.push(HolesExit::ExecThen(cmd, after));
+    }
+    pub(crate) fn shared_hole_editing(&self) -> Option<(&str, &str)> {
+        self.core
+            .shared_editing
+            .as_ref()
+            .map(|(id, name)| (id.as_str(), name.as_str()))
+    }
+    pub(crate) fn explode_edit_target(&self) -> Option<(Option<String>, String)> {
+        self.core.explode_target.clone()
+    }
+    pub(crate) fn assembly_instance_for_pick(
+        &self,
+        top_id: &str,
+        solid_id: &str,
+    ) -> Option<String> {
+        self.doc()
+            .assembly(top_id)
+            .filter(|a| a.instances.iter().any(|i| i.id == solid_id))
+            .map(|_| solid_id.to_owned())
+    }
+    pub(crate) fn hole_use_label(
+        &self,
+        template_part: Option<&str>,
+        assembly_id: Option<&str>,
+        focus_id: Option<&str>,
+        host_name: &str,
+    ) -> String {
+        crate::library_panel::hole_use_label(
+            self.core.doc,
+            self.core.i18n,
+            template_part,
+            assembly_id,
+            focus_id,
+            host_name,
+        )
+    }
+    pub(crate) fn hole_use_detail(&self, position: [f64; 3], depth: Option<f64>) -> String {
+        crate::library_panel::hole_use_detail(self.core.i18n, position, depth)
+    }
+    pub(crate) fn def_list_ui(
+        &self,
+        ui: &mut egui::Ui,
+        texts: &DefTexts,
+        rows: &[DefRow],
+        search: &mut String,
+        view: DefView,
+        row_extra: impl FnMut(&mut egui::Ui, usize),
+    ) -> Option<DefEvent> {
+        crate::library_panel::def_list_ui(self.core.i18n, ui, texts, rows, search, view, row_extra)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn pick_def_use(
+        &mut self,
+        assembly_id: Option<&str>,
+        instance_id: Option<&str>,
+        select_id: Option<&str>,
+        focus_id: Option<&str>,
+        label: &str,
+        msg_key: &'static str,
+        now_sec: f64,
+    ) {
+        self.exits.push(HolesExit::PickDefUse {
+            assembly_id: assembly_id.map(str::to_owned),
+            instance_id: instance_id.map(str::to_owned),
+            select_id: select_id.map(str::to_owned),
+            focus_id: focus_id.map(str::to_owned),
+            label: label.to_owned(),
+            msg_key,
+            now_sec,
+        });
+    }
+    pub(crate) fn select_assembly_instance(&mut self, assembly_id: String, instance_id: String) {
+        self.exits
+            .push(HolesExit::SelectAssemblyInstance(assembly_id, instance_id));
+    }
+    pub(crate) fn clear_selected_instance(&mut self) {
+        self.exits.push(HolesExit::ClearSelectedInstance);
+    }
+    pub(crate) fn clear_sub_sel(&mut self) {
+        self.exits.push(HolesExit::ClearSubSel);
+    }
+    pub(crate) fn select_host(&mut self, id: String) {
+        self.exits.push(HolesExit::SelectHost(id));
+    }
+
+    /// `ExecThen` 收尾分派：adapter exec 後以新 core 呼叫，
+    /// `rev_after` 是執行後的 doc_rev。
+    // 為什麼不用「出口全排隊、最後才 exec」：存檔失敗要保留對話框、
+    // 擷取成功要接著待挖，收尾必須看到 exec 結果；ExecThen 讓
+    // adapter 先 exec 再以新 core 回呼，時序與單筆 Undo 不變。
+    pub(crate) fn holes_after(&mut self, after: HolesAfter, rev_after: u64) {
+        match after {
+            HolesAfter::HoleSpecSaved(d, rev_before) => {
+                self.hole_spec_saved(d, rev_before, rev_after)
+            }
+            HolesAfter::SharedDialogDone(d, rev_before) => {
+                self.shared_dialog_done(d, rev_before, rev_after)
+            }
+            HolesAfter::BeginSharedEdit(rev_before, now_sec) => {
+                self.begin_shared_edit_done(rev_before, rev_after, now_sec)
+            }
+            HolesAfter::FinishSharedEdit(rev_before, now_sec) => {
+                self.finish_shared_edit_done(rev_before, rev_after, now_sec)
+            }
+            HolesAfter::CancelSharedEdit(rev_before) => {
+                self.cancel_shared_edit_done(rev_before, rev_after)
+            }
+            HolesAfter::SharedDrilled(name) => self.shared_drilled(name),
+        }
+    }
+}
+
+impl<'a> HolesCtx<'a> {
 
     /// 客製螺紋標示顯示組字：檔案存語言中立 token（`custom × 螺距`／
     /// `custom Ø底孔徑`，舊檔中文標示亦同），顯示時依語系換字；
@@ -460,7 +680,7 @@ impl App {
     /// 目前選取的螺孔宿主：單選一般實體，或 Instance 目標
     /// （與爆炸／共用孔同一套判斷）。
     fn hole_host_target(&self) -> Option<HoleTarget> {
-        if let [id] = self.selection().as_slice()
+        if let [id] = self.selection()
             && matches!(self.doc().find(id), Some(SceneNode::Solid(_)))
         {
             return Some(HoleTarget::Solid(id.clone()));
@@ -488,15 +708,8 @@ impl App {
     /// 方向與位置估厚度（doc `through_thread_depth`），這裡只是
     /// 打孔前的建議顯示。沒選取／網格未就緒回 `None`。
     fn selected_host_thickness(&self) -> Option<f64> {
-        if self.selection().is_empty() {
-            return None;
-        }
-        let bbox = self.bbox_for_ids(Some(self.selection()))?;
-        let extent = (0..3)
-            .map(|i| bbox.max[i] - bbox.min[i])
-            .filter(|e| e.is_finite() && *e > 0.0)
-            .fold(f64::INFINITY, f64::min);
-        extent.is_finite().then_some(extent)
+        // adapter 先以 bbox_for_ids 蒸餾進 core（需要 meshes／anim）
+        self.core.selected_thickness
     }
 
     /// 建議圈數與依據長度：盲孔用深度、貫穿用選取實體厚度
@@ -725,9 +938,9 @@ impl App {
             depth: d.countersink_depth,
             conical: d.countersink_conical,
         });
-        let rev = self.doc_rev;
+        let rev = self.core.doc_rev;
         match &d.spec_id {
-            Some(spec_id) => self.exec(Command::UpdateHoleSpec {
+            Some(spec_id) => self.exec_then(Command::UpdateHoleSpec {
                 spec_id: spec_id.clone(),
                 name: d.name.clone(),
                 diameter: d.diameter,
@@ -738,8 +951,8 @@ impl App {
                 max_turns,
                 profile: Some(d.profile),
                 left_hand: d.left_hand,
-            }),
-            None => self.exec(Command::AddHoleSpec {
+            }, HolesAfter::HoleSpecSaved(d.clone(), rev)),
+            None => self.exec_then(Command::AddHoleSpec {
                 name: d.name.clone(),
                 diameter: d.diameter,
                 thread,
@@ -749,17 +962,20 @@ impl App {
                 max_turns,
                 profile: Some(d.profile),
                 left_hand: d.left_hand,
-            }),
+            }, HolesAfter::HoleSpecSaved(d, rev)),
         }
-        if rev != self.doc_rev {
-            // 成功：選定這個規格並打開管理面板，讓使用者看到結果
+    }
+
+    /// 規格存檔收尾（adapter exec 後回呼）：成功選定規格並打開
+    /// 管理面板；失敗保留對話框，錯誤訊息已由 exec 顯示。
+    fn hole_spec_saved(&mut self, d: HoleSpecDialog, rev_before: u64, rev_after: u64) {
+        if rev_before != rev_after {
             self.holes.selected_spec_id = d
                 .spec_id
                 .clone()
                 .or_else(|| self.doc().hole_specs.last().map(|s| s.id.clone()));
             self.holes.open = true;
         } else {
-            // 失敗（例如沉孔直徑太小）保留對話框，錯誤訊息已由 exec 顯示
             self.holes.dialog = Some(d);
         }
     }
@@ -806,7 +1022,7 @@ impl App {
                         detail: self.hole_use_detail(r.position, r.depth),
                         selected: match (&r.assembly_id, &r.focus_id) {
                             (Some(aid), Some(iid)) => self
-                                .assembly
+                                .core
                                 .selected_instance
                                 .as_ref()
                                 .is_some_and(|(a, i)| a == aid && i == iid),
@@ -1283,11 +1499,7 @@ impl App {
             HoleTarget::Instance { assembly_id: Some(aid), .. } => {
                 self.select_assembly_instance(aid.clone(), select_id);
             }
-            _ => {
-                *self.selection_mut() = vec![select_id];
-                self.clear_selected_instance();
-                self.sub_sel = None;
-            }
+            _ => self.select_host(select_id),
         }
         let depth_override = self.hole_drill_depth_override();
         self.exec(Command::AddHole {

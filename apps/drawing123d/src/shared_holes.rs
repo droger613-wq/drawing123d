@@ -16,7 +16,7 @@
 //! 點選選取宿主並定位、每列可刪除，見 `collect_shared_hole_uses`）。
 
 use crate::library_panel::{dock_scroll, DefBadge, DefButton, DefEvent, DefRow, DefTexts, DefUse, DefView};
-use crate::App;
+use crate::holes::{HolesAfter, HolesCtx, HolesExit};
 use doc::{PartLibraryEntry, SceneNode, SharedHoleTarget};
 use eframe::egui::{self, Context, Key, Rect, RichText};
 use glam::{DMat4, DVec3};
@@ -41,13 +41,19 @@ pub(crate) struct SharedHoleState {
     search: String,
 }
 
+impl SharedHoleState {
+    pub(crate) fn dialog_open(&self) -> bool {
+        self.dialog.is_some()
+    }
+}
+
 impl Default for SharedHoleState {
     fn default() -> Self {
         Self { open: false, selected_id: None, armed: false, through: true, depth: 10.0, dialog: None, search: String::new() }
     }
 }
 
-enum SharedDialog {
+pub(crate) enum SharedDialog {
     Capture { node_id: String, name: String },
     Rename { shared_id: String, name: String },
 }
@@ -174,11 +180,10 @@ pub(crate) fn collect_shared_hole_uses(
     out
 }
 
-impl App {
-    /// 是否有共用孔對話框開著（main 用來停用快捷鍵）。
-    pub(crate) fn shared_dialog_open(&self) -> bool {
-        self.shared.dialog.is_some()
-    }
+// 共用孔與螺紋孔共用 HolesCtx（定義在 holes.rs）：待挖／待鑽
+// 互斥與編輯草圖的跨狀態收尾直接在 context 內完成，文件指令
+// 與選取同步走出口佇列。
+impl<'a> HolesCtx<'a> {
 
     /// 選定共用孔失效時（刪除、復原、開新檔）修回有效值；
     /// 沒有定義時待挖工具自動解除。每幀呼叫，涵蓋所有路徑。
@@ -241,7 +246,7 @@ impl App {
                         detail: self.hole_use_detail(r.position, r.depth),
                         selected: match (&r.assembly_id, &r.focus_id) {
                             (Some(aid), Some(iid)) => self
-                                .assembly
+                                .core
                                 .selected_instance
                                 .as_ref()
                                 .is_some_and(|(a, i)| a == aid && i == iid),
@@ -290,7 +295,7 @@ impl App {
             self.set_err(self.tr("err.shared.edit_busy").to_owned());
             return;
         }
-        let node_id = match self.selection().as_slice() {
+        let node_id = match self.selection() {
             [id] if matches!(
                 self.doc().find(id),
                 Some(SceneNode::Solid(_) | SceneNode::Sketch(_))
@@ -356,42 +361,47 @@ impl App {
         });
         match action {
             1 => {
-                let rev = self.doc_rev;
-                match &d {
-                    SharedDialog::Capture { node_id, name } => {
-                        self.exec(Command::CaptureSharedHole {
-                            node_id: node_id.clone(),
-                            name: name.clone(),
-                        });
-                    }
-                    SharedDialog::Rename { shared_id, name } => {
-                        self.exec(Command::RenameSharedHole {
-                            shared_id: shared_id.clone(),
-                            name: name.clone(),
-                        });
-                    }
-                }
-                if rev == self.doc_rev {
-                    // 失敗（名稱空白、來源不是草圖擠出差集等）保留對話框
-                    self.shared.dialog = Some(d);
-                } else {
-                    self.shared.open = true;
-                    // 擷取成功直接進入待挖：使用者擷取完通常就是要接著在
-                    // 同一個面（或別的面）挖下一個，不必再去按「使用」。
-                    if matches!(d, SharedDialog::Capture { .. }) {
-                        if let Some(def) = self.doc().part_library.shared_holes.last() {
-                            let (id, name) = (def.id.clone(), def.name.clone());
-                            self.shared.selected_id = Some(id);
-                            self.shared.armed = true;
-                            self.holes.armed = false;
-                            let msg = self.tr_args("msg.shared.captured_armed", &[("name", name.as_str())]);
-                            self.set_ok(msg);
-                        }
-                    }
-                }
+                let rev = self.core.doc_rev;
+                let cmd = match &d {
+                    SharedDialog::Capture { node_id, name } => Command::CaptureSharedHole {
+                        node_id: node_id.clone(),
+                        name: name.clone(),
+                    },
+                    SharedDialog::Rename { shared_id, name } => Command::RenameSharedHole {
+                        shared_id: shared_id.clone(),
+                        name: name.clone(),
+                    },
+                };
+                self.exec_then(cmd, HolesAfter::SharedDialogDone(d, rev));
             }
             2 => self.set_ok(self.tr("msg.shared.dialog_cancelled").to_owned()),
             _ => self.shared.dialog = Some(d),
+        }
+    }
+
+    /// 擷取／改名收尾（adapter exec 後回呼）：失敗保留對話框；
+    /// 擷取成功打開視窗並直接進入待挖（使用者擷取完通常就是要
+    /// 接著挖下一個，不必再去按「使用」）。
+    pub(crate) fn shared_dialog_done(
+        &mut self,
+        d: SharedDialog,
+        rev_before: u64,
+        rev_after: u64,
+    ) {
+        if rev_before == rev_after {
+            self.shared.dialog = Some(d);
+            return;
+        }
+        self.shared.open = true;
+        if matches!(d, SharedDialog::Capture { .. }) {
+            if let Some(def) = self.doc().part_library.shared_holes.last() {
+                let (id, name) = (def.id.clone(), def.name.clone());
+                self.shared.selected_id = Some(id);
+                self.shared.armed = true;
+                self.holes.armed = false;
+                let msg = self.tr_args("msg.shared.captured_armed", &[("name", name.as_str())]);
+                self.set_ok(msg);
+            }
         }
     }
 
@@ -559,7 +569,7 @@ impl App {
     /// 目前選取的共用孔宿主：單選一般實體，或零件目標
     /// （與爆炸／螺孔同一套判斷）。
     fn shared_hole_host_target(&self) -> Option<SharedHoleTarget> {
-        if let [id] = self.selection().as_slice()
+        if let [id] = self.selection()
             && matches!(self.doc().find(id), Some(SceneNode::Solid(_)))
         {
             return Some(SharedHoleTarget::Solid(id.clone()));
@@ -607,7 +617,7 @@ impl App {
                 return;
             };
         // 顯示世界矩陣（含爆炸位移）求逆，命中點／法線換回局部座標
-        let Some(world) = crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
+        let Some(world) = crate::anim_ctrl::display_solids(self.doc(), self.core.anim, self.core.explode_percent)
             .into_iter()
             .find(|f| f.id == hit.solid_id && f.top_id == hit.top_id)
             .map(|f| f.world)
@@ -647,27 +657,29 @@ impl App {
             SharedHoleTarget::Instance { assembly_id: Some(aid), .. } => {
                 self.select_assembly_instance(aid.clone(), select_id);
             }
-            _ => {
-                *self.selection_mut() = vec![select_id];
-                self.clear_selected_instance();
-                self.sub_sel = None;
-            }
+            _ => self.select_host(select_id),
         }
         let depth = if self.shared.through { None } else { Some(self.shared.depth) };
         let shared_name = self.doc()
             .shared_hole(&shared_id)
             .map(|h| h.name.clone())
             .unwrap_or_default();
-        self.exec(Command::ApplySharedHole {
-            target,
-            shared_id,
-            position: local_point.to_array(),
-            direction: local_dir.normalize().to_array(),
-            x_dir: local_x.to_array(),
-            depth,
-        });
-        // 工具保持待挖：同一個面可連續挖多個，Esc 才結束
-        if !self.status_is_err() {
+        self.exec_then(
+            Command::ApplySharedHole {
+                target,
+                shared_id,
+                position: local_point.to_array(),
+                direction: local_dir.normalize().to_array(),
+                x_dir: local_x.to_array(),
+                depth,
+            },
+            HolesAfter::SharedDrilled(shared_name),
+        );
+    }
+
+    /// 挖洞收尾：工具保持待挖，同一個面可連續挖多個，Esc 才結束。
+    pub(crate) fn shared_drilled(&mut self, shared_name: String) {
+        if !self.core.status_err {
             let msg = self.tr_args("msg.shared.drilled_again", &[("name", shared_name.as_str())]);
             self.set_ok(msg);
         }
@@ -680,23 +692,34 @@ impl App {
     /// 定義複本，完成零件編輯時才合併回原文件；取消零件編輯整批還原。
     fn begin_shared_hole_edit(&mut self, shared_id: String, now_sec: f64) {
         if self.shared_hole_editing().is_some()
-            || self.sketch_session.is_some()
-            || self.feature_session.is_some()
+            || self.core.sketch_active
+            || self.core.feature_active
         {
             self.set_err(self.tr("err.shared.edit_busy").to_owned());
             return;
         }
-        let rev = self.doc_rev;
-        self.exec(Command::BeginSharedHoleEdit { shared_id });
-        if rev != self.doc_rev {
+        let rev = self.core.doc_rev;
+        self.exec_then(
+            Command::BeginSharedHoleEdit { shared_id },
+            HolesAfter::BeginSharedEdit(rev, now_sec),
+        );
+    }
+
+    pub(crate) fn begin_shared_edit_done(
+        &mut self,
+        rev_before: u64,
+        rev_after: u64,
+        now_sec: f64,
+    ) {
+        if rev_before != rev_after {
             self.shared.armed = false;
             self.holes.armed = false;
-            self.parts.open = false;
+            self.exits.push(HolesExit::CloseParts);
             self.holes.open = false;
             self.shared.open = false;
-            self.show_exploded = true;
+            self.exits.push(HolesExit::ShowExploded);
             if let Some(sketch_id) = self.selection().first().cloned() {
-                self.enter_sketch_by_id(&sketch_id, now_sec);
+                self.exits.push(HolesExit::EnterSketch(sketch_id, now_sec));
             }
         }
     }
@@ -732,30 +755,40 @@ impl App {
                 });
             });
         match action {
-            1 => self.finish_shared_hole_edit(ctx),
+            1 => self.finish_shared_hole_edit(ctx.input(|i| i.time)),
             2 => self.cancel_shared_hole_edit(),
             _ => {}
         }
     }
 
-    fn finish_shared_hole_edit(&mut self, ctx: &Context) {
+    fn finish_shared_hole_edit(&mut self, now_sec: f64) {
         if self.shared_hole_editing().is_none() {
             return;
         }
         // 先離開草圖編輯器（圖元已在文件裡），再存回定義重挖全部已挖洞
-        self.sketch_session = None;
-        let rev = self.doc_rev;
-        self.exec(Command::SaveSharedHoleEdit);
-        if rev != self.doc_rev {
-            self.sub_sel = None;
+        self.exits.push(HolesExit::ClearSketchSession);
+        let rev = self.core.doc_rev;
+        self.exec_then(
+            Command::SaveSharedHoleEdit,
+            HolesAfter::FinishSharedEdit(rev, now_sec),
+        );
+    }
+
+    pub(crate) fn finish_shared_edit_done(
+        &mut self,
+        rev_before: u64,
+        rev_after: u64,
+        now_sec: f64,
+    ) {
+        if rev_before != rev_after {
+            self.clear_sub_sel();
             self.clear_selected_instance();
-            self.inspector.force_resync();
+            self.exits.push(HolesExit::InspectorResync);
             self.shared.open = true;
         } else {
             // 存回失敗（外型不正確）：留在編輯場景，重新進入草圖編輯器
-            let now_sec = ctx.input(|i| i.time);
             if let Some(sketch_id) = self.selection().first().cloned() {
-                self.enter_sketch_by_id(&sketch_id, now_sec);
+                self.exits.push(HolesExit::EnterSketch(sketch_id, now_sec));
             }
         }
     }
@@ -764,13 +797,19 @@ impl App {
         if self.shared_hole_editing().is_none() {
             return;
         }
-        self.sketch_session = None;
-        let rev = self.doc_rev;
-        self.exec(Command::CancelSharedHoleEdit);
-        if rev != self.doc_rev {
-            self.sub_sel = None;
+        self.exits.push(HolesExit::ClearSketchSession);
+        let rev = self.core.doc_rev;
+        self.exec_then(
+            Command::CancelSharedHoleEdit,
+            HolesAfter::CancelSharedEdit(rev),
+        );
+    }
+
+    pub(crate) fn cancel_shared_edit_done(&mut self, rev_before: u64, rev_after: u64) {
+        if rev_before != rev_after {
+            self.clear_sub_sel();
             self.clear_selected_instance();
-            self.inspector.force_resync();
+            self.exits.push(HolesExit::InspectorResync);
             self.shared.open = true;
         }
     }

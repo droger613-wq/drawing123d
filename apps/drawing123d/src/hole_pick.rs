@@ -7,6 +7,10 @@
 //! 照常是 selection 裡唯一的物件，其他選取路徑（物件樹、Esc、刪除、
 //! 點別處）改了 selection 時由 `validate_picked_hole` 每幀清掉。
 
+use crate::holes::{HolesCtx, HolesExit};
+use doc::Doc;
+use i18n::I18n;
+#[cfg(test)]
 use crate::App;
 use doc::{HoleFeature, HoleSpec, HoleTarget, SceneNode};
 use eframe::egui::{self, Color32, Context, Id, LayerId, Order, Rect, Stroke, pos2};
@@ -71,15 +75,20 @@ pub(crate) fn hole_hit_score(
     (radial <= radius * 1.03 + tol).then_some(radial / radius)
 }
 
-impl App {
-    /// 命中的實體對應到哪個孔宿主，以及要放進 selection 的 id
-    /// （組裝實例是實例 id，其餘是節點 id）。打孔與點選孔共用。
-    pub(crate) fn hole_target_for_pick(
-        &self,
-        top_id: &str,
-        solid_id: &str,
-    ) -> Option<(HoleTarget, String)> {
-        if let Some(iid) = self.assembly_instance_for_pick(top_id, solid_id) {
+/// 命中的實體對應到哪個孔宿主，以及要放進 selection 的 id
+/// （組裝實例是實例 id，其餘是節點 id）。打孔與點選孔共用；
+/// 只讀文件，自由函式版供 adapter 與 context 共用。
+pub(crate) fn hole_target_for_pick(
+    doc: &Doc,
+    top_id: &str,
+    solid_id: &str,
+) -> Option<(HoleTarget, String)> {
+    let assembly_iid = doc
+        .assembly(top_id)
+        .filter(|a| a.instances.iter().any(|i| i.id == solid_id))
+        .map(|_| solid_id.to_owned());
+    {
+        if let Some(iid) = assembly_iid {
             return Some((
                 HoleTarget::Instance {
                     assembly_id: Some(top_id.to_owned()),
@@ -88,7 +97,7 @@ impl App {
                 iid,
             ));
         }
-        match self.doc().find(solid_id) {
+        match doc.find(solid_id) {
             Some(SceneNode::Instance(_)) => Some((
                 HoleTarget::Instance {
                     assembly_id: None,
@@ -102,32 +111,102 @@ impl App {
             _ => None,
         }
     }
+}
 
-    /// 顯示用世界矩陣（含爆炸位移）。
+// 為什麼點選邏輯抽自由函式：pick／overlay 入口是 &self（每幀
+// 繪製與命中測試），拿不到 &mut 狀態；只讀文件／anim／camera
+// 的部分抽成自由函式，context 方法與 adapter 共用同一份。
+/// 顯示用世界矩陣（含爆炸位移）。
+pub(crate) fn display_world(
+    doc: &Doc,
+    anim: &crate::anim_ctrl::AnimState,
+    explode_percent: f64,
+    top_id: &str,
+    solid_id: &str,
+) -> Option<DMat4> {
+    crate::anim_ctrl::display_solids(doc, anim, explode_percent)
+        .into_iter()
+        .find(|f| f.id == solid_id && f.top_id == top_id)
+        .map(|f| f.world)
+}
+
+fn hole_spec_of<'d>(doc: &'d Doc, spec_id: &str) -> Option<&'d HoleSpec> {
+    doc.hole_specs.iter().find(|s| s.id == spec_id)
+}
+
+/// 孔的宿主（`HoleTarget`）是否仍有這顆孔。
+pub(crate) fn picked_hole_feature(
+    doc: &Doc,
+    picked: &Option<PickedHole>,
+) -> Option<(HoleFeature, usize)> {
+    let p = picked.as_ref()?;
+    let holes = doc.holes_for_target(&p.target)?;
+    let idx = holes.iter().position(|h| h.id == p.hole_id)?;
+    Some((holes[idx].clone(), idx))
+}
+
+/// 宿主顯示名稱。
+pub(crate) fn hole_host_name(doc: &Doc, i18n: &I18n, target: &HoleTarget) -> Option<String> {
+    match target {
+        HoleTarget::Solid(id) => match doc.find(id) {
+            Some(SceneNode::Solid(s)) => Some(s.name.clone()),
+            _ => None,
+        },
+        HoleTarget::Instance {
+            assembly_id: None,
+            instance_id,
+        } => match doc.find(instance_id) {
+            Some(SceneNode::Instance(i)) => Some(i.name.clone()),
+            _ => None,
+        },
+        HoleTarget::Instance {
+            assembly_id: Some(aid),
+            instance_id,
+        } => crate::assembly_ctrl::assembly_instance_label(doc, i18n, aid, instance_id),
+    }
+}
+
+impl<'a> HolesCtx<'a> {
+    pub(crate) fn hole_target_for_pick(
+        &self,
+        top_id: &str,
+        solid_id: &str,
+    ) -> Option<(HoleTarget, String)> {
+        hole_target_for_pick(self.doc(), top_id, solid_id)
+    }
+
     pub(crate) fn display_world(&self, top_id: &str, solid_id: &str) -> Option<DMat4> {
-        crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
-            .into_iter()
-            .find(|f| f.id == solid_id && f.top_id == top_id)
-            .map(|f| f.world)
+        display_world(
+            self.doc(),
+            self.core.anim,
+            self.core.explode_percent,
+            top_id,
+            solid_id,
+        )
     }
 
     fn hole_spec(&self, spec_id: &str) -> Option<&HoleSpec> {
-        self.doc().hole_specs.iter().find(|s| s.id == spec_id)
+        hole_spec_of(self.doc(), spec_id)
     }
 
-    /// 實體命中點落在某顆螺紋孔裡就回傳那顆孔。`world_per_px` 換算
-    /// 孔口保留距離（約 6px，至少 0.3mm），孔口邊仍走一般邊選取。
-    pub(crate) fn pick_hole(
-        &self,
-        hit: &viewport::PickHit,
-        world_per_px: f32,
-    ) -> Option<PickedHole> {
-        let (target, _) = self.hole_target_for_pick(&hit.top_id, &hit.solid_id)?;
-        let holes = self.doc().holes_for_target(&target)?;
+}
+
+/// 實體命中點落在某顆螺紋孔裡就回傳那顆孔。`world_per_px` 換算
+/// 孔口保留距離（約 6px，至少 0.3mm），孔口邊仍走一般邊選取。
+pub(crate) fn pick_hole(
+    doc: &Doc,
+    anim: &crate::anim_ctrl::AnimState,
+    explode_percent: f64,
+    hit: &viewport::PickHit,
+    world_per_px: f32,
+) -> Option<PickedHole> {
+    {
+        let (target, _) = hole_target_for_pick(doc, &hit.top_id, &hit.solid_id)?;
+        let holes = doc.holes_for_target(&target)?;
         if holes.is_empty() {
             return None;
         }
-        let world = self.display_world(&hit.top_id, &hit.solid_id)?;
+        let world = display_world(doc, anim, explode_percent, &hit.top_id, &hit.solid_id)?;
         let inv = world.inverse();
         let local = inv.transform_point3(hit.point.as_dvec3());
         // 保留距離換到局部尺度（宿主可能有縮放）
@@ -136,7 +215,7 @@ impl App {
         holes
             .iter()
             .filter_map(|h| {
-                let spec = self.hole_spec(&h.spec_id)?;
+                let spec = hole_spec_of(doc, &h.spec_id)?;
                 hole_hit_score(local, h, spec, rim).map(|s| (s, h))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -147,7 +226,9 @@ impl App {
                 top_id: hit.top_id.clone(),
             })
     }
+}
 
+impl<'a> HolesCtx<'a> {
     /// 選取一顆孔：宿主成為唯一選取，孔記在 `picked_hole`。
     pub(crate) fn select_picked_hole(&mut self, picked: PickedHole) {
         match &picked.target {
@@ -158,43 +239,22 @@ impl App {
                 self.select_assembly_instance(aid.clone(), instance_id.clone());
             }
             _ => {
-                self.toggle_select(&picked.top_id, false);
+                self.exits.push(HolesExit::ToggleSelect(picked.top_id.clone()));
                 self.clear_selected_instance();
-                self.sub_sel = None;
+                self.clear_sub_sel();
             }
         }
         let label = self.picked_hole_label(&picked).unwrap_or_default();
-        self.picked_hole = Some(picked);
+        *self.picked = Some(picked);
         self.set_ok(self.tr_args("msg.select.hole", &[("name", &label)]));
     }
 
-    /// 孔的宿主（`HoleTarget`）是否仍有這顆孔。
     pub(crate) fn picked_hole_feature(&self) -> Option<(HoleFeature, usize)> {
-        let p = self.picked_hole.as_ref()?;
-        let holes = self.doc().holes_for_target(&p.target)?;
-        let idx = holes.iter().position(|h| h.id == p.hole_id)?;
-        Some((holes[idx].clone(), idx))
+        picked_hole_feature(self.doc(), self.picked)
     }
 
-    /// 宿主顯示名稱。
     pub(crate) fn hole_host_name(&self, target: &HoleTarget) -> Option<String> {
-        match target {
-            HoleTarget::Solid(id) => match self.doc().find(id) {
-                Some(SceneNode::Solid(s)) => Some(s.name.clone()),
-                _ => None,
-            },
-            HoleTarget::Instance {
-                assembly_id: None,
-                instance_id,
-            } => match self.doc().find(instance_id) {
-                Some(SceneNode::Instance(i)) => Some(i.name.clone()),
-                _ => None,
-            },
-            HoleTarget::Instance {
-                assembly_id: Some(aid),
-                instance_id,
-            } => self.assembly_instance_label(aid, instance_id),
-        }
+        hole_host_name(self.doc(), self.core.i18n, target)
     }
 
     /// 「底板・孔 3」：宿主名稱與孔在宿主上的序號（從 1 起）。
@@ -210,26 +270,39 @@ impl App {
 
     /// 選取變了（物件樹、Esc、刪除、點別處）或孔已不存在時清掉。每幀呼叫。
     pub(crate) fn validate_picked_hole(&mut self) {
-        let stale = self.picked_hole.as_ref().is_some_and(|p| {
+        let stale = self.picked.as_ref().is_some_and(|p| {
             self.selection().len() != 1
                 || self.selection()[0] != p.top_id
-                || self.sub_sel.is_some()
-        }) || (self.picked_hole.is_some() && self.picked_hole_feature().is_none());
+                || self.core.sub_sel_present
+        }) || (self.picked.is_some() && self.picked_hole_feature().is_none());
         if stale {
-            self.picked_hole = None;
+            *self.picked = None;
         }
     }
 
-    /// 已選孔的 3D 標示：選到的孔畫橘色實線圈，同規格的其他孔畫
-    /// 橘色虛線圈，一眼看出「全部 N 顆」會改到哪些孔。
-    pub(crate) fn picked_hole_overlay_ui(&self, ctx: &Context, stage: Rect) {
-        let Some(picked) = &self.picked_hole else {
+}
+
+/// 已選孔的 3D 標示：選到的孔畫橘色實線圈，同規格的其他孔畫
+/// 橘色虛線圈，一眼看出「全部 N 顆」會改到哪些孔。只讀，
+/// 自由函式版供 adapter 以 `&self` 呼叫。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn picked_hole_overlay_ui(
+    doc: &Doc,
+    anim: &crate::anim_ctrl::AnimState,
+    explode_percent: f64,
+    camera: &viewport::Camera,
+    picked: &Option<PickedHole>,
+    ctx: &Context,
+    stage: Rect,
+) {
+    {
+        let Some(picked) = picked else {
             return;
         };
-        let Some((feature, _)) = self.picked_hole_feature() else {
+        let Some((feature, _)) = picked_hole_feature(doc, &Some(picked.clone())) else {
             return;
         };
-        let Some(spec) = self.hole_spec(&feature.spec_id) else {
+        let Some(spec) = hole_spec_of(doc, &feature.spec_id) else {
             return;
         };
         let painter = ctx
@@ -240,17 +313,17 @@ impl App {
             .with_clip_rect(stage);
         let orange = Color32::from_rgb(0xE8, 0x7A, 0x1E);
         let radius = wall_radius(spec, 0.0);
-        for flat in crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(doc, anim, explode_percent)
         {
-            let Some((target, _)) = self.hole_target_for_pick(flat.top_id, flat.id) else {
+            let Some((target, _)) = hole_target_for_pick(doc, flat.top_id, flat.id) else {
                 continue;
             };
-            let Some(holes) = self.doc().holes_for_target(&target) else {
+            let Some(holes) = doc.holes_for_target(&target) else {
                 continue;
             };
             for hole in holes.iter().filter(|h| h.spec_id == spec.id) {
                 let selected = target == picked.target && hole.id == picked.hole_id;
-                let pts = self.hole_ring_screen(flat.world, hole, radius, stage);
+                let pts = hole_ring_screen(camera, flat.world, hole, radius, stage);
                 if pts.len() < 3 {
                     continue;
                 }
@@ -272,14 +345,17 @@ impl App {
         }
     }
 
-    /// 孔口圓圈投影到畫面（宿主局部 → 世界 → 螢幕）。
-    fn hole_ring_screen(
-        &self,
-        world: DMat4,
-        hole: &HoleFeature,
-        radius: f64,
-        stage: Rect,
-    ) -> Vec<egui::Pos2> {
+}
+
+/// 孔口圓圈投影到畫面（宿主局部 → 世界 → 螢幕）。
+fn hole_ring_screen(
+    camera: &viewport::Camera,
+    world: DMat4,
+    hole: &HoleFeature,
+    radius: f64,
+    stage: Rect,
+) -> Vec<egui::Pos2> {
+    {
         let axis = DVec3::from_array(hole.direction);
         if !axis.is_finite() || axis.length_squared() <= 1e-18 {
             return Vec::new();
@@ -294,9 +370,7 @@ impl App {
             let a = i as f64 / N as f64 * std::f64::consts::TAU;
             let p = center + (u * a.cos() + v * a.sin()) * radius;
             let w: Vec3 = world.transform_point3(p).as_vec3();
-            let Some([x, y]) = self
-                .camera
-                .world_to_screen(w, stage.width(), stage.height())
+            let Some([x, y]) = camera.world_to_screen(w, stage.width(), stage.height())
             else {
                 return Vec::new();
             };
@@ -468,7 +542,7 @@ mod tests {
         assert_eq!(*app.selection(), vec![boxes[1].clone()]);
         assert!(app.sub_sel.is_none());
         app.validate_picked_hole();
-        assert!(app.picked_hole.is_some(), "宿主仍是唯一選取時保留");
+        assert!(app.picked_hole_for_tests().is_some(), "宿主仍是唯一選取時保留");
         // 頂面（孔外）不算點到孔
         assert!(
             app.pick_hole(&wall_hit(&boxes[1], Vec3::new(50.0, 0.0, 10.0)), 0.05)
@@ -477,7 +551,7 @@ mod tests {
         // 換選別的物件就清掉
         *app.selection_mut() = vec![boxes[0].clone()];
         app.validate_picked_hole();
-        assert!(app.picked_hole.is_none());
+        assert!(app.picked_hole_for_tests().is_none());
     }
 
     #[test]
@@ -566,7 +640,7 @@ mod tests {
         }
         let _ = harness.get_by_label_contains("這個規格共 4 顆孔使用");
         // 沒選孔時屬性面板不出現
-        harness.state_mut().picked_hole = None;
+        harness.state_mut().clear_picked_hole();
         harness.run();
         assert!(harness.query_by_label("只改這顆").is_none());
     }
