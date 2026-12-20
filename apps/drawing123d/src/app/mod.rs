@@ -15,6 +15,7 @@ mod chrome_ui;
 mod feature;
 mod files;
 mod floating_panels;
+mod input_ui;
 mod material_window;
 mod overlays;
 mod render;

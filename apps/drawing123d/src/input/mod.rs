@@ -4,6 +4,7 @@
 //! 子模組依輸入種類分工（狀態／快速鍵／點選放置／拖拉／浮動回饋／說明），
 //! 尺寸幾何獨立成 `dim` 方便單元測試。對外只重新匯出三個型別，
 //! 其餘狀態欄位與 helper 以 `pub(super)` 限制在 input 模組內。
+mod context;
 mod dim;
 mod drag;
 mod help;
@@ -13,6 +14,10 @@ mod revolve_axis;
 mod shortcuts;
 mod state;
 
+pub(crate) use context::{
+    ArrangeKind, FeatureClickStep, FeatureCore, FeaturePickCore, FeatureTag, InputCore, InputCtx,
+    InputExit, ShortcutStep, SketchCore, SketchPlaneStep, TextPlaceStep,
+};
 pub(crate) use state::{Armed, InputState, SketchPlaneChoice};
 
 #[cfg(test)]

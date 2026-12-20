@@ -2,8 +2,7 @@
 
 //! 旋轉軸點選獨立成檔：它同時要處理草圖內直線與實體直線邊兩種來源，
 //! 且 hover 與 click 共用同一套偵測，混在 placement 會讓兩邊都難讀。
-use crate::feature_ctrl::{FeatureKind, RevolveAxisMode};
-use crate::App;
+use super::context::{FeatureTag, InputCtx, InputExit};
 use doc::SceneNode;
 use geom::sketch::nearest_entity;
 use geom::{Axis3D, SketchEntity};
@@ -22,13 +21,14 @@ pub(super) fn axis_in_sketch(sketch_world: DMat4, a: Vec3, b: Vec3) -> Option<Ax
     })
 }
 
-impl App {
+impl InputCtx<'_> {
     // ---------- 旋轉成形：點直線當軸 ----------
 
     pub(crate) fn picking_revolve_axis(&self) -> bool {
-        self.feature_session
+        self.core
+            .feature
             .as_ref()
-            .is_some_and(|f| matches!(f.kind, FeatureKind::RevolveSketch { .. }))
+            .is_some_and(|f| f.tag == FeatureTag::Revolve)
     }
 
     /// 滑鼠下可當旋轉軸的直線：輪廓草圖內的直線優先，其次是實體的直線邊。
@@ -42,21 +42,15 @@ impl App {
         w: f32,
         h: f32,
     ) -> Option<Result<(Vec3, Vec3), ()>> {
-        let FeatureKind::RevolveSketch {
-            sketch_id,
-            sketch_world,
-            ..
-        } = &self.feature_session.as_ref()?.kind
-        else {
-            return None;
-        };
-        if let Some(SceneNode::Sketch(sk)) = self.doc().find(sketch_id)
-            && let Some(local) = ray_to_sketch_local(orig, dir, *sketch_world)
+        let (sketch_id, sketch_world) =
+            self.core.feature.as_ref().and_then(|f| f.revolve.clone())?;
+        if let Some(SceneNode::Sketch(sk)) = self.doc().find(&sketch_id)
+            && let Some(local) = ray_to_sketch_local(orig, dir, sketch_world)
         {
             let at = sketch_world
                 .transform_point3(DVec3::new(local.x as f64, local.y as f64, 0.0))
                 .as_vec3();
-            let tol = f64::from(self.camera.world_per_px(at, h) * 8.0).max(0.5);
+            let tol = f64::from(self.core.camera.world_per_px(at, h) * 8.0).max(0.5);
             let lines: Vec<SketchEntity> = sk
                 .entities
                 .iter()
@@ -75,7 +69,7 @@ impl App {
             }
         }
         let targets = self.collect_solid_pick_targets();
-        let edge = pick_edge(&self.camera, w, h, x, y, &targets, 7.5)?;
+        let edge = pick_edge(self.core.camera, w, h, x, y, &targets, 7.5)?;
         let target = targets.iter().find(|t| t.solid_id == edge.solid_id)?;
         Some(straight_edge_ends(target.mesh, edge.edge_index, target.model).ok_or(()))
     }
@@ -92,11 +86,8 @@ impl App {
         let line = self
             .axis_line_under(orig, dir, x, y, w, h)
             .and_then(Result::ok);
-        self.hovered_top_id = None;
-        self.hover_sub = None;
-        if let Some(fs) = &mut self.feature_session {
-            fs.axis_hover = line;
-        }
+        self.queue(InputExit::ClearHover);
+        self.queue(InputExit::SetAxisHover(line));
     }
 
     // 點到曲線邊要明確報錯而不是默默忽略：使用者以為選了軸，
@@ -106,27 +97,20 @@ impl App {
             return;
         };
         let Ok((a, b)) = line else {
-            self.set_err(self.tr("err.revolve.need_line").to_owned());
+            self.queue_set_err(self.tr("err.revolve.need_line").to_owned());
             return;
         };
-        let Some(fs) = &mut self.feature_session else {
-            return;
-        };
-        let FeatureKind::RevolveSketch {
-            sketch_world,
-            custom_axis,
-            ..
-        } = &mut fs.kind
+        let Some((_, sketch_world)) =
+            self.core.feature.as_ref().and_then(|f| f.revolve.clone())
         else {
             return;
         };
-        let Some(axis) = axis_in_sketch(*sketch_world, a, b) else {
-            self.set_err(self.tr("err.revolve.bad_axis").to_owned());
+        let Some(axis) = axis_in_sketch(sketch_world, a, b) else {
+            self.queue_set_err(self.tr("err.revolve.bad_axis").to_owned());
             return;
         };
-        *custom_axis = Some(axis);
-        fs.axis_mode = RevolveAxisMode::CustomEdge;
+        self.queue(InputExit::SetCustomAxis(axis));
         // 不搶焦點：接著直接打數字會取代角度欄舊值，Enter 套用
-        self.set_ok(self.tr("msg.revolve.axis_set").to_owned());
+        self.queue_set_ok(self.tr("msg.revolve.axis_set").to_owned());
     }
 }

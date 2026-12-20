@@ -2,25 +2,20 @@
 
 //! 只負責畫面回饋與尺寸欄輸入，不直接改 doc：尺寸確認後把放置點
 //! 交回草圖點擊流程，寫入仍走 apply_sketch_action 的 Command 入口。
+use super::context::{FeatureTag, InputCtx, InputExit};
 use super::dim::{dim_labels, live_dims, typed_point};
 use super::state::{SceneDrag, SketchDim, num};
-use crate::feature_ctrl::FeatureKind;
-use crate::sketch_ctrl::SketchTool;
-use crate::App;
 use doc::SceneNode;
 use egui::{
     Align2, Color32, Context, Id, Key, LayerId, Margin, Order, Rect, RichText, Stroke, vec2,
 };
-use geom::sketch::SketchSnapKind;
 use glam::DVec3;
 use ui_kit::normalize_ime_digits;
-use viewport::subpick::SketchSnapHit;
 
-impl App {
+impl InputCtx<'_> {
     // ---------- 浮在畫面上的輸入回饋 ----------
 
     pub(crate) fn input_overlays_ui(&mut self, ctx: &Context, stage: Rect) {
-        self.annotation_labels_ui(ctx, stage);
         self.selection_box_ui(ctx, stage);
         self.sketch_dim_ui(ctx, stage);
         self.cursor_hint_ui(ctx, stage);
@@ -28,11 +23,11 @@ impl App {
 
     /// 需在整個介面繪製完後呼叫。
     pub(crate) fn remember_focus(&mut self, ctx: &Context) {
-        self.input.field_focused = ctx.egui_wants_keyboard_input();
+        self.state.field_focused = ctx.egui_wants_keyboard_input();
     }
 
     fn selection_box_ui(&self, ctx: &Context, stage: Rect) {
-        let Some(SceneDrag::Box { from, to, .. }) = &self.input.drag else {
+        let Some(SceneDrag::Box { from, to, .. }) = &self.state.drag else {
             return;
         };
         let area = Rect::from_two_pos(
@@ -72,24 +67,23 @@ impl App {
     // 尺寸欄跟著滑鼠即時更新，但使用者打過的欄位就停住：
     // 否則打字打到一半數值被滑鼠位置蓋掉，輸入永遠完成不了。
     fn sketch_dim_ui(&mut self, ctx: &Context, stage: Rect) {
-        let Some(ss) = &self.sketch_session else {
-            self.input.dim = None;
+        let Some(sketch) = &self.core.sketch else {
+            self.state.dim = None;
             return;
         };
-        let (tool, pts) = (ss.tool, ss.draft_pts.clone());
+        let (tool, pts) = (sketch.tool, sketch.draft_pts.clone());
+        let sketch_id = sketch.sketch_id.clone();
         let labels = dim_labels(tool, pts.len());
-        let (Some(cur), Some(world)) = (
-            ss.hover_snap.as_ref().map(|h| h.local),
-            self.doc().world_of(&ss.sketch_id),
-        ) else {
+        let (Some(cur), Some(world)) = (sketch.hover_local, self.doc().world_of(&sketch_id))
+        else {
             return;
         };
         if labels.is_empty() || pts.is_empty() {
-            self.input.dim = None;
+            self.state.dim = None;
             return;
         }
         let key = (tool, pts.len());
-        let mut dim = match self.input.dim.take() {
+        let mut dim = match self.state.dim.take() {
             Some(d) if d.key == key => d,
             _ => SketchDim {
                 key,
@@ -105,15 +99,17 @@ impl App {
             .transform_point3(DVec3::new(anchor[0], anchor[1], 0.0))
             .as_vec3();
         let Some(screen) = self
+            .core
             .camera
             .world_to_screen(anchor, stage.width(), stage.height())
         else {
-            self.input.dim = Some(dim);
+            self.state.dim = Some(dim);
             return;
         };
         let take_focus = std::mem::take(&mut dim.take_focus);
         let (mut enter, mut cancel) = (false, false);
-        let i18n = self.i18n();
+        let i18n = self.core.i18n;
+        let unit = self.core.unit;
         egui::Area::new(Id::unique("sketch_dims"))
             .order(Order::Foreground)
             .fixed_pos(stage.min + vec2(screen[0] + 18.0, screen[1] + 22.0))
@@ -131,7 +127,7 @@ impl App {
                                 // 焦點中的欄位不再跟著滑鼠改值；長度以顯示單位呈現
                                 if !dim.typed[i] && !dim.focused[i] {
                                     dim.bufs[i] = if *unit == "mm" {
-                                        self.unit().format_mm(live[i])
+                                        unit.format_mm(live[i])
                                     } else {
                                         num(live[i])
                                     };
@@ -172,7 +168,7 @@ impl App {
                                 }
                                 ui.label(
                                     RichText::new(if *unit == "mm" {
-                                        self.unit().code()
+                                        unit.code()
                                     } else {
                                         *unit
                                     })
@@ -184,15 +180,13 @@ impl App {
                 }
             });
         if cancel {
-            if let Some(ss) = &mut self.sketch_session {
-                ss.cancel_step();
-            }
+            self.queue(InputExit::SketchDimCancel);
         } else if enter {
             let value = |i: usize| {
                 dim.typed[i]
                     .then(|| {
                         if labels.get(i).is_some_and(|(_, u)| *u == "mm") {
-                            geom::units::parse_length(&dim.bufs[i], self.unit())
+                            geom::units::parse_length(&dim.bufs[i], unit)
                         } else {
                             dim.bufs[i].trim().parse::<f64>().ok()
                         }
@@ -201,70 +195,59 @@ impl App {
                     .filter(|v| v.is_finite())
             };
             let point = typed_point(tool, &pts, cur, [value(0), value(1)]);
-            let sid = self.sketch_session.as_ref().map(|ss| ss.sketch_id.clone());
-            if let Some(sid) = sid
-                && let Some(SceneNode::Sketch(sk)) = self.doc().find(&sid).cloned()
-            {
+            if matches!(self.doc().find(&sketch_id), Some(SceneNode::Sketch(_))) {
                 let at = world
                     .transform_point3(DVec3::new(point[0], point[1], 0.0))
                     .as_vec3();
-                // 輸入值是精確座標：容差給 0，避免被吸到起點
-                let action = self.with_sketch_session_i18n(|ss, i18n| {
-                    ss.hover_snap = Some(SketchSnapHit {
-                        local: point,
-                        world: at,
-                        kind: SketchSnapKind::Free,
-                    });
-                    ss.on_click(&sk, 0.0, i18n, false)
+                // 輸入值是精確座標：容差給 0，避免被吸到起點（adapter 套用）
+                self.queue(InputExit::SketchDimCommit {
+                    sketch_id,
+                    point,
+                    at,
                 });
-                if let Some(action) = action {
-                    self.apply_sketch_action(sid, action);
-                }
             }
         } else {
-            self.input.dim = Some(dim);
+            self.state.dim = Some(dim);
         }
     }
 
     // 提示優先權與輸入分派一致（放置→待選工具→草圖→特徵），
     // 畫面上說的下一步必須是真的會被吃掉的那個操作。
     fn cursor_hint_text(&self) -> Option<String> {
-        if let Some(p) = &self.panels.place {
+        if let Some(key) = self.core.place_label_key {
             return Some(self.tr_args(
                 "panel.hint.place_cursor",
-                &[("name", self.tr(p.kind.label_key()))],
+                &[("name", self.tr(key))],
             ));
         }
-        if let Some(a) = self.input.armed {
+        if let Some(a) = self.state.armed {
             return Some(a.prompt(self.i18n()).to_owned());
         }
-        if let Some(h) = self.arrange_cursor_hint() {
-            return Some(h.to_owned());
+        if let Some(h) = &self.core.arrange_hint {
+            return Some(h.clone());
         }
-        if let Some(ss) = &self.sketch_session {
-            return (ss.tool != SketchTool::Select)
-                .then(|| ss.tool.hint(ss.hint_step(), self.i18n()).to_owned());
+        if let Some(sketch) = &self.core.sketch {
+            return sketch.hint.clone();
         }
-        if let Some(fs) = &self.feature_session {
-            let key = match fs.kind {
-                FeatureKind::ExtrudeSketch { .. } | FeatureKind::FaceExtrude { .. } => {
-                    "panel.hint.feature_extrude"
-                }
-                FeatureKind::RevolveSketch { .. } => "panel.hint.feature_revolve",
-                FeatureKind::Fillet { .. } => "panel.hint.feature_fillet",
-                FeatureKind::Chamfer { .. } => "panel.hint.feature_chamfer",
-                FeatureKind::EdgeTweak { .. } => "panel.hint.feature_edgetweak",
-                FeatureKind::Shell { .. } => "panel.hint.feature_shell",
-                FeatureKind::TextExtrude { .. } => "panel.hint.feature_text",
+        if let Some(feature) = &self.core.feature {
+            let key = match feature.tag {
+                FeatureTag::Extrude | FeatureTag::FaceExtrude => "panel.hint.feature_extrude",
+                FeatureTag::Revolve => "panel.hint.feature_revolve",
+                FeatureTag::Fillet => "panel.hint.feature_fillet",
+                FeatureTag::Chamfer => "panel.hint.feature_chamfer",
+                FeatureTag::EdgeTweak => "panel.hint.feature_edgetweak",
+                FeatureTag::Shell => "panel.hint.feature_shell",
+                FeatureTag::Text => "panel.hint.feature_text",
             };
             return Some(self.tr(key).to_owned());
         }
-        self.scale_panel_open()
+        self.core
+            .scale_open
             .then(|| self.tr("panel.hint.scale_input").to_owned())
     }
 
     fn cursor_hint_ui(&self, ctx: &Context, stage: Rect) {
-        if !self.input.pointer_on_stage || self.chrome.nav.is_some() {
+        if !self.state.pointer_on_stage || self.core.nav_open {
             return;
         }
         let Some(pos) = ctx
