@@ -1,9 +1,12 @@
 //! 網格造型對話框（0.38.0）：QEM 簡化／抽殼／倒角／細分曲面。
 //! 套用到選取的單一實體，結果寫回同一物件（單筆 Undo）。
 
-use crate::{App, SceneNode};
+use crate::SceneNode;
+use doc::Doc;
+use i18n::I18n;
+use std::collections::HashMap;
 use eframe::egui;
-use geom::{Geom, WeldedMesh, encode_mesh_b64, geom_key, hash_text};
+use geom::{DisplayMesh, Geom, WeldedMesh, encode_mesh_b64, geom_key, hash_text};
 use session::Command;
 
 #[derive(Clone)]
@@ -29,7 +32,45 @@ impl Default for ModelingState {
     }
 }
 
-impl App {
+
+/// 網格造型唯讀 core：文件/選取/語系/網格參照。
+/// 造型只碰 ModelingState，改文件走 Command 出口（單筆 Undo 不變）。
+pub(crate) struct ModelingCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) selection: &'a [String],
+    pub(crate) i18n: &'a I18n,
+    pub(crate) meshes: &'a HashMap<String, DisplayMesh>,
+}
+
+pub(crate) enum ModelingExit {
+    SetErr(String),
+    Exec(Command),
+}
+
+pub(crate) struct ModelingCtx<'a> {
+    pub(crate) state: &'a mut ModelingState,
+    pub(crate) core: ModelingCore<'a>,
+    pub(crate) exits: &'a mut Vec<ModelingExit>,
+}
+
+impl<'a> ModelingCtx<'a> {
+    fn doc(&self) -> &'a Doc {
+        self.core.doc
+    }
+    fn selection(&self) -> &'a [String] {
+        self.core.selection
+    }
+
+    fn tr<'k>(&self, key: &'k str) -> &'k str {
+        self.core.i18n.t(key)
+    }
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    fn set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(ModelingExit::SetErr(msg.into()));
+    }
+
     fn modeling_selected_mesh(&self) -> Result<(String, WeldedMesh), String> {
         let id = self.selection()
             .first()
@@ -44,7 +85,7 @@ impl App {
             return Ok((id, m));
         }
         let key = geom_key(&geom);
-        match self.meshes.get(&key) {
+        match self.core.meshes.get(&key) {
             Some(dm) => Ok((id, geom::mesh_ops::weld(&dm.positions, &dm.indices))),
             None => Err(self.tr("modeling.mesh_pending").to_owned()),
         }
@@ -58,7 +99,7 @@ impl App {
                 return;
             }
         };
-        let st = self.modeling.clone();
+        let st = self.state.clone();
         let result = match kind {
             "decimate" => {
                 let cur = mesh.indices.len() / 3;
@@ -73,7 +114,7 @@ impl App {
             Ok(out) if !out.indices.is_empty() => {
                 let data = encode_mesh_b64(&out);
                 let hash = hash_text(&data);
-                self.exec(Command::ReplaceMesh { id, data, hash });
+                self.exits.push(ModelingExit::Exec(Command::ReplaceMesh { id, data, hash }));
             }
             Ok(_) => self.set_err(self.tr("modeling.empty").to_owned()),
             Err(e) => self.set_err(e),
@@ -81,7 +122,7 @@ impl App {
     }
 
     pub(crate) fn modeling_window_ui(&mut self, ctx: &egui::Context) {
-        if !self.modeling.open {
+        if !self.state.open {
             return;
         }
         let mut open = true;
@@ -96,7 +137,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(self.tr("modeling.decimate"));
                     ui.add(
-                        egui::DragValue::new(&mut self.modeling.ratio_pct)
+                        egui::DragValue::new(&mut self.state.ratio_pct)
                             .range(1.0..=99.0)
                             .suffix(" %"),
                     );
@@ -107,13 +148,13 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(self.tr("modeling.shell"));
                     ui.add(
-                        egui::DragValue::new(&mut self.modeling.thickness)
+                        egui::DragValue::new(&mut self.state.thickness)
                             .range(0.1..=100.0)
                             .speed(0.1)
                             .suffix(" mm"),
                     );
                     let open_label = self.tr("modeling.open_top").to_owned();
-                    ui.checkbox(&mut self.modeling.open_top, open_label);
+                    ui.checkbox(&mut self.state.open_top, open_label);
                     if ui.button(self.tr("modeling.apply")).clicked() {
                         apply = Some("shell");
                     }
@@ -121,7 +162,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(self.tr("modeling.bevel"));
                     ui.add(
-                        egui::DragValue::new(&mut self.modeling.bevel_width)
+                        egui::DragValue::new(&mut self.state.bevel_width)
                             .range(0.1..=100.0)
                             .speed(0.1)
                             .suffix(" mm"),
@@ -132,13 +173,13 @@ impl App {
                 });
                 ui.horizontal(|ui| {
                     ui.label(self.tr("modeling.subsurf"));
-                    ui.add(egui::DragValue::new(&mut self.modeling.levels).range(1..=3));
+                    ui.add(egui::DragValue::new(&mut self.state.levels).range(1..=3));
                     if ui.button(self.tr("modeling.apply")).clicked() {
                         apply = Some("subsurf");
                     }
                 });
             });
-        self.modeling.open = open;
+        self.state.open = open;
         if let Some(kind) = apply {
             self.modeling_apply(kind);
         }

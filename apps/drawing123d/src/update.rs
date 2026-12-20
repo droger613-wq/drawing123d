@@ -6,7 +6,7 @@
 //! - 檢查失敗（離線、限流）啟動時靜默，不打擾使用者；手動按
 //!   「檢查更新」才顯示結果。略過的版本與自動檢查開關存設定檔。
 
-use crate::App;
+use i18n::I18n;
 use eframe::egui;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
@@ -374,25 +374,60 @@ fn spawn_install_helper(package: &Path) -> Result<(), String> {
     }
 }
 
-impl App {
+
+/// 自動更新唯讀 core：語系參照＋文件 dirty 蒸餾值（下載/安裝前檢查）。
+/// 更新模組只碰 UpdateState，狀態列與關閉確認走出口。
+pub(crate) struct UpdateCore<'a> {
+    pub(crate) i18n: &'a I18n,
+    pub(crate) dirty: bool,
+}
+
+pub(crate) enum UpdateExit {
+    SetOk(String),
+    SetErr(String),
+    /// 安裝 helper 已啟動：adapter 設 close_confirmed（視窗關閉指令在 ctx 內送）。
+    ConfirmClose,
+}
+
+pub(crate) struct UpdateCtx<'a> {
+    pub(crate) state: &'a mut UpdateState,
+    pub(crate) core: UpdateCore<'a>,
+    pub(crate) exits: &'a mut Vec<UpdateExit>,
+}
+
+impl<'a> UpdateCtx<'a> {
+
+    fn tr<'k>(&self, key: &'k str) -> &'k str {
+        self.core.i18n.t(key)
+    }
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    fn set_ok(&mut self, msg: impl Into<String>) {
+        self.exits.push(UpdateExit::SetOk(msg.into()));
+    }
+    fn set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(UpdateExit::SetErr(msg.into()));
+    }
+
     /// 第一幀呼叫：自動檢查開著才在背景查新版（不擋啟動）。
     pub(crate) fn update_startup_tick(&mut self, ctx: &egui::Context) {
-        if self.update.started {
+        if self.state.started {
             return;
         }
-        self.update.started = true;
-        if self.update.auto_check {
+        self.state.started = true;
+        if self.state.auto_check {
             self.start_update_check(ctx, false);
         }
     }
 
     pub(crate) fn start_update_check(&mut self, ctx: &egui::Context, manual: bool) {
-        if self.update.checking || self.update.downloading {
+        if self.state.checking || self.state.downloading {
             return;
         }
-        self.update.checking = true;
-        self.update.manual = manual;
-        self.update.error = None;
+        self.state.checking = true;
+        self.state.manual = manual;
+        self.state.error = None;
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -401,7 +436,7 @@ impl App {
                 let _ = tx.send(UpdateEvent::Checked(fetch_latest()));
                 ctx2.request_repaint();
             });
-            self.update.rx = Some(rx);
+            self.state.rx = Some(rx);
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -410,17 +445,17 @@ impl App {
     }
 
     fn handle_checked(&mut self, result: Result<Option<ReleaseInfo>, String>) {
-        self.update.checking = false;
+        self.state.checking = false;
         match result {
             Ok(Some(info)) => {
                 let skipped = crate::load_setting("update_skip_version");
-                if !self.update.manual && skipped.as_deref() == Some(info.version.as_str()) {
+                if !self.state.manual && skipped.as_deref() == Some(info.version.as_str()) {
                     return;
                 }
-                self.update.prompt = Some(info);
+                self.state.prompt = Some(info);
             }
             Ok(None) => {
-                if self.update.manual {
+                if self.state.manual {
                     let msg = self
                         .tr_args(
                             "dialog.update.up_to_date",
@@ -430,13 +465,13 @@ impl App {
                 }
             }
             Err(e) => {
-                if self.update.manual {
+                if self.state.manual {
                     let msg = self.tr_args("dialog.update.check_failed", &[("error", &e)]);
                     self.set_err(msg);
                 }
             }
         }
-        self.update.manual = false;
+        self.state.manual = false;
     }
 
     /// WASM fetch 回來時由 main 的 WebAction 分流呼叫。
@@ -449,36 +484,36 @@ impl App {
     pub(crate) fn update_poll(&mut self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let Some(rx) = &self.update.rx else { return };
+            let Some(rx) = &self.state.rx else { return };
             loop {
                 match rx.try_recv() {
                     Ok(UpdateEvent::Checked(result)) => {
-                        self.update.rx = None;
+                        self.state.rx = None;
                         self.handle_checked(result);
                         return;
                     }
                     Ok(UpdateEvent::Progress(done, total)) => {
-                        self.update.progress = Some((done, total));
+                        self.state.progress = Some((done, total));
                         ctx.request_repaint();
                     }
                     Ok(UpdateEvent::Downloaded(result)) => {
-                        self.update.rx = None;
-                        self.update.downloading = false;
+                        self.state.rx = None;
+                        self.state.downloading = false;
                         match result {
                             Ok(path) => {
-                                self.update.downloaded = Some(path);
+                                self.state.downloaded = Some(path);
                             }
                             Err(e) => {
-                                self.update.error = Some(e);
+                                self.state.error = Some(e);
                             }
                         }
                         return;
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => return,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        self.update.rx = None;
-                        self.update.checking = false;
-                        self.update.downloading = false;
+                        self.state.rx = None;
+                        self.state.checking = false;
+                        self.state.downloading = false;
                         return;
                     }
                 }
@@ -493,7 +528,7 @@ impl App {
     fn start_download(&mut self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let Some(info) = self.update.prompt.clone() else {
+            let Some(info) = self.state.prompt.clone() else {
                 return;
             };
             if info.asset_url.is_empty() {
@@ -501,9 +536,9 @@ impl App {
                 self.set_err(msg);
                 return;
             }
-            self.update.downloading = true;
-            self.update.error = None;
-            self.update.progress = Some((0, info.asset_size));
+            self.state.downloading = true;
+            self.state.error = None;
+            self.state.progress = Some((0, info.asset_size));
             let (tx, rx) = std::sync::mpsc::channel();
             let ctx2 = ctx.clone();
             std::thread::spawn(move || {
@@ -511,7 +546,7 @@ impl App {
                 let _ = tx.send(UpdateEvent::Downloaded(result));
                 ctx2.request_repaint();
             });
-            self.update.rx = Some(rx);
+            self.state.rx = Some(rx);
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -521,10 +556,10 @@ impl App {
 
     /// 有新版時詢問是否自動更新；下載中顯示進度；下載完詢問重啟安裝。
     pub(crate) fn update_dialog_ui(&mut self, ctx: &egui::Context) {
-        if self.update.prompt.is_none() && self.update.error.is_none() {
+        if self.state.prompt.is_none() && self.state.error.is_none() {
             return;
         }
-        let info = self.update.prompt.clone();
+        let info = self.state.prompt.clone();
         let mut action = "";
         egui::Modal::new(egui::Id::unique("update_dialog")).show(ctx, |ui| {
             ui.set_width(400.0);
@@ -543,7 +578,7 @@ impl App {
                 ));
                 ui.hyperlink_to(self.tr("dialog.update.release_notes"), &info.page_url);
             }
-            if let Some(error) = &self.update.error {
+            if let Some(error) = &self.state.error {
                 ui.label(
                     egui::RichText::new(self.tr_args(
                         "dialog.update.failed",
@@ -552,8 +587,8 @@ impl App {
                     .color(egui::Color32::from_rgb(190, 40, 40)),
                 );
             }
-            if self.update.downloading {
-                let (done, total) = self.update.progress.unwrap_or((0, 0));
+            if self.state.downloading {
+                let (done, total) = self.state.progress.unwrap_or((0, 0));
                 let frac = if total > 0 {
                     done as f32 / total as f32
                 } else {
@@ -563,7 +598,7 @@ impl App {
                 ui.label(self.tr("dialog.update.downloading"));
                 return;
             }
-            if self.update.downloaded.is_some() {
+            if self.state.downloaded.is_some() {
                 ui.label(self.tr("dialog.update.ready"));
                 ui.horizontal(|ui| {
                     if ui.button(self.tr("dialog.update.restart_install")).clicked() {
@@ -595,7 +630,7 @@ impl App {
                     action = "skip";
                 }
             });
-            let mut auto = self.update.auto_check;
+            let mut auto = self.state.auto_check;
             if ui
                 .checkbox(&mut auto, self.tr("dialog.update.auto_check"))
                 .changed()
@@ -605,7 +640,7 @@ impl App {
         });
         match action {
             "download" => {
-                if self.dirty() {
+                if self.core.dirty {
                     let msg = self.tr("dialog.update.save_first").to_owned();
                     self.set_err(msg);
                 } else {
@@ -615,13 +650,13 @@ impl App {
             "install" => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    if self.dirty() {
+                    if self.core.dirty {
                         let msg = self.tr("dialog.update.save_first").to_owned();
                         self.set_err(msg);
-                    } else if let Some(path) = self.update.downloaded.clone() {
+                    } else if let Some(path) = self.state.downloaded.clone() {
                         match spawn_install_helper(&path) {
                             Ok(()) => {
-                                self.close_confirmed = true;
+                                self.exits.push(UpdateExit::ConfirmClose);
                                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                             }
                             Err(e) => {
@@ -640,22 +675,22 @@ impl App {
                 crate::web::reload_page();
             }
             "later" => {
-                self.update.prompt = None;
-                self.update.error = None;
-                self.update.downloaded = None;
+                self.state.prompt = None;
+                self.state.error = None;
+                self.state.downloaded = None;
             }
             "skip" => {
-                if let Some(info) = &self.update.prompt {
+                if let Some(info) = &self.state.prompt {
                     crate::save_setting("update_skip_version", &info.version);
                 }
-                self.update.prompt = None;
-                self.update.error = None;
+                self.state.prompt = None;
+                self.state.error = None;
             }
             "auto_on" | "auto_off" => {
-                self.update.auto_check = action == "auto_on";
+                self.state.auto_check = action == "auto_on";
                 crate::save_setting(
                     "update_check",
-                    if self.update.auto_check { "1" } else { "0" },
+                    if self.state.auto_check { "1" } else { "0" },
                 );
             }
             _ => {}

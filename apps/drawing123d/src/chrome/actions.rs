@@ -368,9 +368,9 @@ impl App {
             Act::Fillet => self.arm_or_start(Armed::Fillet),
             Act::Chamfer => self.arm_or_start(Armed::Chamfer),
             Act::Shell => self.arm_or_start(Armed::Shell),
-            Act::MeshModeling => self.modeling.open = !self.modeling.open,
-            Act::SectionQuery => self.analysis.section_open = !self.analysis.section_open,
-            Act::ContactCheck => self.analysis.contact_open = !self.analysis.contact_open,
+            Act::MeshModeling => self.toggle_modeling_window(),
+            Act::SectionQuery => self.toggle_section_query(),
+            Act::ContactCheck => self.toggle_contact_check(),
             Act::Align => self.toggle_align(),
             Act::Snap => self.toggle_snap_face(),
             Act::Group => {

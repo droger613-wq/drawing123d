@@ -20,6 +20,7 @@ mod floating_panels;
 mod input_ui;
 mod material_window;
 mod overlays;
+mod root_domains_ui;
 mod render;
 mod settings;
 mod sketch_toolbar;
