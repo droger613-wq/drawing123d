@@ -245,6 +245,7 @@ pub(crate) struct PartsCore<'a> {
     pub(crate) feature_active: bool,
     pub(crate) arrange_active: bool,
     pub(crate) anim_suppresses_explode: bool,
+    #[cfg(target_arch = "wasm32")]
     pub(crate) last_ctx: Option<Context>,
 }
 

@@ -755,7 +755,7 @@ impl<'a> PartsCtx<'a> {
         if let Some((aid, iid)) = &self.assembly.selected_instance {
             return Some((Some(aid.clone()), iid.clone()));
         }
-        match self.selection().as_slice() {
+        match self.selection() {
             [id] if matches!(self.doc().get(id), Some(SceneNode::Instance(_))) => {
                 Some((None, id.clone()))
             }

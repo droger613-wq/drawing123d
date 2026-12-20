@@ -773,6 +773,7 @@ impl App {
             .map(|(id, name)| (id.to_owned(), name.to_owned()));
         let holes_dialog_open = self.holes_dialog_open();
         let anim_suppresses_explode = self.anim.suppresses_explode();
+        #[cfg(target_arch = "wasm32")]
         let last_ctx = self.last_ctx.clone();
         let mut exits: Vec<PartsExit> = Vec::new();
         let result = {
@@ -795,6 +796,7 @@ impl App {
                     feature_active: self.feature_session.is_some(),
                     arrange_active: self.arrange.is_some(),
                     anim_suppresses_explode,
+                    #[cfg(target_arch = "wasm32")]
                     last_ctx,
                 },
                 exits: &mut exits,
