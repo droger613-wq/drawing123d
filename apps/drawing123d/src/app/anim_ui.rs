@@ -500,6 +500,11 @@ impl App {
             });
     }
 
+    /// 播放列入口（面板組裝與測試共用原名）。
+    pub(crate) fn anim_playback_ui(&mut self, ui: &mut Ui) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.anim_playback_ui(ui));
+    }
+
     pub(crate) fn open_frames_dialog(&mut self) {
         self.with_anim_ctrl_ctx(|ctx| ctx.open_frames_dialog());
     }

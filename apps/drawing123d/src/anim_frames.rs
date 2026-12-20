@@ -641,11 +641,10 @@ impl<'a> AnimCtrlCtx<'a> {
         *self.hovered_top_id = None;
         let sink: CaptureSink = Arc::new(Mutex::new(None));
         job.pending = Some((index, sink.clone(), 0));
-        self.request_capture(CaptureRequest {
-            width: job.size.0,
-            height: job.size.1,
-            sink,
-        });
+        let (width, height) = job.size;
+        // job 借自 self.frames_job，擷取請求要 &mut self 排出口，先釋放借用。
+        drop(job);
+        self.request_capture(CaptureRequest { width, height, sink });
         ctx.request_repaint();
     }
 
