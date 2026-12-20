@@ -336,29 +336,29 @@ impl App {
     }
 
     pub(crate) fn collect_solid_pick_targets(&self) -> Vec<SolidPickTarget<'_>> {
-        self.collect_solid_pick_targets_fallback(false)
+        super::display::solid_pick_targets(
+            &self.session.doc,
+            &self.anim,
+            self.explode_percent(),
+            &self.meshes,
+        )
     }
 
     /// `fallback` 時幾何剛改變、網格還沒算好的實體用上一次的網格拾取：
     /// 共用孔／螺孔待挖連打時，剛挖完的面立刻能再點下一個位置，
     /// 不必等布林網格算完（一般選取維持嚴格，避免面編號對不上）。
     pub(crate) fn collect_solid_pick_targets_fallback(&self, fallback: bool) -> Vec<SolidPickTarget<'_>> {
-        crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
-            .into_iter()
-            .filter_map(|flat| {
-                let key = if fallback {
-                    self.display_mesh_key(flat.id, &flat.geom)
-                } else {
-                    geom_key(&flat.geom)
-                };
-                self.meshes.get(&key).map(|dm| SolidPickTarget {
-                    solid_id: flat.id,
-                    top_id: flat.top_id,
-                    mesh: dm,
-                    model: flat.world.as_mat4(),
-                })
-            })
-            .collect()
+        if fallback {
+            super::display::solid_pick_targets_fallback(
+                &self.session.doc,
+                &self.anim,
+                self.explode_percent(),
+                &self.meshes,
+                &self.last_mesh_key,
+            )
+        } else {
+            self.collect_solid_pick_targets()
+        }
     }
 
     pub(crate) fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {

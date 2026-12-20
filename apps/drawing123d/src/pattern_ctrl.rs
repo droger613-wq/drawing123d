@@ -1,10 +1,9 @@
 //! 矩形／環狀／路徑陣列與鏡射的工具狀態、拾取、預覽與下方面板。
 //! 步驟與文字對齊 V16 `appPattern.ts`：實體 → 方向（旋轉軸／路徑／鏡面）→ 輸入數值 → Enter。
 
-use crate::arrange_ctrl::Arrange;
-use i18n::I18n;
+use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::chrome::floating_frame;
-use crate::{App, HoverSub};
+use i18n::I18n;
 use doc::pattern::{Pattern, PatternDir};
 use doc::SceneNode;
 use egui::{vec2, Align2, Color32, Context, Id, Key, Margin, Order, Rect, RichText};
@@ -212,7 +211,7 @@ struct LineHit {
     edge: Option<(String, u32)>,
 }
 
-impl App {
+impl ArrangeView<'_> {
     fn pattern_tool(&self) -> Option<&PatternTool> {
         match &self.arrange {
             Some(Arrange::Pattern(t)) => Some(t),
@@ -220,8 +219,11 @@ impl App {
         }
     }
 
+}
+
+impl ArrangeCtx<'_> {
     fn pattern_tool_mut(&mut self) -> Option<&mut PatternTool> {
-        match &mut self.arrange {
+        match &mut *self.arrange {
             Some(Arrange::Pattern(t)) => Some(t),
             _ => None,
         }
@@ -229,29 +231,32 @@ impl App {
 
     /// 開始陣列／鏡射；已有選取時直接進入第 2 步。
     pub(crate) fn toggle_pattern(&mut self, kind: PatKind) {
-        if self.pattern_tool().is_some_and(|t| t.kind == kind) {
-            self.arrange = None;
+        if matches!(&*self.arrange, Some(Arrange::Pattern(t)) if t.kind == kind) {
+            *self.arrange = None;
             return;
         }
-        if self.doc().flatten(false).is_empty() {
-            self.arrange = None;
-            self.set_err(self.tr("err.pattern.need_items").to_owned());
+        if self.core.doc.flatten(false).is_empty() {
+            *self.arrange = None;
+            self.set_err(self.core.i18n.t("err.pattern.need_items").to_owned());
             return;
         }
-        let ids: Vec<String> = self.selection().iter().filter(|id| self.doc().get(id).is_some()).cloned().collect();
-        let tool = PatternTool::new(kind, ids, self.doc_rev);
-        self.enter_arrange(Arrange::Pattern(Box::new(tool)));
+        let ids: Vec<String> = self.core.selection.iter().filter(|id| self.core.doc.get(id).is_some()).cloned().collect();
+        let tool = PatternTool::new(kind, ids, self.core.doc_rev);
+        self.exits.push(ArrangeExit::Enter(Arrange::Pattern(Box::new(tool))));
     }
 
+}
+
+impl ArrangeView<'_> {
     /// 滑鼠下的直線／曲線：路徑模式先找草圖圖元，其餘只找實體邊。
     #[allow(clippy::too_many_arguments)]
     fn pattern_line_under(&self, sketches: bool, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) -> Option<LineHit> {
         if sketches {
             let mut best: Option<(f32, Vec<Vec3>)> = None;
-            for sk in self.doc().sketches(false) {
+            for sk in self.core.doc.sketches(false) {
                 let Some(local) = ray_to_sketch_local(orig, dir, sk.world) else { continue };
                 let at = sk.world.transform_point3(DVec3::new(f64::from(local.x), f64::from(local.y), 0.0)).as_vec3();
-                let tol = f64::from(self.camera.world_per_px(at, h) * 8.0).max(0.5);
+                let tol = f64::from(self.core.camera.world_per_px(at, h) * 8.0).max(0.5);
                 let ents = &sk.node.entities;
                 let Some(ent) = nearest_entity(ents, [f64::from(local.x), f64::from(local.y)], tol) else { continue };
                 let local_pts = match ent {
@@ -268,45 +273,56 @@ impl App {
                 return Some(LineHit { points, edge: None });
             }
         }
-        let targets = self.collect_solid_pick_targets();
-        let edge = pick_edge(&self.camera, w, h, x, y, &targets, 7.5)?;
+        let targets = self.core.solid_pick_targets();
+        let edge = pick_edge(&self.core.camera, w, h, x, y, &targets, 7.5)?;
         let target = targets.iter().find(|t| t.solid_id == edge.solid_id)?;
         let points = edge_points(target.mesh, edge.edge_index, target.model);
         Some(LineHit { points, edge: Some((edge.solid_id, edge.edge_index)) })
     }
 
+}
+
+impl ArrangeCtx<'_> {
     pub(crate) fn pattern_hover(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        let Some(t) = self.pattern_tool() else { return };
-        let (kind, solid_stage) = (t.kind, t.ids.is_empty());
+        let (kind, solid_stage) = match &*self.arrange {
+            Some(Arrange::Pattern(t)) => (t.kind, t.ids.is_empty()),
+            _ => return,
+        };
         let (mut top, mut face, mut lines) = (None, None, Vec::new());
         if solid_stage || kind == PatKind::Mirror {
-            if let Some(hit) = pick_scene_solid(orig, dir, &self.collect_solid_pick_targets()) {
+            if let Some(hit) = pick_scene_solid(orig, dir, &self.core.solid_pick_targets()) {
                 if solid_stage {
                     top = Some(hit.top_id);
                 } else if hit.planar {
                     face = Some((hit.solid_id, hit.face_index));
                 }
             }
-        } else if let Some(hit) = self.pattern_line_under(kind == PatKind::Path, orig, dir, x, y, w, h) {
+        } else if let Some(hit) = self.view().pattern_line_under(kind == PatKind::Path, orig, dir, x, y, w, h) {
             lines = hit.points.windows(2).map(|s| (s[0], s[1])).collect();
         }
-        self.hovered_top_id = top;
-        self.hover_sub = None::<HoverSub>;
+        self.exits.push(ArrangeExit::HoverTop(top));
+        self.exits.push(ArrangeExit::ClearHoverSub);
         if let Some(t) = self.pattern_tool_mut() {
             t.hover_face = face;
             t.hover_lines = lines;
         }
     }
 
+}
+
+impl ArrangeView<'_> {
     /// 即時預覽：各來源物體要多畫的複本變換。
     pub(crate) fn pattern_preview(&self) -> Vec<(String, Vec<DMat4>)> {
         let Some(t) = self.pattern_tool() else { return Vec::new() };
-        let Ok(matrices) = t.matrices(self.i18n()) else { return Vec::new() };
+        let Ok(matrices) = t.matrices(self.core.i18n) else { return Vec::new() };
         t.ids.iter().map(|id| (id.clone(), matrices.clone())).collect()
     }
 
+}
+
+impl ArrangeCtx<'_> {
     pub(crate) fn pattern_leave(&mut self) {
-        self.hovered_top_id = None;
+        self.exits.push(ArrangeExit::HoverTop(None));
         if let Some(t) = self.pattern_tool_mut() {
             t.hover_face = None;
             t.hover_lines.clear();
@@ -314,12 +330,14 @@ impl App {
     }
 
     pub(crate) fn pattern_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        let Some(t) = self.pattern_tool() else { return };
-        let kind = t.kind;
-        if t.ids.is_empty() {
-            if let Some(hit) = pick_scene_solid(orig, dir, &self.collect_solid_pick_targets()) {
-                *self.selection_mut() = vec![hit.top_id.clone()];
-                self.hovered_top_id = None;
+        let (kind, ids_empty) = match &*self.arrange {
+            Some(Arrange::Pattern(t)) => (t.kind, t.ids.is_empty()),
+            _ => return,
+        };
+        if ids_empty {
+            if let Some(hit) = pick_scene_solid(orig, dir, &self.core.solid_pick_targets()) {
+                self.exits.push(ArrangeExit::SetSelection(vec![hit.top_id.clone()]));
+                self.exits.push(ArrangeExit::HoverTop(None));
                 if let Some(t) = self.pattern_tool_mut() {
                     t.ids = vec![hit.top_id];
                 }
@@ -327,9 +345,9 @@ impl App {
             return;
         }
         if kind == PatKind::Mirror {
-            let hit = pick_scene_solid(orig, dir, &self.collect_solid_pick_targets());
+            let hit = pick_scene_solid(orig, dir, &self.core.solid_pick_targets());
             let Some(hit) = hit.filter(|h| h.planar) else {
-                self.set_err(self.tr("err.pattern.need_plane").to_owned());
+                self.set_err(self.core.i18n.t("err.pattern.need_plane").to_owned());
                 return;
             };
             if let Some(t) = self.pattern_tool_mut() {
@@ -339,9 +357,9 @@ impl App {
             }
             return;
         }
-        let Some(hit) = self.pattern_line_under(kind == PatKind::Path, orig, dir, x, y, w, h) else {
+        let Some(hit) = self.view().pattern_line_under(kind == PatKind::Path, orig, dir, x, y, w, h) else {
             if kind == PatKind::Path {
-                self.set_err(self.tr("err.pattern.need_path").to_owned());
+                self.set_err(self.core.i18n.t("err.pattern.need_path").to_owned());
             }
             return;
         };
@@ -351,7 +369,7 @@ impl App {
         }
         let Some((solid_id, edge_index)) = hit.edge else { return };
         let (straight, circle) = {
-            let targets = self.collect_solid_pick_targets();
+            let targets = self.core.solid_pick_targets();
             let Some(target) = targets.iter().find(|t| t.solid_id == solid_id) else { return };
             (
                 straight_edge_ends(target.mesh, edge_index, target.model),
@@ -362,19 +380,19 @@ impl App {
         if kind == PatKind::Circ {
             let axis = circle.map(|(c, n)| (p64(c), p64(n))).or_else(|| straight.map(|(a, b)| (p64(a), p64(b - a))));
             let Some(axis) = axis else {
-                self.set_err(self.tr("err.pattern.need_axis").to_owned());
+                self.set_err(self.core.i18n.t("err.pattern.need_axis").to_owned());
                 return;
             };
             t.axis = Some(axis);
         } else {
             let Some((a, b)) = straight else {
-                self.set_err(self.tr("err.pattern.need_line").to_owned());
+                self.set_err(self.core.i18n.t("err.pattern.need_line").to_owned());
                 return;
             };
             let d = (b - a).normalize().as_dvec3();
             match t.dirs.len() {
                 1 if d.dot(DVec3::from_array(t.dirs[0])).abs() > 0.999 => {
-                    self.set_err(self.tr("err.pattern.dir_same").to_owned());
+                    self.set_err(self.core.i18n.t("err.pattern.dir_same").to_owned());
                     return;
                 }
                 1 => t.dirs.push(d.to_array()),
@@ -388,11 +406,14 @@ impl App {
     /// 路徑起點取離來源物體較近的那一端。
     fn pattern_set_path(&mut self, mut points: Vec<Vec3>) {
         if points.len() < 2 {
-            self.set_err(self.tr("err.pattern.path_short").to_owned());
+            self.set_err(self.core.i18n.t("err.pattern.path_short").to_owned());
             return;
         }
-        let Some(ids) = self.pattern_tool().map(|t| t.ids.clone()) else { return };
-        if let Some(b) = self.bbox_for_ids(Some(&ids)) {
+        let ids = match &*self.arrange {
+            Some(Arrange::Pattern(t)) => t.ids.clone(),
+            _ => return,
+        };
+        if let Some(b) = self.core.bbox_for_ids(Some(&ids)) {
             let c = ((DVec3::from_array(b.min) + DVec3::from_array(b.max)) * 0.5).as_vec3();
             if points[points.len() - 1].distance(c) < points[0].distance(c) {
                 points.reverse();
@@ -419,29 +440,35 @@ impl App {
     }
 
     pub(crate) fn pattern_commit(&mut self) {
-        let Some(t) = self.pattern_tool() else { return };
-        match t.matrices(self.i18n()) {
-            Ok(m) if m.is_empty() => self.set_err(self.tr("err.pattern.count_min").to_owned()),
+        let (result, ids, spec, missing) = match &*self.arrange {
+            Some(Arrange::Pattern(t)) => (t.matrices(self.core.i18n), t.ids.clone(), t.spec(), t.missing_key()),
+            _ => return,
+        };
+        match result {
+            Ok(m) if m.is_empty() => self.set_err(self.core.i18n.t("err.pattern.count_min").to_owned()),
             Ok(_) => {
-                let (ids, Some(pattern)) = (t.ids.clone(), t.spec()) else { return };
-                self.arrange = None;
+                let Some(pattern) = spec else { return };
+                *self.arrange = None;
                 self.exec(Command::Pattern { ids, pattern });
             }
-            Err(_) if t.spec().is_none() || t.ids.is_empty() => {
-                let msg = self.tr(t.missing_key()).to_owned();
+            Err(_) if spec.is_none() || ids.is_empty() => {
+                let msg = self.core.i18n.t(missing).to_owned();
                 self.set_err(msg);
             }
             Err(e) => self.set_err(e),
         }
     }
 
+}
+
+impl ArrangeView<'_> {
     pub(crate) fn pattern_overlays(&self, faces: &mut Vec<FaceHighlight>, lines: &mut Vec<ThickLineSegment>) {
         let Some(t) = self.pattern_tool() else { return };
         let mut face = |pick: &Option<(String, u32)>, color: [f32; 4]| {
             if let Some((id, f)) = pick
-                && let Some(SceneNode::Solid(sol)) = self.doc().find(id)
-                && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
-                && let Some(world) = self.doc().world_of(id)
+                && let Some(SceneNode::Solid(sol)) = self.core.doc.find(id)
+                && let Some(dm) = self.core.meshes.get(&geom_key(&sol.geom))
+                && let Some(world) = self.core.doc.world_of(id)
             {
                 let tris = face_triangle_positions(dm, &[*f], world.as_mat4());
                 if !tris.is_empty() {
@@ -463,7 +490,7 @@ impl App {
             }
         }
         // 方向箭桿：自來源中心沿各方向畫出一個間距
-        if let Some(b) = self.bbox_for_ids(Some(&t.ids)) {
+        if let Some(b) = self.core.bbox_for_ids(Some(&t.ids)) {
             let c = ((DVec3::from_array(b.min) + DVec3::from_array(b.max)) * 0.5).as_vec3();
             for (k, d) in t.dirs.iter().enumerate() {
                 line(c, c + v(*d) * t.vals[k * 2] as f32, PICKED_LINE, 2.4);
@@ -474,18 +501,24 @@ impl App {
         }
     }
 
+}
+
+impl ArrangeCtx<'_> {
     pub(crate) fn pattern_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
-        let preview = self.pattern_tool().map(|t| t.matrices(self.i18n()));
-        let unit = self.unit();
-        let unit_rev = self.unit_rev();
+        let preview = match &*self.arrange {
+            Some(Arrange::Pattern(t)) => Some(t.matrices(self.core.i18n)),
+            _ => None,
+        };
+        let unit = self.core.unit;
+        let unit_rev = self.core.unit_rev;
         let mut t = match self.arrange.take() {
             Some(Arrange::Pattern(t)) => t,
             other => {
-                self.arrange = other;
+                *self.arrange = other;
                 return;
             }
         };
-        let i18n = self.i18n();
+        let i18n = self.core.i18n;
         if t.unit_rev != unit_rev {
             t.unit_rev = unit_rev;
             for (i, (_, u)) in t.fields().iter().enumerate() {
@@ -552,7 +585,7 @@ impl App {
         if close {
             // 工具已 take 出來，丟棄即關閉
         } else {
-            self.arrange = Some(Arrange::Pattern(t));
+            *self.arrange = Some(Arrange::Pattern(t));
             if commit {
                 self.pattern_commit();
             }

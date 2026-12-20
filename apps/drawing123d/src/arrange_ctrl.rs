@@ -5,20 +5,22 @@ use crate::chrome::floating_frame;
 use crate::measure_ctrl::MeasureTool;
 use crate::mesh_ctrl::MeshTool;
 use crate::nurbs_ctrl::NurbsTool;
+use crate::anim_ctrl::AnimState;
 use crate::pattern_ctrl::PatternTool;
 use crate::resize_ctrl::ResizeTool;
-use crate::{App, HoverSub};
-use doc::SceneNode;
+use doc::{Doc, SceneNode};
 use egui::{vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText};
 use geom::align::{combined_box, is_aligned, AlignHandle, AlignMode};
-use geom::{geom_key, BBox};
+use geom::{geom_key, BBox, DisplayMesh, LengthUnit};
 use glam::{DVec3, Vec3};
+use i18n::I18n;
 use session::Command;
+use std::collections::HashMap;
 use ui_kit::icons::Icons;
 use viewport::align::{handle_segment, pick_handle, stem_length};
 use viewport::facesnap::{FaceSnapKind, FaceSnapPoint};
 use viewport::subpick::{face_triangle_positions, pick_scene_solid};
-use viewport::PickHit;
+use viewport::{Camera, PickHit};
 use viewport_egui::{FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment};
 
 const TITLE: Color32 = Color32::from_rgb(29, 79, 148);
@@ -55,6 +57,103 @@ pub(crate) enum Arrange {
     Nurbs(Box<NurbsTool>),
 }
 
+/// arrange／pattern／resize 共用唯讀核心：文件、選取、翻譯、單位與
+/// 顯示材料（相機、網格、動畫姿態）由 adapter 蒸餾，領域模組
+/// 不碰 App 其他欄位。
+#[derive(Clone, Copy)]
+pub(crate) struct ArrangeCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) selection: &'a [String],
+    pub(crate) i18n: &'a I18n,
+    pub(crate) unit: LengthUnit,
+    pub(crate) unit_rev: u64,
+    pub(crate) doc_rev: u64,
+    pub(crate) camera: &'a Camera,
+    pub(crate) meshes: &'a HashMap<String, DisplayMesh>,
+    pub(crate) anim: &'a AnimState,
+    pub(crate) explode_percent: f64,
+    pub(crate) last_mesh_key: &'a HashMap<String, String>,
+    pub(crate) snap_enabled: bool,
+    pub(crate) snap_step: f64,
+    /// 草圖／特徵／放置／武裝工具進行中（sync_arrange 據此關閉工具）。
+    pub(crate) session_active: bool,
+}
+
+impl ArrangeCore<'_> {
+    pub(crate) fn bbox_for_ids(&self, only_ids: Option<&[String]>) -> Option<BBox> {
+        crate::app::display::bbox_for_ids(self.doc, self.anim, self.explode_percent, self.core.meshes, only_ids)
+    }
+
+    pub(crate) fn solid_pick_targets(&self) -> Vec<viewport::subpick::SolidPickTarget<'_>> {
+        crate::app::display::solid_pick_targets(self.doc, self.anim, self.explode_percent, self.core.meshes)
+    }
+
+    pub(crate) fn face_snap_for_hit(&self, hit: &PickHit, x: f32, y: f32, w: f32, h: f32) -> Option<FaceSnapPoint> {
+        crate::face_snap::face_snap_for_hit(
+            self.doc,
+            self.anim,
+            self.explode_percent,
+            self.core.meshes,
+            self.last_mesh_key,
+            self.core.camera,
+            hit,
+            x,
+            y,
+            w,
+            h,
+        )
+    }
+}
+
+/// 唯讀檢視：預覽、疊圖、提示文字；&self 入口由 adapter 組。
+pub(crate) struct ArrangeView<'a> {
+    pub(crate) arrange: &'a Option<Arrange>,
+    pub(crate) core: ArrangeCore<'a>,
+}
+
+/// 寫入 context：arrange 狀態三工具共用（Pattern／Resize 是 Arrange
+/// 的變體），跨域效果走 ArrangeExit 出口佇列由 adapter 依序執行。
+pub(crate) struct ArrangeCtx<'a> {
+    pub(crate) arrange: &'a mut Option<Arrange>,
+    pub(crate) core: ArrangeCore<'a>,
+    pub(crate) exits: &'a mut Vec<ArrangeExit>,
+}
+
+impl ArrangeCtx<'_> {
+    pub(crate) fn view(&self) -> ArrangeView<'_> {
+        ArrangeView { arrange: self.arrange, core: self.core }
+    }
+
+    fn set_ok(&mut self, msg: String) {
+        self.exits.push(ArrangeExit::SetOk(msg));
+    }
+
+    fn set_err(&mut self, msg: String) {
+        self.exits.push(ArrangeExit::SetErr(msg));
+    }
+
+    fn exec(&mut self, cmd: Command) {
+        self.exits.push(ArrangeExit::Exec(cmd));
+    }
+}
+
+/// 跨域出口：adapter 依序執行，順序與解耦前相同。
+pub(crate) enum ArrangeExit {
+    SetOk(String),
+    SetErr(String),
+    Exec(Command),
+    /// exec 後狀態非錯誤才顯示訊息（智慧縮放確認）。
+    ExecThenOk(Command, String),
+    /// 進入工具：adapter 清跨域 session 後設 arrange（原 enter_arrange）。
+    Enter(Arrange),
+    /// hovered_top_id 與 hover_sub 一起清。
+    ClearHover,
+    HoverTop(Option<String>),
+    ClearHoverSub,
+    FaceSnapHover(Option<FaceSnapPoint>),
+    SetSelection(Vec<String>),
+}
+
 fn v64(v: Vec3) -> [f64; 3] {
     v.as_dvec3().to_array()
 }
@@ -86,15 +185,15 @@ fn button_text(h: AlignHandle) -> &'static str {
     }
 }
 
-impl App {
+impl ArrangeView<'_> {
     /// 參與對齊的物體與其世界外框。除了實體，草圖與 2D 面（矩形面等）也以世界外框參與，
     /// 所以面和實體、面和面都能做邊緣或中心對齊；群組取底下實體與草圖的聯集。
     fn align_items(&self) -> Vec<(String, BBox)> {
-        self.selection()
+        self.core.selection
             .iter()
             .filter_map(|id| {
-                let solid = self.bbox_for_ids(Some(std::slice::from_ref(id)));
-                let sketch = self.doc().sketch_world_bbox(id);
+                let solid = self.core.bbox_for_ids(Some(std::slice::from_ref(id)));
+                let sketch = self.core.doc.sketch_world_bbox(id);
                 combined_box(solid.iter().chain(sketch.iter())).map(|b| (id.clone(), b))
             })
             .collect()
@@ -120,98 +219,88 @@ impl App {
             .collect()
     }
 
+}
+
+impl ArrangeCtx<'_> {
     pub(crate) fn toggle_align(&mut self) {
-        if matches!(self.arrange, Some(Arrange::Align { .. })) {
-            self.arrange = None;
+        if matches!(*self.arrange, Some(Arrange::Align { .. })) {
+            *self.arrange = None;
             return;
         }
-        if self.align_items().len() < 2 {
-            self.arrange = None;
-            self.set_err(self.tr("err.arrange.align_need_two").to_owned());
+        if self.view().align_items().len() < 2 {
+            *self.arrange = None;
+            self.set_err(self.core.i18n.t("err.arrange.align_need_two").to_owned());
             return;
         }
-        self.enter_arrange(Arrange::Align { dot: None, button: None });
+        self.exits.push(ArrangeExit::Enter(Arrange::Align { dot: None, button: None }));
     }
 
     pub(crate) fn toggle_snap_face(&mut self) {
-        if matches!(self.arrange, Some(Arrange::Snap { .. })) {
-            self.arrange = None;
+        if matches!(*self.arrange, Some(Arrange::Snap { .. })) {
+            *self.arrange = None;
             return;
         }
-        let mut tops: Vec<&str> = self.doc().flatten(false).iter().map(|f| f.top_id).collect();
+        let mut tops: Vec<&str> = self.core.doc.flatten(false).iter().map(|f| f.top_id).collect();
         tops.dedup();
         if tops.len() < 2 {
-            self.arrange = None;
-            self.set_err(self.tr("err.arrange.snap_need_two").to_owned());
+            *self.arrange = None;
+            self.set_err(self.core.i18n.t("err.arrange.snap_need_two").to_owned());
             return;
         }
-        self.enter_arrange(Arrange::Snap { source: None, hover: None });
+        self.exits.push(ArrangeExit::Enter(Arrange::Snap { source: None, hover: None }));
     }
 
-    pub(crate) fn enter_arrange(&mut self, tool: Arrange) {
-        self.sketch_session = None;
-        self.feature_session = None;
-        self.feature_preview = None;
-        self.pending_verify = None;
-        self.sub_sel = None;
-        self.hover_sub = None;
-        self.hovered_top_id = None;
-        self.gizmo.cancel();
-        self.gizmo.prompt = None;
-        self.chrome.nav = None;
-        self.arrange = Some(tool);
-    }
 
-    /// 每幀檢查工具是否仍然成立。
+    /// 每幀檢查工具是否仍然成立（nurbs 預覽同步在 adapter 先跑）。
     pub(crate) fn sync_arrange(&mut self) {
-        // 先清預覽網格：工具已關閉時，這一幀就不再需要它們
-        self.nurbs_gc();
-        self.nurbs_sync();
         if self.arrange.is_none() {
             return;
         }
-        if self.sketch_session.is_some() || self.feature_session.is_some() || self.panels.place.is_some() || self.input.armed.is_some() {
-            self.arrange = None;
+        if self.core.session_active {
+            *self.arrange = None;
             return;
         }
-        let enough = self.align_items().len() >= 2;
+        let enough = self.view().align_items().len() >= 2;
         // 智慧縮放只針對開始時的那個物體；模型或選取改變就放棄預覽
-        if let Some(Arrange::Resize(t)) = &self.arrange
-            && (t.rev != self.doc_rev || *self.selection() != std::slice::from_ref(&t.id))
+        if let Some(Arrange::Resize(t)) = &*self.arrange
+            && (t.rev != self.core.doc_rev || self.core.selection != std::slice::from_ref(&t.id))
         {
-            self.arrange = None;
+            *self.arrange = None;
             return;
         }
         // 轉換結果只對開始時的模型與選取有效
-        if let Some(Arrange::Mesh(t)) = &self.arrange
-            && (t.rev != self.doc_rev || *self.selection() != t.selection)
+        if let Some(Arrange::Mesh(t)) = &*self.arrange
+            && (t.rev != self.core.doc_rev || self.core.selection != t.selection.as_slice())
         {
-            self.arrange = None;
+            *self.arrange = None;
             return;
         }
         // 自由曲面的預覽只對開始時的文件與選取有效
-        if let Some(Arrange::Nurbs(t)) = &self.arrange
-            && (t.rev != self.doc_rev || *self.selection() != t.selection)
+        if let Some(Arrange::Nurbs(t)) = &*self.arrange
+            && (t.rev != self.core.doc_rev || self.core.selection != t.selection.as_slice())
         {
-            self.arrange = None;
+            *self.arrange = None;
             return;
         }
         // 模型改變（例如復原）後，先前點到的邊與面可能已失效
-        if let Some(Arrange::Pattern(t)) = &self.arrange
-            && (t.rev != self.doc_rev || t.ids().iter().any(|id| self.doc().get(id).is_none()))
+        if let Some(Arrange::Pattern(t)) = &*self.arrange
+            && (t.rev != self.core.doc_rev || t.ids().iter().any(|id| self.core.doc.get(id).is_none()))
         {
-            self.arrange = None;
+            *self.arrange = None;
             return;
         }
-        let rev = self.doc_rev;
-        match &mut self.arrange {
-            Some(Arrange::Align { .. }) if !enough => self.arrange = None,
+        let rev = self.core.doc_rev;
+        match &mut *self.arrange {
+            Some(Arrange::Align { .. }) if !enough => *self.arrange = None,
             // 模型改變（例如復原）後，先前點到的面可能已失效
             Some(Arrange::Snap { source, .. }) if source.as_ref().is_some_and(|s| s.rev != rev) => *source = None,
             _ => {}
         }
     }
 
+}
+
+impl ArrangeView<'_> {
     /// 貼齊時的端點拾取（邊的端點，例如方塊的角、圓錐的尖端）；第二步同樣忽略來源物體本身。
     /// 端點在實體背面、被前面的表面擋住時不算，避免點到看不見的角。
     fn pick_snap_vertex(&self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) -> Option<viewport::subpick::VertexPick> {
@@ -220,11 +309,11 @@ impl App {
             _ => None,
         };
         let dir = dir.normalize_or_zero();
-        let mut targets = self.collect_solid_pick_targets();
+        let mut targets = self.core.solid_pick_targets();
         // 先用全部物體找出游標射線最前面的表面，當作遮擋的依據
         let front = pick_scene_solid(orig, dir, &targets).map(|p| (p.point - orig).dot(dir));
         targets.retain(|t| Some(t.top_id) != skip);
-        let v = viewport::subpick::pick_vertex(&self.camera, w, h, x, y, &targets, 10.0)?;
+        let v = viewport::subpick::pick_vertex(&self.core.camera, w, h, x, y, &targets, 10.0)?;
         if let Some(front) = front {
             let depth = (v.point - orig).dot(dir);
             if depth > front + (0.02 * front.abs()).max(0.5) {
@@ -240,7 +329,7 @@ impl App {
             Some(Arrange::Snap { source: Some(s), .. }) => Some(s.top_id.as_str()),
             _ => None,
         };
-        let mut targets = self.collect_solid_pick_targets();
+        let mut targets = self.core.solid_pick_targets();
         targets.retain(|t| Some(t.top_id) != skip);
         let mut hit = pick_scene_solid(orig, dir, &targets)?;
         // 曲面（球、圓柱側面）的面法向只是單一三角形的方向，貼齊會偏位置，改用平滑法向
@@ -253,62 +342,50 @@ impl App {
         Some(hit)
     }
 
+}
+
+impl ArrangeCtx<'_> {
+    /// 對齊／貼齊（與無工具、自由曲面）的懸停；Pattern／Measure／
+    /// Resize／Mesh 由 adapter 先分派。
     pub(crate) fn arrange_hover(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        if matches!(self.arrange, Some(Arrange::Pattern(_))) {
-            self.pattern_hover(orig, dir, x, y, w, h);
-            return;
-        }
-        if matches!(self.arrange, Some(Arrange::Measure(_))) {
-            self.measure_hover(orig, dir, x, y, w, h);
-            return;
-        }
-        if matches!(self.arrange, Some(Arrange::Resize(_))) {
-            self.resize_hover(x, y, w, h);
-            return;
-        }
-        if matches!(self.arrange, Some(Arrange::Mesh(_))) {
-            self.hovered_top_id = None;
-            self.hover_sub = None;
-            return;
-        }
-        self.hovered_top_id = None;
-        self.hover_sub = None::<HoverSub>;
-        let dot_hit = match &self.arrange {
+        self.exits.push(ArrangeExit::ClearHover);
+        let dot_hit = match &*self.arrange {
             Some(Arrange::Align { .. }) => {
-                combined_box(self.align_items().iter().map(|(_, b)| b)).and_then(|total| pick_handle(&self.camera, w, h, x, y, &total))
+                combined_box(self.view().align_items().iter().map(|(_, b)| b)).and_then(|total| pick_handle(self.core.camera, w, h, x, y, &total))
             }
             _ => None,
         };
-        let snap_vertex = if matches!(self.arrange, Some(Arrange::Snap { .. })) {
-            self.pick_snap_vertex(orig, dir, x, y, w, h)
+        let snap_vertex = if matches!(*self.arrange, Some(Arrange::Snap { .. })) {
+            self.view().pick_snap_vertex(orig, dir, x, y, w, h)
         } else {
             None
         };
-        let face_hit = match &self.arrange {
+        let face_hit = match &*self.arrange {
             Some(Arrange::Snap { .. }) => {
                 if let Some(v) = snap_vertex {
                     // 游標靠近端點時，端點優先：標出端點，不再標面
-                    self.face_snap_hover = Some(FaceSnapPoint { kind: FaceSnapKind::Corner, point: v.point });
+                    self.exits.push(ArrangeExit::FaceSnapHover(Some(FaceSnapPoint { kind: FaceSnapKind::Corner, point: v.point })));
                     None
                 } else {
-                    let hit = self.pick_snap_face(orig, dir);
+                    let hit = self.view().pick_snap_face(orig, dir);
                     // 面貼齊也吸附面的特徵點；附近沒有特徵點時標在面中心（點擊時的預設位置）
-                    let curved_source = matches!(&self.arrange, Some(Arrange::Snap { source: Some(s), .. }) if !s.planar);
-                    self.face_snap_hover = hit.as_ref().and_then(|p| {
+                    let curved_source = matches!(&*self.arrange, Some(Arrange::Snap { source: Some(s), .. }) if !s.planar);
+                    let snap = hit.as_ref().and_then(|p| {
                         if curved_source && p.planar {
                             // 曲面貼到平面：和 123D Design 一樣，預設圓體底部對到矩形面的中心
                             return Some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center });
                         }
-                        self.face_snap_for_hit(p, x, y, w, h).or_else(|| {
+                        self.core.face_snap_for_hit(p, x, y, w, h).or_else(|| {
                             p.planar.then_some(FaceSnapPoint { kind: FaceSnapKind::Center, point: p.face_center })
                         })
                     });
+                    self.exits.push(ArrangeExit::FaceSnapHover(snap));
                     hit.map(|p| (p.solid_id, p.face_index))
                 }
             }
             _ => None,
         };
-        match &mut self.arrange {
+        match &mut *self.arrange {
             Some(Arrange::Align { dot, .. }) => *dot = dot_hit,
             Some(Arrange::Snap { hover, .. }) => *hover = face_hit,
             Some(Arrange::Pattern(_) | Arrange::Measure(_) | Arrange::Resize(_) | Arrange::Mesh(_) | Arrange::Nurbs(_)) | None => {}
@@ -316,7 +393,7 @@ impl App {
     }
 
     pub(crate) fn arrange_leave(&mut self) {
-        match &mut self.arrange {
+        match &mut *self.arrange {
             Some(Arrange::Align { dot, .. }) => *dot = None,
             Some(Arrange::Snap { hover, .. }) => *hover = None,
             Some(Arrange::Pattern(_)) => self.pattern_leave(),
@@ -326,59 +403,56 @@ impl App {
         }
     }
 
+    /// 對齊／貼齊的點擊；Pattern／Measure／Nurbs 由 adapter 先分派，
+    /// Resize／Mesh 點其他地方不中斷（確認、取消或 Esc 才離開）。
     pub(crate) fn arrange_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        match &self.arrange {
+        match &*self.arrange {
             Some(Arrange::Align { .. }) => {
-                let items = self.align_items();
-                let hit = combined_box(items.iter().map(|(_, b)| b)).and_then(|total| pick_handle(&self.camera, w, h, x, y, &total));
+                let items = self.view().align_items();
+                let hit = combined_box(items.iter().map(|(_, b)| b)).and_then(|total| pick_handle(self.core.camera, w, h, x, y, &total));
                 match hit {
                     Some(handle) => self.align_commit(handle),
-                    None => self.arrange = None,
+                    None => *self.arrange = None,
                 }
             }
             Some(Arrange::Snap { .. }) => self.snap_click(orig, dir, x, y, w, h),
-            Some(Arrange::Pattern(_)) => self.pattern_click(orig, dir, x, y, w, h),
-            Some(Arrange::Measure(_)) => self.measure_click(orig, dir, x, y, w, h),
-            // 點其他地方不中斷智慧縮放（確認、取消或 Esc 才離開）
-            Some(Arrange::Resize(_) | Arrange::Mesh(_)) => {}
-            Some(Arrange::Nurbs(_)) => self.nurbs_click(x, y, w, h),
-            None => {}
+            _ => {}
         }
     }
 
     fn align_commit(&mut self, handle: AlignHandle) {
-        if let Some(Arrange::Align { dot, button }) = &mut self.arrange {
+        if let Some(Arrange::Align { dot, button }) = &mut *self.arrange {
             (*dot, *button) = (None, None);
         }
-        let items = self.align_items();
+        let items = self.view().align_items();
         self.exec(Command::Align { items, handle });
     }
 
     pub(crate) fn snap_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        let vtx = self.pick_snap_vertex(orig, dir, x, y, w, h);
-        let hit = self.pick_snap_face(orig, dir);
+        let vtx = self.view().pick_snap_vertex(orig, dir, x, y, w, h);
+        let hit = self.view().pick_snap_face(orig, dir);
         // 平面：吸到游標附近的特徵點，附近沒有就取面中心；曲面取點到的位置
         // 來源是曲面（球等）而目標是平面時，一律疊在目標面中心（圓體最低點對矩形面中心），不吸到邊或角
-        let curved_source = matches!(&self.arrange, Some(Arrange::Snap { source: Some(s), .. }) if !s.planar);
+        let curved_source = matches!(&*self.arrange, Some(Arrange::Snap { source: Some(s), .. }) if !s.planar);
         let snapped = hit.as_ref().map(|p| {
             if curved_source && p.planar {
                 return p.face_center;
             }
-            match self.face_snap_for_hit(p, x, y, w, h) {
+            match self.core.face_snap_for_hit(p, x, y, w, h) {
                 Some(s) => s.point,
                 None if p.planar => p.face_center,
                 None => p.point,
             }
         });
         let curved_anchor = hit.as_ref().filter(|p| !p.planar).and_then(|p| {
-            let targets = self.collect_solid_pick_targets();
+            let targets = self.core.solid_pick_targets();
             let t = targets.iter().find(|t| t.solid_id == p.solid_id && t.top_id == p.top_id)?;
             viewport::subpick::curved_contact_anchor(t.mesh, p.face_index, t.model, p.normal)
         });
         let curved_normal = curved_anchor.map(|(_, n)| n);
         let curved_anchor = curved_anchor.map(|(a, _)| a);
-        let rev = self.doc_rev;
-        let Some(Arrange::Snap { source, .. }) = &mut self.arrange else { return };
+        let rev = self.core.doc_rev;
+        let Some(Arrange::Snap { source, .. }) = &mut *self.arrange else { return };
         let Some(src) = source else {
             if let Some(v) = vtx {
                 *source = Some(SnapSource {
@@ -391,7 +465,7 @@ impl App {
                     vertex: true,
                     rev,
                 });
-                self.set_ok(self.tr("msg.arrange.snap_source_picked").to_owned());
+                self.set_ok(self.core.i18n.t("msg.arrange.snap_source_picked").to_owned());
                 return;
             }
             if let Some(p) = hit {
@@ -407,7 +481,7 @@ impl App {
                     vertex: false,
                     rev,
                 });
-                self.set_ok(self.tr("msg.arrange.snap_source_picked").to_owned());
+                self.set_ok(self.core.i18n.t("msg.arrange.snap_source_picked").to_owned());
             }
             return;
         };
@@ -418,17 +492,17 @@ impl App {
                 (Some(v), _) => v64(v.point),
                 (None, Some(p)) => v64(snapped.unwrap_or(p.point)),
                 (None, None) => {
-                    self.set_err(self.tr("err.arrange.snap_need_other").to_owned());
+                    self.set_err(self.core.i18n.t("err.arrange.snap_need_other").to_owned());
                     return;
                 }
             };
             let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-            self.arrange = None;
+            *self.arrange = None;
             self.exec(Command::Translate { ids: vec![top_id], delta });
             return;
         }
         let Some(p) = hit else {
-            self.set_err(self.tr("err.arrange.snap_need_other").to_owned());
+            self.set_err(self.core.i18n.t("err.arrange.snap_need_other").to_owned());
             return;
         };
         let cmd = Command::SnapFace {
@@ -439,10 +513,13 @@ impl App {
             to_point: v64(curved_anchor.unwrap_or_else(|| snapped.unwrap_or(p.point))),
             to_normal: v64(curved_normal.unwrap_or(p.normal)),
         };
-        self.arrange = None;
+        *self.arrange = None;
         self.exec(cmd);
     }
 
+}
+
+impl ArrangeView<'_> {
     pub(crate) fn arrange_overlays(
         &self,
         vp_h: f32,
@@ -457,7 +534,7 @@ impl App {
                 let boxes: Vec<BBox> = items.iter().map(|(_, b)| *b).collect();
                 let Some(total) = combined_box(&boxes) else { return };
                 let hovered = self.align_hovered();
-                let stem = stem_length(&self.camera, &total, vp_h);
+                let stem = stem_length(&self.core.camera, &total, vp_h);
                 let (lo, hi) = (DVec3::from_array(total.min).as_vec3(), DVec3::from_array(total.max).as_vec3());
                 let z = lo.z + 0.05;
                 let mid = (lo + hi) * 0.5;
@@ -503,9 +580,9 @@ impl App {
             }
             Some(Arrange::Snap { source, hover }) => {
                 let mut face = |solid_id: &str, face: u32, color: [f32; 4]| {
-                    if let Some(SceneNode::Solid(sol)) = self.doc().find(solid_id)
-                        && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
-                        && let Some(world) = self.doc().world_of(solid_id)
+                    if let Some(SceneNode::Solid(sol)) = self.core.doc.find(solid_id)
+                        && let Some(dm) = self.core.meshes.get(&geom_key(&sol.geom))
+                        && let Some(world) = self.core.doc.world_of(solid_id)
                     {
                         let tris = face_triangle_positions(dm, &[face], world.as_mat4());
                         if !tris.is_empty() {
@@ -526,9 +603,9 @@ impl App {
                 }
             }
             Some(Arrange::Pattern(_)) => self.pattern_overlays(faces, lines),
-            // 量測預覽與永久標註一起在 annotation_overlays 畫
-            Some(Arrange::Measure(_) | Arrange::Mesh(_)) | None => {}
-            Some(Arrange::Nurbs(t)) => self.nurbs_overlays(t, lines, points),
+            // 量測預覽與永久標註一起在 annotation_overlays 畫；
+            // 自由曲面疊圖由 adapter 分派（nurbs 域尚未解耦）
+            Some(Arrange::Measure(_) | Arrange::Mesh(_) | Arrange::Nurbs(_)) | None => {}
             Some(Arrange::Resize(_)) => self.resize_overlays(vp_h, lines, points),
         }
     }
@@ -537,53 +614,45 @@ impl App {
         Some(match self.arrange.as_ref()? {
             Arrange::Align { .. } => match self.align_hovered() {
                 Some(h) => AlignHandle::label(h),
-                None => self.tr("panel.arrange.align_cursor"),
+                None => self.core.i18n.t("panel.arrange.align_cursor"),
             },
-            Arrange::Snap { source: None, .. } => self.tr("panel.arrange.snap_cursor_source"),
-            Arrange::Snap { .. } => self.tr("panel.arrange.snap_cursor_target"),
-            Arrange::Pattern(t) => self.tr(t.hint_key()),
-            Arrange::Measure(t) => t.cursor_hint(self.i18n()),
-            Arrange::Resize(t) => self.tr(App::resize_cursor_hint(t)),
-            Arrange::Mesh(_) | Arrange::Nurbs(_) => return None,
+            Arrange::Snap { source: None, .. } => self.core.i18n.t("panel.arrange.snap_cursor_source"),
+            Arrange::Snap { .. } => self.core.i18n.t("panel.arrange.snap_cursor_target"),
+            Arrange::Pattern(t) => self.core.i18n.t(t.hint_key()),
+            Arrange::Resize(t) => self.core.i18n.t(ArrangeView::resize_cursor_hint(t)),
+            // Measure／Mesh 提示由 adapter 分派（該域尚未解耦）
+            Arrange::Measure(_) | Arrange::Mesh(_) | Arrange::Nurbs(_) => return None,
         })
     }
 
     pub(crate) fn arrange_status_hint(&self) -> Option<&str> {
         Some(match self.arrange.as_ref()? {
-            Arrange::Align { .. } => self.tr("panel.arrange.status_align"),
-            Arrange::Snap { source: None, .. } => self.tr("panel.arrange.status_snap_source"),
-            Arrange::Snap { .. } => self.tr("panel.arrange.status_snap_target"),
-            Arrange::Pattern(t) => self.tr(t.hint_key()),
-            Arrange::Measure(t) => t.status_hint(self.i18n()),
-            Arrange::Resize(t) => self.tr(if t.is_sketch() { "panel.resize.sketch_status" } else { "panel.resize.status" }),
-            Arrange::Mesh(t) => t.status_hint(self.i18n()),
-            // 提示放在面板裡，不在狀態列重複顯示
-            Arrange::Nurbs(_) => return None,
+            Arrange::Align { .. } => self.core.i18n.t("panel.arrange.status_align"),
+            Arrange::Snap { source: None, .. } => self.core.i18n.t("panel.arrange.status_snap_source"),
+            Arrange::Snap { .. } => self.core.i18n.t("panel.arrange.status_snap_target"),
+            Arrange::Pattern(t) => self.core.i18n.t(t.hint_key()),
+            Arrange::Resize(t) => self.core.i18n.t(if t.is_sketch() { "panel.resize.sketch_status" } else { "panel.resize.status" }),
+            // Measure／Mesh 提示由 adapter 分派（該域尚未解耦）；
+            // 自由曲面提示放在面板裡，不在狀態列重複顯示
+            Arrange::Measure(_) | Arrange::Mesh(_) | Arrange::Nurbs(_) => return None,
         })
     }
 
+}
+
+impl ArrangeCtx<'_> {
+    /// 對齊／貼齊／陣列／智慧縮放面板；Nurbs／Measure／Mesh
+    /// 由 adapter 先分派。
     pub(crate) fn arrange_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
-        if matches!(self.arrange, Some(Arrange::Nurbs(_))) {
-            self.nurbs_panel_ui(ctx, icons, stage);
-            return;
-        }
-        if matches!(self.arrange, Some(Arrange::Pattern(_))) {
+        if matches!(*self.arrange, Some(Arrange::Pattern(_))) {
             self.pattern_panel_ui(ctx, icons, stage);
             return;
         }
-        if matches!(self.arrange, Some(Arrange::Measure(_))) {
-            self.measure_panel_ui(ctx, icons, stage);
-            return;
-        }
-        if matches!(self.arrange, Some(Arrange::Resize(_))) {
+        if matches!(*self.arrange, Some(Arrange::Resize(_))) {
             self.resize_panel_ui(ctx, icons, stage);
             return;
         }
-        if matches!(self.arrange, Some(Arrange::Mesh(_))) {
-            self.mesh_panel_ui(ctx, icons, stage);
-            return;
-        }
-        let Some(tool) = &self.arrange else { return };
+        let Some(tool) = &*self.arrange else { return };
         let (icon, title) = match tool {
             Arrange::Align { .. } => ("align", "tool.align.label"),
             Arrange::Snap { .. } => ("snap", "tool.snap.label"),
@@ -597,7 +666,7 @@ impl App {
             }),
             Arrange::Align { .. } | Arrange::Pattern(_) | Arrange::Measure(_) | Arrange::Resize(_) | Arrange::Mesh(_) | Arrange::Nurbs(_) => None,
         };
-        let boxes: Vec<BBox> = self.align_items().into_iter().map(|(_, b)| b).collect();
+        let boxes: Vec<BBox> = self.view().align_items().into_iter().map(|(_, b)| b).collect();
         let (mut hovered, mut clicked, mut close) = (None, None, false);
         egui::Area::new(Id::unique("arrange_panel"))
             .order(Order::Middle)
@@ -609,10 +678,10 @@ impl App {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
                         icons.paint(ui, r, icon, 1.0);
-                        ui.label(RichText::new(self.tr(title)).strong().color(TITLE));
+                        ui.label(RichText::new(self.core.i18n.t(title)).strong().color(TITLE));
                         if let Some(text) = stage_hint {
-                            ui.label(self.tr(text));
-                            close = ui.button(self.tr("panel.button.cancel")).clicked();
+                            ui.label(self.core.i18n.t(text));
+                            close = ui.button(self.core.i18n.t("panel.button.cancel")).clicked();
                             return;
                         }
                         for h in AlignHandle::all() {
@@ -621,8 +690,8 @@ impl App {
                                 ui.label(["X", "Y", "Z"][h.axis]);
                             }
                             let done = is_aligned(&boxes, h);
-                            let r = ui.add_enabled(!done, egui::Button::new(self.tr(button_text(h))).min_size(vec2(28.0, 24.0)));
-                            let r = r.on_hover_text(self.tr(hint_key(h))).on_disabled_hover_text(self.tr("panel.arrange.aligned_already"));
+                            let r = ui.add_enabled(!done, egui::Button::new(self.core.i18n.t(button_text(h))).min_size(vec2(28.0, 24.0)));
+                            let r = r.on_hover_text(self.core.i18n.t(hint_key(h))).on_disabled_hover_text(self.core.i18n.t("panel.arrange.aligned_already"));
                             if r.hovered() && !done {
                                 hovered = Some(h);
                             }
@@ -631,19 +700,19 @@ impl App {
                             }
                         }
                         ui.add_space(6.0);
-                        ui.label(RichText::new(self.tr("panel.arrange.click_dots")).size(12.0).weak());
-                        close = ui.button(self.tr("panel.arrange.done")).clicked();
+                        ui.label(RichText::new(self.core.i18n.t("panel.arrange.click_dots")).size(12.0).weak());
+                        close = ui.button(self.core.i18n.t("panel.arrange.done")).clicked();
                     });
                 });
             });
-        if let Some(Arrange::Align { button, .. }) = &mut self.arrange
+        if let Some(Arrange::Align { button, .. }) = &mut *self.arrange
             && *button != hovered
         {
             *button = hovered;
             ctx.request_repaint();
         }
         if close {
-            self.arrange = None;
+            *self.arrange = None;
         } else if let Some(h) = clicked {
             self.align_commit(h);
         }
