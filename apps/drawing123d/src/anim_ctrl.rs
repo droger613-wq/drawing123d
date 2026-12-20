@@ -7,8 +7,17 @@
 //!
 //! 播放預覽只改顯示：`display_solids`／`display_sketches` 在預覽中改用動畫姿態，
 //! 模型位置不變；任何修改模型的指令都會先結束預覽。
+//!
+//! 解耦邊界（anim 控制器組）：本檔與 anim_frames／anim_export_ui 共用
+//! AnimCtrlCtx，只碰 AnimState、對話框／工作狀態與唯讀 core；
+//! 快照／還原／套姿態是 session 交易、改文件走 exec 出口，
+//! 都由 app/anim_ui.rs adapter 在原時點執行，單筆 Undo 不變。
 
-use crate::App;
+use crate::app::{HoverSub, SessionSnapshot, SubSelection};
+use geom::viewer_html::{ViewerLang, ViewerStyle};
+use std::path::PathBuf;
+use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
+use viewport_gpu::CaptureRequest;
 use doc::{Doc, FlatSketch, FlatSolid};
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::eval::{Evaluator, Poses};
@@ -38,7 +47,7 @@ pub(crate) struct Recorder {
     /// 接續錄製的段落 id；新段落為 `None`。
     append_to: Option<String>,
     /// 開始錄製前的整份快照，停止或取消時還原（邊界內封裝）。
-    snapshot: crate::app::SessionSnapshot,
+    snapshot: SessionSnapshot,
     /// 錄製起點的場景（接續錄製時已套上原段落的終點姿態）。
     base: AnimScene,
     steps: Vec<RecStep>,
@@ -57,6 +66,11 @@ impl Recorder {
 
     fn action_count(&self) -> usize {
         self.steps.iter().map(|s| s.actions.len()).sum()
+    }
+
+    /// 開始錄製前的快照（adapter 還原交易用，欄位本身不公開）。
+    pub(crate) fn snapshot(&self) -> &SessionSnapshot {
+        &self.snapshot
     }
 }
 
@@ -224,30 +238,152 @@ fn instance_after(asm_world: DMat4, inst: &M4, delta: DMat4) -> M4 {
     (asm_world.inverse() * delta * asm_world * DMat4::from_cols_array(inst)).to_cols_array()
 }
 
-impl App {
+
+/// anim 控制器 core：唯讀文件／語系與蒸餾旗標。adapter 每段操作前組好，
+/// 控制器三檔（anim_ctrl／anim_frames／anim_export_ui）不直接碰 App 其他欄位。
+pub(crate) struct AnimCtrlCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) i18n: &'a i18n::I18n,
+    pub(crate) doc_rev: u64,
+    pub(crate) history_pushes: u64,
+    pub(crate) part_editing: bool,
+    pub(crate) shared_editing: bool,
+    pub(crate) sketch_active: bool,
+    pub(crate) feature_active: bool,
+    pub(crate) vp_px: (u32, u32),
+    pub(crate) display_mode: DisplayMode,
+    pub(crate) show_grid: bool,
+    pub(crate) render_exposure: f32,
+    pub(crate) render_env: RenderEnvironment,
+    pub(crate) render_bg: RenderBackground,
+    pub(crate) render_ssao: bool,
+    pub(crate) save_name_open: bool,
+}
+
+/// 指令執行後收尾（比照 parts 組 ExecThen）：停止錄製存段落成功
+/// 才把目前段落切到新段落，判斷方式與解耦前相同（exec 後看狀態列）。
+pub(crate) enum AnimCtrlAfter {
+    StopRecording(String),
+}
+
+/// anim 控制器出口：改文件、狀態列、錄製交易（快照／還原）、播放閘門、
+/// 擷取請求與匯出提交都排隊，adapter 依原順序執行，Undo 粒度不變。
+/// 錄製開始／停止不能在 context 內完成：快照、套終點姿態、還原文件
+/// 都是 session 交易，必須由 composition root 在正確時點做，
+/// context 只負責檢查、組段落與狀態本身。
+pub(crate) enum AnimCtrlExit {
+    SetOk(String),
+    SetErr(String),
+    Exec(Command),
+    ExecThen(Command, AnimCtrlAfter),
+    BumpDocRev,
+    BeginRecording { append: bool },
+    RestoreRecording { stop: bool },
+    PlayGate { total: f64, loop_once: bool },
+    RequestCapture(CaptureRequest),
+    ExportGlbStatic(Option<PathBuf>),
+    SubmitAnimExport {
+        path: Option<PathBuf>,
+        html: bool,
+        lang: ViewerLang,
+        style: ViewerStyle,
+        plan: doc::anim_export::AnimExportPlan,
+        msg: String,
+    },
+}
+
+/// anim 控制器 context：錄製／播放狀態、連續圖與匯出對話框／工作、
+/// 鏡頭與選取等明示借入的欄位，加上唯讀 core 與出口佇列。
+/// 為什麼三檔共用一個：連續圖工作會改 anim 預覽狀態、匯出對話框讀
+/// play_next_off、MP4 工作掛在 AnimState 裡，分開只會把互相呼叫
+/// 變成出口往返（比照 holes／parts 組）。
+pub(crate) struct AnimCtrlCtx<'a> {
+    pub(crate) state: &'a mut AnimState,
+    pub(crate) frames_dialog: &'a mut Option<crate::anim_frames::FramesDialog>,
+    pub(crate) frames_job: &'a mut Option<crate::anim_frames::FramesJob>,
+    pub(crate) anim_export_dialog: &'a mut Option<crate::anim_export_ui::AnimExportDialog>,
+    pub(crate) camera: &'a mut Camera,
+    pub(crate) selection: &'a mut Vec<String>,
+    pub(crate) selected_instance: &'a mut Option<(String, String)>,
+    pub(crate) sub_sel: &'a mut Option<SubSelection>,
+    pub(crate) hover_sub: &'a mut Option<HoverSub>,
+    pub(crate) hovered_top_id: &'a mut Option<String>,
+    pub(crate) core: AnimCtrlCore<'a>,
+    pub(crate) exits: &'a mut Vec<AnimCtrlExit>,
+}
+
+impl<'a> AnimCtrlCtx<'a> {
+    pub(crate) fn doc(&self) -> &'a Doc {
+        self.core.doc
+    }
+    pub(crate) fn selection(&self) -> &[String] {
+        self.selection
+    }
+    pub(crate) fn i18n(&self) -> &'a i18n::I18n {
+        self.core.i18n
+    }
+    pub(crate) fn tr(&self, key: &'a str) -> &'a str {
+        self.core.i18n.t(key)
+    }
+    pub(crate) fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    pub(crate) fn lang(&self) -> &'a str {
+        self.core.i18n.current_lang()
+    }
+    pub(crate) fn set_ok(&mut self, msg: impl Into<String>) {
+        self.exits.push(AnimCtrlExit::SetOk(msg.into()));
+    }
+    pub(crate) fn set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(AnimCtrlExit::SetErr(msg.into()));
+    }
+    pub(crate) fn exec(&mut self, cmd: Command) {
+        self.exits.push(AnimCtrlExit::Exec(cmd));
+    }
+    pub(crate) fn request_capture(&mut self, req: CaptureRequest) {
+        self.exits.push(AnimCtrlExit::RequestCapture(req));
+    }
+}
+
+/// 錄製中選到的組裝實例判定（context 與 adapter 共用同一套）：
+/// 選取只有一個組裝、樹狀選了其中一個實例時才成立。
+pub(crate) fn anim_rec_instance_for(
+    recording: bool,
+    selected_instance: Option<(String, String)>,
+    selection: &[String],
+) -> Option<(String, String)> {
+    if !recording {
+        return None;
+    }
+    let (aid, iid) = selected_instance?;
+    (selection.len() == 1 && selection[0] == aid).then_some((aid, iid))
+}
+
+impl<'a> AnimCtrlCtx<'a> {
     /// 錄製中選到的組裝實例：選取只有一個組裝、樹狀選了其中一個實例時。
     pub(crate) fn anim_rec_instance(&self) -> Option<(String, String)> {
-        self.anim.rec.as_ref()?;
-        let (aid, iid) = self.selected_instance()?;
-        (self.selection().len() == 1 && self.selection()[0] == aid)
-            .then_some((aid, iid))
+        anim_rec_instance_for(
+            self.state.rec.is_some(),
+            self.selected_instance.clone(),
+            self.selection,
+        )
     }
 
     /// 錄製中送指令前的檢查：只允許擺放類指令；組裝裡選了單一零件時把移動、
     /// 旋轉改成只動那個零件。回傳要實際執行的指令。
     pub(crate) fn anim_guard(&mut self, cmd: Command) -> Result<Command, String> {
-        let Some(rec) = self.anim.rec.as_ref() else {
+        let Some(rec) = self.state.rec.as_ref() else {
             return Ok(cmd);
         };
         let inst = self.anim_rec_instance();
-        let asm_world = |app: &App, aid: &str| {
-            app.doc()
+        let asm_world = |doc: &Doc, aid: &str| {
+            doc
                 .anim_scene_nodes()
                 .rest_world(&AnimTarget::node(aid))
                 .map(|m| DMat4::from_cols_array(&m))
         };
-        let inst_matrix = |app: &App, aid: &str, iid: &str| {
-            app.doc()
+        let inst_matrix = |doc: &Doc, aid: &str, iid: &str| {
+            doc
                 .assembly(aid)
                 .and_then(|a| a.instances.iter().find(|i| i.id == iid))
                 .map(|i| i.matrix)
@@ -263,7 +399,7 @@ impl App {
             Command::Undo | Command::Redo => cmd,
             Command::Translate { ids, delta } => match &inst {
                 Some((aid, iid)) if ids.len() == 1 && &ids[0] == aid => {
-                    let (Some(aw), Some(m)) = (asm_world(self, aid), inst_matrix(self, aid, iid))
+                    let (Some(aw), Some(m)) = (asm_world(self.doc(), aid), inst_matrix(self.doc(), aid, iid))
                     else {
                         return Err(self.tr("err.anim.rec_instance").to_owned());
                     };
@@ -300,7 +436,7 @@ impl App {
                 match (&inst, on_instance) {
                     (Some((aid, iid)), true) => {
                         let (Some(aw), Some(m)) =
-                            (asm_world(self, aid), inst_matrix(self, aid, iid))
+                            (asm_world(self.doc(), aid), inst_matrix(self.doc(), aid, iid))
                         else {
                             return Err(self.tr("err.anim.rec_instance").to_owned());
                         };
@@ -338,7 +474,7 @@ impl App {
             | Command::Copy { .. }) => c,
             _ => return Err(self.tr("err.anim.rec_blocked").to_owned()),
         };
-        if let Some(rec) = self.anim.rec.as_mut() {
+        if let Some(rec) = self.state.rec.as_mut() {
             rec.hint = hint;
         }
         Ok(out)
@@ -346,12 +482,12 @@ impl App {
 
     /// 指令執行成功後更新錄製步驟。
     pub(crate) fn anim_after_exec(&mut self, kind: RecKind) {
-        let pushes = self.history_pushes();
+        let pushes = self.core.history_pushes;
         // after 要讀 doc()（借整個 self），先在借 rec 之前算好
         let after = match kind {
             RecKind::Other
                 if self
-                    .anim
+                    .state
                     .rec
                     .as_ref()
                     .is_some_and(|rec| pushes != rec.last_pushes) =>
@@ -360,7 +496,7 @@ impl App {
             }
             _ => None,
         };
-        let Some(rec) = self.anim.rec.as_mut() else {
+        let Some(rec) = self.state.rec.as_mut() else {
             return;
         };
         let hint = rec.hint.take();
@@ -395,82 +531,70 @@ impl App {
 
     /// 指令失敗時丟掉這一步的操作內容。
     pub(crate) fn anim_exec_failed(&mut self) {
-        if let Some(rec) = self.anim.rec.as_mut() {
+        if let Some(rec) = self.state.rec.as_mut() {
             rec.hint = None;
         }
     }
 
     /// 開始錄製。`append` 為真時接在目前段落後面：先把模型擺到段落終點再錄。
+    /// 忙碌檢查在這裡做；收工具、快照、套終點姿態是 session 交易，
+    /// 排出口給 adapter 做完再回呼 `anim_begin_recording`，順序不變。
     pub(crate) fn anim_start_recording(&mut self, append: bool) {
-        if self.anim.rec.is_some() {
+        if self.state.rec.is_some() {
             return;
         }
-        if self.part_editing().is_some() || self.shared_hole_editing().is_some() {
+        if self.core.part_editing || self.core.shared_editing {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
-        self.cancel_modes_for_recording();
-        let snapshot = self.recording_snapshot();
-        let mut append_to = None;
-        if append {
-            let Some(id) = self.anim.clip.clone() else {
-                return;
-            };
-            let Some(clip) = self.doc().anim_clip(&id).cloned() else {
-                return;
-            };
-            let end = clip_duration(&clip);
-            // 擺到終點：不進歷程，停止或取消時整份還原
-            self.apply_anim_pose_at(&id, end);
-            append_to = Some(clip.id);
-        }
-        self.anim.stop_preview();
-        self.anim.rec = Some(Recorder {
+        self.exits.push(AnimCtrlExit::BeginRecording { append });
+    }
+
+    /// adapter 做完錄製前交易（收工具、快照、接續錄製套終點姿態）後
+    /// 建立錄製狀態；base 場景在此刻讀文件，才是套完姿態的起點。
+    pub(crate) fn anim_begin_recording(
+        &mut self,
+        snapshot: SessionSnapshot,
+        append_to: Option<String>,
+    ) {
+        self.state.stop_preview();
+        self.state.rec = Some(Recorder {
             append_to,
             snapshot,
             base: self.doc().anim_scene_nodes(),
             steps: Vec::new(),
             redo: Vec::new(),
-            last_pushes: self.history_pushes(),
+            last_pushes: self.core.history_pushes,
             hint: None,
         });
-        self.doc_rev = self.doc_rev.wrapping_add(1);
+        self.exits.push(AnimCtrlExit::BumpDocRev);
         self.set_ok(self.tr("msg.anim.rec_started").to_owned());
     }
 
-    /// 錄製前收起進行中的工具（草圖、特徵、排列、待放置形體）。
-    fn cancel_modes_for_recording(&mut self) {
-        self.cancel_place();
-        self.input.armed = None;
-        self.arrange = None;
-        self.feature_session = None;
-        self.feature_preview = None;
-        if self.sketch_session.is_some() {
-            self.sketch_session = None;
-        }
+    /// 取出錄製狀態（adapter 還原快照交易用）。
+    pub(crate) fn anim_take_recorder(&mut self) -> Option<Recorder> {
+        self.state.rec.take()
     }
 
-    /// 還原到開始錄製前的文件與歷程，回傳錄到的資料。
-    fn anim_restore(&mut self) -> Option<Recorder> {
-        let rec = self.anim.rec.take()?;
-        self.restore_recording_snapshot(&rec.snapshot);
-        self.gizmo.drag = None;
-        self.doc_rev = self.doc_rev.wrapping_add(1);
-        Some(rec)
-    }
-
-    /// 取消錄製：模型回到原位，不存段落。
+    /// 取消錄製：模型回到原位，不存段落。還原交易排出口給 adapter。
     pub(crate) fn anim_cancel_recording(&mut self) {
-        if self.anim_restore().is_some() {
-            self.set_ok(self.tr("msg.anim.rec_cancelled").to_owned());
+        if self.state.rec.is_some() {
+            self.exits
+                .push(AnimCtrlExit::RestoreRecording { stop: false });
         }
     }
 
     /// 停止錄製：模型回到原位，錄到的動作存成段落（單筆 Undo）。
+    /// 還原交易排出口給 adapter，還原後回呼 `anim_finish_stop` 組段落。
     pub(crate) fn anim_stop_recording(&mut self) {
-        let Some(rec) = self.anim_restore() else {
-            return;
-        };
+        if self.state.rec.is_some() {
+            self.exits
+                .push(AnimCtrlExit::RestoreRecording { stop: true });
+        }
+    }
+
+    /// adapter 還原快照後組段落並排 exec；成功才切目前段落（ExecThen）。
+    pub(crate) fn anim_finish_stop(&mut self, rec: Recorder) {
         let actions: Vec<AnimAction> = rec.steps.into_iter().flat_map(|s| s.actions).collect();
         if actions.is_empty() {
             self.set_err(self.tr("msg.anim.rec_empty").to_owned());
@@ -509,48 +633,46 @@ impl App {
             }
         };
         let id = clip.id.clone();
-        self.exec(Command::UpsertAnimClip { clip });
-        if !self.status_is_err() {
-            self.anim.clip = Some(id);
-            self.anim.t = 0.0;
-            self.anim.clock = 0.0;
-        }
+        self.exits.push(AnimCtrlExit::ExecThen(
+            Command::UpsertAnimClip { clip },
+            AnimCtrlAfter::StopRecording(id),
+        ));
     }
 
     /// 每幀開頭：推進播放時間、更新預覽姿態。
     pub(crate) fn anim_tick(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         let dt = self
-            .anim
+            .state
             .last_time
             .map(|l| (now - l).clamp(0.0, 0.25))
             .unwrap_or(0.0);
-        self.anim.last_time = Some(now);
+        self.state.last_time = Some(now);
         // 物理預覽段落（in-memory）：優先於文件段落播放，播完停在終點。
-        if let Some(clip) = self.anim.physics_preview.clone() {
+        if let Some(clip) = self.state.physics_preview.clone() {
             let total = clip_duration(&clip);
-            if self.anim.playing {
-                self.anim.clock += dt;
-                self.anim.t = self.anim.clock.min(total);
-                if self.anim.clock >= total {
-                    self.anim.playing = false;
-                    self.anim.t = total;
+            if self.state.playing {
+                self.state.clock += dt;
+                self.state.t = self.state.clock.min(total);
+                if self.state.clock >= total {
+                    self.state.playing = false;
+                    self.state.t = total;
                 }
                 ctx.request_repaint();
             }
-            if self.anim.previewing && self.anim.rec.is_none() {
+            if self.state.previewing && self.state.rec.is_none() {
                 let key = (
-                    self.doc_rev,
+                    self.core.doc_rev,
                     format!("{}#physics-preview", clip.id),
-                    self.anim.t.to_bits(),
+                    self.state.t.to_bits(),
                 );
-                if self.anim.pose.as_ref().map(|p| &p.key) != Some(&key) {
+                if self.state.pose.as_ref().map(|p| &p.key) != Some(&key) {
                     let scene = self.doc().anim_scene();
                     let (poses, diags) = {
                         let ev = Evaluator::new(&scene, &clip);
-                        (ev.eval(self.anim.t), ev.diags)
+                        (ev.eval(self.state.t), ev.diags)
                     };
-                    self.anim.pose = Some(PoseCache {
+                    self.state.pose = Some(PoseCache {
                         key,
                         scene: Rc::new(scene),
                         poses: Rc::new(poses),
@@ -561,27 +683,27 @@ impl App {
             return;
         }
         // 段落被刪掉（復原、開新檔）：清掉選取
-        if let Some(id) = &self.anim.clip
+        if let Some(id) = &self.state.clip
             && self.doc().anim_clip(id).is_none()
         {
-            self.anim.clip = None;
-            self.anim.stop_preview();
-            self.anim.pose = None;
+            self.state.clip = None;
+            self.state.stop_preview();
+            self.state.pose = None;
         }
-        if self.anim.clip.is_none()
+        if self.state.clip.is_none()
             && let Some(first) = self.doc().anim_clips.first()
         {
-            self.anim.clip = Some(first.id.clone());
-            self.anim.t = 0.0;
-            self.anim.clock = 0.0;
+            self.state.clip = Some(first.id.clone());
+            self.state.t = 0.0;
+            self.state.set_clock(0.0);
         }
         let Some(clip) = self
-            .anim
+            .state
             .clip
             .as_ref()
             .and_then(|id| self.doc().anim_clip(id))
         else {
-            self.anim.stop_preview();
+            self.state.stop_preview();
             return;
         };
         let total = clip_duration(clip);
@@ -591,7 +713,7 @@ impl App {
         // （0.38.1，預設開啟）：依段落清單順序找下一段非空段落直接
         // 接著播（跳過 0 秒空段落），例如物理烘焙段播完自動接下一段；
         // 沒有下一段才停在終點。
-        let next_clip = if self.anim.play_next_off {
+        let next_clip = if self.state.play_next_off {
             None
         } else {
             let clips = &self.doc().anim_clips;
@@ -605,23 +727,23 @@ impl App {
                         .map(|c| c.id.clone())
                 })
         };
-        if self.anim.playing {
-            self.anim.clock += dt;
-            self.anim.t = clip_time(mode, total, self.anim.clock);
-            if mode == LoopMode::Once && self.anim.clock >= total {
+        if self.state.playing {
+            self.state.clock += dt;
+            self.state.t = clip_time(mode, total, self.state.clock);
+            if mode == LoopMode::Once && self.state.clock >= total {
                 let next = next_clip;
                 match next {
                     Some(next_id) => {
-                        let overflow = (self.anim.clock - total).max(0.0);
-                        self.anim.clip = Some(next_id);
-                        self.anim.sel.clear();
-                        self.anim.clock = overflow;
-                        self.anim.t = overflow;
-                        self.anim.previewing = true;
+                        let overflow = (self.state.clock - total).max(0.0);
+                        self.state.clip = Some(next_id);
+                        self.state.sel.clear();
+                        self.state.clock = overflow;
+                        self.state.t = overflow;
+                        self.state.previewing = true;
                     }
                     None => {
-                        self.anim.playing = false;
-                        self.anim.t = total;
+                        self.state.playing = false;
+                        self.state.t = total;
                     }
                 }
             }
@@ -629,16 +751,16 @@ impl App {
         }
         // 預覽姿態用原 clip_id 重取段落評估：推進播放時不能還借著 clip
         // （doc() 借整個 self），借用在抽完 total/mode/clip_id 後就結束。
-        if self.anim.previewing
-            && self.anim.rec.is_none()
+        if self.state.previewing
+            && self.state.rec.is_none()
             && let Some(clip) = self.doc().anim_clip(&clip_id)
         {
-            let key = (self.doc_rev, clip_id, self.anim.t.to_bits());
-            if self.anim.pose.as_ref().map(|p| &p.key) != Some(&key) {
+            let key = (self.core.doc_rev, clip_id, self.state.t.to_bits());
+            if self.state.pose.as_ref().map(|p| &p.key) != Some(&key) {
                 let scene = self.doc().anim_scene();
                 let (poses, diags) = {
                     let ev = Evaluator::new(&scene, clip);
-                    (ev.eval(self.anim.t), ev.diags)
+                    (ev.eval(self.state.t), ev.diags)
                 };
                 let pose = PoseCache {
                     key,
@@ -646,14 +768,14 @@ impl App {
                     poses: Rc::new(poses),
                     diags,
                 };
-                self.anim.pose = Some(pose);
+                self.state.pose = Some(pose);
             }
         }
     }
 
     /// 錄製中的浮動控制列（停靠面板收起時也看得到）。
     pub(crate) fn anim_rec_bar_ui(&mut self, ctx: &egui::Context) {
-        let Some(rec) = self.anim.rec.as_ref() else {
+        let Some(rec) = self.state.rec.as_ref() else {
             return;
         };
         let count = rec.action_count();
@@ -690,66 +812,55 @@ impl App {
         }
     }
 
-    /// 停靠面板右側「動畫」分頁。
-    pub(crate) fn anim_panel_ui(&mut self, ui: &mut Ui) {
-        if self.anim.rec.is_some() {
-            ui.label(RichText::new(self.tr("panel.anim.rec_in_panel")).color(LIGHT_CAD.muted));
-            ui.horizontal(|ui| {
-                if ui
-                    .button(RichText::new(self.tr("panel.anim.stop")).strong())
-                    .clicked()
-                {
-                    self.anim_stop_recording();
-                }
-                if ui.button(self.tr("panel.anim.cancel")).clicked() {
-                    self.anim_cancel_recording();
-                }
-            });
-            return;
+    /// 停靠面板「動畫」分頁的錄製中狀態列；錄製中回 true（adapter
+    /// 就此停住，不畫段落列表），入口與灰顯與解耦前相同。
+    pub(crate) fn anim_recording_panel_ui(&mut self, ui: &mut Ui) -> bool {
+        if self.state.rec.is_none() {
+            return false;
         }
-        egui::ScrollArea::vertical()
-            .id_salt("anim_panel_scroll")
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                self.anim_clip_list_ui(ui);
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(RichText::new(self.tr("panel.anim.record")).strong())
-                        .on_hover_text(self.tr("panel.anim.record_tip"))
-                        .clicked()
-                    {
-                        self.anim_start_recording(false);
-                    }
-                    let can_append = self.anim.clip.is_some();
-                    if ui
-                        .add_enabled(
-                            can_append,
-                            egui::Button::new(self.tr("panel.anim.record_append")),
-                        )
-                        .on_hover_text(self.tr("panel.anim.record_append_tip"))
-                        .clicked()
-                    {
-                        self.anim_start_recording(true);
-                    }
-                });
-                if self.anim.clip.is_some() {
-                    ui.separator();
-                    self.anim_refs_ui(ui);
-                    self.anim_playback_ui(ui);
-                    self.anim_timeline_ui(ui);
-                }
-                // 沿路徑移動在前，爆炸圖移到最下方（0.33.6）。
-                ui.separator();
-                self.anim_path_ui(ui);
-                ui.separator();
-                self.anim_tools_ui(ui);
-            });
+        ui.label(RichText::new(self.tr("panel.anim.rec_in_panel")).color(LIGHT_CAD.muted));
+        ui.horizontal(|ui| {
+            if ui
+                .button(RichText::new(self.tr("panel.anim.stop")).strong())
+                .clicked()
+            {
+                self.anim_stop_recording();
+            }
+            if ui.button(self.tr("panel.anim.cancel")).clicked() {
+                self.anim_cancel_recording();
+            }
+        });
+        true
     }
 
-    fn anim_playback_ui(&mut self, ui: &mut Ui) {
+    /// 錄製／接續錄製按鈕列（段落列表下方，入口常駐；
+    /// 接續錄製沒選段落時灰顯，理由見 hover 說明）。
+    pub(crate) fn anim_record_buttons_ui(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            if ui
+                .button(RichText::new(self.tr("panel.anim.record")).strong())
+                .on_hover_text(self.tr("panel.anim.record_tip"))
+                .clicked()
+            {
+                self.anim_start_recording(false);
+            }
+            let can_append = self.state.clip.is_some();
+            if ui
+                .add_enabled(
+                    can_append,
+                    egui::Button::new(self.tr("panel.anim.record_append")),
+                )
+                .on_hover_text(self.tr("panel.anim.record_append_tip"))
+                .clicked()
+            {
+                self.anim_start_recording(true);
+            }
+        });
+    }
+
+    pub(crate) fn anim_playback_ui(&mut self, ui: &mut Ui) {
         let Some(clip) = self
-            .anim
+            .state
             .clip
             .as_ref()
             .and_then(|id| self.doc().anim_clip(id))
@@ -762,37 +873,35 @@ impl App {
             // 開始與暫停分開常駐顯示，不用同一個按鈕切換文字。
             if ui
                 .add_enabled(
-                    !self.anim.playing,
+                    !self.state.playing,
                     egui::Button::new(self.tr("panel.anim.play")),
                 )
                 .clicked()
-                && !self.anim_collision_gate_play()
             {
-                // 停在終點（播一次）時從頭播
-                if clip.play.loop_mode == LoopMode::Once && self.anim.t >= total - 1e-9 {
-                    self.anim.t = 0.0;
-                }
-                self.anim.clock = self.anim.t;
-                self.anim.playing = true;
-                self.anim.previewing = true;
+                // 碰撞閘門在 anim UI context 裡，排出口給 adapter
+                // 判定，通過才開始播放（停在終點時從頭播的規則在 adapter）。
+                self.exits.push(AnimCtrlExit::PlayGate {
+                    total,
+                    loop_once: clip.play.loop_mode == LoopMode::Once,
+                });
             }
             if ui
                 .add_enabled(
-                    self.anim.playing,
+                    self.state.playing,
                     egui::Button::new(self.tr("panel.anim.pause")),
                 )
                 .clicked()
             {
-                self.anim.playing = false;
+                self.state.playing = false;
             }
             if ui
                 .button(self.tr("panel.anim.home"))
                 .on_hover_text(self.tr("panel.anim.home_tip"))
                 .clicked()
             {
-                self.anim.stop_preview();
-                self.anim.t = 0.0;
-                self.anim.clock = 0.0;
+                self.state.stop_preview();
+                self.state.t = 0.0;
+                self.state.set_clock(0.0);
             }
             let modes = [
                 (LoopMode::Once, "panel.anim.loop_once"),
@@ -817,15 +926,15 @@ impl App {
             }
         });
         // 接續播放下一段（0.38.1）：預設開啟，入口常駐可見。
-        let mut play_next = !self.anim.play_next_off;
+        let mut play_next = !self.state.play_next_off;
         if ui
             .checkbox(&mut play_next, self.tr("panel.anim.play_next"))
             .on_hover_text(self.tr("panel.anim.play_next_tip"))
             .changed()
         {
-            self.anim.play_next_off = !play_next;
+            self.state.play_next_off = !play_next;
         }
-        let mut t = self.anim.t;
+        let mut t = self.state.t;
         let resp = ui.add(
             egui::Slider::new(&mut t, 0.0..=total.max(1e-6))
                 .text(self.tr("panel.anim.seconds"))
@@ -836,18 +945,18 @@ impl App {
         // 只認使用者實際操作：拖曳、點按，或聚焦後用鍵盤／輸入改值。
         let scrubbed = resp.dragged() || resp.clicked() || (resp.changed() && resp.has_focus());
         if scrubbed {
-            self.anim.t = t;
-            self.anim.clock = t;
-            self.anim.playing = false;
-            self.anim.previewing = true;
+            self.state.t = t;
+            self.state.set_clock(t);
+            self.state.playing = false;
+            self.state.previewing = true;
         }
-        let status = if self.anim.previewing {
+        let status = if self.state.previewing {
             self.tr("panel.anim.state_preview")
         } else {
             self.tr("panel.anim.state_model")
         };
         ui.label(RichText::new(status).size(11.0).color(LIGHT_CAD.muted));
-        if let Some(p) = self.anim.active_pose()
+        if let Some(p) = self.state.active_pose()
             && !p.diags.is_empty()
         {
             let n = p.diags.len().to_string();
@@ -862,7 +971,7 @@ impl App {
             .on_hover_text(self.tr("panel.anim.apply_pose_tip"))
             .clicked()
         {
-            let t = self.anim.t;
+            let t = self.state.t;
             self.exec(Command::ApplyAnimPose {
                 clip_id: clip.id.clone(),
                 t,
@@ -922,6 +1031,7 @@ pub(crate) fn target_names(scene: &AnimScene, a: &AnimAction) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::App;
     use geom::{PrimKind, Transform};
 
     fn add_box(app: &mut App) -> String {

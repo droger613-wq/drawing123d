@@ -5,8 +5,12 @@
 //! 寫檔、登記完成，再排下一格。鏡頭固定在開始時的視角，選取與懸停的標示
 //! 在輸出期間清掉，結束後還原。桌面寫進選定資料夾下以段落命名的子資料夾
 //! （同設定續做、不同設定另開 `-2`），網頁打包成 ZIP 下載。
+//!
+//! 解耦邊界：本檔是 AnimCtrlCtx 的 impl，鏡頭／選取／懸停是明示借入
+//! 的欄位（輸出期間清掉、結束還原），擷取請求與狀態訊息走出口回
+//! adapter；桌面寫檔與網頁 ZIP 的 cfg 分流位置不變。
 
-use crate::App;
+use crate::anim_ctrl::AnimCtrlCtx;
 use eframe::egui;
 use geom::anim::frames::{Fps, FramePlan, FramesManifest, FramesStatus, checksum, job_digest};
 use std::sync::{Arc, Mutex};
@@ -105,7 +109,44 @@ pub(crate) fn safe_name(name: &str) -> String {
     if s.is_empty() { "frames".to_owned() } else { s }
 }
 
-impl App {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn frames_job_id_for(
+    doc: &doc::Doc,
+    display_mode: viewport::DisplayMode,
+    show_grid: bool,
+    render_exposure: f32,
+    render_env: viewport::RenderEnvironment,
+    render_bg: viewport::RenderBackground,
+    render_ssao: bool,
+    clip: &geom::anim::AnimClip,
+    size: (u32, u32),
+    fps: Fps,
+    camera: &Camera,
+) -> String {
+    let project = doc.to_project_json().unwrap_or_default();
+    let clip = serde_json::to_vec(clip).unwrap_or_default();
+    let settings = format!(
+        "cam={:?},{:?},{};mode={:?};grid={};exp={};env={:?};bg={:?};ssao={};size={}x{};fps={}/{};renderer={RENDERER};version={}",
+        camera.pos.to_array(),
+        camera.target.to_array(),
+        camera.fov_deg,
+        display_mode,
+        show_grid,
+        render_exposure,
+        render_env,
+        render_bg,
+        render_ssao,
+        size.0,
+        size.1,
+        fps.num,
+        fps.den,
+        env!("CARGO_PKG_VERSION"),
+    );
+    job_digest(&[project.as_bytes(), &clip, settings.as_bytes()])
+}
+
+
+impl<'a> AnimCtrlCtx<'a> {
     /// 動畫面板「輸出連續圖」：預設目前選的段落、30 fps、目前視口尺寸。
     pub(crate) fn open_frames_dialog(&mut self) {
         if self.frames_job.is_some() {
@@ -122,17 +163,17 @@ impl App {
             return;
         };
         let clip = self
-            .anim
+            .state
             .clip
             .clone()
             .filter(|id| clips.iter().any(|c| &c.0 == id))
             .unwrap_or_else(|| first.0.clone());
-        let current = if self.vp_px.0 >= 16 && self.vp_px.1 >= 16 {
-            self.vp_px
+        let current = if self.core.vp_px.0 >= 16 && self.core.vp_px.1 >= 16 {
+            self.core.vp_px
         } else {
             (1280, 720)
         };
-        self.frames_dialog = Some(FramesDialog {
+        *self.frames_dialog = Some(FramesDialog {
             clips,
             clip,
             fps_text: "30".to_owned(),
@@ -141,14 +182,14 @@ impl App {
             current,
             mp4: false,
             spp: 16,
-            sequence: !self.anim.play_next_off,
+            sequence: !self.state.play_next_off,
         });
     }
 
     /// 動畫面板「匯出 MP4（CPU 擬真）」：預設目前選的段落、30 fps。
     /// CPU 算繪慢，預設尺寸保守一點（桌面 1280×720、網頁 640×360）。
     pub(crate) fn open_mp4_dialog(&mut self) {
-        if self.frames_job.is_some() || self.anim.mp4_job.is_some() {
+        if self.frames_job.is_some() || self.state.mp4_job.is_some() {
             return;
         }
         self.open_frames_dialog();
@@ -226,38 +267,31 @@ impl App {
                 self.start_frames(d);
             }
         } else {
-            self.frames_dialog = Some(d);
+            *self.frames_dialog = Some(d);
         }
     }
 
     /// 工作識別：場景、段落、鏡頭、顯示設定、輸出設定與版本。
-    fn frames_job_id(&self, clip: &geom::anim::AnimClip, size: (u32, u32), fps: Fps, camera: &Camera) -> String {
-        let project = self.doc().to_project_json().unwrap_or_default();
-        let clip = serde_json::to_vec(clip).unwrap_or_default();
-        let settings = format!(
-            "cam={:?},{:?},{};mode={:?};grid={};exp={};env={:?};bg={:?};ssao={};size={}x{};fps={}/{};renderer={RENDERER};version={}",
-            camera.pos.to_array(),
-            camera.target.to_array(),
-            camera.fov_deg,
-            self.display_mode,
-            self.show_grid,
-            self.render_exposure,
-            self.render_env,
-            self.render_bg,
-            self.render_ssao,
-            size.0,
-            size.1,
-            fps.num,
-            fps.den,
-            env!("CARGO_PKG_VERSION"),
-        );
-        job_digest(&[project.as_bytes(), &clip, settings.as_bytes()])
+    pub(crate) fn frames_job_id(&self, clip: &geom::anim::AnimClip, size: (u32, u32), fps: Fps, camera: &Camera) -> String {
+        frames_job_id_for(
+            self.doc(),
+            self.core.display_mode,
+            self.core.show_grid,
+            self.core.render_exposure,
+            self.core.render_env,
+            self.core.render_bg,
+            self.core.render_ssao,
+            clip,
+            size,
+            fps,
+            camera,
+        )
     }
 
     fn start_frames(&mut self, d: FramesDialog) {
-        if self.anim.rec.is_some()
-            || self.sketch_session.is_some()
-            || self.feature_session.is_some()
+        if self.state.rec.is_some()
+            || self.core.sketch_active
+            || self.core.feature_active
         {
             let m = self.tr("err.frames.busy").to_owned();
             self.set_err(m);
@@ -318,19 +352,19 @@ impl App {
         let (manifest, reused) = (fresh, 0);
 
         let restore = Restore {
-            clip: self.anim.clip.clone(),
-            t: self.anim.t,
-            previewing: self.anim.previewing,
+            clip: self.state.clip.clone(),
+            t: self.state.t,
+            previewing: self.state.previewing,
             camera: self.camera.clone(),
-            selection: std::mem::take(self.selection_mut()),
-            selected_instance: self.take_selected_instance(),
-            physics_preview: self.anim.physics_preview.take(),
+            selection: std::mem::take(self.selection),
+            selected_instance: self.selected_instance.take(),
+            physics_preview: self.state.physics_preview.take(),
         };
-        self.anim.playing = false;
-        self.sub_sel = None;
-        self.hover_sub = None;
-        self.hovered_top_id = None;
-        self.frames_job = Some(FramesJob {
+        self.state.playing = false;
+        *self.sub_sel = None;
+        *self.hover_sub = None;
+        *self.hovered_top_id = None;
+        *self.frames_job = Some(FramesJob {
             clip_id: clip.id.clone(),
             sequence_clip,
             clip_name: clip.name.clone(),
@@ -356,11 +390,11 @@ impl App {
     /// 不需要先存檔。桌面先選存檔路徑再背景算繪（可取消、看進度），
     /// 網頁版同步算完直接下載（算繪期間畫面會停住，對話框已提醒）。
     fn start_mp4(&mut self, d: FramesDialog, ctx: &egui::Context) {
-        if self.anim.rec.is_some()
-            || self.sketch_session.is_some()
-            || self.feature_session.is_some()
+        if self.state.rec.is_some()
+            || self.core.sketch_active
+            || self.core.feature_active
             || self.frames_job.is_some()
-            || self.anim.mp4_job.is_some()
+            || self.state.mp4_job.is_some()
         {
             let m = self.tr("err.frames.busy").to_owned();
             self.set_err(m);
@@ -402,7 +436,7 @@ impl App {
                 return;
             };
             let (tx, rx) = std::sync::mpsc::channel();
-            self.anim.mp4_job = Some(Mp4Job {
+            self.state.mp4_job = Some(Mp4Job {
                 rx,
                 ctl,
                 clip_name,
@@ -440,12 +474,12 @@ impl App {
 
     /// MP4 進度視窗與完成處理（桌面背景工作）；有工作時回 true。
     fn mp4_progress_ui(&mut self, ctx: &egui::Context) -> bool {
-        let Some(job) = &self.anim.mp4_job else {
+        let Some(job) = &self.state.mp4_job else {
             return false;
         };
         match job.rx.try_recv() {
             Ok(result) => {
-                let job = self.anim.mp4_job.take().unwrap();
+                let job = self.state.mp4_job.take().unwrap();
                 match result {
                     Ok(out) => {
                         let path = job.path.clone().unwrap_or_default();
@@ -482,7 +516,7 @@ impl App {
                 ctx.request_repaint();
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.anim.mp4_job = None;
+                self.state.mp4_job = None;
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 let done = job.ctl.done.load(std::sync::atomic::Ordering::Relaxed);
@@ -510,7 +544,7 @@ impl App {
                     ui.add_space(4.0);
                     cancel |= ui.button(i18n.t("dialog.confirm.cancel")).clicked();
                 });
-                if cancel && let Some(job) = &self.anim.mp4_job {
+                if cancel && let Some(job) = &self.state.mp4_job {
                     job.ctl
                         .cancel
                         .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -528,7 +562,7 @@ impl App {
         }
         // 網頁版：上一包 ZIP 還在等使用者取檔名時先暫停，免得蓋掉那一包
         #[cfg(target_arch = "wasm32")]
-        if self.save_name_dialog.is_some() {
+        if self.core.save_name_open {
             ctx.request_repaint();
             return;
         }
@@ -594,24 +628,23 @@ impl App {
         };
         // 這一格：段落時間、固定鏡頭、清掉懸停，再送出擷取請求
         let t = job.plan.clip_time(index);
-        self.anim.clip = Some(job.clip_id.clone());
+        self.state.clip = Some(job.clip_id.clone());
         if let Some(seq) = &job.sequence_clip {
-            self.anim.physics_preview = Some(seq.clone());
+            self.state.physics_preview = Some(seq.clone());
         }
-        self.anim.t = t;
-        self.anim.set_clock(job.plan.out_time(index));
-        self.anim.previewing = true;
-        self.anim.playing = false;
-        self.camera = job.camera.clone();
-        self.hover_sub = None;
-        self.hovered_top_id = None;
+        self.state.t = t;
+        self.state.set_clock(job.plan.out_time(index));
+        self.state.previewing = true;
+        self.state.playing = false;
+        *self.camera = job.camera.clone();
+        *self.hover_sub = None;
+        *self.hovered_top_id = None;
         let sink: CaptureSink = Arc::new(Mutex::new(None));
         job.pending = Some((index, sink.clone(), 0));
-        self.chrome.request_capture(CaptureRequest {
-            width: job.size.0,
-            height: job.size.1,
-            sink,
-        });
+        let (width, height) = job.size;
+        // job 借自 self.frames_job，擷取請求要 &mut self 排出口，先釋放借用。
+        drop(job);
+        self.request_capture(CaptureRequest { width, height, sink });
         ctx.request_repaint();
     }
 
@@ -651,15 +684,15 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let _ = automation::frames::write_manifest(&job.dir, &job.manifest);
         let r = job.restore;
-        self.anim.clip = r.clip;
-        self.anim.physics_preview = r.physics_preview;
-        self.anim.t = r.t;
-        self.anim.set_clock(r.t);
-        self.anim.previewing = r.previewing;
-        self.anim.playing = false;
-        self.camera = r.camera;
-        *self.selection_mut() = r.selection;
-        self.set_selected_instance(r.selected_instance);
+        self.state.clip = r.clip;
+        self.state.physics_preview = r.physics_preview;
+        self.state.t = r.t;
+        self.state.set_clock(r.t);
+        self.state.previewing = r.previewing;
+        self.state.playing = false;
+        *self.camera = r.camera;
+        *self.selection = r.selection;
+        *self.selected_instance = r.selected_instance;
         let count = job.manifest.frame_count.to_string();
         let done = job.manifest.done_count().to_string();
         let rendered = job.rendered.to_string();
@@ -706,7 +739,7 @@ impl App {
         let Some(job) = &self.frames_job else {
             return;
         };
-        if self.save_name_dialog.is_some() {
+        if self.core.save_name_open {
             return;
         }
         let total = job.manifest.frame_count;
@@ -982,6 +1015,7 @@ pub(crate) fn camera_dir_up(camera: &Camera) -> ([f64; 3], [f64; 3]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::App;
     use viewport_gpu::CapturedImage;
 
     fn recorded(app: &mut App) {

@@ -1,10 +1,12 @@
 //! 動畫 GLB／離線 HTML 匯出對話框（0.32.0，規劃 6.1）：選要放進檔案的
 //! 段落（單段或多段），HTML 另選播放器語言。節點階層與關鍵影格由
 //! `Doc::anim_export_plan` 算好，三角化與寫檔交給背景工作，桌面與網頁共用。
+//!
+//! 解耦邊界：本檔是 AnimCtrlCtx 的 impl，只組匯出規劃與訊息；
+//! 選存檔路徑、送 worker 與靜態 GLB 分流是 files 領域的事，
+//! 走出口回 adapter，路徑取消時不送出也不顯示訊息。
 
-use crate::{App, ExportKind};
-use drawing123d_engine::anim_export::HtmlOpts;
-use drawing123d_engine::direct::WorkerTask;
+use crate::anim_ctrl::{AnimCtrlCtx, AnimCtrlExit};
 use eframe::egui;
 use geom::anim::DiagCode;
 use geom::anim::bake::BakeOpts;
@@ -27,7 +29,7 @@ pub(crate) struct AnimExportDialog {
     pub sequence: bool,
 }
 
-impl App {
+impl<'a> AnimCtrlCtx<'a> {
     /// 開啟動畫匯出對話框。HTML 預設全部段落；GLB 也預設全部，
     /// 全部取消就是靜態 GLB。
     pub(crate) fn open_anim_export(&mut self, html: bool, path: Option<PathBuf>) {
@@ -37,18 +39,18 @@ impl App {
             .map(|c| (c.id.clone(), c.name.clone(), true))
             .collect();
         let lang = ViewerLang::from_code(self.lang());
-        let style = if self.display_mode == DisplayMode::RenderPreview {
+        let style = if self.core.display_mode == DisplayMode::RenderPreview {
             ViewerStyle::Render
         } else {
             ViewerStyle::Normal
         };
-        self.anim_export_dialog = Some(AnimExportDialog {
+        *self.anim_export_dialog = Some(AnimExportDialog {
             html,
             path,
             clips,
             lang,
             style,
-            sequence: !self.anim.play_next_off,
+            sequence: !self.state.play_next_off,
         });
     }
 
@@ -136,11 +138,11 @@ impl App {
         } else if confirm {
             self.run_anim_export(d);
         } else {
-            self.anim_export_dialog = Some(d);
+            *self.anim_export_dialog = Some(d);
         }
     }
 
-    fn run_anim_export(&mut self, d: AnimExportDialog) {
+    pub(crate) fn run_anim_export(&mut self, d: AnimExportDialog) {
         let ids: Vec<String> = d
             .clips
             .iter()
@@ -149,10 +151,10 @@ impl App {
             .collect();
         // GLB 沒勾段落 = 原本的靜態 GLB
         if !d.html && ids.is_empty() {
-            self.export_glb_static(d.path);
+            self.exits.push(AnimCtrlExit::ExportGlbStatic(d.path));
             return;
         }
-        let sel = self.selection().clone();
+        let sel = self.selection.clone();
         let picked =
             |top: &str, id: &str| sel.is_empty() || sel.iter().any(|s| s == top || s == id);
         // 全部段落接續匯出（0.38.1）：勾選段落依清單順序合併成一段
@@ -185,28 +187,10 @@ impl App {
         let plan = match doc.anim_export_plan(&ids, &picked, &BakeOpts::default()) {
             Ok(p) => p,
             Err(e) => {
-                self.set_err(core_err(self, &e));
+                self.set_err(core_err(self.core.i18n, &e));
                 return;
             }
         };
-        let kind = if d.html {
-            ExportKind::Html
-        } else {
-            ExportKind::Glb
-        };
-        let Some(path) = self.export_path(d.path, kind) else {
-            return;
-        };
-        let html = d.html.then(|| HtmlOpts {
-            title: path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Drawing123D")
-                .to_owned(),
-            lang: d.lang,
-            style: d.style,
-            clips: plan.animations.iter().map(|a| a.extras.clone()).collect(),
-        });
         let sheared = plan
             .diags
             .iter()
@@ -214,14 +198,6 @@ impl App {
             .filter_map(|g| g.target.clone())
             .collect::<std::collections::HashSet<_>>()
             .len();
-        self.worker.submit(WorkerTask::ExportAnim {
-            path,
-            meshes: plan.meshes,
-            nodes: plan.nodes,
-            animations: plan.animations,
-            linear: 0.1,
-            html,
-        });
         let mut msg = self
             .tr(if d.html {
                 "msg.export.html_running"
@@ -235,16 +211,25 @@ impl App {
                 &self.tr_args("msg.export.anim_shear", &[("count", &sheared.to_string())]),
             );
         }
-        self.set_ok(msg);
+        // 選存檔路徑與送 worker 是 files 領域的事，排出口給 adapter；
+        // 路徑取消時不送出、不顯示訊息，與解耦前相同。
+        self.exits.push(AnimCtrlExit::SubmitAnimExport {
+            path: d.path,
+            html: d.html,
+            lang: d.lang,
+            style: d.style,
+            plan,
+            msg,
+        });
     }
 }
 
 /// 文件層錯誤訊息（中文）轉成目前語言。
-fn core_err(app: &App, e: &str) -> String {
+fn core_err(i18n: &i18n::I18n, e: &str) -> String {
     if e.starts_with("沒有可以輸出的實體") {
-        app.tr("err.export.no_solid").to_owned()
+        i18n.t("err.export.no_solid").to_owned()
     } else if let Some(id) = e.strip_prefix("找不到動畫段落：") {
-        app.tr_args("err.export.clip_missing", &[("id", id)])
+        i18n.t_args("err.export.clip_missing", &[("id", id)])
     } else {
         e.to_owned()
     }
@@ -253,6 +238,7 @@ fn core_err(app: &App, e: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::App;
     use geom::{PrimKind, Transform};
     use session::Command;
 
