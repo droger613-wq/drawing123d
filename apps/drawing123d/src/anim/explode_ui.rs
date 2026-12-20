@@ -1,8 +1,7 @@
 //! 爆炸圖方向箭頭、爆炸轉動畫與更新起始姿態（動畫工具區）。
 //! 箭頭可在舞台上點選後用三軸環或 XYZ 欄位改方向。
 
-use super::{WARN, rotate_around_axis, seg_dist};
-use crate::App;
+use super::{AnimCtx, WARN, rotate_around_axis, seg_dist};
 use automation::ops::anim as ops;
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::ActionKind;
@@ -25,19 +24,19 @@ struct ExplodeDrawn {
 
 /// 爆炸轉動畫的產生方式（新段落／加入目前段落／依新設定重新產生）。
 #[derive(PartialEq)]
-enum ExplodeToolAct {
+pub(crate) enum ExplodeToolAct {
     New,
     Append,
     Regen,
 }
 
-impl App {
+impl AnimCtx<'_> {
     /// 爆炸方向箭頭開關與清單（0.33.5）：顯示每件的移動方向，點選後可在
     /// 畫面上點原點用三軸環改方向，或在這裡用 XYZ 欄位改。
-    fn explode_arrows_ui(&mut self, ui: &mut Ui) {
+    pub(crate) fn explode_arrows_ui(&mut self, ui: &mut Ui) {
         let label = self.tr("panel.anim.explode_arrows").to_owned();
-        ui.checkbox(&mut self.anim.explode_arrows, label);
-        if !self.anim.explode_arrows {
+        ui.checkbox(&mut self.state.explode_arrows, label);
+        if !self.state.explode_arrows {
             return;
         }
         ui.label(
@@ -55,7 +54,7 @@ impl App {
             return;
         }
         for (aid, id, name, _pos, dir, _dist, is_override) in &arrows {
-            let selected = self.anim.explode_arrow_sel.as_ref() == Some(&(aid.clone(), id.clone()));
+            let selected = self.state.explode_arrow_sel.as_ref() == Some(&(aid.clone(), id.clone()));
             let text = format!(
                 "{}  ({:.2}, {:.2}, {:.2}){}",
                 name,
@@ -65,11 +64,11 @@ impl App {
                 if *is_override { " *" } else { "" }
             );
             if ui.selectable_label(selected, text).clicked() {
-                self.anim.explode_arrow_sel = Some((aid.clone(), id.clone()));
+                self.state.explode_arrow_sel = Some((aid.clone(), id.clone()));
             }
         }
         // 選取箭頭的 XYZ 方向欄位（套用才寫入，恢復預設清除覆寫）。
-        let Some((aid, id)) = self.anim.explode_arrow_sel.clone() else {
+        let Some((aid, id)) = self.state.explode_arrow_sel.clone() else {
             return;
         };
         let Some((_, _, _, _, dir, dist, _)) = arrows
@@ -99,7 +98,7 @@ impl App {
         ui.horizontal(|ui| {
             let apply = self.tr("panel.assembly.explode_apply").to_owned();
             if ui.small_button(apply).clicked() {
-                self.exec(Command::SetExplodeOverride {
+                self.queue_exec(Command::SetExplodeOverride {
                     assembly_id: aid.clone(),
                     instance_id: id.clone(),
                     dir: Some(edit),
@@ -108,7 +107,7 @@ impl App {
             }
             let restore = self.tr("panel.assembly.explode_default").to_owned();
             if ui.small_button(restore).clicked() {
-                self.exec(Command::SetExplodeOverride {
+                self.queue_exec(Command::SetExplodeOverride {
                     assembly_id: aid.clone(),
                     instance_id: id.clone(),
                     dir: None,
@@ -125,10 +124,10 @@ impl App {
     // 箭頭是舞台上的直接操作入口：點選後三軸環或 XYZ 欄位改方向，
     // 與面板欄位同源，避免兩邊數值不一致。
     pub(crate) fn explode_arrows_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
-        if !self.anim.explode_arrows {
+        if !self.state.explode_arrows {
             return;
         }
-        let percent = self.explode_percent();
+        let percent = self.core.explode_percent;
         let arrows = self.doc().explode_arrows();
         if arrows.is_empty() {
             return;
@@ -141,7 +140,7 @@ impl App {
             .with_clip_rect(stage);
         let pointer = ctx.input(|i| i.pointer.clone());
         // 拖曳中的方向草稿：選取箭頭即時以草稿方向顯示。
-        let draft_dir = self.anim.explode_ring_drag.map(|(_, _, d)| d);
+        let draft_dir = self.state.explode_ring_drag.map(|(_, _, d)| d);
         let drawn = self.explode_drawn(stage, &arrows, percent, draft_dir);
         let sel = drawn.iter().find(|d| d.selected);
         let rings = self.explode_rings(stage, sel);
@@ -160,14 +159,14 @@ impl App {
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(axis, _)| axis)
         });
-        let dragging_axis = self.anim.explode_ring_drag.map(|(a, _, _)| a);
+        let dragging_axis = self.state.explode_ring_drag.map(|(a, _, _)| a);
         self.explode_draw(&painter, &drawn, sel, &rings, hover_axis, dragging_axis);
         self.explode_drag_click(ctx, &pointer, sel, hover_axis, &arrows, &drawn);
     }
 
     /// 世界座標轉舞台座標（與反彈方向箭頭同一套投影）。
     fn explode_to_screen(&self, stage: egui::Rect, p: [f64; 3]) -> Option<egui::Pos2> {
-        self.camera
+        self.core.camera
             .world_to_screen(
                 glam::Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32),
                 stage.width(),
@@ -181,7 +180,7 @@ impl App {
         let mut drawn: Vec<ExplodeDrawn> = Vec::new();
         for (aid, id, name, pos, dir, dist, _) in arrows {
             let selected =
-                self.anim.explode_arrow_sel.as_ref() == Some(&(aid.clone(), id.clone()));
+                self.state.explode_arrow_sel.as_ref() == Some(&(aid.clone(), id.clone()));
             let dir = if selected {
                 draft_dir.unwrap_or(*dir)
             } else {
@@ -336,13 +335,13 @@ impl App {
             && let Some(p) = pointer.interact_pos()
         {
             let ang = (p.y - sel.a.y).atan2(p.x - sel.a.x);
-            self.anim.explode_ring_drag = Some((axis, ang, sel.dir));
+            self.state.explode_ring_drag = Some((axis, ang, sel.dir));
             ctx.request_repaint();
             return;
         }
-        if let Some((axis, last_ang, draft)) = self.anim.explode_ring_drag {
+        if let Some((axis, last_ang, draft)) = self.state.explode_ring_drag {
             let Some(sel) = sel else {
-                self.anim.explode_ring_drag = None;
+                self.state.explode_ring_drag = None;
                 return;
             };
             if pointer.primary_down()
@@ -356,7 +355,7 @@ impl App {
                 while delta < -std::f64::consts::PI {
                     delta += std::f64::consts::TAU;
                 }
-                let cam = self.camera.pos;
+                let cam = self.core.camera.pos;
                 let to_cam = [
                     cam.x as f64 - sel.root[0],
                     cam.y as f64 - sel.root[1],
@@ -364,17 +363,17 @@ impl App {
                 ];
                 let sign = if to_cam[axis] > 0.0 { -1.0 } else { 1.0 };
                 let rotated = rotate_around_axis(draft, axis, sign * delta);
-                self.anim.explode_ring_drag = Some((axis, ang, rotated));
+                self.state.explode_ring_drag = Some((axis, ang, rotated));
                 ctx.request_repaint();
             } else {
-                self.anim.explode_ring_drag = None;
+                self.state.explode_ring_drag = None;
                 let orig = arrows
                     .iter()
                     .find(|(a, i, ..)| *a == sel.aid && *i == sel.id)
                     .map(|(_, _, _, _, d, _, _)| *d);
                 if orig.is_some_and(|d| d != draft) {
                     let (aid, id, dist) = (sel.aid.clone(), sel.id.clone(), sel.dist);
-                    self.exec(Command::SetExplodeOverride {
+                    self.queue_exec(Command::SetExplodeOverride {
                         assembly_id: aid,
                         instance_id: id,
                         dir: Some(draft),
@@ -391,113 +390,64 @@ impl App {
                 .iter()
                 .find(|d| p.distance(d.a) <= 12.0 || seg_dist(p, d.a, d.b) <= 6.0)
         {
-            self.anim.explode_arrow_sel = Some((d.aid.clone(), d.id.clone()));
+            self.state.explode_arrow_sel = Some((d.aid.clone(), d.id.clone()));
             ctx.request_repaint();
         }
     }
-    /// 爆炸圖轉動畫、更新動畫起始姿態。
-    // 工具區只放跨段落的操作（爆炸轉動畫、更新起始姿態），
-    // 單段落編輯留在 panel/timeline。
-    pub(crate) fn anim_tools_ui(&mut self, ui: &mut Ui) {
-        let (mut pct, mut dur) = self.anim.explode.unwrap_or((100.0, 1.0));
+    /// 爆炸工具區開頭資料：百分比/秒數草稿、目前段落與可重新產生的
+    /// 動作 id。外框（摺疊區＋爆炸控制區）在 adapter 組裝，因為
+    /// 爆炸控制區是 assembly 領域 UI，要在同一摺疊區內依序畫。
+    pub(crate) fn explode_tools_begin(&self) -> (f64, f64, Option<String>, Option<(String, String)>) {
+        let (pct, dur) = self.state.explode.unwrap_or((100.0, 1.0));
         let clip = self.anim_clip();
-        // 選到的是爆炸產生的動作：可依新設定重新產生，先顯示會變的件數
+        // 選到的是爆炸產生的動作：可依新設定重新產生
         let regen = clip.as_ref().and_then(|c| {
-            let id = self.anim.sel.first()?;
+            let id = self.state.sel.first()?;
             let a = c.find_action(id)?;
             match &a.kind {
                 ActionKind::Pose {
                     explode_percent: Some(_),
-                    items,
-                } => Some((c.id.clone(), a.id.clone(), items.clone())),
+                    ..
+                } => Some((c.id.clone(), a.id.clone())),
                 _ => None,
             }
         });
-        let sec = self.tr("panel.anim.seconds").to_owned();
-        let title = self.tr("panel.anim.explode_title").to_owned();
-        let mut act = None;
-        egui::CollapsingHeader::new(title)
-            .id_salt("anim_explode_tools")
-            .show(ui, |ui| {
-                self.explode_tools_head(ui, &mut pct, &mut dur, &sec);
-                let now = self.doc().explode_anim_offsets(pct);
-                let movers = now
-                    .iter()
-                    .filter(|(_, v)| v.iter().any(|c| c.abs() > 1e-9))
-                    .count();
-                if movers == 0 {
-                    ui.label(
-                        RichText::new(self.tr("panel.anim.explode_none"))
-                            .size(11.0)
-                            .color(LIGHT_CAD.muted),
-                    );
-                    return;
-                }
-                ui.label(
-                    RichText::new(self.tr_args(
-                        "panel.anim.explode_count",
-                        &[("count", &movers.to_string())],
-                    ))
-                    .size(11.0)
-                    .color(LIGHT_CAD.muted),
-                );
-                self.explode_tools_buttons(ui, clip.is_some(), &mut act);
-                if let Some((_, _, items)) = &regen {
-                    let changed = now
-                        .iter()
-                        .filter(|(t, v)| {
-                            let old = items
-                                .iter()
-                                .find(|i| &i.target == t)
-                                .map(|i| i.motion.translate)
-                                .unwrap_or([0.0; 3]);
-                            (0..3).any(|k| (old[k] - v[k]).abs() > 1e-6)
-                        })
-                        .count()
-                        + items
-                            .iter()
-                            .filter(|i| !now.iter().any(|(t, _)| *t == i.target))
-                            .count();
-                    self.explode_regen_button(ui, changed, &mut act);
-                }
-            });
-        self.anim.explode = Some((pct, dur));
-        if let Some(act) = act {
-            let clip_id = clip.as_ref().map(|c| c.id.as_str());
-            let regen_ids = regen.as_ref().map(|(cid, aid, _)| (cid.as_str(), aid.as_str()));
-            self.explode_tools_exec(act, pct, dur, clip_id, regen_ids);
-        }
-        self.anim_update_start_ui(ui);
+        (pct, dur, clip.map(|c| c.id), regen)
     }
 
-    /// 爆炸工具區前半：爆炸控制、方向箭頭清單、百分比/秒數欄。
-    fn explode_tools_head(&mut self, ui: &mut Ui, pct: &mut f64, dur: &mut f64, sec: &str) {
-        // 爆炸圖面板（0.33.5 起移到這裡，原在物件樹頂部）。
-        self.explode_controls_ui(ui);
-        ui.separator();
-        self.explode_arrows_ui(ui);
-        ui.separator();
-        ui.label(
-            RichText::new(self.tr("panel.anim.explode_tip"))
-                .size(11.0)
-                .color(LIGHT_CAD.muted),
-        );
-        ui.horizontal(|ui| {
-            if let (Some(new), _) =
-                num_field_value(ui, "explode_pct", *pct, 1.0..=300.0, 0, "%", 56.0)
-            {
-                *pct = new;
-            }
-            if let (Some(new), _) =
-                num_field_value(ui, "explode_dur", *dur, 0.05..=600.0, 2, sec, 64.0)
-            {
-                *dur = new;
-            }
-        });
+    /// 重新產生會變的件數（與目前爆炸偏移比對）；選到的不是爆炸
+    /// 動作時回 None，adapter 就不畫重新產生入口（同原行為）。
+    pub(crate) fn explode_regen_changed(&self, now: &[(geom::anim::AnimTarget, [f64; 3])]) -> Option<usize> {
+        let clip = self.anim_clip()?;
+        let id = self.state.sel.first()?;
+        let a = clip.find_action(id)?;
+        let ActionKind::Pose {
+            explode_percent: Some(_),
+            items,
+        } = &a.kind
+        else {
+            return None;
+        };
+        let changed = now
+            .iter()
+            .filter(|(t, v)| {
+                let old = items
+                    .iter()
+                    .find(|i| &i.target == t)
+                    .map(|i| i.motion.translate)
+                    .unwrap_or([0.0; 3]);
+                (0..3).any(|k| (old[k] - v[k]).abs() > 1e-6)
+            })
+            .count()
+            + items
+                .iter()
+                .filter(|i| !now.iter().any(|(t, _)| *t == i.target))
+                .count();
+        Some(changed)
     }
 
     /// 「加入段落/新段落」按鈕；只收集動作，摺疊區外統一執行。
-    fn explode_tools_buttons(&mut self, ui: &mut Ui, has_clip: bool, act: &mut Option<ExplodeToolAct>) {
+    pub(crate) fn explode_tools_buttons(&mut self, ui: &mut Ui, has_clip: bool, act: &mut Option<ExplodeToolAct>) {
         ui.horizontal_wrapped(|ui| {
             // 「加入段落」：加到目前段落最後（例如撞到之後爆炸）；
             // 還沒有段落時直接產生新段落。
@@ -519,7 +469,7 @@ impl App {
     }
 
     /// 重新產生預覽件數與按鈕（無變化時灰掉）。
-    fn explode_regen_button(&mut self, ui: &mut Ui, changed: usize, act: &mut Option<ExplodeToolAct>) {
+    pub(crate) fn explode_regen_button(&mut self, ui: &mut Ui, changed: usize, act: &mut Option<ExplodeToolAct>) {
         ui.label(
             RichText::new(self.tr_args(
                 "panel.anim.explode_regen_preview",
@@ -540,7 +490,7 @@ impl App {
     }
 
     /// 執行爆炸轉動畫規劃（新段落/加入/重新產生），新段落自動選取。
-    fn explode_tools_exec(&mut self, act: ExplodeToolAct, pct: f64, dur: f64, clip_id: Option<&str>, regen_ids: Option<(&str, &str)>) {
+    pub(crate) fn explode_tools_exec(&mut self, act: ExplodeToolAct, pct: f64, dur: f64, clip_id: Option<&str>, regen_ids: Option<(&str, &str)>) {
         let doc = self.doc();
         let name = self.tr("panel.anim.explode_name").to_owned();
         let planned = match act {
@@ -581,19 +531,14 @@ impl App {
         let before: Vec<String> = doc.anim_clips.iter().map(|c| c.id.clone()).collect();
         let is_new = act == ExplodeToolAct::New;
         self.anim_run(planned);
-        if is_new
-            && let Some(id) = self.doc()
-                .anim_clips
-                .iter()
-                .find(|c| !before.contains(&c.id))
-                .map(|c| c.id.clone())
-        {
-            self.anim_pick_clip(id);
+        if is_new {
+            self.exits
+                .push(super::AnimExit::PickAddedClip { before });
         }
     }
 
     /// 起始姿態與目前模型不同時提示並提供「更新起始姿態」。
-    fn anim_update_start_ui(&mut self, ui: &mut Ui) {
+    pub(crate) fn anim_update_start_ui(&mut self, ui: &mut Ui) {
         let Some(clip) = self.anim_clip() else {
             return;
         };

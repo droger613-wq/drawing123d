@@ -15,7 +15,120 @@ mod physics_ui;
 pub(crate) mod path_ui;
 mod timeline;
 
+use doc::Doc;
 use eframe::egui::{self, Color32};
+use geom::{DisplayMesh, SketchRegion, sketch_entities_sig};
+use i18n::I18n;
+use session::Command;
+use std::collections::HashMap;
+use viewport::Camera;
+use viewport::subpick::SketchPickTarget;
+
+use crate::anim_ctrl::AnimState;
+
+pub(crate) use explode_ui::ExplodeToolAct;
+pub(crate) use panel::anim_selection_targets_for;
+
+/// anim UI 的唯讀 core：文件、選取、語系、鏡頭與顯示輔助資料。
+/// adapter 每段 UI 前組好快照參照，anim 模組不直接碰 App 其他欄位。
+pub(crate) struct AnimCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) i18n: &'a I18n,
+    pub(crate) selection: &'a [String],
+    pub(crate) camera: &'a Camera,
+    /// 樹狀選到的組裝實例 `(assembly_id, instance_id)`。
+    pub(crate) selected_instance: Option<(&'a str, &'a str)>,
+    /// 連續圖/MP4 背景工作進行中（匯出入口灰顯用）。
+    pub(crate) frames_busy: bool,
+    /// 目前顯示用的爆炸百分比（adapter 先算好，避免借用衝突）。
+    pub(crate) explode_percent: f64,
+    pub(crate) meshes: &'a HashMap<String, DisplayMesh>,
+    pub(crate) sketch_regions: &'a HashMap<String, Vec<SketchRegion>>,
+}
+
+/// anim UI 的出口：改文件、狀態列、開對話框與選段落都排隊，
+/// adapter 在段落接縫依原順序執行，Undo 粒度與順序不變。
+pub(crate) enum AnimExit {
+    Exec(Command),
+    SetOk(String),
+    SetErr(String),
+    OpenAnimExport { html: bool },
+    OpenFramesDialog,
+    OpenMp4Dialog,
+    /// 段落存在才選起來（複製/反向/爆炸新段落自動選取）。
+    PickClipIfExists(String),
+    /// 段落存在才設為目前段落（路徑自動建段落，不重置時間/選取）。
+    SetClipIfExists(String),
+    /// 選出不在 `before` 裡的新段落（複製/爆炸新段落）。
+    PickAddedClip { before: Vec<String> },
+    /// 目前段落是 `clip_id` 時把時間夾回段落總長（改秒數/片段操作後）。
+    ClampAnimTime { clip_id: String },
+}
+
+/// anim UI context：只碰自己的 AnimState、唯讀 core 與出口佇列。
+pub(crate) struct AnimCtx<'a> {
+    pub(crate) state: &'a mut AnimState,
+    pub(crate) core: AnimCore<'a>,
+    pub(crate) exits: &'a mut Vec<AnimExit>,
+}
+
+impl AnimCtx<'_> {
+    pub(crate) fn doc(&self) -> &Doc {
+        self.core.doc
+    }
+
+    pub(crate) fn selection(&self) -> &[String] {
+        self.core.selection
+    }
+
+    pub(crate) fn tr(&self, key: &str) -> &str {
+        self.core.i18n.t(key)
+    }
+
+    pub(crate) fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+
+    pub(crate) fn lang(&self) -> &str {
+        self.core.i18n.current_lang()
+    }
+
+    pub(crate) fn queue_exec(&mut self, cmd: Command) {
+        self.exits.push(AnimExit::Exec(cmd));
+    }
+
+    pub(crate) fn queue_set_ok(&mut self, msg: impl Into<String>) {
+        self.exits.push(AnimExit::SetOk(msg.into()));
+    }
+
+    pub(crate) fn queue_set_err(&mut self, msg: impl Into<String>) {
+        self.exits.push(AnimExit::SetErr(msg.into()));
+    }
+
+    /// 路徑點選用的草圖目標：顯示姿態（動畫預覽或爆炸百分比）下的
+    /// 草圖攤平＋已算好的區域，組法與 app/render.rs 的收集一致。
+    pub(crate) fn collect_sketch_pick_targets(&self) -> Vec<SketchPickTarget<'_>> {
+        crate::anim_ctrl::display_sketches(self.core.doc, self.state, self.core.explode_percent)
+            .into_iter()
+            .map(|sk| {
+                let sig = sketch_entities_sig(&sk.node.entities);
+                let regs = self
+                    .core
+                    .sketch_regions
+                    .get(&sig)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                SketchPickTarget {
+                    sketch_id: sk.node.id.as_str(),
+                    top_id: sk.top_id,
+                    world: sk.world,
+                    entities: &sk.node.entities,
+                    regions: regs,
+                }
+            })
+            .collect()
+    }
+}
 
 const WARN: Color32 = Color32::from_rgb(0xB4, 0x53, 0x09);
 
