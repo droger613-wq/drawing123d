@@ -1,9 +1,8 @@
 //! 測量（I）與 3D 永久標註的工具狀態、取點、預覽、下方面板與畫面上的標籤。
 //! 行為與文字對齊 V16 `appTools.ts`、`measureLayer.ts`。
 
-use crate::arrange_ctrl::Arrange;
+use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::chrome::floating_frame;
-use crate::App;
 use doc::annot::{self, AnnotationKind};
 use doc::SceneNode;
 use egui::{pos2, vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Stroke};
@@ -236,9 +235,11 @@ enum PanelAction {
     Close,
 }
 
-impl App {
+// Measure 工具狀態在 Arrange::Measure 變體內；標註偏好是
+// 唯一額外借入的可變狀態（面板與點擊同步讀寫）。
+impl ArrangeCtx<'_> {
     fn measure_tool(&mut self) -> Option<&mut MeasureTool> {
-        match &mut self.arrange {
+        match &mut *self.arrange {
             Some(Arrange::Measure(t)) => Some(t),
             _ => None,
         }
@@ -246,21 +247,21 @@ impl App {
 
     pub(crate) fn toggle_measure(&mut self, mode: MeasureMode) {
         if self.measure_tool().is_some_and(|t| t.mode == mode) {
-            self.arrange = None;
+            *self.arrange = None;
             return;
         }
         if mode == MeasureMode::Note {
-            let text = self.tr("panel.note_default.text").to_owned();
+            let text = self.core.i18n.t("panel.note_default.text").to_owned();
             self.annotation_prefs.use_default_note(&text);
         }
-        self.enter_arrange(Arrange::Measure(Box::new(MeasureTool::new(mode))));
+        self.exits.push(ArrangeExit::Enter(Arrange::Measure(Box::new(MeasureTool::new(mode)))));
     }
 
     fn measure_pick_at(&self, x: f32, y: f32, w: f32, h: f32) -> Option<MeasurePick> {
-        let solids = self.collect_solid_pick_targets();
-        let sketches = self.collect_sketch_pick_targets();
-        let grid = if self.snap_cfg.enabled { self.snap_cfg.grid_step_mm } else { 0.0 };
-        pick_measure(&self.camera, w, h, x, y, &solids, &sketches, grid)
+        let solids = self.core.solid_pick_targets();
+        let sketches = self.core.sketch_pick_targets();
+        let grid = if self.core.snap_enabled { self.core.snap_step } else { 0.0 };
+        pick_measure(&self.core.camera, w, h, x, y, &solids, &sketches, grid)
     }
 
     /// 取點所在的圓：邊線／草圖圓弧直接取得，圓柱面與球面由基本形體參數推得。
@@ -276,14 +277,14 @@ impl App {
             return None;
         }
         let id = pick.solid_id.as_deref()?;
-        let Some(SceneNode::Solid(sol)) = self.doc().find(id) else { return None };
+        let Some(SceneNode::Solid(sol)) = self.core.doc.find(id) else { return None };
         let Geom::Prim { kind, params } = &sol.geom else { return None };
-        let world = self.doc().world_of(id)?;
+        let world = self.core.doc.world_of(id)?;
         let scale = [DVec3::X, DVec3::Y, DVec3::Z].map(|v| world.transform_vector3(v).length());
         if (scale[0] - scale[1]).abs() > 1e-6 {
             return None;
         }
-        let bbox = self.meshes.get(&geom_key(&sol.geom))?.bbox;
+        let bbox = self.core.meshes.get(&geom_key(&sol.geom))?.bbox;
         let mid = (DVec3::from_array(bbox.min) + DVec3::from_array(bbox.max)) * 0.5;
         let radius = params.get("r").copied()? * scale[0];
         let point = pick.point.as_dvec3();
@@ -313,7 +314,7 @@ impl App {
 
     /// 游標射線與拉出平面的交點；視線幾乎平行該平面時改用正對相機的平面。
     fn point_on_plane(&self, orig: Vec3, dir: Vec3, origin: Point, normal: Point) -> Option<Point> {
-        let forward = (self.camera.target - self.camera.pos).normalize_or(Vec3::NEG_Z);
+        let forward = (self.core.camera.target - self.core.camera.pos).normalize_or(Vec3::NEG_Z);
         let mut n = DVec3::from_array(normal).as_vec3().normalize_or(-forward);
         if dir.dot(n).abs() < 0.08 {
             n = -forward;
@@ -328,8 +329,7 @@ impl App {
     }
 
     pub(crate) fn measure_hover(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
-        self.hovered_top_id = None;
-        self.hover_sub = None;
+        self.exits.push(ArrangeExit::ClearHover);
         let Some(t) = self.measure_tool() else { return };
         let plane = if t.pulling() { t.pull_plane() } else { None };
         let (hover, pull) = match plane {
@@ -390,7 +390,7 @@ impl App {
                     t.pull = Some(picked.p);
                     t.hover = None;
                 }
-                None => self.set_err(self.tr("err.measure.need_circle").to_owned()),
+                None => self.set_err(self.core.i18n.t("err.measure.need_circle").to_owned()),
             },
             MeasureMode::Angle => {
                 let problem = match t.points.as_slice() {
@@ -399,7 +399,7 @@ impl App {
                     _ => None,
                 };
                 match problem {
-                    Some(key) => self.set_err(self.tr(key).to_owned()),
+                    Some(key) => self.set_err(self.core.i18n.t(key).to_owned()),
                     None => t.points.push(picked),
                 }
             }
@@ -415,64 +415,29 @@ impl App {
         self.exec(Command::AddAnnotation { kind });
     }
 
-    /// 永久標註與量測預覽的 3D 線段與點。
-    pub(crate) fn annotation_overlays(&self, lines: &mut Vec<ThickLineSegment>, points: &mut Vec<PointMarker>) {
-        let v = |p: Point| DVec3::from_array(p).as_vec3();
-        let dot = |p: Point, color, size_px| PointMarker { pos: v(p), color, size_px, depth_test: false };
-        let mut draw = |segments: &[[Point; 2]], color, width_px| {
-            lines.extend(segments.iter().map(|s| ThickLineSegment { a: v(s[0]), b: v(s[1]), color, width_px, depth_test: false }));
-        };
-        if self.annotation_prefs.visible {
-            for shape in self.doc().annotations.iter().filter_map(|x| x.kind.shape_with_unit(self.unit())) {
-                draw(&shape.segments, ANN_LINE, 1.6);
-                if let Some(p) = shape.dot {
-                    points.push(dot(p, ANN_LINE, 8.0));
-                }
-            }
-        }
-        let Some(Arrange::Measure(t)) = &self.arrange else { return };
-        match t.preview(&self.annotation_prefs).and_then(|k| k.shape_with_unit(self.unit())) {
-            Some(shape) => draw(&shape.segments, ACTIVE_LINE, 2.2),
-            // 角度的第一邊還沒有夾角，只拉一條線
-            None => {
-                if let (MeasureMode::Angle, [vertex], Some(h)) = (t.mode, t.points.as_slice(), &t.hover) {
-                    draw(&[[vertex.p, h.point.as_dvec3().to_array()]], ACTIVE_LINE, 2.2);
-                }
-            }
-        }
-        if let Some(c) = t.circle {
-            points.push(dot(c.center, FIRST_DOT, 10.0));
-        }
-        for (i, p) in t.points.iter().enumerate() {
-            points.push(dot(p.p, if i == 0 { FIRST_DOT } else { SECOND_DOT }, 10.0));
-        }
-        if let Some(h) = &t.hover {
-            points.push(PointMarker { pos: h.point, color: ACTIVE_LINE, size_px: 11.0, depth_test: false });
-        }
-    }
 
     /// 標註文字（附刪除鈕）與量測中的數值標籤。
     pub(crate) fn annotation_labels_ui(&mut self, ctx: &Context, stage: Rect) {
         let screen = |p: Point| {
-            let s = self.camera.world_to_screen(DVec3::from_array(p).as_vec3(), stage.width(), stage.height())?;
+            let s = self.core.camera.world_to_screen(DVec3::from_array(p).as_vec3(), stage.width(), stage.height())?;
             let at = stage.min + vec2(s[0], s[1]);
             stage.shrink(8.0).contains(at).then_some(at)
         };
         let mut remove = None;
         if self.annotation_prefs.visible {
-            for x in &self.doc().annotations {
-                let Some(shape) = x.kind.shape_with_unit(self.unit()) else { continue };
+            for x in &self.core.doc.annotations {
+                let Some(shape) = x.kind.shape_with_unit(self.core.unit) else { continue };
                 let Some(at) = screen(shape.label) else { continue };
                 label_area(ctx, Id::unique(("annotation", x.id.as_str())), at, TITLE, true, |ui| {
                     ui.label(RichText::new(&shape.text).size(12.5).color(TITLE));
-                    if ui.small_button("×").on_hover_text(self.tr("panel.measure.delete_tip")).clicked() {
+                    if ui.small_button("×").on_hover_text(self.core.i18n.t("panel.measure.delete_tip")).clicked() {
                         remove = Some(x.id.clone());
                     }
                 });
             }
         }
-        if let Some(Arrange::Measure(t)) = &self.arrange
-            && let Some(shape) = t.preview(&self.annotation_prefs).and_then(|k| k.shape_with_unit(self.unit()))
+        if let Some(Arrange::Measure(t)) = &*self.arrange
+            && let Some(shape) = t.preview(&self.annotation_prefs).and_then(|k| k.shape_with_unit(self.core.unit))
             && let Some(at) = screen(shape.label)
         {
             label_area(ctx, Id::unique("measure_badge"), at, ACTIVE, false, |ui| {
@@ -485,18 +450,18 @@ impl App {
     }
 
     pub(crate) fn measure_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
-        let has_annotations = !self.doc().annotations.is_empty();
-        let unit = self.unit();
-        let mut prefs = std::mem::take(&mut self.annotation_prefs);
+        let has_annotations = !self.core.doc.annotations.is_empty();
+        let unit = self.core.unit;
+        let mut prefs = std::mem::take(&mut *self.annotation_prefs);
         let mut t = match self.arrange.take() {
             Some(Arrange::Measure(t)) => t,
             other => {
-                self.arrange = other;
-                self.annotation_prefs = prefs;
+                *self.arrange = other;
+                *self.annotation_prefs = prefs;
                 return;
             }
         };
-        let i18n = self.i18n();
+        let i18n = self.core.i18n;
         let mut action = None;
         egui::Area::new(Id::unique("measure_panel"))
             .order(Order::Middle)
@@ -552,8 +517,8 @@ impl App {
                     });
                 });
             });
-        self.annotation_prefs = prefs;
-        self.arrange = Some(Arrange::Measure(t));
+        *self.annotation_prefs = prefs;
+        *self.arrange = Some(Arrange::Measure(t));
         match action {
             Some(PanelAction::Place(kind)) => self.place_annotation(kind),
             Some(PanelAction::PullRadius { diameter }) => {
@@ -572,8 +537,47 @@ impl App {
             }
             Some(PanelAction::ToggleVisible) => self.annotation_prefs.visible ^= true,
             Some(PanelAction::ClearAll) => self.exec(Command::ClearAnnotations),
-            Some(PanelAction::Close) => self.arrange = None,
+            Some(PanelAction::Close) => *self.arrange = None,
             None => {}
+        }
+    }
+}
+
+// 永久標註疊圖不依賴工具是否開啟，view 每幀都畫。
+impl ArrangeView<'_> {
+    /// 永久標註與量測預覽的 3D 線段與點。
+    pub(crate) fn annotation_overlays(&self, lines: &mut Vec<ThickLineSegment>, points: &mut Vec<PointMarker>) {
+        let v = |p: Point| DVec3::from_array(p).as_vec3();
+        let dot = |p: Point, color, size_px| PointMarker { pos: v(p), color, size_px, depth_test: false };
+        let mut draw = |segments: &[[Point; 2]], color, width_px| {
+            lines.extend(segments.iter().map(|s| ThickLineSegment { a: v(s[0]), b: v(s[1]), color, width_px, depth_test: false }));
+        };
+        if self.annotation_prefs.visible {
+            for shape in self.core.doc.annotations.iter().filter_map(|x| x.kind.shape_with_unit(self.core.unit)) {
+                draw(&shape.segments, ANN_LINE, 1.6);
+                if let Some(p) = shape.dot {
+                    points.push(dot(p, ANN_LINE, 8.0));
+                }
+            }
+        }
+        let Some(Arrange::Measure(t)) = &self.arrange else { return };
+        match t.preview(&self.annotation_prefs).and_then(|k| k.shape_with_unit(self.core.unit)) {
+            Some(shape) => draw(&shape.segments, ACTIVE_LINE, 2.2),
+            // 角度的第一邊還沒有夾角，只拉一條線
+            None => {
+                if let (MeasureMode::Angle, [vertex], Some(h)) = (t.mode, t.points.as_slice(), &t.hover) {
+                    draw(&[[vertex.p, h.point.as_dvec3().to_array()]], ACTIVE_LINE, 2.2);
+                }
+            }
+        }
+        if let Some(c) = t.circle {
+            points.push(dot(c.center, FIRST_DOT, 10.0));
+        }
+        for (i, p) in t.points.iter().enumerate() {
+            points.push(dot(p.p, if i == 0 { FIRST_DOT } else { SECOND_DOT }, 10.0));
+        }
+        if let Some(h) = &t.hover {
+            points.push(PointMarker { pos: h.point, color: ACTIVE_LINE, size_px: 11.0, depth_test: false });
         }
     }
 }
