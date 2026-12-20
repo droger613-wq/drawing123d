@@ -295,7 +295,7 @@ impl<'a> MatlibCtx<'a> {
             return;
         };
         let apply_ids = if to_selection {
-            self.selection().clone()
+            self.selection().to_vec()
         } else {
             Vec::new()
         };
