@@ -123,6 +123,8 @@ fn coord_strings(s: &NurbsSurfaceData, i: usize, j: usize, unit: geom::LengthUni
     std::array::from_fn(|k| unit.format_mm(p[k]))
 }
 
+// Nurbs 工具狀態在 Arrange::Nurbs 變體內；預覽網格快取與
+// 背景驗證提交走出口，context 不持有 worker。
 impl ArrangeCtx<'_> {
     /// 開啟或關閉自由曲面工具。選取不符合規定時只顯示錯誤，不進入工具。
     pub(crate) fn toggle_nurbs(&mut self, kind: NurbsKind) -> bool {
@@ -619,6 +621,7 @@ impl ArrangeCtx<'_> {
     }
 }
 
+// 控制網疊圖與預覽 key 是唯讀路徑，不進寫入 context。
 impl ArrangeView<'_> {
     /// 編輯中的控制網與控制點，畫在 3D 視圖中。接縫的重複點只畫一次。
     pub(crate) fn nurbs_overlays(&self, t: &NurbsTool, lines: &mut Vec<ThickLineSegment>, points: &mut Vec<PointMarker>) {

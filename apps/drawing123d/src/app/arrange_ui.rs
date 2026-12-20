@@ -17,6 +17,8 @@ use crate::nurbs_ctrl::NurbsKind;
 use crate::pattern_ctrl::PatKind;
 use drawing123d_engine::direct::WorkerTask;
 
+// adapter 是唯一能碰 App 欄位的地方：蒸餾 core、借出狀態、
+// 排空出口。入口名稱維持不變，呼叫端不需跟著改。
 impl App {
     fn arrange_core(&self) -> ArrangeCore<'_> {
         ArrangeCore {

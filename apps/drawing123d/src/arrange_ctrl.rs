@@ -70,6 +70,8 @@ pub(crate) enum Arrange {
 /// 顯示材料（相機、網格、動畫姿態）由 adapter 蒸餾，領域模組
 /// 不碰 App 其他欄位。
 #[derive(Clone, Copy)]
+/// 唯讀快照：adapter 每幀蒸餾一次，context 內不回頭讀 App。
+/// 新增欄位前先問能不能由既有欄位推導，避免快照膨脹。
 pub(crate) struct ArrangeCore<'a> {
     pub(crate) doc: &'a Doc,
     pub(crate) selection: &'a [String],
@@ -174,6 +176,8 @@ impl ArrangeCtx<'_> {
 }
 
 /// 跨域出口：adapter 依序執行，順序與解耦前相同。
+/// 跨域效果出口：context 只排隊，adapter 依序落地；
+/// 順序即行為（exec、狀態列、快取寫入的相對時機不可換）。
 pub(crate) enum ArrangeExit {
     SetOk(String),
     SetErr(String),

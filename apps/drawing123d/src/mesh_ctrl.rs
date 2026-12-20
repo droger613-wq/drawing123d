@@ -348,6 +348,8 @@ fn review_table(ui: &mut Ui, i18n: &I18n, items: &[Item], mode: u32) {
     });
 }
 
+// Mesh 工具狀態在 Arrange::Mesh 變體內，與其他 Arrange 工具
+// 共用同一 context；轉換結果寫入顯示快取走 InsertMesh 出口。
 impl ArrangeCtx<'_> {
     /// 選取範圍內（含群組子物件）的網格物件。
     fn selected_meshes(&self) -> Vec<(String, String, Geom)> {

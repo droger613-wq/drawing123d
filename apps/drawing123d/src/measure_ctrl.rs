@@ -235,6 +235,8 @@ enum PanelAction {
     Close,
 }
 
+// Measure 工具狀態在 Arrange::Measure 變體內；標註偏好是
+// 唯一額外借入的可變狀態（面板與點擊同步讀寫）。
 impl ArrangeCtx<'_> {
     fn measure_tool(&mut self) -> Option<&mut MeasureTool> {
         match &mut *self.arrange {
@@ -541,6 +543,7 @@ impl ArrangeCtx<'_> {
     }
 }
 
+// 永久標註疊圖不依賴工具是否開啟，view 每幀都畫。
 impl ArrangeView<'_> {
     /// 永久標註與量測預覽的 3D 線段與點。
     pub(crate) fn annotation_overlays(&self, lines: &mut Vec<ThickLineSegment>, points: &mut Vec<PointMarker>) {
