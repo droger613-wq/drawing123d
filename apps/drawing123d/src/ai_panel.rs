@@ -560,6 +560,9 @@ impl<'a> AiCtx<'a> {
     }
 
     /// adapter 套用 ops 後的收尾：對話紀錄與狀態列（doc_rev/sub_sel 由 adapter 處理）。
+    // 為什麼分段：套用結果決定對話紀錄與狀態列，ops 先經出口由 adapter
+    // 執行（整批一筆 Undo 在 apply_ai_ops 內），結果再回來收尾，
+    // 預覽 take 時機與失敗不還原的原行為不變。
     pub(crate) fn ai_apply_finish(&mut self, result: Result<(), String>) {
         match result {
             Ok(()) => {

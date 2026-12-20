@@ -345,6 +345,9 @@ impl<'a> AnalysisCtx<'a> {
     }
 
     /// 剖面顯示開啟時，參數或場景變了就重算裁切網格與數值。
+    // flats 由 adapter 先算：爆炸/動畫姿勢屬 anim 領域，分析只拿
+    // （id, key, world）清單；裁切網格經出口寫回 meshes，
+    // 同幀 render 看得到，與原版直接 insert 時序一致。
     fn refresh_section_view(&mut self) {
         if !self.state.section_view {
             if !self.state.clipped.is_empty() {

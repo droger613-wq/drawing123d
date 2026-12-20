@@ -15,6 +15,9 @@ use crate::update::{UpdateCore, UpdateCtx, UpdateExit};
 impl App {
     // ---------- AI 面板 ----------
 
+    // 四個領域共用同一形狀：狀態＋唯讀 core＋出口佇列。
+    // 欄位收緊 pub(super) 後，領域外只剩這裡的入口與 toggle，
+    // 新程式碼想繞過邊界會被編譯器擋下。
     fn with_ai_ctx<R>(&mut self, f: impl FnOnce(&mut AiCtx<'_>) -> R) -> R {
         let dock_visible = self.dock.visible;
         let dock_tab = self.dock.tab;

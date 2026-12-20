@@ -525,6 +525,9 @@ impl<'a> UpdateCtx<'a> {
         }
     }
 
+    // dirty 檢查用 core 蒸餾值：對話框開啟期間文件不會被改，
+    // 與原版即時讀 dirty() 結果相同；安裝順序（helper→關閉確認→Close）
+    // 由出口佇列順序保證。
     fn start_download(&mut self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
         {

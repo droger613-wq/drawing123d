@@ -91,6 +91,8 @@ impl<'a> ModelingCtx<'a> {
         }
     }
 
+    // 結果經 Command 出口寫回同一物件：exec 在 adapter 段落接縫執行，
+    // 單筆 Undo 與狀態列順序不變，造型模組不直接碰 session。
     fn modeling_apply(&mut self, kind: &str) {
         let (id, mesh) = match self.modeling_selected_mesh() {
             Ok(v) => v,
