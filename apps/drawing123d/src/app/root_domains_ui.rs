@@ -1,5 +1,5 @@
 //! root 領域 adapter（ai／update／analysis／modeling／matlib／library／
-//! hole_props）：組各領域 context
+//! hole_props／parts／assembly）：組各領域 context
 //! （自己狀態＋唯讀 core＋出口佇列），段落接縫依序執行出口。
 //! 領域模組不碰 App 其他欄位；狀態欄位已收緊為 app 模組內可見，
 //! 邊界由編譯器強制。入口名稱/簽名與解耦前相同。
@@ -14,6 +14,7 @@ use crate::modeling_ui::{ModelingCore, ModelingCtx, ModelingExit};
 use crate::library_panel::{DefEvent, DefRow, DefTexts, DefView, LibraryExit};
 use crate::material_library::{MatlibCore, MatlibCtx, MatlibExit};
 use crate::holes::{HolesCore, HolesCtx, HolesExit};
+use crate::parts_library::{PartsCore, PartsCtx, PartsExit};
 use crate::side_panels::{HolePropsCore, HolePropsCtx, HolePropsExit};
 use crate::update::{UpdateCore, UpdateCtx, UpdateExit};
 
@@ -754,5 +755,288 @@ impl App {
             ctx,
             stage,
         );
+    }
+
+    // ---------- 零件庫／組裝 ----------
+
+    fn run_parts_once<R>(&mut self, f: impl FnOnce(&mut PartsCtx<'_>) -> R) -> (R, Vec<PartsExit>) {
+        let unit = self.unit();
+        let part_editing = self
+            .part_editing()
+            .map(|(id, name)| (id.to_owned(), name.to_owned()));
+        let shared_editing = self
+            .shared_hole_editing()
+            .map(|(id, name)| (id.to_owned(), name.to_owned()));
+        let holes_dialog_open = self.holes_dialog_open();
+        let anim_suppresses_explode = self.anim.suppresses_explode();
+        let last_ctx = self.last_ctx.clone();
+        let mut exits: Vec<PartsExit> = Vec::new();
+        let result = {
+            let mut ctx = PartsCtx {
+                parts: &mut self.parts,
+                assembly: &mut self.assembly,
+                core: PartsCore {
+                    doc: &self.session.doc,
+                    selection: &self.session.selection,
+                    i18n: &self.i18n,
+                    unit,
+                    doc_rev: self.doc_rev,
+                    part_editing,
+                    shared_editing,
+                    pending_bools: !self.pending_bools.is_empty(),
+                    pending_verify: self.pending_verify.is_some(),
+                    step_parsing: self.step_parsing,
+                    holes_dialog_open,
+                    sketch_active: self.sketch_session.is_some(),
+                    feature_active: self.feature_session.is_some(),
+                    arrange_active: self.arrange.is_some(),
+                    anim_suppresses_explode,
+                    last_ctx,
+                },
+                exits: &mut exits,
+                worker: &mut self.worker,
+                next_req_id: &mut self.next_req_id,
+            };
+            f(&mut ctx)
+        };
+        (result, exits)
+    }
+
+    fn with_parts_ctx<R>(&mut self, f: impl FnOnce(&mut PartsCtx<'_>) -> R) -> R {
+        let (result, exits) = self.run_parts_once(f);
+        // 出口用佇列依序處理；ExecThen 執行後以新 core 回呼收尾，
+        // 收尾產生的出口排在剩餘出口之前，與原遞迴版順序一致。
+        let mut pending: Vec<PartsExit> = exits.into_iter().rev().collect();
+        while let Some(exit) = pending.pop() {
+            match exit {
+                PartsExit::SetOk(msg) => self.set_ok(msg),
+                PartsExit::SetErr(msg) => self.set_err(msg),
+                PartsExit::Exec(cmd) => self.exec(cmd),
+                PartsExit::ExecThen(cmd, after) => {
+                    self.exec(cmd);
+                    let rev_after = self.doc_rev;
+                    let (_, finish_exits) =
+                        self.run_parts_once(|c| c.parts_after(after, rev_after));
+                    pending.extend(finish_exits.into_iter().rev());
+                }
+                PartsExit::PickDefUse {
+                    assembly_id,
+                    instance_id,
+                    select_id,
+                    focus_id,
+                    label,
+                    msg_key,
+                    now_sec,
+                } => self.pick_def_use(
+                    assembly_id.as_deref(),
+                    instance_id.as_deref(),
+                    select_id.as_deref(),
+                    focus_id.as_deref(),
+                    &label,
+                    msg_key,
+                    now_sec,
+                ),
+                PartsExit::SelectOne(id) => *self.selection_mut() = vec![id],
+                PartsExit::ClearSubSel => self.sub_sel = None,
+                PartsExit::ClearGizmoPrompt => self.gizmo.prompt = None,
+                PartsExit::ClearMatPreview => self.mat_live_preview = None,
+                PartsExit::ClearTransients => {
+                    self.sketch_session = None;
+                    self.feature_session = None;
+                    self.feature_preview = None;
+                    self.arrange = None;
+                    self.sub_sel = None;
+                    self.hover_sub = None;
+                    self.mat_live_preview = None;
+                    self.gizmo.cancel();
+                    self.disarm_hole_tools();
+                    self.inspector.force_resync();
+                }
+                PartsExit::ShowExploded => self.show_exploded = true,
+                PartsExit::PendingFit => self.pending_fit = true,
+            }
+        }
+        result
+    }
+
+    pub(crate) fn parts_open(&self) -> bool {
+        self.parts.open
+    }
+
+    pub(crate) fn set_parts_open(&mut self, open: bool) {
+        self.parts.open = open;
+    }
+
+    pub(crate) fn selected_instance(&self) -> Option<(String, String)> {
+        self.assembly.selected_instance.clone()
+    }
+
+    pub(crate) fn set_selected_instance(&mut self, value: Option<(String, String)>) {
+        self.assembly.selected_instance = value;
+    }
+
+    pub(crate) fn take_selected_instance(&mut self) -> Option<(String, String)> {
+        self.assembly.selected_instance.take()
+    }
+
+    pub(crate) fn parts_dialog_open(&self) -> bool {
+        self.parts.dialog_open()
+    }
+
+    pub(crate) fn open_add_part_dialog(&mut self, assembly_id: String, proto_id: u32) {
+        self.with_parts_ctx(|c| c.open_add_part_dialog(assembly_id, proto_id));
+    }
+
+    pub(crate) fn open_add_solid_part_dialog(&mut self, solid_id: String) {
+        self.with_parts_ctx(|c| c.open_add_solid_part_dialog(solid_id));
+    }
+
+    pub(crate) fn solid_part_step_done(
+        &mut self,
+        request_id: u64,
+        result: Result<(String, String, geom::StepAssembly), String>,
+    ) {
+        self.with_parts_ctx(|c| c.solid_part_step_done(request_id, result));
+    }
+
+    pub(crate) fn parts_panel_ui(&mut self, ui: &mut egui::Ui, view: DefView) {
+        self.with_parts_ctx(|c| c.parts_panel_ui(ui, view));
+    }
+
+    pub(crate) fn part_reimport_parsed(
+        &mut self,
+        part_id: String,
+        file: String,
+        path: Option<String>,
+        text: String,
+        hash: String,
+        result: Result<geom::StepAssembly, String>,
+    ) {
+        self.with_parts_ctx(|c| {
+            c.part_reimport_parsed(part_id, file, path, text, hash, result)
+        });
+    }
+
+    pub(crate) fn part_edit_banner_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        self.with_parts_ctx(|c| c.part_edit_banner_ui(ctx, stage));
+    }
+
+    pub(crate) fn parts_dialogs_ui(&mut self, ctx: &egui::Context) {
+        self.with_parts_ctx(|c| c.parts_dialogs_ui(ctx));
+    }
+
+    pub(crate) fn reimport_assembly(&mut self, id: String) {
+        self.with_parts_ctx(|c| c.reimport_assembly(id));
+    }
+
+    pub(crate) fn pick_assembly_file(&mut self, target: Option<String>) {
+        self.with_parts_ctx(|c| c.pick_assembly_file(target));
+    }
+
+    pub(crate) fn apply_assembly_step_bytes(
+        &mut self,
+        file: &str,
+        bytes: &[u8],
+        path: Option<String>,
+        target: Option<String>,
+    ) {
+        self.with_parts_ctx(|c| c.apply_assembly_step_bytes(file, bytes, path, target));
+    }
+
+    pub(crate) fn assembly_import_done(
+        &mut self,
+        name: String,
+        text: String,
+        hash: String,
+        result: Result<geom::StepAssembly, String>,
+    ) {
+        self.with_parts_ctx(|c| c.assembly_import_done(name, text, hash, result));
+    }
+
+    pub(crate) fn assembly_dialog_ui(&mut self, ctx: &egui::Context) {
+        self.with_parts_ctx(|c| c.assembly_dialog_ui(ctx));
+    }
+
+    pub(crate) fn assembly_is_expanded(&self, id: &str) -> bool {
+        !self.assembly.collapsed_contains(id)
+    }
+
+    pub(crate) fn toggle_assembly_expanded(&mut self, id: &str) {
+        self.with_parts_ctx(|c| c.toggle_assembly_expanded(id));
+    }
+
+    pub(crate) fn expand_assembly(&mut self, id: &str) {
+        self.with_parts_ctx(|c| c.expand_assembly(id));
+    }
+
+    pub(crate) fn draw_assembly_tree(&mut self, ui: &mut egui::Ui, a: &doc::AssemblyNode) {
+        self.with_parts_ctx(|c| c.draw_assembly_tree(ui, a));
+    }
+
+    pub(crate) fn explode_percent(&self) -> f64 {
+        if self.anim.suppresses_explode() {
+            return 0.0;
+        }
+        self.assembly
+            .explode_preview
+            .unwrap_or(self.session.doc.explode_percent)
+    }
+
+    pub(crate) fn explode_controls_ui(&mut self, ui: &mut egui::Ui) {
+        self.with_parts_ctx(|c| c.explode_controls_ui(ui));
+    }
+
+    pub(crate) fn explode_edit_target(&self) -> Option<(Option<String>, String)> {
+        if let Some((aid, iid)) = &self.assembly.selected_instance {
+            return Some((Some(aid.clone()), iid.clone()));
+        }
+        match self.session.selection.as_slice() {
+            [id]
+                if matches!(
+                    self.session.doc.get(id),
+                    Some(doc::SceneNode::Instance(_))
+                ) =>
+            {
+                Some((None, id.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn select_assembly_instance(&mut self, assembly_id: String, instance_id: String) {
+        self.with_parts_ctx(|c| c.select_assembly_instance(assembly_id, instance_id));
+    }
+
+    pub(crate) fn clear_selected_instance(&mut self) {
+        self.with_parts_ctx(|c| c.clear_selected_instance());
+    }
+
+    pub(crate) fn validate_selected_instance(&mut self) {
+        self.with_parts_ctx(|c| c.validate_selected_instance());
+    }
+
+    pub(crate) fn assembly_instance_for_pick(
+        &self,
+        top_id: &str,
+        solid_id: &str,
+    ) -> Option<String> {
+        self.session
+            .doc
+            .assembly(top_id)
+            .filter(|a| a.instances.iter().any(|i| i.id == solid_id))
+            .map(|_| solid_id.to_owned())
+    }
+
+    pub(crate) fn assembly_instance_label(
+        &self,
+        assembly_id: &str,
+        instance_id: &str,
+    ) -> Option<String> {
+        crate::assembly_ctrl::assembly_instance_label(
+            &self.session.doc,
+            &self.i18n,
+            assembly_id,
+            instance_id,
+        )
     }
 }

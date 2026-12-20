@@ -323,7 +323,7 @@ impl App {
             previewing: self.anim.previewing,
             camera: self.camera.clone(),
             selection: std::mem::take(self.selection_mut()),
-            selected_instance: self.assembly.selected_instance.take(),
+            selected_instance: self.take_selected_instance(),
             physics_preview: self.anim.physics_preview.take(),
         };
         self.anim.playing = false;
@@ -659,7 +659,7 @@ impl App {
         self.anim.playing = false;
         self.camera = r.camera;
         *self.selection_mut() = r.selection;
-        self.assembly.selected_instance = r.selected_instance;
+        self.set_selected_instance(r.selected_instance);
         let count = job.manifest.frame_count.to_string();
         let done = job.manifest.done_count().to_string();
         let rendered = job.rendered.to_string();

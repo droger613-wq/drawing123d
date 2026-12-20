@@ -109,11 +109,11 @@ impl App {
     /// 每幀開頭呼叫：把旗標變化換算成停靠狀態，再把旗標寫回一致的值。
     /// 要在工具列繪製前呼叫，工具列按鈕的選取外觀才會跟上。
     pub(crate) fn dock_sync(&mut self) {
-        let cur = [self.show_exploded, self.parts.open, self.shared_open(), self.holes_open(), self.anim.open];
+        let cur = [self.show_exploded, self.parts_open(), self.shared_open(), self.holes_open(), self.anim.open];
         self.dock.apply_flags(cur);
         let m = self.dock.mirrored();
         self.show_exploded = m[0];
-        self.parts.open = m[1];
+        self.set_parts_open(m[1]);
         self.set_shared_open(m[2]);
         self.set_holes_open(m[3]);
         self.anim.open = m[4];
@@ -126,7 +126,7 @@ impl App {
         self.dock.visible = true;
         let m = self.dock.mirrored();
         self.show_exploded = m[0];
-        self.parts.open = m[1];
+        self.set_parts_open(m[1]);
         self.set_shared_open(m[2]);
         self.set_holes_open(m[3]);
         self.anim.open = m[4];
@@ -141,7 +141,7 @@ impl App {
         }
         self.dock.visible = false;
         self.show_exploded = false;
-        self.parts.open = false;
+        self.set_parts_open(false);
         self.set_shared_open(false);
         self.set_holes_open(false);
         self.anim.open = false;
