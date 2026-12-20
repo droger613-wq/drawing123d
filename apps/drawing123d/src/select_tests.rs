@@ -30,7 +30,7 @@ fn fill_display_meshes(app: &mut App) {
         .doc()
         .flatten(false)
         .iter()
-        .map(|f| f.geom.clone())
+        .map(|f| (*f.geom).clone())
         .collect();
     for geom in &geoms {
         let dm = kernel.mesh(geom).expect("產生顯示網格").mesh;
