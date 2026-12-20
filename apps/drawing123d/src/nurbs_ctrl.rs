@@ -299,7 +299,7 @@ impl ArrangeCtx<'_> {
 
     /// 建立（放樣等）或套用編輯（控制點）。編輯時 Enter 的意思是套用輸入的座標。
     pub(crate) fn nurbs_commit(&mut self) {
-        if self.nurbs_edit_active() {
+        if self.view().nurbs_edit_active() {
             self.nurbs_edit_apply_coords();
             return;
         }

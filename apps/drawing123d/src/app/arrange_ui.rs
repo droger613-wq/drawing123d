@@ -71,6 +71,8 @@ impl App {
             snap_enabled: self.snap_cfg.enabled,
             snap_step: self.snap_cfg.grid_step_mm,
             session_active,
+            sketch_regions: &self.sketch_regions,
+            pending_verify: self.pending_verify.is_some(),
         };
         let mut exits: Vec<ArrangeExit> = Vec::new();
         let result = {
@@ -187,6 +189,34 @@ impl App {
         self.with_arrange_ctx(|c| c.arrange_click(orig, dir, x, y, w, h));
     }
 
+    pub(crate) fn snap_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
+        self.with_arrange_ctx(|c| c.snap_click(orig, dir, x, y, w, h));
+    }
+
+    pub(crate) fn pattern_commit(&mut self) {
+        self.with_arrange_ctx(|c| c.pattern_commit());
+    }
+
+    pub(crate) fn pattern_type(&mut self, text: &str) {
+        self.with_arrange_ctx(|c| c.pattern_type(text));
+    }
+
+    pub(crate) fn resize_confirm(&mut self) {
+        self.with_arrange_ctx(|c| c.resize_confirm());
+    }
+
+    pub(crate) fn resize_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.with_arrange_ctx(|c| c.resize_drag_start(x, y, w, h));
+    }
+
+    pub(crate) fn resize_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
+        self.with_arrange_ctx(|c| c.resize_drag_move(x, y, w, h, alt));
+    }
+
+    pub(crate) fn resize_drag_end(&mut self) {
+        self.with_arrange_ctx(|c| c.resize_drag_end());
+    }
+
     pub(crate) fn arrange_preview(&self) -> Vec<(String, glam::DVec3)> {
         self.arrange_view().arrange_preview()
     }
@@ -266,6 +296,14 @@ impl App {
 
     pub(crate) fn nurbs_commit(&mut self) {
         self.with_arrange_ctx(|c| c.nurbs_commit());
+    }
+
+    pub(crate) fn nurbs_move_point(&mut self, i: usize, j: usize, local_delta: [f64; 3]) {
+        self.with_arrange_ctx(|c| c.nurbs_move_point(i, j, local_delta));
+    }
+
+    pub(crate) fn nurbs_edit_commit(&mut self) {
+        self.with_arrange_ctx(|c| c.nurbs_edit_commit());
     }
 
     pub(crate) fn nurbs_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32) {
