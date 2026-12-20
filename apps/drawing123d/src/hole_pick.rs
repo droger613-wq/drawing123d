@@ -465,7 +465,7 @@ mod tests {
             .unwrap();
         assert_eq!(picked.hole_id, holes[1].id);
         app.select_picked_hole(picked);
-        assert_eq!(app.selection(), vec![boxes[1].clone()]);
+        assert_eq!(*app.selection(), vec![boxes[1].clone()]);
         assert!(app.sub_sel.is_none());
         app.validate_picked_hole();
         assert!(app.picked_hole.is_some(), "宿主仍是唯一選取時保留");

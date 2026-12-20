@@ -1063,7 +1063,7 @@ mod tests {
         assert!(app.frames_job.is_none(), "做完要結束");
         assert_eq!(seen, (0..total).collect::<Vec<_>>(), "不重複不遺漏");
         assert_eq!(
-            app.selection(),
+            *app.selection(),
             vec!["keep".to_string()],
             "選取要還原"
         );

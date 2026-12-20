@@ -546,6 +546,13 @@ impl App {
         &self.session.doc
     }
 
+    /// 測試 fixture 直接組文件用（繞過 Undo 刻意為之）；
+    /// 正式程式不編譯此入口，改文件仍只能走 exec()。
+    #[cfg(test)]
+    pub(crate) fn doc_mut_for_tests(&mut self) -> &mut Doc {
+        &mut self.session.doc
+    }
+
     /// 目前選取的實體 id 清單（唯讀）。
     pub(crate) fn selection(&self) -> &Vec<String> {
         &self.session.selection

@@ -1203,7 +1203,7 @@ mod tests {
             ]
         }))
         .expect("組裝節點");
-        app.doc().nodes.push(doc::SceneNode::Assembly(node));
+        app.doc_mut_for_tests().nodes.push(doc::SceneNode::Assembly(node));
         ("asm_t1".into(), "inst_t1".into(), "inst_t2".into())
     }
 

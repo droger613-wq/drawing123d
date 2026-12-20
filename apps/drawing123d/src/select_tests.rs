@@ -25,9 +25,16 @@ fn cube_mesh() -> WeldedMesh {
 /// 實機由背景工作緒產生顯示網格；測試直接用核心產生。
 fn fill_display_meshes(app: &mut App) {
     let mut kernel = OcctManifoldKernel::new();
-    for flat in app.doc().flatten(false) {
-        let dm = kernel.mesh(&flat.geom).expect("產生顯示網格").mesh;
-        app.meshes.insert(geom_key(&flat.geom), dm);
+    // flatten 借著 doc，先收集幾何再 insert meshes（doc() 借整個 app）
+    let geoms: Vec<_> = app
+        .doc()
+        .flatten(false)
+        .iter()
+        .map(|f| f.geom.clone())
+        .collect();
+    for geom in &geoms {
+        let dm = kernel.mesh(geom).expect("產生顯示網格").mesh;
+        app.meshes.insert(geom_key(geom), dm);
     }
 }
 
