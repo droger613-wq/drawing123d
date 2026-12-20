@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(app.doc().hole_spec_ref_count(&m6), 4);
 
         // 全部 4 顆：兩個方塊的同規格孔一起換，單筆復原
-        app.hole_props.scope_all = true;
+        app.hole_props_for_tests().scope_all = true;
         app.change_picked_hole_spec(&picked, &m6, m4.clone());
         assert_eq!(app.doc().hole_spec_ref_count(&m4), 4);
         assert_eq!(app.doc().hole_spec_ref_count(&m6), 0);

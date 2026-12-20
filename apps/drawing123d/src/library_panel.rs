@@ -6,7 +6,8 @@
 //! 只畫並回報點了哪一列的哪個按鈕（[`DefEvent`]），呼叫端再對應回
 //! 自己的動作。這裡不碰文件、不發指令。
 
-use crate::App;
+use doc::Doc;
+use i18n::I18n;
 use eframe::egui::{self, Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
 use ui_kit::LIGHT_CAD;
 
@@ -128,13 +129,24 @@ pub(crate) fn dock_scroll(ui: &mut egui::Ui, scroll_salt: &str, body: impl FnOnc
         .show(ui, body);
 }
 
-impl App {
-    /// 定義清單：搜尋框＋每條定義一列（標記、名稱、按鈕、明細、
-    /// 已用位置展開）。`row_extra` 在每列明細與展開之後、分隔線之前
-    /// 呼叫，給個別庫放自己的列內控制（例如螺紋孔的批次換規格）。
-    pub(crate) fn def_list_ui(
-        &self,
-        ui: &mut egui::Ui,
+/// 管理樹點選使用處的出口：選取、定位、狀態列由 adapter 依序執行，
+/// 選取語義（組裝實例／一般選取）與原 App 方法一致。
+pub(crate) enum LibraryExit {
+    SelectAssemblyInstance(String, String),
+    SelectOne(String),
+    FocusOnFlat(String, f64),
+    SetOk(String),
+}
+
+/// 定義清單：搜尋框＋每條定義一列（標記、名稱、按鈕、明細、
+/// 已用位置展開）。`row_extra` 在每列明細與展開之後、分隔線之前
+/// 呼叫，給個別庫放自己的列內控制（例如螺紋孔的批次換規格）。
+/// 只需要語系取字，不碰 App 狀態。
+// 為什麼自由函式：定義清單本來就不碰文件與指令（呼叫端先算好
+// DefRow、事件回報呼叫端），只需要語系取字，不必掛在 App 上。
+pub(crate) fn def_list_ui(
+    i18n: &I18n,
+    ui: &mut egui::Ui,
         texts: &DefTexts,
         rows: &[DefRow],
         search: &mut String,
@@ -143,7 +155,7 @@ impl App {
     ) -> Option<DefEvent> {
         let mut event = None;
         if view == DefView::Uses {
-            return self.def_uses_ui(ui, texts, rows);
+            return def_uses_ui(ui, texts, rows);
         }
         if let Some(heading) = &texts.heading {
             ui.separator();
@@ -161,14 +173,14 @@ impl App {
         if rows.len() >= SEARCH_MIN_ROWS {
             ui.add(
                 egui::TextEdit::singleline(search)
-                    .hint_text(self.tr("panel.library.search"))
+                    .hint_text(i18n.t("panel.library.search"))
                     .desired_width(f32::INFINITY),
             );
         }
         let shown = matches_search(rows, search);
         if shown.is_empty() {
             ui.label(
-                RichText::new(self.tr("panel.library.no_match"))
+                RichText::new(i18n.t("panel.library.no_match"))
                     .size(11.5)
                     .color(LIGHT_CAD.muted),
             );
@@ -217,7 +229,7 @@ impl App {
 
     /// 左側物件樹的使用處：有 `use_prefix` 時依宿主分組（宿主名稱灰字、底下每顆孔一列，
     /// 點一列選取並定位、可刪除）；沒有時每個定義一個小標題，底下直接列出各項。
-    fn def_uses_ui(&self, ui: &mut egui::Ui, texts: &DefTexts, rows: &[DefRow]) -> Option<DefEvent> {
+fn def_uses_ui(ui: &mut egui::Ui, texts: &DefTexts, rows: &[DefRow]) -> Option<DefEvent> {
         let mut event = None;
         let total: usize = rows.iter().map(|r| r.uses.len()).sum();
         if total == 0 {
@@ -278,33 +290,34 @@ impl App {
         event
     }
 
-    /// 孔（共用孔、螺紋孔）已用位置的顯示名：零件模板、組裝實例或場景節點。
-    pub(crate) fn hole_use_label(
-        &self,
-        template_part: Option<&str>,
+/// 孔（共用孔、螺紋孔）已用位置的顯示名：零件模板、組裝實例或場景節點。
+pub(crate) fn hole_use_label(
+    doc: &Doc,
+    i18n: &I18n,
+    template_part: Option<&str>,
         assembly_id: Option<&str>,
         focus_id: Option<&str>,
         host_name: &str,
     ) -> String {
         match (template_part, assembly_id) {
-            (Some(part), _) => self.tr_args("panel.shared.template_row", &[("part", part)]),
+            (Some(part), _) => i18n.t_args("panel.shared.template_row", &[("part", part)]),
             (None, Some(aid)) => focus_id
-                .and_then(|iid| self.assembly_instance_label(aid, iid))
+                .and_then(|iid| crate::assembly_ctrl::assembly_instance_label(doc, i18n, aid, iid))
                 .unwrap_or_else(|| host_name.to_owned()),
             (None, None) => focus_id
-                .and_then(|id| self.doc().find(id))
-                .map(|n| crate::panels::node_label(n, self.i18n()))
+                .and_then(|id| doc.find(id))
+                .map(|n| crate::panels::node_label(n, i18n))
                 .unwrap_or_else(|| host_name.to_owned()),
         }
     }
 
-    /// 孔已用位置的明細：位置與貫穿／盲孔深。
-    pub(crate) fn hole_use_detail(&self, position: [f64; 3], depth: Option<f64>) -> String {
-        let depth_text = match depth {
-            None => self.tr("panel.shared.through").to_owned(),
-            Some(d) => self.tr_args("panel.shared.blind_depth", &[("depth", &format!("{d:.1}"))]),
-        };
-        self.tr_args(
+/// 孔已用位置的明細：位置與貫穿／盲孔深。
+pub(crate) fn hole_use_detail(i18n: &I18n, position: [f64; 3], depth: Option<f64>) -> String {
+    let depth_text = match depth {
+        None => i18n.t("panel.shared.through").to_owned(),
+        Some(d) => i18n.t_args("panel.shared.blind_depth", &[("depth", &format!("{d:.1}"))]),
+    };
+    i18n.t_args(
             "panel.shared.use_detail",
             &[
                 ("x", &format!("{:.1}", position[0])),
@@ -315,12 +328,13 @@ impl App {
         )
     }
 
-    /// 管理樹點選一個已用位置：選取（組裝實例選實例，否則選 `select_id`），
-    /// 定位到 `focus_id`（網格未就緒時維持選取、狀態列提示，不亂動視角），
-    /// 狀態列顯示 `msg_key`（佔位符 `name`）。
-    pub(crate) fn pick_def_use(
-        &mut self,
-        assembly_id: Option<&str>,
+/// 管理樹點選一個已用位置：選取（組裝實例選實例，否則選 `select_id`），
+/// 定位到 `focus_id`（網格未就緒時維持選取、狀態列提示，不亂動視角），
+/// 狀態列顯示 `msg_key`（佔位符 `name`）。動作走出口佇列依序執行。
+pub(crate) fn pick_def_use(
+    i18n: &I18n,
+    exits: &mut Vec<LibraryExit>,
+    assembly_id: Option<&str>,
         instance_id: Option<&str>,
         select_id: Option<&str>,
         focus_id: Option<&str>,
@@ -328,22 +342,21 @@ impl App {
         msg_key: &str,
         now_sec: f64,
     ) {
-        match (assembly_id, instance_id) {
-            (Some(aid), Some(iid)) => self.select_assembly_instance(aid.to_owned(), iid.to_owned()),
-            _ => {
-                if let Some(id) = select_id {
-                    *self.selection_mut() = vec![id.to_owned()];
-                    self.clear_selected_instance();
-                    self.sub_sel = None;
-                }
+    match (assembly_id, instance_id) {
+        (Some(aid), Some(iid)) => {
+            exits.push(LibraryExit::SelectAssemblyInstance(aid.to_owned(), iid.to_owned()))
+        }
+        _ => {
+            if let Some(id) = select_id {
+                exits.push(LibraryExit::SelectOne(id.to_owned()));
             }
         }
-        if let Some(focus_id) = focus_id {
-            self.focus_on_flat(focus_id, now_sec);
-        }
-        let msg = self.tr_args(msg_key, &[("name", label)]);
-        self.set_ok(msg);
     }
+    if let Some(focus_id) = focus_id {
+        exits.push(LibraryExit::FocusOnFlat(focus_id.to_owned(), now_sec));
+    }
+    let msg = i18n.t_args(msg_key, &[("name", label)]);
+    exits.push(LibraryExit::SetOk(msg));
 }
 
 /// 零件庫顏色方塊（沒有顏色時畫空框）。

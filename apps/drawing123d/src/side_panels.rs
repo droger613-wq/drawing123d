@@ -7,7 +7,8 @@
 //! 完全同一條路徑。零件庫、共用孔、螺紋孔的資料與指令仍各自獨立，
 //! 這裡只共用版面位置。
 
-use crate::App;
+use doc::Doc;
+use i18n::I18n;
 use crate::chrome::{NAVBAR_TOP_OFFSET, floating_frame};
 use crate::holes::collect_hole_uses;
 use doc::HoleSpec;
@@ -48,17 +49,70 @@ pub(crate) fn group_by_host(names: impl IntoIterator<Item = String>) -> Vec<(Str
     out
 }
 
-impl App {
+
+/// 孔屬性面板唯讀 core：文件、語系、單位，加上 adapter 先蒸餾好的
+/// 點選孔、孔特徵、宿主名、顯示世界矩陣與編輯中旗標。面板不碰
+/// chrome／holes／shared／parts 等其他領域狀態，開窗走出口。
+pub(crate) struct HolePropsCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) i18n: &'a I18n,
+    pub(crate) unit: geom::LengthUnit,
+    pub(crate) capturing: bool,
+    pub(crate) picked: Option<crate::hole_pick::PickedHole>,
+    pub(crate) feature: Option<(doc::HoleFeature, usize)>,
+    pub(crate) host: Option<String>,
+    pub(crate) world: Option<glam::DMat4>,
+    pub(crate) shared_editing: bool,
+    pub(crate) part_editing: bool,
+}
+
+/// 孔屬性面板出口：換規格指令與開各管理視窗由 adapter 依序執行，
+/// 單筆 Undo 與開窗守衛（編輯中不開）不變。
+pub(crate) enum HolePropsExit {
+    Exec(Command),
+    OpenAddHoleSpec,
+    OpenHoles,
+    OpenShared,
+    OpenParts,
+}
+
+pub(crate) struct HolePropsCtx<'a> {
+    pub(crate) state: &'a mut HolePropsState,
+    pub(crate) core: HolePropsCore<'a>,
+    pub(crate) exits: &'a mut Vec<HolePropsExit>,
+}
+
+impl<'a> HolePropsCtx<'a> {
+    fn doc(&self) -> &'a Doc {
+        self.core.doc
+    }
+    fn tr(&self, key: &'a str) -> &'a str {
+        self.core.i18n.t(key)
+    }
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.core.i18n.t_args(key, args)
+    }
+    fn unit(&self) -> geom::LengthUnit {
+        self.core.unit
+    }
+    fn exec(&mut self, cmd: Command) {
+        self.exits.push(HolePropsExit::Exec(cmd));
+    }
+}
+
+// 為什麼 core 蒸餾：宿主名與顯示世界矩陣要查 anim/組裝，adapter
+// 先算好放進 core，面板只畫與收集旗標，換規格指令走出口。
+impl<'a> HolePropsCtx<'a> {
     /// 右側屬性面板：只在 3D 點選到螺紋孔時顯示。
     pub(crate) fn hole_props_ui(&mut self, ctx: &Context, stage: Rect) {
-        if self.chrome.capturing() {
+        if self.core.capturing {
             return;
         }
-        let Some(picked) = self.picked_hole.clone() else {
-            self.hole_props.for_hole = None;
+        let Some(picked) = self.core.picked.clone() else {
+            self.state.for_hole = None;
             return;
         };
-        let Some((feature, index)) = self.picked_hole_feature() else {
+        let Some((feature, index)) = self.core.feature.clone() else {
             return;
         };
         let Some(spec) = self.doc()
@@ -69,9 +123,8 @@ impl App {
         else {
             return;
         };
-        let (host, groups, scene_count, template_count, world_pos, depth) = self
-            .hole_props_prepare(&picked.hole_id, &picked.target, &picked.top_id,
-                &picked.solid_id, &feature, &spec);
+        let (host, groups, scene_count, template_count, world_pos, depth) =
+            self.hole_props_prepare(&picked.hole_id, &feature, &spec);
         let mut pick_spec: Option<String> = None;
         let mut add_spec = false;
         let mut open_holes = false;
@@ -105,19 +158,16 @@ impl App {
             self.change_picked_hole_spec(&picked, &spec.id, to);
         }
         if add_spec {
-            self.open_add_hole_spec_dialog();
+            self.exits.push(HolePropsExit::OpenAddHoleSpec);
         }
         if open_holes {
-            self.holes.open = true;
+            self.exits.push(HolePropsExit::OpenHoles);
         }
-        if open_shared && self.shared_hole_editing().is_none() {
-            self.shared.open = true;
+        if open_shared && !self.core.shared_editing {
+            self.exits.push(HolePropsExit::OpenShared);
         }
-        if open_parts
-            && self.part_editing().is_none()
-            && self.shared_hole_editing().is_none()
-        {
-            self.parts.open = true;
+        if open_parts && !self.core.part_editing && !self.core.shared_editing {
+            self.exits.push(HolePropsExit::OpenParts);
         }
     }
 
@@ -125,16 +175,15 @@ impl App {
     /// 孔屬性面板的資料準備：使用數統計與世界座標先算好，
     /// 面板 closure 內只做繪製與旗標收集，動作在 closure 外執行。
     fn hole_props_prepare(
-        &mut self, hole_id: &str, target: &doc::HoleTarget, top_id: &str,
-        solid_id: &str, feature: &doc::HoleFeature, spec: &HoleSpec,
+        &mut self, hole_id: &str, feature: &doc::HoleFeature, spec: &HoleSpec,
     ) -> (String, Vec<(String, usize)>, usize, usize, Option<DVec3>, Option<f64>) {
-        if self.hole_props.for_hole.as_deref() != Some(hole_id) {
-            self.hole_props = HolePropsState {
+        if self.state.for_hole.as_deref() != Some(hole_id) {
+            *self.state = HolePropsState {
                 for_hole: Some(hole_id.to_owned()),
                 ..Default::default()
             };
         }
-        let host = self.hole_host_name(target).unwrap_or_default();
+        let host = self.core.host.clone().unwrap_or_default();
         let uses = collect_hole_uses(
             &self.doc().nodes,
             &self.doc().part_library.parts,
@@ -147,7 +196,7 @@ impl App {
                 .filter(|u| u.template_part.is_none())
                 .map(|u| u.host_name.clone()),
         );
-        let world_pos = self.display_world(top_id, solid_id)
+        let world_pos = self.core.world
             .map(|w| w.transform_point3(DVec3::from_array(feature.position)));
         let depth = feature.effective_depth(spec);
         (host, groups, scene_count, template_count, world_pos, depth)
@@ -191,8 +240,11 @@ ui.add_space(10.0);
         pick_spec: &mut Option<String>, add_spec: &mut bool,
     ) {
 // 規格下拉：搜尋、每條規格的摘要與使用數、新增
+let i18n = self.core.i18n;
+let doc = self.core.doc;
+let unit = self.core.unit;
 let spec_label = ui.label(
-    RichText::new(self.tr("panel.holes.select_spec"))
+    RichText::new(i18n.t("panel.holes.select_spec"))
         .size(12.0)
         .color(LIGHT_CAD.muted),
 );
@@ -203,31 +255,31 @@ let combo = egui::ComboBox::from_id_salt("hole_props_spec")
     .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
     .show_ui(ui, |ui| {
         ui.set_min_width(PROPS_WIDTH - 40.0);
-        let hint = self.tr("panel.props.search_spec").to_owned();
-        if self.doc().hole_specs.len() >= crate::library_panel::SEARCH_MIN_ROWS {
+        let hint = i18n.t("panel.props.search_spec").to_owned();
+        if doc.hole_specs.len() >= crate::library_panel::SEARCH_MIN_ROWS {
             ui.add(
                 egui::TextEdit::singleline(
-                    &mut self.hole_props.search,
+                    &mut self.state.search,
                 )
                 .hint_text(hint)
                 .desired_width(f32::INFINITY),
             );
         }
-        let query = self.hole_props.search.trim().to_lowercase();
+        let query = self.state.search.trim().to_lowercase();
         // 搜尋欄已畫完才借規格清單：doc() 與 &mut search 不能交錯
-        let specs = &self.doc().hole_specs;
+        let specs = &doc.hole_specs;
         for s in specs.iter().filter(|s| {
             query.is_empty()
                 || s.name.to_lowercase().contains(&query)
         }) {
             let current = s.id == spec.id;
-            let count = self.doc().hole_spec_ref_count(&s.id);
-            let summary = short_spec_summary(s, self.unit());
+            let count = doc.hole_spec_ref_count(&s.id);
+            let summary = short_spec_summary(s, unit);
             let text = format!(
                 "{}  {}  ·  {}{}",
                 s.name,
                 summary,
-                self.tr_args(
+                i18n.t_args(
                     "panel.props.count",
                     &[("count", &count.to_string())]
                 ),
@@ -241,7 +293,7 @@ let combo = egui::ComboBox::from_id_salt("hole_props_spec")
             }
         }
         ui.separator();
-        if ui.button(self.tr("panel.props.add_spec")).clicked() {
+        if ui.button(i18n.t("panel.props.add_spec")).clicked() {
             *add_spec = true;
             ui.close();
         }
@@ -347,24 +399,24 @@ Frame::NONE
                 );
                 if ui
                     .selectable_label(
-                        !self.hole_props.scope_all,
+                        !self.state.scope_all,
                         one,
                     )
                     .clicked()
                 {
-                    self.hole_props.scope_all = false;
+                    self.state.scope_all = false;
                 }
                 if ui
                     .selectable_label(
-                        self.hole_props.scope_all,
+                        self.state.scope_all,
                         all,
                     )
                     .clicked()
                 {
-                    self.hole_props.scope_all = true;
+                    self.state.scope_all = true;
                 }
             });
-            let hint = if self.hole_props.scope_all
+            let hint = if self.state.scope_all
                 && template_count > 0
             {
                 self.tr_args(
@@ -408,7 +460,7 @@ ui.horizontal(|ui| {
     }
 }
 
-impl App {
+impl<'a> HolePropsCtx<'a> {
     /// 屬性面板換規格：只改這顆走 `SetHoleSpec`（與螺紋孔視窗的
     /// 單顆改規格同一指令），全部走 `ReplaceHoleSpec` 全檔案範圍
     /// （與「全部改為」同一指令）。都是單筆 Undo。
@@ -418,7 +470,7 @@ impl App {
         from: &str,
         to: String,
     ) {
-        if self.hole_props.scope_all {
+        if self.state.scope_all {
             self.exec(Command::ReplaceHoleSpec {
                 from_spec_id: from.to_owned(),
                 to_spec_id: to,

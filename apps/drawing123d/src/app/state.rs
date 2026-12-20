@@ -278,7 +278,7 @@ pub(crate) struct App {
     pub(crate) inspector: InspectorState,
     pub(crate) mat_picker: MaterialPickerState,
     /// 個人材質庫（0.31.0）。
-    pub(crate) matlib: material_library::MaterialLibraryState,
+    pub(super) matlib: material_library::MaterialLibraryState,
     pub(crate) mat_live_preview: Option<(Vec<String>, MaterialSpec, String)>,
     /// 已解碼材質貼圖快取（0.3 階段 C）：key → 槽位組，build 時查表。
     pub(crate) mat_tex_cache:
@@ -289,7 +289,7 @@ pub(crate) struct App {
     pub(crate) sub_sel: Option<SubSelection>,
     /// 3D 點選的螺紋孔（宿主同時是唯一選取，見 hole_pick.rs）。
     pub(crate) picked_hole: Option<hole_pick::PickedHole>,
-    pub(crate) hole_props: side_panels::HolePropsState,
+    pub(super) hole_props: side_panels::HolePropsState,
     pub(crate) hover_sub: Option<HoverSub>,
     /// 打孔／共用孔／面貼齊時游標下的面特徵吸附點（0.24.1，見 face_snap.rs）。
     pub(crate) face_snap_hover: Option<viewport::facesnap::FaceSnapPoint>,

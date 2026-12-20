@@ -12,7 +12,8 @@
 //! `session.selection` 保持組裝的 top_id，維持既有選取語義。
 
 use crate::App;
-use doc::{AssemblyNode, SceneNode};
+use doc::{AssemblyNode, Doc, SceneNode};
+use i18n::I18n;
 use drawing123d_engine::direct::WorkerTask;
 use eframe::egui::{self, Color32, Context, CornerRadius, Key, RichText, Sense, Stroke, Vec2};
 use geom::{hash_text, StepAssembly};
@@ -877,24 +878,35 @@ impl App {
 
     /// 實例的顯示名稱（3D 點選後的狀態訊息用）；找不到回傳 `None`。
     pub(crate) fn assembly_instance_label(&self, assembly_id: &str, instance_id: &str) -> Option<String> {
-        let a = self.doc().assembly(assembly_id)?;
-        let proto_id = a.instances.iter().find(|i| i.id == instance_id)?.proto_id;
-        let mut occ = 0usize;
-        for inst in &a.instances {
-            if inst.proto_id == proto_id {
-                occ += 1;
-            }
-            if inst.id == instance_id {
-                return Some(inst.name.clone().unwrap_or_else(|| {
-                    self.tr_args(
-                        "panel.assembly.instance",
-                        &[("n", &(inst.proto_id + 1).to_string()), ("index", &occ.to_string())],
-                    )
-                }));
-            }
-        }
-        None
+        assembly_instance_label(self.doc(), self.i18n(), assembly_id, instance_id)
     }
+}
+
+/// 實例顯示名稱的純函式版（只讀文件與語系）：library_panel 等
+/// 不碰 App 的模組共用，命名規則只有一份。
+pub(crate) fn assembly_instance_label(
+    doc: &Doc,
+    i18n: &I18n,
+    assembly_id: &str,
+    instance_id: &str,
+) -> Option<String> {
+    let a = doc.assembly(assembly_id)?;
+    let proto_id = a.instances.iter().find(|i| i.id == instance_id)?.proto_id;
+    let mut occ = 0usize;
+    for inst in &a.instances {
+        if inst.proto_id == proto_id {
+            occ += 1;
+        }
+        if inst.id == instance_id {
+            return Some(inst.name.clone().unwrap_or_else(|| {
+                i18n.t_args(
+                    "panel.assembly.instance",
+                    &[("n", &(inst.proto_id + 1).to_string()), ("index", &occ.to_string())],
+                )
+            }));
+        }
+    }
+    None
 }
 
 /// 組裝樹 proto 列的顯示資料（先算好，UI 只處理點擊）。
