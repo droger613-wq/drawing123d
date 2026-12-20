@@ -18,7 +18,7 @@ impl App {
     // 四個領域共用同一形狀：狀態＋唯讀 core＋出口佇列。
     // 欄位收緊 pub(super) 後，領域外只剩這裡的入口與 toggle，
     // 新程式碼想繞過邊界會被編譯器擋下。
-    fn with_ai_ctx<R>(&mut self, f: impl FnOnce(&mut AiCtx<'_>) -> R) -> R {
+    fn run_ai_ctx_once<R>(&mut self, f: impl FnOnce(&mut AiCtx<'_>) -> R) -> (R, Vec<AiExit>) {
         let dock_visible = self.dock.visible;
         let dock_tab = self.dock.tab;
         let anim_recording = self.anim.recording();
@@ -38,7 +38,16 @@ impl App {
             };
             f(&mut ctx)
         };
-        for exit in exits {
+        (result, exits)
+    }
+
+    fn with_ai_ctx<R>(&mut self, f: impl FnOnce(&mut AiCtx<'_>) -> R) -> R {
+        let (result, exits) = self.run_ai_ctx_once(f);
+        // 出口用佇列依序處理，不遞迴呼叫泛型 with_ai_ctx（會觸發
+        // monomorphization 遞迴上限）；ApplyOps 收尾產生的出口排在
+        // 剩餘出口之前，與原遞迴版的執行順序一致。
+        let mut pending: Vec<AiExit> = exits.into_iter().rev().collect();
+        while let Some(exit) = pending.pop() {
             match exit {
                 AiExit::SetOk(msg) => self.set_ok(msg),
                 AiExit::SetErr(msg) => self.set_err(msg),
@@ -50,7 +59,9 @@ impl App {
                         self.doc_rev = self.doc_rev.wrapping_add(1);
                         self.sub_sel = None;
                     }
-                    self.with_ai_ctx(|c| c.ai_apply_finish(result));
+                    let (_, finish_exits) =
+                        self.run_ai_ctx_once(|c| c.ai_apply_finish(result));
+                    pending.extend(finish_exits.into_iter().rev());
                 }
             }
         }
