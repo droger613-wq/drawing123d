@@ -511,6 +511,8 @@ impl App {
         &self.picked_hole
     }
 
+    // 孔領域 adapter：組 HolesCtx 並依序執行出口；ExecThen 的
+    // 收尾出口排在剩餘出口之前，順序與解耦前一致。
     fn run_holes_once<R>(
         &mut self,
         with_thickness: bool,

@@ -113,6 +113,9 @@ pub(crate) fn hole_target_for_pick(
     }
 }
 
+// 為什麼點選邏輯抽自由函式：pick／overlay 入口是 &self（每幀
+// 繪製與命中測試），拿不到 &mut 狀態；只讀文件／anim／camera
+// 的部分抽成自由函式，context 方法與 adapter 共用同一份。
 /// 顯示用世界矩陣（含爆炸位移）。
 pub(crate) fn display_world(
     doc: &Doc,
