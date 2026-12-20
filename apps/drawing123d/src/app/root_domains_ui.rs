@@ -759,6 +759,10 @@ impl App {
 
     // ---------- 零件庫／組裝 ----------
 
+    // parts/assembly adapter：App 是 composition root，負責蒸餾唯讀
+    // core、借出 parts／assembly／worker／next_req_id，並依序排空
+    // PartsExit。ExecThen 先 exec、再以新 core 重跑 context 做收尾，
+    // 收尾排出的 exit 插回佇列最前，維持轉換前的執行順序。
     fn run_parts_once<R>(&mut self, f: impl FnOnce(&mut PartsCtx<'_>) -> R) -> (R, Vec<PartsExit>) {
         let unit = self.unit();
         let part_editing = self

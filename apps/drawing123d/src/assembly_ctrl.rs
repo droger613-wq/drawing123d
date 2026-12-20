@@ -11,6 +11,10 @@
 //! `draw_tree_node` 呼叫）；實例選取存 `selected_instance`，同時
 //! `session.selection` 保持組裝的 top_id，維持既有選取語義。
 
+// 本檔方法掛在 parts_library 的 PartsCtx 上（共用 context 的理由見
+// parts_library.rs 的 PartsCore 前註解）；App 欄位 parts／assembly 已
+// 收緊 pub(super)，root 層其他模組只能經 adapter 介面
+// （parts_open／selected_instance 等）存取。
 use crate::parts_library::{PartsAfter, PartsCtx, PartsExit};
 use doc::{AssemblyNode, Doc, SceneNode};
 use i18n::I18n;

@@ -218,6 +218,17 @@ enum ReimportAction {
 /// 為什麼共用一個 context：重新匯入零件走組裝匯入的 pending 分流、
 /// 零件管理樹選取要同步組裝實例、編輯零件忙碌檢查要看組裝對話框，
 /// 分兩個 context 只會把這些動作變成出口繞一圈（比照 holes 組）。
+// 解耦邊界（root 領域組 4）：parts_library 與 assembly_ctrl 共用同一個
+// PartsCtx，因為兩邊流程互相穿插（重新匯入零件走組裝匯入 pending、
+// 零件樹選取同步組裝實例、零件編輯 busy 檢查讀組裝對話框），拆成兩個
+// context 只會把互相呼叫變成 exit 往返。context 只碰自己的
+// PartsLibraryState／AssemblyState 加唯讀 PartsCore（doc／selection／
+// i18n 等蒸餾值）；改文件一律排 PartsExit::Exec／ExecThen 回 App 執行，
+// 維持單筆 Undo 與 exec 的動畫守衛、doc_rev 更新時序。
+// ExecThen 的收尾（PartsAfter）以 exec 前後 doc_rev 是否改變判斷成功，
+// 與轉換前「exec 後比對 doc_rev」的判斷方式相同：失敗保留對話框、
+// 成功才關窗／清暫態，順序不變。worker／next_req_id 是背景工作介面，
+// 明確借入而非走 exit——exit 載荷帶幾何只會更繞。
 pub(crate) struct PartsCore<'a> {
     pub(crate) doc: &'a doc::Doc,
     pub(crate) selection: &'a [String],
