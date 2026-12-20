@@ -2,15 +2,15 @@
 
 //! F1 說明內容與快速鍵分派分開：改鍵位時兩邊都要改，
 //! 這裡只放文字表，不放任何判斷，避免說明與行為各寫一份邏輯。
-use crate::App;
+use super::context::{InputCtx, InputExit};
 use egui::{Align2, Context, Rect};
 use std::borrow::Cow;
 
-impl App {
+impl InputCtx<'_> {
     // ---------- F1 操作說明 ----------
 
     pub(crate) fn help_ui(&mut self, ctx: &Context, stage: Rect) {
-        if !self.chrome.help_open {
+        if !self.core.help_open {
             return;
         }
         let union = self.tr("tool.union.label");
@@ -178,6 +178,6 @@ impl App {
                             });
                     });
             });
-        self.chrome.help_open = open;
+        self.queue(InputExit::SetHelpOpen(open));
     }
 }

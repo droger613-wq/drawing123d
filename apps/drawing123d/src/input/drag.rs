@@ -2,53 +2,43 @@
 
 //! 場景拖拉分派。拖拉過程中只記狀態與預覽，放開時才寫一個 Command，
 //! 這樣 Undo 一次就回到拖動前，不會被中間幀塞滿。
+use super::context::{InputCtx, InputExit};
 use super::state::{SceneDrag, num};
-use crate::arrange_ctrl::Arrange;
 use crate::sketch_ctrl::{SketchDragEnd, SketchTool};
-use crate::{App, PickFilter};
+use crate::PickFilter;
 use doc::SceneNode;
 use egui::{Rect, pos2};
 use geom::sketch::sample_entity;
-use glam::{DVec3, Vec3};
+use geom::sketch_constraints::SketchConstraint;
+use glam::{DMat4, DVec3, Vec3};
 use session::Command;
 use viewport::subpick::{
     pick_edge, pick_scene_solid, pick_sketch, pick_vertex, ray_to_sketch_local,
 };
 
-impl App {
+impl InputCtx<'_> {
     // ---------- 框選與沿格面拖移 ----------
 
     // 開始順序即接管優先權：NURBS／縮放／草圖拖曳先問，
     // 都不接管才走一般框選與物體拖移，避免編輯模式被場景拖拉搶走。
-    pub(crate) fn scene_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32, additive: bool) {
-        if self.nurbs_edit_active() {
-            self.nurbs_drag_start(x, y, w, h);
-            return;
-        }
-        if matches!(self.arrange, Some(Arrange::Resize(_))) {
-            self.resize_drag_start(x, y, w, h);
-            return;
-        }
-        // v0.18 Stage 5：草圖模式 Select 工具下的拖曳（端點／本體），命中就接管。
-        if self.try_sketch_drag_start(x, y, w, h) {
-            return;
-        }
-        if self.panels.place.is_some()
-            || self.sketch_session.is_some()
-            || self.feature_session.is_some()
-            || self.input.armed.is_some()
-            || self.arrange.is_some()
-            || self.scale_panel_open()
+    // （NURBS／縮放的接管判斷在 adapter，順序相同。）
+    pub(crate) fn scene_drag_start_pick(&mut self, x: f32, y: f32, w: f32, h: f32, additive: bool) {
+        if self.core.place_label_key.is_some()
+            || self.core.sketch.is_some()
+            || self.core.feature.is_some()
+            || self.state.armed.is_some()
+            || self.core.arrange.is_some()
+            || self.core.scale_open
         {
             return;
         }
-        let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
-        let filter = self.pick_filter;
+        let (orig, dir) = self.core.camera.ray_from_screen(x, y, w, h);
+        let filter = self.core.pick_filter;
         let (sketch, solid, on_sub) = {
             let solids = self.collect_solid_pick_targets();
             let sketches = self.collect_sketch_pick_targets();
             let solid = pick_scene_solid(orig, dir, &solids);
-            let sketch = pick_sketch(orig, dir, |p| self.camera.world_per_px(p, h), &sketches)
+            let sketch = pick_sketch(orig, dir, |p| self.core.camera.world_per_px(p, h), &sketches)
                 .filter(|s| {
                     solid
                         .as_ref()
@@ -60,10 +50,10 @@ impl App {
                     .is_none_or(|so| (p - orig).length() <= so.distance + 2.5)
             };
             let on_sub = (matches!(filter, PickFilter::Auto | PickFilter::Vertex)
-                && pick_vertex(&self.camera, w, h, x, y, &solids, 7.0)
+                && pick_vertex(self.core.camera, w, h, x, y, &solids, 7.0)
                     .is_some_and(|v| near(v.point)))
                 || (matches!(filter, PickFilter::Auto | PickFilter::Edge)
-                    && pick_edge(&self.camera, w, h, x, y, &solids, 7.5)
+                    && pick_edge(self.core.camera, w, h, x, y, &solids, 7.5)
                         .is_some_and(|e| near(e.point)));
             (
                 sketch.map(|s| (s.top_id, orig + dir * s.distance)),
@@ -74,18 +64,21 @@ impl App {
         if sketch.is_none() && on_sub {
             return;
         }
-        self.input.drag = match sketch.or(solid) {
+        self.state.drag = match sketch.or(solid) {
             Some((top_id, point)) => {
                 if additive {
                     return;
                 }
-                if !self.selection().contains(&top_id) {
-                    *self.selection_mut() = vec![top_id];
-                }
-                self.sub_sel = None;
-                self.gizmo.prompt = None;
+                let ids = if self.selection().contains(&top_id) {
+                    self.selection().to_vec()
+                } else {
+                    vec![top_id]
+                };
+                self.queue(InputExit::SetSelection(ids.clone()));
+                self.queue(InputExit::ClearSubSel);
+                self.queue(InputExit::ClearGizmoPrompt);
                 Some(SceneDrag::Free {
-                    ids: self.selection().clone(),
+                    ids,
                     plane_z: point.z,
                     start: point,
                     delta: [0.0; 3],
@@ -100,30 +93,13 @@ impl App {
         };
     }
 
-    pub(crate) fn scene_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
-        if self.nurbs_edit_active() {
-            self.nurbs_drag_move(x, y, w, h, alt);
-            return;
-        }
-        if matches!(self.arrange, Some(Arrange::Resize(_))) {
-            self.resize_drag_move(x, y, w, h, alt);
-            return;
-        }
-        // v0.18 Stage 5：草圖拖曳中的 pointer move（端點即時求解／本體平移預覽）。
-        if self
-            .sketch_session
-            .as_ref()
-            .is_some_and(|ss| ss.drag_active())
-        {
-            self.sketch_drag_move(x, y, w, h, alt);
-            return;
-        }
-        let step = if self.snap_cfg.enabled && !alt {
-            self.snap_cfg.grid_step_mm
+    pub(crate) fn scene_drag_move_scene(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
+        let step = if self.core.snap_enabled && !alt {
+            self.core.snap_grid_step
         } else {
             0.0
         };
-        match &mut self.input.drag {
+        match &mut self.state.drag {
             Some(SceneDrag::Box { to, size, .. }) => {
                 *to = [x, y];
                 *size = [w, h];
@@ -134,7 +110,7 @@ impl App {
                 delta,
                 ..
             }) => {
-                let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
+                let (orig, dir) = self.core.camera.ray_from_screen(x, y, w, h);
                 if dir.z.abs() < 1e-4 {
                     return;
                 }
@@ -158,31 +134,18 @@ impl App {
 
     // 框選方向決定語意（左→右完全框住、右→左碰到就選），
     // 與 selection_box_ui 的顏色提示共用同一個判斷，兩邊不可改一邊。
-    pub(crate) fn scene_drag_end(&mut self) {
-        if self.nurbs_edit_active() {
-            self.nurbs_drag_end();
-            return;
-        }
-        // v0.18 Stage 5：草圖拖曳放開——只有這裡寫一個 Command。
-        if self
-            .sketch_session
-            .as_ref()
-            .is_some_and(|ss| ss.drag_active())
-        {
-            self.sketch_drag_end();
-            return;
-        }
-        self.resize_drag_end();
-        match self.input.drag.take() {
+    pub(crate) fn scene_drag_end_scene(&mut self) {
+        match self.state.drag.take() {
             Some(SceneDrag::Free { ids, delta, .. }) => {
                 if delta != [0.0; 3] {
-                    self.exec(Command::Translate { ids, delta });
-                    if !self.status_is_err() {
-                        self.set_ok(self.tr_args(
-                            "msg.move.done",
-                            &[("x", &num(delta[0])), ("y", &num(delta[1]))],
-                        ));
-                    }
+                    let ok_msg = self.tr_args(
+                        "msg.move.done",
+                        &[("x", &num(delta[0])), ("y", &num(delta[1]))],
+                    );
+                    self.queue(InputExit::ExecOk {
+                        cmd: Command::Translate { ids, delta },
+                        ok_msg,
+                    });
                 }
             }
             Some(SceneDrag::Box {
@@ -208,20 +171,25 @@ impl App {
                     })
                     .map(|n| n.id().to_owned())
                     .collect();
-                if !additive {
-                    self.selection_mut().clear();
-                }
+                let mut selection = if additive {
+                    self.selection().to_vec()
+                } else {
+                    Vec::new()
+                };
                 for id in ids {
-                    if !self.selection().contains(&id) {
-                        self.selection_mut().push(id);
+                    if !selection.contains(&id) {
+                        selection.push(id);
                     }
                 }
-                self.sub_sel = None;
-                self.gizmo.prompt = None;
-                self.mat_live_preview = None;
-                let n = self.selection().len();
+                let n = selection.len();
+                self.queue(InputExit::SetSelection(selection));
+                self.queue(InputExit::ClearSubSel);
+                self.queue(InputExit::ClearGizmoPrompt);
+                self.queue(InputExit::ClearMatLivePreview);
                 if n > 0 {
-                    self.set_ok(self.tr_args("msg.select.count", &[("count", &n.to_string())]));
+                    self.queue_set_ok(
+                        self.tr_args("msg.select.count", &[("count", &n.to_string())]),
+                    );
                 }
             }
             None => {}
@@ -233,40 +201,39 @@ impl App {
     /// 草圖模式 Select 工具下的拖曳開始（端點優先於本體）。
     /// 回傳 true 表示已開始草圖拖曳，呼叫端不要再走場景拖曳。
     /// 畫圖工具（Rect／Circle／Polyline 等）的點擊流程完全不動。
-    fn try_sketch_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32) -> bool {
-        let Some(ss) = &self.sketch_session else {
-            return false;
-        };
-        if ss.tool != SketchTool::Select
-            || self.panels.place.is_some()
-            || self.feature_session.is_some()
-            || self.input.armed.is_some()
-            || self.arrange.is_some()
-            || self.scale_panel_open()
+    pub(crate) fn sketch_drag_start_params(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) -> Option<(String, [f64; 2], f64)> {
+        let sketch = self.core.sketch.as_ref()?;
+        if sketch.tool != SketchTool::Select
+            || self.core.place_label_key.is_some()
+            || self.core.feature.is_some()
+            || self.state.armed.is_some()
+            || self.core.arrange.is_some()
+            || self.core.scale_open
         {
-            return false;
+            return None;
         }
-        let sid = ss.sketch_id.clone();
-        let (Some(world), Some(SceneNode::Sketch(sk))) = (
-            self.doc().world_of(&sid),
-            self.doc().find(&sid).cloned(),
-        ) else {
-            return false;
+        let sid = sketch.sketch_id.clone();
+        let (Some(world), Some(SceneNode::Sketch(_))) =
+            (self.doc().world_of(&sid), self.doc().find(&sid))
+        else {
+            return None;
         };
-        let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
-        let Some(lp) = ray_to_sketch_local(orig, dir, world) else {
-            return false;
-        };
+        let (orig, dir) = self.core.camera.ray_from_screen(x, y, w, h);
+        let lp = ray_to_sketch_local(orig, dir, world)?;
         let local = [lp.x as f64, lp.y as f64];
         // 命中容差與 `on_click` 的 Select 判定一致（10px，下限 1mm）。
         let wpp = self
+            .core
             .camera
             .world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
         let tol = (f64::from(wpp) * 10.0).max(1.0);
-        let Some(ss) = &mut self.sketch_session else {
-            return false;
-        };
-        ss.drag_start(&sk.entities, local, tol)
+        Some((sid, local, tol))
     }
 
     /// 草圖拖曳中的 pointer move：端點改點＋即時 `solve()`，
@@ -274,77 +241,69 @@ impl App {
     /// 拖曳座標先過吸附（`snap_enabled`／Alt 暫停／`grid_step_mm` 都在
     /// `drag_move` 內處理，這裡只把 ray 轉出的局部座標、草圖世界矩陣、
     /// world_per_px 與 Alt 傳進去）。
-    fn sketch_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
-        let Some(ss) = &self.sketch_session else {
-            return;
-        };
-        let sid = ss.sketch_id.clone();
-        let (Some(world), Some(SceneNode::Sketch(sk))) = (
-            self.doc().world_of(&sid),
-            self.doc().find(&sid).cloned(),
-        ) else {
-            return;
+    pub(crate) fn sketch_drag_move_params(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    ) -> Option<(Vec<SketchConstraint>, [f64; 2], DMat4, f32)> {
+        let sid = self.core.sketch.as_ref()?.sketch_id.clone();
+        let (Some(world), Some(SceneNode::Sketch(sk))) =
+            (self.doc().world_of(&sid), self.doc().find(&sid))
+        else {
+            return None;
         };
         let cons = sk.constraints.clone();
-        let (orig, dir) = self.camera.ray_from_screen(x, y, w, h);
-        let Some(lp) = ray_to_sketch_local(orig, dir, world) else {
-            return;
-        };
+        let (orig, dir) = self.core.camera.ray_from_screen(x, y, w, h);
+        let lp = ray_to_sketch_local(orig, dir, world)?;
         let local = [lp.x as f64, lp.y as f64];
         let wpp = self
+            .core
             .camera
             .world_per_px(world.transform_point3(DVec3::ZERO).as_vec3(), h);
-        let Some(toast) = self.with_sketch_session_i18n(|ss, i18n| {
-            ss.drag_move(&cons, local, world, wpp, alt, i18n)
-        }) else {
-            return;
-        };
-        if let Some(msg) = toast {
-            self.set_err(msg);
-        }
+        Some((cons, local, world, wpp))
     }
 
     /// 草圖拖曳放開：只有這裡寫一個 `Command::SetSketchEntities`
     /// （undo 一次回到拖動前）；端點拖曳寫 `last_good`，本體拖曳先 `solve()`
     /// 一次，失敗還原＋toast，不寫半成品。
-    fn sketch_drag_end(&mut self) {
-        let Some(ss) = &self.sketch_session else {
-            return;
+    pub(crate) fn sketch_drag_end_params(&mut self) -> Option<(String, Vec<SketchConstraint>)> {
+        let sid = self.core.sketch.as_ref()?.sketch_id.clone();
+        let cons = match self.doc().find(&sid) {
+            Some(SceneNode::Sketch(sk)) => sk.constraints.clone(),
+            _ => return None,
         };
-        let sid = ss.sketch_id.clone();
-        let cons = match self.doc().find(&sid).cloned() {
-            Some(SceneNode::Sketch(sk)) => sk.constraints,
-            _ => return,
-        };
-        let Some(end) =
-            self.with_sketch_session_i18n(|ss, i18n| ss.drag_end(&cons, i18n))
-        else {
-            return;
-        };
+        Some((sid, cons))
+    }
+
+    pub(crate) fn sketch_drag_end_apply(&mut self, sid: String, end: SketchDragEnd) {
         match end {
             SketchDragEnd::NoChange => {}
             SketchDragEnd::Commit(entities) => {
-                self.exec(Command::SetSketchEntities { id: sid, entities });
-                if !self.status_is_err() {
-                    self.set_ok(self.tr("msg.sketch.drag_done").to_owned());
-                }
+                let ok_msg = self.tr("msg.sketch.drag_done").to_owned();
+                self.queue(InputExit::ExecOk {
+                    cmd: Command::SetSketchEntities { id: sid, entities },
+                    ok_msg,
+                });
             }
             SketchDragEnd::CommitEdge {
                 entity_id,
                 length,
                 moving,
             } => {
-                self.exec(Command::StretchSketchEdge {
-                    sketch_id: sid,
-                    entity_id,
-                    length,
-                    moving,
+                let ok_msg = self.tr("msg.sketch.edge_stretched").to_owned();
+                self.queue(InputExit::ExecOk {
+                    cmd: Command::StretchSketchEdge {
+                        sketch_id: sid,
+                        entity_id,
+                        length,
+                        moving,
+                    },
+                    ok_msg,
                 });
-                if !self.status_is_err() {
-                    self.set_ok(self.tr("msg.sketch.edge_stretched").to_owned());
-                }
             }
-            SketchDragEnd::Failed(msg) => self.set_err(msg),
+            SketchDragEnd::Failed(msg) => self.queue_set_err(msg),
         }
     }
 
@@ -353,7 +312,7 @@ impl App {
         // 用實際頂點投影，不用外框 8 個角：外框投影比看得到的輪廓大很多（有機網格約大 50%），
         // 框選時使用者得拖到遠超出物體的範圍才選得到；視相機只算一次，大網格也不會慢
         let mut rect = Rect::NOTHING;
-        let vp = self.camera.view_proj(size[0] / size[1].max(1.0));
+        let vp = self.core.camera.view_proj(size[0] / size[1].max(1.0));
         let mut add = |p: Vec3| {
             let clip = vp * glam::Vec4::new(p.x, p.y, p.z, 1.0);
             if clip.w > 1e-5 {
@@ -364,11 +323,11 @@ impl App {
                 ));
             }
         };
-        for flat in crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(self.doc(), self.core.anim, self.core.explode_percent)
             .into_iter()
             .filter(|f| f.top_id == top_id)
         {
-            if let Some(dm) = self.meshes.get(&geom::geom_key(&flat.geom)) {
+            if let Some(dm) = self.core.meshes.get(&geom::geom_key(&flat.geom)) {
                 for p in dm.positions.chunks_exact(3) {
                     add(flat
                         .world
@@ -381,7 +340,7 @@ impl App {
                 }
             }
         }
-        for sk in crate::anim_ctrl::display_sketches(self.doc(), &self.anim, self.explode_percent())
+        for sk in crate::anim_ctrl::display_sketches(self.doc(), self.core.anim, self.core.explode_percent)
             .into_iter()
             .filter(|s| s.top_id == top_id)
         {
