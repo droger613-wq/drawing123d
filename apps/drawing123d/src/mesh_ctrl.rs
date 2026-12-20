@@ -352,9 +352,8 @@ fn review_table(ui: &mut Ui, i18n: &I18n, items: &[Item], mode: u32) {
 impl App {
     /// 選取範圍內（含群組子物件）的網格物件。
     fn selected_meshes(&self) -> Vec<(String, String, Geom)> {
-        let sel = &self.session.selection;
-        self.session
-            .doc
+        let sel = self.selection();
+        self.doc()
             .flatten(false)
             .into_iter()
             .filter(|f| matches!(&*f.geom, Geom::Mesh { .. }))
@@ -362,7 +361,7 @@ impl App {
             .map(|f| {
                 // 自動產生的名稱要依目前語系顯示（做法同 panels::node_label）；
                 // 網格只會是一般 Solid，名稱回 doc 查節點
-                let name = match self.session.doc.find(f.id) {
+                let name = match self.doc().find(f.id) {
                     Some(doc::SceneNode::Solid(sol)) => match &sol.auto {
                         Some(a) => format!("{} {}", self.i18n.t(&a.key), a.index),
                         None => sol.name.clone(),
@@ -404,7 +403,7 @@ impl App {
         let track = if suggested == Track::Organic { Choice::Organic } else { Choice::Mechanical };
         let tool = MeshTool {
             rev: self.doc_rev,
-            selection: self.session.selection.clone(),
+            selection: self.selection().clone(),
             items,
             mode: SMART_MODE,
             track,

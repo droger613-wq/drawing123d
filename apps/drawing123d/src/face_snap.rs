@@ -71,7 +71,7 @@ impl App {
                 dst.extend(mids.into_iter().map(|point| FaceSnapPoint { kind: FaceSnapKind::Midpoint, point }));
             }
         }
-        for sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent()) {
+        for sk in crate::anim_ctrl::display_sketches(self.doc(), &self.anim, self.explode_percent()) {
             let origin = sk.world.transform_point3(glam::DVec3::ZERO).as_vec3();
             let normal = sk.world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
             let pts = sketch_snap_points(&sk.node.entities, sk.world, origin, normal, 1e-3);
@@ -101,7 +101,7 @@ impl App {
         if !alt {
             // 草圖線條的交叉點、端點、線中點與圓心（草圖不論在不在實體面上都算）
             let mut sketch_pts: Vec<FaceSnapPoint> = Vec::new();
-            for sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent()) {
+            for sk in crate::anim_ctrl::display_sketches(self.doc(), &self.anim, self.explode_percent()) {
                 let origin = sk.world.transform_point3(glam::DVec3::ZERO).as_vec3();
                 let normal = sk.world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
                 sketch_pts.extend(sketch_snap_points(&sk.node.entities, sk.world, origin, normal, 1e-3));
@@ -145,7 +145,7 @@ impl App {
         let mut pts = face_snap_points(t.mesh, hit.face_index, t.model);
         // 面上的草圖線條（矩形、對角線等）不是實體的邊，另外算它們的交叉點、端點與中點
         let tol = ((hit.face_max - hit.face_min).length() * 1e-4).max(1e-3);
-        for sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent()) {
+        for sk in crate::anim_ctrl::display_sketches(self.doc(), &self.anim, self.explode_percent()) {
             pts.extend(sketch_snap_points(&sk.node.entities, sk.world, hit.face_center, hit.normal, tol * 2.0));
         }
         nearest_face_snap(&pts, &self.camera, w, h, [x, y], SNAP_RADIUS_PX)
@@ -170,7 +170,7 @@ impl App {
         {
             return v.clone();
         }
-        let Some(world) = self.session.doc.world_of(sketch_id) else { return Vec::new() };
+        let Some(world) = self.doc().world_of(sketch_id) else { return Vec::new() };
         let inv = world.inverse();
         if !inv.is_finite() {
             return Vec::new();

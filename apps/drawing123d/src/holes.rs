@@ -384,14 +384,13 @@ impl App {
         detail.push_str(" · ");
         detail.push_str(&self.tr_args(
             "panel.holes.refs",
-            &[("count", &self.session.doc.hole_spec_ref_count(&spec.id).to_string())],
+            &[("count", &self.doc().hole_spec_ref_count(&spec.id).to_string())],
         ));
         detail
     }
 
     fn hole_spec_options(&self) -> Vec<(String, String)> {
-        self.session
-            .doc
+        self.doc()
             .hole_specs
             .iter()
             .map(|s| (s.id.clone(), s.name.clone()))
@@ -401,7 +400,7 @@ impl App {
     /// 選定規格／批次規格失效時（刪除、復原、開新檔）修回有效值；
     /// 沒有規格時打孔工具自動解除。每幀呼叫，涵蓋所有路徑。
     pub(crate) fn validate_hole_state(&mut self) {
-        let specs = &self.session.doc.hole_specs;
+        let specs = &self.doc().hole_specs;
         let valid = |id: &Option<String>| {
             id.as_deref().is_some_and(|id| specs.iter().any(|s| s.id == id))
         };
@@ -431,7 +430,7 @@ impl App {
             .holes
             .selected_spec_id
             .as_deref()
-            .and_then(|id| self.session.doc.hole_spec(id))
+            .and_then(|id| self.doc().hole_spec(id))
         else {
             self.holes.drill_sync = None;
             return;
@@ -458,8 +457,8 @@ impl App {
     /// 目前選取的螺孔宿主：單選一般實體，或 Instance 目標
     /// （與爆炸／共用孔同一套判斷）。
     fn hole_host_target(&self) -> Option<HoleTarget> {
-        if let [id] = self.session.selection.as_slice()
-            && matches!(self.session.doc.find(id), Some(SceneNode::Solid(_)))
+        if let [id] = self.selection().as_slice()
+            && matches!(self.doc().find(id), Some(SceneNode::Solid(_)))
         {
             return Some(HoleTarget::Solid(id.clone()));
         }
@@ -486,10 +485,10 @@ impl App {
     /// 方向與位置估厚度（doc `through_thread_depth`），這裡只是
     /// 打孔前的建議顯示。沒選取／網格未就緒回 `None`。
     fn selected_host_thickness(&self) -> Option<f64> {
-        if self.session.selection.is_empty() {
+        if self.selection().is_empty() {
             return None;
         }
-        let bbox = self.bbox_for_ids(Some(&self.session.selection))?;
+        let bbox = self.bbox_for_ids(Some(self.selection()))?;
         let extent = (0..3)
             .map(|i| bbox.max[i] - bbox.min[i])
             .filter(|e| e.is_finite() && *e > 0.0)
@@ -543,7 +542,7 @@ impl App {
     }
 
     fn open_edit_hole_spec_dialog(&mut self, spec_id: String) {
-        let Some(spec) = self.session.doc.hole_spec(&spec_id).cloned() else {
+        let Some(spec) = self.doc().hole_spec(&spec_id).cloned() else {
             return;
         };
         // 標示以內建代號開頭（例如 M6 × 0.75）就認回該內建規格，
@@ -600,7 +599,7 @@ impl App {
         let stale = self.holes.dialog.as_ref().is_some_and(|d| {
             d.spec_id
                 .as_deref()
-                .is_some_and(|id| self.session.doc.hole_spec(id).is_none())
+                .is_some_and(|id| self.doc().hole_spec(id).is_none())
         });
         if stale {
             self.holes.dialog = None;
@@ -754,7 +753,7 @@ impl App {
             self.holes.selected_spec_id = d
                 .spec_id
                 .clone()
-                .or_else(|| self.session.doc.hole_specs.last().map(|s| s.id.clone()));
+                .or_else(|| self.doc().hole_specs.last().map(|s| s.id.clone()));
             self.holes.open = true;
         } else {
             // 失敗（例如沉孔直徑太小）保留對話框，錯誤訊息已由 exec 顯示
@@ -775,7 +774,7 @@ impl App {
         if !self.holes.open {
             return;
         }
-        if self.session.shared_hole_editing().is_some() {
+        if self.shared_hole_editing().is_some() {
             ui.weak(self.tr("panel.dock.editing_busy"));
             return;
         }
@@ -793,7 +792,7 @@ impl App {
             .map(|spec| {
                 // 管理樹：場景已打螺孔＋零件模板（模板不計入已打數）
                 let uses =
-                    collect_hole_uses(&self.session.doc.nodes, &self.session.doc.part_library.parts, spec);
+                    collect_hole_uses(&self.doc().nodes, &self.doc().part_library.parts, spec);
                 let items: Vec<DefUse> = uses
                     .iter()
                     .map(|r| DefUse {
@@ -813,7 +812,7 @@ impl App {
                             _ => [&r.focus_id, &r.top_id]
                                 .into_iter()
                                 .flatten()
-                                .any(|id| self.session.selection.iter().any(|s| s == id)),
+                                .any(|id| self.selection().iter().any(|s| s == id)),
                         },
                         pickable: r.template_part.is_none(),
                         deletable: r.target.is_some(),
@@ -949,7 +948,7 @@ impl App {
     /// 選取宿主（一般實體／Instance）的孔清單（單顆改規格／刪除）、
     /// 單一宿主內批次換規格。
     pub(crate) fn hole_controls_ui(&mut self, ui: &mut egui::Ui) {
-        if self.session.shared_hole_editing().is_some() {
+        if self.shared_hole_editing().is_some() {
             return;
         }
         self.validate_hole_state();
@@ -1038,7 +1037,7 @@ impl App {
             .holes
             .selected_spec_id
             .as_deref()
-            .and_then(|id| self.session.doc.hole_spec(id))
+            .and_then(|id| self.doc().hole_spec(id))
             .cloned()
             && let Some((turns, length)) = self.thread_turn_suggestion(
                 self.holes.drill_through,
@@ -1068,7 +1067,7 @@ impl App {
         options: &[(String, String)], action: &mut Option<ControlAction>,
     ) {
         // 這個宿主的孔清單：規格名稱下拉（單顆改規格）＋生效深度＋刪除
-        let holes = self.session.doc.holes_for_target(&target).unwrap_or_default();
+        let holes = self.doc().holes_for_target(&target).unwrap_or_default();
         let list_title = self.tr_args(
             "panel.holes.hole_list",
             &[("count", &holes.len().to_string())],
@@ -1096,7 +1095,7 @@ impl App {
             &[("n", &(idx + 1).to_string())],
         );
         // 生效深度：這顆孔的覆寫優先，沒有覆寫用規格深度
-        let depth_text = match self.session.doc.hole_spec(&hole.spec_id) {
+        let depth_text = match self.doc().hole_spec(&hole.spec_id) {
             Some(spec) => match hole.effective_depth(spec) {
                 None => through_word.clone(),
                 Some(d) => self.tr_args(
@@ -1284,7 +1283,7 @@ impl App {
                 self.select_assembly_instance(aid.clone(), select_id);
             }
             _ => {
-                self.session.selection = vec![select_id];
+                *self.selection_mut() = vec![select_id];
                 self.clear_selected_instance();
                 self.sub_sel = None;
             }

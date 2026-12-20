@@ -88,7 +88,7 @@ impl App {
                 iid,
             ));
         }
-        match self.session.doc.find(solid_id) {
+        match self.doc().find(solid_id) {
             Some(SceneNode::Instance(_)) => Some((
                 HoleTarget::Instance {
                     assembly_id: None,
@@ -105,14 +105,14 @@ impl App {
 
     /// 顯示用世界矩陣（含爆炸位移）。
     pub(crate) fn display_world(&self, top_id: &str, solid_id: &str) -> Option<DMat4> {
-        crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
+        crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
             .into_iter()
             .find(|f| f.id == solid_id && f.top_id == top_id)
             .map(|f| f.world)
     }
 
     fn hole_spec(&self, spec_id: &str) -> Option<&HoleSpec> {
-        self.session.doc.hole_specs.iter().find(|s| s.id == spec_id)
+        self.doc().hole_specs.iter().find(|s| s.id == spec_id)
     }
 
     /// 實體命中點落在某顆螺紋孔裡就回傳那顆孔。`world_per_px` 換算
@@ -123,7 +123,7 @@ impl App {
         world_per_px: f32,
     ) -> Option<PickedHole> {
         let (target, _) = self.hole_target_for_pick(&hit.top_id, &hit.solid_id)?;
-        let holes = self.session.doc.holes_for_target(&target)?;
+        let holes = self.doc().holes_for_target(&target)?;
         if holes.is_empty() {
             return None;
         }
@@ -171,7 +171,7 @@ impl App {
     /// 孔的宿主（`HoleTarget`）是否仍有這顆孔。
     pub(crate) fn picked_hole_feature(&self) -> Option<(HoleFeature, usize)> {
         let p = self.picked_hole.as_ref()?;
-        let holes = self.session.doc.holes_for_target(&p.target)?;
+        let holes = self.doc().holes_for_target(&p.target)?;
         let idx = holes.iter().position(|h| h.id == p.hole_id)?;
         Some((holes[idx].clone(), idx))
     }
@@ -179,14 +179,14 @@ impl App {
     /// 宿主顯示名稱。
     pub(crate) fn hole_host_name(&self, target: &HoleTarget) -> Option<String> {
         match target {
-            HoleTarget::Solid(id) => match self.session.doc.find(id) {
+            HoleTarget::Solid(id) => match self.doc().find(id) {
                 Some(SceneNode::Solid(s)) => Some(s.name.clone()),
                 _ => None,
             },
             HoleTarget::Instance {
                 assembly_id: None,
                 instance_id,
-            } => match self.session.doc.find(instance_id) {
+            } => match self.doc().find(instance_id) {
                 Some(SceneNode::Instance(i)) => Some(i.name.clone()),
                 _ => None,
             },
@@ -199,7 +199,7 @@ impl App {
 
     /// 「底板・孔 3」：宿主名稱與孔在宿主上的序號（從 1 起）。
     pub(crate) fn picked_hole_label(&self, picked: &PickedHole) -> Option<String> {
-        let holes = self.session.doc.holes_for_target(&picked.target)?;
+        let holes = self.doc().holes_for_target(&picked.target)?;
         let idx = holes.iter().position(|h| h.id == picked.hole_id)?;
         let host = self.hole_host_name(&picked.target)?;
         Some(self.tr_args(
@@ -211,8 +211,8 @@ impl App {
     /// 選取變了（物件樹、Esc、刪除、點別處）或孔已不存在時清掉。每幀呼叫。
     pub(crate) fn validate_picked_hole(&mut self) {
         let stale = self.picked_hole.as_ref().is_some_and(|p| {
-            self.session.selection.len() != 1
-                || self.session.selection[0] != p.top_id
+            self.selection().len() != 1
+                || self.selection()[0] != p.top_id
                 || self.sub_sel.is_some()
         }) || (self.picked_hole.is_some() && self.picked_hole_feature().is_none());
         if stale {
@@ -240,12 +240,12 @@ impl App {
             .with_clip_rect(stage);
         let orange = Color32::from_rgb(0xE8, 0x7A, 0x1E);
         let radius = wall_radius(spec, 0.0);
-        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
         {
             let Some((target, _)) = self.hole_target_for_pick(flat.top_id, flat.id) else {
                 continue;
             };
-            let Some(holes) = self.session.doc.holes_for_target(&target) else {
+            let Some(holes) = self.doc().holes_for_target(&target) else {
                 continue;
             };
             for hole in holes.iter().filter(|h| h.spec_id == spec.id) {
@@ -400,8 +400,7 @@ mod tests {
             profile: None,
             left_hand: false,
         });
-        app.session
-            .doc
+        app.doc()
             .hole_specs
             .last()
             .expect("新增規格")
@@ -424,7 +423,7 @@ mod tests {
                     ..Default::default()
                 },
             });
-            let id = app.session.selection[0].clone();
+            let id = app.selection()[0].clone();
             for hx in [-5.0, 5.0] {
                 app.exec(Command::AddHole {
                     target: HoleTarget::Solid(id.clone()),
@@ -436,7 +435,7 @@ mod tests {
             }
             boxes.push(id);
         }
-        app.session.selection.clear();
+        app.selection_mut().clear();
         (app, boxes, m6, m4)
     }
 
@@ -468,7 +467,7 @@ mod tests {
             .unwrap();
         assert_eq!(picked.hole_id, holes[1].id);
         app.select_picked_hole(picked);
-        assert_eq!(app.session.selection, vec![boxes[1].clone()]);
+        assert_eq!(app.selection(), vec![boxes[1].clone()]);
         assert!(app.sub_sel.is_none());
         app.validate_picked_hole();
         assert!(app.picked_hole.is_some(), "宿主仍是唯一選取時保留");
@@ -478,7 +477,7 @@ mod tests {
                 .is_none()
         );
         // 換選別的物件就清掉
-        app.session.selection = vec![boxes[0].clone()];
+        *app.selection_mut() = vec![boxes[0].clone()];
         app.validate_picked_hole();
         assert!(app.picked_hole.is_none());
     }
@@ -493,18 +492,18 @@ mod tests {
 
         // 只改這顆：只有這顆換規格
         app.change_picked_hole_spec(&picked, &m6, m4.clone());
-        assert_eq!(app.session.doc.hole_spec_ref_count(&m4), 1);
-        assert_eq!(app.session.doc.hole_spec_ref_count(&m6), 3);
+        assert_eq!(app.doc().hole_spec_ref_count(&m4), 1);
+        assert_eq!(app.doc().hole_spec_ref_count(&m6), 3);
         app.exec(Command::Undo);
-        assert_eq!(app.session.doc.hole_spec_ref_count(&m6), 4);
+        assert_eq!(app.doc().hole_spec_ref_count(&m6), 4);
 
         // 全部 4 顆：兩個方塊的同規格孔一起換，單筆復原
         app.hole_props.scope_all = true;
         app.change_picked_hole_spec(&picked, &m6, m4.clone());
-        assert_eq!(app.session.doc.hole_spec_ref_count(&m4), 4);
-        assert_eq!(app.session.doc.hole_spec_ref_count(&m6), 0);
+        assert_eq!(app.doc().hole_spec_ref_count(&m4), 4);
+        assert_eq!(app.doc().hole_spec_ref_count(&m6), 0);
         app.exec(Command::Undo);
-        assert_eq!(app.session.doc.hole_spec_ref_count(&m6), 4);
+        assert_eq!(app.doc().hole_spec_ref_count(&m6), 4);
     }
 
     #[test]

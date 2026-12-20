@@ -45,7 +45,7 @@ impl App {
                 .size(11.0)
                 .color(LIGHT_CAD.muted),
         );
-        let arrows = self.session.doc.explode_arrows();
+        let arrows = self.doc().explode_arrows();
         if arrows.is_empty() {
             ui.label(
                 RichText::new(self.tr("panel.anim.explode_none"))
@@ -129,7 +129,7 @@ impl App {
             return;
         }
         let percent = self.explode_percent();
-        let arrows = self.session.doc.explode_arrows();
+        let arrows = self.doc().explode_arrows();
         if arrows.is_empty() {
             return;
         }
@@ -420,7 +420,7 @@ impl App {
             .id_salt("anim_explode_tools")
             .show(ui, |ui| {
                 self.explode_tools_head(ui, &mut pct, &mut dur, &sec);
-                let now = self.session.doc.explode_anim_offsets(pct);
+                let now = self.doc().explode_anim_offsets(pct);
                 let movers = now
                     .iter()
                     .filter(|(_, v)| v.iter().any(|c| c.abs() > 1e-9))
@@ -541,7 +541,7 @@ impl App {
 
     /// 執行爆炸轉動畫規劃（新段落/加入/重新產生），新段落自動選取。
     fn explode_tools_exec(&mut self, act: ExplodeToolAct, pct: f64, dur: f64, clip_id: Option<&str>, regen_ids: Option<(&str, &str)>) {
-        let doc = &self.session.doc;
+        let doc = self.doc();
         let name = self.tr("panel.anim.explode_name").to_owned();
         let planned = match act {
             ExplodeToolAct::New => ops::from_explode(
@@ -600,7 +600,7 @@ impl App {
             return;
         };
         // 起始姿態和目前模型位置不同的物件（整櫃移位、改擺放後）
-        let scene = self.session.doc.anim_scene_nodes();
+        let scene = self.doc().anim_scene_nodes();
         let differ: Vec<String> =
             clip.start_poses
                 .iter()
@@ -643,7 +643,7 @@ impl App {
             .on_hover_text(self.tr("panel.anim.update_start_tip"))
             .clicked()
         {
-            let planned = ops::clip_update_start(&self.session.doc, &clip.id);
+            let planned = ops::clip_update_start(self.doc(), &clip.id);
             self.anim_run(planned);
         }
     }

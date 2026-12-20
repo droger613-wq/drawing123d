@@ -29,7 +29,7 @@ impl App {
                 .size(11.5)
                 .color(LIGHT_CAD.muted),
         );
-        let setup = self.session.doc.physics.clone();
+        let setup = self.doc().physics.clone();
         let mut new_setup: Option<geom::physics::PhysicsSetup> = None;
         // 面板顯示的反彈係數（文件設定優先，否則面板預設值）。
         let shown_restitution = setup
@@ -131,9 +131,9 @@ impl App {
         // 物件角色列表（攤平實體去重複目標）：只分固定／動態。
         // 舊檔的運動學物件照原設定模擬、面板只顯示其名稱供改回固定／
         // 動態，不再提供選項；關節同理只保留在底層設定。
-        let scene = self.session.doc.anim_scene();
+        let scene = self.doc().anim_scene();
         let mut rows: Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>)> = Vec::new();
-        for flat in self.session.doc.flatten(false) {
+        for flat in self.doc().flatten(false) {
             let target = match flat.instance_id {
                 Some(inst) => scene
                     .nodes
@@ -320,7 +320,7 @@ impl App {
                 self.anim.physics_bounce_edit = None;
                 self.anim.physics_bounce_ring_drag = None;
             }
-            let mut s2 = self.session.doc.physics.clone();
+            let mut s2 = self.doc().physics.clone();
             match s2.bodies.iter_mut().find(|b| b.target == target) {
                 Some(b) => b.kind = kind,
                 None => {
@@ -340,7 +340,7 @@ impl App {
             self.anim.physics_bounce_ring_drag = None;
         }
         if let Some(target) = bounce_clear {
-            let mut s2 = self.session.doc.physics.clone();
+            let mut s2 = self.doc().physics.clone();
             if let Some(b) = s2.bodies.iter_mut().find(|b| b.target == target) {
                 b.bounce_dir = None;
             }
@@ -355,7 +355,7 @@ impl App {
         // 預覽播放時收起反彈方向箭頭，避免箭頭停在原位誤導。
         self.anim.physics_bounce_edit = None;
         self.anim.physics_bounce_ring_drag = None;
-        let mut setup = self.session.doc.physics.clone();
+        let mut setup = self.doc().physics.clone();
         // 摩擦不顯示欄位，固定預設 0.5（烘焙時隨設定寫回文件）；
         // 反彈係數已由面板寫入文件設定，這裡不覆寫。
         for b in &mut setup.bodies {
@@ -373,7 +373,7 @@ impl App {
             clip_name: Some(self.tr("panel.anim.physics").to_owned()),
             control: Some(ctl),
         };
-        let doc = self.session.doc.clone();
+        let doc = self.doc().clone();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -481,7 +481,7 @@ impl App {
         let Some(target) = self.anim.physics_bounce_edit.clone() else {
             return;
         };
-        let setup = self.session.doc.physics.clone();
+        let setup = self.doc().physics.clone();
         let Some(body) = setup.body(&target) else {
             self.anim.physics_bounce_edit = None;
             self.anim.physics_bounce_ring_drag = None;
@@ -492,7 +492,7 @@ impl App {
             self.anim.physics_bounce_ring_drag = None;
             return;
         }
-        let scene = self.session.doc.anim_scene();
+        let scene = self.doc().anim_scene();
         let Some(world) = scene.rest_world(&target) else {
             return;
         };

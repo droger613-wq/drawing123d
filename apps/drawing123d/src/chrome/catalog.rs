@@ -114,7 +114,7 @@ impl App {
     }
 
     fn cat_transform(&self) -> Category {
-        let sel = self.session.selection.len();
+        let sel = self.selection().len();
         let gz = |m: GizmoMode| self.gizmo.enabled && self.gizmo.mode == m;
     Category {
         id: "transform",
@@ -347,7 +347,7 @@ impl App {
         let kind = self.feature_session.as_ref().map(|f| &f.kind);
         let nurbs_is =
             |k: NurbsKind| matches!(&self.arrange, Some(Arrange::Nurbs(t)) if t.kind == k);
-        let sel = self.session.selection.len();
+        let sel = self.selection().len();
     Category {
         id: "modify",
         icon: "cat-modify",
@@ -459,13 +459,13 @@ impl App {
     }
 
     fn cat_group(&self) -> Category {
-        let sel = self.session.selection.len();
+        let sel = self.selection().len();
         let can_ungroup = sel == 1
             && matches!(
-                self.session.doc.get(&self.session.selection[0]),
+                self.doc().get(&self.selection()[0]),
                 Some(doc::SceneNode::Group(_))
             );
-        let has_hidden = self.session.doc.nodes.iter().any(|n| n.hidden());
+        let has_hidden = self.doc().nodes.iter().any(|n| n.hidden());
     Category {
         id: "group",
         icon: "group",
@@ -485,7 +485,7 @@ impl App {
     }
 
     fn cat_combine(&self) -> Category {
-        let sel = self.session.selection.len();
+        let sel = self.selection().len();
     Category {
         id: "combine",
         icon: "combine",
@@ -600,8 +600,8 @@ impl App {
     }
 
     fn cat_edit(&self) -> Category {
-        let sel = self.session.selection.len();
-        let has_hidden = self.session.doc.nodes.iter().any(|n| n.hidden());
+        let sel = self.selection().len();
+        let has_hidden = self.doc().nodes.iter().any(|n| n.hidden());
     Category {
         id: "edit",
         icon: "edit",
@@ -610,7 +610,7 @@ impl App {
         tools: vec![
             tool("copy", "tool.copy.label", "tool.copy.tip", Act::Copy).when(sel > 0),
             tool("paste", "tool.paste.label", "tool.paste.tip", Act::Paste)
-                .when(!self.session.clipboard.is_empty()),
+                .when(!self.clipboard_empty()),
             tool(
                 "copy",
                 "tool.duplicate.label",
@@ -681,8 +681,8 @@ impl App {
             )
             .active(self.parts.open)
             .when(
-                self.session.part_editing().is_none()
-                    && self.session.shared_hole_editing().is_none(),
+                self.part_editing().is_none()
+                    && self.shared_hole_editing().is_none(),
             ),
             tool(
                 "face-circle",
@@ -691,7 +691,7 @@ impl App {
                 Act::SharedHoles,
             )
             .active(self.shared.open)
-            .when(self.session.shared_hole_editing().is_none()),
+            .when(self.shared_hole_editing().is_none()),
             tool(
                 "thread",
                 "tool.thread_holes.label",
@@ -699,7 +699,7 @@ impl App {
                 Act::ThreadHoles,
             )
             .active(self.holes.open)
-            .when(self.session.shared_hole_editing().is_none()),
+            .when(self.shared_hole_editing().is_none()),
             // 0.24.1：第二層不再放「爆炸圖」按鈕，爆炸滑桿仍在物件樹視窗內。
             tool(
                 "select",
@@ -716,8 +716,8 @@ impl App {
             )
             .active(self.anim.open)
             .when(
-                self.session.part_editing().is_none()
-                    && self.session.shared_hole_editing().is_none(),
+                self.part_editing().is_none()
+                    && self.shared_hole_editing().is_none(),
             ),
         ],
     }

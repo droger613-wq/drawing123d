@@ -37,7 +37,7 @@ impl App {
             .first()
             .cloned()
             .ok_or_else(|| self.tr("modeling.need_select").to_owned())?;
-        let geom = match self.session.doc.find(&id) {
+        let geom = match self.doc().find(&id) {
             Some(SceneNode::Solid(s)) => s.geom.clone(),
             _ => return Err(self.tr("modeling.need_select").to_owned()),
         };

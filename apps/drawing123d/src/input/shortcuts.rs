@@ -126,7 +126,7 @@ impl App {
         if editing || mods.alt {
             return;
         }
-        let has_sel = !self.session.selection.is_empty();
+        let has_sel = !self.selection().is_empty();
         if (pressed(Key::Delete) || pressed(Key::Backspace)) && has_sel {
             run(self, Act::Delete);
         } else if pressed(Key::H) {
@@ -226,13 +226,13 @@ impl App {
         } else if self.gizmo.prompt.is_some() {
             self.gizmo.prompt = None;
             self.input.last_op = None;
-        } else if self.gizmo.enabled && !self.session.selection.is_empty() {
+        } else if self.gizmo.enabled && !self.selection().is_empty() {
             self.gizmo.enabled = false;
             self.input.last_op = None;
         } else if self.sub_sel.is_some() {
             self.sub_sel = None;
         } else {
-            self.session.selection.clear();
+            self.selection_mut().clear();
             self.mat_live_preview = None;
         }
     }
@@ -272,7 +272,7 @@ impl App {
         }
         // 草圖模式中按 Enter 完成開放聚合線／樣條線
         if let Some(ss) = &mut self.sketch_session
-            && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id).cloned()
+            && let Some(SceneNode::Sketch(sk)) = self.doc().find(&ss.sketch_id).cloned()
         {
             let sid = ss.sketch_id.clone();
             let action = ss.finish_open_chain(&sk, &self.i18n);
@@ -292,39 +292,12 @@ impl App {
                 self.set_ok(msg);
             }
             SketchClickAction::UpdateEntitiesWithConstraints(entities, constraints, msg) => {
-                // 先寫圖元，再逐條發 AddConstraint（走 session.execute 才能逐條收錯誤，
-                // 其餘記帳比照 exec：成功加 doc_rev、失敗 force_resync）。
-                match self.session.execute(Command::SetSketchEntities {
-                    id: sketch_id.clone(),
+                self.exec_sketch_entities_with_constraints(
+                    sketch_id,
                     entities,
-                }) {
-                    Ok(_) => {
-                        self.doc_rev = self.doc_rev.wrapping_add(1);
-                        self.gizmo.prompt = None;
-                        let mut failed: Option<String> = None;
-                        for c in constraints {
-                            match self.session.execute(Command::AddConstraint {
-                                sketch_id: sketch_id.clone(),
-                                constraint: c,
-                            }) {
-                                Ok(_) => self.doc_rev = self.doc_rev.wrapping_add(1),
-                                Err(e) => {
-                                    if failed.is_none() {
-                                        failed = Some(e);
-                                    }
-                                }
-                            }
-                        }
-                        match failed {
-                            None => self.set_ok(msg),
-                            Some(e) => self.set_err(e),
-                        }
-                    }
-                    Err(e) => {
-                        self.inspector.force_resync();
-                        self.set_err(e);
-                    }
-                }
+                    constraints,
+                    msg,
+                );
             }
             SketchClickAction::Msg(m) => self.set_ok(m),
             SketchClickAction::Err(e) => self.set_err(e),
@@ -334,15 +307,15 @@ impl App {
 
     pub(crate) fn select_all(&mut self) {
         self.sub_sel = None;
-        self.session.selection = self
-            .session
-            .doc
+        let ids: Vec<String> = self
+            .doc()
             .nodes
             .iter()
             .filter(|n| !n.hidden())
             .map(|n| n.id().to_owned())
             .collect();
-        let n = self.session.selection.len();
+        *self.selection_mut() = ids;
+        let n = self.selection().len();
         self.set_ok(self.tr_args("msg.select.all", &[("count", &n.to_string())]));
     }
 
@@ -362,7 +335,7 @@ impl App {
         } else if self.gizmo.enabled
             && let Some(op) = &self.input.last_op
             && op.rev == self.doc_rev
-            && op.ids == self.session.selection
+            && op.ids == self.selection()
         {
             self.gizmo.prompt = Some(GizmoNumericPrompt {
                 handle: op.handle,
@@ -406,7 +379,7 @@ impl App {
         // 使用者指定過 Gizmo 中心時，移動後中心要跟著物體走；旋轉與縮放繞著它，它自己不動
         let keep_pivot = self
             .gizmo
-            .custom_pivot_for(&self.session.selection, self.doc_rev);
+            .custom_pivot_for(self.selection(), self.doc_rev);
         let shift = match &cmd {
             Command::Translate { delta, .. } => DVec3::from_array(*delta),
             _ => DVec3::ZERO,
@@ -416,13 +389,13 @@ impl App {
             && let Some(p) = keep_pivot
         {
             self.gizmo.custom_pivot = Some(crate::gizmo_ctrl::CustomPivot {
-                ids: self.session.selection.clone(),
+                ids: self.selection().clone(),
                 point: p + shift,
                 rev: self.doc_rev,
             });
         }
         self.input.last_op = op.filter(|_| !self.status_err).map(|(handle, pivot, ids)| {
-            self.session.selection = ids.clone();
+            *self.selection_mut() = ids.clone();
             LastOp {
                 handle,
                 pivot: DVec3::from_array(pivot),

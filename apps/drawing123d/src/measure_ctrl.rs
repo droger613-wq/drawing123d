@@ -276,9 +276,9 @@ impl App {
             return None;
         }
         let id = pick.solid_id.as_deref()?;
-        let Some(SceneNode::Solid(sol)) = self.session.doc.find(id) else { return None };
+        let Some(SceneNode::Solid(sol)) = self.doc().find(id) else { return None };
         let Geom::Prim { kind, params } = &sol.geom else { return None };
-        let world = self.session.doc.world_of(id)?;
+        let world = self.doc().world_of(id)?;
         let scale = [DVec3::X, DVec3::Y, DVec3::Z].map(|v| world.transform_vector3(v).length());
         if (scale[0] - scale[1]).abs() > 1e-6 {
             return None;
@@ -423,7 +423,7 @@ impl App {
             lines.extend(segments.iter().map(|s| ThickLineSegment { a: v(s[0]), b: v(s[1]), color, width_px, depth_test: false }));
         };
         if self.annotation_prefs.visible {
-            for shape in self.session.doc.annotations.iter().filter_map(|x| x.kind.shape_with_unit(self.unit())) {
+            for shape in self.doc().annotations.iter().filter_map(|x| x.kind.shape_with_unit(self.unit())) {
                 draw(&shape.segments, ANN_LINE, 1.6);
                 if let Some(p) = shape.dot {
                     points.push(dot(p, ANN_LINE, 8.0));
@@ -460,7 +460,7 @@ impl App {
         };
         let mut remove = None;
         if self.annotation_prefs.visible {
-            for x in &self.session.doc.annotations {
+            for x in &self.doc().annotations {
                 let Some(shape) = x.kind.shape_with_unit(self.unit()) else { continue };
                 let Some(at) = screen(shape.label) else { continue };
                 label_area(ctx, Id::unique(("annotation", x.id.as_str())), at, TITLE, true, |ui| {
@@ -485,7 +485,7 @@ impl App {
     }
 
     pub(crate) fn measure_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
-        let has_annotations = !self.session.doc.annotations.is_empty();
+        let has_annotations = !self.doc().annotations.is_empty();
         let unit = self.unit();
         let prefs = &mut self.annotation_prefs;
         let Some(Arrange::Measure(t)) = &mut self.arrange else { return };

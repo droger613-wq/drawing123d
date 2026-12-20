@@ -123,10 +123,10 @@ impl App {
         let file_open = matches!(self.chrome.menu, Some((Menu::File, ..)));
         let undo_label = self.tr("menu.edit.undo").to_owned();
         let undo_tip = self.tr("tool.undo.tip").to_owned();
-        let can_undo = self.session.history.can_undo();
+        let can_undo = self.can_undo();
         let redo_label = self.tr("menu.edit.redo").to_owned();
         let redo_tip = self.tr("tool.redo.tip").to_owned();
-        let can_redo = self.session.history.can_redo();
+        let can_redo = self.can_redo();
         let help_label = self.tr("tool.help.label").to_owned();
         let help_tip = self.tr("tool.help.tip").to_owned();
         let help_open = self.chrome.help_open;

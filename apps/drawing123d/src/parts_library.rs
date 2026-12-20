@@ -221,7 +221,7 @@ impl App {
 
     /// 組裝樹 proto 列「納入零件庫」入口：開確認對話框（還不 exec）。
     pub(crate) fn open_add_part_dialog(&mut self, assembly_id: String, proto_id: u32) {
-        let Some(a) = self.session.doc.assembly(&assembly_id) else {
+        let Some(a) = self.doc().assembly(&assembly_id) else {
             return;
         };
         let proto_name = a
@@ -244,11 +244,11 @@ impl App {
     /// 下方情境工具列「變零件」入口：開確認對話框（還不轉換）。
     /// 名稱預設用實體目前的顯示名稱。
     pub(crate) fn open_add_solid_part_dialog(&mut self, solid_id: String) {
-        if self.session.part_editing().is_some() {
+        if self.part_editing().is_some() {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
-        let Some(node @ SceneNode::Solid(_)) = self.session.doc.find(&solid_id) else {
+        let Some(node @ SceneNode::Solid(_)) = self.doc().find(&solid_id) else {
             return;
         };
         let solid_name = crate::panels::node_label(node, &self.i18n);
@@ -344,7 +344,7 @@ impl App {
                     } else {
                         // 幾何先送背景 worker 匯出 STEP＋解析驗證，
                         // 回來才 exec；失敗不留殘留、原實體不動
-                        let geom = match self.session.doc.find(&solid_id) {
+                        let geom = match self.doc().find(&solid_id) {
                             Some(SceneNode::Solid(s)) => s.geom.clone(),
                             _ => {
                                 self.set_err(self.tr("err.parts.solid_missing").to_owned());
@@ -448,7 +448,7 @@ impl App {
         if !self.parts.open {
             return;
         }
-        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+        if self.part_editing().is_some() || self.shared_hole_editing().is_some() {
             ui.weak(self.tr("panel.dock.editing_busy"));
             return;
         }
@@ -471,7 +471,7 @@ impl App {
             .iter()
             .map(|p| {
                 // 管理樹：此定義的全部零件（零件節點＋連結的組裝實例）
-                let instances = collect_part_instances(&self.session.doc.nodes, &p.part_id);
+                let instances = collect_part_instances(&self.doc().nodes, &p.part_id);
                 let uses = instances.iter().map(|r| self.part_instance_use(r)).collect();
                 let count = instances.len().to_string();
                 refs.push(instances);
@@ -592,7 +592,7 @@ impl App {
                 .selected_instance
                 .as_ref()
                 .is_some_and(|(a, i)| a == aid && i == &reference.node_id),
-            None => self.session.selection.iter().any(|s| s == &reference.top_id),
+            None => self.selection().iter().any(|s| s == &reference.top_id),
         };
         DefUse { label, detail, selected, pickable: true, deletable: false }
     }
@@ -618,7 +618,7 @@ impl App {
     // ---------- 編輯零件 ----------
 
     fn open_edit_part_dialog(&mut self, part_id: String) {
-        let Some(part) = self.session.doc.part(&part_id) else {
+        let Some(part) = self.doc().part(&part_id) else {
             return;
         };
         self.parts.edit_dialog = Some(EditPartDialog {
@@ -634,7 +634,7 @@ impl App {
             .parts
             .edit_dialog
             .as_ref()
-            .is_some_and(|d| self.session.doc.part(&d.part_id).is_none());
+            .is_some_and(|d| self.doc().part(&d.part_id).is_none());
         if stale {
             self.parts.edit_dialog = None;
             return;
@@ -965,7 +965,7 @@ impl App {
 
     /// 零件庫面板「編輯幾何」入口：切到獨立編輯場景（原文件收起來）。
     fn begin_part_edit(&mut self, part_id: String) {
-        if self.session.part_editing().is_some() || self.part_edit_busy() {
+        if self.part_editing().is_some() || self.part_edit_busy() {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
@@ -987,10 +987,10 @@ impl App {
     pub(crate) fn part_edit_banner_ui(&mut self, ctx: &Context, stage: Rect) {
         // 巢狀編輯共用孔草圖時先讓草圖橫幅顯示，完成／取消零件
         // 編輯等草圖編輯結束（session 也擋下）
-        if self.session.shared_hole_editing().is_some() {
+        if self.shared_hole_editing().is_some() {
             return;
         }
-        let Some((_, part_name)) = self.session.part_editing() else {
+        let Some((_, part_name)) = self.part_editing() else {
             return;
         };
         let part_name = part_name.to_owned();
@@ -1040,8 +1040,8 @@ impl App {
     /// 完成編輯：編輯場景必須恰好一顆實體（草圖不算），世界擺放烘進
     /// 幾何送背景 worker 匯出 STEP 驗證，回來才 exec 存回。
     fn finish_part_edit(&mut self) {
-        if self.session.part_editing().is_none()
-            || self.session.shared_hole_editing().is_some()
+        if self.part_editing().is_none()
+            || self.shared_hole_editing().is_some()
             || self.parts.pending_edit_save.is_some()
         {
             return;
@@ -1063,7 +1063,7 @@ impl App {
         }
         let mut solids = Vec::new();
         let mut has_assembly = false;
-        collect(&self.session.doc.nodes, &mut solids, &mut has_assembly);
+        collect(&self.doc().nodes, &mut solids, &mut has_assembly);
         if has_assembly {
             self.set_err(self.tr("err.parts.edit_has_assembly").to_owned());
             return;
@@ -1078,7 +1078,7 @@ impl App {
             return;
         };
         let solid_id = solid_id.clone();
-        let Some(SceneNode::Solid(sol)) = self.session.doc.find(&solid_id) else {
+        let Some(SceneNode::Solid(sol)) = self.doc().find(&solid_id) else {
             self.set_err(self.tr("err.parts.edit_no_solid").to_owned());
             return;
         };
@@ -1101,8 +1101,8 @@ impl App {
 
     /// 取消編輯：丟掉編輯場景，原文件原樣還原。
     fn cancel_part_edit(&mut self) {
-        if self.session.part_editing().is_none()
-            || self.session.shared_hole_editing().is_some()
+        if self.part_editing().is_none()
+            || self.shared_hole_editing().is_some()
             || self.parts.pending_edit_save.is_some()
         {
             return;

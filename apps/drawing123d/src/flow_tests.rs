@@ -13,11 +13,11 @@ use geom::{PrimKind, Transform};
 /// 在目前文件放一個預設方塊，回傳它的物件 id（放置後會自動選取）。
 fn add_box(app: &mut App) -> String {
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
-    app.session.selection.first().cloned().expect("放置後應自動選取新物件")
+    app.selection().first().cloned().expect("放置後應自動選取新物件")
 }
 
 fn object_count(app: &App) -> usize {
-    app.session.doc.flatten(true).len()
+    app.doc().flatten(true).len()
 }
 
 /// 暫存資料夾：每個測試用自己的名稱，避免互相干擾；測試結束時刪除。
@@ -72,16 +72,16 @@ fn flow_03_save_and_reopen_keeps_content() {
     // 先設定目前檔案，存檔才不會彈出系統對話框
     app.current_file = Some(file.clone());
     assert_eq!(app.save_d123(false), Ok(true));
-    let saved_json = app.session.doc.to_project_json().expect("序列化");
+    let saved_json = app.doc().to_project_json().expect("序列化");
 
     // 用與 open_d123 相同的路徑讀回到新的文件
     let text = std::fs::read_to_string(&file).expect("讀取存檔");
     let data = Doc::parse_project_json(&text).expect("解析存檔");
     let mut reopened = App::new();
-    let fixed = reopened.session.doc.load_data(data);
+    let fixed = reopened.load_doc_data(data);
     assert_eq!(fixed, 0, "一般存檔不應有需要修正的 id");
     assert_eq!(object_count(&reopened), 1);
-    assert_eq!(reopened.session.doc.to_project_json().expect("序列化"), saved_json);
+    assert_eq!(reopened.doc().to_project_json().expect("序列化"), saved_json);
 }
 
 // ④ 刪除後復原：刪除後無選取，復原後物件回來
@@ -91,7 +91,7 @@ fn flow_04_delete_then_undo_restores_object() {
     let id = add_box(&mut app);
     app.exec(Command::Delete { ids: vec![id.clone()] });
     assert_eq!(object_count(&app), 0);
-    assert!(app.session.selection.is_empty(), "刪除後不應保留已不存在的選取");
+    assert!(app.selection().is_empty(), "刪除後不應保留已不存在的選取");
     app.exec(Command::Undo);
     assert_eq!(object_count(&app), 1);
 }
@@ -104,19 +104,18 @@ fn flow_05_fillet_then_single_undo_restores_volume() {
     let id = add_box(&mut app);
 
     let volume_of = |app: &App, kernel: &mut OcctManifoldKernel| {
-        let flat = app.session.doc.flatten(false);
+        let flat = app.doc().flatten(false);
         let geom = &flat[0].geom;
         kernel.mesh(geom).expect("網格化").mesh.volume
     };
 
     let before = volume_of(&app, &mut kernel);
-    app.session
-        .execute_checked(&mut kernel, Command::Fillet { id: id.clone(), edges: vec![0, 1], r: 2.0 })
+    app.exec_checked(&mut kernel, Command::Fillet { id: id.clone(), edges: vec![0, 1], r: 2.0 })
         .expect("圓角應成功");
     let after = volume_of(&app, &mut kernel);
     assert!(after < before - 1e-6, "圓角後體積應變小：before={before}, after={after}");
 
-    app.session.execute(Command::Undo).expect("復原圓角");
+    app.exec_collect(Command::Undo).expect("復原圓角");
     let restored = volume_of(&app, &mut kernel);
     assert!((restored - before).abs() < 1e-6, "一次復原應回到圓角前：before={before}, restored={restored}");
 }
@@ -151,13 +150,13 @@ fn flow_nurbs_loft_two_circles() {
     let mut app = App::new();
     let circle = |id: &str, r: f64| geom::SketchEntity::Circle { id: id.into(), c: [0.0, 0.0], r };
     app.exec(Command::AddSketch { t: Transform::default(), host_id: None, name: None, entities: vec![circle("c1", 10.0)] });
-    let bottom = app.session.selection.first().cloned().expect("新草圖應自動選取");
+    let bottom = app.selection().first().cloned().expect("新草圖應自動選取");
     let mut top_t = Transform::default();
     top_t.p = [0.0, 0.0, 20.0];
     app.exec(Command::AddSketch { t: top_t, host_id: None, name: None, entities: vec![circle("c2", 5.0)] });
-    let top = app.session.selection.first().cloned().expect("新草圖應自動選取");
+    let top = app.selection().first().cloned().expect("新草圖應自動選取");
 
-    app.session.selection = vec![bottom, top];
+    *app.selection_mut() = vec![bottom, top];
     app.toggle_nurbs(NurbsKind::Loft);
     assert!(matches!(app.arrange, Some(Arrange::Nurbs(_))), "選兩張草圖後應開啟放樣工具");
     assert!(app.meshes.keys().any(|k| k.starts_with("__nurbs_")), "開啟時應有藍色預覽網格");
@@ -171,7 +170,7 @@ fn flow_nurbs_loft_two_circles() {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     assert_eq!(object_count(&app), 1, "驗證通過後應新增一個自由曲面");
-    let solid = app.session.doc.flatten(true);
+    let solid = app.doc().flatten(true);
     assert!(matches!(&*solid[0].geom, geom::Geom::Nurbs { capped: true, .. }), "兩個圓是封閉的，應封口成實體");
 
     app.exec(Command::Undo);
@@ -208,7 +207,7 @@ fn flow_nurbs_edit_point() {
 
     let mut app = App::new();
     app.exec(Command::AddNurbs { surface, capped: false });
-    let key_of = |app: &App| geom::geom_key(&app.session.doc.flatten(true)[0].geom);
+    let key_of = |app: &App| geom::geom_key(&app.doc().flatten(true)[0].geom);
     let before = key_of(&app);
 
     app.toggle_nurbs(NurbsKind::Edit);

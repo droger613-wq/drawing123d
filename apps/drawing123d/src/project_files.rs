@@ -45,11 +45,11 @@ impl App {
         }
         // 零件編輯中原文件收起來了，未儲存提示的存檔會存到編輯場景，
         // 先請使用者完成或取消編輯再切換文件／關閉
-        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+        if self.part_editing().is_some() || self.shared_hole_editing().is_some() {
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
-        if self.session.dirty {
+        if self.dirty() {
             self.unsaved_prompt = Some(UnsavedPrompt {
                 action,
                 focus_save: true,
@@ -65,12 +65,12 @@ impl App {
         if self.close_confirmed || !ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
-        if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
+        if self.part_editing().is_some() || self.shared_hole_editing().is_some() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.set_err(self.tr("err.parts.edit_busy").to_owned());
             return;
         }
-        if self.session.dirty || self.unsaved_prompt.is_some() {
+        if self.dirty() || self.unsaved_prompt.is_some() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.request_document_action(DocumentAction::Close, ctx);
         }
@@ -193,7 +193,7 @@ impl App {
         ctx: &Context,
     ) {
         if project {
-            self.session.dirty = false;
+            self.set_dirty(false);
             self.current_file = Some(PathBuf::from(&name));
             self.set_ok(self.tr_args("msg.file.saved", &[("path", &name)]));
             if let Some(action) = self.pending_after_save.take() {
@@ -291,7 +291,7 @@ mod tests {
             params: Default::default(),
             t: Transform::default(),
         });
-        assert!(app.session.dirty);
+        assert!(app.dirty());
         app
     }
 
@@ -304,13 +304,13 @@ mod tests {
             assert_eq!(app.unsaved_prompt.as_ref().unwrap().action, action);
             app.answer_unsaved_prompt(UnsavedChoice::Cancel, &ctx);
             assert!(app.unsaved_prompt.is_none());
-            assert!(app.session.dirty);
-            assert_eq!(app.session.doc.nodes.len(), 1);
+            assert!(app.dirty());
+            assert_eq!(app.doc().nodes.len(), 1);
         }
         app.request_document_action(DocumentAction::New, &ctx);
         app.answer_unsaved_prompt(UnsavedChoice::Discard, &ctx);
-        assert!(app.session.doc.nodes.is_empty());
-        assert!(!app.session.dirty);
+        assert!(app.doc().nodes.is_empty());
+        assert!(!app.dirty());
     }
 
     #[test]
@@ -322,8 +322,8 @@ mod tests {
         app.request_document_action(DocumentAction::New, &ctx);
         app.answer_unsaved_prompt(UnsavedChoice::Save, &ctx);
         assert!(app.unsaved_prompt.as_ref().unwrap().error.is_some());
-        assert!(app.session.dirty);
-        assert_eq!(app.session.doc.nodes.len(), 1);
+        assert!(app.dirty());
+        assert_eq!(app.doc().nodes.len(), 1);
 
         let path = temp.join(format!(
             "drawing123d-unsaved-test-{}.d123",
@@ -336,13 +336,13 @@ mod tests {
             .unwrap();
         drop(scratch_file);
         app.current_file = Some(path.clone());
-        let expected = app.session.doc.to_project_json().unwrap();
+        let expected = app.doc().to_project_json().unwrap();
         app.answer_unsaved_prompt(UnsavedChoice::Save, &ctx);
         let saved = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!(saved, expected);
-        assert!(app.session.doc.nodes.is_empty());
-        assert!(!app.session.dirty);
+        assert!(app.doc().nodes.is_empty());
+        assert!(!app.dirty());
         assert!(app.current_file.is_none());
     }
 

@@ -128,7 +128,7 @@ impl App {
     }
 
     pub(crate) fn face_to_sketch(&mut self) {
-        if let Some(id) = self.session.selection.first().cloned() {
+        if let Some(id) = self.selection().first().cloned() {
             self.sub_sel = None;
             self.exec(Command::FaceToSketch { id });
         }

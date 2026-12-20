@@ -152,7 +152,7 @@ impl App {
             self.export_glb_static(d.path);
             return;
         }
-        let sel = self.session.selection.clone();
+        let sel = self.selection().clone();
         let picked =
             |top: &str, id: &str| sel.is_empty() || sel.iter().any(|s| s == top || s == id);
         // 全部段落接續匯出（0.38.1）：勾選段落依清單順序合併成一段
@@ -170,7 +170,7 @@ impl App {
             let seq_name = self.tr("dialog.frames.sequence").to_owned();
             match geom::anim::timing::merge_clips_sequential(&selected, "sequence", &seq_name) {
                 Some(merged) => {
-                    let mut doc = self.session.doc.clone();
+                    let mut doc = self.doc().clone();
                     doc.anim_clips.push(merged);
                     merged_doc = doc;
                     (&merged_doc, vec!["sequence".to_owned()])
@@ -182,7 +182,7 @@ impl App {
                 }
             }
         } else {
-            (&self.session.doc, ids)
+            (self.doc(), ids)
         };
         let plan = match doc.anim_export_plan(&ids, &picked, &BakeOpts::default()) {
             Ok(p) => p,
@@ -264,7 +264,7 @@ pub(crate) mod tests {
             params: Default::default(),
             t: Transform::default(),
         });
-        let id = app.session.selection[0].clone();
+        let id = app.selection()[0].clone();
         app.anim_start_recording(false);
         app.exec(Command::Translate {
             ids: vec![id.clone()],

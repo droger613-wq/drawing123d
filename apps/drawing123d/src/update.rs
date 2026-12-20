@@ -605,7 +605,7 @@ impl App {
         });
         match action {
             "download" => {
-                if self.session.dirty {
+                if self.dirty() {
                     let msg = self.tr("dialog.update.save_first").to_owned();
                     self.set_err(msg);
                 } else {
@@ -615,7 +615,7 @@ impl App {
             "install" => {
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    if self.session.dirty {
+                    if self.dirty() {
                         let msg = self.tr("dialog.update.save_first").to_owned();
                         self.set_err(msg);
                     } else if let Some(path) = self.update.downloaded.clone() {

@@ -25,7 +25,7 @@ fn cube_mesh() -> WeldedMesh {
 /// 實機由背景工作緒產生顯示網格；測試直接用核心產生。
 fn fill_display_meshes(app: &mut App) {
     let mut kernel = OcctManifoldKernel::new();
-    for flat in app.session.doc.flatten(false) {
+    for flat in app.doc().flatten(false) {
         let dm = kernel.mesh(&flat.geom).expect("產生顯示網格").mesh;
         app.meshes.insert(geom_key(&flat.geom), dm);
     }
@@ -34,7 +34,7 @@ fn fill_display_meshes(app: &mut App) {
 fn add_mesh(app: &mut App, mesh: &WeldedMesh, name: &str) -> String {
     let data = encode_mesh_b64(mesh);
     app.exec(Command::AddMesh { hash: hash_text(&data), data, name: name.into() });
-    app.session.selection.first().cloned().expect("匯入後應自動選取")
+    app.selection().first().cloned().expect("匯入後應自動選取")
 }
 
 /// 文件裡放一個網格物件和一個重疊的方塊，並補上顯示用網格。回傳 (App, 網格 id, 方塊 id)。
@@ -42,9 +42,9 @@ fn app_with_mesh_and_box() -> (App, String, String) {
     let mut app = App::new();
     let mesh_id = add_mesh(&mut app, &cube_mesh(), "網格");
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
-    let box_id = app.session.selection.first().cloned().expect("放置後應自動選取");
+    let box_id = app.selection().first().cloned().expect("放置後應自動選取");
     fill_display_meshes(&mut app);
-    app.session.selection.clear();
+    app.selection_mut().clear();
     (app, mesh_id, box_id)
 }
 
@@ -65,7 +65,7 @@ fn hit(id: &str, face: u32) -> viewport::PickHit {
 }
 
 fn selected(app: &App) -> Vec<String> {
-    let mut v = app.session.selection.clone();
+    let mut v = app.selection().clone();
     v.sort();
     v
 }
@@ -96,11 +96,11 @@ fn box_select_hugs_the_visible_outline() {
     fill_display_meshes(&mut app);
     let bbox = app.bbox_for_ids(None).expect("外框");
     app.camera.fit_bbox(&bbox, W / H);
-    app.session.selection.clear();
+    app.selection_mut().clear();
 
     // 獨立算出實際輪廓：把每個顯示頂點投影到畫面
     let mut outline = egui::Rect::NOTHING;
-    for flat in app.session.doc.flatten(false) {
+    for flat in app.doc().flatten(false) {
         for p in app.meshes[&geom_key(&flat.geom)].positions.chunks_exact(3) {
             let world = flat.world.transform_point3(DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])));
             if let Some(s) = app.camera.world_to_screen(world.as_vec3(), W, H) {
@@ -168,7 +168,7 @@ fn solid_filter_shift_click_adds_objects() {
 fn click_assembly_instance_selects_instance_only() {
     let mut app = App::new();
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
-    let box_id = app.session.selection.first().cloned().expect("放置後應自動選取");
+    let box_id = app.selection().first().cloned().expect("放置後應自動選取");
     let identity = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
     let mut moved = identity;
     moved[12] = 40.0;
@@ -180,8 +180,8 @@ fn click_assembly_instance_selects_instance_only() {
         path: None,
         asm: geom::StepAssembly { proto_count: 1, instances: vec![inst(identity), inst(moved)] },
     });
-    let asm_id = app.session.selection.first().cloned().expect("匯入後應自動選取組裝");
-    let inst_id = app.session.doc.assembly(&asm_id).expect("組裝節點").instances[1].id.clone();
+    let asm_id = app.selection().first().cloned().expect("匯入後應自動選取組裝");
+    let inst_id = app.doc().assembly(&asm_id).expect("組裝節點").instances[1].id.clone();
     // 組裝實例的 PickHit：solid_id 是 instance id、top_id 是組裝 id
     let mut h = hit(&inst_id, 0);
     h.top_id = asm_id.clone();
@@ -203,9 +203,9 @@ fn text_tool_arms_then_click_places_anchor_at_hit_point() {
     // 用一般實體方塊：文字定位認的是 B-rep 平面，網格物件的顯示面
     // 不分面、inspect_face 判非平面，點了只會提示改點平面
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
-    let mesh_id = app.session.selection.first().cloned().expect("放置後應自動選取");
+    let mesh_id = app.selection().first().cloned().expect("放置後應自動選取");
     fill_display_meshes(&mut app);
-    app.session.selection.clear();
+    app.selection_mut().clear();
     let bbox = app.bbox_for_ids(None).expect("方塊外框");
     let (cx, cy, top) = ((bbox.min[0] + bbox.max[0]) / 2.0, (bbox.min[1] + bbox.max[1]) / 2.0, bbox.max[2]);
 
@@ -253,9 +253,9 @@ fn sketch_tool_asks_for_the_plane_first_then_starts_on_it() {
     use crate::sketch_ctrl::SketchTool;
     let mut app = App::new();
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
-    let box_id = app.session.selection.first().cloned().expect("放置後應自動選取");
+    let box_id = app.selection().first().cloned().expect("放置後應自動選取");
     fill_display_meshes(&mut app);
-    app.session.selection.clear();
+    app.selection_mut().clear();
     let bbox = app.bbox_for_ids(None).expect("方塊外框");
     let (cx, cy, top) = ((bbox.min[0] + bbox.max[0]) / 2.0, (bbox.min[1] + bbox.max[1]) / 2.0, bbox.max[2]);
 
@@ -269,10 +269,10 @@ fn sketch_tool_asks_for_the_plane_first_then_starts_on_it() {
     assert_eq!(app.input.armed, None);
     let ss = app.sketch_session.as_ref().expect("點面後應進入草圖");
     assert_eq!(ss.tool, SketchTool::Rect);
-    let world = app.session.doc.world_of(&ss.sketch_id).expect("草圖矩陣");
+    let world = app.doc().world_of(&ss.sketch_id).expect("草圖矩陣");
     assert!((world.transform_point3(glam::DVec3::ZERO).z - top).abs() < 1e-6);
     assert!((world.transform_vector3(glam::DVec3::Z) - glam::DVec3::Z).length() < 1e-6);
-    let Some(SceneNode::Sketch(sk)) = app.session.doc.find(&ss.sketch_id) else { panic!("應為草圖") };
+    let Some(SceneNode::Sketch(sk)) = app.doc().find(&ss.sketch_id) else { panic!("應為草圖") };
     assert_eq!(sk.host_id.as_deref(), Some(box_id.as_str()));
 
     // 點空白處：用水平面（Z = 0），沒有宿主
@@ -281,9 +281,9 @@ fn sketch_tool_asks_for_the_plane_first_then_starts_on_it() {
     app.sketch_plane_click(Vec3::new((cx + 500.0) as f32, cy as f32, 50.0), Vec3::NEG_Z, SketchTool::Circle, 0.0, 0.0, 0.0, W, H);
     let ss = app.sketch_session.as_ref().expect("點空白處應進入水平面草圖");
     assert_eq!(ss.tool, SketchTool::Circle);
-    let world = app.session.doc.world_of(&ss.sketch_id).expect("草圖矩陣");
+    let world = app.doc().world_of(&ss.sketch_id).expect("草圖矩陣");
     assert!(world.transform_point3(glam::DVec3::ZERO).z.abs() < 1e-6);
-    let Some(SceneNode::Sketch(sk)) = app.session.doc.find(&ss.sketch_id) else { panic!("應為草圖") };
+    let Some(SceneNode::Sketch(sk)) = app.doc().find(&ss.sketch_id) else { panic!("應為草圖") };
     assert!(sk.host_id.is_none());
 
     // 選正面／側面：點空白處畫在垂直的預設平面上
@@ -297,7 +297,7 @@ fn sketch_tool_asks_for_the_plane_first_then_starts_on_it() {
         app.input.sketch_plane = choice;
         app.sketch_plane_click(Vec3::new((cx + 500.0) as f32, cy as f32, 50.0), Vec3::NEG_Z, SketchTool::Rect, 0.0, 0.0, 0.0, W, H);
         let ss = app.sketch_session.as_ref().expect("點空白處應進入垂直平面草圖");
-        let world = app.session.doc.world_of(&ss.sketch_id).expect("草圖矩陣");
+        let world = app.doc().world_of(&ss.sketch_id).expect("草圖矩陣");
         assert!((world.transform_vector3(glam::DVec3::Z) - normal).length() < 1e-6, "{choice:?} 法向");
         assert!((world.transform_vector3(glam::DVec3::X) - x_axis).length() < 1e-6, "{choice:?} X 軸");
         assert!((world.transform_vector3(glam::DVec3::Y) - y_axis).length() < 1e-6, "{choice:?} Y 軸");
@@ -309,7 +309,7 @@ fn text_anchor_snaps_to_the_face_corner_near_the_click() {
     let mut app = App::new();
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
     fill_display_meshes(&mut app);
-    app.session.selection.clear();
+    app.selection_mut().clear();
     let bbox = app.bbox_for_ids(None).expect("方塊外框");
     let corner = Vec3::new(bbox.max[0] as f32, bbox.max[1] as f32, bbox.max[2] as f32);
     // 頂面一個角點：點在它附近幾個像素外，錨點應吸到角點
@@ -327,15 +327,15 @@ fn text_anchor_snaps_to_the_face_corner_near_the_click() {
 fn snapping_a_sphere_onto_a_box_face_centers_it_on_the_face() {
     let mut app = App::new();
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
-    let box_id = app.session.selection.first().cloned().expect("方塊");
+    let box_id = app.selection().first().cloned().expect("方塊");
     app.exec(Command::AddPrim {
         kind: PrimKind::Sphere,
         params: Default::default(),
         t: Transform { p: [200.0, 200.0, 0.0], ..Transform::default() },
     });
-    let ball_id = app.session.selection.first().cloned().expect("球");
+    let ball_id = app.selection().first().cloned().expect("球");
     fill_display_meshes(&mut app);
-    app.session.selection.clear();
+    app.selection_mut().clear();
     let box_bb = app.bbox_for_ids(Some(&[box_id.clone()])).expect("方塊外框");
     let ball_bb = app.bbox_for_ids(Some(&[ball_id.clone()])).expect("球外框");
     let radius = (ball_bb.max[0] - ball_bb.min[0]) / 2.0;
@@ -363,9 +363,9 @@ fn snapping_a_cylinder_side_onto_a_box_face_aligns_centers_and_touches() {
         params: Default::default(),
         t: Transform { p: [100.0, 0.0, 0.0], ..Transform::default() },
     });
-    let cyl_id = app.session.selection.first().cloned().expect("圓柱");
+    let cyl_id = app.selection().first().cloned().expect("圓柱");
     fill_display_meshes(&mut app);
-    app.session.selection.clear();
+    app.selection_mut().clear();
     let cyl_before = app.bbox_for_ids(Some(&[cyl_id.clone()])).expect("圓柱外框");
     let (cy_c, cz_c) = ((cyl_before.min[1] + cyl_before.max[1]) / 2.0, (cyl_before.min[2] + cyl_before.max[2]) / 2.0);
     let box_bb = {
@@ -390,9 +390,9 @@ fn box_and_far_body(kind: PrimKind) -> (App, String) {
     let mut app = App::new();
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
     app.exec(Command::AddPrim { kind, params: Default::default(), t: Transform { p: [100.0, 0.0, 0.0], ..Transform::default() } });
-    let id = app.session.selection.first().cloned().expect("曲面體");
+    let id = app.selection().first().cloned().expect("曲面體");
     fill_display_meshes(&mut app);
-    app.session.selection.clear();
+    app.selection_mut().clear();
     (app, id)
 }
 
@@ -487,7 +487,7 @@ fn dragging_the_gizmo_center_ball_sets_the_pivot_that_rotation_uses() {
     let mut app = App::new();
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
     fill_display_meshes(&mut app);
-    let ids = app.session.selection.clone();
+    let ids = app.selection().clone();
     assert_eq!(ids.len(), 1);
     let before = app.gizmo_base_center();
     assert!((before.z - 10.0).abs() < 1e-3, "預設中心在物體外框中心");
@@ -586,12 +586,12 @@ fn gizmo_pivot_drag_snaps_to_sketch_line_crossing_and_midpoint() {
 fn moving_a_box_along_an_axis_snaps_its_corner_to_a_sketch_line_end() {
     let mut app = App::new();
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
-    let ids = app.session.selection.clone();
+    let ids = app.selection().clone();
     fill_display_meshes(&mut app);
     // 方塊角 (10, -10, 0) 沿 X 移動時，會碰到地面上的線端點 (40, -10, 0)
     let line = geom::SketchEntity::Line { id: "l1".to_owned(), a: [40.0, -10.0], b: [80.0, -10.0] };
     app.exec(Command::AddSketch { t: Transform::default(), host_id: None, name: None, entities: vec![line] });
-    app.session.selection = ids.clone();
+    *app.selection_mut() = ids.clone();
     let center = app.gizmo_base_center();
     let (src, dst) = app.gizmo_snap_sets(&ids);
     assert!(!src.is_empty() && !dst.is_empty(), "來源與目標特徵點都要有");
@@ -629,7 +629,7 @@ fn moving_a_box_snaps_its_edge_midpoint_to_another_solid_edge_midpoint() {
     // 固定的方塊（邊長 20，x 從 -10 到 10）與遠處一個要拖的方塊
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform::default() });
     app.exec(Command::AddPrim { kind: PrimKind::Box, params: Default::default(), t: Transform { p: [60.0, 0.0, 0.0], ..Transform::default() } });
-    let ids = app.session.selection.clone();
+    let ids = app.selection().clone();
     fill_display_meshes(&mut app);
     let (src, dst) = app.gizmo_snap_sets(&ids);
     let has_mid = |v: &[Vec3], p: Vec3| v.iter().any(|q| (*q - p).length() < 1e-3);

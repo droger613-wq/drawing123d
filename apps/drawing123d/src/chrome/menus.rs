@@ -265,8 +265,8 @@ impl App {
     }
 
     fn visibility_menu_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) -> Option<Act> {
-        let has_sel = !self.session.selection.is_empty();
-        let has_hidden = self.session.doc.nodes.iter().any(|n| n.hidden());
+        let has_sel = !self.selection().is_empty();
+        let has_hidden = self.doc().nodes.iter().any(|n| n.hidden());
         if menu_row(
             ui,
             icons,
@@ -319,7 +319,7 @@ impl App {
                         egui::StrokeKind::Inside,
                     );
                     if resp.on_hover_text(*hex).clicked() {
-                        let ids = self.session.selection.clone();
+                        let ids = self.selection().clone();
                         self.exec(Command::SetColor {
                             ids,
                             color: (*hex).to_owned(),

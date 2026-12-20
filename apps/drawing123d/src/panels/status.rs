@@ -89,9 +89,9 @@ impl App {
             }
             _ => {}
         }
-        if self.session.selection.is_empty() {
+        if self.selection().is_empty() {
             self.i18n.t("panel.hint.idle").into()
-        } else if matches!(self.session.selection.as_slice(), [id] if matches!(self.session.doc.get(id), Some(SceneNode::Sketch(_))))
+        } else if matches!(self.selection().as_slice(), [id] if matches!(self.doc().get(id), Some(SceneNode::Sketch(_))))
         {
             // 選到草圖（未進編輯）就講清楚端點修改在哪，免得只看到智慧縮放。
             self.i18n.t("panel.hint.sketch_selected").into()
@@ -104,16 +104,16 @@ impl App {
 
     pub(crate) fn status_bar_ui(&mut self, ui: &mut Ui) {
         let hint = self.status_hint();
-        let sel = &self.session.selection;
+        let sel = self.selection();
         let sel_text = if sel.is_empty() {
             self.i18n.t_args(
                 "panel.status.count",
-                &[("count", &self.session.doc.nodes.len().to_string())],
+                &[("count", &self.doc().nodes.len().to_string())],
             )
         } else {
             let names: Vec<String> = sel
                 .iter()
-                .filter_map(|id| self.session.doc.get(id))
+                .filter_map(|id| self.doc().get(id))
                 .map(|n| node_label(n, &self.i18n))
                 .collect();
             let name = if names.len() > 2 {
@@ -314,7 +314,7 @@ impl App {
         // 進入草圖或特徵編輯時結束放置
         if self.sketch_session.is_some()
             || self.feature_session.is_some()
-            || !self.session.selection.is_empty()
+            || !self.selection().is_empty()
         {
             self.cancel_place();
         }

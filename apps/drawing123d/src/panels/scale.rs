@@ -14,7 +14,7 @@ impl App {
     pub(crate) fn scale_panel_open(&self) -> bool {
         self.gizmo.enabled
             && self.gizmo.mode == GizmoMode::Scale
-            && !self.session.selection.is_empty()
+            && !self.selection().is_empty()
             && self.sketch_session.is_none()
             && self.feature_session.is_none()
     }
@@ -26,7 +26,7 @@ impl App {
             self.panels.scale = None;
             return;
         }
-        let ids = self.session.selection.clone();
+        let ids = self.selection().clone();
         let rev = self.doc_rev ^ self.unit_rev.wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let stale = self
             .panels

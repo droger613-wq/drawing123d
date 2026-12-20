@@ -113,7 +113,7 @@ impl App {
         let inv = frame.inverse();
         let mut min = DVec3::splat(f64::INFINITY);
         let mut max = DVec3::splat(f64::NEG_INFINITY);
-        for flat in self.session.doc.flatten(false).into_iter().filter(|f| f.top_id == top_id) {
+        for flat in self.doc().flatten(false).into_iter().filter(|f| f.top_id == top_id) {
             let dm = self.meshes.get(&geom_key(&flat.geom))?;
             let m = inv * flat.world;
             for p in dm.positions.chunks_exact(3) {
@@ -131,14 +131,14 @@ impl App {
             return;
         }
         self.arrange = None;
-        let [id] = self.session.selection.as_slice() else {
-            let empty = self.session.selection.is_empty();
+        let [id] = self.selection().as_slice() else {
+            let empty = self.selection().is_empty();
             let key = if empty { "err.resize.need_selection" } else { "err.resize.only_one" };
             self.set_err(self.i18n.t(key).to_owned());
             return;
         };
         let id = id.clone();
-        let Some(node) = self.session.doc.get(&id) else { return };
+        let Some(node) = self.doc().get(&id) else { return };
         let t = node.transform().clone();
         let q = DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize();
         let frame = DMat4::from_rotation_translation(q, DVec3::from_array(t.p));

@@ -28,8 +28,8 @@ impl App {
             })
         );
         let region = matches!(&self.sub_sel, Some(SubSelection::SketchRegion { .. }))
-            || self.session.selection.first().is_some_and(|id| {
-                matches!(self.session.doc.find(id), Some(SceneNode::Sketch(sk))
+            || self.selection().first().is_some_and(|id| {
+                matches!(self.doc().find(id), Some(SceneNode::Sketch(sk))
                     if sk.face_contours.is_some() && a == Armed::Extrude
                         || self.sketch_regions.get(&sketch_entities_sig(&sk.entities)).is_some_and(|r| !r.is_empty()))
             });
@@ -46,9 +46,9 @@ impl App {
             }
             Armed::Shell => {
                 faces
-                    || (self.session.selection.len() == 1
+                    || (self.selection().len() == 1
                         && matches!(
-                            self.session.doc.get(&self.session.selection[0]),
+                            self.doc().get(&self.selection()[0]),
                             Some(SceneNode::Solid(_))
                         ))
             }
@@ -90,7 +90,7 @@ impl App {
         self.feature_preview = None;
         self.pending_verify = None;
         self.sub_sel = None;
-        self.session.selection.clear();
+        self.selection_mut().clear();
         self.gizmo.cancel();
         self.chrome.nav = None;
         self.input.armed = Some(a);

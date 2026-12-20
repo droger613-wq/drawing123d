@@ -112,12 +112,12 @@ impl App {
         if open_holes {
             self.holes.open = true;
         }
-        if open_shared && self.session.shared_hole_editing().is_none() {
+        if open_shared && self.shared_hole_editing().is_none() {
             self.shared.open = true;
         }
         if open_parts
-            && self.session.part_editing().is_none()
-            && self.session.shared_hole_editing().is_none()
+            && self.part_editing().is_none()
+            && self.shared_hole_editing().is_none()
         {
             self.parts.open = true;
         }
@@ -138,8 +138,8 @@ impl App {
         }
         let host = self.hole_host_name(target).unwrap_or_default();
         let uses = collect_hole_uses(
-            &self.session.doc.nodes,
-            &self.session.doc.part_library.parts,
+            &self.doc().nodes,
+            &self.doc().part_library.parts,
             spec,
         );
         let scene_count = uses.iter().filter(|u| u.template_part.is_none()).count();
@@ -206,7 +206,7 @@ let combo = egui::ComboBox::from_id_salt("hole_props_spec")
     .show_ui(ui, |ui| {
         ui.set_min_width(PROPS_WIDTH - 40.0);
         let hint = self.tr("panel.props.search_spec").to_owned();
-        let specs = &self.session.doc.hole_specs;
+        let specs = &self.doc().hole_specs;
         if specs.len() >= crate::library_panel::SEARCH_MIN_ROWS {
             ui.add(
                 egui::TextEdit::singleline(
@@ -222,7 +222,7 @@ let combo = egui::ComboBox::from_id_salt("hole_props_spec")
                 || s.name.to_lowercase().contains(&query)
         }) {
             let current = s.id == spec.id;
-            let count = self.session.doc.hole_spec_ref_count(&s.id);
+            let count = self.doc().hole_spec_ref_count(&s.id);
             let summary = short_spec_summary(s, self.unit());
             let text = format!(
                 "{}  {}  ·  {}{}",

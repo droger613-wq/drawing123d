@@ -45,7 +45,7 @@ impl App {
     // 進入放置：帶入上次尺寸（dims），滑鼠移動只更新預覽姿態，
     // 點下才建實體；Esc 或切工具取消，不留半成品。
     pub(crate) fn start_place(&mut self, kind: PlaceKind) {
-        self.session.selection.clear();
+        self.selection_mut().clear();
         self.sub_sel = None;
         self.sketch_session = None;
         self.feature_session = None;

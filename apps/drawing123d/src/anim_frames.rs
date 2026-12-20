@@ -182,14 +182,13 @@ impl App {
         let plan = fps.and_then(|f| {
             if d.sequence {
                 geom::anim::timing::merge_clips_sequential(
-                    &self.session.doc.anim_clips,
+                    &self.doc().anim_clips,
                     "sequence",
                     "sequence",
                 )
                 .map(|c| FramePlan::new(&c, f))
             } else {
-                self.session
-                    .doc
+                self.doc()
                     .anim_clip(&d.clip)
                     .map(|c| FramePlan::new(c, f))
             }
@@ -218,7 +217,7 @@ impl App {
 
     /// 工作識別：場景、段落、鏡頭、顯示設定、輸出設定與版本。
     fn frames_job_id(&self, clip: &geom::anim::AnimClip, size: (u32, u32), fps: Fps, camera: &Camera) -> String {
-        let project = self.session.doc.to_project_json().unwrap_or_default();
+        let project = self.doc().to_project_json().unwrap_or_default();
         let clip = serde_json::to_vec(clip).unwrap_or_default();
         let settings = format!(
             "cam={:?},{:?},{};mode={:?};grid={};exp={};env={:?};bg={:?};ssao={};size={}x{};fps={}/{};renderer={RENDERER};version={}",
@@ -255,7 +254,7 @@ impl App {
         let clip = if d.sequence {
             let name = self.tr("dialog.frames.sequence").to_owned();
             match geom::anim::timing::merge_clips_sequential(
-                &self.session.doc.anim_clips,
+                &self.doc().anim_clips,
                 "sequence",
                 &name,
             ) {
@@ -263,7 +262,7 @@ impl App {
                 None => return,
             }
         } else {
-            let Some(c) = self.session.doc.anim_clip(&d.clip) else {
+            let Some(c) = self.doc().anim_clip(&d.clip) else {
                 return;
             };
             c.clone()
@@ -308,7 +307,7 @@ impl App {
             t: self.anim.t,
             previewing: self.anim.previewing,
             camera: self.camera.clone(),
-            selection: std::mem::take(&mut self.session.selection),
+            selection: std::mem::take(self.selection_mut()),
             selected_instance: self.assembly.selected_instance.take(),
             physics_preview: self.anim.physics_preview.take(),
         };
@@ -358,7 +357,7 @@ impl App {
         let clip_name = if d.sequence {
             self.tr("dialog.frames.sequence").to_owned()
         } else {
-            let Some(clip) = self.session.doc.anim_clip(&d.clip) else {
+            let Some(clip) = self.doc().anim_clip(&d.clip) else {
                 return;
             };
             clip.name.clone()
@@ -376,7 +375,7 @@ impl App {
             up,
             control: Some(ctl.clone()),
         };
-        let doc = self.session.doc.clone();
+        let doc = self.doc().clone();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = ctx;
@@ -644,7 +643,7 @@ impl App {
         self.anim.previewing = r.previewing;
         self.anim.playing = false;
         self.camera = r.camera;
-        self.session.selection = r.selection;
+        *self.selection_mut() = r.selection;
         self.assembly.selected_instance = r.selected_instance;
         let count = job.manifest.frame_count.to_string();
         let done = job.manifest.done_count().to_string();
@@ -985,8 +984,8 @@ mod tests {
     fn 逐格擷取_寫檔_續做_取消() {
         let mut app = App::new();
         recorded(&mut app);
-        let clip = app.session.doc.anim_clips[0].clone();
-        app.session.selection = vec!["keep".into()];
+        let clip = app.doc().anim_clips[0].clone();
+        *app.selection_mut() = vec!["keep".into()];
         let ctx = egui::Context::default();
         let dir = std::env::temp_dir().join(format!("d123-frames-app-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1002,7 +1001,7 @@ mod tests {
             t: 0.0,
             previewing: false,
             camera: camera.clone(),
-            selection: std::mem::take(&mut app.session.selection),
+            selection: std::mem::take(app.selection_mut()),
             selected_instance: None,
             physics_preview: None,
         };
@@ -1051,7 +1050,7 @@ mod tests {
         assert!(app.frames_job.is_none(), "做完要結束");
         assert_eq!(seen, (0..total).collect::<Vec<_>>(), "不重複不遺漏");
         assert_eq!(
-            app.session.selection,
+            app.selection(),
             vec!["keep".to_string()],
             "選取要還原"
         );

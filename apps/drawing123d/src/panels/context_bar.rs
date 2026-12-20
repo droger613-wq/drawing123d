@@ -134,10 +134,10 @@ impl App {
     // 入口清單的唯一來源：依選取狀態組裝，不可用的項目灰顯保留，
     // 不整顆消失（UI 入口常駐原則）；順序即畫面順序。
     fn context_items(&self) -> Vec<Option<Item>> {
-        let sel = &self.session.selection;
+        let sel = self.selection();
         let n = sel.len();
         let single = if n == 1 {
-            self.session.doc.get(&sel[0])
+            self.doc().get(&sel[0])
         } else {
             None
         };
@@ -146,7 +146,7 @@ impl App {
         let mut v: Vec<Option<Item>> = Vec::new();
         if sel
             .iter()
-            .all(|id| matches!(self.session.doc.get(id), Some(SceneNode::Sketch(_))))
+            .all(|id| matches!(self.doc().get(id), Some(SceneNode::Sketch(_))))
         {
             return self.context_items_sketch(single, n, moving);
         }
@@ -477,7 +477,7 @@ impl App {
         // proto，情境列無法指明哪一個），proto 列的納入入口保留在組裝樹；
         // 已是零件、群組不能整組納入，都不顯示。零件編輯中也不顯示
         // （編輯場景的實體存回走上方橫幅，不能再納入一次）。
-        if make_part_target(single, self.session.part_editing().is_some()).is_some() {
+        if make_part_target(single, self.part_editing().is_some()).is_some() {
             v.push(Some(item(
                 "make-part",
                 "tool.ctx_make_part.label",
@@ -485,8 +485,8 @@ impl App {
                 Ctx::MakePart,
             )));
         } else if n == 1
-            && self.session.part_editing().is_none()
-            && self.session.shared_hole_editing().is_none()
+            && self.part_editing().is_none()
+            && self.shared_hole_editing().is_none()
         {
             // 網格／群組／零件／組裝不能直接變零件：入口常駐灰顯，
             // tooltip 講明要先做什麼（網格先用情境列第一顆「網格轉實體」
@@ -504,7 +504,7 @@ impl App {
 
     // 窄寬先縮 tile、再換行，全部入口保持可見可點，不做水平捲動。
     pub(super) fn context_bar_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
-        if self.session.selection.is_empty()
+        if self.selection().is_empty()
             || self.sketch_session.is_some()
             || self.feature_session.is_some()
             || self.panels.place.is_some()
@@ -516,8 +516,8 @@ impl App {
         }
         // 網格體的邊／頂點子選取不導去邊浮動列：STL 三角邊密集，
         // 點網格幾乎必命中邊／頂點，導過去下方情境功能表就不見了
-        let single_mesh = matches!(self.session.selection.as_slice(), [id]
-            if is_mesh_node(self.session.doc.get(id)));
+        let single_mesh = matches!(self.selection().as_slice(), [id]
+            if is_mesh_node(self.doc().get(id)));
         if !single_mesh
             && matches!(
                 self.sub_sel,
@@ -528,8 +528,8 @@ impl App {
             return;
         }
         let items = self.context_items();
-        let n = self.session.selection.len();
-        let (type_icon, type_label, name) = match self.session.doc.get(&self.session.selection[0]) {
+        let n = self.selection().len();
+        let (type_icon, type_label, name) = match self.doc().get(&self.selection()[0]) {
             Some(node) if n == 1 => {
                 let (i, l) = node_icon(node, &self.i18n);
                 (i, l.to_owned(), node_label(node, &self.i18n))
@@ -624,19 +624,19 @@ impl App {
             // 顏色快選以外的指令沿用上方工具列的執行入口
             Ctx::Run(a) => self.run_act(a, rect, ctx),
             Ctx::EditSketch => {
-                if let Some(id) = self.session.selection.first().cloned() {
+                if let Some(id) = self.selection().first().cloned() {
                     self.enter_sketch_by_id(&id, ctx.input(|i| i.time));
                 }
             }
             Ctx::FaceSketch => self.start_new_sketch(ctx.input(|i| i.time)),
             Ctx::FaceToSketch => self.face_to_sketch(),
             Ctx::MakePart => {
-                let single = match self.session.selection.as_slice() {
-                    [id] => self.session.doc.get(id),
+                let single = match self.selection().as_slice() {
+                    [id] => self.doc().get(id),
                     _ => None,
                 };
                 if let Some(solid_id) =
-                    make_part_target(single, self.session.part_editing().is_some())
+                    make_part_target(single, self.part_editing().is_some())
                 {
                     let solid_id = solid_id.to_owned();
                     self.open_add_solid_part_dialog(solid_id);

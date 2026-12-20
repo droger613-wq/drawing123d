@@ -203,7 +203,7 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| match tab {
                 DockTab::Props | DockTab::Anim => {
-                    let nodes = self.session.doc.nodes.clone();
+                    let nodes = self.doc().nodes.clone();
                     if nodes.is_empty() {
                         ui.weak(self.tr("panel.tree.empty"));
                     }
@@ -260,17 +260,17 @@ impl App {
 
     /// 屬性分頁：選取物件的名稱、尺寸、體積、顏色與材質（原「物件樹與屬性」視窗下半）。
     fn dock_props_ui(&mut self, ui: &mut Ui) {
-        let sel_bbox = if self.session.selection.is_empty() { None } else { self.bbox_for_ids(Some(&self.session.selection)) };
-        let sel_vol = self.selection_volume(&self.session.selection);
-        self.inspector.sync_if_needed(&self.session.doc, &self.session.selection, sel_bbox, self.doc_rev);
+        let sel_bbox = if self.selection().is_empty() { None } else { self.bbox_for_ids(Some(self.selection())) };
+        let sel_vol = self.selection_volume(self.selection());
+        self.inspector.sync_if_needed(self.doc(), self.selection(), sel_bbox, self.doc_rev);
         let mut cmd = None;
         let mut quick = SketchQuickAction::None;
         egui::ScrollArea::vertical().id_salt("dock_props_scroll").auto_shrink([false, false]).show(ui, |ui| {
             (cmd, quick) = self.inspector.ui(
                 ui,
                 &self.i18n,
-                &self.session.doc,
-                &self.session.selection,
+                self.doc(),
+                self.selection(),
                 sel_bbox,
                 sel_vol,
                 &mut self.mat_picker.open,
@@ -282,7 +282,7 @@ impl App {
         }
         match quick {
             SketchQuickAction::EditSketch => {
-                if let Some(sid) = self.session.selection.first().cloned() {
+                if let Some(sid) = self.selection().first().cloned() {
                     let now = ui.ctx().input(|i| i.time);
                     self.enter_sketch_by_id(&sid, now);
                 }

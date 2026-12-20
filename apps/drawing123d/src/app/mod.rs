@@ -23,4 +23,4 @@ pub(crate) use settings::{
     load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
     save_setting, save_ssao,
 };
-pub(crate) use state::{App, ExportKind, HoverSub, PickFilter, SubSelection};
+pub(crate) use state::{App, ExportKind, HoverSub, PickFilter, SessionSnapshot, SubSelection};

@@ -183,7 +183,7 @@ impl App {
     /// 選定共用孔失效時（刪除、復原、開新檔）修回有效值；
     /// 沒有定義時待挖工具自動解除。每幀呼叫，涵蓋所有路徑。
     pub(crate) fn validate_shared_hole_state(&mut self) {
-        let defs = &self.session.doc.part_library.shared_holes;
+        let defs = &self.doc().part_library.shared_holes;
         if !self
             .shared
             .selected_id
@@ -227,8 +227,8 @@ impl App {
             .iter()
             .map(|h| {
                 let uses = collect_shared_hole_uses(
-                    &self.session.doc.nodes,
-                    &self.session.doc.part_library.parts,
+                    &self.doc().nodes,
+                    &self.doc().part_library.parts,
                     &h.id,
                 );
                 let items: Vec<DefUse> = uses
@@ -250,7 +250,7 @@ impl App {
                             _ => r
                                 .top_id
                                 .as_deref()
-                                .is_some_and(|top| self.session.selection.iter().any(|s| s == top)),
+                                .is_some_and(|top| self.selection().iter().any(|s| s == top)),
                         },
                         pickable: r.template_part.is_none(),
                         deletable: r.target.is_some(),
@@ -273,7 +273,7 @@ impl App {
                         "panel.shared.row_detail",
                         &[
                             ("entities", &h.entities.len().to_string()),
-                            ("refs", &self.session.doc.shared_hole_ref_count(&h.id).to_string()),
+                            ("refs", &self.doc().shared_hole_ref_count(&h.id).to_string()),
                         ],
                     ),
                     uses_header: self
@@ -288,13 +288,13 @@ impl App {
     /// 擷取入口：選取單一實體（已挖孔）或草圖時開命名對話框。
     fn open_capture_dialog(&mut self) {
         // 編輯零件期間可擷取（0.23.1）：新定義完成編輯時合併回原文件
-        if self.session.shared_hole_editing().is_some() {
+        if self.shared_hole_editing().is_some() {
             self.set_err(self.tr("err.shared.edit_busy").to_owned());
             return;
         }
-        let node_id = match self.session.selection.as_slice() {
+        let node_id = match self.selection().as_slice() {
             [id] if matches!(
-                self.session.doc.find(id),
+                self.doc().find(id),
                 Some(SceneNode::Solid(_) | SceneNode::Sketch(_))
             ) =>
             {
@@ -305,7 +305,7 @@ impl App {
                 return;
             }
         };
-        let n = self.session.doc.part_library.shared_holes.len() + 1;
+        let n = self.doc().part_library.shared_holes.len() + 1;
         let name = self.tr_args("panel.shared.default_name", &[("n", &n.to_string())]);
         self.shared.dialog = Some(SharedDialog::Capture { node_id, name });
     }
@@ -381,7 +381,7 @@ impl App {
                     // 擷取成功直接進入待挖：使用者擷取完通常就是要接著在
                     // 同一個面（或別的面）挖下一個，不必再去按「使用」。
                     if matches!(d, SharedDialog::Capture { .. }) {
-                        if let Some(def) = self.session.doc.part_library.shared_holes.last() {
+                        if let Some(def) = self.doc().part_library.shared_holes.last() {
                             let (id, name) = (def.id.clone(), def.name.clone());
                             self.shared.selected_id = Some(id);
                             self.shared.armed = true;
@@ -423,7 +423,7 @@ impl App {
         if !self.shared.open {
             return;
         }
-        if self.session.shared_hole_editing().is_some() {
+        if self.shared_hole_editing().is_some() {
             ui.weak(self.tr("panel.dock.editing_busy"));
             return;
         }
@@ -472,7 +472,7 @@ impl App {
                     0 => self.arm_shared_hole(shared_id),
                     1 => self.begin_shared_hole_edit(shared_id, now_sec),
                     2 => {
-                        if let Some(def) = self.session.doc.shared_hole(&shared_id) {
+                        if let Some(def) = self.doc().shared_hole(&shared_id) {
                             let name = def.name.clone();
                             self.shared.dialog = Some(SharedDialog::Rename { shared_id, name });
                         }
@@ -529,7 +529,7 @@ impl App {
 
         // 選取宿主的已挖洞清單（一般實體優先，否則零件目標）
         let Some(target) = self.shared_hole_host_target() else { return None };
-        let holes = self.session.doc.shared_holes_for(&target).unwrap_or_default();
+        let holes = self.doc().shared_holes_for(&target).unwrap_or_default();
         if holes.is_empty() {
             return None;
         }
@@ -563,8 +563,8 @@ impl App {
     /// 目前選取的共用孔宿主：單選一般實體，或零件目標
     /// （與爆炸／螺孔同一套判斷）。
     fn shared_hole_host_target(&self) -> Option<SharedHoleTarget> {
-        if let [id] = self.session.selection.as_slice()
-            && matches!(self.session.doc.find(id), Some(SceneNode::Solid(_)))
+        if let [id] = self.selection().as_slice()
+            && matches!(self.doc().find(id), Some(SceneNode::Solid(_)))
         {
             return Some(SharedHoleTarget::Solid(id.clone()));
         }
@@ -596,7 +596,7 @@ impl App {
                     },
                     iid,
                 )
-            } else if matches!(self.session.doc.find(&hit.solid_id), Some(SceneNode::Instance(_))) {
+            } else if matches!(self.doc().find(&hit.solid_id), Some(SceneNode::Instance(_))) {
                 (
                     SharedHoleTarget::Instance {
                         assembly_id: None,
@@ -604,14 +604,14 @@ impl App {
                     },
                     hit.solid_id.clone(),
                 )
-            } else if matches!(self.session.doc.find(&hit.solid_id), Some(SceneNode::Solid(_))) {
+            } else if matches!(self.doc().find(&hit.solid_id), Some(SceneNode::Solid(_))) {
                 (SharedHoleTarget::Solid(hit.solid_id.clone()), hit.solid_id.clone())
             } else {
                 self.set_err(self.tr("err.shared.need_face").to_owned());
                 return;
             };
         // 顯示世界矩陣（含爆炸位移）求逆，命中點／法線換回局部座標
-        let Some(world) = crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
+        let Some(world) = crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
             .into_iter()
             .find(|f| f.id == hit.solid_id && f.top_id == hit.top_id)
             .map(|f| f.world)
@@ -652,7 +652,7 @@ impl App {
                 self.select_assembly_instance(aid.clone(), select_id);
             }
             _ => {
-                self.session.selection = vec![select_id];
+                *self.selection_mut() = vec![select_id];
                 self.clear_selected_instance();
                 self.sub_sel = None;
             }
@@ -685,7 +685,7 @@ impl App {
     /// 編輯零件期間也可進（0.23.1 巢狀編輯）：存回的是編輯場景裡的
     /// 定義複本，完成零件編輯時才合併回原文件；取消零件編輯整批還原。
     fn begin_shared_hole_edit(&mut self, shared_id: String, now_sec: f64) {
-        if self.session.shared_hole_editing().is_some()
+        if self.shared_hole_editing().is_some()
             || self.sketch_session.is_some()
             || self.feature_session.is_some()
         {
@@ -701,7 +701,7 @@ impl App {
             self.holes.open = false;
             self.shared.open = false;
             self.show_exploded = true;
-            if let Some(sketch_id) = self.session.selection.first().cloned() {
+            if let Some(sketch_id) = self.selection().first().cloned() {
                 self.enter_sketch_by_id(&sketch_id, now_sec);
             }
         }
@@ -709,7 +709,7 @@ impl App {
 
     /// 編輯中橫幅：正在編輯哪個共用孔＋完成／取消（比照零件編輯橫幅）。
     pub(crate) fn shared_hole_edit_banner_ui(&mut self, ctx: &Context, stage: Rect) {
-        let Some((_, shared_name)) = self.session.shared_hole_editing() else {
+        let Some((_, shared_name)) = self.shared_hole_editing() else {
             return;
         };
         let shared_name = shared_name.to_owned();
@@ -745,7 +745,7 @@ impl App {
     }
 
     fn finish_shared_hole_edit(&mut self, ctx: &Context) {
-        if self.session.shared_hole_editing().is_none() {
+        if self.shared_hole_editing().is_none() {
             return;
         }
         // 先離開草圖編輯器（圖元已在文件裡），再存回定義重挖全部已挖洞
@@ -760,14 +760,14 @@ impl App {
         } else {
             // 存回失敗（外型不正確）：留在編輯場景，重新進入草圖編輯器
             let now_sec = ctx.input(|i| i.time);
-            if let Some(sketch_id) = self.session.selection.first().cloned() {
+            if let Some(sketch_id) = self.selection().first().cloned() {
                 self.enter_sketch_by_id(&sketch_id, now_sec);
             }
         }
     }
 
     fn cancel_shared_hole_edit(&mut self) {
-        if self.session.shared_hole_editing().is_none() {
+        if self.shared_hole_editing().is_none() {
             return;
         }
         self.sketch_session = None;

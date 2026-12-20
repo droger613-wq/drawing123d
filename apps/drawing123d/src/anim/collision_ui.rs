@@ -163,7 +163,7 @@ impl App {
             ),
             ..Default::default()
         };
-        let doc = self.session.doc.clone();
+        let doc = self.doc().clone();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (tx, rx) = std::sync::mpsc::channel();

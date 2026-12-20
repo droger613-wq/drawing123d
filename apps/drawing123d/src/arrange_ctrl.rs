@@ -90,12 +90,11 @@ impl App {
     /// 參與對齊的物體與其世界外框。除了實體，草圖與 2D 面（矩形面等）也以世界外框參與，
     /// 所以面和實體、面和面都能做邊緣或中心對齊；群組取底下實體與草圖的聯集。
     fn align_items(&self) -> Vec<(String, BBox)> {
-        self.session
-            .selection
+        self.selection()
             .iter()
             .filter_map(|id| {
                 let solid = self.bbox_for_ids(Some(std::slice::from_ref(id)));
-                let sketch = self.session.doc.sketch_world_bbox(id);
+                let sketch = self.doc().sketch_world_bbox(id);
                 combined_box(solid.iter().chain(sketch.iter())).map(|b| (id.clone(), b))
             })
             .collect()
@@ -139,7 +138,7 @@ impl App {
             self.arrange = None;
             return;
         }
-        let mut tops: Vec<&str> = self.session.doc.flatten(false).iter().map(|f| f.top_id).collect();
+        let mut tops: Vec<&str> = self.doc().flatten(false).iter().map(|f| f.top_id).collect();
         tops.dedup();
         if tops.len() < 2 {
             self.arrange = None;
@@ -178,28 +177,28 @@ impl App {
         let enough = self.align_items().len() >= 2;
         // 智慧縮放只針對開始時的那個物體；模型或選取改變就放棄預覽
         if let Some(Arrange::Resize(t)) = &self.arrange
-            && (t.rev != self.doc_rev || self.session.selection != std::slice::from_ref(&t.id))
+            && (t.rev != self.doc_rev || *self.selection() != std::slice::from_ref(&t.id))
         {
             self.arrange = None;
             return;
         }
         // 轉換結果只對開始時的模型與選取有效
         if let Some(Arrange::Mesh(t)) = &self.arrange
-            && (t.rev != self.doc_rev || self.session.selection != t.selection)
+            && (t.rev != self.doc_rev || *self.selection() != t.selection)
         {
             self.arrange = None;
             return;
         }
         // 自由曲面的預覽只對開始時的文件與選取有效
         if let Some(Arrange::Nurbs(t)) = &self.arrange
-            && (t.rev != self.doc_rev || self.session.selection != t.selection)
+            && (t.rev != self.doc_rev || *self.selection() != t.selection)
         {
             self.arrange = None;
             return;
         }
         // 模型改變（例如復原）後，先前點到的邊與面可能已失效
         if let Some(Arrange::Pattern(t)) = &self.arrange
-            && (t.rev != self.doc_rev || t.ids().iter().any(|id| self.session.doc.get(id).is_none()))
+            && (t.rev != self.doc_rev || t.ids().iter().any(|id| self.doc().get(id).is_none()))
         {
             self.arrange = None;
             return;
@@ -504,9 +503,9 @@ impl App {
             }
             Some(Arrange::Snap { source, hover }) => {
                 let mut face = |solid_id: &str, face: u32, color: [f32; 4]| {
-                    if let Some(SceneNode::Solid(sol)) = self.session.doc.find(solid_id)
+                    if let Some(SceneNode::Solid(sol)) = self.doc().find(solid_id)
                         && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
-                        && let Some(world) = self.session.doc.world_of(solid_id)
+                        && let Some(world) = self.doc().world_of(solid_id)
                     {
                         let tris = face_triangle_positions(dm, &[face], world.as_mat4());
                         if !tris.is_empty() {

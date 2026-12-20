@@ -80,7 +80,7 @@ impl App {
         let labels = dim_labels(tool, pts.len());
         let (Some(cur), Some(world)) = (
             ss.hover_snap.as_ref().map(|h| h.local),
-            self.session.doc.world_of(&ss.sketch_id),
+            self.doc().world_of(&ss.sketch_id),
         ) else {
             return;
         };
@@ -202,7 +202,7 @@ impl App {
             };
             let point = typed_point(tool, &pts, cur, [value(0), value(1)]);
             if let Some(ss) = &mut self.sketch_session
-                && let Some(SceneNode::Sketch(sk)) = self.session.doc.find(&ss.sketch_id).cloned()
+                && let Some(SceneNode::Sketch(sk)) = self.doc().find(&ss.sketch_id).cloned()
             {
                 let at = world
                     .transform_point3(DVec3::new(point[0], point[1], 0.0))

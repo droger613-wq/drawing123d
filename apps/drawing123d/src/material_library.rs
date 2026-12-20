@@ -243,7 +243,7 @@ impl App {
             return;
         };
         let apply_ids = if to_selection {
-            self.session.selection.clone()
+            self.selection().clone()
         } else {
             Vec::new()
         };
@@ -259,10 +259,10 @@ impl App {
         if !self.matlib_can_edit() {
             return;
         }
-        let Some(m) = self.session.doc.custom_material(id) else {
+        let Some(m) = self.doc().custom_material(id) else {
             return;
         };
-        let item = material_lib::library_item_from(m, &self.session.doc.textures);
+        let item = material_lib::library_item_from(m, &self.doc().textures);
         let name = item.material.name.clone();
         self.matlib.lib.upsert(item);
         self.matlib.thumbs.remove(id);
@@ -372,7 +372,7 @@ impl App {
             max_dim: 0,
             advice: None,
             scale_mm: 100.0,
-            apply_to_selection: !self.session.selection.is_empty(),
+            apply_to_selection: !self.selection().is_empty(),
             skipped: expanded.skipped,
             error: (!glb_errors.is_empty()).then(|| glb_errors.join("\n")),
         };
@@ -431,7 +431,7 @@ impl App {
             }
             return;
         }
-        let apply = dlg.apply_to_selection && !self.session.selection.is_empty();
+        let apply = dlg.apply_to_selection && !self.selection().is_empty();
         self.matlib.import = None;
         let first = items[0].material.id.clone();
         let count = items.len();
@@ -571,7 +571,7 @@ impl App {
         self.matlib.lib.upsert(item);
         self.save_material_library();
         // 目前文件也有這個定義：一併更新（已套用的物體跟著變）
-        if self.session.doc.custom_material(&material.id).is_some() {
+        if self.doc().custom_material(&material.id).is_some() {
             self.exec(Command::UpsertCustomMaterial {
                 material,
                 textures: Vec::new(),
@@ -651,7 +651,7 @@ impl App {
         }
         self.ensure_material_library();
         let mut open = true;
-        let has_sel = !self.session.selection.is_empty();
+        let has_sel = !self.selection().is_empty();
         let can_edit = self.matlib_can_edit();
 
         let lib_rows = self.matlib_rows(has_sel);
@@ -858,7 +858,7 @@ impl App {
             .iter()
             .map(|it| {
                 let m = &it.material;
-                let in_doc = self.session.doc.custom_material(&m.id).is_some();
+                let in_doc = self.doc().custom_material(&m.id).is_some();
                 let mut apply = DefButton::new(self.tr("panel.matlib.apply"));
                 if !has_sel {
                     apply = apply.hover(self.tr("panel.matlib.apply_need_sel"));
@@ -924,7 +924,7 @@ impl App {
             .iter()
             .map(|m| {
                 let in_lib = self.matlib.lib.contains(&m.id);
-                let used = self.session.doc.custom_material_ref_count(&m.id);
+                let used = self.doc().custom_material_ref_count(&m.id);
                 let mut buttons = Vec::new();
                 if !in_lib {
                     buttons.push(DefButton::new(self.tr("panel.matlib.add_to_lib")));
@@ -1080,7 +1080,7 @@ impl App {
         let Some(mut d) = self.matlib.import.take() else {
             return;
         };
-        let has_sel = !self.session.selection.is_empty();
+        let has_sel = !self.selection().is_empty();
         let labels = self.mat_import_labels(&d);
         let mut ok = false;
         let mut cancel = false;
@@ -1245,7 +1245,7 @@ impl App {
         Option<std::sync::Arc<(String, geom::texture::TextureSlots)>>,
     )> {
         let d = self.matlib.import.as_ref()?;
-        if !d.apply_to_selection || self.session.selection.is_empty() {
+        if !d.apply_to_selection || self.selection().is_empty() {
             return None;
         }
         d.preview.live()
@@ -1386,7 +1386,7 @@ mod tests {
         let key = preview_key_of(&app).expect("選取的物體應換成預覽材質");
         assert!(key.starts_with("mat-import-preview|"), "{key}");
         // 文件本身沒有被改
-        assert!(app.session.doc.custom_materials.is_empty());
+        assert!(app.doc().custom_materials.is_empty());
 
         // 取消勾選套用：物體恢復
         app.matlib.import.as_mut().unwrap().apply_to_selection = false;
