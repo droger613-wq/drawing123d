@@ -1,5 +1,6 @@
 //! 智慧縮放：在物體上直接修改長、寬、高。尺寸數值、箭頭把手、確認鈕與下方面板，
 //! 行為與文字對齊 V16 `appScale.ts`、`scaleOverlay.ts`。確認時以單一指令寫入。
+//! 邊界同 arrange_ctrl：共用 ArrangeCtx／ArrangeView，跨域效果走出口佇列。
 
 use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::panels::{bottom_area, hint_text, panel_title};
@@ -281,6 +282,9 @@ impl ArrangeCtx<'_> {
             (dims_text(&state.base()), dims_text(&state.current()))
         };
         let msg = self.core.i18n.t_args("msg.resize.changed", &[("from", &from), ("to", &to)]);
+        // 成功訊息要在 exec 之後、且確認狀態非錯誤才顯示（非等比
+        // 草圖縮放可能被 session 擋下）；context 內看不到 exec 結果，
+        // 所以用 ExecThenOk 出口把判斷留給 adapter，時序不變。
         self.exits.push(ArrangeExit::ExecThenOk(cmd, msg));
     }
 

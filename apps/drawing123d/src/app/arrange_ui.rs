@@ -2,6 +2,8 @@
 //! 蒸餾唯讀 core、借出 arrange 狀態，並依序排空 ArrangeExit。
 //! 尚未解耦的 Measure／Mesh／Nurbs 工具分派留在這裡（下一組收回
 //! context）；入口名稱／簽名與解耦前相同。
+//! `App.arrange` 欄位本批不收緊：nurbs／mesh／measure 等尚未解耦
+//! 的模組仍直接讀它，收緊要等那些組轉完（同 anim／chrome 先例）。
 
 use eframe::egui::{Context, Rect};
 use glam::{DMat4, Vec3};
@@ -106,6 +108,8 @@ impl App {
 
     /// 每幀檢查工具是否仍然成立：先清自由曲面預覽網格並同步
     /// （工具已關閉時這一幀就不再需要它們），再檢查其餘工具。
+    /// nurbs_sync 會改 arrange（關閉或重載工具），必須在 context
+    /// 檢查之前跑完，所以前置在 adapter、不走出口佇列。
     pub(crate) fn sync_arrange(&mut self) {
         self.nurbs_gc();
         self.nurbs_sync();

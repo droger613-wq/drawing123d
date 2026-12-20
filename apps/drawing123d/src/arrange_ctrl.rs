@@ -1,5 +1,13 @@
 //! 對齊（A）與面貼齊（T）的工具狀態、3D 輔助圖示與下方面板。
 //! 行為與文字對齊 V16 `appTools.ts`、`alignOverlay.ts`。
+//!
+//! 邊界：arrange／pattern／resize 共用 ArrangeCtx（寫入）與
+//! ArrangeView（唯讀預覽／疊圖／提示），因為三者本來就共用同一個
+//! `App.arrange` 狀態（Pattern／Resize 是 Arrange 的變體）；拆成
+//! 三個 context 只會重複同一份狀態借用。跨域效果（狀態列、exec、
+//! 進入工具的 session 清理、hover 標記）走 ArrangeExit 由 adapter
+//! 依序執行，Undo 邊界與執行順序和解耦前一致。Measure／Mesh／
+//! Nurbs 尚未解耦，其分派暫留 adapter，下一組收回 context。
 
 use crate::chrome::floating_frame;
 use crate::measure_ctrl::MeasureTool;
@@ -346,7 +354,9 @@ impl ArrangeView<'_> {
 
 impl ArrangeCtx<'_> {
     /// 對齊／貼齊（與無工具、自由曲面）的懸停；Pattern／Measure／
-    /// Resize／Mesh 由 adapter 先分派。
+    /// Resize／Mesh 由 adapter 先分派。hover 標記走出口佇列：計算
+    /// 本身不讀 hovered／hover_sub，延到 context 結束後套用不改變
+    /// 任何可觀察順序。
     pub(crate) fn arrange_hover(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         self.exits.push(ArrangeExit::ClearHover);
         let dot_hit = match &*self.arrange {

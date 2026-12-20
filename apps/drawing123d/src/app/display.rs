@@ -1,6 +1,8 @@
 //! 顯示資料的純函式：外框、拾取目標、網格 key。
 //! 輸入是文件＋動畫狀態＋爆炸百分比＋網格表，輸出不碰 App；
 //! App 方法與各領域 context 共用同一份邏輯，單一真相。
+//! 抽成自由函式而非在各 context 複製：拾取目標的嚴格／fallback
+//! 語意（面編號對齊）只有一份定義，改一處全域生效。
 
 use crate::anim_ctrl::AnimState;
 use doc::Doc;

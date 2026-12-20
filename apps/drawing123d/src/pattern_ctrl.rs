@@ -1,5 +1,6 @@
 //! 矩形／環狀／路徑陣列與鏡射的工具狀態、拾取、預覽與下方面板。
 //! 步驟與文字對齊 V16 `appPattern.ts`：實體 → 方向（旋轉軸／路徑／鏡面）→ 輸入數值 → Enter。
+//! 邊界同 arrange_ctrl：共用 ArrangeCtx／ArrangeView，跨域效果走出口佇列。
 
 use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::chrome::floating_frame;
@@ -440,6 +441,8 @@ impl ArrangeCtx<'_> {
     }
 
     pub(crate) fn pattern_commit(&mut self) {
+        // 先把需要的 owned 值一次萃取完，後面排出口／清工具時
+        // 不再借 arrange 狀態；spec 是純函式，提前算無副作用。
         let (result, ids, spec, missing) = match &*self.arrange {
             Some(Arrange::Pattern(t)) => (t.matrices(self.core.i18n), t.ids.clone(), t.spec(), t.missing_key()),
             _ => return,
