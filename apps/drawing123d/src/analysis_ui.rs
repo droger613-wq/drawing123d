@@ -271,7 +271,7 @@ impl App {
     fn analysis_run_section(&mut self) {
         let mut api = Api::new(Paths::unrestricted());
         self.analysis.section_result = Some(section_doc(
-            &self.session.doc,
+            self.doc(),
             &mut api.kernel,
             self.analysis.section_axis,
             self.analysis.section_z,
@@ -283,7 +283,7 @@ impl App {
         let axis = self.analysis.section_axis;
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for flat in
-            crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
+            crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
         {
             let k = self.display_mesh_key(flat.id, &flat.geom);
             if let Some(mesh) = self.meshes.get(&k) {
@@ -319,7 +319,7 @@ impl App {
         let axis = self.analysis.section_axis;
         let offset = self.analysis.section_z;
         let flats: Vec<(String, String, DMat4)> =
-            crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
+            crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
                 .iter()
                 .map(|f| (f.id.to_owned(), self.display_mesh_key(f.id, &f.geom), f.world))
                 .collect();
@@ -447,7 +447,7 @@ impl App {
 
     fn analysis_run_contacts(&mut self) {
         let mut api = Api::new(Paths::unrestricted());
-        let report = lint_doc(&self.session.doc, &mut api.kernel, &LintOptions::default());
+        let report = lint_doc(self.doc(), &mut api.kernel, &LintOptions::default());
         self.analysis.contacts = Some(report.contacts);
     }
 

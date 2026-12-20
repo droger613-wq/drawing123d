@@ -292,7 +292,7 @@ impl App {
                 .and_then(|iid| self.assembly_instance_label(aid, iid))
                 .unwrap_or_else(|| host_name.to_owned()),
             (None, None) => focus_id
-                .and_then(|id| self.session.doc.find(id))
+                .and_then(|id| self.doc().find(id))
                 .map(|n| crate::panels::node_label(n, &self.i18n))
                 .unwrap_or_else(|| host_name.to_owned()),
         }
@@ -332,7 +332,7 @@ impl App {
             (Some(aid), Some(iid)) => self.select_assembly_instance(aid.to_owned(), iid.to_owned()),
             _ => {
                 if let Some(id) = select_id {
-                    self.session.selection = vec![id.to_owned()];
+                    *self.selection_mut() = vec![id.to_owned()];
                     self.clear_selected_instance();
                     self.sub_sel = None;
                 }

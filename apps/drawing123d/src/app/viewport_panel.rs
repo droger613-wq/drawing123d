@@ -877,44 +877,7 @@ impl App {
                 constraints,
                 msg,
             ) => {
-                // 先寫圖元，再逐條發 AddConstraint（走 session.execute 才能逐條收錯誤，
-                // 其餘記帳比照 exec：成功加 doc_rev、失敗 force_resync）。
-                match self.session.execute(Command::SetSketchEntities {
-                    id: sid.clone(),
-                    entities,
-                }) {
-                    Ok(_) => {
-                        self.doc_rev = self.doc_rev.wrapping_add(1);
-                        self.gizmo.prompt = None;
-                        let mut failed: Option<String> = None;
-                        for c in constraints {
-                            match self.session.execute(
-                                Command::AddConstraint {
-                                    sketch_id: sid.clone(),
-                                    constraint: c,
-                                },
-                            ) {
-                                Ok(_) => {
-                                    self.doc_rev =
-                                        self.doc_rev.wrapping_add(1)
-                                }
-                                Err(e) => {
-                                    if failed.is_none() {
-                                        failed = Some(e);
-                                    }
-                                }
-                            }
-                        }
-                        match failed {
-                            None => self.set_ok(msg),
-                            Some(e) => self.set_err(e),
-                        }
-                    }
-                    Err(e) => {
-                        self.inspector.force_resync();
-                        self.set_err(e);
-                    }
-                }
+                self.exec_sketch_entities_with_constraints(sid, entities, constraints, msg);
             }
             SketchClickAction::Msg(m) => self.set_ok(m),
             SketchClickAction::Err(e) => self.set_err(e),

@@ -111,9 +111,7 @@ impl App {
         if self.frames_job.is_some() {
             return;
         }
-        let clips: Vec<(String, String)> = self
-            .session
-            .doc
+        let clips: Vec<(String, String)> = self.doc()
             .anim_clips
             .iter()
             .map(|c| (c.id.clone(), c.name.clone()))
@@ -172,32 +170,46 @@ impl App {
     }
 
     pub(crate) fn frames_dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(d) = &mut self.frames_dialog else {
+        // 先抽出算 plan 需要的值：doc() 借整個 self，不能與 &mut dialog 交錯
+        let Some((sequence, clip_id, fps_text, width, height, mp4)) =
+            self.frames_dialog.as_ref().map(|d| {
+                (
+                    d.sequence,
+                    d.clip.clone(),
+                    d.fps_text.clone(),
+                    d.width,
+                    d.height,
+                    d.mp4,
+                )
+            })
+        else {
             return;
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let i18n = &self.i18n;
-        let fps = Fps::parse(&d.fps_text);
+        let fps = Fps::parse(&fps_text);
         let plan = fps.and_then(|f| {
-            if d.sequence {
+            if sequence {
                 geom::anim::timing::merge_clips_sequential(
-                    &self.session.doc.anim_clips,
+                    &self.doc().anim_clips,
                     "sequence",
                     "sequence",
                 )
                 .map(|c| FramePlan::new(&c, f))
             } else {
-                self.session
-                    .doc
-                    .anim_clip(&d.clip)
+                self.doc()
+                    .anim_clip(&clip_id)
                     .map(|c| FramePlan::new(c, f))
             }
         });
-        let size_ok = crate::chrome::shot_size_valid(d.width, d.height)
-            && (!d.mp4 || (d.width <= 4096 && d.height <= 4096));
+        let size_ok = crate::chrome::shot_size_valid(width, height)
+            && (!mp4 || (width <= 4096 && height <= 4096));
         let too_many = plan.is_some_and(|p| p.frame_count > automation::frames::MAX_FRAMES);
         let valid = plan.is_some_and(|p| p.duration > 0.0) && size_ok && !too_many;
+        let i18n = &self.i18n;
+        let Some(d) = &mut self.frames_dialog else {
+            return;
+        };
         egui::Modal::new(egui::Id::unique("frames_dialog")).show(ctx, |ui| {
             frames_dialog_head(ui, d, i18n);
             frames_dialog_grid(ui, d, i18n);
@@ -218,7 +230,7 @@ impl App {
 
     /// 工作識別：場景、段落、鏡頭、顯示設定、輸出設定與版本。
     fn frames_job_id(&self, clip: &geom::anim::AnimClip, size: (u32, u32), fps: Fps, camera: &Camera) -> String {
-        let project = self.session.doc.to_project_json().unwrap_or_default();
+        let project = self.doc().to_project_json().unwrap_or_default();
         let clip = serde_json::to_vec(clip).unwrap_or_default();
         let settings = format!(
             "cam={:?},{:?},{};mode={:?};grid={};exp={};env={:?};bg={:?};ssao={};size={}x{};fps={}/{};renderer={RENDERER};version={}",
@@ -255,7 +267,7 @@ impl App {
         let clip = if d.sequence {
             let name = self.tr("dialog.frames.sequence").to_owned();
             match geom::anim::timing::merge_clips_sequential(
-                &self.session.doc.anim_clips,
+                &self.doc().anim_clips,
                 "sequence",
                 &name,
             ) {
@@ -263,7 +275,7 @@ impl App {
                 None => return,
             }
         } else {
-            let Some(c) = self.session.doc.anim_clip(&d.clip) else {
+            let Some(c) = self.doc().anim_clip(&d.clip) else {
                 return;
             };
             c.clone()
@@ -308,7 +320,7 @@ impl App {
             t: self.anim.t,
             previewing: self.anim.previewing,
             camera: self.camera.clone(),
-            selection: std::mem::take(&mut self.session.selection),
+            selection: std::mem::take(self.selection_mut()),
             selected_instance: self.assembly.selected_instance.take(),
             physics_preview: self.anim.physics_preview.take(),
         };
@@ -358,7 +370,7 @@ impl App {
         let clip_name = if d.sequence {
             self.tr("dialog.frames.sequence").to_owned()
         } else {
-            let Some(clip) = self.session.doc.anim_clip(&d.clip) else {
+            let Some(clip) = self.doc().anim_clip(&d.clip) else {
                 return;
             };
             clip.name.clone()
@@ -376,7 +388,7 @@ impl App {
             up,
             control: Some(ctl.clone()),
         };
-        let doc = self.session.doc.clone();
+        let doc = self.doc().clone();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = ctx;
@@ -644,7 +656,7 @@ impl App {
         self.anim.previewing = r.previewing;
         self.anim.playing = false;
         self.camera = r.camera;
-        self.session.selection = r.selection;
+        *self.selection_mut() = r.selection;
         self.assembly.selected_instance = r.selected_instance;
         let count = job.manifest.frame_count.to_string();
         let done = job.manifest.done_count().to_string();
@@ -985,8 +997,8 @@ mod tests {
     fn 逐格擷取_寫檔_續做_取消() {
         let mut app = App::new();
         recorded(&mut app);
-        let clip = app.session.doc.anim_clips[0].clone();
-        app.session.selection = vec!["keep".into()];
+        let clip = app.doc().anim_clips[0].clone();
+        *app.selection_mut() = vec!["keep".into()];
         let ctx = egui::Context::default();
         let dir = std::env::temp_dir().join(format!("d123-frames-app-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1002,7 +1014,7 @@ mod tests {
             t: 0.0,
             previewing: false,
             camera: camera.clone(),
-            selection: std::mem::take(&mut app.session.selection),
+            selection: std::mem::take(app.selection_mut()),
             selected_instance: None,
             physics_preview: None,
         };
@@ -1051,7 +1063,7 @@ mod tests {
         assert!(app.frames_job.is_none(), "做完要結束");
         assert_eq!(seen, (0..total).collect::<Vec<_>>(), "不重複不遺漏");
         assert_eq!(
-            app.session.selection,
+            *app.selection(),
             vec!["keep".to_string()],
             "選取要還原"
         );

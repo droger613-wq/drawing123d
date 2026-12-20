@@ -233,12 +233,12 @@ impl App {
             self.arrange = None;
             return;
         }
-        if self.session.doc.flatten(false).is_empty() {
+        if self.doc().flatten(false).is_empty() {
             self.arrange = None;
             self.set_err(self.i18n.t("err.pattern.need_items").to_owned());
             return;
         }
-        let ids: Vec<String> = self.session.selection.iter().filter(|id| self.session.doc.get(id).is_some()).cloned().collect();
+        let ids: Vec<String> = self.selection().iter().filter(|id| self.doc().get(id).is_some()).cloned().collect();
         let tool = PatternTool::new(kind, ids, self.doc_rev);
         self.enter_arrange(Arrange::Pattern(Box::new(tool)));
     }
@@ -248,7 +248,7 @@ impl App {
     fn pattern_line_under(&self, sketches: bool, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) -> Option<LineHit> {
         if sketches {
             let mut best: Option<(f32, Vec<Vec3>)> = None;
-            for sk in self.session.doc.sketches(false) {
+            for sk in self.doc().sketches(false) {
                 let Some(local) = ray_to_sketch_local(orig, dir, sk.world) else { continue };
                 let at = sk.world.transform_point3(DVec3::new(f64::from(local.x), f64::from(local.y), 0.0)).as_vec3();
                 let tol = f64::from(self.camera.world_per_px(at, h) * 8.0).max(0.5);
@@ -318,7 +318,7 @@ impl App {
         let kind = t.kind;
         if t.ids.is_empty() {
             if let Some(hit) = pick_scene_solid(orig, dir, &self.collect_solid_pick_targets()) {
-                self.session.selection = vec![hit.top_id.clone()];
+                *self.selection_mut() = vec![hit.top_id.clone()];
                 self.hovered_top_id = None;
                 if let Some(t) = self.pattern_tool_mut() {
                     t.ids = vec![hit.top_id];
@@ -439,9 +439,9 @@ impl App {
         let Some(t) = self.pattern_tool() else { return };
         let mut face = |pick: &Option<(String, u32)>, color: [f32; 4]| {
             if let Some((id, f)) = pick
-                && let Some(SceneNode::Solid(sol)) = self.session.doc.find(id)
+                && let Some(SceneNode::Solid(sol)) = self.doc().find(id)
                 && let Some(dm) = self.meshes.get(&geom_key(&sol.geom))
-                && let Some(world) = self.session.doc.world_of(id)
+                && let Some(world) = self.doc().world_of(id)
             {
                 let tris = face_triangle_positions(dm, &[*f], world.as_mat4());
                 if !tris.is_empty() {

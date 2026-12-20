@@ -285,15 +285,13 @@ impl App {
                     for (k, dm) in imp.meshes {
                         self.meshes.insert(k, dm);
                     }
-                    match self.session.execute(Command::Import123dx {
+                    match self.exec_collect(Command::Import123dx {
                         file,
                         parts: imp.parts,
                     }) {
                         Ok(msg) => {
                             // 先翻譯再接後面的提示：接完才翻的話整句對不到表
                             let mut msg = core_msg::localize_all(&self.i18n, &msg);
-                            self.doc_rev = self.doc_rev.wrapping_add(1);
-                            self.gizmo.prompt = None;
                             self.pending_fit = true;
                             if imp.bad_faces > 0 {
                                 msg.push_str(&self.tr_args(

@@ -237,7 +237,7 @@ impl App {
 
     /// 新解析結果與既有組裝結構是否相同（重新匯入免確認的條件）。
     fn assembly_structure_same(&self, id: &str, asm: &StepAssembly) -> bool {
-        let Some(old) = self.session.doc.assembly(id) else {
+        let Some(old) = self.doc().assembly(id) else {
             return false;
         };
         old.protos.len() == asm.proto_count as usize
@@ -264,7 +264,7 @@ impl App {
             self.pending_fit = true;
             self.show_exploded = true;
             self.assembly.selected_instance = None;
-            if let Some(id) = self.session.selection.first().cloned() {
+            if let Some(id) = self.selection().first().cloned() {
                 self.assembly.collapsed.remove(&id);
             }
         }
@@ -390,9 +390,7 @@ impl App {
                 let protos = asm.proto_count.to_string();
                 let instances = asm.instances.len().to_string();
                 if let AssemblyImportMode::Reimport(id) = &d.mode {
-                    let (old_protos, old_instances) = self
-                        .session
-                        .doc
+                    let (old_protos, old_instances) = self.doc()
                         .assembly(id)
                         .map(|a| (a.protos.len(), a.instances.len()))
                         .unwrap_or((0, 0));
@@ -482,9 +480,7 @@ impl App {
                         &[("n", &(p.proto_id + 1).to_string()), ("count", &count.to_string())],
                     ),
                 };
-                let linked_name = self
-                    .session
-                    .doc
+                let linked_name = self.doc()
                     .part_for_proto(&a.source_hash, p.proto_id)
                     .map(|part| part.name.clone())
                     .or_else(|| {
@@ -492,7 +488,7 @@ impl App {
                             .iter()
                             .filter(|i| i.proto_id == p.proto_id)
                             .find_map(|i| i.part_id.as_deref())
-                            .and_then(|part_id| self.session.doc.part(part_id))
+                            .and_then(|part_id| self.doc().part(part_id))
                             .map(|part| part.name.clone())
                     });
                 AssemblyProtoRow { proto_id: p.proto_id, label, linked_name }
@@ -652,17 +648,16 @@ impl App {
         if self.anim.suppresses_explode() {
             return 0.0;
         }
-        self.assembly.explode_preview.unwrap_or(self.session.doc.explode_percent)
+        self.assembly.explode_preview.unwrap_or(self.doc().explode_percent)
     }
 
     /// 目前選取中、可以當爆炸對象的一般物件（頂層實體、草圖、群組）。
     fn explode_free_selection(&self) -> Vec<String> {
-        self.session
-            .selection
+        self.selection()
             .iter()
             .filter(|id| {
                 matches!(
-                    self.session.doc.get(id),
+                    self.doc().get(id),
                     Some(SceneNode::Solid(_) | SceneNode::Sketch(_) | SceneNode::Group(_))
                 )
             })
@@ -676,8 +671,8 @@ impl App {
     /// 不整區隱藏讓使用者找不到。
     pub(crate) fn explode_controls_ui(&mut self, ui: &mut egui::Ui) {
         let free_sel = self.explode_free_selection();
-        let stored = self.session.doc.explode_ids.len();
-        if !self.session.doc.has_explodable() && stored == 0 && free_sel.len() < 2 {
+        let stored = self.doc().explode_ids.len();
+        if !self.doc().has_explodable() && stored == 0 && free_sel.len() < 2 {
             self.assembly.explode_preview = None;
             ui.weak(self.tr("panel.assembly.explode_none_hint"));
             return;
@@ -690,9 +685,9 @@ impl App {
                 .text(label.as_str()),
         );
         // 還沒爆炸時，目前選取的兩個以上物件成為爆炸對象（已爆炸中不換，先歸位才能改選）
-        if resp.changed() && self.session.doc.explode_percent <= 0.0 && free_sel.len() >= 2 {
+        if resp.changed() && self.doc().explode_percent <= 0.0 && free_sel.len() >= 2 {
             let mut a = free_sel.clone();
-            let mut s = self.session.doc.explode_ids.clone();
+            let mut s = self.doc().explode_ids.clone();
             a.sort();
             s.sort();
             if a != s {
@@ -702,7 +697,7 @@ impl App {
         if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
             // 放開（或鍵盤／點按調整）才寫入：整段拖動一筆 Undo
             self.assembly.explode_preview = None;
-            if (percent - self.session.doc.explode_percent).abs() > 1e-9 {
+            if (percent - self.doc().explode_percent).abs() > 1e-9 {
                 self.exec(Command::SetExplode { percent });
             }
         } else if resp.changed() {
@@ -726,8 +721,8 @@ impl App {
             );
         });
         // 說明目前會爆炸哪些物件
-        let stored = self.session.doc.explode_ids.len();
-        if self.session.doc.explode_percent <= 0.0 && free_sel.len() >= 2 {
+        let stored = self.doc().explode_ids.len();
+        if self.doc().explode_percent <= 0.0 && free_sel.len() >= 2 {
             let n = free_sel.len().to_string();
             ui.label(
                 RichText::new(self.tr_args("panel.assembly.explode_selected", &[("count", &n)]))
@@ -750,8 +745,8 @@ impl App {
         if let Some((aid, iid)) = &self.assembly.selected_instance {
             return Some((Some(aid.clone()), iid.clone()));
         }
-        match self.session.selection.as_slice() {
-            [id] if matches!(self.session.doc.get(id), Some(SceneNode::Instance(_))) => {
+        match self.selection().as_slice() {
+            [id] if matches!(self.doc().get(id), Some(SceneNode::Instance(_))) => {
                 Some((None, id.clone()))
             }
             _ => None,
@@ -770,7 +765,7 @@ impl App {
         });
         if stale {
             let Some((dir, dist, _)) =
-                self.session.doc.explode_effective(assembly_id.as_deref(), &instance_id)
+                self.doc().explode_effective(assembly_id.as_deref(), &instance_id)
             else {
                 self.assembly.explode_edit = None;
                 return;
@@ -845,7 +840,7 @@ impl App {
     /// 選取某個實例：記下 `(assembly_id, instance_id)`，selection 設為組裝 top_id。
     pub(crate) fn select_assembly_instance(&mut self, assembly_id: String, instance_id: String) {
         self.expand_assembly(&assembly_id);
-        self.session.selection = vec![assembly_id.clone()];
+        *self.selection_mut() = vec![assembly_id.clone()];
         self.assembly.selected_instance = Some((assembly_id, instance_id));
         self.sub_sel = None;
         self.gizmo.prompt = None;
@@ -860,10 +855,8 @@ impl App {
     /// 組裝或實例已不存在（刪除／重新匯入換了結構）。每幀呼叫，涵蓋所有選取路徑。
     pub(crate) fn validate_selected_instance(&mut self) {
         let stale = self.assembly.selected_instance.as_ref().is_some_and(|(aid, iid)| {
-            !self.session.selection.iter().any(|s| s == aid)
-                || self
-                    .session
-                    .doc
+            !self.selection().iter().any(|s| s == aid)
+                || self.doc()
                     .assembly(aid)
                     .is_none_or(|a| !a.instances.iter().any(|i| &i.id == iid))
         });
@@ -876,8 +869,7 @@ impl App {
     /// 就是 instance id、top_id 是組裝 id，所以不必改 viewport 的 PickHit 結構，
     /// 在 app 層查 doc 即可確認。回傳 instance id（一般實體為 `None`）。
     pub(crate) fn assembly_instance_for_pick(&self, top_id: &str, solid_id: &str) -> Option<String> {
-        self.session
-            .doc
+        self.doc()
             .assembly(top_id)
             .filter(|a| a.instances.iter().any(|i| i.id == solid_id))
             .map(|_| solid_id.to_owned())
@@ -885,7 +877,7 @@ impl App {
 
     /// 實例的顯示名稱（3D 點選後的狀態訊息用）；找不到回傳 `None`。
     pub(crate) fn assembly_instance_label(&self, assembly_id: &str, instance_id: &str) -> Option<String> {
-        let a = self.session.doc.assembly(assembly_id)?;
+        let a = self.doc().assembly(assembly_id)?;
         let proto_id = a.instances.iter().find(|i| i.id == instance_id)?.proto_id;
         let mut occ = 0usize;
         for inst in &a.instances {

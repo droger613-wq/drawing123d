@@ -50,7 +50,7 @@ impl App {
         else {
             return None;
         };
-        if let Some(SceneNode::Sketch(sk)) = self.session.doc.find(sketch_id)
+        if let Some(SceneNode::Sketch(sk)) = self.doc().find(sketch_id)
             && let Some(local) = ray_to_sketch_local(orig, dir, *sketch_world)
         {
             let at = sketch_world

@@ -79,13 +79,13 @@ impl App {
                 if additive {
                     return;
                 }
-                if !self.session.selection.contains(&top_id) {
-                    self.session.selection = vec![top_id];
+                if !self.selection().contains(&top_id) {
+                    *self.selection_mut() = vec![top_id];
                 }
                 self.sub_sel = None;
                 self.gizmo.prompt = None;
                 Some(SceneDrag::Free {
-                    ids: self.session.selection.clone(),
+                    ids: self.selection().clone(),
                     plane_z: point.z,
                     start: point,
                     delta: [0.0; 3],
@@ -193,9 +193,7 @@ impl App {
             }) => {
                 let area = Rect::from_two_pos(pos2(from[0], from[1]), pos2(to[0], to[1]));
                 let crossing = to[0] < from[0];
-                let ids: Vec<String> = self
-                    .session
-                    .doc
+                let ids: Vec<String> = self.doc()
                     .nodes
                     .iter()
                     .filter(|n| !n.hidden())
@@ -211,17 +209,17 @@ impl App {
                     .map(|n| n.id().to_owned())
                     .collect();
                 if !additive {
-                    self.session.selection.clear();
+                    self.selection_mut().clear();
                 }
                 for id in ids {
-                    if !self.session.selection.contains(&id) {
-                        self.session.selection.push(id);
+                    if !self.selection().contains(&id) {
+                        self.selection_mut().push(id);
                     }
                 }
                 self.sub_sel = None;
                 self.gizmo.prompt = None;
                 self.mat_live_preview = None;
-                let n = self.session.selection.len();
+                let n = self.selection().len();
                 if n > 0 {
                     self.set_ok(self.tr_args("msg.select.count", &[("count", &n.to_string())]));
                 }
@@ -250,8 +248,8 @@ impl App {
         }
         let sid = ss.sketch_id.clone();
         let (Some(world), Some(SceneNode::Sketch(sk))) = (
-            self.session.doc.world_of(&sid),
-            self.session.doc.find(&sid).cloned(),
+            self.doc().world_of(&sid),
+            self.doc().find(&sid).cloned(),
         ) else {
             return false;
         };
@@ -282,8 +280,8 @@ impl App {
         };
         let sid = ss.sketch_id.clone();
         let (Some(world), Some(SceneNode::Sketch(sk))) = (
-            self.session.doc.world_of(&sid),
-            self.session.doc.find(&sid).cloned(),
+            self.doc().world_of(&sid),
+            self.doc().find(&sid).cloned(),
         ) else {
             return;
         };
@@ -315,7 +313,7 @@ impl App {
             return;
         };
         let sid = ss.sketch_id.clone();
-        let cons = match self.session.doc.find(&sid).cloned() {
+        let cons = match self.doc().find(&sid).cloned() {
             Some(SceneNode::Sketch(sk)) => sk.constraints,
             _ => return,
         };
@@ -368,7 +366,7 @@ impl App {
                 ));
             }
         };
-        for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
+        for flat in crate::anim_ctrl::display_solids(self.doc(), &self.anim, self.explode_percent())
             .into_iter()
             .filter(|f| f.top_id == top_id)
         {
@@ -385,7 +383,7 @@ impl App {
                 }
             }
         }
-        for sk in crate::anim_ctrl::display_sketches(&self.session.doc, &self.anim, self.explode_percent())
+        for sk in crate::anim_ctrl::display_sketches(self.doc(), &self.anim, self.explode_percent())
             .into_iter()
             .filter(|s| s.top_id == top_id)
         {

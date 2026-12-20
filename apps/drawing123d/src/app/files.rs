@@ -53,7 +53,7 @@ impl App {
         }
         match text.and_then(|s| Doc::parse_project_json(&s)) {
             Ok(data) => {
-                let fixed = self.session.doc.load_data(data);
+                let fixed = self.load_doc_data(data);
                 self.session.history.clear();
                 self.session.selection.clear();
                 // 有換號就視為未存檔，讓使用者能把修正寫回去

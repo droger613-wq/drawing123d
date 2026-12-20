@@ -332,7 +332,7 @@ impl App {
             dir,
             up,
         };
-        let doc = self.session.doc.clone();
+        let doc = self.doc().clone();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = ctx;

@@ -51,20 +51,19 @@ impl App {
         self.anim
             .clip
             .as_ref()
-            .and_then(|id| self.session.doc.anim_clip(id))
+            .and_then(|id| self.doc().anim_clip(id))
             .cloned()
     }
 
     /// 目前選取的物件當動畫目標：樹狀選了組裝裡的零件時是那個零件。
     pub(crate) fn anim_selection_targets(&self) -> Vec<AnimTarget> {
         if let Some((aid, iid)) = &self.assembly.selected_instance
-            && self.session.selection.len() == 1
-            && self.session.selection[0] == *aid
+            && self.selection().len() == 1
+            && self.selection()[0] == *aid
         {
             return vec![AnimTarget::instance(aid, iid)];
         }
-        self.session
-            .selection
+        self.selection()
             .iter()
             .map(AnimTarget::node)
             .collect()
@@ -100,7 +99,7 @@ impl App {
     // 入口常駐可見，不可用時灰顯說明，不整顆消失。
     pub(crate) fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
         ui.label(RichText::new(self.tr("panel.anim.clips")).strong());
-        if self.session.doc.anim_clips.is_empty() {
+        if self.doc().anim_clips.is_empty() {
             ui.label(
                 RichText::new(self.tr("panel.anim.empty"))
                     .size(11.5)
@@ -113,9 +112,7 @@ impl App {
         self.anim_export_row(ui);
         self.anim_collision_ui(ui);
         self.anim_physics_ui(ui);
-        let rows: Vec<(String, String, f64)> = self
-            .session
-            .doc
+        let rows: Vec<(String, String, f64)> = self.doc()
             .anim_clips
             .iter()
             .map(|c| (c.id.clone(), c.name.clone(), clip_duration(c)))
@@ -231,7 +228,7 @@ impl App {
                     .clicked()
                 {
                     let copy_name = self.tr_args("panel.anim.copy_name", &[("name", name)]);
-                    ev.planned = Some(ops::clip_copy(&self.session.doc, id, Some(&copy_name)));
+                    ev.planned = Some(ops::clip_copy(self.doc(), id, Some(&copy_name)));
                 }
                 if ui
                     .small_button(self.tr("panel.anim.reverse_clip"))
@@ -247,17 +244,17 @@ impl App {
                     .add_enabled(i > 0, egui::Button::new("↑").small())
                     .clicked()
                 {
-                    ev.planned = Some(ops::clip_reorder(&self.session.doc, id, i - 1));
+                    ev.planned = Some(ops::clip_reorder(self.doc(), id, i - 1));
                 }
                 if ui
                     .add_enabled(i + 1 < count, egui::Button::new("↓").small())
                     .clicked()
                 {
-                    ev.planned = Some(ops::clip_reorder(&self.session.doc, id, i + 1));
+                    ev.planned = Some(ops::clip_reorder(self.doc(), id, i + 1));
                 }
                 if ui.small_button(self.tr("panel.anim.delete")).clicked() {
                     ev.deleting = true;
-                    ev.planned = Some(ops::clip_delete(&self.session.doc, id));
+                    ev.planned = Some(ops::clip_delete(self.doc(), id));
                 }
             });
         }
@@ -278,24 +275,22 @@ impl App {
         if let Some((id, name)) = commit_rename {
             self.anim.rename = None;
             if !name.is_empty()
-                && self
-                    .session
-                    .doc
+                && self.doc()
                     .anim_clip(&id)
                     .is_some_and(|c| c.name != name)
             {
-                planned = Some(ops::clip_rename(&self.session.doc, &id, &name));
+                planned = Some(ops::clip_rename(self.doc(), &id, &name));
             }
         }
         if let Some((id, name)) = reverse {
-            match ops::clip_reverse(&self.session.doc, &id, Some(&name)) {
+            match ops::clip_reverse(self.doc(), &id, Some(&name)) {
                 Ok((cmd, notes)) => {
                     let new_id = match &cmd {
                         Command::UpsertAnimClip { clip } => Some(clip.id.clone()),
                         _ => None,
                     };
                     self.exec(cmd);
-                    if let Some(new_id) = new_id.filter(|n| self.session.doc.anim_clip(n).is_some())
+                    if let Some(new_id) = new_id.filter(|n| self.doc().anim_clip(n).is_some())
                     {
                         self.anim_pick_clip(new_id);
                     }
@@ -308,7 +303,7 @@ impl App {
             }
         }
         if let Some((id, new_dur)) = set_duration
-            && let Some(mut clip) = self.session.doc.anim_clip(&id).cloned()
+            && let Some(mut clip) = self.doc().anim_clip(&id).cloned()
             && scale_clip_to_duration(&mut clip, new_dur)
         {
             self.exec(Command::UpsertAnimClip { clip });
@@ -319,18 +314,14 @@ impl App {
             }
         }
         if let Some(p) = planned {
-            let before: Vec<String> = self
-                .session
-                .doc
+            let before: Vec<String> = self.doc()
                 .anim_clips
                 .iter()
                 .map(|c| c.id.clone())
                 .collect();
             self.anim_run(p);
             // 新複製的段落直接選起來
-            let added = self
-                .session
-                .doc
+            let added = self.doc()
                 .anim_clips
                 .iter()
                 .find(|c| !before.contains(&c.id))
@@ -348,7 +339,7 @@ impl App {
         let Some(clip) = self.anim_clip() else {
             return;
         };
-        let scene = self.session.doc.anim_scene_nodes();
+        let scene = self.doc().anim_scene_nodes();
         let diags = Evaluator::new(&scene, &clip).diags;
         let mut broken: Vec<(String, String)> = Vec::new();
         for d in diags.iter().filter(|d| d.code == DiagCode::MissingTarget) {
@@ -412,13 +403,13 @@ impl App {
                     .clicked()
                 {
                     planned = Some(ops::action_edit(
-                        &self.session.doc,
+                        self.doc(),
                         edit_only(&clip.id, aid, |e| e.disabled = Some(true)),
                     ));
                 }
                 if ui.small_button(self.tr("panel.anim.delete")).clicked() {
                     planned = Some(ops::action_delete(
-                        &self.session.doc,
+                        self.doc(),
                         &clip.id,
                         std::slice::from_ref(aid),
                     ));
@@ -437,9 +428,9 @@ impl App {
         aid: &str,
         specs: &[ops::TargetSpec],
     ) -> Result<Command, ApiError> {
-        let scene = self.session.doc.anim_scene_nodes();
+        let scene = self.doc().anim_scene_nodes();
         let Some(mut a) = clip.find_action(aid).cloned() else {
-            return ops::action_delete(&self.session.doc, &clip.id, &[aid.to_owned()]);
+            return ops::action_delete(self.doc(), &clip.id, &[aid.to_owned()]);
         };
         a.targets.retain(|t| scene.nodes.contains_key(t));
         for s in specs {
@@ -448,7 +439,7 @@ impl App {
                 a.targets.push(t);
             }
         }
-        ops::replace_action(&self.session.doc, &clip.id, a)
+        ops::replace_action(self.doc(), &clip.id, a)
     }
 }
 
@@ -487,7 +478,7 @@ mod tests {
             params: Default::default(),
             t: Transform::default(),
         });
-        let id = app.session.selection[0].clone();
+        let id = app.selection()[0].clone();
         app.anim_start_recording(false);
         app.exec(Command::Translate {
             ids: vec![id.clone()],
@@ -498,7 +489,7 @@ mod tests {
             delta: [0.0, 50.0, 0.0],
         });
         app.anim_stop_recording();
-        let clip = app.session.doc.anim_clips[0].clone();
+        let clip = app.doc().anim_clips[0].clone();
         app.anim.clip = Some(clip.id.clone());
         (id, clip)
     }
@@ -525,47 +516,47 @@ mod tests {
         let mut a = clip.actions[0].clone();
         a.duration = 3.0;
         a.start = geom::anim::StartRule::WithPrevious;
-        let planned = ops::replace_action(&app.session.doc, &clip.id, a);
+        let planned = ops::replace_action(app.doc(), &clip.id, a);
         app.anim_run(planned);
-        let now = app.session.doc.anim_clip(&clip.id).unwrap().clone();
+        let now = app.doc().anim_clip(&clip.id).unwrap().clone();
         assert_eq!(now.actions[0].duration, 3.0);
         app.exec(Command::Undo);
-        assert_eq!(app.session.doc.anim_clip(&clip.id).unwrap(), &clip);
+        assert_eq!(app.doc().anim_clip(&clip.id).unwrap(), &clip);
 
         let ids: Vec<String> = clip.actions.iter().map(|a| a.id.clone()).collect();
-        let planned = ops::group(&app.session.doc, &clip.id, &ids, None);
+        let planned = ops::group(app.doc(), &clip.id, &ids, None);
         app.anim_run(planned);
         assert_eq!(
-            app.session.doc.anim_clip(&clip.id).unwrap().actions.len(),
+            app.doc().anim_clip(&clip.id).unwrap().actions.len(),
             1
         );
         assert_eq!(
-            clip_duration(app.session.doc.anim_clip(&clip.id).unwrap()),
+            clip_duration(app.doc().anim_clip(&clip.id).unwrap()),
             clip_duration(&clip)
         );
         app.exec(Command::Undo);
-        assert_eq!(app.session.doc.anim_clip(&clip.id).unwrap(), &clip);
+        assert_eq!(app.doc().anim_clip(&clip.id).unwrap(), &clip);
 
         // 數值不正確時不改文件
         let mut bad = clip.actions[0].clone();
         bad.duration = 0.0;
-        let planned = ops::replace_action(&app.session.doc, &clip.id, bad);
+        let planned = ops::replace_action(app.doc(), &clip.id, bad);
         app.anim_run(planned);
-        assert_eq!(app.session.doc.anim_clip(&clip.id).unwrap(), &clip);
+        assert_eq!(app.doc().anim_clip(&clip.id).unwrap(), &clip);
     }
 
     #[test]
     fn reverse_clip_from_the_panel_selects_the_new_clip() {
         let mut app = App::new();
         let (id, clip) = recorded(&mut app);
-        let (cmd, _) = ops::clip_reverse(&app.session.doc, &clip.id, Some("關")).unwrap();
+        let (cmd, _) = ops::clip_reverse(app.doc(), &clip.id, Some("關")).unwrap();
         app.exec(cmd);
-        let rev = app.session.doc.anim_clips[1].clone();
+        let rev = app.doc().anim_clips[1].clone();
         let total = clip_duration(&clip);
         let target = AnimTarget::node(&id);
         for t in [0.0, 0.4, 1.0, 1.7, total] {
-            let (_, a, _) = app.session.doc.anim_pose(&rev.id, t).unwrap();
-            let (_, b, _) = app.session.doc.anim_pose(&clip.id, total - t).unwrap();
+            let (_, a, _) = app.doc().anim_pose(&rev.id, t).unwrap();
+            let (_, b, _) = app.doc().anim_pose(&clip.id, total - t).unwrap();
             for k in 0..16 {
                 assert!((a.local[&target][k] - b.local[&target][k]).abs() < 1e-9);
             }

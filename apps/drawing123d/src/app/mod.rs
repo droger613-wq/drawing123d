@@ -2,6 +2,8 @@
 //! main.rs 只留進入點與組裝；外部路徑 crate::App 等由 main.rs 重新匯出保持不變。
 //! 各檔檔頭 import 只留該檔實際用到的名稱：import 清單就是相依邊界，
 //! 不要再貼整包 root import，否則 warning 噪音會掩蓋真正的未用相依。
+//! session 欄位只在 app 模組內可見：外部模組讀文件/選取走 App 介面、
+//! 改文件走 exec() 送 Command，Undo 邊界才不會被繞過。
 
 mod feature;
 mod files;
@@ -23,4 +25,4 @@ pub(crate) use settings::{
     load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
     save_setting, save_ssao,
 };
-pub(crate) use state::{App, ExportKind, HoverSub, PickFilter, SubSelection};
+pub(crate) use state::{App, ExportKind, HoverSub, PickFilter, SessionSnapshot, SubSelection};

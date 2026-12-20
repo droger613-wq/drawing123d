@@ -71,7 +71,7 @@ impl App {
         let Some(clip) = self.anim_clip() else {
             return;
         };
-        let scene = self.session.doc.anim_scene_nodes();
+        let scene = self.doc().anim_scene_nodes();
         let mut list = Vec::new();
         rows(&scene, &clip.actions, 0.0, 0, &mut list);
         let total = clip_duration(&clip).max(1e-6);
@@ -184,7 +184,7 @@ impl App {
                 .clicked()
             {
                 planned = Some(ops::action_move(
-                    &self.session.doc,
+                    self.doc(),
                     &clip.id,
                     &row.id,
                     index - 1,
@@ -198,7 +198,7 @@ impl App {
                 .clicked()
             {
                 planned = Some(ops::action_move(
-                    &self.session.doc,
+                    self.doc(),
                     &clip.id,
                     &row.id,
                     index + 1,
@@ -210,7 +210,7 @@ impl App {
             {
                 deleted = true;
                 planned = Some(ops::action_delete(
-                    &self.session.doc,
+                    self.doc(),
                     &clip.id,
                     std::slice::from_ref(&row.id),
                 ));

@@ -583,7 +583,7 @@ impl App {
             return;
         }
         self.ai_save_settings();
-        let doc_text = doc_summary(&self.session.doc, &self.session.selection);
+        let doc_text = doc_summary(self.doc(), self.selection());
         let messages = build_messages(&self.ai.catalog, &self.ai.chat, &doc_text, &request);
         let (provider, base, model, key) = (
             self.ai.provider,
@@ -648,8 +648,8 @@ impl App {
         };
         // dry-run：在文件複本上套用（白名單），成功才產生預覽，活文件未動。
         let mut scratch = Session::default();
-        scratch.doc = self.session.doc.clone();
-        scratch.selection = self.session.selection.clone();
+        scratch.doc = self.doc().clone();
+        scratch.selection = self.selection().clone();
         let mut api = Api::new(Paths::unrestricted());
         match api.run_batch(&mut scratch, &ops, &BatchOptions::panel_apply()) {
             Ok(result) => {
@@ -781,12 +781,7 @@ impl App {
         let Some(preview) = self.ai.preview.take() else {
             return;
         };
-        let mut api = Api::new(Paths::unrestricted());
-        match api.run_batch(
-            &mut self.session,
-            &preview.ops,
-            &BatchOptions::panel_apply(),
-        ) {
+        match self.apply_ai_ops(&preview.ops) {
             Ok(_) => {
                 self.doc_rev = self.doc_rev.wrapping_add(1);
                 self.sub_sel = None;
@@ -795,7 +790,7 @@ impl App {
                 self.set_ok(msg);
             }
             Err(err) => {
-                let msg = self.tr_args("panel.ai.err_apply", &[("msg", &err.message)]);
+                let msg = self.tr_args("panel.ai.err_apply", &[("msg", &err)]);
                 self.ai_push_chat("system", msg);
             }
         }
@@ -805,7 +800,7 @@ impl App {
     fn ai_run_lint(&mut self) {
         let mut api = Api::new(Paths::unrestricted());
         self.ai.lint_result = Some(lint_doc(
-            &self.session.doc,
+            self.doc(),
             &mut api.kernel,
             &LintOptions::default(),
         ));

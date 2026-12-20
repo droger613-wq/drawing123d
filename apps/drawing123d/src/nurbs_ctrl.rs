@@ -137,8 +137,8 @@ impl App {
             return;
         }
         self.arrange = None;
-        let ids = self.session.selection.clone();
-        if !ids.iter().all(|id| matches!(self.session.doc.find(id), Some(SceneNode::Sketch(_)))) {
+        let ids = self.selection().clone();
+        if !ids.iter().all(|id| matches!(self.doc().find(id), Some(SceneNode::Sketch(_)))) {
             self.set_err(self.i18n.t("err.nurbs.not_sketch").to_owned());
             return;
         }
@@ -179,9 +179,9 @@ impl App {
     /// 修改控制點：選取必須是剛好一個頂層的自由曲面（群組內的物件暫不支援）。
     fn toggle_nurbs_edit(&mut self) {
         self.arrange = None;
-        let ids = self.session.selection.clone();
+        let ids = self.selection().clone();
         let target = match ids.as_slice() {
-            [id] if self.session.doc.nodes.iter().any(|n| n.id() == id.as_str()) => match self.session.doc.find(id) {
+            [id] if self.doc().nodes.iter().any(|n| n.id() == id.as_str()) => match self.doc().find(id) {
                 Some(SceneNode::Solid(s)) => match &s.geom {
                     Geom::Nurbs { surface, capped, .. } => Some((id.clone(), surface.clone(), *capped)),
                     _ => None,
@@ -194,7 +194,7 @@ impl App {
             self.set_err(self.i18n.t("err.nurbs.need_surface").to_owned());
             return;
         };
-        let world = self.session.doc.world_of(&id).unwrap_or(DMat4::IDENTITY);
+        let world = self.doc().world_of(&id).unwrap_or(DMat4::IDENTITY);
         let tool = NurbsTool {
             kind: NurbsKind::Edit,
             rev: self.doc_rev,
@@ -218,7 +218,7 @@ impl App {
     fn nurbs_sections(&self, kind: NurbsKind, ids: &[String]) -> Result<Vec<NurbsCurveData>, String> {
         ids.iter()
             .map(|id| {
-                let Some(SceneNode::Sketch(sk)) = self.session.doc.find(id) else {
+                let Some(SceneNode::Sketch(sk)) = self.doc().find(id) else {
                     return Err(self.i18n.t("err.nurbs.not_sketch").to_owned());
                 };
                 let curve = if matches!(kind, NurbsKind::Sweep | NurbsKind::Loft) {
@@ -230,7 +230,7 @@ impl App {
                     };
                     NurbsCurveData::from_entity(entity)?
                 };
-                let world = self.session.doc.world_of(id).unwrap_or(DMat4::IDENTITY);
+                let world = self.doc().world_of(id).unwrap_or(DMat4::IDENTITY);
                 Ok(curve.transformed(&world.to_cols_array()))
             })
             .collect()
@@ -249,7 +249,7 @@ impl App {
                     .filter(|d| *d > 0.0 && *d <= 360.0)
                     .ok_or_else(|| self.i18n.t("err.nurbs.angle").to_owned())?;
                 // 中心與軸都取草圖的世界座標，和曲線的座標系一致
-                let world = self.session.doc.world_of(&ids[0]).unwrap_or(DMat4::IDENTITY);
+                let world = self.doc().world_of(&ids[0]).unwrap_or(DMat4::IDENTITY);
                 let center = world.transform_point3(DVec3::ZERO).to_array();
                 let axis = world.transform_vector3(if axis_x { DVec3::X } else { DVec3::Y }).normalize_or_zero().to_array();
                 nurbs::revolve(&sections[0], center, axis, deg)
@@ -257,11 +257,11 @@ impl App {
             NurbsKind::Sweep => {
                 let (p, q) = sweep_roles(sections[0].is_closed(), sections[1].is_closed());
                 // 路徑暫時只支援單一圖元：多圖元路徑會變成折線，切線框架沒有驗證過
-                if self.session.doc.find(&ids[q]).is_some_and(|n| matches!(n, SceneNode::Sketch(sk) if sk.entities.len() != 1)) {
+                if self.doc().find(&ids[q]).is_some_and(|n| matches!(n, SceneNode::Sketch(sk) if sk.entities.len() != 1)) {
                     return Err(self.i18n.t("err.nurbs.path_one_entity").to_owned());
                 }
                 // 斷面所在的面（草圖的世界座標平面）：路徑只要有一端落在這個面上就算接觸，斷面會移到那一端
-                let world = self.session.doc.world_of(&ids[p]).unwrap_or(DMat4::IDENTITY);
+                let world = self.doc().world_of(&ids[p]).unwrap_or(DMat4::IDENTITY);
                 let origin = world.transform_point3(DVec3::ZERO).to_array();
                 let normal = world.transform_vector3(DVec3::Z).to_array();
                 let (profile, path) = geom::nurbs::attach_sweep(&sections[p], &sections[q], origin, normal, SWEEP_TOUCH_TOL)
@@ -315,7 +315,7 @@ impl App {
         if self.pending_verify.is_some() {
             return;
         }
-        let geoms = match self.session.preview_geoms_for(&cmd) {
+        let geoms = match self.preview_geoms_for(&cmd) {
             Ok(g) => g,
             Err(e) => {
                 self.set_err(e);
@@ -342,11 +342,11 @@ impl App {
     /// 每幀同步：文件版本或選取改變時，編輯工具若仍選著同一個自由曲面就重新載入，其他工具則關閉。
     pub(crate) fn nurbs_sync(&mut self) {
         let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
-        if t.rev == self.doc_rev && self.session.selection == t.selection {
+        if t.rev == self.doc_rev && *self.selection() == t.selection {
             return;
         }
         let keep = t.kind == NurbsKind::Edit
-            && self.session.selection == t.selection
+            && *self.selection() == t.selection
             && t.edit_id.as_deref().is_some_and(|id| self.is_nurbs_solid(id));
         if keep {
             self.nurbs_edit_reload();
@@ -356,21 +356,21 @@ impl App {
     }
 
     fn is_nurbs_solid(&self, id: &str) -> bool {
-        matches!(self.session.doc.find(id), Some(SceneNode::Solid(s)) if matches!(s.geom, Geom::Nurbs { .. }))
+        matches!(self.doc().find(id), Some(SceneNode::Solid(s)) if matches!(s.geom, Geom::Nurbs { .. }))
     }
 
     /// 從文件重新載入正在編輯的曲面：文件改變、驗證失敗、或復原之後呼叫。
     pub(crate) fn nurbs_edit_reload(&mut self) {
         let Some(Arrange::Nurbs(t)) = &self.arrange else { return };
         let Some(id) = t.edit_id.clone() else { return };
-        let loaded = match self.session.doc.find(&id) {
+        let loaded = match self.doc().find(&id) {
             Some(SceneNode::Solid(s)) => match &s.geom {
                 Geom::Nurbs { surface, capped, .. } => Some((surface.clone(), *capped)),
                 _ => None,
             },
             _ => None,
         };
-        let world = self.session.doc.world_of(&id).unwrap_or(DMat4::IDENTITY);
+        let world = self.doc().world_of(&id).unwrap_or(DMat4::IDENTITY);
         let rev = self.doc_rev;
         let Some((surface, capped)) = loaded else {
             self.arrange = None;

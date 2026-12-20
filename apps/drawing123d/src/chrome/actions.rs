@@ -140,7 +140,7 @@ fn lang_label(code: &str) -> &str {
 impl App {
     /// 複製（`duplicate` 時接著貼上）。egui 只在系統剪貼簿有文字時才送出貼上事件，因此同時寫入一段標記文字。
     fn copy_objects(&mut self, ctx: &Context, duplicate: bool) {
-        let ids = self.session.selection.clone();
+        let ids = self.selection().clone();
         if ids.is_empty() {
             let msg = self.tr("err.copy.no_selection").to_owned();
             self.set_err(msg);
@@ -179,7 +179,7 @@ impl App {
         // 零件編輯中原文件收起來了：存檔／開檔／匯入／匯出作用在編輯場景
         // 都會出錯（存到編輯中的單一實體、或把原文件換掉），先擋下。
         // 選單與快捷鍵都走這裡，一處擋全部。
-        if (self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some())
+        if (self.part_editing().is_some() || self.shared_hole_editing().is_some())
             && matches!(
                 act,
                 Act::NewDoc
@@ -334,8 +334,8 @@ impl App {
             Act::Nurbs(k) => self.toggle_nurbs(k),
             Act::Sketch(t) => {
                 if self.sketch_session.is_none() {
-                    let selected = self.session.selection.first().cloned().filter(|id| {
-                        matches!(self.session.doc.find(id), Some(doc::SceneNode::Sketch(_)))
+                    let selected = self.selection().first().cloned().filter(|id| {
+                        matches!(self.doc().find(id), Some(doc::SceneNode::Sketch(_)))
                     });
                     match selected {
                         Some(id) => self.enter_sketch_by_id(&id, now),
@@ -374,11 +374,11 @@ impl App {
             Act::Align => self.toggle_align(),
             Act::Snap => self.toggle_snap_face(),
             Act::Group => {
-                let ids = self.session.selection.clone();
+                let ids = self.selection().clone();
                 self.exec(Command::Group { ids });
             }
             Act::Ungroup => {
-                if let Some(id) = self.session.selection.first().cloned() {
+                if let Some(id) = self.selection().first().cloned() {
                     self.exec(Command::Ungroup { id });
                 }
             }
@@ -393,12 +393,12 @@ impl App {
     fn dispatch_panels(&mut self, act: Act, anchor: Rect) -> bool {
         match act {
             Act::Delete => {
-                let ids = self.session.selection.clone();
+                let ids = self.selection().clone();
                 self.sub_sel = None;
                 self.exec(Command::Delete { ids });
             }
             Act::Hide => {
-                let ids = self.session.selection.clone();
+                let ids = self.selection().clone();
                 self.sub_sel = None;
                 self.exec(Command::SetHidden { ids, hidden: true });
             }

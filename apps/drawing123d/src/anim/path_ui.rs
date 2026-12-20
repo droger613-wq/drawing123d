@@ -171,7 +171,7 @@ impl App {
             self.set_err(self.tr("panel.anim.path_pick_miss").to_owned());
             return;
         };
-        let scene = self.session.doc.anim_scene();
+        let scene = self.doc().anim_scene();
         let Some(pe) = self.anim.path.as_mut() else {
             return;
         };
@@ -207,7 +207,7 @@ impl App {
 
     /// 目標的包圍盒中心（用目前已算好的網格；沒有網格時用物件原點）。
     fn anim_path_default_base(&self, targets: &[AnimTarget]) -> [f64; 3] {
-        ops::default_base(&self.session.doc, targets, |f| {
+        ops::default_base(self.doc(), targets, |f| {
             let dm = self.meshes.get(&geom::geom_key(&f.geom))?;
             let mut min = [f64::INFINITY; 3];
             let mut max = [f64::NEG_INFINITY; 3];
@@ -231,10 +231,10 @@ impl App {
             .base
             .unwrap_or_else(|| self.anim_path_default_base(&pe.targets));
         ops::build_path(
-            &self.session.doc,
+            self.doc(),
             ops::PathBuild {
                 targets: &pe.targets,
-                segments: pe.bridged_segments(&self.session.doc.anim_scene()),
+                segments: pe.bridged_segments(&self.doc().anim_scene()),
                 auto_orient: false,
                 auto_extend: false,
                 join_tol: Some(pe.join_tol),
@@ -248,9 +248,7 @@ impl App {
 
     /// 開始修改既有的沿路徑動作。
     pub(crate) fn anim_path_edit_existing(&mut self, clip_id: &str, action_id: &str) {
-        let Some(a) = self
-            .session
-            .doc
+        let Some(a) = self.doc()
             .anim_clip(clip_id)
             .and_then(|c| c.find_action(action_id))
             .cloned()
@@ -260,7 +258,7 @@ impl App {
         let ActionKind::Path(pm) = &a.kind else {
             return;
         };
-        let scene = self.session.doc.anim_scene_nodes();
+        let scene = self.doc().anim_scene_nodes();
         let base = a
             .targets
             .first()
@@ -295,7 +293,7 @@ impl App {
     ) -> (String, bool) {
         match built {
             Ok(pm) => {
-                let scene = self.session.doc.anim_scene();
+                let scene = self.doc().anim_scene();
                 let (path, _) = resolve_path(pm, &scene, "");
                 let Some(path) = path else {
                     return (self.tr("panel.anim.path_invalid").to_owned(), false);
@@ -321,7 +319,7 @@ impl App {
             Err(e) if self.anim_zh() => (e.message.clone(), false),
             Err(_) => {
                 // 非中文介面：自己依診斷組句子
-                let scene = self.session.doc.anim_scene();
+                let scene = self.doc().anim_scene();
                 let pm = PathMotion {
                     segments: pe.segs.clone(),
                     closed_start: pe.closed_start,
@@ -398,7 +396,7 @@ impl App {
     }
 
     fn anim_path_editor_ui(&mut self, ui: &mut Ui) {
-        let scene_nodes = self.session.doc.anim_scene_nodes();
+        let scene_nodes = self.doc().anim_scene_nodes();
         let Some(mut pe) = self.anim.path.take() else {
             return;
         };
@@ -574,9 +572,7 @@ impl App {
     // 斷開的段自動直線補接，使用者不用先把路徑畫連續。
     pub(crate) fn anim_path_commit(&mut self, pe: &PathEdit) -> bool {
         let planned = match &pe.editing {
-            Some((cid, aid)) => match self
-                .session
-                .doc
+            Some((cid, aid)) => match self.doc()
                 .anim_clip(cid)
                 .and_then(|c| c.find_action(aid))
                 .cloned()
@@ -585,7 +581,7 @@ impl App {
                     a.kind = ActionKind::Path(pm);
                     a.duration = pe.duration;
                     a.easing = pe.easing;
-                    ops::replace_action(&self.session.doc, cid, a)
+                    ops::replace_action(self.doc(), cid, a)
                 }),
                 None => Err(automation::ApiError::new(
                     automation::Code::NotFound,
@@ -598,23 +594,19 @@ impl App {
                     Some(cid) => cid,
                     None => {
                         let name = self.tr("panel.anim.path_clip_name").to_owned();
-                        let before: Vec<String> = self
-                            .session
-                            .doc
+                        let before: Vec<String> = self.doc()
                             .anim_clips
                             .iter()
                             .map(|c| c.id.clone())
                             .collect();
-                        match ops::clip_add(&self.session.doc, &name, None, None) {
+                        match ops::clip_add(self.doc(), &name, None, None) {
                             Ok(cmd) => self.exec(cmd),
                             Err(e) => {
                                 self.anim_run(Err(e));
                                 return false;
                             }
                         }
-                        let Some(cid) = self
-                            .session
-                            .doc
+                        let Some(cid) = self.doc()
                             .anim_clips
                             .iter()
                             .find(|c| !before.contains(&c.id))
@@ -630,12 +622,12 @@ impl App {
                     .base
                     .unwrap_or_else(|| self.anim_path_default_base(&pe.targets));
                 ops::path_add(
-                    &self.session.doc,
+                    self.doc(),
                     ops::PathAdd {
                         clip_id: &cid,
                         build: ops::PathBuild {
                             targets: &pe.targets,
-                            segments: pe.bridged_segments(&self.session.doc.anim_scene()),
+                            segments: pe.bridged_segments(&self.doc().anim_scene()),
                             auto_orient: false,
                             auto_extend: false,
                             join_tol: Some(pe.join_tol),
@@ -669,7 +661,7 @@ impl App {
                 .anim
                 .clip
                 .as_ref()
-                .and_then(|c| self.session.doc.anim_clip(c))
+                .and_then(|c| self.doc().anim_clip(c))
                 .and_then(|c| c.find_action(self.anim.sel.first()?))
             else {
                 return;
@@ -687,7 +679,7 @@ impl App {
         if segs.is_empty() || self.anim.rec.is_some() {
             return;
         }
-        let scene = self.session.doc.anim_scene();
+        let scene = self.doc().anim_scene();
         let painter = ctx
             .layer_painter(LayerId::new(
                 Order::Background,
@@ -805,7 +797,7 @@ mod tests {
             name: None,
             entities: vec![e],
         });
-        app.session.selection[0].clone()
+        app.selection()[0].clone()
     }
 
     /// 方塊沿水平草圖直線再接垂直草圖的圓弧（另一張草圖、另一個平面）。
@@ -815,7 +807,7 @@ mod tests {
             params: Default::default(),
             t: Transform::default(),
         });
-        let boxid = app.session.selection[0].clone();
+        let boxid = app.selection()[0].clone();
         let h = sketch(
             app,
             Transform::default(),
@@ -840,11 +832,11 @@ mod tests {
                 a1: 0.0,
             },
         );
-        let cmd = ops::clip_add(&app.session.doc, "送料", None, None).unwrap();
+        let cmd = ops::clip_add(app.doc(), "送料", None, None).unwrap();
         app.exec(cmd);
-        let clip = app.session.doc.anim_clips[0].id.clone();
+        let clip = app.doc().anim_clips[0].id.clone();
         app.anim.clip = Some(clip.clone());
-        app.session.selection = vec![boxid.clone()];
+        *app.selection_mut() = vec![boxid.clone()];
         (boxid, h, v, clip)
     }
 
@@ -864,7 +856,7 @@ mod tests {
             entity_id: "e_1".into(),
             reversed: true,
         });
-        let scene = app.session.doc.anim_scene();
+        let scene = app.doc().anim_scene();
         pe.reorient(&scene);
         assert!(
             matches!(
@@ -880,14 +872,14 @@ mod tests {
         pe.forward = [1.0, 0.0, 0.0];
         pe.duration = 3.0;
         assert!(app.anim_path_commit(&pe));
-        let c = app.session.doc.anim_clip(&clip).unwrap().clone();
+        let c = app.doc().anim_clip(&clip).unwrap().clone();
         assert_eq!(c.actions.len(), 1);
         let ActionKind::Path(pm) = &c.actions[0].kind else {
             panic!("不是沿路徑動作")
         };
         assert!(!pm.align_start, "路徑不需碰到物件，保留偏移");
         // 終點：基準點在弧終點，方塊轉 −90°（繞 Y）
-        let (_, poses, diags) = app.session.doc.anim_pose(&clip, 3.0).unwrap();
+        let (_, poses, diags) = app.doc().anim_pose(&clip, 3.0).unwrap();
         assert!(diags.is_empty(), "{diags:?}");
         let m = poses.local[&AnimTarget::node(&boxid)];
         // 前進軸 +X 轉成朝上 +Z（欄優先或列優先都檢查）
@@ -917,11 +909,11 @@ mod tests {
         pe.segs.truncate(1);
         pe.duration = 1.5;
         assert!(app.anim_path_commit(&pe));
-        let a = app.session.doc.anim_clip(&clip).unwrap().actions[0].clone();
+        let a = app.doc().anim_clip(&clip).unwrap().actions[0].clone();
         assert_eq!(a.duration, 1.5);
         assert!(matches!(&a.kind, ActionKind::Path(p) if p.segments.len() == 1));
         app.exec(Command::Undo);
-        assert_eq!(app.session.doc.anim_clip(&clip).unwrap(), &c);
+        assert_eq!(app.doc().anim_clip(&clip).unwrap(), &c);
     }
 
     #[test]

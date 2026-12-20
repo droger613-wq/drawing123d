@@ -4,7 +4,9 @@ use drawing123d_engine::direct::KernelWorker;
 #[cfg(target_arch = "wasm32")]
 use eframe::egui;
 use crate::feature_ctrl::FeatureSession;
-use geom::{DisplayMesh, LengthUnit, MaterialSpec, SketchRegion, Transform};
+use doc::{Doc, DocData, History};
+use geom::sketch_constraints::SketchConstraint;
+use geom::{DisplayMesh, Geom, LengthUnit, MaterialSpec, SketchEntity, SketchRegion, Transform};
 use crate::gizmo_ctrl::GizmoController;
 use glam::{DMat4, Vec3};
 use i18n::I18n;
@@ -202,13 +204,24 @@ pub(crate) struct StepImportDialog {
     pub(crate) assembly: bool,
 }
 
+
+/// 錄製動畫的交易快照：欄位不公開，外部只能整份持有與還原，
+/// 不能拆開改文件或歷程（見 App::recording_snapshot）。
+pub(crate) struct SessionSnapshot {
+    data: DocData,
+    history: History,
+    dirty: bool,
+}
+
 /// App 是全域狀態總表：各領域狀態（chrome/panels/input/anim…）以子結構掛在這裡，
 /// 行為分散在同模組其他檔的 impl App。欄位 pub(crate) 是拆檔邊界的代價，
 /// 解耦階段再逐模組收斂成公開介面，現在不要再新增跨模組直接存取。
 pub(crate) struct App {
     #[cfg(target_arch = "wasm32")]
     pub(crate) last_ctx: Option<egui::Context>,
-    pub(crate) session: Session,
+    /// 文件與歷程的唯一入口：只在 app 模組內可見，外部模組一律走
+    /// doc()/selection()/exec() 等介面，邊界由編譯器強制（解耦 session 批）。
+    pub(super) session: Session,
     pub(crate) worker: KernelWorker,
     pub(crate) meshes: HashMap<String, DisplayMesh>,
     pub(crate) requested_meshes: HashSet<String>,
@@ -462,6 +475,36 @@ impl App {
         }
     }
 
+    /// 屬性面板同步：inspector 要 &mut、doc/selection 要唯讀，
+    /// 在邊界內以欄位不相交借用完成，外部不用碰 session。
+    pub(crate) fn inspector_sync(&mut self, bbox: Option<geom::BBox>) {
+        self.inspector.sync_if_needed(
+            &self.session.doc,
+            &self.session.selection,
+            bbox,
+            self.doc_rev,
+        );
+    }
+
+    /// 屬性面板繪製：同上，doc/selection/i18n/mat_picker 都在邊界內借。
+    pub(crate) fn inspector_ui(
+        &mut self,
+        ui: &mut eframe::egui::Ui,
+        bbox: Option<geom::BBox>,
+        volume: Option<f64>,
+    ) -> (Option<Command>, crate::inspector::SketchQuickAction) {
+        self.inspector.ui(
+            ui,
+            &self.i18n,
+            &self.session.doc,
+            &self.session.selection,
+            bbox,
+            volume,
+            &mut self.mat_picker.open,
+            &self.sketch_regions,
+        )
+    }
+
     /// 目前文件的顯示單位（內部幾何永遠是 mm，切換只改顯示與輸入解讀）。
     pub(crate) fn unit(&self) -> LengthUnit {
         self.session.doc.display_unit
@@ -491,6 +534,189 @@ impl App {
         self.unit_rev = self.unit_rev.wrapping_add(1);
         self.snap_grid_buf = self.default_unit.format_mm(self.snap_cfg.grid_step_mm);
         self.inspector.force_resync();
+    }
+
+
+    // ---- session 邊界介面 ----
+    // 外部模組不直接碰 session 欄位：讀文件/選取走這裡，改文件走 exec()，
+    // 邊界由欄位可見性（pub(super)）強制，不靠慣例。
+
+    /// 目前文件（唯讀）。改文件一律送 Command 走 exec()。
+    pub(crate) fn doc(&self) -> &Doc {
+        &self.session.doc
+    }
+
+    /// 測試 fixture 直接組文件用（繞過 Undo 刻意為之）；
+    /// 正式程式不編譯此入口，改文件仍只能走 exec()。
+    #[cfg(test)]
+    pub(crate) fn doc_mut_for_tests(&mut self) -> &mut Doc {
+        &mut self.session.doc
+    }
+
+    /// 目前選取的實體 id 清單（唯讀）。
+    pub(crate) fn selection(&self) -> &Vec<String> {
+        &self.session.selection
+    }
+
+    /// 選取清單的可變參照：選取是 UI 狀態不進 Undo，允許直接改；
+    /// 但入口收在這裡，之後要加不變量檢查只有一個地方。
+    pub(crate) fn selection_mut(&mut self) -> &mut Vec<String> {
+        &mut self.session.selection
+    }
+
+    /// 文件是否有未存檔變更。
+    pub(crate) fn dirty(&self) -> bool {
+        self.session.dirty
+    }
+
+    /// 標記未存檔狀態（存檔成功清掉、開檔修正 id 時設起）。
+    pub(crate) fn set_dirty(&mut self, dirty: bool) {
+        self.session.dirty = dirty;
+    }
+
+    pub(crate) fn can_undo(&self) -> bool {
+        self.session.history.can_undo()
+    }
+
+    pub(crate) fn can_redo(&self) -> bool {
+        self.session.history.can_redo()
+    }
+
+    /// 歷程累計步數：錄製動畫用來偵測「這一步有沒有真的改文件」。
+    pub(crate) fn history_pushes(&self) -> u64 {
+        self.session.history.pushes()
+    }
+
+    pub(crate) fn history_undo_len(&self) -> usize {
+        self.session.history.undo_len()
+    }
+
+    pub(crate) fn clipboard_empty(&self) -> bool {
+        self.session.clipboard.is_empty()
+    }
+
+    /// 零件編輯進行中時回傳 `(part_id, 零件名稱)`。
+    pub(crate) fn part_editing(&self) -> Option<(&str, &str)> {
+        self.session.part_editing()
+    }
+
+    /// 共用孔草圖編輯進行中時回傳 `(shared_id, 名稱)`。
+    pub(crate) fn shared_hole_editing(&self) -> Option<(&str, &str)> {
+        self.session.shared_hole_editing()
+    }
+
+    /// 指令的預覽幾何（不改文件）：特徵預覽與智慧尺寸用。
+    pub(crate) fn preview_geoms_for(&self, cmd: &Command) -> Result<Vec<Geom>, String> {
+        self.session.preview_geoms_for(cmd)
+    }
+
+    /// 執行指令但不發狀態訊息，回傳結果給呼叫端自己組訊息。
+    /// 記帳比照 exec() 的成功路徑（doc_rev、清 gizmo 提示）；
+    /// 不走 anim_guard——呼叫端（草圖逐條約束、123dx 匯入）本來就
+    /// 需要逐條收錯誤或自訂後續訊息，行為與收斂前一致。
+    pub(crate) fn exec_collect(&mut self, cmd: Command) -> Result<String, String> {
+        let msg = self.session.execute(cmd)?;
+        self.doc_rev = self.doc_rev.wrapping_add(1);
+        self.gizmo.prompt = None;
+        Ok(msg)
+    }
+
+    /// 草圖圖元＋自動約束的共用落點（視埠點擊與 Enter 完成鏈共用，
+    /// 原本兩份相同記帳）：先寫圖元，再逐條發 AddConstraint 逐條收錯誤，
+    /// 全部成功才顯示 msg，任一條失敗顯示第一個錯誤。
+    pub(crate) fn exec_sketch_entities_with_constraints(
+        &mut self,
+        sketch_id: String,
+        entities: Vec<SketchEntity>,
+        constraints: Vec<SketchConstraint>,
+        msg: String,
+    ) {
+        match self.exec_collect(Command::SetSketchEntities {
+            id: sketch_id.clone(),
+            entities,
+        }) {
+            Ok(_) => {
+                let mut failed: Option<String> = None;
+                for c in constraints {
+                    if let Err(e) = self.exec_collect(Command::AddConstraint {
+                        sketch_id: sketch_id.clone(),
+                        constraint: c,
+                    }) && failed.is_none()
+                    {
+                        failed = Some(e);
+                    }
+                }
+                match failed {
+                    None => self.set_ok(msg),
+                    Some(e) => self.set_err(e),
+                }
+            }
+            Err(e) => {
+                self.inspector.force_resync();
+                self.set_err(e);
+            }
+        }
+    }
+
+    /// 經幾何核心驗證後執行（無頭測試用；UI 走 worker 非同步路徑）。
+    pub(crate) fn exec_checked(
+        &mut self,
+        kernel: &mut dyn kernel_api::GeometryKernel,
+        cmd: Command,
+    ) -> Result<String, String> {
+        self.session.execute_checked(kernel, cmd)
+    }
+
+    /// AI 面板套用預覽批次：整批一筆 Undo（automation 白名單）。
+    /// session 不外借，批次在邊界內跑，錯誤只回訊息字串。
+    pub(crate) fn apply_ai_ops(&mut self, ops: &[serde_json::Value]) -> Result<(), String> {
+        let mut api = automation::Api::new(automation::Paths::unrestricted());
+        api.run_batch(
+            &mut self.session,
+            ops,
+            &automation::BatchOptions::panel_apply(),
+        )
+        .map(|_| ())
+        .map_err(|e| e.message)
+    }
+
+    /// 開檔載入文件資料，回傳被修正的 id 數。
+    /// 不進 Undo（開檔是換一份文件，不是編輯），歷程/選取/未存檔
+    /// 旗標由呼叫端依情境處理。
+    pub(crate) fn load_doc_data(&mut self, data: DocData) -> usize {
+        self.session.doc.load_data(data)
+    }
+
+    /// 錄製動畫開始前的整份快照（文件＋歷程＋未存檔旗標）。
+    pub(crate) fn recording_snapshot(&self) -> SessionSnapshot {
+        SessionSnapshot {
+            data: self.session.doc.to_data(),
+            history: self.session.history.clone(),
+            dirty: self.session.dirty,
+        }
+    }
+
+    /// 錄製停止/取消時還原快照：顯示單位保留目前值（錄製中切單位
+    /// 不該被還原掉），選取只留還存在且未隱藏的實體。
+    /// 不走 Command——這是交易還原，進 Undo 會污染歷程。
+    pub(crate) fn restore_recording_snapshot(&mut self, snap: &SessionSnapshot) {
+        let unit = self.session.doc.display_unit;
+        self.session.doc.load_data(snap.data.clone());
+        self.session.doc.display_unit = unit;
+        self.session.history = snap.history.clone();
+        self.session.dirty = snap.dirty;
+        let doc = &self.session.doc;
+        self.session
+            .selection
+            .retain(|id| doc.get(id).is_some_and(|n| !n.hidden()));
+    }
+
+    /// 接續錄製時把模型擺到段落某時刻的姿態：不進歷程，
+    /// 停止或取消時由快照整份還原。
+    pub(crate) fn apply_anim_pose_at(&mut self, clip_id: &str, t: f64) {
+        if let Some((_, poses, _)) = self.session.doc.anim_pose(clip_id, t) {
+            self.session.doc.apply_anim_pose(&poses);
+        }
     }
 
     /// UI 改文件一律走這裡送 Command（AGENTS.md 耦合規則），
