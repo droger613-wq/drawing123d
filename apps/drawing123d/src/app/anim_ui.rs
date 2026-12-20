@@ -11,7 +11,14 @@ use ui_kit::{LIGHT_CAD, num_field_value};
 
 use crate::anim::path_ui::PathEdit;
 use crate::anim::{anim_selection_targets_for, AnimCore, AnimCtx, AnimExit};
-use super::state::App;
+use crate::anim_ctrl::{
+    anim_rec_instance_for, AnimCtrlAfter, AnimCtrlCore, AnimCtrlCtx, AnimCtrlExit, RecKind,
+};
+use crate::anim_export_ui::AnimExportDialog;
+use drawing123d_engine::anim_export::HtmlOpts;
+use drawing123d_engine::direct::WorkerTask;
+use std::path::PathBuf;
+use super::state::{App, ExportKind};
 
 impl App {
     /// 組 context 跑一段 anim UI，結束後依序執行出口。
@@ -255,5 +262,292 @@ impl App {
             });
         }
         self.with_anim_ctx(|ctx| ctx.anim_update_start_ui(ui));
+    }
+
+    /// 組控制器 context 跑一段錄製／播放／連續圖／匯出操作，
+    /// 結束後依序執行出口。core 蒸餾值先算好，避免借用衝突。
+    fn with_anim_ctrl_ctx<R>(&mut self, f: impl FnOnce(&mut AnimCtrlCtx<'_>) -> R) -> R {
+        let core = AnimCtrlCore {
+            doc: &self.session.doc,
+            i18n: &self.i18n,
+            doc_rev: self.doc_rev,
+            history_pushes: self.session.history.pushes(),
+            part_editing: self.session.part_editing().is_some(),
+            shared_editing: self.session.shared_hole_editing().is_some(),
+            sketch_active: self.sketch_session.is_some(),
+            feature_active: self.feature_session.is_some(),
+            vp_px: self.vp_px,
+            display_mode: self.display_mode,
+            show_grid: self.show_grid,
+            render_exposure: self.render_exposure,
+            render_env: self.render_env,
+            render_bg: self.render_bg,
+            render_ssao: self.render_ssao,
+            save_name_open: self.save_name_dialog.is_some(),
+        };
+        let mut exits: Vec<AnimCtrlExit> = Vec::new();
+        let result = {
+            let mut ctx = AnimCtrlCtx {
+                state: &mut self.anim,
+                frames_dialog: &mut self.frames_dialog,
+                frames_job: &mut self.frames_job,
+                anim_export_dialog: &mut self.anim_export_dialog,
+                camera: &mut self.camera,
+                selection: &mut self.session.selection,
+                selected_instance: &mut self.assembly.selected_instance,
+                sub_sel: &mut self.sub_sel,
+                hover_sub: &mut self.hover_sub,
+                hovered_top_id: &mut self.hovered_top_id,
+                core,
+                exits: &mut exits,
+            };
+            f(&mut ctx)
+        };
+        self.apply_anim_ctrl_exits(exits);
+        result
+    }
+
+    /// 依排隊順序執行控制器出口：錄製交易（收工具／快照／還原）、
+    /// 播放碰撞閘門、擷取請求與匯出提交都在這裡回到 App，
+    /// 時點與解耦前逐行執行相同。
+    fn apply_anim_ctrl_exits(&mut self, exits: Vec<AnimCtrlExit>) {
+        for exit in exits {
+            match exit {
+                AnimCtrlExit::SetOk(msg) => self.set_ok(msg),
+                AnimCtrlExit::SetErr(msg) => self.set_err(msg),
+                AnimCtrlExit::Exec(cmd) => self.exec(cmd),
+                AnimCtrlExit::ExecThen(cmd, after) => {
+                    self.exec(cmd);
+                    match after {
+                        AnimCtrlAfter::StopRecording(id) => {
+                            if !self.status_is_err() {
+                                self.anim.clip = Some(id);
+                                self.anim.t = 0.0;
+                                self.anim.set_clock(0.0);
+                            }
+                        }
+                    }
+                }
+                AnimCtrlExit::BumpDocRev => {
+                    self.doc_rev = self.doc_rev.wrapping_add(1);
+                }
+                AnimCtrlExit::BeginRecording { append } => {
+                    self.cancel_modes_for_recording();
+                    let snapshot = self.recording_snapshot();
+                    let mut append_to = None;
+                    if append {
+                        let Some(id) = self.anim.clip.clone() else {
+                            continue;
+                        };
+                        let Some(clip) = self.doc().anim_clip(&id).cloned() else {
+                            continue;
+                        };
+                        let end = clip_duration(&clip);
+                        // 擺到終點：不進歷程，停止或取消時整份還原
+                        self.apply_anim_pose_at(&id, end);
+                        append_to = Some(clip.id);
+                    }
+                    self.with_anim_ctrl_ctx(|ctx| {
+                        ctx.anim_begin_recording(snapshot, append_to)
+                    });
+                }
+                AnimCtrlExit::RestoreRecording { stop } => {
+                    let rec = self.with_anim_ctrl_ctx(|ctx| ctx.anim_take_recorder());
+                    if let Some(rec) = rec {
+                        self.restore_recording_snapshot(rec.snapshot());
+                        self.gizmo.drag = None;
+                        self.doc_rev = self.doc_rev.wrapping_add(1);
+                        if stop {
+                            self.with_anim_ctrl_ctx(|ctx| ctx.anim_finish_stop(rec));
+                        } else {
+                            self.set_ok(self.tr("msg.anim.rec_cancelled").to_owned());
+                        }
+                    }
+                }
+                AnimCtrlExit::PlayGate { total, loop_once } => {
+                    if !self.anim_collision_gate_play() {
+                        // 停在終點（播一次）時從頭播
+                        if loop_once && self.anim.t >= total - 1e-9 {
+                            self.anim.t = 0.0;
+                        }
+                        self.anim.set_clock(self.anim.t);
+                        self.anim.playing = true;
+                        self.anim.previewing = true;
+                    }
+                }
+                AnimCtrlExit::RequestCapture(req) => self.chrome.request_capture(req),
+                AnimCtrlExit::ExportGlbStatic(path) => self.export_glb_static(path),
+                AnimCtrlExit::SubmitAnimExport {
+                    path,
+                    html,
+                    lang,
+                    style,
+                    plan,
+                    msg,
+                } => {
+                    let kind = if html {
+                        ExportKind::Html
+                    } else {
+                        ExportKind::Glb
+                    };
+                    let Some(path) = self.export_path(path, kind) else {
+                        continue;
+                    };
+                    let html = html.then(|| HtmlOpts {
+                        title: path
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("Drawing123D")
+                            .to_owned(),
+                        lang,
+                        style,
+                        clips: plan.animations.iter().map(|a| a.extras.clone()).collect(),
+                    });
+                    self.worker.submit(WorkerTask::ExportAnim {
+                        path,
+                        meshes: plan.meshes,
+                        nodes: plan.nodes,
+                        animations: plan.animations,
+                        linear: 0.1,
+                        html,
+                    });
+                    self.set_ok(msg);
+                }
+            }
+        }
+    }
+
+    /// 錄製前收起進行中的工具（草圖、特徵、排列、待放置形體）。
+    fn cancel_modes_for_recording(&mut self) {
+        self.cancel_place();
+        self.input.armed = None;
+        self.arrange = None;
+        self.feature_session = None;
+        self.feature_preview = None;
+        if self.sketch_session.is_some() {
+            self.sketch_session = None;
+        }
+    }
+
+    pub(crate) fn anim_rec_instance(&self) -> Option<(String, String)> {
+        anim_rec_instance_for(
+            self.anim.rec.is_some(),
+            self.assembly.selected_instance.clone(),
+            &self.session.selection,
+        )
+    }
+
+    pub(crate) fn anim_guard(&mut self, cmd: Command) -> Result<Command, String> {
+        self.with_anim_ctrl_ctx(|ctx| ctx.anim_guard(cmd))
+    }
+
+    pub(crate) fn anim_after_exec(&mut self, kind: RecKind) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.anim_after_exec(kind));
+    }
+
+    pub(crate) fn anim_exec_failed(&mut self) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.anim_exec_failed());
+    }
+
+    pub(crate) fn anim_start_recording(&mut self, append: bool) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.anim_start_recording(append));
+    }
+
+    pub(crate) fn anim_cancel_recording(&mut self) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.anim_cancel_recording());
+    }
+
+    pub(crate) fn anim_stop_recording(&mut self) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.anim_stop_recording());
+    }
+
+    pub(crate) fn anim_tick(&mut self, ctx: &egui::Context) {
+        self.with_anim_ctrl_ctx(|c| c.anim_tick(ctx));
+    }
+
+    pub(crate) fn anim_rec_bar_ui(&mut self, ctx: &egui::Context) {
+        self.with_anim_ctrl_ctx(|c| c.anim_rec_bar_ui(ctx));
+    }
+
+    /// 停靠面板右側「動畫」分頁：錄製中只畫狀態列；其餘依原順序
+    /// 組裝段落列表、錄製按鈕、參照、播放、時間軸、路徑與爆炸工具，
+    /// 跨 context 的順序由 adapter 負責，入口位置不變。
+    pub(crate) fn anim_panel_ui(&mut self, ui: &mut Ui) {
+        if self.with_anim_ctrl_ctx(|ctx| ctx.anim_recording_panel_ui(ui)) {
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("anim_panel_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                self.anim_clip_list_ui(ui);
+                ui.separator();
+                self.with_anim_ctrl_ctx(|ctx| ctx.anim_record_buttons_ui(ui));
+                if self.anim.clip.is_some() {
+                    ui.separator();
+                    self.anim_refs_ui(ui);
+                    self.with_anim_ctrl_ctx(|ctx| ctx.anim_playback_ui(ui));
+                    self.anim_timeline_ui(ui);
+                }
+                // 沿路徑移動在前，爆炸圖移到最下方（0.33.6）。
+                ui.separator();
+                self.anim_path_ui(ui);
+                ui.separator();
+                self.anim_tools_ui(ui);
+            });
+    }
+
+    pub(crate) fn open_frames_dialog(&mut self) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.open_frames_dialog());
+    }
+
+    pub(crate) fn open_mp4_dialog(&mut self) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.open_mp4_dialog());
+    }
+
+    pub(crate) fn frames_dialog_ui(&mut self, ctx: &egui::Context) {
+        self.with_anim_ctrl_ctx(|c| c.frames_dialog_ui(ctx));
+    }
+
+    pub(crate) fn frames_tick(&mut self, ctx: &egui::Context) {
+        self.with_anim_ctrl_ctx(|c| c.frames_tick(ctx));
+    }
+
+    pub(crate) fn frames_progress_ui(&mut self, ctx: &egui::Context) {
+        self.with_anim_ctrl_ctx(|c| c.frames_progress_ui(ctx));
+    }
+
+    pub(crate) fn frames_job_id(
+        &self,
+        clip: &geom::anim::AnimClip,
+        size: (u32, u32),
+        fps: geom::anim::frames::Fps,
+        camera: &viewport::Camera,
+    ) -> String {
+        crate::anim_frames::frames_job_id_for(
+            &self.session.doc,
+            self.display_mode,
+            self.show_grid,
+            self.render_exposure,
+            self.render_env,
+            self.render_bg,
+            self.render_ssao,
+            clip,
+            size,
+            fps,
+            camera,
+        )
+    }
+
+    pub(crate) fn open_anim_export(&mut self, html: bool, path: Option<PathBuf>) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.open_anim_export(html, path));
+    }
+
+    pub(crate) fn anim_export_dialog_ui(&mut self, ctx: &egui::Context) {
+        self.with_anim_ctrl_ctx(|c| c.anim_export_dialog_ui(ctx));
+    }
+
+    pub(crate) fn run_anim_export(&mut self, d: AnimExportDialog) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.run_anim_export(d));
     }
 }
