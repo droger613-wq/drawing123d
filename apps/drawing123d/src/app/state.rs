@@ -502,6 +502,17 @@ impl App {
         &self.i18n
     }
 
+    /// 草圖 session 與語系庫同時借用：i18n() 借整個 self，與
+    /// &mut sketch_session 不能在外部模組交錯；在 app 模組內用
+    /// 不相交欄位借用一次給齊。
+    pub(crate) fn with_sketch_session_i18n<R>(
+        &mut self,
+        f: impl FnOnce(&mut SketchSession, &I18n) -> R,
+    ) -> Option<R> {
+        let ss = self.sketch_session.as_mut()?;
+        Some(f(ss, &self.i18n))
+    }
+
     /// 啟動時套用已儲存語系並刷新狀態列就緒訊息（不寫設定檔，
     /// 與 set_language 的差別：這是讀回上次選擇，不是新選擇）。
     pub(crate) fn apply_saved_language(&mut self, lang: &str) {

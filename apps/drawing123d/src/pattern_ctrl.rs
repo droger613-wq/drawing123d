@@ -477,9 +477,17 @@ impl App {
     pub(crate) fn pattern_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage: Rect) {
         let preview = self.pattern_tool().map(|t| t.matrices(self.i18n()));
         let unit = self.unit();
-        let Some(Arrange::Pattern(t)) = &mut self.arrange else { return };
-        if t.unit_rev != self.unit_rev() {
-            t.unit_rev = self.unit_rev();
+        let unit_rev = self.unit_rev();
+        let mut t = match self.arrange.take() {
+            Some(Arrange::Pattern(t)) => t,
+            other => {
+                self.arrange = other;
+                return;
+            }
+        };
+        let i18n = self.i18n();
+        if t.unit_rev != unit_rev {
+            t.unit_rev = unit_rev;
             for (i, (_, u)) in t.fields().iter().enumerate() {
                 if *u == "mm" {
                     t.bufs[i] = unit.format_mm(t.vals[i]);
@@ -497,13 +505,13 @@ impl App {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::hover());
                         icons.paint(ui, r, t.kind.icon(), 1.0);
-                        ui.label(RichText::new(self.tr(t.kind.title_key())).strong().color(TITLE));
+                        ui.label(RichText::new(i18n.t(t.kind.title_key())).strong().color(TITLE));
                         for (i, (label, field_unit)) in t.fields().iter().enumerate() {
                             let is_length = *field_unit == "mm";
                             let (committed, r) = if is_length {
-                                num_field_length(ui, self.tr(label), &mut t.bufs[i], 56.0, unit)
+                                num_field_length(ui, i18n.t(label), &mut t.bufs[i], 56.0, unit)
                             } else {
-                                num_field_unit(ui, self.tr(label), &mut t.bufs[i], 56.0, field_unit)
+                                num_field_unit(ui, i18n.t(label), &mut t.bufs[i], 56.0, field_unit)
                             };
                             // 打字中就更新預覽
                             let typed = r.changed().then(|| {
@@ -525,26 +533,29 @@ impl App {
                             }
                         }
                         ui.add_space(4.0);
-                        ui.label(RichText::new(self.tr(t.hint_key())).size(12.0).weak());
+                        ui.label(RichText::new(i18n.t(t.hint_key())).size(12.0).weak());
                         match &preview {
                             Some(Err(e)) if !t.fields().is_empty() => {
-                                let e = crate::core_msg::localize_all(self.i18n(), e);
+                                let e = crate::core_msg::localize_all(i18n, e);
                                 ui.label(RichText::new(e).size(12.0).color(Color32::from_rgb(176, 42, 35)));
                             }
                             Some(Ok(m)) => {
-                                ui.label(RichText::new(self.tr_args("panel.pattern.copies", &[("count", &(m.len() * t.ids.len()).to_string())])).size(12.0));
+                                ui.label(RichText::new(i18n.t_args("panel.pattern.copies", &[("count", &(m.len() * t.ids.len()).to_string())])).size(12.0));
                             }
                             _ => {}
                         }
-                        commit |= ui.add_enabled(matches!(&preview, Some(Ok(m)) if !m.is_empty()), egui::Button::new(self.tr("dialog.confirm.ok"))).clicked();
-                        close = ui.button(self.tr("panel.button.cancel")).clicked();
+                        commit |= ui.add_enabled(matches!(&preview, Some(Ok(m)) if !m.is_empty()), egui::Button::new(i18n.t("dialog.confirm.ok"))).clicked();
+                        close = ui.button(i18n.t("panel.button.cancel")).clicked();
                     });
                 });
             });
         if close {
-            self.arrange = None;
-        } else if commit {
-            self.pattern_commit();
+            // 工具已 take 出來，丟棄即關閉
+        } else {
+            self.arrange = Some(Arrange::Pattern(t));
+            if commit {
+                self.pattern_commit();
+            }
         }
     }
 }

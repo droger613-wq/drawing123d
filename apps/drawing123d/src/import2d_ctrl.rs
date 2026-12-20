@@ -77,7 +77,7 @@ impl App {
             self.camera.animate_fit_bbox(&b, self.last_vp_aspect, now);
             ctx.request_repaint();
         }
-        let Some(d) = &mut self.svg_dialog else { return };
+        let Some(mut d) = self.svg_dialog.take() else { return };
         let mut confirm = ctx.input(|i| i.key_pressed(Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(Key::Escape));
         let before = d.source;
@@ -117,13 +117,14 @@ impl App {
             d.parsed = parse_2d(&d.text, &d.file, Some(d.source));
         }
         if cancel {
-            self.svg_dialog = None;
+            // 對話框已 take 出來，丟棄即關閉
             self.set_ok(self.tr("msg.import2d.cancelled").to_owned());
-        } else if confirm
-            && d.parsed.is_ok()
-            && let Some(Svg2dDialog { file, name, parsed: Ok(r), .. }) = self.svg_dialog.take()
-        {
-            self.apply_import_2d(&file, name, r);
+        } else if confirm && d.parsed.is_ok() {
+            if let Svg2dDialog { file, name, parsed: Ok(r), .. } = d {
+                self.apply_import_2d(&file, name, r);
+            }
+        } else {
+            self.svg_dialog = Some(d);
         }
     }
 

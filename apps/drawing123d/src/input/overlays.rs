@@ -204,19 +204,22 @@ impl App {
             let sid = self.sketch_session.as_ref().map(|ss| ss.sketch_id.clone());
             if let Some(sid) = sid
                 && let Some(SceneNode::Sketch(sk)) = self.doc().find(&sid).cloned()
-                && let Some(ss) = &mut self.sketch_session
             {
                 let at = world
                     .transform_point3(DVec3::new(point[0], point[1], 0.0))
                     .as_vec3();
-                ss.hover_snap = Some(SketchSnapHit {
-                    local: point,
-                    world: at,
-                    kind: SketchSnapKind::Free,
-                });
                 // 輸入值是精確座標：容差給 0，避免被吸到起點
-                let action = ss.on_click(&sk, 0.0, self.i18n(), false);
-                self.apply_sketch_action(sid, action);
+                let action = self.with_sketch_session_i18n(|ss, i18n| {
+                    ss.hover_snap = Some(SketchSnapHit {
+                        local: point,
+                        world: at,
+                        kind: SketchSnapKind::Free,
+                    });
+                    ss.on_click(&sk, 0.0, i18n, false)
+                });
+                if let Some(action) = action {
+                    self.apply_sketch_action(sid, action);
+                }
             }
         } else {
             self.input.dim = Some(dim);

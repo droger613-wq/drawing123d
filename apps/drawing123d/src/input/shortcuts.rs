@@ -275,10 +275,12 @@ impl App {
         let sid = self.sketch_session.as_ref().map(|ss| ss.sketch_id.clone());
         if let Some(sid) = sid
             && let Some(SceneNode::Sketch(sk)) = self.doc().find(&sid).cloned()
-            && let Some(ss) = &mut self.sketch_session
         {
-            let action = ss.finish_open_chain(&sk, self.i18n());
-            self.apply_sketch_action(sid, action);
+            let action = self
+                .with_sketch_session_i18n(|ss, i18n| ss.finish_open_chain(&sk, i18n));
+            if let Some(action) = action {
+                self.apply_sketch_action(sid, action);
+            }
         }
     }
 

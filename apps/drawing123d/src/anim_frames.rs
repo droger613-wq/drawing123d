@@ -206,10 +206,10 @@ impl App {
             && (!mp4 || (width <= 4096 && height <= 4096));
         let too_many = plan.is_some_and(|p| p.frame_count > automation::frames::MAX_FRAMES);
         let valid = plan.is_some_and(|p| p.duration > 0.0) && size_ok && !too_many;
-        let i18n = self.i18n();
         let Some(mut d) = self.frames_dialog.take() else {
             return;
         };
+        let i18n = self.i18n();
         egui::Modal::new(egui::Id::unique("frames_dialog")).show(ctx, |ui| {
             frames_dialog_head(ui, &d, i18n);
             frames_dialog_grid(ui, &mut d, i18n);

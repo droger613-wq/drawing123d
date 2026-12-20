@@ -447,6 +447,7 @@ impl App {
         if t.job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
         }
+        self.arrange = Some(Arrange::Mesh(t));
     }
 
     /// 檢視結果時，以轉換後的網格取代畫面上的原物件；回傳其快取鍵。
@@ -492,7 +493,13 @@ impl App {
     }
 
     pub(crate) fn mesh_panel_ui(&mut self, ctx: &Context, icons: &Icons, stage_rect: Rect) {
-        let Some(Arrange::Mesh(t)) = &mut self.arrange else { return };
+        let mut t = match self.arrange.take() {
+            Some(Arrange::Mesh(t)) => t,
+            other => {
+                self.arrange = other;
+                return;
+            }
+        };
         let stage = t.stage();
         let i18n = self.i18n();
         let (mut start, mut back, mut apply, mut cancel, mut close) = (false, false, false, false, false);

@@ -506,7 +506,7 @@ impl App {
             .show(ctx, |ui| {
                 floating_frame().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     if t.mode == MeasureMode::Measure
-                        && let Some(text) = result_text(t, i18n, unit)
+                        && let Some(text) = result_text(&t, i18n, unit)
                     {
                         ui.horizontal(|ui| ui.label(RichText::new(text).color(TITLE)));
                     }
