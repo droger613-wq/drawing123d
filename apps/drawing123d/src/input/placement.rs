@@ -136,7 +136,7 @@ impl InputCtx<'_> {
             None => {
                 self.state.armed = None;
                 self.queue(InputExit::StartSketchAt {
-                    t: self.core.default_sketch_transform,
+                    t: self.core.default_sketch_transform.clone(),
                     host_id: None,
                     now,
                     tool,

@@ -426,6 +426,10 @@ impl App {
         }
     }
 
+    pub(crate) fn select_all(&mut self) {
+        self.with_input_ctx(None, |c| c.select_all());
+    }
+
     pub(crate) fn arm_or_start(&mut self, a: Armed) {
         self.with_input_ctx(None, |c| c.arm_or_start(a));
     }

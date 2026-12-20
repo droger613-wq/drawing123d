@@ -296,7 +296,7 @@ impl InputCtx<'_> {
         }
     }
 
-    fn select_all(&mut self) {
+    pub(crate) fn select_all(&mut self) {
         self.queue(InputExit::ClearSubSel);
         let ids: Vec<String> = self
             .doc()

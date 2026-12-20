@@ -109,7 +109,7 @@ impl InputCtx<'_> {
         let take_focus = std::mem::take(&mut dim.take_focus);
         let (mut enter, mut cancel) = (false, false);
         let i18n = self.core.i18n;
-        let unit = self.core.unit;
+        let display_unit = self.core.unit;
         egui::Area::new(Id::unique("sketch_dims"))
             .order(Order::Foreground)
             .fixed_pos(stage.min + vec2(screen[0] + 18.0, screen[1] + 22.0))
@@ -127,7 +127,7 @@ impl InputCtx<'_> {
                                 // 焦點中的欄位不再跟著滑鼠改值；長度以顯示單位呈現
                                 if !dim.typed[i] && !dim.focused[i] {
                                     dim.bufs[i] = if *unit == "mm" {
-                                        unit.format_mm(live[i])
+                                        display_unit.format_mm(live[i])
                                     } else {
                                         num(live[i])
                                     };
@@ -168,7 +168,7 @@ impl InputCtx<'_> {
                                 }
                                 ui.label(
                                     RichText::new(if *unit == "mm" {
-                                        unit.code()
+                                        display_unit.code()
                                     } else {
                                         *unit
                                     })
@@ -186,7 +186,7 @@ impl InputCtx<'_> {
                 dim.typed[i]
                     .then(|| {
                         if labels.get(i).is_some_and(|(_, u)| *u == "mm") {
-                            geom::units::parse_length(&dim.bufs[i], unit)
+                            geom::units::parse_length(&dim.bufs[i], display_unit)
                         } else {
                             dim.bufs[i].trim().parse::<f64>().ok()
                         }
