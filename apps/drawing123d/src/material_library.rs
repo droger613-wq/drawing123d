@@ -1391,6 +1391,7 @@ fn preview_column(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::App;
 
     /// 4×4 的紅色 PNG。
     const TINY_PNG: &[u8] = &[
