@@ -680,7 +680,7 @@ impl<'a> HolesCtx<'a> {
     /// 目前選取的螺孔宿主：單選一般實體，或 Instance 目標
     /// （與爆炸／共用孔同一套判斷）。
     fn hole_host_target(&self) -> Option<HoleTarget> {
-        if let [id] = self.selection().as_slice()
+        if let [id] = self.selection()
             && matches!(self.doc().find(id), Some(SceneNode::Solid(_)))
         {
             return Some(HoleTarget::Solid(id.clone()));

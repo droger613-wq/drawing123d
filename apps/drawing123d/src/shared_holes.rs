@@ -295,7 +295,7 @@ impl<'a> HolesCtx<'a> {
             self.set_err(self.tr("err.shared.edit_busy").to_owned());
             return;
         }
-        let node_id = match self.selection().as_slice() {
+        let node_id = match self.selection() {
             [id] if matches!(
                 self.doc().find(id),
                 Some(SceneNode::Solid(_) | SceneNode::Sketch(_))
@@ -569,7 +569,7 @@ impl<'a> HolesCtx<'a> {
     /// 目前選取的共用孔宿主：單選一般實體，或零件目標
     /// （與爆炸／螺孔同一套判斷）。
     fn shared_hole_host_target(&self) -> Option<SharedHoleTarget> {
-        if let [id] = self.selection().as_slice()
+        if let [id] = self.selection()
             && matches!(self.doc().find(id), Some(SceneNode::Solid(_)))
         {
             return Some(SharedHoleTarget::Solid(id.clone()));
