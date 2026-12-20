@@ -180,6 +180,8 @@ impl App {
         result
     }
 
+    // 出口逐一對應原來 input 內直接改 App 欄位/呼叫分派的那一行，
+    // 順序即原執行順序；exec 仍走 App::exec（錄製守門/doc_rev 不變）。
     fn apply_input_exits(&mut self, egui_ctx: Option<&Context>, exits: Vec<InputExit>) {
         for exit in exits {
             match exit {

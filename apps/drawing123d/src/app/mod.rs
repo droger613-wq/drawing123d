@@ -9,6 +9,8 @@
 //! 顯示只有一個入口，邊界由編譯器強制。
 //! chrome_ui 是 chrome 的 adapter：組 ChromeCtx 並在段落接縫
 //! 執行出口，chrome 模組本身不碰 App 其他欄位。
+//! input_ui 同理是 input 的 adapter：拖拉接管順序（NURBS／縮放／
+//! 草圖／場景）與面吸附分段在 adapter 編排，判斷在 input。
 
 mod anim_ui;
 mod chrome_ui;

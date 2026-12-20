@@ -1,6 +1,10 @@
 //! V16 樣式的操作方式：快速鍵、框選與沿格面拖移、先選工具再點目標、直接打數字、
 //! 游標旁提示與 F1 操作說明。行為與文字對齊 V16 `app.ts`、`appSketch.ts`、`chrome.ts`。
 
+//! context 模式（解耦 input 批）：六個子模組只碰 InputState＋
+//! InputCore 唯讀快照，跨領域效果走 InputExit 出口由
+//! app/input_ui adapter 依原順序執行；input 內不再 impl App，
+//! 快捷鍵/拖曳/放置的判斷順序與 Undo 粒度不變。
 //! 子模組依輸入種類分工（狀態／快速鍵／點選放置／拖拉／浮動回饋／說明），
 //! 尺寸幾何獨立成 `dim` 方便單元測試。對外只重新匯出三個型別，
 //! 其餘狀態欄位與 helper 以 `pub(super)` 限制在 input 模組內。

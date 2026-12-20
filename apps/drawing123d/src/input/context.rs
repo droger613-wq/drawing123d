@@ -220,6 +220,15 @@ pub(crate) enum ShortcutStep {
     EnterSketchFinish(String),
 }
 
+// 邊界為什麼這樣切：input 以前 impl App，快捷鍵/Esc 分層/拖曳
+// 理論上能碰 84 個欄位，實際只用自己狀態＋各領域的啟用狀態。
+// core 把「判斷需要的」蒸餾成值（cancel_step 會不會取消一層、
+// 打孔工具是否待挖…adapter 先算），出口佇列把「改其他領域」
+// 從判斷中分出來；adapter 在段落接縫立刻依序執行，
+// 不是非同步，Undo 順序與原來逐行執行相同。
+// 需要答案才能繼續的流程（面吸附、草圖拖曳開始、Enter 完成
+// 聚合線、Gizmo 執行後讀狀態）由 adapter 分段：input 先算參數、
+// adapter 接 session、再回 input 收尾，判斷邏輯不外移。
 /// input context：只碰自己的 InputState、唯讀 core 與出口佇列。
 pub(crate) struct InputCtx<'a> {
     pub(crate) state: &'a mut InputState,
