@@ -96,6 +96,53 @@ jobs:
           cp apps/drawing123d/sw.js dist/sw.js
 
 
+      # 不升版合併時版號字串不變，瀏覽器 service worker 會一直吃舊快取的 JS/WASM。
+
+      # 部署時把 dist 內的版號換成「版號-pr<PR號>-<commit短碼>」（非 PR 合併的 push 只加短碼），
+
+      # index.html 的 ?v= 與 sw.js 的 VERSION 同步換，sw.js 內容一變瀏覽器就會裝新版並清舊快取。
+
+      # 只改 dist 產物，repo 內的 index.html/sw.js 維持純版號，升版同步流程不變。
+
+      - name: 部署版號加 PR 號與 commit 短碼（破瀏覽器快取）
+
+        run: |
+
+          set -euo pipefail
+
+          VERSION="${{ steps.meta.outputs.version }}"
+
+          SHA7="${GITHUB_SHA:0:7}"
+
+          PR=$(git log -1 --pretty=%s | sed -nE 's/^Merge pull request #([0-9]+) .*/\1/p')
+
+          if [ -n "$PR" ]; then
+
+            BUILD="${VERSION}-pr${PR}-${SHA7}"
+
+          else
+
+            BUILD="${VERSION}-${SHA7}"
+
+          fi
+
+          echo "部署版號（快取鍵）：${BUILD}"
+
+          VERSION_RE=$(printf '%s' "$VERSION" | sed 's/\./\\./g')
+
+          sed -i "s/?v=${VERSION_RE}/?v=${BUILD}/g" dist/index.html dist/sw.js
+
+          sed -i "s/VERSION = '${VERSION_RE}'/VERSION = '${BUILD}'/" dist/sw.js
+
+          test "$(grep -c "?v=${BUILD}" dist/index.html)" = "3"
+
+          test "$(grep -c "?v=${BUILD}" dist/sw.js)" = "3"
+
+          grep -n "VERSION = '${BUILD}'" dist/sw.js
+
+
+
+
       - name: 上傳 GitHub Pages 產物
 
         uses: actions/upload-pages-artifact@v3
