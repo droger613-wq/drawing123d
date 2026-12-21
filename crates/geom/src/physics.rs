@@ -5,7 +5,9 @@
 //! （鉸鏈／滑軌）含限位與馬達，必須由使用者確認後才建立（建議關節只是
 //! 候選，不自動寫入）。
 //! 0.38.0 起 GUI 面板只提供重力掉落＋碰撞反彈（固定／動態／碰撞後動態、模擬時間、
-//! 重力百分比、反彈係數與反彈方向）；運動學／關節等欄位保留給舊檔與
+//! 重力百分比、反彈係數與反彈方向）；0.39.1 起加地面（開關＋高度，預設開、
+//! 高度 0＝底板格線面）與反彈速度（預設 600 mm/s），反彈方向在被喚醒／
+//! 撞到地面的那一步生效，不必等速度反轉。運動學／關節等欄位保留給舊檔與
 //! CLI／MCP，面板不再提供。模擬本身在 `sim` crate（Rapier），這裡不引入
 //! 任何物理引擎型別。
 //!
@@ -59,6 +61,19 @@ fn default_friction() -> f64 {
     0.5
 }
 
+/// 反彈速度預設值 mm/s：被喚醒／撞地時沿反彈方向的速度大小。
+/// 推擠速度通常很小、重力又大，只改向不給速度看起來還是往下掉，
+/// 所以給一個看得見的預設值；設 0 表示保留撞擊當下的速度大小。
+pub const DEFAULT_BOUNCE_SPEED: f64 = 600.0;
+
+fn default_bounce_speed() -> f64 {
+    DEFAULT_BOUNCE_SPEED
+}
+
+fn is_default_bounce_speed(v: &f64) -> bool {
+    *v == DEFAULT_BOUNCE_SPEED
+}
+
 /// 一個實體的物理設定。`target` 是攤平後的實體目標（節點或組裝實例）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BodySetup {
@@ -78,11 +93,20 @@ pub struct BodySetup {
     #[serde(default)]
     pub restitution: f64,
     /// 自訂反彈方向（世界座標，不必是單位向量；模擬時正規化，0.38.0）。
-    /// `None`（舊檔預設）沿接觸法線反彈；有值時，速度沿此方向的分量
-    /// 由負轉正（即發生反彈）的那一步把速度改向此方向、大小保留。
+    /// `None`（舊檔預設）沿接觸法線反彈；有值時在被喚醒／撞到地面的
+    /// 那一步把速度改為此方向 × `bounce_speed`（0.39.1），撞牆等
+    /// 真正反彈（速度反轉）時也改向此方向、大小保留。
     /// 同一物件同時吃重力與反彈，不另設反彈距離。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounce_dir: Option<Vec3>,
+    /// 反彈速度 mm/s（0.39.1）：被喚醒／撞地時沿 `bounce_dir` 的速度
+    /// 大小，預設 600；0 表示保留撞擊當下的速度大小、只改方向。
+    /// 沒有 `bounce_dir` 時不作用。舊檔沒有此欄位，讀入為預設值。
+    #[serde(
+        default = "default_bounce_speed",
+        skip_serializing_if = "is_default_bounce_speed"
+    )]
+    pub bounce_speed: f64,
     /// 初始線速度 mm/s（世界座標）。碰撞後動態物件在被喚醒的那一步
     /// 才疊加此速度，未被碰到前停在原地。
     #[serde(default, skip_serializing_if = "is_zero3")]
@@ -109,6 +133,7 @@ impl BodySetup {
             friction: default_friction(),
             restitution: 0.0,
             bounce_dir: None,
+            bounce_speed: default_bounce_speed(),
             linvel: [0.0; 3],
             angvel: [0.0; 3],
             clip: None,
@@ -208,6 +233,15 @@ fn default_dt() -> f64 {
 fn default_sample_fps() -> f64 {
     30.0
 }
+fn default_ground_enabled() -> bool {
+    true
+}
+fn is_true(b: &bool) -> bool {
+    *b
+}
+fn is_zero_f64(v: &f64) -> bool {
+    *v == 0.0
+}
 
 /// 整份物理設定。固定時間步長 `dt` 獨立於視口幀率；`sample_fps` 是
 /// 預覽／烘焙取樣率。重跑可重現的條件（引擎版本、初始姿態、速度、重力、
@@ -223,6 +257,16 @@ pub struct PhysicsSetup {
     pub dt: f64,
     #[serde(default = "default_sample_fps")]
     pub sample_fps: f64,
+    /// 地面開關（0.39.1）：開啟時模擬放一面看不見的固定地面，物件
+    /// 不會掉到地面以下。預設開；舊檔沒有此欄位也視為開，模擬結果
+    /// 因此與舊版不同（物件停在地面上，不再掉出畫面）。
+    #[serde(default = "default_ground_enabled", skip_serializing_if = "is_true")]
+    pub ground_enabled: bool,
+    /// 地面高度 mm（世界 Z，0.39.1）：預設 0＝底板格線面。物件中心
+    /// 在 0 時會被地面頂到半徑／半高處；想讓它停在原地就把高度
+    /// 設到物件底部（例如球半徑 10、中心 0，高度設 -10）。
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub ground_height: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<BodySetup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -238,6 +282,8 @@ impl Default for PhysicsSetup {
             duration: default_duration(),
             dt: default_dt(),
             sample_fps: default_sample_fps(),
+            ground_enabled: default_ground_enabled(),
+            ground_height: 0.0,
             bodies: Vec::new(),
             joints: Vec::new(),
             engine: String::new(),
@@ -270,6 +316,9 @@ impl PhysicsSetup {
         if !(self.sample_fps.is_finite() && self.sample_fps > 0.0 && self.sample_fps <= 240.0) {
             return Err("取樣幀率必須大於 0 且不超過 240".into());
         }
+        if !self.ground_height.is_finite() {
+            return Err("地面高度必須是有限數值".into());
+        }
         let mut seen: Vec<&AnimTarget> = Vec::new();
         for b in &self.bodies {
             if seen.contains(&&b.target) {
@@ -300,6 +349,9 @@ impl PhysicsSetup {
                     && d.iter().map(|v| v * v).sum::<f64>() > 1e-24)
             {
                 return Err("反彈方向必須是非零的有限向量".into());
+            }
+            if !(b.bounce_speed.is_finite() && b.bounce_speed >= 0.0) {
+                return Err("反彈速度必須是 0 或正數 mm/s".into());
             }
             if !b
                 .linvel
@@ -419,6 +471,36 @@ mod tests {
         let old = r#"{"bodies":[{"target":{"kind":"node","id":"ball"}}]}"#;
         let s: PhysicsSetup = serde_json::from_str(old).unwrap();
         assert_eq!(s.bodies[0].kind, BodyKind::Fixed);
+    }
+
+    #[test]
+    fn ground_and_bounce_speed_default_for_old_files() {
+        // 0.39.1 前的舊檔沒有地面／反彈速度欄位：地面預設開、高度 0
+        // （底板格線面）、反彈速度 600；預設值不寫出，舊版程式也能讀。
+        let old = r#"{"bodies":[{"target":{"kind":"node","id":"ball"},"kind":"wake_on_hit"}]}"#;
+        let s: PhysicsSetup = serde_json::from_str(old).unwrap();
+        assert!(s.ground_enabled);
+        assert_eq!(s.ground_height, 0.0);
+        assert_eq!(s.bodies[0].bounce_speed, DEFAULT_BOUNCE_SPEED);
+        assert!(s.validate().is_ok());
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(!text.contains("ground_"), "{text}");
+        assert!(!text.contains("bounce_speed"), "{text}");
+        // 非預設值寫出並讀回；0＝保留撞擊速度大小。
+        let mut s2 = s.clone();
+        s2.ground_enabled = false;
+        s2.ground_height = -10.0;
+        s2.bodies[0].bounce_speed = 0.0;
+        let back: PhysicsSetup =
+            serde_json::from_str(&serde_json::to_string(&s2).unwrap()).unwrap();
+        assert_eq!(back, s2);
+        // 負速度／非有限高度無效。
+        let mut bad = s.clone();
+        bad.bodies[0].bounce_speed = -1.0;
+        assert!(bad.validate().is_err());
+        bad.bodies[0].bounce_speed = 600.0;
+        bad.ground_height = f64::NAN;
+        assert!(bad.validate().is_err());
     }
 
     #[test]

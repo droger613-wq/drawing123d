@@ -330,6 +330,9 @@ fn physics_command() -> Command {
              物件角色 fixed 固定／kinematic 由動畫驅動／dynamic 動態／wake_on_hit 碰撞後動態\n\
              （先停在原地，被碰到才轉動態）；關節 hinge 鉸鏈（限位與馬達用度）或 slide 滑軌（用 mm）。\n\
              --handoff-clip 接指定段落末姿態起跑，前段移動中的固定物件延續推擠。\n\
+             地面預設開啟（高度 0＝底板格線面，物件不掉到地面以下）；--no-ground 關閉、\n\
+             --ground-height 改高度。反彈方向在被喚醒／撞地時以 bounce_speed\n\
+             （預設 600 mm/s，0＝保留撞擊速度大小）生效，寫在 setup 的 bodies 裡。\n\
              報告含由錄製動作推測的建議關節，只是候選、不會自動建立。\n\
              烘焙段落是取樣姿態動畫，重播與匯出 HTML／PNG／GLB 不需要物理引擎。")
         .arg(file_arg())
@@ -339,6 +342,8 @@ fn physics_command() -> Command {
         .arg(Arg::new("bake").long("bake").action(ArgAction::SetTrue).help("把設定與烘焙段落寫檔（需 --out 或 --in-place）"))
         .arg(Arg::new("clip_name").long("clip-name").value_name("名稱").help("烘焙段落名稱，預設「物理模擬」（同名取代）"))
         .arg(Arg::new("handoff_clip").long("handoff-clip").value_name("段落id或名稱").help("段落銜接：接該段落末姿態起跑，前段移動中的固定物件延續推擠"))
+        .arg(Arg::new("no_ground").long("no-ground").action(ArgAction::SetTrue).help("關閉地面（預設開啟、高度 0）"))
+        .arg(num_arg("ground_height", "ground-height", "覆寫地面高度 mm（同時開啟地面）"))
         .arg(Arg::new("out").long("out").value_name("檔案").help("烘焙輸出 .d123"))
         .arg(Arg::new("in_place").long("in-place").action(ArgAction::SetTrue).help("烘焙寫回原檔（先備份 .bak）"))
         .arg(force_arg())

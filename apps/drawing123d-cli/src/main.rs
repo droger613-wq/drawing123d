@@ -279,6 +279,8 @@ fn dispatch_rest(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult {
                 bake: m.get_flag("bake"),
                 clip_name: m.get_one::<String>("clip_name").cloned(),
                 handoff_clip: m.get_one::<String>("handoff_clip").cloned(),
+                no_ground: m.get_flag("no_ground"),
+                ground_height: m.get_one::<f64>("ground_height").copied(),
                 out: m.get_one::<String>("out").cloned(),
                 in_place: m.get_flag("in_place"),
                 force: m.get_flag("force"),
