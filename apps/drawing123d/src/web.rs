@@ -292,11 +292,36 @@ pub fn save_bytes(
     });
 }
 
-/// 偵測瀏覽器是否具備可用的 WebGPU API；舊設備或不支援時自動降級為 WebGL2。
+/// 網址是否帶 WebGPU opt-in 參數（?webgpu=1、?webgpu=true 或裸 ?webgpu）。
+fn webgpu_opt_in(search: &str) -> bool {
+    search.trim_start_matches('?').split('&').any(|pair| {
+        let (key, value) = match pair.split_once('=') {
+            Some((k, v)) => (k, Some(v)),
+            None => (pair, None),
+        };
+        key.eq_ignore_ascii_case("webgpu")
+            && value.is_none_or(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    })
+}
+
+/// 決定 Web 版圖形後端：預設強制 WebGL2，WebGPU 改網址參數 opt-in。
+///
+/// 為什麼預設不用 WebGPU：2026-12-21 Windows Chrome／Vivaldi 實測，兩個基本體
+/// 右鍵拖曳旋轉視角數次後分頁重載回載入畫面，疑似 Chromium WebGPU device lost／
+/// GPU process 崩潰（app 層與 viewport 每幀路徑未找到無界成長結構）。強制 WebGL2
+/// 先排除此路徑；網址加 ?webgpu=1 可回到舊行為（有可用 adapter 才啟用），
+/// 保留對照驗證與回退。舊設備或不支援 WebGPU 時同樣降級為 WebGL2。
 pub async fn detect_supported_backends() -> wgpu::Backends {
     let Some(window) = web_sys::window() else {
         return wgpu::Backends::GL;
     };
+    let search = js_get(&window, "location")
+        .and_then(|location| js_get(&location, "search"))
+        .and_then(|v| v.as_string())
+        .unwrap_or_default();
+    if !webgpu_opt_in(&search) {
+        return wgpu::Backends::GL;
+    }
     let nav = window.navigator();
     let gpu = js_sys::Reflect::get(&nav, &wasm_bindgen::JsValue::from_str("gpu")).ok();
     let has_gpu = gpu
