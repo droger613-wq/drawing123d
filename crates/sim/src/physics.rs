@@ -57,10 +57,13 @@ pub struct PhysBody {
     pub friction: f64,
     pub restitution: f64,
     /// 自訂反彈方向（世界座標，0.38.0）：`None` 沿接觸法線反彈；有值時
-    /// 步進後偵測到反彈（沿重力方向的速度分量由順重力轉為逆重力，
-    /// 或速度方向大幅反轉），就把速度改向此方向、大小保留（只作用於
-    /// 動態物件；同一物件同時吃重力與反彈）。
+    /// 被喚醒／撞到地面的那一步把速度改為此方向 × `bounce_speed`
+    /// （0.39.1），撞牆等真正反彈（速度反轉）時也改向此方向、大小
+    /// 保留（只作用於動態／碰撞後動態；同一物件同時吃重力與反彈）。
     pub bounce_dir: Option<[f64; 3]>,
+    /// 反彈速度 mm/s（0.39.1，預設 600）：被喚醒／撞地時沿
+    /// `bounce_dir` 的速度大小；0 表示保留撞擊當下的速度大小。
+    pub bounce_speed: f64,
     /// 初始線速度 mm/s、角速度 rad/s（世界座標）。碰撞後動態物件
     /// 在被喚醒的那一步才疊加，未被碰到前停在原地。
     pub linvel: [f64; 3],
@@ -81,6 +84,7 @@ impl PhysBody {
             friction: 0.5,
             restitution: 0.0,
             bounce_dir: None,
+            bounce_speed: 600.0,
             linvel: [0.0; 3],
             angvel: [0.0; 3],
             kinematic_track: Vec::new(),
@@ -129,6 +133,10 @@ pub struct PhysSettings {
     pub dt: f64,
     /// 取樣間隔秒（預覽／烘焙）；實際取樣點對齊步長整數倍。
     pub sample_dt: f64,
+    /// 地面高度 mm（世界 Z，0.39.1）：`Some(z)` 放一面看不見的固定
+    /// 地面（頂面在 z），物件不會掉到地面以下；`None` 不放地面。
+    /// 呼叫端決定預設（文件設定預設開、高度 0）。
+    pub ground_height_mm: Option<f64>,
 }
 
 impl Default for PhysSettings {
@@ -138,6 +146,7 @@ impl Default for PhysSettings {
             duration: 2.0,
             dt: 1.0 / 240.0,
             sample_dt: 1.0 / 30.0,
+            ground_height_mm: None,
         }
     }
 }
@@ -229,10 +238,15 @@ pub fn simulate(
     for (ji, j) in joints.iter().enumerate() {
         world.add_joint(ji, j, bodies, &handles)?;
     }
+    // 地面最後建立：不佔物件索引，取樣／報告只含使用者物件。
+    let ground = settings
+        .ground_height_mm
+        .map(|z| world.add_ground(z));
     let (times, poses, done_steps, woke, cancelled) = world.run(
         bodies,
         &handles,
         &colliders,
+        ground,
         &scales,
         &bounce_dirs,
         settings,
@@ -266,6 +280,17 @@ fn validate_settings(
     }
     if !(settings.sample_dt.is_finite() && settings.sample_dt > 0.0) {
         return Err("取樣間隔無效".into());
+    }
+    if settings
+        .ground_height_mm
+        .is_some_and(|z| !z.is_finite())
+    {
+        return Err("地面高度必須是有限數值".into());
+    }
+    for (i, b) in bodies.iter().enumerate() {
+        if !(b.bounce_speed.is_finite() && b.bounce_speed >= 0.0) {
+            return Err(format!("物件 {i} 的反彈速度必須是 0 或正數 mm/s"));
+        }
     }
     let steps = (settings.duration / settings.dt).round() as usize;
     if steps == 0 || steps > 2_000_000 {
@@ -425,6 +450,28 @@ impl SimWorld {
             .collider_set
             .insert_with_parent(collider, handle, &mut self.rb_set);
         Ok((handle, collider, scale))
+    }
+
+    /// 建立地面（0.39.1）：看不見的固定大平板，頂面在 `z_mm`。
+    /// 半空間碰撞體在 Rapier 不存在，用 1000×1000 m、厚 1 m 的
+    /// cuboid 代替（一般模型尺寸遠小於此）；摩擦 0.5 與物件預設
+    /// 相同，反彈係數 0（彈不彈由物件自己的反彈係數／方向決定）。
+    /// 固定剛體：碰撞後動態物件靜置在地面上不會自己醒來
+    /// （wake_contacts 只認動態／運動學／已喚醒者的接觸）。
+    fn add_ground(&mut self, z_mm: f64) -> ColliderHandle {
+        let rb = RigidBodyBuilder::fixed()
+            .position(Pose::from_parts(
+                Vector::new(0.0, 0.0, z_mm * MM - 0.5),
+                parry_quat(DQuat::IDENTITY),
+            ))
+            .build();
+        let handle = self.rb_set.insert(rb);
+        let collider = ColliderBuilder::cuboid(500.0, 500.0, 0.5)
+            .friction(0.5)
+            .restitution(0.0)
+            .build();
+        self.collider_set
+            .insert_with_parent(collider, handle, &mut self.rb_set)
     }
 
     /// 建立一個關節：錨點／軸向換到兩端物件的局部座標（初始姿態）。
@@ -614,13 +661,14 @@ impl SimWorld {
     /// 運動學物件、或已被喚醒（或正在移動）的同類物件碰到時啟用
     /// 重力並疊加初始速度；只碰固定地面／牆不喚醒，靜置不醒來。
     /// 連鎖反應在下一步生效（本步新喚醒者下一步才算喚醒者）。
+    /// 回傳本步新喚醒者（反彈方向在喚醒這一步生效，見 run）。
     fn wake_contacts(
         &mut self,
         bodies: &[PhysBody],
         handles: &[RigidBodyHandle],
         colliders: &[ColliderHandle],
         awake: &mut [bool],
-    ) {
+    ) -> Vec<bool> {
         let mut wake_now = vec![false; bodies.len()];
         for pair in self.narrow_phase.contact_pairs() {
             if !pair.has_any_active_contact() {
@@ -669,6 +717,71 @@ impl SimWorld {
                 rb.set_angvel(w, true);
             }
         }
+        wake_now
+    }
+
+    /// 喚醒／撞地改向（0.39.1）：把速度改為反彈方向 × 反彈速度。
+    /// 反彈速度為 0 時保留撞擊當下的速度大小（`impact_speed` m/s）、
+    /// 只改方向。沒有反彈方向的物件不作用。角速度不動。
+    /// 為什麼不等「真正反彈」：被推醒或反彈係數 0 撞地時速度不會
+    /// 反轉，舊的 redirect_bounces 永遠不觸發，物件只會往下掉；
+    /// 推擠速度又小、重力大，只改向不給速度也看不出反彈。
+    fn apply_bounce_launch(
+        &mut self,
+        i: usize,
+        bodies: &[PhysBody],
+        handles: &[RigidBodyHandle],
+        bounce_dirs: &[Option<Vector>],
+        impact_speed: f64,
+    ) {
+        let Some(dir) = bounce_dirs[i] else {
+            return;
+        };
+        let speed = if bodies[i].bounce_speed > 0.0 {
+            bodies[i].bounce_speed * MM
+        } else {
+            impact_speed
+        };
+        self.rb_set[handles[i]].set_linvel(
+            Vector::new(dir.x * speed, dir.y * speed, dir.z * speed),
+            true,
+        );
+    }
+
+    /// 本步新碰到地面的物件（上一步沒接觸、這一步接觸）。
+    /// 只認新接觸：靜置／滾動中持續接觸不重複觸發，免得物件在
+    /// 地面上被反覆發射。`was` 是上一步的地面接觸狀態，呼叫後更新。
+    fn ground_hits(
+        &self,
+        colliders: &[ColliderHandle],
+        ground: Option<ColliderHandle>,
+        was: &mut [bool],
+    ) -> Vec<bool> {
+        let mut now = vec![false; colliders.len()];
+        if let Some(ground) = ground {
+            for pair in self.narrow_phase.contact_pairs() {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let other = if pair.collider1 == ground {
+                    pair.collider2
+                } else if pair.collider2 == ground {
+                    pair.collider1
+                } else {
+                    continue;
+                };
+                if let Some(i) = colliders.iter().position(|c| *c == other) {
+                    now[i] = true;
+                }
+            }
+        }
+        let hits: Vec<bool> = now
+            .iter()
+            .zip(was.iter())
+            .map(|(n, w)| *n && !*w)
+            .collect();
+        was.copy_from_slice(&now);
+        hits
     }
 
     /// 固定步長步進＋取樣；取消時回已取樣的部分結果。
@@ -678,6 +791,7 @@ impl SimWorld {
         bodies: &[PhysBody],
         handles: &[RigidBodyHandle],
         colliders: &[ColliderHandle],
+        ground: Option<ColliderHandle>,
         scales: &[DVec3],
         bounce_dirs: &[Option<Vector>],
         settings: &PhysSettings,
@@ -699,6 +813,8 @@ impl SimWorld {
         let mut cancelled = false;
         let mut done_steps = 0usize;
         let mut awake = vec![false; bodies.len()];
+        // 上一步是否接觸地面（撞地改向只認新接觸，見 ground_hits）。
+        let mut ground_contact = vec![false; bodies.len()];
         for step in 1..=steps {
             if ctl.is_some_and(|c| c.cancelled()) {
                 cancelled = true;
@@ -719,7 +835,30 @@ impl SimWorld {
                 .map(|(i, d)| d.map(|_| self.rb_set[handles[i]].linvel()))
                 .collect();
             self.step(gravity, &params);
-            self.wake_contacts(bodies, handles, colliders, &mut awake);
+            // 反彈方向在喚醒／撞地這一步生效（0.39.1）：喚醒者以目前
+            // 速度大小為撞擊速度；撞地者要步進前有明顯向下速度才算
+            // 撞地（靜置被地面頂起、滾動接觸不發射），撞擊速度用
+            // 步進前速度。本步已喚醒者不重複觸發撞地改向。
+            let woke_now = self.wake_contacts(bodies, handles, colliders, &mut awake);
+            for (i, woke) in woke_now.iter().enumerate() {
+                if *woke {
+                    let v = self.rb_set[handles[i]].linvel();
+                    let impact = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+                    self.apply_bounce_launch(i, bodies, handles, bounce_dirs, impact);
+                }
+            }
+            let hits = self.ground_hits(colliders, ground, &mut ground_contact);
+            for (i, hit) in hits.iter().enumerate() {
+                if *hit
+                    && !woke_now[i]
+                    && let Some(prev) = prev_vel[i]
+                    && prev.z < -0.05
+                {
+                    let impact =
+                        (prev.x * prev.x + prev.y * prev.y + prev.z * prev.z).sqrt();
+                    self.apply_bounce_launch(i, bodies, handles, bounce_dirs, impact);
+                }
+            }
             self.redirect_bounces(handles, bounce_dirs, &prev_vel, gravity);
             done_steps = step;
             if let Some(ctl) = ctl {
@@ -1057,6 +1196,113 @@ mod tests {
         let last = r.poses.last().unwrap()[3];
         assert!(r.woke[2] && r.woke[3], "連鎖喚醒 woke={:?}", r.woke);
         assert!(last[12] > 180.0, "B 應被撞開 x={}", last[12]);
+    }
+
+    #[test]
+    fn ground_stops_falling_cube_at_configured_height() {
+        // 地面頂面 z=0：邊長 100 方塊從 z=500 掉下停在中心 z≈50；
+        // 地面高度 -200 時停在中心 z≈-150；不放地面則一直掉。
+        let run = |ground: Option<f64>| {
+            let ball = dynamic_cube(translate(0.0, 0.0, 500.0));
+            let settings = PhysSettings {
+                duration: 2.0,
+                ground_height_mm: ground,
+                ..Default::default()
+            };
+            simulate(&[ball], &[], &settings, None).unwrap()
+        };
+        let z = run(Some(0.0)).poses.last().unwrap()[0][14];
+        assert!((z - 50.0).abs() < 5.0, "停在地面上 z={z}");
+        let z = run(Some(-200.0)).poses.last().unwrap()[0][14];
+        assert!((z + 150.0).abs() < 5.0, "停在高度 -200 地面 z={z}");
+        let z = run(None).poses.last().unwrap()[0][14];
+        assert!(z < -1000.0, "沒地面一直掉 z={z}");
+    }
+
+    #[test]
+    fn wake_on_hit_resting_on_ground_stays_asleep() {
+        // 碰撞後動態靜置在地面（非固定物件地板）上：不醒來、不移動。
+        let block = wake_cube(translate(0.0, 0.0, 50.0));
+        let settings = PhysSettings {
+            duration: 1.0,
+            ground_height_mm: Some(0.0),
+            ..Default::default()
+        };
+        let r = simulate(&[block], &[], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[0];
+        assert!(!r.woke[0], "靜置在地面不應醒來");
+        assert!((last[14] - 50.0).abs() < 2.0, "z={}", last[14]);
+        assert!(last[12].abs() < 2.0, "x={}", last[12]);
+    }
+
+    #[test]
+    fn bounce_dir_launches_on_wake_with_bounce_speed() {
+        // 推板碰醒碰撞後動態方塊：喚醒那一步速度改為反彈方向 +X ×
+        // 反彈速度 600 mm/s（不等真正反彈），明顯往 +X 離開且不
+        // 掉到地面以下。無摩擦讓滑行距離只由反彈速度決定。
+        let mut pusher = PhysBody::new(
+            cube(100.0),
+            translate(-200.0, 0.0, 50.0),
+            PhysBodyKind::Kinematic,
+        );
+        pusher.kinematic_track = vec![
+            (0.0, translate(-200.0, 0.0, 50.0)),
+            (1.0, translate(200.0, 0.0, 50.0)),
+        ];
+        let mut block = wake_cube(translate(0.0, 0.0, 50.0));
+        block.friction = 0.0;
+        block.bounce_dir = Some([1.0, 0.0, 0.0]);
+        let settings = PhysSettings {
+            duration: 1.5,
+            ground_height_mm: Some(0.0),
+            ..Default::default()
+        };
+        let r = simulate(&[pusher, block], &[], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[1];
+        assert!(r.woke[1], "被推板碰到應醒來");
+        assert!(last[12] > 400.0, "喚醒即沿 +X 以 600 mm/s 離開 x={}", last[12]);
+        assert!(last[14] > 40.0, "不掉到地面以下 z={}", last[14]);
+    }
+
+    #[test]
+    fn bounce_dir_launches_on_ground_hit() {
+        // 動態方塊自由落體撞地（反彈係數 0）：撞地那一步沿反彈
+        // 方向 (1,0,1) × 600 mm/s 彈出，往 +X 飛且不穿地面。
+        let mut ball = dynamic_cube(translate(0.0, 0.0, 500.0));
+        ball.friction = 0.0;
+        ball.bounce_dir = Some([1.0, 0.0, 1.0]);
+        let settings = PhysSettings {
+            duration: 1.0,
+            ground_height_mm: Some(0.0),
+            ..Default::default()
+        };
+        let r = simulate(&[ball], &[], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[0];
+        assert!(last[12] > 200.0, "撞地沿反彈方向飛出 x={}", last[12]);
+        assert!(last[14] > 40.0, "不穿地面 z={}", last[14]);
+    }
+
+    #[test]
+    fn bounce_speed_zero_preserves_impact_speed() {
+        // 反彈速度 0：撞地只改方向、保留撞擊速度大小（從 z=500
+        // 掉下撞地速度約 2970 mm/s，遠大於預設 600），水平飛出
+        // 距離明顯大於用預設速度的情況。
+        let run = |speed: f64| {
+            let mut ball = dynamic_cube(translate(0.0, 0.0, 500.0));
+            ball.friction = 0.0;
+            ball.bounce_dir = Some([1.0, 0.0, 0.0]);
+            ball.bounce_speed = speed;
+            let settings = PhysSettings {
+                duration: 0.5,
+                ground_height_mm: Some(0.0),
+                ..Default::default()
+            };
+            simulate(&[ball], &[], &settings, None).unwrap()
+        };
+        let fast = run(0.0).poses.last().unwrap()[0][12];
+        let slow = run(600.0).poses.last().unwrap()[0][12];
+        assert!(fast > 400.0, "保留撞擊速度飛得遠 x={fast}");
+        assert!(slow < 250.0, "預設 600 mm/s 飛得近 x={slow}");
     }
 
     #[test]

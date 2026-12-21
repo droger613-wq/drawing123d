@@ -272,7 +272,9 @@ pub struct CollisionArgs {
 #[serde(deny_unknown_fields)]
 pub struct PhysicsArgs {
     pub file: String,
-    /// 完整物理設定 JSON（bodies／joints／gravity／duration／dt／sample_fps）。
+    /// 完整物理設定 JSON（bodies／joints／gravity／duration／dt／
+    /// sample_fps／ground_enabled／ground_height；bodies 含
+    /// bounce_dir／bounce_speed）。
     #[serde(default)]
     pub setup: Option<serde_json::Value>,
     /// 覆寫模擬時長（秒）。
@@ -291,6 +293,12 @@ pub struct PhysicsArgs {
     /// 固定物件延續推擠；省略從靜止姿態起跑。
     #[serde(default)]
     pub handoff_clip: Option<String>,
+    /// 關閉地面（地面預設開、高度 0＝底板格線面）。
+    #[serde(default)]
+    pub no_ground: bool,
+    /// 覆寫地面高度 mm（同時開啟地面，除非 no_ground）。
+    #[serde(default)]
+    pub ground_height: Option<f64>,
     #[serde(default)]
     pub out: Option<String>,
     #[serde(default)]

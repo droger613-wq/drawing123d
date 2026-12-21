@@ -341,7 +341,7 @@ pub fn tools_list() -> Value {
         },
         {
             "name": "physics",
-            "description": "Rigid-body physics simulation (Rapier, fixed timestep). Setup comes from the document (GUI physics panel) or the setup JSON (bodies with fixed/kinematic/dynamic/wake_on_hit roles — wake_on_hit stays put until hit by a dynamic/kinematic body, then turns dynamic; hinge/slide joints with limits and motors; hinge units degrees, slide units mm). handoff_clip starts the simulation at that clip's end pose and lets fixed bodies that were moving at the end of the clip keep pushing kinematically, so a hit in the previous clip wakes wake_on_hit bodies. Report only by default, including suggested joints inferred from recorded rotate/move actions (candidates only, never auto-applied). With bake plus out or in_place, writes the setup and a baked sampled-pose animation clip that replays and exports without the physics engine.",
+            "description": "Rigid-body physics simulation (Rapier, fixed timestep). Setup comes from the document (GUI physics panel) or the setup JSON (bodies with fixed/kinematic/dynamic/wake_on_hit roles — wake_on_hit stays put until hit by a dynamic/kinematic body, then turns dynamic; hinge/slide joints with limits and motors; hinge units degrees, slide units mm). A ground plane is on by default (setup ground_enabled, ground_height in mm, default 0 = base grid) so bodies do not fall below it; no_ground turns it off and ground_height overrides its height. A body's bounce_dir takes effect when it wakes or hits the ground, at bounce_speed mm/s (default 600, 0 keeps the impact speed). handoff_clip starts the simulation at that clip's end pose and lets fixed bodies that were moving at the end of the clip keep pushing kinematically, so a hit in the previous clip wakes wake_on_hit bodies. Report only by default, including suggested joints inferred from recorded rotate/move actions (candidates only, never auto-applied). With bake plus out or in_place, writes the setup and a baked sampled-pose animation clip that replays and exports without the physics engine.",
             "inputSchema": schema(json!({
                 "file": s(FILE),
                 "setup": { "type": "object", "description": "Full physics setup JSON overriding the document setup" },
@@ -350,6 +350,8 @@ pub fn tools_list() -> Value {
                 "bake": b("Write setup and baked clip (needs out or in_place)"),
                 "clip_name": s("Baked clip name, default 物理模擬; same-name clip is replaced"),
                 "handoff_clip": s("Clip id or name to hand off from: start at its end pose, fixed bodies moving at its end keep pushing"),
+                "no_ground": b("Turn the ground plane off (on by default at height 0)"),
+                "ground_height": num("Override ground height in mm (also turns the ground on)"),
                 "out": s("Output .d123 path when baking"),
                 "in_place": b("Bake into the input file (keeps a .bak)"),
                 "force": b(FORCE),

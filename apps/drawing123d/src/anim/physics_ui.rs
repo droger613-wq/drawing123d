@@ -11,11 +11,14 @@ use ui_kit::{LIGHT_CAD, num_field_value};
 impl AnimCtx<'_> {
     /// 物理模擬（0.38.0 簡化）：只做重力掉落與碰撞反彈。面板參數僅
     /// 模擬時間（秒）、重力百分比（100%＝地球重力 9810 mm/s²，可超過
-    /// 100、範圍 0..=500）、反彈係數（0..=1）；摩擦固定 0.5、密度固定
+    /// 100、範圍 0..=500）、反彈係數（0..=1）、地面開關與高度
+    /// （0.39.1，預設開、高度 0＝底板格線面）；摩擦固定 0.5、密度固定
     /// 1000 kg/m³，都不顯示。物件分固定／動態／碰撞後動態，同一物件
     /// 同時吃重力與反彈；碰撞後動態先停在原地，被碰到才轉動態。
     /// 動態／碰撞後動態物件可另設反彈方向（箭頭＋三軸環，見
-    /// `physics_bounce_overlay_ui`）。關節／運動學底層保留給舊檔與
+    /// `physics_bounce_overlay_ui`）與反彈速度（預設 600 mm/s，
+    /// 被喚醒／撞地時沿方向以此速度彈出，0＝保留撞擊速度大小）。
+    /// 關節／運動學底層保留給舊檔與
     /// CLI／MCP，GUI 不提供（鉸鏈滑軌用移動旋轉錄製即可）。
     /// 設定寫入文件（單筆 Undo）；預覽段落只在記憶體，烘焙才存成段落。
     // 參數欄單擊可輸入、即時寫入文件（單筆 Undo）；
@@ -44,9 +47,10 @@ impl AnimCtx<'_> {
         let mut kind_change: Option<(AnimTarget, BodyKind)> = None;
         let mut bounce_toggle: Option<AnimTarget> = None;
         let mut bounce_clear: Option<AnimTarget> = None;
-        self.physics_rows_ui(ui, &rows, &mut kind_change, &mut bounce_toggle, &mut bounce_clear);
+        let mut bounce_speed_change: Option<(AnimTarget, f64)> = None;
+        self.physics_rows_ui(ui, &rows, &mut kind_change, &mut bounce_toggle, &mut bounce_clear, &mut bounce_speed_change);
         let start = self.physics_run_ui(ui);
-        self.physics_apply_panel(new_setup, kind_change, bounce_toggle, bounce_clear, start, shown_restitution, setup);
+        self.physics_apply_panel(new_setup, kind_change, bounce_toggle, bounce_clear, bounce_speed_change, start, shown_restitution, setup);
     }
 
     /// 收背景模擬結果：成功套用、失敗顯示錯誤、斷線清狀態。
@@ -124,15 +128,43 @@ impl AnimCtx<'_> {
                 }
             }
         });
+        // 地面（0.39.1）：開關＋高度常駐可見（舊入口不藏）。高度
+        // 0＝底板格線面；物件中心在 0 時會被頂到半徑／半高處，
+        // 想停在原地就把高度設到物件底部。關閉地面時高度欄仍可
+        // 編輯（值保留，重新開啟即生效）。
+        ui.horizontal_wrapped(|ui| {
+            let mut ground_enabled = setup.ground_enabled;
+            let ground_label = self.tr("panel.anim.physics_ground").to_owned();
+            if ui.checkbox(&mut ground_enabled, ground_label).changed() {
+                let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
+                s2.ground_enabled = ground_enabled;
+                *new_setup = Some(s2);
+            }
+            ui.label(self.tr("panel.anim.physics_ground_height"));
+            let (committed, _) = num_field_value(
+                ui,
+                "physics_ground_height",
+                setup.ground_height,
+                -100000.0..=100000.0,
+                1,
+                "mm",
+                72.0,
+            );
+            if let Some(height) = committed && (height - setup.ground_height).abs() > 1e-9 {
+                let mut s2 = new_setup.take().unwrap_or_else(|| setup.clone());
+                s2.ground_height = height;
+                *new_setup = Some(s2);
+            }
+        });
     }
 
     /// 物件角色列資料（攤平去重）；編輯中的反彈方向物件失效時收起 overlay。
-    fn physics_body_rows(&mut self, setup: &geom::physics::PhysicsSetup) -> Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>)> {
+    fn physics_body_rows(&mut self, setup: &geom::physics::PhysicsSetup) -> Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>, f64)> {
         // 物件角色列表（攤平實體去重複目標）：固定／動態／碰撞後動態。
         // 舊檔的運動學物件照原設定模擬、面板只顯示其名稱供改回其他
         // 角色，不再提供選項；關節同理只保留在底層設定。
         let scene = self.doc().anim_scene();
-        let mut rows: Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>)> = Vec::new();
+        let mut rows: Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>, f64)> = Vec::new();
         for flat in self.doc().flatten(false) {
             let target = match flat.instance_id {
                 Some(inst) => scene
@@ -149,11 +181,14 @@ impl AnimCtx<'_> {
             let body = setup.body(&target);
             let kind = body.map(|b| b.kind).unwrap_or_default();
             let bounce_dir = body.and_then(|b| b.bounce_dir);
-            rows.push((target, flat.name.clone().into_owned(), kind, bounce_dir));
+            let bounce_speed = body
+                .map(|b| b.bounce_speed)
+                .unwrap_or(geom::physics::DEFAULT_BOUNCE_SPEED);
+            rows.push((target, flat.name.clone().into_owned(), kind, bounce_dir, bounce_speed));
         }
         // 編輯中的反彈方向物件已改成固定／被刪：收起 overlay。
         if let Some(edit) = &self.state.physics_bounce_edit
-            && !rows.iter().any(|(t, _, k, _)| {
+            && !rows.iter().any(|(t, _, k, _, _)| {
                 t == edit && matches!(k, BodyKind::Dynamic | BodyKind::WakeOnHit)
             })
         {
@@ -164,8 +199,9 @@ impl AnimCtx<'_> {
     }
 
     /// 每件的固定/動態/碰撞後動態下拉與反彈方向入口；修改只收集、迴圈後套用。
-    fn physics_rows_ui(&mut self, ui: &mut Ui, rows: &[(AnimTarget, String, BodyKind, Option<[f64; 3]>)],
-        kind_change: &mut Option<(AnimTarget, BodyKind)>, bounce_toggle: &mut Option<AnimTarget>, bounce_clear: &mut Option<AnimTarget>) {
+    fn physics_rows_ui(&mut self, ui: &mut Ui, rows: &[(AnimTarget, String, BodyKind, Option<[f64; 3]>, f64)],
+        kind_change: &mut Option<(AnimTarget, BodyKind)>, bounce_toggle: &mut Option<AnimTarget>, bounce_clear: &mut Option<AnimTarget>,
+        bounce_speed_change: &mut Option<(AnimTarget, f64)>) {
         let kind_labels: Vec<(BodyKind, String)> = [
             (BodyKind::Fixed, "panel.anim.physics_fixed"),
             (BodyKind::Dynamic, "panel.anim.physics_dynamic"),
@@ -176,8 +212,9 @@ impl AnimCtx<'_> {
         .collect();
         let bounce_label = self.tr("panel.anim.physics_bounce_dir").to_owned();
         let bounce_clear_label = self.tr("panel.anim.physics_bounce_clear").to_owned();
+        let bounce_speed_label = self.tr("panel.anim.physics_bounce_speed").to_owned();
         let kinematic_label = self.tr("panel.anim.physics_kinematic").to_owned();
-        for (i, (target, name, kind, bounce_dir)) in rows.iter().enumerate() {
+        for (i, (target, name, kind, bounce_dir, bounce_speed)) in rows.iter().enumerate() {
             ui.horizontal_wrapped(|ui| {
                 ui.label(name);
                 let mut k = *kind;
@@ -218,6 +255,23 @@ impl AnimCtx<'_> {
                         );
                         if ui.small_button(bounce_clear_label.as_str()).clicked() {
                             *bounce_clear = Some(target.clone());
+                        }
+                        // 反彈速度（0.39.1）：被喚醒／撞地時沿方向的
+                        // 速度，預設 600 mm/s；0＝保留撞擊速度大小。
+                        ui.label(bounce_speed_label.as_str());
+                        let (committed, _) = num_field_value(
+                            ui,
+                            ("physics_bounce_speed", i),
+                            *bounce_speed,
+                            0.0..=20000.0,
+                            0,
+                            "mm/s",
+                            72.0,
+                        );
+                        if let Some(speed) = committed
+                            && (speed - bounce_speed).abs() > 1e-9
+                        {
+                            *bounce_speed_change = Some((target.clone(), speed));
                         }
                     }
                 }
@@ -307,7 +361,8 @@ impl AnimCtx<'_> {
 
     /// 套用面板收集的修改（每項一筆 Undo），最後依模式啟動模擬。
     fn physics_apply_panel(&mut self, new_setup: Option<geom::physics::PhysicsSetup>, kind_change: Option<(AnimTarget, BodyKind)>,
-        bounce_toggle: Option<AnimTarget>, bounce_clear: Option<AnimTarget>, start: Option<u8>, shown_restitution: f64, setup: geom::physics::PhysicsSetup) {
+        bounce_toggle: Option<AnimTarget>, bounce_clear: Option<AnimTarget>, bounce_speed_change: Option<(AnimTarget, f64)>,
+        start: Option<u8>, shown_restitution: f64, setup: geom::physics::PhysicsSetup) {
         // 套用收集到的修改（每項一筆 Undo）。出口佇列化後文件快照
         // 還沒更新，用 current 累積每筆 SetPhysics 後的設定，
         // 後續修改與啟動模擬讀累積值，同原 exec 後重讀文件。
@@ -351,6 +406,14 @@ impl AnimCtx<'_> {
             current = s2.clone();
             self.queue_exec(Command::SetPhysics { setup: s2 });
         }
+        if let Some((target, speed)) = bounce_speed_change {
+            let mut s2 = current.clone();
+            if let Some(b) = s2.bodies.iter_mut().find(|b| b.target == target) {
+                b.bounce_speed = speed;
+            }
+            current = s2.clone();
+            self.queue_exec(Command::SetPhysics { setup: s2 });
+        }
         if let Some(mode) = start {
             self.anim_physics_start(mode, current);
         }
@@ -383,6 +446,9 @@ impl AnimCtx<'_> {
             } else {
                 self.anim_clip().map(|c| c.id)
             },
+            // 地面設定直接用文件設定（面板開關／高度已寫入 setup）。
+            no_ground: false,
+            ground_height: None,
             control: Some(ctl),
         };
         let doc = self.doc().clone();
@@ -626,8 +692,9 @@ impl AnimCtx<'_> {
                 .map(|(axis, _)| axis)
         });
         let dragging_axis = self.state.physics_bounce_ring_drag.map(|(axis, _, _)| axis);
-        // 畫箭頭、中心原點與物件名。
-        let color = Color32::from_rgb(0xD9, 0x3A, 0x2B);
+        // 畫箭頭、中心原點與物件名。橘黃色（0.39.1）：與紅 X 環
+        // 區分，使用者一眼看出哪支是反彈方向箭頭。
+        let color = Color32::from_rgb(0xF5, 0x9E, 0x0B);
         painter.arrow(a, b - a, egui::Stroke::new(3.5, color));
         painter.circle_filled(a, 7.0, color);
         painter.circle_stroke(a, 7.0, egui::Stroke::new(1.5, Color32::WHITE));

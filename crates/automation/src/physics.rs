@@ -10,7 +10,10 @@
 //! 只提供重力掉落＋碰撞反彈（含每物件的自訂反彈方向 `bounce_dir`，
 //! 經 setup 傳給 sim）；運動學／關節保留給舊檔與 CLI／MCP。
 //! 物件角色含「碰撞後動態」（`wake_on_hit`）：先停在原地，被碰到才
-//! 轉動態。給 `handoff_clip` 時模擬接該段落的末姿態起跑，前段正在
+//! 轉動態。地面預設開啟（`ground_enabled`，高度 `ground_height`
+//! 預設 0＝底板格線面），物件不會掉到地面以下；反彈方向在被喚醒／
+//! 撞地時以 `bounce_speed`（預設 600 mm/s，0＝保留撞擊速度大小）
+//! 生效。給 `handoff_clip` 時模擬接該段落的末姿態起跑，前段正在
 //! 移動的固定物件延續其接近速度作運動學推擠（衰減跟隨，見
 //! `apply_handoff`），這樣「前段撞到、後段物理反應」接得起來。
 
@@ -51,6 +54,10 @@ pub struct PhysicsOptions {
     /// 的固定物件延續推擠。GUI「加入段落／預覽」傳目前段落；
     /// `None` 從模型靜止姿態起跑（舊行為）。
     pub handoff_clip: Option<String>,
+    /// 關閉地面（覆寫文件設定；CLI `--no-ground`／MCP `no_ground`）。
+    pub no_ground: bool,
+    /// 覆寫地面高度 mm（同時開啟地面，除非 `no_ground`）。
+    pub ground_height: Option<f64>,
     pub control: Option<Arc<sim::Control>>,
 }
 
@@ -96,6 +103,8 @@ impl Api {
             density: a.density,
             clip_name: a.clip_name.clone(),
             handoff_clip: a.handoff_clip.clone(),
+            no_ground: a.no_ground,
+            ground_height: a.ground_height,
             control: None,
         };
         let outcome = simulate_doc(&loaded.session.doc, &mut self.kernel, &opts)?;
@@ -153,6 +162,7 @@ struct BodyMeta {
     density: Option<f64>,
     mass: Option<f64>,
     bounce_dir: Option<[f64; 3]>,
+    bounce_speed: f64,
     /// 段落銜接的推擠者（前段移動中的固定物件）：模擬時是運動學，
     /// 烘焙時也要寫入取樣軌，播放才看得到它延續推擠。
     pusher: bool,
@@ -320,6 +330,7 @@ pub fn simulate_doc<K: GeometryKernel>(
         duration: setup.duration,
         dt: setup.dt,
         sample_dt: 1.0 / setup.sample_fps,
+        ground_height_mm: setup.ground_enabled.then_some(setup.ground_height),
     };
     let result = simulate(&bodies, &joints, &settings, opts.control.as_deref())
         .map_err(|e| ApiError::new(Code::Usage, e).with_field("setup"))?;
@@ -362,6 +373,13 @@ fn validate_setup(
     let mut setup = opts.setup.clone().unwrap_or_else(|| doc.physics.clone());
     if let Some(d) = opts.duration {
         setup.duration = d;
+    }
+    if let Some(h) = opts.ground_height {
+        setup.ground_height = h;
+        setup.ground_enabled = true;
+    }
+    if opts.no_ground {
+        setup.ground_enabled = false;
     }
     setup
         .validate()
@@ -485,6 +503,7 @@ fn build_bodies<K: GeometryKernel>(
             body.friction = bs.friction;
             body.restitution = bs.restitution;
             body.bounce_dir = bs.bounce_dir;
+            body.bounce_speed = bs.bounce_speed;
             body.linvel = bs.linvel;
             body.angvel = bs.angvel;
         }
@@ -500,6 +519,9 @@ fn build_bodies<K: GeometryKernel>(
             density,
             mass,
             bounce_dir: bs.and_then(|b| b.bounce_dir),
+            bounce_speed: bs
+                .map(|b| b.bounce_speed)
+                .unwrap_or(geom::physics::DEFAULT_BOUNCE_SPEED),
             pusher: false,
         });
     }
@@ -752,6 +774,8 @@ fn physics_report(
         "duration": setup.duration,
         "dt": setup.dt,
         "sample_fps": setup.sample_fps,
+        "ground_enabled": setup.ground_enabled,
+        "ground_height": setup.ground_height,
         "steps": result.steps,
         "cancelled": result.cancelled,
         "times": result.times,
@@ -763,6 +787,7 @@ fn physics_report(
             "density": m.density,
             "mass_kg": m.mass.or_else(|| m.density.map(|d| d * m.volume_mm3 * 1e-9)),
             "bounce_dir": m.bounce_dir,
+            "bounce_speed": m.bounce_speed,
             "woke": result.woke.get(i).copied().unwrap_or(false),
             "pusher": m.pusher,
         })).collect::<Vec<_>>(),
@@ -944,6 +969,8 @@ mod tests {
         let mut setup = setup_for(&doc, &[BodyKind::Dynamic]);
         setup.gravity = [9810.0, 0.0, 0.0];
         setup.duration = 2.0;
+        // 抽屜中心在 z=0、地面預設開會摩擦拖住滑軌；本測試只驗滑軌。
+        setup.ground_enabled = false;
         setup.joints.push(JointSetup {
             id: "j1".into(),
             name: "slide".into(),
@@ -977,13 +1004,14 @@ mod tests {
     #[test]
     fn wake_on_hit_with_handoff_pushes_ball_away() {
         // motion5 形狀：方塊前段 ease_in_out 移動 32 mm 撞到球，
-        // 球設碰撞後動態。沒銜接時球停在原地不醒；銜接前段末姿態
-        // ＋方塊延續推擠後，球被撞醒並往 +X 離開、受重力掉落。
+        // 球設碰撞後動態、反彈方向 +X。沒銜接時球停在原地不醒；
+        // 銜接前段末姿態＋方塊延續推擠後，球被撞醒並沿反彈方向
+        // 以反彈速度往 +X 離開，停在地面上不掉下去（0.39.1）。
         let (mut api, doc, _file) = doc_with(
             "physics-wake-handoff",
             &[
                 json!({"op":"add_prim","kind":"box","params":{"w":20,"d":20,"h":20},"pos":[69,58,0],"as":"box"}),
-                json!({"op":"add_prim","kind":"sphere","params":{"r":10},"pos":[120,60,-10],"as":"ball"}),
+                json!({"op":"add_prim","kind":"sphere","params":{"r":10},"pos":[120,60,10],"as":"ball"}),
                 json!({"op":"anim_clip_add","name":"動畫 1","as":"c"}),
                 json!({"op":"anim_action_add","clip_id":"$c","targets":[{"id":"$box"}],
                     "motion":{"type":"move","delta":[32,0,0]},"duration":1.0,"easing":"ease_in_out"}),
@@ -1020,15 +1048,60 @@ mod tests {
         .unwrap();
         assert_eq!(out.report["bodies"][1]["woke"], json!(true));
         assert_eq!(out.report["bodies"][0]["pusher"], json!(true));
+        assert_eq!(out.report["ground_enabled"], json!(true));
+        assert_eq!(out.report["bodies"][1]["bounce_speed"], json!(600.0));
         let pos = &out.report["final_poses"][1]["translation"];
         let (x, z) = (pos[0].as_f64().unwrap(), pos[2].as_f64().unwrap());
-        assert!(x > 124.0, "球應被撞往 +X 離開 x={x}");
-        assert!(z < -50.0, "喚醒後受重力掉落 z={z}");
+        assert!(x > 200.0, "喚醒即沿反彈方向 +X 離開 x={x}");
+        assert!(z > -5.0 && z < 25.0, "停在地面上不掉下去 z={z}");
         // 烘焙軌含推擠方塊與球，播放看得到延續推擠。
         let ActionKind::Sampled { tracks } = &out.clip.actions[0].kind else {
             panic!("應烘焙成取樣段落");
         };
         assert_eq!(tracks.len(), 2);
+    }
+
+    #[test]
+    fn ground_on_by_default_and_no_ground_override() {
+        // 沒有固定地板物件：地面預設開（高度 0），方塊停在地面上；
+        // no_ground 覆寫後一直掉。報告含地面設定。
+        let (mut api, doc, _file) = doc_with(
+            "physics-ground",
+            &[
+                json!({"op":"add_prim","kind":"box","params":{"w":50,"d":50,"h":50},"pos":[0,0,200],"as":"cube"}),
+            ],
+        );
+        let setup = setup_for(&doc, &[BodyKind::Dynamic]);
+        let out = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let z = out.report["final_poses"][0]["translation"][2]
+            .as_f64()
+            .unwrap();
+        assert!((z - 25.0).abs() < 5.0, "停在地面上 z={z}");
+        assert_eq!(out.report["ground_enabled"], json!(true));
+        assert_eq!(out.report["ground_height"], json!(0.0));
+        let out = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup),
+                no_ground: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let z = out.report["final_poses"][0]["translation"][2]
+            .as_f64()
+            .unwrap();
+        assert!(z < -500.0, "關地面一直掉 z={z}");
+        assert_eq!(out.report["ground_enabled"], json!(false));
     }
 
     #[test]
@@ -1051,6 +1124,8 @@ mod tests {
                 bake: true,
                 clip_name: Some("物理模擬".into()),
                 handoff_clip: None,
+                no_ground: false,
+                ground_height: None,
                 out: Some(out_file.display().to_string()),
                 in_place: false,
                 force: true,
