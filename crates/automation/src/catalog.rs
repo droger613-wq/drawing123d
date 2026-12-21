@@ -1183,12 +1183,12 @@ mod tests {
         }
     }
 
-    /// 從 `ops/mod.rs` 原始碼解析 `Op` enum 的變體與欄位（防脫節守門）：
+    /// 從 `ops/op.rs` 原始碼解析 `Op` enum 的變體與欄位（防脫節守門）：
     /// 新增／改名變體或欄位但忘了更新說明表，CI 直接爆。
     /// 解析規則對應目前寫法：變體在 4 空格縮排、欄位在 8 空格縮排或同行
     /// `{ a: T, b: U }`；`#[serde(...)]` 屬性行跳過。
     fn op_enum_fields() -> std::collections::BTreeMap<String, BTreeSet<String>> {
-        parse_op_enum_fields(include_str!("ops/mod.rs"))
+        parse_op_enum_fields(include_str!("ops/op.rs"))
     }
 
     fn parse_op_enum_fields(src: &str) -> std::collections::BTreeMap<String, BTreeSet<String>> {
@@ -1257,7 +1257,7 @@ mod tests {
     #[test]
     fn op_enum_解析容忍_crlf_換行() {
         // Windows CRLF checkout 回歸測試：同一份原始碼換成 CRLF 後解析結果不變。
-        let lf = include_str!("ops/mod.rs").replace("\r\n", "\n");
+        let lf = include_str!("ops/op.rs").replace("\r\n", "\n");
         let crlf = lf.replace('\n', "\r\n");
         assert_eq!(parse_op_enum_fields(&crlf), parse_op_enum_fields(&lf));
     }
