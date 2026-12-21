@@ -20,9 +20,10 @@ use crate::import2d_ctrl::{Import2dCore, Import2dCtx, Import2dExit};
 use crate::inspector::SketchQuickAction;
 use crate::library_panel::DefView;
 use crate::project_files::{
-    DocumentAction, ProjectFilesCore, ProjectFilesCtx, ProjectFilesExit, UnsavedChoice,
-    UnsavedPrompt,
+    DocumentAction, ProjectFilesCore, ProjectFilesCtx, ProjectFilesExit, UnsavedPrompt,
 };
+#[cfg(test)]
+use crate::project_files::UnsavedChoice;
 
 impl App {
     // ---------- dock 停靠面板 ----------
@@ -386,6 +387,7 @@ impl App {
             let mut ctx = ProjectFilesCtx {
                 prompt: &mut self.unsaved_prompt,
                 save_name_dialog: &mut self.save_name_dialog,
+                #[cfg(target_arch = "wasm32")]
                 pending_after_save: &mut self.pending_after_save,
                 current_file: &mut self.current_file,
                 close_confirmed: &mut self.close_confirmed,
@@ -396,8 +398,10 @@ impl App {
         }
         for exit in exits {
             match exit {
+                #[cfg(target_arch = "wasm32")]
                 ProjectFilesExit::SetOk(msg) => self.set_ok(msg),
                 ProjectFilesExit::SetErr(msg) => self.set_err(msg),
+                #[cfg(target_arch = "wasm32")]
                 ProjectFilesExit::SetDirty(dirty) => self.set_dirty(dirty),
                 ProjectFilesExit::RunAction(action) => self.run_document_action(action, egui_ctx),
                 ProjectFilesExit::SaveThen { save_as, action, focus_save } => {
@@ -451,6 +455,7 @@ impl App {
         self.with_project_files_ctx(ctx, |c| c.guard_window_close(ctx));
     }
 
+    #[cfg(test)]
     pub(crate) fn answer_unsaved_prompt(&mut self, choice: UnsavedChoice, ctx: &egui::Context) {
         self.with_project_files_ctx(ctx, |c| c.answer_unsaved_prompt(choice, ctx));
     }
@@ -460,6 +465,7 @@ impl App {
     }
 
     /// WASM 存檔／匯出完成（picker 寫入或命名對話框下載）。
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn web_save_finished(
         &mut self,
         name: String,
@@ -471,6 +477,7 @@ impl App {
     }
 
     /// WASM 儲存視窗／命名對話框取消：未存提示的待辦動作還原成提示。
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn web_save_cancelled(&mut self, project: bool, ctx: &egui::Context) {
         self.with_project_files_ctx(ctx, |c| c.web_save_cancelled(project));
     }

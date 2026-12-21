@@ -50,6 +50,7 @@ impl<'a> ProjectFilesCore<'a> {
         self.i18n.t(key)
     }
 
+    #[cfg(target_arch = "wasm32")]
     fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
         self.i18n.t_args(key, args)
     }
@@ -60,8 +61,10 @@ impl<'a> ProjectFilesCore<'a> {
 // 存檔結果決定未存提示還原或接續動作，且 WASM 存檔是非同步的
 // （pending_after_save 接續），這段交易邏輯留在 adapter 同步執行。
 pub(crate) enum ProjectFilesExit {
+    #[cfg(target_arch = "wasm32")]
     SetOk(String),
     SetErr(String),
+    #[cfg(target_arch = "wasm32")]
     SetDirty(bool),
     RunAction(DocumentAction),
     SaveThen { save_as: bool, action: DocumentAction, focus_save: bool },
@@ -72,6 +75,7 @@ pub(crate) enum ProjectFilesExit {
 pub(crate) struct ProjectFilesCtx<'a> {
     pub(crate) prompt: &'a mut Option<UnsavedPrompt>,
     pub(crate) save_name_dialog: &'a mut Option<SaveNameDialog>,
+    #[cfg(target_arch = "wasm32")]
     pub(crate) pending_after_save: &'a mut Option<DocumentAction>,
     pub(crate) current_file: &'a mut Option<PathBuf>,
     pub(crate) close_confirmed: &'a mut bool,
@@ -199,6 +203,7 @@ impl ProjectFilesCtx<'_> {
         }
     }
     /// WASM 存檔／匯出完成（picker 寫入或命名對話框下載）。
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn web_save_finished(
         &mut self,
         name: String,
@@ -219,6 +224,7 @@ impl ProjectFilesCtx<'_> {
     }
 
     /// WASM 儲存視窗／命名對話框取消：未存提示的待辦動作還原成提示。
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn web_save_cancelled(&mut self, project: bool) {
         self.exits.push(ProjectFilesExit::SetOk(self.core.tr("msg.file.save_cancelled").to_owned()));
         if project && let Some(action) = self.pending_after_save.take() {

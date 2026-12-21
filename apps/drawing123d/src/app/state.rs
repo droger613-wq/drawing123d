@@ -692,6 +692,7 @@ impl App {
     }
 
     /// 標記未存檔狀態（存檔成功清掉、開檔修正 id 時設起）。
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn set_dirty(&mut self, dirty: bool) {
         self.session.dirty = dirty;
     }
