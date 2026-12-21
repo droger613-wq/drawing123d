@@ -143,6 +143,23 @@ impl App {
         self.with_anim_ctx(|ctx| ctx.anim_timeline_ui(ui));
     }
 
+    /// 底部寬版時間軸：選到段落且非錄製中就顯示（可收起成標題列），
+    /// 在左右停靠面板之前加入，寬度跨整個視窗下方。
+    pub(crate) fn anim_timeline_panel_ui(&mut self, ui: &mut Ui) {
+        if self.anim.clip.is_none() || self.anim.rec.is_some() {
+            return;
+        }
+        egui::Panel::bottom("anim_timeline_panel")
+            .frame(
+                egui::Frame::NONE
+                    .fill(ui_kit::LIGHT_CAD.panel_bg)
+                    .inner_margin(egui::Margin::symmetric(10, 6)),
+            )
+            .show(ui, |ui| {
+                self.with_anim_ctx(|ctx| ctx.anim_timeline_panel_ui(ui));
+            });
+    }
+
     pub(crate) fn anim_path_ui(&mut self, ui: &mut Ui) {
         self.with_anim_ctx(|ctx| ctx.anim_path_ui(ui));
     }

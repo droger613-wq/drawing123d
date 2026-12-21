@@ -4,7 +4,9 @@
 //! 所以 CLI／MCP 與桌面、網頁版的行為與存檔一致，每次確認都是一個復原步驟。
 //! 數值欄位單擊即可輸入（ui-kit `num_field_value`），確認才寫回文件。
 //! 本模組只放子模組宣告與跨檔共用的小工具；面板本體在 `panel`，
-//! 時間軸在 `timeline`，碰撞／物理／爆炸／路徑分別在同名子模組。
+//! 時間軸在 `timeline`（右側窄版＋共用片段模型）與
+//! `timeline_panel`（底部寬版拖曳編輯），碰撞／物理／爆炸／路徑
+//! 分別在同名子模組。
 
 // 邊界：panel 是段落列表本體，timeline/collision/physics/explode/path 各管一個工具區；
 // 跨檔共用只放這裡的 WARN 與幾何小函式，其餘狀態都在 App/文件裡。
@@ -14,6 +16,7 @@ mod panel;
 mod physics_ui;
 pub(crate) mod path_ui;
 mod timeline;
+mod timeline_panel;
 
 use doc::Doc;
 use eframe::egui::{self, Color32};
@@ -28,6 +31,7 @@ use crate::anim_ctrl::AnimState;
 
 pub(crate) use explode_ui::ExplodeToolAct;
 pub(crate) use panel::anim_selection_targets_for;
+pub(crate) use timeline::TimelineDrag;
 
 /// anim UI 的唯讀 core：文件、選取、語系、鏡頭與顯示輔助資料。
 /// adapter 每段 UI 前組好快照參照，anim 模組不直接碰 App 其他欄位。

@@ -301,6 +301,23 @@ pub fn action_edit(doc: &Doc, e: ActionEdit<'_>) -> Result<Command, ApiError> {
             return Err(ApiError::new(Code::Op, "合併動作的時長由子動作決定").with_field("duration"));
         }
         check_duration(d)?;
+        // 物理烘焙取樣軌：改時長是拉伸取樣資料，鍵時刻同比例縮放，
+        // 否則求值用 p*duration 查原鍵時刻會提早結束或夾在末鍵。
+        // 同時換 motion 時新軌已照新時長製作，不縮放。
+        if e.motion.is_none()
+            && a.duration.is_finite()
+            && a.duration > 0.0
+            && let ActionKind::Sampled { tracks } = &mut a.kind
+        {
+            let k = d / a.duration;
+            for tr in tracks {
+                for key in &mut tr.keys {
+                    if key.t.is_finite() {
+                        key.t *= k;
+                    }
+                }
+            }
+        }
         a.duration = d;
     }
     if let Some(st) = e.start {
@@ -1547,5 +1564,69 @@ mod tests {
         let c = &clip_list(&dir)["clips"][0];
         assert_eq!(c["actions"].as_array().unwrap().len(), 1);
         assert_eq!(c["duration"], 1.0);
+    }
+
+    #[test]
+    fn 物理烘焙改時長拉伸取樣鍵_不重新模擬() {
+        use super::{action_edit, ActionEdit};
+        use geom::anim::{ActionKind, AnimAction, AnimClip, AnimTarget, Easing, RefFrame,
+            SampledKey, SampledTrack, StartRule};
+        let target = AnimTarget::node("s_1");
+        let key = |t: f64| SampledKey {
+            t,
+            world: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        };
+        let mut doc = doc::Doc::default();
+        doc.anim_clips.push(AnimClip {
+            id: "clip_1".into(),
+            name: "烘焙".into(),
+            actions: vec![AnimAction {
+                id: "act_1".into(),
+                name: String::new(),
+                targets: vec![target.clone()],
+                frame: RefFrame::Parent,
+                kind: ActionKind::Sampled {
+                    tracks: vec![SampledTrack {
+                        target,
+                        keys: vec![key(0.0), key(1.0), key(2.0)],
+                    }],
+                },
+                duration: 2.0,
+                start: StartRule::AfterPrevious,
+                delay: 0.0,
+                easing: Easing::Linear,
+                disabled: false,
+                reversed: false,
+            }],
+            start_poses: Vec::new(),
+            play: Default::default(),
+        });
+        let cmd = action_edit(
+            &doc,
+            ActionEdit {
+                clip_id: "clip_1",
+                action_id: "act_1",
+                name: None,
+                targets: None,
+                motion: None,
+                frame: None,
+                duration: Some(3.0),
+                start: None,
+                delay: None,
+                easing: None,
+                reversed: None,
+                disabled: None,
+            },
+        )
+        .unwrap();
+        let session::Command::UpsertAnimClip { clip } = cmd else {
+            panic!("應為 UpsertAnimClip");
+        };
+        assert_eq!(clip.actions[0].duration, 3.0);
+        let ActionKind::Sampled { tracks } = &clip.actions[0].kind else {
+            panic!("應為 Sampled");
+        };
+        let times: Vec<f64> = tracks[0].keys.iter().map(|k| k.t).collect();
+        assert_eq!(times, vec![0.0, 1.5, 3.0]);
     }
 }

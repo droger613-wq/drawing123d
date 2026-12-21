@@ -848,7 +848,7 @@ pub const OPS: &[OpDoc] = &[
             p("targets", "[object]", false, "新的目標清單：{id} 或 {assembly_id, instance_id}"),
             p("motion", "object", false, "新的動作內容，格式同 anim_action_add 的 motion"),
             p("frame", "string", false, "parent、local、world").values(&["parent", "local", "world"]),
-            p("duration", "f64", false, "時長（秒，須大於 0）"),
+            p("duration", "f64", false, "時長（秒，須大於 0）；物理烘焙片段改時長是拉伸取樣資料，不重新模擬"),
             p("start", "string", false, "after_previous、with_previous").values(&["after_previous", "with_previous"]),
             p("delay", "f64", false, "延遲（秒，須大於等於 0）"),
             p("easing", "string", false, "linear、ease_in_out").values(&["linear", "ease_in_out"]),
