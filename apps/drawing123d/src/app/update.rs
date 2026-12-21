@@ -62,7 +62,7 @@ impl eframe::App for App {
                         });
                     }
                     web::WebAction::SaveCancelled { project } => {
-                        self.web_save_cancelled(project);
+                        self.web_save_cancelled(project, &ctx);
                     }
                     web::WebAction::ImportMaterialFiles { files } => {
                         self.start_material_import(files);

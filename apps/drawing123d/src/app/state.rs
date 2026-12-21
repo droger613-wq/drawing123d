@@ -244,13 +244,13 @@ pub(crate) struct App {
     pub(super) status: String,
     pub(super) status_err: bool,
     pub(crate) current_file: Option<PathBuf>,
-    pub(crate) unsaved_prompt: Option<UnsavedPrompt>,
+    pub(super) unsaved_prompt: Option<UnsavedPrompt>,
     /// WASM 命名對話框（不支援 showSaveFilePicker 時先命名再下載）
-    pub(crate) save_name_dialog: Option<SaveNameDialog>,
+    pub(super) save_name_dialog: Option<SaveNameDialog>,
     /// WASM 未存提示存檔完成後要接著做的動作（存檔是非同步的）
     #[allow(dead_code)]
-    pub(crate) pending_after_save: Option<project_files::DocumentAction>,
-    pub(crate) close_confirmed: bool,
+    pub(super) pending_after_save: Option<project_files::DocumentAction>,
+    pub(super) close_confirmed: bool,
     pub(crate) next_req_id: u64,
     pub(crate) pending_bools: HashMap<u64, (Transform, String)>,
     pub(crate) pending_fit: bool,
@@ -264,8 +264,8 @@ pub(crate) struct App {
     pub(super) shared: shared_holes::SharedHoleState,
     /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
     pub(crate) step_parsing: bool,
-    pub(crate) svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
-    pub(crate) fit_sketch_box: Option<geom::BBox>,
+    pub(super) svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
+    pub(super) fit_sketch_box: Option<geom::BBox>,
     /// 爆炸圖視窗（滑桿＋場景物件樹與屬性）是否開著
     pub(crate) show_exploded: bool,
     pub(crate) last_vp_aspect: f32,
@@ -292,14 +292,14 @@ pub(crate) struct App {
     pub(super) hole_props: side_panels::HolePropsState,
     pub(crate) hover_sub: Option<HoverSub>,
     /// 打孔／共用孔／面貼齊時游標下的面特徵吸附點（0.24.1，見 face_snap.rs）。
-    pub(crate) face_snap_hover: Option<viewport::facesnap::FaceSnapPoint>,
+    pub(super) face_snap_hover: Option<viewport::facesnap::FaceSnapPoint>,
     /// 草圖畫在實體面上時的實體特徵點快取：鍵為（草圖 id、文件版次、網格數、爆炸百分比）。
-    pub(crate) sketch_solid_snap_cache: Option<(
+    pub(super) sketch_solid_snap_cache: Option<(
         (String, u64, usize, u64),
         Vec<geom::sketch::SketchSnapPoint>,
     )>,
     /// 左右停靠面板狀態（0.24.1，見 dock.rs）。
-    pub(crate) dock: dock::DockState,
+    pub(super) dock: dock::DockState,
     pub(crate) sketch_regions: HashMap<String, Vec<SketchRegion>>,
     pub(crate) requested_regions: HashSet<String>,
     pub(crate) sketch_session: Option<SketchSession>,

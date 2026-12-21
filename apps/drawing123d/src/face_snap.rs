@@ -5,10 +5,12 @@
 //! 不影響隨手打孔。吸附點的計算在 `viewport::facesnap`（純邏輯，有單元測試）。
 
 use crate::anim_ctrl::AnimState;
-use crate::App;
+use crate::app::HoverSub;
+use crate::input::InputState;
 use doc::Doc;
 use eframe::egui::{self, Color32, FontId, Rect, Stroke, Ui, pos2, vec2};
 use geom::DisplayMesh;
+use i18n::I18n;
 use glam::Vec3;
 use std::collections::HashMap;
 use viewport::Camera;
@@ -69,23 +71,58 @@ pub(crate) fn face_snap_for_hit(
     nearest_face_snap(&pts, camera, w, h, [x, y], SNAP_RADIUS_PX)
 }
 
-impl App {
+/// 面吸附的唯讀核心：文件、動畫/爆炸顯示狀態、網格表、相機，
+/// 加上 adapter 蒸餾的工具啟用旗標（打孔/共用孔待挖、文字/草圖待選面、
+/// 面貼齊、Gizmo 拖拉）。領域只讀這些，不碰 App 其他欄位。
+pub(crate) struct FaceSnapCore<'a> {
+    pub(crate) doc: &'a Doc,
+    pub(crate) i18n: &'a I18n,
+    pub(crate) anim: &'a AnimState,
+    pub(crate) explode: f64,
+    pub(crate) meshes: &'a HashMap<String, DisplayMesh>,
+    pub(crate) last_mesh_key: &'a HashMap<String, String>,
+    pub(crate) camera: &'a Camera,
+    pub(crate) holes_armed: bool,
+    pub(crate) shared_armed: bool,
+    pub(crate) armed_face_pick: bool,
+    pub(crate) text_feature: bool,
+    pub(crate) arrange_snap: bool,
+    pub(crate) gizmo_snap_drag: bool,
+    pub(crate) doc_rev: u64,
+}
+
+impl<'a> FaceSnapCore<'a> {
+    fn tr(&self, key: &'a str) -> &'a str {
+        self.i18n.t(key)
+    }
+
+    fn collect_targets(&self) -> Vec<viewport::subpick::SolidPickTarget<'a>> {
+        crate::app::display::solid_pick_targets(self.doc, self.anim, self.explode, self.meshes)
+    }
+
+    fn collect_targets_fallback(&self) -> Vec<viewport::subpick::SolidPickTarget<'a>> {
+        crate::app::display::solid_pick_targets_fallback(
+            self.doc,
+            self.anim,
+            self.explode,
+            self.meshes,
+            self.last_mesh_key,
+        )
+    }
+
     /// 需要在游標移動時算面吸附點的工具：打孔、共用孔、文字定位（待定位與面板開啟中）、草圖待選面。
     pub(crate) fn face_snap_hover_wanted(&self) -> bool {
-        self.holes_armed()
-            || self.shared_armed()
-            || matches!(self.input.armed, Some(crate::input::Armed::Text | crate::input::Armed::SketchPlane(_)))
-            || matches!(self.feature_session.as_ref().map(|f| &f.kind), Some(crate::feature_ctrl::FeatureKind::TextExtrude { .. }))
+        self.holes_armed
+            || self.shared_armed
+            || self.armed_face_pick
+            || self.text_feature
     }
 
     /// 目前會顯示面吸附標記的工具：打孔、共用孔、文字、草圖待選面、面貼齊。
     pub(crate) fn face_snap_tool_active(&self) -> bool {
         self.face_snap_hover_wanted()
-            || matches!(self.arrange, Some(crate::arrange_ctrl::Arrange::Snap { .. }))
-            || self.gizmo.drag.as_ref().is_some_and(|d| {
-                use viewport::gizmo::GizmoHandle as H;
-                matches!(d.handle, H::Pivot | H::Move(_) | H::Plane(_))
-            })
+            || self.arrange_snap
+            || self.gizmo_snap_drag
     }
 
     /// 移動 Gizmo 拖拉用的特徵點：被拖物體自己的（實體端點與直線邊中點、草圖線端點與中點），
@@ -94,7 +131,7 @@ impl App {
         let dragged = |id: &str| ids.iter().any(|i| i == id);
         let mut src: Vec<Vec3> = Vec::new();
         let mut dst: Vec<FaceSnapPoint> = Vec::new();
-        for t in self.collect_solid_pick_targets() {
+        for t in self.collect_targets() {
             let verts = viewport::subpick::solid_vertices(t.mesh, t.model);
             let mids = viewport::subpick::solid_edge_midpoints(t.mesh, t.model);
             if dragged(t.top_id) {
@@ -105,7 +142,7 @@ impl App {
                 dst.extend(mids.into_iter().map(|point| FaceSnapPoint { kind: FaceSnapKind::Midpoint, point }));
             }
         }
-        for sk in crate::anim_ctrl::display_sketches(self.doc(), &self.anim, self.explode_percent()) {
+        for sk in crate::anim_ctrl::display_sketches(self.doc, self.anim, self.explode) {
             let origin = sk.world.transform_point3(glam::DVec3::ZERO).as_vec3();
             let normal = sk.world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
             let pts = sketch_snap_points(&sk.node.entities, sk.world, origin, normal, 1e-3);
@@ -123,61 +160,15 @@ impl App {
         (src, dst)
     }
 
-    /// 拖 Gizmo 中心球時，游標下的新中心位置，同時設好吸附標記（讓使用者看得出吸到什麼）。
-    /// 優先序：端點（含圓錐尖端）> 面上的特徵點（面中心、圓心、邊中點）> 表面上的點；
-    /// 按住 Alt 不吸附，直接取表面上的點。碰不到任何東西時回 `None`，中心維持原位。
-    pub(crate) fn pivot_drag_point(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32, alt: bool) -> Option<Vec3> {
-        self.face_snap_hover = None;
-        let dir = dir.normalize_or_zero();
-        let targets = self.collect_solid_pick_targets();
-        let hit = pick_scene_solid(orig, dir, &targets);
-        let mut cands: Vec<FaceSnapPoint> = Vec::new();
-        if !alt {
-            // 草圖線條的交叉點、端點、線中點與圓心（草圖不論在不在實體面上都算）
-            let mut sketch_pts: Vec<FaceSnapPoint> = Vec::new();
-            for sk in crate::anim_ctrl::display_sketches(self.doc(), &self.anim, self.explode_percent()) {
-                let origin = sk.world.transform_point3(glam::DVec3::ZERO).as_vec3();
-                let normal = sk.world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
-                sketch_pts.extend(sketch_snap_points(&sk.node.entities, sk.world, origin, normal, 1e-3));
-            }
-            cands.extend(nearest_face_snap(&sketch_pts, &self.camera, w, h, [x, y], SNAP_RADIUS_PX));
-            let front = hit.as_ref().map(|p| (p.point - orig).dot(dir));
-            if let Some(v) = viewport::subpick::pick_vertex(&self.camera, w, h, x, y, &targets, 10.0)
-                && front.is_none_or(|f| (v.point - orig).dot(dir) <= f + (0.02 * f.abs()).max(0.5))
-            {
-                cands.push(FaceSnapPoint { kind: FaceSnapKind::Corner, point: v.point });
-            }
-        }
-        drop(targets);
-        if !alt && let Some(hit) = &hit {
-            cands.extend(self.face_snap_for_hit(hit, x, y, w, h));
-        }
-        // 取離游標最近的；一樣近時，先放進來的（草圖點、端點）優先
-        let cursor = [x, y];
-        let best = cands
-            .iter()
-            .filter_map(|p| {
-                let s = self.camera.world_to_screen(p.point, w, h)?;
-                Some((((s[0] - cursor[0]).hypot(s[1] - cursor[1]) * 4.0).round(), *p))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, p)| p);
-        if let Some(p) = best {
-            self.face_snap_hover = Some(p);
-            return Some(p.point);
-        }
-        hit.map(|p| p.point)
-    }
-
     /// 命中面上離游標最近的吸附點；非平面或附近沒有特徵點回 `None`。
     pub(crate) fn face_snap_for_hit(&self, hit: &PickHit, x: f32, y: f32, w: f32, h: f32) -> Option<FaceSnapPoint> {
         face_snap_for_hit(
-            self.doc(),
-            &self.anim,
-            self.explode_percent(),
-            &self.meshes,
-            &self.last_mesh_key,
-            &self.camera,
+            self.doc,
+            self.anim,
+            self.explode,
+            self.meshes,
+            self.last_mesh_key,
+            self.camera,
             hit,
             x,
             y,
@@ -194,18 +185,120 @@ impl App {
         hit
     }
 
+}
+
+/// 唯讀檢視：標記與標籤繪製在 &self 情境呼叫（疊圖組裝），
+/// 只多借懸停中的吸附點。
+pub(crate) struct FaceSnapView<'a> {
+    pub(crate) core: FaceSnapCore<'a>,
+    pub(crate) hover: &'a Option<FaceSnapPoint>,
+}
+
+impl FaceSnapView<'_> {
+    /// 懸停中的吸附標記（加進 3D 疊圖）。
+    pub(crate) fn face_snap_marker(&self) -> Option<PointMarker> {
+        if !self.core.face_snap_tool_active() {
+            return None;
+        }
+        let s = (*self.hover)?;
+        Some(PointMarker { pos: s.point, color: kind_color(s.kind), size_px: 14.0, depth_test: false })
+    }
+
+    /// 在標記旁寫出吸附種類。畫在 egui 圖層上，`rect` 是視口範圍。
+    pub(crate) fn draw_face_snap_label(&self, ui: &Ui, rect: Rect) {
+        if !self.core.face_snap_tool_active() {
+            return;
+        }
+        let Some(s) = *self.hover else { return };
+        let Some(p) = self.core.camera.world_to_screen(s.point, rect.width(), rect.height()) else { return };
+        let anchor = rect.min + vec2(p[0], p[1]);
+        let c = kind_color(s.kind);
+        let color = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
+        let painter = ui.painter();
+        painter.circle_stroke(anchor, 9.0, Stroke::new(2.0, color));
+        let text = self.core.tr(kind_key(s.kind)).to_owned();
+        let galley = painter.layout_no_wrap(text, FontId::proportional(13.0), Color32::WHITE);
+        let pos = pos2(anchor.x + 14.0, anchor.y - 8.0 - galley.size().y);
+        let bg = Rect::from_min_size(pos, galley.size()).expand2(vec2(5.0, 2.0));
+        painter.rect_filled(bg, 4.0, Color32::from_black_alpha(190));
+        painter.rect_stroke(bg, 4.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
+        painter.galley(pos, galley, Color32::WHITE);
+    }
+}
+
+/// 可寫 context：懸停吸附點、草圖實體吸附快取、懸停目標與
+/// input 狀態（草圖平面選擇）是本領域寫入的狀態，其餘走唯讀 core。
+pub(crate) struct FaceSnapCtx<'a> {
+    pub(crate) core: FaceSnapCore<'a>,
+    pub(crate) hover: &'a mut Option<FaceSnapPoint>,
+    pub(crate) cache: &'a mut Option<(
+        (String, u64, usize, u64),
+        Vec<geom::sketch::SketchSnapPoint>,
+    )>,
+    pub(crate) hovered_top_id: &'a mut Option<String>,
+    pub(crate) hover_sub: &'a mut Option<HoverSub>,
+    pub(crate) input: &'a mut InputState,
+}
+
+impl FaceSnapCtx<'_> {
+    /// 拖 Gizmo 中心球時，游標下的新中心位置，同時設好吸附標記（讓使用者看得出吸到什麼）。
+    /// 優先序：端點（含圓錐尖端）> 面上的特徵點（面中心、圓心、邊中點）> 表面上的點；
+    /// 按住 Alt 不吸附，直接取表面上的點。碰不到任何東西時回 `None`，中心維持原位。
+    pub(crate) fn pivot_drag_point(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32, alt: bool) -> Option<Vec3> {
+        *self.hover = None;
+        let dir = dir.normalize_or_zero();
+        let targets = self.core.collect_targets();
+        let hit = pick_scene_solid(orig, dir, &targets);
+        let mut cands: Vec<FaceSnapPoint> = Vec::new();
+        if !alt {
+            // 草圖線條的交叉點、端點、線中點與圓心（草圖不論在不在實體面上都算）
+            let mut sketch_pts: Vec<FaceSnapPoint> = Vec::new();
+            for sk in crate::anim_ctrl::display_sketches(self.core.doc, self.core.anim, self.core.explode) {
+                let origin = sk.world.transform_point3(glam::DVec3::ZERO).as_vec3();
+                let normal = sk.world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
+                sketch_pts.extend(sketch_snap_points(&sk.node.entities, sk.world, origin, normal, 1e-3));
+            }
+            cands.extend(nearest_face_snap(&sketch_pts, self.core.camera, w, h, [x, y], SNAP_RADIUS_PX));
+            let front = hit.as_ref().map(|p| (p.point - orig).dot(dir));
+            if let Some(v) = viewport::subpick::pick_vertex(self.core.camera, w, h, x, y, &targets, 10.0)
+                && front.is_none_or(|f| (v.point - orig).dot(dir) <= f + (0.02 * f.abs()).max(0.5))
+            {
+                cands.push(FaceSnapPoint { kind: FaceSnapKind::Corner, point: v.point });
+            }
+        }
+        drop(targets);
+        if !alt && let Some(hit) = &hit {
+            cands.extend(self.core.face_snap_for_hit(hit, x, y, w, h));
+        }
+        // 取離游標最近的；一樣近時，先放進來的（草圖點、端點）優先
+        let cursor = [x, y];
+        let best = cands
+            .iter()
+            .filter_map(|p| {
+                let s = self.core.camera.world_to_screen(p.point, w, h)?;
+                Some((((s[0] - cursor[0]).hypot(s[1] - cursor[1]) * 4.0).round(), *p))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, p)| p);
+        if let Some(p) = best {
+            *self.hover = Some(p);
+            return Some(p.point);
+        }
+        hit.map(|p| p.point)
+    }
+
     /// 草圖所在平面上的實體特徵點（角點、邊中點、圓心、面中心），換成草圖局部座標。
     ///
     /// 草圖畫在實體的面上時，游標要能吸到這些點，和打孔一致。其他草圖的線條不在這裡算：
     /// 它們本來就由草圖自己的吸附處理。只在文件、網格或爆炸量改變時重算。
     pub(crate) fn sketch_solid_snaps(&mut self, sketch_id: &str) -> Vec<geom::sketch::SketchSnapPoint> {
-        let key = (sketch_id.to_owned(), self.doc_rev, self.meshes.len(), self.explode_percent().to_bits());
-        if let Some((k, v)) = &self.sketch_solid_snap_cache
+        let key = (sketch_id.to_owned(), self.core.doc_rev, self.core.meshes.len(), self.core.explode.to_bits());
+        if let Some((k, v)) = &*self.cache
             && *k == key
         {
             return v.clone();
         }
-        let Some(world) = self.doc().world_of(sketch_id) else { return Vec::new() };
+        let Some(world) = self.core.doc.world_of(sketch_id) else { return Vec::new() };
         let inv = world.inverse();
         if !inv.is_finite() {
             return Vec::new();
@@ -213,7 +306,7 @@ impl App {
         let plane_point = world.transform_point3(glam::DVec3::ZERO).as_vec3();
         let plane_normal = world.transform_vector3(glam::DVec3::Z).normalize_or_zero().as_vec3();
         let mut out: Vec<geom::sketch::SketchSnapPoint> = Vec::new();
-        for t in self.collect_solid_pick_targets_fallback(true) {
+        for t in self.core.collect_targets_fallback() {
             let bb = t.mesh.bbox;
             let size = (glam::DVec3::from(bb.max) - glam::DVec3::from(bb.min)).length().max(1.0) as f32;
             for p in plane_snap_points(t.mesh, t.model, plane_point, plane_normal, (size * 1e-4).max(1e-3)) {
@@ -226,7 +319,7 @@ impl App {
                 out.push(geom::sketch::SketchSnapPoint { p: [l.x, l.y], kind });
             }
         }
-        self.sketch_solid_snap_cache = Some((key, out.clone()));
+        *self.cache = Some((key, out.clone()));
         out
     }
 
@@ -237,11 +330,11 @@ impl App {
             return;
         }
         let labels = [
-            (SketchPlaneChoice::Ground, self.tr("panel.sketch_plane.ground").to_owned()),
-            (SketchPlaneChoice::Front, self.tr("panel.sketch_plane.front").to_owned()),
-            (SketchPlaneChoice::Side, self.tr("panel.sketch_plane.side").to_owned()),
+            (SketchPlaneChoice::Ground, self.core.tr("panel.sketch_plane.ground").to_owned()),
+            (SketchPlaneChoice::Front, self.core.tr("panel.sketch_plane.front").to_owned()),
+            (SketchPlaneChoice::Side, self.core.tr("panel.sketch_plane.side").to_owned()),
         ];
-        let title = self.tr("panel.sketch_plane.title").to_owned();
+        let title = self.core.tr("panel.sketch_plane.title").to_owned();
         egui::Area::new(egui::Id::unique("sketch_plane_chooser"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(rect.center().x, rect.top() + 14.0))
@@ -263,49 +356,20 @@ impl App {
     /// 打孔／共用孔待挖時游標移動：更新吸附標記，並讓游標下的面亮起。
     pub(crate) fn face_snap_hover_update(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         let hit = {
-            let targets = self.collect_solid_pick_targets_fallback(true);
+            let targets = self.core.collect_targets_fallback();
             pick_scene_solid(orig, dir, &targets)
         };
-        self.hovered_top_id = None;
+        *self.hovered_top_id = None;
         match hit {
             Some(hit) => {
-                self.face_snap_hover = self.face_snap_for_hit(&hit, x, y, w, h);
-                self.hover_sub = Some(crate::HoverSub::Face { solid_id: hit.solid_id, face: hit.face_index });
+                *self.hover = self.core.face_snap_for_hit(&hit, x, y, w, h);
+                *self.hover_sub = Some(crate::HoverSub::Face { solid_id: hit.solid_id, face: hit.face_index });
             }
             None => {
-                self.face_snap_hover = None;
-                self.hover_sub = None;
+                *self.hover = None;
+                *self.hover_sub = None;
             }
         }
     }
 
-    /// 懸停中的吸附標記（加進 3D 疊圖）。
-    pub(crate) fn face_snap_marker(&self) -> Option<PointMarker> {
-        if !self.face_snap_tool_active() {
-            return None;
-        }
-        let s = self.face_snap_hover?;
-        Some(PointMarker { pos: s.point, color: kind_color(s.kind), size_px: 14.0, depth_test: false })
-    }
-
-    /// 在標記旁寫出吸附種類。畫在 egui 圖層上，`rect` 是視口範圍。
-    pub(crate) fn draw_face_snap_label(&self, ui: &Ui, rect: Rect) {
-        if !self.face_snap_tool_active() {
-            return;
-        }
-        let Some(s) = self.face_snap_hover else { return };
-        let Some(p) = self.camera.world_to_screen(s.point, rect.width(), rect.height()) else { return };
-        let anchor = rect.min + vec2(p[0], p[1]);
-        let c = kind_color(s.kind);
-        let color = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
-        let painter = ui.painter();
-        painter.circle_stroke(anchor, 9.0, Stroke::new(2.0, color));
-        let text = self.tr(kind_key(s.kind)).to_owned();
-        let galley = painter.layout_no_wrap(text, FontId::proportional(13.0), Color32::WHITE);
-        let pos = pos2(anchor.x + 14.0, anchor.y - 8.0 - galley.size().y);
-        let bg = Rect::from_min_size(pos, galley.size()).expand2(vec2(5.0, 2.0));
-        painter.rect_filled(bg, 4.0, Color32::from_black_alpha(190));
-        painter.rect_stroke(bg, 4.0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
-        painter.galley(pos, galley, Color32::WHITE);
-    }
 }

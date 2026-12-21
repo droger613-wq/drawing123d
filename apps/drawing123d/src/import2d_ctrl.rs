@@ -1,9 +1,7 @@
 //! 匯入 2D（SVG／DXF）：選檔、SVG 來源（匯入比例）對話框與匯入後取景。
-use crate::App;
 use eframe::egui::{self, Context, Key, RichText};
 use geom::import2d::{detect_svg_source, is_svg, parse_2d, Import2d, SvgSource};
-use geom::BBox;
-use session::Command;
+use i18n::I18n;
 use ui_kit::LIGHT_CAD;
 
 /// 來源選項：（來源、標題 key、說明 key），顯示時才翻譯。
@@ -22,7 +20,39 @@ pub(crate) struct Svg2dDialog {
     parsed: Result<Import2d, String>,
 }
 
-impl App {
+/// 匯入 2D 的唯讀核心：語系與目前選取。
+pub(crate) struct Import2dCore<'a> {
+    pub(crate) i18n: &'a I18n,
+    pub(crate) selection: &'a [String],
+}
+
+impl<'a> Import2dCore<'a> {
+    fn tr(&self, key: &'a str) -> &'a str {
+        self.i18n.t(key)
+    }
+
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.i18n.t_args(key, args)
+    }
+}
+
+/// 出口：狀態訊息與真正改文件的動作回 adapter 依序執行
+/// （清暫態、exec、成功後取景的順序與原來一致，Undo 一步）。
+pub(crate) enum Import2dExit {
+    SetOk(String),
+    SetErr(String),
+    ApplyImport { file: String, name: String, parsed: Import2d },
+    FaceToSketch { id: String },
+}
+
+/// 可寫 context：只持有 SVG 來源對話框狀態，其餘走 core 與出口。
+pub(crate) struct Import2dCtx<'a> {
+    pub(crate) dialog: &'a mut Option<Svg2dDialog>,
+    pub(crate) core: Import2dCore<'a>,
+    pub(crate) exits: &'a mut Vec<Import2dExit>,
+}
+
+impl Import2dCtx<'_> {
     pub(crate) fn apply_import_2d_bytes(&mut self, file: &str, bytes: &[u8]) {
         let text = String::from_utf8_lossy(bytes).into_owned();
         let name = std::path::Path::new(file).file_stem().and_then(|s| s.to_str()).unwrap_or("2D").to_owned();
@@ -31,7 +61,7 @@ impl App {
             let parsed = parse_2d(&text, file, Some(source));
             match parsed {
                 Err(e) => self.import_failed(e),
-                ok => self.svg_dialog = Some(Svg2dDialog { file: file.to_owned(), name, text, source, parsed: ok }),
+                ok => *self.dialog = Some(Svg2dDialog { file: file.to_owned(), name, text, source, parsed: ok }),
             }
         } else {
             match parse_2d(&text, file, None) {
@@ -43,74 +73,50 @@ impl App {
 
     /// 匯入失敗；原因來自底層（目前仍是中文），原樣帶入。
     fn import_failed(&mut self, e: impl std::fmt::Display) {
-        let msg = self.tr_args("err.import2d.failed", &[("error", &e.to_string())]);
-        self.set_err(msg);
+        let msg = self.core.tr_args("err.import2d.failed", &[("error", &e.to_string())]);
+        self.exits.push(Import2dExit::SetErr(msg));
     }
 
-    fn apply_import_2d(&mut self, file: &str, name: String, r: Import2d) {
-        self.sketch_session = None;
-        self.feature_session = None;
-        self.feature_preview = None;
-        self.pending_verify = None;
-        self.arrange = None;
-        self.input.armed = None;
-        self.sub_sel = None;
-        self.gizmo.cancel();
-        let [w, h] = r.size;
-        let (ws, hs, reason) = (format!("{w:.1}"), format!("{h:.1}"), crate::core_msg::localize_all(self.i18n(), &r.reason));
-        let message = self.tr_args("msg.import2d.done", &[("file", file), ("w", &ws), ("h", &hs), ("reason", &reason)]);
-        let rev = self.doc_rev;
-        let contours = r.face.then_some(r.contours);
-        self.exec(Command::Import2d { name, entities: r.entities, contours });
-        if rev != self.doc_rev {
-            self.set_ok(message);
-            // 草圖不在實體包圍盒內，另以匯入尺寸取景（圖面已置中於原點）
-            let half = [(w * 0.5).max(1.0), (h * 0.5).max(1.0)];
-            self.fit_sketch_box = Some(BBox { min: [-half[0], -half[1], 0.0], max: [half[0], half[1], 0.0] });
-        }
+    fn apply_import_2d(&mut self, file: &str, name: String, parsed: Import2d) {
+        self.exits.push(Import2dExit::ApplyImport { file: file.to_owned(), name, parsed });
     }
 
     /// SVG 來源選擇視窗（Enter 確定、Esc 取消）。
     pub(crate) fn svg_dialog_ui(&mut self, ctx: &Context) {
-        if let Some(b) = self.fit_sketch_box.take() {
-            let now = ctx.input(|i| i.time);
-            self.camera.animate_fit_bbox(&b, self.last_vp_aspect, now);
-            ctx.request_repaint();
-        }
-        let Some(mut d) = self.svg_dialog.take() else { return };
+        let Some(mut d) = self.dialog.take() else { return };
         let mut confirm = ctx.input(|i| i.key_pressed(Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(Key::Escape));
         let before = d.source;
         egui::Modal::new(egui::Id::unique("svg_source_dialog")).show(ctx, |ui| {
             ui.set_width(460.0);
-            ui.label(RichText::new(self.tr("dialog.svg_source.title")).strong().size(15.0));
-            ui.label(RichText::new(self.tr_args("dialog.svg_source.prompt", &[("file", &d.file)])).size(12.0));
+            ui.label(RichText::new(self.core.tr("dialog.svg_source.title")).strong().size(15.0));
+            ui.label(RichText::new(self.core.tr_args("dialog.svg_source.prompt", &[("file", &d.file)])).size(12.0));
             match &d.parsed {
                 Ok(r) => {
                     let (w, h) = (format!("{:.2}", r.size[0]), format!("{:.2}", r.size[1]));
                     let (closed, open) = (r.closed_count.to_string(), r.open_count.to_string());
-                    let text = self.tr_args(
+                    let text = self.core.tr_args(
                         "dialog.svg_source.preview",
                         &[("w", &w), ("h", &h), ("closed", &closed), ("open", &open)],
                     );
                     ui.label(RichText::new(text).strong().size(12.5).color(LIGHT_CAD.accent));
                 }
                 Err(e) => {
-                    let e = crate::core_msg::localize_all(self.i18n(), e);
+                    let e = crate::core_msg::localize_all(self.core.i18n, e);
                     ui.label(RichText::new(e).size(12.5).color(egui::Color32::from_rgb(190, 40, 40)));
                 }
             }
             ui.add_space(4.0);
             for (source, title, sub) in SOURCES {
-                ui.radio_value(&mut d.source, source, self.tr(title));
-                ui.indent(title, |ui| ui.label(RichText::new(self.tr(sub)).size(11.0).color(LIGHT_CAD.muted)));
+                ui.radio_value(&mut d.source, source, self.core.tr(title));
+                ui.indent(title, |ui| ui.label(RichText::new(self.core.tr(sub)).size(11.0).color(LIGHT_CAD.muted)));
             }
             ui.add_space(4.0);
-            ui.label(RichText::new(self.tr("dialog.svg_source.note")).size(11.0).color(LIGHT_CAD.muted));
+            ui.label(RichText::new(self.core.tr("dialog.svg_source.note")).size(11.0).color(LIGHT_CAD.muted));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                confirm |= ui.add_enabled(d.parsed.is_ok(), egui::Button::new(self.tr("dialog.confirm.ok"))).clicked();
-                cancel |= ui.button(self.tr("dialog.confirm.cancel")).clicked();
+                confirm |= ui.add_enabled(d.parsed.is_ok(), egui::Button::new(self.core.tr("dialog.confirm.ok"))).clicked();
+                cancel |= ui.button(self.core.tr("dialog.confirm.cancel")).clicked();
             });
         });
         if d.source != before {
@@ -118,20 +124,19 @@ impl App {
         }
         if cancel {
             // 對話框已 take 出來，丟棄即關閉
-            self.set_ok(self.tr("msg.import2d.cancelled").to_owned());
+            self.exits.push(Import2dExit::SetOk(self.core.tr("msg.import2d.cancelled").to_owned()));
         } else if confirm && d.parsed.is_ok() {
             if let Svg2dDialog { file, name, parsed: Ok(r), .. } = d {
                 self.apply_import_2d(&file, name, r);
             }
         } else {
-            self.svg_dialog = Some(d);
+            *self.dialog = Some(d);
         }
     }
 
     pub(crate) fn face_to_sketch(&mut self) {
-        if let Some(id) = self.selection().first().cloned() {
-            self.sub_sel = None;
-            self.exec(Command::FaceToSketch { id });
+        if let Some(id) = self.core.selection.first().cloned() {
+            self.exits.push(Import2dExit::FaceToSketch { id });
         }
     }
 }

@@ -1,8 +1,7 @@
 //! 切換專案或關閉視窗前確認未儲存的變更。
-use crate::App;
+use i18n::I18n;
 use eframe::egui::{self, Context, Key, Modifiers, RichText, ViewportCommand};
 use std::path::PathBuf;
-use session::Command;
 use ui_kit::{LIGHT_CAD, toolbar_button};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,9 +12,9 @@ pub(crate) enum DocumentAction {
 }
 
 pub(crate) struct UnsavedPrompt {
-    action: DocumentAction,
-    focus_save: bool,
-    error: Option<String>,
+    pub(crate) action: DocumentAction,
+    pub(crate) focus_save: bool,
+    pub(crate) error: Option<String>,
 }
 
 /// WASM 命名對話框（瀏覽器不支援 showSaveFilePicker 時）：先命名
@@ -31,26 +30,66 @@ pub(crate) struct SaveNameDialog {
 }
 
 #[derive(Clone, Copy)]
-enum UnsavedChoice {
+pub(crate) enum UnsavedChoice {
     Save,
     SaveAs,
     Discard,
     Cancel,
 }
 
-impl App {
+/// 專案檔案的唯讀核心：語系、是否有未存變更、零件/共用孔編輯中
+/// （編輯中原文件收起來了，存檔會存到編輯場景，必須先擋下）。
+pub(crate) struct ProjectFilesCore<'a> {
+    pub(crate) i18n: &'a I18n,
+    pub(crate) dirty: bool,
+    pub(crate) edit_busy: bool,
+}
+
+impl<'a> ProjectFilesCore<'a> {
+    fn tr(&self, key: &'a str) -> &'a str {
+        self.i18n.t(key)
+    }
+
+    fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.i18n.t_args(key, args)
+    }
+}
+
+/// 出口：狀態訊息、文件動作與存檔回 adapter 依序執行；
+/// SaveThen 的存檔結果決定提示還原或接續動作，邏輯在 adapter。
+pub(crate) enum ProjectFilesExit {
+    SetOk(String),
+    SetErr(String),
+    SetDirty(bool),
+    RunAction(DocumentAction),
+    SaveThen { save_as: bool, action: DocumentAction, focus_save: bool },
+}
+
+/// 可寫 context：未存提示、命名對話框、存檔後待辦、目前檔案與
+/// 關閉確認是本領域狀態，其餘走 core 與出口。
+pub(crate) struct ProjectFilesCtx<'a> {
+    pub(crate) prompt: &'a mut Option<UnsavedPrompt>,
+    pub(crate) save_name_dialog: &'a mut Option<SaveNameDialog>,
+    pub(crate) pending_after_save: &'a mut Option<DocumentAction>,
+    pub(crate) current_file: &'a mut Option<PathBuf>,
+    pub(crate) close_confirmed: &'a mut bool,
+    pub(crate) core: ProjectFilesCore<'a>,
+    pub(crate) exits: &'a mut Vec<ProjectFilesExit>,
+}
+
+impl ProjectFilesCtx<'_> {
     pub(crate) fn request_document_action(&mut self, action: DocumentAction, ctx: &Context) {
-        if self.unsaved_prompt.is_some() {
+        if self.prompt.is_some() {
             return;
         }
         // 零件編輯中原文件收起來了，未儲存提示的存檔會存到編輯場景，
         // 先請使用者完成或取消編輯再切換文件／關閉
-        if self.part_editing().is_some() || self.shared_hole_editing().is_some() {
-            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+        if self.core.edit_busy {
+            self.exits.push(ProjectFilesExit::SetErr(self.core.tr("err.parts.edit_busy").to_owned()));
             return;
         }
-        if self.dirty() {
-            self.unsaved_prompt = Some(UnsavedPrompt {
+        if self.core.dirty {
+            *self.prompt = Some(UnsavedPrompt {
                 action,
                 focus_save: true,
                 error: None,
@@ -62,78 +101,50 @@ impl App {
     }
 
     pub(crate) fn guard_window_close(&mut self, ctx: &Context) {
-        if self.close_confirmed || !ctx.input(|i| i.viewport().close_requested()) {
+        if *self.close_confirmed || !ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
-        if self.part_editing().is_some() || self.shared_hole_editing().is_some() {
+        if self.core.edit_busy {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.set_err(self.tr("err.parts.edit_busy").to_owned());
+            self.exits.push(ProjectFilesExit::SetErr(self.core.tr("err.parts.edit_busy").to_owned()));
             return;
         }
-        if self.dirty() || self.unsaved_prompt.is_some() {
+        if self.core.dirty || self.prompt.is_some() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.request_document_action(DocumentAction::Close, ctx);
         }
     }
 
-    fn run_document_action(&mut self, action: DocumentAction, ctx: &Context) {
-        match action {
-            DocumentAction::New => {
-                self.exec(Command::NewDoc);
-                // 新文件套用 App 預設顯示單位（0.26.0）
-                self.apply_default_unit();
-                self.current_file = None;
-            }
-            DocumentAction::Open => self.open_d123(),
-            DocumentAction::Close => {
-                self.close_confirmed = true;
-                ctx.send_viewport_cmd(ViewportCommand::Close);
-            }
-        }
+    fn run_document_action(&mut self, action: DocumentAction, _ctx: &Context) {
+        self.exits.push(ProjectFilesExit::RunAction(action));
     }
 
-    fn answer_unsaved_prompt(&mut self, choice: UnsavedChoice, ctx: &Context) {
-        let Some(mut prompt) = self.unsaved_prompt.take() else {
+    pub(crate) fn answer_unsaved_prompt(&mut self, choice: UnsavedChoice, ctx: &Context) {
+        let Some(prompt) = self.prompt.take() else {
             return;
         };
         match choice {
             UnsavedChoice::Cancel => return,
             UnsavedChoice::Discard => {}
             UnsavedChoice::Save | UnsavedChoice::SaveAs => {
-                match self.save_d123(matches!(choice, UnsavedChoice::SaveAs)) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        // WASM：儲存視窗／命名對話框是非同步的，記下
-                        // 待辦動作，存檔完成後再執行（取消則還原提示）；
-                        // 桌面版 Ok(false) 是使用者取消原生對話框。
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            self.pending_after_save = Some(prompt.action);
-                            return;
-                        }
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            prompt.error = None;
-                            self.unsaved_prompt = Some(prompt);
-                            return;
-                        }
-                    }
-                    Err(error) => {
-                        prompt.error = Some(error);
-                        self.unsaved_prompt = Some(prompt);
-                        return;
-                    }
-                }
+                // 存檔結果要同步決定提示去留，交 adapter 執行並接續
+                // （WASM 非同步存檔的 pending 接續也在 adapter）。
+                self.exits.push(ProjectFilesExit::SaveThen {
+                    save_as: matches!(choice, UnsavedChoice::SaveAs),
+                    action: prompt.action,
+                    focus_save: prompt.focus_save,
+                });
+                return;
             }
         }
         self.run_document_action(prompt.action, ctx);
     }
 
     pub(crate) fn unsaved_prompt_ui(&mut self, ctx: &Context) {
-        let Some(mut prompt) = self.unsaved_prompt.take() else {
+        let Some(mut prompt) = self.prompt.take() else {
             return;
         };
-        let i18n = self.i18n();
+        let i18n = self.core.i18n;
         let file = self
             .current_file
             .as_deref()
@@ -177,7 +188,7 @@ impl App {
                 }
             });
         });
-        self.unsaved_prompt = Some(prompt);
+        *self.prompt = Some(prompt);
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             choice = Some(UnsavedChoice::Cancel);
         }
@@ -194,22 +205,22 @@ impl App {
         ctx: &Context,
     ) {
         if project {
-            self.set_dirty(false);
-            self.current_file = Some(PathBuf::from(&name));
-            self.set_ok(self.tr_args("msg.file.saved", &[("path", &name)]));
+            self.exits.push(ProjectFilesExit::SetDirty(false));
+            *self.current_file = Some(PathBuf::from(&name));
+            self.exits.push(ProjectFilesExit::SetOk(self.core.tr_args("msg.file.saved", &[("path", &name)])));
             if let Some(action) = self.pending_after_save.take() {
                 self.run_document_action(action, ctx);
             }
         } else if let Some(message) = message {
-            self.set_ok(message);
+            self.exits.push(ProjectFilesExit::SetOk(message));
         }
     }
 
     /// WASM 儲存視窗／命名對話框取消：未存提示的待辦動作還原成提示。
     pub(crate) fn web_save_cancelled(&mut self, project: bool) {
-        self.set_ok(self.tr("msg.file.save_cancelled").to_owned());
+        self.exits.push(ProjectFilesExit::SetOk(self.core.tr("msg.file.save_cancelled").to_owned()));
         if project && let Some(action) = self.pending_after_save.take() {
-            self.unsaved_prompt = Some(UnsavedPrompt { action, focus_save: true, error: None });
+            *self.prompt = Some(UnsavedPrompt { action, focus_save: true, error: None });
         }
     }
 
@@ -218,14 +229,14 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = ctx;
-            let _ = &self.save_name_dialog;
+            let _ = &*self.save_name_dialog;
         }
         #[cfg(target_arch = "wasm32")]
         {
             let Some(mut dialog) = self.save_name_dialog.take() else {
                 return;
             };
-            let i18n = self.i18n();
+            let i18n = self.core.i18n;
             let mut choice: Option<bool> = None;
             egui::Modal::new(egui::Id::unique("save_name")).show(ctx, |ui| {
                 ui.set_width(380.0);
@@ -261,7 +272,7 @@ impl App {
                 choice = Some(false);
             }
             let Some(confirmed) = choice else {
-                self.save_name_dialog = Some(dialog);
+                *self.save_name_dialog = Some(dialog);
                 return;
             };
             if !confirmed {
@@ -283,6 +294,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::App;
+    use session::Command;
     use geom::{PrimKind, Transform};
 
     fn edited_project() -> App {
@@ -302,9 +315,9 @@ mod tests {
         let ctx = Context::default();
         for action in [DocumentAction::Open, DocumentAction::New] {
             app.request_document_action(action, &ctx);
-            assert_eq!(app.unsaved_prompt.as_ref().unwrap().action, action);
+            assert_eq!(app.unsaved_prompt_for_tests().unwrap().action, action);
             app.answer_unsaved_prompt(UnsavedChoice::Cancel, &ctx);
-            assert!(app.unsaved_prompt.is_none());
+            assert!(app.unsaved_prompt_for_tests().is_none());
             assert!(app.dirty());
             assert_eq!(app.doc().nodes.len(), 1);
         }
@@ -322,7 +335,7 @@ mod tests {
         app.current_file = Some(temp.clone());
         app.request_document_action(DocumentAction::New, &ctx);
         app.answer_unsaved_prompt(UnsavedChoice::Save, &ctx);
-        assert!(app.unsaved_prompt.as_ref().unwrap().error.is_some());
+        assert!(app.unsaved_prompt_for_tests().unwrap().error.is_some());
         assert!(app.dirty());
         assert_eq!(app.doc().nodes.len(), 1);
 
@@ -365,7 +378,7 @@ mod tests {
             |app: &mut App| run_frame(&ctx, close_event(), |ctx| app.guard_window_close(ctx));
         assert!(close(&mut app).contains(&ViewportCommand::CancelClose));
         assert_eq!(
-            app.unsaved_prompt.as_ref().unwrap().action,
+            app.unsaved_prompt_for_tests().unwrap().action,
             DocumentAction::Close
         );
         app.answer_unsaved_prompt(UnsavedChoice::Cancel, &ctx);

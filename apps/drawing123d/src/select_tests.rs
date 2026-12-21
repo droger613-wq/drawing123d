@@ -558,7 +558,7 @@ fn gizmo_pivot_drag_snaps_to_a_vertex_then_a_face_center() {
     let sp = app.camera.world_to_screen(corner, W, H).expect("畫面內");
     let p = app.pivot_drag_point(corner + Vec3::Z * 50.0, Vec3::NEG_Z, sp[0] + 4.0, sp[1], W, H, false).expect("應有位置");
     assert!((p - corner).length() < 1e-3, "應吸到角點，實際 {p:?}");
-    assert!(app.face_snap_hover.is_some(), "要有吸附標記");
+    assert!(app.face_snap_hover_for_tests(), "要有吸附標記");
     // 按住 Alt 不吸附：取射線打到的表面點，不是角點
     let q = app.pivot_drag_point(Vec3::new(2.0, 3.0, 70.0), Vec3::NEG_Z, sp[0] + 4.0, sp[1], W, H, true).expect("表面點");
     assert!((q - Vec3::new(2.0, 3.0, 20.0)).length() < 1e-3, "Alt 時取表面點，實際 {q:?}");
