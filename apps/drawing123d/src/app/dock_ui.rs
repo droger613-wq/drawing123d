@@ -27,6 +27,8 @@ use crate::project_files::{
 impl App {
     // ---------- dock 停靠面板 ----------
 
+    // 旗標寫回集中一處：dock 的 sync/select/hide 都回傳同一組旗標，
+    // 五個面板的開關只在這裡被寫，入口行為與解耦前一致。
     fn apply_dock_flags(&mut self, m: [bool; 5]) {
         self.show_exploded = m[0];
         self.set_parts_open(m[1]);
@@ -306,6 +308,8 @@ impl App {
 
     // ---------- import2d 匯入 2D ----------
 
+    // 出口依序執行：對話框的取消訊息、匯入、面轉草圖的先後
+    // 與原來直接呼叫的順序相同。
     fn with_import2d_ctx(&mut self, f: impl FnOnce(&mut Import2dCtx<'_>)) {
         let mut exits: Vec<Import2dExit> = Vec::new();
         {

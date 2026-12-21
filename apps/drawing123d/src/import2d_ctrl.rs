@@ -38,6 +38,8 @@ impl<'a> Import2dCore<'a> {
 
 /// 出口：狀態訊息與真正改文件的動作回 adapter 依序執行
 /// （清暫態、exec、成功後取景的順序與原來一致，Undo 一步）。
+// 匯入真正改文件的部分（清暫態、exec、成功取景）留在 adapter：
+// 那是一次跨領域的狀態重置，順序與 Undo 一步的語意不能被拆散。
 pub(crate) enum Import2dExit {
     SetOk(String),
     SetErr(String),

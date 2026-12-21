@@ -57,6 +57,8 @@ impl<'a> ProjectFilesCore<'a> {
 
 /// 出口：狀態訊息、文件動作與存檔回 adapter 依序執行；
 /// SaveThen 的存檔結果決定提示還原或接續動作，邏輯在 adapter。
+// 存檔結果決定未存提示還原或接續動作，且 WASM 存檔是非同步的
+// （pending_after_save 接續），這段交易邏輯留在 adapter 同步執行。
 pub(crate) enum ProjectFilesExit {
     SetOk(String),
     SetErr(String),

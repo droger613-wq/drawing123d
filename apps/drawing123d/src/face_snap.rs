@@ -74,6 +74,8 @@ pub(crate) fn face_snap_for_hit(
 /// 面吸附的唯讀核心：文件、動畫/爆炸顯示狀態、網格表、相機，
 /// 加上 adapter 蒸餾的工具啟用旗標（打孔/共用孔待挖、文字/草圖待選面、
 /// 面貼齊、Gizmo 拖拉）。領域只讀這些，不碰 App 其他欄位。
+// 工具啟用狀態在 adapter 蒸餾成 bool：本領域不需要知道打孔/共用孔/
+// 文字/面貼齊/Gizmo 的內部型別，只需要「現在要不要算吸附點」。
 pub(crate) struct FaceSnapCore<'a> {
     pub(crate) doc: &'a Doc,
     pub(crate) i18n: &'a I18n,
@@ -240,6 +242,8 @@ pub(crate) struct FaceSnapCtx<'a> {
     pub(crate) input: &'a mut InputState,
 }
 
+// 懸停吸附點與草圖吸附快取是本領域的暫態：快取以文件版號+網格數+
+// 爆炸比例為 key，文件一改就失效，不必主動清除。
 impl FaceSnapCtx<'_> {
     /// 拖 Gizmo 中心球時，游標下的新中心位置，同時設好吸附標記（讓使用者看得出吸到什麼）。
     /// 優先序：端點（含圓錐尖端）> 面上的特徵點（面中心、圓心、邊中點）> 表面上的點；
