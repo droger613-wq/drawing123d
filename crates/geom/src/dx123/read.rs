@@ -1,4 +1,11 @@
 //! `.123dx` 讀取入口：解 ZIP、逐個 ASM 區塊轉 STEP、套用 BulkStream 顏色。
+//! 為什麼轉 STEP 文字而不是直接建幾何：核心已有 STEP 匯入（OCCT），
+//! 沿用它可保留精確 B-rep，也不用為舊格式再維護一條建模路徑。
+//! 顏色只在 BulkStream 外觀記錄數與全檔 body 數一致時才依序套用，
+//! 對不齊就整批不套，避免把顏色貼到錯誤零件；面層級顏色尚未解析。
+//! 零件命名與排序依檔名自然序（BREP2 在 BREP10 前），與舊版顯示順序一致。
+//! 錯誤處理：單一區塊轉換失敗只記進第一個零件的 `skipped`，
+//! 其餘零件照常回傳；全部失敗才整體 Err，讓使用者至少拿到能開的零件。
 use super::{asm_res_abs, asm_to_step, asm_unit_scale, parse_asm, read_zip, ZipEntry};
 
 /// 一個零件轉出的 STEP。
@@ -14,6 +21,8 @@ pub struct Dx123Part {
 }
 
 /// `Design1/BulkStream.dat` 裡的零件顏色，依出現順序（與 ASM 的 body 順序一致）。
+// 掃描方式：找「int32=1、位元組 0、長度、UTF-16LE 代號」的簽名，
+// 再回頭讀簽名前 21 位元組的 RGBA；格式無目錄，只能這樣對齊。
 /// 每筆格式：float32×4（RGBA）、int32 = 1、位元組 0、int32 長度 N、UTF-16LE 外觀代號。
 fn bulk_colors(b: &[u8]) -> Vec<String> {
     let f32_at = |o: usize| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
