@@ -175,7 +175,7 @@ impl AnimCtx<'_> {
                     .unwrap_or_else(|| AnimTarget::node(flat.id)),
                 None => AnimTarget::node(flat.id),
             };
-            if rows.iter().any(|(t, _, _, _)| t == &target) {
+            if rows.iter().any(|(t, _, _, _, _)| t == &target) {
                 continue;
             }
             let body = setup.body(&target);
