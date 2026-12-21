@@ -172,9 +172,6 @@ impl AnimCtx<'_> {
         .into_iter()
         .map(|(k, key)| (k, self.tr(key).to_owned()))
         .collect();
-        let mut kind_change: Option<(AnimTarget, BodyKind)> = None;
-        let mut bounce_toggle: Option<AnimTarget> = None;
-        let mut bounce_clear: Option<AnimTarget> = None;
         let bounce_label = self.tr("panel.anim.physics_bounce_dir").to_owned();
         let bounce_clear_label = self.tr("panel.anim.physics_bounce_clear").to_owned();
         let kinematic_label = self.tr("panel.anim.physics_kinematic").to_owned();
@@ -195,7 +192,7 @@ impl AnimCtx<'_> {
                         }
                     });
                 if k != *kind {
-                    kind_change = Some((target.clone(), k));
+                    *kind_change = Some((target.clone(), k));
                 }
                 // 動態物件旁的「反彈方向」：切換箭頭＋三軸環編輯
                 // （overlay 在舞台上）；已設方向時另有「清除方向」恢復
@@ -209,7 +206,7 @@ impl AnimCtx<'_> {
                         RichText::new(&bounce_label)
                     };
                     if ui.selectable_label(editing, text).clicked() {
-                        bounce_toggle = Some(target.clone());
+                        *bounce_toggle = Some(target.clone());
                     }
                     if let Some(dir) = bounce_dir {
                         ui.label(
@@ -218,7 +215,7 @@ impl AnimCtx<'_> {
                                 .color(LIGHT_CAD.muted),
                         );
                         if ui.small_button(bounce_clear_label.as_str()).clicked() {
-                            bounce_clear = Some(target.clone());
+                            *bounce_clear = Some(target.clone());
                         }
                     }
                 }
