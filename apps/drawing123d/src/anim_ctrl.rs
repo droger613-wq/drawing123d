@@ -155,6 +155,14 @@ pub(crate) struct AnimState {
     pub(crate) explode_ring_drag: Option<(usize, f32, [f64; 3])>,
     /// MP4（CPU 擬真）背景算繪工作（0.36.0，桌面）；WASM 同步算完直接下載。
     pub(crate) mp4_job: Option<crate::anim_frames::Mp4Job>,
+    /// 底部寬版時間軸收起（預設展開，選到段落就顯示；入口在
+    /// 右側動畫面板與底部標題列，收起後仍找得到）。
+    pub(crate) timeline_collapsed: bool,
+    /// 底部時間軸縮放倍率（1＝符合寬度，0 視為 1）與捲動起點（秒）。
+    pub(crate) timeline_zoom: f64,
+    pub(crate) timeline_scroll: f64,
+    /// 底部時間軸拖曳中狀態（放開才送一筆 Command）。
+    pub(crate) timeline_drag: Option<crate::anim::TimelineDrag>,
 }
 
 impl AnimState {

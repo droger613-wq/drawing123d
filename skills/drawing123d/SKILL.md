@@ -266,7 +266,9 @@ built, unless you run `apply_anim_pose`.
 - Editing (each op is one undo step; ids come from `query --anim` or `as`):
   `anim_action_edit` (any field of one action, including a child inside
   a group; `targets` re-points a broken target, `disabled` pauses it,
-  `reversed` plays it backwards), `anim_action_delete`,
+  `reversed` plays it backwards; changing a physics-baked sampled
+  action's `duration` stretches its sampled keys, it does not
+  re-simulate), `anim_action_delete`,
   `anim_action_move` (new `index` among its siblings),
   `anim_action_reverse` (one id flips `reversed`; several consecutive ids
   are reversed as a block), `anim_action_copy` (to another clip and/or

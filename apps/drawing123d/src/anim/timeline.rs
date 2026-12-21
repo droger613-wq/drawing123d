@@ -1,12 +1,16 @@
-//! 動畫時間軸：每個動作一條，點選跳到該時間，片段列可前移／後移／刪除。
-//! 列資料由 `rows` 依排程展開，合併動作的子動作縮排顯示。
+//! 動畫時間軸：右側停靠面板的窄版（每個動作一條，點選跳到該時間，
+//! 片段列可前移／後移／刪除）與底部寬版共用的片段模型。
+//! 列資料由 `rows` 依排程展開，合併動作的子動作縮排顯示；
+//! 底部寬版（拖右緣改時長、拖本體改延遲）在 `timeline_panel`。
+//! 兩版都不改動畫模型：拖曳最後換算成 duration／delay 的
+//! `action_edit` 一筆 Command，`.d123` 格式不變。
 
 use super::AnimCtx;
 use automation::ApiError;
 use automation::ops::anim as ops;
 use eframe::egui::{self, Color32, RichText, Sense, Ui};
 use geom::anim::timing::{Span, clip_duration, schedule_list};
-use geom::anim::{ActionKind, AnimAction, AnimClip, AnimScene};
+use geom::anim::{ActionKind, AnimAction, AnimClip, AnimScene, StartRule};
 use session::Command;
 use ui_kit::LIGHT_CAD;
 
@@ -63,6 +67,204 @@ fn sibling_pos(list: &[AnimAction], id: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// 底部時間軸的一個片段：排程後的絕對起訖＋所屬平行組的原點。
+/// 拖本體只改 delay，所以要記組原點：開始時間不能早於原點，
+/// 早於原點就是想跨到前一組，v1 不支援（彈回並說明）。
+pub(super) struct Seg {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) kind: &'static str,
+    pub(super) span: Span,
+    pub(super) delay: f64,
+    pub(super) group_origin: f64,
+    pub(super) is_group: bool,
+    pub(super) is_sampled: bool,
+    pub(super) lane: usize,
+}
+
+/// 底部時間軸拖曳模式：右緣改時長、本體改延遲、播放列跳轉、捲軸平移。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TimelineDragMode {
+    Duration,
+    Delay,
+    Scrub,
+    Pan,
+}
+
+/// 一次底部時間軸拖曳的狀態：拖曳中只預覽（cur_*），
+/// 放開才送一筆 Command，所以一次拖曳就是一個復原步驟。
+#[derive(Clone)]
+pub(crate) struct TimelineDrag {
+    pub(super) mode: TimelineDragMode,
+    pub(super) clip_id: String,
+    pub(super) id: String,
+    pub(super) orig_duration: f64,
+    pub(super) orig_delay: f64,
+    pub(super) orig_start: f64,
+    pub(super) group_origin: f64,
+    /// Delay 模式：抓取點與片段起點的秒差；Pan 模式：起始捲動秒數。
+    pub(super) grab: f64,
+    /// Pan 模式：起始指標 x。
+    pub(super) start_x: f32,
+    pub(super) cur_duration: f64,
+    pub(super) cur_delay: f64,
+    /// 想拖到組原點之前（跨組）：夾回原點並顯示說明。
+    pub(super) blocked: bool,
+    pub(super) is_sampled: bool,
+}
+
+/// 把段落展開成片段清單，軌道依目標物件分組（同物件的前進／回程
+/// 在同一軌，顯示分組而已，不改清單順序與排程）。
+/// 回傳（片段, 軌道標籤）；停用的動作不畫（與右側窄版一致）。
+pub(super) fn collect_segs(
+    scene: &AnimScene,
+    clip: &AnimClip,
+    kind_label: &dyn Fn(&'static str) -> String,
+) -> (Vec<Seg>, Vec<String>) {
+    let mut raw: Vec<(Seg, String, String)> = Vec::new();
+    collect_list(scene, &clip.actions, 0.0, 0, kind_label, &mut raw);
+    let mut keys: Vec<String> = Vec::new();
+    let mut lanes: Vec<String> = Vec::new();
+    let mut segs = Vec::with_capacity(raw.len());
+    for (mut seg, key, lane_label) in raw {
+        seg.lane = match keys.iter().position(|k| *k == key) {
+            Some(i) => i,
+            None => {
+                keys.push(key);
+                lanes.push(lane_label);
+                lanes.len() - 1
+            }
+        };
+        segs.push(seg);
+    }
+    (segs, lanes)
+}
+
+fn collect_list(
+    scene: &AnimScene,
+    list: &[AnimAction],
+    origin: f64,
+    depth: usize,
+    kind_label: &dyn Fn(&'static str) -> String,
+    out: &mut Vec<(Seg, String, String)>,
+) {
+    // 與 schedule_list 同一套組別判定：接續開始開新組、與上一步同時
+    // 開始加入目前組；組原點就是 delay 的零點。
+    let spans = schedule_list(list, origin);
+    let mut group_origin = origin;
+    let mut group_end = origin;
+    let mut have_group = false;
+    for (a, span) in list.iter().zip(spans) {
+        let Some(span) = span else { continue };
+        let join = have_group && a.start == StartRule::WithPrevious;
+        if !join {
+            if have_group {
+                group_origin = group_end;
+            }
+            have_group = true;
+            group_end = group_origin;
+        }
+        group_end = group_end.max(span.end);
+        let is_group = matches!(a.kind, ActionKind::Group { .. });
+        let targets = crate::anim_ctrl::target_names(scene, a);
+        let lane_label = if is_group {
+            // 合併動作自己一軌，子動作照各自目標分軌（縮排標示層級）。
+            let label = if a.name.is_empty() {
+                kind_label(crate::anim_ctrl::kind_key(&a.kind))
+            } else {
+                a.name.clone()
+            };
+            format!("{}{label}", "　".repeat(depth))
+        } else if targets.is_empty() {
+            format!("{}{}", "　".repeat(depth), kind_label(crate::anim_ctrl::kind_key(&a.kind)))
+        } else {
+            format!("{}{targets}", "　".repeat(depth))
+        };
+        let lane_key = if is_group {
+            format!("group:{}", a.id)
+        } else {
+            lane_label.clone()
+        };
+        out.push((
+            Seg {
+                id: a.id.clone(),
+                name: a.name.clone(),
+                kind: crate::anim_ctrl::kind_key(&a.kind),
+                span,
+                delay: a.delay.max(0.0),
+                group_origin,
+                is_group,
+                is_sampled: matches!(a.kind, ActionKind::Sampled { .. }),
+                lane: 0,
+            },
+            lane_key,
+            lane_label,
+        ));
+        if let ActionKind::Group { children } = &a.kind {
+            collect_list(scene, children, span.start, depth + 1, kind_label, out);
+        }
+    }
+}
+
+/// 吸附：先吸鄰近片段邊緣（門檻內取最近），否則吸 0.1 秒格線。
+pub(super) fn snap_time(t: f64, edges: &[f64], thresh: f64) -> f64 {
+    let mut best: Option<(f64, f64)> = None;
+    for &e in edges {
+        let d = (e - t).abs();
+        if d <= thresh && best.map_or(true, |(bd, _)| d < bd) {
+            best = Some((d, e));
+        }
+    }
+    match best {
+        Some((_, e)) => e,
+        None => (t * 10.0).round() / 10.0,
+    }
+}
+
+/// 拖曳預覽：把 cur 值套到段落副本上重算排程，後續片段跟著移，
+/// 使用者放開前就看到結果；文件本身放開才改。
+pub(super) fn preview_clip(clip: &AnimClip, drag: &TimelineDrag) -> AnimClip {
+    let mut clip = clip.clone();
+    fn find<'a>(list: &'a mut [AnimAction], id: &str) -> Option<&'a mut AnimAction> {
+        for a in list {
+            if a.id == id {
+                return Some(a);
+            }
+            if let ActionKind::Group { children } = &mut a.kind
+                && let Some(x) = find(children, id)
+            {
+                return Some(x);
+            }
+        }
+        None
+    }
+    if let Some(a) = find(&mut clip.actions, &drag.id) {
+        match drag.mode {
+            TimelineDragMode::Duration => a.duration = drag.cur_duration,
+            TimelineDragMode::Delay => a.delay = drag.cur_delay,
+            _ => {}
+        }
+    }
+    clip
+}
+
+#[cfg(test)]
+mod tests {
+    use super::snap_time;
+
+    #[test]
+    fn snap_prefers_neighbor_edge_then_tenth_grid() {
+        // 門檻內吸邊緣（即使不在 0.1 格線上）
+        assert_eq!(snap_time(2.03, &[2.0, 3.5], 0.08), 2.0);
+        assert_eq!(snap_time(3.44, &[2.0, 3.5], 0.08), 3.5);
+        // 門檻外吸 0.1 秒
+        assert_eq!(snap_time(2.24, &[2.0], 0.08), 2.2);
+        assert_eq!(snap_time(2.26, &[], 0.08), 2.3);
+        // 兩個邊緣都近時取最近的
+        assert_eq!(snap_time(2.04, &[2.0, 2.1], 0.08), 2.0);
+    }
+}
+
 impl AnimCtx<'_> {
     /// 時間軸：每個動作一條，紅線是目前時間。點空白處跳到該時間，點動作條選取並跳到起點。
     // 時間軸只負責顯示與跳轉：列資料由 rows 依排程展開，
@@ -71,6 +273,20 @@ impl AnimCtx<'_> {
         let Some(clip) = self.anim_clip() else {
             return;
         };
+        // 底部寬版時間軸的入口常駐在這裡（任務發生處）：收起後
+        // 也能從這裡或底部標題列展開，不藏進其他視窗。
+        let toggle = format!(
+            "{} {}",
+            if self.state.timeline_collapsed { "▸" } else { "▾" },
+            self.tr("panel.anim.timeline_toggle")
+        );
+        if ui
+            .small_button(toggle)
+            .on_hover_text(self.tr("panel.anim.timeline_hint"))
+            .clicked()
+        {
+            self.state.timeline_collapsed = !self.state.timeline_collapsed;
+        }
         let scene = self.doc().anim_scene_nodes();
         let mut list = Vec::new();
         rows(&scene, &clip.actions, 0.0, 0, &mut list);
@@ -233,7 +449,7 @@ impl AnimCtx<'_> {
     }
 
     // 跳轉只改播放位置不改文件，所以不進 Undo。
-    fn anim_seek(&mut self, t: f64) {
+    pub(super) fn anim_seek(&mut self, t: f64) {
         self.state.t = t;
         self.state.set_clock(t);
         self.state.playing = false;
