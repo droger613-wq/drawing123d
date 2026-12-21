@@ -619,7 +619,7 @@ mod tests {
         include_str!("../../../crates/geom/src/stl.rs"),
         include_str!("../../../crates/geom/src/import2d.rs"),
         include_str!("../../../crates/geom/src/nurbs.rs"),
-        include_str!("../../../crates/geom/src/dx123/mod.rs"),
+        include_str!("../../../crates/geom/src/dx123/read.rs"),
         include_str!("../../../crates/geom/src/dx123/zip.rs"),
         include_str!("../../../crates/engine/src/direct.rs"),
         include_str!("../../../crates/engine/src/lib.rs"),
