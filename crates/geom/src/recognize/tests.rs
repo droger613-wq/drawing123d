@@ -1,4 +1,5 @@
 use super::*;
+use crate::WeldedMesh;
 use std::f64::consts::TAU;
 
 /// 邊長 `size` 的方塊三角網格。
