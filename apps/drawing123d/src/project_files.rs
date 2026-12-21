@@ -394,7 +394,7 @@ mod tests {
 
         let mut clean = App::new();
         assert!(!close(&mut clean).contains(&ViewportCommand::CancelClose));
-        assert!(clean.unsaved_prompt.is_none());
+        assert!(clean.unsaved_prompt_for_tests().is_none());
     }
 
     fn run_frame(
