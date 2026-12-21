@@ -9,6 +9,10 @@
 //! （把建議寫進 setup）才會建立，模擬不會自動採用。0.38.0 起 GUI 面板
 //! 只提供重力掉落＋碰撞反彈（含每物件的自訂反彈方向 `bounce_dir`，
 //! 經 setup 傳給 sim）；運動學／關節保留給舊檔與 CLI／MCP。
+//! 物件角色含「碰撞後動態」（`wake_on_hit`）：先停在原地，被碰到才
+//! 轉動態。給 `handoff_clip` 時模擬接該段落的末姿態起跑，前段正在
+//! 移動的固定物件延續其接近速度作運動學推擠（衰減跟隨，見
+//! `apply_handoff`），這樣「前段撞到、後段物理反應」接得起來。
 
 use crate::args::PhysicsArgs;
 use crate::project::{self, PROJECT_EXTS};
@@ -32,14 +36,21 @@ use sim::physics::{
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod handoff;
+use handoff::{HandoffInfo, apply_handoff, posed_map};
+
 #[derive(Clone, Default)]
 pub struct PhysicsOptions {
     /// 覆寫文件內設定；`None` 用文件存的設定。
     pub setup: Option<PhysicsSetup>,
     pub duration: Option<f64>,
-    /// 動態物件缺密度時的預設密度 kg/m³（GUI 欄位預設 1000）。
+    /// 動態／碰撞後動態物件缺密度時的預設密度 kg/m³（GUI 預設 1000）。
     pub density: Option<f64>,
     pub clip_name: Option<String>,
+    /// 段落銜接：模擬接此段落（id 或名稱）的末姿態起跑，前段移動中
+    /// 的固定物件延續推擠。GUI「加入段落／預覽」傳目前段落；
+    /// `None` 從模型靜止姿態起跑（舊行為）。
+    pub handoff_clip: Option<String>,
     pub control: Option<Arc<sim::Control>>,
 }
 
@@ -84,6 +95,7 @@ impl Api {
             duration: a.duration,
             density: a.density,
             clip_name: a.clip_name.clone(),
+            handoff_clip: a.handoff_clip.clone(),
             control: None,
         };
         let outcome = simulate_doc(&loaded.session.doc, &mut self.kernel, &opts)?;
@@ -141,6 +153,9 @@ struct BodyMeta {
     density: Option<f64>,
     mass: Option<f64>,
     bounce_dir: Option<[f64; 3]>,
+    /// 段落銜接的推擠者（前段移動中的固定物件）：模擬時是運動學，
+    /// 烘焙時也要寫入取樣軌，播放才看得到它延續推擠。
+    pusher: bool,
 }
 
 fn flat_target(scene: &AnimScene, flat: &doc::FlatSolid<'_>) -> AnimTarget {
@@ -291,8 +306,10 @@ pub fn simulate_doc<K: GeometryKernel>(
     if flats.is_empty() {
         return Err(ApiError::new(Code::Usage, "文件裡沒有可見實體可模擬"));
     }
-    let (metas, mut bodies, warnings) =
+    let (mut metas, mut bodies, mut warnings) =
         build_bodies(kernel, &scene, &flats, &setup, opts)?;
+
+    let handoff = apply_handoff(doc, &scene, &setup, &mut metas, &mut bodies, opts)?;
 
     kinematic_tracks(doc, &scene, &setup, &metas, &mut bodies)?;
 
@@ -307,6 +324,16 @@ pub fn simulate_doc<K: GeometryKernel>(
     let result = simulate(&bodies, &joints, &settings, opts.control.as_deref())
         .map_err(|e| ApiError::new(Code::Usage, e).with_field("setup"))?;
 
+    // 碰撞後動態沒被碰到時明確提醒，免得使用者以為功能壞了。
+    for (i, meta) in metas.iter().enumerate() {
+        if meta.kind == BodyKind::WakeOnHit && !result.woke.get(i).copied().unwrap_or(false) {
+            warnings.push(format!(
+                "物件「{}」未被碰撞喚醒（碰撞後動態）：檢查前段是否真的碰到它，或改設動態",
+                meta.name
+            ));
+        }
+    }
+
     let (clip, bake_duration) = bake_clip(doc, &scene, &metas, &result, &setup, opts)?;
 
     let report = physics_report(
@@ -319,6 +346,7 @@ pub fn simulate_doc<K: GeometryKernel>(
         &clip,
         bake_duration,
         warnings,
+        handoff.as_ref(),
     );
     Ok(PhysicsOutcome {
         report,
@@ -341,9 +369,9 @@ fn validate_setup(
     if setup.is_empty() {
         return Err(ApiError::new(
             Code::Usage,
-            "物理設定是空的：還沒有指定固定／運動學／動態物件",
+            "物理設定是空的：還沒有指定固定／運動學／動態／碰撞後動態物件",
         )
-        .with_hint("在動畫分頁「物理模擬」設定固定／動態，或以 setup JSON 給設定")
+        .with_hint("在動畫分頁「物理模擬」設定固定／動態／碰撞後動態，或以 setup JSON 給設定")
         .with_field("setup"));
     }
     if let Some(d) = opts.density
@@ -432,11 +460,13 @@ fn build_bodies<K: GeometryKernel>(
             ));
         }
         let volume = mesh_volume_mm3(&shape) * flat.world.determinant().abs();
-        let density = bs.and_then(|b| b.density).or(if kind == BodyKind::Dynamic {
-            opts.density
-        } else {
-            None
-        });
+        let density = bs.and_then(|b| b.density).or(
+            if matches!(kind, BodyKind::Dynamic | BodyKind::WakeOnHit) {
+                opts.density
+            } else {
+                None
+            },
+        );
         let mass = bs.and_then(|b| b.mass);
         let mut body = PhysBody::new(
             shape,
@@ -445,6 +475,7 @@ fn build_bodies<K: GeometryKernel>(
                 BodyKind::Fixed => PhysBodyKind::Fixed,
                 BodyKind::Kinematic => PhysBodyKind::Kinematic,
                 BodyKind::Dynamic => PhysBodyKind::Dynamic,
+                BodyKind::WakeOnHit => PhysBodyKind::WakeOnHit,
             },
         );
         body.density = density;
@@ -469,6 +500,7 @@ fn build_bodies<K: GeometryKernel>(
             density,
             mass,
             bounce_dir: bs.and_then(|b| b.bounce_dir),
+            pusher: false,
         });
     }
     Ok((metas, bodies, warnings))
@@ -515,16 +547,7 @@ fn kinematic_tracks(
             for k in 0..=n {
                 let t = (k as f64 * track_dt).min(setup.duration);
                 let poses = ev.eval(t);
-                let posed = doc.flatten_posed(false, &scene, &poses);
-                let mut occ: HashMap<AnimTarget, usize> = HashMap::new();
-                let mut map = HashMap::new();
-                for flat in &posed {
-                    let target = flat_target(&scene, flat);
-                    let e = occ.entry(target.clone()).or_insert(0);
-                    map.insert((target, *e), flat.world.to_cols_array());
-                    *e += 1;
-                }
-                samples.push((t, map));
+                samples.push((t, posed_map(doc, scene, &poses)));
             }
             tracks_by_clip.insert(clip_ref.clone(), samples);
         }
@@ -635,7 +658,10 @@ fn bake_clip(
     let mut seen_targets: Vec<AnimTarget> = Vec::new();
     let mut tracks: Vec<SampledTrack> = Vec::new();
     for (i, meta) in metas.iter().enumerate() {
-        if meta.kind == BodyKind::Fixed || seen_targets.contains(&meta.target) {
+        // 固定物件不烘焙；銜接推擠者例外（播放要看得到它延續推擠）。
+        if (meta.kind == BodyKind::Fixed && !meta.pusher)
+            || seen_targets.contains(&meta.target)
+        {
             continue;
         }
         seen_targets.push(meta.target.clone());
@@ -706,6 +732,7 @@ fn physics_report(
     clip: &AnimClip,
     bake_duration: f64,
     warnings: Vec<String>,
+    handoff: Option<&HandoffInfo>,
 ) -> Value {
     setup.engine = ENGINE_VERSION.to_owned();
     let suggestions = suggest_joints(doc, &scene, &setup);
@@ -728,7 +755,7 @@ fn physics_report(
         "steps": result.steps,
         "cancelled": result.cancelled,
         "times": result.times,
-        "bodies": metas.iter().map(|m| json!({
+        "bodies": metas.iter().enumerate().map(|(i, m)| json!({
             "key": m.key, "id": m.id, "name": m.name,
             "target": serde_json::to_value(&m.target).unwrap_or(Value::Null),
             "kind": m.kind.name(),
@@ -736,7 +763,12 @@ fn physics_report(
             "density": m.density,
             "mass_kg": m.mass.or_else(|| m.density.map(|d| d * m.volume_mm3 * 1e-9)),
             "bounce_dir": m.bounce_dir,
+            "woke": result.woke.get(i).copied().unwrap_or(false),
+            "pusher": m.pusher,
         })).collect::<Vec<_>>(),
+        "handoff": handoff.map(|h| json!({
+            "clip_id": h.clip_id, "clip_name": h.clip_name, "pushers": h.pushers,
+        })),
         "joints": serde_json::to_value(&setup.joints).unwrap_or(Value::Null),
         "suggested_joints": serde_json::to_value(&suggestions).unwrap_or(Value::Null),
         "final_poses": final_poses,
@@ -778,7 +810,7 @@ mod tests {
         let mut setup = PhysicsSetup::default();
         for (node, kind) in doc.nodes.iter().zip(kinds.iter()) {
             let mut b = BodySetup::new(AnimTarget::node(node.id()), *kind);
-            if *kind == BodyKind::Dynamic {
+            if matches!(kind, BodyKind::Dynamic | BodyKind::WakeOnHit) {
                 b.density = Some(1000.0);
             }
             setup.bodies.push(b);
@@ -943,6 +975,63 @@ mod tests {
     }
 
     #[test]
+    fn wake_on_hit_with_handoff_pushes_ball_away() {
+        // motion5 形狀：方塊前段 ease_in_out 移動 32 mm 撞到球，
+        // 球設碰撞後動態。沒銜接時球停在原地不醒；銜接前段末姿態
+        // ＋方塊延續推擠後，球被撞醒並往 +X 離開、受重力掉落。
+        let (mut api, doc, _file) = doc_with(
+            "physics-wake-handoff",
+            &[
+                json!({"op":"add_prim","kind":"box","params":{"w":20,"d":20,"h":20},"pos":[69,58,0],"as":"box"}),
+                json!({"op":"add_prim","kind":"sphere","params":{"r":10},"pos":[120,60,-10],"as":"ball"}),
+                json!({"op":"anim_clip_add","name":"動畫 1","as":"c"}),
+                json!({"op":"anim_action_add","clip_id":"$c","targets":[{"id":"$box"}],
+                    "motion":{"type":"move","delta":[32,0,0]},"duration":1.0,"easing":"ease_in_out"}),
+            ],
+        );
+        let mut setup = setup_for(&doc, &[BodyKind::Fixed, BodyKind::WakeOnHit]);
+        setup.duration = 1.0;
+        setup.bodies[1].bounce_dir = Some([1.0, 0.0, 0.0]);
+
+        let still = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(still.report["bodies"][1]["woke"], json!(false));
+        let x = still.report["final_poses"][1]["translation"][0]
+            .as_f64()
+            .unwrap();
+        assert!((x - 120.0).abs() < 2.0, "沒銜接球應停在原地 x={x}");
+
+        let out = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup),
+                handoff_clip: Some(doc.anim_clips[0].id.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(out.report["bodies"][1]["woke"], json!(true));
+        assert_eq!(out.report["bodies"][0]["pusher"], json!(true));
+        let pos = &out.report["final_poses"][1]["translation"];
+        let (x, z) = (pos[0].as_f64().unwrap(), pos[2].as_f64().unwrap());
+        assert!(x > 124.0, "球應被撞往 +X 離開 x={x}");
+        assert!(z < -50.0, "喚醒後受重力掉落 z={z}");
+        // 烘焙軌含推擠方塊與球，播放看得到延續推擠。
+        let ActionKind::Sampled { tracks } = &out.clip.actions[0].kind else {
+            panic!("應烘焙成取樣段落");
+        };
+        assert_eq!(tracks.len(), 2);
+    }
+
+    #[test]
     fn bake_writes_setup_and_clip_reopenable() {
         let (mut api, doc, file) = doc_with(
             "physics-bake",
@@ -961,6 +1050,7 @@ mod tests {
                 density: None,
                 bake: true,
                 clip_name: Some("物理模擬".into()),
+                handoff_clip: None,
                 out: Some(out_file.display().to_string()),
                 in_place: false,
                 force: true,

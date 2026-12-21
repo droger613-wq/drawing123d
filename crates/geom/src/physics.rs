@@ -1,9 +1,10 @@
 //! 剛體物理設定（0.35.0 P2，規劃 MOTION_PHYSICS_PLAN 第 9 節）的純資料型別。
 //!
 //! 設定存進 `.d123`（格式版本 11）：每個實體是固定／運動學（由時間軸驅動）／
-//! 動態剛體三選一，同一物件同一時段只接受一種主要姿態來源；關節（鉸鏈／滑軌）
-//! 含限位與馬達，必須由使用者確認後才建立（建議關節只是候選，不自動寫入）。
-//! 0.38.0 起 GUI 面板只提供重力掉落＋碰撞反彈（固定／動態、模擬時間、
+//! 動態／碰撞後動態四選一，同一物件同一時段只接受一種主要姿態來源；關節
+//! （鉸鏈／滑軌）含限位與馬達，必須由使用者確認後才建立（建議關節只是
+//! 候選，不自動寫入）。
+//! 0.38.0 起 GUI 面板只提供重力掉落＋碰撞反彈（固定／動態／碰撞後動態、模擬時間、
 //! 重力百分比、反彈係數與反彈方向）；運動學／關節等欄位保留給舊檔與
 //! CLI／MCP，面板不再提供。模擬本身在 `sim` crate（Rapier），這裡不引入
 //! 任何物理引擎型別。
@@ -27,6 +28,11 @@ pub enum BodyKind {
     Kinematic,
     /// 動態剛體：受重力、碰撞、關節與馬達控制。
     Dynamic,
+    /// 碰撞後動態：先停在原地不受重力，被動態／運動學物件（或已被
+    /// 喚醒的同類物件）碰到後才轉為動態，受重力、碰撞與反彈方向
+    /// 控制。靜置在固定地面／牆邊不會自己醒來；舊檔沒有此值，
+    /// 讀入行為不變。
+    WakeOnHit,
 }
 
 impl BodyKind {
@@ -35,6 +41,7 @@ impl BodyKind {
             Self::Fixed => "fixed",
             Self::Kinematic => "kinematic",
             Self::Dynamic => "dynamic",
+            Self::WakeOnHit => "wake_on_hit",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -42,6 +49,7 @@ impl BodyKind {
             "fixed" => Some(Self::Fixed),
             "kinematic" => Some(Self::Kinematic),
             "dynamic" => Some(Self::Dynamic),
+            "wake_on_hit" => Some(Self::WakeOnHit),
             _ => None,
         }
     }
@@ -58,7 +66,7 @@ pub struct BodySetup {
     #[serde(default)]
     pub kind: BodyKind,
     /// 本體密度 kg/m³。質量 = 有效實體體積 × 密度；表面材質不決定密度。
-    /// 動態物件缺密度又缺質量時模擬明確報錯，不猜測。
+    /// 動態／碰撞後動態物件缺密度又缺質量時模擬明確報錯，不猜測。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub density: Option<f64>,
     /// 直接指定質量 kg（優先於密度換算；轉動慣量仍依形狀與密度分布估計）。
@@ -75,7 +83,8 @@ pub struct BodySetup {
     /// 同一物件同時吃重力與反彈，不另設反彈距離。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounce_dir: Option<Vec3>,
-    /// 初始線速度 mm/s（世界座標）。
+    /// 初始線速度 mm/s（世界座標）。碰撞後動態物件在被喚醒的那一步
+    /// 才疊加此速度，未被碰到前停在原地。
     #[serde(default, skip_serializing_if = "is_zero3")]
     pub linvel: Vec3,
     /// 初始角速度 rad/s（世界座標）。
@@ -398,6 +407,18 @@ mod tests {
         let text = serde_json::to_string(&s).unwrap();
         let back: PhysicsSetup = serde_json::from_str(&text).unwrap();
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn wake_on_hit_serde_name_and_parse() {
+        // 新角色用新 serde 值；舊檔沒有 kind 時仍預設固定，行為不變。
+        assert_eq!(BodyKind::WakeOnHit.name(), "wake_on_hit");
+        assert_eq!(BodyKind::parse("wake_on_hit"), Some(BodyKind::WakeOnHit));
+        let text = serde_json::to_string(&BodyKind::WakeOnHit).unwrap();
+        assert_eq!(text, "\"wake_on_hit\"");
+        let old = r#"{"bodies":[{"target":{"kind":"node","id":"ball"}}]}"#;
+        let s: PhysicsSetup = serde_json::from_str(old).unwrap();
+        assert_eq!(s.bodies[0].kind, BodyKind::Fixed);
     }
 
     #[test]

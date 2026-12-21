@@ -12,8 +12,9 @@ impl AnimCtx<'_> {
     /// 物理模擬（0.38.0 簡化）：只做重力掉落與碰撞反彈。面板參數僅
     /// 模擬時間（秒）、重力百分比（100%＝地球重力 9810 mm/s²，可超過
     /// 100、範圍 0..=500）、反彈係數（0..=1）；摩擦固定 0.5、密度固定
-    /// 1000 kg/m³，都不顯示。物件只分固定／動態，同一物件同時吃重力
-    /// 與反彈；動態物件可另設反彈方向（箭頭＋三軸環，見
+    /// 1000 kg/m³，都不顯示。物件分固定／動態／碰撞後動態，同一物件
+    /// 同時吃重力與反彈；碰撞後動態先停在原地，被碰到才轉動態。
+    /// 動態／碰撞後動態物件可另設反彈方向（箭頭＋三軸環，見
     /// `physics_bounce_overlay_ui`）。關節／運動學底層保留給舊檔與
     /// CLI／MCP，GUI 不提供（鉸鏈滑軌用移動旋轉錄製即可）。
     /// 設定寫入文件（單筆 Undo）；預覽段落只在記憶體，烘焙才存成段落。
@@ -34,7 +35,7 @@ impl AnimCtx<'_> {
         let shown_restitution = setup
             .bodies
             .iter()
-            .find(|b| b.kind == BodyKind::Dynamic)
+            .find(|b| matches!(b.kind, BodyKind::Dynamic | BodyKind::WakeOnHit))
             .or_else(|| setup.bodies.first())
             .map(|b| b.restitution)
             .unwrap_or(self.state.physics_restitution);
@@ -127,9 +128,9 @@ impl AnimCtx<'_> {
 
     /// 物件角色列資料（攤平去重）；編輯中的反彈方向物件失效時收起 overlay。
     fn physics_body_rows(&mut self, setup: &geom::physics::PhysicsSetup) -> Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>)> {
-        // 物件角色列表（攤平實體去重複目標）：只分固定／動態。
-        // 舊檔的運動學物件照原設定模擬、面板只顯示其名稱供改回固定／
-        // 動態，不再提供選項；關節同理只保留在底層設定。
+        // 物件角色列表（攤平實體去重複目標）：固定／動態／碰撞後動態。
+        // 舊檔的運動學物件照原設定模擬、面板只顯示其名稱供改回其他
+        // 角色，不再提供選項；關節同理只保留在底層設定。
         let scene = self.doc().anim_scene();
         let mut rows: Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>)> = Vec::new();
         for flat in self.doc().flatten(false) {
@@ -152,9 +153,9 @@ impl AnimCtx<'_> {
         }
         // 編輯中的反彈方向物件已改成固定／被刪：收起 overlay。
         if let Some(edit) = &self.state.physics_bounce_edit
-            && !rows
-                .iter()
-                .any(|(t, _, k, _)| t == edit && *k == BodyKind::Dynamic)
+            && !rows.iter().any(|(t, _, k, _)| {
+                t == edit && matches!(k, BodyKind::Dynamic | BodyKind::WakeOnHit)
+            })
         {
             self.state.physics_bounce_edit = None;
             self.state.physics_bounce_ring_drag = None;
@@ -162,12 +163,13 @@ impl AnimCtx<'_> {
         rows
     }
 
-    /// 每件的固定/動態下拉與反彈方向入口；修改只收集、迴圈後套用。
+    /// 每件的固定/動態/碰撞後動態下拉與反彈方向入口；修改只收集、迴圈後套用。
     fn physics_rows_ui(&mut self, ui: &mut Ui, rows: &[(AnimTarget, String, BodyKind, Option<[f64; 3]>)],
         kind_change: &mut Option<(AnimTarget, BodyKind)>, bounce_toggle: &mut Option<AnimTarget>, bounce_clear: &mut Option<AnimTarget>) {
         let kind_labels: Vec<(BodyKind, String)> = [
             (BodyKind::Fixed, "panel.anim.physics_fixed"),
             (BodyKind::Dynamic, "panel.anim.physics_dynamic"),
+            (BodyKind::WakeOnHit, "panel.anim.physics_wake_on_hit"),
         ]
         .into_iter()
         .map(|(k, key)| (k, self.tr(key).to_owned()))
@@ -194,11 +196,11 @@ impl AnimCtx<'_> {
                 if k != *kind {
                     *kind_change = Some((target.clone(), k));
                 }
-                // 動態物件旁的「反彈方向」：切換箭頭＋三軸環編輯
+                // 動態／碰撞後動態物件旁的「反彈方向」：切換箭頭＋三軸環編輯
                 // （overlay 在舞台上）；已設方向時另有「清除方向」恢復
                 // 沿接觸法線反彈。未設方向時箭頭先朝上（+Z），拖環
                 // 放開才寫入，不拖就不存。
-                if *kind == BodyKind::Dynamic {
+                if matches!(kind, BodyKind::Dynamic | BodyKind::WakeOnHit) {
                     let editing = self.state.physics_bounce_edit.as_ref() == Some(target);
                     let text = if editing {
                         RichText::new(&bounce_label).strong()
@@ -315,7 +317,8 @@ impl AnimCtx<'_> {
             self.queue_exec(Command::SetPhysics { setup: s2 });
         }
         if let Some((target, kind)) = kind_change {
-            if kind != BodyKind::Dynamic && self.state.physics_bounce_edit.as_ref() == Some(&target)
+            if !matches!(kind, BodyKind::Dynamic | BodyKind::WakeOnHit)
+                && self.state.physics_bounce_edit.as_ref() == Some(&target)
             {
                 self.state.physics_bounce_edit = None;
                 self.state.physics_bounce_ring_drag = None;
@@ -372,6 +375,14 @@ impl AnimCtx<'_> {
             // 密度不顯示欄位，固定預設 1000 kg/m³（只補缺密度者）。
             density: Some(1000.0),
             clip_name: Some(self.tr("panel.anim.physics").to_owned()),
+            // 預覽／加入段落接目前段落末姿態起跑，前段移動中的固定
+            // 物件延續推擠（碰撞後動態才接得住前段的碰撞）；烘焙成
+            // 獨立段落則從靜止姿態起跑。
+            handoff_clip: if mode == 1 {
+                None
+            } else {
+                self.anim_clip().map(|c| c.id)
+            },
             control: Some(ctl),
         };
         let doc = self.doc().clone();
@@ -469,7 +480,7 @@ impl AnimCtx<'_> {
     }
 
     /// 反彈方向箭頭 overlay（0.38.0，比照爆炸圖箭頭的簡化版）：面板點
-    /// 動態物件旁的「反彈方向」後，物件中心出現箭頭（未設方向時先朝上
+    /// 動態／碰撞後動態物件旁的「反彈方向」後，物件中心出現箭頭（未設方向時先朝上
     /// +Z）與紅 X／綠 Y／藍 Z 三軸旋轉環；拖環繞該軸旋轉，箭頭即時
     /// 跟著轉，放開寫入文件設定（單筆 Undo）。不拖就關閉不會寫入，
     /// 仍沿接觸法線反彈；「清除方向」在面板上。
@@ -488,7 +499,7 @@ impl AnimCtx<'_> {
             self.state.physics_bounce_ring_drag = None;
             return;
         };
-        if body.kind != BodyKind::Dynamic {
+        if !matches!(body.kind, BodyKind::Dynamic | BodyKind::WakeOnHit) {
             self.state.physics_bounce_edit = None;
             self.state.physics_bounce_ring_drag = None;
             return;

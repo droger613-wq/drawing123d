@@ -16,7 +16,9 @@ use rapier3d_f64::dynamics::{
     PrismaticJointBuilder, RevoluteJointBuilder, RigidBodyBuilder, RigidBodyHandle,
     RigidBodySet,
 };
-use rapier3d_f64::geometry::{ColliderBuilder, ColliderSet, DefaultBroadPhase, NarrowPhase};
+use rapier3d_f64::geometry::{
+    ColliderBuilder, ColliderHandle, ColliderSet, DefaultBroadPhase, NarrowPhase,
+};
 use rapier3d_f64::math::{Pose, Vector};
 use rapier3d_f64::pipeline::PhysicsPipeline;
 use rapier3d_f64::prelude::SoftBodySet;
@@ -33,6 +35,11 @@ pub enum PhysBodyKind {
     Fixed,
     Kinematic,
     Dynamic,
+    /// 碰撞後動態：以零重力動態剛體等待（這樣與運動學／動態物件的
+    /// 接觸才會被引擎計算；固定對運動學的接觸預設被過濾掉），被
+    /// 動態／運動學／已喚醒物件碰到後啟用重力，之後同動態物件。
+    /// 靜置在固定地面上不會醒來。
+    WakeOnHit,
 }
 
 /// 一個剛體：形狀（局部 mm）＋初始世界矩陣（mm）＋物性。
@@ -41,7 +48,7 @@ pub struct PhysBody {
     pub shape: MeshShape,
     pub world: [f64; 16],
     pub kind: PhysBodyKind,
-    /// 密度 kg/m³（質量 = 體積 × 密度）。動態物件必填（或給 `mass`）。
+    /// 密度 kg/m³（質量 = 體積 × 密度）。動態／碰撞後動態物件必填（或給 `mass`）。
     pub density: Option<f64>,
     /// 直接指定質量 kg（優先；慣量以等密度分布估計）。
     pub mass: Option<f64>,
@@ -54,7 +61,8 @@ pub struct PhysBody {
     /// 或速度方向大幅反轉），就把速度改向此方向、大小保留（只作用於
     /// 動態物件；同一物件同時吃重力與反彈）。
     pub bounce_dir: Option<[f64; 3]>,
-    /// 初始線速度 mm/s、角速度 rad/s（世界座標）。
+    /// 初始線速度 mm/s、角速度 rad/s（世界座標）。碰撞後動態物件
+    /// 在被喚醒的那一步才疊加，未被碰到前停在原地。
     pub linvel: [f64; 3],
     pub angvel: [f64; 3],
     /// 運動學物件的軌跡：(時間秒, 世界矩陣 mm)，依時間遞增；每步取插值姿態。
@@ -142,6 +150,8 @@ pub struct PhysResult {
     pub poses: Vec<Vec<[f64; 16]>>,
     /// 實際跑的固定步數。
     pub steps: usize,
+    /// 每個物件是否曾被碰撞喚醒（只有碰撞後動態物件可能為 true）。
+    pub woke: Vec<bool>,
     pub cancelled: bool,
     pub engine: &'static str,
 }
@@ -207,23 +217,34 @@ pub fn simulate(
     let bounce_dirs = normalized_bounce_dirs(bodies)?;
     let mut world = SimWorld::new();
     let mut handles = Vec::with_capacity(bodies.len());
+    let mut colliders = Vec::with_capacity(bodies.len());
     let mut scales = Vec::with_capacity(bodies.len());
     for (i, b) in bodies.iter().enumerate() {
-        let (handle, scale) = world.add_body(i, b)?;
+        let (handle, collider, scale) = world.add_body(i, b)?;
         handles.push(handle);
+        colliders.push(collider);
         scales.push(scale);
     }
     // 關節（建立順序照輸入，重跑一致）。
     for (ji, j) in joints.iter().enumerate() {
         world.add_joint(ji, j, bodies, &handles)?;
     }
-    let (times, poses, done_steps, cancelled) = world.run(
-        bodies, &handles, &scales, &bounce_dirs, settings, steps, sample_every, ctl,
+    let (times, poses, done_steps, woke, cancelled) = world.run(
+        bodies,
+        &handles,
+        &colliders,
+        &scales,
+        &bounce_dirs,
+        settings,
+        steps,
+        sample_every,
+        ctl,
     );
     Ok(PhysResult {
         times,
         poses,
         steps: done_steps,
+        woke,
         cancelled,
         engine: ENGINE_VERSION,
     })
@@ -255,11 +276,11 @@ fn validate_settings(
 }
 
 fn normalized_bounce_dirs(bodies: &[PhysBody]) -> Result<Vec<Option<Vector>>, String> {
-    // 自訂反彈方向先正規化（只作用於動態物件；固定／運動學物件忽略）。
+    // 自訂反彈方向先正規化（作用於動態／碰撞後動態；固定／運動學忽略）。
     let mut bounce_dirs: Vec<Option<Vector>> = Vec::with_capacity(bodies.len());
     for (i, b) in bodies.iter().enumerate() {
         let dir = match (b.kind, b.bounce_dir) {
-            (PhysBodyKind::Dynamic, Some(d)) => {
+            (PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit, Some(d)) => {
                 let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
                 if !(len.is_finite() && len > 1e-12) {
                     return Err(format!("物件 {i} 的反彈方向無效（零向量或非有限數值）"));
@@ -276,7 +297,7 @@ fn normalized_bounce_dirs(bodies: &[PhysBody]) -> Result<Vec<Option<Vector>>, St
 /// 密度：指定質量優先（以密度分布估慣量），否則體積 × 密度。
 /// 缺密度又缺質量（或缺體積）明確報錯，不猜測。
 fn body_density(i: usize, b: &PhysBody, scale: DVec3) -> Result<f64, String> {
-    let density = if b.kind == PhysBodyKind::Dynamic {
+    let density = if matches!(b.kind, PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit) {
         match (b.mass, b.density, b.volume_mm3) {
             (Some(m), _, Some(v)) if m > 0.0 && v > 0.0 => m / (v * 1e-9),
             (Some(m), _, _) if m > 0.0 => {
@@ -292,7 +313,9 @@ fn body_density(i: usize, b: &PhysBody, scale: DVec3) -> Result<f64, String> {
             }
             (None, Some(d), _) if d > 0.0 => d,
             _ => {
-                return Err(format!("物件 {i} 是動態剛體但缺密度／質量，請先填物性"));
+                return Err(format!(
+                    "物件 {i} 是動態／碰撞後動態剛體但缺密度／質量，請先填物性"
+                ));
             }
         }
     } else {
@@ -345,8 +368,12 @@ impl SimWorld {
         }
     }
 
-    /// 建立一個剛體與其碰撞體，回傳 handle 與原始縮放。
-    fn add_body(&mut self, i: usize, b: &PhysBody) -> Result<(RigidBodyHandle, DVec3), String> {
+    /// 建立一個剛體與其碰撞體，回傳剛體／碰撞體 handle 與原始縮放。
+    fn add_body(
+        &mut self,
+        i: usize,
+        b: &PhysBody,
+    ) -> Result<(RigidBodyHandle, ColliderHandle, DVec3), String> {
         if b.shape.is_empty() {
             return Err(format!("物件 {i} 沒有可用碰撞形狀（網格為空）"));
         }
@@ -361,16 +388,31 @@ impl SimWorld {
             .shape(scale * MM)
             .map_err(|e| format!("物件 {i} 碰撞形狀建立失敗：{e}"))?;
 
+        let wake = b.kind == PhysBodyKind::WakeOnHit;
         let builder = match b.kind {
             PhysBodyKind::Fixed => RigidBodyBuilder::fixed(),
             PhysBodyKind::Kinematic => RigidBodyBuilder::kinematic_position_based(),
-            PhysBodyKind::Dynamic => RigidBodyBuilder::dynamic(),
+            // 碰撞後動態先以零重力動態等待：固定剛體與運動學推擠者的
+            // 接觸會被引擎預設過濾，偵測不到碰撞；零重力動態則能被
+            // 推擠、能偵測接觸，喚醒時再啟用重力（見 wake_contacts）。
+            PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit => RigidBodyBuilder::dynamic(),
         };
         let rb = builder
             .position(pose)
-            .linvel(vec_m(b.linvel))
-            .angvel(Vector::new(b.angvel[0], b.angvel[1], b.angvel[2]))
-            .ccd_enabled(b.kind == PhysBodyKind::Dynamic)
+            // 喚醒前的初始速度不生效，喚醒那一步才疊加（wake_contacts）。
+            .linvel(if wake { Vector::ZERO } else { vec_m(b.linvel) })
+            .angvel(if wake {
+                Vector::ZERO
+            } else {
+                Vector::new(b.angvel[0], b.angvel[1], b.angvel[2])
+            })
+            .gravity_scale(if wake { 0.0 } else { 1.0 })
+            // 等待喚醒期間不睡著，避免接觸偵測漏掉輕碰。
+            .can_sleep(!wake)
+            .ccd_enabled(matches!(
+                b.kind,
+                PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit
+            ))
             .build();
         let handle = self.rb_set.insert(rb);
         let density = body_density(i, b, scale)?;
@@ -379,9 +421,10 @@ impl SimWorld {
             .restitution(b.restitution.clamp(0.0, 1.0))
             .density(density)
             .build();
-        self.collider_set
+        let collider = self
+            .collider_set
             .insert_with_parent(collider, handle, &mut self.rb_set);
-        Ok((handle, scale))
+        Ok((handle, collider, scale))
     }
 
     /// 建立一個關節：錨點／軸向換到兩端物件的局部座標（初始姿態）。
@@ -567,19 +610,81 @@ impl SimWorld {
         }
     }
 
+    /// 碰撞喚醒：步進後檢查啟用中的接觸。碰撞後動態物件被動態／
+    /// 運動學物件、或已被喚醒（或正在移動）的同類物件碰到時啟用
+    /// 重力並疊加初始速度；只碰固定地面／牆不喚醒，靜置不醒來。
+    /// 連鎖反應在下一步生效（本步新喚醒者下一步才算喚醒者）。
+    fn wake_contacts(
+        &mut self,
+        bodies: &[PhysBody],
+        handles: &[RigidBodyHandle],
+        colliders: &[ColliderHandle],
+        awake: &mut [bool],
+    ) {
+        let mut wake_now = vec![false; bodies.len()];
+        for pair in self.narrow_phase.contact_pairs() {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            let (Some(i), Some(j)) = (
+                colliders.iter().position(|c| *c == pair.collider1),
+                colliders.iter().position(|c| *c == pair.collider2),
+            ) else {
+                continue;
+            };
+            for (me, other) in [(i, j), (j, i)] {
+                if bodies[me].kind != PhysBodyKind::WakeOnHit || awake[me] {
+                    continue;
+                }
+                let hit = match bodies[other].kind {
+                    PhysBodyKind::Dynamic | PhysBodyKind::Kinematic => true,
+                    PhysBodyKind::WakeOnHit => {
+                        awake[other] || {
+                            let v = self.rb_set[handles[other]].linvel();
+                            v.x * v.x + v.y * v.y + v.z * v.z > 0.0001 // 10 mm/s
+                        }
+                    }
+                    PhysBodyKind::Fixed => false,
+                };
+                if hit {
+                    wake_now[me] = true;
+                }
+            }
+        }
+        for (i, wake) in wake_now.iter().enumerate() {
+            if !wake {
+                continue;
+            }
+            awake[i] = true;
+            let b = &bodies[i];
+            let rb = &mut self.rb_set[handles[i]];
+            rb.set_gravity_scale(1.0, true);
+            if b.linvel.iter().any(|v| *v != 0.0) {
+                let v = rb.linvel() + vec_m(b.linvel);
+                rb.set_linvel(v, true);
+            }
+            if b.angvel.iter().any(|v| *v != 0.0) {
+                let w = rb.angvel()
+                    + Vector::new(b.angvel[0], b.angvel[1], b.angvel[2]);
+                rb.set_angvel(w, true);
+            }
+        }
+    }
+
     /// 固定步長步進＋取樣；取消時回已取樣的部分結果。
     #[allow(clippy::too_many_arguments)]
     fn run(
         &mut self,
         bodies: &[PhysBody],
         handles: &[RigidBodyHandle],
+        colliders: &[ColliderHandle],
         scales: &[DVec3],
         bounce_dirs: &[Option<Vector>],
         settings: &PhysSettings,
         steps: usize,
         sample_every: usize,
         ctl: Option<&Control>,
-    ) -> (Vec<f64>, Vec<Vec<[f64; 16]>>, usize, bool) {
+    ) -> (Vec<f64>, Vec<Vec<[f64; 16]>>, usize, Vec<bool>, bool) {
         let gravity = vec_m(settings.gravity_mm_s2);
         let params = IntegrationParameters {
             dt: settings.dt,
@@ -593,6 +698,7 @@ impl SimWorld {
         let mut poses = vec![sample_poses(&self.rb_set, handles, scales)];
         let mut cancelled = false;
         let mut done_steps = 0usize;
+        let mut awake = vec![false; bodies.len()];
         for step in 1..=steps {
             if ctl.is_some_and(|c| c.cancelled()) {
                 cancelled = true;
@@ -613,6 +719,7 @@ impl SimWorld {
                 .map(|(i, d)| d.map(|_| self.rb_set[handles[i]].linvel()))
                 .collect();
             self.step(gravity, &params);
+            self.wake_contacts(bodies, handles, colliders, &mut awake);
             self.redirect_bounces(handles, bounce_dirs, &prev_vel, gravity);
             done_steps = step;
             if let Some(ctl) = ctl {
@@ -623,7 +730,7 @@ impl SimWorld {
                 poses.push(sample_poses(&self.rb_set, handles, scales));
             }
         }
-        (times, poses, done_steps, cancelled)
+        (times, poses, done_steps, awake, cancelled)
     }
 }
 
@@ -872,6 +979,84 @@ mod tests {
         bad.bounce_dir = Some([0.0; 3]);
         let err = simulate(&[bad], &[], &PhysSettings::default(), None).unwrap_err();
         assert!(err.contains("反彈方向"), "{err}");
+    }
+
+    fn wake_cube(at: [f64; 16]) -> PhysBody {
+        let mut b = PhysBody::new(cube(100.0), at, PhysBodyKind::WakeOnHit);
+        b.density = Some(1000.0);
+        b.volume_mm3 = Some(1_000_000.0);
+        b
+    }
+
+    fn floor() -> PhysBody {
+        PhysBody::new(
+            cube(2000.0),
+            translate(0.0, 0.0, -1000.0),
+            PhysBodyKind::Fixed,
+        )
+    }
+
+    #[test]
+    fn wake_on_hit_resting_on_floor_stays_asleep() {
+        // 碰撞後動態靜置在固定地板上：不受重力、不醒來、不移動。
+        let block = wake_cube(translate(0.0, 0.0, 50.0));
+        let settings = PhysSettings {
+            duration: 1.0,
+            ..Default::default()
+        };
+        let r = simulate(&[floor(), block], &[], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[1];
+        assert!(!r.woke[1], "靜置不應醒來");
+        assert!((last[14] - 50.0).abs() < 2.0, "z={}", last[14]);
+        assert!(last[12].abs() < 2.0, "x={}", last[12]);
+    }
+
+    #[test]
+    fn wake_on_hit_kinematic_pusher_wakes_and_pushes() {
+        // 運動學推板碰到碰撞後動態方塊：喚醒後被推走並受重力貼地。
+        let mut pusher = PhysBody::new(
+            cube(100.0),
+            translate(-200.0, 0.0, 50.0),
+            PhysBodyKind::Kinematic,
+        );
+        pusher.kinematic_track = vec![
+            (0.0, translate(-200.0, 0.0, 50.0)),
+            (1.0, translate(200.0, 0.0, 50.0)),
+        ];
+        let block = wake_cube(translate(0.0, 0.0, 50.0));
+        let settings = PhysSettings {
+            duration: 1.5,
+            ..Default::default()
+        };
+        let r = simulate(&[pusher, floor(), block], &[], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[2];
+        assert!(r.woke[2], "被推板碰到應醒來");
+        assert!(last[12] > 150.0, "x={}", last[12]);
+        assert!((last[14] - 50.0).abs() < 10.0, "z={}", last[14]);
+    }
+
+    #[test]
+    fn wake_on_hit_chain_reaction() {
+        // 推板 → 碰撞後動態 A → 碰撞後動態 B：連鎖喚醒。
+        let mut pusher = PhysBody::new(
+            cube(100.0),
+            translate(-200.0, 0.0, 50.0),
+            PhysBodyKind::Kinematic,
+        );
+        pusher.kinematic_track = vec![
+            (0.0, translate(-200.0, 0.0, 50.0)),
+            (1.0, translate(200.0, 0.0, 50.0)),
+        ];
+        let a = wake_cube(translate(0.0, 0.0, 50.0));
+        let b = wake_cube(translate(150.0, 0.0, 50.0));
+        let settings = PhysSettings {
+            duration: 2.0,
+            ..Default::default()
+        };
+        let r = simulate(&[pusher, floor(), a, b], &[], &settings, None).unwrap();
+        let last = r.poses.last().unwrap()[3];
+        assert!(r.woke[2] && r.woke[3], "連鎖喚醒 woke={:?}", r.woke);
+        assert!(last[12] > 180.0, "B 應被撞開 x={}", last[12]);
     }
 
     #[test]

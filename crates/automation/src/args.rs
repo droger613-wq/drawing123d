@@ -278,7 +278,7 @@ pub struct PhysicsArgs {
     /// 覆寫模擬時長（秒）。
     #[serde(default)]
     pub duration: Option<f64>,
-    /// 動態物件缺密度時的預設密度 kg/m³。
+    /// 動態／碰撞後動態物件缺密度時的預設密度 kg/m³。
     #[serde(default)]
     pub density: Option<f64>,
     /// 把設定與烘焙段落寫檔（需 out 或 in_place）。
@@ -287,6 +287,10 @@ pub struct PhysicsArgs {
     /// 烘焙段落名稱，預設「物理模擬」（同名段落取代）。
     #[serde(default)]
     pub clip_name: Option<String>,
+    /// 段落銜接：接此段落（id 或名稱）末姿態起跑，前段移動中的
+    /// 固定物件延續推擠；省略從靜止姿態起跑。
+    #[serde(default)]
+    pub handoff_clip: Option<String>,
     #[serde(default)]
     pub out: Option<String>,
     #[serde(default)]
