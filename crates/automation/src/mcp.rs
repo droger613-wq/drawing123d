@@ -341,14 +341,15 @@ pub fn tools_list() -> Value {
         },
         {
             "name": "physics",
-            "description": "Rigid-body physics simulation (Rapier, fixed timestep). Setup comes from the document (GUI physics panel) or the setup JSON (bodies with fixed/kinematic/dynamic roles, hinge/slide joints with limits and motors; hinge units degrees, slide units mm). Report only by default, including suggested joints inferred from recorded rotate/move actions (candidates only, never auto-applied). With bake plus out or in_place, writes the setup and a baked sampled-pose animation clip that replays and exports without the physics engine.",
+            "description": "Rigid-body physics simulation (Rapier, fixed timestep). Setup comes from the document (GUI physics panel) or the setup JSON (bodies with fixed/kinematic/dynamic/wake_on_hit roles — wake_on_hit stays put until hit by a dynamic/kinematic body, then turns dynamic; hinge/slide joints with limits and motors; hinge units degrees, slide units mm). handoff_clip starts the simulation at that clip's end pose and lets fixed bodies that were moving at the end of the clip keep pushing kinematically, so a hit in the previous clip wakes wake_on_hit bodies. Report only by default, including suggested joints inferred from recorded rotate/move actions (candidates only, never auto-applied). With bake plus out or in_place, writes the setup and a baked sampled-pose animation clip that replays and exports without the physics engine.",
             "inputSchema": schema(json!({
                 "file": s(FILE),
                 "setup": { "type": "object", "description": "Full physics setup JSON overriding the document setup" },
                 "duration": num("Override simulation duration in seconds"),
-                "density": num("Default density kg/m^3 for dynamic bodies missing density"),
+                "density": num("Default density kg/m^3 for dynamic/wake_on_hit bodies missing density"),
                 "bake": b("Write setup and baked clip (needs out or in_place)"),
                 "clip_name": s("Baked clip name, default 物理模擬; same-name clip is replaced"),
+                "handoff_clip": s("Clip id or name to hand off from: start at its end pose, fixed bodies moving at its end keep pushing"),
                 "out": s("Output .d123 path when baking"),
                 "in_place": b("Bake into the input file (keeps a .bak)"),
                 "force": b(FORCE),
