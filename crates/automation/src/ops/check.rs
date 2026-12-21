@@ -8,6 +8,11 @@ use kernel_api::GeometryKernel;
 use session::{Command, Session};
 use std::collections::BTreeMap;
 
+// 邊界：所有操作共用的前置檢查集中在這裡，錯誤訊息與 hint
+// 保持一致；領域專屬規則（孔規格細節等）留在各子模組。
+// `run_checked` 先預演幾何再提交，是「失敗不留殘留」與
+// 單步 Undo 的保證，新增操作不要繞過它直接 execute。
+
 /// 參數鍵名必須在允許的清單內（給 2D 面用）。
 pub fn check_keys(allowed: &[&str], params: &BTreeMap<String, f64>, what: &str) -> Result<(), ApiError> {
     for k in params.keys() {

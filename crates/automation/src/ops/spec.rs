@@ -4,6 +4,11 @@ use crate::{ApiError, Code};
 use geom::{Axis3D, SketchEntity};
 use serde::Deserialize;
 
+// 邊界：欄位規格型別與 session／geom 型別的轉換（`to_prim`／
+// `to_session`／`to_axis`）放這裡，讓 `op.rs` 只剩 schema 本身；
+// untagged 列舉（AxisSpec／Factor 等）是為了讓 JSON 寫法保持
+// 簡單（`"x"` 或向量、一個數或逐軸倍率），不要改成 tagged。
+
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FaceKind {

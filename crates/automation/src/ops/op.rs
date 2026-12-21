@@ -8,6 +8,12 @@ use geom::PrimKind;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+// 邊界：本檔只定義 JSON schema（變體與欄位），不含執行邏輯；
+// 分派在 `manage::apply`，各領域執行在同層子模組。
+// `deny_unknown_fields` 讓打錯欄位名直接報錯而非默默忽略，
+// 是 CLI／MCP 腳本相容性的守門；catalog 測試解析本檔原始碼
+// 核對說明表與變體／欄位一致，改名或加欄位要同步說明表。
+
 fn default_subsurf_levels() -> u32 { 1 }
 
 #[derive(Debug, Deserialize)]
