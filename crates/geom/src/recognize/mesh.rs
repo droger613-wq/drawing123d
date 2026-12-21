@@ -1,4 +1,8 @@
 //! 偵測用的雙精度三角網格與法向聚類。
+//!
+//! 為什麼用雙精度自有網格：辨識要算體積、法向聚類與切片，f32 渲染
+//! 網格的精度不足以分辨共平面與否；Tri 從 WeldedMesh 轉出後，偵測
+//! 全程不碰幾何核心，失敗就整批丟棄、不污染原模型。
 
 use super::frame::Frame;
 use super::math::{cross3, dot3, len3, sub3, upper_hemisphere};

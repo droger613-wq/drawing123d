@@ -1,6 +1,11 @@
 //! 網格智慧特徵辨識（移植自 V16 `core/meshRecognize.ts` 與 `geom/meshPlan.ts`，純數學、不依賴幾何核心）。
 //! 依序嘗試：旋轉體 → 螺旋扣件 → 單軸擠出輪廓；偵測成功只代表可以「試著重建」，
 //! 重建結果還要通過 [`validate_reconstruction`] 守門員才採用。
+//!
+//! 模組邊界：本檔只宣告子模組與 re-export。偵測邏輯在 candidates/extrude/
+//! gate/helical/plan/profile/revolve；共用基礎 math/frame/mesh/pca 為私有
+//! 模組，兄弟模組經本檔的 pub(crate) use 取用，公開路徑 geom::recognize::*
+//! 不變。Frame 為公開型別（plan 的重建計畫要帶座標系），其餘基礎型別不外露。
 
 mod candidates;
 mod extrude;
