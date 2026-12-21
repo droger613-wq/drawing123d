@@ -11,12 +11,14 @@
 //! 執行出口，chrome 模組本身不碰 App 其他欄位。
 //! input_ui 同理是 input 的 adapter：拖拉接管順序（NURBS／縮放／
 //! 草圖／場景）與面吸附分段在 adapter 編排，判斷在 input。
-//! arrange_ui 是 arrange／pattern／resize 的 adapter；display 是
+//! dock_ui 是 dock 雜項組（dock／face_snap／import2d／project_files）
+//! 的 adapter；arrange_ui 是 arrange／pattern／resize 的 adapter；display 是
 //! 顯示資料純函式（外框、拾取目標），App 與 context 共用。
 
 mod anim_ui;
 mod arrange_ui;
 mod chrome_ui;
+mod dock_ui;
 pub(crate) mod display;
 mod feature;
 mod files;

@@ -173,7 +173,7 @@ impl App {
 
     /// 守門：未存檔提示、零件編輯、錄製動畫期間擋下的動作。
     fn act_blocked(&mut self, act: Act) -> bool {
-        if self.unsaved_prompt.is_some() {
+        if self.unsaved_prompt_open() {
             return true;
         }
         // 零件編輯中原文件收起來了：存檔／開檔／匯入／匯出作用在編輯場景

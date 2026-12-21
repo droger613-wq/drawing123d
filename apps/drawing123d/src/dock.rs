@@ -6,14 +6,14 @@
 //! `parts_library.rs`、`shared_holes.rs`、`holes.rs`），這裡只決定它們畫在哪裡。
 //!
 //! 開關沿用原本四個浮動視窗的旗標（`show_exploded`、`parts.open`、`shared.open`、
-//! `holes.open`），動畫分頁用 `anim.open`：舊程式碼仍可把旗標設成 true 來「打開某個面板」，`dock_sync` 每幀把
-//! 旗標的變化換算成目前分頁，再把旗標寫回「只有目前分頁為 true」。工具列「物件樹」
+//! `holes.open`），動畫分頁用 `anim.open`：舊程式碼仍可把旗標設成 true 來「打開某個面板」，
+//! adapter（`app/dock_ui.rs`）每幀把旗標讀進來、呼叫這裡的純狀態邏輯換算目前分頁，
+//! 再把回傳的旗標寫回「只有目前分頁為 true」。工具列「物件樹」
 //! 分類的按鈕因此維持原本的切換行為：再按一次目前分頁就收起停靠面板。
+//! 本檔只剩分頁型別與旗標換算邏輯，不碰 App 其他欄位；左右面板的
+//! 組裝繪製在 adapter，因為它要呼叫各領域面板的入口。
 
-use crate::App;
-use crate::inspector::SketchQuickAction;
-use crate::library_panel::DefView;
-use eframe::egui::{self, Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui};
+use eframe::egui::{Color32, Frame, Margin, Stroke};
 use ui_kit::LIGHT_CAD;
 
 /// 右側分頁。順序同畫面由左到右。
@@ -36,7 +36,7 @@ impl DockTab {
         Self::ALL.iter().position(|t| *t == self).unwrap_or(0)
     }
 
-    fn label_key(self) -> &'static str {
+    pub(crate) fn label_key(self) -> &'static str {
         match self {
             DockTab::Props => "panel.dock.tab_props",
             DockTab::Parts => "panel.dock.tab_parts",
@@ -47,7 +47,7 @@ impl DockTab {
     }
 
     /// 左側物件樹的篩選徽章文字 key；屬性分頁是「全部」。
-    fn filter_key(self) -> &'static str {
+    pub(crate) fn filter_key(self) -> &'static str {
         match self {
             DockTab::Props | DockTab::Anim => "panel.dock.filter_all",
             DockTab::Parts => "panel.dock.filter_parts",
@@ -57,7 +57,7 @@ impl DockTab {
     }
 
     /// 左側底部提示：說明目前只顯示哪一類（屬性分頁不需要）。
-    fn footer_key(self) -> Option<&'static str> {
+    pub(crate) fn footer_key(self) -> Option<&'static str> {
         match self {
             DockTab::Props | DockTab::Anim => None,
             DockTab::Parts => Some("panel.dock.footer_parts"),
@@ -83,6 +83,9 @@ impl Default for DockState {
     }
 }
 
+// 旗標換算刻意做成純邏輯：五個面板的開關旗標仍是各領域自己的狀態
+// （工具列按鈕、舊程式碼都靠設旗標打開面板），dock 只負責把「哪個
+// 旗標剛變成 true」換算成目前分頁，避免五處狀態互相打架。
 impl DockState {
     /// 旗標變化換算成顯示狀態：新變成 true 的旗標成為目前分頁並顯示面板；
     /// 目前分頁的旗標被關掉就收起面板。同一幀多個旗標變化時，變成 true 的優先。
@@ -103,186 +106,41 @@ impl DockState {
         }
         out
     }
-}
-
-impl App {
-    /// 每幀開頭呼叫：把旗標變化換算成停靠狀態，再把旗標寫回一致的值。
-    /// 要在工具列繪製前呼叫，工具列按鈕的選取外觀才會跟上。
-    pub(crate) fn dock_sync(&mut self) {
-        let cur = [self.show_exploded, self.parts_open(), self.shared_open(), self.holes_open(), self.anim.open];
-        self.dock.apply_flags(cur);
-        let m = self.dock.mirrored();
-        self.show_exploded = m[0];
-        self.set_parts_open(m[1]);
-        self.set_shared_open(m[2]);
-        self.set_holes_open(m[3]);
-        self.anim.open = m[4];
-        self.dock.prev = m;
+    /// 每幀同步：旗標變化換算成停靠狀態，回傳要寫回的旗標。
+    /// adapter 要在工具列繪製前呼叫，工具列按鈕的選取外觀才會跟上。
+    pub(crate) fn sync(&mut self, cur: [bool; N]) -> [bool; N] {
+        self.apply_flags(cur);
+        let m = self.mirrored();
+        self.prev = m;
+        m
     }
 
-    /// 點右側分頁：立即切換，不等下一幀。
-    pub(crate) fn dock_select(&mut self, tab: DockTab) {
-        self.dock.tab = tab;
-        self.dock.visible = true;
-        let m = self.dock.mirrored();
-        self.show_exploded = m[0];
-        self.set_parts_open(m[1]);
-        self.set_shared_open(m[2]);
-        self.set_holes_open(m[3]);
-        self.anim.open = m[4];
-        self.dock.prev = m;
+    /// 點右側分頁：立即切換，不等下一幀。回傳要寫回的旗標。
+    pub(crate) fn select(&mut self, tab: DockTab) -> [bool; N] {
+        self.tab = tab;
+        self.visible = true;
+        let m = self.mirrored();
+        self.prev = m;
+        m
     }
 
-    /// 收起停靠面板並把四個旗標一併清掉，工具列「物件樹」的按下外觀也跟著恢復。
-    /// 切換到其他功能（放置形體、草圖、擠出等）時呼叫。
-    pub(crate) fn dock_hide(&mut self) {
-        if !self.dock.visible {
-            return;
+    /// 收起停靠面板，回傳要寫回的旗標（全清）；本來就收起時回 `None`，
+    /// adapter 不寫旗標，維持原行為。切換到其他功能
+    /// （放置形體、草圖、擠出等）時呼叫。
+    pub(crate) fn hide(&mut self) -> Option<[bool; N]> {
+        if !self.visible {
+            return None;
         }
-        self.dock.visible = false;
-        self.show_exploded = false;
-        self.set_parts_open(false);
-        self.set_shared_open(false);
-        self.set_holes_open(false);
-        self.anim.open = false;
-        self.dock.prev = [false; N];
+        self.visible = false;
+        self.prev = [false; N];
+        Some([false; N])
     }
 
-    fn dock_frame() -> Frame {
+    pub(crate) fn frame() -> Frame {
         Frame::NONE
             .fill(Color32::from_rgb(246, 249, 252))
             .inner_margin(Margin::symmetric(10, 8))
             .stroke(Stroke::new(1.0, LIGHT_CAD.panel_stroke))
-    }
-
-    /// 左側物件樹與右側分頁面板。要在 `CentralPanel` 之前呼叫，視口才會讓出位置。
-    pub(crate) fn dock_ui(&mut self, ui: &mut Ui) {
-        if !self.dock.visible {
-            return;
-        }
-        let tab = self.dock.tab;
-        egui::Panel::left("dock_left")
-            .resizable(true)
-            .default_size(240.0)
-            .size_range(180.0..=420.0)
-            .frame(Self::dock_frame())
-            .show(ui, |ui| self.dock_left_ui(ui, tab));
-        egui::Panel::right("dock_right")
-            .resizable(true)
-            .default_size(300.0)
-            .size_range(260.0..=480.0)
-            .frame(Self::dock_frame())
-            .show(ui, |ui| self.dock_right_ui(ui, tab));
-    }
-
-    fn dock_left_ui(&mut self, ui: &mut Ui, tab: DockTab) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(self.tr("panel.dock.tree_title")).strong().size(15.0));
-            let badge = self.tr(tab.filter_key()).to_owned();
-            let (fg, bg) = if tab == DockTab::Props {
-                (LIGHT_CAD.muted, LIGHT_CAD.panel_stroke)
-            } else {
-                (Color32::from_rgb(0xB4, 0x53, 0x09), Color32::from_rgb(0xFD, 0xF1, 0xE6))
-            };
-            egui::Frame::NONE
-                .fill(bg)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(8, 1))
-                .show(ui, |ui| {
-                    ui.label(RichText::new(badge).size(11.5).color(fg));
-                });
-        });
-        ui.separator();
-        // 爆炸圖面板 0.33.5 起移到右側「動畫」分頁的「爆炸圖轉動畫」區。
-        let footer = tab.footer_key().map(|k| self.tr(k).to_owned());
-        let reserve = if footer.is_some() { 44.0 } else { 0.0 };
-        let body_h = (ui.available_height() - reserve).max(60.0);
-        egui::ScrollArea::vertical()
-            .id_salt("dock_left_scroll")
-            .max_height(body_h)
-            .auto_shrink([false, false])
-            .show(ui, |ui| match tab {
-                DockTab::Props | DockTab::Anim => {
-                    let nodes = self.doc().nodes.clone();
-                    if nodes.is_empty() {
-                        ui.weak(self.tr("panel.tree.empty"));
-                    }
-                    for n in &nodes {
-                        self.draw_tree_node(ui, n, n.id(), true);
-                    }
-                }
-                DockTab::Parts => self.parts_panel_ui(ui, DefView::Uses),
-                DockTab::Shared => self.shared_holes_window_ui(ui, DefView::Uses),
-                DockTab::Holes => self.holes_panel_ui(ui, DefView::Uses),
-            });
-        if let Some(text) = footer {
-            ui.separator();
-            ui.label(RichText::new(text).size(11.0).color(LIGHT_CAD.muted));
-        }
-    }
-
-    fn dock_right_ui(&mut self, ui: &mut Ui, tab: DockTab) {
-        // 分頁列：標籤用自然寬度，不依可用寬度撐開，面板寬度才不會被內容越撐越寬
-        let mut picked = None;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            for t in DockTab::ALL {
-                let selected = t == tab;
-                let text = RichText::new(self.tr(t.label_key()))
-                    .size(12.5)
-                    .strong()
-                    .color(if selected { LIGHT_CAD.accent } else { LIGHT_CAD.muted });
-                let resp = ui.add(egui::Button::selectable(selected, text).frame(false));
-                if selected {
-                    let r = resp.rect;
-                    ui.painter().line_segment(
-                        [r.left_bottom(), r.right_bottom()],
-                        Stroke::new(2.0, LIGHT_CAD.accent),
-                    );
-                }
-                if resp.clicked() {
-                    picked = Some(t);
-                }
-            }
-        });
-        ui.separator();
-        match tab {
-            DockTab::Props => self.dock_props_ui(ui),
-            DockTab::Parts => self.parts_panel_ui(ui, DefView::Defs),
-            DockTab::Shared => self.shared_holes_window_ui(ui, DefView::Defs),
-            DockTab::Holes => self.holes_panel_ui(ui, DefView::Defs),
-            DockTab::Anim => self.anim_panel_ui(ui),
-        }
-        if let Some(t) = picked {
-            self.dock_select(t);
-        }
-    }
-
-    /// 屬性分頁：選取物件的名稱、尺寸、體積、顏色與材質（原「物件樹與屬性」視窗下半）。
-    fn dock_props_ui(&mut self, ui: &mut Ui) {
-        let sel_bbox = if self.selection().is_empty() { None } else { self.bbox_for_ids(Some(self.selection())) };
-        let sel_vol = self.selection_volume(self.selection());
-        self.inspector_sync(sel_bbox);
-        let mut cmd = None;
-        let mut quick = SketchQuickAction::None;
-        egui::ScrollArea::vertical().id_salt("dock_props_scroll").auto_shrink([false, false]).show(ui, |ui| {
-            (cmd, quick) = self.inspector_ui(ui, sel_bbox, sel_vol);
-        });
-        if let Some(cmd) = cmd {
-            self.exec(cmd);
-        }
-        match quick {
-            SketchQuickAction::EditSketch => {
-                if let Some(sid) = self.selection().first().cloned() {
-                    let now = ui.ctx().input(|i| i.time);
-                    self.enter_sketch_by_id(&sid, now);
-                }
-            }
-            SketchQuickAction::ExtrudeSketch => self.start_extrude_action(),
-            SketchQuickAction::RevolveSketch => self.start_revolve_action(),
-            SketchQuickAction::FaceToSketch => self.face_to_sketch(),
-            SketchQuickAction::None => {}
-        }
     }
 }
 
