@@ -1064,7 +1064,8 @@ mod tests {
     #[test]
     fn ground_on_by_default_and_no_ground_override() {
         // 沒有固定地板物件：地面預設開（高度 0），方塊停在地面上；
-        // no_ground 覆寫後一直掉。報告含地面設定。
+        // no_ground 覆寫後一直掉。報告含地面設定。box 原點在底面
+        // 中心（XY 置中、底面 z=0），停在地面時原點 z≈0，不是半高。
         let (mut api, doc, _file) = doc_with(
             "physics-ground",
             &[
@@ -1084,7 +1085,7 @@ mod tests {
         let z = out.report["final_poses"][0]["translation"][2]
             .as_f64()
             .unwrap();
-        assert!((z - 25.0).abs() < 5.0, "停在地面上 z={z}");
+        assert!(z.abs() < 5.0, "停在地面上 z={z}");
         assert_eq!(out.report["ground_enabled"], json!(true));
         assert_eq!(out.report["ground_height"], json!(0.0));
         let out = simulate_doc(

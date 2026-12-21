@@ -12,14 +12,15 @@
 use super::{Control, MeshShape, ShapeMode, decompose, parry_quat};
 use glam::{DMat4, DQuat, DVec3};
 use rapier3d_f64::dynamics::{
-    CCDSolver, ImpulseJointSet, IntegrationParameters, IslandManager, MultibodyJointSet,
-    PrismaticJointBuilder, RevoluteJointBuilder, RigidBodyBuilder, RigidBodyHandle,
-    RigidBodySet,
+    CCDSolver, CoefficientCombineRule, ImpulseJointSet, IntegrationParameters, IslandManager,
+    MultibodyJointSet, PrismaticJointBuilder, RevoluteJointBuilder, RigidBodyBuilder,
+    RigidBodyHandle, RigidBodySet,
 };
 use rapier3d_f64::geometry::{
     ColliderBuilder, ColliderHandle, ColliderSet, DefaultBroadPhase, NarrowPhase,
 };
 use rapier3d_f64::math::{Pose, Vector};
+use rapier3d_f64::na::Unit;
 use rapier3d_f64::pipeline::PhysicsPipeline;
 use rapier3d_f64::prelude::SoftBodySet;
 use std::sync::atomic::Ordering;
@@ -452,24 +453,31 @@ impl SimWorld {
         Ok((handle, collider, scale))
     }
 
-    /// 建立地面（0.39.1）：看不見的固定大平板，頂面在 `z_mm`。
-    /// 半空間碰撞體在 Rapier 不存在，用 1000×1000 m、厚 1 m 的
-    /// cuboid 代替（一般模型尺寸遠小於此）；摩擦 0.5 與物件預設
-    /// 相同，反彈係數 0（彈不彈由物件自己的反彈係數／方向決定）。
+    /// 建立地面（0.39.1）：看不見的固定半空間，平面在 `z_mm`、
+    /// 外法線 +Z（平面以下為實體）。不要用巨大 cuboid 代替：
+    /// CI 實測 1000×1000 m 平板會讓靜置在地面上的碰撞後動態
+    /// 物件被接觸求解器彈走（1 秒內 z 50→499 mm），推板也因此
+    /// 碰不到它；半空間是引擎專門的無限平面形狀，接觸穩定。
+    /// 摩擦／反彈係數用 Multiply × 1.0 做中性乘數：合成係數
+    /// 等於物件自己設的值（預設平均會把物件摩擦 0 變 0.25、
+    /// 反彈係數砍半，地面沒有自己的係數欄位，不該稀釋物件設定）。
     /// 固定剛體：碰撞後動態物件靜置在地面上不會自己醒來
     /// （wake_contacts 只認動態／運動學／已喚醒者的接觸）。
     fn add_ground(&mut self, z_mm: f64) -> ColliderHandle {
         let rb = RigidBodyBuilder::fixed()
             .position(Pose::from_parts(
-                Vector::new(0.0, 0.0, z_mm * MM - 0.5),
+                Vector::new(0.0, 0.0, z_mm * MM),
                 parry_quat(DQuat::IDENTITY),
             ))
             .build();
         let handle = self.rb_set.insert(rb);
-        let collider = ColliderBuilder::cuboid(500.0, 500.0, 0.5)
-            .friction(0.5)
-            .restitution(0.0)
-            .build();
+        let collider =
+            ColliderBuilder::halfspace(Unit::new_unchecked(Vector::new(0.0, 0.0, 1.0)))
+                .friction(1.0)
+                .friction_combine_rule(CoefficientCombineRule::Multiply)
+                .restitution(1.0)
+                .restitution_combine_rule(CoefficientCombineRule::Multiply)
+                .build();
         self.collider_set
             .insert_with_parent(collider, handle, &mut self.rb_set)
     }
