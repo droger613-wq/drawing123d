@@ -1,7 +1,7 @@
 //! `Op` 列舉：操作的 JSON 形式（CLI／MCP 共用 schema）。
 //! 每個變體最後都經 `Session`，先驗算幾何核心再提交。
 
-use super::spec::{AxisSpec, Dir, EntitySpec, FaceKind, Factor, Mode, RevolveAxis, SketchFactor};
+use super::spec::{AxisName, AxisSpec, Dir, EntitySpec, FaceKind, Factor, Mode, RevolveAxis, SketchFactor};
 use super::{anim, combine, freeform, holes, import, sketch};
 use crate::selector::{EdgePick, FaceOne, FacePick};
 use geom::PrimKind;
