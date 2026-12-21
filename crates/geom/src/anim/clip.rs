@@ -1,4 +1,8 @@
 //! 動畫段落與播放設定。
+//!
+//! `AnimClip` 是文件層存取與 session 指令操作的單位；起始姿態與播放
+//! 設定（循環、匯出次數、碰撞停點）跟段落一起序列化，舊檔缺欄位時
+//! 靠 serde `default` 補齊，語意與拆分前相同。
 
 use super::math::M4;
 use super::model::{ActionKind, AnimAction, AnimTarget};

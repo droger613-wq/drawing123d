@@ -17,6 +17,9 @@ pub mod record;
 pub mod timing;
 pub mod validate;
 
+// 型別定義拆到 model/clip/scene 三個私有模組，公開路徑由下方
+// re-export 維持 `geom::anim::*` 不變；子模組（eval/record/…）
+// 照舊以 `super::{...}` 取型別。
 mod clip;
 mod model;
 mod scene;
