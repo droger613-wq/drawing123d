@@ -236,7 +236,7 @@ impl App {
                 hash,
                 result,
             } => {
-                self.step_parsing = false;
+                self.io.step_parsing = false;
                 // 組裝匯入（pending 有值）先預覽/比對，不直接 exec；一般匯入維持舊行為
                 if self.assembly.pending.is_some() {
                     self.assembly_import_done(name, text, hash, result);

@@ -790,7 +790,7 @@ impl App {
                     shared_editing,
                     pending_bools: !self.pending_bools.is_empty(),
                     pending_verify: self.pending_verify.is_some(),
-                    step_parsing: self.step_parsing,
+                    step_parsing: self.io.step_parsing,
                     holes_dialog_open,
                     sketch_active: self.sketch_session.is_some(),
                     feature_active: self.feature_session.is_some(),

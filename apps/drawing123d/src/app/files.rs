@@ -224,15 +224,15 @@ impl App {
         match import_kind_of(file) {
             Some(ImportKind::Stl) => {
                 // STL 不宣告單位：選檔後先選假設單位（預設上次選擇）
-                self.unit_dialog = Some(UnitDialog {
+                self.io.unit_dialog = Some(UnitDialog {
                     kind: UnitDialogKind::ImportStl,
-                    unit: self.stl_import_unit,
+                    unit: self.io.stl_import_unit,
                     path: None,
                     pending_stl: Some((stem, bytes.to_vec())),
                 });
             }
             Some(ImportKind::Step) => {
-                self.step_import_dialog = Some(StepImportDialog {
+                self.io.step_import_dialog = Some(StepImportDialog {
                     file: file.to_owned(),
                     bytes: bytes.to_vec(),
                     path,
@@ -257,7 +257,7 @@ impl App {
 
     /// STEP 一般／組裝分流對話框（Enter 確定、Esc 取消）。
     pub(crate) fn step_import_dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(d) = &mut self.step_import_dialog else {
+        let Some(d) = &mut self.io.step_import_dialog else {
             return;
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
@@ -298,8 +298,8 @@ impl App {
             });
         });
         if cancel {
-            self.step_import_dialog = None;
-        } else if confirm && let Some(d) = self.step_import_dialog.take() {
+            self.io.step_import_dialog = None;
+        } else if confirm && let Some(d) = self.io.step_import_dialog.take() {
             if d.assembly {
                 self.apply_assembly_step_bytes(&d.file, &d.bytes, d.path, None);
             } else {
@@ -322,7 +322,7 @@ impl App {
             }
         };
         // 假設單位換算成 mm 後再焊接
-        geom::stl::scale_tris_to_mm(&mut tris, self.stl_import_unit);
+        geom::stl::scale_tris_to_mm(&mut tris, self.io.stl_import_unit);
         let welded = weld_mesh(&tris, 1e-4);
         let data = encode_mesh_b64(&welded);
         let hash = hash_bytes(bytes);
@@ -335,11 +335,11 @@ impl App {
     }
 
     pub(crate) fn apply_import_step_bytes(&mut self, name: &str, bytes: &[u8]) {
-        if self.assembly.pending.is_some() || self.step_parsing {
+        if self.assembly.pending.is_some() || self.io.step_parsing {
             self.set_ok(self.tr("msg.import.step_parsing").to_owned());
             return;
         }
-        self.step_parsing = true;
+        self.io.step_parsing = true;
         let text = String::from_utf8_lossy(bytes).into_owned();
         let hash = hash_text(&text);
         self.worker.submit(WorkerTask::ImportStep {
@@ -499,7 +499,7 @@ impl App {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            self.export_format_dialog = Some(self.last_export_kind);
+            self.io.export_format_dialog = Some(self.io.last_export_kind);
         }
     }
 
@@ -507,13 +507,13 @@ impl App {
     /// `None` 是快捷鍵／情境列舊入口，之後再開單格式存檔對話框
     /// （WASM 用預設檔名，儲存視窗再命名）。
     pub(crate) fn export_as(&mut self, kind: ExportKind, path: Option<PathBuf>) {
-        self.last_export_kind = kind;
+        self.io.last_export_kind = kind;
         match kind {
             ExportKind::Stl => {
                 // STL 不宣告單位：匯出前選單位（預設 mm 給切片軟體）
-                self.unit_dialog = Some(UnitDialog {
+                self.io.unit_dialog = Some(UnitDialog {
                     kind: UnitDialogKind::ExportStl,
-                    unit: self.stl_export_unit,
+                    unit: self.io.stl_export_unit,
                     path,
                     pending_stl: None,
                 });
@@ -527,7 +527,7 @@ impl App {
                 } else {
                     display
                 };
-                self.unit_dialog = Some(UnitDialog {
+                self.io.unit_dialog = Some(UnitDialog {
                     kind: if dxf {
                         UnitDialogKind::ExportDxf
                     } else {
@@ -547,7 +547,7 @@ impl App {
 
     /// WASM 統一匯出的格式選擇對話框（Enter 確定、Esc 取消）。
     pub(crate) fn export_format_dialog_ui(&mut self, ctx: &egui::Context) {
-        let Some(kind) = &mut self.export_format_dialog else {
+        let Some(kind) = &mut self.io.export_format_dialog else {
             return;
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
@@ -584,8 +584,8 @@ impl App {
             });
         });
         if cancel {
-            self.export_format_dialog = None;
-        } else if confirm && let Some(kind) = self.export_format_dialog.take() {
+            self.io.export_format_dialog = None;
+        } else if confirm && let Some(kind) = self.io.export_format_dialog.take() {
             self.export_as(kind, None);
         }
     }
@@ -596,7 +596,7 @@ impl App {
     }
 
     pub(crate) fn export_stl_with_unit(&mut self, unit: LengthUnit, path: Option<PathBuf>) {
-        self.stl_export_unit = unit;
+        self.io.stl_export_unit = unit;
         let items = self.export_items();
         if items.is_empty() {
             self.set_err(self.tr("err.export.no_solid").to_owned());
@@ -726,7 +726,7 @@ impl App {
 
     pub(crate) fn unit_dialog_ui(&mut self, ctx: &egui::Context) {
         let display = self.unit();
-        let Some(d) = &mut self.unit_dialog else {
+        let Some(d) = &mut self.io.unit_dialog else {
             return;
         };
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
@@ -784,12 +784,12 @@ impl App {
             });
         });
         if cancel {
-            self.unit_dialog = None;
+            self.io.unit_dialog = None;
         } else if confirm {
-            if let Some(d) = self.unit_dialog.take() {
+            if let Some(d) = self.io.unit_dialog.take() {
                 match d.kind {
                     UnitDialogKind::ImportStl => {
-                        self.stl_import_unit = d.unit;
+                        self.io.stl_import_unit = d.unit;
                         if let Some((name, bytes)) = d.pending_stl {
                             self.apply_import_stl_bytes(&name, &bytes);
                         }
