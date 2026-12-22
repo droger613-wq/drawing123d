@@ -32,10 +32,6 @@ pub(crate) fn hints_for(mesh: &WeldedMesh) -> (Vec<i32>, Vec<f64>) {
 }
 
 impl OcctManifoldKernel {
-    pub fn mesh_to_step_hinted(&mut self, mesh: &WeldedMesh, mode: u32) -> Result<(MeshToStepResult, u32), String> {
-        self.mesh_to_step_hinted_with(mesh, mode, true)
-    }
-
     /// `send_prims` 為假時只送分區編號、不送擬合參數，C++ 端自己擬合（比較用）。
     pub fn mesh_to_step_hinted_with(&mut self, mesh: &WeldedMesh, mode: u32, send_prims: bool) -> Result<(MeshToStepResult, u32), String> {
         let filled = fill_small_holes(mesh).mesh;

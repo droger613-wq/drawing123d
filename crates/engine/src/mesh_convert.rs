@@ -69,7 +69,7 @@ pub struct Prepared {
 
 /// 所有轉換共用的前置清理：移除零面積三角形 → 補小洞 → 仍有開放邊或非流形邊才交給 mesh_repair。
 /// mesh_repair 失敗不算錯：保留補洞後的網格繼續走（與舊行為相同）。
-pub fn prepare_mesh(kernel: &mut OcctManifoldKernel, m: &WeldedMesh) -> Result<Prepared, String> {
+pub fn prepare_mesh<K: GeometryKernel>(kernel: &mut K, m: &WeldedMesh) -> Result<Prepared, String> {
     let (cleaned, removed) = remove_slivers(m);
     let filled = fill_small_holes(&cleaned).mesh;
     let open = open_edge_count(&filled.indices) as u32;
@@ -106,7 +106,7 @@ fn step_geom(text: String, name: &Option<String>) -> Geom {
 }
 
 /// 依序嘗試旋轉體、螺旋扣件、擠出輪廓；回傳第一個通過守門員的重建結果。
-fn recognize(kernel: &mut OcctManifoldKernel, mesh: &WeldedMesh, name: &Option<String>, rejected: &mut Vec<String>) -> Option<Converted> {
+fn recognize<K: GeometryKernel>(kernel: &mut K, mesh: &WeldedMesh, name: &Option<String>, rejected: &mut Vec<String>) -> Option<Converted> {
     let closed = fill_small_holes(mesh).mesh;
     for kind in RebuildKind::ALL {
         let attempt = catch_unwind(AssertUnwindSafe(|| -> Result<Option<Converted>, String> {
@@ -174,7 +174,7 @@ struct Built {
 }
 
 /// 減面網格 → PN 曲面 → Bézier 實體，讀回後檢查；任一步不合格就回傳原因。
-fn try_bezier(kernel: &mut OcctManifoldKernel, d: &meshfit::Decimated, name: &Option<String>, source_volume: f64) -> Result<Built, String> {
+fn try_bezier<K: GeometryKernel>(kernel: &mut K, d: &meshfit::Decimated, name: &Option<String>, source_volume: f64) -> Result<Built, String> {
     let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
     for p in d.positions.chunks_exact(3) {
         for c in 0..3 {
@@ -203,7 +203,7 @@ fn try_bezier(kernel: &mut OcctManifoldKernel, d: &meshfit::Decimated, name: &Op
 }
 
 /// 平滑曲面做不出來時的退路：減面後的網格建成多面體實體。
-fn polyhedral_fallback(kernel: &mut OcctManifoldKernel, d: &meshfit::Decimated, name: &Option<String>) -> Result<Built, String> {
+fn polyhedral_fallback<K: GeometryKernel>(kernel: &mut K, d: &meshfit::Decimated, name: &Option<String>) -> Result<Built, String> {
     let mesh = WeldedMesh { positions: d.positions.iter().map(|&x| x as f32).collect(), indices: d.indices.clone() };
     let r = kernel.mesh_to_step(&mesh, FALLBACK_MODE)?;
     if r.faces == 0 {
@@ -215,7 +215,7 @@ fn polyhedral_fallback(kernel: &mut OcctManifoldKernel, d: &meshfit::Decimated, 
 }
 
 /// 有機路線：減面 → 平滑曲面實體，失敗退回多面體實體。`mesh` 是清理過的網格。
-fn convert_organic(kernel: &mut OcctManifoldKernel, mesh: &WeldedMesh, name: &Option<String>, target_faces: u32) -> Result<Converted, String> {
+fn convert_organic<K: GeometryKernel>(kernel: &mut K, mesh: &WeldedMesh, name: &Option<String>, target_faces: u32) -> Result<Converted, String> {
     let source_volume = mesh_volume(&mesh.positions, &mesh.indices);
     let target = target_faces.clamp(ORGANIC_FACES.0, ORGANIC_FACES.1);
     let decimated = meshfit::decimate(&mesh.positions, &mesh.indices, target as usize);
@@ -254,12 +254,12 @@ fn convert_organic(kernel: &mut OcctManifoldKernel, mesh: &WeldedMesh, name: &Op
 }
 
 /// mode：0＝保留三角面、1＝合併共面、2＝再還原圓柱（圓角、孔）、3＝智慧辨識重建（[`SMART_MODE`]）。
-pub fn convert_mesh(kernel: &mut OcctManifoldKernel, source: &Geom, mode: u32) -> Result<Converted, String> {
+pub fn convert_mesh<K: GeometryKernel>(kernel: &mut K, source: &Geom, mode: u32) -> Result<Converted, String> {
     convert_mesh_with(kernel, source, &ConvertOptions { mode, ..Default::default() })
 }
 
 /// 依 `opts.track` 走機械或有機路線。
-pub fn convert_mesh_with(kernel: &mut OcctManifoldKernel, source: &Geom, opts: &ConvertOptions) -> Result<Converted, String> {
+pub fn convert_mesh_with<K: GeometryKernel>(kernel: &mut K, source: &Geom, opts: &ConvertOptions) -> Result<Converted, String> {
     let Geom::Mesh { data, name, .. } = source else {
         return Err("僅支援網格物件".into());
     };

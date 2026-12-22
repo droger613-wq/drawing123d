@@ -190,6 +190,10 @@ impl GeometryKernel for OcctManifoldKernel {
         })
     }
 
+    fn mesh_to_step_hinted(&mut self, mesh: &WeldedMesh, mode: u32) -> Result<(MeshToStepResult, u32), String> {
+        self.mesh_to_step_hinted_with(mesh, mode, true)
+    }
+
     fn rebuild_to_step(
         &mut self,
         kind: u32,
