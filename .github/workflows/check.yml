@@ -29,6 +29,9 @@ jobs:
           key: check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: check-${{ runner.os }}-
 
+      - name: 暫時：擬合比較
+        run: cargo test -p meshfit section_ -- --nocapture --test-threads=1
+
       - name: 測試 2D 約束求解器與文件模型
         run: cargo test -p geom -p doc
 
