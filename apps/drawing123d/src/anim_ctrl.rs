@@ -839,7 +839,7 @@ impl<'a> AnimCtrlCtx<'a> {
         true
     }
 
-    /// 錄製／接續錄製按鈕列（段落列表下方，入口常駐；
+    /// 錄製／接續錄製按鈕列（「動畫段落」區底部，入口常駐；
     /// 接續錄製沒選段落時灰顯，理由見 hover 說明）。
     pub(crate) fn anim_record_buttons_ui(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {

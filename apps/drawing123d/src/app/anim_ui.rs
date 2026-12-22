@@ -124,10 +124,13 @@ impl App {
     // 分段 flush 的理由：碰撞/物理結果套用會改文件（停點、烘焙段落），
     // 若整段列表畫完才執行出口，rows 會慢一幀看到新段落。
     // 接縫選在原呼叫順序的天然邊界，畫面順序與灰顯不變。
-    /// 段落列表：head -> 物理 poll -> 物理本體 -> rows，
+    /// 段落列表：head -> 錄製鈕 -> 碰撞 -> 物理 poll -> 物理本體 -> rows，
     /// 每段之間 flush 出口，後段看到的是前段套用後的文件。
     pub(crate) fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
         let has_clips = self.with_anim_ctx(|ctx| ctx.anim_clip_list_head(ui));
+        // 錄製鈕屬於「動畫段落」區，畫在它與碰撞檢查的分隔線上方。
+        self.with_anim_ctrl_ctx(|ctx| ctx.anim_record_buttons_ui(ui));
+        self.with_anim_ctx(|ctx| ctx.anim_collision_ui(ui));
         self.with_anim_ctx(|ctx| ctx.physics_poll_job());
         self.with_anim_ctx(|ctx| ctx.anim_physics_body_ui(ui));
         if has_clips {
@@ -485,7 +488,7 @@ impl App {
     }
 
     /// 停靠面板右側「動畫」分頁：錄製中只畫狀態列；其餘依原順序
-    /// 組裝段落列表、錄製按鈕、參照、播放、時間軸、路徑與爆炸工具，
+    /// 組裝段落列表（含錄製按鈕）、參照、播放、時間軸、路徑與爆炸工具，
     /// 跨 context 的順序由 adapter 負責，入口位置不變。
     pub(crate) fn anim_panel_ui(&mut self, ui: &mut Ui) {
         if self.with_anim_ctrl_ctx(|ctx| ctx.anim_recording_panel_ui(ui)) {
@@ -496,8 +499,6 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 self.anim_clip_list_ui(ui);
-                ui.separator();
-                self.with_anim_ctrl_ctx(|ctx| ctx.anim_record_buttons_ui(ui));
                 if self.anim.clip.is_some() {
                     ui.separator();
                     self.anim_refs_ui(ui);
