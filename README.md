@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.39.5）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.39.6）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -162,7 +162,6 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 ## 0.38.0 網格造型＋物理簡化
 
 - **網格造型**（修改工具列「網格造型」）：QEM 網格簡化（保留比例減面）、網格抽殼（壁厚＋可移除頂面開口）、網格倒角（寬度）、細分曲面（Loop 1–3 次）。套用到選取實體、結果寫回同一物件（單筆 Undo 可還原）；參數實體套用後變成網格物件。CLI `drawing123d-cli model <file> --id <id> --op decimate|shell|bevel|subsurf`（參數見 `--help`，需 `--out`／`--in-place`／`--dry-run` 擇一），ops `mesh_decimate`／`mesh_shell`／`mesh_bevel`／`mesh_subsurf`（MCP `run` 同步）。
-- **剖面重建（CLI）**：op `mesh_section` 在網格上切出草圖（軸向或任意角度、樣條、多剖面）；`drawing123d-cli query <檔> --id <實體> --deviation <網格> [--tolerance 0.1]` 回報實體與原網格的偏差。
 - **物理模擬簡化**：面板只留重力掉落＋碰撞反彈。參數僅模擬時間（秒）、重力％（100%＝地球重力，可超過 100）、反彈係數；反彈方向可選（比照爆炸圖箭頭＋三軸旋轉環，清除後沿接觸法線）。關節／運動學／密度／摩擦欄移除（預設隱藏，底層引擎與舊檔相容保留）；鉸鏈滑軌用移動旋轉錄製代替。
 
 
@@ -185,3 +184,11 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **物理流程**：角色改稱「會掉落／被撞才動／固定」，先「試跑」再「加入動畫」；前面動作改過的物理片段標「要重算」，可「重新模擬」原地換掉。
 - **網格轉實體「剖面重建」**：切一刀把網格斷面變成草圖的直線、圓弧與圓。
 - **修正**：模擬預覽後按播放播錯段落、提示蓋住錄製的停止／取消、布林與特徵套用前檢查結果、網格計算失敗無限重試、幾何執行緒出錯後畫面永遠忙碌、Windows 自動更新（中文路徑、SHA256 驗證、主程式判斷）。
+
+## 0.39.6 剖面重建強化＋CLI
+
+- **樣條擬合**：剖面重建可勾選「樣條」，先平滑雜訊再用最小平方擬合，曲線不必穿過每個點；轉角保留。
+- **任意角度切面**：除了三個軸向，也可以點網格上的面當切面，或直接調整傾斜角度。
+- **多剖面放樣**：一次切出多張剖面草圖，用來放樣成實體。
+- **偏差熱力圖**：重建的實體與原網格差多少，用顏色標在模型上。
+- **剖面重建（CLI）**：op `mesh_section` 在網格上切出草圖（軸向或任意角度、樣條、多剖面）；`drawing123d-cli query <檔> --id <實體> --deviation <網格> [--tolerance 0.1]` 回報實體與原網格的偏差。
