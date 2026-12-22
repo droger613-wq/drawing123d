@@ -167,7 +167,7 @@ impl App {
         let web = self.tr("panel.unit.web").to_owned();
         let mut picked_unit: Option<LengthUnit> = None;
         let view_tip = self.tr("menu.display.view_tip").to_owned();
-        let view_label = self.tr(match self.display_mode {
+        let view_label = self.tr(match self.view.display_mode {
                 DisplayMode::RenderPreview => "menu.display.render_preview",
                 DisplayMode::Wire => "menu.display.wire",
                 DisplayMode::Shaded => "menu.display.shaded",
@@ -234,7 +234,7 @@ impl App {
                                     (&view_wire, DisplayMode::Wire),
                                 ] {
                                     if ui
-                                        .selectable_label(self.display_mode == mode, label)
+                                        .selectable_label(self.view.display_mode == mode, label)
                                         .clicked()
                                     {
                                         picked_view = Some(mode);
@@ -267,7 +267,7 @@ impl App {
             self.set_display_unit(u);
         }
         if let Some(mode) = picked_view {
-            self.display_mode = mode;
+            self.view.display_mode = mode;
         }
     }
 

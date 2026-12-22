@@ -39,7 +39,7 @@ impl<'a> AnimCtrlCtx<'a> {
             .map(|c| (c.id.clone(), c.name.clone(), true))
             .collect();
         let lang = ViewerLang::from_code(self.lang());
-        let style = if self.core.display_mode == DisplayMode::RenderPreview {
+        let style = if self.core.view.display_mode == DisplayMode::RenderPreview {
             ViewerStyle::Render
         } else {
             ViewerStyle::Normal

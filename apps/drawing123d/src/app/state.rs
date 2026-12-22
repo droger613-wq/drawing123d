@@ -18,7 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use ui_kit::material_ui::{MaterialNames, MaterialPickerState};
 use viewport::snap::SnapConfig;
-use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
+use super::view_settings::ViewSettings;
+use viewport::Camera;
 use crate::ai_panel;
 use crate::anim_ctrl;
 use crate::anim_export_ui;
@@ -231,16 +232,8 @@ pub(crate) struct App {
     pub(crate) last_mesh_key: HashMap<String, String>,
     pub(crate) uploaded_gpu: HashSet<String>,
     pub(crate) camera: Camera,
-    pub(crate) display_mode: DisplayMode,
-    pub(crate) show_grid: bool,
-    /// 渲染預覽曝光（0.3，D-R10 設定滑桿，持久化）。
-    pub(crate) render_exposure: f32,
-    /// 渲染預覽環境（0.3 階段 B，持久化）。
-    pub(crate) render_env: RenderEnvironment,
-    /// 渲染預覽背景（環境／全白，持久化）。
-    pub(crate) render_bg: RenderBackground,
-    /// SSAO 開關（0.3 階段 B，持久化；WASM 預設關保效能）。
-    pub(crate) render_ssao: bool,
+    /// 顯示模式、格線與渲染預覽參數（見 view_settings.rs）。
+    pub(crate) view: ViewSettings,
     pub(super) status: String,
     pub(super) status_err: bool,
     pub(crate) current_file: Option<PathBuf>,
@@ -364,12 +357,7 @@ impl App {
             last_mesh_key: HashMap::new(),
             uploaded_gpu: HashSet::new(),
             camera: Camera::default(),
-            display_mode: DisplayMode::ShadedEdges,
-            show_grid: true,
-            render_exposure: 1.0,
-            render_env: RenderEnvironment::Studio,
-            render_bg: RenderBackground::Environment,
-            render_ssao: !cfg!(target_arch = "wasm32"),
+            view: ViewSettings::default(),
             status: i18n.t("msg.status.ready_engine").to_owned(),
             status_err: false,
             current_file: None,

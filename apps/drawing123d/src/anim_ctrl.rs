@@ -16,7 +16,8 @@
 use crate::app::{HoverSub, SessionSnapshot, SubSelection};
 use geom::viewer_html::{ViewerLang, ViewerStyle};
 use std::path::PathBuf;
-use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
+use crate::app::view_settings::ViewSettings;
+use viewport::Camera;
 use viewport_gpu::CaptureRequest;
 use doc::{Doc, FlatSketch, FlatSolid};
 use eframe::egui::{self, Color32, RichText, Ui};
@@ -259,12 +260,7 @@ pub(crate) struct AnimCtrlCore<'a> {
     pub(crate) sketch_active: bool,
     pub(crate) feature_active: bool,
     pub(crate) vp_px: (u32, u32),
-    pub(crate) display_mode: DisplayMode,
-    pub(crate) show_grid: bool,
-    pub(crate) render_exposure: f32,
-    pub(crate) render_env: RenderEnvironment,
-    pub(crate) render_bg: RenderBackground,
-    pub(crate) render_ssao: bool,
+    pub(crate) view: ViewSettings,
     pub(crate) save_name_open: bool,
 }
 
