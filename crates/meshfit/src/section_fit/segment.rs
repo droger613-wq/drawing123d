@@ -253,7 +253,7 @@ pub(super) fn refit_pieces(sm: &Samples, pieces: &mut [Piece]) {
 }
 
 /// 去掉重複點並限制點數；不能擬合時回傳原因。
-fn clean(chain: &SectionChain) -> Result<Samples, SectionFitError> {
+pub(super) fn clean(chain: &SectionChain) -> Result<Samples, SectionFitError> {
     if chain.points.iter().flatten().any(|v| !v.is_finite()) {
         return Err(SectionFitError::NotFinite);
     }

@@ -1,7 +1,7 @@
 //! 線性代數：nalgebra 只在這個檔案使用，對外只露出陣列。
 //! 之後若改成手寫解法，呼叫端不用改。
 
-use nalgebra::{Matrix3, Matrix4, Matrix6, SymmetricEigen, Vector3, Vector4};
+use nalgebra::{DMatrix, Matrix3, Matrix4, Matrix6, SymmetricEigen, Vector3, Vector4};
 
 /// 對稱 3×3 矩陣的特徵值（由小到大）與對應特徵向量（`vectors[i]` 是第 i 個特徵值的向量）。
 pub(crate) fn sym_eigen3(m: [[f64; 3]; 3]) -> ([f64; 3], [[f64; 3]; 3]) {
@@ -56,6 +56,13 @@ pub(crate) fn solve4(a: [[f64; 4]; 4], b: [f64; 4]) -> Option<[f64; 4]> {
     Some([x[0], x[1], x[2], x[3]])
 }
 
+/// 解 n×n 對稱正定方程組（右邊兩欄，x 與 y 一起解）。`a` 逐列排列；不是正定回傳 `None`。
+pub(crate) fn solve_spd(n: usize, a: &[f64], b: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
+    let rhs = DMatrix::from_fn(n, 2, |i, j| b[i][j]);
+    let x = DMatrix::from_row_slice(n, n, a).cholesky()?.solve(&rhs);
+    x.iter().all(|v| v.is_finite()).then(|| (0..n).map(|i| [x[(i, 0)], x[(i, 1)]]).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +111,14 @@ mod tests {
         let a = [[1.0, 2.0, 3.0], [2.0, 4.0, 6.0], [0.0, 1.0, 1.0]];
         assert!(solve3(a, [1.0, 1.0, 1.0]).is_none());
         assert!(solve3([[0.0; 3]; 3], [1.0, 0.0, 0.0]).is_none());
+    }
+
+    #[test]
+    fn solve_spd_known_solution_and_rejects_indefinite() {
+        let x = solve_spd(2, &[4.0, 1.0, 1.0, 3.0], &[[6.0, 1.0], [7.0, 3.0]]).expect("正定");
+        for (got, want) in x.iter().flatten().zip([1.0, 0.0, 2.0, 1.0]) {
+            assert!((got - want).abs() < 1e-12, "{x:?}");
+        }
+        assert!(solve_spd(2, &[1.0, 2.0, 2.0, 1.0], &[[1.0, 0.0], [0.0, 1.0]]).is_none());
     }
 }
