@@ -9,7 +9,7 @@ use geom::sketch::{new_entity_id, sample_entity};
 use geom::{decode_mesh_b64, Geom, LengthUnit, SketchEntity, WeldedMesh};
 use glam::{DMat4, DVec3, Vec3};
 use i18n::I18n;
-use meshfit::{fit_section, section_cut, SectionChain, DEFAULT_SECTION_TOLERANCE};
+use meshfit::{fit_section, fit_section_spline, section_cut, SectionChain, DEFAULT_SECTION_TOLERANCE};
 use ui_kit::num_field_value;
 use viewport::subpick::frame_from_face;
 use viewport_egui::ThickLineSegment;
@@ -77,7 +77,7 @@ struct Fitted {
 }
 
 impl Fitted {
-    fn new(chains: &[SectionChain], tolerance: f64) -> Self {
+    fn new(chains: &[SectionChain], tolerance: f64, spline: bool) -> Self {
         let mut seq = 0;
         let mut out = Self::default();
         for chain in chains {
@@ -85,7 +85,13 @@ impl Fitted {
                 out.dropped += 1;
                 continue;
             }
-            match fit_section(chain, tolerance, &mut || new_entity_id(&mut seq)) {
+            let mut next = || new_entity_id(&mut seq);
+            let fit = if spline {
+                fit_section_spline(chain, tolerance, &mut next)
+            } else {
+                fit_section(chain, tolerance, &mut next)
+            };
+            match fit {
                 Ok(fit) => {
                     out.max = out.max.max(fit.max);
                     out.entities.extend(fit.entities);
@@ -96,6 +102,10 @@ impl Fitted {
         out
     }
 
+    fn splines(&self) -> usize {
+        self.entities.iter().filter(|e| matches!(e, SketchEntity::Spline { .. })).count()
+    }
+
     /// 直線、圓弧、圓的數量。
     fn counts(&self) -> [usize; 3] {
         let mut n = [0; 3];
@@ -104,7 +114,7 @@ impl Fitted {
                 SketchEntity::Line { .. } => n[0] += 1,
                 SketchEntity::Arc { .. } => n[1] += 1,
                 SketchEntity::Circle { .. } => n[2] += 1,
-                // 擬合只會產生上面三種
+                // 樣條另外算
                 _ => {}
             }
         }
@@ -122,6 +132,8 @@ pub(crate) struct SectionSketch {
     /// 三個平面各自的位置（mm），切換平面後回來仍在原處。
     pos: DVec3,
     tolerance: f64,
+    /// 曲線段用樣條，不用圓弧。
+    spline: bool,
     chains: Vec<SectionChain>,
     /// `chains` 是哪個平面與位置切出來的。
     cut_at: Option<(Plane, f64)>,
@@ -156,6 +168,7 @@ impl SectionSketch {
             plane: Plane::Xy,
             pos: (lo + hi) * 0.5,
             tolerance: DEFAULT_SECTION_TOLERANCE,
+            spline: false,
             chains: Vec::new(),
             cut_at: None,
             fitted: None,
@@ -189,7 +202,7 @@ impl SectionSketch {
             self.fitted = None;
         }
         if self.fitted.is_none() && !dragging {
-            self.fitted = Some(Fitted::new(&self.chains, self.tolerance));
+            self.fitted = Some(Fitted::new(&self.chains, self.tolerance, self.spline));
         }
     }
 
@@ -226,6 +239,12 @@ impl SectionSketch {
                 ui.radio_value(&mut self.plane, plane, i18n.t(label));
             }
         });
+        if ui.checkbox(&mut self.spline, i18n.t("panel.mesh.section_spline"))
+            .on_hover_text(i18n.t("panel.mesh.section_spline_tip"))
+            .changed()
+        {
+            self.fitted = None;
+        }
         if self.loft.on {
             self.loft_ui(ui, i18n, unit, width);
             return;
@@ -281,6 +300,10 @@ impl SectionSketch {
                 &[("lines", &lines), ("arcs", &arcs), ("circles", &circles), ("max", &max)],
             );
             ui.colored_label(GOOD, text);
+            if f.splines() > 0 {
+                let count = f.splines().to_string();
+                ui.colored_label(GOOD, i18n.t_args("panel.mesh.section_splines", &[("count", &count)]));
+            }
         }
         if let Some(key) = self.blocked_key() {
             ui.colored_label(WARN, i18n.t(key));

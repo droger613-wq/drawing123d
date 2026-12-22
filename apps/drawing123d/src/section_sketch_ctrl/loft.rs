@@ -33,7 +33,7 @@ pub(super) struct Loft {
     pub to: DVec3,
     pub slices: Vec<Slice>,
     /// `slices` 是用哪組輸入算的。
-    key: Option<(Plane, u64, u64, usize, u64)>,
+    key: Option<(Plane, u64, u64, usize, u64, bool)>,
 }
 
 impl Loft {
@@ -66,7 +66,7 @@ impl SectionSketch {
     pub(super) fn refresh_loft(&mut self, dragging: bool) {
         let axis = self.plane.axis();
         let (from, to) = (self.loft.from[axis], self.loft.to[axis]);
-        let key = (self.plane, from.to_bits(), to.to_bits(), self.loft.count, self.tolerance.to_bits());
+        let key = (self.plane, from.to_bits(), to.to_bits(), self.loft.count, self.tolerance.to_bits(), self.spline);
         if self.loft.key == Some(key) {
             return;
         }
@@ -84,7 +84,7 @@ impl SectionSketch {
         let frame = self.frame_at(pos);
         let chains = section_cut(&self.mesh, &(frame.inverse() * self.world).to_cols_array(), 0.0);
         let outer = chains.iter().filter(|c| c.closed).max_by(|a, b| area(a).total_cmp(&area(b)));
-        let entities = outer.map_or_else(Vec::new, |c| Fitted::new(std::slice::from_ref(c), self.tolerance).entities);
+        let entities = outer.map_or_else(Vec::new, |c| Fitted::new(std::slice::from_ref(c), self.tolerance, self.spline).entities);
         let others = chains.len().saturating_sub(usize::from(!entities.is_empty()));
         Slice { pos, frame, chains, entities, others }
     }

@@ -231,3 +231,15 @@ fn loft_creates_all_sketches_in_one_step_and_opens_the_loft_tool() {
     app.exec(Command::Undo);
     assert_eq!(app.doc().to_project_json().unwrap(), before, "一次復原移除全部草圖");
 }
+
+#[test]
+fn spline_option_is_off_by_default_and_keeps_straight_parts() {
+    let mut s = section("box_hole_40x40x10_d10.stl", DMat4::IDENTITY);
+    assert!(!s.spline);
+    s.spline = true;
+    s.fitted = None;
+    s.refresh(false);
+    // 直線仍是直線，圓孔仍是圓
+    assert_eq!(counts(&s), [4, 0, 1]);
+    assert_eq!(s.blocked_key(), None);
+}

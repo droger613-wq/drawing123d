@@ -22,5 +22,5 @@ pub use pn::{pn_patches, PnPatch};
 pub use primitive::Primitive;
 pub use refine::{pack_primitive, PACKED_LEN};
 pub use section_cut::{section_cut, SectionChain};
-pub use section_fit::{fit_section, SectionFit, SectionFitError, DEFAULT_SECTION_TOLERANCE};
+pub use section_fit::{fit_section, fit_section_spline, SectionFit, SectionFitError, DEFAULT_SECTION_TOLERANCE};
 pub use segment::{segment, SegmentError, SegmentOptions, Segmentation, Surface};
