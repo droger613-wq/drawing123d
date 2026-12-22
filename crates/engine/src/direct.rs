@@ -1846,7 +1846,8 @@ impl KernelWorker {
             std::thread::spawn(move || {
                 let mut kernel = OcctManifoldKernel::new();
                 while let Ok(task) = req_rx.recv() {
-                    let done = run_worker_task(&mut kernel, task);
+                    let done =
+                        crate::worker_guard::run_guarded(&mut kernel, task, run_worker_task);
                     if res_tx.send(done).is_err() {
                         break;
                     }
@@ -1884,7 +1885,12 @@ impl KernelWorker {
                 self.pending = self.pending.saturating_sub(1);
                 Some(done)
             }
-            Err(_) => None,
+            Err(mpsc::TryRecvError::Empty) => None,
+            // 執行緒已不在：沒有結果會再回來，不能一直顯示忙碌
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pending = 0;
+                None
+            }
         }
         #[cfg(target_arch = "wasm32")]
         {
