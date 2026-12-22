@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.39.1). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.39.5). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -175,3 +175,12 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 
 - **Ground setting**: physics simulation gains a ground toggle and height field (on by default, height 0 = base grid), so objects rest on the ground instead of falling below it; wake-on-hit objects resting on the ground do not wake by themselves. Old files without ground fields also get the ground, so simulation results change (objects no longer fall out of view); it can be turned off in the panel. CLI `physics --no-ground`/`--ground-height` and MCP `no_ground`/`ground_height` mirror this.
 - **Bounce direction applies on wake/ground hit**: previously the bounce direction only redirected velocity after a true velocity reversal, so being pushed awake or hitting the ground with restitution 0 never triggered it and objects just fell straight down. Now the step that wakes the object or hits the ground launches it along the bounce direction at the new “bounce speed” (panel field, default 600 mm/s; 0 keeps the impact speed and only changes direction). The bounce-direction arrow is now orange-yellow, distinct from the red X ring.
+
+## 0.39.5 Animation workflow + section rebuild
+
+- **Animation toolbar**: moved directly above the timeline; modeling buttons are greyed out in animation mode, and Move no longer collapses the right panel.
+- **Stop at contact is per action**: click a fragment on the timeline and tick it; only that action stops at the contact pose. “Run collision check” only lists results. Clip-wide stops in old files play as before.
+- **Physics takeover**: when the last group of actions touches a part, the simulation starts at that instant and the struck part leaves with the impact speed.
+- **Physics workflow**: roles are now “Falls / Moves when hit / Fixed”; use “Trial run”, then “Add to animation”. A physics fragment is marked outdated when earlier actions change, and “Simulate again” replaces it in place.
+- **Mesh to solid “Section rebuild”**: cut a mesh once and turn the section into sketch lines, arcs and circles.
+- **Fixes**: Play after a physics preview playing the wrong clip, toasts covering the recording Stop/Cancel buttons, result checks before booleans and features, endless retries after a mesh failure, the UI staying busy after a geometry thread panic, and Windows auto-update (non-ASCII paths, SHA256 verification, main executable detection).
