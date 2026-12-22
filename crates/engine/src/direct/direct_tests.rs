@@ -1,0 +1,869 @@
+//! direct 模組的測試（自 direct.rs 搬出）。
+
+use super::*;
+use geom::encode_mesh_b64;
+use geom::stl::check_watertight;
+
+const ID: [f64; 16] = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
+
+#[test]
+fn export_view_2d_projects_real_solid_and_rejects_empty() {
+    let mut k = OcctManifoldKernel::new();
+    let cyl = Geom::Prim {
+        kind: geom::PrimKind::Cylinder,
+        params: [("r".into(), 5.0), ("h".into(), 12.0)].into(),
+    };
+    let top = ([0.0, 0.0, 100.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let (svg, size) = k
+        .export_view_2d(&[(ID, cyl.clone())], &[], top, false, geom::LengthUnit::Mm)
+        .unwrap();
+    // 正上方看圓柱：直徑 10 的圓，1:1 mm
+    assert!(
+        (size[0] - 10.0).abs() < 0.05 && (size[1] - 10.0).abs() < 0.05,
+        "{size:?}"
+    );
+    assert!(svg.contains("<g id=\"VISIBLE\">"));
+    // 側面看：寬 10、高 12 的長方形，虛線（頂底圓邊）不重複輸出
+    let front = ([0.0, -100.0, 6.0], [0.0, 0.0, 6.0], [0.0, 0.0, 1.0]);
+    let (dxf, size) = k
+        .export_view_2d(&[(ID, cyl)], &[], front, true, geom::LengthUnit::Mm)
+        .unwrap();
+    assert!(
+        (size[0] - 10.0).abs() < 0.05 && (size[1] - 12.0).abs() < 0.05,
+        "{size:?}"
+    );
+    assert!(dxf.contains("$INSUNITS") && dxf.ends_with("EOF"));
+    assert!(
+        k.export_view_2d(&[], &[], top, false, geom::LengthUnit::Mm)
+            .is_err()
+    );
+}
+
+#[test]
+fn direct_prim_and_manifold_mesh_bool() {
+    let mut k = OcctManifoldKernel::new();
+    let box_g = Geom::Prim {
+        kind: geom::PrimKind::Box,
+        params: [("w".into(), 10.0), ("d".into(), 10.0), ("h".into(), 10.0)].into(),
+    };
+    let m = k.mesh(&box_g).unwrap();
+    assert!((m.mesh.volume - 1000.0).abs() < 1e-4);
+
+    let cube_data = encode_mesh_b64(&WeldedMesh {
+        positions: vec![
+            -5.0, -5.0, 0.0, 5.0, -5.0, 0.0, 5.0, 5.0, 0.0, -5.0, 5.0, 0.0, -5.0, -5.0, 10.0,
+            5.0, -5.0, 10.0, 5.0, 5.0, 10.0, -5.0, 5.0, 10.0,
+        ],
+        indices: vec![
+            0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3,
+            4, 7, 1, 2, 6, 1, 6, 5,
+        ],
+    });
+    let m_geom = Geom::Mesh {
+        data: cube_data.clone(),
+        hash: hash_text(&cube_data),
+        name: Some("box".into()),
+        uv: None,
+    };
+    let cyl = Geom::Prim {
+        kind: geom::PrimKind::Cylinder,
+        params: [("r".into(), 2.0), ("h".into(), 12.0)].into(),
+    };
+    let res = k
+        .mesh_boolean(BoolOp::Cut, &[vec![(ID, m_geom)], vec![(ID, cyl)]])
+        .unwrap();
+    assert!((res.volume - (1000.0 - std::f64::consts::PI * 4.0 * 10.0)).abs() < 2.0);
+    let mut tris = Vec::with_capacity(res.indices.len() * 3);
+    for &i in &res.indices {
+        tris.extend_from_slice(&res.positions[i as usize * 3..i as usize * 3 + 3]);
+    }
+    assert!(check_watertight(&tris, 1e-4).watertight);
+}
+
+#[test]
+fn internal_thread_cutter_cuts_more_than_tap_drill() {
+    // 內螺紋真牙型：M6×1.0、底孔 Ø5、盲孔深 6（刀具長 6.5 含 margin），
+    // 從 20×20×10 方塊頂面往下切。真牙體積小於僅底孔、面數增加，
+    // 且切削量符合牙溝量級（多切約 21mm³，盲孔底在深 6 處）。
+    let mut k = OcctManifoldKernel::new();
+    let host = Geom::Prim {
+        kind: geom::PrimKind::Box,
+        params: [("w".into(), 20.0), ("d".into(), 20.0), ("h".into(), 10.0)].into(),
+    };
+    // 刀具局部 +Z 朝下（繞 X 轉 180°）、原點在頂面上方 0.5
+    let m: [f64; 16] = [
+        1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 10.5, 1.0,
+    ];
+    let cut = |cutter: Geom| Geom::Bool {
+        op: BoolOp::Cut,
+        groups: vec![
+            vec![geom::Operand {
+                geom: host.clone(),
+                m: ID,
+            }],
+            vec![geom::Operand { geom: cutter, m }],
+        ],
+    };
+    let tap = Geom::Prim {
+        kind: geom::PrimKind::Cylinder,
+        params: [("r".into(), 2.5), ("h".into(), 6.5)].into(),
+    };
+    let thread = Geom::Prim {
+        kind: geom::PrimKind::Thread,
+        params: [
+            ("d".into(), 6.0),
+            ("pitch".into(), 1.0),
+            ("h".into(), 6.5),
+            ("clearance".into(), 0.5),
+            ("profile".into(), 2.0),
+            ("hand".into(), 1.0),
+            ("leadIn".into(), 0.0),
+        ]
+        .into(),
+    };
+    let tap_mesh = k.mesh(&cut(tap)).unwrap();
+    let thread_mesh = k.mesh(&cut(thread)).unwrap();
+    let tap_expected = 4000.0 - std::f64::consts::PI * 2.5 * 2.5 * 6.0;
+    assert!(
+        (tap_mesh.mesh.volume - tap_expected).abs() < 1.0,
+        "底孔體積 {}",
+        tap_mesh.mesh.volume
+    );
+    let extra = tap_mesh.mesh.volume - thread_mesh.mesh.volume;
+    assert!(
+        extra > 5.0 && extra < 40.0,
+        "牙溝多切量 {extra}（預期約 21）"
+    );
+    assert!(
+        thread_mesh.mesh.faces.len() > tap_mesh.mesh.faces.len() + 2,
+        "真牙面數 {} 應多於底孔 {}",
+        thread_mesh.mesh.faces.len(),
+        tap_mesh.mesh.faces.len()
+    );
+    // 盲孔深度正確：牙型刀具本身體積 ≈ 底孔圓柱（Ø5×6.5）＋牙溝（約 6.5 圈）
+    let cutter_only = Geom::Prim {
+        kind: geom::PrimKind::Thread,
+        params: [
+            ("d".into(), 6.0),
+            ("pitch".into(), 1.0),
+            ("h".into(), 6.5),
+            ("clearance".into(), 0.5),
+            ("profile".into(), 2.0),
+            ("hand".into(), 1.0),
+            ("leadIn".into(), 0.0),
+        ]
+        .into(),
+    };
+    let cm = k.mesh(&cutter_only).unwrap();
+    let cyl_vol = std::f64::consts::PI * 2.5 * 2.5 * 6.5;
+    assert!(
+        cm.mesh.volume > cyl_vol + 5.0,
+        "刀具體積 {} vs 底孔圓柱 {cyl_vol}",
+        cm.mesh.volume
+    );
+    assert!(
+        (cm.mesh.bbox.max[2] - 6.5).abs() < 0.01,
+        "刀具長即盲孔深＋margin：{:?}",
+        cm.mesh.bbox
+    );
+}
+
+#[test]
+fn thread_cutter_segments_split_long_cutter() {
+    let thread = Geom::Prim {
+        kind: geom::PrimKind::Thread,
+        params: [
+            ("d".into(), 6.0),
+            ("pitch".into(), 1.0),
+            ("h".into(), 101.5),
+            ("clearance".into(), 0.5),
+            ("profile".into(), 2.0),
+            ("hand".into(), 1.0),
+            ("leadIn".into(), 0.0),
+        ]
+        .into(),
+    };
+    let segs = thread_cutter_segments(&thread, &ID).unwrap();
+    let lens: Vec<f64> = segs
+        .iter()
+        .map(|(g, _)| match g {
+            Geom::Prim { params, .. } => params["h"],
+            _ => panic!("段應為 Prim"),
+        })
+        .collect();
+    // 恰好相接不重疊：重疊段螺旋面與孔壁重合會損壞布林
+    assert_eq!(lens, vec![32.0, 32.0, 32.0, 5.5]);
+    let offsets: Vec<f64> = segs.iter().map(|(_, m)| m[14]).collect();
+    assert_eq!(offsets, vec![0.0, 32.0, 64.0, 96.0]);
+    // 40 圈以下不分段，維持既有路徑
+    let short = Geom::Prim {
+        kind: geom::PrimKind::Thread,
+        params: [
+            ("d".into(), 6.0),
+            ("pitch".into(), 1.0),
+            ("h".into(), 40.0),
+            ("clearance".into(), 0.5),
+            ("profile".into(), 2.0),
+            ("hand".into(), 1.0),
+            ("leadIn".into(), 0.0),
+        ]
+        .into(),
+    };
+    assert!(thread_cutter_segments(&short, &ID).is_none());
+}
+
+#[test]
+fn internal_thread_through_thick_host_full_depth() {
+    // bolt2.d123 回歸：100mm 方塊 M6×1.0 貫穿，牙型刀具長
+    // 101.5（100 圈）全程有牙；牙溝多切量約為深 6 盲孔
+    // （約 21mm³）的 100/6 倍量級，遠大於只切 48 圈的量。
+    let mut k = OcctManifoldKernel::new();
+    let host = Geom::Prim {
+        kind: geom::PrimKind::Box,
+        params: [
+            ("w".into(), 100.0),
+            ("d".into(), 100.0),
+            ("h".into(), 100.0),
+        ]
+        .into(),
+    };
+    let m: [f64; 16] = [
+        1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 100.5, 1.0,
+    ];
+    let cut = |cutters: Vec<Geom>| Geom::Bool {
+        op: BoolOp::Cut,
+        groups: vec![
+            vec![geom::Operand {
+                geom: host.clone(),
+                m: ID,
+            }],
+            cutters
+                .into_iter()
+                .map(|geom| geom::Operand { geom, m })
+                .collect(),
+        ],
+    };
+    let tap = Geom::Prim {
+        kind: geom::PrimKind::Cylinder,
+        params: [("r".into(), 2.5), ("h".into(), 10_000.5)].into(),
+    };
+    let thread = Geom::Prim {
+        kind: geom::PrimKind::Thread,
+        params: [
+            ("d".into(), 6.0),
+            ("pitch".into(), 1.0),
+            ("h".into(), 101.5),
+            ("clearance".into(), 0.5),
+            ("profile".into(), 2.0),
+            ("hand".into(), 1.0),
+            ("leadIn".into(), 0.0),
+        ]
+        .into(),
+    };
+    let tap_mesh = k.mesh(&cut(vec![tap.clone()])).unwrap();
+    let thread_mesh = k.mesh(&cut(vec![thread, tap])).unwrap();
+    let extra = tap_mesh.mesh.volume - thread_mesh.mesh.volume;
+    assert!(
+        extra > 200.0 && extra < 600.0,
+        "100 圈牙溝多切量 {extra}（預期約 350）"
+    );
+}
+
+#[test]
+fn internal_thread_invalid_params_fall_back_to_tap_drill() {
+    // 牙高超過 0.7 螺距（參數不合）：退回底孔圓柱，不報錯、不消失
+    let mut k = OcctManifoldKernel::new();
+    let bad = Geom::Prim {
+        kind: geom::PrimKind::Thread,
+        params: [
+            ("d".into(), 6.0),
+            ("pitch".into(), 1.0),
+            ("h".into(), 6.0),
+            ("clearance".into(), 2.0),
+            ("profile".into(), 2.0),
+            ("hand".into(), 1.0),
+            ("leadIn".into(), 0.0),
+        ]
+        .into(),
+    };
+    let m = k.mesh(&bad).unwrap();
+    // 退回小徑圓柱 r = 3 − 2 = 1、h = 6
+    assert!(
+        (m.mesh.volume - std::f64::consts::PI * 6.0).abs() < 0.1,
+        "{}",
+        m.mesh.volume
+    );
+}
+
+#[test]
+fn direct_extrude_revolve_text_and_brep_features() {
+    use geom::sketch::{new_entity_id, rect_entities};
+    use geom::{Axis3D, PrimKind, ProfileRef, hash_text};
+
+    let mut k = OcctManifoldKernel::new();
+    let mut seq = 0u64;
+    let mut mk_id = || new_entity_id(&mut seq);
+
+    // 1. 草圖封閉區域＋擠出（含孔洞）
+    let mut ents = rect_entities([-10.0, -10.0], [10.0, 10.0], &mut mk_id);
+    ents.push(SketchEntity::Circle {
+        id: mk_id(),
+        c: [0.0, 0.0],
+        r: 3.0,
+    });
+    let regs = k.sketch_regions(&ents).unwrap();
+    assert_eq!(regs.len(), 2);
+
+    let outer_pt = regs
+        .iter()
+        .max_by(|a, b| a.area.total_cmp(&b.area))
+        .unwrap()
+        .point;
+    let ext = Geom::Extrude {
+        profile: ProfileRef {
+            entities: ents.clone(),
+            point: outer_pt,
+        },
+        dist: 15.0,
+        draft: 0.0,
+    };
+    let ext_mesh = k.mesh(&ext).unwrap();
+    let expected_ext_vol = (400.0 - std::f64::consts::PI * 9.0) * 15.0;
+    assert!((ext_mesh.mesh.volume - expected_ext_vol).abs() < 2.0);
+
+    // 2. 旋轉成形（10x10 方形離軸距離 5mm 旋轉 360°）
+    let rev_ents = rect_entities([5.0, 0.0], [15.0, 10.0], &mut mk_id);
+    let rev_regs = k.sketch_regions(&rev_ents).unwrap();
+    assert_eq!(rev_regs.len(), 1);
+    let rev = Geom::Revolve {
+        profile: ProfileRef {
+            entities: rev_ents,
+            point: rev_regs[0].point,
+        },
+        axis: Axis3D {
+            p: [0.0, 0.0, 0.0],
+            d: [0.0, 1.0, 0.0],
+        },
+        angle: 360.0,
+    };
+    let rev_mesh = k.mesh(&rev).unwrap();
+    // Guldin 定理：面積 100 × 2π × 重心半徑 10 = 2000π
+    assert!((rev_mesh.mesh.volume - 2000.0 * std::f64::consts::PI).abs() < 20.0);
+
+    // 3. 拉伸文字（外框＋內孔）
+    let outer_c = vec![[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];
+    let hole_c = vec![[-2.0, -2.0], [2.0, -2.0], [2.0, 2.0], [-2.0, 2.0]];
+    let txt = Geom::TextExtrude {
+        contours: vec![outer_c, hole_c],
+        dist: 4.0,
+        embed: Some(0.5),
+        hash: hash_text("text_test"),
+    };
+    let txt_mesh = k.mesh(&txt).unwrap();
+    let expected_txt_vol = (100.0 - 16.0) * 4.5;
+    assert!((txt_mesh.mesh.volume - expected_txt_vol).abs() < 1e-2);
+
+    // 4. B-rep 特徵：推拉面、圓角、倒角、抽殼、微調邊緣
+    let base = Geom::Prim {
+        kind: PrimKind::Box,
+        params: PrimKind::Box.default_params(),
+    };
+    let base_mesh = k.mesh(&base).unwrap();
+    let mut top_face = None;
+    for (fi, fr) in base_mesh.mesh.faces.iter().enumerate() {
+        let idx = base_mesh.mesh.indices[fr.start as usize * 3] as usize * 3;
+        let nz = base_mesh.mesh.normals[idx + 2];
+        if nz > 0.99 {
+            top_face = Some(fi as u32);
+            break;
+        }
+    }
+    let top_face = top_face.unwrap();
+    let pushed = Geom::FaceExtrude {
+        native_ids: false,
+        base: Box::new(base.clone()),
+        face: top_face,
+        dist: 5.0,
+        draft: 0.0,
+    };
+    let pushed_mesh = k.mesh(&pushed).unwrap();
+    assert!((pushed_mesh.mesh.volume - 2000.0).abs() < 1e-2);
+
+    let filleted = Geom::Fillet {
+        native_ids: false,
+        base: Box::new(base.clone()),
+        edges: vec![0, 1],
+        r: 2.0,
+    };
+    let filleted_mesh = k.mesh(&filleted).unwrap();
+    assert!(filleted_mesh.mesh.volume < 8000.0 && filleted_mesh.mesh.volume > 7000.0);
+
+    let chamfered = Geom::Chamfer {
+        native_ids: false,
+        base: Box::new(base.clone()),
+        edges: vec![0],
+        d: 2.0,
+    };
+    let chamfered_mesh = k.mesh(&chamfered).unwrap();
+    assert!((chamfered_mesh.mesh.volume - (8000.0 - 0.5 * 2.0 * 2.0 * 20.0)).abs() < 1e-2);
+
+    let shelled = Geom::Shell {
+        native_ids: false,
+        base: Box::new(base.clone()),
+        faces: vec![top_face],
+        t: 2.0,
+        dir: Some("in".into()),
+    };
+    let shelled_mesh = k.mesh(&shelled).unwrap();
+    // 內腔 16 × 16 × 18 = 4608, 剩餘體積 8000 - 4608 = 3392
+    assert!((shelled_mesh.mesh.volume - 3392.0).abs() < 2.0);
+
+    let tweaked = Geom::EdgeTweak {
+        native_ids: false,
+        base: Box::new(base.clone()),
+        edges: Vec::new(),
+        points: vec![[10.0, 10.0, 20.0]],
+        delta: [0.0, 0.0, 5.0],
+    };
+    let tweaked_mesh = k.mesh(&tweaked).unwrap();
+    assert!(tweaked_mesh.mesh.volume > 8000.0);
+
+    // 邊選取微調：只給邊編號、points 留空，頂邊整條上移 5mm
+    // （舊 UI 誤把世界座標點擊點塞進 points，核心比對不到頂點而失敗）。
+    // 只移動一條頂邊，增加三角柱 0.5×20×5×20=1000，體積 8000+1000=9000。
+    let top_edge = base_mesh
+        .mesh
+        .edge_ranges
+        .iter()
+        .enumerate()
+        .find_map(|(ei, er)| {
+            let a = er.start as usize * 6;
+            let b = (er.start + er.count - 1) as usize * 6 + 3;
+            ((base_mesh.mesh.edges[a + 2] - 20.0).abs() < 1e-4
+                && (base_mesh.mesh.edges[b + 2] - 20.0).abs() < 1e-4)
+                .then_some(ei as u32)
+        })
+        .unwrap();
+    let edge_tweaked = Geom::EdgeTweak {
+        native_ids: false,
+        base: Box::new(base.clone()),
+        edges: vec![top_edge],
+        points: Vec::new(),
+        delta: [0.0, 0.0, 5.0],
+    };
+    let edge_tweaked_mesh = k.mesh(&edge_tweaked).unwrap();
+    assert!(
+        (edge_tweaked_mesh.mesh.volume - 9000.0).abs() < 1e-2,
+        "vol={}",
+        edge_tweaked_mesh.mesh.volume
+    );
+
+    // 5. 面邊界投影
+    let id_mat = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ];
+    let proj = k.project_face(&base, top_face, &id_mat).unwrap();
+    assert_eq!(proj.len(), 4);
+}
+
+#[test]
+fn import_123dx_fixture_box() {
+    const BOX: &[u8] = include_bytes!("../../../geom/src/dx123/testdata/box.123dx");
+    let mut k = OcctManifoldKernel::new();
+    let imp = k.import_123dx(BOX, "box").unwrap();
+    assert_eq!(imp.parts.len(), 1);
+    assert_eq!(imp.meshes.len(), 1);
+    assert_eq!(imp.bad_faces, 0);
+    assert!(imp.skipped.is_empty());
+    let dm = &imp.meshes[0].1;
+    assert_eq!(dm.faces.len(), 6);
+    assert!((dm.volume - 8000.0).abs() < 1e-3, "vol={}", dm.volume);
+    assert!((dm.bbox.min[0] - (-65.0)).abs() < 1e-3);
+    assert!((dm.bbox.max[0] - (-45.0)).abs() < 1e-3);
+    assert!((dm.bbox.min[1] - 70.0).abs() < 1e-3);
+    assert!((dm.bbox.max[1] - 90.0).abs() < 1e-3);
+    assert!((dm.bbox.min[2] - 0.0).abs() < 1e-3);
+    assert!((dm.bbox.max[2] - 20.0).abs() < 1e-3);
+}
+
+#[test]
+fn import_123dx_partsbin_primitives() {
+    let bin = std::path::Path::new("C:/Program Files/Autodesk/123D Design/PartsBin");
+    if !bin.is_dir() {
+        return;
+    }
+    let pi = std::f64::consts::PI;
+    let cases = [
+        ("shapes/cube.123dx", 8000.0),
+        ("shapes/cylinder.123dx", 2000.0 * pi),
+        ("shapes/cone.123dx", (2000.0 / 3.0) * pi),
+        ("shapes/sphere.123dx", (4000.0 / 3.0) * pi),
+    ];
+    let mut k = OcctManifoldKernel::new();
+    for (rel, expected_vol) in cases {
+        let bytes = std::fs::read(bin.join(rel)).unwrap();
+        let imp = k.import_123dx(&bytes, "x").unwrap();
+        assert!(imp.skipped.is_empty(), "{rel}: {:?}", imp.skipped);
+        let vol: f64 = imp.meshes.iter().map(|(_, m)| m.volume).sum();
+        let rel_err = (vol - expected_vol).abs() / expected_vol;
+        assert!(
+            rel_err < 1e-3,
+            "{rel}: vol={vol}, expected={expected_vol}, rel_err={rel_err}"
+        );
+        let mut bmin = [f64::INFINITY; 3];
+        let mut bmax = [f64::NEG_INFINITY; 3];
+        for (_, m) in &imp.meshes {
+            for c in 0..3 {
+                bmin[c] = bmin[c].min(m.bbox.min[c]);
+                bmax[c] = bmax[c].max(m.bbox.max[c]);
+            }
+        }
+        for c in 0..3 {
+            let sz = bmax[c] - bmin[c];
+            assert!((sz - 20.0).abs() < 0.05, "{rel} axis {c} size={sz}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "全批 159 個 PartsBin 檔案需數分鐘，手動 -- --ignored 驗證"]
+fn import_123dx_partsbin_full_batch() {
+    let bin = std::path::Path::new("C:/Program Files/Autodesk/123D Design/PartsBin");
+    if !bin.is_dir() {
+        return;
+    }
+    let mut k = OcctManifoldKernel::new();
+    let mut total = 0usize;
+    let mut ok = 0usize;
+    let mut bad = Vec::new();
+    for dir in std::fs::read_dir(bin).unwrap().flatten() {
+        if !dir.path().is_dir() {
+            continue;
+        }
+        for f in std::fs::read_dir(dir.path()).unwrap().flatten() {
+            let p = f.path();
+            if p.extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("123dx"))
+            {
+                total += 1;
+                let bytes = std::fs::read(&p).unwrap();
+                if let Ok(imp) = k.import_123dx(&bytes, "x") {
+                    let vol: f64 = imp.meshes.iter().map(|(_, m)| m.volume).sum();
+                    if vol > 1e-6 {
+                        ok += 1;
+                    } else {
+                        bad.push(format!("{} (vol={vol})", p.display()));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(total, 159);
+    assert!(bad.is_empty(), "zero/neg volume: {bad:?}");
+    assert!(ok >= 158, "ok={ok}/{total}");
+}
+
+fn nurbs_plane() -> geom::nurbs::NurbsSurfaceData {
+    geom::nurbs::NurbsSurfaceData {
+        degree_u: 1,
+        degree_v: 1,
+        knots_u: vec![0.0, 0.0, 1.0, 1.0],
+        knots_v: vec![0.0, 0.0, 1.0, 1.0],
+        count_u: 2,
+        count_v: 2,
+        points: vec![
+            [0.0, 0.0, 0.0],
+            [0.0, 20.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [10.0, 20.0, 0.0],
+        ],
+        weights: vec![1.0; 4],
+    }
+}
+
+#[test]
+fn nurbs_open_surface_meshes_without_occt() {
+    let mut k = OcctManifoldKernel::new();
+    let out = k.mesh(&Geom::nurbs(nurbs_plane(), false)).unwrap();
+    assert_eq!(out.solids, 0);
+    assert!(out.mesh.faces[0].count >= 2);
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    assert!(
+        close(out.mesh.bbox.min[0], 0.0)
+            && close(out.mesh.bbox.min[1], 0.0)
+            && close(out.mesh.bbox.min[2], 0.0)
+    );
+    assert!(
+        close(out.mesh.bbox.max[0], 10.0)
+            && close(out.mesh.bbox.max[1], 20.0)
+            && close(out.mesh.bbox.max[2], 0.0)
+    );
+    assert_eq!(out.mesh.volume, 0.0);
+}
+
+#[test]
+fn nurbs_open_surface_stl_applies_matrix() {
+    let mut k = OcctManifoldKernel::new();
+    let mut m = ID;
+    m[14] = 5.0;
+    let tris = k
+        .export_stl(&[(m, Geom::nurbs(nurbs_plane(), false))], 0.1)
+        .unwrap();
+    assert!(!tris.is_empty());
+    assert_eq!(tris.len() % 9, 0);
+    for p in tris.chunks(3) {
+        assert!((f64::from(p[2]) - 5.0).abs() < 1e-5, "z={}", p[2]);
+    }
+}
+
+#[test]
+fn nurbs_open_surface_rejects_step() {
+    let mut k = OcctManifoldKernel::new();
+    let err = k
+        .export_step(&[(ID, Geom::nurbs(nurbs_plane(), false))])
+        .unwrap_err();
+    assert!(err.contains("開放曲面"), "{err}");
+}
+
+/// 圓柱或圓台：底圓半徑 r0 在 z0，頂圓半徑 r1 在 z1；用圓的有理控制點放樣（u 沿斷面、v 沿高度）。
+fn nurbs_loft(r0: f64, r1: f64, z0: f64, z1: f64) -> geom::nurbs::NurbsSurfaceData {
+    let circle = geom::nurbs::NurbsCurveData::from_entity(&geom::SketchEntity::Circle {
+        id: "c".into(),
+        c: [0.0, 0.0],
+        r: r0,
+    })
+    .unwrap();
+    let n = circle.points.len();
+    let s = r1 / r0;
+    let (mut points, mut weights) = (Vec::with_capacity(2 * n), Vec::with_capacity(2 * n));
+    for (p, &w) in circle.points.iter().zip(&circle.weights) {
+        points.push([p[0], p[1], z0]);
+        points.push([p[0] * s, p[1] * s, z1]);
+        weights.extend([w, w]);
+    }
+    geom::nurbs::NurbsSurfaceData {
+        degree_u: circle.degree,
+        degree_v: 1,
+        knots_u: circle.knots.clone(),
+        knots_v: vec![0.0, 0.0, 1.0, 1.0],
+        count_u: n as u32,
+        count_v: 2,
+        points,
+        weights,
+    }
+}
+
+#[test]
+fn nurbs_cylinder_becomes_solid() {
+    let mut k = OcctManifoldKernel::new();
+    let out = k
+        .mesh(&Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true))
+        .unwrap();
+    assert_eq!(out.solids, 1);
+    assert_eq!(out.bad_faces, 0);
+    assert_eq!(out.mesh.faces.len(), 3);
+    let want = std::f64::consts::PI * 100.0 * 20.0;
+    assert!(
+        (out.mesh.volume - want).abs() < 10.0,
+        "volume={}",
+        out.mesh.volume
+    );
+}
+
+#[test]
+fn nurbs_cylinder_reversed_direction_still_positive() {
+    let mut k = OcctManifoldKernel::new();
+    let out = k
+        .mesh(&Geom::nurbs(
+            nurbs_loft(10.0, 10.0, 0.0, 20.0).reversed_u(),
+            true,
+        ))
+        .unwrap();
+    assert_eq!((out.solids, out.bad_faces), (1, 0));
+    let want = std::f64::consts::PI * 100.0 * 20.0;
+    assert!(
+        (out.mesh.volume - want).abs() < 10.0,
+        "volume={}",
+        out.mesh.volume
+    );
+}
+
+#[test]
+fn nurbs_cylinder_downward_loft_still_positive() {
+    let mut k = OcctManifoldKernel::new();
+    // 底在上、頂在下：朝外的統一處理要讓體積仍為正
+    let out = k
+        .mesh(&Geom::nurbs(nurbs_loft(10.0, 10.0, 20.0, 0.0), true))
+        .unwrap();
+    assert_eq!((out.solids, out.bad_faces), (1, 0));
+    let want = std::f64::consts::PI * 100.0 * 20.0;
+    assert!(
+        (out.mesh.volume - want).abs() < 10.0,
+        "volume={}",
+        out.mesh.volume
+    );
+}
+
+#[test]
+fn nurbs_cone_frustum_volume() {
+    let mut k = OcctManifoldKernel::new();
+    let out = k
+        .mesh(&Geom::nurbs(nurbs_loft(10.0, 5.0, 0.0, 20.0), true))
+        .unwrap();
+    assert_eq!((out.solids, out.bad_faces), (1, 0));
+    // 圓台體積 π·h/3·(R²+Rr+r²)
+    let want = std::f64::consts::PI * 20.0 / 3.0 * (100.0 + 50.0 + 25.0);
+    assert!(
+        (out.mesh.volume - want).abs() < 10.0,
+        "volume={}",
+        out.mesh.volume
+    );
+}
+
+#[test]
+fn solid_part_step_roundtrip_is_single_identity_instance() {
+    // 一般實體納入零件庫的幾何路徑：局部座標匯出 STEP 再解析，
+    // 必須是單一原型、單一實例、單位矩陣，session 才會接受
+    let mut k = OcctManifoldKernel::new();
+    let boxed = Geom::Prim {
+        kind: geom::PrimKind::Box,
+        params: Default::default(),
+    };
+    let bytes = k.export_step(&[(ID, boxed)]).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
+    assert_eq!(asm.proto_count, 1);
+    assert_eq!(asm.instances.len(), 1);
+    assert_eq!(asm.instances[0].proto_id, 0);
+    assert!(
+        asm.instances[0]
+            .matrix
+            .iter()
+            .zip(ID)
+            .all(|(v, e)| (v - e).abs() < 1e-9),
+        "{:?}",
+        asm.instances[0].matrix
+    );
+    // 解析回來的原型幾何可網格化且體積與原方塊一致
+    let proto = Geom::Imported {
+        format: "step".into(),
+        data: text.clone(),
+        hash: hash_text(&text),
+        name: None,
+        part: Some(0),
+    };
+    let out = k.mesh(&proto).unwrap();
+    assert_eq!(out.solids, 1);
+    assert!(out.mesh.volume > 0.0);
+}
+
+#[test]
+fn solid_part_step_bakes_world_transform_into_geometry() {
+    // 零件編輯存回：編輯實體的世界擺放（移動＋智慧縮放）烘進幾何，
+    // 解析回來仍是單一實例、單位矩陣，形狀已在新位置／新尺寸
+    let mut k = OcctManifoldKernel::new();
+    let boxed = Geom::Prim {
+        kind: geom::PrimKind::Box,
+        params: Default::default(),
+    };
+    let base = k.mesh(&boxed).unwrap();
+    // X 平移 100、X 放大 2 倍（column-major）
+    let mut m = ID;
+    m[0] = 2.0;
+    m[12] = 100.0;
+    let bytes = k.export_step(&[(m, boxed)]).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
+    assert_eq!(asm.proto_count, 1);
+    assert_eq!(asm.instances.len(), 1);
+    assert!(
+        asm.instances[0]
+            .matrix
+            .iter()
+            .zip(ID)
+            .all(|(v, e)| (v - e).abs() < 1e-9),
+        "擺放應已烘進幾何，實例矩陣為單位矩陣: {:?}",
+        asm.instances[0].matrix
+    );
+    let proto = Geom::Imported {
+        format: "step".into(),
+        data: text.clone(),
+        hash: hash_text(&text),
+        name: None,
+        part: Some(0),
+    };
+    let out = k.mesh(&proto).unwrap();
+    assert_eq!(out.solids, 1);
+    assert!(
+        (out.mesh.volume - base.mesh.volume * 2.0).abs() < 1.0,
+        "volume={}",
+        out.mesh.volume
+    );
+    let min_x = out
+        .mesh
+        .positions
+        .chunks_exact(3)
+        .map(|p| p[0])
+        .fold(f32::INFINITY, f32::min);
+    assert!(min_x > 50.0, "形狀應已平移到 x≈100 附近，min_x={min_x}");
+}
+
+#[test]
+fn disjoint_union_exports_multiple_solids() {
+    // 兩個不相交方塊聯集是複合體：匯出解析後多於一個實例，
+    // 納入零件庫時會被擋下（只取 proto 0 會遺失另一顆）
+    let mut k = OcctManifoldKernel::new();
+    let boxed = || Geom::Prim {
+        kind: geom::PrimKind::Box,
+        params: Default::default(),
+    };
+    let mut shifted = ID;
+    shifted[12] = 500.0;
+    let union = Geom::Bool {
+        op: BoolOp::Union,
+        groups: vec![
+            vec![geom::Operand {
+                geom: boxed(),
+                m: ID,
+            }],
+            vec![geom::Operand {
+                geom: boxed(),
+                m: shifted,
+            }],
+        ],
+    };
+    let bytes = k.export_step(&[(ID, union)]).unwrap();
+    let text = String::from_utf8(bytes).unwrap();
+    let asm = k.step_assembly(text.as_bytes(), &hash_text(&text)).unwrap();
+    assert!(asm.instances.len() > 1, "instances={}", asm.instances.len());
+}
+
+#[test]
+fn nurbs_solid_exports_step_and_boolean() {
+    let mut k = OcctManifoldKernel::new();
+    let step = k
+        .export_step(&[(ID, Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true))])
+        .unwrap();
+    assert!(!step.is_empty());
+    let boxed = Geom::Prim {
+        kind: geom::PrimKind::Box,
+        params: Default::default(),
+    };
+    let union = Geom::Bool {
+        op: BoolOp::Union,
+        groups: vec![
+            vec![geom::Operand {
+                geom: Geom::nurbs(nurbs_loft(10.0, 10.0, 0.0, 20.0), true),
+                m: ID,
+            }],
+            vec![geom::Operand { geom: boxed, m: ID }],
+        ],
+    };
+    let out = k.mesh(&union).unwrap();
+    assert_eq!(out.solids, 1);
+    // 聯集至少包含整個圓柱
+    assert!(out.mesh.volume > 6000.0, "volume={}", out.mesh.volume);
+}
