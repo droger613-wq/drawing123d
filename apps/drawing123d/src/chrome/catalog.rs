@@ -697,14 +697,6 @@ impl ChromeCtx<'_> {
                 Act::ObjectTree,
             )
             .active(self.core.show_exploded),
-            tool(
-                "transform",
-                "tool.animation.label",
-                "tool.animation.tip",
-                Act::Animation,
-            )
-            .active(self.core.anim_open)
-            .when(!self.core.part_editing && !self.core.shared_hole_editing),
         ],
     }
     }
