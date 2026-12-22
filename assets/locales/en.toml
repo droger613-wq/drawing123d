@@ -2706,10 +2706,22 @@ nothing_selected = "No materials are checked for import"
 empty_name = "Name can't be empty"
 
 [tool.animation]
+blocked_tip = "Modeling is off in animation mode; press Done animating first"
 label = "Animation"
 tip = "Record, play and edit animations: move and rotate objects as usual to record steps; the model returns to its place when you stop"
 
 [panel.anim]
+bar_mode = "Animation mode"
+bar_move = "Move / Rotate"
+bar_path = "Path"
+bar_explode = "Explode"
+bar_physics = "Physics"
+bar_collision = "Collision"
+bar_export = "Export"
+bar_no_clip = "No clips yet"
+bar_done = "Done animating"
+bar_done_tip = "Leave animation mode and return to modeling"
+bar_done_recording = "Stop or cancel the recording first"
 physics = "Physics simulation"
 physics_hint = "Set objects to fixed, dynamic, or wake on hit. Dynamic objects fall under gravity and bounce on contact; wake-on-hit objects stay put until a dynamic object or a pusher from the previous clip hits them, then gravity and bounce take over. Both can have a custom bounce direction and bounce speed. The ground is on by default (height 0 = base grid) so objects do not fall below it; turn it off or change its height below. Preview is not saved; use Add to clip to replay and export."
 physics_duration = "Simulation time"
@@ -2935,6 +2947,7 @@ export_mp4 = "Export MP4 (CPU realistic)…"
 export_mp4_tip = "Path-trace each frame on the CPU for a realistic look and save an MP4 video; much slower than the live preview"
 
 [err.anim]
+mode_blocked = "Modeling is off in animation mode; press Done animating first"
 rec_blocked = "While recording you can only move, rotate, scale, align and snap faces; stop or cancel the recording first"
 rec_undo_start = "Steps made before recording started can't be undone while recording"
 rec_redo = "Nothing to redo in this recording"

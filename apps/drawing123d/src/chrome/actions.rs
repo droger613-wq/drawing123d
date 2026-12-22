@@ -90,6 +90,42 @@ pub(crate) enum Act {
 }
 
 impl Act {
+    /// 動畫模式中仍可使用的動作：擺放、檢視、檔案與面板開關。
+    /// 其餘是建模，按鈕灰顯，要先按「完成動畫」。
+    pub(crate) fn allowed_in_anim(&self) -> bool {
+        matches!(
+            self,
+            Act::Undo
+                | Act::Redo
+                | Act::Copy
+                | Act::SelectAll
+                | Act::Hide
+                | Act::ShowAll
+                | Act::ToggleGizmo
+                | Act::ScaleGizmo
+                | Act::Align
+                | Act::Snap
+                | Act::Measure(_)
+                | Act::SectionQuery
+                | Act::ContactCheck
+                | Act::NewDoc
+                | Act::Open
+                | Act::Save
+                | Act::SaveAs
+                | Act::Import
+                | Act::Export
+                | Act::ExportStl
+                | Act::Export3mf
+                | Act::PartsLibrary
+                | Act::SharedHoles
+                | Act::ThreadHoles
+                | Act::Exploded
+                | Act::ObjectTree
+                | Act::Animation
+                | Act::Help
+        )
+    }
+
     /// 這個動作做完後物件樹兩側面板是否照舊留著。
     /// 物件樹自己的四個入口、說明、復原重做、複製貼上、刪除隱藏、檔案存取這類「不是切換工具」的動作留著；
     /// 其餘是開始某個建模或編輯功能，就收起面板。
@@ -216,6 +252,10 @@ impl App {
             self.set_err(self.tr("err.anim.rec_blocked").to_owned());
             return true;
         }
+        if self.anim_locks_modeling() && !act.allowed_in_anim() {
+            self.set_err(self.tr("err.anim.mode_blocked").to_owned());
+            return true;
+        }
         false
     }
 
@@ -276,7 +316,8 @@ impl App {
             self.arrange = None;
         }
         // 切到別的功能就收起物件樹兩側面板（工具列「物件樹」不再維持按下）
-        if !act.keeps_dock() {
+        // 動畫模式中開移動手把等不收面板（能通過守門的都不是建模）
+        if !act.keeps_dock() && !self.anim.mode {
             self.dock_hide();
         }
     }
@@ -412,7 +453,7 @@ impl App {
             Act::ThreadHoles => self.toggle_holes_window(),
             Act::Exploded => self.show_exploded = !self.show_exploded,
             Act::ObjectTree => self.show_exploded = true,
-            Act::Animation => self.anim.open = !self.anim.open,
+            Act::Animation => self.anim_toggle_mode(),
             Act::Export3mf => self.export_3mf(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,

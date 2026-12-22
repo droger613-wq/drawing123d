@@ -140,6 +140,8 @@ impl eframe::App for App {
         self.status_bar_ui(ui);
         // 底部時間軸在停靠面板之前加入：跨整個寬度，停靠面板在它上方。
         self.anim_timeline_panel_ui(ui);
+        // 動畫工具列在時間軸之後加入，才會疊在時間軸正上方
+        self.anim_bar_ui(ui);
         // 左右停靠面板要在 CentralPanel 之前加入，視口才會讓出位置
         self.dock_ui(ui);
         self.ai_panel_ui(ui);

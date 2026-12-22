@@ -5,6 +5,7 @@
 //! 規劃成一筆指令（CLI 的 `anim_path_add` 用同一套檢查），每次確認一個復原步驟。
 
 use super::AnimCtx;
+use crate::anim_ctrl::AnimSection;
 use automation::ops::anim as ops;
 use eframe::egui::{self, Color32, Context, Id, LayerId, Order, RichText, Stroke, Ui};
 use geom::anim::path::{orient_segments, resolve_path};
@@ -369,7 +370,10 @@ impl AnimCtx<'_> {
         let title = self.tr("panel.anim.path_title").to_owned();
         egui::CollapsingHeader::new(title)
             .id_salt("anim_path_tools")
-            .open(self.state.path.is_some().then_some(true))
+            .open(
+                (self.state.path.is_some() || self.state.focused(AnimSection::Path))
+                    .then_some(true),
+            )
             .show(ui, |ui| {
                 ui.label(
                     RichText::new(self.tr("panel.anim.path_tip"))

@@ -15,6 +15,7 @@ use ui_kit::{LIGHT_CAD, num_field_value};
 use crate::anim::path_ui::PathEdit;
 use crate::anim::{anim_selection_targets_for, AnimCore, AnimCtx, AnimExit};
 use crate::anim_ctrl::{
+    AnimSection,
     anim_rec_instance_for, AnimCtrlAfter, AnimCtrlCore, AnimCtrlCtx, AnimCtrlExit, RecKind,
 };
 use crate::anim_export_ui::AnimExportDialog;
@@ -25,7 +26,7 @@ use super::state::{App, ExportKind};
 
 impl App {
     /// 組 context 跑一段 anim UI，結束後依序執行出口。
-    fn with_anim_ctx<R>(&mut self, f: impl FnOnce(&mut AnimCtx<'_>) -> R) -> R {
+    pub(super) fn with_anim_ctx<R>(&mut self, f: impl FnOnce(&mut AnimCtx<'_>) -> R) -> R {
         // 爆炸百分比要讀 anim/assembly，先算好再借 anim 狀態。
         let explode_percent = self.explode_percent();
         let frames_busy = self.anim_output.frames_job.is_some();
@@ -128,10 +129,10 @@ impl App {
     /// 每段之間 flush 出口，後段看到的是前段套用後的文件。
     pub(crate) fn anim_clip_list_ui(&mut self, ui: &mut Ui) {
         let has_clips = self.with_anim_ctx(|ctx| ctx.anim_clip_list_head(ui));
-        // 錄製鈕屬於「動畫段落」區，畫在它與碰撞檢查的分隔線上方。
-        self.with_anim_ctrl_ctx(|ctx| ctx.anim_record_buttons_ui(ui));
+        self.anim_scroll_to(ui, AnimSection::Collision);
         self.with_anim_ctx(|ctx| ctx.anim_collision_ui(ui));
         self.with_anim_ctx(|ctx| ctx.physics_poll_job());
+        self.anim_scroll_to(ui, AnimSection::Physics);
         self.with_anim_ctx(|ctx| ctx.anim_physics_body_ui(ui));
         if has_clips {
             self.with_anim_ctx(|ctx| ctx.anim_clip_list_rows(ui));
@@ -146,10 +147,10 @@ impl App {
         self.with_anim_ctx(|ctx| ctx.anim_timeline_ui(ui));
     }
 
-    /// 底部寬版時間軸：選到段落且非錄製中就顯示（可收起成標題列），
+    /// 底部寬版時間軸：動畫模式中、選到段落且非錄製中就顯示（可收起成標題列），
     /// 在左右停靠面板之前加入，寬度跨整個視窗下方。
     pub(crate) fn anim_timeline_panel_ui(&mut self, ui: &mut Ui) {
-        if self.anim.clip.is_none() || self.anim.rec.is_some() {
+        if !self.anim.mode || self.anim.clip.is_none() || self.anim.rec.is_some() {
             return;
         }
         egui::Panel::bottom("anim_timeline_panel")
@@ -222,6 +223,7 @@ impl App {
         let mut act = None;
         egui::CollapsingHeader::new(title)
             .id_salt("anim_explode_tools")
+            .open(self.anim.focused(AnimSection::Explode).then_some(true))
             .show(ui, |ui| {
                 self.explode_controls_ui(ui);
                 ui.separator();
@@ -289,7 +291,7 @@ impl App {
 
     /// 組控制器 context 跑一段錄製／播放／連續圖／匯出操作，
     /// 結束後依序執行出口。core 蒸餾值先算好，避免借用衝突。
-    fn with_anim_ctrl_ctx<R>(&mut self, f: impl FnOnce(&mut AnimCtrlCtx<'_>) -> R) -> R {
+    pub(super) fn with_anim_ctrl_ctx<R>(&mut self, f: impl FnOnce(&mut AnimCtrlCtx<'_>) -> R) -> R {
         let core = AnimCtrlCore {
             doc: &self.session.doc,
             i18n: &self.i18n,
@@ -512,10 +514,20 @@ impl App {
                 }
                 // 沿路徑移動在前，爆炸圖移到最下方（0.33.6）。
                 ui.separator();
+                self.anim_scroll_to(ui, AnimSection::Path);
                 self.anim_path_ui(ui);
                 ui.separator();
+                self.anim_scroll_to(ui, AnimSection::Explode);
                 self.anim_tools_ui(ui);
             });
+        // 捲動要求用完幾幀就清掉，之後使用者可以自由捲動。
+        self.anim.focus = self.anim.focus.and_then(|(s, n)| n.checked_sub(1).map(|n| (s, n)));
+    }
+
+    fn anim_scroll_to(&self, ui: &mut Ui, section: AnimSection) {
+        if self.anim.focused(section) {
+            ui.scroll_to_cursor(Some(egui::Align::TOP));
+        }
     }
 
     /// 播放列入口（面板組裝與測試共用原名）。

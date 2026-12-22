@@ -92,7 +92,9 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) shared_open: bool,
     pub(crate) holes_open: bool,
     pub(crate) show_exploded: bool,
-    pub(crate) anim_open: bool,
+    pub(crate) anim_mode: bool,
+    /// 動畫模式鎖住建模：不能用的工具灰顯。
+    pub(crate) anim_locked: bool,
     pub(crate) display_mode: DisplayMode,
     pub(crate) render_exposure: f32,
     pub(crate) render_env: RenderEnvironment,

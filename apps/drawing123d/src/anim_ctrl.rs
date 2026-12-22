@@ -83,10 +83,24 @@ pub(crate) struct PoseCache {
     pub(crate) diags: Vec<AnimDiag>,
 }
 
+/// 底部工具列可以直接跳到的動畫分頁區段。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AnimSection {
+    Path,
+    Explode,
+    Physics,
+    Collision,
+}
+
 #[derive(Default)]
 pub(crate) struct AnimState {
     /// 停靠面板「動畫」分頁的開關旗標（見 dock.rs）。
     pub(crate) open: bool,
+    /// 動畫模式：底部工具列與時間軸顯示、建模功能灰顯。
+    /// 和分頁旗標分開，停靠面板收起或切到別的分頁時模式仍在，按「完成動畫」才離開。
+    pub(crate) mode: bool,
+    /// 要把動畫分頁捲到哪一區，附剩餘幀數（區段展開有動畫，要多捲幾幀）。
+    pub(crate) focus: Option<(AnimSection, u8)>,
     /// 目前選的段落 id。
     pub(crate) clip: Option<String>,
     /// 段落時間（秒），時間軸滑桿的值。
@@ -181,6 +195,10 @@ impl AnimState {
     /// 錄製或預覽時不顯示爆炸（錄製要比對真實位置，預覽改由動畫控制位置）。
     pub(crate) fn suppresses_explode(&self) -> bool {
         self.rec.is_some() || self.previewing
+    }
+
+    pub(crate) fn focused(&self, section: AnimSection) -> bool {
+        self.focus.is_some_and(|(s, _)| s == section)
     }
 
     pub(crate) fn recording(&self) -> bool {
@@ -872,29 +890,98 @@ impl<'a> AnimCtrlCtx<'a> {
         true
     }
 
-    /// 錄製／接續錄製按鈕列（「動畫段落」區底部，入口常駐；
+    /// 錄製／接續錄製按鈕（底部動畫工具列，入口常駐；
     /// 接續錄製沒選段落時灰顯，理由見 hover 說明）。
     pub(crate) fn anim_record_buttons_ui(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            if ui
-                .button(RichText::new(self.tr("panel.anim.record")).strong())
-                .on_hover_text(self.tr("panel.anim.record_tip"))
-                .clicked()
-            {
-                self.anim_start_recording(false);
+        if ui
+            .button(RichText::new(self.tr("panel.anim.record")).strong())
+            .on_hover_text(self.tr("panel.anim.record_tip"))
+            .clicked()
+        {
+            self.anim_start_recording(false);
+        }
+        let can_append = self.state.clip.is_some();
+        if ui
+            .add_enabled(
+                can_append,
+                egui::Button::new(self.tr("panel.anim.record_append")),
+            )
+            .on_hover_text(self.tr("panel.anim.record_append_tip"))
+            .clicked()
+        {
+            self.anim_start_recording(true);
+        }
+    }
+
+    /// 播放控制（底部動畫工具列）：沒有段落時灰顯，不消失。
+    pub(crate) fn anim_transport_ui(&mut self, ui: &mut Ui) {
+        let Some(clip) = self
+            .state
+            .clip
+            .as_ref()
+            .and_then(|id| self.doc().anim_clip(id))
+            .cloned()
+        else {
+            for key in ["panel.anim.play", "panel.anim.pause", "panel.anim.home"] {
+                ui.add_enabled(false, egui::Button::new(self.tr(key)));
             }
-            let can_append = self.state.clip.is_some();
-            if ui
-                .add_enabled(
-                    can_append,
-                    egui::Button::new(self.tr("panel.anim.record_append")),
-                )
-                .on_hover_text(self.tr("panel.anim.record_append_tip"))
-                .clicked()
-            {
-                self.anim_start_recording(true);
-            }
-        });
+            return;
+        };
+        let total = clip_duration(&clip);
+        // 開始與暫停分開常駐顯示，不用同一個按鈕切換文字。
+        if ui
+            .add_enabled(
+                !self.state.playing,
+                egui::Button::new(self.tr("panel.anim.play")),
+            )
+            .clicked()
+        {
+            // 碰撞閘門在 anim UI context 裡，排出口給 adapter
+            // 判定，通過才開始播放（停在終點時從頭播的規則在 adapter）。
+            self.exits.push(AnimCtrlExit::PlayGate {
+                total,
+                loop_once: clip.play.loop_mode == LoopMode::Once,
+            });
+        }
+        if ui
+            .add_enabled(
+                self.state.playing,
+                egui::Button::new(self.tr("panel.anim.pause")),
+            )
+            .clicked()
+        {
+            self.state.playing = false;
+        }
+        if ui
+            .button(self.tr("panel.anim.home"))
+            .on_hover_text(self.tr("panel.anim.home_tip"))
+            .clicked()
+        {
+            self.state.stop_preview();
+            self.state.t = 0.0;
+            self.state.set_clock(0.0);
+        }
+        let modes = [
+            (LoopMode::Once, "panel.anim.loop_once"),
+            (LoopMode::Loop, "panel.anim.loop_loop"),
+            (LoopMode::PingPong, "panel.anim.loop_pingpong"),
+        ];
+        let cur = clip.play.loop_mode;
+        let mut picked = cur;
+        egui::ComboBox::from_id_salt("anim_loop_mode")
+            .selected_text(
+                self.tr(modes.iter().find(|m| m.0 == cur).map(|m| m.1).unwrap_or("")),
+            )
+            .show_ui(ui, |ui| {
+                for (m, key) in modes {
+                    ui.selectable_value(&mut picked, m, self.tr(key));
+                }
+            });
+        if picked != cur {
+            let mut c = clip.clone();
+            c.play.loop_mode = picked;
+            self.exec(Command::UpsertAnimClip { clip: c });
+        }
     }
 
     pub(crate) fn anim_playback_ui(&mut self, ui: &mut Ui) {
@@ -908,62 +995,6 @@ impl<'a> AnimCtrlCtx<'a> {
             return;
         };
         let total = clip_duration(&clip);
-        ui.horizontal(|ui| {
-            // 開始與暫停分開常駐顯示，不用同一個按鈕切換文字。
-            if ui
-                .add_enabled(
-                    !self.state.playing,
-                    egui::Button::new(self.tr("panel.anim.play")),
-                )
-                .clicked()
-            {
-                // 碰撞閘門在 anim UI context 裡，排出口給 adapter
-                // 判定，通過才開始播放（停在終點時從頭播的規則在 adapter）。
-                self.exits.push(AnimCtrlExit::PlayGate {
-                    total,
-                    loop_once: clip.play.loop_mode == LoopMode::Once,
-                });
-            }
-            if ui
-                .add_enabled(
-                    self.state.playing,
-                    egui::Button::new(self.tr("panel.anim.pause")),
-                )
-                .clicked()
-            {
-                self.state.playing = false;
-            }
-            if ui
-                .button(self.tr("panel.anim.home"))
-                .on_hover_text(self.tr("panel.anim.home_tip"))
-                .clicked()
-            {
-                self.state.stop_preview();
-                self.state.t = 0.0;
-                self.state.set_clock(0.0);
-            }
-            let modes = [
-                (LoopMode::Once, "panel.anim.loop_once"),
-                (LoopMode::Loop, "panel.anim.loop_loop"),
-                (LoopMode::PingPong, "panel.anim.loop_pingpong"),
-            ];
-            let cur = clip.play.loop_mode;
-            let mut picked = cur;
-            egui::ComboBox::from_id_salt("anim_loop_mode")
-                .selected_text(
-                    self.tr(modes.iter().find(|m| m.0 == cur).map(|m| m.1).unwrap_or("")),
-                )
-                .show_ui(ui, |ui| {
-                    for (m, key) in modes {
-                        ui.selectable_value(&mut picked, m, self.tr(key));
-                    }
-                });
-            if picked != cur {
-                let mut c = clip.clone();
-                c.play.loop_mode = picked;
-                self.exec(Command::UpsertAnimClip { clip: c });
-            }
-        });
         // 接續播放下一段（0.38.1）：預設開啟，入口常駐可見。
         let mut play_next = !self.state.play_next_off;
         if ui

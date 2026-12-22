@@ -6,9 +6,9 @@ use eframe::egui::{self, Color32, RichText, Ui};
 use session::Command;
 
 impl AnimCtx<'_> {
-    /// 碰撞檢查（0.33.0 P1）：動畫首次接觸預覽＋干涉複核，結果列在下方。
-    /// 桌面在背景執行緒算（OCCT 布林不卡介面），WASM 同步算。
-    pub(crate) fn anim_collision_ui(&mut self, ui: &mut Ui) {
+    /// 收背景碰撞檢查結果。底部工具列每幀也會呼叫：停靠面板收起時，
+    /// 「碰到就停」的播放前檢查仍要收得到結果。
+    pub(crate) fn collision_poll_job(&mut self) {
         // 收背景結果。
         if let Some(rx) = &self.state.collision_job {
             match rx.try_recv() {
@@ -29,6 +29,12 @@ impl AnimCtx<'_> {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
+    }
+
+    /// 碰撞檢查（0.33.0 P1）：動畫首次接觸預覽＋干涉複核，結果列在下方。
+    /// 桌面在背景執行緒算（OCCT 布林不卡介面），WASM 同步算。
+    pub(crate) fn anim_collision_ui(&mut self, ui: &mut Ui) {
+        self.collision_poll_job();
         ui.separator();
         ui.label(RichText::new(self.tr("panel.anim.collision")).strong());
         // 面板精簡（0.34.0）：只留「碰到就停」＋「開始碰撞檢查」；

@@ -15,6 +15,7 @@
 //! 的 adapter；arrange_ui 是 arrange／pattern／resize 的 adapter；display 是
 //! 顯示資料純函式（外框、拾取目標），App 與 context 共用。
 
+mod anim_bar_ui;
 mod anim_ui;
 mod arrange_ui;
 mod chrome_ui;

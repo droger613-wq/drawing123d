@@ -40,6 +40,8 @@ struct ToolbarLabels {
     anim_tip: String,
     anim_open: bool,
     anim_enabled: bool,
+    anim_locked: bool,
+    blocked_tip: String,
     ai_label: String,
     ai_tip: String,
     ai_open: bool,
@@ -146,7 +148,9 @@ impl ChromeCtx<'_> {
         let ai_open = self.core.ai_open;
         let anim_label = self.tr("tool.animation.label").to_owned();
         let anim_tip = self.tr("tool.animation.tip").to_owned();
-        let anim_open = self.core.anim_open;
+        let anim_open = self.core.anim_mode;
+        let anim_locked = self.core.anim_locked;
+        let blocked_tip = self.tr("tool.animation.blocked_tip").to_owned();
         let anim_enabled = !self.core.part_editing && !self.core.shared_hole_editing;
         let file_label = self.tr("menu.file.label").to_owned();
         let file_tip = self.tr("menu.file.tip").to_owned();
@@ -172,6 +176,8 @@ impl ChromeCtx<'_> {
             anim_tip,
             anim_open,
             anim_enabled,
+            anim_locked,
+            blocked_tip,
             ai_label,
             ai_tip,
             ai_open,
@@ -293,7 +299,12 @@ impl ChromeCtx<'_> {
                     )
             });
             let open = labels.flyout_id == Some(c.id);
-            let enabled = !single || c.tools[0].enabled;
+            // 動畫模式：整類都不能用才灰顯分類；平常多工具分類一律可展開
+            let enabled = if labels.anim_locked {
+                c.tools.iter().any(|t| t.enabled)
+            } else {
+                !single || c.tools[0].enabled
+            };
             let mut r = tool_tile(
                 ui,
                 &icons,
@@ -305,7 +316,9 @@ impl ChromeCtx<'_> {
                     enabled,
                 ),
             );
-            if single {
+            if labels.anim_locked && !enabled {
+                r.on_hover_text(&labels.blocked_tip);
+            } else if single {
                 r = r.on_hover_text(cat_tip);
                 if r.clicked() {
                     clicks.fired = Some((c.tools[0].act, r.rect));
@@ -349,9 +362,13 @@ impl ChromeCtx<'_> {
         let r = tool_tile(
             ui,
             &icons,
-            toolbar_tile("ai-draw", &labels.ai_label, false, labels.ai_open, true),
+            toolbar_tile("ai-draw", &labels.ai_label, false, labels.ai_open, !labels.anim_locked),
         )
-        .on_hover_text(&labels.ai_tip);
+        .on_hover_text(if labels.anim_locked {
+            &labels.blocked_tip
+        } else {
+            &labels.ai_tip
+        });
         if r.clicked() {
             clicks.fired = Some((Act::AiPanel, r.rect));
         }
