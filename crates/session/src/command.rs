@@ -522,6 +522,10 @@ pub enum Command {
         name: Option<String>,
         entities: Vec<SketchEntity>,
     },
+    /// 一次新增多張草圖（多剖面放樣），整批一筆 Undo；完成後依序選取。
+    AddSketches {
+        sketches: Vec<(Transform, Vec<SketchEntity>)>,
+    },
     /// 放置基本平面：以尺寸產生封閉輪廓的草圖。
     AddFacePrim {
         kind: FacePrimKind,

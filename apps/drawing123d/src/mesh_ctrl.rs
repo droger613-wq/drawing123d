@@ -638,7 +638,7 @@ impl ArrangeCtx<'_> {
                         }
                         Stage::Setup if t.track == Choice::Section => {
                             let ready = t.section.as_ref().is_some_and(|s| s.blocked_key().is_none());
-                            create |= ui.add_enabled(ready, primary(i18n.t("panel.mesh.section_create").to_owned())).clicked();
+                            create |= ui.add_enabled(ready, primary(i18n.t(t.section.as_ref().map_or("panel.mesh.section_create", SectionSketch::create_label_key)).to_owned())).clicked();
                             cancel = ui.button(i18n.t("panel.button.cancel")).clicked();
                         }
                         Stage::Setup => {

@@ -12,6 +12,7 @@ impl Session {
         if matches!(
             cmd,
             Command::AddSketch { .. } |
+            Command::AddSketches { .. } |
             Command::AddFacePrim { .. } |
             Command::SetSketchEntities { .. }
         ) {
@@ -71,6 +72,16 @@ impl Session {
                 self.history.push(&self.doc.to_data());
                 let id = self.doc.add_sketch(t, host_id, name.as_deref(), entities);
                 self.selection = vec![id];
+                self.dirty = true;
+                Ok("已建立 2D 草圖".into())
+            }
+            Command::AddSketches { sketches } => {
+                if sketches.is_empty() {
+                    return Err("沒有可建立的草圖".into());
+                }
+                self.history.push(&self.doc.to_data());
+                self.selection =
+                    sketches.into_iter().map(|(t, e)| self.doc.add_sketch(t, None, None, e)).collect();
                 self.dirty = true;
                 Ok("已建立 2D 草圖".into())
             }
