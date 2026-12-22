@@ -136,19 +136,20 @@ impl App {
 
     // worker 結果依類別分組回收；每組只收自己那幾種 variant，
     // 分派順序與原本 match arm 順序相同，過期結果仍在各 arm 內丟棄。
-    fn worker_done_mesh(&mut self, done: WorkerDone) {
+    pub(super) fn worker_done_mesh(&mut self, done: WorkerDone) {
         match done {
-            WorkerDone::Mesh { key, result } => {
-                self.requested_meshes.remove(&key);
-                match result {
-                    Ok(out) => {
-                        self.meshes.insert(key, out.mesh);
-                    }
-                    Err(e) => {
-                        self.set_err(self.tr_args("err.mesh.failed", &[("e", &e.to_string())]))
-                    }
+            // 失敗的 key 留在 requested_meshes：ensure_meshes() 每幀執行，
+            // 移掉會讓同一個壞形體無限重送、重複報錯。key 是幾何雜湊，
+            // 形體一改就是新 key，仍會重新計算。
+            WorkerDone::Mesh { key, result } => match result {
+                Ok(out) => {
+                    self.requested_meshes.remove(&key);
+                    self.meshes.insert(key, out.mesh);
                 }
-            }
+                Err(e) => {
+                    self.set_err(self.tr_args("err.mesh.failed", &[("e", &e.to_string())]))
+                }
+            },
             WorkerDone::OcctBoolean {
                 request_id: _,
                 op,
