@@ -340,7 +340,7 @@ mod tests {
         let mut app = edited_project();
         let ctx = Context::default();
         let temp = std::env::temp_dir();
-        app.current_file = Some(temp.clone());
+        app.file.current_file = Some(temp.clone());
         app.request_document_action(DocumentAction::New, &ctx);
         app.answer_unsaved_prompt(UnsavedChoice::Save, &ctx);
         assert!(app.unsaved_prompt_for_tests().unwrap().error.is_some());
@@ -357,7 +357,7 @@ mod tests {
             .open(&path)
             .unwrap();
         drop(scratch_file);
-        app.current_file = Some(path.clone());
+        app.file.current_file = Some(path.clone());
         let expected = app.doc().to_project_json().unwrap();
         app.answer_unsaved_prompt(UnsavedChoice::Save, &ctx);
         let saved = std::fs::read_to_string(&path).unwrap();
@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(saved, expected);
         assert!(app.doc().nodes.is_empty());
         assert!(!app.dirty());
-        assert!(app.current_file.is_none());
+        assert!(app.file.current_file.is_none());
     }
 
     #[test]

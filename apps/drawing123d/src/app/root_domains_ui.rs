@@ -106,7 +106,7 @@ impl App {
             match exit {
                 UpdateExit::SetOk(msg) => self.set_ok(msg),
                 UpdateExit::SetErr(msg) => self.set_err(msg),
-                UpdateExit::ConfirmClose => self.close_confirmed = true,
+                UpdateExit::ConfirmClose => self.file.close_confirmed = true,
             }
         }
         result

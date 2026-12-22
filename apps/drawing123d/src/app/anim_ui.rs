@@ -301,7 +301,7 @@ impl App {
             feature_active: self.feature_session.is_some(),
             vp_px: self.vp_px,
             view: self.view,
-            save_name_open: self.save_name_dialog.is_some(),
+            save_name_open: self.file.save_name_dialog.is_some(),
         };
         let mut exits: Vec<AnimCtrlExit> = Vec::new();
         let result = {

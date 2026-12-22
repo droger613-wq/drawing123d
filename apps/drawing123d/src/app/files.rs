@@ -58,7 +58,7 @@ impl App {
                 self.session.selection.clear();
                 // 有換號就視為未存檔，讓使用者能把修正寫回去
                 self.session.dirty = fixed > 0;
-                self.current_file = path;
+                self.file.current_file = path;
                 self.pending_fit = true;
                 self.doc_rev = self.doc_rev.wrapping_add(1);
                 // 開檔以檔案內的 display_unit 為準；遞增 unit_rev 讓各面板
@@ -82,7 +82,7 @@ impl App {
         {
             let _ = save_as;
             let file_name = self
-                .current_file
+                .file.current_file
                 .as_deref()
                 .and_then(|p| p.file_name())
                 .and_then(|name| name.to_str())
@@ -111,11 +111,11 @@ impl App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let path = if let Some(path) = self.current_file.as_ref().filter(|_| !save_as) {
+            let path = if let Some(path) = self.file.current_file.as_ref().filter(|_| !save_as) {
                 path.clone()
             } else {
                 let file_name = self
-                    .current_file
+                    .file.current_file
                     .as_deref()
                     .and_then(|p| p.file_name())
                     .and_then(|name| name.to_str())
@@ -136,7 +136,7 @@ impl App {
                 .map_err(|e| self.tr_args("err.file.save_failed", &[("e", &e.to_string())]))?;
             self.session.dirty = false;
             self.set_ok(self.tr_args("msg.file.saved", &[("path", &path.display().to_string())]));
-            self.current_file = Some(path);
+            self.file.current_file = Some(path);
             Ok(true)
         }
     }
