@@ -30,7 +30,8 @@ fn a_section_becomes_a_sketch_that_can_be_extruded() {
         vec![
             import("m"),
             json!({"op": "mesh_section", "id": "$m", "spline": true, "as": "s"}),
-            json!({"op": "extrude", "sketch": "$s", "dist": 10, "mode": "new"}),
+            // 方板帶孔有兩個封閉區，指定擠出孔外面那一塊
+            json!({"op": "extrude", "sketch": "$s", "point": [-15, 0], "dist": 10, "mode": "new"}),
         ],
     )
     .unwrap();
