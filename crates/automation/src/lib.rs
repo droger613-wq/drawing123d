@@ -5,7 +5,7 @@ pub mod args;
 pub mod batch;
 pub mod catalog;
 mod deviation;
-mod collision;
+pub mod collision;
 pub mod error;
 pub mod export;
 pub mod frames;
