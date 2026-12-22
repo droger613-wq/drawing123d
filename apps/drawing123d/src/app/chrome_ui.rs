@@ -98,8 +98,8 @@ impl App {
                     render_ssao: self.view.render_ssao,
                     show_grid: self.view.show_grid,
                     pick_filter: self.pick_filter,
-                    snap_enabled: self.snap_cfg.enabled,
-                    snap_geom: self.snap_cfg.geom_snap,
+                    snap_enabled: self.snap.cfg.enabled,
+                    snap_geom: self.snap.cfg.geom_snap,
                     unit: self.session.doc.display_unit,
                 },
                 exits: &mut exits,
@@ -131,9 +131,9 @@ impl App {
                     crate::save_bg(self.view.render_bg);
                 }
                 ChromeExit::ToggleSnapEnabled => {
-                    self.snap_cfg.enabled = !self.snap_cfg.enabled;
+                    self.snap.cfg.enabled = !self.snap.cfg.enabled;
                     let msg = self
-                        .tr(if self.snap_cfg.enabled {
+                        .tr(if self.snap.cfg.enabled {
                             "msg.snap.on"
                         } else {
                             "msg.snap.off"
@@ -141,8 +141,8 @@ impl App {
                         .to_owned();
                     self.set_ok(msg);
                 }
-                ChromeExit::SetSnapGrid(v) => self.snap_cfg.grid_step_mm = v,
-                ChromeExit::SetSnapAngle(v) => self.snap_cfg.angle_step_deg = v,
+                ChromeExit::SetSnapGrid(v) => self.snap.cfg.grid_step_mm = v,
+                ChromeExit::SetSnapAngle(v) => self.snap.cfg.angle_step_deg = v,
                 ChromeExit::SetDisplayMode(mode) => self.view.display_mode = mode,
                 ChromeExit::SetExposure(v) => {
                     self.view.render_exposure = v;
@@ -164,7 +164,7 @@ impl App {
                 }
                 ChromeExit::SetPickFilter(pf) => self.pick_filter = pf,
                 ChromeExit::ToggleGeomSnap => {
-                    self.snap_cfg.geom_snap = !self.snap_cfg.geom_snap;
+                    self.snap.cfg.geom_snap = !self.snap.cfg.geom_snap;
                 }
                 ChromeExit::SetLanguage(code) => self.set_language(&code),
                 ChromeExit::ReloadLangs => match self.reload_langs() {
@@ -199,13 +199,13 @@ impl App {
             self.with_chrome_ctx(ctx, |c| c.navbar_ui(ctx, &icons, stage));
             // 吸附欄位 buffer 是 App 欄位：take 出來傳入、用完放回，
             // 避免與 &mut self 的 context 組裝借用衝突。
-            let mut grid_buf = std::mem::take(&mut self.snap_grid_buf);
-            let mut angle_buf = std::mem::take(&mut self.snap_angle_buf);
+            let mut grid_buf = std::mem::take(&mut self.snap.grid_buf);
+            let mut angle_buf = std::mem::take(&mut self.snap.angle_buf);
             self.with_chrome_ctx(ctx, |c| {
                 c.snap_fields_ui(ctx, stage, &mut grid_buf, &mut angle_buf)
             });
-            self.snap_grid_buf = grid_buf;
-            self.snap_angle_buf = angle_buf;
+            self.snap.grid_buf = grid_buf;
+            self.snap.angle_buf = angle_buf;
             self.bottom_ui(ctx, &icons, stage);
         }
         self.with_chrome_ctx(ctx, |c| c.menu_ui(ctx, &icons));

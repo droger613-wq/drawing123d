@@ -81,7 +81,7 @@ impl App {
         );
         let mut ss = SketchSession::enter(
             sketch_id.to_owned(),
-            self.snap_cfg.grid_step_mm,
+            self.snap.cfg.grid_step_mm,
             has_entities,
         );
         ss.sync_unit(self.unit());

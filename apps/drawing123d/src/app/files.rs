@@ -64,7 +64,7 @@ impl App {
                 // 開檔以檔案內的 display_unit 為準；遞增 unit_rev 讓各面板
                 // buffer 以該單位重填，不被 App 預設覆蓋。
                 self.unit_rev = self.unit_rev.wrapping_add(1);
-                self.snap_grid_buf = self.unit().format_mm(self.snap_cfg.grid_step_mm);
+                self.snap.grid_buf = self.unit().format_mm(self.snap.cfg.grid_step_mm);
                 self.gizmo.cancel();
                 let note = if fixed > 0 {
                     self.tr_args("msg.file.fixed_ids", &[("count", &fixed.to_string())])

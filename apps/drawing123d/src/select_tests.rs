@@ -513,7 +513,7 @@ fn dragging_the_gizmo_center_ball_sets_the_pivot_that_rotation_uses() {
         ids.clone(),
         Default::default(),
     );
-    app.gizmo.update_drag(&app.camera, 200.0, 200.0, W, H, false, &app.snap_cfg, &[]);
+    app.gizmo.update_drag(&app.camera, 200.0, 200.0, W, H, false, &app.snap.cfg, &[]);
     app.gizmo.set_pivot_target(Some(corner));
     assert!(app.gizmo.end_drag(app.doc_rev).is_none(), "移動中心球不產生文件指令");
     assert!((app.gizmo_base_center().as_dvec3() - corner).length() < 1e-4, "Gizmo 中心應該在角點");
@@ -618,14 +618,14 @@ fn moving_a_box_along_an_axis_snaps_its_corner_to_a_sketch_line_end() {
         Default::default(),
     );
     app.gizmo.set_snap_sets(src, dst);
-    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, false, &app.snap_cfg, &[]);
+    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, false, &app.snap.cfg, &[]);
     let d = app.gizmo.drag.as_ref().expect("拖拉中");
     assert!((d.delta_vec[0] - 30.0).abs() < 1e-3, "應吸到線端點，位移 30，實際 {:?}", d.delta_vec);
     let t = d.feature_snap.expect("要有吸附標記");
     assert!((t.point - Vec3::new(40.0, -10.0, 0.0)).length() < 1e-3, "目標點應是線端點，實際 {:?}", t.point);
 
     // 按住 Alt 不吸附：維持游標算出的位移
-    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, true, &app.snap_cfg, &[]);
+    app.gizmo.update_drag(&app.camera, s1[0], s1[1], W, H, true, &app.snap.cfg, &[]);
     let d = app.gizmo.drag.as_ref().expect("拖拉中");
     assert!((d.delta_vec[0] - 28.5).abs() < 0.05 && d.feature_snap.is_none(), "Alt 不吸附，實際 {:?}", d.delta_vec);
 }
