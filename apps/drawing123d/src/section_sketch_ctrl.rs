@@ -7,14 +7,15 @@ use crate::panels::hint_text;
 use egui::{Color32, Ui};
 use geom::sketch::{new_entity_id, sample_entity};
 use geom::{decode_mesh_b64, Geom, LengthUnit, SketchEntity, WeldedMesh};
-use glam::{DMat4, DVec3, Vec3};
+use glam::{DMat4, DVec3};
 use i18n::I18n;
 use meshfit::{fit_section, fit_section_spline, section_cut, SectionChain, DEFAULT_SECTION_TOLERANCE};
 use ui_kit::num_field_value;
-use viewport::subpick::frame_from_face;
 use viewport_egui::ThickLineSegment;
+use plane::{Plane, Tilted};
 
 mod loft;
+mod plane;
 #[cfg(test)]
 mod tests;
 
@@ -29,40 +30,6 @@ const FRAME_LINE: [f32; 4] = [0.35, 0.45, 0.60, 0.80];
 const CUT_LINE: [f32; 4] = [0.10, 0.12, 0.14, 0.90];
 const FIT_STRAIGHT: [f32; 4] = [0.18, 0.44, 0.88, 1.0];
 const FIT_ROUND: [f32; 4] = [1.0, 0.48, 0.09, 1.0];
-
-/// 剖面平面：世界座標的三個軸向平面，朝向與新增草圖時的水平／正面／側面相同。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Plane {
-    Xy,
-    Xz,
-    Yz,
-}
-
-/// 平面選項：（平面、名稱 key），顯示時才翻譯。
-const PLANES: [(Plane, &str); 3] = [
-    (Plane::Xy, "panel.mesh.section_plane_xy"),
-    (Plane::Xz, "panel.mesh.section_plane_xz"),
-    (Plane::Yz, "panel.mesh.section_plane_yz"),
-];
-
-impl Plane {
-    /// 平面沿哪個世界軸移動。
-    fn axis(self) -> usize {
-        match self {
-            Plane::Yz => 0,
-            Plane::Xz => 1,
-            Plane::Xy => 2,
-        }
-    }
-
-    fn normal(self) -> Vec3 {
-        match self {
-            Plane::Xy => Vec3::Z,
-            Plane::Xz => Vec3::NEG_Y,
-            Plane::Yz => Vec3::X,
-        }
-    }
-}
 
 /// 一次擬合的結果。
 #[derive(Default)]
@@ -129,14 +96,18 @@ pub(crate) struct SectionSketch {
     lo: DVec3,
     hi: DVec3,
     plane: Plane,
-    /// 三個平面各自的位置（mm），切換平面後回來仍在原處。
-    pos: DVec3,
+    /// 各平面自己的位置（mm），切換平面後回來仍在原處；索引見 `Plane::slot`。
+    pos: [f64; 4],
+    /// 各平面位置的可動範圍。
+    range: [(f64, f64); 4],
+    /// 「任意角度」的平面。
+    tilted: Tilted,
     tolerance: f64,
     /// 曲線段用樣條，不用圓弧。
     spline: bool,
     chains: Vec<SectionChain>,
     /// `chains` 是哪個平面與位置切出來的。
-    cut_at: Option<(Plane, f64)>,
+    cut_at: Option<(Plane, f64, u32)>,
     fitted: Option<Fitted>,
     /// 多剖面放樣的設定；`loft.on` 時面板改走這條。
     loft: loft::Loft,
@@ -166,7 +137,10 @@ impl SectionSketch {
             lo,
             hi,
             plane: Plane::Xy,
-            pos: (lo + hi) * 0.5,
+            // 任意平面從網格中心開始，深度 0
+            pos: ((lo + hi) * 0.5).extend(0.0).to_array(),
+            range: [(lo.x, hi.x), (lo.y, hi.y), (lo.z, hi.z), (0.0, 0.0)],
+            tilted: Tilted::new((lo + hi) * 0.5),
             tolerance: DEFAULT_SECTION_TOLERANCE,
             spline: false,
             chains: Vec::new(),
@@ -175,26 +149,19 @@ impl SectionSketch {
             create_requested: false,
             loft: loft::Loft::new(lo, hi),
         };
+        out.custom_changed();
         out.refresh(false);
         Some(out)
     }
 
-    /// 草圖平面的世界矩陣；原點在網格中心的投影，進草圖時鏡頭會對著網格。
+    /// 目前平面的世界矩陣。
     fn frame(&self) -> DMat4 {
-        self.frame_at(self.pos[self.plane.axis()])
-    }
-
-    fn frame_at(&self, pos: f64) -> DMat4 {
-        let mut origin = (self.lo + self.hi) * 0.5;
-        origin[self.plane.axis()] = pos;
-        let mut m = DMat4::from_cols_array(&frame_from_face(Vec3::ZERO, self.plane.normal()));
-        m.w_axis = origin.extend(1.0);
-        m
+        self.frame_at(self.pos[self.plane.slot()])
     }
 
     /// 平面動過就重切，擬合較慢，等拖曳放開（`dragging` 為假）才做。
     fn refresh(&mut self, dragging: bool) {
-        let at = (self.plane, self.pos[self.plane.axis()]);
+        let at = (self.plane, self.pos[self.plane.slot()], self.tilted.rev);
         if self.cut_at != Some(at) {
             let to_plane = (self.frame().inverse() * self.world).to_cols_array();
             self.chains = section_cut(&self.mesh, &to_plane, 0.0);
@@ -233,12 +200,7 @@ impl SectionSketch {
             ui.radio_value(&mut self.loft.on, false, i18n.t("panel.mesh.loft_single"));
             ui.radio_value(&mut self.loft.on, true, i18n.t("panel.mesh.loft_multi"));
         });
-        ui.horizontal(|ui| {
-            ui.label(i18n.t("panel.mesh.section_plane"));
-            for (plane, label) in PLANES {
-                ui.radio_value(&mut self.plane, plane, i18n.t(label));
-            }
-        });
+        self.plane_ui(ui, i18n, width);
         if ui.checkbox(&mut self.spline, i18n.t("panel.mesh.section_spline"))
             .on_hover_text(i18n.t("panel.mesh.section_spline_tip"))
             .changed()
@@ -268,22 +230,22 @@ impl SectionSketch {
     }
 
     fn position_row(&mut self, ui: &mut Ui, i18n: &I18n, unit: LengthUnit, width: f32) {
-        let axis = self.plane.axis();
-        let (lo, hi) = (self.lo[axis], self.hi[axis]);
+        let slot = self.plane.slot();
+        let (lo, hi) = self.range[slot];
         ui.horizontal(|ui| {
-            ui.label(i18n.t_args("panel.mesh.section_position", &[("axis", ["X", "Y", "Z"][axis])]));
+            ui.label(i18n.t_args("panel.mesh.section_position", &[("axis", self.plane.position_name(i18n))]));
             ui.spacing_mut().slider_width = (width - 190.0).clamp(90.0, 320.0);
-            let mut slid = self.pos[axis];
+            let mut slid = self.pos[slot];
             if ui.add(egui::Slider::new(&mut slid, lo..=hi).show_value(false).max_decimals(2)).changed() {
-                self.pos[axis] = slid.clamp(lo, hi);
+                self.pos[slot] = slid.clamp(lo, hi);
             }
-            let shown = unit.from_mm(self.pos[axis]);
+            let shown = unit.from_mm(self.pos[slot]);
             let range = unit.from_mm(lo)..=unit.from_mm(hi);
-            // 三個平面各用自己的欄位，切換平面時輸入到一半的數字不會跑到別的軸
+            // 每個平面各用自己的欄位，切換平面時輸入到一半的數字不會跑到別的軸
             if let (Some(v), _) =
-                num_field_value(ui, ("section_position", axis), shown, range, unit.decimals(), unit.code(), 72.0)
+                num_field_value(ui, ("section_position", slot), shown, range, unit.decimals(), unit.code(), 72.0)
             {
-                self.pos[axis] = unit.to_mm(v).clamp(lo, hi);
+                self.pos[slot] = unit.to_mm(v).clamp(lo, hi);
             }
         });
     }
@@ -362,7 +324,9 @@ impl SectionSketch {
     /// 平面外框的四角（草圖局部座標），比網格外框大一成，薄網格也看得出平面在哪。
     fn outline(&self, frame: &DMat4) -> [[f64; 2]; 4] {
         let size = self.hi - self.lo;
-        let half = frame.inverse().transform_vector3(size).abs() * 0.5 + DVec3::splat(size.max_element() * 0.05);
+        // 斜面上每個世界軸都有貢獻，要各自取絕對值再相加
+        let span = |axis: DVec3| axis.abs().dot(size) * 0.5 + size.max_element() * 0.05;
+        let half = DVec3::new(span(frame.x_axis.truncate()), span(frame.y_axis.truncate()), 0.0);
         [[-half.x, -half.y], [half.x, -half.y], [half.x, half.y], [-half.x, half.y]]
     }
 }

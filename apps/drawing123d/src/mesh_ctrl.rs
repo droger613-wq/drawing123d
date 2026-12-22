@@ -194,6 +194,11 @@ impl MeshTool {
         self.section.as_ref().filter(|_| self.track == Choice::Section && self.stage() == Stage::Setup)
     }
 
+    pub(crate) fn active_section_mut(&mut self) -> Option<&mut SectionSketch> {
+        self.active_section()?;
+        self.section.as_mut()
+    }
+
     /// 剖面重建一次只處理一個網格。
     fn section_available(&self) -> bool {
         self.items.len() == 1
@@ -210,8 +215,13 @@ impl MeshTool {
             })
     }
 
+    pub(crate) fn picks_section_face(&self) -> bool {
+        self.active_section().is_some_and(SectionSketch::picks_face)
+    }
+
     pub(crate) fn status_hint<'a>(&self, i18n: &'a I18n) -> &'a str {
         let key = match self.stage() {
+            Stage::Setup if self.picks_section_face() => "msg.mesh.status_section_pick",
             Stage::Setup if self.track == Choice::Section => "msg.mesh.status_section",
             Stage::Setup => "msg.mesh.status_setup",
             Stage::Running => "msg.mesh.status_running",

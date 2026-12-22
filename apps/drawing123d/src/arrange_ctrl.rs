@@ -463,14 +463,14 @@ impl ArrangeCtx<'_> {
         }
     }
 
-    /// 全部工具的點擊分派；Resize／Mesh 點其他地方不中斷
-    /// （確認、取消或 Esc 才離開）。
+    /// 全部工具的點擊分派；Resize／Mesh 點其他地方不中斷（確認、取消或 Esc 才離開）。
     pub(crate) fn arrange_click(&mut self, orig: Vec3, dir: Vec3, x: f32, y: f32, w: f32, h: f32) {
         match &*self.arrange {
             Some(Arrange::Pattern(_)) => return self.pattern_click(orig, dir, x, y, w, h),
             Some(Arrange::Measure(_)) => return self.measure_click(orig, dir, x, y, w, h),
             Some(Arrange::Nurbs(_)) => return self.nurbs_click(x, y, w, h),
-            Some(Arrange::Resize(_) | Arrange::Mesh(_)) => return,
+            Some(Arrange::Mesh(_)) => return self.section_click(orig, dir),
+            Some(Arrange::Resize(_)) => return,
             _ => {}
         }
         match &*self.arrange {
@@ -689,6 +689,7 @@ impl<'a> ArrangeView<'a> {
             Arrange::Pattern(t) => self.core.i18n.t(t.hint_key()),
             Arrange::Resize(t) => self.core.i18n.t(ArrangeView::resize_cursor_hint(t)),
             Arrange::Measure(t) => t.cursor_hint(self.core.i18n),
+            Arrange::Mesh(t) if t.picks_section_face() => self.core.i18n.t("panel.mesh.section_pick_cursor"),
             Arrange::Mesh(_) | Arrange::Nurbs(_) => return None,
         })
     }
@@ -706,7 +707,6 @@ impl<'a> ArrangeView<'a> {
             Arrange::Nurbs(_) => return None,
         })
     }
-
 }
 
 impl ArrangeCtx<'_> {
