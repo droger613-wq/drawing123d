@@ -129,7 +129,7 @@ pub fn scale_clip_to_duration(clip: &mut AnimClip, new_total: f64) -> bool {
                 ActionKind::Group { children } => scale_list(children, k),
                 // 物理烘焙的取樣軌：鍵時刻也要同比例縮放，否則求值用
                 // p*duration 查原鍵時刻，動作會提早結束或被夾在末鍵（0.38.1）。
-                ActionKind::Sampled { tracks } => {
+                ActionKind::Sampled { tracks, .. } => {
                     for tr in tracks {
                         for key in &mut tr.keys {
                             if key.t.is_finite() {
@@ -434,6 +434,7 @@ mod tests {
         use crate::anim::{SampledKey, SampledTrack};
         let mut sampled = mv("phys", 2.0, StartRule::AfterPrevious, 0.0);
         sampled.kind = ActionKind::Sampled {
+            basis: None,
             tracks: vec![SampledTrack {
                 target: AnimTarget::node("a"),
                 keys: vec![
@@ -461,7 +462,7 @@ mod tests {
         };
         assert!(scale_clip_to_duration(&mut clip, 4.0));
         assert_eq!(clip_duration(&clip), 4.0);
-        let ActionKind::Sampled { tracks } = &clip.actions[0].kind else {
+        let ActionKind::Sampled { tracks, .. } = &clip.actions[0].kind else {
             panic!("應為 sampled");
         };
         let times: Vec<f64> = tracks[0].keys.iter().map(|k| k.t).collect();

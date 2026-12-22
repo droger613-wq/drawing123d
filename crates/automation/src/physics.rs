@@ -348,7 +348,7 @@ pub fn simulate_doc<K: GeometryKernel>(
     for (i, meta) in metas.iter().enumerate() {
         if meta.kind == BodyKind::WakeOnHit && !result.woke.get(i).copied().unwrap_or(false) {
             warnings.push(format!(
-                "物件「{}」未被碰撞喚醒（碰撞後動態）：檢查前段是否真的碰到它，或改設動態",
+                "物件「{}」未被碰撞喚醒（被撞才動）：檢查前段是否真的碰到它，或改設會掉落",
                 meta.name
             ));
         }
@@ -724,7 +724,10 @@ fn bake_clip(
         kind: if tracks.is_empty() {
             ActionKind::Dwell
         } else {
-            ActionKind::Sampled { tracks }
+            ActionKind::Sampled {
+                tracks,
+                basis: None,
+            }
         },
         duration: bake_duration,
         start: Default::default(),
@@ -1066,7 +1069,7 @@ mod tests {
         assert!(x > 200.0, "喚醒即沿反彈方向 +X 離開 x={x}");
         assert!(z > -5.0 && z < 25.0, "停在地面上不掉下去 z={z}");
         // 烘焙軌含推擠方塊與球，播放看得到延續推擠。
-        let ActionKind::Sampled { tracks } = &out.clip.actions[0].kind else {
+        let ActionKind::Sampled { tracks, .. } = &out.clip.actions[0].kind else {
             panic!("應烘焙成取樣段落");
         };
         assert_eq!(tracks.len(), 2);

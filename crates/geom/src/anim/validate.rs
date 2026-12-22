@@ -98,7 +98,7 @@ fn check_action(a: &AnimAction, ids: &mut HashSet<String>) -> Result<(), String>
                 return Err(format!("動作「{name}」的數值不是有限數"));
             }
         }
-        ActionKind::Sampled { tracks } => {
+        ActionKind::Sampled { tracks, .. } => {
             if tracks.is_empty() {
                 return Err(format!("動作「{name}」沒有取樣軌"));
             }

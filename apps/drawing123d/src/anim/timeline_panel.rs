@@ -672,6 +672,9 @@ impl AnimCtx<'_> {
                 label = format!("{label}（{}）", self.tr("panel.anim.kind_sampled"));
             }
             label = format!("{label} {:.1}s", seg.span.duration());
+            if seg.stale {
+                label = format!("⚠ {} {label}", self.tr("panel.anim.physics_stale_short"));
+            }
             let color = if selected && !seg.is_group {
                 Color32::WHITE
             } else {

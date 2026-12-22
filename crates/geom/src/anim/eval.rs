@@ -290,7 +290,7 @@ impl<'a> Evaluator<'a> {
         let cur = *st.get(target).unwrap_or(&tp.start_local);
         let next = match &a.kind {
             ActionKind::Dwell | ActionKind::Group { .. } => return,
-            ActionKind::Sampled { tracks } => {
+            ActionKind::Sampled { tracks, .. } => {
                 // 取樣軌存世界矩陣：依進度換算軌內時間（反向時 p 已鏡射），
                 // 插值後換回父層局部。父層若也被同一段帶動，用目前的父層姿態。
                 let Some(track) = tracks.iter().find(|tr| &tr.target == target) else {
@@ -985,6 +985,7 @@ mod tests {
             &[],
             RefFrame::World,
             ActionKind::Sampled {
+                basis: None,
                 tracks: vec![SampledTrack {
                     target: AnimTarget::node("drawer"),
                     keys: vec![
