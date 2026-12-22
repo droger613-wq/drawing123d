@@ -263,6 +263,16 @@ fn find_new_exe_command(work: &str) -> String {
     )
 }
 
+/// 寫出 .ps1：Windows PowerShell 5.1 讀無 BOM 的檔案會用系統 ANSI 字碼頁，
+/// 中文路徑變亂碼、整支腳本解析失敗（視窗隱藏，使用者只看到程式關掉沒更新），
+/// 所以一律帶 UTF-8 BOM。
+#[cfg(target_os = "windows")]
+fn write_ps1(path: &Path, content: &str) -> std::io::Result<()> {
+    let mut bytes = b"\xEF\xBB\xBF".to_vec();
+    bytes.extend_from_slice(content.as_bytes());
+    std::fs::write(path, bytes)
+}
+
 /// 啟動外部 helper：等本程式結束後解壓替換並重啟新版。
 /// 失敗時回 Err，呼叫端改開下載檔讓使用者手動安裝，不假裝成功。
 #[cfg(not(target_arch = "wasm32"))]
@@ -293,7 +303,7 @@ fn spawn_install_helper(package: &Path) -> Result<(), String> {
             pkg = package.display(),
             exe_dir = exe_dir.display(),
         );
-        std::fs::write(&script, ps).map_err(|e| e.to_string())?;
+        write_ps1(&script, &ps).map_err(|e| e.to_string())?;
         std::process::Command::new("powershell")
             .args([
                 "-NoProfile",
@@ -751,5 +761,28 @@ mod tests {
         let found = String::from_utf8(out.stdout).unwrap();
         assert!(found.trim_end().ends_with("/drawing123d-9.9.9"), "{found}");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 迴歸：中文路徑的腳本要能被 Windows PowerShell 5.1 正確解析與執行。
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn ps1_with_non_ascii_path_runs_in_windows_powershell() {
+        let dir = std::env::temp_dir().join(format!("d123-更新測試-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("install-update.ps1");
+        let marker = dir.join("完成.txt");
+        let ps = format!(
+            "$ErrorActionPreference='Stop'\nSet-Content -LiteralPath '{}' -Value ok\n",
+            marker.display()
+        );
+        write_ps1(&script, &ps).unwrap();
+        let status = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(marker.exists(), "腳本沒有在中文路徑寫出檔案");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
