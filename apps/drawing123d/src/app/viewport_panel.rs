@@ -1029,7 +1029,7 @@ impl App {
                 self.clear_selected_instance();
                 self.sub_sel = None;
                 self.gizmo.cancel();
-                self.mat_live_preview = None;
+                self.mat.live_preview = None;
             }
     }
 

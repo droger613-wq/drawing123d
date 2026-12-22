@@ -590,7 +590,7 @@ impl App {
 
     pub(crate) fn toggle_select(&mut self, top_id: &str, multi: bool) {
         self.gizmo.prompt = None;
-        self.mat_live_preview = None;
+        self.mat.live_preview = None;
         if multi {
             if let Some(pos) = self.session.selection.iter().position(|s| s == top_id) {
                 self.session.selection.remove(pos);
@@ -751,7 +751,7 @@ impl App {
                 key.push_str(&geom::hash_text(&t.data));
             }
         }
-        if let Some(hit) = self.mat_tex_cache.borrow().get(&key) {
+        if let Some(hit) = self.mat.tex_cache.borrow().get(&key) {
             return Some(hit.clone());
         }
         let mut slots = c
@@ -789,7 +789,7 @@ impl App {
             return None;
         }
         let arc = std::sync::Arc::new((key.clone(), slots));
-        self.mat_tex_cache.borrow_mut().insert(key, arc.clone());
+        self.mat.tex_cache.borrow_mut().insert(key, arc.clone());
         Some(arc)
     }
 

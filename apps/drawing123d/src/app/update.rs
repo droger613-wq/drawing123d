@@ -131,7 +131,7 @@ impl eframe::App for App {
                 .into_iter()
                 .find(|f| self.session.selection.iter().any(|s| s == f.top_id))
         {
-            self.mat_picker.sync_from(flat.mat, &flat.color);
+            self.mat.picker.sync_from(flat.mat, &flat.color);
         }
 
         self.dock_sync();

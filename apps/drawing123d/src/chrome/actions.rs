@@ -444,7 +444,7 @@ impl App {
                 self.exec(Command::SetHidden { ids, hidden: true });
             }
             Act::ShowAll => self.exec(Command::ShowAll),
-            Act::Material => self.mat_picker.open = !self.mat_picker.open,
+            Act::Material => self.mat.picker.open = !self.mat.picker.open,
             Act::ColorMenu => {
                 self.chrome.menu = Some((Menu::Color, anchor.left_bottom() + vec2(0.0, 4.0), true))
             }

@@ -6,7 +6,7 @@ use eframe::egui;
 use crate::feature_ctrl::FeatureSession;
 use doc::{Doc, DocData, History};
 use geom::sketch_constraints::SketchConstraint;
-use geom::{DisplayMesh, Geom, LengthUnit, MaterialSpec, SketchEntity, SketchRegion, Transform};
+use geom::{DisplayMesh, Geom, LengthUnit, SketchEntity, SketchRegion, Transform};
 use crate::gizmo_ctrl::GizmoController;
 use glam::{DMat4, Vec3};
 use i18n::I18n;
@@ -15,8 +15,8 @@ use session::{Command, Session};
 use crate::sketch_ctrl::SketchSession;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use ui_kit::material_ui::{MaterialNames, MaterialPickerState};
 use super::file_state::FileState;
+use super::material_state::MaterialState;
 use super::snap_state::SnapState;
 use super::anim_output_state::AnimOutputState;
 use super::import_export_state::ImportExportState;
@@ -33,7 +33,6 @@ use crate::hole_pick;
 use crate::holes;
 use crate::import2d_ctrl;
 use crate::input;
-use crate::material_library;
 use crate::measure_ctrl;
 use crate::analysis_ui;
 use crate::modeling_ui;
@@ -261,15 +260,8 @@ pub(crate) struct App {
     /// 吸附設定與輸入欄暫存（見 snap_state.rs）。
     pub(crate) snap: SnapState,
     pub(crate) inspector: InspectorState,
-    pub(crate) mat_picker: MaterialPickerState,
-    /// 個人材質庫（0.31.0）。
-    pub(super) matlib: material_library::MaterialLibraryState,
-    pub(crate) mat_live_preview: Option<(Vec<String>, MaterialSpec, String)>,
-    /// 已解碼材質貼圖快取（0.3 階段 C）：key → 槽位組，build 時查表。
-    pub(crate) mat_tex_cache:
-        std::cell::RefCell<HashMap<String, std::sync::Arc<(String, geom::texture::TextureSlots)>>>,
-    pub(crate) mat_names: MaterialNames,
-    pub(crate) mat_names_lang: String,
+    /// 材質選擇器、材質庫、即時預覽與貼圖快取（見 material_state.rs）。
+    pub(crate) mat: MaterialState,
     pub(crate) pick_filter: PickFilter,
     pub(crate) sub_sel: Option<SubSelection>,
     /// 3D 點選的螺紋孔（宿主同時是唯一選取，見 hole_pick.rs）。
@@ -355,12 +347,7 @@ impl App {
             hovered_top_id: None,
             snap: SnapState::default(),
             inspector: InspectorState::default(),
-            mat_picker: MaterialPickerState::default(),
-            matlib: material_library::MaterialLibraryState::default(),
-            mat_live_preview: None,
-            mat_tex_cache: std::cell::RefCell::new(HashMap::new()),
-            mat_names: MaterialNames::default(),
-            mat_names_lang: String::new(),
+            mat: MaterialState::default(),
             pick_filter: PickFilter::Auto,
             sub_sel: None,
             picked_hole: None,
@@ -573,7 +560,7 @@ impl App {
             &self.session.selection,
             bbox,
             volume,
-            &mut self.mat_picker.open,
+            &mut self.mat.picker.open,
             &self.sketch_regions,
         )
     }

@@ -1,6 +1,9 @@
 //! L0 幾何核心抽象 Trait：將文件／會話層與具體幾何核心（OCCT + manifold-rust 或未來 solidcore）完全解耦。
 use geom::{BoolOp, DisplayMesh, Geom, MeshBoolResult, SketchEntity, SketchRegion, StepAssembly, WeldedMesh};
 
+mod verify;
+pub use verify::{STRICT_PREFIX, strict_boolean_mesh, verified_mesh};
+
 #[derive(Clone, Debug)]
 pub struct MeshOutput {
     pub mesh: DisplayMesh,

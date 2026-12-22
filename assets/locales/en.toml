@@ -2347,6 +2347,8 @@ exported_glb = "Exported GLB: {a}"
 exported_html = "Exported HTML: {a}"
 
 [err.core_engine]
+result_not_solid = "The result is not a solid or has zero volume (model left unchanged)"
+result_bad_faces = "The result has {a} broken faces (model left unchanged)"
 write_2d = "Failed to write {a}: {b}"
 no_projection = "Nothing to project from the current view"
 nothing_to_export = "Nothing to export"
@@ -3056,7 +3058,7 @@ contact_near_gap = "Near"
 contact_disjoint = "Apart"
 
 [err.boolean]
-strict_rollback = "Strict boolean: invalid result (not a solid / bad faces / empty), rolled back; document unchanged"
+strict_rollback = "Strict boolean: invalid result (not a solid / bad faces / empty / volume out of bounds), rolled back; document unchanged"
 
 [tool.section]
 label = "Section view"

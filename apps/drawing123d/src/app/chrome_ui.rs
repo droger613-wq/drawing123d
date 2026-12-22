@@ -87,7 +87,7 @@ impl App {
                     feat_text: matches!(feature_kind, Some(FeatureKind::TextExtrude { .. })),
                     analysis_section_open: self.analysis.section_open,
                     text_armed: self.input.armed == Some(Armed::Text),
-                    mat_picker_open: self.mat_picker.open,
+                    mat_picker_open: self.mat.picker.open,
                     parts_open: self.parts.open,
                     shared_open: self.shared.open,
                     holes_open: self.holes.open,
