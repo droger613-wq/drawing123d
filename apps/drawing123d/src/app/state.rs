@@ -11,13 +11,13 @@ use crate::gizmo_ctrl::GizmoController;
 use glam::{DMat4, Vec3};
 use i18n::I18n;
 use crate::inspector::InspectorState;
-use crate::project_files::{SaveNameDialog, UnsavedPrompt};
 use session::{Command, Session};
 use crate::sketch_ctrl::SketchSession;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use ui_kit::material_ui::{MaterialNames, MaterialPickerState};
 use viewport::snap::SnapConfig;
+use super::file_state::FileState;
 use super::import_export_state::ImportExportState;
 use super::view_settings::ViewSettings;
 use viewport::Camera;
@@ -40,7 +40,6 @@ use crate::analysis_ui;
 use crate::modeling_ui;
 use crate::panels;
 use crate::parts_library;
-use crate::project_files;
 use crate::shared_holes;
 use crate::side_panels;
 use crate::update;
@@ -239,14 +238,8 @@ pub(crate) struct App {
     pub(crate) io: ImportExportState,
     pub(super) status: String,
     pub(super) status_err: bool,
-    pub(crate) current_file: Option<PathBuf>,
-    pub(super) unsaved_prompt: Option<UnsavedPrompt>,
-    /// WASM 命名對話框（不支援 showSaveFilePicker 時先命名再下載）
-    pub(super) save_name_dialog: Option<SaveNameDialog>,
-    /// WASM 未存提示存檔完成後要接著做的動作（存檔是非同步的）
-    #[allow(dead_code)]
-    pub(super) pending_after_save: Option<project_files::DocumentAction>,
-    pub(super) close_confirmed: bool,
+    /// 目前檔案與未存提示流程（見 file_state.rs）。
+    pub(crate) file: FileState,
     pub(crate) next_req_id: u64,
     pub(crate) pending_bools: HashMap<u64, (Transform, String)>,
     pub(crate) pending_fit: bool,
@@ -351,11 +344,7 @@ impl App {
             io: ImportExportState::default(),
             status: i18n.t("msg.status.ready_engine").to_owned(),
             status_err: false,
-            current_file: None,
-            unsaved_prompt: None,
-            save_name_dialog: None,
-            pending_after_save: None,
-            close_confirmed: false,
+            file: FileState::default(),
             next_req_id: 1,
             pending_bools: HashMap::new(),
             pending_fit: false,

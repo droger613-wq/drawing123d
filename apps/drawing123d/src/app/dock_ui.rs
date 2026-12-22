@@ -385,12 +385,12 @@ impl App {
         let mut exits: Vec<ProjectFilesExit> = Vec::new();
         {
             let mut ctx = ProjectFilesCtx {
-                prompt: &mut self.unsaved_prompt,
-                save_name_dialog: &mut self.save_name_dialog,
+                prompt: &mut self.file.unsaved_prompt,
+                save_name_dialog: &mut self.file.save_name_dialog,
                 #[cfg(target_arch = "wasm32")]
-                pending_after_save: &mut self.pending_after_save,
-                current_file: &mut self.current_file,
-                close_confirmed: &mut self.close_confirmed,
+                pending_after_save: &mut self.file.pending_after_save,
+                current_file: &mut self.file.current_file,
+                close_confirmed: &mut self.file.close_confirmed,
                 core: ProjectFilesCore { i18n: &self.i18n, dirty, edit_busy },
                 exits: &mut exits,
             };
@@ -413,16 +413,16 @@ impl App {
                             // 桌面版 Ok(false) 是使用者取消原生對話框。
                             #[cfg(target_arch = "wasm32")]
                             {
-                                self.pending_after_save = Some(action);
+                                self.file.pending_after_save = Some(action);
                             }
                             #[cfg(not(target_arch = "wasm32"))]
                             {
-                                self.unsaved_prompt =
+                                self.file.unsaved_prompt =
                                     Some(UnsavedPrompt { action, focus_save, error: None });
                             }
                         }
                         Err(error) => {
-                            self.unsaved_prompt =
+                            self.file.unsaved_prompt =
                                 Some(UnsavedPrompt { action, focus_save, error: Some(error) });
                         }
                     }
@@ -437,11 +437,11 @@ impl App {
                 self.exec(Command::NewDoc);
                 // 新文件套用 App 預設顯示單位（0.26.0）
                 self.apply_default_unit();
-                self.current_file = None;
+                self.file.current_file = None;
             }
             DocumentAction::Open => self.open_d123(),
             DocumentAction::Close => {
-                self.close_confirmed = true;
+                self.file.close_confirmed = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
@@ -488,11 +488,11 @@ impl App {
     }
 
     pub(crate) fn unsaved_prompt_open(&self) -> bool {
-        self.unsaved_prompt.is_some()
+        self.file.unsaved_prompt.is_some()
     }
 
     #[cfg(test)]
     pub(crate) fn unsaved_prompt_for_tests(&self) -> Option<&UnsavedPrompt> {
-        self.unsaved_prompt.as_ref()
+        self.file.unsaved_prompt.as_ref()
     }
 }

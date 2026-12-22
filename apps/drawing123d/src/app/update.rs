@@ -52,7 +52,7 @@ impl eframe::App for App {
                         message,
                     } => {
                         let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-                        self.save_name_dialog = Some(SaveNameDialog {
+                        self.file.save_name_dialog = Some(SaveNameDialog {
                             name,
                             ext,
                             bytes,
@@ -95,7 +95,7 @@ impl eframe::App for App {
         self.ensure_meshes();
         self.ensure_sketch_regions();
         self.sync_feature_preview();
-        if self.unsaved_prompt.is_none()
+        if self.file.unsaved_prompt.is_none()
             && self.assembly.dialog.is_none()
             && !self.parts_dialog_open()
             && !self.holes_dialog_open()
@@ -107,7 +107,7 @@ impl eframe::App for App {
         }
         self.sync_arrange();
         self.poll_mesh_job(&ctx);
-        if self.unsaved_prompt.is_none() {
+        if self.file.unsaved_prompt.is_none() {
             self.svg_dialog_ui(&ctx);
             self.unit_dialog_ui(&ctx);
             self.step_import_dialog_ui(&ctx);

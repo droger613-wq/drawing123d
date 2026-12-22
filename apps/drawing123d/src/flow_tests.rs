@@ -70,7 +70,7 @@ fn flow_03_save_and_reopen_keeps_content() {
     let mut app = App::new();
     add_box(&mut app);
     // 先設定目前檔案，存檔才不會彈出系統對話框
-    app.current_file = Some(file.clone());
+    app.file.current_file = Some(file.clone());
     assert_eq!(app.save_d123(false), Ok(true));
     let saved_json = app.doc().to_project_json().expect("序列化");
 

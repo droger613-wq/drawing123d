@@ -21,6 +21,7 @@ mod chrome_ui;
 mod dock_ui;
 pub(crate) mod display;
 mod feature;
+mod file_state;
 mod files;
 mod floating_panels;
 mod import_export_state;
