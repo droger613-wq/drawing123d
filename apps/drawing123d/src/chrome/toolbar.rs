@@ -36,6 +36,10 @@ fn vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
 
 /// 工具列 closure 內要用的標籤/提示/狀態預取（見 toolbar_labels）。
 struct ToolbarLabels {
+    anim_label: String,
+    anim_tip: String,
+    anim_open: bool,
+    anim_enabled: bool,
     ai_label: String,
     ai_tip: String,
     ai_open: bool,
@@ -140,6 +144,10 @@ impl ChromeCtx<'_> {
         let ai_label = self.tr("tool.ai.label").to_owned();
         let ai_tip = self.tr("tool.ai.tip").to_owned();
         let ai_open = self.core.ai_open;
+        let anim_label = self.tr("tool.animation.label").to_owned();
+        let anim_tip = self.tr("tool.animation.tip").to_owned();
+        let anim_open = self.core.anim_open;
+        let anim_enabled = !self.core.part_editing && !self.core.shared_hole_editing;
         let file_label = self.tr("menu.file.label").to_owned();
         let file_tip = self.tr("menu.file.tip").to_owned();
         let file_open = matches!(self.state.menu, Some((Menu::File, ..)));
@@ -160,6 +168,10 @@ impl ChromeCtx<'_> {
             .map(|c| (self.tr(c.label).to_owned(), self.tr(c.tip).to_owned()))
             .collect();
         ToolbarLabels {
+            anim_label,
+            anim_tip,
+            anim_open,
+            anim_enabled,
             ai_label,
             ai_tip,
             ai_open,
@@ -333,7 +345,7 @@ impl ChromeCtx<'_> {
         {
             clicks.update_clicked = true;
         }
-        // 「AI 畫圖」放工具列最後，避免按物件樹時誤按（0.33.5）
+        // 「AI 畫圖」放在工具列右段，避免按物件樹時誤按（0.33.5）
         let r = tool_tile(
             ui,
             &icons,
@@ -342,6 +354,15 @@ impl ChromeCtx<'_> {
         .on_hover_text(&labels.ai_tip);
         if r.clicked() {
             clicks.fired = Some((Act::AiPanel, r.rect));
+        }
+        let r = tool_tile(
+            ui,
+            &icons,
+            toolbar_tile("motion", &labels.anim_label, false, labels.anim_open, labels.anim_enabled),
+        )
+        .on_hover_text(&labels.anim_tip);
+        if r.clicked() {
+            clicks.fired = Some((Act::Animation, r.rect));
         }
     }
 

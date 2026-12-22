@@ -63,6 +63,12 @@ impl Icons {
             paint_section(ui, rect, alpha);
             return;
         }
+        // 「動畫」同理不在圖集裡：原本借用 "transform" 圖示，看起來像
+        // 移動工具；改向量繪製球體沿方向箭頭前進、後方拖著速度線。
+        if name == "motion" {
+            paint_motion(ui, rect, alpha);
+            return;
+        }
         let Some(i) = NAMES.iter().position(|n| *n == name) else { return };
         let (col, row) = ((i as u32 % COLS) as f32, (i as u32 / COLS) as f32);
         let uv = Rect::from_min_max(
@@ -244,6 +250,42 @@ fn paint_section(ui: &Ui, rect: Rect, alpha: f32) {
     ui.painter().add(egui::Shape::convex_polygon(section_plane(rect), fill, edge));
 }
 
+/// 「動畫」圖示的幾何：速度線（左側三條）、球心與半徑、箭身與箭頭。
+struct MotionShapes {
+    speed: [[egui::Pos2; 2]; 3],
+    ball: (egui::Pos2, f32),
+    shaft: [egui::Pos2; 2],
+    head: Vec<egui::Pos2>,
+}
+
+fn motion_shapes(rect: Rect) -> MotionShapes {
+    let u = rect.width().min(rect.height());
+    let at = |x: f32, y: f32| pos2(rect.left() + x * u, rect.top() + y * u);
+    MotionShapes {
+        speed: [[at(0.12, 0.20), at(0.36, 0.20)], [at(0.04, 0.40), at(0.32, 0.40)], [at(0.16, 0.60), at(0.36, 0.60)]],
+        ball: (at(0.68, 0.40), u * 0.28),
+        shaft: [at(0.06, 0.83), at(0.76, 0.83)],
+        head: vec![at(0.72, 0.70), at(0.98, 0.83), at(0.72, 0.96)],
+    }
+}
+
+fn paint_motion(ui: &Ui, rect: Rect, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let rgb = |r, g, b| Color32::from_rgb(r, g, b).gamma_multiply(alpha);
+    let shapes = motion_shapes(rect);
+    let speed = Stroke::new((u * 0.08).max(1.5), rgb(74, 134, 197));
+    for line in shapes.speed {
+        ui.painter().line_segment(line, speed);
+    }
+    let (center, radius) = shapes.ball;
+    ui.painter().circle(center, radius, rgb(106, 169, 224), Stroke::new((u * 0.05).max(1.0), rgb(29, 58, 95)));
+    // 左上高光，讓圓看起來是球體
+    ui.painter().circle_filled(center - vec2(radius * 0.32, radius * 0.32), radius * 0.34, rgb(222, 240, 253));
+    let orange = rgb(243, 130, 44);
+    ui.painter().line_segment(shapes.shaft, Stroke::new((u * 0.10).max(1.5), orange));
+    ui.painter().add(egui::Shape::convex_polygon(shapes.head, orange, Stroke::NONE));
+}
+
 fn paint_make_part(ui: &Ui, rect: Rect, alpha: f32) {
     let u = rect.width().min(rect.height());
     let outline = Color32::from_rgb(29, 58, 95).gamma_multiply(alpha);
@@ -401,6 +443,17 @@ mod tests {
             for p in seg {
                 assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
             }
+        }
+    }
+
+    #[test]
+    fn motion_shapes_stay_inside_rect() {
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(24.0, 24.0));
+        let s = motion_shapes(rect);
+        let (center, r) = s.ball;
+        let points = s.speed.iter().flatten().chain(&s.shaft).chain(&s.head).copied();
+        for p in points.chain([center - vec2(r, r), center + vec2(r, r)]) {
+            assert!(rect.expand(0.01).contains(p), "{p:?} 超出 {rect:?}");
         }
     }
 
