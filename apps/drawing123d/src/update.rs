@@ -9,6 +9,8 @@
 use i18n::I18n;
 use eframe::egui;
 #[cfg(not(target_arch = "wasm32"))]
+use sha2::{Digest, Sha256};
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{Read, Write};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -26,6 +28,8 @@ pub(crate) struct ReleaseInfo {
     pub asset_name: String,
     pub asset_url: String,
     pub asset_size: u64,
+    /// 小寫十六進位；API 沒提供時為空字串（下載後拒絕安裝）。
+    pub asset_sha256: String,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -146,6 +150,7 @@ pub(crate) fn parse_release_json(text: &str, current: &str) -> Result<Option<Rel
     let mut asset_name = String::new();
     let mut asset_url = String::new();
     let mut asset_size = 0u64;
+    let mut asset_sha256 = String::new();
     if !marker.is_empty() {
         if let Some(assets) = value.get("assets").and_then(|v| v.as_array()) {
             for asset in assets {
@@ -158,6 +163,11 @@ pub(crate) fn parse_release_json(text: &str, current: &str) -> Result<Option<Rel
                         .unwrap_or("")
                         .to_string();
                     asset_size = asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                    asset_sha256 = asset
+                        .get("digest")
+                        .and_then(|v| v.as_str())
+                        .and_then(crate::update_safety::parse_sha256_digest)
+                        .unwrap_or_default();
                     break;
                 }
             }
@@ -169,6 +179,7 @@ pub(crate) fn parse_release_json(text: &str, current: &str) -> Result<Option<Rel
         asset_name,
         asset_url,
         asset_size,
+        asset_sha256,
     }))
 }
 
@@ -233,6 +244,7 @@ fn download_asset(info: &ReleaseInfo, tx: &Sender<UpdateEvent>) -> Result<PathBu
     let mut reader = resp.body_mut().as_reader();
     let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
     let mut done: u64 = 0;
+    let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
         let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
@@ -240,6 +252,7 @@ fn download_asset(info: &ReleaseInfo, tx: &Sender<UpdateEvent>) -> Result<PathBu
             break;
         }
         file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        hasher.update(&buf[..n]);
         done += n as u64;
         let _ = tx.send(UpdateEvent::Progress(done, info.asset_size));
     }
@@ -248,6 +261,11 @@ fn download_asset(info: &ReleaseInfo, tx: &Sender<UpdateEvent>) -> Result<PathBu
     if info.asset_size > 0 && done != info.asset_size {
         let _ = std::fs::remove_file(&part);
         return Err(format!("size mismatch: {done} != {}", info.asset_size));
+    }
+    let actual = format!("{:x}", hasher.finalize());
+    if let Err(e) = crate::update_safety::check_sha256(&info.asset_sha256, &actual) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
     }
     let _ = std::fs::remove_file(&dest);
     std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
@@ -259,7 +277,7 @@ fn download_asset(info: &ReleaseInfo, tx: &Sender<UpdateEvent>) -> Result<PathBu
 #[cfg(any(target_os = "linux", all(test, unix)))]
 fn find_new_exe_command(work: &str) -> String {
     format!(
-        "find '{work}' -type f \\( -name 'drawing123d' -o -name 'drawing123d-[0-9]*' \\) | head -n 1"
+        "find {work} -type f \\( -name 'drawing123d' -o -name 'drawing123d-[0-9]*' \\) | head -n 1"
     )
 }
 
@@ -278,6 +296,10 @@ fn write_ps1(path: &Path, content: &str) -> std::io::Result<()> {
 #[cfg(not(target_arch = "wasm32"))]
 fn spawn_install_helper(package: &Path) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    use crate::update_safety::ps_quote;
+    #[cfg(unix)]
+    use crate::update_safety::sh_quote;
     let pid = std::process::id();
     let work = package
         .parent()
@@ -293,15 +315,15 @@ fn spawn_install_helper(package: &Path) -> Result<(), String> {
         let ps = format!(
             "$ErrorActionPreference='Stop'\n\
              while (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}\n\
-             if (Test-Path '{work}') {{ Remove-Item '{work}' -Recurse -Force }}\n\
-             Expand-Archive -LiteralPath '{pkg}' -DestinationPath '{work}' -Force\n\
-             $newExe = Get-ChildItem '{work}' -Recurse -Filter '*.exe' | Where-Object {{ $_.BaseName -notlike '*-cli' }} | Select-Object -First 1\n\
+             if (Test-Path {work}) {{ Remove-Item {work} -Recurse -Force }}\n\
+             Expand-Archive -LiteralPath {pkg} -DestinationPath {work} -Force\n\
+             $newExe = Get-ChildItem {work} -Recurse -Filter '*.exe' | Where-Object {{ $_.BaseName -notlike '*-cli' }} | Select-Object -First 1\n\
              if (-not $newExe) {{ throw 'no exe in package' }}\n\
-             Copy-Item (Join-Path $newExe.DirectoryName '*') '{exe_dir}' -Recurse -Force\n\
-             Start-Process (Join-Path '{exe_dir}' $newExe.Name)\n",
-            work = work.display(),
-            pkg = package.display(),
-            exe_dir = exe_dir.display(),
+             Copy-Item (Join-Path $newExe.DirectoryName '*') {exe_dir} -Recurse -Force\n\
+             Start-Process (Join-Path {exe_dir} $newExe.Name)\n",
+            work = ps_quote(&work.display().to_string()),
+            pkg = ps_quote(&package.display().to_string()),
+            exe_dir = ps_quote(&exe_dir.display().to_string()),
         );
         write_ps1(&script, &ps).map_err(|e| e.to_string())?;
         std::process::Command::new("powershell")
@@ -336,20 +358,20 @@ fn spawn_install_helper(package: &Path) -> Result<(), String> {
         let sh = format!(
             "#!/bin/sh\nset -e\n\
              while kill -0 {pid} 2>/dev/null; do sleep 0.3; done\n\
-             rm -rf '{work}' && mkdir -p '{work}'\n\
-             case '{pkg}' in\n\
-             *.dmg) MNT=$(mktemp -d); hdiutil attach '{pkg}' -nobrowse -mountpoint \"$MNT\" >/dev/null; cp -R \"$MNT\"/*.app '{work}/'; hdiutil detach \"$MNT\" >/dev/null ;;\n\
-             *) ditto -x -k '{pkg}' '{work}' ;;\n\
+             rm -rf {work} && mkdir -p {work}\n\
+             case {pkg} in\n\
+             *.dmg) MNT=$(mktemp -d); hdiutil attach {pkg} -nobrowse -mountpoint \"$MNT\" >/dev/null; cp -R \"$MNT\"/*.app {work}/; hdiutil detach \"$MNT\" >/dev/null ;;\n\
+             *) ditto -x -k {pkg} {work} ;;\n\
              esac\n\
-             NEW_APP=$(find '{work}' -maxdepth 2 -name '*.app' | head -n 1)\n\
+             NEW_APP=$(find {work} -maxdepth 2 -name '*.app' | head -n 1)\n\
              [ -n \"$NEW_APP\" ] || exit 1\n\
-             rm -rf '{app}'\n\
-             cp -R \"$NEW_APP\" '{app}'\n\
-             xattr -dr com.apple.quarantine '{app}' 2>/dev/null || true\n\
-             open '{app}'\n",
-            work = work.display(),
-            pkg = package.display(),
-            app = app_bundle.display(),
+             rm -rf {app}\n\
+             cp -R \"$NEW_APP\" {app}\n\
+             xattr -dr com.apple.quarantine {app} 2>/dev/null || true\n\
+             open {app}\n",
+            work = sh_quote(&work.display().to_string()),
+            pkg = sh_quote(&package.display().to_string()),
+            app = sh_quote(&app_bundle.display().to_string()),
         );
         std::fs::write(&script, sh).map_err(|e| e.to_string())?;
         std::process::Command::new("sh")
@@ -368,17 +390,17 @@ fn spawn_install_helper(package: &Path) -> Result<(), String> {
         let sh = format!(
             "#!/bin/sh\nset -e\n\
              while kill -0 {pid} 2>/dev/null; do sleep 0.3; done\n\
-             rm -rf '{work}' && mkdir -p '{work}'\n\
-             tar -xzf '{pkg}' -C '{work}'\n\
+             rm -rf {work} && mkdir -p {work}\n\
+             tar -xzf {pkg} -C {work}\n\
              NEW_EXE=$({find})\n\
              [ -n \"$NEW_EXE\" ] || exit 1\n\
-             cp -R \"$(dirname \"$NEW_EXE\")\"/. '{exe_dir}/'\n\
-             chmod +x '{exe_dir}/'\"$(basename \"$NEW_EXE\")\"\n\
-             nohup '{exe_dir}/'\"$(basename \"$NEW_EXE\")\" >/dev/null 2>&1 &\n",
-            find = find_new_exe_command(&work.display().to_string()),
-            work = work.display(),
-            pkg = package.display(),
-            exe_dir = exe_dir.display(),
+             cp -R \"$(dirname \"$NEW_EXE\")\"/. {exe_dir}/\n\
+             chmod +x {exe_dir}/\"$(basename \"$NEW_EXE\")\"\n\
+             nohup {exe_dir}/\"$(basename \"$NEW_EXE\")\" >/dev/null 2>&1 &\n",
+            find = find_new_exe_command(&sh_quote(&work.display().to_string())),
+            work = sh_quote(&work.display().to_string()),
+            pkg = sh_quote(&package.display().to_string()),
+            exe_dir = sh_quote(&exe_dir.display().to_string()),
         );
         std::fs::write(&script, sh).map_err(|e| e.to_string())?;
         std::process::Command::new("sh")
@@ -739,6 +761,7 @@ mod tests {
         let json = r#"{"tag_name":"v0.33.8","html_url":"https://example.invalid/r","assets":[{"name":"drawing123d-0.33.8-windows-x86_64.zip","browser_download_url":"https://example.invalid/a.zip","size":123}]}"#;
         let info = parse_release_json(json, "0.33.6").unwrap().unwrap();
         assert_eq!(info.version, "0.33.8");
+        assert!(info.asset_sha256.is_empty());
         assert!(parse_release_json(json, "0.33.8").unwrap().is_none());
         assert!(parse_release_json("{}", "0.33.6").is_err());
     }
@@ -755,7 +778,9 @@ mod tests {
         }
         let out = std::process::Command::new("sh")
             .arg("-c")
-            .arg(find_new_exe_command(&root.display().to_string()))
+            .arg(find_new_exe_command(&crate::update_safety::sh_quote(
+                &root.display().to_string(),
+            )))
             .output()
             .unwrap();
         let found = String::from_utf8(out.stdout).unwrap();
@@ -763,17 +788,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// 迴歸：中文路徑的腳本要能被 Windows PowerShell 5.1 正確解析與執行。
+    /// 迴歸：中文與單引號路徑的腳本要能被 Windows PowerShell 5.1 正確解析與執行。
     #[cfg(target_os = "windows")]
     #[test]
     fn ps1_with_non_ascii_path_runs_in_windows_powershell() {
-        let dir = std::env::temp_dir().join(format!("d123-更新測試-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("d123-更新測試 O'Brien-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("install-update.ps1");
         let marker = dir.join("完成.txt");
         let ps = format!(
-            "$ErrorActionPreference='Stop'\nSet-Content -LiteralPath '{}' -Value ok\n",
-            marker.display()
+            "$ErrorActionPreference='Stop'\nSet-Content -LiteralPath {} -Value ok\n",
+            crate::update_safety::ps_quote(&marker.display().to_string())
         );
         write_ps1(&script, &ps).unwrap();
         let status = std::process::Command::new("powershell")
