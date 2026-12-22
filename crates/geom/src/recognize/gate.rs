@@ -145,6 +145,11 @@ fn distance_p95(pts: &[Vec3], target: &Tri) -> f64 {
     percentile(&distances, 95.0)
 }
 
+/// 各點到 `surface` 表面的最短距離（mm），順序同 `points`。網格空的或資料無效回傳 `None`。
+pub fn surface_distances(points: &[Vec3], surface: &WeldedMesh) -> Option<Vec<f64>> {
+    Some(point_distances(points, &Tri::new(surface)?))
+}
+
 /// 原網格所有頂點到結果網格表面的最大距離（mm）。
 pub fn max_vertex_distance(source: &WeldedMesh, rebuilt: &DisplayMesh) -> Option<f64> {
     let src = Tri::new(source)?;

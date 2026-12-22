@@ -86,6 +86,7 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) feat_shell: bool,
     pub(crate) feat_text: bool,
     pub(crate) analysis_section_open: bool,
+    pub(crate) analysis_deviation_open: bool,
     pub(crate) text_armed: bool,
     pub(crate) mat_picker_open: bool,
     pub(crate) parts_open: bool,

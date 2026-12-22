@@ -3089,6 +3089,18 @@ contact_intersecting = "重疊"
 contact_touching = "碰到"
 contact_near_gap = "接近"
 contact_disjoint = "分開"
+deviation = "偏差熱力圖"
+deviation_need_two = "請選取兩個物件：原始網格，以及要比對的實體"
+deviation_need_mesh = "兩個物件裡要剛好有一個是網格（匯入的 STL 等），另一個是實體"
+deviation_need_solid = "另一個物件需要是實體"
+deviation_not_ready = "實體的顯示網格還在計算"
+deviation_apart = "兩個物件沒有重疊，請先把實體擺到網格上"
+deviation_failed = "無法讀取網格資料"
+deviation_tolerance = "容許偏差"
+deviation_within = "容許偏差內：{percent}%（依面積）"
+deviation_stats = "實體到網格：平均 {mean}，最大 {max}"
+deviation_missing = "網格上離實體最遠：95% 在 {p95} 內，最大 {max}"
+deviation_hidden = "比對時暫時不顯示原始網格，關閉視窗即恢復"
 
 [err.boolean]
 strict_rollback = "嚴格布林：結果不合規（非實體／壞面／空體積／體積超出界限），已回滾，文件未變更"
@@ -3100,6 +3112,10 @@ tip = "剖面顯示：滑桿切開物件看截面，附面積與周長"
 [tool.contact]
 label = "接觸檢查"
 tip = "接觸檢查：每兩個物件重疊／碰到／接近／分開分類"
+
+[tool.deviation]
+label = "偏差熱力圖"
+tip = "偏差熱力圖：選一個網格和一個實體，依兩者的距離在實體上分色"
 
 [tool.mesh_modeling]
 label = "網格造型"

@@ -19,6 +19,7 @@ mod anim_bar_ui;
 mod anim_ui;
 mod arrange_ui;
 mod chrome_ui;
+mod deviation_ui;
 mod dock_ui;
 pub(crate) mod display;
 mod feature;

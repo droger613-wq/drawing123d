@@ -22,7 +22,7 @@ mod revolve;
 pub use candidates::curved_candidates;
 pub use extrude::{detect_extrude, ExtrudeSpec};
 pub use frame::Frame;
-pub use gate::{max_vertex_distance, validate_reconstruction, Accepted};
+pub use gate::{max_vertex_distance, surface_distances, validate_reconstruction, Accepted};
 pub use helical::{detect_helical, DriveKind, HeadKind, HelicalSpec};
 pub use plan::{plan_rebuild, RebuildKind, RebuildPlan};
 pub use profile::{fit_closed_loop, slice_mesh_at_z, FittedLoop, ProfileSeg};
