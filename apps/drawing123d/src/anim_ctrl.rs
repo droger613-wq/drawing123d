@@ -187,9 +187,29 @@ impl AnimState {
         self.rec.is_some()
     }
 
+    // 模擬預覽是暫時段落，播放時優先於文件段落；結束預覽一定要一併丟掉，
+    // 否則之後按「開始播放」播的還是模擬結果。
     fn stop_preview(&mut self) {
         self.previewing = false;
         self.playing = false;
+        self.physics_preview = None;
+    }
+
+    /// 按「開始播放」時先處理模擬預覽：暫停在中途就接著播（回 true）；
+    /// 已經播完就丟掉，改從頭播選中的段落（回 false）。
+    pub(crate) fn resume_or_drop_physics_preview(&mut self) -> bool {
+        let Some(total) = self.physics_preview.as_ref().map(clip_duration) else {
+            return false;
+        };
+        if self.t < total - 1e-9 {
+            self.set_clock(self.t);
+            self.playing = true;
+            self.previewing = true;
+            return true;
+        }
+        self.stop_preview();
+        self.t = 0.0;
+        false
     }
 
     pub(crate) fn stop_preview_pub(&mut self) {
@@ -234,6 +254,16 @@ pub(crate) fn ends_preview(cmd: &Command) -> bool {
             | Command::MoveAnimClip { .. }
             | Command::SetPhysics { .. }
             | Command::Copy { .. }
+    )
+}
+
+/// 改段落內容的指令：預覽可以繼續，但暫存的模擬預覽已經過時。
+pub(crate) fn edits_clip(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::UpsertAnimClip { .. }
+            | Command::DeleteAnimClip { .. }
+            | Command::MoveAnimClip { .. }
     )
 }
 
@@ -951,6 +981,7 @@ impl<'a> AnimCtrlCtx<'a> {
         // 只認使用者實際操作：拖曳、點按，或聚焦後用鍵盤／輸入改值。
         let scrubbed = resp.dragged() || resp.clicked() || (resp.changed() && resp.has_focus());
         if scrubbed {
+            self.state.physics_preview = None;
             self.state.t = t;
             self.state.set_clock(t);
             self.state.playing = false;
@@ -1278,6 +1309,83 @@ mod tests {
             t: clip_duration(&clip),
         });
         assert!((pos(&app, &id)[0] - 80.0).abs() < 1e-6);
+    }
+
+    /// 做一段方塊移動的段落，再放一個更短的暫時模擬預覽，停在 `t`。
+    fn with_physics_preview(app: &mut App, t: f64) -> f64 {
+        let id = add_box(app);
+        app.anim_start_recording(false);
+        app.exec(Command::Translate {
+            ids: vec![id],
+            delta: [80.0, 0.0, 0.0],
+        });
+        app.anim_stop_recording();
+        let clip = only_clip(app);
+        let mut preview = clip.clone();
+        for a in &mut preview.actions {
+            a.duration = 0.5;
+        }
+        let total = clip_duration(&preview);
+        app.anim.clip = Some(clip.id);
+        app.anim.physics_preview = Some(preview);
+        app.anim.t = t;
+        app.anim.previewing = true;
+        total
+    }
+
+    fn press_play(app: &mut App) {
+        let clip = only_clip(app);
+        app.apply_play_gate(clip_duration(&clip), true);
+    }
+
+    #[test]
+    fn home_then_play_plays_the_selected_clip_not_the_physics_preview() {
+        // 迴歸：模擬預覽後按歸位再播放，播的還是模擬預覽。
+        let mut app = App::new();
+        with_physics_preview(&mut app, 0.2);
+        app.anim.stop_preview_pub();
+        app.anim.t = 0.0;
+        assert!(app.anim.physics_preview.is_none(), "歸位要丟掉模擬預覽");
+        press_play(&mut app);
+        assert!(app.anim.playing);
+        assert!(app.anim.physics_preview.is_none());
+    }
+
+    #[test]
+    fn play_after_finished_physics_preview_starts_the_selected_clip() {
+        let mut app = App::new();
+        let total = with_physics_preview(&mut app, 0.5);
+        assert!((total - 0.5).abs() < 1e-9);
+        press_play(&mut app);
+        assert!(app.anim.physics_preview.is_none());
+        assert!(app.anim.playing);
+        assert!(app.anim.t.abs() < 1e-9, "從段落開頭播");
+    }
+
+    #[test]
+    fn play_resumes_a_paused_physics_preview() {
+        let mut app = App::new();
+        with_physics_preview(&mut app, 0.2);
+        press_play(&mut app);
+        assert!(app.anim.physics_preview.is_some());
+        assert!(app.anim.playing);
+        assert!((app.anim.t - 0.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn editing_model_or_clip_drops_the_physics_preview() {
+        let mut app = App::new();
+        with_physics_preview(&mut app, 0.2);
+        let id = app.doc().nodes[0].id().to_owned();
+        app.exec(Command::Translate {
+            ids: vec![id],
+            delta: [1.0, 0.0, 0.0],
+        });
+        assert!(app.anim.physics_preview.is_none(), "改模型");
+        let clip = only_clip(&app);
+        app.anim.physics_preview = Some(clip.clone());
+        app.exec(Command::UpsertAnimClip { clip });
+        assert!(app.anim.physics_preview.is_none(), "改段落");
     }
 
     #[test]
