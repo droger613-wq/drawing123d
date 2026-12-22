@@ -60,7 +60,7 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 
 ## SurfaceCraft（版本 e8293d0，部分原始碼經修改）
 
-授權：MIT OR Apache-2.0，本專案採 Apache-2.0（全文見根目錄 `LICENSE`）。Copyright (c) 2026 SurfaceCraft contributors。`crates/meshfit/src/section_cut.rs` 移植自其 `crates/geom/src/section.rs`，修改內容見該檔檔頭。原始專案：<https://github.com/d0pawlus/SurfaceCraft>。
+授權：MIT OR Apache-2.0，本專案採 Apache-2.0（全文見根目錄 `LICENSE`）。Copyright (c) 2026 SurfaceCraft contributors。`crates/meshfit/src/section_cut.rs` 移植自其 `crates/geom/src/section.rs`，`crates/meshfit/src/section_fit/` 移植自其 `crates/sketch/src/chains/`，修改內容見各檔檔頭。原始專案：<https://github.com/d0pawlus/SurfaceCraft>。
 
 ## Rust 套件
 
