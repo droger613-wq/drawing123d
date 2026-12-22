@@ -8,6 +8,9 @@
 //! 只報告、不改文件。CLI／MCP 走 `Api::collision`，面板 in-memory 呼叫
 //! `check_doc`。
 
+mod stops;
+pub use stops::{StopHit, StopOutcome, resolve_stops};
+
 use crate::args::CollisionArgs;
 use crate::project;
 use crate::topology::round6;
@@ -647,7 +650,10 @@ mod tests {
 
     fn doc_with(ops: &[Value]) -> (Api, Doc) {
         let mut api = Api::new(Paths::unrestricted());
-        let dir = crate::test_dir("collision");
+        let dir = crate::test_dir(&format!(
+            "collision-{:?}",
+            std::thread::current().id()
+        ));
         let file = dir.join("a.d123");
         api.create(&crate::NewArgs {
             file: file.display().to_string(),
@@ -688,5 +694,35 @@ mod tests {
             .find(|p| p.status == "separated")
             .unwrap();
         assert_eq!(ac.status, "separated", "{ac:?}");
+    }
+
+    #[test]
+    fn stop_applies_per_action() {
+        use geom::anim::{AnimClip, TouchStop};
+        let (mut api, doc) = doc_with(&[
+            json!({"op":"add_prim","kind":"box","params":{"w":20,"d":20,"h":20},"pos":[0,0,0],"as":"a"}),
+            json!({"op":"add_prim","kind":"box","params":{"w":20,"d":20,"h":20},"pos":[60,0,0],"as":"b"}),
+        ]);
+        let id = |i: usize| doc.flatten(false)[i].id.to_owned();
+        let clip: AnimClip = serde_json::from_value(json!({
+            "id": "c", "name": "C",
+            "actions": [{
+                "id": "m1", "targets": [{"kind": "node", "id": id(0)}],
+                "kind": {"type": "move", "delta": [80.0, 0.0, 0.0]}, "duration": 2.0,
+                "stop": {}
+            }]
+        }))
+        .unwrap();
+        let out = resolve_stops(&doc, &mut api.kernel, &clip, &CollisionOptions::default()).unwrap();
+        // 兩盒間隙 40 mm，80 mm / 2 s 的移動在第 1 秒碰到。
+        let at = out.clip.actions[0].stop.and_then(|s| s.at).unwrap();
+        assert!((at - 1.0).abs() < 0.02, "at={at}");
+        assert_eq!(out.hits.len(), 1);
+
+        let mut off = clip.clone();
+        off.actions[0].stop = None;
+        let out = resolve_stops(&doc, &mut api.kernel, &off, &CollisionOptions::default()).unwrap();
+        assert!(out.hits.is_empty());
+        assert_eq!(out.clip.actions[0].stop, None::<TouchStop>);
     }
 }

@@ -46,7 +46,10 @@ pub fn reverse_list(list: &[AnimAction]) -> Vec<AnimAction> {
             }
         }
     }
-    items.into_iter().map(|(a, _)| a).collect()
+    let mut out: Vec<AnimAction> = items.into_iter().map(|(a, _)| a).collect();
+    // 停點時間是照原方向算的，反向後作廢（保留開關，播放前重算）。
+    super::touch::clear_list(&mut out);
+    out
 }
 
 /// 依目標區間設定起始規則與延遲；做不到時回傳 false。
@@ -164,6 +167,7 @@ pub fn group(
         easing: Default::default(),
         disabled: false,
         reversed: false,
+        stop: None,
     };
     list.insert(range.start, g);
     true
@@ -305,6 +309,7 @@ pub fn pose_from_offsets(
         easing: super::Easing::EaseInOut,
         disabled: false,
         reversed: false,
+        stop: None,
     }
 }
 
@@ -350,6 +355,7 @@ mod tests {
             easing: Easing::EaseInOut,
             disabled: false,
             reversed: false,
+            stop: None,
         }
     }
 

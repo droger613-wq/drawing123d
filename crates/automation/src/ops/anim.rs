@@ -123,6 +123,7 @@ pub fn action_add(doc: &Doc, a: ActionAdd<'_>) -> Result<Command, ApiError> {
         easing: a.easing.unwrap_or_default(),
         disabled: false,
         reversed: a.reversed,
+        stop: None,
     };
     let scene = doc.anim_scene_nodes();
     check_exists(&scene, &action)?;
@@ -283,6 +284,7 @@ pub fn action_edit(doc: &Doc, e: ActionEdit<'_>) -> Result<Command, ApiError> {
         }
         check_motion(m)?;
         a.kind = m.clone();
+        geom::anim::touch::invalidate_time(a);
     }
     if let Some(n) = e.name {
         a.name = n.trim().to_owned();
@@ -292,6 +294,7 @@ pub fn action_edit(doc: &Doc, e: ActionEdit<'_>) -> Result<Command, ApiError> {
             return Err(ApiError::new(Code::Op, "合併動作沒有自己的目標，請改子動作").with_field("targets"));
         }
         a.targets = ts.iter().map(TargetSpec::target).collect();
+        geom::anim::touch::invalidate_time(a);
     }
     if let Some(f) = e.frame {
         a.frame = f;
@@ -318,6 +321,7 @@ pub fn action_edit(doc: &Doc, e: ActionEdit<'_>) -> Result<Command, ApiError> {
                 }
             }
         }
+        geom::anim::touch::rescale_time(a, d / a.duration);
         a.duration = d;
     }
     if let Some(st) = e.start {
@@ -918,6 +922,7 @@ pub fn path_add(doc: &Doc, a: PathAdd<'_>) -> Result<Command, ApiError> {
             easing: Easing::default(),
             disabled: false,
             reversed: false,
+            stop: None,
         },
     )?;
     let pm = build_path(doc, a.build)?;
@@ -1597,6 +1602,7 @@ mod tests {
                 easing: Easing::Linear,
                 disabled: false,
                 reversed: false,
+                stop: None,
             }],
             start_poses: Vec::new(),
             play: Default::default(),

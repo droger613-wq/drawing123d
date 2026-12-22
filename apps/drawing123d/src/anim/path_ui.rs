@@ -421,6 +421,7 @@ impl AnimCtx<'_> {
                 easing: Easing::Linear,
                 disabled: false,
                 reversed: false,
+                stop: None,
             },
         );
         // 1. 選取移動物件（可重新選取覆蓋）。
@@ -560,7 +561,6 @@ impl AnimCtx<'_> {
         if done && built.as_ref().is_some_and(|b| b.is_ok()) && self.anim_path_commit(&pe) {
             // 加入後不關閉：保留移動物件、清掉已加入的路徑段，
             // 可馬上再選下一段路徑一直追加到同一段落。
-            self.state.collision_stop = false;
             pe.segs.clear();
             pe.picking = false;
             pe.editing = None;

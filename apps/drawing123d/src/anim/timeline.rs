@@ -432,6 +432,7 @@ impl AnimCtx<'_> {
                 ));
             }
         });
+        self.anim_stop_toggle_ui(ui, clip, &row.id);
         if let Some(p) = planned {
             let ok = p.is_ok();
             self.anim_run(p);

@@ -1,14 +1,14 @@
-//! 碰撞檢查面板與舞台標記：首次接觸預覽、干涉複核、碰到就停。
-//! 桌面在背景執行緒算，WASM 同步算；結果套用回段落停止點。
+//! 碰撞檢查面板與舞台標記：首次接觸預覽、干涉複核，只列結果不改文件。
+//! 桌面在背景執行緒算，WASM 同步算。逐動作「碰到就停」在 `stop_ui`。
 
 use super::AnimCtx;
 use eframe::egui::{self, Color32, RichText, Ui};
-use session::Command;
 
 impl AnimCtx<'_> {
     /// 收背景碰撞檢查結果。底部工具列每幀也會呼叫：停靠面板收起時，
     /// 「碰到就停」的播放前檢查仍要收得到結果。
     pub(crate) fn collision_poll_job(&mut self) {
+        self.anim_stop_poll_job();
         // 收背景結果。
         if let Some(rx) = &self.state.collision_job {
             match rx.try_recv() {
@@ -37,26 +37,9 @@ impl AnimCtx<'_> {
         self.collision_poll_job();
         ui.separator();
         ui.label(RichText::new(self.tr("panel.anim.collision")).strong());
-        // 面板精簡（0.34.0）：只留「碰到就停」＋「開始碰撞檢查」；
-        // 接觸容差／忽略配對／碰撞形狀欄位隱藏，維持既有預設值。
-        let mut stop_toggled: Option<bool> = None;
-        let collision_stop_label = self.tr("panel.anim.collision_stop").to_owned();
-        if ui
-            .checkbox(&mut self.state.collision_stop, collision_stop_label)
-            .changed()
-        {
-            stop_toggled = Some(self.state.collision_stop);
-        }
-        match stop_toggled {
-            // 勾起「碰到就停」立刻跑檢查算停點：以前只勾選不按「開始碰撞
-            // 檢查」的話段落裡沒有停點，播放照樣穿過去（0.33.9 修）。
-            Some(true) if self.state.clip.is_some() => self.anim_collision_run(),
-            Some(false) => {
-                // 取消「碰到就停」：清掉段落裡存的停點，播放／匯出回到全長。
-                self.anim_set_clip_stop(None);
-            }
-            _ => {}
-        }
+        // 「碰到就停」改為逐動作設定（在片段列勾選）；這裡只做檢查、列結果。
+        ui.label(RichText::new(self.tr("panel.anim.collision_stop_where")).size(11.5));
+        self.anim_stop_status_ui(ui);
         let running = self.state.collision_job.is_some();
         if running {
             ui.horizontal(|ui| {
@@ -99,46 +82,6 @@ impl AnimCtx<'_> {
         }
     }
 
-    /// 目前段落＋檢查參數的簽名：段落內容或參數改了，舊檢查結果就不算數。
-    fn anim_collision_signature(&self) -> Option<u64> {
-        let clip = self.anim_clip()?;
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        use std::hash::{Hash, Hasher};
-        clip.id.hash(&mut h);
-        format!("{:?}", clip.actions).hash(&mut h);
-        format!("{:?}", clip.start_poses).hash(&mut h);
-        self.state.collision_tol.to_bits().hash(&mut h);
-        self.state.collision_ignore.hash(&mut h);
-        (self.state.collision_shape as u8).hash(&mut h);
-        Some(h.finish())
-    }
-
-    /// 「碰到就停」勾著、段落卻還沒有停點、且目前內容還沒檢查過時，
-    /// 播放前先跑檢查（0.33.9）：回傳 true 表示已啟動檢查、這次先不播。
-    // 播放前守門：設定碰到就停時先確認檢查結果還有效，
-    // 簽章變了（場景改過）就要求重跑，不拿舊結果擋播放。
-    pub(crate) fn anim_collision_gate_play(&mut self) -> bool {
-        if !self.state.collision_stop {
-            return false;
-        }
-        let Some(clip) = self.anim_clip() else {
-            return false;
-        };
-        if clip.play.stop_at.is_some() {
-            return false;
-        }
-        if self.state.collision_job.is_some() {
-            // 檢查還在跑（桌面背景）：等結果出來再播，不然會先穿過去。
-            return true;
-        }
-        if self.anim_collision_signature() == self.state.collision_checked {
-            // 已檢查過且沒有接觸，照常播完全長。
-            return false;
-        }
-        self.anim_collision_run();
-        true
-    }
-
     /// 跑一次碰撞檢查：桌面背景執行緒、WASM 同步。結果走 anim_collision_apply。
     // 檢查可能跑很久：桌面丟背景執行緒、WASM 同步算，
     // 結果回來先核對簽章，過期就丟棄不套用。
@@ -157,7 +100,7 @@ impl AnimCtx<'_> {
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty())
                 .collect(),
-            stop_at_contact: self.state.collision_stop,
+            stop_at_contact: false,
             shape_mode: self.state.collision_shape,
             control: Some(
                 self.state
@@ -191,23 +134,7 @@ impl AnimCtx<'_> {
         }
     }
 
-    /// 把碰撞停點寫進目前段落（播放與匯出 HTML／GLB／PNG 都繼承，0.33.5）。
-    fn anim_set_clip_stop(&mut self, stop_at: Option<f64>) {
-        let Some(mut clip) = self.anim_clip() else {
-            return;
-        };
-        if clip.play.stop_at == stop_at {
-            return;
-        }
-        clip.play.stop_at = stop_at;
-        self.queue_exec(Command::UpsertAnimClip { clip });
-    }
-
     fn anim_collision_apply(&mut self, report: automation::collision::CollisionReport) {
-        // 記下這次檢查對應的段落內容：播放前用它判斷要不要重查（0.33.9）。
-        if report.clip.is_some() && !report.cancelled {
-            self.state.collision_checked = self.anim_collision_signature();
-        }
         let sec = self.tr("panel.anim.seconds").to_owned();
         let mut lines = Vec::new();
         if report.contacts.is_empty() && report.clip.is_some() {
@@ -261,7 +188,6 @@ impl AnimCtx<'_> {
         if lines.is_empty() {
             lines.push(self.tr("panel.anim.collision_clear").to_owned());
         }
-        self.state.collision_first = report.first_contact.as_ref().map(|c| c.time);
         self.state.collision_marker = report.first_contact.as_ref().map(|c| {
             (
                 c.time,
@@ -270,19 +196,6 @@ impl AnimCtx<'_> {
             )
         });
         self.state.collision_lines = Some(lines);
-        // 碰到就停：停點存進段落（播放／匯出繼承），並跳到首次接觸時間停住。
-        // 勾了但沒接觸：清掉舊停點。
-        if self.state.collision_stop {
-            let stop = self.state.collision_first;
-            self.anim_set_clip_stop(stop);
-            if let Some(t) = stop {
-                self.state.physics_preview = None;
-                self.state.t = t;
-                self.state.set_clock(t);
-                self.state.previewing = true;
-                self.state.playing = false;
-            }
-        }
     }
 
     /// 接觸點 overlay：在畫面上標出首次接觸位置與兩件名稱（時間軸停在該時刻附近時）。

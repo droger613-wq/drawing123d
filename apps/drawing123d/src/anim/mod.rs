@@ -14,6 +14,7 @@ mod collision_ui;
 mod explode_ui;
 mod panel;
 mod physics_ui;
+pub(crate) mod stop_ui;
 pub(crate) mod path_ui;
 mod timeline;
 mod timeline_panel;

@@ -260,6 +260,14 @@ pub struct SampledTrack {
     pub keys: Vec<SampledKey>,
 }
 
+/// 「碰到就停」：這個動作碰到其他零件就停在接觸姿態。
+/// `at` 是動作開始後幾秒碰到（檢查算出來的）；`None` 表示沒有碰到或尚未算。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TouchStop {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+}
+
 /// 動畫段落中的一筆動作。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AnimAction {
@@ -287,6 +295,9 @@ pub struct AnimAction {
     /// 「關門」等反向段落用這個旗標，結果在相同時刻與原段落精確對應。
     #[serde(default, skip_serializing_if = "is_false")]
     pub reversed: bool,
+    /// 「碰到就停」設定（逐動作）。舊檔沒有此欄位 = 不停。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<TouchStop>,
 }
 
 fn is_zero(v: &f64) -> bool {

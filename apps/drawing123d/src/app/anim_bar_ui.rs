@@ -77,7 +77,10 @@ impl App {
         // 停靠面板收起時分頁不會畫，背景結果改由這裡收
         self.with_anim_ctx(|c| c.collision_poll_job());
         self.with_anim_ctx(|c| c.physics_poll_job());
-        if self.anim.collision_job.is_some() || self.anim.physics_job.is_some() {
+        if self.anim.collision_job.is_some()
+            || self.anim.stop.running()
+            || self.anim.physics_job.is_some()
+        {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }

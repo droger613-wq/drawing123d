@@ -3560,6 +3560,7 @@ fn anim_clip_commands_undo_and_instance_pose() {
             easing: Default::default(),
             disabled: false,
             reversed: false,
+            stop: None,
         }],
         start_poses: vec![],
         play: Default::default(),
