@@ -6,7 +6,8 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 This product includes third-party software under their own licenses,
 including Open CASCADE Technology (LGPL 2.1 with exception) and cadrum (MIT).
 
-crates/meshfit/src/section_cut.rs is adapted (modified) from SurfaceCraft
+crates/meshfit/src/section_cut.rs and the files in crates/meshfit/src/section_fit/
+are adapted (modified) from SurfaceCraft
 (https://github.com/d0pawlus/SurfaceCraft), Copyright (c) 2026 SurfaceCraft
 contributors, licensed under MIT OR Apache-2.0 and used here under Apache-2.0.
 
