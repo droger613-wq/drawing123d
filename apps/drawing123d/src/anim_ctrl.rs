@@ -145,6 +145,8 @@ pub(crate) struct AnimState {
         Option<std::sync::mpsc::Receiver<Result<automation::physics::PhysicsOutcome, String>>>,
     /// 這次模擬完成後是否烘焙寫入（false = 只預覽）。
     pub(crate) physics_bake_pending: bool,
+    /// 面板勾選「另開新段落」：模擬從靜止姿態起跑並另存一段。
+    pub(crate) physics_new_clip: bool,
     /// 這次烘焙是否加入目前段落最後（false = 烘焙成新段落）。
     pub(crate) physics_append_pending: bool,
     /// 預覽中的烘焙段落（in-memory，未存入文件）。
