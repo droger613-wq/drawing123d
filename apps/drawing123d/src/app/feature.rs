@@ -140,11 +140,22 @@ impl App {
 
     /// 在指定平面新增草圖並進入。
     pub(crate) fn start_sketch_at(&mut self, t: Transform, host_id: Option<String>, now_sec: f64) {
+        self.start_sketch_with(t, host_id, Vec::new(), now_sec);
+    }
+
+    /// 同上，但草圖一開始就有圖元（剖面重建）；新增與圖元是同一筆 Undo。
+    pub(crate) fn start_sketch_with(
+        &mut self,
+        t: Transform,
+        host_id: Option<String>,
+        entities: Vec<geom::SketchEntity>,
+        now_sec: f64,
+    ) {
         self.exec(Command::AddSketch {
             t,
             host_id,
             name: None,
-            entities: Vec::new(),
+            entities,
         });
         if !self.status_err
             && let Some(id) = self.session.selection.first().cloned()

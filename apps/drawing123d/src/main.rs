@@ -36,6 +36,7 @@ mod pattern_ctrl;
 mod platform;
 mod project_files;
 mod resize_ctrl;
+mod section_sketch_ctrl;
 mod shared_holes;
 mod side_panels;
 mod sketch_ctrl;

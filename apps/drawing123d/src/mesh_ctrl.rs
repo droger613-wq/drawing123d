@@ -4,11 +4,13 @@
 use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::chrome::floating_frame;
 use crate::panels::{hint_text, panel_title};
+use crate::section_sketch_ctrl::SectionSketch;
 use drawing123d_engine::mesh_convert::{suggest_track, ConvertJob, ConvertOptions, Converted, Track, NATIVE_MODE, SMART_MODE};
 use egui::{vec2, Align2, Color32, Context, Id, Margin, Order, Rect, RichText, Ui};
 use geom::mesh_prep::shape_stats;
 use geom::stl::{fill_small_holes, mesh_volume, open_edge_count};
 use geom::{decode_mesh_b64, geom_key, Geom};
+use glam::DMat4;
 use i18n::I18n;
 use session::Command;
 use std::sync::mpsc::TryRecvError;
@@ -26,26 +28,29 @@ const MODES: [(u32, &str, &str); 4] = [
     (0, "panel.mesh.mode_keep", "panel.mesh.mode_keep_tip"),
 ];
 
-/// 面板上的三種轉換方式。網格改模不轉換，所以不是 engine 的 [`Track`]。
+/// 面板上的四種轉換方式。網格改模與剖面重建不轉換，所以不是 engine 的 [`Track`]。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Choice {
     Mechanical,
     Organic,
     MeshEdit,
+    /// 切一刀變成草圖，見 `section_sketch_ctrl`。
+    Section,
 }
 
 impl Choice {
-    /// 這個選項是不是 engine 建議的路線（網格改模永遠不是建議）。
+    /// 這個選項是不是 engine 建議的路線（網格改模與剖面重建永遠不是建議）。
     fn is_suggested(self, suggested: Track) -> bool {
         matches!((self, suggested), (Choice::Mechanical, Track::Mechanical) | (Choice::Organic, Track::Organic))
     }
 }
 
 /// 轉換方式：（選項、名稱 key、說明 key），顯示時才翻譯。
-const TRACKS: [(Choice, &str, &str); 3] = [
+const TRACKS: [(Choice, &str, &str); 4] = [
     (Choice::Mechanical, "panel.mesh.track_mechanical", "panel.mesh.track_mechanical_tip"),
     (Choice::Organic, "panel.mesh.track_organic", "panel.mesh.track_organic_tip"),
     (Choice::MeshEdit, "panel.mesh.track_mesh_edit", "panel.mesh.track_mesh_edit_tip"),
+    (Choice::Section, "panel.mesh.track_section", "panel.mesh.track_section_tip"),
 ];
 
 /// 有機路線目標面數的預設與範圍（engine 端也會再夾一次）。
@@ -109,6 +114,8 @@ struct Item {
     id: String,
     name: String,
     geom: Geom,
+    /// 世界矩陣，剖面重建要知道網格擺在哪。
+    world: DMat4,
     info: MeshInfo,
     result: Option<Result<Converted, String>>,
 }
@@ -124,6 +131,8 @@ pub(crate) struct MeshTool {
     target_faces: u32,
     job: Option<ConvertJob>,
     show_original: bool,
+    /// 第一次選「剖面重建」時建立；切到其他方式再回來，平面與容差都還在。
+    section: Option<SectionSketch>,
 }
 
 /// 多個網格時，只要有一個建議機械就建議機械：機械路線對有機模型只是面數多，反過來會把零件修圓。
@@ -162,8 +171,8 @@ impl MeshTool {
         let track = match self.track {
             Choice::Mechanical => Track::Mechanical,
             Choice::Organic => Track::Organic,
-            // 網格改模不轉換，沒有可以開始的事
-            Choice::MeshEdit => return,
+            // 這兩種不轉換，沒有可以開始的事
+            Choice::MeshEdit | Choice::Section => return,
         };
         for i in &mut self.items {
             i.result = None;
@@ -180,8 +189,30 @@ impl MeshTool {
         }
     }
 
+    /// 正在做的剖面重建；其他方式、或已有轉換結果時沒有。
+    pub(crate) fn active_section(&self) -> Option<&SectionSketch> {
+        self.section.as_ref().filter(|_| self.track == Choice::Section && self.stage() == Stage::Setup)
+    }
+
+    /// 剖面重建一次只處理一個網格。
+    fn section_available(&self) -> bool {
+        self.items.len() == 1
+    }
+
+    /// 智慧重建沒認出特徵，或轉換失敗：可以改用剖面重建。
+    fn suggest_section(&self) -> bool {
+        self.section_available()
+            && self.mode == SMART_MODE
+            && self.items.iter().any(|i| match &i.result {
+                Some(Ok(c)) => c.track == Track::Mechanical && c.recognized.is_none(),
+                Some(Err(_)) => true,
+                None => false,
+            })
+    }
+
     pub(crate) fn status_hint<'a>(&self, i18n: &'a I18n) -> &'a str {
         let key = match self.stage() {
+            Stage::Setup if self.track == Choice::Section => "msg.mesh.status_section",
             Stage::Setup => "msg.mesh.status_setup",
             Stage::Running => "msg.mesh.status_running",
             Stage::Review => "msg.mesh.status_review",
@@ -348,11 +379,41 @@ fn review_table(ui: &mut Ui, i18n: &I18n, items: &[Item], mode: u32) {
     });
 }
 
+/// 轉換方式的選項列。剖面重建一次只做一個網格，多選時灰顯並說明。
+fn track_radios(ui: &mut Ui, i18n: &I18n, t: &mut MeshTool, width: f32) {
+    let section_ok = t.section_available();
+    ui.scope(|ui| {
+        // 窄畫面放不下四個選項，要能換行
+        ui.set_max_width(width);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(i18n.t("panel.mesh.track"));
+            for (choice, label, tip) in TRACKS {
+                let mut text = i18n.t(label).to_owned();
+                if choice.is_suggested(t.suggested) {
+                    text.push_str(i18n.t("panel.mesh.suggested"));
+                }
+                let enabled = choice != Choice::Section || section_ok;
+                let radio = ui
+                    .add_enabled(enabled, egui::RadioButton::new(t.track == choice, text))
+                    .on_hover_text(i18n.t(tip))
+                    .on_disabled_hover_text(i18n.t("panel.mesh.section_one_only"));
+                if radio.clicked() {
+                    t.track = choice;
+                }
+            }
+        });
+        if !section_ok {
+            // 手機沒有滑鼠懸停，原因直接寫出來
+            hint_text(ui, i18n.t("panel.mesh.section_one_only"));
+        }
+    });
+}
+
 // Mesh 工具狀態在 Arrange::Mesh 變體內，與其他 Arrange 工具
 // 共用同一 context；轉換結果寫入顯示快取走 InsertMesh 出口。
 impl ArrangeCtx<'_> {
     /// 選取範圍內（含群組子物件）的網格物件。
-    fn selected_meshes(&self) -> Vec<(String, String, Geom)> {
+    fn selected_meshes(&self) -> Vec<(String, String, Geom, DMat4)> {
         let sel = self.core.selection;
         self.core.doc
             .flatten(false)
@@ -369,7 +430,7 @@ impl ArrangeCtx<'_> {
                     },
                     _ => f.id.to_owned(),
                 };
-                (f.id.to_owned(), name, f.geom.clone().into_owned())
+                (f.id.to_owned(), name, f.geom.clone().into_owned(), f.world)
             })
             .collect()
     }
@@ -381,9 +442,9 @@ impl ArrangeCtx<'_> {
         }
         *self.arrange = None;
         let mut items = Vec::new();
-        for (id, name, geom) in self.selected_meshes() {
+        for (id, name, geom, world) in self.selected_meshes() {
             match MeshInfo::of(&geom) {
-                Ok(info) => items.push(Item { id, name, geom, info, result: None }),
+                Ok(info) => items.push(Item { id, name, geom, world, info, result: None }),
                 Err(e) => {
                     let reason = match e {
                         InfoError::NotMesh => self.core.i18n.t("err.mesh.not_mesh").to_owned(),
@@ -412,6 +473,7 @@ impl ArrangeCtx<'_> {
             target_faces: DEFAULT_TARGET_FACES,
             job: None,
             show_original: false,
+            section: None,
         };
         self.exits.push(ArrangeExit::Enter(Arrange::Mesh(Box::new(tool))));
     }
@@ -458,6 +520,12 @@ impl ArrangeCtx<'_> {
         match t.stage() {
             // 網格改模沒有可開始的轉換，Enter 當作關閉
             Stage::Setup if t.track == Choice::MeshEdit => *self.arrange = None,
+            Stage::Setup if t.track == Choice::Section => {
+                // 面板這一幀稍後處理：建立草圖需要目前時間（鏡頭動畫）
+                if let Some(s) = &mut t.section {
+                    s.request_create();
+                }
+            }
             Stage::Setup => t.start(),
             Stage::Running => {}
             Stage::Review => self.mesh_apply(),
@@ -492,7 +560,7 @@ impl ArrangeCtx<'_> {
         };
         let stage = t.stage();
         let i18n = self.core.i18n;
-        let (mut start, mut back, mut apply, mut cancel, mut close) = (false, false, false, false, false);
+        let (mut start, mut back, mut apply, mut cancel, mut close, mut create) = (false, false, false, false, false, false);
         let primary = |text: String| egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208));
         egui::Area::new(Id::unique("mesh_panel"))
             .order(Order::Middle)
@@ -513,22 +581,16 @@ impl ArrangeCtx<'_> {
                         );
                     });
                     ui.separator();
-                    egui::ScrollArea::vertical().max_height((stage_rect.height() * 0.35).max(70.0)).show(ui, |ui| match stage {
+                    // 剖面重建的輸入列較多，只有一列的表格不必留那麼高
+                    let share = if t.active_section().is_some() { 0.0 } else { 0.35 };
+                    egui::ScrollArea::vertical().max_height((stage_rect.height() * share).max(70.0)).show(ui, |ui| match stage {
                         Stage::Setup => setup_table(ui, i18n, &t.items),
                         Stage::Running | Stage::Review => review_table(ui, i18n, &t.items, t.mode),
                     });
                     ui.separator();
                     if stage == Stage::Setup {
-                        ui.horizontal(|ui| {
-                            ui.label(i18n.t("panel.mesh.track"));
-                            for (choice, label, tip) in TRACKS {
-                                let mut text = i18n.t(label).to_owned();
-                                if choice.is_suggested(t.suggested) {
-                                    text.push_str(i18n.t("panel.mesh.suggested"));
-                                }
-                                ui.radio_value(&mut t.track, choice, text).on_hover_text(i18n.t(tip));
-                            }
-                        });
+                        let width = (stage_rect.width() - 48.0).clamp(200.0, 560.0);
+                        track_radios(ui, i18n, &mut t, width);
                         match t.track {
                             Choice::Mechanical => {
                                 ui.horizontal(|ui| {
@@ -551,11 +613,33 @@ impl ArrangeCtx<'_> {
                                     ui.label(i18n.t("panel.mesh.track_mesh_edit_hint"));
                                 });
                             }
+                            Choice::Section => {
+                                if t.section.is_none() && let Some(item) = t.items.first() {
+                                    t.section = SectionSketch::new(&item.geom, item.world);
+                                }
+                                match &mut t.section {
+                                    Some(s) => {
+                                        s.ui(ui, i18n, self.core.unit, width);
+                                        create = s.take_create_request();
+                                    }
+                                    None => {
+                                        ui.colored_label(BAD, i18n.t("panel.mesh.section_empty_mesh"));
+                                    }
+                                }
+                            }
                         }
+                    }
+                    if stage == Stage::Review && t.suggest_section() {
+                        hint_text(ui, i18n.t("panel.mesh.section_suggest"));
                     }
                     ui.horizontal(|ui| match stage {
                         Stage::Setup if t.track == Choice::MeshEdit => {
                             close = ui.button(i18n.t("panel.mesh.close")).clicked();
+                        }
+                        Stage::Setup if t.track == Choice::Section => {
+                            let ready = t.section.as_ref().is_some_and(|s| s.blocked_key().is_none());
+                            create |= ui.add_enabled(ready, primary(i18n.t("panel.mesh.section_create").to_owned())).clicked();
+                            cancel = ui.button(i18n.t("panel.button.cancel")).clicked();
                         }
                         Stage::Setup => {
                             start = ui.add(primary(i18n.t("panel.mesh.start").to_owned())).clicked();
@@ -584,6 +668,13 @@ impl ArrangeCtx<'_> {
         } else if back {
             t.back();
             *self.arrange = Some(Arrange::Mesh(t));
+        } else if create {
+            // 建立成功就不放回工具，等於關閉面板；不能建立時留著
+            let now_sec = ctx.input(|i| i.time);
+            let created = t.section.as_ref().is_some_and(|s| self.section_create(s, now_sec));
+            if !created {
+                *self.arrange = Some(Arrange::Mesh(t));
+            }
         } else if close {
             // 工具已 take 出來，丟棄即關閉
         } else if cancel {
@@ -630,7 +721,7 @@ mod tests {
         let data = geom::encode_mesh_b64(&mesh);
         let geom = Geom::Mesh { hash: geom::hash_text(&data), data, name: Some(file.to_owned()), uv: None };
         let info = MeshInfo::of(&geom).unwrap_or_else(|_| panic!("{file}：讀不到網格資訊"));
-        Item { id: file.to_owned(), name: file.to_owned(), geom, info, result: None }
+        Item { id: file.to_owned(), name: file.to_owned(), geom, world: DMat4::IDENTITY, info, result: None }
     }
 
     #[test]
@@ -654,6 +745,8 @@ mod tests {
         assert!(Choice::Organic.is_suggested(Track::Organic));
         assert!(!Choice::MeshEdit.is_suggested(Track::Mechanical));
         assert!(!Choice::MeshEdit.is_suggested(Track::Organic));
+        assert!(!Choice::Section.is_suggested(Track::Mechanical));
+        assert!(!Choice::Section.is_suggested(Track::Organic));
     }
 
     #[test]

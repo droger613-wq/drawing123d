@@ -97,6 +97,7 @@ impl App {
                         self.set_ok(msg);
                     }
                 }
+                ArrangeExit::CreateSketch { t, entities, now_sec } => self.start_sketch_with(t, None, entities, now_sec),
                 ArrangeExit::Enter(tool) => self.enter_arrange(tool),
                 ArrangeExit::ClearHover => {
                     self.hovered_top_id = None;
