@@ -146,12 +146,12 @@ pub(crate) struct AnimState {
     /// 設定（全部物件），新設為動態的物件也套用它。
     pub(crate) physics_restitution: f64,
     /// 正在編輯反彈方向的物件（0.38.0）；`None` 不顯示箭頭 overlay。
-    /// overlay 函式 `physics_bounce_overlay_ui` 需由 main.rs 在舞台
-    /// overlay 區呼叫（與 `explode_arrows_overlay_ui` 同處）。
     pub(crate) physics_bounce_edit: Option<AnimTarget>,
     /// 反彈方向三軸環拖曳中：(軸 0/1/2, 上一幀螢幕角度, 目前方向草稿)。
     pub(crate) physics_bounce_ring_drag: Option<(usize, f32, [f64; 3])>,
     pub(crate) physics_lines: Option<Vec<String>>,
+    /// 正在重算的物理片段 (段落 id, 動作 id)。
+    pub(crate) physics_redo: Option<(String, String)>,
     pub(crate) physics_ctl: Option<std::sync::Arc<automation::collision::Control>>,
     pub(crate) physics_job:
         Option<std::sync::mpsc::Receiver<Result<automation::physics::PhysicsOutcome, String>>>,

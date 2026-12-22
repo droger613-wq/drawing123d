@@ -79,6 +79,8 @@ pub(super) struct Seg {
     pub(super) group_origin: f64,
     pub(super) is_group: bool,
     pub(super) is_sampled: bool,
+    /// 物理片段的前面動作改過，要重算。
+    pub(super) stale: bool,
     pub(super) lane: usize,
 }
 
@@ -123,6 +125,10 @@ pub(super) fn collect_segs(
 ) -> (Vec<Seg>, Vec<String>) {
     let mut raw: Vec<(Seg, String, String)> = Vec::new();
     collect_list(scene, &clip.actions, 0.0, 0, kind_label, &mut raw);
+    let stale = geom::anim::sim_basis::stale_physics(&clip.actions);
+    for (seg, _, _) in &mut raw {
+        seg.stale = stale.contains(&seg.id);
+    }
     let mut keys: Vec<String> = Vec::new();
     let mut lanes: Vec<String> = Vec::new();
     let mut segs = Vec::with_capacity(raw.len());
@@ -195,6 +201,7 @@ fn collect_list(
                 group_origin,
                 is_group,
                 is_sampled: matches!(a.kind, ActionKind::Sampled { .. }),
+                stale: false,
                 lane: 0,
             },
             lane_key,
@@ -433,6 +440,7 @@ impl AnimCtx<'_> {
             }
         });
         self.anim_stop_toggle_ui(ui, clip, &row.id);
+        self.anim_resim_fragment_ui(ui, clip, &row.id);
         if let Some(p) = planned {
             let ok = p.is_ok();
             self.anim_run(p);

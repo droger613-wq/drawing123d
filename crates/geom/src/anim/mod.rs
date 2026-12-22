@@ -14,6 +14,7 @@ pub mod frames;
 pub mod math;
 pub mod path;
 pub mod record;
+pub mod sim_basis;
 pub mod timing;
 pub mod touch;
 pub mod validate;

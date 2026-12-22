@@ -239,7 +239,12 @@ pub enum ActionKind {
     /// 取樣姿態軌（0.35.0 物理烘焙）：每條軌是某物件在各取樣時刻的
     /// 世界矩陣（mm），求值時在鍵之間插值（平移線性、旋轉 slerp、縮放線性）
     /// 再換回父層局部。重播不需要物理引擎；HTML／PNG／GLB 匯出照常。
-    Sampled { tracks: Vec<SampledTrack> },
+    Sampled {
+        tracks: Vec<SampledTrack>,
+        /// 算這段時前面動作的指紋（`sim_basis`）；舊檔沒有＝不檢查。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        basis: Option<String>,
+    },
     /// 停留：期間保持前一組的末姿態。
     Dwell,
     /// 手動合併：子動作依序播放、各自保留時長與延遲，可解除合併。
@@ -333,7 +338,7 @@ impl AnimAction {
                     push(t);
                 }
             }
-            ActionKind::Sampled { tracks } => {
+            ActionKind::Sampled { tracks, .. } => {
                 for tr in tracks {
                     push(&tr.target);
                 }

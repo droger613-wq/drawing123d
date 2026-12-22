@@ -50,6 +50,7 @@ impl AnimCtx<'_> {
         let mut bounce_speed_change: Option<(AnimTarget, f64)> = None;
         self.physics_rows_ui(ui, &rows, &mut kind_change, &mut bounce_toggle, &mut bounce_clear, &mut bounce_speed_change);
         let start = self.physics_run_ui(ui);
+        self.anim_resim_stale_ui(ui);
         self.physics_apply_panel(new_setup, kind_change, bounce_toggle, bounce_clear, bounce_speed_change, start, shown_restitution, setup);
     }
 
@@ -409,11 +410,17 @@ impl AnimCtx<'_> {
             self.queue_exec(Command::SetPhysics { setup: s2 });
         }
         if let Some(mode) = start {
-            self.anim_physics_start(mode, current);
+            self.anim_physics_start(mode, current, None);
         }
     }
 
-    fn anim_physics_start(&mut self, mode: u8, mut setup: geom::physics::PhysicsSetup) {
+    /// `redo`＝(段落 id, 物理片段 id)：只用該片段之前的動作重算並換掉它。
+    pub(super) fn anim_physics_start(
+        &mut self,
+        mode: u8,
+        mut setup: geom::physics::PhysicsSetup,
+        redo: Option<(String, String)>,
+    ) {
         // 預覽播放時收起反彈方向箭頭，避免箭頭停在原位誤導。
         self.state.physics_bounce_edit = None;
         self.state.physics_bounce_ring_drag = None;
@@ -424,7 +431,22 @@ impl AnimCtx<'_> {
         }
         let ctl = std::sync::Arc::new(automation::collision::Control::default());
         self.state.physics_ctl = Some(ctl.clone());
-        let new_clip = self.state.physics_new_clip;
+        let mut doc = self.doc().clone();
+        let mut new_clip = self.state.physics_new_clip;
+        let mut handoff = self.anim_clip().map(|c| c.id);
+        if let Some((clip_id, action_id)) = &redo {
+            let Some(clip) = doc.anim_clips.iter_mut().find(|c| &c.id == clip_id) else {
+                return;
+            };
+            let Some(index) = clip.actions.iter().position(|a| &a.id == action_id) else {
+                return;
+            };
+            clip.actions.truncate(index);
+            // 前面沒有動作＝從靜止姿態起跑。
+            new_clip = index == 0;
+            handoff = Some(clip_id.clone());
+        }
+        self.state.physics_redo = redo;
         self.state.physics_bake_pending = mode != 0;
         // 啟動當下就定案，模擬中再切勾選框不影響這次結果。
         self.state.physics_append_pending = !new_clip;
@@ -436,17 +458,12 @@ impl AnimCtx<'_> {
             clip_name: Some(self.tr("panel.anim.physics").to_owned()),
             // 接目前段落末姿態起跑，前段移動中的固定物件延續推擠（碰撞後
             // 動態才接得住前段的碰撞）；另開新段落則從靜止姿態起跑。
-            handoff_clip: if new_clip {
-                None
-            } else {
-                self.anim_clip().map(|c| c.id)
-            },
+            handoff_clip: if new_clip { None } else { handoff },
             // 地面設定直接用文件設定（面板開關／高度已寫入 setup）。
             no_ground: false,
             ground_height: None,
             control: Some(ctl),
         };
-        let doc = self.doc().clone();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -485,6 +502,18 @@ impl AnimCtx<'_> {
         }
         let steps = outcome.report["steps"].as_u64().unwrap_or(0).to_string();
         let mut clip_name = outcome.clip.name.clone();
+        if let Some((clip_id, action_id)) = self.state.physics_redo.take() {
+            if let Some(name) = self.anim_resim_apply(outcome, &clip_id, &action_id) {
+                let done = self.tr_args(
+                    "panel.anim.physics_done",
+                    &[("steps", &steps), ("name", &name)],
+                );
+                lines.insert(0, done);
+                self.state.physics_preview = None;
+            }
+            self.state.physics_lines = Some(lines);
+            return;
+        }
         self.state.t = 0.0;
         self.state.set_clock(0.0);
         self.state.previewing = true;
@@ -535,6 +564,8 @@ impl AnimCtx<'_> {
                             }
                         }
                         clip.actions.push(a);
+                        let last = clip.actions.len() - 1;
+                        super::resim_ui::stamp_basis(&mut clip.actions, last);
                     }
                     clip.play.stop_at = None;
                     self.queue_exec(Command::UpsertAnimClip { clip });

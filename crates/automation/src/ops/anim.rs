@@ -310,7 +310,7 @@ pub fn action_edit(doc: &Doc, e: ActionEdit<'_>) -> Result<Command, ApiError> {
         if e.motion.is_none()
             && a.duration.is_finite()
             && a.duration > 0.0
-            && let ActionKind::Sampled { tracks } = &mut a.kind
+            && let ActionKind::Sampled { tracks, .. } = &mut a.kind
         {
             let k = d / a.duration;
             for tr in tracks {
@@ -1591,6 +1591,7 @@ mod tests {
                 targets: vec![target.clone()],
                 frame: RefFrame::Parent,
                 kind: ActionKind::Sampled {
+                    basis: None,
                     tracks: vec![SampledTrack {
                         target,
                         keys: vec![key(0.0), key(1.0), key(2.0)],
@@ -1629,7 +1630,7 @@ mod tests {
             panic!("應為 UpsertAnimClip");
         };
         assert_eq!(clip.actions[0].duration, 3.0);
-        let ActionKind::Sampled { tracks } = &clip.actions[0].kind else {
+        let ActionKind::Sampled { tracks, .. } = &clip.actions[0].kind else {
             panic!("應為 Sampled");
         };
         let times: Vec<f64> = tracks[0].keys.iter().map(|k| k.t).collect();
