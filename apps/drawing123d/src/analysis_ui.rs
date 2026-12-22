@@ -29,6 +29,7 @@ pub(crate) struct AnalysisState {
     /// flat.id → 裁切後網格在 App.meshes 的 key。
     pub clipped: HashMap<String, String>,
     clipped_sig: String,
+    pub deviation: crate::deviation_ui::DeviationState,
 }
 
 impl Default for AnalysisState {
@@ -43,6 +44,7 @@ impl Default for AnalysisState {
             contacts: None,
             clipped: HashMap::new(),
             clipped_sig: String::new(),
+            deviation: Default::default(),
         }
     }
 }

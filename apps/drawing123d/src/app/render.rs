@@ -86,6 +86,10 @@ impl App {
         )>,
         instances: &mut Vec<RenderInstance>,
     ) {
+        // 偏差熱力圖開著時不畫原網格，免得它蓋住上色的實體
+        if self.analysis.deviation.hides(flat.top_id) {
+            return;
+        }
         self.render_pattern_copies(flat, pattern_copies, instances);
         if hide_target_solid_id.as_deref() == Some(flat.id) {
             return;

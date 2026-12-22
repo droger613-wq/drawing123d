@@ -175,6 +175,7 @@ impl App {
 
     pub(crate) fn analysis_windows_ui(&mut self, ctx: &egui::Context) {
         self.with_analysis_ctx(|c| c.analysis_windows_ui(ctx));
+        self.deviation_window_ui(ctx);
     }
 
     pub(crate) fn section_overlay(
@@ -187,6 +188,10 @@ impl App {
 
     pub(crate) fn toggle_section_query(&mut self) {
         self.analysis.section_open = !self.analysis.section_open;
+    }
+
+    pub(crate) fn toggle_deviation(&mut self) {
+        self.analysis.deviation.toggle();
     }
 
     pub(crate) fn toggle_contact_check(&mut self) {

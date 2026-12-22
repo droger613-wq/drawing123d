@@ -61,6 +61,7 @@ pub(crate) enum Act {
     MeshModeling,
     SectionQuery,
     ContactCheck,
+    Deviation,
     Align,
     Snap,
     Group,
@@ -108,6 +109,7 @@ impl Act {
                 | Act::Measure(_)
                 | Act::SectionQuery
                 | Act::ContactCheck
+                | Act::Deviation
                 | Act::NewDoc
                 | Act::Open
                 | Act::Save
@@ -412,6 +414,7 @@ impl App {
             Act::MeshModeling => self.toggle_modeling_window(),
             Act::SectionQuery => self.toggle_section_query(),
             Act::ContactCheck => self.toggle_contact_check(),
+            Act::Deviation => self.toggle_deviation(),
             Act::Align => self.toggle_align(),
             Act::Snap => self.toggle_snap_face(),
             Act::Group => {

@@ -580,6 +580,8 @@ impl ChromeCtx<'_> {
                 "tool.contact.tip",
                 Act::ContactCheck,
             ),
+            tool("measure", "tool.deviation.label", "tool.deviation.tip", Act::Deviation)
+                .active(self.core.analysis_deviation_open),
         ],
     }
     }

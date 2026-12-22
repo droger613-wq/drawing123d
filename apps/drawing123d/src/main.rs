@@ -25,6 +25,8 @@ mod mat_import_preview;
 mod material_library;
 mod measure_ctrl;
 mod analysis_ui;
+mod deviation;
+mod deviation_ui;
 mod modeling_ui;
 mod mesh_ctrl;
 mod mesh_msg;

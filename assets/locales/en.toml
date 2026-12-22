@@ -3089,6 +3089,18 @@ contact_intersecting = "Overlapping"
 contact_touching = "Touching"
 contact_near_gap = "Near"
 contact_disjoint = "Apart"
+deviation = "Deviation map"
+deviation_need_two = "Select two objects: the original mesh and the solid to compare"
+deviation_need_mesh = "Exactly one of the two objects must be a mesh (imported STL etc.), the other a solid"
+deviation_need_solid = "The other object must be a solid"
+deviation_not_ready = "The solid's display mesh is still being calculated"
+deviation_apart = "The two objects do not overlap. Move the solid onto the mesh first"
+deviation_failed = "Cannot read the mesh data"
+deviation_tolerance = "Allowed deviation"
+deviation_within = "Within allowed deviation: {percent}% (by area)"
+deviation_stats = "Solid to mesh: mean {mean}, max {max}"
+deviation_missing = "Mesh farthest from the solid: 95% within {p95}, max {max}"
+deviation_hidden = "The original mesh is hidden while comparing and returns when you close this window"
 
 [err.boolean]
 strict_rollback = "Strict boolean: invalid result (not a solid / bad faces / empty / volume out of bounds), rolled back; document unchanged"
@@ -3100,6 +3112,10 @@ tip = "Section view: slider cuts objects to show the cross-section, with area an
 [tool.contact]
 label = "Contact check"
 tip = "Contact check: classify each object pair as overlapping / touching / near / apart"
+
+[tool.deviation]
+label = "Deviation map"
+tip = "Deviation map: select a mesh and a solid to colour the solid by the distance between them"
 
 [tool.mesh_modeling]
 label = "Mesh modeling"
