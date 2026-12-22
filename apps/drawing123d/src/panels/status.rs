@@ -3,6 +3,7 @@
 use super::labels::node_label;
 use super::scale::{scale_panel_ui, stale_ids, ScaleExit};
 use super::widgets::TITLE;
+use crate::anim_ctrl::REC_BAR_ID;
 use crate::feature_ctrl::FeatureKind;
 use crate::{App, SubSelection};
 use doc::SceneNode;
@@ -12,6 +13,12 @@ use std::time::Duration;
 use ui_kit::icons::Icons;
 use viewport::DisplayMode;
 use viewport_egui::NavMode;
+
+/// 提示訊息的上緣：錄製控制列在畫面上時排到它下面，不蓋住停止／取消。
+fn toast_top(stage_top: f32, rec_bar: Option<Rect>) -> f32 {
+    let top = stage_top + 16.0;
+    rec_bar.map_or(top, |bar| top.max(bar.bottom() + 8.0))
+}
 
 impl App {
     // ---------- 狀態列與訊息 ----------
@@ -272,6 +279,11 @@ impl App {
     }
 
     fn toast_ui(&mut self, ctx: &Context, stage: Rect) {
+        let rec_bar = self
+            .anim
+            .recording()
+            .then(|| ctx.memory(|m| m.area_rect(Id::unique(REC_BAR_ID))))
+            .flatten();
         let Some((msg, error, at)) = &self.panels.toast else {
             return;
         };
@@ -289,7 +301,7 @@ impl App {
             .order(Order::Tooltip)
             .interactable(false)
             .pivot(Align2::CENTER_TOP)
-            .fixed_pos(pos2(stage.center().x, stage.top() + 16.0))
+            .fixed_pos(pos2(stage.center().x, toast_top(stage.top(), rec_bar)))
             .show(ctx, |ui| {
                 egui::Frame::NONE
                     .fill(fill)
@@ -339,5 +351,36 @@ impl App {
         self.context_bar_ui(ctx, icons, stage);
         self.arrange_panel_ui(ctx, icons, stage);
         self.toast_ui(ctx, stage);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toast_does_not_cover_the_recording_bar() {
+        // 迴歸：「開始錄製」提示蓋住錄製列的停止／取消。
+        let mut app = App::new();
+        app.anim_start_recording(false);
+        assert!(app.anim.recording());
+        app.panels.toast("開始錄製", false);
+        let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(1280.0, 800.0));
+        let stage = Rect::from_min_max(pos2(0.0, 80.0), pos2(1280.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            ..Default::default()
+        };
+        let ctx = Context::default();
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(input.clone(), |ui| {
+                app.anim_rec_bar_ui(ui.ctx());
+                app.toast_ui(ui.ctx(), stage);
+            });
+            out.textures_delta.clear();
+        }
+        let rect = |name: &'static str| ctx.memory(|m| m.area_rect(Id::unique(name))).expect(name);
+        let (bar, toast) = (rect(REC_BAR_ID), rect("toast"));
+        assert!(!bar.intersects(toast), "{bar:?} {toast:?}");
     }
 }
