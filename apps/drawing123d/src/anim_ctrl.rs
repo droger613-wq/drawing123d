@@ -221,6 +221,9 @@ impl AnimState {
     }
 }
 
+/// 錄製控制列的 Area id；提示訊息要靠它避開停止／取消鈕。
+pub(crate) const REC_BAR_ID: &str = "anim_rec_bar";
+
 /// 顯示用的實體攤平：預覽中套動畫姿態，否則照爆炸百分比。
 pub(crate) fn display_solids<'a>(
     doc: &'a Doc,
@@ -820,7 +823,7 @@ impl<'a> AnimCtrlCtx<'a> {
         let stop = self.tr("panel.anim.stop").to_owned();
         let cancel = self.tr("panel.anim.cancel").to_owned();
         let mut act = None;
-        egui::Area::new(egui::Id::unique("anim_rec_bar"))
+        egui::Area::new(egui::Id::unique(REC_BAR_ID))
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 96.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
