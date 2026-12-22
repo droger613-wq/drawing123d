@@ -36,6 +36,8 @@ impl App {
         self.set_shared_open(m[2]);
         self.set_holes_open(m[3]);
         self.anim.open = m[4];
+        // 任何方式打開動畫分頁都進入動畫模式
+        self.anim.mode |= m[4];
     }
 
     /// 每幀開頭呼叫：把旗標變化換算成停靠狀態，再把旗標寫回一致的值。

@@ -2708,10 +2708,22 @@ nothing_selected = "沒有勾選要匯入的材質"
 empty_name = "名稱不能空白"
 
 [tool.animation]
+blocked_tip = "動畫模式中不能建模，先按「完成動畫」"
 label = "動畫"
 tip = "錄製、播放與編輯動畫：照平常移動、旋轉物件就會錄成動作，停止後模型回到原位"
 
 [panel.anim]
+bar_mode = "動畫模式"
+bar_move = "移動／旋轉"
+bar_path = "沿路徑"
+bar_explode = "爆炸"
+bar_physics = "物理"
+bar_collision = "碰撞"
+bar_export = "匯出"
+bar_no_clip = "還沒有段落"
+bar_done = "完成動畫"
+bar_done_tip = "離開動畫模式，回到建模"
+bar_done_recording = "先停止或取消錄製"
 physics = "物理模擬"
 physics_hint = "把物件設成固定、動態或碰撞後動態。動態受重力掉落、碰撞反彈；碰撞後動態先停在原地，被動態或前段推擠的物件碰到才開始受重力與反彈。兩者都可自訂反彈方向與反彈速度。地面預設開啟（高度 0＝底板格線面），物件不會掉到地面以下，可關閉或改高度。預覽不存檔；按「加入段落」後可重播與匯出。"
 physics_duration = "模擬時間"
@@ -2937,6 +2949,7 @@ export_mp4 = "匯出 MP4（CPU 擬真）…"
 export_mp4_tip = "用 CPU 路徑追蹤擬真算繪逐格算圖，存成 MP4 影片；畫質好但比即時預覽慢很多"
 
 [err.anim]
+mode_blocked = "動畫模式中不能建模，先按「完成動畫」"
 rec_blocked = "錄製動畫中只能移動、旋轉、縮放、對齊與面貼附；請先停止或取消錄製"
 rec_undo_start = "錄製開始前的步驟不能在錄製中復原"
 rec_redo = "錄製中沒有可以重做的步驟"

@@ -26,6 +26,7 @@ impl App {
         let part_editing = self.part_editing().is_some();
         let shared_hole_editing = self.shared_hole_editing().is_some();
         let feature_kind = self.feature_session.as_ref().map(|s| &s.kind);
+        let anim_locked = self.anim_locks_modeling();
         let mut exits: Vec<ChromeExit> = Vec::new();
         let result = {
             let mut ctx = ChromeCtx {
@@ -91,7 +92,8 @@ impl App {
                     shared_open: self.shared.open,
                     holes_open: self.holes.open,
                     show_exploded: self.show_exploded,
-                    anim_open: self.anim.open,
+                    anim_mode: self.anim.mode,
+                    anim_locked,
                     display_mode: self.view.display_mode,
                     render_exposure: self.view.render_exposure,
                     render_env: self.view.render_env,

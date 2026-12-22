@@ -94,7 +94,7 @@ impl ChromeCtx<'_> {
     // toolbar 只負責畫；未移植工具以停用保留位置，入口不消失。
     // 按分類一函式（cat_*），vec 順序即工具列順序，不可調換。
     pub(super) fn categories(&self) -> Vec<Category> {
-        vec![
+        let mut cats = vec![
             self.cat_transform(),
             self.cat_prim(),
             self.cat_sketch(),
@@ -108,7 +108,13 @@ impl ChromeCtx<'_> {
             self.cat_snap(),
             self.cat_edit(),
             self.cat_tree(),
-        ]
+        ];
+        if self.core.anim_locked {
+            for t in cats.iter_mut().flat_map(|c| c.tools.iter_mut()) {
+                t.enabled &= t.act.allowed_in_anim();
+            }
+        }
+        cats
     }
 
     fn cat_transform(&self) -> Category {

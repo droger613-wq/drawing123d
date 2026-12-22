@@ -99,7 +99,6 @@ impl AnimCtx<'_> {
             );
             return false;
         }
-        self.anim_export_row(ui);
         true
     }
 
@@ -122,9 +121,10 @@ impl AnimCtx<'_> {
         self.anim_clip_apply(ev);
     }
 
-    /// 匯出列（HTML/GLB/連續圖/MP4），工作進行中灰掉對應入口。
-    fn anim_export_row(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
+    /// 匯出選項（HTML/GLB/連續圖/MP4，底部工具列的「匯出」選單），
+    /// 工作進行中灰掉對應入口。
+    pub(crate) fn anim_export_row(&mut self, ui: &mut Ui) {
+        ui.vertical(|ui| {
             if ui
                 .small_button(self.tr("panel.anim.export_html"))
                 .on_hover_text(self.tr("panel.anim.export_html_tip"))
