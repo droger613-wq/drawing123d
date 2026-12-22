@@ -41,6 +41,27 @@ fn a_section_becomes_a_sketch_that_can_be_extruded() {
 }
 
 #[test]
+fn automatic_constraints_come_with_the_section_or_afterwards() {
+    let dir = test_dir("mesh-section-constrain");
+    let v = run_on(
+        &dir,
+        vec![
+            import("m"),
+            json!({"op": "mesh_section", "id": "$m", "constrain": true, "as": "s"}),
+            json!({"op": "mesh_section", "id": "$m", "as": "t"}),
+            json!({"op": "auto_constrain", "sketch_id": "$t"}),
+        ],
+    )
+    .unwrap();
+    // 方板四角重合、兩水平兩垂直
+    assert!(v["results"][1]["message"].as_str().unwrap().contains("自動約束 8 條"), "{v}");
+    assert!(v["results"][3]["message"].as_str().unwrap().contains("8 條約束"), "{v}");
+    let again = json!({"op": "auto_constrain", "sketch_id": "$s"});
+    let ops = vec![import("m"), json!({"op": "mesh_section", "id": "$m", "constrain": true, "as": "s"}), again];
+    assert!(run_on(&dir, ops).is_err(), "沒有新的約束可加");
+}
+
+#[test]
 fn several_sections_can_be_lofted_at_any_angle() {
     let dir = test_dir("mesh-section-loft");
     let v = run_on(

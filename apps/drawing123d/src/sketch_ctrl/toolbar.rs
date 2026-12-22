@@ -151,8 +151,9 @@ impl SketchSession {
         // ---- v0.24 約束區（交接文件階段 2）：第二列是約束狀態、符號顯示模式、
         // 推斷的關係與「進階約束」；選取圖元時多一列情境列（可加的關係＋已有的）。
         // 尺寸改用智慧尺寸工具，固定 11 顆約束按鈕收進「進階約束」。 ----
-        if let a @ SketchUiAction::SetConstraintEnabled { .. } = self.constraint_status_ui(ui, constraints, i18n) {
-            *act = a;
+        let status = self.constraint_status_ui(ui, constraints, i18n);
+        if !matches!(status, SketchUiAction::None) {
+            *act = status;
         }
         if self.tool == SketchTool::Select {
             let a = self.context_row_ui(ui, selected, constraints, i18n);

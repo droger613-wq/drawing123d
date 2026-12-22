@@ -404,6 +404,18 @@ pub fn add_constraint(
     )
 }
 
+/// 加上圖形看得出來的約束；`tolerance` 是端點相接的判斷距離（mm）。
+pub fn auto_constrain(
+    session: &mut Session,
+    kernel: &mut Kernel,
+    sketch_id: &str,
+    tolerance: Option<f64>,
+) -> Result<String, ApiError> {
+    top_sketch(&session.doc, sketch_id)?;
+    let tolerance = tolerance.unwrap_or(geom::sketch_auto::DEFAULT_AUTO_TOLERANCE);
+    run_checked(session, kernel, Command::AutoConstrain { sketch_id: sketch_id.to_owned(), tolerance })
+}
+
 /// 過度約束時「改用新的」：先停用 `disable` 那幾條，再加新約束（單筆復原）。
 pub fn add_constraint_replacing(
     session: &mut Session,

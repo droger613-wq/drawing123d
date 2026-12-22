@@ -120,6 +120,8 @@ pub enum Op {
         tolerance: Option<f64>,
         #[serde(default)]
         spline: bool,
+        #[serde(default)]
+        constrain: bool,
     },
     FaceExtrude {
         id: String,
@@ -131,6 +133,7 @@ pub enum Op {
         mode: Mode,
     },
     AddConstraint { sketch_id: String, constraint: sketch::ConstraintSpec },
+    AutoConstrain { sketch_id: String, tolerance: Option<f64> },
     RemoveConstraint { sketch_id: String, constraint_id: String },
     UpdateDimension {
         sketch_id: String,

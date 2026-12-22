@@ -98,9 +98,12 @@ impl App {
                         self.set_ok(msg);
                     }
                 }
-                ArrangeExit::CreateSketch { t, entities, now_sec } => self.start_sketch_with(t, None, entities, now_sec),
-                ArrangeExit::CreateLoftSketches { sketches } => {
-                    self.exec(Command::AddSketches { sketches });
+                ArrangeExit::CreateSketch { t, entities, constrain, now_sec } => {
+                    self.exec(Command::AddSketches { sketches: vec![(t, entities)], constrain });
+                    self.enter_new_sketch(now_sec);
+                }
+                ArrangeExit::CreateLoftSketches { sketches, constrain } => {
+                    self.exec(Command::AddSketches { sketches, constrain });
                     if !self.status_is_err() {
                         self.toggle_nurbs(NurbsKind::Loft);
                     }

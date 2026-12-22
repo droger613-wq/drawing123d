@@ -1,5 +1,6 @@
 //! 草圖與約束指令執行。
 use doc::SceneNode;
+use geom::sketch_auto::auto_constrain;
 use geom::{SketchConstraint, Transform};
 use crate::command::*;
 use crate::Session;
@@ -24,6 +25,9 @@ impl Session {
             Command::RemoveConstraint { .. }
         ) {
             return self.exec_sketch_constraint_add_remove(cmd);
+        }
+        if let Command::AutoConstrain { sketch_id, tolerance } = cmd {
+            return self.exec_auto_constrain(&sketch_id, tolerance);
         }
         if matches!(
             cmd,
@@ -75,15 +79,27 @@ impl Session {
                 self.dirty = true;
                 Ok("已建立 2D 草圖".into())
             }
-            Command::AddSketches { sketches } => {
+            Command::AddSketches { sketches, constrain } => {
                 if sketches.is_empty() {
                     return Err("沒有可建立的草圖".into());
                 }
                 self.history.push(&self.doc.to_data());
-                self.selection =
-                    sketches.into_iter().map(|(t, e)| self.doc.add_sketch(t, None, None, e)).collect();
+                let mut added = 0;
+                self.selection = Vec::new();
+                for (t, entities) in sketches {
+                    // 加不上約束不影響建立草圖
+                    let auto = constrain.and_then(|tol| auto_constrain(&entities, &[], tol).ok());
+                    let (entities, constraints) = match auto {
+                        Some(a) => (a.entities, a.added),
+                        None => (entities, Vec::new()),
+                    };
+                    added += constraints.len();
+                    let id = self.doc.add_sketch(t, None, None, entities);
+                    self.doc.set_sketch_constraints(&id, constraints);
+                    self.selection.push(id);
+                }
                 self.dirty = true;
-                Ok("已建立 2D 草圖".into())
+                Ok(if added > 0 { format!("已建立 2D 草圖，自動加上 {added} 條約束") } else { "已建立 2D 草圖".into() })
             }
             Command::AddFacePrim {
                 kind,
@@ -115,6 +131,23 @@ impl Session {
             }
             _ => unreachable!("exec_sketch 只接受分派給它的指令"),
         }
+    }
+
+    fn exec_auto_constrain(&mut self, sketch_id: &str, tolerance: f64) -> Result<String, String> {
+        let Some(SceneNode::Sketch(sk)) = self.doc.get(sketch_id) else {
+            return Err("找不到要加約束的草圖".into());
+        };
+        let out = auto_constrain(&sk.entities, &sk.constraints, tolerance)?;
+        let count = out.added.len();
+        let prev = self.doc.to_data();
+        let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(sketch_id) else {
+            return Err("找不到要加約束的草圖".into());
+        };
+        sk.entities = out.entities;
+        sk.constraints.extend(out.added);
+        self.history.push(&prev);
+        self.dirty = true;
+        Ok(format!("已自動加上 {count} 條約束"))
     }
 
     fn exec_sketch_constraint_add_remove(&mut self, cmd: Command) -> Result<String, String> {

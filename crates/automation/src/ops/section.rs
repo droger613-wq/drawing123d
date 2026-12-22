@@ -25,6 +25,8 @@ pub struct Section<'a> {
     pub count: Option<u32>,
     pub tolerance: Option<f64>,
     pub spline: bool,
+    /// 建立時順便加自動約束。
+    pub constrain: bool,
 }
 
 fn schema(msg: &str, field: &str) -> ApiError {
@@ -164,9 +166,15 @@ pub fn mesh_section<K: GeometryKernel>(
         sketches.push((doc::mat_to_t(frame), fit.entities));
     }
     let count = sketches.len();
-    run_checked(session, kernel, Command::AddSketches { sketches })?;
+    let constrain = s.constrain.then_some(tolerance);
+    run_checked(session, kernel, Command::AddSketches { sketches, constrain })?;
     let ids = session.selection.join("、");
     let mut msg = format!("已建立 {count} 張剖面草圖（{ids}），共 {entities} 個圖元，最大誤差 {max:.3} mm");
+    if s.constrain {
+        let constraints: usize =
+            session.selection.iter().filter_map(|id| session.doc.sketch_constraints(id)).map(<[_]>::len).sum();
+        msg.push_str(&format!("；自動約束 {constraints} 條"));
+    }
     if failed > 0 {
         msg.push_str(&format!("；{failed} 條折線無法擬合"));
     }

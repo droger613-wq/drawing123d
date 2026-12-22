@@ -694,6 +694,13 @@ impl SketchSession {
                 }
             }
             ui.separator();
+            if ui
+                .button(i18n.t("panel.sketch.auto_constrain"))
+                .on_hover_text(i18n.t("panel.sketch.auto_constrain_tip"))
+                .clicked()
+            {
+                act = SketchUiAction::AutoConstrain;
+            }
             let arrow = if self.show_advanced { "▾" } else { "▸" };
             if ui
                 .button(format!("{} {arrow}", i18n.t("panel.sketch.advanced")))

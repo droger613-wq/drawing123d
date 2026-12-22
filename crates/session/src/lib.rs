@@ -415,6 +415,7 @@ fn is_sketch_command(cmd: &Command) -> bool {
         cmd,
         Command::AddSketch { .. } |
         Command::AddSketches { .. } |
+        Command::AutoConstrain { .. } |
         Command::AddFacePrim { .. } |
         Command::SetSketchEntities { .. } |
         Command::AddConstraint { .. } |

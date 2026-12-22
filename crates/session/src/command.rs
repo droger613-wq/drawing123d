@@ -522,9 +522,16 @@ pub enum Command {
         name: Option<String>,
         entities: Vec<SketchEntity>,
     },
-    /// 一次新增多張草圖（多剖面放樣），整批一筆 Undo；完成後依序選取。
+    /// 一次新增多張草圖（剖面重建、多剖面放樣），整批一筆 Undo；完成後依序選取。
+    /// `constrain` 有給容差（mm）時順便加自動約束；加不上的草圖照原樣建立。
     AddSketches {
         sketches: Vec<(Transform, Vec<SketchEntity>)>,
+        constrain: Option<f64>,
+    },
+    /// 替草圖加上圖形看得出來的約束，見 `geom::sketch_auto`。
+    AutoConstrain {
+        sketch_id: String,
+        tolerance: f64,
     },
     /// 放置基本平面：以尺寸產生封閉輪廓的草圖。
     AddFacePrim {
