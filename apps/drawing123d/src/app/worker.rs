@@ -159,10 +159,7 @@ impl App {
                 color,
                 result,
             } => match result {
-                // 嚴格布林（0.37.0）：結果非實體／有壞面／空體積就回滾不提交。
-                Ok(out) if out.solids == 0 || out.bad_faces > 0 || out.mesh.volume.abs() <= 1e-9 => {
-                    self.set_err(self.tr("err.boolean.strict_rollback").to_owned());
-                }
+                // 嚴格布林（0.37.0）：檢查在背景執行緒做完，沒過就以 Err 回來、不提交。
                 Ok(out) => {
                     let k = geom_key(&geom);
                     self.meshes.insert(k, out.mesh);
@@ -173,6 +170,9 @@ impl App {
                         geom,
                         color,
                     });
+                }
+                Err(e) if e.starts_with(kernel_api::STRICT_PREFIX) => {
+                    self.set_err(self.tr("err.boolean.strict_rollback").to_owned());
                 }
                 Err(e) => self.set_err(self.tr_args(
                     "err.op.failed",

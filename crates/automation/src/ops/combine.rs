@@ -104,10 +104,7 @@ pub fn boolean<K: GeometryKernel>(session: &mut Session, kernel: &mut K, kind: B
         let hash = hash_text(&data);
         Geom::Mesh { data, hash, name: Some(kind.display_name().into()), uv: None }
     } else {
-        let out = kernel.mesh(&geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
-        if out.mesh.indices.is_empty() {
-            return Err(ApiError::new(Code::Kernel, "布林結果是空的"));
-        }
+        kernel_api::strict_boolean_mesh(kernel, kind, &geom).map_err(|e| ApiError::new(Code::Kernel, e))?;
         geom
     };
     session

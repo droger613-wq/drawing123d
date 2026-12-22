@@ -2347,6 +2347,8 @@ exported_glb = "已匯出 GLB：{a}"
 exported_html = "已匯出 HTML：{a}"
 
 [err.core_engine]
+result_not_solid = "運算結果不是實體或體積為 0（模型保持原狀）"
+result_bad_faces = "運算結果有 {a} 個壞面（模型保持原狀）"
 write_2d = "寫入 {a} 失敗：{b}"
 no_projection = "目前視角沒有可投影的線段"
 nothing_to_export = "沒有可匯出的物體"
@@ -3043,7 +3045,7 @@ contact_near_gap = "接近"
 contact_disjoint = "分開"
 
 [err.boolean]
-strict_rollback = "嚴格布林：結果不合規（非實體／壞面／空體積），已回滾，文件未變更"
+strict_rollback = "嚴格布林：結果不合規（非實體／壞面／空體積／體積超出界限），已回滾，文件未變更"
 
 [tool.section]
 label = "剖面顯示"

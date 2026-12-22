@@ -299,52 +299,6 @@ impl BoolOp {
     }
 }
 
-/// 嚴格布林驗證（0.37.0，概念參考 Sculta strict rollback，自寫實作）：
-/// 布林結果必須落在運算元體積的數學界限內、是實體且無壞面；
-/// 超出界限代表核心為了成功而移動了工具或產生近似結果，
-/// 回 Err 讓呼叫端回滾（文件不變），不接受近似。
-/// `operand_volumes` 依序為各組體積（第一組是目標）。
-pub fn strict_boolean_check(
-    op: BoolOp,
-    operand_volumes: &[f64],
-    result_volume: f64,
-    result_solids: u32,
-    bad_faces: u32,
-) -> Result<(), String> {
-    if operand_volumes.is_empty() || operand_volumes.iter().any(|v| !v.is_finite() || *v < 0.0) {
-        return Err("嚴格布林：運算元體積無效，已回滾".into());
-    }
-    if !result_volume.is_finite() || result_volume <= 1e-9 {
-        return Err("嚴格布林：結果是空的，已回滾（物體之間沒有重疊或已被完全減去）".into());
-    }
-    if result_solids == 0 {
-        return Err("嚴格布林：結果不是實體，已回滾".into());
-    }
-    if bad_faces > 0 {
-        return Err(format!("嚴格布林：結果有 {bad_faces} 個壞面，已回滾"));
-    }
-    let tol = (operand_volumes.iter().sum::<f64>() * 1e-6).max(1e-6);
-    let first = operand_volumes[0];
-    let ok = match op {
-        BoolOp::Union => {
-            let sum: f64 = operand_volumes.iter().sum();
-            let max = operand_volumes.iter().copied().fold(0.0, f64::max);
-            result_volume <= sum + tol && result_volume >= max - tol
-        }
-        BoolOp::Cut => result_volume <= first + tol,
-        BoolOp::Common => {
-            let min = operand_volumes.iter().copied().fold(f64::INFINITY, f64::min);
-            result_volume <= min + tol
-        }
-    };
-    if !ok {
-        return Err(format!(
-            "嚴格布林：結果體積 {result_volume:.3} 超出運算元界限（疑似移動工具的近似結果），已回滾"
-        ));
-    }
-    Ok(())
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MaterialSpec {
     pub preset: String,

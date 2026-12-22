@@ -5,6 +5,8 @@ use i18n::I18n;
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。zh-TW 的翻譯值必須和原文逐字相同（測試守門）。
 const EXACT: &[(&str, &str)] = &[
+    // 幾何結果把關（kernel-api/verify.rs）
+    ("運算結果不是實體或體積為 0（模型保持原狀）", "err.core_engine.result_not_solid"),
     // I18N-05：名稱片段（出現在下面各句的變數裡）
     ("方塊", "tool.prim_box.label"),
     ("球體", "tool.prim_sphere.label"),
@@ -379,6 +381,7 @@ const EXACT: &[(&str, &str)] = &[
 /// 帶變數的訊息：陣列裡是固定文字，片段之間依序是 `{a}`、`{b}`、`{c}`、`{d}`。
 /// 同時符合好幾列時取固定文字最長的那一列，所以列的先後順序不影響結果。
 const PATTERNS: &[(&[&str], &str)] = &[
+    (&["運算結果有 ", " 個壞面（模型保持原狀）"], "err.core_engine.result_bad_faces"),
     // I18N-05：開新檔、放置形體、匯入檔案後的狀態列
     (&["已放置", ""], "msg.core_session.placed"),
     (&["已匯入網格「", "」。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」"], "msg.core_session.mesh_imported"),
@@ -632,6 +635,7 @@ mod tests {
         include_str!("../../../crates/engine/src/direct/direct_tests.rs"),
         include_str!("../../../crates/engine/src/worker_guard.rs"),
         include_str!("../../../crates/engine/src/lib.rs"),
+        include_str!("../../../crates/kernel-api/src/verify.rs"),
         include_str!("../../../crates/engine/src/mesh_bool.rs"),
         include_str!("../../../crates/engine/src/mesh_convert.rs"),
         include_str!("../../../crates/engine/src/bezier_solid.rs"),

@@ -96,7 +96,7 @@ pub fn check_param_keys(kind: PrimKind, params: &BTreeMap<String, f64>) -> Resul
 pub fn run_checked<K: GeometryKernel>(session: &mut Session, kernel: &mut K, cmd: Command) -> Result<String, ApiError> {
     let geoms = session.preview_geoms_for(&cmd).map_err(|e| ApiError::new(Code::Op, e))?;
     for g in &geoms {
-        kernel.mesh(g).map_err(|e| ApiError::new(Code::Kernel, e))?;
+        kernel_api::verified_mesh(kernel, g).map_err(|e| ApiError::new(Code::Kernel, e))?;
     }
     session.execute(cmd).map_err(|e| ApiError::new(Code::Op, e))
 }
