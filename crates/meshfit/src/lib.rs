@@ -1,4 +1,4 @@
-//! 純 Rust 網格演算法：曲面分區、解析曲面擬合、減面、PN 曲面。
+//! 純 Rust 網格演算法：曲面分區、解析曲面擬合、減面、PN 曲面、剖面。
 //!
 //! 只依賴 `geom`、`nalgebra`、`fastrand`，不用 `Instant`、執行緒與檔案 IO，
 //! 以便之後編成 WASM（`AGENTS.md` §2、§3）。
@@ -11,6 +11,7 @@ mod fit;
 mod decimate;
 mod pn;
 mod refine;
+mod section_cut;
 mod segment;
 #[cfg(test)]
 mod testmesh;
@@ -19,4 +20,5 @@ pub use decimate::{decimate, Decimated};
 pub use pn::{pn_patches, PnPatch};
 pub use primitive::Primitive;
 pub use refine::{pack_primitive, PACKED_LEN};
+pub use section_cut::{section_cut, SectionChain};
 pub use segment::{segment, SegmentError, SegmentOptions, Segmentation, Surface};
