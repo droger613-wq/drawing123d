@@ -197,7 +197,7 @@ impl OcctManifoldKernel {
     }
 
     /// `degrade`：內螺紋牙溝刀具（Thread profile=2/3）退回底孔圓柱；
-    /// 差集切削失敗時自動重試（比照 engine lib.rs 的 wire 路徑）。
+    /// 差集切削失敗時自動重試。
     fn build_geom_degrade(&mut self, geom: &Geom, degrade: bool) -> Result<Shape, String> {
         let key = if degrade {
             format!("{}#tap", geom_key(geom))
