@@ -28,7 +28,7 @@ impl App {
     fn with_anim_ctx<R>(&mut self, f: impl FnOnce(&mut AnimCtx<'_>) -> R) -> R {
         // 爆炸百分比要讀 anim/assembly，先算好再借 anim 狀態。
         let explode_percent = self.explode_percent();
-        let frames_busy = self.frames_job.is_some();
+        let frames_busy = self.anim_output.frames_job.is_some();
         let mut exits: Vec<AnimExit> = Vec::new();
         let result = {
             let mut ctx = AnimCtx {
@@ -307,9 +307,9 @@ impl App {
         let result = {
             let mut ctx = AnimCtrlCtx {
                 state: &mut self.anim,
-                frames_dialog: &mut self.frames_dialog,
-                frames_job: &mut self.frames_job,
-                anim_export_dialog: &mut self.anim_export_dialog,
+                frames_dialog: &mut self.anim_output.frames_dialog,
+                frames_job: &mut self.anim_output.frames_job,
+                anim_export_dialog: &mut self.anim_output.anim_export_dialog,
                 camera: &mut self.camera,
                 selection: &mut self.session.selection,
                 selected_instance: &mut self.assembly.selected_instance,

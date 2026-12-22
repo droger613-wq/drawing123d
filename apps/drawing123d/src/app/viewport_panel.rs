@@ -163,7 +163,7 @@ impl App {
         Vec<DimOverlay>, Option<viewport::subpick::SketchSnapHit>, bool,
     ) {
         // 連續圖輸出中：只畫模型、材質與光線，不畫選取、懸停與提示
-        let frames_active = self.frames_job.is_some();
+        let frames_active = self.anim_output.frames_job.is_some();
         let mut instances = self.build_render_instances();
         if frames_active {
             for inst in &mut instances {

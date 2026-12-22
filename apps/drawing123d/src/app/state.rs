@@ -18,13 +18,12 @@ use std::path::PathBuf;
 use ui_kit::material_ui::{MaterialNames, MaterialPickerState};
 use viewport::snap::SnapConfig;
 use super::file_state::FileState;
+use super::anim_output_state::AnimOutputState;
 use super::import_export_state::ImportExportState;
 use super::view_settings::ViewSettings;
 use viewport::Camera;
 use crate::ai_panel;
 use crate::anim_ctrl;
-use crate::anim_export_ui;
-use crate::anim_frames;
 use crate::arrange_ctrl;
 use crate::assembly_ctrl;
 use crate::chrome;
@@ -306,11 +305,8 @@ pub(crate) struct App {
     /// 新文件的預設顯示單位（0.26.0）：狀態列切換單位時同步更新並持久化；
     /// 已開啟文件以其 `doc.display_unit` 為準，不受此值影響。
     pub(super) default_unit: LengthUnit,
-    /// 動畫 GLB／HTML 匯出對話框（選段落、播放器語言）。
-    pub(crate) anim_export_dialog: Option<anim_export_ui::AnimExportDialog>,
-    /// PNG 連續圖輸出的設定對話框與進行中的工作（0.32.0）。
-    pub(crate) frames_dialog: Option<anim_frames::FramesDialog>,
-    pub(crate) frames_job: Option<anim_frames::FramesJob>,
+    /// 動畫匯出與連續圖輸出的對話框與進行中工作（見 anim_output_state.rs）。
+    pub(crate) anim_output: AnimOutputState,
     /// 上一幀視口的實際像素尺寸（連續圖預設尺寸）。
     pub(crate) vp_px: (u32, u32),
     /// 單位切換計數：各面板 buffer 同步條件納入此值，切換後強制重填顯示字串，
@@ -391,9 +387,7 @@ impl App {
             annotation_prefs: Default::default(),
             i18n,
             default_unit: LengthUnit::Mm,
-            anim_export_dialog: None,
-            frames_dialog: None,
-            frames_job: None,
+            anim_output: AnimOutputState::default(),
             vp_px: (0, 0),
             unit_rev: 0,
             ai: ai_panel::AiState::default(),

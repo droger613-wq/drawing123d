@@ -100,8 +100,8 @@ impl eframe::App for App {
             && !self.parts_dialog_open()
             && !self.holes_dialog_open()
             && !self.shared_dialog_open()
-            && self.frames_job.is_none()
-            && self.frames_dialog.is_none()
+            && self.anim_output.frames_job.is_none()
+            && self.anim_output.frames_dialog.is_none()
         {
             self.handle_shortcuts(&ctx);
         }
