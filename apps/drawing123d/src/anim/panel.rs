@@ -87,7 +87,7 @@ impl AnimCtx<'_> {
     /// 段落列表：選取、改名、複製、反向、排序、刪除。
     // 段落列表是動畫分頁主畫面：碰撞/物理區塊掛在選中段落下，
     // 入口常駐可見，不可用時灰顯說明，不整顆消失。
-    /// 段落列表前段：標題、空清單提示、匯出列、碰撞區塊。
+    /// 段落列表前段：標題、空清單提示、匯出列（錄製鈕與碰撞區塊由 adapter 接著畫）。
     /// 回傳是否有段落（adapter 依此決定要不要畫 rows）。
     pub(crate) fn anim_clip_list_head(&mut self, ui: &mut Ui) -> bool {
         ui.label(RichText::new(self.tr("panel.anim.clips")).strong());
@@ -97,11 +97,9 @@ impl AnimCtx<'_> {
                     .size(11.5)
                     .color(LIGHT_CAD.muted),
             );
-            self.anim_collision_ui(ui);
             return false;
         }
         self.anim_export_row(ui);
-        self.anim_collision_ui(ui);
         true
     }
 
