@@ -23,6 +23,9 @@ pub struct StopHit {
     pub b_name: String,
     pub time: f64,
     pub point: [f64; 3],
+    /// 停下的實體與被碰到的實體：（動畫目標, 第幾個實例）。
+    pub mover: (AnimTarget, usize),
+    pub other: (AnimTarget, usize),
 }
 
 #[derive(Clone, Debug)]
@@ -77,6 +80,34 @@ fn set_time(list: &mut [AnimAction], id: &str, at: f64) {
     }
 }
 
+/// 同一目標有多個實體時依序編號（與物理模擬的物件鍵同一套）。
+fn occurrences(owners: &[AnimTarget]) -> Vec<(AnimTarget, usize)> {
+    owners
+        .iter()
+        .enumerate()
+        .map(|(i, o)| (o.clone(), owners[..i].iter().filter(|p| *p == o).count()))
+        .collect()
+}
+
+/// 比這個動作晚開始的物理烘焙是碰撞的後果，找停點時不算進去：
+/// 否則被撞的零件先跑掉，停下的零件就追不到它、直接穿過停點。
+fn without_later_physics(clip: &AnimClip, start: f64) -> AnimClip {
+    let later: Vec<String> = flatten_schedule(clip)
+        .iter()
+        .filter(|e| {
+            matches!(e.action.kind, ActionKind::Sampled { .. }) && e.span.start > start + 1e-9
+        })
+        .map(|e| e.action.id.clone())
+        .collect();
+    let mut out = clip.clone();
+    for a in &mut out.actions {
+        if later.contains(&a.id) {
+            a.disabled = true;
+        }
+    }
+    out
+}
+
 /// 算出段落裡每個「碰到就停」動作的停點時間。
 pub fn resolve_stops<K: GeometryKernel>(
     doc: &Doc,
@@ -99,6 +130,7 @@ pub fn resolve_stops<K: GeometryKernel>(
         .iter()
         .map(|f| flat_target(&scene, f))
         .collect();
+    let keys = occurrences(&owners);
     let todo = pending(&out.clip);
     if let Some(ctl) = &opts.control {
         ctl.total.store(todo.len(), Ordering::Relaxed);
@@ -109,7 +141,18 @@ pub fn resolve_stops<K: GeometryKernel>(
             .iter()
             .map(|o| p.targets.iter().any(|t| scene.is_ancestor_or_self(t, o)))
             .collect();
-        let hit = first_hit(doc, &scene, &out.clip, &solids, &moved, &p, opts, &mut out.undetermined);
+        let search = without_later_physics(&out.clip, p.start);
+        let hit = first_hit(
+            doc,
+            &scene,
+            &search,
+            &solids,
+            &keys,
+            &moved,
+            &p,
+            opts,
+            &mut out.undetermined,
+        );
         if opts.control.as_ref().is_some_and(|c| c.cancelled()) {
             out.cancelled = true;
             break;
@@ -133,6 +176,7 @@ fn first_hit(
     scene: &AnimScene,
     clip: &AnimClip,
     solids: &[Solid],
+    keys: &[(AnimTarget, usize)],
     moved: &[bool],
     p: &Pending,
     opts: &CollisionOptions,
@@ -187,6 +231,8 @@ fn first_hit(
                         b_name: b.name.clone(),
                         time: c.time,
                         point: c.point,
+                        mover: keys[i].clone(),
+                        other: keys[j].clone(),
                     });
                 }
                 Ok(_) => {}

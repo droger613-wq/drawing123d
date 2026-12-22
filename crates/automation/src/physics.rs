@@ -40,7 +40,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod handoff;
+mod takeover;
 use handoff::{HandoffInfo, apply_handoff, posed_map};
+pub use takeover::Takeover;
 
 #[derive(Clone, Default)]
 pub struct PhysicsOptions {
@@ -67,6 +69,8 @@ pub struct PhysicsOutcome {
     pub clip: AnimClip,
     /// 實際使用的設定（engine 已填引擎版本）。
     pub setup: PhysicsSetup,
+    /// 有值＝模擬從接觸時刻接手；加入段落時要接在那一刻。
+    pub takeover: Option<Takeover>,
 }
 
 impl Api {
@@ -319,7 +323,12 @@ pub fn simulate_doc<K: GeometryKernel>(
     let (mut metas, mut bodies, mut warnings) =
         build_bodies(kernel, &scene, &flats, &setup, opts)?;
 
-    let handoff = apply_handoff(doc, &scene, &setup, &mut metas, &mut bodies, opts)?;
+    // 段落末尾有「碰到就停」的接觸時，從碰到那一刻接手，否則接段落末姿態。
+    let takeover = takeover::plan(doc, kernel, opts)?;
+    let handoff = match &takeover {
+        Some(t) => Some(takeover::apply(doc, &scene, t, &mut metas, &mut bodies)),
+        None => apply_handoff(doc, &scene, &setup, &mut metas, &mut bodies, opts)?,
+    };
 
     kinematic_tracks(doc, &scene, &setup, &metas, &mut bodies)?;
 
@@ -363,6 +372,7 @@ pub fn simulate_doc<K: GeometryKernel>(
         report,
         clip,
         setup,
+        takeover,
     })
 }
 
@@ -1146,5 +1156,58 @@ mod tests {
             loaded.session.doc.anim_clips[0].actions[0].kind,
             ActionKind::Sampled { .. }
         ));
+    }
+
+    #[test]
+    fn stop_on_touch_hands_over_to_physics_at_contact() {
+        // 方塊 1 秒走 60 mm、球在 31 mm 外：約 0.52 秒碰到，方塊停住，
+        // 球從那一刻帶著撞擊速度往 +X 走。
+        let (mut api, mut doc, _file) = doc_with(
+            "physics-takeover",
+            &[
+                json!({"op":"add_prim","kind":"box","params":{"w":20,"d":20,"h":20},"pos":[69,58,0],"as":"box"}),
+                json!({"op":"add_prim","kind":"sphere","params":{"r":10},"pos":[120,60,10],"as":"ball"}),
+                json!({"op":"anim_clip_add","name":"動畫 1","as":"c"}),
+                json!({"op":"anim_action_add","clip_id":"$c","targets":[{"id":"$box"}],
+                    "motion":{"type":"move","delta":[60,0,0]},"duration":1.0}),
+            ],
+        );
+        doc.anim_clips[0].actions[0].stop = Some(Default::default());
+        let mut setup = setup_for(&doc, &[BodyKind::Fixed, BodyKind::WakeOnHit]);
+        setup.duration = 1.0;
+        let out = simulate_doc(
+            &doc,
+            &mut api.kernel,
+            &PhysicsOptions {
+                setup: Some(setup),
+                handoff_clip: Some(doc.anim_clips[0].id.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let t = out.takeover.as_ref().expect("應從接觸時刻接手").time;
+        assert!(t > 0.4 && t < 0.65, "t={t}");
+        let x = |i: usize| {
+            out.report["final_poses"][i]["translation"][0]
+                .as_f64()
+                .unwrap()
+        };
+        assert!(x(0) < 105.0, "方塊停在接觸處，不再往前推 x={}", x(0));
+        assert!(x(1) > 130.0, "球帶著撞擊速度離開 x={}", x(1));
+
+        // 接進段落後停點仍找得到（球跑掉不影響方塊停下）。
+        let mut clip = out.takeover.as_ref().unwrap().clip.clone();
+        let mut physics = out.clip.actions[0].clone();
+        out.takeover.as_ref().unwrap().place(&clip, &mut physics);
+        clip.actions.push(physics);
+        let again = crate::collision::resolve_stops(
+            &doc,
+            &mut api.kernel,
+            &clip,
+            &Default::default(),
+        )
+        .unwrap();
+        let at = again.clip.actions[0].stop.and_then(|s| s.at).unwrap();
+        assert!((at - t).abs() < 0.02, "at={at} t={t}");
     }
 }

@@ -505,6 +505,20 @@ impl AnimCtx<'_> {
                 Some(mut clip) => {
                     clip_name = clip.name.clone();
                     let clip_id = clip.id.clone();
+                    // 從接觸時刻接手：模擬期間段落沒被改過才套用停點時間。
+                    let bare = |c: &AnimClip| {
+                        let mut c = c.clone();
+                        geom::anim::touch::clear_stop_times(&mut c);
+                        c.actions
+                    };
+                    let takeover = outcome
+                        .takeover
+                        .as_ref()
+                        .filter(|t| bare(&t.clip) == bare(&clip));
+                    if let Some(t) = takeover {
+                        clip = t.clip.clone();
+                    }
+                    let before = clip.clone();
                     for mut a in outcome.clip.actions {
                         // 動作 id 唯一化，避免重複加入時撞名。
                         let base = a.id.clone();
@@ -513,8 +527,13 @@ impl AnimCtx<'_> {
                             a.id = format!("{base}-{n}");
                             n += 1;
                         }
-                        a.start = geom::anim::StartRule::AfterPrevious;
-                        a.delay = 0.0;
+                        match takeover {
+                            Some(t) => t.place(&before, &mut a),
+                            None => {
+                                a.start = geom::anim::StartRule::AfterPrevious;
+                                a.delay = 0.0;
+                            }
+                        }
                         clip.actions.push(a);
                     }
                     clip.play.stop_at = None;
