@@ -72,7 +72,7 @@ fn run_compute_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> Worker
             t,
             color,
         } => {
-            let result = kernel.mesh(&geom);
+            let result = kernel_api::strict_boolean_mesh(kernel, op, &geom);
             WorkerDone::OcctBoolean {
                 request_id,
                 op,
@@ -119,7 +119,7 @@ fn verify_geoms_task(
     let mut out = Vec::with_capacity(geoms.len());
     let mut err = None;
     for g in &geoms {
-        match kernel.mesh(g) {
+        match kernel_api::verified_mesh(kernel, g) {
             Ok(m) => out.push((geom_key(g), m.mesh)),
             Err(e) => {
                 err = Some(e);
