@@ -37,18 +37,18 @@ pub use paths::Paths;
 
 use drawing123d_engine::direct::OcctManifoldKernel;
 
-/// 幾何核心的實作型別，供 `run` 等模組使用。
+/// 幾何核心的實作型別：本 crate 只在這裡指定具體型別，換核心只改這行。
 pub type Kernel = OcctManifoldKernel;
 
 pub struct Api {
-    pub kernel: OcctManifoldKernel,
+    pub kernel: Kernel,
     pub paths: Paths,
 }
 
 impl Api {
     pub fn new(paths: Paths) -> Self {
         Self {
-            kernel: OcctManifoldKernel::new(),
+            kernel: Kernel::new(),
             paths,
         }
     }

@@ -28,6 +28,11 @@ pub trait GeometryKernel: Send {
     fn mesh_boolean(&mut self, op: BoolOp, groups: &[Vec<([f64; 16], Geom)>]) -> Result<MeshBoolResult, String>;
     fn mesh_repair(&mut self, mesh: &WeldedMesh) -> Result<MeshBoolResult, String>;
     fn mesh_to_step(&mut self, mesh: &WeldedMesh, mode: u32) -> Result<MeshToStepResult, String>;
+    /// 帶曲面分區提示的網格轉實體，回傳（結果, 保留為其他曲面的數量）。
+    /// 沒有提示能力的核心用預設實作（等同 [`mesh_to_step`](Self::mesh_to_step)）。
+    fn mesh_to_step_hinted(&mut self, mesh: &WeldedMesh, mode: u32) -> Result<(MeshToStepResult, u32), String> {
+        self.mesh_to_step(mesh, mode).map(|r| (r, 0))
+    }
     /// 依特徵辨識結果重建實體並套用矩陣，回傳 STEP 文字（kind 與資料格式見 `d123_rebuild`）。
     fn rebuild_to_step(&mut self, kind: u32, data: &[f64], matrix: &[f64; 16]) -> Result<String, String>;
     fn export_step(&mut self, items: &[([f64; 16], Geom)]) -> Result<Vec<u8>, String>;
