@@ -391,7 +391,7 @@ impl App {
                 "tool.ctx_material.tip",
                 run(Act::Material),
             )
-            .active(self.mat_picker.open),
+            .active(self.mat.picker.open),
         ));
         v.push(Some(item(
             "export",

@@ -15,15 +15,15 @@ impl App {
     pub(crate) fn material_window_block(&mut self, ctx: &egui::Context) {
         // 浮動材質與顏色視窗
         // 語系改變時重建材質名稱表（與 inspector 各自一份，只在語系不同時重建）
-        if self.mat_names_lang != self.i18n.current_lang() {
-            self.mat_names = inspector::material_names(&self.i18n);
-            self.mat_names_lang = self.i18n.current_lang().to_owned();
+        if self.mat.names_lang != self.i18n.current_lang() {
+            self.mat.names = inspector::material_names(&self.i18n);
+            self.mat.names_lang = self.i18n.current_lang().to_owned();
         }
         // 材質視窗文字每幀由 i18n 借出（&str，不配置字串）
         // 個人材質庫顯示在材質球清單的「預設」下方（0.31.0）
-        if self.mat_picker.open {
+        if self.mat.picker.open {
             self.ensure_material_library();
-            self.mat_picker.library = self.material_library_items(&ctx);
+            self.mat.picker.library = self.material_library_items(&ctx);
         }
         let mat_texts = MaterialTexts {
             window_title: self.i18n.t("dialog.material.title"),
@@ -79,20 +79,20 @@ impl App {
             .collect();
         match material_window_ui(
             &ctx,
-            &mut self.mat_picker,
+            &mut self.mat.picker,
             !self.session.selection.is_empty(),
             &mat_texts,
-            &self.mat_names,
+            &self.mat.names,
             &custom_items,
             &builtin_items,
         ) {
             MaterialPickerAction::Preview { mat, color } => {
                 if !self.session.selection.is_empty() {
-                    self.mat_live_preview = Some((self.session.selection.clone(), mat, color));
+                    self.mat.live_preview = Some((self.session.selection.clone(), mat, color));
                 }
             }
             MaterialPickerAction::Commit { mat, color } => {
-                self.mat_live_preview = None;
+                self.mat.live_preview = None;
                 if !self.session.selection.is_empty() {
                     let ids = self.session.selection.clone();
                     self.exec(Command::SetMaterial {
@@ -103,23 +103,23 @@ impl App {
                 }
             }
             MaterialPickerAction::DeleteCustom { id } => {
-                self.mat_live_preview = None;
+                self.mat.live_preview = None;
                 self.exec(Command::DeleteCustomMaterial { id });
             }
             MaterialPickerAction::ApplyBuiltin { builtin_id } => {
-                self.mat_live_preview = None;
+                self.mat.live_preview = None;
                 self.apply_builtin_texture(&builtin_id);
             }
             MaterialPickerAction::OpenLibrary => {
-                self.mat_live_preview = None;
-                self.matlib.open = true;
+                self.mat.live_preview = None;
+                self.mat.library.open = true;
             }
             MaterialPickerAction::ApplyLibrary { id } => {
-                self.mat_live_preview = None;
+                self.mat.live_preview = None;
                 self.apply_library_material(&id, true);
             }
             MaterialPickerAction::ImportMaterial => {
-                self.mat_live_preview = None;
+                self.mat.live_preview = None;
                 self.pick_material_import_files();
             }
             MaterialPickerAction::EditCustom {
