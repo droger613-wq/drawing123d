@@ -200,6 +200,7 @@ pub(crate) enum ArrangeExit {
     SubmitNurbs(Command),
     /// 新增帶圖元的草圖並進入編輯（剖面重建）。
     CreateSketch { t: geom::Transform, entities: Vec<geom::SketchEntity>, now_sec: f64 },
+    CreateLoftSketches { sketches: Vec<(geom::Transform, Vec<geom::SketchEntity>)> },
 }
 
 fn v64(v: Vec3) -> [f64; 3] {

@@ -414,6 +414,7 @@ fn is_sketch_command(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::AddSketch { .. } |
+        Command::AddSketches { .. } |
         Command::AddFacePrim { .. } |
         Command::SetSketchEntities { .. } |
         Command::AddConstraint { .. } |

@@ -14,6 +14,7 @@ use ui_kit::num_field_value;
 use viewport::subpick::frame_from_face;
 use viewport_egui::ThickLineSegment;
 
+mod loft;
 #[cfg(test)]
 mod tests;
 
@@ -125,6 +126,8 @@ pub(crate) struct SectionSketch {
     /// `chains` 是哪個平面與位置切出來的。
     cut_at: Option<(Plane, f64)>,
     fitted: Option<Fitted>,
+    /// 多剖面放樣的設定；`loft.on` 時面板改走這條。
+    loft: loft::Loft,
     /// 按了 Enter：下一次畫面板時建立草圖。
     create_requested: bool,
 }
@@ -157,6 +160,7 @@ impl SectionSketch {
             cut_at: None,
             fitted: None,
             create_requested: false,
+            loft: loft::Loft::new(lo, hi),
         };
         out.refresh(false);
         Some(out)
@@ -164,8 +168,12 @@ impl SectionSketch {
 
     /// 草圖平面的世界矩陣；原點在網格中心的投影，進草圖時鏡頭會對著網格。
     fn frame(&self) -> DMat4 {
+        self.frame_at(self.pos[self.plane.axis()])
+    }
+
+    fn frame_at(&self, pos: f64) -> DMat4 {
         let mut origin = (self.lo + self.hi) * 0.5;
-        origin[self.plane.axis()] = self.pos[self.plane.axis()];
+        origin[self.plane.axis()] = pos;
         let mut m = DMat4::from_cols_array(&frame_from_face(Vec3::ZERO, self.plane.normal()));
         m.w_axis = origin.extend(1.0);
         m
@@ -195,6 +203,9 @@ impl SectionSketch {
 
     /// 現在不能建立草圖的原因（翻譯 key）；可以建立時是 `None`。
     pub(crate) fn blocked_key(&self) -> Option<&'static str> {
+        if self.loft.on {
+            return self.loft.blocked_key();
+        }
         match &self.fitted {
             _ if self.chains.is_empty() => Some("panel.mesh.section_no_cut"),
             None => Some("panel.mesh.section_moving"),
@@ -206,11 +217,19 @@ impl SectionSketch {
     /// 平面、位置與容差的輸入，以及目前剖面的結果。`width` 是面板可用寬度。
     pub(crate) fn ui(&mut self, ui: &mut Ui, i18n: &I18n, unit: LengthUnit, width: f32) {
         ui.horizontal(|ui| {
+            ui.radio_value(&mut self.loft.on, false, i18n.t("panel.mesh.loft_single"));
+            ui.radio_value(&mut self.loft.on, true, i18n.t("panel.mesh.loft_multi"));
+        });
+        ui.horizontal(|ui| {
             ui.label(i18n.t("panel.mesh.section_plane"));
             for (plane, label) in PLANES {
                 ui.radio_value(&mut self.plane, plane, i18n.t(label));
             }
         });
+        if self.loft.on {
+            self.loft_ui(ui, i18n, unit, width);
+            return;
+        }
         self.position_row(ui, i18n, unit, width);
         ui.horizontal(|ui| {
             ui.label(i18n.t("panel.mesh.section_tolerance")).on_hover_text(i18n.t("panel.mesh.section_tolerance_tip"));
@@ -281,7 +300,22 @@ impl SectionSketch {
 
     /// 平面外框、切出的折線，以及擬合後的直線（藍）與圓弧、圓（橘）。
     fn overlays(&self, lines: &mut Vec<ThickLineSegment>) {
-        let frame = self.frame();
+        if self.loft.on {
+            self.loft_overlays(lines);
+            return;
+        }
+        let entities = self.fitted.as_ref().map_or(&[][..], |f| &f.entities);
+        self.draw_slice(lines, &self.frame(), &self.chains, entities);
+    }
+
+    /// 一個剖面：平面外框、切出的折線與擬合結果。
+    fn draw_slice(
+        &self,
+        lines: &mut Vec<ThickLineSegment>,
+        frame: &DMat4,
+        chains: &[SectionChain],
+        entities: &[SketchEntity],
+    ) {
         let mut path = |pts: &[[f64; 2]], closed: bool, color: [f32; 4], width_px: f32| {
             let at = |p: &[f64; 2]| frame.transform_point3(DVec3::new(p[0], p[1], 0.0)).as_vec3();
             let mut push = |a: &[f64; 2], b: &[f64; 2]| {
@@ -292,11 +326,11 @@ impl SectionSketch {
                 push(a, b);
             }
         };
-        path(&self.outline(&frame), true, FRAME_LINE, 1.0);
-        for c in &self.chains {
+        path(&self.outline(frame), true, FRAME_LINE, 1.0);
+        for c in chains {
             path(&c.points, c.closed, CUT_LINE, 1.0);
         }
-        for e in self.fitted.iter().flat_map(|f| &f.entities) {
+        for e in entities {
             let color = if matches!(e, SketchEntity::Line { .. }) { FIT_STRAIGHT } else { FIT_ROUND };
             path(&sample_entity(e, 64), false, color, 3.0);
         }
@@ -316,6 +350,10 @@ impl ArrangeCtx<'_> {
         if let Some(key) = s.blocked_key() {
             self.set_err(self.core.i18n.t(key).to_owned());
             return false;
+        }
+        if s.loft.on {
+            self.exits.push(ArrangeExit::CreateLoftSketches { sketches: s.loft_sketches() });
+            return true;
         }
         let entities = s.fitted.as_ref().map(|f| f.entities.clone()).unwrap_or_default();
         self.exits.push(ArrangeExit::CreateSketch { t: doc::mat_to_t(s.frame()), entities, now_sec });

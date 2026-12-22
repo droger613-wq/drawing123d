@@ -170,3 +170,64 @@ fn several_meshes_keep_the_option_disabled() {
     assert!(h.query_by_label("剖面重建一次只能處理一個網格").is_some(), "要說明為什麼不能選");
     assert!(h.query_by_label("建立草圖").is_none());
 }
+
+fn lofting(file: &str) -> SectionSketch {
+    let mut s = section(file, DMat4::IDENTITY);
+    s.loft.on = true;
+    s.refresh_loft(false);
+    s
+}
+
+#[test]
+fn loft_sections_of_a_cylinder_make_a_surface() {
+    let s = lofting("cylinder_r20_h40.stl");
+    assert_eq!(s.blocked_key(), None);
+    let sketches = s.loft_sketches();
+    assert_eq!(sketches.len(), 3);
+    let curves: Vec<_> = sketches
+        .iter()
+        .map(|(t, e)| {
+            let curve = geom::nurbs::NurbsCurveData::from_profile_entities(e).expect("剖面應是封閉輪廓");
+            curve.transformed(&doc::t_to_mat(t).to_cols_array())
+        })
+        .collect();
+    nurbs::loft(&curves).expect("應可放樣");
+}
+
+#[test]
+fn loft_keeps_only_the_outer_contour() {
+    let s = lofting("box_hole_40x40x10_d10.stl");
+    assert_eq!(s.blocked_key(), None);
+    assert!(s.loft.slices.iter().all(|x| x.entities.len() == 4 && x.others == 1));
+}
+
+#[test]
+fn loft_needs_two_different_positions() {
+    let mut s = lofting("cylinder_r20_h40.stl");
+    s.loft.to = s.loft.from;
+    s.refresh_loft(false);
+    assert_eq!(s.blocked_key(), Some("panel.mesh.loft_same"));
+    // 貼著端面的位置切不到
+    s.loft.from = s.lo;
+    s.loft.to = s.hi;
+    s.refresh_loft(false);
+    assert_eq!(s.blocked_key(), Some("panel.mesh.loft_bad_slice"));
+}
+
+#[test]
+fn loft_creates_all_sketches_in_one_step_and_opens_the_loft_tool() {
+    let mut app = App::new();
+    let mesh_id = add_mesh(&mut app, "cylinder_r20_h40.stl");
+    let before = app.doc().to_project_json().unwrap();
+    let mut h = panel(app);
+    click(&mut h, "剖面重建");
+    click(&mut h, "多剖面放樣");
+    click(&mut h, "建立剖面並放樣");
+
+    let app = &mut h.state_mut().0;
+    assert_eq!(app.selection().len(), 3);
+    assert!(matches!(app.arrange, Some(Arrange::Nurbs(_))), "應開啟放樣工具");
+    assert!(app.doc().find(&mesh_id).is_some(), "原網格要保留");
+    app.exec(Command::Undo);
+    assert_eq!(app.doc().to_project_json().unwrap(), before, "一次復原移除全部草圖");
+}

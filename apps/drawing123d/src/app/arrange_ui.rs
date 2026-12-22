@@ -16,6 +16,7 @@ use crate::measure_ctrl::MeasureMode;
 use crate::nurbs_ctrl::NurbsKind;
 use crate::pattern_ctrl::PatKind;
 use drawing123d_engine::direct::WorkerTask;
+use session::Command;
 
 // adapter 是唯一能碰 App 欄位的地方：蒸餾 core、借出狀態、
 // 排空出口。入口名稱維持不變，呼叫端不需跟著改。
@@ -98,6 +99,12 @@ impl App {
                     }
                 }
                 ArrangeExit::CreateSketch { t, entities, now_sec } => self.start_sketch_with(t, None, entities, now_sec),
+                ArrangeExit::CreateLoftSketches { sketches } => {
+                    self.exec(Command::AddSketches { sketches });
+                    if !self.status_is_err() {
+                        self.toggle_nurbs(NurbsKind::Loft);
+                    }
+                }
                 ArrangeExit::Enter(tool) => self.enter_arrange(tool),
                 ArrangeExit::ClearHover => {
                     self.hovered_top_id = None;
