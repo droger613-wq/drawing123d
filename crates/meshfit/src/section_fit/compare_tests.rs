@@ -103,7 +103,7 @@ fn compare_on_noisy_shapes() {
         [("圓角矩形", rounded_rect(40.0, 20.0, 5.0), (4, 4, 0), 5.0), ("長孔", slot(), (2, 2, 0), 5.0), ("D形", d_shape(), (1, 1, 0), 10.0)]
     {
         for step in [0.25, 1.0] {
-            for sigma in [0.0, 0.005, 0.02, 0.05, 0.1] {
+            for sigma in [0.0_f64, 0.005, 0.02, 0.05, 0.1] {
                 let tol = (2.0 * sigma).max(0.05);
                 let (mut ok, mut dr) = ([0; 4], [0.0_f64; 4]);
                 for seed in 0..40 {
