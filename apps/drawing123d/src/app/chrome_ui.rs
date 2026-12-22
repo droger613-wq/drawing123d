@@ -92,11 +92,11 @@ impl App {
                     holes_open: self.holes.open,
                     show_exploded: self.show_exploded,
                     anim_open: self.anim.open,
-                    display_mode: self.display_mode,
-                    render_exposure: self.render_exposure,
-                    render_env: self.render_env,
-                    render_ssao: self.render_ssao,
-                    show_grid: self.show_grid,
+                    display_mode: self.view.display_mode,
+                    render_exposure: self.view.render_exposure,
+                    render_env: self.view.render_env,
+                    render_ssao: self.view.render_ssao,
+                    show_grid: self.view.show_grid,
                     pick_filter: self.pick_filter,
                     snap_enabled: self.snap_cfg.enabled,
                     snap_geom: self.snap_cfg.geom_snap,
@@ -122,13 +122,13 @@ impl App {
                 ChromeExit::StartUpdateCheck => self.start_update_check(egui_ctx, true),
                 ChromeExit::FitAll { now } => self.fit_all(now),
                 ChromeExit::ToggleGrid => {
-                    self.show_grid = !self.show_grid;
+                    self.view.show_grid = !self.view.show_grid;
                     // 渲染預覽背景跟著格線：隱藏＝全白，顯示＝環境天空地板
-                    self.render_bg = RenderBackground::effective(
+                    self.view.render_bg = RenderBackground::effective(
                         DisplayMode::RenderPreview,
-                        self.show_grid,
+                        self.view.show_grid,
                     );
-                    crate::save_bg(self.render_bg);
+                    crate::save_bg(self.view.render_bg);
                 }
                 ChromeExit::ToggleSnapEnabled => {
                     self.snap_cfg.enabled = !self.snap_cfg.enabled;
@@ -143,23 +143,23 @@ impl App {
                 }
                 ChromeExit::SetSnapGrid(v) => self.snap_cfg.grid_step_mm = v,
                 ChromeExit::SetSnapAngle(v) => self.snap_cfg.angle_step_deg = v,
-                ChromeExit::SetDisplayMode(mode) => self.display_mode = mode,
+                ChromeExit::SetDisplayMode(mode) => self.view.display_mode = mode,
                 ChromeExit::SetExposure(v) => {
-                    self.render_exposure = v;
+                    self.view.render_exposure = v;
                     crate::save_exposure(v);
                 }
                 ChromeExit::SetRenderEnv(env) => {
-                    self.render_env = env;
+                    self.view.render_env = env;
                     crate::save_env(env);
                 }
                 ChromeExit::SetRenderBg(bg) => {
                     // 背景與格線連動：全白＝隱藏格線，環境＝顯示格線
-                    self.show_grid = !bg.is_white();
-                    self.render_bg = bg;
+                    self.view.show_grid = !bg.is_white();
+                    self.view.render_bg = bg;
                     crate::save_bg(bg);
                 }
                 ChromeExit::SetSsao(on) => {
-                    self.render_ssao = on;
+                    self.view.render_ssao = on;
                     crate::save_ssao(on);
                 }
                 ChromeExit::SetPickFilter(pf) => self.pick_filter = pf,

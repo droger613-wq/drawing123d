@@ -297,12 +297,7 @@ impl App {
             sketch_active: self.sketch_session.is_some(),
             feature_active: self.feature_session.is_some(),
             vp_px: self.vp_px,
-            display_mode: self.display_mode,
-            show_grid: self.show_grid,
-            render_exposure: self.render_exposure,
-            render_env: self.render_env,
-            render_bg: self.render_bg,
-            render_ssao: self.render_ssao,
+            view: self.view,
             save_name_open: self.save_name_dialog.is_some(),
         };
         let mut exits: Vec<AnimCtrlExit> = Vec::new();
@@ -551,12 +546,7 @@ impl App {
     ) -> String {
         crate::anim_frames::frames_job_id_for(
             &self.session.doc,
-            self.display_mode,
-            self.show_grid,
-            self.render_exposure,
-            self.render_env,
-            self.render_bg,
-            self.render_ssao,
+            self.view,
             clip,
             size,
             fps,

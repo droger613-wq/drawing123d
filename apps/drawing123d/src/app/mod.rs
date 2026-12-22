@@ -32,6 +32,7 @@ mod settings;
 mod sketch_toolbar;
 mod state;
 mod update;
+pub(crate) mod view_settings;
 mod viewport_panel;
 mod worker;
 #[cfg(test)]

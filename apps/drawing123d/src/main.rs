@@ -114,16 +114,16 @@ fn main() -> eframe::Result<()> {
                 app.init_default_unit(unit);
             }
             if let Some(exposure) = load_saved_exposure() {
-                app.render_exposure = exposure;
+                app.view.render_exposure = exposure;
             }
             if let Some(env) = load_saved_env() {
-                app.render_env = env;
+                app.view.render_env = env;
             }
             if let Some(bg) = load_saved_bg() {
-                app.render_bg = bg;
+                app.view.render_bg = bg;
             }
             if let Some(ssao) = load_saved_ssao() {
-                app.render_ssao = ssao;
+                app.view.render_ssao = ssao;
             }
             Ok(Box::new(app))
         }),
@@ -187,16 +187,16 @@ fn main() {
                         app.init_default_unit(unit);
                     }
                     if let Some(exposure) = load_saved_exposure() {
-                        app.render_exposure = exposure;
+                        app.view.render_exposure = exposure;
                     }
                     if let Some(env) = load_saved_env() {
-                        app.render_env = env;
+                        app.view.render_env = env;
                     }
                     if let Some(bg) = load_saved_bg() {
-                        app.render_bg = bg;
+                        app.view.render_bg = bg;
                     }
                     if let Some(ssao) = load_saved_ssao() {
-                        app.render_ssao = ssao;
+                        app.view.render_ssao = ssao;
                     }
                     Ok(Box::new(app))
                 }),

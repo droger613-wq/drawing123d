@@ -15,6 +15,7 @@ use eframe::egui;
 use geom::anim::frames::{Fps, FramePlan, FramesManifest, FramesStatus, checksum, job_digest};
 use std::sync::{Arc, Mutex};
 use ui_kit::LIGHT_CAD;
+use crate::app::view_settings::ViewSettings;
 use viewport::Camera;
 use viewport_gpu::{CaptureRequest, CaptureSink};
 
@@ -112,12 +113,7 @@ pub(crate) fn safe_name(name: &str) -> String {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn frames_job_id_for(
     doc: &doc::Doc,
-    display_mode: viewport::DisplayMode,
-    show_grid: bool,
-    render_exposure: f32,
-    render_env: viewport::RenderEnvironment,
-    render_bg: viewport::RenderBackground,
-    render_ssao: bool,
+    view: ViewSettings,
     clip: &geom::anim::AnimClip,
     size: (u32, u32),
     fps: Fps,
@@ -130,12 +126,12 @@ pub(crate) fn frames_job_id_for(
         camera.pos.to_array(),
         camera.target.to_array(),
         camera.fov_deg,
-        display_mode,
-        show_grid,
-        render_exposure,
-        render_env,
-        render_bg,
-        render_ssao,
+        view.display_mode,
+        view.show_grid,
+        view.render_exposure,
+        view.render_env,
+        view.render_bg,
+        view.render_ssao,
         size.0,
         size.1,
         fps.num,
@@ -275,12 +271,7 @@ impl<'a> AnimCtrlCtx<'a> {
     pub(crate) fn frames_job_id(&self, clip: &geom::anim::AnimClip, size: (u32, u32), fps: Fps, camera: &Camera) -> String {
         frames_job_id_for(
             self.doc(),
-            self.core.display_mode,
-            self.core.show_grid,
-            self.core.render_exposure,
-            self.core.render_env,
-            self.core.render_bg,
-            self.core.render_ssao,
+            self.core.view,
             clip,
             size,
             fps,
