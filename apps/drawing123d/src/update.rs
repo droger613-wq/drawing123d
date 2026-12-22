@@ -254,6 +254,15 @@ fn download_asset(info: &ReleaseInfo, tx: &Sender<UpdateEvent>) -> Result<PathBu
     Ok(dest)
 }
 
+/// Linux 更新包裡同時有主程式（drawing123d-版號）與 drawing123d-cli，
+/// 只能挑主程式；`find` 的輸出順序不固定，不能靠 `head -n 1` 碰運氣。
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn find_new_exe_command(work: &str) -> String {
+    format!(
+        "find '{work}' -type f \\( -name 'drawing123d' -o -name 'drawing123d-[0-9]*' \\) | head -n 1"
+    )
+}
+
 /// 啟動外部 helper：等本程式結束後解壓替換並重啟新版。
 /// 失敗時回 Err，呼叫端改開下載檔讓使用者手動安裝，不假裝成功。
 #[cfg(not(target_arch = "wasm32"))]
@@ -276,7 +285,7 @@ fn spawn_install_helper(package: &Path) -> Result<(), String> {
              while (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 300 }}\n\
              if (Test-Path '{work}') {{ Remove-Item '{work}' -Recurse -Force }}\n\
              Expand-Archive -LiteralPath '{pkg}' -DestinationPath '{work}' -Force\n\
-             $newExe = Get-ChildItem '{work}' -Recurse -Filter '*.exe' | Select-Object -First 1\n\
+             $newExe = Get-ChildItem '{work}' -Recurse -Filter '*.exe' | Where-Object {{ $_.BaseName -notlike '*-cli' }} | Select-Object -First 1\n\
              if (-not $newExe) {{ throw 'no exe in package' }}\n\
              Copy-Item (Join-Path $newExe.DirectoryName '*') '{exe_dir}' -Recurse -Force\n\
              Start-Process (Join-Path '{exe_dir}' $newExe.Name)\n",
@@ -351,11 +360,12 @@ fn spawn_install_helper(package: &Path) -> Result<(), String> {
              while kill -0 {pid} 2>/dev/null; do sleep 0.3; done\n\
              rm -rf '{work}' && mkdir -p '{work}'\n\
              tar -xzf '{pkg}' -C '{work}'\n\
-             NEW_EXE=$(find '{work}' -type f -name 'drawing123d*' ! -name '*.tar.gz' | head -n 1)\n\
+             NEW_EXE=$({find})\n\
              [ -n \"$NEW_EXE\" ] || exit 1\n\
              cp -R \"$(dirname \"$NEW_EXE\")\"/. '{exe_dir}/'\n\
              chmod +x '{exe_dir}/'\"$(basename \"$NEW_EXE\")\"\n\
              nohup '{exe_dir}/'\"$(basename \"$NEW_EXE\")\" >/dev/null 2>&1 &\n",
+            find = find_new_exe_command(&work.display().to_string()),
             work = work.display(),
             pkg = package.display(),
             exe_dir = exe_dir.display(),
@@ -721,5 +731,25 @@ mod tests {
         assert_eq!(info.version, "0.33.8");
         assert!(parse_release_json(json, "0.33.8").unwrap().is_none());
         assert!(parse_release_json("{}", "0.33.6").is_err());
+    }
+
+    /// 迴歸：更新包裡的 CLI 不可被當成主程式安裝啟動。
+    #[cfg(unix)]
+    #[test]
+    fn new_exe_search_skips_cli() {
+        let root = std::env::temp_dir().join(format!("d123-findexe-{}", std::process::id()));
+        let pkg = root.join("drawing123d-9.9.9-linux-x86_64");
+        std::fs::create_dir_all(&pkg).unwrap();
+        for name in ["drawing123d-cli", "drawing123d-9.9.9", "THIRD_PARTY_NOTICES.md"] {
+            std::fs::write(pkg.join(name), "x").unwrap();
+        }
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(find_new_exe_command(&root.display().to_string()))
+            .output()
+            .unwrap();
+        let found = String::from_utf8(out.stdout).unwrap();
+        assert!(found.trim_end().ends_with("/drawing123d-9.9.9"), "{found}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
