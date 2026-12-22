@@ -2711,7 +2711,7 @@ tip = "Record, play and edit animations: move and rotate objects as usual to rec
 
 [panel.anim]
 physics = "Physics simulation"
-physics_hint = "Set objects to fixed, dynamic, or wake on hit. Dynamic objects fall under gravity and bounce on contact; wake-on-hit objects stay put until a dynamic object or a pusher from the previous clip hits them, then gravity and bounce take over. Both can have a custom bounce direction and bounce speed. The ground is on by default (height 0 = base grid) so objects do not fall below it; turn it off or change its height below. Preview is not saved; bake to an animation clip to replay and export."
+physics_hint = "Set objects to fixed, dynamic, or wake on hit. Dynamic objects fall under gravity and bounce on contact; wake-on-hit objects stay put until a dynamic object or a pusher from the previous clip hits them, then gravity and bounce take over. Both can have a custom bounce direction and bounce speed. The ground is on by default (height 0 = base grid) so objects do not fall below it; turn it off or change its height below. Preview is not saved; use Add to clip to replay and export."
 physics_duration = "Simulation time"
 physics_gravity = "Gravity"
 physics_restitution = "Restitution"
@@ -2727,7 +2727,8 @@ physics_bounce_clear = "Clear direction"
 physics_bounce_hint = "Drag the rings in the view to aim the arrow; release to apply. On wake or ground hit the object launches along this direction at the bounce speed (0 keeps the impact speed). Without a direction, objects bounce along the contact surface."
 physics_bounce_ring_hint = "Drag a ring to set the bounce direction"
 physics_preview = "Simulate preview"
-physics_bake = "Bake to animation"
+physics_new_clip = "New clip"
+physics_new_clip_tip = "Simulate from the rest pose and save as a new clip (not appended to the current clip, and no existing clip is overwritten), so you can compare settings"
 physics_append = "Add to clip"
 physics_append_tip = "Append the simulation to the end of the current clip; the simulation starts at the current clip's end pose and fixed objects moving at its end keep pushing. Creates a clip if none exists"
 physics_running = "Simulating…"

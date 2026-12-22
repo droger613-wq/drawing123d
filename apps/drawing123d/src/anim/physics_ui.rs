@@ -3,7 +3,7 @@
 
 use super::{AnimCtx, rotate_around_axis, seg_dist};
 use eframe::egui::{self, Color32, RichText, Ui};
-use geom::anim::AnimTarget;
+use geom::anim::{AnimClip, AnimTarget};
 use geom::physics::{BodyKind, BodySetup};
 use session::Command;
 use ui_kit::{LIGHT_CAD, num_field_value};
@@ -286,7 +286,7 @@ impl AnimCtx<'_> {
         }
     }
 
-    /// 預覽/烘焙/加入段落按鈕與進度列；回傳啟動模式（0/1/2）。
+    /// 預覽／加入段落按鈕與進度列；回傳啟動模式（0＝預覽、1＝加入段落）。
     fn physics_run_ui(&mut self, ui: &mut Ui) -> Option<u8> {
         // 預覽／烘焙與進度。
         let running = self.state.physics_job.is_some();
@@ -329,17 +329,8 @@ impl AnimCtx<'_> {
             {
                 start = Some(0);
             }
-            if ui
-                .add_enabled(
-                    !running,
-                    egui::Button::new(self.tr("panel.anim.physics_bake")),
-                )
-                .clicked()
-            {
-                start = Some(1);
-            }
-            // 「加入段落」：模擬結果接在目前段落最後（仿爆炸圖）；
-            // 還沒有段落時等同烘焙成新段落。
+            // 「加入段落」：預設接在目前段落最後（仿爆炸圖）；勾「另開新段落」
+            // 則從靜止姿態起跑、另存一段。還沒有段落時兩者相同。
             if ui
                 .add_enabled(
                     !running,
@@ -348,8 +339,11 @@ impl AnimCtx<'_> {
                 .on_hover_text(self.tr("panel.anim.physics_append_tip"))
                 .clicked()
             {
-                start = Some(2);
+                start = Some(1);
             }
+            let (label, tip) = (self.tr("panel.anim.physics_new_clip"), self.tr("panel.anim.physics_new_clip_tip"));
+            ui.add_enabled(!running, egui::Checkbox::new(&mut self.state.physics_new_clip, label))
+                .on_hover_text(tip);
         });
         if let Some(lines) = &self.state.physics_lines {
             for line in lines {
@@ -430,18 +424,19 @@ impl AnimCtx<'_> {
         }
         let ctl = std::sync::Arc::new(automation::collision::Control::default());
         self.state.physics_ctl = Some(ctl.clone());
+        let new_clip = self.state.physics_new_clip;
         self.state.physics_bake_pending = mode != 0;
-        self.state.physics_append_pending = mode == 2;
+        // 啟動當下就定案，模擬中再切勾選框不影響這次結果。
+        self.state.physics_append_pending = !new_clip;
         let opts = automation::physics::PhysicsOptions {
             setup: Some(setup),
             duration: None,
             // 密度不顯示欄位，固定預設 1000 kg/m³（只補缺密度者）。
             density: Some(1000.0),
             clip_name: Some(self.tr("panel.anim.physics").to_owned()),
-            // 預覽／加入段落接目前段落末姿態起跑，前段移動中的固定
-            // 物件延續推擠（碰撞後動態才接得住前段的碰撞）；烘焙成
-            // 獨立段落則從靜止姿態起跑。
-            handoff_clip: if mode == 1 {
+            // 接目前段落末姿態起跑，前段移動中的固定物件延續推擠（碰撞後
+            // 動態才接得住前段的碰撞）；另開新段落則從靜止姿態起跑。
+            handoff_clip: if new_clip {
                 None
             } else {
                 self.anim_clip().map(|c| c.id)
@@ -477,19 +472,10 @@ impl AnimCtx<'_> {
     // 不保留物理引擎的即時狀態。
     fn anim_physics_apply(&mut self, outcome: automation::physics::PhysicsOutcome) {
         let mut lines = Vec::new();
-        if outcome.report["cancelled"].as_bool() == Some(true) {
+        let cancelled = outcome.report["cancelled"].as_bool() == Some(true);
+        if cancelled {
             lines.push(self.tr("panel.anim.physics_cancelled").to_owned());
         }
-        lines.push(self.tr_args(
-            "panel.anim.physics_done",
-            &[
-                (
-                    "steps",
-                    &outcome.report["steps"].as_u64().unwrap_or(0).to_string(),
-                ),
-                ("name", &outcome.clip.name),
-            ],
-        ));
         if let Some(warnings) = outcome.report["warnings"].as_array() {
             for w in warnings {
                 if let Some(w) = w.as_str() {
@@ -497,7 +483,8 @@ impl AnimCtx<'_> {
                 }
             }
         }
-        self.state.physics_lines = Some(lines);
+        let steps = outcome.report["steps"].as_u64().unwrap_or(0).to_string();
+        let mut clip_name = outcome.clip.name.clone();
         self.state.t = 0.0;
         self.state.set_clock(0.0);
         self.state.previewing = true;
@@ -516,6 +503,7 @@ impl AnimCtx<'_> {
             };
             match current {
                 Some(mut clip) => {
+                    clip_name = clip.name.clone();
                     let clip_id = clip.id.clone();
                     for mut a in outcome.clip.actions {
                         // 動作 id 唯一化，避免重複加入時撞名。
@@ -534,8 +522,12 @@ impl AnimCtx<'_> {
                     self.state.clip = Some(clip_id);
                 }
                 None => {
-                    let clip_id = outcome.clip.id.clone();
-                    self.queue_exec(Command::UpsertAnimClip { clip: outcome.clip });
+                    // 模擬固定用同一個段落名稱，同名會沿用 id 而蓋掉舊段落。
+                    let mut new_clip = outcome.clip;
+                    make_distinct(&mut new_clip, &self.doc().anim_clips);
+                    clip_name = new_clip.name.clone();
+                    let clip_id = new_clip.id.clone();
+                    self.queue_exec(Command::UpsertAnimClip { clip: new_clip });
                     self.state.clip = Some(clip_id);
                 }
             }
@@ -543,6 +535,11 @@ impl AnimCtx<'_> {
         } else {
             self.state.physics_preview = Some(outcome.clip);
         }
+        // 完成訊息放在最前面，警告接在後面。
+        let done = self.tr_args("panel.anim.physics_done", &[("steps", &steps), ("name", &clip_name)]);
+        let at = usize::from(cancelled);
+        lines.insert(at, done);
+        self.state.physics_lines = Some(lines);
     }
 
     /// 反彈方向箭頭 overlay（0.38.0，比照爆炸圖箭頭的簡化版）：面板點
@@ -798,4 +795,39 @@ fn normalize_dir(d: [f64; 3]) -> [f64; 3] {
         } else {
             [0.0, 0.0, 1.0]
         }
+}
+
+/// 新段落與既有段落撞名（或撞 id）時加上序號，讓它另存而不是覆蓋。
+fn make_distinct(clip: &mut AnimClip, existing: &[AnimClip]) {
+    let taken = |name: &str, id: &str| existing.iter().any(|c| c.name == name || c.id == id);
+    if !taken(&clip.name, &clip.id) {
+        return;
+    }
+    let (name, id) = (clip.name.clone(), clip.id.clone());
+    let mut n = 2;
+    while taken(&format!("{name} {n}"), &format!("{id}-{n}")) {
+        n += 1;
+    }
+    clip.name = format!("{name} {n}");
+    clip.id = format!("{id}-{n}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clip(id: &str, name: &str) -> AnimClip {
+        serde_json::from_value(serde_json::json!({ "id": id, "name": name, "actions": [] })).unwrap()
+    }
+
+    #[test]
+    fn new_physics_clip_never_overwrites_an_existing_one() {
+        let existing = [clip("physics-1", "物理模擬"), clip("physics-1-2", "物理模擬 2")];
+        let mut c = clip("physics-1", "物理模擬");
+        make_distinct(&mut c, &existing);
+        assert_eq!((c.id.as_str(), c.name.as_str()), ("physics-1-3", "物理模擬 3"));
+        let mut fresh = clip("physics-5", "其他");
+        make_distinct(&mut fresh, &existing);
+        assert_eq!((fresh.id.as_str(), fresh.name.as_str()), ("physics-5", "其他"));
+    }
 }
