@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use ui_kit::material_ui::{MaterialNames, MaterialPickerState};
 use viewport::snap::SnapConfig;
+use super::import_export_state::ImportExportState;
 use super::view_settings::ViewSettings;
 use viewport::Camera;
 use crate::ai_panel;
@@ -234,6 +235,8 @@ pub(crate) struct App {
     pub(crate) camera: Camera,
     /// 顯示模式、格線與渲染預覽參數（見 view_settings.rs）。
     pub(crate) view: ViewSettings,
+    /// 匯入／匯出的對話框與單位選擇（見 import_export_state.rs）。
+    pub(crate) io: ImportExportState,
     pub(super) status: String,
     pub(super) status_err: bool,
     pub(crate) current_file: Option<PathBuf>,
@@ -255,8 +258,6 @@ pub(crate) struct App {
     pub(super) holes: holes::HoleState,
     /// 共用孔 UI 狀態（零件庫草圖外型、待挖工具、擷取對話框）
     pub(super) shared: shared_holes::SharedHoleState,
-    /// 一般 STEP 匯入解析中（與組裝 pending 互斥，避免結果分流錯置）
-    pub(crate) step_parsing: bool,
     pub(super) svg_dialog: Option<import2d_ctrl::Svg2dDialog>,
     pub(super) fit_sketch_box: Option<geom::BBox>,
     /// 爆炸圖視窗（滑桿＋場景物件樹與屬性）是否開著
@@ -312,14 +313,6 @@ pub(crate) struct App {
     /// 新文件的預設顯示單位（0.26.0）：狀態列切換單位時同步更新並持久化；
     /// 已開啟文件以其 `doc.display_unit` 為準，不受此值影響。
     pub(super) default_unit: LengthUnit,
-    /// 匯入/匯出單位對話框（選檔前先選單位，桌面與 WASM 共用）。
-    pub(crate) unit_dialog: Option<UnitDialog>,
-    /// STEP 匯入分流對話框（一般／組裝）。
-    pub(crate) step_import_dialog: Option<StepImportDialog>,
-    /// WASM 統一匯出的格式選擇對話框（桌面版在存檔對話框下拉選）；
-    /// 值為目前選的格式，同時記住上次選擇。
-    pub(crate) export_format_dialog: Option<ExportKind>,
-    pub(crate) last_export_kind: ExportKind,
     /// 動畫 GLB／HTML 匯出對話框（選段落、播放器語言）。
     pub(crate) anim_export_dialog: Option<anim_export_ui::AnimExportDialog>,
     /// PNG 連續圖輸出的設定對話框與進行中的工作（0.32.0）。
@@ -327,9 +320,6 @@ pub(crate) struct App {
     pub(crate) frames_job: Option<anim_frames::FramesJob>,
     /// 上一幀視口的實際像素尺寸（連續圖預設尺寸）。
     pub(crate) vp_px: (u32, u32),
-    /// 上次選的 STL 匯入假設單位／匯出單位（預設 mm；拖放匯入也用假設單位）。
-    pub(super) stl_import_unit: LengthUnit,
-    pub(super) stl_export_unit: LengthUnit,
     /// 單位切換計數：各面板 buffer 同步條件納入此值，切換後強制重填顯示字串，
     /// 避免舊數值被新單位誤讀。
     pub(super) unit_rev: u64,
@@ -358,6 +348,7 @@ impl App {
             uploaded_gpu: HashSet::new(),
             camera: Camera::default(),
             view: ViewSettings::default(),
+            io: ImportExportState::default(),
             status: i18n.t("msg.status.ready_engine").to_owned(),
             status_err: false,
             current_file: None,
@@ -372,7 +363,6 @@ impl App {
             parts: Default::default(),
             holes: Default::default(),
             shared: Default::default(),
-            step_parsing: false,
             svg_dialog: None,
             fit_sketch_box: None,
             show_exploded: false,
@@ -412,16 +402,10 @@ impl App {
             annotation_prefs: Default::default(),
             i18n,
             default_unit: LengthUnit::Mm,
-            unit_dialog: None,
-            step_import_dialog: None,
-            export_format_dialog: None,
             anim_export_dialog: None,
             frames_dialog: None,
             frames_job: None,
             vp_px: (0, 0),
-            last_export_kind: ExportKind::Stl,
-            stl_import_unit: LengthUnit::Mm,
-            stl_export_unit: LengthUnit::Mm,
             unit_rev: 0,
             ai: ai_panel::AiState::default(),
             modeling: modeling_ui::ModelingState::default(),

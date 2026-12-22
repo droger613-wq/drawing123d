@@ -149,9 +149,9 @@ impl App {
                     help_open: self.chrome.help_open,
                     nav_open: self.chrome.nav.is_some(),
                     modal_dialog_open: self.svg_dialog.is_some()
-                        || self.unit_dialog.is_some()
-                        || self.step_import_dialog.is_some()
-                        || self.export_format_dialog.is_some()
+                        || self.io.unit_dialog.is_some()
+                        || self.io.step_import_dialog.is_some()
+                        || self.io.export_format_dialog.is_some()
                         || self.chrome.shot_dialog_open(),
                     place_label_key: self.panels.place.as_ref().map(|p| p.kind.label_key()),
                     scale_open,
