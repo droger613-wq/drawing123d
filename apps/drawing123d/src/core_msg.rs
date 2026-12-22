@@ -439,6 +439,7 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["寫入 ", " 失敗：", ""], "err.core_engine.write_2d"),
     // I18N-08：布林運算、形體計算失敗
     (&["網格運算失敗（", "）"], "err.core_engine.mesh_bool_failed"),
+    (&["幾何核心發生內部錯誤：", ""], "err.core_engine.worker_panic"),
     // I18N-08：網格轉實體（有機模型）
     (&["平滑曲面有 ", " 個面無法網格化"], "err.core_engine.smooth_bad_faces"),
     (&["平滑曲面讀回後有 ", " 個實體"], "err.core_engine.smooth_solids"),
@@ -622,6 +623,7 @@ mod tests {
         include_str!("../../../crates/geom/src/dx123/read.rs"),
         include_str!("../../../crates/geom/src/dx123/zip.rs"),
         include_str!("../../../crates/engine/src/direct.rs"),
+        include_str!("../../../crates/engine/src/worker_guard.rs"),
         include_str!("../../../crates/engine/src/lib.rs"),
         include_str!("../../../crates/engine/src/mesh_bool.rs"),
         include_str!("../../../crates/engine/src/mesh_convert.rs"),

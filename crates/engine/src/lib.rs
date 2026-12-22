@@ -9,6 +9,8 @@ mod mesh_bool;
 pub mod mesh_convert;
 mod mesh_hint;
 mod wire;
+#[cfg(not(target_arch = "wasm32"))]
+mod worker_guard;
 
 use cadrum::d123::Shape;
 use std::collections::HashMap;
