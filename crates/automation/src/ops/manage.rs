@@ -1,7 +1,7 @@
 //! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
 
 use super::{
-    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, modeling, require_any,
+    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, modeling, section, require_any,
     require_top, run_checked, shared_holes, sketch, Op,
 };
 use crate::{ApiError, Code, Kernel, Paths};
@@ -62,6 +62,7 @@ fn is_create_feature_op(op: &Op) -> bool {
         Op::Import { .. } | Op::ConvertMesh { .. } | Op::Boolean { .. } | Op::Pattern { .. } |
         Op::Align { .. } | Op::Fillet { .. } | Op::Chamfer { .. } | Op::Shell { .. } |
         Op::MeshDecimate { .. } | Op::MeshShell { .. } | Op::MeshBevel { .. } | Op::MeshSubsurf { .. } |
+        Op::MeshSection { .. } |
         Op::FaceExtrude { .. }
     )
 }
@@ -262,6 +263,12 @@ fn apply_create_feature(session: &mut Session, kernel: &mut Kernel, paths: &Path
         }
         Op::MeshBevel { id, width } => modeling::mesh_bevel(session, kernel, id, *width),
         Op::MeshSubsurf { id, levels } => modeling::mesh_subsurf(session, kernel, id, *levels),
+        Op::MeshSection { id, plane, normal, point, at, to, count, tolerance, spline } => {
+            let (plane, normal, point) = (plane.as_deref(), *normal, *point);
+            let (at, to, count, tolerance, spline) = (*at, *to, *count, *tolerance, *spline);
+            let s = section::Section { id, plane, normal, point, at, to, count, tolerance, spline };
+            section::mesh_section(session, kernel, &s)
+        }
         Op::FaceExtrude { id, face, dist, draft_deg, mode } => {
             feature::face_extrude(session, kernel, id, face, *dist, *draft_deg, *mode)
         }

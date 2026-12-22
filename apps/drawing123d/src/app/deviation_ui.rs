@@ -1,6 +1,6 @@
 //! 偏差熱力圖接到 App：讀選取與顯示網格、需要時重算、開視窗。
 
-use crate::deviation::{compare, Deviation, DeviationError};
+use viewport::deviation::{compare, Deviation, DeviationError};
 use crate::deviation_ui::Shown;
 use doc::SceneNode;
 use geom::{decode_mesh_b64, geom_key, Geom};

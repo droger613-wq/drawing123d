@@ -107,6 +107,8 @@ fn query_command() -> Command {
                 .allow_negative_numbers(true)
                 .help("姿態的時間（秒）：回傳每個受控物件的局部與世界位置、角度、縮放"),
         )
+        .arg(Arg::new("deviation").long("deviation").value_name("網格ID").help("比對 --id 的實體與這個原網格差多少（偏差比例、平均、最大與漏做距離）"))
+        .arg(num_arg("tolerance", "tolerance", "偏差比例用的容差 mm，預設 0.1"))
 }
 
 fn export_command() -> Command {

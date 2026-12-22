@@ -245,6 +245,8 @@ pub fn tools_list() -> Value {
                 "anim": b("List animation clips, each action's time span and diagnostics instead of measuring solids"),
                 "clip": s("Animation clip id; with t, return every animated object's local and world pose at that time"),
                 "t": { "type": "number", "description": "Time in seconds for the clip pose" },
+                "deviation": s("Id of the original mesh: report how far the solids in ids are from it"),
+                "tolerance": { "type": "number", "description": "Tolerance in mm for the deviation percentage, default 0.1" },
             }), &["file"]),
         },
         {

@@ -162,6 +162,7 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 ## 0.38.0 網格造型＋物理簡化
 
 - **網格造型**（修改工具列「網格造型」）：QEM 網格簡化（保留比例減面）、網格抽殼（壁厚＋可移除頂面開口）、網格倒角（寬度）、細分曲面（Loop 1–3 次）。套用到選取實體、結果寫回同一物件（單筆 Undo 可還原）；參數實體套用後變成網格物件。CLI `drawing123d-cli model <file> --id <id> --op decimate|shell|bevel|subsurf`（參數見 `--help`，需 `--out`／`--in-place`／`--dry-run` 擇一），ops `mesh_decimate`／`mesh_shell`／`mesh_bevel`／`mesh_subsurf`（MCP `run` 同步）。
+- **剖面重建（CLI）**：op `mesh_section` 在網格上切出草圖（軸向或任意角度、樣條、多剖面）；`drawing123d-cli query <檔> --id <實體> --deviation <網格> [--tolerance 0.1]` 回報實體與原網格的偏差。
 - **物理模擬簡化**：面板只留重力掉落＋碰撞反彈。參數僅模擬時間（秒）、重力％（100%＝地球重力，可超過 100）、反彈係數；反彈方向可選（比照爆炸圖箭頭＋三軸旋轉環，清除後沿接觸法線）。關節／運動學／密度／摩擦欄移除（預設隱藏，底層引擎與舊檔相容保留）；鉸鏈滑軌用移動旋轉錄製代替。
 
 

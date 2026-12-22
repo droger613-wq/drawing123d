@@ -1,5 +1,5 @@
 use super::*;
-use crate::deviation::compare;
+use viewport::deviation::compare;
 use crate::App;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;

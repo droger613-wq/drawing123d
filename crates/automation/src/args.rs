@@ -41,6 +41,12 @@ pub struct QueryArgs {
     pub clip: Option<String>,
     #[serde(default)]
     pub t: Option<f64>,
+    /// 原網格的 id：`ids` 的每個實體回 `deviation`（與它的距離統計）。
+    #[serde(default)]
+    pub deviation: Option<String>,
+    /// 偏差比例用的容差（mm），預設 0.1。
+    #[serde(default)]
+    pub tolerance: Option<f64>,
 }
 
 #[derive(Debug, Default, Deserialize)]

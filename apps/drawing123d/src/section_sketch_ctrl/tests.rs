@@ -18,7 +18,7 @@ fn section(file: &str, world: DMat4) -> SectionSketch {
 }
 
 fn counts(s: &SectionSketch) -> [usize; 3] {
-    s.fitted.as_ref().expect("應已擬合").counts()
+    super::counts(s.fitted.as_ref().expect("應已擬合"))
 }
 
 #[test]
@@ -66,16 +66,6 @@ fn fitting_waits_until_the_drag_ends() {
     assert_eq!(s.blocked_key(), Some("panel.mesh.section_moving"));
     s.refresh(false);
     assert_eq!(counts(&s), [0, 0, 1]);
-}
-
-#[test]
-fn short_chains_are_skipped_and_reported() {
-    let square = |size: f64| SectionChain {
-        points: vec![[0.0, 0.0], [size, 0.0], [size, size], [0.0, size]],
-        closed: true,
-    };
-    let f = Fitted::new(&[square(10.0), square(0.01)], 0.05, false);
-    assert_eq!((f.counts(), f.dropped, f.failed), ([4, 0, 0], 1, 0));
 }
 
 #[test]

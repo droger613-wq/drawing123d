@@ -487,12 +487,14 @@ dependencies = [
  "geom",
  "glam 0.34.3",
  "kernel-api",
+ "meshfit",
  "nurbs",
  "png 0.18.1",
  "serde",
  "serde_json",
  "session",
  "sim",
+ "viewport",
 ]
 
 [[package]]

@@ -10,9 +10,11 @@ drawing123d-engine = { workspace = true }
 geom = { workspace = true }
 glam = { workspace = true }
 kernel-api = { workspace = true }
+meshfit = { workspace = true }
 nurbs = { workspace = true }
 png = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 session = { workspace = true }
 sim = { workspace = true }
+viewport = { workspace = true }

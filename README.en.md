@@ -162,6 +162,7 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 ## 0.38.0 Mesh modeling + simplified physics
 
 - **Mesh modeling** (Modify toolbar “Mesh modeling”): QEM decimation (keep-ratio), mesh shell (thickness, optional open top), mesh bevel (width), Loop subdivision (1–3 levels). Applies to the selected solid and writes back to the same object (one Undo); parametric solids become mesh objects. CLI `drawing123d-cli model <file> --id <id> --op decimate|shell|bevel|subsurf` (see `--help`; one of `--out`/`--in-place`/`--dry-run`), ops `mesh_decimate`/`mesh_shell`/`mesh_bevel`/`mesh_subsurf` (MCP `run` included).
+- **Rebuild from section (CLI)**: op `mesh_section` cuts a mesh into sketches (axis or any-angle planes, splines, several sections); `drawing123d-cli query <file> --id <solid> --deviation <mesh> [--tolerance 0.1]` reports how far the solid is from the original mesh.
 - **Simplified physics**: the panel only does gravity drop + collision bounce. Parameters are just duration (s), gravity % (100% = Earth, may exceed 100), and restitution; bounce direction is selectable (explode-style arrow + three-axis rings, clear to bounce along the contact normal). Joints/kinematic/density/friction fields are removed (defaults hidden; engine and old files remain compatible); use recorded move/rotate for hinges and slides.
 
 

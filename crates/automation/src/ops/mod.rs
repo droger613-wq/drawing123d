@@ -18,7 +18,10 @@ pub mod manage;
 pub mod modeling;
 #[cfg(test)]
 mod new_ops_tests;
+#[cfg(test)]
+mod section_tests;
 pub mod op;
+pub mod section;
 pub mod shared_holes;
 pub mod sketch;
 pub mod spec;
