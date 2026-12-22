@@ -122,6 +122,9 @@ pub fn scale_clip_to_duration(clip: &mut AnimClip, new_total: f64) -> bool {
             if valid_delay(a.delay) {
                 a.delay *= k;
             }
+            if let Some(at) = a.stop.as_mut().and_then(|s| s.at.as_mut()) {
+                *at *= k;
+            }
             match &mut a.kind {
                 ActionKind::Group { children } => scale_list(children, k),
                 // 物理烘焙的取樣軌：鍵時刻也要同比例縮放，否則求值用
@@ -315,6 +318,7 @@ mod tests {
             easing: Easing::Linear,
             disabled: false,
             reversed: false,
+            stop: None,
         }
     }
 

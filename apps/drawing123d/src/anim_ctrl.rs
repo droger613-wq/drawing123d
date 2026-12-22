@@ -124,9 +124,8 @@ pub(crate) struct AnimState {
     pub(crate) explode: Option<(f64, f64)>,
     /// 沿路徑移動的編輯狀態（M1c）。
     pub(crate) path: Option<crate::anim::path_ui::PathEdit>,
-    /// 碰撞檢查（0.33.0 P1）：接觸容差 mm、碰到就停、忽略配對文字。
+    /// 碰撞檢查（0.33.0 P1）：接觸容差 mm、忽略配對文字。
     pub(crate) collision_tol: f64,
-    pub(crate) collision_stop: bool,
     pub(crate) collision_ignore: String,
     /// 碰撞形狀策略（mesh／hull／convex）。
     pub(crate) collision_shape: automation::collision::ShapeMode,
@@ -134,11 +133,10 @@ pub(crate) struct AnimState {
     pub(crate) collision_ctl: Option<std::sync::Arc<automation::collision::Control>>,
     /// 接觸點 overlay 標記：(時間, 世界座標, 標籤)。
     pub(crate) collision_marker: Option<(f64, [f64; 3], String)>,
-    /// 檢查結果（已格式化成顯示行）與首次接觸時間。
+    /// 檢查結果（已格式化成顯示行）。
     pub(crate) collision_lines: Option<Vec<String>>,
-    pub(crate) collision_first: Option<f64>,
-    /// 上次檢查對應的段落內容簽名（0.33.9）：內容改了就重查。
-    pub(crate) collision_checked: Option<u64>,
+    /// 逐動作「碰到就停」的背景計算狀態。
+    pub(crate) stop: crate::anim::stop_ui::StopState,
     /// 背景檢查中的接收端（桌面）；WASM 同步算完直接填結果。
     pub(crate) collision_job:
         Option<std::sync::mpsc::Receiver<Result<automation::collision::CollisionReport, String>>>,

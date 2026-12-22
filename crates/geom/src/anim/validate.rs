@@ -171,6 +171,7 @@ mod tests {
             easing: Default::default(),
             disabled: false,
             reversed: false,
+            stop: None,
         }
     }
 

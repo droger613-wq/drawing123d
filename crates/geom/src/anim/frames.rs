@@ -435,6 +435,7 @@ mod tests {
                 easing: Easing::default(),
                 disabled: false,
                 reversed: false,
+                stop: None,
             }],
             start_poses: Vec::new(),
             play: PlaySettings {

@@ -118,6 +118,7 @@ fn base_action(
         easing: Easing::EaseInOut,
         disabled: false,
         reversed: false,
+        stop: None,
     }
 }
 

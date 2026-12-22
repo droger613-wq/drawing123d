@@ -269,6 +269,11 @@ impl<'a> Evaluator<'a> {
             Some(stop) if e.span.start < stop && e.span.end > stop => t.min(stop),
             _ => t,
         };
+        // 逐動作的停點：這個動作停在接觸姿態，後續動作照排程接續。
+        let t = match e.action.stop.and_then(|s| s.at) {
+            Some(at) => t.min(e.span.start + at),
+            None => t,
+        };
         let u = e.span.progress(t);
         // 對齊起點的路徑在開始那一刻就已經在路徑起點（第一格不會停在原位）
         let aligned_at_start =
@@ -555,6 +560,7 @@ mod tests {
             easing: Easing::Linear,
             disabled: false,
             reversed: false,
+            stop: None,
         }
     }
 

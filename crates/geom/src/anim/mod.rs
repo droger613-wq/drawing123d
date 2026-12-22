@@ -15,6 +15,7 @@ pub mod math;
 pub mod path;
 pub mod record;
 pub mod timing;
+pub mod touch;
 pub mod validate;
 
 // 型別定義拆到 model/clip/scene 三個私有模組，公開路徑由下方
@@ -27,7 +28,7 @@ mod scene;
 pub use clip::{AnimClip, LoopMode, PlaySettings, StartPose};
 pub use model::{
     ActionKind, AnimAction, AnimTarget, Easing, Motion, PathMotion, PathOrient, PathSeg,
-    RefFrame, SampledKey, SampledTrack, StartRule, TargetMotion, default_chord_tol,
+    RefFrame, SampledKey, SampledTrack, StartRule, TargetMotion, TouchStop, default_chord_tol,
     default_join_tol,
 };
 pub use scene::{AnimDiag, AnimScene, DiagCode, SceneNodeInfo, SketchSource};

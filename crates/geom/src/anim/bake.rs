@@ -134,8 +134,10 @@ pub fn bake_clip(scene: &AnimScene, clip: &AnimClip, opts: &BakeOpts) -> BakedCl
 
     // 1. 必要時間點：首尾與每筆動作的開始、結束（往返另含鏡射）。
     let mut breaks: Vec<f64> = vec![0.0, length];
-    for (_, span) in ev.spans() {
-        for b in [span.start, span.end] {
+    for (action, span) in ev.spans() {
+        // 逐動作停點是速度轉折處，也要是關鍵影格。
+        let stop = action.stop.and_then(|s| s.at).map(|at| span.start + at);
+        for b in [span.start, span.end].into_iter().chain(stop) {
             if b.is_finite() && b > 0.0 && b < total {
                 breaks.push(b);
                 if mode == LoopMode::PingPong {
@@ -431,6 +433,7 @@ mod tests {
             easing: Easing::Linear,
             disabled: false,
             reversed: false,
+            stop: None,
         }
     }
 

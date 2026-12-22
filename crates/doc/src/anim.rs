@@ -332,6 +332,7 @@ mod tests {
                 easing: Default::default(),
                 disabled: false,
                 reversed: false,
+                stop: None,
             }],
             start_poses: vec![],
             play: Default::default(),

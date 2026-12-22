@@ -168,7 +168,7 @@ struct BodyMeta {
     pusher: bool,
 }
 
-fn flat_target(scene: &AnimScene, flat: &doc::FlatSolid<'_>) -> AnimTarget {
+pub(crate) fn flat_target(scene: &AnimScene, flat: &doc::FlatSolid<'_>) -> AnimTarget {
     match flat.instance_id {
         Some(inst) => scene
             .nodes
@@ -722,6 +722,7 @@ fn bake_clip(
         easing: Default::default(),
         disabled: false,
         reversed: false,
+        stop: None,
     };
     let clip = AnimClip {
         id: clip_id,
