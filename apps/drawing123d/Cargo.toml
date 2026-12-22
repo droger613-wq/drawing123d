@@ -14,6 +14,7 @@ geom = { workspace = true }
 glam = { workspace = true }
 i18n = { workspace = true }
 kernel-api = { workspace = true }
+meshfit = { workspace = true }
 png = { workspace = true }
 rfd = { workspace = true }
 nurbs = { workspace = true }

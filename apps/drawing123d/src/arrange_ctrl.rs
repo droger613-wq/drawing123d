@@ -198,6 +198,8 @@ pub(crate) enum ArrangeExit {
     NurbsGc,
     /// nurbs 新增／修改送背景驗證（adapter 持有 pending_verify 與 worker）。
     SubmitNurbs(Command),
+    /// 新增帶圖元的草圖並進入編輯（剖面重建）。
+    CreateSketch { t: geom::Transform, entities: Vec<geom::SketchEntity>, now_sec: f64 },
 }
 
 fn v64(v: Vec3) -> [f64; 3] {
@@ -669,7 +671,8 @@ impl<'a> ArrangeView<'a> {
             Some(Arrange::Pattern(_)) => self.pattern_overlays(faces, lines),
             Some(Arrange::Nurbs(t)) => self.nurbs_overlays(t, lines, points),
             // 量測預覽與永久標註一起在 annotation_overlays 畫
-            Some(Arrange::Measure(_) | Arrange::Mesh(_)) | None => {}
+            Some(Arrange::Measure(_)) | None => {}
+            Some(Arrange::Mesh(_)) => self.section_overlays(lines),
             Some(Arrange::Resize(_)) => self.resize_overlays(vp_h, lines, points),
         }
     }

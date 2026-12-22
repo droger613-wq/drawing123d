@@ -1330,6 +1330,7 @@ dependencies = [
  "js-sys",
  "kernel-api",
  "keyring",
+ "meshfit",
  "nurbs",
  "png 0.18.1",
  "rfd",
