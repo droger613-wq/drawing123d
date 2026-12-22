@@ -235,7 +235,7 @@ impl App {
         let mut exits: Vec<MatlibExit> = Vec::new();
         let result = {
             let mut ctx = MatlibCtx {
-                state: &mut self.matlib,
+                state: &mut self.mat.library,
                 core: MatlibCore {
                     doc: &self.session.doc,
                     selection: &self.session.selection,
@@ -303,14 +303,14 @@ impl App {
         &geom::CustomMaterial,
         Option<std::sync::Arc<(String, geom::texture::TextureSlots)>>,
     )> {
-        crate::material_library::import_preview_live(&self.matlib, &self.session.selection)
+        crate::material_library::import_preview_live(&self.mat.library, &self.session.selection)
     }
 
     #[cfg(test)]
     pub(crate) fn matlib_for_tests(
         &mut self,
     ) -> &mut crate::material_library::MaterialLibraryState {
-        &mut self.matlib
+        &mut self.mat.library
     }
 
     // ---------- 定義管理面板（零件庫／共用孔／螺紋孔共用版型） ----------
@@ -845,7 +845,7 @@ impl App {
                 PartsExit::SelectOne(id) => *self.selection_mut() = vec![id],
                 PartsExit::ClearSubSel => self.sub_sel = None,
                 PartsExit::ClearGizmoPrompt => self.gizmo.prompt = None,
-                PartsExit::ClearMatPreview => self.mat_live_preview = None,
+                PartsExit::ClearMatPreview => self.mat.live_preview = None,
                 PartsExit::ClearTransients => {
                     self.sketch_session = None;
                     self.feature_session = None;
@@ -853,7 +853,7 @@ impl App {
                     self.arrange = None;
                     self.sub_sel = None;
                     self.hover_sub = None;
-                    self.mat_live_preview = None;
+                    self.mat.live_preview = None;
                     self.gizmo.cancel();
                     self.disarm_hole_tools();
                     self.inspector.force_resync();

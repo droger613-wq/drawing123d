@@ -163,7 +163,7 @@ impl App {
                     gizmo_dragging: self.gizmo.is_dragging(),
                     gizmo_prompt_open: self.gizmo.prompt.is_some(),
                     gizmo_custom_pivot,
-                    mat_picker_open: self.mat_picker.open,
+                    mat_picker_open: self.mat.picker.open,
                     anim_path_picking,
                     holes_armed: self.holes.armed,
                     shared_armed: self.shared.armed,
@@ -218,10 +218,10 @@ impl App {
                 InputExit::SetCustomPivot(pivot) => self.gizmo.custom_pivot = Some(pivot),
                 InputExit::ClearNav => self.chrome.nav = None,
                 InputExit::CloseMatPicker => {
-                    self.mat_picker.open = false;
-                    self.mat_live_preview = None;
+                    self.mat.picker.open = false;
+                    self.mat.live_preview = None;
                 }
-                InputExit::ClearMatLivePreview => self.mat_live_preview = None,
+                InputExit::ClearMatLivePreview => self.mat.live_preview = None,
                 InputExit::CancelSharedHoleTool => {
                     self.cancel_shared_hole_tool();
                 }

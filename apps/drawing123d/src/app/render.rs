@@ -161,7 +161,7 @@ impl App {
         let selected = selected && preview_key.is_none();
         let k = preview_key.unwrap_or_else(|| self.display_mesh_key(flat.id, &flat.geom));
 
-        let (eff_color, eff_mat) = if let Some((ids, mat, col)) = &self.mat_live_preview
+        let (eff_color, eff_mat) = if let Some((ids, mat, col)) = &self.mat.live_preview
             && ids.iter().any(|id| id == flat.top_id || id == flat.id)
         {
             (std::borrow::Cow::Owned(col.clone()), Some(mat))
