@@ -108,7 +108,14 @@ fn compare_on_noisy_shapes() {
                 let (mut ok, mut dr) = ([0; 4], [0.0_f64; 4]);
                 for seed in 0..40 {
                     let points = scan(&sample(&shape, step), 0.7, [3.0, 2.0], sigma, seed);
-                    for (k, (e, _)) in run(&SectionChain { points, closed: true }, tol).iter().enumerate() {
+                    let chain = SectionChain { points, closed: true };
+                    if let Ok(f) = fit_section(&chain, tol, &mut ids())
+                        && counts(&f.entities) != want
+                        && sigma < 0.06
+                    {
+                        println!("CMP3|{name}|σ{sigma}|間距{step}|種子{seed}|rms{:.3} max{:.3}|{:?}", f.rms, f.max, f.entities);
+                    }
+                    for (k, (e, _)) in run(&chain, tol).iter().enumerate() {
                         if let Some(e) = e
                             && counts(e) == want
                         {

@@ -2,6 +2,8 @@
 //! 拿掉自動約束的檢查，改用本專案的草圖圖元。
 
 use super::*;
+use crate::section_cut::section_cut;
+use crate::testmesh::{add_noise, revolve};
 use geom::sketch::{dist2, entity_ends, profile_chains};
 use std::f64::consts::TAU;
 
@@ -123,7 +125,8 @@ fn shapes_are_recovered_for_every_seed() {
             {
                 let f = fit(scan(&sample(&shape, 0.25), deg, t, 0.02, seed), true);
                 assert_eq!(counts(&f.entities), expected, "種子 {seed}、{deg}°：{:?}", f.entities);
-                assert!(radii(&f.entities).iter().all(|x| (x - r).abs() < 0.05), "{:?}", radii(&f.entities));
+                // 原版靠相切與等半徑約束把誤差壓在 0.05 內；這裡沒有約束，90° 小圓角的誤差較大
+                assert!(radii(&f.entities).iter().all(|x| (x - r).abs() < 0.15), "{:?}", radii(&f.entities));
                 assert!(f.rms <= 0.05 && f.max <= 0.15, "rms {}、max {}", f.rms, f.max);
                 assert_joined(&f.entities);
                 let loops = profile_chains(&f.entities);
@@ -194,4 +197,57 @@ fn hostile_chains_do_not_panic() {
             let _ = fit_section(&chain, tol, &mut ids());
         }
     }
+}
+
+/// 讀樣本網格，切出剖面並逐條擬合。
+fn fit_sample(file: &str, plane: &[f64; 16], tol: f64) -> Vec<SectionFit> {
+    let path = format!("{}/../../tests/fixtures/mesh-samples/{file}.stl", env!("CARGO_MANIFEST_DIR"));
+    let mesh = geom::stl::weld_mesh(&geom::stl::parse_stl_any(&std::fs::read(path).unwrap()).unwrap(), 1e-6);
+    section_cut(&mesh, plane, 0.0).iter().map(|c| fit_section(c, tol, &mut ids()).unwrap()).collect()
+}
+
+/// 水平切面 z = `h`。
+fn at_height(h: f64) -> [f64; 16] {
+    [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -h, 1.0]
+}
+
+/// y = 0 切面，局部座標是（x, z）。
+const ALONG_AXIS: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
+#[test]
+fn sample_meshes_give_the_expected_entities() {
+    for (file, plane, tol, mut want, r) in [
+        ("box_hole_40x40x10_d10", at_height(5.0), 0.05, vec![(0, 0, 1), (4, 0, 0)], 5.0),
+        ("fillet_box_40x30x20_r5", at_height(10.0), 0.05, vec![(4, 4, 0)], 5.0),
+        ("cylinder_r20_h40", at_height(20.0), 0.05, vec![(0, 0, 1)], 20.0),
+        ("torus_R30_r8", ALONG_AXIS, 0.05, vec![(0, 0, 1); 2], 8.0),
+        ("sphere_on_cylinder_r20", ALONG_AXIS, 0.05, vec![(3, 1, 0)], 20.0),
+        ("noisy_cylinder_r20_h40_s015", at_height(20.0), 0.3, vec![(0, 0, 1)], 20.0),
+        ("noisy_box_40x30x20_s015", at_height(9.0), 0.3, vec![(4, 0, 0)], 0.0),
+    ] {
+        let fits = fit_sample(file, &plane, tol);
+        let mut got: Vec<_> = fits.iter().map(|f| counts(&f.entities)).collect();
+        got.sort_unstable();
+        want.sort_unstable();
+        assert_eq!(got, want, "{file}");
+        for f in &fits {
+            assert!(radii(&f.entities).iter().all(|x| (x - r).abs() < 0.05), "{file}：{:?}", radii(&f.entities));
+        }
+    }
+}
+
+/// 只有角點的長直線，角點剛好共圓時不能認成圓弧。
+#[test]
+fn concyclic_corners_are_not_an_arc() {
+    let fits = fit_sample("stepped_shaft", &ALONG_AXIS, 0.05);
+    assert_eq!(fits.iter().map(|f| counts(&f.entities)).collect::<Vec<_>>(), [(16, 0, 0)]);
+}
+
+/// 圓管加 0.03 mm 雜訊，容差取雜訊的 2 倍。
+#[test]
+fn noise_does_not_add_entities() {
+    let mut m = revolve(&[(5.0, 0.0), (10.0, 0.0), (10.0, 4.0), (5.0, 4.0)], 96, true);
+    add_noise(&mut m, 0.03, 7);
+    let fits: Vec<_> = section_cut(&m, &at_height(1.5), 0.0).iter().map(|c| fit_section(c, 0.06, &mut ids()).unwrap()).collect();
+    assert_eq!(fits.iter().map(|f| counts(&f.entities)).collect::<Vec<_>>(), [(0, 0, 1); 2]);
 }

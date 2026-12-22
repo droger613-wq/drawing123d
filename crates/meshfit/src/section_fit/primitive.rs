@@ -15,6 +15,9 @@ const RMS_FACTOR: f64 = 1.0;
 const MAX_FACTOR: f64 = 3.0;
 /// 圓弧離弦線的最大距離要超過容差的幾倍，否則視為直線。
 pub(super) const FLAT: f64 = 2.0;
+/// 圓弧上相鄰兩點最多相隔的圓心角（12 邊形的圓剛好可以）。稀疏的角點常會剛好共圓，
+/// 例如矩形的四角，只看頂點誤差會把幾條長直線誤認成一段圓弧。
+const MAX_STEP: f64 = 30.5 * PI / 180.0;
 
 pub(super) fn unit(v: P2) -> Option<P2> {
     let n = v[0].hypot(v[1]);
@@ -236,9 +239,9 @@ fn refine_circle(pts: &[P2], c0: P2, r0: f64) -> (P2, f64) {
     (c, r)
 }
 
-/// 相鄰取樣點繞 `c` 轉過的帶號總角度，以及每步角度絕對值的總和。
-fn sweep(pts: &[P2], c: P2) -> (f64, f64) {
-    let (mut net, mut abs) = (0.0, 0.0);
+/// 相鄰取樣點繞 `c` 轉過的帶號總角度、每步角度絕對值的總和，以及最大的一步。
+fn sweep(pts: &[P2], c: P2) -> (f64, f64, f64) {
+    let (mut net, mut abs, mut step) = (0.0, 0.0, 0.0_f64);
     let angle = |p: &P2| (p[1] - c[1]).atan2(p[0] - c[0]);
     for w in pts.windows(2) {
         let mut d = angle(&w[1]) - angle(&w[0]);
@@ -249,8 +252,9 @@ fn sweep(pts: &[P2], c: P2) -> (f64, f64) {
         }
         net += d;
         abs += d.abs();
+        step = step.max(d.abs());
     }
-    (net, abs)
+    (net, abs, step)
 }
 
 /// 通過取樣點的圓與轉過的角度，不判斷它算不算圓弧。
@@ -259,7 +263,7 @@ pub(super) fn fit_arc_raw(pts: &[P2]) -> Option<Fit> {
     let (c, r) = refine_circle(pts, c, r);
     let prim = Prim::Circle { c, r };
     let (rms, max) = stats(&prim, pts);
-    let (net, _) = sweep(pts, c);
+    let (net, ..) = sweep(pts, c);
     let sagitta = r * (1.0 - (net.abs().min(PI) / 2.0).cos());
     (rms.is_finite() && max.is_finite() && r > 0.0).then_some(Fit { prim, rms, max, sagitta, sweep: net })
 }
@@ -270,15 +274,15 @@ pub(super) struct Ctx {
     pub(super) rmax: f64,
 }
 
-/// 圓弧要有 5 點以上、朝同一方向轉、最多一圈。
+/// 圓弧要有 5 點以上、朝同一方向轉、最多一圈，而且相鄰點不能隔太遠。
 fn fit_arc(pts: &[P2], ctx: &Ctx) -> Option<Fit> {
     if pts.len() < 5 {
         return None;
     }
     let f = fit_arc_raw(pts)?;
     let Prim::Circle { c, r } = f.prim else { return None };
-    let (net, abs) = sweep(pts, c);
-    (r <= ctx.rmax && abs > 1e-9 && net.abs() >= 0.8 * abs && net.abs() <= TAU * 1.02).then_some(f)
+    let (net, abs, step) = sweep(pts, c);
+    (r <= ctx.rmax && step <= MAX_STEP && abs > 1e-9 && net.abs() >= 0.8 * abs && net.abs() <= TAU * 1.02).then_some(f)
 }
 
 /// 取樣點符合的圖元：直線，或明顯彎曲的圓弧（第二項為真）；都不符合回傳 `None`。
