@@ -187,7 +187,7 @@ fn loft_sections_of_a_cylinder_make_a_surface() {
     let curves: Vec<_> = sketches
         .iter()
         .map(|(t, e)| {
-            let curve = nurbs::NurbsCurveData::from_profile_entities(e).expect("剖面應是封閉輪廓");
+            let curve = geom::nurbs::NurbsCurveData::from_profile_entities(e).expect("剖面應是封閉輪廓");
             curve.transformed(&doc::t_to_mat(t).to_cols_array())
         })
         .collect();
