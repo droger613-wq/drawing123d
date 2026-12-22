@@ -28,6 +28,7 @@ serde_json = { workspace = true }
 # AI 面板 HTTP 與 OS 鑰匙圈僅桌面（WASM 面板顯示不支援，見 ai_panel.rs）
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { workspace = true }
+sha2 = { workspace = true }
 keyring = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

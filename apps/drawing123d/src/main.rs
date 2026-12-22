@@ -41,6 +41,7 @@ mod side_panels;
 mod sketch_ctrl;
 mod sketch_dim;
 mod update;
+mod update_safety;
 #[cfg(target_arch = "wasm32")]
 mod web;
 

@@ -1335,6 +1335,7 @@ dependencies = [
  "rfd",
  "serde_json",
  "session",
+ "sha2 0.10.9",
  "ui-kit",
  "ureq",
  "viewport",
