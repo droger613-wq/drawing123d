@@ -580,3 +580,18 @@ fn upsert_setting_keeps_other_keys() {
     let s = upsert_setting("", "unit", "m");
     assert_eq!(s, "unit=m\n");
 }
+
+#[test]
+fn failed_mesh_request_is_not_resubmitted() {
+    use drawing123d_engine::direct::WorkerDone;
+    let mut app = App::new();
+    let key = "bad-geom".to_owned();
+    app.requested_meshes.insert(key.clone());
+    app.worker_done_mesh(WorkerDone::Mesh {
+        key: key.clone(),
+        result: Err("boom".to_owned()),
+    });
+    // ensure_meshes() 只在 insert 回 true 時送件，key 仍在就不會重送
+    assert!(app.requested_meshes.contains(&key));
+    assert!(app.status_err);
+}
