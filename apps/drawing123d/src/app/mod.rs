@@ -33,6 +33,7 @@ mod render;
 mod settings;
 mod sketch_toolbar;
 mod anim_output_state;
+mod snap_state;
 mod state;
 mod update;
 pub(crate) mod view_settings;

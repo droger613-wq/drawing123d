@@ -16,8 +16,8 @@ use crate::sketch_ctrl::SketchSession;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use ui_kit::material_ui::{MaterialNames, MaterialPickerState};
-use viewport::snap::SnapConfig;
 use super::file_state::FileState;
+use super::snap_state::SnapState;
 use super::anim_output_state::AnimOutputState;
 use super::import_export_state::ImportExportState;
 use super::view_settings::ViewSettings;
@@ -258,9 +258,8 @@ pub(crate) struct App {
     pub(crate) doc_rev: u64,
     pub(crate) gizmo: GizmoController,
     pub(crate) hovered_top_id: Option<String>,
-    pub(crate) snap_cfg: SnapConfig,
-    pub(crate) snap_grid_buf: String,
-    pub(crate) snap_angle_buf: String,
+    /// 吸附設定與輸入欄暫存（見 snap_state.rs）。
+    pub(crate) snap: SnapState,
     pub(crate) inspector: InspectorState,
     pub(crate) mat_picker: MaterialPickerState,
     /// 個人材質庫（0.31.0）。
@@ -324,7 +323,6 @@ pub(crate) struct App {
 
 impl App {
     pub(crate) fn new() -> Self {
-        let snap_cfg = SnapConfig::default();
         let i18n = I18n::new(DEFAULT_LANG);
         Self {
             #[cfg(target_arch = "wasm32")]
@@ -355,9 +353,7 @@ impl App {
             doc_rev: 0,
             gizmo: GizmoController::new(),
             hovered_top_id: None,
-            snap_grid_buf: format!("{}", snap_cfg.grid_step_mm),
-            snap_angle_buf: format!("{}", snap_cfg.angle_step_deg),
-            snap_cfg,
+            snap: SnapState::default(),
             inspector: InspectorState::default(),
             mat_picker: MaterialPickerState::default(),
             matlib: material_library::MaterialLibraryState::default(),
@@ -594,7 +590,7 @@ impl App {
         self.default_unit = unit;
         self.session.dirty = true;
         self.unit_rev = self.unit_rev.wrapping_add(1);
-        self.snap_grid_buf = unit.format_mm(self.snap_cfg.grid_step_mm);
+        self.snap.grid_buf = unit.format_mm(self.snap.cfg.grid_step_mm);
         self.inspector.force_resync();
         if let Some(fs) = &mut self.feature_session {
             fs.sync_unit(unit);
@@ -609,7 +605,7 @@ impl App {
     pub(crate) fn apply_default_unit(&mut self) {
         self.session.doc.display_unit = self.default_unit;
         self.unit_rev = self.unit_rev.wrapping_add(1);
-        self.snap_grid_buf = self.default_unit.format_mm(self.snap_cfg.grid_step_mm);
+        self.snap.grid_buf = self.default_unit.format_mm(self.snap.cfg.grid_step_mm);
         self.inspector.force_resync();
     }
 

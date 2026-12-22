@@ -119,8 +119,8 @@ impl App {
                 } else {
                     -1.0
                 };
-                let grid = if self.snap_cfg.enabled && !no_snap {
-                    self.snap_cfg.grid_step_mm
+                let grid = if self.snap.cfg.enabled && !no_snap {
+                    self.snap.cfg.grid_step_mm
                 } else {
                     0.0
                 };

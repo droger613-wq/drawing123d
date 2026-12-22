@@ -141,7 +141,7 @@ impl App {
             &[
                 (
                     "snap",
-                    if self.snap_cfg.enabled {
+                    if self.snap.cfg.enabled {
                         self.tr("panel.status.on")
                     } else {
                         self.tr("panel.status.off")

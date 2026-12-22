@@ -411,7 +411,7 @@ impl App {
             width,
             height,
             alt,
-            &self.snap_cfg,
+            &self.snap.cfg,
             &candidates,
         );
         drop(candidates);
