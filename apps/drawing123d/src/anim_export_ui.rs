@@ -284,7 +284,7 @@ pub(crate) mod tests {
         recorded(&mut app);
 
         app.open_anim_export(true, Some(dir.join("a.html")));
-        let d = app.anim_export_dialog.take().unwrap();
+        let d = app.anim_output.anim_export_dialog.take().unwrap();
         assert_eq!(d.clips.len(), 1);
         assert!(d.clips[0].2, "預設勾選全部段落");
         app.run_anim_export(AnimExportDialog {
@@ -300,7 +300,7 @@ pub(crate) mod tests {
 
         app.clear_status();
         app.open_anim_export(false, Some(dir.join("a.glb")));
-        let d = app.anim_export_dialog.take().unwrap();
+        let d = app.anim_output.anim_export_dialog.take().unwrap();
         app.run_anim_export(d);
         wait_export(&mut app);
         let glb = std::fs::read(dir.join("a.glb")).unwrap();
@@ -308,7 +308,7 @@ pub(crate) mod tests {
 
         app.clear_status();
         app.open_anim_export(false, Some(dir.join("s.glb")));
-        let mut d = app.anim_export_dialog.take().unwrap();
+        let mut d = app.anim_output.anim_export_dialog.take().unwrap();
         d.clips.iter_mut().for_each(|c| c.2 = false);
         app.run_anim_export(d);
         wait_export(&mut app);
@@ -330,6 +330,6 @@ pub(crate) mod tests {
             app.anim_export_dialog_ui(ui.ctx())
         });
         out.textures_delta.clear();
-        assert!(app.anim_export_dialog.is_some());
+        assert!(app.anim_output.anim_export_dialog.is_some());
     }
 }

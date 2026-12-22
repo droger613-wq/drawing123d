@@ -1045,7 +1045,7 @@ mod tests {
             selected_instance: None,
             physics_preview: None,
         };
-        app.frames_job = Some(FramesJob {
+        app.anim_output.frames_job = Some(FramesJob {
             clip_id: clip.id.clone(),
             sequence_clip: None,
             clip_name: clip.name.clone(),
@@ -1071,7 +1071,7 @@ mod tests {
             app.frames_tick(&ctx);
             // 擷取請求要給視口；測試裡直接把影像放進回傳槽
             let req = app.chrome.take_shot_request();
-            let Some(job) = &app.frames_job else { break };
+            let Some(job) = &app.anim_output.frames_job else { break };
             let Some((i, _, _)) = &job.pending else {
                 continue;
             };
@@ -1087,7 +1087,7 @@ mod tests {
                 rgba: vec![shade; 32 * 24 * 4],
             }));
         }
-        assert!(app.frames_job.is_none(), "做完要結束");
+        assert!(app.anim_output.frames_job.is_none(), "做完要結束");
         assert_eq!(seen, (0..total).collect::<Vec<_>>(), "不重複不遺漏");
         assert_eq!(
             *app.selection(),
@@ -1109,20 +1109,20 @@ mod tests {
         let mut app = App::new();
         recorded(&mut app);
         app.open_frames_dialog();
-        assert!(app.frames_dialog.is_some());
+        assert!(app.anim_output.frames_dialog.is_some());
         let ctx = egui::Context::default();
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             app.frames_dialog_ui(ui.ctx());
         });
         out.textures_delta.clear();
-        assert!(app.frames_dialog.is_some());
+        assert!(app.anim_output.frames_dialog.is_some());
     }
     #[test]
     fn mp4_對話框畫得出來() {
         let mut app = App::new();
         recorded(&mut app);
         app.open_mp4_dialog();
-        let d = app.frames_dialog.as_ref().expect("MP4 對話框要開得出來");
+        let d = app.anim_output.frames_dialog.as_ref().expect("MP4 對話框要開得出來");
         assert!(d.mp4);
         assert_eq!((d.width, d.height, d.spp), (1280, 720, 16));
         let ctx = egui::Context::default();
@@ -1130,7 +1130,7 @@ mod tests {
             app.frames_dialog_ui(ui.ctx());
         });
         out.textures_delta.clear();
-        assert!(app.frames_dialog.is_some());
+        assert!(app.anim_output.frames_dialog.is_some());
     }
 
 }
