@@ -74,7 +74,7 @@ fn short_chains_are_skipped_and_reported() {
         points: vec![[0.0, 0.0], [size, 0.0], [size, size], [0.0, size]],
         closed: true,
     };
-    let f = Fitted::new(&[square(10.0), square(0.01)], 0.05);
+    let f = Fitted::new(&[square(10.0), square(0.01)], 0.05, false);
     assert_eq!((f.counts(), f.dropped, f.failed), ([4, 0, 0], 1, 0));
 }
 
