@@ -815,13 +815,15 @@ impl App {
             _ => anim_ctrl::RecKind::Other,
         };
         let ends_preview = anim_ctrl::ends_preview(&cmd);
+        let edits_clip = anim_ctrl::edits_clip(&cmd);
         match self.session.execute(cmd) {
             Ok(msg) => {
                 self.doc_rev = self.doc_rev.wrapping_add(1);
                 self.gizmo.prompt = None;
                 if ends_preview {
-                    self.anim.previewing = false;
-                    self.anim.playing = false;
+                    self.anim.stop_preview_pub();
+                } else if edits_clip {
+                    self.anim.physics_preview = None;
                 }
                 self.anim_after_exec(rec_kind);
                 self.set_ok(msg);

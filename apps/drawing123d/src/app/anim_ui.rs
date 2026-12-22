@@ -325,6 +325,21 @@ impl App {
         result
     }
 
+    /// 「開始播放」的出口：模擬預覽與碰撞閘門都放行才開始播。
+    pub(crate) fn apply_play_gate(&mut self, total: f64, loop_once: bool) {
+        // 模擬預覽暫停在中途時接著看預覽，不跑段落的碰撞檢查。
+        if self.anim.resume_or_drop_physics_preview() || self.anim_collision_gate_play() {
+            return;
+        }
+        // 停在終點（播一次）時從頭播
+        if loop_once && self.anim.t >= total - 1e-9 {
+            self.anim.t = 0.0;
+        }
+        self.anim.set_clock(self.anim.t);
+        self.anim.playing = true;
+        self.anim.previewing = true;
+    }
+
     /// 依排隊順序執行控制器出口：錄製交易（收工具／快照／還原）、
     /// 播放碰撞閘門、擷取請求與匯出提交都在這裡回到 App，
     /// 時點與解耦前逐行執行相同。
@@ -382,17 +397,7 @@ impl App {
                         }
                     }
                 }
-                AnimCtrlExit::PlayGate { total, loop_once } => {
-                    if !self.anim_collision_gate_play() {
-                        // 停在終點（播一次）時從頭播
-                        if loop_once && self.anim.t >= total - 1e-9 {
-                            self.anim.t = 0.0;
-                        }
-                        self.anim.set_clock(self.anim.t);
-                        self.anim.playing = true;
-                        self.anim.previewing = true;
-                    }
-                }
+                AnimCtrlExit::PlayGate { total, loop_once } => self.apply_play_gate(total, loop_once),
                 AnimCtrlExit::RequestCapture(req) => self.chrome.request_capture(req),
                 AnimCtrlExit::ExportGlbStatic(path) => self.export_glb_static(path),
                 AnimCtrlExit::SubmitAnimExport {

@@ -270,6 +270,7 @@ impl AnimCtx<'_> {
             let stop = self.state.collision_first;
             self.anim_set_clip_stop(stop);
             if let Some(t) = stop {
+                self.state.physics_preview = None;
                 self.state.t = t;
                 self.state.set_clock(t);
                 self.state.previewing = true;

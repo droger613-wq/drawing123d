@@ -450,6 +450,7 @@ impl AnimCtx<'_> {
 
     // 跳轉只改播放位置不改文件，所以不進 Undo。
     pub(super) fn anim_seek(&mut self, t: f64) {
+        self.state.physics_preview = None;
         self.state.t = t;
         self.state.set_clock(t);
         self.state.playing = false;
