@@ -387,6 +387,7 @@ fn is_modeling_command(cmd: &Command) -> bool {
         Command::Rotate { .. } |
         Command::Scale { .. } |
         Command::SmartScale { .. } |
+        Command::SmartScaleWorld { .. } |
         Command::SketchSmartScale { .. } |
         Command::SetTransform { .. } |
         Command::Align { .. } |
@@ -450,5 +451,7 @@ fn is_feature_command(cmd: &Command) -> bool {
     )
 }
 
+#[cfg(test)]
+mod smart_scale_tests;
 #[cfg(test)]
 mod tests;

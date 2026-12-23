@@ -16,6 +16,7 @@ mod library;
 mod node;
 mod serde_io;
 mod thread;
+mod world_axes;
 
 pub use flatten::{EXPLODE_PERCENT_MAX, ExplodeOverride};
 pub use holes::{HoleCountersink, HoleDepth, HoleFeature, HoleTarget,

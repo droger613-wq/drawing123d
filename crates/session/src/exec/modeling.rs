@@ -7,6 +7,17 @@ use crate::command::*;
 use crate::Session;
 use super::helpers::{node_has_explodable};
 
+/// 智慧縮放共用的輸入檢查（局部軸、世界軸兩種指令）。
+fn check_resize(factor: geom::Vec3, offset: geom::Vec3) -> Result<(), String> {
+    if factor.iter().any(|&v| !v.is_finite() || v <= 0.0) || offset.iter().any(|v| !v.is_finite()) {
+        return Err("尺寸必須大於 0".into());
+    }
+    if factor.iter().all(|f| (f - 1.0).abs() < 1e-9) && offset.iter().all(|o| o.abs() < 1e-9) {
+        return Err("尺寸沒有改變".into());
+    }
+    Ok(())
+}
+
 impl Session {
     // 變換／對齊／外觀／物件樹按 arm 分組；Copy、Paste、Duplicate
     // 的相對順序與剪貼簿狀態不變，仍是各自獨立的交易。
@@ -23,6 +34,7 @@ impl Session {
             cmd,
             Command::Scale { .. } |
             Command::SmartScale { .. } |
+            Command::SmartScaleWorld { .. } |
             Command::SketchSmartScale { .. } |
             Command::SetTransform { .. }
         ) {
@@ -156,17 +168,16 @@ impl Session {
                 self.dirty = true;
                 Ok("已縮放選取物體".into())
             }
+            Command::SmartScaleWorld { id, factor, offset } => {
+                check_resize(factor, offset)?;
+                let prev = self.doc.to_data();
+                self.doc.resize_world(&id, factor, offset)?;
+                self.history.push(&prev);
+                self.dirty = true;
+                Ok("已修改尺寸".into())
+            }
             Command::SmartScale { id, factor, offset } => {
-                if factor.iter().any(|&v| !v.is_finite() || v <= 0.0)
-                    || offset.iter().any(|v| !v.is_finite())
-                {
-                    return Err("尺寸必須大於 0".into());
-                }
-                if factor.iter().all(|f| (f - 1.0).abs() < 1e-9)
-                    && offset.iter().all(|o| o.abs() < 1e-9)
-                {
-                    return Err("尺寸沒有改變".into());
-                }
+                check_resize(factor, offset)?;
                 let prev = self.doc.to_data();
                 if !self.doc.resize(&id, factor, offset) {
                     return Err("找不到要修改尺寸的物體".into());

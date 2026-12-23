@@ -16,6 +16,7 @@ pub mod mesh_ops;
 pub mod mesh_prep;
 pub mod msg;
 pub mod recognize;
+pub mod reorient;
 pub mod resize;
 pub mod sketch;
 pub mod sketch_auto;

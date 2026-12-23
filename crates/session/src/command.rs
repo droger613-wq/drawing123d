@@ -430,6 +430,13 @@ pub enum Command {
         factor: Vec3,
         offset: Vec3,
     },
+    /// 智慧縮放（轉過的自由曲面／網格）：沿世界軸、以物體原點為基準套用
+    /// 倍率與位移，目前方向併進幾何。適用條件見 `Doc::scales_on_world_axes`。
+    SmartScaleWorld {
+        id: String,
+        factor: Vec3,
+        offset: Vec3,
+    },
     /// 草圖智慧縮放（v0.21.1）：倍率＋位移烘進圖元與約束尺寸，
     /// 草圖平面位置／方向不變，單筆 Undo。
     SketchSmartScale {
