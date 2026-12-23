@@ -302,4 +302,38 @@ mod tests {
         assert_eq!(app.doc().anim_clips.len(), 1);
         draw(&mut app);
     }
+
+    #[test]
+    fn clip_controls_sit_on_the_timeline_even_when_collapsed() {
+        let (mut app, id) = app_with_box();
+        app.anim_enter_mode();
+        app.anim_start_recording(false);
+        app.exec(Command::Translate {
+            ids: vec![id],
+            delta: [80.0, 0.0, 0.0],
+        });
+        app.anim_stop_recording();
+        let clip = app.doc().anim_clips[0].clone();
+        app.anim.clip = Some(clip.id);
+        app.anim.sel = vec![clip.actions[0].id.clone()];
+        let label = app.tr("panel.anim.collision_stop").to_owned();
+        let ctx = Context::default();
+        for collapsed in [false, true] {
+            app.anim.timeline_collapsed = collapsed;
+            // 面板高度第二幀才定下來。
+            let mut frame = || {
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    app.anim_timeline_panel_ui(ui)
+                });
+                out.textures_delta.clear();
+                out
+            };
+            frame();
+            let out = frame();
+            let shown = out.shapes.iter().any(|c| {
+                matches!(&c.shape, egui::Shape::Text(t) if t.galley.text() == label)
+            });
+            assert!(shown, "收起={collapsed} 時看不到「碰到就停」");
+        }
+    }
 }
