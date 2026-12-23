@@ -152,7 +152,7 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 
 ## 0.36.0 CPU 擬真算繪與 MP4 匯出
 
-動畫可逐格以 CPU 路徑追蹤算繪（BVH、陰影、反射反彈、ACES）並匯出 MP4 影片：動畫面板「匯出 MP4（CPU 擬真）」按鈕（選段落、幀率、尺寸、取樣數，桌面背景算繪可取消），或 CLI `drawing123d-cli frames <file> --clip <段落> --out <資料夾> --format mp4 --engine cpu --spp 16`；`--format png --engine cpu` 則輸出擬真 PNG 連續圖。單張圖也可以 CPU 擬真渲染：截圖對話框按「單張圖 CPU 擬真渲染（PNG）」選尺寸與取樣數（桌面背景算繪），或 CLI `drawing123d-cli snapshot <file> --out <png> --engine cpu --spp 16`（MCP `snapshot` 同步 `engine`／`spp`）。GPU 渲染預覽維持即時互動出圖。MP4 為 Motion JPEG 封裝（全關鍵格），VLC／ffmpeg 可播，檔案較 H.264 大。
+動畫可逐格以 CPU 路徑追蹤算繪（BVH、陰影、反射反彈、ACES）並匯出 MP4 影片：動畫面板「匯出 MP4（CPU 擬真）」按鈕（選段落、幀率、尺寸、取樣數，桌面背景算繪可取消），或 CLI `drawing123d-cli frames <file> --clip <段落> --out <資料夾> --format mp4 --engine cpu --spp 16`；`--format png --engine cpu` 則輸出擬真 PNG 連續圖。單張圖也可以 CPU 擬真渲染：截圖對話框按「單張圖 CPU 擬真渲染（PNG）」選尺寸與取樣數（桌面背景算繪），或 CLI `drawing123d-cli snapshot <file> --out <png> --engine cpu --spp 16`（MCP `snapshot` 同步 `engine`／`spp`）。擬真算繪自動選引擎：桌面與 CLI 有 GPU 就用 GPU（wgpu compute shader），沒有或失敗改用多執行緒 CPU；`--engine auto|gpu|cpu` 可手動指定（`gpu` 不可用時直接報錯，不改用 CPU；結果 JSON 的 `engine_used` 寫實際用哪個）。網頁版用 CPU。GPU 渲染預覽維持即時互動出圖。MP4 為 Motion JPEG 封裝（全關鍵格），VLC／ffmpeg 可播，檔案較 H.264 大。
 
 ## 0.37.0 分析三項
 

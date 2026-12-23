@@ -4,13 +4,13 @@
 
 use crate::raster::{Scene, TriMat};
 
-type P3 = [f64; 3];
-fn dot(a: P3, b: P3) -> f64 { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
-fn cross(a: P3, b: P3) -> P3 { [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]] }
-fn sub(a: P3, b: P3) -> P3 { [a[0]-b[0], a[1]-b[1], a[2]-b[2]] }
-fn add(a: P3, b: P3) -> P3 { [a[0]+b[0], a[1]+b[1], a[2]+b[2]] }
-fn mul(a: P3, s: f64) -> P3 { [a[0]*s, a[1]*s, a[2]*s] }
-fn norm(v: P3) -> P3 { let l = dot(v,v).sqrt(); if l < 1e-12 { [0.0;3] } else { mul(v, 1.0/l) } }
+pub(crate) type P3 = [f64; 3];
+pub(crate) fn dot(a: P3, b: P3) -> f64 { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
+pub(crate) fn cross(a: P3, b: P3) -> P3 { [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]] }
+pub(crate) fn sub(a: P3, b: P3) -> P3 { [a[0]-b[0], a[1]-b[1], a[2]-b[2]] }
+pub(crate) fn add(a: P3, b: P3) -> P3 { [a[0]+b[0], a[1]+b[1], a[2]+b[2]] }
+pub(crate) fn mul(a: P3, s: f64) -> P3 { [a[0]*s, a[1]*s, a[2]*s] }
+pub(crate) fn norm(v: P3) -> P3 { let l = dot(v,v).sqrt(); if l < 1e-12 { [0.0;3] } else { mul(v, 1.0/l) } }
 
 struct Rng(u64);
 impl Rng {
@@ -20,8 +20,8 @@ impl Rng {
     }
 }
 
-struct Node { lo: P3, hi: P3, left: Option<Box<Node>>, right: Option<Box<Node>>, tris: Vec<usize> }
-fn build(scene: &Scene, mut idx: Vec<usize>, depth: usize) -> Node {
+pub(crate) struct Node { pub lo: P3, pub hi: P3, pub left: Option<Box<Node>>, pub right: Option<Box<Node>>, pub tris: Vec<usize> }
+pub(crate) fn build(scene: &Scene, mut idx: Vec<usize>, depth: usize) -> Node {
     let mut lo = [f64::INFINITY;3]; let mut hi = [f64::NEG_INFINITY;3];
     for &i in &idx { for v in &scene.triangles[i].0 { for k in 0..3 { lo[k]=lo[k].min(v[k]); hi[k]=hi[k].max(v[k]); } } }
     if idx.len() <= 8 || depth > 24 { return Node{lo,hi,left:None,right:None,tris:idx}; }
@@ -76,7 +76,7 @@ fn env(d: P3) -> P3 {
     let t = 0.5 + 0.5*d[2].clamp(-1.0,1.0);
     [0.35+0.45*t, 0.38+0.45*t, 0.42+0.46*t]
 }
-fn srgb(c: u8) -> f64 { let c=c as f64/255.0; if c<=0.04045 {c/12.92} else {((c+0.055)/1.055).powf(2.4)} }
+pub(crate) fn srgb(c: u8) -> f64 { let c=c as f64/255.0; if c<=0.04045 {c/12.92} else {((c+0.055)/1.055).powf(2.4)} }
 fn trace(scene:&Scene, root:&Node, o:P3, d:P3, light:P3, depth:usize, rng:&mut Rng) -> P3 {
     let mut best = None;
     intersect(scene,root,o,d,&mut best);
@@ -117,20 +117,12 @@ fn trace(scene:&Scene, root:&Node, o:P3, d:P3, light:P3, depth:usize, rng:&mut R
     out
 }
 fn aces(x:f64)->f64{(x*(2.51*x+0.03)/(x*(2.43*x+0.59)+0.14)).clamp(0.0,1.0)}
-fn to_srgb(c:f64)->u8{let c=aces(c*1.05);let s=if c<=0.0031308{c*12.92}else{1.055*c.powf(1.0/2.4)-0.055};(s*255.0).round().clamp(0.0,255.0) as u8}
+pub(crate) fn to_srgb(c:f64)->u8{let c=aces(c*1.05);let s=if c<=0.0031308{c*12.92}else{1.055*c.powf(1.0/2.4)-0.055};(s*255.0).round().clamp(0.0,255.0) as u8}
 
-/// CPU 路徑追蹤一格。`spp` 每像素取樣數（1..=256），正交相機與 raster 同取景。
-/// 依 CPU 核心數分執行緒算（WASM 單執行緒），結果與單執行緒逐位元相同。
-pub fn render_pathtraced(scene:&Scene, dir:P3, up:P3, width:u32, height:u32, fit:Option<[[f64;2];2]>, spp:u32) -> Vec<u8> {
-    render_pathtraced_threads(scene, dir, up, width, height, fit, spp, worker_count(height as usize))
-}
+/// 正交相機與光源（CPU 與 GPU 共用同一取景）。
+pub(crate) struct Cam { pub f: P3, pub r: P3, pub u: P3, pub center: [f64;2], pub scale: f64, pub dmax: f64, pub light: P3 }
 
-/// 指定執行緒數的版本（測試比對、量速度用）。
-#[allow(clippy::too_many_arguments)]
-pub fn render_pathtraced_threads(scene:&Scene, dir:P3, up:P3, width:u32, height:u32, fit:Option<[[f64;2];2]>, spp:u32, threads:usize) -> Vec<u8> {
-    let (w,h) = (width as usize, height as usize);
-    let mut rgba = vec![255u8; w*h*4];
-    if scene.triangles.is_empty() { return rgba; }
+pub(crate) fn camera(scene:&Scene, dir:P3, up:P3, w:usize, h:usize, fit:Option<[[f64;2];2]>) -> Cam {
     let f = mul(dir,-1.0);
     let r = norm(cross(f,up)); let u = cross(r,f);
     let (lo,hi) = match fit {
@@ -148,6 +140,22 @@ pub fn render_pathtraced_threads(scene:&Scene, dir:P3, up:P3, width:u32, height:
     let mut dmax = f64::NEG_INFINITY;
     for (v,_,_) in &scene.triangles { for p in v { dmax=dmax.max(dot(*p,dir)); } }
     let light = norm(add(add(dir,mul(u,0.4)),mul(r,0.3)));
+    Cam { f, r, u, center, scale, dmax, light }
+}
+
+/// CPU 路徑追蹤一格。`spp` 每像素取樣數（1..=256），正交相機與 raster 同取景。
+/// 依 CPU 核心數分執行緒算（WASM 單執行緒），結果與單執行緒逐位元相同。
+pub fn render_pathtraced(scene:&Scene, dir:P3, up:P3, width:u32, height:u32, fit:Option<[[f64;2];2]>, spp:u32) -> Vec<u8> {
+    render_pathtraced_threads(scene, dir, up, width, height, fit, spp, worker_count(height as usize))
+}
+
+/// 指定執行緒數的版本（測試比對、量速度用）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_pathtraced_threads(scene:&Scene, dir:P3, up:P3, width:u32, height:u32, fit:Option<[[f64;2];2]>, spp:u32, threads:usize) -> Vec<u8> {
+    let (w,h) = (width as usize, height as usize);
+    let mut rgba = vec![255u8; w*h*4];
+    if scene.triangles.is_empty() { return rgba; }
+    let Cam { f, r, u, center, scale, dmax, light } = camera(scene, dir, up, w, h, fit);
     let root = build(scene,(0..scene.triangles.len()).collect(),0);
     let spp = spp.clamp(1,256);
     // 一列像素：每個樣本的亂數種子只看 (像素, 樣本)，分執行緒不影響結果

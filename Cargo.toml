@@ -9,6 +9,7 @@ members = [
   "crates/session",
   "crates/sim",
   "crates/automation",
+  "crates/pathtrace-gpu",
   "crates/viewport",
   "crates/viewport-gpu",
   "crates/viewport-egui",
@@ -34,6 +35,9 @@ manifold-rust = "0.19.6"
 eframe = "0.38.0"
 egui = "0.38.0"
 egui-wgpu = "0.38.0"
+# 與 egui-wgpu 0.38 同一版（它綁 wgpu ^30）
+wgpu = "30.0.2"
+pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
 rfd = "0.18.0"
 ttf-parser = "0.25.1"
@@ -56,6 +60,7 @@ doc = { path = "crates/doc" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
 automation = { path = "crates/automation" }
+pathtrace-gpu = { path = "crates/pathtrace-gpu" }
 viewport = { path = "crates/viewport" }
 viewport-gpu = { path = "crates/viewport-gpu" }
 viewport-egui = { path = "crates/viewport-egui" }

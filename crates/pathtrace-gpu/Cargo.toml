@@ -1,0 +1,15 @@
+[package]
+name = "pathtrace-gpu"
+version = "0.39.72"
+edition = "2024"
+
+# L5 GPU 擬真算繪（wgpu compute shader）：automation 不能依賴 wgpu，
+# 由桌面主程式與 CLI 啟動時掛進 automation::render_engine。網頁版不用。
+[dependencies]
+automation = { workspace = true }
+bytemuck = { workspace = true }
+pollster = { workspace = true }
+wgpu = { workspace = true }
+
+[dev-dependencies]
+naga = { version = "30.0.2", features = ["wgsl-in"] }

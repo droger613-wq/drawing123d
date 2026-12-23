@@ -109,10 +109,10 @@ pub struct SnapshotArgs {
     /// 渲染預覽風格（0.3）：PBR＋ACES、環境背景、無邊線；省略＝一般模式。
     #[serde(default)]
     pub render: bool,
-    /// 算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪單張 PNG（0.36.0）。
+    /// 算繪引擎：raster 光柵（預設）；擬真算繪單張 PNG 用 auto（有 GPU 用 GPU，否則 CPU）、gpu 或 cpu。
     #[serde(default)]
     pub engine: Option<String>,
-    /// CPU 路徑追蹤每像素取樣數，預設 16，上限 256。
+    /// 路徑追蹤每像素取樣數，預設 16，上限 256。
     #[serde(default)]
     pub spp: Option<u32>,
     #[serde(default)]
@@ -143,10 +143,10 @@ pub struct FramesArgs {
     /// 輸出格式：png 連續圖（預設）或 mp4 影片（0.36.0）。
     #[serde(default)]
     pub format: Option<String>,
-    /// 算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪（0.36.0）。
+    /// 算繪引擎：raster 光柵（png 預設）；擬真算繪用 auto（mp4 預設）、gpu 或 cpu。
     #[serde(default)]
     pub engine: Option<String>,
-    /// CPU 路徑追蹤每像素取樣數，預設 16，上限 256。
+    /// 路徑追蹤每像素取樣數，預設 16，上限 256。
     #[serde(default)]
     pub spp: Option<u32>,
     /// 全部段落接續匯出（0.38.1）：全部段落依清單順序合併成一段
