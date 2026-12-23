@@ -207,4 +207,5 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Reset after a trial run**: a trial run that has not been added to the animation can now be reset, and a banner above the stage shows that you are viewing a trial.
 - **Multi-section loft**: the section limit is raised from 20 to 100, also for `count` in the CLI op `mesh_section`.
 - **Crash log**: the desktop app writes startup, graphics card and crash information to `crash_log.txt` in the settings folder (`%LOCALAPPDATA%\Drawing123D\` on Windows). It stays on your computer and is never uploaded.
+- **Large scans**: selecting, moving or rotating a mesh with over a million faces no longer closes the app. If a mesh exceeds the graphics card's single-buffer limit, the app keeps running but that model is not displayed.
 - **Fixes**: lofting many sections no longer fails with “Knots to insert are not all within the domain of the curve”. Polyline sections with too many control points are resampled to 400 evenly spaced points, which rounds sharp corners very slightly.
