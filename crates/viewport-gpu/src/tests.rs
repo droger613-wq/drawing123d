@@ -187,7 +187,7 @@ mod buffer_limit_tests {
         // 進位到 2 的次方會變成 448 MB 而超過上限。
         let elem = std::mem::size_of::<crate::FlatVertex>();
         assert_eq!(elem, 28);
-        let len = 1_438_181 * 3 * 2;
+        let len: usize = 1_438_181 * 3 * 2;
         assert!((len.next_power_of_two() * elem) as u64 > LIMIT);
         let max = max_elements(elem, LIMIT);
         assert!(len <= max, "資料本身放得下，不應截斷");
