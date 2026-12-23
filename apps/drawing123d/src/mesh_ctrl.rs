@@ -3,6 +3,7 @@
 
 use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::chrome::floating_frame;
+use crate::panels::movable::{drag_grip, drag_header, moved_pos};
 use crate::panels::{hint_text, panel_title};
 use crate::section_sketch_ctrl::SectionSketch;
 use drawing123d_engine::mesh_convert::{suggest_track, ConvertJob, ConvertOptions, Converted, Track, NATIVE_MODE, SMART_MODE};
@@ -572,14 +573,17 @@ impl ArrangeCtx<'_> {
         let i18n = self.core.i18n;
         let (mut start, mut back, mut apply, mut cancel, mut close, mut create) = (false, false, false, false, false, false);
         let primary = |text: String| egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(Color32::from_rgb(47, 116, 208));
-        egui::Area::new(Id::unique("mesh_panel"))
+        let area_id = Id::unique("mesh_panel");
+        let home = egui::pos2(stage_rect.center().x, stage_rect.bottom() - 14.0);
+        egui::Area::new(area_id)
             .order(Order::Middle)
             .pivot(Align2::CENTER_BOTTOM)
-            .fixed_pos(egui::pos2(stage_rect.center().x, stage_rect.bottom() - 14.0))
+            .fixed_pos(moved_pos(ctx, area_id, home))
             .constrain_to(stage_rect)
             .show(ctx, |ui| {
-                floating_frame().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                let panel = floating_frame().inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                    let header = ui.horizontal(|ui| {
+                        drag_grip(ui);
                         panel_title(ui, icons, "import", i18n.t("panel.mesh.title"));
                         hint_text(
                             ui,
@@ -670,7 +674,9 @@ impl ArrangeCtx<'_> {
                             ui.checkbox(&mut t.show_original, i18n.t("panel.mesh.show_original"));
                         }
                     });
+                    header.response.rect.bottom()
                 });
+                drag_header(ui, area_id, home, panel.response.rect, panel.inner, i18n.t("panel.mesh.move_tip"));
             });
         if start {
             t.start();

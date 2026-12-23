@@ -346,3 +346,29 @@ fn choosing_any_angle_shows_how_to_pick_and_creates_the_sketch() {
     click(&mut h, "建立草圖");
     assert!(h.state().0.sketch_session.is_some(), "應進入草圖編輯");
 }
+
+#[test]
+fn panel_can_be_dragged_aside_and_still_works() {
+    let mut app = App::new();
+    add_mesh(&mut app, "box_hole_40x40x10_d10.stl");
+    let mut h = panel(app);
+    let rect = |h: &Harness<'static, Ui3>| h.ctx.memory(|m| m.area_rect(egui::Id::new("mesh_panel"))).expect("面板應已畫出");
+    let before = rect(&h);
+    // 抓標題文字拖，不可變成選取文字
+    let from = h.get_by_label("網格轉實體").rect().center();
+    h.hover_at(from);
+    h.drag_at(from);
+    h.hover_at(from + egui::vec2(-40.0, -80.0));
+    h.hover_at(from + egui::vec2(-80.0, -160.0));
+    h.drop_at(from + egui::vec2(-80.0, -160.0));
+    h.run_steps(3);
+    let moved = rect(&h).center_bottom() - before.center_bottom();
+    assert!((moved - egui::vec2(-80.0, -160.0)).length() < 2.0, "{moved:?}");
+
+    // 換轉換方式後面板高度會變，底邊仍留在搬到的位置
+    click(&mut h, "剖面重建");
+    let moved = rect(&h).center_bottom() - before.center_bottom();
+    assert!((moved - egui::vec2(-80.0, -160.0)).length() < 2.0, "{moved:?}");
+    click(&mut h, "建立草圖");
+    assert!(h.state().0.sketch_session.is_some(), "搬過後按鈕仍可用");
+}

@@ -10,6 +10,7 @@
 mod context_bar;
 mod edge_bar;
 mod labels;
+pub(crate) mod movable;
 mod place;
 mod scale;
 mod state;
