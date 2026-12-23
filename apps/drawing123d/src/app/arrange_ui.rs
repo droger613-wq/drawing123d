@@ -93,7 +93,7 @@ impl App {
                 ArrangeExit::SetErr(msg) => self.set_err(msg),
                 ArrangeExit::Exec(cmd) => self.exec(cmd),
                 ArrangeExit::ExecThenOk(cmd, msg) => {
-                    self.exec(cmd);
+                    self.exec_world_resize(cmd);
                     if !self.status_is_err() {
                         self.set_ok(msg);
                     }

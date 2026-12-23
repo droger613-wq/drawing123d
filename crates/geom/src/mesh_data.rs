@@ -52,6 +52,57 @@ pub struct DisplayMesh {
     pub bbox: BBox,
 }
 
+impl DisplayMesh {
+    /// 套用仿射矩陣（欄主序、行列式為正）；面與邊的編號不變。
+    pub fn transformed(&self, m: &[f64; 16]) -> Self {
+        let col = |c: usize| [m[c * 4], m[c * 4 + 1], m[c * 4 + 2]];
+        let cross = |a: Vec3, b: Vec3| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let (x, y, z) = (col(0), col(1), col(2));
+        // 法線用餘因子矩陣（與反轉置只差正倍率，之後會正規化）
+        let cof = [cross(y, z), cross(z, x), cross(x, y)];
+        let det: f64 = (0..3).map(|r| x[r] * cof[0][r]).sum();
+        let linear = |a: [Vec3; 3], p: &[f32]| -> Vec3 {
+            std::array::from_fn(|r| (0..3).map(|c| a[c][r] * f64::from(p[c])).sum())
+        };
+        let points = |src: &[f32]| -> Vec<f32> {
+            src.chunks_exact(3)
+                .flat_map(|p| {
+                    let q = linear([x, y, z], p);
+                    [0, 1, 2].map(|r| (q[r] + m[12 + r]) as f32)
+                })
+                .collect()
+        };
+        let normals = self
+            .normals
+            .chunks_exact(3)
+            .flat_map(|n| {
+                let q = linear(cof, n);
+                let len = q.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-300);
+                q.map(|v| (v / len) as f32)
+            })
+            .collect();
+        let positions = points(&self.positions);
+        let mut bbox = BBox { min: [f64::INFINITY; 3], max: [f64::NEG_INFINITY; 3] };
+        for p in positions.chunks_exact(3) {
+            for a in 0..3 {
+                bbox.min[a] = bbox.min[a].min(f64::from(p[a]));
+                bbox.max[a] = bbox.max[a].max(f64::from(p[a]));
+            }
+        }
+        Self {
+            normals,
+            bbox: if positions.is_empty() { BBox::default() } else { bbox },
+            positions,
+            uv: self.uv.clone(),
+            indices: self.indices.clone(),
+            faces: self.faces.clone(),
+            edges: points(&self.edges),
+            edge_ranges: self.edge_ranges.clone(),
+            volume: self.volume * det,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StepAssemblyInstance {
     pub proto_id: u32,

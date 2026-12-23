@@ -32,6 +32,7 @@ mod material_window;
 mod overlays;
 mod root_domains_ui;
 mod render;
+mod resize_commit;
 mod settings;
 mod sketch_toolbar;
 mod anim_output_state;

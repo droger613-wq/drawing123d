@@ -16,7 +16,8 @@ impl Default for SnapConfig {
         Self {
             enabled: true,
             grid_step_mm: 1.0,
-            angle_step_deg: 15.0,
+            // 同 123D Design：旋轉一次一度，要粗一點由右下角欄位調
+            angle_step_deg: 1.0,
             geom_snap: true,
         }
     }
@@ -138,6 +139,13 @@ pub fn find_geom_snap(
 mod tests {
     use super::*;
     use geom::WeldedMesh;
+
+    #[test]
+    fn default_rotation_steps_one_degree() {
+        let step = SnapConfig::default().angle_step_deg;
+        assert_eq!(snap_value(7.4, step), 7.0);
+        assert_eq!(snap_value(-0.6, step), -1.0);
+    }
 
     #[test]
     fn snap_value_and_vertex_pick() {

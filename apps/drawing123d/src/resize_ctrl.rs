@@ -45,7 +45,9 @@ pub(crate) struct ResizeTool {
     /// scale 換回圖元局部座標，烘進圖元（平面本身不動）。
     /// `None` 是實體／群組（乘 transform scale 的既有行為）。
     sketch_scale: Option<[f64; 2]>,
-    /// 物體局部到世界（不含縮放），取開始時的姿態。
+    /// 轉過的自由曲面／網格照世界 XYZ 量（見 `Doc::scales_on_world_axes`）。
+    world_axes: bool,
+    /// 尺寸線座標到世界（不含縮放），取開始時的姿態；`world_axes` 時只有平移。
     frame: DMat4,
     state: Resize,
     hover: Option<HandleId>,
@@ -148,6 +150,8 @@ impl ArrangeCtx<'_> {
         let Some(node) = self.core.doc.get(&id) else { return };
         let t = node.transform().clone();
         let q = DQuat::from_xyzw(t.q[0], t.q[1], t.q[2], t.q[3]).normalize();
+        let world_axes = self.core.doc.scales_on_world_axes(&id);
+        let q = if world_axes { DQuat::IDENTITY } else { q };
         let frame = DMat4::from_rotation_translation(q, DVec3::from_array(t.p));
         // 草圖：外框取圖元（＋2D 面輪廓）的局部外框乘平面 scale，Z 厚度 0
         // 所以只有寬／高兩組尺寸線與箭頭（viewport 對零厚度軸不給把手）。
@@ -194,6 +198,7 @@ impl ArrangeCtx<'_> {
             id,
             rev: self.core.doc_rev,
             sketch_scale,
+            world_axes,
             frame,
             state: Resize::new(base),
             hover: None,
@@ -256,7 +261,7 @@ impl ArrangeCtx<'_> {
 
     pub(crate) fn resize_confirm(&mut self) {
         let Some(Arrange::Resize(t)) = &*self.arrange else { return };
-        let (id, state, sketch_scale) = (t.id.clone(), t.state, t.sketch_scale);
+        let (id, state, sketch_scale, world_axes) = (t.id.clone(), t.state, t.sketch_scale, t.world_axes);
         *self.arrange = None;
         if state.is_identity() {
             self.set_ok(self.core.i18n.t("msg.resize.unchanged").to_owned());
@@ -274,6 +279,7 @@ impl ArrangeCtx<'_> {
                     offset: [o[0] / s[0], o[1] / s[1]],
                 }
             }
+            None if world_axes => Command::SmartScaleWorld { id, factor: state.factor(), offset: state.offset() },
             None => Command::SmartScale { id, factor: state.factor(), offset: state.offset() },
         };
         let (from, to) = if sketch_scale.is_some() {
@@ -472,8 +478,52 @@ impl ArrangeCtx<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::label_anchor;
+    use super::{label_anchor, Arrange};
+    use crate::App;
     use egui::pos2;
+    use session::Command;
+
+    fn ready(app: &mut App) {
+        let geom = app.doc().flatten(true)[0].geom.clone().into_owned();
+        let geom::Geom::Nurbs { surface, .. } = &geom else { panic!("應為自由曲面") };
+        let mesh = nurbs::tessellate(surface, nurbs::DISPLAY_TOLERANCE).unwrap();
+        app.meshes.insert(geom::geom_key(&geom), mesh);
+    }
+
+    /// 轉過的自由曲面：尺寸線照世界 XYZ，確認後只有該軸變長，畫面網格立刻可用。
+    #[test]
+    fn rotated_freeform_is_measured_along_world_axes() {
+        let surface = geom::nurbs::NurbsSurfaceData {
+            degree_u: 1,
+            degree_v: 1,
+            knots_u: vec![0.0, 0.0, 1.0, 1.0],
+            knots_v: vec![0.0, 0.0, 1.0, 1.0],
+            count_u: 2,
+            count_v: 2,
+            points: vec![[0.0, 0.0, 0.0], [0.0, 20.0, 0.0], [50.0, 0.0, 0.0], [50.0, 20.0, 0.0]],
+            weights: vec![1.0; 4],
+        };
+        let mut app = App::new();
+        app.exec(Command::AddNurbs { surface, capped: false });
+        let ids = app.selection().clone();
+        app.exec(Command::Rotate { ids, axis: [0.0, 0.0, 1.0], angle_deg: 30.0, pivot: [0.0; 3] });
+        ready(&mut app);
+
+        app.toggle_smart_scale();
+        let (sin, cos) = 30f64.to_radians().sin_cos();
+        let (wide, deep) = (50.0 * cos + 20.0 * sin, 50.0 * sin + 20.0 * cos);
+        let Some(Arrange::Resize(t)) = &mut app.arrange else { panic!("應開啟智慧縮放") };
+        assert!((t.state.size(0) - wide).abs() < 1e-3 && (t.state.size(1) - deep).abs() < 1e-3);
+        assert!(t.state.set_size(0, wide * 2.0));
+        app.resize_confirm();
+        assert!(!app.status_is_err());
+
+        let flat = app.doc().flatten(true).remove(0);
+        let mesh = app.meshes.get(&geom::geom_key(&flat.geom)).expect("確認後應立即有新方向的網格");
+        assert!(((mesh.bbox.max[0] - mesh.bbox.min[0]) - wide).abs() < 1e-3);
+        let world = flat.world;
+        assert!((world.x_axis.x - 2.0).abs() < 1e-9 && (world.y_axis.y - 1.0).abs() < 1e-9);
+    }
 
     #[test]
     fn dim_label_sits_quarter_along_and_outside_the_arrow() {
