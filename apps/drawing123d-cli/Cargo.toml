@@ -1,6 +1,6 @@
 [package]
 name = "drawing123d-cli"
-version = "0.39.6"
+version = "0.39.65"
 edition = "2024"
 
 [dependencies]
