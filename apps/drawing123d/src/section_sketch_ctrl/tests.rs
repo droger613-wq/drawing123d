@@ -204,6 +204,24 @@ fn loft_sections_of_a_cylinder_make_a_surface() {
 }
 
 #[test]
+fn loft_accepts_one_hundred_sections() {
+    let mut s = lofting("cylinder_r20_h40.stl");
+    s.loft.count = 100;
+    s.refresh_loft(false);
+    assert_eq!(s.blocked_key(), None);
+    let curves: Vec<_> = s
+        .loft_sketches()
+        .iter()
+        .map(|(t, e)| {
+            let curve = geom::nurbs::NurbsCurveData::from_profile_entities(e).expect("剖面應是封閉輪廓");
+            curve.transformed(&doc::t_to_mat(t).to_cols_array())
+        })
+        .collect();
+    assert_eq!(curves.len(), 100);
+    nurbs::loft(&curves).expect("100 張剖面應可放樣");
+}
+
+#[test]
 fn loft_keeps_only_the_outer_contour() {
     let s = lofting("box_hole_40x40x10_d10.stl");
     assert_eq!(s.blocked_key(), None);
