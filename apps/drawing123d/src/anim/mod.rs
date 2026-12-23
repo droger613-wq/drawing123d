@@ -19,6 +19,7 @@ pub(crate) mod stop_ui;
 pub(crate) mod path_ui;
 mod timeline;
 mod timeline_panel;
+mod trial_ui;
 
 use doc::Doc;
 use eframe::egui::{self, Color32};
