@@ -21,7 +21,7 @@ use egui::vec2;
 use session::Command;
 use viewport::gizmo::GizmoMode;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 // 所有工具列/選單/情境列動作的總表：入口只產生 Act，
 // 執行集中在 actions::run_act，快捷鍵與按鈕共用同一條路。
 pub(crate) enum Act {

@@ -601,3 +601,6 @@ impl App {
         self.with_input_ctx(None, |c| c.scene_drag_end_scene());
     }
 }
+
+#[cfg(test)]
+mod shortcut_tests;
