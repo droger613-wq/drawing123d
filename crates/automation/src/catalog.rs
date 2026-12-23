@@ -331,7 +331,7 @@ pub const OPS: &[OpDoc] = &[
             p("point", "[x,y,z]", false, "搭配 normal：切面深度 0 通過的點，預設網格中心"),
             p("at", "f64", false, "位置（mm）：軸向平面是該軸座標（預設中間）；normal 時是從 point 往內的深度（預設 0）。count 2 以上時是起點"),
             p("to", "f64", false, "count 2 以上時的終點位置（mm）"),
-            p("count", "u32", false, "剖面數 1 到 20，預設 1").default("1"),
+            p("count", "u32", false, "剖面數 1 到 100，預設 1").default("1"),
             p("tolerance", "f64", false, "擬合容差（mm），預設 0.05；掃描網格約取雜訊的 2 倍").default("0.05"),
             p("spline", "bool", false, "尖角之間的曲線用樣條，不切成多段圓弧").default("false"),
             p("constrain", "bool", false, "建立時順便加自動約束（同 auto_constrain）；加不上時草圖照常建立").default("false"),

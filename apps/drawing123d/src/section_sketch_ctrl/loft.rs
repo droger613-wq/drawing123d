@@ -11,7 +11,7 @@ use ui_kit::num_field_value;
 use viewport_egui::ThickLineSegment;
 
 const DEFAULT_COUNT: usize = 3;
-const COUNT_RANGE: std::ops::RangeInclusive<f64> = 2.0..=20.0;
+const COUNT_RANGE: std::ops::RangeInclusive<f64> = 2.0..=100.0;
 /// 起點與終點預設往內縮的比例：貼著網格端面切不到東西。
 const INSET: f64 = 0.05;
 

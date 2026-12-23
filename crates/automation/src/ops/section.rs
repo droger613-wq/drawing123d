@@ -12,7 +12,7 @@ use viewport::subpick::frame_from_face;
 
 /// 多剖面時沒給起訖位置，從兩端各往內縮的比例。
 const INSET: f64 = 0.05;
-const MAX_COUNT: u32 = 20;
+const MAX_COUNT: u32 = 100;
 
 /// `mesh_section` 的參數。
 pub struct Section<'a> {
@@ -103,7 +103,7 @@ impl Planes {
         let (lo, hi) = self.range;
         let count = s.count.unwrap_or(1);
         if count == 0 || count > MAX_COUNT {
-            return Err(schema("count 需在 1 到 20 之間", "count"));
+            return Err(schema("count 需在 1 到 100 之間", "count"));
         }
         if count == 1 {
             if s.to.is_some() {
