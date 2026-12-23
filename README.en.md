@@ -24,9 +24,10 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - 3D text: place at any point on a face, desktop builds scan the full system font folders (Windows Fonts + user fonts, macOS/Linux system and user fonts); custom font files can also be loaded (TTF/OTF/TTC, including on the web)
 - Boolean operations, rectangular/circular/path patterns, mirror, align
 - STL mesh import and mesh-to-solid conversion
-- File menu “Import…” / “Export…”: pick the format in the file dialog dropdown, detected by extension (import STL / STEP as solids or assembly / .123dx / SVG / DXF / GLB; export STL / STEP / 3MF / GLB / offline animation HTML / current view as 2D SVG or DXF)
+- File menu “Import…” / “Export…”: pick the format in the file dialog dropdown, detected by extension (import STL / STEP as solids or assembly / .123dx / SVG / DXF / GLB / SketchUp SKP; export STL / STEP / 3MF / GLB / offline animation HTML / current view as 2D SVG or DXF)
 - Screenshot resolution: choose width and height first (current display size by default, with common presets); the 3D view is re-rendered at that resolution to PNG, sharp even above the display size
 - GLB (glTF 2.0) export and import: meters, Y up, separate named objects with PBR materials (color / metalness / roughness / opacity / clearcoat), ready for three.js; imported PBR materials, textures, and UVs are kept as custom materials (apply them to other objects from the material window) and round-trip losslessly on export
+- SketchUp `.skp` import: reads files saved by SketchUp 3 to 2026 (desktop, web, the CLI `import` op and MCP), turning each group / component placement into its own mesh object named as in SketchUp, with colors, textures and UVs kept as custom materials; hidden groups / components and those on hidden tags are skipped, faces keep their front side only, and lines, text, dimensions and section planes are not imported; above 2000 groups / components the model is merged into a few objects by material, and models above 2 million expanded faces or files above 300 MB are refused. Files are read with [OpenSKP](https://github.com/iamahsanmehmood/openskp) (MIT), which was built by reverse engineering the file format and is not affiliated with Trimble or SketchUp, so a few files may not read completely
 - Export 3MF: the context-bar "Export 3MF" button writes the selected objects as a multi-object 3MF with names and colors (declared in mm) for your slicer (replaces the old 3D-print entry)
 - The context bar shrinks and wraps on narrow screens, so every tool stays visible and tappable in phone portrait
 - Materials and rendering (0.3.0): one-tap General / Render preview / Wireframe switching in the status bar; render preview has PBR materials (metalness / roughness / clearcoat), procedural environment lighting (Studio / Outdoor / Indoor), shadows with ground contact shadow, ambient occlusion (SSAO, toggleable), and exposure control; textured materials now render for real — built-in wood / brushed metal / leather / stone, custom texture upload (PNG / JPEG), GLB-imported textures and UVs shown directly, and triplanar projection for CAD faces without UVs; custom material metalness / roughness / clearcoat / texture scale are editable in the material window and update every applied object
@@ -139,6 +140,7 @@ The version in the path changes when you upgrade, so recreate the shortcut then.
 - This project: [Apache License 2.0](LICENSE)
 - Open CASCADE Technology: LGPL 2.1 with OCCT exception
 - cadrum (Rust bindings for OCCT, with local modifications): MIT
+- OpenSKP (SketchUp .skp reader): MIT
 - Source Han Sans TC subset: SIL Open Font License 1.1
 - All third-party notices: [packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md)
 

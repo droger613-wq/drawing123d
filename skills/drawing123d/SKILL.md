@@ -143,6 +143,19 @@ optional; nearest midpoint).
 ]
 ```
 
+## Importing files
+
+Op `import` (`{"op":"import","path":"house.skp","as":"house"}`) reads STL,
+STEP, `.123dx`, SVG, DXF, GLB and SketchUp `.skp` (SketchUp 3–2026), with the
+format taken from the extension. A `.skp` becomes one mesh object per visible
+group / component placement, named as in SketchUp, with colors, textures and
+UVs kept as custom materials; hidden placements and hidden tags are skipped,
+faces keep their front side only, and lines / text / dimensions are not
+imported. Above 2000 placements the model is merged into a few objects by
+material; above 2 million expanded faces or 300 MB it is refused. `unit` is
+only for STL. Imported meshes are not solids: run `convert_mesh` before
+booleans or STEP export.
+
 ## Materials from the personal library
 
 Typical flow: `material check <files..>` to confirm each image's slot
@@ -403,7 +416,7 @@ the closest one and adapt:
 `run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
 `info` 列物件、`query` 量尺寸體積與面邊、`lint` 幾何檢查（薄壁／干涉／小特徵／水密，只報告不阻擋，error 級結束碼非 0、`--strict` 時 warning 也非 0，門檻可覆寫、0 停用）、`ops` 查操作目錄、
 `export` 輸出 STEP／STL／3MF（多物件＋名稱＋顏色，mm）／GLB（公尺 Y 朝上，名稱＋PBR 材質；`--clip` 加動畫段落）／離線 HTML 動畫播放檔（`--lang zh-TW|en`、`--style normal|render` 一般模式格線＋邊線／渲染樣式，預設 render）／SVG／DXF、`snapshot` 產 PNG（`--render` 為渲染預覽風格：PBR 材質＋環境背景、無邊線）、`mcp [--root DIR]` 是 MCP server（stdio，9 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）、`material` 管理個人材質庫（與桌面版「我的材質」同一個檔案：list／check 匯入前檢查貼圖用途與解析度建議（--preview 另存球或方塊的預覽圖）／import 匯入 JPG、PNG、PBR zip、GLB／remove／export 成 .d123mat／merge／apply 套用到專案物件並隨專案存檔／add-from-file 把專案材質加回材質庫；MCP 不提供，因為沙箱碰不到設定資料夾）。寫 ops 前先
-`ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
+`ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。`import` 操作也收 SketchUp `.skp`（SketchUp 3–2026）：每個群組／元件擺放一個網格物件，名稱、顏色、貼圖保留，隱藏的不匯入，只取正面，超過 2000 個擺放改依材質合併；要布林或匯出 STEP 先 `convert_mesh`。流程固定為
 `new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
 `info`／`query`／`snapshot` 驗證，並跑 `lint`：error 級必須修、warning 級須向使用者報告。數值永遠是 mm、角度是度、Z 朝上；
 基本實體原點依形狀不同（box XY 置中底面 z=0 等）。新建物件用

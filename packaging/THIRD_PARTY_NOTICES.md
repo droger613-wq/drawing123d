@@ -62,6 +62,34 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 
 授權：MIT OR Apache-2.0，本專案採 Apache-2.0（全文見根目錄 `LICENSE`）。Copyright (c) 2026 SurfaceCraft contributors。`crates/meshfit/src/section_cut.rs` 移植自其 `crates/geom/src/section.rs`，`crates/meshfit/src/section_fit/` 移植自其 `crates/sketch/src/chains/`，修改內容見各檔檔頭。原始專案：<https://github.com/d0pawlus/SurfaceCraft>。
 
+## OpenSKP 1.11.0（SketchUp .skp 匯入）
+
+授權：MIT，Copyright (c) 2024-2026 Ahsan Mehmood。用於讀取 SketchUp `.skp` 檔（crates.io 套件 `openskp`）。OpenSKP 依檔案格式逆向工程做出來，與 Trimble Inc.／SketchUp 沒有關係，也未經其背書；SketchUp 是 Trimble Inc. 的商標。原始專案：<https://github.com/iamahsanmehmood/openskp>。
+
+```
+MIT License
+
+Copyright (c) 2024-2026 Ahsan Mehmood
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Rust 套件
 
 

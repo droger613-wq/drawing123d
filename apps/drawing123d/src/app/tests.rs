@@ -166,6 +166,7 @@ fn import_export_kind_by_extension() {
     assert_eq!(import_kind_of("a.svg"), Some(ImportKind::Vector2d));
     assert_eq!(import_kind_of("a.DXF"), Some(ImportKind::Vector2d));
     assert_eq!(import_kind_of("a.glb"), Some(ImportKind::Glb));
+    assert_eq!(import_kind_of("House.SKP"), Some(ImportKind::Skp));
     assert_eq!(import_kind_of("a.d123"), None);
     assert_eq!(import_kind_of("noext"), None);
     assert_eq!(export_kind_of("model.stl"), Some(ExportKind::Stl));

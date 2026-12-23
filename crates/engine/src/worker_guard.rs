@@ -108,6 +108,10 @@ fn error_reply(task: &WorkerTask) -> Reply {
             let file = file.clone();
             Box::new(move |e| WorkerDone::Import123dx { file, result: Err(e) })
         }
+        WorkerTask::ImportSkp { name, .. } => {
+            let name = name.clone();
+            Box::new(move |e| WorkerDone::ImportSkp { name, result: Err(e) })
+        }
         WorkerTask::SolidPartStep { request_id, .. } => {
             let request_id = *request_id;
             Box::new(move |e| WorkerDone::SolidPartStep {

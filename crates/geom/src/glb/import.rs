@@ -21,6 +21,8 @@ pub struct GlbImport {
     pub materials: Vec<CustomMaterial>,
     pub textures: Vec<StoredTexture>,
     pub warnings: Vec<String>,
+    /// 來源格式名（匯入訊息用）；空字串代表 GLB。SKP 匯入填 "SKP"。
+    pub source_format: &'static str,
 }
 
 pub(super) fn get_arr<'a>(root: &'a Value, key: &str) -> &'a [Value] {

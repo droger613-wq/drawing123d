@@ -107,6 +107,10 @@ fn run_compute_task(kernel: &mut OcctManifoldKernel, task: WorkerTask) -> Worker
             let result = kernel.import_123dx(&bytes, &base);
             WorkerDone::Import123dx { file, result }
         }
+        WorkerTask::ImportSkp { name, bytes } => {
+            let result = geom::skp::parse_skp(&bytes, &name);
+            WorkerDone::ImportSkp { name, result }
+        }
         _ => unreachable!("run_compute_task 只接受分派給它的任務"),
     }
 }

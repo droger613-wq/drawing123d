@@ -132,6 +132,7 @@ pub(crate) enum ImportKind {
     Dx123,
     Vector2d,
     Glb,
+    Skp,
 }
 
 pub(crate) fn import_kind_of(name: &str) -> Option<ImportKind> {
@@ -145,6 +146,7 @@ pub(crate) fn import_kind_of(name: &str) -> Option<ImportKind> {
         "123dx" => Some(ImportKind::Dx123),
         "svg" | "dxf" => Some(ImportKind::Vector2d),
         "glb" => Some(ImportKind::Glb),
+        "skp" => Some(ImportKind::Skp),
         _ => None,
     }
 }

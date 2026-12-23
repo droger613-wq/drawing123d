@@ -10,3 +10,4 @@ serde_json = { workspace = true }
 ttf-parser = { workspace = true }
 miniz_oxide = { workspace = true }
 image = { workspace = true }
+openskp = { workspace = true }

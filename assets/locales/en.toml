@@ -71,7 +71,7 @@ new = "New Document"
 open = "Open Project…"
 save = "Save Project"
 save_as = "Save As…"
-tip = "New, open and save projects; import STL, STEP, .123dx, SVG, DXF or GLB; export STL, STEP, 3MF, GLB or the current view as 2D"
+tip = "New, open and save projects; import STL, STEP, .123dx, SVG, DXF, GLB or SKP; export STL, STEP, 3MF, GLB or the current view as 2D"
 
 [menu.lang]
 reload = "Reload languages"
@@ -1206,12 +1206,13 @@ drag_body_solve_failed = "Solve on release did not converge; restored the pre-dr
 drag_cancelled = "Drag cancelled"
 
 [dialog.filter]
-all_import = "All supported formats (STL / STEP / .123dx / SVG / DXF / GLB)"
+all_import = "All supported formats (STL / STEP / .123dx / SVG / DXF / GLB / SKP)"
 project = "Drawing123D Project"
 stl = "STL mesh"
 step = "STEP solid file"
 "3mf" = "3MF print file"
 glb = "GLB model file"
+skp = "SketchUp model file (SKP)"
 dx123 = ".123dx file"
 vector_2d = "{kind} 2D vector file"
 font = "Font file (TTF / OTF / TTC)"
@@ -1593,14 +1594,16 @@ running = "Running {op}…"
 skipped = "; some content could not be converted: {items}"
 step_parsing = "Parsing STEP file…"
 dx123_running = "Importing .123dx file…"
+skp_running = "Importing SketchUp file…"
 
 [err.import]
 failed = "Import failed: {e}"
 read_failed = "Import failed: cannot read the file ({e})"
 glb_failed = "Failed to import GLB: {e}"
+skp_failed = "Failed to import SKP: {e}"
 stl_failed = "Failed to read STL: {e}"
 step_failed = "Failed to read STEP: {e}"
-unsupported = "\"{file}\" is not a supported import format (STL / STEP / .123dx / SVG / DXF / GLB)"
+unsupported = "\"{file}\" is not a supported import format (STL / STEP / .123dx / SVG / DXF / GLB / SKP)"
 
 [msg.assembly]
 cancelled = "Assembly import cancelled"
@@ -1743,7 +1746,7 @@ body = "• File → “Import…”, pick a STEP file, then choose “Import as
 
 [help.file]
 title = "File and export"
-body = "The File menu opens and saves projects. “Import…” picks the format in the file dialog dropdown (or just pick a file) and imports STL / STEP / .123dx / 2D (SVG, DXF) / GLB by extension; STL asks for the assumed unit after picking, and STEP asks whether to import as solids or as an assembly. “Export…” picks the format in the save dialog dropdown and exports STL / STEP / 3MF / GLB / the current view as 2D SVG or DXF by extension (on the web you choose the format first, then the save location), exporting the selected objects, or all of them when nothing is selected. 3MF keeps separate objects with names and colors, declared in mm; open the saved file in your slicer (Bambu, Prusa, …) to print, and the bottom context bar also has a direct “Export 3MF” button. GLB (glTF 2.0) keeps separate objects with names and PBR materials (color / metalness / roughness / opacity / clearcoat), in meters with Y up, ready to load into three.js and other Web 3D tools. Importing a GLB turns each primitive into a mesh object (meters/Y-up converted to mm/Z-up), preserving PBR materials, textures and UVs as custom materials you can apply to other objects in the material window, so a GLB round trip is lossless; animations and skeletons are not imported."
+body = "The File menu opens and saves projects. “Import…” picks the format in the file dialog dropdown (or just pick a file) and imports STL / STEP / .123dx / 2D (SVG, DXF) / GLB / SketchUp SKP by extension; STL asks for the assumed unit after picking, and STEP asks whether to import as solids or as an assembly. “Export…” picks the format in the save dialog dropdown and exports STL / STEP / 3MF / GLB / the current view as 2D SVG or DXF by extension (on the web you choose the format first, then the save location), exporting the selected objects, or all of them when nothing is selected. 3MF keeps separate objects with names and colors, declared in mm; open the saved file in your slicer (Bambu, Prusa, …) to print, and the bottom context bar also has a direct “Export 3MF” button. GLB (glTF 2.0) keeps separate objects with names and PBR materials (color / metalness / roughness / opacity / clearcoat), in meters with Y up, ready to load into three.js and other Web 3D tools. Importing a GLB turns each primitive into a mesh object (meters/Y-up converted to mm/Z-up), preserving PBR materials, textures and UVs as custom materials you can apply to other objects in the material window, so a GLB round trip is lossless; animations and skeletons are not imported. Importing a SketchUp .skp (SketchUp 3 to 2026) turns each group / component placement into its own mesh object named as in SketchUp, keeping colors and textures as custom materials; hidden groups / components and those on hidden tags are skipped, faces keep their front side only, and lines, text, dimensions and section planes are not imported; above 2000 groups / components the model is merged into a few objects by material."
 
 [help.units]
 title = "Units"

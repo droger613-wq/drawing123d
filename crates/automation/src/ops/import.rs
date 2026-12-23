@@ -10,7 +10,7 @@ use kernel_api::GeometryKernel;
 use serde::Deserialize;
 use session::{Command, Session};
 
-const IMPORT_EXTS: &[&str] = &["stl", "step", "stp", "123dx", "svg", "dxf", "glb"];
+const IMPORT_EXTS: &[&str] = &["stl", "step", "stp", "123dx", "svg", "dxf", "glb", "skp"];
 
 pub fn import(session: &mut Session, kernel: &mut Kernel, paths: &Paths, path: &str, unit: Option<&str>) -> Result<String, ApiError> {
     // unit 只對無單位宣告的 STL 有意義（假設單位，預設 mm）；
@@ -27,7 +27,7 @@ pub fn import(session: &mut Session, kernel: &mut Kernel, paths: &Paths, path: &
     let name = full.file_stem().and_then(|s| s.to_str()).unwrap_or("import").to_owned();
     let ext = full.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
     if assumed.is_some() && ext != "stl" {
-        return Err(ApiError::new(Code::Usage, "unit 只適用於 STL 匯入（假設單位）；STEP/SVG/DXF/GLB 依檔案宣告的單位換算"));
+        return Err(ApiError::new(Code::Usage, "unit 只適用於 STL 匯入（假設單位）；STEP/SVG/DXF/GLB/SKP 依檔案宣告的單位換算"));
     }
     match ext.as_str() {
         "stl" => import_stl(session, &bytes, name, assumed.unwrap_or(LengthUnit::Mm)),
@@ -35,6 +35,7 @@ pub fn import(session: &mut Session, kernel: &mut Kernel, paths: &Paths, path: &
         "123dx" => import_123dx(session, kernel, &bytes, &file, &name),
         "svg" | "dxf" => import_2d(session, &bytes, &file, name),
         "glb" => import_glb(session, &bytes, name),
+        "skp" => import_skp(session, &bytes, name),
         _ => Err(ApiError::new(Code::Usage, "不支援的匯入格式")),
     }
 }
@@ -74,6 +75,13 @@ fn import_glb(session: &mut Session, bytes: &[u8], name: String) -> Result<Strin
     // GLB 固定公尺 Y-up（glTF 規格），解析時烘成 mm Z-up 網格；
     // 材質/貼圖/UV 保留進文件級自訂材質（0.29.0）
     let import = geom::glb::parse_glb(bytes, &name).map_err(|e| ApiError::new(Code::Format, e))?;
+    session.execute(Command::ImportGlb { import }).map_err(|e| ApiError::new(Code::Op, e))
+}
+
+fn import_skp(session: &mut Session, bytes: &[u8], name: String) -> Result<String, ApiError> {
+    // SketchUp .skp：OpenSKP 在記憶體轉成 GLB 再走 GLB 匯入（英吋 → mm Z-up），
+    // 每個群組／元件擺放一個網格物件，材質/貼圖/UV 保留為自訂材質
+    let import = geom::skp::parse_skp(bytes, &name).map_err(|e| ApiError::new(Code::Format, e))?;
     session.execute(Command::ImportGlb { import }).map_err(|e| ApiError::new(Code::Op, e))
 }
 
@@ -328,6 +336,39 @@ mod tests {
         // unit 對 GLB 報錯
         let err = run_on(&dir, "p.d123", vec![json!({"op": "import", "path": "box.glb", "unit": "cm"})], "x.d123").unwrap_err();
         assert_eq!(err.code, Code::Usage);
+    }
+
+    /// 一個紅色方塊面元件，擺兩個（SketchUp 2017 格式，座標英吋）。
+    fn write_skp(path: &std::path::Path) {
+        use openskp::create::{DefinitionOptions, FaceOptions, InstanceOptions, create};
+        let mut b = create();
+        let red = b.add_material("Red", [255, 0, 0], None).unwrap();
+        let mut def = b.add_component_definition("Box", &DefinitionOptions::default()).unwrap();
+        let face = FaceOptions { material: Some(red), ..Default::default() };
+        def.add_face(&[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 0.0], [0.0, 10.0, 0.0]], &face).unwrap();
+        let boxed = def.close().unwrap();
+        for (i, x) in [0.0, 20.0].into_iter().enumerate() {
+            let opts = InstanceOptions { name: Some(format!("Box{i}")), translation: [x, 0.0, 0.0], ..Default::default() };
+            b.add_instance(boxed, &opts).unwrap();
+        }
+        std::fs::write(path, b.to_bytes().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn skp_匯入每個元件一物件且材質保留() {
+        let dir = test_dir("import-skp");
+        new_project(&dir);
+        write_skp(&dir.join("house.skp"));
+        let v = run_on(&dir, "p.d123", vec![json!({"op": "import", "path": "house.skp", "as": "h"})], "out.d123").unwrap();
+        assert_eq!(v["aliases"]["h"].as_array().map(|a| a.len()), Some(2), "{v}");
+        let loaded = project::load(&Paths::rooted(&dir).unwrap(), "out.d123").unwrap();
+        assert_eq!(loaded.session.doc.custom_materials.len(), 1, "SketchUp 材質保留為自訂材質");
+        // unit 對 SKP 報錯；壞檔回 Format
+        let err = run_on(&dir, "p.d123", vec![json!({"op": "import", "path": "house.skp", "unit": "cm"})], "x.d123").unwrap_err();
+        assert_eq!(err.code, Code::Usage);
+        std::fs::write(dir.join("bad.skp"), b"not a sketchup file").unwrap();
+        let err = run_on(&dir, "p.d123", vec![json!({"op": "import", "path": "bad.skp"})], "y.d123").unwrap_err();
+        assert_eq!(err.code, Code::Format);
     }
 
     #[test]

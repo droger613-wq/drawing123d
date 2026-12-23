@@ -71,7 +71,7 @@ new = "開新檔案"
 open = "開啟專案…"
 save = "儲存專案"
 save_as = "另存新檔…"
-tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF／GLB，匯出 STL／STEP／3MF／GLB／目前視圖 2D"
+tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF／GLB／SKP，匯出 STL／STEP／3MF／GLB／目前視圖 2D"
 
 [menu.lang]
 reload = "重新載入語系"
@@ -1206,12 +1206,13 @@ drag_body_solve_failed = "放開時求解不收斂，已還原拖曳前狀態"
 drag_cancelled = "已取消拖曳"
 
 [dialog.filter]
-all_import = "所有支援格式 (STL / STEP / .123dx / SVG / DXF / GLB)"
+all_import = "所有支援格式 (STL / STEP / .123dx / SVG / DXF / GLB / SKP)"
 project = "Drawing123D 專案"
 stl = "STL 網格"
 step = "STEP 實體檔"
 "3mf" = "3MF 列印檔"
 glb = "GLB 模型檔"
+skp = "SketchUp 模型檔 (SKP)"
 dx123 = ".123dx 檔"
 vector_2d = "{kind} 2D 向量檔"
 font = "字型檔 (TTF / OTF / TTC)"
@@ -1593,14 +1594,16 @@ running = "正在執行{op}…"
 skipped = "；部分內容無法轉換：{items}"
 step_parsing = "正在解析 STEP 檔案…"
 dx123_running = "正在匯入 .123dx 檔…"
+skp_running = "正在匯入 SketchUp 檔…"
 
 [err.import]
 failed = "匯入失敗：{e}"
 read_failed = "匯入失敗：無法讀取檔案（{e}）"
 glb_failed = "匯入 GLB 失敗：{e}"
+skp_failed = "匯入 SKP 失敗：{e}"
 stl_failed = "讀取 STL 失敗：{e}"
 step_failed = "讀取 STEP 失敗：{e}"
-unsupported = "「{file}」不是支援的匯入格式（STL／STEP／.123dx／SVG／DXF／GLB）"
+unsupported = "「{file}」不是支援的匯入格式（STL／STEP／.123dx／SVG／DXF／GLB／SKP）"
 
 [msg.assembly]
 cancelled = "已取消匯入組裝"
@@ -1743,7 +1746,7 @@ body = "• 「檔案」→「匯入…」選 STEP 檔後，在分流對話框�
 
 [help.file]
 title = "檔案與匯出"
-body = "「檔案」選單可開啟／儲存專案；「匯入…」在選檔對話框下拉選格式（或直接選檔），依副檔名自動匯入 STL／STEP／.123dx／2D（SVG、DXF）／GLB，其中 STL 選檔後問假設單位、STEP 選檔後選一般匯入或組裝匯入；「匯出…」在存檔對話框下拉選格式，依副檔名匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF（網頁版先選格式再選儲存位置），匯出所選物件、未選取時全部。3MF 每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印，下方情境列也有「匯出 3MF」直接入口。GLB（glTF 2.0）每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具；匯入 GLB 把每個 primitive 變成一個網格物件（公尺 Y 朝上自動換算 mm Z 朝上），PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出 GLB 無損往返，動畫與骨骼不匯入。"
+body = "「檔案」選單可開啟／儲存專案；「匯入…」在選檔對話框下拉選格式（或直接選檔），依副檔名自動匯入 STL／STEP／.123dx／2D（SVG、DXF）／GLB／SketchUp SKP，其中 STL 選檔後問假設單位、STEP 選檔後選一般匯入或組裝匯入；「匯出…」在存檔對話框下拉選格式，依副檔名匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF（網頁版先選格式再選儲存位置），匯出所選物件、未選取時全部。3MF 每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印，下方情境列也有「匯出 3MF」直接入口。GLB（glTF 2.0）每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具；匯入 GLB 把每個 primitive 變成一個網格物件（公尺 Y 朝上自動換算 mm Z 朝上），PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出 GLB 無損往返，動畫與骨骼不匯入。匯入 SketchUp .skp（SketchUp 3 到 2026）時，每個群組／元件擺放各成一個網格物件、名稱沿用 SketchUp，顏色與貼圖保留為自訂材質；隱藏的群組／元件和隱藏標記上的不匯入，面只取正面，線條、文字、尺寸與剖面不匯入；群組／元件超過 2000 個時改依材質合併成少數物件。"
 
 [help.units]
 title = "單位切換"

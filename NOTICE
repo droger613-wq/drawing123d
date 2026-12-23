@@ -4,7 +4,8 @@ Copyright 2026 Droger Huang
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 This product includes third-party software under their own licenses,
-including Open CASCADE Technology (LGPL 2.1 with exception) and cadrum (MIT).
+including Open CASCADE Technology (LGPL 2.1 with exception), cadrum (MIT)
+and OpenSKP (MIT, SketchUp .skp reader; not affiliated with Trimble or SketchUp).
 
 crates/meshfit/src/section_cut.rs and the files in crates/meshfit/src/section_fit/
 are adapted (modified) from SurfaceCraft

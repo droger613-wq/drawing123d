@@ -24,9 +24,10 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 3D 文字：點面任意位置放置，桌面版全掃系統字型資料夾（Windows Fonts＋使用者字型、macOS／Linux 系統與使用者字型），也可載入自訂字型檔（TTF／OTF／TTC，含網頁版）
 - 布林運算、矩形／環狀／路徑陣列、鏡射、對齊
 - STL 網格匯入與網格轉實體
-- 檔案選單「匯入…／匯出…」：格式在檔案對話框下拉選、依副檔名自動判斷（匯入 STL／STEP 一般或組裝／.123dx／SVG／DXF／GLB；匯出 STL／STEP／3MF／GLB／離線動畫 HTML／目前視圖 2D SVG、DXF）
+- 檔案選單「匯入…／匯出…」：格式在檔案對話框下拉選、依副檔名自動判斷（匯入 STL／STEP 一般或組裝／.123dx／SVG／DXF／GLB／SketchUp SKP；匯出 STL／STEP／3MF／GLB／離線動畫 HTML／目前視圖 2D SVG、DXF）
 - 截圖解析度：點截圖先選寬高（預設目前顯示、常用預設），以所選解析度重新計算 3D 畫面存 PNG，超過顯示解析度也清晰
 - GLB（glTF 2.0）匯出匯入：公尺、Y 朝上、每物件獨立帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），可直接載入 three.js；匯入的 PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出無損往返
+- SketchUp `.skp` 匯入：讀 SketchUp 3 到 2026 存的檔案（桌面版、網頁版、指令列 `import` 操作與 MCP 都可用），每個群組／元件擺放各成一個網格物件、名稱沿用 SketchUp，顏色、貼圖與 UV 保留為自訂材質；隱藏的群組／元件和隱藏標記上的不匯入，面只取正面，線條、文字、尺寸與剖面不匯入；群組／元件超過 2000 個時改依材質合併成少數物件，展開後超過 200 萬個面或檔案超過 300 MB 會拒絕。讀檔用 [OpenSKP](https://github.com/iamahsanmehmood/openskp)（MIT），它是依檔案格式逆向工程做出來的，與 Trimble／SketchUp 沒有關係，少數檔案可能讀不完整
 - 匯出 3MF：情境列「匯出 3MF」把所選物件匯出成多物件＋名稱＋顏色的 3MF（mm 宣告），用切片軟體開啟列印（取代舊的 3D 列印入口）
 - 情境列窄寬自動縮小＋換行：手機直式所有工具都看得到、點得到
 - 材質與渲染（0.3.0）：狀態列「一般／渲染預覽／線框」一鍵切換；渲染預覽有 PBR 材質（金屬度／粗糙度／清漆）、程序環境光（工作室／戶外／室內）、陰影與地面接觸陰影、環境遮蔽（SSAO，可開關）、曝光調整；貼圖材質正式渲染——內建木紋／拉絲金屬／皮革／石材、可上傳自訂貼圖（PNG／JPEG）、GLB 匯入的貼圖與 UV 直接顯示，無 UV 的 CAD 面用 triplanar 三向投影；自訂材質可在材質窗調整金屬度／粗糙度／清漆／貼圖比例，改定義全部已套用物件一起變
@@ -139,6 +140,7 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - 本專案：[Apache License 2.0](LICENSE)
 - Open CASCADE Technology：LGPL 2.1 加 OCCT 例外條款
 - cadrum（OCCT 的 Rust 封裝，內含修改版）：MIT
+- OpenSKP（SketchUp .skp 讀取）：MIT
 - 思源黑體子集：SIL Open Font License 1.1
 - 全部第三方套件：[packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md)
 
