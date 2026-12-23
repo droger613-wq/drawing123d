@@ -2,7 +2,22 @@
 
 use super::*;
 
+/// 單一緩衝區最多放得下幾筆 `elem_size` 位元組的資料。取 12 的倍數，
+/// 截斷時三角形（3 點）不會被切開，大小也必為 4 位元組的倍數。
+pub(super) fn max_elements(elem_size: usize, max_buffer_size: u64) -> usize {
+    let n = max_buffer_size / elem_size.max(1) as u64;
+    usize::try_from(n - n % 12).unwrap_or(usize::MAX - usize::MAX % 12)
+}
+
+/// 擴充後的容量：平常取 2 的次方減少重配次數，但不超過上限。
+/// `len` 須已不大於 `max_len`。
+pub(super) fn grown_capacity(len: usize, max_len: usize) -> usize {
+    len.checked_next_power_of_two().unwrap_or(max_len).min(max_len)
+}
+
 impl GpuViewport {
+    /// 上傳動態頂點／實例資料，回傳實際放得下的筆數。繪製筆數必須以回傳值為準：
+    /// 超出顯示卡單一緩衝區上限的部分不畫，而不是讓 wgpu 驗證失敗、整個程式中止。
     pub(super) fn upload_dyn_vb<T: Pod>(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -10,20 +25,24 @@ impl GpuViewport {
         cap: &mut usize,
         label: &str,
         data: &[T],
-    ) {
+    ) -> usize {
+        let elem = std::mem::size_of::<T>();
+        let max_len = max_elements(elem, device.limits().max_buffer_size);
+        let data = &data[..data.len().min(max_len)];
         if data.is_empty() {
-            return;
+            return 0;
         }
         if data.len() > *cap {
-            *cap = data.len().next_power_of_two();
+            *cap = grown_capacity(data.len(), max_len);
             *buf = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
-                size: (std::mem::size_of::<T>() * *cap) as u64,
+                size: (elem * *cap) as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
         }
         queue.write_buffer(buf, 0, bytemuck::cast_slice(data));
+        data.len()
     }
 
     pub(super) fn make_inst_bg(
@@ -207,6 +226,14 @@ impl GpuViewport {
         }
         let nv = dm.positions.len() / 3;
         if nv == 0 || dm.indices.is_empty() {
+            return;
+        }
+        // 超出單一緩衝區上限的網格不上傳：畫不出來，但不能讓程式中止
+        let max = device.limits().max_buffer_size;
+        let vertex_bytes = (nv * std::mem::size_of::<MeshVertex>()) as u64;
+        let index_bytes = std::mem::size_of_val(dm.indices.as_slice()) as u64;
+        let edge_bytes = std::mem::size_of_val(dm.edges.as_slice()) as u64;
+        if vertex_bytes > max || index_bytes > max || edge_bytes > max {
             return;
         }
         let mut verts = Vec::with_capacity(nv);

@@ -174,3 +174,44 @@ mod env_tests {
         }
     }
 }
+
+mod buffer_limit_tests {
+    use crate::prepare::split_counts;
+    use crate::resources::{grown_capacity, max_elements};
+
+    const LIMIT: u64 = 256 * 1024 * 1024;
+
+    #[test]
+    fn two_highlights_of_a_large_scan_stay_within_the_limit() {
+        // 143.8 萬三角形的掃描檔，選取與懸停各一層：實際約 230 MB，
+        // 進位到 2 的次方會變成 448 MB 而超過上限。
+        let elem = std::mem::size_of::<crate::FlatVertex>();
+        assert_eq!(elem, 28);
+        let len: usize = 1_438_181 * 3 * 2;
+        assert!((len.next_power_of_two() * elem) as u64 > LIMIT);
+        let max = max_elements(elem, LIMIT);
+        assert!(len <= max, "資料本身放得下，不應截斷");
+        let cap = grown_capacity(len, max);
+        assert!(cap >= len);
+        assert!((cap * elem) as u64 <= LIMIT);
+    }
+
+    #[test]
+    fn capacity_still_doubles_for_small_data() {
+        assert_eq!(grown_capacity(300, max_elements(28, LIMIT)), 512);
+    }
+
+    #[test]
+    fn truncation_keeps_whole_triangles() {
+        let max = max_elements(28, LIMIT);
+        assert_eq!(max % 3, 0);
+        assert!((max * 28) as u64 <= LIMIT);
+    }
+
+    #[test]
+    fn counts_shrink_with_a_truncated_upload() {
+        assert_eq!(split_counts(10, 4, 6), (4, 6));
+        assert_eq!(split_counts(7, 4, 6), (4, 3));
+        assert_eq!(split_counts(3, 4, 6), (3, 0));
+    }
+}

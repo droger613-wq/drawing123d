@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// 前景筆數接在深度測試筆數之後；上傳被截斷時兩者都要跟著縮，才不會畫到緩衝區外。
+pub(super) fn split_counts(drawn: u32, depth: u32, overlay: u32) -> (u32, u32) {
+    let depth = depth.min(drawn);
+    (depth, overlay.min(drawn - depth))
+}
+
 impl GpuViewport {
     pub fn prepare(
         &mut self,
@@ -284,7 +290,7 @@ impl GpuViewport {
                 });
             }
         }
-        Self::upload_dyn_vb(
+        let drawn = Self::upload_dyn_vb(
             device,
             queue,
             &mut self.flat_buf,
@@ -292,7 +298,7 @@ impl GpuViewport {
             "d123_flat_buf",
             &flat_verts,
         );
-        flat_verts.len() as u32
+        drawn as u32
     }
 
     pub(super) fn upload_thick_overlay(
@@ -320,7 +326,7 @@ impl GpuViewport {
         let overlay_line_count = thick_overlay.len() as u32;
         let mut all_thick = thick_depth;
         all_thick.extend(thick_overlay);
-        Self::upload_dyn_vb(
+        let drawn = Self::upload_dyn_vb(
             device,
             queue,
             &mut self.thick_buf,
@@ -328,7 +334,7 @@ impl GpuViewport {
             "d123_thick_buf",
             &all_thick,
         );
-        (depth_line_count, overlay_line_count)
+        split_counts(drawn as u32, depth_line_count, overlay_line_count)
     }
 
     pub(super) fn upload_point_overlay(
@@ -355,7 +361,7 @@ impl GpuViewport {
         let overlay_pt_count = pts_overlay.len() as u32;
         let mut all_pts = pts_depth;
         all_pts.extend(pts_overlay);
-        Self::upload_dyn_vb(
+        let drawn = Self::upload_dyn_vb(
             device,
             queue,
             &mut self.point_buf,
@@ -363,7 +369,7 @@ impl GpuViewport {
             "d123_point_buf",
             &all_pts,
         );
-        (depth_pt_count, overlay_pt_count)
+        split_counts(drawn as u32, depth_pt_count, overlay_pt_count)
     }
 
     pub(super) fn upload_instance_uniforms(
