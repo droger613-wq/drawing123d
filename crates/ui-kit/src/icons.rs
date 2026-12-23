@@ -72,6 +72,16 @@ impl Icons {
             paint_motion(ui, rect, alpha);
             return;
         }
+        // 「橡皮擦」是建築CAD模式新增的工具，圖集裡沒有。
+        if name == "eraser" {
+            paint_eraser(ui, rect, alpha);
+            return;
+        }
+        // 「全部工具」：九宮格，圖集裡也沒有。
+        if name == "all-tools" {
+            paint_all_tools(ui, rect, alpha);
+            return;
+        }
         let Some(i) = NAMES.iter().position(|n| *n == name) else { return };
         let (col, row) = ((i as u32 % COLS) as f32, (i as u32 / COLS) as f32);
         let uv = Rect::from_min_max(
@@ -289,6 +299,36 @@ fn paint_motion(ui: &Ui, rect: Rect, alpha: f32) {
     ui.painter().add(egui::Shape::convex_polygon(shapes.head, orange, Stroke::NONE));
 }
 
+/// 「橡皮擦」：斜放的粉紅擦頭與白色套，下方一條被擦掉的線。
+fn eraser_faces(rect: Rect, alpha: f32) -> Vec<(Vec<egui::Pos2>, Color32)> {
+    let u = rect.width().min(rect.height());
+    let at = |x: f32, y: f32| pos2(rect.left() + x * u, rect.top() + y * u);
+    let rgb = |r, g, b| Color32::from_rgb(r, g, b).gamma_multiply(alpha);
+    vec![
+        (vec![at(0.42, 0.36), at(0.64, 0.12), at(0.92, 0.38), at(0.70, 0.62)], rgb(238, 243, 249)),
+        (vec![at(0.14, 0.66), at(0.42, 0.36), at(0.70, 0.62), at(0.48, 0.86), at(0.34, 0.86)], rgb(240, 150, 142)),
+    ]
+}
+
+fn paint_eraser(ui: &Ui, rect: Rect, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let stroke = Stroke::new((u * 0.05).max(1.0), Color32::from_rgb(29, 58, 95).gamma_multiply(alpha));
+    for (pts, fill) in eraser_faces(rect, alpha) {
+        ui.painter().add(egui::Shape::convex_polygon(pts, fill, stroke));
+    }
+    let y = rect.top() + u * 0.90;
+    ui.painter().line_segment([pos2(rect.left() + u * 0.40, y), pos2(rect.left() + u * 0.94, y)], stroke);
+}
+
+fn paint_all_tools(ui: &Ui, rect: Rect, alpha: f32) {
+    let u = rect.width().min(rect.height());
+    let color = Color32::from_rgb(47, 111, 208).gamma_multiply(alpha);
+    for i in 0..9 {
+        let c = rect.center() + vec2((i % 3) as f32 - 1.0, (i / 3) as f32 - 1.0) * (u * 0.30);
+        ui.painter().rect_filled(Rect::from_center_size(c, vec2(u, u) * 0.20), CornerRadius::same(1), color);
+    }
+}
+
 fn paint_make_part(ui: &Ui, rect: Rect, alpha: f32) {
     let u = rect.width().min(rect.height());
     let outline = Color32::from_rgb(29, 58, 95).gamma_multiply(alpha);
@@ -401,10 +441,25 @@ pub fn icon_button(ui: &mut Ui, icons: &Icons, icon: &str, active: bool) -> Resp
     resp
 }
 
+/// 直立工具列的小圖示按鈕；`name` 給螢幕閱讀與測試用，畫面上只有圖示。
+pub fn compact_icon_button(ui: &mut Ui, icons: &Icons, icon: &str, name: &str, active: bool, enabled: bool) -> Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), sense);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, active, name));
+    if active || (enabled && resp.hovered()) {
+        let (fill, stroke) = if active { (ACTIVE_FILL, ACTIVE_STROKE) } else { (HOVER_FILL, HOVER_STROKE) };
+        ui.painter().rect(rect, CornerRadius::same(5), fill, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    }
+    let alpha = if enabled { 1.0 } else { 0.38 };
+    icons.paint(ui, Rect::from_center_size(rect.center(), vec2(22.0, 22.0)), icon, alpha);
+    resp
+}
+
 /// 彈出選單的一列：圖示、文字、右側快速鍵或勾選記號。
 pub fn menu_row(ui: &mut Ui, icons: &Icons, icon: &str, label: &str, hint: &str, checked: bool, enabled: bool) -> Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(208.0, 30.0), sense);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, label));
     if enabled && resp.hovered() {
         ui.painter().rect_filled(rect, CornerRadius::same(4), HOVER_FILL);
     }
@@ -448,6 +503,16 @@ mod tests {
             assert_eq!(pts.len(), 4);
             for p in pts {
                 assert!(rect.expand(0.01).contains(*p), "{p:?} 超出 {rect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn eraser_faces_stay_inside_rect() {
+        let rect = Rect::from_min_size(pos2(10.0, 20.0), vec2(22.0, 22.0));
+        for (pts, _) in eraser_faces(rect, 1.0) {
+            for p in pts {
+                assert!(rect.contains(p), "{p:?} 超出 {rect:?}");
             }
         }
     }

@@ -638,7 +638,7 @@ pub fn material_picker_contents(
     let mut action = MaterialPickerAction::None;
     ui.add_enabled_ui(enabled, |ui| {
         ui.horizontal_top(|ui| {
-            picker_preset_column(ui, state, texts, names, customs, builtins, &mut action);
+            picker_preset_column(ui, (215.0, 310.0), state, texts, names, customs, builtins, &mut action);
             ui.separator();
             picker_color_column(ui, state, texts, names, customs, &mut action);
         });
@@ -647,11 +647,49 @@ pub fn material_picker_contents(
     action
 }
 
+/// 窄面板用的直排版：材質球在上、顏色在下，寬度跟著面板；捲動由呼叫端負責。
+#[allow(clippy::too_many_arguments)]
+pub fn material_picker_stacked(
+    ui: &mut Ui,
+    state: &mut MaterialPickerState,
+    enabled: bool,
+    texts: &MaterialTexts<'_>,
+    names: &MaterialNames,
+    customs: &[CustomMaterialItem],
+    builtins: &[BuiltinTextureItem],
+) -> MaterialPickerAction {
+    let mut action = MaterialPickerAction::None;
+    library_buttons(ui, texts, &mut action);
+    if !enabled {
+        ui.colored_label(LIGHT_CAD.muted, texts.need_selection);
+    }
+    ui.add_enabled_ui(enabled, |ui| {
+        let size = (ui.available_width(), 210.0);
+        picker_preset_column(ui, size, state, texts, names, customs, builtins, &mut action);
+        ui.separator();
+        picker_color_column(ui, state, texts, names, customs, &mut action);
+    });
+    action
+}
+
+/// 「材質庫」「匯入材質」：不需要選取物體也能按（0.31.0）。
+fn library_buttons(ui: &mut Ui, texts: &MaterialTexts<'_>, action: &mut MaterialPickerAction) {
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(texts.open_library).clicked() {
+            *action = MaterialPickerAction::OpenLibrary;
+        }
+        if ui.button(texts.import_material).clicked() {
+            *action = MaterialPickerAction::ImportMaterial;
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 /// 材質選擇器左欄：預設分類＋自訂＋內建清單。動作一律經
 /// `action` 回傳給呼叫端執行，選擇器本身不改文件（ui-kit 不碰 session）。
 fn picker_preset_column(
     ui: &mut Ui,
+    (width, max_height): (f32, f32),
     state: &mut MaterialPickerState,
     texts: &MaterialTexts<'_>,
     names: &MaterialNames,
@@ -662,11 +700,11 @@ fn picker_preset_column(
 // 左欄：分類材質球清單
 egui::ScrollArea::vertical()
     .id_salt("mat_presets_scroll")
-    .max_height(310.0)
-    .min_scrolled_width(210.0)
+    .max_height(max_height)
+    .min_scrolled_width(width - 5.0)
     .show(ui, |ui| {
         ui.vertical(|ui| {
-            ui.set_width(215.0);
+            ui.set_width(width);
                         picker_preset_categories(ui, state, texts, names, action);
                         picker_custom_list(ui, state, texts, customs, action);
                         picker_builtin_list(ui, texts, builtins, action);
@@ -1111,14 +1149,7 @@ pub fn material_window_ui(
         .show(ctx, |ui| {
             // 材質庫與匯入不需要選取（0.31.0）
             let mut lib_action = MaterialPickerAction::None;
-            ui.horizontal(|ui| {
-                if ui.button(texts.open_library).clicked() {
-                    lib_action = MaterialPickerAction::OpenLibrary;
-                }
-                if ui.button(texts.import_material).clicked() {
-                    lib_action = MaterialPickerAction::ImportMaterial;
-                }
-            });
+            library_buttons(ui, texts, &mut lib_action);
             ui.add_space(2.0);
             if !has_selection {
                 ui.colored_label(LIGHT_CAD.muted, texts.need_selection);

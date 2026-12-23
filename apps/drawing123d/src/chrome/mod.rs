@@ -12,7 +12,10 @@
 // actions::run_act 是跨領域分派，仍 impl App 當協調者，
 // Act 仍是入口與執行之間的唯一介面。
 mod actions;
+mod arch_items;
+mod arch_toolbar;
 mod catalog;
+mod menubar;
 mod menus;
 mod screenshot;
 mod state;
@@ -42,12 +45,13 @@ use session::Command;
 use viewport::gizmo::GizmoMode;
 use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
 
+use crate::input::{KeyAction, shortcut_label, with_shortcut};
 use crate::measure_ctrl::MeasureMode;
 use crate::nurbs_ctrl::NurbsKind;
 use crate::panels::PlaceKind;
 use crate::pattern_ctrl::PatKind;
 use crate::sketch_ctrl::SketchTool;
-use crate::PickFilter;
+use crate::{PickFilter, UiProfile};
 
 /// chrome UI 的唯讀 core：文件、選取、語系、鏡頭與各領域的
 /// 啟用/可用狀態快照。adapter 每段 UI 前組好，chrome 模組
@@ -58,6 +62,7 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) selection: &'a [String],
     pub(crate) camera: &'a Camera,
     pub(crate) available_langs: Vec<String>,
+    pub(crate) profile: UiProfile,
     pub(crate) ai_open: bool,
     pub(crate) can_undo: bool,
     pub(crate) can_redo: bool,
@@ -87,7 +92,12 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) feat_text: bool,
     pub(crate) analysis_section_open: bool,
     pub(crate) analysis_deviation_open: bool,
-    pub(crate) text_armed: bool,
+    /// 等待點選目標的工具。
+    pub(crate) armed: Option<crate::input::Armed>,
+    /// 對齊、貼齊、陣列、測量等安排工具開著。
+    pub(crate) arrange_open: bool,
+    /// 建築CAD模式的右側托盤是否展開。
+    pub(crate) tray_open: bool,
     pub(crate) mat_picker_open: bool,
     pub(crate) parts_open: bool,
     pub(crate) shared_open: bool,
@@ -129,7 +139,11 @@ pub(crate) enum ChromeExit {
     SetPickFilter(PickFilter),
     ToggleGeomSnap,
     SetLanguage(String),
+    SetProfile(UiProfile),
     ReloadLangs,
+    ToggleTray,
+    /// 打開動畫區並捲到爆炸圖。
+    OpenExplode,
 }
 
 /// chrome UI context：只碰自己的 ChromeState、唯讀 core 與出口佇列。
@@ -159,6 +173,19 @@ impl<'a> ChromeCtx<'a> {
 
     pub(crate) fn tr_args(&self, key: &str, args: &[(&str, &str)]) -> String {
         self.core.i18n.t_args(key, args)
+    }
+
+    /// 說明文字補上目前模式的快速鍵。
+    pub(crate) fn tip(&self, key: &str, act: Act) -> String {
+        with_shortcut(self.core.profile, act, self.core.i18n.t(key), self.core.i18n)
+    }
+
+    pub(crate) fn fit_tip(&self) -> String {
+        let name = self.tr("tool.fit.tip");
+        match shortcut_label(self.core.profile, KeyAction::FitAll, self.core.i18n) {
+            Some(key) => self.tr_args("tool.key.with_shortcut", &[("tip", name), ("key", &key)]),
+            None => name.to_owned(),
+        }
     }
 
     pub(crate) fn lang(&self) -> &'a str {

@@ -41,6 +41,7 @@ use crate::parts_library;
 use crate::shared_holes;
 use crate::side_panels;
 use crate::update;
+use super::profile::{ProfileHint, UiProfile};
 use super::settings::{DEFAULT_LANG, save_lang, save_unit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,7 +102,8 @@ pub(crate) enum HoverSub {
     Edge { solid_id: String, edge: u32 },
     Vertex { point: Vec3 },
     SketchRegion { sketch_id: String, point: [f64; 2] },
-    Sketch { sketch_id: String },
+    /// 草圖的線；`entity` 是滑鼠下的那一條。
+    Sketch { sketch_id: String, entity: String },
 }
 
 /// 匯入/匯出前選單位的對話框種類。
@@ -255,6 +257,10 @@ pub(crate) struct App {
     pub(super) fit_sketch_box: Option<geom::BBox>,
     /// 爆炸圖視窗（滑桿＋場景物件樹與屬性）是否開著
     pub(crate) show_exploded: bool,
+    /// 建築CAD模式的右側托盤。
+    pub(crate) tray: super::tray_ui::TrayState,
+    /// 橡皮擦拖到一半劃過的東西。
+    pub(super) erase_stroke: Option<super::brush_tools::EraseStroke>,
     pub(crate) last_vp_aspect: f32,
     pub(crate) doc_rev: u64,
     pub(crate) gizmo: GizmoController,
@@ -298,6 +304,9 @@ pub(crate) struct App {
     /// 新文件的預設顯示單位（0.26.0）：狀態列切換單位時同步更新並持久化；
     /// 已開啟文件以其 `doc.display_unit` 為準，不受此值影響。
     pub(super) default_unit: LengthUnit,
+    /// 介面模式與第一次啟動的提示（見 profile.rs）。
+    pub(crate) profile: UiProfile,
+    pub(super) profile_hint: ProfileHint,
     /// 動畫匯出與連續圖輸出的對話框與進行中工作（見 anim_output_state.rs）。
     pub(crate) anim_output: AnimOutputState,
     /// 上一幀視口的實際像素尺寸（連續圖預設尺寸）。
@@ -343,6 +352,8 @@ impl App {
             svg_dialog: None,
             fit_sketch_box: None,
             show_exploded: false,
+            tray: Default::default(),
+            erase_stroke: None,
             last_vp_aspect: 16.0 / 9.0,
             doc_rev: 0,
             gizmo: GizmoController::new(),
@@ -372,6 +383,8 @@ impl App {
             annotation_prefs: Default::default(),
             i18n,
             default_unit: LengthUnit::Mm,
+            profile: UiProfile::default(),
+            profile_hint: ProfileHint::default(),
             anim_output: AnimOutputState::default(),
             vp_px: (0, 0),
             unit_rev: 0,
@@ -587,7 +600,7 @@ impl App {
         if let Some(ss) = &mut self.sketch_session {
             ss.sync_unit(unit);
         }
-        save_unit(unit);
+        save_unit(self.profile, unit);
     }
 
     /// 新文件／初始文件套用 App 預設單位（開檔不走這裡，以檔案單位為準）。

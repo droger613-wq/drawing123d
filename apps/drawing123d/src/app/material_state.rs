@@ -10,6 +10,8 @@ pub(crate) struct MaterialState {
     pub(crate) picker: MaterialPickerState,
     /// 個人材質庫（0.31.0）。
     pub(crate) library: MaterialLibraryState,
+    /// 顏料桶沾的材質；`None` 用選擇器目前的材質與顏色。
+    pub(crate) brush: Option<super::brush_tools::BrushSource>,
     pub(crate) live_preview: Option<(Vec<String>, MaterialSpec, String)>,
     /// 已解碼材質貼圖快取（0.3 階段 C）：key → 槽位組，build 時查表。
     pub(crate) tex_cache:

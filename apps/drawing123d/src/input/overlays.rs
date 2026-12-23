@@ -221,7 +221,7 @@ impl InputCtx<'_> {
             ));
         }
         if let Some(a) = self.state.armed {
-            return Some(a.prompt(self.i18n()).to_owned());
+            return Some(a.prompt(self.core.profile, self.i18n()).to_owned());
         }
         if let Some(h) = &self.core.arrange_hint {
             return Some(h.clone());

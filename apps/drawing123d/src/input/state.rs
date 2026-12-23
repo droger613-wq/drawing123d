@@ -2,6 +2,7 @@
 
 //! 這些狀態都要跨幀保存（待選工具、拖拉中、尺寸欄焦點），集中一處
 //! 是為了讓各輸入子模組共用同一份，而不是各自藏在 App 欄位裡。
+use crate::UiProfile;
 use crate::sketch_ctrl::SketchTool;
 use glam::{DVec3, Vec3};
 use i18n::I18n;
@@ -21,12 +22,23 @@ pub(crate) enum Armed {
     Text,
     /// 草圖：先選要畫在哪個面（實體的平面，或點空白處用水平面），選好才進入草圖並套用這支工具。
     SketchPlane(SketchTool),
+    /// 橡皮擦：點或拖過的物體、草圖線刪除；用到按 Esc 或換工具為止。
+    Erase,
+    /// 顏料桶：點到的物體套用材質；同樣用到換工具為止。
+    Paint,
 }
 
 impl Armed {
+    /// 點一下就作用、作用後不結束的工具；不走「選到目標就開始」的流程。
+    pub(crate) fn is_brush(self) -> bool {
+        matches!(self, Self::Erase | Self::Paint)
+    }
+
     /// 已翻譯的操作提示（狀態列與游標提示共用），顯示時才翻譯。
-    pub(crate) fn prompt(self, i18n: &I18n) -> &str {
+    pub(crate) fn prompt(self, profile: UiProfile, i18n: &I18n) -> &str {
         i18n.t(match self {
+            // 建築CAD模式的推拉也接受草圖區域
+            Self::PushPull if profile == UiProfile::Architectural => "panel.hint.armed_pushpull_arch",
             Self::Extrude => "panel.hint.armed_extrude",
             Self::PushPull => "panel.hint.armed_pushpull",
             Self::Revolve => "panel.hint.armed_revolve",
@@ -36,6 +48,8 @@ impl Armed {
             Self::Shell => "panel.hint.armed_shell",
             Self::Text => "panel.hint.armed_text",
             Self::SketchPlane(_) => "panel.hint.armed_sketch_plane",
+            Self::Erase => "panel.hint.armed_erase",
+            Self::Paint => "panel.hint.armed_paint",
         })
     }
 }

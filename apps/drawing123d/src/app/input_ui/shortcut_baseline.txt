@@ -1,0 +1,690 @@
+[空文件]
+Escape → 選取 0 個；清除材質預覽
+A → 動作 Align
+C → 動作 Chamfer
+E → 動作 Fillet
+F → 全部置中
+I → 動作 Measure(Measure)
+J → 動作 Shell
+K → 動作 EdgeTweak
+M → 動作 ToggleGizmo
+P → 動作 PushPull
+S → 錯誤「請先選取要縮放的物體」
+T → 動作 Snap
+U → 動作 Extrude
+V → 動作 Revolve
+F1 → 說明 true
+Ctrl+Escape → 選取 0 個；清除材質預覽
+Ctrl+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+D → 動作 Duplicate
+Ctrl+E → 動作 ExportStl
+Ctrl+G → 動作 Group
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+T → 動作 ToggleGizmo
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 選取 0 個；清除材質預覽
+Shift+F → 全部置中
+Shift+H → 動作 ShowAll
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 選取 0 個；清除材質預覽
+Ctrl+Shift+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Shift+D → 動作 Duplicate
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+G → 動作 Ungroup
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+T → 動作 ToggleGizmo
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 選取 0 個；清除材質預覽
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 選取 0 個；清除材質預覽
+Ctrl+Alt+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Alt+D → 動作 Duplicate
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+G → 動作 Group
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+T → 動作 ToggleGizmo
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 選取 0 個；清除材質預覽
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 選取 0 個；清除材質預覽
+Ctrl+Shift+Alt+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Shift+Alt+D → 動作 Duplicate
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+G → 動作 Ungroup
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+T → 動作 ToggleGizmo
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+剪貼簿複製 → 動作 Copy
+剪貼簿貼上 → 動作 Paste
+
+[選取一個方塊]
+Escape → 選取 0 個；清除材質預覽
+Backspace → 動作 Delete
+Delete → 動作 Delete
+A → 動作 Align
+C → 動作 Chamfer
+E → 動作 Fillet
+F → 全部置中
+H → 動作 Hide
+I → 動作 Measure(Measure)
+J → 動作 Shell
+K → 動作 EdgeTweak
+M → 動作 ToggleGizmo
+P → 動作 PushPull
+S → 動作 ScaleGizmo
+T → 動作 Snap
+U → 動作 Extrude
+V → 動作 Revolve
+F1 → 說明 true
+Ctrl+Escape → 選取 0 個；清除材質預覽
+Ctrl+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+D → 動作 Duplicate
+Ctrl+E → 動作 ExportStl
+Ctrl+G → 動作 Group
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+T → 動作 ToggleGizmo
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 選取 0 個；清除材質預覽
+Shift+Backspace → 動作 Delete
+Shift+Delete → 動作 Delete
+Shift+F → 全部置中
+Shift+H → 動作 ShowAll
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 選取 0 個；清除材質預覽
+Ctrl+Shift+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Shift+D → 動作 Duplicate
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+G → 動作 Ungroup
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+T → 動作 ToggleGizmo
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 選取 0 個；清除材質預覽
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 選取 0 個；清除材質預覽
+Ctrl+Alt+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Alt+D → 動作 Duplicate
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+G → 動作 Group
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+T → 動作 ToggleGizmo
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 選取 0 個；清除材質預覽
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 選取 0 個；清除材質預覽
+Ctrl+Shift+Alt+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Shift+Alt+D → 動作 Duplicate
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+G → 動作 Ungroup
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+T → 動作 ToggleGizmo
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+剪貼簿複製 → 動作 Copy
+剪貼簿貼上 → 動作 Paste
+
+[選取方塊且移動手把開著]
+Escape → 關閉移動手把
+Backspace → 動作 Delete
+Delete → 動作 Delete
+A → 動作 Align
+C → 動作 Chamfer
+E → 動作 Fillet
+F → 全部置中
+H → 動作 Hide
+I → 動作 Measure(Measure)
+J → 動作 Shell
+K → 動作 EdgeTweak
+M → 動作 ToggleGizmo
+P → 動作 PushPull
+S → 動作 ScaleGizmo
+T → 動作 Snap
+U → 動作 Extrude
+V → 動作 Revolve
+F1 → 說明 true
+Ctrl+Escape → 關閉移動手把
+Ctrl+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+D → 動作 Duplicate
+Ctrl+E → 動作 ExportStl
+Ctrl+G → 動作 Group
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+T → 動作 ToggleGizmo
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 關閉移動手把
+Shift+Backspace → 動作 Delete
+Shift+Delete → 動作 Delete
+Shift+F → 全部置中
+Shift+H → 動作 ShowAll
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 關閉移動手把
+Ctrl+Shift+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Shift+D → 動作 Duplicate
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+G → 動作 Ungroup
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+T → 動作 ToggleGizmo
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 關閉移動手把
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 關閉移動手把
+Ctrl+Alt+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Alt+D → 動作 Duplicate
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+G → 動作 Group
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+T → 動作 ToggleGizmo
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 關閉移動手把
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 關閉移動手把
+Ctrl+Shift+Alt+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Shift+Alt+D → 動作 Duplicate
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+G → 動作 Ungroup
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+T → 動作 ToggleGizmo
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+剪貼簿複製 → 動作 Copy
+剪貼簿貼上 → 動作 Paste
+
+[草圖（選取工具）]
+Escape → 草圖退一步；離開草圖；訊息「已退出 2D 草圖模式」
+Enter → 完成開放線段
+D → 草圖工具 Dimension
+F → 全部置中
+F1 → 說明 true
+Ctrl+Escape → 草圖退一步；離開草圖；訊息「已退出 2D 草圖模式」
+Ctrl+Enter → 完成開放線段
+Ctrl+E → 動作 ExportStl
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 草圖退一步；離開草圖；訊息「已退出 2D 草圖模式」
+Shift+Enter → 完成開放線段
+Shift+F → 全部置中
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 草圖退一步；離開草圖；訊息「已退出 2D 草圖模式」
+Ctrl+Shift+Enter → 完成開放線段
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 草圖退一步；離開草圖；訊息「已退出 2D 草圖模式」
+Alt+Enter → 完成開放線段
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 草圖退一步；離開草圖；訊息「已退出 2D 草圖模式」
+Ctrl+Alt+Enter → 完成開放線段
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 草圖退一步；離開草圖；訊息「已退出 2D 草圖模式」
+Shift+Alt+Enter → 完成開放線段
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 草圖退一步；離開草圖；訊息「已退出 2D 草圖模式」
+Ctrl+Shift+Alt+Enter → 完成開放線段
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+
+[草圖（矩形工具）]
+Escape → 草圖退一步
+Enter → 完成開放線段
+D → 草圖工具 Dimension
+F → 全部置中
+F1 → 說明 true
+Ctrl+Escape → 草圖退一步
+Ctrl+Enter → 完成開放線段
+Ctrl+E → 動作 ExportStl
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 草圖退一步
+Shift+Enter → 完成開放線段
+Shift+F → 全部置中
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 草圖退一步
+Ctrl+Shift+Enter → 完成開放線段
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 草圖退一步
+Alt+Enter → 完成開放線段
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 草圖退一步
+Ctrl+Alt+Enter → 完成開放線段
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 草圖退一步
+Shift+Alt+Enter → 完成開放線段
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 草圖退一步
+Ctrl+Shift+Alt+Enter → 完成開放線段
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+
+[草圖（智慧尺寸）]
+Escape → 草圖退一步
+D → 草圖工具 Dimension
+F → 全部置中
+F1 → 說明 true
+Ctrl+Escape → 草圖退一步
+Ctrl+E → 動作 ExportStl
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 草圖退一步
+Shift+F → 全部置中
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 草圖退一步
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 草圖退一步
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 草圖退一步
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 草圖退一步
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 草圖退一步
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+
+[圓角面板]
+Escape → 離開特徵；訊息「已取消特徵編輯」
+Enter → 套用特徵
+F → 全部置中
+F1 → 說明 true
+Ctrl+Escape → 離開特徵；訊息「已取消特徵編輯」
+Ctrl+Enter → 套用特徵
+Ctrl+E → 動作 ExportStl
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 離開特徵；訊息「已取消特徵編輯」
+Shift+Enter → 套用特徵
+Shift+F → 全部置中
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 離開特徵；訊息「已取消特徵編輯」
+Ctrl+Shift+Enter → 套用特徵
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 離開特徵；訊息「已取消特徵編輯」
+Alt+Enter → 套用特徵
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 離開特徵；訊息「已取消特徵編輯」
+Ctrl+Alt+Enter → 套用特徵
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 離開特徵；訊息「已取消特徵編輯」
+Shift+Alt+Enter → 套用特徵
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 離開特徵；訊息「已取消特徵編輯」
+Ctrl+Shift+Alt+Enter → 套用特徵
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+打字 3 → 特徵主欄輸入 3
+打字 全形５ → 特徵主欄輸入 5
+打字 . → 特徵主欄輸入 .
+打字 - → 特徵主欄輸入 -
+
+[陣列面板]
+Escape → 取消安排工具；訊息「已取消工具」
+Backspace → 動作 Delete
+Enter → 套用陣列
+Delete → 動作 Delete
+A → 動作 Align
+C → 動作 Chamfer
+E → 動作 Fillet
+F → 全部置中
+H → 動作 Hide
+I → 動作 Measure(Measure)
+J → 動作 Shell
+K → 動作 EdgeTweak
+M → 動作 ToggleGizmo
+P → 動作 PushPull
+S → 動作 ScaleGizmo
+T → 動作 Snap
+U → 動作 Extrude
+V → 動作 Revolve
+F1 → 說明 true
+Ctrl+Escape → 取消安排工具；訊息「已取消工具」
+Ctrl+Enter → 套用陣列
+Ctrl+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+D → 動作 Duplicate
+Ctrl+E → 動作 ExportStl
+Ctrl+G → 動作 Group
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+T → 動作 ToggleGizmo
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 取消安排工具；訊息「已取消工具」
+Shift+Backspace → 動作 Delete
+Shift+Enter → 套用陣列
+Shift+Delete → 動作 Delete
+Shift+F → 全部置中
+Shift+H → 動作 ShowAll
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 取消安排工具；訊息「已取消工具」
+Ctrl+Shift+Enter → 套用陣列
+Ctrl+Shift+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Shift+D → 動作 Duplicate
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+G → 動作 Ungroup
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+T → 動作 ToggleGizmo
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 取消安排工具；訊息「已取消工具」
+Alt+Enter → 套用陣列
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 取消安排工具；訊息「已取消工具」
+Ctrl+Alt+Enter → 套用陣列
+Ctrl+Alt+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Alt+D → 動作 Duplicate
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+G → 動作 Group
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+T → 動作 ToggleGizmo
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 取消安排工具；訊息「已取消工具」
+Shift+Alt+Enter → 套用陣列
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 取消安排工具；訊息「已取消工具」
+Ctrl+Shift+Alt+Enter → 套用陣列
+Ctrl+Shift+Alt+A → 清除面邊選取；選取 1 個；訊息「已全選 1 個物體」
+Ctrl+Shift+Alt+D → 動作 Duplicate
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+G → 動作 Ungroup
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+T → 動作 ToggleGizmo
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+剪貼簿複製 → 動作 Copy
+剪貼簿貼上 → 動作 Paste
+打字 3 → 陣列輸入 3
+打字 全形５ → 陣列輸入 5
+打字 . → 陣列輸入 .
+打字 - → 陣列輸入 -
+
+[待選工具（擠出）]
+Escape → 訊息「已取消工具」
+A → 動作 Align
+C → 動作 Chamfer
+E → 動作 Fillet
+F → 全部置中
+I → 動作 Measure(Measure)
+J → 動作 Shell
+K → 動作 EdgeTweak
+M → 動作 ToggleGizmo
+P → 動作 PushPull
+S → 錯誤「請先選取要縮放的物體」
+T → 動作 Snap
+U → 動作 Extrude
+V → 動作 Revolve
+F1 → 說明 true
+Ctrl+Escape → 訊息「已取消工具」
+Ctrl+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+D → 動作 Duplicate
+Ctrl+E → 動作 ExportStl
+Ctrl+G → 動作 Group
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+T → 動作 ToggleGizmo
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 訊息「已取消工具」
+Shift+F → 全部置中
+Shift+H → 動作 ShowAll
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 訊息「已取消工具」
+Ctrl+Shift+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Shift+D → 動作 Duplicate
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+G → 動作 Ungroup
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+T → 動作 ToggleGizmo
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 訊息「已取消工具」
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 訊息「已取消工具」
+Ctrl+Alt+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Alt+D → 動作 Duplicate
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+G → 動作 Group
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+T → 動作 ToggleGizmo
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 訊息「已取消工具」
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 訊息「已取消工具」
+Ctrl+Shift+Alt+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Shift+Alt+D → 動作 Duplicate
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+G → 動作 Ungroup
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+T → 動作 ToggleGizmo
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+剪貼簿複製 → 動作 Copy
+剪貼簿貼上 → 動作 Paste
+
+[說明開著]
+Escape → 說明 false
+F1 → 說明 false
+Ctrl+Escape → 說明 false
+Shift+Escape → 說明 false
+Shift+F1 → 說明 false
+Ctrl+Shift+Escape → 說明 false
+Alt+Escape → 說明 false
+Alt+F1 → 說明 false
+Ctrl+Alt+Escape → 說明 false
+Shift+Alt+Escape → 說明 false
+Shift+Alt+F1 → 說明 false
+Ctrl+Shift+Alt+Escape → 說明 false
+
+[環繞檢視]
+Escape → 結束檢視工具
+A → 動作 Align
+C → 動作 Chamfer
+E → 動作 Fillet
+F → 全部置中
+I → 動作 Measure(Measure)
+J → 動作 Shell
+K → 動作 EdgeTweak
+M → 動作 ToggleGizmo
+P → 動作 PushPull
+S → 錯誤「請先選取要縮放的物體」
+T → 動作 Snap
+U → 動作 Extrude
+V → 動作 Revolve
+F1 → 說明 true
+Ctrl+Escape → 結束檢視工具
+Ctrl+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+D → 動作 Duplicate
+Ctrl+E → 動作 ExportStl
+Ctrl+G → 動作 Group
+Ctrl+N → 動作 NewDoc
+Ctrl+O → 動作 Open
+Ctrl+S → 動作 Save
+Ctrl+T → 動作 ToggleGizmo
+Ctrl+Y → 動作 Redo
+Ctrl+Z → 動作 Undo
+Shift+Escape → 結束檢視工具
+Shift+F → 全部置中
+Shift+H → 動作 ShowAll
+Shift+F1 → 說明 true
+Ctrl+Shift+Escape → 結束檢視工具
+Ctrl+Shift+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Shift+D → 動作 Duplicate
+Ctrl+Shift+E → 動作 ExportStl
+Ctrl+Shift+G → 動作 Ungroup
+Ctrl+Shift+N → 動作 NewDoc
+Ctrl+Shift+O → 動作 Open
+Ctrl+Shift+S → 動作 SaveAs
+Ctrl+Shift+T → 動作 ToggleGizmo
+Ctrl+Shift+Y → 動作 Redo
+Ctrl+Shift+Z → 動作 Redo
+Alt+Escape → 結束檢視工具
+Alt+F → 全部置中
+Alt+F1 → 說明 true
+Ctrl+Alt+Escape → 結束檢視工具
+Ctrl+Alt+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Alt+D → 動作 Duplicate
+Ctrl+Alt+E → 動作 ExportStl
+Ctrl+Alt+G → 動作 Group
+Ctrl+Alt+N → 動作 NewDoc
+Ctrl+Alt+O → 動作 Open
+Ctrl+Alt+S → 動作 Save
+Ctrl+Alt+T → 動作 ToggleGizmo
+Ctrl+Alt+Y → 動作 Redo
+Ctrl+Alt+Z → 動作 Undo
+Shift+Alt+Escape → 結束檢視工具
+Shift+Alt+F → 全部置中
+Shift+Alt+F1 → 說明 true
+Ctrl+Shift+Alt+Escape → 結束檢視工具
+Ctrl+Shift+Alt+A → 清除面邊選取；選取 0 個；訊息「已全選 0 個物體」
+Ctrl+Shift+Alt+D → 動作 Duplicate
+Ctrl+Shift+Alt+E → 動作 ExportStl
+Ctrl+Shift+Alt+G → 動作 Ungroup
+Ctrl+Shift+Alt+N → 動作 NewDoc
+Ctrl+Shift+Alt+O → 動作 Open
+Ctrl+Shift+Alt+S → 動作 SaveAs
+Ctrl+Shift+Alt+T → 動作 ToggleGizmo
+Ctrl+Shift+Alt+Y → 動作 Redo
+Ctrl+Shift+Alt+Z → 動作 Redo
+剪貼簿複製 → 動作 Copy
+剪貼簿貼上 → 動作 Paste
+
+[匯入單位對話框]
+F1 → 說明 true
+Shift+F1 → 說明 true
+Alt+F1 → 說明 true
+Shift+Alt+F1 → 說明 true
+
+[文字欄位輸入中]
+F1 → 說明 true
+Shift+F1 → 說明 true
+Alt+F1 → 說明 true
+Shift+Alt+F1 → 說明 true
+

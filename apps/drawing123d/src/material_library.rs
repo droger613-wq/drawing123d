@@ -293,14 +293,9 @@ impl<'a> MatlibCtx<'a> {
     }
 
     /// 把材質庫項目複製進文件並套用到選取（選取空時只複製定義）。
-    pub(crate) fn apply_library_material(&mut self, id: &str, to_selection: bool) {
+    pub(crate) fn apply_library_material(&mut self, id: &str, apply_ids: Vec<String>) {
         let Some(item) = self.state.lib.get(id).cloned() else {
             return;
-        };
-        let apply_ids = if to_selection {
-            self.selection().to_vec()
-        } else {
-            Vec::new()
         };
         self.exec(Command::UpsertCustomMaterial {
             material: item.material,
@@ -498,7 +493,7 @@ impl<'a> MatlibCtx<'a> {
         }
         self.save_material_library();
         if apply {
-            self.apply_library_material(&first, true);
+            self.apply_library_material(&first, self.selection().to_vec());
         } else if count == 1 {
             self.set_ok(self.tr_args(
                 "msg.matlib.imported",

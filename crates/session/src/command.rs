@@ -551,6 +551,12 @@ pub enum Command {
         id: String,
         entities: Vec<SketchEntity>,
     },
+    /// 橡皮擦：一筆劃過的物體與草圖線一起刪掉，只記一個復原步驟。
+    /// `sketch_entities` 是（草圖 id，圖元 id 清單）；線上的約束一併移除，擦到沒有線的草圖整張刪除。
+    Erase {
+        ids: Vec<String>,
+        sketch_entities: Vec<(String, Vec<String>)>,
+    },
     /// 2D 草圖約束（v0.18）：新增一條約束。寫入前先在副本上試解，衝突就不寫入。
     AddConstraint {
         sketch_id: String,

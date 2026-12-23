@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.39.72). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.40.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -37,6 +37,7 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - PNG frames (0.32): press “Export frames…” in the Animation tab, pick a clip, a frame rate (30, 29.97 or 30000/1001) and a size, and the current 3D view (same camera, materials and lighting, without selection boxes, handles or hints) is rendered frame by frame to PNG files from `frame_0001.png` plus `frames.json`, ready for a video editor or ffmpeg; frame i is at i/fps seconds, end excluded (5 s at 30 fps is 150 frames); desktop saves into a folder named after the clip, and exporting again with the same settings checks the finished frames and fills in missing ones, while different settings get a new folder and leave the old files alone; the web app downloads a ZIP (split when large) and can't resume after the tab closes; the CLI `frames` command writes the same file names and record without a GPU
 - Collision check (0.33): “Collision check” in the Animation tab finds when parts touch during the clip (first-contact time and angle; the panel keeps only “Stop at contact” and “Start collision check” (tolerance/shape/ignored pairs use defaults, still settable via CLI), checking “Stop at contact” runs the check immediately and freezes that fragment at first contact during playback/export while later fragments keep playing (the clip is not truncated), with an on-screen marker; timeline fragments can be deleted or reordered, and progress with cancel while running; initial touch (allowed mating) is reported separately from initial overlap), and rechecks interference (overlap volume, boolean-confirmed; undetermined pairs are reported explicitly, never as clear); CLI `collision --clip <clip>` runs the same check, `--shape-mode mesh|hull|convex` picks the collision shape, `--strict` exits non-zero on contact/interference/undetermined
 - Physics simulation (0.35): “Physics simulation” in the Animation tab does gravity drop and contact bounce only — set objects to fixed, dynamic, or wake on hit (stays put until hit, then turns dynamic) and adjust duration, gravity, restitution, the ground (on by default, height 0 = base grid, so objects do not fall below it) and bounce direction/speed (on wake or ground hit the object launches along the direction at the bounce speed, default 600 mm/s). “Add to clip” starts the simulation at the current clip's end pose and fixed objects moving at its end keep pushing, so a hit in the previous clip flows into the physics reaction; “Simulate preview” plays in memory without saving; “Bake to animation” stores a sampled-pose clip that replays and exports to HTML/PNG/GLB without the physics engine. Hinge/slide-style motion is done with move/rotate recording, so the panel no longer offers joints or kinematic bodies (the engine and CLI `physics` keep them for old files)
+- Architectural CAD mode (0.40): switch between Industrial CAD mode and Architectural CAD mode below the language menu, remembered across restarts; Architectural CAD mode has a top menu bar, left toolbar, right tray, Eraser and Paint Bucket, with metres as the default unit
 - Legacy `.123dx` file import
 - Measurement and dimensioning
 - Unit switching: status-bar button for mm/cm/m/km/in/ft/mi (internal geometry always mm, per-document unit memory, input suffixes like `2in`); STL assumed/export units, SVG/DXF export follows the display unit, STEP stays declared in mm
@@ -203,6 +204,17 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Section rebuild**: new “Add constraints automatically” option (on by default), undone together with the new sketch.
 - **CLI**: op `auto_constrain`; `mesh_section` accepts `constrain`.
 - **Fixes**: lines and arcs that are both joined and tangent are less likely to fail to solve when a dimension changes.
+
+## 0.40.0 Architectural CAD mode (first release)
+
+- **Interface mode**: switch between Industrial CAD mode (default) and Architectural CAD mode below the language menu; the choice is remembered across restarts, and a one-time hint appears on first launch. Industrial CAD mode keeps its layout and shortcuts.
+- **Separate units**: Industrial CAD keeps the existing setting (default mm); Architectural CAD defaults to m. Documents that already have content keep their unit when you switch; only new and empty documents take the mode's unit.
+- **Architectural CAD layout**: top menu bar, a two-column left toolbar (with an "All tools" panel) and a right tray with seven sections (Properties, Materials, Object tree, Part library, Shared holes, Threaded holes, Animation) that can be expanded together or collapsed.
+- **Eraser (E)**: click to delete a sketch line or object; drag across to delete several at once, deleted on release, Esc cancels, one undo restores them all.
+- **Paint Bucket (B)**: pick a material or colour in the Materials section, then click objects to apply it.
+- **Push/Pull (P)**: pull a closed sketch region directly, without leaving the sketch after drawing a rectangle.
+- **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
+- **Not done yet**: stage three of Architectural CAD mode has not started.
 
 ## 0.39.72 Movable Mesh to Solid panel
 
