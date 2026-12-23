@@ -183,7 +183,6 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Physics takeover**: when the last group of actions touches a part, the simulation starts at that instant and the struck part leaves with the impact speed.
 - **Physics workflow**: roles are now “Falls / Moves when hit / Fixed”; use “Trial run”, then “Add to animation”. A physics fragment is marked outdated when earlier actions change, and “Simulate again” replaces it in place.
 - **Mesh to solid “Section rebuild”**: cut a mesh once and turn the section into sketch lines, arcs and circles.
-- **Deviation heat map**: select a mesh and a solid, then open it from the Measure/Annotate toolbar. The solid is colored in four bands by its distance to the original mesh (tolerance is editable, 0.1 mm by default), with the in-tolerance area share and distance figures. Magnitude only, no inside/outside.
 - **Fixes**: Play after a physics preview playing the wrong clip, toasts covering the recording Stop/Cancel buttons, result checks before booleans and features, endless retries after a mesh failure, the UI staying busy after a geometry thread panic, and Windows auto-update (non-ASCII paths, SHA256 verification, main executable detection).
 
 ## 0.39.6 Section rebuild improvements + CLI
@@ -191,5 +190,5 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Spline fitting**: section rebuild has a spline option that smooths noise first and then fits by least squares, so the curve does not have to pass through every point; corners are kept.
 - **Any-angle planes**: besides the three axes, click a face on the mesh to use it as the section plane, or set the tilt directly.
 - **Multi-section loft**: cut several section sketches at once and loft them into a solid.
-- **Deviation heat map**: shows on the model how far the rebuilt solid is from the original mesh.
+- **Deviation heat map**: select a mesh and a solid, then open it from the Measure/Annotate toolbar. The solid is colored in four bands by its distance to the original mesh (tolerance is editable, 0.1 mm by default), with the in-tolerance area share and distance figures. Magnitude only, no inside/outside.
 - **Rebuild from section (CLI)**: op `mesh_section` cuts a mesh into sketches (axis or any-angle planes, splines, several sections); `drawing123d-cli query <file> --id <solid> --deviation <mesh> [--tolerance 0.1]` reports how far the solid is from the original mesh.
