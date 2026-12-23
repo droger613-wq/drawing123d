@@ -11,6 +11,8 @@ mod arrange_ctrl;
 mod assembly_ctrl;
 mod chrome;
 mod core_msg;
+#[cfg(not(target_arch = "wasm32"))]
+mod crash_log;
 mod dock;
 mod face_snap;
 mod feature_ctrl;
@@ -85,6 +87,7 @@ mod select_tests;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
+    crash_log::install();
     // 視窗抬頭只留產品名：版本與引擎名稱對使用者是雜訊
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Drawing123D")
@@ -100,12 +103,20 @@ fn main() -> eframe::Result<()> {
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "Drawing123D V17",
         options,
         Box::new(|cc| {
             configure_style_and_fonts(&cc.egui_ctx);
             if let Some(rs) = cc.wgpu_render_state.as_ref() {
+                let gpu = rs.adapter.get_info();
+                crash_log::write(&format!(
+                    "顯示卡 {}（{:?}，{:?}）驅動 {} {}",
+                    gpu.name, gpu.device_type, gpu.backend, gpu.driver, gpu.driver_info
+                ));
+                rs.device.set_device_lost_callback(|reason, message| {
+                    crash_log::write(&format!("顯示卡裝置遺失：{reason:?} {message}"));
+                });
                 init_gpu_viewport(rs);
             }
             let mut app = App::new();
@@ -129,7 +140,12 @@ fn main() -> eframe::Result<()> {
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    match &result {
+        Ok(()) => crash_log::write("正常結束"),
+        Err(e) => crash_log::write(&format!("啟動失敗：{e}")),
+    }
+    result
 }
 
 #[cfg(target_arch = "wasm32")]
