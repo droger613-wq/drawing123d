@@ -486,7 +486,7 @@ mod tests {
     fn ready(app: &mut App) {
         let geom = app.doc().flatten(true)[0].geom.clone().into_owned();
         let geom::Geom::Nurbs { surface, .. } = &geom else { panic!("應為自由曲面") };
-        let mesh = geom::nurbs::tessellate(surface, geom::nurbs::DISPLAY_TOLERANCE).unwrap();
+        let mesh = nurbs::tessellate(surface, nurbs::DISPLAY_TOLERANCE).unwrap();
         app.meshes.insert(geom::geom_key(&geom), mesh);
     }
 
