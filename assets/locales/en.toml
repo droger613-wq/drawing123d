@@ -120,7 +120,7 @@ sketch_grid = "Grid"
 
 [tool.align]
 label = "Align"
-tip = "Align the selected objects' positions (A); select two or more"
+tip = "Align the selected objects' positions; select two or more"
 
 [tool.angle]
 label = "Angle dimension"
@@ -162,7 +162,7 @@ label = "Sketch"
 tip = "Sketch drawing and editing"
 
 [tool.cat.snap]
-tip = "Snap: fit one face onto another (T)"
+tip = "Snap: fit one face onto another"
 
 [tool.cat.transform]
 label = "Transform"
@@ -182,15 +182,15 @@ tip = "Keep only the overlapping part"
 
 [tool.copy]
 label = "Copy"
-tip = "Copy the selected objects ({mod}+C)"
+tip = "Copy the selected objects"
 
 [tool.duplicate]
 label = "Duplicate"
-tip = "Duplicate the selected objects in place ({mod}+D)"
+tip = "Duplicate the selected objects in place"
 
 [tool.select_all]
 label = "Select all"
-tip = "Select all objects ({mod}+A)"
+tip = "Select all objects"
 
 [tool.cut]
 label = "Cut"
@@ -198,7 +198,7 @@ tip = "Subtract the source solids from the target solid"
 
 [tool.delete]
 label = "Delete"
-tip = "Delete the selected objects (Delete)"
+tip = "Delete the selected objects"
 
 [tool.dim]
 label = "Distance dimension"
@@ -235,7 +235,7 @@ label = "Fillet"
 tip = "Select edges, then set the radius"
 
 [tool.fit]
-tip = "Fit all (F)"
+tip = "Fit all"
 
 [tool.grid]
 tip = "Show / hide grid (in render preview, hiding the grid gives a white background; showing it restores the environment sky & floor)"
@@ -262,7 +262,7 @@ tip = "Material and color"
 
 [tool.measure]
 label = "Measure"
-tip = "Measure (I): click two points for a distance or a face angle; circles and arcs show radius / diameter"
+tip = "Measure: click two points for a distance or a face angle; circles and arcs show radius / diameter"
 
 [tool.mirror]
 label = "Mirror"
@@ -270,16 +270,19 @@ tip = "Mirror: copy to the opposite side of a plane"
 
 [tool.move]
 label = "Move/Rotate"
-tip = "Move/Rotate ({mod}+T): arrows move, the round handle rotates, the small square drags on the plane"
+tip = "Move/Rotate: arrows move, the round handle rotates, the small square drags on the plane"
 
 [tool.nav_orbit]
 tip = "Orbit: drag with the left button to rotate the view (right-drag always works)"
+label = "Orbit"
 
 [tool.nav_pan]
 tip = "Pan: drag with the left button to move the view (middle-drag always works)"
+label = "Pan"
 
 [tool.nav_zoom]
 tip = "Zoom: drag up and down with the left button (the wheel always works)"
+label = "Zoom view"
 
 [tool.note]
 label = "Text note"
@@ -287,7 +290,7 @@ tip = "Text note: add a leader-line note at a chosen spot on the model"
 
 [tool.paste]
 label = "Paste"
-tip = "Paste ({mod}+V)"
+tip = "Paste"
 
 [tool.pat_circ]
 label = "Circular pattern"
@@ -343,7 +346,7 @@ label = "Radius dimension"
 tip = "Radius / diameter dimension: click a circle or arc and drag out the dimension line"
 
 [tool.redo]
-tip = "Redo ({mod}+Y)"
+tip = "Redo"
 
 [tool.revolve]
 label = "Revolve"
@@ -351,7 +354,7 @@ tip = "Select a profile, then revolve it around an axis"
 
 [tool.scale]
 label = "Scale"
-tip = "Scale (S)"
+tip = "Scale"
 
 [tool.screenshot]
 tip = "Screenshot: choose a resolution and save the 3D view as PNG (can exceed the display resolution)"
@@ -385,7 +388,7 @@ label = "Shell"
 tip = "Select an open face or a solid first"
 
 [tool.show]
-tip = "Show all hidden objects (Shift+H)"
+tip = "Show all hidden objects"
 
 [tool.sk_arc3]
 label = "Three-point arc"
@@ -443,7 +446,7 @@ tip = "Smart scale: edit length, width and height directly on the object (select
 
 [tool.snap]
 label = "Snap faces"
-tip = "Snap one face onto another (T)"
+tip = "Snap one face onto another"
 
 [tool.snapon]
 tip = "Snap toggle: grid and angle snapping (hold Alt while dragging to pause)"
@@ -453,7 +456,7 @@ label = "Text"
 tip = "Text: click anywhere on a face to place extruded 3D text"
 
 [tool.undo]
-tip = "Undo ({mod}+Z)"
+tip = "Undo"
 
 [tool.ungroup]
 label = "Ungroup"
@@ -488,30 +491,30 @@ tip = "Enter 2D sketch edit mode"
 
 [tool.ctx_move]
 label = "Move/Rotate"
-tip = "Move/Rotate ({mod}+T)"
+tip = "Move/Rotate"
 
 [tool.ctx_move_sketch]
-tip = "Move/Rotate sketch ({mod}+T)"
+tip = "Move/Rotate sketch"
 
 [tool.ctx_hide]
 label = "Hide"
-tip = "Hide the selected objects; use Show/Hide on the right or Shift+H to show all"
+tip = "Hide the selected objects; press Shift+H to show all"
 
 [tool.ctx_hide_sketch]
 tip = "Hide sketch"
 
 [tool.ctx_copy]
 label = "Copy"
-tip = "Make a copy ({mod}+D)"
+tip = "Make a copy"
 
 [tool.ctx_delete]
 label = "Delete"
 
 [tool.ctx_delete_sketch]
-tip = "Delete sketch (Delete)"
+tip = "Delete sketch"
 
 [tool.ctx_delete_body]
-tip = "Delete object (Delete)"
+tip = "Delete object"
 
 [tool.ctx_face_sketch]
 label = "Sketch on face"
@@ -540,7 +543,7 @@ tip = "Scale: uniform or non-uniform"
 
 [tool.ctx_align]
 label = "Align"
-tip = "Align the position of the selected objects (A)"
+tip = "Align the position of the selected objects"
 
 [tool.ctx_material]
 label = "Material"
@@ -556,7 +559,7 @@ tip = "Export the selected objects as 3MF (separate objects with names and color
 
 [tool.ctx_snap]
 label = "Snap"
-tip = "Snap one face onto another (T)"
+tip = "Snap one face onto another"
 
 [tool.ctx_union]
 label = "Union"
@@ -687,6 +690,13 @@ armed_sketch_plane = "Sketch: first click the face to draw on (a flat face of a 
 dragging = "Moving: X {x} mm, Y {y} mm (hold Alt to skip grid snapping)"
 box_crossing = "Box select: right to left, every object touched is selected."
 box_enclosing = "Box select: left to right, only fully enclosed objects are selected."
+armed_erase = "Click, or press and drag across, the sketch lines or objects to delete"
+armed_paint = "Pick a material or color in the Material section, then click the objects to paint"
+gizmo_need_target = "Click the object to move, rotate or scale"
+color_need_selection = "Select the objects to color first"
+idle_arch = "Pick a tool on the left to start, such as Rectangle (R) or Push/Pull (P). Left-click to select, right-drag to orbit, middle-drag to pan, wheel to zoom, F1 for help."
+context_arch = "Use the context bar below; M move, Q rotate, S scale; drag an object directly to move it along the grid."
+armed_pushpull_arch = "Push/Pull: click a closed sketch region or a flat face of a solid"
 
 [panel.status]
 on = "On"
@@ -1686,6 +1696,7 @@ clip_missing = "Animation clip not found: {id}"
 [help.toolbar]
 title = "Toolbar"
 body = "Hover over a category above to open its row of sub-tools. Gray tools are not available yet."
+body_arch = "Everyday tools are on the left; hover an icon to see its name and shortcut. “All tools” opens every category, and the menu bar at the top also lists every tool. Gray tools are not available yet."
 
 [help.place]
 title = "Place shapes"
@@ -1698,14 +1709,17 @@ body = "Left-click a face, edge, vertex or object; hold {mod} or Shift to add to
 [help.move]
 title = "Move / Rotate"
 body = "Drag an object to move it along the grid faces (hold Alt to turn off snapping). {mod}+T or M shows the handles: arrows move along an axis, round knobs rotate, small squares drag within a plane. Click an arrow once to type an exact value; after a drag, type a number directly to change the value you just set."
+body_arch = "Drag an object to move it along the grid faces (hold Alt to turn off snapping). M shows the move handles: arrows move along an axis, small squares drag within a plane. Q shows the rotate handles. Click an arrow once to type an exact value; after a drag, type a number directly to change the value you just set."
 
 [help.scale]
 title = "Scale"
 body = "Press S or use “Scale” on the context toolbar, choose “Uniform / Non-uniform” in the panel below, then enter a factor or size."
+body_arch = "Press S or use “Scale” on the left toolbar, choose “Uniform / Non-uniform” in the panel below, then enter a factor or size."
 
 [help.align]
 title = "Align / Snap"
 body = "Select two or more objects and press A: click the black dots beside an object or the buttons below to align edges or centers along the X / Y / Z axis (hover to preview). Click empty space to finish. Press T to snap faces: first click the face to move, then the target face."
+body_arch = "Select two or more objects and choose Tools → Align: click the black dots beside an object or the buttons below to align edges or centers along the X / Y / Z axis (hover to preview). Click empty space to finish. Tools → Snap faces: first click the face to move, then the target face."
 
 [help.merge]
 title = "Combine"
@@ -1722,6 +1736,7 @@ body = "• Seven basic constraint groups: coincident, horizontal/vertical, para
 [help.extrude]
 title = "Extrude / Revolve"
 body = "Click a sketch region or a solid face, then press U (Push/Pull: P), drag the arrow or type a distance, and press Enter to apply. For revolve (V), click the profile, then click a sketch line or a straight solid edge as the axis (or the sketch X / Y axis), type an angle and press Enter. You can also choose the tool first and then click the target."
+body_arch = "Press P for Push/Pull, click a sketch region or a solid face, drag the arrow or type a distance, and press Enter to apply; you can press P without leaving the sketch first. Revolve is in the Tools menu: click the profile, then click a sketch line or a straight solid edge as the axis (or the sketch X / Y axis), type an angle and press Enter."
 
 [help.modify]
 title = "Fillet / Chamfer / Edge tweak / Shell"
@@ -1734,6 +1749,7 @@ body = "Click “Text” on the toolbar, then click anywhere on a solid face to 
 [help.object_tree]
 title = "Object tree menu and the four feature windows"
 body = "“Object tree” on the top toolbar is a drop-down menu (like Basic shapes) with four features, each in its own window with its own management tree:\n• Part library: expand a part definition to list every placed part (instance); click a row to jump to and select that part.\n• Shared holes: expand a shared hole to list every drilled hole (host + position); click to locate.\n• Thread holes: expand a named thread hole to list every drilled hole; click to locate.\n• Tree & properties / Exploded view: one window with the explode slider at the top and the scene object tree and properties panel in the lower half (select objects, show/hide, rename, edit dimensions and material there); both menu entries open this window.\nA “part” is an instance: many placements share one definition, and editing the definition updates all of them."
+body_arch = "The tray on the right has sections for properties, material, object tree, parts, shared holes, thread holes and animation. Click a title to open or close it; several can be open at once, and “»” collapses the whole tray. The Window menu also toggles each section.\n• Object tree: select, show/hide and rename objects; edit dimensions in Properties.\n• Parts, shared holes and thread holes: definitions on top, and below them where each is used; click a row to jump to it and select it.\nMany placements share one part definition, and editing the definition updates all of them."
 
 [help.part_library]
 title = "Part library and “Make part”"
@@ -1770,6 +1786,7 @@ body = "Drawing123D can be driven by an AI agent (such as Muse or Codex) through
 [help.view]
 title = "View"
 body = "Right-drag to orbit, middle-drag to pan, scroll to zoom. View cube in the top-right corner. Right-hand column: pan, orbit, zoom, fit all, display mode, show / hide, grid, screenshot, snap toggle. Screenshot first opens a resolution dialog (editable width/height, defaulting to the current display size, with common presets), then re-renders the 3D view at that resolution and saves a PNG, sharp even above the display resolution; the view cube, dimension text and other interface overlays are not included."
+body_arch = "Right-drag to orbit, middle-drag to pan, scroll to zoom. The left toolbar also has orbit, pan, zoom view and fit all, and the view cube is in the top-right corner. Display mode, render settings, grid and snapping are in the View menu. File → Screenshot opens a resolution dialog first, then re-renders the 3D view at that resolution and saves a PNG; the view cube, dimension text and other interface overlays are not included."
 
 [help.render]
 title = "Materials and rendering"
@@ -1789,7 +1806,8 @@ body = "Set grid snap (mm) and angle snap (degrees) in the bottom-right corner. 
 
 [help.shortcuts]
 title = "Shortcuts"
-body = "{mod}+Z undo, {mod}+Y redo, {mod}+N new, {mod}+O open, {mod}+S save (add Shift for Save As), {mod}+E export STL, {mod}+A select all, {mod}+G group, {mod}+Shift+G ungroup, {mod}+T / M move / rotate, Delete delete, H hide, Shift+H show all, F fit all, S scale, A align, I measure, T snap to face, U extrude, V revolve, P push/pull, E fillet, C chamfer, K edge tweak, J shell, F1 help, Esc cancel."
+body = "{mod}+Z undo, {mod}+Y redo, {mod}+N new, {mod}+O open, {mod}+S save (add Shift for Save As), {mod}+E export STL, {mod}+A select all, {mod}+D duplicate, {mod}+G group, {mod}+Shift+G ungroup, {mod}+T / M move / rotate, Delete delete, H hide, Shift+H show all, F fit all, S scale, A align, I measure, T snap to face, U extrude, V revolve, P push/pull, E fillet, C chamfer, K edge tweak, J shell, F1 help, Esc cancel."
+body_arch = "Space select, L polyline, R rectangle, C circle, A arc, F offset, P push/pull, M move, Q rotate, S scale, E eraser, B paint, T measure, O orbit, H pan, Z zoom view, Shift+Z fit all, D dimension while sketching. {mod}+Z undo, {mod}+Y redo, {mod}+N new, {mod}+O open, {mod}+S save (add Shift for Save As), {mod}+E export STL, {mod}+A select all, {mod}+D duplicate, {mod}+G group, {mod}+Shift+G ungroup, Delete delete, Shift+H show all, F1 help, Esc cancel."
 
 [help.copy_pattern]
 title = "Copy and pattern"
@@ -1798,6 +1816,7 @@ body = "{mod}+C copy, {mod}+V paste (each paste shifts 10 mm), {mod}+D duplicate
 [help.measure]
 title = "Measure and annotate"
 body = "Press I or “Measure/Annotate”: click two points to measure a distance or the angle between faces (snapping to endpoints, midpoints, edges, centers, face centers and sketch lines). Circles and arcs show radius / diameter. Results can be pinned as annotations. Distance, radius / diameter and angle annotations and text notes are saved with the project; click the × on a label to delete it. Annotations stay fixed in world coordinates and do not follow objects."
+body_arch = "Press T or use Tools → Measure/Annotate: click two points to measure a distance or the angle between faces (snapping to endpoints, midpoints, edges, centers, face centers and sketch lines). Circles and arcs show radius / diameter. Results can be pinned as annotations. Annotations and text notes are saved with the project; click the × on a label to delete it. They stay fixed in world coordinates and do not follow objects."
 
 [help.smart_scale]
 title = "Smart scale"
@@ -3191,3 +3210,69 @@ apply = "Apply"
 need_select = "Select a solid first"
 mesh_pending = "Mesh still computing, try again shortly"
 empty = "Mesh modeling result is empty, not applied"
+
+[tool.key]
+space = "Space"
+with_shortcut = "{tip} ({key})"
+
+[tool.pointer]
+label = "Select"
+tip = "Click or drag a box to select objects; puts away the current tool"
+
+[tool.eraser]
+label = "Eraser"
+tip = "Click or drag across sketch lines and objects to delete them; one stroke is one undo step"
+
+[tool.paint]
+label = "Paint"
+tip = "Pick a material or color in the Material section, then click objects to apply it"
+
+[tool.move_only]
+label = "Move"
+tip = "Show the move handles: drag an arrow to move, click it to type a distance"
+
+[tool.rotate_only]
+label = "Rotate"
+tip = "Show the rotate handles: drag a round knob to rotate"
+
+[tool.all_tools]
+label = "All tools"
+tip = "Open the panel with every tool by category"
+
+[menu.bar]
+file = "File"
+edit = "Edit"
+view = "View"
+camera = "Camera"
+draw = "Draw"
+tools = "Tools"
+window = "Window"
+help = "Help"
+sub_faces = "Faces"
+sub_surfaces = "Surfaces"
+sub_inspect = "Inspect"
+sub_render = "Render settings"
+grid = "Grid"
+snap = "Grid and angle snap"
+screenshot = "Screenshot…"
+explode = "Exploded view"
+tray = "Side tray"
+
+[panel.tray]
+title = "Tray"
+collapse = "Collapse tray"
+expand = "Expand tray"
+
+[err.erase]
+need_line = "Nothing to erase here; to delete a sketch, click its lines"
+
+[err.paint]
+need_solid = "There is no object to paint here"
+
+[msg.erase]
+done = "Deleted: {solids} objects, {lines} sketch lines"
+solids = "Objects deleted: {solids}"
+lines = "Sketch lines deleted: {lines}"
+
+[msg.paint]
+loaded = "Material loaded; click objects to paint"

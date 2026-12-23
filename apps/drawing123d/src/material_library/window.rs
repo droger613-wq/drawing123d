@@ -183,7 +183,7 @@ impl<'a> MatlibCtx<'a> {
             match button {
                 0 => {
                     if has_sel {
-                        self.apply_library_material(&id, true);
+                        self.apply_library_material(&id, self.selection().to_vec());
                     } else {
                         self.set_err(self.tr("panel.matlib.apply_need_sel").to_owned());
                     }

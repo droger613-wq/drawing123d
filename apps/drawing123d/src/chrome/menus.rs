@@ -23,6 +23,16 @@ const PALETTE: [&str; 15] = [
     "#e57fb1", "#7f8c8d", "#ffffff", "#4a4a4a", "#b5835a", "#c0d860", "#2c3e50",
 ];
 
+/// 檔案動作：圖示、文字 key、動作。兩種介面模式共用。
+pub(super) const FILE_ITEMS: [(&str, &str, Act); 6] = [
+    ("new", "menu.file.new", Act::NewDoc),
+    ("open", "menu.file.open", Act::Open),
+    ("save", "menu.file.save", Act::Save),
+    ("saveas", "menu.file.save_as", Act::SaveAs),
+    ("import", "menu.file.import", Act::Import),
+    ("export", "menu.file.export", Act::Export),
+];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Menu {
     File,
@@ -56,8 +66,14 @@ impl ChromeCtx<'_> {
                         }
                         Menu::Display => {
                             self.display_modes_ui(ui, icons, &mut close);
+                            ui.separator();
+                            self.display_exposure_ui(ui);
+                            ui.separator();
                             self.display_env_ui(ui, icons);
+                            ui.separator();
                             self.display_pick_ui(ui, icons, &mut close);
+                            ui.separator();
+                            self.geom_snap_ui(ui, icons);
                         }
                         Menu::Visibility => {
                             if let Some(act) = self.visibility_menu_ui(ui, icons) {
@@ -85,14 +101,8 @@ impl ChromeCtx<'_> {
     }
 
     fn file_menu_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) -> Option<Act> {
-        for (icon, label, hint, act) in [
-            ("new", "menu.file.new", "", Act::NewDoc),
-            ("open", "menu.file.open", "", Act::Open),
-            ("save", "menu.file.save", "", Act::Save),
-            ("saveas", "menu.file.save_as", "", Act::SaveAs),
-            ("import", "menu.file.import", "", Act::Import),
-            ("export", "menu.file.export", "", Act::Export),
-        ] {
+        let hint = "";
+        for (icon, label, act) in FILE_ITEMS {
             if matches!(act, Act::Import) {
                 ui.separator();
             }
@@ -106,7 +116,7 @@ impl ChromeCtx<'_> {
     }
 
     // 顯示選單分模式/環境/挑選三段，欄位順序與原選單一致。
-    fn display_modes_ui(&mut self, ui: &mut egui::Ui, icons: &Icons, close: &mut bool) {
+    pub(super) fn display_modes_ui(&mut self, ui: &mut egui::Ui, icons: &Icons, close: &mut bool) {
         for (label, mode) in [
             ("menu.display.general", DisplayMode::ShadedEdges),
             ("menu.display.render_preview", DisplayMode::RenderPreview),
@@ -128,7 +138,9 @@ impl ChromeCtx<'_> {
                 *close = true;
             }
         }
-        ui.separator();
+    }
+
+    pub(super) fn display_exposure_ui(&mut self, ui: &mut egui::Ui) {
         // 曝光滑桿（D-R10）：只影響渲染預覽，變更即持久化
         let exposure_label = self.tr("menu.display.exposure").to_owned();
         ui.horizontal(|ui| {
@@ -146,8 +158,7 @@ impl ChromeCtx<'_> {
         });
     }
 
-    fn display_env_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) {
-        ui.separator();
+    pub(super) fn display_env_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) {
         // 環境選擇＋SSAO（0.3 階段 B）：只影響渲染預覽，即時預覽並持久化
         ui.label(
             egui::RichText::new(self.tr("menu.display.environment"))
@@ -200,9 +211,6 @@ impl ChromeCtx<'_> {
                 self.exits.push(ChromeExit::SetRenderBg(bg));
             }
         }
-    }
-
-    fn display_pick_ui(&mut self, ui: &mut egui::Ui, icons: &Icons, close: &mut bool) {
         if menu_row(
             ui,
             icons,
@@ -216,7 +224,9 @@ impl ChromeCtx<'_> {
         {
             self.exits.push(ChromeExit::SetSsao(!self.core.render_ssao));
         }
-        ui.separator();
+    }
+
+    pub(super) fn display_pick_ui(&mut self, ui: &mut egui::Ui, icons: &Icons, close: &mut bool) {
         ui.label(
             egui::RichText::new(self.tr("menu.display.pick_filter"))
                 .size(11.0)
@@ -244,7 +254,9 @@ impl ChromeCtx<'_> {
                 *close = true;
             }
         }
-        ui.separator();
+    }
+
+    pub(super) fn geom_snap_ui(&mut self, ui: &mut egui::Ui, icons: &Icons) {
         if menu_row(
             ui,
             icons,
@@ -292,7 +304,7 @@ impl ChromeCtx<'_> {
         None
     }
 
-    fn color_menu_ui(&mut self, ui: &mut egui::Ui, close: &mut bool) {
+    pub(super) fn color_menu_ui(&mut self, ui: &mut egui::Ui, close: &mut bool) {
         egui::Grid::new("palette")
             .spacing([5.0, 5.0])
             .show(ui, |ui| {

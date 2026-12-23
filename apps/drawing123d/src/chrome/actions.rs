@@ -10,7 +10,7 @@ use crate::sketch_ctrl::SketchTool;
 use geom::face_prim::FacePrimKind;
 use geom::{BoolOp, PrimKind};
 use super::{ChromeCtx, ChromeExit, Menu};
-use crate::{App, UiProfile};
+use crate::{App, TraySection, UiProfile};
 use crate::input::Armed;
 use crate::panels::PlaceKind;
 use egui::Context;
@@ -20,6 +20,7 @@ use egui::Ui;
 use egui::vec2;
 use session::Command;
 use viewport::gizmo::GizmoMode;
+use viewport_egui::NavMode;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 // 所有工具列/選單/情境列動作的總表：入口只產生 Act，
@@ -88,6 +89,17 @@ pub(crate) enum Act {
     AiPanel,
     /// 動畫分頁（0.32.0）：錄製、播放、編輯動畫段落
     Animation,
+    /// 以下是建築CAD模式的入口。選取：結束進行中的工具，回到一般點選
+    SelectTool,
+    /// 只移動／只旋轉的把手（`ToggleGizmo` 是兩者合併）
+    MoveGizmo,
+    RotateGizmo,
+    /// 左鍵拖拉改為環繞／平移／縮放視圖；再按一次結束
+    Nav(NavMode),
+    /// 橡皮擦：點或拖過就刪除
+    Erase,
+    /// 顏料桶：點物體套用材質區目前選的材質
+    Paint,
 }
 
 impl Act {
@@ -125,6 +137,10 @@ impl Act {
                 | Act::ObjectTree
                 | Act::Animation
                 | Act::Help
+                | Act::SelectTool
+                | Act::MoveGizmo
+                | Act::RotateGizmo
+                | Act::Nav(_)
         )
     }
 
@@ -161,6 +177,7 @@ impl Act {
                 | Act::ExportStl
                 | Act::Export3mf
                 | Act::AiPanel
+                | Act::Nav(_)
         )
     }
 }
@@ -203,7 +220,7 @@ impl App {
         if self.dispatch_edit_file(act, ctx) {
             return;
         }
-        if self.dispatch_modeling(act, now) {
+        if self.dispatch_modeling(act, now) || self.dispatch_pointer_tools(act) {
             return;
         }
         self.dispatch_panels(act, anchor);
@@ -249,6 +266,10 @@ impl App {
                     | Act::SelectAll
                     | Act::Measure(_)
                     | Act::Copy
+                    | Act::SelectTool
+                    | Act::MoveGizmo
+                    | Act::RotateGizmo
+                    | Act::Nav(_)
             )
         {
             self.set_err(self.tr("err.anim.rec_blocked").to_owned());
@@ -275,6 +296,7 @@ impl App {
                 | Act::Exploded
                 | Act::ObjectTree
                 | Act::Animation
+                | Act::Nav(_)
         ) {
             self.cancel_place();
         }
@@ -290,6 +312,7 @@ impl App {
                 | Act::Animation
                 | Act::Material
                 | Act::ColorMenu
+                | Act::Nav(_)
         ) {
             self.input.armed = None;
         }
@@ -314,8 +337,13 @@ impl App {
                 | Act::SmartScale
                 | Act::MeshToSolid
                 | Act::Nurbs(_)
+                | Act::Nav(_)
         ) {
             self.arrange = None;
+        }
+        // 建築CAD模式的檢視工具和其他工具並列在同一條工具列，選了別的工具就結束檢視
+        if self.profile == UiProfile::Architectural && !act.keeps_dock() {
+            self.chrome.nav = None;
         }
         // 切到別的功能就收起物件樹兩側面板（工具列「物件樹」不再維持按下）
         // 動畫模式中開移動手把等不收面板（能通過守門的都不是建模）
@@ -434,7 +462,57 @@ impl App {
         true
     }
 
+    /// 決定左鍵做什麼的工具：選取、移動、旋轉、檢視、橡皮擦、顏料桶。
+    fn dispatch_pointer_tools(&mut self, act: Act) -> bool {
+        match act {
+            Act::SelectTool => self.select_tool(),
+            Act::MoveGizmo => self.show_gizmo(GizmoMode::Move),
+            Act::RotateGizmo => self.show_gizmo(GizmoMode::Rotate),
+            Act::Nav(mode) => {
+                self.chrome.nav = (self.chrome.nav != Some(mode)).then_some(mode);
+            }
+            Act::Erase => self.arm_or_start(Armed::Erase),
+            Act::Paint => {
+                // 還沒開過材質區就打開它挑材質
+                if self.tray.collapsed || !self.mat.picker.open {
+                    self.tray_toggle(TraySection::Material);
+                }
+                self.arm_or_start(Armed::Paint);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn show_gizmo(&mut self, mode: GizmoMode) {
+        self.gizmo.enabled = true;
+        self.gizmo.mode = mode;
+        self.gizmo.prompt = None;
+    }
+
+    /// 回到選取：草圖中換成草圖的選取工具，否則結束進行中的工具；選取的物體不動。
+    fn select_tool(&mut self) {
+        if let Some(s) = &mut self.sketch_session {
+            s.cancel_step();
+            s.set_tool(SketchTool::Select);
+            return;
+        }
+        self.feature_session = None;
+        self.feature_preview = None;
+        self.pending_verify = None;
+        self.gizmo.cancel();
+        self.gizmo.prompt = None;
+        self.gizmo.enabled = false;
+    }
+
     fn dispatch_panels(&mut self, act: Act, anchor: Rect) -> bool {
+        // 建築CAD模式的面板是托盤的一區，同一個入口改成開關那一區
+        if self.profile == UiProfile::Architectural
+            && let Some(section) = TraySection::from_act(act)
+        {
+            self.tray_toggle(section);
+            return true;
+        }
         match act {
             Act::Delete => {
                 let ids = self.selection().clone();

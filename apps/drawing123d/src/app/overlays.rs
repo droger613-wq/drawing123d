@@ -278,7 +278,11 @@ impl App {
                 .sketch_session
                 .as_ref()
                 .is_some_and(|s| s.hovered_entity_id.as_deref() == Some(eid));
-            let sk_hov = matches!(&self.hover_sub, Some(HoverSub::Sketch { sketch_id }) if sketch_id == &sk.node.id);
+            // 平常點線是選整張草圖，整張亮起；橡皮擦只擦一條，只亮那一條
+            let erasing = self.input.armed == Some(crate::input::Armed::Erase);
+            let sk_hov = matches!(&self.hover_sub, Some(HoverSub::Sketch { sketch_id, entity })
+                if sketch_id == &sk.node.id && (!erasing || entity == eid))
+                || self.erase_marks_line(&sk.node.id, eid);
             let state = states.get(eid).copied();
             let (col, wpx) = overlay_entity_color(
                 ent_sel, ent_hov, sk_hov, state, editing, selected_sk,
@@ -691,11 +695,11 @@ impl App {
     }
 
     /// 套用內建程序貼圖（0.3 階段 C）：建/更新自訂材質定義並套用到選取。
-    pub(crate) fn apply_builtin_texture(&mut self, builtin_id: &str) {
+    pub(crate) fn apply_builtin_texture(&mut self, builtin_id: &str, ids: Vec<String>) {
         let Some(def) = geom::texture::builtin_texture(builtin_id) else {
             return;
         };
-        if self.session.selection.is_empty() {
+        if ids.is_empty() {
             return;
         }
         let id = format!("cm_builtin_{builtin_id}");
@@ -716,7 +720,6 @@ impl App {
                 .map_or(def.scale_mm, |m| m.texture_scale_mm),
             ..Default::default()
         };
-        let ids = self.session.selection.clone();
         self.exec(Command::UpsertCustomMaterial {
             material,
             textures: Vec::new(),

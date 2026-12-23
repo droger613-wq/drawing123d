@@ -102,7 +102,8 @@ pub(crate) enum HoverSub {
     Edge { solid_id: String, edge: u32 },
     Vertex { point: Vec3 },
     SketchRegion { sketch_id: String, point: [f64; 2] },
-    Sketch { sketch_id: String },
+    /// 草圖的線；`entity` 是滑鼠下的那一條。
+    Sketch { sketch_id: String, entity: String },
 }
 
 /// 匯入/匯出前選單位的對話框種類。
@@ -254,6 +255,10 @@ pub(crate) struct App {
     pub(super) fit_sketch_box: Option<geom::BBox>,
     /// 爆炸圖視窗（滑桿＋場景物件樹與屬性）是否開著
     pub(crate) show_exploded: bool,
+    /// 建築CAD模式的右側托盤。
+    pub(crate) tray: super::tray_ui::TrayState,
+    /// 橡皮擦拖到一半劃過的東西。
+    pub(super) erase_stroke: Option<super::brush_tools::EraseStroke>,
     pub(crate) last_vp_aspect: f32,
     pub(crate) doc_rev: u64,
     pub(crate) gizmo: GizmoController,
@@ -298,7 +303,7 @@ pub(crate) struct App {
     /// 已開啟文件以其 `doc.display_unit` 為準，不受此值影響。
     pub(super) default_unit: LengthUnit,
     /// 介面模式與第一次啟動的提示（見 profile.rs）。
-    pub(super) profile: UiProfile,
+    pub(crate) profile: UiProfile,
     pub(super) profile_hint: ProfileHint,
     /// 動畫匯出與連續圖輸出的對話框與進行中工作（見 anim_output_state.rs）。
     pub(crate) anim_output: AnimOutputState,
@@ -345,6 +350,8 @@ impl App {
             svg_dialog: None,
             fit_sketch_box: None,
             show_exploded: false,
+            tray: Default::default(),
+            erase_stroke: None,
             last_vp_aspect: 16.0 / 9.0,
             doc_rev: 0,
             gizmo: GizmoController::new(),

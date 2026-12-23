@@ -145,6 +145,7 @@ impl App {
                     meshes: &self.meshes,
                     anim: &self.anim,
                     unit: self.session.doc.display_unit,
+                    profile: self.profile,
                     doc_rev: self.doc_rev,
                     pick_filter: self.pick_filter,
                     help_open: self.chrome.help_open,
@@ -164,7 +165,8 @@ impl App {
                     gizmo_dragging: self.gizmo.is_dragging(),
                     gizmo_prompt_open: self.gizmo.prompt.is_some(),
                     gizmo_custom_pivot,
-                    mat_picker_open: self.mat.picker.open,
+                    // 建築CAD模式的材質是托盤的一區，不是浮動視窗，Esc 不該先關它
+                    mat_picker_open: self.mat.picker.open && self.profile == crate::UiProfile::Industrial,
                     anim_path_picking,
                     anim_role_picking,
                     holes_armed: self.holes.armed,
@@ -287,7 +289,7 @@ impl App {
                     Armed::Chamfer => self.start_edge_feature(true),
                     Armed::Shell => self.start_shell(),
                     // 文字/草圖平面在 input 內防禦性重新待選，不會走到這裡
-                    Armed::Text | Armed::SketchPlane(_) => {}
+                    Armed::Text | Armed::SketchPlane(_) | Armed::Erase | Armed::Paint => {}
                 },
                 InputExit::StartSketchAt {
                     t,
@@ -521,6 +523,9 @@ impl App {
     // 拖拉接管順序即優先權：NURBS／縮放／草圖拖曳先問，
     // 都不接管才走一般框選與物體拖移，避免編輯模式被場景拖拉搶走。
     pub(crate) fn scene_drag_start(&mut self, x: f32, y: f32, w: f32, h: f32, additive: bool) {
+        if self.erase_drag_start(x, y, w, h) {
+            return;
+        }
         if self.nurbs_edit_active() {
             self.nurbs_drag_start(x, y, w, h);
             return;
@@ -549,6 +554,9 @@ impl App {
     }
 
     pub(crate) fn scene_drag_move(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
+        if self.erase_drag_move(x, y, w, h) {
+            return;
+        }
         if self.nurbs_edit_active() {
             self.nurbs_drag_move(x, y, w, h, alt);
             return;
@@ -579,6 +587,9 @@ impl App {
     }
 
     pub(crate) fn scene_drag_end(&mut self) {
+        if self.erase_drag_end() {
+            return;
+        }
         if self.nurbs_edit_active() {
             self.nurbs_drag_end();
             return;

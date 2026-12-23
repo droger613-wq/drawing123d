@@ -80,6 +80,7 @@ impl App {
             .and_then(|c| UiProfile::from_code(&c))
             .unwrap_or_default();
         self.init_default_unit(self.profile.preferred_unit());
+        self.reset_side_panels();
         if load_setting(HINT_KEY).is_none() {
             self.profile_hint = ProfileHint::Pending;
         }
@@ -100,9 +101,11 @@ impl App {
     }
 
     /// 切換本體，不碰設定檔。不走 Command：沒有改文件，不該多一個復原步驟。
-    fn apply_profile(&mut self, profile: UiProfile, unit: LengthUnit) {
+    pub(crate) fn apply_profile(&mut self, profile: UiProfile, unit: LengthUnit) {
         self.cancel_active_tools();
         self.profile = profile;
+        self.reset_side_panels();
+        self.chrome.close_popups();
         self.profile_hint = ProfileHint::Hidden;
         self.default_unit = unit;
         // 已有內容的文件維持原單位；這裡不用 set_display_unit，它會標成未儲存

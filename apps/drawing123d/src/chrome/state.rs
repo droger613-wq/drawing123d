@@ -26,6 +26,10 @@ pub struct ChromeState {
     pub(super) menu: Option<(Menu, Pos2, bool)>,
     pub nav: Option<NavMode>,
     pub(crate) help_open: bool,
+    /// 建築CAD模式的「全部工具」面板。
+    pub(super) all_tools_open: bool,
+    /// 上一幀 3D 畫面的範圍；選單列畫在它之前，截圖預設尺寸要用。
+    pub(crate) last_stage: Option<Rect>,
     /// 介面模式選單的位置：第一次啟動的提示貼在它下面。
     pub(crate) profile_menu_rect: Option<Rect>,
     pub(super) shot: Shot,
@@ -40,6 +44,14 @@ pub struct ChromeState {
 impl ChromeState {
     pub(crate) fn icons(&mut self, ctx: &Context) -> Icons {
         self.icons.get_or_insert_with(|| Icons::load(ctx)).clone()
+    }
+
+    /// 切換介面模式時收起所有彈出的選單。
+    pub(crate) fn close_popups(&mut self) {
+        self.flyout = None;
+        self.flyout_pinned = false;
+        self.menu = None;
+        self.all_tools_open = false;
     }
 
     pub fn capturing(&self) -> bool {

@@ -123,7 +123,9 @@ impl eframe::App for App {
         }
 
         // 同步材質面板狀態
+        // 顏料桶作用中時選擇器放的是沾好的材質，不跟著選取變
         if !self.session.selection.is_empty()
+            && self.input.armed != Some(crate::input::Armed::Paint)
             && let Some(flat) = self
                 .session
                 .doc
@@ -134,7 +136,12 @@ impl eframe::App for App {
             self.mat.picker.sync_from(flat.mat, &flat.color);
         }
 
-        self.dock_sync();
+        let arch = self.profile == crate::UiProfile::Architectural;
+        if arch {
+            self.tray_sync();
+        } else {
+            self.dock_sync();
+        }
         self.toolbar_ui(ui);
 
         self.status_bar_ui(ui);
@@ -143,7 +150,12 @@ impl eframe::App for App {
         // 動畫工具列在時間軸之後加入，才會疊在時間軸正上方
         self.anim_bar_ui(ui);
         // 左右停靠面板要在 CentralPanel 之前加入，視口才會讓出位置
-        self.dock_ui(ui);
+        if arch {
+            self.arch_toolbar_ui(ui);
+            self.tray_ui(ui);
+        } else {
+            self.dock_ui(ui);
+        }
         self.ai_panel_ui(ui);
         self.anim_rec_bar_ui(&ctx);
 

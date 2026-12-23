@@ -40,11 +40,11 @@ pub(super) fn tool(icon: &'static str, label: &'static str, tip: &'static str, a
 }
 
 impl Tool {
-    fn when(mut self, ok: bool) -> Self {
+    pub(super) fn when(mut self, ok: bool) -> Self {
         self.enabled &= ok;
         self
     }
-    fn active(mut self, on: bool) -> Self {
+    pub(super) fn active(mut self, on: bool) -> Self {
         self.active = on;
         self
     }
@@ -537,7 +537,7 @@ impl ChromeCtx<'_> {
         shows_active: true,
         tools: vec![
             tool("text", "tool.text.label", "tool.text.tip", Act::Text)
-                .active(self.core.feat_text || self.core.text_armed),
+                .active(self.core.feat_text || self.core.armed == Some(crate::input::Armed::Text)),
         ],
     }
     }

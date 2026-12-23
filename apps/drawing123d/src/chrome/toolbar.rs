@@ -156,10 +156,10 @@ impl ChromeCtx<'_> {
         let file_tip = self.tr("menu.file.tip").to_owned();
         let file_open = matches!(self.state.menu, Some((Menu::File, ..)));
         let undo_label = self.tr("menu.edit.undo").to_owned();
-        let undo_tip = self.tr("tool.undo.tip").to_owned();
+        let undo_tip = self.tip("tool.undo.tip", Act::Undo);
         let can_undo = self.core.can_undo;
         let redo_label = self.tr("menu.edit.redo").to_owned();
-        let redo_tip = self.tr("tool.redo.tip").to_owned();
+        let redo_tip = self.tip("tool.redo.tip", Act::Redo);
         let can_redo = self.core.can_redo;
         let help_label = self.tr("tool.help.label").to_owned();
         let help_tip = self.tr("tool.help.tip").to_owned();
@@ -169,7 +169,13 @@ impl ChromeCtx<'_> {
         let flyout_id = self.state.flyout.map(|(id, _)| id);
         let cat_texts: Vec<(String, String)> = cats
             .iter()
-            .map(|c| (self.tr(c.label).to_owned(), self.tr(c.tip).to_owned()))
+            .map(|c| {
+                let tip = match c.tools.as_slice() {
+                    [only] => self.tip(c.tip, only.act),
+                    _ => self.tr(c.tip).to_owned(),
+                };
+                (self.tr(c.label).to_owned(), tip)
+            })
             .collect();
         ToolbarLabels {
             anim_label,
@@ -502,7 +508,7 @@ impl ChromeCtx<'_> {
                                         font_size: 12.0,
                                     },
                                 )
-                                .on_hover_text(self.tr(t.tip));
+                                .on_hover_text(self.tip(t.tip, t.act));
                                 if r.clicked() {
                                     // 顏色選單要出現在分類按鈕下方
                                     *fired = Some((t.act, cat_rect));
@@ -545,7 +551,7 @@ impl ChromeCtx<'_> {
                                 }
                             }
                             if icon_button(ui, icons, "fit", false)
-                                .on_hover_text(self.tr("tool.fit.tip"))
+                                .on_hover_text(self.fit_tip())
                                 .clicked()
                             {
                                 self.exits.push(ChromeExit::FitAll { now });
@@ -588,23 +594,7 @@ impl ChromeCtx<'_> {
                                 .on_hover_text(self.tr("tool.screenshot.tip"))
                                 .clicked()
                             {
-                                self.state.menu = None;
-                                let ppp = ctx.pixels_per_point();
-                                let current = (
-                                    ((stage.width() * ppp).round() as u32)
-                                        .clamp(SHOT_MIN, SHOT_MAX),
-                                    ((stage.height() * ppp).round() as u32)
-                                        .clamp(SHOT_MIN, SHOT_MAX),
-                                );
-                                self.state.shot_dialog = Some(ShotDialog {
-                                    width: current.0,
-                                    height: current.1,
-                                    current,
-                                    keep_aspect: true,
-                                    cpu: false,
-                                    spp: 16,
-                                });
-                                ctx.request_repaint();
+                                self.open_shot_dialog(ctx, stage);
                             }
                             if icon_button(ui, icons, "snapon", self.core.snap_enabled)
                                 .on_hover_text(self.tr("tool.snapon.tip"))
@@ -615,6 +605,23 @@ impl ChromeCtx<'_> {
                         });
                 });
             });
+    }
+
+    /// 開截圖對話框，預設尺寸是 3D 畫面目前的大小。
+    pub(super) fn open_shot_dialog(&mut self, ctx: &Context, stage: Rect) {
+        self.state.menu = None;
+        let ppp = ctx.pixels_per_point();
+        let px = |v: f32| ((v * ppp).round() as u32).clamp(SHOT_MIN, SHOT_MAX);
+        let current = (px(stage.width()), px(stage.height()));
+        self.state.shot_dialog = Some(ShotDialog {
+            width: current.0,
+            height: current.1,
+            current,
+            keep_aspect: true,
+            cpu: false,
+            spp: 16,
+        });
+        ctx.request_repaint();
     }
 
     // 右下角吸附欄位：數值單擊可輸入，與草圖/放置的吸附設定同源。

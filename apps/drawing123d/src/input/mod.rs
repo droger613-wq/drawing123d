@@ -23,6 +23,7 @@ pub(crate) use context::{
     ArrangeKind, FeatureClickStep, FeatureCore, FeaturePickCore, FeatureTag, InputCore, InputCtx,
     InputExit, ShortcutStep, SketchCore, SketchPlaneStep, TextPlaceStep,
 };
+pub(crate) use keymap::{KeyAction, shortcut_label, with_shortcut};
 pub(crate) use state::{Armed, InputState, SketchPlaneChoice};
 
 #[cfg(test)]

@@ -55,7 +55,7 @@ pub(crate) use app::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,
     load_saved_ssao, load_setting, save_bg, save_env, save_exposure,
     save_setting, save_ssao, App, ExportKind, HoverSub, PickFilter,
-    SubSelection, UiProfile,
+    SubSelection, TraySection, UiProfile,
 };
 // modeling_ui 以 crate::SceneNode 取用（原靠 main.rs 的 doc import 在 root 可見），
 // 拆檔後以重新匯出保持舊路徑，不改呼叫端。

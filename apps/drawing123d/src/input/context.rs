@@ -93,6 +93,7 @@ pub(crate) struct InputCore<'a> {
     pub(crate) meshes: &'a HashMap<String, DisplayMesh>,
     pub(crate) anim: &'a AnimState,
     pub(crate) unit: LengthUnit,
+    pub(crate) profile: crate::UiProfile,
     pub(crate) doc_rev: u64,
     pub(crate) pick_filter: PickFilter,
     pub(crate) help_open: bool,

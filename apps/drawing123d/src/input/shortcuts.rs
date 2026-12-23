@@ -84,7 +84,7 @@ impl InputCtx<'_> {
             editing,
             has_selection: !self.selection().is_empty(),
         };
-        if let Some(action) = keymap::lookup(&state, pressed) {
+        if let Some(action) = keymap::lookup(self.core.profile, &state, pressed) {
             self.run_key_action(action, ctx);
         }
         ShortcutStep::Done
