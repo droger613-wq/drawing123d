@@ -1,0 +1,219 @@
+//! 動畫工具列的線條圖示（向量繪製，不在圖集裡）。
+//!
+//! 座標以 24×24 的格子為準，繪製時等比縮放到指定矩形。
+
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
+
+const GRID: f32 = 24.0;
+const NAVY: Color32 = Color32::from_rgb(29, 58, 95);
+const RED: Color32 = Color32::from_rgb(217, 45, 32);
+
+type P = (f32, f32);
+
+enum Mark {
+    /// 折線。
+    Line(&'static [P]),
+    /// 圓弧：圓心、半徑、起訖角度（度，順時針為正）。
+    Arc(P, f32, f32, f32),
+    /// 三次貝茲曲線。
+    Curve([P; 4]),
+    /// 填色凸多邊形。
+    Fill(&'static [P], Color32),
+    /// 有顏色的折線。
+    Tinted(&'static [P], Color32),
+    Disc(P, f32, Color32),
+}
+
+use Mark::{Arc, Curve, Disc, Fill, Line, Tinted};
+
+const MOVE: &[Mark] = &[Line(&[(4., 12.), (20., 12.)]), Line(&[(14., 6.), (20., 12.), (14., 18.)])];
+const ROTATE: &[Mark] = &[Arc((12., 12.), 8., -15., -346.), Line(&[(20., 5.), (20., 10.), (15., 10.)])];
+const PATH: &[Mark] = &[
+    Curve([(5., 19.), (14., 19.), (9., 5.), (19., 5.)]),
+    Disc((4., 19.), 2.4, NAVY),
+    Disc((20., 5.), 2.4, NAVY),
+];
+const EXPLODE: &[Mark] = &[
+    Line(&[(9.5, 9.5), (14.5, 9.5), (14.5, 14.5), (9.5, 14.5), (9.5, 9.5)]),
+    Line(&[(7., 7.), (3., 3.)]),
+    Line(&[(3., 7.), (3., 3.), (7., 3.)]),
+    Line(&[(17., 7.), (21., 3.)]),
+    Line(&[(17., 3.), (21., 3.), (21., 7.)]),
+    Line(&[(7., 17.), (3., 21.)]),
+    Line(&[(3., 17.), (3., 21.), (7., 21.)]),
+    Line(&[(17., 17.), (21., 21.)]),
+    Line(&[(21., 17.), (21., 21.), (17., 21.)]),
+];
+const PHYSICS: &[Mark] = &[
+    Line(&[(12., 3.), (12., 15.)]),
+    Line(&[(7., 10.), (12., 15.), (17., 10.)]),
+    Line(&[(4., 20.), (20., 20.)]),
+];
+const RECORD: &[Mark] = &[Disc((12., 12.), 8., RED)];
+const APPEND: &[Mark] = &[
+    Disc((8., 12.), 6., RED),
+    Line(&[(19., 8.), (19., 16.)]),
+    Line(&[(15.5, 12.), (22.5, 12.)]),
+];
+const STOP: &[Mark] = &[Fill(&[(5., 5.), (19., 5.), (19., 19.), (5., 19.)], RED)];
+const CANCEL: &[Mark] = &[Line(&[(6., 6.), (18., 18.)]), Line(&[(18., 6.), (6., 18.)])];
+const HOME: &[Mark] = &[
+    Line(&[(5., 5.), (5., 19.)]),
+    Line(&[(19., 5.5), (19., 18.5), (9., 12.), (19., 5.5)]),
+];
+const PLAY: &[Mark] = &[Fill(&[(6.5, 4.), (20., 12.), (6.5, 20.)], NAVY)];
+const PAUSE: &[Mark] = &[
+    Fill(&[(5.75, 5.), (10.25, 5.), (10.25, 19.), (5.75, 19.)], NAVY),
+    Fill(&[(13.75, 5.), (18.25, 5.), (18.25, 19.), (13.75, 19.)], NAVY),
+];
+const ONCE: &[Mark] = &[
+    Line(&[(3., 12.), (17., 12.)]),
+    Line(&[(12., 7.), (17., 12.), (12., 17.)]),
+    Line(&[(21., 5.), (21., 19.)]),
+];
+const LOOP: &[Mark] = &[
+    Line(&[(17., 3.), (20.5, 6.5), (17., 10.)]),
+    Line(&[(20., 6.5), (8., 6.5)]),
+    Arc((8., 10.5), 4., -90., -180.),
+    Line(&[(7., 14.), (3.5, 17.5), (7., 21.)]),
+    Line(&[(4., 17.5), (16., 17.5)]),
+    Arc((16., 13.5), 4., 90., 0.),
+];
+const PINGPONG: &[Mark] = &[
+    Line(&[(3., 12.), (21., 12.)]),
+    Line(&[(7., 7.5), (3., 12.), (7., 16.5)]),
+    Line(&[(17., 7.5), (21., 12.), (17., 16.5)]),
+];
+const CHECK: &[Mark] = &[
+    Fill(&[(10., 8.), (14., 8.), (14., 14.), (10., 14.)], RED),
+    Line(&[(3., 8.), (14., 8.), (14., 19.), (3., 19.), (3., 8.)]),
+    Tinted(&[(10., 3.), (21., 3.), (21., 14.), (10., 14.), (10., 3.)], RED),
+];
+const TOUCH: &[Mark] = &[
+    Line(&[(2., 12.), (12., 12.)]),
+    Line(&[(8., 8.), (12., 12.), (8., 16.)]),
+    Line(&[(16., 4.), (16., 20.)]),
+    Line(&[(20.5, 4.), (20.5, 20.)]),
+];
+const EXPORT: &[Mark] = &[
+    Line(&[(12., 15.), (12., 3.)]),
+    Line(&[(7.5, 7.5), (12., 3.), (16.5, 7.5)]),
+    Line(&[(4., 13.), (4., 20.), (20., 20.), (20., 13.)]),
+];
+/// 白色勾，用在綠底的「完成動畫」。
+const DONE: &[Mark] = &[Tinted(&[(4., 12.5), (9.5, 18.), (20., 6.5)], Color32::WHITE)];
+
+const ICONS: &[(&str, &[Mark])] = &[
+    ("anim-move", MOVE),
+    ("anim-rotate", ROTATE),
+    ("anim-path", PATH),
+    ("anim-explode", EXPLODE),
+    ("anim-physics", PHYSICS),
+    ("anim-record", RECORD),
+    ("anim-append", APPEND),
+    ("anim-stop", STOP),
+    ("anim-cancel", CANCEL),
+    ("anim-home", HOME),
+    ("anim-play", PLAY),
+    ("anim-pause", PAUSE),
+    ("anim-once", ONCE),
+    ("anim-loop", LOOP),
+    ("anim-pingpong", PINGPONG),
+    ("anim-check", CHECK),
+    ("anim-touch", TOUCH),
+    ("anim-export", EXPORT),
+    ("anim-done", DONE),
+];
+
+/// 折線化後的點，仍在 24 格座標。
+fn arc_points(c: P, r: f32, from: f32, to: f32) -> Vec<P> {
+    const STEPS: usize = 28;
+    (0..=STEPS)
+        .map(|i| {
+            let a = (from + (to - from) * i as f32 / STEPS as f32).to_radians();
+            (c.0 + r * a.cos(), c.1 + r * a.sin())
+        })
+        .collect()
+}
+
+fn curve_points(p: &[P; 4]) -> Vec<P> {
+    const STEPS: usize = 20;
+    (0..=STEPS)
+        .map(|i| {
+            let t = i as f32 / STEPS as f32;
+            let s = 1.0 - t;
+            let w = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
+            let sum = |f: fn(&P) -> f32| p.iter().zip(w).map(|(q, w)| f(q) * w).sum::<f32>();
+            (sum(|q| q.0), sum(|q| q.1))
+        })
+        .collect()
+}
+
+/// 是動畫圖示就畫出來並回傳 true。
+pub(crate) fn paint(painter: &Painter, rect: Rect, name: &str, alpha: f32) -> bool {
+    let Some((_, marks)) = ICONS.iter().find(|(n, _)| *n == name) else {
+        return false;
+    };
+    let k = rect.width().min(rect.height()) / GRID;
+    let at = |p: &P| pos2(rect.left() + p.0 * k, rect.top() + p.1 * k);
+    let line = |pts: &[P], color: Color32| {
+        let pts: Vec<Pos2> = pts.iter().map(at).collect();
+        let stroke = Stroke::new((2.0 * k).max(1.5), color.gamma_multiply(alpha));
+        painter.add(Shape::line(pts, stroke));
+    };
+    for mark in *marks {
+        match mark {
+            Line(pts) => line(pts, NAVY),
+            Tinted(pts, color) => line(pts, *color),
+            Arc(c, r, from, to) => line(&arc_points(*c, *r, *from, *to), NAVY),
+            Curve(p) => line(&curve_points(p), NAVY),
+            Fill(pts, color) => {
+                let pts = pts.iter().map(at).collect();
+                painter.add(Shape::convex_polygon(pts, color.gamma_multiply(alpha), Stroke::NONE));
+            }
+            Disc(c, r, color) => {
+                painter.circle_filled(at(c), r * k, color.gamma_multiply(alpha));
+            }
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marks_stay_inside_the_grid() {
+        for (name, marks) in ICONS {
+            assert!(!marks.is_empty(), "{name} 沒有內容");
+            for mark in *marks {
+                let pts = match mark {
+                    Line(p) | Tinted(p, _) | Fill(p, _) => p.to_vec(),
+                    Arc(c, r, from, to) => arc_points(*c, *r, *from, *to),
+                    Curve(p) => curve_points(p),
+                    Disc(c, r, _) => vec![(c.0 - r, c.1 - r), (c.0 + r, c.1 + r)],
+                };
+                for (x, y) in pts {
+                    let inside = (1.0..=23.0).contains(&x) && (1.0..=23.0).contains(&y);
+                    assert!(inside, "{name} 的 ({x}, {y}) 太靠近或超出邊界");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn names_are_unique() {
+        let names: std::collections::HashSet<_> = ICONS.iter().map(|(n, _)| n).collect();
+        assert_eq!(names.len(), ICONS.len());
+    }
+
+    #[test]
+    fn unknown_name_falls_back_to_the_sheet() {
+        egui::__run_test_ui(|ui| {
+            let rect = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(24.0, 24.0));
+            assert!(!paint(ui.painter(), rect, "move", 1.0));
+            assert!(paint(ui.painter(), rect, "anim-move", 1.0));
+        });
+    }
+}

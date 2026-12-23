@@ -8,6 +8,9 @@ use geom::anim::LoopMode;
 use session::Command;
 use std::rc::Rc;
 use ui_kit::LIGHT_CAD;
+use ui_kit::icons::{Icons, tool_tile};
+
+use crate::app::anim_tile;
 
 impl<'a> AnimCtrlCtx<'a> {
     /// 每幀開頭：推進播放時間、更新預覽姿態。
@@ -145,76 +148,51 @@ impl<'a> AnimCtrlCtx<'a> {
     }
 
     /// 播放控制（底部動畫工具列）：沒有段落時灰顯，不消失。
-    pub(crate) fn anim_transport_ui(&mut self, ui: &mut Ui) {
-        let Some(clip) = self
+    pub(crate) fn anim_transport_ui(&mut self, ui: &mut Ui, icons: &Icons) {
+        let clip = self
             .state
             .clip
             .as_ref()
             .and_then(|id| self.doc().anim_clip(id))
-            .cloned()
-        else {
-            for key in ["panel.anim.play", "panel.anim.pause"] {
-                ui.add_enabled(false, egui::Button::new(self.tr(key)));
-            }
-            // 第一次試跑時還沒有段落，也要回得去。
-            let trial = self.state.physics_preview.is_some();
-            let home = egui::Button::new(self.tr("panel.anim.home"));
-            if ui.add_enabled(trial, home).clicked() {
-                self.state.home();
-            }
+            .cloned();
+        let has = clip.is_some();
+        // 第一次試跑時還沒有段落，也要回得去。
+        let can_home = has || self.state.physics_preview.is_some();
+        let home = tool_tile(ui, icons, anim_tile("anim-home", self.tr("panel.anim.home"), false, can_home))
+            .on_hover_text(self.tr("panel.anim.home_tip"));
+        if home.clicked() {
+            self.state.home();
+        }
+        // 播放與暫停分開常駐顯示，不用同一個按鈕切換。
+        let playing = has && self.state.playing;
+        let play = tool_tile(ui, icons, anim_tile("anim-play", self.tr("panel.anim.play"), playing, has && !playing));
+        let pause = tool_tile(ui, icons, anim_tile("anim-pause", self.tr("panel.anim.pause"), false, playing));
+        if pause.clicked() {
+            self.state.playing = false;
+        }
+        // 點一下換下一種播放方式。
+        let mode = clip.as_ref().map_or(LoopMode::Once, |c| c.play.loop_mode);
+        let (icon, key, next) = match mode {
+            LoopMode::Once => ("anim-once", "panel.anim.loop_once", LoopMode::Loop),
+            LoopMode::Loop => ("anim-loop", "panel.anim.loop_loop", LoopMode::PingPong),
+            LoopMode::PingPong => ("anim-pingpong", "panel.anim.loop_pingpong", LoopMode::Once),
+        };
+        let cycle = tool_tile(ui, icons, anim_tile(icon, self.tr(key), false, has))
+            .on_hover_text(self.tr("panel.anim.bar_loop_tip"));
+        let Some(clip) = clip else {
             return;
         };
-        let total = clip_duration(&clip);
-        // 開始與暫停分開常駐顯示，不用同一個按鈕切換文字。
-        if ui
-            .add_enabled(
-                !self.state.playing,
-                egui::Button::new(self.tr("panel.anim.play")),
-            )
-            .clicked()
-        {
+        if play.clicked() {
             // 碰撞閘門在 anim UI context 裡，排出口給 adapter
             // 判定，通過才開始播放（停在終點時從頭播的規則在 adapter）。
             self.exits.push(AnimCtrlExit::PlayGate {
-                total,
-                loop_once: clip.play.loop_mode == LoopMode::Once,
+                total: clip_duration(&clip),
+                loop_once: mode == LoopMode::Once,
             });
         }
-        if ui
-            .add_enabled(
-                self.state.playing,
-                egui::Button::new(self.tr("panel.anim.pause")),
-            )
-            .clicked()
-        {
-            self.state.playing = false;
-        }
-        if ui
-            .button(self.tr("panel.anim.home"))
-            .on_hover_text(self.tr("panel.anim.home_tip"))
-            .clicked()
-        {
-            self.state.home();
-        }
-        let modes = [
-            (LoopMode::Once, "panel.anim.loop_once"),
-            (LoopMode::Loop, "panel.anim.loop_loop"),
-            (LoopMode::PingPong, "panel.anim.loop_pingpong"),
-        ];
-        let cur = clip.play.loop_mode;
-        let mut picked = cur;
-        egui::ComboBox::from_id_salt("anim_loop_mode")
-            .selected_text(
-                self.tr(modes.iter().find(|m| m.0 == cur).map(|m| m.1).unwrap_or("")),
-            )
-            .show_ui(ui, |ui| {
-                for (m, key) in modes {
-                    ui.selectable_value(&mut picked, m, self.tr(key));
-                }
-            });
-        if picked != cur {
-            let mut c = clip.clone();
-            c.play.loop_mode = picked;
+        if cycle.clicked() {
+            let mut c = clip;
+            c.play.loop_mode = next;
             self.exec(Command::UpsertAnimClip { clip: c });
         }
     }

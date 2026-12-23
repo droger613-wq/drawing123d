@@ -11,6 +11,9 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use ui_kit::LIGHT_CAD;
+use ui_kit::icons::{Icons, tool_tile};
+
+use crate::app::anim_tile;
 
 #[derive(Default)]
 pub(crate) struct StopState {
@@ -27,6 +30,18 @@ impl StopState {
     pub(crate) fn running(&self) -> bool {
         self.job.is_some()
     }
+}
+
+/// 一個動作能不能設「碰到就停」、現在有沒有開（含舊檔的整段停點）。
+fn stop_state(clip: &AnimClip, action_id: &str) -> (bool, bool) {
+    let Some(action) = clip.find_action(action_id) else {
+        return (false, false);
+    };
+    let usable = !matches!(
+        action.kind,
+        ActionKind::Group { .. } | ActionKind::Sampled { .. } | ActionKind::Dwell
+    );
+    (usable, action.stop.is_some() || touch::legacy_stopped(clip, action_id))
 }
 
 impl AnimCtx<'_> {
@@ -69,12 +84,7 @@ impl AnimCtx<'_> {
         let Some(action) = clip.find_action(action_id) else {
             return;
         };
-        let usable = !matches!(
-            action.kind,
-            ActionKind::Group { .. } | ActionKind::Sampled { .. } | ActionKind::Dwell
-        );
-        let legacy = touch::legacy_stopped(clip, action_id);
-        let mut on = action.stop.is_some() || legacy;
+        let (usable, mut on) = stop_state(clip, action_id);
         let running = self.state.stop.running();
         let changed = ui
             .add_enabled(
@@ -98,9 +108,42 @@ impl AnimCtx<'_> {
             };
             ui.label(RichText::new(text).size(11.0).color(LIGHT_CAD.muted));
         }
-        if !changed {
-            return;
+        if changed {
+            self.anim_stop_set(clip, action_id, on);
         }
+    }
+
+    /// 底部工具列的「碰到就停」：切換時間軸上選取的那個片段。
+    pub(crate) fn anim_stop_tile_ui(&mut self, ui: &mut Ui, icons: &Icons) {
+        let running = self.state.stop.running();
+        let picked = self.anim_clip().filter(|_| self.state.rec.is_none()).and_then(|clip| {
+            let [id] = self.state.sel.as_slice() else {
+                return None;
+            };
+            clip.find_action(id)?;
+            Some((clip.clone(), id.clone()))
+        });
+        let (usable, on) = picked.as_ref().map_or((false, false), |(clip, id)| stop_state(clip, id));
+        let tile = anim_tile("anim-touch", self.tr("panel.anim.collision_stop"), on, usable && !running);
+        let tip = self.tr(if running {
+            "panel.anim.stop_running"
+        } else if picked.is_none() {
+            "panel.anim.bar_stop_pick"
+        } else if usable {
+            "panel.anim.bar_stop_tip"
+        } else {
+            "panel.anim.stop_unavailable"
+        });
+        let resp = tool_tile(ui, icons, tile).on_hover_text(tip);
+        if resp.clicked()
+            && let Some((clip, id)) = picked
+        {
+            self.anim_stop_set(&clip, &id, !on);
+        }
+    }
+
+    /// 開關一個動作的「碰到就停」：要停就先算停點再寫入，關掉則直接寫入。
+    fn anim_stop_set(&mut self, clip: &AnimClip, action_id: &str, on: bool) {
         let mut next = clip.clone();
         touch::adopt_legacy_stop(&mut next);
         touch::set_stop(&mut next, action_id, on);

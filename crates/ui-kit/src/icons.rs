@@ -29,6 +29,9 @@ impl Icons {
 
     /// 在指定矩形繪製圖示；找不到名稱時不繪製。
     pub fn paint(&self, ui: &Ui, rect: Rect, name: &str, alpha: f32) {
+        if crate::anim_icons::paint(ui.painter(), rect, name, alpha) {
+            return;
+        }
         // 「變零件」不在圖集裡：圖集由 V16 的 icons.ts 以無頭瀏覽器產生
         // （tools/gen-icons.mjs，來源不在本 repo），改二進位 PNG 也無法經
         // GitHub 連接器推送；改以向量繪製，配色比照圖集（藍面、深藍描邊、
@@ -361,6 +364,29 @@ pub fn tool_tile(ui: &mut Ui, icons: &Icons, t: Tile<'_>) -> Response {
             Stroke::NONE,
         ));
     }
+    resp
+}
+
+/// 實色底、白字的上圖示下文字按鈕，用在工具列的主要動作。
+pub fn accent_tile(ui: &mut Ui, icons: &Icons, t: Tile<'_>, fill: Color32) -> Response {
+    let font = FontId::proportional(t.font_size);
+    let galley = ui.painter().layout_no_wrap(t.label.to_owned(), font, Color32::WHITE);
+    let size = vec2((galley.size().x + 12.0).max(t.min_width), t.icon_size + t.font_size + 10.0);
+    let sense = if t.enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
+    let alpha = match (t.enabled, resp.hovered()) {
+        (false, _) => 0.38,
+        (true, true) => 0.85,
+        (true, false) => 1.0,
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(5), fill.gamma_multiply(alpha));
+    let icon_rect = Rect::from_min_size(
+        pos2(rect.center().x - t.icon_size * 0.5, rect.top() + 3.0),
+        vec2(t.icon_size, t.icon_size),
+    );
+    icons.paint(ui, icon_rect, t.icon, 1.0);
+    let text_pos = pos2(rect.center().x - galley.size().x * 0.5, icon_rect.bottom() + 1.0);
+    ui.painter().galley(text_pos, galley, Color32::WHITE);
     resp
 }
 

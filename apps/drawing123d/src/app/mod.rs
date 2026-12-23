@@ -45,6 +45,7 @@ mod worker;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use anim_bar_ui::anim_tile;
 pub(crate) use settings::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,
     load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
