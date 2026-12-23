@@ -252,8 +252,8 @@ fn snapshot_command() -> Command {
                 .action(ArgAction::SetTrue)
                 .help("渲染預覽風格：PBR 材質＋環境背景、無邊線（對齊 GUI 渲染預覽）"),
         )
-        .arg(Arg::new("engine").long("engine").value_parser(["raster", "cpu"]).help("算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪單張 PNG"))
-        .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("CPU 路徑追蹤每像素取樣數，預設 16，上限 256"))
+        .arg(Arg::new("engine").long("engine").value_parser(["raster", "auto", "gpu", "cpu"]).help("算繪引擎：raster 光柵（預設）；擬真算繪單張 PNG 用 auto（有 GPU 用 GPU，否則 CPU）、gpu 或 cpu"))
+        .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("路徑追蹤每像素取樣數，預設 16，上限 256"))
         .arg(force_arg())
 }
 
@@ -295,8 +295,8 @@ fn frames_command() -> Command {
                 .help("刪掉資料夾裡舊的影格與 frames.json 重新輸出"),
         )
         .arg(Arg::new("format").long("format").value_parser(["png", "mp4"]).help("輸出格式：png 連續圖（預設）或 mp4 影片"))
-        .arg(Arg::new("engine").long("engine").value_parser(["raster", "cpu"]).help("算繪引擎：raster 光柵（預設）或 cpu 路徑追蹤擬真算繪；mp4 預設 cpu"))
-        .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("CPU 路徑追蹤每像素取樣數，預設 16，上限 256"))
+        .arg(Arg::new("engine").long("engine").value_parser(["raster", "auto", "gpu", "cpu"]).help("算繪引擎：raster 光柵（png 預設）；擬真算繪用 auto（有 GPU 用 GPU，否則 CPU，mp4 預設）、gpu 或 cpu"))
+        .arg(Arg::new("spp").long("spp").value_parser(clap::value_parser!(u32)).help("路徑追蹤每像素取樣數，預設 16，上限 256"))
         .arg(Arg::new("sequence").long("sequence").action(ArgAction::SetTrue).help("全部段落接續匯出：全部段落依清單順序合併成一段（跳過 0 秒空段落），--clip 給 all"))
 }
 

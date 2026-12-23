@@ -14,12 +14,12 @@ keep_aspect = "Keep current aspect ratio"
 presets = "Common resolutions"
 current = "Current display {w}×{h}"
 invalid = "Each side must be 16 to 8192, with at most 33554432 total pixels (about 32 MP)"
-cpu = "Single-image CPU realistic render (PNG)"
-cpu_tip = "Path-trace the current view on the CPU into one PNG: real shadows, reflections and light bounces; much slower than a GPU screenshot"
-cpu_note = "Desktop renders in the background; larger size and samples take longer. CPU render sides are limited to 64-4096."
+cpu = "Single-image realistic render (PNG)"
+cpu_tip = "Path-trace the current view into one PNG: real shadows, reflections and light bounces; uses the GPU when available, otherwise the CPU; much slower than a normal screenshot"
+cpu_note = "Desktop renders in the background on the GPU when available, otherwise on the CPU; larger size and samples take longer. Sides are limited to 64-4096."
 cpu_note_web = "The web version freezes while rendering; start small with few samples. CPU render sides are limited to 64-4096."
 cpu_start = "Render PNG"
-cpu_progress = "CPU realistic rendering (single image)"
+cpu_progress = "Realistic rendering (single image)"
 
 [err]
 no_selection = "Select an object first"
@@ -91,7 +91,7 @@ reloaded = "Reloaded {count} external language file(s)"
 
 [msg.shot]
 saved = "Screenshot saved: {path}"
-cpu_running = "CPU realistic rendering in progress; it will save to the chosen file when done"
+cpu_running = "Realistic rendering in progress; it will save to the chosen file when done"
 
 [msg.snap]
 off = "Snapping off"
@@ -3022,8 +3022,8 @@ export_glb = "Export GLB…"
 export_glb_tip = "Save a GLB with the selected clips as glTF animations"
 export_frames = "Export frames…"
 export_frames_tip = "Render the clip frame by frame from the current 3D view as PNG files, ready for a video editor or ffmpeg"
-export_mp4 = "Export MP4 (CPU realistic)…"
-export_mp4_tip = "Path-trace each frame on the CPU for a realistic look and save an MP4 video; much slower than the live preview"
+export_mp4 = "Export MP4 (realistic)…"
+export_mp4_tip = "Path-trace each frame (GPU when available, otherwise CPU) for a realistic look and save an MP4 video; much slower than the live preview"
 
 [err.anim]
 mode_blocked = "Modeling is off in animation mode; press Done animating first"
@@ -3068,19 +3068,19 @@ timeout = "The 3D view returned no image"
 failed = "Frame export stopped: {error}. Finished frames are kept, and exporting again continues"
 
 [dialog.mp4]
-title = "Export MP4 (CPU path tracing)"
-note = "Path-traces each frame on the CPU from the current camera direction (real shadows, reflections and light bounces) and saves an MP4. Rendering runs in the background and can be cancelled; larger sizes and sample counts are slower, so try the defaults on a short clip first."
+title = "Export MP4 (path tracing)"
+note = "Path-traces each frame from the current camera direction (real shadows, reflections and light bounces; GPU when available, otherwise CPU) and saves an MP4. Rendering runs in the background and can be cancelled; larger sizes and sample counts are slower, so try the defaults on a short clip first."
 note_web = "Path-traces each frame on the CPU from the current camera direction and downloads an MP4. The page will freeze while rendering, so try a small size and low sample count on a short clip first."
 spp = "Samples per pixel"
 spp_tip = "More samples means a cleaner image and slower rendering; 16 is normal quality, 64+ is near-final"
 start = "Export"
-progress_title = "Rendering MP4 (CPU realistic)"
+progress_title = "Rendering MP4 (realistic)"
 
 [err.mp4]
 failed = "MP4 export failed: {error}"
 
 [msg.mp4]
-running = "Rendering MP4 (CPU realistic); it will be saved to the chosen file when done"
+running = "Rendering MP4 (realistic); it will be saved to the chosen file when done"
 done = "Exported MP4 ({count} frames) to {path}"
 done_web = "Exported MP4 ({count} frames): {path}"
 cancelled = "MP4 rendering cancelled"

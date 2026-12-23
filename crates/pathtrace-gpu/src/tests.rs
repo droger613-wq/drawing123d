@@ -1,0 +1,144 @@
+use super::*;
+use automation::render_engine::GpuTracer;
+use automation::pathtrace::render_pathtraced_threads;
+use automation::pathtrace_prep::{image_diff, prepare};
+use automation::raster::{Scene, TriMat};
+use std::io::Write;
+use std::time::Instant;
+
+const SHADER: &str = include_str!("pathtrace.wgsl");
+
+/// 測試輸出直接寫到 stderr（不經 libtest 擷取），CI 記錄裡看得到量到的數字。
+fn log(msg: &str) {
+    let _ = writeln!(std::io::stderr(), "[pathtrace-gpu] {msg}");
+}
+
+#[test]
+fn 著色器能通過_naga_解析與驗證() {
+    let module = naga::front::wgsl::parse_str(SHADER).unwrap_or_else(|e| panic!("{}", e.emit_to_string(SHADER)));
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+}
+
+#[test]
+fn uniform_與節點排列和著色器一致() {
+    assert_eq!(std::mem::size_of::<Params>(), 112);
+    assert_eq!(std::mem::size_of::<GpuNode>(), 32);
+}
+
+/// 地板＋金屬球＋紅色方塊，約 2,300 個三角形。
+fn test_scene() -> Scene {
+    let mut t = Vec::new();
+    let diffuse = TriMat::default();
+    let quad = |t: &mut Vec<_>, a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3], col: [u8; 3], m: TriMat| {
+        t.push(([a, b, c], col, m));
+        t.push(([a, c, d], col, m));
+    };
+    quad(&mut t, [-60.0, -60.0, 0.0], [60.0, -60.0, 0.0], [60.0, 60.0, 0.0], [-60.0, 60.0, 0.0], [190, 190, 185], diffuse);
+    // 方塊 20×20×20
+    let (x0, x1, y0, y1, z1) = (10.0, 30.0, -30.0, -10.0, 20.0);
+    let red = [200, 40, 40];
+    quad(&mut t, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], red, diffuse);
+    quad(&mut t, [x0, y0, 0.0], [x1, y0, 0.0], [x1, y0, z1], [x0, y0, z1], red, diffuse);
+    quad(&mut t, [x1, y0, 0.0], [x1, y1, 0.0], [x1, y1, z1], [x1, y0, z1], red, diffuse);
+    quad(&mut t, [x0, y1, 0.0], [x0, y0, 0.0], [x0, y0, z1], [x0, y1, z1], red, diffuse);
+    quad(&mut t, [x1, y1, 0.0], [x0, y1, 0.0], [x0, y1, z1], [x1, y1, z1], red, diffuse);
+    // 金屬球，半徑 18，中心 (-15, 10, 18)
+    let metal = TriMat { metalness: 1.0, roughness: 0.25, emissive: [0.0; 3] };
+    let (n_lat, n_lon) = (24usize, 48usize);
+    let pt = |i: usize, j: usize| {
+        let th = std::f64::consts::PI * i as f64 / n_lat as f64;
+        let ph = 2.0 * std::f64::consts::PI * j as f64 / n_lon as f64;
+        [-15.0 + 18.0 * th.sin() * ph.cos(), 10.0 + 18.0 * th.sin() * ph.sin(), 18.0 + 18.0 * th.cos()]
+    };
+    for i in 0..n_lat {
+        for j in 0..n_lon {
+            quad(&mut t, pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1), [220, 220, 225], metal);
+        }
+    }
+    Scene { triangles: t, lines: vec![], render: true }
+}
+
+const ISO: [f64; 3] = [0.5144957554275265, -0.6958824269064624, 0.5144957554275265];
+const ISO_UP: [f64; 3] = [-0.3086, 0.4174, 0.8551];
+
+/// CI（macOS 有 Metal）會真的跑；沒有 GPU 的環境記一行 SKIP 就結束。
+#[test]
+fn gpu_與_cpu_畫面比對並量速度() {
+    let scene = test_scene();
+    let (w, h, spp) = (128u32, 96u32, 32u32);
+    let tracer = WgpuTracer::default();
+    let prep = prepare(&scene, ISO, ISO_UP, w, h, None).unwrap();
+    let t = Instant::now();
+    let gpu = match tracer.render(&prep, spp, true) {
+        Ok(img) => img,
+        Err(e) => {
+            log(&format!("SKIP 沒有可用的 GPU：{e}"));
+            return;
+        }
+    };
+    let gpu_first = t.elapsed();
+    let t = Instant::now();
+    let gpu2 = tracer.render(&prep, spp, true).unwrap();
+    let gpu_warm = t.elapsed();
+    assert_eq!(gpu, gpu2, "同一個 GPU 兩次結果應相同（固定種子）");
+
+    let threads = automation::pathtrace::worker_count(h as usize);
+    let t = Instant::now();
+    let cpu1 = render_pathtraced_threads(&scene, ISO, ISO_UP, w, h, None, spp, 1);
+    let cpu_one = t.elapsed();
+    let t = Instant::now();
+    let cpu_n = render_pathtraced_threads(&scene, ISO, ISO_UP, w, h, None, spp, threads);
+    let cpu_many = t.elapsed();
+    assert_eq!(cpu1, cpu_n);
+
+    let (mean, bad) = image_diff(&gpu, &cpu1, 64);
+    log(&format!(
+        "adapter={} tris={} {w}x{h} spp={spp} | GPU 首次(含建立)={:.3}s 熱={:.3}s | CPU 1緒={:.3}s {threads}緒={:.3}s | 平均差={mean:.2}/255 差>64 像素={:.2}%",
+        tracer.adapter_name().unwrap_or_default(),
+        scene.triangles.len(),
+        gpu_first.as_secs_f64(),
+        gpu_warm.as_secs_f64(),
+        cpu_one.as_secs_f64(),
+        cpu_many.as_secs_f64(),
+        bad * 100.0,
+    ));
+    // 兩邊亂數不同、GPU 用 f32，只比統計：平均差與離群像素比例
+    assert!(mean < 12.0, "GPU 與 CPU 畫面平均差太大：{mean:.2}");
+    assert!(bad < 0.05, "GPU 與 CPU 差很多的像素太多：{:.2}%", bad * 100.0);
+}
+
+/// 大圖只量 GPU（debug 建置的 CPU 太慢，不放進一般測試）。
+#[test]
+fn gpu_大圖速度() {
+    let scene = test_scene();
+    let (w, h, spp) = (1280u32, 720u32, 16u32);
+    let tracer = WgpuTracer::default();
+    let prep = prepare(&scene, ISO, ISO_UP, w, h, None).unwrap();
+    if let Err(e) = tracer.render(&prep, 1, true) {
+        log(&format!("SKIP 沒有可用的 GPU：{e}"));
+        return;
+    }
+    let t = Instant::now();
+    let img = tracer.render(&prep, spp, true).unwrap();
+    let secs = t.elapsed().as_secs_f64();
+    assert_eq!(img.len(), (w * h * 4) as usize);
+    let samples = w as f64 * h as f64 * spp as f64;
+    log(&format!(
+        "adapter={} {w}x{h} spp={spp} GPU={secs:.3}s（{:.1} M 樣本/秒）",
+        tracer.adapter_name().unwrap_or_default(),
+        samples / secs / 1e6,
+    ));
+}
+
+#[test]
+fn 不允許軟體_gpu_時回錯誤讓_auto_改用_cpu() {
+    let tracer = WgpuTracer::default();
+    let scene = test_scene();
+    let prep = prepare(&scene, ISO, ISO_UP, 64, 64, None).unwrap();
+    match tracer.render(&prep, 1, false) {
+        Ok(_) => log("有硬體 GPU，auto 會用 GPU"),
+        Err(e) => log(&format!("auto 會改用 CPU：{e}")),
+    }
+}
