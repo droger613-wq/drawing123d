@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.40.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.40.5）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -215,6 +215,13 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.40.5 SketchUp 匯入＋擬真算繪加速
+
+- **匯入 SketchUp `.skp`**：「匯入…」可直接選 SketchUp 3 到 2026 存的檔案。每個群組／元件擺放各成一個網格物件，名稱沿用 SketchUp，顏色、貼圖與 UV 保留為自訂材質；隱藏的群組／元件和隱藏標記上的不匯入，面只取正面，線條、文字、尺寸與剖面不匯入。群組／元件超過 2000 個時改依材質合併成少數物件，展開後超過 200 萬個面或檔案超過 300 MB 會拒絕。指令列 `import` 操作與 MCP 同步。讀檔用 OpenSKP（MIT，逆向工程，與 Trimble／SketchUp 無關）。
+- **CPU 擬真算繪多執行緒**：單張擬真圖、MP4 與連續圖用全部 CPU 核心算，結果與單執行緒逐位元相同。
+- **GPU 擬真算繪（原型）**：有 GPU 時自動用 GPU（wgpu compute shader）算，沒有或失敗才退回多執行緒 CPU；指令列與 MCP 可用 `--engine auto|gpu|cpu` 指定，結果 JSON 的 `engine_used` 說明實際用了哪個。網頁版維持 CPU。
+- **還要實測**：真實 SketchUp 檔、有獨立顯卡的 Windows 電腦上的 GPU 算繪。
 
 ## 0.39.72 網格轉實體面板可移動
 
