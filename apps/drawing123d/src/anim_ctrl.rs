@@ -232,6 +232,13 @@ impl AnimState {
         self.stop_preview();
     }
 
+    /// 「歸位」：結束預覽（含試跑暫存段落），時間回到開頭。
+    pub(crate) fn home(&mut self) {
+        self.stop_preview();
+        self.t = 0.0;
+        self.set_clock(0.0);
+    }
+
     pub(crate) fn set_clock(&mut self, t: f64) {
         self.clock = t;
     }
@@ -920,8 +927,14 @@ impl<'a> AnimCtrlCtx<'a> {
             .and_then(|id| self.doc().anim_clip(id))
             .cloned()
         else {
-            for key in ["panel.anim.play", "panel.anim.pause", "panel.anim.home"] {
+            for key in ["panel.anim.play", "panel.anim.pause"] {
                 ui.add_enabled(false, egui::Button::new(self.tr(key)));
+            }
+            // 第一次試跑時還沒有段落，也要回得去。
+            let trial = self.state.physics_preview.is_some();
+            let home = egui::Button::new(self.tr("panel.anim.home"));
+            if ui.add_enabled(trial, home).clicked() {
+                self.state.home();
             }
             return;
         };
@@ -955,9 +968,7 @@ impl<'a> AnimCtrlCtx<'a> {
             .on_hover_text(self.tr("panel.anim.home_tip"))
             .clicked()
         {
-            self.state.stop_preview();
-            self.state.t = 0.0;
-            self.state.set_clock(0.0);
+            self.state.home();
         }
         let modes = [
             (LoopMode::Once, "panel.anim.loop_once"),
@@ -1381,6 +1392,21 @@ mod tests {
         press_play(&mut app);
         assert!(app.anim.playing);
         assert!(app.anim.physics_preview.is_none());
+    }
+
+    #[test]
+    fn home_leaves_a_trial_run_that_has_no_clip_yet() {
+        // 迴歸：第一次試跑還沒有段落，「歸位」灰顯，畫面停在落下後的位置。
+        let mut app = App::new();
+        with_physics_preview(&mut app, 0.2);
+        let clip = only_clip(&app);
+        app.exec(Command::DeleteAnimClip { id: clip.id.clone() });
+        app.anim.clip = None;
+        app.anim.physics_preview = Some(clip);
+        app.anim.previewing = true;
+        app.anim.home();
+        assert!(app.anim.physics_preview.is_none() && !app.anim.previewing);
+        assert!(app.anim.t.abs() < 1e-9);
     }
 
     #[test]

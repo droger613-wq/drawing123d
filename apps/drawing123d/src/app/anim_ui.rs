@@ -205,6 +205,10 @@ impl App {
         self.with_anim_ctx(|c| c.physics_bounce_overlay_ui(ctx, stage));
     }
 
+    pub(crate) fn anim_trial_banner_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        self.with_anim_ctx(|c| c.anim_trial_banner_ui(ctx, stage));
+    }
+
     pub(crate) fn anim_path_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         self.with_anim_ctx(|c| c.anim_path_overlay_ui(ctx, stage));
     }

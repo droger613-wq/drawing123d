@@ -157,6 +157,7 @@ impl eframe::App for App {
             self.anim_collision_overlay_ui(&ctx, stage);
             self.explode_arrows_overlay_ui(&ctx, stage);
             self.physics_bounce_overlay_ui(&ctx, stage);
+            self.anim_trial_banner_ui(&ctx, stage);
             self.modeling_window_ui(&ctx);
             self.analysis_windows_ui(&ctx);
             self.anim_path_overlay_ui(&ctx, stage);
