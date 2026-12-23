@@ -154,6 +154,7 @@ impl eframe::App for App {
         // 若使用者正在 2D 草圖模式，於畫布上方顯示草圖繪製工具條
         if let Some(stage) = vp_rect_for_prompt {
             self.picked_hole_overlay_ui(&ctx, stage);
+            self.anim_role_overlay_ui(&ctx, stage);
             self.anim_collision_overlay_ui(&ctx, stage);
             self.explode_arrows_overlay_ui(&ctx, stage);
             self.physics_bounce_overlay_ui(&ctx, stage);

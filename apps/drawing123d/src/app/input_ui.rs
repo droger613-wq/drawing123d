@@ -31,6 +31,7 @@ impl App {
         let arrange_hint = self.arrange_cursor_hint().map(str::to_owned);
         let explode_percent = self.explode_percent();
         let anim_path_picking = self.anim_path_picking();
+        let anim_role_picking = self.anim.role_picking();
         let gizmo_custom_pivot = self
             .gizmo
             .custom_pivot_for(&self.session.selection, self.doc_rev);
@@ -165,6 +166,7 @@ impl App {
                     gizmo_custom_pivot,
                     mat_picker_open: self.mat.picker.open,
                     anim_path_picking,
+                    anim_role_picking,
                     holes_armed: self.holes.armed,
                     shared_armed: self.shared.armed,
                     snap_enabled: self.snap.cfg.enabled,
@@ -228,6 +230,7 @@ impl App {
                 InputExit::CancelHoleTool => {
                     self.cancel_hole_tool();
                 }
+                InputExit::StopAnimRolePicking => self.anim.physics_brush = None,
                 InputExit::StopAnimPathPicking => {
                     if let Some(p) = self.anim.path.as_mut() {
                         p.picking = false;

@@ -138,6 +138,8 @@ pub(crate) struct AnimState {
     /// 這裡的反彈係數是「尚無物件設定時」的預設值：面板改值會寫入文件
     /// 設定（全部物件），新設為動態的物件也套用它。
     pub(crate) physics_restitution: f64,
+    /// 在畫面上點零件設定角色時，目前選的角色；`None` 不接手點擊。
+    pub(crate) physics_brush: Option<geom::physics::BodyKind>,
     /// 正在編輯反彈方向的物件（0.38.0）；`None` 不顯示箭頭 overlay。
     pub(crate) physics_bounce_edit: Option<AnimTarget>,
     /// 反彈方向三軸環拖曳中：(軸 0/1/2, 上一幀螢幕角度, 目前方向草稿)。

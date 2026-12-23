@@ -19,8 +19,14 @@ impl App {
         let pattern_copies = self.pattern_preview();
         let mut instances = Vec::new();
         let import_live = self.import_preview_live();
+        // 點零件設角色時，會掉落／被撞才動的零件換上角色色
+        let roles = self
+            .anim
+            .role_picking()
+            .then(|| crate::anim::role_ui::role_map(&self.session.doc));
         for flat in crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent())
         {
+            let start = instances.len();
             self.render_flat_instances(
                 &flat,
                 &pattern_copies,
@@ -30,6 +36,25 @@ impl App {
                 &import_live,
                 &mut instances,
             );
+            let hex = roles
+                .as_ref()
+                .and_then(|m| m.get(flat.id))
+                .and_then(|k| crate::anim::role_ui::role_hex(*k));
+            if let Some(hex) = hex {
+                for inst in &mut instances[start..] {
+                    let mut tinted = RenderInstance::from_material(
+                        inst.geom_key.clone(),
+                        inst.model,
+                        hex,
+                        None,
+                        None,
+                        false,
+                        inst.hovered,
+                    );
+                    tinted.use_uv = inst.use_uv;
+                    *inst = tinted;
+                }
+            }
         }
         self.render_preview_instances(&mut instances);
         instances
