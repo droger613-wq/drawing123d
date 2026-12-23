@@ -118,6 +118,8 @@ fn dispatch_basic(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult 
             anim: m.get_flag("anim"),
             clip: m.get_one::<String>("clip").cloned(),
             t: m.get_one::<f64>("t").copied(),
+            deviation: m.get_one::<String>("deviation").cloned(),
+            tolerance: m.get_one::<f64>("tolerance").copied(),
         }),
         _ => unreachable!("dispatch predicate 與 arm 清單不一致"),
     }

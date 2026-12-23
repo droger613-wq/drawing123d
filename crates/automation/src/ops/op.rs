@@ -109,6 +109,18 @@ pub enum Op {
         #[serde(default = "default_subsurf_levels")]
         levels: u32,
     },
+    MeshSection {
+        id: String,
+        plane: Option<String>,
+        normal: Option<[f64; 3]>,
+        point: Option<[f64; 3]>,
+        at: Option<f64>,
+        to: Option<f64>,
+        count: Option<u32>,
+        tolerance: Option<f64>,
+        #[serde(default)]
+        spline: bool,
+    },
     FaceExtrude {
         id: String,
         face: FaceOne,

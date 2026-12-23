@@ -322,6 +322,22 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"mesh_subsurf","id":"$盒子","levels":2}"#,
     },
     OpDoc {
+        name: "mesh_section",
+        summary: "剖面重建：在網格（或實體）上切一刀，把剖面擬合成直線、圓弧、圓（或樣條）的草圖，原物件保留。count 2 以上時等距切數刀、每刀只取外輪廓，之後可用 nurbs 的 loft 放樣。",
+        params: &[
+            p("id", "string", true, "網格或實體"),
+            p("plane", "string", false, "軸向平面 xy、xz、yz，預設 xy；不可與 normal 併用").values(&["xy", "xz", "yz"]),
+            p("normal", "[x,y,z]", false, "任意角度切面的法向（世界座標），朝外"),
+            p("point", "[x,y,z]", false, "搭配 normal：切面深度 0 通過的點，預設網格中心"),
+            p("at", "f64", false, "位置（mm）：軸向平面是該軸座標（預設中間）；normal 時是從 point 往內的深度（預設 0）。count 2 以上時是起點"),
+            p("to", "f64", false, "count 2 以上時的終點位置（mm）"),
+            p("count", "u32", false, "剖面數 1 到 20，預設 1").default("1"),
+            p("tolerance", "f64", false, "擬合容差（mm），預設 0.05；掃描網格約取雜訊的 2 倍").default("0.05"),
+            p("spline", "bool", false, "尖角之間的曲線用樣條，不切成多段圓弧").default("false"),
+        ],
+        example: r#"{"op":"mesh_section","id":"$匯入模型","plane":"xy","at":5,"spline":true}"#,
+    },
+    OpDoc {
         name: "face_extrude",
         summary: "從實體的一個面往外（或往內）拉伸。group 內部的面要用 mode new。",
         params: &[

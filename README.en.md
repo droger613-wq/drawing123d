@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.39.5). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.39.6). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -184,3 +184,11 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Physics workflow**: roles are now “Falls / Moves when hit / Fixed”; use “Trial run”, then “Add to animation”. A physics fragment is marked outdated when earlier actions change, and “Simulate again” replaces it in place.
 - **Mesh to solid “Section rebuild”**: cut a mesh once and turn the section into sketch lines, arcs and circles.
 - **Fixes**: Play after a physics preview playing the wrong clip, toasts covering the recording Stop/Cancel buttons, result checks before booleans and features, endless retries after a mesh failure, the UI staying busy after a geometry thread panic, and Windows auto-update (non-ASCII paths, SHA256 verification, main executable detection).
+
+## 0.39.6 Section rebuild improvements + CLI
+
+- **Spline fitting**: section rebuild has a spline option that smooths noise first and then fits by least squares, so the curve does not have to pass through every point; corners are kept.
+- **Any-angle planes**: besides the three axes, click a face on the mesh to use it as the section plane, or set the tilt directly.
+- **Multi-section loft**: cut several section sketches at once and loft them into a solid.
+- **Deviation heat map**: shows on the model how far the rebuilt solid is from the original mesh.
+- **Rebuild from section (CLI)**: op `mesh_section` cuts a mesh into sketches (axis or any-angle planes, splines, several sections); `drawing123d-cli query <file> --id <solid> --deviation <mesh> [--tolerance 0.1]` reports how far the solid is from the original mesh.

@@ -38,6 +38,10 @@ impl Api {
         }
         let loaded = project::load(&self.paths, &a.file)?;
         let doc = &loaded.session.doc;
+        if let Some(reference) = &a.deviation {
+            let out = crate::deviation::query(&mut self.kernel, doc, reference, &a.ids, a.tolerance)?;
+            return Ok(json!({ "file": loaded.path.display().to_string(), "deviation": out }));
+        }
 
         // 沒指定 id 就查全部最上層物件；指定的 id 要存在（任何深度都找）
         let mut wanted: HashSet<String> = HashSet::new();

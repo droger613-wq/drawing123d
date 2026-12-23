@@ -10,7 +10,7 @@ use geom::{Geom, WeldedMesh};
 use kernel_api::GeometryKernel;
 use session::{Command, Session};
 
-fn local_mesh<K: GeometryKernel>(
+pub(super) fn local_mesh<K: GeometryKernel>(
     session: &Session,
     kernel: &mut K,
     id: &str,

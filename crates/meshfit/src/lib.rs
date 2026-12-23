@@ -14,6 +14,7 @@ mod pn;
 mod refine;
 mod section_cut;
 mod section_fit;
+mod section_sketch;
 mod segment;
 #[cfg(test)]
 mod testmesh;
@@ -25,4 +26,5 @@ pub use primitive::Primitive;
 pub use refine::{pack_primitive, PACKED_LEN};
 pub use section_cut::{section_cut, SectionChain};
 pub use section_fit::{fit_section, fit_section_spline, SectionFit, SectionFitError, DEFAULT_SECTION_TOLERANCE};
+pub use section_sketch::{fit_chains, outer_chain, ChainsFit};
 pub use segment::{segment, SegmentError, SegmentOptions, Segmentation, Surface};

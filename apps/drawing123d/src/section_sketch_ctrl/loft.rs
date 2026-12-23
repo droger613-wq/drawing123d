@@ -1,12 +1,12 @@
 //! 多剖面放樣：沿切面方向等距切數刀，每刀取外輪廓擬合成一張草圖，再交給既有的放樣工具。
 
-use super::{Fitted, Plane, SectionSketch, GOOD, TOLERANCE_RANGE, WARN};
+use super::{Plane, SectionSketch, GOOD, TOLERANCE_RANGE, WARN};
 use crate::panels::hint_text;
 use egui::Ui;
 use geom::{LengthUnit, SketchEntity};
 use glam::{DMat4, DVec3};
 use i18n::I18n;
-use meshfit::{section_cut, SectionChain};
+use meshfit::{fit_chains, outer_chain, section_cut, SectionChain};
 use ui_kit::num_field_value;
 use viewport_egui::ThickLineSegment;
 
@@ -61,13 +61,6 @@ impl Loft {
     }
 }
 
-/// 折線圍出的面積（不分方向）。
-fn area(chain: &SectionChain) -> f64 {
-    let p = &chain.points;
-    let twice: f64 = (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum();
-    twice.abs() * 0.5
-}
-
 impl SectionSketch {
     /// 輸入有變且沒有在拖曳時，重切並擬合所有剖面。
     pub(super) fn refresh_loft(&mut self, dragging: bool) {
@@ -91,8 +84,8 @@ impl SectionSketch {
     fn slice_at(&self, pos: f64) -> Slice {
         let frame = self.frame_at(pos);
         let chains = section_cut(&self.mesh, &(frame.inverse() * self.world).to_cols_array(), 0.0);
-        let outer = chains.iter().filter(|c| c.closed).max_by(|a, b| area(a).total_cmp(&area(b)));
-        let entities = outer.map_or_else(Vec::new, |c| Fitted::new(std::slice::from_ref(c), self.tolerance, self.spline).entities);
+        let outer = outer_chain(&chains);
+        let entities = outer.map_or_else(Vec::new, |c| fit_chains(std::slice::from_ref(c), self.tolerance, self.spline).entities);
         let others = chains.len().saturating_sub(usize::from(!entities.is_empty()));
         Slice { pos, frame, chains, entities, others }
     }

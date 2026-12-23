@@ -13,12 +13,12 @@ const DIVISIONS: f64 = 80.0;
 const MAX_REFERENCE_SAMPLES: usize = 3_000;
 
 /// 上色用的小三角形（世界座標）與它到原網格的距離（mm）。
-pub(crate) struct Patch {
+pub struct Patch {
     pub tri: [DVec3; 3],
     pub dist: f64,
 }
 
-pub(crate) struct Deviation {
+pub struct Deviation {
     pub patches: Vec<Patch>,
     /// 實體到網格：面積加權平均與最大值（mm）。
     pub mean: f64,
@@ -29,7 +29,7 @@ pub(crate) struct Deviation {
 }
 
 #[derive(PartialEq, Eq, Debug)]
-pub(crate) enum DeviationError {
+pub enum DeviationError {
     /// 資料空的或壞掉。
     Invalid,
     /// 兩者的外框沒有重疊，比了沒有意義。
@@ -42,7 +42,7 @@ fn area(t: &[DVec3; 3]) -> f64 {
 
 impl Deviation {
     /// 距離在 `tolerance` 以內的面積比例（0–1）。
-    pub(crate) fn within(&self, tolerance: f64) -> f64 {
+    pub fn within(&self, tolerance: f64) -> f64 {
         let (mut ok, mut all) = (0.0, 0.0);
         for p in &self.patches {
             let a = area(&p.tri);
@@ -98,7 +98,7 @@ fn welded(points: impl Iterator<Item = DVec3>, indices: Vec<u32>) -> WeldedMesh 
 }
 
 /// `reference` 是原網格（局部座標＋世界矩陣），`targets` 是要比對的實體顯示網格。
-pub(crate) fn compare(
+pub fn compare(
     reference: &WeldedMesh,
     world: &DMat4,
     targets: &[(&DisplayMesh, DMat4)],

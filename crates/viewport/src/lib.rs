@@ -1,4 +1,5 @@
 //! L5 純邏輯 3D 視口（相機數學、Z-up 環繞／平移／縮放、平滑視角動畫、射線拾取、Gizmo／ViewCube／吸附）。
+pub mod deviation;
 pub mod align;
 pub mod facesnap;
 pub mod gizmo;

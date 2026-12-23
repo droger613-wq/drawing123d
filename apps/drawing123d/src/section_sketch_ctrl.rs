@@ -5,11 +5,11 @@
 use crate::arrange_ctrl::{Arrange, ArrangeCtx, ArrangeExit, ArrangeView};
 use crate::panels::hint_text;
 use egui::{Color32, Ui};
-use geom::sketch::{new_entity_id, sample_entity};
+use geom::sketch::sample_entity;
 use geom::{decode_mesh_b64, Geom, LengthUnit, SketchEntity, WeldedMesh};
 use glam::{DMat4, DVec3};
 use i18n::I18n;
-use meshfit::{fit_section, fit_section_spline, section_cut, SectionChain, DEFAULT_SECTION_TOLERANCE};
+use meshfit::{fit_chains, section_cut, ChainsFit, SectionChain, DEFAULT_SECTION_TOLERANCE};
 use ui_kit::num_field_value;
 use viewport_egui::ThickLineSegment;
 use plane::{Plane, Tilted};
@@ -23,70 +23,29 @@ const GOOD: Color32 = Color32::from_rgb(20, 130, 50);
 const WARN: Color32 = Color32::from_rgb(176, 96, 0);
 /// 容差輸入範圍（mm）。
 const TOLERANCE_RANGE: std::ops::RangeInclusive<f64> = 0.001..=5.0;
-/// 短於「容差 × 此倍數」的折線當碎屑，不擬合。
-const MIN_LENGTH_FACTOR: f64 = 5.0;
 
 const FRAME_LINE: [f32; 4] = [0.35, 0.45, 0.60, 0.80];
 const CUT_LINE: [f32; 4] = [0.10, 0.12, 0.14, 0.90];
 const FIT_STRAIGHT: [f32; 4] = [0.18, 0.44, 0.88, 1.0];
 const FIT_ROUND: [f32; 4] = [1.0, 0.48, 0.09, 1.0];
 
-/// 一次擬合的結果。
-#[derive(Default)]
-struct Fitted {
-    entities: Vec<SketchEntity>,
-    /// 取樣點到圖元的最大誤差（mm）。
-    max: f64,
-    /// 擬合失敗、沒放進草圖的折線數。
-    failed: usize,
-    /// 太短而略過的折線數。
-    dropped: usize,
+fn splines(fit: &ChainsFit) -> usize {
+    fit.entities.iter().filter(|e| matches!(e, SketchEntity::Spline { .. })).count()
 }
 
-impl Fitted {
-    fn new(chains: &[SectionChain], tolerance: f64, spline: bool) -> Self {
-        let mut seq = 0;
-        let mut out = Self::default();
-        for chain in chains {
-            if chain.length() < MIN_LENGTH_FACTOR * tolerance {
-                out.dropped += 1;
-                continue;
-            }
-            let mut next = || new_entity_id(&mut seq);
-            let fit = if spline {
-                fit_section_spline(chain, tolerance, &mut next)
-            } else {
-                fit_section(chain, tolerance, &mut next)
-            };
-            match fit {
-                Ok(fit) => {
-                    out.max = out.max.max(fit.max);
-                    out.entities.extend(fit.entities);
-                }
-                Err(_) => out.failed += 1,
-            }
+/// 直線、圓弧、圓的數量。
+fn counts(fit: &ChainsFit) -> [usize; 3] {
+    let mut n = [0; 3];
+    for e in &fit.entities {
+        match e {
+            SketchEntity::Line { .. } => n[0] += 1,
+            SketchEntity::Arc { .. } => n[1] += 1,
+            SketchEntity::Circle { .. } => n[2] += 1,
+            // 樣條另外算
+            _ => {}
         }
-        out
     }
-
-    fn splines(&self) -> usize {
-        self.entities.iter().filter(|e| matches!(e, SketchEntity::Spline { .. })).count()
-    }
-
-    /// 直線、圓弧、圓的數量。
-    fn counts(&self) -> [usize; 3] {
-        let mut n = [0; 3];
-        for e in &self.entities {
-            match e {
-                SketchEntity::Line { .. } => n[0] += 1,
-                SketchEntity::Arc { .. } => n[1] += 1,
-                SketchEntity::Circle { .. } => n[2] += 1,
-                // 樣條另外算
-                _ => {}
-            }
-        }
-        n
-    }
+    n
 }
 
 pub(crate) struct SectionSketch {
@@ -108,7 +67,7 @@ pub(crate) struct SectionSketch {
     chains: Vec<SectionChain>,
     /// `chains` 是哪個平面與位置切出來的。
     cut_at: Option<(Plane, f64, u32)>,
-    fitted: Option<Fitted>,
+    fitted: Option<ChainsFit>,
     /// 多剖面放樣的設定；`loft.on` 時面板改走這條。
     loft: loft::Loft,
     /// 按了 Enter：下一次畫面板時建立草圖。
@@ -169,7 +128,7 @@ impl SectionSketch {
             self.fitted = None;
         }
         if self.fitted.is_none() && !dragging {
-            self.fitted = Some(Fitted::new(&self.chains, self.tolerance, self.spline));
+            self.fitted = Some(fit_chains(&self.chains, self.tolerance, self.spline));
         }
     }
 
@@ -255,15 +214,15 @@ impl SectionSketch {
         if let Some(f) = &self.fitted
             && !f.entities.is_empty()
         {
-            let [lines, arcs, circles] = f.counts().map(|n| n.to_string());
+            let [lines, arcs, circles] = counts(f).map(|n| n.to_string());
             let max = format!("{:.3}", f.max);
             let text = i18n.t_args(
                 "panel.mesh.section_result",
                 &[("lines", &lines), ("arcs", &arcs), ("circles", &circles), ("max", &max)],
             );
             ui.colored_label(GOOD, text);
-            if f.splines() > 0 {
-                let count = f.splines().to_string();
+            if splines(f) > 0 {
+                let count = splines(f).to_string();
                 ui.colored_label(GOOD, i18n.t_args("panel.mesh.section_splines", &[("count", &count)]));
             }
         }

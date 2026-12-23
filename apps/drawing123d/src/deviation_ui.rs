@@ -1,7 +1,7 @@
 //! 偏差熱力圖視窗：選一個網格和一個實體，實體依到網格的距離分色。
 //! 只讀文件，不改任何物件；入口在「測量/標註」工具列。
 
-use crate::deviation::{Deviation, DeviationError};
+use viewport::deviation::{Deviation, DeviationError};
 use egui::{Color32, Ui};
 use glam::Vec3;
 use i18n::I18n;
