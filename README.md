@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.39.71）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.39.72）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -199,6 +199,10 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **剖面重建**：新增「自動加約束」（預設開啟），與建立草圖合成一次復原。
 - **CLI**：op `auto_constrain`；`mesh_section` 可加 `constrain`。
 - **修正**：草圖中端點相接又相切的線與圓弧，改尺寸時較不會解不開。
+
+## 0.39.72 網格轉實體面板可移動
+
+- **面板可以搬開**：「網格轉實體」面板擋到模型時，抓住標題列就能拖到別處，不會拖出畫面外；連按兩下標題列回到原位。切換轉換方式或關掉再開都留在搬到的位置，重開程式回到下方中央。
 
 ## 0.39.71 智慧縮放軸向與旋轉吸附修正
 
