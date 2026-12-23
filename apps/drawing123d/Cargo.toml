@@ -29,6 +29,8 @@ serde_json = { workspace = true }
 # AI 面板 HTTP 與 OS 鑰匙圈僅桌面（WASM 面板顯示不支援，見 ai_panel.rs）
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { workspace = true }
+# GPU 擬真算繪（compute shader）；網頁版預設 WebGL2 沒有 compute，不掛
+pathtrace-gpu = { workspace = true }
 sha2 = { workspace = true }
 keyring = { workspace = true }
 

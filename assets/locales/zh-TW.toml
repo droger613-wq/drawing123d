@@ -14,12 +14,12 @@ keep_aspect = "維持目前畫面比例"
 presets = "常用解析度"
 current = "目前顯示 {w}×{h}"
 invalid = "每邊需在 16 到 8192 之間，總像素不超過 33554432（約 32MP）"
-cpu = "單張圖 CPU 擬真渲染（PNG）"
-cpu_tip = "用 CPU 路徑追蹤算繪目前畫面成單張 PNG：真實陰影、反射與光線反彈；比 GPU 截圖慢很多"
-cpu_note = "桌面版在背景算繪，尺寸與取樣數越大越慢；CPU 渲染每邊限 64 到 4096。"
+cpu = "單張圖擬真渲染（PNG）"
+cpu_tip = "用路徑追蹤算繪目前畫面成單張 PNG：真實陰影、反射與光線反彈；有 GPU 用 GPU，否則用 CPU，比一般截圖慢很多"
+cpu_note = "桌面版在背景算繪，有 GPU 用 GPU、沒有或失敗改用 CPU；尺寸與取樣數越大越慢，每邊限 64 到 4096。"
 cpu_note_web = "網頁版算繪期間畫面會停住，請先用小尺寸、低取樣數；CPU 渲染每邊限 64 到 4096。"
 cpu_start = "開始渲染 PNG"
-cpu_progress = "正在 CPU 擬真渲染單張圖"
+cpu_progress = "正在擬真渲染單張圖"
 
 [err]
 no_selection = "請先選取物件"
@@ -100,7 +100,7 @@ reloaded = "已重新載入外部語系檔 {count} 個"
 
 [msg.shot]
 saved = "已儲存截圖 {path}"
-cpu_running = "單張圖 CPU 擬真渲染中，完成後會存到選好的檔案"
+cpu_running = "單張圖擬真渲染中，完成後會存到選好的檔案"
 
 [msg.snap]
 off = "已關閉吸附"
@@ -3058,8 +3058,8 @@ export_glb = "匯出 GLB…"
 export_glb_tip = "存成含 glTF 動畫的 GLB"
 export_frames = "輸出連續圖…"
 export_frames_tip = "用目前的 3D 畫面逐格輸出 PNG，可再用剪輯軟體或 ffmpeg 合成影片"
-export_mp4 = "匯出 MP4（CPU 擬真）…"
-export_mp4_tip = "用 CPU 路徑追蹤擬真算繪逐格算圖，存成 MP4 影片；畫質好但比即時預覽慢很多"
+export_mp4 = "匯出 MP4（擬真）…"
+export_mp4_tip = "用路徑追蹤擬真算繪逐格算圖（有 GPU 用 GPU，否則 CPU），存成 MP4 影片；畫質好但比即時預覽慢很多"
 
 [err.anim]
 mode_blocked = "動畫模式中不能建模，先按「完成動畫」"
@@ -3104,19 +3104,19 @@ timeout = "3D 畫面沒有回傳影像"
 failed = "連續圖輸出停止：{error}。已完成的圖都保留，再輸出一次會接著做"
 
 [dialog.mp4]
-title = "匯出 MP4（CPU 擬真算繪）"
-note = "用目前的鏡頭方向，以 CPU 路徑追蹤逐格算繪（真實陰影、反射與光線反彈），存成 MP4。算繪在背景進行，可以取消；尺寸與取樣數越大越慢，先用預設試一小段。"
+title = "匯出 MP4（擬真算繪）"
+note = "用目前的鏡頭方向，以路徑追蹤逐格算繪（真實陰影、反射與光線反彈；有 GPU 用 GPU，否則 CPU），存成 MP4。算繪在背景進行，可以取消；尺寸與取樣數越大越慢，先用預設試一小段。"
 note_web = "用目前的鏡頭方向，以 CPU 路徑追蹤逐格算繪，存成 MP4 下載。網頁版算繪期間畫面會停住，請先用小尺寸、低取樣數試一小段。"
 spp = "每像素取樣數"
 spp_tip = "取樣數越大畫面越乾淨、算得越慢；16 是一般品質，64 以上接近成品"
 start = "開始匯出"
-progress_title = "正在算繪 MP4（CPU 擬真）"
+progress_title = "正在算繪 MP4（擬真）"
 
 [err.mp4]
 failed = "MP4 匯出失敗：{error}"
 
 [msg.mp4]
-running = "MP4 算繪中（CPU 擬真），完成後會存到選好的檔案"
+running = "MP4 算繪中（擬真），完成後會存到選好的檔案"
 done = "已匯出 MP4（{count} 格）到 {path}"
 done_web = "已匯出 MP4（{count} 格）：{path}"
 cancelled = "已取消 MP4 算繪"

@@ -9,6 +9,8 @@ use automation::{
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // 擬真算繪：有 GPU 用 GPU（第一次算圖才建立裝置），沒有或失敗退回 CPU
+    pathtrace_gpu::install();
     let args: Vec<String> = std::env::args().collect();
     let wants_json = args.iter().any(|a| a == "--json");
     let matches = match cli::command().try_get_matches_from(&args) {
