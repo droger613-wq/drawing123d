@@ -182,7 +182,8 @@ impl App {
             Some((aid, iid)) if aid == flat.top_id => flat.instance_id == Some(iid.as_str()),
             _ => top_selected,
         };
-        let hovered = !selected && self.hovered_top_id.as_deref() == Some(flat.top_id);
+        let hovered = self.erase_marks_top(flat.top_id)
+            || !selected && self.hovered_top_id.as_deref() == Some(flat.top_id);
         let preview_key = self
             .mesh_preview_key(flat.id)
             .or_else(|| self.nurbs_edit_preview_key(flat.id));

@@ -4,15 +4,32 @@ use eframe::egui;
 use session::Command;
 use ui_kit::material_ui::{
     BuiltinTextureItem, CustomMaterialItem, MaterialPickerAction, MaterialTexts,
-    material_window_ui,
+    material_picker_stacked, material_window_ui,
 };
-use crate::inspector;
+use crate::input::Armed;
+use crate::{UiProfile, inspector};
+use super::brush_tools::BrushSource;
 use super::state::{App};
 
 impl App {
     /// 材質視窗文字每幀由 i18n 借出，預覽與提交分開：
     /// Preview 只改 mat_live_preview，Commit 才送 Command，Undo 才乾淨。
+    /// 建築CAD模式的選擇器在托盤裡（`material_tray_ui`），這裡只剩材質庫與匯入對話框。
     pub(crate) fn material_window_block(&mut self, ctx: &egui::Context) {
+        if self.profile == UiProfile::Industrial {
+            self.material_picker_ui(ctx, None);
+        }
+        // 個人材質庫視窗與匯入對話框（0.31.0）
+        self.material_library_ui(ctx);
+    }
+
+    pub(crate) fn material_tray_ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.material_picker_ui(&ctx, Some(ui));
+    }
+
+    /// `host` 有值時直排畫進該面板，否則用浮動視窗。
+    fn material_picker_ui(&mut self, ctx: &egui::Context, host: Option<&mut egui::Ui>) {
         // 浮動材質與顏色視窗
         // 語系改變時重建材質名稱表（與 inspector 各自一份，只在語系不同時重建）
         if self.mat.names_lang != self.i18n.current_lang() {
@@ -77,15 +94,28 @@ impl App {
                 .display_hex(),
             })
             .collect();
-        match material_window_ui(
-            &ctx,
-            &mut self.mat.picker,
-            !self.session.selection.is_empty(),
-            &mat_texts,
-            &self.mat.names,
-            &custom_items,
-            &builtin_items,
-        ) {
+        // 顏料桶作用中：選材質是沾顏料，不改選取的物體
+        let painting = self.input.armed == Some(Armed::Paint);
+        let enabled = painting || !self.session.selection.is_empty();
+        let action = match host {
+            Some(ui) => material_picker_stacked(
+                ui, &mut self.mat.picker, enabled, &mat_texts, &self.mat.names, &custom_items, &builtin_items,
+            ),
+            None => material_window_ui(
+                ctx, &mut self.mat.picker, enabled, &mat_texts, &self.mat.names, &custom_items, &builtin_items,
+            ),
+        };
+        self.apply_material_action(action, painting);
+    }
+
+    fn apply_material_action(&mut self, action: MaterialPickerAction, painting: bool) {
+        match action {
+            MaterialPickerAction::Preview { .. } if painting => self.mat.brush = None,
+            MaterialPickerAction::Commit { .. } if painting => self.load_brush(None),
+            MaterialPickerAction::ApplyBuiltin { builtin_id } if painting => {
+                self.load_brush(Some(BrushSource::Builtin(builtin_id)));
+            }
+            MaterialPickerAction::ApplyLibrary { id } if painting => self.load_brush(Some(BrushSource::Library(id))),
             MaterialPickerAction::Preview { mat, color } => {
                 if !self.session.selection.is_empty() {
                     self.mat.live_preview = Some((self.session.selection.clone(), mat, color));
@@ -108,7 +138,7 @@ impl App {
             }
             MaterialPickerAction::ApplyBuiltin { builtin_id } => {
                 self.mat.live_preview = None;
-                self.apply_builtin_texture(&builtin_id);
+                self.apply_builtin_texture(&builtin_id, self.session.selection.clone());
             }
             MaterialPickerAction::OpenLibrary => {
                 self.mat.live_preview = None;
@@ -116,7 +146,7 @@ impl App {
             }
             MaterialPickerAction::ApplyLibrary { id } => {
                 self.mat.live_preview = None;
-                self.apply_library_material(&id, true);
+                self.apply_library_material(&id, self.session.selection.clone());
             }
             MaterialPickerAction::ImportMaterial => {
                 self.mat.live_preview = None;
@@ -143,7 +173,5 @@ impl App {
             }
             MaterialPickerAction::None => {}
         }
-        // 個人材質庫視窗與匯入對話框（0.31.0）
-        self.material_library_ui(&ctx);
     }
 }

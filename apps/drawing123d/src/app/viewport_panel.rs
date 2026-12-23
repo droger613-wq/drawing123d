@@ -258,7 +258,9 @@ impl App {
             }
             ViewportEvent::HoverLeave => self.viewport_hover_leave(),
             ViewportEvent::DoubleClicked { .. }
-                if self.panels.place.is_some() || self.arrange.is_some() => {}
+                if self.panels.place.is_some()
+                    || self.arrange.is_some()
+                    || self.input.armed.is_some_and(input::Armed::is_brush) => {}
             ViewportEvent::DoubleClicked { local_x, local_y, width, height } => {
                 self.viewport_double_click(ctx, local_x, local_y, width, height)
             }
@@ -761,6 +763,8 @@ impl App {
             self.feature_click(orig, dir, local_x, local_y, width, height);
         } else if self.sketch_session.is_some() {
             self.viewport_click_sketch(orig, dir, height, shift, ctrl);
+        } else if self.brush_click(local_x, local_y, width, height) {
+            // 橡皮擦與顏料桶已處理，不走一般選取
         } else if let Some(input::Armed::SketchPlane(tool)) = self.input.armed {
             // 草圖待選面：點實體的平面或空白處（水平面）後才進入草圖
             self.sketch_plane_click(
@@ -1119,8 +1123,9 @@ fn viewport_hover_sketch_sub(
                     ],
                 })
             }
-            SketchPickKind::Entity(_) => Some(HoverSub::Sketch {
+            SketchPickKind::Entity(entity) => Some(HoverSub::Sketch {
                 sketch_id: sh.sketch_id,
+                entity,
             }),
         };
         (Some(sh.top_id), sub)

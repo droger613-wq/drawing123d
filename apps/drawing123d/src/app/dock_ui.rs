@@ -50,6 +50,10 @@ impl App {
 
     /// 點右側分頁：立即切換，不等下一幀。
     pub(crate) fn dock_select(&mut self, tab: DockTab) {
+        // 建築CAD模式用托盤，不開停靠面板（切換模式前開著 AI 面板會走到這裡）
+        if self.profile == crate::UiProfile::Architectural {
+            return;
+        }
         let m = self.dock.select(tab);
         self.apply_dock_flags(m);
     }
@@ -109,15 +113,7 @@ impl App {
             .max_height(body_h)
             .auto_shrink([false, false])
             .show(ui, |ui| match tab {
-                DockTab::Props | DockTab::Anim => {
-                    let nodes = self.doc().nodes.clone();
-                    if nodes.is_empty() {
-                        ui.weak(self.tr("panel.tree.empty"));
-                    }
-                    for n in &nodes {
-                        self.draw_tree_node(ui, n, n.id(), true);
-                    }
-                }
+                DockTab::Props | DockTab::Anim => self.object_tree_ui(ui),
                 DockTab::Parts => self.parts_panel_ui(ui, DefView::Uses),
                 DockTab::Shared => self.shared_holes_window_ui(ui, DefView::Uses),
                 DockTab::Holes => self.holes_panel_ui(ui, DefView::Uses),
@@ -125,6 +121,17 @@ impl App {
         if let Some(text) = footer {
             ui.separator();
             ui.label(RichText::new(text).size(11.0).color(LIGHT_CAD.muted));
+        }
+    }
+
+    /// 整份文件的物件樹（停靠面板與托盤共用）。
+    pub(super) fn object_tree_ui(&mut self, ui: &mut Ui) {
+        let nodes = self.doc().nodes.clone();
+        if nodes.is_empty() {
+            ui.weak(self.tr("panel.tree.empty"));
+        }
+        for n in &nodes {
+            self.draw_tree_node(ui, n, n.id(), true);
         }
     }
 
@@ -166,7 +173,7 @@ impl App {
     }
 
     /// 屬性分頁：選取物件的名稱、尺寸、體積、顏色與材質（原「物件樹與屬性」視窗下半）。
-    fn dock_props_ui(&mut self, ui: &mut Ui) {
+    pub(super) fn dock_props_ui(&mut self, ui: &mut Ui) {
         let sel_bbox = if self.selection().is_empty() { None } else { self.bbox_for_ids(Some(self.selection())) };
         let sel_vol = self.selection_volume(self.selection());
         self.inspector_sync(sel_bbox);

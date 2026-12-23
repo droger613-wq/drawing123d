@@ -8,12 +8,12 @@ use viewport::{DisplayMode, RenderBackground};
 use crate::arrange_ctrl::Arrange;
 use crate::chrome::{ChromeCore, ChromeCtx, ChromeExit};
 use crate::feature_ctrl::FeatureKind;
-use crate::input::Armed;
 use super::state::App;
+use crate::UiProfile;
 
 impl App {
     /// 組 context 跑一段 chrome UI，結束後依序執行出口。
-    fn with_chrome_ctx<R>(
+    pub(crate) fn with_chrome_ctx<R>(
         &mut self,
         egui_ctx: &Context,
         f: impl FnOnce(&mut ChromeCtx<'_>) -> R,
@@ -37,6 +37,7 @@ impl App {
                     selection: &self.session.selection,
                     camera: &self.camera,
                     available_langs,
+                    profile: self.profile,
                     ai_open: self.ai.open,
                     can_undo,
                     can_redo,
@@ -87,7 +88,9 @@ impl App {
                     feat_text: matches!(feature_kind, Some(FeatureKind::TextExtrude { .. })),
                     analysis_section_open: self.analysis.section_open,
                     analysis_deviation_open: self.analysis.deviation.open,
-                    text_armed: self.input.armed == Some(Armed::Text),
+                    armed: self.input.armed,
+                    arrange_open: self.arrange.is_some(),
+                    tray_open: !self.tray.collapsed,
                     mat_picker_open: self.mat.picker.open,
                     parts_open: self.parts.open,
                     shared_open: self.shared.open,
@@ -170,6 +173,13 @@ impl App {
                     self.snap.cfg.geom_snap = !self.snap.cfg.geom_snap;
                 }
                 ChromeExit::SetLanguage(code) => self.set_language(&code),
+                ChromeExit::SetProfile(profile) => self.set_profile(profile),
+                ChromeExit::ToggleTray => self.tray.collapsed = !self.tray.collapsed,
+                ChromeExit::OpenExplode => {
+                    // 面板已開但托盤收著時沒有「剛打開」可偵測，直接展開
+                    self.tray.collapsed = false;
+                    self.anim_focus(crate::anim_ctrl::AnimSection::Explode);
+                }
                 ChromeExit::ReloadLangs => match self.reload_langs() {
                     Ok(n) => {
                         let msg =
@@ -189,8 +199,18 @@ impl App {
     /// 更新檢查先執行，flyout 標籤同一幀就用新語言。
     pub(crate) fn toolbar_ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        if self.profile == UiProfile::Architectural {
+            self.with_chrome_ctx(&ctx, |c| c.menubar_ui(ui));
+            return;
+        }
         let phase = self.with_chrome_ctx(&ctx, |c| c.toolbar_begin(ui));
         self.with_chrome_ctx(&ctx, |c| c.toolbar_finish(&ctx, phase));
+    }
+
+    /// 建築CAD模式的左側工具列。
+    pub(crate) fn arch_toolbar_ui(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.with_chrome_ctx(&ctx, |c| c.arch_toolbar_ui(ui));
     }
 
     /// 浮在 3D 畫面上的控制項：右側視角列、右下角吸附欄位、彈出選單與說明。
@@ -198,8 +218,12 @@ impl App {
     /// navbar/menu 段後先 flush，後段看到的是套用後的狀態。
     pub(crate) fn overlays_ui(&mut self, ctx: &Context, stage: Rect) {
         let icons = self.chrome.icons(ctx);
+        self.chrome.last_stage = Some(stage);
         if !self.chrome.capturing() {
-            self.with_chrome_ctx(ctx, |c| c.navbar_ui(ctx, &icons, stage));
+            // 建築CAD模式的檢視工具在左側工具列與選單列
+            if self.profile == UiProfile::Industrial {
+                self.with_chrome_ctx(ctx, |c| c.navbar_ui(ctx, &icons, stage));
+            }
             // 吸附欄位 buffer 是 App 欄位：take 出來傳入、用完放回，
             // 避免與 &mut self 的 context 組裝借用衝突。
             let mut grid_buf = std::mem::take(&mut self.snap.grid_buf);

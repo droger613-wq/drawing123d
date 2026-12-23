@@ -20,7 +20,7 @@ const BUILTIN: [(&str, &str); 2] = [
 type Catalogs = BTreeMap<String, BTreeMap<String, String>>;
 
 /// 快捷鍵提示裡的主要修飾鍵名稱。語系檔寫 `{mod}`，載入時換成這個值。
-const MOD_KEY: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+pub const MOD_KEY: &str = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
 
 pub struct I18n {
     current: String,
@@ -239,7 +239,7 @@ mod mod_key_tests {
     #[test]
     fn zh_undo_hint_uses_cmd_on_macos_and_ctrl_elsewhere() {
         let i = I18n::with_external_dir("zh-TW", None);
-        let tip = i.t("tool.undo.tip");
+        let tip = i.t("help.shortcuts.body");
         if cfg!(target_os = "macos") {
             assert!(tip.contains("Cmd+Z"), "{tip}");
         } else {
@@ -250,7 +250,7 @@ mod mod_key_tests {
     #[test]
     fn en_undo_hint_uses_cmd_on_macos_and_ctrl_elsewhere() {
         let i = I18n::with_external_dir("en", None);
-        let tip = i.t("tool.undo.tip");
+        let tip = i.t("help.shortcuts.body");
         if cfg!(target_os = "macos") {
             assert!(tip.contains("Cmd+Z"), "{tip}");
         } else {

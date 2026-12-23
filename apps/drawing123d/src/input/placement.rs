@@ -9,7 +9,7 @@ use super::context::{
 use super::state::Armed;
 use crate::feature_ctrl::{FeatureSession, face_text_span};
 use crate::sketch_ctrl::SketchTool;
-use crate::{PickFilter, SubSelection};
+use crate::{PickFilter, SubSelection, UiProfile};
 use doc::{SceneNode, mat_to_t};
 use geom::sketch::sorted_unique_u32;
 use geom::sketch_entities_sig;
@@ -39,7 +39,8 @@ impl InputCtx<'_> {
             });
         match a {
             Armed::Extrude => planar || region,
-            Armed::PushPull => planar,
+            // 建築CAD模式的推拉不分草圖區域或實體平面，畫完矩形就能直接拉
+            Armed::PushPull => planar || (region && self.core.profile == UiProfile::Architectural),
             Armed::Revolve => region,
             Armed::Fillet | Armed::Chamfer => {
                 matches!(self.core.sub_sel, Some(SubSelection::Edges { edges, .. }) if !edges.is_empty())
@@ -60,15 +61,16 @@ impl InputCtx<'_> {
             Armed::Text => false,
             // 草圖平面必須由點擊決定（點空白處就是水平面），不能用既有選取直接開始
             Armed::SketchPlane(_) => false,
+            Armed::Erase | Armed::Paint => false,
         }
     }
 
     fn start_armed(&mut self, a: Armed) {
         match a {
             // 理論上不會走到（armed_ready 永遠 false）；防禦性重新進入待定位
-            Armed::Text | Armed::SketchPlane(_) => {
+            Armed::Text | Armed::SketchPlane(_) | Armed::Erase | Armed::Paint => {
                 self.state.armed = Some(a);
-                self.queue_set_ok(a.prompt(self.i18n()).to_owned());
+                self.queue_set_ok(a.prompt(self.core.profile, self.i18n()).to_owned());
             }
             _ => {
                 self.state.armed = None;
@@ -84,7 +86,7 @@ impl InputCtx<'_> {
         }
         self.queue(InputExit::ClearForArm);
         self.state.armed = Some(a);
-        self.queue_set_ok(a.prompt(self.i18n()).to_owned());
+        self.queue_set_ok(a.prompt(self.core.profile, self.i18n()).to_owned());
     }
 
     /// 場景點選之後：等待中的工具若已取得目標就開始。
@@ -105,6 +107,7 @@ impl InputCtx<'_> {
             | (_, Some(FeatureTag::Fillet | FeatureTag::Chamfer | FeatureTag::EdgeTweak)) => {
                 PickFilter::Edge
             }
+            (Some(Armed::Erase | Armed::Paint), _) => PickFilter::Solid,
             (Some(Armed::PushPull | Armed::Shell | Armed::Text | Armed::SketchPlane(_)), _)
             | (_, Some(FeatureTag::Shell | FeatureTag::Text)) => PickFilter::Face,
             _ => self.core.pick_filter,

@@ -40,11 +40,11 @@ pub(super) fn tool(icon: &'static str, label: &'static str, tip: &'static str, a
 }
 
 impl Tool {
-    fn when(mut self, ok: bool) -> Self {
+    pub(super) fn when(mut self, ok: bool) -> Self {
         self.enabled &= ok;
         self
     }
-    fn active(mut self, on: bool) -> Self {
+    pub(super) fn active(mut self, on: bool) -> Self {
         self.active = on;
         self
     }
@@ -59,6 +59,8 @@ pub(super) struct Category {
     pub(super) icon: &'static str,
     pub(super) label: &'static str,
     pub(super) tip: &'static str,
+    /// 底下有工具作用中時，分類磚是否一起亮起。
+    pub(super) shows_active: bool,
     pub(super) tools: Vec<Tool>,
 }
 
@@ -125,6 +127,7 @@ impl ChromeCtx<'_> {
         icon: "transform",
         label: "tool.cat.transform.label",
         tip: "tool.cat.transform.tip",
+        shows_active: false,
         tools: vec![
             tool("move", "tool.move.label", "tool.move.tip", Act::ToggleGizmo)
                 .active(self.core.gizmo_enabled && self.core.gizmo_mode != GizmoMode::Scale),
@@ -165,6 +168,7 @@ impl ChromeCtx<'_> {
         icon: "box",
         label: "tool.cat.prim.label",
         tip: "tool.cat.prim.tip",
+        shows_active: false,
         tools: vec![
             prim("box", PrimKind::Box),
             prim("sphere", PrimKind::Sphere),
@@ -190,6 +194,7 @@ impl ChromeCtx<'_> {
         icon: "cat-sketch",
         label: "tool.cat.sketch.label",
         tip: "tool.cat.sketch.tip",
+        shows_active: true,
             tools: {
                 let mut tools = self.sketch_tools_draw();
                 tools.extend(self.sketch_tools_edit());
@@ -304,6 +309,7 @@ impl ChromeCtx<'_> {
         icon: "cat-construct",
         label: "tool.cat.construct.label",
         tip: "tool.cat.construct.tip",
+        shows_active: true,
         tools: vec![
             tool(
                 "extrude",
@@ -353,6 +359,7 @@ impl ChromeCtx<'_> {
         icon: "cat-modify",
         label: "tool.cat.modify.label",
         tip: "tool.cat.modify.tip",
+        shows_active: true,
         tools: vec![
             tool(
                 "pushpull",
@@ -425,6 +432,7 @@ impl ChromeCtx<'_> {
         icon: "cat-pattern",
         label: "tool.cat.pattern.label",
         tip: "tool.cat.pattern.tip",
+        shows_active: false,
         tools: vec![
             tool(
                 "pat-rect",
@@ -471,6 +479,7 @@ impl ChromeCtx<'_> {
         icon: "group",
         label: "tool.group.label",
         tip: "tool.cat.group.tip",
+        shows_active: false,
         tools: vec![
             tool("group", "tool.group.label", "tool.group.tip", Act::Group).when(sel >= 2),
             tool(
@@ -491,6 +500,7 @@ impl ChromeCtx<'_> {
         icon: "combine",
         label: "tool.cat.combine.label",
         tip: "tool.cat.combine.tip",
+        shows_active: false,
         tools: vec![
             tool(
                 "union",
@@ -524,9 +534,10 @@ impl ChromeCtx<'_> {
         icon: "text",
         label: "tool.text.label",
         tip: "tool.text.tip",
+        shows_active: true,
         tools: vec![
             tool("text", "tool.text.label", "tool.text.tip", Act::Text)
-                .active(self.core.feat_text || self.core.text_armed),
+                .active(self.core.feat_text || self.core.armed == Some(crate::input::Armed::Text)),
         ],
     }
     }
@@ -538,6 +549,7 @@ impl ChromeCtx<'_> {
         icon: "measure",
         label: "tool.cat.measure.label",
         tip: "tool.cat.measure.tip",
+        shows_active: false,
         tools: vec![
             tool(
                 "measure",
@@ -592,6 +604,7 @@ impl ChromeCtx<'_> {
         icon: "snap",
         label: "tool.snap.label",
         tip: "tool.cat.snap.tip",
+        shows_active: false,
         tools: vec![
             tool("snap", "tool.snap.label", "tool.snap.tip", Act::Snap)
                 .active(self.core.arrange_snap),
@@ -607,6 +620,7 @@ impl ChromeCtx<'_> {
         icon: "edit",
         label: "tool.cat.edit.label",
         tip: "tool.cat.edit.tip",
+        shows_active: false,
         tools: vec![
             tool("copy", "tool.copy.label", "tool.copy.tip", Act::Copy).when(sel > 0),
             tool("paste", "tool.paste.label", "tool.paste.tip", Act::Paste)
@@ -672,6 +686,7 @@ impl ChromeCtx<'_> {
         icon: "select",
         label: "tool.select.label",
         tip: "tool.select.tip",
+        shows_active: true,
         tools: vec![
             tool(
                 "box",

@@ -77,6 +77,11 @@ tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF�
 reload = "重新載入語系"
 reload_tip = "開發用：重讀執行檔旁 locales 資料夾的外部翻譯檔"
 
+[menu.profile]
+architectural = "建築CAD模式"
+industrial = "工業CAD模式"
+tip = "介面模式：切換操作習慣與新文件的預設單位，不影響檔案內容"
+
 [menu.visibility]
 hide_selected = "隱藏所選物件"
 show_all = "全部顯示"
@@ -84,6 +89,10 @@ show_all = "全部顯示"
 [msg]
 count = "共 {count} 個物件"
 list_sep = "；"
+
+[msg.profile]
+switched = "已切換為{name}"
+switched_unit_kept = "已切換為{name}，這份文件維持原本的單位（{unit}）"
 
 [msg.lang]
 error_sep = "；"
@@ -111,7 +120,7 @@ sketch_grid = "格點"
 
 [tool.align]
 label = "對齊"
-tip = "對齊所選物體的位置（A），需選兩個以上"
+tip = "對齊所選物體的位置，需選兩個以上"
 
 [tool.angle]
 label = "角度標註"
@@ -153,7 +162,7 @@ label = "草圖"
 tip = "草圖繪製與修改"
 
 [tool.cat.snap]
-tip = "貼齊：把一個面貼到另一個面上（T）"
+tip = "貼齊：把一個面貼到另一個面上"
 
 [tool.cat.transform]
 label = "變換"
@@ -173,15 +182,15 @@ tip = "只保留重疊的部分"
 
 [tool.copy]
 label = "複製"
-tip = "複製選取的物體（{mod}+C）"
+tip = "複製選取的物體"
 
 [tool.duplicate]
 label = "再製"
-tip = "複製一份並直接貼上（{mod}+D）"
+tip = "複製一份並直接貼上"
 
 [tool.select_all]
 label = "全選"
-tip = "選取全部物體（{mod}+A）"
+tip = "選取全部物體"
 
 [tool.cut]
 label = "差集"
@@ -189,7 +198,7 @@ tip = "從目標實體減去來源實體"
 
 [tool.delete]
 label = "刪除"
-tip = "刪除選取的物體（Delete）"
+tip = "刪除選取的物體"
 
 [tool.dim]
 label = "距離標註"
@@ -226,7 +235,7 @@ label = "圓角"
 tip = "先選邊，再設定半徑"
 
 [tool.fit]
-tip = "全部置中（F）"
+tip = "全部置中"
 
 [tool.grid]
 tip = "顯示／隱藏格線（渲染預覽隱藏格線＝全白背景，顯示＝環境天空地板）"
@@ -253,7 +262,7 @@ tip = "材質與顏色"
 
 [tool.measure]
 label = "測量"
-tip = "測量（I）：點兩點量距離與面夾角，圓與圓弧顯示半徑／直徑"
+tip = "測量：點兩點量距離與面夾角，圓與圓弧顯示半徑／直徑"
 
 [tool.mirror]
 label = "鏡射"
@@ -261,16 +270,19 @@ tip = "鏡射：以平面為鏡面複製出相反的一份"
 
 [tool.move]
 label = "移動/旋轉"
-tip = "移動／旋轉（{mod}+T）：箭頭移動、圓鈕旋轉、小方塊在平面上拖曳"
+tip = "移動／旋轉：箭頭移動、圓鈕旋轉、小方塊在平面上拖曳"
 
 [tool.nav_orbit]
 tip = "環繞：用左鍵拖拉旋轉視角（右鍵拖拉隨時可用）"
+label = "環繞"
 
 [tool.nav_pan]
 tip = "平移：用左鍵拖拉移動畫面（中鍵拖拉隨時可用）"
+label = "平移"
 
 [tool.nav_zoom]
 tip = "縮放：用左鍵上下拖拉縮放（滾輪隨時可用）"
+label = "縮放視圖"
 
 [tool.note]
 label = "文字註解"
@@ -278,7 +290,7 @@ tip = "文字註解：在模型指定位置加上引線文字備註"
 
 [tool.paste]
 label = "貼上"
-tip = "貼上（{mod}+V）"
+tip = "貼上"
 
 [tool.pat_circ]
 label = "環狀陣列"
@@ -334,7 +346,7 @@ label = "半徑標註"
 tip = "半徑／直徑標註：點選圓或弧並向外拉出標註線"
 
 [tool.redo]
-tip = "重做（{mod}+Y）"
+tip = "重做"
 
 [tool.revolve]
 label = "旋轉成形"
@@ -342,7 +354,7 @@ tip = "選輪廓後繞軸旋轉成形"
 
 [tool.scale]
 label = "縮放"
-tip = "縮放（S）"
+tip = "縮放"
 
 [tool.screenshot]
 tip = "截圖：選解析度後把 3D 畫面存成 PNG（可超過顯示解析度）"
@@ -376,7 +388,7 @@ label = "薄殼"
 tip = "先選開口面或實體"
 
 [tool.show]
-tip = "顯示所有隱藏的物體（Shift+H）"
+tip = "顯示所有隱藏的物體"
 
 [tool.sk_arc3]
 label = "三點圓弧"
@@ -434,7 +446,7 @@ tip = "智慧縮放：在物體上直接修改長、寬、高（需只選一個�
 
 [tool.snap]
 label = "貼齊"
-tip = "把一個面貼到另一個面上（T）"
+tip = "把一個面貼到另一個面上"
 
 [tool.snapon]
 tip = "貼齊開關：格點與角度吸附（拖拉時按住 Alt 暫停）"
@@ -444,7 +456,7 @@ label = "文字"
 tip = "文字：點平面任意位置定位，建立 3D 拉伸文字"
 
 [tool.undo]
-tip = "復原（{mod}+Z）"
+tip = "復原"
 
 [tool.ungroup]
 label = "解除群組"
@@ -479,30 +491,30 @@ tip = "進入 2D 草圖編輯模式"
 
 [tool.ctx_move]
 label = "移動/旋轉"
-tip = "移動／旋轉（{mod}+T）"
+tip = "移動／旋轉"
 
 [tool.ctx_move_sketch]
-tip = "移動／旋轉草圖（{mod}+T）"
+tip = "移動／旋轉草圖"
 
 [tool.ctx_hide]
 label = "隱藏"
-tip = "隱藏所選物件；用右側「顯示／隱藏」或 Shift+H 顯示全部"
+tip = "隱藏所選物件；按 Shift+H 顯示全部"
 
 [tool.ctx_hide_sketch]
 tip = "隱藏草圖"
 
 [tool.ctx_copy]
 label = "複製"
-tip = "複製一份（{mod}+D）"
+tip = "複製一份"
 
 [tool.ctx_delete]
 label = "刪除"
 
 [tool.ctx_delete_sketch]
-tip = "刪除草圖（Delete）"
+tip = "刪除草圖"
 
 [tool.ctx_delete_body]
-tip = "刪除物體（Delete）"
+tip = "刪除物體"
 
 [tool.ctx_face_sketch]
 label = "面上草圖"
@@ -531,7 +543,7 @@ tip = "縮放：等比或非等比"
 
 [tool.ctx_align]
 label = "對齊"
-tip = "對齊所選物體的位置（A）"
+tip = "對齊所選物體的位置"
 
 [tool.ctx_material]
 label = "材質"
@@ -547,7 +559,7 @@ tip = "把所選物件匯出成 3MF（多物件＋名稱＋顏色，mm），用�
 
 [tool.ctx_snap]
 label = "貼齊"
-tip = "把一個面貼到另一個面上（T）"
+tip = "把一個面貼到另一個面上"
 
 [tool.ctx_union]
 label = "聯集"
@@ -678,6 +690,13 @@ armed_sketch_plane = "草圖：先點要畫圖的面（實體的平面，或點�
 dragging = "移動中：X {x} mm、Y {y} mm（按住 Alt 不吸附格點）"
 box_crossing = "框選：由右往左——碰到的物體都會選取。"
 box_enclosing = "框選：由左往右——只選取完全框住的物體。"
+armed_erase = "點一下或按住拖過要刪除的草圖線或物體"
+armed_paint = "在材質區挑材質或顏色，再點要上色的物體"
+gizmo_need_target = "點選要移動、旋轉或縮放的物體"
+color_need_selection = "先選取要上色的物體"
+idle_arch = "從左側工具列選工具開始，例如矩形 R、推拉面 P。左鍵選取、右鍵拖拉旋轉視角、中鍵平移、滾輪縮放、F1 說明。"
+context_arch = "用下方的情境工具列操作；M 移動、Q 旋轉、S 縮放；直接拖拉物體可沿格面移動。"
+armed_pushpull_arch = "推拉面：點草圖的封閉區域或實體上的平面"
 
 [panel.status]
 on = "開"
@@ -743,6 +762,11 @@ explode_dir = "方向"
 explode_dist = "距離"
 explode_apply = "套用"
 explode_default = "恢復預設"
+
+[panel.profile_hint]
+body = "習慣直接畫、直接推拉的操作方式，可以在這裡切換為建築CAD模式；隨時能切換回來。"
+ok = "知道了"
+title = "可以切換介面模式"
 
 [panel.props]
 summary = "{bore} ・ {depth} ・ {thread}"
@@ -1672,6 +1696,7 @@ clip_missing = "找不到動畫段落：{id}"
 [help.toolbar]
 title = "工具列"
 body = "滑鼠停在上方分類上會展開一排子工具；灰色的工具目前還不能用。"
+body_arch = "常用工具在左側，滑鼠停在圖示上會顯示名稱與快速鍵；「全部工具」展開所有分類，最上方的選單列也找得到每個工具。灰色的工具目前還不能用。"
 
 [help.place]
 title = "放置形體"
@@ -1684,14 +1709,17 @@ body = "左鍵點面、邊、端點或物體；{mod}／Shift 加選；雙擊邊�
 [help.move]
 title = "移動／旋轉"
 body = "直接拖拉物體可沿格面移動（Alt 不吸附）。{mod}+T 或 M 顯示操作把手：箭頭沿軸移動、圓鈕旋轉、小方塊在平面上拖曳；點一下箭頭可輸入精確值，拖拉完直接打數字可修改剛才的值。"
+body_arch = "直接拖拉物體可沿格面移動（Alt 不吸附）。按 M 顯示移動把手：箭頭沿軸移動、小方塊在平面上拖曳；按 Q 顯示旋轉把手。點一下箭頭可輸入精確值，拖拉完直接打數字可修改剛才的值。"
 
 [help.scale]
 title = "縮放"
 body = "按 S 或情境工具列「縮放」，在下方面板選「等比／非等比」並輸入倍率或尺寸。"
+body_arch = "按 S 或左側工具列「縮放」，在下方面板選「等比／非等比」並輸入倍率或尺寸。"
 
 [help.align]
 title = "對齊／貼齊"
 body = "選兩個以上物體按 A：點物體旁的黑點或下方按鈕，沿 X／Y／Z 軸靠邊或置中（滑鼠移上可預覽），點空白處結束。按 T 貼齊：先點要移動物體的面，再點目標物體的面。"
+body_arch = "選兩個以上物體，用選單「工具 → 對齊」：點物體旁的黑點或下方按鈕，沿 X／Y／Z 軸靠邊或置中（滑鼠移上可預覽），點空白處結束。「工具 → 貼齊」：先點要移動物體的面，再點目標物體的面。"
 
 [help.merge]
 title = "合併"
@@ -1708,6 +1736,7 @@ body = "• 基本約束 7 組：重合、水平／垂直、平行／垂直、�
 [help.extrude]
 title = "擠出／旋轉成形"
 body = "點草圖區域或實體平面後按 U（推拉面 P），拖拉箭頭或直接輸入距離，Enter 套用。旋轉成形（V）點輪廓後，點草圖直線或實體的直線邊當軸（或選草圖 X／Y 軸），輸入角度按 Enter。也可以先按工具再點目標。"
+body_arch = "按 P 推拉面，點草圖區域或實體平面，拖拉箭頭或直接輸入距離，Enter 套用；畫完草圖不必先離開就能按 P。旋轉成形在選單「工具」：點輪廓後，點草圖直線或實體的直線邊當軸（或選草圖 X／Y 軸），輸入角度按 Enter。"
 
 [help.modify]
 title = "圓角／倒角／微調／薄殼"
@@ -1720,6 +1749,7 @@ body = "點工具列「文字」後，點實體平面任意位置定位（點擊
 [help.object_tree]
 title = "物件樹下拉與四個功能視窗"
 body = "上方工具列「物件樹」是下拉選單（比照基本形體），四個功能各自獨立視窗、各自有管理樹：\n• 零件庫：每顆零件定義可以展開，列出它所有「零件」（Instance）的位置，點一列就定位並選取那顆。\n• 共用孔：每個共用孔可以展開，列出所有已挖的洞（宿主＋位置），點選定位。\n• 螺紋孔：每個命名螺孔可以展開，列出所有已挖的洞，點選定位。\n• 物件樹與屬性／爆炸圖：同一個視窗，爆炸滑桿在上方，場景物件樹與屬性面板在下半（選物件、顯示／隱藏、改名、改尺寸與材質都在這裡）；下拉裡兩個入口都開這個視窗。\n「零件」就是 Instance 的中文名：同一顆零件定義放很多顆，改定義全部一起變。"
+body_arch = "右側托盤分成屬性、材質、物件樹、零件庫、共用孔、螺紋孔、動畫幾區，點標題展開或收合，可以同時開好幾區；按「»」整個收起。選單「視窗」也能開關各區。\n• 物件樹：選物件、顯示／隱藏、改名；尺寸在「屬性」區修改。\n• 零件庫、共用孔、螺紋孔：上半是定義清單，下半列出用在哪些物體上，點一列就定位並選取。\n同一顆零件定義放很多顆，改定義全部一起變。"
 
 [help.part_library]
 title = "零件庫與「變零件」"
@@ -1756,6 +1786,7 @@ body = "Drawing123D 可讓 AI 代理（例如 Muse、Codex）用指令列工具�
 [help.view]
 title = "視角"
 body = "右鍵拖拉旋轉、中鍵拖拉平移、滾輪縮放；右上角視角方塊；右側直列：平移、環繞、縮放、全部置中、顯示模式、顯示／隱藏、格線、截圖、貼齊開關。截圖先跳解析度對話框（寬高可改、預設目前顯示解析度、常用預設），確認後以所選解析度重新計算 3D 畫面存成 PNG，超過顯示解析度也清晰；截圖不含視角方塊與尺寸文字等介面疊加。"
+body_arch = "右鍵拖拉旋轉、中鍵拖拉平移、滾輪縮放；左側工具列也有環繞、平移、縮放視圖與全部置中；右上角是視角方塊。顯示模式、渲染設定、格線與吸附在選單「檢視」。選單「檔案 → 截圖」先跳解析度對話框，再以所選解析度重新計算 3D 畫面存成 PNG；截圖不含視角方塊與尺寸文字等介面疊加。"
 
 [help.render]
 title = "材質與渲染"
@@ -1775,7 +1806,8 @@ body = "右下角可設定格點吸附（mm）與角度吸附（度）；數值�
 
 [help.shortcuts]
 title = "快速鍵"
-body = "{mod}+Z 復原、{mod}+Y 重做、{mod}+N 開新檔、{mod}+O 開啟、{mod}+S 儲存（加 Shift 另存）、{mod}+E 匯出 STL、{mod}+A 全選、{mod}+G 群組、{mod}+Shift+G 解除群組、{mod}+T／M 移動／旋轉、Delete 刪除、H 隱藏、Shift+H 全部顯示、F 全部置中、S 縮放、A 對齊、I 測量、T 貼齊、U 擠出、V 旋轉成形、P 推拉面、E 圓角、C 倒角、K 微調邊緣、J 薄殼、F1 說明、Esc 取消。"
+body = "{mod}+Z 復原、{mod}+Y 重做、{mod}+N 開新檔、{mod}+O 開啟、{mod}+S 儲存（加 Shift 另存）、{mod}+E 匯出 STL、{mod}+A 全選、{mod}+D 再製、{mod}+G 群組、{mod}+Shift+G 解除群組、{mod}+T／M 移動／旋轉、Delete 刪除、H 隱藏、Shift+H 全部顯示、F 全部置中、S 縮放、A 對齊、I 測量、T 貼齊、U 擠出、V 旋轉成形、P 推拉面、E 圓角、C 倒角、K 微調邊緣、J 薄殼、F1 說明、Esc 取消。"
+body_arch = "空白鍵 選取、L 聚合線、R 矩形、C 圓、A 圓弧、F 偏移、P 推拉面、M 移動、Q 旋轉、S 縮放、E 橡皮擦、B 顏料桶、T 測量、O 環繞、H 平移、Z 縮放視圖、Shift+Z 全部置中、草圖中 D 標尺寸。{mod}+Z 復原、{mod}+Y 重做、{mod}+N 開新檔、{mod}+O 開啟、{mod}+S 儲存（加 Shift 另存）、{mod}+E 匯出 STL、{mod}+A 全選、{mod}+D 再製、{mod}+G 群組、{mod}+Shift+G 解除群組、Delete 刪除、Shift+H 全部顯示、F1 說明、Esc 取消。"
 
 [help.copy_pattern]
 title = "複製與陣列"
@@ -1784,6 +1816,7 @@ body = "{mod}+C 複製、{mod}+V 貼上（每次位移 10 mm）、{mod}+D 再製
 [help.measure]
 title = "測量與標註"
 body = "按 I 或「測量/標註」：點兩點量距離與面夾角（吸附端點、中點、邊線、圓心、面中心與草圖線），圓與圓弧顯示半徑／直徑；結果可釘選為標註。距離、半徑／直徑、角度標註與文字註解會隨專案存檔，點標籤上的 × 刪除；標註固定在世界座標，不會跟著物體移動。"
+body_arch = "按 T 或選單「工具 → 測量/標註」：點兩點量距離與面夾角（吸附端點、中點、邊線、圓心、面中心與草圖線），圓與圓弧顯示半徑／直徑；結果可釘選為標註。標註與文字註解會隨專案存檔，點標籤上的 × 刪除；標註固定在世界座標，不會跟著物體移動。"
 
 [help.smart_scale]
 title = "智慧縮放"
@@ -3177,3 +3210,69 @@ apply = "套用"
 need_select = "請先選取一個實體再套用網格造型"
 mesh_pending = "網格還在計算，請稍候再套用"
 empty = "網格造型結果是空的，未套用"
+
+[tool.key]
+space = "空白鍵"
+with_shortcut = "{tip}（{key}）"
+
+[tool.pointer]
+label = "選取"
+tip = "點選或框選物體；收起目前的工具"
+
+[tool.eraser]
+label = "橡皮擦"
+tip = "點一下或拖過草圖線與物體即可刪除，一筆算一次復原"
+
+[tool.paint]
+label = "顏料桶"
+tip = "先在材質區挑材質或顏色，再點物體上色"
+
+[tool.move_only]
+label = "移動"
+tip = "顯示移動把手：拖箭頭移動，點箭頭輸入距離"
+
+[tool.rotate_only]
+label = "旋轉"
+tip = "顯示旋轉把手：拖圓鈕旋轉"
+
+[tool.all_tools]
+label = "全部工具"
+tip = "展開所有工具的分類面板"
+
+[menu.bar]
+file = "檔案"
+edit = "編輯"
+view = "檢視"
+camera = "相機"
+draw = "繪製"
+tools = "工具"
+window = "視窗"
+help = "說明"
+sub_faces = "面"
+sub_surfaces = "曲面"
+sub_inspect = "檢查"
+sub_render = "渲染設定"
+grid = "格線"
+snap = "格點與角度吸附"
+screenshot = "截圖…"
+explode = "爆炸圖"
+tray = "右側托盤"
+
+[panel.tray]
+title = "托盤"
+collapse = "收合托盤"
+expand = "展開托盤"
+
+[err.erase]
+need_line = "沒有點到線或物體；要刪除草圖，請點它的線"
+
+[err.paint]
+need_solid = "這裡沒有可以上色的物體"
+
+[msg.erase]
+done = "已刪除 {solids} 個物體、{lines} 條草圖線"
+solids = "已刪除 {solids} 個物體"
+lines = "已刪除 {lines} 條草圖線"
+
+[msg.paint]
+loaded = "已沾好材質，點物體上色"

@@ -28,7 +28,7 @@ impl App {
         if let Some(a) = self.input.armed {
             return self.tr_args(
                 "panel.hint.cancel_suffix",
-                &[("prompt", a.prompt(self.i18n()))],
+                &[("prompt", a.prompt(self.profile, self.i18n()))],
             );
         }
         if let Some(h) = self.input.drag_status(self.i18n()) {
@@ -96,8 +96,14 @@ impl App {
             }
             _ => {}
         }
+        let arch = self.profile == crate::UiProfile::Architectural;
         if self.selection().is_empty() {
-            self.tr("panel.hint.idle").into()
+            let key = match (arch, self.gizmo.enabled) {
+                (true, true) => "panel.hint.gizmo_need_target",
+                (true, false) => "panel.hint.idle_arch",
+                _ => "panel.hint.idle",
+            };
+            self.tr(key).into()
         } else if matches!(self.selection().as_slice(), [id] if matches!(self.doc().get(id), Some(SceneNode::Sketch(_))))
         {
             // 選到草圖（未進編輯）就講清楚端點修改在哪，免得只看到智慧縮放。
@@ -105,7 +111,7 @@ impl App {
         } else if self.gizmo.enabled {
             self.tr("panel.hint.gizmo").into()
         } else {
-            self.tr("panel.hint.context").into()
+            self.tr(if arch { "panel.hint.context_arch" } else { "panel.hint.context" }).into()
         }
     }
 

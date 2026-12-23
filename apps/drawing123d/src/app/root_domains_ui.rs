@@ -271,8 +271,8 @@ impl App {
         self.with_matlib_ctx(|c| c.material_library_loaded(result));
     }
 
-    pub(crate) fn apply_library_material(&mut self, id: &str, to_selection: bool) {
-        self.with_matlib_ctx(|c| c.apply_library_material(id, to_selection));
+    pub(crate) fn apply_library_material(&mut self, id: &str, apply_ids: Vec<String>) {
+        self.with_matlib_ctx(|c| c.apply_library_material(id, apply_ids));
     }
 
     pub(crate) fn pick_material_import_files(&mut self) {

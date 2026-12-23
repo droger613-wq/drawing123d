@@ -1,5 +1,6 @@
 //! 草圖與約束指令執行。
 use doc::SceneNode;
+use geom::sketch::entity_id;
 use geom::sketch_auto::auto_constrain;
 use geom::{SketchConstraint, Transform};
 use crate::command::*;
@@ -25,6 +26,9 @@ impl Session {
             Command::RemoveConstraint { .. }
         ) {
             return self.exec_sketch_constraint_add_remove(cmd);
+        }
+        if let Command::Erase { ids, sketch_entities } = cmd {
+            return self.exec_erase(ids, sketch_entities);
         }
         if let Command::AutoConstrain { sketch_id, tolerance } = cmd {
             return self.exec_auto_constrain(&sketch_id, tolerance);
@@ -131,6 +135,42 @@ impl Session {
             }
             _ => unreachable!("exec_sketch 只接受分派給它的指令"),
         }
+    }
+
+    fn exec_erase(
+        &mut self,
+        mut ids: Vec<String>,
+        sketch_entities: Vec<(String, Vec<String>)>,
+    ) -> Result<String, String> {
+        ids.retain(|id| self.doc.get(id).is_some());
+        let prev = self.doc.to_data();
+        let mut lines = 0;
+        for (sketch_id, gone) in sketch_entities {
+            // 整張草圖本來就要刪，不必再逐條擦
+            if ids.contains(&sketch_id) {
+                continue;
+            }
+            let Some(SceneNode::Sketch(sk)) = self.doc.find_mut(&sketch_id) else { continue };
+            let before = sk.entities.len();
+            sk.entities.retain(|e| !gone.iter().any(|g| g == entity_id(e)));
+            if sk.entities.len() == before {
+                continue;
+            }
+            lines += before - sk.entities.len();
+            sk.constraints.retain(|c| !c.entity_ids().iter().any(|e| gone.iter().any(|g| g == e)));
+            sk.face_contours = None;
+            if sk.entities.is_empty() && self.doc.get(&sketch_id).is_some() {
+                ids.push(sketch_id);
+            }
+        }
+        if ids.is_empty() && lines == 0 {
+            return Err("沒有擦到任何東西".into());
+        }
+        self.history.push(&prev);
+        self.doc.remove(&ids);
+        self.selection.retain(|s| !ids.contains(s));
+        self.dirty = true;
+        Ok("已擦除".into())
     }
 
     fn exec_auto_constrain(&mut self, sketch_id: &str, tolerance: f64) -> Result<String, String> {

@@ -1,12 +1,12 @@
 //! 快速鍵與直接打數字：Esc／Enter 分派、草圖點擊結果套用、Gizmo 指令執行。
 
 //! 鍵盤輸入的總分派。判斷順序即優先權：對話框與文字欄位先讓路，
-//! 再 Esc／直接打數字／Enter，最後才是一般快速鍵，避免打字觸發工具。
+//! 再 Esc／直接打數字／Enter，最後才查一般快速鍵表（keymap.rs），避免打字觸發工具。
 use super::context::{ArrangeKind, InputCtx, InputExit, ShortcutStep};
+use super::keymap::{self, KeyAction, KeyState};
 use super::state::LastOp;
 use crate::chrome::Act;
 use crate::gizmo_ctrl::{CustomPivot, GizmoNumericPrompt};
-use crate::measure_ctrl::MeasureMode;
 use crate::sketch_ctrl::{SketchClickAction, SketchTool};
 use doc::SceneNode;
 use egui::{Context, Event, Key};
@@ -78,83 +78,32 @@ impl InputCtx<'_> {
             }
             return ShortcutStep::Done;
         }
-        if mods.command {
-            if pressed(Key::D) && !editing {
-                self.queue(InputExit::RunAct(Act::Duplicate));
-            } else if pressed(Key::Z) && !mods.shift {
-                self.queue(InputExit::RunAct(Act::Undo));
-            } else if pressed(Key::Y) || (pressed(Key::Z) && mods.shift) {
-                self.queue(InputExit::RunAct(Act::Redo));
-            } else if pressed(Key::T) && !editing {
-                self.queue(InputExit::RunAct(Act::ToggleGizmo));
-            } else if pressed(Key::A) && !editing {
-                self.select_all();
-            } else if pressed(Key::G) && !editing {
-                self.queue(InputExit::RunAct(if mods.shift { Act::Ungroup } else { Act::Group }));
-            } else if pressed(Key::S) {
-                self.queue(InputExit::RunAct(if mods.shift { Act::SaveAs } else { Act::Save }));
-            } else if pressed(Key::O) {
-                self.queue(InputExit::RunAct(Act::Open));
-            } else if pressed(Key::N) {
-                self.queue(InputExit::RunAct(Act::NewDoc));
-            } else if pressed(Key::E) {
-                self.queue(InputExit::RunAct(Act::ExportStl));
-            }
-            return ShortcutStep::Done;
-        }
-        if pressed(Key::F) {
-            let now = ctx.input(|i| i.time);
-            self.queue(InputExit::FitAll { now });
-            return ShortcutStep::Done;
-        }
-        // v0.24：草圖模式按 D 切到智慧尺寸。
-        if self.core.sketch.is_some() && !mods.alt && !mods.shift && pressed(Key::D) {
-            self.queue(InputExit::SetSketchTool(SketchTool::Dimension));
-            return ShortcutStep::Done;
-        }
-        if editing || mods.alt {
-            return ShortcutStep::Done;
-        }
-        let has_sel = !self.selection().is_empty();
-        if (pressed(Key::Delete) || pressed(Key::Backspace)) && has_sel {
-            self.queue(InputExit::RunAct(Act::Delete));
-        } else if pressed(Key::H) {
-            if mods.shift {
-                self.queue(InputExit::RunAct(Act::ShowAll));
-            } else if has_sel {
-                self.queue(InputExit::RunAct(Act::Hide));
-            }
-        } else if mods.shift {
-        } else if pressed(Key::M) {
-            self.queue(InputExit::RunAct(Act::ToggleGizmo));
-        } else if pressed(Key::S) {
-            if has_sel {
-                self.queue(InputExit::RunAct(Act::ScaleGizmo));
-            } else {
-                self.queue_set_err(self.tr("err.scale.need_selection").to_owned());
-            }
-        } else if pressed(Key::U) {
-            self.queue(InputExit::RunAct(Act::Extrude));
-        } else if pressed(Key::V) {
-            self.queue(InputExit::RunAct(Act::Revolve));
-        } else if pressed(Key::P) {
-            self.queue(InputExit::RunAct(Act::PushPull));
-        } else if pressed(Key::E) {
-            self.queue(InputExit::RunAct(Act::Fillet));
-        } else if pressed(Key::K) {
-            self.queue(InputExit::RunAct(Act::EdgeTweak));
-        } else if pressed(Key::C) {
-            self.queue(InputExit::RunAct(Act::Chamfer));
-        } else if pressed(Key::J) {
-            self.queue(InputExit::RunAct(Act::Shell));
-        } else if pressed(Key::A) {
-            self.queue(InputExit::RunAct(Act::Align));
-        } else if pressed(Key::I) {
-            self.queue(InputExit::RunAct(Act::Measure(MeasureMode::Measure)));
-        } else if pressed(Key::T) {
-            self.queue(InputExit::RunAct(Act::Snap));
+        let state = KeyState {
+            mods,
+            sketching: self.core.sketch.is_some(),
+            editing,
+            has_selection: !self.selection().is_empty(),
+        };
+        if let Some(action) = keymap::lookup(self.core.profile, &state, pressed) {
+            self.run_key_action(action, ctx);
         }
         ShortcutStep::Done
+    }
+
+    fn run_key_action(&mut self, action: KeyAction, ctx: &Context) {
+        match action {
+            KeyAction::Act(act) => self.queue(InputExit::RunAct(act)),
+            KeyAction::Scale if self.selection().is_empty() => {
+                self.queue_set_err(self.tr("err.scale.need_selection").to_owned());
+            }
+            KeyAction::Scale => self.queue(InputExit::RunAct(Act::ScaleGizmo)),
+            KeyAction::SelectAll => self.select_all(),
+            KeyAction::FitAll => {
+                let now = ctx.input(|i| i.time);
+                self.queue(InputExit::FitAll { now });
+            }
+            KeyAction::SketchTool(tool) => self.queue(InputExit::SetSketchTool(tool)),
+        }
     }
 
     /// Esc 由內而外逐層取消（順序同 V16）。

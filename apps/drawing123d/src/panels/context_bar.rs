@@ -3,6 +3,7 @@
 use super::edge_bar::edge_bar_ui;
 use super::labels::{node_icon, node_label};
 use crate::chrome::{floating_frame, group_separator, Act};
+use crate::input::with_shortcut;
 use crate::{App, SubSelection};
 use doc::SceneNode;
 use egui::{pos2, vec2, Align2, Context, Id, Margin, Order, Rect, Ui};
@@ -607,8 +608,11 @@ impl App {
                                     min_width: m.tile_min_width,
                                     font_size: m.font_size,
                                 };
-                                let r =
-                                    tool_tile(ui, icons, tile).on_hover_text(self.tr(it.tip));
+                                let tip = match it.act {
+                                    Ctx::Run(act) => with_shortcut(self.profile, act, self.tr(it.tip), self.i18n()),
+                                    _ => self.tr(it.tip).to_owned(),
+                                };
+                                let r = tool_tile(ui, icons, tile).on_hover_text(tip);
                                 if r.clicked() {
                                     fired = Some((it.act, r.rect));
                                 }
