@@ -48,6 +48,7 @@ impl App {
             | SketchUiAction::SmartScale
             | SketchUiAction::None => self.sketch_ui_action_view(ctx, ui_act, sid),
             SketchUiAction::AddConstraint(..)
+            | SketchUiAction::AutoConstrain
             | SketchUiAction::RemoveConstraint(..)
             | SketchUiAction::UpdateDimension { .. }
             | SketchUiAction::SetConstraintEnabled { .. }
@@ -115,6 +116,10 @@ impl App {
                     constraint: c,
                 });
             }
+            SketchUiAction::AutoConstrain => self.exec(Command::AutoConstrain {
+                sketch_id: sid,
+                tolerance: geom::sketch_auto::DEFAULT_AUTO_TOLERANCE,
+            }),
             SketchUiAction::RemoveConstraint(id) => {
                 let sid = sid.clone();
                 self.exec(Command::RemoveConstraint {

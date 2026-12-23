@@ -97,11 +97,14 @@ pub fn least_change_solve(entities: &[SketchEntity], constraints: &[SketchConstr
     }
     let driving: Vec<&SketchConstraint> = constraints.iter().filter(|c| c.is_driving()).collect();
     let tol = 1e-9 * model.scale;
+    // 端點相接又相切時，切點整個過程都是那個端點。迭代途中接點會暫時分開，
+    // 逐步用位置判斷會來回換寫法，殘差忽大忽小而解不開。
+    let touches: Vec<Option<PointRef>> = driving.iter().map(|c| joined_touch(c, &driving)).collect();
     let eval = |m: &Model| -> Option<(Vec<SparseRow>, Vec<f64>)> {
         let mut rows = Vec::new();
         let mut res = Vec::new();
-        for c in &driving {
-            for (row, r) in m.constraint_rows(c)? {
+        for (c, touch) in driving.iter().zip(&touches) {
+            for (row, r) in m.rows_touching(c, touch.as_ref())? {
                 rows.push(row);
                 res.push(r);
             }
@@ -163,6 +166,21 @@ pub fn least_change_solve(entities: &[SketchEntity], constraints: &[SketchConstr
         }
     }
     None
+}
+
+/// 相切的兩個圖元若另有重合約束把端點接在一起，回傳那個端點。
+fn joined_touch(c: &SketchConstraint, all: &[&SketchConstraint]) -> Option<PointRef> {
+    let SketchConstraint::Tangent { a, b, .. } = c else { return None };
+    all.iter().find_map(|o| match o {
+        SketchConstraint::Coincident { a: p, b: q, .. }
+            if p.point != EndPoint::Center
+                && q.point != EndPoint::Center
+                && ((&p.entity == a && &q.entity == b) || (&p.entity == b && &q.entity == a)) =>
+        {
+            Some(p.clone())
+        }
+        _ => None,
+    })
 }
 
 /// 部分主元高斯消去解稠密方程組 `a·y = b`（`a` 是 m×m 列主序）。奇異回 `None`。
@@ -415,6 +433,11 @@ impl Model {
     /// 一條約束的列：每個殘差分量一列（稀疏，(參數索引, 偏導)），附目前殘差值。
     /// 參照遺失或型別不合時回 `None`。
     fn constraint_rows(&self, c: &SketchConstraint) -> Option<Vec<(SparseRow, f64)>> {
+        self.rows_touching(c, None)
+    }
+
+    /// 同 `constraint_rows`；`touch` 有給時，相切固定以這個端點為切點。
+    fn rows_touching(&self, c: &SketchConstraint, touch: Option<&PointRef>) -> Option<Vec<(SparseRow, f64)>> {
         use SketchConstraint as C;
         let ents: Vec<String> = match c {
             C::Coincident { a, b, .. } | C::Distance { a, b, .. } => vec![a.entity.clone(), b.entity.clone()],
@@ -428,7 +451,10 @@ impl Model {
             C::Radius { circle, .. } => vec![circle.clone()],
         };
         // 角度、相切的分支（銳角／鈍角、線的哪一側）在目前狀態決定一次，差分時固定。
-        let branch = self.branch(c)?;
+        let mut branch = self.branch(c)?;
+        if let Some(t) = touch {
+            branch.touch = Some(t.clone());
+        }
         let res0 = self.residual(c, &self.x, &branch)?;
         if res0.iter().any(|v| !v.is_finite()) {
             return None;

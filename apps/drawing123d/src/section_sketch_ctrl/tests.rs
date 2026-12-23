@@ -124,10 +124,29 @@ fn creating_enters_the_sketch_and_undoes_in_one_step() {
     let id = app.selection()[0].clone();
     let Some(crate::SceneNode::Sketch(sk)) = app.doc().find(&id) else { panic!("應選取新草圖") };
     assert_eq!(sk.entities.len(), 5);
+    assert_eq!(sk.constraints.len(), 8, "四角重合、兩水平兩垂直");
     app.exec(Command::Undo);
     assert!(app.doc().find(&id).is_none());
     assert!(app.doc().find(&mesh_id).is_some(), "一次復原只移除草圖");
     assert_eq!(app.doc().to_project_json().unwrap(), before);
+}
+
+#[test]
+fn constraints_can_be_left_out_and_added_later_in_the_sketch() {
+    let mut app = App::new();
+    add_mesh(&mut app, "box_hole_40x40x10_d10.stl");
+    let mut h = panel(app);
+    click(&mut h, "剖面重建");
+    click(&mut h, "自動加約束");
+    click(&mut h, "建立草圖");
+    let app = &mut h.state_mut().0;
+    let id = app.selection()[0].clone();
+    let count = |app: &App| app.doc().sketch_constraints(&id).map(<[_]>::len);
+    assert_eq!(count(app), Some(0));
+    app.exec(Command::AutoConstrain { sketch_id: id.clone(), tolerance: 0.05 });
+    assert_eq!(count(app), Some(8));
+    app.exec(Command::Undo);
+    assert_eq!(count(app), Some(0), "一次復原");
 }
 
 #[test]

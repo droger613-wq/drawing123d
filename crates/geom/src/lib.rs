@@ -18,6 +18,7 @@ pub mod msg;
 pub mod recognize;
 pub mod resize;
 pub mod sketch;
+pub mod sketch_auto;
 pub mod sketch_constraints;
 pub mod sketch_diagnosis;
 pub mod view2d;

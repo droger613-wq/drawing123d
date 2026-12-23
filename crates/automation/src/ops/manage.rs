@@ -70,7 +70,7 @@ fn is_create_feature_op(op: &Op) -> bool {
 fn is_sketch_op(op: &Op) -> bool {
     matches!(
         op,
-        Op::AddConstraint { .. } | Op::RemoveConstraint { .. } | Op::UpdateDimension { .. } | Op::SetConstraintEnabled { .. } |
+        Op::AddConstraint { .. } | Op::AutoConstrain { .. } | Op::RemoveConstraint { .. } | Op::UpdateDimension { .. } | Op::SetConstraintEnabled { .. } |
         Op::StretchSketchEdge { .. } | Op::MoveSketchPoint { .. } | Op::SketchSmartScale { .. }
     )
 }
@@ -263,10 +263,11 @@ fn apply_create_feature(session: &mut Session, kernel: &mut Kernel, paths: &Path
         }
         Op::MeshBevel { id, width } => modeling::mesh_bevel(session, kernel, id, *width),
         Op::MeshSubsurf { id, levels } => modeling::mesh_subsurf(session, kernel, id, *levels),
-        Op::MeshSection { id, plane, normal, point, at, to, count, tolerance, spline } => {
+        Op::MeshSection { id, plane, normal, point, at, to, count, tolerance, spline, constrain } => {
             let (plane, normal, point) = (plane.as_deref(), *normal, *point);
-            let (at, to, count, tolerance, spline) = (*at, *to, *count, *tolerance, *spline);
-            let s = section::Section { id, plane, normal, point, at, to, count, tolerance, spline };
+            let (at, to, count, tolerance) = (*at, *to, *count, *tolerance);
+            let (spline, constrain) = (*spline, *constrain);
+            let s = section::Section { id, plane, normal, point, at, to, count, tolerance, spline, constrain };
             section::mesh_section(session, kernel, &s)
         }
         Op::FaceExtrude { id, face, dist, draft_deg, mode } => {
@@ -281,6 +282,7 @@ fn apply_sketch(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: 
         Op::AddConstraint { sketch_id, constraint } => {
             sketch::add_constraint(session, kernel, sketch_id, constraint)
         }
+        Op::AutoConstrain { sketch_id, tolerance } => sketch::auto_constrain(session, kernel, sketch_id, *tolerance),
         Op::RemoveConstraint { sketch_id, constraint_id } => {
             sketch::remove_constraint(session, sketch_id, constraint_id)
         }

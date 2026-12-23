@@ -126,6 +126,8 @@ pub enum SketchUiAction {
     StartRevolve,
     /// 手動加一條約束（工具列依選取組合產生，見 `SketchConstraint::applicable`）。
     AddConstraint(SketchConstraint),
+    /// 自動加上圖形看得出來的約束。
+    AutoConstrain,
     /// 刪除一條約束（點約束清單旁的 ✕）。
     RemoveConstraint(String),
     /// 改驅動尺寸的值（工具列的尺寸欄位；Angle 傳弧度，UI 顯示度）。

@@ -334,6 +334,7 @@ pub const OPS: &[OpDoc] = &[
             p("count", "u32", false, "剖面數 1 到 20，預設 1").default("1"),
             p("tolerance", "f64", false, "擬合容差（mm），預設 0.05；掃描網格約取雜訊的 2 倍").default("0.05"),
             p("spline", "bool", false, "尖角之間的曲線用樣條，不切成多段圓弧").default("false"),
+            p("constrain", "bool", false, "建立時順便加自動約束（同 auto_constrain）；加不上時草圖照常建立").default("false"),
         ],
         example: r#"{"op":"mesh_section","id":"$匯入模型","plane":"xy","at":5,"spline":true}"#,
     },
@@ -357,6 +358,15 @@ pub const OPS: &[OpDoc] = &[
             p("constraint", "object", true, "type 決定欄位：coincident（a、b 為 {entity, point}，point 是 start／end／center）、horizontal／vertical（line）、parallel／perpendicular／tangent／equal（a、b 圖元 id）、point_on_line（point 為 {entity, point}、line）、distance（a、b 為 {entity, point}、value mm）、angle（a、b 圖元 id、value_deg 度 0..=180）、radius（circle、value mm）。distance 可加 axis：aligned（直線距，預設）／horizontal／vertical；distance／angle／radius 可加 reference: true 當參考尺寸（只顯示、不驅動）。圖元 id 用 info 查草圖的 entities；id 可省略（自動產生 c_1、c_2…），enabled 可省略（預設 true）"),
         ],
         example: r#"{"op":"add_constraint","sketch_id":"$草圖","constraint":{"type":"horizontal","line":"e_1"},"as":"約束"}"#,
+    },
+    OpDoc {
+        name: "auto_constrain",
+        summary: "從圖形看出重合、水平／垂直、相切、同心、平行／兩線垂直、等半徑與共線，一次加成約束（id 為 c_auto_N），圖元最多微調容差的 2 倍。樣條與橢圓不支援；超過 150 個圖元或沒有可加的約束時失敗。",
+        params: &[
+            p("sketch_id", "string", true, "草圖（最上層物件）"),
+            p("tolerance", "f64", false, "端點多近才算相接（mm），預設 0.05").default("0.05"),
+        ],
+        example: r#"{"op":"auto_constrain","sketch_id":"$草圖"}"#,
     },
     OpDoc {
         name: "remove_constraint",

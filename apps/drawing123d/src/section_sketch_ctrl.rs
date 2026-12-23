@@ -64,6 +64,8 @@ pub(crate) struct SectionSketch {
     tolerance: f64,
     /// 曲線段用樣條，不用圓弧。
     spline: bool,
+    /// 建立草圖時順便加自動約束。
+    constrain: bool,
     chains: Vec<SectionChain>,
     /// `chains` 是哪個平面與位置切出來的。
     cut_at: Option<(Plane, f64, u32)>,
@@ -102,6 +104,7 @@ impl SectionSketch {
             tilted: Tilted::new((lo + hi) * 0.5),
             tolerance: DEFAULT_SECTION_TOLERANCE,
             spline: false,
+            constrain: true,
             chains: Vec::new(),
             cut_at: None,
             fitted: None,
@@ -166,6 +169,8 @@ impl SectionSketch {
         {
             self.fitted = None;
         }
+        ui.checkbox(&mut self.constrain, i18n.t("panel.mesh.section_constrain"))
+            .on_hover_text(i18n.t("panel.mesh.section_constrain_tip"));
         if self.loft.on {
             self.loft_ui(ui, i18n, unit, width);
             return;
@@ -297,12 +302,13 @@ impl ArrangeCtx<'_> {
             self.set_err(self.core.i18n.t(key).to_owned());
             return false;
         }
+        let constrain = s.constrain.then_some(s.tolerance);
         if s.loft.on {
-            self.exits.push(ArrangeExit::CreateLoftSketches { sketches: s.loft_sketches() });
+            self.exits.push(ArrangeExit::CreateLoftSketches { sketches: s.loft_sketches(), constrain });
             return true;
         }
         let entities = s.fitted.as_ref().map(|f| f.entities.clone()).unwrap_or_default();
-        self.exits.push(ArrangeExit::CreateSketch { t: doc::mat_to_t(s.frame()), entities, now_sec });
+        self.exits.push(ArrangeExit::CreateSketch { t: doc::mat_to_t(s.frame()), entities, constrain, now_sec });
         true
     }
 }

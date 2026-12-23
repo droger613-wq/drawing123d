@@ -157,6 +157,11 @@ impl App {
             name: None,
             entities,
         });
+        self.enter_new_sketch(now_sec);
+    }
+
+    /// 剛建立並選取的草圖直接進入編輯；建立失敗時不動作。
+    pub(crate) fn enter_new_sketch(&mut self, now_sec: f64) {
         if !self.status_err
             && let Some(id) = self.session.selection.first().cloned()
             && matches!(self.session.doc.find(&id), Some(SceneNode::Sketch(_)))
