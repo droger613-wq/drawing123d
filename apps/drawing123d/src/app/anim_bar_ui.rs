@@ -5,6 +5,7 @@
 
 use eframe::egui::{self, Color32, CornerRadius, Margin, RichText, Ui};
 use geom::physics::BodyKind;
+use ui_kit::icons::{Icons, Tile, accent_tile, tool_tile};
 use viewport::gizmo::GizmoMode;
 
 use super::state::App;
@@ -14,6 +15,24 @@ use crate::dock::DockTab;
 
 /// 區段展開有動畫，捲動要求保留幾幀。
 const FOCUS_FRAMES: u8 = 12;
+const ICON_SIZE: f32 = 24.0;
+const LABEL_SIZE: f32 = 12.0;
+/// 圖示按鈕的高度（ui-kit 的圖示＋文字＋邊距）。
+const TILE_HEIGHT: f32 = ICON_SIZE + LABEL_SIZE + 10.0;
+
+/// 動畫工具列共用的上圖示下文字按鈕。
+pub(crate) fn anim_tile<'a>(icon: &'a str, label: &'a str, active: bool, enabled: bool) -> Tile<'a> {
+    Tile {
+        icon,
+        label,
+        caret: false,
+        active,
+        enabled,
+        icon_size: ICON_SIZE,
+        min_width: 50.0,
+        font_size: LABEL_SIZE,
+    }
+}
 
 impl App {
     /// 進入動畫模式（收掉擺放與排列工具）並開啟動畫分頁。
@@ -32,6 +51,10 @@ impl App {
             let msg = self.tr("panel.anim.bar_done_recording").to_owned();
             self.set_err(msg);
             return;
+        }
+        // 單獨的移動／旋轉只在動畫工具列有，回到建模要還原成合併把手
+        if matches!(self.gizmo.mode, GizmoMode::Move | GizmoMode::Rotate) {
+            self.gizmo.mode = GizmoMode::Combined;
         }
         self.anim.mode = false;
         self.anim.open = false;
@@ -93,16 +116,26 @@ impl App {
                     .inner_margin(Margin::symmetric(10, 5)),
             )
             .show(ui, |ui| {
+                let icons = self.chrome.icons(ui.ctx());
+                // 列高先定成圖示按鈕的高度，標籤與下拉選單才會垂直置中
+                let row = ui.spacing().interact_size.y;
+                ui.spacing_mut().interact_size.y = TILE_HEIGHT;
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().interact_size.y = row;
+                    ui.spacing_mut().item_spacing.x = 3.0;
                     self.anim_bar_badge(ui);
-                    self.anim_bar_tools(ui);
+                    self.anim_bar_tools(ui, &icons);
                     ui.separator();
-                    self.anim_bar_record(ui);
+                    self.anim_bar_record(ui, &icons);
                     ui.separator();
-                    self.with_anim_ctrl_ctx(|c| c.anim_transport_ui(ui));
+                    self.with_anim_ctrl_ctx(|c| c.anim_transport_ui(ui, &icons));
+                    ui.separator();
+                    self.anim_bar_section(ui, &icons, AnimSection::Collision);
+                    self.with_anim_ctx(|c| c.anim_stop_tile_ui(ui, &icons));
+                    self.anim_bar_export(ui, &icons);
                     ui.separator();
                     self.anim_bar_clips(ui);
-                    self.anim_bar_done(ui);
+                    self.anim_bar_done(ui, &icons);
                 });
             });
     }
@@ -118,49 +151,85 @@ impl App {
             });
     }
 
-    fn anim_bar_tools(&mut self, ui: &mut Ui) {
-        let moving = self.gizmo.enabled && self.gizmo.mode != GizmoMode::Scale;
-        let label = self.tr("panel.anim.bar_move").to_owned();
-        let resp = ui.add(egui::Button::selectable(moving, label));
-        if resp.clicked() {
-            let ctx = ui.ctx().clone();
-            self.run_act(Act::ToggleGizmo, resp.rect, &ctx);
-        }
-        let sections = [
-            (AnimSection::Path, "panel.anim.bar_path"),
-            (AnimSection::Explode, "panel.anim.bar_explode"),
-            (AnimSection::Physics, "panel.anim.bar_physics"),
-            (AnimSection::Collision, "panel.anim.bar_collision"),
-        ];
-        let free = !self.anim.recording();
-        for (section, key) in sections {
-            let label = self.tr(key).to_owned();
-            if ui.add_enabled(free, egui::Button::new(label)).clicked() {
-                self.anim_focus(section);
-                // 按「物理」同時開啟舞台上的角色選擇列
-                self.anim.physics_brush =
-                    (section == AnimSection::Physics).then_some(BodyKind::Dynamic);
+    fn anim_bar_tools(&mut self, ui: &mut Ui, icons: &Icons) {
+        for (mode, icon, key) in [
+            (GizmoMode::Move, "anim-move", "panel.anim.bar_move"),
+            (GizmoMode::Rotate, "anim-rotate", "panel.anim.bar_rotate"),
+        ] {
+            // 快捷鍵開的是合併把手，移動和旋轉都算開著
+            let on = self.gizmo.enabled && matches!(self.gizmo.mode, m if m == mode || m == GizmoMode::Combined);
+            let resp = tool_tile(ui, icons, anim_tile(icon, self.tr(key), on, true));
+            if resp.clicked() {
+                let ctx = ui.ctx().clone();
+                self.anim_pick_gizmo(mode, resp.rect, &ctx);
             }
+        }
+        for section in [AnimSection::Path, AnimSection::Explode, AnimSection::Physics] {
+            self.anim_bar_section(ui, icons, section);
         }
     }
 
-    /// 錄製中換成停止／取消；平常是開始錄製與接續錄製。
-    fn anim_bar_record(&mut self, ui: &mut Ui) {
-        if !self.anim.recording() {
-            self.with_anim_ctrl_ctx(|c| c.anim_record_buttons_ui(ui));
+    /// 切到單獨的移動或旋轉把手；已經是這一種就關掉。
+    fn anim_pick_gizmo(&mut self, mode: GizmoMode, rect: egui::Rect, ctx: &egui::Context) {
+        let open = self.gizmo.enabled && self.gizmo.mode != GizmoMode::Scale;
+        if open && self.gizmo.mode != mode {
+            self.gizmo.cancel();
+            self.gizmo.mode = mode;
             return;
         }
-        let stop = RichText::new(self.tr("panel.anim.stop")).strong();
-        let cancel = self.tr("panel.anim.cancel").to_owned();
-        if ui.button(stop).clicked() {
-            self.anim_stop_recording();
+        self.run_act(Act::ToggleGizmo, rect, ctx);
+        if self.gizmo.enabled {
+            self.gizmo.mode = mode;
         }
-        if ui.button(cancel).clicked() {
+    }
+
+    /// 開啟右側動畫分頁並捲到該區的按鈕；錄製中不能按。
+    fn anim_bar_section(&mut self, ui: &mut Ui, icons: &Icons, section: AnimSection) {
+        let (icon, key) = match section {
+            AnimSection::Path => ("anim-path", "panel.anim.bar_path"),
+            AnimSection::Explode => ("anim-explode", "panel.anim.bar_explode"),
+            AnimSection::Physics => ("anim-physics", "panel.anim.bar_physics"),
+            AnimSection::Collision => ("anim-check", "panel.anim.bar_collision"),
+        };
+        let free = !self.anim.recording();
+        let mut resp = tool_tile(ui, icons, anim_tile(icon, self.tr(key), false, free));
+        if !free {
+            resp = resp.on_hover_text(self.tr("panel.anim.bar_done_recording"));
+        }
+        if resp.clicked() {
+            self.anim_focus(section);
+            // 按「物理」同時開啟舞台上的角色選擇列
+            self.anim.physics_brush =
+                (section == AnimSection::Physics).then_some(BodyKind::Dynamic);
+        }
+    }
+
+    /// 錄製中換成停止／取消；平常是錄製與接續錄製。
+    fn anim_bar_record(&mut self, ui: &mut Ui, icons: &Icons) {
+        if !self.anim.recording() {
+            self.with_anim_ctrl_ctx(|c| c.anim_record_buttons_ui(ui, icons));
+            return;
+        }
+        let stop = tool_tile(ui, icons, anim_tile("anim-stop", self.tr("panel.anim.stop"), true, true));
+        let cancel = tool_tile(ui, icons, anim_tile("anim-cancel", self.tr("panel.anim.cancel"), false, true));
+        if stop.clicked() {
+            self.anim_stop_recording();
+        } else if cancel.clicked() {
             self.anim_cancel_recording();
         }
     }
 
-    /// 段落選單與匯出。
+    /// 匯出選單。
+    fn anim_bar_export(&mut self, ui: &mut Ui, icons: &Icons) {
+        let free = !self.anim.recording() && !self.doc().anim_clips.is_empty();
+        let label = self.tr("panel.anim.bar_export").to_owned();
+        let resp = tool_tile(ui, icons, anim_tile("anim-export", &label, false, free));
+        if free {
+            egui::Popup::menu(&resp).show(|ui| self.with_anim_ctx(|c| c.anim_export_row(ui)));
+        }
+    }
+
+    /// 段落選單。
     fn anim_bar_clips(&mut self, ui: &mut Ui) {
         let clips: Vec<(String, String)> = self
             .doc()
@@ -191,27 +260,19 @@ impl App {
         if let Some(id) = picked {
             self.with_anim_ctx(|c| c.anim_pick_clip(id));
         }
-        let export = self.tr("panel.anim.bar_export").to_owned();
-        ui.add_enabled_ui(free, |ui| {
-            ui.menu_button(export, |ui| {
-                self.with_anim_ctx(|c| c.anim_export_row(ui));
-            });
-        });
     }
 
-    fn anim_bar_done(&mut self, ui: &mut Ui) {
-        let label = RichText::new(self.tr("panel.anim.bar_done")).strong();
-        let button = egui::Button::new(label.color(Color32::WHITE))
-            .fill(Color32::from_rgb(0x15, 0x80, 0x3D));
-        let tip = self.tr("panel.anim.bar_done_tip").to_owned();
-        let why = self.tr("panel.anim.bar_done_recording").to_owned();
+    fn anim_bar_done(&mut self, ui: &mut Ui, icons: &Icons) {
+        let free = !self.anim.recording();
         ui.separator();
-        if ui
-            .add_enabled(!self.anim.recording(), button)
-            .on_hover_text(tip)
-            .on_disabled_hover_text(why)
-            .clicked()
-        {
+        let tile = anim_tile("anim-done", self.tr("panel.anim.bar_done"), false, free);
+        let tip = self.tr(if free {
+            "panel.anim.bar_done_tip"
+        } else {
+            "panel.anim.bar_done_recording"
+        });
+        let resp = accent_tile(ui, icons, tile, Color32::from_rgb(0x15, 0x80, 0x3D)).on_hover_text(tip);
+        if resp.clicked() {
             self.anim_exit_mode();
         }
     }
@@ -263,6 +324,58 @@ mod tests {
         app.dock_sync();
         assert!(app.gizmo.enabled);
         assert!(app.anim.mode && app.anim.open, "面板與模式都還在");
+    }
+
+    #[test]
+    fn move_and_rotate_are_separate_tools() {
+        let (mut app, _) = app_with_box();
+        act(&mut app, Act::Animation);
+        let ctx = Context::default();
+        app.anim_pick_gizmo(GizmoMode::Move, Rect::NOTHING, &ctx);
+        assert!(app.gizmo.enabled && app.gizmo.mode == GizmoMode::Move);
+        app.anim_pick_gizmo(GizmoMode::Rotate, Rect::NOTHING, &ctx);
+        assert!(app.gizmo.enabled && app.gizmo.mode == GizmoMode::Rotate, "直接換，不先關掉");
+        app.anim_pick_gizmo(GizmoMode::Rotate, Rect::NOTHING, &ctx);
+        assert!(!app.gizmo.enabled, "再按一次關掉");
+        app.anim_pick_gizmo(GizmoMode::Move, Rect::NOTHING, &ctx);
+        app.anim_exit_mode();
+        assert!(app.gizmo.mode == GizmoMode::Combined, "回到建模是合併把手");
+    }
+
+    #[test]
+    fn every_tool_label_stays_on_the_bar() {
+        let (mut app, _) = app_with_box();
+        app.anim_enter_mode();
+        let ctx = Context::default();
+        let input = || egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))),
+            ..Default::default()
+        };
+        let mut frame = || {
+            let mut out = ctx.run_ui(input(), |ui| app.anim_bar_ui(ui));
+            out.textures_delta.clear();
+            out
+        };
+        frame();
+        let out = frame();
+        let rows: Vec<(String, f32)> = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.pos.y)),
+                _ => None,
+            })
+            .collect();
+        let mut tops = Vec::new();
+        for key in [
+            "bar_move", "bar_rotate", "bar_path", "bar_explode", "bar_physics", "record", "record_append", "home",
+            "play", "pause", "loop_once", "bar_collision", "collision_stop", "bar_export", "bar_done",
+        ] {
+            let label = app.tr(&format!("panel.anim.{key}")).to_owned();
+            let row = rows.iter().find(|(t, _)| *t == label);
+            tops.push(row.unwrap_or_else(|| panic!("工具列少了「{label}」")).1);
+        }
+        assert!(tops.iter().all(|y| (y - tops[0]).abs() < 1.0), "1280 寬要排成一列：{tops:?}");
     }
 
     #[test]
