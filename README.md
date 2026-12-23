@@ -209,5 +209,4 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **多剖面放樣**：剖面數上限由 20 提高到 100，CLI `mesh_section` 的 `count` 相同。
 - **當機紀錄**：桌面版把啟動、顯示卡資訊與當機訊息寫進設定資料夾的 `crash_log.txt`（Windows 為 `%LOCALAPPDATA%\Drawing123D\`），只存在本機，不會上傳。
 - **大型掃描檔**：百萬面的網格選取、移動或旋轉時不再讓程式直接關閉。網格大到超過顯示卡單一緩衝區上限時，程式會繼續執行，但該模型不會顯示。
-- **修正**：Windows 匯入上百萬面的掃描檔後，選取並指到模型時程式直接關閉。
 - **修正**：多張剖面放樣時出現「Knots to insert are not all within the domain of the curve」；控制點過多的折線剖面改為沿輪廓均勻取 400 點，尖角會有很小的圓化。
