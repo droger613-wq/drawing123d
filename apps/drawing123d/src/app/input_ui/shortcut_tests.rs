@@ -124,7 +124,7 @@ fn press(s: &mut Scene, ctx: &Context, events: Vec<Event>, modifiers: Modifiers)
     let Scene { app, typing, .. } = s;
     let field = |ui: &mut egui::Ui| {
         let mut text = String::new();
-        ui.add(egui::TextEdit::singleline(&mut text).id(egui::Id::new("shortcut_test_field"))).request_focus();
+        ui.add(egui::TextEdit::singleline(&mut text).id(egui::Id::unique("shortcut_test_field"))).request_focus();
     };
     if *typing {
         ctx.run_ui(RawInput::default(), |ui| field(ui)).textures_delta.clear();

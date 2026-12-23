@@ -12,6 +12,7 @@ mod context;
 mod dim;
 mod drag;
 mod help;
+mod keymap;
 mod overlays;
 mod placement;
 mod revolve_axis;
