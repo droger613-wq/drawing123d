@@ -419,6 +419,7 @@ fn is_sketch_command(cmd: &Command) -> bool {
         Command::AutoConstrain { .. } |
         Command::AddFacePrim { .. } |
         Command::SetSketchEntities { .. } |
+        Command::Erase { .. } |
         Command::AddConstraint { .. } |
         Command::RemoveConstraint { .. } |
         Command::UpdateDimension { .. } |
@@ -451,6 +452,8 @@ fn is_feature_command(cmd: &Command) -> bool {
     )
 }
 
+#[cfg(test)]
+mod erase_tests;
 #[cfg(test)]
 mod smart_scale_tests;
 #[cfg(test)]
