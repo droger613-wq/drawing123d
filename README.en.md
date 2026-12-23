@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.39.65). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.39.70). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -199,3 +199,12 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Section rebuild**: new “Add constraints automatically” option (on by default), undone together with the new sketch.
 - **CLI**: op `auto_constrain`; `mesh_section` accepts `constrain`.
 - **Fixes**: lines and arcs that are both joined and tangent are less likely to fail to solve when a dimension changes.
+
+## 0.39.70 Animation controls and section loft fixes
+
+- **Pick a role, then click parts**: for physics animation, choose a role first (such as fixed or falling), then click parts in the view. Parts are recolored and labeled; press Done or Esc to leave. The list on the right still works.
+- **Clip controls**: stop on contact, simulate again, move earlier/later and delete are now next to the bottom timeline, so there is no need to scroll the right panel.
+- **Reset after a trial run**: a trial run that has not been added to the animation can now be reset, and a banner above the stage shows that you are viewing a trial.
+- **Multi-section loft**: the section limit is raised from 20 to 100, also for `count` in the CLI op `mesh_section`.
+- **Crash log**: the desktop app writes startup, graphics card and crash information to `crash_log.txt` in the settings folder (`%LOCALAPPDATA%\Drawing123D\` on Windows). It stays on your computer and is never uploaded.
+- **Fixes**: lofting many sections no longer fails with “Knots to insert are not all within the domain of the curve”. Polyline sections with too many control points are resampled to 400 evenly spaced points, which rounds sharp corners very slightly.
