@@ -34,5 +34,14 @@ fn world_smart_scale_is_one_undo_and_rejects_bad_input() {
     let t = s.doc.get(&id).unwrap().transform().clone();
     assert_eq!((t.q, t.s), ([0.0, 0.0, 0.0, 1.0], [2.0, 1.0, 1.0]));
     s.execute(Command::Undo).unwrap();
-    assert!(s.doc.nodes == before, "一次復原就要回到原狀");
+    // 復原快照走 JSON，旋轉的四元數來回一次可能差最後一位，所以擺放用容差比、其餘要完全相同
+    let mut undone = s.doc.nodes.clone();
+    assert_eq!(undone.len(), 1);
+    let (was, now) = (before[0].transform().clone(), undone[0].transform().clone());
+    let pairs = was.p.iter().zip(&now.p).chain(was.q.iter().zip(&now.q)).chain(was.s.iter().zip(&now.s));
+    for (a, b) in pairs {
+        assert!((a - b).abs() < 1e-12, "復原後擺放不同：{was:?} → {now:?}");
+    }
+    *undone[0].transform_mut() = was;
+    assert!(undone == before, "一次復原就要回到原狀");
 }
