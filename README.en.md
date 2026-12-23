@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.39.6). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.39.65). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -192,3 +192,10 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Multi-section loft**: cut several section sketches at once and loft them into a solid.
 - **Deviation heat map**: select a mesh and a solid, then open it from the Measure/Annotate toolbar. The solid is colored in four bands by its distance to the original mesh (tolerance is editable, 0.1 mm by default), with the in-tolerance area share and distance figures. Magnitude only, no inside/outside.
 - **Rebuild from section (CLI)**: op `mesh_section` cuts a mesh into sketches (axis or any-angle planes, splines, several sections); `drawing123d-cli query <file> --id <solid> --deviation <mesh> [--tolerance 0.1]` reports how far the solid is from the original mesh.
+
+## 0.39.65 Automatic sketch constraints
+
+- **Auto constrain**: detects coincident, horizontal/vertical, tangent, concentric, parallel/perpendicular, equal-radius and collinear relations and adds them in one step, so the shape holds when you change a dimension. Use “Auto constrain” in the sketch toolbar on any sketch, imported or drawn; unlock unwanted ones in the inferred relations list. Splines and ellipses are not supported, and sketches with more than 150 entities are skipped.
+- **Section rebuild**: new “Add constraints automatically” option (on by default), undone together with the new sketch.
+- **CLI**: op `auto_constrain`; `mesh_section` accepts `constrain`.
+- **Fixes**: lines and arcs that are both joined and tangent are less likely to fail to solve when a dimension changes.
