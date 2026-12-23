@@ -1,4 +1,5 @@
 //! V17 獨立 UI 元件庫與主題系統（參考 SolidCraft ui-kit／theme 分離設計，零 OCCT 依賴）。
+mod anim_icons;
 mod icon_names;
 pub mod icons;
 pub mod material_ui;

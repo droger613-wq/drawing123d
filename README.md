@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.39.65）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.39.70）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -199,3 +199,14 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **剖面重建**：新增「自動加約束」（預設開啟），與建立草圖合成一次復原。
 - **CLI**：op `auto_constrain`；`mesh_section` 可加 `constrain`。
 - **修正**：草圖中端點相接又相切的線與圓弧，改尺寸時較不會解不開。
+
+## 0.39.70 動畫操作＋剖面放樣修正
+
+- **圖示工具列**：動畫模式底部的工具列改為圖示按鈕；「移動」「旋轉」分成兩顆，「碰撞檢查」與「碰到就停」也分開，後者套用在時間軸上選取的片段。
+- **選角色後點零件**：物理動畫可以先選角色（例如固定、會掉落），再到畫面上點零件設定，零件會換色並加上標籤；按「完成」或 Esc 離開。右側清單仍可使用。
+- **片段操作**：「碰到就停」「重新模擬」、前移、後移、刪除移到底部時間軸旁，不用再捲動右側面板。
+- **試跑可以歸位**：還沒加入動畫的試跑也能按「歸位」，舞台上方會標示目前是試跑畫面。
+- **多剖面放樣**：剖面數上限由 20 提高到 100，CLI `mesh_section` 的 `count` 相同。
+- **當機紀錄**：桌面版把啟動、顯示卡資訊與當機訊息寫進設定資料夾的 `crash_log.txt`（Windows 為 `%LOCALAPPDATA%\Drawing123D\`），只存在本機，不會上傳。
+- **大型掃描檔**：百萬面的網格選取、移動或旋轉時不再讓程式直接關閉。網格大到超過顯示卡單一緩衝區上限時，程式會繼續執行，但該模型不會顯示。
+- **修正**：多張剖面放樣時出現「Knots to insert are not all within the domain of the curve」；控制點過多的折線剖面改為沿輪廓均勻取 400 點，尖角會有很小的圓化。

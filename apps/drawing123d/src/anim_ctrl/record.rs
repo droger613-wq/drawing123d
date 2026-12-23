@@ -1,7 +1,7 @@
 //! 錄製：指令檢查、步驟記錄、開始／停止與錄製列。
 
 use super::{AnimCtrlAfter, AnimCtrlCtx, AnimCtrlExit, REC_BAR_ID, RecKind, RecStep, Recorder, anim_rec_instance_for};
-use crate::app::SessionSnapshot;
+use crate::app::{SessionSnapshot, anim_tile};
 use doc::Doc;
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::math::M4;
@@ -10,6 +10,7 @@ use geom::anim::{AnimAction, AnimClip, AnimScene, AnimTarget, PlaySettings, Star
 use glam::{DMat4, DQuat, DVec3};
 use session::Command;
 use ui_kit::LIGHT_CAD;
+use ui_kit::icons::{Icons, tool_tile};
 
 /// 錄下一步操作的預設時長（秒）。
 const STEP_SECONDS: f64 = 1.0;
@@ -361,23 +362,19 @@ impl<'a> AnimCtrlCtx<'a> {
 
     /// 錄製／接續錄製按鈕（底部動畫工具列，入口常駐；
     /// 接續錄製沒選段落時灰顯，理由見 hover 說明）。
-    pub(crate) fn anim_record_buttons_ui(&mut self, ui: &mut Ui) {
-        if ui
-            .button(RichText::new(self.tr("panel.anim.record")).strong())
-            .on_hover_text(self.tr("panel.anim.record_tip"))
-            .clicked()
-        {
-            self.anim_start_recording(false);
-        }
+    pub(crate) fn anim_record_buttons_ui(&mut self, ui: &mut Ui, icons: &Icons) {
+        let record = tool_tile(ui, icons, anim_tile("anim-record", self.tr("panel.anim.record"), false, true))
+            .on_hover_text(self.tr("panel.anim.record_tip"));
         let can_append = self.state.clip.is_some();
-        if ui
-            .add_enabled(
-                can_append,
-                egui::Button::new(self.tr("panel.anim.record_append")),
-            )
-            .on_hover_text(self.tr("panel.anim.record_append_tip"))
-            .clicked()
-        {
+        let append = tool_tile(
+            ui,
+            icons,
+            anim_tile("anim-append", self.tr("panel.anim.record_append"), false, can_append),
+        )
+        .on_hover_text(self.tr("panel.anim.record_append_tip"));
+        if record.clicked() {
+            self.anim_start_recording(false);
+        } else if append.clicked() {
             self.anim_start_recording(true);
         }
     }
