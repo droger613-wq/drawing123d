@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.39.70）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.39.71）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -199,6 +199,11 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **剖面重建**：新增「自動加約束」（預設開啟），與建立草圖合成一次復原。
 - **CLI**：op `auto_constrain`；`mesh_section` 可加 `constrain`。
 - **修正**：草圖中端點相接又相切的線與圓弧，改尺寸時較不會解不開。
+
+## 0.39.71 智慧縮放軸向與旋轉吸附修正
+
+- **智慧縮放照 XYZ 量**：轉過的自由曲面（含自動放樣的實體）與掃描網格，尺寸線與縮放方向改照世界 XYZ，不再跟著物體斜掉；確認後物體方向併入形狀、旋轉角度歸零，外觀不變，一次復原即回到原狀。基本形體、匯入的 STEP、群組與動畫中的物體維持原本的量法。
+- **旋轉一次 1 度**：旋轉吸附預設由 15 度改為 1 度，右下角的角度欄位仍可自訂。
 
 ## 0.39.70 動畫操作＋剖面放樣修正
 
