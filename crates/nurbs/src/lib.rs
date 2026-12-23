@@ -100,6 +100,51 @@ fn dist(a: Vec3, b: Vec3) -> f64 {
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
 }
 
+/// 放樣時各斷面的節點會併在一起，折線斷面合併後超過這個數量就改用同一組參數重新取樣。
+const LOFT_MAX_POINTS: usize = 400;
+
+/// 節點向量換到 0..1，兩端剛好是 0 和 1。
+fn unit_knots(c: &NurbsCurveData) -> Vec<f64> {
+    let (a, b) = (c.knots[0], c.knots[c.knots.len() - 1]);
+    c.knots.iter().map(|k| (k - a) / (b - a)).collect()
+}
+
+/// 所有斷面的節點併起來有幾個不同的值。
+fn merged_knot_count(curves: &[NurbsCurveData]) -> usize {
+    let mut all: Vec<f64> = curves.iter().flat_map(unit_knots).collect();
+    all.sort_by(f64::total_cmp);
+    all.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+    all.len()
+}
+
+/// 折線沿弧長均勻取 `n` 點；封閉折線取完仍然封閉。
+fn resample_polyline(c: &NurbsCurveData, n: usize) -> NurbsCurveData {
+    let mut length = vec![0.0];
+    for w in c.points.windows(2) {
+        length.push(length[length.len() - 1] + dist(w[0], w[1]));
+    }
+    let total = length[length.len() - 1];
+    let mut seg = 0;
+    let points = (0..n)
+        .map(|i| {
+            if i == n - 1 {
+                return c.points[c.points.len() - 1];
+            }
+            let at = total * i as f64 / (n - 1) as f64;
+            while seg + 2 < length.len() && length[seg + 1] < at {
+                seg += 1;
+            }
+            let t = (at - length[seg]) / (length[seg + 1] - length[seg]).max(f64::MIN_POSITIVE);
+            let (p, q) = (c.points[seg], c.points[seg + 1]);
+            [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]
+        })
+        .collect();
+    let mut knots = vec![0.0];
+    knots.extend((0..n).map(|i| i as f64 / (n - 1) as f64));
+    knots.push(1.0);
+    NurbsCurveData { degree: 1, knots, points, weights: vec![1.0; n] }
+}
+
 /// 放樣：依序通過各斷面。斷面方向不一致時，第 k 條會翻轉到和前一條同向；封閉斷面的起點也會轉到和前一條對齊，避免扭轉。
 pub fn loft(sections: &[NurbsCurveData]) -> Result<NurbsSurfaceData, String> {
     if sections.len() < 2 {
@@ -124,10 +169,21 @@ pub fn loft(sections: &[NurbsCurveData]) -> Result<NurbsSurfaceData, String> {
         let oriented = if closed { oriented.aligned_start_to(prev)? } else { oriented };
         aligned.push(oriented);
     }
+    // 剖面草圖轉出的折線每張點數都不同，節點併起來可達數萬個控制點，曲面大到算不動
+    if merged_knot_count(&aligned) > LOFT_MAX_POINTS {
+        for c in aligned.iter_mut().filter(|c| c.degree == 1) {
+            *c = resample_polyline(c, LOFT_MAX_POINTS);
+        }
+    }
     // 斷面次數不同時（例如圓弧二次、多邊形一次）先在 geom 升到同一次數。curvo 內建的升次會讓節點向量
     // 多出一個值，之後的節點排序檢查就失敗（「Knots to insert are not in order」），所以不交給它做
     let max_degree = aligned.iter().map(|s| s.degree).max().unwrap_or(1);
-    let elevated = aligned.iter().map(|s| s.elevated(max_degree)).collect::<Result<Vec<_>, _>>()?;
+    let mut elevated = aligned.iter().map(|s| s.elevated(max_degree)).collect::<Result<Vec<_>, _>>()?;
+    // curvo 會把各斷面的節點向量縮放到同一長度，長度不同時終點可能因捨入差一點點，接著就報
+    // 「Knots to insert are not all within the domain of the curve」。先全部換到 0..1，它就不必縮放
+    for c in &mut elevated {
+        c.knots = unit_knots(c);
+    }
     let degree_v = (sections.len() - 1).min(3);
     let curves = elevated.iter().map(to_curve).collect::<Result<Vec<_>, _>>()?;
     let surface = NurbsSurface3D::<f64>::try_loft(&curves, Some(degree_v)).map_err(|e| format!("放樣失敗：{e}"))?;
@@ -321,6 +377,37 @@ mod tests {
             assert!(ring_radius_at(&s, v_circle, 4.0), "圓的那一端要是半徑 4 的圓");
             assert!(all_z_at(&s, v_tri, 13.0), "三角形的那一端在 z = 13");
         }
+    }
+
+    /// `n` 條直線首尾相接的正多邊形（轉成節點長度為 `n` 的折線）。
+    fn polygon_at(n: usize, z: f64) -> NurbsCurveData {
+        let p = |i: usize| {
+            let a = (i % n) as f64 / n as f64 * std::f64::consts::TAU;
+            [10.0 * a.cos(), 10.0 * a.sin()]
+        };
+        let ents: Vec<_> = (0..n).map(|i| line(p(i), p(i + 1))).collect();
+        at_z(NurbsCurveData::from_profile_entities(&ents).unwrap(), z)
+    }
+
+    #[test]
+    fn loft_sections_whose_knot_scaling_rounds_short() {
+        // 11 × (15 / 11) 在浮點數不等於 15
+        let s = loft(&[polygon_at(11, 0.0), polygon_at(15, 10.0)]).expect("節點長度不同的折線放樣");
+        s.validate().unwrap();
+    }
+
+    #[test]
+    fn loft_limits_points_of_dense_polylines() {
+        let secs: Vec<_> = (0..20).map(|i| polygon_at(301 + i * 37, i as f64)).collect();
+        let s = loft(&secs).expect("密集折線放樣");
+        s.validate().unwrap();
+        assert_eq!(s.count_u as usize, LOFT_MAX_POINTS);
+        let (v0, v1) = s.domain_v();
+        for i in 0..=40 {
+            let q = s.eval(s.domain_u().0 + (s.domain_u().1 - s.domain_u().0) * f64::from(i) / 40.0, v0);
+            assert!(((q[0] * q[0] + q[1] * q[1]).sqrt() - 10.0).abs() < 0.01, "重新取樣後仍貼著原輪廓");
+        }
+        assert!(all_z_at(&s, v1, 19.0));
     }
 
     #[test]
