@@ -105,6 +105,9 @@ impl App {
                 WorkerDone::MeshBoolean { .. } => self.worker_done_mesh_boolean(done),
                 WorkerDone::ImportStep { .. } => self.worker_done_import_step(done),
                 WorkerDone::Import123dx { .. } => self.worker_done_import_123dx(done),
+                WorkerDone::ImportSkp { name, result } => {
+                    self.worker_done_import_skp(&name, result)
+                }
                 WorkerDone::ExportFinished { .. } => self.worker_done_export(ctx, done),
                 #[cfg(target_arch = "wasm32")]
                 WorkerDone::ExportBytes { .. } => self.worker_done_export(ctx, done),

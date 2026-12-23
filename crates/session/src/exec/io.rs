@@ -111,6 +111,7 @@ impl Session {
                     return Err("GLB 裡沒有可匯入的物件".into());
                 }
                 self.history.push(&self.doc.to_data());
+                let format = if import.source_format.is_empty() { "GLB" } else { import.source_format };
                 let mat_ids = self.import_glb_materials(&import);
                 let count = import.items.len();
                 let mut ids: Vec<String> = Vec::with_capacity(count);
@@ -155,7 +156,7 @@ impl Session {
                     format!("；{}", import.warnings.join("；"))
                 };
                 Ok(format!(
-                    "已匯入 GLB（{count} 個物件、{} 個材質）。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」{warn}",
+                    "已匯入 {format}（{count} 個物件、{} 個材質）。這是網格不是實體：要布林運算或匯出 STEP，請按「修改」→「網格轉實體」{warn}",
                     mat_ids.len()
                 ))
             }

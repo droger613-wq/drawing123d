@@ -1,10 +1,11 @@
 [package]
 name = "drawing123d-cli"
-version = "0.40.0"
+version = "0.40.5"
 edition = "2024"
 
 [dependencies]
 automation = { workspace = true }
 clap = { workspace = true }
+pathtrace-gpu = { workspace = true }
 serde_json = { workspace = true }
 ureq = { workspace = true }

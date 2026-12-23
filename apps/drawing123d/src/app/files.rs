@@ -143,7 +143,7 @@ impl App {
 
     /// 統一「匯入…」（0.30.6）：一個選檔對話框，格式下拉選或直接選檔，
     /// 依副檔名自動走既有流程（STL 問單位、STEP 分流一般／組裝、
-    /// .123dx、2D SVG／DXF、GLB）。rfd 不回傳所選 filter，故一律以
+    /// .123dx、2D SVG／DXF、GLB、SketchUp SKP）。rfd 不回傳所選 filter，故一律以
     /// 副檔名判斷；STEP 兩種模式同副檔名，選檔後開分流對話框。
     /// 統一匯入入口：依副檔名分流（STEP 再分一般/組裝），
     /// 舊的個別入口保留，姊妹流程不要只改一邊。
@@ -153,7 +153,7 @@ impl App {
             let Some(path) = rfd::FileDialog::new()
                 .add_filter(
                     self.tr("dialog.filter.all_import").to_owned(),
-                    &["stl", "step", "stp", "123dx", "svg", "dxf", "glb"],
+                    &["stl", "step", "stp", "123dx", "svg", "dxf", "glb", "skp"],
                 )
                 .add_filter(self.tr("dialog.filter.stl").to_owned(), &["stl"])
                 .add_filter(self.tr("dialog.filter.step").to_owned(), &["step", "stp"])
@@ -163,6 +163,7 @@ impl App {
                     &["svg", "dxf"],
                 )
                 .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
+                .add_filter(self.tr("dialog.filter.skp").to_owned(), &["skp"])
                 .pick_file()
             else {
                 return;
@@ -187,7 +188,7 @@ impl App {
             let filters = vec![
                 (
                     self.tr("dialog.filter.all_import").to_owned(),
-                    vec!["stl", "step", "stp", "123dx", "svg", "dxf", "glb"],
+                    vec!["stl", "step", "stp", "123dx", "svg", "dxf", "glb", "skp"],
                 ),
                 (self.tr("dialog.filter.stl").to_owned(), vec!["stl"]),
                 (
@@ -200,6 +201,7 @@ impl App {
                     vec!["svg", "dxf"],
                 ),
                 (self.tr("dialog.filter.glb").to_owned(), vec!["glb"]),
+                (self.tr("dialog.filter.skp").to_owned(), vec!["skp"]),
             ];
             web::pick_file_multi(ctx, filters, |name, bytes| web::WebAction::ImportAny {
                 name,
@@ -249,6 +251,7 @@ impl App {
             }
             Some(ImportKind::Vector2d) => self.apply_import_2d_bytes(file, bytes),
             Some(ImportKind::Glb) => self.apply_import_glb_bytes(&stem, bytes),
+            Some(ImportKind::Skp) => self.apply_import_skp_bytes(&stem, bytes),
             None => {
                 self.set_err(self.tr_args("err.import.unsupported", &[("file", file)]));
             }

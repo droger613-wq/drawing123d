@@ -1,6 +1,6 @@
 [package]
 name = "automation"
-version = "0.40.0"
+version = "0.40.5"
 edition = "2024"
 
 # L5 程式介面層：CLI 與 MCP 共用。不得依賴 egui／wgpu／rfd。
@@ -18,3 +18,7 @@ serde_json = { workspace = true }
 session = { workspace = true }
 sim = { workspace = true }
 viewport = { workspace = true }
+
+[dev-dependencies]
+# 測試用：現場產生 .skp 測試檔，不放二進位檔進 repo
+openskp = { workspace = true }

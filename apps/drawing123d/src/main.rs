@@ -105,6 +105,8 @@ fn native_wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
     crash_log::install();
+    // 擬真算繪（截圖單張、MP4）有 GPU 用 GPU，沒有或失敗退回 CPU
+    pathtrace_gpu::install();
     // 視窗抬頭只留產品名：版本與引擎名稱對使用者是雜訊
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Drawing123D")

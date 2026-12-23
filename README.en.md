@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.40.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.40.5). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -24,9 +24,10 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - 3D text: place at any point on a face, desktop builds scan the full system font folders (Windows Fonts + user fonts, macOS/Linux system and user fonts); custom font files can also be loaded (TTF/OTF/TTC, including on the web)
 - Boolean operations, rectangular/circular/path patterns, mirror, align
 - STL mesh import and mesh-to-solid conversion
-- File menu “Import…” / “Export…”: pick the format in the file dialog dropdown, detected by extension (import STL / STEP as solids or assembly / .123dx / SVG / DXF / GLB; export STL / STEP / 3MF / GLB / offline animation HTML / current view as 2D SVG or DXF)
+- File menu “Import…” / “Export…”: pick the format in the file dialog dropdown, detected by extension (import STL / STEP as solids or assembly / .123dx / SVG / DXF / GLB / SketchUp SKP; export STL / STEP / 3MF / GLB / offline animation HTML / current view as 2D SVG or DXF)
 - Screenshot resolution: choose width and height first (current display size by default, with common presets); the 3D view is re-rendered at that resolution to PNG, sharp even above the display size
 - GLB (glTF 2.0) export and import: meters, Y up, separate named objects with PBR materials (color / metalness / roughness / opacity / clearcoat), ready for three.js; imported PBR materials, textures, and UVs are kept as custom materials (apply them to other objects from the material window) and round-trip losslessly on export
+- SketchUp `.skp` import: reads files saved by SketchUp 3 to 2026 (desktop, web, the CLI `import` op and MCP), turning each group / component placement into its own mesh object named as in SketchUp, with colors, textures and UVs kept as custom materials; hidden groups / components and those on hidden tags are skipped, faces keep their front side only, and lines, text, dimensions and section planes are not imported; above 2000 groups / components the model is merged into a few objects by material, and models above 2 million expanded faces or files above 300 MB are refused. Files are read with [OpenSKP](https://github.com/iamahsanmehmood/openskp) (MIT), which was built by reverse engineering the file format and is not affiliated with Trimble or SketchUp, so a few files may not read completely
 - Export 3MF: the context-bar "Export 3MF" button writes the selected objects as a multi-object 3MF with names and colors (declared in mm) for your slicer (replaces the old 3D-print entry)
 - The context bar shrinks and wraps on narrow screens, so every tool stays visible and tappable in phone portrait
 - Materials and rendering (0.3.0): one-tap General / Render preview / Wireframe switching in the status bar; render preview has PBR materials (metalness / roughness / clearcoat), procedural environment lighting (Studio / Outdoor / Indoor), shadows with ground contact shadow, ambient occlusion (SSAO, toggleable), and exposure control; textured materials now render for real — built-in wood / brushed metal / leather / stone, custom texture upload (PNG / JPEG), GLB-imported textures and UVs shown directly, and triplanar projection for CAD faces without UVs; custom material metalness / roughness / clearcoat / texture scale are editable in the material window and update every applied object
@@ -140,6 +141,7 @@ The version in the path changes when you upgrade, so recreate the shortcut then.
 - This project: [Apache License 2.0](LICENSE)
 - Open CASCADE Technology: LGPL 2.1 with OCCT exception
 - cadrum (Rust bindings for OCCT, with local modifications): MIT
+- OpenSKP (SketchUp .skp reader): MIT
 - Source Han Sans TC subset: SIL Open Font License 1.1
 - All third-party notices: [packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md)
 
@@ -153,7 +155,7 @@ Drawing123D is led by Droger, with implementation assistance from Claude, Gemini
 
 ## 0.36.0 CPU realistic rendering and MP4 export
 
-Animation clips can be rendered frame by frame with CPU path tracing (BVH, shadows, reflection bounces, ACES) and exported as MP4 video: the "Export MP4 (CPU realistic)" button in the animation panel (clip, frame rate, size, samples; background rendering with cancel on desktop), or via CLI `drawing123d-cli frames <file> --clip <clip> --out <folder> --format mp4 --engine cpu --spp 16`. `--format png --engine cpu` writes path-traced PNG frames. A single image can also be CPU-rendered: in the screenshot dialog choose "Single-image CPU realistic render (PNG)" and set size/samples (background on desktop), or CLI `drawing123d-cli snapshot <file> --out <png> --engine cpu --spp 16` (MCP `snapshot` mirrors `engine`/`spp`). GPU render preview remains the interactive path. MP4 uses Motion JPEG packaging (all keyframes), playable in VLC/ffmpeg, larger than H.264.
+Animation clips can be rendered frame by frame with CPU path tracing (BVH, shadows, reflection bounces, ACES) and exported as MP4 video: the "Export MP4 (CPU realistic)" button in the animation panel (clip, frame rate, size, samples; background rendering with cancel on desktop), or via CLI `drawing123d-cli frames <file> --clip <clip> --out <folder> --format mp4 --engine cpu --spp 16`. `--format png --engine cpu` writes path-traced PNG frames. A single image can also be CPU-rendered: in the screenshot dialog choose "Single-image CPU realistic render (PNG)" and set size/samples (background on desktop), or CLI `drawing123d-cli snapshot <file> --out <png> --engine cpu --spp 16` (MCP `snapshot` mirrors `engine`/`spp`). Realistic rendering picks its engine automatically: desktop and CLI use the GPU (wgpu compute shader) when one is available and fall back to multithreaded CPU otherwise; `--engine auto|gpu|cpu` chooses explicitly (`gpu` fails instead of falling back; the result JSON's `engine_used` says which ran). The web version uses the CPU. GPU render preview remains the interactive path. MP4 uses Motion JPEG packaging (all keyframes), playable in VLC/ffmpeg, larger than H.264.
 
 ## 0.37.0 Analysis trio
 
@@ -213,6 +215,13 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Push/Pull (P)**: pull a closed sketch region directly, without leaving the sketch after drawing a rectangle.
 - **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
 - **Not done yet**: stage three of Architectural CAD mode has not started.
+
+## 0.40.5 SketchUp import + faster realistic rendering
+
+- **SketchUp `.skp` import**: “Import…” opens files saved by SketchUp 3 to 2026. Each group / component placement becomes its own mesh object named as in SketchUp, with colors, textures and UVs kept as custom materials; hidden groups / components and those on hidden tags are skipped, faces keep their front side only, and lines, text, dimensions and section planes are not imported. Above 2000 groups / components the model is merged into a few objects by material; models above 2 million expanded faces or files above 300 MB are refused. The CLI `import` op and MCP do the same. Files are read with OpenSKP (MIT, reverse engineered, not affiliated with Trimble or SketchUp).
+- **Multithreaded CPU realistic rendering**: single realistic images, MP4 and frames use every CPU core, with results bit-identical to the single-threaded renderer.
+- **GPU realistic rendering (prototype)**: uses the GPU (wgpu compute shader) automatically when one is available and falls back to multithreaded CPU otherwise; the CLI and MCP take `--engine auto|gpu|cpu`, and the result JSON's `engine_used` says which ran. The web version keeps using the CPU.
+- **Still to test on real hardware**: real SketchUp files, and GPU rendering on a Windows PC with a dedicated graphics card.
 
 ## 0.39.72 Movable Mesh to Solid panel
 

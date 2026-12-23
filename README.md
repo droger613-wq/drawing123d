@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.40.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.40.5）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -24,9 +24,10 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 - 3D 文字：點面任意位置放置，桌面版全掃系統字型資料夾（Windows Fonts＋使用者字型、macOS／Linux 系統與使用者字型），也可載入自訂字型檔（TTF／OTF／TTC，含網頁版）
 - 布林運算、矩形／環狀／路徑陣列、鏡射、對齊
 - STL 網格匯入與網格轉實體
-- 檔案選單「匯入…／匯出…」：格式在檔案對話框下拉選、依副檔名自動判斷（匯入 STL／STEP 一般或組裝／.123dx／SVG／DXF／GLB；匯出 STL／STEP／3MF／GLB／離線動畫 HTML／目前視圖 2D SVG、DXF）
+- 檔案選單「匯入…／匯出…」：格式在檔案對話框下拉選、依副檔名自動判斷（匯入 STL／STEP 一般或組裝／.123dx／SVG／DXF／GLB／SketchUp SKP；匯出 STL／STEP／3MF／GLB／離線動畫 HTML／目前視圖 2D SVG、DXF）
 - 截圖解析度：點截圖先選寬高（預設目前顯示、常用預設），以所選解析度重新計算 3D 畫面存 PNG，超過顯示解析度也清晰
 - GLB（glTF 2.0）匯出匯入：公尺、Y 朝上、每物件獨立帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），可直接載入 three.js；匯入的 PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出無損往返
+- SketchUp `.skp` 匯入：讀 SketchUp 3 到 2026 存的檔案（桌面版、網頁版、指令列 `import` 操作與 MCP 都可用），每個群組／元件擺放各成一個網格物件、名稱沿用 SketchUp，顏色、貼圖與 UV 保留為自訂材質；隱藏的群組／元件和隱藏標記上的不匯入，面只取正面，線條、文字、尺寸與剖面不匯入；群組／元件超過 2000 個時改依材質合併成少數物件，展開後超過 200 萬個面或檔案超過 300 MB 會拒絕。讀檔用 [OpenSKP](https://github.com/iamahsanmehmood/openskp)（MIT），它是依檔案格式逆向工程做出來的，與 Trimble／SketchUp 沒有關係，少數檔案可能讀不完整
 - 匯出 3MF：情境列「匯出 3MF」把所選物件匯出成多物件＋名稱＋顏色的 3MF（mm 宣告），用切片軟體開啟列印（取代舊的 3D 列印入口）
 - 情境列窄寬自動縮小＋換行：手機直式所有工具都看得到、點得到
 - 材質與渲染（0.3.0）：狀態列「一般／渲染預覽／線框」一鍵切換；渲染預覽有 PBR 材質（金屬度／粗糙度／清漆）、程序環境光（工作室／戶外／室內）、陰影與地面接觸陰影、環境遮蔽（SSAO，可開關）、曝光調整；貼圖材質正式渲染——內建木紋／拉絲金屬／皮革／石材、可上傳自訂貼圖（PNG／JPEG）、GLB 匯入的貼圖與 UV 直接顯示，無 UV 的 CAD 面用 triplanar 三向投影；自訂材質可在材質窗調整金屬度／粗糙度／清漆／貼圖比例，改定義全部已套用物件一起變
@@ -140,6 +141,7 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - 本專案：[Apache License 2.0](LICENSE)
 - Open CASCADE Technology：LGPL 2.1 加 OCCT 例外條款
 - cadrum（OCCT 的 Rust 封裝，內含修改版）：MIT
+- OpenSKP（SketchUp .skp 讀取）：MIT
 - 思源黑體子集：SIL Open Font License 1.1
 - 全部第三方套件：[packaging/THIRD_PARTY_NOTICES.md](packaging/THIRD_PARTY_NOTICES.md)
 
@@ -153,7 +155,7 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 
 ## 0.36.0 CPU 擬真算繪與 MP4 匯出
 
-動畫可逐格以 CPU 路徑追蹤算繪（BVH、陰影、反射反彈、ACES）並匯出 MP4 影片：動畫面板「匯出 MP4（CPU 擬真）」按鈕（選段落、幀率、尺寸、取樣數，桌面背景算繪可取消），或 CLI `drawing123d-cli frames <file> --clip <段落> --out <資料夾> --format mp4 --engine cpu --spp 16`；`--format png --engine cpu` 則輸出擬真 PNG 連續圖。單張圖也可以 CPU 擬真渲染：截圖對話框按「單張圖 CPU 擬真渲染（PNG）」選尺寸與取樣數（桌面背景算繪），或 CLI `drawing123d-cli snapshot <file> --out <png> --engine cpu --spp 16`（MCP `snapshot` 同步 `engine`／`spp`）。GPU 渲染預覽維持即時互動出圖。MP4 為 Motion JPEG 封裝（全關鍵格），VLC／ffmpeg 可播，檔案較 H.264 大。
+動畫可逐格以 CPU 路徑追蹤算繪（BVH、陰影、反射反彈、ACES）並匯出 MP4 影片：動畫面板「匯出 MP4（CPU 擬真）」按鈕（選段落、幀率、尺寸、取樣數，桌面背景算繪可取消），或 CLI `drawing123d-cli frames <file> --clip <段落> --out <資料夾> --format mp4 --engine cpu --spp 16`；`--format png --engine cpu` 則輸出擬真 PNG 連續圖。單張圖也可以 CPU 擬真渲染：截圖對話框按「單張圖 CPU 擬真渲染（PNG）」選尺寸與取樣數（桌面背景算繪），或 CLI `drawing123d-cli snapshot <file> --out <png> --engine cpu --spp 16`（MCP `snapshot` 同步 `engine`／`spp`）。擬真算繪自動選引擎：桌面與 CLI 有 GPU 就用 GPU（wgpu compute shader），沒有或失敗改用多執行緒 CPU；`--engine auto|gpu|cpu` 可手動指定（`gpu` 不可用時直接報錯，不改用 CPU；結果 JSON 的 `engine_used` 寫實際用哪個）。網頁版用 CPU。GPU 渲染預覽維持即時互動出圖。MP4 為 Motion JPEG 封裝（全關鍵格），VLC／ffmpeg 可播，檔案較 H.264 大。
 
 ## 0.37.0 分析三項
 
@@ -213,6 +215,13 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.40.5 SketchUp 匯入＋擬真算繪加速
+
+- **匯入 SketchUp `.skp`**：「匯入…」可直接選 SketchUp 3 到 2026 存的檔案。每個群組／元件擺放各成一個網格物件，名稱沿用 SketchUp，顏色、貼圖與 UV 保留為自訂材質；隱藏的群組／元件和隱藏標記上的不匯入，面只取正面，線條、文字、尺寸與剖面不匯入。群組／元件超過 2000 個時改依材質合併成少數物件，展開後超過 200 萬個面或檔案超過 300 MB 會拒絕。指令列 `import` 操作與 MCP 同步。讀檔用 OpenSKP（MIT，逆向工程，與 Trimble／SketchUp 無關）。
+- **CPU 擬真算繪多執行緒**：單張擬真圖、MP4 與連續圖用全部 CPU 核心算，結果與單執行緒逐位元相同。
+- **GPU 擬真算繪（原型）**：有 GPU 時自動用 GPU（wgpu compute shader）算，沒有或失敗才退回多執行緒 CPU；指令列與 MCP 可用 `--engine auto|gpu|cpu` 指定，結果 JSON 的 `engine_used` 說明實際用了哪個。網頁版維持 CPU。
+- **還要實測**：真實 SketchUp 檔、有獨立顯卡的 Windows 電腦上的 GPU 算繪。
 
 ## 0.39.72 網格轉實體面板可移動
 

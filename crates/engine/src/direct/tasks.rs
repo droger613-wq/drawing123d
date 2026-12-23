@@ -50,6 +50,11 @@ pub enum WorkerTask {
         base: String,
         bytes: Vec<u8>,
     },
+    /// SketchUp .skp（OpenSKP 轉 GLB 再解析）；大檔要幾秒，放背景。
+    ImportSkp {
+        name: String,
+        bytes: Vec<u8>,
+    },
     Export2dView {
         path: PathBuf,
         dxf: bool,
@@ -148,6 +153,10 @@ pub enum WorkerDone {
     Import123dx {
         file: String,
         result: Result<Imported123dx, String>,
+    },
+    ImportSkp {
+        name: String,
+        result: Result<geom::glb::GlbImport, String>,
     },
     ExportFinished {
         message: Result<String, String>,

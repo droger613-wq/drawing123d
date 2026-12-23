@@ -37,6 +37,7 @@ mod root_domains_ui;
 mod render;
 mod resize_commit;
 mod settings;
+mod skp_import;
 mod sketch_toolbar;
 mod anim_output_state;
 mod snap_state;

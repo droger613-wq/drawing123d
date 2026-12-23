@@ -40,7 +40,7 @@ flags; add the global `--json` flag anywhere for machine-readable output):
 | `model <file> --id <id> --op decimate\|shell\|bevel\|subsurf` | Mesh modeling (0.38.0): QEM decimate (`--target-faces` or `--ratio`), shell (`--thickness`, `--open-top`), bevel (`--width`), Loop subsurf (`--levels` 1-3); writes back to the same object as a mesh; one of `--out`/`--in-place`/`--dry-run`. Same via ops `mesh_decimate`/`mesh_shell`/`mesh_bevel`/`mesh_subsurf`. Physics panel is gravity+bounce only (duration s, gravity % may exceed 100, restitution, ground toggle+height, optional bounce direction+speed) |
 | `ops [name] [--detail]` | List all ops, or print one op's parameters and example |
 | `export <file> --out <file>` | STEP/STL/3MF/GLB for solids, SVG/DXF projection (`--view`, `--unit`, `--id`, `--force`); 3MF is multi-object with names/colors in mm, GLB is meters Y-up with names and PBR materials (both reject non-mm `--unit`); `--clip <id\|name\|all>` (repeatable) adds animation clips to a GLB, and `.html` writes one offline player file (all clips unless `--clip` picks some; `--lang zh-TW\|en`) |
-| `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style; `--engine cpu --spp N` for CPU path-traced realistic single PNG) |
+| `snapshot <file> --out <png>` | Render a PNG without a GPU (`--view` default `iso`, `--size 800x600`; `--render` for render-preview style; `--engine auto|gpu|cpu --spp N` for path-traced realistic single PNG; auto uses the GPU when available, else multithreaded CPU; result JSON `engine_used` says which ran) |
 | `frames <file> --clip <id\|name> --out <dir>` | Render an animation clip as numbered PNG frames without a GPU (`--fps` default 30, also `29.97` or `30000/1001`; `--size` default 1280x720; `--view`, `--render`); writes `frame_0001.png`… and `frames.json`, keeps the camera fixed for the whole clip, resumes a matching earlier run and puts different settings in `<dir>-2`; `--force` redoes the folder; `--sequence` (with `--clip all`) merges all clips in list order into one sequential clip, skipping empty 0-second clips |
 | `material <action>` | Personal material library, the same file the desktop app's “My Materials” uses (`--lib <file>` to use another): `list`; `check <files..>` (slot per image, suggested name, resolution advice, writes nothing to the library; `--preview p.png [--shape sphere|cube] [--force]` also renders the assembled material on a sphere or cube, like the desktop import preview); `import <files..>` (PNG/JPG, PBR zip, GLB; `--name`, `--size keep\|512\|1024\|2048` default = advice, `--scale <mm>`, `--slot file=slot`); `remove <id\|name>`; `export --out x.d123mat`; `merge <x.d123mat>`; `apply <file> --material <id\|name> --id <obj>...` with `--out` or `--in-place` (material is stored in the project); `add-from-file <file> --material <id\|name>` |
 
@@ -142,6 +142,19 @@ optional; nearest midpoint).
   {"op": "fillet", "id": "$box", "edges": "vertical_edges", "r": 2}
 ]
 ```
+
+## Importing files
+
+Op `import` (`{"op":"import","path":"house.skp","as":"house"}`) reads STL,
+STEP, `.123dx`, SVG, DXF, GLB and SketchUp `.skp` (SketchUp 3–2026), with the
+format taken from the extension. A `.skp` becomes one mesh object per visible
+group / component placement, named as in SketchUp, with colors, textures and
+UVs kept as custom materials; hidden placements and hidden tags are skipped,
+faces keep their front side only, and lines / text / dimensions are not
+imported. Above 2000 placements the model is merged into a few objects by
+material; above 2 million expanded faces or 300 MB it is refused. `unit` is
+only for STL. Imported meshes are not solids: run `convert_mesh` before
+booleans or STEP export.
 
 ## Materials from the personal library
 
@@ -403,7 +416,7 @@ the closest one and adapt:
 `run` 執行 JSON ops 陣列（`--out`／`--in-place`／`--dry-run` 三選一）、
 `info` 列物件、`query` 量尺寸體積與面邊、`lint` 幾何檢查（薄壁／干涉／小特徵／水密，只報告不阻擋，error 級結束碼非 0、`--strict` 時 warning 也非 0，門檻可覆寫、0 停用）、`ops` 查操作目錄、
 `export` 輸出 STEP／STL／3MF（多物件＋名稱＋顏色，mm）／GLB（公尺 Y 朝上，名稱＋PBR 材質；`--clip` 加動畫段落）／離線 HTML 動畫播放檔（`--lang zh-TW|en`、`--style normal|render` 一般模式格線＋邊線／渲染樣式，預設 render）／SVG／DXF、`snapshot` 產 PNG（`--render` 為渲染預覽風格：PBR 材質＋環境背景、無邊線）、`mcp [--root DIR]` 是 MCP server（stdio，9 個 tool 鏡射子命令，路徑限制在 root 內，snapshot 回 PNG 圖）、`material` 管理個人材質庫（與桌面版「我的材質」同一個檔案：list／check 匯入前檢查貼圖用途與解析度建議（--preview 另存球或方塊的預覽圖）／import 匯入 JPG、PNG、PBR zip、GLB／remove／export 成 .d123mat／merge／apply 套用到專案物件並隨專案存檔／add-from-file 把專案材質加回材質庫；MCP 不提供，因為沙箱碰不到設定資料夾）。寫 ops 前先
-`ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。流程固定為
+`ops --detail` 查參數、預設值與範例，不要憑記憶猜欄位。`import` 操作也收 SketchUp `.skp`（SketchUp 3–2026）：每個群組／元件擺放一個網格物件，名稱、顏色、貼圖保留，隱藏的不匯入，只取正面，超過 2000 個擺放改依材質合併；要布林或匯出 STEP 先 `convert_mesh`。流程固定為
 `new` → 寫 ops → `run --dry-run` 試跑 → `run --out` 正式執行 →
 `info`／`query`／`snapshot` 驗證，並跑 `lint`：error 級必須修、warning 級須向使用者報告。數值永遠是 mm、角度是度、Z 朝上；
 基本實體原點依形狀不同（box XY 置中底面 z=0 等）。新建物件用
@@ -443,4 +456,4 @@ the closest one and adapt:
 
 `drawing123d-cli update --check` reports the current and latest released versions (`update_available`, `release_url`) without downloading anything.
 
-- frames: `--format mp4` exports MP4 video; `--engine cpu --spp N` uses CPU path-traced realistic rendering (0.36.0).
+- frames: `--format mp4` exports MP4 video (engine defaults to `auto`: GPU path tracing when available, else CPU); `--engine auto|gpu|cpu --spp N` picks path-traced realistic rendering, `gpu` fails instead of falling back.

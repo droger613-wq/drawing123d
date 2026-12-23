@@ -9,6 +9,7 @@ members = [
   "crates/session",
   "crates/sim",
   "crates/automation",
+  "crates/pathtrace-gpu",
   "crates/viewport",
   "crates/viewport-gpu",
   "crates/viewport-egui",
@@ -22,7 +23,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.40.0"
+version = "0.40.5"
 edition = "2024"
 
 [workspace.dependencies]
@@ -34,6 +35,9 @@ manifold-rust = "0.19.6"
 eframe = "0.38.0"
 egui = "0.38.0"
 egui-wgpu = "0.38.0"
+# 與 egui-wgpu 0.38 同一版（它綁 wgpu ^30）
+wgpu = "30.0.2"
+pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
 rfd = "0.18.0"
 ttf-parser = "0.25.1"
@@ -41,6 +45,9 @@ miniz_oxide = "0.8.9"
 png = "0.18"
 # 貼圖解碼（0.3 階段 C，D-R6）：只開 png/jpeg，WASM 相容
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# SketchUp .skp 匯入：MIT、純 Rust、零依賴（含 wasm32）。釘死版號：
+# 同名 crate 的 0.1–0.5 是另一個 GPL-3.0 專案，升版前要重查授權。
+openskp = "=1.11.0"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 i18n = { path = "crates/i18n" }
 curvo = "=0.3.3"
@@ -56,6 +63,7 @@ doc = { path = "crates/doc" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
 automation = { path = "crates/automation" }
+pathtrace-gpu = { path = "crates/pathtrace-gpu" }
 viewport = { path = "crates/viewport" }
 viewport-gpu = { path = "crates/viewport-gpu" }
 viewport-egui = { path = "crates/viewport-egui" }

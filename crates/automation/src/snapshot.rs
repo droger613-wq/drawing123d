@@ -1,7 +1,7 @@
 //! `snapshot`：不需要顯示卡，把文件的目前視角畫成 PNG。
 
 use crate::args::SnapshotArgs;
-use crate::pathtrace::render_pathtraced;
+use crate::render_engine::{EngineChoice, RealEngine, engine_arg, render_real_api};
 use crate::raster::{render, Scene, TriMat};
 use crate::views::view;
 use crate::{project, Api, ApiError, Code};
@@ -48,11 +48,9 @@ impl Api {
                 return Err(ApiError::new(Code::NotFound, format!("找不到物件：{id}")));
             }
         }
-        let engine = a.engine.as_deref().unwrap_or("raster");
-        if !matches!(engine, "raster" | "cpu") {
-            return Err(ApiError::new(Code::Usage, "不認得的算繪引擎").with_hint("可用 raster 或 cpu"));
-        }
-        let cpu = engine == "cpu";
+        let (engine, choice) = engine_arg(a.engine.as_deref(), "raster")?;
+        let real = match choice { EngineChoice::Real(e) => Some(e), EngineChoice::Raster => None };
+        let cpu = real.is_some();
         let spp = a.spp.unwrap_or(16).clamp(1, 256);
         let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: a.render || cpu };
         let mut objects = 0usize;
@@ -69,10 +67,12 @@ impl Api {
             push_sketch(&mut scene, s);
         }
 
-        let rgba = if cpu {
-            render_pathtraced(&scene, dir, up, width, height, None, spp)
-        } else {
-            render(&scene, dir, up, width, height)
+        let (rgba, used, fallback) = match real {
+            Some(e) => {
+                let r = render_real_api(&scene, dir, up, width, height, None, spp, e)?;
+                (r.rgba, r.used, r.fallback)
+            }
+            None => (render(&scene, dir, up, width, height), "raster", None),
         };
         let png = encode_png(&rgba, width, height)?;
         if let Some(path) = &out_path {
@@ -87,6 +87,8 @@ impl Api {
             "explode_percent": session.doc.explode_percent,
             "render": a.render || cpu,
             "engine": engine,
+            "engine_used": used,
+            "gpu_fallback": fallback,
             "spp": if cpu { Some(spp) } else { None },
         });
         Ok((result, png))
@@ -102,7 +104,7 @@ pub struct StillOptions {
     pub up: [f64; 3],
 }
 
-/// 把目前文件姿態用 CPU 路徑追蹤算繪成單張 PNG，不需要先存檔。
+/// 把目前文件姿態用路徑追蹤算繪成單張 PNG（有 GPU 用 GPU，否則 CPU），不需要先存檔。
 pub fn render_png_doc<K: GeometryKernel>(
     doc: &Doc,
     kernel: &mut K,
@@ -123,7 +125,7 @@ pub fn render_png_doc<K: GeometryKernel>(
     if scene.triangles.is_empty() {
         return Err(ApiError::new(Code::Usage, "沒有可見的物件可以畫"));
     }
-    let rgba = render_pathtraced(
+    let r = render_real_api(
         &scene,
         opts.dir,
         opts.up,
@@ -131,8 +133,9 @@ pub fn render_png_doc<K: GeometryKernel>(
         opts.height,
         None,
         opts.spp.clamp(1, 256),
-    );
-    encode_png(&rgba, opts.width, opts.height)
+        RealEngine::Auto,
+    )?;
+    encode_png(&r.rgba, opts.width, opts.height)
 }
 
 /// 實體的三角形（與邊線，渲染模式不畫）加進場景，位置套 `f.world`。
@@ -291,7 +294,30 @@ mod tests {
             })
             .unwrap();
         assert_eq!(v["engine"], "cpu");
+        assert_eq!(v["engine_used"], "cpu");
         assert_eq!(v["spp"], 2);
+        // auto：automation 測試沒有掛 GPU，退回 CPU 並說明原因
+        let (v, _) = api
+            .snapshot(&SnapshotArgs {
+                file: "box.d123".into(),
+                width: Some(64),
+                height: Some(64),
+                engine: Some("auto".into()),
+                spp: Some(1),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(v["engine_used"], "cpu");
+        assert!(v["gpu_fallback"].is_string());
+        let err = api
+            .snapshot(&SnapshotArgs {
+                file: "box.d123".into(),
+                engine: Some("vulkan".into()),
+                ..Default::default()
+            })
+            .unwrap_err();
+        assert_eq!(err.code, Code::Usage);
+        // 指定 gpu 但沒有 GPU 後端：報錯，不偷偷改用 CPU
         assert_eq!(&data[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
         let err = api
             .snapshot(&SnapshotArgs {

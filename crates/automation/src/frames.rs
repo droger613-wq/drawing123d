@@ -5,7 +5,7 @@
 //! 並只補缺的格。設定不同時另開 `資料夾-2` 等新資料夾，舊檔保持原狀。
 
 use crate::args::FramesArgs;
-use crate::pathtrace::render_pathtraced;
+use crate::render_engine::{EngineChoice, RealEngine, engine_arg, render_real_api};
 use crate::raster::{Scene, render_framed, screen_extent};
 use crate::snapshot::{encode_png, push_sketch, push_solid, sketch_polylines, xform};
 use crate::views::view;
@@ -221,23 +221,24 @@ impl Api {
             up,
             fit,
         } = *job;
-        let engine = a.engine.as_deref().unwrap_or("cpu");
-        if !matches!(engine, "cpu" | "raster") {
-            return Err(ApiError::new(Code::Usage, format!("不認得的算繪引擎「{engine}」"))
-                .with_hint("可用 cpu（路徑追蹤）或 raster（光柵）"));
-        }
+        let (engine, choice) = engine_arg(a.engine.as_deref(), "auto")?;
         let spp = a.spp.unwrap_or(16).clamp(1, 256);
         let mut jpegs = Vec::new();
+        let mut used = "raster";
+        let mut fallback = None;
         for i in 0..plan.frame_count {
             let poses = ev.eval(plan.clip_time(i));
             let mut scene = Scene { triangles: Vec::new(), lines: Vec::new(), render: true };
             for f in doc.flatten_posed(false, &scene_info, &poses) {
                 if let Some(m) = meshes.get(f.id) { push_solid(&mut scene, m, &f, doc); }
             }
-            let rgba = if engine == "cpu" {
-                render_pathtraced(&scene, dir, up, width, height, fit, spp)
-            } else {
-                render_framed(&scene, dir, up, width, height, fit)
+            let rgba = match choice {
+                EngineChoice::Real(e) => {
+                    let r = render_real_api(&scene, dir, up, width, height, fit, spp, e)?;
+                    (used, fallback) = (r.used, r.fallback.or(fallback));
+                    r.rgba
+                }
+                EngineChoice::Raster => render_framed(&scene, dir, up, width, height, fit),
             };
             jpegs.push(geom::mp4::encode_jpeg(&rgba, width, height)
                 .map_err(|e| ApiError::new(Code::Internal, e))?);
@@ -248,7 +249,7 @@ impl Api {
         project::write_atomic(&path, &mp4)?;
         return Ok(json!({
             "out": path.display().to_string(),
-            "format": "mp4", "engine": engine, "spp": spp,
+            "format": "mp4", "engine": engine, "engine_used": used, "gpu_fallback": fallback, "spp": spp,
             "clip_id": clip.id, "clip_name": clip.name, "fps": fps.label(),
             "frame_count": plan.frame_count, "width": width, "height": height,
             "view": view_name, "bytes": mp4.len(),
@@ -297,10 +298,12 @@ impl Api {
             for s in doc.sketches_posed(false, &scene_info, &poses) {
                 push_sketch(&mut scene, &s);
             }
-            let rgba = if a.engine.as_deref() == Some("cpu") {
-                render_pathtraced(&scene, dir, up, width, height, fit, a.spp.unwrap_or(16).clamp(1, 256))
-            } else {
-                render_framed(&scene, dir, up, width, height, fit)
+            let rgba = match engine_arg(a.engine.as_deref(), "raster")?.1 {
+                EngineChoice::Real(e) => {
+                    let spp = a.spp.unwrap_or(16).clamp(1, 256);
+                    render_real_api(&scene, dir, up, width, height, fit, spp, e)?.rgba
+                }
+                EngineChoice::Raster => render_framed(&scene, dir, up, width, height, fit),
             };
             let png = encode_png(&rgba, width, height)?;
             project::write_atomic(&out_dir.join(manifest.file_name(i)), &png)?;
@@ -543,7 +546,7 @@ pub fn render_mp4_doc<K: GeometryKernel>(
                 push_solid(&mut scene, m, &f, doc);
             }
         }
-        let rgba = render_pathtraced(&scene, opts.dir, opts.up, width, height, fit, spp);
+        let rgba = render_real_api(&scene, opts.dir, opts.up, width, height, fit, spp, RealEngine::Auto)?.rgba;
         jpegs.push(
             geom::mp4::encode_jpeg(&rgba, width, height)
                 .map_err(|e| ApiError::new(Code::Internal, e))?,

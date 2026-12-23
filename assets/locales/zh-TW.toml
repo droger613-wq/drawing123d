@@ -14,12 +14,12 @@ keep_aspect = "維持目前畫面比例"
 presets = "常用解析度"
 current = "目前顯示 {w}×{h}"
 invalid = "每邊需在 16 到 8192 之間，總像素不超過 33554432（約 32MP）"
-cpu = "單張圖 CPU 擬真渲染（PNG）"
-cpu_tip = "用 CPU 路徑追蹤算繪目前畫面成單張 PNG：真實陰影、反射與光線反彈；比 GPU 截圖慢很多"
-cpu_note = "桌面版在背景算繪，尺寸與取樣數越大越慢；CPU 渲染每邊限 64 到 4096。"
+cpu = "單張圖擬真渲染（PNG）"
+cpu_tip = "用路徑追蹤算繪目前畫面成單張 PNG：真實陰影、反射與光線反彈；有 GPU 用 GPU，否則用 CPU，比一般截圖慢很多"
+cpu_note = "桌面版在背景算繪，有 GPU 用 GPU、沒有或失敗改用 CPU；尺寸與取樣數越大越慢，每邊限 64 到 4096。"
 cpu_note_web = "網頁版算繪期間畫面會停住，請先用小尺寸、低取樣數；CPU 渲染每邊限 64 到 4096。"
 cpu_start = "開始渲染 PNG"
-cpu_progress = "正在 CPU 擬真渲染單張圖"
+cpu_progress = "正在擬真渲染單張圖"
 
 [err]
 no_selection = "請先選取物件"
@@ -71,7 +71,7 @@ new = "開新檔案"
 open = "開啟專案…"
 save = "儲存專案"
 save_as = "另存新檔…"
-tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF／GLB，匯出 STL／STEP／3MF／GLB／目前視圖 2D"
+tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF／GLB／SKP，匯出 STL／STEP／3MF／GLB／目前視圖 2D"
 
 [menu.lang]
 reload = "重新載入語系"
@@ -100,7 +100,7 @@ reloaded = "已重新載入外部語系檔 {count} 個"
 
 [msg.shot]
 saved = "已儲存截圖 {path}"
-cpu_running = "單張圖 CPU 擬真渲染中，完成後會存到選好的檔案"
+cpu_running = "單張圖擬真渲染中，完成後會存到選好的檔案"
 
 [msg.snap]
 off = "已關閉吸附"
@@ -1230,12 +1230,13 @@ drag_body_solve_failed = "放開時求解不收斂，已還原拖曳前狀態"
 drag_cancelled = "已取消拖曳"
 
 [dialog.filter]
-all_import = "所有支援格式 (STL / STEP / .123dx / SVG / DXF / GLB)"
+all_import = "所有支援格式 (STL / STEP / .123dx / SVG / DXF / GLB / SKP)"
 project = "Drawing123D 專案"
 stl = "STL 網格"
 step = "STEP 實體檔"
 "3mf" = "3MF 列印檔"
 glb = "GLB 模型檔"
+skp = "SketchUp 模型檔 (SKP)"
 dx123 = ".123dx 檔"
 vector_2d = "{kind} 2D 向量檔"
 font = "字型檔 (TTF / OTF / TTC)"
@@ -1617,14 +1618,16 @@ running = "正在執行{op}…"
 skipped = "；部分內容無法轉換：{items}"
 step_parsing = "正在解析 STEP 檔案…"
 dx123_running = "正在匯入 .123dx 檔…"
+skp_running = "正在匯入 SketchUp 檔…"
 
 [err.import]
 failed = "匯入失敗：{e}"
 read_failed = "匯入失敗：無法讀取檔案（{e}）"
 glb_failed = "匯入 GLB 失敗：{e}"
+skp_failed = "匯入 SKP 失敗：{e}"
 stl_failed = "讀取 STL 失敗：{e}"
 step_failed = "讀取 STEP 失敗：{e}"
-unsupported = "「{file}」不是支援的匯入格式（STL／STEP／.123dx／SVG／DXF／GLB）"
+unsupported = "「{file}」不是支援的匯入格式（STL／STEP／.123dx／SVG／DXF／GLB／SKP）"
 
 [msg.assembly]
 cancelled = "已取消匯入組裝"
@@ -1773,7 +1776,7 @@ body = "• 「檔案」→「匯入…」選 STEP 檔後，在分流對話框�
 
 [help.file]
 title = "檔案與匯出"
-body = "「檔案」選單可開啟／儲存專案；「匯入…」在選檔對話框下拉選格式（或直接選檔），依副檔名自動匯入 STL／STEP／.123dx／2D（SVG、DXF）／GLB，其中 STL 選檔後問假設單位、STEP 選檔後選一般匯入或組裝匯入；「匯出…」在存檔對話框下拉選格式，依副檔名匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF（網頁版先選格式再選儲存位置），匯出所選物件、未選取時全部。3MF 每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印，下方情境列也有「匯出 3MF」直接入口。GLB（glTF 2.0）每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具；匯入 GLB 把每個 primitive 變成一個網格物件（公尺 Y 朝上自動換算 mm Z 朝上），PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出 GLB 無損往返，動畫與骨骼不匯入。"
+body = "「檔案」選單可開啟／儲存專案；「匯入…」在選檔對話框下拉選格式（或直接選檔），依副檔名自動匯入 STL／STEP／.123dx／2D（SVG、DXF）／GLB／SketchUp SKP，其中 STL 選檔後問假設單位、STEP 選檔後選一般匯入或組裝匯入；「匯出…」在存檔對話框下拉選格式，依副檔名匯出 STL／STEP／3MF／GLB／目前視圖為 2D SVG、DXF（網頁版先選格式再選儲存位置），匯出所選物件、未選取時全部。3MF 每個物件獨立、帶名稱與顏色、單位 mm 宣告，存檔後用切片軟體（Bambu／Prusa 等）開啟即可列印，下方情境列也有「匯出 3MF」直接入口。GLB（glTF 2.0）每個物件獨立、帶名稱與 PBR 材質（顏色／金屬度／粗糙度／透明度／清漆），單位公尺、Y 朝上，可直接載入 three.js 等 Web 3D 工具；匯入 GLB 把每個 primitive 變成一個網格物件（公尺 Y 朝上自動換算 mm Z 朝上），PBR 材質、貼圖與 UV 完整保留為自訂材質（材質窗可套用到其他物件），再匯出 GLB 無損往返，動畫與骨骼不匯入。匯入 SketchUp .skp（SketchUp 3 到 2026）時，每個群組／元件擺放各成一個網格物件、名稱沿用 SketchUp，顏色與貼圖保留為自訂材質；隱藏的群組／元件和隱藏標記上的不匯入，面只取正面，線條、文字、尺寸與剖面不匯入；群組／元件超過 2000 個時改依材質合併成少數物件。"
 
 [help.units]
 title = "單位切換"
@@ -3055,8 +3058,8 @@ export_glb = "匯出 GLB…"
 export_glb_tip = "存成含 glTF 動畫的 GLB"
 export_frames = "輸出連續圖…"
 export_frames_tip = "用目前的 3D 畫面逐格輸出 PNG，可再用剪輯軟體或 ffmpeg 合成影片"
-export_mp4 = "匯出 MP4（CPU 擬真）…"
-export_mp4_tip = "用 CPU 路徑追蹤擬真算繪逐格算圖，存成 MP4 影片；畫質好但比即時預覽慢很多"
+export_mp4 = "匯出 MP4（擬真）…"
+export_mp4_tip = "用路徑追蹤擬真算繪逐格算圖（有 GPU 用 GPU，否則 CPU），存成 MP4 影片；畫質好但比即時預覽慢很多"
 
 [err.anim]
 mode_blocked = "動畫模式中不能建模，先按「完成動畫」"
@@ -3101,19 +3104,19 @@ timeout = "3D 畫面沒有回傳影像"
 failed = "連續圖輸出停止：{error}。已完成的圖都保留，再輸出一次會接著做"
 
 [dialog.mp4]
-title = "匯出 MP4（CPU 擬真算繪）"
-note = "用目前的鏡頭方向，以 CPU 路徑追蹤逐格算繪（真實陰影、反射與光線反彈），存成 MP4。算繪在背景進行，可以取消；尺寸與取樣數越大越慢，先用預設試一小段。"
+title = "匯出 MP4（擬真算繪）"
+note = "用目前的鏡頭方向，以路徑追蹤逐格算繪（真實陰影、反射與光線反彈；有 GPU 用 GPU，否則 CPU），存成 MP4。算繪在背景進行，可以取消；尺寸與取樣數越大越慢，先用預設試一小段。"
 note_web = "用目前的鏡頭方向，以 CPU 路徑追蹤逐格算繪，存成 MP4 下載。網頁版算繪期間畫面會停住，請先用小尺寸、低取樣數試一小段。"
 spp = "每像素取樣數"
 spp_tip = "取樣數越大畫面越乾淨、算得越慢；16 是一般品質，64 以上接近成品"
 start = "開始匯出"
-progress_title = "正在算繪 MP4（CPU 擬真）"
+progress_title = "正在算繪 MP4（擬真）"
 
 [err.mp4]
 failed = "MP4 匯出失敗：{error}"
 
 [msg.mp4]
-running = "MP4 算繪中（CPU 擬真），完成後會存到選好的檔案"
+running = "MP4 算繪中（擬真），完成後會存到選好的檔案"
 done = "已匯出 MP4（{count} 格）到 {path}"
 done_web = "已匯出 MP4（{count} 格）：{path}"
 cancelled = "已取消 MP4 算繪"

@@ -1,6 +1,6 @@
 [package]
 name = "drawing123d"
-version = "0.40.0"
+version = "0.40.5"
 edition = "2024"
 
 # Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
@@ -29,6 +29,8 @@ serde_json = { workspace = true }
 # AI 面板 HTTP 與 OS 鑰匙圈僅桌面（WASM 面板顯示不支援，見 ai_panel.rs）
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { workspace = true }
+# GPU 擬真算繪（compute shader）；網頁版預設 WebGL2 沒有 compute，不掛
+pathtrace-gpu = { workspace = true }
 sha2 = { workspace = true }
 keyring = { workspace = true }
 
