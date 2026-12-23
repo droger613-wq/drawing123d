@@ -76,6 +76,7 @@ impl AnimCtx<'_> {
             return;
         };
         self.timeline_header_ui(ui, &clip);
+        self.anim_fragment_bar_ui(ui, &clip);
         if self.state.timeline_collapsed {
             return;
         }
