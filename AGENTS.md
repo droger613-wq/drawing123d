@@ -64,7 +64,9 @@
 
 ## 5. 驗證
 
-- 編譯只用 GitHub Actions，不在本機裝 Rust 工具鏈。
+- 雲端作業（AI 協作者的雲端環境）編譯只用 GitHub Actions，不在該環境裝 Rust
+  工具鏈。
+- GitHub runner 難排時，Windows 與 x86_64 macOS 可改在 Droger 的地端電腦編譯。
 - 回報 CI 時指明哪些 workflow 覆蓋本批：Check 不編 app 層，
   UI 改動以 macOS arm64（全 workspace 測試）與 WASM workflow 為準；
   CI 綠不等于實機可用，需 Droger 實測的項目明列。
