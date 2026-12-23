@@ -10,7 +10,7 @@ use crate::sketch_ctrl::SketchTool;
 use geom::face_prim::FacePrimKind;
 use geom::{BoolOp, PrimKind};
 use super::{ChromeCtx, ChromeExit, Menu};
-use crate::App;
+use crate::{App, UiProfile};
 use crate::input::Armed;
 use crate::panels::PlaceKind;
 use egui::Context;
@@ -505,6 +505,26 @@ impl ChromeCtx<'_> {
                 .clicked()
         {
             self.exits.push(ChromeExit::ReloadLangs);
+        }
+    }
+
+    /// 介面模式選單，放在語系選單下面。
+    pub(super) fn profile_menu_ui(&mut self, ui: &mut Ui) {
+        let current = self.core.profile;
+        let mut picked = current;
+        let r = egui::ComboBox::from_id_salt("profile_menu")
+            .selected_text(self.tr(current.label_key()))
+            .width(92.0)
+            .show_ui(ui, |ui| {
+                for p in UiProfile::ALL {
+                    ui.selectable_value(&mut picked, p, self.tr(p.label_key()));
+                }
+            })
+            .response
+            .on_hover_text(self.tr("menu.profile.tip"));
+        self.state.profile_menu_rect = Some(r.rect);
+        if picked != current {
+            self.exits.push(ChromeExit::SetProfile(picked));
         }
     }
 }

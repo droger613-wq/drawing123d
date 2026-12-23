@@ -53,9 +53,9 @@ mod web;
 // 會跳 unused import warning，也會誤導接手者以為那是對外邊界。
 pub(crate) use app::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,
-    load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
+    load_saved_ssao, load_setting, save_bg, save_env, save_exposure,
     save_setting, save_ssao, App, ExportKind, HoverSub, PickFilter,
-    SubSelection,
+    SubSelection, UiProfile,
 };
 // modeling_ui 以 crate::SceneNode 取用（原靠 main.rs 的 doc import 在 root 可見），
 // 拆檔後以重新匯出保持舊路徑，不改呼叫端。
@@ -141,9 +141,7 @@ fn main() -> eframe::Result<()> {
             if let Some(lang) = load_saved_lang() {
                 app.apply_saved_language(&lang);
             }
-            if let Some(unit) = load_saved_unit() {
-                app.init_default_unit(unit);
-            }
+            app.load_profile();
             if let Some(exposure) = load_saved_exposure() {
                 app.view.render_exposure = exposure;
             }
@@ -219,9 +217,7 @@ fn main() {
                     if let Some(lang) = load_saved_lang() {
                         app.apply_saved_language(&lang);
                     }
-                    if let Some(unit) = load_saved_unit() {
-                        app.init_default_unit(unit);
-                    }
+                    app.load_profile();
                     if let Some(exposure) = load_saved_exposure() {
                         app.view.render_exposure = exposure;
                     }

@@ -26,6 +26,8 @@ pub struct ChromeState {
     pub(super) menu: Option<(Menu, Pos2, bool)>,
     pub nav: Option<NavMode>,
     pub(crate) help_open: bool,
+    /// 介面模式選單的位置：第一次啟動的提示貼在它下面。
+    pub(crate) profile_menu_rect: Option<Rect>,
     pub(super) shot: Shot,
     pub(super) shot_dialog: Option<ShotDialog>,
     /// 待下一幀視口 callback 消費的離屏擷取請求。

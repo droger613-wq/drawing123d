@@ -41,6 +41,7 @@ use crate::parts_library;
 use crate::shared_holes;
 use crate::side_panels;
 use crate::update;
+use super::profile::{ProfileHint, UiProfile};
 use super::settings::{DEFAULT_LANG, save_lang, save_unit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,6 +297,9 @@ pub(crate) struct App {
     /// 新文件的預設顯示單位（0.26.0）：狀態列切換單位時同步更新並持久化；
     /// 已開啟文件以其 `doc.display_unit` 為準，不受此值影響。
     pub(super) default_unit: LengthUnit,
+    /// 介面模式與第一次啟動的提示（見 profile.rs）。
+    pub(super) profile: UiProfile,
+    pub(super) profile_hint: ProfileHint,
     /// 動畫匯出與連續圖輸出的對話框與進行中工作（見 anim_output_state.rs）。
     pub(crate) anim_output: AnimOutputState,
     /// 上一幀視口的實際像素尺寸（連續圖預設尺寸）。
@@ -370,6 +374,8 @@ impl App {
             annotation_prefs: Default::default(),
             i18n,
             default_unit: LengthUnit::Mm,
+            profile: UiProfile::default(),
+            profile_hint: ProfileHint::default(),
             anim_output: AnimOutputState::default(),
             vp_px: (0, 0),
             unit_rev: 0,
@@ -585,7 +591,7 @@ impl App {
         if let Some(ss) = &mut self.sketch_session {
             ss.sync_unit(unit);
         }
-        save_unit(unit);
+        save_unit(self.profile, unit);
     }
 
     /// 新文件／初始文件套用 App 預設單位（開檔不走這裡，以檔案單位為準）。

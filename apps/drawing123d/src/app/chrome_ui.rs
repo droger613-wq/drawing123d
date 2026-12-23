@@ -37,6 +37,7 @@ impl App {
                     selection: &self.session.selection,
                     camera: &self.camera,
                     available_langs,
+                    profile: self.profile,
                     ai_open: self.ai.open,
                     can_undo,
                     can_redo,
@@ -170,6 +171,7 @@ impl App {
                     self.snap.cfg.geom_snap = !self.snap.cfg.geom_snap;
                 }
                 ChromeExit::SetLanguage(code) => self.set_language(&code),
+                ChromeExit::SetProfile(profile) => self.set_profile(profile),
                 ChromeExit::ReloadLangs => match self.reload_langs() {
                     Ok(n) => {
                         let msg =

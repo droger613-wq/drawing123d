@@ -4,6 +4,7 @@ use geom::{BoolOp, LengthUnit};
 use std::path::PathBuf;
 use viewport::{RenderBackground, RenderEnvironment};
 use crate::platform;
+use super::profile::UiProfile;
 #[cfg(target_arch = "wasm32")]
 use crate::web;
 
@@ -108,13 +109,13 @@ pub(crate) fn save_lang(lang: &str) {
     save_setting("lang", lang);
 }
 
-/// 讀取上次的預設顯示單位。
-pub(crate) fn load_saved_unit() -> Option<LengthUnit> {
-    LengthUnit::from_code(&load_setting("unit")?)
+/// 讀取上次的預設顯示單位；兩種介面模式各記自己的。
+pub(crate) fn load_saved_unit(profile: UiProfile) -> Option<LengthUnit> {
+    LengthUnit::from_code(&load_setting(profile.unit_key())?)
 }
 
-pub(crate) fn save_unit(unit: LengthUnit) {
-    save_setting("unit", unit.code());
+pub(crate) fn save_unit(profile: UiProfile, unit: LengthUnit) {
+    save_setting(profile.unit_key(), unit.code());
 }
 
 /// 渲染預覽曝光：預設 1.0，範圍 0.2..=3.0（壞值當沒設定）。

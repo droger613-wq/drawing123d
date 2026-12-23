@@ -38,6 +38,7 @@ mod sketch_toolbar;
 mod anim_output_state;
 mod snap_state;
 mod material_state;
+mod profile;
 mod state;
 mod update;
 pub(crate) mod view_settings;
@@ -47,9 +48,10 @@ mod worker;
 mod tests;
 
 pub(crate) use anim_bar_ui::anim_tile;
+pub(crate) use profile::UiProfile;
 pub(crate) use settings::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,
-    load_saved_ssao, load_saved_unit, load_setting, save_bg, save_env, save_exposure,
+    load_saved_ssao, load_setting, save_bg, save_env, save_exposure,
     save_setting, save_ssao,
 };
 pub(crate) use state::{App, ExportKind, HoverSub, PickFilter, SessionSnapshot, SubSelection};

@@ -77,6 +77,11 @@ tip = "新增、開啟、儲存專案，匯入 STL／STEP／.123dx／SVG／DXF�
 reload = "重新載入語系"
 reload_tip = "開發用：重讀執行檔旁 locales 資料夾的外部翻譯檔"
 
+[menu.profile]
+architectural = "建築CAD模式"
+industrial = "工業CAD模式"
+tip = "介面模式：切換操作習慣與新文件的預設單位，不影響檔案內容"
+
 [menu.visibility]
 hide_selected = "隱藏所選物件"
 show_all = "全部顯示"
@@ -84,6 +89,10 @@ show_all = "全部顯示"
 [msg]
 count = "共 {count} 個物件"
 list_sep = "；"
+
+[msg.profile]
+switched = "已切換為{name}"
+switched_unit_kept = "已切換為{name}，這份文件維持原本的單位（{unit}）"
 
 [msg.lang]
 error_sep = "；"
@@ -743,6 +752,11 @@ explode_dir = "方向"
 explode_dist = "距離"
 explode_apply = "套用"
 explode_default = "恢復預設"
+
+[panel.profile_hint]
+body = "習慣直接畫、直接推拉的操作方式，可以在這裡切換為建築CAD模式；隨時能切換回來。"
+ok = "知道了"
+title = "可以切換介面模式"
 
 [panel.props]
 summary = "{bore} ・ {depth} ・ {thread}"

@@ -291,13 +291,7 @@ impl ChromeCtx<'_> {
         let h = 54.0;
         for (c, (cat_label, cat_tip)) in cats.iter().zip(&labels.cat_texts) {
             let single = c.tools.len() == 1;
-            let active = c.tools.iter().any(|t| {
-                t.active
-                    && matches!(
-                        c.id,
-                        "construct" | "modify" | "text" | "sketch" | "tree"
-                    )
-            });
+            let active = c.shows_active && c.tools.iter().any(|t| t.active);
             let open = labels.flyout_id == Some(c.id);
             // 動畫模式：整類都不能用才灰顯分類；平常多工具分類一律可展開
             let enabled = if labels.anim_locked {
@@ -350,7 +344,12 @@ impl ChromeCtx<'_> {
         if r.clicked() {
             clicks.fired = Some((Act::Help, r.rect));
         }
-        self.language_menu_ui(ui);
+        // 語系與介面模式上下疊放：並排會把右側按鈕擠出畫面
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.horizontal(|ui| self.language_menu_ui(ui));
+            self.profile_menu_ui(ui);
+        });
         if ui
             .add_sized([64.0, h], egui::Button::new(&labels.update_label))
             .on_hover_text(&labels.update_tip)

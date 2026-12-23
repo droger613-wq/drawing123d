@@ -77,6 +77,11 @@ tip = "New, open and save projects; import STL, STEP, .123dx, SVG, DXF or GLB; e
 reload = "Reload languages"
 reload_tip = "Development only: reload the external translation files in the locales folder next to the program"
 
+[menu.profile]
+architectural = "Architectural CAD"
+industrial = "Industrial CAD"
+tip = "Interface mode: changes working habits and the default unit of new documents; files are not affected"
+
 [menu.visibility]
 hide_selected = "Hide Selected Objects"
 show_all = "Show all"
@@ -84,6 +89,10 @@ show_all = "Show all"
 [msg]
 count = "{count} objects"
 list_sep = "; "
+
+[msg.profile]
+switched = "Switched to {name}"
+switched_unit_kept = "Switched to {name}; this document keeps its unit ({unit})"
 
 [msg.lang]
 error_sep = "; "
@@ -743,6 +752,11 @@ explode_dir = "Direction"
 explode_dist = "Distance"
 explode_apply = "Apply"
 explode_default = "Restore default"
+
+[panel.profile_hint]
+body = "If you prefer drawing and push-pulling directly, switch to Architectural CAD here. You can switch back at any time."
+ok = "Got it"
+title = "You can switch the interface mode"
 
 [panel.props]
 summary = "{bore} · {depth} · {thread}"

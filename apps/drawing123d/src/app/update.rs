@@ -163,6 +163,7 @@ impl eframe::App for App {
             self.analysis_windows_ui(&ctx);
             self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
+            self.profile_hint_ui(&ctx);
             self.hole_props_ui(&ctx, stage);
             // 物件樹、屬性、零件庫、共用孔、螺紋孔都在左右停靠面板（dock.rs），
             // 工具列「物件樹」分類的按鈕切換右側分頁。

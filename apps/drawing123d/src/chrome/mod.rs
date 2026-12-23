@@ -47,7 +47,7 @@ use crate::nurbs_ctrl::NurbsKind;
 use crate::panels::PlaceKind;
 use crate::pattern_ctrl::PatKind;
 use crate::sketch_ctrl::SketchTool;
-use crate::PickFilter;
+use crate::{PickFilter, UiProfile};
 
 /// chrome UI 的唯讀 core：文件、選取、語系、鏡頭與各領域的
 /// 啟用/可用狀態快照。adapter 每段 UI 前組好，chrome 模組
@@ -58,6 +58,7 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) selection: &'a [String],
     pub(crate) camera: &'a Camera,
     pub(crate) available_langs: Vec<String>,
+    pub(crate) profile: UiProfile,
     pub(crate) ai_open: bool,
     pub(crate) can_undo: bool,
     pub(crate) can_redo: bool,
@@ -129,6 +130,7 @@ pub(crate) enum ChromeExit {
     SetPickFilter(PickFilter),
     ToggleGeomSnap,
     SetLanguage(String),
+    SetProfile(UiProfile),
     ReloadLangs,
 }
 
