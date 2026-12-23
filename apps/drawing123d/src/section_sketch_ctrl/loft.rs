@@ -28,18 +28,25 @@ pub(super) struct Slice {
 pub(super) struct Loft {
     pub on: bool,
     pub count: usize,
-    /// 三個軸向各自的起點與終點（mm）。
-    pub from: DVec3,
-    pub to: DVec3,
+    /// 各平面自己的起點與終點（mm）；索引見 `Plane::slot`。
+    pub from: [f64; 4],
+    pub to: [f64; 4],
     pub slices: Vec<Slice>,
     /// `slices` 是用哪組輸入算的。
-    key: Option<(Plane, u64, u64, usize, u64)>,
+    key: Option<(Plane, u64, u64, usize, u64, bool, u32)>,
 }
 
 impl Loft {
     pub(super) fn new(lo: DVec3, hi: DVec3) -> Self {
         let inset = (hi - lo) * INSET;
-        Self { on: false, count: DEFAULT_COUNT, from: lo + inset, to: hi - inset, slices: Vec::new(), key: None }
+        Self { on: false, count: DEFAULT_COUNT, from: (lo + inset).extend(0.0).to_array(), to: (hi - inset).extend(0.0).to_array(), slices: Vec::new(), key: None }
+    }
+
+    /// 第 `slot` 個平面的可動範圍變了，起點與終點回到預設。
+    pub(super) fn reset_slot(&mut self, slot: usize, lo: f64, hi: f64) {
+        let inset = (hi - lo) * INSET;
+        self.from[slot] = lo + inset;
+        self.to[slot] = hi - inset;
     }
 
     pub(super) fn blocked_key(&self) -> Option<&'static str> {
@@ -64,9 +71,10 @@ fn area(chain: &SectionChain) -> f64 {
 impl SectionSketch {
     /// 輸入有變且沒有在拖曳時，重切並擬合所有剖面。
     pub(super) fn refresh_loft(&mut self, dragging: bool) {
-        let axis = self.plane.axis();
-        let (from, to) = (self.loft.from[axis], self.loft.to[axis]);
-        let key = (self.plane, from.to_bits(), to.to_bits(), self.loft.count, self.tolerance.to_bits());
+        let slot = self.plane.slot();
+        let (from, to) = (self.loft.from[slot], self.loft.to[slot]);
+        let (tol, turned) = (self.tolerance.to_bits(), self.tilted.rev);
+        let key = (self.plane, from.to_bits(), to.to_bits(), self.loft.count, tol, self.spline, turned);
         if self.loft.key == Some(key) {
             return;
         }
@@ -84,7 +92,7 @@ impl SectionSketch {
         let frame = self.frame_at(pos);
         let chains = section_cut(&self.mesh, &(frame.inverse() * self.world).to_cols_array(), 0.0);
         let outer = chains.iter().filter(|c| c.closed).max_by(|a, b| area(a).total_cmp(&area(b)));
-        let entities = outer.map_or_else(Vec::new, |c| Fitted::new(std::slice::from_ref(c), self.tolerance).entities);
+        let entities = outer.map_or_else(Vec::new, |c| Fitted::new(std::slice::from_ref(c), self.tolerance, self.spline).entities);
         let others = chains.len().saturating_sub(usize::from(!entities.is_empty()));
         Slice { pos, frame, chains, entities, others }
     }
@@ -99,9 +107,9 @@ impl SectionSketch {
     }
 
     pub(super) fn loft_ui(&mut self, ui: &mut Ui, i18n: &I18n, unit: LengthUnit, width: f32) {
-        let axis = self.plane.axis();
-        let name = ["X", "Y", "Z"][axis];
-        let (lo, hi) = (self.lo[axis], self.hi[axis]);
+        let slot = self.plane.slot();
+        let name = self.plane.position_name(i18n);
+        let (lo, hi) = self.range[slot];
         ui.horizontal(|ui| {
             ui.label(i18n.t("panel.mesh.loft_count"));
             if let (Some(v), _) = num_field_value(ui, "loft_count", self.loft.count as f64, COUNT_RANGE, 0, "", 48.0) {
@@ -110,8 +118,8 @@ impl SectionSketch {
         });
         let range = unit.from_mm(lo)..=unit.from_mm(hi);
         for (key, salt, value) in [
-            ("panel.mesh.loft_from", "loft_from", &mut self.loft.from[axis]),
-            ("panel.mesh.loft_to", "loft_to", &mut self.loft.to[axis]),
+            ("panel.mesh.loft_from", "loft_from", &mut self.loft.from[slot]),
+            ("panel.mesh.loft_to", "loft_to", &mut self.loft.to[slot]),
         ] {
             ui.horizontal(|ui| {
                 ui.label(i18n.t_args(key, &[("axis", name)]));
@@ -121,7 +129,7 @@ impl SectionSketch {
                     *value = slid.clamp(lo, hi);
                 }
                 if let (Some(v), _) =
-                    num_field_value(ui, (salt, axis), unit.from_mm(*value), range.clone(), unit.decimals(), unit.code(), 72.0)
+                    num_field_value(ui, (salt, slot), unit.from_mm(*value), range.clone(), unit.decimals(), unit.code(), 72.0)
                 {
                     *value = unit.to_mm(v).clamp(lo, hi);
                 }

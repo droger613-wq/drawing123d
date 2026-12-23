@@ -9,6 +9,7 @@ mod adjacency;
 #[allow(dead_code)] // plane_refit 目前沒有呼叫者，平面分流（P5R-07）才會用到
 mod fit;
 mod decimate;
+mod pick_plane;
 mod pn;
 mod refine;
 mod section_cut;
@@ -18,9 +19,10 @@ mod segment;
 mod testmesh;
 
 pub use decimate::{decimate, Decimated};
+pub use pick_plane::{pick_plane, PickedPlane};
 pub use pn::{pn_patches, PnPatch};
 pub use primitive::Primitive;
 pub use refine::{pack_primitive, PACKED_LEN};
 pub use section_cut::{section_cut, SectionChain};
-pub use section_fit::{fit_section, SectionFit, SectionFitError, DEFAULT_SECTION_TOLERANCE};
+pub use section_fit::{fit_section, fit_section_spline, SectionFit, SectionFitError, DEFAULT_SECTION_TOLERANCE};
 pub use segment::{segment, SegmentError, SegmentOptions, Segmentation, Surface};

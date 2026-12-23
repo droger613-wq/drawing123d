@@ -11,8 +11,11 @@
 mod build;
 mod primitive;
 mod segment;
+mod spline;
 #[cfg(test)]
 mod tests;
+
+pub use spline::fit_section_spline;
 
 use crate::section_cut::SectionChain;
 use geom::SketchEntity;

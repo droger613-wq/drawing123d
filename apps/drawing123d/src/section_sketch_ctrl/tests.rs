@@ -24,7 +24,7 @@ fn counts(s: &SectionSketch) -> [usize; 3] {
 #[test]
 fn opens_in_the_middle_with_a_usable_sketch() {
     let s = section("box_hole_40x40x10_d10.stl", DMat4::IDENTITY);
-    assert_eq!(s.pos.z, 5.0);
+    assert_eq!(s.pos[2], 5.0);
     assert_eq!(counts(&s), [4, 0, 1]);
     assert_eq!(s.blocked_key(), None);
 }
@@ -52,7 +52,7 @@ fn each_plane_cuts_at_its_own_world_position() {
 fn missing_the_mesh_blocks_creation_with_a_reason() {
     let mut s = section("box_hole_40x40x10_d10.stl", DMat4::IDENTITY);
     // 貼齊底面時沒有切到
-    s.pos.z = s.lo.z;
+    s.pos[2] = s.lo.z;
     s.refresh(false);
     assert_eq!(s.blocked_key(), Some("panel.mesh.section_no_cut"));
 }
@@ -60,7 +60,7 @@ fn missing_the_mesh_blocks_creation_with_a_reason() {
 #[test]
 fn fitting_waits_until_the_drag_ends() {
     let mut s = section("cylinder_r20_h40.stl", DMat4::IDENTITY);
-    s.pos.z += 3.0;
+    s.pos[2] += 3.0;
     s.refresh(true);
     assert!(!s.chains.is_empty(), "拖曳中仍要即時看到切線");
     assert_eq!(s.blocked_key(), Some("panel.mesh.section_moving"));
@@ -74,7 +74,7 @@ fn short_chains_are_skipped_and_reported() {
         points: vec![[0.0, 0.0], [size, 0.0], [size, size], [0.0, size]],
         closed: true,
     };
-    let f = Fitted::new(&[square(10.0), square(0.01)], 0.05);
+    let f = Fitted::new(&[square(10.0), square(0.01)], 0.05, false);
     assert_eq!((f.counts(), f.dropped, f.failed), ([4, 0, 0], 1, 0));
 }
 
@@ -208,8 +208,8 @@ fn loft_needs_two_different_positions() {
     s.refresh_loft(false);
     assert_eq!(s.blocked_key(), Some("panel.mesh.loft_same"));
     // 貼著端面的位置切不到
-    s.loft.from = s.lo;
-    s.loft.to = s.hi;
+    s.loft.from = s.range.map(|r| r.0);
+    s.loft.to = s.range.map(|r| r.1);
     s.refresh_loft(false);
     assert_eq!(s.blocked_key(), Some("panel.mesh.loft_bad_slice"));
 }
@@ -230,4 +230,92 @@ fn loft_creates_all_sketches_in_one_step_and_opens_the_loft_tool() {
     assert!(app.doc().find(&mesh_id).is_some(), "原網格要保留");
     app.exec(Command::Undo);
     assert_eq!(app.doc().to_project_json().unwrap(), before, "一次復原移除全部草圖");
+}
+
+#[test]
+fn spline_option_is_off_by_default_and_keeps_straight_parts() {
+    let mut s = section("box_hole_40x40x10_d10.stl", DMat4::IDENTITY);
+    assert!(!s.spline);
+    s.spline = true;
+    s.fitted = None;
+    s.refresh(false);
+    // 直線仍是直線，圓孔仍是圓
+    assert_eq!(counts(&s), [4, 0, 1]);
+    assert_eq!(s.blocked_key(), None);
+}
+
+/// 從世界座標 `from` 往 `to` 看，點一下。
+fn pick(s: &mut SectionSketch, from: DVec3, to: DVec3) -> bool {
+    let hit = s.pick(from.as_vec3(), (to - from).normalize().as_vec3());
+    s.refresh(false);
+    hit
+}
+
+#[test]
+fn picking_a_tilted_face_cuts_parallel_to_it() {
+    // 整塊帶孔的板斜放：軸向平面會把圓孔切成橢圓，平行頂面才是圓
+    let world = DMat4::from_translation(DVec3::new(30.0, -20.0, 5.0))
+        * DMat4::from_rotation_x(0.5)
+        * DMat4::from_rotation_y(0.3);
+    let mut s = section("box_hole_40x40x10_d10.stl", world);
+    let above = s.lo.midpoint(s.hi) + world.transform_vector3(DVec3::Z) * 100.0;
+    let side = world.transform_vector3(DVec3::X) * 12.0;
+    let down = world.transform_vector3(DVec3::NEG_Z);
+    assert!(!pick(&mut s, above + side, above + side + down), "沒選任意角度時點網格不該有反應");
+    s.plane = Plane::Custom;
+    assert!(pick(&mut s, above + side, above + side + down));
+    assert_eq!(counts(&s), [4, 0, 1], "{:?}", s.fitted.as_ref().map(|f| &f.entities));
+    let radius = s.fitted.iter().flat_map(|f| &f.entities).find_map(|e| match e {
+        SketchEntity::Circle { r, .. } => Some(*r),
+        _ => None,
+    });
+    assert!((radius.expect("要有圓孔") - 5.0).abs() < 0.05, "{radius:?}");
+    // 切面平行頂面，深度 1 mm
+    let frame = s.frame();
+    assert!(frame.z_axis.truncate().dot(-down) > 1.0 - 1e-9);
+    assert!((s.pos[3] - 1.0).abs() < 1e-3, "{}", s.pos[3]);
+    // 草圖存檔後的矩陣要和預覽一致
+    let t = doc::t_to_mat(&doc::mat_to_t(frame));
+    assert!((0..4).all(|c| (t.col(c) - frame.col(c)).length() < 1e-6));
+}
+
+#[test]
+fn typed_angles_tilt_the_plane_about_the_same_point() {
+    let mut s = section("cylinder_r20_h40.stl", DMat4::IDENTITY);
+    s.plane = Plane::Custom;
+    s.refresh(false);
+    assert_eq!(counts(&s), [0, 0, 1], "預設是通過中心的水平面");
+    s.tilted.tilt = [90.0, 0.0];
+    s.custom_changed();
+    s.refresh(false);
+    assert_eq!(counts(&s), [4, 0, 0], "立起來切圓柱是長方形");
+    assert!((s.range[3].0 + 20.0).abs() < 0.1 && (s.range[3].1 - 20.0).abs() < 0.1, "{:?}", s.range[3]);
+}
+
+#[test]
+fn custom_plane_also_works_for_lofting() {
+    let mut s = lofting("cylinder_r20_h40.stl");
+    s.plane = Plane::Custom;
+    s.pick(glam::Vec3::new(3.0, 4.0, 200.0), glam::Vec3::NEG_Z);
+    s.refresh_loft(false);
+    assert_eq!(s.blocked_key(), None);
+    let first = s.loft.slices.first().map(|x| x.pos);
+    s.tilted.tilt = [10.0, 0.0];
+    s.custom_changed();
+    s.refresh_loft(false);
+    assert_ne!(s.loft.slices.first().map(|x| x.pos), first, "角度改了要重切");
+}
+
+#[test]
+fn choosing_any_angle_shows_how_to_pick_and_creates_the_sketch() {
+    let mut app = App::new();
+    add_mesh(&mut app, "box_hole_40x40x10_d10.stl");
+    let mut h = panel(app);
+    click(&mut h, "剖面重建");
+    click(&mut h, "任意角度");
+    assert_eq!(h.state().0.arrange_cursor_hint(), Some("點一個面當切面"));
+    h.state_mut().0.arrange_click(glam::Vec3::new(15.0, 15.0, 200.0), glam::Vec3::NEG_Z, 0.0, 0.0, 100.0, 100.0);
+    h.run_steps(3);
+    click(&mut h, "建立草圖");
+    assert!(h.state().0.sketch_session.is_some(), "應進入草圖編輯");
 }
