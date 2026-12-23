@@ -622,6 +622,8 @@ mod tests {
         include_str!("../../../crates/doc/src/annot.rs"),
         include_str!("../../../crates/doc/src/pattern.rs"),
         include_str!("../../../crates/geom/src/lib.rs"),
+        include_str!("../../../crates/geom/src/prim.rs"),
+        include_str!("../../../crates/geom/src/mesh_data.rs"),
         include_str!("../../../crates/geom/src/align.rs"),
         include_str!("../../../crates/geom/src/sketch.rs"),
         include_str!("../../../crates/geom/src/sketch/edit.rs"),
