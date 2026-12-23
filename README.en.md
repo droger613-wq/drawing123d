@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.39.71). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.39.72). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -199,6 +199,10 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Section rebuild**: new “Add constraints automatically” option (on by default), undone together with the new sketch.
 - **CLI**: op `auto_constrain`; `mesh_section` accepts `constrain`.
 - **Fixes**: lines and arcs that are both joined and tangent are less likely to fail to solve when a dimension changes.
+
+## 0.39.72 Movable Mesh to Solid panel
+
+- **Move the panel out of the way**: when the Mesh to Solid panel covers the model, drag its title bar to move it; it always stays on screen. Double-click the title bar to put it back. The position is kept when you switch methods or reopen the panel, and resets to the bottom center when the app restarts.
 
 ## 0.39.71 Smart Scale axes and rotation snap fixes
 
