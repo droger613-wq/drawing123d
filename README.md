@@ -48,11 +48,13 @@ Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／e
 |---|---|
 | WebAssembly（瀏覽器） | 已上線（[線上開啟](https://droger613-wq.github.io/drawing123d/)，支援 WebGPU／WebGL2 自動降級） |
 | Windows 10／11（x86_64） | 可建置、可執行（需安裝 `vc_redist.x64.exe`） |
-| macOS（Apple Silicon） | 已提供 `.dmg`（Release） |
-| macOS（Intel x86_64） | 已提供 `.app.zip`（Release） |
+| macOS（Apple Silicon） | 已提供 `.dmg`（Release，第一次開啟要手動允許） |
+| macOS（Intel x86_64） | 已提供 `.app.zip`（Release，第一次開啟要手動允許） |
 | Linux（x86_64） | 已通過建置與測試，提供 `.tar.gz`（Release） |
 
 > **系統需求（Windows）**：執行前請先安裝 Microsoft Visual C++ 可轉散發套件（[vc_redist.x64.exe，微軟官方下載](https://aka.ms/vs/17/release/vc_redist.x64.exe)），否則可能出現找不到 VCRUNTIME140_1.dll 的錯誤。
+
+> **第一次開啟（macOS 14 以上）**：Mac 版沒有經過 Apple 公證，第一次開啟會被系統擋下。先點兩下開啟並關掉警告，再到「系統設定」→「隱私權與安全性」，捲到「安全性」按「強制打開」（嘗試開啟後約一小時內才會出現），輸入登入密碼即可，之後可以直接開啟。Apple 官方說明：https://support.apple.com/zh-tw/guide/mac-help/mh40616/mac
 
 **下載**：[https://github.com/droger613-wq/drawing123d/releases](https://github.com/droger613-wq/drawing123d/releases)（各平台安裝檔）
 

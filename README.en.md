@@ -48,11 +48,13 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 |---|---|
 | WebAssembly (Browser) | Live ([Open Online](https://droger613-wq.github.io/drawing123d/), WebGPU with automatic WebGL2 fallback) |
 | Windows 10 / 11 (x86_64) | Buildable and runnable (requires `vc_redist.x64.exe`) |
-| macOS (Apple Silicon) | `.dmg` available (Release) |
-| macOS (Intel x86_64) | `.app.zip` available (Release) |
+| macOS (Apple Silicon) | `.dmg` available (Release; must be allowed manually on first launch) |
+| macOS (Intel x86_64) | `.app.zip` available (Release; must be allowed manually on first launch) |
 | Linux (x86_64) | Built and tested, `.tar.gz` available (Release) |
 
 > **System requirements (Windows)**: install the Microsoft Visual C++ Redistributable ([vc_redist.x64.exe, official Microsoft download](https://aka.ms/vs/17/release/vc_redist.x64.exe)) before running, otherwise you may get a "VCRUNTIME140_1.dll was not found" error.
+
+> **First launch (macOS 14 or later)**: the Mac builds are not notarized by Apple, so macOS blocks the first launch. Double-click the app once and dismiss the warning, then go to System Settings → Privacy & Security, scroll down to Security, click "Open Anyway" (available for about an hour after the attempt) and enter your login password. After that it opens normally. Apple's instructions: https://support.apple.com/guide/mac-help/mh40616/mac
 
 **Download**: [https://github.com/droger613-wq/drawing123d/releases](https://github.com/droger613-wq/drawing123d/releases) (installers for each platform)
 
