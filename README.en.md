@@ -48,11 +48,19 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 |---|---|
 | WebAssembly (Browser) | Live ([Open Online](https://droger613-wq.github.io/drawing123d/), WebGPU with automatic WebGL2 fallback) |
 | Windows 10 / 11 (x86_64) | Buildable and runnable (requires `vc_redist.x64.exe`) |
-| macOS (Apple Silicon) | `.dmg` available (Release) |
-| macOS (Intel x86_64) | `.app.zip` available (Release) |
+| macOS (Apple Silicon) | `.dmg` available (Release; must be allowed manually on first launch) |
+| macOS (Intel x86_64) | `.app.zip` available (Release; must be allowed manually on first launch) |
 | Linux (x86_64) | Built and tested, `.tar.gz` available (Release) |
 
 > **System requirements (Windows)**: install the Microsoft Visual C++ Redistributable ([vc_redist.x64.exe, official Microsoft download](https://aka.ms/vs/17/release/vc_redist.x64.exe)) before running, otherwise you may get a "VCRUNTIME140_1.dll was not found" error.
+
+> **First launch (macOS)**: requires macOS 14 or later. The Mac builds are not notarized by Apple yet, so macOS blocks the first launch and you have to allow the app once:
+>
+> 1. Drag Drawing123D into the Applications folder and double-click it. When the warning appears, dismiss it (do not choose “Move to Trash”).
+> 2. Open System Settings → Privacy & Security, scroll down to Security, and click “Open Anyway” next to Drawing123D (the button is only available for about an hour after you try to open the app).
+> 3. Enter your Mac login password. From then on, double-clicking opens it normally.
+>
+> You may need to allow it again after downloading a new version. Only do this for files downloaded from this project's [Releases](https://github.com/droger613-wq/drawing123d/releases). Reference: [Apple Support](https://support.apple.com/guide/mac-help/mh40616/mac).
 
 **Download**: [https://github.com/droger613-wq/drawing123d/releases](https://github.com/droger613-wq/drawing123d/releases) (installers for each platform)
 
