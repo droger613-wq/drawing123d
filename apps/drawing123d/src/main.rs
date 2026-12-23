@@ -83,6 +83,23 @@ mod flow_tests;
 #[cfg(test)]
 mod select_tests;
 
+/// wgpu 預設把單一緩衝區限制在 256 MB，百萬面的掃描檔會超過；
+/// 桌面版改用顯示卡實際支援的上限，其餘限制維持 egui 預設。
+#[cfg(not(target_arch = "wasm32"))]
+fn native_wgpu_options() -> eframe::egui_wgpu::WgpuConfiguration {
+    let mut options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup {
+        let base = std::sync::Arc::clone(&setup.device_descriptor);
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut desc = base(adapter);
+            let supported = adapter.limits().max_buffer_size;
+            desc.required_limits.max_buffer_size = desc.required_limits.max_buffer_size.max(supported);
+            desc
+        });
+    }
+    options
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result<()> {
     // 視窗抬頭只留產品名：版本與引擎名稱對使用者是雜訊
@@ -98,6 +115,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport,
         renderer: eframe::Renderer::Wgpu,
+        wgpu_options: native_wgpu_options(),
         ..Default::default()
     };
     eframe::run_native(
