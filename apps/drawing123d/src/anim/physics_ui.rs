@@ -2,9 +2,10 @@
 //! 參數寫入文件（單筆 Undo）；預覽段落只在記憶體。
 
 use super::{AnimCtx, rotate_around_axis, seg_dist};
+use doc::Doc;
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::{AnimClip, AnimTarget};
-use geom::physics::{BodyKind, BodySetup};
+use geom::physics::BodyKind;
 use session::Command;
 use ui_kit::{LIGHT_CAD, num_field_value};
 
@@ -35,14 +36,15 @@ impl AnimCtx<'_> {
         let setup = self.doc().physics.clone();
         let mut new_setup: Option<geom::physics::PhysicsSetup> = None;
         // 面板顯示的反彈係數（文件設定優先，否則面板預設值）。
-        let shown_restitution = setup
-            .bodies
-            .iter()
-            .find(|b| matches!(b.kind, BodyKind::Dynamic | BodyKind::WakeOnHit))
-            .or_else(|| setup.bodies.first())
-            .map(|b| b.restitution)
-            .unwrap_or(self.state.physics_restitution);
+        let shown_restitution = self.physics_shown_restitution(&setup);
         self.physics_params_ui(ui, &setup, shown_restitution, &mut new_setup);
+        let mut picking = self.state.physics_brush.is_some();
+        if ui
+            .toggle_value(&mut picking, self.tr("panel.anim.role_pick_toggle"))
+            .changed()
+        {
+            self.state.physics_brush = picking.then_some(BodyKind::Dynamic);
+        }
         let rows = self.physics_body_rows(&setup);
         let mut kind_change: Option<(AnimTarget, BodyKind)> = None;
         let mut bounce_toggle: Option<AnimTarget> = None;
@@ -159,33 +161,30 @@ impl AnimCtx<'_> {
         });
     }
 
+    /// 面板顯示的反彈係數（文件設定優先，否則面板預設值）。
+    pub(super) fn physics_shown_restitution(&self, setup: &geom::physics::PhysicsSetup) -> f64 {
+        setup
+            .bodies
+            .iter()
+            .find(|b| matches!(b.kind, BodyKind::Dynamic | BodyKind::WakeOnHit))
+            .or_else(|| setup.bodies.first())
+            .map(|b| b.restitution)
+            .unwrap_or(self.state.physics_restitution)
+    }
+
     /// 物件角色列資料（攤平去重）；編輯中的反彈方向物件失效時收起 overlay。
     fn physics_body_rows(&mut self, setup: &geom::physics::PhysicsSetup) -> Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>, f64)> {
-        // 物件角色列表（攤平實體去重複目標）：固定／動態／碰撞後動態。
         // 舊檔的運動學物件照原設定模擬、面板只顯示其名稱供改回其他
         // 角色，不再提供選項；關節同理只保留在底層設定。
-        let scene = self.doc().anim_scene();
         let mut rows: Vec<(AnimTarget, String, BodyKind, Option<[f64; 3]>, f64)> = Vec::new();
-        for flat in self.doc().flatten(false) {
-            let target = match flat.instance_id {
-                Some(inst) => scene
-                    .nodes
-                    .keys()
-                    .find(|t| matches!(t, AnimTarget::Instance { .. }) && t.leaf_id() == inst)
-                    .cloned()
-                    .unwrap_or_else(|| AnimTarget::node(flat.id)),
-                None => AnimTarget::node(flat.id),
-            };
-            if rows.iter().any(|(t, _, _, _, _)| t == &target) {
-                continue;
-            }
+        for (target, _, name) in physics_targets(self.doc()) {
             let body = setup.body(&target);
             let kind = body.map(|b| b.kind).unwrap_or_default();
             let bounce_dir = body.and_then(|b| b.bounce_dir);
             let bounce_speed = body
                 .map(|b| b.bounce_speed)
                 .unwrap_or(geom::physics::DEFAULT_BOUNCE_SPEED);
-            rows.push((target, flat.name.clone().into_owned(), kind, bounce_dir, bounce_speed));
+            rows.push((target, name, kind, bounce_dir, bounce_speed));
         }
         // 編輯中的反彈方向物件已改成固定／被刪：收起 overlay。
         if let Some(edit) = &self.state.physics_bounce_edit
@@ -374,14 +373,7 @@ impl AnimCtx<'_> {
                 self.state.physics_bounce_ring_drag = None;
             }
             let mut s2 = current.clone();
-            match s2.bodies.iter_mut().find(|b| b.target == target) {
-                Some(b) => b.kind = kind,
-                None => {
-                    let mut b = BodySetup::new(target, kind);
-                    b.restitution = shown_restitution;
-                    s2.bodies.push(b);
-                }
-            }
+            super::role_ui::set_kind(&mut s2, target, kind, shown_restitution);
             current = s2.clone();
             self.queue_exec(Command::SetPhysics { setup: s2 });
         }
@@ -835,6 +827,27 @@ impl AnimCtx<'_> {
             }
         }
     }
+}
+
+/// 可設角色的零件（攤平實體去重複目標）：(目標, 實體 id, 名稱)。
+pub(super) fn physics_targets(doc: &Doc) -> Vec<(AnimTarget, String, String)> {
+    let scene = doc.anim_scene();
+    let mut out: Vec<(AnimTarget, String, String)> = Vec::new();
+    for flat in doc.flatten(false) {
+        let target = match flat.instance_id {
+            Some(inst) => scene
+                .nodes
+                .keys()
+                .find(|t| matches!(t, AnimTarget::Instance { .. }) && t.leaf_id() == inst)
+                .cloned()
+                .unwrap_or_else(|| AnimTarget::node(flat.id)),
+            None => AnimTarget::node(flat.id),
+        };
+        if !out.iter().any(|(t, _, _)| t == &target) {
+            out.push((target, flat.id.to_owned(), flat.name.clone().into_owned()));
+        }
+    }
+    out
 }
 
 /// 方向向量正規化；零向量退回 +Z（未設反彈方向時的預設朝上）。

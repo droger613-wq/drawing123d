@@ -193,6 +193,14 @@ impl App {
         self.with_anim_ctx(|ctx| ctx.anim_collision_gate_play())
     }
 
+    pub(crate) fn anim_role_pick(&mut self, solid_id: Option<&str>) {
+        self.with_anim_ctx(|c| c.anim_role_pick(solid_id));
+    }
+
+    pub(crate) fn anim_role_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        self.with_anim_ctx(|c| c.anim_role_overlay_ui(ctx, stage));
+    }
+
     pub(crate) fn anim_collision_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         self.with_anim_ctx(|c| c.anim_collision_overlay_ui(ctx, stage));
     }

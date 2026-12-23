@@ -15,6 +15,7 @@ mod explode_ui;
 mod panel;
 mod physics_ui;
 mod resim_ui;
+pub(crate) mod role_ui;
 pub(crate) mod stop_ui;
 pub(crate) mod path_ui;
 mod timeline;

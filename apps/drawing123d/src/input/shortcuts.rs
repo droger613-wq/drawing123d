@@ -172,6 +172,10 @@ impl InputCtx<'_> {
             self.queue(InputExit::StopAnimPathPicking);
             return;
         }
+        if self.core.anim_role_picking {
+            self.queue(InputExit::StopAnimRolePicking);
+            return;
+        }
         // 打孔／共用孔待挖工具啟用中先取消
         if self.core.shared_armed {
             self.queue(InputExit::CancelSharedHoleTool);

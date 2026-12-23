@@ -205,6 +205,7 @@ impl App {
             .and_then(|s| s.hover_snap.clone());
         let crosshair_cursor = self.holes.armed
             || self.anim_path_picking()
+            || self.anim.role_picking()
             || self.shared.armed
             || self.panels.place.is_some()
             || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_)))
@@ -778,6 +779,11 @@ impl App {
         } else if self.anim_path_picking() {
             // 動畫沿路徑移動：點草圖線段加入路徑
             self.anim_path_pick(orig, dir, height);
+        } else if self.anim.role_picking() {
+            // 動畫物理：點零件套用目前選的角色
+            let solids = self.collect_solid_pick_targets_fallback(true);
+            let hit = pick_scene_solid(orig, dir, &solids).map(|h| h.solid_id);
+            self.anim_role_pick(hit.as_deref());
         } else if self.shared.armed {
             // 共用孔待挖：點實體／Instance 的面就用草圖外型挖洞
             // （fallback 拾取：同面連打不必等新網格算完）

@@ -4,6 +4,7 @@
 //! 「沿路徑／爆炸／物理／碰撞」按下後開啟分頁並捲到該區。
 
 use eframe::egui::{self, Color32, CornerRadius, Margin, RichText, Ui};
+use geom::physics::BodyKind;
 use viewport::gizmo::GizmoMode;
 
 use super::state::App;
@@ -39,6 +40,7 @@ impl App {
         self.anim.t = 0.0;
         self.anim.set_clock(0.0);
         self.anim.path = None;
+        self.anim.physics_brush = None;
         self.anim.physics_bounce_edit = None;
         self.anim.physics_bounce_ring_drag = None;
         if self.dock.tab == DockTab::Anim {
@@ -135,6 +137,9 @@ impl App {
             let label = self.tr(key).to_owned();
             if ui.add_enabled(free, egui::Button::new(label)).clicked() {
                 self.anim_focus(section);
+                // 按「物理」同時開啟舞台上的角色選擇列
+                self.anim.physics_brush =
+                    (section == AnimSection::Physics).then_some(BodyKind::Dynamic);
             }
         }
     }
