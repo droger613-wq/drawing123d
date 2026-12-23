@@ -368,10 +368,21 @@ impl AnimCtx<'_> {
         {
             self.anim_seek(t_of(pt.x));
         }
-        self.anim_fragment_ui(ui, &clip, &list);
+        // 動畫模式中片段操作在底部時間軸旁（`anim_fragment_bar_ui`），這裡不重複。
+        if !self.state.mode {
+            self.anim_fragment_ui(ui, &clip, &list);
+        }
     }
 
-    /// 時間軸下方：點選的片段可刪除或調整順序（0.33.9，動作面板移除後補回）。
+    /// 底部時間軸上方的片段操作列；收起時間軸時仍顯示。
+    pub(super) fn anim_fragment_bar_ui(&mut self, ui: &mut Ui, clip: &AnimClip) {
+        let scene = self.doc().anim_scene_nodes();
+        let mut list = Vec::new();
+        rows(&scene, &clip.actions, 0.0, 0, &mut list);
+        self.anim_fragment_ui(ui, clip, &list);
+    }
+
+    /// 點選的片段可刪除、調整順序、設「碰到就停」或重新模擬（0.33.9，動作面板移除後補回）。
     fn anim_fragment_ui(&mut self, ui: &mut Ui, clip: &AnimClip, list: &[Row]) {
         let Some(row) = list.iter().find(|r| self.state.sel.contains(&r.id)) else {
             ui.label(
@@ -438,9 +449,9 @@ impl AnimCtx<'_> {
                     std::slice::from_ref(&row.id),
                 ));
             }
+            self.anim_stop_toggle_ui(ui, clip, &row.id);
+            self.anim_resim_fragment_ui(ui, clip, &row.id);
         });
-        self.anim_stop_toggle_ui(ui, clip, &row.id);
-        self.anim_resim_fragment_ui(ui, clip, &row.id);
         if let Some(p) = planned {
             let ok = p.is_ok();
             self.anim_run(p);
