@@ -166,10 +166,11 @@ impl OcctManifoldKernel {
                 face,
                 dist,
                 draft,
+                outward,
                 ..
             } => self
                 .build_geom_degrade(base, degrade)?
-                .face_extrude(*face, *dist, *draft)?,
+                .face_extrude(*face, *dist, *draft, *outward)?,
             Geom::Fillet { base, edges, r, .. } => self
                 .build_geom_degrade(base, degrade)?
                 .blend(edges, *r, false)?,

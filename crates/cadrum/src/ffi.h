@@ -61,7 +61,7 @@ rust::Vec<uint8_t> d123_write_step(const D123Shape& s);
 rust::Vec<double> d123_regions(rust::Slice<const double> loops);
 std::unique_ptr<D123Shape> d123_extrude(rust::Slice<const double> loops, double px, double py, double dist, double draft);
 std::unique_ptr<D123Shape> d123_revolve(rust::Slice<const double> loops, double px, double py, rust::Slice<const double> axis, double angle);
-std::unique_ptr<D123Shape> d123_face_extrude(const D123Shape& base, uint32_t face, double dist, double draft);
+std::unique_ptr<D123Shape> d123_face_extrude(const D123Shape& base, uint32_t face, double dist, double draft, bool outward);
 std::unique_ptr<D123Shape> d123_blend(const D123Shape& base, rust::Slice<const uint32_t> edges, double value, bool chamfer);
 std::unique_ptr<D123Shape> d123_shell(const D123Shape& base, rust::Slice<const uint32_t> faces, double t, uint32_t dir);
 D123Mesh d123_mesh_of(const TopoDS_Shape& shape, double linear, double angular, bool check_planes);

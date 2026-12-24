@@ -66,8 +66,8 @@ impl Shape {
 	pub fn revolve(loops: &[f64], point: [f64; 2], axis: &[f64; 6], angle: f64) -> R<Shape> {
 		shape(ffi::d123_revolve(loops, point[0], point[1], axis, angle))
 	}
-	pub fn face_extrude(&self, face: u32, dist: f64, draft: f64) -> R<Shape> {
-		shape(ffi::d123_face_extrude(&self.0, face, dist, draft))
+	pub fn face_extrude(&self, face: u32, dist: f64, draft: f64, outward: bool) -> R<Shape> {
+		shape(ffi::d123_face_extrude(&self.0, face, dist, draft, outward))
 	}
 	/// 圓角（chamfer＝false）或倒角
 	pub fn blend(&self, edges: &[u32], value: f64, chamfer: bool) -> R<Shape> {

@@ -716,13 +716,16 @@ std::unique_ptr<D123Shape> d123_revolve(rust::Slice<const double> loops, double 
     return wrap(s);
 }
 
-std::unique_ptr<D123Shape> d123_face_extrude(const D123Shape& base, uint32_t index, double dist, double draft) {
+// outward＝false：0.40.7 以前的檔案，左手座標的面維持當時（相反）的方向
+std::unique_ptr<D123Shape> d123_face_extrude(const D123Shape& base, uint32_t index, double dist, double draft, bool outward) {
     const std::vector<TopoDS_Face> faces = faces_of(base.shape);
     if (index >= faces.size()) throw std::runtime_error("找不到所選的面");
     const TopoDS_Face& face = faces[index];
     BRepAdaptor_Surface ad(face, true);
     if (ad.GetType() != GeomAbs_Plane) throw std::runtime_error("只能按壓／拉伸平面");
-    return wrap(prism_from_face(face, plane_normal(ad, face), dist, draft));
+    gp_Vec n = plane_normal(ad, face);
+    if (!outward && !ad.Plane().Position().Direct()) n.Reverse();
+    return wrap(prism_from_face(face, n, dist, draft));
 }
 
 std::unique_ptr<D123Shape> d123_blend(const D123Shape& base, rust::Slice<const uint32_t> edges, double v, bool chamfer) {

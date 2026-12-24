@@ -22,7 +22,7 @@ fn shaft(k: &mut OcctManifoldKernel, axis_dir: f64, angle: f64) -> Geom {
 }
 
 fn push(base: &Geom, face: u32, dist: f64) -> Geom {
-    Geom::FaceExtrude { native_ids: false, base: Box::new(base.clone()), face, dist, draft: 0.0 }
+    Geom::FaceExtrude { native_ids: false, outward: true, base: Box::new(base.clone()), face, dist, draft: 0.0 }
 }
 
 /// 顯示網格中每個平面的（編號, 面上一點, 朝外法線），也就是使用者點到的面。
@@ -92,4 +92,37 @@ fn pushing_and_pulling_a_revolved_end_changes_the_solid() {
             assert!((got - area * dist).abs() < 1.0, "face={face} dist={dist} 體積差={got}");
         }
     }
+}
+
+/// 0.40.7 以前的檔案（沒有 outward 欄位）：往內推當時沒有效果，後一步又記著當時的面編號。
+/// 重算要得到同樣的實體，不能變形或因編號錯位而失敗；同一顆再做新的擠出則方向正確。
+#[test]
+fn files_saved_before_the_fix_rebuild_unchanged() {
+    let mut k = OcctManifoldKernel::new();
+    let base = shaft(&mut k, -1.0, 360.0);
+    let mesh = k.mesh(&base).unwrap().mesh;
+    let legacy = |g: &Geom, face: u32, dist: f64| -> Geom {
+        let mut v = serde_json::to_value(push(g, face, dist)).unwrap();
+        v.as_object_mut().unwrap().remove("outward").unwrap();
+        serde_json::from_value(v).unwrap()
+    };
+    let join = |op: BoolOp, a: &Geom, b: Geom| Geom::Bool {
+        op,
+        groups: vec![vec![Operand { geom: a.clone(), m: ID }], vec![Operand { geom: b, m: ID }]],
+    };
+    // 舊算法會往反方向長的那一端
+    let (face, p, n) = planar_faces(&mesh)
+        .into_iter()
+        .find(|&(face, p, n)| reach(&mut k, &legacy(&base, face, -5.0), p, n).1 > 1.0)
+        .expect("應有一端是左手座標平面");
+    let cut = join(BoolOp::Cut, &base, legacy(&base, face, -18.0));
+    let old = join(BoolOp::Union, &cut, legacy(&cut, face, 63.0));
+    let rebuilt = k.mesh(&old).unwrap().mesh;
+    assert!((rebuilt.volume - mesh.volume).abs() < 1.0, "{} / {}", rebuilt.volume, mesh.volume);
+
+    let (face, ..) = planar_faces(&rebuilt).into_iter().find(|&(_, _, m)| dot(m, n) > 0.9).unwrap();
+    let longer = k.mesh(&join(BoolOp::Union, &old, push(&old, face, 20.0))).unwrap().mesh;
+    let r: f64 = if p[0] < 60.0 { 8.5 } else { 9.3 };
+    let want = std::f64::consts::PI * r * r * 20.0;
+    assert!((longer.volume - rebuilt.volume - want).abs() < 1.0, "{}", longer.volume);
 }
