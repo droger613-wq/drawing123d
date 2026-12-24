@@ -659,6 +659,8 @@ mod tests {
         include_str!("../../../crates/geom/src/sketch_constraints/project.rs"),
         include_str!("../../../crates/geom/src/sketch_constraints/scale.rs"),
         include_str!("../../../crates/geom/src/face_prim.rs"),
+        include_str!("../../../crates/geom/src/interact/track.rs"),
+        include_str!("../../../crates/geom/src/interact/track_setup.rs"),
         include_str!("../../../crates/geom/src/text.rs"),
         include_str!("../../../crates/geom/src/stl.rs"),
         include_str!("../../../crates/geom/src/import2d.rs"),

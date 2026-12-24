@@ -275,7 +275,8 @@ mod tests {
         api.run_batch(&mut session, ops.as_array().unwrap(), &BatchOptions::default()).unwrap();
         let ids: Vec<String> = session.doc.nodes.iter().map(|n| n.id().to_owned()).collect();
         let origin = session.doc.world_of(&ids[1]).unwrap().w_axis;
-        assert!((origin.x - 30.0).abs() < 1e-3 && origin.y.abs() < 1e-3, "{origin}");
+        // 圓以短直線取樣，誤差約 0.01 mm
+        assert!((origin.x - 30.0).abs() < 0.02 && origin.y.abs() < 0.02, "{origin}");
         let (mesh, _) = crate::ops::check::solid_mesh_world(&session, &mut api.kernel, &ids[2]).unwrap();
         let side = (0..mesh.faces.len() as u32)
             .find(|f| viewport::axis::round_face(&mesh, *f, glam::Mat4::IDENTITY).is_some())
