@@ -3,7 +3,7 @@
 use super::layout::{FONT, Layout};
 use super::text::Words;
 use super::{BlocksCtx, FieldAt, Typing, edit};
-use eframe::egui::{self, Align, Area, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Ui, vec2};
+use eframe::egui::{self, Area, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Ui, vec2};
 use logic_ast::{FieldDef, FieldKind, def};
 use ui_kit::{LIGHT_CAD, disable_ime_while_focused, focus_field};
 
@@ -52,7 +52,7 @@ impl BlocksCtx<'_> {
             .id(egui::Id::unique("blocks_field"))
             .font(FontId::proportional(FONT * view.zoom))
             .margin(Margin::symmetric(4, 0))
-            .vertical_align(Align::Center)
+            .align(egui::Align2::LEFT_CENTER)
             .desired_width(width);
         let resp = ui.put(rect, field);
         if is_number {

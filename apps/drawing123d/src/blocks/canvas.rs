@@ -29,7 +29,7 @@ impl BlocksCtx<'_> {
         self.state.canvas = rect;
         let ctx = ui.ctx().clone();
         let model = self.core.model;
-        let resp = ui.interact(rect, ui.id().with("blocks_canvas"), Sense::click_and_drag());
+        let resp = ui.interact(rect, ui.scope_id().with("blocks_canvas"), Sense::click_and_drag());
         let p = ui.painter().with_clip_rect(rect);
         p.rect_filled(rect, CornerRadius::ZERO, egui::Color32::from_rgb(241, 245, 249));
         self.navigate(&ctx, &resp);
