@@ -329,10 +329,15 @@ mod tests {
             assert!(app.dirty());
             assert_eq!(app.doc().nodes.len(), 1);
         }
+        // 建築尺度模型留下的遠距離視角，開新檔後要回到預設
+        app.camera.pos = app.camera.target + glam::Vec3::splat(200_000.0);
+        app.pending_fit = true;
         app.request_document_action(DocumentAction::New, &ctx);
         app.answer_unsaved_prompt(UnsavedChoice::Discard, &ctx);
         assert!(app.doc().nodes.is_empty());
         assert!(!app.dirty());
+        assert_eq!(app.camera.pos, viewport::Camera::default().pos);
+        assert!(!app.pending_fit);
     }
 
     #[test]

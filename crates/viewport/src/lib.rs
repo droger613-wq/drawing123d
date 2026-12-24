@@ -1,6 +1,7 @@
 //! L5 純邏輯 3D 視口（相機數學、Z-up 環繞／平移／縮放、平滑視角動畫、射線拾取、Gizmo／ViewCube／吸附）。
 pub mod deviation;
 pub mod align;
+pub mod clip;
 pub mod facesnap;
 pub mod gizmo;
 pub mod measure;
@@ -142,6 +143,8 @@ pub struct Camera {
     pub fov_deg: f32,
     pub near: f32,
     pub far: f32,
+    /// 場景包圍球，每幀由視口更新，決定遠裁面與縮放上限（見 clip.rs）。
+    pub scene: Option<clip::SceneSphere>,
     pub anim: Option<CameraAnim>,
 }
 
@@ -154,6 +157,7 @@ impl Default for Camera {
             fov_deg: 35.0,
             near: 0.5,
             far: 20000.0,
+            scene: None,
             anim: None,
         }
     }
@@ -182,12 +186,13 @@ impl Camera {
 
     pub fn proj_matrix(&self, aspect: f32) -> Mat4 {
         let f = 1.0 / (self.fov_deg.to_radians() * 0.5).tan();
-        let nf = 1.0 / (self.near - self.far);
+        let (near, far) = self.clip_planes();
+        let nf = 1.0 / (near - far);
         Mat4::from_cols(
             glam::Vec4::new(f / aspect.max(0.01), 0.0, 0.0, 0.0),
             glam::Vec4::new(0.0, f, 0.0, 0.0),
-            glam::Vec4::new(0.0, 0.0, self.far * nf, -1.0),
-            glam::Vec4::new(0.0, 0.0, self.far * self.near * nf, 0.0),
+            glam::Vec4::new(0.0, 0.0, far * nf, -1.0),
+            glam::Vec4::new(0.0, 0.0, far * near * nf, 0.0),
         )
     }
 
@@ -240,8 +245,7 @@ impl Camera {
         let factor = 0.9982f32.powf(scroll_y.clamp(-400.0, 400.0));
         let off = self.pos - self.target;
         let next = off * factor;
-        let len = next.length();
-        if (2.0..=15000.0).contains(&len) {
+        if self.zoom_allowed(next.length()) {
             self.pos = self.target + next;
         }
     }
@@ -358,10 +362,14 @@ impl Camera {
     pub fn ray_from_screen(&self, x: f32, y: f32, w: f32, h: f32) -> (Vec3, Vec3) {
         let nx = (x / w.max(1.0)) * 2.0 - 1.0;
         let ny = 1.0 - (y / h.max(1.0)) * 2.0;
-        let inv = self.view_proj(w / h.max(1.0)).inverse();
-        let p0 = inv.project_point3(Vec3::new(nx, ny, 0.0));
-        let p1 = inv.project_point3(Vec3::new(nx, ny, 1.0));
-        (p0, (p1 - p0).normalize_or(Vec3::NEG_Z))
+        // 直接用相機座標軸算，不對投影矩陣求逆：遠近裁面比很大時 f32 求逆會失準
+        let vm = self.view_matrix();
+        let (right, up, back) = (vm.row(0).truncate(), vm.row(1).truncate(), vm.row(2).truncate());
+        let half = (self.fov_deg.to_radians() * 0.5).tan();
+        let aspect = (w / h.max(1.0)).max(0.01);
+        let along = right * (nx * half * aspect) + up * (ny * half) - back;
+        let (near, _) = self.clip_planes();
+        (self.pos + along * near, along.normalize_or(Vec3::NEG_Z))
     }
 }
 

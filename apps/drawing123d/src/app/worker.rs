@@ -562,6 +562,15 @@ impl App {
         }
     }
 
+    /// 換成沒有實體的文件時視角回到預設：上一份若是建築尺度的模型，
+    /// 相機會停在幾百公尺外，看不到地面格線也看不到新建的小物件。
+    pub(super) fn home_if_empty(&mut self) {
+        if self.session.doc.flatten(false).is_empty() {
+            self.pending_fit = false;
+            self.camera.home();
+        }
+    }
+
     /// 視角移向單一實體（管理樹點選定位用）：`flat_id` 是 flatten 的
     /// `FlatSolid::id`（一般實體／零件節點 id，或組裝實例 id），
     /// `bbox_for_ids` 以 flat.id 篩選，所以組裝實例也能只框住那一顆，

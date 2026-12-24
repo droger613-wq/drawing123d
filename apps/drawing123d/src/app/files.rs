@@ -60,6 +60,7 @@ impl App {
                 self.session.dirty = fixed > 0;
                 self.file.current_file = path;
                 self.pending_fit = true;
+                self.home_if_empty();
                 self.doc_rev = self.doc_rev.wrapping_add(1);
                 // 開檔以檔案內的 display_unit 為準；遞增 unit_rev 讓各面板
                 // buffer 以該單位重填，不被 App 預設覆蓋。
