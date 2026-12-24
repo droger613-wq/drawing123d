@@ -137,7 +137,7 @@ mod ffi_bridge {
 		fn d123_regions(loops: &[f64]) -> Result<Vec<f64>>;
 		fn d123_extrude(loops: &[f64], px: f64, py: f64, dist: f64, draft: f64) -> Result<UniquePtr<D123Shape>>;
 		fn d123_revolve(loops: &[f64], px: f64, py: f64, axis: &[f64], angle: f64) -> Result<UniquePtr<D123Shape>>;
-		fn d123_face_extrude(base: &D123Shape, face: u32, dist: f64, draft: f64) -> Result<UniquePtr<D123Shape>>;
+		fn d123_face_extrude(base: &D123Shape, face: u32, dist: f64, draft: f64, outward: bool) -> Result<UniquePtr<D123Shape>>;
 		fn d123_blend(base: &D123Shape, edges: &[u32], value: f64, chamfer: bool) -> Result<UniquePtr<D123Shape>>;
 		fn d123_shell(base: &D123Shape, faces: &[u32], t: f64, dir: u32) -> Result<UniquePtr<D123Shape>>;
 		fn d123_edge_tweak(base: &D123Shape, edges: &[u32], points: &[f64], dx: f64, dy: f64, dz: f64) -> Result<UniquePtr<D123Shape>>;

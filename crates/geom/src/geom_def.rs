@@ -81,6 +81,10 @@ pub enum Geom {
     FaceExtrude {
         #[serde(default, rename = "nativeIds", skip_serializing_if = "is_false")]
         native_ids: bool,
+        /// 正的 `dist` 一律朝實體外。0.40.7 以前的檔案沒有這個欄位（false）：旋轉成形的端面
+        /// 可能算成反方向，重算時照舊，後續步驟記錄的面編號才不會錯位。
+        #[serde(default, skip_serializing_if = "is_false")]
+        outward: bool,
         base: Box<Geom>,
         face: u32,
         dist: f64,

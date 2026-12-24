@@ -119,6 +119,8 @@ pub struct Imported123dx {
 mod build;
 #[cfg(test)]
 mod direct_tests;
+#[cfg(test)]
+mod face_extrude_tests;
 mod export_tasks;
 mod kernel;
 mod tap_thread;
