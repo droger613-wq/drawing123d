@@ -1,7 +1,7 @@
 //! V17 行程內直連幾何核心（實作 kernel_api::GeometryKernel，零 wire 編解碼負擔）與背景執行緒工作佇列。
 use crate::{CACHE_LIMIT, HEAVY_FACES, mesh_bool, mesh_volume, prim};
 use cadrum::d123::Shape;
-use geom::sketch::{arc_from_3, classify_contours, dist2, encode_loops};
+use geom::sketch::{arc_from_3, classify_contours, dist2, encode_loops, snap_loops_to_axis};
 use geom::stl::{fill_small_holes, mesh_display_data_uv, write_binary_stl_unit};
 use geom::{
     BBox, BoolOp, DisplayMesh, ExportItem, FaceRange, Geom, MeshBoolResult, SketchEntity,

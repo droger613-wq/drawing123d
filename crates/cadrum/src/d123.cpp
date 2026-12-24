@@ -698,8 +698,11 @@ std::unique_ptr<D123Shape> d123_revolve(rust::Slice<const double> loops, double 
     const gp_Ax1 ax(gp_Pnt(axis[0], axis[1], axis[2]), gp_Dir(axis[3], axis[4], axis[5]));
     const double ang = std::max(-360.0, std::min(360.0, angle));
     if (std::abs(ang) < 1e-6) throw std::runtime_error("旋轉角度不可為 0");
-    const TopoDS_Shape s = std::abs(std::abs(ang) - 360) < 1e-9 ? BRepPrimAPI_MakeRevol(face, ax, true).Shape()
-                                                              : BRepPrimAPI_MakeRevol(face, ax, ang * M_PI / 180, true).Shape();
+    const bool full = std::abs(std::abs(ang) - 360) < 1e-9;
+    const auto mk = full ? std::make_unique<BRepPrimAPI_MakeRevol>(face, ax, true)
+                         : std::make_unique<BRepPrimAPI_MakeRevol>(face, ax, ang * M_PI / 180, true);
+    if (!mk->IsDone()) throw std::runtime_error("旋轉成形失敗：旋轉軸可能穿過輪廓"); // OCCT 檢查到輪廓與軸相交
+    const TopoDS_Shape s = mk->Shape();
     if (!(std::abs(plain_volume(s)) > 1e-9)) throw std::runtime_error("旋轉成形失敗：旋轉軸可能穿過輪廓");
     return wrap(s);
 }

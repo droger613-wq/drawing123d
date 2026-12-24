@@ -447,6 +447,7 @@ impl App {
                 // 新文件套用 App 預設顯示單位（0.26.0）
                 self.apply_default_unit();
                 self.file.current_file = None;
+                self.home_if_empty();
             }
             DocumentAction::Open => self.open_d123(),
             DocumentAction::Close => {
