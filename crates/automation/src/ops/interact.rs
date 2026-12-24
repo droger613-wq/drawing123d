@@ -267,8 +267,7 @@ mod tests {
             { "op": "interact_track_set", "target": { "id": "$b" }, "source": "$ring", "as": "n" },
             { "op": "interact_pose_apply", "id": "$n", "values": { "tx": 0 } },
         ]);
-        let (_, err) = api.run_batch(&mut session, ops.as_array().unwrap().clone(), BatchOptions::default());
-        assert!(err.is_none(), "{err:?}");
+        api.run_batch(&mut session, ops.as_array().unwrap(), &BatchOptions::default()).unwrap();
         let ids: Vec<String> = session.doc.nodes.iter().map(|n| n.id().to_owned()).collect();
         let origin = session.doc.world_of(&ids[1]).unwrap().w_axis;
         assert!((origin.x - 30.0).abs() < 1e-3 && origin.y.abs() < 1e-3, "{origin}");
@@ -277,9 +276,8 @@ mod tests {
             .find(|f| viewport::axis::round_face(&mesh, *f, glam::Mat4::IDENTITY).is_some())
             .unwrap();
         let ops = json!([{ "op": "interact_track_set", "target": { "id": ids[0] }, "source": ids[2], "face": side }]);
-        let (_, err) = api.run_batch(&mut session, ops.as_array().unwrap().clone(), BatchOptions::default());
-        assert!(err.is_none(), "{err:?}");
-        let info = info_json("x.d123", &session.doc);
+        api.run_batch(&mut session, ops.as_array().unwrap(), &BatchOptions::default()).unwrap();
+        let info = info_json(&session.doc, "in-memory");
         let node = info["interact_nodes"].as_array().unwrap().iter().find(|n| n["target"]["id"] == ids[0].as_str()).unwrap();
         assert_eq!((&node["dofs"]["rz"], &node["track"]), (&json!("free"), &json!(null)));
         assert_eq!(node["attach"]["id"], ids[2].as_str());
