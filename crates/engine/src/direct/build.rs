@@ -220,7 +220,8 @@ impl OcctManifoldKernel {
                 if dlen < 1e-9 {
                     return Err("旋轉軸方向向量不可為零".into());
                 }
-                let loops = encode_loops(&profile.entities);
+                let mut loops = encode_loops(&profile.entities);
+                let axis = snap_loops_to_axis(&mut loops, axis);
                 let ax6 = [
                     axis.p[0],
                     axis.p[1],

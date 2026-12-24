@@ -31,7 +31,7 @@ mod tests {
     use super::dim::{length, typed_point};
     use super::revolve_axis::axis_in_sketch;
     use crate::sketch_ctrl::SketchTool;
-    use glam::{DMat4, DVec3, Vec3};
+    use glam::{DMat4, DVec3};
 
     fn near(a: [f64; 2], b: [f64; 2]) {
         assert!(length(a, b) < 1e-9, "{a:?} != {b:?}");
@@ -42,9 +42,9 @@ mod tests {
         // 草圖平面平移到 (10, 20, 30)
         let w = DMat4::from_translation(DVec3::new(10.0, 20.0, 30.0));
         let ax =
-            axis_in_sketch(w, Vec3::new(10.0, 20.0, 30.0), Vec3::new(10.0, 45.0, 30.0)).unwrap();
+            axis_in_sketch(w, DVec3::new(10.0, 20.0, 30.0), DVec3::new(10.0, 45.0, 30.0)).unwrap();
         assert_eq!((ax.p, ax.d), ([0.0; 3], [0.0, 25.0, 0.0]));
-        assert!(axis_in_sketch(w, Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, 1.0, 9.0)).is_none());
+        assert!(axis_in_sketch(w, DVec3::new(1.0, 1.0, 0.0), DVec3::new(1.0, 1.0, 9.0)).is_none());
     }
 
     #[test]
