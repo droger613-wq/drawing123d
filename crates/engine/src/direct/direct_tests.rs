@@ -411,6 +411,7 @@ fn direct_extrude_revolve_text_and_brep_features() {
     let top_face = top_face.unwrap();
     let pushed = Geom::FaceExtrude {
         native_ids: false,
+        outward: true,
         base: Box::new(base.clone()),
         face: top_face,
         dist: 5.0,

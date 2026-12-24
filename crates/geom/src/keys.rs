@@ -93,14 +93,16 @@ fn plain_key(g: &Geom) -> String {
             face,
             dist,
             draft,
+            outward,
             ..
         } => {
             format!(
-                "pushpull({};{};{};{})",
+                "pushpull({};{};{};{}{})",
                 geom_key(base),
                 face,
                 fmt_num(*dist),
-                fmt_num(*draft)
+                fmt_num(*draft),
+                if *outward { ";o" } else { "" }
             )
         }
         Geom::Fillet { base, edges, r, .. } => {

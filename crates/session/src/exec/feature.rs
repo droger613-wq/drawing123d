@@ -264,6 +264,7 @@ impl Session {
                 }
                 let feat_geom = Geom::FaceExtrude {
                     native_ids: base.is_reordered(),
+                    outward: true,
                     base: Box::new(base),
                     face,
                     dist,
