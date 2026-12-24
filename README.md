@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.40.8）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.41.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -216,6 +216,13 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.41.0 互動節點與可拖動的 HTML
+
+- **互動節點**：工具列「互動」→「節點」，在物件上放一個圓點，設定哪些方向可以移動、旋轉和範圍，就能在程式裡拖門、拉抽屜；節點可以「接在」另一個物件上，會跟著它動。預覽拖拉不會改到模型，按「設為目前位置」才會寫入，可以復原。
+- **匯出可拖動的 HTML**：互動節點面板的「匯出 HTML…」存成一個檔案，用電腦或手機的瀏覽器打開就能拖動，不用網路。互動節點和動畫可以各自匯出，也可以放在同一個檔案。
+- **沒有動畫段落也能匯出 HTML**：之前預設設定下會出現錯誤。
+- **檔案相容**：有互動節點的檔案，0.40.8 以前的版本打不開，會顯示需要更新。
 
 ## 0.40.8 旋轉成形後的端面可以推拉
 
