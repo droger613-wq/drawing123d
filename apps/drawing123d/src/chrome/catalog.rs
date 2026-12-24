@@ -136,6 +136,9 @@ impl ChromeCtx<'_> {
                 tool("node", "tool.interact_nodes.label", "tool.interact_nodes.tip", Act::InteractNodes)
                     .active(c.interact_open)
                     .when(!c.part_editing && !c.shared_hole_editing),
+                tool("track", "tool.interact_track.label", "tool.interact_track.tip", Act::InteractTrack)
+                    .active(c.interact_track)
+                    .when(!c.part_editing && !c.shared_hole_editing),
             ],
         }
     }

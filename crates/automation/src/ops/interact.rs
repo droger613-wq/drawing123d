@@ -1,14 +1,15 @@
 //! 互動節點的操作：放置節點與自由度、刪除、把物件移到指定的自由度值。
 
 use super::anim::TargetSpec;
-use crate::{ApiError, Code};
+use crate::{ApiError, Code, Kernel};
 use doc::Doc;
 use geom::anim::{AnimTarget, math};
-use geom::interact::{AXES, Dof, InteractNode, Values, node_frame, place};
+use geom::interact::{AXES, Dof, InteractNode, Track, TrackShape, Values, node_frame, place, set_track};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use session::Command;
+use session::{Command, Session};
 use std::collections::BTreeMap;
+use viewport::axis::{edge_shape, face_shape};
 
 const KEYS: [&str; AXES] = ["tx", "ty", "tz", "rx", "ry", "rz"];
 
@@ -74,6 +75,65 @@ pub fn node_set(doc: &Doc, a: NodeSet<'_>) -> Result<Command, ApiError> {
     Ok(Command::UpsertInteractNode { node })
 }
 
+pub struct TrackSet<'a> {
+    pub target: &'a TargetSpec,
+    pub source: &'a str,
+    pub edge: Option<u32>,
+    pub face: Option<u32>,
+    pub entity: Option<&'a str>,
+    pub contact: Option<[f64; 3]>,
+    pub follow: bool,
+    pub range: Option<[f64; 2]>,
+}
+
+/// 讓物件沿著線、邊或面移動；取代物件原來的節點。
+pub fn track_set(session: &Session, kernel: &mut Kernel, a: &TrackSet<'_>) -> Result<Command, ApiError> {
+    let doc = &session.doc;
+    let target = a.target.target();
+    let scene = doc.anim_scene_nodes();
+    let Some(world) = scene.rest_world(&target) else {
+        return Err(ApiError::new(Code::NotFound, "找不到要加節點的物件").with_field("target"));
+    };
+    let shape = track_shape(session, kernel, a)?;
+    let id = doc.interact.node_for(&target).map_or_else(|| doc::new_id("node"), |n| n.id.clone());
+    let mut node = InteractNode::new(id, target);
+    let contact = a.contact.unwrap_or_else(|| math::origin(&world));
+    set_track(&scene, &mut node, Some(AnimTarget::node(a.source)), &shape, contact, a.follow)
+        .map_err(|e| ApiError::new(Code::Op, e))?;
+    if let Some([min, max]) = a.range {
+        let Some((length, closed)) = node.track.as_ref().and_then(Track::path_length) else {
+            return Err(ApiError::new(Code::Schema, "range 只用於線與邊").with_field("range"));
+        };
+        if !closed && (min < 0.0 || max > length) {
+            return Err(ApiError::new(Code::Schema, format!("range 要在 0 到 {length:.3} 之間")).with_field("range"));
+        }
+        node.dofs[0] = Dof::Range { min, max };
+    }
+    Ok(Command::UpsertInteractNode { node })
+}
+
+fn track_shape(session: &Session, kernel: &mut Kernel, a: &TrackSet<'_>) -> Result<TrackShape, ApiError> {
+    if a.edge.is_none() && a.face.is_none() {
+        return session.doc.sketch_track(a.source, a.entity).map_err(|e| ApiError::new(Code::NotFound, e));
+    }
+    let (mesh, world) = super::check::solid_mesh_world(session, kernel, a.source)?;
+    let shape = match (a.edge, a.face) {
+        (Some(edge), None) => edge_shape(&mesh, edge, world.as_mat4()),
+        (None, Some(face)) => face_shape(&mesh, face, world.as_mat4()),
+        _ => return Err(ApiError::new(Code::Schema, "edge 與 face 只能給一個")),
+    };
+    shape.ok_or_else(|| {
+        ApiError::new(Code::NotFound, "實體沒有這個編號的邊或面").with_hint("用 query --edges 或 --faces 查編號")
+    })
+}
+
+fn track_json(t: &Track) -> Value {
+    match t.path_length() {
+        Some((length, closed)) => json!({ "kind": "path", "length": length, "closed": closed, "follow": t.follow }),
+        None => json!({ "kind": "surface", "follow": t.follow }),
+    }
+}
+
 /// 把節點的自由度移到指定值（mm／度），沒列出的維持目前值。
 pub fn pose_apply(doc: &Doc, id: &str, values: &BTreeMap<String, f64>) -> Result<Command, ApiError> {
     let Some(node) = doc.interact.node(id) else {
@@ -122,6 +182,7 @@ pub fn nodes_json(doc: &Doc) -> Value {
             "pos": pos,
             "dofs": pick(&|i| dof_json(&n.dofs[i])),
             "values": pick(&|i| json!(n.value[i])),
+            "track": n.track.as_ref().map(track_json),
         })
     });
     Value::Array(nodes.collect())
@@ -192,5 +253,35 @@ mod tests {
         // 只放動畫時維持原樣：沒有節點，也不輸出 2D 面
         assert_eq!(export(Some("animation")).unwrap(), (json!(0), json!(1)));
         assert!(export(Some("x")).is_err());
+    }
+
+    #[test]
+    fn 物件可沿草圖與圓柱面移動() {
+        let mut api = Api::new(Paths::unrestricted());
+        let mut session = Session::default();
+        let ops = json!([
+            { "op": "add_prim", "kind": "box", "params": { "w": 4, "d": 4, "h": 4 }, "pos": [15, 0, 0], "as": "a" },
+            { "op": "add_prim", "kind": "box", "params": { "w": 4, "d": 4, "h": 4 }, "pos": [0, 30, 0], "as": "b" },
+            { "op": "add_prim", "kind": "cylinder", "params": { "r": 10, "h": 20 }, "as": "post" },
+            { "op": "add_face", "kind": "circle", "params": { "r": 30 }, "as": "ring" },
+            { "op": "interact_track_set", "target": { "id": "$b" }, "source": "$ring", "as": "n" },
+            { "op": "interact_pose_apply", "id": "$n", "values": { "tx": 0 } },
+        ]);
+        let (_, err) = api.run_batch(&mut session, ops.as_array().unwrap().clone(), BatchOptions::default());
+        assert!(err.is_none(), "{err:?}");
+        let ids: Vec<String> = session.doc.nodes.iter().map(|n| n.id().to_owned()).collect();
+        let origin = session.doc.world_of(&ids[1]).unwrap().w_axis;
+        assert!((origin.x - 30.0).abs() < 1e-3 && origin.y.abs() < 1e-3, "{origin}");
+        let (mesh, _) = crate::ops::check::solid_mesh_world(&session, &mut api.kernel, &ids[2]).unwrap();
+        let side = (0..mesh.faces.len() as u32)
+            .find(|f| viewport::axis::round_face(&mesh, *f, glam::Mat4::IDENTITY).is_some())
+            .unwrap();
+        let ops = json!([{ "op": "interact_track_set", "target": { "id": ids[0] }, "source": ids[2], "face": side }]);
+        let (_, err) = api.run_batch(&mut session, ops.as_array().unwrap().clone(), BatchOptions::default());
+        assert!(err.is_none(), "{err:?}");
+        let info = info_json("x.d123", &session.doc);
+        let node = info["interact_nodes"].as_array().unwrap().iter().find(|n| n["target"]["id"] == ids[0].as_str()).unwrap();
+        assert_eq!((&node["dofs"]["rz"], &node["track"]), (&json!("free"), &json!(null)));
+        assert_eq!(node["attach"]["id"], ids[2].as_str());
     }
 }

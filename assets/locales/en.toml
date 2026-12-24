@@ -1775,7 +1775,7 @@ body = "• Open the window from “Object tree” on the top toolbar, then “E
 
 [help.interact]
 title = "Interaction nodes"
-body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model. Export HTML… saves one file where the objects can be dragged in a computer or phone browser."
+body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model. Export HTML… saves one file where the objects can be dragged in a computer or phone browser.\n• Move along path / face: select an object, press Move along path / face…, then click a sketch line, an edge or a face. Choose whether it turns with the path; lines and edges can be limited to a part, and cylinders limit sliding and turning separately. Other parts are not avoided yet."
 
 [help.step_assembly]
 title = "STEP assembly import"
@@ -2204,6 +2204,9 @@ interact_bad_frame = "The node's position or direction isn't valid"
 interact_range_finite = "Range limits must be finite numbers"
 interact_range_order = "The minimum can't be greater than the maximum"
 interact_range_value = "The range must include the current position"
+interact_track_source = "The object with the path no longer exists"
+interact_track_bad = "The path or face data isn't valid"
+interact_track_heavy = "This face is too detailed; pick a simpler one"
 interact_value_finite = "Values must be finite numbers"
 no_solid_in_file = "The file has no solid to import"
 sketch_missing = "The sketch to update was not found"
@@ -2832,10 +2835,28 @@ tip = "Interact: set how objects can move, then drag them in the view"
 label = "Nodes"
 tip = "Nodes: put a movable, rotatable dot on an object, set which ways and how far it can move or turn, then drag it in the preview"
 
+[tool.interact_track]
+label = "Along path / face"
+tip = "Along path / face: move an object along a sketch line, an edge or a face, turning with it if you like and within limits, then drag it in the preview"
+
 [panel.interact]
 title = "Interaction nodes"
 add = "Add node"
 add_tip = "Put a dot on the selected object to set where it turns or slides"
+track = "Move along path / face…"
+track_tip = "Pick a sketch line, an edge or a face, and the selected object moves along it"
+along = "Along: {name}"
+track_hint = "Click the sketch line, edge or face to move along; click another to change it. The object keeps its current distance from it"
+track_none = "No path or face picked yet"
+track_cylinder = "Cylinder: slides along its axis and turns around it; each can have its own limits"
+track_surface = "Moves freely over this face and stops at its border"
+track_open = "Path length {length}; stops at both ends"
+track_loop = "Closed path, {length} around; can keep going"
+track_all = "Whole path"
+track_part = "Part of it"
+track_at = "Along path"
+follow = "Turn with the path"
+follow_tip = "Untick to keep the object facing the same way as it moves"
 edit_selected = "Edit the selected object's node"
 need_one = "Click one object in the view first"
 empty = "No nodes yet"
@@ -2884,12 +2905,14 @@ export_tip = "Save one HTML file; open it in a computer or phone browser to drag
 
 [msg.interact]
 not_movable = "This object has no node that can move"
+track_need_object = "Select the object to move, then press Move along path / face…"
 
 [err.interact]
 part_editing = "Finish editing the part or shared hole first"
 animating = "Leave animation mode or stop playback first"
 tool_busy = "Finish or cancel the current sketch, feature or arrange tool first"
 attach_self = "An object can't attach to itself; click another one"
+track_self = "An object can't move along itself; click a line or face on another object"
 
 [tool.animation]
 blocked_tip = "Modeling is off in animation mode; press Done animating first"

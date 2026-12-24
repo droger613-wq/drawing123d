@@ -7,7 +7,7 @@ use geom::anim::AnimTarget;
 use geom::interact::{AXES, Dof, InteractNode, Preset, is_rotation};
 use ui_kit::{LIGHT_CAD, num_field_value};
 
-const AXIS_KEYS: [&str; AXES] = [
+pub(super) const AXIS_KEYS: [&str; AXES] = [
     "panel.interact.move_x",
     "panel.interact.move_y",
     "panel.interact.move_z",
@@ -21,7 +21,7 @@ const PRESETS: [(Preset, &str, &str); 3] = [
     (Preset::Planar, "panel.interact.planar", "panel.interact.planar_tip"),
 ];
 /// 自由度數值的上限（mm 或度）。
-const LIMIT: f64 = 1.0e6;
+pub(super) const LIMIT: f64 = 1.0e6;
 const WIDTH: f32 = 330.0;
 
 fn axis_color(axis: usize) -> Color32 {
@@ -36,11 +36,11 @@ fn default_range(axis: usize, value: f64) -> Dof {
 }
 
 impl InteractCtx<'_> {
-    fn tr(&self, key: &str) -> String {
+    pub(super) fn tr(&self, key: &str) -> String {
         self.core.i18n.t(key).to_owned()
     }
 
-    fn hint(&self, ui: &mut Ui, key: &str) {
+    pub(super) fn hint(&self, ui: &mut Ui, key: &str) {
         ui.label(RichText::new(self.tr(key)).color(LIGHT_CAD.muted).size(12.0));
     }
 
@@ -56,7 +56,9 @@ impl InteractCtx<'_> {
             .resizable(false)
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
-                if self.state.draft.is_some() {
+                if self.state.draft.as_ref().is_some_and(|d| d.along.is_some()) {
+                    self.track_ui(ui);
+                } else if self.state.draft.is_some() {
                     self.draft_ui(ui);
                 } else {
                     self.nodes_ui(ui);
@@ -99,6 +101,14 @@ impl InteractCtx<'_> {
             {
                 self.exits.push(InteractExit::Begin(t));
             }
+            let along = ui
+                .add_enabled(reason.is_none(), egui::Button::new(self.tr("panel.interact.track")))
+                .on_hover_text(self.tr("panel.interact.track_tip"));
+            if along.clicked()
+                && let Some(t) = self.core.target.clone()
+            {
+                self.exits.push(InteractExit::BeginTrack(t));
+            }
             if let Some(t) = &self.core.target {
                 ui.label(RichText::new(target_name(&self.core.scene, t)).strong());
             }
@@ -136,7 +146,8 @@ impl InteractCtx<'_> {
         });
         if let Some(a) = &node.attach {
             let name = target_name(&self.core.scene, a);
-            let text = self.core.i18n.t_args("panel.interact.attached_to", &[("name", &name)]);
+            let key = if node.track.is_some() { "panel.interact.along" } else { "panel.interact.attached_to" };
+            let text = self.core.i18n.t_args(key, &[("name", &name)]);
             ui.label(RichText::new(text).color(LIGHT_CAD.muted).size(12.0));
         }
         if !node.movable() {
@@ -148,6 +159,11 @@ impl InteractCtx<'_> {
 
     /// 預覽中開放的自由度：輸入數值就移到那個位置。
     fn value_fields(&mut self, ui: &mut Ui, node: &InteractNode) {
+        // 面上的位置沒有好懂的數值，只能用拖的
+        let on_track = node.track.as_ref().map(geom::interact::Track::path_length);
+        if on_track == Some(None) {
+            return;
+        }
         let Some(preview) = &mut self.state.preview else { return };
         let mut value = preview.value(node);
         let mut changed = false;
@@ -157,7 +173,8 @@ impl InteractCtx<'_> {
                 _ => (-LIMIT, LIMIT),
             };
             ui.horizontal(|ui| {
-                ui.colored_label(axis_color(axis), self.core.i18n.t(AXIS_KEYS[axis]));
+                let key = if on_track.is_some() { "panel.interact.track_at" } else { AXIS_KEYS[axis] };
+                ui.colored_label(axis_color(axis), self.core.i18n.t(key));
                 if let Some(v) = axis_field(ui, self.core.unit, ("value", axis), axis, value[axis], min..=max) {
                     value[axis] = v;
                     changed = true;
@@ -209,8 +226,7 @@ impl InteractCtx<'_> {
 
     fn draft_ui(&mut self, ui: &mut Ui) {
         let Some(draft) = &self.state.draft else { return };
-        let (name, is_new, id) =
-            (target_name(&self.core.scene, &draft.node.target), draft.is_new, draft.node.id.clone());
+        let name = target_name(&self.core.scene, &draft.node.target);
         ui.label(RichText::new(name).strong());
         self.hint(ui, "panel.interact.place_hint");
         ui.separator();
@@ -222,8 +238,20 @@ impl InteractCtx<'_> {
         ui.separator();
         self.attach_ui(ui);
         ui.separator();
+        self.finish_ui(ui, None);
+    }
+
+    /// 完成、取消、刪除；`blocked` 是還不能完成的原因。
+    pub(super) fn finish_ui(&mut self, ui: &mut Ui, blocked: Option<&str>) {
+        let Some(draft) = &self.state.draft else { return };
+        let (is_new, id) = (draft.is_new, draft.node.id.clone());
         ui.horizontal(|ui| {
-            if ui.button(RichText::new(self.tr("panel.interact.done")).strong()).clicked() {
+            let done = egui::Button::new(RichText::new(self.tr("panel.interact.done")).strong());
+            let mut done = ui.add_enabled(blocked.is_none(), done);
+            if let Some(key) = blocked {
+                done = done.on_disabled_hover_text(self.tr(key));
+            }
+            if done.clicked() {
                 self.exits.push(InteractExit::Commit);
             }
             if ui.button(self.tr("panel.interact.cancel")).clicked() {
@@ -250,7 +278,7 @@ impl InteractCtx<'_> {
     }
 
     /// 一個自由度：固定、有範圍、無限制三選一，有範圍時多最小與最大。
-    fn dof_row(&mut self, ui: &mut Ui, axis: usize) {
+    pub(super) fn dof_row(&mut self, ui: &mut Ui, axis: usize) {
         let i18n = self.core.i18n;
         let unit = self.core.unit;
         let Some(Draft { node, .. }) = &mut self.state.draft else { return };
@@ -319,7 +347,7 @@ impl InteractCtx<'_> {
 }
 
 /// 一個自由度的數值欄：平移用目前單位，旋轉用度。回傳內部值（mm／度）。
-fn axis_field(
+pub(super) fn axis_field(
     ui: &mut Ui,
     unit: geom::LengthUnit,
     salt: impl std::hash::Hash + std::fmt::Debug,

@@ -4,7 +4,7 @@
 use crate::Doc;
 use geom::anim::eval::Poses;
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{InteractNode, InteractSetup, Values, evaluate};
+use geom::interact::{InteractNode, InteractSetup, TrackShape, Values, chain_through, evaluate};
 
 impl Doc {
     /// 各節點在 `values` 下的姿態；沒列出的節點維持模型目前的位置。
@@ -45,10 +45,24 @@ impl Doc {
         }
         let scene = self.anim_scene_nodes();
         let alive = |t: &AnimTarget| scene.nodes.contains_key(t);
-        self.interact.nodes.retain(|n| alive(&n.target));
+        // 路徑所在的物件刪掉後，路徑也就不在了
+        let on_path = |n: &InteractNode| n.track.is_none() || n.attach.as_ref().is_none_or(&alive);
+        self.interact.nodes.retain(|n| alive(&n.target) && on_path(n));
         for n in &mut self.interact.nodes {
             n.attach = n.attach.take().filter(alive);
         }
+    }
+
+    /// 草圖裡的一條線，加上端點相連的其他線；`entity` 省略時取第一條。
+    pub fn sketch_track(&self, sketch: &str, entity: Option<&str>) -> Result<TrackShape, String> {
+        let scene = self.anim_scene();
+        let source = scene.sketches.get(sketch).ok_or("找不到草圖裡的線")?;
+        let picked = match entity {
+            Some(id) => source.entities.iter().position(|e| e.0 == id),
+            None => (!source.entities.is_empty()).then_some(0),
+        };
+        let lines: Vec<_> = source.entities.iter().map(|e| e.1.clone()).collect();
+        Ok(TrackShape::Path(chain_through(&lines, picked.ok_or("找不到草圖裡的線")?)))
     }
 
     /// 把 `values` 的姿態寫回模型，節點記住新的值。固定的自由度不變、超出範圍的收回範圍內。
@@ -115,7 +129,7 @@ mod tests {
         let mut back = Doc::default();
         back.load_data(data);
         assert_eq!(back.interact, doc.interact);
-        let newer = json.replacen("\"version\":12", "\"version\":13", 1);
+        let newer = json.replacen("\"version\":12", "\"version\":14", 1);
         assert!(Doc::parse_project_json(&newer).is_err());
         doc.remove_interact_node("node_1");
         assert!(doc.to_project_json().unwrap().contains("\"version\":2"));
@@ -166,5 +180,26 @@ mod tests {
         second.attach = Some(AnimTarget::node(&a));
         assert!(doc.set_interact_node(second).is_err());
         assert_eq!(doc.interact.nodes.len(), 1);
+    }
+
+    #[test]
+    fn a_path_is_saved_as_version_13_and_goes_away_with_its_object() {
+        use geom::interact::{TrackShape, set_track};
+        let mut doc = Doc::default();
+        let (a, b) = (boxed(&mut doc, 0.0), boxed(&mut doc, 50.0));
+        let mut n = InteractNode::new("node_1", AnimTarget::node(&a));
+        let line = TrackShape::Path(vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]]);
+        let scene = doc.anim_scene_nodes();
+        set_track(&scene, &mut n, Some(AnimTarget::node(&b)), &line, [0.0; 3], true).unwrap();
+        doc.set_interact_node(n).unwrap();
+        let v = Values::from([("node_1".to_owned(), [30.0, 0.0, 0.0, 0.0, 0.0, 0.0])]);
+        assert_eq!(doc.apply_interact_pose(&v).unwrap(), (true, 0));
+        assert!((at(&doc, &a) - DVec3::new(30.0, 0.0, 0.0)).length() < 1e-9);
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":13"));
+        assert_eq!(Doc::parse_project_json(&json).unwrap().interact, doc.interact);
+        doc.remove(&[b]);
+        doc.prune_interact();
+        assert!(doc.interact.is_empty());
     }
 }

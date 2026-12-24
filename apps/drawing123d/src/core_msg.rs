@@ -353,6 +353,9 @@ const EXACT: &[(&str, &str)] = &[
     ("自由度的範圍必須是有限數值", "err.core_session.interact_range_finite"),
     ("自由度的最小值不能大於最大值", "err.core_session.interact_range_order"),
     ("自由度的範圍要包含目前的位置", "err.core_session.interact_range_value"),
+    ("找不到路徑所在的物件", "err.core_session.interact_track_source"),
+    ("路徑或面的資料不正確", "err.core_session.interact_track_bad"),
+    ("這個面太細，請改選較簡單的面", "err.core_session.interact_track_heavy"),
     ("自由度的值必須是有限數值", "err.core_session.interact_value_finite"),
     // V0.20 階段 4：挖孔與共用孔規格（session/doc 新增訊息；帶變數的在 PATTERNS）
     ("已刪除孔", "msg.core_session.hole_deleted"),

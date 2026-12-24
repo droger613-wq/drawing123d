@@ -402,6 +402,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
+        // 版本 13 才認得沿路徑或面移動：0.41.0 讀到會忽略，物件變成不能動。
         // 版本 12 才認得互動節點：舊版讀到會忽略、存回就遺失。
         // 版本 11 才認得物理設定與取樣烘焙動作（0.35.0）：舊版讀到
         // physics 會忽略、Sampled 動作無法解析，所以含任一升 11。
@@ -412,7 +413,9 @@ impl Doc {
                 .iter()
                 .any(|a| matches!(a.kind, geom::anim::ActionKind::Sampled { .. }))
         });
-        let version = if !self.interact.is_empty() {
+        let version = if self.interact.nodes.iter().any(|n| n.track.is_some()) {
+            13
+        } else if !self.interact.is_empty() {
             12
         } else if !self.physics.is_empty() || has_sampled {
             11
@@ -455,7 +458,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 12 {
+        if p.version > 13 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
@@ -463,6 +466,7 @@ impl Doc {
         if p.units != "mm" {
             return Err(format!("這個專案檔的單位是 {}，不是 mm，無法開啟", p.units));
         }
+        p.doc.interact.nodes.iter().filter_map(|n| n.track.as_ref()).try_for_each(geom::interact::Track::validate)?;
         Ok(p.doc)
     }
 }

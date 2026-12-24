@@ -1,18 +1,20 @@
-//! 「互動」→「節點」：放置節點、設定自由度、預覽時直接拖動物件。
+//! 「互動」：放置節點、選路徑或面、設定自由度，預覽時直接拖動物件。
+//!
+//! 「節點」：放置節點、設定自由度、預覽時直接拖動物件。
 //!
 //! 節點草稿與拖好的姿態都只在這裡，不改文件；「完成」「設為目前位置」
 //! 才各送一筆 Command，所以取消不留痕、每步只佔一筆復原。
 //! 視口事件與出口由 `app/interact_ui.rs` 接上，計算在 `geom::interact`。
 
-pub(crate) mod axis;
 pub(crate) mod dot;
 mod panel;
+mod track_panel;
 
 use doc::Doc;
 use geom::LengthUnit;
 use geom::anim::math::M4;
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{AXES, Grab, InteractNode, InteractSetup, Values, node_frame};
+use geom::interact::{AXES, Grab, InteractNode, InteractSetup, TrackShape, Values, node_frame, set_track};
 use glam::DMat4;
 use i18n::I18n;
 use std::rc::Rc;
@@ -25,6 +27,43 @@ pub(crate) struct Draft {
     pub(crate) pick_attach: bool,
     pub(crate) hover: Option<dot::Handle>,
     pub(crate) drag: Option<dot::DotDrag>,
+    /// 沿路徑或面移動時有值：畫面上的點選用來選路徑，不放圓點。
+    pub(crate) along: Option<Along>,
+}
+
+/// 正在選的路徑或面。
+pub(crate) struct Along {
+    /// 接觸點取離這裡最近的位置（世界座標）。
+    pub(crate) contact: [f64; 3],
+    pub(crate) follow: bool,
+    /// 這次點到的；編輯舊的而還沒改選時為 `None`。
+    pub(crate) picked: Option<(AnimTarget, TrackShape)>,
+}
+
+impl Draft {
+    /// 依點到的路徑或面重設節點；失敗時草稿不變。
+    pub(crate) fn set_along(&mut self, scene: &AnimScene, source: AnimTarget, shape: TrackShape) -> Result<(), String> {
+        let Some(along) = &mut self.along else { return Ok(()) };
+        set_track(scene, &mut self.node, Some(source.clone()), &shape, along.contact, along.follow)?;
+        along.picked = Some((source, shape));
+        Ok(())
+    }
+
+    /// 改「跟著轉向」；範圍維持原來的設定。
+    pub(crate) fn set_follow(&mut self, scene: &AnimScene, follow: bool) -> Result<(), String> {
+        let Some(along) = &mut self.along else { return Ok(()) };
+        along.follow = follow;
+        if let Some((source, shape)) = along.picked.clone() {
+            let (dofs, on_track) = (self.node.dofs, self.node.track.is_some());
+            self.set_along(scene, source, shape)?;
+            if on_track && self.node.track.is_some() {
+                self.node.dofs = dofs;
+            }
+        } else if let Some(t) = &mut self.node.track {
+            t.follow = follow;
+        }
+        Ok(())
+    }
 }
 
 impl Draft {
@@ -79,6 +118,7 @@ impl InteractState {
     pub(crate) fn hint_key(&self) -> Option<&'static str> {
         match (&self.draft, &self.preview) {
             (Some(d), _) if d.pick_attach => Some("panel.interact.attach_pick_hint"),
+            (Some(d), _) if d.along.is_some() => Some("panel.interact.track_hint"),
             (Some(_), _) => Some("panel.interact.place_hint"),
             (None, Some(_)) => Some("panel.interact.preview_hint"),
             (None, None) => None,
@@ -99,6 +139,10 @@ pub(crate) struct InteractCore<'a> {
 
 pub(crate) enum InteractExit {
     Begin(AnimTarget),
+    /// 選一條路徑或一片面讓物件沿著走。
+    BeginTrack(AnimTarget),
+    /// 改「跟著轉向」。
+    Follow(bool),
     Commit,
     Cancel,
     Delete(String),

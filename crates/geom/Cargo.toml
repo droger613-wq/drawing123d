@@ -5,7 +5,7 @@ edition = "2024"
 
 # L0 基礎幾何型別、雜湊鍵、STL 解析焊接與水密檢查（零 GUI／核心依賴）。
 [dependencies]
-serde = { workspace = true }
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 ttf-parser = { workspace = true }
 miniz_oxide = { workspace = true }

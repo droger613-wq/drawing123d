@@ -5,7 +5,7 @@
 - 版本：three.js 0.187.0（MIT），esbuild 0.28.2 打包成 IIFE。
 - 打包結果：`crates/geom/assets/glb_viewer.js`，約 651 KB（gzip 約 168 KB），授權聲明保留在檔尾（`--legal-comments=eof`）。檔案裡不可出現 `</`，`viewer_html` 的測試會檢查。
 - 播放器功能：旋轉、縮放、平移視角；播放、暫停、重播；拖曳時間軸；切換段落時先把上一段控制的節點還原，再從新段落起點開始；`loop` 和 `ping_pong` 段落預設循環。
-- 互動節點：設定帶 `interact` 時可直接拖動物件（`src/drag.js` 處理滑鼠與觸控，`src/interact.js` 是和 `crates/geom/src/interact` 相同的計算）；和動畫一起放時，段落選單多一項「自由拖動」。
+- 互動節點：設定帶 `interact` 時可直接拖動物件（`src/drag.js` 處理滑鼠與觸控，`src/interact.js` 與 `src/track.js` 是和 `crates/geom/src/interact` 相同的計算，後者處理沿路徑或面移動）；和動畫一起放時，段落選單多一項「自由拖動」。
 - 介面語言：zh-TW、en，由匯出時的設定寫進 HTML。
 
 ## 重建

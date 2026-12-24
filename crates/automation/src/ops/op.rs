@@ -452,6 +452,19 @@ pub enum Op {
         dofs: std::collections::BTreeMap<String, super::interact::DofSpec>,
         attach: Option<anim::TargetSpec>,
     },
+    /// 讓物件沿著草圖線、實體的邊或面移動，`created` 帶節點 id。
+    InteractTrackSet {
+        target: anim::TargetSpec,
+        /// 路徑所在的草圖或實體。
+        source: String,
+        edge: Option<u32>,
+        face: Option<u32>,
+        /// 草圖裡的線；省略時取第一條。
+        entity: Option<String>,
+        contact: Option<[f64; 3]>,
+        follow: Option<bool>,
+        range: Option<[f64; 2]>,
+    },
     InteractNodeDelete { id: String },
     /// 把物件移到節點自由度的指定值。
     InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },
