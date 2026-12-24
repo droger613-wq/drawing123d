@@ -4,9 +4,11 @@ use crate::{DisplayMesh, SketchEntity, Vec2};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::f64::consts::{PI, TAU};
 
+mod axis_snap;
 mod edit;
 mod mesh_chain;
 use edit::*;
+pub use axis_snap::snap_loops_to_axis;
 pub use edit::{intersect_entities, trim_entity, extend_entity, fillet_corner, offset_entity};
 pub use mesh_chain::{tangent_edge_chain, tangent_face_chain, sorted_unique_u32};
 

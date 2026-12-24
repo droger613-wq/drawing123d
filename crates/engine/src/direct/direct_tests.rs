@@ -297,6 +297,32 @@ fn internal_thread_invalid_params_fall_back_to_tap_drill() {
     );
 }
 
+/// 斜放的階梯半剖面，以自己的長邊為軸；軸端點是 f32（畫面點選的精度）。
+fn revolve_about_a_picked_profile_edge(k: &mut OcctManifoldKernel) {
+    use geom::{Axis3D, ProfileRef};
+    let (sn, cs) = 17.3f64.to_radians().sin_cos();
+    let at = |u: f64, v: f64| [cs * u - sn * v - 31.37, sn * u + cs * v + 12.91];
+    let pts = [(0.0, 0.0), (120.0, 0.0), (120.0, 9.5), (35.0, 9.5), (33.0, 11.0), (0.0, 11.0)]
+        .map(|(u, v)| at(u, v));
+    let entities: Vec<SketchEntity> = (0..pts.len())
+        .map(|i| SketchEntity::Line { id: format!("l{i}"), a: pts[i], b: pts[(i + 1) % pts.len()] })
+        .collect();
+    let point = k.sketch_regions(&entities).unwrap()[0].point;
+    let mut about = |a: [f64; 2], b: [f64; 2]| {
+        let [a, b] = [a, b].map(|p| p.map(|c| f64::from(c as f32)));
+        k.mesh(&Geom::Revolve {
+            profile: ProfileRef { entities: entities.clone(), point },
+            axis: Axis3D { p: [a[0], a[1], 0.0], d: [b[0] - a[0], b[1] - a[1], 0.0] },
+            angle: 360.0,
+        })
+    };
+    let volume = about(at(-20.0, 0.0), at(140.0, 0.0)).unwrap().mesh.volume;
+    assert!((volume - 37305.6).abs() < 400.0, "volume={volume}");
+    // 軸真的穿過輪廓：要講得出原因，不是 OCCT 的內部訊息
+    let err = about(at(0.0, 4.0), at(9.0, 4.0)).err().expect("軸穿過輪廓應失敗");
+    assert!(err.contains("旋轉軸可能穿過輪廓"), "{err}");
+}
+
 #[test]
 fn direct_extrude_revolve_text_and_brep_features() {
     use geom::sketch::{new_entity_id, rect_entities};
@@ -351,6 +377,8 @@ fn direct_extrude_revolve_text_and_brep_features() {
     let rev_mesh = k.mesh(&rev).unwrap();
     // Guldin 定理：面積 100 × 2π × 重心半徑 10 = 2000π
     assert!((rev_mesh.mesh.volume - 2000.0 * std::f64::consts::PI).abs() < 20.0);
+
+    revolve_about_a_picked_profile_edge(&mut k);
 
     // 3. 拉伸文字（外框＋內孔）
     let outer_c = vec![[-5.0, -5.0], [5.0, -5.0], [5.0, 5.0], [-5.0, 5.0]];

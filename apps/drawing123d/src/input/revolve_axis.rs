@@ -10,11 +10,11 @@ use glam::{DMat4, DVec3, Vec3};
 use viewport::subpick::{pick_edge, ray_to_sketch_local, straight_edge_ends};
 
 /// 世界座標線段換算成草圖局部座標的旋轉軸（輪廓位於 Z=0 平面，與平面垂直的線不可用）。
-pub(super) fn axis_in_sketch(sketch_world: DMat4, a: Vec3, b: Vec3) -> Option<Axis3D> {
+pub(super) fn axis_in_sketch(sketch_world: DMat4, a: DVec3, b: DVec3) -> Option<Axis3D> {
     let inv = sketch_world.inverse();
     let clean = |v: DVec3| v.to_array().map(|c| if c.abs() < 1e-5 { 0.0 } else { c });
-    let p = inv.transform_point3(a.as_dvec3());
-    let d = inv.transform_point3(b.as_dvec3()) - p;
+    let p = inv.transform_point3(a);
+    let d = inv.transform_point3(b) - p;
     (d.truncate().length() > 1e-4).then(|| Axis3D {
         p: clean(p),
         d: clean(d),
@@ -32,7 +32,8 @@ impl InputCtx<'_> {
     }
 
     /// 滑鼠下可當旋轉軸的直線：輪廓草圖內的直線優先，其次是實體的直線邊。
-    /// 回傳世界座標兩端點；點到曲線邊時回傳 `Err`。
+    /// 回傳世界座標兩端點（草圖直線保留 f64 精度，軸才能和輪廓邊完全重合）；
+    /// 點到曲線邊時回傳 `Err`。
     fn axis_line_under(
         &self,
         orig: Vec3,
@@ -41,7 +42,7 @@ impl InputCtx<'_> {
         y: f32,
         w: f32,
         h: f32,
-    ) -> Option<Result<(Vec3, Vec3), ()>> {
+    ) -> Option<Result<(DVec3, DVec3), ()>> {
         let (sketch_id, sketch_world) =
             self.core.feature.as_ref().and_then(|f| f.revolve.clone())?;
         if let Some(SceneNode::Sketch(sk)) = self.doc().find(&sketch_id)
@@ -60,18 +61,19 @@ impl InputCtx<'_> {
             if let Some(SketchEntity::Line { a, b, .. }) =
                 nearest_entity(&lines, [local.x as f64, local.y as f64], tol)
             {
-                let world = |p: &[f64; 2]| {
-                    sketch_world
-                        .transform_point3(DVec3::new(p[0], p[1], 0.0))
-                        .as_vec3()
-                };
+                let world =
+                    |p: &[f64; 2]| sketch_world.transform_point3(DVec3::new(p[0], p[1], 0.0));
                 return Some(Ok((world(a), world(b))));
             }
         }
         let targets = self.collect_solid_pick_targets();
         let edge = pick_edge(self.core.camera, w, h, x, y, &targets, 7.5)?;
         let target = targets.iter().find(|t| t.solid_id == edge.solid_id)?;
-        Some(straight_edge_ends(target.mesh, edge.edge_index, target.model).ok_or(()))
+        Some(
+            straight_edge_ends(target.mesh, edge.edge_index, target.model)
+                .map(|(a, b)| (a.as_dvec3(), b.as_dvec3()))
+                .ok_or(()),
+        )
     }
 
     pub(crate) fn revolve_axis_hover(
@@ -85,7 +87,8 @@ impl InputCtx<'_> {
     ) {
         let line = self
             .axis_line_under(orig, dir, x, y, w, h)
-            .and_then(Result::ok);
+            .and_then(Result::ok)
+            .map(|(a, b)| (a.as_vec3(), b.as_vec3()));
         self.queue(InputExit::ClearHover);
         self.queue(InputExit::SetAxisHover(line));
     }
