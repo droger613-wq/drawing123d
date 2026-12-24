@@ -6,21 +6,20 @@
 use crate::Doc;
 use geom::anim::bake::{BakeOpts, BakedClip, bake_clip};
 use geom::anim::math::{self, M4};
-use geom::anim::{AnimDiag, AnimTarget, LoopMode};
+use geom::anim::{AnimDiag, AnimScene, AnimTarget, LoopMode};
+use geom::interact::draggable_node;
 use geom::glb::{GlbAnimation, GlbChannel, GlbPath, GlbSceneNode};
-use geom::{ExportItem, Geom, hash_text};
+use geom::{ExportFace, ExportItem};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-
-/// 2D 面輸出成薄板的厚度（mm）與顏色（接近程式裡的顯示色）。
-const FACE_THICKNESS: f64 = 0.02;
-const FACE_COLOR: &str = "#8fbfee";
 
 /// 匯出規劃。
 #[derive(Clone, Debug)]
 pub struct AnimExportPlan {
     /// 不重複的網格（各零件自己的座標系，`world` 為單位矩陣）。
     pub meshes: Vec<ExportItem>,
+    /// 2D 面；網格編號接在 `meshes` 後面。
+    pub faces: Vec<ExportFace>,
     pub nodes: Vec<GlbSceneNode>,
     pub animations: Vec<GlbAnimation>,
     /// 各段取樣摘要（段落 id、名稱、長度、關鍵影格數）。
@@ -63,8 +62,8 @@ impl Doc {
         self.scene_export_plan(clip_ids, picked, opts, false)
     }
 
-    /// 同 [`Self::anim_export_plan`]，`interact` 時另外帶上互動節點，並輸出 2D 面
-    /// （面也能有節點，或被別的物件接上）。
+    /// 同 [`Self::anim_export_plan`]，`interact` 時另外帶上互動節點，
+    /// 以及會動或被別的物件接上的 2D 面。
     pub fn scene_export_plan(
         &self,
         clip_ids: &[String],
@@ -170,16 +169,17 @@ impl Doc {
                 });
             }
         }
+        let mut faces: Vec<ExportFace> = Vec::new();
         if interact {
-            for (id, item) in self.face_items(picked) {
-                let Some(node) = ensure(&AnimTarget::node(id), &mut nodes) else {
+            for (target, face) in self.interact_faces(&scene, picked) {
+                let Some(node) = ensure(&target, &mut nodes) else {
                     continue;
                 };
-                meshes.push(item);
-                nodes[node].mesh = Some(meshes.len() - 1);
+                nodes[node].mesh = Some(meshes.len() + faces.len());
+                faces.push(face);
             }
         }
-        if meshes.is_empty() {
+        if meshes.is_empty() && faces.is_empty() {
             return Err("沒有可以輸出的實體".into());
         }
 
@@ -242,6 +242,7 @@ impl Doc {
         }
         Ok(AnimExportPlan {
             meshes,
+            faces,
             nodes,
             animations,
             clips: summaries,
@@ -252,24 +253,24 @@ impl Doc {
         })
     }
 
-    /// 要輸出的 2D 面（id 與網格來源），做成極薄的板子，正反兩面都看得到。
-    fn face_items(&self, picked: &dyn Fn(&str, &str) -> bool) -> Vec<(String, ExportItem)> {
+    /// 可見的 2D 面，加上會跟著節點動或被接上的草圖；其他草圖只是作圖線，不輸出。
+    fn interact_faces(&self, scene: &AnimScene, picked: &dyn Fn(&str, &str) -> bool) -> Vec<(AnimTarget, ExportFace)> {
         self.sketches(false)
             .into_iter()
             .filter(|s| picked(s.top_id, &s.node.id))
             .filter_map(|s| {
-                let contours = s.node.face_contours.clone()?;
-                let hash = hash_text(&serde_json::to_string(&contours).unwrap_or_default());
-                let item = ExportItem {
-                    name: s.node.name.clone(),
-                    world: math::IDENTITY,
-                    geom: Geom::TextExtrude { contours, dist: FACE_THICKNESS, embed: None, hash },
-                    color: FACE_COLOR.into(),
-                    mat: None,
-                    custom: None,
-                    textures: Vec::new(),
-                };
-                Some((s.node.id.clone(), item))
+                let target = AnimTarget::node(&s.node.id);
+                let used = s.node.face_contours.is_some()
+                    || draggable_node(scene, &self.interact, &target).is_some()
+                    || self.interact.nodes.iter().any(|n| n.attach.as_ref() == Some(&target));
+                used.then(|| {
+                    let face = ExportFace {
+                        name: s.node.name.clone(),
+                        entities: s.node.entities.clone(),
+                        contours: s.node.face_contours.clone(),
+                    };
+                    (target, face)
+                })
             })
             .collect()
     }

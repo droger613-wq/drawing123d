@@ -403,6 +403,7 @@ impl Api {
             style,
             clips: plan.animations.iter().map(|x| x.extras.clone()).collect(),
             interact: plan.interact.clone(),
+            faces: plan.faces.clone(),
         });
         let bytes = drawing123d_engine::anim_export::scene_export(
             &mut self.kernel,
@@ -435,7 +436,7 @@ impl Api {
             "bytes": bytes.len(),
             "unit": "m",
             "nodes": plan.nodes.len(),
-            "meshes": plan.meshes.len(),
+            "meshes": plan.meshes.len() + plan.faces.len(),
             "clips": clips,
             "diagnostics": plan.diags,
         });

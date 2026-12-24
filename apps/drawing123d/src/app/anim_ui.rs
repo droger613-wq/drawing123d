@@ -441,6 +441,7 @@ impl App {
                         style,
                         clips: plan.animations.iter().map(|a| a.extras.clone()).collect(),
                         interact: plan.interact,
+                        faces: plan.faces,
                     });
                     self.worker.submit(WorkerTask::ExportAnim {
                         path,

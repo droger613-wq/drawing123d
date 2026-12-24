@@ -1,6 +1,6 @@
 //! 匯出用的物件資料（名稱、世界矩陣、幾何、材質）。
 
-use crate::{material, CustomMaterial, Geom, MaterialSpec, StoredTexture};
+use crate::{material, CustomMaterial, Geom, MaterialSpec, SketchEntity, StoredTexture, Vec2};
 
 /// 匯出用的一個物件（0.29.0）：世界矩陣＋幾何之外帶名稱、節點顏色與材質引用，
 /// 供 3MF（多物件＋顏色）與 GLB（名稱＋PBR）共用；STEP/STL 只取矩陣與幾何。
@@ -58,4 +58,13 @@ pub fn referenced_textures(
 /// ExportItem 清單轉成 kernel 匯出介面用的 (世界矩陣, 幾何) 清單。
 pub fn export_pairs(items: &[ExportItem]) -> Vec<([f64; 16], Geom)> {
     items.iter().map(|i| (i.world, i.geom.clone())).collect()
+}
+
+/// 要輸出的 2D 面；封閉區域由核心依圖元算出。
+#[derive(Clone, Debug)]
+pub struct ExportFace {
+    pub name: String,
+    pub entities: Vec<SketchEntity>,
+    /// 有內孔的面用輪廓判斷哪些區域要填滿。
+    pub contours: Option<Vec<Vec<Vec2>>>,
 }

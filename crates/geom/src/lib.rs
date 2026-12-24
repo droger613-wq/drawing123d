@@ -44,7 +44,7 @@ mod material_def;
 mod mesh_data;
 mod prim;
 
-pub use export_item::{ExportItem, export_pairs, referenced_textures};
+pub use export_item::{ExportFace, ExportItem, export_pairs, referenced_textures};
 pub use geom_def::{Axis3D, Geom, Operand, ProfileRef, SketchEntity};
 pub use keys::{geom_key, hash_bytes, hash_text, sketch_entities_sig};
 pub use material_def::{
