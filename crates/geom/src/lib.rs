@@ -7,6 +7,7 @@ pub mod dx123;
 pub mod face_prim;
 pub mod glb;
 pub mod import2d;
+pub mod interact;
 pub mod material;
 pub mod mp4;
 pub mod material_lib;
@@ -43,7 +44,7 @@ mod material_def;
 mod mesh_data;
 mod prim;
 
-pub use export_item::{ExportItem, export_pairs, referenced_textures};
+pub use export_item::{ExportFace, ExportItem, export_pairs, referenced_textures};
 pub use geom_def::{Axis3D, Geom, Operand, ProfileRef, SketchEntity};
 pub use keys::{geom_key, hash_bytes, hash_text, sketch_entities_sig};
 pub use material_def::{

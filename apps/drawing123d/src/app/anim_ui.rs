@@ -19,6 +19,7 @@ use crate::anim_ctrl::{
     anim_rec_instance_for, AnimCtrlAfter, AnimCtrlCore, AnimCtrlCtx, AnimCtrlExit, RecKind,
 };
 use crate::anim_export_ui::AnimExportDialog;
+use crate::anim_export_ui::ExportFocus;
 use drawing123d_engine::anim_export::HtmlOpts;
 use drawing123d_engine::direct::WorkerTask;
 use std::path::PathBuf;
@@ -64,7 +65,7 @@ impl App {
                 AnimExit::Exec(cmd) => self.exec(cmd),
                 AnimExit::SetOk(msg) => self.set_ok(msg),
                 AnimExit::SetErr(msg) => self.set_err(msg),
-                AnimExit::OpenAnimExport { html } => self.open_anim_export(html, None),
+                AnimExit::OpenAnimExport { html } => self.open_anim_export_for(html, None, ExportFocus::Animation),
                 AnimExit::OpenFramesDialog => self.open_frames_dialog(),
                 AnimExit::OpenMp4Dialog => self.open_mp4_dialog(),
                 AnimExit::PickClipIfExists(id) => {
@@ -439,6 +440,8 @@ impl App {
                         lang,
                         style,
                         clips: plan.animations.iter().map(|a| a.extras.clone()).collect(),
+                        interact: plan.interact,
+                        faces: plan.faces,
                     });
                     self.worker.submit(WorkerTask::ExportAnim {
                         path,
@@ -455,7 +458,7 @@ impl App {
     }
 
     /// 錄製前收起進行中的工具（草圖、特徵、排列、待放置形體）。
-    fn cancel_modes_for_recording(&mut self) {
+    pub(super) fn cancel_modes_for_recording(&mut self) {
         self.cancel_place();
         self.input.armed = None;
         self.arrange = None;
@@ -585,7 +588,11 @@ impl App {
     }
 
     pub(crate) fn open_anim_export(&mut self, html: bool, path: Option<PathBuf>) {
-        self.with_anim_ctrl_ctx(|ctx| ctx.open_anim_export(html, path));
+        self.open_anim_export_for(html, path, ExportFocus::All);
+    }
+
+    pub(crate) fn open_anim_export_for(&mut self, html: bool, path: Option<PathBuf>, focus: ExportFocus) {
+        self.with_anim_ctrl_ctx(|ctx| ctx.open_anim_export(html, path, focus));
     }
 
     pub(crate) fn anim_export_dialog_ui(&mut self, ctx: &egui::Context) {

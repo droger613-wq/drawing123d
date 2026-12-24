@@ -4,12 +4,13 @@
 //! `geom::glb::write_glb_scene`。
 
 use crate::Doc;
-use geom::ExportItem;
 use geom::anim::bake::{BakeOpts, BakedClip, bake_clip};
 use geom::anim::math::{self, M4};
-use geom::anim::{AnimDiag, AnimTarget, LoopMode};
+use geom::anim::{AnimDiag, AnimScene, AnimTarget, LoopMode};
+use geom::interact::draggable_node;
 use geom::glb::{GlbAnimation, GlbChannel, GlbPath, GlbSceneNode};
-use serde_json::json;
+use geom::{ExportFace, ExportItem};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// 匯出規劃。
@@ -17,10 +18,14 @@ use std::collections::HashMap;
 pub struct AnimExportPlan {
     /// 不重複的網格（各零件自己的座標系，`world` 為單位矩陣）。
     pub meshes: Vec<ExportItem>,
+    /// 2D 面；網格編號接在 `meshes` 後面。
+    pub faces: Vec<ExportFace>,
     pub nodes: Vec<GlbSceneNode>,
     pub animations: Vec<GlbAnimation>,
     /// 各段取樣摘要（段落 id、名稱、長度、關鍵影格數）。
     pub clips: Vec<ClipSummary>,
+    /// 互動節點的資料；沒要求或輸出的物件都不能拖時為 `None`。
+    pub interact: Option<Value>,
     /// 全部段落的診斷（含無法以 TRS 表示的目標）。
     pub diags: Vec<AnimDiag>,
 }
@@ -53,6 +58,18 @@ impl Doc {
         clip_ids: &[String],
         picked: &dyn Fn(&str, &str) -> bool,
         opts: &BakeOpts,
+    ) -> Result<AnimExportPlan, String> {
+        self.scene_export_plan(clip_ids, picked, opts, false)
+    }
+
+    /// 同 [`Self::anim_export_plan`]，`interact` 時另外帶上互動節點，
+    /// 以及會動或被別的物件接上的 2D 面。
+    pub fn scene_export_plan(
+        &self,
+        clip_ids: &[String],
+        picked: &dyn Fn(&str, &str) -> bool,
+        opts: &BakeOpts,
+        interact: bool,
     ) -> Result<AnimExportPlan, String> {
         let mut clips = Vec::with_capacity(clip_ids.len());
         for id in clip_ids {
@@ -152,7 +169,17 @@ impl Doc {
                 });
             }
         }
-        if meshes.is_empty() {
+        let mut faces: Vec<ExportFace> = Vec::new();
+        if interact {
+            for (target, face) in self.interact_faces(&scene, picked) {
+                let Some(node) = ensure(&target, &mut nodes) else {
+                    continue;
+                };
+                nodes[node].mesh = Some(meshes.len() + faces.len());
+                faces.push(face);
+            }
+        }
+        if meshes.is_empty() && faces.is_empty() {
             return Err("沒有可以輸出的實體".into());
         }
 
@@ -215,10 +242,36 @@ impl Doc {
         }
         Ok(AnimExportPlan {
             meshes,
+            faces,
             nodes,
             animations,
             clips: summaries,
+            interact: interact
+                .then(|| geom::interact::viewer_setup(&scene, &self.interact, &index))
+                .flatten(),
             diags,
         })
+    }
+
+    /// 可見的 2D 面，加上會跟著節點動或被接上的草圖；其他草圖只是作圖線，不輸出。
+    fn interact_faces(&self, scene: &AnimScene, picked: &dyn Fn(&str, &str) -> bool) -> Vec<(AnimTarget, ExportFace)> {
+        self.sketches(false)
+            .into_iter()
+            .filter(|s| picked(s.top_id, &s.node.id))
+            .filter_map(|s| {
+                let target = AnimTarget::node(&s.node.id);
+                let used = s.node.face_contours.is_some()
+                    || draggable_node(scene, &self.interact, &target).is_some()
+                    || self.interact.nodes.iter().any(|n| n.attach.as_ref() == Some(&target));
+                used.then(|| {
+                    let face = ExportFace {
+                        name: s.node.name.clone(),
+                        entities: s.node.entities.clone(),
+                        contours: s.node.face_contours.clone(),
+                    };
+                    (target, face)
+                })
+            })
+            .collect()
     }
 }

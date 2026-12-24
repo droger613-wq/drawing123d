@@ -320,6 +320,8 @@ pub(crate) struct App {
     pub(super) analysis: analysis_ui::AnalysisState,
     /// 動畫分頁、錄製與播放預覽（0.32.0，見 anim_ctrl.rs）。
     pub(crate) anim: anim_ctrl::AnimState,
+    /// 互動節點：放置、自由度與拖拉預覽（見 app/interact_ui.rs）。
+    pub(crate) interact: crate::interact::InteractState,
     /// 自動更新（0.33.8，見 update.rs）。
     pub(super) update: update::UpdateState,
 }
@@ -392,6 +394,7 @@ impl App {
             modeling: modeling_ui::ModelingState::default(),
             analysis: analysis_ui::AnalysisState::default(),
             anim: anim_ctrl::AnimState::default(),
+            interact: Default::default(),
             update: update::UpdateState::default(),
         }
     }

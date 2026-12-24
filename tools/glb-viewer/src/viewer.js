@@ -26,6 +26,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { DragMode } from './drag.js';
 
 const LABELS = {
   'zh-TW': {
@@ -38,6 +39,9 @@ const LABELS = {
     none: '（沒有動畫）',
     error: '無法載入模型：',
     help: '拖曳旋轉、右鍵平移、滾輪縮放；空白鍵播放或暫停',
+    free: '自由拖動',
+    home: '回到原位',
+    dragHelp: '拖動會亮起來的物件；拖空白處轉視角，兩指或滾輪縮放',
   },
   en: {
     play: 'Play',
@@ -49,6 +53,9 @@ const LABELS = {
     none: '(no animation)',
     error: 'Could not load the model: ',
     help: 'Drag to orbit, right-drag to pan, wheel to zoom; Space plays or pauses',
+    free: 'Free dragging',
+    home: 'Put back',
+    dragHelp: 'Drag the objects that light up; drag empty space to orbit, pinch or wheel to zoom',
   },
 };
 
@@ -70,6 +77,9 @@ function readGlb() {
   return out.buffer;
 }
 
+// 段落選單裡「自由拖動」的值
+const FREE = 'free';
+
 function fmt(t) {
   return (Math.round(t * 100) / 100).toFixed(2);
 }
@@ -86,10 +96,12 @@ function main() {
   const slider = $('d123-time');
   const timeLabel = $('d123-time-label');
   const fitBtn = $('d123-fit');
+  const homeBtn = $('d123-home');
   $('d123-loop-label').textContent = L.loop;
   $('d123-clip-label').textContent = L.clip;
   replayBtn.textContent = L.replay;
   fitBtn.textContent = L.fit;
+  homeBtn.textContent = L.home;
   $('d123-help').textContent = L.help;
 
   const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -126,6 +138,8 @@ function main() {
     bounds: null,
     ready: false,
     error: null,
+    /// 互動節點的拖動模式；檔案沒有節點時為 null
+    drag: null,
   };
 
   function resize() {
@@ -181,6 +195,7 @@ function main() {
 
   function selectClip(i, autoplay) {
     if (!state.mixer) return;
+    setDragging(false);
     if (state.action) {
       state.action.stop();
       state.mixer.uncacheAction(state.action.getClip());
@@ -247,6 +262,43 @@ function main() {
     timeLabel.textContent = `${fmt(t)} / ${fmt(d)} s`;
   }
 
+  // 拖動與播放共用同一個模型，一次只有一種在動；拖到的位置會留著。
+  function setDragging(on) {
+    if (!state.drag || state.drag.active === on) return;
+    if (on) selectClip(-1, false);
+    state.drag.setActive(on);
+    if (!on) restoreRest();
+    for (const el of [playBtn, replayBtn, loopBox, slider]) el.disabled = on;
+    homeBtn.hidden = !on;
+    const help = $('d123-help');
+    help.textContent = on ? L.dragHelp : L.help;
+    help.dataset.drag = on ? '1' : '';
+  }
+
+  function addDragging(gltf) {
+    state.drag = new DragMode({
+      setup: cfg.interact,
+      gltf,
+      camera,
+      canvas: renderer.domElement,
+      controls,
+      onChange: (moved) => {
+        homeBtn.disabled = !moved;
+      },
+    });
+    if (state.clips.length === 0) {
+      for (const el of document.querySelectorAll('#d123-bar .d123-anim')) el.hidden = true;
+    } else {
+      const opt = document.createElement('option');
+      opt.value = FREE;
+      opt.textContent = L.free;
+      clipSel.prepend(opt);
+      clipSel.value = FREE;
+    }
+    homeBtn.addEventListener('click', () => state.drag.home());
+    setDragging(true);
+  }
+
   // 相機框住所有段落播放過程中的範圍。
   function computeBounds() {
     const box = new Box3().setFromObject(state.root);
@@ -272,7 +324,9 @@ function main() {
     if (box.isEmpty()) return;
     const c = box.getCenter(new Vector3());
     const r = Math.max(box.getSize(new Vector3()).length() * 0.5, 1e-4);
-    const dist = r / Math.sin((camera.fov * Math.PI) / 360);
+    // 直式畫面以較窄的水平視角為準，兩側才不會被切掉
+    const half = (camera.fov * Math.PI) / 360;
+    const dist = r / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect)));
     const dir = new Vector3(1, 0.8, 1.3).normalize();
     camera.position.copy(c).addScaledVector(dir, dist * 1.05);
     camera.near = Math.max(dist / 1000, 1e-5);
@@ -348,7 +402,10 @@ function main() {
     }
   }
 
-  clipSel.addEventListener('change', () => selectClip(Number(clipSel.value), false));
+  clipSel.addEventListener('change', () => {
+    if (clipSel.value === FREE) setDragging(true);
+    else selectClip(Number(clipSel.value), false);
+  });
   playBtn.addEventListener('click', () => (playBtn.dataset.playing === '1' ? pause() : play()));
   replayBtn.addEventListener('click', () => {
     if (!state.action) return;
@@ -377,6 +434,7 @@ function main() {
       state.mixer.update(dt);
       syncUi();
     }
+    if (state.drag) state.drag.tick(now);
     controls.update();
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
@@ -397,12 +455,18 @@ function main() {
     pause,
     time: () => (state.action ? state.action.time : 0),
     playing: () => !!(state.action && !state.action.paused),
+    interact: {
+      values: () => state.drag && state.drag.values,
+      set: (node, values) => state.drag.setValues(node, values),
+      home: () => state.drag.home(),
+      dragging: () => !!(state.drag && state.drag.active),
+    },
     node: (name) => {
       const o = state.root && state.root.getObjectByName(name);
       if (!o) return null;
       o.updateWorldMatrix(true, false);
       const p = new Vector3().setFromMatrixPosition(o.matrixWorld);
-      return { position: p.toArray(), quaternion: o.quaternion.toArray(), scale: o.scale.toArray() };
+      return { position: p.toArray(), quaternion: o.quaternion.toArray(), scale: o.scale.toArray(), world: o.matrixWorld.toArray() };
     },
   };
 
@@ -450,7 +514,8 @@ function main() {
       computeBounds();
       if (normal) addNormalOverlay(gltf.scene, state.bounds);
       fit();
-      if (state.clips.length > 0) selectClip(0, false);
+      if (cfg.interact) addDragging(gltf);
+      else if (state.clips.length > 0) selectClip(0, false);
       setPlaying(false);
       syncUi();
       state.ready = true;

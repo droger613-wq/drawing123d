@@ -170,6 +170,9 @@ pub struct DocData {
     /// 舊檔沒有此欄位時為空；空時不寫入。含此資料或取樣烘焙段落升版 11。
     #[serde(default, skip_serializing_if = "geom::physics::PhysicsSetup::is_empty")]
     pub physics: geom::physics::PhysicsSetup,
+    /// 互動節點：物件能怎麼被拖動。舊檔沒有此欄位時為空；空時不寫入。含此資料升版 12。
+    #[serde(default, skip_serializing_if = "geom::interact::InteractSetup::is_empty")]
+    pub interact: geom::interact::InteractSetup,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -198,6 +201,7 @@ impl Doc {
             textures: self.textures.clone(),
             anim_clips: self.anim_clips.clone(),
             physics: self.physics.clone(),
+            interact: self.interact.clone(),
         }
     }
 
@@ -232,6 +236,7 @@ impl Doc {
         self.textures = data.textures;
         self.anim_clips = data.anim_clips;
         self.physics = data.physics;
+        self.interact = data.interact;
         reserve_ids(&self.nodes);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -264,6 +269,9 @@ impl Doc {
                     reserve_actions(children);
                 }
             }
+        }
+        for n in &self.interact.nodes {
+            reserve_id(&n.id);
         }
         for c in &self.anim_clips {
             reserve_id(&c.id);
@@ -394,6 +402,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
+        // 版本 12 才認得互動節點：舊版讀到會忽略、存回就遺失。
         // 版本 11 才認得物理設定與取樣烘焙動作（0.35.0）：舊版讀到
         // physics 會忽略、Sampled 動作無法解析，所以含任一升 11。
         // 版本 10 才認得動畫段落（0.32.0）：舊版讀到會忽略 anim_clips、
@@ -403,7 +412,9 @@ impl Doc {
                 .iter()
                 .any(|a| matches!(a.kind, geom::anim::ActionKind::Sampled { .. }))
         });
-        let version = if !self.physics.is_empty() || has_sampled {
+        let version = if !self.interact.is_empty() {
+            12
+        } else if !self.physics.is_empty() || has_sampled {
             11
         } else if !self.anim_clips.is_empty() {
             10
@@ -444,7 +455,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 11 {
+        if p.version > 12 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；

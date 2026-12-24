@@ -443,6 +443,18 @@ pub enum Op {
     },
     /// 把段落在 `t` 秒的姿態寫回模型位置。
     ApplyAnimPose { clip_id: String, t: f64 },
+    /// 建立或修改物件的互動節點，`created` 帶節點 id。
+    InteractNodeSet {
+        target: anim::TargetSpec,
+        pos: Option<[f64; 3]>,
+        rot_deg: Option<[f64; 3]>,
+        #[serde(default)]
+        dofs: std::collections::BTreeMap<String, super::interact::DofSpec>,
+        attach: Option<anim::TargetSpec>,
+    },
+    InteractNodeDelete { id: String },
+    /// 把物件移到節點自由度的指定值。
+    InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },
     Undo {},
     Redo {},
 }

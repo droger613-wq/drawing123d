@@ -78,12 +78,21 @@ fn html_escape(s: &str) -> String {
 
 /// 組成單檔 HTML。`clips` 依 GLB `animations` 的順序列出各段的附加資料
 /// （播放模式、原段長等；GLTFLoader 不讀 animation.extras，所以另外帶）。
-pub fn viewer_html(glb: &[u8], title: &str, lang: ViewerLang, style: ViewerStyle, clips: &[Value]) -> String {
+/// `interact` 是 [`crate::interact::viewer_setup`] 的結果，有值時可直接拖動物件。
+pub fn viewer_html(
+    glb: &[u8],
+    title: &str,
+    lang: ViewerLang,
+    style: ViewerStyle,
+    clips: &[Value],
+    interact: Option<&Value>,
+) -> String {
     let config = json!({
         "lang": lang.tag(),
         "style": style.code(),
         "title": title,
         "clips": clips,
+        "interact": interact,
         "three": THREE_VERSION,
         "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
     });
@@ -127,18 +136,21 @@ const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px 
 #d123-bar button:disabled,#d123-bar select:disabled{opacity:.5;cursor:default}
 #d123-time{flex:1;min-width:80px}
 #d123-time-label{font-variant-numeric:tabular-nums;min-width:110px;text-align:right}
+#d123-bar [hidden]{display:none}
+#d123-help[data-drag="1"]{font-size:13px;padding:5px 9px;border-radius:6px;background:#ffffffd9}
 .d123-title{font-weight:600;max-width:22%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #d123-help{position:absolute;left:12px;top:10px;font-size:12px;color:#5b6775;pointer-events:none}
 #d123-msg{position:absolute;left:12px;top:32px;color:#b42318}
-@media (max-width:640px){.d123-title,#d123-help{display:none}#d123-time-label{min-width:0}}
+@media (max-width:640px){.d123-title,#d123-help:not([data-drag="1"]){display:none}#d123-bar{gap:6px;padding:0 8px}#d123-time-label{min-width:0}}
 "#;
 
-const BAR: &str = r#"<label><span id="d123-clip-label"></span> <select id="d123-clip"></select></label>
-<button id="d123-play" type="button"></button>
-<button id="d123-replay" type="button"></button>
-<label><input id="d123-loop" type="checkbox"> <span id="d123-loop-label"></span></label>
-<input id="d123-time" type="range" min="0" max="0" step="0.001" value="0">
-<span id="d123-time-label"></span>
+const BAR: &str = r#"<label class="d123-anim"><span id="d123-clip-label"></span> <select id="d123-clip"></select></label>
+<button id="d123-play" class="d123-anim" type="button"></button>
+<button id="d123-replay" class="d123-anim" type="button"></button>
+<label class="d123-anim"><input id="d123-loop" type="checkbox"> <span id="d123-loop-label"></span></label>
+<input id="d123-time" class="d123-anim" type="range" min="0" max="0" step="0.001" value="0">
+<span id="d123-time-label" class="d123-anim"></span>
+<button id="d123-home" type="button" hidden></button>
 <button id="d123-fit" type="button"></button>
 "#;
 
@@ -155,6 +167,7 @@ mod tests {
             ViewerLang::ZhTw,
             ViewerStyle::Render,
             &[json!({"d123_loop_mode": "once"})],
+            None,
         );
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(html.contains("<html lang=\"zh-TW\">"));
@@ -171,7 +184,8 @@ mod tests {
         assert_eq!(ViewerLang::from_code("en-US"), ViewerLang::En);
         assert_eq!(ViewerLang::from_code("zh-TW"), ViewerLang::ZhTw);
         assert!(html.contains("\"style\":\"render\""));
-        let normal = viewer_html(&glb, "門", ViewerLang::ZhTw, ViewerStyle::Normal, &[]);
+        let normal = viewer_html(&glb, "門", ViewerLang::ZhTw, ViewerStyle::Normal, &[], Some(&json!({"version": 1})));
+        assert!(normal.contains("\"interact\":{\"version\":1}"));
         assert!(normal.contains("\"style\":\"normal\""));
         assert!(normal.contains("background:#f4f7fa"));
         assert_eq!(ViewerStyle::from_code("normal"), Some(ViewerStyle::Normal));

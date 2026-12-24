@@ -1,6 +1,6 @@
 //! 上方分類工具列、右側視角控制列與右下角吸附欄位。
 
-use super::catalog::Category;
+use super::catalog::{Category, INTERACT_CAT};
 use super::{TOOLBAR_HEIGHT, NAVBAR_TOP_OFFSET, SNAP_FIELDS_RESERVE, NAVBAR_MIN_HEIGHT, Act, ChromeCtx, ChromeExit, Menu, ShotDialog, SHOT_MIN, SHOT_MAX, floating_frame, group_separator};
 use egui::Color32;
 use egui::Context;
@@ -243,7 +243,7 @@ impl ChromeCtx<'_> {
 
                             self.toolbar_file_tiles(ui, icons, labels, clicks);
                             self.toolbar_cat_tiles(ui, icons, cats, labels, clicks);
-                            self.toolbar_right_tiles(ui, icons, labels, clicks);
+                            self.toolbar_right_tiles(ui, icons, cats, labels, clicks);
                         });
                     });
             });
@@ -295,45 +295,58 @@ impl ChromeCtx<'_> {
 
     fn toolbar_cat_tiles(&mut self, ui: &mut Ui, icons: &Icons, cats: &[Category], labels: &ToolbarLabels, clicks: &mut ToolbarClicks) {
         let h = 54.0;
-        for (c, (cat_label, cat_tip)) in cats.iter().zip(&labels.cat_texts) {
-            let single = c.tools.len() == 1;
-            let active = c.shows_active && c.tools.iter().any(|t| t.active);
-            let open = labels.flyout_id == Some(c.id);
-            // 動畫模式：整類都不能用才灰顯分類；平常多工具分類一律可展開
-            let enabled = if labels.anim_locked {
-                c.tools.iter().any(|t| t.enabled)
-            } else {
-                !single || c.tools[0].enabled
-            };
-            let mut r = tool_tile(
-                ui,
-                &icons,
-                toolbar_tile(
-                    c.icon,
-                    cat_label,
-                    !single,
-                    active || open,
-                    enabled,
-                ),
-            );
-            if labels.anim_locked && !enabled {
-                r.on_hover_text(&labels.blocked_tip);
-            } else if single {
-                r = r.on_hover_text(cat_tip);
-                if r.clicked() {
-                    clicks.fired = Some((c.tools[0].act, r.rect));
-                }
-            } else if r.clicked() {
-                // 點按分類：釘住子選單（觸控點一下停住、再點收起）
-                clicks.cat_clicked = Some((c.id, r.rect));
-            } else if r.hovered() {
-                clicks.hovered_cat = Some((c.id, r.rect));
-            }
+        for (c, texts) in cats.iter().zip(&labels.cat_texts).filter(|(c, _)| c.id != INTERACT_CAT) {
+            self.toolbar_cat_tile(ui, icons, c, texts, labels, clicks);
         }
         group_separator(ui, h);
     }
 
-    fn toolbar_right_tiles(&mut self, ui: &mut Ui, icons: &Icons, labels: &ToolbarLabels, clicks: &mut ToolbarClicks) {
+    fn toolbar_cat_tile(
+        &self,
+        ui: &mut Ui,
+        icons: &Icons,
+        c: &Category,
+        (cat_label, cat_tip): &(String, String),
+        labels: &ToolbarLabels,
+        clicks: &mut ToolbarClicks,
+    ) {
+        // 「互動」只有一個工具時也展開子選單，之後的功能會加在裡面
+        let single = c.tools.len() == 1 && c.id != INTERACT_CAT;
+        let active = c.shows_active && c.tools.iter().any(|t| t.active);
+        let open = labels.flyout_id == Some(c.id);
+        // 動畫模式：整類都不能用才灰顯分類；平常多工具分類一律可展開
+        let enabled = if labels.anim_locked {
+            c.tools.iter().any(|t| t.enabled)
+        } else {
+            !single || c.tools[0].enabled
+        };
+        let mut r = tool_tile(
+            ui,
+            &icons,
+            toolbar_tile(
+                c.icon,
+                cat_label,
+                !single,
+                active || open,
+                enabled,
+            ),
+        );
+        if labels.anim_locked && !enabled {
+            r.on_hover_text(&labels.blocked_tip);
+        } else if single {
+            r = r.on_hover_text(cat_tip);
+            if r.clicked() {
+                clicks.fired = Some((c.tools[0].act, r.rect));
+            }
+        } else if r.clicked() {
+            // 點按分類：釘住子選單（觸控點一下停住、再點收起）
+            clicks.cat_clicked = Some((c.id, r.rect));
+        } else if r.hovered() {
+            clicks.hovered_cat = Some((c.id, r.rect));
+        }
+    }
+
+    fn toolbar_right_tiles(&mut self, ui: &mut Ui, icons: &Icons, cats: &[Category], labels: &ToolbarLabels, clicks: &mut ToolbarClicks) {
         let h = 54.0;
         let r = tool_tile(
             ui,
@@ -385,6 +398,9 @@ impl ChromeCtx<'_> {
         .on_hover_text(&labels.anim_tip);
         if r.clicked() {
             clicks.fired = Some((Act::Animation, r.rect));
+        }
+        for (c, texts) in cats.iter().zip(&labels.cat_texts).filter(|(c, _)| c.id == INTERACT_CAT) {
+            self.toolbar_cat_tile(ui, icons, c, texts, labels, clicks);
         }
     }
 

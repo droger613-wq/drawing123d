@@ -511,6 +511,7 @@ impl App {
             || self.feature_session.is_some()
             || self.panels.place.is_some()
             || self.arrange.is_some()
+            || self.interact.busy()
             || self.chrome.nav.is_some()
             || self.scale_panel_open()
         {

@@ -1,7 +1,7 @@
 //! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
 
 use super::{
-    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, is_hex_color, modeling, section, require_any,
+    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, interact, is_hex_color, modeling, section, require_any,
     require_top, run_checked, shared_holes, sketch, Op,
 };
 use crate::{ApiError, Code, Kernel, Paths};
@@ -34,6 +34,8 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         apply_anim_path(session, kernel, paths, op)
     } else if is_anim_a_op(op) {
         apply_anim_a(session, kernel, paths, op)
+    } else if is_interact_op(op) {
+        apply_interact(session, op)
     } else {
         apply_anim_b(session, kernel, paths, op)
     }
@@ -124,6 +126,26 @@ fn is_anim_a_op(op: &Op) -> bool {
         Op::AnimActionCopy { .. } | Op::AnimGroup { .. } | Op::AnimUngroup { .. } | Op::AnimClipRename { .. } |
         Op::AnimClipCopy { .. }
     )
+}
+
+fn is_interact_op(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::InteractNodeSet { .. } | Op::InteractNodeDelete { .. } | Op::InteractPoseApply { .. }
+    )
+}
+
+fn apply_interact(session: &mut Session, op: &Op) -> Result<String, ApiError> {
+    let cmd = match op {
+        Op::InteractNodeSet { target, pos, rot_deg, dofs, attach } => interact::node_set(
+            &session.doc,
+            interact::NodeSet { target, pos: *pos, rot_deg: *rot_deg, dofs, attach: attach.as_ref() },
+        ),
+        Op::InteractNodeDelete { id } => Ok(Command::DeleteInteractNode { id: id.clone() }),
+        Op::InteractPoseApply { id, values } => interact::pose_apply(&session.doc, id, values),
+        _ => unreachable!("apply predicate 與 arm 清單不一致"),
+    };
+    anim::exec(session, cmd)
 }
 
 fn apply_basic_a(session: &mut Session, kernel: &mut Kernel, _paths: &Paths, op: &Op) -> Result<String, ApiError> {

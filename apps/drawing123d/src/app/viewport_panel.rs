@@ -21,6 +21,7 @@ use viewport_egui::{
 use viewport_gpu::{GizmoDrawState, RenderInstance};
 use crate::arrange_ctrl;
 use crate::input;
+use super::interact_ui::Cursor;
 use super::state::{App, PickFilter, SubSelection, HoverSub};
 use super::settings::{snap_labels};
 
@@ -133,7 +134,8 @@ impl App {
             && !self.session.selection.is_empty()
             && self.sketch_session.is_none()
             && self.feature_session.is_none()
-            && !self.anim.previewing;
+            && !self.anim.previewing
+            && !self.interact.busy();
         let base_center = self.gizmo_base_center();
         let gizmo_center = self.gizmo.gizmo_center_with_drag(base_center);
         let g_scale = gizmo_scale(&self.camera, gizmo_center, rect_height);
@@ -208,6 +210,7 @@ impl App {
             || self.anim.role_picking()
             || self.shared.armed
             || self.panels.place.is_some()
+            || self.interact.draft.is_some()
             || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_)))
             || self
                 .sketch_session
@@ -260,6 +263,7 @@ impl App {
             ViewportEvent::DoubleClicked { .. }
                 if self.panels.place.is_some()
                     || self.arrange.is_some()
+                    || self.interact.busy()
                     || self.input.armed.is_some_and(input::Armed::is_brush) => {}
             ViewportEvent::DoubleClicked { local_x, local_y, width, height } => {
                 self.viewport_double_click(ctx, local_x, local_y, width, height)
@@ -438,6 +442,10 @@ impl App {
         local_x: f32, local_y: f32, width: f32, height: f32,
     ) {
         self.input.pointer_on_stage = true;
+        let cursor = Cursor { x: local_x, y: local_y, w: width, h: height };
+        if self.interact_hover(cursor, ctx.input(|i| i.modifiers.alt)) {
+            return;
+        }
         let pick_filter = self.effective_pick_filter();
         let (orig, dir) =
             self.camera.ray_from_screen(local_x, local_y, width, height);
@@ -749,6 +757,10 @@ impl App {
         local_x: f32, local_y: f32, width: f32, height: f32,
         shift: bool,
     ) {
+        let cursor = Cursor { x: local_x, y: local_y, w: width, h: height };
+        if self.interact_click(cursor, ctx.input(|i| i.modifiers.alt)) {
+            return;
+        }
         let pick_filter = self.effective_pick_filter();
         // 視口事件的 shift 已含 Shift 與 Ctrl；這裡再補 Mac 的 Cmd，一樣當成加選
         let ctrl = ctx.input(|i| i.modifiers.command);

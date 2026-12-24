@@ -97,6 +97,7 @@ impl App {
                     holes_open: self.holes.open,
                     show_exploded: self.show_exploded,
                     anim_mode: self.anim.mode,
+                    interact_open: self.interact.open,
                     anim_locked,
                     display_mode: self.view.display_mode,
                     render_exposure: self.view.render_exposure,

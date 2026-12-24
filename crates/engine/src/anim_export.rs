@@ -4,7 +4,8 @@
 
 use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_scene};
 use geom::viewer_html::{ViewerLang, ViewerStyle, viewer_html};
-use geom::{ExportItem, Geom, export_pairs};
+use geom::import2d::in_face;
+use geom::{ExportFace, ExportItem, Geom, export_pairs};
 use kernel_api::GeometryKernel;
 use serde_json::Value;
 
@@ -17,6 +18,24 @@ pub struct HtmlOpts {
     pub style: ViewerStyle,
     /// 依 `animations` 順序的各段附加資料。
     pub clips: Vec<Value>,
+    /// 互動節點的資料，有值時可在瀏覽器直接拖動物件。
+    pub interact: Option<Value>,
+    /// 2D 面；`nodes` 的網格編號接在 `meshes` 後面。
+    pub faces: Vec<ExportFace>,
+}
+
+/// 2D 面的顏色，接近程式裡的填色。
+const FACE_COLOR: &str = "#8fbfee";
+
+/// 2D 面的三角形（局部座標，z = 0），填滿的區域和程式畫面相同。
+fn face_tris<K: GeometryKernel + ?Sized>(kernel: &mut K, face: &ExportFace) -> Result<Vec<f32>, String> {
+    let regions = kernel.sketch_regions(&face.entities)?;
+    Ok(regions
+        .iter()
+        .filter(|r| face.contours.as_ref().is_none_or(|c| in_face(c, r.point)))
+        .flat_map(|r| r.tris.chunks_exact(2))
+        .flat_map(|p| [p[0], p[1], 0.0])
+        .collect())
 }
 
 /// 三角化網格（各零件自己的座標系）並寫出含階層與動畫的 GLB。
@@ -26,7 +45,9 @@ pub fn scene_glb<K: GeometryKernel + ?Sized>(
     nodes: &[GlbSceneNode],
     animations: &[GlbAnimation],
     linear: f64,
+    faces: &[ExportFace],
 ) -> Result<Vec<u8>, String> {
+    let face_list = faces.iter().map(|f| face_tris(kernel, f)).collect::<Result<Vec<_>, _>>()?;
     let mut tris_list: Vec<Vec<f32>> = Vec::with_capacity(meshes.len());
     let mut uv_list: Vec<Option<Vec<f32>>> = Vec::with_capacity(meshes.len());
     for item in meshes {
@@ -54,6 +75,16 @@ pub fn scene_glb<K: GeometryKernel + ?Sized>(
             uv: uv.as_deref(),
             textures: &item.textures,
         })
+        .chain(faces.iter().zip(&face_list).map(|(face, tris)| GlbItem {
+            tris,
+            name: &face.name,
+            color: FACE_COLOR,
+            mat: None,
+            custom: None,
+            double_sided: true,
+            uv: None,
+            textures: &[],
+        }))
         .collect();
     write_glb_scene(&items, nodes, animations, None)
 }
@@ -67,9 +98,10 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
     linear: f64,
     html: Option<&HtmlOpts>,
 ) -> Result<Vec<u8>, String> {
-    let glb = scene_glb(kernel, meshes, nodes, animations, linear)?;
+    let faces = html.map_or(&[][..], |h| h.faces.as_slice());
+    let glb = scene_glb(kernel, meshes, nodes, animations, linear, faces)?;
     Ok(match html {
-        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips).into_bytes(),
+        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips, h.interact.as_ref()).into_bytes(),
         None => glb,
     })
 }

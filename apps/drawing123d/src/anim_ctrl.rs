@@ -76,6 +76,13 @@ pub(crate) struct PoseCache {
     pub(crate) diags: Vec<AnimDiag>,
 }
 
+impl PoseCache {
+    /// 不隨時間變的姿態（互動節點用）。
+    pub(crate) fn fixed(scene: Rc<AnimScene>, poses: Poses) -> Self {
+        Self { key: (0, String::new(), 0), scene, poses: Rc::new(poses), diags: Vec::new() }
+    }
+}
+
 /// 底部工具列可以直接跳到的動畫分頁區段。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AnimSection {
@@ -108,6 +115,8 @@ pub(crate) struct AnimState {
     pub(crate) previewing: bool,
     pub(crate) rec: Option<Recorder>,
     pose: Option<PoseCache>,
+    /// 互動節點放置或預覽時的姿態，優先於動畫。
+    pub(crate) interact_pose: Option<PoseCache>,
     last_time: Option<f64>,
     /// 改名中的段落：(段落 id, 輸入框文字)。
     pub(crate) rename: Option<(String, String)>,
@@ -178,7 +187,9 @@ pub(crate) struct AnimState {
 impl AnimState {
     /// 預覽中且有算好的姿態時回傳；錄製中一律顯示模型本身。
     pub(crate) fn active_pose(&self) -> Option<&PoseCache> {
-        if self.previewing && self.rec.is_none() {
+        if self.interact_pose.is_some() {
+            self.interact_pose.as_ref()
+        } else if self.previewing && self.rec.is_none() {
             self.pose.as_ref()
         } else {
             None
@@ -187,7 +198,7 @@ impl AnimState {
 
     /// 錄製或預覽時不顯示爆炸（錄製要比對真實位置，預覽改由動畫控制位置）。
     pub(crate) fn suppresses_explode(&self) -> bool {
-        self.rec.is_some() || self.previewing
+        self.rec.is_some() || self.previewing || self.interact_pose.is_some()
     }
 
     pub(crate) fn focused(&self, section: AnimSection) -> bool {
@@ -274,6 +285,8 @@ pub(crate) fn ends_preview(cmd: &Command) -> bool {
             | Command::DeleteAnimClip { .. }
             | Command::MoveAnimClip { .. }
             | Command::SetPhysics { .. }
+            | Command::UpsertInteractNode { .. }
+            | Command::DeleteInteractNode { .. }
             | Command::Copy { .. }
     )
 }

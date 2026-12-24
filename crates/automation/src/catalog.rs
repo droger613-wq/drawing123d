@@ -1044,6 +1044,33 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"apply_anim_pose","clip_id":"$段","t":1.5}"#,
     },
     OpDoc {
+        name: "interact_node_set",
+        summary: "在物件上放互動節點，設定六個自由度；之後在「互動」預覽可拖動。一個物件一個節點，重送會取代。",
+        params: &[
+            p("target", "object", true, "會被帶動的物件：{\"id\":…} 或 {\"assembly_id\":…,\"instance_id\":…}"),
+            p("pos", "[f64;3]", false, "節點原點（世界座標 mm），省略＝物件原點"),
+            p("rot_deg", "[f64;3]", false, "節點方向，繞世界 X、Y、Z 的角度（度）").default("[0,0,0]"),
+            p("dofs", "object", false, "鍵 tx、ty、tz（mm）與 rx、ry、rz（度），值為 \"fixed\"、\"free\" 或 [最小,最大]；沒列出的固定。範圍要包含目前位置（新節點為 0）").default("{}"),
+            p("attach", "object", false, "接在哪個物件上（格式同 target），會跟著它動；省略＝不接"),
+        ],
+        example: r#"{"op":"interact_node_set","target":{"id":"s_1"},"pos":[0,0,0],"dofs":{"rz":[0,90]},"as":"鉸鏈"}"#,
+    },
+    OpDoc {
+        name: "interact_node_delete",
+        summary: "刪除互動節點，物件不動。",
+        params: &[p("id", "string", true, "節點 id（info 的 interact_nodes）")],
+        example: r#"{"op":"interact_node_delete","id":"node_1"}"#,
+    },
+    OpDoc {
+        name: "interact_pose_apply",
+        summary: "把物件移到節點自由度的指定值並寫回模型；接在它身上的物件一起動。",
+        params: &[
+            p("id", "string", true, "節點 id（info 的 interact_nodes）"),
+            p("values", "object", true, "鍵 tx、ty、tz（mm）與 rx、ry、rz（度）的目標值；超出範圍或固定的自由度會報錯"),
+        ],
+        example: r#"{"op":"interact_pose_apply","id":"node_1","values":{"rz":45}}"#,
+    },
+    OpDoc {
         name: "undo",
         summary: "復原上一步（一個操作一個步驟）。",
         params: &[],

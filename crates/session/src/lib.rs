@@ -73,6 +73,16 @@ impl Session {
     pub fn execute(&mut self, cmd: Command) -> Result<String, String> {
         self.guard_part_edit(&cmd)?;
         self.guard_shared_hole_edit(&cmd)?;
+        let msg = self.dispatch(cmd)?;
+        // 刪除、合併或重新匯入都可能讓節點的物件消失
+        self.doc.prune_interact();
+        Ok(msg)
+    }
+
+    fn dispatch(&mut self, cmd: Command) -> Result<String, String> {
+        if is_interact_command(&cmd) {
+            return self.exec_interact(cmd);
+        }
         if is_io_command(&cmd) {
             return self.exec_io(cmd);
         }
@@ -163,6 +173,9 @@ impl Session {
                     | Command::MoveAnimClip { .. }
                     | Command::ApplyAnimPose { .. }
                     | Command::SetPhysics { .. }
+                    | Command::UpsertInteractNode { .. }
+                    | Command::DeleteInteractNode { .. }
+                    | Command::ApplyInteractPose { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -199,6 +212,9 @@ impl Session {
                     | Command::MoveAnimClip { .. }
                     | Command::ApplyAnimPose { .. }
                     | Command::SetPhysics { .. }
+                    | Command::UpsertInteractNode { .. }
+                    | Command::DeleteInteractNode { .. }
+                    | Command::ApplyInteractPose { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -341,6 +357,15 @@ fn is_assembly_command(cmd: &Command) -> bool {
     )
 }
 
+fn is_interact_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::UpsertInteractNode { .. } |
+        Command::DeleteInteractNode { .. } |
+        Command::ApplyInteractPose { .. }
+    )
+}
+
 fn is_library_command(cmd: &Command) -> bool {
     matches!(
         cmd,
@@ -452,6 +477,8 @@ fn is_feature_command(cmd: &Command) -> bool {
     )
 }
 
+#[cfg(test)]
+mod interact_tests;
 #[cfg(test)]
 mod erase_tests;
 #[cfg(test)]

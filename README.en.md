@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.40.8). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.41.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -37,6 +37,7 @@ Run directly in your browser (uses WebGPU by default, with automatic fallback to
 - PNG frames (0.32): press “Export frames…” in the Animation tab, pick a clip, a frame rate (30, 29.97 or 30000/1001) and a size, and the current 3D view (same camera, materials and lighting, without selection boxes, handles or hints) is rendered frame by frame to PNG files from `frame_0001.png` plus `frames.json`, ready for a video editor or ffmpeg; frame i is at i/fps seconds, end excluded (5 s at 30 fps is 150 frames); desktop saves into a folder named after the clip, and exporting again with the same settings checks the finished frames and fills in missing ones, while different settings get a new folder and leave the old files alone; the web app downloads a ZIP (split when large) and can't resume after the tab closes; the CLI `frames` command writes the same file names and record without a GPU
 - Collision check (0.33): “Collision check” in the Animation tab finds when parts touch during the clip (first-contact time and angle; the panel keeps only “Stop at contact” and “Start collision check” (tolerance/shape/ignored pairs use defaults, still settable via CLI), checking “Stop at contact” runs the check immediately and freezes that fragment at first contact during playback/export while later fragments keep playing (the clip is not truncated), with an on-screen marker; timeline fragments can be deleted or reordered, and progress with cancel while running; initial touch (allowed mating) is reported separately from initial overlap), and rechecks interference (overlap volume, boolean-confirmed; undetermined pairs are reported explicitly, never as clear); CLI `collision --clip <clip>` runs the same check, `--shape-mode mesh|hull|convex` picks the collision shape, `--strict` exits non-zero on contact/interference/undetermined
 - Physics simulation (0.35): “Physics simulation” in the Animation tab does gravity drop and contact bounce only — set objects to fixed, dynamic, or wake on hit (stays put until hit, then turns dynamic) and adjust duration, gravity, restitution, the ground (on by default, height 0 = base grid, so objects do not fall below it) and bounce direction/speed (on wake or ground hit the object launches along the direction at the bounce speed, default 600 mm/s). “Add to clip” starts the simulation at the current clip's end pose and fixed objects moving at its end keep pushing, so a hit in the previous clip flows into the physics reaction; “Simulate preview” plays in memory without saving; “Bake to animation” stores a sampled-pose clip that replays and exports to HTML/PNG/GLB without the physics engine. Hinge/slide-style motion is done with move/rotate recording, so the panel no longer offers joints or kinematic bodies (the engine and CLI `physics` keep them for old files)
+- Interaction nodes: Interact → Nodes puts a movable, rotatable dot on a solid, mesh, 2D face, group or assembly part (clicking a hole, cylinder or flat face aligns it); X / Y / Z movement and rotation can each be fixed, limited to a range or free, with one-click hinge, slider and planar presets; an object can attach to another and follow it (a forearm on an upper arm); “Preview dragging” lets you drag objects in the view, stopping at the limits, without changing the model; “Reset” puts them back and “Set as current position” writes the pose into the model as one undo step; “Export HTML…” saves one file where the objects can be dragged by mouse or touch in a computer or phone browser, offline, with nodes and animation exported separately or together; nodes are saved in the .d123, and the CLI and MCP use `interact_node_set`, `interact_node_delete` and `interact_pose_apply`; files saved by this version use a newer format, which older versions report as too new
 - Architectural CAD mode (0.40): switch between Industrial CAD mode and Architectural CAD mode below the language menu, remembered across restarts; Architectural CAD mode has a top menu bar, left toolbar, right tray, Eraser and Paint Bucket, with metres as the default unit
 - Legacy `.123dx` file import
 - Measurement and dimensioning
@@ -93,7 +94,7 @@ drawing123d-cli material apply result.d123 --material Brick --id s_2 --in-place 
 drawing123d-cli material export --out mine.d123mat                  # export the whole library; on another computer: material merge mine.d123mat
 drawing123d-cli query result.d123 --anim                             # list animation clips and each action's time span
 drawing123d-cli query result.d123 --clip clip_15 --t 2.5             # position and angle of each animated object at 2.5 s
-drawing123d-cli export result.d123 --out result.html                 # offline animation player (all clips; --lang en for English labels)
+drawing123d-cli export result.d123 --out result.html                 # offline animation player (all clips; --lang en for English labels, --include interact for draggable nodes only)
 drawing123d-cli export result.d123 --out result.glb --clip all       # animated GLB (--clip repeats, id or name)
 drawing123d-cli frames result.d123 --clip clip_15 --out frames      # PNG frames (default 30 fps, 1280x720; ffmpeg -framerate 30 -i frames/frame_%04d.png out.mp4)
 ```
@@ -215,6 +216,13 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Push/Pull (P)**: pull a closed sketch region directly, without leaving the sketch after drawing a rectangle.
 - **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
 - **Not done yet**: stage three of Architectural CAD mode has not started.
+
+## 0.41.0 Interaction nodes and draggable HTML
+
+- **Interaction nodes**: choose Interact → Nodes, put a dot on an object and set which directions it can move or turn in, and how far, then drag doors and drawers in the app. A node can be attached to another object and follows it. Preview dragging leaves the model unchanged; Set as current position writes it in and can be undone.
+- **Draggable HTML export**: Export HTML… in the interaction nodes panel saves one file whose objects can be dragged in a computer or phone browser, offline. Nodes and animation can be exported separately or in the same file.
+- **HTML export without animation clips**: this used to fail with the default settings.
+- **File compatibility**: files with interaction nodes cannot be opened in 0.40.8 or earlier, which report that the file was made by a newer version.
 
 ## 0.40.8 Push/Pull works on revolved end faces
 

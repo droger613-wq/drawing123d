@@ -5,6 +5,7 @@
 - 版本：three.js 0.187.0（MIT），esbuild 0.28.2 打包成 IIFE。
 - 打包結果：`crates/geom/assets/glb_viewer.js`，約 651 KB（gzip 約 168 KB），授權聲明保留在檔尾（`--legal-comments=eof`）。檔案裡不可出現 `</`，`viewer_html` 的測試會檢查。
 - 播放器功能：旋轉、縮放、平移視角；播放、暫停、重播；拖曳時間軸；切換段落時先把上一段控制的節點還原，再從新段落起點開始；`loop` 和 `ping_pong` 段落預設循環。
+- 互動節點：設定帶 `interact` 時可直接拖動物件（`src/drag.js` 處理滑鼠與觸控，`src/interact.js` 是和 `crates/geom/src/interact` 相同的計算）；和動畫一起放時，段落選單多一項「自由拖動」。
 - 介面語言：zh-TW、en，由匯出時的設定寫進 HTML。
 
 ## 重建
@@ -18,6 +19,8 @@ npm run build
 `npm run build` 會覆寫 `crates/geom/assets/glb_viewer.js`。升級 three.js 時，同時更新 `crates/geom/src/viewer_html.rs` 的 `THREE_VERSION` 與 `packaging/THIRD_PARTY_NOTICES.md`。
 
 ## 驗證
+
+互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。
 
 `test/check.mjs` 用 Node 加 three.js 載入 GLB，比對各段在指定時間的世界姿態：
 

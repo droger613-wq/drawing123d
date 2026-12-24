@@ -8,6 +8,7 @@ pub(crate) mod assembly;
 pub(crate) mod feature;
 pub(crate) mod helpers;
 pub(crate) mod holes;
+pub(crate) mod interact;
 pub(crate) mod io;
 pub(crate) mod library;
 pub(crate) mod modeling;

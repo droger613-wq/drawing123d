@@ -111,7 +111,8 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
     ("menu.bar.window", &[
         Item::Tray, Sep,
         A(Act::Material), A(Act::ObjectTree), A(Act::PartsLibrary), A(Act::SharedHoles), A(Act::ThreadHoles), Sep,
-        Item::Explode, A(Act::Animation), A(Act::AiPanel),
+        Item::Explode, A(Act::Animation),
+        Sub("interact", "tool.cat.interact.label", &[A(Act::InteractNodes)]), A(Act::AiPanel),
     ]),
     ("menu.bar.help", &[A(Act::Help), Item::UpdateCheck]),
 ];
@@ -130,7 +131,7 @@ pub(super) const TOOLBAR: [&[Item]; 7] = [
     ],
     &[A(Act::Measure(MeasureMode::Measure)), A(Act::Paint)],
     &[A(Act::Nav(NavMode::Orbit)), A(Act::Nav(NavMode::Pan)), A(Act::Nav(NavMode::Zoom)), Item::FitAll],
-    &[Item::AllTools, A(Act::AiPanel), A(Act::Animation)],
+    &[Item::AllTools, A(Act::AiPanel), A(Act::Animation), A(Act::InteractNodes)],
 ];
 
 /// 待選工具對應的入口，讓按下的工具在等待點選時就亮著。

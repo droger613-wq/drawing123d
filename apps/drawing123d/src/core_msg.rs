@@ -336,6 +336,24 @@ const EXACT: &[(&str, &str)] = &[
     ("零件擺放矩陣無效", "err.core_session.instance_matrix_bad"),
     ("找不到組裝實例", "err.core_session.instance_missing"),
     ("時間必須為有限數值", "err.core_session.anim_time_bad"),
+    // 互動節點
+    ("節點沒有變更", "msg.core_session.interact_unchanged"),
+    ("已增加節點", "msg.core_session.interact_added"),
+    ("已更新節點", "msg.core_session.interact_updated"),
+    ("已刪除節點", "msg.core_session.interact_deleted"),
+    ("已把拖好的位置設為目前位置", "msg.core_session.interact_applied"),
+    ("物件已經在這個位置", "msg.core_session.interact_same_pose"),
+    ("找不到這個節點", "err.core_session.interact_missing"),
+    ("找不到要加節點的物件", "err.core_session.interact_target_missing"),
+    ("找不到要接上的物件", "err.core_session.interact_attach_missing"),
+    ("不能接在會跟著自己動的物件上", "err.core_session.interact_attach_loop"),
+    ("節點不能接在自己身上", "err.core_session.interact_attach_self"),
+    ("一個物件只能有一個節點", "err.core_session.interact_duplicate"),
+    ("節點的位置或方向不正確", "err.core_session.interact_bad_frame"),
+    ("自由度的範圍必須是有限數值", "err.core_session.interact_range_finite"),
+    ("自由度的最小值不能大於最大值", "err.core_session.interact_range_order"),
+    ("自由度的範圍要包含目前的位置", "err.core_session.interact_range_value"),
+    ("自由度的值必須是有限數值", "err.core_session.interact_value_finite"),
     // V0.20 階段 4：挖孔與共用孔規格（session/doc 新增訊息；帶變數的在 PATTERNS）
     ("已刪除孔", "msg.core_session.hole_deleted"),
     // 真螺紋牙型：退回底孔／牙數上限提示（doc thread_notice，session 串接）
@@ -503,6 +521,7 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["找不到動畫段落 ", ""], "err.core_session.anim_clip_missing"),
     (&["已把 ", " 個物件設為動畫在 ", " 秒的位置"], "msg.core_session.anim_pose_applied"),
     (&["已把 ", " 個物件設為動畫在 ", " 秒的位置（", " 個含斜切，已近似）"], "msg.core_session.anim_pose_applied_approx"),
+    (&["已把拖好的位置設為目前位置（", " 個物件含斜切，已近似）"], "msg.core_session.interact_applied_approx"),
     // [PATTERNS 結尾]
 ];
 
@@ -603,6 +622,10 @@ mod tests {
         include_str!("../../../crates/session/src/edit_state.rs"),
         include_str!("../../../crates/session/src/exec/mod.rs"),
         include_str!("../../../crates/session/src/exec/helpers.rs"),
+        include_str!("../../../crates/session/src/exec/interact.rs"),
+        include_str!("../../../crates/doc/src/interact.rs"),
+        include_str!("../../../crates/geom/src/interact/model.rs"),
+        include_str!("../../../crates/geom/src/interact/pose.rs"),
         include_str!("../../../crates/session/src/exec/io.rs"),
         include_str!("../../../crates/session/src/exec/assembly.rs"),
         include_str!("../../../crates/session/src/exec/library.rs"),

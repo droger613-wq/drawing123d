@@ -213,6 +213,17 @@ pub enum Command {
     SetPhysics {
         setup: geom::physics::PhysicsSetup,
     },
+    /// 新增或修改物件的互動節點（同一個物件只有一個），單筆 Undo。
+    UpsertInteractNode {
+        node: geom::interact::InteractNode,
+    },
+    DeleteInteractNode {
+        id: String,
+    },
+    /// 把拖好的姿態寫回模型位置，節點記住新的值，單筆 Undo。
+    ApplyInteractPose {
+        values: geom::interact::Values,
+    },
     /// 把組裝的一個原型納入零件庫（V0.19 階段 2）：同來源同原型的實例全部連結，單筆 Undo。
     AddPartToLibrary {
         assembly_id: String,

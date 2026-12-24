@@ -32,6 +32,10 @@ impl Doc {
             return false;
         }
         let me = AnimTarget::node(id);
+        // 節點的方向也是相對物體旋轉存的
+        if self.interact.node_for(&me).is_some() {
+            return false;
+        }
         !self.anim_clips.iter().any(|c| {
             c.start_pose(&me).is_some() || c.actions.iter().any(|a| a.all_targets().contains(&me))
         })

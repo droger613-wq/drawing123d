@@ -248,6 +248,27 @@ so keep referencing the original alias. `last` is a reserved name.
 ]
 ```
 
+## Interaction nodes
+
+A node says how one object may move when someone drags it in the preview.
+Setting a node never moves the model.
+
+- `interact_node_set` adds or replaces the node of `target` (same target
+  forms as animation actions). `pos` and `rot_deg` place it in world
+  coordinates; `dofs` lists the open directions (`tx` `ty` `tz` `rx` `ry`
+  `rz`) as `"free"`, `"fixed"` or `[min, max]` (mm / degrees, 0 is where
+  the object is when the node is placed), along the node's own axes.
+  Hinge: `{"rz": [0, 90]}`; slider: `{"tx": [0, 200]}`. `attach` makes the
+  object follow another one.
+- `interact_pose_apply` moves the object to `values` and writes that into
+  the model; `interact_node_delete` removes a node. `info` lists them
+  under `interact_nodes`.
+- `export <file> --out a.html` includes the nodes: the viewer lets people
+  drag the objects by mouse or touch, with the same limits and attachments.
+  `--include interact` leaves the animation out, `--include animation`
+  leaves the nodes out; the result's `interact_nodes` is how many went in
+  (0 when none of the exported objects can move).
+
 ## Animation clips
 
 A `.d123` can hold animation clips (door swings, drawers sliding out,
