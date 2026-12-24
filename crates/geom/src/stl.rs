@@ -174,11 +174,14 @@ pub fn mesh_display_data_uv(
         mx = [0.0; 3];
     }
 
+    // 相鄰關係依位置判斷：GLB／SKP 會因 UV 不同把同一點拆成多個頂點，
+    // 用頂點編號會把每條三角線都當成開放邊界，法向也無法平滑
+    let same = position_ids(p);
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); nv];
     for (t, tri) in idx.chunks_exact(3).enumerate() {
-        adj[tri[0] as usize].push(t);
-        adj[tri[1] as usize].push(t);
-        adj[tri[2] as usize].push(t);
+        for &v in tri {
+            adj[same[v as usize] as usize].push(t);
+        }
     }
 
     let cos_thr = crease_deg.to_radians().cos();
@@ -194,7 +197,7 @@ pub fn mesh_display_data_uv(
             let vi = vid as usize;
             positions.extend_from_slice(&p[vi * 3..vi * 3 + 3]);
             let (mut sx, mut sy, mut sz) = (0.0f32, 0.0f32, 0.0f32);
-            for &t2 in &adj[vi] {
+            for &t2 in &adj[same[vi] as usize] {
                 let (nx1, ny1, nz1) = (fn_list[t2 * 3], fn_list[t2 * 3 + 1], fn_list[t2 * 3 + 2]);
                 if nx0 * nx1 + ny0 * ny1 + nz0 * nz1 >= cos_thr {
                     sx += nx1;
@@ -219,8 +222,11 @@ pub fn mesh_display_data_uv(
     let mut edge_tris: HashMap<(u32, u32), Vec<usize>> = HashMap::with_capacity(nt * 2);
     for (t, tri) in idx.chunks_exact(3).enumerate() {
         for k in 0..3 {
-            let a = tri[k];
-            let b = tri[(k + 1) % 3];
+            let a = same[tri[k] as usize];
+            let b = same[tri[(k + 1) % 3] as usize];
+            if a == b {
+                continue; // 退化三角形的零長度邊
+            }
             let key = if a < b { (a, b) } else { (b, a) };
             edge_tris.entry(key).or_default().push(t);
         }
@@ -259,6 +265,17 @@ pub fn mesh_display_data_uv(
         volume,
         bbox: BBox { min: mn, max: mx },
     }
+}
+
+/// 每個頂點對應到「座標完全相同的第一個頂點」編號。
+fn position_ids(positions: &[f32]) -> Vec<u32> {
+    let mut first: HashMap<[u32; 3], u32> = HashMap::with_capacity(positions.len() / 3);
+    positions
+        .chunks_exact(3)
+        .enumerate()
+        // 加 0.0 讓 -0.0 與 0.0 視為相同
+        .map(|(i, v)| *first.entry([v[0], v[1], v[2]].map(|x| (x + 0.0).to_bits())).or_insert(i as u32))
+        .collect()
 }
 
 /// 只被一個方向使用的邊（開放邊）數量。
@@ -537,6 +554,15 @@ mod tests {
         let disp = mesh_display_data(&welded, 35.0);
         assert!((disp.volume - 1000.0).abs() < 1e-3);
         assert_eq!(disp.edge_ranges[0].count, 12);
+
+        // 頂點全部拆開（GLB／SKP 帶 UV 接縫的網格）也只能畫出 12 條銳邊
+        let split = WeldedMesh {
+            positions: welded.indices.iter()
+                .flat_map(|&i| welded.positions[i as usize * 3..i as usize * 3 + 3].to_vec())
+                .collect(),
+            indices: (0..welded.indices.len() as u32).collect(),
+        };
+        assert_eq!(mesh_display_data(&split, 35.0).edge_ranges[0].count, 12);
     }
 
     #[test]
