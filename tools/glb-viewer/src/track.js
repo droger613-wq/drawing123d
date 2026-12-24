@@ -192,8 +192,9 @@ class Surface {
       let slide = sub(gap, scale(hit.normal, dot(gap, hit.normal)));
       const far = len(slide);
       if (far < 1e-9) break;
-      slide = scale(slide, Math.min((this.size * STRIDE) / far, 1));
-      const next = this.step(hit, slide, best, error);
+      const reach = this.size * STRIDE;
+      slide = scale(slide, Math.min(reach / far, 1));
+      const next = this.step(hit, slide, gap, reach, best, error);
       if (!next) break;
       const gain = best - next[0];
       [best, value] = next;
@@ -202,22 +203,32 @@ class Surface {
     return value;
   }
 
-  step(hit, slide, best, error) {
+  step(hit, slide, gap, reach, best, error) {
     for (const k of [1, 0.5, 0.25, 0.1]) {
       let found = null;
-      // 往下壓一點的那個候選能轉過邊角，走到相鄰的面
-      for (const drop of [0, 0.5]) {
-        const move = scale(slide, k);
-        const p = sub(add(hit.point, move), scale(hit.normal, len(move) * drop));
-        const q = this.nearest(p, hit.normal);
+      for (const q of this.candidates(hit, scale(slide, k), gap, reach * k)) {
         if (!q) continue;
-        const v = [...q.point, 0, 0, 0];
+        const v = [...q, 0, 0, 0];
         const e = error(v);
         if (!found || e < found[0]) found = [e, v];
       }
       if (found && found[0] < best - 1e-9) return found;
     }
     return null;
+  }
+
+  /// 可能到的位置：貼著面走、轉過邊角到相鄰的面、被邊界擋住時沿著邊界走。
+  candidates(hit, step, gap, reach) {
+    const to = (p) => this.nearest(p, hit.normal)?.point;
+    const far = len(step);
+    const ahead = add(hit.point, step);
+    const flat = to(ahead);
+    // 往下壓一點才轉得過邊角
+    const out = [flat, to(sub(ahead, scale(hit.normal, far * 0.5)))];
+    const moved = flat && sub(flat, hit.point);
+    const d = moved && len(moved) < far * 0.5 && normalize(moved);
+    if (d) out.push(to(add(hit.point, scale(d, Math.min(dot(gap, d), reach)))));
+    return out;
   }
 }
 
