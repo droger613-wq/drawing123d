@@ -2,11 +2,12 @@
 //!
 //! 放置與預覽都只改 `InteractState`，寫文件一律經 `exec`，每次一筆復原。
 
+use super::interact_track_ui::draw_track;
 use super::state::App;
 use crate::anim_ctrl::PoseCache;
 use crate::anim_export_ui::ExportFocus;
 use crate::interact::dot::{self, DotDrag, Handle, Screen};
-use crate::interact::{Draft, InteractCore, InteractCtx, InteractExit, Preview, PreviewDrag, axis};
+use crate::interact::{Draft, InteractCore, InteractCtx, InteractExit, Preview, PreviewDrag};
 use eframe::egui;
 use geom::anim::eval::Poses;
 use geom::anim::{AnimScene, AnimTarget};
@@ -14,11 +15,12 @@ use geom::interact::{Grab, InteractNode, Ray, drag_to, draggable_node, evaluate,
 use glam::{DMat4, Vec3};
 use session::Command;
 use std::rc::Rc;
+use viewport::axis;
 use viewport::gizmo::gizmo_scale;
 use viewport::subpick::{edge_circle, pick_edge, pick_scene_solid, pick_sketch};
 use viewport_egui::{PointMarker, ThickLineSegment};
 
-const NODE_COLOR: [f32; 4] = [0.95, 0.45, 0.10, 1.0];
+pub(super) const NODE_COLOR: [f32; 4] = [0.95, 0.45, 0.10, 1.0];
 
 /// 視口上的游標：位置與畫面大小。
 #[derive(Clone, Copy)]
@@ -82,7 +84,7 @@ impl App {
         true
     }
 
-    fn interact_blocked(&self) -> Option<&'static str> {
+    pub(super) fn interact_blocked(&self) -> Option<&'static str> {
         if self.session.part_editing().is_some() || self.session.shared_hole_editing().is_some() {
             Some("err.interact.part_editing")
         } else if self.anim.previewing || self.anim.rec.is_some() || self.anim_locks_modeling() {
@@ -94,7 +96,7 @@ impl App {
         }
     }
 
-    fn interact_scene(&mut self) -> Rc<AnimScene> {
+    pub(super) fn interact_scene(&mut self) -> Rc<AnimScene> {
         match &self.interact.scene {
             Some((rev, scene)) if *rev == self.doc_rev => scene.clone(),
             _ => {
@@ -106,7 +108,7 @@ impl App {
     }
 
     /// 目前選取的單一物件；點到組裝裡的零件時是那個零件。
-    fn interact_target(&self) -> Option<AnimTarget> {
+    pub(super) fn interact_target(&self) -> Option<AnimTarget> {
         if let Some((asm, inst)) = &self.assembly.selected_instance {
             return Some(AnimTarget::instance(asm, inst));
         }
@@ -147,6 +149,8 @@ impl App {
     fn interact_exit(&mut self, exit: InteractExit) {
         match exit {
             InteractExit::Begin(target) => self.interact_begin(target),
+            InteractExit::BeginTrack(target) => self.interact_begin_track(target),
+            InteractExit::Follow(on) => self.interact_set_follow(on),
             InteractExit::Commit => self.interact_commit(),
             InteractExit::Cancel | InteractExit::EndPreview => self.interact_stop(),
             InteractExit::Delete(id) => {
@@ -172,7 +176,7 @@ impl App {
     }
 
     /// 開始放置或預覽前收起進行中的工具，左鍵才會交給互動。
-    fn interact_take_over(&mut self) {
+    pub(super) fn interact_take_over(&mut self) {
         self.interact_stop();
         self.interact.rev = self.doc_rev;
         self.cancel_modes_for_recording();
@@ -186,12 +190,13 @@ impl App {
         self.interact_take_over();
         let scene = self.interact_scene();
         let draft = match self.session.doc.interact.node_for(&target) {
-            Some(n) => Draft { node: n.clone(), is_new: false, pick_attach: false, hover: None, drag: None },
+            Some(n) if n.track.is_some() => return self.interact_begin_track(target),
+            Some(n) => Draft { node: n.clone(), is_new: false, pick_attach: false, hover: None, drag: None, along: None },
             None => {
                 let mut node = InteractNode::new(doc::new_id("node"), target);
                 let frame = DMat4::from_translation(self.interact_center(&scene, &node.target).as_dvec3());
                 place(&scene, &mut node, &frame.to_cols_array());
-                Draft { node, is_new: true, pick_attach: false, hover: None, drag: None }
+                Draft { node, is_new: true, pick_attach: false, hover: None, drag: None, along: None }
             }
         };
         self.interact.draft = Some(draft);
@@ -199,7 +204,7 @@ impl App {
     }
 
     /// 物件外框的中心，新節點先放在這裡。
-    fn interact_center(&self, scene: &AnimScene, target: &AnimTarget) -> Vec3 {
+    pub(super) fn interact_center(&self, scene: &AnimScene, target: &AnimTarget) -> Vec3 {
         let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
         let mut add = |p: Vec3| {
             lo = lo.min(p);
@@ -258,7 +263,7 @@ impl App {
     }
 
     /// 重算顯示的姿態。放置時套空的姿態，讓爆炸圖先收起、物件在真實位置。
-    fn interact_refresh(&mut self) {
+    pub(super) fn interact_refresh(&mut self) {
         let scene = self.interact_scene();
         self.anim.interact_pose = match (&self.interact.draft, &self.interact.preview) {
             (Some(_), _) => Some(PoseCache::fixed(scene, Poses::default())),
@@ -285,7 +290,9 @@ impl App {
             let free = hit.is_none();
             let Some(d) = &mut self.interact.draft else { return true };
             d.hover = hit;
-            if d.pick_attach {
+            if d.along.is_some() {
+                self.interact_hover_track(c);
+            } else if d.pick_attach {
                 self.hovered_top_id = self.interact_pick(c).map(|p| p.top_id);
             } else if free {
                 // 先標出按下去會吸到的點
@@ -307,7 +314,9 @@ impl App {
             return false;
         }
         let Some(draft) = &self.interact.draft else { return true };
-        if draft.pick_attach {
+        if draft.along.is_some() {
+            self.interact_pick_track(c);
+        } else if draft.pick_attach {
             self.interact_pick_attach(c);
         } else if self.interact_dot_hit(c).is_none() {
             self.interact_place_at(c, alt);
@@ -362,7 +371,8 @@ impl App {
 
     fn interact_dot_hit(&mut self, c: Cursor) -> Option<Handle> {
         let scene = self.interact_scene();
-        let frame = self.interact.draft.as_ref()?.frame(&scene)?;
+        let draft = self.interact.draft.as_ref().filter(|d| d.along.is_none())?;
+        let frame = draft.frame(&scene)?;
         let scale = gizmo_scale(&self.camera, frame.w_axis.truncate().as_vec3(), c.h);
         dot::hit(&Screen { camera: &self.camera, w: c.w, h: c.h }, [c.x, c.y], &frame, scale)
     }
@@ -447,10 +457,7 @@ impl App {
             self.set_err(msg);
             return;
         }
-        let top = AnimTarget::node(&p.top_id);
-        // 一般物件接整個物件；同一個群組或組裝裡的才接零件
-        let same = scene.is_ancestor_or_self(&top, &d.node.target);
-        d.node.attach = Some(if same { p.leaf } else { top });
+        d.node.attach = Some(carrier_of(&scene, &d.node.target, p.leaf, &p.top_id));
         d.pick_attach = false;
     }
 
@@ -503,7 +510,9 @@ impl App {
     /// 放置中畫圓點；預覽中在每個能動的節點畫出可動的方向。
     pub(super) fn interact_overlays(&self, h: f32, lines: &mut Vec<ThickLineSegment>, marks: &mut Vec<PointMarker>) {
         let Some((_, scene)) = &self.interact.scene else { return };
-        if let Some(d) = &self.interact.draft {
+        if let Some(d) = self.interact.draft.as_ref().filter(|d| d.along.is_some()) {
+            self.interact_draw_along(d, scene, h, lines, marks);
+        } else if let Some(d) = &self.interact.draft {
             if let Some(frame) = d.frame(scene) {
                 let scale = gizmo_scale(&self.camera, frame.w_axis.truncate().as_vec3(), h);
                 let hover = d.drag.as_ref().map(|d| d.handle).or(d.hover);
@@ -513,12 +522,18 @@ impl App {
             let setup = &self.session.doc.interact;
             let nodes = setup.nodes.iter().filter(|n| n.movable());
             for (node, m) in nodes.filter_map(|n| Some((n, node_frame(scene, setup, &p.values, n)?))) {
-                self.interact_draw_node(node, &DMat4::from_cols_array(&m), h, lines, marks);
+                let frame = DMat4::from_cols_array(&m);
+                if node.track.is_some() {
+                    let base = node_base(scene, setup, &p.values, node);
+                    draw_track(node, &frame, base.as_ref(), lines, marks);
+                } else {
+                    self.interact_draw_node(node, &frame, h, lines, marks);
+                }
             }
         }
     }
 
-    fn interact_draw_node(
+    pub(super) fn interact_draw_node(
         &self,
         node: &InteractNode,
         frame: &DMat4,
@@ -549,8 +564,14 @@ impl App {
     }
 }
 
+/// 點到零件時要接的物件：一般接整個物件；和 `target` 在同一個群組或組裝裡的才接零件。
+pub(super) fn carrier_of(scene: &AnimScene, target: &AnimTarget, leaf: AnimTarget, top_id: &str) -> AnimTarget {
+    let top = AnimTarget::node(top_id);
+    if scene.is_ancestor_or_self(&top, target) { leaf } else { top }
+}
+
 /// 拾取結果對應的場景目標：一般物件，或 `top_id` 底下組裝裡的零件。
-fn leaf_target(scene: &AnimScene, top_id: &str, id: &str) -> Option<AnimTarget> {
+pub(super) fn leaf_target(scene: &AnimScene, top_id: &str, id: &str) -> Option<AnimTarget> {
     let node = AnimTarget::node(id);
     if scene.nodes.contains_key(&node) {
         return Some(node);

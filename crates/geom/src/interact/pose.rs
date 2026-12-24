@@ -46,6 +46,24 @@ fn rest_frame(scene: &AnimScene, node: &InteractNode) -> Option<M4> {
     Some(out)
 }
 
+/// 節點歸零時的世界座標系，承載的物件在模型位置。
+fn rest_base(scene: &AnimScene, node: &InteractNode) -> Option<M4> {
+    if node.track.is_some() {
+        return match &node.attach {
+            Some(source) => Some(math::rigid_frame(&scene.rest_world(source)?)),
+            None => Some(IDENTITY),
+        };
+    }
+    Some(math::mul(&rest_frame(scene, node)?, &math::inverse(&joint(&node.value))?))
+}
+
+impl InteractNode {
+    /// 值對應的位移與旋轉，相對於節點歸零時的座標系。
+    pub fn joint(&self, v: &[f64; AXES]) -> M4 {
+        self.track.as_ref().map_or_else(|| joint(v), |t| t.joint(v))
+    }
+}
+
 /// 把節點放到世界座標系 `frame`（正交、不含縮放）；物件不存在或壓扁時回 `false`。
 pub fn place(scene: &AnimScene, node: &mut InteractNode, frame: &M4) -> bool {
     let Some(world) = scene.rest_world(&node.target) else { return false };
@@ -95,9 +113,9 @@ impl<'a> Solver<'a> {
         let Some(node) = self.setup.node_for(target) else {
             return Some(math::mul(&moved, &rest));
         };
-        let base = math::mul(&rest_frame(self.scene, node)?, &math::inverse(&joint(&node.value))?);
-        let now = math::mul(&base, &joint(&value_of(node, self.values)));
-        let before = math::mul(&base, &joint(&node.value));
+        let base = rest_base(self.scene, node)?;
+        let now = math::mul(&base, &node.joint(&value_of(node, self.values)));
+        let before = math::mul(&base, &node.joint(&node.value));
         let own = math::mul(&now, &math::inverse(&before)?);
         Some(math::mul3(&moved, &own, &rest))
     }
@@ -139,13 +157,12 @@ pub fn evaluate(scene: &AnimScene, setup: &InteractSetup, values: &Values) -> Po
 /// 節點歸零時的世界座標系（已跟著承載的物件移動）。
 pub fn node_base(scene: &AnimScene, setup: &InteractSetup, values: &Values, node: &InteractNode) -> Option<M4> {
     let moved = Solver::new(scene, setup, values).carrier_delta(&node.target, 0)?;
-    let back = math::inverse(&joint(&node.value))?;
-    Some(math::mul3(&moved, &rest_frame(scene, node)?, &back))
+    Some(math::mul(&moved, &rest_base(scene, node)?))
 }
 
 /// 節點目前的世界座標系。
 pub fn node_frame(scene: &AnimScene, setup: &InteractSetup, values: &Values, node: &InteractNode) -> Option<M4> {
-    Some(math::mul(&node_base(scene, setup, values, node)?, &joint(&value_of(node, values))))
+    Some(math::mul(&node_base(scene, setup, values, node)?, &node.joint(&value_of(node, values))))
 }
 
 /// 拖 `leaf` 時會動的節點：由自己往承載的物件找，第一個有開放自由度的。

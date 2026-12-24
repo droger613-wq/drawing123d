@@ -120,10 +120,18 @@ const NODE: &[Mark] = &[
     Arc((11., 14.), 7., -70., 5.),
     Disc((11., 14.), 3., Color32::from_rgb(243, 130, 44)),
 ];
+/// 「沿路徑／面移動」：彎曲的路徑、路徑上的方塊與前進的箭頭。
+const TRACK: &[Mark] = &[
+    Curve([(3., 19.), (9., 21.), (10., 7.), (20., 6.)]),
+    Tinted(&[(16.5, 2.8), (20.5, 6.), (16.8, 9.5)], NAVY),
+    Fill(&[(5., 9.), (12., 9.), (12., 16.), (5., 16.)], BLUE),
+    Line(&[(5., 9.), (12., 9.), (12., 16.), (5., 16.), (5., 9.)]),
+];
 
 const ICONS: &[(&str, &[Mark])] = &[
     ("interact", INTERACT),
     ("node", NODE),
+    ("track", TRACK),
     ("anim-move", MOVE),
     ("anim-rotate", ROTATE),
     ("anim-path", PATH),

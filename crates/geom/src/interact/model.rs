@@ -1,5 +1,6 @@
 //! 節點資料：放置的位置與方向、六個自由度、接在哪個物件上。
 
+use super::track::Track;
 use crate::anim::AnimTarget;
 use crate::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -107,6 +108,10 @@ pub struct InteractNode {
     /// 模型目前所在位置對應的值。
     #[serde(default, skip_serializing_if = "is_zero")]
     pub value: [f64; AXES],
+    /// 沿路徑或面移動；有值時位置與方向由它決定，`p`、`q` 不使用，
+    /// `attach` 是路徑所在的物件。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<Track>,
 }
 
 impl InteractNode {
@@ -119,6 +124,7 @@ impl InteractNode {
             q: [0.0, 0.0, 0.0, 1.0],
             dofs: [Dof::Fixed; AXES],
             value: [0.0; AXES],
+            track: None,
         }
     }
 
@@ -135,6 +141,9 @@ impl InteractNode {
         }
         if self.attach.as_ref() == Some(&self.target) {
             return Err("節點不能接在自己身上".into());
+        }
+        if let Some(t) = &self.track {
+            t.validate()?;
         }
         self.dofs.iter().zip(self.value).try_for_each(|(d, v)| d.check(v))
     }

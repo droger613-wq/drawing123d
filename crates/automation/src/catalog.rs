@@ -1056,6 +1056,21 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"interact_node_set","target":{"id":"s_1"},"pos":[0,0,0],"dofs":{"rz":[0,90]},"as":"鉸鏈"}"#,
     },
     OpDoc {
+        name: "interact_track_set",
+        summary: "讓物件沿著草圖線、實體的邊或面移動，並接在路徑所在的物件上。圓柱面會變成繞軸轉加沿軸滑的一般節點。",
+        params: &[
+            p("target", "object", true, "會被帶動的物件：{\"id\":…} 或 {\"assembly_id\":…,\"instance_id\":…}"),
+            p("source_id", "string", true, "路徑所在的草圖或實體 id"),
+            p("edge", "u32", false, "實體的邊編號（query --edges）；邊與面擇一"),
+            p("face", "u32", false, "實體的面編號（query --faces）"),
+            p("entity_id", "string", false, "草圖裡的線 id，端點相連的線會接成一條；省略＝第一條"),
+            p("contact", "[f64;3]", false, "接觸點取路徑上離這裡最近的位置（世界座標 mm），省略＝物件原點"),
+            p("follow", "bool", false, "跟著路徑或表面轉向；false＝保持原來的方向").default("true"),
+            p("range", "[f64;2]", false, "只能在路徑的這一段移動（離起點的長度 mm），要包含目前位置；只用於線與邊"),
+        ],
+        example: r#"{"op":"interact_track_set","target":{"id":"s_1"},"source_id":"$草圖","as":"軌道"}"#,
+    },
+    OpDoc {
         name: "interact_node_delete",
         summary: "刪除互動節點，物件不動。",
         params: &[p("id", "string", true, "節點 id（info 的 interact_nodes）")],

@@ -98,6 +98,7 @@ impl App {
                     show_exploded: self.show_exploded,
                     anim_mode: self.anim.mode,
                     interact_open: self.interact.open,
+                    interact_track: self.interact.draft.as_ref().is_some_and(|d| d.along.is_some()),
                     anim_locked,
                     display_mode: self.view.display_mode,
                     render_exposure: self.view.render_exposure,

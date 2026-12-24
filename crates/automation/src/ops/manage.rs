@@ -35,7 +35,7 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
     } else if is_anim_a_op(op) {
         apply_anim_a(session, kernel, paths, op)
     } else if is_interact_op(op) {
-        apply_interact(session, op)
+        apply_interact(session, kernel, op)
     } else {
         apply_anim_b(session, kernel, paths, op)
     }
@@ -131,15 +131,29 @@ fn is_anim_a_op(op: &Op) -> bool {
 fn is_interact_op(op: &Op) -> bool {
     matches!(
         op,
-        Op::InteractNodeSet { .. } | Op::InteractNodeDelete { .. } | Op::InteractPoseApply { .. }
+        Op::InteractNodeSet { .. } | Op::InteractTrackSet { .. } | Op::InteractNodeDelete { .. } | Op::InteractPoseApply { .. }
     )
 }
 
-fn apply_interact(session: &mut Session, op: &Op) -> Result<String, ApiError> {
+fn apply_interact(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result<String, ApiError> {
     let cmd = match op {
         Op::InteractNodeSet { target, pos, rot_deg, dofs, attach } => interact::node_set(
             &session.doc,
             interact::NodeSet { target, pos: *pos, rot_deg: *rot_deg, dofs, attach: attach.as_ref() },
+        ),
+        Op::InteractTrackSet { target, source_id, edge, face, entity_id, contact, follow, range } => interact::track_set(
+            session,
+            kernel,
+            &interact::TrackSet {
+                target,
+                source: source_id,
+                edge: *edge,
+                face: *face,
+                entity: entity_id.as_deref(),
+                contact: *contact,
+                follow: follow.unwrap_or(true),
+                range: *range,
+            },
         ),
         Op::InteractNodeDelete { id } => Ok(Command::DeleteInteractNode { id: id.clone() }),
         Op::InteractPoseApply { id, values } => interact::pose_apply(&session.doc, id, values),

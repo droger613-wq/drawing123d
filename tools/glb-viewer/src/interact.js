@@ -2,6 +2,11 @@
 // 算法與 crates/geom/src/interact 相同；兩邊都要通過 test/interact-cases.json。
 // 座標是 mm、Z 朝上；矩陣欄優先，角度是度。
 
+import { makeTrack } from './track.js';
+import { IDENTITY, add, cross, dot, inverse, len, mul, point, scale, sub, vector } from './vec.js';
+
+export { IDENTITY, inverse, mul, point };
+
 const MAX_CHAIN = 256;
 const AXES = 6;
 const MAX_STEPS = 40;
@@ -15,50 +20,6 @@ const UNIT = [
   [0, 0, 1],
 ];
 const RAD = Math.PI / 180;
-
-export const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-
-const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const len = (a) => Math.hypot(a[0], a[1], a[2]);
-
-export function mul(a, b) {
-  const out = new Array(16);
-  for (let c = 0; c < 4; c++) {
-    for (let r = 0; r < 4; r++) {
-      let s = 0;
-      for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
-      out[c * 4 + r] = s;
-    }
-  }
-  return out;
-}
-
-export function point(m, p) {
-  return [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
-}
-
-function vector(m, v) {
-  return [0, 1, 2].map((r) => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2]);
-}
-
-/// 仿射矩陣的反矩陣；壓扁的物件回 null。
-export function inverse(m) {
-  const [a, b, c] = [0, 4, 8].map((i) => [m[i], m[i + 1], m[i + 2]]);
-  const t = [m[12], m[13], m[14]];
-  const det = dot(a, cross(b, c));
-  if (!Number.isFinite(det) || Math.abs(det) < 1e-300) return null;
-  const rows = [cross(b, c), cross(c, a), cross(a, b)].map((r) => scale(r, 1 / det));
-  const out = IDENTITY.slice();
-  rows.forEach((r, i) => {
-    for (let k = 0; k < 3; k++) out[k * 4 + i] = r[k];
-    out[12 + i] = -dot(r, t);
-  });
-  return out;
-}
 
 function rotation(axis, deg) {
   const c = Math.cos(deg * RAD);
@@ -98,6 +59,12 @@ export class Linkage {
     this.objects = setup.objects;
     this.nodes = setup.nodes;
     this.nodeOf = new Map(this.nodes.map((n, i) => [n.object, i]));
+    this.tracks = this.nodes.map((n) => (n.track ? makeTrack(n.track) : null));
+  }
+
+  /// 節點 `i` 的值對應的位移與旋轉。
+  joint(i, v) {
+    return this.tracks[i] ? this.tracks[i].joint(v) : joint(v);
   }
 
   home() {
@@ -142,7 +109,7 @@ export class Linkage {
     if (i !== undefined) {
       const n = this.nodes[i];
       // frame 是模型位置（值為 n.value）時的節點座標系
-      const own = mul(mul(mul(n.frame, inverse(joint(n.value))), joint(values[i])), inverse(n.frame));
+      const own = mul(mul(mul(n.frame, inverse(this.joint(i, n.value))), this.joint(i, values[i])), inverse(n.frame));
       out = mul(mul(this.carried(object, values, memo, depth), own), rest);
     }
     memo.set(object, out);
@@ -160,18 +127,22 @@ export class Linkage {
   /// 節點歸零時的座標系，已跟著承載的物件移動。
   base(i, values) {
     const n = this.nodes[i];
-    return mul(mul(this.carried(n.object, values, new Map(), 0), n.frame), inverse(joint(n.value)));
+    return mul(mul(this.carried(n.object, values, new Map(), 0), n.frame), inverse(this.joint(i, n.value)));
   }
 
   /// 記住按下時抓住的世界點，回傳拖拉用的資料。
   grab(i, values, at) {
     const base = this.base(i, values);
-    return { node: i, base, local: point(inverse(mul(base, joint(values[i]))), at) };
+    return { node: i, base, local: point(inverse(mul(base, this.joint(i, values[i]))), at) };
   }
 
   /// 把抓住的點拖向射線 `{orig, dir}`，回傳這個節點新的六個值。
   drag(grab, ray, start) {
-    return dragTo(this.nodes[grab.node].dofs, grab, ray, start);
+    const { dofs } = this.nodes[grab.node];
+    const track = this.tracks[grab.node];
+    if (!track) return dragTo(dofs, grab, ray, start);
+    const gapAt = (v) => gap(ray, point(mul(grab.base, track.joint(v)), grab.local));
+    return track.tris ? track.drag(start, grab.base, gapAt) : track.drag(start, dofs, clamp, (v) => len(gapAt(v)));
   }
 }
 

@@ -31,13 +31,18 @@ pub fn viewer_setup(scene: &AnimScene, setup: &InteractSetup, glb: &HashMap<Anim
         .nodes
         .iter()
         .filter_map(|n| {
-            Some(json!({
+            let mut out = json!({
                 "object": index.get(&n.target)?,
                 "attach": n.attach.as_ref().and_then(|a| index.get(a)),
                 "frame": node_frame(scene, setup, &Values::new(), n)?,
                 "dofs": n.dofs,
                 "value": n.value,
-            }))
+            });
+            if let Some(t) = &n.track {
+                out["track"] = json!(t.geometry());
+                out["track"]["follow"] = json!(t.follow);
+            }
+            Some(out)
         })
         .collect();
     Some(json!({ "version": VERSION, "objects": objects?, "nodes": nodes }))
@@ -60,7 +65,7 @@ fn object_order(scene: &AnimScene, setup: &InteractSetup, glb: &HashMap<AnimTarg
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Dof, Grab, InteractNode, Preset, Ray, Values, drag_to, evaluate, node_base, place};
+    use super::super::{Dof, Grab, Track, InteractNode, Preset, Ray, Values, drag_to, evaluate, node_base, place};
     use super::*;
     use crate::anim::SceneNodeInfo;
     use crate::anim::math::{self, IDENTITY, M4};
@@ -93,6 +98,7 @@ mod tests {
         frame: M4,
         dofs: [Dof; 6],
         value: [f64; 6],
+        track: Option<Value>,
     }
     #[derive(Deserialize)]
     struct PoseCase {
@@ -135,6 +141,10 @@ mod tests {
             node.attach = n.attach.map(object);
             node.dofs = n.dofs;
             node.value = n.value;
+            node.track = n.track.as_ref().map(|t| {
+                let follow = t["follow"].as_bool().unwrap();
+                Track::new(serde_json::from_value(t.clone()).unwrap(), follow).unwrap()
+            });
             setup.nodes.push(node);
         }
         (scene, setup)
@@ -190,6 +200,8 @@ mod tests {
         assert!(math::max_abs_diff(&frame, &cases.setup.nodes[1].frame) < 1e-9);
         assert_eq!(v["nodes"][1]["dofs"][0], json!({ "kind": "range", "min": -5.0, "max": 25.0 }));
         assert_eq!(v["nodes"][1]["dofs"][1], json!({ "kind": "fixed" }));
+        let path = v["nodes"].as_array().unwrap().iter().find(|n| n["track"]["kind"] == "path").unwrap();
+        assert_eq!((&path["track"]["closed"], &path["track"]["follow"]), (&json!(true), &json!(true)));
         // 只輸出不能動的物件時不帶互動資料
         assert!(viewer_setup(&scene, &setup, &[(object(6), 0)].into()).is_none());
         let mut fixed = InteractNode::new("x", object(6));

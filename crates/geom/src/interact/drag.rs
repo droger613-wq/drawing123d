@@ -3,7 +3,8 @@
 //! 平移與旋轉用同一種步幅（旋轉換算成弧長），所以兩者都開放時不會偏向其中一種。
 
 use super::model::{AXES, InteractNode, is_rotation};
-use super::pose::{joint, joint_axis};
+use super::pose::joint_axis;
+use super::track_drag::drag_track;
 use crate::Vec3;
 use crate::anim::math::{self, M4};
 
@@ -25,7 +26,7 @@ pub struct Ray {
 
 impl Ray {
     /// 從 `p` 到射線最近點的向量，垂直於射線。
-    fn gap(&self, p: Vec3) -> Vec3 {
+    pub(super) fn gap(&self, p: Vec3) -> Vec3 {
         let rel = math::sub(p, self.orig);
         let along = math::scale3(self.dir, math::dot(rel, self.dir));
         math::sub(along, rel)
@@ -42,13 +43,13 @@ pub struct Grab {
 impl Grab {
     /// `base` 是節點歸零時的座標系，`value` 是按下時的值，`point` 是點到的世界位置。
     pub fn new(node: &InteractNode, base: &M4, value: &[f64; AXES], point: Vec3) -> Option<Self> {
-        let inv = math::inverse(&math::mul(base, &joint(value)))?;
+        let inv = math::inverse(&math::mul(base, &node.joint(value)))?;
         Some(Self { node_id: node.id.clone(), local: math::transform_point(&inv, point) })
     }
 
     /// 抓住的點在 `value` 時的世界位置。
-    pub fn point(&self, base: &M4, value: &[f64; AXES]) -> Vec3 {
-        math::transform_point(&math::mul(base, &joint(value)), self.local)
+    pub fn point(&self, node: &InteractNode, base: &M4, value: &[f64; AXES]) -> Vec3 {
+        math::transform_point(&math::mul(base, &node.joint(value)), self.local)
     }
 }
 
@@ -131,11 +132,14 @@ fn moved(node: &InteractNode, value: &[f64; AXES], delta: &[f64; AXES], k: f64) 
 
 /// 把抓住的點拖向射線，回傳新的值。固定的自由度不變。
 pub fn drag_to(node: &InteractNode, base: &M4, grab: &Grab, ray: &Ray, start: [f64; AXES]) -> [f64; AXES] {
-    let error = |v: &[f64; AXES]| math::len(ray.gap(grab.point(base, v)));
+    if let Some(track) = &node.track {
+        return drag_track(node, track, base, grab, ray, start);
+    }
+    let error = |v: &[f64; AXES]| math::len(ray.gap(grab.point(node, base, v)));
     let mut value = start;
     let mut best = error(&value);
     for _ in 0..MAX_STEPS {
-        let delta = step(node, base, &value, grab.point(base, &value), ray);
+        let delta = step(node, base, &value, grab.point(node, base, &value), ray);
         let next = [1.0, 0.5, 0.25, 0.1, 0.03]
             .iter()
             .map(|k| moved(node, &value, &delta, *k))

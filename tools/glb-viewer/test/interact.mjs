@@ -2,7 +2,8 @@
 // 用法：node test/interact.mjs；算法有意改動時加 --write 重寫案例，再跑 Rust 測試確認。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { IDENTITY, Linkage, mul, point } from '../src/interact.js';
+import { IDENTITY, Linkage, inverse, mul, point } from '../src/interact.js';
+import { makeTrack } from '../src/track.js';
 
 const file = new URL('./interact-cases.json', import.meta.url);
 const F = { kind: 'fixed' };
@@ -23,7 +24,8 @@ const size = (x, y, z) => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
 const chain = (...ms) => ms.reduce(mul);
 const unit = (v) => v.map((x) => x / Math.hypot(...v));
 
-// 物件：0 底座、1 上臂、2 下臂（接上臂）、3 放大的群組、4 群組裡的滑塊、5 固定在下臂上的把手、6 牆
+// 物件：0 底座、1 上臂、2 下臂（接上臂）、3 放大的群組、4 群組裡的滑塊、5 固定在下臂上的把手、6 牆、
+// 7 繞牆上的圓走、8 沿牆上的折線走（不轉向）、9 貼著牆上的球面走
 const objects = [
   { parent: null, rest: move(0, 0, 0) },
   { parent: null, rest: move(30, 0, 20) },
@@ -32,19 +34,51 @@ const objects = [
   { parent: 3, rest: chain(move(-80, 10, 0), rot(1, 20), size(2, 2, 2), move(5, 6, 7), rot(0, 40), size(1, 3, 1)) },
   { parent: null, rest: move(80, 5, 30) },
   { parent: null, rest: move(0, 200, 0) },
+  { parent: null, rest: move(30, 200, 0) },
+  { parent: null, rest: chain(move(-25, 200, 10), rot(2, 20)) },
+  { parent: null, rest: move(0, 200, 32) },
 ].map((o, i) => ({ name: `o${i}`, glb: i, ...o }));
+function circle(r, n) {
+  const at = (i) => [r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n), 0];
+  return Array.from({ length: n + 1 }, (_, i) => at(i % n));
+}
+function sphere(r, n, m) {
+  const at = (i, j) => {
+    const [a, b] = [(2 * Math.PI * (i % n)) / n, (Math.PI * j) / m];
+    return [r * Math.sin(b) * Math.cos(a), r * Math.sin(b) * Math.sin(a), r * Math.cos(b)];
+  };
+  const points = [];
+  const tris = [];
+  for (let j = 0; j <= m; j++) for (let i = 0; i < n; i++) points.push(at(i, j));
+  for (let j = 0; j < m; j++) {
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [j * n + i, j * n + ((i + 1) % n)];
+      if (j > 0) tris.push([a, a + n, b]);
+      if (j < m - 1) tris.push([b, a + n, b + n]);
+    }
+  }
+  return { points, tris };
+}
+/// 牆在 (0, 200, 0)，路徑與面都以牆的座標表示。
+function onTrack(track, value, dofs) {
+  const v = [...value, 0, 0, 0];
+  return { track, value: v, dofs, frame: mul(move(0, 200, 0), makeTrack(track).joint(v)) };
+}
 const nodes = [
   { object: 1, attach: 0, frame: move(0, 0, 20), dofs: [F, F, F, F, F, R(-120, 135)], value: [0, 0, 0, 0, 0, 10] },
   { object: 2, attach: 1, frame: chain(move(60, 0, 25), rot(0, 15)), dofs: [R(-5, 25), F, F, F, O, O], value: [3, 0, 0, 0, -8, 12] },
   { object: 3, attach: null, frame: move(-80, 10, 0), dofs: [O, O, F, F, F, F], value: [0, 0, 0, 0, 0, 0] },
   { object: 4, attach: null, frame: chain(move(-70, 20, 10), rot(1, -50)), dofs: [O, F, R(-10, 40), O, F, F], value: [0, 0, 0, 0, 0, 0] },
   { object: 5, attach: 2, frame: move(80, 5, 30), dofs: [F, F, F, F, F, F], value: [0, 0, 0, 0, 0, 0] },
+  { object: 7, attach: 6, ...onTrack({ kind: 'path', points: circle(20, 48), up: [[0, 0, 1]], closed: true, follow: true }, [0, 0, 0], [O, F, F, F, F, F]) },
+  { object: 8, attach: 6, ...onTrack({ kind: 'path', points: [[-25, 0, 0], [0, 0, 10], [10, 30, 10], [40, 30, 0]], up: [[0, 0, 1], [0, 0, 1], [0.2, 0, 1], [0, 0, 1]], closed: false, follow: false }, [2, 0, 0], [R(0, 90), F, F, F, F, F]) },
+  { object: 9, attach: 6, ...onTrack({ kind: 'surface', ...sphere(30, 16, 8), up: [0, 0, 1], follow: true }, [0, 0, 30], [O, O, O, F, F, F]) },
 ];
 const setup = { version: 1, objects, nodes };
 const poseCases = [
   nodes.map((n) => n.value),
-  [[0, 0, 0, 0, 0, 90], [25, 0, 0, 0, 30, -70], [12, -7, 0, 0, 0, 0], [4, 0, 9, 200, 0, 0], [0, 0, 0, 0, 0, 0]],
-  [[0, 0, 0, 0, 0, -120], [-5, 0, 0, 0, 400, 5], [0, 50, 0, 0, 0, 0], [-30, 0, -10, -45, 0, 0], [0, 0, 0, 0, 0, 0]],
+  [[0, 0, 0, 0, 0, 90], [25, 0, 0, 0, 30, -70], [12, -7, 0, 0, 0, 0], [4, 0, 9, 200, 0, 0], [0, 0, 0, 0, 0, 0], [40, 0, 0, 0, 0, 0], [55, 0, 0, 0, 0, 0], [20, 15, 18, 0, 0, 0]],
+  [[0, 0, 0, 0, 0, -120], [-5, 0, 0, 0, 400, 5], [0, 50, 0, 0, 0, 0], [-30, 0, -10, -45, 0, 0], [0, 0, 0, 0, 0, 0], [-70, 0, 0, 0, 0, 0], [90, 0, 0, 0, 0, 0], [-12, 5, -28, 0, 0, 0]],
 ];
 // 每次拖動：起始姿態、抓的物件與它上面的局部點、視線方向、放開處離抓取點的距離
 const dragCases = [
@@ -54,6 +88,12 @@ const dragCases = [
   [1, 5, [2, 2, 2], [-0.4, 0.7, -0.6], [-6, 3, 4]],
   [0, 3, [1, 1, 1], [0.1, 0.9, -0.4], [33, -21, 4]],
   [2, 4, [3, 2, 1], [0.6, 0.1, -0.7], [12, 18, -9]],
+  [0, 7, [2, 1, 5], [0.2, 0.3, -0.9], [-30, 25, 0]],
+  [1, 7, [2, 1, 5], [0.2, 0.3, -0.9], [-5, -30, 0]],
+  [0, 8, [1, 1, 1], [0.1, 0.4, -0.9], [40, 25, 0]],
+  [0, 8, [1, 1, 1], [0.1, 0.4, -0.9], [300, 10, 0]],
+  [0, 9, [3, 1, 2], [0.2, 0.3, -0.9], [18, -9, 0]],
+  [2, 9, [3, 1, 2], [0.1, -0.2, 0.9], [9, 12, 0]],
 ];
 
 function build() {
@@ -76,9 +116,21 @@ function near(a, b, where) {
   else assert.equal(a, b, where);
 }
 
+/// 抓住的點離滑鼠射線多遠。
+function miss({ values, object, at, ray }, result) {
+  const linkage = new Linkage(setup);
+  const next = values.map((v, i) => (i === linkage.draggable(object) ? result : v));
+  const local = point(inverse(linkage.world(object, values, new Map(), 0)), at);
+  const p = point(linkage.world(object, next, new Map(), 0), local).map((v, i) => v - ray.orig[i]);
+  const along = p.reduce((s, v, i) => s + v * ray.dir[i], 0);
+  return Math.hypot(...p.map((v, i) => v - ray.dir[i] * along));
+}
+
 const now = build();
-assert.deepEqual(now.draggable, [-1, 0, 1, 2, 3, 1, -1]);
+assert.deepEqual(now.draggable, [-1, 0, 1, 2, 3, 1, -1, 5, 6, 7]);
 now.poses[0].worlds.forEach((w, i) => near(w, objects[nodes[i].object].rest, `原位 ${i}`));
+assert.equal(now.drags[9].result[0], 90, '路徑走到範圍盡頭要停住');
+for (const d of now.drags.slice(6)) assert.ok(miss(d, d.result) < miss(d, d.values[d.node]) * 0.8, '沿路徑或面拖動要更接近滑鼠');
 assert.equal(now.drags[1].result[5], -120, '超出範圍要停住');
 if (process.argv.includes('--write')) fs.writeFileSync(file, JSON.stringify(now) + '\n');
 near(now, JSON.parse(fs.readFileSync(file, 'utf8')), 'case');

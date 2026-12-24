@@ -1,4 +1,5 @@
-//! 互動「節點」的純資料與計算：物件繞自己的節點，依六個自由度平移或旋轉。
+//! 互動「節點」的純資料與計算：物件繞自己的節點，依六個自由度平移或旋轉，
+//! 或沿著一條線、一片面移動（`track`）。
 //!
 //! 文件層（`doc`）提供場景階層（[`crate::anim::AnimScene`]），這裡負責
 //! 節點資料、由目前值算出各物件姿態，以及由滑鼠射線反推自由度的值。
@@ -10,10 +11,18 @@ mod drag;
 mod export;
 mod model;
 mod pose;
+mod surface;
 #[cfg(test)]
 mod tests;
+mod track;
+mod track_drag;
+mod track_setup;
+#[cfg(test)]
+mod track_tests;
 
 pub use drag::{Grab, Ray, drag_to};
 pub use export::viewer_setup;
 pub use model::{AXES, Dof, InteractNode, InteractSetup, Preset, Values, is_rotation};
 pub use pose::{draggable_node, evaluate, joint, joint_axis, node_base, node_frame, place};
+pub use track::{Track, TrackGeometry};
+pub use track_setup::{Round, TrackShape, chain_through, set_track};

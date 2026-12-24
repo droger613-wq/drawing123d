@@ -1,17 +1,19 @@
-//! 點圓柱、圓錐面或邊時，找出圓點該對齊的軸線。
+//! 互動用：找出圓柱、圓錐面的軸線，以及把點到的邊或面變成可以沿著走的路徑或表面。
 
+use crate::subpick::edge_points;
 use geom::DisplayMesh;
+use geom::interact::{Round, TrackShape};
 use glam::{DMat2, DVec2, DVec3, Mat4, Vec3};
 
 /// 方向正負不影響自由度，取看起來朝上（其次朝右、朝後）的那一邊。
-pub(crate) fn upward(d: Vec3) -> Vec3 {
+pub fn upward(d: Vec3) -> Vec3 {
     let d = d.normalize_or(Vec3::Z);
     let lead = [d.z, d.x, d.y].into_iter().find(|v| v.abs() > 1e-3).unwrap_or(1.0);
     if lead < 0.0 { -d } else { d }
 }
 
 /// 圓柱或圓錐面的軸線：（軸上位於面中間的點, 方向）。平面、球面與自由曲面回 `None`。
-pub(crate) fn round_face(mesh: &DisplayMesh, face: u32, model: Mat4) -> Option<(Vec3, Vec3)> {
+pub fn round_face(mesh: &DisplayMesh, face: u32, model: Mat4) -> Option<(Vec3, Vec3)> {
     let tris = triangles(mesh, face, model);
     let n0 = tris.first()?.1;
     let far = |f: &dyn Fn(DVec3) -> f64| tris.iter().map(|t| t.1).max_by(|a, b| f(*a).total_cmp(&f(*b)));
@@ -44,8 +46,41 @@ pub(crate) fn round_face(mesh: &DisplayMesh, face: u32, model: Mat4) -> Option<(
     Some(((x * c.x + y * c.y + z * mid).as_vec3(), z.as_vec3()))
 }
 
+/// 沿著一條邊走。
+pub fn edge_shape(mesh: &DisplayMesh, edge: u32, model: Mat4) -> Option<TrackShape> {
+    let points = edge_points(mesh, edge, model);
+    (points.len() > 1).then(|| TrackShape::Path(points.iter().map(|p| p.as_dvec3().to_array()).collect()))
+}
+
+/// 貼著一片面走；圓柱與圓錐附上軸線。
+pub fn face_shape(mesh: &DisplayMesh, face: u32, model: Mat4) -> Option<TrackShape> {
+    let triangles = corners(mesh, face, model);
+    if triangles.is_empty() {
+        return None;
+    }
+    let line = round_face(mesh, face, model).map(|(c, z)| (c.as_dvec3(), z.as_dvec3().normalize_or(DVec3::Z)));
+    let round = line.filter(|(_, z)| self::triangles(mesh, face, model).iter().all(|(_, n)| n.dot(*z).abs() < 0.02));
+    let round = round.map(|(c, z)| {
+        let half = triangles.iter().flatten().map(|p| (*p - c).dot(z).abs()).fold(0.0, f64::max);
+        Round { center: c.to_array(), half }
+    });
+    Some(TrackShape::Surface {
+        triangles: triangles.iter().map(|t| t.map(|p| p.to_array())).collect(),
+        axis: line.map(|(_, z)| z.to_array()),
+        round,
+    })
+}
+
 /// 面上每個三角形的（中心, 法向）。
 fn triangles(mesh: &DisplayMesh, face: u32, model: Mat4) -> Vec<(DVec3, DVec3)> {
+    corners(mesh, face, model)
+        .into_iter()
+        .filter_map(|[a, b, c]| Some(((a + b + c) / 3.0, (b - a).cross(c - a).try_normalize()?)))
+        .collect()
+}
+
+/// 面上每個三角形的三個角，世界座標。
+fn corners(mesh: &DisplayMesh, face: u32, model: Mat4) -> Vec<[DVec3; 3]> {
     let Some(range) = mesh.faces.get(face as usize) else { return Vec::new() };
     let point = |i: &u32| {
         let p = mesh.positions.get(*i as usize * 3..*i as usize * 3 + 3)?;
@@ -56,10 +91,7 @@ fn triangles(mesh: &DisplayMesh, face: u32, model: Mat4) -> Vec<(DVec3, DVec3)> 
         .get(from..to.min(mesh.indices.len()))
         .unwrap_or(&[])
         .chunks_exact(3)
-        .filter_map(|t| {
-            let (a, b, c) = (point(&t[0])?, point(&t[1])?, point(&t[2])?);
-            Some(((a + b + c) / 3.0, (b - a).cross(c - a).try_normalize()?))
-        })
+        .filter_map(|t| Some([point(&t[0])?, point(&t[1])?, point(&t[2])?]))
         .collect()
 }
 
@@ -123,6 +155,16 @@ mod tests {
     #[test]
     fn flat_faces_have_no_axis() {
         assert!(round_face(&side(1, 8.0, 8.0, 0.3), 0, Mat4::IDENTITY).is_none());
+    }
+
+    #[test]
+    fn only_cylinders_are_round_and_flat_faces_have_no_axis_line() {
+        let shape = |bottom, top, arc| face_shape(&side(24, bottom, top, arc), 0, Mat4::IDENTITY).unwrap();
+        let TrackShape::Surface { triangles, axis, round } = shape(8.0, 8.0, std::f32::consts::TAU) else { panic!() };
+        assert_eq!((triangles.len(), axis.is_some()), (48, true));
+        assert!((round.unwrap().half - 10.0).abs() < 1e-3);
+        let TrackShape::Surface { axis, round, .. } = shape(8.0, 3.0, std::f32::consts::TAU) else { panic!() };
+        assert!(axis.is_some() && round.is_none());
     }
 
     #[test]
