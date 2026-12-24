@@ -50,7 +50,7 @@ impl InteractCtx<'_> {
         }
         let mut open = true;
         egui::Window::new(self.tr("panel.interact.title"))
-            .id(egui::Id::new("interact_window"))
+            .id(egui::Id::unique("interact_window"))
             .open(&mut open)
             .default_pos(at)
             .resizable(false)
