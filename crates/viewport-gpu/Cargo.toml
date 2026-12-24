@@ -1,6 +1,6 @@
 [package]
 name = "viewport-gpu"
-version = "0.40.6"
+version = "0.40.7"
 edition = "2024"
 
 # L5 純 wgpu 3D 渲染引擎（WGSL Shader、GPU 幾何共用池、格線、邊線）。
@@ -10,3 +10,7 @@ egui-wgpu = { workspace = true }
 geom = { workspace = true }
 glam = { workspace = true }
 viewport = { workspace = true }
+
+# 測試時實際解析 shader.wgsl（與 wgpu 同一個解析器）
+[dev-dependencies]
+naga = { version = "30.0.2", features = ["wgsl-in"] }
