@@ -32,7 +32,6 @@ impl BlocksCtx<'_> {
         let resp = ui.interact(rect, ui.scope_id().with("blocks_canvas"), Sense::click_and_drag());
         let p = ui.painter().with_clip_rect(rect);
         p.rect_filled(rect, CornerRadius::ZERO, egui::Color32::from_rgb(241, 245, 249));
-        self.navigate(&ctx, &resp);
         let layout = {
             let ws = self.state.drag.as_ref().map_or(&model.ws, |d| &d.base);
             self.lay(&ctx, ws, |m| m.workspace(ws))
@@ -43,6 +42,8 @@ impl BlocksCtx<'_> {
         if self.core.blocked.is_none() && !model.broken {
             self.press(&ctx, &resp, &layout);
         }
+        // 要在判斷按到哪塊之後才平移，否則按下的位置會對不上
+        self.navigate(&ctx, &resp);
         self.draw_canvas(&p, &layout);
         if layout.nodes.is_empty() && self.state.drag.is_none() {
             self.empty_hint(&p, rect);

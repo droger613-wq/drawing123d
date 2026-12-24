@@ -308,9 +308,14 @@ mod tests {
             let ws = Workspace::from_json(text).unwrap();
             let l = lay(text);
             assert_eq!(l.nodes.len(), ws.blocks().len());
-            for n in &l.nodes {
-                let p = n.pieces.last().unwrap().left_center() + vec2(2.0, 0.0);
-                assert_eq!(l.hit(p).unwrap().0.id, n.id);
+            // 範例裡的幾串可能疊在一起，一串一串看
+            for s in &ws.stacks {
+                let one = Workspace { stacks: vec![s.clone()], variables: ws.variables.clone(), ..Workspace::default() };
+                let l = lay(&one.to_json());
+                for n in &l.nodes {
+                    let p = n.pieces.last().unwrap().left_center() + vec2(2.0, 0.0);
+                    assert_eq!(l.hit(p).unwrap().0.id, n.id);
+                }
             }
         }
     }
