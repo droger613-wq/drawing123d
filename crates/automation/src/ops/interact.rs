@@ -129,6 +129,7 @@ pub fn nodes_json(doc: &Doc) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::args::ExportArgs;
     use crate::info::info_json;
     use crate::{Api, BatchOptions, Paths};
     use serde_json::json;
@@ -156,5 +157,40 @@ mod tests {
             let op = json!({ "op": "interact_pose_apply", "id": node["id"], "values": bad });
             assert!(api.run_batch(&mut session, &[op], &BatchOptions::default()).is_err());
         }
+    }
+
+    #[test]
+    fn html_帶著可拖動的節點與_2d_面() {
+        let dir = crate::test_dir("interact-html");
+        let mut api = Api::new(Paths::rooted(&dir).unwrap());
+        let ops = json!([
+            { "op": "add_prim", "kind": "box", "pos": [10, 0, 0], "as": "arm" },
+            { "op": "add_face", "kind": "rect", "params": { "w": 20, "d": 20 }, "as": "card" },
+            { "op": "interact_node_set", "target": { "id": "$arm" }, "pos": [0, 0, 0], "dofs": { "rz": [0, 90] } },
+            { "op": "interact_node_set", "target": { "id": "$card" }, "attach": { "id": "$arm" }, "dofs": { "tx": "free" } },
+        ]);
+        api.create(&crate::args::NewArgs { file: "a.d123".into(), force: false }).unwrap();
+        api.run(&crate::args::RunArgs {
+            file: "a.d123".into(),
+            ops: ops.as_array().unwrap().clone(),
+            in_place: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut export = |include: Option<&str>| {
+            let args = ExportArgs {
+                file: "a.d123".into(),
+                out: "a.html".into(),
+                include: include.map(str::to_owned),
+                force: true,
+                ..Default::default()
+            };
+            api.export(&args).map(|v| (v["interact_nodes"].clone(), v["meshes"].clone()))
+        };
+        assert_eq!(export(None).unwrap(), (json!(2), json!(2)));
+        assert_eq!(export(Some("interact")).unwrap(), (json!(2), json!(2)));
+        // 只放動畫時維持原樣：沒有節點，也不輸出 2D 面
+        assert_eq!(export(Some("animation")).unwrap(), (json!(0), json!(1)));
+        assert!(export(Some("x")).is_err());
     }
 }

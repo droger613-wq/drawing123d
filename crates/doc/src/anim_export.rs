@@ -4,13 +4,17 @@
 //! `geom::glb::write_glb_scene`。
 
 use crate::Doc;
-use geom::ExportItem;
 use geom::anim::bake::{BakeOpts, BakedClip, bake_clip};
 use geom::anim::math::{self, M4};
 use geom::anim::{AnimDiag, AnimTarget, LoopMode};
 use geom::glb::{GlbAnimation, GlbChannel, GlbPath, GlbSceneNode};
-use serde_json::json;
+use geom::{ExportItem, Geom, hash_text};
+use serde_json::{Value, json};
 use std::collections::HashMap;
+
+/// 2D 面輸出成薄板的厚度（mm）與顏色（接近程式裡的顯示色）。
+const FACE_THICKNESS: f64 = 0.02;
+const FACE_COLOR: &str = "#8fbfee";
 
 /// 匯出規劃。
 #[derive(Clone, Debug)]
@@ -21,6 +25,8 @@ pub struct AnimExportPlan {
     pub animations: Vec<GlbAnimation>,
     /// 各段取樣摘要（段落 id、名稱、長度、關鍵影格數）。
     pub clips: Vec<ClipSummary>,
+    /// 互動節點的資料；沒要求或輸出的物件都不能拖時為 `None`。
+    pub interact: Option<Value>,
     /// 全部段落的診斷（含無法以 TRS 表示的目標）。
     pub diags: Vec<AnimDiag>,
 }
@@ -53,6 +59,18 @@ impl Doc {
         clip_ids: &[String],
         picked: &dyn Fn(&str, &str) -> bool,
         opts: &BakeOpts,
+    ) -> Result<AnimExportPlan, String> {
+        self.scene_export_plan(clip_ids, picked, opts, false)
+    }
+
+    /// 同 [`Self::anim_export_plan`]，`interact` 時另外帶上互動節點，並輸出 2D 面
+    /// （面也能有節點，或被別的物件接上）。
+    pub fn scene_export_plan(
+        &self,
+        clip_ids: &[String],
+        picked: &dyn Fn(&str, &str) -> bool,
+        opts: &BakeOpts,
+        interact: bool,
     ) -> Result<AnimExportPlan, String> {
         let mut clips = Vec::with_capacity(clip_ids.len());
         for id in clip_ids {
@@ -152,6 +170,15 @@ impl Doc {
                 });
             }
         }
+        if interact {
+            for (id, item) in self.face_items(picked) {
+                let Some(node) = ensure(&AnimTarget::node(id), &mut nodes) else {
+                    continue;
+                };
+                meshes.push(item);
+                nodes[node].mesh = Some(meshes.len() - 1);
+            }
+        }
         if meshes.is_empty() {
             return Err("沒有可以輸出的實體".into());
         }
@@ -218,7 +245,32 @@ impl Doc {
             nodes,
             animations,
             clips: summaries,
+            interact: interact
+                .then(|| geom::interact::viewer_setup(&scene, &self.interact, &index))
+                .flatten(),
             diags,
         })
+    }
+
+    /// 要輸出的 2D 面（id 與網格來源），做成極薄的板子，正反兩面都看得到。
+    fn face_items(&self, picked: &dyn Fn(&str, &str) -> bool) -> Vec<(String, ExportItem)> {
+        self.sketches(false)
+            .into_iter()
+            .filter(|s| picked(s.top_id, &s.node.id))
+            .filter_map(|s| {
+                let contours = s.node.face_contours.clone()?;
+                let hash = hash_text(&serde_json::to_string(&contours).unwrap_or_default());
+                let item = ExportItem {
+                    name: s.node.name.clone(),
+                    world: math::IDENTITY,
+                    geom: Geom::TextExtrude { contours, dist: FACE_THICKNESS, embed: None, hash },
+                    color: FACE_COLOR.into(),
+                    mat: None,
+                    custom: None,
+                    textures: Vec::new(),
+                };
+                Some((s.node.id.clone(), item))
+            })
+            .collect()
     }
 }

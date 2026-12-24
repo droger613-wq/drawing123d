@@ -1240,7 +1240,7 @@ skp = "SketchUp 模型檔 (SKP)"
 dx123 = ".123dx 檔"
 vector_2d = "{kind} 2D 向量檔"
 font = "字型檔 (TTF / OTF / TTC)"
-html = "離線動畫 HTML"
+html = "離線 HTML（動畫、互動）"
 
 [dialog.import2d]
 filter = "2D 向量檔 (SVG / DXF)"
@@ -1262,17 +1262,20 @@ step = "STEP（實體）"
 glb = "GLB（多物件＋PBR 材質，給 Web 3D）"
 svg = "2D SVG（目前視圖）"
 dxf = "2D DXF（目前視圖）"
-html = "HTML（離線動畫播放檔，斷網也能用瀏覽器開）"
+html = "HTML（動畫、可拖動的互動節點，斷網也能用瀏覽器開）"
 
 [dialog.anim_export]
-title_html = "匯出動畫 HTML"
+title_html = "匯出 HTML"
 title_glb = "匯出 GLB"
-note_html = "模型、動畫和播放器都在同一個檔案，斷網也能用瀏覽器播放。匯出選取的物件（沒選就是全部）。"
+note_html = "模型、動畫、互動節點和播放器都在同一個檔案，用瀏覽器打開就能用，不用網路。"
 note_glb = "勾選要放進檔案的段落（glTF 動畫）；全部取消就是靜態模型。"
 clips = "段落"
 all = "全選"
 none = "全不選"
-no_clips = "這個專案沒有動畫段落，檔案只會顯示模型。"
+no_clips = "這個專案沒有動畫段落。"
+interact = "互動節點（可以在瀏覽器直接拖動物件）"
+interact_tip = "照節點的方向、範圍與「接在」的關係拖動，滑鼠和觸控都能用；和動畫一起放時，在播放器的段落選單切換"
+only_selected = "只匯出選取的物件"
 lang = "播放器語言"
 style = "匯出樣式"
 style_normal = "一般模式（格線＋邊線）"
@@ -1686,7 +1689,7 @@ step_running = "正在匯出 STEP…"
 stl_running = "正在匯出 STL…"
 "3mf_running" = "正在匯出 3MF…"
 glb_running = "正在匯出 GLB…"
-html_running = "正在匯出動畫 HTML…"
+html_running = "正在匯出 HTML…"
 anim_glb_running = "正在匯出含動畫的 GLB…"
 anim_shear = "有 {count} 個物件的姿態含剪切，glTF 只能近似。"
 
@@ -1772,7 +1775,7 @@ body = "• 從上方工具列「物件樹」下拉選「爆炸圖」開視窗�
 
 [help.interact]
 title = "互動節點"
-body = "點選物件後按工具列「互動」→「節點」→「增加節點」，把圓點放到要轉或要滑的位置（點圓孔、圓柱或平面會自動對齊），再設定六個方向各是固定、有範圍或無限制。按「預覽拖拉」就能直接拖著物件動，不會改到模型；按「設為目前位置」才寫進模型。"
+body = "點選物件後按工具列「互動」→「節點」→「增加節點」，把圓點放到要轉或要滑的位置（點圓孔、圓柱或平面會自動對齊），再設定六個方向各是固定、有範圍或無限制。按「預覽拖拉」就能直接拖著物件動，不會改到模型；按「設為目前位置」才寫進模型。按「匯出 HTML…」存成一個檔案，在電腦或手機的瀏覽器也能拖動。"
 
 [help.step_assembly]
 title = "STEP 組裝匯入"
@@ -2876,6 +2879,8 @@ home = "回到原位"
 home_tip = "所有物件回到模型目前的位置"
 apply = "設為目前位置"
 apply_tip = "把拖好的位置寫進模型，可以復原"
+export = "匯出 HTML…"
+export_tip = "存成一個 HTML 檔，用電腦或手機的瀏覽器打開就能拖動這些物件，不用網路"
 
 [msg.interact]
 not_movable = "這個物件沒有能動的節點"

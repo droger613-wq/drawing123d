@@ -344,7 +344,10 @@ impl Api {
         if a.style.is_some() && !html {
             return Err(ApiError::new(Code::Usage, "--style 只用於 HTML 匯出"));
         }
-        let clip_ids: Vec<String> = if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
+        let (with_clips, with_nodes) = html_content(a, html)?;
+        let clip_ids: Vec<String> = if !with_clips {
+            Vec::new()
+        } else if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
             doc.anim_clips.iter().map(|c| c.id.clone()).collect()
         } else {
             a.clips.clone()
@@ -352,7 +355,7 @@ impl Api {
         // 全部段落接續匯出（0.38.1）：選取段落依清單順序合併成一段，
         // 跳過 0 秒空段落，匯出只含一條接續動畫。
         let merged_doc;
-        let (doc, clip_ids) = if a.sequence {
+        let (doc, clip_ids) = if a.sequence && with_clips {
             let selected: Vec<geom::anim::AnimClip> = doc
                 .anim_clips
                 .iter()
@@ -389,7 +392,7 @@ impl Api {
         if !(linear > 0.0) {
             return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
         }
-        let plan = doc.anim_export_plan(&clip_ids, picked, &BakeOpts::default()).map_err(|e| {
+        let plan = doc.scene_export_plan(&clip_ids, picked, &BakeOpts::default(), with_nodes).map_err(|e| {
             let code = if e.starts_with("找不到動畫段落") { Code::NotFound } else { Code::Op };
             ApiError::new(code, e)
         })?;
@@ -399,6 +402,7 @@ impl Api {
             lang,
             style,
             clips: plan.animations.iter().map(|x| x.extras.clone()).collect(),
+            interact: plan.interact.clone(),
         });
         let bytes = drawing123d_engine::anim_export::scene_export(
             &mut self.kernel,
@@ -439,8 +443,24 @@ impl Api {
             obj.insert("viewer".into(), json!(format!("three.js {}", geom::viewer_html::THREE_VERSION)));
             obj.insert("lang".into(), json!(if lang == ViewerLang::ZhTw { "zh-TW" } else { "en" }));
             obj.insert("style".into(), json!(style.code()));
+            let nodes = plan.interact.as_ref().and_then(|v| v["nodes"].as_array()).map_or(0, Vec::len);
+            obj.insert("interact_nodes".into(), json!(nodes));
         }
         Ok(out)
+    }
+}
+
+/// HTML 要放（動畫段落, 互動節點）哪些；其他格式只有動畫。
+fn html_content(a: &ExportArgs, html: bool) -> Result<(bool, bool), ApiError> {
+    if a.include.is_some() && !html {
+        return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 匯出"));
+    }
+    match a.include.as_deref() {
+        None | Some("all") => Ok((true, html)),
+        Some("animation") => Ok((true, false)),
+        Some("interact") if a.clips.is_empty() && !a.sequence => Ok((false, true)),
+        Some("interact") => Err(ApiError::new(Code::Usage, "--include interact 不含動畫，不能再指定段落")),
+        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact"))),
     }
 }
 

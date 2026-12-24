@@ -270,6 +270,7 @@ pub fn tools_list() -> Value {
                 "clips": ids("Animation clip ids or names (\"all\" for every clip). With .glb: write node hierarchy plus glTF animations. With .html: default is every clip"),
                 "lang": s("HTML viewer language: zh-TW (default) or en"),
                 "style": s("HTML export style: normal (grid + edges) or render (environment lighting, default)"),
+                "include": s("HTML content: all (default: animation clips plus interaction nodes the viewer can drag), animation, or interact"),
                 "sequence": b("Merge the selected clips in list order into one sequential animation (skipping empty 0-second clips); HTML/GLB then contain a single animation"),
                 "force": b(FORCE),
             }), &["file", "out"]),

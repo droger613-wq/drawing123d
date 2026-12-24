@@ -225,3 +225,16 @@ fn starting_another_tool_or_animation_ends_the_preview() {
     // 動畫模式中整個功能灰顯並說明原因
     assert_eq!(u.app().interact_blocked(), Some("err.interact.animating"));
 }
+
+#[test]
+fn export_button_opens_the_dialog_for_all_objects() {
+    let mut u = Ui::new();
+    let mut node = InteractNode::new("node_1", AnimTarget::node(u.box_id.clone()));
+    node.dofs[0] = Dof::Free;
+    u.h.state_mut().exec(Command::UpsertInteractNode { node });
+    assert!(!u.app().selection().is_empty());
+    u.open_panel();
+    u.press("匯出 HTML…");
+    let d = u.app().anim_output.anim_export_dialog.as_ref().unwrap();
+    assert_eq!((d.html, d.interact, d.only_selected), (true, Some(true), Some(false)));
+}

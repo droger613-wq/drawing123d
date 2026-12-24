@@ -4,6 +4,7 @@
 
 use super::state::App;
 use crate::anim_ctrl::PoseCache;
+use crate::anim_export_ui::ExportFocus;
 use crate::interact::dot::{self, DotDrag, Handle, Screen};
 use crate::interact::{Draft, InteractCore, InteractCtx, InteractExit, Preview, PreviewDrag, axis};
 use eframe::egui;
@@ -67,6 +68,7 @@ impl App {
     /// Esc 逐層退出：拖動 → 點選承載物 → 放置或預覽。有處理就回 true。
     pub(super) fn interact_escape(&mut self, ctx: &egui::Context) -> bool {
         if !self.interact.busy()
+            || self.anim_output.anim_export_dialog.is_some()
             || self.input.field_focused
             || ctx.egui_wants_keyboard_input()
             || !ctx.input(|i| i.key_pressed(egui::Key::Escape))
@@ -165,6 +167,7 @@ impl App {
                 self.interact_refresh();
             }
             InteractExit::Apply => self.interact_apply(),
+            InteractExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Interact),
         }
     }
 

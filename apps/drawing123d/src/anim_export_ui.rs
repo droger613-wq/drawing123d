@@ -1,6 +1,6 @@
 //! 動畫 GLB／離線 HTML 匯出對話框（0.32.0，規劃 6.1）：選要放進檔案的
 //! 段落（單段或多段），HTML 另選播放器語言。節點階層與關鍵影格由
-//! `Doc::anim_export_plan` 算好，三角化與寫檔交給背景工作，桌面與網頁共用。
+//! `Doc::scene_export_plan` 算好，三角化與寫檔交給背景工作，桌面與網頁共用。
 //!
 //! 解耦邊界：本檔是 AnimCtrlCtx 的 impl，只組匯出規劃與訊息；
 //! 選存檔路徑、送 worker 與靜態 GLB 分流是 files 領域的事，
@@ -15,6 +15,17 @@ use viewport::DisplayMode;
 use std::path::PathBuf;
 use ui_kit::LIGHT_CAD;
 
+/// 從哪裡開啟匯出，決定預設放進檔案的內容；對話框裡都能再改。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExportFocus {
+    /// 「匯出…」：動畫與互動節點都放。
+    All,
+    /// 動畫分頁：只放動畫。
+    Animation,
+    /// 互動面板：只放互動節點。
+    Interact,
+}
+
 /// 匯出對話框狀態。
 pub(crate) struct AnimExportDialog {
     pub html: bool,
@@ -27,16 +38,20 @@ pub(crate) struct AnimExportDialog {
     pub style: ViewerStyle,
     /// 全部段落接續匯出（0.38.1）：勾選段落依清單順序合併成一段。
     pub sequence: bool,
+    /// 是否放進互動節點；沒有能動的節點或匯出 GLB 時為 `None`。
+    pub interact: Option<bool>,
+    /// 是否只匯出選取的物件；沒有選取時為 `None`。
+    pub only_selected: Option<bool>,
 }
 
 impl<'a> AnimCtrlCtx<'a> {
     /// 開啟動畫匯出對話框。HTML 預設全部段落；GLB 也預設全部，
     /// 全部取消就是靜態 GLB。
-    pub(crate) fn open_anim_export(&mut self, html: bool, path: Option<PathBuf>) {
+    pub(crate) fn open_anim_export(&mut self, html: bool, path: Option<PathBuf>, focus: ExportFocus) {
         let clips = self.doc()
             .anim_clips
             .iter()
-            .map(|c| (c.id.clone(), c.name.clone(), true))
+            .map(|c| (c.id.clone(), c.name.clone(), focus != ExportFocus::Interact))
             .collect();
         let lang = ViewerLang::from_code(self.lang());
         let style = if self.core.view.display_mode == DisplayMode::RenderPreview {
@@ -44,6 +59,10 @@ impl<'a> AnimCtrlCtx<'a> {
         } else {
             ViewerStyle::Normal
         };
+        let interact = (html && self.doc().interact.nodes.iter().any(geom::interact::InteractNode::movable))
+            .then_some(focus != ExportFocus::Animation);
+        // 剛加完節點時最後一個物件還選著，互動匯出預設不受選取影響
+        let only_selected = (!self.selection.is_empty()).then_some(interact != Some(true));
         *self.anim_export_dialog = Some(AnimExportDialog {
             html,
             path,
@@ -51,6 +70,8 @@ impl<'a> AnimCtrlCtx<'a> {
             lang,
             style,
             sequence: !self.state.play_next_off,
+            interact,
+            only_selected,
         });
     }
 
@@ -104,10 +125,20 @@ impl<'a> AnimCtrlCtx<'a> {
                         ui.checkbox(on, name.as_str());
                     }
                 });
-            ui.checkbox(&mut d.sequence, i18n.t("dialog.frames.sequence"))
-                .on_hover_text(i18n.t("dialog.frames.sequence_tip"));
+            // 沒有段落時接續匯出沒有意義
+            if !d.clips.is_empty() {
+                ui.checkbox(&mut d.sequence, i18n.t("dialog.frames.sequence"))
+                    .on_hover_text(i18n.t("dialog.frames.sequence_tip"));
+            }
             if d.html {
                 ui.add_space(4.0);
+                if let Some(on) = &mut d.interact {
+                    ui.checkbox(on, i18n.t("dialog.anim_export.interact"))
+                        .on_hover_text(i18n.t("dialog.anim_export.interact_tip"));
+                }
+                if let Some(on) = &mut d.only_selected {
+                    ui.checkbox(on, i18n.t("dialog.anim_export.only_selected"));
+                }
                 ui.horizontal(|ui| {
                     ui.label(i18n.t("dialog.anim_export.style"));
                     ui.radio_value(
@@ -154,13 +185,14 @@ impl<'a> AnimCtrlCtx<'a> {
             self.exits.push(AnimCtrlExit::ExportGlbStatic(d.path));
             return;
         }
-        let sel = self.selection.clone();
+        let sel = if d.only_selected == Some(false) { Vec::new() } else { self.selection.clone() };
         let picked =
             |top: &str, id: &str| sel.is_empty() || sel.iter().any(|s| s == top || s == id);
         // 全部段落接續匯出（0.38.1）：勾選段落依清單順序合併成一段
         // （跳過 0 秒空段落），只匯出一條接續動畫。
         let merged_doc;
-        let (doc, ids) = if d.sequence {
+        // 沒勾段落（只有互動節點或靜態模型）時沒有東西可接續
+        let (doc, ids) = if d.sequence && !ids.is_empty() {
             let selected: Vec<geom::anim::AnimClip> = self.doc()
                 .anim_clips
                 .iter()
@@ -184,7 +216,7 @@ impl<'a> AnimCtrlCtx<'a> {
         } else {
             (self.doc(), ids)
         };
-        let plan = match doc.anim_export_plan(&ids, &picked, &BakeOpts::default()) {
+        let plan = match doc.scene_export_plan(&ids, &picked, &BakeOpts::default(), d.interact == Some(true)) {
             Ok(p) => p,
             Err(e) => {
                 self.set_err(core_err(self.core.i18n, &e));
@@ -317,6 +349,32 @@ pub(crate) mod tests {
             !String::from_utf8_lossy(&glb).contains("\"animations\""),
             "沒勾段落是靜態 GLB"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn 互動節點可單獨匯出也可和動畫一起匯出() {
+        let dir = std::env::temp_dir().join(format!("d123-interact-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new();
+        recorded(&mut app);
+        let id = app.doc().nodes[0].id().to_owned();
+        let mut node = geom::interact::InteractNode::new("n", geom::anim::AnimTarget::node(id));
+        node.dofs = geom::interact::Preset::Hinge.dofs();
+        app.exec(Command::UpsertInteractNode { node });
+        app.exec(Command::AddPrim { kind: PrimKind::Sphere, params: Default::default(), t: Transform::default() });
+        let mut export = |name: &str, focus: ExportFocus| {
+            app.clear_status();
+            app.open_anim_export_for(true, Some(dir.join(name)), focus);
+            let d = app.anim_output.anim_export_dialog.take().unwrap();
+            app.run_anim_export(d);
+            wait_export(&mut app);
+            let html = std::fs::read_to_string(dir.join(name)).unwrap();
+            (html.contains("d123_loop_mode\":"), html.contains("\"interact\":{"))
+        };
+        assert_eq!(export("a.html", ExportFocus::Animation), (true, false));
+        assert_eq!(export("i.html", ExportFocus::Interact), (false, true));
+        assert_eq!(export("all.html", ExportFocus::All), (true, true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

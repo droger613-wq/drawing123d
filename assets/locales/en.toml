@@ -1240,7 +1240,7 @@ skp = "SketchUp model file (SKP)"
 dx123 = ".123dx file"
 vector_2d = "{kind} 2D vector file"
 font = "Font file (TTF / OTF / TTC)"
-html = "Offline animation HTML"
+html = "Offline HTML (animation, interaction)"
 
 [dialog.import2d]
 filter = "2D vector file (SVG / DXF)"
@@ -1262,17 +1262,20 @@ step = "STEP (solids)"
 glb = "GLB (separate objects with PBR materials, for Web 3D)"
 svg = "2D SVG (current view)"
 dxf = "2D DXF (current view)"
-html = "HTML (offline animation player that opens in any browser without internet)"
+html = "HTML (animation and draggable interaction nodes, opens in any browser without internet)"
 
 [dialog.anim_export]
-title_html = "Export Animation HTML"
+title_html = "Export HTML"
 title_glb = "Export GLB"
-note_html = "One file holds the model, the animation and the player, so it plays offline in a browser. Exports the selected objects (all of them when nothing is selected)."
+note_html = "One file holds the model, the animation, the interaction nodes and the player; open it in any browser, no internet needed."
 note_glb = "Tick the clips to include as glTF animations; untick all for a static model."
 clips = "Clips"
 all = "All"
 none = "None"
-no_clips = "This project has no animation clips; the file shows the model only."
+no_clips = "This project has no animation clips."
+interact = "Interaction nodes (drag objects in the browser)"
+interact_tip = "Objects follow the node's directions, limits and attachments, with a mouse or by touch; when exported with animation, switch between them in the player's clip menu"
+only_selected = "Selected objects only"
 lang = "Player language"
 style = "Export style"
 style_normal = "Normal (grid + edges)"
@@ -1686,7 +1689,7 @@ step_running = "Exporting STEP…"
 stl_running = "Exporting STL…"
 "3mf_running" = "Exporting 3MF…"
 glb_running = "Exporting GLB…"
-html_running = "Exporting animation HTML…"
+html_running = "Exporting HTML…"
 anim_glb_running = "Exporting animated GLB…"
 anim_shear = "{count} object(s) use a sheared pose that glTF can only approximate."
 
@@ -1772,7 +1775,7 @@ body = "• Open the window from “Object tree” on the top toolbar, then “E
 
 [help.interact]
 title = "Interaction nodes"
-body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model."
+body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model. Export HTML… saves one file where the objects can be dragged in a computer or phone browser."
 
 [help.step_assembly]
 title = "STEP assembly import"
@@ -2876,6 +2879,8 @@ home = "Reset"
 home_tip = "Put every object back where the model has it"
 apply = "Set as current position"
 apply_tip = "Write the dragged position into the model; you can undo it"
+export = "Export HTML…"
+export_tip = "Save one HTML file; open it in a computer or phone browser to drag these objects, no internet needed"
 
 [msg.interact]
 not_movable = "This object has no node that can move"

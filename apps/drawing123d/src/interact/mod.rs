@@ -108,6 +108,8 @@ pub(crate) enum InteractExit {
     Home,
     Apply,
     EndPreview,
+    /// 匯出可在瀏覽器拖動的 HTML。
+    ExportHtml,
 }
 
 pub(crate) struct InteractCtx<'a> {

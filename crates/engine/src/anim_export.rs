@@ -17,6 +17,8 @@ pub struct HtmlOpts {
     pub style: ViewerStyle,
     /// 依 `animations` 順序的各段附加資料。
     pub clips: Vec<Value>,
+    /// 互動節點的資料，有值時可在瀏覽器直接拖動物件。
+    pub interact: Option<Value>,
 }
 
 /// 三角化網格（各零件自己的座標系）並寫出含階層與動畫的 GLB。
@@ -69,7 +71,7 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
 ) -> Result<Vec<u8>, String> {
     let glb = scene_glb(kernel, meshes, nodes, animations, linear)?;
     Ok(match html {
-        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips).into_bytes(),
+        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips, h.interact.as_ref()).into_bytes(),
         None => glb,
     })
 }

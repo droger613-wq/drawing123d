@@ -73,6 +73,14 @@ impl InteractCtx<'_> {
         self.node_list(ui);
         ui.separator();
         self.preview_ui(ui);
+        let movable = self.core.doc.interact.nodes.iter().any(InteractNode::movable);
+        let export = ui
+            .add_enabled(movable, egui::Button::new(self.tr("panel.interact.export")))
+            .on_hover_text(self.tr("panel.interact.export_tip"))
+            .on_disabled_hover_text(self.tr("panel.interact.nothing_moves"));
+        if export.clicked() {
+            self.exits.push(InteractExit::ExportHtml);
+        }
     }
 
     fn add_button(&mut self, ui: &mut Ui) {

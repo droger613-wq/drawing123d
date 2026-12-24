@@ -7,11 +7,13 @@
 //! 單位：平移 mm、旋轉度（可超過 360°）。旋轉依節點的 X、Y、Z 軸順序。
 
 mod drag;
+mod export;
 mod model;
 mod pose;
 #[cfg(test)]
 mod tests;
 
 pub use drag::{Grab, Ray, drag_to};
+pub use export::viewer_setup;
 pub use model::{AXES, Dof, InteractNode, InteractSetup, Preset, Values, is_rotation};
 pub use pose::{draggable_node, evaluate, joint, joint_axis, node_base, node_frame, place};

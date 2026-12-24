@@ -92,6 +92,9 @@ pub struct ExportArgs {
     /// render 渲染樣式（環境光、無格線邊線，預設）。
     #[serde(default)]
     pub style: Option<String>,
+    /// HTML 要放的內容：all（預設，動畫與互動節點）、animation 或 interact。
+    #[serde(default)]
+    pub include: Option<String>,
     #[serde(default)]
     pub force: bool,
 }

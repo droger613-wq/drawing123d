@@ -263,6 +263,11 @@ Setting a node never moves the model.
 - `interact_pose_apply` moves the object to `values` and writes that into
   the model; `interact_node_delete` removes a node. `info` lists them
   under `interact_nodes`.
+- `export <file> --out a.html` includes the nodes: the viewer lets people
+  drag the objects by mouse or touch, with the same limits and attachments.
+  `--include interact` leaves the animation out, `--include animation`
+  leaves the nodes out; the result's `interact_nodes` is how many went in
+  (0 when none of the exported objects can move).
 
 ## Animation clips
 
