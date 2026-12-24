@@ -124,8 +124,8 @@ fn grid_line(coord: vec2<f32>, scale: f32) -> f32 {
     let m = min(d.x, d.y);
     // 一個像素跨過整格時線條已糊成色塊，淡出
     let fw = fwidth(p);
-    let alias = 1.0 - smoothstep(1.0, 2.0, max(fw.x, fw.y));
-    return (1.0 - clamp(m, 0.0, 1.0)) * alias;
+    let sharp = 1.0 - smoothstep(1.0, 2.0, max(fw.x, fw.y));
+    return (1.0 - clamp(m, 0.0, 1.0)) * sharp;
 }
 
 @fragment

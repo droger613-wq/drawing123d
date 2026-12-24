@@ -215,3 +215,13 @@ mod buffer_limit_tests {
         assert_eq!(split_counts(3, 4, 6), (3, 0));
     }
 }
+
+/// 語法錯誤或保留字會讓所有平台一啟動就當機（0.40.6），編譯期看不出來，所以在這裡實際解析。
+#[test]
+fn shader_passes_naga_parse_and_validation() {
+    let src = include_str!("shader.wgsl");
+    let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
+}

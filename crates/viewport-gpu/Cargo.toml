@@ -10,3 +10,7 @@ egui-wgpu = { workspace = true }
 geom = { workspace = true }
 glam = { workspace = true }
 viewport = { workspace = true }
+
+# 測試時實際解析 shader.wgsl（與 wgpu 同一個解析器）
+[dev-dependencies]
+naga = { version = "30.0.2", features = ["wgsl-in"] }

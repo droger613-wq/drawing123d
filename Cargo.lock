@@ -5418,6 +5418,7 @@ dependencies = [
  "egui-wgpu",
  "geom",
  "glam 0.34.3",
+ "naga",
  "viewport",
 ]
 
