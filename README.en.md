@@ -222,7 +222,7 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Interaction nodes**: choose Interact → Nodes, put a dot on an object and set which directions it can move or turn in, and how far, then drag doors and drawers in the app. A node can be attached to another object and follows it. Preview dragging leaves the model unchanged; Set as current position writes it in and can be undone.
 - **Draggable HTML export**: Export HTML… in the interaction nodes panel saves one file whose objects can be dragged in a computer or phone browser, offline. Nodes and animation can be exported separately or in the same file.
 - **HTML export without animation clips**: this used to fail with the default settings.
-- **File compatibility**: files with interaction nodes cannot be opened in 0.40.8 or earlier, which ask you to update.
+- **File compatibility**: files with interaction nodes cannot be opened in 0.40.8 or earlier, which report that the file was made by a newer version.
 
 ## 0.40.8 Push/Pull works on revolved end faces
 
