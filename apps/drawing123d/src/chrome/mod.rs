@@ -104,6 +104,8 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) holes_open: bool,
     pub(crate) show_exploded: bool,
     pub(crate) anim_mode: bool,
+    /// 互動節點面板是否開著。
+    pub(crate) interact_open: bool,
     /// 動畫模式鎖住建模：不能用的工具灰顯。
     pub(crate) anim_locked: bool,
     pub(crate) display_mode: DisplayMode,

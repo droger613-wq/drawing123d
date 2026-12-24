@@ -1,4 +1,4 @@
-//! 動畫工具列的線條圖示（向量繪製，不在圖集裡）。
+//! 動畫工具列與「互動」的線條圖示（向量繪製，不在圖集裡）。
 //!
 //! 座標以 24×24 的格子為準，繪製時等比縮放到指定矩形。
 
@@ -6,6 +6,7 @@ use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
 const GRID: f32 = 24.0;
 const NAVY: Color32 = Color32::from_rgb(29, 58, 95);
+const BLUE: Color32 = Color32::from_rgb(106, 169, 224);
 const RED: Color32 = Color32::from_rgb(217, 45, 32);
 
 type P = (f32, f32);
@@ -103,7 +104,26 @@ const EXPORT: &[Mark] = &[
 /// 白色勾，用在綠底的「完成動畫」。
 const DONE: &[Mark] = &[Tinted(&[(4., 12.5), (9.5, 18.), (20., 6.5)], Color32::WHITE)];
 
+/// 「互動」：鉸鏈上的門片與拖動的弧線箭頭。
+const INTERACT: &[Mark] = &[
+    Fill(&[(6., 5.), (13., 8.), (13., 20.), (6., 17.)], BLUE),
+    Line(&[(6., 5.), (13., 8.), (13., 20.), (6., 17.), (6., 5.)]),
+    Tinted(&[(4., 3.), (4., 21.)], NAVY),
+    Curve([(16., 17.), (20., 15.), (21., 10.), (18., 6.)]),
+    Tinted(&[(17.5, 10.), (17.5, 5.5), (21.8, 6.5)], NAVY),
+];
+/// 「節點」：中心圓點、三支軸與一段圓環。
+const NODE: &[Mark] = &[
+    Tinted(&[(11., 14.), (11., 3.), (8.5, 5.5)], Color32::from_rgb(38, 97, 224)),
+    Tinted(&[(11., 14.), (21., 17.5), (17.5, 18.8)], RED),
+    Tinted(&[(11., 14.), (3., 20.), (6.8, 20.)], Color32::from_rgb(33, 150, 70)),
+    Arc((11., 14.), 7., -70., 5.),
+    Disc((11., 14.), 3., Color32::from_rgb(243, 130, 44)),
+];
+
 const ICONS: &[(&str, &[Mark])] = &[
+    ("interact", INTERACT),
+    ("node", NODE),
     ("anim-move", MOVE),
     ("anim-rotate", ROTATE),
     ("anim-path", PATH),

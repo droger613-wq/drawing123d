@@ -22,6 +22,7 @@ mod holes;
 mod import2d_ctrl;
 mod input;
 mod inspector;
+mod interact;
 mod library_panel;
 mod mat_import_preview;
 mod material_library;

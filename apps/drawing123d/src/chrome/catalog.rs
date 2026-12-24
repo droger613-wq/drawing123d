@@ -54,6 +54,9 @@ impl Tool {
     }
 }
 
+/// 「互動」分類的 id：不和其他分類排在一起。
+pub(super) const INTERACT_CAT: &str = "interact";
+
 pub(super) struct Category {
     pub(super) id: &'static str,
     pub(super) icon: &'static str,
@@ -110,6 +113,7 @@ impl ChromeCtx<'_> {
             self.cat_snap(),
             self.cat_edit(),
             self.cat_tree(),
+            self.cat_interact(),
         ];
         if self.core.anim_locked {
             for t in cats.iter_mut().flat_map(|c| c.tools.iter_mut()) {
@@ -117,6 +121,23 @@ impl ChromeCtx<'_> {
             }
         }
         cats
+    }
+
+    /// 互動：畫在工具列右段「動畫」旁邊（見 toolbar.rs）。
+    fn cat_interact(&self) -> Category {
+        let c = &self.core;
+        Category {
+            id: INTERACT_CAT,
+            icon: "interact",
+            label: "tool.cat.interact.label",
+            tip: "tool.cat.interact.tip",
+            shows_active: true,
+            tools: vec![
+                tool("node", "tool.interact_nodes.label", "tool.interact_nodes.tip", Act::InteractNodes)
+                    .active(c.interact_open)
+                    .when(!c.part_editing && !c.shared_hole_editing),
+            ],
+        }
     }
 
     fn cat_transform(&self) -> Category {

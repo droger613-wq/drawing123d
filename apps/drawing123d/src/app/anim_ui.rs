@@ -455,7 +455,7 @@ impl App {
     }
 
     /// 錄製前收起進行中的工具（草圖、特徵、排列、待放置形體）。
-    fn cancel_modes_for_recording(&mut self) {
+    pub(super) fn cancel_modes_for_recording(&mut self) {
         self.cancel_place();
         self.input.armed = None;
         self.arrange = None;

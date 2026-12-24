@@ -1770,6 +1770,10 @@ body = "螺紋孔是先定規格、命名，之後點面自動鑽：\n1. 建規�
 title = "爆炸圖"
 body = "• 從上方工具列「物件樹」下拉選「爆炸圖」開視窗，滑桿在視窗上方。\n• 滑桿只在場景裡有 STEP 組裝實例、或零件庫的零件（包含群組裡的）時能用；只有一般實體和草圖時滑桿區顯示提示，下方的場景物件樹與屬性照常可用。\n• 拉滑桿，各實例沿離中心方向散開；拉回 0 回到原位。選取實例後可在滑桿區改它的爆炸方向與距離。"
 
+[help.interact]
+title = "互動節點"
+body = "點選物件後按工具列「互動」→「節點」→「增加節點」，把圓點放到要轉或要滑的位置（點圓孔、圓柱或平面會自動對齊），再設定六個方向各是固定、有範圍或無限制。按「預覽拖拉」就能直接拖著物件動，不會改到模型；按「設為目前位置」才寫進模型。"
+
 [help.step_assembly]
 title = "STEP 組裝匯入"
 body = "• 「檔案」→「匯入…」選 STEP 檔後，在分流對話框選「組裝匯入」會建立 Assembly 節點：幾何只存一份，各實例引用同一份；選「一般匯入」則每個零件變成一般實體。\n• 重新匯入會保留你改過的隱藏／顏色／名稱。\n• 目前名稱是扁平清單加「零件 #n」顯示名，原始檔的名稱／階層還沒讀進來。\n• 組裝實例可以配合爆炸圖滑桿散開看。"
@@ -2816,6 +2820,71 @@ glb = "無法讀取 {name}：{error}"
 nothing = "沒有可以匯入的檔案，請選 PNG、JPG、GLB 或 ZIP"
 nothing_selected = "沒有勾選要匯入的材質"
 empty_name = "名稱不能空白"
+
+[tool.cat.interact]
+label = "互動"
+tip = "互動：設定物件能怎麼動，在畫面上直接拖著動"
+
+[tool.interact_nodes]
+label = "節點"
+tip = "節點：在物件上放一個可移動、可旋轉的圓點，設定它能移動或旋轉的方向與範圍，再用預覽拖拉"
+
+[panel.interact]
+title = "互動節點"
+add = "增加節點"
+add_tip = "在選取的物件上放一個圓點，決定它繞哪裡轉、沿哪裡滑"
+edit_selected = "編輯選取物件的節點"
+need_one = "先在畫面上點選一個物件"
+empty = "還沒有節點"
+edit = "編輯"
+delete = "刪除"
+attached_to = "接在：{name}"
+all_fixed = "全部固定，不能動"
+place_hint = "拖箭頭移動、拖圓環旋轉、拖中心點自由移動；點圓孔、圓柱或平面會直接對齊過去（按住 Alt 不吸附）"
+presets = "常用"
+hinge = "鉸鏈"
+hinge_tip = "只繞藍色 Z 軸旋轉"
+slider = "滑軌"
+slider_tip = "只沿紅色 X 軸滑動"
+planar = "平面滑動"
+planar_tip = "沿紅色 X 與綠色 Y 軸滑動"
+move_x = "X 移動"
+move_y = "Y 移動"
+move_z = "Z 移動"
+turn_x = "X 旋轉"
+turn_y = "Y 旋轉"
+turn_z = "Z 旋轉"
+fixed = "固定"
+range = "有範圍"
+free = "無限制"
+min = "最小"
+max = "最大"
+zero_hint = "方向以圓點的紅 X、綠 Y、藍 Z 為準，放置時的位置是 0"
+attach = "接在"
+attach_none = "不接任何物件"
+attach_pick = "點選"
+attach_tip = "接上後，那個物件移動時這個物件會跟著動，例如下臂接在上臂"
+attach_pick_hint = "點畫面上要接的物件（Esc 取消）"
+done = "完成"
+cancel = "取消"
+preview = "預覽拖拉"
+preview_tip = "直接在畫面上拖物件，照設定的方向與範圍動，不會改到模型"
+preview_hint = "拖動有節點的物件；用右鍵或中鍵轉動視角"
+preview_end = "結束預覽"
+nothing_moves = "至少要有一個能動的節點才能預覽"
+home = "回到原位"
+home_tip = "所有物件回到模型目前的位置"
+apply = "設為目前位置"
+apply_tip = "把拖好的位置寫進模型，可以復原"
+
+[msg.interact]
+not_movable = "這個物件沒有能動的節點"
+
+[err.interact]
+part_editing = "先結束零件或共用孔的編輯"
+animating = "先結束動畫模式或停止播放"
+tool_busy = "先完成或取消進行中的草圖、特徵或排列工具"
+attach_self = "不能接在自己身上，請點另一個物件"
 
 [tool.animation]
 blocked_tip = "動畫模式中不能建模，先按「完成動畫」"

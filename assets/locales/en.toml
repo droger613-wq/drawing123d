@@ -1770,6 +1770,10 @@ body = "Define the spec once, name it, then click faces to drill automatically:\
 title = "Exploded view"
 body = "• Open the window from “Object tree” on the top toolbar, then “Exploded”; the slider is at the top of the window.\n• The slider works when the scene contains a STEP assembly instance or a part-library part (including inside groups). With only ordinary solids and sketches the slider area shows a hint, and the scene object tree and properties below still work.\n• Drag the slider to spread instances away from the center; back to 0 restores them. Select an instance to edit its explode direction and distance in the slider area."
 
+[help.interact]
+title = "Interaction nodes"
+body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model."
+
 [help.step_assembly]
 title = "STEP assembly import"
 body = "• File → “Import…”, pick a STEP file, then choose “Import as assembly” in the dialog to create an Assembly node: geometry is stored once and instances reference it. Choosing “Import as solids” turns each part into an ordinary solid.\n• Re-importing preserves your hidden/color/name changes.\n• Names are currently a flat list shown as “Part #n”; original names/hierarchy are not read yet.\n• Assembly instances work with the exploded-view slider."
@@ -2816,6 +2820,71 @@ glb = "Couldn't read {name}: {error}"
 nothing = "Nothing to import. Choose PNG, JPG, GLB or ZIP files"
 nothing_selected = "No materials are checked for import"
 empty_name = "Name can't be empty"
+
+[tool.cat.interact]
+label = "Interact"
+tip = "Interact: set how objects can move, then drag them in the view"
+
+[tool.interact_nodes]
+label = "Nodes"
+tip = "Nodes: put a movable, rotatable dot on an object, set which ways and how far it can move or turn, then drag it in the preview"
+
+[panel.interact]
+title = "Interaction nodes"
+add = "Add node"
+add_tip = "Put a dot on the selected object to set where it turns or slides"
+edit_selected = "Edit the selected object's node"
+need_one = "Click one object in the view first"
+empty = "No nodes yet"
+edit = "Edit"
+delete = "Delete"
+attached_to = "Attached to: {name}"
+all_fixed = "Everything is fixed, so it can't move"
+place_hint = "Drag an arrow to move, a ring to turn, or the center to move freely; click a hole, cylinder or flat face to align to it (hold Alt for no snapping)"
+presets = "Presets"
+hinge = "Hinge"
+hinge_tip = "Turns about the blue Z axis only"
+slider = "Slider"
+slider_tip = "Slides along the red X axis only"
+planar = "Planar"
+planar_tip = "Slides along the red X and green Y axes"
+move_x = "Move X"
+move_y = "Move Y"
+move_z = "Move Z"
+turn_x = "Turn X"
+turn_y = "Turn Y"
+turn_z = "Turn Z"
+fixed = "Fixed"
+range = "Range"
+free = "Free"
+min = "Min"
+max = "Max"
+zero_hint = "Directions follow the dot's red X, green Y and blue Z; its position when placed is 0"
+attach = "Attach to"
+attach_none = "Nothing"
+attach_pick = "Pick"
+attach_tip = "Once attached, this object follows when that one moves, like a forearm on an upper arm"
+attach_pick_hint = "Click the object to attach to (Esc cancels)"
+done = "Done"
+cancel = "Cancel"
+preview = "Preview dragging"
+preview_tip = "Drag objects in the view within the set directions and ranges; the model doesn't change"
+preview_hint = "Drag an object that has a node; use the right or middle button to turn the view"
+preview_end = "End preview"
+nothing_moves = "Preview needs at least one node that can move"
+home = "Reset"
+home_tip = "Put every object back where the model has it"
+apply = "Set as current position"
+apply_tip = "Write the dragged position into the model; you can undo it"
+
+[msg.interact]
+not_movable = "This object has no node that can move"
+
+[err.interact]
+part_editing = "Finish editing the part or shared hole first"
+animating = "Leave animation mode or stop playback first"
+tool_busy = "Finish or cancel the current sketch, feature or arrange tool first"
+attach_self = "An object can't attach to itself; click another one"
 
 [tool.animation]
 blocked_tip = "Modeling is off in animation mode; press Done animating first"

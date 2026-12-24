@@ -224,7 +224,7 @@ impl App {
             gizmo_snap_drag: self.gizmo.drag.as_ref().is_some_and(|d| {
                 use viewport::gizmo::GizmoHandle as H;
                 matches!(d.handle, H::Pivot | H::Move(_) | H::Plane(_))
-            }),
+            }) || self.interact.draft.is_some(),
             doc_rev: self.doc_rev,
         }
     }
@@ -247,7 +247,7 @@ impl App {
         let gizmo_snap_drag = self.gizmo.drag.as_ref().is_some_and(|d| {
             use viewport::gizmo::GizmoHandle as H;
             matches!(d.handle, H::Pivot | H::Move(_) | H::Plane(_))
-        });
+        }) || self.interact.draft.is_some();
         let mut ctx = FaceSnapCtx {
             core: FaceSnapCore {
                 doc: &self.session.doc,

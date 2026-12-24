@@ -110,6 +110,10 @@ impl InputCtx<'_> {
                 Cow::Borrowed(self.body("help.exploded.body")),
             ),
             (
+                self.tr("help.interact.title"),
+                Cow::Borrowed(self.body("help.interact.body")),
+            ),
+            (
                 self.tr("help.step_assembly.title"),
                 Cow::Borrowed(self.body("help.step_assembly.body")),
             ),

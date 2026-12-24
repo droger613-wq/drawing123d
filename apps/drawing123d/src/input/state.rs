@@ -112,7 +112,7 @@ pub struct InputState {
     pub(super) dim: Option<SketchDim>,
     pub(super) last_op: Option<LastOp>,
     /// 上一幀結束時是否有文字欄位取得焦點（egui 會在幀首就因 Esc 清掉焦點）。
-    pub(super) field_focused: bool,
+    pub(crate) field_focused: bool,
 }
 
 impl InputState {
