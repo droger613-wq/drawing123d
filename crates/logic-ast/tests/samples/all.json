@@ -1,0 +1,555 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "variables_set",
+      "id": "s1",
+      "fields": {
+       "VAR": {
+        "id": "var1"
+       }
+      },
+      "inputs": {
+       "VALUE": {
+        "block": {
+         "type": "math_arithmetic",
+         "id": "m1",
+         "fields": {
+          "OP": "MULTIPLY"
+         },
+         "inputs": {
+          "A": {
+           "block": {
+            "type": "math_arithmetic",
+            "id": "m2",
+            "fields": {
+             "OP": "ADD"
+            },
+            "inputs": {
+             "A": {
+              "block": {
+               "type": "math_number",
+               "id": "n1",
+               "fields": {
+                "NUM": 1
+               }
+              }
+             },
+             "B": {
+              "block": {
+               "type": "math_number",
+               "id": "n2",
+               "fields": {
+                "NUM": -2
+               }
+              }
+             }
+            }
+           }
+          },
+          "B": {
+           "block": {
+            "type": "math_arithmetic",
+            "id": "m3",
+            "fields": {
+             "OP": "POWER"
+            },
+            "inputs": {
+             "A": {
+              "block": {
+               "type": "variables_get",
+               "id": "g1",
+               "fields": {
+                "VAR": {
+                 "id": "var1"
+                }
+               }
+              }
+             },
+             "B": {
+              "block": {
+               "type": "math_number",
+               "id": "n3",
+               "fields": {
+                "NUM": 2
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "controls_repeat_ext",
+        "id": "s2",
+        "inputs": {
+         "TIMES": {
+          "block": {
+           "type": "math_number",
+           "id": "n4",
+           "fields": {
+            "NUM": 3
+           }
+          }
+         },
+         "DO": {
+          "block": {
+           "type": "math_change",
+           "id": "s3",
+           "fields": {
+            "VAR": {
+             "id": "var1"
+            }
+           },
+           "inputs": {
+            "DELTA": {
+             "block": {
+              "type": "math_number",
+              "id": "n5",
+              "fields": {
+               "NUM": 1
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "controls_whileUntil",
+          "id": "s4",
+          "fields": {
+           "MODE": "UNTIL"
+          },
+          "inputs": {
+           "BOOL": {
+            "block": {
+             "type": "logic_operation",
+             "id": "l1",
+             "fields": {
+              "OP": "OR"
+             },
+             "inputs": {
+              "A": {
+               "block": {
+                "type": "logic_compare",
+                "id": "c1",
+                "fields": {
+                 "OP": "GTE"
+                },
+                "inputs": {
+                 "A": {
+                  "block": {
+                   "type": "variables_get",
+                   "id": "g2",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 },
+                 "B": {
+                  "block": {
+                   "type": "math_number",
+                   "id": "n6",
+                   "fields": {
+                    "NUM": 10
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "B": {
+               "block": {
+                "type": "logic_compare",
+                "id": "c2",
+                "fields": {
+                 "OP": "EQ"
+                },
+                "inputs": {
+                 "A": {
+                  "block": {
+                   "type": "variables_get",
+                   "id": "g3",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 },
+                 "B": {
+                  "block": {
+                   "type": "math_number",
+                   "id": "n7",
+                   "fields": {
+                    "NUM": 5
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           },
+           "DO": {
+            "block": {
+             "type": "math_change",
+             "id": "s5",
+             "fields": {
+              "VAR": {
+               "id": "var1"
+              }
+             },
+             "inputs": {
+              "DELTA": {
+               "block": {
+                "type": "math_number",
+                "id": "n8",
+                "fields": {
+                 "NUM": 1
+                }
+               }
+              }
+             }
+            }
+           }
+          },
+          "next": {
+           "block": {
+            "type": "controls_whileUntil",
+            "id": "s6",
+            "fields": {
+             "MODE": "WHILE"
+            },
+            "inputs": {
+             "BOOL": {
+              "block": {
+               "type": "logic_compare",
+               "id": "c3",
+               "fields": {
+                "OP": "LT"
+               },
+               "inputs": {
+                "A": {
+                 "block": {
+                  "type": "variables_get",
+                  "id": "g4",
+                  "fields": {
+                   "VAR": {
+                    "id": "var1"
+                   }
+                  }
+                 }
+                },
+                "B": {
+                 "block": {
+                  "type": "math_number",
+                  "id": "n9",
+                  "fields": {
+                   "NUM": 12
+                  }
+                 }
+                }
+               }
+              }
+             },
+             "DO": {
+              "block": {
+               "type": "math_change",
+               "id": "s7",
+               "fields": {
+                "VAR": {
+                 "id": "var1"
+                }
+               },
+               "inputs": {
+                "DELTA": {
+                 "block": {
+                  "type": "math_number",
+                  "id": "n10",
+                  "fields": {
+                   "NUM": 1
+                  }
+                 }
+                }
+               }
+              }
+             }
+            },
+            "next": {
+             "block": {
+              "type": "d123_broadcast",
+              "id": "s8",
+              "fields": {
+               "MSG": "開燈"
+              },
+              "next": {
+               "block": {
+                "type": "d123_show_text",
+                "id": "s9",
+                "inputs": {
+                 "TEXT": {
+                  "block": {
+                   "type": "text",
+                   "id": "t1",
+                   "fields": {
+                    "TEXT": "</script>\"完成\"\\"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_message",
+    "id": "e2",
+    "x": 40,
+    "y": 300,
+    "fields": {
+     "MSG": "開燈",
+     "AGAIN": "restart"
+    },
+    "next": {
+     "block": {
+      "type": "d123_set_color",
+      "id": "p1",
+      "fields": {
+       "OBJ": "s_lamp",
+       "COLOR": "#f5c518"
+      },
+      "next": {
+       "block": {
+        "type": "d123_show",
+        "id": "p2",
+        "fields": {
+         "OBJ": "s_lamp",
+         "SHOW": "on"
+        },
+        "next": {
+         "block": {
+          "type": "d123_play_clip",
+          "id": "p3",
+          "fields": {
+           "CLIP": "clip_1",
+           "WAIT": "end"
+          },
+          "next": {
+           "block": {
+            "type": "d123_stop_clip",
+            "id": "p4",
+            "next": {
+             "block": {
+              "type": "controls_if",
+              "id": "p5",
+              "extraState": {
+               "elseIfCount": 1,
+               "hasElse": true
+              },
+              "inputs": {
+               "IF0": {
+                "block": {
+                 "type": "logic_compare",
+                 "id": "c4",
+                 "fields": {
+                  "OP": "NEQ"
+                 },
+                 "inputs": {
+                  "A": {
+                   "block": {
+                    "type": "variables_get",
+                    "id": "g5",
+                    "fields": {
+                     "VAR": {
+                      "id": "var1"
+                     }
+                    }
+                   }
+                  },
+                  "B": {
+                   "block": {
+                    "type": "math_number",
+                    "id": "n11",
+                    "fields": {
+                     "NUM": 0
+                    }
+                   }
+                  }
+                 }
+                }
+               },
+               "DO0": {
+                "block": {
+                 "type": "d123_set_drag",
+                 "id": "p6",
+                 "fields": {
+                  "OBJ": "s_door",
+                  "DRAG": "off"
+                 }
+                }
+               },
+               "IF1": {
+                "block": {
+                 "type": "logic_compare",
+                 "id": "c5",
+                 "fields": {
+                  "OP": "LTE"
+                 },
+                 "inputs": {
+                  "A": {
+                   "block": {
+                    "type": "variables_get",
+                    "id": "g6",
+                    "fields": {
+                     "VAR": {
+                      "id": "var1"
+                     }
+                    }
+                   }
+                  },
+                  "B": {
+                   "block": {
+                    "type": "math_number",
+                    "id": "n12",
+                    "fields": {
+                     "NUM": 0
+                    }
+                   }
+                  }
+                 }
+                }
+               },
+               "DO1": {
+                "block": {
+                 "type": "d123_go_home",
+                 "id": "p7"
+                }
+               },
+               "ELSE": {
+                "block": {
+                 "type": "d123_play_clip",
+                 "id": "p8",
+                 "fields": {
+                  "CLIP": "clip_1",
+                  "WAIT": "none"
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_drag_start",
+    "id": "e3",
+    "x": 40,
+    "y": 600,
+    "fields": {
+     "OBJ": "s_door",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_show",
+      "id": "q1",
+      "fields": {
+       "OBJ": "s_lamp",
+       "SHOW": "off"
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_drag_end",
+    "id": "e4",
+    "x": 40,
+    "y": 700,
+    "fields": {
+     "OBJ": "s_door",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_go_home",
+      "id": "q2"
+     }
+    }
+   },
+   {
+    "type": "d123_on_key",
+    "id": "e5",
+    "x": 40,
+    "y": 800,
+    "fields": {
+     "KEY": "Space",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_go_home",
+      "id": "q3"
+     }
+    }
+   },
+   {
+    "type": "d123_on_every",
+    "id": "e6",
+    "x": 40,
+    "y": 900,
+    "fields": {
+     "SECS": 0.5,
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_go_home",
+      "id": "q4"
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}

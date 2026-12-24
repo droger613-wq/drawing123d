@@ -1,0 +1,191 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_click",
+    "id": "a1",
+    "x": 40,
+    "y": 40,
+    "fields": {
+     "OBJ": "s_door",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_node_to",
+      "id": "a2",
+      "fields": {
+       "NODE": "m_1",
+       "AXIS": "rz"
+      },
+      "inputs": {
+       "VALUE": {
+        "block": {
+         "type": "math_number",
+         "id": "n1",
+         "fields": {
+          "NUM": 90
+         }
+        }
+       },
+       "SECS": {
+        "block": {
+         "type": "math_number",
+         "id": "n2",
+         "fields": {
+          "NUM": 1.5
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "d123_wait",
+        "id": "a3",
+        "inputs": {
+         "SECS": {
+          "block": {
+           "type": "math_number",
+           "id": "n3",
+           "fields": {
+            "NUM": 1
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "controls_ifelse",
+          "id": "a4",
+          "inputs": {
+           "IF0": {
+            "block": {
+             "type": "logic_compare",
+             "id": "c1",
+             "fields": {
+              "OP": "GT"
+             },
+             "inputs": {
+              "A": {
+               "block": {
+                "type": "d123_node_value",
+                "id": "v1",
+                "fields": {
+                 "NODE": "m_1",
+                 "AXIS": "rz"
+                }
+               }
+              },
+              "B": {
+               "block": {
+                "type": "math_number",
+                "id": "n4",
+                "fields": {
+                 "NUM": 80
+                }
+               }
+              }
+             }
+            }
+           },
+           "DO0": {
+            "block": {
+             "type": "d123_path_to",
+             "id": "a5",
+             "fields": {
+              "NODE": "m_2"
+             },
+             "inputs": {
+              "PCT": {
+               "block": {
+                "type": "math_number",
+                "id": "n5",
+                "fields": {
+                 "NUM": 100
+                }
+               }
+              },
+              "SECS": {
+               "block": {
+                "type": "math_number",
+                "id": "n6",
+                "fields": {
+                 "NUM": 2
+                }
+               }
+              }
+             },
+             "next": {
+              "block": {
+               "type": "math_change",
+               "id": "a6",
+               "fields": {
+                "VAR": {
+                 "id": "var1"
+                }
+               },
+               "inputs": {
+                "DELTA": {
+                 "block": {
+                  "type": "math_number",
+                  "id": "n7",
+                  "fields": {
+                   "NUM": 1
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           },
+           "ELSE": {
+            "block": {
+             "type": "d123_set_color",
+             "id": "a7",
+             "fields": {
+              "OBJ": "s_lamp",
+              "COLOR": "#808890"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_limit",
+    "id": "b1",
+    "x": 40,
+    "y": 500,
+    "fields": {
+     "NODE": "m_1",
+     "AXIS": "rz",
+     "END": "max",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_set_color",
+      "id": "b2",
+      "fields": {
+       "OBJ": "s_lamp",
+       "COLOR": "#f5c518"
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}

@@ -17,6 +17,7 @@ members = [
   "crates/i18n",
   "crates/nurbs",
   "crates/meshfit",
+  "crates/logic-ast",
   "apps/drawing123d-cli",
   "apps/ui-kit-gallery",
   "apps/drawing123d",

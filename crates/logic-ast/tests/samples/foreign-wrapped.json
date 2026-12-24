@@ -1,0 +1,46 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_click",
+    "id": "a1",
+    "x": 10,
+    "y": 20,
+    "fields": {
+     "OBJ": "s_door",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_unknown",
+      "id": "a2",
+      "data": "{\"type\":\"future_push\",\"id\":\"a2\",\"data\":\"keep\",\"fields\":{\"FORCE\":5},\"inputs\":{\"DO\":{\"block\":{\"type\":\"d123_go_home\",\"id\":\"a3\"}}}}",
+      "next": {
+       "block": {
+        "type": "d123_wait",
+        "id": "a4",
+        "inputs": {
+         "SECS": {
+          "block": {
+           "type": "d123_unknown_value",
+           "id": "a5",
+           "data": "{\"type\":\"future_number\",\"id\":\"a5\",\"extraState\":{\"n\":1}}"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_unknown",
+    "id": "b1",
+    "x": 10,
+    "y": 300,
+    "data": "{\"type\":\"future_event\",\"id\":\"b1\"}"
+   }
+  ]
+ }
+}

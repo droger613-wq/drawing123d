@@ -1,0 +1,79 @@
+// 確認範例檔在真 Blockly 開啟再存回後內容不變，並實際執行 logic-ast 產生的 JavaScript。
+// Rust 端用同一批檔案：crates/logic-ast/tests/samples。
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { BLOCKS, Blockly, SAMPLES, reload } from './lib.mjs';
+
+const read = (name) => readFileSync(new URL(name, SAMPLES), 'utf8');
+
+// 內建積木的欄位與輸入要和我們的定義一致
+for (const b of BLOCKS.filter((b) => b.d123.builtin)) {
+  const w = new Blockly.Workspace();
+  const real = w.newBlock(b.type);
+  const names = real.inputList.flatMap((i) => [...i.fieldRow.map((f) => f.name), i.name]).filter(Boolean);
+  assert.deepEqual(b.args0.map((a) => a.name).filter((n) => !names.includes(n)), [], b.type);
+  for (const a of b.args0) {
+    const input = real.getInput(a.name);
+    if (input) assert.deepEqual(input.connection.getCheck() ?? null, a.check ? [a.check] : null, `${b.type}.${a.name}`);
+    const options = real.getField(a.name)?.getOptions?.().map((o) => o[1]);
+    if (a.options) assert.deepEqual(options, a.options.map((o) => o[1]), `${b.type}.${a.name}`);
+  }
+  assert.equal(!!real.outputConnection, 'output' in b, b.type);
+  assert.equal(!!real.previousConnection, 'previousStatement' in b, b.type);
+}
+
+for (const name of readdirSync(SAMPLES).filter((f) => f.endsWith('.json') && f !== 'foreign.json')) {
+  const doc = JSON.parse(read(name));
+  assert.deepEqual(reload(doc), doc, name);
+}
+const foreign = JSON.parse(read('foreign.json'));
+assert.throws(() => reload(foreign), '沒有佔位積木時 Blockly 會拒絕不認得的積木');
+
+/// 記下每個呼叫；變數真的運算，才測得到迴圈與判斷。
+async function play(code, event, answers = {}) {
+  const calls = [];
+  const events = [];
+  const vars = {};
+  const api = {
+    variables: (list) => Object.keys(list).forEach((k) => (vars[k] = 0)),
+    on: (kind, options, body) => events.push([kind, options, body]),
+  };
+  new Function('d123', `"use strict";\n${code}`)(api);
+  const run = new Proxy({
+    step: () => {},
+    turn: async () => {},
+    frame: async () => {},
+    getVar: (k) => vars[k],
+    setVar: (k, v) => (vars[k] = v),
+    addVar: (k, v) => (vars[k] += v),
+  }, {
+    get: (own, name) => own[name] ?? ((...args) => {
+      calls.push([name, ...args]);
+      return answers[name];
+    }),
+  });
+  const [, options, body] = events.find(([kind]) => kind === event);
+  await body(run);
+  return { calls, vars, options, events: events.length };
+}
+
+const door = read('door.js');
+const opened = await play(door, 'click', { nodeValue: 90 });
+assert.deepEqual(opened.options, { block: 'a1', again: 'ignore', object: 's_door' });
+assert.deepEqual(opened.calls, [['nodeTo', 'm_1', 'rz', 90, 1.5], ['wait', 1], ['nodeValue', 'm_1', 'rz'], ['pathTo', 'm_2', 100, 2]]);
+assert.equal(opened.vars.var1, 1);
+const stuck = await play(door, 'click', { nodeValue: 10 });
+assert.deepEqual(stuck.calls.at(-1), ['setColor', 's_lamp', '#808890']);
+
+const all = read('all.js');
+assert.ok(!all.includes('</script'), '文字不能提早結束網頁的 script');
+const started = await play(all, 'start');
+assert.equal(started.events, 6);
+assert.equal(started.vars.var1, 12);
+assert.deepEqual(started.calls, [['broadcast', '開燈'], ['showText', '</script>"完成"\\']]);
+const told = await play(all, 'message');
+assert.deepEqual(told.options, { block: 'e2', again: 'restart', message: '開燈' });
+assert.deepEqual(told.calls, [
+  ['setColor', 's_lamp', '#f5c518'], ['show', 's_lamp', true], ['playClip', 'clip_1', true], ['stopClip'], ['goHome'],
+]);
+console.log('積木對照：全部通過');

@@ -1,0 +1,149 @@
+//! 檢查積木：缺少的輸入、已刪除的物件、不會執行的積木。
+
+use crate::catalog::{BlockDef, FieldKind, InputKind, Shape, def, inputs_of};
+use crate::foreign::is_placeholder;
+use crate::{Block, Workspace};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// 文件裡有什麼可以用。組裝裡的零件寫成「組裝編號/零件編號」。
+#[derive(Clone, Debug, Default)]
+pub struct References {
+    pub objects: BTreeSet<String>,
+    /// 節點與它能動的方向（`tx`…`rz`）。
+    pub nodes: BTreeMap<String, BTreeSet<String>>,
+    /// 沿路徑移動的節點。
+    pub paths: BTreeSet<String>,
+    pub clips: BTreeSet<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IssueKind {
+    /// 不認得的積木（較新版本的檔案）。
+    Unknown,
+    /// 還沒選物件、節點、段落或變數，或沒填文字。
+    NotChosen,
+    /// 選的東西已經刪除。
+    Missing,
+    /// 節點在這個方向是固定的。
+    FixedAxis,
+    /// 數值或選項不正確。
+    BadValue,
+    /// 沒有接上需要的積木。
+    EmptyInput,
+    /// 接了種類不對的積木。
+    WrongType,
+    /// 沒有接在事件下面，不會執行。
+    Loose,
+    /// 事件下面沒有積木。
+    EmptyEvent,
+}
+
+impl IssueKind {
+    /// 只是提醒，不影響其他積木執行。
+    pub fn is_warning(self) -> bool {
+        matches!(self, Self::Loose | Self::EmptyEvent)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Issue {
+    pub block: String,
+    pub kind: IssueKind,
+    /// 有問題的欄位或輸入；整塊的問題是空字串。
+    pub part: String,
+}
+
+pub fn check(ws: &Workspace, refs: &References) -> Vec<Issue> {
+    let mut c = Checker { refs, variables: ws.variables.iter().map(|v| v.id.as_str()).collect(), out: Vec::new() };
+    for stack in &ws.stacks {
+        let Some(first) = stack.first() else { continue };
+        let is_event = def(&first.kind).is_some_and(|d| d.shape == Shape::Event);
+        if is_event && stack.len() == 1 {
+            c.add(first, IssueKind::EmptyEvent, "");
+        } else if !is_event && def(&first.kind).is_some_and(|_| !is_placeholder(&first.kind)) {
+            c.add(first, IssueKind::Loose, "");
+        }
+        for (i, b) in stack.iter().enumerate() {
+            c.block(b);
+            if i > 0 {
+                c.expect(b, InputKind::Statement);
+            }
+        }
+    }
+    c.out
+}
+
+struct Checker<'a> {
+    refs: &'a References,
+    variables: BTreeSet<&'a str>,
+    out: Vec<Issue>,
+}
+
+impl Checker<'_> {
+    fn add(&mut self, b: &Block, kind: IssueKind, part: &str) {
+        self.out.push(Issue { block: b.id.clone(), kind, part: part.into() });
+    }
+
+    fn block(&mut self, b: &Block) {
+        let Some(d) = def(&b.kind).filter(|_| !is_placeholder(&b.kind)) else {
+            return self.add(b, IssueKind::Unknown, "");
+        };
+        if b.disabled() {
+            return;
+        }
+        self.fields(b, d);
+        for input in inputs_of(b, d) {
+            let inner = b.input(&input.name);
+            if inner.is_empty() && input.kind != InputKind::Statement {
+                self.add(b, IssueKind::EmptyInput, &input.name);
+            }
+            for x in inner {
+                self.block(x);
+                self.expect(x, input.kind);
+            }
+        }
+    }
+
+    /// 積木放的位置對不對。
+    fn expect(&mut self, b: &Block, want: InputKind) {
+        let Some(d) = def(&b.kind).filter(|_| !is_placeholder(&b.kind)) else { return };
+        let fits = match (d.shape, want) {
+            (Shape::Statement, InputKind::Statement) => true,
+            (Shape::Value(_), InputKind::Statement) | (Shape::Statement | Shape::Event, _) => false,
+            (Shape::Value(have), want) => have == want || have == InputKind::Any || want == InputKind::Any,
+        };
+        if !fits {
+            self.add(b, IssueKind::WrongType, "");
+        }
+    }
+
+    fn fields(&mut self, b: &Block, d: &BlockDef) {
+        for f in &d.fields {
+            let text = b.text(&f.name);
+            let kind = match &f.kind {
+                FieldKind::Number { min } => match b.number(&f.name) {
+                    Some(v) if min.is_none_or(|m| v >= m) => None,
+                    _ => Some(IssueKind::BadValue),
+                },
+                FieldKind::Choice(options) => {
+                    (!options.iter().any(|(_, v)| v == text)).then_some(IssueKind::BadValue)
+                }
+                // 顯示空白文字是合理的用法
+                FieldKind::Text if b.kind == "text" => None,
+                _ if text.is_empty() => Some(IssueKind::NotChosen),
+                FieldKind::Text => None,
+                FieldKind::Object => (!self.refs.objects.contains(text)).then_some(IssueKind::Missing),
+                FieldKind::Clip => (!self.refs.clips.contains(text)).then_some(IssueKind::Missing),
+                FieldKind::Path => (!self.refs.paths.contains(text)).then_some(IssueKind::Missing),
+                FieldKind::Variable => (!self.variables.contains(text)).then_some(IssueKind::Missing),
+                FieldKind::Node => match self.refs.nodes.get(text) {
+                    None => Some(IssueKind::Missing),
+                    Some(open) => (!open.contains(b.text("AXIS"))).then_some(IssueKind::FixedAxis),
+                },
+            };
+            if let Some(kind) = kind {
+                self.add(b, kind, &f.name);
+            }
+        }
+    }
+}

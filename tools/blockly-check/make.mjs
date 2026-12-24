@@ -1,0 +1,87 @@
+// 用真 Blockly 產生 crates/logic-ast/tests/samples 的範例檔：node make.mjs
+import { writeFileSync } from 'node:fs';
+import { SAMPLES, reload } from './lib.mjs';
+
+const n = (NUM, id) => ({ block: { type: 'math_number', id, fields: { NUM } } });
+const text = (TEXT, id) => ({ block: { type: 'text', id, fields: { TEXT } } });
+const block = (type, id, fields, inputs) => ({ type, id, ...(fields && { fields }), ...(inputs && { inputs }) });
+const get = (id) => ({ block: block('variables_get', id, { VAR: { id: 'var1' } }) });
+
+/// 把一串積木用 next 接起來。
+const chain = (...list) => list.reduceRight((next, b) => (next ? { ...b, next: { block: next } } : b), null);
+const at = (y, b) => ({ x: 40, y, ...b });
+const workspace = (...blocks) => ({
+  blocks: { languageVersion: 0, blocks },
+  variables: [{ name: '分數', id: 'var1' }],
+});
+
+const door = workspace(
+  at(40, chain(
+    block('d123_on_click', 'a1', { OBJ: 's_door', AGAIN: 'ignore' }),
+    block('d123_node_to', 'a2', { NODE: 'm_1', AXIS: 'rz' }, { VALUE: n(90, 'n1'), SECS: n(1.5, 'n2') }),
+    block('d123_wait', 'a3', null, { SECS: n(1, 'n3') }),
+    block('controls_ifelse', 'a4', null, {
+      IF0: { block: block('logic_compare', 'c1', { OP: 'GT' }, {
+        A: { block: block('d123_node_value', 'v1', { NODE: 'm_1', AXIS: 'rz' }) },
+        B: n(80, 'n4'),
+      }) },
+      DO0: { block: chain(
+        block('d123_path_to', 'a5', { NODE: 'm_2' }, { PCT: n(100, 'n5'), SECS: n(2, 'n6') }),
+        block('math_change', 'a6', { VAR: { id: 'var1' } }, { DELTA: n(1, 'n7') }),
+      ) },
+      ELSE: { block: block('d123_set_color', 'a7', { OBJ: 's_lamp', COLOR: '#808890' }) },
+    }),
+  )),
+  at(500, chain(
+    block('d123_on_limit', 'b1', { NODE: 'm_1', AXIS: 'rz', END: 'max', AGAIN: 'ignore' }),
+    block('d123_set_color', 'b2', { OBJ: 's_lamp', COLOR: '#f5c518' }),
+  )),
+);
+
+const all = workspace(
+  at(0, chain(
+    block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+    block('variables_set', 's1', { VAR: { id: 'var1' } }, { VALUE: { block: block('math_arithmetic', 'm1', { OP: 'MULTIPLY' }, {
+      A: { block: block('math_arithmetic', 'm2', { OP: 'ADD' }, { A: n(1, 'n1'), B: n(-2, 'n2') }) },
+      B: { block: block('math_arithmetic', 'm3', { OP: 'POWER' }, { A: get('g1'), B: n(2, 'n3') }) },
+    }) } }),
+    block('controls_repeat_ext', 's2', null, { TIMES: n(3, 'n4'), DO: { block: chain(
+      block('math_change', 's3', { VAR: { id: 'var1' } }, { DELTA: n(1, 'n5') }),
+    ) } }),
+    block('controls_whileUntil', 's4', { MODE: 'UNTIL' }, {
+      BOOL: { block: block('logic_operation', 'l1', { OP: 'OR' }, {
+        A: { block: block('logic_compare', 'c1', { OP: 'GTE' }, { A: get('g2'), B: n(10, 'n6') }) },
+        B: { block: block('logic_compare', 'c2', { OP: 'EQ' }, { A: get('g3'), B: n(5, 'n7') }) },
+      }) },
+      DO: { block: block('math_change', 's5', { VAR: { id: 'var1' } }, { DELTA: n(1, 'n8') }) },
+    }),
+    block('controls_whileUntil', 's6', { MODE: 'WHILE' }, {
+      BOOL: { block: block('logic_compare', 'c3', { OP: 'LT' }, { A: get('g4'), B: n(12, 'n9') }) },
+      DO: { block: block('math_change', 's7', { VAR: { id: 'var1' } }, { DELTA: n(1, 'n10') }) },
+    }),
+    block('d123_broadcast', 's8', { MSG: '開燈' }),
+    block('d123_show_text', 's9', null, { TEXT: text('</script>"完成"\\', 't1') }),
+  )),
+  at(300, chain(
+    block('d123_on_message', 'e2', { MSG: '開燈', AGAIN: 'restart' }),
+    block('d123_set_color', 'p1', { OBJ: 's_lamp', COLOR: '#f5c518' }),
+    block('d123_show', 'p2', { OBJ: 's_lamp', SHOW: 'on' }),
+    block('d123_play_clip', 'p3', { CLIP: 'clip_1', WAIT: 'end' }),
+    block('d123_stop_clip', 'p4'),
+    { ...block('controls_if', 'p5', null, {
+      IF0: { block: block('logic_compare', 'c4', { OP: 'NEQ' }, { A: get('g5'), B: n(0, 'n11') }) },
+      DO0: { block: block('d123_set_drag', 'p6', { OBJ: 's_door', DRAG: 'off' }) },
+      IF1: { block: block('logic_compare', 'c5', { OP: 'LTE' }, { A: get('g6'), B: n(0, 'n12') }) },
+      DO1: { block: block('d123_go_home', 'p7') },
+      ELSE: { block: block('d123_play_clip', 'p8', { CLIP: 'clip_1', WAIT: 'none' }) },
+    }), extraState: { elseIfCount: 1, hasElse: true } },
+  )),
+  at(600, chain(block('d123_on_drag_start', 'e3', { OBJ: 's_door', AGAIN: 'ignore' }), block('d123_show', 'q1', { OBJ: 's_lamp', SHOW: 'off' }))),
+  at(700, chain(block('d123_on_drag_end', 'e4', { OBJ: 's_door', AGAIN: 'ignore' }), block('d123_go_home', 'q2'))),
+  at(800, chain(block('d123_on_key', 'e5', { KEY: 'Space', AGAIN: 'ignore' }), block('d123_go_home', 'q3'))),
+  at(900, chain(block('d123_on_every', 'e6', { SECS: 0.5, AGAIN: 'ignore' }), block('d123_go_home', 'q4'))),
+);
+
+for (const [name, doc] of Object.entries({ door, all })) {
+  writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
+}

@@ -1,0 +1,14 @@
+{
+  "name": "drawing123d-blockly-check",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Checks Drawing123D interaction blocks against the real Blockly",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node check.mjs"
+  },
+  "devDependencies": {
+    "blockly": "13.5.1"
+  }
+}
