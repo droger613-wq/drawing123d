@@ -105,8 +105,8 @@ impl Ui {
 
     /// 清單裡這種積木的位置（靠左上角，一定是積木本體）。
     fn item(&self, kind: &str) -> Pos2 {
-        let help = self.app().i18n().t(&format!("panel.blocks.help.{kind}")).to_owned();
-        self.h.get_by_label(&help).rect().min + vec2(5.0, 14.0)
+        let name = self.app().i18n().t(&format!("panel.blocks.name.{kind}")).to_owned();
+        self.h.get_by_label(&name).rect().min + vec2(5.0, 14.0)
     }
 
     fn add(&mut self, tab: &str, kind: &str) {

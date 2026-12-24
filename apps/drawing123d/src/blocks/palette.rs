@@ -63,7 +63,8 @@ impl BlocksCtx<'_> {
         let (made, size) = self.lay(&ctx, &ws, |m| m.stack(&stack));
         let (rect, resp) = ui.allocate_exact_size(size * SCALE, Sense::click_and_drag());
         let help = self.tr(&format!("panel.blocks.help.{}", kind.to_lowercase()));
-        resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, self.usable(), &help));
+        let name = self.tr(&format!("panel.blocks.name.{}", kind.to_lowercase()));
+        resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, self.usable(), &name));
         let view = View { origin: rect.min, zoom: SCALE };
         paint::draw(ui.painter(), &made, view, &|_| None);
         if !self.usable() {
