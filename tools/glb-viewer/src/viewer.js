@@ -324,7 +324,9 @@ function main() {
     if (box.isEmpty()) return;
     const c = box.getCenter(new Vector3());
     const r = Math.max(box.getSize(new Vector3()).length() * 0.5, 1e-4);
-    const dist = r / Math.sin((camera.fov * Math.PI) / 360);
+    // 直式畫面以較窄的水平視角為準，兩側才不會被切掉
+    const half = (camera.fov * Math.PI) / 360;
+    const dist = r / Math.sin(Math.min(half, Math.atan(Math.tan(half) * camera.aspect)));
     const dir = new Vector3(1, 0.8, 1.3).normalize();
     camera.position.copy(c).addScaledVector(dir, dist * 1.05);
     camera.near = Math.max(dist / 1000, 1e-5);
