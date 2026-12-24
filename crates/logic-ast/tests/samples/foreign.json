@@ -1,0 +1,11 @@
+{
+ "blocks": { "languageVersion": 0, "blocks": [
+  { "type": "d123_on_click", "id": "a1", "x": 10, "y": 20, "fields": { "OBJ": "s_door", "AGAIN": "ignore" },
+    "next": { "block": { "type": "future_push", "id": "a2", "fields": { "FORCE": 5 }, "data": "keep",
+      "inputs": { "DO": { "block": { "type": "d123_go_home", "id": "a3" } } },
+      "next": { "block": { "type": "d123_wait", "id": "a4",
+        "inputs": { "SECS": { "block": { "type": "future_number", "id": "a5", "extraState": { "n": 1 } } } } } } } } },
+  { "type": "future_event", "id": "b1", "x": 10, "y": 300 }
+ ] },
+ "backpack": ["kept"]
+}

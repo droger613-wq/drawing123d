@@ -1,0 +1,186 @@
+//! 把積木轉成 JavaScript。
+//!
+//! 產生的是函式內容，外面提供 `d123`：
+//! - `d123.variables({編號: 名稱})` 宣告變數，`d123.on(事件, 選項, async (run) => {...})` 登記事件。
+//! - `run` 屬於那一次執行：停止或重新開始時，舊的 `run` 從 `await` 中斷，不影響新的。
+//! - 每塊積木執行前呼叫 `run.step(編號)`，用來發亮，出錯時也知道是哪一塊。
+//! - 迴圈每圈呼叫 `run.turn()`（跑太久才讓出畫面）或 `run.frame()`（一定讓出一個畫面）。
+//!
+//! 名稱與編號一律以字串傳入，不會變成程式碼。
+
+use crate::catalog::{Shape, def};
+use crate::foreign::is_statement;
+use crate::{Block, Workspace};
+use serde_json::{Map, Value};
+use std::fmt::Write;
+
+/// 有錯的積木也產生得出來：缺少的輸入用 0、false 或空字串，不認得的積木執行時回報。
+pub fn generate(ws: &Workspace) -> String {
+    let mut out = String::new();
+    if !ws.variables.is_empty() {
+        let names: Map<String, Value> =
+            ws.variables.iter().map(|v| (v.id.clone(), Value::from(v.name.as_str()))).collect();
+        let pairs: Vec<String> = names.iter().map(|(k, v)| format!("{}: {}", quote(k), quote_value(v))).collect();
+        let _ = writeln!(out, "d123.variables({{{}}});", pairs.join(", "));
+    }
+    for stack in &ws.stacks {
+        let Some((first, rest)) = stack.split_first() else { continue };
+        if first.disabled() || def(&first.kind).is_none_or(|d| d.shape != Shape::Event) {
+            continue;
+        }
+        let Some((event, options)) = event(first) else { continue };
+        let again = if first.text("AGAIN") == "restart" { "restart" } else { "ignore" };
+        let _ = writeln!(
+            out,
+            "d123.on(\"{event}\", {{ block: {}, again: \"{again}\"{options} }}, async (run) => {{",
+            quote(&first.id)
+        );
+        statements(&mut out, rest, 1);
+        out.push_str("});\n");
+    }
+    out
+}
+
+/// 事件名稱與條件。
+fn event(b: &Block) -> Option<(&'static str, String)> {
+    let object = || format!(", object: {}", field(b, "OBJ"));
+    Some(match b.kind.as_str() {
+        "d123_on_start" => ("start", String::new()),
+        "d123_on_click" => ("click", object()),
+        "d123_on_drag_start" => ("dragStart", object()),
+        "d123_on_drag_end" => ("dragEnd", object()),
+        "d123_on_limit" => {
+            ("limit", format!(", node: {}, axis: {}, end: {}", field(b, "NODE"), field(b, "AXIS"), field(b, "END")))
+        }
+        "d123_on_key" => ("key", format!(", key: {}", field(b, "KEY"))),
+        "d123_on_every" => ("every", format!(", seconds: {}", b.number("SECS").unwrap_or(1.0).max(0.05))),
+        "d123_on_message" => ("message", format!(", message: {}", field(b, "MSG"))),
+        _ => return None,
+    })
+}
+
+fn statements(out: &mut String, stack: &[Block], depth: usize) {
+    for b in stack.iter().filter(|b| !b.disabled()) {
+        let pad = "  ".repeat(depth);
+        let _ = writeln!(out, "{pad}run.step({});", quote(&b.id));
+        if !is_statement(&b.kind) {
+            let _ = writeln!(out, "{pad}run.unsupported({});", quote(&b.id));
+        } else if b.kind.starts_with("controls_") {
+            control(out, b, depth, &pad);
+        } else {
+            let _ = writeln!(out, "{pad}{};", call(b));
+        }
+    }
+}
+
+fn call(b: &Block) -> String {
+    let on = |name: &str, yes: &str| b.text(name) == yes;
+    let f = |name: &str| field(b, name);
+    let v = |name: &str| value(b, name, "0").0;
+    match b.kind.as_str() {
+        "d123_node_to" => format!("await run.nodeTo({}, {}, {}, {})", f("NODE"), f("AXIS"), v("VALUE"), v("SECS")),
+        "d123_path_to" => format!("await run.pathTo({}, {}, {})", f("NODE"), v("PCT"), v("SECS")),
+        "d123_play_clip" => format!("await run.playClip({}, {})", f("CLIP"), !on("WAIT", "none")),
+        "d123_stop_clip" => "run.stopClip()".into(),
+        "d123_show" => format!("run.show({}, {})", f("OBJ"), !on("SHOW", "off")),
+        "d123_set_color" => format!("run.setColor({}, {})", f("OBJ"), f("COLOR")),
+        "d123_set_drag" => format!("run.setDrag({}, {})", f("OBJ"), !on("DRAG", "off")),
+        "d123_show_text" => format!("run.showText({})", value(b, "TEXT", "\"\"").0),
+        "d123_go_home" => "await run.goHome()".into(),
+        "d123_wait" => format!("await run.wait({})", v("SECS")),
+        "d123_broadcast" => format!("run.broadcast({})", f("MSG")),
+        "variables_set" => format!("run.setVar({}, {})", f("VAR"), v("VALUE")),
+        "math_change" => format!("run.addVar({}, {})", f("VAR"), v("DELTA")),
+        _ => format!("run.unsupported({})", quote(&b.id)),
+    }
+}
+
+fn control(out: &mut String, b: &Block, depth: usize, pad: &str) {
+    let line = |out: &mut String, text: &str| {
+        let _ = writeln!(out, "{pad}{text}");
+    };
+    let bool_of = |name: &str| value(b, name, "false");
+    match b.kind.as_str() {
+        "controls_repeat_ext" => {
+            // 巢狀迴圈各有自己的範圍，變數名稱相同也不會混在一起
+            let times = value(b, "TIMES", "0").0;
+            line(out, &format!("for (let i = 0, n = {times}; i < n; i++) {{"));
+            statements(out, b.input("DO"), depth + 1);
+            line(out, "  await run.turn();");
+            line(out, "}");
+        }
+        "controls_whileUntil" => {
+            let test = bool_of("BOOL").0;
+            let test = if b.text("MODE") == "UNTIL" { format!("!({test})") } else { test };
+            line(out, &format!("while ({test}) {{"));
+            statements(out, b.input("DO"), depth + 1);
+            line(out, "  await run.frame();");
+            line(out, "}");
+        }
+        _ => {
+            line(out, &format!("if ({}) {{", bool_of("IF0").0));
+            statements(out, b.input("DO0"), depth + 1);
+            let has = |name: &str| b.inputs.iter().any(|(n, _)| n == name);
+            let mut i = 1;
+            while has(&format!("IF{i}")) || has(&format!("DO{i}")) {
+                line(out, &format!("}} else if ({}) {{", bool_of(&format!("IF{i}")).0));
+                statements(out, b.input(&format!("DO{i}")), depth + 1);
+                i += 1;
+            }
+            if !b.input("ELSE").is_empty() {
+                line(out, "} else {");
+                statements(out, b.input("ELSE"), depth + 1);
+            }
+            line(out, "}");
+        }
+    }
+}
+
+/// 輸入的算式，以及放進別的算式時需不需要括號。
+fn value(b: &Block, name: &str, default: &str) -> (String, bool) {
+    let Some(x) = b.input(name).first().filter(|x| !x.disabled()) else { return (default.into(), false) };
+    let side = |name: &str, default: &str| {
+        let (text, compound) = value(x, name, default);
+        if compound { format!("({text})") } else { text }
+    };
+    let pair = |op: &str, default: &str| (format!("{} {op} {}", side("A", default), side("B", default)), true);
+    match x.kind.as_str() {
+        "math_number" => (x.number("NUM").unwrap_or(0.0).to_string(), false),
+        "text" => (field(x, "TEXT"), false),
+        "variables_get" => (format!("run.getVar({})", field(x, "VAR")), false),
+        "d123_node_value" => (format!("run.nodeValue({}, {})", field(x, "NODE"), field(x, "AXIS")), false),
+        "math_arithmetic" => match x.text("OP") {
+            "MINUS" => pair("-", "0"),
+            "MULTIPLY" => pair("*", "0"),
+            "DIVIDE" => pair("/", "0"),
+            "POWER" => (format!("Math.pow({}, {})", value(x, "A", "0").0, value(x, "B", "0").0), false),
+            _ => pair("+", "0"),
+        },
+        "logic_compare" => pair(
+            match x.text("OP") {
+                "NEQ" => "!=",
+                "LT" => "<",
+                "LTE" => "<=",
+                "GT" => ">",
+                "GTE" => ">=",
+                _ => "==",
+            },
+            "0",
+        ),
+        "logic_operation" => pair(if x.text("OP") == "OR" { "||" } else { "&&" }, "false"),
+        _ => (format!("run.unsupported({})", quote(&x.id)), false),
+    }
+}
+
+fn field(b: &Block, name: &str) -> String {
+    quote(b.text(name))
+}
+
+fn quote(text: &str) -> String {
+    quote_value(&Value::from(text))
+}
+
+/// JSON 字串就是 JavaScript 字串；`<` 改寫法，放進網頁時才不會提早結束 `<script>`。
+fn quote_value(v: &Value) -> String {
+    v.to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
+}
