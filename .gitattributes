@@ -1,4 +1,5 @@
 *.sh text eol=lf
+crates/logic-ast/tests/samples/* text eol=lf
 *.png binary
 *.ico binary
 *.otf binary
