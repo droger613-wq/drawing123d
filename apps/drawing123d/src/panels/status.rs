@@ -34,6 +34,9 @@ impl App {
         if let Some(h) = self.input.drag_status(self.i18n()) {
             return h;
         }
+        if let Some(key) = self.interact.hint_key() {
+            return self.tr(key).into();
+        }
         if let Some(h) = self.arrange_status_hint() {
             return h.into();
         }

@@ -74,6 +74,16 @@ impl InteractState {
     pub(crate) fn busy(&self) -> bool {
         self.draft.is_some() || self.preview.is_some()
     }
+
+    /// 狀態列提示的翻譯 key。
+    pub(crate) fn hint_key(&self) -> Option<&'static str> {
+        match (&self.draft, &self.preview) {
+            (Some(d), _) if d.pick_attach => Some("panel.interact.attach_pick_hint"),
+            (Some(_), _) => Some("panel.interact.place_hint"),
+            (None, Some(_)) => Some("panel.interact.preview_hint"),
+            (None, None) => None,
+        }
+    }
 }
 
 pub(crate) struct InteractCore<'a> {
