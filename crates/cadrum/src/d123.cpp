@@ -620,6 +620,15 @@ TopoDS_Shape loft(const TopoDS_Wire& w0, const TopoDS_Shape& w1) {
     return ts.Shape();
 }
 
+/** 平面的朝外法線。旋轉成形的端面、鏡射後的面可能是左手座標（!Direct），參數面法線和 Axis() 相反，要再翻一次 */
+gp_Vec plane_normal(const BRepAdaptor_Surface& ad, const TopoDS_Face& face) {
+    const gp_Pln pln = ad.Plane();
+    gp_Vec n(pln.Axis().Direction());
+    if (!pln.Position().Direct()) n.Reverse();
+    if (face.Orientation() == TopAbs_REVERSED) n.Reverse();
+    return n;
+}
+
 /** 由平面面沿 n 方向擠出 dist；draft>0 時往內收 */
 TopoDS_Shape prism_from_face(const TopoDS_Face& face, const gp_Vec& n, double dist, double draft) {
     if (std::abs(dist) < 1e-9) throw std::runtime_error("擠出距離不可為 0");
@@ -713,9 +722,7 @@ std::unique_ptr<D123Shape> d123_face_extrude(const D123Shape& base, uint32_t ind
     const TopoDS_Face& face = faces[index];
     BRepAdaptor_Surface ad(face, true);
     if (ad.GetType() != GeomAbs_Plane) throw std::runtime_error("只能按壓／拉伸平面");
-    gp_Vec n(ad.Plane().Axis().Direction());
-    if (face.Orientation() == TopAbs_REVERSED) n.Reverse();
-    return wrap(prism_from_face(face, n, dist, draft));
+    return wrap(prism_from_face(face, plane_normal(ad, face), dist, draft));
 }
 
 std::unique_ptr<D123Shape> d123_blend(const D123Shape& base, rust::Slice<const uint32_t> edges, double v, bool chamfer) {
@@ -1474,8 +1481,7 @@ TopoDS_Shape edge_tweak(const TopoDS_Shape& base, rust::Slice<const uint32_t> ed
             throw std::runtime_error("目前不支援直接微調此曲面相鄰的邊，請選取平面交線或圓柱端面圓邊");
         }
 
-        gp_XYZ origN = ad.Plane().Axis().Direction().XYZ();
-        if (face.Orientation() == TopAbs_REVERSED) origN.Reverse();
+        const gp_XYZ origN = plane_normal(ad, face).XYZ();
         const TopoDS_Wire outerWire = BRepTools::OuterWire(face);
         std::vector<Loop> loops;
         for (TopExp_Explorer we(face, TopAbs_WIRE); we.More(); we.Next()) {
@@ -3144,9 +3150,7 @@ TopoDS_Shape region_solid(rust::Slice<const float> P, rust::Slice<const uint32_t
             }
             BRepAdaptor_Surface ad(f, true);
             if (ad.GetType() != GeomAbs_Plane) return TopoDS_Shape();
-            gp_Vec nf(ad.Plane().Axis().Direction());
-            if (f.Orientation() == TopAbs_REVERSED) nf.Reverse();
-            if (nf.Dot(gp_Vec(R.n)) < 0) f = TopoDS::Face(f.Reversed());
+            if (plane_normal(ad, f).Dot(gp_Vec(R.n)) < 0) f = TopoDS::Face(f.Reversed());
             faces[r] = f;
             if (R.tris.size() >= 2) nPlanes++;
         }
