@@ -449,7 +449,7 @@ pub enum Op {
         pos: Option<[f64; 3]>,
         rot_deg: Option<[f64; 3]>,
         #[serde(default)]
-        dofs: std::collections::BTreeMap<String, interact::DofSpec>,
+        dofs: std::collections::BTreeMap<String, super::interact::DofSpec>,
         attach: Option<anim::TargetSpec>,
     },
     InteractNodeDelete { id: String },
