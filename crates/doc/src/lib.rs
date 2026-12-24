@@ -12,6 +12,7 @@ mod edit;
 mod flatten;
 mod hole_ops;
 mod holes;
+mod interact;
 mod library;
 mod node;
 mod serde_io;
@@ -167,6 +168,8 @@ pub struct Doc {
     pub anim_clips: Vec<geom::anim::AnimClip>,
     /// 剛體物理設定（0.35.0），見 `DocData::physics`。
     pub physics: geom::physics::PhysicsSetup,
+    /// 互動節點，見 `DocData::interact`。
+    pub interact: geom::interact::InteractSetup,
     pub(crate) counters: HashMap<String, u32>,
 }
 

@@ -44,6 +44,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "shared_holes": shared_holes_json(doc),
         "thread_presets": thread_presets_json(),
         "custom_materials": custom_materials_json(doc),
+        "interact_nodes": crate::ops::interact::nodes_json(doc),
     })
 }
 

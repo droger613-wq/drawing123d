@@ -14,6 +14,7 @@ pub mod feature;
 pub mod freeform;
 pub mod holes;
 pub mod import;
+pub mod interact;
 pub mod manage;
 pub mod modeling;
 #[cfg(test)]

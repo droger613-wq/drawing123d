@@ -1,0 +1,160 @@
+//! 互動節點的操作：放置節點與自由度、刪除、把物件移到指定的自由度值。
+
+use super::anim::TargetSpec;
+use crate::{ApiError, Code};
+use doc::Doc;
+use geom::anim::{AnimTarget, math};
+use geom::interact::{AXES, Dof, InteractNode, Values, node_frame, place};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use session::Command;
+use std::collections::BTreeMap;
+
+const KEYS: [&str; AXES] = ["tx", "ty", "tz", "rx", "ry", "rz"];
+
+/// `"fixed"`、`"free"` 或 `[最小, 最大]`。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum DofSpec {
+    Range([f64; 2]),
+    Word(DofWord),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DofWord {
+    Fixed,
+    Free,
+}
+
+impl DofSpec {
+    fn dof(&self) -> Dof {
+        match self {
+            Self::Range([min, max]) => Dof::Range { min: *min, max: *max },
+            Self::Word(DofWord::Fixed) => Dof::Fixed,
+            Self::Word(DofWord::Free) => Dof::Free,
+        }
+    }
+}
+
+pub struct NodeSet<'a> {
+    pub target: &'a TargetSpec,
+    pub pos: Option<[f64; 3]>,
+    pub rot_deg: Option<[f64; 3]>,
+    pub dofs: &'a BTreeMap<String, DofSpec>,
+    pub attach: Option<&'a TargetSpec>,
+}
+
+fn axis(key: &str, field: &str) -> Result<usize, ApiError> {
+    KEYS.iter().position(|k| *k == key).ok_or_else(|| {
+        ApiError::new(Code::Schema, format!("不認得的自由度：{key}"))
+            .with_field(field)
+            .with_hint("可用 tx、ty、tz、rx、ry、rz")
+    })
+}
+
+/// 建立或修改物件的節點。沒給位置時放在物件原點、方向同世界軸；沒列出的自由度為固定。
+pub fn node_set(doc: &Doc, a: NodeSet<'_>) -> Result<Command, ApiError> {
+    let target = a.target.target();
+    let scene = doc.anim_scene_nodes();
+    let Some(world) = scene.rest_world(&target) else {
+        return Err(ApiError::new(Code::NotFound, "找不到要加節點的物件").with_field("target"));
+    };
+    let old = doc.interact.node_for(&target);
+    let mut node = InteractNode::new(old.map_or_else(|| doc::new_id("node"), |n| n.id.clone()), target);
+    node.attach = a.attach.map(TargetSpec::target);
+    for (key, spec) in a.dofs {
+        node.dofs[axis(key, "dofs")?] = spec.dof();
+    }
+    let mut frame = math::quat_to_mat(doc::euler_deg_to_quat(a.rot_deg.unwrap_or_default()));
+    frame[12..15].copy_from_slice(&a.pos.unwrap_or_else(|| math::origin(&world)));
+    if !place(&scene, &mut node, &frame) {
+        return Err(ApiError::new(Code::Op, "節點的位置或方向不正確"));
+    }
+    Ok(Command::UpsertInteractNode { node })
+}
+
+/// 把節點的自由度移到指定值（mm／度），沒列出的維持目前值。
+pub fn pose_apply(doc: &Doc, id: &str, values: &BTreeMap<String, f64>) -> Result<Command, ApiError> {
+    let Some(node) = doc.interact.node(id) else {
+        return Err(ApiError::new(Code::NotFound, "找不到這個節點").with_hint("用 info 的 interact_nodes 查節點 id"));
+    };
+    let mut v = node.value;
+    for (key, value) in values {
+        let i = axis(key, "values")?;
+        if !node.dofs[i].is_open() {
+            return Err(ApiError::new(Code::Op, format!("自由度 {key} 是固定的，不能移動")).with_field("values"));
+        }
+        if node.dofs[i].clamp(*value) != *value {
+            return Err(ApiError::new(Code::Op, format!("自由度 {key} 的值 {value} 超出範圍")).with_field("values"));
+        }
+        v[i] = *value;
+    }
+    Ok(Command::ApplyInteractPose { values: Values::from([(id.to_owned(), v)]) })
+}
+
+fn dof_json(d: &Dof) -> Value {
+    match d {
+        Dof::Fixed => json!("fixed"),
+        Dof::Free => json!("free"),
+        Dof::Range { min, max } => json!([min, max]),
+    }
+}
+
+/// `info` 的 `interact_nodes`：位置是世界座標。
+pub fn nodes_json(doc: &Doc) -> Value {
+    let scene = doc.anim_scene_nodes();
+    let target = |t: &AnimTarget| match t {
+        AnimTarget::Node { id } => json!({ "id": id }),
+        AnimTarget::Instance { assembly_id, instance_id } => {
+            json!({ "assembly_id": assembly_id, "instance_id": instance_id })
+        }
+    };
+    let nodes = doc.interact.nodes.iter().map(|n| {
+        let pos = node_frame(&scene, &doc.interact, &Values::new(), n).map(|f| math::origin(&f));
+        let pick = |f: &dyn Fn(usize) -> Value| -> serde_json::Map<String, Value> {
+            KEYS.iter().enumerate().map(|(i, k)| ((*k).to_owned(), f(i))).collect()
+        };
+        json!({
+            "id": n.id,
+            "target": target(&n.target),
+            "attach": n.attach.as_ref().map(target),
+            "pos": pos,
+            "dofs": pick(&|i| dof_json(&n.dofs[i])),
+            "values": pick(&|i| json!(n.value[i])),
+        })
+    });
+    Value::Array(nodes.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::info::info_json;
+    use crate::{Api, BatchOptions, Paths};
+    use serde_json::json;
+    use session::Session;
+
+    #[test]
+    fn 節點可建立並移到指定的值() {
+        let mut api = Api::new(Paths::unrestricted());
+        let mut session = Session::default();
+        let ops = [
+            json!({ "op": "add_prim", "kind": "box", "pos": [10, 0, 0], "as": "door" }),
+            json!({ "op": "interact_node_set", "target": { "id": "$door" }, "pos": [0, 0, 0],
+                    "dofs": { "rz": [0, 90] }, "as": "n" }),
+            json!({ "op": "interact_pose_apply", "id": "$n", "values": { "rz": 90 } }),
+        ];
+        api.run_batch(&mut session, &ops, &BatchOptions::default()).unwrap();
+        let p = session.doc.nodes[0].transform().p;
+        assert!(p[0].abs() < 1e-9 && (p[1] - 10.0).abs() < 1e-9, "{p:?}");
+        let info = info_json(&session.doc, "in-memory");
+        let node = &info["interact_nodes"][0];
+        assert_eq!(node["dofs"]["rz"], json!([0.0, 90.0]));
+        assert_eq!(node["dofs"]["tx"], "fixed");
+        assert_eq!(node["values"]["rz"], 90.0);
+        for bad in [json!({ "rz": 120 }), json!({ "tx": 5 }), json!({ "x": 5 })] {
+            let op = json!({ "op": "interact_pose_apply", "id": node["id"], "values": bad });
+            assert!(api.run_batch(&mut session, &[op], &BatchOptions::default()).is_err());
+        }
+    }
+}

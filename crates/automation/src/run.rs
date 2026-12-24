@@ -347,6 +347,9 @@ pub(crate) fn snapshot(doc: &Doc) -> Snapshot {
     for a in &doc.annotations {
         snap.push_extra(format!("annotation\0{}", a.id), &a.id);
     }
+    for n in &doc.interact.nodes {
+        snap.push_extra(format!("node\0{}", n.id), &n.id);
+    }
     for c in &doc.anim_clips {
         snap.push_extra(format!("clip\0{}", c.id), &c.id);
         for a in &c.actions {
