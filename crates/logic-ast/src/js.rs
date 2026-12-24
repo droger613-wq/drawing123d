@@ -8,7 +8,7 @@
 //!
 //! 名稱與編號一律以字串傳入，不會變成程式碼。
 
-use crate::catalog::{Shape, def};
+use crate::catalog::{Shape, def, inputs_of};
 use crate::foreign::is_statement;
 use crate::{Block, Workspace};
 use serde_json::{Map, Value};
@@ -120,12 +120,13 @@ fn control(out: &mut String, b: &Block, depth: usize, pad: &str) {
         _ => {
             line(out, &format!("if ({}) {{", bool_of("IF0").0));
             statements(out, b.input("DO0"), depth + 1);
-            let has = |name: &str| b.inputs.iter().any(|(n, _)| n == name);
-            let mut i = 1;
-            while has(&format!("IF{i}")) || has(&format!("DO{i}")) {
+            // 空的分支不會存進檔案，要看積木有幾個分支，不能看有哪些輸入
+            let branches = def(&b.kind).map_or(1, |d| {
+                inputs_of(b, d).iter().filter(|i| i.name.starts_with("IF")).count()
+            });
+            for i in 1..branches {
                 line(out, &format!("}} else if ({}) {{", bool_of(&format!("IF{i}")).0));
                 statements(out, b.input(&format!("DO{i}")), depth + 1);
-                i += 1;
             }
             if !b.input("ELSE").is_empty() {
                 line(out, "} else {");

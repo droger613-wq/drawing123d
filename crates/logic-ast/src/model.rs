@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 /// 積木裡再放積木的層數上限（「如果」裡的「如果」）；接成一串不算。
-const MAX_NEST: usize = 64;
+pub(crate) const MAX_NEST: usize = 64;
 
 /// 上下接在一起的積木。
 pub type Stack = Vec<Block>;

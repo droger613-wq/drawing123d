@@ -32,9 +32,9 @@ pub(super) struct Cursor {
 }
 
 /// 點到的零件。
-struct Picked {
-    leaf: AnimTarget,
-    top_id: String,
+pub(super) struct Picked {
+    pub(super) leaf: AnimTarget,
+    pub(super) top_id: String,
     point: Vec3,
 }
 
@@ -179,6 +179,7 @@ impl App {
     pub(super) fn interact_take_over(&mut self) {
         self.interact_stop();
         self.interact.rev = self.doc_rev;
+        self.blocks.picking = None;
         self.cancel_modes_for_recording();
         self.gizmo.cancel();
         self.gizmo.prompt = None;
@@ -463,7 +464,7 @@ impl App {
 
     // ---------- 預覽拖拉 ----------
 
-    fn interact_pick(&mut self, c: Cursor) -> Option<Picked> {
+    pub(super) fn interact_pick(&mut self, c: Cursor) -> Option<Picked> {
         let scene = self.interact_scene();
         let (orig, dir) = self.camera.ray_from_screen(c.x, c.y, c.w, c.h);
         let solids = self.collect_solid_pick_targets();

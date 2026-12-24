@@ -1077,6 +1077,14 @@ pub const OPS: &[OpDoc] = &[
         example: r#"{"op":"interact_node_delete","id":"node_1"}"#,
     },
     OpDoc {
+        name: "interact_logic_set",
+        summary: "取代整份互動積木（Blockly 的 JSON）。積木有問題也會寫入，用 info 的 interact_logic 查 issues。目前只能編排與存檔，還不能執行。",
+        params: &[
+            p("workspace", "object|string", true, "Blockly 工作區；積木接得長時改傳 JSON 文字。欄位 OBJ 填物件 id（組裝零件為 組裝id/零件id）、NODE 填節點 id、CLIP 填段落 id；{} 清空"),
+        ],
+        example: r##"{"op":"interact_logic_set","workspace":{"blocks":{"languageVersion":0,"blocks":[{"type":"d123_on_click","id":"a","fields":{"OBJ":"s_1","AGAIN":"ignore"},"next":{"block":{"type":"d123_set_color","id":"b","fields":{"OBJ":"s_1","COLOR":"#f5c518"}}}}]}}}"##,
+    },
+    OpDoc {
         name: "interact_pose_apply",
         summary: "把物件移到節點自由度的指定值並寫回模型；接在它身上的物件一起動。",
         params: &[

@@ -27,7 +27,7 @@ fn on(scene: &AnimScene, shape: TrackShape, contact: Vec3, follow: bool) -> Inte
     let mut n = InteractNode::new("n", t("a"));
     set_track(scene, &mut n, Some(t("b")), &shape, contact, follow).unwrap();
     assert_eq!(n.validate(), Ok(()));
-    InteractSetup { nodes: vec![n] }
+    InteractSetup { nodes: vec![n], ..Default::default() }
 }
 
 fn place_at(scene: &AnimScene, setup: &InteractSetup, v: [f64; AXES]) -> M4 {

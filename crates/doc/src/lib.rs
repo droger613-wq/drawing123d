@@ -14,6 +14,7 @@ mod hole_ops;
 mod holes;
 mod interact;
 mod library;
+mod logic;
 mod node;
 mod serde_io;
 mod thread;
@@ -23,6 +24,7 @@ pub use flatten::{EXPLODE_PERCENT_MAX, ExplodeOverride};
 pub use holes::{HoleCountersink, HoleDepth, HoleFeature, HoleTarget,
                 SharedHole, SharedHoleFeature, SharedHoleTarget};
 pub use library::{InstanceNode, PartLibrary, PartLibraryEntry};
+pub use logic::{LOGIC_AXES, logic_axes, logic_object};
 pub use node::{AssemblyInstance, AssemblyNode, AssemblyProto, AutoName,
                FlatSketch, FlatSolid, GroupNode, SceneNode, SketchNode,
                SolidNode};

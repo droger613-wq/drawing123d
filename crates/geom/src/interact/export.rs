@@ -207,7 +207,7 @@ mod tests {
         let mut fixed = InteractNode::new("x", object(6));
         fixed.dofs = Preset::Hinge.dofs();
         fixed.dofs[5] = Dof::Fixed;
-        let only = InteractSetup { nodes: vec![fixed] };
+        let only = InteractSetup { nodes: vec![fixed], ..Default::default() };
         assert!(viewer_setup(&scene, &only, &[(object(6), 0)].into()).is_none());
     }
 }

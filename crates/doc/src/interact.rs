@@ -129,7 +129,7 @@ mod tests {
         let mut back = Doc::default();
         back.load_data(data);
         assert_eq!(back.interact, doc.interact);
-        let newer = json.replacen("\"version\":12", "\"version\":14", 1);
+        let newer = json.replacen("\"version\":12", "\"version\":15", 1);
         assert!(Doc::parse_project_json(&newer).is_err());
         doc.remove_interact_node("node_1");
         assert!(doc.to_project_json().unwrap().contains("\"version\":2"));

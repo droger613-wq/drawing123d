@@ -18,6 +18,7 @@
 mod anim_bar_ui;
 mod anim_ui;
 mod arrange_ui;
+mod blocks_ui;
 mod brush_tools;
 #[cfg(test)]
 mod arch_flow_tests;

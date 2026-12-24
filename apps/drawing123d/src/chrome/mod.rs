@@ -108,6 +108,8 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) interact_open: bool,
     /// 正在選路徑或面
     pub(crate) interact_track: bool,
+    /// 積木編輯器是否開著。
+    pub(crate) interact_blocks: bool,
     /// 動畫模式鎖住建模：不能用的工具灰顯。
     pub(crate) anim_locked: bool,
     pub(crate) display_mode: DisplayMode,

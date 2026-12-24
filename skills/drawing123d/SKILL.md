@@ -270,6 +270,14 @@ Setting a node never moves the model.
 - `interact_pose_apply` moves the object to `values` and writes that into
   the model; `interact_node_delete` removes a node. `info` lists them
   under `interact_nodes`.
+- `interact_logic_set` replaces all interaction blocks with a Blockly
+  workspace (`workspace`: object, or JSON text for long scripts; `{}` clears).
+  Block types are in `crates/logic-ast/assets/blocks.json`: e.g.
+  `d123_on_click` (`OBJ`, `AGAIN`: `ignore`/`restart`) followed through `next`
+  by `d123_node_to` (`NODE`, `AXIS`: `tx`..`rz`, inputs `VALUE`, `SECS`).
+  `OBJ` is an object id (`assembly/instance` for parts of an assembly),
+  `NODE` a node id. Blocks with problems are saved too: check
+  `info` → `interact_logic.issues`. They can be arranged and saved, not run yet.
 - `export <file> --out a.html` includes the nodes: the viewer lets people
   drag the objects by mouse or touch, with the same limits and attachments.
   `--include interact` leaves the animation out, `--include animation`

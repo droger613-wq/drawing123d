@@ -183,7 +183,8 @@ impl App {
             _ => top_selected,
         };
         let hovered = self.erase_marks_top(flat.top_id)
-            || !selected && self.hovered_top_id.as_deref() == Some(flat.top_id);
+            || !selected && self.hovered_top_id.as_deref() == Some(flat.top_id)
+            || !selected && self.blocks.marks.contains(flat.top_id);
         let preview_key = self
             .mesh_preview_key(flat.id)
             .or_else(|| self.nurbs_edit_preview_key(flat.id));

@@ -338,6 +338,10 @@ const EXACT: &[(&str, &str)] = &[
     ("時間必須為有限數值", "err.core_session.anim_time_bad"),
     // 互動節點
     ("節點沒有變更", "msg.core_session.interact_unchanged"),
+    ("積木沒有變更", "msg.core_session.logic_unchanged"),
+    ("已更新互動積木", "msg.core_session.logic_updated"),
+    ("積木接得太長或包太多層", "err.core_session.logic_deep"),
+    ("積木資料的格式不正確", "err.core_session.logic_format"),
     ("已增加節點", "msg.core_session.interact_added"),
     ("已更新節點", "msg.core_session.interact_updated"),
     ("已刪除節點", "msg.core_session.interact_deleted"),
@@ -627,6 +631,7 @@ mod tests {
         include_str!("../../../crates/session/src/exec/helpers.rs"),
         include_str!("../../../crates/session/src/exec/interact.rs"),
         include_str!("../../../crates/doc/src/interact.rs"),
+        include_str!("../../../crates/doc/src/logic.rs"),
         include_str!("../../../crates/geom/src/interact/model.rs"),
         include_str!("../../../crates/geom/src/interact/pose.rs"),
         include_str!("../../../crates/session/src/exec/io.rs"),

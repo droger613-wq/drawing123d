@@ -487,6 +487,7 @@ dependencies = [
  "geom",
  "glam 0.34.3",
  "kernel-api",
+ "logic-ast",
  "meshfit",
  "nurbs",
  "openskp",
@@ -1285,6 +1286,7 @@ version = "0.42.0"
 dependencies = [
  "geom",
  "glam 0.34.3",
+ "logic-ast",
  "serde",
  "serde_json",
 ]
@@ -1333,6 +1335,7 @@ dependencies = [
  "js-sys",
  "kernel-api",
  "keyring",
+ "logic-ast",
  "meshfit",
  "nurbs",
  "pathtrace-gpu",

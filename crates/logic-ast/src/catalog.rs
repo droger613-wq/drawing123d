@@ -43,7 +43,7 @@ pub enum FieldKind {
     Clip,
     Variable,
     Text,
-    Number { min: Option<f64> },
+    Number { min: Option<f64>, value: f64 },
     /// 固定選項；每項是（顯示文字的鍵, 值）。
     Choice(Vec<(String, String)>),
 }
@@ -147,7 +147,9 @@ fn field_kind(a: &Value) -> FieldKind {
         (_, Some("path")) => FieldKind::Path,
         (_, Some("clip")) => FieldKind::Clip,
         (Some("field_variable"), _) => FieldKind::Variable,
-        (Some("field_number"), _) => FieldKind::Number { min: a["min"].as_f64() },
+        (Some("field_number"), _) => {
+            FieldKind::Number { min: a["min"].as_f64(), value: a["value"].as_f64().unwrap_or(0.0) }
+        },
         (Some("field_dropdown"), _) => {
             let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
             let options = a["options"].as_array().into_iter().flatten();

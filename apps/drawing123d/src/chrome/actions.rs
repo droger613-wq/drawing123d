@@ -93,6 +93,8 @@ pub(crate) enum Act {
     InteractNodes,
     /// 互動：讓物件沿著線或面移動
     InteractTrack,
+    /// 互動：積木編輯器
+    InteractBlocks,
     /// 以下是建築CAD模式的入口。選取：結束進行中的工具，回到一般點選
     SelectTool,
     /// 只移動／只旋轉的把手（`ToggleGizmo` 是兩者合併）
@@ -162,6 +164,7 @@ impl Act {
                 | Act::Animation
                 | Act::InteractNodes
                 | Act::InteractTrack
+                | Act::InteractBlocks
                 | Act::Help
                 | Act::Undo
                 | Act::Redo
@@ -291,7 +294,7 @@ impl App {
     /// 切換功能前的清理：取消擺放/待定位/安排狀態，收起物件樹面板。
     fn act_prepare(&mut self, act: Act) {
         // 換到別的功能就結束互動的放置與預覽；面板開關、檢視類的動作不影響
-        if !matches!(act, Act::InteractNodes | Act::InteractTrack) && (!act.keeps_dock() || act == Act::Animation) {
+        if !matches!(act, Act::InteractNodes | Act::InteractTrack | Act::InteractBlocks) && (!act.keeps_dock() || act == Act::Animation) {
             self.interact_stop();
         }
         if !matches!(
@@ -547,6 +550,7 @@ impl App {
             Act::Animation => self.anim_toggle_mode(),
             Act::InteractNodes => self.interact_toggle(),
             Act::InteractTrack => self.interact_track_tool(),
+            Act::InteractBlocks => self.blocks_toggle(),
             Act::Export3mf => self.export_3mf(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,
