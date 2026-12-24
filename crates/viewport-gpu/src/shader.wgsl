@@ -122,7 +122,10 @@ fn grid_line(coord: vec2<f32>, scale: f32) -> f32 {
     let p = coord / scale;
     let d = abs(fract(p - 0.5) - 0.5) / max(fwidth(p), vec2<f32>(1e-5));
     let m = min(d.x, d.y);
-    return 1.0 - clamp(m, 0.0, 1.0);
+    // 一個像素跨過整格時線條已糊成色塊，淡出
+    let fw = fwidth(p);
+    let alias = 1.0 - smoothstep(1.0, 2.0, max(fw.x, fw.y));
+    return (1.0 - clamp(m, 0.0, 1.0)) * alias;
 }
 
 @fragment
@@ -133,7 +136,8 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
     let bg_mid = vec3<f32>(0.933, 0.953, 0.973);
     let bg_top = vec3<f32>(0.992, 0.996, 1.000);
     var col = select(mix(bg_bot, bg_mid, t_bg / 0.45), mix(bg_mid, bg_top, (t_bg - 0.45) / 0.55), t_bg > 0.45);
-    out.depth = 0.9999;
+    // 背景放在最遠處，遠方的實體才不會被背景蓋掉
+    out.depth = 1.0;
 
     // fwidth 只能在 uniform control flow 呼叫（Tint 嚴格驗證，部分 Chrome
     // 會讓整個 ShaderModule invalid → 畫面全黑）。所以交點、格線、軸線
@@ -188,7 +192,7 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
                     }
                     col = mix(col, gcol, fade);
                     let gclip = cam.view_proj * vec4<f32>(gp, 1.0);
-                    out.depth = clamp(gclip.z / gclip.w + 0.0002, 0.0, 0.9998);
+                    out.depth = clamp(gclip.z / gclip.w + 0.0002, 0.0, 1.0);
                 }
             }
         }
@@ -198,7 +202,7 @@ fn fs_sky(in: SkyOut) -> SkyFragOut {
     if cam.flags.x > 0.5 && abs(dir.z) > 1e-6 && hit_t > 0.0 && hit_t < 1.0 {
         // 格面深度往後推一點：實體底面常與格面共面（z=0），
         // 不推會 z-fighting 成黑白條紋（下視圖最明顯）
-        out.depth = clamp(clip.z / clip.w + 0.0002, 0.0, 0.9998);
+        out.depth = clamp(clip.z / clip.w + 0.0002, 0.0, 1.0);
 
         if p.x >= 0.0 && p.x <= 200.0 && p.y >= 0.0 && p.y <= 200.0 {
             col = mix(col, vec3<f32>(0.957, 0.976, 1.0), 0.52 * plate_fade);

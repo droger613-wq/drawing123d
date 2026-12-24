@@ -9,6 +9,7 @@ use viewport::gizmo::{pick_gizmo, GizmoHandle};
 use viewport::snap::{SnapHit, SnapTargetKind};
 use viewport::subpick::{pick_feature_arrows, SketchSnapHit};
 use viewport::viewcube::{pick_viewcube, project_viewcube};
+use viewport::clip::SceneSphere;
 use viewport::{Camera, DisplayMode, RenderBackground, RenderEnvironment};
 pub use viewport_gpu::{
     CaptureRequest, CaptureSink, CapturedImage, FaceHighlight, FeatureArrowDraw, GizmoDrawState,
@@ -541,6 +542,7 @@ pub enum NavMode {
 pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, mut params: ViewportParams<'_>) -> Vec<ViewportEvent> {
     let mut events = Vec::new();
     let now_sec = ui.input(|i| i.time);
+    camera.scene = scene_sphere(&params);
     if camera.step_anim(now_sec) {
         ui.ctx().request_repaint();
     }
@@ -569,6 +571,18 @@ pub fn show_viewport(ui: &mut Ui, camera: &mut Camera, mut params: ViewportParam
         click_events(ui, rect, &resp, &mut events);
     }
     events
+}
+
+/// 本幀顯示中實體的包圍球，供相機決定裁切面與縮放上限。
+fn scene_sphere(params: &ViewportParams<'_>) -> Option<SceneSphere> {
+    let corners = params.instances.iter().filter_map(|inst| {
+        let b = &params.meshes.get(&inst.geom_key)?.bbox;
+        Some((0..8).map(move |i| {
+            let pick = |axis: usize| (if (i >> axis) & 1 == 0 { b.min[axis] } else { b.max[axis] }) as f32;
+            inst.model.transform_point3(glam::Vec3::new(pick(0), pick(1), pick(2)))
+        }))
+    });
+    SceneSphere::from_points(corners.flatten())
 }
 
 fn sync_new_meshes(
