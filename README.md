@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.41.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.42.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -217,6 +217,14 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.42.0 物件沿路徑或面移動
+
+- **沿路徑／面移動**：工具列「互動」→「沿路徑／面移動」，選好物件後點一條草圖線、實體的邊或一片面，物件就沿著它移動。線和邊可以只走一段，平面與曲面到邊界會停住，圓柱面可以分別限制滑動和旋轉。
+- **跟著轉向或保持方向**：可以選擇物件要不要跟著路徑轉；路徑所在的物件移動時，沿著它走的物件會一起動。
+- **匯出 HTML 也能拖**：和節點、動畫可以各自匯出，也可以放在同一個檔案。
+- **目前的限制**：不會避開其他零件；物件保持和路徑目前的距離，不會自動貼上去；實體的邊一次選一條。
+- **檔案相容**：用了這個功能的檔案，0.41.0 以前的版本打不開，會提示檔案是較新版本建立的。
 
 ## 0.41.0 互動節點與可拖動的 HTML
 
