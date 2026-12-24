@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(v["version"], 10);
         let data = Doc::parse_project_json(&json).unwrap();
         assert_eq!(data.anim_clips, doc.anim_clips);
-        let newer = json.replacen("\"version\":10", "\"version\":13", 1);
+        let newer = json.replacen("\"version\":10", "\"version\":14", 1);
         assert!(Doc::parse_project_json(&newer).is_err());
     }
 
