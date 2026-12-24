@@ -260,10 +260,10 @@ Setting a node never moves the model.
   the object is when the node is placed), along the node's own axes.
   Hinge: `{"rz": [0, 90]}`; slider: `{"tx": [0, 200]}`. `attach` makes the
   object follow another one.
-- `interact_track_set` makes `target` move along something on `source`
-  instead: a sketch line (`entity`, default the first; lines that touch end
+- `interact_track_set` makes `target` move along something on
+  `source_id` instead: a sketch line (`entity_id`, default the first; lines that touch end
   to end count as one path), an `edge` or a `face` index of a solid. The
-  object keeps its distance and follows `source` when that moves. `follow:
+  object keeps its distance and follows `source_id` when that moves. `follow:
   false` keeps its direction; `range: [min, max]` (mm from the path's
   start) limits lines and edges. A path has one value, `tx` = mm from the
   start; a cylinder face becomes an ordinary node with `tz` and `rz`.

@@ -114,6 +114,11 @@ pub fn track_set(session: &Session, kernel: &mut Kernel, a: &TrackSet<'_>) -> Re
 
 fn track_shape(session: &Session, kernel: &mut Kernel, a: &TrackSet<'_>) -> Result<TrackShape, ApiError> {
     if a.edge.is_none() && a.face.is_none() {
+        if matches!(session.doc.find(a.source), Some(doc::SceneNode::Solid(_))) {
+            return Err(ApiError::new(Code::Schema, "source_id 是實體時要指定 edge 或 face")
+                .with_field("source_id")
+                .with_hint("用 query --edges 或 --faces 查編號"));
+        }
         return session.doc.sketch_track(a.source, a.entity).map_err(|e| ApiError::new(Code::NotFound, e));
     }
     let (mesh, world) = super::check::solid_mesh_world(session, kernel, a.source)?;
@@ -263,8 +268,8 @@ mod tests {
             { "op": "add_prim", "kind": "box", "params": { "w": 4, "d": 4, "h": 4 }, "pos": [15, 0, 0], "as": "a" },
             { "op": "add_prim", "kind": "box", "params": { "w": 4, "d": 4, "h": 4 }, "pos": [0, 30, 0], "as": "b" },
             { "op": "add_prim", "kind": "cylinder", "params": { "r": 10, "h": 20 }, "as": "post" },
-            { "op": "add_face", "kind": "circle", "params": { "r": 30 }, "as": "ring" },
-            { "op": "interact_track_set", "target": { "id": "$b" }, "source": "$ring", "as": "n" },
+            { "op": "add_sketch", "entities": [{ "type": "circle", "c": [0, 0], "r": 30 }], "as": "ring" },
+            { "op": "interact_track_set", "target": { "id": "$b" }, "source_id": "$ring", "as": "n" },
             { "op": "interact_pose_apply", "id": "$n", "values": { "tx": 0 } },
         ]);
         api.run_batch(&mut session, ops.as_array().unwrap(), &BatchOptions::default()).unwrap();
@@ -275,7 +280,7 @@ mod tests {
         let side = (0..mesh.faces.len() as u32)
             .find(|f| viewport::axis::round_face(&mesh, *f, glam::Mat4::IDENTITY).is_some())
             .unwrap();
-        let ops = json!([{ "op": "interact_track_set", "target": { "id": ids[0] }, "source": ids[2], "face": side }]);
+        let ops = json!([{ "op": "interact_track_set", "target": { "id": ids[0] }, "source_id": ids[2], "face": side }]);
         api.run_batch(&mut session, ops.as_array().unwrap(), &BatchOptions::default()).unwrap();
         let info = info_json(&session.doc, "in-memory");
         let node = info["interact_nodes"].as_array().unwrap().iter().find(|n| n["target"]["id"] == ids[0].as_str()).unwrap();

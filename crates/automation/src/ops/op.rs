@@ -456,11 +456,11 @@ pub enum Op {
     InteractTrackSet {
         target: anim::TargetSpec,
         /// 路徑所在的草圖或實體。
-        source: String,
+        source_id: String,
         edge: Option<u32>,
         face: Option<u32>,
         /// 草圖裡的線；省略時取第一條。
-        entity: Option<String>,
+        entity_id: Option<String>,
         contact: Option<[f64; 3]>,
         follow: Option<bool>,
         range: Option<[f64; 2]>,

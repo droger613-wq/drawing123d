@@ -141,15 +141,15 @@ fn apply_interact(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result
             &session.doc,
             interact::NodeSet { target, pos: *pos, rot_deg: *rot_deg, dofs, attach: attach.as_ref() },
         ),
-        Op::InteractTrackSet { target, source, edge, face, entity, contact, follow, range } => interact::track_set(
+        Op::InteractTrackSet { target, source_id, edge, face, entity_id, contact, follow, range } => interact::track_set(
             session,
             kernel,
             &interact::TrackSet {
                 target,
-                source,
+                source: source_id,
                 edge: *edge,
                 face: *face,
-                entity: entity.as_deref(),
+                entity: entity_id.as_deref(),
                 contact: *contact,
                 follow: follow.unwrap_or(true),
                 range: *range,
