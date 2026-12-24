@@ -38,7 +38,8 @@ impl BlocksCtx<'_> {
                 .auto_shrink(false)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
-                    for d in catalog().iter().filter(|d| d.category == self.state.category) {
+                    let shown = self.state.category;
+                    for d in catalog().iter().filter(|d| d.category == shown) {
                         self.palette_item(ui, &d.kind);
                     }
                 });
