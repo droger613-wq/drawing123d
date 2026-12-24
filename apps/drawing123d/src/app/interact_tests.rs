@@ -26,7 +26,7 @@ impl Ui {
             .build_ui_state(move |ui, app: &mut App| eframe::App::ui(app, ui, &mut frame), App::new());
         let mut out = Self { h, box_id: String::new() };
         out.steps(3);
-        out.box_id = out.add_box([0.0; 3]);
+        out.box_id = out.add_box([100.0, 100.0, 0.0]);
         out
     }
 
@@ -41,6 +41,7 @@ impl Ui {
         }
     }
 
+    /// 放在格線中央附近，才不會被左上角的面板蓋住。
     fn add_box(&mut self, p: [f64; 3]) -> String {
         let count = self.app().collect_solid_pick_targets().len();
         let t = geom::Transform { p, ..Default::default() };
@@ -191,7 +192,7 @@ fn the_dot_moves_by_its_arrow_and_escape_leaves_no_trace() {
 #[test]
 fn attached_object_is_picked_in_the_view() {
     let mut u = Ui::new();
-    let second = u.add_box([60.0, 0.0, 0.0]);
+    let second = u.add_box([130.0, 100.0, 0.0]);
     u.open_panel();
     u.press("增加節點");
     u.press("點選");
