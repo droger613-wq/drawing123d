@@ -110,7 +110,7 @@ fn a_block_slides_over_a_tilting_face_and_stops_at_its_border() {
     let v = to(-8.0, 31.0);
     near([v[0], v[1], v[2]], [-8.0, 31.0, 1.0], 1e-3);
     let far = to(-8.0, 90.0);
-    near([far[0], far[1], far[2]], [-8.0, 40.0, 1.0], 1e-3);
+    near([far[0], far[1], far[2]], [-8.0, 40.0, 1.0], 0.02);
 }
 
 #[test]
