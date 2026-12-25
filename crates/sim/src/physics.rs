@@ -26,6 +26,7 @@ use rapier3d_f64::prelude::SoftBodySet;
 use std::sync::atomic::Ordering;
 
 mod live;
+mod solid;
 pub use live::{Live, Touch};
 
 /// 引擎版本字串（記錄進設定與報告，重跑比對用）。
@@ -340,6 +341,7 @@ fn sample_poses(
 /// Rapier 世界狀態：剛體／碰撞體／關節集合與求解管線。
 /// 建立順序照輸入順序、固定步長、不用平行求解（見檔頭）。
 struct SimWorld {
+    shapes: solid::Shapes,
     rb_set: RigidBodySet,
     collider_set: ColliderSet,
     impulse_joints: ImpulseJointSet,
@@ -355,6 +357,7 @@ struct SimWorld {
 impl SimWorld {
     fn new() -> Self {
         Self {
+            shapes: Default::default(),
             rb_set: RigidBodySet::new(),
             collider_set: ColliderSet::new(),
             impulse_joints: ImpulseJointSet::new(),
@@ -384,8 +387,9 @@ impl SimWorld {
         if b.kind != PhysBodyKind::Fixed && shape.mode == ShapeMode::Mesh {
             shape.mode = ShapeMode::Convex;
         }
-        let shared = shape
-            .shape(scale * MM)
+        let shared = self
+            .shapes
+            .get(&shape, scale * MM)
             .map_err(|e| format!("物件 {i} 碰撞形狀建立失敗：{e}"))?;
 
         let wake = b.kind == PhysBodyKind::WakeOnHit;
