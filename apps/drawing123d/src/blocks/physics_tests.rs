@@ -1,5 +1,5 @@
 use super::*;
-use geom::interact::{InteractNode, Preset, Values, evaluate_with};
+use geom::interact::{Dof, InteractNode, Values, evaluate_with};
 use geom::{Geom, PrimKind, Transform};
 use serde_json::json;
 use std::collections::HashMap;
@@ -27,7 +27,7 @@ impl World {
         };
         let (ball, plate) = (add(0.0, 100.0, "方塊"), add(-60.0, 0.0, "推板"));
         let mut node = InteractNode::new("node_1", AnimTarget::node(&plate));
-        node.dofs = Preset::Free.dofs();
+        node.dofs = [Dof::Free; 6];
         doc.set_interact_node(node).unwrap();
         let setup = json!({ "speeds": [ball], "touching": [[ball, ""], [ball, plate]], "moves": [ball] });
         let physics = PlayPhysics::new(&doc, &setup).unwrap();
