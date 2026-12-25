@@ -11,6 +11,7 @@ pub enum Category {
     Time,
     Logic,
     Value,
+    Physics,
     /// 不放進積木清單，例如佔位積木。
     Hidden,
 }
@@ -131,6 +132,7 @@ fn read(v: &Value) -> BlockDef {
         Some("time") => Category::Time,
         Some("logic") => Category::Logic,
         Some("value") => Category::Value,
+        Some("physics") => Category::Physics,
         _ => Category::Hidden,
     };
     let mut out = BlockDef {

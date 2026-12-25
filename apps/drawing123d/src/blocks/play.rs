@@ -2,6 +2,7 @@
 //!
 //! 只在記憶體裡，停止就丟掉；文件不變。引擎與事件的接法見 `app/blocks_play.rs`。
 
+use super::physics::PlayPhysics;
 use crate::anim_ctrl::PlayLook;
 use doc::logic_object;
 use geom::anim::{AnimScene, AnimTarget};
@@ -24,6 +25,8 @@ pub(crate) struct Play {
     pub(crate) look: Rc<PlayLook>,
     /// 正在拖的物件，放開時的事件要用。
     pub(crate) dragging: Option<Vec<String>>,
+    /// 用到物理積木時才有。
+    pub(crate) physics: Option<PlayPhysics>,
     clickable: HashSet<String>,
     lit: HashMap<String, f64>,
     last: Option<f64>,
@@ -39,6 +42,7 @@ impl Play {
             out: Output::default(),
             look: Rc::default(),
             dragging: None,
+            physics: None,
             clickable,
             lit: HashMap::new(),
             last: None,

@@ -5,8 +5,9 @@ use geom::anim::eval::Evaluator;
 use geom::anim::timing::{clip_duration, clip_time};
 use geom::anim::{AnimClip, AnimScene, AnimTarget, LoopMode};
 use geom::interact::{InteractNode, Locals, Track};
-use logic_ast::{FieldKind, LoadError, References, Shape, Workspace};
+use logic_ast::{Block, Category, FieldKind, LoadError, References, Shape, Workspace};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 
 /// 自由度在積木裡的代碼，順序同 [`InteractNode::dofs`]。
 pub const LOGIC_AXES: [&str; geom::interact::AXES] = ["tx", "ty", "tz", "rx", "ry", "rz"];
@@ -71,7 +72,16 @@ impl Doc {
         let ws = Workspace::from_json(&self.interact.logic).ok()?;
         let nodes: Map<String, Value> = self.interact.nodes.iter().map(|n| (n.id.clone(), node_setup(n))).collect();
         let clips: Map<String, Value> = self.anim_clips.iter().map(|c| (c.id.clone(), clip_setup(c))).collect();
-        Some(json!({ "code": logic_ast::generate(&ws), "nodes": nodes, "clips": clips }))
+        let mut out = json!({ "code": logic_ast::generate(&ws), "nodes": nodes, "clips": clips });
+        if let Some(physics) = physics_setup(&ws) {
+            out["physics"] = physics;
+        }
+        Some(out)
+    }
+
+    /// 有沒有會用到物理的積木。
+    pub fn logic_uses_physics(&self) -> bool {
+        self.has_logic() && Workspace::from_json(&self.interact.logic).is_ok_and(|ws| physics_setup(&ws).is_some())
     }
 
     /// 積木欄位裡選了的動畫段落與物件。
@@ -111,6 +121,22 @@ fn node_setup(n: &InteractNode) -> Value {
     out
 }
 
+/// 積木會向物理問的事與會動的物件；沒用到物理是 `None`。`touching` 第二項空白是地面。
+fn physics_setup(ws: &Workspace) -> Option<Value> {
+    let is_physics = |b: &&&Block| logic_ast::def(&b.kind).is_some_and(|d| d.category == Category::Physics);
+    let blocks = ws.blocks();
+    let used: Vec<&Block> = blocks.iter().filter(|b| !b.disabled()).filter(is_physics).copied().collect();
+    if used.is_empty() {
+        return None;
+    }
+    let of = |kind: &str| used.iter().filter(move |b| b.kind == kind).collect::<Vec<_>>();
+    let speeds: BTreeSet<&str> = of("d123_speed").iter().map(|b| b.text("OBJ")).collect();
+    let mut touching: BTreeSet<(&str, &str)> = of("d123_touching").iter().map(|b| (b.text("OBJ"), b.text("OTHER"))).collect();
+    touching.extend(of("d123_touching_ground").iter().map(|b| (b.text("OBJ"), "")));
+    let moves: BTreeSet<&str> = of("d123_set_body").iter().map(|b| b.text("OBJ")).collect();
+    Some(json!({ "speeds": speeds, "touching": touching, "moves": moves }))
+}
+
 /// 往返播放的一輪是去加回，和匯出的動畫相同。
 fn clip_setup(c: &AnimClip) -> Value {
     let mode = c.play.loop_mode;
@@ -137,6 +163,17 @@ mod tests {
         assert!(doc.interact.logic.contains("d123_go_home"), "壞資料不能蓋掉原來的");
         assert_eq!(doc.set_interact_logic("{}"), Ok(true));
         assert!(doc.to_project_json().unwrap().contains("\"version\":2"));
+    }
+
+    #[test]
+    fn physics_blocks_say_what_they_ask_for() {
+        let mut doc = Doc::default();
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/physics.json")).unwrap();
+        let want = json!({ "speeds": ["s_ball"], "touching": [["s_ball", ""], ["s_ball", "s_wall"]], "moves": ["s_ball"] });
+        assert!(doc.logic_uses_physics());
+        assert_eq!(doc.logic_setup().unwrap()["physics"], want);
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/door.json")).unwrap();
+        assert!(!doc.logic_uses_physics() && doc.logic_setup().unwrap().get("physics").is_none());
     }
 
     #[test]

@@ -17,8 +17,9 @@ pub(super) fn make(ws: &mut Workspace, kind: &str, hints: &Hints) -> Option<Bloc
     let mut b = Block::create(kind, &mut ws.fresh_ids())?;
     for f in &def(kind)?.fields {
         match &f.kind {
+            // 「碰到」的另一個物件要自己選，不會是同一個
             FieldKind::Object => {
-                if let Some(t) = hints.target {
+                if let Some(t) = hints.target.filter(|_| f.name != "OTHER") {
                     b.set_text(&f.name, t);
                 }
             }

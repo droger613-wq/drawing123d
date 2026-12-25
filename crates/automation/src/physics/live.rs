@@ -6,7 +6,8 @@ use crate::{ApiError, Code};
 use doc::Doc;
 use geom::anim::AnimTarget;
 use kernel_api::GeometryKernel;
-use sim::physics::Live;
+
+pub use sim::physics::{Live, PhysBodyKind, Touch};
 
 /// 沒填密度的物件用這個，和動畫分頁的預設相同（kg/m³）。
 const DEFAULT_DENSITY: f64 = 1000.0;
@@ -39,7 +40,6 @@ mod tests {
     use crate::{Api, Paths};
     use geom::physics::{BodyKind, BodySetup};
     use geom::{Geom, PrimKind, Transform};
-    use sim::physics::{PhysBodyKind, Touch};
 
     fn boxes() -> (Doc, [AnimTarget; 2]) {
         let mut doc = Doc::default();

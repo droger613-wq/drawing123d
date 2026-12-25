@@ -10,6 +10,7 @@ mod menu;
 mod paint;
 mod palette;
 mod panel;
+pub(crate) mod physics;
 pub(crate) mod play;
 mod side;
 mod snap;
@@ -65,6 +66,8 @@ pub(crate) struct BlocksState {
     /// 等使用者在 3D 畫面點物件，填進這個欄位。
     pub(crate) picking: Option<FieldAt>,
     pub(crate) model: Option<(u64, Rc<Model>)>,
+    /// 按了試玩，正在準備物理。
+    pub(crate) prep: Option<Prep>,
     /// 選取的積木用到的物件（最上層編號），在 3D 畫面亮起。
     pub(crate) marks: HashSet<String>,
     marks_of: Option<(u64, String)>,
@@ -92,6 +95,7 @@ impl Default for BlocksState {
             drag: None,
             picking: None,
             model: None,
+            prep: None,
             marks: HashSet::new(),
             marks_of: None,
             typing: None,
@@ -109,13 +113,21 @@ impl Default for BlocksState {
     }
 }
 
+/// 背景準備物理的結果；丟掉就等於取消。
+pub(crate) struct Prep {
+    pub(crate) rev: u64,
+    pub(crate) setup: serde_json::Value,
+    pub(crate) done: std::sync::mpsc::Receiver<Result<physics::PlayPhysics, String>>,
+}
+
 impl BlocksState {
-    /// 放掉進行中的拖曳、打字與點選；文件不變。
+    /// 放掉進行中的拖曳、打字、點選與試玩的準備；文件不變。
     pub(crate) fn stop(&mut self) {
         self.drag = None;
         self.typing = None;
         self.menu = None;
         self.picking = None;
+        self.prep = None;
     }
 
     /// 選取這塊積木並捲進畫面。

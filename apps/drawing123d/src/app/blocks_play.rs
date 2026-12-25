@@ -4,24 +4,66 @@
 
 use super::interact_ui::Picked;
 use super::state::App;
+use crate::blocks::Prep;
+use crate::blocks::physics::{Frame, PlayPhysics};
 use crate::blocks::play::{Play, chain};
 use crate::interact::Preview;
 use eframe::egui::{self, Align2, FontId, Key, RichText};
-use geom::interact::draggable_node;
-use logic_run::{Event, Fault, Input};
+use geom::interact::{draggable_node, evaluate_with};
+use logic_run::{Event, Fault, Input, Physics};
+use serde_json::Value;
 use std::rc::Rc;
+use std::sync::mpsc::TryRecvError;
+use std::time::Duration;
 use ui_kit::LIGHT_CAD;
 
 impl App {
     pub(super) fn play_start(&mut self) {
-        let model = self.blocks_model();
         let Some(setup) = self.session.doc.logic_setup() else { return };
         self.interact_take_over();
         self.blocks.stop();
+        if setup.get("physics").is_none() {
+            return self.play_run(&setup, None);
+        }
+        let (tx, done) = std::sync::mpsc::channel();
+        let (doc, physics) = (self.session.doc.clone(), setup["physics"].clone());
+        let job = move || {
+            let _ = tx.send(PlayPhysics::new(&doc, &physics));
+        };
+        self.blocks.prep = Some(Prep { rev: self.doc_rev, setup, done });
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::spawn(job);
+        #[cfg(target_arch = "wasm32")]
+        job();
+    }
+
+    /// 物理準備好就開始試玩；途中改了模型就算了。
+    pub(super) fn play_prep_tick(&mut self, ctx: &egui::Context) {
+        let Some(prep) = &self.blocks.prep else { return };
+        if prep.rev != self.doc_rev || !self.blocks.open || self.interact_blocked().is_some() {
+            self.blocks.prep = None;
+            return;
+        }
+        let made = match prep.done.try_recv() {
+            Ok(made) => made,
+            Err(TryRecvError::Empty) => return ctx.request_repaint_after(Duration::from_millis(50)),
+            Err(TryRecvError::Disconnected) => Err("stopped".into()),
+        };
+        let Some(prep) = self.blocks.prep.take() else { return };
+        match made {
+            Ok(physics) => self.play_run(&prep.setup, Some(physics)),
+            Err(e) => self.set_err(self.tr_args("err.blocks.physics", &[("error", &e)])),
+        }
+    }
+
+    fn play_run(&mut self, setup: &Value, physics: Option<PlayPhysics>) {
+        let model = self.blocks_model();
+        self.interact_take_over();
         let clicks = model.ws.stacks.iter().filter_map(|s| s.first()).filter(|b| b.kind == "d123_on_click");
         let clickable = clicks.filter(|b| !b.disabled()).map(|b| b.text("OBJ").to_owned()).collect();
-        match Play::new(&setup, Rc::new(self.session.doc.anim_scene()), clickable) {
-            Ok(play) => {
+        match Play::new(setup, Rc::new(self.session.doc.anim_scene()), clickable) {
+            Ok(mut play) => {
+                play.physics = physics;
                 self.interact.preview = Some(Preview { play: Some(play), ..Default::default() });
                 self.interact_refresh();
             }
@@ -34,7 +76,9 @@ impl App {
         let now = ctx.input(|i| i.time);
         let Some(preview) = &mut self.interact.preview else { return };
         let Some(play) = &mut preview.play else { return };
-        let mut input = Input { dt: play.advance(now), events: std::mem::take(&mut play.events), ..Default::default() };
+        let dt = play.advance(now);
+        let mut input = Input { dt, events: std::mem::take(&mut play.events), ..Default::default() };
+        input.physics = play.physics.as_ref().map(PlayPhysics::sensed);
         if let Some(d) = &preview.drag {
             let id = &d.grab.node_id;
             input.held = Some(id.clone());
@@ -54,12 +98,26 @@ impl App {
             None => Default::default(),
         };
         let fault = out.errors.first().cloned();
+        let commands = out.physics.clone();
         play.update(out, now);
+        self.play_physics(dt, &commands);
         self.interact_refresh();
         if let Some(f) = fault {
             self.play_fault(f);
         }
         ctx.request_repaint();
+    }
+
+    /// 推進物理；碰到的東西下一幀交給積木。
+    fn play_physics(&mut self, dt: f64, commands: &[Physics]) {
+        let setup = &self.session.doc.interact;
+        let Some(preview) = &mut self.interact.preview else { return };
+        let held = preview.drag.as_ref().and_then(|d| setup.node(&d.grab.node_id)).map(|n| &n.target);
+        let Some(play) = &mut preview.play else { return };
+        let Some(physics) = &mut play.physics else { return };
+        let poses = evaluate_with(&play.scene, setup, &preview.values, &preview.fixed);
+        let frame = Frame { dt, scene: &play.scene, poses: &poses, held, hidden: &play.look.hidden };
+        play.events.extend(physics.step(commands, &frame));
     }
 
     /// 出錯的那一串停下來，其他的繼續；選取那塊積木讓使用者找得到。

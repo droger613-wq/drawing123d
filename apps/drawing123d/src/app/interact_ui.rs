@@ -59,6 +59,7 @@ impl App {
 
     /// 每幀一次：文件被別的操作改掉、動畫開始播放或視窗關掉時結束放置與預覽。
     pub(super) fn interact_tick(&mut self, ctx: &egui::Context) {
+        self.play_prep_tick(ctx);
         if !self.interact.busy() {
             return;
         }
@@ -275,7 +276,10 @@ impl App {
         self.anim.interact_pose = match (&self.interact.draft, &self.interact.preview) {
             (Some(_), _) => Some(PoseCache::fixed(scene, Poses::default())),
             (None, Some(p)) => {
-                let poses = evaluate_with(&scene, &self.session.doc.interact, &p.values, &p.fixed);
+                let mut poses = evaluate_with(&scene, &self.session.doc.interact, &p.values, &p.fixed);
+                if let Some(physics) = p.play.as_ref().and_then(|play| play.physics.as_ref()) {
+                    physics.overlay(&scene, &mut poses);
+                }
                 let mut pose = PoseCache::fixed(scene, poses);
                 if let Some(play) = &p.play {
                     pose.look = play.look.clone();

@@ -101,10 +101,13 @@ impl BlocksCtx<'_> {
             (false, false) => Some("panel.blocks.play_empty"),
             (false, true) => None,
         };
-        if self.core.lit.is_some() {
+        if self.core.lit.is_some() || self.state.prep.is_some() {
             let stop = Button::new(RichText::new(self.tr("panel.blocks.stop")).strong());
             if ui.add(stop).on_hover_text(self.tr("panel.blocks.stop_tip")).clicked() {
                 self.exits.push(BlocksExit::Stop);
+            }
+            if self.state.prep.is_some() {
+                ui.label(RichText::new(self.tr("panel.blocks.preparing")).color(LIGHT_CAD.muted).size(12.0));
             }
         } else {
             let reason = self.core.blocked.or(missing);
@@ -174,7 +177,7 @@ impl BlocksCtx<'_> {
 
     fn escape(&mut self) -> bool {
         let s = &mut *self.state;
-        if s.drag.take().is_some() || s.menu.take().is_some() || s.picking.take().is_some() {
+        if s.prep.take().is_some() || s.drag.take().is_some() || s.menu.take().is_some() || s.picking.take().is_some() {
             return true;
         }
         s.active && s.selected.take().is_some()

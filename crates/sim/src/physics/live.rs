@@ -186,6 +186,30 @@ impl Live {
         self.targets[i] = Some(*world);
     }
 
+    /// 直接放到 `world`，不經過中間；物理停著時移動物件用。
+    pub fn place(&mut self, i: usize, world: &[f64; 16]) {
+        self.carry(i, world);
+        self.targets[i] = None;
+        self.placed[i] = self.step + 1;
+        self.body_mut(i).set_position(pose_m(world).0, true);
+    }
+
+    /// 之後可能會動的固定物件先備好形狀；凹的要拆解，途中才做畫面會停頓。
+    pub fn prepare(&mut self, i: usize) {
+        let shape = self.bodies[i].shape.clone();
+        if shape.mode == ShapeMode::Mesh {
+            // 做不出來時照舊，真的要動時再回報
+            let _ = self.scene.world.shapes.get(&shape.with_mode(ShapeMode::Convex), self.scene.scales[i] * MM);
+        }
+    }
+
+    /// 隱藏的物件不和其他東西相碰，也停在原處。
+    pub fn set_present(&mut self, i: usize, on: bool) {
+        self.body_mut(i).set_enabled(on);
+        self.placed[i] = self.step + 1;
+        self.touching.retain(|(a, b), _| *a != i && *b != Touch::Body(i));
+    }
+
     /// 放開，回到原來的角色；會掉落的物件帶著放開當下的速度。
     pub fn release(&mut self, i: usize) {
         if self.bodies[i].kind == PhysBodyKind::Kinematic {
