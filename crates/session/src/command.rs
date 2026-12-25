@@ -220,6 +220,10 @@ pub enum Command {
     DeleteInteractNode {
         id: String,
     },
+    /// 取代整份互動積木（Blockly 的 JSON 文字），單筆 Undo；空字串或沒有內容的積木清掉。
+    SetInteractLogic {
+        workspace: String,
+    },
     /// 把拖好的姿態寫回模型位置，節點記住新的值，單筆 Undo。
     ApplyInteractPose {
         values: geom::interact::Values,

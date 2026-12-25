@@ -61,6 +61,7 @@ geom = { path = "crates/geom" }
 kernel-api = { path = "crates/kernel-api" }
 drawing123d-engine = { path = "crates/engine" }
 doc = { path = "crates/doc" }
+logic-ast = { path = "crates/logic-ast" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
 automation = { path = "crates/automation" }

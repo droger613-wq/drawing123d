@@ -23,7 +23,7 @@ fn node(id: &str, preset: Preset) -> InteractNode {
 }
 
 fn setup(nodes: Vec<InteractNode>) -> InteractSetup {
-    InteractSetup { nodes }
+    InteractSetup { nodes, ..Default::default() }
 }
 
 fn values(items: &[(&str, usize, f64)]) -> Values {

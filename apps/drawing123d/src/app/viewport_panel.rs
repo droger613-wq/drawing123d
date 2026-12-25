@@ -135,7 +135,8 @@ impl App {
             && self.sketch_session.is_none()
             && self.feature_session.is_none()
             && !self.anim.previewing
-            && !self.interact.busy();
+            && !self.interact.busy()
+            && self.blocks.picking.is_none();
         let base_center = self.gizmo_base_center();
         let gizmo_center = self.gizmo.gizmo_center_with_drag(base_center);
         let g_scale = gizmo_scale(&self.camera, gizmo_center, rect_height);
@@ -211,6 +212,7 @@ impl App {
             || self.shared.armed
             || self.panels.place.is_some()
             || self.interact.draft.is_some()
+            || self.blocks.picking.is_some()
             || matches!(self.arrange, Some(arrange_ctrl::Arrange::Measure(_)))
             || self
                 .sketch_session
@@ -443,7 +445,7 @@ impl App {
     ) {
         self.input.pointer_on_stage = true;
         let cursor = Cursor { x: local_x, y: local_y, w: width, h: height };
-        if self.interact_hover(cursor, ctx.input(|i| i.modifiers.alt)) {
+        if self.blocks_pick_hover(cursor) || self.interact_hover(cursor, ctx.input(|i| i.modifiers.alt)) {
             return;
         }
         let pick_filter = self.effective_pick_filter();
@@ -758,7 +760,7 @@ impl App {
         shift: bool,
     ) {
         let cursor = Cursor { x: local_x, y: local_y, w: width, h: height };
-        if self.interact_click(cursor, ctx.input(|i| i.modifiers.alt)) {
+        if self.blocks_pick_click(cursor) || self.interact_click(cursor, ctx.input(|i| i.modifiers.alt)) {
             return;
         }
         let pick_filter = self.effective_pick_filter();

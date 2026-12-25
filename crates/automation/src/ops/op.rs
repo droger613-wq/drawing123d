@@ -466,6 +466,8 @@ pub enum Op {
         range: Option<[f64; 2]>,
     },
     InteractNodeDelete { id: String },
+    /// 取代整份互動積木：Blockly 的 JSON，物件或文字都可以。
+    InteractLogicSet { workspace: serde_json::Value },
     /// 把物件移到節點自由度的指定值。
     InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },
     Undo {},

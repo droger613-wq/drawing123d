@@ -112,7 +112,7 @@ pub(super) const MENUS: [(&str, &[Item]); 8] = [
         Item::Tray, Sep,
         A(Act::Material), A(Act::ObjectTree), A(Act::PartsLibrary), A(Act::SharedHoles), A(Act::ThreadHoles), Sep,
         Item::Explode, A(Act::Animation),
-        Sub("interact", "tool.cat.interact.label", &[A(Act::InteractNodes), A(Act::InteractTrack)]), A(Act::AiPanel),
+        Sub("interact", "tool.cat.interact.label", &[A(Act::InteractNodes), A(Act::InteractTrack), A(Act::InteractBlocks)]), A(Act::AiPanel),
     ]),
     ("menu.bar.help", &[A(Act::Help), Item::UpdateCheck]),
 ];

@@ -10,6 +10,7 @@ drawing123d-engine = { workspace = true }
 geom = { workspace = true }
 glam = { workspace = true }
 kernel-api = { workspace = true }
+logic-ast = { workspace = true }
 meshfit = { workspace = true }
 nurbs = { workspace = true }
 png = { workspace = true }

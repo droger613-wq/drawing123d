@@ -1,6 +1,7 @@
 //! 檢查積木：缺少的輸入、已刪除的物件、不會執行的積木。
 
 use crate::catalog::{BlockDef, FieldKind, InputKind, Shape, def, inputs_of};
+use crate::edit::fits;
 use crate::foreign::is_placeholder;
 use crate::{Block, Workspace};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,6 +40,21 @@ pub enum IssueKind {
 }
 
 impl IssueKind {
+    /// 給指令列與翻譯用的代碼。
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::NotChosen => "not_chosen",
+            Self::Missing => "missing",
+            Self::FixedAxis => "fixed_axis",
+            Self::BadValue => "bad_value",
+            Self::EmptyInput => "empty_input",
+            Self::WrongType => "wrong_type",
+            Self::Loose => "loose",
+            Self::EmptyEvent => "empty_event",
+        }
+    }
+
     /// 只是提醒，不影響其他積木執行。
     pub fn is_warning(self) -> bool {
         matches!(self, Self::Loose | Self::EmptyEvent)
@@ -107,12 +123,7 @@ impl Checker<'_> {
     /// 積木放的位置對不對。
     fn expect(&mut self, b: &Block, want: InputKind) {
         let Some(d) = def(&b.kind).filter(|_| !is_placeholder(&b.kind)) else { return };
-        let fits = match (d.shape, want) {
-            (Shape::Statement, InputKind::Statement) => true,
-            (Shape::Value(_), InputKind::Statement) | (Shape::Statement | Shape::Event, _) => false,
-            (Shape::Value(have), want) => have == want || have == InputKind::Any || want == InputKind::Any,
-        };
-        if !fits {
+        if !fits(d.shape, want) {
             self.add(b, IssueKind::WrongType, "");
         }
     }
@@ -121,7 +132,7 @@ impl Checker<'_> {
         for f in &d.fields {
             let text = b.text(&f.name);
             let kind = match &f.kind {
-                FieldKind::Number { min } => match b.number(&f.name) {
+                FieldKind::Number { min, .. } => match b.number(&f.name) {
                     Some(v) if min.is_none_or(|m| v >= m) => None,
                     _ => Some(IssueKind::BadValue),
                 },

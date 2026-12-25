@@ -90,6 +90,7 @@ impl eframe::App for App {
         self.frames_tick(&ctx);
         self.anim_tick(&ctx);
         self.interact_tick();
+        self.blocks_marks();
         self.validate_picked_hole();
         self.validate_hole_state();
         self.validate_shared_hole_state();
@@ -104,6 +105,7 @@ impl eframe::App for App {
             && self.anim_output.frames_job.is_none()
             && self.anim_output.frames_dialog.is_none()
             && !self.interact_escape(&ctx)
+            && !self.blocks_keys(&ctx)
         {
             self.handle_shortcuts(&ctx);
         }
@@ -151,6 +153,7 @@ impl eframe::App for App {
         self.anim_timeline_panel_ui(ui);
         // 動畫工具列在時間軸之後加入，才會疊在時間軸正上方
         self.anim_bar_ui(ui);
+        self.blocks_panel_ui(ui);
         // 左右停靠面板要在 CentralPanel 之前加入，視口才會讓出位置
         if arch {
             self.arch_toolbar_ui(ui);

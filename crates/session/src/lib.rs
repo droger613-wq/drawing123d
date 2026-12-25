@@ -362,6 +362,7 @@ fn is_interact_command(cmd: &Command) -> bool {
         cmd,
         Command::UpsertInteractNode { .. } |
         Command::DeleteInteractNode { .. } |
+        Command::SetInteractLogic { .. } |
         Command::ApplyInteractPose { .. }
     )
 }

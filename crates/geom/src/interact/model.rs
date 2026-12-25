@@ -154,11 +154,15 @@ impl InteractNode {
 pub struct InteractSetup {
     #[serde(default)]
     pub nodes: Vec<InteractNode>,
+    /// 互動積木，Blockly 的 JSON 文字；沒有積木時是空字串。
+    /// 存成文字是因為積木接長後巢狀層數會超過一般 JSON 讀取的上限。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub logic: String,
 }
 
 impl InteractSetup {
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty()
+        self.nodes.is_empty() && self.logic.is_empty()
     }
 
     pub fn node(&self, id: &str) -> Option<&InteractNode> {

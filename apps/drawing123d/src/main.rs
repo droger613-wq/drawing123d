@@ -9,6 +9,7 @@ mod anim_export_ui;
 mod anim_frames;
 mod arrange_ctrl;
 mod assembly_ctrl;
+mod blocks;
 mod chrome;
 mod core_msg;
 #[cfg(not(target_arch = "wasm32"))]

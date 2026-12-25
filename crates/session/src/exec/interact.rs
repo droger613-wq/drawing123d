@@ -7,6 +7,7 @@ impl Session {
         match cmd {
             Command::UpsertInteractNode { node } => self.interact_upsert(node),
             Command::DeleteInteractNode { id } => self.interact_delete(&id),
+            Command::SetInteractLogic { workspace } => self.interact_logic(&workspace),
             Command::ApplyInteractPose { values } => self.interact_apply(&values),
             _ => unreachable!("exec_interact 只接受分派給它的指令"),
         }
@@ -31,6 +32,16 @@ impl Session {
         self.history.push(&prev);
         self.dirty = true;
         Ok("已刪除節點".into())
+    }
+
+    fn interact_logic(&mut self, workspace: &str) -> Result<String, String> {
+        let prev = self.doc.to_data();
+        if !self.doc.set_interact_logic(workspace)? {
+            return Ok("積木沒有變更".into());
+        }
+        self.history.push(&prev);
+        self.dirty = true;
+        Ok("已更新互動積木".into())
     }
 
     fn interact_apply(&mut self, values: &Values) -> Result<String, String> {

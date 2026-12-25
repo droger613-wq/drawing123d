@@ -34,6 +34,9 @@ impl App {
         if let Some(h) = self.input.drag_status(self.i18n()) {
             return h;
         }
+        if self.blocks.picking.is_some() {
+            return self.tr("panel.blocks.pick_hint").into();
+        }
         if let Some(key) = self.interact.hint_key() {
             return self.tr(key).into();
         }

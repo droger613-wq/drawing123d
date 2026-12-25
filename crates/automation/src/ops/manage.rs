@@ -1,7 +1,7 @@
 //! 把每個 `Op` 對應到 `session::Command`。檢查失敗在這裡回傳 `ApiError`，不會進到文件。
 
 use super::{
-    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, interact, is_hex_color, modeling, section, require_any,
+    anim, assembly, combine, create, check_param_keys, extra, feature, freeform, holes, import, interact, is_hex_color, logic, modeling, section, require_any,
     require_top, run_checked, shared_holes, sketch, Op,
 };
 use crate::{ApiError, Code, Kernel, Paths};
@@ -131,7 +131,8 @@ fn is_anim_a_op(op: &Op) -> bool {
 fn is_interact_op(op: &Op) -> bool {
     matches!(
         op,
-        Op::InteractNodeSet { .. } | Op::InteractTrackSet { .. } | Op::InteractNodeDelete { .. } | Op::InteractPoseApply { .. }
+        Op::InteractNodeSet { .. } | Op::InteractTrackSet { .. } | Op::InteractNodeDelete { .. } |
+        Op::InteractPoseApply { .. } | Op::InteractLogicSet { .. }
     )
 }
 
@@ -156,6 +157,7 @@ fn apply_interact(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result
             },
         ),
         Op::InteractNodeDelete { id } => Ok(Command::DeleteInteractNode { id: id.clone() }),
+        Op::InteractLogicSet { workspace } => Ok(logic::logic_set(workspace)),
         Op::InteractPoseApply { id, values } => interact::pose_apply(&session.doc, id, values),
         _ => unreachable!("apply predicate 與 arm 清單不一致"),
     };
