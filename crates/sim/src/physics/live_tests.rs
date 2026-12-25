@@ -146,3 +146,22 @@ fn putting_a_body_back_on_the_ground_is_not_a_hit() {
     l.put_back(0);
     assert_eq!(run(&mut l, 0.5), []);
 }
+
+#[test]
+fn passing_close_by_is_not_a_hit() {
+    // 引擎會先把 20 mm 內的列成接觸：放在薄板上、從旁邊 10 mm 掠過都不算
+    let mut plate = fixed(translate(0.0, 0.0, 5.0));
+    plate.world = (glam::DMat4::from_translation(DVec3::new(0.0, 0.0, 5.0)) * glam::DMat4::from_scale(DVec3::new(4.0, 4.0, 0.1))).to_cols_array();
+    let mut l = live(vec![plate, dynamic_cube(translate(0.0, 0.0, 160.0))]);
+    assert_eq!(run(&mut l, 1.5), [(0, Touch::Body(1))]);
+    assert!(l.touching(1, Touch::Body(0)) && !l.touching(1, Touch::Ground));
+
+    let mut l = live(vec![fixed(translate(-300.0, 110.0, 200.0)), fixed(translate(0.0, 0.0, 200.0))]);
+    let hits: Vec<_> = (1..=60)
+        .flat_map(|k| {
+            l.carry(0, &translate(-300.0 + 10.0 * k as f64, 110.0, 200.0));
+            l.advance(FRAME)
+        })
+        .collect();
+    assert_eq!(hits, []);
+}
