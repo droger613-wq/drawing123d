@@ -136,11 +136,14 @@ fn hidden_objects_do_not_block() {
     w.hidden.insert(w.plate.clone());
     w.drop_ball();
     w.run(60);
-    for k in 1..=30 {
-        w.slide(4.0 * k as f64);
+    let rest = w.at(&ball);
+    for k in 1..=15 {
+        w.slide(8.0 * k as f64);
         w.step(&[]);
     }
-    assert!(w.at(&ball)[0].abs() < 1.0);
+    let now = w.at(&ball);
+    assert!((0..3).all(|k| (now[k] - rest[k]).abs() < 1.0), "{rest:?} {now:?}");
+    assert!((w.at(&w.plate)[0] - 60.0).abs() < 1e-6, "隱藏的也跟著節點走 {:?}", w.at(&w.plate));
     let velocity = Physics::Velocity { object: ball.clone(), axis: 0, value: 200.0 };
     w.step(&[velocity, Physics::Gravity { percent: 0.0 }]);
     assert!(w.at(&ball)[0] > 1.0);

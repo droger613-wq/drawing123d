@@ -159,7 +159,8 @@ impl PlayPhysics {
         });
         carry.still = 0.0;
         let to = math::mul(&b.driven, &carry.offset);
-        if self.running { self.live.carry(i, &to) } else { self.live.place(i, &to) }
+        // 隱藏中的直接放過去，重新顯示時才不會從舊位置一路撞過來
+        if self.running && !self.bodies[i].hidden { self.live.carry(i, &to) } else { self.live.place(i, &to) }
     }
 
     fn command(&mut self, c: &Physics) {
