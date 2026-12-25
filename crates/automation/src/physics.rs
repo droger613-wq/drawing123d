@@ -40,8 +40,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod handoff;
+mod live;
 mod takeover;
 use handoff::{HandoffInfo, apply_handoff, posed_map};
+pub use live::{LiveDoc, live_doc};
 pub use takeover::Takeover;
 
 #[derive(Clone, Default)]
@@ -334,14 +336,7 @@ pub fn simulate_doc<K: GeometryKernel>(
 
     let joints = build_joints(&setup, &metas)?;
 
-    let settings = PhysSettings {
-        gravity_mm_s2: setup.gravity,
-        duration: setup.duration,
-        dt: setup.dt,
-        sample_dt: 1.0 / setup.sample_fps,
-        ground_height_mm: setup.ground_enabled.then_some(setup.ground_height),
-    };
-    let result = simulate(&bodies, &joints, &settings, opts.control.as_deref())
+    let result = simulate(&bodies, &joints, &sim_settings(&setup), opts.control.as_deref())
         .map_err(|e| ApiError::new(Code::Usage, e).with_field("setup"))?;
 
     // 碰撞後動態沒被碰到時明確提醒，免得使用者以為功能壞了。
@@ -374,6 +369,16 @@ pub fn simulate_doc<K: GeometryKernel>(
         setup,
         takeover,
     })
+}
+
+fn sim_settings(setup: &PhysicsSetup) -> PhysSettings {
+    PhysSettings {
+        gravity_mm_s2: setup.gravity,
+        duration: setup.duration,
+        dt: setup.dt,
+        sample_dt: 1.0 / setup.sample_fps,
+        ground_height_mm: setup.ground_enabled.then_some(setup.ground_height),
+    }
 }
 
 fn validate_setup(

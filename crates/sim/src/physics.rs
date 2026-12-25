@@ -25,6 +25,9 @@ use rapier3d_f64::pipeline::PhysicsPipeline;
 use rapier3d_f64::prelude::SoftBodySet;
 use std::sync::atomic::Ordering;
 
+mod live;
+pub use live::{Live, Touch};
+
 /// 引擎版本字串（記錄進設定與報告，重跑比對用）。
 pub const ENGINE_VERSION: &str = "rapier3d-f64 0.36.1";
 
@@ -224,42 +227,13 @@ pub fn simulate(
     ctl: Option<&Control>,
 ) -> Result<PhysResult, String> {
     let (steps, sample_every) = validate_settings(bodies, settings)?;
-    let bounce_dirs = normalized_bounce_dirs(bodies)?;
-    let mut world = SimWorld::new();
-    let mut handles = Vec::with_capacity(bodies.len());
-    let mut colliders = Vec::with_capacity(bodies.len());
-    let mut scales = Vec::with_capacity(bodies.len());
-    for (i, b) in bodies.iter().enumerate() {
-        let (handle, collider, scale) = world.add_body(i, b)?;
-        handles.push(handle);
-        colliders.push(collider);
-        scales.push(scale);
-    }
-    // 關節（建立順序照輸入，重跑一致）。
-    for (ji, j) in joints.iter().enumerate() {
-        world.add_joint(ji, j, bodies, &handles)?;
-    }
-    // 地面最後建立：不佔物件索引，取樣／報告只含使用者物件。
-    let ground = settings
-        .ground_height_mm
-        .map(|z| world.add_ground(z));
-    let (times, poses, done_steps, woke, cancelled) = world.run(
-        bodies,
-        &handles,
-        &colliders,
-        ground,
-        &scales,
-        &bounce_dirs,
-        settings,
-        steps,
-        sample_every,
-        ctl,
-    );
+    let mut scene = Scene::build(bodies, joints, settings.ground_height_mm)?;
+    let (times, poses, done_steps, cancelled) = scene.run(bodies, settings, steps, sample_every, ctl);
     Ok(PhysResult {
         times,
         poses,
         steps: done_steps,
-        woke,
+        woke: scene.awake,
         cancelled,
         engine: ENGINE_VERSION,
     })
@@ -791,22 +765,94 @@ impl SimWorld {
         was.copy_from_slice(&now);
         hits
     }
+}
+
+/// 建好的場景與步進中的狀態；整段模擬與邊跑邊算（`live.rs`）共用。
+struct Scene {
+    world: SimWorld,
+    handles: Vec<RigidBodyHandle>,
+    colliders: Vec<ColliderHandle>,
+    scales: Vec<DVec3>,
+    bounce_dirs: Vec<Option<Vector>>,
+    ground: Option<ColliderHandle>,
+    /// 碰撞後動態物件是否已被喚醒。
+    awake: Vec<bool>,
+    /// 上一步是否接觸地面（撞地改向只認新接觸，見 ground_hits）。
+    ground_contact: Vec<bool>,
+}
+
+impl Scene {
+    fn build(bodies: &[PhysBody], joints: &[PhysJoint], ground_mm: Option<f64>) -> Result<Self, String> {
+        let mut out = Self {
+            world: SimWorld::new(),
+            handles: Vec::with_capacity(bodies.len()),
+            colliders: Vec::with_capacity(bodies.len()),
+            scales: Vec::with_capacity(bodies.len()),
+            bounce_dirs: normalized_bounce_dirs(bodies)?,
+            ground: None,
+            awake: vec![false; bodies.len()],
+            ground_contact: vec![false; bodies.len()],
+        };
+        for (i, b) in bodies.iter().enumerate() {
+            let (handle, collider, scale) = out.world.add_body(i, b)?;
+            out.handles.push(handle);
+            out.colliders.push(collider);
+            out.scales.push(scale);
+        }
+        // 關節（建立順序照輸入，重跑一致）。
+        for (ji, j) in joints.iter().enumerate() {
+            out.world.add_joint(ji, j, bodies, &out.handles)?;
+        }
+        // 地面最後建立：不佔物件索引，取樣／報告只含使用者物件。
+        out.ground = ground_mm.map(|z| out.world.add_ground(z));
+        Ok(out)
+    }
+
+    /// 走一步。運動學物件的下一步姿態由呼叫端先給。
+    fn tick(&mut self, bodies: &[PhysBody], gravity: Vector, params: &IntegrationParameters) {
+        let Self { world, handles, colliders, bounce_dirs, ground, awake, ground_contact, .. } = self;
+        // 自訂反彈方向：先記步進前速度，步進後比對沿方向分量的正負號。
+        let prev_vel: Vec<Option<Vector>> = bounce_dirs
+            .iter()
+            .enumerate()
+            .map(|(i, d)| d.map(|_| world.rb_set[handles[i]].linvel()))
+            .collect();
+        world.step(gravity, params);
+        // 反彈方向在喚醒／撞地這一步生效（0.39.1）：喚醒者以目前
+        // 速度大小為撞擊速度；撞地者要步進前有明顯向下速度才算
+        // 撞地（靜置被地面頂起、滾動接觸不發射），撞擊速度用
+        // 步進前速度。本步已喚醒者不重複觸發撞地改向。
+        let woke_now = world.wake_contacts(bodies, handles, colliders, awake);
+        for (i, woke) in woke_now.iter().enumerate() {
+            if *woke {
+                let v = world.rb_set[handles[i]].linvel();
+                let impact = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+                world.apply_bounce_launch(i, bodies, handles, bounce_dirs, impact);
+            }
+        }
+        let hits = world.ground_hits(colliders, *ground, ground_contact);
+        for (i, hit) in hits.iter().enumerate() {
+            if *hit
+                && !woke_now[i]
+                && let Some(prev) = prev_vel[i]
+                && prev.z < -0.05
+            {
+                let impact = (prev.x * prev.x + prev.y * prev.y + prev.z * prev.z).sqrt();
+                world.apply_bounce_launch(i, bodies, handles, bounce_dirs, impact);
+            }
+        }
+        world.redirect_bounces(handles, bounce_dirs, &prev_vel, gravity);
+    }
 
     /// 固定步長步進＋取樣；取消時回已取樣的部分結果。
-    #[allow(clippy::too_many_arguments)]
     fn run(
         &mut self,
         bodies: &[PhysBody],
-        handles: &[RigidBodyHandle],
-        colliders: &[ColliderHandle],
-        ground: Option<ColliderHandle>,
-        scales: &[DVec3],
-        bounce_dirs: &[Option<Vector>],
         settings: &PhysSettings,
         steps: usize,
         sample_every: usize,
         ctl: Option<&Control>,
-    ) -> (Vec<f64>, Vec<Vec<[f64; 16]>>, usize, Vec<bool>, bool) {
+    ) -> (Vec<f64>, Vec<Vec<[f64; 16]>>, usize, bool) {
         let gravity = vec_m(settings.gravity_mm_s2);
         let params = IntegrationParameters {
             dt: settings.dt,
@@ -817,12 +863,9 @@ impl SimWorld {
             ctl.done.store(0, Ordering::Relaxed);
         }
         let mut times = vec![0.0];
-        let mut poses = vec![sample_poses(&self.rb_set, handles, scales)];
+        let mut poses = vec![sample_poses(&self.world.rb_set, &self.handles, &self.scales)];
         let mut cancelled = false;
         let mut done_steps = 0usize;
-        let mut awake = vec![false; bodies.len()];
-        // 上一步是否接觸地面（撞地改向只認新接觸，見 ground_hits）。
-        let mut ground_contact = vec![false; bodies.len()];
         for step in 1..=steps {
             if ctl.is_some_and(|c| c.cancelled()) {
                 cancelled = true;
@@ -833,51 +876,20 @@ impl SimWorld {
             for (i, b) in bodies.iter().enumerate() {
                 if b.kind == PhysBodyKind::Kinematic {
                     let pose = track_pose(&b.kinematic_track, t_next, &b.world);
-                    self.rb_set[handles[i]].set_next_kinematic_position(pose);
+                    self.world.rb_set[self.handles[i]].set_next_kinematic_position(pose);
                 }
             }
-            // 自訂反彈方向：先記步進前速度，步進後比對沿方向分量的正負號。
-            let prev_vel: Vec<Option<Vector>> = bounce_dirs
-                .iter()
-                .enumerate()
-                .map(|(i, d)| d.map(|_| self.rb_set[handles[i]].linvel()))
-                .collect();
-            self.step(gravity, &params);
-            // 反彈方向在喚醒／撞地這一步生效（0.39.1）：喚醒者以目前
-            // 速度大小為撞擊速度；撞地者要步進前有明顯向下速度才算
-            // 撞地（靜置被地面頂起、滾動接觸不發射），撞擊速度用
-            // 步進前速度。本步已喚醒者不重複觸發撞地改向。
-            let woke_now = self.wake_contacts(bodies, handles, colliders, &mut awake);
-            for (i, woke) in woke_now.iter().enumerate() {
-                if *woke {
-                    let v = self.rb_set[handles[i]].linvel();
-                    let impact = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
-                    self.apply_bounce_launch(i, bodies, handles, bounce_dirs, impact);
-                }
-            }
-            let hits = self.ground_hits(colliders, ground, &mut ground_contact);
-            for (i, hit) in hits.iter().enumerate() {
-                if *hit
-                    && !woke_now[i]
-                    && let Some(prev) = prev_vel[i]
-                    && prev.z < -0.05
-                {
-                    let impact =
-                        (prev.x * prev.x + prev.y * prev.y + prev.z * prev.z).sqrt();
-                    self.apply_bounce_launch(i, bodies, handles, bounce_dirs, impact);
-                }
-            }
-            self.redirect_bounces(handles, bounce_dirs, &prev_vel, gravity);
+            self.tick(bodies, gravity, &params);
             done_steps = step;
             if let Some(ctl) = ctl {
                 ctl.done.store(step, Ordering::Relaxed);
             }
             if step % sample_every == 0 || step == steps {
                 times.push(t_next);
-                poses.push(sample_poses(&self.rb_set, handles, scales));
+                poses.push(sample_poses(&self.world.rb_set, &self.handles, &self.scales));
             }
         }
-        (times, poses, done_steps, awake, cancelled)
+        (times, poses, done_steps, cancelled)
     }
 }
 
@@ -912,7 +924,7 @@ mod tests {
     use super::*;
     use crate::ShapeMode;
 
-    fn cube(size: f64) -> MeshShape {
+    pub(super) fn cube(size: f64) -> MeshShape {
         let h = size / 2.0;
         let mut positions = Vec::new();
         for z in [-h, h] {
@@ -942,11 +954,11 @@ mod tests {
         }
     }
 
-    fn translate(x: f64, y: f64, z: f64) -> [f64; 16] {
+    pub(super) fn translate(x: f64, y: f64, z: f64) -> [f64; 16] {
         DMat4::from_translation(DVec3::new(x, y, z)).to_cols_array()
     }
 
-    fn dynamic_cube(at: [f64; 16]) -> PhysBody {
+    pub(super) fn dynamic_cube(at: [f64; 16]) -> PhysBody {
         let mut b = PhysBody::new(cube(100.0), at, PhysBodyKind::Dynamic);
         b.density = Some(1000.0);
         b.volume_mm3 = Some(1_000_000.0);
@@ -1128,7 +1140,7 @@ mod tests {
         assert!(err.contains("反彈方向"), "{err}");
     }
 
-    fn wake_cube(at: [f64; 16]) -> PhysBody {
+    pub(super) fn wake_cube(at: [f64; 16]) -> PhysBody {
         let mut b = PhysBody::new(cube(100.0), at, PhysBodyKind::WakeOnHit);
         b.density = Some(1000.0);
         b.volume_mm3 = Some(1_000_000.0);
