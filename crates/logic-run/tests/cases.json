@@ -2946,5 +2946,133 @@
     }
    }
   ]
+ },
+ {
+  "name": "計數迴圈、跳過、跳出、餘數、取整數、相接",
+  "setup": {
+   "code": [
+    "d123.variables({\"var1\": \"分數\", \"var2\": \"總和\"});",
+    "d123.on(\"start\", { block: \"e1\", again: \"ignore\" }, function* (run) {",
+    "  run.step(\"s1\");",
+    "  for (const _ of run.count(\"var1\", 1, 10, 2)) {",
+    "    run.step(\"s2\");",
+    "    if ((run.getVar(\"var1\") % 3) == 0) {",
+    "      run.step(\"f1\");",
+    "      yield* run.turn();",
+    "      continue;",
+    "    }",
+    "    run.step(\"s3\");",
+    "    if (run.getVar(\"var1\") > 6) {",
+    "      run.step(\"f2\");",
+    "      break;",
+    "    }",
+    "    run.step(\"s4\");",
+    "    run.addVar(\"var2\", run.getVar(\"var1\"));",
+    "    yield* run.turn();",
+    "  }",
+    "  run.step(\"s5\");",
+    "  while (true) {",
+    "    run.step(\"s6\");",
+    "    run.addVar(\"var2\", run.randomInt(1, 1));",
+    "    run.step(\"s7\");",
+    "    if (!(run.getVar(\"var2\") < 9)) {",
+    "      run.step(\"f3\");",
+    "      break;",
+    "    }",
+    "    yield* run.frame();",
+    "  }",
+    "  run.step(\"s8\");",
+    "  run.showText(run.join(\"總和 \", Math.ceil(run.constrain(run.getVar(\"var2\") / 4, 0, 100)), Math.floor(2.5)));",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "repeat": 1,
+    "want": {
+     "text": "",
+     "active": [
+      "s7"
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "repeat": 5,
+    "want": {
+     "text": "總和 32",
+     "active": [],
+     "errors": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "計數倒數、小數間隔、間隔 0；限制範圍與壞數值",
+  "setup": {
+   "code": [
+    "d123.variables({\"i\":\"i\",\"t\":\"t\"});",
+    "d123.on(\"start\", { block: \"e\", again: \"ignore\" }, function* (run) {",
+    "run.setVar(\"t\", \"\");",
+    "for (const _ of run.count(\"i\", 3, 1, 1)) run.setVar(\"t\", run.join(run.getVar(\"t\"), run.getVar(\"i\"), \",\"));",
+    "for (const _ of run.count(\"i\", 0, 0.3, 0.1)) run.setVar(\"t\", run.join(run.getVar(\"t\"), run.getVar(\"i\"), \",\"));",
+    "for (const _ of run.count(\"i\", 1, 2, 0)) run.setVar(\"t\", run.join(run.getVar(\"t\"), run.getVar(\"i\"), \",\"));",
+    "let ok = true;",
+    "for (let i = 0; i < 200; i++) { const v = run.randomInt(6, 1); ok = ok && v >= 1 && v <= 6 && v % 1 == 0; }",
+    "run.showText(run.join(run.getVar(\"t\"), run.constrain(-5, 0, 10), run.constrain(\"x\", 2, 10), run.constrain(50, 0, 10), Math.round(2.5), Math.round(-2.5), ok, 1.23456));",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "repeat": 1,
+    "want": {
+     "text": "3,2,1,0,0.1,0.2,0.3,1,2,02103-2true1.23",
+     "errors": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "一直跳到下一圈也不會卡住",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", { block: \"e\", again: \"ignore\" }, function* (run) {",
+    "while (true) {",
+    "run.step(\"a\");",
+    "yield* run.frame();",
+    "continue;",
+    "}",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "repeat": 3,
+    "want": {
+     "active": [
+      "a"
+     ],
+     "errors": []
+    }
+   }
+  ]
  }
 ]

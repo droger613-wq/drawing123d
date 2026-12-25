@@ -34,6 +34,9 @@ export function createRuntime(setup) {
 
   const number = (v, other) => (Number.isFinite(Number(v)) ? Number(v) : other);
 
+  /// 顯示用的文字；小數最多兩位。
+  const shown = (v) => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : String(v));
+
   function clamp(id, axis, v) {
     const dof = nodes[id].dofs[axis];
     if (dof.kind === 'fixed') return nodes[id].value[axis];
@@ -93,6 +96,13 @@ export function createRuntime(setup) {
         yield;
         run.clock = now;
       },
+      /// 計數迴圈：變數從 `from` 到 `to`（含），方向自動判斷。間隔 0 會停不下來，當作 1。
+      *count(id, from, to, by) {
+        const [first, last] = [number(from, 0), number(to, 0)];
+        const gap = Math.abs(number(by, 1)) || 1;
+        const sign = first <= last ? 1 : -1;
+        for (vars[id] = first; (number(vars[id], NaN) - last) * sign <= EPS; vars[id] = Number(vars[id]) + gap * sign) yield;
+      },
       *wait(secs) {
         yield* until(run, run.clock + Math.max(number(secs, 0), 0));
       },
@@ -133,7 +143,7 @@ export function createRuntime(setup) {
       setColor: (id, color) => put(look.color, id, color),
       setDrag: (id, on) => put(look.drag, id, on),
       showText(v) {
-        text = typeof v === 'number' ? String(Math.round(v * 100) / 100) : String(v);
+        text = shown(v);
       },
       broadcast: (message) => {
         messages.push(message);
@@ -145,6 +155,13 @@ export function createRuntime(setup) {
       addVar(id, v) {
         vars[id] = number(vars[id], 0) + number(v, 0);
       },
+      /// 整數，兩端都會出現。
+      randomInt(a, b) {
+        const [low, high] = [number(a, 0), number(b, 0)].sort((x, y) => x - y);
+        return Math.floor(Math.random() * (high - low + 1) + low);
+      },
+      constrain: (v, low, high) => Math.min(Math.max(number(v, 0), number(low, 0)), number(high, 0)),
+      join: (...parts) => parts.map(shown).join(''),
       nodeValue: (id, axis) => (values[id] ? values[id][AXIS[axis]] : 0),
     };
     return run;

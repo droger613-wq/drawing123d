@@ -158,3 +158,38 @@ fn removed_branches_leave_their_blocks_beside() {
     ws.find_mut(&own).unwrap().set_enabled(false);
     assert!(Workspace::from_json(&ws.to_json()).unwrap().find(&own).unwrap().disabled());
 }
+
+#[test]
+fn nothing_goes_below_a_block_that_leaves_the_loop() {
+    let mut ws = Workspace::default();
+    let mut id = ws.fresh_ids();
+    let mut new = |kind: &str| Block::create(kind, &mut id).unwrap();
+    let (repeat, home, wait, leave) = (new("controls_repeat_ext"), new("d123_go_home"), new("d123_wait"), new("controls_flow_statements"));
+    let [r, h, w, l] = [&repeat, &home, &wait, &leave].map(|b| b.id.clone());
+    ws.place(vec![repeat], &Place::Free { x: 0.0, y: 0.0 }).unwrap();
+    ws.place(vec![home, wait], &into(&r, "DO")).unwrap();
+    // 插在中間時，下面的移到旁邊
+    ws.place(vec![leave], &Place::After(h.clone())).unwrap();
+    assert_eq!(ids(ws.find(&r).unwrap().input("DO")), [h.as_str(), l.as_str()]);
+    assert_eq!(ids(&ws.stacks[1]), [w.as_str()]);
+    assert_eq!(position(ws.stacks[1].first()), Some((40.0, 40.0)));
+    let wait = ws.take(&w, false);
+    assert!(ws.place(wait, &Place::After(l)).is_err());
+}
+
+#[test]
+fn joined_parts_can_be_added_and_removed() {
+    let mut ws = Workspace::default();
+    let mut id = ws.fresh_ids();
+    let join = Block::create("text_join", &mut id).unwrap();
+    let number = Block::create("math_number", &mut id).unwrap();
+    let own = join.id.clone();
+    ws.place(vec![join], &Place::Free { x: 0.0, y: 0.0 }).unwrap();
+    ws.set_items(&own, 3);
+    let b = ws.find(&own).unwrap();
+    assert_eq!((b.item_count(), b.input("ADD2")[0].kind.as_str()), (3, "text"));
+    ws.place(vec![number], &into(&own, "ADD2")).unwrap();
+    ws.set_items(&own, 2);
+    assert_eq!((ws.find(&own).unwrap().item_count(), ws.stacks.len()), (2, 2));
+    assert_eq!(Workspace::from_json(&ws.to_json()).unwrap().stacks, ws.stacks);
+}

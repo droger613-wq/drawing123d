@@ -36,7 +36,7 @@ pub fn generate(ws: &Workspace) -> String {
             "d123.on(\"{event}\", {{ block: {}, again: \"{again}\"{options} }}, function* (run) {{",
             quote(&first.id)
         );
-        statements(&mut out, rest, 1);
+        statements(&mut out, rest, 1, None);
         out.push_str("});\n");
     }
     out
@@ -60,14 +60,15 @@ fn event(b: &Block) -> Option<(&'static str, String)> {
     })
 }
 
-fn statements(out: &mut String, stack: &[Block], depth: usize) {
+/// `again` 是外面那層迴圈每圈結尾要做的事；不在迴圈裡是 `None`。
+fn statements(out: &mut String, stack: &[Block], depth: usize, again: Option<&str>) {
     for b in stack.iter().filter(|b| !b.disabled()) {
         let pad = "  ".repeat(depth);
         let _ = writeln!(out, "{pad}run.step({});", quote(&b.id));
         if !is_statement(&b.kind) {
             let _ = writeln!(out, "{pad}run.unsupported({});", quote(&b.id));
         } else if b.kind.starts_with("controls_") {
-            control(out, b, depth, &pad);
+            control(out, b, depth, again);
         } else {
             let _ = writeln!(out, "{pad}{};", call(b));
         }
@@ -96,7 +97,8 @@ fn call(b: &Block) -> String {
     }
 }
 
-fn control(out: &mut String, b: &Block, depth: usize, pad: &str) {
+fn control(out: &mut String, b: &Block, depth: usize, again: Option<&str>) {
+    let pad = "  ".repeat(depth);
     let line = |out: &mut String, text: &str| {
         let _ = writeln!(out, "{pad}{text}");
     };
@@ -106,36 +108,54 @@ fn control(out: &mut String, b: &Block, depth: usize, pad: &str) {
             // 巢狀迴圈各有自己的範圍，變數名稱相同也不會混在一起
             let times = value(b, "TIMES", "0").0;
             line(out, &format!("for (let i = 0, n = {times}; i < n; i++) {{"));
-            statements(out, b.input("DO"), depth + 1);
-            line(out, "  yield* run.turn();");
-            line(out, "}");
+            repeated(out, b, depth, "yield* run.turn();");
         }
+        "controls_for" => {
+            let number = |name: &str| value(b, name, "0").0;
+            let (from, to, by) = (number("FROM"), number("TO"), value(b, "BY", "1").0);
+            line(out, &format!("for (const _ of run.count({}, {from}, {to}, {by})) {{", field(b, "VAR")));
+            repeated(out, b, depth, "yield* run.turn();");
+        }
+        "controls_flow_statements" => match again {
+            // 跳到下一圈前也要讓出畫面，否則迴圈可能停不下來
+            Some(again) if b.text("FLOW") == "CONTINUE" => {
+                line(out, again);
+                line(out, "continue;");
+            }
+            Some(_) => line(out, "break;"),
+            None => line(out, &format!("run.unsupported({});", quote(&b.id))),
+        },
         "controls_whileUntil" => {
             let test = bool_of("BOOL").0;
             let test = if b.text("MODE") == "UNTIL" { format!("!({test})") } else { test };
             line(out, &format!("while ({test}) {{"));
-            statements(out, b.input("DO"), depth + 1);
-            line(out, "  yield* run.frame();");
-            line(out, "}");
+            repeated(out, b, depth, "yield* run.frame();");
         }
         _ => {
             line(out, &format!("if ({}) {{", bool_of("IF0").0));
-            statements(out, b.input("DO0"), depth + 1);
+            statements(out, b.input("DO0"), depth + 1, again);
             // 空的分支不會存進檔案，要看積木有幾個分支，不能看有哪些輸入
             let branches = def(&b.kind).map_or(1, |d| {
                 inputs_of(b, d).iter().filter(|i| i.name.starts_with("IF")).count()
             });
             for i in 1..branches {
                 line(out, &format!("}} else if ({}) {{", bool_of(&format!("IF{i}")).0));
-                statements(out, b.input(&format!("DO{i}")), depth + 1);
+                statements(out, b.input(&format!("DO{i}")), depth + 1, again);
             }
             if !b.input("ELSE").is_empty() {
                 line(out, "} else {");
-                statements(out, b.input("ELSE"), depth + 1);
+                statements(out, b.input("ELSE"), depth + 1, again);
             }
             line(out, "}");
         }
     }
+}
+
+/// 迴圈裡的積木與結尾。
+fn repeated(out: &mut String, b: &Block, depth: usize, again: &str) {
+    let pad = "  ".repeat(depth);
+    statements(out, b.input("DO"), depth + 1, Some(again));
+    let _ = writeln!(out, "{pad}  {again}\n{pad}}}");
 }
 
 /// 輸入的算式，以及放進別的算式時需不需要括號。
@@ -146,6 +166,7 @@ fn value(b: &Block, name: &str, default: &str) -> (String, bool) {
         if compound { format!("({text})") } else { text }
     };
     let pair = |op: &str, default: &str| (format!("{} {op} {}", side("A", default), side("B", default)), true);
+    let v = |name: &str| value(x, name, "0").0;
     match x.kind.as_str() {
         "math_number" => (x.number("NUM").unwrap_or(0.0).to_string(), false),
         "text" => (field(x, "TEXT"), false),
@@ -155,9 +176,27 @@ fn value(b: &Block, name: &str, default: &str) -> (String, bool) {
             "MINUS" => pair("-", "0"),
             "MULTIPLY" => pair("*", "0"),
             "DIVIDE" => pair("/", "0"),
-            "POWER" => (format!("Math.pow({}, {})", value(x, "A", "0").0, value(x, "B", "0").0), false),
+            "POWER" => (format!("Math.pow({}, {})", v("A"), v("B")), false),
             _ => pair("+", "0"),
         },
+        "math_modulo" => (format!("{} % {}", side("DIVIDEND", "0"), side("DIVISOR", "0")), true),
+        "math_round" => {
+            let how = match x.text("OP") {
+                "ROUNDUP" => "ceil",
+                "ROUNDDOWN" => "floor",
+                _ => "round",
+            };
+            (format!("Math.{how}({})", v("NUM")), false)
+        }
+        "math_constrain" => (format!("run.constrain({}, {}, {})", v("VALUE"), v("LOW"), v("HIGH")), false),
+        "math_random_int" => (format!("run.randomInt({}, {})", v("FROM"), v("TO")), false),
+        "text_join" => {
+            let inputs = def(&x.kind).map(|d| inputs_of(x, d)).unwrap_or_default();
+            let parts: Vec<String> = inputs.iter().map(|i| value(x, &i.name, "\"\"").0).collect();
+            (format!("run.join({})", parts.join(", ")), false)
+        }
+        "logic_boolean" => ((x.text("BOOL") == "TRUE").to_string(), false),
+        "logic_negate" => (format!("!{}", side("BOOL", "false")), false),
         "logic_compare" => pair(
             match x.text("OP") {
                 "NEQ" => "!=",

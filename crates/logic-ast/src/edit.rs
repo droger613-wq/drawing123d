@@ -40,18 +40,21 @@ impl Block {
                 _ => out.set_text(&f.name, ""),
             }
         }
-        for i in &d.inputs {
+        if kind == "text_join" {
+            out.set_item_count(2);
+        }
+        for i in inputs_of(&out, d) {
             let literal = match i.kind {
-                InputKind::Number | InputKind::Any if kind != "d123_show_text" => "math_number",
-                InputKind::Text | InputKind::Any => "text",
+                InputKind::Any if matches!(kind, "d123_show_text" | "text_join") => "text",
+                InputKind::Text => "text",
+                InputKind::Number | InputKind::Any => "math_number",
                 InputKind::Boolean | InputKind::Statement => continue,
-                InputKind::Number => "math_number",
             };
             let mut shadow = Self::create(literal, id)?;
             if literal == "math_number" {
                 shadow.set_number("NUM", first_value(&i.name));
             }
-            out.inputs.push((i.name.clone(), Input { shadow: vec![shadow], ..Input::default() }));
+            out.inputs.push((i.name, Input { shadow: vec![shadow], ..Input::default() }));
         }
         Some(out)
     }
@@ -88,6 +91,20 @@ impl Block {
         (inputs.iter().filter(|i| i.name.starts_with("IF")).count().saturating_sub(1), inputs.iter().any(|i| i.name == "ELSE"))
     }
 
+    /// 「相接」積木接幾段。
+    pub fn item_count(&self) -> usize {
+        def(&self.kind).map_or(0, |d| inputs_of(self, d).len())
+    }
+
+    fn set_item_count(&mut self, count: usize) {
+        self.extra.insert("extraState".into(), serde_json::json!({ "itemCount": count }));
+    }
+
+    /// 下面不能再接積木。
+    pub fn is_last(&self) -> bool {
+        def(&self.kind).is_some_and(|d| d.last)
+    }
+
     fn put(&mut self, name: &str, f: impl FnOnce(&mut Stack)) {
         let i = self.inputs.iter().position(|(n, _)| n == name).unwrap_or_else(|| {
             self.inputs.push((name.to_owned(), Input::default()));
@@ -115,9 +132,10 @@ impl Block {
 /// 新積木裡的數字預設值。
 fn first_value(input: &str) -> f64 {
     match input {
-        "SECS" | "DELTA" => 1.0,
-        "TIMES" => 3.0,
-        "PCT" => 100.0,
+        "SECS" | "DELTA" | "FROM" | "BY" => 1.0,
+        "TIMES" | "DIVISOR" => 3.0,
+        "TO" | "DIVIDEND" => 10.0,
+        "PCT" | "HIGH" => 100.0,
         _ => 0.0,
     }
 }
@@ -179,7 +197,7 @@ impl Workspace {
         out
     }
 
-    /// 放下一串積木。被取代的數值積木移到旁邊的空白處。放不下時不改，原樣還回來。
+    /// 放下一串積木。被取代的數值，以及「跳出迴圈」下面接不住的積木，移到旁邊的空白處。放不下時不改，原樣還回來。
     pub fn place(&mut self, mut stack: Stack, at: &Place) -> Result<(), Stack> {
         let mut next = self.clone();
         let ok = match at {
@@ -200,14 +218,33 @@ impl Workspace {
                 }
                 None => false,
             },
+            Place::After(id) if next.find(id).is_some_and(Block::is_last) => false,
             Place::After(id) => next.stacks.iter_mut().any(|s| insert_after(s, id, &stack)),
             Place::Input { block, name } => next.place_input(block, name, &stack),
         };
         if !ok || next.depth() > MAX_NEST {
             return Err(stack);
         }
+        if let Some(b) = stack.first() {
+            next.part_after_last(&b.id);
+        }
         *self = next;
         Ok(())
+    }
+
+    /// `id` 是剛放下的積木，拆開的放在它那一串旁邊。
+    fn part_after_last(&mut self, id: &str) {
+        let near = self.corner(id);
+        let mut out = Vec::new();
+        self.stacks.iter_mut().for_each(|s| cut_after_last(s, &mut out));
+        self.put_beside(near, out);
+    }
+
+    fn put_beside(&mut self, near: (f64, f64), stacks: Vec<Stack>) {
+        for mut s in stacks.into_iter().filter(|s| !s.is_empty()) {
+            set_position(&mut s[0], Some((near.0 + 40.0, near.1 + 40.0)));
+            self.stacks.push(s);
+        }
     }
 
     fn place_input(&mut self, block: &str, name: &str, stack: &[Block]) -> bool {
@@ -224,10 +261,7 @@ impl Workspace {
                 pushed = std::mem::replace(s, stack.to_vec());
             }
         });
-        if let Some(first) = pushed.first_mut() {
-            set_position(first, Some((near.0 + 40.0, near.1 + 40.0)));
-            self.stacks.push(pushed);
-        }
+        self.put_beside(near, vec![pushed]);
         true
     }
 
@@ -259,19 +293,26 @@ impl Workspace {
         if !state.is_empty() {
             b.extra.insert("extraState".into(), Value::Object(state));
         }
-        let keep: Vec<String> = def(&b.kind).map(|d| inputs_of(b, d)).unwrap_or_default().into_iter().map(|i| i.name).collect();
-        let mut out = Vec::new();
-        b.inputs.retain_mut(|(name, i)| {
-            let stay = keep.contains(name);
-            if !stay {
-                out.push(std::mem::take(&mut i.block));
+        let out = drop_inputs(b);
+        self.put_beside(near, out);
+    }
+
+    /// 改「相接」積木接幾段；被拿掉的積木移到旁邊。
+    pub fn set_items(&mut self, id: &str, count: usize) {
+        let near = self.corner(id);
+        let mut ids = self.fresh_ids();
+        let Some(b) = self.find_mut(id).filter(|b| b.kind == "text_join") else { return };
+        b.set_item_count(count);
+        let out = drop_inputs(b);
+        for i in 0..count {
+            let name = format!("ADD{i}");
+            if b.inputs.iter().all(|(n, _)| *n != name)
+                && let Some(text) = Block::create("text", &mut ids)
+            {
+                b.inputs.push((name, Input { shadow: vec![text], ..Input::default() }));
             }
-            stay
-        });
-        for mut s in out.into_iter().filter(|s| !s.is_empty()) {
-            set_position(&mut s[0], Some((near.0 + 40.0, near.1 + 40.0)));
-            self.stacks.push(s);
         }
+        self.put_beside(near, out);
     }
 
     /// 這塊所在那一串的位置。
@@ -344,6 +385,29 @@ fn cut(stack: &mut Stack, id: &str, alone: bool) -> Option<Stack> {
         }
     }
     None
+}
+
+/// 拿掉積木已經沒有的輸入，回傳裡面的積木。
+fn drop_inputs(b: &mut Block) -> Vec<Stack> {
+    let keep: Vec<String> = def(&b.kind).map(|d| inputs_of(b, d)).unwrap_or_default().into_iter().map(|i| i.name).collect();
+    let mut out = Vec::new();
+    b.inputs.retain_mut(|(name, i)| {
+        let stay = keep.contains(name);
+        if !stay {
+            out.push(std::mem::take(&mut i.block));
+        }
+        stay
+    });
+    out
+}
+
+fn cut_after_last(stack: &mut Stack, out: &mut Vec<Stack>) {
+    if let Some(i) = stack.iter().position(Block::is_last) {
+        out.push(stack.split_off(i + 1));
+    }
+    for (_, i) in stack.iter_mut().flat_map(|b| &mut b.inputs) {
+        cut_after_last(&mut i.block, out);
+    }
 }
 
 fn insert_after(stack: &mut Stack, id: &str, new: &[Block]) -> bool {

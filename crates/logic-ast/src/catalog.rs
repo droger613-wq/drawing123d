@@ -65,6 +65,8 @@ pub struct BlockDef {
     pub kind: String,
     pub category: Category,
     pub shape: Shape,
+    /// 下面不能再接，例如「跳出迴圈」。
+    pub last: bool,
     pub fields: Vec<FieldDef>,
     pub inputs: Vec<InputDef>,
 }
@@ -82,11 +84,20 @@ pub fn def(kind: &str) -> Option<&'static BlockDef> {
     catalog().iter().find(|d| d.kind == kind)
 }
 
-/// 積木實際有的輸入；「如果」可以多接幾組「否則如果」。
+/// 裡面的積木會重複執行，可以用「跳出迴圈」。
+pub(crate) fn is_loop(kind: &str) -> bool {
+    matches!(kind, "controls_repeat_ext" | "controls_whileUntil" | "controls_for")
+}
+
+/// 積木實際有的輸入；「如果」可以多接幾組「否則如果」，「相接」可以多接幾段。
 pub fn inputs_of(block: &Block, def: &BlockDef) -> Vec<InputDef> {
     let mut out = def.inputs.clone();
+    let state = block.extra.get("extraState");
+    if def.kind == "text_join" {
+        let count = state.and_then(|s| s.get("itemCount")).and_then(Value::as_u64).unwrap_or(2);
+        out.extend((0..count.min(100)).map(|i| InputDef { name: format!("ADD{i}"), kind: InputKind::Any }));
+    }
     if def.kind == "controls_if" {
-        let state = block.extra.get("extraState");
         let more = state.and_then(|s| s.get("elseIfCount")).and_then(Value::as_u64).unwrap_or(0);
         for i in 1..=more.min(100) {
             out.push(InputDef { name: format!("IF{i}"), kind: InputKind::Boolean });
@@ -126,6 +137,7 @@ fn read(v: &Value) -> BlockDef {
         kind: v["type"].as_str().unwrap_or_default().into(),
         category,
         shape,
+        last: shape == Shape::Statement && v.get("nextStatement").is_none(),
         fields: Vec::new(),
         inputs: Vec::new(),
     };

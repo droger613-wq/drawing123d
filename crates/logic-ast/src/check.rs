@@ -1,6 +1,6 @@
 //! 檢查積木：缺少的輸入、已刪除的物件、不會執行的積木。
 
-use crate::catalog::{BlockDef, FieldKind, InputKind, Shape, def, inputs_of};
+use crate::catalog::{BlockDef, FieldKind, InputKind, Shape, def, inputs_of, is_loop};
 use crate::edit::fits;
 use crate::foreign::is_placeholder;
 use crate::{Block, Workspace};
@@ -33,6 +33,8 @@ pub enum IssueKind {
     EmptyInput,
     /// 接了種類不對的積木。
     WrongType,
+    /// 「跳出迴圈」不在迴圈裡。
+    OutsideLoop,
     /// 沒有接在事件下面，不會執行。
     Loose,
     /// 事件下面沒有積木。
@@ -50,6 +52,7 @@ impl IssueKind {
             Self::BadValue => "bad_value",
             Self::EmptyInput => "empty_input",
             Self::WrongType => "wrong_type",
+            Self::OutsideLoop => "outside_loop",
             Self::Loose => "loose",
             Self::EmptyEvent => "empty_event",
         }
@@ -70,7 +73,7 @@ pub struct Issue {
 }
 
 pub fn check(ws: &Workspace, refs: &References) -> Vec<Issue> {
-    let mut c = Checker { refs, variables: ws.variables.iter().map(|v| v.id.as_str()).collect(), out: Vec::new() };
+    let mut c = Checker { refs, variables: ws.variables.iter().map(|v| v.id.as_str()).collect(), loops: 0, out: Vec::new() };
     for stack in &ws.stacks {
         let Some(first) = stack.first() else { continue };
         let is_event = def(&first.kind).is_some_and(|d| d.shape == Shape::Event);
@@ -92,6 +95,8 @@ pub fn check(ws: &Workspace, refs: &References) -> Vec<Issue> {
 struct Checker<'a> {
     refs: &'a References,
     variables: BTreeSet<&'a str>,
+    /// 目前在幾層迴圈裡。
+    loops: usize,
     out: Vec<Issue>,
 }
 
@@ -108,15 +113,21 @@ impl Checker<'_> {
             return;
         }
         self.fields(b, d);
+        if b.kind == "controls_flow_statements" && self.loops == 0 {
+            self.add(b, IssueKind::OutsideLoop, "");
+        }
         for input in inputs_of(b, d) {
             let inner = b.input(&input.name);
             if inner.is_empty() && input.kind != InputKind::Statement {
                 self.add(b, IssueKind::EmptyInput, &input.name);
             }
+            let inside = usize::from(input.kind == InputKind::Statement && is_loop(&b.kind));
+            self.loops += inside;
             for x in inner {
                 self.block(x);
                 self.expect(x, input.kind);
             }
+            self.loops -= inside;
         }
     }
 

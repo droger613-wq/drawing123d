@@ -2,6 +2,7 @@
 // Rust 端用同一批檔案：crates/logic-ast/tests/samples。
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createRuntime } from '../../crates/logic-run/assets/runtime.js';
 import { BLOCKS, Blockly, SAMPLES, reload } from './lib.mjs';
 
 const read = (name) => readFileSync(new URL(name, SAMPLES), 'utf8');
@@ -20,6 +21,7 @@ for (const b of BLOCKS.filter((b) => b.d123.builtin)) {
   }
   assert.equal(!!real.outputConnection, 'output' in b, b.type);
   assert.equal(!!real.previousConnection, 'previousStatement' in b, b.type);
+  assert.equal(!!real.nextConnection, 'nextStatement' in b, b.type);
 }
 
 for (const name of readdirSync(SAMPLES).filter((f) => f.endsWith('.json') && f !== 'foreign.json')) {
@@ -79,4 +81,9 @@ assert.deepEqual(told.options, { block: 'e2', again: 'restart', message: '開燈
 assert.deepEqual(told.calls, [
   ['setColor', 's_lamp', '#f5c518'], ['show', 's_lamp', true], ['playClip', 'clip_1', true], ['stopClip'], ['goHome'],
 ]);
+// 迴圈、取整數等由執行程式計算，直接用真的那一份
+const counter = createRuntime({ code: read('more.js'), nodes: {}, clips: {} });
+let shown = counter.step({ dt: 0, first: true });
+for (let i = 0; i < 5; i++) shown = counter.step({ dt: 0.1 });
+assert.deepEqual([shown.text, shown.active, shown.errors], ['總和 32', [], []]);
 console.log('積木對照：全部通過');
