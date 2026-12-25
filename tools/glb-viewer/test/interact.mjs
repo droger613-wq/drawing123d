@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { IDENTITY, Linkage, inverse, mul, point } from '../src/interact.js';
 import { makeTrack } from '../src/track.js';
+import { toGltf } from '../src/drag.js';
 
 const file = new URL('./interact-cases.json', import.meta.url);
 const F = { kind: 'fixed' };
@@ -132,6 +133,12 @@ now.poses[0].worlds.forEach((w, i) => near(w, objects[nodes[i].object].rest, `�
 assert.equal(now.drags[9].result[0], 90, '路徑走到範圍盡頭要停住');
 for (const d of now.drags.slice(6)) assert.ok(miss(d, d.result) < miss(d, d.values[d.node]) * 0.8, '沿路徑或面拖動要更接近滑鼠');
 assert.equal(now.drags[1].result[5], -120, '超出範圍要停住');
+// 換成 glTF 座標：先移動再換座標，要和先換座標再移動落在同一點
+const toGltfPoint = ([x, y, z]) => [x / 1000, z / 1000, -y / 1000];
+for (const m of [IDENTITY, move(1, 2, 3), chain(move(5, -4, 9), rot(0, 20), rot(1, 50), rot(2, -35), size(1, 2, 3))]) {
+  const p = [11, -7, 23];
+  near(point(toGltf(m), toGltfPoint(p)), toGltfPoint(point(m, p)), '換座標');
+}
 if (process.argv.includes('--write')) fs.writeFileSync(file, JSON.stringify(now) + '\n');
 near(now, JSON.parse(fs.readFileSync(file, 'utf8')), 'case');
 console.log('互動節點計算：全部通過');
