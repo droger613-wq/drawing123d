@@ -69,7 +69,7 @@ impl PlayPhysics {
         let LiveDoc { mut live, targets } = live_doc(doc, &mut api.kernel).map_err(|e| e.message)?;
         let scene = &doc.anim_scene();
         let nodes = doc.interact.nodes.iter().map(|n| n.target.clone());
-        let movers: Vec<AnimTarget> = nodes.chain(doc.anim_clips.iter().flat_map(|c| c.all_targets())).collect();
+        let movers: Vec<AnimTarget> = nodes.chain(doc.anim_clips.iter().flat_map(|c| &c.actions).flat_map(|a| a.all_targets())).collect();
         let list = |key: &str| serde_json::from_value::<Vec<String>>(setup[key].clone()).unwrap_or_default();
         let moves = list("moves");
         let bodies: Vec<Body> = targets
