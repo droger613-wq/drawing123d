@@ -1,6 +1,6 @@
 [package]
 name = "drawing123d"
-version = "0.42.0"
+version = "0.43.0"
 edition = "2024"
 
 # Drawing123D V17 純 Rust 桌面主程式（egui + wgpu + 直連 OCCT 8.0.1 / manifold-rust）。
@@ -15,6 +15,7 @@ glam = { workspace = true }
 i18n = { workspace = true }
 kernel-api = { workspace = true }
 logic-ast = { workspace = true }
+logic-run = { workspace = true }
 meshfit = { workspace = true }
 png = { workspace = true }
 rfd = { workspace = true }

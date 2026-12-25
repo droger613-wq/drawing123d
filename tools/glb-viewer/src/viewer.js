@@ -27,6 +27,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { DragMode } from './drag.js';
+import { LogicPlayer } from './play.js';
 
 const LABELS = {
   'zh-TW': {
@@ -42,6 +43,10 @@ const LABELS = {
     free: '自由拖動',
     home: '回到原位',
     dragHelp: '拖動會亮起來的物件；拖空白處轉視角，兩指或滾輪縮放',
+    logic: '互動',
+    restart: '重新開始',
+    logicHelp: '點選或拖動會亮起來的物件；拖空白處轉視角，兩指或滾輪縮放',
+    logicError: '執行積木時出錯：',
   },
   en: {
     play: 'Play',
@@ -56,6 +61,10 @@ const LABELS = {
     free: 'Free dragging',
     home: 'Put back',
     dragHelp: 'Drag the objects that light up; drag empty space to orbit, pinch or wheel to zoom',
+    logic: 'Interactive',
+    restart: 'Restart',
+    logicHelp: 'Click or drag the objects that light up; drag empty space to orbit, pinch or wheel to zoom',
+    logicError: 'A block failed: ',
   },
 };
 
@@ -79,6 +88,12 @@ function readGlb() {
 
 // 段落選單裡「自由拖動」的值
 const FREE = 'free';
+
+/// 鍵盤事件 → 積木裡的按鍵名稱；沒有這個鍵時是 undefined。
+function keyName(code) {
+  const [, letter] = /^(?:Key|Digit|Numpad)([A-Z0-9])$/.exec(code) || [];
+  return letter || { NumpadEnter: 'Enter' }[code] || (/^(Space|Enter|Arrow\w+)$/.test(code) ? code : undefined);
+}
 
 function fmt(t) {
   return (Math.round(t * 100) / 100).toFixed(2);
@@ -140,6 +155,8 @@ function main() {
     error: null,
     /// 互動節點的拖動模式；檔案沒有節點時為 null
     drag: null,
+    /// 執行積木；檔案沒有積木時為 null
+    logic: null,
   };
 
   function resize() {
@@ -268,10 +285,12 @@ function main() {
     if (on) selectClip(-1, false);
     state.drag.setActive(on);
     if (!on) restoreRest();
+    if (state.logic) on ? state.logic.start() : state.logic.stop();
     for (const el of [playBtn, replayBtn, loopBox, slider]) el.disabled = on;
     homeBtn.hidden = !on;
+    $('d123-bar').dataset.drag = on ? '1' : '';
     const help = $('d123-help');
-    help.textContent = on ? L.dragHelp : L.help;
+    help.textContent = !on ? L.help : state.logic ? L.logicHelp : L.dragHelp;
     help.dataset.drag = on ? '1' : '';
   }
 
@@ -283,21 +302,46 @@ function main() {
       canvas: renderer.domElement,
       controls,
       onChange: (moved) => {
-        homeBtn.disabled = !moved;
+        homeBtn.disabled = !moved && !state.logic;
       },
     });
-    if (state.clips.length === 0) {
+    if (cfg.interact.logic) addLogic(gltf);
+    if (state.clips.every((c) => c.userData.d123_logic_only)) {
       for (const el of document.querySelectorAll('#d123-bar .d123-anim')) el.hidden = true;
     } else {
       const opt = document.createElement('option');
       opt.value = FREE;
-      opt.textContent = L.free;
+      opt.textContent = state.logic ? L.logic : L.free;
       clipSel.prepend(opt);
       clipSel.value = FREE;
     }
-    homeBtn.addEventListener('click', () => state.drag.home());
+    homeBtn.addEventListener('click', () => {
+      if (state.logic) state.logic.start();
+      else state.drag.home();
+      // 之後按空白鍵是給積木的，不是再按一次這個鈕
+      homeBtn.blur();
+    });
     setDragging(true);
   }
+
+  function addLogic(gltf) {
+    state.logic = new LogicPlayer({
+      setup: cfg.interact,
+      gltf,
+      drag: state.drag,
+      onText: (text) => {
+        $('d123-text').textContent = text;
+        $('d123-text').hidden = text === '';
+      },
+      onError: (message) => {
+        $('d123-msg').textContent = message === null ? '' : L.logicError + message;
+      },
+    });
+    state.drag.logic = state.logic;
+    homeBtn.textContent = L.restart;
+  }
+
+  const logicOn = () => !!(state.logic && state.drag.active);
 
   // 相機框住所有段落播放過程中的範圍。
   function computeBounds() {
@@ -419,6 +463,12 @@ function main() {
   });
   fitBtn.addEventListener('click', fit);
   window.addEventListener('keydown', (e) => {
+    if (logicOn() && e.target === document.body) {
+      const key = !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && keyName(e.code);
+      if (key) state.logic.key(key);
+      if (/^(Space|Arrow)/.test(e.code)) e.preventDefault();
+      return;
+    }
     if (e.code === 'Space' && e.target === document.body) {
       e.preventDefault();
       playBtn.click();
@@ -434,6 +484,7 @@ function main() {
       state.mixer.update(dt);
       syncUi();
     }
+    if (logicOn()) state.logic.tick(dt);
     if (state.drag) state.drag.tick(now);
     controls.update();
     renderer.render(scene, camera);
@@ -460,6 +511,7 @@ function main() {
       set: (node, values) => state.drag.setValues(node, values),
       home: () => state.drag.home(),
       dragging: () => !!(state.drag && state.drag.active),
+      logic: () => logicOn() && state.logic.look,
     },
     node: (name) => {
       const o = state.root && state.root.getObjectByName(name);
@@ -505,6 +557,7 @@ function main() {
         for (const el of [clipSel, playBtn, replayBtn, loopBox, slider]) el.disabled = true;
       } else {
         state.clips.forEach((c, i) => {
+          if (c.userData.d123_logic_only) return;
           const opt = document.createElement('option');
           opt.value = String(i);
           opt.textContent = c.name || `#${i + 1}`;

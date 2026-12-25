@@ -60,6 +60,8 @@ export class Linkage {
     this.nodes = setup.nodes;
     this.nodeOf = new Map(this.nodes.map((n, i) => [n.object, i]));
     this.tracks = this.nodes.map((n) => (n.track ? makeTrack(n.track) : null));
+    /// 物件 → 局部矩陣：改照這個姿態（動畫段落），不看節點的值。
+    this.fixed = new Map();
   }
 
   /// 節點 `i` 的值對應的位移與旋轉。
@@ -87,14 +89,14 @@ export class Linkage {
     return -1;
   }
 
-  /// 有節點的物件在 `values` 下的世界矩陣與上一層的世界矩陣。
+  /// 有節點或姿態被指定的物件，在 `values` 下的世界矩陣與上一層的世界矩陣。
   poses(values) {
     const memo = new Map();
-    return this.nodes.map((n) => {
-      const parent = this.objects[n.object].parent;
+    return [...new Set([...this.nodes.map((n) => n.object), ...this.fixed.keys()])].map((object) => {
+      const parent = this.objects[object].parent;
       return {
-        object: n.object,
-        world: this.world(n.object, values, memo, 0),
+        object,
+        world: this.world(object, values, memo, 0),
         parent: parent == null ? IDENTITY : this.world(parent, values, memo, 0),
       };
     });
@@ -102,8 +104,14 @@ export class Linkage {
 
   world(object, values, memo, depth) {
     if (memo.has(object)) return memo.get(object);
-    const rest = this.objects[object].rest;
+    const { rest, parent } = this.objects[object];
     if (depth > MAX_CHAIN) return rest;
+    if (this.fixed.has(object)) {
+      const local = this.fixed.get(object);
+      const posed = parent == null ? local : mul(this.world(parent, values, memo, depth + 1), local);
+      memo.set(object, posed);
+      return posed;
+    }
     let out = mul(this.carried(object, values, memo, depth), rest);
     const i = this.nodeOf.get(object);
     if (i !== undefined) {

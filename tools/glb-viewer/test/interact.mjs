@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { IDENTITY, Linkage, inverse, mul, point } from '../src/interact.js';
 import { makeTrack } from '../src/track.js';
+import { fromGltf, toGltf } from '../src/drag.js';
 
 const file = new URL('./interact-cases.json', import.meta.url);
 const F = { kind: 'fixed' };
@@ -80,6 +81,8 @@ const poseCases = [
   [[0, 0, 0, 0, 0, 90], [25, 0, 0, 0, 30, -70], [12, -7, 0, 0, 0, 0], [4, 0, 9, 200, 0, 0], [0, 0, 0, 0, 0, 0], [40, 0, 0, 0, 0, 0], [55, 0, 0, 0, 0, 0], [20, 15, 18, 0, 0, 0]],
   [[0, 0, 0, 0, 0, -120], [-5, 0, 0, 0, 400, 5], [0, 50, 0, 0, 0, 0], [-30, 0, -10, -45, 0, 0], [0, 0, 0, 0, 0, 0], [-70, 0, 0, 0, 0, 0], [90, 0, 0, 0, 0, 0], [-12, 5, -28, 0, 0, 0]],
 ];
+// 動畫段落控制的物件（局部矩陣）：上臂與放大的群組；接在上面的下臂、把手與滑塊跟著走
+const fixedCase = { values: poseCases[1], fixed: [[1, chain(move(10, 5, 40), rot(1, 25))], [3, chain(move(-60, 0, 9), size(2, 1, 1))]] };
 // 每次拖動：起始姿態、抓的物件與它上面的局部點、視線方向、放開處離抓取點的距離
 const dragCases = [
   [0, 1, [10, 2, 5], [0.3, 0.5, -0.8], [-20, 45, 3]],
@@ -107,7 +110,9 @@ function build() {
     const node = linkage.draggable(object);
     return { values, object, node, at, ray, result: linkage.drag(linkage.grab(node, values, at), ray, values[node]) };
   });
-  return { setup, draggable: objects.map((_, i) => linkage.draggable(i)), poses, drags };
+  linkage.fixed = new Map(fixedCase.fixed);
+  const driven = { ...fixedCase, worlds: objects.map((_, i) => linkage.world(i, fixedCase.values, new Map(), 0)) };
+  return { setup, driven, draggable: objects.map((_, i) => linkage.draggable(i)), poses, drags };
 }
 
 function near(a, b, where) {
@@ -128,10 +133,19 @@ function miss({ values, object, at, ray }, result) {
 
 const now = build();
 assert.deepEqual(now.draggable, [-1, 0, 1, 2, 3, 1, -1, 5, 6, 7]);
+near(now.driven.worlds[1], fixedCase.fixed[0][1], '沒有上一層時局部就是世界');
+assert.ok(Math.abs(now.driven.worlds[5][14] - objects[5].rest[14]) > 1, '把手要跟著上臂');
 now.poses[0].worlds.forEach((w, i) => near(w, objects[nodes[i].object].rest, `原位 ${i}`));
 assert.equal(now.drags[9].result[0], 90, '路徑走到範圍盡頭要停住');
 for (const d of now.drags.slice(6)) assert.ok(miss(d, d.result) < miss(d, d.values[d.node]) * 0.8, '沿路徑或面拖動要更接近滑鼠');
 assert.equal(now.drags[1].result[5], -120, '超出範圍要停住');
+// 換成 glTF 座標：先移動再換座標，要和先換座標再移動落在同一點
+const toGltfPoint = ([x, y, z]) => [x / 1000, z / 1000, -y / 1000];
+for (const m of [IDENTITY, move(1, 2, 3), chain(move(5, -4, 9), rot(0, 20), rot(1, 50), rot(2, -35), size(1, 2, 3))]) {
+  const p = [11, -7, 23];
+  near(point(toGltf(m), toGltfPoint(p)), toGltfPoint(point(m, p)), '換座標');
+  near(fromGltf(toGltf(m)), m, '換回來');
+}
 if (process.argv.includes('--write')) fs.writeFileSync(file, JSON.stringify(now) + '\n');
 near(now, JSON.parse(fs.readFileSync(file, 'utf8')), 'case');
 console.log('互動節點計算：全部通過');

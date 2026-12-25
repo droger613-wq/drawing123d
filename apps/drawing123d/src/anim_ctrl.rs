@@ -25,6 +25,7 @@ use geom::anim::timing::clip_duration;
 use geom::anim::{ActionKind, AnimAction, AnimClip, AnimDiag, AnimScene, AnimTarget};
 use geom::viewer_html::{ViewerLang, ViewerStyle};
 use session::Command;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use viewport::Camera;
@@ -74,12 +75,21 @@ pub(crate) struct PoseCache {
     pub(crate) scene: Rc<AnimScene>,
     pub(crate) poses: Rc<Poses>,
     pub(crate) diags: Vec<AnimDiag>,
+    pub(crate) look: Rc<PlayLook>,
+}
+
+/// 試玩積木時物件的樣子，以實體、零件或草圖的編號記錄。
+#[derive(Default)]
+pub(crate) struct PlayLook {
+    pub(crate) hidden: HashSet<String>,
+    /// `#rrggbb`；換色時不套材質。
+    pub(crate) color: HashMap<String, String>,
 }
 
 impl PoseCache {
     /// 不隨時間變的姿態（互動節點用）。
     pub(crate) fn fixed(scene: Rc<AnimScene>, poses: Poses) -> Self {
-        Self { key: (0, String::new(), 0), scene, poses: Rc::new(poses), diags: Vec::new() }
+        Self { key: (0, String::new(), 0), scene, poses: Rc::new(poses), diags: Vec::new(), look: Rc::default() }
     }
 }
 
@@ -196,6 +206,11 @@ impl AnimState {
         }
     }
 
+    /// 試玩積木時換上的顏色。
+    pub(crate) fn play_color(&self, id: &str) -> Option<&str> {
+        self.interact_pose.as_ref()?.look.color.get(id).map(String::as_str)
+    }
+
     /// 錄製或預覽時不顯示爆炸（錄製要比對真實位置，預覽改由動畫控制位置）。
     pub(crate) fn suppresses_explode(&self) -> bool {
         self.rec.is_some() || self.previewing || self.interact_pose.is_some()
@@ -250,6 +265,12 @@ impl AnimState {
     }
 }
 
+/// `#rrggbb` → 0～1 的紅綠藍。
+pub(crate) fn rgb(hex: &str) -> Option<[f32; 3]> {
+    let n = u32::from_str_radix(hex.strip_prefix('#').filter(|h| h.len() == 6)?, 16).ok()?;
+    Some([16, 8, 0].map(|k| (n >> k & 255) as f32 / 255.0))
+}
+
 /// 錄製控制列的 Area id；提示訊息要靠它避開停止／取消鈕。
 pub(crate) const REC_BAR_ID: &str = "anim_rec_bar";
 
@@ -260,7 +281,17 @@ pub(crate) fn display_solids<'a>(
     explode: f64,
 ) -> Vec<FlatSolid<'a>> {
     match anim.active_pose() {
-        Some(p) => doc.flatten_posed(false, &p.scene, &p.poses),
+        Some(p) => {
+            let mut out = doc.flatten_posed(false, &p.scene, &p.poses);
+            out.retain(|f| !p.look.hidden.contains(f.id));
+            for f in &mut out {
+                if let Some(c) = p.look.color.get(f.id) {
+                    f.color = c.clone().into();
+                    f.mat = None;
+                }
+            }
+            out
+        }
         None => doc.flatten_display_at(false, explode),
     }
 }
@@ -272,7 +303,11 @@ pub(crate) fn display_sketches<'a>(
     explode: f64,
 ) -> Vec<FlatSketch<'a>> {
     match anim.active_pose() {
-        Some(p) => doc.sketches_posed(false, &p.scene, &p.poses),
+        Some(p) => {
+            let mut out = doc.sketches_posed(false, &p.scene, &p.poses);
+            out.retain(|s| !p.look.hidden.contains(&s.node.id));
+            out
+        }
         None => doc.sketches_display_at(false, explode),
     }
 }

@@ -1,0 +1,271 @@
+// 執行互動積木產生的程式。桌面（Boa）、網頁版與匯出的 HTML 都用這一份，結果才會相同。
+//
+// 不碰畫面也不看時鐘：每一幀由外面呼叫 step，傳進經過的時間與發生的事，
+// 傳回各節點的值與物件的樣子。輸入輸出都是一般資料，桌面以 JSON 往返。
+//
+// Rust 會去掉行首的 `export ` 後當一般程式碼執行，所以這裡不能 import，也只能有一個 export。
+
+export function createRuntime(setup) {
+  const AXIS = { tx: 0, ty: 1, tz: 2, rx: 3, ry: 4, rz: 5 };
+  const HOME_SECS = 0.5;
+  /// 一幀裡最多轉幾圈，超過就先讓出畫面。
+  const MAX_TURNS = 2000;
+  const EPS = 1e-6;
+
+  const nodes = setup.nodes;
+  const clips = setup.clips;
+  const values = {};
+  for (const id of Object.keys(nodes)) values[id] = nodes[id].value.slice();
+  const handlers = [];
+  const tasks = [];
+  const vars = {};
+  /// 物件編號 → 設定值；後來設定的排在後面。
+  const look = { show: new Map(), color: new Map(), drag: new Map() };
+  /// 節點方向 → 正在移動它的那一次；後來的指令接手，先前的不再改它。
+  const owners = new Map();
+  let messages = [];
+  let errors = [];
+  const steps = new Set();
+  let text = '';
+  let clip = null;
+  let held = null;
+  let now = 0;
+  let turns = 0;
+
+  const number = (v, other) => (Number.isFinite(Number(v)) ? Number(v) : other);
+
+  function clamp(id, axis, v) {
+    const dof = nodes[id].dofs[axis];
+    if (dof.kind === 'fixed') return nodes[id].value[axis];
+    return dof.kind === 'range' ? Math.min(Math.max(v, dof.min), dof.max) : v;
+  }
+
+  /// 節點改由積木或手移動，不再跟著動畫段落。
+  function release(id) {
+    if (clip && !clip.released.includes(id)) clip.released.push(id);
+  }
+
+  function put(map, id, value) {
+    map.delete(id);
+    map.set(id, value);
+  }
+
+  function* until(run, end) {
+    while (now < end - EPS) yield;
+    run.clock = Math.max(run.clock, end);
+  }
+
+  /// `goals` 是 [節點, 方向, 目標]；同時移動並一起到達。
+  function* move(run, goals, secs) {
+    const start = run.clock;
+    const token = {};
+    const list = goals.filter(([id]) => id !== held).map(([id, axis, to]) => {
+      owners.set(`${id} ${axis}`, token);
+      release(id);
+      return [id, axis, values[id][axis], clamp(id, axis, to)];
+    });
+    const at = (k) => {
+      for (const [id, axis, from, to] of list) {
+        if (owners.get(`${id} ${axis}`) === token) values[id][axis] = k >= 1 ? to : from + (to - from) * k;
+      }
+    };
+    while (now < start + secs - EPS) {
+      at((now - start) / secs);
+      yield;
+    }
+    at(1);
+    run.clock = start + secs;
+  }
+
+  function newRun(clock) {
+    const run = {
+      clock,
+      block: '',
+      step(id) {
+        run.block = id;
+        steps.add(id);
+      },
+      unsupported: () => 0,
+      *turn() {
+        if (++turns > MAX_TURNS) yield* run.frame();
+      },
+      *frame() {
+        yield;
+        run.clock = now;
+      },
+      *wait(secs) {
+        yield* until(run, run.clock + Math.max(number(secs, 0), 0));
+      },
+      *nodeTo(id, axis, value, secs) {
+        if (!nodes[id]) return;
+        const i = AXIS[axis];
+        yield* move(run, [[id, i, number(value, values[id][i])]], Math.max(number(secs, 0), 0));
+      },
+      *pathTo(id, percent, secs) {
+        if (!nodes[id] || !nodes[id].length) return;
+        const at = Math.min(Math.max(number(percent, 0), 0), 100) / 100;
+        yield* move(run, [[id, 0, at * nodes[id].length]], Math.max(number(secs, 0), 0));
+      },
+      *goHome() {
+        clip = null;
+        owners.clear();
+        const goals = [];
+        for (const id of Object.keys(nodes)) {
+          nodes[id].value.forEach((home, axis) => {
+            if (home !== values[id][axis]) goals.push([id, axis, home]);
+          });
+        }
+        if (goals.length) yield* move(run, goals, HOME_SECS);
+      },
+      *playClip(id, wait) {
+        const c = clips[id];
+        if (!c) return;
+        clip = { id, start: run.clock, time: 0, playing: true, released: [] };
+        if (wait) yield* until(run, run.clock + c.length);
+      },
+      /// 停在目前的樣子；「回到原位」才放開。
+      stopClip() {
+        if (!clip) return;
+        playTo(run.clock);
+        clip.playing = false;
+      },
+      show: (id, on) => put(look.show, id, on),
+      setColor: (id, color) => put(look.color, id, color),
+      setDrag: (id, on) => put(look.drag, id, on),
+      showText(v) {
+        text = typeof v === 'number' ? String(Math.round(v * 100) / 100) : String(v);
+      },
+      broadcast: (message) => {
+        messages.push(message);
+      },
+      getVar: (id) => vars[id] ?? 0,
+      setVar(id, v) {
+        vars[id] = v;
+      },
+      addVar(id, v) {
+        vars[id] = number(vars[id], 0) + number(v, 0);
+      },
+      nodeValue: (id, axis) => (values[id] ? values[id][AXIS[axis]] : 0),
+    };
+    return run;
+  }
+
+  // ---------- 事件與執行 ----------
+
+  function resume(task) {
+    try {
+      if (task.body.next().done) task.done = true;
+    } catch (e) {
+      task.done = true;
+      errors.push({ block: task.run.block, message: String((e && e.message) || e) });
+    }
+  }
+
+  function trigger(h, clock) {
+    if (h.task && !h.task.done) {
+      if (h.options.again !== 'restart') return;
+      h.task.done = true;
+      h.task.body.return();
+    }
+    steps.add(h.options.block);
+    const run = newRun(clock);
+    h.task = { run, body: h.body(run), done: false };
+    tasks.push(h.task);
+    resume(h.task);
+  }
+
+  function emit(kind, match) {
+    for (const h of handlers) if (h.kind === kind && match(h.options)) trigger(h, now);
+  }
+
+  function hostEvent(e) {
+    if (e.type === 'key') emit('key', (o) => o.key === e.key);
+    else emit(e.type, (o) => (e.objects || []).includes(o.object));
+  }
+
+  function timers() {
+    for (const h of handlers.filter((h) => h.kind === 'every')) {
+      if (now < h.next - EPS) continue;
+      trigger(h, h.next);
+      // 畫面停頓過久時不補做漏掉的次數
+      h.next = Math.max(h.next + h.options.seconds, now - h.options.seconds);
+    }
+  }
+
+  /// 剛到達範圍的一端才算；停在那裡不重複觸發。
+  function limits(first) {
+    for (const h of handlers.filter((h) => h.kind === 'limit' && nodes[h.options.node])) {
+      const axis = AXIS[h.options.axis];
+      const dof = nodes[h.options.node].dofs[axis];
+      const at = dof.kind === 'range' && Math.abs(values[h.options.node][axis] - dof[h.options.end]) < EPS;
+      const reached = at && !h.at;
+      h.at = at;
+      if (reached && !first) trigger(h, now);
+    }
+  }
+
+  function playTo(at) {
+    if (!clip.playing) return;
+    const { length, loop } = clips[clip.id];
+    const t = Math.max(at - clip.start, 0);
+    clip.time = loop && length > 0 ? t % length : Math.min(t, length);
+    if (!loop && t >= length) clip.playing = false;
+  }
+
+  function clipState() {
+    if (!clip) return null;
+    playTo(now);
+    return { id: clip.id, time: clip.time, released: clip.released.slice() };
+  }
+
+  function step(input) {
+    now += input.dt;
+    turns = 0;
+    errors = [];
+    steps.clear();
+    const going = tasks.slice();
+    held = input.held ?? null;
+    for (const id of Object.keys(input.values || {})) if (values[id]) values[id] = input.values[id].slice();
+    if (held && nodes[held]) {
+      release(held);
+      for (let axis = 0; axis < 6; axis++) owners.delete(`${held} ${axis}`);
+    }
+    const first = input.first === true;
+    if (first) {
+      limits(true);
+      emit('start', () => true);
+    }
+    const said = messages;
+    messages = [];
+    for (const m of said) emit('message', (o) => o.message === m);
+    for (const e of input.events || []) hostEvent(e);
+    timers();
+    for (const task of going) if (!task.done) resume(task);
+    limits(false);
+    for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i].done) tasks.splice(i, 1);
+    return {
+      values,
+      clip: clipState(),
+      show: [...look.show],
+      color: [...look.color],
+      drag: [...look.drag],
+      text,
+      steps: [...steps],
+      active: tasks.map((t) => t.run.block),
+      errors,
+    };
+  }
+
+  const api = {
+    variables(names) {
+      for (const id of Object.keys(names)) vars[id] = 0;
+    },
+    on(kind, options, body) {
+      handlers.push({ kind, options, body, task: null, at: false, next: options.seconds });
+    },
+  };
+  const events = (kind) => handlers.filter((h) => h.kind === kind).map((h) => h.options.object);
+  new Function('d123', `"use strict";\n${setup.code}`)(api);
+  /// `clickable` 是點了會有反應的物件，畫面用來提示。
+  return { step, clickable: events('click') };
+}

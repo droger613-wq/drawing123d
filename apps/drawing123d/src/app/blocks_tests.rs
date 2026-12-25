@@ -122,6 +122,17 @@ impl Ui {
         self.h.state_mut().with_blocks(|c| c.corner_of(&ctx, &id)).unwrap() + vec2(3.0, 12.0)
     }
 
+    /// 門的頂面中央在螢幕上的位置。
+    fn top_of_door(&self) -> Pos2 {
+        let (stage, camera) = (self.app().chrome.last_stage.unwrap(), &self.app().camera);
+        let t = &self.app().collect_solid_pick_targets()[0];
+        let b = &t.mesh.bbox;
+        let mid = |k: usize| (b.min[k] + b.max[k]) as f32 * 0.5;
+        let p = t.model.transform_point3(glam::Vec3::new(mid(0), mid(1), b.max[2] as f32));
+        let s = camera.world_to_screen(p, stage.width(), stage.height()).unwrap();
+        stage.min + vec2(s[0], s[1])
+    }
+
     fn undo_len(&self) -> usize {
         self.app().history_undo_len()
     }
@@ -213,13 +224,7 @@ fn an_object_is_picked_in_the_view() {
     let block = u.ws().stacks[0][0].id.clone();
     u.h.state_mut().blocks.picking = Some(FieldAt { block, field: "OBJ".into() });
     u.steps(1);
-    let (stage, camera) = (u.app().chrome.last_stage.unwrap(), &u.app().camera);
-    let t = &u.app().collect_solid_pick_targets()[0];
-    let b = &t.mesh.bbox;
-    let mid = |k: usize| (b.min[k] + b.max[k]) as f32 * 0.5;
-    let p = t.model.transform_point3(glam::Vec3::new(mid(0), mid(1), b.max[2] as f32));
-    let s = camera.world_to_screen(p, stage.width(), stage.height()).unwrap();
-    let at = stage.min + vec2(s[0], s[1]);
+    let at = u.top_of_door();
     u.click(at);
     u.steps(20);
     assert_eq!(u.ws().stacks[0][0].text("OBJ"), u.door);
@@ -249,4 +254,76 @@ fn deleting_the_object_marks_the_block() {
     let model = u.h.state_mut().blocks_model();
     assert_eq!(model.issues.len(), 2);
     assert_eq!(u.kinds()[0].len(), 2, "積木留著，等使用者重新選");
+}
+
+/// 點門就轉 60 度並變色；按 A 出現文字。
+const DOOR_SCRIPT: &str = r##"{"blocks":{"blocks":[
+ {"type":"d123_on_click","id":"a","fields":{"OBJ":"DOOR","AGAIN":"ignore"},"next":{"block":
+  {"type":"d123_node_to","id":"b","fields":{"NODE":"node_1","AXIS":"rz"},"inputs":{
+    "VALUE":{"block":{"type":"math_number","id":"n1","fields":{"NUM":60}}},
+    "SECS":{"block":{"type":"math_number","id":"n2","fields":{"NUM":0.2}}}},"next":{"block":
+   {"type":"d123_set_color","id":"c","fields":{"OBJ":"DOOR","COLOR":"#d93025"}}}}}},
+ {"type":"d123_on_key","id":"d","fields":{"KEY":"A","AGAIN":"ignore"},"next":{"block":
+  {"type":"d123_show_text","id":"e","inputs":{"TEXT":{"block":{"type":"text","id":"t","fields":{"TEXT":"按到 A"}}}}}}}
+]}}"##;
+
+impl Ui {
+    fn with_door_script() -> Self {
+        let mut u = Self::new(vec2(1362.0, 872.0));
+        let workspace = DOOR_SCRIPT.replace("DOOR", &u.door);
+        u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+        assert!(!u.app().status_is_err(), "{}", u.app().status());
+        u.steps(2);
+        u
+    }
+
+    fn turned(&self) -> f64 {
+        self.app().interact_values()["node_1"][5]
+    }
+}
+
+#[test]
+fn trying_out_runs_the_blocks_and_leaves_the_model_alone() {
+    let mut u = Ui::with_door_script();
+    let (undo, rev) = (u.undo_len(), u.app().doc_rev);
+    let at = u.top_of_door();
+    u.press("試玩");
+    assert_eq!(u.turned(), 0.0);
+    u.click(at);
+    for _ in 0..200 {
+        u.steps(1);
+        if u.app().anim.play_color(&u.door).is_some() {
+            break;
+        }
+    }
+    assert!((u.turned() - 60.0).abs() < 1e-6, "{}", u.turned());
+    let door = &crate::anim_ctrl::display_solids(u.app().doc(), &u.app().anim, 0.0)[0];
+    assert_eq!((door.color.as_ref(), door.world.x_axis.y > 0.8), ("#d93025", true));
+
+    u.key(Key::A);
+    u.steps(2);
+    assert_eq!(u.app().interact.play().unwrap().out.text, "按到 A");
+    assert!(u.app().interact.editable_preview().is_none(), "試玩時節點面板不能套用");
+
+    u.key(Key::Escape);
+    assert!(u.app().interact.play().is_none() && u.app().anim.interact_pose.is_none());
+    assert_eq!((u.undo_len(), u.app().doc_rev), (undo, rev), "試玩不留痕");
+}
+
+#[test]
+fn editing_while_trying_out_stops_it() {
+    let mut u = Ui::with_door_script();
+    u.press("試玩");
+    u.add("時間", "d123_wait");
+    assert_eq!(u.kinds().len(), 3, "真的加進去了");
+    assert!(u.app().interact.play().is_none());
+}
+
+#[test]
+fn blocks_have_their_own_export() {
+    let mut u = Ui::with_door_script();
+    u.press("匯出 HTML…");
+    let d = u.app().anim_output.anim_export_dialog.as_ref().unwrap();
+    assert_eq!((d.logic, d.interact), (Some(true), Some(false)));
+    assert!(d.html && d.clips.iter().all(|c| !c.2));
 }

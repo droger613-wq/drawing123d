@@ -51,6 +51,7 @@ impl<'a> AnimCtrlCtx<'a> {
                         scene: Rc::new(scene),
                         poses: Rc::new(poses),
                         diags,
+                        look: Rc::default(),
                     });
                 }
             }
@@ -141,6 +142,7 @@ impl<'a> AnimCtrlCtx<'a> {
                     scene: Rc::new(scene),
                     poses: Rc::new(poses),
                     diags,
+                    look: Rc::default(),
                 };
                 self.state.pose = Some(pose);
             }

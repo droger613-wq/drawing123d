@@ -1,7 +1,5 @@
 //! 「互動」：放置節點、選路徑或面、設定自由度，預覽時直接拖動物件。
 //!
-//! 「節點」：放置節點、設定自由度、預覽時直接拖動物件。
-//!
 //! 節點草稿與拖好的姿態都只在這裡，不改文件；「完成」「設為目前位置」
 //! 才各送一筆 Command，所以取消不留痕、每步只佔一筆復原。
 //! 視口事件與出口由 `app/interact_ui.rs` 接上，計算在 `geom::interact`。
@@ -10,11 +8,12 @@ pub(crate) mod dot;
 mod panel;
 mod track_panel;
 
+use crate::blocks::play::Play;
 use doc::Doc;
 use geom::LengthUnit;
 use geom::anim::math::M4;
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{AXES, Grab, InteractNode, InteractSetup, TrackShape, Values, node_frame, set_track};
+use geom::interact::{AXES, Grab, InteractNode, InteractSetup, Locals, TrackShape, Values, node_frame, set_track};
 use glam::DMat4;
 use i18n::I18n;
 use std::rc::Rc;
@@ -84,6 +83,10 @@ pub(crate) struct PreviewDrag {
 pub(crate) struct Preview {
     pub(crate) values: Values,
     pub(crate) drag: Option<PreviewDrag>,
+    /// 改照動畫段落走的物件，只在試玩積木時有。
+    pub(crate) fixed: Locals,
+    /// 試玩積木時有值：節點由積木帶動，沿用同一套拖動與姿態。
+    pub(crate) play: Option<Play>,
 }
 
 impl Preview {
@@ -114,12 +117,27 @@ impl InteractState {
         self.draft.is_some() || self.preview.is_some()
     }
 
+    /// 試玩中的積木。
+    pub(crate) fn play(&self) -> Option<&Play> {
+        self.preview.as_ref()?.play.as_ref()
+    }
+
+    pub(crate) fn play_mut(&mut self) -> Option<&mut Play> {
+        self.preview.as_mut()?.play.as_mut()
+    }
+
+    /// 面板可以改值與套用的預覽；試玩時由積木控制，面板不插手。
+    pub(crate) fn editable_preview(&self) -> Option<&Preview> {
+        self.preview.as_ref().filter(|p| p.play.is_none())
+    }
+
     /// 狀態列提示的翻譯 key。
     pub(crate) fn hint_key(&self) -> Option<&'static str> {
         match (&self.draft, &self.preview) {
             (Some(d), _) if d.pick_attach => Some("panel.interact.attach_pick_hint"),
             (Some(d), _) if d.along.is_some() => Some("panel.interact.track_hint"),
             (Some(_), _) => Some("panel.interact.place_hint"),
+            (None, Some(p)) if p.play.is_some() => Some("panel.blocks.play_hint"),
             (None, Some(_)) => Some("panel.interact.preview_hint"),
             (None, None) => None,
         }

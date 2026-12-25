@@ -7,6 +7,7 @@
 //! 走出口回 adapter，路徑取消時不送出也不顯示訊息。
 
 use crate::anim_ctrl::{AnimCtrlCtx, AnimCtrlExit};
+use doc::anim_export::Interactive;
 use eframe::egui;
 use geom::anim::DiagCode;
 use geom::anim::bake::BakeOpts;
@@ -18,12 +19,14 @@ use ui_kit::LIGHT_CAD;
 /// 從哪裡開啟匯出，決定預設放進檔案的內容；對話框裡都能再改。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExportFocus {
-    /// 「匯出…」：動畫與互動節點都放。
+    /// 「匯出…」：動畫、互動節點與積木都放。
     All,
     /// 動畫分頁：只放動畫。
     Animation,
     /// 互動面板：只放互動節點。
     Interact,
+    /// 積木編輯器：只放積木，以及它用到的節點與動畫。
+    Logic,
 }
 
 /// 匯出對話框狀態。
@@ -40,6 +43,8 @@ pub(crate) struct AnimExportDialog {
     pub sequence: bool,
     /// 是否放進互動節點；沒有能動的節點或匯出 GLB 時為 `None`。
     pub interact: Option<bool>,
+    /// 是否放進互動積木；沒有可執行的積木或匯出 GLB 時為 `None`。
+    pub logic: Option<bool>,
     /// 是否只匯出選取的物件；沒有選取時為 `None`。
     pub only_selected: Option<bool>,
 }
@@ -51,7 +56,7 @@ impl<'a> AnimCtrlCtx<'a> {
         let clips = self.doc()
             .anim_clips
             .iter()
-            .map(|c| (c.id.clone(), c.name.clone(), focus != ExportFocus::Interact))
+            .map(|c| (c.id.clone(), c.name.clone(), matches!(focus, ExportFocus::All | ExportFocus::Animation)))
             .collect();
         let lang = ViewerLang::from_code(self.lang());
         let style = if self.core.view.display_mode == DisplayMode::RenderPreview {
@@ -60,9 +65,10 @@ impl<'a> AnimCtrlCtx<'a> {
             ViewerStyle::Normal
         };
         let interact = (html && self.doc().interact.nodes.iter().any(geom::interact::InteractNode::movable))
-            .then_some(focus != ExportFocus::Animation);
+            .then_some(matches!(focus, ExportFocus::All | ExportFocus::Interact));
+        let logic = (html && self.doc().has_logic()).then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic));
         // 剛加完節點時最後一個物件還選著，互動匯出預設不受選取影響
-        let only_selected = (!self.selection.is_empty()).then_some(interact != Some(true));
+        let only_selected = (!self.selection.is_empty()).then_some(interact != Some(true) && logic != Some(true));
         *self.anim_export_dialog = Some(AnimExportDialog {
             html,
             path,
@@ -71,6 +77,7 @@ impl<'a> AnimCtrlCtx<'a> {
             style,
             sequence: !self.state.play_next_off,
             interact,
+            logic,
             only_selected,
         });
     }
@@ -83,7 +90,8 @@ impl<'a> AnimCtrlCtx<'a> {
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let i18n = self.i18n();
         egui::Modal::new(egui::Id::unique("anim_export_dialog")).show(ctx, |ui| {
-            ui.set_width(400.0);
+            // 手機螢幕比 400 窄，留出邊界才不會切掉文字
+            ui.set_width(400.0_f32.min(ctx.content_rect().width() - 32.0));
             let (title, note) = if d.html {
                 (
                     "dialog.anim_export.title_html",
@@ -132,9 +140,22 @@ impl<'a> AnimCtrlCtx<'a> {
             }
             if d.html {
                 ui.add_space(4.0);
+                let with_logic = d.logic == Some(true);
                 if let Some(on) = &mut d.interact {
-                    ui.checkbox(on, i18n.t("dialog.anim_export.interact"))
-                        .on_hover_text(i18n.t("dialog.anim_export.interact_tip"));
+                    // 積木要移動節點，放了積木就一定有節點
+                    let mut shown = *on || with_logic;
+                    let label = i18n.t("dialog.anim_export.interact");
+                    let r = ui
+                        .add_enabled(!with_logic, egui::Checkbox::new(&mut shown, label))
+                        .on_hover_text(i18n.t("dialog.anim_export.interact_tip"))
+                        .on_disabled_hover_text(i18n.t("dialog.anim_export.interact_needed"));
+                    if r.changed() {
+                        *on = shown;
+                    }
+                }
+                if let Some(on) = &mut d.logic {
+                    ui.checkbox(on, i18n.t("dialog.anim_export.logic"))
+                        .on_hover_text(i18n.t("dialog.anim_export.logic_tip"));
                 }
                 if let Some(on) = &mut d.only_selected {
                     ui.checkbox(on, i18n.t("dialog.anim_export.only_selected"));
@@ -216,7 +237,8 @@ impl<'a> AnimCtrlCtx<'a> {
         } else {
             (self.doc(), ids)
         };
-        let plan = match doc.scene_export_plan(&ids, &picked, &BakeOpts::default(), d.interact == Some(true)) {
+        let content = Interactive { nodes: d.interact == Some(true), logic: d.logic == Some(true) };
+        let plan = match doc.scene_export_plan(&ids, &picked, &BakeOpts::default(), content) {
             Ok(p) => p,
             Err(e) => {
                 self.set_err(core_err(self.core.i18n, &e));

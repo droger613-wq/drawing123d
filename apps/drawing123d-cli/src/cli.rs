@@ -146,7 +146,7 @@ fn export_command() -> Command {
         .arg(Arg::new("sequence").long("sequence").action(ArgAction::SetTrue).help("全部段落接續匯出：選取段落依清單順序合併成一段（跳過 0 秒空段落），HTML／GLB 只含一條接續動畫"))
         .arg(Arg::new("lang").long("lang").value_name("語言").help("HTML 介面語言 zh-TW 或 en，預設 zh-TW"))
         .arg(Arg::new("style").long("style").value_name("樣式").help("HTML 匯出樣式 normal 一般模式（格線＋邊線）或 render 渲染樣式（預設）"))
-        .arg(Arg::new("include").long("include").value_name("內容").value_parser(["all", "animation", "interact"]).help("HTML 要放的內容：all 動畫與互動節點（預設）、animation 只放動畫、interact 只放可拖動的節點"))
+        .arg(Arg::new("include").long("include").value_name("內容").value_parser(["all", "animation", "interact", "logic"]).help("HTML 要放的內容：all 動畫、互動節點與積木（預設）、animation 只放動畫、interact 只放可拖動的節點、logic 只放積木與它用到的節點和動畫"))
         .arg(force_arg())
 }
 

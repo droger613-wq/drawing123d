@@ -489,3 +489,19 @@ fn glb_匯入_trs_場景圖與_interleaved() {
     // 壞檔報錯
     assert!(parse_glb(b"not a glb", "x").is_err());
 }
+
+#[test]
+fn a_node_matrix_moves_points_like_the_model() {
+    let at = |m: &[f64; 16], p: [f64; 3]| {
+        [0, 1, 2].map(|i| m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i])
+    };
+    // 每一欄都不同，軸或正負號弄錯都會被抓到
+    let sheared = [1.0, 0.2, 0.0, 0.0, -0.5, 2.0, 0.3, 0.0, 0.1, 0.4, 3.0, 0.0, 5.0, -4.0, 9.0, 1.0];
+    let still = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    for m in [still, sheared] {
+        let p = [11.0, -7.0, 23.0];
+        let moved = at(&to_gltf_matrix(&m), to_gltf_translation(p));
+        let want = to_gltf_translation(at(&m, p));
+        assert!((0..3).all(|i| (moved[i] - want[i]).abs() < 1e-12), "{moved:?} {want:?}");
+    }
+}

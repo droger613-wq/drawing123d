@@ -1275,6 +1275,9 @@ none = "None"
 no_clips = "This project has no animation clips."
 interact = "Interaction nodes (drag objects in the browser)"
 interact_tip = "Objects follow the node's directions, limits and attachments, with a mouse or by touch; when exported with animation, switch between them in the player's clip menu"
+interact_needed = "Interaction blocks need the nodes, so they are included"
+logic = "Interaction blocks (run in the browser)"
+logic_tip = "The blocks run when the file is opened; the nodes and animations they use are included. When exported with animation, switch between them in the player's clip menu"
 only_selected = "Selected objects only"
 lang = "Player language"
 style = "Export style"
@@ -1775,7 +1778,7 @@ body = "• Open the window from “Object tree” on the top toolbar, then “E
 
 [help.interact]
 title = "Interaction nodes"
-body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model. Export HTML… saves one file where the objects can be dragged in a computer or phone browser.\n• Move along path / face: select an object, press Move along path / face…, then click a sketch line, an edge or a face. Choose whether it turns with the path; lines and edges can be limited to a part, and cylinders limit sliding and turning separately. Other parts are not avoided yet.\n• Blocks: Interact → Blocks opens the editor at the bottom. Drag an event in from the left (or tap it), then attach actions below. To choose an object, click the field and then Pick in the view. Copy, paste, delete and undo work as usual, and dragging a block back to the list deletes it. You can arrange and save blocks; trying them out is not available yet."
+body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model. Export HTML… saves one file where the objects can be dragged in a computer or phone browser.\n• Move along path / face: select an object, press Move along path / face…, then click a sketch line, an edge or a face. Choose whether it turns with the path; lines and edges can be limited to a part, and cylinders limit sliding and turning separately. Other parts are not avoided yet.\n• Blocks: Interact → Blocks opens the editor at the bottom. Drag an event in from the left (or tap it), then attach actions below. To choose an object, click the field and then Pick in the view. Copy, paste, delete and undo work as usual, and dragging a block back to the list deletes it. Press Try it to run them: click, drag or press keys, running blocks light up, and Esc stops without changing the model. Export HTML… saves one file that plays in a browser."
 
 [help.step_assembly]
 title = "STEP assembly import"
@@ -2920,7 +2923,14 @@ close = "Close"
 fit = "Fit"
 zoom_in = "Zoom in"
 zoom_out = "Zoom out"
-not_yet = "You can arrange and save blocks; trying them out is not available yet"
+play = "Try it"
+play_tip = "Run the blocks: click or drag objects in the view, or press keys. Only the display changes, never the model"
+play_hint = "Trying it out: click or drag objects, or press keys (Esc stops)"
+play_empty = "Nothing to run yet. Drag an event in first"
+stop = "Stop"
+stop_tip = "Stop and put the objects back (Esc)"
+export = "Export HTML…"
+export_tip = "Save one HTML file that runs these blocks in a browser on a computer or phone, together with the nodes and animations they use"
 cat_event = "Events"
 cat_action = "Actions"
 cat_time = "Time"
@@ -3133,7 +3143,12 @@ pick_none = "Nothing usable here; click another object"
 not_movable = "This object has no node that can move"
 track_need_object = "Select the object to move, then press Move along path / face…"
 
+[err.blocks]
+run = "The blocks cannot run: {error}"
+step = "“{block}” failed, so this stack stopped: {error}"
+
 [err.interact]
+playing = "Stop trying out the blocks first (Esc)"
 part_editing = "Finish editing the part or shared hole first"
 animating = "Leave animation mode or stop playback first"
 tool_busy = "Finish or cancel the current sketch, feature or arrange tool first"

@@ -3,9 +3,10 @@
 匯出 `.html`（CLI `export --out a.html`、桌面與網頁版「匯出…」選 HTML、動畫分頁「匯出 HTML…」）時，`crates/geom/src/viewer_html.rs` 把模型 GLB 以 base64 和這裡打包好的播放器一起寫進同一個 HTML。檔案不連網路、不讀外部資源，直接從磁碟開啟就能播放。
 
 - 版本：three.js 0.187.0（MIT），esbuild 0.28.2 打包成 IIFE。
-- 打包結果：`crates/geom/assets/glb_viewer.js`，約 651 KB（gzip 約 168 KB），授權聲明保留在檔尾（`--legal-comments=eof`）。檔案裡不可出現 `</`，`viewer_html` 的測試會檢查。
+- 打包結果：`crates/geom/assets/glb_viewer.js`，約 678 KB（gzip 約 176 KB），授權聲明保留在檔尾（`--legal-comments=eof`）。檔案裡不可出現 `</`，`viewer_html` 的測試會檢查。
 - 播放器功能：旋轉、縮放、平移視角；播放、暫停、重播；拖曳時間軸；切換段落時先把上一段控制的節點還原，再從新段落起點開始；`loop` 和 `ping_pong` 段落預設循環。
 - 互動節點：設定帶 `interact` 時可直接拖動物件（`src/drag.js` 處理滑鼠與觸控，`src/interact.js` 與 `src/track.js` 是和 `crates/geom/src/interact` 相同的計算，後者處理沿路徑或面移動）；和動畫一起放時，段落選單多一項「自由拖動」。
+- 互動積木：設定的 `interact.logic` 有值時開啟就執行（`src/play.js`），執行程式是 `crates/logic-run/assets/runtime.js`，和桌面版同一份；段落選單的項目改成「互動」，「回到原位」改成「重新開始」。改了執行程式要重新打包。
 - 介面語言：zh-TW、en，由匯出時的設定寫進 HTML。
 
 ## 重建
@@ -20,7 +21,7 @@ npm run build
 
 ## 驗證
 
-互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。
+互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。`node test/logic.mjs` 與 `logic-run` 的測試同樣共用 `crates/logic-run/tests/cases.json`。
 
 `test/check.mjs` 用 Node 加 three.js 載入 GLB，比對各段在指定時間的世界姿態：
 

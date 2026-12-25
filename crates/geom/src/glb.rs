@@ -756,10 +756,10 @@ fn to_gltf_matrix(m: &[f64; 16]) -> [f64; 16] {
     // 欄優先；R 把 e_y → -e_z、e_z → e_y
     let map = |v: [f64; 3]| [v[0], v[2], -v[1]];
     let mut out = [0.0; 16];
-    // 新座標第 j 欄 = R · L · Rᵀ · e_j；Rᵀ e_j 依序是 e_x、-e_z、e_y
+    // 新座標第 j 欄 = R · L · Rᵀ · e_j；Rᵀ e_j 依序是 e_x、e_z、-e_y
     let col = |c: usize| [m[c * 4], m[c * 4 + 1], m[c * 4 + 2]];
     let neg = |v: [f64; 3]| [-v[0], -v[1], -v[2]];
-    let cols = [map(col(0)), map(neg(col(2))), map(col(1))];
+    let cols = [map(col(0)), map(col(2)), map(neg(col(1)))];
     for (j, c) in cols.iter().enumerate() {
         out[j * 4] = c[0];
         out[j * 4 + 1] = c[1];

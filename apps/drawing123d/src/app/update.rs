@@ -89,7 +89,7 @@ impl eframe::App for App {
         self.validate_selected_instance();
         self.frames_tick(&ctx);
         self.anim_tick(&ctx);
-        self.interact_tick();
+        self.interact_tick(&ctx);
         self.blocks_marks();
         self.validate_picked_hole();
         self.validate_hole_state();
@@ -105,6 +105,7 @@ impl eframe::App for App {
             && self.anim_output.frames_job.is_none()
             && self.anim_output.frames_dialog.is_none()
             && !self.interact_escape(&ctx)
+            && !self.play_keys(&ctx)
             && !self.blocks_keys(&ctx)
         {
             self.handle_shortcuts(&ctx);
@@ -178,6 +179,7 @@ impl eframe::App for App {
             self.anim_trial_banner_ui(&ctx, stage);
             self.modeling_window_ui(&ctx);
             self.interact_window_ui(&ctx, stage);
+            self.play_overlay_ui(&ctx, stage);
             self.analysis_windows_ui(&ctx);
             self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);

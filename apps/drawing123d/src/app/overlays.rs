@@ -220,6 +220,8 @@ impl App {
                     [0.08, 0.48, 0.98, 0.38]
                 } else if is_hov {
                     [0.18, 0.62, 0.98, 0.30]
+                } else if let Some([r, g, b]) = self.anim.play_color(&sk.node.id).and_then(crate::anim_ctrl::rgb) {
+                    [r, g, b, 0.6]
                 } else if face.is_some() {
                     [0.14, 0.54, 0.92, 0.38]
                 } else {
