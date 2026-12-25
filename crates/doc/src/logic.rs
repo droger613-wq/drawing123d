@@ -196,7 +196,7 @@ mod tests {
         let plan = export(&doc, &[], false, true);
         let setup = plan.interact.unwrap();
         assert_eq!(setup["logic"]["clips"]["clip_1"]["index"], 0);
-        assert_eq!(setup["logic"]["nodes"]["node_1"]["dofs"][5]["kind"], "range");
+        assert_eq!(setup["logic"]["nodes"]["node_1"]["dofs"][5]["kind"], "free");
         assert!(setup["logic"]["code"].as_str().unwrap().contains("clip_1"));
         assert_eq!((&setup["nodes"][0]["id"], &setup["objects"][0]["id"]), (&json!("node_1"), &json!(id)));
         assert_eq!(plan.animations.len(), 1, "只帶用到的段落");

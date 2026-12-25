@@ -95,7 +95,7 @@ SOFTWARE.
 
 
 <!-- BEGIN RUST PACKAGES（由 tools/gen-notices.ps1 產生，請勿手改此區段） -->
-共 536 個外部 Rust 套件（依名稱排序）。
+共 570 個外部 Rust 套件（依名稱排序）。
 
 | 套件 | 版本 | 授權 |
 |---|---|---|
@@ -111,6 +111,7 @@ SOFTWARE.
 | accesskit_winit | 0.34.2 | Apache-2.0 |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | ahash | 0.8.15 | MIT OR Apache-2.0 |
+| aligned-vec | 0.6.4 | MIT |
 | allocator-api2 | 0.2.22 | MIT OR Apache-2.0 |
 | android_system_properties | 0.1.7 | MIT OR Apache-2.0 |
 | android-activity | 0.6.1 | MIT OR Apache-2.0 |
@@ -150,6 +151,13 @@ SOFTWARE.
 | block2 | 0.5.1 | MIT |
 | block2 | 0.6.2 | MIT |
 | blocking | 1.7.0 | Apache-2.0 OR MIT |
+| boa_ast | 0.22.0 | Unlicense OR MIT |
+| boa_engine | 0.22.0 | Unlicense OR MIT |
+| boa_gc | 0.22.0 | Unlicense OR MIT |
+| boa_interner | 0.22.0 | Unlicense OR MIT |
+| boa_macros | 0.22.0 | Unlicense OR MIT |
+| boa_parser | 0.22.0 | Unlicense OR MIT |
+| boa_string | 0.22.0 | Unlicense OR MIT |
 | bumpalo | 3.20.4 | MIT OR Apache-2.0 |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
 | bytemuck_derive | 1.12.1 | Zlib OR Apache-2.0 OR MIT |
@@ -164,6 +172,7 @@ SOFTWARE.
 | cfg_aliases | 0.2.2 | MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | cgl | 0.3.2 | MIT / Apache-2.0 |
+| chacha20 | 0.10.2 | MIT OR Apache-2.0 |
 | clap | 4.6.10 | MIT OR Apache-2.0 |
 | clap_builder | 4.6.10 | MIT OR Apache-2.0 |
 | clap_lex | 1.1.2 | MIT OR Apache-2.0 |
@@ -179,6 +188,7 @@ SOFTWARE.
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | core-graphics | 0.23.2 | MIT OR Apache-2.0 |
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 |
+| cow-utils | 0.1.3 | MIT |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
@@ -190,6 +200,7 @@ SOFTWARE.
 | cxx-build | 1.0.205 | MIT OR Apache-2.0 |
 | cxxbridge-flags | 1.0.205 | MIT OR Apache-2.0 |
 | cxxbridge-macro | 1.0.205 | MIT OR Apache-2.0 |
+| dashmap | 6.2.1 | MIT |
 | dashu-base | 0.5.1 | MIT OR Apache-2.0 |
 | dashu-int | 0.5.1 | MIT OR Apache-2.0 |
 | dashu-ratio | 0.5.1 | MIT OR Apache-2.0 |
@@ -203,6 +214,8 @@ SOFTWARE.
 | downcast-rs | 2.0.2 | MIT OR Apache-2.0 |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
+| dynify | 0.1.2 | MIT OR Apache-2.0 |
+| dynify-macros | 0.1.2 | MIT OR Apache-2.0 |
 | ecolor | 0.38.0 | MIT OR Apache-2.0 |
 | eframe | 0.38.0 | MIT OR Apache-2.0 |
 | egui | 0.38.0 | MIT OR Apache-2.0 |
@@ -218,12 +231,15 @@ SOFTWARE.
 | enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 |
 | epaint | 0.38.0 | MIT OR Apache-2.0 |
 | epaint_default_fonts | 0.38.0 | (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0 |
+| equator | 0.4.2 | MIT |
+| equator-macro | 0.4.2 | MIT |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | errno | 0.3.15 | MIT OR Apache-2.0 |
 | error-code | 3.4.0 | BSL-1.0 |
 | euclid | 0.22.14 | MIT OR Apache-2.0 |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT |
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT |
+| fast-float2 | 0.2.4 | MIT OR Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | fax | 0.2.7 | MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
@@ -243,6 +259,7 @@ SOFTWARE.
 | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
 | fs_extra | 1.3.0 | MIT |
+| futures-concurrency | 7.7.1 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
 | futures-io | 0.3.34 | MIT OR Apache-2.0 |
 | futures-lite | 2.7.0 | Apache-2.0 OR MIT |
@@ -276,10 +293,12 @@ SOFTWARE.
 | half | 2.7.1 | MIT OR Apache-2.0 |
 | harfrust | 0.15.0 | MIT |
 | hash32 | 0.3.1 | MIT OR Apache-2.0 |
+| hashbrown | 0.14.5 | MIT OR Apache-2.0 |
 | hashbrown | 0.15.5 | MIT OR Apache-2.0 |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | heapless | 0.8.0 | MIT OR Apache-2.0 |
+| heck | 0.5.0 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
@@ -288,17 +307,18 @@ SOFTWARE.
 | i_overlay | 4.5.2 | MIT OR Apache-2.0 |
 | i_shape | 1.18.0 | MIT |
 | i_tree | 0.18.0 | MIT |
-| icu_collections | 2.4.0 | Unicode-3.0 |
+| icu_collections | 2.3.0 | Unicode-3.0 |
 | icu_locale_core | 2.4.0 | Unicode-3.0 |
-| icu_normalizer | 2.4.0 | Unicode-3.0 |
-| icu_normalizer_data | 2.4.0 | Unicode-3.0 |
-| icu_properties | 2.4.0 | Unicode-3.0 |
-| icu_properties_data | 2.4.0 | Unicode-3.0 |
+| icu_normalizer | 2.3.0 | Unicode-3.0 |
+| icu_normalizer_data | 2.3.0 | Unicode-3.0 |
+| icu_properties | 2.3.0 | Unicode-3.0 |
+| icu_properties_data | 2.3.0 | Unicode-3.0 |
 | icu_provider | 2.4.0 | Unicode-3.0 |
 | idna | 1.1.0 | MIT OR Apache-2.0 |
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT |
 | image | 0.25.10 | MIT OR Apache-2.0 |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
+| intrusive-collections | 0.10.3 | MIT OR Apache-2.0 |
 | itertools | 0.15.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | jni | 0.22.4 | MIT OR Apache-2.0 |
@@ -342,11 +362,13 @@ SOFTWARE.
 | ndk-sys | 0.6.0+11769913 | MIT OR Apache-2.0 |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
 | nom | 8.0.0 | MIT |
-| num-derive | 0.5.1 | MIT OR Apache-2.0 |
 | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
 | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 |
+| num_threads | 0.1.8 | MIT OR Apache-2.0 |
 | num-bigint | 0.4.8 | MIT OR Apache-2.0 |
+| num-bigint | 0.5.1 | MIT OR Apache-2.0 |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |
+| num-derive | 0.5.1 | MIT OR Apache-2.0 |
 | num-integer | 0.1.47 | MIT OR Apache-2.0 |
 | num-modular | 0.6.5 | Apache-2.0 |
 | num-rational | 0.4.2 | MIT OR Apache-2.0 |
@@ -380,6 +402,7 @@ SOFTWARE.
 | objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-user-notifications | 0.2.2 | MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
+| oneshot | 0.2.1 | MIT OR Apache-2.0 |
 | orbclient | 0.3.55 | MIT |
 | ordered-float | 5.5.1 | MIT |
 | ordered-stream | 0.2.0 | MIT OR Apache-2.0 |
@@ -391,6 +414,7 @@ SOFTWARE.
 | parlance | 0.1.2 | Apache-2.0 OR MIT |
 | parry3d-f64 | 0.31.1 | Apache-2.0 |
 | paste | 1.0.15 | MIT OR Apache-2.0 |
+| pastey | 0.2.4 | MIT OR Apache-2.0 |
 | peniko | 0.6.1 | Apache-2.0 OR MIT |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | petgraph | 0.8.3 | MIT OR Apache-2.0 |
@@ -405,8 +429,6 @@ SOFTWARE.
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
 | plain | 0.2.3 | MIT/Apache-2.0 |
 | png | 0.17.16 | MIT OR Apache-2.0 |
-| profiling | 1.0.18 | MIT OR Apache-2.0 |
-| profiling-procmacros | 1.0.18 | MIT OR Apache-2.0 |
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | poll-promise | 0.3.0 | MIT OR Apache-2.0 |
 | polling | 3.12.0 | Apache-2.0 OR MIT |
@@ -419,6 +441,8 @@ SOFTWARE.
 | presser | 0.3.1 | MIT OR Apache-2.0 |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
+| profiling | 1.0.18 | MIT OR Apache-2.0 |
+| profiling-procmacros | 1.0.18 | MIT OR Apache-2.0 |
 | pxfm | 0.1.30 | BSD-3-Clause OR Apache-2.0 |
 | quick-error | 2.0.1 | MIT/Apache-2.0 |
 | quick-xml | 0.41.0 | MIT |
@@ -441,6 +465,7 @@ SOFTWARE.
 | redox_syscall | 0.4.1 | MIT |
 | redox_syscall | 0.5.18 | MIT |
 | redox_syscall | 0.9.5 | MIT |
+| regress | 0.12.0 | MIT OR Apache-2.0 |
 | renderdoc-sys | 1.1.0 | MIT OR Apache-2.0 |
 | rfd | 0.18.0 | MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
@@ -457,6 +482,7 @@ SOFTWARE.
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.17 | ISC |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
+| ryu-js | 1.0.4 | Apache-2.0 OR BSL-1.0 |
 | safe_arch | 1.2.0 | Zlib OR Apache-2.0 OR MIT |
 | same-file | 1.0.6 | Unlicense/MIT |
 | scoped-tls | 1.0.1 | MIT/Apache-2.0 |
@@ -484,6 +510,7 @@ SOFTWARE.
 | skrifa | 0.49.0 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | slotmap | 1.1.1 | Zlib |
+| small_btree | 0.1.0 | Unlicense OR MIT |
 | smallvec | 1.16.6 | MIT OR Apache-2.0 |
 | smithay-client-toolkit | 0.19.2 | MIT |
 | smithay-client-toolkit | 0.20.0 | MIT |
@@ -495,14 +522,19 @@ SOFTWARE.
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
 | strict-num | 0.1.1 | MIT |
 | strsim | 0.11.1 | MIT |
+| strum | 0.28.0 | MIT |
+| strum_macros | 0.28.0 | MIT |
 | subtle | 2.6.1 | BSD-3-Clause |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
 | syn | 3.0.10 | MIT OR Apache-2.0 |
 | synstructure | 0.14.0 | MIT |
 | sys-locale | 0.3.2 | MIT OR Apache-2.0 |
+| tag_ptr | 0.1.0 | Unlicense OR MIT |
+| tap | 1.0.1 | MIT |
 | tar | 0.4.46 | MIT OR Apache-2.0 |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 |
 | termcolor | 1.4.1 | Unlicense OR MIT |
+| thin-vec | 0.2.21 | MIT OR Apache-2.0 |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
 | thiserror-impl | 1.0.69 | MIT OR Apache-2.0 |
@@ -533,6 +565,7 @@ SOFTWARE.
 | untrusted | 0.9.0 | ISC |
 | url | 2.5.9 | MIT OR Apache-2.0 |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT |
+| utf16_iter | 1.1.0 | Apache-2.0 OR MIT |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
 | uuid | 1.29.3 | Apache-2.0 OR MIT |
 | vello_common | 0.4.0 | Apache-2.0 OR MIT |
@@ -601,6 +634,7 @@ SOFTWARE.
 | winnow | 1.0.5 | MIT |
 | wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | wl-clipboard-rs | 0.9.5 | MIT OR Apache-2.0 |
+| write16 | 1.0.0 | Apache-2.0 OR MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
 | x11-dl | 2.21.0 | MIT |
 | x11rb | 0.13.2 | MIT OR Apache-2.0 |
