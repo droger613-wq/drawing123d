@@ -74,6 +74,9 @@ impl BlocksCtx<'_> {
         if b.kind == "controls_if" {
             self.branches_ui(ui, &b.id, b.branches());
         }
+        if b.kind == "text_join" {
+            self.items_ui(ui, &b.id, b.item_count());
+        }
         if b.shape() != Some(Shape::Event) {
             ui.label(RichText::new(self.tr("panel.blocks.alt_hint")).color(LIGHT_CAD.muted).size(11.5));
         }
@@ -96,6 +99,23 @@ impl BlocksCtx<'_> {
         if let Some((more, other)) = next {
             let mut ws = self.core.model.ws.clone();
             ws.set_branches(id, more, other);
+            self.set(ws);
+        }
+    }
+
+    fn items_ui(&mut self, ui: &mut Ui, id: &str, count: usize) {
+        let mut next = count;
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(count < 20, Button::new(self.tr("panel.blocks.add_item"))).clicked() {
+                next += 1;
+            }
+            if ui.add_enabled(count > 2, Button::new(self.tr("panel.blocks.remove_item"))).clicked() {
+                next -= 1;
+            }
+        });
+        if next != count {
+            let mut ws = self.core.model.ws.clone();
+            ws.set_items(id, next);
             self.set(ws);
         }
     }

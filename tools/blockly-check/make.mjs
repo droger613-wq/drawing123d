@@ -5,7 +5,7 @@ import { SAMPLES, reload } from './lib.mjs';
 const n = (NUM, id) => ({ block: { type: 'math_number', id, fields: { NUM } } });
 const text = (TEXT, id) => ({ block: { type: 'text', id, fields: { TEXT } } });
 const block = (type, id, fields, inputs) => ({ type, id, ...(fields && { fields }), ...(inputs && { inputs }) });
-const get = (id) => ({ block: block('variables_get', id, { VAR: { id: 'var1' } }) });
+const get = (id, name = 'var1') => ({ block: block('variables_get', id, { VAR: { id: name } }) });
 
 /// 把一串積木用 next 接起來。
 const chain = (...list) => list.reduceRight((next, b) => (next ? { ...b, next: { block: next } } : b), null);
@@ -82,6 +82,37 @@ const all = workspace(
   at(900, chain(block('d123_on_every', 'e6', { SECS: 0.5, AGAIN: 'ignore' }), block('d123_go_home', 'q4'))),
 );
 
-for (const [name, doc] of Object.entries({ door, all })) {
+const flow = (id, FLOW) => ({ block: block('controls_flow_statements', id, { FLOW }) });
+const when = (id, IF0, DO0) => block('controls_if', id, null, { IF0: { block: IF0 }, DO0 });
+const compare = (id, OP, A, B) => block('logic_compare', id, { OP }, { A, B });
+const add = (id, DELTA) => block('math_change', id, { VAR: { id: 'var2' } }, { DELTA });
+
+// 1、5 相加得 6（3 跳過，7 時跳出），再加到 9；9 ÷ 4 進位是 3，2.5 捨去是 2
+const more = workspace(at(0, chain(
+  block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+  block('controls_for', 's1', { VAR: { id: 'var1' } }, { FROM: n(1, 'n1'), TO: n(10, 'n2'), BY: n(2, 'n3'), DO: { block: chain(
+    when('s2', compare('c1', 'EQ', { block: block('math_modulo', 'm1', null, { DIVIDEND: get('g1'), DIVISOR: n(3, 'n4') }) }, n(0, 'n5')), flow('f1', 'CONTINUE')),
+    when('s3', compare('c2', 'GT', get('g2'), n(6, 'n6')), flow('f2', 'BREAK')),
+    add('s4', get('g3')),
+  ) } }),
+  block('controls_whileUntil', 's5', { MODE: 'WHILE' }, {
+    BOOL: { block: block('logic_boolean', 'b1', { BOOL: 'TRUE' }) },
+    DO: { block: chain(
+      add('s6', { block: block('math_random_int', 'm2', null, { FROM: n(1, 'n7'), TO: n(1, 'n8') }) }),
+      when('s7', block('logic_negate', 'b2', null, { BOOL: { block: compare('c3', 'LT', get('g4', 'var2'), n(9, 'n9')) } }), flow('f3', 'BREAK')),
+    ) },
+  }),
+  block('d123_show_text', 's8', null, { TEXT: { block: { ...block('text_join', 't1', null, {
+    ADD0: text('總和 ', 't2'),
+    ADD1: { block: block('math_round', 'm3', { OP: 'ROUNDUP' }, { NUM: { block: block('math_constrain', 'm4', null, {
+      VALUE: { block: block('math_arithmetic', 'm5', { OP: 'DIVIDE' }, { A: get('g5', 'var2'), B: n(4, 'n10') }) },
+      LOW: n(0, 'n11'), HIGH: n(100, 'n12'),
+    }) } }) },
+    ADD2: { block: block('math_round', 'm6', { OP: 'ROUNDDOWN' }, { NUM: n(2.5, 'n13') }) },
+  }), extraState: { itemCount: 3 } } } }),
+)));
+more.variables.push({ name: '總和', id: 'var2' });
+
+for (const [name, doc] of Object.entries({ door, all, more })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }

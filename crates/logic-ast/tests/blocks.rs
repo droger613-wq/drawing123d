@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 const DOOR: &str = include_str!("samples/door.json");
 const ALL: &str = include_str!("samples/all.json");
+const MORE: &str = include_str!("samples/more.json");
 const FOREIGN: &str = include_str!("samples/foreign.json");
 const WRAPPED: &str = include_str!("samples/foreign-wrapped.json");
 
@@ -32,7 +33,7 @@ fn refs() -> References {
 
 #[test]
 fn files_come_back_unchanged() {
-    for text in [DOOR, ALL, FOREIGN, WRAPPED, "{}", r#"{"variables":[{"name":"a","id":"b","type":"n"}]}"#] {
+    for text in [DOOR, ALL, MORE, FOREIGN, WRAPPED, "{}", r#"{"variables":[{"name":"a","id":"b","type":"n"}]}"#] {
         assert_eq!(value(&load(text).to_json()), value(text));
     }
 }
@@ -121,6 +122,7 @@ fn unknown_blocks_are_wrapped_for_blockly_and_restored() {
 fn javascript_matches_the_tested_samples() {
     assert_eq!(generate(&load(DOOR)), include_str!("samples/door.js"));
     assert_eq!(generate(&load(ALL)), include_str!("samples/all.js"));
+    assert_eq!(generate(&load(MORE)), include_str!("samples/more.js"));
 }
 
 #[test]
@@ -138,6 +140,7 @@ fn names_never_become_code() {
 fn good_samples_have_no_issues() {
     assert_eq!(check(&load(DOOR), &refs()), []);
     assert_eq!(check(&load(ALL), &refs()), []);
+    assert_eq!(check(&load(MORE), &refs()), []);
 }
 
 #[test]
@@ -177,6 +180,18 @@ fn problems_point_at_the_block_and_the_field() {
 }
 
 #[test]
+fn leaving_a_loop_needs_a_loop() {
+    let text = r#"{"blocks":{"blocks":[{"type":"d123_on_start","id":"e","fields":{"AGAIN":"ignore"},"next":{"block":
+        {"type":"controls_flow_statements","id":"f","fields":{"FLOW":"BREAK"}}}}]}}"#;
+    let ws = load(text);
+    let want = Issue { block: "f".into(), kind: IssueKind::OutsideLoop, part: String::new() };
+    assert_eq!(check(&ws, &refs()), [want]);
+    // 迴圈外寫 break 會讓整份程式讀不進去
+    let code = generate(&ws);
+    assert!(!code.contains("break") && code.contains("run.unsupported(\"f\")"), "{code}");
+}
+
+#[test]
 fn disabled_blocks_do_not_run() {
     let mut ws = load(DOOR);
     ws.stacks[0][1].extra.insert("disabledReasons".into(), json!(["MANUALLY_DISABLED"]));
@@ -190,9 +205,8 @@ fn the_catalog_has_the_planned_blocks() {
     let count = |c| catalog().iter().filter(|d| d.category == c).count();
     assert_eq!(
         [Category::Event, Category::Action, Category::Time, Category::Logic].map(count),
-        [8, 9, 2, 6]
+        [8, 9, 2, 10]
     );
-    // 變數與數值 4 種，加上數字、取用變數、文字
-    assert_eq!(count(Category::Value), 7);
+    assert_eq!(count(Category::Value), 12);
     assert!(def("d123_node_to").is_some_and(|d| d.fields.len() == 2 && d.inputs.len() == 2));
 }

@@ -1,0 +1,434 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "controls_for",
+      "id": "s1",
+      "fields": {
+       "VAR": {
+        "id": "var1"
+       }
+      },
+      "inputs": {
+       "FROM": {
+        "block": {
+         "type": "math_number",
+         "id": "n1",
+         "fields": {
+          "NUM": 1
+         }
+        }
+       },
+       "TO": {
+        "block": {
+         "type": "math_number",
+         "id": "n2",
+         "fields": {
+          "NUM": 10
+         }
+        }
+       },
+       "BY": {
+        "block": {
+         "type": "math_number",
+         "id": "n3",
+         "fields": {
+          "NUM": 2
+         }
+        }
+       },
+       "DO": {
+        "block": {
+         "type": "controls_if",
+         "id": "s2",
+         "inputs": {
+          "IF0": {
+           "block": {
+            "type": "logic_compare",
+            "id": "c1",
+            "fields": {
+             "OP": "EQ"
+            },
+            "inputs": {
+             "A": {
+              "block": {
+               "type": "math_modulo",
+               "id": "m1",
+               "inputs": {
+                "DIVIDEND": {
+                 "block": {
+                  "type": "variables_get",
+                  "id": "g1",
+                  "fields": {
+                   "VAR": {
+                    "id": "var1"
+                   }
+                  }
+                 }
+                },
+                "DIVISOR": {
+                 "block": {
+                  "type": "math_number",
+                  "id": "n4",
+                  "fields": {
+                   "NUM": 3
+                  }
+                 }
+                }
+               }
+              }
+             },
+             "B": {
+              "block": {
+               "type": "math_number",
+               "id": "n5",
+               "fields": {
+                "NUM": 0
+               }
+              }
+             }
+            }
+           }
+          },
+          "DO0": {
+           "block": {
+            "type": "controls_flow_statements",
+            "id": "f1",
+            "fields": {
+             "FLOW": "CONTINUE"
+            }
+           }
+          }
+         },
+         "next": {
+          "block": {
+           "type": "controls_if",
+           "id": "s3",
+           "inputs": {
+            "IF0": {
+             "block": {
+              "type": "logic_compare",
+              "id": "c2",
+              "fields": {
+               "OP": "GT"
+              },
+              "inputs": {
+               "A": {
+                "block": {
+                 "type": "variables_get",
+                 "id": "g2",
+                 "fields": {
+                  "VAR": {
+                   "id": "var1"
+                  }
+                 }
+                }
+               },
+               "B": {
+                "block": {
+                 "type": "math_number",
+                 "id": "n6",
+                 "fields": {
+                  "NUM": 6
+                 }
+                }
+               }
+              }
+             }
+            },
+            "DO0": {
+             "block": {
+              "type": "controls_flow_statements",
+              "id": "f2",
+              "fields": {
+               "FLOW": "BREAK"
+              }
+             }
+            }
+           },
+           "next": {
+            "block": {
+             "type": "math_change",
+             "id": "s4",
+             "fields": {
+              "VAR": {
+               "id": "var2"
+              }
+             },
+             "inputs": {
+              "DELTA": {
+               "block": {
+                "type": "variables_get",
+                "id": "g3",
+                "fields": {
+                 "VAR": {
+                  "id": "var1"
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "controls_whileUntil",
+        "id": "s5",
+        "fields": {
+         "MODE": "WHILE"
+        },
+        "inputs": {
+         "BOOL": {
+          "block": {
+           "type": "logic_boolean",
+           "id": "b1",
+           "fields": {
+            "BOOL": "TRUE"
+           }
+          }
+         },
+         "DO": {
+          "block": {
+           "type": "math_change",
+           "id": "s6",
+           "fields": {
+            "VAR": {
+             "id": "var2"
+            }
+           },
+           "inputs": {
+            "DELTA": {
+             "block": {
+              "type": "math_random_int",
+              "id": "m2",
+              "inputs": {
+               "FROM": {
+                "block": {
+                 "type": "math_number",
+                 "id": "n7",
+                 "fields": {
+                  "NUM": 1
+                 }
+                }
+               },
+               "TO": {
+                "block": {
+                 "type": "math_number",
+                 "id": "n8",
+                 "fields": {
+                  "NUM": 1
+                 }
+                }
+               }
+              }
+             }
+            }
+           },
+           "next": {
+            "block": {
+             "type": "controls_if",
+             "id": "s7",
+             "inputs": {
+              "IF0": {
+               "block": {
+                "type": "logic_negate",
+                "id": "b2",
+                "inputs": {
+                 "BOOL": {
+                  "block": {
+                   "type": "logic_compare",
+                   "id": "c3",
+                   "fields": {
+                    "OP": "LT"
+                   },
+                   "inputs": {
+                    "A": {
+                     "block": {
+                      "type": "variables_get",
+                      "id": "g4",
+                      "fields": {
+                       "VAR": {
+                        "id": "var2"
+                       }
+                      }
+                     }
+                    },
+                    "B": {
+                     "block": {
+                      "type": "math_number",
+                      "id": "n9",
+                      "fields": {
+                       "NUM": 9
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "DO0": {
+               "block": {
+                "type": "controls_flow_statements",
+                "id": "f3",
+                "fields": {
+                 "FLOW": "BREAK"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "d123_show_text",
+          "id": "s8",
+          "inputs": {
+           "TEXT": {
+            "block": {
+             "type": "text_join",
+             "id": "t1",
+             "extraState": {
+              "itemCount": 3
+             },
+             "inputs": {
+              "ADD0": {
+               "block": {
+                "type": "text",
+                "id": "t2",
+                "fields": {
+                 "TEXT": "總和 "
+                }
+               }
+              },
+              "ADD1": {
+               "block": {
+                "type": "math_round",
+                "id": "m3",
+                "fields": {
+                 "OP": "ROUNDUP"
+                },
+                "inputs": {
+                 "NUM": {
+                  "block": {
+                   "type": "math_constrain",
+                   "id": "m4",
+                   "inputs": {
+                    "VALUE": {
+                     "block": {
+                      "type": "math_arithmetic",
+                      "id": "m5",
+                      "fields": {
+                       "OP": "DIVIDE"
+                      },
+                      "inputs": {
+                       "A": {
+                        "block": {
+                         "type": "variables_get",
+                         "id": "g5",
+                         "fields": {
+                          "VAR": {
+                           "id": "var2"
+                          }
+                         }
+                        }
+                       },
+                       "B": {
+                        "block": {
+                         "type": "math_number",
+                         "id": "n10",
+                         "fields": {
+                          "NUM": 4
+                         }
+                        }
+                       }
+                      }
+                     }
+                    },
+                    "LOW": {
+                     "block": {
+                      "type": "math_number",
+                      "id": "n11",
+                      "fields": {
+                       "NUM": 0
+                      }
+                     }
+                    },
+                    "HIGH": {
+                     "block": {
+                      "type": "math_number",
+                      "id": "n12",
+                      "fields": {
+                       "NUM": 100
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD2": {
+               "block": {
+                "type": "math_round",
+                "id": "m6",
+                "fields": {
+                 "OP": "ROUNDDOWN"
+                },
+                "inputs": {
+                 "NUM": {
+                  "block": {
+                   "type": "math_number",
+                   "id": "n13",
+                   "fields": {
+                    "NUM": 2.5
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  },
+  {
+   "name": "總和",
+   "id": "var2"
+  }
+ ]
+}

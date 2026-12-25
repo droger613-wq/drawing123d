@@ -94,10 +94,10 @@ pub(super) fn tap_place(ws: &Workspace, selected: Option<&str>, new: &Block, fre
         if let Some(i) = inputs.iter().find(|i| fits(shape, i.kind) && empty(&i.name)) {
             return Place::Input { block: b.id.clone(), name: i.name.clone() };
         }
-        if shape == Shape::Statement && !matches!(b.shape(), Some(Shape::Value(_))) {
+        if shape == Shape::Statement && !matches!(b.shape(), Some(Shape::Value(_))) && !b.is_last() {
             return Place::After(b.id.clone());
         }
-        // 選到的是數值：看外面那塊
+        // 選到的是數值，或下面不能再接：看外面那塊
         at = if shape == Shape::Statement { ws.parent(&b.id) } else { None };
     }
     nowhere
@@ -123,7 +123,7 @@ pub(super) fn paste(ws: &mut Workspace, from: &Workspace, selected: Option<&str>
     // 貼在選取的那塊下面，不塞進裡面
     let below = selected.filter(|_| first.shape() == Some(Shape::Statement)).and_then(|id| ws.find(id));
     let place = match below {
-        Some(b) if !matches!(b.shape(), Some(Shape::Value(_))) => Place::After(b.id.clone()),
+        Some(b) if !matches!(b.shape(), Some(Shape::Value(_))) && !b.is_last() => Place::After(b.id.clone()),
         _ => Place::Free { x: free.0, y: free.1 },
     };
     for v in &from.variables {

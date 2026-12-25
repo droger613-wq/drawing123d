@@ -82,6 +82,9 @@ impl Words<'_> {
                 text += self.i18n.t("panel.blocks.msg.else");
             }
         }
+        if b.kind == "text_join" {
+            inputs.iter().for_each(|i| text += &format!(" {{{}}}", i.name));
+        }
         let mut out = Vec::new();
         let mut rest = text.as_str();
         while let Some((word, tail)) = rest.split_once('{') {

@@ -151,7 +151,7 @@ impl Maker<'_> {
             let (made, own) = self.block(b, false);
             out.append(made, vec2(0.0, size.y));
             size = vec2(size.x.max(own.x), size.y + own.y);
-            if !matches!(b.shape(), Some(Shape::Value(_))) {
+            if !matches!(b.shape(), Some(Shape::Value(_))) && !b.is_last() {
                 let rect = Rect::from_min_size(pos2(0.0, size.y), vec2(MIN_W, 0.0));
                 out.drops.push(Drop { place: Place::After(b.id.clone()), want: InputKind::Statement, rect });
             }
@@ -292,6 +292,7 @@ mod tests {
     use i18n::I18n;
 
     const ALL: &str = include_str!("../../../../crates/logic-ast/tests/samples/all.json");
+    const MORE: &str = include_str!("../../../../crates/logic-ast/tests/samples/more.json");
     const DOOR: &str = include_str!("../../../../crates/logic-ast/tests/samples/door.json");
 
     fn lay(text: &str) -> Layout {
@@ -304,7 +305,7 @@ mod tests {
 
     #[test]
     fn every_block_is_drawn_and_can_be_clicked() {
-        for text in [ALL, DOOR] {
+        for text in [ALL, DOOR, MORE] {
             let ws = Workspace::from_json(text).unwrap();
             let l = lay(text);
             assert_eq!(l.nodes.len(), ws.blocks().len());
