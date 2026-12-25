@@ -10,8 +10,18 @@ use geom::anim::{AnimDiag, AnimScene, AnimTarget, LoopMode};
 use geom::interact::draggable_node;
 use geom::glb::{GlbAnimation, GlbChannel, GlbPath, GlbSceneNode};
 use geom::{ExportFace, ExportItem};
+use logic_ast::FieldKind;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+
+/// HTML 另外放進哪些互動內容。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Interactive {
+    /// 可拖動的節點。
+    pub nodes: bool,
+    /// 互動積木；積木要移動節點，所以會一起帶上節點與用到的動畫段落。
+    pub logic: bool,
+}
 
 /// 匯出規劃。
 #[derive(Clone, Debug)]
@@ -59,17 +69,17 @@ impl Doc {
         picked: &dyn Fn(&str, &str) -> bool,
         opts: &BakeOpts,
     ) -> Result<AnimExportPlan, String> {
-        self.scene_export_plan(clip_ids, picked, opts, false)
+        self.scene_export_plan(clip_ids, picked, opts, Interactive::default())
     }
 
-    /// 同 [`Self::anim_export_plan`]，`interact` 時另外帶上互動節點，
-    /// 以及會動或被別的物件接上的 2D 面。
+    /// 同 [`Self::anim_export_plan`]，另外帶上互動節點、積木，
+    /// 以及會動、被別的物件接上或積木用到的 2D 面。
     pub fn scene_export_plan(
         &self,
         clip_ids: &[String],
         picked: &dyn Fn(&str, &str) -> bool,
         opts: &BakeOpts,
-        interact: bool,
+        content: Interactive,
     ) -> Result<AnimExportPlan, String> {
         let mut clips = Vec::with_capacity(clip_ids.len());
         for id in clip_ids {
@@ -84,6 +94,14 @@ impl Doc {
                 clips.push(clip);
             }
         }
+        let asked = clips.len();
+        let logic = if content.logic { self.logic_setup() } else { None };
+        if logic.is_some() {
+            let used = self.logic_uses(&FieldKind::Clip);
+            let more = used.iter().filter_map(|id| self.anim_clip(id)).filter(|c| !clip_ids.contains(&c.id));
+            clips.extend(more.filter(|c| !clip_ids.contains(&c.name)));
+        }
+        let interact = content.nodes || logic.is_some();
         let scene = self.anim_scene();
         let owners = self.instance_owner();
         let mut nodes: Vec<GlbSceneNode> = Vec::new();
@@ -171,7 +189,7 @@ impl Doc {
         }
         let mut faces: Vec<ExportFace> = Vec::new();
         if interact {
-            for (target, face) in self.interact_faces(&scene, picked) {
+            for (target, face) in self.interact_faces(&scene, picked, logic.is_some()) {
                 let Some(node) = ensure(&target, &mut nodes) else {
                     continue;
                 };
@@ -186,7 +204,7 @@ impl Doc {
         let mut animations = Vec::new();
         let mut summaries = Vec::new();
         let mut diags = Vec::new();
-        for clip in clips {
+        for (n, clip) in clips.into_iter().enumerate() {
             let baked: BakedClip = bake_clip(&scene, clip, opts);
             let mut channels = Vec::new();
             let mut skipped = Vec::new();
@@ -237,8 +255,21 @@ impl Doc {
                     "d123_source_length": baked.source_length,
                     "d123_length": baked.length,
                     "d123_export_repeats": baked.export_repeats,
+                    // 只給積木播放，不列在段落選單
+                    "d123_logic_only": n >= asked,
                 }),
             });
+        }
+        let mut setup = interact
+            .then(|| geom::interact::viewer_setup(&scene, &self.interact, &index, logic.is_some()))
+            .flatten();
+        if let (Some(out), Some(mut logic)) = (&mut setup, logic) {
+            for (i, c) in summaries.iter().enumerate() {
+                if let Some(clip) = logic["clips"].get_mut(&c.id) {
+                    clip["index"] = i.into();
+                }
+            }
+            out["logic"] = logic;
         }
         Ok(AnimExportPlan {
             meshes,
@@ -246,21 +277,26 @@ impl Doc {
             nodes,
             animations,
             clips: summaries,
-            interact: interact
-                .then(|| geom::interact::viewer_setup(&scene, &self.interact, &index))
-                .flatten(),
+            interact: setup,
             diags,
         })
     }
 
-    /// 可見的 2D 面，加上會跟著節點動或被接上的草圖；其他草圖只是作圖線，不輸出。
-    fn interact_faces(&self, scene: &AnimScene, picked: &dyn Fn(&str, &str) -> bool) -> Vec<(AnimTarget, ExportFace)> {
+    /// 可見的 2D 面，加上會跟著節點動、被接上或積木用到的草圖；其他草圖只是作圖線，不輸出。
+    fn interact_faces(
+        &self,
+        scene: &AnimScene,
+        picked: &dyn Fn(&str, &str) -> bool,
+        logic: bool,
+    ) -> Vec<(AnimTarget, ExportFace)> {
+        let named = if logic { self.logic_uses(&FieldKind::Object) } else { Vec::new() };
         self.sketches(false)
             .into_iter()
             .filter(|s| picked(s.top_id, &s.node.id))
             .filter_map(|s| {
                 let target = AnimTarget::node(&s.node.id);
                 let used = s.node.face_contours.is_some()
+                    || named.contains(&s.node.id)
                     || draggable_node(scene, &self.interact, &target).is_some()
                     || self.interact.nodes.iter().any(|n| n.attach.as_ref() == Some(&target));
                 used.then(|| {

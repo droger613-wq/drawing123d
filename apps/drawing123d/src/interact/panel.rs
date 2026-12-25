@@ -152,7 +152,7 @@ impl InteractCtx<'_> {
         }
         if !node.movable() {
             self.hint(ui, "panel.interact.all_fixed");
-        } else if self.state.preview.is_some() {
+        } else if self.state.editable_preview().is_some() {
             self.value_fields(ui, node);
         }
     }
@@ -189,7 +189,7 @@ impl InteractCtx<'_> {
 
     fn preview_ui(&mut self, ui: &mut Ui) {
         let setup = &self.core.doc.interact;
-        let Some(preview) = &self.state.preview else {
+        let Some(preview) = self.state.editable_preview() else {
             let reason = self.core.blocked.or(match setup.nodes.iter().any(InteractNode::movable) {
                 true => None,
                 false => Some("panel.interact.nothing_moves"),

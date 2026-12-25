@@ -111,7 +111,7 @@ fn unknown_blocks_are_wrapped_for_blockly_and_restored() {
     assert_eq!(restore_unknown(&load(&wrapped.to_json())), ws);
     // 不認得的積木執行時回報，其他照常
     let code = generate(&ws);
-    assert!(code.contains("run.unsupported(\"a2\");") && code.contains("await run.wait(run.unsupported(\"a5\"));"), "{code}");
+    assert!(code.contains("run.unsupported(\"a2\");") && code.contains("yield* run.wait(run.unsupported(\"a5\"));"), "{code}");
     let unknown = check(&ws, &refs());
     let ids: Vec<&str> = unknown.iter().filter(|i| i.kind == IssueKind::Unknown).map(|i| i.block.as_str()).collect();
     assert_eq!(ids, ["a2", "a5", "b1"]);

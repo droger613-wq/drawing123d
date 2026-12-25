@@ -1,8 +1,8 @@
 //! 編輯器的外框：標題列、三個區塊的配置、鍵盤操作。
 
 use super::{BlocksCtx, BlocksExit, edit};
-use eframe::egui::{self, Event, Key, Rect, RichText, Sense, Ui, pos2};
-use logic_ast::Workspace;
+use eframe::egui::{self, Button, Event, Key, Rect, RichText, Sense, Ui, pos2};
+use logic_ast::{Shape, Workspace};
 use ui_kit::LIGHT_CAD;
 
 /// 比這窄就一次只放一邊（手機）。
@@ -15,6 +15,9 @@ impl BlocksCtx<'_> {
             self.state.show_side = false;
         }
         self.header_ui(ui, narrow);
+        if narrow {
+            ui.horizontal(|ui| self.play_buttons(ui));
+        }
         if let Some(key) = self.core.blocked {
             ui.label(RichText::new(self.tr(key)).color(LIGHT_CAD.err_red).size(12.0));
         }
@@ -43,6 +46,8 @@ impl BlocksCtx<'_> {
         ui.horizontal(|ui| {
             if !narrow {
                 ui.label(RichText::new(self.tr("panel.blocks.title")).strong().size(14.0));
+                self.play_buttons(ui);
+                ui.separator();
             }
             if ui.selectable_label(self.state.show_palette, self.tr("panel.blocks.show_list")).clicked() {
                 self.state.show_palette ^= true;
@@ -79,12 +84,43 @@ impl BlocksCtx<'_> {
                 if ui.button("-").on_hover_text(self.tr("panel.blocks.zoom_out")).clicked() {
                     self.zoom_by(1.0 / 1.2, mid);
                 }
-                if !narrow {
-                    let hint = RichText::new(self.tr("panel.blocks.not_yet")).color(LIGHT_CAD.muted).size(12.0);
+                if !narrow && self.core.lit.is_some() {
+                    let hint = RichText::new(self.tr("panel.blocks.play_hint")).color(LIGHT_CAD.muted).size(12.0);
                     ui.add(egui::Label::new(hint).truncate());
                 }
             });
         });
+    }
+
+    /// 試玩與匯出；還不能用時灰顯並說明原因。
+    fn play_buttons(&mut self, ui: &mut Ui) {
+        let model = self.core.model;
+        let ready = model.ws.stacks.iter().filter_map(|s| s.first()).any(|b| b.shape() == Some(Shape::Event) && !b.disabled());
+        let missing = match (model.broken, ready) {
+            (true, _) => Some("panel.blocks.broken"),
+            (false, false) => Some("panel.blocks.play_empty"),
+            (false, true) => None,
+        };
+        if self.core.lit.is_some() {
+            let stop = Button::new(RichText::new(self.tr("panel.blocks.stop")).strong());
+            if ui.add(stop).on_hover_text(self.tr("panel.blocks.stop_tip")).clicked() {
+                self.exits.push(BlocksExit::Stop);
+            }
+        } else {
+            let reason = self.core.blocked.or(missing);
+            let play = Button::new(RichText::new(self.tr("panel.blocks.play")).strong());
+            let r = ui.add_enabled(reason.is_none(), play).on_hover_text(self.tr("panel.blocks.play_tip"));
+            if r.on_disabled_hover_text(self.tr(reason.unwrap_or("panel.blocks.play_tip"))).clicked() {
+                self.exits.push(BlocksExit::Play);
+            }
+        }
+        let export = ui
+            .add_enabled(missing.is_none(), Button::new(self.tr("panel.blocks.export")))
+            .on_hover_text(self.tr("panel.blocks.export_tip"))
+            .on_disabled_hover_text(self.tr(missing.unwrap_or("panel.blocks.export_tip")));
+        if export.clicked() {
+            self.exits.push(BlocksExit::ExportHtml);
+        }
     }
 
     /// 鍵盤操作；有處理就回 true，主程式的快捷鍵不再接手。

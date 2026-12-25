@@ -1,0 +1,150 @@
+// 執行匯出檔裡的互動積木：每一幀推進執行程式，再把結果套到模型上。
+// 執行程式與桌面版是同一份（crates/logic-run/assets/runtime.js）。
+import { Matrix4, PropertyBinding } from 'three';
+import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
+import { fromGltf } from './drag.js';
+
+export class LogicPlayer {
+  constructor({ setup, gltf, drag, onText, onError }) {
+    this.setup = setup;
+    this.drag = drag;
+    this.onText = onText;
+    this.onError = onError;
+    this.index = new Map(setup.nodes.map((n, i) => [n.id, i]));
+    this.chains = setup.objects.map((_, i) => this.chain(i));
+    this.clips = {};
+    for (const [id, c] of Object.entries(setup.logic.clips)) {
+      if (c.index !== undefined) this.clips[id] = sampler(gltf.animations[c.index], gltf.scene, drag.three);
+    }
+    this.rest = new Map();
+    for (const mesh of drag.meshes) {
+      const m = mesh.material;
+      this.rest.set(mesh, { color: m.color.clone(), map: m.map, metalness: m.metalness });
+    }
+  }
+
+  /// 物件與它外層的群組。
+  chain(object) {
+    const out = [];
+    for (let i = object; i != null && out.length < 256; i = this.setup.objects[i].parent) out.push(this.setup.objects[i].id);
+    return out;
+  }
+
+  start() {
+    this.stop();
+    this.runtime = createRuntime(this.setup.logic);
+    this.events = [];
+    this.first = true;
+    this.out = null;
+    this.seen = '';
+    this.drag.values = this.drag.linkage.home();
+    this.refresh({ show: [], color: [], drag: [] });
+  }
+
+  /// 停止並還原物件的樣子；姿態由呼叫端還原。
+  stop() {
+    this.runtime = null;
+    this.drag.linkage.fixed.clear();
+    if (this.seen) this.refresh({ show: [], color: [], drag: [] });
+    this.onText('');
+    this.onError(null);
+  }
+
+  /// 使用者做的事；`object` 是點到的物件，`node` 是跟著動的節點。
+  send(type, object, node = -1) {
+    const more = node >= 0 ? this.chains[this.setup.nodes[node].object] : [];
+    this.events.push({ type, objects: [...new Set([...this.chains[object], ...more])] });
+  }
+
+  key(key) {
+    this.events.push({ type: 'key', key });
+  }
+
+  draggable(object, node) {
+    const ids = new Set([...this.chains[object], ...this.chains[this.setup.nodes[node].object]]);
+    return last(this.look.drag, (id) => ids.has(id)) ?? true;
+  }
+
+  clickable(object) {
+    return this.chains[object].find((id) => this.runtime?.clickable.includes(id));
+  }
+
+  tick(dt) {
+    const { drag } = this;
+    const input = { dt, held: null, values: {}, events: this.events, first: this.first };
+    const held = drag.heldNode();
+    if (held >= 0) {
+      input.held = this.setup.nodes[held].id;
+      input.values[input.held] = drag.values[held];
+    }
+    this.events = [];
+    this.first = false;
+    const out = this.runtime.step(input);
+    for (const [id, i] of this.index) drag.values[i] = out.values[id].slice();
+    this.pose(out.clip);
+    drag.apply();
+    this.refresh(out);
+    this.onText(out.text);
+    if (out.errors.length) this.onError(out.errors[0].message);
+  }
+
+  /// 動畫段落控制的物件改照段落的姿態。
+  pose(clip) {
+    const { fixed } = this.drag.linkage;
+    fixed.clear();
+    if (!clip || !this.clips[clip.id]) return;
+    for (const [object, local] of this.clips[clip.id](clip.time)) fixed.set(object, local);
+    for (const id of clip.released) fixed.delete(this.setup.nodes[this.index.get(id)].object);
+  }
+
+  /// 顯示、顏色與可否拖動；和上一幀相同就不用重套。
+  refresh({ show, color, drag }) {
+    const now = JSON.stringify([show, color, drag]);
+    if (now === this.seen) return;
+    this.seen = now;
+    this.look = { show, color, drag };
+    for (const [mesh, rest] of this.rest) {
+      const object = this.drag.objectOf.get(mesh);
+      const mine = (id) => object !== undefined && this.chains[object].includes(id);
+      mesh.visible = last(show, mine) ?? true;
+      const c = last(color, mine);
+      const m = mesh.material;
+      if (c) m.color.set(c);
+      else m.color.copy(rest.color);
+      const map = c ? null : rest.map;
+      if (m.map !== map) {
+        m.map = map;
+        m.needsUpdate = true;
+      }
+      m.metalness = c ? 0 : rest.metalness;
+    }
+    this.drag.refreshHints();
+  }
+}
+
+/// 後來設定的優先。
+function last(list, match) {
+  for (let i = list.length - 1; i >= 0; i--) if (match(list[i][0])) return list[i][1];
+  return undefined;
+}
+
+/// 段落 → 指定時間各物件在模型座標的局部矩陣。
+function sampler(clip, root, three) {
+  const parts = new Map();
+  for (const track of clip.tracks) {
+    const { nodeName, propertyName } = PropertyBinding.parseTrackName(track.name);
+    const o = PropertyBinding.findNode(root, nodeName);
+    const object = three.indexOf(o);
+    if (object < 0) continue;
+    if (!parts.has(object)) parts.set(object, { o });
+    parts.get(object)[propertyName] = track.createInterpolant();
+  }
+  const at = (f, t, rest) => (f ? rest.clone().fromArray(f.evaluate(t)) : rest);
+  const rests = new Map([...parts].map(([i, { o }]) => [i, { p: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() }]));
+  return (t) =>
+    [...parts].map(([object, { position, quaternion, scale }]) => {
+      const r = rests.get(object);
+      const m = new Matrix4().compose(at(position, t, r.p), at(quaternion, t, r.q), at(scale, t, r.s));
+      return [object, fromGltf(m.elements)];
+    });
+}

@@ -181,3 +181,5 @@ pub fn vec2_zero() -> Vec2 {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lock_dump;

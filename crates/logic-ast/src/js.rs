@@ -1,8 +1,9 @@
 //! 把積木轉成 JavaScript。
 //!
 //! 產生的是函式內容，外面提供 `d123`：
-//! - `d123.variables({編號: 名稱})` 宣告變數，`d123.on(事件, 選項, async (run) => {...})` 登記事件。
-//! - `run` 屬於那一次執行：停止或重新開始時，舊的 `run` 從 `await` 中斷，不影響新的。
+//! - `d123.variables({編號: 名稱})` 宣告變數，`d123.on(事件, 選項, function* (run) {...})` 登記事件。
+//! - `run` 屬於那一次執行：停止或重新開始時，舊的 `run` 停在 `yield*`，不影響新的。
+//! - 用 generator 而不用 `async`：每一幀由外面推進，在各種 JavaScript 引擎裡順序都相同。
 //! - 每塊積木執行前呼叫 `run.step(編號)`，用來發亮，出錯時也知道是哪一塊。
 //! - 迴圈每圈呼叫 `run.turn()`（跑太久才讓出畫面）或 `run.frame()`（一定讓出一個畫面）。
 //!
@@ -32,7 +33,7 @@ pub fn generate(ws: &Workspace) -> String {
         let again = if first.text("AGAIN") == "restart" { "restart" } else { "ignore" };
         let _ = writeln!(
             out,
-            "d123.on(\"{event}\", {{ block: {}, again: \"{again}\"{options} }}, async (run) => {{",
+            "d123.on(\"{event}\", {{ block: {}, again: \"{again}\"{options} }}, function* (run) {{",
             quote(&first.id)
         );
         statements(&mut out, rest, 1);
@@ -78,16 +79,16 @@ fn call(b: &Block) -> String {
     let f = |name: &str| field(b, name);
     let v = |name: &str| value(b, name, "0").0;
     match b.kind.as_str() {
-        "d123_node_to" => format!("await run.nodeTo({}, {}, {}, {})", f("NODE"), f("AXIS"), v("VALUE"), v("SECS")),
-        "d123_path_to" => format!("await run.pathTo({}, {}, {})", f("NODE"), v("PCT"), v("SECS")),
-        "d123_play_clip" => format!("await run.playClip({}, {})", f("CLIP"), !on("WAIT", "none")),
+        "d123_node_to" => format!("yield* run.nodeTo({}, {}, {}, {})", f("NODE"), f("AXIS"), v("VALUE"), v("SECS")),
+        "d123_path_to" => format!("yield* run.pathTo({}, {}, {})", f("NODE"), v("PCT"), v("SECS")),
+        "d123_play_clip" => format!("yield* run.playClip({}, {})", f("CLIP"), !on("WAIT", "none")),
         "d123_stop_clip" => "run.stopClip()".into(),
         "d123_show" => format!("run.show({}, {})", f("OBJ"), !on("SHOW", "off")),
         "d123_set_color" => format!("run.setColor({}, {})", f("OBJ"), f("COLOR")),
         "d123_set_drag" => format!("run.setDrag({}, {})", f("OBJ"), !on("DRAG", "off")),
         "d123_show_text" => format!("run.showText({})", value(b, "TEXT", "\"\"").0),
-        "d123_go_home" => "await run.goHome()".into(),
-        "d123_wait" => format!("await run.wait({})", v("SECS")),
+        "d123_go_home" => "yield* run.goHome()".into(),
+        "d123_wait" => format!("yield* run.wait({})", v("SECS")),
         "d123_broadcast" => format!("run.broadcast({})", f("MSG")),
         "variables_set" => format!("run.setVar({}, {})", f("VAR"), v("VALUE")),
         "math_change" => format!("run.addVar({}, {})", f("VAR"), v("DELTA")),
@@ -106,7 +107,7 @@ fn control(out: &mut String, b: &Block, depth: usize, pad: &str) {
             let times = value(b, "TIMES", "0").0;
             line(out, &format!("for (let i = 0, n = {times}; i < n; i++) {{"));
             statements(out, b.input("DO"), depth + 1);
-            line(out, "  await run.turn();");
+            line(out, "  yield* run.turn();");
             line(out, "}");
         }
         "controls_whileUntil" => {
@@ -114,7 +115,7 @@ fn control(out: &mut String, b: &Block, depth: usize, pad: &str) {
             let test = if b.text("MODE") == "UNTIL" { format!("!({test})") } else { test };
             line(out, &format!("while ({test}) {{"));
             statements(out, b.input("DO"), depth + 1);
-            line(out, "  await run.frame();");
+            line(out, "  yield* run.frame();");
             line(out, "}");
         }
         _ => {

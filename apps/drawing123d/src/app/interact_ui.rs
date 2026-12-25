@@ -11,7 +11,7 @@ use crate::interact::{Draft, InteractCore, InteractCtx, InteractExit, Preview, P
 use eframe::egui;
 use geom::anim::eval::Poses;
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{Grab, InteractNode, Ray, drag_to, draggable_node, evaluate, node_base, node_frame, place};
+use geom::interact::{Grab, InteractNode, Ray, drag_to, draggable_node, evaluate_with, node_base_with, node_frame, place};
 use glam::{DMat4, Vec3};
 use session::Command;
 use std::rc::Rc;
@@ -58,13 +58,15 @@ impl App {
     }
 
     /// 每幀一次：文件被別的操作改掉、動畫開始播放或視窗關掉時結束放置與預覽。
-    pub(super) fn interact_tick(&mut self) {
+    pub(super) fn interact_tick(&mut self, ctx: &egui::Context) {
         if !self.interact.busy() {
             return;
         }
-        if self.interact.rev != self.doc_rev || !self.interact.open || self.interact_blocked().is_some() {
+        let open = if self.interact.play().is_some() { self.blocks.open } else { self.interact.open };
+        if self.interact.rev != self.doc_rev || !open || self.interact_blocked().is_some() {
             self.interact_stop();
         }
+        self.play_tick(ctx);
     }
 
     /// Esc 逐層退出：拖動 → 點選承載物 → 放置或預覽。有處理就回 true。
@@ -125,7 +127,7 @@ impl App {
             return;
         }
         let scene = self.interact_scene();
-        let blocked = self.interact_blocked();
+        let blocked = self.interact_blocked().or(self.interact.play().map(|_| "err.interact.playing"));
         let target = self.interact_target().filter(|t| scene.nodes.contains_key(t));
         let mut exits = Vec::new();
         InteractCtx {
@@ -255,6 +257,10 @@ impl App {
 
     /// 自己送出的指令改了文件：預覽繼續，姿態照新的模型重算。
     fn interact_after_exec(&mut self) {
+        if self.interact.play().is_some() {
+            // 試玩用的是舊的節點，要重新開始
+            self.interact_stop();
+        }
         self.interact.rev = self.doc_rev;
         let doc = &self.session.doc;
         if let Some(p) = &mut self.interact.preview {
@@ -269,8 +275,12 @@ impl App {
         self.anim.interact_pose = match (&self.interact.draft, &self.interact.preview) {
             (Some(_), _) => Some(PoseCache::fixed(scene, Poses::default())),
             (None, Some(p)) => {
-                let poses = evaluate(&scene, &self.session.doc.interact, &p.values);
-                Some(PoseCache::fixed(scene, poses))
+                let poses = evaluate_with(&scene, &self.session.doc.interact, &p.values, &p.fixed);
+                let mut pose = PoseCache::fixed(scene, poses);
+                if let Some(play) = &p.play {
+                    pose.look = play.look.clone();
+                }
+                Some(pose)
             }
             (None, None) => None,
         };
@@ -302,7 +312,11 @@ impl App {
             }
         } else if let Some(p) = self.interact_pick(c) {
             let scene = self.interact_scene();
-            if draggable_node(&scene, &self.session.doc.interact, &p.leaf).is_some() {
+            let reacts = match self.interact.play() {
+                Some(_) => self.play_reacts(&p),
+                None => draggable_node(&scene, &self.session.doc.interact, &p.leaf).is_some(),
+            };
+            if reacts {
                 self.hovered_top_id = Some(p.top_id);
             }
         }
@@ -313,6 +327,12 @@ impl App {
     pub(super) fn interact_click(&mut self, c: Cursor, alt: bool) -> bool {
         if !self.interact.busy() {
             return false;
+        }
+        if self.interact.play().is_some() {
+            if let Some(p) = self.interact_pick(c) {
+                self.play_click(&p);
+            }
+            return true;
         }
         let Some(draft) = &self.interact.draft else { return true };
         if draft.along.is_some() {
@@ -364,6 +384,7 @@ impl App {
         if let Some(p) = &mut self.interact.preview {
             p.drag = None;
         }
+        self.play_drag_end();
         self.face_snap_hover = None;
         true
     }
@@ -482,6 +503,9 @@ impl App {
 
     fn interact_grab(&mut self, c: Cursor) {
         let Some(p) = self.interact_pick(c) else { return };
+        if self.interact.play().is_some() && !self.play_drag_start(&p) {
+            return;
+        }
         let scene = self.interact_scene();
         let setup = &self.session.doc.interact;
         let Some(node) = draggable_node(&scene, setup, &p.leaf) else {
@@ -490,7 +514,7 @@ impl App {
             return;
         };
         let Some(preview) = &mut self.interact.preview else { return };
-        let Some(base) = node_base(&scene, setup, &preview.values, node) else { return };
+        let Some(base) = node_base_with(&scene, setup, &preview.values, node, &preview.fixed) else { return };
         let grab = Grab::new(node, &base, &preview.value(node), p.point.as_dvec3().to_array());
         preview.drag = grab.map(|grab| PreviewDrag { grab, base });
     }
@@ -519,13 +543,13 @@ impl App {
                 let hover = d.drag.as_ref().map(|d| d.handle).or(d.hover);
                 dot::draw(&self.camera, &frame, scale, hover, lines, marks);
             }
-        } else if let Some(p) = &self.interact.preview {
+        } else if let Some(p) = self.interact.editable_preview() {
             let setup = &self.session.doc.interact;
             let nodes = setup.nodes.iter().filter(|n| n.movable());
             for (node, m) in nodes.filter_map(|n| Some((n, node_frame(scene, setup, &p.values, n)?))) {
                 let frame = DMat4::from_cols_array(&m);
                 if node.track.is_some() {
-                    let base = node_base(scene, setup, &p.values, node);
+                    let base = node_base_with(scene, setup, &p.values, node, &p.fixed);
                     draw_track(node, &frame, base.as_ref(), lines, marks);
                 } else {
                     self.interact_draw_node(node, &frame, h, lines, marks);

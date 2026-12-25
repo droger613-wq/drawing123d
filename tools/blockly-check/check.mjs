@@ -29,8 +29,11 @@ for (const name of readdirSync(SAMPLES).filter((f) => f.endsWith('.json') && f !
 const foreign = JSON.parse(read('foreign.json'));
 assert.throws(() => reload(foreign), '沒有佔位積木時 Blockly 會拒絕不認得的積木');
 
+/// 產生的程式以 `yield*` 等它做完的呼叫。
+const WAITS = new Set(['nodeTo', 'pathTo', 'playClip', 'goHome', 'wait']);
+
 /// 記下每個呼叫；變數真的運算，才測得到迴圈與判斷。
-async function play(code, event, answers = {}) {
+function play(code, event, answers = {}) {
   const calls = [];
   const events = [];
   const vars = {};
@@ -41,37 +44,37 @@ async function play(code, event, answers = {}) {
   new Function('d123', `"use strict";\n${code}`)(api);
   const run = new Proxy({
     step: () => {},
-    turn: async () => {},
-    frame: async () => {},
+    *turn() {},
+    *frame() {},
     getVar: (k) => vars[k],
     setVar: (k, v) => (vars[k] = v),
     addVar: (k, v) => (vars[k] += v),
   }, {
     get: (own, name) => own[name] ?? ((...args) => {
       calls.push([name, ...args]);
-      return answers[name];
+      return WAITS.has(name) ? [][Symbol.iterator]() : answers[name];
     }),
   });
   const [, options, body] = events.find(([kind]) => kind === event);
-  await body(run);
+  for (const _ of body(run)) assert.fail('這些範例不用等下一幀');
   return { calls, vars, options, events: events.length };
 }
 
 const door = read('door.js');
-const opened = await play(door, 'click', { nodeValue: 90 });
+const opened = play(door, 'click', { nodeValue: 90 });
 assert.deepEqual(opened.options, { block: 'a1', again: 'ignore', object: 's_door' });
 assert.deepEqual(opened.calls, [['nodeTo', 'm_1', 'rz', 90, 1.5], ['wait', 1], ['nodeValue', 'm_1', 'rz'], ['pathTo', 'm_2', 100, 2]]);
 assert.equal(opened.vars.var1, 1);
-const stuck = await play(door, 'click', { nodeValue: 10 });
+const stuck = play(door, 'click', { nodeValue: 10 });
 assert.deepEqual(stuck.calls.at(-1), ['setColor', 's_lamp', '#808890']);
 
 const all = read('all.js');
 assert.ok(!all.includes('</script'), '文字不能提早結束網頁的 script');
-const started = await play(all, 'start');
+const started = play(all, 'start');
 assert.equal(started.events, 6);
 assert.equal(started.vars.var1, 12);
 assert.deepEqual(started.calls, [['broadcast', '開燈'], ['showText', '</script>"完成"\\']]);
-const told = await play(all, 'message');
+const told = play(all, 'message');
 assert.deepEqual(told.options, { block: 'e2', again: 'restart', message: '開燈' });
 assert.deepEqual(told.calls, [
   ['setColor', 's_lamp', '#f5c518'], ['show', 's_lamp', true], ['playClip', 'clip_1', true], ['stopClip'], ['goHome'],

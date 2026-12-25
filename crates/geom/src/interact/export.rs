@@ -10,9 +10,25 @@ use std::collections::HashMap;
 /// 資料格式版本；之後加入的互動功能另加欄位，不改現有欄位的意義。
 const VERSION: u32 = 1;
 
-/// `glb` 是輸出檔裡各物件的 glTF 節點編號。輸出的物件都不能拖時回 `None`。
-pub fn viewer_setup(scene: &AnimScene, setup: &InteractSetup, glb: &HashMap<AnimTarget, usize>) -> Option<Value> {
-    glb.keys().find(|t| draggable_node(scene, setup, t).is_some())?;
+/// 物件在積木與檢視器裡的寫法：組裝裡的零件是「組裝編號/零件編號」。
+pub fn object_id(target: &AnimTarget) -> String {
+    match target {
+        AnimTarget::Node { id } => id.clone(),
+        AnimTarget::Instance { assembly_id, instance_id } => format!("{assembly_id}/{instance_id}"),
+    }
+}
+
+/// `glb` 是輸出檔裡各物件的 glTF 節點編號。輸出的物件都不能拖時回 `None`，
+/// 除非 `always`（有積木時，不能拖的物件也能點）。
+pub fn viewer_setup(
+    scene: &AnimScene,
+    setup: &InteractSetup,
+    glb: &HashMap<AnimTarget, usize>,
+    always: bool,
+) -> Option<Value> {
+    if !always && !glb.keys().any(|t| draggable_node(scene, setup, t).is_some()) {
+        return None;
+    }
     let order = object_order(scene, setup, glb);
     let index: HashMap<&AnimTarget, usize> = order.iter().enumerate().map(|(i, t)| (t, i)).collect();
     let objects: Option<Vec<Value>> = order
@@ -20,6 +36,7 @@ pub fn viewer_setup(scene: &AnimScene, setup: &InteractSetup, glb: &HashMap<Anim
         .map(|t| {
             let info = scene.nodes.get(t)?;
             Some(json!({
+                "id": object_id(t),
                 "name": info.name,
                 "parent": info.parent.as_ref().and_then(|p| index.get(p)),
                 "rest": scene.rest_world(t)?,
@@ -32,6 +49,7 @@ pub fn viewer_setup(scene: &AnimScene, setup: &InteractSetup, glb: &HashMap<Anim
         .iter()
         .filter_map(|n| {
             let mut out = json!({
+                "id": n.id,
                 "object": index.get(&n.target)?,
                 "attach": n.attach.as_ref().and_then(|a| index.get(a)),
                 "frame": node_frame(scene, setup, &Values::new(), n)?,
@@ -65,7 +83,7 @@ fn object_order(scene: &AnimScene, setup: &InteractSetup, glb: &HashMap<AnimTarg
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Dof, Grab, Track, InteractNode, Preset, Ray, Values, drag_to, evaluate, node_base, place};
+    use super::super::{Dof, Grab, Track, InteractNode, Preset, Ray, Values, drag_to, evaluate, evaluate_with, node_base, place};
     use super::*;
     use crate::anim::SceneNodeInfo;
     use crate::anim::math::{self, IDENTITY, M4};
@@ -78,6 +96,7 @@ mod tests {
     struct Cases {
         setup: Setup,
         draggable: Vec<i64>,
+        driven: DrivenCase,
         poses: Vec<PoseCase>,
         drags: Vec<DragCase>,
     }
@@ -103,6 +122,12 @@ mod tests {
     #[derive(Deserialize)]
     struct PoseCase {
         values: Vec<[f64; 6]>,
+        worlds: Vec<M4>,
+    }
+    #[derive(Deserialize)]
+    struct DrivenCase {
+        values: Vec<[f64; 6]>,
+        fixed: Vec<(usize, M4)>,
         worlds: Vec<M4>,
     }
     #[derive(Deserialize)]
@@ -155,6 +180,18 @@ mod tests {
     }
 
     #[test]
+    fn viewer_and_app_agree_when_a_clip_drives_some_objects() {
+        let cases: Cases = serde_json::from_str(CASES).unwrap();
+        let (scene, setup) = build(&cases);
+        let fixed = cases.driven.fixed.iter().map(|(i, m)| (object(*i), *m)).collect();
+        let poses = evaluate_with(&scene, &setup, &by_id(&cases.driven.values), &fixed);
+        for (i, want) in cases.driven.worlds.iter().enumerate() {
+            let got = crate::anim::eval::world_with(&scene, &poses.local, &object(i)).unwrap();
+            assert!(math::max_abs_diff(&got, want) < 1e-6, "物件 {i}：{got:?} {want:?}");
+        }
+    }
+
+    #[test]
     fn viewer_and_app_agree_on_poses_and_drags() {
         let cases: Cases = serde_json::from_str(CASES).unwrap();
         let (scene, setup) = build(&cases);
@@ -189,7 +226,7 @@ mod tests {
         let (scene, setup) = build(&cases);
         // 上臂（1）沒有輸出，仍要列出才算得出下臂（2）的位置
         let glb: HashMap<_, _> = [(object(2), 0), (object(5), 1)].into();
-        let v = viewer_setup(&scene, &setup, &glb).unwrap();
+        let v = viewer_setup(&scene, &setup, &glb, false).unwrap();
         let objects = v["objects"].as_array().unwrap();
         assert_eq!((&objects[0]["name"], &objects[0]["glb"]), (&json!("o2"), &json!(0)));
         let arm = objects.iter().position(|o| o["name"] == "o1").unwrap();
@@ -203,11 +240,13 @@ mod tests {
         let path = v["nodes"].as_array().unwrap().iter().find(|n| n["track"]["kind"] == "path").unwrap();
         assert_eq!((&path["track"]["closed"], &path["track"]["follow"]), (&json!(true), &json!(true)));
         // 只輸出不能動的物件時不帶互動資料
-        assert!(viewer_setup(&scene, &setup, &[(object(6), 0)].into()).is_none());
+        assert!(viewer_setup(&scene, &setup, &[(object(6), 0)].into(), false).is_none());
+        let still = viewer_setup(&scene, &setup, &[(object(6), 0)].into(), true).unwrap();
+        assert_eq!((&still["objects"][0]["id"], &still["objects"][0]["glb"]), (&json!("o6"), &json!(0)));
         let mut fixed = InteractNode::new("x", object(6));
         fixed.dofs = Preset::Hinge.dofs();
         fixed.dofs[5] = Dof::Fixed;
         let only = InteractSetup { nodes: vec![fixed], ..Default::default() };
-        assert!(viewer_setup(&scene, &only, &[(object(6), 0)].into()).is_none());
+        assert!(viewer_setup(&scene, &only, &[(object(6), 0)].into(), false).is_none());
     }
 }

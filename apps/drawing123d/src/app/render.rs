@@ -182,9 +182,12 @@ impl App {
             Some((aid, iid)) if aid == flat.top_id => flat.instance_id == Some(iid.as_str()),
             _ => top_selected,
         };
+        // 試玩時不套選取色，才看得到積木設定的顏色
+        let playing = self.interact.play().is_some();
+        let selected = selected && !playing;
         let hovered = self.erase_marks_top(flat.top_id)
             || !selected && self.hovered_top_id.as_deref() == Some(flat.top_id)
-            || !selected && self.blocks.marks.contains(flat.top_id);
+            || !selected && !playing && self.blocks.marks.contains(flat.top_id);
         let preview_key = self
             .mesh_preview_key(flat.id)
             .or_else(|| self.nurbs_edit_preview_key(flat.id));

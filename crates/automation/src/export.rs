@@ -6,6 +6,7 @@ use crate::{project, Api, ApiError, ApiResult, Code};
 use geom::sketch::sample_entity;
 use geom::view2d::{format_view_dxf, format_view_svg, project_view_2d, ProjectOpts, ViewSketch, ViewSolid};
 use geom::{export_pairs, referenced_textures, DisplayMesh, ExportItem, LengthUnit};
+use doc::anim_export::Interactive;
 use drawing123d_engine::anim_export::HtmlOpts;
 use geom::anim::bake::BakeOpts;
 use geom::viewer_html::{ViewerLang, ViewerStyle};
@@ -344,7 +345,7 @@ impl Api {
         if a.style.is_some() && !html {
             return Err(ApiError::new(Code::Usage, "--style 只用於 HTML 匯出"));
         }
-        let (with_clips, with_nodes) = html_content(a, html)?;
+        let (with_clips, content) = html_content(a, html)?;
         let clip_ids: Vec<String> = if !with_clips {
             Vec::new()
         } else if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
@@ -392,7 +393,7 @@ impl Api {
         if !(linear > 0.0) {
             return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
         }
-        let plan = doc.scene_export_plan(&clip_ids, picked, &BakeOpts::default(), with_nodes).map_err(|e| {
+        let plan = doc.scene_export_plan(&clip_ids, picked, &BakeOpts::default(), content).map_err(|e| {
             let code = if e.starts_with("找不到動畫段落") { Code::NotFound } else { Code::Op };
             ApiError::new(code, e)
         })?;
@@ -446,22 +447,28 @@ impl Api {
             obj.insert("style".into(), json!(style.code()));
             let nodes = plan.interact.as_ref().and_then(|v| v["nodes"].as_array()).map_or(0, Vec::len);
             obj.insert("interact_nodes".into(), json!(nodes));
+            let logic = plan.interact.as_ref().is_some_and(|v| v.get("logic").is_some());
+            obj.insert("logic".into(), json!(logic));
         }
         Ok(out)
     }
 }
 
-/// HTML 要放（動畫段落, 互動節點）哪些；其他格式只有動畫。
-fn html_content(a: &ExportArgs, html: bool) -> Result<(bool, bool), ApiError> {
+/// HTML 要不要放動畫段落，以及放哪些互動內容；其他格式只有動畫。
+fn html_content(a: &ExportArgs, html: bool) -> Result<(bool, Interactive), ApiError> {
+    let only = Interactive::default();
     if a.include.is_some() && !html {
         return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 匯出"));
     }
     match a.include.as_deref() {
-        None | Some("all") => Ok((true, html)),
-        Some("animation") => Ok((true, false)),
-        Some("interact") if a.clips.is_empty() && !a.sequence => Ok((false, true)),
-        Some("interact") => Err(ApiError::new(Code::Usage, "--include interact 不含動畫，不能再指定段落")),
-        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact"))),
+        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html })),
+        Some("animation") => Ok((true, only)),
+        Some(x @ ("interact" | "logic")) if !a.clips.is_empty() || a.sequence => {
+            Err(ApiError::new(Code::Usage, format!("--include {x} 不含動畫，不能再指定段落")))
+        }
+        Some("interact") => Ok((false, Interactive { nodes: true, ..only })),
+        Some("logic") => Ok((false, Interactive { logic: true, ..only })),
+        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic"))),
     }
 }
 

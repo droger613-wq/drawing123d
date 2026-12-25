@@ -1,19 +1,19 @@
 //! 互動積木與文件的接合：寫入前檢查格式，列出積木可以用的物件、節點與段落。
 
 use crate::Doc;
-use geom::anim::AnimTarget;
-use geom::interact::{InteractNode, Track};
-use logic_ast::{LoadError, References, Workspace};
+use geom::anim::eval::Evaluator;
+use geom::anim::timing::{clip_duration, clip_time};
+use geom::anim::{AnimClip, AnimScene, AnimTarget, LoopMode};
+use geom::interact::{InteractNode, Locals, Track};
+use logic_ast::{FieldKind, LoadError, References, Shape, Workspace};
+use serde_json::{Map, Value, json};
 
 /// 自由度在積木裡的代碼，順序同 [`InteractNode::dofs`]。
 pub const LOGIC_AXES: [&str; geom::interact::AXES] = ["tx", "ty", "tz", "rx", "ry", "rz"];
 
 /// 物件在積木裡的寫法：組裝裡的零件是「組裝編號/零件編號」。
 pub fn logic_object(target: &AnimTarget) -> String {
-    match target {
-        AnimTarget::Node { id } => id.clone(),
-        AnimTarget::Instance { assembly_id, instance_id } => format!("{assembly_id}/{instance_id}"),
-    }
+    geom::interact::object_id(target)
 }
 
 /// 積木可以控制的方向。沿面移動的節點沒有好懂的數值，不能用；沿路徑的只有路徑長度。
@@ -55,6 +55,67 @@ impl Doc {
             clips: self.anim_clips.iter().map(|c| c.id.clone()).collect(),
         }
     }
+
+    /// 有沒有會執行的積木（至少一個啟用中的事件）。
+    pub fn has_logic(&self) -> bool {
+        let ws = Workspace::from_json(&self.interact.logic).unwrap_or_default();
+        ws.stacks.iter().filter_map(|s| s.first()).any(|b| b.shape() == Some(Shape::Event) && !b.disabled())
+    }
+
+    /// 執行積木要的資料：產生的程式、節點的範圍、動畫段落的長度。沒有積木時是 `None`。
+    /// 試玩與匯出的 HTML 用同一份，格式見 `logic-run` 的 `runtime.js`。
+    pub fn logic_setup(&self) -> Option<Value> {
+        if !self.has_logic() {
+            return None;
+        }
+        let ws = Workspace::from_json(&self.interact.logic).ok()?;
+        let nodes: Map<String, Value> = self.interact.nodes.iter().map(|n| (n.id.clone(), node_setup(n))).collect();
+        let clips: Map<String, Value> = self.anim_clips.iter().map(|c| (c.id.clone(), clip_setup(c))).collect();
+        Some(json!({ "code": logic_ast::generate(&ws), "nodes": nodes, "clips": clips }))
+    }
+
+    /// 積木欄位裡選了的動畫段落與物件。
+    pub(crate) fn logic_uses(&self, want: &FieldKind) -> Vec<String> {
+        let ws = Workspace::from_json(&self.interact.logic).unwrap_or_default();
+        let blocks = ws.blocks().into_iter().filter(|b| !b.disabled());
+        let mut out: Vec<String> = Vec::new();
+        for b in blocks {
+            let fields = logic_ast::def(&b.kind).map(|d| d.fields.as_slice()).unwrap_or_default();
+            for f in fields.iter().filter(|f| f.kind == *want) {
+                let id = b.text(&f.name);
+                if !out.iter().any(|x| x == id) {
+                    out.push(id.to_owned());
+                }
+            }
+        }
+        out
+    }
+
+    /// 段落播到 `time` 時各物件的姿態；`released` 的節點已改由積木或手移動，不列入。
+    pub fn logic_clip_pose(&self, scene: &AnimScene, id: &str, time: f64, released: &[String]) -> Locals {
+        let Some(clip) = self.anim_clip(id) else { return Locals::new() };
+        let at = clip_time(clip.play.loop_mode, clip_duration(clip), time);
+        let mut out = Evaluator::new(scene, clip).eval(at).local;
+        for n in released.iter().filter_map(|id| self.interact.node(id)) {
+            out.remove(&n.target);
+        }
+        out
+    }
+}
+
+fn node_setup(n: &InteractNode) -> Value {
+    let mut out = json!({ "value": n.value, "dofs": n.dofs });
+    if let Some((length, _)) = n.track.as_ref().and_then(Track::path_length) {
+        out["length"] = length.into();
+    }
+    out
+}
+
+/// 往返播放的一輪是去加回，和匯出的動畫相同。
+fn clip_setup(c: &AnimClip) -> Value {
+    let mode = c.play.loop_mode;
+    let turns = if mode == LoopMode::PingPong { 2.0 } else { 1.0 };
+    json!({ "length": clip_duration(c) * turns, "loop": mode != LoopMode::Once })
 }
 
 #[cfg(test)]
@@ -99,5 +160,51 @@ mod tests {
         doc.prune_interact();
         assert_eq!(logic_ast::check(&ws, &doc.logic_references())[0].kind, logic_ast::IssueKind::Missing);
         assert!(!doc.interact.logic.is_empty());
+    }
+
+    #[test]
+    fn exported_blocks_bring_the_nodes_and_clips_they_use() {
+        use crate::anim_export::Interactive;
+        use geom::anim::bake::BakeOpts;
+        let mut doc = Doc::default();
+        let g = Geom::Prim { kind: PrimKind::Box, params: PrimKind::Box.default_params() };
+        let id = doc.add_solid(g, Transform::default(), "門", None);
+        let mut node = InteractNode::new("node_1", AnimTarget::node(&id));
+        node.dofs = Preset::Hinge.dofs();
+        doc.set_interact_node(node).unwrap();
+        for (clip, name) in [("clip_1", "開門"), ("clip_2", "沒用到")] {
+            doc.upsert_anim_clip(AnimClip {
+                id: clip.into(),
+                name: name.into(),
+                actions: Vec::new(),
+                start_poses: Vec::new(),
+                play: Default::default(),
+            });
+        }
+        let export = |doc: &Doc, clips: &[String], nodes, logic| {
+            doc.scene_export_plan(clips, &|_, _| true, &BakeOpts::default(), Interactive { nodes, logic }).unwrap()
+        };
+        assert!(!doc.has_logic() && doc.logic_setup().is_none());
+        assert!(export(&doc, &[], false, true).interact.is_none(), "沒有積木就沒有互動內容");
+        doc.set_interact_logic(
+            r#"{"blocks":{"blocks":[{"type":"d123_on_start","id":"a","fields":{"AGAIN":"ignore"},
+            "next":{"block":{"type":"d123_play_clip","id":"b","fields":{"CLIP":"clip_1","WAIT":"end"}}}}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(doc.logic_uses(&FieldKind::Clip), ["clip_1"]);
+
+        let plan = export(&doc, &[], false, true);
+        let setup = plan.interact.unwrap();
+        assert_eq!(setup["logic"]["clips"]["clip_1"]["index"], 0);
+        assert_eq!(setup["logic"]["nodes"]["node_1"]["dofs"][5]["kind"], "range");
+        assert!(setup["logic"]["code"].as_str().unwrap().contains("clip_1"));
+        assert_eq!((&setup["nodes"][0]["id"], &setup["objects"][0]["id"]), (&json!("node_1"), &json!(id)));
+        assert_eq!(plan.animations.len(), 1, "只帶用到的段落");
+        assert_eq!(plan.animations[0].extras["d123_logic_only"], true);
+
+        let both = export(&doc, &["clip_2".to_owned(), "clip_1".to_owned()], true, true);
+        assert_eq!(both.interact.unwrap()["logic"]["clips"]["clip_1"]["index"], 1);
+        assert!(both.animations.iter().all(|a| a.extras["d123_logic_only"] == false));
+        assert!(export(&doc, &[], true, false).interact.unwrap().get("logic").is_none(), "可以只放節點");
     }
 }

@@ -117,7 +117,7 @@ pub fn viewer_html(
     out.push_str(&title);
     out.push_str("</span>\n");
     out.push_str(BAR);
-    out.push_str("</div>\n<div id=\"d123-help\"></div>\n<div id=\"d123-msg\"></div>\n<script id=\"d123-config\" type=\"application/json\">");
+    out.push_str("</div>\n<div id=\"d123-help\"></div>\n<div id=\"d123-msg\"></div>\n<div id=\"d123-text\" hidden></div>\n<script id=\"d123-config\" type=\"application/json\">");
     out.push_str(&script_safe(&config.to_string()));
     out.push_str("</script>\n<script id=\"d123-glb\" type=\"application/octet-stream\">");
     out.push_str(&glb_b64);
@@ -132,7 +132,7 @@ const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px 
 #d123-view{position:absolute;inset:0 0 52px 0}
 #d123-view canvas{width:100%;height:100%;display:block}
 #d123-bar{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 12px;box-sizing:border-box;background:#fff;border-top:1px solid #d5dbe3}
-#d123-bar button,#d123-bar select{font:inherit;padding:5px 10px;border:1px solid #c3ccd8;border-radius:6px;background:#f7f9fb;cursor:pointer}
+#d123-bar button,#d123-bar select{font:inherit;padding:5px 10px;border:1px solid #c3ccd8;border-radius:6px;background:#f7f9fb;cursor:pointer;white-space:nowrap}
 #d123-bar button:disabled,#d123-bar select:disabled{opacity:.5;cursor:default}
 #d123-time{flex:1;min-width:80px}
 #d123-time-label{font-variant-numeric:tabular-nums;min-width:110px;text-align:right}
@@ -140,16 +140,18 @@ const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px 
 #d123-help[data-drag="1"]{font-size:13px;padding:5px 9px;border-radius:6px;background:#ffffffd9}
 .d123-title{font-weight:600;max-width:22%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #d123-help{position:absolute;left:12px;top:10px;font-size:12px;color:#5b6775;pointer-events:none}
-#d123-msg{position:absolute;left:12px;top:32px;color:#b42318}
-@media (max-width:640px){.d123-title,#d123-help:not([data-drag="1"]){display:none}#d123-bar{gap:6px;padding:0 8px}#d123-time-label{min-width:0}}
+#d123-text{position:absolute;left:50%;top:48px;transform:translateX(-50%);max-width:80%;padding:8px 18px;border-radius:10px;background:#ffffffe6;box-shadow:0 2px 10px #0002;font-size:22px;font-weight:600;text-align:center;overflow-wrap:anywhere;pointer-events:none}
+#d123-text[hidden]{display:none}
+#d123-msg{position:absolute;left:12px;top:46px;color:#b42318}
+@media (max-width:640px){.d123-title,#d123-help:not([data-drag="1"]){display:none}#d123-bar{gap:6px;padding:0 8px}#d123-time-label{min-width:0}#d123-bar[data-drag="1"] .d123-ctl{display:none}#d123-bar[data-drag="1"]>label{margin-right:auto}#d123-msg{top:66px}#d123-text{top:96px;font-size:19px}}
 "#;
 
 const BAR: &str = r#"<label class="d123-anim"><span id="d123-clip-label"></span> <select id="d123-clip"></select></label>
-<button id="d123-play" class="d123-anim" type="button"></button>
-<button id="d123-replay" class="d123-anim" type="button"></button>
-<label class="d123-anim"><input id="d123-loop" type="checkbox"> <span id="d123-loop-label"></span></label>
-<input id="d123-time" class="d123-anim" type="range" min="0" max="0" step="0.001" value="0">
-<span id="d123-time-label" class="d123-anim"></span>
+<button id="d123-play" class="d123-anim d123-ctl" type="button"></button>
+<button id="d123-replay" class="d123-anim d123-ctl" type="button"></button>
+<label class="d123-anim d123-ctl"><input id="d123-loop" type="checkbox"> <span id="d123-loop-label"></span></label>
+<input id="d123-time" class="d123-anim d123-ctl" type="range" min="0" max="0" step="0.001" value="0">
+<span id="d123-time-label" class="d123-anim d123-ctl"></span>
 <button id="d123-home" type="button" hidden></button>
 <button id="d123-fit" type="button"></button>
 "#;

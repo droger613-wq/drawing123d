@@ -13,6 +13,7 @@ use ui_kit::LIGHT_CAD;
 const REACH: f32 = 24.0;
 const ZOOM: std::ops::RangeInclusive<f32> = 0.5..=2.0;
 const WARN: egui::Color32 = egui::Color32::from_rgb(217, 119, 6);
+const RUNNING: egui::Color32 = egui::Color32::from_rgb(250, 204, 21);
 const LINKED: egui::Color32 = egui::Color32::from_rgb(16, 160, 120);
 
 impl BlocksCtx<'_> {
@@ -237,7 +238,9 @@ impl BlocksCtx<'_> {
         let view = self.view();
         paint::draw(p, layout, view, &|n| {
             let id = n.id.as_str();
-            if self.state.selected.as_deref() == Some(id) {
+            if self.core.lit.as_ref().is_some_and(|l| l.contains(id)) {
+                Some(Stroke::new(4.0, RUNNING))
+            } else if self.state.selected.as_deref() == Some(id) {
                 Some(Stroke::new(3.0, LIGHT_CAD.accent))
             } else if let Some(red) = bad.get(id) {
                 Some(Stroke::new(2.0, if *red { LIGHT_CAD.err_red } else { WARN }))

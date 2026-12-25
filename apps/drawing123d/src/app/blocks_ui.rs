@@ -2,6 +2,7 @@
 
 use super::interact_ui::Cursor;
 use super::state::App;
+use crate::anim_export_ui::ExportFocus;
 use crate::blocks::text::Lookup;
 use crate::blocks::{BlocksCore, BlocksCtx, BlocksExit, FieldAt, Model};
 use doc::logic_object;
@@ -19,7 +20,7 @@ impl App {
         self.blocks.active = self.blocks.open;
     }
 
-    fn blocks_model(&mut self) -> Rc<Model> {
+    pub(super) fn blocks_model(&mut self) -> Rc<Model> {
         if let Some((rev, m)) = &self.blocks.model
             && *rev == self.doc_rev
         {
@@ -45,11 +46,15 @@ impl App {
             self.blocks.stop();
         }
         let mut exits = Vec::new();
-        let core = BlocksCore { i18n: &self.i18n, model: &model, target, blocked };
+        let lit = self.interact.play().map(|p| p.lit());
+        let core = BlocksCore { i18n: &self.i18n, model: &model, target, blocked, lit };
         let out = f(&mut BlocksCtx { state: &mut self.blocks, core, exits: &mut exits });
         for exit in exits {
             match exit {
                 BlocksExit::Set(ws) => self.exec(Command::SetInteractLogic { workspace: ws.to_json() }),
+                BlocksExit::Play => self.play_start(),
+                BlocksExit::Stop => self.interact_stop(),
+                BlocksExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Logic),
                 BlocksExit::Close => {
                     self.blocks.stop();
                     self.blocks.open = false;

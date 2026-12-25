@@ -5,6 +5,8 @@ import { Linkage, inverse, mul } from './interact.js';
 const M_TO_MM = 1000;
 const GLOW = 0x2f7fe0;
 const HINT_MS = 1600;
+/// 按下後移動超過這麼多像素才算拖動，否則是點一下（只在有積木時區分）。
+const CLICK_PX = 5;
 /// 三角形太多時不做滑鼠移過的提示，避免畫面變慢；拖動不受影響。
 const HOVER_MAX_TRIANGLES = 400000;
 
@@ -17,8 +19,13 @@ function toGltf(m) {
   return [...map(0, 1), 0, ...map(8, -1), 0, ...map(4, 1), 0, ...map(12, 1 / M_TO_MM), 1];
 }
 
+/// 反過來：glTF 的局部矩陣 → 模型的局部矩陣。
+export function fromGltf(g) {
+  const map = (i, k) => [g[i] * k, -g[i + 2] * k, g[i + 1] * k];
+  return [...map(0, 1), 0, ...map(8, -1), 0, ...map(4, 1), 0, ...map(12, M_TO_MM), 1];
+}
+
 export class DragMode {
-  /// `objectOf(three 物件)` 回傳它在 `setup.objects` 的編號。
   constructor({ setup, gltf, camera, canvas, controls, onChange }) {
     this.linkage = new Linkage(setup);
     this.values = this.linkage.home();
@@ -30,7 +37,11 @@ export class DragMode {
     this.pointers = new Set();
     this.drag = null;
     this.hover = null;
-    this.lit = -1;
+    this.lit = null;
+    /// 執行中的積木；檔案沒有積木時為 null
+    this.logic = null;
+    this.press = null;
+    this.posed = new Set();
     this.raycaster = new Raycaster();
     this.mapObjects(setup, gltf);
     this.listen();
@@ -45,6 +56,10 @@ export class DragMode {
     this.meshes = [];
     /// 三維網格 → 拖它會動的節點
     this.nodeOf = new Map();
+    /// 三維網格 → 它的物件編號
+    this.objectOf = new Map();
+    /// 三維網格 → 滑鼠移過時一起亮起的那一組；不能拖也不能點的沒有
+    this.hints = new Map();
     let triangles = 0;
     const walk = (o, object) => {
       const link = gltf.parser.associations.get(o);
@@ -58,16 +73,39 @@ export class DragMode {
         const g = o.geometry;
         triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
         const node = object === undefined ? -1 : this.linkage.draggable(object);
-        if (node >= 0) {
-          this.nodeOf.set(o, node);
-          // 材質可能與不能動的物件共用，各自一份才能單獨亮起
-          o.material = o.material.clone();
-        }
+        if (object !== undefined) this.objectOf.set(o, object);
+        if (node >= 0) this.nodeOf.set(o, node);
+        // 材質可能與別的物件共用，各自一份才能單獨亮起與換色
+        if (node >= 0 || setup.logic) o.material = o.material.clone();
       }
       for (const c of o.children) walk(c, object);
     };
     walk(gltf.scene, undefined);
     this.canHover = triangles <= HOVER_MAX_TRIANGLES;
+    this.refreshHints();
+  }
+
+  /// 哪些物件能拖或能點；積木會改變能不能拖。
+  refreshHints() {
+    this.hints.clear();
+    for (const [mesh, object] of this.objectOf) {
+      const node = this.dragNode(mesh);
+      const click = this.logic && this.logic.clickable(object);
+      if (node >= 0) this.hints.set(mesh, `node ${node}`);
+      else if (click) this.hints.set(mesh, `click ${click}`);
+    }
+    if (this.active) this.relight();
+  }
+
+  /// 拖這個網格會動的節點；沒有或目前不給拖時是 -1。
+  dragNode(mesh) {
+    const node = this.nodeOf.get(mesh) ?? -1;
+    return node >= 0 && this.logic && !this.logic.draggable(this.objectOf.get(mesh), node) ? -1 : node;
+  }
+
+  /// 正被抓著移動的節點，沒有時是 -1。
+  heldNode() {
+    return this.drag && this.drag.moved ? this.drag.grab.node : -1;
   }
 
   /// 進入或離開拖動模式；離開時由呼叫端還原模型的靜止姿態。
@@ -76,12 +114,14 @@ export class DragMode {
     this.active = on;
     this.release();
     this.flashUntil = 0;
-    this.lit = -2;
-    this.glow(-1);
-    for (const n of this.linkage.nodes) {
-      const o = this.three[n.object];
-      if (o) o.matrixAutoUpdate = !on;
+    this.glow(null);
+    this.relight();
+    for (const o of this.three) {
+      if (!o) continue;
+      o.updateMatrix();
+      o.matrixAutoUpdate = !on;
     }
+    this.posed.clear();
     if (on) {
       this.apply();
       this.flash();
@@ -90,18 +130,23 @@ export class DragMode {
 
   /// 一開始讓能動的物件亮一下；手機沒有滑鼠移過的提示。
   flash() {
-    for (const mesh of this.nodeOf.keys()) this.light(mesh, true);
     this.flashUntil = performance.now() + HINT_MS;
+    this.relight();
   }
 
   apply() {
+    const before = this.posed;
+    this.posed = new Set();
     for (const p of this.linkage.poses(this.values)) {
       const o = this.three[p.object];
       const back = o && inverse(p.parent);
       if (!back) continue;
       o.matrix.fromArray(toGltf(mul(back, p.world)));
       o.matrixWorldNeedsUpdate = true;
+      this.posed.add(o);
     }
+    // 動畫段落放開的物件回到原位；檢視器不改它們的 position 等屬性
+    for (const o of before) if (!this.posed.has(o)) o.updateMatrix();
     this.onChange(this.moved());
   }
 
@@ -129,11 +174,20 @@ export class DragMode {
     m.emissiveIntensity = on ? 0.35 : m.userData.d123Rest[1];
   }
 
-  glow(node) {
-    if (node === this.lit) return;
-    this.lit = node;
-    for (const [mesh, n] of this.nodeOf) this.light(mesh, n === node);
-    this.canvas.style.cursor = node < 0 ? '' : 'grab';
+  relight() {
+    const all = this.flashUntil > 0;
+    for (const mesh of this.objectOf.keys()) {
+      const hint = this.hints.get(mesh);
+      this.light(mesh, hint !== undefined && (all || hint === this.lit));
+    }
+  }
+
+  /// 亮起同一組的物件；`hint` 是 null 時全部熄掉。
+  glow(hint) {
+    if (hint === this.lit) return;
+    this.lit = hint;
+    this.relight();
+    this.canvas.style.cursor = !hint ? '' : hint.startsWith('node') ? 'grab' : 'pointer';
   }
 
   /// 每幀一次。
@@ -141,12 +195,12 @@ export class DragMode {
     if (!this.active) return;
     if (this.flashUntil && now > this.flashUntil) {
       this.flashUntil = 0;
-      for (const [mesh, n] of this.nodeOf) this.light(mesh, n === this.lit);
+      this.relight();
     }
     if (this.hover && !this.drag) {
       const hit = this.pick(this.hover);
       this.hover = null;
-      this.glow(hit ? hit.node : -1);
+      this.glow((hit && this.hints.get(hit.mesh)) || null);
     }
   }
 
@@ -161,12 +215,13 @@ export class DragMode {
     return { orig: toModel(origin, M_TO_MM), dir: toModel(direction, 1) };
   }
 
-  /// 指標下最前面的物件；它不能動時回 null。
+  /// 指標下最前面看得見的物件；`node` 是拖它會動的節點，不能動時是 -1。
   pick(e) {
     this.ray(e);
-    const hit = this.raycaster.intersectObjects(this.meshes, false)[0];
-    const node = hit && this.nodeOf.get(hit.object);
-    return node === undefined ? null : { node, at: toModel(hit.point, M_TO_MM) };
+    const hit = this.raycaster.intersectObjects(this.meshes.filter((m) => m.visible), false)[0];
+    if (!hit) return null;
+    const mesh = hit.object;
+    return { mesh, node: this.dragNode(mesh), object: this.objectOf.get(mesh), at: toModel(hit.point, M_TO_MM) };
   }
 
   /// 捕獲階段先處理：拖動物件時不讓視角控制收到事件。
@@ -177,7 +232,7 @@ export class DragMode {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(type, (e) => this.up(e));
     on('pointerleave', () => {
       this.hover = null;
-      if (this.active && !this.drag) this.glow(-1);
+      if (this.active && !this.drag) this.glow(null);
     });
   }
 
@@ -188,21 +243,31 @@ export class DragMode {
       return;
     }
     this.pointers.add(e.pointerId);
+    this.press = null;
     if (!this.active || e.button !== 0 || this.pointers.size > 1) return;
     const hit = this.pick(e);
     if (!hit) return;
+    if (this.logic && hit.object !== undefined) this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, ...hit };
+    if (hit.node < 0) return;
     e.stopImmediatePropagation();
     e.preventDefault();
     this.canvas.setPointerCapture(e.pointerId);
     this.controls.enabled = false;
-    this.drag = { id: e.pointerId, grab: this.linkage.grab(hit.node, this.values, hit.at) };
+    const grab = this.linkage.grab(hit.node, this.values, hit.at);
+    this.drag = { id: e.pointerId, object: hit.object, grab, moved: !this.logic };
     this.flashUntil = 0;
-    this.lit = -2;
-    this.glow(hit.node);
+    this.lit = null;
+    this.glow(this.hints.get(hit.mesh) || null);
     this.canvas.style.cursor = 'grabbing';
   }
 
+  /// 按下後有沒有移動到算是拖動。
+  strayed(e) {
+    return !this.press || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > CLICK_PX;
+  }
+
   move(e) {
+    if (this.press && e.pointerId === this.press.id && this.strayed(e)) this.press = null;
     if (!this.drag) {
       if (this.active && this.canHover && e.pointerType === 'mouse' && e.buttons === 0) this.hover = e;
       return;
@@ -210,21 +275,32 @@ export class DragMode {
     e.stopImmediatePropagation();
     if (e.pointerId !== this.drag.id) return;
     const { grab } = this.drag;
+    if (!this.drag.moved) {
+      if (this.press) return;
+      this.drag.moved = true;
+      this.logic.send('dragStart', this.drag.object, grab.node);
+    }
     this.setValues(grab.node, this.linkage.drag(grab, this.ray(e), this.values[grab.node]));
   }
 
   up(e) {
     this.pointers.delete(e.pointerId);
+    if (this.press && e.pointerId === this.press.id) {
+      if (e.type === 'pointerup') this.logic.send('click', this.press.object, this.press.node);
+      this.press = null;
+    }
     if (!this.drag) return;
     e.stopImmediatePropagation();
     if (e.pointerId !== this.drag.id) return;
+    if (this.logic && this.drag.moved) this.logic.send('dragEnd', this.drag.object, this.drag.grab.node);
     this.release();
     if (e.pointerType === 'mouse') this.canvas.style.cursor = 'grab';
-    else this.glow(-1);
+    else this.glow(null);
   }
 
   release() {
     this.drag = null;
+    this.press = null;
     this.controls.enabled = true;
   }
 }

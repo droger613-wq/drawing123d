@@ -10,6 +10,7 @@ mod menu;
 mod paint;
 mod palette;
 mod panel;
+pub(crate) mod play;
 mod side;
 mod snap;
 pub(crate) mod text;
@@ -117,6 +118,12 @@ impl BlocksState {
         self.picking = None;
     }
 
+    /// 選取這塊積木並捲進畫面。
+    pub(crate) fn show(&mut self, id: String) {
+        self.selected = Some(id.clone());
+        self.reveal = Some(id);
+    }
+
     pub(crate) fn menu_open(&self) -> bool {
         self.menu.is_some()
     }
@@ -137,11 +144,17 @@ pub(crate) struct BlocksCore<'a> {
     pub(crate) target: Option<String>,
     /// 不能編輯的原因（翻譯 key）。
     pub(crate) blocked: Option<&'static str>,
+    /// 試玩中正在執行的積木；沒在試玩時是 `None`。
+    pub(crate) lit: Option<HashSet<String>>,
 }
 
 pub(crate) enum BlocksExit {
     /// 送出改好的積木。
     Set(Workspace),
+    Play,
+    Stop,
+    /// 匯出可在瀏覽器操作的 HTML。
+    ExportHtml,
     Close,
 }
 

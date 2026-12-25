@@ -1,0 +1,2950 @@
+[
+ {
+  "name": "移動、等待、範圍，做完前不重複",
+  "setup": {
+   "code": [
+    "d123.on(\"click\", {\"block\":\"e_click\",\"again\":\"ignore\",\"object\":\"s\"}, function* (run) {",
+    "run.step(\"a\"); yield* run.nodeTo(\"door\",\"rz\",120,2);",
+    "run.step(\"b\"); yield* run.wait(1);",
+    "run.step(\"c\"); run.showText(run.nodeValue(\"door\",\"rz\"));",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": [],
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "s"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": [
+      "a"
+     ],
+     "steps": [
+      "e_click",
+      "a"
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       22.5
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": [
+      "a"
+     ]
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "s",
+        "g"
+       ]
+      }
+     ],
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": [
+      "a"
+     ],
+     "steps": []
+    }
+   },
+   {
+    "input": {
+     "dt": 1.2
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       90
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": [
+      "b"
+     ],
+     "steps": [
+      "b"
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.9
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       90
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": [],
+     "steps": [
+      "c"
+     ],
+     "text": "90"
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "x"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "active": [],
+     "steps": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "再觸發就重來",
+  "setup": {
+   "code": [
+    "d123.on(\"click\", {\"block\":\"e_click\",\"again\":\"restart\",\"object\":\"s\"}, function* (run) {",
+    "run.step(\"a\"); yield* run.nodeTo(\"door\",\"rz\",90,1); yield* run.nodeTo(\"door\",\"rz\",0,1);",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "active": []
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "s"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "active": [
+      "a"
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 1.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "s"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       67.5
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": [
+      "a"
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 2
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "後來的指令接手同一個方向",
+  "setup": {
+   "code": [
+    "d123.on(\"key\", {\"block\":\"e_key\",\"again\":\"ignore\",\"key\":\"A\"}, function* (run) {",
+    "yield* run.nodeTo(\"door\",\"rz\",90,1); run.showText(\"A\");",
+    "});",
+    "d123.on(\"key\", {\"block\":\"e_key\",\"again\":\"ignore\",\"key\":\"B\"}, function* (run) {",
+    "yield* run.nodeTo(\"door\",\"rz\",0,1);",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "A"
+      }
+     ]
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "B"
+      }
+     ]
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       22.5
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "text": "A"
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "到達一端只觸發一次，手拖也算",
+  "setup": {
+   "code": [
+    "d123.on(\"limit\", {\"block\":\"e_limit\",\"again\":\"ignore\",\"node\":\"door\",\"axis\":\"rz\",\"end\":\"max\"}, function* (run) {",
+    "run.addVar(\"n\",1); run.showText(run.getVar(\"n\"));",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "held": "door",
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       90
+      ]
+     }
+    },
+    "want": {
+     "text": "1",
+     "steps": [
+      "e_limit"
+     ]
+    }
+   },
+   {
+    "input": {
+     "held": "door",
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       90
+      ]
+     }
+    },
+    "want": {
+     "text": "1",
+     "steps": []
+    }
+   },
+   {
+    "input": {
+     "held": "door",
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       80
+      ]
+     }
+    },
+    "want": {
+     "text": "1"
+    }
+   },
+   {
+    "input": {
+     "held": "door",
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       90
+      ]
+     }
+    },
+    "want": {
+     "text": "2"
+    }
+   }
+  ]
+ },
+ {
+  "name": "一開始就在一端不算到達",
+  "setup": {
+   "code": [
+    "d123.on(\"limit\", {\"block\":\"e_limit\",\"again\":\"ignore\",\"node\":\"door\",\"axis\":\"rz\",\"end\":\"min\"}, function* (run) {",
+    "run.showText(\"x\");",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "text": "",
+     "steps": []
+    }
+   },
+   {
+    "input": {
+     "dt": 1
+    },
+    "want": {
+     "text": ""
+    }
+   }
+  ]
+ },
+ {
+  "name": "用手抓住時積木不搶",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e_start\",\"again\":\"ignore\"}, function* (run) {",
+    "yield* run.nodeTo(\"door\",\"rz\",90,1);",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "held": "door",
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       10
+      ]
+     }
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       10
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       10
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 1
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       10
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "路徑百分比、回到原位、變數與迴圈",
+  "setup": {
+   "code": [
+    "d123.variables({\"n\": \"分數\"});",
+    "d123.on(\"start\", {\"block\":\"e_start\",\"again\":\"ignore\"}, function* (run) {",
+    "for (let i = 0, n = 5000; i < n; i++) { run.addVar(\"n\", 1); yield* run.turn(); }",
+    "run.showText(run.getVar(\"n\"));",
+    "yield* run.pathTo(\"car\", 100, 1); yield* run.goHome();",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "text": ""
+    }
+   },
+   {
+    "input": {},
+    "want": {
+     "text": ""
+    }
+   },
+   {
+    "input": {},
+    "want": {
+     "text": "5000"
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       110,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       200,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.25
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       110,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.25
+    },
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "訊息下一幀送到，條件迴圈每圈讓出畫面",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e_start\",\"again\":\"ignore\"}, function* (run) {",
+    "while (true) { run.addVar(\"n\", 1); run.broadcast(\"m\"); yield* run.frame(); }",
+    "});",
+    "d123.on(\"message\", {\"block\":\"e_message\",\"again\":\"ignore\",\"message\":\"m\"}, function* (run) {",
+    "run.showText(run.getVar(\"n\"));",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "text": "1"
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "want": {
+     "text": "1"
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "want": {
+     "text": "2",
+     "active": [
+      ""
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "每隔幾秒，停頓過久不補做",
+  "setup": {
+   "code": [
+    "d123.on(\"every\", {\"block\":\"e_every\",\"again\":\"ignore\",\"seconds\":0.5}, function* (run) {",
+    "run.addVar(\"n\", 1); run.showText(run.getVar(\"n\"));",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "text": "1"
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "repeat": 5,
+    "want": {
+     "text": "2"
+    }
+   },
+   {
+    "input": {
+     "dt": 5
+    },
+    "want": {
+     "text": "3"
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "want": {
+     "text": "4"
+    }
+   }
+  ]
+ },
+ {
+  "name": "動畫：等它播完、循環、停住、節點接手",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e_start\",\"again\":\"ignore\"}, function* (run) {",
+    "yield* run.playClip(\"once\", true); run.showText(\"done\"); yield* run.playClip(\"spin\", false); yield* run.wait(1.25); run.stopClip(); yield* run.wait(1); yield* run.nodeTo(\"door\", \"rz\", 5, 0); yield* run.wait(1); yield* run.goHome();",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "clip": {
+      "id": "once",
+      "time": 0,
+      "released": []
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 1
+    },
+    "want": {
+     "clip": {
+      "id": "once",
+      "time": 1,
+      "released": []
+     },
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "dt": 1
+    },
+    "want": {
+     "clip": {
+      "id": "spin",
+      "time": 0,
+      "released": []
+     },
+     "text": "done"
+    }
+   },
+   {
+    "input": {
+     "dt": 1.1
+    },
+    "want": {
+     "clip": {
+      "id": "spin",
+      "time": 0.1,
+      "released": []
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.15
+    },
+    "want": {
+     "clip": {
+      "id": "spin",
+      "time": 0.25,
+      "released": []
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "clip": {
+      "id": "spin",
+      "time": 0.25,
+      "released": []
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "clip": {
+      "id": "spin",
+      "time": 0.25,
+      "released": [
+       "door"
+      ]
+     },
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       5
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 1
+    },
+    "want": {
+     "clip": null,
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       5
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "clip": null,
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "active": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "外觀：後來設定的排在後面",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e_start\",\"again\":\"ignore\"}, function* (run) {",
+    "run.show(\"a\", false); run.show(\"g\", true); run.show(\"a\", true); run.setColor(\"a\", \"#d93025\"); run.setDrag(\"a\", false); run.showText(1/3);",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "show": [
+      [
+       "g",
+       true
+      ],
+      [
+       "a",
+       true
+      ]
+     ],
+     "color": [
+      [
+       "a",
+       "#d93025"
+      ]
+     ],
+     "drag": [
+      [
+       "a",
+       false
+      ]
+     ],
+     "text": "0.33"
+    }
+   }
+  ]
+ },
+ {
+  "name": "出錯時停下那一串並指出積木",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e_start\",\"again\":\"ignore\"}, function* (run) {",
+    "run.step(\"bad\"); run.nothing();",
+    "});",
+    "d123.on(\"click\", {\"block\":\"e_click\",\"again\":\"ignore\",\"object\":\"s\"}, function* (run) {",
+    "run.showText(\"還能用\");",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "errors": [
+      {
+       "block": "bad",
+       "message": "run.nothing is not a function"
+      }
+     ],
+     "active": []
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "s"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "errors": [],
+     "text": "還能用"
+    }
+   }
+  ]
+ },
+ {
+  "name": "不存在的節點與動畫、壞數值不影響",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e_start\",\"again\":\"ignore\"}, function* (run) {",
+    "yield* run.nodeTo(\"no\",\"rz\",1,1); yield* run.pathTo(\"door\",50,1); yield* run.playClip(\"no\", true); yield* run.nodeTo(\"door\",\"rz\",1/0,0); yield* run.wait(0/0); run.showText(run.nodeValue(\"no\",\"rz\"));",
+    "});"
+   ],
+   "nodes": {
+    "door": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 90
+      }
+     ]
+    },
+    "car": {
+     "value": [
+      20,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "range",
+       "min": 0,
+       "max": 200
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ],
+     "length": 200
+    },
+    "arm": {
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "dofs": [
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "free"
+      },
+      {
+       "kind": "fixed"
+      },
+      {
+       "kind": "fixed"
+      }
+     ]
+    }
+   },
+   "clips": {
+    "once": {
+     "length": 2,
+     "loop": false
+    },
+    "spin": {
+     "length": 1,
+     "loop": true
+    }
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "values": {
+      "door": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "car": [
+       20,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      "arm": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     "clip": null,
+     "text": "0",
+     "errors": []
+    }
+   }
+  ]
+ }
+]

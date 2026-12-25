@@ -21,8 +21,10 @@ mod track_setup;
 mod track_tests;
 
 pub use drag::{Grab, Ray, drag_to};
-pub use export::viewer_setup;
+pub use export::{object_id, viewer_setup};
 pub use model::{AXES, Dof, InteractNode, InteractSetup, Preset, Values, is_rotation};
-pub use pose::{draggable_node, evaluate, joint, joint_axis, node_base, node_frame, place};
+pub use pose::{
+    Locals, draggable_node, evaluate, evaluate_with, joint, joint_axis, node_base, node_base_with, node_frame, place,
+};
 pub use track::{Track, TrackGeometry};
 pub use track_setup::{Round, TrackShape, chain_through, set_track};
