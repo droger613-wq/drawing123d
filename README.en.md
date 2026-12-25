@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.42.1). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.43.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -219,7 +219,7 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
 - **Not done yet**: stage three of Architectural CAD mode has not started.
 
-## 0.42.1 Interaction blocks, and a fix for upside-down objects in interactive HTML
+## 0.43.0 Interaction blocks, and a fix for upside-down objects in interactive HTML
 
 - **Interaction blocks**: Interact → Blocks lets you arrange what happens on a click, a drag, reaching a limit, a key press or a timer, such as clicking a door to open it while a lamp changes color.
 - **Try it**: click, drag or press keys right in the view. Running blocks light up, Esc stops, and the model never changes.

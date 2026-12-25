@@ -1,6 +1,6 @@
 [package]
 name = "logic-run"
-version = "0.42.1"
+version = "0.43.0"
 edition = "2024"
 
 # 執行互動積木：桌面用 Boa，網頁用瀏覽器的 JavaScript，執行程式是同一份 assets/runtime.js。

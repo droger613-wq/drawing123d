@@ -1,6 +1,6 @@
 [package]
 name = "pathtrace-gpu"
-version = "0.42.1"
+version = "0.43.0"
 edition = "2024"
 
 # L5 GPU 擬真算繪（wgpu compute shader）：automation 不能依賴 wgpu，
