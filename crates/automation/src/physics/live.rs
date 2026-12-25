@@ -43,12 +43,12 @@ mod tests {
 
     fn boxes() -> (Doc, [AnimTarget; 2]) {
         let mut doc = Doc::default();
-        let mut add = |z: f64, name: &str| {
+        let mut add = |z: f64, wide: f64, name: &str| {
             let g = Geom::Prim { kind: PrimKind::Box, params: PrimKind::Box.default_params() };
-            let at = Transform { p: [0.0, 0.0, z], ..Default::default() };
+            let at = Transform { p: [0.0, 0.0, z], s: [wide, wide, 1.0], ..Default::default() };
             AnimTarget::node(&doc.add_solid(g, at, name, None))
         };
-        let made = [add(0.0, "台"), add(200.0, "球")];
+        let made = [add(0.0, 5.0, "台"), add(200.0, 1.0, "方塊")];
         (doc, made)
     }
 
@@ -61,7 +61,8 @@ mod tests {
         assert_eq!(targets, [table, ball]);
         let hits: Vec<_> = (0..120).flat_map(|_| live.advance(1.0 / 60.0)).collect();
         assert_eq!(hits, [(0, Touch::Body(1))], "掉在固定的物件上");
-        assert!(live.world(1)[14] < 199.0);
+        let w = live.world(1);
+        assert!(w[14] > live.world(0)[14] + 1.0 && w[14] < 199.0 && w[12].hypot(w[13]) < 1.0, "停在台上 {w:?}");
     }
 
     #[test]
