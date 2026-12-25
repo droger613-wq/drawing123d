@@ -115,12 +115,9 @@ impl Live {
 
     fn collect(&mut self, hits: &mut Vec<(usize, Touch)>) {
         let apart = (APART_SECS / self.params.dt).ceil() as u64;
-        for pair in self.scene.world.narrow_phase.contact_pairs().filter(|p| self.really_touching(p)) {
-            let key = match (self.index.get(&pair.collider1), self.index.get(&pair.collider2)) {
-                (Some(a), Some(b)) => (*a.min(b), Touch::Body(*a.max(b))),
-                (Some(a), None) | (None, Some(a)) => (*a, Touch::Ground),
-                (None, None) => continue,
-            };
+        let pairs = self.scene.world.narrow_phase.contact_pairs();
+        let real: Vec<_> = pairs.filter(|p| self.really_touching(p)).filter_map(|p| self.key(p)).collect();
+        for key in real {
             let last = self.touching.insert(key, self.step);
             let placed = |i: usize| self.step <= self.placed[i];
             let old = placed(key.0) || matches!(key.1, Touch::Body(j) if placed(j));
@@ -130,6 +127,14 @@ impl Live {
         }
         let now = self.step;
         self.touching.retain(|_, last| now - *last <= apart);
+    }
+
+    fn key(&self, pair: &ContactPair) -> Option<(usize, Touch)> {
+        match (self.index.get(&pair.collider1), self.index.get(&pair.collider2)) {
+            (Some(a), Some(b)) => Some((*a.min(b), Touch::Body(*a.max(b)))),
+            (Some(a), None) | (None, Some(a)) => Some((*a, Touch::Ground)),
+            (None, None) => None,
+        }
     }
 
     /// 引擎連還差約 20 mm 的都先列成接觸，記的距離也不一定是最新的；
