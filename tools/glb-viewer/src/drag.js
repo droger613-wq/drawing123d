@@ -14,9 +14,9 @@ const HOVER_MAX_TRIANGLES = 400000;
 const toModel = (v, k) => [v.x * k, -v.z * k, v.y * k];
 
 /// 模型的局部矩陣 → glTF 的局部矩陣，同 geom::glb 的 to_gltf_matrix。
-function toGltf(m) {
+export function toGltf(m) {
   const map = (i, k) => [m[i] * k, m[i + 2] * k, -m[i + 1] * k];
-  return [...map(0, 1), 0, ...map(8, -1), 0, ...map(4, 1), 0, ...map(12, 1 / M_TO_MM), 1];
+  return [...map(0, 1), 0, ...map(8, 1), 0, ...map(4, -1), 0, ...map(12, 1 / M_TO_MM), 1];
 }
 
 /// 反過來：glTF 的局部矩陣 → 模型的局部矩陣。

@@ -90,7 +90,8 @@ impl<'a> AnimCtrlCtx<'a> {
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let i18n = self.i18n();
         egui::Modal::new(egui::Id::unique("anim_export_dialog")).show(ctx, |ui| {
-            ui.set_width(400.0);
+            // 手機螢幕比 400 窄，留出邊界才不會切掉文字
+            ui.set_width(400.0_f32.min(ctx.content_rect().width() - 32.0));
             let (title, note) = if d.html {
                 (
                     "dialog.anim_export.title_html",

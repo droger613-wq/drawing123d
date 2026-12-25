@@ -314,12 +314,9 @@ fn trying_out_runs_the_blocks_and_leaves_the_model_alone() {
 fn editing_while_trying_out_stops_it() {
     let mut u = Ui::with_door_script();
     u.press("試玩");
-    u.press("動作");
-    let at = u.item("d123_go_home");
-    u.click(at);
-    u.steps(2);
+    u.add("時間", "d123_wait");
+    assert_eq!(u.kinds().len(), 3, "真的加進去了");
     assert!(u.app().interact.play().is_none());
-    assert_eq!(u.kinds().len(), 3);
 }
 
 #[test]
