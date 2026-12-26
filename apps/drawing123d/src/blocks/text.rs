@@ -4,7 +4,7 @@ use crate::interact::target_name;
 use doc::{Doc, logic_axes, logic_object};
 use geom::anim::{AnimScene, AnimTarget};
 use i18n::I18n;
-use logic_ast::{Block, FieldDef, FieldKind, InputDef, References, Workspace, def, inputs_of};
+use logic_ast::{Block, FieldDef, FieldKind, InputDef, References, Workspace, inputs_of};
 use std::collections::BTreeMap;
 
 pub(crate) struct NodeInfo {
@@ -67,10 +67,10 @@ pub(crate) struct Words<'a> {
 impl Words<'_> {
     /// 一塊積木的句子拆成文字、欄位與輸入。
     pub(crate) fn tokens(&self, b: &Block) -> Vec<Token<'static>> {
-        let Some(d) = def(&b.kind) else {
+        let Some(d) = b.def() else {
             return vec![Token::Word(format!("{}（{}）", self.i18n.t("panel.blocks.msg.d123_unknown"), b.kind))];
         };
-        let key = format!("panel.blocks.msg.{}", b.kind.to_lowercase());
+        let key = format!("panel.blocks.msg.{}", b.label());
         let inputs = inputs_of(b, d);
         let gives = b.kind == "procedures_ifreturn" && inputs.iter().any(|i| i.name == "VALUE");
         let mut text = self.i18n.t(if gives { "panel.blocks.msg.return_value" } else { &key }).to_owned();
@@ -86,7 +86,7 @@ impl Words<'_> {
         if inputs.iter().any(|i| i.name == "DIVISOR") && b.kind == "math_number_property" {
             text += " {DIVISOR}";
         }
-        if b.kind == "text_join" {
+        if b.item_count().is_some() {
             inputs.iter().for_each(|i| text += &format!(" {{{}}}", i.name));
         }
         let mut out = Vec::new();

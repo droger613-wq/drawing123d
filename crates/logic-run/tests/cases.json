@@ -3369,5 +3369,218 @@
     }
    }
   ]
+ },
+ {
+  "name": "清單：邊界、空清單、裝著自己",
+  "setup": {
+   "code": [
+    "d123.variables({\"a\": \"a\", \"i\": \"i\"});",
+    "d123.on(\"start\", { block: \"e\", again: \"restart\" }, function* (run) { run.setVar(\"a\", [1, 2]); run.listSet(run.getVar(\"a\"), \"SET\", \"FROM_START\", 5, \"x\"); run.listSet(run.getVar(\"a\"), \"SET\", \"FROM_START\", 0, \"no\"); run.listSet(run.getVar(\"a\"), \"INSERT\", \"FROM_START\", 99, \"end\"); run.listSet(run.getVar(\"a\"), \"INSERT\", \"FIRST\", 1, 0); run.setVar(\"b\", [run.listAt(run.getVar(\"a\"), \"GET\", \"FROM_START\", 99) === null, run.listAt(run.getVar(\"a\"), \"GET_REMOVE\", \"LAST\", 1), run.listMath(\"AVERAGE\", []) === null, run.listMath(\"SUM\", [\"2\", null, \"?\"]), run.listMath(\"MEDIAN\", [9, 1, 5, 2]), run.listMath(\"STD_DEV\", [2, 4]), run.listMath(\"MIN\", [3, -1]), run.textPart(\"hello\", \"FROM_START\", 0, \"FROM_START\", 99), run.textAt(\"abc\", \"FROM_START\", 9), run.textReplace(\"a.a\", \".\", \"$&\"), run.textCount(\"aaa\", \"\")]); run.listSet(run.getVar(\"a\"), \"SET\", \"FIRST\", 1, run.getVar(\"a\")); run.showText(run.join(run.size(run.getVar(\"a\")), \"|\", run.getVar(\"b\"))); });",
+    "d123.on(\"key\", { block: \"k1\", again: \"restart\", key: \"A\" }, function* (run) { run.step(\"bad\"); run.listAt(run.getVar(\"i\"), \"GET\", \"FIRST\", 1); });",
+    "d123.on(\"key\", { block: \"k2\", again: \"restart\", key: \"B\" }, function* (run) { run.step(\"long\"); run.listRepeat(0, 1e9); });",
+    "d123.on(\"key\", { block: \"k3\", again: \"restart\", key: \"C\" }, function* (run) { run.setVar(\"t\", \"ab\"); for (;;) { run.step(\"grow\"); run.appendText(\"t\", run.getVar(\"t\")); } });"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "text": "6|true,end,true,2,3.5,1,-1,hello,,a$&a,0",
+     "errors": []
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "A"
+      }
+     ]
+    },
+    "want": {
+     "errors": [
+      {
+       "block": "bad",
+       "message": "這不是清單，先用「建立清單」設定變數 (not a list)"
+      }
+     ],
+     "active": []
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "B"
+      }
+     ]
+    },
+    "want": {
+     "errors": [
+      {
+       "block": "long",
+       "message": "清單太長 (list is too long)"
+      }
+     ],
+     "active": []
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "C"
+      }
+     ]
+    },
+    "want": {
+     "errors": [
+      {
+       "block": "grow",
+       "message": "文字太長 (text is too long)"
+      }
+     ],
+     "active": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "問使用者：一次一個、重新觸發時取消",
+  "setup": {
+   "code": [
+    "d123.variables({\"a\": \"a\"});",
+    "d123.on(\"start\", { block: \"e\", again: \"restart\" }, function* (run) { const a = yield* run.ask(\"名字\", false); run.showText(run.join(a, \"!\")); const n = 1 + (yield* run.ask(\"幾歲\", true)); run.showText(n); });",
+    "d123.on(\"key\", { block: \"k\", again: \"restart\", key: \"A\" }, function* (run) { run.step(\"q\"); run.showText(yield* run.ask(2.345, false)); });"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "ask": {
+      "id": 1,
+      "text": "名字",
+      "number": false
+     },
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "A"
+      }
+     ]
+    },
+    "want": {
+     "ask": {
+      "id": 1,
+      "text": "名字",
+      "number": false
+     }
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "answer",
+       "id": 1,
+       "value": "小明"
+      }
+     ]
+    },
+    "want": {
+     "ask": {
+      "id": 2,
+      "text": "2.35",
+      "number": false
+     },
+     "text": "小明!"
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "A"
+      }
+     ]
+    },
+    "want": {
+     "ask": {
+      "id": 3,
+      "text": "幾歲",
+      "number": true
+     }
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "answer",
+       "id": 2,
+       "value": "舊的"
+      }
+     ]
+    },
+    "want": {
+     "ask": {
+      "id": 3,
+      "text": "幾歲",
+      "number": true
+     },
+     "text": "小明!"
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "answer",
+       "id": 3,
+       "value": "－１２．５"
+      }
+     ]
+    },
+    "want": {
+     "ask": {
+      "id": 4,
+      "text": "2.35",
+      "number": false
+     },
+     "text": "-11.5"
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "answer",
+       "id": 4,
+       "value": ""
+      }
+     ]
+    },
+    "want": {
+     "ask": null,
+     "text": "",
+     "active": [],
+     "errors": []
+    }
+   }
+  ]
  }
 ]

@@ -20,6 +20,8 @@ pub enum Event {
     /// 物件碰到地面。
     Ground { objects: Vec<String> },
     Key { key: String },
+    /// 回答 [`Ask`]；沒有填就是空白。
+    Answer { id: u64, value: String },
 }
 
 /// 物理目前的狀況；只含積木會問到的，由 `doc::Doc::logic_setup` 的 `physics` 列出。
@@ -69,6 +71,15 @@ pub struct ClipPose {
     pub released: Vec<String>,
 }
 
+/// 積木在問使用者；回答前那一串停著等，其他的照常。
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Ask {
+    pub id: u64,
+    pub text: String,
+    /// 要填數字。
+    pub number: bool,
+}
+
 /// 執行出錯的積木。
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Fault {
@@ -85,6 +96,7 @@ pub struct Output {
     pub color: Vec<(String, String)>,
     pub drag: Vec<(String, bool)>,
     pub text: String,
+    pub ask: Option<Ask>,
     pub physics: Vec<Physics>,
     /// 這一幀執行到的積木。
     pub steps: Vec<String>,

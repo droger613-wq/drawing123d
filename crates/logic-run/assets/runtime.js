@@ -13,6 +13,9 @@ export function createRuntime(setup) {
   const EPS = 1e-6;
   /// 函式裡再執行函式的層數上限。
   const MAX_CALLS = 100;
+  /// 清單最多幾項、文字最多幾個字，一直加長的程式才不會把記憶體用完。
+  const MAX_ITEMS = 100000;
+  const MAX_TEXT = 1000000;
 
   const nodes = setup.nodes;
   const clips = setup.clips;
@@ -30,6 +33,9 @@ export function createRuntime(setup) {
   let errors = [];
   const steps = new Set();
   let text = '';
+  /// 等使用者回答的問題，一次問一個。
+  let questions = [];
+  let asked = 0;
   /// 這一幀要物理做的事；沒用到物理積木時一直是空的。
   let commands = [];
   /// 外面量到的速度（物件 → [x, y, z]）與碰在一起的一對；第二項空白是地面。
@@ -40,6 +46,9 @@ export function createRuntime(setup) {
   let turns = 0;
 
   const number = (v, other) => (Number.isFinite(Number(v)) ? Number(v) : other);
+
+  /// 沒有設定過的是 0；空值是使用者放的，照用。
+  const orZero = (v) => (v === undefined ? 0 : v);
 
   /// 看不懂的當 0，無限大照用。
   const real = (v) => (Number.isNaN(Number(v)) ? 0 : Number(v));
@@ -83,7 +92,96 @@ export function createRuntime(setup) {
   };
 
   /// 顯示用的文字；小數最多兩位。
-  const shown = (v) => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : String(v));
+  const shown = (v) => flat(v, (x) => (typeof x === 'number' ? String(Math.round(x * 100) / 100) : String(x)));
+  /// 拿來運算的文字，數字不四捨五入。
+  const plain = (v) => flat(v, String);
+
+  /// 清單寫成 `1,2,3`，空值是空白。清單可能裝著自己，所以限制層數與項數。
+  function flat(v, one, deep = 0, left = { n: 10000 }) {
+    if (v === null || v === undefined) return '';
+    if (!Array.isArray(v)) return one(v);
+    if (deep > 8) return '…';
+    const out = [];
+    for (const x of v) {
+      if (--left.n < 0) {
+        out.push('…');
+        break;
+      }
+      out.push(flat(x, one, deep + 1, left));
+    }
+    return out.join(',');
+  }
+
+  /// 接起來之前先算長度。
+  function glue(parts, by = '') {
+    const size = parts.reduce((n, p) => n + p.length + by.length, 0);
+    if (size > MAX_TEXT) throw new Error('文字太長 (text is too long)');
+    return parts.join(by);
+  }
+
+  function list(v) {
+    if (!Array.isArray(v)) throw new Error('這不是清單，先用「建立清單」設定變數 (not a list)');
+    return v;
+  }
+
+  function room(count) {
+    if (count > MAX_ITEMS) throw new Error('清單太長 (list is too long)');
+  }
+
+  /// 第幾個換成從 0 開始的位置；可能超出範圍，由呼叫端處理。
+  function place(size, where, at) {
+    const n = Math.trunc(number(at, 0));
+    if (where === 'FROM_START') return n - 1;
+    if (where === 'FROM_END') return size - n;
+    if (where === 'RANDOM') return Math.floor(Math.random() * size);
+    return where === 'LAST' ? size - 1 : 0;
+  }
+
+  /// 頭尾兩個都包含。
+  const part = (v, where1, at1, where2, at2) =>
+    v.slice(Math.max(place(v.length, where1, at1), 0), Math.max(place(v.length, where2, at2) + 1, 0));
+
+  const CASE = {
+    UPPERCASE: (t) => t.toUpperCase(),
+    LOWERCASE: (t) => t.toLowerCase(),
+    TITLECASE: (t) => t.replace(/\S+/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase()),
+  };
+
+  const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const SORT = {
+    NUMERIC: (a, b) => compare(real(a), real(b)),
+    TEXT: (a, b) => compare(plain(a), plain(b)),
+    IGNORE_CASE: (a, b) => compare(plain(a).toLowerCase(), plain(b).toLowerCase()),
+  };
+
+  const total = (v) => v.reduce((sum, x) => sum + real(x), 0);
+  /// 空的清單：總和是 0，其他沒有答案，是空值。
+  const ON_LIST = {
+    SUM: total,
+    MIN: (v) => v.reduce((a, x) => Math.min(a, real(x)), Infinity),
+    MAX: (v) => v.reduce((a, x) => Math.max(a, real(x)), -Infinity),
+    AVERAGE: (v) => total(v) / v.length,
+    MEDIAN(v) {
+      const s = v.map(real).sort(compare);
+      const half = s.length >> 1;
+      return s.length % 2 ? s[half] : (s[half - 1] + s[half]) / 2;
+    },
+    /// 出現最多次的，可能不只一個。
+    MODE(v) {
+      const count = new Map();
+      for (const x of v) count.set(x, (count.get(x) ?? 0) + 1);
+      const most = [...count.values()].reduce((a, n) => Math.max(a, n), 0);
+      return [...count].filter(([, n]) => n === most).map(([x]) => x);
+    },
+    STD_DEV(v) {
+      const mean = total(v) / v.length;
+      return tidy(Math.sqrt(v.reduce((sum, x) => sum + (real(x) - mean) ** 2, 0) / v.length));
+    },
+    RANDOM: (v) => v[Math.floor(Math.random() * v.length)],
+  };
+
+  /// 輸入法打的全形數字也看得懂。
+  const typedNumber = (v) => number(v.replace(/[０-９．－＋]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)), 0);
 
   const DIRECTIONS = { x: [0, 1], '-x': [0, -1], y: [1, 1], '-y': [1, -1], z: [2, 1], '-z': [2, -1] };
   const order = (command) => {
@@ -210,7 +308,7 @@ export function createRuntime(setup) {
       broadcast: (message) => {
         messages.push(message);
       },
-      getVar: (id) => read(id) ?? 0,
+      getVar: (id) => orZero(read(id)),
       setVar: write,
       addVar(id, v) {
         write(id, number(read(id), 0) + number(v, 0));
@@ -222,11 +320,11 @@ export function createRuntime(setup) {
         if (calls.length >= MAX_CALLS) throw new Error('函式一直執行自己，停不下來 (too many nested calls)');
         const back = run.block;
         yield* run.turn();
-        calls.push(new Map(f.params.map((id, i) => [id, args[i] ?? 0])));
+        calls.push(new Map(f.params.map((id, i) => [id, orZero(args[i])])));
         const out = yield* f.body(run);
         calls.pop();
         run.block = back;
-        return out ?? 0;
+        return orZero(out);
       },
       /// 整數，兩端都會出現。
       randomInt(a, b) {
@@ -240,7 +338,74 @@ export function createRuntime(setup) {
       is: (what, v, by) => (IS[what] ? IS[what](real(v), real(by)) : false),
       max: (a, b) => Math.max(real(a), real(b)),
       min: (a, b) => Math.min(real(a), real(b)),
-      join: (...parts) => parts.map(shown).join(''),
+      join: (...parts) => glue(parts.map(shown)),
+      /// 裡面的積木可能改清單，每次都重看長度。
+      *each(id, v) {
+        list(v);
+        for (let i = 0; i < v.length; i++) {
+          write(id, v[i]);
+          yield;
+        }
+      },
+      /// 顯示問題並等回答；取消或這一串重新開始時不留下問題。
+      *ask(message, wantsNumber) {
+        const q = { id: ++asked, text: shown(message), number: wantsNumber };
+        questions.push(q);
+        try {
+          while (q.answer === undefined) yield;
+        } finally {
+          questions = questions.filter((x) => x !== q);
+        }
+        run.clock = now;
+        return wantsNumber ? typedNumber(q.answer) : q.answer;
+      },
+      size: (v) => (Array.isArray(v) ? v : plain(v)).length,
+      appendText: (id, v) => write(id, glue([read(id) === 0 ? '' : plain(read(id)), shown(v)])),
+      /// 第幾個字；找不到是 0。
+      textFind: (v, what, end) => (end === 'LAST' ? plain(v).lastIndexOf(plain(what)) : plain(v).indexOf(plain(what))) + 1,
+      textAt: (v, where, at) => plain(v)[place(plain(v).length, where, at)] ?? '',
+      textPart: (v, ...range) => part(plain(v), ...range),
+      textCase: (v, how) => (CASE[how] ? CASE[how](plain(v)) : plain(v)),
+      textTrim: (v, side) => (side === 'LEFT' ? plain(v).trimStart() : side === 'RIGHT' ? plain(v).trimEnd() : plain(v).trim()),
+      textCount: (v, what) => (plain(what) === '' ? 0 : plain(v).split(plain(what)).length - 1),
+      textReplace: (v, from, to) => (plain(from) === '' ? plain(v) : glue(plain(v).split(plain(from)), plain(to))),
+      textReverse: (v) => [...plain(v)].reverse().join(''),
+      textSplit(v, by) {
+        const out = plain(v).split(plain(by));
+        room(out.length);
+        return out;
+      },
+      listJoin: (v, by) => glue(list(v).map(plain), plain(by)),
+      listRepeat(item, times) {
+        const n = Math.max(Math.trunc(number(times, 0)), 0);
+        room(n);
+        return new Array(n).fill(item);
+      },
+      listAt(v, mode, where, at) {
+        const i = place(list(v).length, where, at);
+        if (i < 0 || i >= v.length) return null;
+        return mode === 'GET' ? v[i] : v.splice(i, 1)[0];
+      },
+      /// 設定超過尾端的位置時，中間補空值；插入超過時接在最後。
+      listSet(v, mode, where, at, item) {
+        const i = place(list(v).length, where, at);
+        if (mode === 'INSERT') {
+          room(v.length + 1);
+          v.splice(where === 'LAST' ? v.length : Math.min(Math.max(i, 0), v.length), 0, item);
+        } else if (i >= 0) {
+          room(i + 1);
+          while (v.length < i) v.push(null);
+          v[i] = item;
+        }
+      },
+      listFind: (v, what, end) => (end === 'LAST' ? list(v).lastIndexOf(what) : list(v).indexOf(what)) + 1,
+      listPart: (v, ...range) => part(list(v), ...range),
+      listReverse: (v) => list(v).slice().reverse(),
+      listSort: (v, how, way) => list(v).slice().sort((a, b) => (SORT[how] ? SORT[how](a, b) : 0) * number(way, 1)),
+      listMath(op, v) {
+        if (!list(v).length && op !== 'SUM' && op !== 'MODE') return null;
+        return ON_LIST[op] ? ON_LIST[op](v) : 0;
+      },
       physics: (on) => order({ do: 'run', on }),
       /// 加上一個速度（mm/s），和物件多重無關。
       push(object, direction, speed) {
@@ -294,7 +459,10 @@ export function createRuntime(setup) {
 
   function hostEvent(e) {
     const has = (list, id) => (list || []).includes(id);
-    if (e.type === 'key') emit('key', (o) => o.key === e.key);
+    if (e.type === 'answer') {
+      const q = questions.find((q) => q.id === e.id);
+      if (q) q.answer = e.value;
+    } else if (e.type === 'key') emit('key', (o) => o.key === e.key);
     else if (e.type === 'hit') {
       const { objects: a, others: b } = e;
       emit('hit', (o) => (has(a, o.object) && has(b, o.other)) || (has(b, o.object) && has(a, o.other)));
@@ -371,6 +539,7 @@ export function createRuntime(setup) {
       color: [...look.color],
       drag: [...look.drag],
       text,
+      ask: questions[0] ? { id: questions[0].id, text: questions[0].text, number: questions[0].number } : null,
       physics: commands,
       steps: [...steps],
       active: tasks.map((t) => t.run.block),

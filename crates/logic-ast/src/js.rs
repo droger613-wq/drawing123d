@@ -10,12 +10,14 @@
 //!
 //! 名稱與編號一律以字串傳入，不會變成程式碼。
 
-use crate::catalog::{def, inputs_of};
+use crate::catalog::inputs_of;
 use crate::foreign::is_statement;
 use crate::functions::Function;
 use crate::{Block, Workspace};
 use serde_json::{Map, Value};
 use std::fmt::Write;
+
+mod data;
 
 /// 有錯的積木也產生得出來：缺少的輸入用 0、false 或空字串，不認得的積木執行時回報。
 pub fn generate(ws: &Workspace) -> String {
@@ -96,7 +98,7 @@ fn statements(out: &mut String, stack: &[Block], depth: usize, around: Around) {
     for b in stack.iter().filter(|b| !b.disabled()) {
         let pad = "  ".repeat(depth);
         let _ = writeln!(out, "{pad}run.step({});", quote(&b.id));
-        if !is_statement(&b.kind) {
+        if !is_statement(b) {
             let _ = writeln!(out, "{pad}run.unsupported({});", quote(&b.id));
         } else if b.kind.starts_with("controls_") {
             control(out, b, depth, around);
@@ -131,9 +133,13 @@ fn call(b: &Block) -> String {
         "d123_set_gravity" => format!("run.setGravity({})", v("PCT")),
         "d123_set_body" => format!("run.setBody({}, {})", f("OBJ"), !on("BODY", "fixed")),
         "d123_put_back" => format!("run.putBack({})", f("OBJ")),
-        "variables_set" => format!("run.setVar({}, {})", f("VAR"), v("VALUE")),
+        "variables_set" | "variables_set_dynamic" => format!("run.setVar({}, {})", f("VAR"), v("VALUE")),
         "math_change" => format!("run.addVar({}, {})", f("VAR"), v("DELTA")),
         "procedures_callnoreturn" => run_function(b),
+        "text_append" => format!("run.appendText({}, {})", f("VAR"), value(b, "TEXT", "\"\"").0),
+        "text_print" => format!("run.showText({})", value(b, "TEXT", "\"\"").0),
+        "lists_getIndex" => data::item(b),
+        "lists_setIndex" => data::set_item(b),
         _ => format!("run.unsupported({})", quote(&b.id)),
     }
 }
@@ -145,9 +151,9 @@ fn control(out: &mut String, b: &Block, depth: usize, around: Around) {
     };
     let bool_of = |name: &str| value(b, name, "false");
     match b.kind.as_str() {
-        "controls_repeat_ext" => {
+        "controls_repeat_ext" | "controls_repeat" => {
             // 巢狀迴圈各有自己的範圍，變數名稱相同也不會混在一起
-            let times = value(b, "TIMES", "0").0;
+            let times = b.number("TIMES").map_or_else(|| value(b, "TIMES", "0").0, |n| n.to_string());
             line(out, &format!("for (let i = 0, n = {times}; i < n; i++) {{"));
             repeated(out, b, depth, around, "yield* run.turn();");
         }
@@ -155,6 +161,11 @@ fn control(out: &mut String, b: &Block, depth: usize, around: Around) {
             let number = |name: &str| value(b, name, "0").0;
             let (from, to, by) = (number("FROM"), number("TO"), value(b, "BY", "1").0);
             line(out, &format!("for (const _ of run.count({}, {from}, {to}, {by})) {{", field(b, "VAR")));
+            repeated(out, b, depth, around, "yield* run.turn();");
+        }
+        "controls_forEach" => {
+            let list = value(b, "LIST", "[]").0;
+            line(out, &format!("for (const _ of run.each({}, {list})) {{", field(b, "VAR")));
             repeated(out, b, depth, around, "yield* run.turn();");
         }
         "controls_flow_statements" => match around.again {
@@ -176,7 +187,7 @@ fn control(out: &mut String, b: &Block, depth: usize, around: Around) {
             line(out, &format!("if ({}) {{", bool_of("IF0").0));
             statements(out, b.input("DO0"), depth + 1, around);
             // 空的分支不會存進檔案，要看積木有幾個分支，不能看有哪些輸入
-            let branches = def(&b.kind).map_or(1, |d| {
+            let branches = b.def().map_or(1, |d| {
                 inputs_of(b, d).iter().filter(|i| i.name.starts_with("IF")).count()
             });
             for i in 1..branches {
@@ -202,12 +213,15 @@ fn repeated(out: &mut String, b: &Block, depth: usize, around: Around, again: &s
 /// 輸入的算式，以及放進別的算式時需不需要括號。
 fn value(b: &Block, name: &str, default: &str) -> (String, bool) {
     let Some(x) = b.input(name).first().filter(|x| !x.disabled()) else { return (default.into(), false) };
+    if let Some(text) = data::value_of(x) {
+        return text;
+    }
     if x.kind.starts_with("math_") {
         return math(x);
     }
     match x.kind.as_str() {
         "text" => (field(x, "TEXT"), false),
-        "variables_get" => (format!("run.getVar({})", field(x, "VAR")), false),
+        "variables_get" | "variables_get_dynamic" => (format!("run.getVar({})", field(x, "VAR")), false),
         "d123_node_value" => (format!("run.nodeValue({}, {})", field(x, "NODE"), field(x, "AXIS")), false),
         "d123_speed" => (format!("run.speed({}, {})", field(x, "OBJ"), field(x, "AXIS")), false),
         "d123_touching" => (format!("run.touching({}, {})", field(x, "OBJ"), field(x, "OTHER")), false),
@@ -217,7 +231,7 @@ fn value(b: &Block, name: &str, default: &str) -> (String, bool) {
             (format!("run.{how}({}, {})", number(x, "A"), number(x, "B")), false)
         }
         "text_join" => {
-            let inputs = def(&x.kind).map(|d| inputs_of(x, d)).unwrap_or_default();
+            let inputs = x.def().map(|d| inputs_of(x, d)).unwrap_or_default();
             let parts: Vec<String> = inputs.iter().map(|i| value(x, &i.name, "\"\"").0).collect();
             (format!("run.join({})", parts.join(", ")), false)
         }

@@ -1,7 +1,7 @@
 //! 不認得的積木換成佔位積木。Blockly 遇到不認得的種類會整份打不開，
 //! 較新版本存的檔案也要能開，存回去時還原。
 
-use crate::catalog::{InputKind, Shape, def, inputs_of};
+use crate::catalog::{InputKind, Shape, inputs_of};
 use crate::model::write_stack;
 use crate::{Block, Input, Stack, Workspace};
 use serde_json::{Map, Value};
@@ -27,7 +27,7 @@ fn wrap(stack: &[Block], as_value: bool) -> Stack {
     stack
         .iter()
         .map(|b| {
-            let Some(d) = def(&b.kind) else { return placeholder(b, as_value) };
+            let Some(d) = b.def() else { return placeholder(b, as_value) };
             let inputs = inputs_of(b, d);
             let is_value = |name: &str| inputs.iter().any(|i| i.name == name && i.kind != InputKind::Statement);
             let part = |(name, i): &(String, Input)| {
@@ -91,6 +91,6 @@ pub(crate) fn is_placeholder(kind: &str) -> bool {
 }
 
 /// 認得、而且可以放在一串裡執行。
-pub(crate) fn is_statement(kind: &str) -> bool {
-    !is_placeholder(kind) && def(kind).is_some_and(|d| d.shape == Shape::Statement)
+pub(crate) fn is_statement(b: &Block) -> bool {
+    !is_placeholder(&b.kind) && b.shape() == Some(Shape::Statement)
 }

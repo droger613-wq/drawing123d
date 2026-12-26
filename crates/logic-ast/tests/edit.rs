@@ -113,10 +113,11 @@ fn every_new_block_is_complete_and_fits_its_place() {
     let mut id = ws.fresh_ids();
     let var = ws.add_variable("分數");
     for d in catalog() {
-        let b = Block::create(&d.kind, &mut id).unwrap();
+        let b = Block::create(&d.name, &mut id).unwrap();
+        assert_eq!(b.def().map(|x| &x.name), Some(&d.name), "選項決定是哪一種");
         for i in &d.inputs {
-            let need = !matches!(i.kind, InputKind::Boolean | InputKind::Statement);
-            assert_eq!(!b.input(&i.name).is_empty(), need, "{} {}", d.kind, i.name);
+            let need = !matches!(i.kind, InputKind::Boolean | InputKind::List | InputKind::Statement);
+            assert_eq!(!b.input(&i.name).is_empty(), need, "{} {}", d.name, i.name);
             assert!(b.input(&i.name).iter().all(|x| fits(x.shape().unwrap(), i.kind)));
         }
     }

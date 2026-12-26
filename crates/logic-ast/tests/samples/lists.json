@@ -1,0 +1,906 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "variables_set",
+      "id": "s1",
+      "fields": {
+       "VAR": {
+        "id": "var1"
+       }
+      },
+      "inputs": {
+       "VALUE": {
+        "block": {
+         "type": "lists_create_with",
+         "id": "l1",
+         "extraState": {
+          "itemCount": 3
+         },
+         "inputs": {
+          "ADD0": {
+           "block": {
+            "type": "text",
+            "id": "t1",
+            "fields": {
+             "TEXT": "A"
+            }
+           }
+          },
+          "ADD1": {
+           "block": {
+            "type": "text",
+            "id": "t2",
+            "fields": {
+             "TEXT": "b"
+            }
+           }
+          },
+          "ADD2": {
+           "block": {
+            "type": "math_number",
+            "id": "n1",
+            "fields": {
+             "NUM": 9
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "lists_getIndex",
+        "id": "s2",
+        "extraState": {
+         "isStatement": true
+        },
+        "fields": {
+         "MODE": "REMOVE",
+         "WHERE": "FROM_START"
+        },
+        "inputs": {
+         "VALUE": {
+          "block": {
+           "type": "variables_get",
+           "id": "g1",
+           "fields": {
+            "VAR": {
+             "id": "var1"
+            }
+           }
+          }
+         },
+         "AT": {
+          "block": {
+           "type": "math_number",
+           "id": "n2",
+           "fields": {
+            "NUM": 1
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "lists_setIndex",
+          "id": "s3",
+          "fields": {
+           "MODE": "INSERT",
+           "WHERE": "LAST"
+          },
+          "inputs": {
+           "LIST": {
+            "block": {
+             "type": "variables_get",
+             "id": "g2",
+             "fields": {
+              "VAR": {
+               "id": "var1"
+              }
+             }
+            }
+           },
+           "TO": {
+            "block": {
+             "type": "text",
+             "id": "t3",
+             "fields": {
+              "TEXT": "A"
+             }
+            }
+           }
+          },
+          "next": {
+           "block": {
+            "type": "variables_set",
+            "id": "s4",
+            "fields": {
+             "VAR": {
+              "id": "num"
+             }
+            },
+            "inputs": {
+             "VALUE": {
+              "block": {
+               "type": "lists_create_empty",
+               "id": "l2"
+              }
+             }
+            },
+            "next": {
+             "block": {
+              "type": "controls_forEach",
+              "id": "s5",
+              "fields": {
+               "VAR": {
+                "id": "x"
+               }
+              },
+              "inputs": {
+               "LIST": {
+                "block": {
+                 "type": "lists_create_with",
+                 "id": "l3",
+                 "extraState": {
+                  "itemCount": 3
+                 },
+                 "inputs": {
+                  "ADD0": {
+                   "block": {
+                    "type": "math_number",
+                    "id": "n3",
+                    "fields": {
+                     "NUM": 3
+                    }
+                   }
+                  },
+                  "ADD1": {
+                   "block": {
+                    "type": "math_number",
+                    "id": "n4",
+                    "fields": {
+                     "NUM": 12
+                    }
+                   }
+                  },
+                  "ADD2": {
+                   "block": {
+                    "type": "math_number",
+                    "id": "n5",
+                    "fields": {
+                     "NUM": 9
+                    }
+                   }
+                  }
+                 }
+                }
+               },
+               "DO": {
+                "block": {
+                 "type": "lists_setIndex",
+                 "id": "s6",
+                 "fields": {
+                  "MODE": "SET",
+                  "WHERE": "FROM_START"
+                 },
+                 "inputs": {
+                  "LIST": {
+                   "block": {
+                    "type": "variables_get",
+                    "id": "g3",
+                    "fields": {
+                     "VAR": {
+                      "id": "num"
+                     }
+                    }
+                   }
+                  },
+                  "AT": {
+                   "block": {
+                    "type": "math_arithmetic",
+                    "id": "m1",
+                    "fields": {
+                     "OP": "ADD"
+                    },
+                    "inputs": {
+                     "A": {
+                      "block": {
+                       "type": "lists_length",
+                       "id": "l4",
+                       "inputs": {
+                        "VALUE": {
+                         "block": {
+                          "type": "variables_get",
+                          "id": "g4",
+                          "fields": {
+                           "VAR": {
+                            "id": "num"
+                           }
+                          }
+                         }
+                        }
+                       }
+                      }
+                     },
+                     "B": {
+                      "block": {
+                       "type": "math_number",
+                       "id": "n6",
+                       "fields": {
+                        "NUM": 1
+                       }
+                      }
+                     }
+                    }
+                   }
+                  },
+                  "TO": {
+                   "block": {
+                    "type": "variables_get",
+                    "id": "g5",
+                    "fields": {
+                     "VAR": {
+                      "id": "x"
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "next": {
+               "block": {
+                "type": "controls_repeat",
+                "id": "s7",
+                "fields": {
+                 "TIMES": 2
+                },
+                "inputs": {
+                 "DO": {
+                  "block": {
+                   "type": "math_change",
+                   "id": "s8",
+                   "fields": {
+                    "VAR": {
+                     "id": "y"
+                    }
+                   },
+                   "inputs": {
+                    "DELTA": {
+                     "block": {
+                      "type": "math_number",
+                      "id": "n7",
+                      "fields": {
+                       "NUM": 1
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                },
+                "next": {
+                 "block": {
+                  "type": "variables_set",
+                  "id": "s9",
+                  "fields": {
+                   "VAR": {
+                    "id": "z"
+                   }
+                  },
+                  "inputs": {
+                   "VALUE": {
+                    "block": {
+                     "type": "text_prompt_ext",
+                     "id": "a1",
+                     "extraState": "<mutation type=\"NUMBER\"></mutation>",
+                     "fields": {
+                      "TYPE": "NUMBER"
+                     },
+                     "inputs": {
+                      "TEXT": {
+                       "block": {
+                        "type": "text",
+                        "id": "t4",
+                        "fields": {
+                         "TEXT": "幾號？"
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  },
+                  "next": {
+                   "block": {
+                    "type": "text_print",
+                    "id": "s10",
+                    "inputs": {
+                     "TEXT": {
+                      "block": {
+                       "type": "text_join",
+                       "id": "j1",
+                       "extraState": {
+                        "itemCount": 25
+                       },
+                       "inputs": {
+                        "ADD0": {
+                         "block": {
+                          "type": "variables_get",
+                          "id": "g6",
+                          "fields": {
+                           "VAR": {
+                            "id": "var1"
+                           }
+                          }
+                         }
+                        },
+                        "ADD1": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_1",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD2": {
+                         "block": {
+                          "type": "lists_length",
+                          "id": "l5",
+                          "inputs": {
+                           "VALUE": {
+                            "block": {
+                             "type": "text",
+                             "id": "t5",
+                             "fields": {
+                              "TEXT": "四個字喔"
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD3": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_2",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD4": {
+                         "block": {
+                          "type": "lists_indexOf",
+                          "id": "l6",
+                          "fields": {
+                           "END": "FIRST"
+                          },
+                          "inputs": {
+                           "VALUE": {
+                            "block": {
+                             "type": "variables_get",
+                             "id": "g7",
+                             "fields": {
+                              "VAR": {
+                               "id": "var1"
+                              }
+                             }
+                            }
+                           },
+                           "FIND": {
+                            "block": {
+                             "type": "text",
+                             "id": "t6",
+                             "fields": {
+                              "TEXT": "b"
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD5": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_3",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD6": {
+                         "block": {
+                          "type": "variables_get",
+                          "id": "g8",
+                          "fields": {
+                           "VAR": {
+                            "id": "y"
+                           }
+                          }
+                         }
+                        },
+                        "ADD7": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_4",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD8": {
+                         "block": {
+                          "type": "lists_sort",
+                          "id": "l7",
+                          "fields": {
+                           "TYPE": "NUMERIC",
+                           "DIRECTION": "-1"
+                          },
+                          "inputs": {
+                           "LIST": {
+                            "block": {
+                             "type": "variables_get",
+                             "id": "g9",
+                             "fields": {
+                              "VAR": {
+                               "id": "num"
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD9": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_5",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD10": {
+                         "block": {
+                          "type": "math_arithmetic",
+                          "id": "m2",
+                          "fields": {
+                           "OP": "MINUS"
+                          },
+                          "inputs": {
+                           "A": {
+                            "block": {
+                             "type": "math_on_list",
+                             "id": "m3",
+                             "extraState": "<mutation op=\"AVERAGE\"></mutation>",
+                             "fields": {
+                              "OP": "AVERAGE"
+                             },
+                             "inputs": {
+                              "LIST": {
+                               "block": {
+                                "type": "variables_get",
+                                "id": "g10",
+                                "fields": {
+                                 "VAR": {
+                                  "id": "num"
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           },
+                           "B": {
+                            "block": {
+                             "type": "math_number",
+                             "id": "n8",
+                             "fields": {
+                              "NUM": 3
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD11": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_6",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD12": {
+                         "block": {
+                          "type": "math_on_list",
+                          "id": "m4",
+                          "extraState": "<mutation op=\"SUM\"></mutation>",
+                          "fields": {
+                           "OP": "SUM"
+                          },
+                          "inputs": {
+                           "LIST": {
+                            "block": {
+                             "type": "lists_repeat",
+                             "id": "l8",
+                             "inputs": {
+                              "ITEM": {
+                               "block": {
+                                "type": "math_number",
+                                "id": "n9",
+                                "fields": {
+                                 "NUM": 0
+                                }
+                               }
+                              },
+                              "NUM": {
+                               "block": {
+                                "type": "math_number",
+                                "id": "n10",
+                                "fields": {
+                                 "NUM": 5
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD13": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_7",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD14": {
+                         "block": {
+                          "type": "lists_split",
+                          "id": "l9",
+                          "extraState": {
+                           "mode": "JOIN"
+                          },
+                          "fields": {
+                           "MODE": "JOIN"
+                          },
+                          "inputs": {
+                           "INPUT": {
+                            "block": {
+                             "type": "lists_reverse",
+                             "id": "l10",
+                             "inputs": {
+                              "LIST": {
+                               "block": {
+                                "type": "lists_sort",
+                                "id": "l11",
+                                "fields": {
+                                 "TYPE": "NUMERIC",
+                                 "DIRECTION": "1"
+                                },
+                                "inputs": {
+                                 "LIST": {
+                                  "block": {
+                                   "type": "variables_get",
+                                   "id": "g11",
+                                   "fields": {
+                                    "VAR": {
+                                     "id": "num"
+                                    }
+                                   }
+                                  }
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           },
+                           "DELIM": {
+                            "block": {
+                             "type": "text",
+                             "id": "t7",
+                             "fields": {
+                              "TEXT": "+"
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD15": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_8",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD16": {
+                         "block": {
+                          "type": "lists_split",
+                          "id": "l12",
+                          "extraState": {
+                           "mode": "JOIN"
+                          },
+                          "fields": {
+                           "MODE": "JOIN"
+                          },
+                          "inputs": {
+                           "INPUT": {
+                            "block": {
+                             "type": "lists_split",
+                             "id": "l13",
+                             "extraState": {
+                              "mode": "SPLIT"
+                             },
+                             "fields": {
+                              "MODE": "SPLIT"
+                             },
+                             "inputs": {
+                              "INPUT": {
+                               "block": {
+                                "type": "text",
+                                "id": "t8",
+                                "fields": {
+                                 "TEXT": "x-y"
+                                }
+                               }
+                              },
+                              "DELIM": {
+                               "block": {
+                                "type": "text",
+                                "id": "t9",
+                                "fields": {
+                                 "TEXT": "-"
+                                }
+                               }
+                              }
+                             }
+                            }
+                           },
+                           "DELIM": {
+                            "block": {
+                             "type": "text",
+                             "id": "t10",
+                             "fields": {
+                              "TEXT": " "
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD17": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_9",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD18": {
+                         "block": {
+                          "type": "lists_getSublist",
+                          "id": "l14",
+                          "fields": {
+                           "WHERE1": "FROM_END",
+                           "WHERE2": "LAST"
+                          },
+                          "inputs": {
+                           "LIST": {
+                            "block": {
+                             "type": "variables_get",
+                             "id": "g12",
+                             "fields": {
+                              "VAR": {
+                               "id": "num"
+                              }
+                             }
+                            }
+                           },
+                           "AT1": {
+                            "block": {
+                             "type": "math_number",
+                             "id": "n11",
+                             "fields": {
+                              "NUM": 1
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD19": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_10",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD20": {
+                         "block": {
+                          "type": "math_on_list",
+                          "id": "m5",
+                          "extraState": "<mutation op=\"MODE\"></mutation>",
+                          "fields": {
+                           "OP": "MODE"
+                          },
+                          "inputs": {
+                           "LIST": {
+                            "block": {
+                             "type": "lists_create_with",
+                             "id": "l15",
+                             "extraState": {
+                              "itemCount": 3
+                             },
+                             "inputs": {
+                              "ADD0": {
+                               "block": {
+                                "type": "math_number",
+                                "id": "n12",
+                                "fields": {
+                                 "NUM": 9
+                                }
+                               }
+                              },
+                              "ADD1": {
+                               "block": {
+                                "type": "math_number",
+                                "id": "n13",
+                                "fields": {
+                                 "NUM": 1
+                                }
+                               }
+                              },
+                              "ADD2": {
+                               "block": {
+                                "type": "math_number",
+                                "id": "n14",
+                                "fields": {
+                                 "NUM": 9
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD21": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_11",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD22": {
+                         "block": {
+                          "type": "lists_isEmpty",
+                          "id": "l16",
+                          "inputs": {
+                           "VALUE": {
+                            "block": {
+                             "type": "logic_null",
+                             "id": "l17"
+                            }
+                           }
+                          }
+                         }
+                        },
+                        "ADD23": {
+                         "block": {
+                          "type": "text",
+                          "id": "j1_12",
+                          "fields": {
+                           "TEXT": " "
+                          }
+                         }
+                        },
+                        "ADD24": {
+                         "block": {
+                          "type": "lists_getIndex",
+                          "id": "l18",
+                          "fields": {
+                           "MODE": "GET",
+                           "WHERE": "FIRST"
+                          },
+                          "inputs": {
+                           "VALUE": {
+                            "block": {
+                             "type": "lists_create_with",
+                             "id": "l19",
+                             "extraState": {
+                              "itemCount": 1
+                             },
+                             "inputs": {
+                              "ADD0": {
+                               "block": {
+                                "type": "variables_get",
+                                "id": "g13",
+                                "fields": {
+                                 "VAR": {
+                                  "id": "z"
+                                 }
+                                }
+                               }
+                              }
+                             }
+                            }
+                           }
+                          }
+                         }
+                        }
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  },
+  {
+   "name": "num",
+   "id": "num"
+  },
+  {
+   "name": "x",
+   "id": "x"
+  },
+  {
+   "name": "y",
+   "id": "y"
+  },
+  {
+   "name": "z",
+   "id": "z"
+  }
+ ]
+}

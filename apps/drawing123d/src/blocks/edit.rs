@@ -1,7 +1,7 @@
 //! 編輯器的操作：加一塊、填欄位、預先選好物件。只改積木資料，不碰畫面。
 
 use super::text::Lookup;
-use logic_ast::{Block, FieldKind, Place, Shape, Stack, Workspace, def, fits, inputs_of, is_call};
+use logic_ast::{Block, FieldKind, Place, Shape, Stack, Workspace, fits, inputs_of, is_call};
 
 /// 加一塊新積木時已經知道的事。
 pub(super) struct Hints<'a> {
@@ -17,7 +17,7 @@ pub(super) struct Hints<'a> {
 /// 新積木：物件、節點、段落先填好選取的或唯一的那個。
 pub(super) fn make(ws: &mut Workspace, kind: &str, hints: &Hints) -> Option<Block> {
     let mut b = Block::create(kind, &mut ws.fresh_ids())?;
-    for f in &def(kind)?.fields {
+    for f in &b.def()?.fields {
         match &f.kind {
             // 「碰到」的另一個物件要自己選，不會是同一個
             FieldKind::Object => {
@@ -56,7 +56,7 @@ pub(super) fn make(ws: &mut Workspace, kind: &str, hints: &Hints) -> Option<Bloc
 
 /// 填選單欄位。換節點時，方向不能用就改成第一個能用的。
 pub(super) fn set_choice(b: &mut Block, field: &str, value: &str, look: &Lookup) {
-    let Some(f) = def(&b.kind).and_then(|d| d.fields.iter().find(|f| f.name == field)) else { return };
+    let Some(f) = b.def().and_then(|d| d.fields.iter().find(|f| f.name == field)) else { return };
     if f.kind == FieldKind::Variable {
         b.set_variable(field, value);
         return;
@@ -72,9 +72,14 @@ pub(super) fn set_choice(b: &mut Block, field: &str, value: &str, look: &Lookup)
     }
 }
 
+/// 換了這個選項，積木的格子會增減，或檔案裡要另外記下。
+pub(super) fn reshapes(b: Option<&Block>, field: &str) -> bool {
+    matches!(field, "PROPERTY" | "WHERE" | "WHERE1" | "WHERE2") || b.is_some_and(|b| b.kind == "math_on_list")
+}
+
 /// 填打字的欄位；數字看不懂或超出範圍時回 false。
 pub(super) fn set_typed(b: &mut Block, field: &str, text: &str) -> bool {
-    match def(&b.kind).and_then(|d| d.fields.iter().find(|f| f.name == field)).map(|f| &f.kind) {
+    match b.def().and_then(|d| d.fields.iter().find(|f| f.name == field)).map(|f| &f.kind) {
         Some(FieldKind::Number { min, .. }) => {
             let text = ui_kit::normalize_ime_digits(text);
             match text.trim().parse::<f64>() {
@@ -95,9 +100,11 @@ pub(super) fn tap_place(ws: &Workspace, selected: Option<&str>, new: &Block, fre
     let own = |id: &&str| is_call(&new.kind) && ws.is_inside(id, new.call_name());
     let mut at = selected.filter(|id| !own(id)).and_then(|id| ws.find(id));
     while let Some(b) = at {
-        let inputs = def(&b.kind).map(|d| inputs_of(b, d)).unwrap_or_default();
+        let inputs = b.def().map(|d| inputs_of(b, d)).unwrap_or_default();
         let empty = |name: &str| b.inputs.iter().all(|(n, i)| n != name || i.block.is_empty());
-        if let Some(i) = inputs.iter().find(|i| fits(shape, i.kind) && empty(&i.name)) {
+        // 清單先找明確要清單的空格，才不會變成另一個清單的一項
+        let exact = inputs.iter().find(|i| shape == Shape::Value(i.kind) && empty(&i.name));
+        if let Some(i) = exact.or(inputs.iter().find(|i| fits(shape, i.kind) && empty(&i.name))) {
             return Place::Input { block: b.id.clone(), name: i.name.clone() };
         }
         if shape == Shape::Statement && !matches!(b.shape(), Some(Shape::Value(_))) && !b.is_last() {
@@ -143,7 +150,7 @@ pub(super) fn paste(ws: &mut Workspace, from: &Workspace, selected: Option<&str>
 
 /// 這塊用到選取的物件嗎（物件本身，或它身上的節點）。
 pub(super) fn uses(b: &Block, target: &str, look: &Lookup) -> bool {
-    let fields = def(&b.kind).map(|d| d.fields.as_slice()).unwrap_or_default();
+    let fields = b.def().map(|d| d.fields.as_slice()).unwrap_or_default();
     fields.iter().any(|f| match f.kind {
         FieldKind::Object => b.text(&f.name) == target,
         FieldKind::Node | FieldKind::Path => {

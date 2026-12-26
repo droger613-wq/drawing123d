@@ -11,6 +11,7 @@ fn input(v: &Value) -> Input {
             "click" => Event::Click { objects: objects() },
             "key" => Event::Key { key: e["key"].as_str().unwrap().into() },
             "hit" => Event::Hit { objects: objects(), others: serde_json::from_value(e["others"].clone()).unwrap() },
+            "answer" => Event::Answer { id: e["id"].as_u64().unwrap(), value: e["value"].as_str().unwrap().into() },
             "ground" => Event::Ground { objects: objects() },
             other => panic!("案例沒有 {other}"),
         }
@@ -53,7 +54,9 @@ fn boa_matches_the_browser() {
             }
             let out = out.unwrap();
             let clip = out.clip.map(|c| json!({ "id": c.id, "time": c.time, "released": c.released }));
+            let ask = out.ask.map(|a| json!({ "id": a.id, "text": a.text, "number": a.number }));
             let got = json!({
+                "ask": ask,
                 "values": out.values, "clip": clip, "show": out.show, "color": out.color, "drag": out.drag,
                 "text": out.text, "steps": out.steps, "active": out.active,
                 "errors": out.errors.iter().map(|e| &e.block).collect::<Vec<_>>(),

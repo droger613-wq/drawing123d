@@ -3,7 +3,7 @@
 //!
 //! 參數在檔案裡也是變數，但只在函式裡有效，不會改到外面同名的變數。
 
-use crate::catalog::{Shape, def};
+use crate::catalog::Shape;
 use crate::{Block, Variable, Workspace};
 use serde_json::{Map, Value, json};
 
@@ -87,7 +87,7 @@ impl Block {
 impl Workspace {
     /// 這塊定義的函式；不是定義積木時是 `None`。
     pub fn function(&self, b: &Block) -> Option<Function> {
-        if def(&b.kind)?.shape != Shape::Function {
+        if b.shape()? != Shape::Function {
             return None;
         }
         let list = b.state("params").and_then(Value::as_array);

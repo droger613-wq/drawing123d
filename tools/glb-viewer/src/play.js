@@ -5,12 +5,14 @@ import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
 import { fromGltf } from './drag.js';
 
 export class LogicPlayer {
-  constructor({ setup, gltf, drag, physics, onText, onError }) {
+  constructor({ setup, gltf, drag, physics, onText, onAsk, onError }) {
     this.setup = setup;
     this.drag = drag;
     /// 即時物理；檔案沒有物理時是 null
     this.physics = physics;
     this.onText = onText;
+    /// 積木要問使用者的事；沒有時是 null
+    this.onAsk = onAsk;
     this.onError = onError;
     this.index = new Map(setup.nodes.map((n, i) => [n.id, i]));
     this.chains = setup.objects.map((_, i) => this.chain(i));
@@ -50,6 +52,7 @@ export class LogicPlayer {
     this.drag.linkage.fixed.clear();
     if (this.seen) this.refresh({ show: [], color: [], drag: [] });
     this.onText('');
+    this.onAsk(null);
     this.onError(null);
   }
 
@@ -61,6 +64,10 @@ export class LogicPlayer {
 
   key(key) {
     this.events.push({ type: 'key', key });
+  }
+
+  answer(id, value) {
+    this.events.push({ type: 'answer', id, value });
   }
 
   draggable(object, node) {
@@ -90,6 +97,7 @@ export class LogicPlayer {
     this.events.push(...this.physicsStep(dt, out.physics));
     drag.apply();
     this.onText(out.text);
+    this.onAsk(out.ask);
     if (out.errors.length) this.onError(out.errors[0].message);
   }
 

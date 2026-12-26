@@ -1,9 +1,9 @@
 //! 編輯積木：拿起、放下、刪除、複製。只改資料，畫面怎麼排在 app。
 
-use crate::catalog::{FieldKind, InputDef, InputKind, Shape, def, inputs_of};
+use crate::catalog::{FieldKind, InputDef, InputKind, Shape, counted, def, default_items, inputs_of};
 use crate::model::MAX_NEST;
 use crate::{Block, Input, Stack, Variable, Workspace};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
 /// 積木要放到哪裡。
@@ -23,14 +23,18 @@ pub fn fits(shape: Shape, want: InputKind) -> bool {
     match (shape, want) {
         (Shape::Statement, InputKind::Statement) => true,
         (Shape::Value(_), InputKind::Statement) | (Shape::Statement | Shape::Event | Shape::Function, _) => false,
+        (Shape::Value(have), InputKind::TextOrList) => {
+            matches!(have, InputKind::Text | InputKind::List | InputKind::Any)
+        }
         (Shape::Value(have), want) => have == want || have == InputKind::Any || want == InputKind::Any,
     }
 }
 
 impl Block {
     /// 一塊新積木：選單選第一項，數值輸入帶可直接改的預設值。`id` 每次要給不同的編號。
-    pub fn create(kind: &str, id: &mut dyn FnMut() -> String) -> Option<Self> {
-        let d = def(kind)?;
+    pub fn create(name: &str, id: &mut dyn FnMut() -> String) -> Option<Self> {
+        let d = def(name)?;
+        let kind = d.kind.as_str();
         let mut out = Self::new(kind, &id());
         for f in &d.fields {
             match &f.kind {
@@ -40,20 +44,41 @@ impl Block {
                 _ => out.set_text(&f.name, ""),
             }
         }
-        if kind == "text_join" {
-            out.set_item_count(2);
+        if let Some(count) = default_items(kind) {
+            out.set_item_count(count as usize);
         }
         if kind == "procedures_ifreturn" {
             // 放進函式時才知道要不要傳回值
             out.extra.insert("extraState".into(), "<mutation value=\"0\"></mutation>".into());
         }
+        out.note_choices();
         out.fill_inputs(id);
         Some(out)
     }
 
+    /// Blockly 另外記下目前的選項，開檔時先看這個決定積木的形狀；要和欄位一致。
+    fn note_choices(&mut self) {
+        let xml = |attrs: String| Some(Value::from(format!("<mutation {attrs}></mutation>")));
+        let state = match self.kind.as_str() {
+            "lists_getIndex" => (self.text("MODE") == "REMOVE").then(|| json!({ "isStatement": true })),
+            "lists_split" => Some(json!({ "mode": self.text("MODE") })),
+            "math_on_list" => xml(format!("op=\"{}\"", self.text("OP"))),
+            "text_charAt" => xml(format!("at=\"{}\"", counted(self, "WHERE"))),
+            "text_getSubstring" => {
+                xml(format!("at1=\"{}\" at2=\"{}\"", counted(self, "WHERE1"), counted(self, "WHERE2")))
+            }
+            "text_prompt" | "text_prompt_ext" => xml(format!("type=\"{}\"", self.text("TYPE"))),
+            _ => return,
+        };
+        self.extra.remove("extraState");
+        if let Some(state) = state {
+            self.extra.insert("extraState".into(), state);
+        }
+    }
+
     /// 沒接東西也沒有預設值的空格，補上預設值。
     pub(crate) fn fill_inputs(&mut self, id: &mut dyn FnMut() -> String) {
-        for i in def(&self.kind).map(|d| inputs_of(self, d)).unwrap_or_default() {
+        for i in self.def().map(|d| inputs_of(self, d)).unwrap_or_default() {
             if self.inputs.iter().all(|(n, _)| *n != i.name)
                 && let Some(shadow) = first_shadow(&self.kind, &i, id)
             {
@@ -74,7 +99,7 @@ impl Block {
     }
 
     pub fn shape(&self) -> Option<Shape> {
-        def(&self.kind).map(|d| d.shape)
+        self.def().map(|d| d.shape)
     }
 
     pub fn set_text(&mut self, field: &str, value: &str) {
@@ -101,22 +126,23 @@ impl Block {
 
     /// 「如果」積木有幾組「否則如果」、有沒有「否則」。
     pub fn branches(&self) -> (usize, bool) {
-        let inputs = def(&self.kind).map(|d| inputs_of(self, d)).unwrap_or_default();
+        let inputs = self.def().map(|d| inputs_of(self, d)).unwrap_or_default();
         (inputs.iter().filter(|i| i.name.starts_with("IF")).count().saturating_sub(1), inputs.iter().any(|i| i.name == "ELSE"))
     }
 
-    /// 「相接」積木接幾段。
-    pub fn item_count(&self) -> usize {
-        def(&self.kind).map_or(0, |d| inputs_of(self, d).len())
+    /// 「相接」或「建立清單」有幾段；其他積木是 `None`。
+    pub fn item_count(&self) -> Option<usize> {
+        default_items(&self.kind)?;
+        self.def().map(|d| inputs_of(self, d).len())
     }
 
     fn set_item_count(&mut self, count: usize) {
-        self.extra.insert("extraState".into(), serde_json::json!({ "itemCount": count }));
+        self.extra.insert("extraState".into(), json!({ "itemCount": count }));
     }
 
     /// 下面不能再接積木。
     pub fn is_last(&self) -> bool {
-        def(&self.kind).is_some_and(|d| d.last)
+        self.def().is_some_and(|d| d.last)
     }
 
     fn put(&mut self, name: &str, f: impl FnOnce(&mut Stack)) {
@@ -143,25 +169,31 @@ impl Block {
     }
 }
 
-/// 空格裡可以直接改的預設值；條件與敘述留空。
+/// 空格裡可以直接改的預設值；條件、清單與敘述留空。
 fn first_shadow(kind: &str, input: &InputDef, id: &mut dyn FnMut() -> String) -> Option<Block> {
     match input.kind {
-        InputKind::Any if matches!(kind, "d123_show_text" | "text_join") => Block::create("text", id),
-        InputKind::Text => Block::create("text", id),
+        InputKind::Any if kind == "d123_show_text" || kind.starts_with("text_") => Block::create("text", id),
+        InputKind::Text | InputKind::TextOrList => {
+            let mut out = Block::create("text", id)?;
+            if input.name == "DELIM" {
+                out.set_text("TEXT", ",");
+            }
+            Some(out)
+        }
         InputKind::Number | InputKind::Any => {
             let mut out = Block::create("math_number", id)?;
             out.set_number("NUM", first_value(&input.name));
             Some(out)
         }
-        InputKind::Boolean | InputKind::Statement => None,
+        InputKind::Boolean | InputKind::List | InputKind::Statement => None,
     }
 }
 
 /// 新積木裡的數字預設值。
 fn first_value(input: &str) -> f64 {
     match input {
-        "SECS" | "DELTA" | "FROM" | "BY" | "THEN" | "X" => 1.0,
-        "TIMES" | "DIVISOR" => 3.0,
+        "SECS" | "DELTA" | "FROM" | "BY" | "THEN" | "X" | "AT" | "AT1" => 1.0,
+        "TIMES" | "DIVISOR" | "NUM" | "AT2" => 3.0,
         "TO" | "DIVIDEND" | "NUMBER_TO_CHECK" => 10.0,
         "PCT" | "HIGH" => 100.0,
         "SPEED" => 500.0,
@@ -280,7 +312,7 @@ impl Workspace {
     fn place_input(&mut self, block: &str, name: &str, stack: &[Block]) -> bool {
         let near = self.corner(block);
         let Some(b) = self.find_mut(block) else { return false };
-        let Some(input) = def(&b.kind).and_then(|d| inputs_of(b, d).into_iter().find(|i| i.name == name)) else {
+        let Some(input) = b.def().and_then(|d| inputs_of(b, d).into_iter().find(|i| i.name == name)) else {
             return false;
         };
         let mut pushed = Stack::new();
@@ -327,9 +359,9 @@ impl Workspace {
         self.put_beside(near, out);
     }
 
-    /// 改「相接」積木接幾段；被拿掉的積木移到旁邊。
+    /// 改「相接」或「建立清單」有幾段；被拿掉的積木移到旁邊。
     pub fn set_items(&mut self, id: &str, count: usize) {
-        let Some(b) = self.find_mut(id).filter(|b| b.kind == "text_join") else { return };
+        let Some(b) = self.find_mut(id).filter(|b| default_items(&b.kind).is_some()) else { return };
         b.set_item_count(count);
         self.fit_inputs(id);
     }
@@ -339,9 +371,10 @@ impl Workspace {
         let near = self.corner(id);
         let mut ids = self.fresh_ids();
         let Some(b) = self.find_mut(id) else { return };
-        if def(&b.kind).is_none() {
+        if b.def().is_none() {
             return;
         }
+        b.note_choices();
         let out = drop_inputs(b);
         b.fill_inputs(&mut ids);
         self.put_beside(near, out);
@@ -375,7 +408,7 @@ impl Workspace {
 }
 
 fn variable_field(b: &Block) -> Option<&'static str> {
-    def(&b.kind)?.fields.iter().find(|f| f.kind == FieldKind::Variable).map(|f| f.name.as_str())
+    b.def()?.fields.iter().find(|f| f.kind == FieldKind::Variable).map(|f| f.name.as_str())
 }
 
 fn holds(b: &Block, id: &str) -> bool {
@@ -421,7 +454,7 @@ fn cut(stack: &mut Stack, id: &str, alone: bool) -> Option<Stack> {
 
 /// 拿掉積木已經沒有的輸入，回傳裡面的積木。
 fn drop_inputs(b: &mut Block) -> Vec<Stack> {
-    let keep: Vec<String> = def(&b.kind).map(|d| inputs_of(b, d)).unwrap_or_default().into_iter().map(|i| i.name).collect();
+    let keep: Vec<String> = b.def().map(|d| inputs_of(b, d)).unwrap_or_default().into_iter().map(|i| i.name).collect();
     let mut out = Vec::new();
     b.inputs.retain_mut(|(name, i)| {
         let stay = keep.contains(name);

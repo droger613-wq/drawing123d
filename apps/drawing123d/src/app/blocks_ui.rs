@@ -9,7 +9,7 @@ use doc::logic_object;
 use eframe::egui;
 use geom::anim::AnimTarget;
 use geom::interact::draggable_node;
-use logic_ast::{FieldKind, Workspace, check, def};
+use logic_ast::{FieldKind, Workspace, check};
 use session::Command;
 use std::rc::Rc;
 
@@ -103,7 +103,7 @@ impl App {
         let model = self.blocks_model();
         let scene = self.interact_scene();
         let Some(b) = model.ws.find(&id) else { return };
-        for f in def(&b.kind).map(|d| d.fields.as_slice()).unwrap_or_default() {
+        for f in b.def().map(|d| d.fields.as_slice()).unwrap_or_default() {
             let object = match f.kind {
                 FieldKind::Object => b.text(&f.name).to_owned(),
                 FieldKind::Node | FieldKind::Path => {
@@ -123,7 +123,7 @@ impl App {
     /// 點到的東西要填進欄位的值；不能用時是 `None`。
     fn blocks_value_at(&mut self, c: Cursor, at: &FieldAt) -> Option<(String, String)> {
         let model = self.blocks_model();
-        let kind = &def(&model.ws.find(&at.block)?.kind)?.fields.iter().find(|f| f.name == at.field)?.kind;
+        let kind = &model.ws.find(&at.block)?.def()?.fields.iter().find(|f| f.name == at.field)?.kind;
         let p = self.interact_pick(c)?;
         let scene = self.interact_scene();
         let node = draggable_node(&scene, &self.session.doc.interact, &p.leaf);

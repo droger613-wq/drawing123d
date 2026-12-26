@@ -26,6 +26,7 @@ import {
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { AskBox } from './ask.js';
 import { DragMode } from './drag.js';
 import { LogicPlayer } from './play.js';
 
@@ -48,6 +49,7 @@ const LABELS = {
     dragHelp: '拖動會亮起來的物件；拖空白處轉視角，兩指或滾輪縮放',
     logic: '互動',
     restart: '重新開始',
+    answer: '確定',
     logicHelp: '點選或拖動會亮起來的物件；拖空白處轉視角，兩指或滾輪縮放',
     logicError: '執行積木時出錯：',
   },
@@ -69,6 +71,7 @@ const LABELS = {
     dragHelp: 'Drag the objects that light up; drag empty space to orbit, pinch or wheel to zoom',
     logic: 'Interactive',
     restart: 'Restart',
+    answer: 'OK',
     logicHelp: 'Click or drag the objects that light up; drag empty space to orbit, pinch or wheel to zoom',
     logicError: 'A block failed: ',
   },
@@ -342,6 +345,7 @@ function main() {
   }
 
   function addLogic(gltf) {
+    const box = new AskBox(L.answer, (id, value) => state.logic.answer(id, value));
     state.logic = new LogicPlayer({
       setup: cfg.interact,
       gltf,
@@ -351,6 +355,7 @@ function main() {
         $('d123-text').textContent = text;
         $('d123-text').hidden = text === '';
       },
+      onAsk: (ask) => box.show(ask),
       onError: (message) => {
         $('d123-msg').textContent = message === null ? '' : L.logicError + message;
       },

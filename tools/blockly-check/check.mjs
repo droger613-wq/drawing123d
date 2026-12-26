@@ -11,15 +11,21 @@ const read = (name) => readFileSync(new URL(name, SAMPLES), 'utf8');
 for (const b of BLOCKS.filter((b) => b.d123.builtin)) {
   const w = new Blockly.Workspace();
   const real = w.newBlock(b.type);
+  // 換了選項就換形狀的積木，定義裡分成兩種
+  if (b.d123.when) real.setFieldValue(b.d123.when[1], b.d123.when[0]);
   const names = real.inputList.flatMap((i) => [...i.fieldRow.map((f) => f.name), i.name]).filter(Boolean);
   assert.deepEqual(b.args0.map((a) => a.name).filter((n) => !names.includes(n)), [], b.type);
   for (const a of b.args0) {
     const input = real.getInput(a.name);
-    if (input) assert.deepEqual(input.connection.getCheck() ?? null, a.check ? [a.check] : null, `${b.type}.${a.name}`);
+    if (input) assert.deepEqual(input.connection.getCheck() ?? null, a.check ? [a.check].flat() : null, `${b.type}.${a.name}`);
     const options = real.getField(a.name)?.getOptions?.().map((o) => o[1]);
-    if (a.options) assert.deepEqual(options, a.options.map((o) => o[1]), `${b.type}.${a.name}`);
+    if (a.options) {
+      const same = BLOCKS.filter((x) => x.type === b.type).map((x) => x.args0.find((y) => y.name === a.name).options.map((o) => o[1]));
+      assert.deepEqual([...options].sort(), [...new Set(same.flat())].sort(), `${b.type}.${a.name}`);
+    }
   }
   assert.equal(!!real.outputConnection, 'output' in b, b.type);
+  if (real.outputConnection) assert.deepEqual(real.outputConnection.getCheck() ?? null, b.output ? [b.output] : null, b.type);
   assert.equal(!!real.previousConnection, 'previousStatement' in b, b.type);
   assert.equal(!!real.nextConnection, 'nextStatement' in b, b.type);
 }
@@ -97,6 +103,13 @@ for (const extraState of [undefined, '<mutation divisor_input="false"></mutation
   assert.deepEqual(load('DIVISIBLE_BY', { DIVISOR }).inputs, { DIVISOR }, extraState);
   assert.equal(load('EVEN').fields.PROPERTY, 'EVEN', extraState);
 }
+const list = createRuntime({ code: read('lists.js'), nodes: {}, clips: {} });
+let said = list.step({ dt: 0, first: true });
+assert.deepEqual([said.ask, said.errors], [{ id: 1, text: '幾號？', number: true }, []]);
+said = list.step({ dt: 0.1, events: [{ type: 'answer', id: 1, value: '３' }] });
+assert.deepEqual([said.text, said.errors], ['b,9,A 4 1 2 12,9,3 5 0 12+9+3 x y 9 9 true 3', []]);
+const words = createRuntime({ code: read('texts.js'), nodes: {}, clips: {} }).step({ dt: 0, first: true });
+assert.deepEqual([words.text, words.errors], ['Hello World! 12 false 5 8 H lo HELLO hi 3 Hexxo cba', []]);
 const calls = createRuntime({ code: read('functions.js'), nodes: {}, clips: {} }).step({ dt: 0, first: true });
 assert.deepEqual([calls.text, calls.errors], ['27 7', []]);
 const falling = read('physics.js');
