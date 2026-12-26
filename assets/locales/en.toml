@@ -2995,6 +2995,7 @@ file_defs_tip = "Another Blockly has to load this file first to know the blocks 
 file_defs_note = "Drawing123D block definitions: load this file after Blockly to open exported JSON. Running the blocks still needs Drawing123D or the HTML it exports."
 file_import_title = "Import blocks"
 file_ask = "There are already blocks here. Where should these go?"
+file_count = "{count} blocks"
 file_beside = "Put below"
 file_replace = "Replace"
 file_cancel = "Cancel"
@@ -3470,8 +3471,8 @@ loose = "Not attached to an event, so it will not run"
 empty_event = "The event has no blocks below it"
 
 [msg.blocks]
-imported = "Imported {count} blocks"
-import_start = "; the file had no events, so they were put under “When started”"
+imported = "Imported {what}"
+import_start = "; the file had no events, so they go under “When started”"
 import_unknown = "; {count} do not exist here ({kinds}) and are kept but cannot run"
 import_lost = "; choose {count} objects or clips again"
 saved = "Saved {file}"

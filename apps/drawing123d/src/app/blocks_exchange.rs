@@ -45,7 +45,7 @@ impl App {
         let lost = ws.relink(&model.look.names());
         let started = ws.add_start();
         let unknown = ws.unknown_kinds();
-        let mut report = self.tr_args("msg.blocks.imported", &[("count", &count.to_string())]);
+        let mut report = self.tr_args("panel.blocks.file_count", &[("count", &count.to_string())]);
         if started {
             report += self.tr("msg.blocks.import_start");
         }
@@ -75,7 +75,7 @@ impl App {
         if !self.status_is_err() {
             self.blocks.selected = m.first;
             self.blocks.refit = true;
-            self.set_ok(m.report);
+            self.set_ok(self.tr_args("msg.blocks.imported", &[("what", &m.report)]));
         }
     }
 

@@ -11,7 +11,7 @@ use ui_kit::LIGHT_CAD;
 pub(crate) struct Incoming {
     pub(crate) name: String,
     pub(crate) ws: Workspace,
-    /// 匯入後要告訴使用者的事。
+    /// 有幾塊、匯入時改了什麼。
     pub(crate) report: String,
 }
 
