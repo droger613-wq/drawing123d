@@ -14,6 +14,8 @@ const NO_LIMIT: f64 = 1e30;
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShapePart {
     Ball { at: [f64; 3], radius: f64 },
+    /// 圓柱原本沿 Y，再照四元數 `turn` 轉。
+    Cylinder { at: [f64; 3], turn: [f64; 4], radius: f64, half: f64 },
     /// 包住這些點的凸形。
     Solid { points: Vec<[f64; 3]> },
     /// 三角網格，只有固定物件會用。
@@ -163,6 +165,10 @@ fn part(at: &Pose, shape: &SharedShape) -> Option<ShapePart> {
     let points = |list: &[Vector]| list.iter().map(|p| xyz(*at * *p)).collect();
     if let Some(b) = shape.as_ball() {
         return Some(ShapePart::Ball { at: xyz(at.translation), radius: b.radius });
+    }
+    if let Some(c) = shape.as_cylinder() {
+        let q = at.rotation;
+        return Some(ShapePart::Cylinder { at: xyz(at.translation), turn: [q.x, q.y, q.z, q.w], radius: c.radius, half: c.half_height });
     }
     if let Some(s) = shape.as_convex_polyhedron() {
         return Some(ShapePart::Solid { points: points(s.points()) });

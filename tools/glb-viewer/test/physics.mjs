@@ -121,13 +121,34 @@ for (const restitution of [0, 0.9]) {
   run(ball, 3);
   const c = ball.pose(0);
   const center = [c[8] * 12 + c[12], c[9] * 12 + c[13], c[10] * 12 + c[14]];
-  near(center[0], 430, 6, '球滾的距離');
+  near(center[0], 271, 6, '球滾的距離，有滾動阻力');
   near(center[2], 12, 0.3, '球的高度');
 
   const two = [...box(0.02, 0.02, 0.02), { radius: 0.005, at: [0, 0, 0.03] }];
   const pair = new Live(RAPIER, data([body('dynamic', at(0, 0, 60))], { shapes: [SHAPES[0], two] }));
   run(pair, 1);
   near(pair.pose(0)[14], 0, 0.5, '組合形狀停在地面');
+}
+// 圓柱會滾也停得住；放著不會自己動、斜坡會往下滾。軸偏離原點的也一樣
+for (const [ground, by] of [[0, 0.05], [null, 0.65]]) {
+  for (const at0 of [[0, 0, 0.012], [0.03, 0.01, 0.012]]) {
+    const wheel = [{ radius: 0.012, half: 0.01, turn: [0, 0, 0, 1], at: at0 }];
+    const slab = body('fixed', at(0, 0, -10), { still: 5, solid: null });
+    const roll = (speed, secs, gravity) => {
+      const bodies = [body('dynamic', at(0, 0, 0), { solid: 4, linvel: [speed, 0, 0] }), ...(ground === null ? [slab] : [])];
+      const live = new Live(RAPIER, data(bodies, { ground, shapes: [...SHAPES, wheel, box(3, 3, 0.01)], ...(gravity && { gravity }) }));
+      const start = live.bodies[0].rb.worldCom().x;
+      run(live, secs);
+      return [(live.bodies[0].rb.worldCom().x - start) * 1000, live.bodies[0].rb.isSleeping()];
+    };
+    for (const [speed, far] of [[30, 6], [100, 68], [200, 272]]) {
+      const [went, asleep] = roll(speed, 12);
+      near(went, far, 1 + far * by, `圓柱每秒 ${speed} mm，地面 ${ground}`);
+      if (ground === 0) assert.ok(asleep, '會停下來');
+    }
+    near(roll(0, 5)[0], 0, 0.5, '放著不動');
+    near(roll(0, 1, [9810 * Math.sin(0.052), 0, -9810 * Math.cos(0.052)])[0], 153, 20, '3 度的坡');
+  }
 }
 // 有角度與縮放的姿態進出不變
 {

@@ -296,7 +296,10 @@ impl Live {
         if self.bodies[i].kind == PhysBodyKind::Fixed {
             let shape = self.bodies[i].shape.clone().with_mode(ShapeMode::Convex);
             let made = self.scene.world.shapes.get(&shape, self.scene.scales[i] * MM).map_err(|e| format!("物件 {i} 碰撞形狀建立失敗：{e}"))?;
-            self.scene.world.collider_set[self.scene.colliders[i]].set_shape(made);
+            let world = &mut self.scene.world;
+            world.collider_set[self.scene.colliders[i]].set_shape(made);
+            // 網格沒有體積，重心要現在就更新，下一步才不會算錯
+            world.rb_set[self.scene.handles[i]].recompute_mass_properties_from_colliders(&world.collider_set);
         }
         self.bodies[i].shape.mode = ShapeMode::Convex;
         Ok(())
