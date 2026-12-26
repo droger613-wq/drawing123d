@@ -1,0 +1,1 @@
+[{"op": "add_prim", "kind": "cylinder", "params": {"r": 30, "h": 12}, "as": "w"}, {"op": "chamfer", "id": "$w", "edges": "all", "d": 1.5}]

@@ -99,23 +99,25 @@ fn profile(points: &[DVec3], axis: DVec3, convex: bool) -> Option<[f64; 4]> {
     if radius <= 0.0 || half <= near {
         return None;
     }
-    let cut_out = radius - most(&|p| (p[1] >= half - near).then_some(p[0]));
-    let cut_in = half - most(&|p| (p[0] >= radius - near).then_some(p[1]));
-    let border = if cut_out <= near && cut_in <= near {
-        0.0
-    } else if (cut_out - cut_in).abs() <= cut_out.max(cut_in) * 0.1 + near {
-        (cut_out + cut_in) / 2.0
-    } else {
-        return None;
+    // 端面與側面離理想邊緣多遠；`tol` 內算在面上
+    let border_at = |tol: f64| {
+        let cut_out = radius - most(&|p| (p[1] >= half - tol).then_some(p[0]));
+        let cut_in = half - most(&|p| (p[0] >= radius - tol).then_some(p[1]));
+        if cut_out <= near && cut_in <= near {
+            return Some(0.0);
+        }
+        ((cut_out - cut_in).abs() <= cut_out.max(cut_in) * 0.1 + near).then_some((cut_out + cut_in) / 2.0)
     };
-    let surface = |p: &[f64; 3]| {
+    let surface = |p: &[f64; 3], border: f64| {
         let (dr, da) = (p[0] - (radius - border), p[1] - (half - border));
         let d = if dr > 0.0 && da > 0.0 { dr.hypot(da) } else { dr.max(da) };
         (d - border).abs() <= near
     };
-    if border > radius.min(half) * 0.5 || !polar.iter().filter(|p| p[0] > radius * HOLE).all(surface) {
-        return None;
-    }
+    let fits = |border: &f64| {
+        *border <= radius.min(half) * 0.5 && polar.iter().filter(|p| p[0] > radius * HOLE).all(|p| surface(p, *border))
+    };
+    // 圓角邊緣的頂點很密，放寬了會把最靠邊的幾圈當成端面、量得太小，所以先用嚴的
+    let border = [near * 0.005, near].into_iter().filter_map(border_at).find(fits)?;
     let hole = if convex { 0.0 } else { most(&|p| (p[0] <= radius * HOLE).then_some(p[0])) };
     let mut angles: Vec<i64> = polar
         .iter()

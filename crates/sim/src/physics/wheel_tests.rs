@@ -8,8 +8,18 @@ const H: f64 = 12.0;
 
 /// 軸沿 Z 的輪子：外緣倒角 `c`、中心軸孔 `hole`（0 為沒有）。
 fn wheel(sides: u32, c: f64, hole: f64) -> MeshShape {
+    rounded(sides, c, 1, hole)
+}
+
+/// 外緣用 `steps` 段接成圓角；1 段就是倒角。
+fn rounded(sides: u32, c: f64, steps: u32, hole: f64) -> MeshShape {
     // 剖面上的 (半徑, 高度)，依序繞一圈
-    let mut profile = vec![(R - c, -H / 2.0), (R, -H / 2.0 + c), (R, H / 2.0 - c), (R - c, H / 2.0)];
+    let corner = |j: u32| {
+        let (s, k) = (f64::from(j) / f64::from(steps) * std::f64::consts::FRAC_PI_2).sin_cos();
+        (R - c + c * s, H / 2.0 - c + c * k)
+    };
+    let mut profile: Vec<(f64, f64)> = (0..=steps).map(corner).map(|(r, z)| (r, -z)).collect();
+    profile.extend((0..=steps).rev().map(corner));
     if c == 0.0 {
         profile = vec![(R, -H / 2.0), (R, H / 2.0)];
     }
@@ -62,6 +72,11 @@ fn chamfers_and_axle_holes_are_recognised() {
         assert!((w.radius - R * MM).abs() < 1e-5 && (w.border - c * MM).abs() < 1e-5, "{} {}", w.radius, w.border);
         assert!((w.hole - hole * MM).abs() < 1e-5, "{}", w.hole);
     }
+    // 圓角：CAD 畫出來的有十幾段，匯入的可能只有幾段
+    for (steps, hole) in [(16, 0.0), (16, 4.0), (3, 0.0), (40, 4.0)] {
+        let w = find(&rounded(63, 2.0, steps, hole), scale).unwrap_or_else(|| panic!("圓角 {steps} 段、孔 {hole}"));
+        assert!((w.border - 2.0 * MM).abs() < 1e-5 && (w.hole - hole * MM).abs() < 1e-5, "{} {}", w.border, w.hole);
+    }
     // 六角、十二角、大孔的環都不是
     for (sides, c, hole) in [(6, 0.0, 0.0), (12, 1.5, 0.0), (12, 0.0, 4.0), (63, 0.0, 24.0)] {
         assert!(find(&wheel(sides, c, hole), scale).is_none(), "{sides} 邊、孔 {hole}");
@@ -70,10 +85,10 @@ fn chamfers_and_axle_holes_are_recognised() {
 
 #[test]
 fn holed_and_chamfered_wheels_roll_and_keep_their_weight() {
-    for (c, hole) in [(1.5, 0.0), (0.0, 4.0), (1.5, 4.0)] {
-        let mut l = Live::new(vec![standing(wheel(63, c, hole), 200.0)], &[], &ground()).unwrap();
+    for (c, steps, hole) in [(1.5, 1, 0.0), (0.0, 1, 4.0), (1.5, 1, 4.0), (2.0, 16, 0.0), (2.0, 16, 4.0)] {
+        let mut l = Live::new(vec![standing(rounded(63, c, steps, hole), 200.0)], &[], &ground()).unwrap();
         let weight = l.scene.world.rb_set[l.scene.handles[0]].mass();
-        let real = solid::volume(&wheel(63, c, hole)) * 1e-9 * 1000.0;
+        let real = solid::volume(&rounded(63, c, steps, hole)) * 1e-9 * 1000.0;
         assert!((weight - real).abs() < real * 0.01, "重量 {weight}，應為 {real}");
         (0..600).for_each(|_| drop(l.advance(1.0 / 60.0)));
         let end = l.world(0);
