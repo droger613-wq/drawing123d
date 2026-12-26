@@ -75,7 +75,7 @@ for (const restitution of [0, 0.9]) {
 }
 // 碰到才會掉、反彈方向、球會滾、凹形的多塊組合
 {
-  const pusher = body('dynamic', at(-100, 0, 100), { linvel: [600, 0, 300] });
+  const pusher = body('dynamic', at(-100, 0, 100), { linvel: [600, 0, 650] });
   const waits = body('wake_on_hit', at(0, 0, 100), { bounce: [0, 1, 0], bounceSpeed: 400 });
   const live = new Live(RAPIER, data([pusher, waits]));
   run(live, 0.1);
