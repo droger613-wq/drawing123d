@@ -280,6 +280,10 @@ Setting a node never moves the model.
   `info` → `interact_logic.issues`. The desktop and web apps
   run them with "Try it", and `export --include logic` puts them in the HTML.
   Angles in `math_trig` and `math_atan2` are degrees.
+  Functions are the standard `procedures_*` blocks: a call names its function
+  in `extraState` (`{"name", "params": [names]}`, inputs `ARG0`..), and the
+  definition lists `{"params": [{"name", "id"}]}`, where `id` is a variable
+  in `variables`. Parameters only exist inside the function.
 - `export <file> --out a.html` includes the nodes: the viewer lets people
   drag the objects by mouse or touch, with the same limits and attachments.
   `--include interact` leaves the animation out, `--include animation`
