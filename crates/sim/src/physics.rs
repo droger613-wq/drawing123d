@@ -721,12 +721,13 @@ impl Scene {
             .enumerate()
             .map(|(i, d)| d.map(|_| world.rb_set[handles[i]].linvel()))
             .collect();
+        let before = world.waiting(bodies, handles, awake);
         world.step(gravity, params);
         // 反彈方向在喚醒／撞地這一步生效（0.39.1）：喚醒者以目前
         // 速度大小為撞擊速度；撞地者要步進前有明顯向下速度才算
         // 撞地（靜置被地面頂起、滾動接觸不發射），撞擊速度用
         // 步進前速度。本步已喚醒者不重複觸發撞地改向。
-        let woke_now = world.wake_contacts(bodies, handles, colliders, awake);
+        let woke_now = world.wake_contacts(bodies, handles, colliders, awake, &before, params.dt);
         for (i, woke) in woke_now.iter().enumerate() {
             if *woke {
                 let v = world.rb_set[handles[i]].linvel();
@@ -734,7 +735,7 @@ impl Scene {
                 world.apply_bounce_launch(i, bodies, handles, bounce_dirs, impact);
             }
         }
-        let hits = world.ground_hits(colliders, bounce_dirs, *ground, ground_contact);
+        let hits = world.ground_hits(colliders, bounce_dirs, *ground, ground_contact, params.dt);
         for (i, hit) in hits.iter().enumerate() {
             if *hit
                 && !woke_now[i]

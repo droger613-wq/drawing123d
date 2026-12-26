@@ -63,6 +63,16 @@ for (const restitution of [0, 0.9]) {
     run(live, 0.5);
     assert.equal(live.bodies[1].awake, woke, `間隔 ${gap} mm`);
   }
+  // 帶著走的從旁邊 10 mm 掠過，不會叫醒也不會推動
+  for (const speed of [600, 3000]) {
+    const live = new Live(RAPIER, data([body('fixed', at(-150, 30, 100)), body('wake_on_hit', at(0, 0, 100))]));
+    for (let k = 1; k * STEP * speed < 300; k++) {
+      live.carry(0, at(-150 + speed * k * STEP, 30, 100));
+      live.advance(STEP);
+    }
+    assert.ok(!live.bodies[1].awake, `掠過 ${speed} mm/s`);
+    assert.deepEqual(live.pose(1).slice(12, 15).map(Math.round), [0, 0, 100]);
+  }
   // 方塊和圓球：落地通知與改方向都在碰到地面時
   for (const more of [{}, { solid: 2 }]) {
     for (const drop of [5, 50, 200, 500]) {

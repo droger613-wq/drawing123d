@@ -113,7 +113,7 @@ impl Live {
     fn collect(&mut self, hits: &mut Vec<(usize, Touch)>) {
         let apart = (APART_SECS / self.params.dt).ceil() as u64;
         let pairs = self.scene.world.narrow_phase.contact_pairs();
-        let real: Vec<_> = pairs.filter(|p| self.scene.world.really_touching(p)).filter_map(|p| self.key(p)).collect();
+        let real: Vec<_> = pairs.filter(|p| self.scene.world.really_touching(p, self.params.dt)).filter_map(|p| self.key(p)).collect();
         for key in real {
             let last = self.touching.insert(key, self.step);
             let placed = |i: usize| self.step <= self.placed[i];

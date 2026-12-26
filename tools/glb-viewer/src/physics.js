@@ -8,6 +8,8 @@ const MM = 0.001;
 const MAX_ADVANCE = 0.1;
 const APART_SECS = 0.05;
 const TOUCH_GAP = 0.0005;
+/// 引擎會先算接觸的最遠距離（m），多留一點。
+const REACH = 0.03;
 const EARTH = 9810;
 const STILL = 1e-7;
 const HOME_WAIT = 0.2;
@@ -202,12 +204,18 @@ export class Live {
   }
 
   tick(hits) {
-    const before = this.special && this.bodies.map((b) => b.rb.linvel());
+    const before = this.special && this.bodies.map((b) => this.state(b));
     this.world.step(this.events);
     this.steps++;
     const pairs = this.contacts();
     if (this.special) this.react(pairs, before);
     this.collect(pairs, hits);
+  }
+
+  /// 步進前的狀態；還在等著被碰的才需要記位置。
+  state({ rb, kind, awake }) {
+    const waits = kind === 'wake_on_hit' && !awake;
+    return { v: rb.linvel(), rest: waits && { p: rb.translation(), q: rb.rotation(), w: rb.angvel() } };
   }
 
   /// 這一步有接觸的每一對。都聽引擎的通知：逐對去讀比較慢，碰到三角網格時也讀不到施力。
@@ -249,21 +257,30 @@ export class Live {
     for (const [key, last] of this.touches) if (this.steps - last > apart) this.touches.delete(key);
   }
 
-  /// 引擎連還差一點的都先列成接觸；有互相施力，或實際量到貼著，才算碰到。
+  /// 引擎連還差一點的都先列成接觸，從旁邊掠過時甚至會先推一下；要真的碰到才算。
   real({ a, b, push }) {
-    if (push > 0) return true;
-    const { collider } = this.bodies[a];
-    if (b !== GROUND) return collider.contactCollider(this.bodies[b].collider, TOUCH_GAP) !== null;
-    // 引擎量到地面的距離會正負相反，改看地面抬高一點有沒有碰到
-    const { shape } = this.ground;
+    const [one, two] = [this.bodies[a], this.bodies[b]];
+    if (b === GROUND) return push > 0 || this.onGround(one.collider);
+    if (push <= 0) return one.collider.contactCollider(two.collider, TOUCH_GAP) !== null;
+    const c = one.collider.contactCollider(two.collider, REACH);
+    if (!c) return false;
+    // 碰到後彈開的，這一步最多只會離開這麼遠
+    const [v, w] = [one.rb.velocityAtPoint(c.point1), two.rb.velocityAtPoint(c.point2)];
+    const n = c.normal1;
+    const apart = (w.x - v.x) * n.x + (w.y - v.y) * n.y + (w.z - v.z) * n.z;
+    return c.distance <= TOUCH_GAP + 1.5 * Math.max(apart, 0) * this.data.dt;
+  }
+
+  /// 引擎量到地面的距離會正負相反，改看地面抬高一點有沒有碰到。
+  onGround(collider) {
     const p = this.ground.translation();
-    return collider.intersectsShape(shape, { ...p, z: p.z + TOUCH_GAP }, this.ground.rotation());
+    return collider.intersectsShape(this.ground.shape, { ...p, z: p.z + TOUCH_GAP }, this.ground.rotation());
   }
 
   // ---------- 碰撞後動態與反彈方向 ----------
 
   react(pairs, before) {
-    const woke = this.wakeUp(pairs);
+    const woke = this.wakeUp(pairs, before);
     // 碰到後要離開到引擎不再列為接觸才算分開，小彈跳不重複觸發；只有設了反彈方向的用得到
     const landed = (p) => p.b === GROUND && this.data.bodies[p.a].bounce && (this.bodies[p.a].grounded || this.real(p));
     const grounded = new Set(pairs.filter(landed).map((p) => p.a));
@@ -272,15 +289,17 @@ export class Live {
       const hit = grounded.has(i) && !b.grounded;
       b.grounded = grounded.has(i);
       if (!bounce) return;
+      const was = before[i].v;
       const v = b.rb.linvel();
       if (woke.has(i)) this.launch(i, Math.hypot(v.x, v.y, v.z));
-      else if (hit && before[i].z < -0.05) this.launch(i, Math.hypot(before[i].x, before[i].y, before[i].z));
-      this.redirect(b, bounce, before[i]);
+      else if (hit && was.z < -0.05) this.launch(i, Math.hypot(was.x, was.y, was.z));
+      this.redirect(b, bounce, was);
     });
   }
 
-  wakeUp(pairs) {
+  wakeUp(pairs, before) {
     const woke = new Set();
+    const nudged = new Set();
     const starts = (b) => {
       if (b.kind !== 'wake_on_hit') return b.kind !== 'fixed';
       const v = b.rb.linvel();
@@ -291,9 +310,13 @@ export class Live {
       if (b === GROUND) continue;
       for (const [me, by] of [[a, b], [b, a]]) {
         const { kind, awake } = this.bodies[me];
-        if (kind === 'wake_on_hit' && !awake && starts(this.bodies[by]) && this.real(p)) woke.add(me);
+        if (kind !== 'wake_on_hit' || awake || !starts(this.bodies[by])) continue;
+        if (this.real(p)) woke.add(me);
+        else if (p.push > 0) nudged.add(me);
       }
     }
+    // 沒碰到卻被引擎推了一下的，退回原處繼續等
+    for (const i of nudged) if (!woke.has(i)) this.restore(this.bodies[i].rb, before[i]);
     for (const i of woke) {
       const b = this.bodies[i];
       const { linvel, angvel } = this.data.bodies[i];
@@ -304,6 +327,13 @@ export class Live {
       b.rb.setAngvel({ x: w.x + angvel[0], y: w.y + angvel[1], z: w.z + angvel[2] }, true);
     }
     return woke;
+  }
+
+  restore(rb, { v, rest }) {
+    rb.setTranslation(rest.p, true);
+    rb.setRotation(rest.q, true);
+    rb.setLinvel(v, true);
+    rb.setAngvel(rest.w, true);
   }
 
   launch(i, impact) {
