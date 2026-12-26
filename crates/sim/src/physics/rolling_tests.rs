@@ -34,7 +34,7 @@ fn lying(speed: f64) -> PhysBody {
 
 /// 上面在 z = 0 的方塊地板。
 fn floor() -> PhysBody {
-    let world = DMat4::from_scale_rotation_translation(DVec3::new(20.0, 20.0, 1.0), glam::DQuat::IDENTITY, DVec3::new(0.0, 0.0, -100.0));
+    let world = DMat4::from_scale_rotation_translation(DVec3::new(20.0, 20.0, 1.0), glam::DQuat::IDENTITY, DVec3::new(0.0, 0.0, -50.0));
     PhysBody::new(cube(100.0), world.to_cols_array(), PhysBodyKind::Fixed)
 }
 
