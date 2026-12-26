@@ -7,9 +7,9 @@ use rapier3d_f64::geometry::{Collider, ColliderHandle, ContactPair};
 use rapier3d_f64::math::{Pose, Vector};
 
 /// 距離在這以內算貼著（m）。
-const TOUCH_GAP: f64 = 0.0005;
+pub(super) const TOUCH_GAP: f64 = 0.0005;
 /// 引擎會先算接觸的最遠距離（m），多留一點。
-const REACH: f64 = 0.03;
+pub(super) const REACH: f64 = 0.03;
 
 /// 等著被碰的物件步進前的姿態、速度與角速度。
 pub(super) type Waiting = Option<(Pose, Vector, Vector)>;
