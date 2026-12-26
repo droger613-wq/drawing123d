@@ -37,7 +37,8 @@ impl BlocksCtx<'_> {
             let ws = self.state.drag.as_ref().map_or(&model.ws, |d| &d.base);
             self.lay(&ctx, ws, |m| m.workspace(ws))
         };
-        if let Some(id) = self.state.reveal.take() {
+        // 剛從清單加入的這一格還沒有它，留到下一格再捲
+        if let Some(id) = self.state.reveal.take_if(|id| layout.node(id).is_some()) {
             self.scroll_to(&layout, &id);
         }
         if self.core.blocked.is_none() && !model.broken {
