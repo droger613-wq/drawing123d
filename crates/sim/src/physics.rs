@@ -29,6 +29,7 @@ mod contact;
 mod live;
 mod passing;
 mod rolling;
+mod wheel;
 mod solid;
 pub mod viewer;
 pub use live::{Live, Touch};
@@ -690,6 +691,8 @@ struct Scene {
     scales: Vec<DVec3>,
     bounce_dirs: Vec<Option<Vector>>,
     ground: Option<ColliderHandle>,
+    /// 改用圓柱的輪子，見 `wheel`。
+    wheels: Vec<Option<wheel::Fit>>,
     /// 碰撞後動態物件是否已被喚醒。
     awake: Vec<bool>,
     /// 上一步是否接觸地面（撞地改向只認新接觸，見 ground_hits）。
@@ -705,6 +708,7 @@ impl Scene {
             scales: Vec::with_capacity(bodies.len()),
             bounce_dirs: normalized_bounce_dirs(bodies)?,
             ground: None,
+            wheels: Vec::new(),
             awake: vec![false; bodies.len()],
             ground_contact: vec![false; bodies.len()],
         };
@@ -718,6 +722,8 @@ impl Scene {
         for (ji, j) in joints.iter().enumerate() {
             out.world.add_joint(ji, j, bodies, &out.handles)?;
         }
+        let parts: Vec<_> = (0..bodies.len()).map(|i| (out.handles[i], out.colliders[i], out.scales[i])).collect();
+        out.wheels = out.world.fit_wheels(bodies, joints, &parts);
         // 地面最後建立：不佔物件索引，取樣／報告只含使用者物件。
         out.ground = ground_mm.map(|z| out.world.add_ground(z));
         Ok(out)

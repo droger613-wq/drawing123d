@@ -3,7 +3,7 @@
 // PhysicsPlayer 對應 apps/drawing123d/src/blocks/physics.rs；改一邊要一起改另一邊。
 // 傳入傳出都是 mm、Z 朝上、欄優先矩陣；引擎裡用公尺。
 import { Passing, REACH } from './passing.js';
-import { before as energyOf, mount, refresh, resist, roller, settle } from './rolling.js';
+import { before as energyOf, mount, refresh, resist, roller, settle, weigh } from './rolling.js';
 import { IDENTITY, inverse, mul } from './vec.js';
 
 const MM = 0.001;
@@ -104,7 +104,10 @@ export class Live {
   shape(parts) {
     const { R } = this;
     // 圓柱不組合：單精度組合時會算錯轉動慣量；位置由 seat 放
-    if (parts[0]?.turn) return new R.Cylinder(parts[0].half, parts[0].radius);
+    if (parts[0]?.turn) {
+      const { half, radius, border } = parts[0];
+      return border ? new R.RoundCylinder(half, radius, border) : new R.Cylinder(half, radius);
+    }
     const made = parts.map((p) => {
       if (p.radius) return [new R.Ball(p.radius), p.at];
       const points = new Float32Array(bytes(p.points));
@@ -148,6 +151,7 @@ export class Live {
     );
     this.index.set(collider.handle, i);
     const roll = roller(this.data.shapes[b.solid]);
+    if (desc === 'dynamic') weigh(collider, roll, b.density);
     if (b.still == null) mount({ rb, collider }, roll);
     return {
       rb, collider, start, kind: b.kind, first: b.kind, solid: b.still == null, roll,
@@ -441,7 +445,10 @@ export class Live {
     const b = this.bodies[i];
     if (kind === 'dynamic') {
       if (!this.makeSolid(i)) return;
-      b.collider.setDensity(this.data.bodies[i].density);
+      const { density } = this.data.bodies[i];
+      b.collider.setDensity(density);
+      weigh(b.collider, b.roll, density);
+      b.rb.recomputeMassPropertiesFromColliders();
     }
     b.target = null;
     b.first = kind;
