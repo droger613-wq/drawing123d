@@ -6,6 +6,7 @@
 use crate::catalog::Shape;
 use crate::{Block, Variable, Workspace};
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 
 /// 函式的定義。
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +70,16 @@ impl Block {
         }
         if !state.is_empty() {
             self.extra.insert("extraState".into(), Value::Object(state));
+        }
+    }
+
+    /// 換掉函式參數的變數編號。
+    pub(crate) fn swap_params(&mut self, ids: &HashMap<String, String>) {
+        let params = self.extra.get_mut("extraState").and_then(|s| s.get_mut("params")).and_then(Value::as_array_mut);
+        for p in params.into_iter().flatten() {
+            if let Some(new) = p.get("id").and_then(Value::as_str).and_then(|id| ids.get(id)) {
+                p["id"] = new.as_str().into();
+            }
         }
     }
 

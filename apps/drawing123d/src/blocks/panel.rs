@@ -40,6 +40,7 @@ impl BlocksCtx<'_> {
         }
         ui.allocate_rect(body, Sense::hover());
         self.menu_ui(ui.ctx());
+        self.incoming_ui(ui.ctx());
     }
 
     fn header_ui(&mut self, ui: &mut Ui, narrow: bool) {
@@ -124,6 +125,7 @@ impl BlocksCtx<'_> {
         if export.clicked() {
             self.exits.push(BlocksExit::ExportHtml);
         }
+        self.file_menu(ui);
     }
 
     /// 鍵盤操作；有處理就回 true，主程式的快捷鍵不再接手。
@@ -177,7 +179,7 @@ impl BlocksCtx<'_> {
 
     fn escape(&mut self) -> bool {
         let s = &mut *self.state;
-        if s.prep.take().is_some() || s.drag.take().is_some() || s.menu.take().is_some() || s.picking.take().is_some() {
+        if s.incoming.take().is_some() || s.prep.take().is_some() || s.drag.take().is_some() || s.menu.take().is_some() || s.picking.take().is_some() {
             return true;
         }
         s.active && s.selected.take().is_some()
@@ -198,7 +200,7 @@ impl BlocksCtx<'_> {
     }
 
     fn paste(&mut self, ctx: &egui::Context, text: &str) {
-        let read = Workspace::from_json(text).ok().filter(|w| !w.stacks.is_empty());
+        let read = Workspace::read_any(text).ok().filter(|w| !w.stacks.is_empty());
         if let Some(c) = read.or_else(|| self.state.clipboard.take()) {
             self.insert(ctx, &c);
             self.state.clipboard = Some(c);

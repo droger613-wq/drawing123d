@@ -1230,6 +1230,7 @@ drag_body_solve_failed = "放開時求解不收斂，已還原拖曳前狀態"
 drag_cancelled = "已取消拖曳"
 
 [dialog.filter]
+blockly = "Blockly 檔"
 all_import = "所有支援格式 (STL / STEP / .123dx / SVG / DXF / GLB / SKP)"
 project = "Drawing123D 專案"
 stl = "STL 網格"
@@ -2982,6 +2983,21 @@ add_item = "加一格"
 remove_item = "減一格"
 alt_hint = "拖曳時下面的積木會跟著走；按住 Alt 只拿這一塊"
 issue_title = "要處理的問題"
+file = "Blockly 檔"
+file_tip = "和其他使用 Blockly 的程式，或另一個專案交換積木"
+file_import = "匯入…"
+file_import_tip = "開啟 Blockly 存的 JSON，或舊的 XML 檔。這裡沒有的積木會保留，但不能執行"
+file_export = "匯出…"
+file_export_tip = "存成 Blockly 的 JSON 檔，可以在另一個專案或其他 Blockly 開啟"
+file_empty = "還沒有積木"
+file_defs = "匯出積木定義…"
+file_defs_tip = "其他 Blockly 要先載入這個檔案，才認得這裡的積木"
+file_defs_note = "Drawing123D 的積木定義：在 Blockly 之後載入這個檔案，就能開啟匯出的 JSON。執行仍要用 Drawing123D 或它匯出的 HTML。"
+file_import_title = "匯入積木"
+file_ask = "這裡已經有積木了，要怎麼放？"
+file_beside = "放在下面"
+file_replace = "取代現有的"
+file_cancel = "取消"
 
 [panel.blocks.msg]
 d123_on_start = "開始時 {AGAIN}"
@@ -3454,6 +3470,11 @@ loose = "沒有接在事件下面，不會執行"
 empty_event = "事件下面還沒有積木"
 
 [msg.blocks]
+imported = "已匯入 {count} 塊積木"
+import_start = "；檔案裡沒有事件，已接在「開始時」下面"
+import_unknown = "；{count} 塊這裡沒有（{kinds}），已保留但不能執行"
+import_lost = "；{count} 個物件或動畫要重新選"
+saved = "已存成 {file}"
 pick_none = "這裡沒有能用的物件，請點別的"
 
 [msg.interact]
@@ -3461,6 +3482,9 @@ not_movable = "這個物件沒有能動的節點"
 track_need_object = "先點選要移動的物件，再按「沿路徑／面移動…」"
 
 [err.blocks]
+file_none = "{file} 裡沒有積木"
+file_bad = "{file} 不是 Blockly 的檔案"
+file_deep = "{file} 的積木接得太長或太多層，無法匯入"
 run = "積木不能執行：{error}"
 step = "「{block}」執行時出錯，這一串已停止：{error}"
 physics = "物理不能開始：{error}"

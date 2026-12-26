@@ -489,7 +489,7 @@ pub fn position(b: Option<&Block>) -> Option<(f64, f64)> {
     Some((at("x")?, at("y")?))
 }
 
-fn set_position(b: &mut Block, at: Option<(f64, f64)>) {
+pub(crate) fn set_position(b: &mut Block, at: Option<(f64, f64)>) {
     b.extra.remove("x");
     b.extra.remove("y");
     if let Some((x, y)) = at {

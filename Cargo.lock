@@ -3115,6 +3115,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "logic-ast"
 version = "0.43.0"
 dependencies = [
+ "roxmltree",
  "serde_json",
 ]
 

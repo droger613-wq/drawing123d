@@ -4,7 +4,7 @@ use crate::interact::target_name;
 use doc::{Doc, logic_axes, logic_object};
 use geom::anim::{AnimScene, AnimTarget};
 use i18n::I18n;
-use logic_ast::{Block, FieldDef, FieldKind, InputDef, References, Workspace, inputs_of};
+use logic_ast::{Block, FieldDef, FieldKind, InputDef, Names, References, Workspace, inputs_of, option_key};
 use std::collections::BTreeMap;
 
 pub(crate) struct NodeInfo {
@@ -45,6 +45,15 @@ impl Lookup {
     /// 動畫段落（編號, 名稱）。
     pub(crate) fn clips(&self) -> &[(String, String)] {
         &self.clips
+    }
+
+    /// 匯出與匯入時對應物件用的名稱。
+    pub(crate) fn names(&self) -> Names {
+        Names {
+            objects: self.objects.clone(),
+            nodes: self.nodes.iter().map(|n| (n.id.clone(), n.name.clone())).collect(),
+            clips: self.clips.iter().cloned().collect(),
+        }
     }
 
     pub(crate) fn node(&self, id: &str) -> Option<&NodeInfo> {
@@ -159,8 +168,7 @@ impl Words<'_> {
         if f.name == "AXIS" && self.look.node(b.text("NODE")).is_some_and(|n| n.path) {
             return self.i18n.t("panel.blocks.opt.axis_path").to_owned();
         }
-        let name = label.strip_prefix("%{BKY_D123_").map_or(label, |l| l.trim_end_matches('}'));
-        let key = format!("panel.blocks.opt.{}", name.to_lowercase().replace('#', ""));
+        let key = format!("panel.blocks.opt.{}", option_key(label));
         self.i18n.t(&key).to_owned()
     }
 

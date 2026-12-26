@@ -1,6 +1,6 @@
 // 用真 Blockly 產生 crates/logic-ast/tests/samples 的範例檔：node make.mjs
 import { writeFileSync } from 'node:fs';
-import { SAMPLES, reload } from './lib.mjs';
+import { Blockly, SAMPLES, reload } from './lib.mjs';
 
 const n = (NUM, id) => ({ block: { type: 'math_number', id, fields: { NUM } } });
 const text = (TEXT, id) => ({ block: { type: 'text', id, fields: { TEXT } } });
@@ -285,3 +285,33 @@ const texts = workspace(
 for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
+
+// 舊的 XML 格式：同一份內容，加上早期寫法的例子
+const dom = (text) => Blockly.utils.xml.textToDom(text);
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts })) {
+  const w = new Blockly.Workspace();
+  Blockly.serialization.workspaces.load(doc, w);
+  writeFileSync(new URL(`${name}.xml`, SAMPLES), `${Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(w))}\n`);
+}
+const LEGACY = `<?xml version="1.0"?>
+<xml xmlns="http://www.w3.org/1999/xhtml">
+  <variables><variable type="" id="v1">n</variable></variables>
+  <comment id="wc" x="5" y="6" w="100" h="50">整張的說明</comment>
+  <block type="variables_set" id="s1" x="38" y="60" inline="false">
+    <field name="VAR" id="v1" variabletype="">n</field>
+    <value name="VALUE"><shadow type="math_number" id="z1"><field name="NUM">0</field></shadow><block type="math_number" id="n1"><field name="NUM">1.50</field></block></value>
+    <next><block type="controls_if" id="i1" collapsed="true" disabled="true" deletable="false">
+      <mutation elseif="1" else="1"></mutation>
+      <comment pinned="true" h="80" w="160">先看大小</comment>
+      <data>a &lt; b</data>
+      <value name="IF0"><block type="logic_boolean" id="b1"><field name="BOOL">TRUE</field></block></value>
+      <statement name="ELSE"><block type="text_print" id="p1"><value name="TEXT"><block type="text" id="t1"><field name="TEXT"> 1 &amp; 2 </field></block></value></block></statement>
+    </block></next>
+  </block>
+  <block type="text_print" id="p2" x="30" y="10" disabled-reasons="A%2CB,C"></block>
+</xml>
+`;
+const old = new Blockly.Workspace();
+Blockly.Xml.domToWorkspace(dom(LEGACY), old);
+writeFileSync(new URL('legacy.xml', SAMPLES), LEGACY);
+writeFileSync(new URL('legacy.json', SAMPLES), `${JSON.stringify(Blockly.serialization.workspaces.save(old), null, 1)}\n`);

@@ -37,6 +37,7 @@ impl eframe::App for App {
                     } => {
                         self.apply_assembly_step_bytes(&name, &bytes, None, target);
                     }
+                    web::WebAction::ImportBlocks { name, bytes } => self.blocks_import(name, &bytes),
                     web::WebAction::LoadFont { name, bytes } => self.apply_loaded_font(name, bytes),
                     web::WebAction::SaveFinished {
                         name,

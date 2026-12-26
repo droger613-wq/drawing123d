@@ -19,6 +19,11 @@ pub enum WebAction {
         bytes: Vec<u8>,
         target: Option<String>,
     },
+    /// 匯入 Blockly 檔
+    ImportBlocks {
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// 使用者上傳的字型檔（.ttf／.otf／.ttc），只存記憶體
     LoadFont {
         name: String,

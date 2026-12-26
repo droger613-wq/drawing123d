@@ -265,6 +265,51 @@ fn a_question_waits_for_the_answer() {
 }
 
 #[test]
+fn a_blockly_file_is_imported_and_runs() {
+    let mut u = Ui::new(vec2(1362.0, 872.0));
+    let (xml, undo) = (r#"<xml><block type="variables_set" x="5" y="5"><field name="VAR">n</field><value name="VALUE">
+        <block type="math_number"><field name="NUM">7</field></block></value></block>
+        <block type="text_print" x="5" y="9"><value name="TEXT"><block type="variables_get"><field name="VAR">n</field></block></value></block></xml>"#, u.undo_len());
+    u.h.state_mut().blocks_import("a.xml".into(), xml.as_bytes());
+    u.steps(2);
+    assert_eq!(u.kinds(), [["d123_on_start", "variables_set", "text_print"]]);
+    assert_eq!(u.undo_len(), undo + 1);
+    assert!(u.app().status().contains("開始時"), "{}", u.app().status());
+    u.press("試玩");
+    u.steps(2);
+    assert_eq!(u.app().interact.play().unwrap().out.text, "7");
+    u.press("停止");
+
+    // 已經有積木：先問；取消不改，放下面時兩份不重疊
+    u.h.state_mut().blocks_import("a.xml".into(), xml.as_bytes());
+    u.steps(2);
+    let before = u.ws();
+    u.press("取消");
+    assert_eq!((u.ws(), u.undo_len(), u.app().blocks.incoming.is_none()), (before, undo + 1, true));
+    u.h.state_mut().blocks_import("a.xml".into(), xml.as_bytes());
+    u.steps(2);
+    u.press("放在下面");
+    let ws = u.ws();
+    assert_eq!((ws.stacks.len(), ws.variables.len(), u.undo_len()), (2, 1, undo + 2));
+    let top = |i: usize| logic_ast::position(ws.stacks[i].first()).unwrap().1;
+    assert!(top(1) > top(0) + 90.0, "{} {}", top(0), top(1));
+
+    // 匯出再取代，內容不變；讀不懂的檔案不改
+    let model = u.h.state_mut().blocks_model();
+    let text = model.ws.export(&model.look.names());
+    u.h.state_mut().blocks_import("b.json".into(), text.as_bytes());
+    u.steps(2);
+    u.press("取代現有的");
+    assert_eq!(u.kinds().concat(), ws.stacks.iter().flatten().map(|b| b.kind.clone()).collect::<Vec<_>>());
+    let undo = u.undo_len();
+    for bad in ["{}", "<html/>", "abc"] {
+        u.h.state_mut().blocks_import("c".into(), bad.as_bytes());
+        assert!(u.app().status_is_err() && u.app().blocks.incoming.is_none(), "{bad}");
+    }
+    assert_eq!(u.undo_len(), undo);
+}
+
+#[test]
 fn an_object_is_picked_in_the_view() {
     let mut u = Ui::new(vec2(1362.0, 872.0));
     u.h.state_mut().session.selection.clear();

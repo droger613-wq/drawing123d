@@ -7,6 +7,10 @@ use session::Command;
 
 pub fn logic_set(workspace: &Value) -> Command {
     let workspace = match workspace {
+        // 也收 Blockly 舊的 XML
+        Value::String(text) if text.trim_start().starts_with('<') => {
+            Workspace::read_any(text).map_or_else(|_| text.clone(), |ws| ws.to_json())
+        }
         Value::String(text) => text.clone(),
         other => other.to_string(),
     };

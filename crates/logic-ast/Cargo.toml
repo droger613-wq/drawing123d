@@ -6,3 +6,5 @@ edition = "2024"
 # 互動積木的資料、Blockly 格式存讀、檢查與轉 JavaScript。純資料與演算法，不含介面與執行。
 [dependencies]
 serde_json = { workspace = true }
+# 讀 Blockly 舊的 XML 檔；不展開 DTD，也不靠遞迴
+roxmltree = "0.21"
