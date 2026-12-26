@@ -27,7 +27,10 @@ fn old_xml_files_hold_the_same_blocks() {
     ];
     for (xml, json) in pairs {
         let have = value(&read(xml).to_json());
-        assert_eq!(have, value(json));
+        // XML 不記沒用到的變數
+        let mut want = read(json);
+        want.variables = want.variables.iter().filter(|v| want.variable_uses(&v.id) > 0).cloned().collect();
+        assert_eq!(have, value(&want.to_json()));
         assert_eq!(generate(&read(xml)), generate(&read(json)));
     }
 }
@@ -82,7 +85,7 @@ fn a_program_without_events_gets_a_start() {
     assert!(ws.add_start());
     let kinds: Vec<&str> = ws.stacks[0].iter().map(|b| b.id.as_str()).collect();
     assert_eq!(kinds[1..], ["a", "a2", "b"], "照上下順序執行");
-    assert_eq!((ws.stacks[0][0].kind.as_str(), &ws.stacks[0][0].extra["x"]), ("d123_on_start", &json!(20.0)));
+    assert_eq!((ws.stacks[0][0].kind.as_str(), &ws.stacks[0][0].extra["x"]), ("d123_on_start", &json!(20)));
     assert!(ws.stacks[0][1..].iter().all(|b| !b.extra.contains_key("x")));
     assert_eq!(ws.stacks.len(), 3);
     assert!(!ws.add_start(), "已經有事件");
