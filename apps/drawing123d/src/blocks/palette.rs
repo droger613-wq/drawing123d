@@ -24,7 +24,7 @@ impl BlocksCtx<'_> {
         ui.scope_builder(UiBuilder::new().max_rect(rect.shrink(6.0)), |ui| {
             ui.set_clip_rect(rect.intersect(ui.clip_rect()));
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+                ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
                 // 手機上清單窄，一行要排得下四個
                 ui.spacing_mut().button_padding.x = 3.0;
                 for (c, key) in TABS {
