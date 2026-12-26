@@ -38,7 +38,7 @@ impl App {
         model
     }
 
-    pub(super) fn with_blocks<R>(&mut self, f: impl FnOnce(&mut BlocksCtx) -> R) -> R {
+    fn with_blocks<R>(&mut self, f: impl FnOnce(&mut BlocksCtx) -> R) -> R {
         let model = self.blocks_model();
         let blocked = self.interact_blocked();
         let target = self.interact_target().map(|t| logic_object(&t));
@@ -59,7 +59,7 @@ impl App {
                 }
                 BlocksExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Logic),
                 BlocksExit::ImportFile => self.blocks_pick_file(),
-                BlocksExit::Accept(incoming, replace) => self.blocks_accept(incoming, replace),
+                BlocksExit::Accept(merged) => self.blocks_accept(*merged),
                 BlocksExit::ExportFile => self.blocks_export(),
                 BlocksExit::ExportDefinitions => self.blocks_export_definitions(),
                 BlocksExit::Close => {

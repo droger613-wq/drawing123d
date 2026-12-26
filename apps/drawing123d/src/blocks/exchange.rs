@@ -15,12 +15,21 @@ pub(crate) struct Incoming {
     pub(crate) report: String,
 }
 
+/// 和現有積木合在一起的結果。
+pub(crate) struct Merged {
+    pub(crate) name: String,
+    pub(crate) ws: Workspace,
+    pub(crate) report: String,
+    /// 匯入的第一塊。
+    pub(crate) first: Option<String>,
+}
+
 /// 兩串積木之間至少留多少。
 const GAP: f32 = 24.0;
 
 /// 把 `new` 放進 `base`：接在現有積木的下方，彼此不重疊。別的 Blockly 積木大小不同，
 /// 照原來的位置常會疊在一起，所以保留左右關係，往下推到有空位。
-pub(crate) fn arrange(maker: &Maker, base: &Workspace, new: &mut Workspace) {
+fn arrange(maker: &Maker, base: &Workspace, new: &mut Workspace) {
     let corner = |s: &Stack| position(s.first()).map_or(Vec2::ZERO, |(x, y)| vec2(x as f32, y as f32));
     let area = |s: &Stack, at: Vec2| Rect::from_min_size(at.to_pos2(), maker.stack(s).1);
     let mut taken: Vec<Rect> = base.stacks.iter().map(|s| area(s, corner(s))).collect();
@@ -71,9 +80,16 @@ impl BlocksCtx<'_> {
         .on_hover_text(self.tr("panel.blocks.file_tip"));
     }
 
-    /// 已經有積木時，問匯入的要放旁邊還是取代。
+    /// 放進剛讀好的檔案；已經有積木時先問要放下面還是取代。
     pub(super) fn incoming_ui(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.state.refit) {
+            self.fit(ctx);
+        }
         let Some(incoming) = self.state.incoming.clone() else { return };
+        if self.core.model.ws.stacks.is_empty() {
+            self.state.incoming = None;
+            return self.merge(ctx, incoming, true);
+        }
         let mut answer = None;
         egui::Window::new(self.tr("panel.blocks.file_import_title"))
             .id(egui::Id::unique("blocks_incoming"))
@@ -101,8 +117,21 @@ impl BlocksCtx<'_> {
         if let Some(answer) = answer {
             self.state.incoming = None;
             if let Some(replace) = answer {
-                self.exits.push(BlocksExit::Accept(incoming, replace));
+                self.merge(ctx, incoming, replace);
             }
         }
+    }
+
+    fn merge(&mut self, ctx: &egui::Context, incoming: Incoming, replace: bool) {
+        let Incoming { name, ws: mut new, report } = incoming;
+        let mut ws = if replace { Workspace::default() } else { self.core.model.ws.clone() };
+        ws.adopt(&mut new);
+        self.lay(ctx, &new.clone(), |m| arrange(m, &ws, &mut new));
+        let first = new.stacks.first().and_then(|s| s.first()).map(|b| b.id.clone());
+        if replace {
+            ws.extra = std::mem::take(&mut new.extra);
+        }
+        ws.absorb(new);
+        self.exits.push(BlocksExit::Accept(Box::new(Merged { name, ws, report, first })));
     }
 }

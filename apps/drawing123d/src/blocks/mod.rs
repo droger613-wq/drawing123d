@@ -23,7 +23,7 @@ use i18n::I18n;
 use logic_ast::{Category, Issue, Stack, Workspace};
 use std::collections::HashSet;
 use std::rc::Rc;
-pub(crate) use exchange::{Incoming, arrange};
+pub(crate) use exchange::{Incoming, Merged};
 use text::Lookup;
 
 /// 文件目前的積木與檢查結果；文件改變才重建。
@@ -80,6 +80,8 @@ pub(crate) struct BlocksState {
     clipboard: Option<Workspace>,
     /// 匯入的檔案，等使用者決定放旁邊還是取代。
     pub(crate) incoming: Option<Incoming>,
+    /// 下一幀縮放到看得見全部。
+    pub(crate) refit: bool,
     category: Category,
     show_palette: bool,
     show_side: bool,
@@ -107,6 +109,7 @@ impl Default for BlocksState {
             menu: None,
             clipboard: None,
             incoming: None,
+            refit: false,
             category: Category::Event,
             show_palette: true,
             show_side: true,
@@ -176,8 +179,8 @@ pub(crate) enum BlocksExit {
     ExportHtml,
     /// 選一個 Blockly 檔匯入。
     ImportFile,
-    /// 匯入的檔案放進來；`true` 是取代現有的積木。
-    Accept(Incoming, bool),
+    /// 匯入的檔案排好了，放進文件。
+    Accept(Box<Merged>),
     /// 存成 Blockly 檔。
     ExportFile,
     /// 存成別的 Blockly 用的積木定義。

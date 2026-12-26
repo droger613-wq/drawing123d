@@ -1,7 +1,7 @@
 //! 匯入與匯出 Blockly 檔：選檔、存檔、放進文件（單筆復原）。
 
 use super::state::App;
-use crate::blocks::{Incoming, arrange};
+use crate::blocks::{Incoming, Merged};
 use logic_ast::{LoadError, Workspace, definitions};
 use session::Command;
 
@@ -28,7 +28,7 @@ impl App {
         }
     }
 
-    /// 讀進來；已經有積木時先問要放旁邊還是取代。
+    /// 讀進來，由編輯器排好位置；已經有積木時先問要放下面還是取代。
     pub(crate) fn blocks_import(&mut self, name: String, bytes: &[u8]) {
         if let Some(key) = self.interact_blocked() {
             return self.set_err(self.tr(key).to_owned());
@@ -60,42 +60,23 @@ impl App {
         if lost > 0 {
             report += &self.tr_args("msg.blocks.import_lost", &[("count", &lost.to_string())]);
         }
-        let incoming = Incoming { name, ws, report };
-        if model.ws.stacks.is_empty() {
-            self.blocks_accept(incoming, true);
-        } else {
-            self.blocks.stop();
-            self.blocks.incoming = Some(incoming);
-        }
+        self.blocks.stop();
+        self.blocks.incoming = Some(Incoming { name, ws, report });
     }
 
-    pub(super) fn blocks_accept(&mut self, incoming: Incoming, replace: bool) {
-        let (Some(ctx), model) = (self.last_ctx.clone(), self.blocks_model()) else { return };
-        if model.broken {
-            return self.set_err(self.tr("panel.blocks.broken").to_owned());
-        }
-        let Incoming { name, ws: mut new, report } = incoming;
-        let mut ws = if replace { Workspace::default() } else { model.ws.clone() };
-        ws.adopt(&mut new);
-        self.with_blocks(|c| c.lay(&ctx, &new.clone(), |m| arrange(m, &ws, &mut new)));
-        let first = new.stacks.first().and_then(|s| s.first()).map(|b| b.id.clone());
-        let extra = new.extra.clone();
-        ws.absorb(new);
-        if replace {
-            ws.extra = extra;
-        }
-        let workspace = ws.to_json();
+    /// 排好的積木放進文件，選取匯入的第一塊並讓全部都看得到。
+    pub(super) fn blocks_accept(&mut self, m: Merged) {
+        let workspace = m.ws.to_json();
         // 接得太長時存得進去卻讀不回來
         if Workspace::from_json(&workspace).is_err() {
-            return self.set_err(self.tr_args("err.blocks.file_deep", &[("file", &name)]));
+            return self.set_err(self.tr_args("err.blocks.file_deep", &[("file", &m.name)]));
         }
         self.exec(Command::SetInteractLogic { workspace });
-        if self.status_is_err() {
-            return;
+        if !self.status_is_err() {
+            self.blocks.selected = m.first;
+            self.blocks.refit = true;
+            self.set_ok(m.report);
         }
-        self.blocks.selected = first;
-        self.with_blocks(|c| c.fit(&ctx));
-        self.set_ok(report);
     }
 
     pub(super) fn blocks_export(&mut self) {

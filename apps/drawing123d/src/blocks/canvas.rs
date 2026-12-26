@@ -21,7 +21,7 @@ impl BlocksCtx<'_> {
         View { origin: self.state.canvas.min + self.state.pan, zoom: self.state.zoom }
     }
 
-    pub(crate) fn lay<R>(&self, ctx: &egui::Context, ws: &Workspace, f: impl FnOnce(&Maker) -> R) -> R {
+    pub(super) fn lay<R>(&self, ctx: &egui::Context, ws: &Workspace, f: impl FnOnce(&Maker) -> R) -> R {
         let width = |t: &str| paint::text_width(ctx, t);
         f(&Maker { words: Words { i18n: self.core.i18n, look: &self.core.model.look, ws }, width: &width })
     }
@@ -80,7 +80,7 @@ impl BlocksCtx<'_> {
     }
 
     /// 縮放到看得見全部積木。
-    pub(crate) fn fit(&mut self, ctx: &egui::Context) {
+    pub(super) fn fit(&mut self, ctx: &egui::Context) {
         let ws = &self.core.model.ws;
         let all = self.lay(ctx, ws, |m| m.workspace(ws)).bounds();
         let room = self.state.canvas.size() - Vec2::splat(32.0);
