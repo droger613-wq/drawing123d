@@ -40,6 +40,7 @@ impl Block {
             match &f.kind {
                 FieldKind::Number { value, .. } => out.set_number(&f.name, *value),
                 FieldKind::Choice(options) => out.set_text(&f.name, &options.first()?.1),
+                FieldKind::Color(value) => out.set_text(&f.name, value),
                 FieldKind::Variable => {}
                 _ => out.set_text(&f.name, ""),
             }
@@ -185,6 +186,13 @@ fn first_shadow(kind: &str, input: &InputDef, id: &mut dyn FnMut() -> String) ->
             out.set_number("NUM", first_value(&input.name));
             Some(out)
         }
+        InputKind::Color => {
+            let mut out = Block::create("colour_picker", id)?;
+            if input.name == "COLOUR2" {
+                out.set_text("COLOUR", "#3333ff");
+            }
+            Some(out)
+        }
         InputKind::Boolean | InputKind::List | InputKind::Statement => None,
     }
 }
@@ -195,7 +203,9 @@ fn first_value(input: &str) -> f64 {
         "SECS" | "DELTA" | "FROM" | "BY" | "THEN" | "X" | "AT" | "AT1" => 1.0,
         "TIMES" | "DIVISOR" | "NUM" | "AT2" => 3.0,
         "TO" | "DIVIDEND" | "NUMBER_TO_CHECK" => 10.0,
-        "PCT" | "HIGH" => 100.0,
+        "PCT" | "HIGH" | "RED" => 100.0,
+        "GREEN" => 50.0,
+        "RATIO" => 0.5,
         "SPEED" => 500.0,
         _ => 0.0,
     }

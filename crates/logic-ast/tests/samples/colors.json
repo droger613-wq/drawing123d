@@ -1,0 +1,154 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "variables_set",
+      "id": "s1",
+      "fields": {
+       "VAR": {
+        "id": "var1"
+       }
+      },
+      "inputs": {
+       "VALUE": {
+        "block": {
+         "type": "colour_rgb",
+         "id": "r1",
+         "inputs": {
+          "RED": {
+           "block": {
+            "type": "math_number",
+            "id": "n1",
+            "fields": {
+             "NUM": 100
+            }
+           }
+          },
+          "GREEN": {
+           "block": {
+            "type": "math_number",
+            "id": "n2",
+            "fields": {
+             "NUM": 50
+            }
+           }
+          },
+          "BLUE": {
+           "block": {
+            "type": "math_number",
+            "id": "n3",
+            "fields": {
+             "NUM": -5
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "d123_paint",
+        "id": "s2",
+        "fields": {
+         "OBJ": "s_lamp"
+        },
+        "inputs": {
+         "COLOR": {
+          "block": {
+           "type": "colour_blend",
+           "id": "b1",
+           "inputs": {
+            "COLOUR1": {
+             "block": {
+              "type": "variables_get",
+              "id": "g1",
+              "fields": {
+               "VAR": {
+                "id": "var1"
+               }
+              }
+             }
+            },
+            "COLOUR2": {
+             "block": {
+              "type": "colour_picker",
+              "id": "p1",
+              "fields": {
+               "COLOUR": "#3333ff"
+              }
+             }
+            },
+            "RATIO": {
+             "block": {
+              "type": "math_number",
+              "id": "n4",
+              "fields": {
+               "NUM": 0.25
+              }
+             }
+            }
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "d123_show_text",
+          "id": "s3",
+          "inputs": {
+           "TEXT": {
+            "block": {
+             "type": "variables_get",
+             "id": "g2",
+             "fields": {
+              "VAR": {
+               "id": "var1"
+              }
+             }
+            }
+           }
+          },
+          "next": {
+           "block": {
+            "type": "d123_paint",
+            "id": "s4",
+            "fields": {
+             "OBJ": "s_lamp"
+            },
+            "inputs": {
+             "COLOR": {
+              "block": {
+               "type": "colour_random",
+               "id": "r2"
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}

@@ -14,6 +14,7 @@ pub enum Category {
     Value,
     Text,
     List,
+    Color,
     Physics,
     Function,
     /// 不放進積木清單，例如佔位積木。
@@ -37,6 +38,7 @@ pub enum InputKind {
     Boolean,
     Text,
     List,
+    Color,
     /// 算長度的積木，文字和清單都可以。
     TextOrList,
     /// 裡面放一串積木。
@@ -54,6 +56,8 @@ pub enum FieldKind {
     Variable,
     Text,
     Number { min: Option<f64>, value: f64 },
+    /// 顏色，寫成 `#rrggbb`；帶著預設的顏色。
+    Color(String),
     /// 固定選項；每項是（顯示文字的鍵, 值）。
     Choice(Vec<(String, String)>),
 }
@@ -185,6 +189,7 @@ fn value_kind(v: &Value) -> InputKind {
         Some("Boolean") => InputKind::Boolean,
         Some("String") => InputKind::Text,
         Some("Array") => InputKind::List,
+        Some("Colour") => InputKind::Color,
         _ => InputKind::Any,
     }
 }
@@ -204,6 +209,7 @@ fn read(v: &Value) -> BlockDef {
         Some("value") => Category::Value,
         Some("text") => Category::Text,
         Some("list") => Category::List,
+        Some("color") => Category::Color,
         Some("physics") => Category::Physics,
         Some("function") => Category::Function,
         _ => Category::Hidden,
@@ -243,6 +249,7 @@ fn field_kind(a: &Value) -> FieldKind {
         (Some("field_number"), _) => {
             FieldKind::Number { min: a["min"].as_f64(), value: a["value"].as_f64().unwrap_or(0.0) }
         },
+        (Some("field_colour"), _) => FieldKind::Color(a["colour"].as_str().unwrap_or_default().into()),
         (Some("field_dropdown"), _) => {
             let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
             let options = a["options"].as_array().into_iter().flatten();

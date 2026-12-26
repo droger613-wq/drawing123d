@@ -199,6 +199,7 @@ impl Checker<'_> {
                 FieldKind::Text if b.kind.starts_with("text") => None,
                 _ if text.is_empty() => Some(IssueKind::NotChosen),
                 FieldKind::Text => None,
+                FieldKind::Color(_) => (!is_color(text)).then_some(IssueKind::BadValue),
                 FieldKind::Object => (!self.refs.objects.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Clip => (!self.refs.clips.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Path => (!self.refs.paths.contains(text)).then_some(IssueKind::Missing),
@@ -213,4 +214,9 @@ impl Checker<'_> {
             }
         }
     }
+}
+
+/// `#rrggbb`，和 Blockly 存的一樣。
+fn is_color(text: &str) -> bool {
+    text.strip_prefix('#').is_some_and(|t| t.len() == 6 && t.bytes().all(|c| c.is_ascii_hexdigit()))
 }

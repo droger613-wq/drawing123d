@@ -215,6 +215,27 @@ fn numbers_are_typed_in_place() {
 }
 
 #[test]
+fn a_color_is_picked_or_typed_in_place() {
+    let mut u = Ui::new(vec2(1362.0, 872.0));
+    u.add("顏色", "d123_paint");
+    let color = |u: &Ui| u.ws().stacks[0][0].input("COLOR")[0].text("COLOUR").to_owned();
+    assert_eq!(color(&u), "#ff0000");
+    let undo = u.undo_len();
+    let at = u.block_at("colour_picker");
+    u.click(at);
+    u.h.get_by_value("#ff0000").click();
+    u.steps(2);
+    u.event(Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
+    u.event(Event::Text("0A8".into()));
+    u.key(Key::Enter);
+    assert_eq!((color(&u).as_str(), u.undo_len()), ("#00aa88", undo + 1));
+    // 按外面關掉，沒送出的字不留到下次
+    u.click(at);
+    u.click(at + vec2(300.0, 200.0));
+    assert_eq!((color(&u).as_str(), u.app().blocks.menu_open()), ("#00aa88", false));
+}
+
+#[test]
 fn a_new_block_scrolls_into_view() {
     let mut u = Ui::new(vec2(1362.0, 872.0));
     for _ in 0..8 {

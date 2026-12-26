@@ -35,6 +35,7 @@ pub(super) fn color(c: Category) -> Color32 {
         Category::Value => Color32::from_rgb(172, 54, 116),
         Category::Text => Color32::from_rgb(128, 96, 20),
         Category::List => Color32::from_rgb(86, 112, 34),
+        Category::Color => Color32::from_rgb(178, 44, 60),
         Category::Physics => Color32::from_rgb(28, 120, 98),
         Category::Function => Color32::from_rgb(14, 110, 138),
         Category::Hidden => Color32::from_rgb(107, 114, 128),
@@ -105,7 +106,9 @@ fn literal(p: &Painter, n: &Node, view: View, round: CornerRadius) {
     for (r, i) in n.pieces.iter().zip(&n.items) {
         let r = view.rect(*r);
         p.rect(r, round, Color32::WHITE, Stroke::new(1.0, Color32::from_black_alpha(60)), StrokeKind::Inside);
-        if let ItemKind::Field { text, .. } = &i.kind {
+        if let ItemKind::Field { look: Look::Swatch(c), .. } = &i.kind {
+            p.rect_filled(r.shrink(3.0 * view.zoom), round, *c);
+        } else if let ItemKind::Field { text, .. } = &i.kind {
             p.text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(FONT * view.zoom), LIGHT_CAD.text);
         }
     }

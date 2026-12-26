@@ -124,6 +124,14 @@ export function createRuntime(setup) {
     return v;
   }
 
+  /// 顏色寫成 `#rrggbb`，和 Blockly 相同。
+  function hex(v) {
+    if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) throw new Error('這不是顏色，要接顏色積木 (not a color)');
+    return v.toLowerCase();
+  }
+
+  const hexOf = (parts) => `#${parts.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+
   function room(count) {
     if (count > MAX_ITEMS) throw new Error('清單太長 (list is too long)');
   }
@@ -301,6 +309,7 @@ export function createRuntime(setup) {
       },
       show: (id, on) => put(look.show, id, on),
       setColor: (id, color) => put(look.color, id, color),
+      paint: (id, v) => put(look.color, id, hex(v)),
       setDrag: (id, on) => put(look.drag, id, on),
       showText(v) {
         text = shown(v);
@@ -370,6 +379,15 @@ export function createRuntime(setup) {
       textCount: (v, what) => (plain(what) === '' ? 0 : plain(v).split(plain(what)).length - 1),
       textReplace: (v, from, to) => (plain(from) === '' ? plain(v) : glue(plain(v).split(plain(from)), plain(to))),
       textReverse: (v) => [...plain(v)].reverse().join(''),
+      colorRandom: () => hexOf([0, 0, 0].map(() => Math.floor(Math.random() * 256))),
+      /// 紅綠藍各 0 到 100。
+      colorRgb: (...parts) => hexOf(parts.map((v) => Math.min(Math.max(real(v), 0), 100) * 2.55)),
+      /// 比例 0 是第一個顏色，1 是第二個。
+      colorBlend(a, b, ratio) {
+        const t = Math.min(Math.max(real(ratio), 0), 1);
+        const [from, to] = [hex(a), hex(b)].map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+        return hexOf(from.map((v, i) => v * (1 - t) + to[i] * t));
+      },
       textSplit(v, by) {
         const out = plain(v).split(plain(by));
         room(out.length);

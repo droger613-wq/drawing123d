@@ -151,7 +151,7 @@ impl Words<'_> {
             FieldKind::Variable => {
                 named(self.ws.variables.iter().find(|v| v.id == value).map(|v| v.name.clone()))
             }
-            FieldKind::Text => value.to_owned(),
+            FieldKind::Text | FieldKind::Color(_) => value.to_owned(),
             FieldKind::Number { .. } => number_text(b.number(&f.name).unwrap_or(0.0)),
             FieldKind::Choice(options) => match options.iter().find(|o| o.1 == value) {
                 Some((label, value)) => self.option(b, f, label, value),
@@ -188,7 +188,7 @@ impl Words<'_> {
                 let list = options.iter().filter(|(_, v)| open(v));
                 return list.map(|(label, v)| (v.clone(), self.option(b, f, label, v))).collect();
             }
-            FieldKind::Text | FieldKind::Number { .. } => Vec::new(),
+            FieldKind::Text | FieldKind::Number { .. } | FieldKind::Color(_) => Vec::new(),
         };
         out.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
         out

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createRuntime } from '../../crates/logic-run/assets/runtime.js';
-import { BLOCKS, Blockly, SAMPLES, reload } from './lib.mjs';
+import { BLOCKS, Blockly, SAMPLES, javascriptGenerator, reload } from './lib.mjs';
 
 const read = (name) => readFileSync(new URL(name, SAMPLES), 'utf8');
 
@@ -43,6 +43,34 @@ assert.throws(() => reload(named));
 new Function('Blockly', read('definitions.js'))(Blockly);
 assert.ok(own.every((b) => Blockly.Blocks[b.type]));
 assert.deepEqual(reload(named), JSON.parse(read('door.json')));
+// 顏色的算法和套件產生的 JavaScript 相同
+const NUM = (NUM) => ({ block: { type: 'math_number', fields: { NUM } } });
+const HEX = (COLOUR) => ({ block: { type: 'colour_picker', fields: { COLOUR } } });
+const theirs = (type, inputs) => {
+  const w = new Blockly.Workspace();
+  Blockly.serialization.workspaces.load({ blocks: { blocks: [{ type: 'text_print', inputs: { TEXT: { block: { type, inputs } } } }] } }, w);
+  let out;
+  new Function('window', javascriptGenerator.workspaceToCode(w))({ alert: (v) => (out = v) });
+  return out;
+};
+const ours = (code) => createRuntime({
+  code: `d123.on("start", { block: "e", again: "ignore" }, function* (run) { run.showText(${code}); });`, nodes: {}, clips: {},
+}).step({ dt: 0, first: true }).text;
+for (const [r, g, b] of [[0, 1, 2], [33, 50, 66.6], [-5, 100, 120], [99.9, 12.5, 80]]) {
+  assert.equal(ours(`run.colorRgb(${r}, ${g}, ${b})`), theirs('colour_rgb', { RED: NUM(r), GREEN: NUM(g), BLUE: NUM(b) }));
+}
+for (const t of [0, 0.25, 0.5, 0.77, 1, 3, -1]) {
+  assert.equal(ours(`run.colorBlend("#ff8001", "#3333ff", ${t})`), theirs('colour_blend', { COLOUR1: HEX('#ff8001'), COLOUR2: HEX('#3333ff'), RATIO: NUM(t) }));
+}
+// 沒裝顏色套件的 Blockly，載入匯出的定義後也打得開
+const plugin = BLOCKS.filter((b) => b.d123.plugin);
+assert.equal(typeof Blockly.Blocks.colour_picker.init, 'function');
+plugin.forEach((b) => delete Blockly.Blocks[b.type]);
+Blockly.fieldRegistry.unregister('field_colour');
+assert.throws(() => reload(JSON.parse(read('colors.json'))));
+own.forEach((b) => delete Blockly.Blocks[b.type]);
+new Function('Blockly', read('definitions.js'))(Blockly);
+assert.deepEqual(reload(JSON.parse(read('colors.json'))), JSON.parse(read('colors.json')));
 const foreign = JSON.parse(read('foreign.json'));
 assert.throws(() => reload(foreign), '沒有佔位積木時 Blockly 會拒絕不認得的積木');
 
@@ -121,6 +149,9 @@ const words = createRuntime({ code: read('texts.js'), nodes: {}, clips: {} }).st
 assert.deepEqual([words.text, words.errors], ['Hello World! 12 false 5 8 H lo HELLO hi 3 Hexxo cba', []]);
 const calls = createRuntime({ code: read('functions.js'), nodes: {}, clips: {} }).step({ dt: 0, first: true });
 assert.deepEqual([calls.text, calls.errors], ['27 7', []]);
+const painted = createRuntime({ code: read('colors.js'), nodes: {}, clips: {} }).step({ dt: 0, first: true });
+assert.deepEqual([painted.text, painted.color.length, painted.errors], ['#ff7f00', 1, []]);
+assert.match(painted.color[0][1], /^#[0-9a-f]{6}$/);
 const falling = read('physics.js');
 assert.deepEqual(play(falling, 'start').calls, [
   ['setGravity', 50], ['setBody', 's_ball', true], ['physics', true], ['push', 's_ball', '-x', 300], ['setVelocity', 's_ball', 'z', 1000],

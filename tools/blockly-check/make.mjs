@@ -282,13 +282,23 @@ const texts = workspace(
   )),
 );
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts })) {
+const picker = (id, COLOUR) => op('colour_picker', id, { COLOUR });
+const paint = (id, COLOR) => block('d123_paint', id, { OBJ: 's_lamp' }, { COLOR });
+const colors = workspace(at(0, chain(
+  block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+  set('s1', 'var1', op('colour_rgb', 'r1', null, { RED: n(100, 'n1'), GREEN: n(50, 'n2'), BLUE: n(-5, 'n3') })),
+  paint('s2', op('colour_blend', 'b1', null, { COLOUR1: get('g1'), COLOUR2: picker('p1', '#3333ff'), RATIO: n(0.25, 'n4') })),
+  block('d123_show_text', 's3', null, { TEXT: get('g2') }),
+  paint('s4', op('colour_random', 'r2')),
+)));
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
 
 // 舊的 XML 格式：同一份內容，加上早期寫法的例子
 const dom = (text) => Blockly.utils.xml.textToDom(text);
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts })) {
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors })) {
   const w = new Blockly.Workspace();
   Blockly.serialization.workspaces.load(doc, w);
   writeFileSync(new URL(`${name}.xml`, SAMPLES), `${Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(w))}\n`);

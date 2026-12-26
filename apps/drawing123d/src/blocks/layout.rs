@@ -46,7 +46,7 @@ pub(crate) struct Node {
     pub(crate) shape: Shape,
     /// 預設值：不能單獨拿起來。
     pub(crate) shadow: bool,
-    /// 只有一個欄位的數字或文字，整塊就是輸入框。
+    /// 只有一個欄位的數字、文字或顏色，整塊就是輸入框。
     pub(crate) literal: bool,
     pub(crate) disabled: bool,
     pub(crate) pieces: Vec<Rect>,
@@ -168,7 +168,7 @@ impl Maker<'_> {
             category: b.def().map_or(Category::Hidden, |d| d.category),
             shape,
             shadow,
-            literal: matches!(b.kind.as_str(), "math_number" | "text"),
+            literal: matches!(b.kind.as_str(), "math_number" | "text" | "colour_picker"),
             disabled: b.disabled(),
             pieces: Vec::new(),
             items: Vec::new(),
@@ -267,6 +267,11 @@ impl Maker<'_> {
 
     fn field(&self, b: &Block, f: &logic_ast::FieldDef) -> (Vec2, ItemKind) {
         let mut text = self.words.field(b, f);
+        if matches!(f.kind, FieldKind::Color(_))
+            && let Ok(c) = Color32::from_hex(&text)
+        {
+            return (vec2(40.0, FIELD), ItemKind::Field { name: f.name.clone(), text, look: Look::Swatch(c) });
+        }
         if text.chars().count() > MAX_CHARS {
             text = text.chars().take(MAX_CHARS - 1).chain(['…']).collect();
         }
@@ -293,6 +298,7 @@ mod tests {
 
     const ALL: &str = include_str!("../../../../crates/logic-ast/tests/samples/all.json");
     const MORE: &str = include_str!("../../../../crates/logic-ast/tests/samples/more.json");
+    const COLORS: &str = include_str!("../../../../crates/logic-ast/tests/samples/colors.json");
     const DOOR: &str = include_str!("../../../../crates/logic-ast/tests/samples/door.json");
 
     fn lay(text: &str) -> Layout {
@@ -305,7 +311,7 @@ mod tests {
 
     #[test]
     fn every_block_is_drawn_and_can_be_clicked() {
-        for text in [ALL, DOOR, MORE] {
+        for text in [ALL, DOOR, MORE, COLORS] {
             let ws = Workspace::from_json(text).unwrap();
             let l = lay(text);
             assert_eq!(l.nodes.len(), ws.blocks().len());

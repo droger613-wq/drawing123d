@@ -15,6 +15,7 @@ const MATH: &str = include_str!("samples/math.json");
 const FUNCTIONS: &str = include_str!("samples/functions.json");
 const LISTS: &str = include_str!("samples/lists.json");
 const TEXTS: &str = include_str!("samples/texts.json");
+const COLORS: &str = include_str!("samples/colors.json");
 const FOREIGN: &str = include_str!("samples/foreign.json");
 const WRAPPED: &str = include_str!("samples/foreign-wrapped.json");
 
@@ -38,7 +39,7 @@ fn refs() -> References {
 
 #[test]
 fn files_come_back_unchanged() {
-    for text in [DOOR, ALL, MORE, MATH, FUNCTIONS, LISTS, TEXTS, FOREIGN, WRAPPED, "{}", r#"{"variables":[{"name":"a","id":"b","type":"n"}]}"#] {
+    for text in [DOOR, ALL, MORE, MATH, FUNCTIONS, LISTS, TEXTS, COLORS, FOREIGN, WRAPPED, "{}", r#"{"variables":[{"name":"a","id":"b","type":"n"}]}"#] {
         assert_eq!(value(&load(text).to_json()), value(text));
     }
 }
@@ -133,6 +134,7 @@ fn javascript_matches_the_tested_samples() {
     assert_eq!(generate(&load(FUNCTIONS)), include_str!("samples/functions.js"));
     assert_eq!(generate(&load(LISTS)), include_str!("samples/lists.js"));
     assert_eq!(generate(&load(TEXTS)), include_str!("samples/texts.js"));
+    assert_eq!(generate(&load(COLORS)), include_str!("samples/colors.js"));
 }
 
 #[test]
@@ -155,6 +157,7 @@ fn good_samples_have_no_issues() {
     assert_eq!(check(&load(FUNCTIONS), &refs()), []);
     assert_eq!(check(&load(LISTS), &refs()), []);
     assert_eq!(check(&load(TEXTS), &refs()), []);
+    assert_eq!(check(&load(COLORS), &refs()), []);
 }
 
 #[test]
@@ -222,6 +225,6 @@ fn the_catalog_has_the_planned_blocks() {
         [8, 9, 2, 13]
     );
     assert_eq!([Category::Value, Category::Physics, Category::Function].map(count), [19, 11, 5]);
-    assert_eq!([Category::Text, Category::List].map(count), [18, 17]);
+    assert_eq!([Category::Text, Category::List, Category::Color].map(count), [18, 17, 5]);
     assert!(def("d123_node_to").is_some_and(|d| d.fields.len() == 2 && d.inputs.len() == 2));
 }
