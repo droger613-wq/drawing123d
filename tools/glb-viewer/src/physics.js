@@ -84,6 +84,9 @@ export class Live {
     this.steps = 0;
     /// 接觸中的一對 → 最後一次碰到的步數。
     this.touches = new Map();
+    /// 引擎說有接觸的每一對。
+    this.near = new Map();
+    this.events = new R.EventQueue(true);
     this.bodies = data.bodies.map((b, i) => this.addBody(b, i));
     this.special = data.bodies.some((b) => b.bounce || b.kind === 'wake_on_hit');
     this.ground = data.ground === null ? null : this.addGround(data.ground);
@@ -91,6 +94,7 @@ export class Live {
   }
 
   free() {
+    this.events.free();
     this.world.free();
   }
 
@@ -131,7 +135,9 @@ export class Live {
         .setRestitution(b.restitution)
         .setDensity(desc === 'dynamic' ? b.density : 0)
         // 預設不算「被帶著走的」與固定物件的接觸，門碰到牆才偵測得到
-        .setActiveCollisionTypes(T.DEFAULT | T.KINEMATIC_FIXED | T.KINEMATIC_KINEMATIC),
+        .setActiveCollisionTypes(T.DEFAULT | T.KINEMATIC_FIXED | T.KINEMATIC_KINEMATIC)
+        .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | R.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(0),
       rb,
     );
     this.index.set(collider.handle, i);
@@ -197,32 +203,38 @@ export class Live {
 
   tick(hits) {
     const before = this.special && this.bodies.map((b) => b.rb.linvel());
-    this.world.step();
+    this.world.step(this.events);
     this.steps++;
     const pairs = this.contacts();
     if (this.special) this.react(pairs, before);
     this.collect(pairs, hits);
   }
 
-  /// 這一步有接觸的每一對。
+  /// 這一步有接觸的每一對。都聽引擎的通知：逐對去讀比較慢，碰到三角網格時也讀不到施力。
   contacts() {
-    const out = new Map();
-    this.bodies.forEach(({ rb, collider }, i) => {
-      if (rb.isFixed()) return;
-      this.world.contactPairsWith(collider, (other) => {
-        const j = this.index.get(other.handle);
-        const [a, b] = j === GROUND || i < j ? [i, j] : [j, i];
-        out.set(`${a} ${b}`, [a, b]);
-      });
+    const pair = (h1, h2) => {
+      const [i, j] = [this.index.get(h1), this.index.get(h2)];
+      return j === GROUND || (i !== GROUND && i < j) ? [i, j] : [j, i];
+    };
+    this.events.drainCollisionEvents((h1, h2, started) => {
+      const [a, b] = pair(h1, h2);
+      const key = `${a} ${b}`;
+      if (started) this.near.set(key, { key, a, b, push: 0, settled: false, same: false });
+      else this.near.delete(key);
     });
-    return [...out].map(([key, [a, b]]) => {
-      let [active, push] = [false, 0];
-      this.world.contactPair(this.bodies[a].collider, this.other(b), (m) => {
-        active ||= m.numSolverContacts() > 0;
-        for (let k = 0; k < m.numContacts(); k++) push += m.contactImpulse(k);
-      });
-      return { key, a, b, active, push };
-    }).filter((p) => p.active);
+    for (const p of this.near.values()) p.push = 0;
+    this.events.drainContactForceEvents((e) => {
+      const p = this.near.get(pair(e.collider1(), e.collider2()).join(' '));
+      if (p) p.push = e.totalForceMagnitude();
+    });
+    const still = this.bodies.map(({ rb }) => rb.isFixed() || rb.isSleeping());
+    for (const p of this.near.values()) {
+      const quiet = still[p.a] && (p.b === GROUND || still[p.b]);
+      // 兩邊都不動時結果不會變，不必每步重算
+      p.same = quiet && p.settled;
+      p.settled = quiet;
+    }
+    return [...this.near.values()];
   }
 
   other(b) {
@@ -230,9 +242,9 @@ export class Live {
   }
 
   collect(pairs, hits) {
-    for (const { key, a, b, push } of pairs) {
+    for (const { key, a, b, push, same } of pairs) {
       // 引擎連還差一點的都先列成接觸；有互相施力，或實際量到貼著，才算碰到
-      if (push <= 0 && !this.close(a, b)) continue;
+      if (same ? !this.touches.has(key) : push <= 0 && !this.close(a, b)) continue;
       const placed = this.steps <= this.bodies[a].placed || (b !== GROUND && this.steps <= this.bodies[b].placed);
       if (!this.touches.has(key) && !placed) hits.push([a, b]);
       this.touches.set(key, this.steps);
@@ -339,18 +351,25 @@ export class Live {
     this.moveTo(b, split(world));
   }
 
+  unsettle() {
+    for (const p of this.near.values()) p.settled = false;
+  }
+
   moveTo({ rb }, { p, q }) {
+    this.unsettle();
     rb.setTranslation(p, true);
     rb.setRotation(q, true);
   }
 
   setPresent(i, on) {
     this.bodies[i].rb.setEnabled(on);
+    if (!on) for (const p of [...this.near.values()]) if (p.a === i || p.b === i) this.near.delete(p.key);
     this.bodies[i].placed = this.steps + 1;
     this.forget(i);
   }
 
   forget(i) {
+    this.unsettle();
     for (const key of this.touches.keys()) if (key.split(' ').includes(String(i))) this.touches.delete(key);
   }
 
@@ -374,6 +393,7 @@ export class Live {
   }
 
   setKindNow(b, kind) {
+    this.unsettle();
     const { RigidBodyType: T } = this.R;
     b.kind = kind;
     const type = { fixed: T.Fixed, kinematic: T.KinematicPositionBased }[kind] ?? T.Dynamic;

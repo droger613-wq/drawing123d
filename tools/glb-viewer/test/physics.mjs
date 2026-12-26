@@ -41,6 +41,14 @@ const run = (live, secs) => Array.from({ length: Math.round(secs * 60) }, () => 
   live.putBack(0);
   assert.deepEqual([live.pose(0)[14], live.velocity(0)[2]].map(Math.round), [100, 0]);
 }
+// 掉在固定的三角網格上：平放、彈起來的都算碰到，而且只算一次
+for (const restitution of [0, 0.9]) {
+  const slab = body('fixed', at(0, 0, 20), { still: 3, solid: null, restitution });
+  const live = new Live(RAPIER, data([slab, body('dynamic', at(3, 2, 200), { restitution })], { ground: null }));
+  const hits = run(live, 0.3);
+  assert.deepEqual(hits, [[0, 1]], `反彈係數 ${restitution}`);
+  assert.ok(restitution ? live.pose(1)[14] > 60 : live.touching(0, 1));
+}
 // 隱藏的不擋路；沒有重力時停在原處
 {
   const live = new Live(RAPIER, data([body('fixed', at(0, 0, 30)), body('dynamic', at(0, 0, 100))]));
