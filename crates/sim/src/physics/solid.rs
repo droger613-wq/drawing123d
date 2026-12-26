@@ -1,12 +1,12 @@
 //! 會動的物件用的碰撞形狀。引擎需要凸形才有體積、接觸才穩：
 //! 本來就凸的（方塊、球、圓柱）直接用外形，凹的才拆成多塊凸形。
-//! 球改用真正的圓球，不然會卡在網格的小平面上滾不動。
+//! 球和圓柱改用真正的圓球與圓柱，不然會卡在網格的小平面上滾不動。
 //! 拆解一個要約 0.5 秒，拆完每步也慢得多。
 
 use crate::{MeshShape, ShapeMode};
 use glam::{DMat3, DVec3};
 use rapier3d_f64::geometry::SharedShape;
-use rapier3d_f64::math::{Pose, Vector};
+use rapier3d_f64::math::{Pose, Rotation, Vector};
 
 /// 外形填滿凹處後體積多不到這個比例，就當作本來就是凸的。
 const CONVEX_TOLERANCE: f64 = 1e-3;
@@ -14,6 +14,10 @@ const CONVEX_TOLERANCE: f64 = 1e-3;
 const BALL_TOLERANCE: f64 = 2e-3;
 /// 網格體積至少佔圓球這麼多；方塊的頂點也都離中心一樣遠，但只佔 37%。
 const BALL_FILL: f64 = 0.85;
+/// 圓柱兩端的頂點高度差不到這個比例。
+const END_TOLERANCE: f64 = 1e-3;
+/// 網格體積至少佔圓柱這麼多；約 21 邊以上才算圓的，六角、十二角柱維持原樣。
+const CYLINDER_FILL: f64 = 0.985;
 
 /// 已經建好的形狀；外形與縮放相同的物件共用一份。
 #[derive(Default)]
@@ -43,7 +47,32 @@ fn convex_as_is(mesh: &MeshShape, scale: DVec3) -> Option<SharedShape> {
     if filled <= 0.0 || (filled - real).abs() > filled * CONVEX_TOLERANCE {
         return None;
     }
-    Some(ball(mesh, scale, filled).unwrap_or(hull))
+    let round = ball(mesh, scale, filled).or_else(|| cylinder(mesh, scale, &hull, filled));
+    Some(round.unwrap_or(hull))
+}
+
+/// 頂點都在兩端的圓周上才算圓柱。
+fn cylinder(mesh: &MeshShape, scale: DVec3, hull: &SharedShape, filled: f64) -> Option<SharedShape> {
+    let points: Vec<DVec3> = mesh.positions.iter().map(|p| DVec3::from_array(*p) * scale).collect();
+    let com = hull.mass_properties(1.0).local_com;
+    let center = DVec3::new(com.x, com.y, com.z);
+    let axis = mesh.indices.iter().find_map(|t| {
+        let [a, b, c] = t.map(|i| points[i as usize]);
+        let n = (b - a).cross(c - a).try_normalize()?;
+        let half = (a - center).dot(n).abs();
+        // 端面的法線才會讓每一點都剛好在兩端
+        points.iter().all(|p| ((*p - center).dot(n).abs() - half).abs() <= half * END_TOLERANCE).then_some((n, half))
+    });
+    let (axis, half) = axis?;
+    let out = |p: &DVec3| (*p - center).reject_from_normalized(axis).length();
+    let radius = points.iter().map(out).fold(0.0, f64::max);
+    let whole = std::f64::consts::PI * radius * radius * half * 2.0;
+    if half <= 0.0 || !points.iter().all(|p| out(p) >= radius * (1.0 - BALL_TOLERANCE)) || filled < whole * CYLINDER_FILL {
+        return None;
+    }
+    let turn = Rotation::from_rotation_arc(Vector::Y, Vector::new(axis.x, axis.y, axis.z));
+    let at = Pose::from_parts(Vector::new(center.x, center.y, center.z), turn);
+    Some(SharedShape::compound(vec![(at, SharedShape::cylinder(half, radius))]))
 }
 
 fn ball(mesh: &MeshShape, scale: DVec3, filled: f64) -> Option<SharedShape> {
@@ -80,6 +109,7 @@ fn volume(mesh: &MeshShape) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::rolling::tests::prism;
     use super::super::tests::cube;
     use super::super::{Live, MM, PhysBody, PhysBodyKind, PhysSettings};
     use super::*;
@@ -129,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ball_rolls_straight_and_far() {
+    fn a_ball_rolls_straight_and_stops() {
         let mut b = PhysBody::new(globe(10.0), glam::DMat4::IDENTITY.to_cols_array(), PhysBodyKind::Dynamic);
         b.density = Some(1000.0);
         b.linvel = [60.0, 0.0, 0.0];
@@ -137,8 +167,8 @@ mod tests {
         let mut l = Live::new(vec![b], &[], &settings).unwrap();
         (0..60).for_each(|_| drop(l.advance(1.0 / 60.0)));
         let c = glam::DMat4::from_cols_array(&l.world(0)).transform_point3(DVec3::new(0.0, 0.0, 10.0));
-        // 由滑轉滾後速度剩 5/7
-        assert!((c.x - 43.0).abs() < 4.0 && c.y.abs() < 1.0 && (c.z - 10.0).abs() < 0.5, "{c}");
+        // 由滑轉滾後速度剩 5/7，再被滾動阻力停下來
+        assert!((c.x - 27.0).abs() < 4.0 && c.y.abs() < 1.0 && (c.z - 10.0).abs() < 0.5, "{c}");
     }
 
     #[test]
@@ -148,6 +178,20 @@ mod tests {
         assert!(s.as_convex_polyhedron().is_some());
         let s = Shapes::default().get(&mesh, DVec3::splat(MM)).unwrap();
         assert!(s.as_compound().is_some_and(|c| c.shapes()[0].1.as_ball().is_some()));
+    }
+
+    #[test]
+    fn only_round_prisms_become_cylinders() {
+        let mut shapes = Shapes::default();
+        let one = |s: SharedShape| s.as_compound().map(|c| c.shapes()[0].1.as_cylinder().map(|c| (c.radius, c.half_height)));
+        for (sides, scale, round) in [(62, DVec3::ONE, true), (62, DVec3::new(1.0, 1.2, 1.0), false), (12, DVec3::ONE, false)] {
+            for h in [2.0, 20.0, 900.0] {
+                let mesh = prism(sides, 12.0, h).with_mode(ShapeMode::Convex);
+                let found = one(shapes.get(&mesh, scale).unwrap()).flatten();
+                assert_eq!(found.is_some(), round, "{sides} 邊、高 {h}：{found:?}");
+                assert!(found.is_none_or(|(r, half)| (r - 12.0).abs() < 0.01 && (half - h / 2.0).abs() < 0.01), "{found:?}");
+            }
+        }
     }
 
     #[test]

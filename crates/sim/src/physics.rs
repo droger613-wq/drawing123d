@@ -28,6 +28,7 @@ use std::sync::atomic::Ordering;
 mod contact;
 mod live;
 mod passing;
+mod rolling;
 mod solid;
 pub mod viewer;
 pub use live::{Live, Touch};
@@ -355,6 +356,8 @@ struct SimWorld {
     multibody_joints: MultibodyJointSet,
     soft_bodies: SoftBodySet,
     ccd: CCDSolver,
+    /// 圓柱外形這一步往哪邊轉開，見 `rolling`。
+    turned: bool,
 }
 
 impl SimWorld {
@@ -371,6 +374,7 @@ impl SimWorld {
             multibody_joints: MultibodyJointSet::new(),
             soft_bodies: SoftBodySet::new(),
             ccd: CCDSolver::new(),
+            turned: false,
         }
     }
 
@@ -581,6 +585,7 @@ impl SimWorld {
     }
 
     fn step(&mut self, gravity: Vector, params: &IntegrationParameters) {
+        self.turn_cylinders();
         let passing = self.passing(gravity, params.dt);
         self.pipeline.step(
             gravity,
@@ -597,6 +602,7 @@ impl SimWorld {
             &passing,
             &(),
         );
+        self.slow_rolling(gravity, params.dt);
     }
 
     /// 自訂反彈方向：步進後偵測到反彈就把速度改向指定方向、大小保留。

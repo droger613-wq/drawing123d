@@ -3,6 +3,7 @@
 // PhysicsPlayer 對應 apps/drawing123d/src/blocks/physics.rs；改一邊要一起改另一邊。
 // 傳入傳出都是 mm、Z 朝上、欄優先矩陣；引擎裡用公尺。
 import { Passing, REACH } from './passing.js';
+import { before as energyOf, mount, refresh, resist, roller, settle } from './rolling.js';
 import { IDENTITY, inverse, mul } from './vec.js';
 
 const MM = 0.001;
@@ -102,6 +103,8 @@ export class Live {
 
   shape(parts) {
     const { R } = this;
+    // 圓柱不組合：單精度組合時會算錯轉動慣量；位置由 seat 放
+    if (parts[0]?.turn) return new R.Cylinder(parts[0].half, parts[0].radius);
     const made = parts.map((p) => {
       if (p.radius) return [new R.Ball(p.radius), p.at];
       const points = new Float32Array(bytes(p.points));
@@ -144,8 +147,10 @@ export class Live {
       rb,
     );
     this.index.set(collider.handle, i);
+    const roll = roller(this.data.shapes[b.solid]);
+    if (b.still == null) mount({ rb, collider }, roll);
     return {
-      rb, collider, start, kind: b.kind, first: b.kind, solid: b.still == null,
+      rb, collider, start, kind: b.kind, first: b.kind, solid: b.still == null, roll,
       target: null, placed: 1, awake: false, grounded: false, on: true,
     };
   }
@@ -165,6 +170,7 @@ export class Live {
   addJoint(j) {
     const { R, world } = this;
     const b = j.b == null ? world.createRigidBody(R.RigidBodyDesc.fixed()) : this.bodies[j.b].rb;
+    for (const i of [j.a, j.b]) if (i != null) this.bodies[i].jointed = true;
     const kind = j.hinge ? 'revolute' : 'prismatic';
     const data = R.JointData[kind](xyz(j.frame1), xyz(j.frame2), { x: 1, y: 0, z: 0 });
     const joint = world.createImpulseJoint(data, this.bodies[j.a].rb, b, true);
@@ -208,9 +214,20 @@ export class Live {
     const before = this.special && this.bodies.map((b) => this.state(b));
     const near = [...this.near.values()].filter((p) => p.b !== GROUND && !p.settled);
     this.passing.update(near.map((p) => [this.bodies[p.a].collider, this.bodies[p.b].collider]), TOUCH_GAP);
+    const rolls = this.bodies.filter((b) => b.roll && b.solid && b.rb.isDynamic());
+    const { gravity } = this.world;
+    for (const b of rolls) refresh(b, this.steps);
+    const energies = rolls.map((b) => energyOf(b, gravity));
     this.world.step(this.events, this.passing.hooks);
     this.steps++;
     const pairs = this.contacts();
+    rolls.forEach((b, k) => {
+      const by = pairs.filter((p) => p.push > 0 && (this.bodies[p.a] === b || this.bodies[p.b] === b));
+      if (!by.length) return;
+      const free = !b.jointed && by.every((p) => p.b === GROUND || [p.a, p.b].every((i) => this.bodies[i] === b || this.bodies[i].rb.isFixed()));
+      if (free) settle(b, energies[k], gravity);
+      resist(b, gravity, this.data.dt);
+    });
     if (this.special) this.react(pairs, before);
     this.collect(pairs, hits);
   }
@@ -448,6 +465,7 @@ export class Live {
     if (!b.solid && solid != null) {
       b.collider.setShape(this.shapes[solid]);
       b.solid = true;
+      mount(b, b.roll);
     }
     return b.solid;
   }

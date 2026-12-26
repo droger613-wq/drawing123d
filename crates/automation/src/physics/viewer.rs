@@ -93,6 +93,7 @@ fn part_json(p: &ShapePart) -> Value {
     };
     match p {
         ShapePart::Ball { at, radius } => json!({ "at": at, "radius": radius }),
+        ShapePart::Cylinder { at, turn, radius, half } => json!({ "at": at, "turn": turn, "radius": radius, "half": half }),
         ShapePart::Solid { points } => json!({ "points": floats(points) }),
         ShapePart::Surface { points, triangles } => {
             let raw: Vec<u8> = triangles.iter().flatten().flat_map(|i| i.to_le_bytes()).collect();
