@@ -113,10 +113,11 @@ fn every_new_block_is_complete_and_fits_its_place() {
     let mut id = ws.fresh_ids();
     let var = ws.add_variable("分數");
     for d in catalog() {
-        let b = Block::create(&d.kind, &mut id).unwrap();
+        let b = Block::create(&d.name, &mut id).unwrap();
+        assert_eq!(b.def().map(|x| &x.name), Some(&d.name), "選項決定是哪一種");
         for i in &d.inputs {
-            let need = !matches!(i.kind, InputKind::Boolean | InputKind::Statement);
-            assert_eq!(!b.input(&i.name).is_empty(), need, "{} {}", d.kind, i.name);
+            let need = !matches!(i.kind, InputKind::Boolean | InputKind::List | InputKind::Statement);
+            assert_eq!(!b.input(&i.name).is_empty(), need, "{} {}", d.name, i.name);
             assert!(b.input(&i.name).iter().all(|x| fits(x.shape().unwrap(), i.kind)));
         }
     }
@@ -187,10 +188,10 @@ fn joined_parts_can_be_added_and_removed() {
     ws.place(vec![join], &Place::Free { x: 0.0, y: 0.0 }).unwrap();
     ws.set_items(&own, 3);
     let b = ws.find(&own).unwrap();
-    assert_eq!((b.item_count(), b.input("ADD2")[0].kind.as_str()), (3, "text"));
+    assert_eq!((b.item_count(), b.input("ADD2")[0].kind.as_str()), (Some(3), "text"));
     ws.place(vec![number], &into(&own, "ADD2")).unwrap();
     ws.set_items(&own, 2);
-    assert_eq!((ws.find(&own).unwrap().item_count(), ws.stacks.len()), (2, 2));
+    assert_eq!((ws.find(&own).unwrap().item_count(), ws.stacks.len()), (Some(2), 2));
     assert_eq!(Workspace::from_json(&ws.to_json()).unwrap().stacks, ws.stacks);
 }
 

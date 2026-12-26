@@ -83,3 +83,22 @@ fn paste_brings_missing_variables_and_new_numbers() {
     assert_ne!(first, second);
     assert_eq!((other.stacks.len(), other.stacks[0].len(), other.variables.len()), (1, 2, 1));
 }
+
+#[test]
+fn every_block_has_words_with_all_its_parts() {
+    let i18n = i18n::I18n::new("zh-TW");
+    for d in logic_ast::catalog().iter().filter(|d| !d.kind.starts_with("procedures_")) {
+        let name = d.name.to_lowercase();
+        for part in ["name", "help", "msg"] {
+            let key = format!("panel.blocks.{part}.{name}");
+            assert_ne!(i18n.t(&key), key);
+        }
+        let key = format!("panel.blocks.msg.{name}");
+        let text = i18n.t(&key);
+        // 只有一個選項的欄位不用顯示
+        let fields = d.fields.iter().filter(|f| !matches!(&f.kind, FieldKind::Choice(o) if o.len() == 1));
+        for part in fields.map(|f| &f.name).chain(d.inputs.iter().map(|i| &i.name)) {
+            assert!(text.contains(&format!("{{{part}}}")), "{name} 少了 {part}");
+        }
+    }
+}

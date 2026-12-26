@@ -6,12 +6,14 @@ use eframe::egui::{self, Button, Rect, RichText, ScrollArea, Sense, Ui, UiBuilde
 use logic_ast::{Block, Category, Stack, Workspace, catalog, is_call};
 use ui_kit::LIGHT_CAD;
 
-const TABS: [(Category, &str); 7] = [
+const TABS: [(Category, &str); 9] = [
     (Category::Event, "panel.blocks.cat_event"),
     (Category::Action, "panel.blocks.cat_action"),
     (Category::Time, "panel.blocks.cat_time"),
     (Category::Logic, "panel.blocks.cat_logic"),
     (Category::Value, "panel.blocks.cat_value"),
+    (Category::Text, "panel.blocks.cat_text"),
+    (Category::List, "panel.blocks.cat_list"),
     (Category::Physics, "panel.blocks.cat_physics"),
     (Category::Function, "panel.blocks.cat_function"),
 ];
@@ -25,7 +27,7 @@ impl BlocksCtx<'_> {
             ui.set_clip_rect(rect.intersect(ui.clip_rect()));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
-                // 手機上清單窄，一行要排得下四個
+                // 手機上清單窄，一行要排得下五個
                 ui.spacing_mut().button_padding.x = 3.0;
                 for (c, key) in TABS {
                     let on = self.state.category == c;
@@ -43,8 +45,8 @@ impl BlocksCtx<'_> {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     let shown = self.state.category;
-                    for d in catalog().iter().filter(|d| d.category == shown && !is_call(&d.kind)) {
-                        self.palette_kind(ui, &d.kind);
+                    for d in catalog().iter().filter(|d| d.category == shown && d.listed && !is_call(&d.kind)) {
+                        self.palette_kind(ui, &d.name);
                     }
                     if shown == Category::Function {
                         self.function_items(ui);
@@ -75,7 +77,7 @@ impl BlocksCtx<'_> {
     }
 
     pub(super) fn palette_item(&mut self, ui: &mut Ui, ws: Workspace, b: Block, name: &str) {
-        let help = self.tr(&format!("panel.blocks.help.{}", b.kind.to_lowercase()));
+        let help = self.tr(&format!("panel.blocks.help.{}", b.label()));
         let ctx = ui.ctx().clone();
         let stack = vec![b];
         let (made, size) = self.lay(&ctx, &ws, |m| m.stack(&stack));

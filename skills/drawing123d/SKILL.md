@@ -284,6 +284,11 @@ Setting a node never moves the model.
   in `extraState` (`{"name", "params": [names]}`, inputs `ARG0`..), and the
   definition lists `{"params": [{"name", "id"}]}`, where `id` is a variable
   in `variables`. Parameters only exist inside the function.
+  Text and list blocks (`text_*`, `lists_*`, `controls_forEach`,
+  `math_on_list`) are the standard ones too; positions count from 1, and a
+  search that finds nothing gives 0. Where Blockly stores `extraState`
+  (e.g. `{"isStatement": true}` for `lists_getIndex` with `MODE: REMOVE`),
+  include it, or Blockly itself cannot open the file.
 - `export <file> --out a.html` includes the nodes: the viewer lets people
   drag the objects by mouse or touch, with the same limits and attachments.
   `--include interact` leaves the animation out, `--include animation`

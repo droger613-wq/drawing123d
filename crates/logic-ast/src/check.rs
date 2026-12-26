@@ -1,6 +1,6 @@
 //! 檢查積木：缺少的輸入、已刪除的物件、不會執行的積木。
 
-use crate::catalog::{BlockDef, FieldKind, InputKind, Shape, def, inputs_of, is_loop};
+use crate::catalog::{BlockDef, FieldKind, InputKind, Shape, inputs_of, is_loop};
 use crate::edit::fits;
 use crate::foreign::is_placeholder;
 use crate::functions::{Function, is_call, same_name};
@@ -130,7 +130,7 @@ impl Checker<'_> {
     }
 
     fn block(&mut self, b: &Block) {
-        let Some(d) = def(&b.kind).filter(|_| !is_placeholder(&b.kind)) else {
+        let Some(d) = b.def().filter(|_| !is_placeholder(&b.kind)) else {
             return self.add(b, IssueKind::Unknown, "");
         };
         if b.disabled() {
@@ -178,7 +178,7 @@ impl Checker<'_> {
 
     /// 積木放的位置對不對。
     fn expect(&mut self, b: &Block, want: InputKind) {
-        let Some(d) = def(&b.kind).filter(|_| !is_placeholder(&b.kind)) else { return };
+        let Some(d) = b.def().filter(|_| !is_placeholder(&b.kind)) else { return };
         if !fits(d.shape, want) {
             self.add(b, IssueKind::WrongType, "");
         }
@@ -196,7 +196,7 @@ impl Checker<'_> {
                     (!options.iter().any(|(_, v)| v == text)).then_some(IssueKind::BadValue)
                 }
                 // 顯示空白文字是合理的用法
-                FieldKind::Text if b.kind == "text" => None,
+                FieldKind::Text if b.kind.starts_with("text") => None,
                 _ if text.is_empty() => Some(IssueKind::NotChosen),
                 FieldKind::Text => None,
                 FieldKind::Object => (!self.refs.objects.contains(text)).then_some(IssueKind::Missing),

@@ -10,12 +10,12 @@ use crate::blocks::play::{Play, chain};
 use crate::interact::Preview;
 use eframe::egui::{self, Align2, FontId, Key, RichText};
 use geom::interact::{draggable_node, evaluate_with};
-use logic_run::{Event, Fault, Input, Physics};
+use logic_run::{Ask, Event, Fault, Input, Physics};
 use serde_json::Value;
 use std::rc::Rc;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
-use ui_kit::LIGHT_CAD;
+use ui_kit::{LIGHT_CAD, disable_ime_while_focused, focus_field, normalize_ime_digits};
 
 impl App {
     pub(super) fn play_start(&mut self) {
@@ -123,7 +123,7 @@ impl App {
     /// 出錯的那一串停下來，其他的繼續；選取那塊積木讓使用者找得到。
     fn play_fault(&mut self, f: Fault) {
         let model = self.blocks_model();
-        let name = model.ws.find(&f.block).map(|b| format!("panel.blocks.name.{}", b.kind.to_lowercase()));
+        let name = model.ws.find(&f.block).map(|b| format!("panel.blocks.name.{}", b.label()));
         let name = name.map(|key| self.tr(&key).to_owned()).unwrap_or_default();
         self.blocks.show(f.block);
         self.set_err(self.tr_args("err.blocks.step", &[("block", &name), ("error", &f.message)]));
@@ -181,19 +181,57 @@ impl App {
         movable || self.interact.play().is_some_and(|play| play.clickable(&objects))
     }
 
-    /// 「顯示文字」的內容，疊在 3D 畫面上方中央。
-    pub(super) fn play_overlay_ui(&self, ctx: &egui::Context, stage: egui::Rect) {
-        let Some(text) = self.interact.play().map(|p| p.out.text.as_str()).filter(|t| !t.is_empty()) else { return };
+    /// 「顯示文字」的內容與積木問的問題，疊在 3D 畫面上方中央。
+    pub(super) fn play_overlay_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        let ok = self.tr("panel.blocks.answer_ok").to_owned();
+        let Some(play) = self.interact.play_mut() else { return };
+        let text = play.out.text.clone();
+        let ask = play.out.ask.clone();
+        if text.is_empty() && ask.is_none() {
+            return;
+        }
         egui::Area::new(egui::Id::unique("blocks_play_text"))
             .fixed_pos(stage.center_top() + egui::vec2(0.0, 64.0))
             .pivot(Align2::CENTER_TOP)
-            .interactable(false)
+            .interactable(ask.is_some())
             .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(16, 8)).show(ui, |ui| {
-                    ui.set_max_width((stage.width() * 0.8).max(120.0));
-                    ui.label(RichText::new(text).font(FontId::proportional(22.0)).color(LIGHT_CAD.text));
-                });
+                ui.set_max_width((stage.width() * 0.8).max(120.0));
+                let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(16, 8));
+                if !text.is_empty() {
+                    frame.show(ui, |ui| {
+                        ui.label(RichText::new(text).font(FontId::proportional(22.0)).color(LIGHT_CAD.text));
+                    });
+                }
+                if let Some(ask) = ask {
+                    frame.show(ui, |ui| ask_ui(ui, play, &ask, &ok));
+                }
             });
+    }
+}
+
+/// 一個問題與填答案的欄位；按 Enter 或「確定」送出。
+fn ask_ui(ui: &mut egui::Ui, play: &mut Play, ask: &Ask, ok: &str) {
+    let fresh = play.answer.as_ref().is_none_or(|(id, _)| *id != ask.id);
+    if fresh {
+        play.answer = Some((ask.id, String::new()));
+    }
+    let Some((_, typed)) = &mut play.answer else { return };
+    ui.label(RichText::new(&ask.text).font(FontId::proportional(16.0)).color(LIGHT_CAD.text));
+    let sent = ui.horizontal(|ui| {
+        let field = egui::TextEdit::singleline(typed).id(egui::Id::unique("blocks_answer")).desired_width(180.0);
+        let resp = ui.add(field);
+        if ask.number {
+            disable_ime_while_focused(ui, &resp);
+        }
+        if fresh {
+            focus_field(ui.ctx(), &resp, 0, false);
+        }
+        let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        ui.button(ok).clicked() || entered
+    });
+    if sent.inner {
+        let value = if ask.number { normalize_ime_digits(typed) } else { typed.clone() };
+        play.events.push(Event::Answer { id: ask.id, value });
     }
 }
 

@@ -27,6 +27,8 @@ pub(crate) struct Play {
     pub(crate) dragging: Option<Vec<String>>,
     /// 用到物理積木時才有。
     pub(crate) physics: Option<PlayPhysics>,
+    /// 正在回答的問題與打到一半的字。
+    pub(crate) answer: Option<(u64, String)>,
     clickable: HashSet<String>,
     lit: HashMap<String, f64>,
     last: Option<f64>,
@@ -43,6 +45,7 @@ impl Play {
             look: Rc::default(),
             dragging: None,
             physics: None,
+            answer: None,
             clickable,
             lit: HashMap::new(),
             last: None,

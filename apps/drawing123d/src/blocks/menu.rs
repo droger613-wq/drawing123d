@@ -4,7 +4,7 @@ use super::layout::{FONT, Layout};
 use super::text::Words;
 use super::{BlocksCtx, FieldAt, Typing, edit};
 use eframe::egui::{self, Area, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Ui, vec2};
-use logic_ast::{FieldDef, FieldKind, Shape, def};
+use logic_ast::{FieldDef, FieldKind, Shape};
 use ui_kit::{LIGHT_CAD, disable_ime_while_focused, focus_field};
 
 enum Chosen {
@@ -15,7 +15,7 @@ enum Chosen {
 
 impl BlocksCtx<'_> {
     fn field_def(&self, at: &FieldAt) -> Option<&'static FieldDef> {
-        def(&self.core.model.ws.find(&at.block)?.kind)?.fields.iter().find(|f| f.name == at.field)
+        self.core.model.ws.find(&at.block)?.def()?.fields.iter().find(|f| f.name == at.field)
     }
 
     pub(super) fn open_field(&mut self, at: FieldAt, rect: Rect) {
@@ -41,7 +41,7 @@ impl BlocksCtx<'_> {
             self.state.typing = None;
             return;
         };
-        let is_number = match self.core.model.ws.find(&t.at.block).and_then(|b| def(&b.kind)) {
+        let is_number = match self.core.model.ws.find(&t.at.block).and_then(|b| b.def()) {
             Some(d) => d.fields.iter().any(|f| f.name == t.at.field && matches!(f.kind, FieldKind::Number { .. })),
             None => false,
         };
@@ -149,7 +149,7 @@ impl BlocksCtx<'_> {
         if let Some(b) = ws.find_mut(&at.block) {
             edit::set_choice(b, &at.field, value, &self.core.model.look);
         }
-        if at.field == "PROPERTY" {
+        if edit::reshapes(ws.find(&at.block), &at.field) {
             ws.fit_inputs(&at.block);
         }
         self.set(ws);

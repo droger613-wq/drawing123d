@@ -200,6 +200,88 @@ const functions = workspace(
 );
 functions.variables.push(N);
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions })) {
+const op = (type, id, fields, inputs, extraState) => v({ ...block(type, id, fields, inputs), ...(extraState && { extraState }) });
+const listOf = (id, ...items) =>
+  op('lists_create_with', id, null, Object.fromEntries(items.map((x, i) => [`ADD${i}`, x])), { itemCount: items.length });
+const spaced = (id, parts) => {
+  const all = parts.flatMap((p, i) => (i ? [text(' ', `${id}_${i}`), p] : [p]));
+  return op('text_join', id, null, Object.fromEntries(all.map((g, i) => [`ADD${i}`, g])), { itemCount: all.length });
+};
+const at1 = (value) => `<mutation ${value}></mutation>`;
+const L = (id) => get(id, 'var1');
+const set = (id, name, VALUE) => block('variables_set', id, { VAR: { id: name } }, { VALUE });
+const item = (id, MODE, WHERE, VALUE, AT) => ({
+  ...block('lists_getIndex', id, { MODE, WHERE }, { VALUE, ...(AT && { AT }) }), ...(MODE === 'REMOVE' && { extraState: { isStatement: true } }),
+});
+const onList = (id, OP, LIST) => op('math_on_list', id, { OP }, { LIST }, at1(`op="${OP}"`));
+
+const lists = workspace(at(0, chain(
+  block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+  set('s1', 'var1', listOf('l1', text('A', 't1'), text('b', 't2'), n(9, 'n1'))),
+  item('s2', 'REMOVE', 'FROM_START', L('g1'), n(1, 'n2')),
+  block('lists_setIndex', 's3', { MODE: 'INSERT', WHERE: 'LAST' }, { LIST: L('g2'), TO: text('A', 't3') }),
+  set('s4', 'num', op('lists_create_empty', 'l2')),
+  block('controls_forEach', 's5', { VAR: { id: 'x' } }, {
+    LIST: listOf('l3', n(3, 'n3'), n(12, 'n4'), n(9, 'n5')),
+    DO: v(block('lists_setIndex', 's6', { MODE: 'SET', WHERE: 'FROM_START' }, {
+      LIST: get('g3', 'num'),
+      AT: op('math_arithmetic', 'm1', { OP: 'ADD' }, { A: op('lists_length', 'l4', null, { VALUE: get('g4', 'num') }), B: n(1, 'n6') }),
+      TO: get('g5', 'x'),
+    })),
+  }),
+  block('controls_repeat', 's7', { TIMES: 2 }, { DO: v(block('math_change', 's8', { VAR: { id: 'y' } }, { DELTA: n(1, 'n7') })) }),
+  set('s9', 'z', op('text_prompt_ext', 'a1', { TYPE: 'NUMBER' }, { TEXT: text('幾號？', 't4') }, at1('type="NUMBER"'))),
+  block('text_print', 's10', null, { TEXT: spaced('j1', [
+    L('g6'),
+    op('lists_length', 'l5', null, { VALUE: text('四個字喔', 't5') }),
+    op('lists_indexOf', 'l6', { END: 'FIRST' }, { VALUE: L('g7'), FIND: text('b', 't6') }),
+    get('g8', 'y'),
+    op('lists_sort', 'l7', { TYPE: 'NUMERIC', DIRECTION: '-1' }, { LIST: get('g9', 'num') }),
+    op('math_arithmetic', 'm2', { OP: 'MINUS' }, { A: onList('m3', 'AVERAGE', get('g10', 'num')), B: n(3, 'n8') }),
+    onList('m4', 'SUM', op('lists_repeat', 'l8', null, { ITEM: n(0, 'n9'), NUM: n(5, 'n10') })),
+    op('lists_split', 'l9', { MODE: 'JOIN' }, { INPUT: op('lists_reverse', 'l10', null, {
+      LIST: op('lists_sort', 'l11', { TYPE: 'NUMERIC', DIRECTION: '1' }, { LIST: get('g11', 'num') }),
+    }), DELIM: text('+', 't7') }, { mode: 'JOIN' }),
+    op('lists_split', 'l12', { MODE: 'JOIN' }, {
+      INPUT: op('lists_split', 'l13', { MODE: 'SPLIT' }, { INPUT: text('x-y', 't8'), DELIM: text('-', 't9') }, { mode: 'SPLIT' }), DELIM: text(' ', 't10'),
+    }, { mode: 'JOIN' }),
+    op('lists_getSublist', 'l14', { WHERE1: 'FROM_END', WHERE2: 'LAST' }, { LIST: get('g12', 'num'), AT1: n(1, 'n11') }),
+    onList('m5', 'MODE', listOf('l15', n(9, 'n12'), n(1, 'n13'), n(9, 'n14'))),
+    op('lists_isEmpty', 'l16', null, { VALUE: op('logic_null', 'l17') }),
+    v(item('l18', 'GET', 'FIRST', listOf('l19', get('g13', 'z')))),
+  ]) }),
+)));
+lists.variables.push(...['num', 'x', 'y', 'z'].map((id) => ({ name: id, id })));
+
+const T = (id) => get(id, 'var1');
+const texts = workspace(
+  at(0, chain(
+    block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+    block('variables_set_dynamic', 's1', { VAR: { id: 'var1' } }, { VALUE: text('hello', 't1') }),
+    block('text_append', 's2', { VAR: { id: 'var1' } }, { TEXT: text(' world!', 't2') }),
+    block('d123_show_text', 's3', null, { TEXT: spaced('j1', [
+      op('text_changeCase', 'c1', { CASE: 'TITLECASE' }, { TEXT: T('g1') }),
+      op('text_length', 'c2', null, { VALUE: v(block('variables_get_dynamic', 'g2', { VAR: { id: 'var1' } })) }),
+      op('text_isEmpty', 'c3', null, { VALUE: T('g3') }),
+      op('text_indexOf', 'c4', { END: 'FIRST' }, { VALUE: T('g4'), FIND: text('o', 't3') }),
+      op('text_indexOf', 'c5', { END: 'LAST' }, { VALUE: T('g5'), FIND: text('o', 't4') }),
+      op('text_changeCase', 'c6', { CASE: 'UPPERCASE' }, { TEXT: op('text_charAt', 'c7', { WHERE: 'FIRST' }, { VALUE: T('g6') }, at1('at="false"')) }),
+      op('text_getSubstring', 'c8', { WHERE1: 'FROM_START', WHERE2: 'FROM_START' }, { STRING: T('g7'), AT1: n(4, 'n1'), AT2: n(5, 'n2') }, at1('at1="true" at2="true"')),
+      op('text_changeCase', 'c9', { CASE: 'UPPERCASE' }, {
+        TEXT: op('text_getSubstring', 'c10', { WHERE1: 'FIRST', WHERE2: 'FROM_END' }, { STRING: T('g8'), AT2: n(8, 'n3') }, at1('at1="false" at2="true"')),
+      }),
+      op('text_trim', 'c11', { MODE: 'BOTH' }, { TEXT: text('  hi ', 't5') }),
+      op('text_count', 'c12', null, { SUB: text('l', 't6'), TEXT: T('g9') }),
+      op('text_replace', 'c13', null, { FROM: text('l', 't7'), TO: text('x', 't8'), TEXT: text('Hello', 't9') }),
+      op('text_reverse', 'c14', null, { TEXT: text('abc', 't10') }),
+    ]) }),
+  )),
+  at(500, chain(
+    block('d123_on_key', 'e2', { KEY: 'A', AGAIN: 'ignore' }),
+    block('variables_set', 's4', { VAR: { id: 'var1' } }, { VALUE: op('text_prompt', 'a1', { TYPE: 'TEXT', TEXT: '你是誰？' }, null, at1('type="TEXT"')) }),
+  )),
+);
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }

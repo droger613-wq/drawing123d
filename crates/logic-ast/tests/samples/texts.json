@@ -1,0 +1,560 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "variables_set_dynamic",
+      "id": "s1",
+      "fields": {
+       "VAR": {
+        "id": "var1"
+       }
+      },
+      "inputs": {
+       "VALUE": {
+        "block": {
+         "type": "text",
+         "id": "t1",
+         "fields": {
+          "TEXT": "hello"
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "text_append",
+        "id": "s2",
+        "fields": {
+         "VAR": {
+          "id": "var1"
+         }
+        },
+        "inputs": {
+         "TEXT": {
+          "block": {
+           "type": "text",
+           "id": "t2",
+           "fields": {
+            "TEXT": " world!"
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "d123_show_text",
+          "id": "s3",
+          "inputs": {
+           "TEXT": {
+            "block": {
+             "type": "text_join",
+             "id": "j1",
+             "extraState": {
+              "itemCount": 23
+             },
+             "inputs": {
+              "ADD0": {
+               "block": {
+                "type": "text_changeCase",
+                "id": "c1",
+                "fields": {
+                 "CASE": "TITLECASE"
+                },
+                "inputs": {
+                 "TEXT": {
+                  "block": {
+                   "type": "variables_get",
+                   "id": "g1",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD1": {
+               "block": {
+                "type": "text",
+                "id": "j1_1",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD2": {
+               "block": {
+                "type": "text_length",
+                "id": "c2",
+                "inputs": {
+                 "VALUE": {
+                  "block": {
+                   "type": "variables_get_dynamic",
+                   "id": "g2",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD3": {
+               "block": {
+                "type": "text",
+                "id": "j1_2",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD4": {
+               "block": {
+                "type": "text_isEmpty",
+                "id": "c3",
+                "inputs": {
+                 "VALUE": {
+                  "block": {
+                   "type": "variables_get",
+                   "id": "g3",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD5": {
+               "block": {
+                "type": "text",
+                "id": "j1_3",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD6": {
+               "block": {
+                "type": "text_indexOf",
+                "id": "c4",
+                "fields": {
+                 "END": "FIRST"
+                },
+                "inputs": {
+                 "VALUE": {
+                  "block": {
+                   "type": "variables_get",
+                   "id": "g4",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 },
+                 "FIND": {
+                  "block": {
+                   "type": "text",
+                   "id": "t3",
+                   "fields": {
+                    "TEXT": "o"
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD7": {
+               "block": {
+                "type": "text",
+                "id": "j1_4",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD8": {
+               "block": {
+                "type": "text_indexOf",
+                "id": "c5",
+                "fields": {
+                 "END": "LAST"
+                },
+                "inputs": {
+                 "VALUE": {
+                  "block": {
+                   "type": "variables_get",
+                   "id": "g5",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 },
+                 "FIND": {
+                  "block": {
+                   "type": "text",
+                   "id": "t4",
+                   "fields": {
+                    "TEXT": "o"
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD9": {
+               "block": {
+                "type": "text",
+                "id": "j1_5",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD10": {
+               "block": {
+                "type": "text_changeCase",
+                "id": "c6",
+                "fields": {
+                 "CASE": "UPPERCASE"
+                },
+                "inputs": {
+                 "TEXT": {
+                  "block": {
+                   "type": "text_charAt",
+                   "id": "c7",
+                   "extraState": "<mutation at=\"false\"></mutation>",
+                   "fields": {
+                    "WHERE": "FIRST"
+                   },
+                   "inputs": {
+                    "VALUE": {
+                     "block": {
+                      "type": "variables_get",
+                      "id": "g6",
+                      "fields": {
+                       "VAR": {
+                        "id": "var1"
+                       }
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD11": {
+               "block": {
+                "type": "text",
+                "id": "j1_6",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD12": {
+               "block": {
+                "type": "text_getSubstring",
+                "id": "c8",
+                "extraState": "<mutation at1=\"true\" at2=\"true\"></mutation>",
+                "fields": {
+                 "WHERE1": "FROM_START",
+                 "WHERE2": "FROM_START"
+                },
+                "inputs": {
+                 "STRING": {
+                  "block": {
+                   "type": "variables_get",
+                   "id": "g7",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 },
+                 "AT1": {
+                  "block": {
+                   "type": "math_number",
+                   "id": "n1",
+                   "fields": {
+                    "NUM": 4
+                   }
+                  }
+                 },
+                 "AT2": {
+                  "block": {
+                   "type": "math_number",
+                   "id": "n2",
+                   "fields": {
+                    "NUM": 5
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD13": {
+               "block": {
+                "type": "text",
+                "id": "j1_7",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD14": {
+               "block": {
+                "type": "text_changeCase",
+                "id": "c9",
+                "fields": {
+                 "CASE": "UPPERCASE"
+                },
+                "inputs": {
+                 "TEXT": {
+                  "block": {
+                   "type": "text_getSubstring",
+                   "id": "c10",
+                   "extraState": "<mutation at1=\"false\" at2=\"true\"></mutation>",
+                   "fields": {
+                    "WHERE1": "FIRST",
+                    "WHERE2": "FROM_END"
+                   },
+                   "inputs": {
+                    "STRING": {
+                     "block": {
+                      "type": "variables_get",
+                      "id": "g8",
+                      "fields": {
+                       "VAR": {
+                        "id": "var1"
+                       }
+                      }
+                     }
+                    },
+                    "AT2": {
+                     "block": {
+                      "type": "math_number",
+                      "id": "n3",
+                      "fields": {
+                       "NUM": 8
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD15": {
+               "block": {
+                "type": "text",
+                "id": "j1_8",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD16": {
+               "block": {
+                "type": "text_trim",
+                "id": "c11",
+                "fields": {
+                 "MODE": "BOTH"
+                },
+                "inputs": {
+                 "TEXT": {
+                  "block": {
+                   "type": "text",
+                   "id": "t5",
+                   "fields": {
+                    "TEXT": "  hi "
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD17": {
+               "block": {
+                "type": "text",
+                "id": "j1_9",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD18": {
+               "block": {
+                "type": "text_count",
+                "id": "c12",
+                "inputs": {
+                 "SUB": {
+                  "block": {
+                   "type": "text",
+                   "id": "t6",
+                   "fields": {
+                    "TEXT": "l"
+                   }
+                  }
+                 },
+                 "TEXT": {
+                  "block": {
+                   "type": "variables_get",
+                   "id": "g9",
+                   "fields": {
+                    "VAR": {
+                     "id": "var1"
+                    }
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD19": {
+               "block": {
+                "type": "text",
+                "id": "j1_10",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD20": {
+               "block": {
+                "type": "text_replace",
+                "id": "c13",
+                "inputs": {
+                 "FROM": {
+                  "block": {
+                   "type": "text",
+                   "id": "t7",
+                   "fields": {
+                    "TEXT": "l"
+                   }
+                  }
+                 },
+                 "TO": {
+                  "block": {
+                   "type": "text",
+                   "id": "t8",
+                   "fields": {
+                    "TEXT": "x"
+                   }
+                  }
+                 },
+                 "TEXT": {
+                  "block": {
+                   "type": "text",
+                   "id": "t9",
+                   "fields": {
+                    "TEXT": "Hello"
+                   }
+                  }
+                 }
+                }
+               }
+              },
+              "ADD21": {
+               "block": {
+                "type": "text",
+                "id": "j1_11",
+                "fields": {
+                 "TEXT": " "
+                }
+               }
+              },
+              "ADD22": {
+               "block": {
+                "type": "text_reverse",
+                "id": "c14",
+                "inputs": {
+                 "TEXT": {
+                  "block": {
+                   "type": "text",
+                   "id": "t10",
+                   "fields": {
+                    "TEXT": "abc"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_key",
+    "id": "e2",
+    "x": 40,
+    "y": 500,
+    "fields": {
+     "KEY": "A",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "variables_set",
+      "id": "s4",
+      "fields": {
+       "VAR": {
+        "id": "var1"
+       }
+      },
+      "inputs": {
+       "VALUE": {
+        "block": {
+         "type": "text_prompt",
+         "id": "a1",
+         "extraState": "<mutation type=\"TEXT\"></mutation>",
+         "fields": {
+          "TYPE": "TEXT",
+          "TEXT": "你是誰？"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}

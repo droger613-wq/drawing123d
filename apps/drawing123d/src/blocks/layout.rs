@@ -3,7 +3,7 @@
 
 use super::text::{Token, Words};
 use eframe::egui::{Color32, Pos2, Rect, Vec2, pos2, vec2};
-use logic_ast::{Block, Category, FieldKind, InputKind, Place, Shape, Workspace, def, position};
+use logic_ast::{Block, Category, FieldKind, InputKind, Place, Shape, Workspace, position};
 
 pub(crate) const FONT: f32 = 13.0;
 const ROW: f32 = 32.0;
@@ -165,7 +165,7 @@ impl Maker<'_> {
         let mut kids = Layout::default();
         let mut node = Node {
             id: b.id.clone(),
-            category: def(&b.kind).map_or(Category::Hidden, |d| d.category),
+            category: b.def().map_or(Category::Hidden, |d| d.category),
             shape,
             shadow,
             literal: matches!(b.kind.as_str(), "math_number" | "text"),

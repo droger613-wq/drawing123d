@@ -28,7 +28,7 @@ impl BlocksCtx<'_> {
         for (n, i) in model.issues.iter().enumerate() {
             let what = self.tr(&format!("panel.blocks.issue.{}", i.kind.code()));
             let color = if i.kind.is_warning() { egui::Color32::from_rgb(180, 83, 9) } else { LIGHT_CAD.err_red };
-            let name = model.ws.find(&i.block).map(|b| self.tr(&format!("panel.blocks.name.{}", b.kind.to_lowercase())));
+            let name = model.ws.find(&i.block).map(|b| self.tr(&format!("panel.blocks.name.{}", b.label())));
             let name = name.filter(|_| i.kind != IssueKind::Unknown).unwrap_or_default();
             let text = if name.is_empty() { what } else { format!("{name}：{what}") };
             let row = ui.push_id(("issue", n), |ui| {
@@ -52,8 +52,7 @@ impl BlocksCtx<'_> {
             ui.label(RichText::new(self.tr("panel.blocks.none_selected")).color(LIGHT_CAD.muted).size(12.5));
             return;
         };
-        let key = if logic_ast::def(&b.kind).is_some() { b.kind.to_lowercase() } else { "d123_unknown".into() };
-        ui.label(RichText::new(self.tr(&format!("panel.blocks.help.{key}"))).size(12.5));
+        ui.label(RichText::new(self.tr(&format!("panel.blocks.help.{}", b.label()))).size(12.5));
         ui.horizontal_wrapped(|ui| {
             if ui.button(self.tr("panel.blocks.duplicate")).clicked() {
                 self.duplicate_selected(&ui.ctx().clone());
@@ -74,8 +73,8 @@ impl BlocksCtx<'_> {
         if b.kind == "controls_if" {
             self.branches_ui(ui, &b.id, b.branches());
         }
-        if b.kind == "text_join" {
-            self.items_ui(ui, &b.id, b.item_count());
+        if let Some(count) = b.item_count() {
+            self.items_ui(ui, &b.id, count, if b.kind == "text_join" { 2 } else { 1 });
         }
         if let Some(f) = model.ws.function(b) {
             self.params_ui(ui, &f);
@@ -106,13 +105,13 @@ impl BlocksCtx<'_> {
         }
     }
 
-    fn items_ui(&mut self, ui: &mut Ui, id: &str, count: usize) {
+    fn items_ui(&mut self, ui: &mut Ui, id: &str, count: usize, least: usize) {
         let mut next = count;
         ui.horizontal_wrapped(|ui| {
             if ui.add_enabled(count < 20, Button::new(self.tr("panel.blocks.add_item"))).clicked() {
                 next += 1;
             }
-            if ui.add_enabled(count > 2, Button::new(self.tr("panel.blocks.remove_item"))).clicked() {
+            if ui.add_enabled(count > least, Button::new(self.tr("panel.blocks.remove_item"))).clicked() {
                 next -= 1;
             }
         });

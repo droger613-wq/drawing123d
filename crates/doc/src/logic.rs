@@ -90,7 +90,7 @@ impl Doc {
         let blocks = ws.blocks().into_iter().filter(|b| !b.disabled());
         let mut out: Vec<String> = Vec::new();
         for b in blocks {
-            let fields = logic_ast::def(&b.kind).map(|d| d.fields.as_slice()).unwrap_or_default();
+            let fields = b.def().map(|d| d.fields.as_slice()).unwrap_or_default();
             for f in fields.iter().filter(|f| f.kind == *want) {
                 let id = b.text(&f.name);
                 if !out.iter().any(|x| x == id) {
@@ -123,7 +123,7 @@ fn node_setup(n: &InteractNode) -> Value {
 
 /// 積木會向物理問的事與會動的物件；沒用到物理是 `None`。`touching` 第二項空白是地面。
 fn physics_setup(ws: &Workspace) -> Option<Value> {
-    let is_physics = |b: &&&Block| logic_ast::def(&b.kind).is_some_and(|d| d.category == Category::Physics);
+    let is_physics = |b: &&&Block| b.def().is_some_and(|d| d.category == Category::Physics);
     let blocks = ws.blocks();
     let used: Vec<&Block> = blocks.iter().filter(|b| !b.disabled()).filter(is_physics).copied().collect();
     if used.is_empty() {

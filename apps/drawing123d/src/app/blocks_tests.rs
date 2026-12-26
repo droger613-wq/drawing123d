@@ -246,6 +246,25 @@ fn a_function_is_made_and_called() {
 }
 
 #[test]
+fn a_question_waits_for_the_answer() {
+    let mut u = Ui::new(vec2(1362.0, 872.0));
+    let ask = r#"{"type":"text_prompt","id":"q","fields":{"TYPE":"NUMBER","TEXT":"幾度？"}}"#;
+    let show = format!(r#"{{"type":"d123_show_text","id":"s","inputs":{{"TEXT":{{"block":{ask}}}}}}}"#);
+    let start = r#"{"type":"d123_on_start","id":"e","fields":{"AGAIN":"ignore"}"#;
+    let workspace = format!(r#"{{"blocks":{{"blocks":[{start},"next":{{"block":{show}}}}}]}}}}"#);
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+    u.steps(2);
+    u.press("試玩");
+    u.steps(2);
+    assert!(u.app().interact.play().unwrap().out.ask.as_ref().is_some_and(|a| a.number));
+    u.event(Event::Text("４２".into()));
+    u.key(Key::Enter);
+    u.steps(2);
+    let out = &u.app().interact.play().unwrap().out;
+    assert_eq!((out.text.as_str(), out.ask.is_none()), ("42", true));
+}
+
+#[test]
 fn an_object_is_picked_in_the_view() {
     let mut u = Ui::new(vec2(1362.0, 872.0));
     u.h.state_mut().session.selection.clear();

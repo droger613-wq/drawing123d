@@ -25,7 +25,7 @@ impl BlocksCtx<'_> {
         let (mut left, mut right) = (body.left(), body.right());
         self.state.palette = Rect::NOTHING;
         if self.state.show_palette {
-            left += if narrow { 152.0 } else { 250.0 };
+            left += if narrow { 180.0 } else { 250.0 };
             self.palette_ui(ui, Rect::from_min_max(body.min, pos2(left - 4.0, body.bottom())));
         }
         if self.state.show_side {
