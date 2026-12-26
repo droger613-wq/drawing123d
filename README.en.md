@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.43.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.44.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -219,6 +219,16 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Push/Pull (P)**: pull a closed sketch region directly, without leaving the sketch after drawing a rectangle.
 - **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
 - **Not done yet**: stage three of Architectural CAD mode has not started.
+
+## 0.44.0 The full set of blocks, physics, and Blockly import and export
+
+- **Physics blocks**: react when an object hits another object or the ground, push it, set its speed or gravity, and make it fixed or movable. Try it drops and collides objects live without changing the model.
+- **Live physics in exported HTML**: it runs in browsers on computers and phones, and can share one file with nodes, animations and blocks. Files with physics are about 1.8 MB larger.
+- **More blocks**: math, logic, text, lists, asking the user a question, and your own functions with parameters and return values.
+- **Import and export Blockly files**: Blockly file in the block editor reads JSON or older XML files from other Blockly apps, and exports blocks for another project or another Blockly app. Custom blocks from other apps are kept but cannot run.
+- **Faster, more accurate physics simulation**: boxes and balls no longer need a long preparation, and balls roll properly. Simulating again gives slightly different results than before; saved animations do not change.
+- **Current limits**: slowly rolling cylinders can get stuck; balls do not stop by themselves on flat ground; physics in the browser differs slightly from the desktop app.
+- **File compatibility**: 0.43.0 opens files with the new blocks, but shows them as unknown blocks, keeps them as they are and cannot run them.
 
 ## 0.43.0 Interaction blocks, and a fix for upside-down objects in interactive HTML
 

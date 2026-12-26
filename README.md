@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.43.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.44.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -219,6 +219,16 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.44.0 積木補齊，加上物理與 Blockly 匯入匯出
+
+- **物理積木**：碰到物件或地面時做什麼、推一下、設定速度和重力、固定或會動；按「試玩」就會現場掉落、碰撞，不改模型。
+- **匯出 HTML 也有即時物理**：在電腦或手機的瀏覽器現場執行，也能和節點、動畫、積木放在同一個檔案。含物理的檔案多約 1.8 MB。
+- **更多積木**：數學、邏輯、文字、清單、問使用者問題，以及可以加參數和傳回值的自訂函式。
+- **匯入與匯出 Blockly 檔**：積木編輯器的「Blockly 檔」可以讀其他 Blockly 的 JSON 或舊的 XML 檔，也能匯出給另一個專案或其他 Blockly 用。別家自己的積木會保留，但不能執行。
+- **物理模擬更快、更準**：方塊和球不用再長時間準備，球會正常滾動。重新模擬的結果會和以前略有不同，已存的動畫不變。
+- **目前的限制**：圓柱慢慢滾時可能卡住；圓球在平地上不會自己停；瀏覽器裡的物理和桌面版會有小差異。
+- **檔案相容**：0.43.0 打得開含新積木的檔案，但會顯示成不認識的積木，原樣保留、不能執行。
 
 ## 0.43.0 互動積木，並修正互動 HTML 上下顛倒
 
