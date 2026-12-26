@@ -188,10 +188,10 @@ fn joined_parts_can_be_added_and_removed() {
     ws.place(vec![join], &Place::Free { x: 0.0, y: 0.0 }).unwrap();
     ws.set_items(&own, 3);
     let b = ws.find(&own).unwrap();
-    assert_eq!((b.item_count(), b.input("ADD2")[0].kind.as_str()), (3, "text"));
+    assert_eq!((b.item_count(), b.input("ADD2")[0].kind.as_str()), (Some(3), "text"));
     ws.place(vec![number], &into(&own, "ADD2")).unwrap();
     ws.set_items(&own, 2);
-    assert_eq!((ws.find(&own).unwrap().item_count(), ws.stacks.len()), (2, 2));
+    assert_eq!((ws.find(&own).unwrap().item_count(), ws.stacks.len()), (Some(2), 2));
     assert_eq!(Workspace::from_json(&ws.to_json()).unwrap().stacks, ws.stacks);
 }
 

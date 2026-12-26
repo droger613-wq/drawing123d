@@ -93,7 +93,8 @@ fn every_block_has_words_with_all_its_parts() {
             let key = format!("panel.blocks.{part}.{name}");
             assert_ne!(i18n.t(&key), key);
         }
-        let text = i18n.t(&format!("panel.blocks.msg.{name}"));
+        let key = format!("panel.blocks.msg.{name}");
+        let text = i18n.t(&key);
         // 只有一個選項的欄位不用顯示
         let fields = d.fields.iter().filter(|f| !matches!(&f.kind, FieldKind::Choice(o) if o.len() == 1));
         for part in fields.map(|f| &f.name).chain(d.inputs.iter().map(|i| &i.name)) {
