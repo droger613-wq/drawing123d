@@ -291,6 +291,9 @@ Setting a node never moves the model.
   search that finds nothing gives 0. Where Blockly stores `extraState`
   (e.g. `{"isStatement": true}` for `lists_getIndex` with `MODE: REMOVE`),
   include it, or Blockly itself cannot open the file.
+  `d123_paint` (`OBJ`, input `COLOR`) takes the standard color blocks
+  (`colour_picker` with `COLOUR: "#rrggbb"`, `colour_rgb`, `colour_blend`,
+  `colour_random`) or a variable holding a color.
 - `export <file> --out a.html` includes the nodes: the viewer lets people
   drag the objects by mouse or touch, with the same limits and attachments.
   `--include interact` leaves the animation out, `--include animation`

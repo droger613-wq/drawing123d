@@ -4,7 +4,9 @@ use super::layout::{FONT, Layout};
 use super::text::Words;
 use super::{BlocksCtx, FieldAt, Typing, edit};
 use eframe::egui::{self, Area, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Ui, vec2};
+use geom::material::normalize_hex;
 use logic_ast::{FieldDef, FieldKind, Shape};
+use ui_kit::material_ui::palette_swatches;
 use ui_kit::{LIGHT_CAD, disable_ime_while_focused, focus_field};
 
 enum Chosen {
@@ -112,6 +114,9 @@ impl BlocksCtx<'_> {
                     if f.kind == FieldKind::Variable && ui.button(self.tr("panel.blocks.var_add")).clicked() {
                         chosen = Some(Chosen::NewVariable);
                     }
+                    if matches!(f.kind, FieldKind::Color(_)) {
+                        chosen = self.color_ui(ui, now, just).map(Chosen::Value);
+                    }
                     if options.is_empty() {
                         self.no_options(ui, f);
                     }
@@ -153,6 +158,23 @@ impl BlocksCtx<'_> {
             ws.fit_inputs(&at.block);
         }
         self.set(ws);
+    }
+
+    /// 挑一個常用顏色，或自己填色碼。
+    fn color_ui(&self, ui: &mut Ui, now: &str, just: bool) -> Option<String> {
+        ui.set_max_width(200.0);
+        let picked = palette_swatches(ui, now);
+        let id = egui::Id::unique("blocks_color");
+        let mut text = ui.data(|d| d.get_temp::<String>(id)).filter(|_| !just).unwrap_or_else(|| now.to_owned());
+        let typed = ui.horizontal(|ui| {
+            ui.label(RichText::new(self.tr("panel.inspector.hex")).color(LIGHT_CAD.muted).size(12.0));
+            let resp = ui.add_sized([80.0, 22.0], egui::TextEdit::singleline(&mut text));
+            disable_ime_while_focused(ui, &resp);
+            resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+        });
+        let out = picked.or_else(|| normalize_hex(&text).filter(|_| typed.inner));
+        ui.data_mut(|d| d.insert_temp(id, text));
+        out
     }
 
     fn no_options(&self, ui: &mut Ui, f: &FieldDef) {

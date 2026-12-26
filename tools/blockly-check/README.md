@@ -1,6 +1,6 @@
 # 互動積木與真 Blockly 的對照
 
-確認 `crates/logic-ast` 的積木和 Blockly 13.5.1 互相讀得懂。只在開發時使用，不會放進程式。
+確認 `crates/logic-ast` 的積木和 Blockly 13.5.1 互相讀得懂。顏色積木從 Blockly 11 起移到 `@blockly/field-colour`，這裡一起核對；匯出的積木定義會在沒裝套件時補上它們。只在開發時使用，不會放進程式。
 
 ```sh
 npm ci

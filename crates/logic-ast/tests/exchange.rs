@@ -23,6 +23,7 @@ fn old_xml_files_hold_the_same_blocks() {
         (include_str!("samples/functions.xml"), include_str!("samples/functions.json")),
         (include_str!("samples/lists.xml"), include_str!("samples/lists.json")),
         (include_str!("samples/texts.xml"), include_str!("samples/texts.json")),
+        (include_str!("samples/colors.xml"), include_str!("samples/colors.json")),
         (include_str!("samples/legacy.xml"), include_str!("samples/legacy.json")),
     ];
     // 變數的先後不影響內容
@@ -155,8 +156,10 @@ fn definitions_match_the_file_tested_in_blockly() {
         let parts = d.fields.iter().map(|f| &f.name).chain(d.inputs.iter().map(|i| &i.name));
         parts.fold(name.to_owned(), |text, part| format!("{text} {{{part}}}"))
     };
-    let list = |text: &str| {
-        value(text.trim_end().strip_prefix("Blockly.defineBlocksWithJsonArray(").and_then(|t| t.strip_suffix(");")).unwrap())
+    // 自己的積木，以及沒裝套件時才補上的顏色積木
+    let list = |text: &str| -> Vec<Value> {
+        let parts = text.split("Blockly.defineBlocksWithJsonArray(").skip(1);
+        parts.map(|t| value(&t[..=t.rfind("\n]").unwrap() + 1])).collect()
     };
     assert_eq!(list(&definitions(&tr)), list(include_str!("samples/definitions.js")));
 }

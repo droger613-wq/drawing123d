@@ -1,6 +1,6 @@
 //! 給別的 Blockly 用的積木定義。沒有這些定義時，Blockly 會拒絕開啟含有我們積木的檔案。
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// 選項在語系檔裡的名稱。
 pub fn option_key(label: &str) -> String {
@@ -12,9 +12,17 @@ pub fn option_key(label: &str) -> String {
 pub fn definitions(tr: &dyn Fn(&str) -> String) -> String {
     let text = include_str!("../assets/blocks.json");
     let list: Vec<Value> = serde_json::from_str(text).expect("內建的積木定義");
-    let own = list.into_iter().filter(|b| b["d123"]["builtin"] != Value::Bool(true));
-    let blocks: Vec<String> = own.map(|b| written(b, tr).to_string()).collect();
-    format!("Blockly.defineBlocksWithJsonArray([\n{}\n]);\n", blocks.join(",\n"))
+    let part = |wanted: &dyn Fn(&Value) -> bool| {
+        let blocks: Vec<String> = list.iter().filter(|b| wanted(b)).map(|b| written(b.clone(), tr).to_string()).collect();
+        blocks.join(",\n")
+    };
+    let own = part(&|b| b["d123"]["builtin"] != Value::Bool(true));
+    // 顏色積木從 Blockly 11 起要另外裝套件；沒裝時也要打得開
+    let plugin = part(&|b| b["d123"]["plugin"] == Value::Bool(true));
+    format!(
+        "Blockly.defineBlocksWithJsonArray([\n{own}\n]);\n\
+         Blockly.defineBlocksWithJsonArray([\n{plugin}\n].filter((b) => !Blockly.Blocks[b.type]));\n"
+    )
 }
 
 fn written(mut b: Value, tr: &dyn Fn(&str) -> String) -> Value {
@@ -29,6 +37,10 @@ fn written(mut b: Value, tr: &dyn Fn(&str) -> String) -> Value {
             if label.starts_with("%{") {
                 o[0] = tr(&format!("opt.{}", option_key(&label))).into();
             }
+        }
+        if a["type"] == "field_colour" {
+            // 選顏色的欄位在套件裡，改用打字的
+            a = json!({ "type": "field_input", "name": part, "text": a["colour"] });
         }
         if let Some(m) = a.as_object_mut() {
             m.remove("d123");

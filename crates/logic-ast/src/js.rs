@@ -122,6 +122,7 @@ fn call(b: &Block) -> String {
         "d123_stop_clip" => "run.stopClip()".into(),
         "d123_show" => format!("run.show({}, {})", f("OBJ"), !on("SHOW", "off")),
         "d123_set_color" => format!("run.setColor({}, {})", f("OBJ"), f("COLOR")),
+        "d123_paint" => format!("run.paint({}, {})", f("OBJ"), data::color(b, "COLOR")),
         "d123_set_drag" => format!("run.setDrag({}, {})", f("OBJ"), !on("DRAG", "off")),
         "d123_show_text" => format!("run.showText({})", value(b, "TEXT", "\"\"").0),
         "d123_go_home" => "yield* run.goHome()".into(),

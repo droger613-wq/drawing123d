@@ -9,6 +9,7 @@
     "test": "node check.mjs"
   },
   "devDependencies": {
+    "@blockly/field-colour": "13.5.1",
     "blockly": "13.5.1"
   }
 }

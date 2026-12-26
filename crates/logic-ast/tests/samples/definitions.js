@@ -20,6 +20,7 @@ Blockly.defineBlocksWithJsonArray([
 {"args0":[{"name":"MSG","text":"","type":"field_input"}],"colour":265,"inputsInline":true,"message0":"d123_broadcast %1","nextStatement":null,"previousStatement":null,"tooltip":"help.d123_broadcast","type":"d123_broadcast"},
 {"args0":[{"name":"NODE","text":"","type":"field_input"},{"name":"AXIS","options":[["opt.axis_tx","tx"],["opt.axis_ty","ty"],["opt.axis_tz","tz"],["opt.axis_rx","rx"],["opt.axis_ry","ry"],["opt.axis_rz","rz"]],"type":"field_dropdown"}],"colour":330,"inputsInline":true,"message0":"d123_node_value %1 %2","output":"Number","tooltip":"help.d123_node_value","type":"d123_node_value"},
 {"args0":[{"check":"Number","name":"A","type":"input_value"},{"check":"Number","name":"B","type":"input_value"},{"name":"OP","options":[["opt.pick_max","MAX"],["opt.pick_min","MIN"]],"type":"field_dropdown"}],"colour":330,"inputsInline":true,"message0":"d123_min_max %3 %1 %2","output":"Number","tooltip":"help.d123_min_max","type":"d123_min_max"},
+{"args0":[{"name":"OBJ","text":"","type":"field_input"},{"check":"Colour","name":"COLOR","type":"input_value"}],"colour":20,"inputsInline":true,"message0":"d123_paint %1 %2","nextStatement":null,"previousStatement":null,"tooltip":"help.d123_paint","type":"d123_paint"},
 {"args0":[],"colour":0,"inputsInline":true,"message0":"d123_unknown","nextStatement":null,"previousStatement":null,"tooltip":"help.d123_unknown","type":"d123_unknown"},
 {"args0":[],"colour":0,"inputsInline":true,"message0":"d123_unknown_value","output":null,"tooltip":"help.d123_unknown_value","type":"d123_unknown_value"},
 {"args0":[{"name":"OBJ","text":"","type":"field_input"},{"name":"OTHER","text":"","type":"field_input"},{"name":"AGAIN","options":[["opt.again_ignore","ignore"],["opt.again_restart","restart"]],"type":"field_dropdown"}],"colour":145,"inputsInline":true,"message0":"d123_on_hit %1 %2 %3","nextStatement":null,"tooltip":"help.d123_on_hit","type":"d123_on_hit"},
@@ -34,3 +35,9 @@ Blockly.defineBlocksWithJsonArray([
 {"args0":[{"name":"OBJ","text":"","type":"field_input"},{"name":"OTHER","text":"","type":"field_input"}],"colour":145,"inputsInline":true,"message0":"d123_touching %1 %2","output":"Boolean","tooltip":"help.d123_touching","type":"d123_touching"},
 {"args0":[{"name":"OBJ","text":"","type":"field_input"}],"colour":145,"inputsInline":true,"message0":"d123_touching_ground %1","output":"Boolean","tooltip":"help.d123_touching_ground","type":"d123_touching_ground"}
 ]);
+Blockly.defineBlocksWithJsonArray([
+{"args0":[{"name":"COLOUR","text":"#ff0000","type":"field_input"}],"colour":20,"inputsInline":true,"message0":"colour_picker %1","output":"Colour","tooltip":"help.colour_picker","type":"colour_picker"},
+{"args0":[],"colour":20,"inputsInline":true,"message0":"colour_random","output":"Colour","tooltip":"help.colour_random","type":"colour_random"},
+{"args0":[{"check":"Number","name":"RED","type":"input_value"},{"check":"Number","name":"GREEN","type":"input_value"},{"check":"Number","name":"BLUE","type":"input_value"}],"colour":20,"inputsInline":true,"message0":"colour_rgb %1 %2 %3","output":"Colour","tooltip":"help.colour_rgb","type":"colour_rgb"},
+{"args0":[{"check":"Colour","name":"COLOUR1","type":"input_value"},{"check":"Colour","name":"COLOUR2","type":"input_value"},{"check":"Number","name":"RATIO","type":"input_value"}],"colour":20,"inputsInline":true,"message0":"colour_blend %1 %2 %3","output":"Colour","tooltip":"help.colour_blend","type":"colour_blend"}
+].filter((b) => !Blockly.Blocks[b.type]));

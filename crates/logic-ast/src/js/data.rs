@@ -1,4 +1,4 @@
-//! 文字與清單的積木。實際的運算在 `runtime.js`，這裡只把選項與輸入照順序傳進去。
+//! 文字、清單與顏色的積木。實際的運算在 `runtime.js`，這裡只把選項與輸入照順序傳進去。
 
 use super::{field, number, value};
 use crate::Block;
@@ -16,6 +16,11 @@ fn list(b: &Block, name: &str) -> String {
     value(b, name, "[]").0
 }
 
+/// 沒接東西時是黑色，和 Blockly 相同。
+pub(super) fn color(b: &Block, name: &str) -> String {
+    value(b, name, "\"#000000\"").0
+}
+
 pub(super) fn item(b: &Block) -> String {
     format!("run.listAt({}, {}, {}, {})", list(b, "VALUE"), field(b, "MODE"), field(b, "WHERE"), at(b, "AT"))
 }
@@ -30,7 +35,7 @@ fn range(b: &Block) -> String {
     format!("{}, {}, {}, {}", field(b, "WHERE1"), at(b, "AT1"), field(b, "WHERE2"), at(b, "AT2"))
 }
 
-/// 算式與放進別的算式時需不需要括號；不是文字或清單的積木回 `None`。
+/// 算式與放進別的算式時需不需要括號；不是這幾類的積木回 `None`。
 pub(super) fn value_of(b: &Block) -> Option<(String, bool)> {
     let f = |name: &str| field(b, name);
     let t = |name: &str| text(b, name);
@@ -63,6 +68,13 @@ pub(super) fn value_of(b: &Block) -> Option<(String, bool)> {
         "lists_sort" => format!("run.listSort({}, {}, {})", l("LIST"), f("TYPE"), f("DIRECTION")),
         "lists_split" if b.text("MODE") == "JOIN" => format!("run.listJoin({}, {})", l("INPUT"), t("DELIM")),
         "lists_split" => format!("run.textSplit({}, {})", t("INPUT"), t("DELIM")),
+        "colour_picker" => f("COLOUR"),
+        "colour_random" => "run.colorRandom()".into(),
+        "colour_rgb" => format!("run.colorRgb({}, {}, {})", number(b, "RED"), number(b, "GREEN"), number(b, "BLUE")),
+        "colour_blend" => {
+            let ratio = value(b, "RATIO", "0.5").0;
+            format!("run.colorBlend({}, {}, {ratio})", color(b, "COLOUR1"), color(b, "COLOUR2"))
+        }
         "math_on_list" => format!("run.listMath({}, {})", f("OP"), l("LIST")),
         _ => return None,
     };

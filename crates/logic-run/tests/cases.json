@@ -3582,5 +3582,95 @@
     }
    }
   ]
+ },
+ {
+  "name": "顏色：調色、混合、超出範圍、不是顏色",
+  "setup": {
+   "code": [
+    "d123.variables({\"c\": \"c\"});",
+    "d123.on(\"start\", { block: \"e\", again: \"restart\" }, function* (run) { run.setVar(\"c\", run.colorRgb(100, 50, -5)); run.paint(\"a\", run.colorBlend(run.getVar(\"c\"), \"#3333FF\", 0.25)); run.paint(\"b\", run.colorBlend(\"#000000\", \"#ffffff\", 9)); run.showText(run.join(run.getVar(\"c\"), \" \", run.colorRgb(250, \"x\", 33.3), \" \", run.size(run.colorRandom()))); });",
+    "d123.on(\"key\", { block: \"k1\", again: \"restart\", key: \"A\" }, function* (run) { run.step(\"bad\"); run.paint(\"a\", 0); });",
+    "d123.on(\"key\", { block: \"k2\", again: \"restart\", key: \"B\" }, function* (run) { run.step(\"worse\"); run.colorBlend(\"red\", \"#ffffff\", 0.5); });"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "color": [
+      [
+       "a",
+       "#cc6c40"
+      ],
+      [
+       "b",
+       "#ffffff"
+      ]
+     ],
+     "text": "#ff7f00 #ff0055 7",
+     "errors": []
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "A"
+      }
+     ]
+    },
+    "want": {
+     "color": [
+      [
+       "a",
+       "#cc6c40"
+      ],
+      [
+       "b",
+       "#ffffff"
+      ]
+     ],
+     "text": "#ff7f00 #ff0055 7",
+     "errors": [
+      {
+       "block": "bad",
+       "message": "這不是顏色，要接顏色積木 (not a color)"
+      }
+     ]
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "B"
+      }
+     ]
+    },
+    "want": {
+     "color": [
+      [
+       "a",
+       "#cc6c40"
+      ],
+      [
+       "b",
+       "#ffffff"
+      ]
+     ],
+     "text": "#ff7f00 #ff0055 7",
+     "errors": [
+      {
+       "block": "worse",
+       "message": "這不是顏色，要接顏色積木 (not a color)"
+      }
+     ]
+    }
+   }
+  ]
  }
 ]
