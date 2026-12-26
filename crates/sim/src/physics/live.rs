@@ -31,8 +31,8 @@ pub enum Touch {
 }
 
 pub struct Live {
-    scene: Scene,
-    bodies: Vec<PhysBody>,
+    pub(super) scene: Scene,
+    pub(super) bodies: Vec<PhysBody>,
     /// 一開始的角色；放開或還原時用。
     first_kinds: Vec<PhysBodyKind>,
     index: HashMap<ColliderHandle, usize>,

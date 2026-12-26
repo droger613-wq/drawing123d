@@ -102,6 +102,11 @@ export class Linkage {
     });
   }
 
+  parentWorld(object, values) {
+    const { parent } = this.objects[object];
+    return parent == null ? IDENTITY : this.world(parent, values, new Map(), 0);
+  }
+
   world(object, values, memo, depth) {
     if (memo.has(object)) return memo.get(object);
     const { rest, parent } = this.objects[object];

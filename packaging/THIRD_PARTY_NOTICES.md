@@ -58,6 +58,10 @@ OCCT 的授權全文（`LICENSE_LGPL_21.txt`、`OCCT_LGPL_EXCEPTION.txt`）位�
 
 授權：MIT，Copyright 2010-2026 Three.js Authors。匯出的動畫 HTML 內嵌由 three.js（含 GLTFLoader、OrbitControls、RoomEnvironment）以 esbuild 0.28.2 打包的播放器，授權聲明保留在 `crates/geom/assets/glb_viewer.js` 檔尾，每個匯出的 HTML 也帶著這段聲明。原始碼與重建方式見 `tools/glb-viewer/README.md`。
 
+## rapier.js 0.21.0 與 fflate 0.8.3（離線 HTML 的即時物理）
+
+rapier.js（`@dimforge/rapier3d-deterministic-compat`）授權：Apache-2.0（全文見根目錄 `LICENSE`），Copyright Dimforge EURL。fflate 授權：MIT，Copyright (c) 2023 Arjun Barrett。只有含即時物理的匯出 HTML 會內嵌，授權聲明保留在 `crates/geom/assets/glb_physics.js` 檔尾。套件內嵌的引擎改成 gzip 壓縮後另外帶（`glb_physics.wasm.gz`），引擎內容未修改。原始專案：<https://github.com/dimforge/rapier.js>。
+
 ## SurfaceCraft（版本 e8293d0，部分原始碼經修改）
 
 授權：MIT OR Apache-2.0，本專案採 Apache-2.0（全文見根目錄 `LICENSE`）。Copyright (c) 2026 SurfaceCraft contributors。`crates/meshfit/src/section_cut.rs` 移植自其 `crates/geom/src/section.rs`，`crates/meshfit/src/section_fit/` 移植自其 `crates/sketch/src/chains/`，修改內容見各檔檔頭。原始專案：<https://github.com/d0pawlus/SurfaceCraft>。

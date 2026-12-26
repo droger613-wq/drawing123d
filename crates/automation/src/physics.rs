@@ -41,6 +41,7 @@ use std::sync::Arc;
 
 mod handoff;
 pub mod live;
+pub mod viewer;
 mod takeover;
 use handoff::{HandoffInfo, apply_handoff, posed_map};
 pub use takeover::Takeover;
@@ -599,10 +600,7 @@ fn kinematic_tracks(
     Ok(())
 }
 
-fn build_joints(
-    setup: &PhysicsSetup,
-    metas: &[BodyMeta],
-) -> Result<Vec<PhysJoint>, ApiError> {
+fn build_joints(setup: &PhysicsSetup, metas: &[BodyMeta]) -> Result<Vec<PhysJoint>, ApiError> {
     // 關節：目標換成第一個對應實體索引；限位／馬達換 SI。
     let first_index = |target: &AnimTarget| metas.iter().position(|m| &m.target == target);
     let mut joints: Vec<PhysJoint> = Vec::new();

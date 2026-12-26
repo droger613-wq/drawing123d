@@ -46,6 +46,7 @@ mod sketch_toolbar;
 mod anim_output_state;
 mod snap_state;
 mod material_state;
+mod physics_export;
 mod profile;
 mod state;
 mod tray_ui;

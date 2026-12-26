@@ -65,7 +65,7 @@ impl App {
                 AnimExit::Exec(cmd) => self.exec(cmd),
                 AnimExit::SetOk(msg) => self.set_ok(msg),
                 AnimExit::SetErr(msg) => self.set_err(msg),
-                AnimExit::OpenAnimExport { html } => self.open_anim_export_for(html, None, ExportFocus::Animation),
+                AnimExit::OpenAnimExport { html, focus } => self.open_anim_export_for(html, None, focus),
                 AnimExit::OpenFramesDialog => self.open_frames_dialog(),
                 AnimExit::OpenMp4Dialog => self.open_mp4_dialog(),
                 AnimExit::PickClipIfExists(id) => {
@@ -443,14 +443,16 @@ impl App {
                         interact: plan.interact,
                         faces: plan.faces,
                     });
-                    self.worker.submit(WorkerTask::ExportAnim {
+                    let physics = plan.physics && html.is_some();
+                    let task = WorkerTask::ExportAnim {
                         path,
                         meshes: plan.meshes,
                         nodes: plan.nodes,
                         animations: plan.animations,
                         linear: 0.1,
                         html,
-                    });
+                    };
+                    if physics { self.export_with_physics(task) } else { self.worker.submit(task) }
                     self.set_ok(msg);
                 }
             }

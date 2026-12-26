@@ -131,7 +131,7 @@ impl AnimCtx<'_> {
                 .clicked()
             {
                 self.state.stop_preview_pub();
-                self.exits.push(AnimExit::OpenAnimExport { html: true });
+                self.exits.push(AnimExit::OpenAnimExport { html: true, focus: crate::anim_export_ui::ExportFocus::Animation });
             }
             if ui
                 .small_button(self.tr("panel.anim.export_glb"))
@@ -139,7 +139,7 @@ impl AnimCtx<'_> {
                 .clicked()
             {
                 self.state.stop_preview_pub();
-                self.exits.push(AnimExit::OpenAnimExport { html: false });
+                self.exits.push(AnimExit::OpenAnimExport { html: false, focus: crate::anim_export_ui::ExportFocus::Animation });
             }
             if ui
                 .add_enabled(

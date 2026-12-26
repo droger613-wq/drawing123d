@@ -5,9 +5,10 @@
   "description": "Offline single-file HTML viewer embedded in Drawing123D animated exports",
   "license": "MIT",
   "scripts": {
-    "build": "esbuild src/viewer.js --bundle --minify --format=iife --target=es2020 --legal-comments=eof --outfile=../../crates/geom/assets/glb_viewer.js"
+    "build": "node build.mjs"
   },
   "devDependencies": {
+    "@dimforge/rapier3d-deterministic-compat": "0.21.0",
     "esbuild": "0.28.2",
     "three": "0.187.0"
   }

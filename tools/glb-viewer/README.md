@@ -7,6 +7,7 @@
 - 播放器功能：旋轉、縮放、平移視角；播放、暫停、重播；拖曳時間軸；切換段落時先把上一段控制的節點還原，再從新段落起點開始；`loop` 和 `ping_pong` 段落預設循環。
 - 互動節點：設定帶 `interact` 時可直接拖動物件（`src/drag.js` 處理滑鼠與觸控，`src/interact.js` 與 `src/track.js` 是和 `crates/geom/src/interact` 相同的計算，後者處理沿路徑或面移動）；和動畫一起放時，段落選單多一項「自由拖動」。
 - 互動積木：設定的 `interact.logic` 有值時開啟就執行（`src/play.js`），執行程式是 `crates/logic-run/assets/runtime.js`，和桌面版同一份；段落選單的項目改成「互動」，「回到原位」改成「重新開始」。改了執行程式要重新打包。
+- 即時物理：設定的 `interact.physics` 有值時，HTML 另外帶 `crates/geom/assets/glb_physics.js`（`src/physics.js` 加 rapier.js 0.21.0，約 237 KB）與 `glb_physics.wasm.gz`（引擎本體，約 1.2 MB），共約 1.8 MB；沒用到物理的檔案不變。用跨裝置結果一致的版本（`@dimforge/rapier3d-deterministic-compat`）；它是單精度，桌面是雙精度，翻滾後停下的位置會略有不同。碰撞形狀由桌面先拆好。`src/physics.js` 對應 `crates/sim/src/physics/live.rs` 與 `apps/drawing123d/src/blocks/physics.rs`，改一邊要一起改另一邊。
 - 介面語言：zh-TW、en，由匯出時的設定寫進 HTML。
 
 ## 重建
@@ -17,11 +18,11 @@ npm ci
 npm run build
 ```
 
-`npm run build` 會覆寫 `crates/geom/assets/glb_viewer.js`。升級 three.js 時，同時更新 `crates/geom/src/viewer_html.rs` 的 `THREE_VERSION` 與 `packaging/THIRD_PARTY_NOTICES.md`。
+`npm run build`（`build.mjs`）會覆寫 `crates/geom/assets/` 的 `glb_viewer.js`、`glb_physics.js` 與 `glb_physics.wasm.gz`。升級 rapier.js 時要和桌面的 Rapier 用同一版 parry。升級 three.js 時，同時更新 `crates/geom/src/viewer_html.rs` 的 `THREE_VERSION` 與 `packaging/THIRD_PARTY_NOTICES.md`。
 
 ## 驗證
 
-互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。`node test/logic.mjs` 與 `logic-run` 的測試同樣共用 `crates/logic-run/tests/cases.json`。
+互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。`node test/logic.mjs` 與 `logic-run` 的測試同樣共用 `crates/logic-run/tests/cases.json`。`node test/physics.mjs` 檢查即時物理，情境對應桌面版的測試，並確認打包好的引擎載得起來。
 
 `test/check.mjs` 用 Node 加 three.js 載入 GLB，比對各段在指定時間的世界姿態：
 

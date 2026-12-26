@@ -22,6 +22,7 @@ mod timeline;
 mod timeline_panel;
 mod trial_ui;
 
+use crate::anim_export_ui::ExportFocus;
 use doc::Doc;
 use eframe::egui::{self, Color32};
 use geom::{DisplayMesh, SketchRegion, sketch_entities_sig};
@@ -60,7 +61,7 @@ pub(crate) enum AnimExit {
     Exec(Command),
     SetOk(String),
     SetErr(String),
-    OpenAnimExport { html: bool },
+    OpenAnimExport { html: bool, focus: ExportFocus },
     OpenFramesDialog,
     OpenMp4Dialog,
     /// 段落存在才選起來（複製/反向/爆炸新段落自動選取）。

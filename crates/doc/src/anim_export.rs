@@ -8,6 +8,7 @@ use geom::anim::bake::{BakeOpts, BakedClip, bake_clip};
 use geom::anim::math::{self, M4};
 use geom::anim::{AnimDiag, AnimScene, AnimTarget, LoopMode};
 use geom::interact::draggable_node;
+use geom::physics::BodyKind;
 use geom::glb::{GlbAnimation, GlbChannel, GlbPath, GlbSceneNode};
 use geom::{ExportFace, ExportItem};
 use logic_ast::FieldKind;
@@ -21,6 +22,8 @@ pub struct Interactive {
     pub nodes: bool,
     /// 互動積木；積木要移動節點，所以會一起帶上節點與用到的動畫段落。
     pub logic: bool,
+    /// 即時物理；放了用到物理的積木時一定會有。
+    pub physics: bool,
 }
 
 /// 匯出規劃。
@@ -36,6 +39,8 @@ pub struct AnimExportPlan {
     pub clips: Vec<ClipSummary>,
     /// 互動節點的資料；沒要求或輸出的物件都不能拖時為 `None`。
     pub interact: Option<Value>,
+    /// `interact` 還要補上物理的資料；形狀要核心，由呼叫端做（`automation::physics::viewer`）。
+    pub physics: bool,
     /// 全部段落的診斷（含無法以 TRS 表示的目標）。
     pub diags: Vec<AnimDiag>,
 }
@@ -101,7 +106,9 @@ impl Doc {
             let more = used.iter().filter_map(|id| self.anim_clip(id)).filter(|c| !clip_ids.contains(&c.id));
             clips.extend(more.filter(|c| !clip_ids.contains(&c.name)));
         }
-        let interact = content.nodes || logic.is_some();
+        let nodes_too = content.nodes || logic.is_some();
+        let physics = content.physics || (logic.is_some() && self.logic_uses_physics());
+        let interact = nodes_too || physics;
         let scene = self.anim_scene();
         let owners = self.instance_owner();
         let mut nodes: Vec<GlbSceneNode> = Vec::new();
@@ -261,8 +268,11 @@ impl Doc {
             });
         }
         let mut setup = interact
-            .then(|| geom::interact::viewer_setup(&scene, &self.interact, &index, logic.is_some()))
+            .then(|| geom::interact::viewer_setup(&scene, &self.interact, &index, logic.is_some() || physics))
             .flatten();
+        if let Some(out) = setup.as_mut().filter(|_| !nodes_too) {
+            out["nodes"] = json!([]);
+        }
         if let (Some(out), Some(mut logic)) = (&mut setup, logic) {
             for (i, c) in summaries.iter().enumerate() {
                 if let Some(clip) = logic["clips"].get_mut(&c.id) {
@@ -277,9 +287,17 @@ impl Doc {
             nodes,
             animations,
             clips: summaries,
+            physics: physics && setup.is_some(),
             interact: setup,
             diags,
         })
+    }
+
+    /// 有沒有會掉落或等著被碰的物件，不用積木也能跑物理。
+    pub fn physics_moves(&self) -> bool {
+        let scene = self.anim_scene();
+        let moves = |k: BodyKind| matches!(k, BodyKind::Dynamic | BodyKind::WakeOnHit);
+        self.physics.bodies.iter().any(|b| moves(b.kind) && scene.nodes.contains_key(&b.target))
     }
 
     /// 可見的 2D 面，加上會跟著節點動、被接上或積木用到的草圖；其他草圖只是作圖線，不輸出。

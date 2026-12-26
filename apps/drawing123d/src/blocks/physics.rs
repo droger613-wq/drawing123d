@@ -3,7 +3,7 @@
 //! 節點、動畫與手拖決定「帶著走的位置」；那個位置在變的物件由它帶著走，
 //! 不變時交給物理。物件已經被撞開時，之後的移動接在目前的位置上，不會跳回去。
 
-use automation::physics::live::{Live, LiveDoc, PhysBodyKind, Touch, live_doc};
+use automation::physics::live::{Live, LiveDoc, PhysBodyKind, Touch, live_doc, may_move};
 use doc::Doc;
 use geom::anim::eval::Poses;
 use geom::anim::math::{self, M4};
@@ -68,11 +68,13 @@ impl PlayPhysics {
         let mut api = automation::Api::new(automation::Paths::unrestricted());
         let LiveDoc { mut live, targets } = live_doc(doc, &mut api.kernel).map_err(|e| e.message)?;
         let scene = &doc.anim_scene();
-        let nodes = doc.interact.nodes.iter().map(|n| n.target.clone());
-        let movers: Vec<AnimTarget> = nodes.chain(doc.anim_clips.iter().flat_map(|c| &c.actions).flat_map(|a| a.all_targets())).collect();
         let list = |key: &str| serde_json::from_value::<Vec<String>>(setup[key].clone()).unwrap_or_default();
-        let moves = list("moves");
-        let bodies: Vec<Body> = targets
+        for (i, moves) in may_move(doc, scene, &targets, &list("moves")).into_iter().enumerate() {
+            if moves {
+                live.prepare(i);
+            }
+        }
+        let bodies = targets
             .into_iter()
             .enumerate()
             .map(|(i, target)| {
@@ -83,12 +85,6 @@ impl PlayPhysics {
                 Body { target, names, rest, shear, driven: rest, carry: None, hidden: false }
             })
             .collect();
-        for (i, b) in bodies.iter().enumerate() {
-            let moved = movers.iter().any(|m| scene.is_ancestor_or_self(m, &b.target));
-            if moved || b.names.iter().any(|n| moves.contains(n)) {
-                live.prepare(i);
-            }
-        }
         let touching = serde_json::from_value(setup["touching"].clone()).unwrap_or_default();
         Ok(Self { live, bodies, running: false, speeds: list("speeds"), touching })
     }
