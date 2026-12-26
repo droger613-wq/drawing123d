@@ -27,6 +27,10 @@ export function createRuntime(setup) {
   let errors = [];
   const steps = new Set();
   let text = '';
+  /// 這一幀要物理做的事；沒用到物理積木時一直是空的。
+  let commands = [];
+  /// 外面量到的速度（物件 → [x, y, z]）與碰在一起的一對；第二項空白是地面。
+  let sensed = { speeds: {}, touching: [] };
   let clip = null;
   let held = null;
   let now = 0;
@@ -36,6 +40,11 @@ export function createRuntime(setup) {
 
   /// 顯示用的文字；小數最多兩位。
   const shown = (v) => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : String(v));
+
+  const DIRECTIONS = { x: [0, 1], '-x': [0, -1], y: [1, 1], '-y': [1, -1], z: [2, 1], '-z': [2, -1] };
+  const order = (command) => {
+    if (setup.physics) commands.push(command);
+  };
 
   function clamp(id, axis, v) {
     const dof = nodes[id].dofs[axis];
@@ -119,6 +128,7 @@ export function createRuntime(setup) {
       *goHome() {
         clip = null;
         owners.clear();
+        order({ do: 'home' });
         const goals = [];
         for (const id of Object.keys(nodes)) {
           nodes[id].value.forEach((home, axis) => {
@@ -162,6 +172,24 @@ export function createRuntime(setup) {
       },
       constrain: (v, low, high) => Math.min(Math.max(number(v, 0), number(low, 0)), number(high, 0)),
       join: (...parts) => parts.map(shown).join(''),
+      physics: (on) => order({ do: 'run', on }),
+      /// 加上一個速度（mm/s），和物件多重無關。
+      push(object, direction, speed) {
+        const [axis, sign] = DIRECTIONS[direction];
+        const by = [0, 0, 0];
+        by[axis] = sign * number(speed, 0);
+        order({ do: 'push', object, by });
+      },
+      setVelocity: (object, axis, v) => order({ do: 'velocity', object, axis: DIRECTIONS[axis][0], value: number(v, 0) }),
+      /// 100 是地球的重力，往下。
+      setGravity: (percent) => order({ do: 'gravity', percent: number(percent, 100) }),
+      setBody: (object, moves) => order({ do: 'body', object, moves }),
+      putBack: (object) => order({ do: 'back', object }),
+      speed(object, axis) {
+        const v = sensed.speeds[object] ?? [0, 0, 0];
+        return axis === 'all' ? Math.hypot(...v) : v[DIRECTIONS[axis][0]];
+      },
+      touching: (a, b) => sensed.touching.some(([x, y]) => x === a && y === b),
       nodeValue: (id, axis) => (values[id] ? values[id][AXIS[axis]] : 0),
     };
     return run;
@@ -196,8 +224,13 @@ export function createRuntime(setup) {
   }
 
   function hostEvent(e) {
+    const has = (list, id) => (list || []).includes(id);
     if (e.type === 'key') emit('key', (o) => o.key === e.key);
-    else emit(e.type, (o) => (e.objects || []).includes(o.object));
+    else if (e.type === 'hit') {
+      const { objects: a, others: b } = e;
+      emit('hit', (o) => (has(a, o.object) && has(b, o.other)) || (has(b, o.object) && has(a, o.other)));
+    }
+    else emit(e.type, (o) => has(e.objects, o.object));
   }
 
   function timers() {
@@ -239,6 +272,8 @@ export function createRuntime(setup) {
     now += input.dt;
     turns = 0;
     errors = [];
+    commands = [];
+    sensed = input.physics ?? sensed;
     steps.clear();
     const going = tasks.slice();
     held = input.held ?? null;
@@ -267,6 +302,7 @@ export function createRuntime(setup) {
       color: [...look.color],
       drag: [...look.drag],
       text,
+      physics: commands,
       steps: [...steps],
       active: tasks.map((t) => t.run.block),
       errors,

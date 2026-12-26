@@ -15,7 +15,34 @@ pub enum Event {
     Click { objects: Vec<String> },
     DragStart { objects: Vec<String> },
     DragEnd { objects: Vec<String> },
+    /// 兩個物件碰在一起。
+    Hit { objects: Vec<String>, others: Vec<String> },
+    /// 物件碰到地面。
+    Ground { objects: Vec<String> },
     Key { key: String },
+}
+
+/// 物理目前的狀況；只含積木會問到的，由 `doc::Doc::logic_setup` 的 `physics` 列出。
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Sensed {
+    /// mm/s。
+    pub speeds: HashMap<String, [f64; 3]>,
+    /// 碰在一起的一對；第二項空白是地面。
+    pub touching: Vec<(String, String)>,
+}
+
+/// 積木要物理做的事。物件可能是群組，裡面每個都要做。
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum Physics {
+    Run { on: bool },
+    Push { object: String, by: [f64; 3] },
+    Velocity { object: String, axis: usize, value: f64 },
+    Gravity { percent: f64 },
+    Body { object: String, moves: bool },
+    Back { object: String },
+    /// 全部回到原位。
+    Home,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -28,6 +55,8 @@ pub struct Input {
     /// 用手拖到的值。
     pub values: HashMap<String, [f64; 6]>,
     pub events: Vec<Event>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub physics: Option<Sensed>,
     /// 第一幀：執行「開始時」。由 [`Runner`] 填。
     pub first: bool,
 }
@@ -56,6 +85,7 @@ pub struct Output {
     pub color: Vec<(String, String)>,
     pub drag: Vec<(String, bool)>,
     pub text: String,
+    pub physics: Vec<Physics>,
     /// 這一幀執行到的積木。
     pub steps: Vec<String>,
     /// 還沒做完、停在上面的積木。
@@ -69,7 +99,7 @@ pub struct Runner {
 }
 
 impl Runner {
-    /// `setup` 是 `{code, nodes, clips}`，由 `doc::Doc::logic_setup` 產生。
+    /// `setup` 是 `{code, nodes, clips, physics?}`，由 `doc::Doc::logic_setup` 產生。
     pub fn new(setup: &Value) -> Result<Self, String> {
         let runtime = RUNTIME.replacen("\nexport function", "\nfunction", 1);
         // 一律以 JSON 文字往返，兩種引擎的行為才會相同

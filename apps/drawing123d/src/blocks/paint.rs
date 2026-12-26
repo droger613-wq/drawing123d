@@ -33,6 +33,7 @@ pub(super) fn color(c: Category) -> Color32 {
         Category::Time => Color32::from_rgb(112, 78, 180),
         Category::Logic => Color32::from_rgb(176, 82, 42),
         Category::Value => Color32::from_rgb(172, 54, 116),
+        Category::Physics => Color32::from_rgb(28, 120, 98),
         Category::Hidden => Color32::from_rgb(107, 114, 128),
     }
 }

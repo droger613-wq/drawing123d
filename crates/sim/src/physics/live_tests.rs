@@ -165,3 +165,29 @@ fn passing_close_by_is_not_a_hit() {
         .collect();
     assert_eq!(hits, []);
 }
+
+#[test]
+fn hidden_bodies_let_others_through() {
+    let mut l = live(vec![fixed(translate(0.0, 0.0, 150.0)), dynamic_cube(translate(0.0, 0.0, 400.0))]);
+    l.set_present(0, false);
+    assert_eq!(run(&mut l, 1.5), [(1, Touch::Ground)]);
+    l.set_present(1, false);
+    let at = l.world(1);
+    l.set_gravity([0.0, 0.0, 5000.0]);
+    run(&mut l, 0.3);
+    assert_eq!(l.world(1), at);
+    l.set_present(1, true);
+    run(&mut l, 0.3);
+    assert!(l.world(1)[14] > at[14] + 100.0);
+}
+
+#[test]
+fn placing_jumps_without_throwing() {
+    let mut l = live(vec![dynamic_cube(translate(0.0, 0.0, 50.0))]);
+    l.place(0, &translate(900.0, 0.0, 300.0));
+    assert_eq!(l.world(0)[12], 900.0);
+    l.release(0);
+    assert_eq!(l.velocity(0), [0.0; 3]);
+    run(&mut l, 1.5);
+    assert!((l.world(0)[12] - 900.0).abs() < 20.0 && (l.world(0)[14] - 50.0).abs() < 5.0);
+}

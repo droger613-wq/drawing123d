@@ -1,6 +1,6 @@
 //! 和 `tools/glb-viewer/test/logic.mjs` 讀同一份案例，確認 Boa 與瀏覽器結果相同。
 
-use logic_run::{Event, Input, Runner};
+use logic_run::{Event, Input, Physics, Runner, Sensed};
 use serde_json::{Value, json};
 
 /// 案例的輸入直接照欄位讀；`Input` 只需要寫出，不提供讀入。
@@ -10,10 +10,16 @@ fn input(v: &Value) -> Input {
         match e["type"].as_str().unwrap() {
             "click" => Event::Click { objects: objects() },
             "key" => Event::Key { key: e["key"].as_str().unwrap().into() },
+            "hit" => Event::Hit { objects: objects(), others: serde_json::from_value(e["others"].clone()).unwrap() },
+            "ground" => Event::Ground { objects: objects() },
             other => panic!("案例沒有 {other}"),
         }
     });
     let mut out = Input { dt: v["dt"].as_f64().unwrap_or(0.0), events: events.collect(), ..Default::default() };
+    out.physics = v.get("physics").map(|p| Sensed {
+        speeds: serde_json::from_value(p["speeds"].clone()).unwrap(),
+        touching: serde_json::from_value(p["touching"].clone()).unwrap(),
+    });
     out.held = v["held"].as_str().map(str::to_owned);
     if let Some(values) = v.get("values") {
         out.values = serde_json::from_value(values.clone()).unwrap();
@@ -52,7 +58,11 @@ fn boa_matches_the_browser() {
                 "text": out.text, "steps": out.steps, "active": out.active,
                 "errors": out.errors.iter().map(|e| &e.block).collect::<Vec<_>>(),
             });
-            for (k, want) in step["want"].as_object().unwrap() {
+            if let Some(want) = step["want"].get("physics") {
+                let want: Vec<Physics> = serde_json::from_value(want.clone()).unwrap();
+                assert_eq!(out.physics, want, "{} 第 {i} 步", case["name"]);
+            }
+            for (k, want) in step["want"].as_object().unwrap().iter().filter(|(k, _)| *k != "physics") {
                 // 錯誤訊息的文字由各引擎決定，只比是哪一塊
                 let blocks = || want.as_array().unwrap().iter().map(|e| e["block"].clone()).collect();
                 let want = if k == "errors" { Value::Array(blocks()) } else { want.clone() };

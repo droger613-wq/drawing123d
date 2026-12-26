@@ -113,6 +113,32 @@ const more = workspace(at(0, chain(
 )));
 more.variables.push({ name: '總和', id: 'var2' });
 
-for (const [name, doc] of Object.entries({ door, all, more })) {
+const physics = workspace(
+  at(0, chain(
+    block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+    block('d123_set_gravity', 'p1', null, { PCT: n(50, 'n1') }),
+    block('d123_set_body', 'p2', { OBJ: 's_ball', BODY: 'move' }),
+    block('d123_physics', 'p3', { RUN: 'start' }),
+    block('d123_push', 'p4', { OBJ: 's_ball', DIR: '-x' }, { SPEED: n(300, 'n2') }),
+    block('d123_set_velocity', 'p5', { OBJ: 's_ball', AXIS: 'z' }, { VALUE: n(1000, 'n3') }),
+  )),
+  at(300, chain(
+    block('d123_on_hit', 'e2', { OBJ: 's_ball', OTHER: 's_wall', AGAIN: 'ignore' }),
+    block('d123_show_text', 'p6', null, { TEXT: { block: block('d123_speed', 'v1', { OBJ: 's_ball', AXIS: 'all' }) } }),
+    block('d123_put_back', 'p7', { OBJ: 's_ball' }),
+  )),
+  at(500, chain(
+    block('d123_on_ground', 'e3', { OBJ: 's_ball', AGAIN: 'restart' }),
+    block('controls_if', 'p8', null, {
+      IF0: { block: block('logic_operation', 'l1', { OP: 'AND' }, {
+        A: { block: block('d123_touching', 'v2', { OBJ: 's_ball', OTHER: 's_wall' }) },
+        B: { block: block('d123_touching_ground', 'v3', { OBJ: 's_ball' }) },
+      }) },
+      DO0: { block: block('d123_physics', 'p9', { RUN: 'stop' }) },
+    }),
+  )),
+);
+
+for (const [name, doc] of Object.entries({ door, all, more, physics })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }

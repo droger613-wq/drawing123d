@@ -53,7 +53,10 @@ impl App {
             match exit {
                 BlocksExit::Set(ws) => self.exec(Command::SetInteractLogic { workspace: ws.to_json() }),
                 BlocksExit::Play => self.play_start(),
-                BlocksExit::Stop => self.interact_stop(),
+                BlocksExit::Stop => {
+                    self.blocks.prep = None;
+                    self.interact_stop();
+                }
                 BlocksExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Logic),
                 BlocksExit::Close => {
                     self.blocks.stop();

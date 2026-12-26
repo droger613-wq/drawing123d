@@ -327,3 +327,34 @@ fn blocks_have_their_own_export() {
     assert_eq!((d.logic, d.interact), (Some(true), Some(false)));
     assert!(d.html && d.clips.iter().all(|c| !c.2));
 }
+
+#[test]
+fn physics_blocks_run_and_stop_without_touching_the_model() {
+    let mut u = Ui::new(vec2(1362.0, 872.0));
+    let workspace = PHYSICS_SCRIPT.replace("DOOR", &u.door);
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+    assert!(!u.app().status_is_err(), "{}", u.app().status());
+    u.steps(2);
+    let (undo, rev) = (u.undo_len(), u.app().doc_rev);
+    let height = |u: &Ui| crate::anim_ctrl::display_solids(u.app().doc(), &u.app().anim, 0.0)[0].world.w_axis.z;
+    let start = height(&u);
+    u.press("試玩");
+    for _ in 0..3000 {
+        u.steps(1);
+        std::thread::sleep(Duration::from_millis(2));
+        if height(&u) > start + 5.0 {
+            break;
+        }
+    }
+    assert!(height(&u) > start + 5.0, "推上去了 {}", u.app().status());
+    u.key(Key::Escape);
+    assert_eq!((height(&u), u.undo_len(), u.app().doc_rev), (start, undo, rev), "停止就還原，模型不變");
+    assert!(u.app().blocks.prep.is_none() && u.app().interact.play().is_none());
+}
+
+const PHYSICS_SCRIPT: &str = r#"{"blocks":{"blocks":[{"type":"d123_on_start","id":"a","fields":{"AGAIN":"ignore"},
+"next":{"block":{"type":"d123_set_body","id":"b","fields":{"OBJ":"DOOR","BODY":"move"},
+"next":{"block":{"type":"d123_set_gravity","id":"c","inputs":{"PCT":{"block":{"type":"math_number","id":"n","fields":{"NUM":0}}}},
+"next":{"block":{"type":"d123_physics","id":"d","fields":{"RUN":"start"},
+"next":{"block":{"type":"d123_push","id":"e","fields":{"OBJ":"DOOR","DIR":"z"},
+"inputs":{"SPEED":{"block":{"type":"math_number","id":"m","fields":{"NUM":300}}}}}}}}}}}}}]}}"#;

@@ -53,6 +53,8 @@ fn event(b: &Block) -> Option<(&'static str, String)> {
         "d123_on_limit" => {
             ("limit", format!(", node: {}, axis: {}, end: {}", field(b, "NODE"), field(b, "AXIS"), field(b, "END")))
         }
+        "d123_on_hit" => ("hit", format!("{}, other: {}", object(), field(b, "OTHER"))),
+        "d123_on_ground" => ("ground", object()),
         "d123_on_key" => ("key", format!(", key: {}", field(b, "KEY"))),
         "d123_on_every" => ("every", format!(", seconds: {}", b.number("SECS").unwrap_or(1.0).max(0.05))),
         "d123_on_message" => ("message", format!(", message: {}", field(b, "MSG"))),
@@ -91,6 +93,12 @@ fn call(b: &Block) -> String {
         "d123_go_home" => "yield* run.goHome()".into(),
         "d123_wait" => format!("yield* run.wait({})", v("SECS")),
         "d123_broadcast" => format!("run.broadcast({})", f("MSG")),
+        "d123_physics" => format!("run.physics({})", !on("RUN", "stop")),
+        "d123_push" => format!("run.push({}, {}, {})", f("OBJ"), f("DIR"), v("SPEED")),
+        "d123_set_velocity" => format!("run.setVelocity({}, {}, {})", f("OBJ"), f("AXIS"), v("VALUE")),
+        "d123_set_gravity" => format!("run.setGravity({})", v("PCT")),
+        "d123_set_body" => format!("run.setBody({}, {})", f("OBJ"), !on("BODY", "fixed")),
+        "d123_put_back" => format!("run.putBack({})", f("OBJ")),
         "variables_set" => format!("run.setVar({}, {})", f("VAR"), v("VALUE")),
         "math_change" => format!("run.addVar({}, {})", f("VAR"), v("DELTA")),
         _ => format!("run.unsupported({})", quote(&b.id)),
@@ -172,6 +180,9 @@ fn value(b: &Block, name: &str, default: &str) -> (String, bool) {
         "text" => (field(x, "TEXT"), false),
         "variables_get" => (format!("run.getVar({})", field(x, "VAR")), false),
         "d123_node_value" => (format!("run.nodeValue({}, {})", field(x, "NODE"), field(x, "AXIS")), false),
+        "d123_speed" => (format!("run.speed({}, {})", field(x, "OBJ"), field(x, "AXIS")), false),
+        "d123_touching" => (format!("run.touching({}, {})", field(x, "OBJ"), field(x, "OTHER")), false),
+        "d123_touching_ground" => (format!("run.touching({}, \"\")", field(x, "OBJ")), false),
         "math_arithmetic" => match x.text("OP") {
             "MINUS" => pair("-", "0"),
             "MULTIPLY" => pair("*", "0"),

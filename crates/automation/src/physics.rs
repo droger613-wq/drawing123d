@@ -40,10 +40,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod handoff;
-mod live;
+pub mod live;
 mod takeover;
 use handoff::{HandoffInfo, apply_handoff, posed_map};
-pub use live::{LiveDoc, live_doc};
 pub use takeover::Takeover;
 
 #[derive(Clone, Default)]

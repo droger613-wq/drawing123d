@@ -136,6 +136,7 @@ fn first_value(input: &str) -> f64 {
         "TIMES" | "DIVISOR" => 3.0,
         "TO" | "DIVIDEND" => 10.0,
         "PCT" | "HIGH" => 100.0,
+        "SPEED" => 500.0,
         _ => 0.0,
     }
 }

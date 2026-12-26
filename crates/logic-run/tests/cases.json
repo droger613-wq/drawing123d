@@ -3074,5 +3074,193 @@
     }
    }
   ]
+ },
+ {
+  "name": "物理：指令、碰撞與速度",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e1\",\"again\":\"ignore\"}, function* (run) {",
+    "run.step(\"a\"); run.physics(true);",
+    "run.step(\"b\"); run.push(\"ball\", \"-x\", 300);",
+    "run.step(\"c\"); run.setVelocity(\"ball\", \"z\", \"x\");",
+    "run.step(\"d\"); run.setGravity(50);",
+    "run.step(\"e\"); run.setBody(\"ball\", true);",
+    "run.step(\"f\"); run.putBack(\"ball\");",
+    "run.step(\"g\"); yield* run.goHome();",
+    "});",
+    "d123.on(\"hit\", {\"block\":\"e2\",\"again\":\"ignore\",\"object\":\"ball\",\"other\":\"wall\"}, function* (run) {",
+    "run.step(\"h\"); run.showText(run.join(run.speed(\"ball\", \"all\"), \"/\", run.speed(\"ball\", \"z\"), \"/\", run.touching(\"ball\", \"wall\"), run.touching(\"ball\", \"\")));",
+    "});",
+    "d123.on(\"ground\", {\"block\":\"e3\",\"again\":\"ignore\",\"object\":\"ball\"}, function* (run) {",
+    "run.step(\"i\"); run.showText(run.speed(\"other\", \"x\")); run.physics(false);",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {},
+   "physics": {}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "physics": [
+      {
+       "do": "run",
+       "on": true
+      },
+      {
+       "do": "push",
+       "object": "ball",
+       "by": [
+        -300,
+        0,
+        0
+       ]
+      },
+      {
+       "do": "velocity",
+       "object": "ball",
+       "axis": 2,
+       "value": 0
+      },
+      {
+       "do": "gravity",
+       "percent": 50
+      },
+      {
+       "do": "body",
+       "object": "ball",
+       "moves": true
+      },
+      {
+       "do": "back",
+       "object": "ball"
+      },
+      {
+       "do": "home"
+      }
+     ],
+     "steps": [
+      "e1",
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "g"
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "hit",
+       "objects": [
+        "floor"
+       ],
+       "others": [
+        "ball"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "physics": [],
+     "steps": []
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "physics": {
+      "speeds": {
+       "ball": [
+        3,
+        0,
+        -4
+       ]
+      },
+      "touching": [
+       [
+        "ball",
+        "wall"
+       ]
+      ]
+     },
+     "events": [
+      {
+       "type": "hit",
+       "objects": [
+        "wall"
+       ],
+       "others": [
+        "part",
+        "ball"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "text": "5/-4/truefalse",
+     "steps": [
+      "e2",
+      "h"
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "ground",
+       "objects": [
+        "ball"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "text": "0",
+     "physics": [
+      {
+       "do": "run",
+       "on": false
+      }
+     ],
+     "steps": [
+      "e3",
+      "i"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "沒用到物理時不送指令",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e\",\"again\":\"ignore\"}, function* (run) {",
+    "run.step(\"a\"); run.physics(true); yield* run.goHome();",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "physics": [],
+     "steps": [
+      "e",
+      "a"
+     ]
+    }
+   }
+  ]
  }
 ]

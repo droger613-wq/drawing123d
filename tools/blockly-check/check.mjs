@@ -86,4 +86,12 @@ const counter = createRuntime({ code: read('more.js'), nodes: {}, clips: {} });
 let shown = counter.step({ dt: 0, first: true });
 for (let i = 0; i < 5; i++) shown = counter.step({ dt: 0.1 });
 assert.deepEqual([shown.text, shown.active, shown.errors], ['總和 32', [], []]);
+const falling = read('physics.js');
+assert.deepEqual(play(falling, 'start').calls, [
+  ['setGravity', 50], ['setBody', 's_ball', true], ['physics', true], ['push', 's_ball', '-x', 300], ['setVelocity', 's_ball', 'z', 1000],
+]);
+const hit = play(falling, 'hit', { speed: 7 });
+assert.deepEqual(hit.options, { block: 'e2', again: 'ignore', object: 's_ball', other: 's_wall' });
+assert.deepEqual(hit.calls, [['speed', 's_ball', 'all'], ['showText', 7], ['putBack', 's_ball']]);
+assert.deepEqual(play(falling, 'ground', { touching: true }).calls.at(-1), ['physics', false]);
 console.log('積木對照：全部通過');

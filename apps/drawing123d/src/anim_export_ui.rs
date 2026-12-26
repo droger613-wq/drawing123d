@@ -89,6 +89,7 @@ impl<'a> AnimCtrlCtx<'a> {
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let i18n = self.i18n();
+        let physics = d.logic == Some(true) && self.doc().logic_uses_physics();
         egui::Modal::new(egui::Id::unique("anim_export_dialog")).show(ctx, |ui| {
             // 手機螢幕比 400 窄，留出邊界才不會切掉文字
             ui.set_width(400.0_f32.min(ctx.content_rect().width() - 32.0));
@@ -156,6 +157,10 @@ impl<'a> AnimCtrlCtx<'a> {
                 if let Some(on) = &mut d.logic {
                     ui.checkbox(on, i18n.t("dialog.anim_export.logic"))
                         .on_hover_text(i18n.t("dialog.anim_export.logic_tip"));
+                    if physics {
+                        let note = egui::RichText::new(i18n.t("dialog.anim_export.logic_physics")).size(11.5);
+                        ui.label(note.color(egui::Color32::from_rgb(180, 83, 9)));
+                    }
                 }
                 if let Some(on) = &mut d.only_selected {
                     ui.checkbox(on, i18n.t("dialog.anim_export.only_selected"));

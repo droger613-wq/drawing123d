@@ -1,0 +1,195 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_set_gravity",
+      "id": "p1",
+      "inputs": {
+       "PCT": {
+        "block": {
+         "type": "math_number",
+         "id": "n1",
+         "fields": {
+          "NUM": 50
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "d123_set_body",
+        "id": "p2",
+        "fields": {
+         "OBJ": "s_ball",
+         "BODY": "move"
+        },
+        "next": {
+         "block": {
+          "type": "d123_physics",
+          "id": "p3",
+          "fields": {
+           "RUN": "start"
+          },
+          "next": {
+           "block": {
+            "type": "d123_push",
+            "id": "p4",
+            "fields": {
+             "OBJ": "s_ball",
+             "DIR": "-x"
+            },
+            "inputs": {
+             "SPEED": {
+              "block": {
+               "type": "math_number",
+               "id": "n2",
+               "fields": {
+                "NUM": 300
+               }
+              }
+             }
+            },
+            "next": {
+             "block": {
+              "type": "d123_set_velocity",
+              "id": "p5",
+              "fields": {
+               "OBJ": "s_ball",
+               "AXIS": "z"
+              },
+              "inputs": {
+               "VALUE": {
+                "block": {
+                 "type": "math_number",
+                 "id": "n3",
+                 "fields": {
+                  "NUM": 1000
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_hit",
+    "id": "e2",
+    "x": 40,
+    "y": 300,
+    "fields": {
+     "OBJ": "s_ball",
+     "OTHER": "s_wall",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_show_text",
+      "id": "p6",
+      "inputs": {
+       "TEXT": {
+        "block": {
+         "type": "d123_speed",
+         "id": "v1",
+         "fields": {
+          "OBJ": "s_ball",
+          "AXIS": "all"
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "d123_put_back",
+        "id": "p7",
+        "fields": {
+         "OBJ": "s_ball"
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_ground",
+    "id": "e3",
+    "x": 40,
+    "y": 500,
+    "fields": {
+     "OBJ": "s_ball",
+     "AGAIN": "restart"
+    },
+    "next": {
+     "block": {
+      "type": "controls_if",
+      "id": "p8",
+      "inputs": {
+       "IF0": {
+        "block": {
+         "type": "logic_operation",
+         "id": "l1",
+         "fields": {
+          "OP": "AND"
+         },
+         "inputs": {
+          "A": {
+           "block": {
+            "type": "d123_touching",
+            "id": "v2",
+            "fields": {
+             "OBJ": "s_ball",
+             "OTHER": "s_wall"
+            }
+           }
+          },
+          "B": {
+           "block": {
+            "type": "d123_touching_ground",
+            "id": "v3",
+            "fields": {
+             "OBJ": "s_ball"
+            }
+           }
+          }
+         }
+        }
+       },
+       "DO0": {
+        "block": {
+         "type": "d123_physics",
+         "id": "p9",
+         "fields": {
+          "RUN": "stop"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}
