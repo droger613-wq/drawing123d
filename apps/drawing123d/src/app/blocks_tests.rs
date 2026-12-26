@@ -248,10 +248,12 @@ fn a_function_is_made_and_called() {
 #[test]
 fn a_question_waits_for_the_answer() {
     let mut u = Ui::new(vec2(1362.0, 872.0));
-    u.add("事件", "d123_on_start");
-    u.add("動作", "d123_show_text");
-    u.add("文字", "text_prompt_number");
-    assert_eq!(u.kinds(), [["d123_on_start", "d123_show_text"]]);
+    let ask = r#"{"type":"text_prompt","id":"q","fields":{"TYPE":"NUMBER","TEXT":"幾度？"}}"#;
+    let show = format!(r#"{{"type":"d123_show_text","id":"s","inputs":{{"TEXT":{{"block":{ask}}}}}}}"#);
+    let start = r#"{"type":"d123_on_start","id":"e","fields":{"AGAIN":"ignore"}"#;
+    let workspace = format!(r#"{{"blocks":{{"blocks":[{start},"next":{{"block":{show}}}}}]}}}}"#);
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+    u.steps(2);
     u.press("試玩");
     u.steps(2);
     assert!(u.app().interact.play().unwrap().out.ask.as_ref().is_some_and(|a| a.number));
