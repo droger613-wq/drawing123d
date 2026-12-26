@@ -586,6 +586,7 @@ impl SimWorld {
 
     fn step(&mut self, gravity: Vector, params: &IntegrationParameters) {
         self.turn_cylinders();
+        let before = self.energies(gravity);
         let passing = self.passing(gravity, params.dt);
         self.pipeline.step(
             gravity,
@@ -602,6 +603,7 @@ impl SimWorld {
             &passing,
             &(),
         );
+        self.keep_energy(&before, gravity);
         self.slow_rolling(gravity, params.dt);
     }
 

@@ -76,3 +76,17 @@ fn a_resting_cylinder_stays_and_a_slope_moves_it() {
         assert!((down[0] - 154.0).abs() < 15.0, "方塊地板 {on_floor}：{down:?}");
     }
 }
+
+#[test]
+fn a_fixed_cylinder_rolls_after_it_is_set_free() {
+    let mut b = lying(0.0);
+    b.kind = PhysBodyKind::Fixed;
+    // 重心離原點 30 mm
+    b.shape.positions.iter_mut().for_each(|p| p[2] += 30.0);
+    let settings = PhysSettings { ground_height_mm: Some(0.0), ..Default::default() };
+    let mut l = Live::new(vec![b], &[], &settings).unwrap();
+    l.set_kind(0, PhysBodyKind::Dynamic).unwrap();
+    l.push(0, [200.0, 0.0, 0.0]);
+    (0..600).for_each(|_| drop(l.advance(1.0 / 60.0)));
+    assert!((l.world(0)[12] - 272.0).abs() < 30.0, "{:?}", l.world(0));
+}

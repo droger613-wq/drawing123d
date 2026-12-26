@@ -89,7 +89,7 @@ function energy({ rb, roll: { radius, half, axis } }, gravity) {
 
 export const before = (b, gravity) => (b.roll.axis && !b.rb.isSleeping() ? energy(b, gravity).all : null);
 
-/// 單精度算出的圓柱接觸方向每步都差一點，會把它越推越快；碰著不動的東西時能量不能變多。
+/// 慢到不重算接觸時會被落後的接觸點推，單精度算出的接觸方向每步也差一點；碰著不動的東西時能量不能變多。
 export function settle(b, was, gravity) {
   if (was === null || b.rb.isSleeping()) return;
   const { moving, all } = energy(b, gravity);
