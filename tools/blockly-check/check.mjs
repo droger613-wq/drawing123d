@@ -97,6 +97,8 @@ for (const extraState of [undefined, '<mutation divisor_input="false"></mutation
   assert.deepEqual(load('DIVISIBLE_BY', { DIVISOR }).inputs, { DIVISOR }, extraState);
   assert.equal(load('EVEN').fields.PROPERTY, 'EVEN', extraState);
 }
+const calls = createRuntime({ code: read('functions.js'), nodes: {}, clips: {} }).step({ dt: 0, first: true });
+assert.deepEqual([calls.text, calls.errors], ['27 7', []]);
 const falling = read('physics.js');
 assert.deepEqual(play(falling, 'start').calls, [
   ['setGravity', 50], ['setBody', 's_ball', true], ['physics', true], ['push', 's_ball', '-x', 300], ['setVelocity', 's_ball', 'z', 1000],

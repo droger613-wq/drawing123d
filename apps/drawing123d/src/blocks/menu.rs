@@ -4,7 +4,7 @@ use super::layout::{FONT, Layout};
 use super::text::Words;
 use super::{BlocksCtx, FieldAt, Typing, edit};
 use eframe::egui::{self, Area, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Ui, vec2};
-use logic_ast::{FieldDef, FieldKind, def};
+use logic_ast::{FieldDef, FieldKind, Shape, def};
 use ui_kit::{LIGHT_CAD, disable_ime_while_focused, focus_field};
 
 enum Chosen {
@@ -78,7 +78,11 @@ impl BlocksCtx<'_> {
     pub(super) fn typed(&mut self) {
         let Some(t) = self.state.typing.take() else { return };
         let mut ws = self.core.model.ws.clone();
-        if ws.find_mut(&t.at.block).is_some_and(|b| edit::set_typed(b, &t.at.field, &t.text)) {
+        if ws.find(&t.at.block).is_some_and(|b| b.shape() == Some(Shape::Function)) {
+            // 執行它的積木要一起改
+            ws.rename_function(&t.at.block, &t.text);
+            self.set(ws);
+        } else if ws.find_mut(&t.at.block).is_some_and(|b| edit::set_typed(b, &t.at.field, &t.text)) {
             self.set(ws);
         }
     }

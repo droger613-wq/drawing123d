@@ -22,7 +22,7 @@ pub enum Place {
 pub fn fits(shape: Shape, want: InputKind) -> bool {
     match (shape, want) {
         (Shape::Statement, InputKind::Statement) => true,
-        (Shape::Value(_), InputKind::Statement) | (Shape::Statement | Shape::Event, _) => false,
+        (Shape::Value(_), InputKind::Statement) | (Shape::Statement | Shape::Event | Shape::Function, _) => false,
         (Shape::Value(have), want) => have == want || have == InputKind::Any || want == InputKind::Any,
     }
 }
@@ -43,12 +43,34 @@ impl Block {
         if kind == "text_join" {
             out.set_item_count(2);
         }
-        for i in inputs_of(&out, d) {
-            if let Some(shadow) = first_shadow(kind, &i, id) {
-                out.inputs.push((i.name, Input { shadow: vec![shadow], ..Input::default() }));
+        if kind == "procedures_ifreturn" {
+            // 放進函式時才知道要不要傳回值
+            out.extra.insert("extraState".into(), "<mutation value=\"0\"></mutation>".into());
+        }
+        out.fill_inputs(id);
+        Some(out)
+    }
+
+    /// 沒接東西也沒有預設值的空格，補上預設值。
+    pub(crate) fn fill_inputs(&mut self, id: &mut dyn FnMut() -> String) {
+        for i in def(&self.kind).map(|d| inputs_of(self, d)).unwrap_or_default() {
+            if self.inputs.iter().all(|(n, _)| *n != i.name)
+                && let Some(shadow) = first_shadow(&self.kind, &i, id)
+            {
+                self.inputs.push((i.name, Input { shadow: vec![shadow], ..Input::default() }));
             }
         }
-        Some(out)
+    }
+
+    /// 這塊用的變數。
+    pub(crate) fn variable(&self) -> Option<&str> {
+        variable_field(self).map(|f| self.text(f))
+    }
+
+    pub(crate) fn swap_variable(&mut self, from: &str, to: &str) {
+        if let Some(f) = variable_field(self).filter(|f| self.text(f) == from) {
+            self.set_variable(f, to);
+        }
     }
 
     pub fn shape(&self) -> Option<Shape> {
@@ -113,7 +135,7 @@ impl Block {
         }
     }
 
-    fn each_mut(&mut self, f: &mut dyn FnMut(&mut Block)) {
+    pub(crate) fn each_mut(&mut self, f: &mut dyn FnMut(&mut Block)) {
         f(self);
         for (_, i) in &mut self.inputs {
             i.block.iter_mut().chain(&mut i.shadow).for_each(|x| x.each_mut(f));
@@ -234,6 +256,7 @@ impl Workspace {
         }
         if let Some(b) = stack.first() {
             next.part_after_last(&b.id);
+            next.fit_functions(&b.id);
         }
         *self = next;
         Ok(())
@@ -316,15 +339,11 @@ impl Workspace {
         let near = self.corner(id);
         let mut ids = self.fresh_ids();
         let Some(b) = self.find_mut(id) else { return };
-        let Some(d) = def(&b.kind) else { return };
-        let out = drop_inputs(b);
-        for i in inputs_of(b, d) {
-            if b.inputs.iter().all(|(n, _)| *n != i.name)
-                && let Some(shadow) = first_shadow(&d.kind, &i, &mut ids)
-            {
-                b.inputs.push((i.name, Input { shadow: vec![shadow], ..Input::default() }));
-            }
+        if def(&b.kind).is_none() {
+            return;
         }
+        let out = drop_inputs(b);
+        b.fill_inputs(&mut ids);
         self.put_beside(near, out);
     }
 
@@ -341,9 +360,9 @@ impl Workspace {
         id
     }
 
-    /// 有幾塊積木用到這個變數。
+    /// 有幾塊積木用到這個變數，包含拿它當參數的函式。
     pub fn variable_uses(&self, id: &str) -> usize {
-        self.blocks().iter().filter(|b| variable_field(b).is_some_and(|f| b.text(f) == id)).count()
+        self.blocks().iter().filter(|b| b.variable() == Some(id)).count() + self.as_param(id)
     }
 
     fn depth(&self) -> usize {

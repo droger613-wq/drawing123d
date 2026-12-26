@@ -6,6 +6,7 @@ mod catalog;
 mod check;
 mod edit;
 mod foreign;
+mod functions;
 mod js;
 mod json;
 mod model;
@@ -14,5 +15,6 @@ pub use catalog::{BlockDef, Category, FieldDef, FieldKind, InputDef, InputKind, 
 pub use check::{Issue, IssueKind, References, check};
 pub use edit::{Place, fits, position};
 pub use foreign::{restore_unknown, wrap_unknown};
+pub use functions::{Function, is_call};
 pub use js::generate;
 pub use model::{Block, Input, LoadError, Stack, Variable, Workspace};

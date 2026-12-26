@@ -77,7 +77,10 @@ impl BlocksCtx<'_> {
         if b.kind == "text_join" {
             self.items_ui(ui, &b.id, b.item_count());
         }
-        if b.shape() != Some(Shape::Event) {
+        if let Some(f) = model.ws.function(b) {
+            self.params_ui(ui, &f);
+        }
+        if !matches!(b.shape(), Some(Shape::Event | Shape::Function)) {
             ui.label(RichText::new(self.tr("panel.blocks.alt_hint")).color(LIGHT_CAD.muted).size(11.5));
         }
     }
@@ -131,7 +134,7 @@ impl BlocksCtx<'_> {
                         && model.ws.variables.iter().all(|x| x.name != name)
                     {
                         let mut ws = model.ws.clone();
-                        ws.variables.iter_mut().filter(|x| x.id == v.id).for_each(|x| x.name.clone_from(&name));
+                        ws.rename_variable(&v.id, &name);
                         self.set(ws);
                     }
                     let tip = self.core.i18n.t_args("panel.blocks.var_used", &[("count", &uses.to_string())]);
@@ -153,7 +156,7 @@ impl BlocksCtx<'_> {
 }
 
 /// 名稱欄：Enter 或離開時才回傳新名稱，Esc 還原；空白不算。
-fn name_field(ui: &mut Ui, now: &str) -> Option<String> {
+pub(super) fn name_field(ui: &mut Ui, now: &str) -> Option<String> {
     let id = ui.scope_id().with("name");
     let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| now.to_owned());
     let resp = ui.add(egui::TextEdit::singleline(&mut text).desired_width(120.0));

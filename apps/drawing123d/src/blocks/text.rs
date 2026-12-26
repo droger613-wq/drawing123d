@@ -71,8 +71,9 @@ impl Words<'_> {
             return vec![Token::Word(format!("{}（{}）", self.i18n.t("panel.blocks.msg.d123_unknown"), b.kind))];
         };
         let key = format!("panel.blocks.msg.{}", b.kind.to_lowercase());
-        let mut text = self.i18n.t(&key).to_owned();
         let inputs = inputs_of(b, d);
+        let gives = b.kind == "procedures_ifreturn" && inputs.iter().any(|i| i.name == "VALUE");
+        let mut text = self.i18n.t(if gives { "panel.blocks.msg.return_value" } else { &key }).to_owned();
         if b.kind == "controls_if" {
             for i in 1..inputs.iter().filter(|i| i.name.starts_with("IF")).count() {
                 let more = self.i18n.t("panel.blocks.msg.else_if");
@@ -93,6 +94,7 @@ impl Words<'_> {
         while let Some((word, tail)) = rest.split_once('{') {
             push_word(&mut out, word);
             let Some((name, tail)) = tail.split_once('}') else { break };
+            self.function_words(b, name, &inputs, &mut out);
             if let Some(f) = d.fields.iter().find(|f| f.name == name) {
                 out.push(Token::Field(f));
             } else if let Some(i) = inputs.iter().find(|i| i.name == name) {
@@ -102,6 +104,27 @@ impl Words<'_> {
         }
         push_word(&mut out, rest);
         out
+    }
+
+    /// 函式的句子裡名稱與參數的部分，數量不固定。
+    fn function_words(&self, b: &Block, part: &str, inputs: &[InputDef], out: &mut Vec<Token<'static>>) {
+        match part {
+            "PARAMS" => {
+                let params = self.ws.function(b).map(|f| f.params).unwrap_or_default();
+                let names: Vec<String> = params.iter().map(|p| short(&p.1)).collect();
+                if !names.is_empty() {
+                    out.push(Token::Word(format!("({})", names.join(", "))));
+                }
+            }
+            "CALLED" => push_word(out, &short(b.call_name())),
+            "ARGS" => {
+                for (name, i) in b.call_params().iter().zip(inputs) {
+                    push_word(out, &short(name));
+                    out.push(Token::Input(i.clone()));
+                }
+            }
+            _ => {}
+        }
     }
 
     /// 欄位目前顯示的文字；還沒選時是提示。
@@ -166,6 +189,11 @@ impl Words<'_> {
     fn nodes(&self, wanted: impl Fn(&NodeInfo) -> bool) -> Vec<(String, String)> {
         self.look.nodes.iter().filter(|n| wanted(n)).map(|n| (n.id.clone(), n.name.clone())).collect()
     }
+}
+
+/// 名稱太長時截斷，積木才不會佔滿畫面。
+fn short(name: &str) -> String {
+    if name.chars().count() > 18 { name.chars().take(17).chain(['…']).collect() } else { name.to_owned() }
 }
 
 fn push_word(out: &mut Vec<Token<'static>>, word: &str) {

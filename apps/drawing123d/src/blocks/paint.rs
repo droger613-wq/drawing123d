@@ -34,6 +34,7 @@ pub(super) fn color(c: Category) -> Color32 {
         Category::Logic => Color32::from_rgb(176, 82, 42),
         Category::Value => Color32::from_rgb(172, 54, 116),
         Category::Physics => Color32::from_rgb(28, 120, 98),
+        Category::Function => Color32::from_rgb(14, 110, 138),
         Category::Hidden => Color32::from_rgb(107, 114, 128),
     }
 }
@@ -74,7 +75,7 @@ fn node(p: &Painter, n: &Node, view: View, outline: Option<Stroke>) {
     for r in &n.pieces {
         p.rect_filled(view.rect(*r), round, fill);
     }
-    if n.shape == Shape::Event
+    if matches!(n.shape, Shape::Event | Shape::Function)
         && let Some(first) = n.pieces.last()
     {
         // 事件上緣加一條亮邊，一眼看出是一串的開頭

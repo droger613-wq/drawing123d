@@ -11,6 +11,8 @@ export function createRuntime(setup) {
   /// 一幀裡最多轉幾圈，超過就先讓出畫面。
   const MAX_TURNS = 2000;
   const EPS = 1e-6;
+  /// 函式裡再執行函式的層數上限。
+  const MAX_CALLS = 100;
 
   const nodes = setup.nodes;
   const clips = setup.clips;
@@ -19,6 +21,7 @@ export function createRuntime(setup) {
   const handlers = [];
   const tasks = [];
   const vars = {};
+  const functions = new Map();
   /// 物件編號 → 設定值；後來設定的排在後面。
   const look = { show: new Map(), color: new Map(), drag: new Map() };
   /// 節點方向 → 正在移動它的那一次；後來的指令接手，先前的不再改它。
@@ -131,6 +134,14 @@ export function createRuntime(setup) {
   }
 
   function newRun(clock) {
+    /// 執行中的函式各自的參數，最裡面的在最後。
+    const calls = [];
+    /// 參數只在自己的函式裡有效，其他的是大家共用的變數。
+    const read = (id) => (calls.at(-1)?.has(id) ? calls.at(-1).get(id) : vars[id]);
+    const write = (id, v) => {
+      if (calls.at(-1)?.has(id)) calls.at(-1).set(id, v);
+      else vars[id] = v;
+    };
     const run = {
       clock,
       block: '',
@@ -151,7 +162,7 @@ export function createRuntime(setup) {
         const [first, last] = [number(from, 0), number(to, 0)];
         const gap = Math.abs(number(by, 1)) || 1;
         const sign = first <= last ? 1 : -1;
-        for (vars[id] = first; (number(vars[id], NaN) - last) * sign <= EPS; vars[id] = Number(vars[id]) + gap * sign) yield;
+        for (write(id, first); (number(read(id), NaN) - last) * sign <= EPS; write(id, Number(read(id)) + gap * sign)) yield;
       },
       *wait(secs) {
         yield* until(run, run.clock + Math.max(number(secs, 0), 0));
@@ -199,12 +210,23 @@ export function createRuntime(setup) {
       broadcast: (message) => {
         messages.push(message);
       },
-      getVar: (id) => vars[id] ?? 0,
-      setVar(id, v) {
-        vars[id] = v;
-      },
+      getVar: (id) => read(id) ?? 0,
+      setVar: write,
       addVar(id, v) {
-        vars[id] = number(vars[id], 0) + number(v, 0);
+        write(id, number(read(id), 0) + number(v, 0));
+      },
+      /// 執行函式並等它做完；沒有傳回值的是 0。
+      *call(name, args) {
+        const f = functions.get(name);
+        if (!f) return 0;
+        if (calls.length >= MAX_CALLS) throw new Error('函式一直執行自己，停不下來 (too many nested calls)');
+        const back = run.block;
+        yield* run.turn();
+        calls.push(new Map(f.params.map((id, i) => [id, args[i] ?? 0])));
+        const out = yield* f.body(run);
+        calls.pop();
+        run.block = back;
+        return out ?? 0;
       },
       /// 整數，兩端都會出現。
       randomInt(a, b) {
@@ -359,6 +381,10 @@ export function createRuntime(setup) {
   const api = {
     variables(names) {
       for (const id of Object.keys(names)) vars[id] = 0;
+    },
+    /// 同名的只認第一個。
+    define(name, params, body) {
+      if (!functions.has(name)) functions.set(name, { params, body });
     },
     on(kind, options, body) {
       handlers.push({ kind, options, body, task: null, at: false, next: options.seconds });

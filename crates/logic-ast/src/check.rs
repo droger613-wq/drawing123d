@@ -3,6 +3,7 @@
 use crate::catalog::{BlockDef, FieldKind, InputKind, Shape, def, inputs_of, is_loop};
 use crate::edit::fits;
 use crate::foreign::is_placeholder;
+use crate::functions::{Function, is_call, same_name};
 use crate::{Block, Workspace};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,6 +36,12 @@ pub enum IssueKind {
     WrongType,
     /// 「跳出迴圈」不在迴圈裡。
     OutsideLoop,
+    /// 執行的函式不存在、已停用，或參數對不上。
+    BadCall,
+    /// 兩個函式同名，只有第一個有作用。
+    SameName,
+    /// 「中途離開」不在函式裡。
+    OutsideFunction,
     /// 沒有接在事件下面，不會執行。
     Loose,
     /// 事件下面沒有積木。
@@ -53,6 +60,9 @@ impl IssueKind {
             Self::EmptyInput => "empty_input",
             Self::WrongType => "wrong_type",
             Self::OutsideLoop => "outside_loop",
+            Self::BadCall => "bad_call",
+            Self::SameName => "same_name",
+            Self::OutsideFunction => "outside_function",
             Self::Loose => "loose",
             Self::EmptyEvent => "empty_event",
         }
@@ -73,13 +83,23 @@ pub struct Issue {
 }
 
 pub fn check(ws: &Workspace, refs: &References) -> Vec<Issue> {
-    let mut c = Checker { refs, variables: ws.variables.iter().map(|v| v.id.as_str()).collect(), loops: 0, out: Vec::new() };
+    let live = |f: &Function| ws.find(&f.block).is_some_and(|b| !b.disabled());
+    let mut c = Checker {
+        refs,
+        variables: ws.variables.iter().map(|v| v.id.as_str()).collect(),
+        functions: ws.functions().into_iter().filter(live).collect(),
+        loops: 0,
+        inside: false,
+        out: Vec::new(),
+    };
     for stack in &ws.stacks {
         let Some(first) = stack.first() else { continue };
-        let is_event = def(&first.kind).is_some_and(|d| d.shape == Shape::Event);
+        let shape = first.shape();
+        let is_event = shape == Some(Shape::Event);
+        c.inside = shape == Some(Shape::Function);
         if is_event && stack.len() == 1 {
             c.add(first, IssueKind::EmptyEvent, "");
-        } else if !is_event && def(&first.kind).is_some_and(|_| !is_placeholder(&first.kind)) {
+        } else if !is_event && !c.inside && shape.is_some() && !is_placeholder(&first.kind) {
             c.add(first, IssueKind::Loose, "");
         }
         for (i, b) in stack.iter().enumerate() {
@@ -95,6 +115,10 @@ pub fn check(ws: &Workspace, refs: &References) -> Vec<Issue> {
 struct Checker<'a> {
     refs: &'a References,
     variables: BTreeSet<&'a str>,
+    /// 啟用中的函式。
+    functions: Vec<Function>,
+    /// 目前在函式裡。
+    inside: bool,
     /// 目前在幾層迴圈裡。
     loops: usize,
     out: Vec<Issue>,
@@ -116,6 +140,7 @@ impl Checker<'_> {
         if b.kind == "controls_flow_statements" && self.loops == 0 {
             self.add(b, IssueKind::OutsideLoop, "");
         }
+        self.function_block(b);
         for input in inputs_of(b, d) {
             let inner = b.input(&input.name);
             if inner.is_empty() && input.kind != InputKind::Statement {
@@ -128,6 +153,26 @@ impl Checker<'_> {
                 self.expect(x, input.kind);
             }
             self.loops -= inside;
+        }
+    }
+
+    fn function_block(&mut self, b: &Block) {
+        let first = |name: &str| self.functions.iter().find(|f| same_name(&f.name, name));
+        let bad = match b.kind.as_str() {
+            "procedures_ifreturn" => (!self.inside).then_some(IssueKind::OutsideFunction),
+            "procedures_defnoreturn" | "procedures_defreturn" => {
+                first(b.text("NAME")).is_some_and(|f| f.block != b.id).then_some(IssueKind::SameName)
+            }
+            kind if is_call(kind) => {
+                let ok = |f: &Function| {
+                    f.returns == (kind == "procedures_callreturn") && f.params.len() == b.call_params().len()
+                };
+                (!first(b.call_name()).is_some_and(ok)).then_some(IssueKind::BadCall)
+            }
+            _ => None,
+        };
+        if let Some(kind) = bad {
+            self.add(b, kind, "");
         }
     }
 

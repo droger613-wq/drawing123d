@@ -3,16 +3,17 @@
 use super::paint::{self, View};
 use super::{BlocksCtx, Drag, edit};
 use eframe::egui::{self, Button, Rect, RichText, ScrollArea, Sense, Ui, UiBuilder, WidgetInfo, vec2};
-use logic_ast::{Category, Stack, Workspace, catalog};
+use logic_ast::{Block, Category, Stack, Workspace, catalog, is_call};
 use ui_kit::LIGHT_CAD;
 
-const TABS: [(Category, &str); 6] = [
+const TABS: [(Category, &str); 7] = [
     (Category::Event, "panel.blocks.cat_event"),
     (Category::Action, "panel.blocks.cat_action"),
     (Category::Time, "panel.blocks.cat_time"),
     (Category::Logic, "panel.blocks.cat_logic"),
     (Category::Value, "panel.blocks.cat_value"),
     (Category::Physics, "panel.blocks.cat_physics"),
+    (Category::Function, "panel.blocks.cat_function"),
 ];
 const SCALE: f32 = 0.92;
 
@@ -40,8 +41,11 @@ impl BlocksCtx<'_> {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     let shown = self.state.category;
-                    for d in catalog().iter().filter(|d| d.category == shown) {
-                        self.palette_item(ui, &d.kind);
+                    for d in catalog().iter().filter(|d| d.category == shown && !is_call(&d.kind)) {
+                        self.palette_kind(ui, &d.kind);
+                    }
+                    if shown == Category::Function {
+                        self.function_items(ui);
                     }
                 });
         });
@@ -52,20 +56,29 @@ impl BlocksCtx<'_> {
             look: &self.core.model.look,
             target: self.core.target.as_deref(),
             variable: self.core.i18n.t("panel.blocks.var_name"),
+            function: self.core.i18n.t("panel.blocks.function_name"),
         }
     }
 
-    fn palette_item(&mut self, ui: &mut Ui, kind: &str) {
-        // 清單每幀都畫，只帶變數，不複製整份積木；真的要用時才編號
-        let mut ws = Workspace { variables: self.core.model.ws.variables.clone(), ..Workspace::default() };
+    /// 清單每幀都畫，只帶變數，不複製整份積木；真的要用時才編號。
+    pub(super) fn only_variables(&self) -> Workspace {
+        Workspace { variables: self.core.model.ws.variables.clone(), ..Workspace::default() }
+    }
+
+    fn palette_kind(&mut self, ui: &mut Ui, kind: &str) {
+        let mut ws = self.only_variables();
         let Some(b) = edit::make(&mut ws, kind, &self.hints()) else { return };
+        let name = self.tr(&format!("panel.blocks.name.{}", kind.to_lowercase()));
+        self.palette_item(ui, ws, b, &name);
+    }
+
+    pub(super) fn palette_item(&mut self, ui: &mut Ui, ws: Workspace, b: Block, name: &str) {
+        let help = self.tr(&format!("panel.blocks.help.{}", b.kind.to_lowercase()));
         let ctx = ui.ctx().clone();
         let stack = vec![b];
         let (made, size) = self.lay(&ctx, &ws, |m| m.stack(&stack));
         let (rect, resp) = ui.allocate_exact_size(size * SCALE, Sense::click_and_drag());
-        let help = self.tr(&format!("panel.blocks.help.{}", kind.to_lowercase()));
-        let name = self.tr(&format!("panel.blocks.name.{}", kind.to_lowercase()));
-        resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, self.usable(), &name));
+        resp.widget_info(|| WidgetInfo::labeled(egui::Role::Button, self.usable(), name));
         let view = View { origin: rect.min, zoom: SCALE };
         paint::draw(ui.painter(), &made, view, &|_| None);
         if !self.usable() {
