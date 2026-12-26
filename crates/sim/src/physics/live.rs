@@ -10,7 +10,6 @@ use super::{
 };
 use crate::{ShapeMode, decompose, parry_quat};
 use glam::DVec3;
-use parry3d_f64::query;
 use rapier3d_f64::dynamics::{IntegrationParameters, RigidBody, RigidBodyActivation, RigidBodyType};
 use rapier3d_f64::geometry::{ActiveCollisionTypes, ColliderHandle, ContactPair};
 use rapier3d_f64::math::{Pose, Vector};
@@ -20,8 +19,6 @@ use std::collections::{BTreeMap, HashMap};
 const MAX_ADVANCE: f64 = 0.1;
 /// 離開這麼多秒才算分開；彈跳與滾動時接觸會斷斷續續。
 const APART_SECS: f64 = 0.05;
-/// 距離在這以內算貼著（m）。
-const TOUCH_GAP: f64 = 0.0005;
 
 /// 碰到的對象。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -116,7 +113,7 @@ impl Live {
     fn collect(&mut self, hits: &mut Vec<(usize, Touch)>) {
         let apart = (APART_SECS / self.params.dt).ceil() as u64;
         let pairs = self.scene.world.narrow_phase.contact_pairs();
-        let real: Vec<_> = pairs.filter(|p| self.really_touching(p)).filter_map(|p| self.key(p)).collect();
+        let real: Vec<_> = pairs.filter(|p| self.scene.world.really_touching(p)).filter_map(|p| self.key(p)).collect();
         for key in real {
             let last = self.touching.insert(key, self.step);
             let placed = |i: usize| self.step <= self.placed[i];
@@ -135,22 +132,6 @@ impl Live {
             (Some(a), None) | (None, Some(a)) => Some((*a, Touch::Ground)),
             (None, None) => None,
         }
-    }
-
-    /// 引擎連還差約 20 mm 的都先列成接觸，記的距離也不一定是最新的；
-    /// 有互相施力，或實際量到貼著，才算碰到。
-    fn really_touching(&self, pair: &ContactPair) -> bool {
-        if !pair.has_any_active_contact() {
-            return false;
-        }
-        if pair.total_impulse_magnitude() > 0.0 {
-            return true;
-        }
-        let set = &self.scene.world.collider_set;
-        let (Some(a), Some(b)) = (set.get(pair.collider1), set.get(pair.collider2)) else {
-            return false;
-        };
-        query::distance(a.position(), a.shape(), b.position(), b.shape()).is_ok_and(|d| d.distance <= TOUCH_GAP)
     }
 
     pub fn touching(&self, i: usize, other: Touch) -> bool {

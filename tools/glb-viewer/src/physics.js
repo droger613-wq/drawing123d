@@ -237,14 +237,10 @@ export class Live {
     return [...this.near.values()];
   }
 
-  other(b) {
-    return b === GROUND ? this.ground : this.bodies[b].collider;
-  }
-
   collect(pairs, hits) {
-    for (const { key, a, b, push, same } of pairs) {
-      // 引擎連還差一點的都先列成接觸；有互相施力，或實際量到貼著，才算碰到
-      if (same ? !this.touches.has(key) : push <= 0 && !this.close(a, b)) continue;
+    for (const p of pairs) {
+      const { key, a, b } = p;
+      if (p.same ? !this.touches.has(key) : !this.real(p)) continue;
       const placed = this.steps <= this.bodies[a].placed || (b !== GROUND && this.steps <= this.bodies[b].placed);
       if (!this.touches.has(key) && !placed) hits.push([a, b]);
       this.touches.set(key, this.steps);
@@ -253,15 +249,24 @@ export class Live {
     for (const [key, last] of this.touches) if (this.steps - last > apart) this.touches.delete(key);
   }
 
-  close(a, b) {
-    return this.bodies[a].collider.contactCollider(this.other(b), TOUCH_GAP) !== null;
+  /// 引擎連還差一點的都先列成接觸；有互相施力，或實際量到貼著，才算碰到。
+  real({ a, b, push }) {
+    if (push > 0) return true;
+    const { collider } = this.bodies[a];
+    if (b !== GROUND) return collider.contactCollider(this.bodies[b].collider, TOUCH_GAP) !== null;
+    // 引擎量到地面的距離會正負相反，改看地面抬高一點有沒有碰到
+    const { shape } = this.ground;
+    const p = this.ground.translation();
+    return collider.intersectsShape(shape, { ...p, z: p.z + TOUCH_GAP }, this.ground.rotation());
   }
 
   // ---------- 碰撞後動態與反彈方向 ----------
 
   react(pairs, before) {
     const woke = this.wakeUp(pairs);
-    const grounded = new Set(pairs.filter((p) => p.b === GROUND).map((p) => p.a));
+    // 碰到後要離開到引擎不再列為接觸才算分開，小彈跳不重複觸發；只有設了反彈方向的用得到
+    const landed = (p) => p.b === GROUND && this.data.bodies[p.a].bounce && (this.bodies[p.a].grounded || this.real(p));
+    const grounded = new Set(pairs.filter(landed).map((p) => p.a));
     this.bodies.forEach((b, i) => {
       const { bounce } = this.data.bodies[i];
       const hit = grounded.has(i) && !b.grounded;
@@ -281,11 +286,12 @@ export class Live {
       const v = b.rb.linvel();
       return b.awake || v.x * v.x + v.y * v.y + v.z * v.z > 0.0001;
     };
-    for (const { a, b } of pairs) {
+    for (const p of pairs) {
+      const { a, b } = p;
       if (b === GROUND) continue;
       for (const [me, by] of [[a, b], [b, a]]) {
         const { kind, awake } = this.bodies[me];
-        if (kind === 'wake_on_hit' && !awake && starts(this.bodies[by])) woke.add(me);
+        if (kind === 'wake_on_hit' && !awake && starts(this.bodies[by]) && this.real(p)) woke.add(me);
       }
     }
     for (const i of woke) {

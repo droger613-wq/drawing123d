@@ -55,6 +55,24 @@ for (const restitution of [0, 0.9]) {
   live.setPresent(0, false);
   assert.deepEqual(run(live, 1), [[1, GROUND]]);
 }
+// 引擎連還差約 20 mm 的都先列成接觸，要真的碰到才觸發
+{
+  const STEP = 1 / 240;
+  for (const [gap, woke] of [[10, false], [1, false], [0, true]]) {
+    const live = new Live(RAPIER, data([body('dynamic', at(0, 0, 0)), body('wake_on_hit', at(20 + gap, 0, 0))]));
+    run(live, 0.5);
+    assert.equal(live.bodies[1].awake, woke, `間隔 ${gap} mm`);
+  }
+  // 方塊和圓球：落地通知與改方向都在碰到地面時
+  for (const more of [{}, { solid: 2 }]) {
+    for (const drop of [5, 50, 200, 500]) {
+      const live = new Live(RAPIER, data([body('dynamic', at(0, 0, drop), { ...more, bounce: [1, 0, 0], bounceSpeed: 600 })]));
+      for (let k = 0; k < 240 && !live.touching(0, GROUND); k++) live.advance(STEP);
+      near(live.pose(0)[14], 0, 2, `從 ${drop} mm 落地`);
+      assert.ok(live.velocity(0)[0] > 500, '改往指定方向');
+    }
+  }
+}
 // 碰到才會掉、反彈方向、球會滾、凹形的多塊組合
 {
   const pusher = body('dynamic', at(-100, 0, 100), { linvel: [600, 0, 300] });

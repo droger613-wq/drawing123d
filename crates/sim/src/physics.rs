@@ -25,6 +25,7 @@ use rapier3d_f64::pipeline::PhysicsPipeline;
 use rapier3d_f64::prelude::SoftBodySet;
 use std::sync::atomic::Ordering;
 
+mod contact;
 mod live;
 mod solid;
 pub mod viewer;
@@ -438,7 +439,7 @@ impl SimWorld {
     /// 等於物件自己設的值（預設平均會把物件摩擦 0 變 0.25、
     /// 反彈係數砍半，地面沒有自己的係數欄位，不該稀釋物件設定）。
     /// 固定剛體：碰撞後動態物件靜置在地面上不會自己醒來
-    /// （wake_contacts 只認動態／運動學／已喚醒者的接觸）。
+    /// （contact.rs 的 wake_contacts 只認動態／運動學／已喚醒者的接觸）。
     fn add_ground(&mut self, z_mm: f64) -> ColliderHandle {
         let rb = RigidBodyBuilder::fixed()
             .position(Pose::from_parts(
@@ -641,69 +642,6 @@ impl SimWorld {
         }
     }
 
-    /// 碰撞喚醒：步進後檢查啟用中的接觸。碰撞後動態物件被動態／
-    /// 運動學物件、或已被喚醒（或正在移動）的同類物件碰到時啟用
-    /// 重力並疊加初始速度；只碰固定地面／牆不喚醒，靜置不醒來。
-    /// 連鎖反應在下一步生效（本步新喚醒者下一步才算喚醒者）。
-    /// 回傳本步新喚醒者（反彈方向在喚醒這一步生效，見 run）。
-    fn wake_contacts(
-        &mut self,
-        bodies: &[PhysBody],
-        handles: &[RigidBodyHandle],
-        colliders: &[ColliderHandle],
-        awake: &mut [bool],
-    ) -> Vec<bool> {
-        let mut wake_now = vec![false; bodies.len()];
-        for pair in self.narrow_phase.contact_pairs() {
-            if !pair.has_any_active_contact() {
-                continue;
-            }
-            let (Some(i), Some(j)) = (
-                colliders.iter().position(|c| *c == pair.collider1),
-                colliders.iter().position(|c| *c == pair.collider2),
-            ) else {
-                continue;
-            };
-            for (me, other) in [(i, j), (j, i)] {
-                if bodies[me].kind != PhysBodyKind::WakeOnHit || awake[me] {
-                    continue;
-                }
-                let hit = match bodies[other].kind {
-                    PhysBodyKind::Dynamic | PhysBodyKind::Kinematic => true,
-                    PhysBodyKind::WakeOnHit => {
-                        awake[other] || {
-                            let v = self.rb_set[handles[other]].linvel();
-                            v.x * v.x + v.y * v.y + v.z * v.z > 0.0001 // 10 mm/s
-                        }
-                    }
-                    PhysBodyKind::Fixed => false,
-                };
-                if hit {
-                    wake_now[me] = true;
-                }
-            }
-        }
-        for (i, wake) in wake_now.iter().enumerate() {
-            if !wake {
-                continue;
-            }
-            awake[i] = true;
-            let b = &bodies[i];
-            let rb = &mut self.rb_set[handles[i]];
-            rb.set_gravity_scale(1.0, true);
-            if b.linvel.iter().any(|v| *v != 0.0) {
-                let v = rb.linvel() + vec_m(b.linvel);
-                rb.set_linvel(v, true);
-            }
-            if b.angvel.iter().any(|v| *v != 0.0) {
-                let w = rb.angvel()
-                    + Vector::new(b.angvel[0], b.angvel[1], b.angvel[2]);
-                rb.set_angvel(w, true);
-            }
-        }
-        wake_now
-    }
-
     /// 喚醒／撞地改向（0.39.1）：把速度改為反彈方向 × 反彈速度。
     /// 反彈速度為 0 時保留撞擊當下的速度大小（`impact_speed` m/s）、
     /// 只改方向。沒有反彈方向的物件不作用。角速度不動。
@@ -730,42 +668,6 @@ impl SimWorld {
             Vector::new(dir.x * speed, dir.y * speed, dir.z * speed),
             true,
         );
-    }
-
-    /// 本步新碰到地面的物件（上一步沒接觸、這一步接觸）。
-    /// 只認新接觸：靜置／滾動中持續接觸不重複觸發，免得物件在
-    /// 地面上被反覆發射。`was` 是上一步的地面接觸狀態，呼叫後更新。
-    fn ground_hits(
-        &self,
-        colliders: &[ColliderHandle],
-        ground: Option<ColliderHandle>,
-        was: &mut [bool],
-    ) -> Vec<bool> {
-        let mut now = vec![false; colliders.len()];
-        if let Some(ground) = ground {
-            for pair in self.narrow_phase.contact_pairs() {
-                if !pair.has_any_active_contact() {
-                    continue;
-                }
-                let other = if pair.collider1 == ground {
-                    pair.collider2
-                } else if pair.collider2 == ground {
-                    pair.collider1
-                } else {
-                    continue;
-                };
-                if let Some(i) = colliders.iter().position(|c| *c == other) {
-                    now[i] = true;
-                }
-            }
-        }
-        let hits: Vec<bool> = now
-            .iter()
-            .zip(was.iter())
-            .map(|(n, w)| *n && !*w)
-            .collect();
-        was.copy_from_slice(&now);
-        hits
     }
 }
 
@@ -832,7 +734,7 @@ impl Scene {
                 world.apply_bounce_launch(i, bodies, handles, bounce_dirs, impact);
             }
         }
-        let hits = world.ground_hits(colliders, *ground, ground_contact);
+        let hits = world.ground_hits(colliders, bounce_dirs, *ground, ground_contact);
         for (i, hit) in hits.iter().enumerate() {
             if *hit
                 && !woke_now[i]
