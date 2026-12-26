@@ -25,13 +25,17 @@ fn old_xml_files_hold_the_same_blocks() {
         (include_str!("samples/texts.xml"), include_str!("samples/texts.json")),
         (include_str!("samples/legacy.xml"), include_str!("samples/legacy.json")),
     ];
+    // 變數的先後不影響內容
+    let sorted = |mut ws: Workspace| {
+        ws.variables.sort_by(|a, b| a.id.cmp(&b.id));
+        value(&ws.to_json())
+    };
     for (xml, json) in pairs {
-        let have = value(&read(xml).to_json());
         // XML 不記沒用到的變數
         let mut want = read(json);
         want.variables = want.variables.iter().filter(|v| want.variable_uses(&v.id) > 0).cloned().collect();
-        assert_eq!(have, value(&want.to_json()));
         assert_eq!(generate(&read(xml)), generate(&want));
+        assert_eq!(sorted(read(xml)), sorted(want));
     }
 }
 

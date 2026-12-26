@@ -207,6 +207,8 @@ impl Reader {
                     out.insert("isStatement".into(), true.into());
                 }
             }
+            // 由欄位就看得出來，JSON 不另外記
+            "lists_setIndex" | "lists_getSublist" => {}
             "lists_split" => {
                 out.insert("mode".into(), n.attribute("mode").unwrap_or("SPLIT").into());
             }
