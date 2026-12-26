@@ -31,7 +31,7 @@ fn old_xml_files_hold_the_same_blocks() {
         let mut want = read(json);
         want.variables = want.variables.iter().filter(|v| want.variable_uses(&v.id) > 0).cloned().collect();
         assert_eq!(have, value(&want.to_json()));
-        assert_eq!(generate(&read(xml)), generate(&read(json)));
+        assert_eq!(generate(&read(xml)), generate(&want));
     }
 }
 
