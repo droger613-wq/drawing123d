@@ -216,7 +216,11 @@ impl BlocksCtx<'_> {
     }
 
     pub(super) fn new_variable_name(&self) -> String {
-        let base = self.core.i18n.t("panel.blocks.var_name");
+        self.free_variable_name("panel.blocks.var_name")
+    }
+
+    pub(super) fn free_variable_name(&self, key: &str) -> String {
+        let base = self.core.i18n.t(key);
         let used = |name: &str| self.core.model.ws.variables.iter().any(|v| v.name == name);
         if !used(base) {
             return base.to_owned();

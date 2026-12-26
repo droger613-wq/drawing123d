@@ -1,0 +1,420 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "procedures_defreturn",
+    "id": "f1",
+    "x": 40,
+    "y": 0,
+    "extraState": {
+     "params": [
+      {
+       "name": "n",
+       "id": "p1"
+      }
+     ]
+    },
+    "fields": {
+     "NAME": "Factorial"
+    },
+    "inputs": {
+     "STACK": {
+      "block": {
+       "type": "procedures_ifreturn",
+       "id": "r1",
+       "extraState": "<mutation value=\"1\"></mutation>",
+       "inputs": {
+        "CONDITION": {
+         "block": {
+          "type": "logic_compare",
+          "id": "c1",
+          "fields": {
+           "OP": "LTE"
+          },
+          "inputs": {
+           "A": {
+            "block": {
+             "type": "variables_get",
+             "id": "g1",
+             "fields": {
+              "VAR": {
+               "id": "p1"
+              }
+             }
+            }
+           },
+           "B": {
+            "block": {
+             "type": "math_number",
+             "id": "n1",
+             "fields": {
+              "NUM": 1
+             }
+            }
+           }
+          }
+         }
+        },
+        "VALUE": {
+         "block": {
+          "type": "math_number",
+          "id": "n2",
+          "fields": {
+           "NUM": 1
+          }
+         }
+        }
+       }
+      }
+     },
+     "RETURN": {
+      "block": {
+       "type": "math_arithmetic",
+       "id": "m1",
+       "fields": {
+        "OP": "MULTIPLY"
+       },
+       "inputs": {
+        "A": {
+         "block": {
+          "type": "variables_get",
+          "id": "g2",
+          "fields": {
+           "VAR": {
+            "id": "p1"
+           }
+          }
+         }
+        },
+        "B": {
+         "block": {
+          "type": "procedures_callreturn",
+          "id": "k1",
+          "extraState": {
+           "name": "Factorial",
+           "params": [
+            "n"
+           ]
+          },
+          "inputs": {
+           "ARG0": {
+            "block": {
+             "type": "math_arithmetic",
+             "id": "m2",
+             "fields": {
+              "OP": "MINUS"
+             },
+             "inputs": {
+              "A": {
+               "block": {
+                "type": "variables_get",
+                "id": "g3",
+                "fields": {
+                 "VAR": {
+                  "id": "p1"
+                 }
+                }
+               }
+              },
+              "B": {
+               "block": {
+                "type": "math_number",
+                "id": "n3",
+                "fields": {
+                 "NUM": 1
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "procedures_defnoreturn",
+    "id": "f2",
+    "x": 40,
+    "y": 200,
+    "extraState": {
+     "params": [
+      {
+       "name": "n",
+       "id": "p1"
+      }
+     ]
+    },
+    "fields": {
+     "NAME": "加分"
+    },
+    "inputs": {
+     "STACK": {
+      "block": {
+       "type": "math_change",
+       "id": "s1",
+       "fields": {
+        "VAR": {
+         "id": "var1"
+        }
+       },
+       "inputs": {
+        "DELTA": {
+         "block": {
+          "type": "variables_get",
+          "id": "g4",
+          "fields": {
+           "VAR": {
+            "id": "p1"
+           }
+          }
+         }
+        }
+       },
+       "next": {
+        "block": {
+         "type": "variables_set",
+         "id": "s2",
+         "fields": {
+          "VAR": {
+           "id": "p1"
+          }
+         },
+         "inputs": {
+          "VALUE": {
+           "block": {
+            "type": "math_number",
+            "id": "n4",
+            "fields": {
+             "NUM": 0
+            }
+           }
+          }
+         },
+         "next": {
+          "block": {
+           "type": "procedures_ifreturn",
+           "id": "r2",
+           "extraState": "<mutation value=\"0\"></mutation>",
+           "inputs": {
+            "CONDITION": {
+             "block": {
+              "type": "logic_compare",
+              "id": "c2",
+              "fields": {
+               "OP": "EQ"
+              },
+              "inputs": {
+               "A": {
+                "block": {
+                 "type": "variables_get",
+                 "id": "g5",
+                 "fields": {
+                  "VAR": {
+                   "id": "p1"
+                  }
+                 }
+                }
+               },
+               "B": {
+                "block": {
+                 "type": "math_number",
+                 "id": "n5",
+                 "fields": {
+                  "NUM": 0
+                 }
+                }
+               }
+              }
+             }
+            }
+           },
+           "next": {
+            "block": {
+             "type": "math_change",
+             "id": "s3",
+             "fields": {
+              "VAR": {
+               "id": "var1"
+              }
+             },
+             "inputs": {
+              "DELTA": {
+               "block": {
+                "type": "math_number",
+                "id": "n6",
+                "fields": {
+                 "NUM": 100
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 500,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "variables_set",
+      "id": "s4",
+      "fields": {
+       "VAR": {
+        "id": "p1"
+       }
+      },
+      "inputs": {
+       "VALUE": {
+        "block": {
+         "type": "math_number",
+         "id": "n7",
+         "fields": {
+          "NUM": 7
+         }
+        }
+       }
+      },
+      "next": {
+       "block": {
+        "type": "procedures_callnoreturn",
+        "id": "k2",
+        "extraState": {
+         "name": "加分",
+         "params": [
+          "n"
+         ]
+        },
+        "inputs": {
+         "ARG0": {
+          "block": {
+           "type": "math_number",
+           "id": "n8",
+           "fields": {
+            "NUM": 3
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "procedures_callnoreturn",
+          "id": "k3",
+          "extraState": {
+           "name": "加分",
+           "params": [
+            "n"
+           ]
+          },
+          "inputs": {
+           "ARG0": {
+            "block": {
+             "type": "procedures_callreturn",
+             "id": "k4",
+             "extraState": {
+              "name": "Factorial",
+              "params": [
+               "n"
+              ]
+             },
+             "inputs": {
+              "ARG0": {
+               "block": {
+                "type": "math_number",
+                "id": "n9",
+                "fields": {
+                 "NUM": 4
+                }
+               }
+              }
+             }
+            }
+           }
+          },
+          "next": {
+           "block": {
+            "type": "d123_show_text",
+            "id": "s5",
+            "inputs": {
+             "TEXT": {
+              "block": {
+               "type": "text_join",
+               "id": "t1",
+               "extraState": {
+                "itemCount": 3
+               },
+               "inputs": {
+                "ADD0": {
+                 "block": {
+                  "type": "variables_get",
+                  "id": "g6",
+                  "fields": {
+                   "VAR": {
+                    "id": "var1"
+                   }
+                  }
+                 }
+                },
+                "ADD1": {
+                 "block": {
+                  "type": "text",
+                  "id": "t2",
+                  "fields": {
+                   "TEXT": " "
+                  }
+                 }
+                },
+                "ADD2": {
+                 "block": {
+                  "type": "variables_get",
+                  "id": "g7",
+                  "fields": {
+                   "VAR": {
+                    "id": "p1"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  },
+  {
+   "name": "n",
+   "id": "p1"
+  }
+ ]
+}

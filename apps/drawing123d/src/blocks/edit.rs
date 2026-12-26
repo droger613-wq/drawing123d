@@ -1,7 +1,7 @@
 //! 編輯器的操作：加一塊、填欄位、預先選好物件。只改積木資料，不碰畫面。
 
 use super::text::Lookup;
-use logic_ast::{Block, FieldKind, Place, Shape, Stack, Workspace, def, fits, inputs_of};
+use logic_ast::{Block, FieldKind, Place, Shape, Stack, Workspace, def, fits, inputs_of, is_call};
 
 /// 加一塊新積木時已經知道的事。
 pub(super) struct Hints<'a> {
@@ -10,6 +10,8 @@ pub(super) struct Hints<'a> {
     pub(super) target: Option<&'a str>,
     /// 新變數的名稱。
     pub(super) variable: &'a str,
+    /// 新函式的名稱；重複時放下後會加上數字。
+    pub(super) function: &'a str,
 }
 
 /// 新積木：物件、節點、段落先填好選取的或唯一的那個。
@@ -45,6 +47,7 @@ pub(super) fn make(ws: &mut Workspace, kind: &str, hints: &Hints) -> Option<Bloc
                 };
                 b.set_variable(&f.name, &id);
             }
+            FieldKind::Text if b.shape() == Some(Shape::Function) => b.set_text(&f.name, hints.function),
             _ => {}
         }
     }
@@ -87,8 +90,10 @@ pub(super) fn set_typed(b: &mut Block, field: &str, text: &str) -> bool {
 /// 點一下清單時放哪裡：選取積木裡的空位，再來是它下面，都不行就放空白處。
 pub(super) fn tap_place(ws: &Workspace, selected: Option<&str>, new: &Block, free: (f64, f64)) -> Place {
     let nowhere = Place::Free { x: free.0, y: free.1 };
-    let Some(shape) = new.shape().filter(|s| *s != Shape::Event) else { return nowhere };
-    let mut at = selected.and_then(|id| ws.find(id));
+    let Some(shape) = new.shape().filter(|s| !matches!(s, Shape::Event | Shape::Function)) else { return nowhere };
+    // 剛做好的函式還選著，點「執行它」不是要放進它自己裡面
+    let own = |id: &&str| is_call(&new.kind) && ws.is_inside(id, new.call_name());
+    let mut at = selected.filter(|id| !own(id)).and_then(|id| ws.find(id));
     while let Some(b) = at {
         let inputs = def(&b.kind).map(|d| inputs_of(b, d)).unwrap_or_default();
         let empty = |name: &str| b.inputs.iter().all(|(n, i)| n != name || i.block.is_empty());

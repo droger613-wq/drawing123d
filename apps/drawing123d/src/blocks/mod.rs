@@ -5,6 +5,7 @@
 
 mod canvas;
 mod edit;
+mod functions;
 mod layout;
 mod menu;
 mod paint;

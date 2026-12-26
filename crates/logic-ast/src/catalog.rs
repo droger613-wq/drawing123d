@@ -1,6 +1,7 @@
 //! 有哪些積木、每種有哪些欄位與輸入。
 
 use crate::Block;
+use crate::functions::is_call;
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -12,6 +13,7 @@ pub enum Category {
     Logic,
     Value,
     Physics,
+    Function,
     /// 不放進積木清單，例如佔位積木。
     Hidden,
 }
@@ -20,6 +22,8 @@ pub enum Category {
 pub enum Shape {
     /// 一串的開頭。
     Event,
+    /// 函式的定義：自成一塊，上下都不接。
+    Function,
     Statement,
     Value(InputKind),
 }
@@ -90,13 +94,24 @@ pub(crate) fn is_loop(kind: &str) -> bool {
     matches!(kind, "controls_repeat_ext" | "controls_whileUntil" | "controls_for")
 }
 
-/// 積木實際有的輸入；「如果」可以多接幾組「否則如果」，「相接」可以多接幾段，「能不能除盡」多一格除數。
+/// 積木實際有的輸入；「如果」可以多接幾組「否則如果」，「相接」可以多接幾段，「能不能除盡」多一格除數，
+/// 執行函式的積木每個參數一格。
 pub fn inputs_of(block: &Block, def: &BlockDef) -> Vec<InputDef> {
     let mut out = def.inputs.clone();
     let state = block.extra.get("extraState");
     if def.kind == "text_join" {
         let count = state.and_then(|s| s.get("itemCount")).and_then(Value::as_u64).unwrap_or(2);
         out.extend((0..count.min(100)).map(|i| InputDef { name: format!("ADD{i}"), kind: InputKind::Any }));
+    }
+    if is_call(&def.kind) {
+        let count = block.call_params().len().min(100);
+        out.extend((0..count).map(|i| InputDef { name: format!("ARG{i}"), kind: InputKind::Any }));
+    }
+    if def.kind == "procedures_ifreturn" && block.gives_value() {
+        out.push(InputDef { name: "VALUE".into(), kind: InputKind::Any });
+    }
+    if def.shape == Shape::Function && state.and_then(|s| s.get("hasStatements")) == Some(&Value::Bool(false)) {
+        out.retain(|i| i.kind != InputKind::Statement);
     }
     if def.kind == "math_number_property" && block.text("PROPERTY") == "DIVISIBLE_BY" {
         out.push(InputDef { name: "DIVISOR".into(), kind: InputKind::Number });
@@ -127,7 +142,8 @@ fn read(v: &Value) -> BlockDef {
     let shape = match v.get("output") {
         Some(kind) => Shape::Value(value_kind(kind)),
         None if v.get("previousStatement").is_some() => Shape::Statement,
-        None => Shape::Event,
+        None if v.get("nextStatement").is_some() => Shape::Event,
+        None => Shape::Function,
     };
     let category = match v["d123"]["category"].as_str() {
         Some("event") => Category::Event,
@@ -136,13 +152,14 @@ fn read(v: &Value) -> BlockDef {
         Some("logic") => Category::Logic,
         Some("value") => Category::Value,
         Some("physics") => Category::Physics,
+        Some("function") => Category::Function,
         _ => Category::Hidden,
     };
     let mut out = BlockDef {
         kind: v["type"].as_str().unwrap_or_default().into(),
         category,
         shape,
-        last: shape == Shape::Statement && v.get("nextStatement").is_none(),
+        last: matches!(shape, Shape::Statement | Shape::Function) && v.get("nextStatement").is_none(),
         fields: Vec::new(),
         inputs: Vec::new(),
     };

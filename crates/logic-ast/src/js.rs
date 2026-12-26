@@ -5,12 +5,14 @@
 //! - `run` 屬於那一次執行：停止或重新開始時，舊的 `run` 停在 `yield*`，不影響新的。
 //! - 用 generator 而不用 `async`：每一幀由外面推進，在各種 JavaScript 引擎裡順序都相同。
 //! - 每塊積木執行前呼叫 `run.step(編號)`，用來發亮，出錯時也知道是哪一塊。
+//! - `d123.define(名稱, [參數編號], function* (run) {...})` 登記函式，`yield* run.call(名稱, [值])` 執行。
 //! - 迴圈每圈呼叫 `run.turn()`（跑太久才讓出畫面）或 `run.frame()`（一定讓出一個畫面）。
 //!
 //! 名稱與編號一律以字串傳入，不會變成程式碼。
 
-use crate::catalog::{Shape, def, inputs_of};
+use crate::catalog::{def, inputs_of};
 use crate::foreign::is_statement;
+use crate::functions::Function;
 use crate::{Block, Workspace};
 use serde_json::{Map, Value};
 use std::fmt::Write;
@@ -25,9 +27,9 @@ pub fn generate(ws: &Workspace) -> String {
         let _ = writeln!(out, "d123.variables({{{}}});", pairs.join(", "));
     }
     for stack in &ws.stacks {
-        let Some((first, rest)) = stack.split_first() else { continue };
-        if first.disabled() || def(&first.kind).is_none_or(|d| d.shape != Shape::Event) {
-            continue;
+        let Some((first, rest)) = stack.split_first().filter(|(b, _)| !b.disabled()) else { continue };
+        if let Some(f) = ws.function(first) {
+            define(&mut out, first, &f);
         }
         let Some((event, options)) = event(first) else { continue };
         let again = if first.text("AGAIN") == "restart" { "restart" } else { "ignore" };
@@ -36,7 +38,7 @@ pub fn generate(ws: &Workspace) -> String {
             "d123.on(\"{event}\", {{ block: {}, again: \"{again}\"{options} }}, function* (run) {{",
             quote(&first.id)
         );
-        statements(&mut out, rest, 1, None);
+        statements(&mut out, rest, 1, Around::default());
         out.push_str("});\n");
     }
     out
@@ -62,15 +64,45 @@ fn event(b: &Block) -> Option<(&'static str, String)> {
     })
 }
 
-/// `again` 是外面那層迴圈每圈結尾要做的事；不在迴圈裡是 `None`。
-fn statements(out: &mut String, stack: &[Block], depth: usize, again: Option<&str>) {
+fn define(out: &mut String, b: &Block, f: &Function) {
+    let params: Vec<String> = f.params.iter().map(|p| quote(&p.0)).collect();
+    let _ = writeln!(out, "d123.define({}, [{}], function* (run) {{", function_name(&f.name), params.join(", "));
+    statements(out, b.input("STACK"), 1, Around { again: None, function: true });
+    if f.returns {
+        let _ = writeln!(out, "  run.step({});\n  return {};", quote(&b.id), number(b, "RETURN"));
+    }
+    out.push_str("});\n");
+}
+
+/// 名稱不分大小寫，和 Blockly 相同。
+fn function_name(name: &str) -> String {
+    quote(&name.to_lowercase())
+}
+
+fn run_function(b: &Block) -> String {
+    let args: Vec<String> = (0..b.call_params().len()).map(|i| number(b, &format!("ARG{i}"))).collect();
+    format!("yield* run.call({}, [{}])", function_name(b.call_name()), args.join(", "))
+}
+
+/// 積木外面是什麼。
+#[derive(Clone, Copy, Default)]
+struct Around<'a> {
+    /// 外面那層迴圈每圈結尾要做的事；不在迴圈裡是 `None`。
+    again: Option<&'a str>,
+    function: bool,
+}
+
+fn statements(out: &mut String, stack: &[Block], depth: usize, around: Around) {
     for b in stack.iter().filter(|b| !b.disabled()) {
         let pad = "  ".repeat(depth);
         let _ = writeln!(out, "{pad}run.step({});", quote(&b.id));
         if !is_statement(&b.kind) {
             let _ = writeln!(out, "{pad}run.unsupported({});", quote(&b.id));
         } else if b.kind.starts_with("controls_") {
-            control(out, b, depth, again);
+            control(out, b, depth, around);
+        } else if b.kind == "procedures_ifreturn" && around.function {
+            let back = if b.gives_value() { format!(" {}", number(b, "VALUE")) } else { String::new() };
+            let _ = writeln!(out, "{pad}if ({}) return{back};", value(b, "CONDITION", "false").0);
         } else {
             let _ = writeln!(out, "{pad}{};", call(b));
         }
@@ -101,11 +133,12 @@ fn call(b: &Block) -> String {
         "d123_put_back" => format!("run.putBack({})", f("OBJ")),
         "variables_set" => format!("run.setVar({}, {})", f("VAR"), v("VALUE")),
         "math_change" => format!("run.addVar({}, {})", f("VAR"), v("DELTA")),
+        "procedures_callnoreturn" => run_function(b),
         _ => format!("run.unsupported({})", quote(&b.id)),
     }
 }
 
-fn control(out: &mut String, b: &Block, depth: usize, again: Option<&str>) {
+fn control(out: &mut String, b: &Block, depth: usize, around: Around) {
     let pad = "  ".repeat(depth);
     let line = |out: &mut String, text: &str| {
         let _ = writeln!(out, "{pad}{text}");
@@ -116,15 +149,15 @@ fn control(out: &mut String, b: &Block, depth: usize, again: Option<&str>) {
             // 巢狀迴圈各有自己的範圍，變數名稱相同也不會混在一起
             let times = value(b, "TIMES", "0").0;
             line(out, &format!("for (let i = 0, n = {times}; i < n; i++) {{"));
-            repeated(out, b, depth, "yield* run.turn();");
+            repeated(out, b, depth, around, "yield* run.turn();");
         }
         "controls_for" => {
             let number = |name: &str| value(b, name, "0").0;
             let (from, to, by) = (number("FROM"), number("TO"), value(b, "BY", "1").0);
             line(out, &format!("for (const _ of run.count({}, {from}, {to}, {by})) {{", field(b, "VAR")));
-            repeated(out, b, depth, "yield* run.turn();");
+            repeated(out, b, depth, around, "yield* run.turn();");
         }
-        "controls_flow_statements" => match again {
+        "controls_flow_statements" => match around.again {
             // 跳到下一圈前也要讓出畫面，否則迴圈可能停不下來
             Some(again) if b.text("FLOW") == "CONTINUE" => {
                 line(out, again);
@@ -137,22 +170,22 @@ fn control(out: &mut String, b: &Block, depth: usize, again: Option<&str>) {
             let test = bool_of("BOOL").0;
             let test = if b.text("MODE") == "UNTIL" { format!("!({test})") } else { test };
             line(out, &format!("while ({test}) {{"));
-            repeated(out, b, depth, "yield* run.frame();");
+            repeated(out, b, depth, around, "yield* run.frame();");
         }
         _ => {
             line(out, &format!("if ({}) {{", bool_of("IF0").0));
-            statements(out, b.input("DO0"), depth + 1, again);
+            statements(out, b.input("DO0"), depth + 1, around);
             // 空的分支不會存進檔案，要看積木有幾個分支，不能看有哪些輸入
             let branches = def(&b.kind).map_or(1, |d| {
                 inputs_of(b, d).iter().filter(|i| i.name.starts_with("IF")).count()
             });
             for i in 1..branches {
                 line(out, &format!("}} else if ({}) {{", bool_of(&format!("IF{i}")).0));
-                statements(out, b.input(&format!("DO{i}")), depth + 1, again);
+                statements(out, b.input(&format!("DO{i}")), depth + 1, around);
             }
             if !b.input("ELSE").is_empty() {
                 line(out, "} else {");
-                statements(out, b.input("ELSE"), depth + 1, again);
+                statements(out, b.input("ELSE"), depth + 1, around);
             }
             line(out, "}");
         }
@@ -160,9 +193,9 @@ fn control(out: &mut String, b: &Block, depth: usize, again: Option<&str>) {
 }
 
 /// 迴圈裡的積木與結尾。
-fn repeated(out: &mut String, b: &Block, depth: usize, again: &str) {
+fn repeated(out: &mut String, b: &Block, depth: usize, around: Around, again: &str) {
     let pad = "  ".repeat(depth);
-    statements(out, b.input("DO"), depth + 1, Some(again));
+    statements(out, b.input("DO"), depth + 1, Around { again: Some(again), ..around });
     let _ = writeln!(out, "{pad}  {again}\n{pad}}}");
 }
 
@@ -188,6 +221,7 @@ fn value(b: &Block, name: &str, default: &str) -> (String, bool) {
             let parts: Vec<String> = inputs.iter().map(|i| value(x, &i.name, "\"\"").0).collect();
             (format!("run.join({})", parts.join(", ")), false)
         }
+        "procedures_callreturn" => (run_function(x), true),
         "logic_boolean" => ((x.text("BOOL") == "TRUE").to_string(), false),
         "logic_negate" => (format!("!{}", side(x, "BOOL", "false")), false),
         "logic_ternary" => {

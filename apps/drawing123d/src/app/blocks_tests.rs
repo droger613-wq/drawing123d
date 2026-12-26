@@ -226,6 +226,26 @@ fn a_new_block_scrolls_into_view() {
 }
 
 #[test]
+fn a_function_is_made_and_called() {
+    let mut u = Ui::new(vec2(1362.0, 872.0));
+    u.add("函式", "procedures_defnoreturn");
+    u.press("新增參數");
+    let call = |u: &mut Ui| {
+        let at = u.h.get_by_label("執行 函式").rect().min + vec2(5.0, 14.0);
+        u.click(at);
+    };
+    call(&mut u);
+    assert_eq!(u.kinds(), [["procedures_defnoreturn"], ["procedures_callnoreturn"]], "不放進自己裡面");
+    u.add("事件", "d123_on_start");
+    u.press("函式");
+    call(&mut u);
+    assert_eq!(u.kinds()[2], ["d123_on_start", "procedures_callnoreturn"]);
+    let ws = u.ws();
+    assert_eq!((ws.functions()[0].params.len(), ws.stacks[2][1].call_params()), (1, vec!["參數"]));
+    assert_eq!(ws.stacks[2][1].input("ARG0").len(), 1);
+}
+
+#[test]
 fn an_object_is_picked_in_the_view() {
     let mut u = Ui::new(vec2(1362.0, 872.0));
     u.h.state_mut().session.selection.clear();

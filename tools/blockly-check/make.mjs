@@ -165,6 +165,41 @@ const math = workspace(at(0, chain(
   }) }),
 )));
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math })) {
+// 階乘用遞迴；參數 n 和外面的變數 n 同名，互不影響
+const N = { name: 'n', id: 'p1' };
+const call = (kind, id, name, arg) => ({
+  ...block(`procedures_call${kind}`, id, null, { ARG0: arg }), extraState: { name, params: ['n'] },
+});
+const leave = (id, IF, VALUE) => ({
+  ...block('procedures_ifreturn', id, null, { CONDITION: v(IF), ...(VALUE && { VALUE }) }),
+  extraState: `<mutation value="${VALUE ? 1 : 0}"></mutation>`,
+});
+const functions = workspace(
+  at(0, { ...block('procedures_defreturn', 'f1', { NAME: 'Factorial' }, {
+    STACK: v(leave('r1', compare('c1', 'LTE', get('g1', 'p1'), n(1, 'n1')), n(1, 'n2'))),
+    RETURN: v(block('math_arithmetic', 'm1', { OP: 'MULTIPLY' }, {
+      A: get('g2', 'p1'),
+      B: v(call('return', 'k1', 'Factorial', v(block('math_arithmetic', 'm2', { OP: 'MINUS' }, { A: get('g3', 'p1'), B: n(1, 'n3') })))),
+    })),
+  }), extraState: { params: [N] } }),
+  at(200, { ...block('procedures_defnoreturn', 'f2', { NAME: '加分' }, { STACK: v(chain(
+    block('math_change', 's1', { VAR: { id: 'var1' } }, { DELTA: get('g4', 'p1') }),
+    block('variables_set', 's2', { VAR: { id: 'p1' } }, { VALUE: n(0, 'n4') }),
+    leave('r2', compare('c2', 'EQ', get('g5', 'p1'), n(0, 'n5'))),
+    block('math_change', 's3', { VAR: { id: 'var1' } }, { DELTA: n(100, 'n6') }),
+  )) }), extraState: { params: [N] } }),
+  at(500, chain(
+    block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+    block('variables_set', 's4', { VAR: { id: 'p1' } }, { VALUE: n(7, 'n7') }),
+    call('noreturn', 'k2', '加分', n(3, 'n8')),
+    call('noreturn', 'k3', '加分', v(call('return', 'k4', 'Factorial', n(4, 'n9')))),
+    block('d123_show_text', 's5', null, { TEXT: v({
+      ...block('text_join', 't1', null, { ADD0: get('g6'), ADD1: text(' ', 't2'), ADD2: get('g7', 'p1') }), extraState: { itemCount: 3 },
+    }) }),
+  )),
+);
+functions.variables.push(N);
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
