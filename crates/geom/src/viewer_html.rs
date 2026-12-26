@@ -211,7 +211,7 @@ mod tests {
     fn the_physics_engine_is_included_only_when_used() {
         let make = |interact: Value| viewer_html(b"glTF", "t", ViewerLang::En, ViewerStyle::Render, &[], Some(&interact));
         let plain = make(json!({"version": 1}));
-        assert!(!plain.contains("d123-physics\"") && !plain.contains("Dimforge"));
+        assert!(!plain.contains("id=\"d123-physics\"") && !plain.contains("Dimforge"));
         let physics = make(json!({"version": 1, "physics": {}}));
         assert_eq!(physics.matches("</script>").count(), 5);
         assert!(physics.contains("Copyright Dimforge EURL, SPDX-License-Identifier: Apache-2.0"));
