@@ -193,3 +193,21 @@ fn joined_parts_can_be_added_and_removed() {
     assert_eq!((ws.find(&own).unwrap().item_count(), ws.stacks.len()), (2, 2));
     assert_eq!(Workspace::from_json(&ws.to_json()).unwrap().stacks, ws.stacks);
 }
+
+#[test]
+fn the_divisor_shows_only_when_needed() {
+    let mut ws = Workspace::default();
+    let mut id = ws.fresh_ids();
+    let b = Block::create("math_number_property", &mut id).unwrap();
+    let number = Block::create("math_random_int", &mut id).unwrap();
+    let own = b.id.clone();
+    ws.place(vec![b], &Place::Free { x: 0.0, y: 0.0 }).unwrap();
+    let choose = |ws: &mut Workspace, what: &str| {
+        ws.find_mut(&own).unwrap().set_text("PROPERTY", what);
+        ws.fit_inputs(&own);
+        ws.find(&own).unwrap().input("DIVISOR").len()
+    };
+    assert_eq!(choose(&mut ws, "DIVISIBLE_BY"), 1);
+    ws.place(vec![number], &into(&own, "DIVISOR")).unwrap();
+    assert_eq!((choose(&mut ws, "PRIME"), ws.stacks.len()), (0, 2), "放進去的積木移到旁邊");
+}

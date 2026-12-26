@@ -215,6 +215,17 @@ fn numbers_are_typed_in_place() {
 }
 
 #[test]
+fn a_new_block_scrolls_into_view() {
+    let mut u = Ui::new(vec2(1362.0, 872.0));
+    for _ in 0..8 {
+        u.add("事件", "d123_on_start");
+    }
+    u.add("事件", "d123_on_click");
+    let at = u.block_at("d123_on_click");
+    assert!(at.y < 872.0, "{at:?}");
+}
+
+#[test]
 fn an_object_is_picked_in_the_view() {
     let mut u = Ui::new(vec2(1362.0, 872.0));
     u.h.state_mut().session.selection.clear();

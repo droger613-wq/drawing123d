@@ -1,6 +1,6 @@
 //! 編輯積木：拿起、放下、刪除、複製。只改資料，畫面怎麼排在 app。
 
-use crate::catalog::{FieldKind, InputKind, Shape, def, inputs_of};
+use crate::catalog::{FieldKind, InputDef, InputKind, Shape, def, inputs_of};
 use crate::model::MAX_NEST;
 use crate::{Block, Input, Stack, Variable, Workspace};
 use serde_json::{Map, Value};
@@ -44,17 +44,9 @@ impl Block {
             out.set_item_count(2);
         }
         for i in inputs_of(&out, d) {
-            let literal = match i.kind {
-                InputKind::Any if matches!(kind, "d123_show_text" | "text_join") => "text",
-                InputKind::Text => "text",
-                InputKind::Number | InputKind::Any => "math_number",
-                InputKind::Boolean | InputKind::Statement => continue,
-            };
-            let mut shadow = Self::create(literal, id)?;
-            if literal == "math_number" {
-                shadow.set_number("NUM", first_value(&i.name));
+            if let Some(shadow) = first_shadow(kind, &i, id) {
+                out.inputs.push((i.name, Input { shadow: vec![shadow], ..Input::default() }));
             }
-            out.inputs.push((i.name, Input { shadow: vec![shadow], ..Input::default() }));
         }
         Some(out)
     }
@@ -129,12 +121,26 @@ impl Block {
     }
 }
 
+/// 空格裡可以直接改的預設值；條件與敘述留空。
+fn first_shadow(kind: &str, input: &InputDef, id: &mut dyn FnMut() -> String) -> Option<Block> {
+    match input.kind {
+        InputKind::Any if matches!(kind, "d123_show_text" | "text_join") => Block::create("text", id),
+        InputKind::Text => Block::create("text", id),
+        InputKind::Number | InputKind::Any => {
+            let mut out = Block::create("math_number", id)?;
+            out.set_number("NUM", first_value(&input.name));
+            Some(out)
+        }
+        InputKind::Boolean | InputKind::Statement => None,
+    }
+}
+
 /// 新積木裡的數字預設值。
 fn first_value(input: &str) -> f64 {
     match input {
-        "SECS" | "DELTA" | "FROM" | "BY" => 1.0,
+        "SECS" | "DELTA" | "FROM" | "BY" | "THEN" | "X" => 1.0,
         "TIMES" | "DIVISOR" => 3.0,
-        "TO" | "DIVIDEND" => 10.0,
+        "TO" | "DIVIDEND" | "NUMBER_TO_CHECK" => 10.0,
         "PCT" | "HIGH" => 100.0,
         "SPEED" => 500.0,
         _ => 0.0,
@@ -300,17 +306,23 @@ impl Workspace {
 
     /// 改「相接」積木接幾段；被拿掉的積木移到旁邊。
     pub fn set_items(&mut self, id: &str, count: usize) {
-        let near = self.corner(id);
-        let mut ids = self.fresh_ids();
         let Some(b) = self.find_mut(id).filter(|b| b.kind == "text_join") else { return };
         b.set_item_count(count);
+        self.fit_inputs(id);
+    }
+
+    /// 欄位或段數改了之後，讓輸入跟著一致：多的拿掉，裡面的積木移到旁邊；缺的補上預設值。
+    pub fn fit_inputs(&mut self, id: &str) {
+        let near = self.corner(id);
+        let mut ids = self.fresh_ids();
+        let Some(b) = self.find_mut(id) else { return };
+        let Some(d) = def(&b.kind) else { return };
         let out = drop_inputs(b);
-        for i in 0..count {
-            let name = format!("ADD{i}");
-            if b.inputs.iter().all(|(n, _)| *n != name)
-                && let Some(text) = Block::create("text", &mut ids)
+        for i in inputs_of(b, d) {
+            if b.inputs.iter().all(|(n, _)| *n != i.name)
+                && let Some(shadow) = first_shadow(&d.kind, &i, &mut ids)
             {
-                b.inputs.push((name, Input { shadow: vec![text], ..Input::default() }));
+                b.inputs.push((i.name, Input { shadow: vec![shadow], ..Input::default() }));
             }
         }
         self.put_beside(near, out);

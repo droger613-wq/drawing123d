@@ -145,6 +145,9 @@ impl BlocksCtx<'_> {
         if let Some(b) = ws.find_mut(&at.block) {
             edit::set_choice(b, &at.field, value, &self.core.model.look);
         }
+        if at.field == "PROPERTY" {
+            ws.fit_inputs(&at.block);
+        }
         self.set(ws);
     }
 

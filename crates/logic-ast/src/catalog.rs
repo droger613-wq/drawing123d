@@ -90,13 +90,16 @@ pub(crate) fn is_loop(kind: &str) -> bool {
     matches!(kind, "controls_repeat_ext" | "controls_whileUntil" | "controls_for")
 }
 
-/// 積木實際有的輸入；「如果」可以多接幾組「否則如果」，「相接」可以多接幾段。
+/// 積木實際有的輸入；「如果」可以多接幾組「否則如果」，「相接」可以多接幾段，「能不能除盡」多一格除數。
 pub fn inputs_of(block: &Block, def: &BlockDef) -> Vec<InputDef> {
     let mut out = def.inputs.clone();
     let state = block.extra.get("extraState");
     if def.kind == "text_join" {
         let count = state.and_then(|s| s.get("itemCount")).and_then(Value::as_u64).unwrap_or(2);
         out.extend((0..count.min(100)).map(|i| InputDef { name: format!("ADD{i}"), kind: InputKind::Any }));
+    }
+    if def.kind == "math_number_property" && block.text("PROPERTY") == "DIVISIBLE_BY" {
+        out.push(InputDef { name: "DIVISOR".into(), kind: InputKind::Number });
     }
     if def.kind == "controls_if" {
         let more = state.and_then(|s| s.get("elseIfCount")).and_then(Value::as_u64).unwrap_or(0);

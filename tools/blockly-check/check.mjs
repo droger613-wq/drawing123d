@@ -86,6 +86,17 @@ const counter = createRuntime({ code: read('more.js'), nodes: {}, clips: {} });
 let shown = counter.step({ dt: 0, first: true });
 for (let i = 0; i < 5; i++) shown = counter.step({ dt: 0.1 });
 assert.deepEqual([shown.text, shown.active, shown.errors], ['總和 32', [], []]);
+const sums = createRuntime({ code: read('math.js'), nodes: {}, clips: {} }).step({ dt: 0, first: true });
+assert.deepEqual([sums.text, sums.errors], ['4 0.5 90 6.28 true false 8 6', []]);
+// 「除得盡」多一格除數；檔案不一定帶著 Blockly 自己記的附加資料，也要讀得進去
+for (const extraState of [undefined, '<mutation divisor_input="false"></mutation>', '<mutation divisor_input="true"></mutation>']) {
+  const load = (PROPERTY, inputs) => reload({ blocks: { blocks: [{
+    type: 'math_number_property', id: 'p', ...(extraState && { extraState }), fields: { PROPERTY }, inputs,
+  }] } }).blocks.blocks[0];
+  const DIVISOR = { block: { type: 'math_number', id: 'q', fields: { NUM: 3 } } };
+  assert.deepEqual(load('DIVISIBLE_BY', { DIVISOR }).inputs, { DIVISOR }, extraState);
+  assert.equal(load('EVEN').fields.PROPERTY, 'EVEN', extraState);
+}
 const falling = read('physics.js');
 assert.deepEqual(play(falling, 'start').calls, [
   ['setGravity', 50], ['setBody', 's_ball', true], ['physics', true], ['push', 's_ball', '-x', 300], ['setVelocity', 's_ball', 'z', 1000],

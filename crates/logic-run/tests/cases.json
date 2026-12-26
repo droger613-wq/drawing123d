@@ -3262,5 +3262,47 @@
     }
    }
   ]
+ },
+ {
+  "name": "三角函數用度、對數與次方、最大最小、數的種類",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", { block: \"e\", again: \"ignore\" }, function* (run) {",
+    "const m = run.math, all = (ops, v) => ops.split(\" \").map((op) => m(op, v)).join(\",\");",
+    "run.showText(run.join(all(\"SIN COS TAN\", 180), \"|\", all(\"SIN COS TAN\", 90), \"|\", all(\"SIN COS\", 60), \"|\", all(\"ASIN ACOS ATAN\", 0.5), \"|\",",
+    "all(\"ROOT ABS NEG\", 9), \"|\", all(\"LN LOG10 EXP POW10\", 3), \"|\", m(\"LOG10\", 1000), \"|\", m(\"ROOT\", -1), m(\"ABS\", \"x\"), m(\"?\", 1), \"|\",",
+    "run.angle(-1, 0), \",\", run.angle(1, -1), \"|\", run.max(3, Infinity), \",\", run.min(\"x\", 3), \",\", run.constrain(5, 0, Infinity)));",
+    "});",
+    "d123.on(\"key\", { block: \"k\", again: \"ignore\", key: \"A\" }, function* (run) {",
+    "const some = (what, by) => [-3, -2, 0, 1, 2, 2.5, 9, 25, 97, 7919].filter((v) => run.is(what, v, by)).join(\",\");",
+    "run.showText([\"EVEN\", \"ODD\", \"PRIME\", \"WHOLE\", \"POSITIVE\", \"NEGATIVE\"].map((w) => some(w)).concat(some(\"DIVISIBLE_BY\", 3), some(\"DIVISIBLE_BY\", 0), some(\"?\")).join(\"|\"));",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "text": "0,-1,0|1,0,Infinity|0.866025403784,0.5|30,60,26.565051177078|3,9,-9|1.0986122886681,0.47712125471966,20.085536923188,1000|3|NaN00|180,-45|Infinity,0,5",
+     "errors": []
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "key",
+       "key": "A"
+      }
+     ]
+    },
+    "want": {
+     "text": "-2,0,2|-3,1,9,25,97,7919|2,97,7919|-3,-2,0,1,2,9,25,97,7919|1,2,2.5,9,25,97,7919|-3,-2|-3,0,9||",
+     "errors": []
+    }
+   }
+  ]
  }
 ]

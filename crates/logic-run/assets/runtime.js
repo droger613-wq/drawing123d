@@ -38,6 +38,47 @@ export function createRuntime(setup) {
 
   const number = (v, other) => (Number.isFinite(Number(v)) ? Number(v) : other);
 
+  /// 看不懂的當 0，無限大照用。
+  const real = (v) => (Number.isNaN(Number(v)) ? 0 : Number(v));
+
+  // 各種 JavaScript 引擎算出來的最後幾位不一定相同，去掉後結果才一致，sin 180° 也才會剛好是 0
+  const tidy = (v) => (Number.isFinite(v) ? Number(v.toPrecision(14)) : v);
+  const even = (v) => (Number.isFinite(v) ? Math.round(v * 1e12) / 1e12 : v);
+  const TURN = Math.PI / 180;
+  /// 角度都用度。
+  const MATH = {
+    ROOT: Math.sqrt,
+    ABS: Math.abs,
+    NEG: (v) => -v,
+    LN: (v) => tidy(Math.log(v)),
+    LOG10: (v) => tidy(Math.log10(v)),
+    EXP: (v) => tidy(Math.exp(v)),
+    POW10: (v) => tidy(Math.pow(10, v)),
+    SIN: (v) => even(Math.sin(v * TURN)),
+    COS: (v) => even(Math.cos(v * TURN)),
+    TAN: (v) => (Math.abs(v % 180) === 90 ? Infinity : even(Math.tan(v * TURN))),
+    ASIN: (v) => even(Math.asin(v) / TURN),
+    ACOS: (v) => even(Math.acos(v) / TURN),
+    ATAN: (v) => even(Math.atan(v) / TURN),
+  };
+
+  function isPrime(v) {
+    if (v === 2 || v === 3) return true;
+    if (!Number.isInteger(v) || v < 2 || v % 2 === 0 || v % 3 === 0) return false;
+    for (let i = 5; i * i <= v; i += 6) if (v % i === 0 || v % (i + 2) === 0) return false;
+    return true;
+  }
+
+  const IS = {
+    EVEN: (v) => v % 2 === 0,
+    ODD: (v) => Math.abs(v % 2) === 1,
+    PRIME: isPrime,
+    WHOLE: Number.isInteger,
+    POSITIVE: (v) => v > 0,
+    NEGATIVE: (v) => v < 0,
+    DIVISIBLE_BY: (v, by) => v % by === 0,
+  };
+
   /// 顯示用的文字；小數最多兩位。
   const shown = (v) => (typeof v === 'number' ? String(Math.round(v * 100) / 100) : String(v));
 
@@ -170,7 +211,13 @@ export function createRuntime(setup) {
         const [low, high] = [number(a, 0), number(b, 0)].sort((x, y) => x - y);
         return Math.floor(Math.random() * (high - low + 1) + low);
       },
-      constrain: (v, low, high) => Math.min(Math.max(number(v, 0), number(low, 0)), number(high, 0)),
+      constrain: (v, low, high) => Math.min(Math.max(real(v), real(low)), real(high)),
+      math: (op, v) => (MATH[op] ? MATH[op](real(v)) : 0),
+      /// 從 X 軸轉到 (x, y) 的角度，-180 到 180。
+      angle: (x, y) => even(Math.atan2(real(y), real(x)) / TURN),
+      is: (what, v, by) => (IS[what] ? IS[what](real(v), real(by)) : false),
+      max: (a, b) => Math.max(real(a), real(b)),
+      min: (a, b) => Math.min(real(a), real(b)),
       join: (...parts) => parts.map(shown).join(''),
       physics: (on) => order({ do: 'run', on }),
       /// 加上一個速度（mm/s），和物件多重無關。
