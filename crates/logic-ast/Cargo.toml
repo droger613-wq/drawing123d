@@ -1,6 +1,6 @@
 [package]
 name = "logic-ast"
-version = "0.44.1"
+version = "0.45.0"
 edition = "2024"
 
 # 互動積木的資料、Blockly 格式存讀、檢查與轉 JavaScript。純資料與演算法，不含介面與執行。

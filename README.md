@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.44.1）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.45.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -219,6 +219,14 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.45.0 顏色積木，輪子滾得動
+
+- **顏色積木**：挑顏色、用紅綠藍調色、混合、隨機顏色，再用「塗上顏色」套到物件上；試玩和匯出 HTML 都能執行。Blockly 內建的標準積木到這版補齊。
+- **圓柱與輪子滾得動**：慢慢滾的圓柱不再卡住，圓球和圓柱在平地上會自己停；有倒角、圓角或軸孔的輪子也一樣。
+- **重新模擬的結果會不同**：有圓柱或輪子的專案重新模擬時和以前不同，已存的動畫不變；已匯出的 HTML 要重新匯出才會更新。
+- **目前的限制**：軸孔只看模擬開始時有沒有東西，之後才套進去的放不進孔裡；只有一面倒角的輪子、大孔的環照舊；有些匯入的 STL 墊圈套在插銷上會被彈開。
+- **檔案相容**：0.44.1 打得開含顏色積木的檔案，但會顯示成不認識的積木，原樣保留、不能執行。
 
 ## 0.44.1 修正物理提前觸發與被推偏
 
