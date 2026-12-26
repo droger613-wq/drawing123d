@@ -58,6 +58,10 @@ impl App {
                     self.interact_stop();
                 }
                 BlocksExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Logic),
+                BlocksExit::ImportFile => self.blocks_pick_file(),
+                BlocksExit::Accept(merged) => self.blocks_accept(*merged),
+                BlocksExit::ExportFile => self.blocks_export(),
+                BlocksExit::ExportDefinitions => self.blocks_export_definitions(),
                 BlocksExit::Close => {
                     self.blocks.stop();
                     self.blocks.open = false;

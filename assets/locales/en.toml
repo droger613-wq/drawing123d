@@ -1230,6 +1230,7 @@ drag_body_solve_failed = "Solve on release did not converge; restored the pre-dr
 drag_cancelled = "Drag cancelled"
 
 [dialog.filter]
+blockly = "Blockly file"
 all_import = "All supported formats (STL / STEP / .123dx / SVG / DXF / GLB / SKP)"
 project = "Drawing123D Project"
 stl = "STL mesh"
@@ -2982,6 +2983,22 @@ add_item = "Add part"
 remove_item = "Remove part"
 alt_hint = "Dragging takes the blocks below along; hold Alt to take only this one"
 issue_title = "Issues"
+file = "Blockly file"
+file_tip = "Exchange blocks with other apps that use Blockly, or with another project"
+file_import = "Import…"
+file_import_tip = "Open JSON saved by Blockly, or an older XML file. Blocks that do not exist here are kept but cannot run"
+file_export = "Export…"
+file_export_tip = "Save as Blockly JSON to open in another project or another Blockly"
+file_empty = "There are no blocks yet"
+file_defs = "Export block definitions…"
+file_defs_tip = "Another Blockly has to load this file first to know the blocks made here"
+file_defs_note = "Drawing123D block definitions: load this file after Blockly to open exported JSON. Running the blocks still needs Drawing123D or the HTML it exports."
+file_import_title = "Import blocks"
+file_ask = "There are already blocks here. Where should these go?"
+file_count = "{count} blocks"
+file_beside = "Put below"
+file_replace = "Replace"
+file_cancel = "Cancel"
 
 [panel.blocks.msg]
 d123_on_start = "When started {AGAIN}"
@@ -3454,6 +3471,11 @@ loose = "Not attached to an event, so it will not run"
 empty_event = "The event has no blocks below it"
 
 [msg.blocks]
+imported = "Imported {what}"
+import_start = "; the file had no events, so they go under “When started”"
+import_unknown = "; {count} do not exist here ({kinds}) and are kept but cannot run"
+import_lost = "; choose {count} objects or clips again"
+saved = "Saved {file}"
 pick_none = "Nothing usable here; click another object"
 
 [msg.interact]
@@ -3461,6 +3483,9 @@ not_movable = "This object has no node that can move"
 track_need_object = "Select the object to move, then press Move along path / face…"
 
 [err.blocks]
+file_none = "There are no blocks in {file}"
+file_bad = "{file} is not a Blockly file"
+file_deep = "The blocks in {file} are too long or too deeply nested to import"
 run = "The blocks cannot run: {error}"
 step = "“{block}” failed, so this stack stopped: {error}"
 physics = "Physics cannot start: {error}"

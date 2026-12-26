@@ -1,7 +1,7 @@
 //! 編輯器的操作：加一塊、填欄位、預先選好物件。只改積木資料，不碰畫面。
 
 use super::text::Lookup;
-use logic_ast::{Block, FieldKind, Place, Shape, Stack, Workspace, fits, inputs_of, is_call};
+use logic_ast::{Block, FieldKind, Place, Shape, Workspace, fits, inputs_of, is_call};
 
 /// 加一塊新積木時已經知道的事。
 pub(super) struct Hints<'a> {
@@ -129,8 +129,9 @@ pub(super) fn clip(ws: &Workspace, id: &str) -> Option<Workspace> {
 
 /// 貼上：編號換新，缺少的變數一起加入。回傳第一塊的編號。
 pub(super) fn paste(ws: &mut Workspace, from: &Workspace, selected: Option<&str>, free: (f64, f64)) -> Option<String> {
-    let mut stack: Stack = from.stacks.first()?.clone();
-    ws.renumber(&mut stack);
+    let mut from = Workspace { stacks: vec![from.stacks.first()?.clone()], ..from.clone() };
+    ws.adopt(&mut from);
+    let stack = from.stacks.pop()?;
     let first = stack.first()?;
     let id = first.id.clone();
     // 貼在選取的那塊下面，不塞進裡面
@@ -139,9 +140,9 @@ pub(super) fn paste(ws: &mut Workspace, from: &Workspace, selected: Option<&str>
         Some(b) if !matches!(b.shape(), Some(Shape::Value(_))) && !b.is_last() => Place::After(b.id.clone()),
         _ => Place::Free { x: free.0, y: free.1 },
     };
-    for v in &from.variables {
+    for v in from.variables {
         if ws.variables.iter().all(|x| x.id != v.id) {
-            ws.variables.push(v.clone());
+            ws.variables.push(v);
         }
     }
     ws.place(stack, &place).ok()?;

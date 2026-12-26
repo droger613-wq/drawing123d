@@ -299,7 +299,9 @@ impl App {
         let Some((msg, error, at)) = &self.panels.toast else {
             return;
         };
-        let life = Duration::from_millis(if *error { 4500 } else { 2600 });
+        // 長的訊息多留一點時間看
+        let more = (msg.chars().count().saturating_sub(25) as u64 * 70).min(4000);
+        let life = Duration::from_millis(if *error { 4500 } else { 2600 } + more);
         let Some(left) = life.checked_sub(at.elapsed()) else {
             self.panels.toast = None;
             return;
@@ -320,7 +322,16 @@ impl App {
                     .corner_radius(6.0)
                     .inner_margin(Margin::symmetric(16, 8))
                     .show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(msg).color(Color32::WHITE)).extend());
+                        let label = egui::Label::new(RichText::new(msg).color(Color32::WHITE));
+                        // 手機上放不下一行時換行
+                        let font = egui::TextStyle::Body.resolve(ui.style());
+                        let room = stage.width() - 56.0;
+                        if ui.painter().layout_no_wrap(msg.clone(), font, Color32::WHITE).size().x > room {
+                            ui.set_width(room);
+                            ui.add(label.wrap());
+                        } else {
+                            ui.add(label.extend());
+                        }
                     });
             });
         ctx.request_repaint_after(left);

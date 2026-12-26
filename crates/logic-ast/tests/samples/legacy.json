@@ -1,0 +1,115 @@
+{
+ "workspaceComments": [
+  {
+   "height": 50,
+   "width": 100,
+   "id": "wc",
+   "x": 5,
+   "y": 6,
+   "text": "整張的說明"
+  }
+ ],
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "variables_set",
+    "id": "s1",
+    "x": 38,
+    "y": 60,
+    "inline": false,
+    "fields": {
+     "VAR": {
+      "id": "v1"
+     }
+    },
+    "inputs": {
+     "VALUE": {
+      "shadow": {
+       "type": "math_number",
+       "id": "z1",
+       "fields": {
+        "NUM": 0
+       }
+      },
+      "block": {
+       "type": "math_number",
+       "id": "n1",
+       "fields": {
+        "NUM": 1.5
+       }
+      }
+     }
+    },
+    "next": {
+     "block": {
+      "type": "controls_if",
+      "id": "i1",
+      "collapsed": true,
+      "disabledReasons": [
+       "MANUALLY_DISABLED"
+      ],
+      "deletable": false,
+      "data": "a < b",
+      "extraState": {
+       "elseIfCount": 1,
+       "hasElse": true
+      },
+      "icons": {
+       "comment": {
+        "text": "先看大小",
+        "pinned": true,
+        "height": 80,
+        "width": 160
+       }
+      },
+      "inputs": {
+       "IF0": {
+        "block": {
+         "type": "logic_boolean",
+         "id": "b1",
+         "fields": {
+          "BOOL": "TRUE"
+         }
+        }
+       },
+       "ELSE": {
+        "block": {
+         "type": "text_print",
+         "id": "p1",
+         "inputs": {
+          "TEXT": {
+           "block": {
+            "type": "text",
+            "id": "t1",
+            "fields": {
+             "TEXT": " 1 & 2 "
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "text_print",
+    "id": "p2",
+    "x": 30,
+    "y": 10,
+    "disabledReasons": [
+     "A,B",
+     "C"
+    ]
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "n",
+   "id": "v1"
+  }
+ ]
+}

@@ -161,13 +161,13 @@ impl Workspace {
 
 /// 積木編號不能重複；缺少或重複的換新的，和 Blockly 的做法相同。
 #[derive(Default)]
-struct Ids {
+pub(crate) struct Ids {
     used: HashSet<String>,
     next: usize,
 }
 
 impl Ids {
-    fn claim(&mut self, id: Option<String>) -> String {
+    pub(crate) fn claim(&mut self, id: Option<String>) -> String {
         let mut id = id.unwrap_or_default();
         while id.is_empty() || !self.used.insert(id.clone()) {
             self.next += 1;

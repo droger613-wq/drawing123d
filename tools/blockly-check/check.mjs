@@ -34,6 +34,15 @@ for (const name of readdirSync(SAMPLES).filter((f) => f.endsWith('.json') && f !
   const doc = JSON.parse(read(name));
   assert.deepEqual(reload(doc), doc, name);
 }
+// 匯出檔多記了物件名稱；沒有我們的定義時打不開，載入匯出的定義後就可以
+const named = { ...JSON.parse(read('door.json')), d123: { objects: { s_door: '門' } } };
+assert.deepEqual(reload(named), JSON.parse(read('door.json')));
+const own = BLOCKS.filter((b) => !b.d123.builtin);
+own.forEach((b) => delete Blockly.Blocks[b.type]);
+assert.throws(() => reload(named));
+new Function('Blockly', read('definitions.js'))(Blockly);
+assert.ok(own.every((b) => Blockly.Blocks[b.type]));
+assert.deepEqual(reload(named), JSON.parse(read('door.json')));
 const foreign = JSON.parse(read('foreign.json'));
 assert.throws(() => reload(foreign), '沒有佔位積木時 Blockly 會拒絕不認得的積木');
 

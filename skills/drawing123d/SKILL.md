@@ -284,6 +284,8 @@ Setting a node never moves the model.
   in `extraState` (`{"name", "params": [names]}`, inputs `ARG0`..), and the
   definition lists `{"params": [{"name", "id"}]}`, where `id` is a variable
   in `variables`. Parameters only exist inside the function.
+  `workspace` also takes Blockly XML as text; blocks without an event
+  (`d123_on_start` …) above them never run.
   Text and list blocks (`text_*`, `lists_*`, `controls_forEach`,
   `math_on_list`) are the standard ones too; positions count from 1, and a
   search that finds nothing gives 0. Where Blockly stores `extraState`
