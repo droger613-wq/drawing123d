@@ -2,14 +2,13 @@
 // Live 對應 crates/sim/src/physics/live.rs 與 physics.rs 的 Scene，
 // PhysicsPlayer 對應 apps/drawing123d/src/blocks/physics.rs；改一邊要一起改另一邊。
 // 傳入傳出都是 mm、Z 朝上、欄優先矩陣；引擎裡用公尺。
+import { Passing, REACH } from './passing.js';
 import { IDENTITY, inverse, mul } from './vec.js';
 
 const MM = 0.001;
 const MAX_ADVANCE = 0.1;
 const APART_SECS = 0.05;
 const TOUCH_GAP = 0.0005;
-/// 引擎會先算接觸的最遠距離（m），多留一點。
-const REACH = 0.03;
 const EARTH = 9810;
 const STILL = 1e-7;
 const HOME_WAIT = 0.2;
@@ -89,6 +88,7 @@ export class Live {
     /// 引擎說有接觸的每一對。
     this.near = new Map();
     this.events = new R.EventQueue(true);
+    this.passing = new Passing(R, this.world);
     this.bodies = data.bodies.map((b, i) => this.addBody(b, i));
     this.special = data.bodies.some((b) => b.bounce || b.kind === 'wake_on_hit');
     this.ground = data.ground === null ? null : this.addGround(data.ground);
@@ -139,7 +139,8 @@ export class Live {
         // 預設不算「被帶著走的」與固定物件的接觸，門碰到牆才偵測得到
         .setActiveCollisionTypes(T.DEFAULT | T.KINEMATIC_FIXED | T.KINEMATIC_KINEMATIC)
         .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | R.ActiveEvents.CONTACT_FORCE_EVENTS)
-        .setContactForceEventThreshold(0),
+        .setContactForceEventThreshold(0)
+        .setActiveHooks(R.ActiveHooks.FILTER_CONTACT_PAIRS),
       rb,
     );
     this.index.set(collider.handle, i);
@@ -205,7 +206,9 @@ export class Live {
 
   tick(hits) {
     const before = this.special && this.bodies.map((b) => this.state(b));
-    this.world.step(this.events);
+    const near = [...this.near.values()].filter((p) => p.b !== GROUND && !p.settled);
+    this.passing.update(near.map((p) => [this.bodies[p.a].collider, this.bodies[p.b].collider]), TOUCH_GAP);
+    this.world.step(this.events, this.passing.hooks);
     this.steps++;
     const pairs = this.contacts();
     if (this.special) this.react(pairs, before);

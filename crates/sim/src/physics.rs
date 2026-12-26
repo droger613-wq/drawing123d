@@ -21,12 +21,13 @@ use rapier3d_f64::geometry::{
 };
 use rapier3d_f64::math::{Pose, Vector};
 use rapier3d_f64::na::Unit;
-use rapier3d_f64::pipeline::PhysicsPipeline;
+use rapier3d_f64::pipeline::{ActiveHooks, PhysicsPipeline};
 use rapier3d_f64::prelude::SoftBodySet;
 use std::sync::atomic::Ordering;
 
 mod contact;
 mod live;
+mod passing;
 mod solid;
 pub mod viewer;
 pub use live::{Live, Touch};
@@ -423,6 +424,7 @@ impl SimWorld {
             .friction(b.friction.max(0.0))
             .restitution(b.restitution.clamp(0.0, 1.0))
             .density(density)
+            .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS)
             .build();
         let collider = self
             .collider_set
@@ -579,6 +581,7 @@ impl SimWorld {
     }
 
     fn step(&mut self, gravity: Vector, params: &IntegrationParameters) {
+        let passing = self.passing(gravity, params.dt);
         self.pipeline.step(
             gravity,
             params,
@@ -591,7 +594,7 @@ impl SimWorld {
             &mut self.multibody_joints,
             &mut self.soft_bodies,
             &mut self.ccd,
-            &(),
+            &passing,
             &(),
         );
     }

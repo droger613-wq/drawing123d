@@ -83,6 +83,30 @@ for (const restitution of [0, 0.9]) {
     }
   }
 }
+// 從旁邊飛過的不會被推偏；轉動的門扇只推得到碰得到的
+{
+  const [STEP, float] = [1 / 240, { gravity: [0, 0, 0] }];
+  for (const speed of [600, 1500]) {
+    for (let k = 0; k < 24; k++) {
+      const gap = [10, 5, 1][k % 3];
+      const live = new Live(RAPIER, data([body('dynamic', at(-150 - k, 20 + gap, 0), { linvel: [speed, 0, 0] }), body('dynamic', at(0, 0, 0))], float));
+      for (let n = 0; n * STEP * speed < 300; n++) live.advance(STEP);
+      near(live.pose(0)[13], 20 + gap, 0.01, `間隔 ${gap} mm、每秒 ${speed} mm`);
+      near(live.pose(1)[13], 0, 0.01, '旁邊的');
+    }
+  }
+  const shapes = [...SHAPES, box(0.3, 0.2, 0.01)];
+  for (const [gap, moves] of [[10, false], [2, false], [-5, true]]) {
+    const y = Math.hypot(150, 100) + 10 + gap;
+    const live = new Live(RAPIER, data([body('fixed', at(0, 0, 0), { still: 3, solid: 4 }), body('dynamic', at(0, y, 0))], { ...float, shapes }));
+    for (let k = 1; k <= 480; k++) {
+      const [c, s] = [Math.cos((k / 240) * Math.PI), Math.sin((k / 240) * Math.PI)];
+      live.carry(0, [c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+      live.advance(STEP);
+    }
+    assert.equal(Math.hypot(live.pose(1)[12], live.pose(1)[13] - y) > 1, moves, `門扇間隔 ${gap} mm`);
+  }
+}
 // 碰到才會掉、反彈方向、球會滾、凹形的多塊組合
 {
   const pusher = body('dynamic', at(-100, 0, 100), { linvel: [600, 0, 650] });
