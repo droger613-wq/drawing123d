@@ -45,8 +45,11 @@ fn roller(shape: &SharedShape) -> Option<Roller> {
     if let Some(b) = part.as_ball() {
         return Some(Roller { at: pose.translation, radius: b.radius, axis: None, half: 0.0 });
     }
-    let c = part.as_cylinder()?;
-    Some(Roller { at: pose.translation, radius: c.radius, axis: Some(pose.rotation * Vector::Y), half: c.half_height })
+    let (c, border) = match part.as_round_cylinder() {
+        Some(r) => (&r.inner_shape, r.border_radius),
+        None => (part.as_cylinder()?, 0.0),
+    };
+    Some(Roller { at: pose.translation, radius: c.radius + border, axis: Some(pose.rotation * Vector::Y), half: c.half_height + border })
 }
 
 impl SimWorld {

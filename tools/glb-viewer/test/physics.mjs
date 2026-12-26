@@ -150,6 +150,16 @@ for (const [ground, by] of [[0, 0.05], [null, 0.65]]) {
     near(roll(0, 1, [9810 * Math.sin(0.052), 0, -9810 * Math.cos(0.052)])[0], 153, 20, '3 度的坡');
   }
 }
+// 倒角／圓角的輪子用圓角圓柱，一樣滾得動、停得住
+{
+  const wheel = [{ radius: 0.0105, half: 0.0085, border: 0.0015, turn: [0, 0, 0, 1], at: [0, 0, 0.012] }];
+  const live = new Live(RAPIER, data([body('dynamic', at(0, 0, 0), { solid: 4, linvel: [200, 0, 0] })], { shapes: [...SHAPES, wheel] }));
+  const start = live.bodies[0].rb.worldCom().x;
+  run(live, 12);
+  near((live.bodies[0].rb.worldCom().x - start) * 1000, 272, 25, '倒角輪子');
+  near(live.bodies[0].rb.worldCom().z, 0.012, 0.0005, '高度');
+  assert.ok(live.bodies[0].rb.isSleeping(), '會停下來');
+}
 // 有角度與縮放的姿態進出不變
 {
   const [c, s] = [Math.cos(2.8), Math.sin(2.8)];

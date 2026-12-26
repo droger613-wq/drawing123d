@@ -3,21 +3,18 @@
 //! 球和圓柱改用真正的圓球與圓柱，不然會卡在網格的小平面上滾不動。
 //! 拆解一個要約 0.5 秒，拆完每步也慢得多。
 
+use super::wheel;
 use crate::{MeshShape, ShapeMode};
 use glam::{DMat3, DVec3};
 use rapier3d_f64::geometry::SharedShape;
-use rapier3d_f64::math::{Pose, Rotation, Vector};
+use rapier3d_f64::math::{Pose, Vector};
 
 /// 外形填滿凹處後體積多不到這個比例，就當作本來就是凸的。
-const CONVEX_TOLERANCE: f64 = 1e-3;
+pub(super) const CONVEX_TOLERANCE: f64 = 1e-3;
 /// 每個頂點到球心的距離都差不到這個比例，才可能是球。
 const BALL_TOLERANCE: f64 = 2e-3;
 /// 網格體積至少佔圓球這麼多；方塊的頂點也都離中心一樣遠，但只佔 37%。
 const BALL_FILL: f64 = 0.85;
-/// 圓柱兩端的頂點高度差不到這個比例。
-const END_TOLERANCE: f64 = 1e-3;
-/// 網格體積至少佔圓柱這麼多；約 21 邊以上才算圓的，六角、十二角柱維持原樣。
-const CYLINDER_FILL: f64 = 0.985;
 
 /// 已經建好的形狀；外形與縮放相同的物件共用一份。
 #[derive(Default)]
@@ -47,32 +44,9 @@ fn convex_as_is(mesh: &MeshShape, scale: DVec3) -> Option<SharedShape> {
     if filled <= 0.0 || (filled - real).abs() > filled * CONVEX_TOLERANCE {
         return None;
     }
-    let round = ball(mesh, scale, filled).or_else(|| cylinder(mesh, scale, &hull, filled));
+    // 有軸孔的輪子要看孔裡有沒有東西，不在這裡處理
+    let round = ball(mesh, scale, filled).or_else(|| wheel::find(mesh, scale).filter(|w| w.hole == 0.0).map(|w| w.shape()));
     Some(round.unwrap_or(hull))
-}
-
-/// 頂點都在兩端的圓周上才算圓柱。
-fn cylinder(mesh: &MeshShape, scale: DVec3, hull: &SharedShape, filled: f64) -> Option<SharedShape> {
-    let points: Vec<DVec3> = mesh.positions.iter().map(|p| DVec3::from_array(*p) * scale).collect();
-    let com = hull.mass_properties(1.0).local_com;
-    let center = DVec3::new(com.x, com.y, com.z);
-    let axis = mesh.indices.iter().find_map(|t| {
-        let [a, b, c] = t.map(|i| points[i as usize]);
-        let n = (b - a).cross(c - a).try_normalize()?;
-        let half = (a - center).dot(n).abs();
-        // 端面的法線才會讓每一點都剛好在兩端
-        points.iter().all(|p| ((*p - center).dot(n).abs() - half).abs() <= half * END_TOLERANCE).then_some((n, half))
-    });
-    let (axis, half) = axis?;
-    let out = |p: &DVec3| (*p - center).reject_from_normalized(axis).length();
-    let radius = points.iter().map(out).fold(0.0, f64::max);
-    let whole = std::f64::consts::PI * radius * radius * half * 2.0;
-    if half <= 0.0 || !points.iter().all(|p| out(p) >= radius * (1.0 - BALL_TOLERANCE)) || filled < whole * CYLINDER_FILL {
-        return None;
-    }
-    let turn = Rotation::from_rotation_arc(Vector::Y, Vector::new(axis.x, axis.y, axis.z));
-    let at = Pose::from_parts(Vector::new(center.x, center.y, center.z), turn);
-    Some(SharedShape::compound(vec![(at, SharedShape::cylinder(half, radius))]))
 }
 
 fn ball(mesh: &MeshShape, scale: DVec3, filled: f64) -> Option<SharedShape> {
@@ -98,7 +72,7 @@ fn ball(mesh: &MeshShape, scale: DVec3, filled: f64) -> Option<SharedShape> {
 }
 
 /// 封閉網格的體積；沒封閉的算出來會對不上外形，自然走拆解。
-fn volume(mesh: &MeshShape) -> f64 {
+pub(super) fn volume(mesh: &MeshShape) -> f64 {
     let at = |i: u32| DVec3::from_array(mesh.positions[i as usize]);
     let Some(o) = mesh.positions.first().map(|p| DVec3::from_array(*p)) else {
         return 0.0;

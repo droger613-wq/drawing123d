@@ -205,7 +205,11 @@ impl Live {
         if matches!(kind, PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit) {
             self.make_convex(i)?;
             let handle = self.scene.colliders[i];
-            self.scene.world.collider_set[handle].set_density(density);
+            let collider = &mut self.scene.world.collider_set[handle];
+            match &self.scene.wheels[i] {
+                Some(fit) => fit.weigh(collider, density),
+                None => collider.set_density(density),
+            }
         }
         self.targets[i] = None;
         self.first_kinds[i] = kind;
@@ -295,7 +299,10 @@ impl Live {
         // 一開始就會動的，建立時已經是凸形
         if self.bodies[i].kind == PhysBodyKind::Fixed {
             let shape = self.bodies[i].shape.clone().with_mode(ShapeMode::Convex);
-            let made = self.scene.world.shapes.get(&shape, self.scene.scales[i] * MM).map_err(|e| format!("物件 {i} 碰撞形狀建立失敗：{e}"))?;
+            let made = match &self.scene.wheels[i] {
+                Some(fit) => fit.shape.clone(),
+                None => self.scene.world.shapes.get(&shape, self.scene.scales[i] * MM).map_err(|e| format!("物件 {i} 碰撞形狀建立失敗：{e}"))?,
+            };
             let world = &mut self.scene.world;
             world.collider_set[self.scene.colliders[i]].set_shape(made);
             // 網格沒有體積，重心要現在就更新，下一步才不會算錯

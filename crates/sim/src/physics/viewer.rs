@@ -15,7 +15,8 @@ const NO_LIMIT: f64 = 1e30;
 pub enum ShapePart {
     Ball { at: [f64; 3], radius: f64 },
     /// 圓柱原本沿 Y，再照四元數 `turn` 轉。
-    Cylinder { at: [f64; 3], turn: [f64; 4], radius: f64, half: f64 },
+    /// `radius`、`half` 不含倒角 `border`。
+    Cylinder { at: [f64; 3], turn: [f64; 4], radius: f64, half: f64, border: f64 },
     /// 包住這些點的凸形。
     Solid { points: Vec<[f64; 3]> },
     /// 三角網格，只有固定物件會用。
@@ -97,12 +98,24 @@ impl Live {
             }))
         };
         let still = if fixed { shape(ShapeMode::Mesh) } else { None };
-        let solid = if !fixed || may_move { shape(ShapeMode::Convex) } else { None };
+        let fit = self.scene.wheels[i].as_ref().map(|f| (f.shape.clone(), f.density));
+        let solid = if !fixed || may_move {
+            match &fit {
+                Some((made, _)) => {
+                    used.push(made.clone());
+                    Some(used.len() - 1)
+                }
+                None => shape(ShapeMode::Convex),
+            }
+        } else {
+            None
+        };
+        let wheel = fit.map_or(1.0, |(_, d)| d);
         let moving = PhysBody { kind: PhysBodyKind::Dynamic, ..b.clone() };
         ViewerBody {
             start: b.world,
             kind: b.kind,
-            density: body_density(i, &moving, scale).unwrap_or(0.0),
+            density: body_density(i, &moving, scale).unwrap_or(0.0) * wheel,
             friction: b.friction.max(0.0),
             restitution: b.restitution.clamp(0.0, 1.0),
             bounce: b.bounce_dir.and_then(unit),
@@ -166,9 +179,10 @@ fn part(at: &Pose, shape: &SharedShape) -> Option<ShapePart> {
     if let Some(b) = shape.as_ball() {
         return Some(ShapePart::Ball { at: xyz(at.translation), radius: b.radius });
     }
-    if let Some(c) = shape.as_cylinder() {
+    let round = shape.as_round_cylinder().map(|r| (&r.inner_shape, r.border_radius));
+    if let Some((c, border)) = round.or_else(|| shape.as_cylinder().map(|c| (c, 0.0))) {
         let q = at.rotation;
-        return Some(ShapePart::Cylinder { at: xyz(at.translation), turn: [q.x, q.y, q.z, q.w], radius: c.radius, half: c.half_height });
+        return Some(ShapePart::Cylinder { at: xyz(at.translation), turn: [q.x, q.y, q.z, q.w], radius: c.radius, half: c.half_height, border });
     }
     if let Some(s) = shape.as_convex_polyhedron() {
         return Some(ShapePart::Solid { points: points(s.points()) });

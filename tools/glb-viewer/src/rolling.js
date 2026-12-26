@@ -29,7 +29,8 @@ export function roller(parts) {
   if (!p.turn) return { at, radius: p.radius, axis: null };
   const [x, y, z, w] = p.turn;
   const base = { x, y, z, w };
-  return { at, radius: p.radius, half: p.half, base, axis: turned(base, { x: 0, y: 1, z: 0 }) };
+  const border = p.border ?? 0;
+  return { at, radius: p.radius + border, half: p.half + border, border, base, axis: turned(base, { x: 0, y: 1, z: 0 }) };
 }
 
 /// 圓柱外形放在物件裡的位置，再繞自己的軸轉 `angle`。
@@ -44,6 +45,16 @@ function seat({ collider }, { at, base, axis }, angle = 0) {
     z: w * base.z + base.w * a.z + c.z,
     w: w * base.w - dot(a, base),
   });
+}
+
+/// 引擎算圓角圓柱的重量只看裡面那一層，改照外圍的大圓柱算；`density` 已含實際體積的修正。
+export function weigh(collider, roll, density) {
+  if (!roll?.border || !density) return;
+  const { radius, half } = roll;
+  const mass = density * Math.PI * radius ** 2 * half * 2;
+  const across = mass * (radius ** 2 / 4 + half ** 2 / 3);
+  const inertia = { x: across, y: (mass * radius ** 2) / 2, z: across };
+  collider.setMassProperties(mass, { x: 0, y: 0, z: 0 }, inertia, { x: 0, y: 0, z: 0, w: 1 });
 }
 
 /// 剛換上圓柱外形：放好位置並更新重心，不然要到下一步才知道重心在哪。
