@@ -97,6 +97,7 @@ impl App {
     /// worker 結果回收的單一入口：幾何計算在背景執行緒，
     /// 結果依請求 id 配對套用，過期結果丟棄，避免舊網格蓋掉新狀態。
     pub(crate) fn poll_worker(&mut self, ctx: &egui::Context) {
+        self.poll_physics_exports(ctx);
         while let Some(done) = self.worker.try_recv() {
             match done {
                 WorkerDone::Mesh { .. } | WorkerDone::OcctBoolean { .. } => {

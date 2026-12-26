@@ -42,6 +42,8 @@ export class DragMode {
     this.logic = null;
     this.press = null;
     this.posed = new Set();
+    /// 物理算出的位置：物件 → 世界矩陣，蓋過節點算出的
+    this.overlay = null;
     this.raycaster = new Raycaster();
     this.mapObjects(setup, gltf);
     this.listen();
@@ -108,6 +110,16 @@ export class DragMode {
     return this.drag && this.drag.moved ? this.drag.grab.node : -1;
   }
 
+  /// 給物理的輸入：節點與動畫決定的位置，以及手抓著的物件。
+  driving() {
+    const memo = new Map();
+    const node = this.heldNode();
+    return {
+      worldOf: (object) => this.linkage.world(object, this.values, memo, 0),
+      held: node < 0 ? -1 : this.linkage.nodes[node].object,
+    };
+  }
+
   /// 進入或離開拖動模式；離開時由呼叫端還原模型的靜止姿態。
   setActive(on) {
     if (on === this.active) return;
@@ -137,7 +149,12 @@ export class DragMode {
   apply() {
     const before = this.posed;
     this.posed = new Set();
-    for (const p of this.linkage.poses(this.values)) {
+    const { linkage } = this;
+    const posed = new Map(linkage.poses(this.values).map((p) => [p.object, p]));
+    for (const [object, world] of this.overlay?.() ?? []) {
+      posed.set(object, { object, world, parent: linkage.parentWorld(object, this.values) });
+    }
+    for (const p of posed.values()) {
       const o = this.three[p.object];
       const back = o && inverse(p.parent);
       if (!back) continue;

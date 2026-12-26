@@ -5,9 +5,11 @@ import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
 import { fromGltf } from './drag.js';
 
 export class LogicPlayer {
-  constructor({ setup, gltf, drag, onText, onError }) {
+  constructor({ setup, gltf, drag, physics, onText, onError }) {
     this.setup = setup;
     this.drag = drag;
+    /// 即時物理；檔案沒有物理時是 null
+    this.physics = physics;
     this.onText = onText;
     this.onError = onError;
     this.index = new Map(setup.nodes.map((n, i) => [n.id, i]));
@@ -38,6 +40,7 @@ export class LogicPlayer {
     this.out = null;
     this.seen = '';
     this.drag.values = this.drag.linkage.home();
+    this.physics?.reset();
     this.refresh({ show: [], color: [], drag: [] });
   }
 
@@ -72,6 +75,7 @@ export class LogicPlayer {
   tick(dt) {
     const { drag } = this;
     const input = { dt, held: null, values: {}, events: this.events, first: this.first };
+    if (this.physics && this.setup.logic.physics) input.physics = this.physics.sensed();
     const held = drag.heldNode();
     if (held >= 0) {
       input.held = this.setup.nodes[held].id;
@@ -82,10 +86,19 @@ export class LogicPlayer {
     const out = this.runtime.step(input);
     for (const [id, i] of this.index) drag.values[i] = out.values[id].slice();
     this.pose(out.clip);
-    drag.apply();
     this.refresh(out);
+    this.events.push(...this.physicsStep(dt, out.physics));
+    drag.apply();
     this.onText(out.text);
     if (out.errors.length) this.onError(out.errors[0].message);
+  }
+
+  /// 推進物理；碰到的東西下一幀交給積木。
+  physicsStep(dt, commands) {
+    if (!this.physics) return [];
+    const { show } = this.look;
+    const hidden = (object) => last(show, (id) => this.chains[object].includes(id)) === false;
+    return this.physics.step(commands, { dt, hidden, ...this.drag.driving() });
   }
 
   /// 動畫段落控制的物件改照段落的姿態。

@@ -41,6 +41,7 @@ use std::sync::Arc;
 
 mod handoff;
 pub mod live;
+pub mod viewer;
 mod takeover;
 use handoff::{HandoffInfo, apply_handoff, posed_map};
 pub use takeover::Takeover;

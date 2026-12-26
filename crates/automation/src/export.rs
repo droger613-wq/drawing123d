@@ -345,7 +345,7 @@ impl Api {
         if a.style.is_some() && !html {
             return Err(ApiError::new(Code::Usage, "--style 只用於 HTML 匯出"));
         }
-        let (with_clips, content) = html_content(a, html)?;
+        let (with_clips, content) = html_content(a, html, doc)?;
         let clip_ids: Vec<String> = if !with_clips {
             Vec::new()
         } else if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
@@ -393,10 +393,13 @@ impl Api {
         if !(linear > 0.0) {
             return Err(ApiError::new(Code::Usage, "--linear 必須大於 0"));
         }
-        let plan = doc.scene_export_plan(&clip_ids, picked, &BakeOpts::default(), content).map_err(|e| {
+        let mut plan = doc.scene_export_plan(&clip_ids, picked, &BakeOpts::default(), content).map_err(|e| {
             let code = if e.starts_with("找不到動畫段落") { Code::NotFound } else { Code::Op };
             ApiError::new(code, e)
         })?;
+        if plan.physics && let Some(interact) = &mut plan.interact {
+            crate::physics::viewer::attach_physics(doc, &mut self.kernel, interact)?;
+        }
         let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
         let html_opts = html.then(|| HtmlOpts {
             title,
@@ -449,26 +452,32 @@ impl Api {
             obj.insert("interact_nodes".into(), json!(nodes));
             let logic = plan.interact.as_ref().is_some_and(|v| v.get("logic").is_some());
             obj.insert("logic".into(), json!(logic));
+            let physics = plan.interact.as_ref().is_some_and(|v| v.get("physics").is_some());
+            obj.insert("physics".into(), json!(physics));
         }
         Ok(out)
     }
 }
 
 /// HTML 要不要放動畫段落，以及放哪些互動內容；其他格式只有動畫。
-fn html_content(a: &ExportArgs, html: bool) -> Result<(bool, Interactive), ApiError> {
+fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result<(bool, Interactive), ApiError> {
     let only = Interactive::default();
     if a.include.is_some() && !html {
         return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 匯出"));
     }
     match a.include.as_deref() {
-        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html })),
+        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html, physics: html && doc.physics_moves() })),
         Some("animation") => Ok((true, only)),
-        Some(x @ ("interact" | "logic")) if !a.clips.is_empty() || a.sequence => {
+        Some(x @ ("interact" | "logic" | "physics")) if !a.clips.is_empty() || a.sequence => {
             Err(ApiError::new(Code::Usage, format!("--include {x} 不含動畫，不能再指定段落")))
         }
         Some("interact") => Ok((false, Interactive { nodes: true, ..only })),
         Some("logic") => Ok((false, Interactive { logic: true, ..only })),
-        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic"))),
+        Some("physics") if !doc.physics_moves() => {
+            Err(ApiError::new(Code::Usage, "沒有會動的物理物件；先把物件的物理角色設成動態或碰撞後動態"))
+        }
+        Some("physics") => Ok((false, Interactive { physics: true, ..only })),
+        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic、physics"))),
     }
 }
 

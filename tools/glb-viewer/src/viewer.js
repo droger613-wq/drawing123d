@@ -41,6 +41,9 @@ const LABELS = {
     error: '無法載入模型：',
     help: '拖曳旋轉、右鍵平移、滾輪縮放；空白鍵播放或暫停',
     free: '自由拖動',
+    physics: '即時物理',
+    physicsHelp: '物件會掉落、碰撞；拖空白處轉視角，兩指或滾輪縮放',
+    physicsError: '無法開始物理：',
     home: '回到原位',
     dragHelp: '拖動會亮起來的物件；拖空白處轉視角，兩指或滾輪縮放',
     logic: '互動',
@@ -59,6 +62,9 @@ const LABELS = {
     error: 'Could not load the model: ',
     help: 'Drag to orbit, right-drag to pan, wheel to zoom; Space plays or pauses',
     free: 'Free dragging',
+    physics: 'Live physics',
+    physicsHelp: 'Objects fall and collide; drag empty space to orbit, pinch or wheel to zoom',
+    physicsError: 'Could not start physics: ',
     home: 'Put back',
     dragHelp: 'Drag the objects that light up; drag empty space to orbit, pinch or wheel to zoom',
     logic: 'Interactive',
@@ -77,13 +83,13 @@ function readConfig() {
   }
 }
 
-function readGlb() {
-  const el = document.getElementById('d123-glb');
+function readBytes(id) {
+  const el = document.getElementById(id);
   const b64 = (el ? el.textContent : '').replace(/\s+/g, '');
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out.buffer;
+  return out;
 }
 
 // 段落選單裡「自由拖動」的值
@@ -157,6 +163,8 @@ function main() {
     drag: null,
     /// 執行積木；檔案沒有積木時為 null
     logic: null,
+    /// 即時物理；檔案沒有物理時為 null
+    physics: null,
   };
 
   function resize() {
@@ -286,11 +294,13 @@ function main() {
     state.drag.setActive(on);
     if (!on) restoreRest();
     if (state.logic) on ? state.logic.start() : state.logic.stop();
+    else if (state.physics && on) state.physics.reset();
     for (const el of [playBtn, replayBtn, loopBox, slider]) el.disabled = on;
     homeBtn.hidden = !on;
     $('d123-bar').dataset.drag = on ? '1' : '';
     const help = $('d123-help');
-    help.textContent = !on ? L.help : state.logic ? L.logicHelp : L.dragHelp;
+    const canDrag = cfg.interact.nodes.length > 0;
+    help.textContent = !on ? L.help : state.logic ? L.logicHelp : canDrag ? L.dragHelp : L.physicsHelp;
     help.dataset.drag = on ? '1' : '';
   }
 
@@ -302,22 +312,29 @@ function main() {
       canvas: renderer.domElement,
       controls,
       onChange: (moved) => {
-        homeBtn.disabled = !moved && !state.logic;
+        homeBtn.disabled = !moved && !state.logic && !state.physics;
       },
     });
+    if (state.physics) {
+      state.drag.overlay = () => state.physics.moved();
+      homeBtn.textContent = L.restart;
+    }
     if (cfg.interact.logic) addLogic(gltf);
     if (state.clips.every((c) => c.userData.d123_logic_only)) {
       for (const el of document.querySelectorAll('#d123-bar .d123-anim')) el.hidden = true;
     } else {
       const opt = document.createElement('option');
       opt.value = FREE;
-      opt.textContent = state.logic ? L.logic : L.free;
+      opt.textContent = state.logic ? L.logic : state.physics ? L.physics : L.free;
       clipSel.prepend(opt);
       clipSel.value = FREE;
     }
     homeBtn.addEventListener('click', () => {
       if (state.logic) state.logic.start();
-      else state.drag.home();
+      else {
+        state.physics?.reset();
+        state.drag.home();
+      }
       // 之後按空白鍵是給積木的，不是再按一次這個鈕
       homeBtn.blur();
     });
@@ -329,6 +346,7 @@ function main() {
       setup: cfg.interact,
       gltf,
       drag: state.drag,
+      physics: state.physics,
       onText: (text) => {
         $('d123-text').textContent = text;
         $('d123-text').hidden = text === '';
@@ -339,6 +357,16 @@ function main() {
     });
     state.drag.logic = state.logic;
     homeBtn.textContent = L.restart;
+  }
+
+  /// 物理做不起來時，其他內容照常。
+  async function startPhysics() {
+    try {
+      const make = await window.d123Physics(readBytes('d123-physics'));
+      state.physics = make(cfg.interact);
+    } catch (e) {
+      $('d123-msg').textContent = L.physicsError + ((e && e.message) || e);
+    }
   }
 
   const logicOn = () => !!(state.logic && state.drag.active);
@@ -485,6 +513,10 @@ function main() {
       syncUi();
     }
     if (logicOn()) state.logic.tick(dt);
+    else if (state.physics && state.drag.active) {
+      state.physics.step([], { dt, hidden: () => false, ...state.drag.driving() });
+      state.drag.apply();
+    }
     if (state.drag) state.drag.tick(now);
     controls.update();
     renderer.render(scene, camera);
@@ -512,6 +544,7 @@ function main() {
       home: () => state.drag.home(),
       dragging: () => !!(state.drag && state.drag.active),
       logic: () => logicOn() && state.logic.look,
+      physics: () => !!state.physics,
     },
     node: (name) => {
       const o = state.root && state.root.getObjectByName(name);
@@ -525,7 +558,7 @@ function main() {
   const loader = new GLTFLoader();
   let buffer;
   try {
-    buffer = readGlb();
+    buffer = readBytes('d123-glb').buffer;
   } catch (e) {
     state.error = String(e);
     $('d123-msg').textContent = L.error + e;
@@ -534,7 +567,8 @@ function main() {
   loader.parse(
     buffer,
     '',
-    (gltf) => {
+    async (gltf) => {
+      if (cfg.interact?.physics) await startPhysics();
       state.root = gltf.scene;
       scene.add(gltf.scene);
       state.clips = gltf.animations || [];

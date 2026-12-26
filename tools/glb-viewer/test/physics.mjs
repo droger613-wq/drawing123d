@@ -1,0 +1,167 @@
+// 匯出檔的即時物理。情境對應桌面版的 crates/sim/src/physics/live_tests.rs
+// 與 apps/drawing123d/src/blocks/physics_tests.rs；先檢查打包好的引擎真的載得起來。
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { GROUND, Live } from '../src/physics.js';
+import RAPIER, { init } from '@dimforge/rapier3d-deterministic-compat';
+
+const ASSETS = new URL('../../../crates/geom/assets/', import.meta.url);
+(0, eval)(readFileSync(new URL('glb_physics.js', ASSETS), 'utf8'));
+const makePlayer = await globalThis.d123Physics(new Uint8Array(readFileSync(new URL('glb_physics.wasm.gz', ASSETS))));
+await init();
+
+const b64 = (typed) => Buffer.from(typed.buffer).toString('base64');
+const at = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+/// 底面中心在原點的方塊（公尺）。
+function box(w, d, h, tris) {
+  const p = [0, h].flatMap((z) => [-d / 2, d / 2].flatMap((y) => [-w / 2, w / 2].flatMap((x) => [x, y, z])));
+  const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  const out = { points: b64(new Float32Array(p)) };
+  if (tris) out.tris = b64(new Uint32Array(quads.flatMap(([a, b, c, e]) => [a, b, c, a, c, e])));
+  return [out];
+}
+const SHAPES = [box(0.02, 0.02, 0.02, true), box(0.02, 0.02, 0.02), [{ radius: 0.012, at: [0, 0, 0.012] }], box(0.3, 0.2, 0.01, true)];
+const body = (kind, start, more) => ({
+  object: 0, kind, start, density: 1000, friction: 0.5, restitution: 0, bounce: null, bounceSpeed: 0,
+  linvel: [0, 0, 0], angvel: [0, 0, 0], still: kind === 'fixed' ? 0 : null, solid: 1, ...more,
+});
+const data = (bodies, more) => ({ gravity: [0, 0, -9810], dt: 1 / 240, ground: 0, auto: false, shapes: SHAPES, joints: [], bodies, ...more });
+const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}：${a}，應該約 ${b}`);
+const run = (live, secs) => Array.from({ length: Math.round(secs * 60) }, () => live.advance(1 / 60)).flat();
+
+// 掉到地面只算碰到一次；速度與放回原位
+{
+  const live = new Live(RAPIER, data([body('dynamic', at(0, 0, 100))]));
+  assert.deepEqual(run(live, 1.5), [[0, GROUND]]);
+  near(live.pose(0)[14], 0, 0.3, '停在地面');
+  assert.ok(live.touching(0, GROUND));
+  live.push(0, [0, 0, 900]);
+  live.advance(1 / 60);
+  assert.ok(live.velocity(0)[2] > 600);
+  live.putBack(0);
+  assert.deepEqual([live.pose(0)[14], live.velocity(0)[2]].map(Math.round), [100, 0]);
+}
+// 隱藏的不擋路；沒有重力時停在原處
+{
+  const live = new Live(RAPIER, data([body('fixed', at(0, 0, 30)), body('dynamic', at(0, 0, 100))]));
+  live.setPresent(0, false);
+  assert.deepEqual(run(live, 1), [[1, GROUND]]);
+}
+// 碰到才會掉、反彈方向、球會滾、凹形的多塊組合
+{
+  const pusher = body('dynamic', at(-100, 0, 100), { linvel: [600, 0, 300] });
+  const waits = body('wake_on_hit', at(0, 0, 100), { bounce: [0, 1, 0], bounceSpeed: 400 });
+  const live = new Live(RAPIER, data([pusher, waits]));
+  run(live, 0.1);
+  near(live.pose(1)[14], 100, 0.01, '還沒碰到就停在原處');
+  run(live, 1);
+  assert.ok(live.pose(1)[14] < 20 && live.pose(1)[13] > 20, `往指定方向彈 ${live.pose(1)}`);
+
+  const ball = new Live(RAPIER, data([body('dynamic', at(0, 0, 0), { solid: 2, linvel: [200, 0, 0] })]));
+  run(ball, 3);
+  const c = ball.pose(0);
+  const center = [c[8] * 12 + c[12], c[9] * 12 + c[13], c[10] * 12 + c[14]];
+  near(center[0], 430, 6, '球滾的距離');
+  near(center[2], 12, 0.3, '球的高度');
+
+  const two = [...box(0.02, 0.02, 0.02), { radius: 0.005, at: [0, 0, 0.03] }];
+  const pair = new Live(RAPIER, data([body('dynamic', at(0, 0, 60))], { shapes: [SHAPES[0], two] }));
+  run(pair, 1);
+  near(pair.pose(0)[14], 0, 0.5, '組合形狀停在地面');
+}
+// 有角度與縮放的姿態進出不變
+{
+  const [c, s] = [Math.cos(2.8), Math.sin(2.8)];
+  const start = [2 * c, 2 * s, 0, 0, -s, c, 0, 0, 0, 0, 0.5, 0, 5, 6, 700, 1];
+  const live = new Live(RAPIER, data([body('dynamic', start)]));
+  live.pose(0).forEach((v, i) => near(v, start[i], 1e-3, `姿態 ${i}`));
+}
+// 滑軌停在限位
+{
+  const rail = [0, 0, 0, 0, 0, 0, 1];
+  const joint = { hinge: false, a: 0, b: null, frame1: rail, frame2: [0, 0, 0.1, 0, 0, 0, 1], limits: [-0.05, 0], motor: null, contacts: false };
+  const live = new Live(RAPIER, data([body('dynamic', at(0, 0, 100))], { joints: [joint], gravity: [3000, 0, -9810] }));
+  run(live, 1.5);
+  near(live.pose(0)[12], 50, 2, '滑到限位');
+  near(live.pose(0)[14], 100, 1, '沒有掉下去');
+}
+
+// ---------- 和節點、積木一起 ----------
+
+function world(auto = false) {
+  const objects = [at(0, 0, 100), at(-60, 0, 0)].map((rest, i) => ({ id: ['s_ball', 's_plate'][i], parent: null, rest }));
+  const bodies = [body('fixed', objects[0].rest), body('fixed', objects[1].rest, { object: 1 })];
+  if (auto) bodies[0] = body('dynamic', objects[0].rest);
+  const logic = { physics: { speeds: ['s_ball'], touching: [['s_ball', ''], ['s_ball', 's_plate']] } };
+  const player = makePlayer({ objects, physics: data(bodies, { auto }), logic });
+  const w = { player, driven: objects.map((o) => o.rest), held: -1, gone: new Set() };
+  w.step = (...commands) => player.step(commands, { dt: 1 / 60, worldOf: (i) => w.driven[i], held: w.held, hidden: (i) => w.gone.has(i) });
+  w.run = (n) => Array.from({ length: n }, () => w.step()).flat();
+  w.at = (i) => (player.moved().get(i) ?? w.driven[i]).slice(12, 15);
+  w.drop = () => w.step({ do: 'body', object: 's_ball', moves: true }, { do: 'run', on: true });
+  return w;
+}
+{
+  const w = world();
+  w.step({ do: 'body', object: 's_ball', moves: true });
+  assert.deepEqual(w.run(30), []);
+  assert.deepEqual(w.at(0), [0, 0, 100]);
+  w.step({ do: 'run', on: true });
+  assert.deepEqual(w.run(90), [{ type: 'ground', objects: ['s_ball'] }]);
+  assert.deepEqual(w.player.sensed().touching, [['s_ball', '']]);
+  w.step({ do: 'push', object: 's_ball', by: [0, 0, 900] });
+  assert.ok(w.player.sensed().speeds.s_ball[2] > 500);
+  w.step({ do: 'run', on: false });
+  const up = w.at(0);
+  w.run(10);
+  assert.deepEqual(w.at(0), up);
+  assert.deepEqual(w.player.sensed().speeds.s_ball, [0, 0, 0]);
+  w.player.reset();
+  assert.deepEqual(w.at(0), [0, 0, 100]);
+}
+// 節點推過去；全部回到原位
+{
+  const w = world();
+  w.drop();
+  w.run(90);
+  const hits = [];
+  for (let k = 1; k <= 60; k++) {
+    w.driven[1] = at(-60 + 2 * k, 0, 0);
+    hits.push(...w.step());
+  }
+  assert.ok(w.at(0)[0] > 70, `推走了 ${w.at(0)}`);
+  assert.ok(hits.some((h) => h.type === 'hit' && [h.objects, h.others].flat().sort().join() === 's_ball,s_plate'));
+  w.step({ do: 'home' });
+  near(w.at(0)[2], 100, 3, '立刻回到空中');
+  for (let k = 29; k >= 0; k--) {
+    w.driven[1] = at(-60 + 4 * k, 0, 0);
+    w.step();
+  }
+  w.run(5);
+  assert.deepEqual(w.at(1), [-60, 0, 0]);
+}
+// 隱藏的跟著節點走，但不推別的物件
+{
+  const w = world();
+  w.gone.add(1);
+  w.drop();
+  w.run(60);
+  const rest = w.at(0);
+  for (let k = 1; k <= 15; k++) {
+    w.driven[1] = at(-60 + 8 * k, 0, 0);
+    w.step();
+  }
+  w.at(0).forEach((v, k) => near(v, rest[k], 1, '沒被推動'));
+  near(w.at(1)[0], 60, 1e-3, '隱藏的位置');
+}
+// 沒有積木時一開啟就執行；手抓著的不會掉
+{
+  const w = world(true);
+  w.held = 0;
+  w.run(30);
+  near(w.at(0)[2], 100, 0.01, '抓著');
+  w.held = -1;
+  w.run(90);
+  near(w.at(0)[2], 0, 0.3, '放開就掉下來');
+}
+console.log('匯出檔的即時物理：全部通過');

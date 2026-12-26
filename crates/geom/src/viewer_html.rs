@@ -11,6 +11,10 @@ use serde_json::{Value, json};
 
 /// 打包好的檢視器（three.js 0.187.0，MIT）。
 pub const VIEWER_JS: &str = include_str!("../assets/glb_viewer.js");
+/// 即時物理（rapier.js 0.21.0，Apache-2.0），用到時才放進檔案。
+const PHYSICS_JS: &str = include_str!("../assets/glb_physics.js");
+/// 物理引擎本體，gzip 壓縮。
+const PHYSICS_ENGINE: &[u8] = include_bytes!("../assets/glb_physics.wasm.gz");
 /// 檢視器使用的 three.js 版本。
 pub const THREE_VERSION: &str = "0.187.0";
 
@@ -121,7 +125,15 @@ pub fn viewer_html(
     out.push_str(&script_safe(&config.to_string()));
     out.push_str("</script>\n<script id=\"d123-glb\" type=\"application/octet-stream\">");
     out.push_str(&glb_b64);
-    out.push_str("</script>\n<script>\n");
+    out.push_str("</script>\n");
+    if interact.is_some_and(|i| i.get("physics").is_some()) {
+        out.push_str("<script id=\"d123-physics\" type=\"application/octet-stream\">");
+        out.push_str(&crate::b64::encode(PHYSICS_ENGINE));
+        out.push_str("</script>\n<script>\n");
+        out.push_str(PHYSICS_JS);
+        out.push_str("\n</script>\n");
+    }
+    out.push_str("<script>\n");
     // 打包檔不含 `</`（測試確認），原樣內嵌
     out.push_str(VIEWER_JS);
     out.push_str("\n</script>\n</body>\n</html>\n");
@@ -193,5 +205,17 @@ mod tests {
         assert_eq!(ViewerStyle::from_code("normal"), Some(ViewerStyle::Normal));
         assert_eq!(ViewerStyle::from_code("render"), Some(ViewerStyle::Render));
         assert_eq!(ViewerStyle::from_code("x"), None);
+    }
+
+    #[test]
+    fn the_physics_engine_is_included_only_when_used() {
+        let make = |interact: Value| viewer_html(b"glTF", "t", ViewerLang::En, ViewerStyle::Render, &[], Some(&interact));
+        let plain = make(json!({"version": 1}));
+        assert!(!plain.contains("d123-physics\"") && !plain.contains("Dimforge"));
+        let physics = make(json!({"version": 1, "physics": {}}));
+        assert_eq!(physics.matches("</script>").count(), 5);
+        assert!(physics.contains("Copyright Dimforge EURL, SPDX-License-Identifier: Apache-2.0"));
+        assert!(!PHYSICS_JS.contains("</"));
+        assert_eq!(PHYSICS_ENGINE[..2], [0x1f, 0x8b], "gzip");
     }
 }

@@ -1,7 +1,8 @@
 //! 物理模擬面板與反彈方向標記：重力掉落、碰撞反彈、烘焙成段落。
 //! 參數寫入文件（單筆 Undo）；預覽段落只在記憶體。
 
-use super::{AnimCtx, rotate_around_axis, seg_dist};
+use crate::anim_export_ui::ExportFocus;
+use super::{AnimCtx, AnimExit, rotate_around_axis, seg_dist};
 use doc::Doc;
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::{AnimClip, AnimTarget};
@@ -345,12 +346,28 @@ impl AnimCtx<'_> {
             ui.add_enabled(!running, egui::Checkbox::new(&mut self.state.physics_new_clip, label))
                 .on_hover_text(tip);
         });
+        self.physics_export_ui(ui);
         if let Some(lines) = &self.state.physics_lines {
             for line in lines {
                 ui.label(RichText::new(line).size(11.5));
             }
         }
         start
+    }
+
+    /// 單獨匯出即時物理：在瀏覽器裡現場掉落、碰撞，不必先烘焙。
+    fn physics_export_ui(&mut self, ui: &mut Ui) {
+        let ready = self.doc().physics_moves();
+        let button = egui::Button::new(self.tr("panel.anim.export_html"));
+        let clicked = ui
+            .add_enabled(ready, button)
+            .on_hover_text(self.tr("panel.anim.physics_export_tip"))
+            .on_disabled_hover_text(self.tr("panel.anim.physics_export_none"))
+            .clicked();
+        if clicked {
+            self.state.stop_preview_pub();
+            self.exits.push(AnimExit::OpenAnimExport { html: true, focus: ExportFocus::Physics });
+        }
     }
 
     /// 套用面板收集的修改（每項一筆 Undo），最後依模式啟動模擬。

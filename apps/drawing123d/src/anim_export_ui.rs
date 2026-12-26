@@ -19,7 +19,7 @@ use ui_kit::LIGHT_CAD;
 /// 從哪裡開啟匯出，決定預設放進檔案的內容；對話框裡都能再改。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExportFocus {
-    /// 「匯出…」：動畫、互動節點與積木都放。
+    /// 「匯出…」：動畫、互動節點、積木與物理都放。
     All,
     /// 動畫分頁：只放動畫。
     Animation,
@@ -27,6 +27,8 @@ pub(crate) enum ExportFocus {
     Interact,
     /// 積木編輯器：只放積木，以及它用到的節點與動畫。
     Logic,
+    /// 動畫分頁的物理模擬：只放即時物理。
+    Physics,
 }
 
 /// 匯出對話框狀態。
@@ -45,6 +47,8 @@ pub(crate) struct AnimExportDialog {
     pub interact: Option<bool>,
     /// 是否放進互動積木；沒有可執行的積木或匯出 GLB 時為 `None`。
     pub logic: Option<bool>,
+    /// 是否放進即時物理；沒有會動的物件也沒有物理積木，或匯出 GLB 時為 `None`。
+    pub physics: Option<bool>,
     /// 是否只匯出選取的物件；沒有選取時為 `None`。
     pub only_selected: Option<bool>,
 }
@@ -67,8 +71,10 @@ impl<'a> AnimCtrlCtx<'a> {
         let interact = (html && self.doc().interact.nodes.iter().any(geom::interact::InteractNode::movable))
             .then_some(matches!(focus, ExportFocus::All | ExportFocus::Interact));
         let logic = (html && self.doc().has_logic()).then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic));
+        let physics = (html && (self.doc().physics_moves() || self.doc().logic_uses_physics()))
+            .then_some(matches!(focus, ExportFocus::All | ExportFocus::Physics) && self.doc().physics_moves());
         // 剛加完節點時最後一個物件還選著，互動匯出預設不受選取影響
-        let only_selected = (!self.selection.is_empty()).then_some(interact != Some(true) && logic != Some(true));
+        let only_selected = (!self.selection.is_empty()).then_some([interact, logic, physics].iter().all(|on| *on != Some(true)));
         *self.anim_export_dialog = Some(AnimExportDialog {
             html,
             path,
@@ -78,6 +84,7 @@ impl<'a> AnimCtrlCtx<'a> {
             sequence: !self.state.play_next_off,
             interact,
             logic,
+            physics,
             only_selected,
         });
     }
@@ -89,7 +96,7 @@ impl<'a> AnimCtrlCtx<'a> {
         let mut confirm = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let i18n = self.i18n();
-        let physics = d.logic == Some(true) && self.doc().logic_uses_physics();
+        let physics_blocks = self.doc().logic_uses_physics();
         egui::Modal::new(egui::Id::unique("anim_export_dialog")).show(ctx, |ui| {
             // 手機螢幕比 400 窄，留出邊界才不會切掉文字
             ui.set_width(400.0_f32.min(ctx.content_rect().width() - 32.0));
@@ -157,9 +164,16 @@ impl<'a> AnimCtrlCtx<'a> {
                 if let Some(on) = &mut d.logic {
                     ui.checkbox(on, i18n.t("dialog.anim_export.logic"))
                         .on_hover_text(i18n.t("dialog.anim_export.logic_tip"));
-                    if physics {
-                        let note = egui::RichText::new(i18n.t("dialog.anim_export.logic_physics")).size(11.5);
-                        ui.label(note.color(egui::Color32::from_rgb(180, 83, 9)));
+                }
+                let needed = d.logic == Some(true) && physics_blocks;
+                if let Some(on) = &mut d.physics {
+                    let mut shown = *on || needed;
+                    let r = ui
+                        .add_enabled(!needed, egui::Checkbox::new(&mut shown, i18n.t("dialog.anim_export.physics")))
+                        .on_hover_text(i18n.t("dialog.anim_export.physics_tip"))
+                        .on_disabled_hover_text(i18n.t("dialog.anim_export.physics_needed"));
+                    if r.changed() {
+                        *on = shown;
                     }
                 }
                 if let Some(on) = &mut d.only_selected {
@@ -242,7 +256,8 @@ impl<'a> AnimCtrlCtx<'a> {
         } else {
             (self.doc(), ids)
         };
-        let content = Interactive { nodes: d.interact == Some(true), logic: d.logic == Some(true) };
+        let content =
+            Interactive { nodes: d.interact == Some(true), logic: d.logic == Some(true), physics: d.physics == Some(true) };
         let plan = match doc.scene_export_plan(&ids, &picked, &BakeOpts::default(), content) {
             Ok(p) => p,
             Err(e) => {
@@ -402,6 +417,33 @@ pub(crate) mod tests {
         assert_eq!(export("a.html", ExportFocus::Animation), (true, false));
         assert_eq!(export("i.html", ExportFocus::Interact), (false, true));
         assert_eq!(export("all.html", ExportFocus::All), (true, true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn live_physics_exports_alone_or_with_animation() {
+        let dir = std::env::temp_dir().join(format!("d123-physics-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new();
+        recorded(&mut app);
+        app.open_anim_export(true, None);
+        assert_eq!(app.anim_output.anim_export_dialog.take().unwrap().physics, None, "沒有會動的物件就不列");
+        let mut setup = app.doc().physics.clone();
+        let target = geom::anim::AnimTarget::node(app.doc().nodes[0].id());
+        setup.bodies.push(geom::physics::BodySetup::new(target, geom::physics::BodyKind::Dynamic));
+        app.exec(Command::SetPhysics { setup });
+        let mut export = |name: &str, focus: ExportFocus| {
+            app.clear_status();
+            app.open_anim_export_for(true, Some(dir.join(name)), focus);
+            let d = app.anim_output.anim_export_dialog.take().unwrap();
+            app.run_anim_export(d);
+            wait_export(&mut app);
+            let html = std::fs::read_to_string(dir.join(name)).unwrap();
+            (html.contains("d123_loop_mode\":"), html.contains("id=\"d123-physics\""), html.contains("\"auto\":true"))
+        };
+        assert_eq!(export("p.html", ExportFocus::Physics), (false, true, true));
+        assert_eq!(export("a.html", ExportFocus::Animation), (true, false, false));
+        assert_eq!(export("all.html", ExportFocus::All), (true, true, true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

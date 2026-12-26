@@ -27,6 +27,7 @@ use std::sync::atomic::Ordering;
 
 mod live;
 mod solid;
+pub mod viewer;
 pub use live::{Live, Touch};
 
 /// 引擎版本字串（記錄進設定與報告，重跑比對用）。

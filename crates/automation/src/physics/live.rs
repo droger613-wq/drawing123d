@@ -1,10 +1,11 @@
 //! 用文件的物理設定建立邊跑邊算的物理。角色、重力、反彈、地面、關節與
 //! [`simulate_doc`](super::simulate_doc) 同一份；不銜接段落，要移動的物件由呼叫端每幀帶著走。
 
-use super::{PhysicsOptions, build_bodies, build_joints, sim_settings};
+use super::{PhysicsOptions, build_bodies, build_joints, flat_target, sim_settings};
 use crate::{ApiError, Code};
 use doc::Doc;
-use geom::anim::AnimTarget;
+use geom::anim::{AnimScene, AnimTarget};
+use geom::interact::object_id;
 use kernel_api::GeometryKernel;
 
 pub use sim::physics::{Live, PhysBodyKind, Touch};
@@ -20,12 +21,43 @@ pub struct LiveDoc {
 
 /// 只讀文件。沒有任何物理設定也可以建立：全部固定，之後再改成會動。
 pub fn live_doc<K: GeometryKernel>(doc: &Doc, kernel: &mut K) -> Result<LiveDoc, ApiError> {
-    let setup = &doc.physics;
+    build(doc, kernel, &doc.physics, &|_| true)
+}
+
+/// 同 [`live_doc`]，只放 `keep` 的物件；關節有一端沒放就不接。
+pub(super) fn live_doc_of<K: GeometryKernel>(
+    doc: &Doc,
+    kernel: &mut K,
+    keep: &dyn Fn(&AnimTarget) -> bool,
+) -> Result<LiveDoc, ApiError> {
+    let mut setup = doc.physics.clone();
+    setup.joints.retain(|j| keep(&j.a) && j.b.as_ref().is_none_or(keep));
+    build(doc, kernel, &setup, keep)
+}
+
+/// 每個物件途中會不會動：有節點或動畫帶著走，或積木會讓它動（`moves`，見 `Doc::logic_setup`）。
+pub fn may_move(doc: &Doc, scene: &AnimScene, targets: &[AnimTarget], moves: &[String]) -> Vec<bool> {
+    let nodes = doc.interact.nodes.iter().map(|n| n.target.clone());
+    let clips = doc.anim_clips.iter().flat_map(|c| &c.actions).flat_map(|a| a.all_targets());
+    let movers: Vec<AnimTarget> = nodes.chain(clips).collect();
+    let moved = |t: &AnimTarget| movers.iter().any(|m| scene.is_ancestor_or_self(m, t));
+    let asked = |t: &AnimTarget| moves.contains(&object_id(t)) || scene.ancestors(t).iter().any(|a| moves.contains(&object_id(a)));
+    targets.iter().map(|t| moved(t) || asked(t)).collect()
+}
+
+fn build<K: GeometryKernel>(
+    doc: &Doc,
+    kernel: &mut K,
+    setup: &geom::physics::PhysicsSetup,
+    keep: &dyn Fn(&AnimTarget) -> bool,
+) -> Result<LiveDoc, ApiError> {
     let usage = |e: String| ApiError::new(Code::Usage, e).with_field("setup");
     setup.validate().map_err(usage)?;
-    let flats = doc.flatten(false);
+    let scene = doc.anim_scene();
+    let mut flats = doc.flatten(false);
+    flats.retain(|f| keep(&flat_target(&scene, f)));
     let opts = PhysicsOptions { density: Some(DEFAULT_DENSITY), ..Default::default() };
-    let (metas, mut bodies, _) = build_bodies(kernel, &doc.anim_scene(), &flats, setup, &opts)?;
+    let (metas, mut bodies, _) = build_bodies(kernel, &scene, &flats, setup, &opts)?;
     for b in &mut bodies {
         b.density.get_or_insert(DEFAULT_DENSITY);
     }
