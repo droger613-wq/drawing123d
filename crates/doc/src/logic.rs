@@ -219,7 +219,7 @@ mod tests {
             });
         }
         let export = |doc: &Doc, clips: &[String], nodes, logic| {
-            doc.scene_export_plan(clips, &|_, _| true, &BakeOpts::default(), Interactive { nodes, logic }).unwrap()
+            doc.scene_export_plan(clips, &|_, _| true, &BakeOpts::default(), Interactive { nodes, logic, physics: false }).unwrap()
         };
         assert!(!doc.has_logic() && doc.logic_setup().is_none());
         assert!(export(&doc, &[], false, true).interact.is_none(), "沒有積木就沒有互動內容");

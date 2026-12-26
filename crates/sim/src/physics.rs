@@ -414,10 +414,7 @@ impl SimWorld {
             .gravity_scale(if wake { 0.0 } else { 1.0 })
             // 等待喚醒期間不睡著，避免接觸偵測漏掉輕碰。
             .can_sleep(!wake)
-            .ccd_enabled(matches!(
-                b.kind,
-                PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit
-            ))
+            .ccd_enabled(matches!(b.kind, PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit))
             .build();
         let handle = self.rb_set.insert(rb);
         let density = body_density(i, b, scale)?;
