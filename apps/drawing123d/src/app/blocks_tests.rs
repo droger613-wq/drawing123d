@@ -223,7 +223,8 @@ fn a_color_is_picked_or_typed_in_place() {
     let undo = u.undo_len();
     let at = u.block_at("colour_picker");
     u.click(at);
-    u.h.get_by_value("#ff0000").click();
+    // 第一個是輸入框，第二個是框裡的文字
+    u.h.get_all_by_value("#ff0000").next().unwrap().click();
     u.steps(2);
     u.event(Event::Key { key: Key::A, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND });
     u.event(Event::Text("0A8".into()));
