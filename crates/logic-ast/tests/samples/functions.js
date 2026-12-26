@@ -1,4 +1,4 @@
-d123.variables({"var1": "分數", "p1": "n"});
+d123.variables({"p1": "n", "var1": "分數"});
 d123.define("factorial", ["p1"], function* (run) {
   run.step("r1");
   if (run.getVar("p1") <= 1) return 1;
