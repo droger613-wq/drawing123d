@@ -2,7 +2,7 @@
 
 use super::layout::Maker;
 use super::{BlocksCtx, BlocksExit};
-use eframe::egui::{self, Align2, Button, Rect, RichText, Ui, Vec2, vec2};
+use eframe::egui::{self, Button, Rect, RichText, Ui, Vec2, vec2};
 use logic_ast::{Block, Stack, Workspace, position};
 use ui_kit::LIGHT_CAD;
 
@@ -91,29 +91,27 @@ impl BlocksCtx<'_> {
             return self.merge(ctx, incoming, true);
         }
         let mut answer = None;
-        egui::Window::new(self.tr("panel.blocks.file_import_title"))
-            .id(egui::Id::unique("blocks_incoming"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .default_width(300.0)
-            .show(ctx, |ui| {
-                ui.set_max_width(320.0);
-                ui.label(RichText::new(&incoming.name).strong());
-                ui.label(&incoming.report);
-                ui.label(RichText::new(self.tr("panel.blocks.file_ask")).color(LIGHT_CAD.muted).size(12.0));
-                ui.horizontal(|ui| {
-                    if ui.button(self.tr("panel.blocks.file_beside")).clicked() {
-                        answer = Some(Some(false));
-                    }
-                    if ui.button(self.tr("panel.blocks.file_replace")).clicked() {
-                        answer = Some(Some(true));
-                    }
-                    if ui.button(self.tr("panel.blocks.file_cancel")).clicked() {
-                        answer = Some(None);
-                    }
-                });
+        let shown = egui::Modal::new(egui::Id::unique("blocks_incoming")).show(ctx, |ui| {
+            ui.set_max_width(320.0);
+            ui.label(RichText::new(self.tr("panel.blocks.file_import_title")).strong().size(14.0));
+            ui.label(&incoming.name);
+            ui.label(&incoming.report);
+            ui.label(RichText::new(self.tr("panel.blocks.file_ask")).color(LIGHT_CAD.muted).size(12.0));
+            ui.horizontal(|ui| {
+                if ui.button(self.tr("panel.blocks.file_beside")).clicked() {
+                    answer = Some(Some(false));
+                }
+                if ui.button(self.tr("panel.blocks.file_replace")).clicked() {
+                    answer = Some(Some(true));
+                }
+                if ui.button(self.tr("panel.blocks.file_cancel")).clicked() {
+                    answer = Some(None);
+                }
             });
+        });
+        if shown.should_close() && answer.is_none() {
+            answer = Some(None);
+        }
         if let Some(answer) = answer {
             self.state.incoming = None;
             if let Some(replace) = answer {
