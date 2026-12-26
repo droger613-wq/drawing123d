@@ -169,59 +169,100 @@ fn repeated(out: &mut String, b: &Block, depth: usize, again: &str) {
 /// 輸入的算式，以及放進別的算式時需不需要括號。
 fn value(b: &Block, name: &str, default: &str) -> (String, bool) {
     let Some(x) = b.input(name).first().filter(|x| !x.disabled()) else { return (default.into(), false) };
-    let side = |name: &str, default: &str| {
-        let (text, compound) = value(x, name, default);
-        if compound { format!("({text})") } else { text }
-    };
-    let pair = |op: &str, default: &str| (format!("{} {op} {}", side("A", default), side("B", default)), true);
-    let v = |name: &str| value(x, name, "0").0;
+    if x.kind.starts_with("math_") {
+        return math(x);
+    }
     match x.kind.as_str() {
-        "math_number" => (x.number("NUM").unwrap_or(0.0).to_string(), false),
         "text" => (field(x, "TEXT"), false),
         "variables_get" => (format!("run.getVar({})", field(x, "VAR")), false),
         "d123_node_value" => (format!("run.nodeValue({}, {})", field(x, "NODE"), field(x, "AXIS")), false),
         "d123_speed" => (format!("run.speed({}, {})", field(x, "OBJ"), field(x, "AXIS")), false),
         "d123_touching" => (format!("run.touching({}, {})", field(x, "OBJ"), field(x, "OTHER")), false),
         "d123_touching_ground" => (format!("run.touching({}, \"\")", field(x, "OBJ")), false),
-        "math_arithmetic" => match x.text("OP") {
-            "MINUS" => pair("-", "0"),
-            "MULTIPLY" => pair("*", "0"),
-            "DIVIDE" => pair("/", "0"),
-            "POWER" => (format!("Math.pow({}, {})", v("A"), v("B")), false),
-            _ => pair("+", "0"),
-        },
-        "math_modulo" => (format!("{} % {}", side("DIVIDEND", "0"), side("DIVISOR", "0")), true),
-        "math_round" => {
-            let how = match x.text("OP") {
-                "ROUNDUP" => "ceil",
-                "ROUNDDOWN" => "floor",
-                _ => "round",
-            };
-            (format!("Math.{how}({})", v("NUM")), false)
+        "d123_min_max" => {
+            let how = if x.text("OP") == "MIN" { "min" } else { "max" };
+            (format!("run.{how}({}, {})", number(x, "A"), number(x, "B")), false)
         }
-        "math_constrain" => (format!("run.constrain({}, {}, {})", v("VALUE"), v("LOW"), v("HIGH")), false),
-        "math_random_int" => (format!("run.randomInt({}, {})", v("FROM"), v("TO")), false),
         "text_join" => {
             let inputs = def(&x.kind).map(|d| inputs_of(x, d)).unwrap_or_default();
             let parts: Vec<String> = inputs.iter().map(|i| value(x, &i.name, "\"\"").0).collect();
             (format!("run.join({})", parts.join(", ")), false)
         }
         "logic_boolean" => ((x.text("BOOL") == "TRUE").to_string(), false),
-        "logic_negate" => (format!("!{}", side("BOOL", "false")), false),
-        "logic_compare" => pair(
-            match x.text("OP") {
+        "logic_negate" => (format!("!{}", side(x, "BOOL", "false")), false),
+        "logic_ternary" => {
+            (format!("{} ? {} : {}", side(x, "IF", "false"), side(x, "THEN", "0"), side(x, "ELSE", "0")), true)
+        }
+        "logic_compare" => {
+            let op = match x.text("OP") {
                 "NEQ" => "!=",
                 "LT" => "<",
                 "LTE" => "<=",
                 "GT" => ">",
                 "GTE" => ">=",
                 _ => "==",
-            },
-            "0",
-        ),
-        "logic_operation" => pair(if x.text("OP") == "OR" { "||" } else { "&&" }, "false"),
+            };
+            pair(x, op, "0")
+        }
+        "logic_operation" => pair(x, if x.text("OP") == "OR" { "||" } else { "&&" }, "false"),
         _ => (format!("run.unsupported({})", quote(&x.id)), false),
     }
+}
+
+/// `math_` 開頭的數值積木。
+fn math(x: &Block) -> (String, bool) {
+    let v = |name: &str| number(x, name);
+    let text = match x.kind.as_str() {
+        "math_number" => x.number("NUM").unwrap_or(0.0).to_string(),
+        "math_arithmetic" => match x.text("OP") {
+            "MINUS" => return pair(x, "-", "0"),
+            "MULTIPLY" => return pair(x, "*", "0"),
+            "DIVIDE" => return pair(x, "/", "0"),
+            "POWER" => format!("Math.pow({}, {})", v("A"), v("B")),
+            _ => return pair(x, "+", "0"),
+        },
+        "math_modulo" => return (format!("{} % {}", side(x, "DIVIDEND", "0"), side(x, "DIVISOR", "0")), true),
+        "math_round" => {
+            let how = match x.text("OP") {
+                "ROUNDUP" => "ceil",
+                "ROUNDDOWN" => "floor",
+                _ => "round",
+            };
+            format!("Math.{how}({})", v("NUM"))
+        }
+        "math_single" | "math_trig" => format!("run.math({}, {})", field(x, "OP"), v("NUM")),
+        "math_atan2" => format!("run.angle({}, {})", v("X"), v("Y")),
+        "math_constant" => match x.text("CONSTANT") {
+            "E" => "Math.E".into(),
+            "GOLDEN_RATIO" => "((1 + Math.sqrt(5)) / 2)".into(),
+            "SQRT2" => "Math.SQRT2".into(),
+            "SQRT1_2" => "Math.SQRT1_2".into(),
+            "INFINITY" => "Infinity".into(),
+            _ => "Math.PI".into(),
+        },
+        "math_number_property" => {
+            format!("run.is({}, {}, {})", field(x, "PROPERTY"), v("NUMBER_TO_CHECK"), v("DIVISOR"))
+        }
+        "math_constrain" => format!("run.constrain({}, {}, {})", v("VALUE"), v("LOW"), v("HIGH")),
+        "math_random_int" => format!("run.randomInt({}, {})", v("FROM"), v("TO")),
+        "math_random_float" => "Math.random()".into(),
+        _ => format!("run.unsupported({})", quote(&x.id)),
+    };
+    (text, false)
+}
+
+fn number(b: &Block, name: &str) -> String {
+    value(b, name, "0").0
+}
+
+/// 放進別的算式裡，需要時加括號。
+fn side(b: &Block, name: &str, default: &str) -> String {
+    let (text, compound) = value(b, name, default);
+    if compound { format!("({text})") } else { text }
+}
+
+fn pair(b: &Block, op: &str, default: &str) -> (String, bool) {
+    (format!("{} {op} {}", side(b, "A", default), side(b, "B", default)), true)
 }
 
 fn field(b: &Block, name: &str) -> String {

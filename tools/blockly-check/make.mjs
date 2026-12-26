@@ -139,6 +139,32 @@ const physics = workspace(
   )),
 );
 
-for (const [name, doc] of Object.entries({ door, all, more, physics })) {
+const v = (b) => ({ block: b });
+const single = (id, OP, NUM) => v(block('math_single', id, { OP }, { NUM }));
+const is = (id, PROPERTY, a, DIVISOR) => v(block('math_number_property', id, { PROPERTY }, { NUMBER_TO_CHECK: a, ...(DIVISOR && { DIVISOR }) }));
+const parts = [
+  single('a1', 'ROOT', n(16, 'n1')),
+  v(block('math_trig', 'a2', { OP: 'SIN' }, { NUM: n(30, 'n2') })),
+  v(block('math_atan2', 'a3', null, { X: n(0, 'n3'), Y: n(2, 'n4') })),
+  v(block('math_arithmetic', 'a4', { OP: 'MULTIPLY' }, { A: v(block('math_constant', 'a5', { CONSTANT: 'PI' })), B: n(2, 'n5') })),
+  is('a6', 'PRIME', n(7, 'n6')),
+  is('a7', 'DIVISIBLE_BY', n(10, 'n7'), n(4, 'n8')),
+  v(block('d123_min_max', 'a8', { OP: 'MAX' }, { A: n(3, 'n9'), B: single('a9', 'NEG', n(-8, 'n10')) })),
+  v(block('math_arithmetic', 'b1', { OP: 'ADD' }, {
+    A: v(block('logic_ternary', 'b2', null, {
+      IF: v(compare('b3', 'LT', v(block('math_random_float', 'b4')), n(2, 'n11'))), THEN: n(5, 'n12'), ELSE: n(6, 'n13'),
+    })),
+    B: n(1, 'n14'),
+  })),
+];
+const glue = parts.flatMap((p, i) => (i ? [text(' ', `t${i}`), p] : [p]));
+const math = workspace(at(0, chain(
+  block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+  block('d123_show_text', 's1', null, { TEXT: v({
+    ...block('text_join', 'j1', null, Object.fromEntries(glue.map((g, i) => [`ADD${i}`, g]))), extraState: { itemCount: glue.length },
+  }) }),
+)));
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }

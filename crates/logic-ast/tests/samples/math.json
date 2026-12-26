@@ -1,0 +1,362 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_show_text",
+      "id": "s1",
+      "inputs": {
+       "TEXT": {
+        "block": {
+         "type": "text_join",
+         "id": "j1",
+         "extraState": {
+          "itemCount": 15
+         },
+         "inputs": {
+          "ADD0": {
+           "block": {
+            "type": "math_single",
+            "id": "a1",
+            "fields": {
+             "OP": "ROOT"
+            },
+            "inputs": {
+             "NUM": {
+              "block": {
+               "type": "math_number",
+               "id": "n1",
+               "fields": {
+                "NUM": 16
+               }
+              }
+             }
+            }
+           }
+          },
+          "ADD1": {
+           "block": {
+            "type": "text",
+            "id": "t1",
+            "fields": {
+             "TEXT": " "
+            }
+           }
+          },
+          "ADD2": {
+           "block": {
+            "type": "math_trig",
+            "id": "a2",
+            "fields": {
+             "OP": "SIN"
+            },
+            "inputs": {
+             "NUM": {
+              "block": {
+               "type": "math_number",
+               "id": "n2",
+               "fields": {
+                "NUM": 30
+               }
+              }
+             }
+            }
+           }
+          },
+          "ADD3": {
+           "block": {
+            "type": "text",
+            "id": "t2",
+            "fields": {
+             "TEXT": " "
+            }
+           }
+          },
+          "ADD4": {
+           "block": {
+            "type": "math_atan2",
+            "id": "a3",
+            "inputs": {
+             "X": {
+              "block": {
+               "type": "math_number",
+               "id": "n3",
+               "fields": {
+                "NUM": 0
+               }
+              }
+             },
+             "Y": {
+              "block": {
+               "type": "math_number",
+               "id": "n4",
+               "fields": {
+                "NUM": 2
+               }
+              }
+             }
+            }
+           }
+          },
+          "ADD5": {
+           "block": {
+            "type": "text",
+            "id": "t3",
+            "fields": {
+             "TEXT": " "
+            }
+           }
+          },
+          "ADD6": {
+           "block": {
+            "type": "math_arithmetic",
+            "id": "a4",
+            "fields": {
+             "OP": "MULTIPLY"
+            },
+            "inputs": {
+             "A": {
+              "block": {
+               "type": "math_constant",
+               "id": "a5",
+               "fields": {
+                "CONSTANT": "PI"
+               }
+              }
+             },
+             "B": {
+              "block": {
+               "type": "math_number",
+               "id": "n5",
+               "fields": {
+                "NUM": 2
+               }
+              }
+             }
+            }
+           }
+          },
+          "ADD7": {
+           "block": {
+            "type": "text",
+            "id": "t4",
+            "fields": {
+             "TEXT": " "
+            }
+           }
+          },
+          "ADD8": {
+           "block": {
+            "type": "math_number_property",
+            "id": "a6",
+            "extraState": "<mutation divisor_input=\"false\"></mutation>",
+            "fields": {
+             "PROPERTY": "PRIME"
+            },
+            "inputs": {
+             "NUMBER_TO_CHECK": {
+              "block": {
+               "type": "math_number",
+               "id": "n6",
+               "fields": {
+                "NUM": 7
+               }
+              }
+             }
+            }
+           }
+          },
+          "ADD9": {
+           "block": {
+            "type": "text",
+            "id": "t5",
+            "fields": {
+             "TEXT": " "
+            }
+           }
+          },
+          "ADD10": {
+           "block": {
+            "type": "math_number_property",
+            "id": "a7",
+            "extraState": "<mutation divisor_input=\"true\"></mutation>",
+            "fields": {
+             "PROPERTY": "DIVISIBLE_BY"
+            },
+            "inputs": {
+             "NUMBER_TO_CHECK": {
+              "block": {
+               "type": "math_number",
+               "id": "n7",
+               "fields": {
+                "NUM": 10
+               }
+              }
+             },
+             "DIVISOR": {
+              "block": {
+               "type": "math_number",
+               "id": "n8",
+               "fields": {
+                "NUM": 4
+               }
+              }
+             }
+            }
+           }
+          },
+          "ADD11": {
+           "block": {
+            "type": "text",
+            "id": "t6",
+            "fields": {
+             "TEXT": " "
+            }
+           }
+          },
+          "ADD12": {
+           "block": {
+            "type": "d123_min_max",
+            "id": "a8",
+            "fields": {
+             "OP": "MAX"
+            },
+            "inputs": {
+             "A": {
+              "block": {
+               "type": "math_number",
+               "id": "n9",
+               "fields": {
+                "NUM": 3
+               }
+              }
+             },
+             "B": {
+              "block": {
+               "type": "math_single",
+               "id": "a9",
+               "fields": {
+                "OP": "NEG"
+               },
+               "inputs": {
+                "NUM": {
+                 "block": {
+                  "type": "math_number",
+                  "id": "n10",
+                  "fields": {
+                   "NUM": -8
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           }
+          },
+          "ADD13": {
+           "block": {
+            "type": "text",
+            "id": "t7",
+            "fields": {
+             "TEXT": " "
+            }
+           }
+          },
+          "ADD14": {
+           "block": {
+            "type": "math_arithmetic",
+            "id": "b1",
+            "fields": {
+             "OP": "ADD"
+            },
+            "inputs": {
+             "A": {
+              "block": {
+               "type": "logic_ternary",
+               "id": "b2",
+               "inputs": {
+                "IF": {
+                 "block": {
+                  "type": "logic_compare",
+                  "id": "b3",
+                  "fields": {
+                   "OP": "LT"
+                  },
+                  "inputs": {
+                   "A": {
+                    "block": {
+                     "type": "math_random_float",
+                     "id": "b4"
+                    }
+                   },
+                   "B": {
+                    "block": {
+                     "type": "math_number",
+                     "id": "n11",
+                     "fields": {
+                      "NUM": 2
+                     }
+                    }
+                   }
+                  }
+                 }
+                },
+                "THEN": {
+                 "block": {
+                  "type": "math_number",
+                  "id": "n12",
+                  "fields": {
+                   "NUM": 5
+                  }
+                 }
+                },
+                "ELSE": {
+                 "block": {
+                  "type": "math_number",
+                  "id": "n13",
+                  "fields": {
+                   "NUM": 6
+                  }
+                 }
+                }
+               }
+              }
+             },
+             "B": {
+              "block": {
+               "type": "math_number",
+               "id": "n14",
+               "fields": {
+                "NUM": 1
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}

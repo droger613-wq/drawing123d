@@ -82,6 +82,9 @@ impl Words<'_> {
                 text += self.i18n.t("panel.blocks.msg.else");
             }
         }
+        if inputs.iter().any(|i| i.name == "DIVISOR") && b.kind == "math_number_property" {
+            text += " {DIVISOR}";
+        }
         if b.kind == "text_join" {
             inputs.iter().for_each(|i| text += &format!(" {{{}}}", i.name));
         }

@@ -277,7 +277,9 @@ Setting a node never moves the model.
   by `d123_node_to` (`NODE`, `AXIS`: `tx`..`rz`, inputs `VALUE`, `SECS`).
   `OBJ` is an object id (`assembly/instance` for parts of an assembly),
   `NODE` a node id. Blocks with problems are saved too: check
-  `info` → `interact_logic.issues`. They can be arranged and saved, not run yet.
+  `info` → `interact_logic.issues`. The desktop and web apps
+  run them with "Try it", and `export --include logic` puts them in the HTML.
+  Angles in `math_trig` and `math_atan2` are degrees.
 - `export <file> --out a.html` includes the nodes: the viewer lets people
   drag the objects by mouse or touch, with the same limits and attachments.
   `--include interact` leaves the animation out, `--include animation`
