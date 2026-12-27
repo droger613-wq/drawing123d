@@ -27,6 +27,14 @@ pub struct CameraShot {
     pub fov: f64,
 }
 
+impl CameraShot {
+    /// 檢視器用的位置與視角（公尺、Y 朝上）。
+    pub fn viewer(&self) -> Value {
+        let at = |p: Vec3| [p[0], p[2], -p[1]].map(|v| v * MM_TO_M);
+        json!({ "pos": at(self.pos), "target": at(self.target), "fov": self.fov })
+    }
+}
+
 /// 整份文件的鏡頭設定。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CameraSetup {
@@ -82,10 +90,67 @@ impl CameraSetup {
         if self.is_empty() {
             return None;
         }
-        let at = |p: Vec3| [p[0], p[2], -p[1]].map(|v| v * MM_TO_M);
-        let start = self.start_shot().map(|s| json!({ "pos": at(s.pos), "target": at(s.target), "fov": s.fov }));
+        let start = self.start_shot().map(CameraShot::viewer);
         Some(json!({ "start": start, "lockTurn": self.lock_turn, "lockZoom": self.lock_zoom }))
     }
+}
+
+/// 移動中的一個瞬間。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraPose {
+    pub pos: Vec3,
+    pub target: Vec3,
+    /// 正中央正方形的視角（度）。
+    pub fov: f64,
+}
+
+/// 一段鏡頭移動；頭尾放慢。和 `tools/glb-viewer/src/camera.js` 算法相同。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraMove {
+    pub from: CameraPose,
+    pub to: CameraPose,
+    /// 繞著看的位置轉過去，換到背面時才不會穿過模型。
+    pub orbit: bool,
+    pub secs: f64,
+    pub elapsed: f64,
+}
+
+impl CameraMove {
+    pub fn done(&self) -> bool {
+        self.elapsed >= self.secs - 1e-6
+    }
+
+    pub fn now(&self) -> CameraPose {
+        if self.done() {
+            return self.to;
+        }
+        let k = (self.elapsed / self.secs).clamp(0.0, 1.0);
+        let k = k * k * (3.0 - 2.0 * k);
+        let mix = |a: f64, b: f64| a + (b - a) * k;
+        let target: Vec3 = std::array::from_fn(|i| mix(self.from.target[i], self.to.target[i]));
+        let pos = match self.orbit {
+            true => {
+                let ((r0, az0, el0), (r1, az1, el1)) = (around(&self.from), around(&self.to));
+                // 正上方沒有方位角，用另一頭的
+                let (az0, az1) = (az0.or(az1).unwrap_or(0.0), az1.or(az0).unwrap_or(0.0));
+                let turn = std::f64::consts::TAU;
+                let az = az0 + (az1 - az0 - turn * ((az1 - az0) / turn).round()) * k;
+                let (r, el) = (mix(r0, r1), mix(el0, el1));
+                [target[0] + r * el.cos() * az.cos(), target[1] + r * el.cos() * az.sin(), target[2] + r * el.sin()]
+            }
+            false => std::array::from_fn(|i| mix(self.from.pos[i], self.to.pos[i])),
+        };
+        CameraPose { pos, target, fov: mix(self.from.fov, self.to.fov) }
+    }
+}
+
+/// 鏡頭相對看著位置的（距離, 方位角, 仰角）；Z 朝上。
+fn around(p: &CameraPose) -> (f64, Option<f64>, f64) {
+    let d: Vec3 = std::array::from_fn(|i| p.pos[i] - p.target[i]);
+    let flat = d[0].hypot(d[1]);
+    let r = flat.hypot(d[2]);
+    let az = (flat > r * 1e-6).then(|| d[1].atan2(d[0]));
+    (r, az, d[2].atan2(flat))
 }
 
 /// 正方形視角 `fov` 在寬高比 `aspect` 的畫面上，上下的視角（度）。
@@ -139,6 +204,26 @@ mod tests {
         assert!(change(&|c| c.shots[0].target = c.shots[0].pos).is_err());
         assert!(change(&|c| c.shots[0].pos[0] = f64::NAN).is_err());
         assert!(change(&|c| c.shots[0].fov = 0.0).is_err());
+    }
+
+    #[test]
+    fn a_move_swings_around_what_it_looks_at() {
+        let pose = |pos, fov| CameraPose { pos, target: [0.0; 3], fov };
+        let mut m = CameraMove {
+            from: pose([10.0, 0.0, 0.0], 30.0),
+            to: pose([0.0, 20.0, 0.0], 40.0),
+            orbit: true,
+            secs: 2.0,
+            elapsed: 1.0,
+        };
+        // 和 tools/glb-viewer/test/camera.mjs 相同的數字
+        let half = m.now();
+        assert!(half.pos.iter().zip([10.606602, 10.606602, 0.0]).all(|(a, b)| (a - b).abs() < 1e-5), "{half:?}");
+        assert_eq!(half.fov, 35.0);
+        m.orbit = false;
+        assert_eq!(m.now().pos, [5.0, 10.0, 0.0]);
+        m.elapsed = 2.0;
+        assert!(m.done() && m.now() == m.to);
     }
 
     #[test]

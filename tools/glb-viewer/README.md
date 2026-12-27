@@ -22,7 +22,7 @@ npm run build
 
 ## 驗證
 
-互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。`node test/logic.mjs` 與 `logic-run` 的測試同樣共用 `crates/logic-run/tests/cases.json`。`node test/camera.mjs` 檢查開場鏡頭與鎖定，視角換算的數字和 `geom` 的測試相同。`node test/physics.mjs` 檢查即時物理，情境對應桌面版的測試，並確認打包好的引擎載得起來。
+互動節點的計算要和 Rust 版一致：`node test/interact.mjs` 與 `geom` 的測試讀同一份 `test/interact-cases.json`。算法有意改動時加 `--write` 重寫案例，再跑 Rust 測試。`node test/logic.mjs` 與 `logic-run` 的測試同樣共用 `crates/logic-run/tests/cases.json`。`node test/camera.mjs` 檢查開場鏡頭、鎖定與積木移動鏡頭，視角換算的數字和 `geom` 的測試相同。`node test/physics.mjs` 檢查即時物理，情境對應桌面版的測試，並確認打包好的引擎載得起來。
 
 `test/check.mjs` 用 Node 加 three.js 載入 GLB，比對各段在指定時間的世界姿態：
 

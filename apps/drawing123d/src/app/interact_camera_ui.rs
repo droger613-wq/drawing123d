@@ -6,13 +6,22 @@ use super::state::App;
 use crate::anim_export_ui::ExportFocus;
 use crate::interact::camera_panel::{Playing, ShotsCtx, ShotsExit};
 use eframe::egui::{self, Align2, Color32, Key, Stroke, vec2};
-use geom::interact::{CameraShot, FOV_RANGE, shown_fov, square_fov};
+use geom::interact::{CameraMove, CameraPose, CameraShot, FOV_RANGE, shown_fov, square_fov};
 use glam::Vec3;
+use logic_run::CameraOrder;
 use session::Command;
 use viewport::{Camera, CameraAnim, CameraLock};
 use viewport_egui::NavMode;
 
 const LOOK_SECS: f64 = 0.4;
+/// 一次拉近拉遠的範圍，和 `tools/glb-viewer/src/camera.js` 相同。
+const ZOOM: std::ops::RangeInclusive<f64> = 0.1..=10.0;
+/// 鏡頭和看著的位置至少離這麼遠（mm）。
+const NEAREST: f64 = 0.01;
+
+fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
+}
 
 fn to_vec(p: [f64; 3]) -> Vec3 {
     Vec3::from_array(p.map(|v| v as f32))
@@ -69,13 +78,17 @@ impl App {
     }
 
     fn shots_begin(&mut self, blocks: bool) {
-        let setup = &self.session.doc.interact.camera;
-        if setup.is_empty() {
-            return;
+        if !self.session.doc.interact.camera.is_empty() {
+            self.shots_open(blocks);
         }
+    }
+
+    /// 記下原來的視角，換上開場鏡頭與限制。
+    fn shots_open(&mut self, blocks: bool) {
+        let setup = &self.session.doc.interact.camera;
         let start = setup.start_shot();
         self.shots.playing =
-            Some(Playing { saved: self.camera.clone(), fov: start.map(|s| s.fov), rev: self.doc_rev, blocks });
+            Some(Playing { saved: self.camera.clone(), fov: start.map(|s| s.fov), rev: self.doc_rev, blocks, moving: None });
         self.camera.anim = None;
         if let Some(s) = start {
             (self.camera.pos, self.camera.target) = (to_vec(s.pos), to_vec(s.target));
@@ -83,7 +96,7 @@ impl App {
         self.camera.lock = CameraLock { turn: setup.lock_turn, zoom: setup.lock_zoom };
     }
 
-    fn shots_end(&mut self) {
+    pub(super) fn shots_end(&mut self) {
         let Some(p) = self.shots.playing.take() else { return };
         if p.rev == self.doc_rev {
             self.camera = p.saved;
@@ -112,6 +125,87 @@ impl App {
         if let Some(fov) = fov {
             self.camera.fov_deg = shown_fov(fov, f64::from(self.last_vp_aspect)) as f32;
         }
+    }
+
+    // ---------- 積木移動鏡頭 ----------
+
+    /// 試玩的每一幀：走完進行中的移動，再做積木新交代的事。
+    pub(super) fn shots_orders(&mut self, orders: &[CameraOrder], dt: f64) {
+        self.shots_advance(dt);
+        if orders.is_empty() {
+            return;
+        }
+        // 文件沒有鏡頭設定時，積木第一次動鏡頭才接手
+        if !self.shots.playing.as_ref().is_some_and(|p| p.blocks) {
+            self.shots_end();
+            self.shots_open(true);
+        }
+        for order in orders {
+            self.shots_order(order);
+        }
+        self.shots_fov();
+    }
+
+    fn shots_order(&mut self, order: &CameraOrder) {
+        match order {
+            CameraOrder::Shot { shot, secs, late } => {
+                let Some(s) = self.session.doc.interact.camera.shot(shot) else { return };
+                let to = CameraPose { pos: s.pos, target: s.target, fov: s.fov };
+                self.shots_go(to, true, *secs, *late);
+            }
+            CameraOrder::Look { object, secs, late } => {
+                let scene = self.interact_scene();
+                let Some(target) = scene.nodes.keys().find(|t| doc::logic_object(t) == *object) else { return };
+                let at = from_vec(self.interact_center(&scene, target));
+                let from = self.shots_pose();
+                if apart(from.pos, at) > NEAREST {
+                    self.shots_go(CameraPose { target: at, ..from }, false, *secs, *late);
+                }
+            }
+            CameraOrder::Zoom { times, secs, late } => {
+                let from = self.shots_pose();
+                let times = times.clamp(*ZOOM.start(), *ZOOM.end());
+                let pos = std::array::from_fn(|i| from.target[i] + (from.pos[i] - from.target[i]) / times);
+                if apart(pos, from.target) > NEAREST {
+                    self.shots_go(CameraPose { pos, ..from }, false, *secs, *late);
+                }
+            }
+            CameraOrder::Player { what, on } => {
+                let lock = &mut self.camera.lock;
+                match what.as_str() {
+                    "turn" => lock.turn = !on,
+                    "zoom" => lock.zoom = !on,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn shots_pose(&self) -> CameraPose {
+        let fov = self.shots.playing.as_ref().and_then(|p| p.fov);
+        let fov = fov.unwrap_or_else(|| square_fov(f64::from(self.camera.fov_deg), f64::from(self.last_vp_aspect)));
+        CameraPose { pos: from_vec(self.camera.pos), target: from_vec(self.camera.target), fov }
+    }
+
+    /// 開始一段移動；`late` 是已經過了多久，才會和積木同時做完。
+    fn shots_go(&mut self, to: CameraPose, orbit: bool, secs: f64, late: f64) {
+        let from = self.shots_pose();
+        let Some(p) = &mut self.shots.playing else { return };
+        p.moving = Some(CameraMove { from, to, orbit, secs, elapsed: late });
+        self.camera.anim = None;
+        self.shots_advance(0.0);
+    }
+
+    fn shots_advance(&mut self, dt: f64) {
+        let Some(p) = &mut self.shots.playing else { return };
+        let Some(m) = &mut p.moving else { return };
+        m.elapsed += dt;
+        let now = m.now();
+        if m.done() {
+            p.moving = None;
+        }
+        p.fov = Some(now.fov);
+        (self.camera.pos, self.camera.target) = (to_vec(now.pos), to_vec(now.target));
     }
 
     /// Esc 結束試看。

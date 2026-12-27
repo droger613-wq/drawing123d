@@ -40,6 +40,11 @@ pub(super) fn make(ws: &mut Workspace, kind: &str, hints: &Hints) -> Option<Bloc
                     b.set_text(&f.name, id);
                 }
             }
+            FieldKind::Shot => {
+                if let Some((id, _)) = hints.look.shots().first() {
+                    b.set_text(&f.name, id);
+                }
+            }
             FieldKind::Variable => {
                 let id = match ws.variables.first() {
                     Some(v) => v.id.clone(),

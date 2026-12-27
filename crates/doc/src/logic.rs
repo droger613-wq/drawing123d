@@ -54,6 +54,7 @@ impl Doc {
                 .collect(),
             paths: nodes.iter().filter(on_path).map(|n| n.id.clone()).collect(),
             clips: self.anim_clips.iter().map(|c| c.id.clone()).collect(),
+            shots: self.interact.camera.shots.iter().map(|s| s.id.clone()).collect(),
         }
     }
 
@@ -75,6 +76,13 @@ impl Doc {
         let mut out = json!({ "code": logic_ast::generate(&ws), "nodes": nodes, "clips": clips });
         if let Some(physics) = physics_setup(&ws) {
             out["physics"] = physics;
+        }
+        // 只帶積木用到的鏡頭；沒勾「鏡頭」匯出時也移得過去
+        let used = self.logic_uses(&FieldKind::Shot);
+        let shots = used.iter().filter_map(|id| self.interact.camera.shot(id));
+        let shots: Map<String, Value> = shots.map(|s| (s.id.clone(), s.viewer())).collect();
+        if !shots.is_empty() {
+            out["shots"] = shots.into();
         }
         Some(out)
     }

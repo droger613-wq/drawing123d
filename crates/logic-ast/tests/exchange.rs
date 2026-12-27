@@ -24,6 +24,7 @@ fn old_xml_files_hold_the_same_blocks() {
         (include_str!("samples/lists.xml"), include_str!("samples/lists.json")),
         (include_str!("samples/texts.xml"), include_str!("samples/texts.json")),
         (include_str!("samples/colors.xml"), include_str!("samples/colors.json")),
+        (include_str!("samples/camera.xml"), include_str!("samples/camera.json")),
         (include_str!("samples/legacy.xml"), include_str!("samples/legacy.json")),
     ];
     // 變數的先後不影響內容
@@ -101,7 +102,7 @@ fn a_program_without_events_gets_a_start() {
 
 fn names(objects: &[(&str, &str)], nodes: &[(&str, &str)]) -> Names {
     let list = |l: &[(&str, &str)]| l.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect();
-    Names { objects: list(objects), nodes: list(nodes), clips: BTreeMap::new() }
+    Names { objects: list(objects), nodes: list(nodes), ..Default::default() }
 }
 
 #[test]

@@ -3,7 +3,7 @@
 use super::WIDTH;
 use doc::Doc;
 use eframe::egui::{self, Align2, Button, RichText, Ui, vec2};
-use geom::interact::{CameraSetup, CameraShot};
+use geom::interact::{CameraMove, CameraSetup, CameraShot};
 use i18n::I18n;
 use ui_kit::LIGHT_CAD;
 use viewport::Camera;
@@ -19,6 +19,8 @@ pub(crate) struct Playing {
     pub(crate) rev: u64,
     /// 由積木試玩帶起的；否則是鏡頭面板的試看。
     pub(crate) blocks: bool,
+    /// 積木正在移動鏡頭。
+    pub(crate) moving: Option<CameraMove>,
 }
 
 #[derive(Default)]

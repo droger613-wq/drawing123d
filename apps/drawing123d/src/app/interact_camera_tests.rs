@@ -153,6 +153,39 @@ fn trying_out_blocks_starts_at_the_opening_view() {
 }
 
 #[test]
+fn blocks_move_the_camera_and_hold_the_player() {
+    let mut u = Ui::new(PC);
+    let apart = |u: &Ui| (u.app().camera.pos - u.app().camera.target).length();
+    let (before, far) = (u.pos(), apart(&u));
+    // 沒有任何鏡頭設定的專案也能用
+    let num = |n: f64| format!(r#"{{"block":{{"type":"math_number","id":"n{n}","fields":{{"NUM":{n}}}}}}}"#);
+    let workspace = format!(
+        r#"{{"blocks":{{"blocks":[{{"type":"d123_on_start","id":"e","fields":{{"AGAIN":"ignore"}},"next":{{"block":
+        {{"type":"d123_camera_player","id":"p","fields":{{"ALLOW":"off","WHAT":"turn"}},"next":{{"block":
+        {{"type":"d123_camera_zoom","id":"z","inputs":{{"SCALE":{},"SECS":{}}}}}}}}}}}}}]}}}}"#,
+        num(2.0),
+        num(0.5)
+    );
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+    u.act(Act::InteractBlocks);
+    u.h.state_mut().play_start();
+    for _ in 0..300 {
+        if (apart(&u) - far / 2.0).abs() < 0.01 {
+            break;
+        }
+        u.steps(1);
+    }
+    assert!((apart(&u) - far / 2.0).abs() < 0.01, "拉近兩倍：{} → {}", far, apart(&u));
+    let held = u.pos();
+    u.drag();
+    assert_eq!(u.pos(), held, "積木關掉了轉動");
+    u.h.state_mut().interact_stop();
+    u.steps(2);
+    assert_eq!(u.pos(), before, "停止後回到原來的畫面");
+    assert!(!u.app().camera.lock.turn);
+}
+
+#[test]
 fn a_phone_sees_the_same_middle_as_a_wide_screen() {
     let mut u = Ui::new(vec2(390.0, 844.0));
     u.press("把目前畫面存成鏡頭");

@@ -34,6 +34,7 @@ fn refs() -> References {
         nodes: [("m_1".to_owned(), set(&["rz"])), ("m_2".to_owned(), set(&["tx"]))].into(),
         paths: set(&["m_2"]),
         clips: set(&["clip_1"]),
+        ..Default::default()
     }
 }
 

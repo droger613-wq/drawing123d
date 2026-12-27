@@ -1,12 +1,14 @@
 // 執行匯出檔裡的互動積木：每一幀推進執行程式，再把結果套到模型上。
 // 執行程式與桌面版是同一份（crates/logic-run/assets/runtime.js）。
-import { Matrix4, PropertyBinding } from 'three';
+import { Box3, Matrix4, PropertyBinding, Vector3 } from 'three';
 import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
 import { fromGltf } from './drag.js';
 
 export class LogicPlayer {
-  constructor({ setup, gltf, drag, physics, onText, onAsk, onError }) {
+  constructor({ setup, gltf, drag, physics, camera, onText, onAsk, onError }) {
     this.setup = setup;
+    /// 移動鏡頭：`run(orders, dt, scene)` 與 `reset()`
+    this.camera = camera;
     this.drag = drag;
     /// 即時物理；檔案沒有物理時是 null
     this.physics = physics;
@@ -43,12 +45,14 @@ export class LogicPlayer {
     this.seen = '';
     this.drag.values = this.drag.linkage.home();
     this.physics?.reset();
+    this.camera.reset();
     this.refresh({ show: [], color: [], drag: [] });
   }
 
   /// 停止並還原物件的樣子；姿態由呼叫端還原。
   stop() {
     this.runtime = null;
+    this.camera.reset();
     this.drag.linkage.fixed.clear();
     if (this.seen) this.refresh({ show: [], color: [], drag: [] });
     this.onText('');
@@ -96,9 +100,25 @@ export class LogicPlayer {
     this.refresh(out);
     this.events.push(...this.physicsStep(dt, out.physics));
     drag.apply();
+    this.camera.run(out.camera, dt, this.scene());
     this.onText(out.text);
     this.onAsk(out.ask);
     if (out.errors.length) this.onError(out.errors[0].message);
+  }
+
+  /// 鏡頭要問的：存下的視角，以及物件現在的中心。
+  scene() {
+    return {
+      shot: (id) => this.setup.logic.shots?.[id],
+      center: (object) => {
+        const box = new Box3();
+        for (const mesh of this.drag.meshes) {
+          const own = this.drag.objectOf.get(mesh);
+          if (own !== undefined && this.chains[own].includes(object)) box.expandByObject(mesh);
+        }
+        return box.isEmpty() ? null : box.getCenter(new Vector3()).toArray();
+      },
+    };
   }
 
   /// 推進物理；碰到的東西下一幀交給積木。

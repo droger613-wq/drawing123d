@@ -16,6 +16,7 @@ pub struct References {
     /// 沿路徑移動的節點。
     pub paths: BTreeSet<String>,
     pub clips: BTreeSet<String>,
+    pub shots: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -202,6 +203,7 @@ impl Checker<'_> {
                 FieldKind::Color(_) => (!is_color(text)).then_some(IssueKind::BadValue),
                 FieldKind::Object => (!self.refs.objects.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Clip => (!self.refs.clips.contains(text)).then_some(IssueKind::Missing),
+                FieldKind::Shot => (!self.refs.shots.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Path => (!self.refs.paths.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Variable => (!self.variables.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Node => match self.refs.nodes.get(text) {

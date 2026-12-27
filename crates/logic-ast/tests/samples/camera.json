@@ -1,0 +1,108 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_camera_player",
+      "id": "s1",
+      "fields": {
+       "ALLOW": "off",
+       "WHAT": "turn"
+      },
+      "next": {
+       "block": {
+        "type": "d123_camera_to",
+        "id": "s2",
+        "fields": {
+         "SHOT": "cam_door"
+        },
+        "inputs": {
+         "SECS": {
+          "block": {
+           "type": "math_number",
+           "id": "n1",
+           "fields": {
+            "NUM": 2
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "d123_camera_look",
+          "id": "s3",
+          "fields": {
+           "OBJ": "s_lamp"
+          },
+          "inputs": {
+           "SECS": {
+            "block": {
+             "type": "math_number",
+             "id": "n2",
+             "fields": {
+              "NUM": 1
+             }
+            }
+           }
+          },
+          "next": {
+           "block": {
+            "type": "d123_camera_zoom",
+            "id": "s4",
+            "inputs": {
+             "SCALE": {
+              "block": {
+               "type": "math_number",
+               "id": "n3",
+               "fields": {
+                "NUM": 2
+               }
+              }
+             },
+             "SECS": {
+              "block": {
+               "type": "math_number",
+               "id": "n4",
+               "fields": {
+                "NUM": 0.5
+               }
+              }
+             }
+            },
+            "next": {
+             "block": {
+              "type": "d123_camera_player",
+              "id": "s5",
+              "fields": {
+               "ALLOW": "on",
+               "WHAT": "turn"
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}
