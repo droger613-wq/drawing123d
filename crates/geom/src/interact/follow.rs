@@ -18,6 +18,8 @@ const SPIN: f64 = 2.0;
 const LAG: f64 = 0.15;
 /// 每秒移動不到鏡頭距離的這個比例就算停著。
 const STILL: f64 = 0.03;
+/// 2D 時仰角小於這個（弧度，約 15 度）算從旁邊看。
+const LEVEL: f64 = 0.26;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FollowSide {
@@ -40,13 +42,14 @@ impl FollowSide {
         }
     }
 
-    /// 開始時換到的仰角。
-    fn pitch(self) -> Option<f64> {
+    /// 開始時換到的仰角；2D 的側面是平視。
+    fn pitch(self, flat: bool) -> Option<f64> {
         let degrees: f64 = match self {
             Self::Behind => 25.0,
+            Self::Side if flat => 0.0,
             Self::Side => 10.0,
             // 正上方沒有方位角，差一點點
-            Self::Top => 89.0,
+            Self::Top => 89.5,
             Self::Keep => return None,
         };
         Some(degrees.to_radians())
@@ -106,7 +109,7 @@ impl Follow {
         let away: Vec3 = std::array::from_fn(|i| center[i] - now.target[i]);
         if std::mem::take(&mut self.fresh) {
             let ease = |from, to| Some(Ease { from, to, secs: START, elapsed: 0.0 });
-            self.pitch = self.side.pitch().and_then(|to| ease(pitch, to));
+            self.pitch = self.side.pitch(now.flat).and_then(|to| ease(pitch, to));
             self.gap = ease(length(away), 0.0);
         }
         let r = Ease::step(&mut self.dist, dt).unwrap_or(r);
@@ -126,7 +129,7 @@ impl Follow {
         let target: Vec3 = std::array::from_fn(|i| center[i] - away[i] * rest);
         let flat = r * pitch.cos();
         let pos = [target[0] + flat * az.cos(), target[1] + flat * az.sin(), target[2] + r * pitch.sin()];
-        CameraPose { pos, target, fov: now.fov }
+        CameraPose { pos, target, ..*now }
     }
 
     /// 物件往 `heading` 走時，方位角還差多少。
@@ -144,10 +147,13 @@ impl Follow {
 }
 
 /// 搖桿的 (右, 上) 換成世界的 (X, Y)：往上推就是往畫面深處走。
+/// 2D 從旁邊看時看不出深度，只留左右。
 pub fn stick_on_ground(now: &CameraPose, stick: [f64; 2]) -> [f64; 2] {
-    let az = around(now).1.unwrap_or(-FRAC_PI_2);
+    let (_, az, pitch) = around(now);
+    let az = az.unwrap_or(-FRAC_PI_2);
+    let up = if now.flat && pitch.abs() < LEVEL { 0.0 } else { stick[1] };
     let (sin, cos) = az.sin_cos();
-    [-sin * stick[0] - cos * stick[1], cos * stick[0] - sin * stick[1]]
+    [-sin * stick[0] - cos * up, cos * stick[0] - sin * up]
 }
 
 fn length(v: Vec3) -> f64 {
@@ -165,6 +171,8 @@ mod tests {
     #[derive(Deserialize)]
     struct Case {
         side: String,
+        #[serde(default)]
+        flat: bool,
         pos: Vec3,
         target: Vec3,
         steps: Vec<Step>,
@@ -183,10 +191,10 @@ mod tests {
     #[test]
     fn following_matches_the_html_viewer() {
         let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
-        assert_eq!(cases.len(), 4);
+        assert_eq!(cases.len(), 6);
         for c in cases {
             let mut follow = Follow::new(FollowSide::parse(&c.side));
-            let mut now = CameraPose { pos: c.pos, target: c.target, fov: 35.0 };
+            let mut now = CameraPose { pos: c.pos, target: c.target, fov: 35.0, flat: c.flat };
             for (i, s) in c.steps.iter().enumerate() {
                 if let Some([times, secs]) = s.zoom {
                     follow.zoom(&now, times, secs, 0.0);

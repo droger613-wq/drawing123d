@@ -1,6 +1,6 @@
 // 鏡頭：視角換算和 Rust 的 `geom::interact::camera` 相同，鎖定時控制真的關掉。
 import assert from 'node:assert/strict';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three';
 import { CameraView, blend, helpText, shownFov } from '../src/camera.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} ≠ ${b}`);
@@ -55,6 +55,32 @@ assert.ok(moved.controls.enableRotate);
 moved.view.run([{ do: 'shot', shot: '刪掉了', secs: 0, late: 0 }], 0, scene);
 assert.ok(moved.view.restart(() => assert.fail('有開場鏡頭不用對準')));
 assert.deepEqual([moved.camera.position.toArray(), moved.controls.enableRotate, moved.view.fov], [start.pos, false, 35]);
+// 2D：遠近一樣大，在看著的位置和立體時同大；鏡頭後面也看得到，點哪裡就直直射進去
+const side = { pos: [0, 0, 2], target: [0, 0, 0], fov: 40 };
+const solid = make({ start: side });
+const flat = make({ start: { ...side, flat: true } });
+for (const v of [solid, flat]) {
+  v.view.open();
+  v.camera.lookAt(0, 0, 0);
+  v.camera.updateMatrixWorld();
+  v.view.project(3);
+}
+const at = (v, z) => new Vector3(0.3, 0.2, z).project(v.camera);
+near(at(flat, 0).x, at(solid, 0).x);
+for (const z of [-4, 4]) {
+  near(at(flat, z).x, at(flat, 0).x);
+  assert.ok(Math.abs(at(flat, z).z) < 1);
+}
+const caster = new Raycaster();
+const { x, y } = at(flat, 0);
+flat.view.aim(new Vector2(x, y), caster, 3);
+near(caster.ray.origin.x, 0.3);
+near(caster.ray.origin.y, 0.2);
+near(caster.ray.direction.z, -1);
+assert.ok(caster.ray.origin.z > 4);
+flat.view.run([{ do: 'shot', shot: 'a', secs: 0, late: 0 }], 0, { shot: () => to });
+assert.ok(!flat.view.flat && flat.camera.projectionMatrix.elements[15] === 0, '換回立體');
+
 // 跟隨：物件移動時鏡頭跟著走，移到別的鏡頭就不再跟；搖桿往上推是往畫面深處
 const chase = make(null);
 chase.camera.position.set(0, 1, 3);

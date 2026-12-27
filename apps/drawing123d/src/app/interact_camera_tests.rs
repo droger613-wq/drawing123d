@@ -263,3 +263,32 @@ fn blocks_follow_an_object_and_show_the_stick() {
     u.steps(2);
     assert_eq!(u.pos(), before, "停止後回到原來的畫面");
 }
+
+#[test]
+fn a_2d_view_is_saved_and_only_used_where_chosen() {
+    let mut u = Ui::new(PC);
+    u.press("把目前畫面存成鏡頭");
+    u.press("2D（遠近一樣大）");
+    assert!(u.app().camera.flat);
+    u.press("把目前畫面存成鏡頭");
+    let flat = |u: &Ui| u.app().doc().interact.camera.shots.iter().map(|s| s.flat).collect::<Vec<_>>();
+    assert_eq!(flat(&u), [false, true]);
+    u.press("鏡頭 1");
+    u.settle();
+    assert!(!u.app().camera.flat, "看立體的鏡頭就換回立體");
+    u.press("鏡頭 2");
+    u.settle();
+    assert!(u.app().camera.flat);
+    u.press("設為開場");
+    u.press("鏡頭 1");
+    u.settle();
+    u.press("試看");
+    assert!(u.app().camera.flat, "開場是 2D");
+    u.press("結束試看");
+    assert!(!u.app().camera.flat);
+    u.press("鏡頭 2");
+    u.settle();
+    u.h.state_mut().shots_close();
+    u.steps(2);
+    assert!(!u.app().camera.flat, "關掉面板後照平常的立體畫面");
+}

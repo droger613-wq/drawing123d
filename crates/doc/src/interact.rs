@@ -193,10 +193,16 @@ mod tests {
     #[test]
     fn cameras_are_saved_as_version_15_and_bad_ones_are_refused() {
         let mut doc = Doc::default();
-        let shot = |fov| CameraShot { id: "cam_1".into(), name: "開場".into(), pos: [0.0, -300.0, 80.0], target: [0.0; 3], fov };
+        let shot = |fov| CameraShot { id: "cam_1".into(), name: "開場".into(), pos: [0.0, -300.0, 80.0], target: [0.0; 3], fov, flat: fov == 36.0 };
         let setup = |fov| CameraSetup { shots: vec![shot(fov)], start: Some("cam_1".into()), ..Default::default() };
         assert!(doc.set_interact_camera(setup(35.0)).unwrap());
         assert!(!doc.set_interact_camera(setup(35.0)).unwrap(), "沒有改變");
+        assert!(!doc.to_project_json().unwrap().contains("flat"), "立體的檔案內容照舊");
+        doc.set_interact_camera(setup(36.0)).unwrap();
+        let flat = doc.to_project_json().unwrap();
+        assert!(flat.contains("\"flat\":true"));
+        assert_eq!(Doc::parse_project_json(&flat).unwrap().interact, doc.interact);
+        doc.set_interact_camera(setup(35.0)).unwrap();
         assert!(doc.set_interact_camera(setup(0.0)).is_err());
         let json = doc.to_project_json().unwrap();
         assert!(json.contains("\"version\":15"), "{json}");

@@ -7,7 +7,8 @@ const TURN = 2.5;
 const SPIN = 2;
 const LAG = 0.15;
 const STILL = 0.03;
-const PITCH = { behind: 25, side: 10, top: 89 };
+const LEVEL = 0.26;
+const PITCH = { behind: 25, side: 10, top: 89.5 };
 
 /// [距離, 方位角, 仰角]；正上方沒有方位角。
 function around({ pos, target }) {
@@ -64,7 +65,8 @@ export class Follow {
     const far = Math.hypot(...away);
     if (this.fresh) {
       this.fresh = false;
-      const to = PITCH[this.side];
+      // 2D 的側面是平視
+      const to = now.flat && this.side === 'side' ? 0 : PITCH[this.side];
       if (to !== undefined) this.eases.pitch = new Ease(pitch, (to * Math.PI) / 180, START);
       this.eases.gap = new Ease(far, 0, START);
     }
@@ -85,7 +87,7 @@ export class Follow {
     const target = center.map((v, i) => v - away[i] * rest);
     const flat = r * Math.cos(pitch);
     const pos = [target[0] + flat * Math.cos(az), target[1] + flat * Math.sin(az), target[2] + r * Math.sin(pitch)];
-    return { pos, target, fov: now.fov };
+    return { ...now, pos, target };
   }
 
   turn(heading, az) {
@@ -97,8 +99,11 @@ export class Follow {
 }
 
 /// 搖桿的 [右, 上] 換成世界的 [X, Y]：往上推就是往畫面深處走。
-export function stickOnGround(now, [right, up]) {
-  const az = around(now)[1] ?? -Math.PI / 2;
+/// 2D 從旁邊看時看不出深度，只留左右。
+export function stickOnGround(now, [right, push]) {
+  const [, angle, pitch] = around(now);
+  const az = angle ?? -Math.PI / 2;
+  const up = now.flat && Math.abs(pitch) < LEVEL ? 0 : push;
   const [sin, cos] = [Math.sin(az), Math.cos(az)];
   return [-sin * right - cos * up, cos * right - sin * up];
 }

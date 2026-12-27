@@ -66,9 +66,7 @@ impl GizmoHandle {
 
 /// 依相機距離維持 Gizmo 固定畫面大小（對齊 V16 gizmo.ts）。
 pub fn gizmo_scale(camera: &Camera, center: Vec3, viewport_h: f32) -> f32 {
-    let d = (camera.pos - center).length().max(1.0);
-    let world_per_px = (2.0 * d * (camera.fov_deg.to_radians() * 0.5).tan()) / viewport_h.max(1.0);
-    world_per_px * 110.0
+    camera.world_per_px(center, viewport_h) * 110.0
 }
 
 fn ray_sphere(orig: Vec3, dir: Vec3, center: Vec3, radius: f32) -> Option<f32> {

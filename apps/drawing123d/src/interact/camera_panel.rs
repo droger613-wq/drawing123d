@@ -17,6 +17,7 @@ pub(crate) struct Playing {
     pub(crate) saved: Camera,
     /// 開場鏡頭的視角；沒有開場鏡頭時不改。
     pub(crate) fov: Option<f64>,
+    pub(crate) flat: bool,
     pub(crate) rev: u64,
     /// 由積木試玩帶起的；否則是鏡頭面板的試看。
     pub(crate) blocks: bool,
@@ -36,6 +37,8 @@ pub(crate) struct ShotsState {
     /// 試看開始時的文件版次；沒在試看時是 `None`。
     pub(crate) preview: Option<u64>,
     pub(crate) playing: Option<Playing>,
+    /// 面板開著時用 2D 看。
+    pub(crate) flat: bool,
     /// 面板目前的位置。
     rect: Option<egui::Rect>,
 }
@@ -127,6 +130,7 @@ impl ShotsCtx<'_> {
                 self.output_ui(ui, free);
             }
         });
+        self.flat_ui(ui, free);
         if !phone || shots.is_empty() || self.blocked.is_some() {
             self.hint(ui, self.blocked.unwrap_or("panel.interact_camera.capture_hint"));
         }
@@ -151,6 +155,18 @@ impl ShotsCtx<'_> {
             ui.separator();
             ui.horizontal_wrapped(|ui| self.output_ui(ui, free));
         }
+    }
+
+    /// 用 2D 看，存鏡頭時一起記下。
+    fn flat_ui(&mut self, ui: &mut Ui, free: bool) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = TOUCH;
+            ui.spacing_mut().icon_width = 20.0;
+            let check = egui::Checkbox::new(&mut self.state.flat, self.i18n.t("panel.interact_camera.flat"));
+            ui.add_enabled(free, check)
+                .on_hover_text(self.i18n.t("panel.interact_camera.flat_tip"))
+                .on_disabled_hover_text(self.i18n.t(self.blocked.unwrap_or("panel.interact_camera.flat_tip")));
+        });
     }
 
     /// 試看與匯出。

@@ -160,7 +160,7 @@ const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px 
 #d123-stick,#d123-buttons{position:absolute;bottom:20px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #d123-stick{left:max(20px,env(safe-area-inset-left));width:128px;height:128px;box-sizing:border-box;border-radius:50%;background:#ffffff8c;border:2px solid #2563eb66;display:grid;place-items:center}
 #d123-stick div{width:56px;height:56px;border-radius:50%;background:#2563ebd9;box-shadow:0 2px 8px #0003;pointer-events:none}
-#d123-buttons{right:max(20px,env(safe-area-inset-right));max-width:calc(100% - 200px);display:flex;flex-wrap:wrap-reverse;justify-content:flex-end;gap:12px;pointer-events:none}
+#d123-buttons{right:max(20px,env(safe-area-inset-right));max-width:calc(100% - 200px);display:flex;flex-flow:row-reverse wrap-reverse;gap:12px;pointer-events:none}
 #d123-buttons button{pointer-events:auto;touch-action:none;min-width:64px;max-width:100%;height:64px;padding:0 14px;border-radius:32px;border:2px solid #2563eb66;background:#ffffffd9;color:#1e3a8a;font:inherit;font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 #d123-buttons button:active{background:#2563eb;color:#fff}
 #d123-ask{position:absolute;left:50%;top:112px;transform:translateX(-50%);max-width:86%;box-sizing:border-box;padding:14px 18px;border-radius:10px;background:#fff;box-shadow:0 4px 18px #0003;overflow-wrap:anywhere}
