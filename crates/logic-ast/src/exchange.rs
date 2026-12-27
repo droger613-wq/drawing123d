@@ -19,6 +19,7 @@ pub struct Names {
     pub objects: BTreeMap<String, String>,
     pub nodes: BTreeMap<String, String>,
     pub clips: BTreeMap<String, String>,
+    pub shots: BTreeMap<String, String>,
 }
 
 impl Names {
@@ -27,6 +28,7 @@ impl Names {
             FieldKind::Object => Some(&self.objects),
             FieldKind::Node | FieldKind::Path => Some(&self.nodes),
             FieldKind::Clip => Some(&self.clips),
+            FieldKind::Shot => Some(&self.shots),
             _ => None,
         }
     }
@@ -36,7 +38,7 @@ impl Names {
             let all = v.get(key).and_then(Value::as_object).into_iter().flatten();
             all.filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned()))).collect()
         };
-        Self { objects: list("objects"), nodes: list("nodes"), clips: list("clips") }
+        Self { objects: list("objects"), nodes: list("nodes"), clips: list("clips"), shots: list("shots") }
     }
 }
 
@@ -71,6 +73,7 @@ impl Workspace {
                 let key = match f.kind {
                     FieldKind::Object => "objects",
                     FieldKind::Clip => "clips",
+                    FieldKind::Shot => "shots",
                     _ => "nodes",
                 };
                 used.entry(key).or_default().insert(id.to_owned(), name.as_str().into());

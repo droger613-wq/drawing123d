@@ -22,6 +22,7 @@ pub(crate) struct Lookup {
     objects: BTreeMap<String, String>,
     pub(crate) nodes: Vec<NodeInfo>,
     clips: Vec<(String, String)>,
+    shots: Vec<(String, String)>,
 }
 
 impl Lookup {
@@ -38,6 +39,7 @@ impl Lookup {
             objects: scene.nodes.keys().map(|t| (logic_object(t), target_name(scene, t))).collect(),
             nodes: nodes.collect(),
             clips: doc.anim_clips.iter().map(|c| (c.id.clone(), c.name.clone())).collect(),
+            shots: doc.interact.camera.shots.iter().map(|s| (s.id.clone(), s.name.clone())).collect(),
             refs,
         }
     }
@@ -47,12 +49,18 @@ impl Lookup {
         &self.clips
     }
 
+    /// 鏡頭（編號, 名稱），照清單順序。
+    pub(crate) fn shots(&self) -> &[(String, String)] {
+        &self.shots
+    }
+
     /// 匯出與匯入時對應物件用的名稱。
     pub(crate) fn names(&self) -> Names {
         Names {
             objects: self.objects.clone(),
             nodes: self.nodes.iter().map(|n| (n.id.clone(), n.name.clone())).collect(),
             clips: self.clips.iter().cloned().collect(),
+            shots: self.shots.iter().cloned().collect(),
         }
     }
 
@@ -148,6 +156,7 @@ impl Words<'_> {
             FieldKind::Object => named(self.look.objects.get(value).cloned()),
             FieldKind::Node | FieldKind::Path => named(self.look.node(value).map(|n| n.name.clone())),
             FieldKind::Clip => named(self.look.clips.iter().find(|c| c.0 == value).map(|c| c.1.clone())),
+            FieldKind::Shot => named(self.look.shots.iter().find(|s| s.0 == value).map(|s| s.1.clone())),
             FieldKind::Variable => {
                 named(self.ws.variables.iter().find(|v| v.id == value).map(|v| v.name.clone()))
             }
@@ -179,6 +188,7 @@ impl Words<'_> {
             FieldKind::Node => self.nodes(|n| !n.axes.is_empty()),
             FieldKind::Path => self.nodes(|n| n.path),
             FieldKind::Clip => return self.look.clips.clone(),
+            FieldKind::Shot => return self.look.shots.clone(),
             FieldKind::Variable => {
                 return self.ws.variables.iter().map(|v| (v.id.clone(), v.name.clone())).collect();
             }

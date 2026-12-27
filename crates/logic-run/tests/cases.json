@@ -3672,5 +3672,88 @@
     }
    }
   ]
+ },
+ {
+  "name": "鏡頭指令交給畫面，積木等同樣的時間",
+  "setup": {
+   "code": [
+    "d123.on(\"click\", {\"block\":\"e\",\"again\":\"ignore\",\"object\":\"s\"}, function* (run) {",
+    "run.cameraPlayer(\"turn\", false);",
+    "yield* run.cameraTo(\"cam_door\", 1);",
+    "yield* run.cameraLook(\"s_lamp\", 0);",
+    "yield* run.cameraZoom(2, -5);",
+    "run.showText(\"到了\");",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "camera": []
+    }
+   },
+   {
+    "input": {
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "s"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "camera": [
+      {
+       "do": "player",
+       "what": "turn",
+       "on": false
+      },
+      {
+       "do": "shot",
+       "shot": "cam_door",
+       "secs": 1,
+       "late": 0
+      }
+     ],
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "dt": 0.75
+    },
+    "want": {
+     "camera": [],
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "dt": 0.5
+    },
+    "want": {
+     "camera": [
+      {
+       "do": "look",
+       "object": "s_lamp",
+       "secs": 0,
+       "late": 0.25
+      },
+      {
+       "do": "zoom",
+       "times": 2,
+       "secs": 0,
+       "late": 0.25
+      }
+     ],
+     "text": "到了"
+    }
+   }
+  ]
  }
 ]

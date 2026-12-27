@@ -47,6 +47,20 @@ pub enum Physics {
     Home,
 }
 
+/// 積木要鏡頭做的事。`late` 是這件事照理已經開始了幾秒。
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum CameraOrder {
+    /// 移到存下來的鏡頭。
+    Shot { shot: String, secs: f64, late: f64 },
+    /// 原地轉向物件。
+    Look { object: String, secs: f64, late: f64 },
+    /// 拉近幾倍；小於 1 是拉遠。
+    Zoom { times: f64, secs: f64, late: f64 },
+    /// 玩家能不能轉動（`turn`）或縮放（`zoom`）。
+    Player { what: String, on: bool },
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Input {
     /// 離上一幀的秒數。
@@ -98,6 +112,7 @@ pub struct Output {
     pub text: String,
     pub ask: Option<Ask>,
     pub physics: Vec<Physics>,
+    pub camera: Vec<CameraOrder>,
     /// 這一幀執行到的積木。
     pub steps: Vec<String>,
     /// 還沒做完、停在上面的積木。

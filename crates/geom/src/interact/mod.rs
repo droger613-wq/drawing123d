@@ -21,7 +21,7 @@ mod track_setup;
 #[cfg(test)]
 mod track_tests;
 
-pub use camera::{CameraSetup, CameraShot, FOV_RANGE, shown_fov, square_fov};
+pub use camera::{CameraMove, CameraPose, CameraSetup, CameraShot, FOV_RANGE, shown_fov, square_fov};
 pub use drag::{Grab, Ray, drag_to};
 pub use export::{object_id, viewer_setup};
 pub use model::{AXES, Dof, InteractNode, InteractSetup, Preset, Values, is_rotation};

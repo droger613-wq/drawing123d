@@ -207,6 +207,7 @@ fn first_value(input: &str) -> f64 {
         "GREEN" => 50.0,
         "RATIO" => 0.5,
         "SPEED" => 500.0,
+        "SCALE" => 2.0,
         _ => 0.0,
     }
 }

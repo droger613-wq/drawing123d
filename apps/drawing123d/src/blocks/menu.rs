@@ -182,6 +182,7 @@ impl BlocksCtx<'_> {
             FieldKind::Node => "panel.blocks.no_nodes",
             FieldKind::Path => "panel.blocks.no_paths",
             FieldKind::Clip => "panel.blocks.no_clips",
+            FieldKind::Shot => "panel.blocks.no_shots",
             FieldKind::Object => "panel.blocks.no_objects",
             _ => return,
         };

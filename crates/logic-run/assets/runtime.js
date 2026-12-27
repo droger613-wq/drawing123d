@@ -38,6 +38,8 @@ export function createRuntime(setup) {
   let asked = 0;
   /// 這一幀要物理做的事；沒用到物理積木時一直是空的。
   let commands = [];
+  /// 這一幀要畫面移動鏡頭的事。
+  let views = [];
   /// 外面量到的速度（物件 → [x, y, z]）與碰在一起的一對；第二項空白是地面。
   let sensed = { speeds: {}, touching: [] };
   let clip = null;
@@ -239,6 +241,13 @@ export function createRuntime(setup) {
     run.clock = start + secs;
   }
 
+  /// 鏡頭由畫面移動，這裡只交代要做什麼，並等同樣的時間。`late` 是指令已經晚了多久。
+  function* camera(run, order, secs) {
+    const s = Math.max(number(secs, 0), 0);
+    views.push({ ...order, secs: s, late: Math.max(now - run.clock, 0) });
+    yield* until(run, run.clock + s);
+  }
+
   function newRun(clock) {
     /// 執行中的函式各自的參數，最裡面的在最後。
     const calls = [];
@@ -424,6 +433,10 @@ export function createRuntime(setup) {
         if (!list(v).length && op !== 'SUM' && op !== 'MODE') return null;
         return ON_LIST[op] ? ON_LIST[op](v) : 0;
       },
+      cameraTo: (shot, secs) => camera(run, { do: 'shot', shot }, secs),
+      cameraLook: (object, secs) => camera(run, { do: 'look', object }, secs),
+      cameraZoom: (times, secs) => camera(run, { do: 'zoom', times: number(times, 1) }, secs),
+      cameraPlayer: (what, on) => views.push({ do: 'player', what, on }),
       physics: (on) => order({ do: 'run', on }),
       /// 加上一個速度（mm/s），和物件多重無關。
       push(object, direction, speed) {
@@ -528,6 +541,7 @@ export function createRuntime(setup) {
     turns = 0;
     errors = [];
     commands = [];
+    views = [];
     sensed = input.physics ?? sensed;
     steps.clear();
     const going = tasks.slice();
@@ -559,6 +573,7 @@ export function createRuntime(setup) {
       text,
       ask: questions[0] ? { id: questions[0].id, text: questions[0].text, number: questions[0].number } : null,
       physics: commands,
+      camera: views,
       steps: [...steps],
       active: tasks.map((t) => t.run.block),
       errors,

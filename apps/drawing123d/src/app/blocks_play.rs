@@ -59,6 +59,8 @@ impl App {
     fn play_run(&mut self, setup: &Value, physics: Option<PlayPhysics>) {
         let model = self.blocks_model();
         self.interact_take_over();
+        // 重新試玩要從開場鏡頭再來
+        self.shots_end();
         let clicks = model.ws.stacks.iter().filter_map(|s| s.first()).filter(|b| b.kind == "d123_on_click");
         let clickable = clicks.filter(|b| !b.disabled()).map(|b| b.text("OBJ").to_owned()).collect();
         match Play::new(setup, Rc::new(self.session.doc.anim_scene()), clickable) {
@@ -99,9 +101,11 @@ impl App {
         };
         let fault = out.errors.first().cloned();
         let commands = out.physics.clone();
+        let views = out.camera.clone();
         play.update(out, now);
         self.play_physics(dt, &commands);
         self.interact_refresh();
+        self.shots_orders(&views, dt);
         if let Some(f) = fault {
             self.play_fault(f);
         }

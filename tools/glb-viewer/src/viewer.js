@@ -183,7 +183,7 @@ function main() {
     renderer.setSize(w, h, false);
     view.resize(w / Math.max(h, 1));
     // 玩家自己調不回來，轉了螢幕方向要重新對準
-    if (state.root && view.fixed && !view.start) fit();
+    if (state.root && view.fixed && view.fov == null) fit();
   }
   window.addEventListener('resize', resize);
 
@@ -362,6 +362,10 @@ function main() {
       gltf,
       drag: state.drag,
       physics: state.physics,
+      camera: {
+        run: (orders, dt, scene) => view.run(orders, dt, scene) && syncCamera(),
+        reset: () => view.restart(fit) && syncCamera(),
+      },
       onText: (text) => {
         $('d123-text').textContent = text;
         $('d123-text').hidden = text === '';
@@ -383,6 +387,13 @@ function main() {
     } catch (e) {
       $('d123-msg').textContent = L.physicsError + ((e && e.message) || e);
     }
+  }
+
+  /// 積木開關玩家的操作後，按鈕與說明跟著改。
+  function syncCamera() {
+    fitBtn.hidden = view.fixed;
+    const help = $('d123-help');
+    help.textContent = help.dataset.drag ? helpText(L, view, L.logicHelp) : playHelp();
   }
 
   const logicOn = () => !!(state.logic && state.drag.active);
