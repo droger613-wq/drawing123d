@@ -26,10 +26,11 @@ export function fromGltf(g) {
 }
 
 export class DragMode {
-  constructor({ setup, gltf, camera, canvas, controls, onChange }) {
+  constructor({ setup, gltf, aim, canvas, controls, onChange }) {
     this.linkage = new Linkage(setup);
     this.values = this.linkage.home();
-    this.camera = camera;
+    /// 畫面上的一點射進去的線：`aim(at, raycaster)`
+    this.aim = aim;
     this.canvas = canvas;
     this.controls = controls;
     this.onChange = onChange;
@@ -226,8 +227,7 @@ export class DragMode {
   ray(e) {
     const r = this.canvas.getBoundingClientRect();
     const at = new Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
-    this.camera.updateMatrixWorld();
-    this.raycaster.setFromCamera(at, this.camera);
+    this.aim(at, this.raycaster);
     const { origin, direction } = this.raycaster.ray;
     return { orig: toModel(origin, M_TO_MM), dir: toModel(direction, 1) };
   }

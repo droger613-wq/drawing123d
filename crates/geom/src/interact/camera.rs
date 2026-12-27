@@ -25,13 +25,24 @@ pub struct CameraShot {
     pub target: Vec3,
     /// 正中央正方形的視角（度）。
     pub fov: f64,
+    /// 2D：正交投影，遠近一樣大。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flat: bool,
 }
 
 impl CameraShot {
+    pub fn pose(&self) -> CameraPose {
+        CameraPose { pos: self.pos, target: self.target, fov: self.fov, flat: self.flat }
+    }
+
     /// 檢視器用的位置與視角（公尺、Y 朝上）。
     pub fn viewer(&self) -> Value {
         let at = |p: Vec3| [p[0], p[2], -p[1]].map(|v| v * MM_TO_M);
-        json!({ "pos": at(self.pos), "target": at(self.target), "fov": self.fov })
+        let mut out = json!({ "pos": at(self.pos), "target": at(self.target), "fov": self.fov });
+        if self.flat {
+            out["flat"] = true.into();
+        }
+        out
     }
 }
 
@@ -102,6 +113,7 @@ pub struct CameraPose {
     pub target: Vec3,
     /// 正中央正方形的視角（度）。
     pub fov: f64,
+    pub flat: bool,
 }
 
 /// 一段鏡頭移動；頭尾放慢。和 `tools/glb-viewer/src/camera.js` 算法相同。
@@ -140,7 +152,8 @@ impl CameraMove {
             }
             false => std::array::from_fn(|i| mix(self.from.pos[i], self.to.pos[i])),
         };
-        CameraPose { pos, target, fov: mix(self.from.fov, self.to.fov) }
+        // 兩種投影在看著的位置一樣大，途中用立體，到了才換成 2D
+        CameraPose { pos, target, fov: mix(self.from.fov, self.to.fov), flat: self.from.flat && self.to.flat }
     }
 }
 
@@ -172,7 +185,7 @@ mod tests {
     use super::*;
 
     fn shot(id: &str) -> CameraShot {
-        CameraShot { id: id.into(), name: "門口".into(), pos: [100.0, -200.0, 50.0], target: [0.0; 3], fov: 35.0 }
+        CameraShot { id: id.into(), name: "門口".into(), pos: [100.0, -200.0, 50.0], target: [0.0; 3], fov: 35.0, flat: false }
     }
 
     #[test]
@@ -208,7 +221,7 @@ mod tests {
 
     #[test]
     fn a_move_swings_around_what_it_looks_at() {
-        let pose = |pos, fov| CameraPose { pos, target: [0.0; 3], fov };
+        let pose = |pos, fov| CameraPose { pos, target: [0.0; 3], fov, flat: false };
         let mut m = CameraMove {
             from: pose([10.0, 0.0, 0.0], 30.0),
             to: pose([0.0, 20.0, 0.0], 40.0),

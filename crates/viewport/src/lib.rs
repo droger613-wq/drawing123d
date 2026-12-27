@@ -156,6 +156,8 @@ pub struct Camera {
     pub scene: Option<clip::SceneSphere>,
     pub anim: Option<CameraAnim>,
     pub lock: CameraLock,
+    /// 正交投影：遠近一樣大。畫面大小和立體時 `target` 那個距離相同，所以縮放一樣是改視距。
+    pub flat: bool,
 }
 
 impl Default for Camera {
@@ -170,6 +172,7 @@ impl Default for Camera {
             scene: None,
             anim: None,
             lock: CameraLock::default(),
+            flat: false,
         }
     }
 }
@@ -199,12 +202,26 @@ impl Camera {
         let f = 1.0 / (self.fov_deg.to_radians() * 0.5).tan();
         let (near, far) = self.clip_planes();
         let nf = 1.0 / (near - far);
+        if self.flat {
+            let f = 1.0 / self.half_height();
+            return Mat4::from_cols(
+                glam::Vec4::new(f / aspect.max(0.01), 0.0, 0.0, 0.0),
+                glam::Vec4::new(0.0, f, 0.0, 0.0),
+                glam::Vec4::new(0.0, 0.0, nf, 0.0),
+                glam::Vec4::new(0.0, 0.0, near * nf, 1.0),
+            );
+        }
         Mat4::from_cols(
             glam::Vec4::new(f / aspect.max(0.01), 0.0, 0.0, 0.0),
             glam::Vec4::new(0.0, f, 0.0, 0.0),
             glam::Vec4::new(0.0, 0.0, far * nf, -1.0),
             glam::Vec4::new(0.0, 0.0, far * near * nf, 0.0),
         )
+    }
+
+    /// `target` 那個距離上，畫面高度的一半。
+    fn half_height(&self) -> f32 {
+        (self.target - self.pos).length().max(1e-3) * (self.fov_deg.to_radians() * 0.5).tan()
     }
 
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
@@ -367,6 +384,7 @@ impl Camera {
     }
 
     pub fn world_per_px(&self, at: Vec3, viewport_h: f32) -> f32 {
+        let at = if self.flat { self.target } else { at };
         let d = (self.pos - at).length().max(1.0);
         (2.0 * d * (self.fov_deg.to_radians() * 0.5).tan()) / viewport_h.max(1.0)
     }
@@ -392,6 +410,11 @@ impl Camera {
         let aspect = (w / h.max(1.0)).max(0.01);
         let along = right * (nx * half * aspect) + up * (ny * half) - back;
         let (near, _) = self.clip_planes();
+        if self.flat {
+            let half = self.half_height();
+            let at = right * (nx * half * aspect) + up * (ny * half) - back * near;
+            return (self.pos + at, -back);
+        }
         (self.pos + along * near, along.normalize_or(Vec3::NEG_Z))
     }
 }

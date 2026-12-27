@@ -6,7 +6,7 @@ import { Follow, stickOnGround } from '../src/follow.js';
 const FILE = new URL('follow-cases.json', import.meta.url);
 const run = (c) => {
   const follow = new Follow(c.side);
-  let now = { pos: c.pos, target: c.target, fov: 35 };
+  let now = { pos: c.pos, target: c.target, fov: 35, flat: c.flat };
   return c.steps.map(({ dt, center, zoom }) => {
     if (zoom) follow.zoom(now, zoom[0], zoom[1], 0);
     now = follow.step(now, center, dt);
@@ -23,7 +23,8 @@ if (process.argv.includes('--write')) {
     if (i >= 24 && i < 40) at = [at[0], at[1] + 12, at[2]];
     steps.push({ dt: 0.1, center: at, ...(i === 30 && { zoom: [2, 0.5] }) });
   }
-  const cases = ['behind', 'side', 'top', 'keep'].map((side) => ({ side, pos: [200, -216, 190], target: [0, 0, 30], steps }));
+  const flats = [['side', true], ['top', true]];
+  const cases = ['behind', 'side', 'top', 'keep'].map((side) => [side]).concat(flats).map(([side, flat]) => ({ side, flat, pos: [200, -216, 190], target: [0, 0, 30], steps }));
   writeFileSync(FILE, `[\n${cases.map((c) => JSON.stringify({ ...c, steps: run(c) }, round)).join(',\n')}\n]\n`);
 }
 const cases = JSON.parse(readFileSync(FILE, 'utf8'));
@@ -44,4 +45,8 @@ assert.ok(Math.abs(Math.abs(flat(side('behind', 23))) - 180) < 20, `往 X 走時
 assert.ok(Math.abs(flat(side('behind', 39)) + 90) < 20, `往 Y 走時在後面：${flat(side('behind', 39))}`);
 near([flat(side('behind', 47))], [flat(side('behind', 40))], '停下來就不再轉');
 assert.deepEqual(stickOnGround({ pos: [0, -10, 5], target: [0, 0, 0] }, [1, 0]).map(Math.round), [1, 0]);
+const across = cases.find((c) => c.side === 'side' && c.flat).steps.at(-1);
+assert.ok(Math.abs(across.pos[2] - across.target[2]) < 1e-3, '2D 側面平視');
+near(across.ground, [0, 0], '2D 側面往上推不會走進深處');
+assert.ok(Math.hypot(...cases.at(-1).steps.at(-1).ground) > 0.99, '2D 上面兩個方向都能走');
 console.log('跟隨鏡頭：通過');

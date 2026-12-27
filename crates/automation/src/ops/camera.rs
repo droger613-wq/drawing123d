@@ -16,6 +16,9 @@ pub struct ShotSpec {
     pub target: [f64; 3],
     /// 正中央正方形的視角（度）。
     pub fov: Option<f64>,
+    /// 2D（正交投影，遠近一樣大）。
+    #[serde(default)]
+    pub flat: bool,
     /// 省略時沿用同名鏡頭的 id，沒有才新增。
     pub id: Option<String>,
 }
@@ -40,6 +43,7 @@ pub fn camera_set(
             pos: s.pos,
             target: s.target,
             fov: s.fov.unwrap_or(DEFAULT_FOV),
+            flat: s.flat,
         })
         .collect();
     let start = match start {
@@ -76,7 +80,7 @@ mod tests {
                 ..Default::default()
             })
         };
-        let shot = json!({ "name": "門口", "pos": [0, -300, 80], "target": [0, 0, 20] });
+        let shot = json!({ "name": "門口", "pos": [0, -300, 80], "target": [0, 0, 20], "flat": true });
         run(json!([
             { "op": "add_prim", "kind": "box", "as": "b" },
             { "op": "interact_node_set", "target": { "id": "$b" }, "dofs": { "tx": "free" } },
@@ -105,5 +109,6 @@ mod tests {
         let saved = crate::project::load(&Paths::rooted(&dir).unwrap(), "a.d123").unwrap();
         let info = info_json(&saved.session.doc, "a.d123");
         assert_eq!(info["interact_camera"]["shots"][0]["fov"], json!(35.0));
+        assert_eq!(info["interact_camera"]["shots"][0]["flat"], json!(true));
     }
 }

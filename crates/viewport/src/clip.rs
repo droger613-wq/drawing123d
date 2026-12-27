@@ -8,6 +8,8 @@ use glam::Vec3;
 const NEAR_RATIO: f32 = 0.01;
 /// 遠裁面至少是視距的幾倍（場景範圍未知時的保底）。
 const FAR_RATIO: f32 = 100.0;
+/// 正交時裁切面在場景前後各多留幾倍視距。
+const FLAT_MARGIN: f32 = 3.0;
 const ZOOM_MIN: f32 = 2.0;
 /// 小模型的縮放上限；大場景再依場景半徑放寬。
 const ZOOM_MAX: f32 = 15000.0;
@@ -43,12 +45,26 @@ impl Camera {
     /// 本幀實際使用的（近, 遠）裁切面；`near`／`far` 欄位是小模型的基準值。
     pub fn clip_planes(&self) -> (f32, f32) {
         let dist = self.view_distance();
+        if self.flat {
+            return self.flat_planes(dist);
+        }
         let near = self.near.max(dist * NEAR_RATIO);
         let scene_far = self
             .scene
             .map_or(0.0, |s| ((self.pos - s.center).length() + s.radius) * 1.05);
         let far = self.far.max(dist * FAR_RATIO).max(scene_far);
         (near, far)
+    }
+
+    /// 正交時鏡頭後面的東西也看得到，近裁面放到場景後面；兩頭多留幾倍視距給地面格線。
+    fn flat_planes(&self, dist: f32) -> (f32, f32) {
+        let margin = dist.max(1.0) * FLAT_MARGIN;
+        let (mut near, mut far) = (0.0f32, dist);
+        if let Some(s) = self.scene {
+            let depth = (s.center - self.pos).dot((self.target - self.pos).normalize_or(Vec3::Y));
+            (near, far) = (near.min(depth - s.radius), far.max(depth + s.radius));
+        }
+        (near - margin, far + margin)
     }
 
     /// 縮放後的視距是否可接受。已在範圍外時，往範圍內的方向一律放行，
@@ -70,6 +86,31 @@ impl Camera {
 mod tests {
     use super::*;
     use geom::BBox;
+
+    #[test]
+    fn a_flat_view_keeps_sizes_and_sees_behind_the_camera() {
+        let sphere = SceneSphere { center: Vec3::ZERO, radius: 400.0 };
+        let solid = Camera { pos: Vec3::new(0.0, -200.0, 0.0), target: Vec3::ZERO, scene: Some(sphere), ..Camera::default() };
+        let flat = Camera { flat: true, ..solid.clone() };
+        let at = |c: &Camera, p: Vec3| c.world_to_screen(p, 800.0, 600.0).unwrap();
+        // 看著的位置上，大小和立體時相同；遠近都一樣大
+        let edge = Vec3::new(40.0, 0.0, 25.0);
+        let same = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01;
+        assert!(same(at(&flat, edge), at(&solid, edge)));
+        for y in [-390.0, 390.0] {
+            let p = edge + Vec3::Y * y;
+            assert!(same(at(&flat, p), at(&flat, edge)));
+            let depth = flat.view_proj(1.6).project_point3(p).z;
+            assert!((0.0..=1.0).contains(&depth), "{y}：{depth}");
+        }
+        assert!(flat.view_proj(1.6).project_point3(Vec3::Y).z > flat.view_proj(1.6).project_point3(Vec3::ZERO).z);
+        // 點到哪裡就從那裡直直射進去
+        let [x, y] = at(&flat, edge);
+        let (from, dir) = flat.ray_from_screen(x, y, 800.0, 600.0);
+        assert!(dir.abs_diff_eq(Vec3::Y, 1e-6) && from.y < -400.0);
+        assert!((from.x - edge.x).abs() < 0.01 && (from.z - edge.z).abs() < 0.01);
+        assert_eq!(flat.world_per_px(Vec3::Y * 300.0, 600.0), solid.world_per_px(Vec3::ZERO, 600.0));
+    }
 
     /// 雪梨歌劇院 SKP 的實際外框（約 127 × 140 × 61 m）。
     fn building() -> (BBox, SceneSphere) {

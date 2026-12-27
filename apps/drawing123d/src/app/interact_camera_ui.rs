@@ -93,6 +93,7 @@ impl App {
         self.shots.playing = Some(Playing {
             saved: self.camera.clone(),
             fov: start.map(|s| s.fov),
+            flat: start.is_some_and(|s| s.flat),
             rev: self.doc_rev,
             blocks,
             moving: None,
@@ -118,6 +119,7 @@ impl App {
 
     /// 視角跟著畫面比例走，轉了螢幕方向也看得到同樣的範圍。
     fn shots_fov(&mut self) {
+        self.camera.flat = self.shots.playing.as_ref().map_or(self.shots.open && self.shots.flat, |p| p.flat);
         let fov = if let Some(p) = &self.shots.playing {
             p.fov
         } else if let Some(id) = &self.shots.viewing {
@@ -163,7 +165,7 @@ impl App {
         match order {
             CameraOrder::Shot { shot, secs, late } => {
                 let Some(s) = self.session.doc.interact.camera.shot(shot) else { return };
-                let to = CameraPose { pos: s.pos, target: s.target, fov: s.fov };
+                let to = s.pose();
                 self.shots_go(to, true, *secs, *late);
             }
             CameraOrder::Look { object, secs, late } => {
@@ -237,7 +239,7 @@ impl App {
     fn shots_pose(&self) -> CameraPose {
         let fov = self.shots.playing.as_ref().and_then(|p| p.fov);
         let fov = fov.unwrap_or_else(|| square_fov(f64::from(self.camera.fov_deg), f64::from(self.last_vp_aspect)));
-        CameraPose { pos: from_vec(self.camera.pos), target: from_vec(self.camera.target), fov }
+        CameraPose { pos: from_vec(self.camera.pos), target: from_vec(self.camera.target), fov, flat: self.camera.flat }
     }
 
     /// 開始一段移動；`late` 是已經過了多久，才會和積木同時做完。
@@ -258,7 +260,7 @@ impl App {
         if m.done() {
             p.moving = None;
         }
-        p.fov = Some(now.fov);
+        (p.fov, p.flat) = (Some(now.fov), now.flat);
         (self.camera.pos, self.camera.target) = (to_vec(now.pos), to_vec(now.target));
     }
 
@@ -313,7 +315,7 @@ impl App {
                 let now = self.shot_now(id.clone(), String::new());
                 let mut setup = self.session.doc.interact.camera.clone();
                 for s in setup.shots.iter_mut().filter(|s| s.id == id) {
-                    (s.pos, s.target, s.fov) = (now.pos, now.target, now.fov);
+                    (s.pos, s.target, s.fov, s.flat) = (now.pos, now.target, now.fov, now.flat);
                 }
                 self.exec(Command::SetInteractCamera { setup });
             }
@@ -333,7 +335,7 @@ impl App {
         let (pos, target) = c.anim.as_ref().map_or((c.pos, c.target), |a| (a.to_pos, a.to_target));
         let fov = square_fov(f64::from(c.fov_deg), f64::from(self.last_vp_aspect));
         let fov = ((fov * 1e4).round() / 1e4).clamp(*FOV_RANGE.start(), *FOV_RANGE.end());
-        CameraShot { id, name, pos: from_vec(pos), target: from_vec(target), fov }
+        CameraShot { id, name, pos: from_vec(pos), target: from_vec(target), fov, flat: c.flat }
     }
 
     fn shots_capture(&mut self) {
@@ -360,6 +362,7 @@ impl App {
             from_target: self.camera.target,
             to_target: to_vec(shot.target),
         });
+        self.shots.flat = shot.flat;
         self.shots.viewing = Some(id);
         ctx.request_repaint();
     }

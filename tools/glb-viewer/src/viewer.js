@@ -323,7 +323,7 @@ function main() {
     state.drag = new DragMode({
       setup: cfg.interact,
       gltf,
-      camera,
+      aim: (at, raycaster) => view.aim(at, raycaster, reach()),
       canvas: renderer.domElement,
       controls,
       onChange: (moved) => {
@@ -437,6 +437,9 @@ function main() {
     }
     state.bounds = box;
   }
+
+  /// 模型對角線（公尺）。
+  const reach = () => (state.bounds && !state.bounds.isEmpty() ? state.bounds.min.distanceTo(state.bounds.max) : 1);
 
   function fit() {
     const box = state.bounds || new Box3().setFromObject(state.root);
@@ -567,6 +570,7 @@ function main() {
     }
     if (state.drag) state.drag.tick(now);
     controls.update();
+    view.project(reach());
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
   }
@@ -584,7 +588,7 @@ function main() {
     setTime,
     play,
     pause,
-    camera: () => ({ pos: camera.position.toArray(), target: controls.target.toArray(), fov: camera.fov }),
+    camera: () => ({ pos: camera.position.toArray(), target: controls.target.toArray(), fov: camera.fov, flat: view.flat }),
     time: () => (state.action ? state.action.time : 0),
     playing: () => !!(state.action && !state.action.paused),
     interact: {

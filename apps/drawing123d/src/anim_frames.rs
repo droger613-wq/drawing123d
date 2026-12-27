@@ -122,10 +122,11 @@ pub(crate) fn frames_job_id_for(
     let project = doc.to_project_json().unwrap_or_default();
     let clip = serde_json::to_vec(clip).unwrap_or_default();
     let settings = format!(
-        "cam={:?},{:?},{};mode={:?};grid={};exp={};env={:?};bg={:?};ssao={};size={}x{};fps={}/{};renderer={RENDERER};version={}",
+        "cam={:?},{:?},{}{};mode={:?};grid={};exp={};env={:?};bg={:?};ssao={};size={}x{};fps={}/{};renderer={RENDERER};version={}",
         camera.pos.to_array(),
         camera.target.to_array(),
         camera.fov_deg,
+        if camera.flat { ",2d" } else { "" },
         view.display_mode,
         view.show_grid,
         view.render_exposure,

@@ -11,7 +11,7 @@ export function shownFov(fov, aspect) {
 /// 檢視器的 Y 朝上與跟隨計算的 Z 朝上互換。
 const toZ = ([x, y, z]) => [x, -z, y];
 const toY = ([x, y, z]) => [x, z, -y];
-const swap = (p, f) => ({ pos: f(p.pos), target: f(p.target), fov: p.fov });
+const swap = (p, f) => ({ ...p, pos: f(p.pos), target: f(p.target) });
 
 /// 一次拉近拉遠的範圍，和桌面版相同。
 const ZOOM = [0.1, 10];
@@ -43,7 +43,8 @@ export function blend(from, to, k, orbit) {
     const [r, el] = [mix(r0, r1), mix(el0, el1)];
     pos = [target[0] + r * Math.cos(el) * Math.cos(az), target[1] + r * Math.sin(el), target[2] - r * Math.cos(el) * Math.sin(az)];
   }
-  return { pos, target, fov: mix(from.fov, to.fov) };
+  // 兩種投影在看著的位置一樣大，途中用立體，到了才換成 2D
+  return { pos, target, fov: mix(from.fov, to.fov), flat: !!from.flat && !!to.flat };
 }
 
 export class CameraView {
@@ -65,6 +66,7 @@ export class CameraView {
     this.follow = null;
     /// 正中央正方形的視角；null 表示用檢視器原本的
     this.fov = this.start?.fov ?? null;
+    this.setFlat(this.start?.flat);
     this.allow(!this.setup?.lockTurn, !this.setup?.lockZoom);
   }
 
@@ -87,11 +89,41 @@ export class CameraView {
     this.camera.updateProjectionMatrix();
   }
 
+  /// 2D：正交投影，遠近一樣大。鏡頭物件不換，縮放、平移照舊用視距算。
+  setFlat(flat) {
+    this.flat = !!flat;
+    if (!flat) this.camera.updateProjectionMatrix();
+  }
+
+  /// 畫圖與點選前呼叫；2D 的大小跟著視距變。`reach` 是模型多大（公尺）。
+  project(reach = 0) {
+    if (!this.flat) return;
+    const { camera } = this;
+    const dist = camera.position.distanceTo(this.controls.target);
+    const h = Math.max(dist, 1e-6) * Math.tan(MathUtils.degToRad(camera.fov) / 2);
+    const w = h * camera.aspect;
+    // 鏡頭後面的東西也看得到
+    const far = reach * 2 + dist * 10;
+    camera.projectionMatrix.makeOrthographic(-w, w, h, -h, -far, far, camera.coordinateSystem);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  }
+
+  /// 畫面上的一點（-1 到 1）射進去的線。
+  aim(at, raycaster, reach) {
+    this.camera.updateMatrixWorld();
+    this.project(reach);
+    raycaster.setFromCamera(at, this.camera);
+    if (!this.flat) return;
+    raycaster.ray.origin.set(at.x, at.y, -1).unproject(this.camera);
+    this.camera.getWorldDirection(raycaster.ray.direction);
+  }
+
   /// 回到開場鏡頭；沒有設定時回傳 false。
   open() {
     if (!this.start) return false;
     this.moving = null;
     this.fov = this.start.fov;
+    this.setFlat(this.start.flat);
     this.resize(this.camera.aspect);
     this.camera.position.fromArray(this.start.pos);
     this.controls.target.fromArray(this.start.target);
@@ -136,7 +168,7 @@ export class CameraView {
     const { camera } = this;
     const narrow = Math.min(Math.max(camera.aspect, 0.01), 1);
     const square = MathUtils.radToDeg(Math.atan(Math.tan(MathUtils.degToRad(camera.fov) / 2) * narrow)) * 2;
-    return { pos: camera.position.toArray(), target: this.controls.target.toArray(), fov: this.fov ?? square };
+    return { pos: camera.position.toArray(), target: this.controls.target.toArray(), fov: this.fov ?? square, flat: this.flat };
   }
 
   go(order, scene) {
@@ -168,6 +200,7 @@ export class CameraView {
     const now = blend(m.from, m.to, done ? 1 : m.elapsed / m.secs, m.orbit);
     if (done) this.moving = null;
     this.fov = now.fov;
+    this.setFlat(now.flat);
     this.resize(this.camera.aspect);
     this.place(now);
   }
