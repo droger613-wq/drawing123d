@@ -1,11 +1,17 @@
 // 鏡頭：開場視角，以及玩家能不能轉動、縮放。
 import { MathUtils } from 'three';
+import { Follow, stickOnGround } from './follow.js';
 
 /// 正中央正方形的視角（度）→ 畫面上下的視角；直式畫面以寬度為準。和 Rust 的 `shown_fov` 相同。
 export function shownFov(fov, aspect) {
   const narrow = Math.min(Math.max(aspect, 0.01), 1);
   return MathUtils.radToDeg(Math.atan(Math.tan(MathUtils.degToRad(fov) / 2) / narrow)) * 2;
 }
+
+/// 檢視器的 Y 朝上與跟隨計算的 Z 朝上互換。
+const toZ = ([x, y, z]) => [x, -z, y];
+const toY = ([x, y, z]) => [x, z, -y];
+const swap = (p, f) => ({ pos: f(p.pos), target: f(p.target), fov: p.fov });
 
 /// 一次拉近拉遠的範圍，和桌面版相同。
 const ZOOM = [0.1, 10];
@@ -55,6 +61,8 @@ export class CameraView {
   /// 回到匯出時設定的限制與視角大小。
   reset() {
     this.moving = null;
+    /// 正在跟的物件：`{ object, by }`
+    this.follow = null;
     /// 正中央正方形的視角；null 表示用檢視器原本的
     this.fov = this.start?.fov ?? null;
     this.allow(!this.setup?.lockTurn, !this.setup?.lockZoom);
@@ -103,9 +111,25 @@ export class CameraView {
       if (o.do === 'player') {
         this.allow(o.what === 'turn' ? o.on : this.turn, o.what === 'zoom' ? o.on : this.zoom);
         locks = true;
-      } else this.go(o, scene);
+      } else if (o.do === 'follow') {
+        this.moving = null;
+        this.follow = { object: o.object, by: new Follow(o.side) };
+      } else if (o.do === 'stay') this.follow = null;
+      else this.go(o, scene);
     }
+    this.chase(dt, scene);
     return locks;
+  }
+
+  /// 跟著物件走一幀；物件刪掉了就停在原地。
+  chase(dt, scene) {
+    const center = this.follow && scene.center(this.follow.object);
+    if (center) this.place(swap(this.follow.by.step(swap(this.pose(), toZ), toZ(center), dt), toY));
+  }
+
+  /// 搖桿的 [右, 上] 照現在的視角換成物件座標的 [X, Y]。
+  ground(stick) {
+    return stickOnGround(swap(this.pose(), toZ), stick);
   }
 
   pose() {
@@ -124,9 +148,14 @@ export class CameraView {
       if (target) to = { ...from, target };
     } else if (order.do === 'zoom') {
       const times = Math.min(Math.max(order.times, ZOOM[0]), ZOOM[1]);
+      if (this.follow) {
+        this.follow.by.zoom(from, times, order.secs, order.late);
+        return;
+      }
       to = { ...from, pos: from.pos.map((v, i) => from.target[i] + (v - from.target[i]) / times) };
     }
     if (!to || Math.hypot(...to.pos.map((v, i) => v - to.target[i])) <= NEAREST) return;
+    this.follow = null;
     this.moving = { from, to, orbit: order.do === 'shot', secs: order.secs, elapsed: order.late };
     this.advance(0);
   }
@@ -140,8 +169,12 @@ export class CameraView {
     if (done) this.moving = null;
     this.fov = now.fov;
     this.resize(this.camera.aspect);
-    this.camera.position.fromArray(now.pos);
-    this.controls.target.fromArray(now.target);
+    this.place(now);
+  }
+
+  place({ pos, target }) {
+    this.camera.position.fromArray(pos);
+    this.controls.target.fromArray(target);
   }
 
   /// 重新開始：積木動過鏡頭才回到開場，玩家自己轉的不打斷。`fit` 是沒有開場鏡頭時的對準。

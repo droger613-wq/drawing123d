@@ -41,6 +41,10 @@ export function createRuntime(setup) {
   /// 這一幀要畫面移動鏡頭的事。
   let views = [];
   /// 外面量到的速度（物件 → [x, y, z]）與碰在一起的一對；第二項空白是地面。
+  /// 畫面搖桿：往右、往上，與照鏡頭換成的 X、Y，都是 -1 到 1。
+  let stick = { right: 0, up: 0, x: 0, y: 0 };
+  /// 用搖桿推的物件 → 最快的速度，以及上一幀有沒有在推。
+  const drives = new Map();
   let sensed = { speeds: {}, touching: [] };
   let clip = null;
   let held = null;
@@ -437,6 +441,10 @@ export function createRuntime(setup) {
       cameraLook: (object, secs) => camera(run, { do: 'look', object }, secs),
       cameraZoom: (times, secs) => camera(run, { do: 'zoom', times: number(times, 1) }, secs),
       cameraPlayer: (what, on) => views.push({ do: 'player', what, on }),
+      cameraFollow: (object, side) => views.push({ do: 'follow', object, side }),
+      cameraStay: () => views.push({ do: 'stay' }),
+      stick: (way) => stick[way] ?? 0,
+      stickDrive: (object, speed) => drives.set(object, { speed: number(speed, 0), on: drives.get(object)?.on }),
       physics: (on) => order({ do: 'run', on }),
       /// 加上一個速度（mm/s），和物件多重無關。
       push(object, direction, speed) {
@@ -493,7 +501,8 @@ export function createRuntime(setup) {
     if (e.type === 'answer') {
       const q = questions.find((q) => q.id === e.id);
       if (q) q.answer = e.value;
-    } else if (e.type === 'key') emit('key', (o) => o.key === e.key);
+    } else if (e.type === 'button') emit('button', (o) => o.name === e.name);
+    else if (e.type === 'key') emit('key', (o) => o.key === e.key);
     else if (e.type === 'hit') {
       const { objects: a, others: b } = e;
       emit('hit', (o) => (has(a, o.object) && has(b, o.other)) || (has(b, o.object) && has(a, o.other)));
@@ -522,6 +531,15 @@ export function createRuntime(setup) {
     }
   }
 
+  /// 放開搖桿時停一次，之後就不管它，才不會擋住滾動或別的推力。
+  function drive() {
+    for (const [object, d] of drives) {
+      const on = d.speed !== 0 && (stick.x !== 0 || stick.y !== 0);
+      if (on || d.on) [stick.x, stick.y].forEach((v, axis) => order({ do: 'velocity', object, axis, value: on ? v * d.speed : 0 }));
+      d.on = on;
+    }
+  }
+
   function playTo(at) {
     if (!clip.playing) return;
     const { length, loop } = clips[clip.id];
@@ -543,6 +561,7 @@ export function createRuntime(setup) {
     commands = [];
     views = [];
     sensed = input.physics ?? sensed;
+    stick = input.stick ?? stick;
     steps.clear();
     const going = tasks.slice();
     held = input.held ?? null;
@@ -563,6 +582,7 @@ export function createRuntime(setup) {
     timers();
     for (const task of going) if (!task.done) resume(task);
     limits(false);
+    drive();
     for (let i = tasks.length - 1; i >= 0; i--) if (tasks[i].done) tasks.splice(i, 1);
     return {
       values,

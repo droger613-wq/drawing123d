@@ -76,10 +76,11 @@ impl App {
     /// 每幀推進一次；不在試玩時不做事。
     pub(super) fn play_tick(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
+        let stick = self.pad_stick();
         let Some(preview) = &mut self.interact.preview else { return };
         let Some(play) = &mut preview.play else { return };
         let dt = play.advance(now);
-        let mut input = Input { dt, events: std::mem::take(&mut play.events), ..Default::default() };
+        let mut input = Input { dt, stick, events: std::mem::take(&mut play.events), ..Default::default() };
         input.physics = play.physics.as_ref().map(PlayPhysics::sensed);
         if let Some(d) = &preview.drag {
             let id = &d.grab.node_id;

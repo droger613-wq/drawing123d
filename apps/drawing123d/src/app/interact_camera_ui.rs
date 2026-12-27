@@ -6,7 +6,10 @@ use super::state::App;
 use crate::anim_export_ui::ExportFocus;
 use crate::interact::camera_panel::{Playing, ShotsCtx, ShotsExit};
 use eframe::egui::{self, Align2, Color32, Key, Stroke, vec2};
-use geom::interact::{CameraMove, CameraPose, CameraShot, FOV_RANGE, shown_fov, square_fov};
+use geom::anim::AnimTarget;
+use geom::interact::{
+    CameraMove, CameraPose, CameraShot, FOV_RANGE, Follow, FollowSide, shown_fov, square_fov, stick_on_ground,
+};
 use glam::Vec3;
 use logic_run::CameraOrder;
 use session::Command;
@@ -87,8 +90,14 @@ impl App {
     fn shots_open(&mut self, blocks: bool) {
         let setup = &self.session.doc.interact.camera;
         let start = setup.start_shot();
-        self.shots.playing =
-            Some(Playing { saved: self.camera.clone(), fov: start.map(|s| s.fov), rev: self.doc_rev, blocks, moving: None });
+        self.shots.playing = Some(Playing {
+            saved: self.camera.clone(),
+            fov: start.map(|s| s.fov),
+            rev: self.doc_rev,
+            blocks,
+            moving: None,
+            follow: None,
+        });
         self.camera.anim = None;
         if let Some(s) = start {
             (self.camera.pos, self.camera.target) = (to_vec(s.pos), to_vec(s.target));
@@ -132,9 +141,13 @@ impl App {
     /// 試玩的每一幀：走完進行中的移動，再做積木新交代的事。
     pub(super) fn shots_orders(&mut self, orders: &[CameraOrder], dt: f64) {
         self.shots_advance(dt);
-        if orders.is_empty() {
-            return;
+        if !orders.is_empty() {
+            self.shots_obey(orders);
         }
+        self.shots_follow(dt);
+    }
+
+    fn shots_obey(&mut self, orders: &[CameraOrder]) {
         // 文件沒有鏡頭設定時，積木第一次動鏡頭才接手
         if !self.shots.playing.as_ref().is_some_and(|p| p.blocks) {
             self.shots_end();
@@ -154,9 +167,8 @@ impl App {
                 self.shots_go(to, true, *secs, *late);
             }
             CameraOrder::Look { object, secs, late } => {
-                let scene = self.interact_scene();
-                let Some(target) = scene.nodes.keys().find(|t| doc::logic_object(t) == *object) else { return };
-                let at = from_vec(self.interact_center(&scene, target));
+                let Some(target) = self.shots_target(object) else { return };
+                let at = self.shots_center(&target);
                 let from = self.shots_pose();
                 if apart(from.pos, at) > NEAREST {
                     self.shots_go(CameraPose { target: at, ..from }, false, *secs, *late);
@@ -165,9 +177,24 @@ impl App {
             CameraOrder::Zoom { times, secs, late } => {
                 let from = self.shots_pose();
                 let times = times.clamp(*ZOOM.start(), *ZOOM.end());
+                if let Some((_, by)) = self.shots.playing.as_mut().and_then(|p| p.follow.as_mut()) {
+                    return by.zoom(&from, times, *secs, *late);
+                }
                 let pos = std::array::from_fn(|i| from.target[i] + (from.pos[i] - from.target[i]) / times);
                 if apart(pos, from.target) > NEAREST {
                     self.shots_go(CameraPose { pos, ..from }, false, *secs, *late);
+                }
+            }
+            CameraOrder::Follow { object, side } => {
+                let target = self.shots_target(object);
+                let Some(p) = &mut self.shots.playing else { return };
+                p.moving = None;
+                p.follow = target.map(|t| (t, Follow::new(FollowSide::parse(side))));
+                self.camera.anim = None;
+            }
+            CameraOrder::Stay => {
+                if let Some(p) = &mut self.shots.playing {
+                    p.follow = None;
                 }
             }
             CameraOrder::Player { what, on } => {
@@ -181,6 +208,32 @@ impl App {
         }
     }
 
+    fn shots_target(&mut self, object: &str) -> Option<AnimTarget> {
+        self.interact_scene().nodes.keys().find(|t| doc::logic_object(t) == object).cloned()
+    }
+
+    /// 物件現在的中心。
+    fn shots_center(&mut self, target: &AnimTarget) -> [f64; 3] {
+        let scene = self.interact_scene();
+        from_vec(self.interact_center(&scene, target))
+    }
+
+    /// 跟著物件走一幀；玩家這一幀轉的角度留著。
+    fn shots_follow(&mut self, dt: f64) {
+        let Some((target, mut by)) = self.shots.playing.as_mut().and_then(|p| p.follow.take()) else { return };
+        let center = self.shots_center(&target);
+        let now = by.step(&self.shots_pose(), center, dt);
+        (self.camera.pos, self.camera.target) = (to_vec(now.pos), to_vec(now.target));
+        if let Some(p) = &mut self.shots.playing {
+            p.follow = Some((target, by));
+        }
+    }
+
+    /// 搖桿的（右, 上）照現在的視角換成世界的（X, Y）。
+    pub(super) fn shots_ground(&self, stick: [f64; 2]) -> [f64; 2] {
+        stick_on_ground(&self.shots_pose(), stick)
+    }
+
     fn shots_pose(&self) -> CameraPose {
         let fov = self.shots.playing.as_ref().and_then(|p| p.fov);
         let fov = fov.unwrap_or_else(|| square_fov(f64::from(self.camera.fov_deg), f64::from(self.last_vp_aspect)));
@@ -191,6 +244,7 @@ impl App {
     fn shots_go(&mut self, to: CameraPose, orbit: bool, secs: f64, late: f64) {
         let from = self.shots_pose();
         let Some(p) = &mut self.shots.playing else { return };
+        p.follow = None;
         p.moving = Some(CameraMove { from, to, orbit, secs, elapsed: late });
         self.camera.anim = None;
         self.shots_advance(0.0);

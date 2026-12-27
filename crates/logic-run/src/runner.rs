@@ -20,6 +20,8 @@ pub enum Event {
     /// 物件碰到地面。
     Ground { objects: Vec<String> },
     Key { key: String },
+    /// 按下畫面上的按鈕。
+    Button { name: String },
     /// 回答 [`Ask`]；沒有填就是空白。
     Answer { id: u64, value: String },
 }
@@ -59,6 +61,20 @@ pub enum CameraOrder {
     Zoom { times: f64, secs: f64, late: f64 },
     /// 玩家能不能轉動（`turn`）或縮放（`zoom`）。
     Player { what: String, on: bool },
+    /// 一直跟著物件；`side` 是 `behind`、`side`、`top` 或 `keep`。
+    Follow { object: String, side: String },
+    /// 停止跟隨。
+    Stay,
+}
+
+/// 畫面上的搖桿，都是 -1 到 1。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Stick {
+    pub right: f64,
+    pub up: f64,
+    /// 照鏡頭方向換成的世界方向。
+    pub x: f64,
+    pub y: f64,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -73,6 +89,9 @@ pub struct Input {
     pub events: Vec<Event>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub physics: Option<Sensed>,
+    /// 有搖桿時才給。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stick: Option<Stick>,
     /// 第一幀：執行「開始時」。由 [`Runner`] 填。
     pub first: bool,
 }

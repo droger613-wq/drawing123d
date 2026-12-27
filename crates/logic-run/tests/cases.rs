@@ -1,6 +1,6 @@
 //! 和 `tools/glb-viewer/test/logic.mjs` 讀同一份案例，確認 Boa 與瀏覽器結果相同。
 
-use logic_run::{CameraOrder, Event, Input, Physics, Runner, Sensed};
+use logic_run::{CameraOrder, Event, Input, Physics, Runner, Sensed, Stick};
 use serde_json::{Value, json};
 
 /// 案例的輸入直接照欄位讀；`Input` 只需要寫出，不提供讀入。
@@ -10,6 +10,7 @@ fn input(v: &Value) -> Input {
         match e["type"].as_str().unwrap() {
             "click" => Event::Click { objects: objects() },
             "key" => Event::Key { key: e["key"].as_str().unwrap().into() },
+            "button" => Event::Button { name: e["name"].as_str().unwrap().into() },
             "hit" => Event::Hit { objects: objects(), others: serde_json::from_value(e["others"].clone()).unwrap() },
             "answer" => Event::Answer { id: e["id"].as_u64().unwrap(), value: e["value"].as_str().unwrap().into() },
             "ground" => Event::Ground { objects: objects() },
@@ -20,6 +21,10 @@ fn input(v: &Value) -> Input {
     out.physics = v.get("physics").map(|p| Sensed {
         speeds: serde_json::from_value(p["speeds"].clone()).unwrap(),
         touching: serde_json::from_value(p["touching"].clone()).unwrap(),
+    });
+    out.stick = v.get("stick").map(|s| {
+        let at = |way: &str| s[way].as_f64().unwrap();
+        Stick { right: at("right"), up: at("up"), x: at("x"), y: at("y") }
     });
     out.held = v["held"].as_str().map(str::to_owned);
     if let Some(values) = v.get("values") {

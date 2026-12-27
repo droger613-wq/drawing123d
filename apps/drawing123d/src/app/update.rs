@@ -14,6 +14,10 @@ impl eframe::App for App {
         self.guard_window_close(ctx);
     }
 
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.pad_input(ctx, raw);
+    }
+
     /// 每幀組裝順序是行為的一部分：poll 先行、對話框在工具列前、
     /// 停靠面板在 CentralPanel 前讓出位置。各區塊抽到同模組其他檔，順序不要調換。
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -183,6 +187,7 @@ impl eframe::App for App {
             self.modeling_window_ui(&ctx);
             self.interact_window_ui(&ctx, stage);
             self.shots_window_ui(&ctx, stage);
+            self.pad_overlay_ui(&ctx, stage);
             self.play_overlay_ui(&ctx, stage);
             self.analysis_windows_ui(&ctx);
             self.anim_path_overlay_ui(&ctx, stage);

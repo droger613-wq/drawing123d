@@ -2,6 +2,7 @@
 //!
 //! 只在記憶體裡，停止就丟掉；文件不變。引擎與事件的接法見 `app/blocks_play.rs`。
 
+use super::pad::Pad;
 use super::physics::PlayPhysics;
 use crate::anim_ctrl::PlayLook;
 use doc::logic_object;
@@ -29,6 +30,7 @@ pub(crate) struct Play {
     pub(crate) physics: Option<PlayPhysics>,
     /// 正在回答的問題與打到一半的字。
     pub(crate) answer: Option<(u64, String)>,
+    pub(crate) pad: Pad,
     clickable: HashSet<String>,
     lit: HashMap<String, f64>,
     last: Option<f64>,
@@ -46,6 +48,7 @@ impl Play {
             dragging: None,
             physics: None,
             answer: None,
+            pad: Pad::new(setup),
             clickable,
             lit: HashMap::new(),
             last: None,

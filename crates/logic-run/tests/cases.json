@@ -3755,5 +3755,148 @@
     }
    }
   ]
+ },
+ {
+  "name": "搖桿推物件，按鈕與跟隨",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e\",\"again\":\"ignore\"}, function* (run) {",
+    "run.cameraFollow(\"s_ball\", \"behind\");",
+    "run.stickDrive(\"s_ball\", 200);",
+    "});",
+    "d123.on(\"button\", {\"block\":\"b\",\"again\":\"ignore\",\"name\":\"跳\"}, function* (run) {",
+    "run.cameraStay();",
+    "run.showText(run.join(run.stick(\"right\"), \" \", run.stick(\"x\")));",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {},
+   "physics": {
+    "speeds": [],
+    "touching": [],
+    "moves": []
+   }
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "camera": [
+      {
+       "do": "follow",
+       "object": "s_ball",
+       "side": "behind"
+      }
+     ],
+     "physics": [],
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "stick": {
+      "right": 0,
+      "up": 1,
+      "x": 0.6,
+      "y": -0.8
+     }
+    },
+    "want": {
+     "camera": [],
+     "physics": [
+      {
+       "do": "velocity",
+       "object": "s_ball",
+       "axis": 0,
+       "value": 120
+      },
+      {
+       "do": "velocity",
+       "object": "s_ball",
+       "axis": 1,
+       "value": -160
+      }
+     ],
+     "text": ""
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "button",
+       "name": "跳"
+      },
+      {
+       "type": "button",
+       "name": "別的"
+      }
+     ]
+    },
+    "want": {
+     "camera": [
+      {
+       "do": "stay"
+      }
+     ],
+     "physics": [
+      {
+       "do": "velocity",
+       "object": "s_ball",
+       "axis": 0,
+       "value": 120
+      },
+      {
+       "do": "velocity",
+       "object": "s_ball",
+       "axis": 1,
+       "value": -160
+      }
+     ],
+     "text": "0 0.6"
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "stick": {
+      "right": 0,
+      "up": 0,
+      "x": 0,
+      "y": 0
+     }
+    },
+    "want": {
+     "camera": [],
+     "physics": [
+      {
+       "do": "velocity",
+       "object": "s_ball",
+       "axis": 0,
+       "value": 0
+      },
+      {
+       "do": "velocity",
+       "object": "s_ball",
+       "axis": 1,
+       "value": 0
+      }
+     ],
+     "text": "0 0.6"
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "want": {
+     "camera": [],
+     "physics": [],
+     "text": "0 0.6"
+    }
+   }
+  ]
  }
 ]

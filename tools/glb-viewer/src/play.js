@@ -5,10 +5,12 @@ import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
 import { fromGltf } from './drag.js';
 
 export class LogicPlayer {
-  constructor({ setup, gltf, drag, physics, camera, onText, onAsk, onError }) {
+  constructor({ setup, gltf, drag, physics, camera, pad, onText, onAsk, onError }) {
     this.setup = setup;
     /// 移動鏡頭：`run(orders, dt, scene)` 與 `reset()`
     this.camera = camera;
+    /// 畫面上的搖桿與按鈕：`show(on)` 與 `stick()`
+    this.pad = pad;
     this.drag = drag;
     /// 即時物理；檔案沒有物理時是 null
     this.physics = physics;
@@ -46,12 +48,14 @@ export class LogicPlayer {
     this.drag.values = this.drag.linkage.home();
     this.physics?.reset();
     this.camera.reset();
+    this.pad.show(true);
     this.refresh({ show: [], color: [], drag: [] });
   }
 
   /// 停止並還原物件的樣子；姿態由呼叫端還原。
   stop() {
     this.runtime = null;
+    this.pad.show(false);
     this.camera.reset();
     this.drag.linkage.fixed.clear();
     if (this.seen) this.refresh({ show: [], color: [], drag: [] });
@@ -68,6 +72,10 @@ export class LogicPlayer {
 
   key(key) {
     this.events.push({ type: 'key', key });
+  }
+
+  press(name) {
+    this.events.push({ type: 'button', name });
   }
 
   answer(id, value) {
@@ -87,6 +95,7 @@ export class LogicPlayer {
     const { drag } = this;
     const input = { dt, held: null, values: {}, events: this.events, first: this.first };
     if (this.physics && this.setup.logic.physics) input.physics = this.physics.sensed();
+    input.stick = this.pad.stick();
     const held = drag.heldNode();
     if (held >= 0) {
       input.held = this.setup.nodes[held].id;

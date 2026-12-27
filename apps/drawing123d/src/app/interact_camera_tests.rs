@@ -213,3 +213,53 @@ fn a_phone_sees_the_same_middle_as_a_wide_screen() {
     assert!(!u.app().shots.open && u.app().shots.viewing.is_none());
     assert_eq!(u.app().camera.fov_deg, Camera::default().fov_deg);
 }
+
+#[test]
+fn blocks_follow_an_object_and_show_the_stick() {
+    let mut u = Ui::new(PC);
+    let before = u.pos();
+    let id = u.app().selection()[0].clone();
+    let workspace = format!(
+        r#"{{"blocks":{{"blocks":[
+        {{"type":"d123_on_start","id":"e","fields":{{"AGAIN":"ignore"}},"next":{{"block":
+        {{"type":"d123_camera_follow","id":"f","fields":{{"OBJ":"{id}","SIDE":"top"}}}}}}}},
+        {{"type":"d123_on_button","id":"b","fields":{{"LABEL":"停","AGAIN":"ignore"}},"next":{{"block":
+        {{"type":"d123_show_text","id":"t","inputs":{{"TEXT":{{"block":{{"type":"d123_stick","id":"s","fields":{{"WAY":"up"}}}}}}}},
+        "next":{{"block":{{"type":"d123_camera_stay","id":"y"}}}}}}}}}}]}}}}"#
+    );
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+    u.act(Act::InteractBlocks);
+    u.h.state_mut().play_start();
+    let above = |u: &Ui| {
+        let d = u.app().camera.pos - u.app().camera.target;
+        d.z / d.length()
+    };
+    for _ in 0..300 {
+        if above(&u) > 0.999 {
+            break;
+        }
+        u.steps(1);
+    }
+    assert!(above(&u) > 0.999, "轉到正上方：{}", above(&u));
+    // 按著搖桿往上推，另一根手指按按鈕
+    let ctx = u.h.ctx.clone();
+    let pad = &u.app().interact.play().unwrap().pad;
+    let stick = pad.center;
+    let stage = u.app().chrome.last_stage.unwrap();
+    let touch = |id, phase, pos| Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id), phase, pos, force: None };
+    let events = vec![
+        touch(1, egui::TouchPhase::Start, stick),
+        touch(1, egui::TouchPhase::Move, stick - vec2(0.0, 500.0)),
+        touch(2, egui::TouchPhase::Start, stage.right_bottom() - vec2(90.0, 90.0)),
+    ];
+    let mut raw = egui::RawInput { events, ..Default::default() };
+    u.h.state_mut().pad_input(&ctx, &mut raw);
+    assert!(raw.events.is_empty(), "手指被搖桿與按鈕收走：{:?}", raw.events);
+    u.steps(2);
+    let play = u.app().interact.play().unwrap();
+    assert_eq!((play.out.text.as_str(), play.pad.down.len()), ("1", 1));
+    assert!(u.app().shots.playing.as_ref().unwrap().follow.is_none(), "停止跟隨");
+    u.h.state_mut().interact_stop();
+    u.steps(2);
+    assert_eq!(u.pos(), before, "停止後回到原來的畫面");
+}
