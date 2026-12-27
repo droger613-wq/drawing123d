@@ -12,4 +12,4 @@ mod engine;
 #[path = "engine_web.rs"]
 mod engine;
 
-pub use runner::{Ask, CameraOrder, ClipPose, Event, Fault, Input, Output, Physics, Runner, Sensed};
+pub use runner::{Ask, CameraOrder, ClipPose, Event, Fault, Input, Output, Physics, Runner, Sensed, Stick};
