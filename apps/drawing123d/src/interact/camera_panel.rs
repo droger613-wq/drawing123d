@@ -4,7 +4,7 @@ use super::WIDTH;
 use doc::Doc;
 use eframe::egui::{self, Align2, Button, RichText, Ui, vec2};
 use geom::anim::AnimTarget;
-use geom::interact::{CameraMove, CameraSetup, CameraShot, Follow};
+use geom::interact::{CameraMove, CameraPose, CameraSetup, CameraShot, Follow};
 use i18n::I18n;
 use ui_kit::LIGHT_CAD;
 use viewport::Camera;
@@ -25,6 +25,19 @@ pub(crate) struct Playing {
     pub(crate) moving: Option<CameraMove>,
     /// 積木要鏡頭跟著的物件。
     pub(crate) follow: Option<(AnimTarget, Follow)>,
+    /// 第一人稱：鏡頭在 `follow` 那個物件的眼睛上。
+    pub(crate) eyes: Option<Eyes>,
+}
+
+/// 物件的眼睛。
+pub(crate) struct Eyes {
+    pub(crate) target: AnimTarget,
+    /// 眼睛長在哪個零件上；扮演單一物件時就是它自己。
+    pub(crate) body: AnimTarget,
+    /// 在 `body` 自己座標裡的位置。
+    pub(crate) local: [f64; 3],
+    /// 進來之前的視角，離開時退回。
+    pub(crate) back: CameraPose,
 }
 
 #[derive(Default)]

@@ -366,6 +366,7 @@ function main() {
       camera: {
         run: (orders, dt, scene) => view.run(orders, dt, scene) && syncCamera(),
         reset: () => view.restart(fit) && syncCamera(),
+        me: () => view.eyes?.object,
       },
       pad: makePad(cfg.interact.logic.pad),
       onText: (text) => {
@@ -381,6 +382,9 @@ function main() {
     homeBtn.textContent = L.restart;
   }
 
+  /// 按著的鍵。
+  const walking = new Set();
+
   /// 積木用到的搖桿與按鈕。
   function makePad(want) {
     const stick = want?.stick ? new Stick(canvasHost) : null;
@@ -392,11 +396,18 @@ function main() {
       },
       stick: () => {
         if (!stick) return undefined;
-        const [right, up] = stick.value;
-        const [x, y] = view.ground(stick.value);
+        const [right, up] = view.eyes ? walkKeys(stick.value) : stick.value;
+        const [x, y] = view.ground([right, up]);
         return { right, up, x, y };
       },
     };
+  }
+
+  /// 第一人稱在電腦上也可以用 WASD 走。
+  function walkKeys([right, up]) {
+    const on = (code) => (walking.has(code) ? 1 : 0);
+    const v = [right + on('KeyD') - on('KeyA'), up + on('KeyW') - on('KeyS')];
+    return v.map((x) => x / Math.max(Math.hypot(...v), 1));
   }
 
   /// 物理做不起來時，其他內容照常。
@@ -541,7 +552,10 @@ function main() {
   });
   fitBtn.addEventListener('click', () => view.open() || fit());
   fitBtn.hidden = view.fixed;
+  window.addEventListener('keyup', (e) => walking.delete(e.code));
+  window.addEventListener('blur', () => walking.clear());
   window.addEventListener('keydown', (e) => {
+    if (e.target === document.body && !e.ctrlKey && !e.metaKey && !e.altKey) walking.add(e.code);
     if (logicOn() && e.target === document.body) {
       const key = !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && keyName(e.code);
       if (key) state.logic.key(key);

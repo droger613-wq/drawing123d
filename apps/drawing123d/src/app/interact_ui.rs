@@ -215,6 +215,12 @@ impl App {
 
     /// 物件外框的中心，新節點先放在這裡。
     pub(super) fn interact_center(&self, scene: &AnimScene, target: &AnimTarget) -> Vec3 {
+        let (lo, hi) = self.interact_bounds(scene, target);
+        (lo + hi) * 0.5
+    }
+
+    /// 物件現在的外框（最小, 最大）；沒有形狀時是它的原點。
+    pub(super) fn interact_bounds(&self, scene: &AnimScene, target: &AnimTarget) -> (Vec3, Vec3) {
         let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
         let mut add = |p: Vec3| {
             lo = lo.min(p);
@@ -236,9 +242,10 @@ impl App {
             }
         }
         if lo.x <= hi.x {
-            return (lo + hi) * 0.5;
+            return (lo, hi);
         }
-        scene.rest_world(target).map_or(Vec3::ZERO, |m| DMat4::from_cols_array(&m).w_axis.truncate().as_vec3())
+        let at = scene.rest_world(target).map_or(Vec3::ZERO, |m| DMat4::from_cols_array(&m).w_axis.truncate().as_vec3());
+        (at, at)
     }
 
     fn interact_commit(&mut self) {
@@ -286,9 +293,14 @@ impl App {
                 if let Some(physics) = p.play.as_ref().and_then(|play| play.physics.as_ref()) {
                     physics.overlay(&scene, &mut poses);
                 }
+                let me = self.shots_me().cloned();
                 let mut pose = PoseCache::fixed(scene, poses);
                 if let Some(play) = &p.play {
                     pose.look = play.look.clone();
+                    if let Some(me) = me {
+                        let mine = pose.scene.nodes.keys().filter(|t| pose.scene.is_ancestor_or_self(&me, t));
+                        Rc::make_mut(&mut pose.look).hidden.extend(mine.map(|t| t.leaf_id().to_owned()));
+                    }
                 }
                 Some(pose)
             }

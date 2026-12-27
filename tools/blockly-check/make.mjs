@@ -318,13 +318,18 @@ const follow = workspace(
   )),
 );
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow })) {
+const first = workspace(at(0, chain(
+  block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+  block('d123_camera_first', 'f1', { OBJ: 's_me' }, { SPEED: n(1500, 'n1') }),
+)));
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
 
 // 舊的 XML 格式：同一份內容，加上早期寫法的例子
 const dom = (text) => Blockly.utils.xml.textToDom(text);
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow })) {
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first })) {
   const w = new Blockly.Workspace();
   Blockly.serialization.workspaces.load(doc, w);
   writeFileSync(new URL(`${name}.xml`, SAMPLES), `${Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(w))}\n`);

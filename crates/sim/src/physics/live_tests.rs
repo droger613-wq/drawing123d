@@ -191,3 +191,19 @@ fn placing_jumps_without_throwing() {
     run(&mut l, 1.5);
     assert!((l.world(0)[12] - 900.0).abs() < 20.0 && (l.world(0)[14] - 50.0).abs() < 5.0);
 }
+
+#[test]
+fn a_walker_stays_upright_and_is_stopped_by_a_wall() {
+    // 高 100 的牆擋在前面
+    let mut l = live(vec![dynamic_cube(translate(0.0, 0.0, 50.0)), fixed(translate(200.0, 0.0, 50.0))]);
+    l.walk(0);
+    for _ in 0..120 {
+        let z = l.velocity(0)[2];
+        l.set_velocity(0, [400.0, 0.0, z]);
+        l.advance(FRAME);
+    }
+    let w = l.world(0);
+    assert!((w[12] - 100.0).abs() < 2.0, "停在牆前：{}", w[12]);
+    assert!((w[14] - 50.0).abs() < 1.0 && (w[10] - 1.0).abs() < 1e-9, "站直、不爬牆：{w:?}");
+    assert!(l.touching(0, Touch::Body(1)));
+}

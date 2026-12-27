@@ -133,6 +133,7 @@ fn call(b: &Block) -> String {
         "d123_camera_player" => format!("run.cameraPlayer({}, {})", f("WHAT"), !on("ALLOW", "off")),
         "d123_camera_follow" => format!("run.cameraFollow({}, {})", f("OBJ"), f("SIDE")),
         "d123_camera_stay" => "run.cameraStay()".into(),
+        "d123_camera_first" => format!("run.firstPerson({}, {})", f("OBJ"), v("SPEED")),
         "d123_stick_drive" => format!("run.stickDrive({}, {})", f("OBJ"), v("SPEED")),
         "d123_wait" => format!("yield* run.wait({})", v("SECS")),
         "d123_broadcast" => format!("run.broadcast({})", f("MSG")),

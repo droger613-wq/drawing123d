@@ -184,6 +184,7 @@ impl PlayPhysics {
                     let _ = self.live.set_kind(i, kind);
                 }
             }
+            Physics::Walk { object } => self.named(object).into_iter().for_each(|i| self.live.walk(i)),
             Physics::Back { object } => {
                 for i in self.named(object) {
                     self.bodies[i].carry = None;
