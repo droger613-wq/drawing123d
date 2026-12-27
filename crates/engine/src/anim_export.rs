@@ -20,6 +20,8 @@ pub struct HtmlOpts {
     pub clips: Vec<Value>,
     /// 互動節點的資料，有值時可在瀏覽器直接拖動物件。
     pub interact: Option<Value>,
+    /// 開場鏡頭與玩家的操作限制。
+    pub camera: Option<Value>,
     /// 2D 面；`nodes` 的網格編號接在 `meshes` 後面。
     pub faces: Vec<ExportFace>,
 }
