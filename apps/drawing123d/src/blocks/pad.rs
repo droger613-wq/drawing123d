@@ -89,6 +89,14 @@ impl Fingers {
         out: &mut Vec<(Zone, Touched)>,
     ) {
         if phase == TouchPhase::Start {
+            // 網頁版先送滑鼠按下才送手指：同一次按，改由這根手指接手
+            let same = hit(pos).filter(|z| self.mouse == Some(*z));
+            if let Some(zone) = same {
+                self.mouse = None;
+                self.roles.insert(id, (Role::Pad(same), pos));
+                out.push((zone, Touched::Move(pos)));
+                return;
+            }
             let role = match hit(pos) {
                 Some(zone) => Role::Pad((!self.held().contains(&zone)).then_some(zone)),
                 None => Role::Other,
@@ -147,9 +155,11 @@ impl Fingers {
             return true;
         };
         if *pressed {
-            self.mouse = hit(*pos).filter(|_| self.roles.is_empty());
+            let zone = hit(*pos);
+            // 已經有手指時，這是系統替另一根手指模擬的，等它自己的事件
+            self.mouse = zone.filter(|_| self.roles.is_empty());
             out.extend(self.mouse.map(|z| (z, Touched::Press(*pos))));
-            return self.mouse.is_some();
+            return zone.is_some();
         }
         let zone = self.mouse.take();
         out.extend(zone.map(|z| (z, Touched::Release)));

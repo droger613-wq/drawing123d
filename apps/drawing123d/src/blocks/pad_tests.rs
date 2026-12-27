@@ -88,3 +88,27 @@ fn the_stick_stops_at_its_edge_and_a_button_fires_once() {
     pad.touched(Zone::Button(0), Touched::Release);
     assert!(pad.down.is_empty() && !Pad::new(&json!({})).stick);
 }
+
+/// 網頁版在手指事件之前，會先單獨送一批滑鼠按下。
+#[test]
+fn a_press_reported_before_the_finger_is_the_same_press() {
+    let mut f = Fingers::default();
+    assert_eq!(run(&mut f, vec![button(STICK, true)]), (vec![], vec![(Zone::Stick, Touched::Press(STICK))]));
+    let (mouse, pad) = run(&mut f, vec![button(STICK, true), touch(1, Start, STICK)]);
+    assert_eq!((mouse, pad), (vec![], vec![(Zone::Stick, Touched::Move(STICK))]), "不會按兩次");
+    let up = STICK - Vec2::new(0.0, 20.0);
+    let (_, pad) = run(&mut f, vec![Event::PointerMoved(up), touch(1, Move, up)]);
+    assert_eq!(pad, [(Zone::Stick, Touched::Move(up))]);
+    // 按著搖桿時按按鈕
+    assert_eq!(run(&mut f, vec![button(JUMP, true)]), (vec![], vec![]));
+    assert_eq!(run(&mut f, vec![button(STICK, true), touch(2, Start, JUMP)]).1, [(Zone::Button(0), Touched::Press(JUMP))]);
+    assert_eq!(run(&mut f, vec![button(JUMP, false), touch(2, End, JUMP)]).1, [(Zone::Button(0), Touched::Release)]);
+    assert_eq!(run(&mut f, vec![button(up, false)]), (vec![], vec![]));
+    let (mouse, pad) = run(&mut f, vec![button(up, false), Event::PointerGone, touch(1, End, up)]);
+    assert_eq!((mouse, pad), (vec![], vec![(Zone::Stick, Touched::Release)]));
+
+    // 先轉視角再按按鈕：另一根手指的滑鼠按下不能傳給 3D 畫面
+    run(&mut f, vec![button(SKY, true), touch(3, Start, SKY)]);
+    assert_eq!(run(&mut f, vec![button(JUMP, true)]), (vec![], vec![]));
+    assert_eq!(run(&mut f, vec![touch(4, Start, JUMP)]).1, [(Zone::Button(0), Touched::Press(JUMP))]);
+}
