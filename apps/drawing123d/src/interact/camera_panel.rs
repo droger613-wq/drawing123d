@@ -1,0 +1,210 @@
+//! 「鏡頭」面板：存下目前畫面、選開場鏡頭、決定玩家能不能轉動或縮放，並試看。
+
+use super::WIDTH;
+use doc::Doc;
+use eframe::egui::{self, Align2, Button, RichText, Ui, vec2};
+use geom::interact::{CameraSetup, CameraShot};
+use i18n::I18n;
+use ui_kit::LIGHT_CAD;
+use viewport::Camera;
+
+/// 手指按得到的高度。
+const TOUCH: f32 = 32.0;
+
+/// 套用中的開場鏡頭與限制，結束時把原來的視角換回來。
+pub(crate) struct Playing {
+    pub(crate) saved: Camera,
+    /// 開場鏡頭的視角；沒有開場鏡頭時不改。
+    pub(crate) fov: Option<f64>,
+    pub(crate) rev: u64,
+    /// 由積木試玩帶起的；否則是鏡頭面板的試看。
+    pub(crate) blocks: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct ShotsState {
+    pub(crate) open: bool,
+    /// 正在看的鏡頭 id。
+    pub(crate) viewing: Option<String>,
+    /// 改名中的鏡頭 id 與輸入內容。
+    pub(crate) rename: Option<(String, String)>,
+    /// 試看開始時的文件版次；沒在試看時是 `None`。
+    pub(crate) preview: Option<u64>,
+    pub(crate) playing: Option<Playing>,
+}
+
+pub(crate) enum ShotsExit {
+    Set(CameraSetup),
+    /// 把目前畫面存成新的鏡頭。
+    Capture,
+    /// 把這個鏡頭改成目前畫面。
+    Update(String),
+    Look(String),
+    Preview,
+    ExportHtml,
+}
+
+pub(crate) struct ShotsCtx<'a> {
+    pub(crate) state: &'a mut ShotsState,
+    pub(crate) doc: &'a Doc,
+    pub(crate) i18n: &'a I18n,
+    /// 不能存或試看的原因（翻譯 key）。
+    pub(crate) blocked: Option<&'static str>,
+    pub(crate) exits: &'a mut Vec<ShotsExit>,
+}
+
+impl ShotsCtx<'_> {
+    fn tr(&self, key: &str) -> String {
+        self.i18n.t(key).to_owned()
+    }
+
+    fn hint(&self, ui: &mut Ui, key: &str) {
+        ui.label(RichText::new(self.i18n.t(key)).color(LIGHT_CAD.muted).size(12.0));
+    }
+
+    fn button(&self, ui: &mut Ui, on: bool, key: &str) -> egui::Response {
+        ui.add_enabled(on, Button::new(self.i18n.t(key)).min_size(vec2(0.0, TOUCH)))
+    }
+
+    fn setup(&self) -> &CameraSetup {
+        &self.doc.interact.camera
+    }
+
+    fn change(&mut self, f: impl FnOnce(&mut CameraSetup)) {
+        let mut setup = self.setup().clone();
+        f(&mut setup);
+        self.exits.push(ShotsExit::Set(setup));
+    }
+
+    pub(crate) fn window_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        let mut open = true;
+        // 手機上放在下方，看得到上半部的畫面
+        let low = stage.width() < WIDTH * 1.6;
+        let (pivot, at) = if low {
+            (Align2::LEFT_BOTTOM, stage.left_bottom() + vec2(8.0, -8.0))
+        } else {
+            (Align2::LEFT_TOP, stage.left_top() + vec2(14.0, 14.0))
+        };
+        egui::Window::new(self.tr("panel.interact_camera.title"))
+            .id(egui::Id::unique("interact_camera_window"))
+            .open(&mut open)
+            .pivot(pivot)
+            .default_pos(at)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.set_width(WIDTH.min(stage.width() - 40.0));
+                self.body_ui(ui);
+            });
+        self.state.open = open;
+    }
+
+    fn body_ui(&mut self, ui: &mut Ui) {
+        let free = self.blocked.is_none();
+        if self.button(ui, free, "panel.interact_camera.capture").clicked() {
+            self.exits.push(ShotsExit::Capture);
+        }
+        self.hint(ui, self.blocked.unwrap_or("panel.interact_camera.capture_hint"));
+        ui.separator();
+        let doc = self.doc;
+        let setup = &doc.interact.camera;
+        if setup.shots.is_empty() {
+            self.hint(ui, "panel.interact_camera.empty");
+        }
+        egui::ScrollArea::vertical().id_salt("interact_shots").max_height(220.0).show(ui, |ui| {
+            for shot in &setup.shots {
+                ui.push_id(&shot.id, |ui| self.shot_ui(ui, shot, free));
+            }
+        });
+        if !setup.shots.is_empty() && setup.start.is_none() {
+            self.hint(ui, "panel.interact_camera.no_start");
+        }
+        ui.separator();
+        self.locks_ui(ui);
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            let used = !setup.is_empty();
+            let try_it = self
+                .button(ui, free && used, "panel.interact_camera.preview")
+                .on_hover_text(self.tr("panel.interact_camera.preview_tip"))
+                .on_disabled_hover_text(self.tr(self.blocked.unwrap_or("panel.interact_camera.nothing")));
+            if try_it.clicked() {
+                self.exits.push(ShotsExit::Preview);
+            }
+            let export = self
+                .button(ui, used, "panel.interact_camera.export")
+                .on_hover_text(self.tr("panel.interact_camera.export_tip"))
+                .on_disabled_hover_text(self.tr("panel.interact_camera.nothing"));
+            if export.clicked() {
+                self.exits.push(ShotsExit::ExportHtml);
+            }
+        });
+    }
+
+    fn shot_ui(&mut self, ui: &mut Ui, shot: &CameraShot, free: bool) {
+        if self.state.rename.as_ref().is_some_and(|(id, _)| *id == shot.id) {
+            self.rename_ui(ui, shot);
+            return;
+        }
+        let viewing = self.state.viewing.as_ref() == Some(&shot.id);
+        let is_start = self.setup().start.as_ref() == Some(&shot.id);
+        ui.horizontal(|ui| {
+            let name = Button::selectable(viewing, shot.name.as_str()).min_size(vec2(0.0, TOUCH));
+            if ui.add_enabled(free, name).on_hover_text(self.tr("panel.interact_camera.look_tip")).clicked() {
+                self.exits.push(ShotsExit::Look(shot.id.clone()));
+            }
+            if is_start {
+                ui.label(RichText::new(self.tr("panel.interact_camera.is_start")).color(LIGHT_CAD.accent).size(12.0));
+            }
+        });
+        if !viewing {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if self.button(ui, free && !is_start, "panel.interact_camera.set_start").clicked() {
+                self.change(|c| c.start = Some(shot.id.clone()));
+            }
+            let update = self.button(ui, free, "panel.interact_camera.update");
+            if update.on_hover_text(self.tr("panel.interact_camera.update_tip")).clicked() {
+                self.exits.push(ShotsExit::Update(shot.id.clone()));
+            }
+            if self.button(ui, true, "panel.interact_camera.rename").clicked() {
+                self.state.rename = Some((shot.id.clone(), shot.name.clone()));
+            }
+            if self.button(ui, true, "panel.interact_camera.delete").clicked() {
+                self.change(|c| {
+                    c.shots.retain(|s| s.id != shot.id);
+                    // 開場的刪掉後換成清單第一個
+                    if is_start {
+                        c.start = c.shots.first().map(|s| s.id.clone());
+                    }
+                });
+            }
+        });
+    }
+
+    fn rename_ui(&mut self, ui: &mut Ui, shot: &CameraShot) {
+        let Some((_, text)) = &mut self.state.rename else { return };
+        let r = ui.add(egui::TextEdit::singleline(text).desired_width(200.0).min_size(vec2(0.0, TOUCH)));
+        if !r.lost_focus() {
+            r.request_focus();
+            return;
+        }
+        let name = text.trim().to_owned();
+        self.state.rename = None;
+        let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if !cancelled && !name.is_empty() && name != shot.name {
+            self.change(|c| c.shots.iter_mut().filter(|s| s.id == shot.id).for_each(|s| s.name.clone_from(&name)));
+        }
+    }
+
+    fn locks_ui(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new(self.tr("panel.interact_camera.player")).strong());
+        let (mut turn, mut zoom) = (!self.setup().lock_turn, !self.setup().lock_zoom);
+        if ui.checkbox(&mut turn, self.tr("panel.interact_camera.turn")).changed() {
+            self.change(|c| c.lock_turn = !turn);
+        }
+        if ui.checkbox(&mut zoom, self.tr("panel.interact_camera.zoom")).changed() {
+            self.change(|c| c.lock_zoom = !zoom);
+        }
+    }
+}

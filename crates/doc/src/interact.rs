@@ -4,7 +4,7 @@
 use crate::Doc;
 use geom::anim::eval::Poses;
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{InteractNode, InteractSetup, TrackShape, Values, chain_through, evaluate};
+use geom::interact::{CameraSetup, InteractNode, InteractSetup, TrackShape, Values, chain_through, evaluate};
 
 impl Doc {
     /// 各節點在 `values` 下的姿態；沒列出的節點維持模型目前的位置。
@@ -36,6 +36,14 @@ impl Doc {
         let before = self.interact.nodes.len();
         self.interact.nodes.retain(|n| n.id != id);
         before != self.interact.nodes.len()
+    }
+
+    /// 取代鏡頭設定。不正確時文件不變；回傳有沒有改變。
+    pub fn set_interact_camera(&mut self, setup: CameraSetup) -> Result<bool, String> {
+        setup.validate()?;
+        let changed = setup != self.interact.camera;
+        self.interact.camera = setup;
+        Ok(changed)
     }
 
     /// 物件被刪除後清掉它的節點；接在它身上的改成不接任何物件。
@@ -97,7 +105,7 @@ fn clamped(setup: &InteractSetup, values: &Values) -> InteractSetup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use geom::interact::{Dof, Preset};
+    use geom::interact::{CameraShot, Dof, Preset};
     use geom::{Geom, PrimKind, Transform};
     use glam::DVec3;
 
@@ -180,6 +188,22 @@ mod tests {
         second.attach = Some(AnimTarget::node(&a));
         assert!(doc.set_interact_node(second).is_err());
         assert_eq!(doc.interact.nodes.len(), 1);
+    }
+
+    #[test]
+    fn cameras_are_saved_as_version_15_and_bad_ones_are_refused() {
+        let mut doc = Doc::default();
+        let shot = |fov| CameraShot { id: "cam_1".into(), name: "開場".into(), pos: [0.0, -300.0, 80.0], target: [0.0; 3], fov };
+        let setup = |fov| CameraSetup { shots: vec![shot(fov)], start: Some("cam_1".into()), ..Default::default() };
+        assert!(doc.set_interact_camera(setup(35.0)).unwrap());
+        assert!(!doc.set_interact_camera(setup(35.0)).unwrap(), "沒有改變");
+        assert!(doc.set_interact_camera(setup(0.0)).is_err());
+        let json = doc.to_project_json().unwrap();
+        assert!(json.contains("\"version\":15"), "{json}");
+        assert_eq!(Doc::parse_project_json(&json).unwrap().interact, doc.interact);
+        assert!(Doc::parse_project_json(&json.replace("\"start\":\"cam_1\"", "\"start\":\"x\"")).is_err());
+        doc.set_interact_camera(CameraSetup::default()).unwrap();
+        assert!(!doc.to_project_json().unwrap().contains("camera"));
     }
 
     #[test]

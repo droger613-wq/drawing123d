@@ -408,6 +408,7 @@ impl Api {
             clips: plan.animations.iter().map(|x| x.extras.clone()).collect(),
             interact: plan.interact.clone(),
             faces: plan.faces.clone(),
+            camera: plan.camera.clone(),
         });
         let bytes = drawing123d_engine::anim_export::scene_export(
             &mut self.kernel,
@@ -454,6 +455,7 @@ impl Api {
             obj.insert("logic".into(), json!(logic));
             let physics = plan.interact.as_ref().is_some_and(|v| v.get("physics").is_some());
             obj.insert("physics".into(), json!(physics));
+            obj.insert("camera".into(), json!(plan.camera.is_some()));
         }
         Ok(out)
     }
@@ -466,9 +468,9 @@ fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result<(bool, Int
         return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 匯出"));
     }
     match a.include.as_deref() {
-        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html, physics: html && doc.physics_moves() })),
+        None | Some("all") => Ok((true, Interactive { nodes: html, logic: html, physics: html && doc.physics_moves(), camera: html })),
         Some("animation") => Ok((true, only)),
-        Some(x @ ("interact" | "logic" | "physics")) if !a.clips.is_empty() || a.sequence => {
+        Some(x @ ("interact" | "logic" | "physics" | "camera")) if !a.clips.is_empty() || a.sequence => {
             Err(ApiError::new(Code::Usage, format!("--include {x} 不含動畫，不能再指定段落")))
         }
         Some("interact") => Ok((false, Interactive { nodes: true, ..only })),
@@ -477,7 +479,11 @@ fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result<(bool, Int
             Err(ApiError::new(Code::Usage, "沒有會動的物理物件；先把物件的物理角色設成動態或碰撞後動態"))
         }
         Some("physics") => Ok((false, Interactive { physics: true, ..only })),
-        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic、physics"))),
+        Some("camera") if doc.interact.camera.is_empty() => {
+            Err(ApiError::new(Code::Usage, "沒有鏡頭設定；先用 interact_camera_set 加上鏡頭"))
+        }
+        Some("camera") => Ok((false, Interactive { camera: true, ..only })),
+        Some(x) => Err(ApiError::new(Code::Usage, format!("不認得的內容「{x}」，可用：all、animation、interact、logic、physics、camera"))),
     }
 }
 

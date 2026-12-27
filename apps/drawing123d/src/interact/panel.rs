@@ -1,7 +1,7 @@
 //! 「節點」面板：增加與編輯節點、六個自由度、預覽時輸入數值。
 
 use super::dot::AXIS_COLORS;
-use super::{Draft, InteractCtx, InteractExit, target_name};
+use super::{WIDTH, Draft, InteractCtx, InteractExit, target_name};
 use eframe::egui::{self, Color32, RichText, Ui};
 use geom::anim::AnimTarget;
 use geom::interact::{AXES, Dof, InteractNode, Preset, is_rotation};
@@ -22,7 +22,6 @@ const PRESETS: [(Preset, &str, &str); 3] = [
 ];
 /// 自由度數值的上限（mm 或度）。
 pub(super) const LIMIT: f64 = 1.0e6;
-const WIDTH: f32 = 330.0;
 
 fn axis_color(axis: usize) -> Color32 {
     let c = AXIS_COLORS[axis % 3].map(|v| (v * 255.0) as u8);
@@ -120,7 +119,7 @@ impl InteractCtx<'_> {
 
     fn node_list(&mut self, ui: &mut Ui) {
         let doc = self.core.doc;
-        if doc.interact.is_empty() {
+        if doc.interact.nodes.is_empty() {
             self.hint(ui, "panel.interact.empty");
             return;
         }

@@ -101,7 +101,7 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
     let faces = html.map_or(&[][..], |h| h.faces.as_slice());
     let glb = scene_glb(kernel, meshes, nodes, animations, linear, faces)?;
     Ok(match html {
-        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips, h.interact.as_ref()).into_bytes(),
+        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips, h.interact.as_ref(), h.camera.as_ref()).into_bytes(),
         None => glb,
     })
 }

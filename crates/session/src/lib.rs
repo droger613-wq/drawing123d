@@ -176,6 +176,7 @@ impl Session {
                     | Command::UpsertInteractNode { .. }
                     | Command::DeleteInteractNode { .. }
                     | Command::ApplyInteractPose { .. }
+                    | Command::SetInteractCamera { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -215,6 +216,7 @@ impl Session {
                     | Command::UpsertInteractNode { .. }
                     | Command::DeleteInteractNode { .. }
                     | Command::ApplyInteractPose { .. }
+                    | Command::SetInteractCamera { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -363,6 +365,7 @@ fn is_interact_command(cmd: &Command) -> bool {
         Command::UpsertInteractNode { .. } |
         Command::DeleteInteractNode { .. } |
         Command::SetInteractLogic { .. } |
+        Command::SetInteractCamera { .. } |
         Command::ApplyInteractPose { .. }
     )
 }

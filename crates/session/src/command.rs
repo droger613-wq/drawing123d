@@ -224,6 +224,10 @@ pub enum Command {
     SetInteractLogic {
         workspace: String,
     },
+    /// 取代鏡頭設定：存下的視角、開場鏡頭與玩家的操作限制，單筆 Undo。
+    SetInteractCamera {
+        setup: geom::interact::CameraSetup,
+    },
     /// 把拖好的姿態寫回模型位置，節點記住新的值，單筆 Undo。
     ApplyInteractPose {
         values: geom::interact::Values,

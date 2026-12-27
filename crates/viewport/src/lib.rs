@@ -137,6 +137,14 @@ pub struct CameraAnim {
     pub to_target: Vec3,
 }
 
+/// 使用者不能做的視角操作；程式自己設定位置不受影響。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CameraLock {
+    pub turn: bool,
+    /// 縮放與平移。
+    pub zoom: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct Camera {
     pub pos: Vec3,
@@ -147,6 +155,7 @@ pub struct Camera {
     /// 場景包圍球，每幀由視口更新，決定遠裁面與縮放上限（見 clip.rs）。
     pub scene: Option<clip::SceneSphere>,
     pub anim: Option<CameraAnim>,
+    pub lock: CameraLock,
 }
 
 impl Default for Camera {
@@ -160,6 +169,7 @@ impl Default for Camera {
             far: 20000.0,
             scene: None,
             anim: None,
+            lock: CameraLock::default(),
         }
     }
 }
@@ -202,6 +212,9 @@ impl Camera {
     }
 
     pub fn orbit(&mut self, dx: f32, dy: f32) {
+        if self.lock.turn {
+            return;
+        }
         self.anim = None;
         let pv = self.target;
         let az = Quat::from_axis_angle(Vec3::Z, -dx * 0.007);
@@ -225,6 +238,9 @@ impl Camera {
     }
 
     pub fn pan(&mut self, dx: f32, dy: f32, viewport_h: f32) {
+        if self.lock.zoom {
+            return;
+        }
         self.anim = None;
         let h = viewport_h.max(1.0);
         let dist = (self.target - self.pos).length().max(1.0);
@@ -242,6 +258,9 @@ impl Camera {
     }
 
     pub fn zoom(&mut self, scroll_y: f32) {
+        if self.lock.zoom {
+            return;
+        }
         self.anim = None;
         let factor = 0.9982f32.powf(scroll_y.clamp(-400.0, 400.0));
         let off = self.pos - self.target;
@@ -267,6 +286,9 @@ impl Camera {
 
     /// 平滑轉到指定視角方向（dir 為由 target 指向相機的單位方向）。
     pub fn animate_to_dir(&mut self, dir: Vec3, now_sec: f64, target_override: Option<(Vec3, f32)>) {
+        if self.lock.turn || (self.lock.zoom && target_override.is_some()) {
+            return;
+        }
         let mut d = dir.normalize_or(Vec3::new(0.6, -0.8, 0.62).normalize());
         if d.z.abs() > 0.9999 {
             d = Vec3::new(0.0, -0.0002 * d.z.signum(), d.z.signum()).normalize();
@@ -513,6 +535,23 @@ mod tests {
             RenderBackground::effective(DisplayMode::ShadedEdges, false),
             RenderBackground::Environment
         );
+    }
+
+    #[test]
+    fn a_locked_camera_ignores_the_user() {
+        let mut cam = Camera { lock: CameraLock { turn: true, zoom: true }, ..Default::default() };
+        let before = (cam.pos, cam.target);
+        cam.orbit(40.0, 20.0);
+        cam.pan(40.0, 20.0, 600.0);
+        cam.zoom(100.0);
+        cam.animate_home(0.0);
+        cam.animate_to_dir(Vec3::Z, 0.0, None);
+        assert!(cam.anim.is_none() && (cam.pos, cam.target) == before);
+        cam.lock.turn = false;
+        cam.orbit(40.0, 20.0);
+        assert!(cam.pos != before.0 && cam.target == before.1);
+        cam.animate_to_dir(Vec3::Z, 0.0, None);
+        assert!(cam.anim.is_some(), "只鎖縮放時仍可轉到指定方向");
     }
 
     #[test]

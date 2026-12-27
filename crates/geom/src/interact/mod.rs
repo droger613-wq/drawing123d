@@ -7,6 +7,7 @@
 //!
 //! 單位：平移 mm、旋轉度（可超過 360°）。旋轉依節點的 X、Y、Z 軸順序。
 
+mod camera;
 mod drag;
 mod export;
 mod model;
@@ -20,6 +21,7 @@ mod track_setup;
 #[cfg(test)]
 mod track_tests;
 
+pub use camera::{CameraSetup, CameraShot, FOV_RANGE, shown_fov, square_fov};
 pub use drag::{Grab, Ray, drag_to};
 pub use export::{object_id, viewer_setup};
 pub use model::{AXES, Dof, InteractNode, InteractSetup, Preset, Values, is_rotation};

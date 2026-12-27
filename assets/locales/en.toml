@@ -1287,6 +1287,8 @@ lang = "Player language"
 style = "Export style"
 style_normal = "Normal (grid + edges)"
 style_render = "Render style"
+camera = "Camera (opening view and player controls)"
+camera_tip = "The file opens at the opening view and limits orbiting and zooming as set; combine it with other content or export it alone"
 
 [dialog.svg_source]
 title = "Choose SVG source"
@@ -1783,7 +1785,7 @@ body = "• Open the window from “Object tree” on the top toolbar, then “E
 
 [help.interact]
 title = "Interaction nodes"
-body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model. Export HTML… saves one file where the objects can be dragged in a computer or phone browser.\n• Move along path / face: select an object, press Move along path / face…, then click a sketch line, an edge or a face. Choose whether it turns with the path; lines and edges can be limited to a part, and cylinders limit sliding and turning separately. Other parts are not avoided yet.\n• Blocks: Interact → Blocks opens the editor at the bottom. Drag an event in from the left (or tap it), then attach actions below. To choose an object, click the field and then Pick in the view. Copy, paste, delete and undo work as usual, and dragging a block back to the list deletes it. Press Try it to run them: click, drag or press keys, running blocks light up, and Esc stops without changing the model. Export HTML… saves one file that plays in a browser."
+body = "Select an object and choose Interact → Nodes → Add node. Put the dot where the object should turn or slide (clicking a hole, cylinder or flat face aligns it), then set each of the six directions to fixed, range or free. Preview dragging lets you drag objects without changing the model; Set as current position writes it into the model. Export HTML… saves one file where the objects can be dragged in a computer or phone browser.\n• Move along path / face: select an object, press Move along path / face…, then click a sketch line, an edge or a face. Choose whether it turns with the path; lines and edges can be limited to a part, and cylinders limit sliding and turning separately. Other parts are not avoided yet.\n• Blocks: Interact → Blocks opens the editor at the bottom. Drag an event in from the left (or tap it), then attach actions below. To choose an object, click the field and then Pick in the view. Copy, paste, delete and undo work as usual, and dragging a block back to the list deletes it. Press Try it to run them: click, drag or press keys, running blocks light up, and Esc stops without changing the model. Export HTML… saves one file that plays in a browser.\n• Camera: Interact → Camera. Turn the model to the angle you want, press Save current view, and choose one as the opening. You can turn off orbiting or zooming for players; Preview shows the result, and trying out blocks and exported HTML follow it too."
 
 [help.step_assembly]
 title = "STEP assembly import"
@@ -2202,6 +2204,8 @@ shared_updated = "Updated shared hole \"{a}\" ({b} holes re-cut)"
 shared_edit_begin = "Editing shared hole \"{a}\" sketch: finish to save it back to the part library and re-cut every hole"
 shared_captured_linked = " (original hole linked; editing the sketch re-cuts it)"
 shared_edit_cancelled = "Cancelled editing shared hole \"{a}\" sketch; original profile kept"
+camera_unchanged = "The camera didn't change"
+camera_updated = "Camera updated"
 
 [err.core_session]
 interact_missing = "This node no longer exists"
@@ -2341,6 +2345,10 @@ shared_edit_busy = "A shared-hole sketch edit is in progress; finish or cancel i
 shared_edit_none = "Not currently editing a shared-hole sketch"
 shared_edit_sketch_missing = "The shared-hole sketch is missing from the edit scene and cannot be saved; cancel the edit"
 shared_in_use = "{a} holes still use this shared hole, so it cannot be deleted; delete those holes first"
+camera_view = "The view's position or angle isn't valid"
+camera_name = "The view needs a name"
+camera_duplicate = "Two views have the same id"
+camera_start = "The opening view no longer exists"
 
 [msg.core_feature]
 label_diameter = "Diameter dimension"
@@ -2854,6 +2862,34 @@ tip = "Along path / face: move an object along a sketch line, an edge or a face,
 [tool.interact_blocks]
 label = "Blocks"
 tip = "Blocks: arrange what happens on a click, a drag or after a time"
+
+[tool.interact_camera]
+label = "Camera"
+tip = "Camera: save views, choose the opening one, and set whether players can orbit or zoom"
+
+[panel.interact_camera]
+title = "Camera"
+capture = "Save current view"
+capture_hint = "Drag with one finger or the left button to orbit; pinch or use the wheel to zoom. The area inside the frame is visible on phones held either way."
+empty = "No views yet. Turn the model to the angle you want, then save it."
+default_name = "View {n}"
+look_tip = "Go to this view"
+is_start = "Opening"
+set_start = "Use as opening"
+update = "Set to current view"
+update_tip = "Replace this view with the current angle"
+rename = "Rename"
+delete = "Delete"
+no_start = "No opening view: the file opens showing everything."
+player = "Players can"
+turn = "Orbit (drag with one finger)"
+zoom = "Zoom and pan (two fingers)"
+preview = "Preview"
+preview_tip = "Start from the opening view with only the controls players have; trying out blocks does the same"
+nothing = "Save a view or turn off a player control first"
+stop = "End preview"
+export = "Export HTML…"
+export_tip = "Save one file for a phone, tablet or computer browser; it can also include interaction and animation"
 
 [panel.interact]
 title = "Interaction nodes"

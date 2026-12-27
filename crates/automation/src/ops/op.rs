@@ -468,6 +468,16 @@ pub enum Op {
     InteractNodeDelete { id: String },
     /// 取代整份互動積木：Blockly 的 JSON，物件或文字都可以。
     InteractLogicSet { workspace: serde_json::Value },
+    /// 取代整份鏡頭設定；都不給就是清空。
+    InteractCameraSet {
+        #[serde(default)]
+        shots: Vec<super::camera::ShotSpec>,
+        start: Option<String>,
+        #[serde(default)]
+        lock_turn: bool,
+        #[serde(default)]
+        lock_zoom: bool,
+    },
     /// 把物件移到節點自由度的指定值。
     InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },
     Undo {},

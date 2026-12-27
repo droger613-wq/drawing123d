@@ -110,6 +110,8 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) interact_track: bool,
     /// 積木編輯器是否開著。
     pub(crate) interact_blocks: bool,
+    /// 鏡頭面板是否開著。
+    pub(crate) interact_camera: bool,
     /// 動畫模式鎖住建模：不能用的工具灰顯。
     pub(crate) anim_locked: bool,
     pub(crate) display_mode: DisplayMode,

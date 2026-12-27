@@ -1,6 +1,6 @@
 //! 互動節點的指令：新增／修改、刪除、把拖好的姿態寫回模型。
 use crate::{Command, Session};
-use geom::interact::{InteractNode, Values};
+use geom::interact::{CameraSetup, InteractNode, Values};
 
 impl Session {
     pub(crate) fn exec_interact(&mut self, cmd: Command) -> Result<String, String> {
@@ -8,6 +8,7 @@ impl Session {
             Command::UpsertInteractNode { node } => self.interact_upsert(node),
             Command::DeleteInteractNode { id } => self.interact_delete(&id),
             Command::SetInteractLogic { workspace } => self.interact_logic(&workspace),
+            Command::SetInteractCamera { setup } => self.interact_camera(setup),
             Command::ApplyInteractPose { values } => self.interact_apply(&values),
             _ => unreachable!("exec_interact 只接受分派給它的指令"),
         }
@@ -42,6 +43,16 @@ impl Session {
         self.history.push(&prev);
         self.dirty = true;
         Ok("已更新互動積木".into())
+    }
+
+    fn interact_camera(&mut self, setup: CameraSetup) -> Result<String, String> {
+        let prev = self.doc.to_data();
+        if !self.doc.set_interact_camera(setup)? {
+            return Ok("鏡頭沒有變更".into());
+        }
+        self.history.push(&prev);
+        self.dirty = true;
+        Ok("已更新鏡頭".into())
     }
 
     fn interact_apply(&mut self, values: &Values) -> Result<String, String> {

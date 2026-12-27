@@ -1,5 +1,6 @@
 //! 節點資料：放置的位置與方向、六個自由度、接在哪個物件上。
 
+use super::camera::CameraSetup;
 use super::track::Track;
 use crate::anim::AnimTarget;
 use crate::{Quat, Vec3};
@@ -158,11 +159,14 @@ pub struct InteractSetup {
     /// 存成文字是因為積木接長後巢狀層數會超過一般 JSON 讀取的上限。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub logic: String,
+    /// 鏡頭：存下的視角與玩家能不能轉動、縮放。
+    #[serde(default, skip_serializing_if = "CameraSetup::is_empty")]
+    pub camera: CameraSetup,
 }
 
 impl InteractSetup {
     pub fn is_empty(&self) -> bool {
-        self.nodes.is_empty() && self.logic.is_empty()
+        self.nodes.is_empty() && self.logic.is_empty() && self.camera.is_empty()
     }
 
     pub fn node(&self, id: &str) -> Option<&InteractNode> {

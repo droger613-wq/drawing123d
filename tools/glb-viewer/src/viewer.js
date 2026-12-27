@@ -27,6 +27,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AskBox } from './ask.js';
+import { CameraView, helpText } from './camera.js';
 import { DragMode } from './drag.js';
 import { LogicPlayer } from './play.js';
 
@@ -40,17 +41,20 @@ const LABELS = {
     fit: '重設視角',
     none: '（沒有動畫）',
     error: '無法載入模型：',
-    help: '拖曳旋轉、右鍵平移、滾輪縮放；空白鍵播放或暫停',
+    sep: '；',
+    turn: '拖空白處轉視角',
+    zoom: '兩指或滾輪縮放',
+    space: '空白鍵播放或暫停',
     free: '自由拖動',
     physics: '即時物理',
-    physicsHelp: '物件會掉落、碰撞；拖空白處轉視角，兩指或滾輪縮放',
+    physicsHelp: '物件會掉落、碰撞',
     physicsError: '無法開始物理：',
     home: '回到原位',
-    dragHelp: '拖動會亮起來的物件；拖空白處轉視角，兩指或滾輪縮放',
+    dragHelp: '拖動會亮起來的物件',
     logic: '互動',
     restart: '重新開始',
     answer: '確定',
-    logicHelp: '點選或拖動會亮起來的物件；拖空白處轉視角，兩指或滾輪縮放',
+    logicHelp: '點選或拖動會亮起來的物件',
     logicError: '執行積木時出錯：',
   },
   en: {
@@ -62,17 +66,20 @@ const LABELS = {
     fit: 'Reset view',
     none: '(no animation)',
     error: 'Could not load the model: ',
-    help: 'Drag to orbit, right-drag to pan, wheel to zoom; Space plays or pauses',
+    sep: '; ',
+    turn: 'drag empty space to orbit',
+    zoom: 'pinch or wheel to zoom',
+    space: 'Space plays or pauses',
     free: 'Free dragging',
     physics: 'Live physics',
-    physicsHelp: 'Objects fall and collide; drag empty space to orbit, pinch or wheel to zoom',
+    physicsHelp: 'Objects fall and collide',
     physicsError: 'Could not start physics: ',
     home: 'Put back',
-    dragHelp: 'Drag the objects that light up; drag empty space to orbit, pinch or wheel to zoom',
+    dragHelp: 'Drag the objects that light up',
     logic: 'Interactive',
     restart: 'Restart',
     answer: 'OK',
-    logicHelp: 'Click or drag the objects that light up; drag empty space to orbit, pinch or wheel to zoom',
+    logicHelp: 'Click or drag the objects that light up',
     logicError: 'A block failed: ',
   },
 };
@@ -126,7 +133,6 @@ function main() {
   replayBtn.textContent = L.replay;
   fitBtn.textContent = L.fit;
   homeBtn.textContent = L.home;
-  $('d123-help').textContent = L.help;
 
   const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -151,6 +157,7 @@ function main() {
   const camera = new PerspectiveCamera(40, 1, 0.001, 1000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  const view = new CameraView(cfg.camera, camera, controls);
 
   const state = {
     root: null,
@@ -174,8 +181,9 @@ function main() {
     const w = canvasHost.clientWidth || window.innerWidth;
     const h = canvasHost.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
-    camera.aspect = w / Math.max(h, 1);
-    camera.updateProjectionMatrix();
+    view.resize(w / Math.max(h, 1));
+    // 玩家自己調不回來，轉了螢幕方向要重新對準
+    if (state.root && view.fixed && !view.start) fit();
   }
   window.addEventListener('resize', resize);
 
@@ -303,9 +311,12 @@ function main() {
     $('d123-bar').dataset.drag = on ? '1' : '';
     const help = $('d123-help');
     const canDrag = cfg.interact.nodes.length > 0;
-    help.textContent = !on ? L.help : state.logic ? L.logicHelp : canDrag ? L.dragHelp : L.physicsHelp;
+    const action = state.logic ? L.logicHelp : canDrag ? L.dragHelp : L.physicsHelp;
+    help.textContent = on ? helpText(L, view, action) : playHelp();
     help.dataset.drag = on ? '1' : '';
   }
+
+  const playHelp = () => helpText(L, view, null, state.clips.length > 0 && L.space);
 
   function addDragging(gltf) {
     state.drag = new DragMode({
@@ -494,7 +505,8 @@ function main() {
     pause();
     setTime(Number(slider.value));
   });
-  fitBtn.addEventListener('click', fit);
+  fitBtn.addEventListener('click', () => view.open() || fit());
+  fitBtn.hidden = view.fixed;
   window.addEventListener('keydown', (e) => {
     if (logicOn() && e.target === document.body) {
       const key = !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && keyName(e.code);
@@ -541,6 +553,7 @@ function main() {
     setTime,
     play,
     pause,
+    camera: () => ({ pos: camera.position.toArray(), target: controls.target.toArray(), fov: camera.fov }),
     time: () => (state.action ? state.action.time : 0),
     playing: () => !!(state.action && !state.action.paused),
     interact: {
@@ -594,6 +607,8 @@ function main() {
         opt.textContent = L.none;
         clipSel.appendChild(opt);
         for (const el of [clipSel, playBtn, replayBtn, loopBox, slider]) el.disabled = true;
+        // 只有鏡頭時沒有東西可播放
+        if (cfg.camera) for (const el of document.querySelectorAll('#d123-bar .d123-anim')) el.hidden = true;
       } else {
         state.clips.forEach((c, i) => {
           if (c.userData.d123_logic_only) return;
@@ -605,7 +620,9 @@ function main() {
       }
       computeBounds();
       if (normal) addNormalOverlay(gltf.scene, state.bounds);
+      $('d123-help').textContent = playHelp();
       fit();
+      view.open();
       if (cfg.interact) addDragging(gltf);
       else if (state.clips.length > 0) selectClip(0, false);
       setPlaying(false);

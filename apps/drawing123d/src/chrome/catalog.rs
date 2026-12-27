@@ -142,6 +142,9 @@ impl ChromeCtx<'_> {
                 tool("blocks", "tool.interact_blocks.label", "tool.interact_blocks.tip", Act::InteractBlocks)
                     .active(c.interact_blocks)
                     .when(!c.part_editing && !c.shared_hole_editing),
+                tool("camera", "tool.interact_camera.label", "tool.interact_camera.tip", Act::InteractCamera)
+                    .active(c.interact_camera)
+                    .when(!c.part_editing && !c.shared_hole_editing),
             ],
         }
     }
