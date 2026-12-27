@@ -78,6 +78,7 @@ impl App {
             face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays,
             sketch_snap_hit, crosshair_cursor,
         ) = self.viewport_frame_data(rect, gizmo_center, g_scale);
+        let nav = self.shots_nav().or(self.chrome.nav);
         let events = show_viewport(
             ui,
             &mut self.camera,
@@ -105,7 +106,7 @@ impl App {
                 dim_overlay,
                 dim_overlays: &dim_overlays,
                 crosshair_cursor,
-                nav: self.shots_nav().or(self.chrome.nav),
+                nav,
                 home_tip: self.i18n.t("tool.view_home.tip"),
                 snap_labels: snap_labels(&self.i18n),
                 cube_tip: self.i18n.t("tool.viewcube.tip"),
