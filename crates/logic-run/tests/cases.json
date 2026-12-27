@@ -3898,5 +3898,141 @@
     }
    }
   ]
- }
+ },
+{
+ "name": "第一人稱：一塊積木就能走",
+ "setup": {
+  "code": [
+   "d123.on(\"start\", {\"block\":\"e\",\"again\":\"ignore\"}, function* (run) {",
+   "run.firstPerson(\"s_me\", 200);",
+   "});"
+  ],
+  "nodes": {},
+  "clips": {},
+  "physics": {
+   "speeds": [],
+   "touching": [],
+   "moves": [
+    "s_me"
+   ]
+  }
+ },
+ "steps": [
+  {
+   "input": {},
+   "want": {
+    "camera": [
+     {
+      "do": "follow",
+      "object": "s_me",
+      "side": "first"
+     }
+    ],
+    "physics": [
+     {
+      "do": "body",
+      "object": "s_me",
+      "moves": true
+     },
+     {
+      "do": "walk",
+      "object": "s_me"
+     },
+     {
+      "do": "run",
+      "on": true
+     },
+     {
+      "do": "velocity",
+      "object": "s_me",
+      "axis": 0,
+      "value": 0
+     },
+     {
+      "do": "velocity",
+      "object": "s_me",
+      "axis": 1,
+      "value": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "dt": 0.1,
+    "stick": {
+     "right": 0,
+     "up": 1,
+     "x": 0.6,
+     "y": -0.8
+    }
+   },
+   "want": {
+    "camera": [],
+    "physics": [
+     {
+      "do": "velocity",
+      "object": "s_me",
+      "axis": 0,
+      "value": 120
+     },
+     {
+      "do": "velocity",
+      "object": "s_me",
+      "axis": 1,
+      "value": -160
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "dt": 0.1,
+    "stick": {
+     "right": 0,
+     "up": 0,
+     "x": 0,
+     "y": 0
+    }
+   },
+   "want": {
+    "physics": [
+     {
+      "do": "velocity",
+      "object": "s_me",
+      "axis": 0,
+      "value": 0
+     },
+     {
+      "do": "velocity",
+      "object": "s_me",
+      "axis": 1,
+      "value": 0
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "dt": 0.1
+   },
+   "want": {
+    "physics": [
+     {
+      "do": "velocity",
+      "object": "s_me",
+      "axis": 0,
+      "value": 0
+     },
+     {
+      "do": "velocity",
+      "object": "s_me",
+      "axis": 1,
+      "value": 0
+     }
+    ]
+   }
+  }
+ ]
+}
 ]

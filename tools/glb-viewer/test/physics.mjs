@@ -255,4 +255,19 @@ function world(auto = false) {
   w.run(90);
   near(w.at(0)[2], 0, 0.3, '放開就掉下來');
 }
+// 走路：站直、被牆擋住，推著牆也不會黏在半空
+{
+  const live = new Live(RAPIER, data([body('dynamic', at(0, 0, 60)), body('fixed', at(60, 0, 0), { still: 3, solid: null })], {
+    shapes: [...SHAPES.slice(0, 3), box(0.02, 0.2, 0.2, true)],
+  }));
+  live.walk(0);
+  for (let k = 0; k < 120; k++) {
+    live.setVelocity(0, [200, 0, live.velocity(0)[2]]);
+    live.advance(1 / 60);
+  }
+  const m = live.pose(0);
+  near(m[12], 40, 1, '停在牆前');
+  near(m[14], 0, 0.5, '掉到地面，沒有黏在牆上');
+  near(m[10], 1, 1e-4, '站直');
+}
 console.log('匯出檔的即時物理：全部通過');

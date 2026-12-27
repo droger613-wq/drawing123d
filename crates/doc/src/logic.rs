@@ -134,7 +134,8 @@ fn node_setup(n: &InteractNode) -> Value {
 
 /// 積木會向物理問的事與會動的物件；沒用到物理是 `None`。`touching` 第二項空白是地面。
 fn physics_setup(ws: &Workspace) -> Option<Value> {
-    let is_physics = |b: &&&Block| b.def().is_some_and(|d| d.category == Category::Physics);
+    // 第一人稱用物理走路
+    let is_physics = |b: &&&Block| b.kind == "d123_camera_first" || b.def().is_some_and(|d| d.category == Category::Physics);
     let blocks = ws.blocks();
     let used: Vec<&Block> = blocks.iter().filter(|b| !b.disabled()).filter(is_physics).copied().collect();
     if used.is_empty() {
@@ -144,7 +145,7 @@ fn physics_setup(ws: &Workspace) -> Option<Value> {
     let speeds: BTreeSet<&str> = of("d123_speed").iter().map(|b| b.text("OBJ")).collect();
     let mut touching: BTreeSet<(&str, &str)> = of("d123_touching").iter().map(|b| (b.text("OBJ"), b.text("OTHER"))).collect();
     touching.extend(of("d123_touching_ground").iter().map(|b| (b.text("OBJ"), "")));
-    let moves: BTreeSet<&str> = of("d123_set_body").iter().map(|b| b.text("OBJ")).collect();
+    let moves: BTreeSet<&str> = of("d123_set_body").iter().chain(&of("d123_camera_first")).map(|b| b.text("OBJ")).collect();
     Some(json!({ "speeds": speeds, "touching": touching, "moves": moves }))
 }
 
@@ -152,7 +153,7 @@ fn physics_setup(ws: &Workspace) -> Option<Value> {
 fn pad_setup(ws: &Workspace) -> Option<Value> {
     let blocks = ws.blocks();
     let used = || blocks.iter().filter(|b| !b.disabled());
-    let stick = used().any(|b| matches!(b.kind.as_str(), "d123_stick" | "d123_stick_drive"));
+    let stick = used().any(|b| matches!(b.kind.as_str(), "d123_stick" | "d123_stick_drive" | "d123_camera_first"));
     let mut buttons: Vec<&str> = Vec::new();
     for name in used().filter(|b| b.kind == "d123_on_button").map(|b| b.text("LABEL")) {
         if !name.is_empty() && !buttons.contains(&name) {
@@ -208,6 +209,15 @@ mod tests {
         assert_eq!(doc.logic_setup().unwrap()["pad"], json!({ "stick": true, "buttons": ["跳"] }));
         doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/door.json")).unwrap();
         assert!(doc.logic_setup().unwrap().get("pad").is_none());
+    }
+
+    #[test]
+    fn walking_brings_physics_and_the_stick() {
+        let mut doc = Doc::default();
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/first.json")).unwrap();
+        let setup = doc.logic_setup().unwrap();
+        assert_eq!(setup["physics"], json!({ "speeds": [], "touching": [], "moves": ["s_me"] }));
+        assert_eq!(setup["pad"], json!({ "stick": true, "buttons": [] }));
     }
 
     #[test]

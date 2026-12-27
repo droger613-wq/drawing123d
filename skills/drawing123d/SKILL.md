@@ -300,6 +300,9 @@ Setting a node never moves the model.
   (`ALLOW: on|off`, `WHAT: turn|zoom`). Moves wait until they finish.
   `d123_camera_follow` (`OBJ`, `SIDE: behind|side|top|keep`) keeps following
   until `d123_camera_stay` or another move.
+  `d123_camera_first` (`OBJ`, input `SPEED` mm/s) is first person: it starts
+  physics, walks the object with an on-screen joystick (or WASD) and puts the
+  camera at its eye height; walls stop it. Use one upright solid as the player.
   On-screen controls: `d123_on_button` (event, `LABEL` = the button text),
   `d123_stick_drive` (`OBJ`, input `SPEED` mm/s; needs `d123_physics` started
   and the object moving) and `d123_stick` (`WAY: right|up|x|y`, a number from

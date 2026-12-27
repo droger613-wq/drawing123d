@@ -8,7 +8,7 @@ const SPIN = 2;
 const LAG = 0.15;
 const STILL = 0.03;
 const LEVEL = 0.26;
-const PITCH = { behind: 25, side: 10, top: 89.5 };
+const PITCH = { behind: 25, side: 10, top: 89.5, first: 0 };
 
 /// [距離, 方位角, 仰角]；正上方沒有方位角。
 function around({ pos, target }) {
@@ -35,8 +35,10 @@ class Ease {
 }
 
 export class Follow {
-  constructor(side) {
+  /// 第一人稱（first）的 `reach` 大約是物件的高度，之後 `step` 的 `center` 給眼睛的位置。
+  constructor(side, reach = 0) {
     this.side = side;
+    this.reach = reach;
     this.fresh = true;
     this.last = null;
     this.az = -Math.PI / 2;
@@ -59,6 +61,7 @@ export class Follow {
 
   /// `now` 是目前的視角（含玩家剛做的轉動），`center` 是物件現在的中心。
   step(now, center, dt) {
+    if (this.side === 'first') return this.lookOut(now, center, dt);
     let [r, az, pitch] = around(now);
     az ??= this.az;
     const away = center.map((v, i) => v - now.target[i]);
@@ -85,9 +88,24 @@ export class Follow {
     const limit = r * LAG + this.ease('gap', dt, 0);
     if (far * rest > limit) rest = limit / far;
     const target = center.map((v, i) => v - away[i] * rest);
-    const flat = r * Math.cos(pitch);
-    const pos = [target[0] + flat * Math.cos(az), target[1] + flat * Math.sin(az), target[2] + r * Math.sin(pitch)];
-    return { ...now, pos, target };
+    const back = offset(r, az, pitch);
+    return { ...now, pos: target.map((v, i) => v + back[i]), target };
+  }
+
+  /// 鏡頭釘在眼睛上，方向由玩家轉。
+  lookOut(now, eye, dt) {
+    const [, az, pitch] = around(now);
+    this.az = az ?? this.az;
+    if (this.fresh) {
+      this.fresh = false;
+      this.from = now.pos.map((v, i) => v - eye[i]);
+      this.eases.pitch = new Ease(pitch, 0, START);
+      this.eases.gap = new Ease(1, 0, START);
+    }
+    const back = offset(this.reach, this.az, this.ease('pitch', dt, pitch));
+    const k = this.ease('gap', dt, 0);
+    const pos = eye.map((v, i) => v + this.from[i] * k);
+    return { ...now, pos, target: pos.map((v, i) => v - back[i]) };
   }
 
   turn(heading, az) {
@@ -96,6 +114,19 @@ export class Follow {
     const near = wrap(heading + Math.PI / 2 - az);
     return Math.abs(near) > Math.PI / 2 ? wrap(near + Math.PI) : near;
   }
+}
+
+/// 離開第一人稱：退到原來 `back` 的距離與仰角，方向留著，物件回到畫面中間。
+export function stepBack(now, back) {
+  const [r, , pitch] = around(back);
+  const away = offset(r, around(now)[1] ?? -Math.PI / 2, pitch);
+  return { ...back, pos: now.pos.map((v, i) => v + away[i]), target: now.pos };
+}
+
+/// 距離、方位角、仰角 → 從看著的位置到鏡頭。
+function offset(r, az, pitch) {
+  const flat = r * Math.cos(pitch);
+  return [flat * Math.cos(az), flat * Math.sin(az), r * Math.sin(pitch)];
 }
 
 /// 搖桿的 [右, 上] 換成世界的 [X, Y]：往上推就是往畫面深處走。

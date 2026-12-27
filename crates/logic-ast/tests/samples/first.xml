@@ -1,0 +1,1 @@
+<xml xmlns="https://developers.google.com/blockly/xml"><block type="d123_on_start" id="e1" x="40" y="0"><field name="AGAIN">ignore</field><next><block type="d123_camera_first" id="f1"><field name="OBJ">s_me</field><value name="SPEED"><block type="math_number" id="n1"><field name="NUM">1500</field></block></value></block></next></block></xml>

@@ -292,3 +292,48 @@ fn a_2d_view_is_saved_and_only_used_where_chosen() {
     u.steps(2);
     assert!(!u.app().camera.flat, "關掉面板後照平常的立體畫面");
 }
+
+#[test]
+fn first_person_looks_from_the_object_and_walks_with_keys() {
+    let mut u = Ui::new(PC);
+    let before = u.pos();
+    let id = u.app().selection()[0].clone();
+    let workspace = format!(
+        r#"{{"blocks":{{"blocks":[
+        {{"type":"d123_on_start","id":"e","fields":{{"AGAIN":"ignore"}},"next":{{"block":
+        {{"type":"d123_camera_first","id":"f","fields":{{"OBJ":"{id}"}},"inputs":{{"SPEED":{{"shadow":{{"type":"math_number","id":"n","fields":{{"NUM":200}}}}}}}}}}}}}},
+        {{"type":"d123_on_button","id":"b","fields":{{"LABEL":"停","AGAIN":"ignore"}},"next":{{"block":{{"type":"d123_camera_stay","id":"y"}}}}}}]}}}}"#
+    );
+    let look = |u: &Ui| (u.app().camera.target - u.app().camera.pos).normalize();
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace });
+    u.act(Act::InteractBlocks);
+    u.h.state_mut().play_start();
+    for _ in 0..2000 {
+        if u.app().shots_walking() && look(&u).z.abs() < 1e-3 {
+            break;
+        }
+        u.steps(1);
+    }
+    assert!(u.app().shots_walking() && look(&u).z.abs() < 1e-3, "平視");
+    u.steps(60);
+    let shown = |u: &Ui| crate::anim_ctrl::display_solids(&u.app().session.doc, &u.app().anim, 0.0).len();
+    assert_eq!(shown(&u), 0, "自己不畫");
+    let (at, way) = (u.pos(), look(&u));
+    u.h.key_down(egui::Key::W);
+    u.steps(60);
+    u.h.key_up(egui::Key::W);
+    u.steps(3);
+    let went = u.pos() - at;
+    assert!(went.length() > 2.0 && went.normalize().dot(way) > 0.99, "往看的方向走：{went}");
+    let at = u.pos();
+    u.steps(20);
+    assert!((u.pos() - at).length() < 0.5, "放開就停");
+    // 停止跟隨：退開，看得到自己
+    u.h.state_mut().interact.play_mut().unwrap().events.push(logic_run::Event::Button { name: "停".into() });
+    u.steps(3);
+    assert!(!u.app().shots_walking() && (u.pos() - at).length() > 10.0);
+    assert_eq!(shown(&u), 1);
+    u.h.state_mut().interact_stop();
+    u.steps(2);
+    assert_eq!(u.pos(), before, "停止後回到原來的畫面");
+}

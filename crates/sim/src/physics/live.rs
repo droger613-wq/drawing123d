@@ -218,6 +218,15 @@ impl Live {
         Ok(())
     }
 
+    /// 用來走路：永遠站直，也不會被牆或地面的摩擦力黏住。
+    pub fn walk(&mut self, i: usize) {
+        let handle = self.scene.colliders[i];
+        self.scene.world.collider_set[handle].set_friction(0.0);
+        let rb = self.body_mut(i);
+        rb.lock_rotations(true, true);
+        rb.set_angvel(Vector::ZERO, true);
+    }
+
     /// 加上一個速度（mm/s），和物件多重無關。固定或正被帶著走的推不動，回 `false`。
     pub fn push(&mut self, i: usize, by: [f64; 3]) -> bool {
         let v = self.velocity(i);

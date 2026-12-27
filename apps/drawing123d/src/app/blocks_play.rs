@@ -76,7 +76,7 @@ impl App {
     /// 每幀推進一次；不在試玩時不做事。
     pub(super) fn play_tick(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
-        let stick = self.pad_stick();
+        let stick = self.pad_stick(ctx);
         let Some(preview) = &mut self.interact.preview else { return };
         let Some(play) = &mut preview.play else { return };
         let dt = play.advance(now);

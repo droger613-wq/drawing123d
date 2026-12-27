@@ -1,6 +1,6 @@
 // 鏡頭：開場視角，以及玩家能不能轉動、縮放。
 import { MathUtils } from 'three';
-import { Follow, stickOnGround } from './follow.js';
+import { Follow, stepBack, stickOnGround } from './follow.js';
 
 /// 正中央正方形的視角（度）→ 畫面上下的視角；直式畫面以寬度為準。和 Rust 的 `shown_fov` 相同。
 export function shownFov(fov, aspect) {
@@ -17,6 +17,9 @@ const swap = (p, f) => ({ ...p, pos: f(p.pos), target: f(p.target) });
 const ZOOM = [0.1, 10];
 /// 鏡頭和看著的位置至少離這麼遠（公尺）。
 const NEAREST = 1e-5;
+/// 第一人稱的視角（度）；眼睛在物件中心往上，占高度的比例。
+const EYE_FOV = 55;
+export const EYE = 0.4;
 
 /// 鏡頭相對看著位置的 [距離, 方位角, 仰角]；Y 朝上，方位角和模型的 Z 朝上一致。
 function around(p) {
@@ -64,6 +67,8 @@ export class CameraView {
     this.moving = null;
     /// 正在跟的物件：`{ object, by }`
     this.follow = null;
+    /// 第一人稱：`{ object, back }`，`back` 是離開時要退回的視角
+    this.eyes = null;
     /// 正中央正方形的視角；null 表示用檢視器原本的
     this.fov = this.start?.fov ?? null;
     this.setFlat(this.start?.flat);
@@ -145,8 +150,15 @@ export class CameraView {
         locks = true;
       } else if (o.do === 'follow') {
         this.moving = null;
-        this.follow = { object: o.object, by: new Follow(o.side) };
-      } else if (o.do === 'stay') this.follow = null;
+        if (o.side === 'first') this.lookOut(o.object, scene);
+        else {
+          this.leave();
+          this.follow = { object: o.object, by: new Follow(o.side) };
+        }
+      } else if (o.do === 'stay') {
+        this.leave();
+        this.follow = null;
+      }
       else this.go(o, scene);
     }
     this.chase(dt, scene);
@@ -155,8 +167,32 @@ export class CameraView {
 
   /// 跟著物件走一幀；物件刪掉了就停在原地。
   chase(dt, scene) {
-    const center = this.follow && scene.center(this.follow.object);
+    const center = this.follow && (this.eyes ? scene.box(this.follow.object)?.eye : scene.center(this.follow.object));
     if (center) this.place(swap(this.follow.by.step(swap(this.pose(), toZ), toZ(center), dt), toY));
+  }
+
+  /// 從物件的眼睛看出去；物件本身先不畫，才不會擋住。
+  lookOut(object, scene) {
+    const box = scene.box(object);
+    if (!box) return;
+    this.eyes = { object, back: this.eyes?.back ?? this.pose() };
+    this.follow = { object, by: new Follow('first', box.height) };
+    this.see(EYE_FOV, false);
+  }
+
+  /// 離開第一人稱，退回看得到物件的距離。
+  leave() {
+    if (!this.eyes) return;
+    const to = swap(stepBack(swap(this.pose(), toZ), swap(this.eyes.back, toZ)), toY);
+    this.eyes = null;
+    this.see(to.fov, to.flat);
+    this.place(to);
+  }
+
+  see(fov, flat) {
+    this.fov = fov;
+    this.setFlat(flat);
+    this.resize(this.camera.aspect);
   }
 
   /// 搖桿的 [右, 上] 照現在的視角換成物件座標的 [X, Y]。
@@ -172,6 +208,8 @@ export class CameraView {
   }
 
   go(order, scene) {
+    if (order.do === 'look') this.leave();
+    if (order.do === 'zoom' && this.eyes) return;
     const from = this.pose();
     let to = null;
     if (order.do === 'shot') to = scene.shot(order.shot);
@@ -188,6 +226,7 @@ export class CameraView {
     }
     if (!to || Math.hypot(...to.pos.map((v, i) => v - to.target[i])) <= NEAREST) return;
     this.follow = null;
+    this.eyes = null;
     this.moving = { from, to, orbit: order.do === 'shot', secs: order.secs, elapsed: order.late };
     this.advance(0);
   }
@@ -199,9 +238,7 @@ export class CameraView {
     const done = m.elapsed >= m.secs - 1e-6;
     const now = blend(m.from, m.to, done ? 1 : m.elapsed / m.secs, m.orbit);
     if (done) this.moving = null;
-    this.fov = now.fov;
-    this.setFlat(now.flat);
-    this.resize(this.camera.aspect);
+    this.see(now.fov, now.flat);
     this.place(now);
   }
 

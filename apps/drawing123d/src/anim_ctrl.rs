@@ -79,7 +79,7 @@ pub(crate) struct PoseCache {
 }
 
 /// 試玩積木時物件的樣子，以實體、零件或草圖的編號記錄。
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct PlayLook {
     pub(crate) hidden: HashSet<String>,
     /// `#rrggbb`；換色時不套材質。

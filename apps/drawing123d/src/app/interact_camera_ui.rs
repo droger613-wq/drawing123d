@@ -4,13 +4,14 @@
 
 use super::state::App;
 use crate::anim_export_ui::ExportFocus;
-use crate::interact::camera_panel::{Playing, ShotsCtx, ShotsExit};
+use crate::interact::camera_panel::{Eyes, Playing, ShotsCtx, ShotsExit};
 use eframe::egui::{self, Align2, Color32, Key, Stroke, vec2};
 use geom::anim::AnimTarget;
 use geom::interact::{
-    CameraMove, CameraPose, CameraShot, FOV_RANGE, Follow, FollowSide, shown_fov, square_fov, stick_on_ground,
+    CameraMove, CameraPose, CameraShot, FOV_RANGE, Follow, FollowSide, shown_fov, square_fov, step_back,
+    stick_on_ground,
 };
-use glam::Vec3;
+use glam::{DMat4, DVec3, Vec3};
 use logic_run::CameraOrder;
 use session::Command;
 use viewport::{Camera, CameraAnim, CameraLock};
@@ -21,6 +22,9 @@ const LOOK_SECS: f64 = 0.4;
 const ZOOM: std::ops::RangeInclusive<f64> = 0.1..=10.0;
 /// 鏡頭和看著的位置至少離這麼遠（mm）。
 const NEAREST: f64 = 0.01;
+/// 第一人稱的視角（度）；眼睛在物件中心往上，占高度的比例。和匯出的 HTML 相同。
+const EYE_FOV: f64 = 55.0;
+const EYE: f64 = 0.4;
 
 fn apart(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt()
@@ -98,6 +102,7 @@ impl App {
             blocks,
             moving: None,
             follow: None,
+            eyes: None,
         });
         self.camera.anim = None;
         if let Some(s) = start {
@@ -170,12 +175,15 @@ impl App {
             }
             CameraOrder::Look { object, secs, late } => {
                 let Some(target) = self.shots_target(object) else { return };
+                self.shots_leave();
                 let at = self.shots_center(&target);
                 let from = self.shots_pose();
                 if apart(from.pos, at) > NEAREST {
                     self.shots_go(CameraPose { target: at, ..from }, false, *secs, *late);
                 }
             }
+            // 眼睛就在物件上，沒有遠近可調
+            CameraOrder::Zoom { .. } if self.shots_walking() => {}
             CameraOrder::Zoom { times, secs, late } => {
                 let from = self.shots_pose();
                 let times = times.clamp(*ZOOM.start(), *ZOOM.end());
@@ -187,7 +195,13 @@ impl App {
                     self.shots_go(CameraPose { pos, ..from }, false, *secs, *late);
                 }
             }
+            CameraOrder::Follow { object, side } if side == "first" => {
+                if let Some(target) = self.shots_target(object) {
+                    self.shots_look_out(target);
+                }
+            }
             CameraOrder::Follow { object, side } => {
+                self.shots_leave();
                 let target = self.shots_target(object);
                 let Some(p) = &mut self.shots.playing else { return };
                 p.moving = None;
@@ -195,6 +209,7 @@ impl App {
                 self.camera.anim = None;
             }
             CameraOrder::Stay => {
+                self.shots_leave();
                 if let Some(p) = &mut self.shots.playing {
                     p.follow = None;
                 }
@@ -220,10 +235,67 @@ impl App {
         from_vec(self.interact_center(&scene, target))
     }
 
+    /// 正在用第一人稱。
+    pub(super) fn shots_walking(&self) -> bool {
+        self.shots.playing.as_ref().is_some_and(|p| p.eyes.is_some())
+    }
+
+    /// 第一人稱時扮演的物件；它自己不畫，才不會擋住畫面。
+    pub(super) fn shots_me(&self) -> Option<&AnimTarget> {
+        Some(&self.shots.playing.as_ref()?.eyes.as_ref()?.target)
+    }
+
+    /// 物件現在的位置與方向。
+    fn shots_world(&self, target: &AnimTarget) -> Option<DMat4> {
+        let pose = self.anim.interact_pose.as_ref()?;
+        pose.poses.world(&pose.scene, target).map(|m| DMat4::from_cols_array(&m))
+    }
+
+    fn shots_look_out(&mut self, target: AnimTarget) {
+        // 同一個物件再做一次，不能從已經藏起來的樣子量
+        if self.shots_me() == Some(&target) {
+            return;
+        }
+        let scene = self.interact_scene();
+        let (lo, hi) = self.interact_bounds(&scene, &target);
+        let height = f64::from(hi.z - lo.z).max(1.0);
+        let eye = ((lo + hi) * 0.5).as_dvec3() + DVec3::Z * height * EYE;
+        let whole = |t: &&AnimTarget| !scene.nodes.values().any(|n| n.parent.as_ref() == Some(*t));
+        let parts = scene.nodes.keys().filter(|t| scene.is_ancestor_or_self(&target, t));
+        let body = parts.filter(whole).min().unwrap_or(&target).clone();
+        let Some(world) = self.shots_world(&body) else { return };
+        let now = self.shots_pose();
+        let Some(p) = &mut self.shots.playing else { return };
+        let back = p.eyes.take().map_or(now, |e| e.back);
+        let local = world.inverse().transform_point3(eye).to_array();
+        p.eyes = Some(Eyes { target: target.clone(), body, local, back });
+        p.follow = Some((target, Follow::first(height)));
+        p.moving = None;
+        (p.fov, p.flat) = (Some(EYE_FOV), false);
+        self.camera.anim = None;
+    }
+
+    /// 離開第一人稱，退回看得到物件的距離。
+    fn shots_leave(&mut self) {
+        let now = self.shots_pose();
+        let Some(p) = &mut self.shots.playing else { return };
+        let Some(e) = p.eyes.take() else { return };
+        let to = step_back(&now, &e.back);
+        (p.fov, p.flat) = (Some(to.fov), to.flat);
+        (self.camera.pos, self.camera.target) = (to_vec(to.pos), to_vec(to.target));
+        self.shots_fov();
+    }
+
+    /// 眼睛現在的位置；不是第一人稱時是 `None`。
+    fn shots_eye(&self) -> Option<[f64; 3]> {
+        let e = self.shots.playing.as_ref()?.eyes.as_ref()?;
+        Some(self.shots_world(&e.body)?.transform_point3(e.local.into()).to_array())
+    }
+
     /// 跟著物件走一幀；玩家這一幀轉的角度留著。
     fn shots_follow(&mut self, dt: f64) {
         let Some((target, mut by)) = self.shots.playing.as_mut().and_then(|p| p.follow.take()) else { return };
-        let center = self.shots_center(&target);
+        let center = self.shots_eye().unwrap_or_else(|| self.shots_center(&target));
         let now = by.step(&self.shots_pose(), center, dt);
         (self.camera.pos, self.camera.target) = (to_vec(now.pos), to_vec(now.target));
         if let Some(p) = &mut self.shots.playing {
@@ -246,7 +318,7 @@ impl App {
     fn shots_go(&mut self, to: CameraPose, orbit: bool, secs: f64, late: f64) {
         let from = self.shots_pose();
         let Some(p) = &mut self.shots.playing else { return };
-        p.follow = None;
+        (p.follow, p.eyes) = (None, None);
         p.moving = Some(CameraMove { from, to, orbit, secs, elapsed: late });
         self.camera.anim = None;
         self.shots_advance(0.0);

@@ -2,7 +2,7 @@
 
 use super::state::App;
 use crate::blocks::pad::{REACH, Zone};
-use eframe::egui::{self, Align2, Area, Color32, FontId, Id, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{self, Align2, Area, Color32, FontId, Id, Key, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use logic_run::{Event, Stick};
 use ui_kit::LIGHT_CAD;
 
@@ -42,9 +42,13 @@ impl App {
     }
 
     /// 給積木的搖桿數值；沒放搖桿時是 `None`。
-    pub(super) fn pad_stick(&self) -> Option<Stick> {
+    pub(super) fn pad_stick(&self, ctx: &egui::Context) -> Option<Stick> {
         let pad = &self.interact.play()?.pad;
-        let [right, up] = pad.value();
+        let mut v = pad.value();
+        if self.shots_walking() && !ctx.egui_wants_keyboard_input() {
+            v = with_keys(v, |key| ctx.input(|i| i.key_down(key) && !i.modifiers.any()));
+        }
+        let [right, up] = v;
         let [x, y] = self.shots_ground([right, up]);
         pad.stick.then_some(Stick { right, up, x, y })
     }
@@ -88,6 +92,13 @@ impl App {
             });
         }
     }
+}
+
+/// 第一人稱在電腦上也可以用 WASD 走。
+fn with_keys([right, up]: [f64; 2], down: impl Fn(Key) -> bool) -> [f64; 2] {
+    let on = |key| f64::from(u8::from(down(key)));
+    let v = [right + on(Key::D) - on(Key::A), up + on(Key::W) - on(Key::S)];
+    v.map(|x| x / v[0].hypot(v[1]).max(1.0))
 }
 
 /// 佔住這塊位置，滑鼠不會穿過去碰到 3D 畫面。

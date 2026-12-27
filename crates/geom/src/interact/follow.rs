@@ -30,6 +30,8 @@ pub enum FollowSide {
     Top,
     /// 目前的角度。
     Keep,
+    /// 從物件的眼睛看出去；用 [`Follow::first`] 建立。
+    First,
 }
 
 impl FollowSide {
@@ -50,6 +52,7 @@ impl FollowSide {
             Self::Side => 10.0,
             // 正上方沒有方位角，差一點點
             Self::Top => 89.5,
+            Self::First => 0.0,
             Self::Keep => return None,
         };
         Some(degrees.to_radians())
@@ -89,11 +92,35 @@ pub struct Follow {
     dist: Option<Ease>,
     /// 剛開始時離物件還很遠，允許的落後量慢慢縮小，畫面才不會跳。
     gap: Option<Ease>,
+    /// 第一人稱看著前面多遠的一點，以及一開始離眼睛的位移。
+    reach: f64,
+    from: Vec3,
 }
 
 impl Follow {
     pub fn new(side: FollowSide) -> Self {
-        Self { side, fresh: true, last: None, az: -FRAC_PI_2, pitch: None, dist: None, gap: None }
+        Self { side, fresh: true, last: None, az: -FRAC_PI_2, pitch: None, dist: None, gap: None, reach: 0.0, from: [0.0; 3] }
+    }
+
+    /// 第一人稱；`reach` 大約是物件的高度。之後 [`step`](Self::step) 的 `center` 給眼睛的位置。
+    pub fn first(reach: f64) -> Self {
+        Self { reach, ..Self::new(FollowSide::First) }
+    }
+
+    /// 鏡頭釘在眼睛上，方向由玩家轉。
+    fn look_out(&mut self, now: &CameraPose, eye: Vec3, dt: f64) -> CameraPose {
+        let (_, az, pitch) = around(now);
+        self.az = az.unwrap_or(self.az);
+        if std::mem::take(&mut self.fresh) {
+            self.from = std::array::from_fn(|i| now.pos[i] - eye[i]);
+            let ease = |from, to| Some(Ease { from, to, secs: START, elapsed: 0.0 });
+            (self.pitch, self.gap) = (ease(pitch, 0.0), ease(1.0, 0.0));
+        }
+        let pitch = Ease::step(&mut self.pitch, dt).unwrap_or(pitch);
+        let k = Ease::step(&mut self.gap, dt).unwrap_or(0.0);
+        let pos: Vec3 = std::array::from_fn(|i| eye[i] + self.from[i] * k);
+        let back = offset(self.reach, self.az, pitch);
+        CameraPose { pos, target: std::array::from_fn(|i| pos[i] - back[i]), ..*now }
     }
 
     /// 跟隨中拉近幾倍。
@@ -104,6 +131,9 @@ impl Follow {
 
     /// `now` 是目前的視角（含玩家剛做的轉動），`center` 是物件現在的中心。
     pub fn step(&mut self, now: &CameraPose, center: Vec3, dt: f64) -> CameraPose {
+        if self.side == FollowSide::First {
+            return self.look_out(now, center, dt);
+        }
         let (r, az, pitch) = around(now);
         let mut az = az.unwrap_or(self.az);
         let away: Vec3 = std::array::from_fn(|i| center[i] - now.target[i]);
@@ -127,8 +157,8 @@ impl Follow {
         let left = length(away) * rest;
         let rest = if left > limit { rest * limit / left } else { rest };
         let target: Vec3 = std::array::from_fn(|i| center[i] - away[i] * rest);
-        let flat = r * pitch.cos();
-        let pos = [target[0] + flat * az.cos(), target[1] + flat * az.sin(), target[2] + r * pitch.sin()];
+        let back = offset(r, az, pitch);
+        let pos = std::array::from_fn(|i| target[i] + back[i]);
         CameraPose { pos, target, ..*now }
     }
 
@@ -141,9 +171,22 @@ impl Follow {
                 let near = wrap(heading + FRAC_PI_2 - az);
                 if near.abs() > FRAC_PI_2 { wrap(near + PI) } else { near }
             }
-            FollowSide::Top | FollowSide::Keep => 0.0,
+            FollowSide::Top | FollowSide::Keep | FollowSide::First => 0.0,
         }
     }
+}
+
+/// 離開第一人稱：退到原來 `back` 的距離與仰角，方向留著，物件回到畫面中間。
+pub fn step_back(now: &CameraPose, back: &CameraPose) -> CameraPose {
+    let (r, _, pitch) = around(back);
+    let away = offset(r, around(now).1.unwrap_or(-FRAC_PI_2), pitch);
+    CameraPose { pos: std::array::from_fn(|i| now.pos[i] + away[i]), target: now.pos, ..*back }
+}
+
+/// 距離、方位角、仰角 → 從看著的位置到鏡頭。
+fn offset(r: f64, az: f64, pitch: f64) -> Vec3 {
+    let flat = r * pitch.cos();
+    [flat * az.cos(), flat * az.sin(), r * pitch.sin()]
 }
 
 /// 搖桿的 (右, 上) 換成世界的 (X, Y)：往上推就是往畫面深處走。
@@ -191,10 +234,11 @@ mod tests {
     #[test]
     fn following_matches_the_html_viewer() {
         let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
-        assert_eq!(cases.len(), 6);
+        assert_eq!(cases.len(), 7);
         for c in cases {
-            let mut follow = Follow::new(FollowSide::parse(&c.side));
-            let mut now = CameraPose { pos: c.pos, target: c.target, fov: 35.0, flat: c.flat };
+            let mut follow = if c.side == "first" { Follow::first(40.0) } else { Follow::new(FollowSide::parse(&c.side)) };
+            let start = CameraPose { pos: c.pos, target: c.target, fov: 35.0, flat: c.flat };
+            let mut now = start;
             for (i, s) in c.steps.iter().enumerate() {
                 if let Some([times, secs]) = s.zoom {
                     follow.zoom(&now, times, secs, 0.0);
@@ -204,6 +248,12 @@ mod tests {
                 let got = now.pos.iter().chain(&now.target).chain(&ground);
                 let want = s.pos.iter().chain(&s.target).chain(&s.ground);
                 assert!(got.zip(want).all(|(a, b)| (a - b).abs() < 1e-5), "{} 第 {i} 步：{now:?}", c.side);
+            }
+            if c.side == "first" {
+                let out = step_back(&now, &start);
+                assert_eq!(out.target, now.pos);
+                assert!((around(&out).0 - around(&start).0).abs() < 1e-9);
+                assert!((around(&out).1.unwrap() - around(&now).1.unwrap()).abs() < 1e-9);
             }
         }
     }

@@ -477,6 +477,14 @@ export class Live {
     return b.solid;
   }
 
+  /// 用來走路：永遠站直，也不會被牆或地面的摩擦力黏住。
+  walk(i) {
+    const { rb, collider } = this.bodies[i];
+    collider.setFriction(0);
+    rb.lockRotations(true, true);
+    rb.setAngvel(xyz([0, 0, 0]), true);
+  }
+
   push(i, by) {
     const v = this.velocity(i);
     this.setVelocity(i, v.map((x, k) => x + by[k]));
@@ -603,6 +611,7 @@ export class PhysicsPlayer {
     else if (c.do === 'push') each((i) => live.push(i, c.by));
     else if (c.do === 'velocity') each((i) => live.setVelocity(i, live.velocity(i).map((v, k) => (k === c.axis ? c.value : v))));
     else if (c.do === 'body') each((i) => live.setKind(i, c.moves ? 'dynamic' : 'fixed'));
+    else if (c.do === 'walk') each((i) => live.walk(i));
     else if (c.do === 'back') {
       each((i) => {
         this.bodies[i].carry = null;

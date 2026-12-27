@@ -2,6 +2,7 @@
 // 執行程式與桌面版是同一份（crates/logic-run/assets/runtime.js）。
 import { Box3, Matrix4, PropertyBinding, Vector3 } from 'three';
 import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
+import { EYE } from './camera.js';
 import { fromGltf } from './drag.js';
 
 export class LogicPlayer {
@@ -119,15 +120,26 @@ export class LogicPlayer {
   scene() {
     return {
       shot: (id) => this.setup.logic.shots?.[id],
-      center: (object) => {
-        const box = new Box3();
-        for (const mesh of this.drag.meshes) {
-          const own = this.drag.objectOf.get(mesh);
-          if (own !== undefined && this.chains[own].includes(object)) box.expandByObject(mesh);
-        }
-        return box.isEmpty() ? null : box.getCenter(new Vector3()).toArray();
+      center: (object) => this.around(object)?.getCenter(new Vector3()).toArray(),
+      /// 眼睛的位置與物件的高度
+      box: (object) => {
+        const box = this.around(object);
+        if (!box) return null;
+        const [x, y, z] = box.getCenter(new Vector3()).toArray();
+        const height = box.max.y - box.min.y;
+        return { eye: [x, y + height * EYE, z], height };
       },
     };
+  }
+
+  /// 物件現在的外框；物件不在時是 null。
+  around(object) {
+    const box = new Box3();
+    for (const mesh of this.drag.meshes) {
+      const own = this.drag.objectOf.get(mesh);
+      if (own !== undefined && this.chains[own].includes(object)) box.expandByObject(mesh);
+    }
+    return box.isEmpty() ? null : box;
   }
 
   /// 推進物理；碰到的東西下一幀交給積木。
@@ -149,14 +161,16 @@ export class LogicPlayer {
 
   /// 顯示、顏色與可否拖動；和上一幀相同就不用重套。
   refresh({ show, color, drag }) {
-    const now = JSON.stringify([show, color, drag]);
+    const me = this.camera.eyes?.object;
+    const now = JSON.stringify([show, color, drag, me]);
     if (now === this.seen) return;
     this.seen = now;
     this.look = { show, color, drag };
     for (const [mesh, rest] of this.rest) {
       const object = this.drag.objectOf.get(mesh);
       const mine = (id) => object !== undefined && this.chains[object].includes(id);
-      mesh.visible = last(show, mine) ?? true;
+      // 第一人稱時自己不畫，但照樣會碰撞
+      mesh.visible = (last(show, mine) ?? true) && !(me && mine(me));
       const c = last(color, mine);
       const m = mesh.material;
       if (c) m.color.set(c);

@@ -444,7 +444,15 @@ export function createRuntime(setup) {
       cameraFollow: (object, side) => views.push({ do: 'follow', object, side }),
       cameraStay: () => views.push({ do: 'stay' }),
       stick: (way) => stick[way] ?? 0,
-      stickDrive: (object, speed) => drives.set(object, { speed: number(speed, 0), on: drives.get(object)?.on }),
+      stickDrive: (object, speed) => drives.set(object, { ...drives.get(object), speed: number(speed, 0) }),
+      /// 一塊就能走：會動、站直、開始物理、搖桿推動，鏡頭放在它的眼睛。
+      firstPerson(object, speed) {
+        order({ do: 'body', object, moves: true });
+        order({ do: 'walk', object });
+        order({ do: 'run', on: true });
+        drives.set(object, { ...drives.get(object), speed: number(speed, 0), walk: true });
+        views.push({ do: 'follow', object, side: 'first' });
+      },
       physics: (on) => order({ do: 'run', on }),
       /// 加上一個速度（mm/s），和物件多重無關。
       push(object, direction, speed) {
@@ -531,11 +539,11 @@ export function createRuntime(setup) {
     }
   }
 
-  /// 放開搖桿時停一次，之後就不管它，才不會擋住滾動或別的推力。
+  /// 放開搖桿時停一次，之後就不管它，才不會擋住滾動或別的推力；走路的沒有摩擦力，要一直站住。
   function drive() {
     for (const [object, d] of drives) {
       const on = d.speed !== 0 && (stick.x !== 0 || stick.y !== 0);
-      if (on || d.on) [stick.x, stick.y].forEach((v, axis) => order({ do: 'velocity', object, axis, value: on ? v * d.speed : 0 }));
+      if (on || d.on || d.walk) [stick.x, stick.y].forEach((v, axis) => order({ do: 'velocity', object, axis, value: on ? v * d.speed : 0 }));
       d.on = on;
     }
   }

@@ -44,6 +44,8 @@ pub enum Physics {
     Velocity { object: String, axis: usize, value: f64 },
     Gravity { percent: f64 },
     Body { object: String, moves: bool },
+    /// 用來走路：站直、不被摩擦力黏住。
+    Walk { object: String },
     Back { object: String },
     /// 全部回到原位。
     Home,
@@ -61,7 +63,8 @@ pub enum CameraOrder {
     Zoom { times: f64, secs: f64, late: f64 },
     /// 玩家能不能轉動（`turn`）或縮放（`zoom`）。
     Player { what: String, on: bool },
-    /// 一直跟著物件；`side` 是 `behind`、`side`、`top` 或 `keep`。
+    /// 一直跟著物件；`side` 是 `behind`、`side`、`top`、`keep`，
+    /// 或 `first`（從物件的眼睛看出去）。
     Follow { object: String, side: String },
     /// 停止跟隨。
     Stay,
