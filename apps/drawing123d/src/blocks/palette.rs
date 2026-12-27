@@ -29,8 +29,8 @@ impl BlocksCtx<'_> {
             ui.set_clip_rect(rect.intersect(ui.clip_rect()));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(2.0, 3.0);
-                // 手機上清單窄，一行要排得下五個
-                ui.spacing_mut().button_padding.x = 3.0;
+                // 手機上清單窄，一行要排得下六個，分類才只佔兩行
+                ui.spacing_mut().button_padding.x = 1.5;
                 for (c, key) in TABS {
                     let on = self.state.category == c;
                     let text = RichText::new(self.tr(key)).size(12.5).color(if on { egui::Color32::WHITE } else { paint::color(c) });

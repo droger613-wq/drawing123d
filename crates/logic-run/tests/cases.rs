@@ -1,6 +1,6 @@
 //! 和 `tools/glb-viewer/test/logic.mjs` 讀同一份案例，確認 Boa 與瀏覽器結果相同。
 
-use logic_run::{Event, Input, Physics, Runner, Sensed};
+use logic_run::{CameraOrder, Event, Input, Physics, Runner, Sensed};
 use serde_json::{Value, json};
 
 /// 案例的輸入直接照欄位讀；`Input` 只需要寫出，不提供讀入。
@@ -65,7 +65,12 @@ fn boa_matches_the_browser() {
                 let want: Vec<Physics> = serde_json::from_value(want.clone()).unwrap();
                 assert_eq!(out.physics, want, "{} 第 {i} 步", case["name"]);
             }
-            for (k, want) in step["want"].as_object().unwrap().iter().filter(|(k, _)| *k != "physics") {
+            if let Some(want) = step["want"].get("camera") {
+                let want: Vec<CameraOrder> = serde_json::from_value(want.clone()).unwrap();
+                assert_eq!(out.camera, want, "{} 第 {i} 步", case["name"]);
+            }
+            let others = |k: &&String| *k != "physics" && *k != "camera";
+            for (k, want) in step["want"].as_object().unwrap().iter().filter(|(k, _)| others(k)) {
                 // 錯誤訊息的文字由各引擎決定，只比是哪一塊
                 let blocks = || want.as_array().unwrap().iter().map(|e| e["block"].clone()).collect();
                 let want = if k == "errors" { Value::Array(blocks()) } else { want.clone() };
