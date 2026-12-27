@@ -102,7 +102,7 @@ fn a_program_without_events_gets_a_start() {
 
 fn names(objects: &[(&str, &str)], nodes: &[(&str, &str)]) -> Names {
     let list = |l: &[(&str, &str)]| l.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect();
-    Names { objects: list(objects), nodes: list(nodes), clips: BTreeMap::new() }
+    Names { objects: list(objects), nodes: list(nodes), ..Default::default() }
 }
 
 #[test]
