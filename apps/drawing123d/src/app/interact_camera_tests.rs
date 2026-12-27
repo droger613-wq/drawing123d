@@ -157,6 +157,18 @@ fn a_phone_sees_the_same_middle_as_a_wide_screen() {
     let mut u = Ui::new(vec2(390.0, 844.0));
     u.press("把目前畫面存成鏡頭");
     let shot = u.app().doc().interact.camera.shots[0].clone();
+    // 拖曳時面板收起，放開再出現
+    let stage = u.app().chrome.last_stage.unwrap();
+    let from = stage.left_top() + vec2(40.0, 40.0);
+    let button = |pressed| Event::PointerButton { pos: from, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    u.event(Event::PointerMoved(from));
+    u.event(button(true));
+    u.event(Event::PointerMoved(from + vec2(40.0, 0.0)));
+    u.steps(2);
+    assert!(u.h.query_by_label("試看").is_none());
+    u.event(button(false));
+    u.steps(2);
+    assert!(u.h.query_by_label("試看").is_some());
     assert!(shot.fov < f64::from(u.app().camera.fov_deg), "直式畫面以寬度為準");
     let wide = u.app().camera.fov_deg;
     u.steps(2);

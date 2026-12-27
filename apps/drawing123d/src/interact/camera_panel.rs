@@ -31,6 +31,8 @@ pub(crate) struct ShotsState {
     /// 試看開始時的文件版次；沒在試看時是 `None`。
     pub(crate) preview: Option<u64>,
     pub(crate) playing: Option<Playing>,
+    /// 面板目前的位置。
+    rect: Option<egui::Rect>,
 }
 
 pub(crate) enum ShotsExit {
@@ -78,14 +80,17 @@ impl ShotsCtx<'_> {
 
     pub(crate) fn window_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         let mut open = true;
-        // 手機上放在下方，看得到上半部的畫面
-        let low = stage.width() < WIDTH * 1.6;
-        let (pivot, at) = if low {
+        // 手機上放在下方並排得精簡，看得到上半部的畫面
+        let phone = stage.width() < WIDTH * 1.6;
+        if phone && self.turning(ctx, stage) {
+            return;
+        }
+        let (pivot, at) = if phone {
             (Align2::LEFT_BOTTOM, stage.left_bottom() + vec2(8.0, -8.0))
         } else {
             (Align2::LEFT_TOP, stage.left_top() + vec2(14.0, 14.0))
         };
-        egui::Window::new(self.tr("panel.interact_camera.title"))
+        let shown = egui::Window::new(self.tr("panel.interact_camera.title"))
             .id(egui::Id::unique("interact_camera_window"))
             .open(&mut open)
             .pivot(pivot)
@@ -93,51 +98,73 @@ impl ShotsCtx<'_> {
             .resizable(false)
             .show(ctx, |ui| {
                 ui.set_width(WIDTH.min(stage.width() - 40.0));
-                self.body_ui(ui);
+                self.body_ui(ui, phone);
             });
+        self.state.rect = shown.map(|w| w.response.rect);
         self.state.open = open;
     }
 
-    fn body_ui(&mut self, ui: &mut Ui) {
+    /// 手指正在畫面上拖曳：面板先收起，才看得到整個畫面。
+    fn turning(&self, ctx: &egui::Context, stage: egui::Rect) -> bool {
+        let from = ctx.input(|i| i.pointer.press_origin().filter(|_| i.pointer.is_decidedly_dragging()));
+        from.is_some_and(|p| stage.contains(p) && !self.state.rect.is_some_and(|r| r.contains(p)))
+    }
+
+    fn body_ui(&mut self, ui: &mut Ui, phone: bool) {
         let free = self.blocked.is_none();
-        if self.button(ui, free, "panel.interact_camera.capture").clicked() {
-            self.exits.push(ShotsExit::Capture);
-        }
-        self.hint(ui, self.blocked.unwrap_or("panel.interact_camera.capture_hint"));
-        ui.separator();
         let doc = self.doc;
-        let setup = &doc.interact.camera;
-        if setup.shots.is_empty() {
+        let shots = &doc.interact.camera.shots;
+        ui.horizontal_wrapped(|ui| {
+            if self.button(ui, free, "panel.interact_camera.capture").clicked() {
+                self.exits.push(ShotsExit::Capture);
+            }
+            if phone {
+                self.output_ui(ui, free);
+            }
+        });
+        if !phone || shots.is_empty() || self.blocked.is_some() {
+            self.hint(ui, self.blocked.unwrap_or("panel.interact_camera.capture_hint"));
+        }
+        if !phone {
+            ui.separator();
+        }
+        if shots.is_empty() && !phone {
             self.hint(ui, "panel.interact_camera.empty");
         }
-        egui::ScrollArea::vertical().id_salt("interact_shots").max_height(220.0).show(ui, |ui| {
-            for shot in &setup.shots {
+        let height = if phone { 110.0 } else { 220.0 };
+        egui::ScrollArea::vertical().id_salt("interact_shots").max_height(height).show(ui, |ui| {
+            for shot in shots {
                 ui.push_id(&shot.id, |ui| self.shot_ui(ui, shot, free));
             }
         });
-        if !setup.shots.is_empty() && setup.start.is_none() {
+        if !shots.is_empty() && doc.interact.camera.start.is_none() {
             self.hint(ui, "panel.interact_camera.no_start");
         }
         ui.separator();
         self.locks_ui(ui);
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            let used = !setup.is_empty();
-            let try_it = self
-                .button(ui, free && used, "panel.interact_camera.preview")
-                .on_hover_text(self.tr("panel.interact_camera.preview_tip"))
-                .on_disabled_hover_text(self.tr(self.blocked.unwrap_or("panel.interact_camera.nothing")));
-            if try_it.clicked() {
-                self.exits.push(ShotsExit::Preview);
-            }
-            let export = self
-                .button(ui, used, "panel.interact_camera.export")
-                .on_hover_text(self.tr("panel.interact_camera.export_tip"))
-                .on_disabled_hover_text(self.tr("panel.interact_camera.nothing"));
-            if export.clicked() {
-                self.exits.push(ShotsExit::ExportHtml);
-            }
-        });
+        if !phone {
+            ui.separator();
+            ui.horizontal_wrapped(|ui| self.output_ui(ui, free));
+        }
+    }
+
+    /// 試看與匯出。
+    fn output_ui(&mut self, ui: &mut Ui, free: bool) {
+        let used = !self.setup().is_empty();
+        let try_it = self
+            .button(ui, free && used, "panel.interact_camera.preview")
+            .on_hover_text(self.tr("panel.interact_camera.preview_tip"))
+            .on_disabled_hover_text(self.tr(self.blocked.unwrap_or("panel.interact_camera.nothing")));
+        if try_it.clicked() {
+            self.exits.push(ShotsExit::Preview);
+        }
+        let export = self
+            .button(ui, used, "panel.interact_camera.export")
+            .on_hover_text(self.tr("panel.interact_camera.export_tip"))
+            .on_disabled_hover_text(self.tr("panel.interact_camera.nothing"));
+        if export.clicked() {
+            self.exits.push(ShotsExit::ExportHtml);
+        }
     }
 
     fn shot_ui(&mut self, ui: &mut Ui, shot: &CameraShot, free: bool) {
@@ -200,11 +227,15 @@ impl ShotsCtx<'_> {
     fn locks_ui(&mut self, ui: &mut Ui) {
         ui.label(RichText::new(self.tr("panel.interact_camera.player")).strong());
         let (mut turn, mut zoom) = (!self.setup().lock_turn, !self.setup().lock_zoom);
-        if ui.checkbox(&mut turn, self.tr("panel.interact_camera.turn")).changed() {
-            self.change(|c| c.lock_turn = !turn);
-        }
-        if ui.checkbox(&mut zoom, self.tr("panel.interact_camera.zoom")).changed() {
-            self.change(|c| c.lock_zoom = !zoom);
-        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = TOUCH;
+            ui.spacing_mut().icon_width = 20.0;
+            if ui.checkbox(&mut turn, self.tr("panel.interact_camera.turn")).changed() {
+                self.change(|c| c.lock_turn = !turn);
+            }
+            if ui.checkbox(&mut zoom, self.tr("panel.interact_camera.zoom")).changed() {
+                self.change(|c| c.lock_zoom = !zoom);
+            }
+        });
     }
 }

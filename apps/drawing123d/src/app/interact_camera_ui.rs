@@ -149,9 +149,11 @@ impl App {
             .fixed_pos(stage.center_bottom() - vec2(0.0, 16.0))
             .pivot(Align2::CENTER_BOTTOM)
             .show(ctx, |ui| {
-                if ui.add(egui::Button::new(label).min_size(vec2(120.0, 40.0))).clicked() {
-                    self.shots.preview = None;
-                }
+                egui::Frame::popup(ui.style()).inner_margin(4.0).show(ui, |ui| {
+                    if ui.add(egui::Button::new(label).min_size(vec2(120.0, 40.0))).clicked() {
+                        self.shots.preview = None;
+                    }
+                });
             });
     }
 
