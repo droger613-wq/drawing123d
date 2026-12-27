@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.45.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.46.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -220,6 +220,15 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.46.0 鏡頭，做遊戲畫面
+
+- **鏡頭**：工具列「互動」→「鏡頭」存下視角、選開場，決定玩家能不能轉動或縮放；勾「2D」就沒有遠近感。
+- **鏡頭積木**：移到存下的鏡頭、看向物件、拉近拉遠、跟著物件（後面、側面或上面）。
+- **畫面搖桿和按鈕**：用積木放到畫面上，手指和滑鼠都能用，推搖桿走的同時可以轉視角。
+- **第一人稱**：一塊積木就能扮演一個物件走動，滑動看四周，會被牆擋住。
+- **目前的限制**：第一人稱不會自動上樓梯或跨門檻；建議扮演單一、直立的物件。
+- **檔案相容**：含鏡頭的檔案，0.45.0 以前的版本打不開；只用到新積木的檔案打得開，但新積木會顯示成不認識的積木。
 
 ## 0.45.0 顏色積木，輪子滾得動
 
