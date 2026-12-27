@@ -24,6 +24,8 @@ pub struct Interactive {
     pub logic: bool,
     /// 即時物理；放了用到物理的積木時一定會有。
     pub physics: bool,
+    /// 開場鏡頭與轉動、縮放的限制。
+    pub camera: bool,
 }
 
 /// 匯出規劃。
@@ -41,6 +43,8 @@ pub struct AnimExportPlan {
     pub interact: Option<Value>,
     /// `interact` 還要補上物理的資料；形狀要核心，由呼叫端做（`automation::physics::viewer`）。
     pub physics: bool,
+    /// 鏡頭的資料；沒要求或沒有設定時為 `None`。
+    pub camera: Option<Value>,
     /// 全部段落的診斷（含無法以 TRS 表示的目標）。
     pub diags: Vec<AnimDiag>,
 }
@@ -289,6 +293,7 @@ impl Doc {
             clips: summaries,
             physics: physics && setup.is_some(),
             interact: setup,
+            camera: if content.camera { self.interact.camera.viewer() } else { None },
             diags,
         })
     }

@@ -46,6 +46,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "custom_materials": custom_materials_json(doc),
         "interact_nodes": crate::ops::interact::nodes_json(doc),
         "interact_logic": crate::ops::logic::logic_json(doc),
+        "interact_camera": doc.interact.camera,
     })
 }
 

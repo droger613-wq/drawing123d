@@ -20,6 +20,8 @@ pub struct HtmlOpts {
     pub clips: Vec<Value>,
     /// 互動節點的資料，有值時可在瀏覽器直接拖動物件。
     pub interact: Option<Value>,
+    /// 開場鏡頭與玩家的操作限制。
+    pub camera: Option<Value>,
     /// 2D 面；`nodes` 的網格編號接在 `meshes` 後面。
     pub faces: Vec<ExportFace>,
 }
@@ -101,7 +103,7 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
     let faces = html.map_or(&[][..], |h| h.faces.as_slice());
     let glb = scene_glb(kernel, meshes, nodes, animations, linear, faces)?;
     Ok(match html {
-        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips, h.interact.as_ref()).into_bytes(),
+        Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips, h.interact.as_ref(), h.camera.as_ref()).into_bytes(),
         None => glb,
     })
 }

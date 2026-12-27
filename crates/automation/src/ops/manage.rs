@@ -132,7 +132,7 @@ fn is_interact_op(op: &Op) -> bool {
     matches!(
         op,
         Op::InteractNodeSet { .. } | Op::InteractTrackSet { .. } | Op::InteractNodeDelete { .. } |
-        Op::InteractPoseApply { .. } | Op::InteractLogicSet { .. }
+        Op::InteractPoseApply { .. } | Op::InteractLogicSet { .. } | Op::InteractCameraSet { .. }
     )
 }
 
@@ -158,6 +158,9 @@ fn apply_interact(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result
         ),
         Op::InteractNodeDelete { id } => Ok(Command::DeleteInteractNode { id: id.clone() }),
         Op::InteractLogicSet { workspace } => Ok(logic::logic_set(workspace)),
+        Op::InteractCameraSet { shots, start, lock_turn, lock_zoom } => {
+            super::camera::camera_set(&session.doc, shots, start.as_deref(), *lock_turn, *lock_zoom)
+        }
         Op::InteractPoseApply { id, values } => interact::pose_apply(&session.doc, id, values),
         _ => unreachable!("apply predicate 與 arm 清單不一致"),
     };

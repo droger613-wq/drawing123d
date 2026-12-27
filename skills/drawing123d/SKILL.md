@@ -294,6 +294,12 @@ Setting a node never moves the model.
   `d123_paint` (`OBJ`, input `COLOR`) takes the standard color blocks
   (`colour_picker` with `COLOUR: "#rrggbb"`, `colour_rgb`, `colour_blend`,
   `colour_random`) or a variable holding a color.
+- `interact_camera_set` replaces the camera settings: `shots` (each `name`,
+  `pos`, `target` in world mm, optional `fov`), `start` (name or id of the
+  opening view), `lock_turn`, `lock_zoom` (players cannot orbit / zoom and
+  pan). `fov` covers the square in the middle of the screen, so it shows the
+  same area on a phone held either way. `info` lists it under
+  `interact_camera`; `export --include camera` exports only this.
 - `export <file> --out a.html` includes the nodes: the viewer lets people
   drag the objects by mouse or touch, with the same limits and attachments.
   `--include interact` leaves the animation out, `--include animation`

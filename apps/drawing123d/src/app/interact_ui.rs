@@ -67,6 +67,12 @@ impl App {
         if self.interact.rev != self.doc_rev || !open || self.interact_blocked().is_some() {
             self.interact_stop();
         }
+        if let Some(p) = &mut self.interact.preview
+            && ctx.input(|i| i.multi_touch()).is_some()
+        {
+            // 第二根手指放下就是縮放，不再轉視角
+            p.turn = None;
+        }
         self.play_tick(ctx);
     }
 
@@ -362,6 +368,9 @@ impl App {
             }
         } else {
             self.interact_grab(c);
+            if let Some(p) = self.interact.preview.as_mut().filter(|p| p.drag.is_none()) {
+                p.turn = Some([c.x, c.y]);
+            }
         }
         true
     }
@@ -387,6 +396,7 @@ impl App {
         }
         if let Some(p) = &mut self.interact.preview {
             p.drag = None;
+            p.turn = None;
         }
         self.play_drag_end();
         self.face_snap_hover = None;
@@ -524,6 +534,11 @@ impl App {
     }
 
     fn interact_drag_object(&mut self, c: Cursor) {
+        if let Some(last) = self.interact.preview.as_mut().and_then(|p| p.turn.as_mut()) {
+            self.camera.orbit(c.x - last[0], c.y - last[1]);
+            *last = [c.x, c.y];
+            return;
+        }
         let (orig, dir) = self.camera.ray_from_screen(c.x, c.y, c.w, c.h);
         let ray = Ray { orig: orig.as_dvec3().to_array(), dir: dir.as_dvec3().normalize_or_zero().to_array() };
         let Some(preview) = &mut self.interact.preview else { return };

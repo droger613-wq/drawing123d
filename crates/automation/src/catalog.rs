@@ -1085,6 +1085,17 @@ pub const OPS: &[OpDoc] = &[
         example: r##"{"op":"interact_logic_set","workspace":{"blocks":{"languageVersion":0,"blocks":[{"type":"d123_on_click","id":"a","fields":{"OBJ":"s_1","AGAIN":"ignore"},"next":{"block":{"type":"d123_set_color","id":"b","fields":{"OBJ":"s_1","COLOR":"#f5c518"}}}}]}}}"##,
     },
     OpDoc {
+        name: "interact_camera_set",
+        summary: "取代整份鏡頭設定：存下的視角、開場鏡頭、玩家能不能轉動或縮放。在桌面、網頁版試看，並用於匯出的 HTML。全部省略就是清空。",
+        params: &[
+            p("shots", "object[]", false, "鏡頭清單，每個有 name、pos 與 target（世界座標 mm），可加 fov（畫面正中央正方形的視角，5～120 度，預設 35）與 id").default("[]"),
+            p("start", "string", false, "開場鏡頭的名稱或 id；省略＝打開時看全部物件"),
+            p("lock_turn", "bool", false, "true＝玩家不能轉動視角").default("false"),
+            p("lock_zoom", "bool", false, "true＝玩家不能縮放與平移").default("false"),
+        ],
+        example: r#"{"op":"interact_camera_set","shots":[{"name":"門口","pos":[0,-300,80],"target":[0,0,20]}],"start":"門口","lock_turn":true}"#,
+    },
+    OpDoc {
         name: "interact_pose_apply",
         summary: "把物件移到節點自由度的指定值並寫回模型；接在它身上的物件一起動。",
         params: &[

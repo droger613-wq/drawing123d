@@ -95,6 +95,8 @@ pub(crate) enum Act {
     InteractTrack,
     /// 互動：積木編輯器
     InteractBlocks,
+    /// 互動：鏡頭清單與玩家能不能轉動、縮放
+    InteractCamera,
     /// 以下是建築CAD模式的入口。選取：結束進行中的工具，回到一般點選
     SelectTool,
     /// 只移動／只旋轉的把手（`ToggleGizmo` 是兩者合併）
@@ -165,6 +167,7 @@ impl Act {
                 | Act::InteractNodes
                 | Act::InteractTrack
                 | Act::InteractBlocks
+                | Act::InteractCamera
                 | Act::Help
                 | Act::Undo
                 | Act::Redo
@@ -294,8 +297,15 @@ impl App {
     /// 切換功能前的清理：取消擺放/待定位/安排狀態，收起物件樹面板。
     fn act_prepare(&mut self, act: Act) {
         // 換到別的功能就結束互動的放置與預覽；面板開關、檢視類的動作不影響
-        if !matches!(act, Act::InteractNodes | Act::InteractTrack | Act::InteractBlocks) && (!act.keeps_dock() || act == Act::Animation) {
+        let camera = act == Act::InteractCamera;
+        let interact = camera || matches!(act, Act::InteractNodes | Act::InteractTrack | Act::InteractBlocks);
+        if !interact && (!act.keeps_dock() || act == Act::Animation) {
             self.interact_stop();
+        }
+        // 鏡頭面板開著時左鍵用來轉視角，要做別的就關掉；看視角和匯出不影響
+        let looks = matches!(act, Act::Nav(_) | Act::SelectAll) || act.keeps_dock();
+        if !camera && (!looks || interact || act == Act::Animation) {
+            self.shots_close();
         }
         if !matches!(
             act,
@@ -551,6 +561,7 @@ impl App {
             Act::InteractNodes => self.interact_toggle(),
             Act::InteractTrack => self.interact_track_tool(),
             Act::InteractBlocks => self.blocks_toggle(),
+            Act::InteractCamera => self.shots_toggle(),
             Act::Export3mf => self.export_3mf(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,

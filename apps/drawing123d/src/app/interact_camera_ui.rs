@@ -1,0 +1,232 @@
+//! 「鏡頭」的 adapter：面板、存下目前畫面，試看與積木試玩時套用開場鏡頭與限制。
+//!
+//! 面板開著和試看時，單指（滑鼠左鍵）拖曳就是轉視角，和匯出的 HTML 一樣操作。
+
+use super::state::App;
+use crate::anim_export_ui::ExportFocus;
+use crate::interact::camera_panel::{Playing, ShotsCtx, ShotsExit};
+use eframe::egui::{self, Align2, Color32, Key, Stroke, vec2};
+use geom::interact::{CameraShot, FOV_RANGE, shown_fov, square_fov};
+use glam::Vec3;
+use session::Command;
+use viewport::{Camera, CameraAnim, CameraLock};
+use viewport_egui::NavMode;
+
+const LOOK_SECS: f64 = 0.4;
+
+fn to_vec(p: [f64; 3]) -> Vec3 {
+    Vec3::from_array(p.map(|v| v as f32))
+}
+
+/// 存到 0.0001 mm 就夠，不留單精度的尾數。
+fn from_vec(p: Vec3) -> [f64; 3] {
+    p.to_array().map(|v| (f64::from(v) * 1e4).round() / 1e4)
+}
+
+impl App {
+    pub(crate) fn shots_toggle(&mut self) {
+        self.shots.open = !self.shots.open;
+        self.shots.preview = None;
+        if self.shots.open {
+            // 兩個面板在同一個位置，只留一個
+            self.interact.open = false;
+            self.interact_take_over();
+        }
+    }
+
+    pub(crate) fn shots_close(&mut self) {
+        self.shots.open = false;
+        self.shots.preview = None;
+    }
+
+    fn shots_blocked(&self) -> Option<&'static str> {
+        self.interact_blocked().or(self.interact.play().map(|_| "err.interact.playing"))
+    }
+
+    /// 左鍵／單指拖曳要不要改成轉視角。
+    pub(super) fn shots_nav(&self) -> Option<NavMode> {
+        let composing = self.shots.open && !self.interact.busy() && self.blocks.picking.is_none() && self.shots_blocked().is_none();
+        (self.shots.preview.is_some() || composing && self.chrome.nav.is_none()).then_some(NavMode::Orbit)
+    }
+
+    // ---------- 試看 ----------
+
+    /// 每幀一次：試看或試玩開始時套用開場鏡頭，結束時換回原來的視角。
+    pub(super) fn shots_tick(&mut self) {
+        let stale = self.shots.preview.is_some_and(|rev| rev != self.doc_rev);
+        if stale || !self.shots.open || self.interact.busy() || self.interact_blocked().is_some() {
+            self.shots.preview = None;
+        }
+        let blocks = self.interact.play().is_some();
+        let wanted = blocks || self.shots.preview.is_some();
+        if self.shots.playing.as_ref().is_some_and(|p| !wanted || p.blocks != blocks) {
+            self.shots_end();
+        }
+        if wanted && self.shots.playing.is_none() {
+            self.shots_begin(blocks);
+        }
+        self.shots_fov();
+    }
+
+    fn shots_begin(&mut self, blocks: bool) {
+        let setup = &self.session.doc.interact.camera;
+        if setup.is_empty() {
+            return;
+        }
+        let start = setup.start_shot();
+        self.shots.playing =
+            Some(Playing { saved: self.camera.clone(), fov: start.map(|s| s.fov), rev: self.doc_rev, blocks });
+        self.camera.anim = None;
+        if let Some(s) = start {
+            (self.camera.pos, self.camera.target) = (to_vec(s.pos), to_vec(s.target));
+        }
+        self.camera.lock = CameraLock { turn: setup.lock_turn, zoom: setup.lock_zoom };
+    }
+
+    fn shots_end(&mut self) {
+        let Some(p) = self.shots.playing.take() else { return };
+        if p.rev == self.doc_rev {
+            self.camera = p.saved;
+        } else {
+            // 模型換了，原來的視角不一定還看得到東西
+            self.camera.lock = CameraLock::default();
+            self.camera.fov_deg = Camera::default().fov_deg;
+        }
+    }
+
+    /// 視角跟著畫面比例走，轉了螢幕方向也看得到同樣的範圍。
+    fn shots_fov(&mut self) {
+        let fov = if let Some(p) = &self.shots.playing {
+            p.fov
+        } else if let Some(id) = &self.shots.viewing {
+            let shot = self.session.doc.interact.camera.shot(id).filter(|_| self.shots.open);
+            let fov = shot.map(|s| s.fov);
+            if fov.is_none() {
+                self.shots.viewing = None;
+                self.camera.fov_deg = Camera::default().fov_deg;
+            }
+            fov
+        } else {
+            None
+        };
+        if let Some(fov) = fov {
+            self.camera.fov_deg = shown_fov(fov, f64::from(self.last_vp_aspect)) as f32;
+        }
+    }
+
+    /// Esc 結束試看。
+    pub(super) fn shots_escape(&mut self, ctx: &egui::Context) -> bool {
+        let dialog = self.anim_output.anim_export_dialog.is_some();
+        let end = self.shots.preview.is_some() && !dialog && ctx.input(|i| i.key_pressed(Key::Escape));
+        if end {
+            self.shots.preview = None;
+        }
+        end
+    }
+
+    // ---------- 面板 ----------
+
+    pub(super) fn shots_window_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        if self.shots.preview.is_some() {
+            return self.shots_banner_ui(ctx, stage);
+        }
+        if !self.shots.open {
+            return;
+        }
+        let blocked = self.shots_blocked();
+        let mut exits = Vec::new();
+        ShotsCtx { state: &mut self.shots, doc: &self.session.doc, i18n: &self.i18n, blocked, exits: &mut exits }
+            .window_ui(ctx, stage);
+        for exit in exits {
+            self.shots_exit(ctx, exit);
+        }
+    }
+
+    /// 試看時面板收起來，只留結束的按鈕。
+    fn shots_banner_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        let label = self.tr("panel.interact_camera.stop").to_owned();
+        egui::Area::new(egui::Id::unique("interact_camera_stop"))
+            .fixed_pos(stage.center_bottom() - vec2(0.0, 16.0))
+            .pivot(Align2::CENTER_BOTTOM)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).inner_margin(4.0).show(ui, |ui| {
+                    if ui.add(egui::Button::new(label).min_size(vec2(120.0, 40.0))).clicked() {
+                        self.shots.preview = None;
+                    }
+                });
+            });
+    }
+
+    fn shots_exit(&mut self, ctx: &egui::Context, exit: ShotsExit) {
+        match exit {
+            ShotsExit::Set(setup) => self.exec(Command::SetInteractCamera { setup }),
+            ShotsExit::Capture => self.shots_capture(),
+            ShotsExit::Update(id) => {
+                let now = self.shot_now(id.clone(), String::new());
+                let mut setup = self.session.doc.interact.camera.clone();
+                for s in setup.shots.iter_mut().filter(|s| s.id == id) {
+                    (s.pos, s.target, s.fov) = (now.pos, now.target, now.fov);
+                }
+                self.exec(Command::SetInteractCamera { setup });
+            }
+            ShotsExit::Look(id) => self.shots_look(ctx, id),
+            ShotsExit::Preview => {
+                self.interact_take_over();
+                self.shots.preview = Some(self.doc_rev);
+                ctx.request_repaint();
+            }
+            ShotsExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Camera),
+        }
+    }
+
+    /// 目前畫面；正在移動時取移動後的位置。
+    fn shot_now(&self, id: String, name: String) -> CameraShot {
+        let c = &self.camera;
+        let (pos, target) = c.anim.as_ref().map_or((c.pos, c.target), |a| (a.to_pos, a.to_target));
+        let fov = square_fov(f64::from(c.fov_deg), f64::from(self.last_vp_aspect));
+        let fov = ((fov * 1e4).round() / 1e4).clamp(*FOV_RANGE.start(), *FOV_RANGE.end());
+        CameraShot { id, name, pos: from_vec(pos), target: from_vec(target), fov }
+    }
+
+    fn shots_capture(&mut self) {
+        let mut setup = self.session.doc.interact.camera.clone();
+        let named = |n: usize| self.tr_args("panel.interact_camera.default_name", &[("n", &n.to_string())]);
+        let name = (setup.shots.len() + 1..).map(named).find(|name| setup.shots.iter().all(|s| s.name != *name));
+        let shot = self.shot_now(doc::new_id("cam"), name.unwrap_or_default());
+        let id = shot.id.clone();
+        if setup.shots.is_empty() {
+            setup.start = Some(id.clone());
+        }
+        setup.shots.push(shot);
+        self.exec(Command::SetInteractCamera { setup });
+        self.shots.viewing = Some(id);
+    }
+
+    fn shots_look(&mut self, ctx: &egui::Context, id: String) {
+        let Some(shot) = self.session.doc.interact.camera.shot(&id) else { return };
+        self.camera.anim = Some(CameraAnim {
+            start_sec: ctx.input(|i| i.time),
+            duration_sec: LOOK_SECS,
+            from_pos: self.camera.pos,
+            to_pos: to_vec(shot.pos),
+            from_target: self.camera.target,
+            to_target: to_vec(shot.target),
+        });
+        self.shots.viewing = Some(id);
+        ctx.request_repaint();
+    }
+
+    /// 面板開著時標出任何螢幕都看得到的範圍：畫面正中央的正方形。
+    pub(super) fn shots_guide(&self, ui: &egui::Ui, rect: egui::Rect) {
+        if !self.shots.open || self.shots.preview.is_some() || self.interact.busy() {
+            return;
+        }
+        let square = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(rect.width().min(rect.height())));
+        let line = Stroke::new(1.5, Color32::from_rgba_unmultiplied(26, 95, 180, 150));
+        ui.painter().rect_stroke(square, 0.0, line, egui::StrokeKind::Inside);
+    }
+}
+
+#[cfg(test)]
+#[path = "interact_camera_tests.rs"]
+mod tests;

@@ -53,6 +53,7 @@ impl App {
         self.last_vp_aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
         let (events, gizmo_draw_info, base_center) = self.viewport_show(ui, rect);
         self.draw_face_snap_label(ui, rect);
+        self.shots_guide(ui, rect);
         self.draw_sketch_plane_chooser(ui, rect);
         for ev in events {
             self.viewport_event(ctx, ev, base_center);
@@ -77,6 +78,7 @@ impl App {
             face_highlights, sketch_fills, thick_lines, point_markers, dim_overlays,
             sketch_snap_hit, crosshair_cursor,
         ) = self.viewport_frame_data(rect, gizmo_center, g_scale);
+        let nav = self.shots_nav().or(self.chrome.nav);
         let events = show_viewport(
             ui,
             &mut self.camera,
@@ -104,7 +106,7 @@ impl App {
                 dim_overlay,
                 dim_overlays: &dim_overlays,
                 crosshair_cursor,
-                nav: self.chrome.nav,
+                nav,
                 home_tip: self.i18n.t("tool.view_home.tip"),
                 snap_labels: snap_labels(&self.i18n),
                 cube_tip: self.i18n.t("tool.viewcube.tip"),
@@ -136,6 +138,7 @@ impl App {
             && self.feature_session.is_none()
             && !self.anim.previewing
             && !self.interact.busy()
+            && self.shots_nav().is_none()
             && self.blocks.picking.is_none();
         let base_center = self.gizmo_base_center();
         let gizmo_center = self.gizmo.gizmo_center_with_drag(base_center);

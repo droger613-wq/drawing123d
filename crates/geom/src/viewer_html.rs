@@ -82,7 +82,8 @@ fn html_escape(s: &str) -> String {
 
 /// 組成單檔 HTML。`clips` 依 GLB `animations` 的順序列出各段的附加資料
 /// （播放模式、原段長等；GLTFLoader 不讀 animation.extras，所以另外帶）。
-/// `interact` 是 [`crate::interact::viewer_setup`] 的結果，有值時可直接拖動物件。
+/// `interact` 是 [`crate::interact::viewer_setup`] 的結果，有值時可直接拖動物件；
+/// `camera` 是 [`crate::interact::CameraSetup::viewer`] 的結果。
 pub fn viewer_html(
     glb: &[u8],
     title: &str,
@@ -90,6 +91,7 @@ pub fn viewer_html(
     style: ViewerStyle,
     clips: &[Value],
     interact: Option<&Value>,
+    camera: Option<&Value>,
 ) -> String {
     let config = json!({
         "lang": lang.tag(),
@@ -97,6 +99,7 @@ pub fn viewer_html(
         "title": title,
         "clips": clips,
         "interact": interact,
+        "camera": camera,
         "three": THREE_VERSION,
         "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
     });
@@ -187,6 +190,7 @@ mod tests {
             ViewerStyle::Render,
             &[json!({"d123_loop_mode": "once"})],
             None,
+            None,
         );
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(html.contains("<html lang=\"zh-TW\">"));
@@ -203,7 +207,7 @@ mod tests {
         assert_eq!(ViewerLang::from_code("en-US"), ViewerLang::En);
         assert_eq!(ViewerLang::from_code("zh-TW"), ViewerLang::ZhTw);
         assert!(html.contains("\"style\":\"render\""));
-        let normal = viewer_html(&glb, "門", ViewerLang::ZhTw, ViewerStyle::Normal, &[], Some(&json!({"version": 1})));
+        let normal = viewer_html(&glb, "門", ViewerLang::ZhTw, ViewerStyle::Normal, &[], Some(&json!({"version": 1})), None);
         assert!(normal.contains("\"interact\":{\"version\":1}"));
         assert!(normal.contains("\"style\":\"normal\""));
         assert!(normal.contains("background:#f4f7fa"));
@@ -214,7 +218,7 @@ mod tests {
 
     #[test]
     fn the_physics_engine_is_included_only_when_used() {
-        let make = |interact: Value| viewer_html(b"glTF", "t", ViewerLang::En, ViewerStyle::Render, &[], Some(&interact));
+        let make = |interact: Value| viewer_html(b"glTF", "t", ViewerLang::En, ViewerStyle::Render, &[], Some(&interact), None);
         let plain = make(json!({"version": 1}));
         assert!(!plain.contains("id=\"d123-physics\"") && !plain.contains("Dimforge"));
         let physics = make(json!({"version": 1, "physics": {}}));

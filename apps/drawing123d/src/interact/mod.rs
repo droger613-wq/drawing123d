@@ -4,6 +4,7 @@
 //! 才各送一筆 Command，所以取消不留痕、每步只佔一筆復原。
 //! 視口事件與出口由 `app/interact_ui.rs` 接上，計算在 `geom::interact`。
 
+pub(crate) mod camera_panel;
 pub(crate) mod dot;
 mod panel;
 mod track_panel;
@@ -17,6 +18,9 @@ use geom::interact::{AXES, Grab, InteractNode, InteractSetup, Locals, TrackShape
 use glam::DMat4;
 use i18n::I18n;
 use std::rc::Rc;
+
+/// 互動各面板的寬度。
+const WIDTH: f32 = 330.0;
 
 /// 正在放置或編輯的節點，按「完成」才寫進文件。
 pub(crate) struct Draft {
@@ -83,6 +87,8 @@ pub(crate) struct PreviewDrag {
 pub(crate) struct Preview {
     pub(crate) values: Values,
     pub(crate) drag: Option<PreviewDrag>,
+    /// 從空白處或不能動的物件拖曳：轉視角，記住上次的游標位置。
+    pub(crate) turn: Option<[f32; 2]>,
     /// 改照動畫段落走的物件，只在試玩積木時有。
     pub(crate) fixed: Locals,
     /// 試玩積木時有值：節點由積木帶動，沿用同一套拖動與姿態。

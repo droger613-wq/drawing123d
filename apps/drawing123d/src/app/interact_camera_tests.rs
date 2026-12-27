@@ -1,0 +1,182 @@
+//! 鏡頭面板的整套操作：真正的按鈕與拖曳，走每幀流程。
+
+use super::*;
+use crate::chrome::Act;
+use egui::{Event, Modifiers, PointerButton, Pos2, Vec2};
+use egui_kittest::{Harness, kittest::Queryable};
+use geom::PrimKind;
+use std::time::Duration;
+
+const PC: Vec2 = vec2(1362.0, 872.0);
+
+struct Ui {
+    h: Harness<'static, App>,
+}
+
+impl Ui {
+    fn new(size: Vec2) -> Self {
+        let mut frame = eframe::Frame::_new_kittest();
+        let h = Harness::builder()
+            .with_size(size)
+            .with_context_setup(ui_kit::configure_style_and_fonts)
+            .with_accessibility_check(false)
+            .allow_missing_glyphs()
+            .build_ui_state(move |ui, app: &mut App| eframe::App::ui(app, ui, &mut frame), App::new());
+        let mut out = Self { h };
+        out.steps(3);
+        out.h.state_mut().exec(Command::AddPrim {
+            kind: PrimKind::Box,
+            params: Default::default(),
+            t: Default::default(),
+        });
+        for _ in 0..2000 {
+            if !out.app().collect_solid_pick_targets().is_empty() && out.app().camera.anim.is_none() {
+                break;
+            }
+            out.steps(1);
+        }
+        out.act(Act::InteractCamera);
+        assert!(out.app().shots.open);
+        out
+    }
+
+    fn app(&self) -> &App {
+        self.h.state()
+    }
+
+    fn act(&mut self, act: Act) {
+        let ctx = self.h.ctx.clone();
+        self.h.state_mut().run_act(act, egui::Rect::NOTHING, &ctx);
+        self.steps(3);
+    }
+
+    fn steps(&mut self, n: usize) {
+        for _ in 0..n {
+            self.h.step();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn press(&mut self, label: &str) {
+        self.h.get_by_label(label).click();
+        self.steps(3);
+    }
+
+    fn event(&mut self, e: Event) {
+        self.h.event(e);
+        self.steps(1);
+    }
+
+    /// 在 3D 畫面右下的空白處按住左鍵拖曳。
+    fn drag(&mut self) {
+        let stage = self.app().chrome.last_stage.expect("3D 畫面應已畫出");
+        let from: Pos2 = stage.right_bottom() - vec2(120.0, 90.0);
+        self.event(Event::PointerMoved(from));
+        let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        self.event(button(from, true));
+        for i in 1..=6 {
+            self.event(Event::PointerMoved(from - vec2(12.0 * i as f32, 0.0)));
+        }
+        self.event(button(from - vec2(72.0, 0.0), false));
+        self.steps(2);
+    }
+
+    fn pos(&self) -> Vec3 {
+        self.app().camera.pos
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..200 {
+            if self.app().camera.anim.is_none() {
+                break;
+            }
+            self.steps(1);
+        }
+        assert!(self.app().camera.anim.is_none());
+    }
+}
+
+#[test]
+fn a_view_is_saved_shown_and_previewed_with_locks() {
+    let mut u = Ui::new(PC);
+    let undo = u.app().session.history.undo_len();
+    u.press("把目前畫面存成鏡頭");
+    let setup = u.app().doc().interact.camera.clone();
+    assert_eq!((setup.shots.len(), setup.start.as_ref()), (1, Some(&setup.shots[0].id)), "第一個就是開場");
+    assert_eq!(u.app().session.history.undo_len(), undo + 1);
+    let shot = u.pos();
+
+    // 面板開著時左鍵就是轉視角
+    u.drag();
+    let turned = u.pos();
+    assert!((turned - shot).length() > 1.0);
+    u.press("鏡頭 1");
+    u.settle();
+    assert!((u.pos() - shot).length() < 0.01);
+
+    u.drag();
+    let before = u.pos();
+    u.press("轉動視角（單指拖曳）");
+    assert!(u.app().doc().interact.camera.lock_turn);
+    u.press("試看");
+    assert!((u.pos() - shot).length() < 0.01, "從開場鏡頭開始");
+    u.drag();
+    assert!((u.pos() - shot).length() < 0.01, "玩家不能轉");
+    u.press("結束試看");
+    assert_eq!(u.pos(), before, "回到試看前的畫面");
+    u.drag();
+    assert_ne!(u.pos(), before, "結束後可以轉");
+}
+
+#[test]
+fn trying_out_blocks_starts_at_the_opening_view() {
+    let mut u = Ui::new(PC);
+    u.press("把目前畫面存成鏡頭");
+    let shot = u.pos();
+    u.drag();
+    let before = u.pos();
+    let workspace = r#"{"blocks":{"blocks":[{"type":"d123_on_start","id":"e","fields":{"AGAIN":"ignore"}}]}}"#;
+    u.h.state_mut().exec(Command::SetInteractLogic { workspace: workspace.into() });
+    u.act(Act::InteractBlocks);
+    assert!(!u.app().shots.open);
+    u.h.state_mut().play_start();
+    u.steps(3);
+    assert!(u.app().interact.play().is_some(), "{}", u.app().status());
+    assert!((u.pos() - shot).length() < 0.01);
+    let stage = u.app().chrome.last_stage.unwrap();
+    assert!(stage.height() > 200.0);
+    u.drag();
+    assert!((u.pos() - shot).length() > 1.0, "空白處拖曳可以轉視角");
+    u.h.state_mut().interact_stop();
+    u.steps(2);
+    assert_eq!(u.pos(), before);
+}
+
+#[test]
+fn a_phone_sees_the_same_middle_as_a_wide_screen() {
+    let mut u = Ui::new(vec2(390.0, 844.0));
+    u.press("把目前畫面存成鏡頭");
+    let shot = u.app().doc().interact.camera.shots[0].clone();
+    // 拖曳時面板收起，放開再出現
+    let stage = u.app().chrome.last_stage.unwrap();
+    let from = stage.left_top() + vec2(40.0, 40.0);
+    let button = |pressed| Event::PointerButton { pos: from, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    u.event(Event::PointerMoved(from));
+    u.event(button(true));
+    u.event(Event::PointerMoved(from + vec2(40.0, 0.0)));
+    u.steps(2);
+    assert!(u.h.query_by_label("試看").is_none());
+    u.event(button(false));
+    u.steps(2);
+    assert!(u.h.query_by_label("試看").is_some());
+    assert!(shot.fov < f64::from(u.app().camera.fov_deg), "直式畫面以寬度為準");
+    let wide = u.app().camera.fov_deg;
+    u.steps(2);
+    assert!((u.app().camera.fov_deg - wide).abs() < 0.01, "存完畫面不變");
+    u.press("試看");
+    assert!((u.app().camera.fov_deg - wide).abs() < 0.01);
+    u.press("結束試看");
+    u.act(Act::InteractCamera);
+    assert!(!u.app().shots.open && u.app().shots.viewing.is_none());
+    assert_eq!(u.app().camera.fov_deg, Camera::default().fov_deg);
+}

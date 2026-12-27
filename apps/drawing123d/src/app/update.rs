@@ -91,6 +91,7 @@ impl eframe::App for App {
         self.frames_tick(&ctx);
         self.anim_tick(&ctx);
         self.interact_tick(&ctx);
+        self.shots_tick();
         self.blocks_marks();
         self.validate_picked_hole();
         self.validate_hole_state();
@@ -106,6 +107,7 @@ impl eframe::App for App {
             && self.anim_output.frames_job.is_none()
             && self.anim_output.frames_dialog.is_none()
             && !self.interact_escape(&ctx)
+            && !self.shots_escape(&ctx)
             && !self.play_keys(&ctx)
             && !self.blocks_keys(&ctx)
         {
@@ -180,6 +182,7 @@ impl eframe::App for App {
             self.anim_trial_banner_ui(&ctx, stage);
             self.modeling_window_ui(&ctx);
             self.interact_window_ui(&ctx, stage);
+            self.shots_window_ui(&ctx, stage);
             self.play_overlay_ui(&ctx, stage);
             self.analysis_windows_ui(&ctx);
             self.anim_path_overlay_ui(&ctx, stage);

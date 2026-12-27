@@ -21,6 +21,8 @@ use ui_kit::LIGHT_CAD;
 pub(crate) enum ExportFocus {
     /// 「匯出…」：動畫、互動節點、積木與物理都放。
     All,
+    /// 鏡頭面板：只放開場鏡頭與操作限制。
+    Camera,
     /// 動畫分頁：只放動畫。
     Animation,
     /// 互動面板：只放互動節點。
@@ -49,6 +51,8 @@ pub(crate) struct AnimExportDialog {
     pub logic: Option<bool>,
     /// 是否放進即時物理；沒有會動的物件也沒有物理積木，或匯出 GLB 時為 `None`。
     pub physics: Option<bool>,
+    /// 是否放進開場鏡頭與操作限制；沒有設定或匯出 GLB 時為 `None`。
+    pub camera: Option<bool>,
     /// 是否只匯出選取的物件；沒有選取時為 `None`。
     pub only_selected: Option<bool>,
 }
@@ -73,8 +77,11 @@ impl<'a> AnimCtrlCtx<'a> {
         let logic = (html && self.doc().has_logic()).then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic));
         let physics = (html && (self.doc().physics_moves() || self.doc().logic_uses_physics()))
             .then_some(matches!(focus, ExportFocus::All | ExportFocus::Physics) && self.doc().physics_moves());
+        // 積木試玩會用到開場鏡頭，單獨匯出積木時也一起放
+        let camera = (html && !self.doc().interact.camera.is_empty())
+            .then_some(matches!(focus, ExportFocus::All | ExportFocus::Camera | ExportFocus::Logic));
         // 剛加完節點時最後一個物件還選著，互動匯出預設不受選取影響
-        let only_selected = (!self.selection.is_empty()).then_some([interact, logic, physics].iter().all(|on| *on != Some(true)));
+        let only_selected = (!self.selection.is_empty()).then_some([interact, logic, physics, camera].iter().all(|on| *on != Some(true)));
         *self.anim_export_dialog = Some(AnimExportDialog {
             html,
             path,
@@ -85,6 +92,7 @@ impl<'a> AnimCtrlCtx<'a> {
             interact,
             logic,
             physics,
+            camera,
             only_selected,
         });
     }
@@ -176,6 +184,10 @@ impl<'a> AnimCtrlCtx<'a> {
                         *on = shown;
                     }
                 }
+                if let Some(on) = &mut d.camera {
+                    ui.checkbox(on, i18n.t("dialog.anim_export.camera"))
+                        .on_hover_text(i18n.t("dialog.anim_export.camera_tip"));
+                }
                 if let Some(on) = &mut d.only_selected {
                     ui.checkbox(on, i18n.t("dialog.anim_export.only_selected"));
                 }
@@ -256,8 +268,12 @@ impl<'a> AnimCtrlCtx<'a> {
         } else {
             (self.doc(), ids)
         };
-        let content =
-            Interactive { nodes: d.interact == Some(true), logic: d.logic == Some(true), physics: d.physics == Some(true) };
+        let content = Interactive {
+            nodes: d.interact == Some(true),
+            logic: d.logic == Some(true),
+            physics: d.physics == Some(true),
+            camera: d.camera == Some(true),
+        };
         let plan = match doc.scene_export_plan(&ids, &picked, &BakeOpts::default(), content) {
             Ok(p) => p,
             Err(e) => {
@@ -444,6 +460,31 @@ pub(crate) mod tests {
         assert_eq!(export("p.html", ExportFocus::Physics), (false, true, true));
         assert_eq!(export("a.html", ExportFocus::Animation), (true, false, false));
         assert_eq!(export("all.html", ExportFocus::All), (true, true, true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_camera_exports_alone_or_with_animation() {
+        let dir = std::env::temp_dir().join(format!("d123-camera-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new();
+        recorded(&mut app);
+        app.open_anim_export(true, None);
+        assert_eq!(app.anim_output.anim_export_dialog.take().unwrap().camera, None, "沒有設定就不列");
+        let setup = geom::interact::CameraSetup { lock_turn: true, ..Default::default() };
+        app.exec(Command::SetInteractCamera { setup });
+        let mut export = |name: &str, focus: ExportFocus| {
+            app.clear_status();
+            app.open_anim_export_for(true, Some(dir.join(name)), focus);
+            let d = app.anim_output.anim_export_dialog.take().unwrap();
+            app.run_anim_export(d);
+            wait_export(&mut app);
+            let html = std::fs::read_to_string(dir.join(name)).unwrap();
+            (html.contains("d123_loop_mode\":"), html.contains("\"lockTurn\":true"))
+        };
+        assert_eq!(export("c.html", ExportFocus::Camera), (false, true));
+        assert_eq!(export("a.html", ExportFocus::Animation), (true, false));
+        assert_eq!(export("all.html", ExportFocus::All), (true, true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

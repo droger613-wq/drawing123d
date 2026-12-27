@@ -442,6 +442,7 @@ impl App {
                         clips: plan.animations.iter().map(|a| a.extras.clone()).collect(),
                         interact: plan.interact,
                         faces: plan.faces,
+                        camera: plan.camera,
                     });
                     let physics = plan.physics && html.is_some();
                     let task = WorkerTask::ExportAnim {
