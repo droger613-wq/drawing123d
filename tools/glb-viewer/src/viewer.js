@@ -366,6 +366,7 @@ function main() {
       camera: {
         run: (orders, dt, scene) => view.run(orders, dt, scene) && syncCamera(),
         reset: () => view.restart(fit) && syncCamera(),
+        me: () => view.eyes?.object,
       },
       pad: makePad(cfg.interact.logic.pad),
       onText: (text) => {

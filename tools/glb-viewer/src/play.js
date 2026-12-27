@@ -161,7 +161,7 @@ export class LogicPlayer {
 
   /// 顯示、顏色與可否拖動；和上一幀相同就不用重套。
   refresh({ show, color, drag }) {
-    const me = this.camera.eyes?.object;
+    const me = this.camera.me();
     const now = JSON.stringify([show, color, drag, me]);
     if (now === this.seen) return;
     this.seen = now;
