@@ -9,7 +9,17 @@ fn sample() -> Workspace {
 #[test]
 fn camera_blocks_write_the_tested_program() {
     assert_eq!(generate(&sample()), include_str!("samples/camera.js"));
-    assert_eq!(catalog().iter().filter(|d| d.category == Category::Camera).count(), 4);
+    assert_eq!(catalog().iter().filter(|d| d.category == Category::Camera).count(), 6);
+}
+
+#[test]
+fn follow_stick_and_button_blocks_write_the_tested_program() {
+    let ws = Workspace::from_json(include_str!("samples/follow.json")).unwrap();
+    assert_eq!(generate(&ws), include_str!("samples/follow.js"));
+    let mut refs = References { objects: ["s_ball".to_owned()].into(), ..References::default() };
+    assert_eq!(check(&ws, &refs), []);
+    refs.objects.clear();
+    assert!(check(&ws, &refs).iter().all(|i| i.kind == IssueKind::Missing));
 }
 
 #[test]

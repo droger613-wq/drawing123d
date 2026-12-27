@@ -84,6 +84,9 @@ impl Doc {
         if !shots.is_empty() {
             out["shots"] = shots.into();
         }
+        if let Some(pad) = pad_setup(&ws) {
+            out["pad"] = pad;
+        }
         Some(out)
     }
 
@@ -145,6 +148,20 @@ fn physics_setup(ws: &Workspace) -> Option<Value> {
     Some(json!({ "speeds": speeds, "touching": touching, "moves": moves }))
 }
 
+/// 畫面上要放的搖桿與按鈕；都沒用到是 `None`。
+fn pad_setup(ws: &Workspace) -> Option<Value> {
+    let blocks = ws.blocks();
+    let used = || blocks.iter().filter(|b| !b.disabled());
+    let stick = used().any(|b| matches!(b.kind.as_str(), "d123_stick" | "d123_stick_drive"));
+    let mut buttons: Vec<&str> = Vec::new();
+    for name in used().filter(|b| b.kind == "d123_on_button").map(|b| b.text("LABEL")) {
+        if !name.is_empty() && !buttons.contains(&name) {
+            buttons.push(name);
+        }
+    }
+    (stick || !buttons.is_empty()).then(|| json!({ "stick": stick, "buttons": buttons }))
+}
+
 /// 往返播放的一輪是去加回，和匯出的動畫相同。
 fn clip_setup(c: &AnimClip) -> Value {
     let mode = c.play.loop_mode;
@@ -182,6 +199,15 @@ mod tests {
         assert_eq!(doc.logic_setup().unwrap()["physics"], want);
         doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/door.json")).unwrap();
         assert!(!doc.logic_uses_physics() && doc.logic_setup().unwrap().get("physics").is_none());
+    }
+
+    #[test]
+    fn the_pad_lists_the_stick_and_each_button_once() {
+        let mut doc = Doc::default();
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/follow.json")).unwrap();
+        assert_eq!(doc.logic_setup().unwrap()["pad"], json!({ "stick": true, "buttons": ["跳"] }));
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/door.json")).unwrap();
+        assert!(doc.logic_setup().unwrap().get("pad").is_none());
     }
 
     #[test]

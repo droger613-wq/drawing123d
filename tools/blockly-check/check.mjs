@@ -163,4 +163,8 @@ assert.deepEqual(play(falling, 'ground', { touching: true }).calls.at(-1), ['phy
 assert.deepEqual(play(read('camera.js'), 'start').calls, [
   ['cameraPlayer', 'turn', false], ['cameraTo', 'cam_door', 2], ['cameraLook', 's_lamp', 1], ['cameraZoom', 2, 0.5], ['cameraPlayer', 'turn', true],
 ]);
+const driven = play(read('follow.js'), 'start', { stick: 0.5 });
+assert.deepEqual(driven.calls, [['cameraFollow', 's_ball', 'behind'], ['stickDrive', 's_ball', 300], ['stick', 'x'], ['showText', 0.5]]);
+const pressed = play(read('follow.js'), 'button');
+assert.deepEqual([pressed.options, pressed.calls], [{ block: 'e2', again: 'ignore', name: '跳' }, [['push', 's_ball', 'z', 500]]]);
 console.log('積木對照：全部通過');

@@ -145,7 +145,7 @@ impl CameraMove {
 }
 
 /// 鏡頭相對看著位置的（距離, 方位角, 仰角）；Z 朝上。
-fn around(p: &CameraPose) -> (f64, Option<f64>, f64) {
+pub(super) fn around(p: &CameraPose) -> (f64, Option<f64>, f64) {
     let d: Vec3 = std::array::from_fn(|i| p.pos[i] - p.target[i]);
     let flat = d[0].hypot(d[1]);
     let r = flat.hypot(d[2]);

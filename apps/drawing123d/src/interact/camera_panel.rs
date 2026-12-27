@@ -3,7 +3,8 @@
 use super::WIDTH;
 use doc::Doc;
 use eframe::egui::{self, Align2, Button, RichText, Ui, vec2};
-use geom::interact::{CameraMove, CameraSetup, CameraShot};
+use geom::anim::AnimTarget;
+use geom::interact::{CameraMove, CameraSetup, CameraShot, Follow};
 use i18n::I18n;
 use ui_kit::LIGHT_CAD;
 use viewport::Camera;
@@ -21,6 +22,8 @@ pub(crate) struct Playing {
     pub(crate) blocks: bool,
     /// 積木正在移動鏡頭。
     pub(crate) moving: Option<CameraMove>,
+    /// 積木要鏡頭跟著的物件。
+    pub(crate) follow: Option<(AnimTarget, Follow)>,
 }
 
 #[derive(Default)]

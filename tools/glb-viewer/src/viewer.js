@@ -29,6 +29,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { AskBox } from './ask.js';
 import { CameraView, helpText } from './camera.js';
 import { DragMode } from './drag.js';
+import { Buttons, Stick } from './pad.js';
 import { LogicPlayer } from './play.js';
 
 const LABELS = {
@@ -183,7 +184,7 @@ function main() {
     renderer.setSize(w, h, false);
     view.resize(w / Math.max(h, 1));
     // 玩家自己調不回來，轉了螢幕方向要重新對準
-    if (state.root && view.fixed && view.fov == null) fit();
+    if (state.root && view.fixed && view.fov == null && !view.follow) fit();
   }
   window.addEventListener('resize', resize);
 
@@ -366,6 +367,7 @@ function main() {
         run: (orders, dt, scene) => view.run(orders, dt, scene) && syncCamera(),
         reset: () => view.restart(fit) && syncCamera(),
       },
+      pad: makePad(cfg.interact.logic.pad),
       onText: (text) => {
         $('d123-text').textContent = text;
         $('d123-text').hidden = text === '';
@@ -377,6 +379,24 @@ function main() {
     });
     state.drag.logic = state.logic;
     homeBtn.textContent = L.restart;
+  }
+
+  /// 積木用到的搖桿與按鈕。
+  function makePad(want) {
+    const stick = want?.stick ? new Stick(canvasHost) : null;
+    const buttons = new Buttons(canvasHost, want?.buttons ?? [], (name) => state.logic.press(name));
+    return {
+      show: (on) => {
+        stick?.show(on);
+        buttons.show(on);
+      },
+      stick: () => {
+        if (!stick) return undefined;
+        const [right, up] = stick.value;
+        const [x, y] = view.ground(stick.value);
+        return { right, up, x, y };
+      },
+    };
   }
 
   /// 物理做不起來時，其他內容照常。

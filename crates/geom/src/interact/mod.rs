@@ -10,6 +10,7 @@
 mod camera;
 mod drag;
 mod export;
+mod follow;
 mod model;
 mod pose;
 mod surface;
@@ -24,6 +25,7 @@ mod track_tests;
 pub use camera::{CameraMove, CameraPose, CameraSetup, CameraShot, FOV_RANGE, shown_fov, square_fov};
 pub use drag::{Grab, Ray, drag_to};
 pub use export::{object_id, viewer_setup};
+pub use follow::{Follow, FollowSide, stick_on_ground};
 pub use model::{AXES, Dof, InteractNode, InteractSetup, Preset, Values, is_rotation};
 pub use pose::{
     Locals, draggable_node, evaluate, evaluate_with, joint, joint_axis, node_base, node_base_with, node_frame, place,

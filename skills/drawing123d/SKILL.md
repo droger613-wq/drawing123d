@@ -298,6 +298,12 @@ Setting a node never moves the model.
   `d123_camera_look` (`OBJ`, `SECS`), `d123_camera_zoom` (inputs `SCALE`,
   where 2 is twice as big and 0.5 half, and `SECS`) and `d123_camera_player`
   (`ALLOW: on|off`, `WHAT: turn|zoom`). Moves wait until they finish.
+  `d123_camera_follow` (`OBJ`, `SIDE: behind|side|top|keep`) keeps following
+  until `d123_camera_stay` or another move.
+  On-screen controls: `d123_on_button` (event, `LABEL` = the button text),
+  `d123_stick_drive` (`OBJ`, input `SPEED` mm/s; needs `d123_physics` started
+  and the object moving) and `d123_stick` (`WAY: right|up|x|y`, a number from
+  -1 to 1; `x`/`y` are world directions relative to the camera).
 - `interact_camera_set` replaces the camera settings: `shots` (each `name`,
   `pos`, `target` in world mm, optional `fov`), `start` (name or id of the
   opening view), `lock_turn`, `lock_zoom` (players cannot orbit / zoom and

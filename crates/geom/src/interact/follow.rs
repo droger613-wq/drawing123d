@@ -1,0 +1,202 @@
+//! 鏡頭跟著物件走。每一幀從目前的視角算起，所以玩家在跟隨中轉動、縮放都會留著；
+//! 只有物件在移動時，鏡頭才慢慢轉回指定的方位。
+//!
+//! 和 `tools/glb-viewer/src/follow.js` 算法相同，兩邊讀同一份案例。座標 Z 朝上，長度單位不限。
+
+use super::camera::{CameraPose, around};
+use crate::Vec3;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+/// 一開始換到指定角度用的秒數。
+const START: f64 = 0.8;
+/// 追上物件與轉到方位的快慢（每秒）。
+const CATCH: f64 = 10.0;
+const TURN: f64 = 2.5;
+/// 轉到方位最快每秒幾弧度，急轉彎時畫面才不會甩。
+const SPIN: f64 = 2.0;
+/// 最多落後鏡頭距離的這個比例，物件再快也不會跑出畫面。
+const LAG: f64 = 0.15;
+/// 每秒移動不到鏡頭距離的這個比例就算停著。
+const STILL: f64 = 0.03;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FollowSide {
+    /// 移動方向的後面。
+    Behind,
+    /// 移動方向的側面；選離鏡頭近的那一側，來回走不會翻面。
+    Side,
+    Top,
+    /// 目前的角度。
+    Keep,
+}
+
+impl FollowSide {
+    pub fn parse(text: &str) -> Self {
+        match text {
+            "behind" => Self::Behind,
+            "side" => Self::Side,
+            "top" => Self::Top,
+            _ => Self::Keep,
+        }
+    }
+
+    /// 開始時換到的仰角。
+    fn pitch(self) -> Option<f64> {
+        let degrees: f64 = match self {
+            Self::Behind => 25.0,
+            Self::Side => 10.0,
+            // 正上方沒有方位角，差一點點
+            Self::Top => 89.0,
+            Self::Keep => return None,
+        };
+        Some(degrees.to_radians())
+    }
+}
+
+/// 頭尾放慢的一段變化。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ease {
+    from: f64,
+    to: f64,
+    secs: f64,
+    elapsed: f64,
+}
+
+impl Ease {
+    fn step(ease: &mut Option<Self>, dt: f64) -> Option<f64> {
+        let e = ease.as_mut()?;
+        e.elapsed += dt;
+        if e.elapsed >= e.secs - 1e-6 {
+            let to = e.to;
+            *ease = None;
+            return Some(to);
+        }
+        let k = (e.elapsed / e.secs).clamp(0.0, 1.0);
+        Some(e.from + (e.to - e.from) * k * k * (3.0 - 2.0 * k))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Follow {
+    side: FollowSide,
+    fresh: bool,
+    last: Option<Vec3>,
+    az: f64,
+    pitch: Option<Ease>,
+    dist: Option<Ease>,
+    /// 剛開始時離物件還很遠，允許的落後量慢慢縮小，畫面才不會跳。
+    gap: Option<Ease>,
+}
+
+impl Follow {
+    pub fn new(side: FollowSide) -> Self {
+        Self { side, fresh: true, last: None, az: -FRAC_PI_2, pitch: None, dist: None, gap: None }
+    }
+
+    /// 跟隨中拉近幾倍。
+    pub fn zoom(&mut self, now: &CameraPose, times: f64, secs: f64, late: f64) {
+        let from = around(now).0;
+        self.dist = Some(Ease { from, to: from / times, secs, elapsed: late });
+    }
+
+    /// `now` 是目前的視角（含玩家剛做的轉動），`center` 是物件現在的中心。
+    pub fn step(&mut self, now: &CameraPose, center: Vec3, dt: f64) -> CameraPose {
+        let (r, az, pitch) = around(now);
+        let mut az = az.unwrap_or(self.az);
+        let away: Vec3 = std::array::from_fn(|i| center[i] - now.target[i]);
+        if std::mem::take(&mut self.fresh) {
+            let ease = |from, to| Some(Ease { from, to, secs: START, elapsed: 0.0 });
+            self.pitch = self.side.pitch().and_then(|to| ease(pitch, to));
+            self.gap = ease(length(away), 0.0);
+        }
+        let r = Ease::step(&mut self.dist, dt).unwrap_or(r);
+        let pitch = Ease::step(&mut self.pitch, dt).unwrap_or(pitch);
+        if let Some(last) = self.last.replace(center) {
+            let (dx, dy) = (center[0] - last[0], center[1] - last[1]);
+            if dt > 0.0 && dx.hypot(dy) > r * STILL * dt {
+                let by = self.turn(dy.atan2(dx), az) * (1.0 - (-dt * TURN).exp());
+                az += by.clamp(-SPIN * dt, SPIN * dt);
+            }
+        }
+        self.az = az;
+        let rest = (-dt * CATCH).exp();
+        let limit = r * LAG + Ease::step(&mut self.gap, dt).unwrap_or(0.0);
+        let left = length(away) * rest;
+        let rest = if left > limit { rest * limit / left } else { rest };
+        let target: Vec3 = std::array::from_fn(|i| center[i] - away[i] * rest);
+        let flat = r * pitch.cos();
+        let pos = [target[0] + flat * az.cos(), target[1] + flat * az.sin(), target[2] + r * pitch.sin()];
+        CameraPose { pos, target, fov: now.fov }
+    }
+
+    /// 物件往 `heading` 走時，方位角還差多少。
+    fn turn(&self, heading: f64, az: f64) -> f64 {
+        let wrap = |a: f64| a - TAU * (a / TAU).round();
+        match self.side {
+            FollowSide::Behind => wrap(heading + PI - az),
+            FollowSide::Side => {
+                let near = wrap(heading + FRAC_PI_2 - az);
+                if near.abs() > FRAC_PI_2 { wrap(near + PI) } else { near }
+            }
+            FollowSide::Top | FollowSide::Keep => 0.0,
+        }
+    }
+}
+
+/// 搖桿的 (右, 上) 換成世界的 (X, Y)：往上推就是往畫面深處走。
+pub fn stick_on_ground(now: &CameraPose, stick: [f64; 2]) -> [f64; 2] {
+    let az = around(now).1.unwrap_or(-FRAC_PI_2);
+    let (sin, cos) = az.sin_cos();
+    [-sin * stick[0] - cos * stick[1], cos * stick[0] - sin * stick[1]]
+}
+
+fn length(v: Vec3) -> f64 {
+    v.iter().map(|x| x * x).sum::<f64>().sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    /// 和 JS 版共用，由 `tools/glb-viewer/test/follow.mjs --write` 產生。
+    const CASES: &str = include_str!("../../../../tools/glb-viewer/test/follow-cases.json");
+
+    #[derive(Deserialize)]
+    struct Case {
+        side: String,
+        pos: Vec3,
+        target: Vec3,
+        steps: Vec<Step>,
+    }
+    #[derive(Deserialize)]
+    struct Step {
+        dt: f64,
+        center: Vec3,
+        #[serde(default)]
+        zoom: Option<[f64; 2]>,
+        pos: Vec3,
+        target: Vec3,
+        ground: [f64; 2],
+    }
+
+    #[test]
+    fn following_matches_the_html_viewer() {
+        let cases: Vec<Case> = serde_json::from_str(CASES).unwrap();
+        assert_eq!(cases.len(), 4);
+        for c in cases {
+            let mut follow = Follow::new(FollowSide::parse(&c.side));
+            let mut now = CameraPose { pos: c.pos, target: c.target, fov: 35.0 };
+            for (i, s) in c.steps.iter().enumerate() {
+                if let Some([times, secs]) = s.zoom {
+                    follow.zoom(&now, times, secs, 0.0);
+                }
+                now = follow.step(&now, s.center, s.dt);
+                let ground = stick_on_ground(&now, [0.0, 1.0]);
+                let got = now.pos.iter().chain(&now.target).chain(&ground);
+                let want = s.pos.iter().chain(&s.target).chain(&s.ground);
+                assert!(got.zip(want).all(|(a, b)| (a - b).abs() < 1e-5), "{} 第 {i} 步：{now:?}", c.side);
+            }
+        }
+    }
+}

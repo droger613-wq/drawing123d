@@ -301,13 +301,30 @@ const camera = workspace(at(0, chain(
   block('d123_camera_player', 's5', { ALLOW: 'on', WHAT: 'turn' }),
 )));
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera })) {
+const follow = workspace(
+  at(0, chain(
+    block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+    block('d123_camera_follow', 'f1', { OBJ: 's_ball', SIDE: 'behind' }),
+    block('d123_stick_drive', 'f2', { OBJ: 's_ball' }, { SPEED: n(300, 'n1') }),
+    block('d123_show_text', 'f3', null, { TEXT: { block: block('d123_stick', 'v1', { WAY: 'x' }) } }),
+  )),
+  at(300, chain(
+    block('d123_on_button', 'e2', { LABEL: '跳', AGAIN: 'ignore' }),
+    block('d123_push', 'f4', { OBJ: 's_ball', DIR: 'z' }, { SPEED: n(500, 'n2') }),
+  )),
+  at(500, chain(
+    block('d123_on_button', 'e3', { LABEL: '跳', AGAIN: 'ignore' }),
+    block('d123_camera_stay', 'f5'),
+  )),
+);
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
 
 // 舊的 XML 格式：同一份內容，加上早期寫法的例子
 const dom = (text) => Blockly.utils.xml.textToDom(text);
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera })) {
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow })) {
   const w = new Blockly.Workspace();
   Blockly.serialization.workspaces.load(doc, w);
   writeFileSync(new URL(`${name}.xml`, SAMPLES), `${Blockly.Xml.domToText(Blockly.Xml.workspaceToDom(w))}\n`);

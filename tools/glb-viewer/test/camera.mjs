@@ -55,5 +55,24 @@ assert.ok(moved.controls.enableRotate);
 moved.view.run([{ do: 'shot', shot: '刪掉了', secs: 0, late: 0 }], 0, scene);
 assert.ok(moved.view.restart(() => assert.fail('有開場鏡頭不用對準')));
 assert.deepEqual([moved.camera.position.toArray(), moved.controls.enableRotate, moved.view.fov], [start.pos, false, 35]);
+// 跟隨：物件移動時鏡頭跟著走，移到別的鏡頭就不再跟；搖桿往上推是往畫面深處
+const chase = make(null);
+chase.camera.position.set(0, 1, 3);
+let ball = [0, 0, 0];
+const world = { shot: () => to, center: () => ball };
+chase.view.run([{ do: 'follow', object: 's', side: 'keep' }], 0, world);
+for (let i = 0; i < 120; i++) {
+  ball = [i / 60, 0, 0];
+  chase.view.run([], 1 / 60, world);
+}
+assert.ok(chase.controls.target.x > 1.85 && chase.controls.target.x < ball[0], `落後一點點：${chase.controls.target.x}`);
+near(chase.camera.position.x, chase.controls.target.x);
+near(chase.camera.position.z, 3);
+chase.view.ground([0, 1]).forEach((v, i) => near(v, [0, 1][i]));
+chase.view.ground([1, 0]).forEach((v, i) => near(v, [1, 0][i]));
+chase.view.run([{ do: 'zoom', times: 2, secs: 0, late: 0 }], 0, world);
+near(chase.camera.position.z, 1.5);
+chase.view.run([{ do: 'shot', shot: 'a', secs: 0, late: 0 }], 0, world);
+assert.equal(chase.view.follow, null);
 assert.ok(!moved.view.restart(), '沒有再動過就不打斷玩家');
 console.log('鏡頭：通過');

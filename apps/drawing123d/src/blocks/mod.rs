@@ -9,6 +9,7 @@ mod exchange;
 mod functions;
 mod layout;
 mod menu;
+pub(crate) mod pad;
 mod paint;
 mod palette;
 mod panel;
@@ -82,6 +83,8 @@ pub(crate) struct BlocksState {
     pub(crate) incoming: Option<Incoming>,
     /// 下一幀縮放到看得見全部。
     pub(crate) refit: bool,
+    /// 按著搖桿與按鈕的手指。
+    pub(crate) fingers: pad::Fingers,
     category: Category,
     show_palette: bool,
     show_side: bool,
@@ -110,6 +113,7 @@ impl Default for BlocksState {
             clipboard: None,
             incoming: None,
             refit: false,
+            fingers: Default::default(),
             category: Category::Event,
             show_palette: true,
             show_side: true,
