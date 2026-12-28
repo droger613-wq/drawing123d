@@ -184,6 +184,7 @@ fn import_export_kind_by_extension() {
     assert_eq!(export_kind_of("model.glb"), Some(ExportKind::Glb));
     assert_eq!(export_kind_of("door.HTML"), Some(ExportKind::Html));
     assert_eq!(export_kind_of("door.htm"), Some(ExportKind::Html));
+    assert_eq!(export_kind_of("door.zip"), Some(ExportKind::Bevy));
     assert_eq!(export_kind_of("view.svg"), Some(ExportKind::Svg));
     assert_eq!(export_kind_of("view.dxf"), Some(ExportKind::Dxf));
     assert_eq!(export_kind_of("model"), None);

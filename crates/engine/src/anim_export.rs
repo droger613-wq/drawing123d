@@ -3,6 +3,7 @@
 //! 桌面、網頁（背景工作）與 CLI／MCP 共用這一份。
 
 use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_scene};
+use geom::bevy_project::{BevyInput, BevyPart, bevy_project, named};
 use geom::viewer_html::{ViewerLang, ViewerStyle, viewer_html};
 use geom::import2d::in_face;
 use geom::{ExportFace, ExportItem, Geom, export_pairs};
@@ -24,6 +25,16 @@ pub struct HtmlOpts {
     pub camera: Option<Value>,
     /// 2D 面；`nodes` 的網格編號接在 `meshes` 後面。
     pub faces: Vec<ExportFace>,
+    /// 有值時包成 Bevy 專案的 zip，不是 HTML。
+    pub bevy: Option<BevyOpts>,
+}
+
+/// Bevy 專案另外要的東西。
+#[derive(Clone, Debug)]
+pub struct BevyOpts {
+    pub part: BevyPart,
+    /// 原來的專案檔，放進去讓人找得回來。
+    pub source: String,
 }
 
 /// 2D 面的顏色，接近程式裡的填色。
@@ -91,7 +102,7 @@ pub fn scene_glb<K: GeometryKernel + ?Sized>(
     write_glb_scene(&items, nodes, animations, None)
 }
 
-/// 同 [`scene_glb`]，`html` 有值時包成離線單檔 HTML。
+/// 同 [`scene_glb`]，`html` 有值時包成離線單檔 HTML 或 Bevy 專案。
 pub fn scene_export<K: GeometryKernel + ?Sized>(
     kernel: &mut K,
     meshes: &[ExportItem],
@@ -101,6 +112,18 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
     html: Option<&HtmlOpts>,
 ) -> Result<Vec<u8>, String> {
     let faces = html.map_or(&[][..], |h| h.faces.as_slice());
+    if let Some((h, bevy)) = html.and_then(|h| Some((h, h.bevy.as_ref()?))) {
+        let glb = scene_glb(kernel, meshes, &named(nodes), animations, linear, faces)?;
+        return bevy_project(&BevyInput {
+            glb: &glb,
+            title: &h.title,
+            lang: h.lang,
+            part: bevy.part,
+            clips: animations,
+            camera: h.camera.as_ref(),
+            source: &bevy.source,
+        });
+    }
     let glb = scene_glb(kernel, meshes, nodes, animations, linear, faces)?;
     Ok(match html {
         Some(h) => viewer_html(&glb, &h.title, h.lang, h.style, &h.clips, h.interact.as_ref(), h.camera.as_ref()).into_bytes(),

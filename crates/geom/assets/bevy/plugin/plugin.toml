@@ -1,0 +1,11 @@
+# 由 Drawing123D 產生；重新匯出時整個資料夾會換掉，不要在這裡改。
+[package]
+name = "drawing123d"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bevy = { version = "0.20.1", features = ["jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

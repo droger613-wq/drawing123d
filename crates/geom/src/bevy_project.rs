@@ -1,0 +1,126 @@
+//! Bevy 專案匯出：一個 zip，裡面分兩部分。
+//!
+//! - `drawing123d/`：每次匯出整個換掉的套件（模型、設定與播放程式）。
+//! - 其他：使用者自己的專案，只在第一次給，之後改模型不會動到。
+//!
+//! 檔案內容在 `assets/bevy`；版本跟著那裡的 `bevy` 走。
+
+use crate::glb::{GlbAnimation, GlbSceneNode};
+use crate::viewer_html::ViewerLang;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+/// 匯出哪些部分。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BevyPart {
+    /// 可以直接執行的整個專案。
+    Project,
+    /// 只有 `drawing123d/`，換進已經有的專案。
+    Model,
+}
+
+pub struct BevyInput<'a> {
+    /// 節點帶有編號、名稱不重複的模型，見 [`named`]。
+    pub glb: &'a [u8],
+    pub title: &'a str,
+    pub lang: ViewerLang,
+    pub part: BevyPart,
+    /// GLB 裡的動畫。
+    pub clips: &'a [GlbAnimation],
+    /// `CameraSetup::viewer` 的結果。
+    pub camera: Option<&'a Value>,
+    /// 原來的專案檔。
+    pub source: &'a str,
+}
+
+macro_rules! asset {
+    ($path:literal) => {
+        include_str!(concat!("../assets/bevy/", $path))
+    };
+}
+
+/// 每次都換掉的程式。
+const PLUGIN: [(&str, &str); 6] = [
+    ("drawing123d/Cargo.toml", asset!("plugin/plugin.toml")),
+    ("drawing123d/src/lib.rs", asset!("plugin/lib.rs")),
+    ("drawing123d/src/setup.rs", asset!("plugin/setup.rs")),
+    ("drawing123d/src/parts.rs", asset!("plugin/parts.rs")),
+    ("drawing123d/src/clips.rs", asset!("plugin/clips.rs")),
+    ("drawing123d/src/camera.rs", asset!("plugin/camera.rs")),
+];
+
+pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
+    let scene = json!({
+        "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
+        "clips": input.clips.iter().filter(|a| !a.channels.is_empty()).map(clip).collect::<Vec<_>>(),
+        "camera": input.camera.cloned().unwrap_or(json!({})),
+    });
+    let scene = format!("{scene:#}\n");
+    let mut files: Vec<(&str, &[u8])> = PLUGIN.iter().map(|(name, text)| (*name, text.as_bytes())).collect();
+    files.push(("drawing123d/src/scene.json", scene.as_bytes()));
+    files.push(("drawing123d/src/scene.glb", input.glb));
+    files.push(("drawing123d/source.d123", input.source.as_bytes()));
+    let own = if input.part == BevyPart::Project { own_files(input) } else { Vec::new() };
+    files.extend(own.iter().map(|(name, text)| (*name, text.as_bytes())));
+    crate::mesh3mf::zip_stored(&files)
+}
+
+/// 使用者自己的部分。
+fn own_files(input: &BevyInput) -> Vec<(&'static str, String)> {
+    let (game, readme) = match input.lang {
+        ViewerLang::ZhTw => (asset!("project/game.zh.rs"), asset!("project/readme.zh.md")),
+        ViewerLang::En => (asset!("project/game.en.rs"), asset!("project/readme.en.md")),
+    };
+    // JSON 的字串寫法 Rust 也讀得懂；換行之類的控制字元不留
+    let title: String = input.title.chars().filter(|c| !c.is_control()).collect();
+    let quoted = Value::from(title.as_str()).to_string();
+    vec![
+        ("Cargo.toml", asset!("project/project.toml").replace("{{package}}", &package_name(&title))),
+        ("README.md", readme.replace("{{title}}", &title)),
+        (".gitignore", asset!("project/gitignore.txt").to_owned()),
+        ("src/main.rs", asset!("project/main.rs").replace("{{title}}", &quoted)),
+        ("src/game.rs", game.to_owned()),
+    ]
+}
+
+/// Cargo 只收英文、數字與 `-`、`_`，不能以數字開頭，也不能和模型的套件同名。
+fn package_name(title: &str) -> String {
+    let mut name: String = title
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    while name.contains("--") {
+        name = name.replace("--", "-");
+    }
+    let name = name.trim_matches('-');
+    if name.is_empty() {
+        return "my-game".into();
+    }
+    format!("{}{name}{}", if name.starts_with(|c: char| c.is_ascii_digit()) { "game-" } else { "" }, "-game")
+}
+
+/// 沒有東西會動的段落不在 GLB 裡，所以也不列。
+fn clip(a: &GlbAnimation) -> Value {
+    let repeat = matches!(a.extras["d123_loop_mode"].as_str(), Some("loop" | "ping_pong"));
+    json!({ "id": a.extras["d123_clip_id"], "name": a.name, "repeat": repeat })
+}
+
+/// Bevy 用一路的名稱認動畫要動哪個物件，同名的會一起動；重複的加上編號。
+/// 原來的名稱另外放在 `extras`。
+pub fn named(nodes: &[GlbSceneNode]) -> Vec<GlbSceneNode> {
+    let mut used: HashSet<String> = HashSet::new();
+    let mut out = nodes.to_vec();
+    for node in &mut out {
+        let first = node.name.clone();
+        let mut n = 2;
+        while !used.insert(node.name.clone()) {
+            node.name = format!("{first} ({n})");
+            n += 1;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

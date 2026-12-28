@@ -259,10 +259,10 @@ pub fn tools_list() -> Value {
         },
         {
             "name": "export",
-            "description": "Export solids to STEP/STL/3MF/GLB, an animated GLB or an offline single-file HTML viewer, or a view projection to SVG/DXF (format from the out extension).",
+            "description": "Export solids to STEP/STL/3MF/GLB, an animated GLB, an offline single-file HTML viewer, or a Bevy (Rust game engine) project zip, or a view projection to SVG/DXF (format from the out extension).",
             "inputSchema": schema(json!({
                 "file": s(FILE),
-                "out": s("Output file path (step/stp/stl/3mf/glb/html/svg/dxf)"),
+                "out": s("Output file path (step/stp/stl/3mf/glb/html/zip/svg/dxf; zip is a Bevy project)"),
                 "ids": ids("Only export these object ids/aliases"),
                 "view": s("SVG/DXF view: front/back/left/right/top/bottom/iso, default front"),
                 "linear": num("STL/3MF chord tolerance mm, default 0.1"),
@@ -271,6 +271,7 @@ pub fn tools_list() -> Value {
                 "lang": s("HTML viewer language: zh-TW (default) or en"),
                 "style": s("HTML export style: normal (grid + edges) or render (environment lighting, default)"),
                 "include": s("HTML content: all (default: animation clips, interaction nodes the viewer can drag, interaction blocks, and the camera), animation, interact, logic (blocks plus the nodes, clips and physics they use), physics (objects fall and collide live in the browser), or camera (opening camera and view locks only)"),
+                "model_only": b("Bevy project (.zip) only: just the drawing123d folder, to replace the one in an existing project without touching its own code"),
                 "sequence": b("Merge the selected clips in list order into one sequential animation (skipping empty 0-second clips); HTML/GLB then contain a single animation"),
                 "force": b(FORCE),
             }), &["file", "out"]),

@@ -135,6 +135,7 @@ impl Doc {
                             } else {
                                 info.name.clone()
                             },
+                            extras: Some(json!({ "d123": { "id": geom::interact::object_id(&a), "name": info.name } })),
                             parent,
                             local: info.rest_local,
                             mesh: None,
@@ -192,6 +193,7 @@ impl Doc {
             } else {
                 nodes.push(GlbSceneNode {
                     name: f.name.clone().into_owned(),
+                    extras: None,
                     parent: Some(node),
                     local: offset,
                     mesh: Some(mesh),

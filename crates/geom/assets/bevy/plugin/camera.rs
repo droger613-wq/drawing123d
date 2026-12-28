@@ -1,0 +1,257 @@
+//! 開場鏡頭、玩家轉動與縮放，以及跟著模型大小調整的燈光。
+
+use crate::parts::{Model, ModelReady};
+use crate::setup::CameraSetup;
+use bevy::camera::ScalingMode;
+use bevy::camera::primitives::Aabb;
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder};
+use bevy::prelude::*;
+use std::f32::consts::{PI, TAU};
+
+/// 沒有存開場鏡頭時用的視角（度）。
+const PLAIN_FOV: f32 = 40.0;
+/// 仰角停在快到正上方的地方，才不會翻過去。
+const STEEPEST: f32 = 0.499 * PI;
+/// 滾輪一格縮放多少。
+const ZOOM: f32 = 0.95;
+/// 一格相當於幾個像素（觸控板）。
+const PIXELS_PER_LINE: f32 = 30.0;
+
+/// 看著 `target` 的鏡頭，玩家可以轉動、縮放。位置改 `Transform`，看的地方改 `target`。
+#[derive(Component)]
+pub struct ModelCamera {
+    pub target: Vec3,
+    /// 玩家能不能轉動。
+    pub turn: bool,
+    /// 玩家能不能縮放與平移。
+    pub zoom: bool,
+    /// 正中央正方形的視角（度）；直式畫面兩側才不會被切掉。
+    pub fov: f32,
+    /// 2D：遠近一樣大。
+    pub flat: bool,
+}
+
+#[derive(Resource)]
+struct Opening(CameraSetup);
+
+/// 模型還沒量過大小。
+#[derive(Resource)]
+struct Unmeasured;
+
+/// 模型多大（公尺），用來決定看多遠。
+#[derive(Resource)]
+struct Reach(f32);
+
+pub(crate) fn add(app: &mut App, setup: CameraSetup, camera: bool, light: bool) {
+    app.insert_resource(Opening(setup))
+        .insert_resource(Reach(1.0))
+        .add_observer(|_: On<ModelReady>, mut commands: Commands| commands.insert_resource(Unmeasured))
+        .add_systems(Update, measure.run_if(resource_exists::<Unmeasured>));
+    if light {
+        app.insert_resource(GlobalAmbientLight { brightness: 500.0, ..default() }).add_systems(Startup, spawn_light);
+    }
+    if camera {
+        app.insert_resource(ClearColor(Color::srgb_u8(0xee, 0xf1, 0xf5)))
+            .add_systems(Startup, spawn_camera)
+            .add_systems(Update, (control, project).chain().after(measure));
+    }
+}
+
+fn spawn_light(mut commands: Commands) {
+    let light = DirectionalLight { shadow_maps_enabled: true, ..default() };
+    commands.spawn((light, Transform::from_xyz(3.0, 6.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y)));
+}
+
+fn spawn_camera(mut commands: Commands, opening: Res<Opening>) {
+    let setup = &opening.0;
+    let (at, camera) = match setup.start {
+        Some(shot) => {
+            let (pos, target) = (Vec3::from(shot.pos), Vec3::from(shot.target));
+            (looking(pos, target), (target, shot.fov, shot.flat))
+        }
+        None => (looking(Vec3::ONE, Vec3::ZERO), (Vec3::ZERO, PLAIN_FOV, false)),
+    };
+    let (target, fov, flat) = camera;
+    let camera = ModelCamera { target, turn: !setup.lock_turn, zoom: !setup.lock_zoom, fov, flat };
+    commands.spawn((Camera3d::default(), camera, at));
+}
+
+fn looking(pos: Vec3, target: Vec3) -> Transform {
+    // 正上方往下看時沒有「上」，用 -Z
+    let up = if (target - pos).cross(Vec3::Y).length() < 1e-4 * pos.distance(target) { Vec3::NEG_Z } else { Vec3::Y };
+    Transform::from_translation(pos).looking_at(target, up)
+}
+
+/// 模型畫得出來之後量一次大小：沒有開場鏡頭時對準整個模型，陰影也照大小調整。
+fn measure(
+    mut commands: Commands,
+    model: Query<Entity, With<Model>>,
+    children: Query<&Children>,
+    meshes: Query<Option<(&Aabb, &GlobalTransform)>, With<Mesh3d>>,
+    opening: Res<Opening>,
+    mut reach: ResMut<Reach>,
+    mut cameras: Query<(&mut Transform, &mut ModelCamera)>,
+    mut lights: Query<(&mut DirectionalLight, &mut CascadeShadowConfig)>,
+) {
+    let (mut low, mut high) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    for part in model.iter().flat_map(|m| children.iter_descendants(m)) {
+        match meshes.get(part) {
+            Ok(Some((bounds, at))) => grow(&mut low, &mut high, bounds, at),
+            // 還沒算好，下一幀再來
+            Ok(None) => return,
+            Err(_) => {}
+        }
+    }
+    if low.x > high.x {
+        return;
+    }
+    commands.remove_resource::<Unmeasured>();
+    reach.0 = low.distance(high).max(1e-4);
+    for (mut light, mut shadows) in &mut lights {
+        // 預設值給以公尺計的場景，小零件要跟著縮小，影子才不會離開物件
+        light.shadow_depth_bias = DirectionalLight::DEFAULT_SHADOW_DEPTH_BIAS.min(reach.0 * 0.002);
+        *shadows = CascadeShadowConfigBuilder {
+            minimum_distance: reach.0 * 0.01,
+            first_cascade_far_bound: reach.0 * 2.0,
+            maximum_distance: reach.0 * 10.0,
+            ..default()
+        }
+        .build();
+    }
+    if opening.0.start.is_none() {
+        for (mut at, mut camera) in &mut cameras {
+            let half = camera.fov.to_radians() / 2.0;
+            camera.target = (low + high) / 2.0;
+            let away = Vec3::new(1.0, 0.8, 1.3).normalize() * (reach.0 / 2.0 / half.sin() * 1.05);
+            *at = looking(camera.target + away, camera.target);
+        }
+    }
+}
+
+fn grow(low: &mut Vec3, high: &mut Vec3, bounds: &Aabb, at: &GlobalTransform) {
+    for i in 0..8 {
+        let side = |bit: u8| if i & bit == 0 { -1.0 } else { 1.0 };
+        let corner = Vec3::from(bounds.center) + Vec3::from(bounds.half_extents) * Vec3::new(side(1), side(2), side(4));
+        let p = at.transform_point(corner);
+        *low = low.min(p);
+        *high = high.max(p);
+    }
+}
+
+/// 正中央正方形的視角（度）→ 畫面上下的視角（弧度）；直式畫面以寬度為準。
+fn shown_fov(fov: f32, aspect: f32) -> f32 {
+    ((fov.to_radians() / 2.0).tan() / aspect.clamp(0.01, 1.0)).atan() * 2.0
+}
+
+/// 這一幀玩家要轉、平移（像素）與縮放（倍）多少。
+#[derive(Clone, Copy, Default)]
+struct Moves {
+    turn: Vec2,
+    pan: Vec2,
+    zoom: f32,
+}
+
+fn moves(
+    buttons: &ButtonInput<MouseButton>,
+    motion: &AccumulatedMouseMotion,
+    scroll: &AccumulatedMouseScroll,
+    touches: &Touches,
+) -> Moves {
+    let mut out = Moves { zoom: 1.0, ..default() };
+    let fingers: Vec<_> = touches.iter().collect();
+    match fingers.as_slice() {
+        [one] => out.turn = one.delta(),
+        [a, b, ..] => {
+            out.pan = (a.delta() + b.delta()) / 2.0;
+            let (now, before) = (a.position().distance(b.position()), a.previous_position().distance(b.previous_position()));
+            if now > 1.0 && before > 1.0 {
+                out.zoom = before / now;
+            }
+        }
+        [] if buttons.pressed(MouseButton::Left) => out.turn = motion.delta,
+        [] if buttons.any_pressed([MouseButton::Right, MouseButton::Middle]) => out.pan = motion.delta,
+        [] => {}
+    }
+    let lines = match scroll.unit {
+        MouseScrollUnit::Line => scroll.delta.y,
+        MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
+    };
+    out.zoom *= ZOOM.powf(lines);
+    out
+}
+
+fn control(
+    buttons: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    touches: Res<Touches>,
+    window: Query<&Window>,
+    reach: Res<Reach>,
+    mut cameras: Query<(&mut Transform, &mut ModelCamera)>,
+) {
+    let height = window.iter().next().map_or(1.0, |w| w.height().max(1.0));
+    let moves = moves(&buttons, &motion, &scroll, &touches);
+    for (mut at, mut camera) in &mut cameras {
+        let mut want = moves;
+        if !camera.turn {
+            want.turn = Vec2::ZERO;
+        }
+        if !camera.zoom {
+            (want.pan, want.zoom) = (Vec2::ZERO, 1.0);
+        }
+        if want.turn == Vec2::ZERO && want.pan == Vec2::ZERO && want.zoom == 1.0 {
+            continue;
+        }
+        let away = at.translation - camera.target;
+        let far = away.length().max(1e-6);
+        let turned = turn(away, want.turn * TAU / height);
+        // 拖多少，看著的地方就跟著手指走多少
+        let step = 2.0 * far * (camera.fov.to_radians() / 2.0).tan() / height;
+        let slide = (*at.up() * want.pan.y - *at.right() * want.pan.x) * step;
+        camera.target += slide;
+        let far = (far * want.zoom).clamp(reach.0 * 1e-3, reach.0 * 1e3);
+        *at = looking(camera.target + turned.normalize_or(Vec3::Y) * far, camera.target);
+    }
+}
+
+/// 繞著看的地方轉：左右是方位角，上下是仰角。
+fn turn(away: Vec3, by: Vec2) -> Vec3 {
+    if by == Vec2::ZERO {
+        return away;
+    }
+    let far = away.length();
+    let yaw = away.x.atan2(away.z) - by.x;
+    let pitch = ((away.y / far).clamp(-1.0, 1.0).asin() + by.y).clamp(-STEEPEST, STEEPEST);
+    Vec3::new(pitch.cos() * yaw.sin(), pitch.sin(), pitch.cos() * yaw.cos()) * far
+}
+
+/// 照視角、距離與畫面比例更新投影。
+fn project(
+    window: Query<&Window>,
+    reach: Res<Reach>,
+    mut cameras: Query<(&Transform, &ModelCamera, &mut Projection)>,
+) {
+    let aspect = window.iter().next().map_or(1.0, |w| w.width() / w.height().max(1.0));
+    for (at, camera, mut projection) in &mut cameras {
+        let far = at.translation.distance(camera.target).max(1e-6);
+        let fov = shown_fov(camera.fov, aspect);
+        *projection = if camera.flat {
+            let all = reach.0 * 2.0 + far * 10.0;
+            Projection::Orthographic(OrthographicProjection {
+                scaling_mode: ScalingMode::FixedVertical { viewport_height: 2.0 * far * (fov / 2.0).tan() },
+                // 鏡頭後面的東西也看得到
+                near: -all,
+                far: all,
+                ..OrthographicProjection::default_3d()
+            })
+        } else {
+            Projection::Perspective(PerspectiveProjection {
+                fov,
+                near: (far / 1000.0).max(1e-5),
+                far: far * 100.0 + reach.0 * 10.0,
+                ..default()
+            })
+        };
+    }
+}

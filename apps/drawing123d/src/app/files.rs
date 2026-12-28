@@ -11,6 +11,7 @@ use session::Command;
 use std::path::PathBuf;
 #[cfg(target_arch = "wasm32")]
 use crate::web;
+use crate::anim_export_ui::ExportFocus;
 use super::state::{App, UnitDialogKind, UnitDialog, ImportKind, ExportKind, StepImportDialog, import_kind_of, export_kind_of};
 
 impl App {
@@ -476,6 +477,7 @@ impl App {
                 .add_filter(self.tr("dialog.filter.3mf").to_owned(), &["3mf"])
                 .add_filter(self.tr("dialog.filter.glb").to_owned(), &["glb"])
                 .add_filter(self.tr("dialog.filter.html").to_owned(), &["html", "htm"])
+                .add_filter(self.tr("dialog.filter.bevy").to_owned(), &["zip"])
                 .add_filter(
                     self.tr_args("dialog.filter.vector_2d", &[("kind", "SVG")]),
                     &["svg"],
@@ -546,6 +548,7 @@ impl App {
             ExportKind::ThreeMf => self.export_3mf_to(path),
             ExportKind::Glb => self.export_glb_to(path),
             ExportKind::Html => self.open_anim_export(true, path),
+            ExportKind::Bevy => self.open_anim_export_for(true, path, ExportFocus::Bevy),
         }
     }
 
@@ -576,6 +579,7 @@ impl App {
                 (ExportKind::ThreeMf, "dialog.export_format.3mf"),
                 (ExportKind::Glb, "dialog.export_format.glb"),
                 (ExportKind::Html, "dialog.export_format.html"),
+                (ExportKind::Bevy, "dialog.export_format.bevy"),
                 (ExportKind::Svg, "dialog.export_format.svg"),
                 (ExportKind::Dxf, "dialog.export_format.dxf"),
             ] {
@@ -711,6 +715,7 @@ impl App {
                 ExportKind::Html => {
                     dialog.add_filter(self.tr("dialog.filter.html").to_owned(), &["html", "htm"])
                 }
+                ExportKind::Bevy => dialog.add_filter(self.tr("dialog.filter.bevy").to_owned(), &["zip"]),
                 ExportKind::Svg => dialog.add_filter(
                     self.tr_args("dialog.filter.vector_2d", &[("kind", "SVG")]),
                     &["svg"],

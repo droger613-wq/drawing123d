@@ -200,6 +200,7 @@ fn dispatch_output(api: &mut Api, m: &clap::ArgMatches, name: &str) -> ApiResult
             lang: m.get_one::<String>("lang").cloned(),
             style: m.get_one::<String>("style").cloned(),
             include: m.get_one::<String>("include").cloned(),
+            model_only: m.get_flag("model_only"),
             force: m.get_flag("force"),
         }),
         "snapshot" => parse_size(&text("size")).and_then(|(width, height)| {

@@ -164,6 +164,8 @@ pub(crate) enum ExportKind {
     Glb,
     /// 離線動畫播放檔（0.32.0）：模型、動畫與 three.js 檢視器全部內嵌。
     Html,
+    /// Bevy 遊戲專案，壓縮成一個 zip。
+    Bevy,
 }
 
 impl ExportKind {
@@ -177,6 +179,7 @@ impl ExportKind {
             Self::ThreeMf => "model.3mf",
             Self::Glb => "model.glb",
             Self::Html => "animation.html",
+            Self::Bevy => "my-game.zip",
         }
     }
 }
@@ -194,6 +197,7 @@ pub(crate) fn export_kind_of(name: &str) -> Option<ExportKind> {
         "3mf" => Some(ExportKind::ThreeMf),
         "glb" => Some(ExportKind::Glb),
         "html" | "htm" => Some(ExportKind::Html),
+        "zip" => Some(ExportKind::Bevy),
         _ => None,
     }
 }

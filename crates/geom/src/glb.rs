@@ -690,6 +690,8 @@ pub fn write_glb(items: &[GlbItem]) -> Result<Vec<u8>, String> {
 #[derive(Clone, Debug)]
 pub struct GlbSceneNode {
     pub name: String,
+    /// 寫進 `extras`：專案裡的編號與名稱，匯出後還認得出是哪個物件。
+    pub extras: Option<Value>,
     pub parent: Option<usize>,
     pub local: [f64; 16],
     /// `write_glb_scene` 的 `meshes` 索引；同一網格可被多個節點共用。
@@ -808,6 +810,9 @@ pub fn write_glb_scene(
     for (i, n) in nodes.iter().enumerate() {
         let mut node = Map::new();
         node.insert("name".into(), json!(n.name));
+        if let Some(extras) = &n.extras {
+            node.insert("extras".into(), extras.clone());
+        }
         if let Some(mesh) = n.mesh.and_then(|m| mesh_ids.get(m).copied().flatten()) {
             node.insert("mesh".into(), json!(mesh));
         }

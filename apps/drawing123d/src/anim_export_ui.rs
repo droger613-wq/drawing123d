@@ -11,6 +11,7 @@ use doc::anim_export::Interactive;
 use eframe::egui;
 use geom::anim::DiagCode;
 use geom::anim::bake::BakeOpts;
+use geom::bevy_project::BevyPart;
 use geom::viewer_html::{ViewerLang, ViewerStyle};
 use viewport::DisplayMode;
 use std::path::PathBuf;
@@ -31,6 +32,8 @@ pub(crate) enum ExportFocus {
     Logic,
     /// 動畫分頁的物理模擬：只放即時物理。
     Physics,
+    /// 「匯出…」選 Bevy：放目前做得到的動畫與鏡頭。
+    Bevy,
 }
 
 /// 匯出對話框狀態。
@@ -55,6 +58,8 @@ pub(crate) struct AnimExportDialog {
     pub camera: Option<bool>,
     /// 是否只匯出選取的物件；沒有選取時為 `None`。
     pub only_selected: Option<bool>,
+    /// 匯出成 Bevy 專案時要哪些部分；HTML 與 GLB 是 `None`。
+    pub bevy: Option<BevyPart>,
 }
 
 impl<'a> AnimCtrlCtx<'a> {
@@ -64,7 +69,7 @@ impl<'a> AnimCtrlCtx<'a> {
         let clips = self.doc()
             .anim_clips
             .iter()
-            .map(|c| (c.id.clone(), c.name.clone(), matches!(focus, ExportFocus::All | ExportFocus::Animation)))
+            .map(|c| (c.id.clone(), c.name.clone(), matches!(focus, ExportFocus::All | ExportFocus::Animation | ExportFocus::Bevy)))
             .collect();
         let lang = ViewerLang::from_code(self.lang());
         let style = if self.core.view.display_mode == DisplayMode::RenderPreview {
@@ -72,28 +77,32 @@ impl<'a> AnimCtrlCtx<'a> {
         } else {
             ViewerStyle::Normal
         };
-        let interact = (html && self.doc().interact.nodes.iter().any(geom::interact::InteractNode::movable))
+        let bevy = (focus == ExportFocus::Bevy).then_some(BevyPart::Project);
+        let web = html && bevy.is_none();
+        let interact = (web && self.doc().interact.nodes.iter().any(geom::interact::InteractNode::movable))
             .then_some(matches!(focus, ExportFocus::All | ExportFocus::Interact));
-        let logic = (html && self.doc().has_logic()).then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic));
-        let physics = (html && (self.doc().physics_moves() || self.doc().logic_uses_physics()))
+        let logic = (web && self.doc().has_logic()).then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic));
+        let physics = (web && (self.doc().physics_moves() || self.doc().logic_uses_physics()))
             .then_some(matches!(focus, ExportFocus::All | ExportFocus::Physics) && self.doc().physics_moves());
         // 積木試玩會用到開場鏡頭，單獨匯出積木時也一起放
         let camera = (html && !self.doc().interact.camera.is_empty())
-            .then_some(matches!(focus, ExportFocus::All | ExportFocus::Camera | ExportFocus::Logic));
+            .then_some(matches!(focus, ExportFocus::All | ExportFocus::Camera | ExportFocus::Logic | ExportFocus::Bevy));
         // 剛加完節點時最後一個物件還選著，互動匯出預設不受選取影響
-        let only_selected = (!self.selection.is_empty()).then_some([interact, logic, physics, camera].iter().all(|on| *on != Some(true)));
+        let only_selected = (!self.selection.is_empty()).then_some(bevy.is_none() && [interact, logic, physics, camera].iter().all(|on| *on != Some(true)));
         *self.anim_export_dialog = Some(AnimExportDialog {
             html,
             path,
             clips,
             lang,
             style,
-            sequence: !self.state.play_next_off,
+            // 遊戲裡要能分開播
+            sequence: !self.state.play_next_off && bevy.is_none(),
             interact,
             logic,
             physics,
             camera,
             only_selected,
+            bevy,
         });
     }
 
@@ -108,7 +117,9 @@ impl<'a> AnimCtrlCtx<'a> {
         egui::Modal::new(egui::Id::unique("anim_export_dialog")).show(ctx, |ui| {
             // 手機螢幕比 400 窄，留出邊界才不會切掉文字
             ui.set_width(400.0_f32.min(ctx.content_rect().width() - 32.0));
-            let (title, note) = if d.html {
+            let (title, note) = if d.bevy.is_some() {
+                ("dialog.anim_export.title_bevy", "dialog.anim_export.note_bevy")
+            } else if d.html {
                 (
                     "dialog.anim_export.title_html",
                     "dialog.anim_export.note_html",
@@ -154,6 +165,13 @@ impl<'a> AnimCtrlCtx<'a> {
                 ui.checkbox(&mut d.sequence, i18n.t("dialog.frames.sequence"))
                     .on_hover_text(i18n.t("dialog.frames.sequence_tip"));
             }
+            if let Some(part) = &mut d.bevy {
+                ui.add_space(4.0);
+                for (value, key) in [(BevyPart::Project, "bevy_project"), (BevyPart::Model, "bevy_model")] {
+                    ui.radio_value(part, value, i18n.t(&format!("dialog.anim_export.{key}")))
+                        .on_hover_text(i18n.t(&format!("dialog.anim_export.{key}_tip")));
+                }
+            }
             if d.html {
                 ui.add_space(4.0);
                 let with_logic = d.logic == Some(true);
@@ -191,21 +209,16 @@ impl<'a> AnimCtrlCtx<'a> {
                 if let Some(on) = &mut d.only_selected {
                     ui.checkbox(on, i18n.t("dialog.anim_export.only_selected"));
                 }
+                if d.bevy.is_none() {
+                    ui.horizontal(|ui| {
+                        ui.label(i18n.t("dialog.anim_export.style"));
+                        ui.radio_value(&mut d.style, ViewerStyle::Normal, i18n.t("dialog.anim_export.style_normal"));
+                        ui.radio_value(&mut d.style, ViewerStyle::Render, i18n.t("dialog.anim_export.style_render"));
+                    });
+                }
                 ui.horizontal(|ui| {
-                    ui.label(i18n.t("dialog.anim_export.style"));
-                    ui.radio_value(
-                        &mut d.style,
-                        ViewerStyle::Normal,
-                        i18n.t("dialog.anim_export.style_normal"),
-                    );
-                    ui.radio_value(
-                        &mut d.style,
-                        ViewerStyle::Render,
-                        i18n.t("dialog.anim_export.style_render"),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    ui.label(i18n.t("dialog.anim_export.lang"));
+                    let label = if d.bevy.is_some() { "dialog.anim_export.lang_bevy" } else { "dialog.anim_export.lang" };
+                    ui.label(i18n.t(label));
                     ui.radio_value(&mut d.lang, ViewerLang::ZhTw, "繁體中文");
                     ui.radio_value(&mut d.lang, ViewerLang::En, "English");
                 });
@@ -289,7 +302,9 @@ impl<'a> AnimCtrlCtx<'a> {
             .collect::<std::collections::HashSet<_>>()
             .len();
         let mut msg = self
-            .tr(if d.html {
+            .tr(if d.bevy.is_some() {
+                "msg.export.bevy_running"
+            } else if d.html {
                 "msg.export.html_running"
             } else {
                 "msg.export.anim_glb_running"
@@ -308,6 +323,7 @@ impl<'a> AnimCtrlCtx<'a> {
             html: d.html,
             lang: d.lang,
             style: d.style,
+            bevy: d.bevy,
             plan,
             msg,
         });
@@ -485,6 +501,27 @@ pub(crate) mod tests {
         assert_eq!(export("c.html", ExportFocus::Camera), (false, true));
         assert_eq!(export("a.html", ExportFocus::Animation), (true, false));
         assert_eq!(export("all.html", ExportFocus::All), (true, true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bevy_project_carries_the_model_and_the_original_file() {
+        let dir = std::env::temp_dir().join(format!("d123-bevy-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::new();
+        recorded(&mut app);
+        let id = app.doc().nodes[0].id().to_owned();
+        app.open_anim_export_for(true, Some(dir.join("door.zip")), ExportFocus::Bevy);
+        let d = app.anim_output.anim_export_dialog.take().unwrap();
+        assert_eq!((d.bevy, d.sequence, d.clips.len()), (Some(BevyPart::Project), false, 1));
+        app.run_anim_export(d);
+        wait_export(&mut app);
+        let zip = std::fs::read(dir.join("door.zip")).unwrap();
+        let files = geom::dx123::read_zip(&zip).unwrap();
+        let text = |name: &str| String::from_utf8_lossy(&files.iter().find(|f| f.name == name).unwrap().data).into_owned();
+        assert!(text("src/main.rs").contains("door"));
+        assert!(text("drawing123d/src/scene.glb").contains(&format!("\"d123\":{{\"id\":\"{id}\"")));
+        assert_eq!(text("drawing123d/source.d123"), app.doc().to_project_json().unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
