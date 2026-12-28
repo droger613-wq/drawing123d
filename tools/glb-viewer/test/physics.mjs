@@ -283,4 +283,11 @@ function world(auto = false) {
   assert.equal(live.bodies.length, 2);
   near(live.pose(1)[14], 400, 0.1, '重用時放到新位置');
 }
+// 很快的子彈不會穿過薄牆；貼著牆射也算碰到
+for (const [gap, speed] of [[300, 50000], [0, 1000]]) {
+  const live = new Live(RAPIER, data([body('fixed', at(-900, 0, 400), { still: 0, solid: 1 }), body('fixed', at(20 + gap, 0, 400), { still: 0 })]));
+  const i = live.spawn(0, [900, 0, 0], null);
+  live.shoot(i, [speed, 0, 0]);
+  assert.ok(run(live, 0.3).some(([a, b]) => a === 1 && b === 2), `距離 ${gap} mm`);
+}
 console.log('匯出檔的即時物理：全部通過');

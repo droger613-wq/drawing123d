@@ -31,7 +31,7 @@ export class LogicPlayer {
       const m = mesh.material;
       this.rest.set(mesh, { color: m.color.clone(), map: m.map, metalness: m.metalness });
     }
-    this.copies = new Copies({ root: gltf.scene, drag, chains: this.chains, rest: this.rest, physics });
+    this.copies = new Copies({ root: gltf.scene, drag, chains: this.chains, rest: this.rest, physics, aim: (at) => camera.aim(at) });
   }
 
   /// 物件與它外層的群組。

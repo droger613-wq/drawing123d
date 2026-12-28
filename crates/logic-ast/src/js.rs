@@ -140,6 +140,7 @@ fn call(b: &Block) -> String {
         "d123_wait" => format!("yield* run.wait({})", v("SECS")),
         "d123_broadcast" => format!("run.broadcast({})", f("MSG")),
         "d123_physics" => format!("run.physics({})", !on("RUN", "stop")),
+        "d123_shoot" => format!("run.shoot({}, {}, {})", f("OBJ"), f("AT"), v("FAST")),
         "d123_push" => format!("run.push({}, {}, {})", f("OBJ"), f("DIR"), v("SPEED")),
         "d123_set_velocity" => format!("run.setVelocity({}, {}, {})", f("OBJ"), f("AXIS"), v("VALUE")),
         "d123_set_gravity" => format!("run.setGravity({})", v("PCT")),

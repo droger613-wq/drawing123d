@@ -497,6 +497,13 @@ export class Live {
     return i;
   }
 
+  /// 射出去：一定會動，而且一出來就碰到的也算碰到。
+  shoot(i, v) {
+    this.setKind(i, 'dynamic');
+    this.setVelocity(i, v);
+    this.bodies[i].placed = 0;
+  }
+
   /// 用來走路：永遠站直，也不會被牆或地面的摩擦力黏住。
   walk(i) {
     const { rb, collider } = this.bodies[i];
@@ -573,7 +580,8 @@ export class PhysicsPlayer {
   }
 
   /// 照 `source` 物件再放一個，物件編號 `object`、在積木裡叫 `ids`。
-  spawn(source, object, ids, offset) {
+  /// 有 `velocity`（mm/s）時射出去。
+  spawn(source, object, ids, offset, velocity) {
     const from = this.bodies.findIndex((b) => b.source === undefined && b.object === source);
     if (from < 0) return;
     const free = this.bodies.findIndex((b) => b.free && b.source === source);
@@ -583,6 +591,7 @@ export class PhysicsPlayer {
     this.bodies[i] = { object, source, rest: at, shear, driven: at, carry: null, hidden: false, free: false };
     this.chains[i] = [object];
     this.ids[i] = ids;
+    if (velocity) this.live.shoot(i, velocity);
   }
 
   remove(object) {

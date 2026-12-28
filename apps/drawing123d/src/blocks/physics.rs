@@ -118,6 +118,14 @@ impl PlayPhysics {
         }
     }
 
+    /// 把剛複製出來的射出去，速度是 mm/s。
+    pub(crate) fn launch(&mut self, id: &str, velocity: [f64; 3]) {
+        for i in self.named(id) {
+            // 凹到拆不出形狀的不會動，留在原處
+            let _ = self.live.launch(i, velocity);
+        }
+    }
+
     pub(crate) fn remove(&mut self, id: &str) {
         let mine = |b: &Body| b.copy.is_some() && !b.free && b.target.leaf_id() == id;
         let Some(i) = self.bodies.iter().position(mine) else { return };

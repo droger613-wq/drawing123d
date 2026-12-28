@@ -145,7 +145,8 @@ fn physics_setup(ws: &Workspace) -> Option<Value> {
     let speeds: BTreeSet<&str> = of("d123_speed").iter().map(|b| b.text("OBJ")).collect();
     let mut touching: BTreeSet<(&str, &str)> = of("d123_touching").iter().map(|b| (b.text("OBJ"), b.text("OTHER"))).collect();
     touching.extend(of("d123_touching_ground").iter().map(|b| (b.text("OBJ"), "")));
-    let moves: BTreeSet<&str> = of("d123_set_body").iter().chain(&of("d123_camera_first")).map(|b| b.text("OBJ")).collect();
+    let moves = ["d123_set_body", "d123_camera_first", "d123_shoot"].iter().flat_map(|kind| of(kind));
+    let moves: BTreeSet<&str> = moves.map(|b| b.text("OBJ")).collect();
     Some(json!({ "speeds": speeds, "touching": touching, "moves": moves }))
 }
 
@@ -218,6 +219,13 @@ mod tests {
         let setup = doc.logic_setup().unwrap();
         assert_eq!(setup["physics"], json!({ "speeds": [], "touching": [], "moves": ["s_me"] }));
         assert_eq!(setup["pad"], json!({ "stick": true, "buttons": [] }));
+    }
+
+    #[test]
+    fn a_shot_object_can_move() {
+        let mut doc = Doc::default();
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/shoot.json")).unwrap();
+        assert_eq!(doc.logic_setup().unwrap()["physics"], json!({ "speeds": [], "touching": [], "moves": ["s_ball"] }));
     }
 
     #[test]

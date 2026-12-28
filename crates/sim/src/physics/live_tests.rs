@@ -224,3 +224,14 @@ fn a_copy_falls_and_is_hit_like_its_source_and_its_slot_is_reused() {
     assert_eq!(l.len(), 2);
     assert!((l.world(1)[14] - 450.0).abs() < 1e-6 && l.velocity(1) == [0.0; 3]);
 }
+
+#[test]
+fn a_fast_shot_hits_a_thin_wall_even_at_point_blank() {
+    for (gap, speed) in [(400.0, 50_000.0), (0.0, 1000.0)] {
+        let wall = PhysBody::new(cube(10.0), translate(105.0 + gap, 0.0, 500.0), PhysBodyKind::Fixed);
+        let mut l = live(vec![fixed(translate(-900.0, 0.0, 500.0)), wall]);
+        let i = l.spawn(0, [950.0, 0.0, 0.0], None).unwrap();
+        l.launch(i, [speed, 0.0, 0.0]).unwrap();
+        assert!(run(&mut l, 0.3).contains(&(1, Touch::Body(2))), "距離 {gap} mm");
+    }
+}

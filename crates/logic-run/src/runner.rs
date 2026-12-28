@@ -75,7 +75,15 @@ pub enum CameraOrder {
 #[serde(tag = "do", rename_all = "camelCase")]
 pub enum Spawn {
     /// 把 `object` 複製一份叫 `id`，中心放在 `at` 的中心加上 `offset`（mm）。
-    Spawn { id: String, object: String, at: String, offset: [f64; 3] },
+    /// 有 `shoot` 時改成從 `at` 的前面朝鏡頭方向射出，每秒這麼多 mm。
+    Spawn {
+        id: String,
+        object: String,
+        at: String,
+        offset: [f64; 3],
+        #[serde(default)]
+        shoot: Option<f64>,
+    },
     /// 拿掉一個複製品，或這個物件和它全部的複製品。
     Delete { object: String },
 }

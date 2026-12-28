@@ -2,7 +2,7 @@
 
 use super::interact_ui::leaf_target;
 use super::state::App;
-use crate::blocks::copies::CopyPart;
+use crate::blocks::copies::{CopyPart, muzzle};
 use crate::blocks::play::chain;
 use geom::anim::AnimTarget;
 use geom::geom_key;
@@ -20,7 +20,7 @@ impl App {
         }
         for order in orders {
             match order {
-                Spawn::Spawn { id, object, at, offset } => self.play_spawn(id, object, at, *offset),
+                Spawn::Spawn { id, object, at, offset, shoot } => self.play_spawn(id, object, at, *offset, *shoot),
                 Spawn::Delete { object } => self.play_delete(object),
             }
         }
@@ -29,10 +29,17 @@ impl App {
         play.relook();
     }
 
-    fn play_spawn(&mut self, uid: &str, object: &str, at: &str, offset: [f64; 3]) {
-        let Some(from) = self.rest_center(object) else { return };
-        let Some(to) = self.shown_center(at).or_else(|| self.rest_center(at)) else { return };
-        let delta = to + DVec3::from(offset) - from;
+    fn play_spawn(&mut self, uid: &str, object: &str, at: &str, offset: [f64; 3], shoot: Option<f64>) {
+        let Some((lo, hi)) = self.rest_bounds(object) else { return };
+        let Some(near) = self.now_bounds(at) else { return };
+        let (from, mut to) = ((lo + hi) * 0.5, (near.0 + near.1) * 0.5 + DVec3::from(offset));
+        let mut velocity = None;
+        if let Some(speed) = shoot {
+            let (eye, dir) = self.shots_aim(at);
+            to = muzzle(eye.unwrap_or(to), dir, near, (hi - lo) * 0.5);
+            velocity = Some((dir * speed).to_array());
+        }
+        let delta = to - from;
         let Some(play) = self.interact.play() else { return };
         let scene = play.scene.clone();
         let mut parts = Vec::new();
@@ -54,9 +61,11 @@ impl App {
             names.extend(chained);
             if let Some(physics) = &mut play.physics {
                 physics.spawn(&id, &source, names.clone(), delta.to_array());
+                if let Some(v) = velocity {
+                    physics.launch(&id, v);
+                }
             }
-            let center = from + delta;
-            play.copies.list.push(CopyPart { uid: uid.to_owned(), id, source, names, world, center, dead: false });
+            play.copies.list.push(CopyPart { uid: uid.to_owned(), id, source, names, world, dead: false });
         }
     }
 
@@ -74,37 +83,39 @@ impl App {
         play.copies.gone.extend(scene.nodes.keys().filter(mine).map(|t| t.leaf_id().to_owned()));
     }
 
-    /// 畫面上現在叫這個名字的東西的中心；藏起來的不算。
-    fn shown_center(&self, name: &str) -> Option<DVec3> {
+    /// 現在的外框，藏起來或這一幀剛刪掉的也算；原物件的名字不含它的複製品。
+    fn now_bounds(&self, name: &str) -> Option<Bounds> {
         let play = self.interact.play()?;
-        let shown = crate::anim_ctrl::display_solids(&self.session.doc, &self.anim, self.explode_percent());
-        let mut bounds = None;
-        for flat in shown {
-            let mine = match play.copies.get(flat.id) {
-                Some(c) => c.names.iter().any(|n| n == name),
-                None => leaf_target(&play.scene, flat.top_id, flat.id)
-                    .is_some_and(|leaf| chain(&play.scene, &leaf, None).iter().any(|n| n == name)),
-            };
-            if mine {
-                self.grow(&mut bounds, &geom_key(&flat.geom), flat.world);
+        let pose = self.anim.interact_pose.as_ref();
+        self.bounds_of(|leaf, names, rest| {
+            if name.starts_with('@') {
+                let mine = play.copies.list.iter().filter(|c| c.source == *leaf && c.names.iter().any(|n| n == name));
+                return mine.map(|c| c.world).collect();
             }
-        }
-        // 剛產生的還沒畫到
-        let fresh = || play.copies.list.iter().find(|c| c.names.iter().any(|n| n == name)).map(|c| c.center);
-        bounds.map(|(lo, hi)| (lo + hi) * 0.5).or_else(fresh)
+            if !names.iter().any(|n| n == name) {
+                return Vec::new();
+            }
+            let now = pose.and_then(|p| p.poses.world(&p.scene, leaf)).map(|m| DMat4::from_cols_array(&m));
+            vec![now.unwrap_or(rest)]
+        })
     }
 
-    /// 一開始的中心，和現在在哪裡、藏不藏無關。
-    fn rest_center(&self, name: &str) -> Option<DVec3> {
+    /// 一開始的外框，和現在在哪裡無關。
+    fn rest_bounds(&self, name: &str) -> Option<Bounds> {
+        self.bounds_of(|_, names, rest| if names.iter().any(|n| n == name) { vec![rest] } else { Vec::new() })
+    }
+
+    /// `places` 說每一塊要算在哪些位置。
+    fn bounds_of(&self, places: impl Fn(&AnimTarget, &[String], DMat4) -> Vec<DMat4>) -> Option<Bounds> {
         let play = self.interact.play()?;
         let mut bounds = None;
         for flat in self.session.doc.flatten(false) {
-            let leaf = leaf_target(&play.scene, flat.top_id, flat.id);
-            if leaf.is_some_and(|leaf| chain(&play.scene, &leaf, None).iter().any(|n| n == name)) {
-                self.grow(&mut bounds, &geom_key(&flat.geom), flat.world);
+            let Some(leaf) = leaf_target(&play.scene, flat.top_id, flat.id) else { continue };
+            for world in places(&leaf, &chain(&play.scene, &leaf, None), flat.world) {
+                self.grow(&mut bounds, &geom_key(&flat.geom), world);
             }
         }
-        bounds.map(|(lo, hi)| (lo + hi) * 0.5)
+        bounds
     }
 
     fn grow(&self, bounds: &mut Option<Bounds>, mesh: &str, world: DMat4) {

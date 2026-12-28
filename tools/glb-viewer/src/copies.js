@@ -4,15 +4,29 @@
 // 所以點選、換色、顯示與相機都和原物件走同一條路。
 import { Box3 } from 'three';
 import { toGltf, toModel } from './drag.js';
+import { add, scale, sub } from './vec.js';
 import { mul } from './vec.js';
 
 const M_TO_MM = 1000;
 const translation = (d) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, d[0], d[1], d[2], 1];
 
+const middle = ([lo, hi]) => scale(add(lo, hi), 0.5);
+
+/// 從 `start` 往 `dir` 射出時，中心要放在哪裡才不會卡在方框 [最小, 最大] 裡；`half` 是射出去的東西的一半大小。
+export function muzzle(start, dir, [lo, hi], half) {
+  let far = Infinity;
+  dir.forEach((d, k) => {
+    if (Math.abs(d) > 1e-9) far = Math.min(far, ((d > 0 ? hi[k] + half[k] : lo[k] - half[k]) - start[k]) / d);
+  });
+  // 留 1 mm，才不會一出來就碰到自己
+  return add(start, scale(dir, (Number.isFinite(far) ? Math.max(far, 0) : 0) + 1));
+}
+
 export class Copies {
   /// `root` 是模型的根；`rest` 是網格 → 原本的顏色等，複製品也要登記進去。
-  constructor({ root, drag, chains, rest, physics }) {
-    Object.assign(this, { root, drag, chains, rest, physics });
+  /// `aim(名字)` 給往鏡頭方向射的 `{ eye, dir }`（模型座標）。
+  constructor({ root, drag, chains, rest, physics, aim }) {
+    Object.assign(this, { root, drag, chains, rest, physics, aim });
     this.originals = chains.length;
     root.updateWorldMatrix(true, true);
     const back = root.matrixWorld.clone().invert();
@@ -50,14 +64,21 @@ export class Copies {
       else this.remove(o.object);
       this.version++;
     }
+    // 做完才拿掉，同一幀才問得到剛刪掉的在哪裡
+    this.list = this.list.filter((c) => !c.dead || this.drop(c));
   }
 
+  /// 叫這個名字的網格；原物件的名字不含它的複製品。
   named(name) {
-    return this.drag.meshes.filter((m) => this.chains[this.drag.objectOf.get(m)]?.includes(name));
+    const copy = name.startsWith('@');
+    return this.drag.meshes.filter((m) => {
+      const own = this.drag.objectOf.get(m);
+      return own >= this.originals === copy && this.chains[own]?.includes(name);
+    });
   }
 
-  /// 模型座標（mm）的中心；沒有東西是 null。
-  center(meshes, matrixOf) {
+  /// 模型座標（mm）的外框 [最小, 最大]；沒有東西是 null。
+  bounds(meshes, matrixOf) {
     const box = new Box3();
     for (const mesh of meshes) {
       mesh.geometry.boundingBox ?? mesh.geometry.computeBoundingBox();
@@ -65,25 +86,33 @@ export class Copies {
     }
     if (box.isEmpty()) return null;
     const [a, b] = [toModel(box.min, M_TO_MM), toModel(box.max, M_TO_MM)];
-    return a.map((v, k) => (v + b[k]) / 2);
+    return [a.map((v, k) => Math.min(v, b[k])), a.map((v, k) => Math.max(v, b[k]))];
   }
 
-  restCenter(name) {
-    return this.center(this.named(name).filter((m) => this.start.has(m)), (m) => this.start.get(m));
+  restBounds(name) {
+    return this.bounds(this.named(name), (m) => this.start.get(m));
   }
 
-  /// 現在畫面上的中心；藏起來的不算。
-  shownCenter(name) {
+  /// 現在的外框；藏起來或這一幀剛刪掉的也算。
+  nowBounds(name) {
     this.root.updateWorldMatrix(true, true);
     const back = this.root.matrixWorld.clone().invert();
-    return this.center(this.named(name).filter((m) => m.visible), (m) => back.clone().multiply(m.matrixWorld));
+    return this.bounds(this.named(name), (m) => back.clone().multiply(m.matrixWorld));
   }
 
-  spawn({ id, object, at, offset }) {
-    const from = this.restCenter(object);
-    const to = from && (this.shownCenter(at) ?? this.restCenter(at));
-    if (!to) return;
-    const delta = from.map((v, k) => to[k] + offset[k] - v);
+  spawn({ id, object, at, offset, shoot }) {
+    const rest = this.restBounds(object);
+    const near = rest && this.nowBounds(at);
+    if (!near) return;
+    const from = middle(rest);
+    let to = add(middle(near), offset);
+    let velocity = null;
+    if (shoot != null) {
+      const { eye, dir } = this.aim(at);
+      to = muzzle(eye ?? to, dir, near, scale(sub(rest[1], rest[0]), 0.5));
+      velocity = scale(dir, shoot);
+    }
+    const delta = sub(to, from);
     // 原物件的每一塊（群組有好幾塊）各做一份
     const parts = new Map();
     for (const mesh of this.start.keys()) {
@@ -98,7 +127,7 @@ export class Copies {
       this.chains.push([...new Set([leaf, id, ...this.chains[source]])]);
       const copy = { uid: id, object: virtual, delta, meshes: meshes.map((m) => this.clone(m, virtual, delta)) };
       this.list.push(copy);
-      this.physics?.spawn(source, virtual, this.chains[virtual], delta);
+      this.physics?.spawn(source, virtual, this.chains[virtual], delta, velocity);
     }
   }
 
@@ -128,11 +157,11 @@ export class Copies {
 
   remove(name) {
     const hit = (chain) => chain.includes(name);
-    this.list = this.list.filter((c) => {
-      if (c.uid !== name && !hit(this.chains[c.object])) return true;
-      this.drop(c);
-      return false;
-    });
+    for (const c of this.list) {
+      if (c.uid !== name && !hit(this.chains[c.object])) continue;
+      c.dead = true;
+      this.physics?.remove(c.object);
+    }
     for (let i = 0; i < this.originals; i++) if (hit(this.chains[i])) this.gone.add(i);
   }
 

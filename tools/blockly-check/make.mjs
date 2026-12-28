@@ -330,7 +330,12 @@ const spawn = workspace(at(0, chain(
   block('d123_delete', 'd1', { OBJ: '@this' }),
 )));
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first, spawn })) {
+const shoot = workspace(at(0, chain(
+  block('d123_on_button', 'e1', { LABEL: '射', AGAIN: 'ignore' }),
+  block('d123_shoot', 's1', { AT: 's_me', OBJ: 's_ball' }, { FAST: n(9000, 'n1') }),
+)));
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first, spawn, shoot })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
 

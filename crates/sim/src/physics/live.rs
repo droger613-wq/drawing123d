@@ -271,6 +271,14 @@ impl Live {
         Ok(i)
     }
 
+    /// 射出去：一定會動，而且一出來就碰到的也算碰到。
+    pub fn launch(&mut self, i: usize, v: [f64; 3]) -> Result<(), String> {
+        self.set_kind(i, PhysBodyKind::Dynamic)?;
+        self.set_velocity(i, v);
+        self.placed[i] = 0;
+        Ok(())
+    }
+
     /// 用來走路：永遠站直，也不會被牆或地面的摩擦力黏住。
     pub fn walk(&mut self, i: usize) {
         let handle = self.scene.colliders[i];

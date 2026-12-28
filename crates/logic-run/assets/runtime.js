@@ -296,12 +296,17 @@ export function createRuntime(setup) {
       newest: null,
       me: null,
       other: null,
-      spawn(object, where, x, y, z) {
+      spawn: (object, where, x, y, z) => run.copy(object, where, { offset: [number(x, 0), number(y, 0), number(z, 0)] }),
+      /// 從 `where` 朝鏡頭方向射出一個複製品，每秒 `speed` mm。
+      shoot(object, where, speed) {
+        order({ do: 'run', on: true });
+        run.copy(object, where, { offset: [0, 0, 0], shoot: Math.max(number(speed, 0), 0) });
+      },
+      copy(object, where, how) {
         const near = target(where);
         if (!near) return;
         const id = `@${++made}`;
-        const offset = [number(x, 0), number(y, 0), number(z, 0)];
-        spawns.push({ do: 'spawn', id, object, at: near, offset });
+        spawns.push({ do: 'spawn', id, object, at: near, ...how });
         copies.push({ id, object });
         // 原本的物件藏著也看得到；之後再藏它，複製品一起藏
         put(look.show, id, true);

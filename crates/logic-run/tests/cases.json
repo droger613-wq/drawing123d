@@ -4193,5 +4193,81 @@
    }
   }
  ]
+},
+{
+ "name": "朝鏡頭方向發射",
+ "setup": {
+  "code": [
+   "d123.on(\"button\", {\"block\":\"b\",\"name\":\"射\",\"again\":\"ignore\"}, function* (run) {",
+   "run.shoot(\"s_b\", \"s_me\", 9000);",
+   "run.push(\"@new\", \"z\", 10);",
+   "run.shoot(\"s_b\", \"@other\", 1);",
+   "});"
+  ],
+  "nodes": {},
+  "clips": {},
+  "physics": {
+   "speeds": [],
+   "touching": [],
+   "moves": [
+    "s_b"
+   ]
+  }
+ },
+ "steps": [
+  {
+   "input": {},
+   "want": {
+    "objects": [],
+    "physics": []
+   }
+  },
+  {
+   "input": {
+    "dt": 0.1,
+    "events": [
+     {
+      "type": "button",
+      "name": "射"
+     }
+    ]
+   },
+   "want": {
+    "objects": [
+     {
+      "do": "spawn",
+      "id": "@1",
+      "object": "s_b",
+      "at": "s_me",
+      "offset": [
+       0,
+       0,
+       0
+      ],
+      "shoot": 9000
+     }
+    ],
+    "physics": [
+     {
+      "do": "run",
+      "on": true
+     },
+     {
+      "do": "push",
+      "object": "@1",
+      "by": [
+       0,
+       0,
+       10
+      ]
+     },
+     {
+      "do": "run",
+      "on": true
+     }
+    ]
+   }
+  }
+ ]
 }
 ]
