@@ -511,7 +511,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "automation"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "doc",
  "drawing123d-engine",
@@ -1537,7 +1537,7 @@ dependencies = [
 
 [[package]]
 name = "doc"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "geom",
  "glam 0.34.3",
@@ -1575,7 +1575,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "drawing123d"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "automation",
  "console_error_panic_hook",
@@ -1617,7 +1617,7 @@ dependencies = [
 
 [[package]]
 name = "drawing123d-cli"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "automation",
  "clap",
@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "drawing123d-engine"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "cadrum",
  "geom",
@@ -2303,7 +2303,7 @@ dependencies = [
 
 [[package]]
 name = "geom"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "image",
  "miniz_oxide 0.8.9",
@@ -2700,7 +2700,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "serde",
  "toml",
@@ -3011,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "kernel-api"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "geom",
 ]
@@ -3189,7 +3189,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "logic-ast"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "roxmltree",
  "serde_json",
@@ -3197,7 +3197,7 @@ dependencies = [
 
 [[package]]
 name = "logic-run"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "boa_engine",
  "js-sys",
@@ -3270,7 +3270,7 @@ dependencies = [
 
 [[package]]
 name = "meshfit"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "fastrand",
  "geom",
@@ -3598,7 +3598,7 @@ dependencies = [
 
 [[package]]
 name = "nurbs"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "curvo",
  "geom",
@@ -4187,7 +4187,7 @@ checksum = "7a28d003a040eac4d70a6c40185593e79451f27a6e870dcdfb90b53fa7b2083b"
 
 [[package]]
 name = "pathtrace-gpu"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "automation",
  "bytemuck",
@@ -4320,7 +4320,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "play"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "geom",
  "glam 0.34.3",
@@ -5102,7 +5102,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "doc",
  "drawing123d-engine",
@@ -5170,7 +5170,7 @@ dependencies = [
 
 [[package]]
 name = "sim"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "glam 0.34.3",
  "parry3d-f64",
@@ -5335,7 +5335,7 @@ dependencies = [
 
 [[package]]
 name = "sound"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5757,7 +5757,7 @@ dependencies = [
 
 [[package]]
 name = "ui-kit"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "egui",
  "egui_kittest",
@@ -5768,7 +5768,7 @@ dependencies = [
 
 [[package]]
 name = "ui-kit-gallery"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "eframe",
  "egui",
@@ -5950,7 +5950,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "viewport"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "geom",
  "glam 0.34.3",
@@ -5958,7 +5958,7 @@ dependencies = [
 
 [[package]]
 name = "viewport-egui"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -5970,7 +5970,7 @@ dependencies = [
 
 [[package]]
 name = "viewport-gpu"
-version = "0.47.0"
+version = "0.50.0"
 dependencies = [
  "bytemuck",
  "egui-wgpu",
