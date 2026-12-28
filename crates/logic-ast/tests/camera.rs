@@ -29,6 +29,13 @@ fn the_first_person_block_writes_the_tested_program() {
 }
 
 #[test]
+fn sound_blocks_write_the_tested_program() {
+    let ws = Workspace::from_json(include_str!("samples/sound.json")).unwrap();
+    assert_eq!(generate(&ws), include_str!("samples/sound.js"));
+    assert_eq!(catalog().iter().filter(|d| d.category == Category::Sound).count(), 4);
+}
+
+#[test]
 fn a_deleted_view_is_reported() {
     let mut refs = References {
         objects: ["s_lamp".to_owned()].into(),

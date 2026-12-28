@@ -1,0 +1,69 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_start",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_music_play",
+      "id": "s1",
+      "fields": {
+       "SOUND": "happy"
+      },
+      "next": {
+       "block": {
+        "type": "d123_sound_volume",
+        "id": "s2",
+        "fields": {
+         "WHAT": "music"
+        },
+        "inputs": {
+         "VOLUME": {
+          "block": {
+           "type": "math_number",
+           "id": "n1",
+           "fields": {
+            "NUM": 40
+           }
+          }
+         }
+        },
+        "next": {
+         "block": {
+          "type": "d123_sound_play",
+          "id": "s3",
+          "fields": {
+           "SOUND": "coin"
+          },
+          "next": {
+           "block": {
+            "type": "d123_sound_stop",
+            "id": "s4",
+            "fields": {
+             "WHAT": "all"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}

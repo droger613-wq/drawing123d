@@ -17,6 +17,7 @@ pub enum Category {
     Color,
     Physics,
     Camera,
+    Sound,
     Function,
     /// 不放進積木清單，例如佔位積木。
     Hidden,
@@ -220,6 +221,7 @@ fn read(v: &Value) -> BlockDef {
         Some("color") => Category::Color,
         Some("physics") => Category::Physics,
         Some("camera") => Category::Camera,
+        Some("sound") => Category::Sound,
         Some("function") => Category::Function,
         _ => Category::Hidden,
     };

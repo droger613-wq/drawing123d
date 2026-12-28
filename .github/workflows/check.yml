@@ -41,7 +41,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxkbcommon-dev libssl-dev \
+            libxkbcommon-dev libssl-dev libasound2-dev \
             mesa-vulkan-drivers libvulkan1
 
       - name: 檢查 app 層（含測試碼，不連結執行檔）

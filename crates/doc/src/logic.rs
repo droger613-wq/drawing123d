@@ -84,6 +84,9 @@ impl Doc {
         if !shots.is_empty() {
             out["shots"] = shots.into();
         }
+        if ws.blocks().iter().any(|b| !b.disabled() && b.def().is_some_and(|d| d.category == Category::Sound)) {
+            out["sound"] = true.into();
+        }
         if let Some(pad) = pad_setup(&ws) {
             out["pad"] = pad;
         }
@@ -232,6 +235,15 @@ mod tests {
         let mut doc = Doc::default();
         doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/shoot.json")).unwrap();
         assert_eq!(doc.logic_setup().unwrap()["physics"], json!({ "speeds": [], "touching": [], "moves": ["s_ball"] }));
+    }
+
+    #[test]
+    fn only_programs_with_sound_open_the_speaker() {
+        let mut doc = Doc::default();
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/sound.json")).unwrap();
+        assert_eq!(doc.logic_setup().unwrap()["sound"], json!(true));
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/door.json")).unwrap();
+        assert!(doc.logic_setup().unwrap().get("sound").is_none());
     }
 
     #[test]

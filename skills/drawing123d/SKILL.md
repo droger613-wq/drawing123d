@@ -313,6 +313,10 @@ Setting a node never moves the model.
   `d123_on_hit` + `d123_delete` for shooting games.
   Copies share the template's events and physics; at most 200 at once. Nothing
   is written to the model.
+  Sound blocks: `d123_sound_play` (`SOUND: shoot|hit|explode|jump|coin|win|lose|
+  click`) plays once, `d123_music_play` (`SOUND: happy|calm|tense`) repeats,
+  `d123_sound_stop` (`WHAT: all|sound|music`) and `d123_sound_volume` (`WHAT`,
+  input `VOLUME` 0-100). They never wait.
   On-screen controls: `d123_on_button` (event, `LABEL` = the button text),
   `d123_stick_drive` (`OBJ`, input `SPEED` mm/s; needs `d123_physics` started
   and the object moving) and `d123_stick` (`WAY: right|up|x|y`, a number from

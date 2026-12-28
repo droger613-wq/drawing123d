@@ -44,6 +44,8 @@ export function createRuntime(setup) {
   let views = [];
   /// 這一幀要畫面複製或刪除的物件。
   let spawns = [];
+  /// 這一幀要播或停的聲音。
+  let sounds = [];
   /// 還在的複製品，舊的在前。
   const copies = [];
   let made = 0;
@@ -494,6 +496,13 @@ export function createRuntime(setup) {
       cameraPlayer: (what, on) => views.push({ do: 'player', what, on }),
       cameraFollow: (object, side) => views.push({ do: 'follow', object, side }),
       cameraStay: () => views.push({ do: 'stay' }),
+      /// 同一幀裡同樣的音效只播一次，才不會疊成很大聲。
+      playSound(sound) {
+        if (!sounds.some((s) => s.do === 'play' && s.sound === sound)) sounds.push({ do: 'play', sound });
+      },
+      playMusic: (sound) => sounds.push({ do: 'music', sound }),
+      stopSound: (what) => sounds.push({ do: 'stop', what }),
+      soundVolume: (what, percent) => sounds.push({ do: 'volume', what, percent: Math.min(Math.max(number(percent, 100), 0), 100) }),
       stick: (way) => stick[way] ?? 0,
       stickDrive: (object, speed) => drives.set(object, { ...drives.get(object), speed: number(speed, 0) }),
       /// 一塊就能走：會動、站直、開始物理、搖桿推動，鏡頭放在它的眼睛。
@@ -632,6 +641,7 @@ export function createRuntime(setup) {
     commands = [];
     views = [];
     spawns = [];
+    sounds = [];
     sensed = input.physics ?? sensed;
     stick = input.stick ?? stick;
     steps.clear();
@@ -667,6 +677,7 @@ export function createRuntime(setup) {
       physics: commands,
       camera: views,
       objects: spawns,
+      sounds,
       steps: [...steps],
       active: tasks.map((t) => t.run.block),
       errors,
