@@ -413,7 +413,7 @@ impl SimWorld {
             PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit => RigidBodyBuilder::dynamic(),
         };
         let rb = builder
-            .position(pose)
+            .pose(pose)
             // 喚醒前的初始速度不生效，喚醒那一步才疊加（wake_contacts）。
             .linvel(if wake { Vector::ZERO } else { vec_m(b.linvel) })
             .angvel(if wake {
@@ -452,7 +452,7 @@ impl SimWorld {
     /// （contact.rs 的 wake_contacts 只認動態／運動學／已喚醒者的接觸）。
     fn add_ground(&mut self, z_mm: f64) -> ColliderHandle {
         let rb = RigidBodyBuilder::fixed()
-            .position(Pose::from_parts(
+            .pose(Pose::from_parts(
                 Vector::new(0.0, 0.0, z_mm * MM),
                 parry_quat(DQuat::IDENTITY),
             ))
