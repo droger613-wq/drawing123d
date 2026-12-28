@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.46.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.47.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -220,6 +220,15 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.47.0 執行中產生、刪除與發射物件
+
+- **複製與刪除**：積木可以在執行中照樣子多做一個物件，或把物件拿掉；停止或重新開始會全部還原，不會寫進檔案。
+- **朝鏡頭方向發射**：從自己或砲台射出物件。第一人稱時看哪射哪，畫面正中央會顯示準星。
+- **打中就消失**：「碰到」時刪除「碰到的另一個」，只拿掉打中的那一個，其他複製品不受影響。
+- **修正**：固定物件改成會動後，飛很快時不再穿牆；快速撞上後彈開也會算碰到。
+- **目前的限制**：射出去的物件會受重力往下掉，速度越快越直；複製品不能用節點拖動。
+- **檔案相容**：用到新積木的檔案，0.46.0 打得開，但新積木會顯示成不認識的積木。
 
 ## 0.46.0 鏡頭，做遊戲畫面
 
