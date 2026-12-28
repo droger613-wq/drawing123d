@@ -1,0 +1,15 @@
+# 由 Drawing123D 產生：掉落、碰撞與關節。
+[package]
+name = "drawing123d-sim"
+version = "0.1.0+{{content}}"
+edition = "2024"
+publish = false
+
+[lib]
+name = "sim"
+
+[dependencies]
+glam = "0.34.3"
+parry3d-f64 = "=0.31.1"
+rapier3d-f64 = "=0.36.1"
+serde = { version = "1", features = ["derive"] }

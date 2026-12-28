@@ -52,3 +52,8 @@ update flat.d123; play flat
 parts=$(python3 "$here/play.py" "$cli" play.d123); read -r -a id <<< "$parts"
 sed -e "s/DOOR/\"${id[0]}\"/; s/DRAWER/\"${id[1]}\"/; s/LAMP/\"${id[2]}\"/" "$here/play.rs" > game/src/game.rs
 update play.d123; play play
+
+# 物理：走路、射擊、複製
+parts=$(python3 "$here/fall.py" "$cli" fall.d123); read -r -a id <<< "$parts"
+sed -e "s/ME)/\"${id[0]}\")/; s/TARGET)/\"${id[1]}\")/; s/CRATE)/\"${id[2]}\")/" "$here/fall.rs" > game/src/game.rs
+update fall.d123; play fall

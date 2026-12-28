@@ -1,27 +1,50 @@
 //! 匯出 HTML 的即時物理：用文件的物理設定建好場景，轉成檢視器要的資料。
 
-use super::live::{LiveDoc, live_doc_of, may_move};
-use crate::ApiError;
+use super::live::{LiveDoc, live_data, live_doc_of, may_move};
+use crate::{ApiError, Code};
 use doc::Doc;
 use geom::anim::AnimTarget;
 use geom::b64;
-use geom::interact::object_id;
+use geom::interact::{PlayData, object_id};
 use kernel_api::GeometryKernel;
 use serde_json::{Value, json};
 use sim::physics::PhysBodyKind;
 use sim::physics::viewer::{ShapePart, ViewerBody, ViewerJoint};
 use std::collections::HashMap;
 
+/// 匯出檔裡看得到的物件與它的順序。
+fn shown(interact: &Value) -> HashMap<String, usize> {
+    let objects = interact["objects"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let shown = objects.iter().enumerate().filter(|(_, o)| !o["glb"].is_null());
+    shown.filter_map(|(i, o)| Some((o["id"].as_str()?.to_owned(), i))).collect()
+}
+
+/// 只有 2D 面時，沒有東西可以掉落。
+fn any_solid(doc: &Doc, keep: &dyn Fn(&AnimTarget) -> bool) -> bool {
+    let scene = doc.anim_scene();
+    doc.flatten(false).iter().any(|f| keep(&super::flat_target(&scene, f)))
+}
+
+/// Bevy 專案的物理，`interact` 是同一次匯出的 [`doc::anim_export::AnimExportPlan::interact`]。
+pub fn attach_play<K: GeometryKernel>(doc: &Doc, kernel: &mut K, interact: &Value, play: &mut PlayData) -> Result<(), ApiError> {
+    let index = shown(interact);
+    let keep = |t: &AnimTarget| index.contains_key(&object_id(t));
+    if !any_solid(doc, &keep) {
+        return Ok(());
+    }
+    let asked = play.logic.as_ref().map_or(Value::Null, |l| l["physics"].clone());
+    let data = live_data(doc, kernel, &asked, &keep)?;
+    play.physics = Some(data.save().map_err(|e| ApiError::new(Code::Internal, e))?);
+    Ok(())
+}
+
 /// 在 [`doc::anim_export::AnimExportPlan::interact`] 裡補上 `physics`。只算檔案裡看得到的物件。
 /// 凹的物件要拆解，可能要幾秒。
 pub fn attach_physics<K: GeometryKernel>(doc: &Doc, kernel: &mut K, interact: &mut Value) -> Result<(), ApiError> {
-    let objects = interact["objects"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let shown = objects.iter().enumerate().filter(|(_, o)| !o["glb"].is_null());
-    let index: HashMap<String, usize> = shown.filter_map(|(i, o)| Some((o["id"].as_str()?.to_owned(), i))).collect();
+    let index = shown(interact);
     let keep = |t: &AnimTarget| index.contains_key(&object_id(t));
     let scene = doc.anim_scene();
-    if !doc.flatten(false).iter().any(|f| keep(&super::flat_target(&scene, f))) {
-        // 只有 2D 面，沒有東西可以掉落
+    if !any_solid(doc, &keep) {
         return Ok(());
     }
     let asked = &interact["logic"]["physics"];

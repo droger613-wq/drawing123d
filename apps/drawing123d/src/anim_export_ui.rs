@@ -78,13 +78,12 @@ impl<'a> AnimCtrlCtx<'a> {
             ViewerStyle::Normal
         };
         let bevy = (focus == ExportFocus::Bevy).then_some(BevyPart::Project);
-        let web = html && bevy.is_none();
         let interact = (html && self.doc().interact.nodes.iter().any(geom::interact::InteractNode::movable))
             .then_some(matches!(focus, ExportFocus::All | ExportFocus::Interact | ExportFocus::Bevy));
         let logic = (html && self.doc().has_logic())
             .then_some(matches!(focus, ExportFocus::All | ExportFocus::Logic | ExportFocus::Bevy));
-        let physics = (web && (self.doc().physics_moves() || self.doc().logic_uses_physics()))
-            .then_some(matches!(focus, ExportFocus::All | ExportFocus::Physics) && self.doc().physics_moves());
+        let physics = (html && (self.doc().physics_moves() || self.doc().logic_uses_physics()))
+            .then_some(matches!(focus, ExportFocus::All | ExportFocus::Physics | ExportFocus::Bevy) && self.doc().physics_moves());
         // 積木試玩會用到開場鏡頭，單獨匯出積木時也一起放
         let camera = (html && !self.doc().interact.camera.is_empty())
             .then_some(matches!(focus, ExportFocus::All | ExportFocus::Camera | ExportFocus::Logic | ExportFocus::Bevy));

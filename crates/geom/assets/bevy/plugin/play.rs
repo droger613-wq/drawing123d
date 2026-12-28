@@ -3,6 +3,7 @@
 //! 怎麼動由 `crates/` 裡的程式計算，和 Drawing123D 試玩時用的是同一份。
 
 mod look;
+mod pad;
 mod space;
 mod speaker;
 mod words;
@@ -15,10 +16,14 @@ use bevy::ui::UiGlobalTransform;
 use geom::Vec3 as Point;
 use geom::interact::{CameraPose, PlayData};
 use look::Objects;
+use pad::Pad;
 use play::Player;
+use play::physics::PlayPhysics;
+use play::physics_data::PhysicsData;
 use space::{from_matrix, from_mm, to_direction, to_mm};
 use speaker::Speaker;
 use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 /// 移動超過這麼多像素才算拖動，否則是點一下。
 const DRAG: f32 = 6.0;
@@ -30,6 +35,8 @@ struct Game {
     player: Player,
     /// 物件原來的位置。
     rest: HashMap<String, Transform>,
+    /// 還在準備的物理；好了才開始。
+    physics: Option<Receiver<Result<PlayPhysics, String>>>,
 }
 
 /// 按在畫面上的按鈕或面板時，不會碰到後面的模型。
@@ -60,20 +67,39 @@ pub(crate) fn add(app: &mut App) -> bool {
         speaker::add(app);
     }
     let running = resource_exists::<Objects>;
-    app.insert_non_send(Game { player, rest })
+    app.insert_non_send(Game { player, rest, physics: prepare(&data) })
         .init_resource::<Taps>()
-        .add_systems(Startup, words::spawn)
+        .init_resource::<Pad>()
+        .add_systems(Startup, (words::spawn, pad::spawn))
         .add_systems(Update, look::find_objects.run_if(resource_exists::<Measured>))
-        .add_systems(Update, (press, words::answer, words::keys).chain().before(camera::control).run_if(running))
+        .add_systems(Update, (pad::touch, press, words::answer, words::keys).chain().before(camera::control).run_if(running))
         .add_systems(
             Update,
-            (step, (look::pose, look::show, look::paint, words::show))
+            (look::outside, step, (look::copies, look::pose, look::show, look::paint, words::show, pad::show).chain())
                 .chain()
                 .after(camera::control)
                 .before(camera::project)
                 .run_if(running),
         );
     logic
+}
+
+/// 凹的物件要拆解，可能要幾秒，放在背景做。
+fn prepare(data: &PlayData) -> Option<Receiver<Result<PlayPhysics, String>>> {
+    let saved = data.physics.clone()?;
+    let scene = data.scene();
+    let (tx, done) = channel();
+    let job = move || {
+        let made = PhysicsData::read(&saved).and_then(|data| PlayPhysics::new(data, &scene));
+        // 遊戲先關掉時沒有人收
+        let _ = tx.send(made);
+    };
+    if cfg!(target_arch = "wasm32") {
+        job();
+    } else {
+        std::thread::spawn(job);
+    }
+    Some(done)
 }
 
 /// 按著的滑鼠或手指。
@@ -112,7 +138,7 @@ fn press(
             Some(id) => touches.get_pressed(id).map(|t| t.position()),
             None => window.cursor_position().filter(|_| buttons.pressed(MouseButton::Left)),
         };
-        let two = touches.iter().count() > 1;
+        let two = touches.iter().filter(|t| !hands.fingers.contains(&t.id())).count() > 1;
         match now {
             // 滑鼠移出視窗時還按著，等它回來
             None if p.finger.is_none() && buttons.pressed(MouseButton::Left) => {}
@@ -140,8 +166,8 @@ fn press(
             }
         }
     } else {
-        let touch = touches.iter_just_pressed().next();
-        let mouse = window.cursor_position().filter(|_| buttons.just_pressed(MouseButton::Left));
+        let touch = touches.iter_just_pressed().find(|t| !hands.fingers.contains(&t.id()));
+        let mouse = window.cursor_position().filter(|_| buttons.just_pressed(MouseButton::Left) && !hands.mouse);
         if let Some(start) = touch.map(|t| t.position()).or(mouse) {
             let mut new = Press { finger: touch.map(|t| t.id()), start, hit: None, keep: false, moved: false };
             let point = start * window.scale_factor();
@@ -166,6 +192,9 @@ fn press(
 fn step(
     time: Res<Time>,
     model: Single<&GlobalTransform, With<Model>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    pad: Res<Pad>,
+    typing: words::Typing,
     mut game: NonSendMut<Game>,
     mut speaker: Option<ResMut<Speaker>>,
     mut cameras: Query<(&mut Transform, &mut ModelCamera), Without<Model>>,
@@ -173,6 +202,24 @@ fn step(
 ) {
     if *broken {
         return;
+    }
+    match game.physics.as_ref().map(Receiver::try_recv) {
+        None => {}
+        Some(Ok(Ok(physics))) => {
+            game.player.set_physics(physics);
+            game.physics = None;
+        }
+        Some(Err(TryRecvError::Empty)) => return,
+        Some(Ok(Err(e))) => {
+            error!("物理無法開始：{e}");
+            *broken = true;
+            return;
+        }
+        Some(Err(TryRecvError::Disconnected)) => {
+            error!("物理無法開始");
+            *broken = true;
+            return;
+        }
     }
     let (out, into) = (model.affine(), model.affine().inverse());
     let mut camera = cameras.iter_mut().next();
@@ -185,7 +232,9 @@ fn step(
     let view = now.unwrap_or(CameraPose { pos: [0.0, -1000.0, 0.0], target: [0.0; 3], fov: 40.0, flat: false });
     let locks = |game: &Game| (game.player.camera().lock_turn, game.player.camera().lock_zoom);
     let before = locks(&game);
-    let to = match game.player.step(time.delta_secs_f64().min(MAX_DT), None, view) {
+    let walk = game.player.camera().walking() && !typing.now();
+    let stick = pad.value(walk.then_some(&*keys));
+    let to = match game.player.step(time.delta_secs_f64().min(MAX_DT), stick, view) {
         Ok(to) => to,
         Err(e) => {
             error!("積木停下來了：{e}");

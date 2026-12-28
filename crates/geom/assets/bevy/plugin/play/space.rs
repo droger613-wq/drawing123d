@@ -20,6 +20,15 @@ pub(super) fn to_direction(v: Vec3) -> Point {
     [f64::from(v.x), -f64::from(v.z), f64::from(v.y)]
 }
 
+/// [`from_matrix`] 反過來。
+pub(super) fn to_matrix(t: &Transform) -> M4 {
+    let m = t.to_matrix();
+    let axis = |v: Vec4| to_direction(v.truncate());
+    let (x, y, z) = (axis(m.x_axis), axis(m.z_axis).map(|v| -v), axis(m.y_axis));
+    let at = to_mm(m.w_axis.truncate());
+    [x[0], x[1], x[2], 0.0, y[0], y[1], y[2], 0.0, z[0], z[1], z[2], 0.0, at[0], at[1], at[2], 1.0]
+}
+
 /// 上一層座標裡的矩陣。
 pub(super) fn from_matrix(m: &M4) -> Transform {
     let axis = |c| direction(math::column(m, c)).extend(0.0);

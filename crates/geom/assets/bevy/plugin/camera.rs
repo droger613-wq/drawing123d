@@ -7,6 +7,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder};
 use bevy::prelude::*;
+use std::collections::HashSet;
 use std::f32::consts::{PI, TAU};
 
 /// 沒有存開場鏡頭時用的視角（度）。
@@ -47,6 +48,9 @@ pub(crate) struct Measured;
 #[derive(Resource, Default)]
 pub(crate) struct Hands {
     pub(crate) busy: bool,
+    /// 按在搖桿與按鈕上的手指與滑鼠；其他手指照常轉鏡頭。
+    pub(crate) fingers: HashSet<u64>,
+    pub(crate) mouse: bool,
 }
 
 /// 模型多大（公尺），用來決定看多遠。
@@ -169,9 +173,10 @@ fn moves(
     motion: &AccumulatedMouseMotion,
     scroll: &AccumulatedMouseScroll,
     touches: &Touches,
+    hands: &Hands,
 ) -> Moves {
     let mut out = Moves { zoom: 1.0, ..default() };
-    let fingers: Vec<_> = touches.iter().collect();
+    let fingers: Vec<_> = touches.iter().filter(|t| !hands.fingers.contains(&t.id())).collect();
     match fingers.as_slice() {
         [one] => out.turn = one.delta(),
         [a, b, ..] => {
@@ -181,6 +186,7 @@ fn moves(
                 out.zoom = before / now;
             }
         }
+        [] if hands.mouse => {}
         [] if buttons.pressed(MouseButton::Left) => out.turn = motion.delta,
         [] if buttons.any_pressed([MouseButton::Right, MouseButton::Middle]) => out.pan = motion.delta,
         [] => {}
@@ -204,7 +210,7 @@ pub(crate) fn control(
     mut cameras: Query<(&mut Transform, &mut ModelCamera)>,
 ) {
     let height = window.iter().next().map_or(1.0, |w| w.height().max(1.0));
-    let moves = moves(&buttons, &motion, &scroll, &touches);
+    let moves = moves(&buttons, &motion, &scroll, &touches, &hands);
     for (mut at, mut camera) in &mut cameras {
         let mut want = moves;
         if !camera.turn || hands.busy {

@@ -3,6 +3,7 @@ use geom::anim::SceneNodeInfo;
 use geom::interact::Preset;
 use serde_json::{Value, json};
 
+const STILL: [f64; 2] = [0.0; 2];
 const VIEW: CameraPose = CameraPose { pos: [0.0, -1000.0, 0.0], target: [0.0; 3], fov: 40.0, flat: false };
 
 /// 櫃子（群組）裡一扇門，門的節點繞 Z 轉。
@@ -39,9 +40,9 @@ fn a_node_can_be_dragged_without_blocks() {
     // 從正上方對準門繞到 Y 方向的位置
     p.drag([100.0, 50.0, 500.0], [0.0, 0.0, -2.0]);
     p.release();
-    p.step(0.1, None, VIEW).unwrap();
+    p.step(0.1, STILL, VIEW).unwrap();
     assert!(math::dist(x_axis(&p), [0.0, 1.0, 0.0]) < 1e-6, "{:?}", x_axis(&p));
-    p.step(0.1, None, VIEW).unwrap();
+    p.step(0.1, STILL, VIEW).unwrap();
     assert!(x_axis(&p)[1] > 0.99, "放開後留在原地");
 }
 
@@ -55,7 +56,7 @@ fn clicking_runs_the_blocks() {
     assert!(p.reacts("s_door") && !p.reacts("沒有這個"));
     p.click("s_door");
     for _ in 0..30 {
-        p.step(0.05, None, VIEW).unwrap();
+        p.step(0.05, STILL, VIEW).unwrap();
     }
     assert!(math::dist(x_axis(&p), [0.0, 1.0, 0.0]) < 1e-6, "{:?}", x_axis(&p));
     assert_eq!(p.out().text, "開門");
@@ -69,10 +70,10 @@ fn blocks_can_stop_the_drag_and_hear_it() {
         run.setDrag("s_door", false); run.showText("抓到");
     });"#;
     let mut p = door(Some(code));
-    p.step(0.0, None, VIEW).unwrap();
+    p.step(0.0, STILL, VIEW).unwrap();
     assert!(p.grab("s_door", [150.0, 0.0, 0.0]));
     p.release();
-    p.step(0.1, None, VIEW).unwrap();
+    p.step(0.1, STILL, VIEW).unwrap();
     assert_eq!(p.out().text, "抓到", "{:?}", p.out().errors);
     assert!(!p.movable("s_door") && !p.grab("s_door", [150.0, 0.0, 0.0]));
 }
@@ -85,7 +86,7 @@ fn the_camera_looks_at_the_whole_group() {
     let mut p = door(Some(code));
     let mut view = VIEW;
     for _ in 0..5 {
-        view = p.step(0.1, None, view).unwrap();
+        view = p.step(0.1, STILL, view).unwrap();
     }
     assert!(math::dist(view.target, [140.0, 0.0, 100.0]) < 1e-6, "{view:?} {:?}", p.out().errors);
     assert_eq!(view.pos, VIEW.pos);
@@ -95,4 +96,85 @@ fn the_camera_looks_at_the_whole_group() {
 fn a_broken_program_says_so() {
     let data = PlayData { logic: Some(Value::Null), ..Default::default() };
     assert!(Player::new(&data).is_err());
+}
+
+/// 地上的桌子（10 mm 見方）與空中會掉的方塊。
+fn falling(logic: Option<Value>) -> Player {
+    use crate::physics_data::PhysicsData;
+    use sim::MeshShape;
+    use sim::physics::{PhysBody, PhysBodyKind, PhysSettings};
+    let corners: Vec<f32> = (0..8).flat_map(|i| [0, 1, 2].map(|k| if i >> k & 1 == 0 { -5.0 } else { 5.0 })).collect();
+    let faces = [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5];
+    let cube = MeshShape::from_flat(&corners, &faces);
+    let places = [("table", [0.0, 0.0, 5.0], PhysBodyKind::Fixed), ("ball", [0.0, 0.0, 50.0], PhysBodyKind::Dynamic)];
+    let auto = logic.is_none();
+    let mut scene = AnimScene::default();
+    let mut physics = PhysicsData {
+        bodies: Vec::new(),
+        targets: Vec::new(),
+        moves: vec![true; 2],
+        joints: Vec::new(),
+        settings: PhysSettings { ground_height_mm: Some(0.0), ..Default::default() },
+        auto,
+        speeds: Vec::new(),
+        touching: Vec::new(),
+    };
+    for (id, at, kind) in places {
+        let at = math::translation(at);
+        scene.nodes.insert(AnimTarget::node(id), SceneNodeInfo { parent: None, rest_local: at, name: String::new() });
+        physics.targets.push(AnimTarget::node(id));
+        physics.bodies.push(PhysBody { density: Some(1000.0), ..PhysBody::new(cube.clone(), at, kind) });
+    }
+    let mut data = PlayData { logic, ..Default::default() };
+    data.set_scene(scene);
+    let saved = PhysicsData::read(&physics.save().unwrap()).unwrap();
+    let mut player = Player::new(&data).unwrap();
+    player.set_physics(PlayPhysics::new(saved, &data.scene()).unwrap());
+    for id in ["table", "ball"] {
+        player.set_shape(id, ([-5.0; 3], [5.0; 3]));
+    }
+    player
+}
+
+fn at(p: &Player, id: &str) -> Vec3 {
+    p.poses().find(|(other, _)| other == id).map_or([f64::NAN; 3], |(_, m)| math::origin(m))
+}
+
+fn run(p: &mut Player, frames: usize) {
+    (0..frames).for_each(|_| assert_eq!(p.step(1.0 / 60.0, STILL, VIEW).unwrap(), VIEW));
+}
+
+#[test]
+fn physics_runs_by_itself_and_sees_what_the_game_moves() {
+    let mut p = falling(None);
+    assert!(p.has_physics());
+    run(&mut p, 60);
+    assert!((at(&p, "ball")[2] - 15.0).abs() < 0.5, "停在桌上 {:?}", at(&p, "ball"));
+    // 遊戲把桌子移走，上面的方塊跟著推或掉
+    for k in 1..=30 {
+        p.moved_outside("table", math::translation([0.0, 0.0, 5.0 + f64::from(k)]));
+        run(&mut p, 1);
+    }
+    assert!(at(&p, "ball")[2] > 40.0, "被抬上去 {:?}", at(&p, "ball"));
+}
+
+#[test]
+fn copies_are_shot_fall_and_go_away() {
+    let code = r#"d123.on("button", { "block": "a", "again": "ignore", "name": "放" }, function* (run) {
+        run.physics(true); run.spawn("ball", "table", 0, 0, 100);
+    });
+    d123.on("button", { "block": "b", "again": "ignore", "name": "清" }, function* (run) { run.remove("ball"); });"#;
+    let pad = json!({ "stick": false, "buttons": ["放", "清"] });
+    let mut p = falling(Some(json!({ "code": code, "nodes": {}, "clips": {}, "physics": {}, "pad": pad })));
+    assert_eq!(p.pad().buttons, ["放", "清"]);
+    p.button("放");
+    run(&mut p, 1);
+    let first = p.copies()[0].world.w_axis;
+    assert!((first.z - 105.0).abs() < 1.0 && p.copies()[0].source == AnimTarget::node("ball"), "{first} {:?}", p.out().errors);
+    run(&mut p, 60);
+    let copy = &p.copies()[0];
+    assert!(copy.world.w_axis.z < 60.0, "掉下來 {}", copy.world.w_axis);
+    p.button("清");
+    run(&mut p, 1);
+    assert!(p.copies().is_empty() && p.hidden().contains("ball"), "{:?}", p.out().errors);
 }

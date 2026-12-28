@@ -1,8 +1,10 @@
 //! 執行匯出檔裡的互動：一幀的順序和桌面的 `app/blocks_play.rs` 相同。
 
 use crate::camera::{Director, Stage};
-use crate::copies::Copies;
+use crate::copies::{Copies, CopyPart};
 use crate::names::{chain, draggable, find, resolve};
+use crate::physics::{Frame, PlayPhysics};
+use crate::spawn::{Shape, Spawner};
 use geom::Vec3;
 use geom::anim::eval::Poses;
 use geom::anim::math::{self, M4};
@@ -11,7 +13,9 @@ use geom::interact::{
     AXES, CameraPose, Grab, InteractNode, InteractSetup, Locals, PlayData, Ray, Values, clip_pose, drag_to, draggable_node,
     evaluate_with, node_base_with, object_id,
 };
+use glam::{DMat4, DVec3};
 use logic_run::{Event, Input, Output, Runner, Stick};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 /// 一個方框（最小, 最大）。
@@ -41,7 +45,30 @@ pub struct Player {
     events: Vec<Event>,
     out: Output,
     copies: Copies,
+    physics: Option<PlayPhysics>,
+    /// 遊戲自己移動的物件，在上一層座標裡。
+    outside: Locals,
     camera: Director,
+    pad: Pad,
+}
+
+/// 畫面上要放的搖桿與按鈕。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pad {
+    pub stick: bool,
+    pub buttons: Vec<String>,
+    /// 第一人稱時正中央要不要準星。
+    pub aim: bool,
+}
+
+impl Pad {
+    /// `logic` 是 `Doc::logic_setup` 的結果。
+    pub fn new(logic: &Value) -> Self {
+        let pad = &logic["pad"];
+        let names = pad["buttons"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let on = |key: &str| pad[key] == Value::Bool(true);
+        Self { stick: on("stick"), aim: on("aim"), buttons: names.map(str::to_owned).collect() }
+    }
 }
 
 impl Player {
@@ -63,8 +90,16 @@ impl Player {
             events: Vec::new(),
             out: Output::default(),
             copies: Copies::default(),
+            physics: None,
+            outside: Locals::new(),
             camera: Director::new(&data.setup.camera),
+            pad: data.logic.as_ref().map(Pad::new).unwrap_or_default(),
         })
+    }
+
+    /// 開始前交給它，見 [`crate::physics_data`]。
+    pub fn set_physics(&mut self, physics: PlayPhysics) {
+        self.physics = Some(physics);
     }
 
     /// 告訴它物件的形狀有多大（物件自己的座標），鏡頭看著與跟著物件時用。
@@ -82,6 +117,9 @@ impl Player {
 
     /// 點到的物件在積木裡的寫法，以及現在能不能拖。
     fn touched(&self, object: &str) -> (Vec<String>, bool) {
+        if let Some(c) = self.copies.get(object) {
+            return (c.names.clone(), false);
+        }
         let Some(leaf) = find(&self.world.scene, object) else { return (Vec::new(), false) };
         let node = self.node_of(leaf);
         let objects = chain(&self.world.scene, leaf, node.map(|n| &n.target));
@@ -117,6 +155,8 @@ impl Player {
         if held.is_none() {
             return false;
         }
+        let taken = node.target.clone();
+        self.outside.remove(&taken);
         self.held = held;
         self.events.push(Event::DragStart { objects: objects.clone() });
         self.dragging = objects;
@@ -146,6 +186,18 @@ impl Player {
         self.events.push(Event::Key { key: key.into() });
     }
 
+    /// 按了畫面上的按鈕。
+    pub fn button(&mut self, name: impl Into<String>) {
+        self.events.push(Event::Button { name: name.into() });
+    }
+
+    /// 遊戲自己把物件移到這裡（上一層座標裡的矩陣）；之後照這裡算碰撞，抓起它或積木動它為止。
+    pub fn moved_outside(&mut self, object: &str, local: M4) {
+        if let Some(t) = find(&self.world.scene, object) {
+            self.outside.insert(t.clone(), local);
+        }
+    }
+
     /// 回答積木的問題。
     pub fn answer(&mut self, id: u64, value: String) {
         self.events.push(Event::Answer { id, value });
@@ -158,24 +210,59 @@ impl Player {
         self.values.get(&node.id).copied().unwrap_or(node.value)
     }
 
-    /// 走一幀。`view` 是現在的視角，含玩家剛做的轉動；回傳新的視角。
-    pub fn step(&mut self, dt: f64, stick: Option<Stick>, view: CameraPose) -> Result<CameraPose, String> {
+    /// 走一幀。`stick` 是搖桿往右、往上推多少（-1 到 1），`view` 是現在的視角，含玩家剛做的轉動；回傳新的視角。
+    pub fn step(&mut self, dt: f64, stick: [f64; 2], view: CameraPose) -> Result<CameraPose, String> {
+        let [x, y] = Director::ground(&view, stick);
+        let stick = self.pad.stick.then_some(Stick { right: stick[0], up: stick[1], x, y });
         self.run_logic(dt, stick)?;
+        self.run_spawns(&view);
         let World { scene, setup, .. } = &self.world;
-        self.world.poses = evaluate_with(scene, setup, &self.values, &self.fixed);
+        let mut fixed = self.outside.clone();
+        fixed.extend(self.fixed.clone());
+        let mut poses = evaluate_with(scene, setup, &self.values, &fixed);
+        let hidden = self.not_shown().iter().map(|t| t.leaf_id().to_owned()).collect();
+        if let Some(physics) = &mut self.physics {
+            let held = self.held.as_ref().and_then(|(grab, _)| setup.node(&grab.node_id)).map(|n| &n.target);
+            let frame = Frame { dt, scene, poses: &poses, held, hidden: &hidden };
+            self.events.extend(physics.step(&self.out.physics, &frame));
+            physics.overlay(scene, &mut poses);
+            self.copies.follow(physics);
+        }
+        self.world.poses = poses;
         Ok(self.camera.run(view, &self.out.camera, dt, &self.world))
+    }
+
+    fn run_spawns(&mut self, view: &CameraPose) {
+        if self.out.objects.is_empty() {
+            return;
+        }
+        let World { scene, poses, shapes, .. } = &self.world;
+        let mut list: Vec<Shape> = Vec::new();
+        for (target, (lo, hi)) in shapes {
+            let Some(rest) = scene.rest_world(target) else { continue };
+            let bounds = Some((DVec3::from(*lo), DVec3::from(*hi)));
+            list.push(Shape { target: target.clone(), rest: DMat4::from_cols_array(&rest), bounds });
+        }
+        list.sort_by(|a, b| a.target.cmp(&b.target));
+        let (copies, physics) = (&mut self.copies, self.physics.as_mut());
+        let camera = &self.camera;
+        Spawner { scene, shapes: &list, poses: Some(poses), copies, physics }.run(&self.out.objects, |at| camera.aim(view, at));
     }
 
     fn run_logic(&mut self, dt: f64, stick: Option<Stick>) -> Result<(), String> {
         let events = std::mem::take(&mut self.events);
         let Some(logic) = &mut self.logic else { return Ok(()) };
         let mut input = Input { dt, stick, events, ..Input::default() };
+        input.physics = self.physics.as_ref().map(PlayPhysics::sensed);
         if let Some((grab, _)) = &self.held {
             input.held = Some(grab.node_id.clone());
             input.values.extend(self.values.get(&grab.node_id).map(|v| (grab.node_id.clone(), *v)));
         }
         self.out = logic.step(input)?;
-        self.values = self.out.values.clone();
+        let before = std::mem::replace(&mut self.values, self.out.values.clone());
+        for node in self.world.setup.nodes.iter().filter(|n| before.get(&n.id).is_some_and(|v| self.values.get(&n.id) != Some(v))) {
+            self.outside.remove(&node.target);
+        }
         let clip = self.out.clip.as_ref().and_then(|c| Some((c, self.clips.iter().find(|clip| clip.id == c.id)?)));
         self.fixed = clip.map_or_else(Locals::new, |(c, clip)| {
             clip_pose(&self.world.scene, &self.world.setup, clip, c.time, &c.released)
@@ -188,10 +275,20 @@ impl Player {
         self.world.poses.local.iter().map(|(t, m)| (object_id(t), m))
     }
 
+    /// 複製出來的物件，位置是整個模型座標裡的 mm；樣子照 `source`。
+    pub fn copies(&self) -> &[CopyPart] {
+        &self.copies.list
+    }
+
+    /// 積木藏起來或刪掉的。
+    fn not_shown(&self) -> HashSet<AnimTarget> {
+        let shown = resolve(&self.world.scene, &self.out.show, &self.copies);
+        shown.into_iter().filter(|(_, on)| !on).map(|(t, _)| t).chain(self.copies.gone.iter().cloned()).collect()
+    }
+
     /// 現在不畫的物件，包括第一人稱時的自己。
     pub fn hidden(&self) -> HashSet<String> {
-        let shown = resolve(&self.world.scene, &self.out.show, &self.copies);
-        let mut out: HashSet<String> = shown.iter().filter(|(_, on)| !**on).map(|(t, _)| object_id(t)).collect();
+        let mut out: HashSet<String> = self.not_shown().iter().map(object_id).collect();
         if let Some(me) = self.camera.me() {
             let mine = self.world.scene.nodes.keys().filter(|t| self.world.scene.is_ancestor_or_self(me, t));
             out.extend(mine.map(object_id));
@@ -211,6 +308,14 @@ impl Player {
 
     pub fn camera(&self) -> &Director {
         &self.camera
+    }
+
+    pub fn pad(&self) -> &Pad {
+        &self.pad
+    }
+
+    pub fn has_physics(&self) -> bool {
+        self.physics.is_some()
     }
 
     pub fn has_logic(&self) -> bool {

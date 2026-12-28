@@ -10,3 +10,4 @@ glam = { workspace = true }
 parry3d-f64 = "=0.31.1"
 # P2 物理（0.37.0）：Rapier 剛體引擎，同樣只關在這個 crate。
 rapier3d-f64 = "=0.36.1"
+serde = { workspace = true }

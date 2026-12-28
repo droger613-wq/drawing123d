@@ -7,7 +7,7 @@ publish = false
 
 [features]
 default = [{{features}}]
-# 有節點或積木時才有
+# 有節點、積木或物理時才有
 play = []
 
 [dependencies]

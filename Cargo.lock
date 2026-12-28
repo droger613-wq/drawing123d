@@ -522,6 +522,7 @@ dependencies = [
  "meshfit",
  "nurbs",
  "openskp",
+ "play",
  "png 0.18.1",
  "serde",
  "serde_json",
@@ -4324,7 +4325,9 @@ dependencies = [
  "geom",
  "glam 0.34.3",
  "logic-run",
+ "serde",
  "serde_json",
+ "sim",
 ]
 
 [[package]]
@@ -5172,6 +5175,7 @@ dependencies = [
  "glam 0.34.3",
  "parry3d-f64",
  "rapier3d-f64",
+ "serde",
 ]
 
 [[package]]

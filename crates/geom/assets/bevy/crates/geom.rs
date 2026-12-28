@@ -2,6 +2,7 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod anim;
+pub mod b64;
 mod hash;
 pub mod interact;
 mod prim;

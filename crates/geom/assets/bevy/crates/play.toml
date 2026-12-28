@@ -11,4 +11,7 @@ name = "play"
 [dependencies]
 drawing123d-geom = { path = "../geom" }
 drawing123d-logic-run = { path = "../logic-run" }
+drawing123d-sim = { path = "../sim" }
 glam = "0.34.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
