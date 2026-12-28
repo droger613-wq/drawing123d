@@ -828,7 +828,7 @@ pub(crate) mod tests {
         let mut bevy = |include: Option<&str>, model_only: bool| {
             let args = ExportArgs { file: "v.d123".into(), out: "v.zip".into(), include: include.map(str::to_owned), model_only, force: true, ..Default::default() };
             let v = api.export(&args)?;
-            Ok::<_, ApiError>((v, geom::dx123::read_zip(&std::fs::read(dir.join("v.zip")).unwrap()).unwrap()))
+            Ok::<_, crate::ApiError>((v, geom::dx123::read_zip(&std::fs::read(dir.join("v.zip")).unwrap()).unwrap()))
         };
         let (v, files) = bevy(None, false).unwrap();
         assert_eq!((&v["format"], v["clips"].as_array().unwrap().len()), (&json!("bevy"), 3));
