@@ -27,8 +27,11 @@ update() {
   "$cli" export "$1" --out update.zip --model-only --force
   rm -rf game/drawing123d; unzip -q update.zip -d game
 }
-play() {
-  build
+# 一段不對還是把其他段跑完，一次看到所有問題
+failed=
+play() { run "$1" || { echo "::error::$1 沒通過"; failed=1; }; }
+run() {
+  build || return
   CAMERA="$1" SHOTS="$out/$1" timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$CARGO_TARGET_DIR/debug/$name" 2>&1 | tee "$out/$1.log"
 }
 
@@ -57,3 +60,5 @@ update play.d123; play play
 parts=$(python3 "$here/fall.py" "$cli" fall.d123); read -r -a id <<< "$parts"
 sed -e "s/ME)/\"${id[0]}\")/; s/TARGET)/\"${id[1]}\")/; s/CRATE)/\"${id[2]}\")/" "$here/fall.rs" > game/src/game.rs
 update fall.d123; play fall
+
+[ -z "$failed" ]

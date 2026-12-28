@@ -2,6 +2,7 @@
 //! 模型與積木由 `play.py` 產生。
 
 use bevy::input::InputSystems;
+use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::text::{EditableText, TextEdit};
@@ -41,6 +42,7 @@ fn act(
     mut window: Single<&mut Window>,
     mut buttons: ResMut<ButtonInput<MouseButton>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut motion: ResMut<AccumulatedMouseMotion>,
     view: Single<(&Camera, &GlobalTransform, &ModelCamera)>,
     parts: Query<(&Part, &GlobalTransform, &Children)>,
     shapes: Query<(&MeshMaterial3d<StandardMaterial>, &ViewVisibility)>,
@@ -53,6 +55,7 @@ fn act(
     if let Some((from, to, frame)) = script.hand {
         // 一幀按下、慢慢移過去、再放開
         window.set_cursor_position(Some(from.lerp(to, (frame as f32 / 8.0).min(1.0))));
+        motion.delta = if (2..=8).contains(&frame) { (to - from) / 8.0 } else { Vec2::ZERO };
         match frame {
             1 => buttons.press(MouseButton::Left),
             10 => buttons.release(MouseButton::Left),
