@@ -5,7 +5,7 @@
 //! 介面用 mm、秒與世界矩陣，物件以建立時的順序編號。
 
 use super::{
-    MM, PhysBody, PhysBodyKind, PhysJoint, PhysSettings, Scene, body_density, normalized_bounce_dirs, pose_m,
+    MM, PhysBody, PhysBodyKind, PhysJoint, PhysSettings, Scene, SimWorld, body_density, normalized_bounce_dirs, pose_m,
     validate_settings, vec_m,
 };
 use crate::{ShapeMode, decompose, parry_quat};
@@ -385,7 +385,8 @@ impl Live {
     /// 換形狀。引擎只在接上碰撞體時算防穿牆要用的厚度，所以整個重做，不能只換形狀。
     fn reshape(&mut self, i: usize, shape: SharedShape) {
         let world = &mut self.scene.world;
-        let Some(old) = world.collider_set.remove(self.scene.colliders[i], &mut world.islands, &mut world.rb_set, false) else { return };
+        let SimWorld { collider_set, islands, rb_set, soft_bodies, .. } = world;
+        let Some(old) = collider_set.remove(self.scene.colliders[i], islands, rb_set, soft_bodies, false) else { return };
         let mut new = ColliderBuilder::new(shape)
             .friction(old.friction())
             .restitution(old.restitution())
