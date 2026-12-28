@@ -235,3 +235,14 @@ fn a_fast_shot_hits_a_thin_wall_even_at_point_blank() {
         assert!(run(&mut l, 0.3).contains(&(1, Touch::Body(2))), "距離 {gap} mm");
     }
 }
+
+#[test]
+fn a_hidden_body_stays_out_of_the_way_after_it_starts_moving() {
+    let mut l = live(vec![dynamic_cube(translate(0.0, 0.0, 50.0)), fixed(translate(-300.0, 0.0, 60.0))]);
+    l.set_present(1, false);
+    for k in 1..=60 {
+        l.carry(1, &translate(-300.0 + 5.0 * k as f64, 0.0, 60.0));
+        l.advance(FRAME);
+    }
+    assert!(l.world(0)[12].abs() < 1.0, "{}", l.world(0)[12]);
+}

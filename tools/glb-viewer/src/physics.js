@@ -137,12 +137,24 @@ export class Live {
       rb.setLinvel(xyz(b.linvel, MM), true);
       rb.setAngvel(xyz(b.angvel), true);
     }
+    const collider = this.addCollider(rb, i, b.still ?? b.solid, b.friction, b.restitution, desc === 'dynamic' ? b.density : 0);
+    const roll = roller(this.data.shapes[b.solid]);
+    if (desc === 'dynamic') weigh(collider, roll, b.density);
+    if (b.still == null) mount({ rb, collider }, roll);
+    return {
+      rb, collider, start, kind: b.kind, first: b.kind, solid: b.still == null, roll,
+      target: null, placed: 1, awake: false, grounded: false, on: true,
+    };
+  }
+
+  addCollider(rb, i, shape, friction, restitution, density) {
+    const { R } = this;
     const { ActiveCollisionTypes: T } = R;
-    const collider = world.createCollider(
-      new R.ColliderDesc(this.shapes[b.still ?? b.solid])
-        .setFriction(b.friction)
-        .setRestitution(b.restitution)
-        .setDensity(desc === 'dynamic' ? b.density : 0)
+    const collider = this.world.createCollider(
+      new R.ColliderDesc(this.shapes[shape])
+        .setFriction(friction)
+        .setRestitution(restitution)
+        .setDensity(density)
         // 預設不算「被帶著走的」與固定物件的接觸，門碰到牆才偵測得到
         .setActiveCollisionTypes(T.DEFAULT | T.KINEMATIC_FIXED | T.KINEMATIC_KINEMATIC)
         .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | R.ActiveEvents.CONTACT_FORCE_EVENTS)
@@ -151,13 +163,7 @@ export class Live {
       rb,
     );
     this.index.set(collider.handle, i);
-    const roll = roller(this.data.shapes[b.solid]);
-    if (desc === 'dynamic') weigh(collider, roll, b.density);
-    if (b.still == null) mount({ rb, collider }, roll);
-    return {
-      rb, collider, start, kind: b.kind, first: b.kind, solid: b.still == null, roll,
-      target: null, placed: 1, awake: false, grounded: false, on: true,
-    };
+    return collider;
   }
 
   /// 係數乘 1：結果等於物件自己設的值。
@@ -287,6 +293,9 @@ export class Live {
     const [one, two] = [this.bodies[a], this.bodies[b]];
     if (b === GROUND) return push > 0 || this.onGround(one.collider);
     if (push <= 0) return one.collider.contactCollider(two.collider, TOUCH_GAP) !== null;
+    // 被擋下的速度一步就能越過整個接觸範圍：一定撞到了，只是可能已經彈開或轉走
+    const light = [one, two].reduce((sum, { rb }) => sum + (rb.isDynamic() ? 1 / rb.mass() : 0), 0);
+    if (push * light * this.data.dt ** 2 > REACH) return true;
     const c = one.collider.contactCollider(two.collider, REACH);
     if (!c) return false;
     // 碰到後彈開的，這一步最多只會離開這麼遠
@@ -424,9 +433,13 @@ export class Live {
 
   setPresent(i, on) {
     this.bodies[i].rb.setEnabled(on);
-    if (!on) for (const p of [...this.near.values()]) if (p.a === i || p.b === i) this.near.delete(p.key);
+    if (!on) this.detach(i);
     this.bodies[i].placed = this.steps + 1;
     this.forget(i);
+  }
+
+  detach(i) {
+    for (const p of [...this.near.values()]) if (p.a === i || p.b === i) this.near.delete(p.key);
   }
 
   forget(i) {
@@ -471,7 +484,17 @@ export class Live {
     const b = this.bodies[i];
     const { solid } = this.data.bodies[i];
     if (!b.solid && solid != null) {
-      b.collider.setShape(this.shapes[solid]);
+      // 引擎只在接上碰撞體時算防穿牆要用的厚度，所以整個重做，不能只換形狀
+      const old = b.collider;
+      b.collider = this.addCollider(b.rb, i, solid, old.friction(), old.restitution(), 0);
+      this.index.delete(old.handle);
+      this.world.removeCollider(old, false);
+      this.detach(i);
+      if (!b.rb.isEnabled()) {
+        // 隱藏中的再關一次，新的碰撞體才會跟著關掉
+        b.rb.setEnabled(true);
+        b.rb.setEnabled(false);
+      }
       b.solid = true;
       mount(b, b.roll);
     }

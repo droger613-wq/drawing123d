@@ -11,7 +11,7 @@ use super::{
 use crate::{ShapeMode, decompose, parry_quat};
 use glam::DVec3;
 use rapier3d_f64::dynamics::{IntegrationParameters, RigidBody, RigidBodyActivation, RigidBodyType};
-use rapier3d_f64::geometry::{ActiveCollisionTypes, ColliderHandle, ContactPair};
+use rapier3d_f64::geometry::{ActiveCollisionTypes, ColliderBuilder, ColliderHandle, ContactPair, SharedShape};
 use rapier3d_f64::math::{Pose, Vector};
 use std::collections::{BTreeMap, HashMap};
 
@@ -234,9 +234,9 @@ impl Live {
         };
         let shape = self.scene.world.collider_set[self.scene.colliders[src]].shared_shape().clone();
         let density = body_density(i, &self.bodies[i], self.scene.scales[i])?;
+        self.reshape(i, shape);
         let world = &mut self.scene.world;
         let collider = &mut world.collider_set[self.scene.colliders[i]];
-        collider.set_shape(shape);
         if matches!(self.bodies[i].kind, PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit) {
             match &self.scene.wheels[i] {
                 Some(fit) => fit.weigh(collider, density),
@@ -373,13 +373,38 @@ impl Live {
                 Some(fit) => fit.shape.clone(),
                 None => self.scene.world.shapes.get(&shape, self.scene.scales[i] * MM).map_err(|e| format!("物件 {i} 碰撞形狀建立失敗：{e}"))?,
             };
+            self.reshape(i, made);
             let world = &mut self.scene.world;
-            world.collider_set[self.scene.colliders[i]].set_shape(made);
             // 網格沒有體積，重心要現在就更新，下一步才不會算錯
             world.rb_set[self.scene.handles[i]].recompute_mass_properties_from_colliders(&world.collider_set);
         }
         self.bodies[i].shape.mode = ShapeMode::Convex;
         Ok(())
+    }
+
+    /// 換形狀。引擎只在接上碰撞體時算防穿牆要用的厚度，所以整個重做，不能只換形狀。
+    fn reshape(&mut self, i: usize, shape: SharedShape) {
+        let world = &mut self.scene.world;
+        let Some(old) = world.collider_set.remove(self.scene.colliders[i], &mut world.islands, &mut world.rb_set, false) else { return };
+        let mut new = ColliderBuilder::new(shape)
+            .friction(old.friction())
+            .restitution(old.restitution())
+            .density(old.density())
+            .active_hooks(old.active_hooks())
+            .active_collision_types(old.active_collision_types());
+        if let Some(at) = old.position_wrt_parent() {
+            new = new.position(*at);
+        }
+        let handle = world.collider_set.insert_with_parent(new.build(), self.scene.handles[i], &mut world.rb_set);
+        let rb = &mut world.rb_set[self.scene.handles[i]];
+        if !rb.is_enabled() {
+            // 隱藏中的再關一次，新的碰撞體才會跟著關掉
+            rb.set_enabled(true);
+            rb.set_enabled(false);
+        }
+        self.index.remove(&self.scene.colliders[i]);
+        self.index.insert(handle, i);
+        self.scene.colliders[i] = handle;
     }
 }
 

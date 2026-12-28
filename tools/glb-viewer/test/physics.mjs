@@ -284,8 +284,9 @@ function world(auto = false) {
   near(live.pose(1)[14], 400, 0.1, '重用時放到新位置');
 }
 // 很快的子彈不會穿過薄牆；貼著牆射也算碰到
-for (const [gap, speed] of [[300, 50000], [0, 1000]]) {
+for (const [gap, speed] of [[300, 50000], [333, 50000], [300, 100000], [310, 20000], [300, 10000], [300, 5000], [0, 1000]]) {
   const live = new Live(RAPIER, data([body('fixed', at(-900, 0, 400), { still: 0, solid: 1 }), body('fixed', at(20 + gap, 0, 400), { still: 0 })]));
+  live.advance(1 / 60);
   const i = live.spawn(0, [900, 0, 0], null);
   live.shoot(i, [speed, 0, 0]);
   assert.ok(run(live, 0.3).some(([a, b]) => a === 1 && b === 2), `距離 ${gap} mm`);
