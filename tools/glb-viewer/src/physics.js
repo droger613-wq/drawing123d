@@ -293,11 +293,13 @@ export class Live {
     const [one, two] = [this.bodies[a], this.bodies[b]];
     if (b === GROUND) return push > 0 || this.onGround(one.collider);
     if (push <= 0) return one.collider.contactCollider(two.collider, TOUCH_GAP) !== null;
-    // 被擋下的速度一步就能越過整個接觸範圍：一定撞到了，只是可能已經彈開或轉走
+    // 被擋下的速度一步能走多遠；遠超過現在的距離就是真的撞到，只是已經彈開或轉走
     const light = [one, two].reduce((sum, { rb }) => sum + (rb.isDynamic() ? 1 / rb.mass() : 0), 0);
-    if (push * light * this.data.dt ** 2 > REACH) return true;
+    const blocked = push * light * this.data.dt ** 2;
+    if (blocked > REACH) return true;
     const c = one.collider.contactCollider(two.collider, REACH);
     if (!c) return false;
+    if (blocked > 2 * c.distance) return true;
     // 碰到後彈開的，這一步最多只會離開這麼遠
     const [v, w] = [one.rb.velocityAtPoint(c.point1), two.rb.velocityAtPoint(c.point2)];
     const n = c.normal1;

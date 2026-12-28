@@ -33,15 +33,19 @@ impl SimWorld {
         if a.shape().as_halfspace().is_some() || b.shape().as_halfspace().is_some() {
             return true;
         }
-        // 被擋下的速度一步就能越過整個接觸範圍：一定撞到了，只是可能已經彈開或轉走
+        // 被擋下的速度一步能走多遠；遠超過現在的距離就是真的撞到，只是已經彈開或轉走
         let body = |c: &Collider| c.parent().and_then(|h| self.rb_set.get(h));
         let light = |c: &Collider| body(c).filter(|rb| rb.is_dynamic()).map_or(0.0, |rb| 1.0 / rb.mass());
-        if pair.total_impulse_magnitude() * (light(a) + light(b)) * dt > REACH {
+        let blocked = pair.total_impulse_magnitude() * (light(a) + light(b)) * dt;
+        if blocked > REACH {
             return true;
         }
         let Ok(Some(c)) = query::contact(a.position(), a.shape(), b.position(), b.shape(), REACH) else {
             return false;
         };
+        if blocked > 2.0 * c.dist {
+            return true;
+        }
         // 碰到後彈開的，這一步最多只會離開這麼遠
         let speed = |c: &Collider, at: Vector| {
             body(c).map_or(Vector::ZERO, |rb| rb.velocity_at_point(at))
