@@ -17,6 +17,8 @@ on:
       - "crates/geom/src/interact/**"
       - "crates/logic-run/**"
       - "crates/play/**"
+      - "crates/sim/**"
+      - "crates/automation/src/physics/**"
       - "crates/sound/**"
       - "tools/bevy-check/**"
   workflow_dispatch:

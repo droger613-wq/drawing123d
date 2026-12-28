@@ -13,7 +13,7 @@ use parry3d_f64::shape::{SharedShape, TriMesh};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// 碰撞形狀策略（移植自 feature/collision-physics 的 ShapeMode）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ShapeMode {
     /// 三角網格（預設）：照外形，孔、槽與薄壁不會被填滿。
     #[default]
@@ -57,7 +57,7 @@ impl Control {
 }
 
 /// 一個實體的碰撞形狀：局部座標三角網格（mm）。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct MeshShape {
     pub positions: Vec<[f64; 3]>,
     pub indices: Vec<[u32; 3]>,

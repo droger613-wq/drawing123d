@@ -114,16 +114,22 @@ fn the_bundle_lists_every_file() {
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     for c in &bundle::CRATES {
         let folders: &[&str] = if c.name == "geom" { &["src/anim", "src/interact"] } else { &["src", "assets"] };
-        for folder in folders {
-            for entry in std::fs::read_dir(crates.join(c.name).join(folder)).into_iter().flatten() {
-                let file = format!("{folder}/{}", entry.unwrap().file_name().to_str().unwrap());
+        let mut folders: Vec<String> = folders.iter().map(|f| (*f).to_owned()).collect();
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(crates.join(c.name).join(&folder)).into_iter().flatten() {
+                let entry = entry.unwrap();
+                let file = format!("{folder}/{}", entry.file_name().to_str().unwrap());
+                if entry.path().is_dir() {
+                    folders.push(file);
+                    continue;
+                }
                 let listed = c.files.iter().any(|f| f.0 == file);
                 assert!(listed || file.ends_with("tests.rs"), "{} 的 {file} 沒有附上", c.name);
             }
         }
         // 版本要和這裡用的一樣
         let own = std::fs::read_to_string(crates.join(c.name).join("Cargo.toml")).unwrap();
-        for line in own.lines().filter(|l| l.starts_with("boa_engine")) {
+        for line in own.lines().filter(|l| ["boa_engine", "parry3d", "rapier3d"].iter().any(|n| l.starts_with(n))) {
             assert!(c.manifest.contains(line), "{line}");
         }
     }

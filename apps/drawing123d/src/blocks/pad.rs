@@ -189,10 +189,8 @@ pub(crate) struct Pad {
 impl Pad {
     /// `setup` 是 `Doc::logic_setup` 的結果。
     pub(crate) fn new(setup: &Value) -> Self {
-        let pad = &setup["pad"];
-        let names = pad["buttons"].as_array().into_iter().flatten().filter_map(Value::as_str);
-        let on = |key: &str| pad[key] == Value::Bool(true);
-        Self { stick: on("stick"), aim: on("aim"), buttons: names.map(str::to_owned).collect(), ..Self::default() }
+        let play::Pad { stick, buttons, aim } = play::Pad::new(setup);
+        Self { stick, buttons, aim, ..Self::default() }
     }
 
     /// 剛按下按鈕時回傳它的字。

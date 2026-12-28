@@ -55,9 +55,10 @@ const PLUGIN: [(&str, &str); 5] = [
 ];
 
 /// 有節點或積木時才附的程式。
-const PLAY: [(&str, &str); 5] = [
+const PLAY: [(&str, &str); 6] = [
     ("drawing123d/src/play.rs", asset!("plugin/play.rs")),
     ("drawing123d/src/play/look.rs", asset!("plugin/play/look.rs")),
+    ("drawing123d/src/play/pad.rs", asset!("plugin/play/pad.rs")),
     ("drawing123d/src/play/space.rs", asset!("plugin/play/space.rs")),
     ("drawing123d/src/play/speaker.rs", asset!("plugin/play/speaker.rs")),
     ("drawing123d/src/play/words.rs", asset!("plugin/play/words.rs")),

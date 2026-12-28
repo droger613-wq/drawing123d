@@ -48,3 +48,17 @@ fn objects_left_out_of_the_file_do_not_collide() {
     let out = export(&doc, &|_, id| id == ids[1]);
     assert_eq!(out["physics"]["bodies"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn a_game_project_gets_the_same_physics() {
+    use play::physics_data::PhysicsData;
+    let (doc, ids) = falling();
+    let content = Interactive { physics: true, ..Default::default() };
+    let plan = doc.scene_export_plan(&[], &|_, id| id == ids[1], &Default::default(), content).unwrap();
+    let mut play = doc.play_data(content).unwrap();
+    attach_play(&doc, &mut Api::new(Paths::unrestricted()).kernel, &plan.interact.unwrap(), &mut play).unwrap();
+    let data = PhysicsData::read(&play.physics.unwrap()).unwrap();
+    assert!(data.auto && data.settings.ground_height_mm == Some(0.0));
+    assert_eq!(data.targets, [AnimTarget::node(&ids[1])], "沒匯出的不碰撞");
+    assert!(!data.bodies[0].shape.is_empty());
+}

@@ -127,14 +127,18 @@ impl Doc {
         heads.filter(|b| b.kind == "d123_on_click" && !b.disabled()).map(|b| b.text("OBJ").to_owned()).collect()
     }
 
-    /// 在別的程式裡執行互動要的資料；沒有能動的節點也沒有積木時是 `None`。
+    /// 在別的程式裡執行互動要的資料；沒有能動的節點、積木與物理時是 `None`。
+    /// 物理的形狀要核心，由呼叫端補上（`automation::physics::viewer`）。
     pub fn play_data(&self, content: Interactive) -> Option<PlayData> {
         let logic = if content.logic { self.logic_setup() } else { None };
         let nodes = content.nodes && self.interact.nodes.iter().any(InteractNode::movable);
-        if logic.is_none() && !nodes {
+        if logic.is_none() && !nodes && !content.physics {
             return None;
         }
         let mut setup = InteractSetup { logic: String::new(), ..self.interact.clone() };
+        if logic.is_none() && !content.nodes {
+            setup.nodes.clear();
+        }
         if !content.camera {
             // 積木仍然移得過去，只是不從開場鏡頭開始、不限制玩家
             setup.camera = CameraSetup { shots: setup.camera.shots, ..CameraSetup::default() };
@@ -368,6 +372,8 @@ mod tests {
         let plain = doc.play_data(Interactive { nodes: true, ..Default::default() }).unwrap();
         assert!(plain.logic.is_none() && !plain.setup.camera.lock_turn);
         assert_eq!(plain.objects.len(), 1);
+        let falling = doc.play_data(Interactive { physics: true, ..Default::default() }).unwrap();
+        assert!(falling.setup.nodes.is_empty() && falling.objects.len() == 1, "只要物理時不帶節點");
         doc.set_interact_logic(&format!(
             r#"{{"blocks":{{"blocks":[{{"type":"d123_on_click","id":"a","fields":{{"OBJ":"{id}","AGAIN":"ignore"}}}}]}}}}"#
         ))

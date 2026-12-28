@@ -26,7 +26,7 @@ macro_rules! files {
     };
 }
 
-pub(super) const CRATES: [Bundled; 4] = [
+pub(super) const CRATES: [Bundled; 5] = [
     Bundled {
         name: "geom",
         manifest: asset!("crates/geom.toml"),
@@ -39,7 +39,7 @@ pub(super) const CRATES: [Bundled; 4] = [
             "src/interact/mod.rs" "src/interact/model.rs" "src/interact/play_data.rs" "src/interact/pose.rs"
             "src/interact/surface.rs" "src/interact/track.rs" "src/interact/track_drag.rs"
             "src/interact/track_setup.rs"
-            "src/hash.rs" "src/prim.rs" "src/sketch/curve.rs" "src/sketch_entity.rs"
+            "src/b64.rs" "src/hash.rs" "src/prim.rs" "src/sketch/curve.rs" "src/sketch_entity.rs"
         ),
     },
     Bundled {
@@ -53,7 +53,16 @@ pub(super) const CRATES: [Bundled; 4] = [
         name: "play",
         manifest: asset!("crates/play.toml"),
         files: files!("play":
-            "src/camera.rs" "src/copies.rs" "src/lib.rs" "src/names.rs" "src/player.rs"
+            "src/camera.rs" "src/copies.rs" "src/lib.rs" "src/names.rs" "src/physics.rs" "src/physics_data.rs"
+            "src/player.rs" "src/spawn.rs"
+        ),
+    },
+    Bundled {
+        name: "sim",
+        manifest: asset!("crates/sim.toml"),
+        files: files!("sim":
+            "src/lib.rs" "src/physics.rs" "src/physics/contact.rs" "src/physics/live.rs" "src/physics/passing.rs"
+            "src/physics/rolling.rs" "src/physics/solid.rs" "src/physics/viewer.rs" "src/physics/wheel.rs"
         ),
     },
     Bundled {

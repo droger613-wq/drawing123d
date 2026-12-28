@@ -34,6 +34,9 @@ pub struct PlayData {
     /// 有「被點擊」事件的物件。
     #[serde(default)]
     pub clickable: Vec<String>,
+    /// 物理，內容由 `play::physics_data` 讀寫；`None` 是沒用到。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub physics: Option<Value>,
 }
 
 impl PlayData {

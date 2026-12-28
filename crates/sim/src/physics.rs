@@ -23,6 +23,7 @@ use rapier3d_f64::math::{Pose, Vector};
 use rapier3d_f64::na::Unit;
 use rapier3d_f64::pipeline::{ActiveHooks, PhysicsPipeline};
 use rapier3d_f64::prelude::SoftBodySet;
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
 
 mod contact;
@@ -39,7 +40,7 @@ pub const ENGINE_VERSION: &str = "rapier3d-f64 0.36.1";
 
 const MM: f64 = 0.001; // mm → m
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PhysBodyKind {
     #[default]
     Fixed,
@@ -53,8 +54,10 @@ pub enum PhysBodyKind {
 }
 
 /// 一個剛體：形狀（局部 mm）＋初始世界矩陣（mm）＋物性。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PhysBody {
+    /// 網格很大，另外存（`play::physics_data`）。
+    #[serde(skip)]
     pub shape: MeshShape,
     pub world: [f64; 16],
     pub kind: PhysBodyKind,
@@ -102,7 +105,7 @@ impl PhysBody {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PhysJointKind {
     Hinge,
     Slide,
@@ -110,7 +113,7 @@ pub enum PhysJointKind {
 
 /// 關節馬達（SI 已換算前的值：鉸鏈 rad／rad/s、滑軌 m／m/s 由呼叫端給，
 /// 見 `PhysJoint` 說明；這裡直接收 SI，避免邊界外再換一次）。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PhysMotor {
     pub target_pos: Option<f64>,
     pub target_vel: Option<f64>,
@@ -122,7 +125,7 @@ pub struct PhysMotor {
 /// 一個關節：`a`／`b` 是 `bodies` 索引，`b = None` 接固定世界錨點。
 /// `anchor_mm`／`axis` 世界座標。`limits` 與馬達目標用 SI：
 /// 鉸鏈 rad／rad/s、滑軌 m／m/s，相對初始姿態量測。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PhysJoint {
     pub kind: PhysJointKind,
     pub a: usize,
@@ -135,7 +138,7 @@ pub struct PhysJoint {
 }
 
 /// 模擬設定：固定步長獨立於視口幀率。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct PhysSettings {
     /// 重力 mm/s²。
     pub gravity_mm_s2: [f64; 3],
@@ -410,7 +413,7 @@ impl SimWorld {
             PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit => RigidBodyBuilder::dynamic(),
         };
         let rb = builder
-            .position(pose)
+            .pose(pose)
             // 喚醒前的初始速度不生效，喚醒那一步才疊加（wake_contacts）。
             .linvel(if wake { Vector::ZERO } else { vec_m(b.linvel) })
             .angvel(if wake {
@@ -449,7 +452,7 @@ impl SimWorld {
     /// （contact.rs 的 wake_contacts 只認動態／運動學／已喚醒者的接觸）。
     fn add_ground(&mut self, z_mm: f64) -> ColliderHandle {
         let rb = RigidBodyBuilder::fixed()
-            .position(Pose::from_parts(
+            .pose(Pose::from_parts(
                 Vector::new(0.0, 0.0, z_mm * MM),
                 parry_quat(DQuat::IDENTITY),
             ))

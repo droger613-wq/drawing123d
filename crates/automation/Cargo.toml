@@ -13,6 +13,7 @@ kernel-api = { workspace = true }
 logic-ast = { workspace = true }
 meshfit = { workspace = true }
 nurbs = { workspace = true }
+play = { workspace = true }
 png = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -1,6 +1,7 @@
 //! 「顯示文字」的內容與積木問的問題，疊在畫面上方中央。
 
 use super::{Game, Tap, Taps};
+use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{AutoFocus, InputFocus};
 use bevy::prelude::*;
@@ -8,8 +9,8 @@ use bevy::text::{EditableText, FontSource, TextCursorStyle};
 use bevy::ui_widgets::TextInput;
 
 const INK: Color = Color::srgb(0.15, 0.19, 0.25);
-const PAPER: Color = Color::srgba(1.0, 1.0, 1.0, 0.94);
-const ACCENT: Color = Color::srgb(0.10, 0.37, 0.71);
+pub(super) const PAPER: Color = Color::srgba(1.0, 1.0, 1.0, 0.94);
+pub(super) const ACCENT: Color = Color::srgb(0.10, 0.37, 0.71);
 
 #[derive(Component)]
 pub(super) struct TextBox;
@@ -130,14 +131,22 @@ fn half_width(c: char) -> char {
     }
 }
 
-/// 按下的鍵交給積木；正在打字時不算。
-pub(super) fn keys(
-    pressed: Res<ButtonInput<KeyCode>>,
-    focus: Res<InputFocus>,
-    fields: Query<(), With<EditableText>>,
-    mut game: NonSendMut<Game>,
-) {
-    if focus.get().is_some_and(|e| fields.contains(e)) {
+/// 正在打字時，按鍵不給積木也不拿來走路。
+#[derive(SystemParam)]
+pub(super) struct Typing<'w, 's> {
+    focus: Res<'w, InputFocus>,
+    fields: Query<'w, 's, (), With<EditableText>>,
+}
+
+impl Typing<'_, '_> {
+    pub(super) fn now(&self) -> bool {
+        self.focus.get().is_some_and(|e| self.fields.contains(e))
+    }
+}
+
+/// 按下的鍵交給積木。
+pub(super) fn keys(pressed: Res<ButtonInput<KeyCode>>, typing: Typing, mut game: NonSendMut<Game>) {
+    if typing.now() {
         return;
     }
     for name in pressed.get_just_pressed().filter_map(|key| key_name(*key)) {

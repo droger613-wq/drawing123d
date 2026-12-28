@@ -5,7 +5,7 @@
 use super::interact_ui::Picked;
 use super::state::App;
 use crate::blocks::Prep;
-use crate::blocks::physics::{Frame, PlayPhysics};
+use crate::blocks::physics::{self, Frame, PlayPhysics};
 use crate::blocks::play::Play;
 use crate::interact::Preview;
 use crate::speaker::Speaker;
@@ -28,9 +28,9 @@ impl App {
             return self.play_run(&setup, None);
         }
         let (tx, done) = std::sync::mpsc::channel();
-        let (doc, physics) = (self.session.doc.clone(), setup["physics"].clone());
+        let (doc, asked) = (self.session.doc.clone(), setup["physics"].clone());
         let job = move || {
-            let _ = tx.send(PlayPhysics::new(&doc, &physics));
+            let _ = tx.send(physics::start(&doc, &asked));
         };
         self.blocks.prep = Some(Prep { rev: self.doc_rev, setup, done });
         #[cfg(not(target_arch = "wasm32"))]

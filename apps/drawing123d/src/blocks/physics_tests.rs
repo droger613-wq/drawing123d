@@ -1,8 +1,11 @@
 use super::*;
+use geom::anim::math;
+use geom::anim::{AnimScene, AnimTarget};
+use logic_run::{Event, Physics};
 use geom::interact::{Dof, InteractNode, Values, evaluate_with};
 use geom::{Geom, PrimKind, Transform};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const FRAME: f64 = 1.0 / 60.0;
 
@@ -30,7 +33,7 @@ impl World {
         node.dofs = [Dof::Free; 6];
         doc.set_interact_node(node).unwrap();
         let setup = json!({ "speeds": [ball], "touching": [[ball, ""], [ball, plate]], "moves": [ball] });
-        let physics = PlayPhysics::new(&doc, &setup).unwrap();
+        let physics = start(&doc, &setup).unwrap();
         let scene = doc.anim_scene();
         Self { doc, scene, physics, values: HashMap::new(), hidden: HashSet::new(), held: None, ball, plate }
     }

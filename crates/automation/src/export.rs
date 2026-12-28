@@ -350,7 +350,7 @@ impl Api {
         if a.style.is_some() && (!html || bevy) {
             return Err(ApiError::new(Code::Usage, "--style 只用於 HTML 匯出"));
         }
-        let (with_clips, content) = if bevy { bevy_content(a, doc)? } else { html_content(a, html, doc)? };
+        let (with_clips, content) = html_content(a, html, doc)?;
         let clip_ids: Vec<String> = if !with_clips {
             Vec::new()
         } else if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
@@ -358,7 +358,7 @@ impl Api {
         } else {
             a.clips.clone()
         };
-        let bevy = if bevy {
+        let mut bevy = if bevy {
             let source = doc.to_project_json().map_err(|e| ApiError::new(Code::Op, e))?;
             Some(BevyOpts { part: if a.model_only { BevyPart::Model } else { BevyPart::Project }, play: doc.play_data(content), source })
         } else {
@@ -409,7 +409,10 @@ impl Api {
             ApiError::new(code, e)
         })?;
         if plan.physics && let Some(interact) = &mut plan.interact {
-            crate::physics::viewer::attach_physics(doc, &mut self.kernel, interact)?;
+            match bevy.as_mut().and_then(|b| b.play.as_mut()) {
+                Some(play) => crate::physics::viewer::attach_play(doc, &mut self.kernel, interact, play)?,
+                None => crate::physics::viewer::attach_physics(doc, &mut self.kernel, interact)?,
+            }
         }
         let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
         let html_opts = html.then(|| HtmlOpts {
@@ -464,6 +467,7 @@ impl Api {
             let nodes = bevy.play.as_ref().map_or(0, |p| p.setup.nodes.len());
             obj.insert("interact_nodes".into(), json!(nodes));
             obj.insert("logic".into(), json!(bevy.play.as_ref().is_some_and(|p| p.logic.is_some())));
+            obj.insert("physics".into(), json!(bevy.play.as_ref().is_some_and(|p| p.physics.is_some())));
         } else if html && let Some(obj) = out.as_object_mut() {
             obj.insert("viewer".into(), json!(format!("three.js {}", geom::viewer_html::THREE_VERSION)));
             obj.insert("lang".into(), json!(if lang == ViewerLang::ZhTw { "zh-TW" } else { "en" }));
@@ -480,20 +484,11 @@ impl Api {
     }
 }
 
-/// Bevy 專案還放不了物理，其他和 HTML 相同。
-fn bevy_content(a: &ExportArgs, doc: &doc::Doc) -> Result<(bool, Interactive), ApiError> {
-    match a.include.as_deref() {
-        None | Some("all") => Ok((true, Interactive { nodes: true, logic: true, physics: false, camera: true })),
-        Some("physics") => Err(ApiError::new(Code::Usage, "Bevy 專案還不能放物理，可用：all、animation、interact、logic、camera")),
-        Some(_) => html_content(a, true, doc),
-    }
-}
-
-/// HTML 要不要放動畫段落，以及放哪些互動內容；其他格式只有動畫。
+/// HTML 與 Bevy 專案要不要放動畫段落，以及放哪些互動內容；其他格式只有動畫。
 fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result<(bool, Interactive), ApiError> {
     let only = Interactive::default();
     if a.include.is_some() && !html {
-        return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 匯出"));
+        return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 與 Bevy 匯出"));
     }
     match a.include.as_deref() {
         None | Some("all") => Ok((true, Interactive { nodes: html, logic: html, physics: html && doc.physics_moves(), camera: html })),
