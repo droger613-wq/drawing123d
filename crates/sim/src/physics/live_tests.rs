@@ -230,6 +230,7 @@ fn a_fast_shot_hits_a_thin_wall_even_at_point_blank() {
     for (gap, speed) in [(400.0, 50_000.0), (0.0, 1000.0)] {
         let wall = PhysBody::new(cube(10.0), translate(105.0 + gap, 0.0, 500.0), PhysBodyKind::Fixed);
         let mut l = live(vec![PhysBody { kind: PhysBodyKind::Fixed, ..dynamic_cube(translate(-900.0, 0.0, 500.0)) }, wall]);
+        l.advance(FRAME);
         let i = l.spawn(0, [950.0, 0.0, 0.0], None).unwrap();
         l.launch(i, [speed, 0.0, 0.0]).unwrap();
         assert!(run(&mut l, 0.3).contains(&(1, Touch::Body(2))), "距離 {gap} mm");
