@@ -323,7 +323,14 @@ const first = workspace(at(0, chain(
   block('d123_camera_first', 'f1', { OBJ: 's_me' }, { SPEED: n(1500, 'n1') }),
 )));
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first })) {
+const spawn = workspace(at(0, chain(
+  block('d123_on_hit', 'e1', { OBJ: 's_ball', OTHER: 's_wall', AGAIN: 'ignore' }),
+  block('d123_spawn', 'c1', { OBJ: 's_ball', AT: '@this' }, { DX: n(0, 'n1'), DY: n(0, 'n2'), DZ: n(50, 'n3') }),
+  block('d123_push', 'p1', { OBJ: '@new', DIR: 'z' }, { SPEED: n(500, 'n4') }),
+  block('d123_delete', 'd1', { OBJ: '@this' }),
+)));
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first, spawn })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
 

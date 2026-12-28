@@ -4034,5 +4034,164 @@
    }
   }
  ]
+},
+{
+ "name": "複製與刪除物件",
+ "setup": {
+  "code": [
+   "d123.on(\"start\", {\"block\":\"s\",\"again\":\"ignore\"}, function* (run) {",
+   "run.show(\"s_b\", false);",
+   "run.spawn(\"s_b\", \"s_gun\", 100, 0, \"5\");",
+   "run.push(\"@new\", \"x\", 300);",
+   "run.push(\"@this\", \"x\", 1);",
+   "});",
+   "d123.on(\"hit\", {\"block\":\"h\",\"object\":\"s_b\",\"other\":\"s_t\",\"again\":\"ignore\"}, function* (run) {",
+   "run.remove(\"@this\");",
+   "run.paint(\"@other\", \"#ff0000\");",
+   "});",
+   "d123.on(\"click\", {\"block\":\"c\",\"object\":\"s_b\",\"again\":\"ignore\"}, function* (run) {",
+   "run.spawn(\"s_b\", \"@this\", 0, 0, 0);",
+   "run.remove(\"s_b\");",
+   "run.remove(\"@new\");",
+   "});"
+  ],
+  "nodes": {},
+  "clips": {},
+  "physics": {
+   "speeds": [],
+   "touching": [],
+   "moves": []
+  }
+ },
+ "steps": [
+  {
+   "input": {},
+   "want": {
+    "objects": [
+     {
+      "do": "spawn",
+      "id": "@1",
+      "object": "s_b",
+      "at": "s_gun",
+      "offset": [
+       100,
+       0,
+       5
+      ]
+     }
+    ],
+    "show": [
+     [
+      "s_b",
+      false
+     ],
+     [
+      "@1",
+      true
+     ]
+    ],
+    "physics": [
+     {
+      "do": "push",
+      "object": "@1",
+      "by": [
+       300,
+       0,
+       0
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "dt": 0.1,
+    "events": [
+     {
+      "type": "hit",
+      "objects": [
+       "s_t"
+      ],
+      "others": [
+       "@1",
+       "s_b"
+      ]
+     }
+    ]
+   },
+   "want": {
+    "objects": [
+     {
+      "do": "delete",
+      "object": "@1"
+     }
+    ],
+    "show": [
+     [
+      "s_b",
+      false
+     ]
+    ],
+    "color": [
+     [
+      "s_t",
+      "#ff0000"
+     ]
+    ]
+   }
+  },
+  {
+   "input": {
+    "dt": 0.1,
+    "events": [
+     {
+      "type": "click",
+      "objects": [
+       "@7/0",
+       "@7",
+       "s_b"
+      ]
+     }
+    ]
+   },
+   "want": {
+    "objects": [
+     {
+      "do": "spawn",
+      "id": "@2",
+      "object": "s_b",
+      "at": "@7/0",
+      "offset": [
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "do": "delete",
+      "object": "s_b"
+     },
+     {
+      "do": "delete",
+      "object": "@2"
+     }
+    ],
+    "show": [
+     [
+      "s_b",
+      false
+     ]
+    ]
+   }
+  },
+  {
+   "input": {
+    "dt": 0.1
+   },
+   "want": {
+    "objects": []
+   }
+  }
+ ]
 }
 ]

@@ -13,6 +13,8 @@ export function createRuntime(setup) {
   const EPS = 1e-6;
   /// 函式裡再執行函式的層數上限。
   const MAX_CALLS = 100;
+  /// 同時最多幾個複製品；再多就拿掉最舊的。
+  const MAX_COPIES = 200;
   /// 清單最多幾項、文字最多幾個字，一直加長的程式才不會把記憶體用完。
   const MAX_ITEMS = 100000;
   const MAX_TEXT = 1000000;
@@ -40,6 +42,11 @@ export function createRuntime(setup) {
   let commands = [];
   /// 這一幀要畫面移動鏡頭的事。
   let views = [];
+  /// 這一幀要畫面複製或刪除的物件。
+  let spawns = [];
+  /// 還在的複製品，舊的在前。
+  const copies = [];
+  let made = 0;
   /// 外面量到的速度（物件 → [x, y, z]）與碰在一起的一對；第二項空白是地面。
   /// 畫面搖桿：往右、往上，與照鏡頭換成的 X、Y，都是 -1 到 1。
   let stick = { right: 0, up: 0, x: 0, y: 0 };
@@ -252,6 +259,23 @@ export function createRuntime(setup) {
     yield* until(run, run.clock + s);
   }
 
+  /// 拿掉一個複製品，或這個物件和它全部的複製品。
+  function remove(name) {
+    // 複製品裡的某一塊代表整個複製品
+    const what = name.startsWith('@') ? name.split('/')[0] : name;
+    const mine = (id) => id === what || id.startsWith(`${what}/`);
+    for (let i = copies.length - 1; i >= 0; i--) {
+      const { id, object } = copies[i];
+      if (id !== what && object !== what) continue;
+      copies.splice(i, 1);
+      for (const map of [look.show, look.color, look.drag, drives]) {
+        for (const key of [...map.keys()]) if (key === id || key.startsWith(`${id}/`)) map.delete(key);
+      }
+    }
+    for (const key of [...drives.keys()]) if (mine(key)) drives.delete(key);
+    spawns.push({ do: 'delete', object: what });
+  }
+
   function newRun(clock) {
     /// 執行中的函式各自的參數，最裡面的在最後。
     const calls = [];
@@ -261,8 +285,30 @@ export function createRuntime(setup) {
       if (calls.at(-1)?.has(id)) calls.at(-1).set(id, v);
       else vars[id] = v;
     };
+    /// 「剛產生的／觸發的／另一個」換成真正的編號；這一串裡沒有的是 null，指令略過。
+    const target = (name) => (name === '@new' ? run.newest : name === '@this' ? run.me : name === '@other' ? run.other : name);
+    const at = (name, act) => {
+      const id = target(name);
+      if (id) act(id);
+    };
     const run = {
       clock,
+      newest: null,
+      me: null,
+      other: null,
+      spawn(object, where, x, y, z) {
+        const near = target(where);
+        if (!near) return;
+        const id = `@${++made}`;
+        const offset = [number(x, 0), number(y, 0), number(z, 0)];
+        spawns.push({ do: 'spawn', id, object, at: near, offset });
+        copies.push({ id, object });
+        // 原本的物件藏著也看得到；之後再藏它，複製品一起藏
+        put(look.show, id, true);
+        run.newest = id;
+        if (copies.length > MAX_COPIES) remove(copies[0].id);
+      },
+      remove: (name) => at(name, remove),
       block: '',
       step(id) {
         run.block = id;
@@ -320,9 +366,9 @@ export function createRuntime(setup) {
         playTo(run.clock);
         clip.playing = false;
       },
-      show: (id, on) => put(look.show, id, on),
-      setColor: (id, color) => put(look.color, id, color),
-      paint: (id, v) => put(look.color, id, hex(v)),
+      show: (name, on) => at(name, (id) => put(look.show, id, on)),
+      setColor: (name, color) => at(name, (id) => put(look.color, id, color)),
+      paint: (name, v) => at(name, (id) => put(look.color, id, hex(v))),
       setDrag: (id, on) => put(look.drag, id, on),
       showText(v) {
         text = shown(v);
@@ -455,17 +501,17 @@ export function createRuntime(setup) {
       },
       physics: (on) => order({ do: 'run', on }),
       /// 加上一個速度（mm/s），和物件多重無關。
-      push(object, direction, speed) {
+      push(name, direction, speed) {
         const [axis, sign] = DIRECTIONS[direction];
         const by = [0, 0, 0];
         by[axis] = sign * number(speed, 0);
-        order({ do: 'push', object, by });
+        at(name, (object) => order({ do: 'push', object, by }));
       },
-      setVelocity: (object, axis, v) => order({ do: 'velocity', object, axis: DIRECTIONS[axis][0], value: number(v, 0) }),
+      setVelocity: (name, axis, v) => at(name, (object) => order({ do: 'velocity', object, axis: DIRECTIONS[axis][0], value: number(v, 0) })),
       /// 100 是地球的重力，往下。
       setGravity: (percent) => order({ do: 'gravity', percent: number(percent, 100) }),
-      setBody: (object, moves) => order({ do: 'body', object, moves }),
-      putBack: (object) => order({ do: 'back', object }),
+      setBody: (name, moves) => at(name, (object) => order({ do: 'body', object, moves })),
+      putBack: (name) => at(name, (object) => order({ do: 'back', object })),
       speed(object, axis) {
         const v = sensed.speeds[object] ?? [0, 0, 0];
         return axis === 'all' ? Math.hypot(...v) : v[DIRECTIONS[axis][0]];
@@ -487,7 +533,8 @@ export function createRuntime(setup) {
     }
   }
 
-  function trigger(h, clock) {
+  /// `who` 是觸發的物件與碰到的另一個。
+  function trigger(h, clock, who) {
     if (h.task && !h.task.done) {
       if (h.options.again !== 'restart') return;
       h.task.done = true;
@@ -495,13 +542,18 @@ export function createRuntime(setup) {
     }
     steps.add(h.options.block);
     const run = newRun(clock);
+    run.me = who?.me ?? null;
+    run.other = who?.other ?? null;
     h.task = { run, body: h.body(run), done: false };
     tasks.push(h.task);
     resume(h.task);
   }
 
   function emit(kind, match) {
-    for (const h of handlers) if (h.kind === kind && match(h.options)) trigger(h, now);
+    for (const h of handlers) {
+      const who = h.kind === kind && match(h.options);
+      if (who) trigger(h, now, who);
+    }
   }
 
   function hostEvent(e) {
@@ -513,9 +565,12 @@ export function createRuntime(setup) {
     else if (e.type === 'key') emit('key', (o) => o.key === e.key);
     else if (e.type === 'hit') {
       const { objects: a, others: b } = e;
-      emit('hit', (o) => (has(a, o.object) && has(b, o.other)) || (has(b, o.object) && has(a, o.other)));
+      emit('hit', (o) => {
+        if (has(a, o.object) && has(b, o.other)) return { me: a[0], other: b[0] };
+        return has(b, o.object) && has(a, o.other) && { me: b[0], other: a[0] };
+      });
     }
-    else emit(e.type, (o) => has(e.objects, o.object));
+    else emit(e.type, (o) => has(e.objects, o.object) && { me: e.objects[0] });
   }
 
   function timers() {
@@ -568,6 +623,7 @@ export function createRuntime(setup) {
     errors = [];
     commands = [];
     views = [];
+    spawns = [];
     sensed = input.physics ?? sensed;
     stick = input.stick ?? stick;
     steps.clear();
@@ -602,6 +658,7 @@ export function createRuntime(setup) {
       ask: questions[0] ? { id: questions[0].id, text: questions[0].text, number: questions[0].number } : null,
       physics: commands,
       camera: views,
+      objects: spawns,
       steps: [...steps],
       active: tasks.map((t) => t.run.block),
       errors,

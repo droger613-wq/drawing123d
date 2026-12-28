@@ -103,8 +103,11 @@ impl App {
         let fault = out.errors.first().cloned();
         let commands = out.physics.clone();
         let views = out.camera.clone();
+        let objects = out.objects.clone();
         play.update(out, now);
+        self.play_spawns(&objects);
         self.play_physics(dt, &commands);
+        self.play_copies_moved();
         self.interact_refresh();
         self.shots_orders(&views, dt);
         if let Some(f) = fault {
@@ -149,6 +152,9 @@ impl App {
     /// 試玩中點到的物件在積木裡的寫法，以及現在能不能拖。
     fn play_objects(&mut self, p: &Picked) -> (Vec<String>, bool) {
         let scene = self.interact_scene();
+        if let Some(c) = self.interact.play().and_then(|play| play.copies.get(p.leaf.leaf_id())) {
+            return (c.names.clone(), false);
+        }
         let node = draggable_node(&scene, &self.session.doc.interact, &p.leaf);
         let objects = chain(&scene, &p.leaf, node.map(|n| &n.target));
         let movable = node.is_some() && self.interact.play().is_some_and(|play| play.draggable(&objects));

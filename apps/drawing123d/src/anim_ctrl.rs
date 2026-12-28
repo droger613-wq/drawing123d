@@ -24,6 +24,7 @@ use geom::anim::record::StepHint;
 use geom::anim::timing::clip_duration;
 use geom::anim::{ActionKind, AnimAction, AnimClip, AnimDiag, AnimScene, AnimTarget};
 use geom::viewer_html::{ViewerLang, ViewerStyle};
+use glam::DMat4;
 use session::Command;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -84,6 +85,15 @@ pub(crate) struct PlayLook {
     pub(crate) hidden: HashSet<String>,
     /// `#rrggbb`；換色時不套材質。
     pub(crate) color: HashMap<String, String>,
+    pub(crate) copies: Vec<CopyLook>,
+}
+
+/// 畫面上多出來的一塊：照 `source` 的樣子畫在 `world`。
+#[derive(Clone)]
+pub(crate) struct CopyLook {
+    pub(crate) id: String,
+    pub(crate) source: String,
+    pub(crate) world: DMat4,
 }
 
 impl PoseCache {
@@ -283,6 +293,8 @@ pub(crate) fn display_solids<'a>(
     match anim.active_pose() {
         Some(p) => {
             let mut out = doc.flatten_posed(false, &p.scene, &p.poses);
+            let copies: Vec<_> = p.look.copies.iter().filter_map(|c| copy_of(&out, c)).collect();
+            out.extend(copies);
             out.retain(|f| !p.look.hidden.contains(f.id));
             for f in &mut out {
                 if let Some(c) = p.look.color.get(f.id) {
@@ -294,6 +306,11 @@ pub(crate) fn display_solids<'a>(
         }
         None => doc.flatten_display_at(false, explode),
     }
+}
+
+fn copy_of<'a>(all: &[FlatSolid<'a>], c: &'a CopyLook) -> Option<FlatSolid<'a>> {
+    let source = all.iter().find(|f| f.id == c.source)?;
+    Some(FlatSolid { id: &c.id, top_id: &c.id, instance_id: None, hidden: false, world: c.world, ..source.clone() })
 }
 
 /// 顯示用的草圖攤平：預覽中套動畫姿態，否則照爆炸百分比。

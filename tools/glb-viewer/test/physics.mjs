@@ -270,4 +270,17 @@ function world(auto = false) {
   near(m[14], 0, 0.5, '掉到地面，沒有黏在牆上');
   near(m[10], 1, 1e-4, '站直');
 }
+// 複製品照原物件掉落、碰撞，位置可以重用
+{
+  const live = new Live(RAPIER, data([body('dynamic', at(0, 0, 0))]));
+  const i = live.spawn(0, [300, 0, 200], null);
+  assert.equal(i, 1);
+  near(live.pose(1)[12], 300, 0.1, '放在偏移的位置');
+  assert.ok(run(live, 1.5).some(([a, b]) => a === 1 && b === GROUND), '掉到地面');
+  near(live.pose(1)[14], 0, 0.5, '停在地面');
+  live.setPresent(1, false);
+  assert.equal(live.spawn(0, [0, 0, 400], 1), 1);
+  assert.equal(live.bodies.length, 2);
+  near(live.pose(1)[14], 400, 0.1, '重用時放到新位置');
+}
 console.log('匯出檔的即時物理：全部通過');

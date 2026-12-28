@@ -31,6 +31,10 @@ struct Body {
     driven: M4,
     carry: Option<Carry>,
     hidden: bool,
+    /// 複製品記著照哪一塊做的。
+    copy: Option<AnimTarget>,
+    /// 刪掉的複製品，位置留給下一個同款的用。
+    free: bool,
 }
 
 /// 正被帶著走。
@@ -82,11 +86,50 @@ impl PlayPhysics {
                 let rest = scene.rest_world(&target).unwrap_or(start);
                 let shear = math::inverse(&start).map_or(math::IDENTITY, |inv| math::mul(&inv, &rest));
                 let names = super::play::chain(scene, &target, None);
-                Body { target, names, rest, shear, driven: rest, carry: None, hidden: false }
+                Body { target, names, rest, shear, driven: rest, carry: None, hidden: false, copy: None, free: false }
             })
             .collect();
         let touching = serde_json::from_value(setup["touching"].clone()).unwrap_or_default();
         Ok(Self { live, bodies, running: false, speeds: list("speeds"), touching })
+    }
+
+    /// 照 `source` 再放一個，位置是它一開始的位置加上 `delta`（mm）。
+    pub(crate) fn spawn(&mut self, id: &str, source: &AnimTarget, names: Vec<String>, delta: [f64; 3]) {
+        let Some(from) = self.bodies.iter().position(|b| b.copy.is_none() && b.target == *source) else { return };
+        let slot = self.bodies.iter().position(|b| b.free && b.copy.as_ref() == Some(source));
+        // 形狀原本就建得起來，複製不會失敗
+        let Ok(i) = self.live.spawn(from, delta, slot) else { return };
+        let mut rest = self.bodies[from].rest;
+        (0..3).for_each(|k| rest[12 + k] += delta[k]);
+        let body = Body {
+            target: AnimTarget::node(id),
+            names,
+            rest,
+            shear: self.bodies[from].shear,
+            driven: rest,
+            carry: None,
+            hidden: false,
+            copy: Some(source.clone()),
+            free: false,
+        };
+        match self.bodies.get_mut(i) {
+            Some(b) => *b = body,
+            None => self.bodies.push(body),
+        }
+    }
+
+    pub(crate) fn remove(&mut self, id: &str) {
+        let mine = |b: &Body| b.copy.is_some() && !b.free && b.target.leaf_id() == id;
+        let Some(i) = self.bodies.iter().position(mine) else { return };
+        self.live.set_present(i, false);
+        self.bodies[i].free = true;
+        self.bodies[i].names.clear();
+    }
+
+    /// 複製品現在的位置。
+    pub(crate) fn copy_world(&self, id: &str) -> Option<M4> {
+        let mine = |b: &Body| b.copy.is_some() && !b.free && b.target.leaf_id() == id;
+        self.bodies.iter().position(mine).map(|i| self.world(i))
     }
 
     /// 物理目前的位置。
@@ -104,6 +147,9 @@ impl PlayPhysics {
             self.command(c);
         }
         for (i, old) in before.iter().enumerate() {
+            if self.bodies[i].free {
+                continue;
+            }
             let hidden = frame.hidden.contains(self.bodies[i].target.leaf_id());
             if self.bodies[i].hidden != hidden {
                 self.bodies[i].hidden = hidden;

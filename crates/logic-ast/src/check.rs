@@ -1,6 +1,6 @@
 //! 檢查積木：缺少的輸入、已刪除的物件、不會執行的積木。
 
-use crate::catalog::{BlockDef, FieldKind, InputKind, Shape, inputs_of, is_loop};
+use crate::catalog::{BlockDef, FieldKind, InputKind, REFS, Shape, inputs_of, is_loop};
 use crate::edit::fits;
 use crate::foreign::is_placeholder;
 use crate::functions::{Function, is_call, same_name};
@@ -202,6 +202,7 @@ impl Checker<'_> {
                 FieldKind::Text => None,
                 FieldKind::Color(_) => (!is_color(text)).then_some(IssueKind::BadValue),
                 FieldKind::Object => (!self.refs.objects.contains(text)).then_some(IssueKind::Missing),
+                FieldKind::Target => (!REFS.contains(&text) && !self.refs.objects.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Clip => (!self.refs.clips.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Shot => (!self.refs.shots.contains(text)).then_some(IssueKind::Missing),
                 FieldKind::Path => (!self.refs.paths.contains(text)).then_some(IssueKind::Missing),

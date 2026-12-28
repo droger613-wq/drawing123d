@@ -11,7 +11,7 @@ const CLICK_PX = 5;
 const HOVER_MAX_TRIANGLES = 400000;
 
 /// glTF（公尺、Y 朝上）→ 模型（mm、Z 朝上）。
-const toModel = (v, k) => [v.x * k, -v.z * k, v.y * k];
+export const toModel = (v, k) => [v.x * k, -v.z * k, v.y * k];
 
 /// 模型的局部矩陣 → glTF 的局部矩陣，同 geom::glb 的 to_gltf_matrix。
 export function toGltf(m) {

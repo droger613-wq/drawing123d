@@ -2,9 +2,10 @@
 //!
 //! 只在記憶體裡，停止就丟掉；文件不變。引擎與事件的接法見 `app/blocks_play.rs`。
 
+use super::copies::Copies;
 use super::pad::Pad;
 use super::physics::PlayPhysics;
-use crate::anim_ctrl::PlayLook;
+use crate::anim_ctrl::{CopyLook, PlayLook};
 use doc::logic_object;
 use geom::anim::{AnimScene, AnimTarget};
 use logic_run::{Event, Output, Runner};
@@ -31,6 +32,7 @@ pub(crate) struct Play {
     /// 正在回答的問題與打到一半的字。
     pub(crate) answer: Option<(u64, String)>,
     pub(crate) pad: Pad,
+    pub(crate) copies: Copies,
     clickable: HashSet<String>,
     lit: HashMap<String, f64>,
     last: Option<f64>,
@@ -49,6 +51,7 @@ impl Play {
             physics: None,
             answer: None,
             pad: Pad::new(setup),
+            copies: Copies::default(),
             clickable,
             lit: HashMap::new(),
             last: None,
@@ -68,13 +71,24 @@ impl Play {
         for id in out.steps.iter().chain(&out.active) {
             self.lit.insert(id.clone(), now + LIT_SECS);
         }
-        if out.show != self.out.show || out.color != self.out.color {
-            self.look = Rc::new(PlayLook {
-                hidden: resolve(&self.scene, &out.show).into_iter().filter(|(_, on)| !on).map(|(id, _)| id).collect(),
-                color: resolve(&self.scene, &out.color),
-            });
-        }
+        let changed = out.show != self.out.show || out.color != self.out.color;
         self.out = out;
+        if changed {
+            self.relook();
+        }
+    }
+
+    /// 照目前的顯示、顏色與複製品重算物件的樣子。
+    pub(crate) fn relook(&mut self) {
+        let shown = resolve(&self.scene, &self.out.show, &self.copies);
+        let mut hidden: HashSet<String> = shown.into_iter().filter(|(_, on)| !on).map(|(id, _)| id).collect();
+        hidden.extend(self.copies.gone.iter().cloned());
+        let look = |c: &super::copies::CopyPart| CopyLook { id: c.id.clone(), source: c.source.leaf_id().to_owned(), world: c.world };
+        self.look = Rc::new(PlayLook {
+            hidden,
+            color: resolve(&self.scene, &self.out.color, &self.copies),
+            copies: self.copies.list.iter().map(look).collect(),
+        });
     }
 
     /// 正在執行、要亮起來的積木。
@@ -107,9 +121,12 @@ pub(crate) fn chain(scene: &AnimScene, leaf: &AnimTarget, carried_by: Option<&An
 }
 
 /// 群組的設定套到裡面每個物件；清單照設定的先後，後面的蓋過前面的。
-fn resolve<T: Clone>(scene: &AnimScene, list: &[(String, T)]) -> HashMap<String, T> {
+fn resolve<T: Clone>(scene: &AnimScene, list: &[(String, T)], copies: &Copies) -> HashMap<String, T> {
     let mut out = HashMap::new();
     for (id, value) in list {
+        for c in copies.list.iter().filter(|c| c.names.contains(id)) {
+            out.insert(c.id.clone(), value.clone());
+        }
         let Some(group) = scene.nodes.keys().find(|t| logic_object(t) == *id) else { continue };
         for t in scene.nodes.keys().filter(|t| scene.is_ancestor_or_self(group, t)) {
             out.insert(t.leaf_id().to_owned(), value.clone());

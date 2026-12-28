@@ -218,6 +218,59 @@ impl Live {
         Ok(())
     }
 
+    /// 照 `src` 現在的角色與形狀再放一個，位置是它一開始的位置加上 `offset`（mm）。
+    /// `slot` 是之前拿掉的同款物件，拿來重用。回傳編號。
+    pub fn spawn(&mut self, src: usize, offset: [f64; 3], slot: Option<usize>) -> Result<usize, String> {
+        let mut body = self.bodies[src].clone();
+        body.kind = self.first_kinds[src];
+        (0..3).for_each(|k| body.world[12 + k] += offset[k]);
+        let i = match slot {
+            Some(i) => {
+                self.first_kinds[i] = body.kind;
+                self.bodies[i] = body;
+                i
+            }
+            None => self.add(body, src)?,
+        };
+        let shape = self.scene.world.collider_set[self.scene.colliders[src]].shared_shape().clone();
+        let density = body_density(i, &self.bodies[i], self.scene.scales[i])?;
+        let world = &mut self.scene.world;
+        let collider = &mut world.collider_set[self.scene.colliders[i]];
+        collider.set_shape(shape);
+        if matches!(self.bodies[i].kind, PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit) {
+            match &self.scene.wheels[i] {
+                Some(fit) => fit.weigh(collider, density),
+                None => collider.set_density(density),
+            }
+            world.rb_set[self.scene.handles[i]].recompute_mass_properties_from_colliders(&world.collider_set);
+        }
+        self.put_back(i);
+        self.set_present(i, true);
+        Ok(i)
+    }
+
+    fn add(&mut self, body: PhysBody, src: usize) -> Result<usize, String> {
+        let i = self.bodies.len();
+        let (handle, collider, scale) = self.scene.world.add_body(i, &body)?;
+        let kinds = ActiveCollisionTypes::default()
+            | ActiveCollisionTypes::KINEMATIC_FIXED
+            | ActiveCollisionTypes::KINEMATIC_KINEMATIC;
+        self.scene.world.collider_set[collider].set_active_collision_types(kinds);
+        self.scene.handles.push(handle);
+        self.scene.colliders.push(collider);
+        self.scene.scales.push(scale);
+        self.scene.bounce_dirs.push(self.scene.bounce_dirs[src]);
+        self.scene.wheels.push(self.scene.wheels[src].clone());
+        self.scene.awake.push(false);
+        self.scene.ground_contact.push(false);
+        self.index.insert(collider, i);
+        self.targets.push(None);
+        self.placed.push(self.step + 1);
+        self.first_kinds.push(body.kind);
+        self.bodies.push(body);
+        Ok(i)
+    }
+
     /// 用來走路：永遠站直，也不會被牆或地面的摩擦力黏住。
     pub fn walk(&mut self, i: usize) {
         let handle = self.scene.colliders[i];

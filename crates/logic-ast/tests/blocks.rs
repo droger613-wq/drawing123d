@@ -223,7 +223,7 @@ fn the_catalog_has_the_planned_blocks() {
     let count = |c| catalog().iter().filter(|d| d.category == c).count();
     assert_eq!(
         [Category::Event, Category::Action, Category::Time, Category::Logic].map(count),
-        [9, 9, 2, 13]
+        [9, 11, 2, 13]
     );
     assert_eq!([Category::Value, Category::Physics, Category::Function].map(count), [20, 12, 5]);
     assert_eq!([Category::Text, Category::List, Category::Color].map(count), [18, 17, 5]);

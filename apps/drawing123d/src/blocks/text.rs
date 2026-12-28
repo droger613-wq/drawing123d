@@ -4,7 +4,7 @@ use crate::interact::target_name;
 use doc::{Doc, logic_axes, logic_object};
 use geom::anim::{AnimScene, AnimTarget};
 use i18n::I18n;
-use logic_ast::{Block, FieldDef, FieldKind, InputDef, Names, References, Workspace, inputs_of, option_key};
+use logic_ast::{Block, FieldDef, FieldKind, InputDef, Names, References, Workspace, inputs_of, option_key, REFS};
 use std::collections::BTreeMap;
 
 pub(crate) struct NodeInfo {
@@ -154,6 +154,7 @@ impl Words<'_> {
         };
         match &f.kind {
             FieldKind::Object => named(self.look.objects.get(value).cloned()),
+            FieldKind::Target => named(self.reference(value).or_else(|| self.look.objects.get(value).cloned())),
             FieldKind::Node | FieldKind::Path => named(self.look.node(value).map(|n| n.name.clone())),
             FieldKind::Clip => named(self.look.clips.iter().find(|c| c.0 == value).map(|c| c.1.clone())),
             FieldKind::Shot => named(self.look.shots.iter().find(|s| s.0 == value).map(|s| s.1.clone())),
@@ -198,10 +199,22 @@ impl Words<'_> {
                 let list = options.iter().filter(|(_, v)| open(v));
                 return list.map(|(label, v)| (v.clone(), self.option(b, f, label, v))).collect();
             }
+            FieldKind::Target => self.look.objects.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             FieldKind::Text | FieldKind::Number { .. } | FieldKind::Color(_) => Vec::new(),
         };
         out.sort_by(|a, b| (&a.1, &a.0).cmp(&(&b.1, &b.0)));
+        // 「剛產生的」這些排在最前面
+        if f.kind == FieldKind::Target {
+            let refs = REFS.iter().filter_map(|r| Some(((*r).to_owned(), self.reference(r)?)));
+            out.splice(0..0, refs);
+        }
         out
+    }
+
+    /// 執行中才知道是哪一個的選項。
+    fn reference(&self, value: &str) -> Option<String> {
+        let name = value.strip_prefix('@').filter(|_| REFS.contains(&value))?;
+        Some(self.i18n.t(&format!("panel.blocks.ref.{name}")).to_owned())
     }
 
     fn nodes(&self, wanted: impl Fn(&NodeInfo) -> bool) -> Vec<(String, String)> {

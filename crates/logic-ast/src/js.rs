@@ -126,6 +126,8 @@ fn call(b: &Block) -> String {
         "d123_paint" => format!("run.paint({}, {})", f("OBJ"), data::color(b, "COLOR")),
         "d123_set_drag" => format!("run.setDrag({}, {})", f("OBJ"), !on("DRAG", "off")),
         "d123_show_text" => format!("run.showText({})", value(b, "TEXT", "\"\"").0),
+        "d123_spawn" => format!("run.spawn({}, {}, {}, {}, {})", f("OBJ"), f("AT"), v("DX"), v("DY"), v("DZ")),
+        "d123_delete" => format!("run.remove({})", f("OBJ")),
         "d123_go_home" => "yield* run.goHome()".into(),
         "d123_camera_to" => format!("yield* run.cameraTo({}, {})", f("SHOT"), v("SECS")),
         "d123_camera_look" => format!("yield* run.cameraLook({}, {})", f("OBJ"), v("SECS")),

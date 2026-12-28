@@ -46,9 +46,14 @@ pub enum InputKind {
     Statement,
 }
 
+/// 執行中才知道是哪一個：剛複製出來的、觸發事件的、碰到的另一個。
+pub const REFS: [&str; 3] = ["@new", "@this", "@other"];
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldKind {
     Object,
+    /// 物件，也可以指程式執行中的某一個，見 [`REFS`]。
+    Target,
     /// 任何節點。
     Node,
     /// 沿路徑移動的節點。
@@ -246,6 +251,7 @@ fn read(v: &Value) -> BlockDef {
 fn field_kind(a: &Value) -> FieldKind {
     match (a["type"].as_str(), a["d123"].as_str()) {
         (_, Some("object")) => FieldKind::Object,
+        (_, Some("target")) => FieldKind::Target,
         (_, Some("node")) => FieldKind::Node,
         (_, Some("path")) => FieldKind::Path,
         (_, Some("clip")) => FieldKind::Clip,

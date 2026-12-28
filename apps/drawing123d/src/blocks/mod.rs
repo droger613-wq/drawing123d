@@ -4,6 +4,7 @@
 //! 佔一筆復原，和主程式共用。拖曳中與打字中都不改文件。
 
 mod canvas;
+pub(crate) mod copies;
 mod edit;
 mod exchange;
 mod functions;

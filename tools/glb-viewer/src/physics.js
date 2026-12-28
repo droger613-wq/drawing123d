@@ -76,7 +76,8 @@ function between(a, b, u) {
 export class Live {
   constructor(R, data) {
     this.R = R;
-    this.data = data;
+    // 複製品會加在後面，不能改到原本的清單
+    this.data = { ...data, bodies: data.bodies.slice() };
     this.world = new R.World(xyz([0, 0, 0]));
     this.world.timestep = data.dt;
     this.setGravity(data.gravity);
@@ -477,6 +478,25 @@ export class Live {
     return b.solid;
   }
 
+  /// 照 `src` 現在的角色與形狀再放一個，位置是它一開始的位置加上 `offset`（mm）。
+  /// `slot` 是之前拿掉的位置，拿來重用。回傳編號。
+  spawn(src, offset, slot) {
+    const from = this.data.bodies[src];
+    const kind = this.bodies[src].first;
+    const start = from.start.map((v, k) => (k >= 12 && k < 15 ? v + offset[k - 12] : v));
+    const def = { ...from, kind, start, still: kind !== 'fixed' && from.solid != null ? null : from.still };
+    const i = slot ?? this.bodies.length;
+    if (slot != null) {
+      this.index.delete(this.bodies[i].collider.handle);
+      this.world.removeRigidBody(this.bodies[i].rb);
+    }
+    this.data.bodies[i] = def;
+    this.bodies[i] = this.addBody(def, i);
+    this.bodies[i].placed = this.steps + 1;
+    this.forget(i);
+    return i;
+  }
+
   /// 用來走路：永遠站直，也不會被牆或地面的摩擦力黏住。
   walk(i) {
     const { rb, collider } = this.bodies[i];
@@ -549,6 +569,36 @@ export class PhysicsPlayer {
       const back = inverse(this.live.pose(i));
       return { object, rest, shear: back ? mul(back, rest) : IDENTITY, driven: rest, carry: null, hidden: false };
     });
+    this.chains.length = this.ids.length = this.bodies.length;
+  }
+
+  /// 照 `source` 物件再放一個，物件編號 `object`、在積木裡叫 `ids`。
+  spawn(source, object, ids, offset) {
+    const from = this.bodies.findIndex((b) => b.source === undefined && b.object === source);
+    if (from < 0) return;
+    const free = this.bodies.findIndex((b) => b.free && b.source === source);
+    const i = this.live.spawn(from, offset, free < 0 ? null : free);
+    const { rest, shear } = this.bodies[from];
+    const at = rest.map((v, k) => (k >= 12 && k < 15 ? v + offset[k - 12] : v));
+    this.bodies[i] = { object, source, rest: at, shear, driven: at, carry: null, hidden: false, free: false };
+    this.chains[i] = [object];
+    this.ids[i] = ids;
+  }
+
+  remove(object) {
+    const i = this.bodies.findIndex((b) => !b.free && b.source !== undefined && b.object === object);
+    if (i < 0) return;
+    this.live.setPresent(i, false);
+    this.bodies[i].free = true;
+    this.ids[i] = [];
+  }
+
+  /// 複製品從原物件一開始的位置移到現在位置的矩陣；沒有物理身體是 null。
+  moveOf(object) {
+    const i = this.bodies.findIndex((b) => !b.free && b.source !== undefined && b.object === object);
+    if (i < 0) return null;
+    const source = this.bodies.find((b) => b.source === undefined && b.object === this.bodies[i].source);
+    return mul(this.world(i), inverse(source.rest));
   }
 
   world(i) {
@@ -559,9 +609,10 @@ export class PhysicsPlayer {
   /// `worldOf` 給還沒算物理的位置；`held` 是手抓著的節點的物件；`hidden` 問物件是不是藏起來。
   step(commands, { dt, worldOf, held, hidden }) {
     const before = this.bodies.map((b) => b.driven);
-    for (const b of this.bodies) b.driven = worldOf(b.object);
+    for (const b of this.bodies) b.driven = b.source === undefined ? worldOf(b.object) : b.rest;
     for (const c of commands) this.command(c);
     this.bodies.forEach((b, i) => {
+      if (b.free) return;
       const gone = hidden(b.object);
       if (b.hidden !== gone) {
         b.hidden = gone;
@@ -652,6 +703,7 @@ export class PhysicsPlayer {
   moved() {
     const out = new Map();
     this.bodies.forEach((b, i) => {
+      if (b.source !== undefined) return;
       const world = this.world(i);
       // 單精度，差千分之一 mm 以內當作沒動
       if (farthest(world, b.driven) >= 1e-3) out.set(b.object, world);
