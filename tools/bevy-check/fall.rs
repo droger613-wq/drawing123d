@@ -26,7 +26,6 @@ struct Script {
     fingers: Vec<(u64, TouchPhase, Vec2)>,
     me: Vec3,
     look: Vec3,
-    meshes: usize,
 }
 
 impl Script {
