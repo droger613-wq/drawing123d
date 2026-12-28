@@ -1,7 +1,6 @@
 """用指令列版做檢查用的專案。參數是 <drawing123d-cli> <輸出.d123>。"""
 import itertools
 import json
-import re
 import subprocess
 import sys
 
@@ -12,7 +11,7 @@ def run(*args):
     done = subprocess.run([cli, "--json", *args], capture_output=True, text=True)
     if done.returncode:
         sys.exit(done.stderr or done.stdout)
-    return json.loads(done.stdout)
+    return json.loads(done.stdout)["data"]
 
 
 def ops(name, items):
@@ -68,6 +67,4 @@ def blocks(name, *stacks):
 
 def solids():
     """照建立順序的物件編號。"""
-    text = json.dumps(run("info", out))
-    found = sorted({int(n) for n in re.findall(r'"s_(\d+)"', text)})
-    return [f"s_{n}" for n in found]
+    return [o["id"] for o in run("info", out)["objects"]]
