@@ -390,7 +390,17 @@ function main() {
   function makePad(want) {
     const stick = want?.stick ? new Stick(canvasHost) : null;
     const buttons = new Buttons(canvasHost, want?.buttons ?? [], (name) => state.logic.press(name));
+    const cross = want?.aim ? document.createElement('div') : null;
+    if (cross) {
+      cross.id = 'd123-aim';
+      cross.hidden = true;
+      canvasHost.append(cross);
+    }
     return {
+      /// 第一人稱時正中央的準星
+      aim: (on) => {
+        if (cross) cross.hidden = !on;
+      },
       show: (on) => {
         stick?.show(on);
         buttons.show(on);

@@ -61,6 +61,7 @@ export class LogicPlayer {
   stop() {
     this.runtime = null;
     this.pad.show(false);
+    this.pad.aim(false);
     this.camera.reset();
     this.drag.linkage.fixed.clear();
     this.copies.clear();
@@ -118,6 +119,7 @@ export class LogicPlayer {
     drag.apply();
     this.copies.sync();
     this.camera.run(out.camera, dt, this.scene());
+    this.pad.aim(!!this.camera.me());
     this.onText(out.text);
     this.onAsk(out.ask);
     if (out.errors.length) this.onError(out.errors[0].message);

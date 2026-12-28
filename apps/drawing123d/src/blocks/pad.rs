@@ -176,6 +176,8 @@ fn is_pointer(e: &Event) -> bool {
 pub(crate) struct Pad {
     pub(crate) stick: bool,
     pub(crate) buttons: Vec<String>,
+    /// 第一人稱時正中央要不要準星。
+    pub(crate) aim: bool,
     /// 搖桿的中心；畫出來之後才知道。
     pub(crate) center: Pos2,
     /// 推了多少：往右、往下（畫面座標），長度不超過 1。
@@ -189,7 +191,8 @@ impl Pad {
     pub(crate) fn new(setup: &Value) -> Self {
         let pad = &setup["pad"];
         let names = pad["buttons"].as_array().into_iter().flatten().filter_map(Value::as_str);
-        Self { stick: pad["stick"] == Value::Bool(true), buttons: names.map(str::to_owned).collect(), ..Self::default() }
+        let on = |key: &str| pad[key] == Value::Bool(true);
+        Self { stick: on("stick"), aim: on("aim"), buttons: names.map(str::to_owned).collect(), ..Self::default() }
     }
 
     /// 剛按下按鈕時回傳它的字。
