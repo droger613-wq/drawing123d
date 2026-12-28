@@ -14,7 +14,7 @@ impl App {
         }
         let shapes = self.play_shapes();
         let Some(mut play) = self.interact.preview.as_mut().and_then(|p| p.play.take()) else { return };
-        let poses = self.anim.interact_pose.as_ref().map(|p| &p.poses);
+        let poses = self.anim.interact_pose.as_ref().map(|p| &*p.poses);
         let (copies, physics) = (&mut play.copies, play.physics.as_mut());
         Spawner { scene: &play.scene, shapes: &shapes, poses, copies, physics }.run(orders, |at| self.shots_aim(at));
         play.relook();
