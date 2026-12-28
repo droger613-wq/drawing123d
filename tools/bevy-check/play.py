@@ -11,7 +11,7 @@ def run(*args):
     done = subprocess.run([cli, "--json", *args], capture_output=True, text=True)
     if done.returncode:
         sys.exit(done.stderr or done.stdout)
-    return json.loads(done.stdout)
+    return json.loads(done.stdout)["data"]
 
 
 def ops(name, items):
@@ -36,9 +36,7 @@ ops("shapes.json", [
 ])
 info = run("info", out)
 nodes = {n["target"]["id"]: n["id"] for n in info["interact_nodes"]}
-door, drawer = nodes
-text = json.dumps(info)
-lamp = next(i for i in (f"s_{n}" for n in range(1, 9)) if f'"{i}"' in text and i not in nodes)
+door, drawer, lamp = (o["id"] for o in info["objects"])
 
 
 ids = itertools.count()
