@@ -97,7 +97,9 @@ fn package_name(title: &str) -> String {
     if name.is_empty() {
         return "my-game".into();
     }
-    format!("{}{name}{}", if name.starts_with(|c: char| c.is_ascii_digit()) { "game-" } else { "" }, "-game")
+    let before = if name.starts_with(|c: char| c.is_ascii_digit()) { "game-" } else { "" };
+    let after = if name.ends_with("game") { "" } else { "-game" };
+    format!("{before}{name}{after}")
 }
 
 /// 沒有東西會動的段落不在 GLB 裡，所以也不列。

@@ -43,6 +43,7 @@ fn a_project_runs_and_an_update_leaves_own_code_alone() {
 #[test]
 fn package_names_are_ones_cargo_accepts() {
     assert_eq!(package_name("門"), "my-game");
+    assert_eq!(package_name("my-game"), "my-game");
     assert_eq!(package_name("3D  Door!"), "game-3d-door-game");
     // 不能和模型的套件同名
     assert_eq!(package_name("Drawing123D"), "drawing123d-game");
