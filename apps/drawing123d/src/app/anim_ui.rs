@@ -436,7 +436,7 @@ impl App {
                     };
                     let bevy = bevy.map(|(part, play)| {
                         let source = self.session.doc.to_project_json()?;
-                        Ok(BevyOpts { part, play, source })
+                        Ok::<_, String>(BevyOpts { part, play, source })
                     });
                     let bevy = match bevy.transpose() {
                         Ok(bevy) => bevy,
