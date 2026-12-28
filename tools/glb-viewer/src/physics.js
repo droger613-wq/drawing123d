@@ -2,6 +2,7 @@
 // Live 對應 crates/sim/src/physics/live.rs 與 physics.rs 的 Scene，
 // PhysicsPlayer 對應 apps/drawing123d/src/blocks/physics.rs；改一邊要一起改另一邊。
 // 傳入傳出都是 mm、Z 朝上、欄優先矩陣；引擎裡用公尺。
+import { called } from './names.js';
 import { Passing, REACH } from './passing.js';
 import { before as energyOf, mount, refresh, resist, roller, settle, weigh } from './rolling.js';
 import { IDENTITY, inverse, mul } from './vec.js';
@@ -715,7 +716,7 @@ export class PhysicsPlayer {
   }
 
   named(id) {
-    return this.ids.flatMap((ids, i) => (ids.includes(id) ? [i] : []));
+    return this.ids.flatMap((ids, i) => (ids.length && called(ids, id) ? [i] : []));
   }
 
   /// 積木會問到的速度與接觸；群組的速度取平均。

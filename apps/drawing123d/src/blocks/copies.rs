@@ -28,6 +28,15 @@ pub(crate) struct Copies {
     pub(crate) gone: HashSet<String>,
 }
 
+/// `names` 的物件是不是積木說的 `name`；結尾有 `!` 時只指原物件，不含複製品。
+pub(crate) fn called(names: &[String], name: &str) -> bool {
+    let has = |id: &str| names.iter().any(|n| n == id);
+    match name.strip_suffix('!') {
+        Some(id) => has(id) && !names[0].starts_with('@'),
+        None => has(name),
+    }
+}
+
 impl Copies {
     pub(crate) fn get(&self, id: &str) -> Option<&CopyPart> {
         self.list.iter().find(|c| c.id == id)
@@ -46,6 +55,14 @@ pub(crate) fn muzzle(start: DVec3, dir: DVec3, (lo, hi): (DVec3, DVec3), half: D
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_original_alone_can_be_named() {
+        let names = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let (first, copy) = (names(&["s_1", "g_1"]), names(&["@1", "s_1", "g_1"]));
+        assert!(called(&first, "g_1") && called(&copy, "g_1") && called(&copy, "@1"));
+        assert!(called(&first, "g_1!") && !called(&copy, "g_1!") && !called(&first, "s_2!"));
+    }
 
     // 同樣的數字也在 tools/glb-viewer/test/copies.mjs
     #[test]

@@ -3,6 +3,7 @@
 //! 節點、動畫與手拖決定「帶著走的位置」；那個位置在變的物件由它帶著走，
 //! 不變時交給物理。物件已經被撞開時，之後的移動接在目前的位置上，不會跳回去。
 
+use super::copies::called;
 use automation::physics::live::{Live, LiveDoc, PhysBodyKind, Touch, live_doc, may_move};
 use doc::Doc;
 use geom::anim::eval::Poses;
@@ -262,7 +263,7 @@ impl PlayPhysics {
     }
 
     fn named(&self, object: &str) -> Vec<usize> {
-        let mine = |b: &Body| b.names.iter().any(|n| n == object);
+        let mine = |b: &Body| called(&b.names, object);
         self.bodies.iter().enumerate().filter(|(_, b)| mine(b)).map(|(i, _)| i).collect()
     }
 

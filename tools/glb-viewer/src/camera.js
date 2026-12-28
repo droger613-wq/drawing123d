@@ -201,7 +201,7 @@ export class CameraView {
     const { pos, target } = swap(this.pose(), toZ);
     const d = target.map((v, k) => v - pos[k]);
     const n = Math.hypot(...d);
-    return { eye: this.eyes?.object === at ? pos.map((v) => v * M_TO_MM) : null, dir: n > 0 ? d.map((v) => v / n) : [0, 1, 0] };
+    return { eye: this.eyes?.object === at.replace(/!$/, '') ? pos.map((v) => v * M_TO_MM) : null, dir: n > 0 ? d.map((v) => v / n) : [0, 1, 0] };
   }
 
   /// 搖桿的 [右, 上] 照現在的視角換成物件座標的 [X, Y]。

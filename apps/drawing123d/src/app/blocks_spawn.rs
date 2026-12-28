@@ -2,7 +2,7 @@
 
 use super::interact_ui::leaf_target;
 use super::state::App;
-use crate::blocks::copies::{CopyPart, muzzle};
+use crate::blocks::copies::{CopyPart, called, muzzle};
 use crate::blocks::play::chain;
 use geom::anim::AnimTarget;
 use geom::geom_key;
@@ -72,14 +72,14 @@ impl App {
     /// 拿掉叫這個名字的複製品與原物件。
     fn play_delete(&mut self, object: &str) {
         let Some(play) = self.interact.play_mut() else { return };
-        for c in play.copies.list.iter_mut().filter(|c| c.uid == object || c.names.iter().any(|n| n == object)) {
+        for c in play.copies.list.iter_mut().filter(|c| c.uid == object || called(&c.names, object)) {
             c.dead = true;
             if let Some(physics) = &mut play.physics {
                 physics.remove(&c.id);
             }
         }
         let scene = play.scene.clone();
-        let mine = |t: &&AnimTarget| chain(&scene, t, None).iter().any(|n| n == object);
+        let mine = |t: &&AnimTarget| called(&chain(&scene, t, None), object);
         play.copies.gone.extend(scene.nodes.keys().filter(mine).map(|t| t.leaf_id().to_owned()));
     }
 
@@ -92,7 +92,7 @@ impl App {
                 let mine = play.copies.list.iter().filter(|c| c.source == *leaf && c.names.iter().any(|n| n == name));
                 return mine.map(|c| c.world).collect();
             }
-            if !names.iter().any(|n| n == name) {
+            if !called(names, name) {
                 return Vec::new();
             }
             let now = pose.and_then(|p| p.poses.world(&p.scene, leaf)).map(|m| DMat4::from_cols_array(&m));

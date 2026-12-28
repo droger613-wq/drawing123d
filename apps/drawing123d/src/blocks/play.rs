@@ -2,7 +2,7 @@
 //!
 //! 只在記憶體裡，停止就丟掉；文件不變。引擎與事件的接法見 `app/blocks_play.rs`。
 
-use super::copies::Copies;
+use super::copies::{Copies, called};
 use super::pad::Pad;
 use super::physics::PlayPhysics;
 use crate::anim_ctrl::{CopyLook, PlayLook};
@@ -124,10 +124,11 @@ pub(crate) fn chain(scene: &AnimScene, leaf: &AnimTarget, carried_by: Option<&An
 fn resolve<T: Clone>(scene: &AnimScene, list: &[(String, T)], copies: &Copies) -> HashMap<String, T> {
     let mut out = HashMap::new();
     for (id, value) in list {
-        for c in copies.list.iter().filter(|c| c.names.contains(id)) {
+        for c in copies.list.iter().filter(|c| called(&c.names, id)) {
             out.insert(c.id.clone(), value.clone());
         }
-        let Some(group) = scene.nodes.keys().find(|t| logic_object(t) == *id) else { continue };
+        let plain = id.strip_suffix('!').unwrap_or(id);
+        let Some(group) = scene.nodes.keys().find(|t| logic_object(t) == plain) else { continue };
         for t in scene.nodes.keys().filter(|t| scene.is_ancestor_or_self(group, t)) {
             out.insert(t.leaf_id().to_owned(), value.clone());
         }

@@ -4,6 +4,7 @@
 // 所以點選、換色、顯示與相機都和原物件走同一條路。
 import { Box3 } from 'three';
 import { toGltf, toModel } from './drag.js';
+import { called } from './names.js';
 import { add, scale, sub } from './vec.js';
 import { mul } from './vec.js';
 
@@ -73,7 +74,7 @@ export class Copies {
     const copy = name.startsWith('@');
     return this.drag.meshes.filter((m) => {
       const own = this.drag.objectOf.get(m);
-      return own >= this.originals === copy && this.chains[own]?.includes(name);
+      return own >= this.originals === copy && called(this.chains[own] ?? [], name);
     });
   }
 
@@ -156,7 +157,7 @@ export class Copies {
   }
 
   remove(name) {
-    const hit = (chain) => chain.includes(name);
+    const hit = (chain) => called(chain, name);
     for (const c of this.list) {
       if (c.uid !== name && !hit(this.chains[c.object])) continue;
       c.dead = true;

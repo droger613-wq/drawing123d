@@ -249,7 +249,7 @@ impl App {
     pub(super) fn shots_aim(&self, at: &str) -> (Option<DVec3>, DVec3) {
         let now = self.shots_pose();
         let (pos, target) = (DVec3::from(now.pos), DVec3::from(now.target));
-        let mine = self.shots_me().is_some_and(|me| doc::logic_object(me) == at);
+        let mine = self.shots_me().is_some_and(|me| doc::logic_object(me) == at.trim_end_matches('!'));
         (mine.then_some(pos), (target - pos).normalize_or(DVec3::Y))
     }
 

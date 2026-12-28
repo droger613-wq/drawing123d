@@ -554,6 +554,9 @@ export function createRuntime(setup) {
     resume(h.task);
   }
 
+  /// 觸發的是哪一個：複製品是它自己的編號；原物件加 `!`，指令才不會連複製品一起做。
+  const which = (list, id) => (list[0]?.startsWith('@') ? list[0] : `${id}!`);
+
   function emit(kind, match) {
     for (const h of handlers) {
       const who = h.kind === kind && match(h.options);
@@ -571,11 +574,11 @@ export function createRuntime(setup) {
     else if (e.type === 'hit') {
       const { objects: a, others: b } = e;
       emit('hit', (o) => {
-        if (has(a, o.object) && has(b, o.other)) return { me: a[0], other: b[0] };
-        return has(b, o.object) && has(a, o.other) && { me: b[0], other: a[0] };
+        if (has(a, o.object) && has(b, o.other)) return { me: which(a, o.object), other: which(b, o.other) };
+        return has(b, o.object) && has(a, o.other) && { me: which(b, o.object), other: which(a, o.other) };
       });
     }
-    else emit(e.type, (o) => has(e.objects, o.object) && { me: e.objects[0] });
+    else emit(e.type, (o) => has(e.objects, o.object) && { me: which(e.objects, o.object) });
   }
 
   function timers() {

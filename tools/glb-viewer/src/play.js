@@ -5,6 +5,7 @@ import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
 import { EYE } from './camera.js';
 import { Copies } from './copies.js';
 import { fromGltf } from './drag.js';
+import { called } from './names.js';
 
 export class LogicPlayer {
   constructor({ setup, gltf, drag, physics, camera, pad, onText, onAsk, onError }) {
@@ -152,7 +153,7 @@ export class LogicPlayer {
   physicsStep(dt, commands) {
     if (!this.physics) return [];
     const { show } = this.look;
-    const hidden = (object) => this.copies.gone.has(object) || last(show, (id) => this.chains[object].includes(id)) === false;
+    const hidden = (object) => this.copies.gone.has(object) || last(show, (id) => called(this.chains[object], id)) === false;
     return this.physics.step(commands, { dt, hidden, ...this.drag.driving() });
   }
 
@@ -174,9 +175,9 @@ export class LogicPlayer {
     this.look = { show, color, drag };
     for (const [mesh, rest] of this.rest) {
       const object = this.drag.objectOf.get(mesh);
-      const mine = (id) => object !== undefined && this.chains[object].includes(id);
+      const mine = (id) => object !== undefined && called(this.chains[object], id);
       // 第一人稱時自己不畫，但照樣會碰撞
-      mesh.visible = (last(show, mine) ?? true) && !(me && mine(me)) && !this.copies.gone.has(object);
+      mesh.visible = (last(show, mine) ?? true) && !(me && mine(`${me}!`)) && !this.copies.gone.has(object);
       const c = last(color, mine);
       const m = mesh.material;
       if (c) m.color.set(c);

@@ -3899,375 +3899,375 @@
    }
   ]
  },
-{
- "name": "第一人稱：一塊積木就能走",
- "setup": {
-  "code": [
-   "d123.on(\"start\", {\"block\":\"e\",\"again\":\"ignore\"}, function* (run) {",
-   "run.firstPerson(\"s_me\", 200);",
-   "});"
-  ],
-  "nodes": {},
-  "clips": {},
-  "physics": {
-   "speeds": [],
-   "touching": [],
-   "moves": [
-    "s_me"
-   ]
-  }
- },
- "steps": [
-  {
-   "input": {},
-   "want": {
-    "camera": [
-     {
-      "do": "follow",
-      "object": "s_me",
-      "side": "first"
-     }
-    ],
-    "physics": [
-     {
-      "do": "body",
-      "object": "s_me",
-      "moves": true
-     },
-     {
-      "do": "walk",
-      "object": "s_me"
-     },
-     {
-      "do": "run",
-      "on": true
-     },
-     {
-      "do": "velocity",
-      "object": "s_me",
-      "axis": 0,
-      "value": 0
-     },
-     {
-      "do": "velocity",
-      "object": "s_me",
-      "axis": 1,
-      "value": 0
-     }
+ {
+  "name": "第一人稱：一塊積木就能走",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e\",\"again\":\"ignore\"}, function* (run) {",
+    "run.firstPerson(\"s_me\", 200);",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {},
+   "physics": {
+    "speeds": [],
+    "touching": [],
+    "moves": [
+     "s_me"
     ]
    }
   },
-  {
-   "input": {
-    "dt": 0.1,
-    "stick": {
-     "right": 0,
-     "up": 1,
-     "x": 0.6,
-     "y": -0.8
-    }
-   },
-   "want": {
-    "camera": [],
-    "physics": [
-     {
-      "do": "velocity",
-      "object": "s_me",
-      "axis": 0,
-      "value": 120
-     },
-     {
-      "do": "velocity",
-      "object": "s_me",
-      "axis": 1,
-      "value": -160
-     }
-    ]
-   }
-  },
-  {
-   "input": {
-    "dt": 0.1,
-    "stick": {
-     "right": 0,
-     "up": 0,
-     "x": 0,
-     "y": 0
-    }
-   },
-   "want": {
-    "physics": [
-     {
-      "do": "velocity",
-      "object": "s_me",
-      "axis": 0,
-      "value": 0
-     },
-     {
-      "do": "velocity",
-      "object": "s_me",
-      "axis": 1,
-      "value": 0
-     }
-    ]
-   }
-  },
-  {
-   "input": {
-    "dt": 0.1
-   },
-   "want": {
-    "physics": [
-     {
-      "do": "velocity",
-      "object": "s_me",
-      "axis": 0,
-      "value": 0
-     },
-     {
-      "do": "velocity",
-      "object": "s_me",
-      "axis": 1,
-      "value": 0
-     }
-    ]
-   }
-  }
- ]
-},
-{
- "name": "複製與刪除物件",
- "setup": {
-  "code": [
-   "d123.on(\"start\", {\"block\":\"s\",\"again\":\"ignore\"}, function* (run) {",
-   "run.show(\"s_b\", false);",
-   "run.spawn(\"s_b\", \"s_gun\", 100, 0, \"5\");",
-   "run.push(\"@new\", \"x\", 300);",
-   "run.push(\"@this\", \"x\", 1);",
-   "});",
-   "d123.on(\"hit\", {\"block\":\"h\",\"object\":\"s_b\",\"other\":\"s_t\",\"again\":\"ignore\"}, function* (run) {",
-   "run.remove(\"@this\");",
-   "run.paint(\"@other\", \"#ff0000\");",
-   "});",
-   "d123.on(\"click\", {\"block\":\"c\",\"object\":\"s_b\",\"again\":\"ignore\"}, function* (run) {",
-   "run.spawn(\"s_b\", \"@this\", 0, 0, 0);",
-   "run.remove(\"s_b\");",
-   "run.remove(\"@new\");",
-   "});"
-  ],
-  "nodes": {},
-  "clips": {},
-  "physics": {
-   "speeds": [],
-   "touching": [],
-   "moves": []
-  }
- },
- "steps": [
-  {
-   "input": {},
-   "want": {
-    "objects": [
-     {
-      "do": "spawn",
-      "id": "@1",
-      "object": "s_b",
-      "at": "s_gun",
-      "offset": [
-       100,
-       0,
-       5
-      ]
-     }
-    ],
-    "show": [
-     [
-      "s_b",
-      false
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "camera": [
+      {
+       "do": "follow",
+       "object": "s_me",
+       "side": "first"
+      }
      ],
-     [
-      "@1",
-      true
+     "physics": [
+      {
+       "do": "body",
+       "object": "s_me",
+       "moves": true
+      },
+      {
+       "do": "walk",
+       "object": "s_me"
+      },
+      {
+       "do": "run",
+       "on": true
+      },
+      {
+       "do": "velocity",
+       "object": "s_me",
+       "axis": 0,
+       "value": 0
+      },
+      {
+       "do": "velocity",
+       "object": "s_me",
+       "axis": 1,
+       "value": 0
+      }
      ]
-    ],
-    "physics": [
-     {
-      "do": "push",
-      "object": "@1",
-      "by": [
-       300,
-       0,
-       0
-      ]
-     }
-    ]
-   }
-  },
-  {
-   "input": {
-    "dt": 0.1,
-    "events": [
-     {
-      "type": "hit",
-      "objects": [
-       "s_t"
-      ],
-      "others": [
-       "@1",
-       "s_b"
-      ]
-     }
-    ]
+    }
    },
-   "want": {
-    "objects": [
-     {
-      "do": "delete",
-      "object": "@1"
+   {
+    "input": {
+     "dt": 0.1,
+     "stick": {
+      "right": 0,
+      "up": 1,
+      "x": 0.6,
+      "y": -0.8
      }
-    ],
-    "show": [
-     [
-      "s_b",
-      false
+    },
+    "want": {
+     "camera": [],
+     "physics": [
+      {
+       "do": "velocity",
+       "object": "s_me",
+       "axis": 0,
+       "value": 120
+      },
+      {
+       "do": "velocity",
+       "object": "s_me",
+       "axis": 1,
+       "value": -160
+      }
      ]
-    ],
-    "color": [
-     [
-      "s_t",
-      "#ff0000"
-     ]
-    ]
-   }
-  },
-  {
-   "input": {
-    "dt": 0.1,
-    "events": [
-     {
-      "type": "click",
-      "objects": [
-       "@7/0",
-       "@7",
-       "s_b"
-      ]
-     }
-    ]
+    }
    },
-   "want": {
-    "objects": [
-     {
-      "do": "spawn",
-      "id": "@2",
-      "object": "s_b",
-      "at": "@7/0",
-      "offset": [
-       0,
-       0,
-       0
-      ]
-     },
-     {
-      "do": "delete",
-      "object": "s_b"
-     },
-     {
-      "do": "delete",
-      "object": "@2"
+   {
+    "input": {
+     "dt": 0.1,
+     "stick": {
+      "right": 0,
+      "up": 0,
+      "x": 0,
+      "y": 0
      }
-    ],
-    "show": [
-     [
-      "s_b",
-      false
+    },
+    "want": {
+     "physics": [
+      {
+       "do": "velocity",
+       "object": "s_me",
+       "axis": 0,
+       "value": 0
+      },
+      {
+       "do": "velocity",
+       "object": "s_me",
+       "axis": 1,
+       "value": 0
+      }
      ]
-    ]
-   }
-  },
-  {
-   "input": {
-    "dt": 0.1
+    }
    },
-   "want": {
-    "objects": []
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "want": {
+     "physics": [
+      {
+       "do": "velocity",
+       "object": "s_me",
+       "axis": 0,
+       "value": 0
+      },
+      {
+       "do": "velocity",
+       "object": "s_me",
+       "axis": 1,
+       "value": 0
+      }
+     ]
+    }
    }
-  }
- ]
-},
-{
- "name": "朝鏡頭方向發射",
- "setup": {
-  "code": [
-   "d123.on(\"button\", {\"block\":\"b\",\"name\":\"射\",\"again\":\"ignore\"}, function* (run) {",
-   "run.shoot(\"s_b\", \"s_me\", 9000);",
-   "run.push(\"@new\", \"z\", 10);",
-   "run.shoot(\"s_b\", \"@other\", 1);",
-   "});"
-  ],
-  "nodes": {},
-  "clips": {},
-  "physics": {
-   "speeds": [],
-   "touching": [],
-   "moves": [
-    "s_b"
-   ]
-  }
+  ]
  },
- "steps": [
-  {
-   "input": {},
-   "want": {
-    "objects": [],
-    "physics": []
+ {
+  "name": "複製與刪除物件",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"s\",\"again\":\"ignore\"}, function* (run) {",
+    "run.show(\"s_b\", false);",
+    "run.spawn(\"s_b\", \"s_gun\", 100, 0, \"5\");",
+    "run.push(\"@new\", \"x\", 300);",
+    "run.push(\"@this\", \"x\", 1);",
+    "});",
+    "d123.on(\"hit\", {\"block\":\"h\",\"object\":\"s_b\",\"other\":\"s_t\",\"again\":\"ignore\"}, function* (run) {",
+    "run.remove(\"@this\");",
+    "run.paint(\"@other\", \"#ff0000\");",
+    "});",
+    "d123.on(\"click\", {\"block\":\"c\",\"object\":\"s_b\",\"again\":\"ignore\"}, function* (run) {",
+    "run.spawn(\"s_b\", \"@this\", 0, 0, 0);",
+    "run.remove(\"s_b\");",
+    "run.remove(\"@new\");",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {},
+   "physics": {
+    "speeds": [],
+    "touching": [],
+    "moves": []
    }
   },
-  {
-   "input": {
-    "dt": 0.1,
-    "events": [
-     {
-      "type": "button",
-      "name": "射"
-     }
-    ]
-   },
-   "want": {
-    "objects": [
-     {
-      "do": "spawn",
-      "id": "@1",
-      "object": "s_b",
-      "at": "s_me",
-      "offset": [
-       0,
-       0,
-       0
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "objects": [
+      {
+       "do": "spawn",
+       "id": "@1",
+       "object": "s_b",
+       "at": "s_gun",
+       "offset": [
+        100,
+        0,
+        5
+       ]
+      }
+     ],
+     "show": [
+      [
+       "s_b",
+       false
       ],
-      "shoot": 9000
-     }
-    ],
-    "physics": [
-     {
-      "do": "run",
-      "on": true
-     },
-     {
-      "do": "push",
-      "object": "@1",
-      "by": [
-       0,
-       0,
-       10
+      [
+       "@1",
+       true
       ]
-     },
-     {
-      "do": "run",
-      "on": true
-     }
+     ],
+     "physics": [
+      {
+       "do": "push",
+       "object": "@1",
+       "by": [
+        300,
+        0,
+        0
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "hit",
+       "objects": [
+        "s_t"
+       ],
+       "others": [
+        "@1",
+        "s_b"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "objects": [
+      {
+       "do": "delete",
+       "object": "@1"
+      }
+     ],
+     "show": [
+      [
+       "s_b",
+       false
+      ]
+     ],
+     "color": [
+      [
+       "s_t!",
+       "#ff0000"
+      ]
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "click",
+       "objects": [
+        "@7/0",
+        "@7",
+        "s_b"
+       ]
+      }
+     ]
+    },
+    "want": {
+     "objects": [
+      {
+       "do": "spawn",
+       "id": "@2",
+       "object": "s_b",
+       "at": "@7/0",
+       "offset": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "do": "delete",
+       "object": "s_b"
+      },
+      {
+       "do": "delete",
+       "object": "@2"
+      }
+     ],
+     "show": [
+      [
+       "s_b",
+       false
+      ]
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "want": {
+     "objects": []
+    }
+   }
+  ]
+ },
+ {
+  "name": "朝鏡頭方向發射",
+  "setup": {
+   "code": [
+    "d123.on(\"button\", {\"block\":\"b\",\"name\":\"射\",\"again\":\"ignore\"}, function* (run) {",
+    "run.shoot(\"s_b\", \"s_me\", 9000);",
+    "run.push(\"@new\", \"z\", 10);",
+    "run.shoot(\"s_b\", \"@other\", 1);",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {},
+   "physics": {
+    "speeds": [],
+    "touching": [],
+    "moves": [
+     "s_b"
     ]
    }
-  }
- ]
-}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "objects": [],
+     "physics": []
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "button",
+       "name": "射"
+      }
+     ]
+    },
+    "want": {
+     "objects": [
+      {
+       "do": "spawn",
+       "id": "@1",
+       "object": "s_b",
+       "at": "s_me",
+       "offset": [
+        0,
+        0,
+        0
+       ],
+       "shoot": 9000
+      }
+     ],
+     "physics": [
+      {
+       "do": "run",
+       "on": true
+      },
+      {
+       "do": "push",
+       "object": "@1",
+       "by": [
+        0,
+        0,
+        10
+       ]
+      },
+      {
+       "do": "run",
+       "on": true
+      }
+     ]
+    }
+   }
+  ]
+ }
 ]
