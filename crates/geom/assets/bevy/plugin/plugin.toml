@@ -1,7 +1,7 @@
 # 由 Drawing123D 產生；重新匯出時整個資料夾會換掉，不要在這裡改。
 [package]
 name = "drawing123d"
-version = "0.1.0"
+version = "0.1.0+{{content}}"
 edition = "2024"
 publish = false
 

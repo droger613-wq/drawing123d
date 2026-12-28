@@ -49,7 +49,7 @@ pub(crate) fn add(app: &mut App, setup: CameraSetup, camera: bool, light: bool) 
         .add_observer(|_: On<ModelReady>, mut commands: Commands| commands.insert_resource(Unmeasured))
         .add_systems(Update, measure.run_if(resource_exists::<Unmeasured>));
     if light {
-        app.insert_resource(GlobalAmbientLight { brightness: 500.0, ..default() }).add_systems(Startup, spawn_light);
+        app.insert_resource(GlobalAmbientLight { brightness: 250.0, ..default() }).add_systems(Startup, spawn_light);
     }
     if camera {
         app.insert_resource(ClearColor(Color::srgb_u8(0xee, 0xf1, 0xf5)))
@@ -60,7 +60,7 @@ pub(crate) fn add(app: &mut App, setup: CameraSetup, camera: bool, light: bool) 
 
 fn spawn_light(mut commands: Commands) {
     let light = DirectionalLight { shadow_maps_enabled: true, ..default() };
-    commands.spawn((light, Transform::from_xyz(3.0, 6.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y)));
+    commands.spawn((light, Transform::from_xyz(1.5, 6.0, 4.5).looking_at(Vec3::ZERO, Vec3::Y)));
 }
 
 fn spawn_camera(mut commands: Commands, opening: Res<Opening>) {

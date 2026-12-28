@@ -29,7 +29,7 @@ update() {
 }
 play() {
   build
-  SHOTS="$out/$1" timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$CARGO_TARGET_DIR/debug/$name" 2>&1 | tee "$out/$1.log"
+  CAMERA="$1" SHOTS="$out/$1" timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$CARGO_TARGET_DIR/debug/$name" 2>&1 | tee "$out/$1.log"
 }
 
 # 兩種語言附的範例都要編得過，也不能有警告

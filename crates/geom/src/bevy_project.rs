@@ -5,6 +5,7 @@
 //!
 //! 檔案內容在 `assets/bevy`；版本跟著那裡的 `bevy` 走。
 
+use crate::anim::frames::crc32;
 use crate::glb::{GlbAnimation, GlbSceneNode};
 use crate::viewer_html::ViewerLang;
 use serde_json::{Value, json};
@@ -40,8 +41,7 @@ macro_rules! asset {
 }
 
 /// 每次都換掉的程式。
-const PLUGIN: [(&str, &str); 6] = [
-    ("drawing123d/Cargo.toml", asset!("plugin/plugin.toml")),
+const PLUGIN: [(&str, &str); 5] = [
     ("drawing123d/src/lib.rs", asset!("plugin/lib.rs")),
     ("drawing123d/src/setup.rs", asset!("plugin/setup.rs")),
     ("drawing123d/src/parts.rs", asset!("plugin/parts.rs")),
@@ -60,9 +60,18 @@ pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
     files.push(("drawing123d/src/scene.json", scene.as_bytes()));
     files.push(("drawing123d/src/scene.glb", input.glb));
     files.push(("drawing123d/source.d123", input.source.as_bytes()));
+    let manifest = asset!("plugin/plugin.toml").replace("{{content}}", &content_mark(&files));
+    files.push(("drawing123d/Cargo.toml", manifest.as_bytes()));
     let own = if input.part == BevyPart::Project { own_files(input) } else { Vec::new() };
     files.extend(own.iter().map(|(name, text)| (*name, text.as_bytes())));
     crate::mesh3mf::zip_stored(&files)
+}
+
+/// 內容的檢查碼，寫進套件版本。zip 裡的檔案日期固定，Cargo 只看日期會以為
+/// 換掉的資料夾沒改過，繼續用舊的模型；版本不同就一定重新編譯。
+fn content_mark(files: &[(&str, &[u8])]) -> String {
+    let all: Vec<u8> = files.iter().flat_map(|(_, data)| crc32(data).to_le_bytes()).collect();
+    format!("{:08x}", crc32(&all))
 }
 
 /// 使用者自己的部分。

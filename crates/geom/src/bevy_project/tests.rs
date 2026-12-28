@@ -3,6 +3,10 @@ use crate::dx123::read_zip;
 use crate::glb::{GlbChannel, GlbPath};
 
 fn unpack(part: BevyPart, title: &str, lang: ViewerLang) -> Vec<(String, String)> {
+    unpack_model(part, title, lang, b"glTF")
+}
+
+fn unpack_model(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8]) -> Vec<(String, String)> {
     let moves = GlbChannel { node: 0, path: GlbPath::Scale, times: vec![0.0], values: vec![1.0; 3] };
     let clip = |id: &str, channels| {
         let extras = json!({ "d123_clip_id": id, "d123_loop_mode": "ping_pong" });
@@ -10,7 +14,7 @@ fn unpack(part: BevyPart, title: &str, lang: ViewerLang) -> Vec<(String, String)
     };
     let clips = [clip("empty", vec![]), clip("c1", vec![moves])];
     let camera = json!({ "start": null, "lockTurn": true, "lockZoom": false });
-    let input = BevyInput { glb: b"glTF", title, lang, part, clips: &clips, camera: Some(&camera), source: "{}" };
+    let input = BevyInput { glb, title, lang, part, clips: &clips, camera: Some(&camera), source: "{}" };
     let zip = bevy_project(&input).unwrap();
     read_zip(&zip).unwrap().into_iter().map(|e| (e.name, String::from_utf8(e.data).unwrap())).collect()
 }
@@ -56,4 +60,15 @@ fn repeated_names_become_distinct() {
     let names: HashSet<_> = out.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(names.len(), 4);
     assert_eq!(out[0].name, "門");
+}
+
+/// 日期固定，靠版本讓 Cargo 知道模型換過了。
+#[test]
+fn a_changed_model_changes_the_package_version() {
+    let version = |glb: &[u8]| {
+        let files = unpack_model(BevyPart::Model, "a", ViewerLang::En, glb);
+        text(&files, "drawing123d/Cargo.toml").lines().find(|l| l.starts_with("version")).unwrap().to_owned()
+    };
+    assert_eq!(version(b"one"), version(b"one"));
+    assert_ne!(version(b"one"), version(b"two"));
 }

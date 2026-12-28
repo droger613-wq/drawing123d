@@ -62,8 +62,19 @@ fn steps(
             at(door, Vec3::new(0.0, 0.3, 0.191));
             at(drawer, Vec3::new(0.0, 0.2, 0.01));
             shoot(&mut commands, "rest");
+            let saved = Vec3::new(0.9, 1.1, 1.5);
             for (transform, camera, projection) in &cameras {
-                info!("鏡頭 {:?} 看 {:?} 2D {} {projection:?}", transform.translation, camera.target, camera.flat);
+                info!("鏡頭 {:?} 看 {:?} {projection:?}", transform.translation, camera.target);
+                let got = (transform.translation.distance(saved) < 1e-3, camera.flat, camera.turn);
+                // CAMERA 由 run.sh 給：存下來的鏡頭、2D、能不能轉
+                let want = match std::env::var("CAMERA").as_deref() {
+                    Ok("view") => (true, false, false),
+                    Ok("flat") => (true, true, true),
+                    _ => (false, false, true),
+                };
+                if got != want || camera.flat != matches!(projection, Projection::Orthographic(_)) {
+                    bad.push(format!("鏡頭是 {got:?}，應該是 {want:?}"));
+                }
             }
         }
         2 => {
