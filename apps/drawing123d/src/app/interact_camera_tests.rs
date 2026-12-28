@@ -258,7 +258,7 @@ fn blocks_follow_an_object_and_show_the_stick() {
     u.steps(2);
     let play = u.app().interact.play().unwrap();
     assert_eq!((play.out.text.as_str(), play.pad.down.len()), ("1", 1));
-    assert!(u.app().shots.playing.as_ref().unwrap().follow.is_none(), "停止跟隨");
+    assert!(!u.app().shots.playing.as_ref().unwrap().director.following(), "停止跟隨");
     u.h.state_mut().interact_stop();
     u.steps(2);
     assert_eq!(u.pos(), before, "停止後回到原來的畫面");

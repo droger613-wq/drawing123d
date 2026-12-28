@@ -16,6 +16,7 @@ i18n = { workspace = true }
 kernel-api = { workspace = true }
 logic-ast = { workspace = true }
 logic-run = { workspace = true }
+play = { workspace = true }
 meshfit = { workspace = true }
 png = { workspace = true }
 rfd = { workspace = true }

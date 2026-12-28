@@ -1,10 +1,10 @@
 //! 互動積木與文件的接合：寫入前檢查格式，列出積木可以用的物件、節點與段落。
 
 use crate::Doc;
-use geom::anim::eval::Evaluator;
-use geom::anim::timing::{clip_duration, clip_time};
+use crate::anim_export::Interactive;
+use geom::anim::timing::clip_duration;
 use geom::anim::{AnimClip, AnimScene, AnimTarget, LoopMode};
-use geom::interact::{InteractNode, Locals, Track};
+use geom::interact::{CameraSetup, InteractNode, InteractSetup, Locals, PlayData, Track, clip_pose};
 use logic_ast::{Block, Category, FieldKind, LoadError, References, Shape, Workspace};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -117,13 +117,38 @@ impl Doc {
 
     /// 段落播到 `time` 時各物件的姿態；`released` 的節點已改由積木或手移動，不列入。
     pub fn logic_clip_pose(&self, scene: &AnimScene, id: &str, time: f64, released: &[String]) -> Locals {
-        let Some(clip) = self.anim_clip(id) else { return Locals::new() };
-        let at = clip_time(clip.play.loop_mode, clip_duration(clip), time);
-        let mut out = Evaluator::new(scene, clip).eval(at).local;
-        for n in released.iter().filter_map(|id| self.interact.node(id)) {
-            out.remove(&n.target);
+        self.anim_clip(id).map_or_else(Locals::new, |clip| clip_pose(scene, &self.interact, clip, time, released))
+    }
+
+    /// 有「被點擊」事件的物件。
+    pub fn logic_clickable(&self) -> Vec<String> {
+        let ws = Workspace::from_json(&self.interact.logic).unwrap_or_default();
+        let heads = ws.stacks.iter().filter_map(|s| s.first());
+        heads.filter(|b| b.kind == "d123_on_click" && !b.disabled()).map(|b| b.text("OBJ").to_owned()).collect()
+    }
+
+    /// 在別的程式裡執行互動要的資料；沒有能動的節點也沒有積木時是 `None`。
+    pub fn play_data(&self, content: Interactive) -> Option<PlayData> {
+        let logic = if content.logic { self.logic_setup() } else { None };
+        let nodes = content.nodes && self.interact.nodes.iter().any(InteractNode::movable);
+        if logic.is_none() && !nodes {
+            return None;
         }
-        out
+        let mut setup = InteractSetup { logic: String::new(), ..self.interact.clone() };
+        if !content.camera {
+            // 積木仍然移得過去，只是不從開場鏡頭開始、不限制玩家
+            setup.camera = CameraSetup { shots: setup.camera.shots, ..CameraSetup::default() };
+        }
+        let used = if logic.is_some() { self.logic_uses(&FieldKind::Clip) } else { Vec::new() };
+        let mut out = PlayData {
+            setup,
+            clips: used.iter().filter_map(|id| self.anim_clip(id)).cloned().collect(),
+            clickable: if logic.is_some() { self.logic_clickable() } else { Vec::new() },
+            logic,
+            ..PlayData::default()
+        };
+        out.set_scene(self.anim_scene());
+        Some(out)
     }
 }
 
@@ -326,5 +351,29 @@ mod tests {
         assert_eq!(both.interact.unwrap()["logic"]["clips"]["clip_1"]["index"], 1);
         assert!(both.animations.iter().all(|a| a.extras["d123_logic_only"] == false));
         assert!(export(&doc, &[], true, false).interact.unwrap().get("logic").is_none(), "可以只放節點");
+    }
+
+    #[test]
+    fn play_data_holds_only_what_runs() {
+        let mut doc = Doc::default();
+        let g = Geom::Prim { kind: PrimKind::Box, params: PrimKind::Box.default_params() };
+        let id = doc.add_solid(g, Transform::default(), "門", None);
+        let all = Interactive { nodes: true, logic: true, camera: true, physics: false };
+        assert!(doc.play_data(all).is_none(), "沒有會動的東西");
+        let mut node = InteractNode::new("node_1", AnimTarget::node(&id));
+        node.dofs = Preset::Hinge.dofs();
+        doc.set_interact_node(node).unwrap();
+        let lock = CameraSetup { lock_turn: true, ..Default::default() };
+        doc.set_interact_camera(lock).unwrap();
+        let plain = doc.play_data(Interactive { nodes: true, ..Default::default() }).unwrap();
+        assert!(plain.logic.is_none() && !plain.setup.camera.lock_turn);
+        assert_eq!(plain.objects.len(), 1);
+        doc.set_interact_logic(&format!(
+            r#"{{"blocks":{{"blocks":[{{"type":"d123_on_click","id":"a","fields":{{"OBJ":"{id}","AGAIN":"ignore"}}}}]}}}}"#
+        ))
+        .unwrap();
+        let full = doc.play_data(all).unwrap();
+        assert!(full.logic.is_some() && full.setup.logic.is_empty() && full.setup.camera.lock_turn);
+        assert_eq!(full.clickable, [id]);
     }
 }

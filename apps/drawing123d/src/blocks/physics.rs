@@ -3,13 +3,14 @@
 //! 節點、動畫與手拖決定「帶著走的位置」；那個位置在變的物件由它帶著走，
 //! 不變時交給物理。物件已經被撞開時，之後的移動接在目前的位置上，不會跳回去。
 
-use super::copies::called;
 use automation::physics::live::{Live, LiveDoc, PhysBodyKind, Touch, live_doc, may_move};
 use doc::Doc;
 use geom::anim::eval::Poses;
 use geom::anim::math::{self, M4};
 use geom::anim::{AnimScene, AnimTarget};
 use logic_run::{Event, Physics, Sensed};
+use play::copies::called;
+use play::names::chain;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -86,7 +87,7 @@ impl PlayPhysics {
                 let start = live.world(i);
                 let rest = scene.rest_world(&target).unwrap_or(start);
                 let shear = math::inverse(&start).map_or(math::IDENTITY, |inv| math::mul(&inv, &rest));
-                let names = super::play::chain(scene, &target, None);
+                let names = chain(scene, &target, None);
                 Body { target, names, rest, shear, driven: rest, carry: None, hidden: false, copy: None, free: false }
             })
             .collect();

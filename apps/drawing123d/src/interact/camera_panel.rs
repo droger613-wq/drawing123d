@@ -3,9 +3,9 @@
 use super::WIDTH;
 use doc::Doc;
 use eframe::egui::{self, Align2, Button, RichText, Ui, vec2};
-use geom::anim::AnimTarget;
-use geom::interact::{CameraMove, CameraPose, CameraSetup, CameraShot, Follow};
+use geom::interact::{CameraSetup, CameraShot};
 use i18n::I18n;
+use play::camera::Director;
 use ui_kit::LIGHT_CAD;
 use viewport::Camera;
 
@@ -15,29 +15,11 @@ const TOUCH: f32 = 32.0;
 /// 套用中的開場鏡頭與限制，結束時把原來的視角換回來。
 pub(crate) struct Playing {
     pub(crate) saved: Camera,
-    /// 開場鏡頭的視角；沒有開場鏡頭時不改。
-    pub(crate) fov: Option<f64>,
-    pub(crate) flat: bool,
     pub(crate) rev: u64,
     /// 由積木試玩帶起的；否則是鏡頭面板的試看。
     pub(crate) blocks: bool,
-    /// 積木正在移動鏡頭。
-    pub(crate) moving: Option<CameraMove>,
-    /// 積木要鏡頭跟著的物件。
-    pub(crate) follow: Option<(AnimTarget, Follow)>,
-    /// 第一人稱：鏡頭在 `follow` 那個物件的眼睛上。
-    pub(crate) eyes: Option<Eyes>,
-}
-
-/// 物件的眼睛。
-pub(crate) struct Eyes {
-    pub(crate) target: AnimTarget,
-    /// 眼睛長在哪個零件上；扮演單一物件時就是它自己。
-    pub(crate) body: AnimTarget,
-    /// 在 `body` 自己座標裡的位置。
-    pub(crate) local: [f64; 3],
-    /// 進來之前的視角，離開時退回。
-    pub(crate) back: CameraPose,
+    /// 視角、限制與積木要鏡頭做的事。
+    pub(crate) director: Director,
 }
 
 #[derive(Default)]

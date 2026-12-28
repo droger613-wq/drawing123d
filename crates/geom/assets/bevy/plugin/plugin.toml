@@ -5,7 +5,13 @@ version = "0.1.0+{{content}}"
 edition = "2024"
 publish = false
 
+[features]
+default = [{{features}}]
+# 有節點或積木時才有
+play = []
+
 [dependencies]
-bevy = { version = "0.20.1", features = ["jpeg"] }
+bevy = { version = "0.20.1", features = ["jpeg"{{bevy}}] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+{{crates}}

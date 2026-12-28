@@ -40,14 +40,17 @@ pub mod physics;
 // 型別依主題分檔，對外名稱維持在 crate 根（`geom::Geom` 等不變）。
 mod export_item;
 mod geom_def;
+mod hash;
 mod keys;
 mod material_def;
 mod mesh_data;
 mod prim;
+mod sketch_entity;
 
 pub use export_item::{ExportFace, ExportItem, export_pairs, referenced_textures};
-pub use geom_def::{Axis3D, Geom, Operand, ProfileRef, SketchEntity};
-pub use keys::{geom_key, hash_bytes, hash_text, sketch_entities_sig};
+pub use geom_def::{Axis3D, Geom, Operand, ProfileRef};
+pub use hash::{hash_bytes, hash_text};
+pub use keys::{geom_key, sketch_entities_sig};
 pub use material_def::{
     AlphaMode, CustomMaterial, MaterialSpec, MaterialTextures, StoredTexture, TextureRef,
     TextureTransform, rgb_to_hex,
@@ -57,6 +60,7 @@ pub use mesh_data::{
     StepImport, WeldedMesh, decode_mesh_b64, encode_mesh_b64,
 };
 pub use prim::{BoolOp, PrimKind, Quat, Transform, Vec2, Vec3};
+pub use sketch_entity::SketchEntity;
 
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,13 @@
+# 由 Drawing123D 產生：計算姿態、節點與鏡頭。
+[package]
+name = "drawing123d-geom"
+version = "0.1.0+{{content}}"
+edition = "2024"
+publish = false
+
+[lib]
+name = "geom"
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"

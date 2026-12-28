@@ -19,6 +19,7 @@ members = [
   "crates/meshfit",
   "crates/logic-ast",
   "crates/logic-run",
+  "crates/play",
   "crates/sound",
   "apps/drawing123d-cli",
   "apps/ui-kit-gallery",
@@ -65,6 +66,7 @@ drawing123d-engine = { path = "crates/engine" }
 doc = { path = "crates/doc" }
 logic-ast = { path = "crates/logic-ast" }
 logic-run = { path = "crates/logic-run" }
+play = { path = "crates/play" }
 sound = { path = "crates/sound" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }

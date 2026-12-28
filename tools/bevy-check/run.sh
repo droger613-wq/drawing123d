@@ -27,8 +27,11 @@ update() {
   "$cli" export "$1" --out update.zip --model-only --force
   rm -rf game/drawing123d; unzip -q update.zip -d game
 }
-play() {
-  build
+# 一段不對還是把其他段跑完，一次看到所有問題
+failed=
+play() { run "$1" || { echo "::error::$1 沒通過"; failed=1; }; }
+run() {
+  build || return
   CAMERA="$1" SHOTS="$out/$1" timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$CARGO_TARGET_DIR/debug/$name" 2>&1 | tee "$out/$1.log"
 }
 
@@ -47,3 +50,10 @@ sed -e "s/(DOOR, DRAWER, FREE)/(\"${id[6]}\", \"${id[5]}\", \"${id[3]}\")/" "$he
 play auto
 update view.d123; play view
 update flat.d123; play flat
+
+# 節點與積木：假裝有人操作
+parts=$(python3 "$here/play.py" "$cli" play.d123); read -r -a id <<< "$parts"
+sed -e "s/DOOR/\"${id[0]}\"/; s/DRAWER/\"${id[1]}\"/; s/LAMP/\"${id[2]}\"/" "$here/play.rs" > game/src/game.rs
+update play.d123; play play
+
+[ -z "$failed" ]

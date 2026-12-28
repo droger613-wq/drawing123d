@@ -434,7 +434,11 @@ impl App {
                     let Some(path) = self.export_path(path, kind) else {
                         continue;
                     };
-                    let bevy = match bevy.map(|part| self.session.doc.to_project_json().map(|source| BevyOpts { part, source })).transpose() {
+                    let bevy = bevy.map(|(part, play)| {
+                        let source = self.session.doc.to_project_json()?;
+                        Ok::<_, String>(BevyOpts { part, play, source })
+                    });
+                    let bevy = match bevy.transpose() {
                         Ok(bevy) => bevy,
                         Err(e) => {
                             self.set_err(e);

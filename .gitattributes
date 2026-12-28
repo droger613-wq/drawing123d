@@ -5,3 +5,13 @@ crates/logic-ast/tests/samples/* text eol=lf
 *.ico binary
 *.otf binary
 *.stl binary
+# 匯出 Bevy 專案時原樣附上的程式
+crates/logic-run/** text eol=lf
+crates/play/** text eol=lf
+crates/sound/** text eol=lf
+crates/geom/src/anim/** text eol=lf
+crates/geom/src/interact/** text eol=lf
+crates/geom/src/sketch/curve.rs text eol=lf
+crates/geom/src/hash.rs text eol=lf
+crates/geom/src/prim.rs text eol=lf
+crates/geom/src/sketch_entity.rs text eol=lf

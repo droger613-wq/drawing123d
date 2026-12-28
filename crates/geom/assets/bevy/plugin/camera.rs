@@ -39,13 +39,24 @@ struct Opening(CameraSetup);
 #[derive(Resource)]
 struct Unmeasured;
 
+/// 剛量完大小；執行互動的程式接著找物件。
+#[derive(Resource)]
+pub(crate) struct Measured;
+
+/// 正在拖物件或按按鈕時，鏡頭不跟著轉。
+#[derive(Resource, Default)]
+pub(crate) struct Hands {
+    pub(crate) busy: bool,
+}
+
 /// 模型多大（公尺），用來決定看多遠。
 #[derive(Resource)]
-struct Reach(f32);
+pub(crate) struct Reach(f32);
 
 pub(crate) fn add(app: &mut App, setup: CameraSetup, camera: bool, light: bool) {
     app.insert_resource(Opening(setup))
         .insert_resource(Reach(1.0))
+        .init_resource::<Hands>()
         .add_observer(|_: On<ModelReady>, mut commands: Commands| commands.insert_resource(Unmeasured))
         .add_systems(Update, measure.run_if(resource_exists::<Unmeasured>));
     if light {
@@ -77,7 +88,7 @@ fn spawn_camera(mut commands: Commands, opening: Res<Opening>) {
     commands.spawn((Camera3d::default(), camera, at));
 }
 
-fn looking(pos: Vec3, target: Vec3) -> Transform {
+pub(crate) fn looking(pos: Vec3, target: Vec3) -> Transform {
     // 正上方往下看時沒有「上」，用 -Z
     let up = if (target - pos).cross(Vec3::Y).length() < 1e-4 * pos.distance(target) { Vec3::NEG_Z } else { Vec3::Y };
     Transform::from_translation(pos).looking_at(target, up)
@@ -107,6 +118,7 @@ fn measure(
         return;
     }
     commands.remove_resource::<Unmeasured>();
+    commands.insert_resource(Measured);
     reach.0 = low.distance(high).max(1e-4);
     for (mut light, mut shadows) in &mut lights {
         // 預設值給以公尺計的場景，小零件要跟著縮小，影子才不會離開物件
@@ -181,20 +193,21 @@ fn moves(
     out
 }
 
-fn control(
+pub(crate) fn control(
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     touches: Res<Touches>,
     window: Query<&Window>,
     reach: Res<Reach>,
+    hands: Res<Hands>,
     mut cameras: Query<(&mut Transform, &mut ModelCamera)>,
 ) {
     let height = window.iter().next().map_or(1.0, |w| w.height().max(1.0));
     let moves = moves(&buttons, &motion, &scroll, &touches);
     for (mut at, mut camera) in &mut cameras {
         let mut want = moves;
-        if !camera.turn {
+        if !camera.turn || hands.busy {
             want.turn = Vec2::ZERO;
         }
         if !camera.zoom {
@@ -227,7 +240,7 @@ fn turn(away: Vec3, by: Vec2) -> Vec3 {
 }
 
 /// 照視角、距離與畫面比例更新投影。
-fn project(
+pub(crate) fn project(
     window: Query<&Window>,
     reach: Res<Reach>,
     mut cameras: Query<(&Transform, &ModelCamera, &mut Projection)>,

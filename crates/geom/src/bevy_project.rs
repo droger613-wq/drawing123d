@@ -5,8 +5,11 @@
 //!
 //! 檔案內容在 `assets/bevy`；版本跟著那裡的 `bevy` 走。
 
+mod bundle;
+
 use crate::anim::frames::crc32;
 use crate::glb::{GlbAnimation, GlbSceneNode};
+use crate::interact::PlayData;
 use crate::viewer_html::ViewerLang;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -30,6 +33,8 @@ pub struct BevyInput<'a> {
     pub clips: &'a [GlbAnimation],
     /// `CameraSetup::viewer` 的結果。
     pub camera: Option<&'a Value>,
+    /// 節點與積木；沒有時不附執行互動的程式。
+    pub play: Option<&'a PlayData>,
     /// 原來的專案檔。
     pub source: &'a str,
 }
@@ -49,28 +54,53 @@ const PLUGIN: [(&str, &str); 5] = [
     ("drawing123d/src/camera.rs", asset!("plugin/camera.rs")),
 ];
 
+/// 有節點或積木時才附的程式。
+const PLAY: [(&str, &str); 5] = [
+    ("drawing123d/src/play.rs", asset!("plugin/play.rs")),
+    ("drawing123d/src/play/look.rs", asset!("plugin/play/look.rs")),
+    ("drawing123d/src/play/space.rs", asset!("plugin/play/space.rs")),
+    ("drawing123d/src/play/speaker.rs", asset!("plugin/play/speaker.rs")),
+    ("drawing123d/src/play/words.rs", asset!("plugin/play/words.rs")),
+];
+
 pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
     let scene = json!({
         "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
         "clips": input.clips.iter().filter(|a| !a.channels.is_empty()).map(clip).collect::<Vec<_>>(),
         "camera": input.camera.cloned().unwrap_or(json!({})),
     });
-    let scene = format!("{scene:#}\n");
-    let mut files: Vec<(&str, &[u8])> = PLUGIN.iter().map(|(name, text)| (*name, text.as_bytes())).collect();
-    files.push(("drawing123d/src/scene.json", scene.as_bytes()));
-    files.push(("drawing123d/src/scene.glb", input.glb));
-    files.push(("drawing123d/source.d123", input.source.as_bytes()));
-    let manifest = asset!("plugin/plugin.toml").replace("{{content}}", &content_mark(&files));
-    files.push(("drawing123d/Cargo.toml", manifest.as_bytes()));
-    let own = if input.part == BevyPart::Project { own_files(input) } else { Vec::new() };
-    files.extend(own.iter().map(|(name, text)| (*name, text.as_bytes())));
+    let mut files: Vec<(String, Vec<u8>)> = PLUGIN.iter().map(|(name, text)| text_file(name, text)).collect();
+    files.push(text_file("drawing123d/src/scene.json", &format!("{scene:#}\n")));
+    files.push(("drawing123d/src/scene.glb".into(), input.glb.to_vec()));
+    files.push(text_file("drawing123d/source.d123", input.source));
+    if let Some(play) = input.play {
+        let data = serde_json::to_string(play).map_err(|e| e.to_string())?;
+        files.push(text_file("drawing123d/src/play.json", &data));
+        files.extend(PLAY.iter().map(|(name, text)| text_file(name, text)));
+        files.extend(bundle::files().iter().map(|(name, text)| text_file(name, text)));
+    }
+    let on = input.play.is_some();
+    let manifest = asset!("plugin/plugin.toml")
+        .replace("{{features}}", if on { "\"play\"" } else { "" })
+        .replace("{{bevy}}", if on { ", \"system_font_discovery\"" } else { "" })
+        .replace("{{crates}}\n", if on { bundle::DEPS } else { "" })
+        .replace("{{content}}", &content_mark(files.iter().map(|(_, data)| data.as_slice())));
+    files.push(text_file("drawing123d/Cargo.toml", &manifest));
+    if input.part == BevyPart::Project {
+        files.extend(own_files(input).iter().map(|(name, text)| text_file(name, text)));
+    }
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect();
     crate::mesh3mf::zip_stored(&files)
+}
+
+fn text_file(name: &str, text: &str) -> (String, Vec<u8>) {
+    (name.to_owned(), text.as_bytes().to_vec())
 }
 
 /// 內容的檢查碼，寫進套件版本。zip 裡的檔案日期固定，Cargo 只看日期會以為
 /// 換掉的資料夾沒改過，繼續用舊的模型；版本不同就一定重新編譯。
-fn content_mark(files: &[(&str, &[u8])]) -> String {
-    let all: Vec<u8> = files.iter().flat_map(|(_, data)| crc32(data).to_le_bytes()).collect();
+fn content_mark<'a>(files: impl Iterator<Item = &'a [u8]>) -> String {
+    let all: Vec<u8> = files.flat_map(|data| crc32(data).to_le_bytes()).collect();
     format!("{:08x}", crc32(&all))
 }
 

@@ -404,7 +404,7 @@ pub(crate) enum AnimCtrlExit {
         html: bool,
         lang: ViewerLang,
         style: ViewerStyle,
-        bevy: Option<geom::bevy_project::BevyPart>,
+        bevy: Option<(geom::bevy_project::BevyPart, Option<geom::interact::PlayData>)>,
         plan: doc::anim_export::AnimExportPlan,
         msg: String,
     },
