@@ -4,7 +4,7 @@
 
 Drawing123D is a desktop 3D CAD application written in Rust: UI built with egui/eframe, 3D rendering with wgpu, solid geometry powered by Open CASCADE Technology (OCCT 8.0.1), and mesh boolean operations via manifold-rust.
 
-**Status**: In development (version 0.46.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
+**Status**: In development (version 0.47.0). Checks for a new version at startup and asks before auto-updating (desktop downloads, replaces and restarts; web prompts to reload; toolbar “Check for updates” checks manually, CLI `update --check` only reports). Prebuilt binaries are available for Windows, macOS (Apple Silicon / Intel), and Linux (x86_64) in [Releases](https://github.com/droger613-wq/drawing123d/releases), alongside a zero-install WebAssembly version in the browser.
 
 ## Try Online (WebAssembly)
 
@@ -220,6 +220,15 @@ Animation clips can be rendered frame by frame with CPU path tracing (BVH, shado
 - **Push/Pull (P)**: pull a closed sketch region directly, without leaving the sketch after drawing a rectangle.
 - **Shortcuts**: Space select, L line, R rectangle, C circle, A arc, F offset, P push/pull, E eraser, M move, Q rotate, S scale, T measure, B paint bucket, O orbit, H pan, Z zoom, Shift+Z zoom to fit.
 - **Not done yet**: stage three of Architectural CAD mode has not started.
+
+## 0.47.0 Create, delete and shoot objects while running
+
+- **Copy and delete**: blocks can make another copy of an object or remove one while running; stopping or restarting restores everything, and nothing is written to the file.
+- **Shoot where the camera looks**: fire an object from yourself or a turret. In first person it goes where you look, with a crosshair in the centre of the view.
+- **Hit and vanish**: on a touch event, delete "the other one" to remove only the object that was hit; other copies stay.
+- **Fixes**: fixed objects that were switched to moving no longer pass through walls at high speed, and a fast hit that bounces off now counts as a touch.
+- **Current limits**: shots fall under gravity, so faster ones fly straighter; copies cannot be dragged with nodes.
+- **File compatibility**: 0.46.0 opens files that use the new blocks, but shows those blocks as unknown.
 
 ## 0.46.0 Cameras for game-like views
 
