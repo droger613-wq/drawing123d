@@ -51,7 +51,7 @@ pub(crate) struct Hands {
 
 /// 模型多大（公尺），用來決定看多遠。
 #[derive(Resource)]
-struct Reach(f32);
+pub(crate) struct Reach(f32);
 
 pub(crate) fn add(app: &mut App, setup: CameraSetup, camera: bool, light: bool) {
     app.insert_resource(Opening(setup))
