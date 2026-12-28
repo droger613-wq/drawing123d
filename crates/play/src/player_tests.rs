@@ -170,7 +170,8 @@ fn copies_are_shot_fall_and_go_away() {
     p.button("放");
     run(&mut p, 1);
     let first = p.copies()[0].world.w_axis;
-    assert!((first.z - 105.0).abs() < 1.0 && p.copies()[0].source == AnimTarget::node("ball"), "{first} {:?}", p.out().errors);
+    // 這一幀已經往下掉了 1.4 mm
+    assert!((first.z - 105.0).abs() < 2.0 && p.copies()[0].source == AnimTarget::node("ball"), "{first} {:?}", p.out().errors);
     run(&mut p, 60);
     let copy = &p.copies()[0];
     assert!(copy.world.w_axis.z < 60.0, "掉下來 {}", copy.world.w_axis);
