@@ -4,7 +4,7 @@
 
 ## 執行
 
-1. 安裝 Rust 1.97.1 以上：<https://rustup.rs>。Linux 另外要裝 `libasound2-dev`、`libudev-dev`。
+1. 安裝 Rust 1.97.1 以上：<https://rustup.rs>。Linux 另外要裝 `libasound2-dev`、`libudev-dev`、`libwayland-dev`、`libxkbcommon-x11-0`。
 2. 在這個資料夾執行 `cargo run`。第一次要編譯 Bevy，會花比較久。
 
 拖動旋轉、滾輪或兩指縮放、右鍵或兩指拖動平移（在 Drawing123D 限制過的操作除外），空白鍵暫停動畫。

@@ -4,7 +4,7 @@ A [Bevy](https://bevy.org) 0.20 project exported from Drawing123D.
 
 ## Run it
 
-1. Install Rust 1.97.1 or later: <https://rustup.rs>. On Linux also install `libasound2-dev` and `libudev-dev`.
+1. Install Rust 1.97.1 or later: <https://rustup.rs>. On Linux also install `libasound2-dev`, `libudev-dev`, `libwayland-dev` and `libxkbcommon-x11-0`.
 2. Run `cargo run` in this folder. The first build compiles Bevy and takes a while.
 
 Drag to orbit, use the wheel or pinch to zoom, right-drag or drag with two fingers to pan (except for what you locked in Drawing123D). Space pauses the animation.
