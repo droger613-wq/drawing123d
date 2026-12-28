@@ -5,13 +5,13 @@
 //! 介面用 mm、秒與世界矩陣，物件以建立時的順序編號。
 
 use super::{
-    MM, PhysBody, PhysBodyKind, PhysJoint, PhysSettings, Scene, body_density, normalized_bounce_dirs, pose_m,
+    MM, PhysBody, PhysBodyKind, PhysJoint, PhysSettings, Scene, SimWorld, body_density, normalized_bounce_dirs, pose_m,
     validate_settings, vec_m,
 };
 use crate::{ShapeMode, decompose, parry_quat};
 use glam::DVec3;
 use rapier3d_f64::dynamics::{IntegrationParameters, RigidBody, RigidBodyActivation, RigidBodyType};
-use rapier3d_f64::geometry::{ActiveCollisionTypes, ColliderHandle, ContactPair};
+use rapier3d_f64::geometry::{ActiveCollisionTypes, ColliderBuilder, ColliderHandle, ContactPair, SharedShape};
 use rapier3d_f64::math::{Pose, Vector};
 use std::collections::{BTreeMap, HashMap};
 
@@ -218,6 +218,67 @@ impl Live {
         Ok(())
     }
 
+    /// 照 `src` 現在的角色與形狀再放一個，位置是它一開始的位置加上 `offset`（mm）。
+    /// `slot` 是之前拿掉的同款物件，拿來重用。回傳編號。
+    pub fn spawn(&mut self, src: usize, offset: [f64; 3], slot: Option<usize>) -> Result<usize, String> {
+        let mut body = self.bodies[src].clone();
+        body.kind = self.first_kinds[src];
+        (0..3).for_each(|k| body.world[12 + k] += offset[k]);
+        let i = match slot {
+            Some(i) => {
+                self.first_kinds[i] = body.kind;
+                self.bodies[i] = body;
+                i
+            }
+            None => self.add(body, src)?,
+        };
+        let shape = self.scene.world.collider_set[self.scene.colliders[src]].shared_shape().clone();
+        let density = body_density(i, &self.bodies[i], self.scene.scales[i])?;
+        self.reshape(i, shape);
+        let world = &mut self.scene.world;
+        let collider = &mut world.collider_set[self.scene.colliders[i]];
+        if matches!(self.bodies[i].kind, PhysBodyKind::Dynamic | PhysBodyKind::WakeOnHit) {
+            match &self.scene.wheels[i] {
+                Some(fit) => fit.weigh(collider, density),
+                None => collider.set_density(density),
+            }
+            world.rb_set[self.scene.handles[i]].recompute_mass_properties_from_colliders(&world.collider_set);
+        }
+        self.put_back(i);
+        self.set_present(i, true);
+        Ok(i)
+    }
+
+    fn add(&mut self, body: PhysBody, src: usize) -> Result<usize, String> {
+        let i = self.bodies.len();
+        let (handle, collider, scale) = self.scene.world.add_body(i, &body)?;
+        let kinds = ActiveCollisionTypes::default()
+            | ActiveCollisionTypes::KINEMATIC_FIXED
+            | ActiveCollisionTypes::KINEMATIC_KINEMATIC;
+        self.scene.world.collider_set[collider].set_active_collision_types(kinds);
+        self.scene.handles.push(handle);
+        self.scene.colliders.push(collider);
+        self.scene.scales.push(scale);
+        self.scene.bounce_dirs.push(self.scene.bounce_dirs[src]);
+        self.scene.wheels.push(self.scene.wheels[src].clone());
+        self.scene.awake.push(false);
+        self.scene.ground_contact.push(false);
+        self.index.insert(collider, i);
+        self.targets.push(None);
+        self.placed.push(self.step + 1);
+        self.first_kinds.push(body.kind);
+        self.bodies.push(body);
+        Ok(i)
+    }
+
+    /// 射出去：一定會動，而且一出來就碰到的也算碰到。
+    pub fn launch(&mut self, i: usize, v: [f64; 3]) -> Result<(), String> {
+        self.set_kind(i, PhysBodyKind::Dynamic)?;
+        self.set_velocity(i, v);
+        self.placed[i] = 0;
+        Ok(())
+    }
+
     /// 用來走路：永遠站直，也不會被牆或地面的摩擦力黏住。
     pub fn walk(&mut self, i: usize) {
         let handle = self.scene.colliders[i];
@@ -312,13 +373,39 @@ impl Live {
                 Some(fit) => fit.shape.clone(),
                 None => self.scene.world.shapes.get(&shape, self.scene.scales[i] * MM).map_err(|e| format!("物件 {i} 碰撞形狀建立失敗：{e}"))?,
             };
+            self.reshape(i, made);
             let world = &mut self.scene.world;
-            world.collider_set[self.scene.colliders[i]].set_shape(made);
             // 網格沒有體積，重心要現在就更新，下一步才不會算錯
             world.rb_set[self.scene.handles[i]].recompute_mass_properties_from_colliders(&world.collider_set);
         }
         self.bodies[i].shape.mode = ShapeMode::Convex;
         Ok(())
+    }
+
+    /// 換形狀。引擎只在接上碰撞體時算防穿牆要用的厚度，所以整個重做，不能只換形狀。
+    fn reshape(&mut self, i: usize, shape: SharedShape) {
+        let world = &mut self.scene.world;
+        let SimWorld { collider_set, islands, rb_set, soft_bodies, .. } = world;
+        let Some(old) = collider_set.remove(self.scene.colliders[i], islands, rb_set, soft_bodies, false) else { return };
+        let mut new = ColliderBuilder::new(shape)
+            .friction(old.friction())
+            .restitution(old.restitution())
+            .density(old.density())
+            .active_hooks(old.active_hooks())
+            .active_collision_types(old.active_collision_types());
+        if let Some(at) = old.position_wrt_parent() {
+            new = new.position(*at);
+        }
+        let handle = world.collider_set.insert_with_parent(new.build(), self.scene.handles[i], &mut world.rb_set);
+        let rb = &mut world.rb_set[self.scene.handles[i]];
+        if !rb.is_enabled() {
+            // 隱藏中的再關一次，新的碰撞體才會跟著關掉
+            rb.set_enabled(true);
+            rb.set_enabled(false);
+        }
+        self.index.remove(&self.scene.colliders[i]);
+        self.index.insert(handle, i);
+        self.scene.colliders[i] = handle;
     }
 }
 

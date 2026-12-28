@@ -3,7 +3,9 @@
 import { Box3, Matrix4, PropertyBinding, Vector3 } from 'three';
 import { createRuntime } from '../../../crates/logic-run/assets/runtime.js';
 import { EYE } from './camera.js';
+import { Copies } from './copies.js';
 import { fromGltf } from './drag.js';
+import { called } from './names.js';
 
 export class LogicPlayer {
   constructor({ setup, gltf, drag, physics, camera, pad, onText, onAsk, onError }) {
@@ -30,6 +32,7 @@ export class LogicPlayer {
       const m = mesh.material;
       this.rest.set(mesh, { color: m.color.clone(), map: m.map, metalness: m.metalness });
     }
+    this.copies = new Copies({ root: gltf.scene, drag, chains: this.chains, rest: this.rest, physics, aim: (at) => camera.aim(at) });
   }
 
   /// 物件與它外層的群組。
@@ -47,6 +50,7 @@ export class LogicPlayer {
     this.out = null;
     this.seen = '';
     this.drag.values = this.drag.linkage.home();
+    this.copies.clear();
     this.physics?.reset();
     this.camera.reset();
     this.pad.show(true);
@@ -57,8 +61,10 @@ export class LogicPlayer {
   stop() {
     this.runtime = null;
     this.pad.show(false);
+    this.pad.aim(false);
     this.camera.reset();
     this.drag.linkage.fixed.clear();
+    this.copies.clear();
     if (this.seen) this.refresh({ show: [], color: [], drag: [] });
     this.onText('');
     this.onAsk(null);
@@ -107,10 +113,13 @@ export class LogicPlayer {
     const out = this.runtime.step(input);
     for (const [id, i] of this.index) drag.values[i] = out.values[id].slice();
     this.pose(out.clip);
+    this.copies.run(out.objects);
     this.refresh(out);
     this.events.push(...this.physicsStep(dt, out.physics));
     drag.apply();
+    this.copies.sync();
     this.camera.run(out.camera, dt, this.scene());
+    this.pad.aim(!!this.camera.me());
     this.onText(out.text);
     this.onAsk(out.ask);
     if (out.errors.length) this.onError(out.errors[0].message);
@@ -146,7 +155,7 @@ export class LogicPlayer {
   physicsStep(dt, commands) {
     if (!this.physics) return [];
     const { show } = this.look;
-    const hidden = (object) => last(show, (id) => this.chains[object].includes(id)) === false;
+    const hidden = (object) => this.copies.gone.has(object) || last(show, (id) => called(this.chains[object], id)) === false;
     return this.physics.step(commands, { dt, hidden, ...this.drag.driving() });
   }
 
@@ -162,15 +171,15 @@ export class LogicPlayer {
   /// 顯示、顏色與可否拖動；和上一幀相同就不用重套。
   refresh({ show, color, drag }) {
     const me = this.camera.me();
-    const now = JSON.stringify([show, color, drag, me]);
+    const now = JSON.stringify([show, color, drag, me, this.copies.version]);
     if (now === this.seen) return;
     this.seen = now;
     this.look = { show, color, drag };
     for (const [mesh, rest] of this.rest) {
       const object = this.drag.objectOf.get(mesh);
-      const mine = (id) => object !== undefined && this.chains[object].includes(id);
+      const mine = (id) => object !== undefined && called(this.chains[object], id);
       // 第一人稱時自己不畫，但照樣會碰撞
-      mesh.visible = (last(show, mine) ?? true) && !(me && mine(me));
+      mesh.visible = (last(show, mine) ?? true) && !(me && mine(`${me}!`)) && !this.copies.gone.has(object);
       const c = last(color, mine);
       const m = mesh.material;
       if (c) m.color.set(c);

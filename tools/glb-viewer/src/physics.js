@@ -2,6 +2,7 @@
 // Live 對應 crates/sim/src/physics/live.rs 與 physics.rs 的 Scene，
 // PhysicsPlayer 對應 apps/drawing123d/src/blocks/physics.rs；改一邊要一起改另一邊。
 // 傳入傳出都是 mm、Z 朝上、欄優先矩陣；引擎裡用公尺。
+import { called } from './names.js';
 import { Passing, REACH } from './passing.js';
 import { before as energyOf, mount, refresh, resist, roller, settle, weigh } from './rolling.js';
 import { IDENTITY, inverse, mul } from './vec.js';
@@ -76,7 +77,8 @@ function between(a, b, u) {
 export class Live {
   constructor(R, data) {
     this.R = R;
-    this.data = data;
+    // 複製品會加在後面，不能改到原本的清單
+    this.data = { ...data, bodies: data.bodies.slice() };
     this.world = new R.World(xyz([0, 0, 0]));
     this.world.timestep = data.dt;
     this.setGravity(data.gravity);
@@ -136,12 +138,24 @@ export class Live {
       rb.setLinvel(xyz(b.linvel, MM), true);
       rb.setAngvel(xyz(b.angvel), true);
     }
+    const collider = this.addCollider(rb, i, b.still ?? b.solid, b.friction, b.restitution, desc === 'dynamic' ? b.density : 0);
+    const roll = roller(this.data.shapes[b.solid]);
+    if (desc === 'dynamic') weigh(collider, roll, b.density);
+    if (b.still == null) mount({ rb, collider }, roll);
+    return {
+      rb, collider, start, kind: b.kind, first: b.kind, solid: b.still == null, roll,
+      target: null, placed: 1, awake: false, grounded: false, on: true,
+    };
+  }
+
+  addCollider(rb, i, shape, friction, restitution, density) {
+    const { R } = this;
     const { ActiveCollisionTypes: T } = R;
-    const collider = world.createCollider(
-      new R.ColliderDesc(this.shapes[b.still ?? b.solid])
-        .setFriction(b.friction)
-        .setRestitution(b.restitution)
-        .setDensity(desc === 'dynamic' ? b.density : 0)
+    const collider = this.world.createCollider(
+      new R.ColliderDesc(this.shapes[shape])
+        .setFriction(friction)
+        .setRestitution(restitution)
+        .setDensity(density)
         // 預設不算「被帶著走的」與固定物件的接觸，門碰到牆才偵測得到
         .setActiveCollisionTypes(T.DEFAULT | T.KINEMATIC_FIXED | T.KINEMATIC_KINEMATIC)
         .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS | R.ActiveEvents.CONTACT_FORCE_EVENTS)
@@ -150,13 +164,7 @@ export class Live {
       rb,
     );
     this.index.set(collider.handle, i);
-    const roll = roller(this.data.shapes[b.solid]);
-    if (desc === 'dynamic') weigh(collider, roll, b.density);
-    if (b.still == null) mount({ rb, collider }, roll);
-    return {
-      rb, collider, start, kind: b.kind, first: b.kind, solid: b.still == null, roll,
-      target: null, placed: 1, awake: false, grounded: false, on: true,
-    };
+    return collider;
   }
 
   /// 係數乘 1：結果等於物件自己設的值。
@@ -286,8 +294,13 @@ export class Live {
     const [one, two] = [this.bodies[a], this.bodies[b]];
     if (b === GROUND) return push > 0 || this.onGround(one.collider);
     if (push <= 0) return one.collider.contactCollider(two.collider, TOUCH_GAP) !== null;
+    // 被擋下的速度一步能走多遠；遠超過現在的距離就是真的撞到，只是已經彈開或轉走
+    const light = [one, two].reduce((sum, { rb }) => sum + (rb.isDynamic() ? 1 / rb.mass() : 0), 0);
+    const blocked = push * light * this.data.dt ** 2;
+    if (blocked > REACH) return true;
     const c = one.collider.contactCollider(two.collider, REACH);
     if (!c) return false;
+    if (blocked > 2 * c.distance) return true;
     // 碰到後彈開的，這一步最多只會離開這麼遠
     const [v, w] = [one.rb.velocityAtPoint(c.point1), two.rb.velocityAtPoint(c.point2)];
     const n = c.normal1;
@@ -423,9 +436,13 @@ export class Live {
 
   setPresent(i, on) {
     this.bodies[i].rb.setEnabled(on);
-    if (!on) for (const p of [...this.near.values()]) if (p.a === i || p.b === i) this.near.delete(p.key);
+    if (!on) this.detach(i);
     this.bodies[i].placed = this.steps + 1;
     this.forget(i);
+  }
+
+  detach(i) {
+    for (const p of [...this.near.values()]) if (p.a === i || p.b === i) this.near.delete(p.key);
   }
 
   forget(i) {
@@ -470,11 +487,47 @@ export class Live {
     const b = this.bodies[i];
     const { solid } = this.data.bodies[i];
     if (!b.solid && solid != null) {
-      b.collider.setShape(this.shapes[solid]);
+      // 引擎只在接上碰撞體時算防穿牆要用的厚度，所以整個重做，不能只換形狀
+      const old = b.collider;
+      b.collider = this.addCollider(b.rb, i, solid, old.friction(), old.restitution(), 0);
+      this.index.delete(old.handle);
+      this.world.removeCollider(old, false);
+      this.detach(i);
+      if (!b.rb.isEnabled()) {
+        // 隱藏中的再關一次，新的碰撞體才會跟著關掉
+        b.rb.setEnabled(true);
+        b.rb.setEnabled(false);
+      }
       b.solid = true;
       mount(b, b.roll);
     }
     return b.solid;
+  }
+
+  /// 照 `src` 現在的角色與形狀再放一個，位置是它一開始的位置加上 `offset`（mm）。
+  /// `slot` 是之前拿掉的位置，拿來重用。回傳編號。
+  spawn(src, offset, slot) {
+    const from = this.data.bodies[src];
+    const kind = this.bodies[src].first;
+    const start = from.start.map((v, k) => (k >= 12 && k < 15 ? v + offset[k - 12] : v));
+    const def = { ...from, kind, start, still: kind !== 'fixed' && from.solid != null ? null : from.still };
+    const i = slot ?? this.bodies.length;
+    if (slot != null) {
+      this.index.delete(this.bodies[i].collider.handle);
+      this.world.removeRigidBody(this.bodies[i].rb);
+    }
+    this.data.bodies[i] = def;
+    this.bodies[i] = this.addBody(def, i);
+    this.bodies[i].placed = this.steps + 1;
+    this.forget(i);
+    return i;
+  }
+
+  /// 射出去：一定會動，而且一出來就碰到的也算碰到。
+  shoot(i, v) {
+    this.setKind(i, 'dynamic');
+    this.setVelocity(i, v);
+    this.bodies[i].placed = 0;
   }
 
   /// 用來走路：永遠站直，也不會被牆或地面的摩擦力黏住。
@@ -549,6 +602,38 @@ export class PhysicsPlayer {
       const back = inverse(this.live.pose(i));
       return { object, rest, shear: back ? mul(back, rest) : IDENTITY, driven: rest, carry: null, hidden: false };
     });
+    this.chains.length = this.ids.length = this.bodies.length;
+  }
+
+  /// 照 `source` 物件再放一個，物件編號 `object`、在積木裡叫 `ids`。
+  /// 有 `velocity`（mm/s）時射出去。
+  spawn(source, object, ids, offset, velocity) {
+    const from = this.bodies.findIndex((b) => b.source === undefined && b.object === source);
+    if (from < 0) return;
+    const free = this.bodies.findIndex((b) => b.free && b.source === source);
+    const i = this.live.spawn(from, offset, free < 0 ? null : free);
+    const { rest, shear } = this.bodies[from];
+    const at = rest.map((v, k) => (k >= 12 && k < 15 ? v + offset[k - 12] : v));
+    this.bodies[i] = { object, source, rest: at, shear, driven: at, carry: null, hidden: false, free: false };
+    this.chains[i] = [object];
+    this.ids[i] = ids;
+    if (velocity) this.live.shoot(i, velocity);
+  }
+
+  remove(object) {
+    const i = this.bodies.findIndex((b) => !b.free && b.source !== undefined && b.object === object);
+    if (i < 0) return;
+    this.live.setPresent(i, false);
+    this.bodies[i].free = true;
+    this.ids[i] = [];
+  }
+
+  /// 複製品從原物件一開始的位置移到現在位置的矩陣；沒有物理身體是 null。
+  moveOf(object) {
+    const i = this.bodies.findIndex((b) => !b.free && b.source !== undefined && b.object === object);
+    if (i < 0) return null;
+    const source = this.bodies.find((b) => b.source === undefined && b.object === this.bodies[i].source);
+    return mul(this.world(i), inverse(source.rest));
   }
 
   world(i) {
@@ -559,9 +644,10 @@ export class PhysicsPlayer {
   /// `worldOf` 給還沒算物理的位置；`held` 是手抓著的節點的物件；`hidden` 問物件是不是藏起來。
   step(commands, { dt, worldOf, held, hidden }) {
     const before = this.bodies.map((b) => b.driven);
-    for (const b of this.bodies) b.driven = worldOf(b.object);
+    for (const b of this.bodies) b.driven = b.source === undefined ? worldOf(b.object) : b.rest;
     for (const c of commands) this.command(c);
     this.bodies.forEach((b, i) => {
+      if (b.free) return;
       const gone = hidden(b.object);
       if (b.hidden !== gone) {
         b.hidden = gone;
@@ -630,7 +716,7 @@ export class PhysicsPlayer {
   }
 
   named(id) {
-    return this.ids.flatMap((ids, i) => (ids.includes(id) ? [i] : []));
+    return this.ids.flatMap((ids, i) => (ids.length && called(ids, id) ? [i] : []));
   }
 
   /// 積木會問到的速度與接觸；群組的速度取平均。
@@ -652,6 +738,7 @@ export class PhysicsPlayer {
   moved() {
     const out = new Map();
     this.bodies.forEach((b, i) => {
+      if (b.source !== undefined) return;
       const world = this.world(i);
       // 單精度，差千分之一 mm 以內當作沒動
       if (farthest(world, b.driven) >= 1e-3) out.set(b.object, world);

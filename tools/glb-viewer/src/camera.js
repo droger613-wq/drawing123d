@@ -9,6 +9,7 @@ export function shownFov(fov, aspect) {
 }
 
 /// 檢視器的 Y 朝上與跟隨計算的 Z 朝上互換。
+const M_TO_MM = 1000;
 const toZ = ([x, y, z]) => [x, -z, y];
 const toY = ([x, y, z]) => [x, z, -y];
 const swap = (p, f) => ({ ...p, pos: f(p.pos), target: f(p.target) });
@@ -193,6 +194,14 @@ export class CameraView {
     this.fov = fov;
     this.setFlat(flat);
     this.resize(this.camera.aspect);
+  }
+
+  /// 往鏡頭方向射要用的眼睛位置與方向（模型座標）；`at` 不是自己時沒有眼睛，從它的中心射。
+  sight(at) {
+    const { pos, target } = swap(this.pose(), toZ);
+    const d = target.map((v, k) => v - pos[k]);
+    const n = Math.hypot(...d);
+    return { eye: this.eyes?.object === at.replace(/!$/, '') ? pos.map((v) => v * M_TO_MM) : null, dir: n > 0 ? d.map((v) => v / n) : [0, 1, 0] };
   }
 
   /// 搖桿的 [右, 上] 照現在的視角換成物件座標的 [X, Y]。

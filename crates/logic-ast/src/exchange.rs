@@ -25,7 +25,7 @@ pub struct Names {
 impl Names {
     fn list(&self, kind: &FieldKind) -> Option<&BTreeMap<String, String>> {
         match kind {
-            FieldKind::Object => Some(&self.objects),
+            FieldKind::Object | FieldKind::Target => Some(&self.objects),
             FieldKind::Node | FieldKind::Path => Some(&self.nodes),
             FieldKind::Clip => Some(&self.clips),
             FieldKind::Shot => Some(&self.shots),
@@ -71,7 +71,7 @@ impl Workspace {
                 let id = b.text(&f.name);
                 let Some(name) = names.list(&f.kind).and_then(|l| l.get(id)) else { continue };
                 let key = match f.kind {
-                    FieldKind::Object => "objects",
+                    FieldKind::Object | FieldKind::Target => "objects",
                     FieldKind::Clip => "clips",
                     FieldKind::Shot => "shots",
                     _ => "nodes",

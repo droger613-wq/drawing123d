@@ -54,6 +54,9 @@ impl App {
     }
 
     pub(super) fn pad_overlay_ui(&mut self, ctx: &egui::Context, stage: Rect) {
+        if self.shots_walking() && self.interact.play().is_some_and(|play| play.pad.aim) {
+            crosshair(ctx, stage);
+        }
         let Some(play) = self.interact.play_mut() else { return };
         let pad = &mut play.pad;
         let mut left = stage.left() + 10.0;
@@ -99,6 +102,19 @@ fn with_keys([right, up]: [f64; 2], down: impl Fn(Key) -> bool) -> [f64; 2] {
     let on = |key| f64::from(u8::from(down(key)));
     let v = [right + on(Key::D) - on(Key::A), up + on(Key::W) - on(Key::S)];
     v.map(|x| x / v[0].hypot(v[1]).max(1.0))
+}
+
+/// 正中央的準星：黑底白線，什麼背景都看得到。不擋點選與拖拉。
+fn crosshair(ctx: &egui::Context, stage: Rect) {
+    let id = Id::unique("blocks_aim");
+    Area::new(id).fixed_pos(stage.center()).interactable(false).constrain(false).show(ctx, |ui| {
+        let p = ui.painter().with_clip_rect(stage);
+        for (width, color) in [(4.0, Color32::from_black_alpha(120)), (2.0, Color32::WHITE)] {
+            for way in [vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0)] {
+                p.line_segment([stage.center() + way * 4.0, stage.center() + way * 11.0], Stroke::new(width, color));
+            }
+        }
+    });
 }
 
 /// 佔住這塊位置，滑鼠不會穿過去碰到 3D 畫面。

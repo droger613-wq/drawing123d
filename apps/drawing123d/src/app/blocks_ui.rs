@@ -109,7 +109,7 @@ impl App {
         let Some(b) = model.ws.find(&id) else { return };
         for f in b.def().map(|d| d.fields.as_slice()).unwrap_or_default() {
             let object = match f.kind {
-                FieldKind::Object => b.text(&f.name).to_owned(),
+                FieldKind::Object | FieldKind::Target => b.text(&f.name).to_owned(),
                 FieldKind::Node | FieldKind::Path => {
                     model.look.node(b.text(&f.name)).map(|n| logic_object(&n.target)).unwrap_or_default()
                 }
@@ -133,7 +133,7 @@ impl App {
         let node = draggable_node(&scene, &self.session.doc.interact, &p.leaf);
         let value = match kind {
             // 群組或組裝裡單獨會動的零件選那個零件，其他選整個物件
-            FieldKind::Object => logic_object(node.map_or(&AnimTarget::node(&p.top_id), |n| &n.target)),
+            FieldKind::Object | FieldKind::Target => logic_object(node.map_or(&AnimTarget::node(&p.top_id), |n| &n.target)),
             FieldKind::Node => model.look.node(&node?.id).filter(|n| !n.axes.is_empty())?.id.clone(),
             FieldKind::Path => model.look.node(&node?.id).filter(|n| n.path)?.id.clone(),
             _ => return None,

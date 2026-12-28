@@ -33,7 +33,7 @@ pub(crate) fn display_mesh_key(
 /// 避免面編號對不上。
 pub(crate) fn solid_pick_targets<'a>(
     doc: &'a Doc,
-    anim: &AnimState,
+    anim: &'a AnimState,
     explode: f64,
     meshes: &'a HashMap<String, DisplayMesh>,
 ) -> Vec<SolidPickTarget<'a>> {
@@ -54,7 +54,7 @@ pub(crate) fn solid_pick_targets<'a>(
 /// 共用孔／螺孔待挖連打時，剛挖完的面立刻能再點下一個位置。
 pub(crate) fn solid_pick_targets_fallback<'a>(
     doc: &'a Doc,
-    anim: &AnimState,
+    anim: &'a AnimState,
     explode: f64,
     meshes: &'a HashMap<String, DisplayMesh>,
     last_mesh_key: &HashMap<String, String>,

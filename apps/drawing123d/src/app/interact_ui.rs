@@ -524,7 +524,9 @@ impl App {
             (None, Some(h)) => (h.top_id, h.solid_id, h.point),
             (None, None) => return None,
         };
-        Some(Picked { leaf: leaf_target(&scene, &top_id, &id)?, top_id, point })
+        let copy = self.interact.play().is_some_and(|play| play.copies.get(&id).is_some());
+        let leaf = if copy { Some(AnimTarget::node(&id)) } else { leaf_target(&scene, &top_id, &id) };
+        Some(Picked { leaf: leaf?, top_id, point })
     }
 
     fn interact_grab(&mut self, c: Cursor) {

@@ -207,3 +207,43 @@ fn a_walker_stays_upright_and_is_stopped_by_a_wall() {
     assert!((w[14] - 50.0).abs() < 1.0 && (w[10] - 1.0).abs() < 1e-9, "站直、不爬牆：{w:?}");
     assert!(l.touching(0, Touch::Body(1)));
 }
+
+#[test]
+fn a_copy_falls_and_is_hit_like_its_source_and_its_slot_is_reused() {
+    let mut l = live(vec![dynamic_cube(translate(0.0, 0.0, 50.0))]);
+    let i = l.spawn(0, [300.0, 0.0, 200.0], None).unwrap();
+    assert_eq!((i, l.len()), (1, 2));
+    assert!((l.world(1)[12] - 300.0).abs() < 1e-6 && (l.world(1)[14] - 250.0).abs() < 1e-6);
+    let mut hit = false;
+    for _ in 0..120 {
+        hit |= l.advance(FRAME).contains(&(1, Touch::Ground));
+    }
+    assert!(hit && (l.world(1)[14] - 50.0).abs() < 1.0, "掉到地面：{}", l.world(1)[14]);
+    l.set_present(1, false);
+    assert_eq!(l.spawn(0, [0.0, 0.0, 400.0], Some(1)).unwrap(), 1);
+    assert_eq!(l.len(), 2);
+    assert!((l.world(1)[14] - 450.0).abs() < 1e-6 && l.velocity(1) == [0.0; 3]);
+}
+
+#[test]
+fn a_fast_shot_hits_a_thin_wall_even_at_point_blank() {
+    for (gap, speed) in [(400.0, 50_000.0), (0.0, 1000.0)] {
+        let wall = PhysBody::new(cube(10.0), translate(105.0 + gap, 0.0, 500.0), PhysBodyKind::Fixed);
+        let mut l = live(vec![PhysBody { kind: PhysBodyKind::Fixed, ..dynamic_cube(translate(-900.0, 0.0, 500.0)) }, wall]);
+        l.advance(FRAME);
+        let i = l.spawn(0, [950.0, 0.0, 0.0], None).unwrap();
+        l.launch(i, [speed, 0.0, 0.0]).unwrap();
+        assert!(run(&mut l, 0.3).contains(&(1, Touch::Body(2))), "距離 {gap} mm");
+    }
+}
+
+#[test]
+fn a_hidden_body_stays_out_of_the_way_after_it_starts_moving() {
+    let mut l = live(vec![dynamic_cube(translate(0.0, 0.0, 50.0)), fixed(translate(-300.0, 0.0, 60.0))]);
+    l.set_present(1, false);
+    for k in 1..=60 {
+        l.carry(1, &translate(-300.0 + 5.0 * k as f64, 0.0, 60.0));
+        l.advance(FRAME);
+    }
+    assert!(l.world(0)[12].abs() < 1.0, "{}", l.world(0)[12]);
+}

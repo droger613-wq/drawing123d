@@ -1,0 +1,44 @@
+{
+ "blocks": {
+  "languageVersion": 0,
+  "blocks": [
+   {
+    "type": "d123_on_button",
+    "id": "e1",
+    "x": 40,
+    "y": 0,
+    "fields": {
+     "LABEL": "射",
+     "AGAIN": "ignore"
+    },
+    "next": {
+     "block": {
+      "type": "d123_shoot",
+      "id": "s1",
+      "fields": {
+       "AT": "s_me",
+       "OBJ": "s_ball"
+      },
+      "inputs": {
+       "FAST": {
+        "block": {
+         "type": "math_number",
+         "id": "n1",
+         "fields": {
+          "NUM": 9000
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "variables": [
+  {
+   "name": "分數",
+   "id": "var1"
+  }
+ ]
+}

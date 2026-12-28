@@ -245,6 +245,14 @@ impl App {
         Some(&self.shots.playing.as_ref()?.eyes.as_ref()?.target)
     }
 
+    /// 往鏡頭方向射要用的：眼睛的位置與方向。`at` 不是自己時沒有眼睛，從它的中心射。
+    pub(super) fn shots_aim(&self, at: &str) -> (Option<DVec3>, DVec3) {
+        let now = self.shots_pose();
+        let (pos, target) = (DVec3::from(now.pos), DVec3::from(now.target));
+        let mine = self.shots_me().is_some_and(|me| doc::logic_object(me) == at.trim_end_matches('!'));
+        (mine.then_some(pos), (target - pos).normalize_or(DVec3::Y))
+    }
+
     /// 物件現在的位置與方向。
     fn shots_world(&self, target: &AnimTarget) -> Option<DMat4> {
         let pose = self.anim.interact_pose.as_ref()?;

@@ -70,6 +70,24 @@ pub enum CameraOrder {
     Stay,
 }
 
+/// 積木要畫面複製或刪除的物件。
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum Spawn {
+    /// 把 `object` 複製一份叫 `id`，中心放在 `at` 的中心加上 `offset`（mm）。
+    /// 有 `shoot` 時改成從 `at` 的前面朝鏡頭方向射出，每秒這麼多 mm。
+    Spawn {
+        id: String,
+        object: String,
+        at: String,
+        offset: [f64; 3],
+        #[serde(default)]
+        shoot: Option<f64>,
+    },
+    /// 拿掉一個複製品，或這個物件和它全部的複製品。
+    Delete { object: String },
+}
+
 /// 畫面上的搖桿，都是 -1 到 1。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Stick {
@@ -135,6 +153,7 @@ pub struct Output {
     pub ask: Option<Ask>,
     pub physics: Vec<Physics>,
     pub camera: Vec<CameraOrder>,
+    pub objects: Vec<Spawn>,
     /// 這一幀執行到的積木。
     pub steps: Vec<String>,
     /// 還沒做完、停在上面的積木。

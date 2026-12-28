@@ -303,6 +303,16 @@ Setting a node never moves the model.
   `d123_camera_first` (`OBJ`, input `SPEED` mm/s) is first person: it starts
   physics, walks the object with an on-screen joystick (or WASD) and puts the
   camera at its eye height; walls stop it. Use one upright solid as the player.
+  `d123_spawn` (`OBJ` template, `AT` object, inputs `DX`/`DY`/`DZ` mm) copies an
+  object while running, centred on `AT` plus the offset; `d123_delete` (`OBJ`)
+  removes one. Target fields also accept `@new` (the copy just made), `@this`
+  (the object that triggered the event) and `@other` (the other one in a hit).
+  `d123_shoot` (`AT` shooter, `OBJ` template, input `FAST` mm/s) copies `OBJ` in
+  front of `AT` and launches it where the camera looks, starting physics; with
+  `AT` = the first-person object it leaves from the eye. Pair it with
+  `d123_on_hit` + `d123_delete` for shooting games.
+  Copies share the template's events and physics; at most 200 at once. Nothing
+  is written to the model.
   On-screen controls: `d123_on_button` (event, `LABEL` = the button text),
   `d123_stick_drive` (`OBJ`, input `SPEED` mm/s; needs `d123_physics` started
   and the object moving) and `d123_stick` (`WAY: right|up|x|y`, a number from

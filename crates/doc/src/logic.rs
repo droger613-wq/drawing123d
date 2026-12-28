@@ -145,7 +145,8 @@ fn physics_setup(ws: &Workspace) -> Option<Value> {
     let speeds: BTreeSet<&str> = of("d123_speed").iter().map(|b| b.text("OBJ")).collect();
     let mut touching: BTreeSet<(&str, &str)> = of("d123_touching").iter().map(|b| (b.text("OBJ"), b.text("OTHER"))).collect();
     touching.extend(of("d123_touching_ground").iter().map(|b| (b.text("OBJ"), "")));
-    let moves: BTreeSet<&str> = of("d123_set_body").iter().chain(&of("d123_camera_first")).map(|b| b.text("OBJ")).collect();
+    let moves = ["d123_set_body", "d123_camera_first", "d123_shoot"].iter().flat_map(|kind| of(kind));
+    let moves: BTreeSet<&str> = moves.map(|b| b.text("OBJ")).collect();
     Some(json!({ "speeds": speeds, "touching": touching, "moves": moves }))
 }
 
@@ -160,7 +161,13 @@ fn pad_setup(ws: &Workspace) -> Option<Value> {
             buttons.push(name);
         }
     }
-    (stick || !buttons.is_empty()).then(|| json!({ "stick": stick, "buttons": buttons }))
+    let has = |kind: &str| used().any(|b| b.kind == kind);
+    let mut out = json!({ "stick": stick, "buttons": buttons });
+    // 第一人稱又會發射的，正中央要有準星
+    if has("d123_shoot") && has("d123_camera_first") {
+        out["aim"] = true.into();
+    }
+    (stick || !buttons.is_empty()).then_some(out)
 }
 
 /// 往返播放的一輪是去加回，和匯出的動畫相同。
@@ -218,6 +225,26 @@ mod tests {
         let setup = doc.logic_setup().unwrap();
         assert_eq!(setup["physics"], json!({ "speeds": [], "touching": [], "moves": ["s_me"] }));
         assert_eq!(setup["pad"], json!({ "stick": true, "buttons": [] }));
+    }
+
+    #[test]
+    fn a_shot_object_can_move() {
+        let mut doc = Doc::default();
+        doc.set_interact_logic(include_str!("../../logic-ast/tests/samples/shoot.json")).unwrap();
+        assert_eq!(doc.logic_setup().unwrap()["physics"], json!({ "speeds": [], "touching": [], "moves": ["s_ball"] }));
+    }
+
+    #[test]
+    fn shooting_in_first_person_shows_a_crosshair() {
+        let block = |kind: &str| format!(r#"{{"type":"{kind}","id":"{kind}"}}"#);
+        let aim = |kinds: &[&str]| {
+            let mut doc = Doc::default();
+            let blocks: Vec<String> = ["d123_on_start"].iter().chain(kinds).map(|k| block(k)).collect();
+            doc.set_interact_logic(&format!(r#"{{"blocks":{{"blocks":[{}]}}}}"#, blocks.join(","))).unwrap();
+            doc.logic_setup().unwrap()["pad"]["aim"] == json!(true)
+        };
+        assert!(aim(&["d123_camera_first", "d123_shoot"]));
+        assert!(!aim(&["d123_camera_first"]) && !aim(&["d123_stick_drive", "d123_shoot"]));
     }
 
     #[test]

@@ -131,6 +131,7 @@ fn profile(points: &[DVec3], axis: DVec3, convex: bool) -> Option<[f64; 4]> {
 
 /// 一個物件改用的輪子外形。重量分布照外圍的大圓柱算
 /// （引擎算圓角圓柱只看裡面那一層，輪子會滾太遠），密度再乘 `density` 讓總重照舊。
+#[derive(Clone)]
 pub(super) struct Fit {
     pub(super) shape: SharedShape,
     weigh_as: SharedShape,

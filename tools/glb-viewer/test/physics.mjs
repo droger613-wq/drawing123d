@@ -270,4 +270,25 @@ function world(auto = false) {
   near(m[14], 0, 0.5, '掉到地面，沒有黏在牆上');
   near(m[10], 1, 1e-4, '站直');
 }
+// 複製品照原物件掉落、碰撞，位置可以重用
+{
+  const live = new Live(RAPIER, data([body('dynamic', at(0, 0, 0))]));
+  const i = live.spawn(0, [300, 0, 200], null);
+  assert.equal(i, 1);
+  near(live.pose(1)[12], 300, 0.1, '放在偏移的位置');
+  assert.ok(run(live, 1.5).some(([a, b]) => a === 1 && b === GROUND), '掉到地面');
+  near(live.pose(1)[14], 0, 0.5, '停在地面');
+  live.setPresent(1, false);
+  assert.equal(live.spawn(0, [0, 0, 400], 1), 1);
+  assert.equal(live.bodies.length, 2);
+  near(live.pose(1)[14], 400, 0.1, '重用時放到新位置');
+}
+// 很快的子彈不會穿過薄牆；貼著牆射也算碰到
+for (const [gap, speed] of [[300, 50000], [333, 50000], [300, 100000], [310, 20000], [300, 10000], [300, 5000], [0, 1000]]) {
+  const live = new Live(RAPIER, data([body('fixed', at(-900, 0, 400), { still: 0, solid: 1 }), body('fixed', at(20 + gap, 0, 400), { still: 0 })]));
+  live.advance(1 / 60);
+  const i = live.spawn(0, [900, 0, 0], null);
+  live.shoot(i, [speed, 0, 0]);
+  assert.ok(run(live, 0.3).some(([a, b]) => a === 1 && b === 2), `距離 ${gap} mm`);
+}
 console.log('匯出檔的即時物理：全部通過');

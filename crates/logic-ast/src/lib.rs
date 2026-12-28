@@ -14,7 +14,7 @@ mod json;
 mod model;
 mod xml;
 
-pub use catalog::{BlockDef, Category, FieldDef, FieldKind, InputDef, InputKind, Shape, catalog, def, inputs_of};
+pub use catalog::{BlockDef, Category, FieldDef, FieldKind, InputDef, InputKind, REFS, Shape, catalog, def, inputs_of};
 pub use check::{Issue, IssueKind, References, check};
 pub use definitions::{definitions, option_key};
 pub use edit::{Place, fits, position};

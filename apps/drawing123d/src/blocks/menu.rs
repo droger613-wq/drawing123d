@@ -183,7 +183,7 @@ impl BlocksCtx<'_> {
             FieldKind::Path => "panel.blocks.no_paths",
             FieldKind::Clip => "panel.blocks.no_clips",
             FieldKind::Shot => "panel.blocks.no_shots",
-            FieldKind::Object => "panel.blocks.no_objects",
+            FieldKind::Object | FieldKind::Target => "panel.blocks.no_objects",
             _ => return,
         };
         ui.set_max_width(220.0);

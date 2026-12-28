@@ -21,6 +21,7 @@ mod arrange_ui;
 mod blocks_exchange;
 mod blocks_pad_ui;
 mod blocks_play;
+mod blocks_spawn;
 mod blocks_ui;
 mod brush_tools;
 #[cfg(test)]

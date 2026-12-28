@@ -40,3 +40,14 @@ fn a_deleted_view_is_reported() {
     let found = check(&sample(), &refs);
     assert_eq!((found.len(), found[0].kind, found[0].part.as_str()), (1, IssueKind::Missing, "SHOT"));
 }
+
+#[test]
+fn copying_and_deleting_accept_the_running_references() {
+    let ws = Workspace::from_json(include_str!("samples/spawn.json")).unwrap();
+    assert_eq!(generate(&ws), include_str!("samples/spawn.js"));
+    let shoot = Workspace::from_json(include_str!("samples/shoot.json")).unwrap();
+    assert_eq!(generate(&shoot), include_str!("samples/shoot.js"));
+    let mut refs = References::default();
+    refs.objects.extend(["s_ball".to_owned(), "s_wall".to_owned()]);
+    assert_eq!(check(&ws, &refs), []);
+}

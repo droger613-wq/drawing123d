@@ -312,7 +312,7 @@ impl Doc {
         picked: &dyn Fn(&str, &str) -> bool,
         logic: bool,
     ) -> Vec<(AnimTarget, ExportFace)> {
-        let named = if logic { self.logic_uses(&FieldKind::Object) } else { Vec::new() };
+        let named = if logic { [self.logic_uses(&FieldKind::Object), self.logic_uses(&FieldKind::Target)].concat() } else { Vec::new() };
         self.sketches(false)
             .into_iter()
             .filter(|s| picked(s.top_id, &s.node.id))

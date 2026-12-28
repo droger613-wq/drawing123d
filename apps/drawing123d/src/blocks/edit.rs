@@ -20,7 +20,7 @@ pub(super) fn make(ws: &mut Workspace, kind: &str, hints: &Hints) -> Option<Bloc
     for f in &b.def()?.fields {
         match &f.kind {
             // 「碰到」的另一個物件要自己選，不會是同一個
-            FieldKind::Object => {
+            FieldKind::Object | FieldKind::Target => {
                 if let Some(t) = hints.target.filter(|_| f.name != "OTHER") {
                     b.set_text(&f.name, t);
                 }
@@ -158,7 +158,7 @@ pub(super) fn paste(ws: &mut Workspace, from: &Workspace, selected: Option<&str>
 pub(super) fn uses(b: &Block, target: &str, look: &Lookup) -> bool {
     let fields = b.def().map(|d| d.fields.as_slice()).unwrap_or_default();
     fields.iter().any(|f| match f.kind {
-        FieldKind::Object => b.text(&f.name) == target,
+        FieldKind::Object | FieldKind::Target => b.text(&f.name) == target,
         FieldKind::Node | FieldKind::Path => {
             look.node(b.text(&f.name)).is_some_and(|n| doc::logic_object(&n.target) == target)
         }
@@ -175,7 +175,7 @@ pub(super) fn owner(ws: &Workspace, id: &str) -> String {
 }
 
 pub(super) fn wants_picker(kind: &FieldKind) -> bool {
-    matches!(kind, FieldKind::Object | FieldKind::Node | FieldKind::Path)
+    matches!(kind, FieldKind::Object | FieldKind::Target | FieldKind::Node | FieldKind::Path)
 }
 
 #[cfg(test)]
