@@ -1,7 +1,7 @@
 //! 網頁版：交給瀏覽器播，畫面忙的時候也不會斷斷續續。和匯出檔的 `sound.js` 同樣的做法。
 
 use wasm_bindgen::prelude::*;
-use web_sys::{AudioBuffer, AudioBufferSourceNode, AudioContext, AudioContextState, GainNode};
+use web_sys::{AudioBuffer, AudioBufferSourceNode, AudioContext, AudioContextState, EventTarget, GainNode};
 
 pub(super) type Wave = AudioBuffer;
 
@@ -26,20 +26,28 @@ fn said(e: JsValue) -> String {
     format!("{e:?}")
 }
 
+/// 要聽的事件：碰畫面，還有分頁切走或切回。
+fn listened() -> Vec<(EventTarget, &'static str)> {
+    let Some(window) = web_sys::window() else { return Vec::new() };
+    let page = window.document().map(|d| (d.into(), "visibilitychange"));
+    TOUCHES.iter().map(|kind| (window.clone().into(), *kind)).chain(page).collect()
+}
+
 impl Out {
     pub(super) fn new() -> Result<Self, String> {
         let context = AudioContext::new().map_err(said)?;
         let (sound, music) = (Bus::new(&context)?, Bus::new(&context)?);
         let again = context.clone();
         let wake = Closure::<dyn FnMut()>::new(move || {
-            if again.state() == AudioContextState::Suspended {
+            // 切到別的分頁或鎖螢幕時安靜
+            if web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.hidden()) {
+                let _ = again.suspend();
+            } else if again.state() != AudioContextState::Running {
                 let _ = again.resume();
             }
         });
-        if let Some(window) = web_sys::window() {
-            for kind in TOUCHES {
-                let _ = window.add_event_listener_with_callback_and_bool(kind, wake.as_ref().unchecked_ref(), true);
-            }
+        for (target, kind) in listened() {
+            let _ = target.add_event_listener_with_callback_and_bool(kind, wake.as_ref().unchecked_ref(), true);
         }
         // 剛按了「試玩」，多數瀏覽器這時就肯出聲
         let _ = context.resume();
@@ -77,11 +85,9 @@ impl Out {
 
 impl Drop for Out {
     fn drop(&mut self) {
-        if let Some(window) = web_sys::window() {
-            for kind in TOUCHES {
-                let listener = self.wake.as_ref().unchecked_ref();
-                let _ = window.remove_event_listener_with_callback_and_bool(kind, listener, true);
-            }
+        for (target, kind) in listened() {
+            let listener = self.wake.as_ref().unchecked_ref();
+            let _ = target.remove_event_listener_with_callback_and_bool(kind, listener, true);
         }
         let _ = self.context.close();
     }

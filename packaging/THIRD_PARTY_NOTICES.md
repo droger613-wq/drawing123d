@@ -99,7 +99,7 @@ SOFTWARE.
 
 
 <!-- BEGIN RUST PACKAGES（由 tools/gen-notices.ps1 產生，請勿手改此區段） -->
-共 570 個外部 Rust 套件（依名稱排序）。
+共 581 個外部 Rust 套件（依名稱排序）。
 
 | 套件 | 版本 | 授權 |
 |---|---|---|
