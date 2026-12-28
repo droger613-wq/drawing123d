@@ -100,7 +100,8 @@ fn interactions_bring_the_code_that_runs_them() {
         for line in code.lines() {
             let found = line.trim_start_matches("pub ").strip_prefix("mod ").and_then(|l| l.strip_suffix(';'));
             if let Some(m) = found.filter(|_| !before.starts_with("#[")) {
-                assert!(files.iter().any(|f| f.0 == format!("{folder}/{m}.rs")), "{name} 缺 {m}");
+                let places = [format!("{folder}/{m}.rs"), format!("{folder}/{m}/mod.rs")];
+                assert!(files.iter().any(|f| places.contains(&f.0)), "{name} 缺 {m}");
             }
             before = line;
         }
