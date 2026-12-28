@@ -22,7 +22,8 @@ blocks(
           ("d123_set_body", {"OBJ": crate, "BODY": "move"}, {}),
           ("d123_physics", {"RUN": "start"}, {}),
           ("d123_camera_first", {"OBJ": me}, {"SPEED": num(100)})),
-    stack(button("射"), ("d123_shoot", {"AT": me, "OBJ": bullet}, {"FAST": num(2000)})),
+    # 太慢會在碰到靶子前先落地
+    stack(button("射"), ("d123_shoot", {"AT": me, "OBJ": bullet}, {"FAST": num(10000)})),
     stack(("d123_on_hit", {"OBJ": bullet, "OTHER": target, "AGAIN": "ignore"}, {}),
           ("d123_delete", {"OBJ": "@other"}, {}),
           ("d123_delete", {"OBJ": "@this"}, {}),
