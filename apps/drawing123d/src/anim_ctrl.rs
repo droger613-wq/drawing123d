@@ -287,7 +287,7 @@ pub(crate) const REC_BAR_ID: &str = "anim_rec_bar";
 /// 顯示用的實體攤平：預覽中套動畫姿態，否則照爆炸百分比。
 pub(crate) fn display_solids<'a>(
     doc: &'a Doc,
-    anim: &AnimState,
+    anim: &'a AnimState,
     explode: f64,
 ) -> Vec<FlatSolid<'a>> {
     match anim.active_pose() {
