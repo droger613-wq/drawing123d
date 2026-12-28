@@ -239,7 +239,7 @@ mod tests {
         let block = |kind: &str| format!(r#"{{"type":"{kind}","id":"{kind}"}}"#);
         let aim = |kinds: &[&str]| {
             let mut doc = Doc::default();
-            let blocks: Vec<String> = kinds.iter().map(|k| block(k)).collect();
+            let blocks: Vec<String> = ["d123_on_start"].iter().chain(kinds).map(|k| block(k)).collect();
             doc.set_interact_logic(&format!(r#"{{"blocks":{{"blocks":[{}]}}}}"#, blocks.join(","))).unwrap();
             doc.logic_setup().unwrap()["pad"]["aim"] == json!(true)
         };
