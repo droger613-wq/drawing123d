@@ -243,21 +243,24 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
-        let mut export = |include: Option<&str>| {
+        let mut export = |out: &str, include: Option<&str>| {
             let args = ExportArgs {
                 file: "a.d123".into(),
-                out: "a.html".into(),
+                out: out.into(),
                 include: include.map(str::to_owned),
                 force: true,
                 ..Default::default()
             };
             api.export(&args).map(|v| (v["interact_nodes"].clone(), v["meshes"].clone()))
         };
-        assert_eq!(export(None).unwrap(), (json!(2), json!(2)));
-        assert_eq!(export(Some("interact")).unwrap(), (json!(2), json!(2)));
+        assert_eq!(export("a.html", None).unwrap(), (json!(2), json!(2)));
+        assert_eq!(export("a.html", Some("interact")).unwrap(), (json!(2), json!(2)));
         // 只放動畫時維持原樣：沒有節點，也不輸出 2D 面
-        assert_eq!(export(Some("animation")).unwrap(), (json!(0), json!(1)));
-        assert!(export(Some("x")).is_err());
+        assert_eq!(export("a.html", Some("animation")).unwrap(), (json!(0), json!(1)));
+        assert!(export("a.html", Some("x")).is_err());
+        // Bevy 專案用同樣的寫法選內容
+        assert_eq!(export("a.zip", None).unwrap(), (json!(2), json!(2)));
+        assert_eq!(export("a.zip", Some("animation")).unwrap(), (json!(0), json!(1)));
     }
 
     #[test]

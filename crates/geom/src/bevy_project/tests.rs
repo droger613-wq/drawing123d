@@ -7,6 +7,10 @@ fn unpack(part: BevyPart, title: &str, lang: ViewerLang) -> Vec<(String, String)
 }
 
 fn unpack_model(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8]) -> Vec<(String, String)> {
+    unpack_play(part, title, lang, glb, None)
+}
+
+fn unpack_play(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8], play: Option<&PlayData>) -> Vec<(String, String)> {
     let moves = GlbChannel { node: 0, path: GlbPath::Scale, times: vec![0.0], values: vec![1.0; 3] };
     let clip = |id: &str, channels| {
         let extras = json!({ "d123_clip_id": id, "d123_loop_mode": "ping_pong" });
@@ -14,7 +18,7 @@ fn unpack_model(part: BevyPart, title: &str, lang: ViewerLang, glb: &[u8]) -> Ve
     };
     let clips = [clip("empty", vec![]), clip("c1", vec![moves])];
     let camera = json!({ "start": null, "lockTurn": true, "lockZoom": false });
-    let input = BevyInput { glb, title, lang, part, clips: &clips, camera: Some(&camera), source: "{}" };
+    let input = BevyInput { glb, title, lang, part, clips: &clips, camera: Some(&camera), play, source: "{}" };
     let zip = bevy_project(&input).unwrap();
     read_zip(&zip).unwrap().into_iter().map(|e| (e.name, String::from_utf8(e.data).unwrap())).collect()
 }
@@ -35,9 +39,12 @@ fn a_project_runs_and_an_update_leaves_own_code_alone() {
     assert_eq!(scene["clips"], json!([{ "id": "c1", "name": "開門", "repeat": true }]));
     assert_eq!(scene["camera"]["lockTurn"], true);
     // lib.rs 用到的檔案都在
-    for name in text(&all, "drawing123d/src/lib.rs").lines().filter_map(|l| l.strip_prefix("mod ")) {
+    let lib = text(&all, "drawing123d/src/lib.rs");
+    for name in lib.lines().filter_map(|l| l.strip_prefix("mod ")).filter(|name| *name != "play;") {
         text(&all, &format!("drawing123d/src/{}.rs", name.trim_end_matches(';')));
     }
+    assert!(all.iter().all(|f| !f.0.contains("play") && !f.0.contains("/crates/")), "沒有互動時不附");
+    assert!(text(&all, "drawing123d/Cargo.toml").contains("default = []"));
 
     let update = unpack(BevyPart::Model, "door", ViewerLang::En);
     assert!(update.iter().all(|f| f.0.starts_with("drawing123d/")));
@@ -71,4 +78,52 @@ fn a_changed_model_changes_the_package_version() {
     };
     assert_eq!(version(b"one"), version(b"one"));
     assert_ne!(version(b"one"), version(b"two"));
+}
+
+#[test]
+fn interactions_bring_the_code_that_runs_them() {
+    let play = PlayData::default();
+    let files = unpack_play(BevyPart::Model, "a", ViewerLang::En, b"glTF", Some(&play));
+    let manifest = text(&files, "drawing123d/Cargo.toml");
+    assert!(manifest.contains("default = [\"play\"]") && manifest.contains("path = \"crates/play\""));
+    assert!(files.iter().all(|(_, t)| !t.contains("{{content}}") && !t.contains("mod tests {")));
+    let back: PlayData = serde_json::from_str(text(&files, "drawing123d/src/play.json")).unwrap();
+    assert_eq!(back, play);
+    // 每個模組的檔案都在
+    for (name, code) in files.iter().filter(|f| f.0.ends_with(".rs")) {
+        let (folder, file) = name.rsplit_once('/').unwrap();
+        let folder = match file {
+            "lib.rs" | "mod.rs" => folder.to_owned(),
+            _ => name.trim_end_matches(".rs").to_owned(),
+        };
+        let mut before = "";
+        for line in code.lines() {
+            let found = line.trim_start_matches("pub ").strip_prefix("mod ").and_then(|l| l.strip_suffix(';'));
+            if let Some(m) = found.filter(|_| !before.starts_with("#[")) {
+                assert!(files.iter().any(|f| f.0 == format!("{folder}/{m}.rs")), "{name} 缺 {m}");
+            }
+            before = line;
+        }
+    }
+}
+
+/// 新增檔案時要記得一起附上。
+#[test]
+fn the_bundle_lists_every_file() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    for c in &bundle::CRATES {
+        let folders: &[&str] = if c.name == "geom" { &["src/anim", "src/interact"] } else { &["src", "assets"] };
+        for folder in folders {
+            for entry in std::fs::read_dir(crates.join(c.name).join(folder)).into_iter().flatten() {
+                let file = format!("{folder}/{}", entry.unwrap().file_name().to_str().unwrap());
+                let listed = c.files.iter().any(|f| f.0 == file);
+                assert!(listed || file.ends_with("tests.rs"), "{} 的 {file} 沒有附上", c.name);
+            }
+        }
+        // 版本要和這裡用的一樣
+        let own = std::fs::read_to_string(crates.join(c.name).join("Cargo.toml")).unwrap();
+        for line in own.lines().filter(|l| l.starts_with("boa_engine")) {
+            assert!(c.manifest.contains(line), "{line}");
+        }
+    }
 }

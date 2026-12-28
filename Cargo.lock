@@ -1595,6 +1595,7 @@ dependencies = [
  "meshfit",
  "nurbs",
  "pathtrace-gpu",
+ "play",
  "png 0.18.1",
  "rfd",
  "serde_json",
@@ -4315,6 +4316,16 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "play"
+version = "0.47.0"
+dependencies = [
+ "geom",
+ "glam 0.34.3",
+ "logic-run",
+ "serde_json",
+]
 
 [[package]]
 name = "png"

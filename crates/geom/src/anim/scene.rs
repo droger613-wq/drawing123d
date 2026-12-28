@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// 文件層解析好的一個場景節點：父層與靜止時的局部矩陣。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SceneNodeInfo {
     pub parent: Option<AnimTarget>,
     pub rest_local: M4,
@@ -26,7 +26,7 @@ pub struct AnimScene {
     pub sketches: HashMap<String, SketchSource>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SketchSource {
     /// 草圖節點本身對應的目標（循環參照檢查用）。
     pub owner: Option<AnimTarget>,

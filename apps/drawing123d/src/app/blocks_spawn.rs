@@ -2,12 +2,12 @@
 
 use super::interact_ui::leaf_target;
 use super::state::App;
-use crate::blocks::copies::{CopyPart, called, muzzle};
-use crate::blocks::play::chain;
 use geom::anim::AnimTarget;
 use geom::geom_key;
 use glam::{DMat4, DVec3};
 use logic_run::Spawn;
+use play::copies::{CopyPart, called, muzzle};
+use play::names::chain;
 
 /// 一個方框（最小, 最大）。
 type Bounds = (DVec3, DVec3);
@@ -80,7 +80,7 @@ impl App {
         }
         let scene = play.scene.clone();
         let mine = |t: &&AnimTarget| called(&chain(&scene, t, None), object);
-        play.copies.gone.extend(scene.nodes.keys().filter(mine).map(|t| t.leaf_id().to_owned()));
+        play.copies.gone.extend(scene.nodes.keys().filter(mine).cloned());
     }
 
     /// 現在的外框，藏起來或這一幀剛刪掉的也算；原物件的名字不含它的複製品。

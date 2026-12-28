@@ -26,4 +26,4 @@ Code in `src/` that uses object ids keeps working, because an object keeps its i
 
 ## What is exported so far
 
-The model, materials, object names and hierarchy, animations, the opening camera and its locks. Blocks, interaction nodes, physics and sound are not included yet; later versions will add them.
+The model, materials, object names and hierarchy, animations, the opening camera and its locks, plus draggable nodes and blocks (with their sounds, text and camera moves). Physics, copied objects and the on-screen stick are not included yet; later versions will add them.

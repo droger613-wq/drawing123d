@@ -360,7 +360,7 @@ impl Api {
         };
         let bevy = if bevy {
             let source = doc.to_project_json().map_err(|e| ApiError::new(Code::Op, e))?;
-            Some(BevyOpts { part: if a.model_only { BevyPart::Model } else { BevyPart::Project }, source })
+            Some(BevyOpts { part: if a.model_only { BevyPart::Model } else { BevyPart::Project }, play: doc.play_data(content), source })
         } else {
             None
         };
@@ -461,6 +461,9 @@ impl Api {
             obj.insert("format".into(), json!("bevy"));
             obj.insert("model_only".into(), json!(bevy.part == BevyPart::Model));
             obj.insert("camera".into(), json!(plan.camera.is_some()));
+            let nodes = bevy.play.as_ref().map_or(0, |p| p.setup.nodes.len());
+            obj.insert("interact_nodes".into(), json!(nodes));
+            obj.insert("logic".into(), json!(bevy.play.as_ref().is_some_and(|p| p.logic.is_some())));
         } else if html && let Some(obj) = out.as_object_mut() {
             obj.insert("viewer".into(), json!(format!("three.js {}", geom::viewer_html::THREE_VERSION)));
             obj.insert("lang".into(), json!(if lang == ViewerLang::ZhTw { "zh-TW" } else { "en" }));
@@ -477,12 +480,12 @@ impl Api {
     }
 }
 
-/// Bevy 專案目前放得了動畫與鏡頭。
+/// Bevy 專案還放不了物理，其他和 HTML 相同。
 fn bevy_content(a: &ExportArgs, doc: &doc::Doc) -> Result<(bool, Interactive), ApiError> {
     match a.include.as_deref() {
-        None | Some("all") => Ok((true, Interactive { camera: true, ..Default::default() })),
-        Some("animation" | "camera") => html_content(a, true, doc),
-        Some(x) => Err(ApiError::new(Code::Usage, format!("Bevy 專案還不能放「{x}」，可用：all、animation、camera"))),
+        None | Some("all") => Ok((true, Interactive { nodes: true, logic: true, physics: false, camera: true })),
+        Some("physics") => Err(ApiError::new(Code::Usage, "Bevy 專案還不能放物理，可用：all、animation、interact、logic、camera")),
+        Some(_) => html_content(a, true, doc),
     }
 }
 
@@ -840,6 +843,7 @@ pub(crate) mod tests {
         assert!(broot["nodes"].as_array().unwrap().iter().any(|n| n["extras"]["d123"]["id"].is_string()));
         assert_eq!(file("drawing123d/source.d123"), doc.to_project_json().unwrap().as_bytes());
         assert!(files.iter().any(|f| f.name == "src/game.rs"));
+        assert!(files.iter().all(|f| f.name != "drawing123d/src/play.json"), "沒有節點與積木時不附");
         assert!(bevy(None, true).unwrap().1.iter().all(|f| f.name.starts_with("drawing123d/")));
         assert_eq!(bevy(Some("physics"), false).err().unwrap().code, Code::Usage);
 

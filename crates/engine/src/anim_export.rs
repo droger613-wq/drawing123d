@@ -6,6 +6,7 @@ use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_scene};
 use geom::bevy_project::{BevyInput, BevyPart, bevy_project, named};
 use geom::viewer_html::{ViewerLang, ViewerStyle, viewer_html};
 use geom::import2d::in_face;
+use geom::interact::PlayData;
 use geom::{ExportFace, ExportItem, Geom, export_pairs};
 use kernel_api::GeometryKernel;
 use serde_json::Value;
@@ -33,6 +34,8 @@ pub struct HtmlOpts {
 #[derive(Clone, Debug)]
 pub struct BevyOpts {
     pub part: BevyPart,
+    /// 節點與積木，由 `Doc::play_data` 產生。
+    pub play: Option<PlayData>,
     /// 原來的專案檔，放進去讓人找得回來。
     pub source: String,
 }
@@ -121,6 +124,7 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
             part: bevy.part,
             clips: animations,
             camera: h.camera.as_ref(),
+            play: bevy.play.as_ref(),
             source: &bevy.source,
         });
     }

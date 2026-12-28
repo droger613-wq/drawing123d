@@ -6,12 +6,13 @@ use super::interact_ui::Picked;
 use super::state::App;
 use crate::blocks::Prep;
 use crate::blocks::physics::{Frame, PlayPhysics};
-use crate::blocks::play::{Play, chain};
+use crate::blocks::play::Play;
 use crate::interact::Preview;
 use crate::speaker::Speaker;
 use eframe::egui::{self, Align2, FontId, Key, RichText};
 use geom::interact::{draggable_node, evaluate_with};
 use logic_run::{Ask, Event, Fault, Input, Physics};
+use play::names::chain;
 use serde_json::Value;
 use std::rc::Rc;
 use std::sync::mpsc::TryRecvError;
@@ -58,12 +59,10 @@ impl App {
     }
 
     fn play_run(&mut self, setup: &Value, physics: Option<PlayPhysics>) {
-        let model = self.blocks_model();
         self.interact_take_over();
         // 重新試玩要從開場鏡頭再來
         self.shots_end();
-        let clicks = model.ws.stacks.iter().filter_map(|s| s.first()).filter(|b| b.kind == "d123_on_click");
-        let clickable = clicks.filter(|b| !b.disabled()).map(|b| b.text("OBJ").to_owned()).collect();
+        let clickable = self.session.doc.logic_clickable().into_iter().collect();
         match Play::new(setup, Rc::new(self.session.doc.anim_scene()), clickable) {
             Ok(mut play) => {
                 play.physics = physics;

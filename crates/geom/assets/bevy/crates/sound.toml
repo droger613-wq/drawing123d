@@ -1,0 +1,13 @@
+# 由 Drawing123D 產生：內建的音效與音樂。
+[package]
+name = "drawing123d-sound"
+version = "0.1.0+{{content}}"
+edition = "2024"
+publish = false
+
+[lib]
+name = "sound"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

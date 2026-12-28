@@ -47,3 +47,8 @@ sed -e "s/(DOOR, DRAWER, FREE)/(\"${id[6]}\", \"${id[5]}\", \"${id[3]}\")/" "$he
 play auto
 update view.d123; play view
 update flat.d123; play flat
+
+# 節點與積木：假裝有人操作
+parts=$(python3 "$here/play.py" "$cli" play.d123); read -r -a id <<< "$parts"
+sed -e "s/DOOR/\"${id[0]}\"/; s/DRAWER/\"${id[1]}\"/; s/LAMP/\"${id[2]}\"/" "$here/play.rs" > game/src/game.rs
+update play.d123; play play

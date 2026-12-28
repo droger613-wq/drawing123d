@@ -1,0 +1,14 @@
+# 由 Drawing123D 產生：每一幀推進互動。
+[package]
+name = "drawing123d-play"
+version = "0.1.0+{{content}}"
+edition = "2024"
+publish = false
+
+[lib]
+name = "play"
+
+[dependencies]
+drawing123d-geom = { path = "../geom" }
+drawing123d-logic-run = { path = "../logic-run" }
+glam = "0.34.3"
