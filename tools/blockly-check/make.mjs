@@ -335,7 +335,15 @@ const shoot = workspace(at(0, chain(
   block('d123_shoot', 's1', { AT: 's_me', OBJ: 's_ball' }, { FAST: n(9000, 'n1') }),
 )));
 
-for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first, spawn, shoot })) {
+const sound = workspace(at(0, chain(
+  block('d123_on_start', 'e1', { AGAIN: 'ignore' }),
+  block('d123_music_play', 's1', { SOUND: 'happy' }),
+  block('d123_sound_volume', 's2', { WHAT: 'music' }, { VOLUME: n(40, 'n1') }),
+  block('d123_sound_play', 's3', { SOUND: 'coin' }),
+  block('d123_sound_stop', 's4', { WHAT: 'all' }),
+)));
+
+for (const [name, doc] of Object.entries({ door, all, more, physics, math, functions, lists, texts, colors, camera, follow, first, spawn, shoot, sound })) {
   writeFileSync(new URL(`${name}.json`, SAMPLES), `${JSON.stringify(reload(doc), null, 1)}\n`);
 }
 

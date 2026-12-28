@@ -4269,5 +4269,83 @@
     }
    }
   ]
+ },
+ {
+  "name": "播放聲音",
+  "setup": {
+   "code": [
+    "d123.on(\"start\", {\"block\":\"e\",\"again\":\"ignore\"}, function* (run) {",
+    "run.playMusic(\"happy\");",
+    "run.soundVolume(\"music\", 150);",
+    "});",
+    "d123.on(\"button\", {\"block\":\"b\",\"name\":\"射\",\"again\":\"ignore\"}, function* (run) {",
+    "run.playSound(\"shoot\");",
+    "run.playSound(\"shoot\");",
+    "run.playSound(\"coin\");",
+    "run.soundVolume(\"sound\", \"x\");",
+    "run.stopSound(\"all\");",
+    "});"
+   ],
+   "nodes": {},
+   "clips": {}
+  },
+  "steps": [
+   {
+    "input": {},
+    "want": {
+     "sounds": [
+      {
+       "do": "music",
+       "sound": "happy"
+      },
+      {
+       "do": "volume",
+       "what": "music",
+       "percent": 100
+      }
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1,
+     "events": [
+      {
+       "type": "button",
+       "name": "射"
+      }
+     ]
+    },
+    "want": {
+     "sounds": [
+      {
+       "do": "play",
+       "sound": "shoot"
+      },
+      {
+       "do": "play",
+       "sound": "coin"
+      },
+      {
+       "do": "volume",
+       "what": "sound",
+       "percent": 100
+      },
+      {
+       "do": "stop",
+       "what": "all"
+      }
+     ]
+    }
+   },
+   {
+    "input": {
+     "dt": 0.1
+    },
+    "want": {
+     "sounds": []
+    }
+   }
+  ]
  }
 ]

@@ -1,0 +1,10 @@
+[package]
+name = "sound"
+version = "0.47.0"
+edition = "2024"
+
+# 內建的音效與音樂：照 assets/sounds.json 算出波形並混音。匯出的 HTML 讀同一份 json
+# （tools/glb-viewer/src/sound.js）。不碰聲音裝置，播放在 apps/drawing123d。
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

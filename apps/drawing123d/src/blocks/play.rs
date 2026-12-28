@@ -6,6 +6,7 @@ use super::copies::{Copies, called};
 use super::pad::Pad;
 use super::physics::PlayPhysics;
 use crate::anim_ctrl::{CopyLook, PlayLook};
+use crate::speaker::Speaker;
 use doc::logic_object;
 use geom::anim::{AnimScene, AnimTarget};
 use logic_run::{Event, Output, Runner};
@@ -33,6 +34,8 @@ pub(crate) struct Play {
     pub(crate) answer: Option<(u64, String)>,
     pub(crate) pad: Pad,
     pub(crate) copies: Copies,
+    /// 有聲音積木、裝置也打得開時才有；停止試玩就跟著安靜。
+    pub(crate) speaker: Option<Speaker>,
     clickable: HashSet<String>,
     lit: HashMap<String, f64>,
     last: Option<f64>,
@@ -52,6 +55,7 @@ impl Play {
             answer: None,
             pad: Pad::new(setup),
             copies: Copies::default(),
+            speaker: None,
             clickable,
             lit: HashMap::new(),
             last: None,

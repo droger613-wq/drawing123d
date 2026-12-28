@@ -8,12 +8,14 @@ import { fromGltf } from './drag.js';
 import { called } from './names.js';
 
 export class LogicPlayer {
-  constructor({ setup, gltf, drag, physics, camera, pad, onText, onAsk, onError }) {
+  constructor({ setup, gltf, drag, physics, camera, pad, speaker, onText, onAsk, onError }) {
     this.setup = setup;
     /// 移動鏡頭：`run(orders, dt, scene)` 與 `reset()`
     this.camera = camera;
     /// 畫面上的搖桿與按鈕：`show(on)` 與 `stick()`
     this.pad = pad;
+    /// 播聲音；沒有聲音積木時是 null
+    this.speaker = speaker;
     this.drag = drag;
     /// 即時物理；檔案沒有物理時是 null
     this.physics = physics;
@@ -62,6 +64,7 @@ export class LogicPlayer {
     this.runtime = null;
     this.pad.show(false);
     this.pad.aim(false);
+    this.speaker?.reset();
     this.camera.reset();
     this.drag.linkage.fixed.clear();
     this.copies.clear();
@@ -120,6 +123,7 @@ export class LogicPlayer {
     this.copies.sync();
     this.camera.run(out.camera, dt, this.scene());
     this.pad.aim(!!this.camera.me());
+    this.speaker?.run(out.sounds);
     this.onText(out.text);
     this.onAsk(out.ask);
     if (out.errors.length) this.onError(out.errors[0].message);

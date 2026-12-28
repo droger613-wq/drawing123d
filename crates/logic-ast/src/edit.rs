@@ -204,7 +204,7 @@ fn first_value(input: &str) -> f64 {
         "TIMES" | "DIVISOR" | "NUM" | "AT2" => 3.0,
         "TO" | "DIVIDEND" | "NUMBER_TO_CHECK" => 10.0,
         "PCT" | "HIGH" | "RED" => 100.0,
-        "GREEN" => 50.0,
+        "GREEN" | "VOLUME" => 50.0,
         "RATIO" => 0.5,
         "SPEED" => 500.0,
         "FAST" => 10000.0,

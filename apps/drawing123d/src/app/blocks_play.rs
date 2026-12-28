@@ -8,6 +8,7 @@ use crate::blocks::Prep;
 use crate::blocks::physics::{Frame, PlayPhysics};
 use crate::blocks::play::{Play, chain};
 use crate::interact::Preview;
+use crate::speaker::Speaker;
 use eframe::egui::{self, Align2, FontId, Key, RichText};
 use geom::interact::{draggable_node, evaluate_with};
 use logic_run::{Ask, Event, Fault, Input, Physics};
@@ -66,10 +67,23 @@ impl App {
         match Play::new(setup, Rc::new(self.session.doc.anim_scene()), clickable) {
             Ok(mut play) => {
                 play.physics = physics;
+                play.speaker = self.play_speaker(setup);
                 self.interact.preview = Some(Preview { play: Some(play), ..Default::default() });
                 self.interact_refresh();
             }
             Err(e) => self.set_err(self.tr_args("err.blocks.run", &[("error", &e)])),
+        }
+    }
+
+    /// 有聲音積木時打開聲音；打不開就說明原因，其他照常試玩。
+    fn play_speaker(&mut self, setup: &Value) -> Option<Speaker> {
+        setup.get("sound")?;
+        match Speaker::new() {
+            Ok(speaker) => Some(speaker),
+            Err(e) => {
+                self.set_err(self.tr_args("err.blocks.sound", &[("error", &e)]));
+                None
+            }
         }
     }
 
@@ -104,6 +118,9 @@ impl App {
         let commands = out.physics.clone();
         let views = out.camera.clone();
         let objects = out.objects.clone();
+        if let Some(speaker) = &mut play.speaker {
+            speaker.run(&out.sounds);
+        }
         play.update(out, now);
         self.play_spawns(&objects);
         self.play_physics(dt, &commands);

@@ -88,6 +88,18 @@ pub enum Spawn {
     Delete { object: String },
 }
 
+/// 積木要播的聲音，名稱見 `sound` 的配方。`what` 是 `sound`、`music` 或 `all`。
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum Sound {
+    Play { sound: String },
+    /// 一直重複，換掉正在播的音樂。
+    Music { sound: String },
+    Stop { what: String },
+    /// 0 到 100。
+    Volume { what: String, percent: f64 },
+}
+
 /// 畫面上的搖桿，都是 -1 到 1。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Stick {
@@ -154,6 +166,7 @@ pub struct Output {
     pub physics: Vec<Physics>,
     pub camera: Vec<CameraOrder>,
     pub objects: Vec<Spawn>,
+    pub sounds: Vec<Sound>,
     /// 這一幀執行到的積木。
     pub steps: Vec<String>,
     /// 還沒做完、停在上面的積木。

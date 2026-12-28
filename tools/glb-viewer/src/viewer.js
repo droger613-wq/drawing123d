@@ -31,6 +31,7 @@ import { CameraView, helpText } from './camera.js';
 import { DragMode } from './drag.js';
 import { Buttons, Stick } from './pad.js';
 import { LogicPlayer } from './play.js';
+import { Speaker } from './sound.js';
 
 const LABELS = {
   'zh-TW': {
@@ -370,6 +371,7 @@ function main() {
         aim: (at) => view.sight(at),
       },
       pad: makePad(cfg.interact.logic.pad),
+      speaker: cfg.interact.logic.sound ? new Speaker() : null,
       onText: (text) => {
         $('d123-text').textContent = text;
         $('d123-text').hidden = text === '';
