@@ -20,7 +20,7 @@ use crate::anim_ctrl::{
 };
 use crate::anim_export_ui::AnimExportDialog;
 use crate::anim_export_ui::ExportFocus;
-use drawing123d_engine::anim_export::HtmlOpts;
+use drawing123d_engine::anim_export::{BevyOpts, HtmlOpts};
 use drawing123d_engine::direct::WorkerTask;
 use std::path::PathBuf;
 use super::state::{App, ExportKind};
@@ -420,16 +420,26 @@ impl App {
                     html,
                     lang,
                     style,
+                    bevy,
                     plan,
                     msg,
                 } => {
-                    let kind = if html {
+                    let kind = if bevy.is_some() {
+                        ExportKind::Bevy
+                    } else if html {
                         ExportKind::Html
                     } else {
                         ExportKind::Glb
                     };
                     let Some(path) = self.export_path(path, kind) else {
                         continue;
+                    };
+                    let bevy = match bevy.map(|part| self.session.doc.to_project_json().map(|source| BevyOpts { part, source })).transpose() {
+                        Ok(bevy) => bevy,
+                        Err(e) => {
+                            self.set_err(e);
+                            continue;
+                        }
                     };
                     let html = html.then(|| HtmlOpts {
                         title: path
@@ -443,6 +453,7 @@ impl App {
                         interact: plan.interact,
                         faces: plan.faces,
                         camera: plan.camera,
+                        bevy,
                     });
                     let physics = plan.physics && html.is_some();
                     let task = WorkerTask::ExportAnim {

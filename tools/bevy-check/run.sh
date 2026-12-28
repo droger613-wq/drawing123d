@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# 匯出範例專案、編譯並執行，截圖放在 $2。
+# 用法：run.sh <drawing123d-cli> <輸出資料夾>
+set -euo pipefail
+cli=$(realpath "$1"); mkdir -p "$2"; out=$(realpath "$2")
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d); cd "$work"
+
+"$cli" new a.d123
+"$cli" run a.d123 --ops "$here/../../skills/drawing123d/examples/cabinet-animation.json" --in-place
+ids=$("$cli" --json info a.d123 | tee "$out/info.json" | python3 -c '
+import json, re, sys
+text = sys.stdin.read()
+print(*sorted(set(re.findall(r"\"(s_\d+)\"", text)), key=lambda s: int(s[2:])))')
+read -r -a id <<< "$ids"
+echo "物件：${id[*]}"
+
+shot='{"name":"A","pos":[900,-1500,1100],"target":[0,0,400]'
+echo "[{\"op\":\"interact_camera_set\",\"shots\":[$shot}],\"start\":\"A\",\"lock_turn\":true}]" > view.json
+echo "[{\"op\":\"interact_camera_set\",\"shots\":[$shot,\"flat\":true}],\"start\":\"A\"}]" > flat.json
+"$cli" run a.d123 --ops view.json --out view.d123
+"$cli" run a.d123 --ops flat.json --out flat.d123
+
+build() { cargo build --manifest-path game/Cargo.toml --config 'profile.dev.package."*".opt-level=0'; }
+# 只換掉 drawing123d 資料夾，和使用者更新模型的步驟一樣
+update() {
+  "$cli" export "$1" --out update.zip --model-only --force
+  rm -rf game/drawing123d; unzip -q update.zip -d game
+}
+play() {
+  build
+  CAMERA="$1" SHOTS="$out/$1" timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$CARGO_TARGET_DIR/debug/$name" 2>&1 | tee "$out/$1.log"
+}
+
+# 兩種語言附的範例都要編得過，也不能有警告
+export RUSTFLAGS="-D warnings"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$work/target}"
+for lang in en zh-TW; do
+  rm -rf game; "$cli" export a.d123 --out "櫃子 1.zip" --lang "$lang" --force
+  mkdir game; unzip -q "櫃子 1.zip" -d game
+  build
+done
+name=$(sed -nE 's/^name = "(.*)"/\1/p' game/Cargo.toml)
+grep -q "$(printf '%s' "${id[0]}")" game/drawing123d/source.d123
+
+sed -e "s/(DOOR, DRAWER, FREE)/(\"${id[6]}\", \"${id[5]}\", \"${id[3]}\")/" "$here/game.rs" > game/src/game.rs
+play auto
+update view.d123; play view
+update flat.d123; play flat

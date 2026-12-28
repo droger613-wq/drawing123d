@@ -1,0 +1,16 @@
+[package]
+name = "{{package}}"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bevy = "0.20.1"
+# Drawing123D 的模型；重新匯出時只換掉這個資料夾
+drawing123d = { path = "drawing123d" }
+
+# 開發時也讓 Bevy 跑得順；自己的程式照樣編得快
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

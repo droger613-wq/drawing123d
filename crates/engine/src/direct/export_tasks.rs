@@ -340,6 +340,12 @@ fn export_anim_task(
     linear: f64,
     html: Option<crate::anim_export::HtmlOpts>,
 ) -> WorkerDone {
+    // 檔案類型與完成的訊息
+    let exported = match &html {
+        None => ("GLB", "已匯出 GLB："),
+        Some(h) if h.bevy.is_some() => ("Bevy", "已匯出 Bevy："),
+        Some(_) => ("HTML", "已匯出 HTML："),
+    };
     let result = crate::anim_export::scene_export(
         kernel,
         &meshes,
@@ -350,15 +356,12 @@ fn export_anim_task(
     );
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let kind = if html.is_some() { "HTML" } else { "GLB" };
+        let (kind, done) = exported;
         let message = result
             .and_then(|bytes| {
                 std::fs::write(&path, bytes).map_err(|e| format!("寫入 {kind} 失敗：{e}"))
             })
-            .map(|()| match html {
-                Some(_) => format!("已匯出 HTML：{}", path.display()),
-                None => format!("已匯出 GLB：{}", path.display()),
-            });
+            .map(|()| format!("{done}{}", path.display()));
         WorkerDone::ExportFinished { message }
     }
     #[cfg(target_arch = "wasm32")]
@@ -370,10 +373,7 @@ fn export_anim_task(
             .to_owned();
         match result {
             Ok(bytes) => WorkerDone::ExportBytes {
-                message: match html {
-                    Some(_) => format!("已匯出 HTML：{filename}"),
-                    None => format!("已匯出 GLB：{filename}"),
-                },
+                message: format!("{}{filename}", exported.1),
                 filename,
                 bytes,
             },

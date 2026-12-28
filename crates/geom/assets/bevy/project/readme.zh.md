@@ -1,0 +1,29 @@
+# {{title}}
+
+由 Drawing123D 匯出的 [Bevy](https://bevy.org) 0.20 專案。
+
+## 執行
+
+1. 安裝 Rust 1.97.1 以上：<https://rustup.rs>。Linux 另外要裝 `libasound2-dev`、`libudev-dev`、`libwayland-dev`、`libxkbcommon-x11-0`。
+2. 在這個資料夾執行 `cargo run`。第一次要編譯 Bevy，會花比較久。
+
+拖動旋轉、滾輪或兩指縮放、右鍵或兩指拖動平移（在 Drawing123D 限制過的操作除外），空白鍵暫停動畫。
+
+## 哪裡可以改
+
+| 位置 | 內容 |
+|---|---|
+| `src/`、`Cargo.toml` | 你的程式，隨便改 |
+| `drawing123d/` | Drawing123D 產生的，**不要改**，重新匯出會整個換掉 |
+
+## 回頭改模型
+
+1. 用 Drawing123D 打開原來的專案；找不到時，`drawing123d/source.d123` 是匯出當時的備份。
+2. 改好後再匯出 Bevy 專案，選「只更新模型」。
+3. 刪掉這裡的 `drawing123d` 資料夾，把新壓縮檔裡的放進來，再 `cargo run`。
+
+`src/` 裡用物件 id 寫的程式照樣能用，因為同一個物件的 id 不會變。
+
+## 目前匯出的內容
+
+模型、材質、物件名稱與階層、動畫、開場鏡頭與操作限制。積木、互動節點、物理和聲音還沒有，之後的版本會加上。

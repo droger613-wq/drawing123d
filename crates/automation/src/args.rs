@@ -95,6 +95,9 @@ pub struct ExportArgs {
     /// HTML 要放的內容：all（預設，動畫、互動節點、積木與物理）、animation、interact、logic 或 physics。
     #[serde(default)]
     pub include: Option<String>,
+    /// Bevy 專案（.zip）：只要 `drawing123d` 資料夾，換進已經有的專案。
+    #[serde(default)]
+    pub model_only: bool,
     #[serde(default)]
     pub force: bool,
 }

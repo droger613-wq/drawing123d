@@ -477,6 +477,7 @@ const PATTERNS: &[(&[&str], &str)] = &[
     (&["已匯出 STL：", ""], "msg.core_engine.exported_stl"),
     (&["已匯出 GLB：", ""], "msg.core_engine.exported_glb"),
     (&["已匯出 HTML：", ""], "msg.core_engine.exported_html"),
+    (&["已匯出 Bevy：", ""], "msg.core_engine.exported_bevy"),
     (&["寫入 ", " 失敗：", ""], "err.core_engine.write_2d"),
     // I18N-08：布林運算、形體計算失敗
     (&["網格運算失敗（", "）"], "err.core_engine.mesh_bool_failed"),

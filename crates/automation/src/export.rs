@@ -7,13 +7,14 @@ use geom::sketch::sample_entity;
 use geom::view2d::{format_view_dxf, format_view_svg, project_view_2d, ProjectOpts, ViewSketch, ViewSolid};
 use geom::{export_pairs, referenced_textures, DisplayMesh, ExportItem, LengthUnit};
 use doc::anim_export::Interactive;
-use drawing123d_engine::anim_export::HtmlOpts;
+use drawing123d_engine::anim_export::{BevyOpts, HtmlOpts};
+use geom::bevy_project::BevyPart;
 use geom::anim::bake::BakeOpts;
 use geom::viewer_html::{ViewerLang, ViewerStyle};
 use kernel_api::GeometryKernel;
 use serde_json::{json, Map};
 
-const EXTS: &[&str] = &["step", "stp", "stl", "3mf", "glb", "svg", "dxf", "html", "htm"];
+const EXTS: &[&str] = &["step", "stp", "stl", "3mf", "glb", "svg", "dxf", "html", "htm", "zip"];
 /// 平行投影下相機距離不影響結果，取大一點避免近裁切。
 const CAMERA_DISTANCE: f64 = 10_000.0;
 /// 與 engine 的 `export_view_2d` 相同的 SVG 邊界（mm）。
@@ -60,9 +61,12 @@ impl Api {
             None => None,
         };
         let mut extra = Map::new();
-        let animated = matches!(ext.as_str(), "html" | "htm") || (ext == "glb" && (!a.clips.is_empty() || a.sequence));
-        if (!a.clips.is_empty() || a.sequence) && !matches!(ext.as_str(), "glb" | "html" | "htm") {
-            return Err(ApiError::new(Code::Usage, "--clip／--sequence 只用於 GLB 或 HTML 匯出"));
+        let animated = matches!(ext.as_str(), "html" | "htm" | "zip") || (ext == "glb" && (!a.clips.is_empty() || a.sequence));
+        if (!a.clips.is_empty() || a.sequence) && !animated {
+            return Err(ApiError::new(Code::Usage, "--clip／--sequence 只用於 GLB、HTML 或 Bevy 專案匯出"));
+        }
+        if a.model_only && ext != "zip" {
+            return Err(ApiError::new(Code::Usage, "--model-only 只用於 Bevy 專案（.zip）匯出"));
         }
         if animated {
             return self.export_animated(a, &path, &ext, &session.doc, &picked, unit_arg);
@@ -327,6 +331,7 @@ impl Api {
             ));
         }
         let html = ext != "glb";
+        let bevy = ext == "zip";
         let lang = match a.lang.as_deref() {
             None => ViewerLang::ZhTw,
             Some(l) if l.eq_ignore_ascii_case("zh-tw") || l.eq_ignore_ascii_case("zh") => ViewerLang::ZhTw,
@@ -334,7 +339,7 @@ impl Api {
             Some(l) => return Err(ApiError::new(Code::Usage, format!("不認得的語言「{l}」，可用：zh-TW、en"))),
         };
         if a.lang.is_some() && !html {
-            return Err(ApiError::new(Code::Usage, "--lang 只用於 HTML 匯出"));
+            return Err(ApiError::new(Code::Usage, "--lang 只用於 HTML 或 Bevy 專案匯出"));
         }
         let style = match a.style.as_deref() {
             None => ViewerStyle::Render,
@@ -342,16 +347,22 @@ impl Api {
                 ApiError::new(Code::Usage, format!("不認得的匯出樣式「{s}」，可用：normal、render"))
             })?,
         };
-        if a.style.is_some() && !html {
+        if a.style.is_some() && (!html || bevy) {
             return Err(ApiError::new(Code::Usage, "--style 只用於 HTML 匯出"));
         }
-        let (with_clips, content) = html_content(a, html, doc)?;
+        let (with_clips, content) = if bevy { bevy_content(a, doc)? } else { html_content(a, html, doc)? };
         let clip_ids: Vec<String> = if !with_clips {
             Vec::new()
         } else if (html && a.clips.is_empty()) || a.clips.iter().any(|c| c == "all") {
             doc.anim_clips.iter().map(|c| c.id.clone()).collect()
         } else {
             a.clips.clone()
+        };
+        let bevy = if bevy {
+            let source = doc.to_project_json().map_err(|e| ApiError::new(Code::Op, e))?;
+            Some(BevyOpts { part: if a.model_only { BevyPart::Model } else { BevyPart::Project }, source })
+        } else {
+            None
         };
         // 全部段落接續匯出（0.38.1）：選取段落依清單順序合併成一段，
         // 跳過 0 秒空段落，匯出只含一條接續動畫。
@@ -409,6 +420,7 @@ impl Api {
             interact: plan.interact.clone(),
             faces: plan.faces.clone(),
             camera: plan.camera.clone(),
+            bevy: bevy.clone(),
         });
         let bytes = drawing123d_engine::anim_export::scene_export(
             &mut self.kernel,
@@ -445,7 +457,11 @@ impl Api {
             "clips": clips,
             "diagnostics": plan.diags,
         });
-        if html && let Some(obj) = out.as_object_mut() {
+        if let (Some(bevy), Some(obj)) = (&bevy, out.as_object_mut()) {
+            obj.insert("format".into(), json!("bevy"));
+            obj.insert("model_only".into(), json!(bevy.part == BevyPart::Model));
+            obj.insert("camera".into(), json!(plan.camera.is_some()));
+        } else if html && let Some(obj) = out.as_object_mut() {
             obj.insert("viewer".into(), json!(format!("three.js {}", geom::viewer_html::THREE_VERSION)));
             obj.insert("lang".into(), json!(if lang == ViewerLang::ZhTw { "zh-TW" } else { "en" }));
             obj.insert("style".into(), json!(style.code()));
@@ -458,6 +474,15 @@ impl Api {
             obj.insert("camera".into(), json!(plan.camera.is_some()));
         }
         Ok(out)
+    }
+}
+
+/// Bevy 專案目前放得了動畫與鏡頭。
+fn bevy_content(a: &ExportArgs, doc: &doc::Doc) -> Result<(bool, Interactive), ApiError> {
+    match a.include.as_deref() {
+        None | Some("all") => Ok((true, Interactive { camera: true, ..Default::default() })),
+        Some("animation" | "camera") => html_content(a, true, doc),
+        Some(x) => Err(ApiError::new(Code::Usage, format!("Bevy 專案還不能放「{x}」，可用：all、animation、camera"))),
     }
 }
 
@@ -798,6 +823,25 @@ pub(crate) mod tests {
         assert!(html.contains("\"d123_loop_mode\":\"once\""));
         assert!(html.contains("\"style\":\"normal\""), "匯出樣式寫進 HTML 設定");
         assert!(!html.contains("src=\"http"));
+
+        // Bevy 專案：編號、段落與原稿都在；只更新時不含自己的程式
+        let mut bevy = |include: Option<&str>, model_only: bool| {
+            let args = ExportArgs { file: "v.d123".into(), out: "v.zip".into(), include: include.map(str::to_owned), model_only, force: true, ..Default::default() };
+            let v = api.export(&args)?;
+            Ok::<_, crate::ApiError>((v, geom::dx123::read_zip(&std::fs::read(dir.join("v.zip")).unwrap()).unwrap()))
+        };
+        let (v, files) = bevy(None, false).unwrap();
+        assert_eq!((&v["format"], v["clips"].as_array().unwrap().len()), (&json!("bevy"), 3));
+        let file = |name: &str| &files.iter().find(|f| f.name == name).unwrap().data;
+        let (broot, _) = glb_parts(file("drawing123d/src/scene.glb"));
+        assert_eq!(broot["animations"].as_array().unwrap().len(), 3);
+        let names: std::collections::HashSet<_> = broot["nodes"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
+        assert_eq!(names.len(), broot["nodes"].as_array().unwrap().len(), "Bevy 用名稱認動畫，不能重複");
+        assert!(broot["nodes"].as_array().unwrap().iter().any(|n| n["extras"]["d123"]["id"].is_string()));
+        assert_eq!(file("drawing123d/source.d123"), doc.to_project_json().unwrap().as_bytes());
+        assert!(files.iter().any(|f| f.name == "src/game.rs"));
+        assert!(bevy(None, true).unwrap().1.iter().all(|f| f.name.starts_with("drawing123d/")));
+        assert_eq!(bevy(Some("physics"), false).err().unwrap().code, Code::Usage);
 
         // 錯誤：段落只用於 GLB/HTML、找不到段落、--lang 只用於 HTML
         let e = api
