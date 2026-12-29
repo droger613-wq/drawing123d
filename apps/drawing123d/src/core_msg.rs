@@ -445,6 +445,7 @@ const PATTERNS: &[(&[&str], &str)] = &[
     // I18N-06：擠出、旋轉成形、拉伸文字、推拉面
     (&["沒有可以", "的實體：請把草圖放在實體的面上，或改用「新建實體」"], "err.core_feature.no_host"),
     (&["擠出完成（", "）"], "msg.core_feature.extruded"),
+    (&["擠出完成（", "，共 ", " 個實體）"], "msg.core_feature.extruded_through"),
     (&["旋轉成形完成（", "）"], "msg.core_feature.revolved"),
     (&["拉伸文字完成（", "）"], "msg.core_feature.text_done"),
     (&["推拉面完成（", "）"], "msg.core_feature.pushpulled"),

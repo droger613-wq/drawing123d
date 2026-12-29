@@ -497,6 +497,7 @@ impl App {
     /// 特徵 session 提交：預覽期間不改文件，確認才送一筆 Command，
     /// 這樣 Undo 一次就能整段退回。
     pub(crate) fn commit_feature_session(&mut self) {
+        self.find_cut_through();
         let Some(fs) = self.feature_session.as_mut() else {
             return;
         };

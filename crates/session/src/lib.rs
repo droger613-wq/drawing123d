@@ -25,8 +25,10 @@ use glam::DVec3;
 mod command;
 mod edit_state;
 mod exec;
+mod extrude_cut;
 
 pub use command::{Command, FeatureBoolMode, HoleSpecScope, ShellDir};
+pub use extrude_cut::SketchSweep;
 pub use edit_state::{PartEditState, SharedHoleEditState};
 
 #[derive(Default)]

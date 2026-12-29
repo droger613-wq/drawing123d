@@ -668,6 +668,30 @@ impl Doc {
         sid
     }
 
+    /// 從最上層實體 `id` 減去 `tool`，保留它的 id、名稱、材質與仍連著規格的孔。
+    pub fn cut_solid(&mut self, id: &str, tool: &Geom, t: &Transform) -> Result<(), String> {
+        let mut staging = self.clone();
+        let Some(SceneNode::Solid(s)) = staging.get_mut(id) else {
+            return Err("找不到目標物體".into());
+        };
+        // 孔的位置在縮放前的座標；縮放過的實體改把孔併進形狀
+        let keep_holes = s.t.s == [1.0; 3];
+        if keep_holes {
+            s.holes.clear();
+            s.shared_holes.clear();
+        }
+        let tool = staging.add_solid(tool.clone(), t.clone(), "", None);
+        let (geom, t, ..) = staging.make_boolean(BoolOp::Cut, &[id.to_owned(), tool])?;
+        if let Some(SceneNode::Solid(s)) = self.get_mut(id) {
+            (s.geom, s.t) = (geom, t);
+            if !keep_holes {
+                s.holes.clear();
+                s.shared_holes.clear();
+            }
+        }
+        Ok(())
+    }
+
     pub fn add_annotation(&mut self, kind: AnnotationKind) -> String {
         let id = new_id("a");
         self.annotations.push(Annotation {

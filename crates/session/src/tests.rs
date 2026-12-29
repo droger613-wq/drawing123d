@@ -597,6 +597,7 @@ fn command_import_2d_face_extrudes_all_contours_and_converts_to_sketch() {
             dist: 5.0,
             draft: 0.0,
             mode: FeatureBoolMode::New,
+            through: Vec::new(),
         },
     )
     .unwrap();
@@ -671,6 +672,7 @@ fn command_sketch_extrude_revolve_and_brep_features() {
             dist: 20.0,
             draft: 0.0,
             mode: FeatureBoolMode::Auto,
+            through: Vec::new(),
         },
     )
     .unwrap();
@@ -3780,6 +3782,7 @@ fn preview_solids_for_returns_host_world_for_boolean() {
         dist,
         draft: 0.0,
         mode,
+        through: Vec::new(),
     };
     // 有 host 的聯集預覽：幾何在 host 座標系，world 必須是 host 的平移
     let solids = s
@@ -3906,6 +3909,7 @@ fn preview_extrude_cut_geometry_is_cut_not_tool() {
             dist: 20.0,
             draft: 0.0,
             mode: FeatureBoolMode::Auto,
+            through: Vec::new(),
         },
     )
     .unwrap();
@@ -3954,6 +3958,7 @@ fn preview_extrude_cut_geometry_is_cut_not_tool() {
                 dist,
                 draft: 0.0,
                 mode,
+                through: Vec::new(),
             })
             .unwrap();
         assert_eq!(solids.len(), 1);
@@ -3997,6 +4002,7 @@ fn sketch_extrude_embed_opens_hole_entrance() {
                 dist: 20.0,
                 draft: 0.0,
                 mode: FeatureBoolMode::Auto,
+                through: Vec::new(),
             },
         )
         .unwrap();
@@ -4024,6 +4030,7 @@ fn sketch_extrude_embed_opens_hole_entrance() {
                 dist,
                 draft: 0.0,
                 mode: FeatureBoolMode::Auto,
+                through: Vec::new(),
             },
         )
         .unwrap();
@@ -4111,6 +4118,7 @@ fn shared_hole_same_face_multiple_uses_and_relink() {
             dist: -20.0,
             draft: 0.0,
             mode: FeatureBoolMode::Auto,
+            through: Vec::new(),
         },
     )
     .unwrap();

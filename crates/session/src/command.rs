@@ -645,6 +645,8 @@ pub enum Command {
         dist: f64,
         draft: f64,
         mode: FeatureBoolMode,
+        /// 差集時一起切的其他實體，見 `Session::solids_cut_through`。
+        through: Vec<String>,
     },
     RevolveSketch {
         sketch_id: String,

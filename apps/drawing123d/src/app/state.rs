@@ -15,6 +15,7 @@ use session::{Command, Session};
 use crate::sketch_ctrl::SketchSession;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use super::cut_through::CutThrough;
 use super::file_state::FileState;
 use super::material_state::MaterialState;
 use super::snap_state::SnapState;
@@ -297,6 +298,8 @@ pub(crate) struct App {
     /// 進行中特徵預覽的世界矩陣（session 回的 host 座標系，送 worker 時存下，
     /// 結果回來時配對使用；不可再用草圖矩陣推算）
     pub(crate) pending_preview_world: DMat4,
+    /// 差集預覽時一起切到的其他實體：（現在畫面上的, 還在算的）。
+    pub(crate) preview_through: (CutThrough, CutThrough),
     pub(crate) pending_verify: Option<(u64, Command)>,
     pub(crate) chrome: chrome::ChromeState,
     pub(crate) panels: panels::PanelState,
@@ -385,6 +388,7 @@ impl App {
             feature_session: None,
             feature_preview: None,
             pending_preview_world: DMat4::IDENTITY,
+            preview_through: Default::default(),
             pending_verify: None,
             chrome: Default::default(),
             panels: Default::default(),

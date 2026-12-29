@@ -16,6 +16,7 @@ pub mod mesh3mf;
 pub mod mesh_ops;
 pub mod mesh_prep;
 pub mod msg;
+pub mod reach;
 pub mod recognize;
 pub mod reorient;
 pub mod resize;
