@@ -1,6 +1,6 @@
 [package]
 name = "sound"
-version = "0.50.1"
+version = "0.50.2"
 edition = "2024"
 
 # 內建的音效與音樂：照 assets/sounds.json 算出波形並混音。匯出的 HTML 讀同一份 json
