@@ -1,5 +1,7 @@
 use super::*;
 
+const IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
 /// 邊長 10、中心在原點的正方形區域。
 fn square() -> SketchRegion {
     let tris = vec![-5.0, -5.0, 5.0, -5.0, 5.0, 5.0, -5.0, -5.0, 5.0, 5.0, -5.0, 5.0];
@@ -11,7 +13,7 @@ fn hits(dist: f64, draft: f64, min: [f32; 3], max: [f32; 3]) -> bool {
         (0..8).flat_map(|i| (0..3).map(move |k| if i >> k & 1 == 1 { max[k] } else { min[k] })).collect();
     let quads = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
     let indices: Vec<u32> = quads.iter().flat_map(|q| [q[0], q[1], q[2], q[0], q[2], q[3]]).collect();
-    Sweep::new([&square()], dist, draft).unwrap().enters(&positions, &indices, &DMat4::IDENTITY)
+    Sweep::new([&square()], dist, draft).unwrap().enters(&positions, &indices, &IDENTITY)
 }
 
 #[test]

@@ -59,7 +59,7 @@ impl Session {
             .filter(|f| !f.geom.has_mesh())
             .filter(|f| {
                 let m = mesh(&f.geom);
-                m.is_some_and(|m| range.enters(&m.positions, &m.indices, &(to_sketch * f.world)))
+                m.is_some_and(|m| range.enters(&m.positions, &m.indices, &(to_sketch * f.world).to_cols_array()))
             })
             .map(|f| f.id.to_owned())
             .collect()

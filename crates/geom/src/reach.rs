@@ -1,6 +1,5 @@
 //! 判斷擠出的範圍有沒有真的進到另一個實體裡；只看網格，不做布林。
 use crate::{SketchRegion, Vec2};
-use glam::DMat4;
 
 /// 重疊不到這個深度（mm）只算貼著，不算穿過。
 const TOUCH: f64 = 1e-3;
@@ -32,12 +31,13 @@ impl Sweep {
         Some(Self { tris, min, max, from: dist.min(0.0), to: dist.max(0.0), grow })
     }
 
-    /// `to_sketch` 把網格座標換到草圖座標。
-    pub fn enters(&self, positions: &[f32], indices: &[u32], to_sketch: &DMat4) -> bool {
+    /// `m` 把網格座標換到草圖座標（欄優先）。
+    pub fn enters(&self, positions: &[f32], indices: &[u32], m: &[f64; 16]) -> bool {
         let at = |i: &u32| {
             let i = *i as usize * 3;
             let p = positions.get(i..i + 3)?;
-            Some(to_sketch.transform_point3(glam::Vec3::new(p[0], p[1], p[2]).as_dvec3()).to_array())
+            let [x, y, z] = [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])];
+            Some([0, 1, 2].map(|k| m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12]))
         };
         let mesh: Vec<[[f64; 3]; 3]> =
             indices.chunks_exact(3).filter_map(|t| Some([at(&t[0])?, at(&t[1])?, at(&t[2])?])).collect();
