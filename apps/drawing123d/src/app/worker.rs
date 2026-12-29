@@ -57,12 +57,19 @@ impl App {
         }
         fs.preview_sig = sig;
         fs.err_msg = None;
-        match fs.preview_request_geom(&self.session, &self.i18n) {
-            Ok((geom, world)) => {
+        self.find_cut_through();
+        let Some(fs) = self.feature_session.as_mut() else {
+            return;
+        };
+        match fs.preview_request_geoms(&self.session, &self.i18n) {
+            Ok(mut solids) => {
+                let (geom, world) = solids.remove(0);
+                let ids = fs.through.clone();
                 let req_id = self.next_req_id;
                 self.next_req_id += 1;
                 fs.preview_req_id = Some(req_id);
                 self.pending_preview_world = world;
+                self.preview_through.1 = self.request_cut_through(ids, solids);
                 self.worker.submit(WorkerTask::FeaturePreview {
                     request_id: req_id,
                     geom,
@@ -382,6 +389,7 @@ impl App {
                             let pkey = format!("__preview_{request_id}");
                             self.meshes.insert(pkey.clone(), out.mesh.clone());
                             self.feature_preview = Some((pkey, out.mesh, world));
+                            self.preview_through.0 = std::mem::take(&mut self.preview_through.1);
                             fs.err_msg = None;
                         }
                         Err(e) => {

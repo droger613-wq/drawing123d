@@ -70,6 +70,7 @@ impl Session {
                 dist,
                 draft,
                 mode,
+                through,
             } => {
                 if !dist.is_finite() || dist.abs() < 1e-6 {
                     return Err("擠出距離不可為 0".into());
@@ -106,19 +107,26 @@ impl Session {
                 let mut next_doc = self.doc.clone();
                 let (res_id, eff_op) = commit_sketch_feature_solid(
                     &mut next_doc,
-                    geom,
-                    world_t,
+                    geom.clone(),
+                    world_t.clone(),
                     host_id.as_deref(),
                     mode,
                     dist,
                     "擠出",
                     "panel.node.extrude",
                 )?;
+                let through = if eff_op == Some(BoolOp::Cut) { through } else { Vec::new() };
+                for id in &through {
+                    next_doc.cut_solid(id, &geom, &world_t)?;
+                }
                 self.history.push(&prev);
                 self.doc = next_doc;
                 self.selection = vec![res_id];
                 self.dirty = true;
                 Ok(match eff_op {
+                    Some(op) if !through.is_empty() => {
+                        format!("擠出完成（{}，共 {} 個實體）", op.display_name(), through.len() + 1)
+                    }
                     Some(op) => format!("擠出完成（{}）", op.display_name()),
                     None => "擠出完成（新建實體）".into(),
                 })

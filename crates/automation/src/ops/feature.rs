@@ -5,7 +5,8 @@ use crate::selector::{resolve_edge_pick, resolve_face_one, resolve_face_pick, Ed
 use crate::{ApiError, Code};
 use doc::{SceneNode, SketchNode};
 use kernel_api::GeometryKernel;
-use session::{Command, Session};
+use session::{Command, Session, SketchSweep};
+use std::borrow::Cow;
 
 /// 草圖節點（必須是草圖）。
 fn sketch_node<'a>(session: &'a Session, id: &str) -> Result<&'a SketchNode, ApiError> {
@@ -67,10 +68,20 @@ pub fn extrude<K: GeometryKernel>(
         let sk = sketch_node(session, sketch)?;
         resolve_point(kernel, sk, point)?
     };
+    let mode = mode.to_session();
+    let sweep = SketchSweep { sketch_id: sketch, point, dist, draft: draft_deg, mode };
+    let through = if sweep.cuts() {
+        let regions = kernel
+            .sketch_regions(&sketch_node(session, sketch)?.entities)
+            .map_err(|e| ApiError::new(Code::Kernel, e))?;
+        session.solids_cut_through(sweep, &regions, |g| kernel.mesh(g).ok().map(|out| Cow::Owned(out.mesh)))
+    } else {
+        Vec::new()
+    };
     run_checked(
         session,
         kernel,
-        Command::ExtrudeSketch { sketch_id: sketch.to_owned(), point, dist, draft: draft_deg, mode: mode.to_session() },
+        Command::ExtrudeSketch { sketch_id: sketch.to_owned(), point, dist, draft: draft_deg, mode, through },
     )
 }
 

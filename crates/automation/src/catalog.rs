@@ -184,7 +184,7 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "extrude",
-        summary: "把草圖或 2D 面拉伸成實體。兩個以上封閉區域時要用 point 指定哪一個。",
+        summary: "把草圖或 2D 面拉伸成實體。兩個以上封閉區域時要用 point 指定哪一個。差集（cut，或 auto 往實體內拉）會切到草圖所在的實體，以及擠出範圍穿過的其他看得見的實體；後者的 id 不變，群組、組裝與網格物件不受影響。",
         params: &[
             p("sketch", "string", true, "草圖或 2D 面"),
             p("dist", "f64", true, "拉伸距離（mm），沿草圖法向"),

@@ -116,7 +116,7 @@ impl App {
             return;
         }
         self.render_pattern_copies(flat, pattern_copies, instances);
-        if hide_target_solid_id.as_deref() == Some(flat.id) {
+        if hide_target_solid_id.as_deref() == Some(flat.id) || self.cut_through_preview().is_some_and(|c| c.hides(flat.id)) {
             return;
         }
         let (selected, hovered, k, eff_color, eff_mat, custom, tex_set) =
@@ -348,7 +348,9 @@ impl App {
             alpha_cutoff: 0.0,
         });
     }
-    if let Some((pkey, _, world)) = &self.feature_preview {
+    let main = self.feature_preview.iter().map(|(pkey, _, world)| (pkey, world));
+    let others = self.cut_through_preview().into_iter().flat_map(|c| &c.solids).map(|(key, world)| (key, world));
+    for (pkey, world) in main.chain(others) {
         instances.push(RenderInstance {
             geom_key: pkey.clone(),
             model: world.as_mat4(),

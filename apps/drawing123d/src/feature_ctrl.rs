@@ -206,6 +206,8 @@ pub struct FeatureSession {
     pub preview_req_id: Option<u64>,
     pub verify_req_id: Option<u64>,
     pub err_msg: Option<String>,
+    /// 草圖擠出差集一起切的其他實體，送預覽與套用前更新。
+    pub through: Vec<String>,
     /// 直接打數字時，下一次繪製面板讓主要數值欄取得焦點。
     pub focus_main: bool,
 }
@@ -245,6 +247,7 @@ impl FeatureSession {
             preview_req_id: None,
             verify_req_id: None,
             err_msg: None,
+            through: Vec::new(),
             focus_main: false,
         };
         if matches!(s.kind, FeatureKind::TextExtrude { .. }) {
@@ -345,6 +348,7 @@ impl FeatureSession {
                 dist: self.dist,
                 draft: self.draft,
                 mode: self.bool_mode,
+                through: self.through.clone(),
             }),
             FeatureKind::RevolveSketch { sketch_id, point, custom_axis, .. } => {
                 let axis = match self.axis_mode {
@@ -484,10 +488,12 @@ impl FeatureSession {
 
     /// 預覽幾何與它的世界矩陣：布林結果在 host 座標系，必須用 session 回的
     /// world 渲染，不能再套草圖矩陣（否則預覽會連同實體跑位）。
-    pub fn preview_request_geom(&self, session: &Session, i18n: &I18n) -> Result<(geom::Geom, DMat4), String> {
+    /// 至少有一個；只有一起切到別的實體時才會更多。
+    pub fn preview_request_geoms(&self, session: &Session, i18n: &I18n) -> Result<Vec<(geom::Geom, DMat4)>, String> {
         let cmd = self.build_command(i18n)?;
-        let solids = session.preview_solids_for(&cmd)?;
-        solids.into_iter().next().ok_or_else(|| i18n.t("err.feature.preview_failed").into())
+        let mut solids = session.preview_solids_for(&cmd)?;
+        solids.truncate(1 + self.through.len());
+        if solids.is_empty() { Err(i18n.t("err.feature.preview_failed").into()) } else { Ok(solids) }
     }
 
     /// 取得 3D 拖拉箭頭的設定（起點、方向與比例尺）。
