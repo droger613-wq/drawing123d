@@ -1078,7 +1078,7 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "interact_logic_set",
-        summary: "取代整份互動積木（Blockly 的 JSON）。積木有問題也會寫入，用 info 的 interact_logic 查 issues。在桌面、網頁版試玩或匯出的 HTML 裡執行。",
+        summary: "取代整份互動積木（Blockly 的 JSON）。積木有問題也會寫入，用 info 的 interact_logic 查 issues。在桌面、網頁版試玩，或匯出的 HTML、Bevy 專案裡執行。",
         params: &[
             p("workspace", "object|string", true, "Blockly 工作區；積木接得長時改傳 JSON 文字，也收 Blockly 舊的 XML 文字。欄位 OBJ 填物件 id（組裝零件為 組裝id/零件id）、NODE 填節點 id、CLIP 填段落 id；{} 清空"),
         ],
@@ -1086,7 +1086,7 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "interact_camera_set",
-        summary: "取代整份鏡頭設定：存下的視角、開場鏡頭、玩家能不能轉動或縮放。在桌面、網頁版試看，並用於匯出的 HTML。全部省略就是清空。",
+        summary: "取代整份鏡頭設定：存下的視角、開場鏡頭、玩家能不能轉動或縮放。在桌面、網頁版試看，並用於匯出的 HTML 與 Bevy 專案。全部省略就是清空。",
         params: &[
             p("shots", "object[]", false, "鏡頭清單，每個有 name、pos 與 target（世界座標 mm），可加 fov（畫面正中央正方形的視角，5～120 度，預設 35）、flat（true＝2D 正交投影，遠近一樣大）與 id").default("[]"),
             p("start", "string", false, "開場鏡頭的名稱或 id；省略＝打開時看全部物件"),

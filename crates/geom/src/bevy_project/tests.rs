@@ -108,6 +108,33 @@ fn interactions_bring_the_code_that_runs_them() {
     }
 }
 
+/// 去掉註解後還有沒有中文；`geom` 的訊息是編輯時用的，執行時不會出現。
+fn chinese_words(name: &str, text: &str) -> Vec<String> {
+    let mark = if name.ends_with(".toml") { "\0" } else { "//" };
+    let words = text.lines().map(|l| l.split_once(mark).map_or(l, |(code, _)| code));
+    words.filter(|l| l.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))).map(str::to_owned).collect()
+}
+
+#[test]
+fn an_english_project_speaks_english() {
+    let play = PlayData::default();
+    let shown = |name: &str| {
+        [".rs", ".js", ".toml"].iter().any(|end| name.ends_with(end)) && !name.starts_with("drawing123d/crates/geom/src/")
+    };
+    let mut left: Vec<String> = Vec::new();
+    for (name, text) in unpack_play(BevyPart::Project, "door", ViewerLang::En, b"glTF", Some(&play)) {
+        if shown(&name) {
+            left.extend(chinese_words(&name, &text).iter().map(|l| format!("{name}: {l}")));
+        }
+    }
+    assert!(left.is_empty(), "english.rs 少了這些：{left:#?}");
+    // 對照表的每一句都還用得到
+    let zh = unpack_play(BevyPart::Project, "door", ViewerLang::ZhTw, b"glTF", Some(&play));
+    for (text, _) in english::ENGLISH {
+        assert!(zh.iter().any(|f| f.1.contains(text)), "已經沒有這句：{text}");
+    }
+}
+
 /// 新增檔案時要記得一起附上。
 #[test]
 fn the_bundle_lists_every_file() {

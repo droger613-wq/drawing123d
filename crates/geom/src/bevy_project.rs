@@ -6,6 +6,7 @@
 //! 檔案內容在 `assets/bevy`；版本跟著那裡的 `bevy` 走。
 
 mod bundle;
+mod english;
 
 use crate::anim::frames::crc32;
 use crate::glb::{GlbAnimation, GlbSceneNode};
@@ -70,21 +71,23 @@ pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
         "clips": input.clips.iter().filter(|a| !a.channels.is_empty()).map(clip).collect::<Vec<_>>(),
         "camera": input.camera.cloned().unwrap_or(json!({})),
     });
-    let mut files: Vec<(String, Vec<u8>)> = PLUGIN.iter().map(|(name, text)| text_file(name, text)).collect();
+    let own_words = |text: &str| in_lang(text, input.lang);
+    let code = |(name, text): &(&str, &str)| text_file(name, &own_words(text));
+    let mut files: Vec<(String, Vec<u8>)> = PLUGIN.iter().map(code).collect();
     files.push(text_file("drawing123d/src/scene.json", &format!("{scene:#}\n")));
     files.push(("drawing123d/src/scene.glb".into(), input.glb.to_vec()));
     files.push(text_file("drawing123d/source.d123", input.source));
     if let Some(play) = input.play {
         let data = serde_json::to_string(play).map_err(|e| e.to_string())?;
         files.push(text_file("drawing123d/src/play.json", &data));
-        files.extend(PLAY.iter().map(|(name, text)| text_file(name, text)));
-        files.extend(bundle::files().iter().map(|(name, text)| text_file(name, text)));
+        files.extend(PLAY.iter().map(code));
+        files.extend(bundle::files(input.lang).iter().map(|(name, text)| text_file(name, text)));
     }
     let on = input.play.is_some();
-    let manifest = asset!("plugin/plugin.toml")
+    let manifest = own_words(asset!("plugin/plugin.toml"))
         .replace("{{features}}", if on { "\"play\"" } else { "" })
         .replace("{{bevy}}", if on { ", \"system_font_discovery\"" } else { "" })
-        .replace("{{crates}}\n", if on { bundle::DEPS } else { "" })
+        .replace("{{crates}}\n", &if on { own_words(bundle::DEPS) } else { String::new() })
         .replace("{{content}}", &content_mark(files.iter().map(|(_, data)| data.as_slice())));
     files.push(text_file("drawing123d/Cargo.toml", &manifest));
     if input.part == BevyPart::Project {
@@ -92,6 +95,14 @@ pub fn bevy_project(input: &BevyInput) -> Result<Vec<u8>, String> {
     }
     let files: Vec<(&str, &[u8])> = files.iter().map(|(name, data)| (name.as_str(), data.as_slice())).collect();
     crate::mesh3mf::zip_stored(&files)
+}
+
+/// 附上的程式換成匯出時選的語言。
+fn in_lang(text: &str, lang: ViewerLang) -> String {
+    match lang {
+        ViewerLang::ZhTw => text.to_owned(),
+        ViewerLang::En => english::translate(text),
+    }
 }
 
 fn text_file(name: &str, text: &str) -> (String, Vec<u8>) {
@@ -115,7 +126,7 @@ fn own_files(input: &BevyInput) -> Vec<(&'static str, String)> {
     let title: String = input.title.chars().filter(|c| !c.is_control()).collect();
     let quoted = Value::from(title.as_str()).to_string();
     vec![
-        ("Cargo.toml", asset!("project/project.toml").replace("{{package}}", &package_name(&title))),
+        ("Cargo.toml", in_lang(asset!("project/project.toml"), input.lang).replace("{{package}}", &package_name(&title))),
         ("README.md", readme.replace("{{title}}", &title)),
         (".gitignore", asset!("project/gitignore.txt").to_owned()),
         ("src/main.rs", asset!("project/main.rs").replace("{{title}}", &quoted)),

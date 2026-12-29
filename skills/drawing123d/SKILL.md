@@ -278,7 +278,31 @@ Setting a node never moves the model.
   `OBJ` is an object id (`assembly/instance` for parts of an assembly),
   `NODE` a node id. Blocks with problems are saved too: check
   `info` → `interact_logic.issues`. The desktop and web apps
-  run them with "Try it", and `export --include logic` puts them in the HTML.
+  run them with "Try it", and `export --include logic` puts them in the HTML or
+  the Bevy project (`.zip`).
+  Standard Blockly blocks work as they are: `controls_*`, `logic_*`, `math_*`,
+  `text_*`, `lists_*`, `variables_*`, `procedures_*` and `colour_*`.
+  Events, each with `AGAIN: ignore|restart`: `d123_on_start`, `d123_on_click`,
+  `d123_on_drag_start` and `d123_on_drag_end` (`OBJ`), `d123_on_limit` (`NODE`,
+  `AXIS`, `END: max|min`, when a node reaches its limit), `d123_on_key` (`KEY`:
+  `Space`, `Enter`, `ArrowUp`.., `A`-`Z`, `0`-`9`), `d123_on_every` (field `SECS`)
+  and `d123_on_message` (`MSG`, sent by `d123_broadcast` with the same `MSG`).
+  Actions: `d123_path_to` (`NODE` on a path, inputs `PCT` 0-100, `SECS`),
+  `d123_play_clip` (`CLIP` id, `WAIT: end|none`), `d123_stop_clip`, `d123_show`
+  (`OBJ`, `SHOW: on|off`), `d123_set_color` (`OBJ`, `COLOR` from its list; any
+  color: `d123_paint`), `d123_set_drag` (`OBJ`, `DRAG: on|off`), `d123_show_text`
+  (input `TEXT`), `d123_go_home` (everything back to the start) and `d123_wait`
+  (input `SECS`).
+  Values: `d123_node_value` (`NODE`, `AXIS`) and `d123_min_max` (inputs `A`,
+  `B`, `OP: MAX|MIN`).
+  Physics blocks: `d123_physics` (`RUN: start|stop`) comes first; then
+  `d123_push` (`OBJ`, `DIR: z|-z|x|-x|y|-y`, input `SPEED` mm/s, added to the
+  current speed), `d123_set_velocity` (`OBJ`, `AXIS: x|y|z`, input `VALUE` mm/s),
+  `d123_set_gravity` (input `PCT`, 100 = Earth), `d123_set_body` (`OBJ`,
+  `BODY: move|fixed`) and `d123_put_back` (`OBJ`). Events: `d123_on_hit` (`OBJ`,
+  `OTHER`) and `d123_on_ground` (`OBJ`). Values: `d123_speed` (`OBJ`,
+  `AXIS: all|x|y|z`), `d123_touching` (`OBJ`, `OTHER`) and
+  `d123_touching_ground` (`OBJ`).
   Angles in `math_trig` and `math_atan2` are degrees.
   Functions are the standard `procedures_*` blocks: a call names its function
   in `extraState` (`{"name", "params": [names]}`, inputs `ARG0`..), and the

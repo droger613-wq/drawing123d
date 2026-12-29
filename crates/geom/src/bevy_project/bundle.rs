@@ -3,7 +3,8 @@
 //! 只在有節點或積木時附上。`geom` 只附計算姿態的部分，其餘的套件整個附上；
 //! 新增檔案時要加到這裡，`tests.rs` 會和資料夾比對。
 
-use super::content_mark;
+use super::{content_mark, in_lang};
+use crate::viewer_html::ViewerLang;
 
 /// 專案裡的一個套件。
 pub(super) struct Bundled {
@@ -80,16 +81,17 @@ const GEOM_LIB: &str = asset!("crates/geom.rs");
 pub(super) const DEPS: &str = asset!("crates/deps.toml");
 
 /// 每個套件的（位置, 內容）。
-pub(super) fn files() -> Vec<(String, String)> {
+pub(super) fn files(lang: ViewerLang) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for c in &CRATES {
-        let mut files: Vec<(&str, &str)> = c.files.iter().map(|(at, text)| (*at, without_tests(text))).collect();
+        let mut files: Vec<(&str, String)> =
+            c.files.iter().map(|(at, text)| (*at, in_lang(without_tests(text), lang))).collect();
         if c.name == "geom" {
-            files.push(("src/lib.rs", GEOM_LIB));
+            files.push(("src/lib.rs", GEOM_LIB.to_owned()));
         }
         let mark = content_mark(files.iter().map(|(_, text)| text.as_bytes()));
-        files.push(("Cargo.toml", c.manifest));
-        let named = |(at, text): (&str, &str)| (format!("drawing123d/crates/{}/{at}", c.name), text.replace("{{content}}", &mark));
+        files.push(("Cargo.toml", in_lang(c.manifest, lang)));
+        let named = |(at, text): (&str, String)| (format!("drawing123d/crates/{}/{at}", c.name), text.replace("{{content}}", &mark));
         out.extend(files.into_iter().map(named));
     }
     out

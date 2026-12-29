@@ -1,6 +1,7 @@
 //! 底層（`session`、`doc`、`geom`、`engine`、`cadrum`）回傳的訊息是中文，這裡在顯示前換成目前語系。
-//! 網格轉實體與自由曲面的訊息在 `mesh_msg.rs`、`nurbs_msg.rs`，其餘都收在這裡。
+//! 網格轉實體與自由曲面的訊息在 `mesh_msg.rs`、`nurbs_msg.rs`，匯入、網格造型與物理的在 `detail_msg.rs`，其餘都收在這裡。
 //! 新增訊息只要在兩張表各加一列，並在兩個語系檔補上同一個 key。
+use crate::detail_msg;
 use i18n::I18n;
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。zh-TW 的翻譯值必須和原文逐字相同（測試守門）。
@@ -598,11 +599,12 @@ fn localize_line(i18n: &I18n, line: &str) -> String {
 
 /// 整段文字剛好是表裡的一句時回傳翻譯。
 fn whole(i18n: &I18n, text: &str) -> Option<String> {
-    if let Some((_, key)) = EXACT.iter().find(|(zh, _)| *zh == text) {
+    if let Some((_, key)) = EXACT.iter().chain(detail_msg::EXACT).find(|(zh, _)| *zh == text) {
         return Some(i18n.t(key).to_owned());
     }
     let (key, values) = PATTERNS
         .iter()
+        .chain(detail_msg::PATTERNS)
         .filter_map(|(parts, key)| captures(text, parts).map(|v| (parts, key, v)))
         // 變數裡含「；」或換行，代表樣板吃進了好幾句；這種情況交給上層逐句處理
         .filter(|(_, _, v)| v.iter().all(|s| !s.contains('；') && !s.contains('\n')))
