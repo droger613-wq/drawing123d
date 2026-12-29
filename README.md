@@ -4,7 +4,7 @@
 
 Drawing123D 是一套桌面 3D CAD 程式，用 Rust 寫成：介面用 egui／eframe，3D 渲染用 wgpu，實體幾何由 Open CASCADE Technology（OCCT 8.0.1）處理，網格布林運算用 manifold-rust。
 
-**狀態**：開發中（版本 0.50.0）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
+**狀態**：開發中（版本 0.50.1）。啟動時自動檢查新版並詢問是否自動更新（桌面版下載替換重啟、網頁版提示重新載入；工具列「檢查更新」可手動檢查，CLI `update --check` 只報告）。提供 Windows、macOS（Apple Silicon / Intel）、Linux（x86_64）預編譯版（見 [Releases](https://github.com/droger613-wq/drawing123d/releases)），以及免安裝的瀏覽器 WebAssembly 版本。
 
 ## 線上試用（WebAssembly）
 
@@ -221,6 +221,14 @@ sudo ln -sf /Applications/Drawing123D-*.app/Contents/MacOS/drawing123d-cli /usr/
 - **推拉面（P）**：可直接拉草圖的封閉區域，畫完矩形不必先離開草圖。
 - **快捷鍵**：Space 選取、L 線、R 矩形、C 圓、A 弧、F 偏移、P 推拉、E 橡皮擦、M 移動、Q 旋轉、S 縮放、T 測量、B 顏料桶、O 環繞、H 平移、Z 縮放視角、Shift+Z 全部顯示。
 - **尚未完成**：建築CAD模式的第三階段還沒開始。
+
+## 0.50.1 草圖擠出切穿相鄰實體，英文版補齊
+
+- **切穿多個實體**：草圖擠出差集超出原來的實體時，後面被穿過的實體也會一起切，預覽一起顯示，復原一次就全部還原。
+- **不會誤切**：剛好貼著、在旁邊或隱藏的實體不受影響；群組裡的物件要先解除群組才會一起切，網格物件與組裝不會切到。
+- **聯集和交集不變**：仍只作用在草圖所在的實體。
+- **英文版**：匯入、網格造型、物理、動畫檢查與草圖約束的訊息都有英文；選英文匯出的 Bevy 專案，執行訊息也是英文。
+- **指令列**：`extrude` 的差集同樣會切到擠出範圍穿過的其他實體，既有腳本的深度若超過主體，結果會不同。
 
 ## 0.50.0 匯出 Bevy 遊戲專案，積木有聲音
 
