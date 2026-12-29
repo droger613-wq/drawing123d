@@ -245,12 +245,22 @@ struct MeshOut {
     @location(4) uv: vec2<f32>,
 };
 
+// 選取或滑鼠指到的物件染色；和別的物件有面重疊時讓它固定蓋在上面，
+// 否則兩個顏色搶同一個深度，畫面出現三角形紋路。偏移量約視距的萬分之二。
+fn lift_marked(clip: vec4<f32>) -> vec4<f32> {
+    var c = clip;
+    if inst.color_sel.w > 0.5 || inst.mat_extra.y > 0.5 {
+        c.z -= 0.000002 * c.w;
+    }
+    return c;
+}
+
 @vertex
 fn vs_mesh(in: MeshIn) -> MeshOut {
     let wp = inst.model * vec4<f32>(in.pos, 1.0);
     let wn = (inst.normal_mat * vec4<f32>(in.norm, 0.0)).xyz;
     var out: MeshOut;
-    out.clip = cam.view_proj * wp;
+    out.clip = lift_marked(cam.view_proj * wp);
     out.world_pos = wp.xyz;
     out.world_norm = wn;
     out.local_pos = in.pos;
@@ -537,7 +547,8 @@ fn fs_edge() -> @location(0) vec4<f32> {
 @vertex
 fn vs_mask(in: MeshIn) -> @builtin(position) vec4<f32> {
     let wp = inst.model * vec4<f32>(in.pos, 1.0);
-    return cam.view_proj * wp;
+    // 深度要和 vs_mesh 一致，可見輪廓才比得過自己
+    return lift_marked(cam.view_proj * wp);
 }
 
 @fragment

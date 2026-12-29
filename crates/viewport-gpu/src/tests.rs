@@ -225,3 +225,13 @@ fn shader_passes_naga_parse_and_validation() {
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
 }
+
+#[test]
+fn marked_meshes_and_their_mask_share_the_same_depth_lift() {
+    let shader = include_str!("shader.wgsl");
+    for entry in ["fn vs_mesh(", "fn vs_mask("] {
+        let body = &shader[shader.find(entry).expect(entry)..];
+        let body = &body[..body.find("\n}").expect("body end")];
+        assert!(body.contains("lift_marked("), "{entry}");
+    }
+}
