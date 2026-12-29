@@ -268,7 +268,7 @@ pub fn tools_list() -> Value {
                 "linear": num("STL/3MF chord tolerance mm, default 0.1"),
                 "unit": s("Export unit mm/cm/m/km/in/ft/mi for STL/SVG/DXF; STEP/3MF stay mm"),
                 "clips": ids("Animation clip ids or names (\"all\" for every clip). With .glb: write node hierarchy plus glTF animations. With .html: default is every clip"),
-                "lang": s("HTML viewer language: zh-TW (default) or en"),
+                "lang": s("Language of the HTML viewer or the Bevy project (readme, sample code and run messages): zh-TW (default) or en"),
                 "style": s("HTML export style: normal (grid + edges) or render (environment lighting, default)"),
                 "include": s("HTML and Bevy content: all (default: animation clips, interaction nodes the viewer can drag, interaction blocks, and the camera), animation, interact, logic (blocks plus the nodes, clips and physics they use), physics (objects fall and collide live in the browser), or camera (opening camera and view locks only)"),
                 "model_only": b("Bevy project (.zip) only: just the drawing123d folder, to replace the one in an existing project without touching its own code"),

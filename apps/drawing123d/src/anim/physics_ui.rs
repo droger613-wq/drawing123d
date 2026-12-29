@@ -505,7 +505,7 @@ impl AnimCtx<'_> {
         if let Some(warnings) = outcome.report["warnings"].as_array() {
             for w in warnings {
                 if let Some(w) = w.as_str() {
-                    lines.push(w.to_owned());
+                    lines.push(crate::core_msg::localize_all(self.core.i18n, w));
                 }
             }
         }
