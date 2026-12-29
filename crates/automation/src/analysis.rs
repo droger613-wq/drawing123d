@@ -281,43 +281,32 @@ fn plane_axes(axis: usize) -> (usize, usize) {
     }
 }
 
+/// 點到剖面平面的距離；貼在平面上的浮點誤差歸零。
+pub fn plane_distance(coord: f64, offset: f64) -> f64 {
+    let d = coord - offset;
+    if d.abs() <= 1e-5 { 0.0 } else { d }
+}
+
 /// 三角形與平面（axis 座標 = offset）交線段（平面內 2D）。
+///
+/// 貼在平面上的點一律算在上側，結果等同「平面下方一點點」的剖面：
+/// 整片躺在平面上的三角形不出線，相鄰的側面各出一條邊界。
 fn tri_section_segment(tri: &[DVec3; 3], axis: usize, offset: f64) -> Option<[[f64; 2]; 2]> {
     let (u, v) = plane_axes(axis);
+    let d = tri.map(|p| plane_distance(p[axis], offset));
     let mut pts: Vec<[f64; 2]> = Vec::new();
     for i in 0..3 {
-        let a = tri[i];
-        let b = tri[(i + 1) % 3];
-        let da = a[axis] - offset;
-        let db = b[axis] - offset;
-        if da.abs() <= 1e-9 {
-            pts.push([a[u], a[v]]);
+        let j = (i + 1) % 3;
+        if (d[i] < 0.0) == (d[j] < 0.0) {
+            continue;
         }
-        if da * db < 0.0 {
-            let t = da / (da - db);
-            let p = a + (b - a) * t;
-            pts.push([p[u], p[v]]);
-        }
+        let p = tri[i] + (tri[j] - tri[i]) * (d[i] / (d[i] - d[j]));
+        pts.push([p[u], p[v]]);
     }
-    pts.dedup_by(|x, y| (x[0] - y[0]).abs() < 1e-7 && (x[1] - y[1]).abs() < 1e-7);
-    if pts.len() >= 2 {
-        // 取相距最遠兩點（共面邊情形可能多點）
-        let mut best = (pts[0], pts[1]);
-        let mut bd = 0.0;
-        for i in 0..pts.len() {
-            for j in (i + 1)..pts.len() {
-                let d = (pts[i][0] - pts[j][0]).hypot(pts[i][1] - pts[j][1]);
-                if d > bd {
-                    bd = d;
-                    best = (pts[i], pts[j]);
-                }
-            }
-        }
-        if bd > 1e-9 {
-            return Some([best.0, best.1]);
-        }
+    if pts.len() != 2 || (pts[0][0] - pts[1][0]).hypot(pts[0][1] - pts[1][1]) <= 1e-9 {
+        return None;
     }
-    None
+    Some([pts[0], pts[1]])
 }
 
 fn key(p: [f64; 2]) -> (i64, i64) {
@@ -675,3 +664,7 @@ mod tests {
         assert!((mesh_distance(&a, &b, 10.0) - 3.0).abs() < 1e-9);
     }
 }
+
+#[cfg(test)]
+#[path = "analysis_section_tests.rs"]
+mod section_tests;

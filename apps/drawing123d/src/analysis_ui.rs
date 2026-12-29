@@ -6,7 +6,7 @@
 use doc::Doc;
 use i18n::I18n;
 use automation::analysis::{
-    ContactClass, ContactPair, SectionReport, section_doc, section_dxf, section_svg,
+    ContactClass, ContactPair, SectionReport, plane_distance, section_doc, section_dxf, section_svg,
 };
 use automation::lint::{LintOptions, lint_doc};
 use automation::{Api, Paths};
@@ -84,8 +84,8 @@ fn clip_polygon(poly: &[ClipVert], axis: usize, offset: f64) -> Vec<ClipVert> {
     for i in 0..poly.len() {
         let cur = poly[i];
         let prev = poly[(i + poly.len() - 1) % poly.len()];
-        let dc = cur.pos[axis] - offset;
-        let dp = prev.pos[axis] - offset;
+        let dc = plane_distance(cur.pos[axis], offset);
+        let dp = plane_distance(prev.pos[axis], offset);
         if dc <= 0.0 {
             if dp > 0.0 {
                 out.push(lerp_vert(prev, cur, dp / (dp - dc)));
@@ -146,6 +146,11 @@ fn clip_mesh(mesh: &DisplayMesh, world: &DMat4, axis: usize, offset: f64) -> Dis
         let (Some(a), Some(b), Some(c)) = (vert(tri[0]), vert(tri[1]), vert(tri[2])) else {
             continue;
         };
+        // 整片貼在剖面上時，只留朝剖面外的（下方實體的頂面）。
+        let flat = [a, b, c].iter().all(|v| plane_distance(v.pos[axis], offset) == 0.0);
+        if flat && (a.normal + b.normal + c.normal)[axis] < 0.0 {
+            continue;
+        }
         let poly = clip_polygon(&[a, b, c], axis, offset);
         if poly.len() < 3 {
             continue;
@@ -170,7 +175,7 @@ fn clip_mesh(mesh: &DisplayMesh, world: &DMat4, axis: usize, offset: f64) -> Dis
     for seg in mesh.edges.chunks_exact(6) {
         let a = world.transform_point3(DVec3::new(seg[0] as f64, seg[1] as f64, seg[2] as f64));
         let b = world.transform_point3(DVec3::new(seg[3] as f64, seg[4] as f64, seg[5] as f64));
-        let (da, db) = (a[axis] - offset, b[axis] - offset);
+        let (da, db) = (plane_distance(a[axis], offset), plane_distance(b[axis], offset));
         let (p, q) = if da <= 0.0 && db <= 0.0 {
             (a, b)
         } else if da <= 0.0 {
@@ -183,6 +188,10 @@ fn clip_mesh(mesh: &DisplayMesh, world: &DMat4, axis: usize, offset: f64) -> Dis
         out.edges.extend([
             p.x as f32, p.y as f32, p.z as f32, q.x as f32, q.y as f32, q.z as f32,
         ]);
+    }
+    // 整個在剖面另一側的實體不留下貼在平面上的框線。
+    if out.indices.is_empty() {
+        out.edges.clear();
     }
     if min.x.is_finite() {
         out.bbox = BBox {
@@ -663,3 +672,7 @@ mod tests {
         assert_eq!(ear_clip(&l).len(), 4);
     }
 }
+
+#[cfg(test)]
+#[path = "analysis_ui_section_tests.rs"]
+mod section_tests;
