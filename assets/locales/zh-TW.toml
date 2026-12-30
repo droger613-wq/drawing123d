@@ -2941,6 +2941,14 @@ ahead = "前"
 back = "後"
 turns = "旋轉"
 
+[panel.interact_camera.turns]
+around = "左右"
+around_tip = "輸入角度後按 Enter：0 是正前方，90 是右邊，-90 是左邊，180 是後面"
+over = "上下"
+over_tip = "輸入角度後按 Enter：0 是平視，90 是正上方，-90 是正下方"
+lean = "歪斜"
+lean_tip = "輸入角度後按 Enter：0 是擺正，正的往右歪，負的往左歪"
+
 [panel.interact]
 title = "互動節點"
 add = "增加節點"

@@ -2941,6 +2941,14 @@ ahead = "FWD"
 back = "BACK"
 turns = "Turn"
 
+[panel.interact_camera.turns]
+around = "Around"
+around_tip = "Type an angle and press Enter: 0 is the front, 90 the right, -90 the left, 180 the back"
+over = "Up"
+over_tip = "Type an angle and press Enter: 0 is level, 90 straight up, -90 straight down"
+lean = "Lean"
+lean_tip = "Type an angle and press Enter: 0 is level, positive leans right, negative leans left"
+
 [panel.interact]
 title = "Interaction nodes"
 add = "Add node"

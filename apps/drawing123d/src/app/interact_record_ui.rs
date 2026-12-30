@@ -5,11 +5,11 @@
 use super::state::App;
 use crate::interact::camera_pad::corner;
 use crate::interact::camera_panel::NARROW;
-use crate::interact::camera_rig::{About, Run, Size, clock};
+use crate::interact::camera_rig::{About, Run, Size, Turning, clock};
 use eframe::egui::{self, Align2, Area, Color32, Id, Key, RichText, Sense, vec2};
 use geom::anim::math::{add, len, normalize, scale3, sub};
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{CameraAbout, CameraAt, CameraPath, CameraShot, RigPush, RigView, object_id, rig_step};
+use geom::interact::{CameraAbout, CameraAt, CameraPath, CameraShot, RigPush, RigView, half_turn, object_id, rig_aim, rig_angles, rig_step};
 use play::camera::EYE;
 use session::Command;
 use viewport::{Camera, CameraAnim};
@@ -86,6 +86,7 @@ impl App {
             self.rig_stop(ctx);
             self.shots.rig.pad.hide();
             self.shots.rig.moving = RigPush::default();
+            self.shots.rig.turning = None;
             if !self.shots.open {
                 self.rig_free();
             }
@@ -94,6 +95,7 @@ impl App {
         self.rig_measure();
         let now = ctx.input(|i| i.time);
         if matches!(self.shots.rig.run, Some(Run::Play { .. })) {
+            self.shots.rig.turning = None;
             self.rig_play_step(now);
             ctx.request_repaint();
             return;
@@ -119,10 +121,17 @@ impl App {
             let held = to;
             to = rig_step(&held, &push, self.rig_view(), dt);
             if let Some(a) = &mut self.shots.rig.about {
-                // 物件和鏡頭一起走；繞著轉不算
-                let by = if a.first { sub(to.pos, held.pos) } else { sub(to.target, held.target) };
+                // 物件和鏡頭一起走
+                let by = sub(to.pos, held.pos);
                 (a.moved, a.eye) = (add(a.moved, by), add(a.eye, by));
             }
+        }
+        if let Some(mut t) = self.shots.rig.turning.take().filter(|t| self.camera.anim.is_none() && t.untouched(&to)) {
+            let there = t.step(dt);
+            to = rig_aim(&to, self.shots.rig.first(), t.now);
+            t.placed = to;
+            self.shots.rig.turning = (!there).then_some(t);
+            ctx.request_repaint();
         }
         // 差得比單精度的尾數還小就不寫回，畫面才不會抖
         let same = |a: [f64; 3], b: [f64; 3]| len(sub(a, b)) < len(sub(from.pos, from.target)) * 1e-6;
@@ -133,6 +142,28 @@ impl App {
 
     fn rig_at(&self) -> CameraAt {
         CameraAt { pos: exact(self.camera.pos), target: exact(self.camera.target), roll: self.camera.roll.into() }
+    }
+
+    /// 現在的（左右, 上下, 歪斜）角度；正在轉的是要轉到的。
+    fn rig_facing(&self) -> [f64; 3] {
+        match &self.shots.rig.turning {
+            Some(t) => [half_turn(t.want[0]), t.want[1], half_turn(t.want[2])],
+            None => rig_angles(&self.rig_at(), self.shots.rig.first()),
+        }
+    }
+
+    /// 轉到輸入的角度，走比較近的那邊。
+    pub(super) fn rig_turn(&mut self, which: usize, deg: f64) {
+        let at = self.rig_at();
+        let now = rig_angles(&at, self.shots.rig.first());
+        let mut want = self.rig_facing();
+        want[which] = deg;
+        want[1] = want[1].clamp(-90.0, 90.0);
+        for i in [0, 2] {
+            want[i] = now[i] + half_turn(want[i] - now[i]);
+        }
+        self.camera.anim = None;
+        self.shots.rig.turning = Some(Turning { now, want, placed: at });
     }
 
     fn rig_put(&mut self, to: &CameraAt) {
@@ -462,6 +493,37 @@ impl App {
             viewport_egui::viewcube(ui, camera, pad.cube_rect(), now, tip, &labels);
             pad.paint(&painter, hover, &names, switch);
         });
+        if self.shots.rig.pad.turns {
+            self.rig_turns_ui(ctx);
+        }
+    }
+
+    /// 控制球上面：輸入角度來轉。
+    fn rig_turns_ui(&mut self, ctx: &egui::Context) {
+        let (rect, facing) = (self.shots.rig.pad.rect(), self.rig_facing());
+        let mut typed = None;
+        let area = Area::new(Id::unique("interact_camera_turns")).fixed_pos(rect.center_top()).pivot(Align2::CENTER_BOTTOM);
+        area.show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).inner_margin(6.0).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (i, key) in ["around", "over", "lean"].iter().enumerate() {
+                        let key = format!("panel.interact_camera.turns.{key}");
+                        let name = ui.label(self.i18n.t(&key));
+                        // 避免顯示 -0
+                        let mut deg = (facing[i] * 10.0).round() / 10.0 + 0.0;
+                        let field = egui::DragValue::new(&mut deg).suffix("°").max_decimals(1).update_while_editing(false);
+                        let shown = ui.add_sized(vec2(54.0, 34.0), field).labelled_by(name.id);
+                        if shown.on_hover_text(self.i18n.t(&format!("{key}_tip"))).changed() {
+                            typed = Some((i, deg));
+                        }
+                    }
+                });
+            });
+        });
+        if let Some((which, deg)) = typed {
+            self.rig_turn(which, deg);
+            ctx.request_repaint();
+        }
     }
 }
 

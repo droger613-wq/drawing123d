@@ -5,14 +5,10 @@
 use super::camera::NEAREST;
 use super::camera_path::CameraAt;
 use crate::Vec3;
-use crate::anim::math::{add, cross, dot, len, normalize, scale3 as scale, sub};
+use crate::anim::math::{add, cross, len, normalize, scale3 as scale, sub};
 
-/// 每秒移動視距的多少、傾斜幾度。
+/// 每秒移動視距的多少。
 const MOVE: f64 = 0.35;
-const ROLL: f64 = 40.0;
-/// 每秒轉幾弧度；仰角到正上方就分不出左右，所以有上限。
-const TURN: f64 = 0.7;
-const STEEPEST: f64 = 1.553;
 /// 第一人稱每秒走幾個自己的高度。
 const WALK: f64 = 0.9;
 
@@ -22,11 +18,6 @@ pub struct RigPush {
     pub right: f64,
     pub up: f64,
     pub ahead: f64,
-    /// 往右歪。
-    pub roll: f64,
-    /// 鏡頭繞到右邊、繞到上面；第一人稱是往右看、往上看。
-    pub turn: f64,
-    pub tilt: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,53 +32,59 @@ pub enum RigView {
 
 pub fn rig_step(now: &CameraAt, push: &RigPush, view: RigView, dt: f64) -> CameraAt {
     let dist = len(sub(now.pos, now.target)).max(NEAREST);
-    let next = CameraAt { roll: now.roll + push.roll * ROLL * dt, ..*now };
-    let moved = travel(now, next, dist, push, view, dt);
-    if push.turn == 0.0 && push.tilt == 0.0 {
-        return moved;
-    }
-    let (turn, tilt) = (push.turn * TURN * dt, push.tilt * TURN * dt);
-    if matches!(view, RigView::Eyes { .. }) {
-        return CameraAt { target: add(moved.pos, swing(&moved, sub(moved.target, moved.pos), -turn, tilt)), ..moved };
-    }
-    CameraAt { pos: add(moved.target, swing(&moved, sub(moved.pos, moved.target), turn, tilt)), ..moved }
-}
-
-/// `v` 沿水平與上下轉一點，長度不變。`c` 是上下直看時分辨方向用的鏡頭。
-fn swing(c: &CameraAt, v: Vec3, turn: f64, tilt: f64) -> Vec3 {
-    let (r, flat) = (len(v), v[0].hypot(v[1]));
-    let flat_way = if flat > r * 1e-6 {
-        [v[0], v[1]]
-    } else {
-        // 直著往上或往下看：以畫面的上方當前方
-        let (_, [x, y, _]) = level(c);
-        let k = if dot(v, sub(c.target, c.pos)) < 0.0 { -1.0 } else { 1.0 };
-        [x * k, y * k]
-    };
-    let az = flat_way[1].atan2(flat_way[0]) + turn;
-    let pitch = v[2].atan2(flat);
-    let most = STEEPEST.max(pitch.abs());
-    let pitch = (pitch + tilt).clamp(-most, most);
-    [r * pitch.cos() * az.cos(), r * pitch.cos() * az.sin(), r * pitch.sin()]
-}
-
-fn travel(now: &CameraAt, next: CameraAt, dist: f64, push: &RigPush, view: RigView, dt: f64) -> CameraAt {
     match view {
         RigView::Free { flat } => {
             let (right, up, ahead) = axes(now);
             let by = |k: f64| k * MOVE * dist * dt;
             let slide = add(scale(right, by(push.right)), scale(up, by(push.up)));
             if !flat {
-                return shift(next, add(slide, scale(ahead, by(push.ahead))));
+                return shift(*now, add(slide, scale(ahead, by(push.ahead))));
             }
             // 2D 往前走看不出來，改成放大
             let closer = (dist * (-push.ahead * MOVE * dt).exp()).max(NEAREST);
-            let moved = shift(next, slide);
+            let moved = shift(*now, slide);
             CameraAt { pos: sub(moved.target, scale(ahead, closer)), ..moved }
         }
-        RigView::Around => shift(next, walk(now, push, MOVE * dist * dt)),
-        RigView::Eyes { reach } => shift(next, walk(now, push, WALK * reach * dt)),
+        RigView::Around => shift(*now, walk(now, push, MOVE * dist * dt)),
+        RigView::Eyes { reach } => shift(*now, walk(now, push, WALK * reach * dt)),
     }
+}
+
+/// 離正上方、正下方多近就分不出左右；和 [`axes`] 用同一個界線。
+const POLE: f64 = 0.0142;
+
+/// 鏡頭的（左右, 上下, 歪斜）角度。正前方平視是 0，往右、往上、往右歪是正的。
+/// 平常是鏡頭繞到物件的哪一邊；第一人稱（`first`）是頭轉向哪一邊。
+pub fn rig_angles(c: &CameraAt, first: bool) -> [f64; 3] {
+    let v = if first { sub(c.target, c.pos) } else { sub(c.pos, c.target) };
+    let (mut x, mut y) = (v[0], v[1]);
+    if x.hypot(y) <= len(v) * POLE {
+        let (_, ahead) = level(c);
+        (x, y) = if first { (ahead[0], ahead[1]) } else { (-ahead[0], -ahead[1]) };
+    }
+    let around = if first { x.atan2(y) } else { x.atan2(-y) };
+    [around.to_degrees(), v[2].atan2(v[0].hypot(v[1])).to_degrees(), half_turn(c.roll)]
+}
+
+/// 轉到這些角度，遠近不變。
+pub fn rig_aim(c: &CameraAt, first: bool, [around, over, lean]: [f64; 3]) -> CameraAt {
+    let r = len(sub(c.pos, c.target));
+    // 正上方沒有左右可言；要保留左右就差一點點
+    let most = if half_turn(around).abs() < 0.05 { 90.0 } else { 89.15 };
+    let (around, over) = (around.to_radians(), over.clamp(-most, most).to_radians());
+    let (side, front) = (r * over.cos() * around.sin(), r * over.cos() * around.cos());
+    let roll = half_turn(lean);
+    if first {
+        CameraAt { target: add(c.pos, [side, front, r * over.sin()]), roll, ..*c }
+    } else {
+        CameraAt { pos: add(c.target, [side, -front, r * over.sin()]), roll, ..*c }
+    }
+}
+
+/// 換成 -180 到 180 度之間。
+pub fn half_turn(deg: f64) -> f64 {
+    let d = (deg + 180.0).rem_euclid(360.0) - 180.0;
+    if d == -180.0 { 180.0 } else { d }
 }
 
 /// 沿地面往鏡頭看的方向走，上下直接升降。
@@ -149,23 +146,21 @@ mod tests {
     }
 
     #[test]
-    fn curved_arrows_go_around_what_is_looked_at_and_stop_at_the_top() {
-        let push = RigPush { turn: 1.0, tilt: 1.0, roll: -1.0, ..Default::default() };
-        for view in [RigView::Free { flat: false }, RigView::Around] {
-            let c = hold(START, push, view);
-            assert!((len(c.pos) - 100.0).abs() < 1e-6 && c.pos[0] > 10.0 && c.pos[2] > 10.0, "{c:?}");
-            assert!(close(c.target, [0.0; 3]) && (c.roll + ROLL).abs() < 1e-9);
-            let top = (0..5).fold(START, |c, _| hold(c, push, view));
-            assert!(top.pos[2] < 99.99 && top.pos[2] > 99.9, "{top:?}");
+    fn typed_angles_turn_around_the_object_or_the_head() {
+        assert_eq!(rig_angles(&START, false), [0.0, 0.0, 0.0], "正前方");
+        let right = rig_aim(&START, false, [90.0, 0.0, 10.0]);
+        assert!(close(right.pos, [100.0, 0.0, 0.0]) && close(right.target, START.target) && right.roll == 10.0, "{right:?}");
+        let look = rig_aim(&START, true, [90.0, 0.0, 0.0]);
+        assert!(close(look.pos, START.pos) && close(look.target, [100.0, -100.0, 0.0]), "轉頭看右邊：{look:?}");
+        for first in [false, true] {
+            for want in [[30.0, 45.0, -20.0], [-120.0, -60.0, 0.0], [180.0, 10.0, 180.0], [0.0, 90.0, 0.0]] {
+                let got = rig_angles(&rig_aim(&START, first, want), first);
+                assert!(close(got, want), "{want:?} -> {got:?}");
+            }
+            let top = rig_angles(&rig_aim(&START, first, [45.0, 90.0, 0.0]), first);
+            assert!((top[0] - 45.0).abs() < 1e-6 && top[1] > 89.0, "從上面看也留著左右：{top:?}");
         }
-        let above = CameraAt { pos: [0.0, 0.0, 100.0], ..START };
-        let ahead = hold(above, RigPush { tilt: 1.0, ..Default::default() }, RigView::Eyes { reach: 20.0 });
-        assert!(ahead.target[1] > 10.0 && ahead.target[0].abs() < 1e-6, "低頭看著地面再抬頭，看向前方：{ahead:?}");
-        let down = hold(above, RigPush { tilt: -1.0, ..Default::default() }, RigView::Around);
-        assert!(down.pos[1] < -10.0 && down.pos[0].abs() < 1e-6, "從正上方往下轉，回到前面：{down:?}");
-        // 第一人稱在原地轉頭
-        let looked = hold(START, push, RigView::Eyes { reach: 20.0 });
-        assert!(close(looked.pos, START.pos) && looked.target[0] > 10.0 && looked.target[2] > 10.0, "{looked:?}");
+        assert_eq!([half_turn(270.0), half_turn(-190.0), half_turn(-180.0)], [-90.0, 170.0, 180.0]);
     }
 
     #[test]

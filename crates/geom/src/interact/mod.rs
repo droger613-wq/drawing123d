@@ -27,7 +27,7 @@ mod track_tests;
 
 pub use camera::{CameraMove, CameraPose, CameraSetup, CameraShot, FOV_RANGE, shown_fov, square_fov};
 pub use camera_path::{CameraAbout, CameraAt, CameraPath};
-pub use camera_rig::{RigPush, RigView, rig_step};
+pub use camera_rig::{RigPush, RigView, half_turn, rig_aim, rig_angles, rig_step};
 pub use drag::{Grab, Ray, drag_to};
 pub use export::{object_id, viewer_setup};
 pub use follow::{Follow, FollowSide, step_back, stick_on_ground};
