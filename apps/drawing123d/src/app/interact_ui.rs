@@ -13,7 +13,7 @@ use crate::interact::{Draft, InteractCore, InteractCtx, InteractExit, Preview, P
 use eframe::egui;
 use geom::anim::eval::Poses;
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{Grab, InteractNode, Ray, drag_to, draggable_node, evaluate_with, node_base_with, node_frame, place};
+use geom::interact::{Grab, InteractNode, Locals, Ray, Shifts, Values, drag_to, draggable_node, evaluate_shifted, node_base_with, node_frame, place};
 use glam::{DMat4, Vec3};
 use session::Command;
 use std::rc::Rc;
@@ -290,10 +290,11 @@ impl App {
     /// 重算顯示的姿態。放置時套空的姿態，讓爆炸圖先收起、物件在真實位置。
     pub(super) fn interact_refresh(&mut self) {
         let scene = self.interact_scene();
+        let shifts = self.shots_shifts();
         self.anim.interact_pose = match (&self.interact.draft, &self.interact.preview) {
             (Some(_), _) => Some(PoseCache::fixed(scene, Poses::default())),
             (None, Some(p)) => {
-                let mut poses = evaluate_with(&scene, &self.session.doc.interact, &p.values, &p.fixed);
+                let mut poses = evaluate_shifted(&scene, &self.session.doc.interact, &p.values, &p.fixed, &shifts);
                 if let Some(physics) = p.play.as_ref().and_then(|play| play.physics.as_ref()) {
                     physics.overlay(&scene, &mut poses);
                 }
@@ -308,7 +309,12 @@ impl App {
                 }
                 Some(pose)
             }
-            (None, None) => None,
+            (None, None) if shifts.is_empty() => None,
+            // 鏡頭面板：物件被推著走
+            (None, None) => {
+                let poses = evaluate_shifted(&scene, &self.session.doc.interact, &Values::new(), &Locals::new(), &shifts);
+                Some(PoseCache::fixed(scene, poses))
+            }
         };
     }
 
@@ -552,6 +558,7 @@ impl App {
             return;
         }
         let scene = self.interact_scene();
+        let shifts = self.shots_shifts();
         let setup = &self.session.doc.interact;
         let Some(node) = draggable_node(&scene, setup, &p.leaf) else {
             let msg = self.tr("msg.interact.not_movable").to_owned();
@@ -559,7 +566,7 @@ impl App {
             return;
         };
         let Some(preview) = &mut self.interact.preview else { return };
-        let Some(base) = node_base_with(&scene, setup, &preview.values, node, &preview.fixed) else { return };
+        let Some(base) = node_base_with(&scene, setup, &preview.values, node, &preview.fixed, &shifts) else { return };
         let grab = Grab::new(node, &base, &preview.value(node), p.point.as_dvec3().to_array());
         preview.drag = grab.map(|grab| PreviewDrag { grab, base });
     }
@@ -602,7 +609,7 @@ impl App {
             for (node, m) in nodes.filter_map(|n| Some((n, node_frame(scene, setup, &p.values, n)?))) {
                 let frame = DMat4::from_cols_array(&m);
                 if node.track.is_some() {
-                    let base = node_base_with(scene, setup, &p.values, node, &p.fixed);
+                    let base = node_base_with(scene, setup, &p.values, node, &p.fixed, &Shifts::new());
                     draw_track(node, &frame, base.as_ref(), lines, marks);
                 } else {
                     self.interact_draw_node(node, &frame, h, lines, marks);

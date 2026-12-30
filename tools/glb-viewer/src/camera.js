@@ -90,6 +90,8 @@ export class CameraView {
     this.playback = null;
     /// 錄的時候從它的眼睛看出去：`{ object, height }`；播完後鏡頭還在它裡面時也不畫它
     this.inside = null;
+    /// 錄製推著走的物件現在移開多遠；播完留在最後的位置，再播一次才從頭來
+    this.shifts = new Map();
     this.roll = this.start?.roll ?? 0;
     /// 正中央正方形的視角；null 表示用檢視器原本的
     this.fov = this.start?.fov ?? null;
@@ -176,6 +178,18 @@ export class CameraView {
 
   // ---------- 積木移動鏡頭 ----------
 
+  /// 錄製推著走的物件這一幀移開多遠（物件 → 模型座標 mm）。每一幀算物件的姿態前呼叫，`dt` 和接著的 `run` 相同。
+  carry(dt) {
+    const p = this.playback;
+    const about = p?.shot.about;
+    if (about?.carry) {
+      const f = along(p.shot.frames, p.secs + dt);
+      const k = about.first ? 1 : 4;
+      this.shifts.set(about.object, about.at.map((v, i) => f[k + i] - v));
+    }
+    return new Map([...this.shifts].map(([object, by]) => [object, toZ(by).map((v) => v * M_TO_MM)]));
+  }
+
   /// 每一幀：走完進行中的移動，再做積木新交代的事。`scene.shot(id)` 查存下的鏡頭，
   /// `scene.center(object)` 是物件現在的中心；回傳限制有沒有改變。
   run(orders, dt, scene) {
@@ -232,7 +246,9 @@ export class CameraView {
       this.inside ??= box && { object: about.object, height: box.height };
     } else if (about) at = scene.center(about.object);
     const f = along(frames, p.secs);
-    const point = (k) => [0, 1, 2].map((i) => f[k + i] + (at ? at[i] - about.at[i] : 0));
+    // 錄製自己推的那一段已經在取樣裡，不能再算一次
+    const pushed = (about?.carry && this.shifts.get(about.object)) || [0, 0, 0];
+    const point = (k) => [0, 1, 2].map((i) => f[k + i] + (at ? at[i] - pushed[i] - about.at[i] : 0));
     this.see(fov, flat);
     this.place({ pos: point(1), target: point(4), roll: f[7] });
     if (p.secs >= frames.at(-1)[0] - 1e-6) this.playback = null;

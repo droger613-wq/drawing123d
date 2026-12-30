@@ -15,6 +15,9 @@ const UNIT: [Vec3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 /// 物件 → 在上一層座標裡的局部矩陣。
 pub type Locals = HashMap<AnimTarget, M4>;
 
+/// 物件 → 照其他設定算好之後，再整個平移多少（世界座標，mm）。
+pub type Shifts = HashMap<AnimTarget, Vec3>;
+
 fn rotation(axis: usize, deg: f64) -> M4 {
     math::quat_to_mat(math::quat_from_axis_angle(UNIT[axis], deg.to_radians()))
 }
@@ -91,12 +94,13 @@ struct Solver<'a> {
     setup: &'a InteractSetup,
     values: &'a Values,
     fixed: &'a Locals,
+    shifts: &'a Shifts,
     memo: HashMap<AnimTarget, Option<M4>>,
 }
 
 impl<'a> Solver<'a> {
-    fn new(scene: &'a AnimScene, setup: &'a InteractSetup, values: &'a Values, fixed: &'a Locals) -> Self {
-        Self { scene, setup, values, fixed, memo: HashMap::new() }
+    fn new(scene: &'a AnimScene, setup: &'a InteractSetup, values: &'a Values, fixed: &'a Locals, shifts: &'a Shifts) -> Self {
+        Self { scene, setup, values, fixed, shifts, memo: HashMap::new() }
     }
 
     fn world(&mut self, target: &AnimTarget, depth: usize) -> Option<M4> {
@@ -106,9 +110,13 @@ impl<'a> Solver<'a> {
         if depth > MAX_CHAIN {
             return None;
         }
-        let out = self.compute(target, depth);
+        let out = self.compute(target, depth).map(|w| self.shifted(target, w));
         self.memo.insert(target.clone(), out);
         out
+    }
+
+    fn shifted(&self, target: &AnimTarget, world: M4) -> M4 {
+        self.shifts.get(target).map_or(world, |by| math::mul(&math::translation(*by), &world))
     }
 
     fn compute(&mut self, target: &AnimTarget, depth: usize) -> Option<M4> {
@@ -151,19 +159,25 @@ pub fn evaluate(scene: &AnimScene, setup: &InteractSetup, values: &Values) -> Po
 
 /// 同 [`evaluate`]，`fixed` 裡的物件改照指定的姿態（例如動畫段落），接在它們上面的跟著動。
 pub fn evaluate_with(scene: &AnimScene, setup: &InteractSetup, values: &Values, fixed: &Locals) -> Poses {
-    let mut solver = Solver::new(scene, setup, values, fixed);
+    evaluate_shifted(scene, setup, values, fixed, &Shifts::new())
+}
+
+/// 同 [`evaluate_with`]，`shifts` 裡的物件再平移一段，接在它們上面的跟著動。
+pub fn evaluate_shifted(scene: &AnimScene, setup: &InteractSetup, values: &Values, fixed: &Locals, shifts: &Shifts) -> Poses {
+    let mut solver = Solver::new(scene, setup, values, fixed, shifts);
     let mut out = Poses { local: fixed.clone() };
-    for node in setup.nodes.iter().filter(|n| !fixed.contains_key(&n.target)) {
-        let Some(info) = scene.nodes.get(&node.target) else { continue };
-        let Some(world) = solver.world(&node.target, 0) else { continue };
+    let nodes = setup.nodes.iter().map(|n| &n.target).filter(|t| !fixed.contains_key(*t) && !shifts.contains_key(*t));
+    for target in nodes.chain(shifts.keys()) {
+        let Some(info) = scene.nodes.get(target) else { continue };
+        let Some(world) = solver.world(target, 0) else { continue };
         let parent = match &info.parent {
             Some(p) => solver.world(p, 0).and_then(|w| math::inverse(&w)),
             None => Some(IDENTITY),
         };
         let Some(parent) = parent else { continue };
         let local = math::mul(&parent, &world);
-        if math::is_finite(&local) && math::max_abs_diff(&local, &info.rest_local) > 1e-9 {
-            out.local.insert(node.target.clone(), local);
+        if math::is_finite(&local) && (shifts.contains_key(target) || math::max_abs_diff(&local, &info.rest_local) > 1e-9) {
+            out.local.insert(target.clone(), local);
         }
     }
     out
@@ -171,19 +185,21 @@ pub fn evaluate_with(scene: &AnimScene, setup: &InteractSetup, values: &Values, 
 
 /// 節點歸零時的世界座標系（已跟著承載的物件移動）。
 pub fn node_base(scene: &AnimScene, setup: &InteractSetup, values: &Values, node: &InteractNode) -> Option<M4> {
-    node_base_with(scene, setup, values, node, &Locals::new())
+    node_base_with(scene, setup, values, node, &Locals::new(), &Shifts::new())
 }
 
-/// 同 [`node_base`]，承載的物件可能照 `fixed` 的姿態。
+/// 同 [`node_base`]，承載的物件可能照 `fixed` 的姿態，或照 `shifts` 平移過。
 pub fn node_base_with(
     scene: &AnimScene,
     setup: &InteractSetup,
     values: &Values,
     node: &InteractNode,
     fixed: &Locals,
+    shifts: &Shifts,
 ) -> Option<M4> {
-    let moved = Solver::new(scene, setup, values, fixed).carrier_delta(&node.target, 0)?;
-    Some(math::mul(&moved, &rest_base(scene, node)?))
+    let mut solver = Solver::new(scene, setup, values, fixed, shifts);
+    let moved = solver.carrier_delta(&node.target, 0)?;
+    Some(solver.shifted(&node.target, math::mul(&moved, &rest_base(scene, node)?)))
 }
 
 /// 節點目前的世界座標系。

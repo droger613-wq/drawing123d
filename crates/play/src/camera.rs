@@ -6,7 +6,7 @@ use crate::names::find;
 use geom::Vec3;
 use geom::anim::math::{self, M4};
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{CameraMove, CameraPath, CameraPose, CameraSetup, CameraShot, Follow, FollowSide, object_id, step_back, stick_on_ground};
+use geom::interact::{CameraMove, CameraPath, CameraPose, CameraSetup, CameraShot, Follow, FollowSide, Shifts, object_id, step_back, stick_on_ground};
 use glam::DVec3;
 use logic_run::CameraOrder;
 
@@ -96,6 +96,8 @@ pub struct Director {
     playback: Option<Playback>,
     /// 錄的時候從它的眼睛看出去；播完後鏡頭還在它裡面時也不畫它。
     inside: Option<Eyes>,
+    /// 錄製推著走的物件現在移開多遠；播完留在最後的位置，再播一次才從頭來。
+    shifts: Shifts,
 }
 
 fn center((lo, hi): (Vec3, Vec3)) -> Vec3 {
@@ -145,6 +147,21 @@ impl Director {
     /// 搖桿的（右, 上）照現在的視角換成世界的（X, Y）。
     pub fn ground(now: &CameraPose, stick: [f64; 2]) -> [f64; 2] {
         stick_on_ground(now, stick)
+    }
+
+    /// 錄製推著走的物件這一幀移開多遠。每一幀算物件的姿態前呼叫，`dt` 和接著的 [`run`](Self::run) 相同。
+    pub fn carry(&mut self, scene: &AnimScene, dt: f64) -> &Shifts {
+        if let Some(p) = &self.playback
+            && let Some(by) = p.path.moved(p.secs + dt)
+            && let Some(target) = p.path.about.as_ref().and_then(|a| find(scene, &a.object))
+        {
+            self.shifts.insert(target.clone(), by);
+        }
+        &self.shifts
+    }
+
+    pub fn shifts(&self) -> &Shifts {
+        &self.shifts
     }
 
     /// 走一幀：走完進行中的移動，再做積木新交代的事。`now` 含玩家剛做的轉動。
@@ -281,6 +298,9 @@ impl Director {
             Some(eyes) => eyes.at(stage),
             None => p.about.as_ref().map(|t| center(stage.bounds(t))),
         };
+        // 錄製自己推的那一段已經在取樣裡，不能再算一次
+        let pushed = p.path.about.as_ref().filter(|a| a.carry).and_then(|a| self.shifts.get(find(stage.scene(), &a.object)?));
+        let main = main.map(|at| pushed.map_or(at, |by| math::sub(at, *by)));
         let Some(at) = p.path.at(p.secs, main) else { return now };
         let now = CameraPose { pos: at.pos, target: at.target, fov: p.fov, flat: p.flat, roll: at.roll };
         (self.fov, self.flat) = (Some(p.fov), p.flat);
@@ -395,7 +415,7 @@ mod tests {
     /// 兩秒往右走 100，同時歪頭；錄的時候物件在原點。
     fn recorded(first: bool) -> One {
         let mut stage = stage();
-        let about = Some(CameraAbout { object: "s_1".into(), first, at: [0.0; 3] });
+        let about = Some(CameraAbout { object: "s_1".into(), first, at: [0.0; 3], carry: false });
         let frame = |secs: f64, x: f64, roll: f64| [secs, x, 0.0, 0.0, x, 200.0, 0.0, roll];
         stage.shot.path = Some(CameraPath { about, frames: vec![frame(0.0, 0.0, 0.0), frame(2.0, 100.0, 20.0)] });
         stage
@@ -421,6 +441,30 @@ mod tests {
         d.run(START, &[play()], 0.0, &stage);
         d.run(START, &[CameraOrder::Follow { object: "s_1".into(), side: "keep".into() }], 0.1, &stage);
         assert!(!d.playing() && d.following(), "做別的事就不再播");
+    }
+
+    #[test]
+    fn a_pushed_object_goes_along_and_stays_where_it_ends() {
+        let mut stage = recorded(false);
+        stage.shot.path.as_mut().unwrap().about.as_mut().unwrap().carry = true;
+        let me = AnimTarget::node("s_1");
+        // 物件還會自己升高；錄的時候在原點，現在的家在 x = 100
+        let home = |up: f64| [100.0, 0.0, up];
+        let mut d = Director::default();
+        let mut step = |orders: &[CameraOrder], dt: f64, up: f64| {
+            let by = d.carry(&stage.scene, dt).get(&me).copied().unwrap_or_default();
+            stage.at = math::add(home(up), by);
+            (d.run(START, orders, dt, &stage), by)
+        };
+        assert_eq!(step(&[play()], 0.1, 0.0).1, [0.0; 3]);
+        let (now, by) = step(&[], 1.0, 7.0);
+        assert!(math::dist(by, [50.0, 200.0, 0.0]) < 1e-9, "{by:?}");
+        assert!(math::dist(now.target, [150.0, 200.0, 7.0]) < 1e-9, "看著的就是物件：{now:?}");
+        let (_, end) = step(&[], 1.5, 0.0);
+        assert!(math::dist(end, [100.0, 200.0, 0.0]) < 1e-9);
+        assert_eq!(step(&[], 1.0, 0.0).1, end, "播完留在最後的位置");
+        step(&[play()], 0.0, 0.0);
+        assert!(math::dist(step(&[], 0.0, 0.0).1, [0.0, 200.0, 0.0]) < 1e-9, "再播一次從頭來");
     }
 
     #[test]

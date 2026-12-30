@@ -4,6 +4,7 @@ use super::camera_pad::CameraPad;
 use crate::blocks::pad::Fingers;
 use geom::Vec3;
 use geom::anim::AnimTarget;
+use geom::anim::math::add;
 use geom::interact::{CameraAt, RigPush};
 use std::collections::HashSet;
 
@@ -14,14 +15,23 @@ pub(crate) struct About {
     pub(crate) first: bool,
     /// 正在移到定位，先不固定鏡頭。
     pub(crate) entering: bool,
-    /// 第一人稱現在的眼睛位置；走動之後會離開物件。
+    /// 第一人稱現在的眼睛位置。
     pub(crate) eye: Vec3,
+    /// 按鈕把物件推離模型裡的位置多遠；只改顯示，換主角或關掉面板就回原位。
+    pub(crate) moved: Vec3,
     pub(crate) size: Size,
     /// 第一人稱時不畫的實體，才不會擋住畫面。
     pub(crate) hidden: HashSet<String>,
 }
 
-/// 物件的位置與大小；文件改了要重算。
+impl About {
+    /// 物件現在的中心。
+    pub(crate) fn center(&self) -> Vec3 {
+        add(self.size.center, self.moved)
+    }
+}
+
+/// 物件在模型裡的位置與大小；文件改了要重算。
 #[derive(Clone, Copy)]
 pub(crate) struct Size {
     pub(crate) rev: u64,

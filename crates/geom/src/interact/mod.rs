@@ -34,7 +34,7 @@ pub use follow::{Follow, FollowSide, step_back, stick_on_ground};
 pub use model::{AXES, Dof, InteractNode, InteractSetup, Preset, Values, is_rotation};
 pub use play_data::{PlayData, PlayObject, clip_pose};
 pub use pose::{
-    Locals, draggable_node, evaluate, evaluate_with, joint, joint_axis, node_base, node_base_with, node_frame, place,
+    Locals, Shifts, draggable_node, evaluate, evaluate_shifted, evaluate_with, joint, joint_axis, node_base, node_base_with, node_frame, place,
 };
 pub use track::{Track, TrackGeometry};
 pub use track_setup::{Round, TrackShape, chain_through, set_track};

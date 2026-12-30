@@ -86,6 +86,23 @@ fn attached_object_follows_and_adds_its_own_motion() {
 }
 
 #[test]
+fn a_shifted_object_moves_on_top_of_its_joint_and_takes_attached_ones_along() {
+    let s = scene(&[("arm", None, IDENTITY), ("hand", None, math::translation([10.0, 0.0, 0.0])), ("free", None, IDENTITY)]);
+    let mut hand = node("hand", Preset::Hinge);
+    hand.attach = Some(t("arm"));
+    let n = setup(vec![node("arm", Preset::Hinge), hand]);
+    let v = values(&[("n_arm", 5, 90.0)]);
+    let shifts = super::Shifts::from([(t("arm"), [0.0, 5.0, 1.0]), (t("free"), [3.0, 0.0, 0.0])]);
+    let poses = super::evaluate_shifted(&s, &n, &v, &super::Locals::new(), &shifts);
+    let at = |id: &str| math::origin(&poses.world(&s, &t(id)).unwrap());
+    near(at("arm"), [0.0, 5.0, 1.0]);
+    near(at("hand"), [0.0, 15.0, 1.0]);
+    near(at("free"), [3.0, 0.0, 0.0]);
+    let base = |id| super::node_base_with(&s, &n, &v, n.node(id).unwrap(), &super::Locals::new(), &shifts).unwrap();
+    near(math::origin(&base("n_arm")), [0.0, 5.0, 1.0]);
+}
+
+#[test]
 fn child_of_a_moving_scaled_group_keeps_its_world_motion() {
     let group = math::mul(&math::translation([5.0, 0.0, 0.0]), &math::diag_scale([2.0; 3]));
     let s = scene(&[("g", None, group), ("a", Some("g"), math::translation([1.0, 0.0, 0.0]))]);

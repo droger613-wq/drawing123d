@@ -11,7 +11,7 @@ use geom::anim::math::{self, M4};
 use geom::anim::{AnimClip, AnimScene, AnimTarget};
 use geom::interact::{
     AXES, CameraPose, CameraShot, Grab, InteractNode, InteractSetup, Locals, PlayData, Ray, Values, clip_pose, drag_to, draggable_node,
-    evaluate_with, node_base_with, object_id,
+    evaluate_shifted, node_base_with, object_id,
 };
 use glam::{DMat4, DVec3};
 use logic_run::{Event, Input, Output, Runner, Stick};
@@ -150,7 +150,7 @@ impl Player {
         let Some(leaf) = find(&self.world.scene, object).filter(|_| movable) else { return false };
         let World { scene, setup, .. } = &self.world;
         let Some(node) = draggable_node(scene, setup, leaf) else { return false };
-        let base = node_base_with(scene, setup, &self.values, node, &self.fixed);
+        let base = node_base_with(scene, setup, &self.values, node, &self.fixed, self.camera.shifts());
         let held = base.and_then(|base| Some((Grab::new(node, &base, &self.value(node), point)?, base)));
         if held.is_none() {
             return false;
@@ -219,7 +219,7 @@ impl Player {
         let World { scene, setup, .. } = &self.world;
         let mut fixed = self.outside.clone();
         fixed.extend(self.fixed.clone());
-        let mut poses = evaluate_with(scene, setup, &self.values, &fixed);
+        let mut poses = evaluate_shifted(scene, setup, &self.values, &fixed, self.camera.carry(scene, dt));
         let hidden = self.not_shown().iter().map(|t| t.leaf_id().to_owned()).collect();
         if let Some(physics) = &mut self.physics {
             let held = self.held.as_ref().and_then(|(grab, _)| setup.node(&grab.node_id)).map(|n| &n.target);

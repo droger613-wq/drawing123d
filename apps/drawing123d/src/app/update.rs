@@ -98,6 +98,7 @@ impl eframe::App for App {
         self.interact_tick(&ctx);
         self.shots_tick(&ctx);
         self.rig_tick(&ctx);
+        self.shots_show();
         self.blocks_marks();
         self.validate_picked_hole();
         self.validate_hole_state();

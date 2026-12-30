@@ -134,6 +134,24 @@ film.view.run([], 1.9, eyes);
 assert.equal(film.view.me, 's', '從它的眼睛看出去，播放中不畫');
 film.view.run([], 0.2, eyes);
 assert.equal(film.view.me, undefined);
+// 推著物件走的錄製：物件照錄的移動，鏡頭不能把那一段再加一次；播完留在最後的位置
+const push = make(null);
+const shove = rec(false);
+shove.about = { ...shove.about, at: [0, 0, -0.2], carry: true };
+const home = [0.1, 0.05, 0];
+const pushing = around(shove);
+const step = (orders, dt) => {
+  const by = push.view.carry(dt).get('s') ?? [0, 0, 0];
+  place = home.map((v, i) => v + [by[0], by[2], -by[1]][i] / 1000);
+  push.view.run(orders, dt, pushing);
+  return by;
+};
+assert.deepEqual(step([{ do: 'play', shot: 'c', secs: 2, late: 0 }], 0.1), [0, 0, 0]);
+step([], 1).forEach((v, i) => near(v, [50, 0, 0][i]));
+push.controls.target.toArray().forEach((v, i) => near(v, place[i]));
+step([], 2).forEach((v, i) => near(v, [100, 0, 0][i]));
+assert.ok(!push.view.playback);
+step([], 1).forEach((v, i) => near(v, [100, 0, 0][i]));
 // 開場的錄製自己播，重新開始從頭再播
 const opening = make({ start: rec(false) });
 assert.ok(opening.view.open() && opening.view.playback);

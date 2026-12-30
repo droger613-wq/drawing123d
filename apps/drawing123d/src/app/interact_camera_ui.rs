@@ -11,7 +11,7 @@ use eframe::egui::{self, Align2, Color32, Key, Stroke, vec2};
 use geom::Vec3 as Point;
 use geom::anim::math::M4;
 use geom::anim::{AnimScene, AnimTarget};
-use geom::interact::{CameraPose, CameraSetup, CameraShot, FOV_RANGE, shown_fov, square_fov};
+use geom::interact::{CameraPose, CameraSetup, CameraShot, FOV_RANGE, Shifts, shown_fov, square_fov};
 use glam::{DVec3, Vec3};
 use logic_run::CameraOrder;
 use play::camera::{Director, EYE_FOV, Stage};
@@ -108,12 +108,47 @@ impl App {
             self.camera.roll = 0.0;
         }
         if self.shots.preview.is_some() && self.shots.playing.is_some() {
-            self.shots_run(&[], ctx.input(|i| f64::from(i.stable_dt)).min(MAX_DT));
+            let dt = ctx.input(|i| f64::from(i.stable_dt)).min(MAX_DT);
+            self.shots_carry(dt);
+            self.shots_show();
+            self.shots_run(&[], dt);
         }
         if self.shots.playing.as_ref().is_some_and(|p| p.director.playing()) {
             ctx.request_repaint();
         }
         self.shots_fov();
+    }
+
+    // ---------- 錄製推著走的物件 ----------
+
+    /// 播放中的錄製把物件推到這一幀的位置；算姿態前呼叫。
+    pub(super) fn shots_carry(&mut self, dt: f64) {
+        let scene = self.interact_scene();
+        if let Some(p) = &mut self.shots.playing {
+            p.director.carry(&scene, dt);
+        }
+    }
+
+    /// 播放中的錄製或控制球把物件推離原位多遠。
+    pub(super) fn shots_shifts(&self) -> Shifts {
+        if let Some(p) = &self.shots.playing {
+            return p.director.shifts().clone();
+        }
+        let about = self.shots.rig.about.as_ref().filter(|a| a.moved != [0.0; 3] && self.rig_on());
+        about.map(|a| (a.target.clone(), a.moved)).into_iter().collect()
+    }
+
+    /// 物件被推動時更新畫面；試玩與節點預覽自己會更新。
+    pub(super) fn shots_show(&mut self) {
+        let shifts = if self.interact.busy() { Shifts::new() } else { self.shots_shifts() };
+        let now = (!shifts.is_empty()).then_some((self.doc_rev, shifts));
+        if now == self.shots.shown && (now.is_none() || self.anim.interact_pose.is_some()) {
+            return;
+        }
+        self.shots.shown = now;
+        if !self.interact.busy() {
+            self.interact_refresh();
+        }
     }
 
     /// 試看時從它的眼睛看出去，自己不畫。
@@ -319,6 +354,7 @@ impl App {
             }
             ShotsExit::About(about) => self.rig_choose(ctx, about),
             ShotsExit::Level => self.camera.roll = 0.0,
+            ShotsExit::Home => self.rig_home(),
             ShotsExit::Record(into) => self.rig_record(ctx, into),
             ShotsExit::Play(id) => self.rig_play(ctx, &id),
             ShotsExit::Preview => {

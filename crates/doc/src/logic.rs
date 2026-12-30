@@ -401,7 +401,7 @@ mod tests {
             path,
         };
         let path = CameraPath {
-            about: Some(CameraAbout { object: id.clone(), first: false, at: [0.0; 3] }),
+            about: Some(CameraAbout { object: id.clone(), first: false, at: [0.0; 3], carry: false }),
             frames: vec![[0.0, 0.0, -500.0, 0.0, 0.0, 0.0, 0.0, 0.0], [1.0, 9.0, -500.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
         };
         let camera = CameraSetup { shots: vec![shot("a", None), shot("b", Some(path))], start: Some("a".into()), ..Default::default() };

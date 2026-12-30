@@ -5,7 +5,7 @@ use super::camera_rig::{Rig, clock};
 use doc::Doc;
 use eframe::egui::{self, Align2, Button, Color32, RichText, Ui, vec2};
 use geom::anim::AnimTarget;
-use geom::interact::{CameraPath, CameraSetup, CameraShot};
+use geom::interact::{CameraPath, CameraSetup, CameraShot, Shifts};
 use i18n::I18n;
 use play::camera::Director;
 use std::collections::HashSet;
@@ -40,6 +40,8 @@ pub(crate) struct ShotsState {
     pub(crate) playing: Option<Playing>,
     /// 從它的眼睛看出去時，它自己的各個零件。
     pub(crate) hidden: HashSet<String>,
+    /// 畫面上物件被推離原位多遠，以及那時的文件版次；都在原位時是 `None`。
+    pub(crate) shown: Option<(u64, Shifts)>,
     /// 面板開著時用 2D 看。
     pub(crate) flat: bool,
     /// 控制球、錄製與播放。
@@ -59,6 +61,8 @@ pub(crate) enum ShotsExit {
     About(Option<(AnimTarget, bool)>),
     /// 傾斜歸零。
     Level,
+    /// 被推走的物件回到模型裡的位置。
+    Home,
     /// 開始錄；`None` 錄成新的鏡頭。
     Record(Option<String>),
     Play(String),
@@ -233,6 +237,10 @@ impl ShotsCtx<'_> {
             ui.add_enabled(free, slider).on_hover_text(self.i18n.t("panel.interact_camera.speed_tip"));
             if self.tilted && self.button(ui, free, "panel.interact_camera.level").clicked() {
                 self.exits.push(ShotsExit::Level);
+            }
+            let pushed = self.state.rig.about.as_ref().is_some_and(|a| a.moved != [0.0; 3]);
+            if pushed && self.button(ui, free, "panel.interact_camera.home").clicked() {
+                self.exits.push(ShotsExit::Home);
             }
         });
         ui.add_enabled(free, egui::Checkbox::new(&mut self.state.rig.pad.roll, self.i18n.t("panel.interact_camera.roll")))

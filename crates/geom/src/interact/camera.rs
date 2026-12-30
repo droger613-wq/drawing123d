@@ -63,6 +63,9 @@ impl CameraShot {
         out["secs"] = path.secs().into();
         if let Some(about) = &path.about {
             out["about"] = json!({ "object": about.object, "first": about.first, "at": at(about.at) });
+            if about.carry {
+                out["about"]["carry"] = true.into();
+            }
         }
         if play {
             let frame = |f: &[f64; 8]| {
@@ -300,7 +303,7 @@ mod tests {
     fn a_recording_is_written_for_the_viewer_only_when_it_plays() {
         let mut s = shot("a");
         s.roll = 5.0;
-        let about = Some(super::super::CameraAbout { object: "s_1".into(), first: true, at: [1000.0, 2000.0, 3000.0] });
+        let about = Some(super::super::CameraAbout { object: "s_1".into(), first: true, at: [1000.0, 2000.0, 3000.0], carry: false });
         let frame = |secs: f64, x: f64| [secs, x, -200.0, 50.0, 0.0, 0.0, 0.0, 5.0];
         s.path = Some(CameraPath { about, frames: vec![frame(0.0, 100.0), frame(2.0, 300.0)] });
         let out = s.viewer(true);
@@ -308,5 +311,7 @@ mod tests {
         assert_eq!(out["frames"][1], json!([2.0, 0.3, 0.05, 0.2, 0.0, 0.0, -0.0, 5.0]));
         assert_eq!((&out["roll"], &out["secs"]), (&json!(5.0), &json!(2.0)));
         assert!(s.viewer(false).get("frames").is_none());
+        s.path.as_mut().unwrap().about.as_mut().unwrap().carry = true;
+        assert_eq!(s.viewer(true)["about"]["carry"], json!(true));
     }
 }

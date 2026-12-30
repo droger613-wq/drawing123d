@@ -67,6 +67,7 @@ export class LogicPlayer {
     this.speaker?.reset();
     this.camera.reset();
     this.drag.linkage.fixed.clear();
+    this.drag.shift(new Map());
     this.copies.clear();
     if (this.seen) this.refresh({ show: [], color: [], drag: [] });
     this.onText('');
@@ -116,6 +117,7 @@ export class LogicPlayer {
     const out = this.runtime.step(input);
     for (const [id, i] of this.index) drag.values[i] = out.values[id].slice();
     this.pose(out.clip);
+    drag.shift(this.camera.carry(dt));
     this.copies.run(out.objects);
     this.refresh(out);
     this.events.push(...this.physicsStep(dt, out.physics));

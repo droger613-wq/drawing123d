@@ -42,6 +42,12 @@ function joint(v) {
   return out;
 }
 
+function translation(by) {
+  const out = IDENTITY.slice();
+  [out[12], out[13], out[14]] = by;
+  return out;
+}
+
 function jointAxis(base, v, axis) {
   const origin = point(base, [v[0], v[1], v[2]]);
   let dir = UNIT[axis % 3];
@@ -62,6 +68,13 @@ export class Linkage {
     this.tracks = this.nodes.map((n) => (n.track ? makeTrack(n.track) : null));
     /// 物件 → 局部矩陣：改照這個姿態（動畫段落），不看節點的值。
     this.fixed = new Map();
+    /// 物件 → 照其他設定算好之後，再整個平移多少（mm、Z 朝上）。
+    this.shifts = new Map();
+  }
+
+  shifted(object, world) {
+    const by = this.shifts.get(object);
+    return by ? mul(translation(by), world) : world;
   }
 
   /// 節點 `i` 的值對應的位移與旋轉。
@@ -92,7 +105,7 @@ export class Linkage {
   /// 有節點或姿態被指定的物件，在 `values` 下的世界矩陣與上一層的世界矩陣。
   poses(values) {
     const memo = new Map();
-    return [...new Set([...this.nodes.map((n) => n.object), ...this.fixed.keys()])].map((object) => {
+    return [...new Set([...this.nodes.map((n) => n.object), ...this.fixed.keys(), ...this.shifts.keys()])].map((object) => {
       const parent = this.objects[object].parent;
       return {
         object,
@@ -113,7 +126,7 @@ export class Linkage {
     if (depth > MAX_CHAIN) return rest;
     if (this.fixed.has(object)) {
       const local = this.fixed.get(object);
-      const posed = parent == null ? local : mul(this.world(parent, values, memo, depth + 1), local);
+      const posed = this.shifted(object, parent == null ? local : mul(this.world(parent, values, memo, depth + 1), local));
       memo.set(object, posed);
       return posed;
     }
@@ -125,6 +138,7 @@ export class Linkage {
       const own = mul(mul(mul(n.frame, inverse(this.joint(i, n.value))), this.joint(i, values[i])), inverse(n.frame));
       out = mul(mul(this.carried(object, values, memo, depth), own), rest);
     }
+    out = this.shifted(object, out);
     memo.set(object, out);
     return out;
   }
@@ -140,7 +154,7 @@ export class Linkage {
   /// 節點歸零時的座標系，已跟著承載的物件移動。
   base(i, values) {
     const n = this.nodes[i];
-    return mul(mul(this.carried(n.object, values, new Map(), 0), n.frame), inverse(this.joint(i, n.value)));
+    return this.shifted(n.object, mul(mul(this.carried(n.object, values, new Map(), 0), n.frame), inverse(this.joint(i, n.value))));
   }
 
   /// 記住按下時抓住的世界點，回傳拖拉用的資料。
