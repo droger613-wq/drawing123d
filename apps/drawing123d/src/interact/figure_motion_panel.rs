@@ -52,7 +52,8 @@ impl FigureCtx<'_> {
                 draft.playing = !draft.playing;
             }
             ui.label(i18n.t("panel.figure_motion.secs"));
-            ui.add(DragValue::new(&mut draft.secs).speed(0.05).range(draft.shortest()..=LONGEST).max_decimals(2));
+            let shortest = draft.shortest();
+            ui.add(DragValue::new(&mut draft.secs).speed(0.05).range(shortest..=LONGEST).max_decimals(2));
         });
         ui.horizontal(|ui| {
             ui.label(i18n.t("panel.figure_motion.at"));
