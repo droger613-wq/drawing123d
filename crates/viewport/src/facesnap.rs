@@ -20,6 +20,11 @@ pub enum FaceSnapKind {
     Midpoint,
     /// 面上草圖線條的交叉點（例如矩形的兩條對角線相交處）。
     Crossing,
+    /// 兩個物體接觸面（或接觸線）的中心、角點、邊中點與邊上任意位置。
+    ContactCenter,
+    ContactCorner,
+    ContactMid,
+    ContactEdge,
 }
 
 impl FaceSnapKind {
@@ -27,9 +32,9 @@ impl FaceSnapKind {
     fn bonus_px(self) -> f32 {
         match self {
             Self::Crossing => 6.0,
-            Self::Corner => 5.0,
-            Self::Center | Self::ArcCenter => 4.0,
-            Self::Midpoint => 0.0,
+            Self::Corner | Self::ContactCorner => 5.0,
+            Self::Center | Self::ArcCenter | Self::ContactCenter => 4.0,
+            Self::Midpoint | Self::ContactMid | Self::ContactEdge => 0.0,
         }
     }
 }

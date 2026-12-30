@@ -6,12 +6,14 @@ use super::context::{InputCtx, InputExit};
 use super::state::{SceneDrag, num};
 use crate::sketch_ctrl::{SketchDragEnd, SketchTool};
 use crate::PickFilter;
+use crate::gizmo_ctrl::{main_axis, only_axis};
 use doc::SceneNode;
 use egui::{Rect, pos2};
 use geom::sketch::sample_entity;
 use geom::sketch_constraints::SketchConstraint;
 use glam::{DMat4, DVec3, Vec3};
 use session::Command;
+use viewport_egui::DragMods;
 use viewport::subpick::{
     pick_edge, pick_scene_solid, pick_sketch, pick_vertex, ray_to_sketch_local,
 };
@@ -66,14 +68,15 @@ impl InputCtx<'_> {
         }
         self.state.drag = match sketch.or(solid) {
             Some((top_id, point)) => {
-                if additive {
-                    return;
-                }
-                let ids = if self.selection().contains(&top_id) {
+                // 加選鍵按著開始拖：保留原本的選取一起移動，Shift 才能先按住再拖
+                let mut ids = if additive || self.selection().contains(&top_id) {
                     self.selection().to_vec()
                 } else {
-                    vec![top_id]
+                    Vec::new()
                 };
+                if !ids.contains(&top_id) {
+                    ids.push(top_id);
+                }
                 self.queue(InputExit::SetSelection(ids.clone()));
                 self.queue(InputExit::ClearSubSel);
                 self.queue(InputExit::ClearGizmoPrompt);
@@ -93,8 +96,8 @@ impl InputCtx<'_> {
         };
     }
 
-    pub(crate) fn scene_drag_move_scene(&mut self, x: f32, y: f32, w: f32, h: f32, alt: bool) {
-        let step = if self.core.snap_enabled && !alt {
+    pub(crate) fn scene_drag_move_scene(&mut self, x: f32, y: f32, w: f32, h: f32, mods: DragMods) {
+        let step = if self.core.snap_enabled && !mods.alt {
             self.core.snap_grid_step
         } else {
             0.0
@@ -126,6 +129,7 @@ impl InputCtx<'_> {
                         v
                     }
                 };
+                let raw = if mods.shift { only_axis(raw, main_axis(raw)) } else { raw };
                 *delta = [snap(raw.x), snap(raw.y), 0.0];
             }
             None => {}

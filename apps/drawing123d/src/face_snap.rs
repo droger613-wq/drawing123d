@@ -29,6 +29,10 @@ fn kind_color(kind: FaceSnapKind) -> [f32; 4] {
         FaceSnapKind::ArcCenter => [0.85, 0.20, 0.95, 1.0],
         FaceSnapKind::Midpoint => [0.05, 0.75, 0.95, 1.0],
         FaceSnapKind::Crossing => [0.95, 0.10, 0.30, 1.0],
+        FaceSnapKind::ContactCenter
+        | FaceSnapKind::ContactCorner
+        | FaceSnapKind::ContactMid
+        | FaceSnapKind::ContactEdge => [1.0, 0.60, 0.05, 1.0],
     }
 }
 
@@ -39,6 +43,10 @@ fn kind_key(kind: FaceSnapKind) -> &'static str {
         FaceSnapKind::ArcCenter => "panel.face_snap.arc_center",
         FaceSnapKind::Midpoint => "panel.face_snap.midpoint",
         FaceSnapKind::Crossing => "panel.face_snap.crossing",
+        FaceSnapKind::ContactCenter => "panel.face_snap.contact_center",
+        FaceSnapKind::ContactCorner => "panel.face_snap.contact_corner",
+        FaceSnapKind::ContactMid => "panel.face_snap.contact_mid",
+        FaceSnapKind::ContactEdge => "panel.face_snap.contact_edge",
     }
 }
 
@@ -316,9 +324,9 @@ impl FaceSnapCtx<'_> {
             for p in plane_snap_points(t.mesh, t.model, plane_point, plane_normal, (size * 1e-4).max(1e-3)) {
                 let l = inv.transform_point3(glam::DVec3::new(p.point.x as f64, p.point.y as f64, p.point.z as f64));
                 let kind = match p.kind {
-                    FaceSnapKind::Corner | FaceSnapKind::Crossing => geom::sketch::SketchSnapKind::End,
-                    FaceSnapKind::Midpoint => geom::sketch::SketchSnapKind::Mid,
-                    FaceSnapKind::Center | FaceSnapKind::ArcCenter => geom::sketch::SketchSnapKind::Center,
+                    FaceSnapKind::Corner | FaceSnapKind::Crossing | FaceSnapKind::ContactCorner => geom::sketch::SketchSnapKind::End,
+                    FaceSnapKind::Midpoint | FaceSnapKind::ContactMid | FaceSnapKind::ContactEdge => geom::sketch::SketchSnapKind::Mid,
+                    FaceSnapKind::Center | FaceSnapKind::ArcCenter | FaceSnapKind::ContactCenter => geom::sketch::SketchSnapKind::Center,
                 };
                 out.push(geom::sketch::SketchSnapPoint { p: [l.x, l.y], kind });
             }

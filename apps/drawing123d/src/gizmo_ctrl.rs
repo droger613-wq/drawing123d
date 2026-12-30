@@ -13,7 +13,7 @@ use viewport::gizmo::{
 use viewport::facesnap::FaceSnapPoint;
 use viewport::snap::{find_geom_snap, snap_value, SnapConfig, SnapHit};
 use viewport::Camera;
-use viewport_egui::DimOverlay;
+use viewport_egui::{DimOverlay, DragMods};
 
 #[derive(Clone, Debug)]
 pub struct GizmoDragState {
@@ -37,6 +37,21 @@ pub struct GizmoDragState {
     pub snap_dst: Vec<FaceSnapPoint>,
     /// 目前吸到的目標點，給畫面標記與文字用。
     pub feature_snap: Option<FaceSnapPoint>,
+}
+
+/// 按住 Shift 旋轉時的刻度。
+pub(crate) const SHIFT_TURN_DEG: f64 = 90.0;
+
+/// 位移最長的那個方向。
+pub(crate) fn main_axis(v: DVec3) -> usize {
+    (1..3).fold(0, |best, i| if v[i].abs() > v[best].abs() { i } else { best })
+}
+
+/// 只留 `axis` 方向的位移，走直線用。
+pub(crate) fn only_axis(v: DVec3, axis: usize) -> DVec3 {
+    let mut out = DVec3::ZERO;
+    out[axis] = v[axis];
+    out
 }
 
 /// 特徵點吸附的容許距離（畫面像素）。
@@ -260,7 +275,7 @@ impl GizmoController {
         local_y: f32,
         width: f32,
         height: f32,
-        alt: bool,
+        mods: DragMods,
         snap_cfg: &SnapConfig,
         snap_candidates: &[(DMat4, &DisplayMesh)],
     ) {
@@ -276,8 +291,13 @@ impl GizmoController {
 
         let (orig, dir) = camera.ray_from_screen(local_x, local_y, width, height);
         let p3 = d.pivot.as_vec3();
+        let alt = mods.alt;
         let step = if !alt && snap_cfg.enabled { snap_cfg.grid_step_mm } else { 0.0 };
-        let astep = if !alt && snap_cfg.enabled { snap_cfg.angle_step_deg } else { 0.0 };
+        let astep = match (mods.shift, !alt && snap_cfg.enabled) {
+            (true, _) => SHIFT_TURN_DEG,
+            (false, true) => snap_cfg.angle_step_deg,
+            (false, false) => 0.0,
+        };
         d.snap_hit = None;
         d.feature_snap = None;
 
@@ -315,33 +335,29 @@ impl GizmoController {
                 }
             }
             GizmoHandle::Plane(axis) => {
-                if !alt && snap_cfg.enabled && snap_cfg.geom_snap
-                    && let Some(pt) = gizmo_plane_point(orig, dir, p3, AXIS_DIRS[axis as usize])
-                {
-                    let mut raw = pt.as_dvec3() - d.start_pt;
-                    raw[axis as usize] = 0.0;
-                    if let Some((delta, target)) =
-                        feature_snap_delta(camera, width, height, &d.snap_src, &d.snap_dst, raw, axis as usize, true)
-                    {
-                        d.delta_vec = [delta.x, delta.y, delta.z];
+                let Some(pt) = gizmo_plane_point(orig, dir, p3, AXIS_DIRS[axis as usize]) else { return };
+                let mut raw = pt.as_dvec3() - d.start_pt;
+                raw[axis as usize] = 0.0;
+                // 按住 Shift：只沿目前拖得比較遠的那個方向走直線
+                let line = mods.shift.then(|| main_axis(raw));
+                let keep = |v: DVec3| line.map_or(v, |k| only_axis(v, k));
+                if !alt && snap_cfg.enabled && snap_cfg.geom_snap {
+                    let along = line.unwrap_or(axis as usize);
+                    if let Some((delta, target)) = feature_snap_delta(
+                        camera, width, height, &d.snap_src, &d.snap_dst, keep(raw), along, line.is_none(),
+                    ) {
+                        d.delta_vec = delta.to_array();
                         d.feature_snap = Some(target);
                         return;
                     }
+                    if let Some(hit) = find_geom_snap(camera, local_x, local_y, width, height, 12.0, snap_candidates) {
+                        d.delta_vec = keep(hit.point.as_dvec3() - d.pivot).to_array();
+                        d.delta_vec[axis as usize] = 0.0;
+                        d.snap_hit = Some(hit);
+                        return;
+                    }
                 }
-                if !alt && snap_cfg.enabled && snap_cfg.geom_snap
-                    && let Some(hit) = find_geom_snap(camera, local_x, local_y, width, height, 12.0, snap_candidates)
-                {
-                    let raw = hit.point.as_dvec3() - d.pivot;
-                    d.delta_vec = [raw.x, raw.y, raw.z];
-                    d.delta_vec[axis as usize] = 0.0;
-                    d.snap_hit = Some(hit);
-                    return;
-                }
-                if let Some(pt) = gizmo_plane_point(orig, dir, p3, AXIS_DIRS[axis as usize]) {
-                    let raw = pt.as_dvec3() - d.start_pt;
-                    d.delta_vec = [snap_value(raw.x, step), snap_value(raw.y, step), snap_value(raw.z, step)];
-                    d.delta_vec[axis as usize] = 0.0;
-                }
+                d.delta_vec = keep(raw).to_array().map(|v| snap_value(v, step));
             }
             GizmoHandle::Rotate(axis) => {
                 if let Some(ang) = gizmo_angle_deg(orig, dir, p3, axis, camera.pos) {

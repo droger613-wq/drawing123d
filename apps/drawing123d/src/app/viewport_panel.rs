@@ -15,7 +15,7 @@ use viewport::subpick::{
     pick_vertex,
 };
 use viewport_egui::{
-    DimOverlay, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
+    DimOverlay, DragMods, FaceHighlight, PointMarker, SketchFillOverlay, ThickLineSegment, ViewportEvent,
     ViewportParams, show_viewport,
 };
 use viewport_gpu::{GizmoDrawState, RenderInstance};
@@ -260,9 +260,9 @@ impl App {
                 local_y,
                 width,
                 height,
-                alt,
+                mods,
             } => {
-                self.scene_drag_move(local_x, local_y, width, height, alt);
+                self.scene_drag_move(local_x, local_y, width, height, mods);
             }
             ViewportEvent::SceneDragEnd => self.scene_drag_end(),
             ViewportEvent::HoverMove { local_x, local_y, width, height } => {
@@ -350,8 +350,8 @@ impl App {
             ViewportEvent::GizmoPress { handle, local_x, local_y, width, height } => {
                 self.viewport_gizmo_press(handle, local_x, local_y, width, height, base_center)
             }
-            ViewportEvent::GizmoDragMove { local_x, local_y, width, height, alt } => {
-                self.viewport_gizmo_drag_move(local_x, local_y, width, height, alt)
+            ViewportEvent::GizmoDragMove { local_x, local_y, width, height, mods } => {
+                self.viewport_gizmo_drag_move(local_x, local_y, width, height, mods)
             }
             ViewportEvent::GizmoDragEnd => {
                 self.face_snap_hover = None;
@@ -406,7 +406,7 @@ impl App {
     fn viewport_gizmo_drag_move(
         &mut self,
         local_x: f32, local_y: f32, width: f32, height: f32,
-        alt: bool,
+        mods: DragMods,
     ) {
         let pivot_drag =
             self.gizmo.drag.as_ref().is_some_and(|d| {
@@ -426,7 +426,7 @@ impl App {
             local_y,
             width,
             height,
-            alt,
+            mods,
             &self.snap.cfg,
             &candidates,
         );
@@ -435,7 +435,7 @@ impl App {
             let (orig, dir) =
                 self.camera.ray_from_screen(local_x, local_y, width, height);
             let target = self.pivot_drag_point(
-                orig, dir, local_x, local_y, width, height, alt,
+                orig, dir, local_x, local_y, width, height, mods.alt,
             );
             self.gizmo.set_pivot_target(target.map(|p| p.as_dvec3()));
         } else {

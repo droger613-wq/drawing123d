@@ -2,8 +2,9 @@
 //!
 //! 和一般移動把手不同，這裡的軸是節點自己的方向，轉過之後箭頭跟著轉。
 
-use glam::{DMat3, DMat4, DQuat, DVec3, Vec3};
+use glam::{DMat3, DMat4, DQuat, DVec3, Vec2, Vec3};
 use viewport::Camera;
+use viewport::snap::snap_value;
 use viewport::gizmo::{gizmo_line_param, gizmo_plane_point, wrap_angle_delta_deg};
 use viewport_egui::{PointMarker, ThickLineSegment};
 
@@ -188,6 +189,32 @@ impl DotDrag {
     /// 中心點拖到 `p`，方向不變。
     pub(crate) fn moved_to(&self, p: Vec3) -> DMat4 {
         at(&self.start, p)
+    }
+
+    /// 中心點只沿節點的一個軸走直線：取畫面上最接近游標拖動方向的軸。
+    ///
+    /// `target` 是吸到的點，停在直線上正對它的位置；沒有時依 `grid` 取整。
+    pub(crate) fn straight(&self, s: &Screen<'_>, cursor: [f32; 2], target: Option<Vec3>, grid: f64) -> Option<DMat4> {
+        let c = origin(&self.start);
+        let c2 = Vec2::from(s.camera.world_to_screen(c, s.w, s.h)?);
+        let pull = Vec2::from(cursor) - c2;
+        let reach = s.camera.world_per_px(c, s.h) * 60.0;
+        let along = |i: &usize| {
+            let tip = s.camera.world_to_screen(c + axis(&self.start, *i) * reach, s.w, s.h)?;
+            let d = Vec2::from(tip) - c2;
+            // 幾乎正對視線的軸拖不準
+            (d.length() > 6.0).then(|| pull.dot(d.normalize()).abs())
+        };
+        let (i, _) = (0..3).filter_map(|i| Some((i, along(&i)?))).max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let n = axis(&self.start, i);
+        let d = match target {
+            Some(p) => f64::from((p - c).dot(n)),
+            None => {
+                let (orig, dir) = s.camera.ray_from_screen(cursor[0], cursor[1], s.w, s.h);
+                snap_value(f64::from(gizmo_line_param(orig, dir, c, n)?), grid)
+            }
+        };
+        Some(DMat4::from_translation(n.as_dvec3() * d) * self.start)
     }
 
     /// 沒有拖到任何物件時，在正對鏡頭的平面上移動。
