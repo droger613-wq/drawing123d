@@ -17,13 +17,32 @@ impl App {
         }
     }
 
+    fn figure_play(&mut self, figure: &str, motion: &str) {
+        let figures = self.session.doc.figures();
+        let Some(motion) = figures.iter().find(|f| f.node.id == figure).and_then(|f| f.rig.motion(motion)) else { return };
+        if let Err(e) = self.figures.play.start(figure, motion) {
+            self.set_err(e);
+        }
+    }
+
+    fn figure_play_tick(&mut self, ctx: &egui::Context) {
+        let figures = self.session.doc.figures();
+        self.figures.play.check(|id| figures.iter().find(|f| f.node.id == id).map(|f| f.rig));
+        let free = self.places_blocked().is_none();
+        if free && self.figures.play.tick(ctx.input(|i| f64::from(i.stable_dt)).min(0.1)) {
+            ctx.request_repaint();
+        }
+    }
+
     pub(super) fn figures_window_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         if !self.figures.open {
+            self.figures.play.stop_all();
             self.figure_bend();
             return;
         }
         self.figure_rig_check();
         self.figure_motion_check(ctx);
+        self.figure_play_tick(ctx);
         let bare = self.figure_bare();
         let mut exits = Vec::new();
         FigureCtx {
@@ -39,6 +58,7 @@ impl App {
         if !self.figures.open {
             self.figures.rig = None;
             self.figures.motion = None;
+            self.figures.play.stop_all();
         }
         self.figure_bend();
         for exit in exits {
@@ -46,6 +66,8 @@ impl App {
                 FigureExit::Import => self.import_any(),
                 FigureExit::Select(id) => self.session.selection = vec![id],
                 FigureExit::RigStart(ids) => self.figure_rig_start(ids),
+                FigureExit::Play(figure, motion) => self.figure_play(&figure, &motion),
+                FigureExit::Stop(figure) => self.figures.play.stop(&figure),
                 FigureExit::RigDone => self.figure_rig_done(),
                 FigureExit::RigCancel => self.figures.rig = None,
                 FigureExit::AddPreset(id, preset) => self.figure_add_preset(&id, preset),

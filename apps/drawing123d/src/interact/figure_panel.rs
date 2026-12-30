@@ -3,9 +3,10 @@
 use super::WIDTH;
 use super::camera_panel::NARROW;
 use super::figure_motion::MotionDraft;
+use super::figure_play::FigurePlay;
 use super::figure_rig::RigDraft;
 use doc::{Doc, Figure};
-use eframe::egui::{self, Align2, Button, RichText, TextEdit, Ui, vec2};
+use eframe::egui::{self, Align2, Button, Checkbox, RichText, Slider, TextEdit, Ui, vec2};
 use geom::figure::{Body, Preset, Rig};
 use i18n::I18n;
 use ui_kit::LIGHT_CAD;
@@ -22,6 +23,7 @@ pub(crate) struct FigureState {
     pub(crate) rig: Option<RigDraft>,
     /// 正在做的動作。
     pub(crate) motion: Option<MotionDraft>,
+    pub(crate) play: FigurePlay,
 }
 
 pub(crate) enum FigureExit {
@@ -29,6 +31,9 @@ pub(crate) enum FigureExit {
     /// 在 3D 畫面選取這個人物。
     Select(String),
     SetRig(Rig),
+    /// 播放：人物、動作。
+    Play(String, String),
+    Stop(String),
     /// 替這些物件裝骨架，或調整裝好的。
     RigStart(Vec<String>),
     RigDone,
@@ -107,6 +112,10 @@ impl FigureCtx<'_> {
         let figures = doc.figures();
         let hint = if figures.is_empty() { "panel.figure.empty" } else { "panel.figure.hint" };
         self.hint(ui, self.blocked.unwrap_or(hint));
+        if !figures.is_empty() {
+            let bones = Checkbox::new(&mut self.state.play.bones, self.i18n.t("panel.figure.bones"));
+            ui.add_enabled(free, bones);
+        }
         for f in figures {
             ui.separator();
             ui.push_id(&f.node.id, |ui| self.figure_ui(ui, f, free));
@@ -146,6 +155,7 @@ impl FigureCtx<'_> {
                     }
                     let secs = format!("{:.1}", m.secs);
                     ui.label(self.i18n.t_args("panel.figure.secs", &[("n", &secs)]));
+                    self.play_ui(ui, &f.node.id, &m.id);
                     let edit = Button::new(self.i18n.t("panel.figure_motion.edit")).min_size(vec2(0.0, TOUCH));
                     if own && ui.add(edit).clicked() {
                         self.exits.push(FigureExit::MotionStart(f.node.id.clone(), Some(m.id.clone())));
@@ -155,6 +165,7 @@ impl FigureCtx<'_> {
                         change = Some(None);
                     }
                 });
+                self.time_ui(ui, &f.node.id, &m.id);
             });
             let Some(change) = change else { continue };
             let mut rig = f.rig.clone();
@@ -166,6 +177,30 @@ impl FigureCtx<'_> {
             }
             self.exits.push(FigureExit::SetRig(rig));
         }
+    }
+
+    fn play_ui(&mut self, ui: &mut Ui, figure: &str, motion: &str) {
+        let on = self.state.play.of(figure, motion).is_some();
+        let key = if on { "panel.figure.stop" } else { "panel.figure.play" };
+        if ui.add(Button::new(self.i18n.t(key)).selected(on).min_size(vec2(0.0, TOUCH))).clicked() {
+            let figure = figure.to_owned();
+            self.exits.push(if on { FigureExit::Stop(figure) } else { FigureExit::Play(figure, motion.to_owned()) });
+        }
+    }
+
+    /// 播放中的動作：暫停，或拖到想看的時間。
+    fn time_ui(&mut self, ui: &mut Ui, figure: &str, motion: &str) {
+        let Some(p) = self.state.play.of(figure, motion) else { return };
+        ui.horizontal(|ui| {
+            let key = if p.paused { "panel.figure.resume" } else { "panel.figure_motion.pause" };
+            if ui.add(Button::new(self.i18n.t(key)).min_size(vec2(0.0, TOUCH))).clicked() {
+                p.paused = !p.paused;
+            }
+            let secs = p.secs();
+            if ui.add(Slider::new(&mut p.at, 0.0..=secs).max_decimals(2)).changed() {
+                p.paused = true;
+            }
+        });
     }
 
     /// 動作名稱；改好離開時回傳新的。

@@ -335,7 +335,7 @@ feet stay on the ground; set `still` when squatting or sitting.
 `figure_motions_set` (`id`, `motions`: `[{"id": …, "name": …}]`) keeps only the
 listed motions, in that order, and can rename them; dropping unused ones makes
 the file smaller. Ungrouping a character lets go of its bones. Snapshots and
-exports show the still pose; motions are not played or exported yet.
+exports show the still pose; only the app's Characters panel plays motions.
 
 ## Interaction nodes
 

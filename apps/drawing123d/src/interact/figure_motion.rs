@@ -1,6 +1,7 @@
 //! 做動作的草稿：幾個時間點的姿勢、目前時間，以及在 3D 畫面轉骨頭。完成才寫進文件。
 
 use super::dot::{self, DotDrag, Handle, Screen};
+use super::figure_play::draw_sticks;
 use geom::Transform;
 use geom::figure::{Motion, Rig, Role, motion_from_poses};
 use glam::{DMat4, DQuat, DVec3, Vec2, Vec3};
@@ -8,7 +9,6 @@ use viewport::Camera;
 use viewport::gizmo::gizmo_scale;
 use viewport_egui::{PointMarker, ThickLineSegment};
 
-const BONE: [f32; 4] = [0.10, 0.42, 0.85, 1.0];
 const JOINT: [f32; 4] = [0.95, 0.45, 0.10, 1.0];
 const HOT: [f32; 4] = [1.0, 0.72, 0.05, 1.0];
 /// 手指按得到的範圍（像素）。
@@ -215,15 +215,7 @@ impl MotionDraft {
     pub(crate) fn draw(&self, camera: &Camera, h: f32, place: &DMat4, lines: &mut Vec<ThickLineSegment>, marks: &mut Vec<PointMarker>) {
         let placed: Vec<DMat4> = self.placed().iter().map(|m| *place * *m).collect();
         let at = |i: usize| placed[i].w_axis.truncate().as_vec3();
-        let mut line = |a: Vec3, b: Vec3| lines.push(ThickLineSegment { a, b, color: BONE, width_px: 3.0, depth_test: false });
-        for (i, b) in self.rig.bones.iter().enumerate() {
-            if let Some(p) = b.parent {
-                line(at(usize::from(p)), at(i));
-            }
-            if let Some(tip) = b.tip {
-                line(at(i), placed[i].transform_point3(DVec3::from(tip)).as_vec3());
-            }
-        }
+        draw_sticks(&self.rig, &placed, lines);
         for i in 0..placed.len() {
             let on = self.bone == Some(i) || self.hover == Some(i);
             let (color, size_px) = if on { (HOT, 17.0) } else { (JOINT, 12.0) };
