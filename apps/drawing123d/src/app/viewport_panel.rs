@@ -461,7 +461,7 @@ impl App {
     ) {
         self.input.pointer_on_stage = true;
         let cursor = Cursor { x: local_x, y: local_y, w: width, h: height };
-        if self.blocks_pick_hover(cursor) || self.figure_rig_hover(cursor) || self.places_hover(cursor) || self.interact_hover(cursor, ctx.input(|i| i.modifiers.alt)) {
+        if self.blocks_pick_hover(cursor) || self.figure_rig_hover(cursor) || self.figure_motion_hover(cursor) || self.places_hover(cursor) || self.interact_hover(cursor, ctx.input(|i| i.modifiers.alt)) {
             return;
         }
         let pick_filter = self.effective_pick_filter();
@@ -776,7 +776,7 @@ impl App {
         shift: bool,
     ) {
         let cursor = Cursor { x: local_x, y: local_y, w: width, h: height };
-        if self.blocks_pick_click(cursor) || self.figure_rig_click() || self.places_click(cursor) || self.interact_click(cursor, ctx.input(|i| i.modifiers.alt)) {
+        if self.blocks_pick_click(cursor) || self.figure_rig_click() || self.figure_motion_click(cursor) || self.places_click(cursor) || self.interact_click(cursor, ctx.input(|i| i.modifiers.alt)) {
             return;
         }
         let pick_filter = self.effective_pick_filter();

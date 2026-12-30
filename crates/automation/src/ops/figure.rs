@@ -1,10 +1,10 @@
-//! 人物：`info` 的 `figures`、`figure_build` 與 `figure_motions_set`。
+//! 人物：`info` 的 `figures`、`figure_build`、`figure_motion_add` 與 `figure_motions_set`。
 
 use super::check::{not_found_pub, require_top};
 use crate::{ApiError, Code, topology};
 use doc::{Doc, FigurePlan, SceneNode};
 use kernel_api::GeometryKernel;
-use geom::figure::{Body, NAMES, Role};
+use geom::figure::{Body, Key, NAMES, Preset, Role};
 use glam::DVec3;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -69,11 +69,53 @@ pub fn build<K: GeometryKernel>(session: &Session, kernel: &mut K, spec: &BuildS
     Ok(Command::BuildFigure { plan: Box::new(FigurePlan { ids: spec.ids.to_vec(), name, body, centers, fixed }) })
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeySpec {
+    pub secs: f64,
+    /// 骨頭名稱 → 繞 X、Y、Z 軸的度數，從立正算起。
+    #[serde(default)]
+    pub turns: BTreeMap<String, [f64; 3]>,
+    /// 腳留在原地（蹲、坐）。
+    #[serde(default)]
+    pub still: bool,
+}
+
+/// 目前場景裡的人物。
+fn figure_of<'a>(doc: &'a Doc, id: &str) -> Result<doc::Figure<'a>, ApiError> {
+    let found = doc.figures().into_iter().find(|f| f.node.id == id);
+    found.ok_or_else(|| ApiError::new(Code::NotFound, format!("找不到人物：{id}")).with_field("id"))
+}
+
+pub fn motion_add(doc: &Doc, id: &str, name: Option<&str>, preset: Option<&str>, keys: Option<&[KeySpec]>) -> Result<Command, ApiError> {
+    let mut rig = figure_of(doc, id)?.rig.clone();
+    let (keys, known) = match (preset, keys) {
+        (Some(p), None) => {
+            let names = Preset::ALL.map(Preset::name).join("、");
+            let found = Preset::from_name(p);
+            let found = found.ok_or_else(|| ApiError::new(Code::Schema, format!("沒有這個內建動作：{p}")).with_field("preset").with_hint(names))?;
+            (found.keys(), found.name())
+        }
+        (None, Some(keys)) => (keys.iter().map(key_of).collect::<Result<Vec<_>, _>>()?, "動作"),
+        _ => return Err(ApiError::new(Code::Schema, "preset 和 keys 要剛好給一個")),
+    };
+    let name = name.map(str::trim).filter(|n| !n.is_empty()).unwrap_or(known);
+    let motion = rig.motion_from_keys(name.to_owned(), &keys).map_err(|e| ApiError::new(Code::Op, e))?;
+    rig.motions.push(motion);
+    Ok(Command::SetRig { rig })
+}
+
+fn key_of(k: &KeySpec) -> Result<Key, ApiError> {
+    let one = |(name, deg): (&String, &[f64; 3])| {
+        let role = Role::from_name(name).ok_or_else(|| unknown_name("keys", name, &NAMES[..Role::ALL.len()]))?;
+        Ok((role, *deg))
+    };
+    Ok(Key { secs: k.secs, turns: k.turns.iter().map(one).collect::<Result<_, ApiError>>()?, still: k.still })
+}
+
 /// 只留下列出的動作，依這個順序，可以順便改名。
 pub fn motions_set(doc: &Doc, id: &str, motions: &[MotionSpec]) -> Result<Command, ApiError> {
-    let figures = doc.figures();
-    let figure = figures.iter().find(|f| f.node.id == id);
-    let figure = figure.ok_or_else(|| ApiError::new(Code::NotFound, format!("找不到人物：{id}")).with_field("id"))?;
+    let figure = figure_of(doc, id)?;
     let mut rig = figure.rig.clone();
     let mut kept = Vec::new();
     for spec in motions {

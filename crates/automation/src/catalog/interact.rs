@@ -104,6 +104,18 @@ pub(super) const FIGURE_BUILD: OpDoc = OpDoc {
     example: r#"{"op":"figure_build","ids":["s_1","s_2"],"name":"工人","joints":{"head":[0,0,1500]},"parts":{"s_2":"head"}}"#,
 };
 
+pub(super) const FIGURE_MOTION_ADD: OpDoc = OpDoc {
+    name: "figure_motion_add",
+    summary: "替 figure_build 裝的人形骨架加一段動作：用內建的，或自己寫幾個時間點的姿勢，中間自動補。preset 和 keys 要剛好給一個。編號用 info 的 figures 的 motions 查，要刪掉或改名用 figure_motions_set。",
+    params: &[
+        p("id", "string", true, "人物的 id（info 的 figures）"),
+        p("name", "string", false, "動作名稱；省略＝內建動作的名稱"),
+        p("preset", "string", false, "stand、walk、run、wave、nod、reach（往前伸手）、pick_up（蹲下拿）或 sit"),
+        p("keys", "object[]", false, "姿勢清單，時間由小到大，動作長度到最後一個。每個有 secs（秒）、turns（骨頭名稱對應 [rx,ry,rz] 度數，從立正、手臂垂下算起，跟著上一層；沒寫的是立正。手臂或大腿往前是 rx 負值、小腿往後彎是 rx 正值、手肘往前彎是 rx 負值；左手往外抬是 ry 負值、右手是正值）與 still（true＝蹲或坐時腳留在原地）。身體高低會自動讓腳踩在地上"),
+    ],
+    example: r#"{"op":"figure_motion_add","id":"g_1","name":"舉手","keys":[{"secs":0},{"secs":0.6,"turns":{"right_upper_arm":[0,160,0]}}]}"#,
+};
+
 pub(super) const FIGURE_MOTIONS_SET: OpDoc = OpDoc {
     name: "figure_motions_set",
     summary: "整理人物的動作：只留下列出的動作，依這個順序，可以順便改名。人物是匯入含骨架或動作的 GLB 得到的，骨架與動作用 info 的 figures 查。同一個檔案匯入兩次的人物共用動作，會一起改。",

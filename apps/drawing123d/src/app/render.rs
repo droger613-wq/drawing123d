@@ -193,7 +193,8 @@ impl App {
             || !selected && !playing && (self.blocks.marks.contains(flat.top_id) || self.guide.lit.contains(flat.id));
         let preview_key = self
             .mesh_preview_key(flat.id)
-            .or_else(|| self.nurbs_edit_preview_key(flat.id));
+            .or_else(|| self.nurbs_edit_preview_key(flat.id))
+            .or_else(|| self.figure_mesh_key(flat.id));
         // 檢視轉換結果時不套選取色，才看得清楚新的面與邊線
         let selected = selected && preview_key.is_none();
         let k = preview_key.unwrap_or_else(|| self.display_mesh_key(flat.id, &flat.geom));

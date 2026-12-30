@@ -49,3 +49,24 @@ fn 幫物件裝骨架再調整() {
     assert!(run(&mut s, &[again(json!({ ids[1].clone(): "tail" }), json!({}))]).is_err());
     assert!(run(&mut s, &[again(json!({}), json!({ "tail": [0, 0, 0] }))]).is_err());
 }
+
+#[test]
+fn 加內建動作與自己寫的動作() {
+    let mut api = Api::new(Paths::unrestricted());
+    let mut s = Session::default();
+    let mut run = |s: &mut Session, op: Value| api.run_batch(s, &[op], &BatchOptions::default());
+    run(&mut s, json!({ "op": "add_prim", "kind": "box", "params": { "w": 300, "d": 200, "h": 1700 } })).unwrap();
+    let id = s.doc.nodes[0].id().to_owned();
+    run(&mut s, json!({ "op": "figure_build", "ids": [id] })).unwrap();
+    let g = s.doc.figures()[0].node.id.clone();
+    run(&mut s, json!({ "op": "figure_motion_add", "id": g, "preset": "walk", "name": "走路" })).unwrap();
+    let keys = json!([{ "secs": 0 }, { "secs": 0.6, "turns": { "right_upper_arm": [0, 160, 0] } }]);
+    run(&mut s, json!({ "op": "figure_motion_add", "id": g, "keys": keys })).unwrap();
+    let motions = info_json(&s.doc, "in-memory")["figures"][0]["motions"].clone();
+    assert_eq!((&motions[0]["name"], &motions[0]["secs"], &motions[1]["secs"]), (&json!("走路"), &json!(1.0), &json!(0.6)));
+    for bad in [json!({ "preset": "fly" }), json!({}), json!({ "keys": [{ "secs": 0, "turns": { "tail": [0, 0, 0] } }] })] {
+        let mut op = json!({ "op": "figure_motion_add", "id": g });
+        op.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+        assert!(run(&mut s, op).is_err());
+    }
+}

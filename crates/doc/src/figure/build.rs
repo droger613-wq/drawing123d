@@ -50,6 +50,15 @@ impl FigurePlan {
 }
 
 impl Doc {
+    /// 人物裡的實體，以及它的座標換到人物座標的矩陣。
+    pub fn figure_solids(&self, id: &str) -> Vec<(&SolidNode, DMat4)> {
+        let mut out = Vec::new();
+        if let Some(SceneNode::Group(g)) = self.find(id) {
+            each_solid(&g.children, DMat4::IDENTITY, &mut |s, place| out.push((s, place)));
+        }
+        out
+    }
+
     /// 裝上骨架；已經裝過的換成新的關節位置，動作留著。回傳人物的群組 id。
     pub fn build_figure(&mut self, plan: &FigurePlan) -> Result<String, String> {
         let nodes: Vec<&SceneNode> = self.nodes.iter().filter(|n| plan.ids.iter().any(|id| id == n.id())).collect();
@@ -86,7 +95,8 @@ impl Doc {
         let mut rig = plan.body.rig(name.to_owned());
         rig.validate()?;
         if let Some(old) = old {
-            rig = Rig { id: old.id, name: old.name, bones: rig.bones, motions: old.motions };
+            rig = Rig { id: old.id.clone(), name: old.name.clone(), bones: rig.bones, motions: old.motions.clone() };
+            rig.refit(&old);
         }
         let id = match known {
             Some((id, _)) => id,

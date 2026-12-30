@@ -512,6 +512,8 @@ pub enum Op {
         #[serde(default)]
         parts: std::collections::BTreeMap<String, String>,
     },
+    /// 替人形骨架加一段動作：內建的，或自己寫每個時間點的角度。
+    FigureMotionAdd { id: String, name: Option<String>, preset: Option<String>, keys: Option<Vec<super::figure::KeySpec>> },
     /// 只留下列出的人物動作，依這個順序。
     FigureMotionsSet { id: String, motions: Vec<super::figure::MotionSpec> },
     /// 把物件移到節點自由度的指定值。

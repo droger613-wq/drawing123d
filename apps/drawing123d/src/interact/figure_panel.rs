@@ -2,10 +2,11 @@
 
 use super::WIDTH;
 use super::camera_panel::NARROW;
+use super::figure_motion::MotionDraft;
 use super::figure_rig::RigDraft;
 use doc::{Doc, Figure};
 use eframe::egui::{self, Align2, Button, RichText, TextEdit, Ui, vec2};
-use geom::figure::{Body, Rig};
+use geom::figure::{Body, Preset, Rig};
 use i18n::I18n;
 use ui_kit::LIGHT_CAD;
 
@@ -19,6 +20,8 @@ pub(crate) struct FigureState {
     name: Option<((String, String), String)>,
     /// 正在擺的骨架。
     pub(crate) rig: Option<RigDraft>,
+    /// 正在做的動作。
+    pub(crate) motion: Option<MotionDraft>,
 }
 
 pub(crate) enum FigureExit {
@@ -29,6 +32,12 @@ pub(crate) enum FigureExit {
     /// 替這些物件裝骨架，或調整裝好的。
     RigStart(Vec<String>),
     RigDone,
+    /// 加內建動作：人物、動作。
+    AddPreset(String, Preset),
+    /// 自己擺動作：人物、要改的動作（沒有就是新的）。
+    MotionStart(String, Option<String>),
+    MotionDone,
+    MotionCancel,
     RigCancel,
 }
 
@@ -80,6 +89,11 @@ impl FigureCtx<'_> {
             self.state.rig = Some(draft);
             return;
         }
+        if let Some(mut draft) = self.state.motion.take() {
+            ui.add_enabled_ui(free, |ui| self.motion_ui(ui, &mut draft));
+            self.state.motion = Some(draft);
+            return;
+        }
         let import = Button::new(self.i18n.t("panel.figure.import")).min_size(vec2(0.0, TOUCH));
         if ui.add_enabled(free, import).on_hover_text(self.i18n.t("panel.figure.import_tip")).clicked() {
             self.exits.push(FigureExit::Import);
@@ -108,27 +122,34 @@ impl FigureCtx<'_> {
         let (bones, motions) = (f.rig.bones.len().to_string(), f.rig.motions.len().to_string());
         let text = self.i18n.t_args("panel.figure.counts", &[("bones", &bones), ("motions", &motions)]);
         ui.label(RichText::new(text).color(LIGHT_CAD.muted).size(12.0));
-        if on && free && self.doc.get(&f.node.id).is_some() && Body::of(f.rig).is_some() {
+        // 只有這裡裝的人形骨架能調整和做動作
+        let own = self.doc.get(&f.node.id).is_some() && Body::of(f.rig).is_some();
+        if on && free && own {
             let edit = Button::new(self.i18n.t("panel.figure_rig.edit")).min_size(vec2(0.0, TOUCH));
             if ui.add(edit).clicked() {
                 self.exits.push(FigureExit::RigStart(vec![f.node.id.clone()]));
             }
+            self.add_motion_ui(ui, &f.node.id);
         }
         if on && free {
-            self.motions_ui(ui, f);
+            self.motions_ui(ui, f, own);
         }
     }
 
-    fn motions_ui(&mut self, ui: &mut Ui, f: Figure) {
+    fn motions_ui(&mut self, ui: &mut Ui, f: Figure, own: bool) {
         for (at, m) in f.rig.motions.iter().enumerate() {
             let mut change = None;
             ui.push_id(&m.id, |ui| {
                 ui.horizontal(|ui| {
-                    if let Some(name) = self.name_ui(ui, (&f.node.id, &m.id), &m.name) {
+                    if let Some(name) = self.name_ui(ui, (&f.node.id, &m.id), &m.name, own) {
                         change = Some(Some(name));
                     }
                     let secs = format!("{:.1}", m.secs);
                     ui.label(self.i18n.t_args("panel.figure.secs", &[("n", &secs)]));
+                    let edit = Button::new(self.i18n.t("panel.figure_motion.edit")).min_size(vec2(0.0, TOUCH));
+                    if own && ui.add(edit).clicked() {
+                        self.exits.push(FigureExit::MotionStart(f.node.id.clone(), Some(m.id.clone())));
+                    }
                     let delete = Button::new(self.i18n.t("panel.figure.delete")).min_size(vec2(0.0, TOUCH));
                     if ui.add(delete).clicked() {
                         change = Some(None);
@@ -148,10 +169,10 @@ impl FigureCtx<'_> {
     }
 
     /// 動作名稱；改好離開時回傳新的。
-    fn name_ui(&mut self, ui: &mut Ui, key: (&str, &str), name: &str) -> Option<String> {
+    fn name_ui(&mut self, ui: &mut Ui, key: (&str, &str), name: &str, own: bool) -> Option<String> {
         let typing = self.state.name.as_ref().filter(|((f, m), _)| (f.as_str(), m.as_str()) == key);
         let mut text = typing.map_or_else(|| name.to_owned(), |n| n.1.clone());
-        let r = ui.add(TextEdit::singleline(&mut text).vertical_align(egui::Align::Center).desired_width(150.0).min_size(vec2(0.0, TOUCH)));
+        let r = ui.add(TextEdit::singleline(&mut text).vertical_align(egui::Align::Center).desired_width(if own { 110.0 } else { 150.0 }).min_size(vec2(0.0, TOUCH)));
         if r.has_focus() {
             self.state.name = Some(((key.0.to_owned(), key.1.to_owned()), text));
             return None;

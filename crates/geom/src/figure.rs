@@ -5,7 +5,9 @@
 
 mod bind;
 mod body;
+mod deform;
 mod pack;
+mod preset;
 
 use crate::{Transform, Vec3};
 use glam::{DMat4, DQuat, DVec3};
@@ -14,6 +16,8 @@ use std::sync::Arc;
 
 pub use bind::{bind_mesh, bind_to, bind_whole};
 pub use body::{Body, NAMES, POINTS, Role};
+pub use deform::Worn;
+pub use preset::{Key, Preset, motion_from_poses};
 
 /// 一套骨架最多幾根骨頭。
 pub const MAX_BONES: usize = 1024;

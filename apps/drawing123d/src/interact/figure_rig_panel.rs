@@ -25,7 +25,7 @@ const BONES: [&str; Role::ALL.len()] = [
     "panel.figure_rig.right_foot",
 ];
 
-fn bone(i18n: &I18n, role: Role) -> &str {
+pub(super) fn bone(i18n: &I18n, role: Role) -> &str {
     i18n.t(BONES[role as usize])
 }
 

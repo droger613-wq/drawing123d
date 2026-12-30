@@ -136,7 +136,7 @@ fn is_interact_op(op: &Op) -> bool {
         Op::InteractNodeSet { .. } | Op::InteractTrackSet { .. } | Op::InteractNodeDelete { .. } |
         Op::InteractPoseApply { .. } | Op::InteractLogicSet { .. } | Op::InteractCameraSet { .. } |
         Op::InteractPlacesSet { .. } | Op::InteractRouteAdd { .. } | Op::GuideSet { .. } |
-        Op::FigureMotionsSet { .. } | Op::FigureBuild { .. }
+        Op::FigureMotionsSet { .. } | Op::FigureBuild { .. } | Op::FigureMotionAdd { .. }
     )
 }
 
@@ -172,6 +172,9 @@ fn apply_interact(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op:
         Op::GuideSet { steps, music } => super::guide::guide_set(&session.doc, paths, steps, music.as_ref()),
         Op::FigureBuild { ids, name, joints, parts } => {
             super::figure::build(session, kernel, &super::figure::BuildSpec { ids, name: name.as_deref(), joints, parts })
+        }
+        Op::FigureMotionAdd { id, name, preset, keys } => {
+            super::figure::motion_add(&session.doc, id, name.as_deref(), preset.as_deref(), keys.as_deref())
         }
         Op::FigureMotionsSet { id, motions } => super::figure::motions_set(&session.doc, id, motions),
         Op::InteractPoseApply { id, values } => interact::pose_apply(&session.doc, id, values),

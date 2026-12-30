@@ -324,6 +324,14 @@ at the joints; CAD solids follow the nearest bone as a whole, so model the body
 in separate parts. `parts` (`{"s_3":"left_hand"}`) fixes an object to one bone;
 use it for hats, glasses and tools. Run it again on the character to adjust;
 `info` shows its current `joints`.
+`figure_motion_add` (`id`, `preset` or `keys`, `name`) adds a motion to a
+character made by `figure_build`: a preset (`stand`, `walk`, `run`, `wave`,
+`nod`, `reach`, `pick_up`, `sit`), or your own poses as `keys`
+(`[{"secs":0},{"secs":0.6,"turns":{"right_upper_arm":[0,160,0]}}]`). Angles are
+degrees about X, Y, Z from standing at attention with the arms down: forward is
+-X for arms and thighs, a knee bends with +X, an elbow with -X, and lifting
+sideways is -Y on the left and +Y on the right. The body height follows so the
+feet stay on the ground; set `still` when squatting or sitting.
 `figure_motions_set` (`id`, `motions`: `[{"id": …, "name": …}]`) keeps only the
 listed motions, in that order, and can rename them; dropping unused ones makes
 the file smaller. Ungrouping a character lets go of its bones. Snapshots and
