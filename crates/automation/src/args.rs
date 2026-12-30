@@ -98,6 +98,9 @@ pub struct ExportArgs {
     /// Bevy 專案（.zip）：只要 `drawing123d` 資料夾，換進已經有的專案。
     #[serde(default)]
     pub model_only: bool,
+    /// HTML 要放哪些場景：all 或 current。省略時有多個場景就全部放，指定了 `ids` 或 `clips` 則只放目前的。
+    #[serde(default)]
+    pub scenes: Option<String>,
     #[serde(default)]
     pub force: bool,
 }

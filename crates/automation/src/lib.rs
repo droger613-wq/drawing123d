@@ -8,6 +8,7 @@ mod deviation;
 pub mod collision;
 pub mod error;
 pub mod export;
+pub mod export_scenes;
 pub mod frames;
 pub mod info;
 pub mod lint;

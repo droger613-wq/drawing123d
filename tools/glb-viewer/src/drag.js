@@ -26,7 +26,7 @@ export function fromGltf(g) {
 }
 
 export class DragMode {
-  constructor({ setup, gltf, aim, canvas, controls, onChange }) {
+  constructor({ setup, gltf, aim, canvas, controls, signal, onChange }) {
     this.linkage = new Linkage(setup);
     this.values = this.linkage.home();
     /// 畫面上的一點射進去的線：`aim(at, raycaster)`
@@ -47,7 +47,7 @@ export class DragMode {
     this.overlay = null;
     this.raycaster = new Raycaster();
     this.mapObjects(setup, gltf);
-    this.listen();
+    this.listen(signal);
   }
 
   mapObjects(setup, gltf) {
@@ -251,8 +251,8 @@ export class DragMode {
   }
 
   /// 捕獲階段先處理：拖動物件時不讓視角控制收到事件。
-  listen() {
-    const on = (type, f) => this.canvas.addEventListener(type, f, { capture: true });
+  listen(signal) {
+    const on = (type, f) => this.canvas.addEventListener(type, f, { capture: true, signal });
     on('pointerdown', (e) => this.down(e));
     on('pointermove', (e) => this.move(e));
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(type, (e) => this.up(e));

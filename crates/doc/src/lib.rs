@@ -18,6 +18,7 @@ mod logic;
 mod node;
 mod places;
 mod scenes;
+pub mod scenes_export;
 mod serde_io;
 mod thread;
 mod world_axes;

@@ -65,6 +65,9 @@ impl Api {
         if (!a.clips.is_empty() || a.sequence) && !animated {
             return Err(ApiError::new(Code::Usage, "--clip／--sequence 只用於 GLB、HTML 或 Bevy 專案匯出"));
         }
+        if a.scenes.is_some() && !matches!(ext.as_str(), "html" | "htm") {
+            return Err(ApiError::new(Code::Usage, "--scenes 只用於 HTML 匯出"));
+        }
         if a.model_only && ext != "zip" {
             return Err(ApiError::new(Code::Usage, "--model-only 只用於 Bevy 專案（.zip）匯出"));
         }
@@ -332,23 +335,10 @@ impl Api {
         }
         let html = ext != "glb";
         let bevy = ext == "zip";
-        let lang = match a.lang.as_deref() {
-            None => ViewerLang::ZhTw,
-            Some(l) if l.eq_ignore_ascii_case("zh-tw") || l.eq_ignore_ascii_case("zh") => ViewerLang::ZhTw,
-            Some(l) if l.eq_ignore_ascii_case("en") => ViewerLang::En,
-            Some(l) => return Err(ApiError::new(Code::Usage, format!("不認得的語言「{l}」，可用：zh-TW、en"))),
-        };
-        if a.lang.is_some() && !html {
-            return Err(ApiError::new(Code::Usage, "--lang 只用於 HTML 或 Bevy 專案匯出"));
-        }
-        let style = match a.style.as_deref() {
-            None => ViewerStyle::Render,
-            Some(s) => ViewerStyle::from_code(s).ok_or_else(|| {
-                ApiError::new(Code::Usage, format!("不認得的匯出樣式「{s}」，可用：normal、render"))
-            })?,
-        };
-        if a.style.is_some() && (!html || bevy) {
-            return Err(ApiError::new(Code::Usage, "--style 只用於 HTML 匯出"));
+        let lang = viewer_lang(a, html)?;
+        let style = viewer_style(a, html && !bevy)?;
+        if crate::export_scenes::all_scenes(a, ext, doc)? {
+            return self.export_scenes(a, path, doc, lang, style);
         }
         let (with_clips, content) = html_content(a, html, doc)?;
         let clip_ids: Vec<String> = if !with_clips {
@@ -424,6 +414,7 @@ impl Api {
             faces: plan.faces.clone(),
             camera: plan.camera.clone(),
             bevy: bevy.clone(),
+            scenes: None,
         });
         let bytes = drawing123d_engine::anim_export::scene_export(
             &mut self.kernel,
@@ -484,8 +475,30 @@ impl Api {
     }
 }
 
+fn viewer_lang(a: &ExportArgs, allowed: bool) -> Result<ViewerLang, ApiError> {
+    if a.lang.is_some() && !allowed {
+        return Err(ApiError::new(Code::Usage, "--lang 只用於 HTML 或 Bevy 專案匯出"));
+    }
+    match a.lang.as_deref() {
+        None => Ok(ViewerLang::ZhTw),
+        Some(l) if l.eq_ignore_ascii_case("zh-tw") || l.eq_ignore_ascii_case("zh") => Ok(ViewerLang::ZhTw),
+        Some(l) if l.eq_ignore_ascii_case("en") => Ok(ViewerLang::En),
+        Some(l) => Err(ApiError::new(Code::Usage, format!("不認得的語言「{l}」，可用：zh-TW、en"))),
+    }
+}
+
+fn viewer_style(a: &ExportArgs, allowed: bool) -> Result<ViewerStyle, ApiError> {
+    let Some(s) = a.style.as_deref() else { return Ok(ViewerStyle::Render) };
+    let style = ViewerStyle::from_code(s)
+        .ok_or_else(|| ApiError::new(Code::Usage, format!("不認得的匯出樣式「{s}」，可用：normal、render")))?;
+    if !allowed {
+        return Err(ApiError::new(Code::Usage, "--style 只用於 HTML 匯出"));
+    }
+    Ok(style)
+}
+
 /// HTML 與 Bevy 專案要不要放動畫段落，以及放哪些互動內容；其他格式只有動畫。
-fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result<(bool, Interactive), ApiError> {
+pub(crate) fn html_content(a: &ExportArgs, html: bool, doc: &doc::Doc) -> Result<(bool, Interactive), ApiError> {
     let only = Interactive::default();
     if a.include.is_some() && !html {
         return Err(ApiError::new(Code::Usage, "--include 只用於 HTML 與 Bevy 匯出"));

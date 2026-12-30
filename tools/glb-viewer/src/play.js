@@ -9,7 +9,7 @@ import { called } from './names.js';
 import { ZoneWatch } from './zones.js';
 
 export class LogicPlayer {
-  constructor({ setup, gltf, drag, physics, camera, pad, speaker, onText, onAsk, onError }) {
+  constructor({ setup, gltf, drag, physics, camera, pad, speaker, onText, onAsk, onGo, onError }) {
     this.setup = setup;
     /// 移動鏡頭：`run(orders, dt, scene)` 與 `reset()`
     this.camera = camera;
@@ -23,6 +23,8 @@ export class LogicPlayer {
     this.onText = onText;
     /// 積木要問使用者的事；沒有時是 null
     this.onAsk = onAsk;
+    /// 積木要換場景：`{ entry, secs, vars }`
+    this.onGo = onGo;
     this.onError = onError;
     this.index = new Map(setup.nodes.map((n, i) => [n.id, i]));
     this.chains = setup.objects.map((_, i) => this.chain(i));
@@ -132,6 +134,7 @@ export class LogicPlayer {
     this.onText(out.text);
     this.onAsk(out.ask);
     if (out.errors.length) this.onError(out.errors[0].message);
+    if (out.scene) this.onGo(out.scene);
   }
 
   /// 鏡頭要問的：存下的視角，以及物件現在的中心。

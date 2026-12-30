@@ -1256,7 +1256,7 @@ assembly = "Import as assembly"
 assembly_sub = "Creates an assembly node; instances share part prototypes and can be spread with the exploded view"
 
 [dialog.export_format]
-scene_only = "This file has several scenes; only the current one, \"{name}\", is exported."
+scene_only = "This file has several scenes: HTML can hold them all, other formats export only the current one, \"{name}\"."
 title = "Export Format"
 note = "Exports the selected objects (all of them when nothing is selected); 2D SVG / DXF export the current view. You choose the save location and file name afterwards."
 stl = "STL (mesh, for slicers)"
@@ -1284,6 +1284,11 @@ clips = "Clips"
 all = "All"
 none = "None"
 no_clips = "This project has no animation clips."
+scenes = "Scenes"
+scenes_all = "All {count} scenes"
+scenes_all_tip = "Starts at the opening scene (★). Switch from a menu, or by walking into a trigger zone or clicking an object set up to do so. Models shared between scenes are stored once, so the file does not multiply in size"
+scenes_one = "Only the current one, \"{name}\""
+every_clip = "Every clip in every scene"
 interact = "Interaction nodes (drag objects in the browser)"
 interact_tip = "Objects follow the node's directions, limits and attachments, with a mouse or by touch; when exported with animation, switch between them in the player's clip menu"
 interact_needed = "The interactive program needs the nodes, so they are included"
@@ -1709,6 +1714,8 @@ stl_running = "Exporting STL…"
 "3mf_running" = "Exporting 3MF…"
 glb_running = "Exporting GLB…"
 html_running = "Exporting HTML…"
+scene_empty = "Scenes without solids were left out: {names}."
+name_sep = ", "
 bevy_running = "Exporting the Bevy project…"
 anim_glb_running = "Exporting animated GLB…"
 anim_shear = "{count} object(s) use a sheared pose that glTF can only approximate."
@@ -1808,7 +1815,7 @@ body = "The File menu opens and saves projects. “Import…” picks the format
 
 [help.scenes]
 title = "Scenes"
-body = "Choose Interact → Scenes to open the tabs under the toolbar (files with several scenes show them automatically). Each tab is a scene in this file, for example a living room, a kitchen and a second floor. Press + New scene to add an empty one and click a tab to switch; ⋯ (or right-click a tab) renames, duplicates, reorders or deletes a scene and sets the opening one, and double-clicking also renames. Each scene has its own objects, annotations, animation, physics, interaction and cameras; the parts library, hole specs, shared holes and custom materials belong to the whole file and change everywhere. Copy objects in one scene and paste them in another. Undo returns to the scene where the step was made; switching scenes is not a step.\n• To show one model in several scenes, select it and tick the scenes under Properties → Appears in scenes, or use Duplicate (shared models). Shape, name, color, material and holes then change everywhere at once, while position, rotation, scale and visibility belong to each scene. The object tree marks these objects as shared; Make independent in this scene stops it. Combining or cutting a shared object changes it in the other scenes too. Deleting an object affects only the current scene.\n• To let an object walk from one scene to another, choose Interact → Entrances. Add an entrance (green) in the scene you go to and a trigger area (blue) in the scene you leave from, choose who walks in and where they go, then press Set. An object can also change scenes when clicked. Drag the dot in the middle to move one. Press Play in the block editor to really walk through; variables with the same name carry over, and Esc returns you to the original scene. Scene map marks scenes that cannot be reached. Exported HTML files cannot change scenes yet.\n• Exporting includes only the current scene.\n• Files with two or more scenes, or with a named scene, cannot be opened by version 0.51.2 or earlier."
+body = "Choose Interact → Scenes to open the tabs under the toolbar (files with several scenes show them automatically). Each tab is a scene in this file, for example a living room, a kitchen and a second floor. Press + New scene to add an empty one and click a tab to switch; ⋯ (or right-click a tab) renames, duplicates, reorders or deletes a scene and sets the opening one, and double-clicking also renames. Each scene has its own objects, annotations, animation, physics, interaction and cameras; the parts library, hole specs, shared holes and custom materials belong to the whole file and change everywhere. Copy objects in one scene and paste them in another. Undo returns to the scene where the step was made; switching scenes is not a step.\n• To show one model in several scenes, select it and tick the scenes under Properties → Appears in scenes, or use Duplicate (shared models). Shape, name, color, material and holes then change everywhere at once, while position, rotation, scale and visibility belong to each scene. The object tree marks these objects as shared; Make independent in this scene stops it. Combining or cutting a shared object changes it in the other scenes too. Deleting an object affects only the current scene.\n• To let an object walk from one scene to another, choose Interact → Entrances. Add an entrance (green) in the scene you go to and a trigger area (blue) in the scene you leave from, choose who walks in and where they go, then press Set. An object can also change scenes when clicked. Drag the dot in the middle to move one. Press Play in the block editor to really walk through; variables with the same name carry over, and Esc returns you to the original scene. Scene map marks scenes that cannot be reached. Changing scenes works in exported HTML files too, when they include all scenes.\n• “Export…” to HTML puts every scene in one file, starting at the opening scene; other formats include only the current scene.\n• Files with two or more scenes, or with a named scene, cannot be opened by version 0.51.2 or earlier."
 
 [help.units]
 title = "Units"

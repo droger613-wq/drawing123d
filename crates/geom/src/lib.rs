@@ -28,6 +28,7 @@ pub mod skp;
 pub mod view2d;
 pub mod bevy_project;
 pub mod viewer_html;
+pub mod viewer_scenes;
 pub use sketch_constraints::{DimAxis, EndPoint, PointRef, SketchConstraint, SolveResult};
 pub mod stl;
 pub mod text;

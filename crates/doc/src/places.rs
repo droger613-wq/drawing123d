@@ -76,8 +76,13 @@ impl Doc {
         let Some(world) = scene.rest_world(target) else { return };
         let parent = scene.nodes.get(target).and_then(|n| n.parent.as_ref()).and_then(|p| scene.rest_world(p));
         let Some(back) = math::inverse(&parent.unwrap_or(math::IDENTITY)) else { return };
-        let local = math::mul3(&back, &arrive(entry.at, entry.turn, bounds), &world);
-        self.apply_anim_pose(&Poses { local: [(target.clone(), local)].into() });
+        let by = arrive(entry.at, entry.turn, bounds);
+        // 接頭記的是世界座標，要跟著它的第一個物件走
+        for joint in self.physics.joints.iter_mut().filter(|j| scene.is_ancestor_or_self(target, &j.a)) {
+            joint.anchor = math::transform_point(&by, joint.anchor);
+            joint.axis = math::transform_vector(&by, joint.axis);
+        }
+        self.apply_anim_pose(&Poses { local: [(target.clone(), math::mul3(&back, &by, &world))].into() });
     }
 
     /// 每個場景裡「換場景」積木走的路。

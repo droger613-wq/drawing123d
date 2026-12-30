@@ -7,6 +7,7 @@
 //! 檢視器與 GLB 寫出器分開維護：重建檢視器只需在 `tools/glb-viewer` 執行
 //! `npm install && npm run build`。
 
+use crate::viewer_scenes::{ViewerScene, pack};
 use serde_json::{Value, json};
 
 /// 打包好的檢視器（three.js 0.187.0，MIT）。
@@ -93,23 +94,41 @@ pub fn viewer_html(
     interact: Option<&Value>,
     camera: Option<&Value>,
 ) -> String {
-    let config = json!({
-        "lang": lang.tag(),
-        "style": style.code(),
-        "title": title,
-        "clips": clips,
-        "interact": interact,
-        "camera": camera,
-        "three": THREE_VERSION,
-        "generator": concat!("Drawing123D ", env!("CARGO_PKG_VERSION")),
-    });
-    let glb_b64 = crate::b64::encode(glb);
+    let config = json!({ "clips": clips, "interact": interact, "camera": camera });
+    let model = Embedded { id: "d123-glb", text: &crate::b64::encode(glb) };
+    page(title, lang, style, config, model, has_physics(interact))
+}
+
+/// 同 [`viewer_html`]，放進好幾個場景，從第 `start` 個開始。
+pub fn viewer_html_scenes(title: &str, lang: ViewerLang, style: ViewerStyle, scenes: &[ViewerScene<'_>], start: usize) -> String {
+    let (list, parts) = pack(scenes);
+    let physics = scenes.iter().any(|s| has_physics(s.interact));
+    page(title, lang, style, json!({ "scenes": list, "start": start }), Embedded { id: "d123-parts", text: &parts }, physics)
+}
+
+fn has_physics(interact: Option<&Value>) -> bool {
+    interact.is_some_and(|i| i.get("physics").is_some())
+}
+
+/// 內嵌的模型，`id` 決定檢視器怎麼讀（`tools/glb-viewer/src/embedded.js`）。
+struct Embedded<'a> {
+    id: &'a str,
+    text: &'a str,
+}
+
+fn page(title: &str, lang: ViewerLang, style: ViewerStyle, mut config: Value, model: Embedded<'_>, physics: bool) -> String {
+    const GENERATOR: &str = concat!("Drawing123D ", env!("CARGO_PKG_VERSION"));
+    config["lang"] = lang.tag().into();
+    config["style"] = style.code().into();
+    config["title"] = title.into();
+    config["three"] = THREE_VERSION.into();
+    config["generator"] = GENERATOR.into();
     let title = html_escape(title);
-    let mut out = String::with_capacity(VIEWER_JS.len() + glb_b64.len() + 4096);
+    let mut out = String::with_capacity(VIEWER_JS.len() + model.text.len() + 4096);
     out.push_str("<!DOCTYPE html>\n<html lang=\"");
     out.push_str(lang.tag());
     out.push_str("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"generator\" content=\"");
-    out.push_str(concat!("Drawing123D ", env!("CARGO_PKG_VERSION")));
+    out.push_str(GENERATOR);
     out.push_str("\">\n<title>");
     out.push_str(&title);
     out.push_str("</title>\n<style>\n");
@@ -126,10 +145,12 @@ pub fn viewer_html(
     out.push_str(BAR);
     out.push_str("</div>\n<div id=\"d123-help\"></div>\n<div id=\"d123-msg\"></div>\n<div id=\"d123-text\" hidden></div>\n<script id=\"d123-config\" type=\"application/json\">");
     out.push_str(&script_safe(&config.to_string()));
-    out.push_str("</script>\n<script id=\"d123-glb\" type=\"application/octet-stream\">");
-    out.push_str(&glb_b64);
+    out.push_str("</script>\n<script id=\"");
+    out.push_str(model.id);
+    out.push_str("\" type=\"application/octet-stream\">");
+    out.push_str(model.text);
     out.push_str("</script>\n");
-    if interact.is_some_and(|i| i.get("physics").is_some()) {
+    if physics {
         out.push_str("<script id=\"d123-physics\" type=\"application/octet-stream\">");
         out.push_str(&crate::b64::encode(PHYSICS_ENGINE));
         out.push_str("</script>\n<script>\n");
@@ -169,11 +190,13 @@ const STYLE: &str = r#"html,body{margin:0;height:100%;overflow:hidden;font:14px 
 #d123-ask div{display:flex;gap:8px}
 #d123-ask input{flex:1;min-width:0;font:inherit;font-size:16px;padding:6px 10px;border:1px solid #c3ccd8;border-radius:6px}
 #d123-ask button{font:inherit;padding:6px 14px;border:0;border-radius:6px;background:#1a5fb4;color:#fff;cursor:pointer;white-space:nowrap}
+#d123-curtain{position:absolute;inset:0;z-index:1;background:#000;opacity:0}
 #d123-msg{position:absolute;left:12px;top:46px;color:#b42318}
-@media (max-width:640px){.d123-title,#d123-help:not([data-drag="1"]){display:none}#d123-bar{gap:6px;padding:0 8px}#d123-time-label{min-width:0}#d123-bar[data-drag="1"] .d123-ctl{display:none}#d123-bar[data-drag="1"]>label{margin-right:auto}#d123-msg{top:66px}#d123-text{top:96px;font-size:19px}#d123-ask{top:176px}}
+@media (max-width:640px){.d123-title,#d123-help:not([data-drag="1"]){display:none}#d123-bar{gap:6px;padding:0 8px}#d123-time-label{min-width:0}#d123-bar[data-drag="1"] .d123-ctl{display:none}#d123-bar[data-drag="1"]>label{margin-right:auto}#d123-msg{top:66px}#d123-text{top:96px;font-size:19px}#d123-ask{top:176px}#d123-bar[data-many]:not([data-drag="1"]){height:auto;min-height:52px;flex-wrap:wrap;padding:8px}}
 "#;
 
-const BAR: &str = r#"<label class="d123-anim"><span id="d123-clip-label"></span> <select id="d123-clip"></select></label>
+const BAR: &str = r#"<label hidden><span id="d123-scene-label"></span> <select id="d123-scene"></select></label>
+<label class="d123-anim"><span id="d123-clip-label"></span> <select id="d123-clip"></select></label>
 <button id="d123-play" class="d123-anim d123-ctl" type="button"></button>
 <button id="d123-replay" class="d123-anim d123-ctl" type="button"></button>
 <label class="d123-anim d123-ctl"><input id="d123-loop" type="checkbox"> <span id="d123-loop-label"></span></label>

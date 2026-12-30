@@ -1,10 +1,17 @@
-//! 匯出含物理的 HTML 或 Bevy 專案：先在背景備好碰撞形狀（凹的物件要拆解，可能要幾秒），好了再交給匯出工作。
+//! 匯出含物理的 HTML 或 Bevy 專案，以及全部場景的 HTML：先在背景備好碰撞形狀
+//! （凹的物件要拆解，可能要幾秒），好了再交給匯出工作。
 
 use super::state::App;
+use automation::ApiError;
+use automation::export_scenes::{html_scenes, scenes_opts};
 use automation::physics::viewer::{attach_physics, attach_play};
+use doc::scenes_export::ScenesPlan;
+use drawing123d_engine::anim_export::HtmlOpts;
 use drawing123d_engine::direct::WorkerTask;
 use geom::interact::PlayData;
+use geom::viewer_html::{ViewerLang, ViewerStyle};
 use serde_json::Value;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -18,6 +25,22 @@ pub(crate) struct PendingExport {
 enum Made {
     Html(Value),
     Bevy(PlayData),
+    Scenes(Box<HtmlOpts>),
+}
+
+impl Made {
+    fn put(self, html: &mut Option<HtmlOpts>) {
+        match (self, html) {
+            (Made::Scenes(made), html) => *html = Some(*made),
+            (Made::Html(interact), Some(html)) => html.interact = Some(interact),
+            (Made::Bevy(play), Some(html)) => {
+                if let Some(bevy) = &mut html.bevy {
+                    bevy.play = Some(play);
+                }
+            }
+            (_, None) => {}
+        }
+    }
 }
 
 impl App {
@@ -26,14 +49,35 @@ impl App {
         let Some(mut interact) = html.interact.clone() else { return };
         let play = html.bevy.as_ref().and_then(|b| b.play.clone());
         let doc = self.session.doc.clone();
+        self.export_after(task, move |api| match play {
+            Some(mut play) => attach_play(&doc, &mut api.kernel, &interact, &mut play).map(|()| Made::Bevy(play)),
+            None => attach_physics(&doc, &mut api.kernel, &mut interact).map(|()| Made::Html(interact)),
+        });
+    }
+
+    /// 全部場景放進一份 HTML。
+    pub(super) fn export_all_scenes(&mut self, path: PathBuf, lang: ViewerLang, style: ViewerStyle, plan: ScenesPlan) {
+        let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Drawing123D").to_owned();
+        let task = WorkerTask::ExportAnim {
+            path,
+            meshes: Vec::new(),
+            nodes: Vec::new(),
+            animations: Vec::new(),
+            linear: 0.1,
+            html: None,
+        };
+        self.export_after(task, move |api| {
+            let scenes = html_scenes(&mut api.kernel, plan)?;
+            Ok(Made::Scenes(Box::new(scenes_opts(title, lang, style, scenes))))
+        });
+    }
+
+    /// 在背景做完 `make` 再送出匯出工作。
+    fn export_after(&mut self, task: WorkerTask, make: impl FnOnce(&mut automation::Api) -> Result<Made, ApiError> + Send + 'static) {
         let (tx, done) = std::sync::mpsc::channel();
         let job = move || {
             let mut api = automation::Api::new(automation::Paths::unrestricted());
-            let made = match play {
-                Some(mut play) => attach_play(&doc, &mut api.kernel, &interact, &mut play).map(|()| Made::Bevy(play)),
-                None => attach_physics(&doc, &mut api.kernel, &mut interact).map(|()| Made::Html(interact)),
-            };
-            let _ = tx.send(made.map_err(|e| e.message));
+            let _ = tx.send(make(&mut api).map_err(|e| e.message));
         };
         self.anim_output.pending_exports.push(PendingExport { task, done });
         #[cfg(not(target_arch = "wasm32"))]
@@ -55,12 +99,8 @@ impl App {
             };
             match made {
                 Ok(made) => {
-                    if let WorkerTask::ExportAnim { html: Some(html), .. } = &mut p.task {
-                        match (made, &mut html.bevy) {
-                            (Made::Html(interact), _) => html.interact = Some(interact),
-                            (Made::Bevy(play), Some(bevy)) => bevy.play = Some(play),
-                            (Made::Bevy(_), None) => {}
-                        }
+                    if let WorkerTask::ExportAnim { html, .. } = &mut p.task {
+                        made.put(html);
                     }
                     self.worker.submit(p.task);
                 }
