@@ -88,11 +88,19 @@ impl PlacesCtx<'_> {
     }
 
     fn change_entry(&mut self, id: &str, f: impl FnOnce(&mut Entry)) {
-        self.change(|p| p.entries.iter_mut().filter(|e| e.id == id).take(1).for_each(|e| f(e)));
+        self.change(|p| {
+            if let Some(e) = p.entries.iter_mut().find(|e| e.id == id) {
+                f(e);
+            }
+        });
     }
 
     fn change_zone(&mut self, id: &str, f: impl FnOnce(&mut Zone)) {
-        self.change(|p| p.zones.iter_mut().filter(|z| z.id == id).take(1).for_each(|z| f(z)));
+        self.change(|p| {
+            if let Some(z) = p.zones.iter_mut().find(|z| z.id == id) {
+                f(z);
+            }
+        });
     }
 
     pub(crate) fn window_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
