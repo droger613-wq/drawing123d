@@ -1078,7 +1078,7 @@ pub const OPS: &[OpDoc] = &[
     },
     OpDoc {
         name: "interact_logic_set",
-        summary: "取代整份互動積木（Blockly 的 JSON）。積木有問題也會寫入，用 info 的 interact_logic 查 issues。在桌面、網頁版試玩，或匯出的 HTML、Bevy 專案裡執行。",
+        summary: "取代整份互動程式（Blockly 積木的 JSON）。積木有問題也會寫入，用 info 的 interact_logic 查 issues。在桌面、網頁版試玩，或匯出的 HTML、Bevy 專案裡執行。",
         params: &[
             p("workspace", "object|string", true, "Blockly 工作區；積木接得長時改傳 JSON 文字，也收 Blockly 舊的 XML 文字。欄位 OBJ 填物件 id（組裝零件為 組裝id/零件id）、NODE 填節點 id、CLIP 填段落 id；{} 清空"),
         ],

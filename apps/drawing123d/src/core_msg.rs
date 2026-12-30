@@ -339,7 +339,7 @@ const EXACT: &[(&str, &str)] = &[
     ("時間必須為有限數值", "err.core_session.anim_time_bad"),
     // 互動節點
     ("節點沒有變更", "msg.core_session.interact_unchanged"),
-    ("積木沒有變更", "msg.core_session.logic_unchanged"),
+    ("互動程式沒有變更", "msg.core_session.logic_unchanged"),
     ("鏡頭沒有變更", "msg.core_session.camera_unchanged"),
     ("已更新鏡頭", "msg.core_session.camera_updated"),
     ("鏡頭的位置或視角不正確", "err.core_session.camera_view"),
@@ -347,7 +347,7 @@ const EXACT: &[(&str, &str)] = &[
     ("鏡頭名稱不可空白", "err.core_session.camera_name"),
     ("鏡頭的編號重複", "err.core_session.camera_duplicate"),
     ("找不到開場鏡頭", "err.core_session.camera_start"),
-    ("已更新互動積木", "msg.core_session.logic_updated"),
+    ("已更新互動程式", "msg.core_session.logic_updated"),
     ("積木接得太長或包太多層", "err.core_session.logic_deep"),
     ("積木資料的格式不正確", "err.core_session.logic_format"),
     ("已增加節點", "msg.core_session.interact_added"),
