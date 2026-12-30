@@ -22,6 +22,7 @@ members = [
   "crates/play",
   "crates/sound",
   "crates/voice",
+  "crates/movie",
   "apps/drawing123d-cli",
   "apps/ui-kit-gallery",
   "apps/drawing123d",
@@ -70,6 +71,12 @@ logic-run = { path = "crates/logic-run" }
 play = { path = "crates/play" }
 sound = { path = "crates/sound" }
 voice = { path = "crates/voice" }
+movie = { path = "crates/movie" }
+# 解說影片的 H.264 與 AAC：純 Rust，桌面與網頁共用；不開 asm，才沒有不安全的程式碼
+rusty_h264-encoder = { version = "1.0.0", default-features = false, features = ["std"] }
+rusty_h264-common = { version = "1.0.0", default-features = false, features = ["std"] }
+oxideav-aac = "0.2.1"
+oxideav-core = "0.3"
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
 automation = { path = "crates/automation" }

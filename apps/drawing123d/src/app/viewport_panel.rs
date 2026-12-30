@@ -62,7 +62,8 @@ impl App {
         ui: &mut egui::Ui,
     ) -> (Option<egui::Rect>, Option<(Vec3, f32)>) {
         let rect = ui.available_rect_before_wrap();
-        self.last_vp_aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
+        let shape = self.film_size().unwrap_or(rect.size());
+        self.last_vp_aspect = (shape.x / shape.y.max(1.0)).max(0.01);
         let nav = self.shots_nav().or(self.chrome.nav);
         let (events, gizmo_draw_info, base_center) = self.viewport_show(ui, rect, nav);
         if self.watching() {

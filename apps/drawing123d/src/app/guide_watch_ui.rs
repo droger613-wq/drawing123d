@@ -24,12 +24,17 @@ impl App {
 
     /// 從第一步開始觀看。
     pub(super) fn watch_start(&mut self) {
+        self.watch_from(0);
+    }
+
+    /// 從第 `index` 步開始；不能看時留下原因。
+    pub(super) fn watch_from(&mut self, index: usize) {
         self.shots.rig.run = None;
         if let Some(why) = self.guide_blocked() {
             return self.set_err(self.tr(why).to_owned());
         }
         self.guide_keep_text();
-        let Some(first) = self.session.doc.guide.steps.first().cloned() else { return };
+        let Some(first) = self.session.doc.guide.steps.get(index).cloned() else { return };
         self.interact_take_over();
         self.interact.open = false;
         self.places.open = false;
@@ -47,7 +52,7 @@ impl App {
     }
 
     /// 結束觀看，停在剛才看到的步驟。
-    fn watch_end(&mut self) {
+    pub(super) fn watch_end(&mut self) {
         self.guide.watch = None;
         self.shots.rig.run = None;
         let seen = self.guide.current.as_ref().and_then(|id| self.session.doc.guide.step(id));
@@ -55,14 +60,18 @@ impl App {
     }
 
     /// 目前這一步與它是第幾個。
-    fn watch_step(&self) -> Option<(usize, &GuideStep)> {
+    pub(super) fn watch_step(&self) -> Option<(usize, &GuideStep)> {
         let at = &self.guide.watch.as_ref()?.at;
         self.session.doc.guide.steps.iter().enumerate().find(|(_, s)| s.id == *at)
     }
 
     /// 這一步怎麼往下走。
-    fn watch_leave(&self) -> Option<Leave<'_>> {
+    pub(super) fn watch_leave(&self) -> Option<Leave<'_>> {
         let (index, step) = self.watch_step()?;
+        if self.guide.film.is_some() {
+            // 影片沒有人可以按，照順序播完
+            return Some(if self.film_after(index).is_some() { Leave::Auto } else { Leave::End });
+        }
         let marked = step.mark.is_some() && !self.session.doc.step_look(step).mark_lost;
         Some(self.session.doc.guide.leave(index, marked))
     }
@@ -72,7 +81,8 @@ impl App {
         if matches!(self.watch_leave(), None | Some(Leave::Choices(_) | Leave::End)) {
             return;
         }
-        let after = self.watch_step().and_then(|(i, _)| self.session.doc.guide.steps.get(i + 1));
+        let Some((index, _)) = self.watch_step() else { return };
+        let after = if self.guide.film.is_some() { self.film_after(index) } else { self.session.doc.guide.steps.get(index + 1) };
         if let Some(to) = after.map(|s| s.id.clone()) {
             self.watch_go(to);
         }
@@ -222,6 +232,9 @@ impl App {
 
     /// 說明、按鈕與換場景的黑幕。
     pub(super) fn watch_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
+        if self.guide.film.is_some() {
+            return; // 說明燒在影片裡，這裡只看得到進度
+        }
         self.watch_let_go(ctx);
         let (Some(watch), Some((index, step))) = (&self.guide.watch, self.watch_step()) else { return };
         if watch.dark > 0.0 {
@@ -281,6 +294,9 @@ impl App {
 
     /// 觀看時的按鍵；其他快速鍵都不作用。
     pub(super) fn watch_keys(&mut self, ctx: &egui::Context) -> bool {
+        if self.guide.film.is_some() || self.guide.film_dialog.is_some() {
+            return true; // 對話框自己收按鍵
+        }
         let Some(watch) = &self.guide.watch else { return false };
         let auto = WatchExit::Auto(!watch.auto);
         let keys = [(Key::ArrowRight, WatchExit::Next), (Key::ArrowLeft, WatchExit::Back), (Key::Space, auto), (Key::Escape, WatchExit::End)];

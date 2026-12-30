@@ -98,12 +98,41 @@ SOFTWARE.
 
 授權：MPL-2.0（全文：<https://mozilla.org/MPL/2.0/>），Copyright (c) 2019-2022 The Project Symphonia Developers。用於讀取 MP3、M4A、WAV、OGG 與 FLAC（crates.io 套件 `symphonia` 及其 `symphonia-*`），未修改。原始碼：<https://github.com/pdeljanov/Symphonia>。
 
+## rusty_h264 1.0.0、OxideAV AAC 0.2.1（解說匯出 MP4）
+
+畫面用 `rusty_h264-encoder`／`rusty_h264-common` 壓成 H.264，授權 BSD-2-Clause，Copyright (c) 2026, Mata Network，未修改。原始碼：<https://github.com/remade-with-rust/rusty_h264>。
+
+```text
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+聲音用 `oxideav-aac`／`oxideav-core` 壓成 AAC，授權 MIT（條文同上），Copyright (c) 2026 Karpelès Lab Inc.，未修改。原始碼：<https://github.com/OxideAV/oxideav-aac>。
+
 ## Rust 套件
 
 
 
 <!-- BEGIN RUST PACKAGES（由 tools/gen-notices.ps1 產生，請勿手改此區段） -->
-共 597 個外部 Rust 套件（依名稱排序）。
+共 603 個外部 Rust 套件（依名稱排序）。
 
 | 套件 | 版本 | 授權 |
 |---|---|---|
@@ -431,6 +460,8 @@ SOFTWARE.
 | ordered-stream | 0.2.0 | MIT OR Apache-2.0 |
 | os_pipe | 1.2.4 | MIT |
 | owned_ttf_parser | 0.25.1 | Apache-2.0 |
+| oxideav-aac | 0.2.1 | MIT |
+| oxideav-core | 0.3.0 | MIT |
 | parking | 2.2.1 | Apache-2.0 OR MIT |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
@@ -504,8 +535,11 @@ SOFTWARE.
 | rustls | 0.23.48 | Apache-2.0 OR ISC OR MIT |
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 |
 | rustls-webpki | 0.103.17 | ISC |
+| rusty_h264-common | 1.0.0 | BSD-2-Clause |
+| rusty_h264-encoder | 1.0.0 | BSD-2-Clause |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 |
 | ryu-js | 1.0.4 | Apache-2.0 OR BSL-1.0 |
+| safe_arch | 0.7.4 | Zlib OR Apache-2.0 OR MIT |
 | safe_arch | 1.2.0 | Zlib OR Apache-2.0 OR MIT |
 | same-file | 1.0.6 | Unlicense/MIT |
 | scoped-tls | 1.0.1 | MIT/Apache-2.0 |
@@ -639,6 +673,7 @@ SOFTWARE.
 | wgpu-hal | 30.0.2 | MIT OR Apache-2.0 |
 | wgpu-naga-bridge | 30.0.2 | MIT OR Apache-2.0 |
 | wgpu-types | 30.0.2 | MIT OR Apache-2.0 |
+| wide | 0.7.33 | Zlib OR Apache-2.0 OR MIT |
 | wide | 1.7.1 | Zlib OR Apache-2.0 OR MIT |
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.62.2 | MIT OR Apache-2.0 |

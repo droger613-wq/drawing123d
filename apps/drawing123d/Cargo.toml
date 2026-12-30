@@ -23,6 +23,7 @@ rfd = { workspace = true }
 nurbs = { workspace = true }
 session = { workspace = true }
 voice = { workspace = true }
+movie = { workspace = true }
 sound = { workspace = true }
 ui-kit = { workspace = true }
 viewport = { workspace = true }

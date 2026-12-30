@@ -5,6 +5,7 @@
 
 use super::camera_rig::clock;
 use super::guide_next::Typed;
+use super::guide_film::{Film, FilmDialog};
 use super::guide_voice::{GuideSound, VoiceAct};
 use super::guide_watch::Watch;
 use doc::{Doc, SceneView, StepLook};
@@ -43,12 +44,29 @@ pub(crate) struct GuideState {
     /// 正在觀看；這時面板收起來。
     pub(crate) watch: Option<Watch>,
     pub(crate) sound: GuideSound,
+    /// 匯出影片的對話框，以及正在做的影片。
+    pub(crate) film_dialog: Option<FilmDialog>,
+    pub(crate) film: Option<Film>,
+    /// 做影片時畫面的時間走得和平常不一樣，之後要接得上：畫面時間比真正的時間快幾秒。
+    pub(crate) clock_shift: f64,
 }
 
 impl Default for GuideState {
     fn default() -> Self {
         let lang = ViewerLang::ZhTw;
-        Self { open: false, current: None, lang, text: None, secs: None, lit: HashSet::new(), watch: None, sound: Default::default() }
+        Self {
+            open: false,
+            current: None,
+            lang,
+            text: None,
+            secs: None,
+            lit: HashSet::new(),
+            watch: None,
+            sound: Default::default(),
+            film_dialog: None,
+            film: None,
+            clock_shift: 0.0,
+        }
     }
 }
 
@@ -68,6 +86,7 @@ pub(crate) enum GuideExit {
     Watch,
     Voice(VoiceAct),
     ExportHtml,
+    ExportFilm,
 }
 
 pub(crate) struct GuideCtx<'a> {
@@ -156,7 +175,9 @@ impl GuideCtx<'_> {
             if steps.is_empty() {
                 return;
             }
-            for (key, on, exit) in [("watch", self.blocked.is_none(), GuideExit::Watch), ("export", true, GuideExit::ExportHtml)] {
+            let free = self.blocked.is_none();
+            let buttons = [("watch", free, GuideExit::Watch), ("export", true, GuideExit::ExportHtml), ("film", free, GuideExit::ExportFilm)];
+            for (key, on, exit) in buttons {
                 let tip = self.i18n.t(&format!("panel.guide.{key}_tip")).to_owned();
                 if self.button(ui, on, &format!("panel.guide.{key}")).on_hover_text(tip).clicked() {
                     self.exits.push(exit);

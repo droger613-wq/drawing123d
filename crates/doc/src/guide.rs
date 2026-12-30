@@ -5,7 +5,7 @@ use crate::scenes::SceneView;
 use crate::{Doc, SceneNode};
 use geom::anim::AnimTarget;
 use geom::anim::timing::clip_duration;
-use geom::guide::{Guide, GuideStep, Next, auto_secs};
+use geom::guide::{Guide, GuideStep, LEAD, Next, auto_secs};
 
 /// 一個步驟現在的狀況。
 #[derive(Clone, Debug, PartialEq)]
@@ -109,9 +109,26 @@ impl Doc {
 
     /// 全部步驟照順序播完要幾秒；只問去哪裡、沒有東西可看可聽的步驟不算。
     pub fn guide_secs(&self) -> f64 {
+        self.guide_shown().map(|(_, s)| self.step_look(s).secs).sum()
+    }
+
+    /// 照順序播完時會播的步驟與它是第幾個。
+    pub fn guide_shown(&self) -> impl Iterator<Item = (usize, &GuideStep)> {
         let moves = |s: &GuideStep| s.clip.is_some() || self.guide.voice_secs(s).is_some() || s.view.as_ref().is_some_and(|v| v.path.is_some());
-        let shown = self.guide.steps.iter().filter(|s| !matches!(s.next, Next::Choice(_)) || moves(s));
-        shown.map(|s| self.step_look(s).secs).sum()
+        let plays = move |s: &GuideStep| !self.step_look(s).scene_lost && (!matches!(s.next, Next::Choice(_)) || moves(s));
+        self.guide.steps.iter().enumerate().filter(move |(_, s)| plays(s))
+    }
+
+    /// 做成影片大約幾秒：步驟之間還有鏡頭移動或換場景。
+    pub fn guide_film_secs(&self) -> f64 {
+        let steps: Vec<&GuideStep> = self.guide_shown().map(|(_, s)| s).collect();
+        let between = |w: &[&GuideStep]| match (w[0].scene == w[1].scene, w[1].view.is_some()) {
+            (true, true) => LEAD,
+            (true, false) => 0.0,
+            // 淡出
+            (false, _) => 0.2,
+        };
+        self.guide_secs() + steps.windows(2).map(between).sum::<f64>()
     }
 }
 

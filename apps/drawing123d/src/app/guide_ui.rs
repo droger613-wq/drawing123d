@@ -7,24 +7,14 @@ use super::state::App;
 use crate::anim_export_ui::ExportFocus;
 use crate::interact::camera_panel::NARROW;
 use crate::interact::camera_rig::Run;
+use crate::interact::guide_caption::MarkLabel;
 use crate::interact::guide_panel::{GuideCtx, GuideExit};
-use eframe::egui::{self, Align2, Color32, FontId, pos2, vec2};
+use eframe::egui::{self, vec2};
 use geom::anim::timing::clip_duration;
 use geom::guide::{Guide, GuideStep, Next};
 use geom::interact::{CameraAt, CameraPath, CameraShot};
 use geom::viewer_html::ViewerLang;
 use session::Command;
-
-/// 標示的底色。
-const MARK: Color32 = Color32::from_rgb(217, 95, 2);
-
-/// 標示零件的名稱標籤。
-pub(super) struct MarkLabel {
-    pub(super) rect: egui::Rect,
-    /// 指著零件的那一點。
-    tip: egui::Pos2,
-    text: std::sync::Arc<egui::Galley>,
-}
 
 impl App {
     pub(crate) fn guide_toggle(&mut self) {
@@ -109,8 +99,8 @@ impl App {
         step.mark.clone().filter(|_| here)
     }
 
-    /// 標示的物件上方的名稱要畫在哪裡；看不到時是 `None`。
-    pub(super) fn guide_label(&mut self, ctx: &egui::Context, stage: egui::Rect) -> Option<MarkLabel> {
+    /// 標示的物件頂端在這麼大的畫面上的哪裡，以及它的名稱；看不到時是 `None`。
+    pub(super) fn guide_tip(&mut self, size: egui::Vec2) -> Option<(egui::Vec2, String)> {
         let mark = self.guide_mark()?;
         let scene = self.interact_scene();
         if !scene.nodes.contains_key(&mark) {
@@ -118,21 +108,20 @@ impl App {
         }
         let (lo, hi) = self.interact_bounds(&scene, &mark);
         let top = ((lo + hi) * 0.5).with_z(hi.z);
-        let at = top.is_finite().then(|| self.camera.world_to_screen(top, stage.width(), stage.height())).flatten();
+        let at = top.is_finite().then(|| self.camera.world_to_screen(top, size.x, size.y)).flatten();
         let [x, y] = at?;
-        let painter = ctx.layer_painter(egui::LayerId::background());
-        let text = painter.layout_no_wrap(crate::interact::target_name(&scene, &mark), FontId::proportional(14.0), Color32::WHITE);
-        let tip = stage.min + vec2(x, y);
-        let rect = Align2::CENTER_BOTTOM.anchor_size(tip - vec2(0.0, 14.0), text.size() + vec2(16.0, 8.0));
-        Some(MarkLabel { rect, tip, text })
+        Some((vec2(x, y), crate::interact::target_name(&scene, &mark)))
+    }
+
+    pub(super) fn guide_label(&mut self, ctx: &egui::Context, stage: egui::Rect) -> Option<MarkLabel> {
+        let (tip, name) = self.guide_tip(stage.size())?;
+        Some(MarkLabel::new(&ctx.layer_painter(egui::LayerId::background()), stage.min + tip, name))
     }
 
     pub(super) fn guide_label_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
-        let Some(MarkLabel { rect, tip, text }) = self.guide_label(ctx, stage) else { return };
-        let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(stage);
-        painter.line_segment([rect.center_bottom(), tip], egui::Stroke::new(2.0, MARK));
-        painter.rect_filled(rect, 6.0, MARK);
-        painter.galley(pos2(rect.left() + 8.0, rect.top() + 4.0), text, Color32::WHITE);
+        if let Some(label) = self.guide_label(ctx, stage) {
+            label.paint(&ctx.layer_painter(egui::LayerId::background()).with_clip_rect(stage));
+        }
     }
 
     // ---------- 面板 ----------
@@ -198,6 +187,7 @@ impl App {
             GuideExit::Home => self.anim.home(),
             GuideExit::Voice(act) => self.guide_voice(ctx, act),
             GuideExit::Watch => self.watch_start(),
+            GuideExit::ExportFilm => self.film_open(),
             GuideExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Guide),
         }
     }

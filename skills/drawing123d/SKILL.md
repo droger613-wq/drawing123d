@@ -305,6 +305,8 @@ parts library, hole specs and custom materials are shared.
   play the steps. `export --out a.html` includes them and opens with the first
   one; `--include guide` exports only the steps with the scenes, clips and
   recorded moves they use, and `guide_steps` in the result is how many went in.
+  The guide's MP4 video (captions, narration, music) is made in the app only:
+  Guide → Export MP4….
   Bevy projects do not include them.
 
 ## Interaction nodes
