@@ -10,10 +10,17 @@ use geom::interact::CameraShot;
 
 type Bench = Harness<'static, App>;
 
+/// 新出現的說明與按鈕第一幀只量大小，要再幾幀才看得到。
+fn settle(h: &mut Bench) {
+    for _ in 0..4 {
+        h.step();
+    }
+}
+
 fn until(h: &mut Bench, what: &str, ok: impl Fn(&App) -> bool) {
     for _ in 0..2000 {
         if ok(h.state()) {
-            return;
+            return settle(h);
         }
         h.step();
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -23,8 +30,7 @@ fn until(h: &mut Bench, what: &str, ok: impl Fn(&App) -> bool) {
 
 fn press(h: &mut Bench, label: &str) {
     h.get_by_label(label).click();
-    h.step();
-    h.step();
+    settle(h);
 }
 
 fn active(h: &Bench) -> String {
@@ -92,8 +98,7 @@ fn watching_shows_only_the_model_and_walks_through_the_steps() {
     until(&mut h, "回到第二步", arrived(200.0));
     assert_eq!(active(&h), first);
     h.key_press(Key::Escape);
-    h.step();
-    h.step();
+    settle(&mut h);
     let app = h.state();
     assert!(!app.watching() && app.guide.open && app.guide.current.as_deref() == Some("b"), "停在剛看的步驟");
     assert!(h.query_by_label("＋ 新步驟").is_some());
