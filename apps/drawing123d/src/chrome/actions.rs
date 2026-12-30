@@ -101,6 +101,8 @@ pub(crate) enum Act {
     InteractScenes,
     /// 互動：開關「出入口」面板
     InteractPlaces,
+    /// 互動：開關解說步驟的表格
+    InteractGuide,
     /// 以下是建築CAD模式的入口。選取：結束進行中的工具，回到一般點選
     SelectTool,
     /// 只移動／只旋轉的把手（`ToggleGizmo` 是兩者合併）
@@ -149,6 +151,7 @@ impl Act {
                 | Act::ObjectTree
                 | Act::InteractScenes
                 | Act::InteractPlaces
+                | Act::InteractGuide
                 | Act::Animation
                 | Act::Help
                 | Act::SelectTool
@@ -176,6 +179,7 @@ impl Act {
                 | Act::InteractCamera
                 | Act::InteractScenes
                 | Act::InteractPlaces
+                | Act::InteractGuide
                 | Act::Help
                 | Act::Undo
                 | Act::Redo
@@ -581,6 +585,7 @@ impl App {
             Act::InteractCamera => self.shots_toggle(),
             Act::InteractScenes => self.scenes_toggle(),
             Act::InteractPlaces => self.places_toggle(),
+            Act::InteractGuide => self.guide_toggle(),
             Act::Export3mf => self.export_3mf(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,

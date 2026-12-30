@@ -104,6 +104,7 @@ impl App {
                     interact_camera: self.shots.open,
                     interact_scenes,
                     interact_places: self.places.open,
+                    interact_guide: self.guide.open,
                     anim_locked,
                     display_mode: self.view.display_mode,
                     render_exposure: self.view.render_exposure,

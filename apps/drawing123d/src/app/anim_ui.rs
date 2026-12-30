@@ -353,6 +353,7 @@ impl App {
         self.anim.set_clock(self.anim.t);
         self.anim.playing = true;
         self.anim.previewing = true;
+        self.anim.solo = false;
     }
 
     /// 依排隊順序執行控制器出口：錄製交易（收工具／快照／還原）、

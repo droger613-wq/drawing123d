@@ -83,6 +83,7 @@ impl App {
             }
             PlacesExit::ToggleMap => self.places.map_open = !self.places.map_open,
             PlacesExit::ShowBlock(id) => {
+                self.guide_close();
                 self.blocks.open = true;
                 self.blocks.show(id);
             }

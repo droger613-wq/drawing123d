@@ -208,6 +208,9 @@ pub struct DocData {
     /// 正在編輯的場景裡，和其他場景共用模型的物件（物件 id → 共用編號）。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub links: BTreeMap<String, String>,
+    /// 解說步驟，跨場景。舊檔沒有此欄位時為空；空時不寫入。含此資料升版 18。
+    #[serde(default, skip_serializing_if = "geom::guide::Guide::is_empty")]
+    pub guide: geom::guide::Guide,
     /// 場景清單與沒在編輯的場景。檔案裡放在 `ProjectFile::scenes`，復原紀錄另外共用一份。
     #[serde(skip)]
     pub scenes: SceneSet,
@@ -245,6 +248,7 @@ impl Doc {
             physics: self.physics.clone(),
             interact: self.interact.clone(),
             links: self.links.clone(),
+            guide: self.guide.clone(),
             scenes: self.scenes.clone(),
         }
     }
@@ -281,9 +285,11 @@ impl Doc {
         self.anim_clips = data.anim_clips;
         self.physics = data.physics;
         self.interact = data.interact;
+        self.guide = data.guide;
         self.scenes = data.scenes.repaired();
         self.links = data.links;
         self.reserve_scene_ids();
+        self.guide.steps.iter().for_each(|s| reserve_id(&s.id));
         reserve_content(&self.nodes, &self.annotations, &self.anim_clips, &self.interact);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
@@ -444,6 +450,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
+        // 版本 18 才認得解說步驟：舊版讀到會忽略、存回就遺失。
         // 版本 17 才認得多個場景與入口、觸發區：0.51.2 讀到只剩正在編輯的場景、存回就遺失其他的。
         // 版本 16 才認得錄下的鏡頭移動與傾斜：0.50.2 讀到會忽略、存回就遺失。
         // 版本 15 才認得鏡頭：0.45.0 讀到會忽略、存回就遺失。
@@ -460,7 +467,9 @@ impl Doc {
                 .any(|a| matches!(a.kind, geom::anim::ActionKind::Sampled { .. }))
         });
         let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
-        let version = if scenes.is_some() || !self.interact.places.is_empty() {
+        let version = if !self.guide.is_empty() {
+            18
+        } else if scenes.is_some() || !self.interact.places.is_empty() {
             17
         } else if self.interact.camera.has_motion() {
             16
@@ -516,7 +525,7 @@ impl Doc {
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 17 {
+        if p.version > 18 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
@@ -525,6 +534,7 @@ impl Doc {
             return Err(format!("這個專案檔的單位是 {}，不是 mm，無法開啟", p.units));
         }
         check_interact(&p.doc.interact)?;
+        p.doc.guide.validate()?;
         if let Some(scenes) = p.scenes {
             scenes.check()?;
             p.doc.scenes = scenes;

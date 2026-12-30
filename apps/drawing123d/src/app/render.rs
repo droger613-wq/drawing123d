@@ -190,7 +190,7 @@ impl App {
         let selected = selected && !playing;
         let hovered = self.erase_marks_top(flat.top_id)
             || !selected && self.hovered_top_id.as_deref() == Some(flat.top_id)
-            || !selected && !playing && self.blocks.marks.contains(flat.top_id);
+            || !selected && !playing && (self.blocks.marks.contains(flat.top_id) || self.guide.lit.contains(flat.id));
         let preview_key = self
             .mesh_preview_key(flat.id)
             .or_else(|| self.nurbs_edit_preview_key(flat.id));

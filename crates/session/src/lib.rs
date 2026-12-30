@@ -202,6 +202,7 @@ impl Session {
                     | Command::ApplyInteractPose { .. }
                     | Command::SetInteractCamera { .. }
                     | Command::SetInteractPlaces { .. }
+                    | Command::SetGuide { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -246,6 +247,7 @@ impl Session {
                     | Command::ApplyInteractPose { .. }
                     | Command::SetInteractCamera { .. }
                     | Command::SetInteractPlaces { .. }
+                    | Command::SetGuide { .. }
                     | Command::AddPartToLibrary { .. }
                     | Command::AddSolidToLibrary { .. }
                     | Command::RenamePart { .. }
@@ -399,6 +401,7 @@ fn is_interact_command(cmd: &Command) -> bool {
         Command::SetInteractLogic { .. } |
         Command::SetInteractCamera { .. } |
         Command::SetInteractPlaces { .. } |
+        Command::SetGuide { .. } |
         Command::ApplyInteractPose { .. }
     )
 }

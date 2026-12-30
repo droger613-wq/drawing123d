@@ -105,7 +105,7 @@ impl App {
             self.shots_begin(blocks);
         }
         // 傾斜只在編排與播放鏡頭時用
-        if !self.shots.open && self.shots.playing.is_none() {
+        if !self.shots.open && !self.guide.open && self.shots.playing.is_none() {
             self.camera.roll = 0.0;
         }
         if self.shots.preview.is_some() && self.shots.playing.is_some() {
@@ -195,12 +195,11 @@ impl App {
 
     /// 視角跟著畫面比例走，轉了螢幕方向也看得到同樣的範圍。
     fn shots_fov(&mut self) {
-        self.camera.flat = self.shots.playing.as_ref().map_or(self.shots.open && self.shots.flat, |p| p.director.flat);
+        self.camera.flat = self.shots.playing.as_ref().map_or((self.shots.open || self.guide.open) && self.shots.flat, |p| p.director.flat);
         let fov = if let Some(p) = &self.shots.playing {
             p.director.fov
         } else if let Some(id) = &self.shots.viewing {
-            let shot = self.session.doc.interact.camera.shot(id).filter(|_| self.shots.open);
-            let fov = shot.map(|s| s.fov);
+            let fov = self.shot_of(id).map(|s| s.fov);
             if fov.is_none() {
                 self.shots.viewing = None;
                 self.camera.fov_deg = Camera::default().fov_deg;
@@ -295,7 +294,8 @@ impl App {
         if self.shots.preview.is_some() {
             return self.shots_banner_ui(ctx, stage);
         }
-        if !self.shots.open {
+        // 解說的步驟在錄或播時，面板沒開也要有按鈕
+        if !self.shots.open && !self.guide_running() {
             return;
         }
         self.rig_pad_ui(ctx, stage);
@@ -398,7 +398,7 @@ impl App {
 
     /// 面板開著時標出任何螢幕都看得到的範圍：畫面正中央的正方形。
     pub(super) fn shots_guide(&self, ui: &egui::Ui, rect: egui::Rect) {
-        if !self.shots.open || self.shots.preview.is_some() || self.interact.busy() {
+        if !self.shots.open && !self.guide_running() || self.shots.preview.is_some() || self.interact.busy() {
             return;
         }
         let square = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(rect.width().min(rect.height())));

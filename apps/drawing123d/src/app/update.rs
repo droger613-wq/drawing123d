@@ -101,6 +101,7 @@ impl eframe::App for App {
         self.rig_tick(&ctx);
         self.shots_show();
         self.blocks_marks();
+        self.guide_tick();
         self.validate_picked_hole();
         self.validate_hole_state();
         self.validate_shared_hole_state();
@@ -168,6 +169,7 @@ impl eframe::App for App {
         // 動畫工具列在時間軸之後加入，才會疊在時間軸正上方
         self.anim_bar_ui(ui);
         self.blocks_panel_ui(ui);
+        self.guide_panel_ui(ui);
         // 左右停靠面板要在 CentralPanel 之前加入，視口才會讓出位置
         if arch {
             self.arch_toolbar_ui(ui);
@@ -198,6 +200,7 @@ impl eframe::App for App {
             self.play_overlay_ui(&ctx, stage);
             self.travel_curtain_ui(&ctx, stage);
             self.analysis_windows_ui(&ctx);
+            self.guide_label_ui(&ctx, stage);
             self.anim_path_overlay_ui(&ctx, stage);
             self.overlays_ui(&ctx, stage);
             self.profile_hint_ui(&ctx);

@@ -336,6 +336,8 @@ pub(crate) struct App {
     /// 場景分頁列（見 app/scenes_ui.rs）。
     pub(super) scenes: super::scenes_ui::ScenesState,
     pub(crate) places: crate::interact::places_panel::PlacesState,
+    /// 解說步驟的表格（見 app/guide_ui.rs）。
+    pub(crate) guide: crate::interact::guide_panel::GuideState,
     /// 自動更新（0.33.8，見 update.rs）。
     pub(super) update: update::UpdateState,
 }
@@ -414,6 +416,7 @@ impl App {
             blocks: Default::default(),
             scenes: Default::default(),
             places: Default::default(),
+            guide: Default::default(),
             update: update::UpdateState::default(),
         }
     }

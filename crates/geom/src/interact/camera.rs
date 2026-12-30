@@ -46,6 +46,16 @@ impl CameraShot {
         CameraPose { pos: self.pos, target: self.target, fov: self.fov, flat: self.flat, roll: self.roll }
     }
 
+    /// 位置、視角與錄下的移動合不合理。
+    pub fn check_view(&self) -> Result<(), String> {
+        let apart = (0..3).map(|i| (self.pos[i] - self.target[i]).powi(2)).sum::<f64>().sqrt();
+        let finite = self.pos.iter().chain(&self.target).all(|v| v.is_finite());
+        if !finite || apart < NEAREST || !FOV_RANGE.contains(&self.fov) || !self.roll.is_finite() {
+            return Err("鏡頭的位置或視角不正確".into());
+        }
+        self.path.as_ref().map_or(Ok(()), CameraPath::validate)
+    }
+
     /// 檢視器用的位置與視角（公尺、Y 朝上）。`play` 是要不要帶上錄下的移動；
     /// 只移到這個鏡頭時不用，檔案才不會變大。
     pub fn viewer(&self, play: bool) -> Value {
@@ -115,14 +125,7 @@ impl CameraSetup {
     pub fn validate(&self) -> Result<(), String> {
         let mut ids = HashSet::new();
         for s in &self.shots {
-            let apart = (0..3).map(|i| (s.pos[i] - s.target[i]).powi(2)).sum::<f64>().sqrt();
-            let finite = s.pos.iter().chain(&s.target).all(|v| v.is_finite());
-            if !finite || apart < NEAREST || !FOV_RANGE.contains(&s.fov) || !s.roll.is_finite() {
-                return Err("鏡頭的位置或視角不正確".into());
-            }
-            if let Some(path) = &s.path {
-                path.validate()?;
-            }
+            s.check_view()?;
             if s.name.trim().is_empty() {
                 return Err("鏡頭名稱不可空白".into());
             }
