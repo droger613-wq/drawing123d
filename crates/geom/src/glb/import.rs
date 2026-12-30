@@ -1,5 +1,6 @@
 //! GLB 匯入（0.29.0 步驟 5）。
 
+use super::figure::{Figure, Spot};
 use super::*;
 
 /// GLB 匯入的一個物件：已烘世界座標（mm、Z-up）的網格幾何＋名稱＋
@@ -10,10 +11,12 @@ pub struct GlbImportItem {
     pub geom: Geom,
     pub color: String,
     pub material: Option<usize>,
+    /// 怎麼跟著 [`GlbImport::rig`] 動。
+    pub skin: Option<crate::figure::Skin>,
 }
 
 /// GLB 解析結果：物件、自訂材質定義、保留貼圖與提示（不支援的
-/// skin/animation/morph/擴充等）。材質/貼圖 id 是暫時值（`cm_glb…` /
+/// morph／擴充等）。材質/貼圖 id 是暫時值（`cm_glb…` /
 /// `tex_glb…`），寫入文件時由 session 換成不衝突的新 id 並重映射引用。
 #[derive(Clone, Debug, Default)]
 pub struct GlbImport {
@@ -21,6 +24,8 @@ pub struct GlbImport {
     pub materials: Vec<CustomMaterial>,
     pub textures: Vec<StoredTexture>,
     pub warnings: Vec<String>,
+    /// 骨架與動作；有的話整份是一個人物。
+    pub rig: Option<crate::figure::Rig>,
     /// 來源格式名（匯入訊息用）；空字串代表 GLB。SKP 匯入填 "SKP"。
     pub source_format: &'static str,
 }
@@ -297,6 +302,7 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
         bin,
         image_data: extract_image_data(&root, bin),
         fallback_name,
+        figure: None,
         out: GlbImport::default(),
         mat_map: HashMap::new(),
         tex_map: HashMap::new(),
@@ -306,6 +312,7 @@ pub fn parse_glb(bytes: &[u8], fallback_name: &str) -> Result<GlbImport, String>
     if parser.out.items.is_empty() {
         return Err("GLB 裡沒有可匯入的三角形網格".into());
     }
+    parser.out.rig = parser.figure.map(|f| f.rig);
     Ok(parser.out)
 }
 
@@ -350,16 +357,8 @@ pub(super) fn parse_glb_chunks(bytes: &[u8]) -> Result<(Value, &[u8]), String> {
     Ok((root, bin))
 }
 
-/// 不支援內容（動畫／骨骼／擴充）的提示，匯入前先講清楚。
+/// 不支援內容（擴充）的提示，匯入前先講清楚。
 pub(super) fn glb_warnings(root: &Value, out: &mut GlbImport) {
-    if !get_arr(root, "animations").is_empty() {
-        out.warnings
-            .push("GLB 含動畫，已忽略（只匯入靜態幾何）".into());
-    }
-    if !get_arr(root, "skins").is_empty() {
-        out.warnings
-            .push("GLB 含骨骼（skin），已忽略（只匯入靜態幾何）".into());
-    }
     for ext in get_arr(root, "extensionsUsed") {
         if let Some(name) = ext.as_str() {
             if name != "KHR_materials_clearcoat" && name != "KHR_texture_transform" {
@@ -406,6 +405,7 @@ pub(super) struct GlbParser<'a> {
     pub(super) bin: &'a [u8],
     pub(super) image_data: HashMap<usize, (String, String, Option<String>)>,
     pub(super) fallback_name: &'a str,
+    pub(super) figure: Option<Figure>,
     pub(super) out: GlbImport,
     pub(super) mat_map: HashMap<usize, usize>,
     pub(super) tex_map: HashMap<usize, Option<String>>,
@@ -569,7 +569,7 @@ impl<'a> GlbParser<'a> {
         prim: &'a Value,
         pi: usize,
         prim_count: usize,
-        world: &[f64; 16],
+        spot: &Spot,
     ) -> Result<(), String> {
         if prim.get("targets").is_some() {
             self.out.warnings.push("GLB 含 morph targets，已忽略變形".into());
@@ -590,7 +590,12 @@ impl<'a> GlbParser<'a> {
         let Some(mut indices) = self.primitive_indices(prim, mode, nv)? else {
             return Ok(());
         };
-        let positions = bake_positions(&positions_m, world, &mut indices);
+        let worn = match &self.figure {
+            Some(f) => f.skin((self.root, self.bin), node, &attrs, spot, nv)?,
+            None => None,
+        };
+        let place = worn.as_ref().map_or(&spot.world, |w| &w.place);
+        let positions = bake_positions(&positions_m, place, &mut indices);
         let uv = get_usize(&attrs, "TEXCOORD_0")
             .or_else(|| get_usize(&attrs, "TEXCOORD_1"))
             .and_then(|acc| read_accessor_f32(self.root, self.bin, acc, 2).ok())
@@ -621,6 +626,7 @@ impl<'a> GlbParser<'a> {
         let hash = crate::hash_text(&data);
         self.out.items.push(GlbImportItem {
             name: name.clone(),
+            skin: worn.map(|w| w.skin(&hash)),
             geom: Geom::Mesh {
                 data,
                 hash,
@@ -649,14 +655,15 @@ impl<'a> GlbParser<'a> {
                     .collect()
             })
             .unwrap_or_else(|| (0..nodes.len()).collect());
-        let identity = [
-            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-        ];
-        // (node index, 父矩陣, 路徑防循環)
-        let mut stack: Vec<(usize, [f64; 16], Vec<usize>)> = roots
+        match Figure::read(self.root, self.bin, &roots, self.fallback_name) {
+            Ok(figure) => self.figure = figure,
+            Err(e) => self.out.warnings.push(format!("骨架與動作讀不進來，只匯入靜態形狀：{e}")),
+        }
+        // (node index, 上一層, 路徑防循環)
+        let mut stack: Vec<(usize, Spot, Vec<usize>)> = roots
             .iter()
             .rev()
-            .map(|&i| (i, identity, Vec::new()))
+            .map(|&i| (i, Spot::root(), Vec::new()))
             .collect();
         while let Some((node_idx, parent, path)) = stack.pop() {
             if path.contains(&node_idx) || path.len() > 64 {
@@ -666,15 +673,12 @@ impl<'a> GlbParser<'a> {
             let Some(node) = nodes.get(node_idx) else {
                 continue;
             };
-            let world = mat_mul(&parent, &node_matrix(node));
-            if node.get("skin").is_some() || node.get("weights").is_some() {
-                // skin/morph 已在上方提示，幾何照靜態匯入
-            }
+            let spot = parent.below(self.figure.as_ref(), node_idx, node);
             if let Some(mesh_idx) = get_usize(node, "mesh") {
                 if let Some(mesh) = get_arr(self.root, "meshes").get(mesh_idx) {
                     let prims = get_arr(mesh, "primitives");
                     for (pi, prim) in prims.iter().enumerate() {
-                        self.import_primitive(node, mesh, prim, pi, prims.len(), &world)?;
+                        self.import_primitive(node, mesh, prim, pi, prims.len(), &spot)?;
                     }
                 }
             }
@@ -683,7 +687,7 @@ impl<'a> GlbParser<'a> {
             if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
                 for child in children.iter().rev() {
                     if let Some(ci) = child.as_u64() {
-                        stack.push((ci as usize, world, child_path.clone()));
+                        stack.push((ci as usize, spot, child_path.clone()));
                     }
                 }
             }

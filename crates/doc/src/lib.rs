@@ -9,6 +9,7 @@ pub mod annot;
 pub mod pattern;
 
 mod edit;
+mod figure;
 mod flatten;
 mod hole_ops;
 mod holes;
@@ -26,6 +27,7 @@ mod thread;
 mod world_axes;
 
 pub use flatten::{EXPLODE_PERCENT_MAX, ExplodeOverride};
+pub use figure::Figure;
 pub use guide::StepLook;
 pub use holes::{HoleCountersink, HoleDepth, HoleFeature, HoleTarget,
                 SharedHole, SharedHoleFeature, SharedHoleTarget};
@@ -182,6 +184,8 @@ pub struct Doc {
     pub interact: geom::interact::InteractSetup,
     /// 解說步驟，跨場景（見 guide.rs）。
     pub guide: geom::guide::Guide,
+    /// 人物的骨架與動作，跨場景（見 figure.rs）。
+    pub rigs: Vec<std::sync::Arc<geom::figure::Rig>>,
     /// 場景清單與沒在編輯的場景（見 scenes.rs）；`guide` 以上欄位是正在編輯的場景。
     pub(crate) scenes: SceneSet,
     /// 正在編輯的場景裡共用模型的物件，見 scenes/links.rs。

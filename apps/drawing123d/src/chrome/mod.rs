@@ -116,6 +116,7 @@ pub(crate) struct ChromeCore<'a> {
     pub(crate) interact_scenes: bool,
     pub(crate) interact_places: bool,
     pub(crate) interact_guide: bool,
+    pub(crate) interact_figures: bool,
     /// 動畫模式鎖住建模：不能用的工具灰顯。
     pub(crate) anim_locked: bool,
     pub(crate) display_mode: DisplayMode,

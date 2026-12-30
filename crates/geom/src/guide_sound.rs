@@ -32,7 +32,7 @@ impl SoundClip {
     }
 }
 
-mod shared {
+pub(crate) mod shared {
     use serde::{Deserialize, Deserializer, Serializer};
     use std::sync::Arc;
 

@@ -62,6 +62,7 @@ fn chrome_keys_resolve_in_both_languages() {
         "tool.interact_scenes.tip",
         "tool.interact_places.tip",
         "tool.interact_guide.tip",
+        "tool.interact_figures.tip",
         "panel.interact.place_hint",
         "msg.interact.not_movable",
         "err.interact.tool_busy",

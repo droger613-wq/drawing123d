@@ -26,14 +26,15 @@ impl App {
         self.places.open = !self.places.open;
         self.places.drag = None;
         if self.places.open {
-            // 三個面板在同一個位置，只留一個
+            // 幾個面板在同一個位置，只留一個
             self.interact.open = false;
+            self.figures.open = false;
             self.shots_close();
             self.interact_take_over();
         }
     }
 
-    fn places_blocked(&self) -> Option<&'static str> {
+    pub(super) fn places_blocked(&self) -> Option<&'static str> {
         let playing = self.interact.play().is_some() || self.blocks.preparing();
         self.interact_blocked().or(playing.then_some("err.interact.playing"))
     }

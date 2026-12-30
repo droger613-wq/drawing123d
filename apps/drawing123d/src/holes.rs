@@ -752,6 +752,7 @@ mod tests {
             hidden: false,
             holes,
             shared_holes: Vec::new(),
+            skin: None,
         })
     }
 
@@ -794,6 +795,7 @@ mod tests {
                 t: Transform { p: [0.0, 20.0, 0.0], ..Default::default() },
                 children: vec![solid("s_2", 0.0, vec![hole("hole_2", "spec_1", None)])],
                 hidden: false,
+                rig: None,
             }),
             // Instance 節點（盲孔覆寫 4）
             SceneNode::Instance(InstanceNode {

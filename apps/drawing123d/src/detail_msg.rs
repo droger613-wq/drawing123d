@@ -75,8 +75,6 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("GLB chunk 長度超出檔案", "err.detail.glb_chunk_goes_past_end_file"),
     ("GLB 缺少 JSON chunk", "err.detail.glb_has_no_json_chunk"),
     ("不支援外部 buffer 的 glTF（只收 .glb）", "err.detail.gltf_files_with_external_buffers_not"),
-    ("GLB 含動畫，已忽略（只匯入靜態幾何）", "err.detail.animations_in_glb_were_ignored_only"),
-    ("GLB 含骨骼（skin），已忽略（只匯入靜態幾何）", "err.detail.skeleton_in_glb_was_ignored_only"),
     ("GLB 含 morph targets，已忽略變形", "err.detail.morph_targets_in_glb_were_ignored"),
     ("GLB 節點階層有循環，已略過該分支", "err.detail.glb_node_tree_has_loop_that"),
     ("不是 Drawing123D 材質庫檔案", "err.detail.this_not_drawing123d_material_library"),

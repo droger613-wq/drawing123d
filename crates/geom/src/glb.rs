@@ -18,6 +18,7 @@ use crate::{AlphaMode, CustomMaterial, ExportItem, Geom, MaterialSpec, StoredTex
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
+mod figure;
 mod import;
 use import::*;
 pub use import::{GlbImportItem, GlbImport, parse_glb};

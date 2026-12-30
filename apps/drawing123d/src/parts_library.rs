@@ -739,6 +739,7 @@ mod tests {
                 t: at([10.0, 0.0, 0.0]),
                 children: vec![instance_node("i1", "p1", [1.0, 2.0, 3.0])],
                 hidden: false,
+                rig: None,
             }),
             SceneNode::Assembly(AssemblyNode {
                 id: "a1".into(),

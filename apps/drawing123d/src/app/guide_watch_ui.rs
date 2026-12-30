@@ -38,6 +38,7 @@ impl App {
         self.interact_take_over();
         self.interact.open = false;
         self.places.open = false;
+        self.figures.open = false;
         self.shots_close();
         self.session.selection.clear();
         let was = self.guide.watch.take();

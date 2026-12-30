@@ -345,6 +345,7 @@ pub(crate) fn ends_preview(cmd: &Command) -> bool {
             | Command::SetInteractCamera { .. }
             | Command::SetInteractPlaces { .. }
             | Command::SetGuide { .. }
+            | Command::SetRig { .. }
             | Command::Copy { .. }
     )
 }

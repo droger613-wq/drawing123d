@@ -6,6 +6,7 @@
 //! 各 arm 自行負責，單筆 Undo 交易邊界就在 arm 內，不要抽共用前置。
 pub(crate) mod assembly;
 pub(crate) mod feature;
+pub(crate) mod figure;
 pub(crate) mod helpers;
 pub(crate) mod holes;
 pub(crate) mod interact;

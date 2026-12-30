@@ -2,6 +2,14 @@
 
 /// 整句固定的訊息：(中文原文, 翻譯 key)。
 pub(crate) const EXACT: &[(&str, &str)] = &[
+    ("人物沒有變更", "msg.core_session.figure_unchanged"),
+    ("已更新人物的骨架與動作", "msg.core_session.figure_updated"),
+    ("人物的骨架資料不正確", "err.core_session.figure_bones"),
+    ("人物的動作資料不正確", "err.core_session.figure_motions"),
+    ("人物要有至少一個物件", "err.core_session.figure_empty"),
+    ("找不到這個人物的骨架", "err.core_session.figure_missing"),
+    ("GLB 的骨頭編號超出範圍", "err.core_session.figure_joint"),
+    ("GLB 的骨頭比重和頂點數量不符", "err.core_session.figure_weights"),
     ("解說步驟沒有變更", "msg.core_session.guide_unchanged"),
     ("已更新解說步驟", "msg.core_session.guide_updated"),
     ("解說步驟的編號不正確", "err.core_session.guide_id"),
@@ -41,6 +49,9 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
 
 /// 帶變數的訊息：(固定片段, 翻譯 key)。
 pub(crate) const PATTERNS: &[(&[&str], &str)] = &[
+    (&["已匯入人物「", "」（", " 個物件、", " 根骨頭、", " 個動作）"], "msg.core_session.figure_imported"),
+    (&["骨架與動作讀不進來，只匯入靜態形狀：", ""], "err.core_session.figure_unread"),
+    (&["人物的骨頭超過 ", " 根，無法匯入"], "err.core_session.figure_too_many"),
     (&["已放進場景「", "」"], "msg.core_session.scene_placed"),
     (&["物件已經在場景「", "」裡"], "msg.core_session.scene_already_in"),
     (&["已從場景「", "」移出"], "msg.core_session.scene_removed_from"),

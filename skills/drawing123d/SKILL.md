@@ -309,6 +309,17 @@ parts library, hole specs and custom materials are shared.
   Guide → Export MP4….
   Bevy projects do not include them.
 
+## Characters
+
+`import` of a GLB with a skeleton or animations makes one group that keeps its
+bones and motions. `info` lists them under `figures` (current scene): `id` (the
+group), `name`, `rig` (characters with the same `rig` share bones and motions),
+`bones` (`name`, `parent` index) and `motions` (`id`, `name`, `secs`).
+`figure_motions_set` (`id`, `motions`: `[{"id": …, "name": …}]`) keeps only the
+listed motions, in that order, and can rename them; dropping unused ones makes
+the file smaller. Ungrouping a character lets go of its bones. Snapshots and
+exports show the still pose; motions are not played or exported yet.
+
 ## Interaction nodes
 
 A node says how one object may move when someone drags it in the preview.

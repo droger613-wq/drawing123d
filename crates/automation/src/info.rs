@@ -50,6 +50,7 @@ pub fn info_json(doc: &Doc, file: &str) -> Value {
         "interact_logic": crate::ops::logic::logic_json(doc),
         "interact_camera": crate::ops::camera::camera_json(doc),
         "guide": crate::ops::guide::guide_json(doc),
+        "figures": crate::ops::figure::figures_json(doc),
         "interact_places": crate::ops::places::places_json(doc),
     })
 }
@@ -503,8 +504,10 @@ mod tests {
                 hidden: false,
                 holes: Vec::new(),
                 shared_holes: Vec::new(),
+                skin: None,
             })],
             hidden: false,
+            rig: None,
         })];
         project::save(&session, &dir.join("tree.d123")).unwrap();
 

@@ -153,6 +153,9 @@ impl ChromeCtx<'_> {
                 tool("guide", "tool.interact_guide.label", "tool.interact_guide.tip", Act::InteractGuide)
                     .active(c.interact_guide)
                     .when(!c.part_editing && !c.shared_hole_editing),
+                tool("figure", "tool.interact_figures.label", "tool.interact_figures.tip", Act::InteractFigures)
+                    .active(c.interact_figures)
+                    .when(!c.part_editing && !c.shared_hole_editing),
             ],
         }
     }

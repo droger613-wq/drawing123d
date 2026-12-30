@@ -92,6 +92,16 @@ pub(super) const GUIDE_SET: OpDoc = OpDoc {
     example: r#"{"op":"guide_set","steps":[{"shot":"門口","text":"這是客廳"},{"scene":"廚房","mark":{"id":"s_1"},"text":"流理台在窗邊"}]}"#,
 };
 
+pub(super) const FIGURE_MOTIONS_SET: OpDoc = OpDoc {
+    name: "figure_motions_set",
+    summary: "整理人物的動作：只留下列出的動作，依這個順序，可以順便改名。人物是匯入含骨架或動作的 GLB 得到的，骨架與動作用 info 的 figures 查。同一個檔案匯入兩次的人物共用動作，會一起改。",
+    params: &[
+        p("id", "string", true, "人物的 id（info 的 figures）"),
+        p("motions", "object[]", true, "要留下的動作，每個有 id 與可省略的 name（新名稱）；空清單＝全部刪掉"),
+    ],
+    example: r#"{"op":"figure_motions_set","id":"g_1","motions":[{"id":"mo_3","name":"走路"}]}"#,
+};
+
 pub(super) const POSE_APPLY: OpDoc = OpDoc {
     name: "interact_pose_apply",
     summary: "把物件移到節點自由度的指定值並寫回模型；接在它身上的物件一起動。",

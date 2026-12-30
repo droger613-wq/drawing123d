@@ -70,6 +70,7 @@ impl App {
             // 幾個面板在同一個位置，只留一個
             self.interact.open = false;
             self.places.open = false;
+            self.figures.open = false;
             self.interact_take_over();
         }
     }
