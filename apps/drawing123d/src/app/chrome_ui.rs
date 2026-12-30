@@ -27,10 +27,10 @@ impl App {
         let shared_hole_editing = self.shared_hole_editing().is_some();
         let feature_kind = self.feature_session.as_ref().map(|s| &s.kind);
         let anim_locked = self.anim_locks_modeling();
+        let interact_scenes = self.scenes_shown();
         let mut exits: Vec<ChromeExit> = Vec::new();
         let result = {
-            let interact_scenes = self.scenes_shown();
-        let mut ctx = ChromeCtx {
+            let mut ctx = ChromeCtx {
                 state: &mut self.chrome,
                 core: ChromeCore {
                     doc: &self.session.doc,
