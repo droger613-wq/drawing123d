@@ -150,7 +150,7 @@ impl GuideCtx<'_> {
             ui.separator();
             ui.horizontal(|ui| {
                 for (key, volume) in VOLUMES {
-                    let text = self.i18n.t(&format!("panel.guide.volume_{key}"));
+                    let text = self.i18n.t(&format!("panel.guide.volume_{key}")).to_owned();
                     if ui.add(Button::selectable(music.volume == volume, text).min_size(vec2(0.0, TOUCH))).clicked() {
                         self.draft.music = Some(GuideMusic { volume, ..music.clone() });
                     }
