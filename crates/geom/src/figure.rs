@@ -3,6 +3,8 @@
 //! 人物是一個群組，它的實體用 [`Skin`] 說明怎麼跟著骨頭動；骨架和動作放在文件的
 //! 骨架清單，同一個人物放幾份都共用同一套。座標是群組裡的座標（mm、Z 朝上）。
 
+mod bind;
+mod body;
 mod pack;
 
 use crate::{Transform, Vec3};
@@ -10,19 +12,28 @@ use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+pub use bind::{bind_mesh, bind_to, bind_whole};
+pub use body::{Body, NAMES, POINTS, Role};
+
 /// 一套骨架最多幾根骨頭。
 pub const MAX_BONES: usize = 1024;
 /// 一個頂點最多跟著幾根骨頭。
 pub const VERTEX_BONES: usize = 4;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Bone {
     pub name: String,
+    /// 在人形裡是哪一根；匯入的骨架沒有。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<Role>,
     /// 上一層骨頭；一定排在自己前面。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<u16>,
     /// 沒有動作時的姿勢，相對於上一層。
     pub rest: Transform,
+    /// 下面沒有骨頭時的末端（指尖、腳尖、頭頂），自己的座標。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<Vec3>,
 }
 
 /// 一段動作，例如「走路」。

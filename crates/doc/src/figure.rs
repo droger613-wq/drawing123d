@@ -1,5 +1,9 @@
 //! 人物：掛著骨架的群組。骨架和動作整份檔案共用，同一個人物放幾份、放在哪些場景都是同一套。
 
+mod build;
+
+pub use build::FigurePlan;
+
 use crate::{Doc, GroupNode, SceneNode, new_id};
 use geom::Transform;
 use geom::figure::Rig;
@@ -60,13 +64,7 @@ impl Doc {
     /// 已經有一模一樣的骨架（同一個檔案匯入兩次）就共用。
     pub fn add_figure(&mut self, ids: &[String], mut rig: Rig) -> Result<String, String> {
         rig.validate()?;
-        let (children, rest): (Vec<_>, Vec<_>) =
-            std::mem::take(&mut self.nodes).into_iter().partition(|n| ids.iter().any(|id| id == n.id()));
-        self.nodes = rest;
-        if children.is_empty() {
-            return Err("人物要有至少一個物件".into());
-        }
-        let name = self.free_name(&rig.name);
+        let id = self.gather(ids, &rig.name)?;
         let same = |r: &&Arc<Rig>| r.name == rig.name && r.bones == rig.bones && r.motions == rig.motions;
         let known = self.rigs.iter().find(same).map(|r| r.id.clone());
         let rig = known.unwrap_or_else(|| {
@@ -75,16 +73,23 @@ impl Doc {
             self.rigs.push(Arc::new(rig));
             id
         });
-        let id = new_id("g");
-        self.nodes.push(SceneNode::Group(GroupNode {
-            id: id.clone(),
-            name,
-            auto: None,
-            t: Transform::default(),
-            children,
-            hidden: false,
-            rig: Some(rig),
-        }));
+        if let Some(SceneNode::Group(g)) = self.find_mut(&id) {
+            g.rig = Some(rig);
+        }
+        Ok(id)
+    }
+
+    /// 最上層的 `ids` 收進一個新群組，擺在原來的位置。
+    fn gather(&mut self, ids: &[String], name: &str) -> Result<String, String> {
+        let (children, rest): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.nodes).into_iter().partition(|n| ids.iter().any(|id| id == n.id()));
+        self.nodes = rest;
+        if children.is_empty() {
+            return Err("人物要有至少一個物件".into());
+        }
+        let (id, name) = (new_id("g"), self.free_name(name));
+        let t = Transform::default();
+        self.nodes.push(SceneNode::Group(GroupNode { id: id.clone(), name, auto: None, t, children, hidden: false, rig: None }));
         Ok(id)
     }
 

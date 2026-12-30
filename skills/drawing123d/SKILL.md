@@ -315,6 +315,15 @@ parts library, hole specs and custom materials are shared.
 bones and motions. `info` lists them under `figures` (current scene): `id` (the
 group), `name`, `rig` (characters with the same `rig` share bones and motions),
 `bones` (`name`, `parent` index) and `motions` (`id`, `name`, `secs`).
+`figure_build` (`ids`, `name`, `joints`, `parts`) gives a group or a set of
+top-level objects 15 human bones and makes them one character. The model should
+stand upright and face -Y (its left hand is at +X). Joints are guessed from the
+overall size; `joints` overrides them (`{"head":[0,0,1500]}`), so check the
+proportions and pass real positions for big heads or unusual bodies. Meshes bend
+at the joints; CAD solids follow the nearest bone as a whole, so model the body
+in separate parts. `parts` (`{"s_3":"left_hand"}`) fixes an object to one bone;
+use it for hats, glasses and tools. Run it again on the character to adjust;
+`info` shows its current `joints`.
 `figure_motions_set` (`id`, `motions`: `[{"id": …, "name": …}]`) keeps only the
 listed motions, in that order, and can rename them; dropping unused ones makes
 the file smaller. Ungrouping a character lets go of its bones. Snapshots and

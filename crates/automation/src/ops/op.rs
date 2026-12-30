@@ -501,6 +501,17 @@ pub enum Op {
         steps: Vec<super::guide::StepSpec>,
         music: Option<super::guide_sound::MusicSpec>,
     },
+    /// 裝上人形骨架，或調整裝好的。
+    FigureBuild {
+        ids: Vec<String>,
+        name: Option<String>,
+        /// 關節名稱 → 位置；其他的照外框自動擺，或沿用原來的。
+        #[serde(default)]
+        joints: std::collections::BTreeMap<String, [f64; 3]>,
+        /// 實體 id → 骨頭名稱；其他的自動判斷。
+        #[serde(default)]
+        parts: std::collections::BTreeMap<String, String>,
+    },
     /// 只留下列出的人物動作，依這個順序。
     FigureMotionsSet { id: String, motions: Vec<super::figure::MotionSpec> },
     /// 把物件移到節點自由度的指定值。

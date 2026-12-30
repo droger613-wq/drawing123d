@@ -4,7 +4,7 @@ use geom::figure::{Bone, Motion, Skin};
 use geom::{Geom, PrimKind};
 
 fn rig() -> Rig {
-    let bone = Bone { name: "身體".into(), parent: None, rest: Transform::default() };
+    let bone = Bone { name: "身體".into(), ..Default::default() };
     Rig { id: String::new(), name: "工人".into(), bones: vec![bone], motions: vec![Motion::new("mo_1".into(), "站".into(), 1.0, &[])] }
 }
 

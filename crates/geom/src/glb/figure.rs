@@ -118,7 +118,7 @@ impl Figure {
             let parent = tree.parent[i].map(|p| out.bones[&p]);
             let name = get_name(&nodes[*i]).unwrap_or_else(|| format!("骨頭 {}", out.rig.bones.len() + 1));
             out.bones.insert(*i, out.rig.bones.len() as u16);
-            out.rig.bones.push(Bone { name, parent, rest: rest_pose(&nodes[*i]) });
+            out.rig.bones.push(Bone { name, parent, rest: rest_pose(&nodes[*i]), ..Default::default() });
         }
         out.rig.validate()?;
         out.bind(root, bin, &tree)?;
