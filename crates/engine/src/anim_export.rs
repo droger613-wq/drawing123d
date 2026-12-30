@@ -4,6 +4,7 @@
 
 use geom::glb::{GlbAnimation, GlbItem, GlbSceneNode, write_glb_scene};
 use geom::bevy_project::{BevyInput, BevyPart, bevy_project, named};
+use crate::scenes_html::{HtmlScenes, scenes_html};
 use geom::viewer_html::{ViewerLang, ViewerStyle, viewer_html};
 use geom::import2d::in_face;
 use geom::interact::PlayData;
@@ -28,6 +29,8 @@ pub struct HtmlOpts {
     pub faces: Vec<ExportFace>,
     /// 有值時包成 Bevy 專案的 zip，不是 HTML。
     pub bevy: Option<BevyOpts>,
+    /// 有值時放進好幾個場景；上面的 `clips`、`interact`、`camera`、`faces` 與另外給的網格都不用。
+    pub scenes: Option<HtmlScenes>,
 }
 
 /// Bevy 專案另外要的東西。
@@ -114,6 +117,9 @@ pub fn scene_export<K: GeometryKernel + ?Sized>(
     linear: f64,
     html: Option<&HtmlOpts>,
 ) -> Result<Vec<u8>, String> {
+    if let Some((h, scenes)) = html.and_then(|h| Some((h, h.scenes.as_ref()?))) {
+        return scenes_html(kernel, h, scenes, linear);
+    }
     let faces = html.map_or(&[][..], |h| h.faces.as_slice());
     if let Some((h, bevy)) = html.and_then(|h| Some((h, h.bevy.as_ref()?))) {
         let glb = scene_glb(kernel, meshes, &named(nodes), animations, linear, faces)?;

@@ -4,7 +4,7 @@
 const REACH = 42;
 
 export class Stick {
-  constructor(host) {
+  constructor(host, signal) {
     this.value = [0, 0];
     this.id = null;
     this.root = document.createElement('div');
@@ -25,7 +25,8 @@ export class Stick {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(type, (e) => e.pointerId === this.id && this.release());
     // 長按不要跳出選單
     on('contextmenu', (e) => e.preventDefault());
-    window.addEventListener('blur', () => this.release());
+    window.addEventListener('blur', () => this.release(), { signal });
+    signal.addEventListener('abort', () => this.root.remove());
   }
 
   show(on) {
@@ -55,7 +56,7 @@ export class Stick {
 
 /// 按下就算，不等放開。
 export class Buttons {
-  constructor(host, names, onPress) {
+  constructor(host, names, onPress, signal) {
     this.root = document.createElement('div');
     this.root.id = 'd123-buttons';
     this.root.hidden = true;
@@ -75,6 +76,7 @@ export class Buttons {
       this.root.append(b);
     }
     host.append(this.root);
+    signal.addEventListener('abort', () => this.root.remove());
   }
 
   show(on) {

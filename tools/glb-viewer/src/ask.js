@@ -1,7 +1,7 @@
 // 積木問使用者的框：一個問題、一個欄位與「確定」。不用 window.prompt，它會停住整個畫面，內嵌的網頁也常被擋。
 
 export class AskBox {
-  constructor(label, onAnswer) {
+  constructor(label, onAnswer, signal) {
     this.onAnswer = onAnswer;
     this.id = null;
     this.root = document.createElement('div');
@@ -24,6 +24,7 @@ export class AskBox {
     row.append(this.field, ok);
     this.root.append(this.text, row);
     document.body.append(this.root);
+    signal.addEventListener('abort', () => this.root.remove());
   }
 
   /// 每一幀都會呼叫，換了問題才更新。

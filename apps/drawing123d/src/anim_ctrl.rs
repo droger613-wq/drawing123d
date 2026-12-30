@@ -409,6 +409,13 @@ pub(crate) enum AnimCtrlExit {
         plan: doc::anim_export::AnimExportPlan,
         msg: String,
     },
+    SubmitScenesExport {
+        path: Option<PathBuf>,
+        lang: ViewerLang,
+        style: ViewerStyle,
+        plan: doc::scenes_export::ScenesPlan,
+        msg: String,
+    },
 }
 
 /// anim 控制器 context：錄製／播放狀態、連續圖與匯出對話框／工作、

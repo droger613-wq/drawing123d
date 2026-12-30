@@ -1,6 +1,7 @@
 use super::*;
 use geom::anim::AnimTarget;
 use geom::interact::Zone;
+use geom::physics::{JointKind, JointSetup};
 use geom::{Geom, PrimKind, Transform};
 use logic_ast::IssueKind;
 
@@ -97,7 +98,24 @@ fn an_object_arrives_at_the_entry_turned() {
     let (mut doc, cube, next) = two_scenes();
     let (scene, entry) = doc.destination(&format!("{next}/en")).unwrap();
     doc.switch_scene(&scene).unwrap();
+    let joint = |id: &str, a: &str| JointSetup {
+        id: id.into(),
+        name: String::new(),
+        kind: JointKind::Hinge,
+        a: AnimTarget::node(a),
+        b: None,
+        anchor: [20.0, 5.0, 0.0],
+        axis: [1.0, 0.0, 0.0],
+        limits: None,
+        motor: None,
+        contacts_enabled: false,
+    };
+    doc.physics.joints = vec![joint("j", &cube), joint("k", "別的")];
     doc.arrive(&entry.unwrap(), ([0.0; 3], [20.0, 10.0, 30.0]));
+    let near = |a: [f64; 3], b: [f64; 3]| (glam::DVec3::from(a) - glam::DVec3::from(b)).length() < 1e-9;
+    let [mine, other] = &doc.physics.joints[..] else { panic!() };
+    assert!(near(mine.anchor, [100.0, 10.0, 5.0]) && near(mine.axis, [0.0, 1.0, 0.0]), "接頭跟著走");
+    assert_eq!((other.anchor, other.axis), ([20.0, 5.0, 0.0], [1.0, 0.0, 0.0]));
     let at = |p: [f64; 3]| doc.world_of(&cube).unwrap().transform_point3(glam::DVec3::from(p));
     assert!((at([10.0, 5.0, 0.0]) - glam::DVec3::new(100.0, 0.0, 5.0)).length() < 1e-9);
     assert!((at([20.0, 5.0, 0.0]) - glam::DVec3::new(100.0, 10.0, 5.0)).length() < 1e-9);

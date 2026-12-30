@@ -271,6 +271,7 @@ pub fn tools_list() -> Value {
                 "lang": s("Language of the HTML viewer or the Bevy project (readme, sample code and run messages): zh-TW (default) or en"),
                 "style": s("HTML export style: normal (grid + edges) or render (environment lighting, default)"),
                 "include": s("HTML and Bevy content: all (default: animation clips, interaction nodes the viewer can drag, interaction blocks, and the camera), animation, interact, logic (blocks plus the nodes, clips and physics they use), physics (objects fall and collide live in the browser), or camera (opening camera and view locks only)"),
+                "scenes": s("HTML from a file with several scenes: all (default; starts at the opening scene, and viewers switch from a menu or with the go-to-scene block) or current (only the active scene; default when ids or clips are given)"),
                 "model_only": b("Bevy project (.zip) only: just the drawing123d folder, to replace the one in an existing project without touching its own code"),
                 "sequence": b("Merge the selected clips in list order into one sequential animation (skipping empty 0-second clips); HTML/GLB then contain a single animation"),
                 "force": b(FORCE),

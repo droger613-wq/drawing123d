@@ -304,7 +304,7 @@ impl App {
 
     /// 組控制器 context 跑一段錄製／播放／連續圖／匯出操作，
     /// 結束後依序執行出口。core 蒸餾值先算好，避免借用衝突。
-    pub(super) fn with_anim_ctrl_ctx<R>(&mut self, f: impl FnOnce(&mut AnimCtrlCtx<'_>) -> R) -> R {
+    pub(crate) fn with_anim_ctrl_ctx<R>(&mut self, f: impl FnOnce(&mut AnimCtrlCtx<'_>) -> R) -> R {
         let core = AnimCtrlCore {
             doc: &self.session.doc,
             i18n: &self.i18n,
@@ -459,6 +459,7 @@ impl App {
                         faces: plan.faces,
                         camera: plan.camera,
                         bevy,
+                        scenes: None,
                     });
                     let physics = plan.physics && html.is_some();
                     let task = WorkerTask::ExportAnim {
@@ -471,6 +472,12 @@ impl App {
                     };
                     if physics { self.export_with_physics(task) } else { self.worker.submit(task) }
                     self.set_ok(msg);
+                }
+                AnimCtrlExit::SubmitScenesExport { path, lang, style, plan, msg } => {
+                    if let Some(path) = self.export_path(path, ExportKind::Html) {
+                        self.export_all_scenes(path, lang, style, plan);
+                        self.set_ok(msg);
+                    }
                 }
             }
         }

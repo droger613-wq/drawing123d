@@ -50,11 +50,16 @@ fn next_name(i18n: &I18n, set: &SceneSet) -> Option<String> {
         .find(|name| set.list().iter().all(|s| scene_name(i18n, s) != name && s.label() != name))
 }
 
-/// 匯出對話框的提醒：多個場景時只匯出目前的。
-pub(crate) fn export_scene_note(i18n: &I18n, doc: &Doc) -> Option<String> {
+/// 正在編輯的場景的名稱。
+pub(crate) fn active_scene_name<'a>(i18n: &'a I18n, doc: &'a Doc) -> &'a str {
     let set = doc.scenes();
-    let slot = set.get(set.active()).filter(|_| set.list().len() > 1)?;
-    Some(i18n.t_args("dialog.export_format.scene_only", &[("name", scene_name(i18n, slot))]))
+    set.get(set.active()).map_or("", |slot| scene_name(i18n, slot))
+}
+
+/// 匯出對話框的提醒：多個場景時，除了 HTML 只匯出目前的。
+pub(crate) fn export_scene_note(i18n: &I18n, doc: &Doc) -> Option<String> {
+    (doc.scenes().list().len() > 1)
+        .then(|| i18n.t_args("dialog.export_format.scene_only", &[("name", active_scene_name(i18n, doc))]))
 }
 
 /// 一個場景的功能選單。

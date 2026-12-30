@@ -1,6 +1,7 @@
 //! Drawing123D 幾何引擎：[`direct`] 提供直接的 Rust API（實作 `kernel_api::GeometryKernel`），
 //! 本檔只放模組宣告與各模組共用的小工具。
 pub mod anim_export;
+pub mod scenes_html;
 pub mod direct;
 mod bezier_solid;
 mod mesh_bool;
