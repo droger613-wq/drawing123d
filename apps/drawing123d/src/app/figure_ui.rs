@@ -7,7 +7,7 @@ use session::Command;
 
 impl App {
     pub(crate) fn figures_toggle(&mut self) {
-        self.figures = crate::interact::figure_panel::FigureState { open: !self.figures.open, ..Default::default() };
+        self.figures.open = !self.figures.open;
         if self.figures.open {
             // 四個面板在同一個位置，只留一個
             self.interact.open = false;
