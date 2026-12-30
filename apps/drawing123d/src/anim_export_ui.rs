@@ -114,6 +114,7 @@ impl<'a> AnimCtrlCtx<'a> {
         let mut cancel = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let i18n = self.i18n();
         let physics_blocks = self.doc().logic_uses_physics();
+        let scene_note = crate::app::export_scene_note(i18n, self.doc());
         egui::Modal::new(egui::Id::unique("anim_export_dialog")).show(ctx, |ui| {
             // 手機螢幕比 400 窄，留出邊界才不會切掉文字
             ui.set_width(400.0_f32.min(ctx.content_rect().width() - 32.0));
@@ -136,6 +137,9 @@ impl<'a> AnimCtrlCtx<'a> {
                     .size(11.5)
                     .color(LIGHT_CAD.muted),
             );
+            if let Some(note) = &scene_note {
+                ui.label(note);
+            }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(i18n.t("dialog.anim_export.clips")).strong());

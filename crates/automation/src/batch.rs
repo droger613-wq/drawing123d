@@ -136,7 +136,8 @@ pub fn run_batch(
     // 文件是否真的變了（例如整批 add 後 undo 淨零）：沒變就不 push
     // Undo、不標 dirty，免得使用者按 Ctrl+Z 退到一個一模一樣的狀態。
     let changed = serde_json::to_string(&pre_data).ok()
-        != serde_json::to_string(&scratch.doc.to_data()).ok();
+        != serde_json::to_string(&scratch.doc.to_data()).ok()
+        || pre_data.scenes != *scratch.doc.scenes();
 
     let mut info = crate::info::info_json(&scratch.doc, "in-memory");
     if let Some(map) = info.as_object_mut() {

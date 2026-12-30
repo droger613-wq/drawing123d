@@ -1,6 +1,7 @@
 //! Doc 的孔方法：孔規格庫、單顆孔與共用孔的增刪改查，
 //! 以及編輯零件場景的孔存回。
 use geom::{BoolOp, Geom, SketchEntity, Vec2, Vec3};
+use crate::scenes::{has_hole, uses_part};
 use geom::sketch_constraints::SketchConstraint;
 use glam::{DMat4, DVec3};
 use crate::{new_id, HoleDepth, HoleFeature, SharedHole, SharedHoleFeature, SharedHoleTarget, HoleTarget, HoleCountersink, ThreadProfile, HoleSpec, SceneNode, Doc, translate_entities, entities_bbox_center, transform_hole, transform_shared_hole};
@@ -198,15 +199,10 @@ impl Doc {
                 }
             }
         }
-        walk(
-            &mut self.nodes,
-            part_id,
-            old_holes,
-            old_shared,
-            new_holes,
-            new_shared,
-            world,
-        );
+        walk(&mut self.nodes, part_id, old_holes, old_shared, new_holes, new_shared, world);
+        self.edit_parked_nodes(&|n| uses_part(n, part_id), |nodes| {
+            walk(nodes, part_id, old_holes, old_shared, new_holes, new_shared, world);
+        });
         if let Some(entry) = self
             .part_library
             .parts
@@ -261,7 +257,7 @@ impl Doc {
             .flat_map(|p| &p.holes)
             .filter(|h| h.spec_id == spec_id)
             .count();
-        walk(&self.nodes, spec_id) + template
+        self.scene_nodes().map(|nodes| walk(nodes, spec_id)).sum::<usize>() + template
     }
 
     /// 新增螺紋孔規格（牙型／旋向未指定：依標示推導、右旋）；
@@ -640,6 +636,8 @@ impl Doc {
             count
         }
         let mut count = walk(&mut self.nodes, from_spec_id, to_spec_id);
+        let used = |n: &SceneNode| has_hole(n, |h| h.spec_id == from_spec_id);
+        self.edit_parked_nodes(&used, |nodes| count += walk(nodes, from_spec_id, to_spec_id));
         for part in &mut self.part_library.parts {
             count += replace_in(&mut part.holes, from_spec_id, to_spec_id);
         }
@@ -703,7 +701,7 @@ impl Doc {
             .flat_map(|p| &p.shared_holes)
             .filter(|h| h.shared_id == shared_id)
             .count();
-        walk(&self.nodes, shared_id) + template
+        self.scene_nodes().map(|nodes| walk(nodes, shared_id)).sum::<usize>() + template
     }
 
     /// 新增共用孔定義（圖元已正規化、原點為區域選取點）；內容不正確回

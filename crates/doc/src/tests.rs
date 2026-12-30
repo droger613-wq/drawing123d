@@ -154,18 +154,7 @@ fn old_file_names_keep_numbering_after_auto_names() {
     let mut doc = Doc::default();
     doc.load_data(DocData {
         nodes: vec![solid("s_1")],
-        annotations: Vec::new(),
-        part_library: PartLibrary::default(),
-        hole_specs: Vec::new(),
-        explode_percent: 0.0,
-        explode_ids: Vec::new(),
-        explode_overrides: Default::default(),
-        display_unit: LengthUnit::Mm,
-        custom_materials: Vec::new(),
-        textures: Vec::new(),
-        anim_clips: Vec::new(),
-        physics: Default::default(),
-        interact: Default::default(),
+        ..DocData::default()
     });
     let id = auto_solid(&mut doc, "tool.prim_box.label", "方塊");
     assert_eq!(doc.get(&id).unwrap().name(), "方塊 2");
@@ -411,19 +400,8 @@ fn load_registers_annotation_ids_from_new_list() {
     // 同編號的第二筆要換號；換號後兩筆不同，之後新增的標註也不能撞到它們
     assert_eq!(
         doc.load_data(DocData {
-            nodes: Vec::new(),
             annotations,
-            part_library: PartLibrary::default(),
-            hole_specs: Vec::new(),
-            explode_percent: 0.0,
-            explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
-            display_unit: LengthUnit::Mm,
-            custom_materials: Vec::new(),
-            textures: Vec::new(),
-            anim_clips: Vec::new(),
-            physics: Default::default(),
-            interact: Default::default(),
+            ..DocData::default()
         }),
         1
     );
@@ -456,18 +434,7 @@ fn new_ids_never_collide_with_loaded_ids() {
     assert_eq!(
         doc.load_data(DocData {
             nodes,
-            annotations: Vec::new(),
-            part_library: PartLibrary::default(),
-            hole_specs: Vec::new(),
-            explode_percent: 0.0,
-            explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
-            display_unit: LengthUnit::Mm,
-            custom_materials: Vec::new(),
-            textures: Vec::new(),
-            anim_clips: Vec::new(),
-            physics: Default::default(),
-            interact: Default::default(),
+            ..DocData::default()
         }),
         0
     );
@@ -510,18 +477,7 @@ fn load_repairs_duplicate_ids() {
     assert_eq!(
         doc.load_data(DocData {
             nodes,
-            annotations: Vec::new(),
-            part_library: PartLibrary::default(),
-            hole_specs: Vec::new(),
-            explode_percent: 0.0,
-            explode_ids: Vec::new(),
-            explode_overrides: Default::default(),
-            display_unit: LengthUnit::Mm,
-            custom_materials: Vec::new(),
-            textures: Vec::new(),
-            anim_clips: Vec::new(),
-            physics: Default::default(),
-            interact: Default::default(),
+            ..DocData::default()
         }),
         3
     );
@@ -657,7 +613,7 @@ fn custom_material_roundtrip_uses_version_9_and_old_file_defaults() {
     assert_eq!(parsed.custom_materials[0].base_color, [0.5, 0.25, 0.1, 0.8]);
     assert_eq!(parsed.textures[0].data, "aGVsbG8=");
     // 版本 14（未來）明確拒絕
-    let future = json.replace("\"version\":9", "\"version\":17");
+    let future = json.replace("\"version\":9", "\"version\":18");
     assert!(Doc::parse_project_json(&future).is_err());
 
     // 刪除保護：仍被引用擋下；解除引用後可刪且孤兒貼圖一併清掉
@@ -905,7 +861,7 @@ fn assembly_roundtrip_uses_version_5_and_keeps_fields() {
     assert!(json.contains("\"version\":2"), "{json}");
     assert_eq!(Doc::parse_project_json(&json).unwrap().nodes.len(), 1);
     // 比 13 更新的版本拒絕開啟
-    let newer = json.replace("\"version\":2", "\"version\":17");
+    let newer = json.replace("\"version\":2", "\"version\":18");
     assert!(Doc::parse_project_json(&newer).is_err());
 }
 
@@ -2898,7 +2854,7 @@ fn shared_hole_on_instance_and_roundtrip_version_7() {
     assert_eq!(back.part_library.shared_holes.len(), 1);
     assert_eq!(back.shared_hole_ref_count(&shared_id), 3);
     // 版本 14（未來版）明確拒絕；舊檔（無 shared_holes）照常開啟
-    let future = json.replace("\"version\":7", "\"version\":17");
+    let future = json.replace("\"version\":7", "\"version\":18");
     assert!(Doc::parse_project_json(&future).is_err());
     let (plain, _) = doc_with_assembly();
     let json = plain.to_project_json().unwrap();
@@ -3722,7 +3678,7 @@ fn solid_hole_roundtrip_version_8_and_old_file_defaults() {
     assert_eq!(holes[0].depth_override, Some(HoleDepth::Blind(6.0)));
     assert_eq!(back.hole_spec_ref_count(&spec), 1);
     // 未來版（14）明確拒絕
-    let future = json.replace("\"version\":8", "\"version\":17");
+    let future = json.replace("\"version\":8", "\"version\":18");
     assert!(Doc::parse_project_json(&future).is_err());
 
     // 舊檔（實體沒有 holes 欄位）照常開啟、孔清單為空、版本不升

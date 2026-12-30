@@ -47,6 +47,7 @@ mod overlays;
 mod root_domains_ui;
 mod render;
 mod resize_commit;
+mod scenes_ui;
 mod settings;
 mod skp_import;
 mod sketch_toolbar;
@@ -66,6 +67,7 @@ mod tests;
 
 pub(crate) use anim_bar_ui::anim_tile;
 pub(crate) use profile::UiProfile;
+pub(crate) use scenes_ui::export_scene_note;
 pub(crate) use tray_ui::TraySection;
 pub(crate) use settings::{
     bool_op_label, load_saved_bg, load_saved_env, load_saved_exposure, load_saved_lang,

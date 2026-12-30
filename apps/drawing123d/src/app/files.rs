@@ -61,6 +61,7 @@ impl App {
                 self.session.dirty = fixed > 0;
                 self.file.current_file = path;
                 self.pending_fit = true;
+                self.scenes_reset();
                 self.home_if_empty();
                 self.doc_rev = self.doc_rev.wrapping_add(1);
                 // 開檔以檔案內的 display_unit 為準；遞增 unit_rev 讓各面板
@@ -548,6 +549,7 @@ impl App {
 
     /// WASM 統一匯出的格式選擇對話框（Enter 確定、Esc 取消）。
     pub(crate) fn export_format_dialog_ui(&mut self, ctx: &egui::Context) {
+        let scene_note = super::export_scene_note(&self.i18n, &self.session.doc);
         let Some(kind) = &mut self.io.export_format_dialog else {
             return;
         };
@@ -566,6 +568,9 @@ impl App {
                     .size(11.5)
                     .color(ui_kit::LIGHT_CAD.muted),
             );
+            if let Some(note) = scene_note {
+                ui.label(note);
+            }
             ui.add_space(4.0);
             for (k, label) in [
                 (ExportKind::Stl, "dialog.export_format.stl"),

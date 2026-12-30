@@ -36,6 +36,8 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
         apply_anim_a(session, kernel, paths, op)
     } else if is_interact_op(op) {
         apply_interact(session, kernel, op)
+    } else if let Some(cmd) = super::scenes::command(&session.doc, op) {
+        anim::exec(session, cmd)
     } else {
         apply_anim_b(session, kernel, paths, op)
     }

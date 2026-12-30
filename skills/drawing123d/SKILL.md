@@ -248,6 +248,22 @@ so keep referencing the original alias. `last` is a reserved name.
 ]
 ```
 
+## Scenes
+
+One `.d123` file can hold several scenes (rooms, floors, tools). Each has its
+own objects, annotations, animation, physics, interaction and cameras; the
+parts library, hole specs and custom materials are shared.
+
+- Every op, `info`'s `objects`, `export` and `snapshot` work on the current
+  scene only. `info` lists all of them under `scenes` (`id`, `name`,
+  `objects` count, `active`, `start`).
+- `scene_add` creates an empty scene and makes it current, so later ops in the
+  same batch build in it; `copy_id` duplicates a scene instead (object ids stay
+  the same). `scene_switch` changes the current scene.
+- `scene_rename`, `scene_move` (`index` from 0), `scene_start` (opening scene)
+  and `scene_delete` (at least one must remain) take `id`: a scene id, its
+  name, or an alias.
+
 ## Interaction nodes
 
 A node says how one object may move when someone drags it in the preview.

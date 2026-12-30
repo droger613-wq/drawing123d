@@ -1,6 +1,7 @@
 //! .d123 存讀檔：DocData/ProjectFile、版本遷移與 id 去重、
 //! Undo/Redo 的 History。格式演進只動這裡。
 use crate::annot::Annotation;
+use crate::scenes::{SceneSet, check_interact};
 use geom::{CustomMaterial, LengthUnit, StoredTexture};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -126,6 +127,34 @@ fn dedupe_ids(nodes: &mut [SceneNode], seen: &mut HashSet<String>) -> usize {
     fixed
 }
 
+/// 一個場景裡所有的 id。
+fn reserve_content(
+    nodes: &[SceneNode],
+    annotations: &[Annotation],
+    clips: &[geom::anim::AnimClip],
+    interact: &geom::interact::InteractSetup,
+) {
+    fn reserve_actions(list: &[geom::anim::AnimAction]) {
+        for a in list {
+            reserve_id(&a.id);
+            if let geom::anim::ActionKind::Group { children } = &a.kind {
+                reserve_actions(children);
+            }
+        }
+    }
+    reserve_ids(nodes);
+    for x in annotations {
+        reserve_id(&x.id);
+    }
+    for n in &interact.nodes {
+        reserve_id(&n.id);
+    }
+    for c in clips {
+        reserve_id(&c.id);
+        reserve_actions(&c.actions);
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct DocData {
     #[serde(default)]
@@ -173,6 +202,9 @@ pub struct DocData {
     /// 互動節點：物件能怎麼被拖動。舊檔沒有此欄位時為空；空時不寫入。含此資料升版 12。
     #[serde(default, skip_serializing_if = "geom::interact::InteractSetup::is_empty")]
     pub interact: geom::interact::InteractSetup,
+    /// 場景清單與沒在編輯的場景。檔案裡放在 `ProjectFile::scenes`，復原紀錄另外共用一份。
+    #[serde(skip)]
+    pub scenes: SceneSet,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -182,7 +214,11 @@ pub struct ProjectFile {
     pub units: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
+    /// 正在編輯的場景，加上整份檔案共用的零件庫、孔規格與材質。
     pub doc: DocData,
+    /// 多個場景時的清單與其他場景（版本 17）；只有一個沒取名的場景時不寫入。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scenes: Option<SceneSet>,
 }
 
 
@@ -202,6 +238,7 @@ impl Doc {
             anim_clips: self.anim_clips.clone(),
             physics: self.physics.clone(),
             interact: self.interact.clone(),
+            scenes: self.scenes.clone(),
         }
     }
 
@@ -237,7 +274,14 @@ impl Doc {
         self.anim_clips = data.anim_clips;
         self.physics = data.physics;
         self.interact = data.interact;
-        reserve_ids(&self.nodes);
+        self.scenes = data.scenes.repaired();
+        for slot in self.scenes.list() {
+            reserve_id(&slot.id);
+        }
+        for c in self.scenes.parked() {
+            reserve_content(&c.nodes, &c.annotations, &c.anim_clips, &c.interact);
+        }
+        reserve_content(&self.nodes, &self.annotations, &self.anim_clips, &self.interact);
         for part in &self.part_library.parts {
             reserve_id(&part.part_id);
             for hole in &part.holes {
@@ -253,29 +297,11 @@ impl Doc {
         for hole in &self.part_library.shared_holes {
             reserve_id(&hole.id);
         }
-        for x in &self.annotations {
-            reserve_id(&x.id);
-        }
         for m in &self.custom_materials {
             reserve_id(&m.id);
         }
         for t in &self.textures {
             reserve_id(&t.id);
-        }
-        fn reserve_actions(list: &[geom::anim::AnimAction]) {
-            for a in list {
-                reserve_id(&a.id);
-                if let geom::anim::ActionKind::Group { children } = &a.kind {
-                    reserve_actions(children);
-                }
-            }
-        }
-        for n in &self.interact.nodes {
-            reserve_id(&n.id);
-        }
-        for c in &self.anim_clips {
-            reserve_id(&c.id);
-            reserve_actions(&c.actions);
         }
         let mut fixed = dedupe_ids(&mut self.nodes, &mut HashSet::new());
         // 零件模板的孔／已挖洞 id 比照節點：重複或空白換新號
@@ -402,6 +428,7 @@ impl Doc {
         let custom_data = !used_materials.is_empty()
             || !used_textures.is_empty()
             || self.nodes_need_custom_material_format();
+        // 版本 17 才認得多個場景：0.51.2 讀到只剩正在編輯的場景、存回就遺失其他的。
         // 版本 16 才認得錄下的鏡頭移動與傾斜：0.50.2 讀到會忽略、存回就遺失。
         // 版本 15 才認得鏡頭：0.45.0 讀到會忽略、存回就遺失。
         // 版本 14 才認得互動積木：0.42.0 讀到會忽略、存回就遺失。
@@ -416,7 +443,10 @@ impl Doc {
                 .iter()
                 .any(|a| matches!(a.kind, geom::anim::ActionKind::Sampled { .. }))
         });
-        let version = if self.interact.camera.has_motion() {
+        let scenes = (!self.scenes.is_plain()).then(|| self.scenes.clone());
+        let version = if scenes.is_some() {
+            17
+        } else if self.interact.camera.has_motion() {
             16
         } else if !self.interact.camera.is_empty() {
             15
@@ -457,17 +487,18 @@ impl Doc {
                 textures: used_textures,
                 ..self.to_data()
             },
+            scenes,
         };
         serde_json::to_string(&proj).map_err(|e| format!("專案檔序列化失敗：{e}"))
     }
 
     pub fn parse_project_json(text: &str) -> Result<DocData, String> {
-        let p: ProjectFile = serde_json::from_str(text)
+        let mut p: ProjectFile = serde_json::from_str(text)
             .map_err(|_| "檔案格式不正確（不是 Drawing123D 專案檔）".to_owned())?;
         if p.format != "Drawing123D" && p.format != "Design123" {
             return Err("檔案格式不正確（不是 Drawing123D 專案檔）".into());
         }
-        if p.version > 16 {
+        if p.version > 17 {
             return Err("這個專案檔是較新版本建立的，無法開啟".into());
         }
         // 檔案內座標永遠是 mm（顯示單位存在 doc.display_unit）；
@@ -475,18 +506,39 @@ impl Doc {
         if p.units != "mm" {
             return Err(format!("這個專案檔的單位是 {}，不是 mm，無法開啟", p.units));
         }
-        p.doc.interact.nodes.iter().filter_map(|n| n.track.as_ref()).try_for_each(geom::interact::Track::validate)?;
-        p.doc.interact.camera.validate()?;
+        check_interact(&p.doc.interact)?;
+        if let Some(scenes) = p.scenes {
+            scenes.check()?;
+            p.doc.scenes = scenes;
+        }
         Ok(p.doc)
     }
 }
 
 // Undo/Redo 用整份 Doc 快照而非操作反演：文件不大、正確性優先；
 // Command 執行前 push 一份，復原就是換回快照。
+// 沒在編輯的場景以 `Arc` 共用，不轉成文字，步數多也不會隨場景數變大。
+#[derive(Clone)]
+struct Step {
+    doc: String,
+    scenes: SceneSet,
+}
+
+impl Step {
+    fn of(data: &DocData) -> Option<Self> {
+        Some(Self { doc: serde_json::to_string(data).ok()?, scenes: data.scenes.clone() })
+    }
+
+    fn data(self) -> Option<DocData> {
+        let data: DocData = serde_json::from_str(&self.doc).ok()?;
+        Some(DocData { scenes: self.scenes, ..data })
+    }
+}
+
 #[derive(Clone)]
 pub struct History {
-    undo_stack: Vec<String>,
-    redo_stack: Vec<String>,
+    undo_stack: Vec<Step>,
+    redo_stack: Vec<Step>,
     limit: usize,
     /// 累計新增過幾步（到上限時 `undo_len` 不再增加，動畫錄製用這個判斷有沒有新步驟）。
     pushes: u64,
@@ -505,7 +557,7 @@ impl Default for History {
 
 impl History {
     pub fn push(&mut self, doc: &DocData) {
-        if let Ok(s) = serde_json::to_string(doc) {
+        if let Some(s) = Step::of(doc) {
             self.undo_stack.push(s);
             if self.undo_stack.len() > self.limit {
                 self.undo_stack.remove(0);
@@ -517,18 +569,18 @@ impl History {
 
     pub fn undo(&mut self, current: &DocData) -> Option<DocData> {
         let prev = self.undo_stack.pop()?;
-        if let Ok(cur) = serde_json::to_string(current) {
+        if let Some(cur) = Step::of(current) {
             self.redo_stack.push(cur);
         }
-        serde_json::from_str(&prev).ok()
+        prev.data()
     }
 
     pub fn redo(&mut self, current: &DocData) -> Option<DocData> {
         let next = self.redo_stack.pop()?;
-        if let Ok(cur) = serde_json::to_string(current) {
+        if let Some(cur) = Step::of(current) {
             self.undo_stack.push(cur);
         }
-        serde_json::from_str(&next).ok()
+        next.data()
     }
 
     pub fn clear(&mut self) {

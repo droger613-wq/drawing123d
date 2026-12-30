@@ -146,8 +146,18 @@ const CAMERA: &[Mark] = &[
     Disc((12., 6.5), 2.8, Color32::from_rgb(243, 180, 60)),
 ];
 
+/// 「場景」：兩張疊著的畫面，前面那張有遠山。
+const SCENES: &[Mark] = &[
+    Line(&[(7., 8.), (7., 4.), (21., 4.), (21., 15.), (17., 15.)]),
+    Fill(&[(3., 8.), (17., 8.), (17., 20.), (3., 20.)], Color32::from_rgb(214, 232, 248)),
+    Fill(&[(4., 19.), (8.5, 12.5), (13., 19.)], BLUE),
+    Disc((13., 11.8), 1.6, Color32::from_rgb(243, 180, 60)),
+    Line(&[(3., 8.), (17., 8.), (17., 20.), (3., 20.), (3., 8.)]),
+];
+
 const ICONS: &[(&str, &[Mark])] = &[
     ("camera", CAMERA),
+    ("scenes", SCENES),
     ("blocks", BLOCKS),
     ("interact", INTERACT),
     ("node", NODE),

@@ -1256,6 +1256,7 @@ assembly = "Import as assembly"
 assembly_sub = "Creates an assembly node; instances share part prototypes and can be spread with the exploded view"
 
 [dialog.export_format]
+scene_only = "This file has several scenes; only the current one, \"{name}\", is exported."
 title = "Export Format"
 note = "Exports the selected objects (all of them when nothing is selected); 2D SVG / DXF export the current view. You choose the save location and file name afterwards."
 stl = "STL (mesh, for slicers)"
@@ -1805,6 +1806,10 @@ body = "• File → “Import…”, pick a STEP file, then choose “Import as
 title = "File and export"
 body = "The File menu opens and saves projects. “Import…” picks the format in the file dialog dropdown (or just pick a file) and imports STL / STEP / .123dx / 2D (SVG, DXF) / GLB / SketchUp SKP by extension; STL asks for the assumed unit after picking, and STEP asks whether to import as solids or as an assembly. “Export…” picks the format in the save dialog dropdown and exports STL / STEP / 3MF / GLB / the current view as 2D SVG or DXF by extension (on the web you choose the format first, then the save location), exporting the selected objects, or all of them when nothing is selected. 3MF keeps separate objects with names and colors, declared in mm; open the saved file in your slicer (Bambu, Prusa, …) to print, and the bottom context bar also has a direct “Export 3MF” button. GLB (glTF 2.0) keeps separate objects with names and PBR materials (color / metalness / roughness / opacity / clearcoat), in meters with Y up, ready to load into three.js and other Web 3D tools. Importing a GLB turns each primitive into a mesh object (meters/Y-up converted to mm/Z-up), preserving PBR materials, textures and UVs as custom materials you can apply to other objects in the material window, so a GLB round trip is lossless; animations and skeletons are not imported. Importing a SketchUp .skp (SketchUp 3 to 2026) turns each group / component placement into its own mesh object named as in SketchUp, keeping colors and textures as custom materials; hidden groups / components and those on hidden tags are skipped, faces keep their front side only, and lines, text, dimensions and section planes are not imported; above 2000 groups / components the model is merged into a few objects by material."
 
+[help.scenes]
+title = "Scenes"
+body = "Choose Interact → Scenes to open the tabs under the toolbar (files with several scenes show them automatically). Each tab is a scene in this file, for example a living room, a kitchen and a second floor. Press + New scene to add an empty one and click a tab to switch; ⋯ (or right-click a tab) renames, duplicates, reorders or deletes a scene and sets the opening one, and double-clicking also renames. Each scene has its own objects, annotations, animation, physics, interaction and cameras; the parts library, hole specs, shared holes and custom materials belong to the whole file and change everywhere. Copy objects in one scene and paste them in another. Undo returns to the scene where the step was made; switching scenes is not a step.\n• Exporting includes only the current scene.\n• Files with two or more scenes, or with a named scene, cannot be opened by version 0.51.2 or earlier."
+
 [help.units]
 title = "Units"
 body = "The unit button at the right of the status bar switches the display unit: metric mm/cm/m/km, imperial in/ft/mi, plus Web (m). Internal geometry is always mm; switching only changes display and input interpretation, never scales geometry. Each document remembers its unit in the .d123 file; old files default to mm. Length fields accept a unit suffix override such as 2in, 5cm, or 1ft regardless of the display unit. Import/export: STL declares no unit, so pick an assumed unit on import and a unit on export (mm by default for slicers, m for Web/three.js); GLB is always meters with Y up (glTF spec, with names and PBR materials); SVG/DXF export follows the display unit (SVG supports only mm/cm/in); STEP stays declared in mm and readers convert from the declaration. CLI ops values are always mm; export accepts --unit."
@@ -2113,6 +2118,16 @@ builtin = "Built-in Sans"
 text = "Note"
 
 [msg.core_session]
+scene_name_unchanged = "The scene name has not changed"
+scene_moved = "Scenes reordered"
+scene_order_unchanged = "The scene order has not changed"
+scene_start_unchanged = "The opening scene has not changed"
+scene_added = "Added scene \"{a}\""
+scene_copied = "Duplicated as scene \"{a}\""
+scene_deleted = "Deleted scene \"{a}\""
+scene_renamed = "Scene renamed to \"{a}\""
+scene_start_set = "The opening scene is now \"{a}\""
+scene_switched = "Switched to scene \"{a}\""
 interact_unchanged = "The node is unchanged"
 logic_unchanged = "Interactive program unchanged"
 logic_updated = "Interactive program updated"
@@ -2218,6 +2233,11 @@ camera_unchanged = "The camera didn't change"
 camera_updated = "Camera updated"
 
 [err.core_session]
+scene_missing = "Cannot find this scene"
+scene_name_blank = "The scene name cannot be empty"
+scene_name_taken = "Another scene already has this name"
+scene_keep_one = "A file needs at least one scene"
+scene_list_bad = "The scene list in this file is not valid"
 interact_missing = "This node no longer exists"
 logic_deep = "Too many blocks are nested inside each other"
 logic_format = "The block data has an invalid format"
@@ -2633,6 +2653,30 @@ contact_corner = "Contact end point"
 contact_mid = "Contact edge midpoint"
 contact_edge = "Contact edge"
 
+[panel.scene]
+first = "Scene 1"
+numbered = "Scene {n}"
+add = "+ New scene"
+add_tip = "Add an empty scene to this file; the parts library, hole specs and custom materials are shared"
+more = "⋯"
+more_tip = "Current scene: rename, duplicate, set as opening, reorder, delete"
+tab_tip = "Click to switch scenes; double-click to rename, right-click for more"
+tab_start_tip = "★ Opening scene. Click to switch scenes; double-click to rename, right-click for more"
+rename = "Rename"
+duplicate = "Duplicate"
+copy_name = "{name} copy"
+set_start = "Set as opening"
+is_start = "This is already the opening scene"
+move_left = "Move left"
+move_right = "Move right"
+at_end = "Already at that end"
+delete = "Delete scene"
+keep_one = "A file needs at least one scene"
+
+[err.scene]
+recording = "Stop recording or camera playback first"
+calculating = "Still calculating; switch scenes when it finishes"
+
 [panel.dock]
 tree_title = "Object tree"
 tab_props = "Properties"
@@ -2883,6 +2927,10 @@ tip = "Program: arrange blocks for what happens on a click, a drag or after a ti
 [tool.interact_camera]
 label = "Camera"
 tip = "Camera: save views, choose the opening one, and set whether players can orbit or zoom"
+
+[tool.interact_scenes]
+label = "Scenes"
+tip = "Scenes: show or hide the scene tabs under the toolbar; one file can hold several scenes"
 
 [panel.interact_camera]
 title = "Camera"

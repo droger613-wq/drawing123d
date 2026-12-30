@@ -92,6 +92,7 @@ impl eframe::App for App {
         self.update_poll(&ctx);
         self.poll_worker(&ctx);
         self.ai_poll(&ctx);
+        self.scene_sync();
         self.validate_selected_instance();
         self.frames_tick(&ctx);
         self.anim_tick(&ctx);
@@ -159,6 +160,7 @@ impl eframe::App for App {
             self.dock_sync();
         }
         self.toolbar_ui(ui);
+        self.scene_tabs_ui(ui);
 
         self.status_bar_ui(ui);
         // 底部時間軸在停靠面板之前加入：跨整個寬度，停靠面板在它上方。

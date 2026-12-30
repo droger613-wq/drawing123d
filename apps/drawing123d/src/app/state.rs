@@ -333,6 +333,8 @@ pub(crate) struct App {
     pub(crate) shots: crate::interact::camera_panel::ShotsState,
     /// 互動積木編輯器（見 app/blocks_ui.rs）。
     pub(crate) blocks: crate::blocks::BlocksState,
+    /// 場景分頁列（見 app/scenes_ui.rs）。
+    pub(super) scenes: super::scenes_ui::ScenesState,
     /// 自動更新（0.33.8，見 update.rs）。
     pub(super) update: update::UpdateState,
 }
@@ -409,6 +411,7 @@ impl App {
             interact: Default::default(),
             shots: Default::default(),
             blocks: Default::default(),
+            scenes: Default::default(),
             update: update::UpdateState::default(),
         }
     }
@@ -841,6 +844,7 @@ impl App {
                     self.anim.physics_preview = None;
                 }
                 self.anim_after_exec(rec_kind);
+                self.scene_sync();
                 self.set_ok(msg);
             }
             Err(err) => {

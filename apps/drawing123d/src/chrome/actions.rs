@@ -97,6 +97,8 @@ pub(crate) enum Act {
     InteractBlocks,
     /// 互動：鏡頭清單與玩家能不能轉動、縮放
     InteractCamera,
+    /// 互動：開關場景分頁列
+    InteractScenes,
     /// 以下是建築CAD模式的入口。選取：結束進行中的工具，回到一般點選
     SelectTool,
     /// 只移動／只旋轉的把手（`ToggleGizmo` 是兩者合併）
@@ -143,6 +145,7 @@ impl Act {
                 | Act::ThreadHoles
                 | Act::Exploded
                 | Act::ObjectTree
+                | Act::InteractScenes
                 | Act::Animation
                 | Act::Help
                 | Act::SelectTool
@@ -168,6 +171,7 @@ impl Act {
                 | Act::InteractTrack
                 | Act::InteractBlocks
                 | Act::InteractCamera
+                | Act::InteractScenes
                 | Act::Help
                 | Act::Undo
                 | Act::Redo
@@ -562,6 +566,7 @@ impl App {
             Act::InteractTrack => self.interact_track_tool(),
             Act::InteractBlocks => self.blocks_toggle(),
             Act::InteractCamera => self.shots_toggle(),
+            Act::InteractScenes => self.scenes_toggle(),
             Act::Export3mf => self.export_3mf(),
             Act::SelectAll => self.select_all(),
             Act::Help => self.chrome.help_open = !self.chrome.help_open,

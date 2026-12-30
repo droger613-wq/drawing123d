@@ -218,7 +218,7 @@ impl Doc {
                 })
                 .sum()
         }
-        walk(&self.nodes, id)
+        self.scene_nodes().map(|nodes| walk(nodes, id)).sum()
     }
 
     /// 刪除自訂材質定義；仍被引用時回 Err(引用數)（存在性由呼叫端先查）。
