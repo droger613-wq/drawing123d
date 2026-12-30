@@ -6,6 +6,8 @@ pub(crate) const EXACT: &[(&str, &str)] = &[
     ("已更新人物的骨架與動作", "msg.core_session.figure_updated"),
     ("已裝上骨架", "msg.core_session.figure_built"),
     ("已調整骨架", "msg.core_session.figure_rebuilt"),
+    ("這個人物不是人形骨架，不能做動作", "err.core_session.figure_not_human"),
+    ("動作的時間要由小到大", "err.core_session.figure_times"),
     ("這個人物已經有自己的骨架", "err.core_session.figure_own_bones"),
     ("選取的物件裡面已經有人物", "err.core_session.figure_inside"),
     ("人物的骨架資料不正確", "err.core_session.figure_bones"),

@@ -60,6 +60,17 @@ fn segment_px(s: &Screen<'_>, at: [f32; 2], a: Vec3, b: Vec3) -> Option<f32> {
     Some((a + ab * t - p).length())
 }
 
+/// 游標下的圓環。
+pub(crate) fn hit_ring(s: &Screen<'_>, at: [f32; 2], frame: &DMat4, scale: f32) -> Option<usize> {
+    let near = (0..3).filter_map(|i| Some((i, ring_px(s, at, frame, scale, i)?))).filter(|(_, d)| *d <= 10.0);
+    near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+}
+
+fn ring_px(s: &Screen<'_>, at: [f32; 2], frame: &DMat4, scale: f32, i: usize) -> Option<f32> {
+    let pts = ring(origin(frame), axis(frame, i), scale * RING);
+    pts.windows(2).filter_map(|p| segment_px(s, at, p[0], p[1])).reduce(f32::min)
+}
+
 /// 游標下的把手；中心點優先，其次箭頭，最後圓環。
 pub(crate) fn hit(s: &Screen<'_>, at: [f32; 2], frame: &DMat4, scale: f32) -> Option<Handle> {
     let c = origin(frame);
@@ -76,11 +87,7 @@ pub(crate) fn hit(s: &Screen<'_>, at: [f32; 2], frame: &DMat4, scale: f32) -> Op
         })
         .collect();
     let rings = (0..3)
-        .filter_map(|i| {
-            let pts = ring(c, axis(frame, i), scale * RING);
-            let d = pts.windows(2).filter_map(|p| segment_px(s, at, p[0], p[1])).reduce(f32::min)?;
-            Some((Handle::Rotate(i), d))
-        })
+        .filter_map(|i| Some((Handle::Rotate(i), ring_px(s, at, frame, scale, i)?)))
         .collect();
     nearest(shafts, 8.0).or_else(|| nearest(rings, 7.0))
 }
@@ -105,6 +112,14 @@ pub(crate) fn circle(out: &mut Vec<ThickLineSegment>, c: Vec3, n: Vec3, r: f32, 
 
 pub(crate) fn center(out: &mut Vec<PointMarker>, pos: Vec3, color: [f32; 4], size_px: f32) {
     out.push(PointMarker { pos, color, size_px, depth_test: false });
+}
+
+/// 只畫三個圓環。
+pub(crate) fn draw_rings(frame: &DMat4, scale: f32, hot: Option<usize>, lines: &mut Vec<ThickLineSegment>) {
+    for i in 0..3 {
+        let (color, width) = if hot == Some(i) { (HOVER, 6.0) } else { (AXIS_COLORS[i], 4.0) };
+        circle(lines, origin(frame), axis(frame, i), scale * RING, color, width);
+    }
 }
 
 /// 畫出整個圓點；`hover` 是游標下或正在拖的把手。

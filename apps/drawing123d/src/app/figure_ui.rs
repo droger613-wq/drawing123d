@@ -19,9 +19,11 @@ impl App {
 
     pub(super) fn figures_window_ui(&mut self, ctx: &egui::Context, stage: egui::Rect) {
         if !self.figures.open {
+            self.figure_bend();
             return;
         }
         self.figure_rig_check();
+        self.figure_motion_check(ctx);
         let bare = self.figure_bare();
         let mut exits = Vec::new();
         FigureCtx {
@@ -36,7 +38,9 @@ impl App {
         .window_ui(ctx, stage);
         if !self.figures.open {
             self.figures.rig = None;
+            self.figures.motion = None;
         }
+        self.figure_bend();
         for exit in exits {
             match exit {
                 FigureExit::Import => self.import_any(),
@@ -44,6 +48,10 @@ impl App {
                 FigureExit::RigStart(ids) => self.figure_rig_start(ids),
                 FigureExit::RigDone => self.figure_rig_done(),
                 FigureExit::RigCancel => self.figures.rig = None,
+                FigureExit::AddPreset(id, preset) => self.figure_add_preset(&id, preset),
+                FigureExit::MotionStart(id, motion) => self.figure_motion_start(id, motion.as_deref()),
+                FigureExit::MotionDone => self.figure_motion_done(),
+                FigureExit::MotionCancel => self.figures.motion = None,
                 FigureExit::SetRig(rig) => {
                     self.exec(Command::SetRig { rig });
                 }

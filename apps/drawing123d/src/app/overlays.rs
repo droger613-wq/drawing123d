@@ -50,6 +50,7 @@ impl App {
         );
         self.interact_overlays(vp_h, &mut sketch_fills, &mut thick_lines, &mut point_markers);
         self.figure_rig_overlays(&mut thick_lines, &mut point_markers);
+        self.figure_motion_overlays(vp_h, &mut thick_lines, &mut point_markers);
 
         (
             face_highlights,

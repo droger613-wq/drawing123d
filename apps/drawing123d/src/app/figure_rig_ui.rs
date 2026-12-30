@@ -13,7 +13,7 @@ use viewport_egui::{PointMarker, ThickLineSegment};
 
 impl App {
     /// 人物的座標換到世界座標；還不是群組時兩者相同。物件不在最上層了就是 `None`。
-    fn figure_place(&self, ids: &[String]) -> Option<DMat4> {
+    pub(super) fn figure_place(&self, ids: &[String]) -> Option<DMat4> {
         let doc = &self.session.doc;
         let all: Option<Vec<&SceneNode>> = ids.iter().map(|id| doc.get(id)).collect();
         match all?[..] {
