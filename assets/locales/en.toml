@@ -1808,7 +1808,7 @@ body = "The File menu opens and saves projects. “Import…” picks the format
 
 [help.scenes]
 title = "Scenes"
-body = "The tabs under the toolbar are the scenes in this file, for example a living room, a kitchen and a second floor. Press + New scene to add an empty one and click a tab to switch; ⋯ (or right-click a tab) renames, duplicates, reorders or deletes a scene and sets the opening one, and double-clicking also renames. Each scene has its own objects, annotations, animation, physics, interaction and cameras; the parts library, hole specs, shared holes and custom materials belong to the whole file and change everywhere. Copy objects in one scene and paste them in another. Undo returns to the scene where the step was made; switching scenes is not a step.\n• Exporting includes only the current scene.\n• Files with two or more scenes, or with a named scene, cannot be opened by version 0.51.2 or earlier."
+body = "Choose Interact → Scenes to open the tabs under the toolbar (files with several scenes show them automatically). Each tab is a scene in this file, for example a living room, a kitchen and a second floor. Press + New scene to add an empty one and click a tab to switch; ⋯ (or right-click a tab) renames, duplicates, reorders or deletes a scene and sets the opening one, and double-clicking also renames. Each scene has its own objects, annotations, animation, physics, interaction and cameras; the parts library, hole specs, shared holes and custom materials belong to the whole file and change everywhere. Copy objects in one scene and paste them in another. Undo returns to the scene where the step was made; switching scenes is not a step.\n• Exporting includes only the current scene.\n• Files with two or more scenes, or with a named scene, cannot be opened by version 0.51.2 or earlier."
 
 [help.units]
 title = "Units"
@@ -2927,6 +2927,10 @@ tip = "Program: arrange blocks for what happens on a click, a drag or after a ti
 [tool.interact_camera]
 label = "Camera"
 tip = "Camera: save views, choose the opening one, and set whether players can orbit or zoom"
+
+[tool.interact_scenes]
+label = "Scenes"
+tip = "Scenes: show or hide the scene tabs under the toolbar; one file can hold several scenes"
 
 [panel.interact_camera]
 title = "Camera"

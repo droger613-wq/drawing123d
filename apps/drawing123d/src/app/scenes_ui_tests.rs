@@ -13,6 +13,8 @@ fn harness() -> Harness<'static, App> {
         .allow_missing_glyphs()
         .build_ui_state(move |ui, app: &mut App| eframe::App::ui(app, ui, &mut frame), App::new());
     steps(&mut h);
+    h.state_mut().scenes_toggle();
+    steps(&mut h);
     h
 }
 
@@ -36,6 +38,25 @@ fn add_box(h: &mut Harness<'static, App>) -> String {
 fn names(h: &Harness<'static, App>) -> Vec<String> {
     let app = h.state();
     app.session.scenes().list().iter().map(|s| scene_name(&app.i18n, s).to_owned()).collect()
+}
+
+#[test]
+fn the_bar_opens_from_the_interact_menu_and_shows_by_itself_for_several_scenes() {
+    let mut app = App::new();
+    let ctx = egui::Context::default();
+    let press = |app: &mut App| {
+        app.run_act(crate::chrome::Act::InteractScenes, egui::Rect::NOTHING, &ctx);
+    };
+    assert!(!app.scenes_shown());
+    press(&mut app);
+    assert!(app.scenes_shown());
+    press(&mut app);
+    assert!(!app.scenes_shown());
+    app.scenes_reset();
+    app.exec(Command::AddScene { name: None, copy_of: None });
+    assert!(app.scenes_shown());
+    press(&mut app);
+    assert!(!app.scenes_shown());
 }
 
 #[test]

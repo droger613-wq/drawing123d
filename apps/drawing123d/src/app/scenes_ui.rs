@@ -15,6 +15,8 @@ use viewport::Camera;
 const TAB_HEIGHT: f32 = 28.0;
 
 pub(crate) struct ScenesState {
+    /// 分頁列的開關；沒按過時，檔案有多個場景（或取過名字）才顯示。
+    open: Option<bool>,
     /// 畫面目前屬於哪個場景。
     shown: String,
     /// 離開場景時的視角，回來時還原。不存檔。
@@ -25,7 +27,7 @@ pub(crate) struct ScenesState {
 
 impl Default for ScenesState {
     fn default() -> Self {
-        Self { shown: doc::MAIN_SCENE.into(), views: HashMap::new(), rename: None }
+        Self { open: None, shown: doc::MAIN_SCENE.into(), views: HashMap::new(), rename: None }
     }
 }
 
@@ -103,8 +105,23 @@ impl App {
         }
     }
 
+    /// 分頁列現在有沒有顯示。
+    pub(super) fn scenes_shown(&self) -> bool {
+        let list = self.session.scenes().list();
+        self.scenes.open.unwrap_or(list.len() > 1 || !list[0].name.is_empty())
+    }
+
+    /// 「互動」→「場景」：開關分頁列。
+    pub(crate) fn scenes_toggle(&mut self) {
+        self.scenes.open = Some(!self.scenes_shown());
+        self.scenes.rename = None;
+    }
+
     /// 場景分頁列。要在停靠面板之前加入，才會跨整個寬度。
     pub(super) fn scene_tabs_ui(&mut self, ui: &mut Ui) {
+        if !self.scenes_shown() {
+            return;
+        }
         let blocked = self.scene_blocked();
         if blocked.is_some() {
             self.scenes.rename = None;
