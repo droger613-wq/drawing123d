@@ -379,7 +379,7 @@ impl<'a> AnalysisCtx<'a> {
     // 同幀 render 看得到，與原版直接 insert 時序一致。
     fn refresh_section_view(&mut self) {
         if !self.state.section_view {
-            self.drop_clipped();
+            Self::drop_clipped(self.state, self.exits);
             self.state.clipped_sig.clear();
             return;
         }
@@ -394,7 +394,7 @@ impl<'a> AnalysisCtx<'a> {
             return;
         }
         self.state.clipped_sig = sig;
-        self.drop_clipped();
+        Self::drop_clipped(self.state, self.exits);
         self.state.clipped_gen += 1;
         let turn = self.state.clipped_gen;
         for (id, k, world) in flats {
@@ -408,9 +408,9 @@ impl<'a> AnalysisCtx<'a> {
         self.analysis_run_section();
     }
 
-    fn drop_clipped(&mut self) {
-        for (_, key) in self.state.clipped.drain() {
-            self.exits.push(AnalysisExit::RemoveMesh(key));
+    fn drop_clipped(state: &mut AnalysisState, exits: &mut Vec<AnalysisExit>) {
+        for (_, key) in state.clipped.drain() {
+            exits.push(AnalysisExit::RemoveMesh(key));
         }
     }
 
