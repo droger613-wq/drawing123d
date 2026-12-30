@@ -27,6 +27,8 @@ pub(crate) struct RigDraft {
     pub(crate) ids: Vec<String>,
     pub(crate) name: String,
     pub(crate) body: Body,
+    /// 自動擺的位置。
+    first: Body,
     pub(crate) parts: Vec<Part>,
     /// 指定整個跟著哪根骨頭的實體。
     pub(crate) fixed: HashMap<String, Role>,
@@ -38,9 +40,9 @@ pub(crate) struct RigDraft {
 }
 
 impl RigDraft {
-    pub(crate) fn new(ids: Vec<String>, name: String, parts: Vec<Part>) -> Self {
-        let body = guess(&parts);
-        Self { ids, name, body, parts, fixed: HashMap::new(), both: true, hover: None, drag: None }
+    pub(crate) fn new(ids: Vec<String>, name: String, parts: Vec<Part>, points: &[DVec3]) -> Self {
+        let body = Body::fit(points);
+        Self { ids, name, body, first: body, parts, fixed: HashMap::new(), both: true, hover: None, drag: None }
     }
 
     /// 之前指定過骨頭的網格照舊。
@@ -60,7 +62,7 @@ impl RigDraft {
     }
 
     pub(crate) fn guess_again(&mut self) {
-        self.body = guess(&self.parts);
+        self.body = self.first;
     }
 
     pub(crate) fn plan(&self) -> FigurePlan {
@@ -110,9 +112,4 @@ impl RigDraft {
             marks.push(PointMarker { pos: self.at(i, place), color, size_px, depth_test: false });
         }
     }
-}
-
-fn guess(parts: &[Part]) -> Body {
-    let (lo, hi) = parts.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(lo, hi), p| (lo.min(p.lo), hi.max(p.hi)));
-    Body::guess(lo.to_array(), hi.to_array())
 }

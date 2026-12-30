@@ -46,6 +46,30 @@ fn the_guess_stands_inside_the_box_and_is_symmetric() {
 }
 
 #[test]
+fn open_arms_show_where_the_shoulders_are() {
+    // 大頭矮身：手臂平舉在身高一半的地方；耳朵也很寬
+    let arm = post(DVec3::new(150.0, 0.0, 500.0), DVec3::new(500.0, 0.0, 500.0), 40.0, 12);
+    let mut points: Vec<DVec3> = arm.positions.chunks_exact(3).map(|p| DVec3::new(p[0].into(), p[1].into(), p[2].into())).collect();
+    points.push(DVec3::new(430.0, 0.0, 800.0));
+    points.extend([DVec3::ZERO, DVec3::new(0.0, 0.0, 1000.0)]);
+    points.extend(points.clone().iter().map(|p| DVec3::new(-p.x, p.y, p.z)));
+    let b = Body::fit(&points);
+    let z = |r: Role| b.points[r as usize][2];
+    assert!((z(Role::LeftUpperArm) - 500.0).abs() < 1.0 && (z(Role::RightHand) - 500.0).abs() < 1.0, "{b:?}");
+    assert!(z(Role::Head) > 500.0 && z(Role::Head) < 600.0 && z(Role::Hips) < 400.0);
+    // 斜斜張開的大人
+    let arm = post(DVec3::new(200.0, 0.0, 1450.0), DVec3::new(700.0, 0.0, 950.0), 40.0, 20);
+    let mut points: Vec<DVec3> = arm.positions.chunks_exact(3).map(|p| DVec3::new(p[0].into(), p[1].into(), p[2].into())).collect();
+    points.extend(points.clone().iter().map(|p| DVec3::new(-p.x, p.y, p.z)));
+    points.extend([DVec3::ZERO, DVec3::new(0.0, 0.0, 1800.0)]);
+    let b = Body::fit(&points);
+    assert!((b.points[Role::LeftUpperArm as usize][2] - 1450.0).abs() < 120.0, "{b:?}");
+    // 沒有張開手：照大人的比例
+    let plain = [DVec3::new(-200.0, -100.0, 0.0), DVec3::new(200.0, 100.0, 1800.0)];
+    assert_eq!(Body::fit(&plain), Body::guess(plain[0].to_array(), plain[1].to_array()));
+}
+
+#[test]
 fn a_rig_gives_the_same_joints_back() {
     let mut body = person();
     body.move_point(Role::LeftHand as usize, [600.0, -50.0, 1200.0], true);

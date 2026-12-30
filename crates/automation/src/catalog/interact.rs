@@ -94,10 +94,10 @@ pub(super) const GUIDE_SET: OpDoc = OpDoc {
 
 pub(super) const FIGURE_BUILD: OpDoc = OpDoc {
     name: "figure_build",
-    summary: "幫物件裝上人形骨架（15 根骨頭），變成人物；ids 是一個群組，或要收成一個人物的幾個最上層物件。人物要站直、面朝 -Y（左手在 +X）。關節照外框自動擺，再套上 joints；網格自動算每個頂點跟著哪些骨頭，CAD 實體整個跟著最近的骨頭。對裝好的人物再做一次就是調整，動作留著；目前的關節用 info 的 figures 的 joints 查。",
+    summary: "幫物件裝上人形骨架（15 根骨頭），變成人物；ids 是一個群組，或要收成一個人物的幾個最上層物件。人物要站直、面朝 -Y（左手在 +X）。關節照外形自動擺，再套上 joints；網格自動算每個頂點跟著哪些骨頭，CAD 實體整個跟著最近的骨頭。對裝好的人物再做一次就是調整，動作留著；目前的關節用 info 的 figures 的 joints 查。",
     params: &[
         p("ids", "string[]", true, "最上層物件的 id"),
-        p("name", "string", false, "新人物的名稱；ids 是群組時不改名").default("人物"),
+        p("name", "string", false, "新人物的名稱；ids 是群組時不改名").default("\"人物\""),
         p("joints", "object", false, "關節名稱對應 [x,y,z]（mm；群組座標，還不是群組時是世界座標）。名稱：hips、chest、head、left_upper_arm、left_forearm、left_hand、left_thigh、left_shin、left_foot（各骨頭的起點，另一邊換成 right_）、head_top、left_fingers、left_toes（末端，另一邊換成 right_）").default("{}"),
         p("parts", "object", false, "實體 id 對應骨頭名稱，整個跟著那根骨頭，例如 {\"s_3\":\"left_hand\"}；沒寫的自動判斷").default("{}"),
     ],

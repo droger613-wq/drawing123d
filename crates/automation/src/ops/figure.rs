@@ -30,7 +30,7 @@ fn unknown_name(field: &str, name: &str, all: &[&str]) -> ApiError {
     ApiError::new(Code::Schema, format!("沒有這個骨頭或關節：{name}")).with_field(field).with_hint(format!("可用的名稱：{}", all.join("、")))
 }
 
-/// 裝上人形骨架；關節照外框自動擺，再套上指定的位置。
+/// 裝上人形骨架；關節照外形自動擺，再套上指定的位置。
 pub fn build<K: GeometryKernel>(session: &Session, kernel: &mut K, spec: &BuildSpec<'_>) -> Result<Command, ApiError> {
     let doc = &session.doc;
     require_top(doc, spec.ids)?;
@@ -39,20 +39,21 @@ pub fn build<K: GeometryKernel>(session: &Session, kernel: &mut K, spec: &BuildS
         _ => None,
     };
     let back = group.and_then(|g| doc.world_of(g.id())).unwrap_or_default().inverse();
-    let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+    let mut points = Vec::new();
     let mut centers = HashMap::new();
     for f in doc.flatten(true).iter().filter(|f| spec.ids.iter().any(|id| id == f.top_id)) {
         let mesh = kernel.mesh(&f.geom).map_err(|e| ApiError::new(Code::Kernel, e))?.mesh;
         let b = topology::world_bbox(&mesh, &(back * f.world));
         let (min, max) = (DVec3::from(b.min), DVec3::from(b.max));
-        (lo, hi) = (lo.min(min), hi.max(max));
+        let to = back * f.world;
+        points.extend(mesh.positions.chunks_exact(3).map(|p| to.transform_point3(DVec3::new(p[0].into(), p[1].into(), p[2].into()))));
         centers.insert(f.id.to_owned(), ((min + max) * 0.5).to_array());
     }
     if centers.is_empty() {
         return Err(ApiError::new(Code::Op, "人物要有至少一個物件"));
     }
     let known = doc.figures().iter().find(|f| spec.ids.contains(&f.node.id)).and_then(|f| Body::of(f.rig));
-    let mut body = known.unwrap_or_else(|| Body::guess(lo.to_array(), hi.to_array()));
+    let mut body = known.unwrap_or_else(|| Body::fit(&points));
     for (name, at) in spec.joints {
         let i = NAMES.iter().position(|n| n == name).ok_or_else(|| unknown_name("joints", name, &NAMES))?;
         body.points[i] = *at;
