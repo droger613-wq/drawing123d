@@ -151,7 +151,7 @@ impl FigureCtx<'_> {
     fn name_ui(&mut self, ui: &mut Ui, key: (&str, &str), name: &str) -> Option<String> {
         let typing = self.state.name.as_ref().filter(|((f, m), _)| (f.as_str(), m.as_str()) == key);
         let mut text = typing.map_or_else(|| name.to_owned(), |n| n.1.clone());
-        let r = ui.add(TextEdit::singleline(&mut text).desired_width(150.0).min_size(vec2(0.0, TOUCH)));
+        let r = ui.add(TextEdit::singleline(&mut text).vertical_align(egui::Align::Center).desired_width(150.0).min_size(vec2(0.0, TOUCH)));
         if r.has_focus() {
             self.state.name = Some(((key.0.to_owned(), key.1.to_owned()), text));
             return None;
