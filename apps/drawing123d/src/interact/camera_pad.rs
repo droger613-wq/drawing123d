@@ -92,9 +92,13 @@ impl Key {
         if self.way.z == 0.0 { LONG } else { SLANTED }
     }
 
-    /// 名稱放哪裡；斜著擺的，尖端朝裡面時靠近底，朝自己時靠近尖端。
+    /// 名稱放哪裡：「前」寫在看得到的圓底中間，「後」在圓錐寬的那一頭。
     fn label(&self) -> Vec3 {
-        self.at(LABEL + 0.06 * self.way.z)
+        self.at(match self.way.z {
+            z if z < 0.0 => 0.0,
+            z if z > 0.0 => 0.08,
+            _ => LABEL,
+        })
     }
 
     fn has(&self, p: Vec2) -> bool {
