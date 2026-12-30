@@ -21,6 +21,7 @@ members = [
   "crates/logic-run",
   "crates/play",
   "crates/sound",
+  "crates/voice",
   "apps/drawing123d-cli",
   "apps/ui-kit-gallery",
   "apps/drawing123d",
@@ -68,6 +69,7 @@ logic-ast = { path = "crates/logic-ast" }
 logic-run = { path = "crates/logic-run" }
 play = { path = "crates/play" }
 sound = { path = "crates/sound" }
+voice = { path = "crates/voice" }
 session = { path = "crates/session" }
 sim = { path = "crates/sim" }
 automation = { path = "crates/automation" }
@@ -77,6 +79,8 @@ viewport-gpu = { path = "crates/viewport-gpu" }
 viewport-egui = { path = "crates/viewport-egui" }
 ui-kit = { path = "crates/ui-kit" }
 web-time = "1"
+# 讀聲音檔（MPL-2.0，純 Rust，桌面與網頁版都能用）
+symphonia = { version = "0.5.5", default-features = false, features = ["aac", "flac", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 # 播放聲音（Apache-2.0）；網頁版用瀏覽器的
 cpal = "0.18.2"
 # 自動更新檔驗證

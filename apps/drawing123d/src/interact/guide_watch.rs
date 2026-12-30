@@ -42,6 +42,9 @@ pub(crate) struct Watch {
     pub(crate) trail: Vec<String>,
     pub(crate) lang: ViewerLang,
     pub(crate) auto: bool,
+    pub(crate) muted: bool,
+    /// 開始過幾步；同一步再來一次時旁白重說。
+    pub(crate) turn: u64,
     pub(crate) phase: Phase,
     /// 鏡頭移到這一步的起點。
     pub(crate) glide: Option<CameraMove>,
@@ -58,14 +61,29 @@ pub(crate) struct Watch {
 
 impl Watch {
     pub(crate) fn new(at: String, lang: ViewerLang) -> Self {
-        let trail = Vec::new();
-        Self { at, trail, lang, auto: false, phase: Phase::Out, glide: None, free: false, dark: 0.0, lead: 0.0, secs: 0.0, begun: false, counting: false }
+        Self {
+            at,
+            trail: Vec::new(),
+            lang,
+            auto: false,
+            muted: false,
+            turn: 0,
+            phase: Phase::Out,
+            glide: None,
+            free: false,
+            dark: 0.0,
+            lead: 0.0,
+            secs: 0.0,
+            begun: false,
+            counting: false,
+        }
     }
 
     /// 開始這一步；`lead` 是鏡頭移過來要幾秒，移到了才計時。
     pub(crate) fn enter(&mut self, lead: f64, glide: Option<CameraMove>) {
         (self.phase, self.lead, self.glide) = (Phase::Show, lead, glide);
         (self.secs, self.begun, self.free) = (0.0, false, false);
+        self.turn += 1;
     }
 
     /// 走一段時間。`stay` 是這一步停幾秒、`leave` 是怎麼往下走，`ready` 是新場景的形狀算好了。
@@ -108,6 +126,11 @@ impl Watch {
         }
     }
 
+    /// 鏡頭到位了，可以說旁白。
+    pub(crate) fn speaking(&self) -> bool {
+        self.phase == Phase::Show && self.begun
+    }
+
     /// 這一步停夠久了。
     pub(crate) fn over(&self, stay: f64) -> bool {
         self.phase == Phase::Show && self.secs >= self.lead + stay
@@ -127,6 +150,8 @@ pub(crate) enum WatchExit {
     Choose(Option<String>),
     /// 換另一種語言。
     Swap,
+    /// 聲音開或關。
+    Mute(bool),
     /// 從第一步開始。
     Again,
     Auto(bool),

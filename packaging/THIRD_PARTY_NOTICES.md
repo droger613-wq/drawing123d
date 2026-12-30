@@ -94,12 +94,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Symphonia 0.5.5（讀取旁白與配樂的聲音檔）
+
+授權：MPL-2.0（全文：<https://mozilla.org/MPL/2.0/>），Copyright (c) 2019-2022 The Project Symphonia Developers。用於讀取 MP3、M4A、WAV、OGG 與 FLAC（crates.io 套件 `symphonia` 及其 `symphonia-*`），未修改。原始碼：<https://github.com/pdeljanov/Symphonia>。
+
 ## Rust 套件
 
 
 
 <!-- BEGIN RUST PACKAGES（由 tools/gen-notices.ps1 產生，請勿手改此區段） -->
-共 581 個外部 Rust 套件（依名稱排序）。
+共 597 個外部 Rust 套件（依名稱排序）。
 
 | 套件 | 版本 | 授權 |
 |---|---|---|
@@ -194,6 +198,7 @@ SOFTWARE.
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | core-graphics | 0.23.2 | MIT OR Apache-2.0 |
 | core-graphics-types | 0.1.3 | MIT OR Apache-2.0 |
+| core_detect | 1.0.0 | MIT/Apache-2.0 |
 | coreaudio-rs | 0.14.2 | MIT/Apache-2.0 |
 | cow-utils | 0.1.3 | MIT |
 | cpal | 0.18.2 | Apache-2.0 |
@@ -235,6 +240,7 @@ SOFTWARE.
 | either | 1.19.0 | MIT OR Apache-2.0 |
 | emath | 0.38.0 | MIT OR Apache-2.0 |
 | ena | 0.14.4 | MIT OR Apache-2.0 |
+| encoding_rs | 0.8.44 | (Apache-2.0 OR MIT) AND BSD-3-Clause |
 | endi | 1.1.1 | MIT |
 | enumflags2 | 0.7.12 | MIT OR Apache-2.0 |
 | enumflags2_derive | 0.7.12 | MIT OR Apache-2.0 |
@@ -248,6 +254,7 @@ SOFTWARE.
 | euclid | 0.22.14 | MIT OR Apache-2.0 |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT |
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT |
+| extended | 0.1.0 | MIT |
 | fast-float2 | 0.2.4 | MIT OR Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | fax | 0.2.7 | MIT |
@@ -363,6 +370,7 @@ SOFTWARE.
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | minreq | 3.0.0 | ISC |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 |
+| multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT |
 | naga | 30.0.2 | MIT OR Apache-2.0 |
 | naga-types | 30.0.2 | MIT OR Apache-2.0 |
 | nalgebra | 0.35.0 | Apache-2.0 |
@@ -540,6 +548,18 @@ SOFTWARE.
 | strum | 0.28.0 | MIT |
 | strum_macros | 0.28.0 | MIT |
 | subtle | 2.6.1 | BSD-3-Clause |
+| symphonia | 0.5.5 | MPL-2.0 |
+| symphonia-bundle-flac | 0.5.5 | MPL-2.0 |
+| symphonia-bundle-mp3 | 0.5.5 | MPL-2.0 |
+| symphonia-codec-aac | 0.5.5 | MPL-2.0 |
+| symphonia-codec-pcm | 0.5.5 | MPL-2.0 |
+| symphonia-codec-vorbis | 0.5.5 | MPL-2.0 |
+| symphonia-core | 0.5.5 | MPL-2.0 |
+| symphonia-format-isomp4 | 0.5.5 | MPL-2.0 |
+| symphonia-format-ogg | 0.5.5 | MPL-2.0 |
+| symphonia-format-riff | 0.5.5 | MPL-2.0 |
+| symphonia-metadata | 0.5.5 | MPL-2.0 |
+| symphonia-utils-xiph | 0.5.5 | MPL-2.0 |
 | syn | 2.0.119 | MIT OR Apache-2.0 |
 | syn | 3.0.10 | MIT OR Apache-2.0 |
 | synstructure | 0.14.0 | MIT |

@@ -22,7 +22,7 @@ fn steps_cross_scenes_and_are_saved_as_version_18() {
     let (mut doc, roof, next) = two_scenes();
     assert!(doc.to_project_json().unwrap().contains("\"version\":17"), "沒有步驟時舊版還讀得到");
     let first = GuideStep { clip: Some("clip_1".into()), mark: Some(roof), text: "掀開屋頂".into(), ..step("st_1", "main") };
-    let guide = Guide { steps: vec![first, GuideStep { secs: Some(9.0), ..step("st_2", &next) }] };
+    let guide = Guide { steps: vec![first, GuideStep { secs: Some(9.0), ..step("st_2", &next) }], ..Default::default() };
     assert!(doc.set_guide(guide.clone()).unwrap());
     assert!(!doc.set_guide(guide.clone()).unwrap());
     assert_eq!(doc.guide_secs(), 11.5);
@@ -41,7 +41,7 @@ fn steps_cross_scenes_and_are_saved_as_version_18() {
 fn deleting_things_keeps_the_step_and_its_text() {
     let (mut doc, roof, next) = two_scenes();
     let first = GuideStep { clip: Some("clip_1".into()), mark: Some(roof.clone()), text: "掀開屋頂".into(), ..step("st_1", "main") };
-    doc.set_guide(Guide { steps: vec![first, step("st_2", &next)] }).unwrap();
+    doc.set_guide(Guide { steps: vec![first, step("st_2", &next)], ..Default::default() }).unwrap();
     doc.remove_anim_clip("clip_1");
     doc.remove(&[roof.leaf_id().to_owned()]);
     doc.delete_scene(&next).unwrap();
@@ -64,10 +64,10 @@ fn a_choice_can_only_lead_to_a_step_that_is_there() {
     let (mut doc, ..) = two_scenes();
     let ask = |to: &str| Next::Choice(vec![geom::guide::Choice { text: "去".into(), to: Some(to.into()), ..Default::default() }]);
     let steps = vec![GuideStep { next: ask("st_2"), ..step("st_1", "main") }, step("st_2", "main")];
-    assert!(doc.set_guide(Guide { steps: steps.clone() }).unwrap());
+    assert!(doc.set_guide(Guide { steps: steps.clone(), ..Default::default() }).unwrap());
     assert_eq!(doc.guide_secs(), 2.5, "只問去哪裡的那一步不算");
     // 去的步驟刪掉後，選項留著並標出來
-    assert!(doc.set_guide(Guide { steps: steps[..1].to_vec() }).unwrap());
+    assert!(doc.set_guide(Guide { steps: steps[..1].to_vec(), ..Default::default() }).unwrap());
     assert!(doc.step_look(&doc.guide.steps[0]).choice_lost);
-    assert!(doc.set_guide(Guide { steps: vec![GuideStep { next: ask("沒有"), ..steps[0].clone() }] }).is_err());
+    assert!(doc.set_guide(Guide { steps: vec![GuideStep { next: ask("沒有"), ..steps[0].clone() }], ..Default::default() }).is_err());
 }

@@ -1,5 +1,6 @@
-// 解說的畫面：下方的說明、選項與上一步、下一步，右上角的語言、自動播放與結束。
+// 解說的畫面：下方的說明、選項與上一步、下一步，右上角的語言、聲音、自動播放與結束。
 import { GuideRun } from './guide_run.js';
+import { GuideSound, audible } from './guide_sound.js';
 import { GuideStep } from './guide_step.js';
 import { bilingual, say } from './guide_words.js';
 import { LABELS } from './labels.js';
@@ -32,10 +33,11 @@ function box(parent, id) {
 export class Guide {
   /// `go(scene)` 換場景，換好了呼叫 [`Guide.arrive`]；`stage()` 是畫面上的場景，途中是 null。
   /// `leave()` 結束解說，回到一般的播放畫面。
-  constructor({ guide, lang, host, go, stage, leave }) {
+  constructor({ guide, lang, speaker, host, go, stage, leave }) {
     this.lang = lang === 'zh-TW' ? lang : 'en';
     this.lead = guide.lead;
     this.run = new GuideRun(guide.steps);
+    this.sound = audible(guide) ? new GuideSound(speaker, guide) : null;
     Object.assign(this, { go, stage, leave });
     /// 正在解說
     this.on = false;
@@ -82,6 +84,11 @@ export class Guide {
     this.next = button(row, 'next', () => (this.run.last ? this.open() : this.forward()));
     this.top = box(host, '-top');
     this.swap = button(this.top, 'lang', () => this.setLang(this.lang === 'en' ? 'zh-TW' : 'en'));
+    this.voice = button(this.top, 'sound', () => {
+      this.sound.mute(!this.sound.muted);
+      this.caption();
+    });
+    this.voice.hidden = !this.sound;
     this.auto = button(this.top, 'auto', () => this.setAuto(!this.run.auto));
     this.close = button(this.top, 'close', () => this.end());
     this.swap.hidden = !bilingual(this.run.steps);
@@ -94,6 +101,7 @@ export class Guide {
     document.body.dataset.guide = '1';
     this.root.hidden = this.top.hidden = false;
     this.run.start();
+    this.sound?.begin();
     this.caption();
   }
 
@@ -107,6 +115,7 @@ export class Guide {
     if (!this.on) return;
     this.on = false;
     this.run.auto = false;
+    this.sound?.end();
     delete document.body.dataset.guide;
     this.root.hidden = this.top.hidden = true;
     this.leave();
@@ -130,6 +139,7 @@ export class Guide {
   setLang(lang) {
     this.lang = lang;
     this.caption();
+    if (this.arrived) this.sound?.say(this.run.step, lang);
   }
 
   setAuto(on) {
@@ -140,7 +150,13 @@ export class Guide {
     else this.caption();
   }
 
+  /// 這一步的鏡頭已經到位。
+  get arrived() {
+    return !!this.stage() && this.run.secs >= this.run.lead;
+  }
+
   show() {
+    this.sound?.hush();
     this.caption();
     const { step } = this.run;
     const stage = this.stage();
@@ -186,6 +202,8 @@ export class Guide {
     this.hint.hidden = leave !== 'mark';
     this.hint.textContent = L.tapMark;
     this.swap.textContent = L.otherLang;
+    this.voice.textContent = L.sound;
+    this.voice.setAttribute('aria-pressed', String(!this.sound?.muted));
     this.auto.textContent = L.auto;
     this.close.textContent = L.endGuide;
     this.auto.setAttribute('aria-pressed', String(run.auto));
@@ -194,8 +212,9 @@ export class Guide {
   tick(dt) {
     if (!this.on) return;
     const was = this.run.auto;
-    if (this.run.tick(dt)) this.forward();
-    else if (was !== this.run.auto) this.caption();
+    if (this.run.tick(dt)) return this.forward();
+    if (this.arrived) this.sound?.say(this.run.step, this.lang);
+    if (was !== this.run.auto) this.caption();
   }
 
   key(e) {

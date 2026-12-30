@@ -11,6 +11,7 @@ pub(crate) mod dot;
 pub(crate) mod guide_caption;
 pub(crate) mod guide_next;
 pub(crate) mod guide_panel;
+pub(crate) mod guide_voice;
 pub(crate) mod guide_watch;
 mod panel;
 pub(crate) mod places_mark;

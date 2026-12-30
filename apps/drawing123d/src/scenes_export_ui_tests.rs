@@ -59,7 +59,7 @@ fn the_guide_is_offered_with_its_scenes() {
     assert_eq!(dialog(&mut app, true, ExportFocus::All).guide, None, "沒有步驟就不列");
     let first = app.doc().scenes().list()[0].id.clone();
     let step = geom::guide::GuideStep { id: "a".into(), scene: first, text: "看外觀".into(), ..Default::default() };
-    app.exec(Command::SetGuide { guide: geom::guide::Guide { steps: vec![step] } });
+    app.exec(Command::SetGuide { guide: geom::guide::Guide { steps: vec![step], ..Default::default() } });
     for (focus, on) in [(ExportFocus::All, true), (ExportFocus::Guide, true), (ExportFocus::Logic, false)] {
         assert_eq!(dialog(&mut app, true, focus).guide, Some(on));
     }

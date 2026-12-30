@@ -8,7 +8,9 @@ const MAX_VOICES = 24;
 const TOUCHES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
 
 export class Speaker {
-  constructor() {
+  /// `own(name)` 是檔案自己帶的聲音；不是就回 null，改找內建的。
+  constructor(own = () => null) {
+    this.own = own;
     this.buffers = new Map();
     this.touched = false;
     for (const type of TOUCHES) window.addEventListener(type, () => this.wake(), { capture: true, passive: true });
@@ -50,10 +52,14 @@ export class Speaker {
       } else {
         for (const kind of o.what === 'all' ? ['sound', 'music'] : [o.what]) {
           if (o.do === 'stop') this.silence(kind);
-          else this.buses[kind].gain.gain.value = this.buses[kind].volume = o.percent / 100;
+          else this.volume(kind, o.percent / 100);
         }
       }
     }
+  }
+
+  volume(kind, v) {
+    this.buses[kind].gain.gain.value = this.buses[kind].volume = v;
   }
 
   start(kind, name) {
@@ -86,7 +92,7 @@ export class Speaker {
 
   buffer(name) {
     if (!this.buffers.has(name)) {
-      const wave = render(name);
+      const wave = this.own(name) ?? render(name);
       const buffer = wave && this.context.createBuffer(1, wave.length, RATE);
       buffer?.copyToChannel(wave, 0);
       this.buffers.set(name, buffer);
@@ -99,7 +105,7 @@ export class Speaker {
     if (!this.context) return;
     for (const kind of ['sound', 'music']) {
       this.silence(kind);
-      this.buses[kind].gain.gain.value = this.buses[kind].volume = 1;
+      this.volume(kind, 1);
     }
   }
 }

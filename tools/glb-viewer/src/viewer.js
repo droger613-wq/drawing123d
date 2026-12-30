@@ -19,6 +19,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Curtain } from './curtain.js';
 import { readBytes, readConfig, readGlb } from './embedded.js';
 import { Guide } from './guide.js';
+import { audible, waves } from './guide_sound.js';
 import { LABELS } from './labels.js';
 import { Speaker } from './sound.js';
 import { Stage } from './stage.js';
@@ -59,7 +60,8 @@ class Viewer {
     this.host.append(this.renderer.domElement);
     this.curtain = new Curtain(this.host);
     // 瀏覽器要使用者碰過畫面才出聲，所以每個場景共用同一個
-    this.speaker = this.scenes.some((s) => s.interact?.logic?.sound) ? new Speaker() : null;
+    const heard = this.scenes.some((s) => s.interact?.logic?.sound) || (cfg.guide && audible(cfg.guide));
+    this.speaker = heard ? new Speaker(cfg.guide && waves(cfg.guide)) : null;
     this.stage = null;
     this.index = -1;
     this.error = null;
@@ -104,6 +106,7 @@ class Viewer {
     return new Guide({
       guide,
       lang: this.lang,
+      speaker: this.speaker,
       host: this.host,
       go: (index) => this.go(index),
       stage: () => (this.busy || !this.stage?.quiet ? null : this.stage),

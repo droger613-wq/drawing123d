@@ -3,6 +3,7 @@
 //! 步驟跨場景，所以屬於整份文件，不在任何一個場景裡。
 
 use crate::anim::AnimTarget;
+use crate::guide_sound::{GuideMusic, SoundClip};
 use crate::interact::CameraShot;
 use crate::viewer_html::ViewerLang;
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,8 @@ const SHORTEST: f64 = 2.5;
 /// 看完說明後多留的時間，以及動畫播完後多留的時間。
 const READ_REST: f64 = 1.5;
 const CLIP_REST: f64 = 0.8;
+/// 旁白說完後多留的時間。
+const VOICE_REST: f64 = 0.6;
 /// 每秒讀幾個中文字、幾個英文單字。
 const GLYPHS: f64 = 5.5;
 const WORDS: f64 = 2.7;
@@ -46,7 +49,12 @@ pub struct GuideStep {
     /// 英文說明；其中一種沒寫時用另一種。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text_en: String,
-    /// 停留幾秒；沒有時照說明、動畫與鏡頭移動自動算。
+    /// 旁白：[`Guide::sounds`] 裡的 id，中英文各一段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_en: Option<String>,
+    /// 停留幾秒；沒有時照說明、旁白、動畫與鏡頭移動自動算。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secs: Option<f64>,
     #[serde(default, skip_serializing_if = "Next::is_button")]
@@ -139,6 +147,11 @@ impl Leave<'_> {
 pub struct Guide {
     #[serde(default)]
     pub steps: Vec<GuideStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<GuideMusic>,
+    /// 旁白與自選配樂的聲音。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sounds: Vec<SoundClip>,
 }
 
 impl Guide {
@@ -204,7 +217,7 @@ impl Guide {
                 view.check_view()?;
             }
         }
-        Ok(())
+        self.check_sounds()
     }
 }
 
@@ -216,10 +229,11 @@ fn read_secs(text: &str) -> f64 {
     glyphs as f64 / GLYPHS + words as f64 / WORDS
 }
 
-/// 自動算的停留秒數：兩種語言的說明都讀得完、動畫播得完、鏡頭也走得完，取到半秒。
-pub fn auto_secs(texts: [&str; 2], clip: Option<f64>, path: Option<f64>) -> f64 {
+/// 自動算的停留秒數：兩種語言的說明都讀得完、旁白說得完、動畫播得完、鏡頭也走得完，取到半秒。
+pub fn auto_secs(texts: [&str; 2], voice: Option<f64>, clip: Option<f64>, path: Option<f64>) -> f64 {
+    let voice = voice.map_or(0.0, |v| v + VOICE_REST);
     let clip = clip.map_or(0.0, |v| v + CLIP_REST);
-    let longest = (texts.into_iter().map(read_secs).fold(0.0, f64::max) + READ_REST).max(clip).max(path.unwrap_or(0.0)).max(SHORTEST);
+    let longest = (texts.into_iter().map(read_secs).fold(0.0, f64::max) + READ_REST).max(voice).max(clip).max(path.unwrap_or(0.0)).max(SHORTEST);
     ((longest * 2.0).ceil() / 2.0).min(*STEP_SECS.end())
 }
 

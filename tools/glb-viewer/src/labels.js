@@ -34,6 +34,7 @@ export const LABELS = {
     endGuide: '結束解說',
     tapMark: '點亮起來的零件',
     otherLang: 'English',
+    sound: '聲音',
   },
   en: {
     play: 'Play',
@@ -69,5 +70,6 @@ export const LABELS = {
     endGuide: 'Close guide',
     tapMark: 'Tap the glowing part',
     otherLang: '中文',
+    sound: 'Sound',
   },
 };

@@ -58,7 +58,7 @@ fn house() -> Doc {
         ..step("s1", "main")
     };
     let last = GuideStep { mark: Some(AnimTarget::node(&fridge)), secs: Some(9.0), ..step("s2", &kitchen) };
-    doc.set_guide(Guide { steps: vec![first, last] }).unwrap();
+    doc.set_guide(Guide { steps: vec![first, last], ..Default::default() }).unwrap();
     doc
 }
 
@@ -137,4 +137,26 @@ fn choices_point_at_steps_in_the_file() {
     let plan = doc.scene_export_plan(&[], &|_, _| true, &BakeOpts::default(), ONLY).unwrap();
     let guide = doc.guide_viewer(&[("main", &plan)]).unwrap();
     assert_eq!(guide["steps"][0]["choices"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn sounds_go_along_once_and_only_when_used() {
+    use geom::guide_sound::{GuideMusic, SoundClip};
+    let mut doc = house();
+    let mut guide = doc.guide.clone();
+    guide.sounds = ["a", "b", "m"].map(|id| SoundClip::new(id.into(), String::new(), 9.0, id.as_bytes())).to_vec();
+    (guide.steps[0].voice, guide.steps[0].voice_en) = (Some("b".into()), Some("a".into()));
+    guide.music = Some(GuideMusic { sound: "calm".into(), volume: 40.0 });
+    doc.set_guide(guide.clone()).unwrap();
+    assert_eq!(doc.guide.sounds.len(), 2, "沒用到的不存");
+    let secs = doc.step_look(&doc.guide.steps[0]).auto;
+    assert!(secs >= 9.5, "旁白說得完：{secs}");
+    let html = |doc: &Doc| doc.scenes_export_plan(choice(false, ONLY), &BakeOpts::default()).unwrap().guide.unwrap();
+    let out = html(&doc);
+    assert_eq!((&out["steps"][0]["voice"], &out["steps"][0]["voice_en"]), (&json!(1), &json!(0)));
+    assert_eq!((&out["sounds"], &out["music"]), (&json!(["YQ==", "Yg=="]), &json!({ "sound": "calm", "volume": 0.4 })));
+    guide.music = Some(GuideMusic { sound: "m".into(), volume: 100.0 });
+    guide.steps[0].voice = None;
+    doc.set_guide(guide).unwrap();
+    assert_eq!(html(&doc)["music"], json!({ "sound": 1, "volume": 1.0 }));
 }

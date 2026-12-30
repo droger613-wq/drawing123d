@@ -7,4 +7,4 @@ mod mixer;
 mod synth;
 
 pub use mixer::Mixer;
-pub use synth::{RATE, render};
+pub use synth::{RATE, music_names, render};
