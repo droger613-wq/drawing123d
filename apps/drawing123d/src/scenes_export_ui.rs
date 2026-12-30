@@ -10,7 +10,6 @@ use doc::anim_export::Interactive;
 use doc::scenes_export::ScenesChoice;
 use eframe::egui::{self, Ui};
 use geom::anim::bake::BakeOpts;
-use geom::bevy_project::BevyPart;
 use geom::interact::InteractNode;
 use geom::viewer_html::{ViewerLang, ViewerStyle};
 use i18n::I18n;
