@@ -185,7 +185,7 @@ impl Rig {
     /// 動作播到第 `at` 秒時每根骨頭的姿勢；`tracks` 來自 [`Motion::tracks`]。
     pub fn pose(&self, tracks: &[Track], at: f64) -> Vec<Transform> {
         let mut out = self.rest();
-        for t in tracks.iter().filter(|t| t.valid(out.len())) {
+        for t in tracks.iter().filter(|t| t.valid(self.bones.len())) {
             let v = t.sample(at as f32);
             let bone = &mut out[usize::from(t.bone)];
             match t.channel {
