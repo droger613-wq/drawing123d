@@ -43,6 +43,7 @@ impl eframe::App for App {
                         self.apply_assembly_step_bytes(&name, &bytes, None, target);
                     }
                     web::WebAction::ImportBlocks { name, bytes } => self.blocks_import(name, &bytes),
+                    web::WebAction::GuideSound { to, name, bytes } => self.guide_sound_file(to, name, bytes),
                     web::WebAction::LoadFont { name, bytes } => self.apply_loaded_font(name, bytes),
                     web::WebAction::SaveFinished {
                         name,
@@ -103,6 +104,7 @@ impl eframe::App for App {
         self.shots_show();
         self.blocks_marks();
         self.guide_tick();
+        self.guide_sound_tick(&ctx);
         self.validate_picked_hole();
         self.validate_hole_state();
         self.validate_shared_hole_state();

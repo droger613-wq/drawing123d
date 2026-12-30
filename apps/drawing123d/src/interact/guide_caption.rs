@@ -28,6 +28,8 @@ pub(crate) struct Caption<'a> {
     pub(crate) index: usize,
     pub(crate) total: usize,
     pub(crate) auto: bool,
+    /// 有旁白或配樂時，聲音開著沒有。
+    pub(crate) sound: Option<bool>,
 }
 
 impl Caption<'_> {
@@ -69,6 +71,11 @@ impl Caption<'_> {
         };
         if self.swap && button("other_lang", false) {
             *out = Some(WatchExit::Swap);
+        }
+        if let Some(on) = self.sound
+            && button("sound", on)
+        {
+            *out = Some(WatchExit::Mute(on));
         }
         if button("auto_play", self.auto) {
             *out = Some(WatchExit::Auto(!self.auto));

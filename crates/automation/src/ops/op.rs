@@ -499,6 +499,7 @@ pub enum Op {
     GuideSet {
         #[serde(default)]
         steps: Vec<super::guide::StepSpec>,
+        music: Option<super::guide_sound::MusicSpec>,
     },
     /// 把物件移到節點自由度的指定值。
     InteractPoseApply { id: String, values: std::collections::BTreeMap<String, f64> },

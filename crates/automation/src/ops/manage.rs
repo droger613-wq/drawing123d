@@ -35,7 +35,7 @@ pub fn apply(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op)
     } else if is_anim_a_op(op) {
         apply_anim_a(session, kernel, paths, op)
     } else if is_interact_op(op) {
-        apply_interact(session, kernel, op)
+        apply_interact(session, kernel, paths, op)
     } else if let Some(cmd) = super::scenes::command(&session.doc, op) {
         anim::exec(session, cmd)
     } else {
@@ -139,7 +139,7 @@ fn is_interact_op(op: &Op) -> bool {
     )
 }
 
-fn apply_interact(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result<String, ApiError> {
+fn apply_interact(session: &mut Session, kernel: &mut Kernel, paths: &Paths, op: &Op) -> Result<String, ApiError> {
     let cmd = match op {
         Op::InteractNodeSet { target, pos, rot_deg, dofs, attach } => interact::node_set(
             &session.doc,
@@ -168,7 +168,7 @@ fn apply_interact(session: &mut Session, kernel: &mut Kernel, op: &Op) -> Result
         Op::InteractRouteAdd { object, zone, scene_id, entry } => {
             super::places::route_add(&session.doc, object, zone.as_deref(), scene_id, entry.as_deref())
         }
-        Op::GuideSet { steps } => super::guide::guide_set(&session.doc, steps),
+        Op::GuideSet { steps, music } => super::guide::guide_set(&session.doc, paths, steps, music.as_ref()),
         Op::InteractPoseApply { id, values } => interact::pose_apply(&session.doc, id, values),
         _ => unreachable!("apply predicate 與 arm 清單不一致"),
     };

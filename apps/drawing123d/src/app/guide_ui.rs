@@ -196,6 +196,7 @@ impl App {
             }
             GuideExit::StopRecord => self.rig_stop(ctx),
             GuideExit::Home => self.anim.home(),
+            GuideExit::Voice(act) => self.guide_voice(ctx, act),
             GuideExit::Watch => self.watch_start(),
             GuideExit::ExportHtml => self.open_anim_export_for(true, None, ExportFocus::Guide),
         }
@@ -212,7 +213,8 @@ impl App {
 
     /// 在目前這一步後面加一步，用目前的場景與畫面。
     fn guide_add(&mut self) {
-        let mut steps = self.session.doc.guide.steps.clone();
+        let mut guide = self.session.doc.guide.clone();
+        let steps = &mut guide.steps;
         let id = doc::new_id("step");
         let scene = self.session.doc.scenes().active().to_owned();
         let view = Some(self.shot_now(id.clone(), String::new()));
@@ -222,7 +224,7 @@ impl App {
         let last = at.checked_sub(1).map(|i| &mut steps[i].next).filter(|n| **n == Next::End);
         let next = last.map(std::mem::take).unwrap_or_default();
         steps.insert(at, GuideStep { id: id.clone(), scene, view, next, ..Default::default() });
-        self.exec(Command::SetGuide { guide: Guide { steps } });
+        self.exec(Command::SetGuide { guide });
         self.shots.viewing = Some(id.clone());
         self.guide.current = Some(id);
     }

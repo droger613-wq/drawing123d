@@ -2,10 +2,11 @@
 
 use super::anim::TargetSpec;
 use super::camera::{condense, find_shot};
+use super::guide_sound::{MusicSpec, set_music, voice_of};
 use super::scenes;
-use crate::{ApiError, Code};
+use crate::{ApiError, Code, Paths};
 use doc::Doc;
-use geom::guide::{Choice, Guide, GuideStep, Next};
+use geom::guide::{Choice, GuideStep, Next};
 use geom::interact::{CameraPath, CameraShot};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -41,6 +42,9 @@ pub struct StepSpec {
     pub text: String,
     #[serde(default)]
     pub text_en: String,
+    /// 旁白的聲音檔，或原來的 id；省略＝沿用原來的，空字串＝不要。
+    pub voice: Option<String>,
+    pub voice_en: Option<String>,
     pub secs: Option<f64>,
     #[serde(default)]
     pub next: NextSpec,
@@ -120,7 +124,9 @@ fn view_of(doc: &Doc, spec: &StepSpec, scene: &str, id: &str) -> Result<Option<C
     }))
 }
 
-pub fn guide_set(doc: &Doc, steps: &[StepSpec]) -> Result<Command, ApiError> {
+pub fn guide_set(doc: &Doc, paths: &Paths, steps: &[StepSpec], music: Option<&MusicSpec>) -> Result<Command, ApiError> {
+    let mut guide = doc.guide.clone();
+    set_music(&mut guide, paths, music)?;
     let ids: Vec<String> = steps.iter().map(|s| s.id.clone().unwrap_or_else(|| doc::new_id("step"))).collect();
     let step = |(s, id): (&StepSpec, &String)| {
         let scene = match &s.scene {
@@ -129,14 +135,19 @@ pub fn guide_set(doc: &Doc, steps: &[StepSpec]) -> Result<Command, ApiError> {
         };
         let view = view_of(doc, s, &scene, id)?;
         let mark = s.mark.as_ref().map(TargetSpec::target);
+        let was = doc.guide.step(id).cloned().unwrap_or_default();
+        let voice = voice_of(&mut guide, paths, s.voice.as_deref(), was.voice)?;
+        let voice_en = voice_of(&mut guide, paths, s.voice_en.as_deref(), was.voice_en)?;
         let (id, clip, next) = (id.clone(), s.clip.clone(), next_of(&s.next, &ids)?);
-        Ok(GuideStep { id, scene, view, clip, mark, text: s.text.clone(), text_en: s.text_en.clone(), secs: s.secs, next })
+        let (text, text_en) = (s.text.clone(), s.text_en.clone());
+        Ok(GuideStep { id, scene, view, clip, mark, text, text_en, voice, voice_en, secs: s.secs, next })
     };
     let steps = steps.iter().zip(&ids).map(step).collect::<Result<_, ApiError>>()?;
-    Ok(Command::SetGuide { guide: Guide { steps } })
+    guide.steps = steps;
+    Ok(Command::SetGuide { guide })
 }
 
-/// `info` 的 `guide`：每一步停幾秒、哪些東西已經不在；錄下的移動只列長度。
+/// `info` 的 `guide`：每一步停幾秒、哪些東西已經不在；錄下的移動只列長度，聲音只列名稱與秒數。
 pub fn guide_json(doc: &Doc) -> Value {
     let step = |s: &GuideStep| {
         let look = doc.step_look(s);
@@ -152,7 +163,14 @@ pub fn guide_json(doc: &Doc) -> Value {
         out["missing"] = json!(lost);
         out
     };
-    json!({ "steps": doc.guide.steps.iter().map(step).collect::<Vec<_>>(), "total_secs": doc.guide_secs() })
+    let mut out = json!({ "steps": doc.guide.steps.iter().map(step).collect::<Vec<_>>(), "total_secs": doc.guide_secs() });
+    if let Some(music) = &doc.guide.music {
+        out["music"] = json!(music);
+    }
+    if !doc.guide.sounds.is_empty() {
+        out["sounds"] = doc.guide.sounds.iter().map(|s| json!({ "id": s.id, "name": s.name, "secs": s.secs })).collect();
+    }
+    out
 }
 
 #[cfg(test)]

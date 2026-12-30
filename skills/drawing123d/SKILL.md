@@ -289,13 +289,18 @@ parts library, hole specs and custom materials are shared.
   (`pos`, `target`, `fov`, `flat`, `roll`, `path`) or `shot` (a saved camera of
   that scene), `clip`, `mark` (`{"id": …}`, the object to highlight), `text`
   (Chinese) and `text_en` (max 160 characters each; viewers can switch when both
-  are used), `next` and `secs` (0.5-600; omit to work it out from the text,
-  clip and recorded move). `next` is how viewers move on: `"button"` (default),
+  are used), `voice` and `voice_en` (narration: path of an MP3, M4A, WAV, OGG or
+  FLAC file, max 120 seconds; omit to keep what the step with the same `id` has,
+  `""` = none), `next` and `secs` (0.5-600; omit to work it out from the text,
+  narration, clip and recorded move). `next` is how viewers move on: `"button"` (default),
   `"auto"`, `"mark"` (tap the highlighted part), `"end"`, or
   `{"choice": [{"text": …, "text_en": …, "to": …}]}` with up to 6 choices of 40
   characters; `to` is a step number from 1 or a step `id`, omitted = finish.
-  Branches rejoin with a one-choice step or finish with `"end"`. Pass `id` to
-  keep an existing step. `info` lists `guide` with `plays_secs` per step, `total_secs` and `missing` (`scene`,
+  `music` (`{"sound": …, "volume": 0-100}`, `sound` = `happy`, `calm`, `tense`,
+  a sound file up to 300 seconds, or `""` for none) repeats through the whole
+  guide; omit to keep it. Branches rejoin with a one-choice step or finish with `"end"`. Pass `id` to
+  keep an existing step. `info` lists `guide` with `plays_secs` per step, `total_secs`, `music`,
+  `sounds` (`id`, `name`, `secs`) and `missing` (`scene`,
   `clip`, `mark`, `choice` that were deleted since). The desktop and web apps edit and
   play the steps. `export --out a.html` includes them and opens with the first
   one; `--include guide` exports only the steps with the scenes, clips and

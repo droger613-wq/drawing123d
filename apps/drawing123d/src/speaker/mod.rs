@@ -1,6 +1,6 @@
-//! 播放積木要的聲音。波形由 `sound` 算；桌面用系統的聲音裝置，網頁版用瀏覽器的。
+//! 播放積木要的聲音，以及解說的旁白與配樂。波形由 `sound` 算；桌面用系統的聲音裝置，網頁版用瀏覽器的。
 //!
-//! 跟著試玩開關：丟掉就安靜。
+//! 跟著試玩或觀看開關：丟掉就安靜。
 
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native.rs"]
@@ -40,6 +40,26 @@ impl Speaker {
                 }
             }
         }
+    }
+
+    /// 播自己帶的聲音；`music` 會一直重複。
+    pub(crate) fn play(&mut self, samples: Vec<f32>, music: bool) {
+        if let Some(wave) = self.out.wave(samples) {
+            self.out.start(&wave, music);
+        }
+    }
+
+    /// 一直重複內建的音樂。
+    pub(crate) fn music(&mut self, name: &str) {
+        self.start(name, true);
+    }
+
+    pub(crate) fn hush(&mut self, sound: bool, music: bool) {
+        self.out.stop(sound, music);
+    }
+
+    pub(crate) fn volume(&mut self, sound: f32, music: f32) {
+        self.out.volume(Some(sound), Some(music));
     }
 
     fn start(&mut self, name: &str, music: bool) {

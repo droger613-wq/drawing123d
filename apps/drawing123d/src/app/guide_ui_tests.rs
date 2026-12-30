@@ -110,7 +110,7 @@ fn going_to_a_step_changes_scene_view_clip_and_mark() {
         step("b", &first, 60.0),
         step("c", &kitchen, 70.0),
     ];
-    exit(&mut h, GuideExit::Set(Guide { steps: steps_ }));
+    exit(&mut h, GuideExit::Set(Guide { steps: steps_, ..Default::default() }));
     exit(&mut h, GuideExit::Show("a".into()));
     let app = h.state();
     assert_eq!(app.session.doc.scenes().active(), first);

@@ -18,6 +18,8 @@ png = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 session = { workspace = true }
+sound = { workspace = true }
+voice = { workspace = true }
 sim = { workspace = true }
 viewport = { workspace = true }
 

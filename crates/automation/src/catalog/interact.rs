@@ -86,7 +86,8 @@ pub(super) const GUIDE_SET: OpDoc = OpDoc {
     name: "guide_set",
     summary: "取代整份解說步驟：一步一步介紹模型，每一步選場景、鏡頭、動畫與要標示的零件，再寫說明。步驟屬於整個檔案，可以跨場景。用 info 的 guide 查每一步的秒數與找不到的東西。全部省略就是清空。",
     params: &[
-        p("steps", "object[]", false, "步驟清單，依播放順序。每個可有 scene（場景 id 或名稱，省略＝目前的場景）、view（從哪裡看：{pos, target, fov, flat, roll, path}，格式同 interact_camera_set 的鏡頭；path 省略時位置沒改的步驟沿用原來錄的）或 shot（改用那個場景存好的鏡頭名稱或 id）、clip（那個場景的動畫段落 id）、mark（要標示的物件 {\"id\":…}）、text（說明，最多 160 字）、text_en（英文說明；兩種都有時，看的人可以切換）、next（怎麼到下一步：\"button\" 按下一步（預設）、\"auto\" 停夠了自動換、\"mark\" 點標示的零件、\"end\" 結束，或 {\"choice\":[{text, text_en, to}]} 最多 6 個選項，每個最多 40 字，to 是第幾步（從 1 起算）或步驟 id，省略＝結束解說）、secs（停留秒數 0.5～600，省略＝照說明、動畫與鏡頭移動自動算）與 id（沿用原來的步驟）").default("[]"),
+        p("steps", "object[]", false, "步驟清單，依播放順序。每個可有 scene（場景 id 或名稱，省略＝目前的場景）、view（從哪裡看：{pos, target, fov, flat, roll, path}，格式同 interact_camera_set 的鏡頭；path 省略時位置沒改的步驟沿用原來錄的）或 shot（改用那個場景存好的鏡頭名稱或 id）、clip（那個場景的動畫段落 id）、mark（要標示的物件 {\"id\":…}）、text（說明，最多 160 字）、text_en（英文說明；兩種都有時，看的人可以切換）、next（怎麼到下一步：\"button\" 按下一步（預設）、\"auto\" 停夠了自動換、\"mark\" 點標示的零件、\"end\" 結束，或 {\"choice\":[{text, text_en, to}]} 最多 6 個選項，每個最多 40 字，to 是第幾步（從 1 起算）或步驟 id，省略＝結束解說）、voice 與 voice_en（中文、英文旁白的聲音檔路徑，最長 120 秒；省略＝沿用原來的，空字串＝不要）、secs（停留秒數 0.5～600，省略＝照說明、旁白、動畫與鏡頭移動自動算）與 id（沿用原來的步驟）").default("[]"),
+        p("music", "object", false, "從頭到尾重複的配樂：{sound, volume}。sound 是內建音樂 happy、calm、tense 或聲音檔路徑（最長 300 秒），空字串＝不要；volume 是 0～100，預設 30。省略＝沿用原來的"),
     ],
     example: r#"{"op":"guide_set","steps":[{"shot":"門口","text":"這是客廳"},{"scene":"廚房","mark":{"id":"s_1"},"text":"流理台在窗邊"}]}"#,
 };

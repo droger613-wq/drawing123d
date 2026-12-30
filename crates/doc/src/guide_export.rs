@@ -12,6 +12,10 @@ fn node_of(plan: &AnimExportPlan, id: &str) -> Option<usize> {
     plan.nodes.iter().position(|n| n.extras.as_ref().is_some_and(|x| x["d123"]["id"] == id))
 }
 
+fn sound_at(guide: &Guide, id: &str) -> Option<usize> {
+    guide.sounds.iter().position(|s| s.id == id)
+}
+
 /// 這一步怎麼往下走；選項改成去第幾步，`null` 是結束。
 fn leave_viewer(shown: &Guide, index: usize, out: &mut Value) {
     let leave = shown.leave(index, out.get("mark").is_some());
@@ -46,15 +50,34 @@ impl Doc {
     /// 場景沒放進檔案的步驟略過，一步都不剩時是 `None`。
     pub fn guide_viewer(&self, scenes: &[(&str, &AnimExportPlan)]) -> Option<Value> {
         let place = |s: &GuideStep| scenes.iter().position(|(id, _)| *id == s.scene);
-        let shown = Guide { steps: self.guide.steps.iter().filter(|s| place(s).is_some()).cloned().collect() };
+        let mut shown = self.guide.clone();
+        shown.steps.retain(|s| place(s).is_some());
+        shown.drop_unused_sounds();
         let step = |(index, s): (usize, &GuideStep)| {
             let at = place(s)?;
             let mut out = self.step_viewer(s, at, scenes[at].1);
             leave_viewer(&shown, index, &mut out);
+            for (key, id) in [("voice", &s.voice), ("voice_en", &s.voice_en)] {
+                if let Some(at) = id.as_ref().and_then(|id| sound_at(&shown, id)) {
+                    out[key] = at.into();
+                }
+            }
             Some(out)
         };
         let steps: Vec<Value> = shown.steps.iter().enumerate().filter_map(step).collect();
-        (!steps.is_empty()).then(|| json!({ "lead": LEAD, "steps": steps }))
+        if steps.is_empty() {
+            return None;
+        }
+        let mut out = json!({ "lead": LEAD, "steps": steps });
+        if !shown.sounds.is_empty() {
+            out["sounds"] = shown.sounds.iter().map(|s| &*s.data).collect();
+        }
+        if let Some(music) = &shown.music {
+            // 內建的音樂寫名稱，自選的是第幾個聲音
+            let sound = sound_at(&shown, &music.sound).map_or_else(|| json!(music.sound), Value::from);
+            out["music"] = json!({ "sound": sound, "volume": music.volume / 100.0 });
+        }
+        Some(out)
     }
 
     fn step_viewer(&self, step: &GuideStep, scene: usize, plan: &AnimExportPlan) -> Value {

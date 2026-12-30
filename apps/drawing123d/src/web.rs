@@ -24,6 +24,12 @@ pub enum WebAction {
         name: String,
         bytes: Vec<u8>,
     },
+    /// 解說的旁白或配樂
+    GuideSound {
+        to: crate::interact::guide_voice::SoundFor,
+        name: String,
+        bytes: Vec<u8>,
+    },
     /// 使用者上傳的字型檔（.ttf／.otf／.ttc），只存記憶體
     LoadFont {
         name: String,

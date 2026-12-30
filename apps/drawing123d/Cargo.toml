@@ -22,6 +22,7 @@ png = { workspace = true }
 rfd = { workspace = true }
 nurbs = { workspace = true }
 session = { workspace = true }
+voice = { workspace = true }
 sound = { workspace = true }
 ui-kit = { workspace = true }
 viewport = { workspace = true }
@@ -52,6 +53,7 @@ web-sys = { version = "0.3", features = [
   "AudioDestinationNode",
   "AudioNode",
   "AudioParam",
+  "AudioProcessingEvent",
   "Blob",
   "BlobPropertyBag",
   "Document",
@@ -60,7 +62,13 @@ web-sys = { version = "0.3", features = [
   "GainNode",
   "HtmlAnchorElement",
   "HtmlCanvasElement",
+  "MediaDevices",
+  "MediaStream",
+  "MediaStreamAudioSourceNode",
+  "MediaStreamConstraints",
+  "MediaStreamTrack",
   "Navigator",
+  "ScriptProcessorNode",
   "Storage",
   "Node",
   "Url",

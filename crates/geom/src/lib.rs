@@ -7,6 +7,7 @@ pub mod dx123;
 pub mod face_prim;
 pub mod glb;
 pub mod guide;
+pub mod guide_sound;
 pub mod import2d;
 pub mod interact;
 pub mod material;

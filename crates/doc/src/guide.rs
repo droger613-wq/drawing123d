@@ -53,7 +53,8 @@ impl Doc {
     }
 
     /// 取代整份解說步驟。不正確時文件不變；回傳有沒有改變。
-    pub fn set_guide(&mut self, guide: Guide) -> Result<bool, String> {
+    pub fn set_guide(&mut self, mut guide: Guide) -> Result<bool, String> {
+        guide.drop_unused_sounds();
         guide.validate()?;
         guide.steps.iter().try_for_each(|s| self.check_step(s))?;
         self.check_choices(&guide)?;
@@ -95,7 +96,7 @@ impl Doc {
         let clip = step.clip.as_ref().map(|id| view.as_ref().and_then(|v| v.anim_clips.iter().find(|c| c.id == *id)));
         let mark = step.mark.as_ref().map(|t| view.as_ref().and_then(|v| v.object_name(t)));
         let path = step.view.as_ref().and_then(|v| v.path.as_ref()).map(|p| p.secs());
-        let auto = auto_secs([&step.text, &step.text_en], clip.flatten().map(clip_duration), path);
+        let auto = auto_secs([&step.text, &step.text_en], self.guide.voice_secs(step), clip.flatten().map(clip_duration), path);
         StepLook {
             auto,
             secs: step.secs.unwrap_or(auto),
@@ -106,9 +107,9 @@ impl Doc {
         }
     }
 
-    /// 全部步驟照順序播完要幾秒；只問去哪裡、沒有東西可看的步驟不算。
+    /// 全部步驟照順序播完要幾秒；只問去哪裡、沒有東西可看可聽的步驟不算。
     pub fn guide_secs(&self) -> f64 {
-        let moves = |s: &GuideStep| s.clip.is_some() || s.view.as_ref().is_some_and(|v| v.path.is_some());
+        let moves = |s: &GuideStep| s.clip.is_some() || self.guide.voice_secs(s).is_some() || s.view.as_ref().is_some_and(|v| v.path.is_some());
         let shown = self.guide.steps.iter().filter(|s| !matches!(s.next, Next::Choice(_)) || moves(s));
         shown.map(|s| self.step_look(s).secs).sum()
     }

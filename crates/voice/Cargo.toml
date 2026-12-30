@@ -1,0 +1,10 @@
+[package]
+name = "voice"
+version = "0.51.2"
+edition = "2024"
+
+# 解說的旁白與自選配樂：讀聲音檔、錄好的聲音整理成一種格式，存檔時壓縮。
+# 匯出的 HTML 用 tools/glb-viewer/src/adpcm.js 解開。不碰聲音裝置與介面。
+[dependencies]
+sound = { workspace = true }
+symphonia = { workspace = true }

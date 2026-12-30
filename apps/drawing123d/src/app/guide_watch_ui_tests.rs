@@ -68,7 +68,7 @@ fn bench(width: f32) -> (Bench, String, String) {
         step("b", &first, 200.0, "換個角度看"),
         step("c", &kitchen, 70.0, "這是廚房"),
     ];
-    app.exec(Command::SetGuide { guide: Guide { steps } });
+    app.exec(Command::SetGuide { guide: Guide { steps, ..Default::default() } });
     app.guide_toggle();
     until(&mut h, "形狀", |app| !app.collect_solid_pick_targets().is_empty());
     (h, first, kitchen)
@@ -193,4 +193,21 @@ fn tapping_the_highlighted_part_goes_on() {
     let center = h.state().camera.world_to_screen(glam::Vec3::new(0.0, 0.0, 5.0), 1362.0, 872.0).unwrap();
     tap(&mut h, eframe::egui::pos2(center[0], center[1]));
     assert_eq!(h.state().guide.watch.as_ref().unwrap().at, "b");
+}
+
+#[test]
+fn viewers_can_turn_the_sound_off() {
+    let (mut h, ..) = bench(1362.0);
+    press(&mut h, "觀看");
+    assert!(h.query_by_label("聲音").is_none(), "沒有聲音就沒有開關");
+    press(&mut h, "結束觀看");
+    press(&mut h, "＋ 配樂");
+    press(&mut h, "平靜");
+    assert_eq!(h.state().session.doc.guide.music.as_ref().map(|m| m.sound.as_str()), Some("calm"));
+    assert!(h.query_by_label("配樂：平靜").is_some());
+    press(&mut h, "觀看");
+    press(&mut h, "聲音");
+    assert!(h.state().guide.watch.as_ref().unwrap().muted);
+    press(&mut h, "聲音");
+    assert!(!h.state().guide.watch.as_ref().unwrap().muted);
 }

@@ -37,7 +37,9 @@ impl App {
         self.session.selection.clear();
         let was = self.guide.watch.take();
         let mut watch = Watch::new(first.id.clone(), was.as_ref().map_or(self.guide.lang, |w| w.lang));
-        watch.auto = was.is_some_and(|w| w.auto);
+        if let Some(was) = was {
+            (watch.auto, watch.muted, watch.turn) = (was.auto, was.muted, was.turn);
+        }
         self.guide.watch = Some(watch);
         if first.scene == self.session.doc.scenes().active() {
             self.watch_enter(&first, 0.0);
@@ -238,6 +240,7 @@ impl App {
             index,
             total: guide.steps.len(),
             auto: watch.auto,
+            sound: guide.audible().then_some(!watch.muted),
         }
         .ui(ctx, stage);
         if let Some(exit) = exit {
@@ -254,6 +257,11 @@ impl App {
             WatchExit::Swap => {
                 if let Some(watch) = &mut self.guide.watch {
                     watch.lang = if watch.lang == ViewerLang::En { ViewerLang::ZhTw } else { ViewerLang::En };
+                }
+            }
+            WatchExit::Mute(muted) => {
+                if let Some(watch) = &mut self.guide.watch {
+                    watch.muted = muted;
                 }
             }
             WatchExit::Again => self.watch_start(),

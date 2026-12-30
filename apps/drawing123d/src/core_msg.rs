@@ -647,6 +647,7 @@ mod tests {
         include_str!("../../../crates/doc/src/places.rs"),
         include_str!("../../../crates/doc/src/guide.rs"),
         include_str!("../../../crates/geom/src/guide.rs"),
+        include_str!("../../../crates/geom/src/guide_sound.rs"),
         include_str!("../../../crates/geom/src/interact/places.rs"),
         include_str!("../../../crates/doc/src/scenes/links.rs"),
         include_str!("../../../crates/doc/src/interact.rs"),

@@ -68,6 +68,11 @@ pub fn render(name: &str) -> Option<Vec<f32>> {
     Some(mix(&notes, beats as f64 * tune.beat))
 }
 
+/// 內建音樂的名稱。
+pub fn music_names() -> impl Iterator<Item = &'static str> {
+    book().music.keys().map(String::as_str)
+}
+
 fn track_notes(t: &Track, beat: f64) -> impl Iterator<Item = Note> {
     t.keys.iter().enumerate().filter(|(_, key)| **key > 0).map(move |(i, key)| {
         let pitch = 440.0 * 2f64.powf((f64::from(*key) - 69.0) / 12.0);

@@ -5,6 +5,7 @@
 
 use super::camera_rig::clock;
 use super::guide_next::Typed;
+use super::guide_voice::{GuideSound, VoiceAct};
 use super::guide_watch::Watch;
 use doc::{Doc, SceneView, StepLook};
 use eframe::egui::{self, Button, Color32, ComboBox, DragValue, Frame, Layout, RichText, Ui, vec2};
@@ -41,12 +42,13 @@ pub(crate) struct GuideState {
     pub(crate) lit: HashSet<String>,
     /// 正在觀看；這時面板收起來。
     pub(crate) watch: Option<Watch>,
+    pub(crate) sound: GuideSound,
 }
 
 impl Default for GuideState {
     fn default() -> Self {
         let lang = ViewerLang::ZhTw;
-        Self { open: false, current: None, lang, text: None, secs: None, lit: HashSet::new(), watch: None }
+        Self { open: false, current: None, lang, text: None, secs: None, lit: HashSet::new(), watch: None, sound: Default::default() }
     }
 }
 
@@ -64,6 +66,7 @@ pub(crate) enum GuideExit {
     Home,
     /// 從第一步開始觀看。
     Watch,
+    Voice(VoiceAct),
     ExportHtml,
 }
 
@@ -160,6 +163,7 @@ impl GuideCtx<'_> {
                 }
             }
             self.lang_ui(ui);
+            self.music_ui(ui);
             let (count, secs) = (steps.len().to_string(), format!("{:.0}", doc.guide_secs()));
             let mut total = self.i18n.t_args("panel.guide.total", &[("count", &count), ("secs", &secs)]);
             let english = self.state.lang == ViewerLang::En;
@@ -224,7 +228,10 @@ impl GuideCtx<'_> {
             cell(ui, COLS[2], |ui| self.view_ui(ui, row));
             cell(ui, COLS[3], |ui| self.clip_ui(ui, row, COLS[3]));
             cell(ui, COLS[4], |ui| self.mark_ui(ui, row, COLS[4]));
-            cell(ui, text, |ui| self.text_ui(ui, row));
+            cell(ui, text, |ui| {
+                self.text_ui(ui, row);
+                self.voice_ui(ui, row);
+            });
             cell(ui, TAIL[0], |ui| self.leave_ui(ui, row));
             cell(ui, TAIL[1], |ui| self.order_ui(ui, row));
         });
@@ -239,6 +246,7 @@ impl GuideCtx<'_> {
             cell(ui, TAIL[1], |ui| self.order_ui(ui, row));
         });
         self.text_ui(ui, row);
+        self.voice_ui(ui, row);
         ui.horizontal_top(|ui| {
             cell(ui, half, |ui| {
                 ui.label(self.small("panel.guide.col.clip"));
